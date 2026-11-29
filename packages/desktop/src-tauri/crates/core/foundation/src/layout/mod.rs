@@ -107,10 +107,16 @@ fn report_dir_name(slot: ReportSlot) -> &'static str {
     }
 }
 
+/// change 目录单点（`<changes_root>/<change>`——报告树与工作流产物同锚；
+/// 消费方零自行拼接 `openspec/changes` 段）。
+pub fn change_dir(root: &Path, change: &str) -> PathBuf {
+    resolve(root).changes_root.join(change)
+}
+
 /// 槽位驱动的 change 报告目录单点（`reports/<test|baseline|archi>` 后缀同源
 /// 派生；三命名变体委托本函数）。
 pub fn change_reports(root: &Path, change: &str, slot: ReportSlot) -> PathBuf {
-    change_reports_in(&resolve(root).changes_root.join(change), slot)
+    change_reports_in(&change_dir(root, change), slot)
 }
 
 /// [`change_reports`] 的 change 目录变体（exec-outputs 锚定消费）。

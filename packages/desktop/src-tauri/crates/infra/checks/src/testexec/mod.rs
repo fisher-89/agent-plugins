@@ -1,6 +1,7 @@
 mod detect;
 mod report;
 mod runner;
+mod scope;
 
 #[cfg(test)]
 mod mod_test;
@@ -149,6 +150,16 @@ async fn execute(
         on_ref.emit(live.exec_id());
     }
 
+    // 覆盖率判定范围只服务 run 内 test-execution 相位（Test 槽位——
+    // test-design 声明的被测模块）；initialize 基线检查（Baseline）与 archi
+    // 槽位保持框架全域口径，基线语义不因 change 后期产物存在而改变。
+    // 范围来源计入复用门输入新鲜度：改 test-design 必须重跑。
+    let scope_path = (slot == ReportSlot::Test).then(|| scope::test_design_path(root_path, change));
+    let coverage_scope = scope_path
+        .as_deref()
+        .map(scope::read_coverage_scope)
+        .unwrap_or_default();
+
     // ② 完整性校验 + 复用门（既有 summary 在场、齐整、上次结论为 pass 且输入
     // 未变 → 复用零 spawn；fail / error 一律失效重跑——失败结果不缓存，下一轮
     // 必须重新执行；反馈边修复重入后 mtime 推进同样自动失效重跑）
@@ -156,7 +167,7 @@ async fn execute(
         let disk_reports = load_disk_sub_reports(&reports_dir, &existing);
         let plan_ids_match = plan_ids_match(&plans, &existing);
         let newest = newest_input_mtime_ms(
-            &scan_roots(root_path, &plans),
+            &scan_roots(root_path, &plans, scope_path.as_deref()),
             &prune_roots(root_path, &reports_dir),
         );
         if plan_ids_match
@@ -233,7 +244,13 @@ async fn execute(
             Some(environment_fault) => {
                 fault = fault.or(Some(environment_fault));
             }
-            None => sub_reports.push(build_sub_report(plan, execution, suites)),
+            None => {
+                let mut sub = build_sub_report(plan, execution, suites);
+                // 范围收窄在聚合之前单点施加：覆盖率判定与诊断都读子报告的
+                // measured / pass（汇总层只做布尔归并，无第二判定面）
+                scope::apply(root_path, plan, &mut sub, &coverage_scope);
+                sub_reports.push(sub);
+            }
         }
     }
 
@@ -664,13 +681,17 @@ fn plan_ids_match(plans: &[TestPlan], summary: &SummaryReport) -> bool {
 }
 
 /// 复用门扫描根：各 plan 绝对 root（去重）+ 配置文件（阈值 / suite 映射
-/// 变更即输入变化）。
-fn scan_roots(root_path: &Path, plans: &[TestPlan]) -> Vec<PathBuf> {
+/// 变更即输入变化）+ 覆盖率范围来源（test-design 映射变更即判定口径变化，
+/// 旧 summary 不得复用）。
+fn scan_roots(root_path: &Path, plans: &[TestPlan], scope_source: Option<&Path>) -> Vec<PathBuf> {
     let mut roots: Vec<PathBuf> = plans
         .iter()
         .map(|plan| root_path.join(&plan.root))
         .collect();
     roots.push(foundation::layout::config_path(root_path));
+    if let Some(scope_source) = scope_source {
+        roots.push(scope_source.to_path_buf());
+    }
     roots
 }
 

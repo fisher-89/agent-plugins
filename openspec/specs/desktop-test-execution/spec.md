@@ -64,6 +64,33 @@ Test-execution SHALL 支持 jest / vitest / vite-plus（istanbul 族：`coverage
 - **WHEN** 某 suite 的 `{files}` 展开后命令串超平台预算
 - **THEN** 该 suite 在 spawn **之前**被裁决为「安全降级」或「环境归因」两种结局之一，MUST NOT 以未经裁决的超长命令串直接 spawn；其余 suite 的链路步序零变
 
+### Requirement: 覆盖率判定范围收敛到 test-design 声明的被测模块
+
+test-execution 门禁 SHALL 按**本次 change 声明**的被测模块判定覆盖率，而不是测试配置的全域采集面（jest `collectCoverageFrom` / vitest `coverage.include` 可能覆盖整个工程，与阈值组合出结构性不可达的门限）。runner SHALL 读取 change 目录的 `test-design.md`（工作流 test-design 相位产物），取 `## 单元测试` 章节内 `### 源文件 -> 测试文件` 映射的左侧（项目相对 POSIX 路径；反斜杠 / 前导 `./` 归一，绝对路径与含 `..` 段的条目丢弃，排序去重）作为范围条目。
+
+判定语义：
+
+- **istanbul 族按范围重算**：仅 jest / vitest / vite-plus 的覆盖工件携带逐文件三维计数。对落于该 suite root 下的范围条目，累加命中文件的 `covered / total`（lines / branches / functions）得 scoped measured，以该值判达阈；范围条目按文件精确匹配或目录前缀匹配，分母为零的维度为 null（沿用 null 感知跳过）。
+- **回落纪律**：范围为空（无 test-design 产物 / 无映射）、范围内无任何命中条目、或非 istanbul 族（llvm-cov 的逐文件工件不携分支 / 函数计数、node-test 无逐文件计数）时 SHALL 保留框架全域实测——initialize 基线检查（baseline 槽位）与无测试设计变更零行为变化。
+- **报告面**：`source_files` 保持工件全量保真，不收窄；覆盖率数值的唯一判定面仍是子报告 `coverage` 块（scoped measured + 重算 pass）。
+- **复用门输入**：`test-design.md` SHALL 计入复用门输入新鲜度——该文件变化即判定口径变化，旧 summary MUST NOT 复用。
+- **零扩面约束**：MUST NOT 为此新增 config 键、修改项目测试配置或改写五框架命令模板（采集命令零变）。
+
+#### Scenario: test-only 变更按被测模块判定
+
+- **WHEN** 变更只新增某模块测试，jest `collectCoverageFrom` 采集 `client/app` 全域，而 test-design 映射声明 `client/app/src/mod.ts`
+- **THEN** 子报告 `coverage.measured` 仅由该模块的逐文件计数重算（如 39/40 分支 → 97.5%），按 suite 阈值判定；全域分母不参与门禁
+
+#### Scenario: 范围来源缺失回落全域
+
+- **WHEN** change 目录无 `test-design.md`（如 initialize 基线检查）或映射为空
+- **THEN** 保留框架全域实测与既有判定，零行为变化
+
+#### Scenario: 范围来源变更失效复用
+
+- **WHEN** 上次 summary 为 pass 且 suite 输入未变，但 `test-design.md` 的映射被改写
+- **THEN** 复用门失效，全量重跑并按新范围重算
+
 ### Requirement: 复用门幂等
 
 复用门 SHALL 以上次结论与输入新鲜度共同判定：仅当上次 `conclusion = Pass` **且**输入未变（mtime 递归比较）时复用上次 summary（零 spawn 零重跑、结论照旧）；`conclusion = Fail` / `Error` 一律不复用——失败结果不缓存，下一轮必须重新执行才能反映修复或波动。输入变化 SHALL 失效并全量重跑。复用门是 test-execution 相位自动化的幂等前提——**成功结果**的自动触发 MUST NOT 演变为反复全量跑。
@@ -427,6 +454,7 @@ test-execution 的命令展开 SHALL 受平台命令行长度预算约束（「�
 | 模块 | 职责 | 关键契约 |
 |------|------|----------|
 | `crates/infra/checks/src/testexec/mod.rs` | 记录生命周期与命令 sidecar | `execute()` 入口 `LiveExec::begin` → 上抛 `exec_id`（`on_output_ref`）→ 逐 plan spawn 前 `write_command` 追加一段 `=== plan <id> · <framework> ===` + 换行 + 展开命令 → `commit(&merged_output)`（`outcome` / `fault_outcome` / 复用门三分支同 id）；`.log` 内容口径零变（脚本真实输出 + plan 分隔头），命令文本只进 `.cmd` |
+| `crates/infra/checks/src/testexec/scope.rs` | 覆盖率判定范围 | 读 change 的 `test-design.md` `## 单元测试` 映射左侧为范围（项目相对 POSIX、去重、拒绝绝对 / `..`）；istanbul 族对落于 suite root 的命中文件累加重算 measured / pass（空范围 / 无命中 / 非 istanbul 回落全域）；test-design 计入复用门输入新鲜度；零 config / 模板改动 |
 | `crates/infra/checks/src/testexec/runner.rs` | 只透传 sink | `execute_plan(plan, report_dir, cancel, live)` 把 `live` 交给 `run_shell`；MUST NOT 自持记录生命周期、MUST NOT 自写 `.cmd` |
 | `crates/infra/exec/src/lib.rs` | 记录单点（跨域） | `LiveExec::{begin, write_command, commit}` 与 `read_exec_command_in`（见 desktop-exec-runtime / desktop-checks-domain）；本域零私有落盘分支 |
 | `crates/core/orchestration/src/port.rs` | port 契约三件套 | `ToolCommand::TestExecution { change, … }` / `ToolStepOutput::TestExecution(载荷双面：摘要 + 明细文本)` / `TestExecutionRunner` port（W4：spawn 不进 core）；载荷类型定义于 port 本地 |
