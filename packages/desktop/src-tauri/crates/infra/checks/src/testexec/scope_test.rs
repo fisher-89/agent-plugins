@@ -1,4 +1,3 @@
-use std::fs;
 use std::path::{Path, PathBuf};
 
 use checks::model::{
@@ -9,70 +8,7 @@ use checks::parser::CoverageFormat;
 
 use crate::testexec::detect::{ResultsFormat, TestPlan};
 
-use super::{apply, parse_coverage_scope, read_coverage_scope, scoped_measured, test_design_path};
-
-/// 范围解析装置：test-design 文本（`## 单元测试` 外 heading 不参与）。
-fn design_with_section(outside: &str, inside: &str) -> String {
-    format!("## 验收范围\n\n{outside}\n\n## 单元测试\n\n{inside}\n\n## 不可测试项\n\n## 测试文件 -> 测试文件\n")
-}
-
-#[test]
-fn 范围解析_仅取单元测试章节映射左侧() {
-    let text = design_with_section(
-        "### outside/head.ts -> outside/head.test.ts",
-        "### src/a.ts -> src/a.test.ts\n\
-         ### `src/b.ts` → `src/b.test.ts`\n\
-         ### src/a.ts -> src/duplicate.test.ts\n\
-         ### 没有箭头\n\
-         #### 待测功能",
-    );
-    assert_eq!(
-        parse_coverage_scope(&text),
-        vec!["src/a.ts".to_owned(), "src/b.ts".to_owned()],
-        "只取单元测试章节 heading 左侧，双箭头/反引号/重复项归一"
-    );
-}
-
-#[test]
-fn 范围解析_反斜杠与前导点归一() {
-    let text = design_with_section("", "### .\\src\\nested\\a.ts -> .\\src\\nested\\a.test.ts");
-    assert_eq!(
-        parse_coverage_scope(&text),
-        vec!["src/nested/a.ts".to_owned()]
-    );
-}
-
-#[test]
-fn 范围解析_绝对路径与父段丢弃() {
-    let text = design_with_section(
-        "",
-        "### /abs/a.ts -> /abs/a.test.ts\n\
-         ### ../outside/b.ts -> ../outside/b.test.ts\n\
-         ### C:\\abs\\c.ts -> C:\\abs\\c.test.ts\n\
-         ### src/ok.ts -> src/ok.test.ts",
-    );
-    assert_eq!(
-        parse_coverage_scope(&text),
-        vec!["src/ok.ts".to_owned()],
-        "范围必须是项目内相对路径（绝对路径 / `..` 段不参与判定）"
-    );
-}
-
-#[test]
-fn 范围读取_缺失产物为空集() {
-    let temp = tempfile::tempdir().expect("临时目录");
-    let missing = test_design_path(temp.path(), "demo");
-    assert!(read_coverage_scope(&missing).is_empty(), "缺失 → 空集回落");
-
-    let path = test_design_path(temp.path(), "demo");
-    fs::create_dir_all(path.parent().expect("change 目录")).expect("创建 change 目录");
-    fs::write(
-        &path,
-        "## 单元测试\n\n### app/src/a.ts -> app/src/a.test.ts\n",
-    )
-    .expect("写 test-design");
-    assert_eq!(read_coverage_scope(&path), vec!["app/src/a.ts".to_owned()]);
-}
+use super::{apply, scoped_measured};
 
 fn plan(root: &str, coverage_format: CoverageFormat) -> TestPlan {
     TestPlan {
@@ -126,7 +62,7 @@ fn absolute(root: &Path, relative: &str) -> String {
 }
 
 #[test]
-fn 范围收窄_按声明文件重算三维实测() {
+fn 范围收窄_按suite_root重算三维实测() {
     let root = Path::new("scope-test-root");
     let files = vec![
         entry(
@@ -142,7 +78,7 @@ fn 范围收窄_按声明文件重算三维实测() {
             Some((0, 2)),
         ),
         entry(
-            &absolute(root, "app/src/ignored.ts"),
+            &absolute(root, "other/src/c.ts"),
             (0, 10),
             Some((0, 4)),
             Some((0, 2)),
@@ -150,51 +86,20 @@ fn 范围收窄_按声明文件重算三维实测() {
     ];
     let plan = plan("app", CoverageFormat::Istanbul);
 
-    let measured = scoped_measured(root, &plan, &files, &["app/src/a.ts".to_owned()])
-        .expect("范围内命中 → 收窄实测");
-    assert_eq!(
-        measured,
-        CoverageMeasured {
-            lines: Some(80.0),
-            branches: Some(75.0),
-            functions: Some(100.0),
-        }
-    );
-}
-
-#[test]
-fn 范围收窄_目录前缀命中() {
-    let root = Path::new("scope-test-root");
-    let files = vec![
-        entry(
-            &absolute(root, "app/src/a.ts"),
-            (8, 10),
-            Some((3, 4)),
-            Some((2, 2)),
-        ),
-        entry(
-            &absolute(root, "app/src/b.ts"),
-            (2, 10),
-            Some((0, 4)),
-            Some((0, 2)),
-        ),
-    ];
-    let plan = plan("app", CoverageFormat::Istanbul);
-
-    let measured =
-        scoped_measured(root, &plan, &files, &["app/src".to_owned()]).expect("目录范围命中");
+    let measured = scoped_measured(root, &plan, &files).expect("root 内命中 → 收窄实测");
     assert_eq!(
         measured,
         CoverageMeasured {
             lines: Some(50.0),
             branches: Some(37.5),
             functions: Some(50.0),
-        }
+        },
+        "只累加 suite root 下的文件，root 外条目（other/…）不参与"
     );
 }
 
 #[test]
-fn 范围收窄_无命中回落全域() {
+fn 范围收窄_suite_root为点或空回落全域() {
     let root = Path::new("scope-test-root");
     let files = vec![entry(
         &absolute(root, "app/src/a.ts"),
@@ -202,32 +107,46 @@ fn 范围收窄_无命中回落全域() {
         Some((3, 4)),
         Some((2, 2)),
     )];
-    let plan = plan("app", CoverageFormat::Istanbul);
 
+    for global_root in [".", "", "/"] {
+        let plan = plan(global_root, CoverageFormat::Istanbul);
+        assert_eq!(
+            scoped_measured(root, &plan, &files),
+            None,
+            "suite root {global_root:?} 锚定全工程 → 保留框架全域实测"
+        );
+    }
+}
+
+#[test]
+fn 范围收窄_无命中回落全域() {
+    let root = Path::new("scope-test-root");
+    let files = vec![entry(
+        &absolute(root, "other/src/a.ts"),
+        (8, 10),
+        Some((3, 4)),
+        Some((2, 2)),
+    )];
+    let plan = plan("app", CoverageFormat::Istanbul);
     assert_eq!(
-        scoped_measured(root, &plan, &files, &["app/src/other.ts".to_owned()]),
+        scoped_measured(root, &plan, &files),
         None,
-        "范围无命中 → 调用方保留框架全域实测"
-    );
-    assert_eq!(
-        scoped_measured(root, &plan, &files, &["another-suite/src/a.ts".to_owned()]),
-        None,
-        "范围不落本 suite root → 不参与本 suite 判定"
-    );
-    assert_eq!(
-        scoped_measured(root, &plan, &files, &[]),
-        None,
-        "空范围 → 全域口径"
+        "root 内无逐文件条目 → 调用方保留框架全域实测"
     );
 }
 
 #[test]
 fn 范围收窄_非istanbul工件不生效() {
     let root = Path::new("scope-test-root");
-    let files = vec![entry(&absolute(root, "app/src/a.ts"), (8, 10), None, None)];
+    let files = vec![entry(
+        &absolute(root, "app/src/a.ts"),
+        (8, 10),
+        None,
+        None,
+    )];
     let plan = plan("app", CoverageFormat::LlvmCov);
     assert_eq!(
-        scoped_measured(root, &plan, &files, &["app/src/a.ts".to_owned()]),
+        scoped_measured(root, &plan, &files),
         None,
         "llvm-cov 逐文件工件不携三维计数 → 保留全域口径"
     );
@@ -236,10 +155,45 @@ fn 范围收窄_非istanbul工件不生效() {
 #[test]
 fn 范围收窄_相对路径条目同样命中() {
     let root = Path::new("scope-test-root");
-    let files = vec![entry("app/src/a.ts", (8, 10), Some((3, 4)), Some((2, 2)))];
+    let files = vec![entry(
+        "app/src/a.ts",
+        (8, 10),
+        Some((3, 4)),
+        Some((2, 2)),
+    )];
     let plan = plan("app", CoverageFormat::Istanbul);
-    let measured =
-        scoped_measured(root, &plan, &files, &["app/src/a.ts".to_owned()]).expect("相对条目命中");
+    let measured = scoped_measured(root, &plan, &files).expect("相对条目命中");
+    assert_eq!(measured.lines, Some(80.0));
+}
+
+#[test]
+fn 范围收窄_root按路径段边界匹配() {
+    let root = Path::new("scope-test-root");
+    let plan = plan("app", CoverageFormat::Istanbul);
+    let files = vec![entry(
+        &absolute(root, "app2/src/a.ts"),
+        (0, 10),
+        Some((0, 4)),
+        Some((0, 2)),
+    )];
+    assert_eq!(
+        scoped_measured(root, &plan, &files),
+        None,
+        "`app2` 不是 `app` 的子路径（按路径段边界，不做裸前缀匹配）"
+    );
+}
+
+#[test]
+fn 范围收窄_suite_root反斜杠归一() {
+    let root = Path::new("scope-test-root");
+    let files = vec![entry(
+        &absolute(root, "app/src/a.ts"),
+        (8, 10),
+        Some((3, 4)),
+        Some((2, 2)),
+    )];
+    let plan = plan("app\\src", CoverageFormat::Istanbul);
+    let measured = scoped_measured(root, &plan, &files).expect("反斜杠 root 归一后命中");
     assert_eq!(measured.lines, Some(80.0));
 }
 
@@ -288,7 +242,7 @@ fn 范围应用_替换实测并按新值重算达阈() {
     );
     let plan = plan("app", CoverageFormat::Istanbul);
 
-    apply(root, &plan, &mut sub, &["app/src/a.ts".to_owned()]);
+    apply(root, &plan, &mut sub);
     let coverage = sub.coverage.expect("覆盖块在位");
     assert_eq!(
         coverage.measured,
@@ -297,15 +251,14 @@ fn 范围应用_替换实测并按新值重算达阈() {
             branches: Some(75.0),
             functions: Some(100.0),
         },
-        "判定改读声明范围的实测值"
+        "判定改读 suite root 内的实测值"
     );
     assert!(!coverage.pass, "lines 80 < 85 → 未达阈重算");
 }
 
 #[test]
-fn 范围应用_无覆盖块或无命中零改动() {
+fn 范围应用_无覆盖块或全工程锚零改动() {
     let root = Path::new("scope-test-root");
-    let plan = plan("app", CoverageFormat::Istanbul);
     let files = vec![entry(
         &absolute(root, "app/src/a.ts"),
         (8, 10),
@@ -316,9 +269,8 @@ fn 范围应用_无覆盖块或无命中零改动() {
     let mut missing_block = sub_report(files.clone(), None);
     apply(
         root,
-        &plan,
+        &plan("app", CoverageFormat::Istanbul),
         &mut missing_block,
-        &["app/src/a.ts".to_owned()],
     );
     assert!(missing_block.coverage.is_none(), "采集缺席不造覆盖块");
 
@@ -336,16 +288,11 @@ fn 范围应用_无覆盖块或无命中零改动() {
         },
         overrides: None,
     };
-    let mut unmatched = sub_report(files, Some(original.clone()));
-    apply(
-        root,
-        &plan,
-        &mut unmatched,
-        &["app/src/not-found.ts".to_owned()],
-    );
+    let mut global = sub_report(files, Some(original.clone()));
+    apply(root, &plan(".", CoverageFormat::Istanbul), &mut global);
     assert_eq!(
-        unmatched.coverage,
+        global.coverage,
         Some(original),
-        "范围无命中 → 实测/判定逐字保留"
+        "全工程锚 → 实测/判定逐字保留"
     );
 }

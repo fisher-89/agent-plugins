@@ -1071,47 +1071,6 @@ async fn 复用门装配_输入失效重跑() {
     );
 }
 
-/// 正向（判定口径输入）：test-design.md 变更 → 复用门失效重跑——覆盖率判定
-/// 范围取自该产物，改它等于改判定口径，旧 summary 不得顶替。
-#[tokio::test]
-async fn 复用门装配_覆盖率范围来源变更失效重跑() {
-    let ws = ChainWs::new("reuse-scope");
-    let spec_src = ws.root().join("preset-results.txt");
-    fs::write(&spec_src, SPEC_OUTPUT).expect("写预置工件");
-    let marker = ws.root().join("shim-marker.log");
-
-    {
-        let _window = path_window();
-        set_shim_env(&spec_src, &ws.results_dest(), Some(&marker), None);
-        ws.run().await.expect("首跑应 Ok");
-    }
-    assert_eq!(ws.marker_count(), 1);
-
-    let design = foundation::layout::change_dir(ws.root(), CHANGE).join("test-design.md");
-    fs::write(
-        &design,
-        "## 单元测试\n\n### app/src/add.mjs -> app/src/add.test.mjs\n",
-    )
-    .expect("写 test-design");
-    std::fs::OpenOptions::new()
-        .write(true)
-        .open(&design)
-        .expect("打开 test-design")
-        .set_modified(std::time::SystemTime::now() + std::time::Duration::from_secs(30))
-        .expect("推进 mtime");
-
-    {
-        let _window = path_window();
-        set_shim_env(&spec_src, &ws.results_dest(), Some(&marker), None);
-        ws.run().await.expect("范围来源变更后重跑应 Ok");
-    }
-    assert_eq!(
-        ws.marker_count(),
-        2,
-        "test-design.md 变更 → 复用门失效（真实重跑）"
-    );
-}
-
 // ---------------------------------------------------------------------------
 // 异常：基础设施 Err 与报告级 error 两态分立
 // ---------------------------------------------------------------------------
