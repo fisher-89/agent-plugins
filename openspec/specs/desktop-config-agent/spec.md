@@ -156,7 +156,7 @@ propose_config({ candidate: {...} })  → Ok { current, candidate, changes: [...
 `source = "config"` 的会话 SHALL 注入一段配置协议知识到 `SessionInjections.preamble`（系统消息合成见 `desktop-agent-execution`「SDK 引擎系统提示词（AGENT.md 注入）」）：
 
 - **生产者形态**：知识 SHALL 由静态骨架 md（`include_str!`）+ 代码派生词表 + 使用指引在装配侧拼成单条文本；签名 SHALL 无入参、SHALL 零 IO——**盘面真值不进 preamble**（取数时机由 `propose_config` 只读模式承担，避免「preamble 拍 T0 / propose 拍 T1 / apply 拍 T2」的双真值时刻）。
-- **骨架关注点**：字段语义与值域（八键）、数值阈值 0–100、`tests[].root` / `projects[].root` 的路径禁令、`projects[].language` 与 `depends_on` 的软规则语义（协议层零校验、归一只在消费侧）、`projects[].depends_on` 是平级边（安装顺序）而非层级来源、`context` / `rules` 当前零工程消费（用户明确要求时才写）、`defaultApplied` 是正常形态（「清零噪音」的准确含义是给**有默认值的**字段写真值，不是给 Option 字段写 `null`）。
+- **骨架关注点**：字段语义与值域（八键）、数值阈值 0–100、`tests[].root` / `projects[].root` 的路径禁令、`projects[].language` 与 `depends_on` 的软规则语义（协议层零校验、归一只在消费侧）、`projects[].depends_on` 是平级边（安装顺序）而非层级来源、`projects[].install` 是可选的非空安装命令覆盖（设置后替代该项目目录的 lockfile 扫描，空白 / 非字符串记 `invalidValue` 并按未设处理）、`context` / `rules` 当前零工程消费（用户明确要求时才写）、`defaultApplied` 是正常形态（「清零噪音」的准确含义是给**有默认值的**字段写真值，不是给 Option 字段写 `null`）。
 - **派生词表**：`KNOWN_KEYS` 八键 ← `known_keys()`；`TestFramework` 八值 ← `TestFramework::ALL`；MUST NOT 手抄。
 - **使用指引**：SHALL 说明 `propose_config` 的两模式（不给候选即返回当前盘面 + 诊断；给候选即校验回环）、候选必须是**完整文件面**、`is_error` 时按逐条诊断修正后重交。
 - **尽力增强、不炸 run**：拼装失败 SHALL 降级为 `preamble = None`，MUST NOT 让发起点 `Err`、MUST NOT 中断 run；文本 MUST NOT 含 `<>` 一类占位符；体量 SHALL 受上限约束（测试锚定，防与 `AGENT.md` 合体后挤压上下文）。
@@ -166,6 +166,11 @@ propose_config({ candidate: {...} })  → Ok { current, candidate, changes: [...
 
 - **WHEN** 新增一个 `KNOWN_KEYS` 条目或一个 `TestFramework` 变体而未改知识骨架
 - **THEN** 知识文本随即含该词（派生消费面测试变红即说明存在手抄）；把词表改成手写字面量即由该测试判红
+
+#### Scenario: 项目子字段知识由骨架承载
+
+- **WHEN** 新增 / 修改 `projects` 元素子字段（`language` / `depends_on` / `install` 一类，不进 `KNOWN_KEYS` 派生词表）
+- **THEN** 同 commit 更新 `config-knowledge.md` 对应语义条目；骨架锚测试（字段名 / 语义关键词在场）与体量上限测试共同守卫，MUST NOT 依赖运行时配置或 schema 镜像补足知识
 
 #### Scenario: 不含盘面真值与占位符
 

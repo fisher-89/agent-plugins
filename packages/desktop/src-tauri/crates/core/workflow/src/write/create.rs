@@ -84,6 +84,8 @@ pub struct BootstrapProject {
     pub root: String,
     /// 依赖的项目根（零引用校验；仅用于推导安装序）
     pub depends_on: Vec<String>,
+    /// 安装命令覆盖（非空；配置时替代该项目的 lockfile 扫描）
+    pub install: Option<String>,
 }
 
 /// kebab-case 字符级判定：等价正则 `^[a-z][a-z0-9]*(-[a-z0-9]+)*$` 语义
@@ -375,9 +377,9 @@ fn write_fs_half(dir: &Path, goal: &str) -> Result<(), String> {
 
 /// 确定性 bootstrap 分派：未配置项目根 → 执行根单扫描（legacy，行为与文案
 /// 逐字不变）；配置了项目根 → 按 `depends_on` 拓扑序逐个安装（依赖先于依赖
-/// 方，同层保持声明序；脏依赖零阻断），命中即在该项目目录执行安装（每项目
-/// 至多一次）。失败 / 未命中均只记警告，不回滚 create（后续确定性检查步大
-/// 声失败兜底；D5 词汇单点）。
+/// 方，同层保持声明序；脏依赖零阻断），每项目优先执行 `install` 覆盖，否则
+/// 按 lockfile 映射安装（每项目至多一次）。失败 / 未命中均只记警告，不回滚
+/// create（后续确定性检查步大声失败兜底；D5 词汇单点）。
 fn bootstrap(
     exec_root: &Path,
     projects: &[BootstrapProject],
@@ -388,21 +390,21 @@ fn bootstrap(
         bootstrap_exec_root(exec_root, vcs, warnings);
         return;
     }
-    for root in install_order(projects) {
-        bootstrap_project(exec_root, root, vcs, warnings);
+    for project in install_order(projects) {
+        bootstrap_project(exec_root, project, vcs, warnings);
     }
 }
 
 /// 安装序推导：`depends_on` 后序 DFS（依赖先于依赖方），同层 tie-break 为
 /// 配置声明序。悬空依赖跳过、自引用 / 成环由 visited 收口、同名 `root` 折叠
 /// 为首次出现——四类脏数据一律零 `Err` 零诊断，产出确定序列。
-fn install_order(projects: &[BootstrapProject]) -> Vec<&str> {
+fn install_order(projects: &[BootstrapProject]) -> Vec<&BootstrapProject> {
     let mut canonical: HashMap<&str, usize> = HashMap::new();
     for (index, project) in projects.iter().enumerate() {
         canonical.entry(project.root.as_str()).or_insert(index);
     }
     let mut visited = vec![false; projects.len()];
-    let mut order: Vec<&str> = Vec::with_capacity(projects.len());
+    let mut order: Vec<&BootstrapProject> = Vec::with_capacity(projects.len());
     for (index, project) in projects.iter().enumerate() {
         if canonical.get(project.root.as_str()) != Some(&index) {
             continue;
@@ -419,7 +421,7 @@ fn visit_order<'a>(
     canonical: &HashMap<&'a str, usize>,
     index: usize,
     visited: &mut [bool],
-    order: &mut Vec<&'a str>,
+    order: &mut Vec<&'a BootstrapProject>,
 ) {
     if visited[index] {
         return;
@@ -431,7 +433,7 @@ fn visit_order<'a>(
             visit_order(projects, canonical, dependency_index, visited, order);
         }
     }
-    order.push(project.root.as_str());
+    order.push(project);
 }
 
 /// legacy（未配置项目根）：执行根探测 lockfile → 映射表首匹配命中即 spawn
@@ -457,18 +459,37 @@ fn bootstrap_exec_root(exec_root: &Path, vcs: &dyn WorktreePort, warnings: &mut 
 }
 
 /// 项目模式（配置了 `projects[].root`）：执行根内项目目录不存在 → 警告跳
-/// 过；lockfile 命中 → 在该项目目录执行安装（cwd = `<exec_root>/<root>`）；
-/// 未命中 → 专项 / 通用注记。每项目至多一条 bootstrap 警告，失败不中断后
-/// 续项目。
+/// 过；`install` 覆盖在场 → 直接执行该命令（不扫 lockfile）；否则 lockfile
+/// 命中 → 在该项目目录执行安装（cwd = `<exec_root>/<root>`）；未命中 → 专项 /
+/// 通用注记。每项目至多一条 bootstrap 警告，失败不中断后续项目。
 fn bootstrap_project(
     exec_root: &Path,
-    root: &str,
+    project: &BootstrapProject,
     vcs: &dyn WorktreePort,
     warnings: &mut Vec<String>,
 ) {
+    let root = project.root.as_str();
     let target = exec_root.join(root);
     if !target.is_dir() {
         warnings.push(format!("项目根 \"{root}\"：在执行根内不存在，跳过依赖引导"));
+        return;
+    }
+    if let Some(command) = project
+        .install
+        .as_deref()
+        .map(str::trim)
+        .filter(|command| !command.is_empty())
+    {
+        match vcs.run_install(&target, command) {
+            Ok(run) if run.success => {}
+            Ok(run) => warnings.push(format!(
+                "项目根 \"{root}\"：依赖引导失败（{command}）: {}",
+                run.summary
+            )),
+            Err(error) => warnings.push(format!(
+                "项目根 \"{root}\"：依赖引导未执行成功（{command}）: {error}"
+            )),
+        }
         return;
     }
     for (lockfile, command) in BOOTSTRAP_LOCKFILE_COMMANDS {

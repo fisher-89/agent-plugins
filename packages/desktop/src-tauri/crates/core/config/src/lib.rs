@@ -205,7 +205,7 @@ pub struct WriteProtectionFile {
 }
 
 /// 项目配置（依赖引导项目锚点）：`root` 为目录锚点，`language` /
-/// `depends_on` 为软规则字段。
+/// `depends_on` / `install` 为软规则字段。
 #[derive(Debug, Clone, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectConfig {
@@ -218,6 +218,9 @@ pub struct ProjectConfig {
     /// 依赖的项目根（保序、不去重、零引用校验；未设为 `None`）——唯一消费者为
     /// bootstrap 拓扑序安装（见 desktop-change-worktree「确定性依赖 bootstrap」）
     pub depends_on: Option<Vec<String>>,
+    /// 依赖引导安装命令覆盖（非空字符串；未设为 `None`）——配置时替代该项目根的
+    /// lockfile 扫描，cwd 仍为项目目录
+    pub install: Option<String>,
 }
 
 /// 顶层未知字段 passthrough 载体：key + 原文值原样保留、无诊断。
@@ -247,8 +250,8 @@ pub struct WorkspaceConfig {
     pub rules: Option<RulesConfig>,
     /// 静态分析工具配置（未设为 `None`）
     pub static_analysis: Option<String>,
-    /// 依赖引导项目锚点列表（元素携可选 `language` / `depends_on`；保序；
-    /// 未设 / 显式 null → 空列表且无诊断）
+    /// 依赖引导项目锚点列表（元素携可选 `language` / `depends_on` / `install`；
+    /// 保序；未设 / 显式 null → 空列表且无诊断）
     pub projects: Vec<ProjectConfig>,
     /// 测试 suite 配置列表（保序；违例 suite 剔除）
     pub tests: Vec<TestSuite>,
@@ -362,6 +365,31 @@ fn opt_string(
                 path,
                 format!(
                     "字段 {key} 必须为字符串（原值 {}），已按未设处理。",
+                    describe_value(other)
+                ),
+            ));
+            None
+        }
+    }
+}
+
+/// 可选非空字符串字段通用组装：缺失 / 显式 null → `None` 无诊断；非空字符串 →
+/// `Some`；空串 / 非字符串 → `None` + `InvalidValue`（空命令会 spawn 成空 shell
+/// 行，按未设处置）。
+fn opt_nonempty_string(
+    map: &Map<String, Value>,
+    key: &str,
+    path: &str,
+    diagnostics: &mut Vec<ConfigDiagnostic>,
+) -> Option<String> {
+    match map.get(key) {
+        None | Some(Value::Null) => None,
+        Some(Value::String(value)) if !value.trim().is_empty() => Some(value.clone()),
+        Some(other) => {
+            diagnostics.push(invalid(
+                path,
+                format!(
+                    "字段 {key} 必须为非空字符串（原值 {}），已按未设处理。",
                     describe_value(other)
                 ),
             ));
@@ -755,7 +783,7 @@ fn is_valid_project_root(root: &str) -> bool {
 }
 
 /// 项目元素组装：非对象 / `root` 缺失或非法 → 整条剔除 + `InvalidValue`；
-/// 合法条目原样保留（`language` / `depends_on` 只判类型、不参与去留；其余
+/// 合法条目原样保留（`language` / `depends_on` / `install` 只判类型、不参与去留；其余
 /// 未知子键忽略，对齐 suite 元素处置）。
 fn assemble_project(
     item: &Value,
@@ -808,10 +836,17 @@ fn assemble_project(
         &format!("{project_path}.depends_on"),
         diagnostics,
     );
+    let install = opt_nonempty_string(
+        map,
+        "install",
+        &format!("{project_path}.install"),
+        diagnostics,
+    );
     Some(ProjectConfig {
         root,
         language,
         depends_on,
+        install,
     })
 }
 

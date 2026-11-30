@@ -5,11 +5,19 @@ import { driftCount, driftReports, resetDrift } from '../../../lib/ipc-drift';
 import type { ExploreRecord } from '../../../types/dto';
 import { useExploreList } from './use-explore-list';
 
-const { invokeMock } = vi.hoisted(() => ({ invokeMock: vi.fn() }));
+const { invokeMock, toastMock } = vi.hoisted(() => ({
+  invokeMock: vi.fn(),
+  toastMock: {
+    success: vi.fn(),
+    warning: vi.fn(),
+    error: vi.fn(),
+  },
+}));
 
 vi.mock('@tauri-apps/api/core', () => ({
   invoke: invokeMock,
 }));
+vi.mock('sonner', () => ({ toast: toastMock }));
 
 // ---------------------------------------------------------------------------
 // fixture（对齐 store::ExploreRecord serde camelCase）
@@ -33,6 +41,7 @@ function record(id: number, name: string, root = ROOT): ExploreRecord {
 
 beforeEach(() => {
   invokeMock.mockReset();
+  for (const fn of Object.values(toastMock)) fn.mockReset();
 });
 
 afterEach(() => {
@@ -455,7 +464,11 @@ describe('useExploreList：详情页动作（updateTitle / promote，AC-5 / AC-8
         );
       }
       if (command === 'promote_explore') {
-        return Promise.resolve({ changeId: 'chg-018f3a-0001', changeName: 'api-retry' });
+        return Promise.resolve({
+          changeId: 'chg-018f3a-0001',
+          changeName: 'api-retry',
+          warnings: [],
+        });
       }
       return Promise.resolve(null);
     });
@@ -476,6 +489,43 @@ describe('useExploreList：详情页动作（updateTitle / promote，AC-5 / AC-8
     });
     await waitFor(() => expect(result.current.records).toEqual([promoted]));
     expect(result.current.records[0].promotedTo).toBe('chg-018f3a-0001');
+    expect(toastMock.warning).not.toHaveBeenCalled();
+  });
+
+  it('promote 携 warnings：warning toast 呈现（body 为换行拼接），清单照常刷新', async () => {
+    const warning = '项目根 "./"：依赖引导失败（pnpm install --frozen-lockfile）: ERR';
+    const promoted = titledRecord(1, 'api-retry', '接口重试策略', 'chg-018f3a-0001');
+    invokeMock.mockImplementation((command: string) => {
+      if (command === 'list_explore_records') {
+        const promotedCalled = invokeMock.mock.calls.some(([n]) => n === 'promote_explore');
+        return Promise.resolve(
+          promotedCalled ? [promoted] : [titledRecord(1, 'api-retry', '接口重试策略')],
+        );
+      }
+      if (command === 'promote_explore') {
+        return Promise.resolve({
+          changeId: 'chg-018f3a-0001',
+          changeName: 'api-retry',
+          warnings: [warning],
+        });
+      }
+      return Promise.resolve(null);
+    });
+
+    const { result } = renderHook(() => useExploreList(ROOT));
+    await waitFor(() =>
+      expect(result.current.records).toEqual([titledRecord(1, 'api-retry', '接口重试策略')]),
+    );
+
+    await act(async () => {
+      await result.current.promote('api-retry', 'requirement');
+    });
+
+    expect(toastMock.warning).toHaveBeenCalledTimes(1);
+    expect(toastMock.warning).toHaveBeenCalledWith('已创建变更「api-retry」', {
+      description: warning,
+    });
+    await waitFor(() => expect(result.current.records).toEqual([promoted]));
   });
 
   it('updateTitle / promote reject：error 置位（清单保持原值）且 Promise 拒绝供详情页行内捕获', async () => {
@@ -640,7 +690,15 @@ describe('useExploreList：updateWorkflowType 动作（回填唯一写口，AC-8
   });
 
   it('三个详情页动作并列可用（updateTitle / updateWorkflowType / promote 同源薄封装）', async () => {
-    invokeMock.mockResolvedValue([record(1, 'api-retry')]);
+    invokeMock.mockImplementation((command: string) =>
+      command === 'promote_explore'
+        ? Promise.resolve({
+            changeId: 'chg-018f3a-0001',
+            changeName: 'api-retry',
+            warnings: [],
+          })
+        : Promise.resolve([record(1, 'api-retry')]),
+    );
 
     const { result } = renderHook(() => useExploreList(ROOT));
     await waitFor(() => expect(result.current.loading).toBe(false));

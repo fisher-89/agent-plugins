@@ -154,8 +154,8 @@ change run SHALL 以双 root 组合执行：
 写面 `create` SHALL 在 worktree 就绪后执行确定性依赖引导，按 workspace 配置的 `projects` 分两种模式。**扫描与安装锚恒为执行根**（`rel = ""` 时即 worktree 根；下文「执行根」即此义）：
 
 - **未配置项目根**（`projects` 缺失 / 空数组）：探测 **执行根**的 lockfile（已知管理器映射：pnpm-lock.yaml / package-lock.json / yarn.lock / Cargo.lock 等，映射表由 design 定稿）→ 首匹配命中则在执行根 spawn 对应安装命令（经 vcs 边界 port）；未知管理器或无 lockfile → 跳过并在警告面注记。
-- **配置了项目根**（`projects` 非空）：按 **`depends_on` 的拓扑序**逐个解析 `<执行根>/<root>`（`root` 为相对执行根的项目目录，`.` 等价执行根）——依赖先于依赖方安装，无依赖或同层者保持**配置声明序**（声明序是唯一 tie-break，MUST NOT 改按字典序）；每个项目独立探测同一张映射表，首匹配命中即在该项目目录 spawn 安装（cwd = 项目目录）；每个项目至多一次安装，多个项目可各自安装。**脏依赖数据 MUST NOT 阻断安装**（校验面不做引用校验，消费面天然免疫）：`depends_on` 指向未声明 root 的悬空项直接跳过、自引用与成环经 `visited` 集合收口、同名 `root` 重复项折叠为一次安装（以首次出现为准）——四种情形一律零 `Err`、零新增诊断，产出确定安装序。项目目录不存在 / 无已知 lockfile / 安装失败均在该项目的警告注记（文案含项目根）并继续后续项目；MUST NOT 回退扫描执行根。
-- 配置文件 SHALL 从**主 workspace root** 读取（create 时刻的当前配置，含未提交改动）；worktree 内配置副本仍停在 base commit。项目根 SHALL 承载扫描 / 安装锚点、编码语言标注与项目间依赖声明三项语义；**这三项之外 MUST NOT 承载语义**（MUST NOT 沦为通用元数据口袋；字段面与软规则边界见 desktop-workspace-config「项目协议语义边界与消费点纪律」）。
+- **配置了项目根**（`projects` 非空）：按 **`depends_on` 的拓扑序**逐个解析 `<执行根>/<root>`（`root` 为相对执行根的项目目录，`.` 等价执行根）——依赖先于依赖方安装，无依赖或同层者保持**配置声明序**（声明序是唯一 tie-break，MUST NOT 改按字典序）；每个项目若有 `install` 覆盖则在该项目目录执行该命令（cwd = 项目目录，**不探测 lockfile**），否则独立探测同一张映射表、首匹配命中即在该项目目录 spawn 安装（cwd = 项目目录）；每个项目至多一次安装，多个项目可各自安装。**脏依赖数据 MUST NOT 阻断安装**（校验面不做引用校验，消费面天然免疫）：`depends_on` 指向未声明 root 的悬空项直接跳过、自引用与成环经 `visited` 集合收口、同名 `root` 重复项折叠为一次安装（以首次出现为准）——四种情形一律零 `Err`、零新增诊断，产出确定安装序。项目目录不存在 / 无已知 lockfile / 安装失败均在该项目的警告注记（文案含项目根）并继续后续项目；MUST NOT 回退扫描执行根。
+- 配置文件 SHALL 从**主 workspace root** 读取（create 时刻的当前配置，含未提交改动）；worktree 内配置副本仍停在 base commit。项目根 SHALL 承载扫描 / 安装锚点、编码语言标注、项目间依赖声明与安装命令覆盖四项语义；**这四项之外 MUST NOT 承载语义**（MUST NOT 沦为通用元数据口袋；字段面与软规则边界见 desktop-workspace-config「项目协议语义边界与消费点纪律」）。
 
 bootstrap 失败 SHALL NOT 回滚 create（建档与 worktree 保留），失败信息 SHALL 立即呈现于 create 产出警告清单（static-check / test-execution 为确定性步骤无 agent 救场，后续大声失败兜底）。
 
@@ -204,9 +204,14 @@ bootstrap 失败 SHALL NOT 回滚 create（建档与 worktree 保留），失败
 - **WHEN** 某项目目录同时含 `pnpm-lock.yaml` 与 `package-lock.json`
 - **THEN** 该项目恰执行一次安装（映射表首匹配 `pnpm install --frozen-lockfile`），后续项目继续扫描
 
+#### Scenario: install 覆盖替代 lockfile 扫描
+
+- **WHEN** 某项目配置 `install: "corepack pnpm install --frozen-lockfile"`，且其目录同时含或不含 `pnpm-lock.yaml`
+- **THEN** 该项目恰执行一次该覆盖命令（cwd = 项目目录），lockfile 映射不参与、无「未识别依赖管理器」注记；命令失败按项目根记失败警告并继续后续项目
+
 #### Scenario: 配置根缺失与项目无 lockfile
 
-- **WHEN** `projects` 含执行根内不存在的 root，或项目目录存在但无任何已知 lockfile
+- **WHEN** `projects` 含执行根内不存在的 root，或项目目录存在但无任何已知 lockfile 且未配置 `install`
 - **THEN** 该项目零安装，警告清单含「项目根 "<root>"：在执行根内不存在，跳过依赖引导」或「项目根 "<root>"：未识别依赖管理器，跳过依赖引导」；create 照常成功并继续后续项目
 
 #### Scenario: 非空 projects 抑制根扫描
@@ -261,12 +266,12 @@ bootstrap 失败 SHALL NOT 回滚 create（建档与 worktree 保留），失败
 
 ### Requirement: worktree 路径 UI 可见性
 
-create 产出与 change 详情 SHALL 暴露 worktree 绝对路径（记录带 worktree 时），供用户 review / 手动 commit / merge 可达（worktree 藏于 home 数据目录下的可见性补偿）；legacy 记录 SHALL 出线 null（前端不呈现该信息面）。**执行根在场时 SHALL 另出线 `execRoot` 并以两行呈现**——`worktree：<host>`（git 落位目录，对得上 `git worktree list`、供开编辑器看整棵检出）+ `执行根：<execRoot>`（本 change 的工作面，用户实际编辑的地方）；`execRoot = null`（legacy / 根 workspace）时 MUST NOT 渲染第二行、MUST NOT 留空行。两列 MUST NOT 互相顶替（把执行根当落位目录给用户，会让用户 `cd` 到既不是自己编辑处、也不是 `git worktree list` 所里的位置）。create 对话框 SHALL 行内呈现警告清单（脏仓 / bootstrap）。详情出线经 detail DTO 字段演进（wire contract 冻结约束下走 golden 显式重写流程）。
+create 产出与 change 详情 SHALL 暴露 worktree 绝对路径（记录带 worktree 时），供用户 review / 手动 commit / merge 可达（worktree 藏于 home 数据目录下的可见性补偿）；legacy 记录 SHALL 出线 null（前端不呈现该信息面）。**执行根在场时 SHALL 另出线 `execRoot` 并以两行呈现**——`worktree：<host>`（git 落位目录，对得上 `git worktree list`、供开编辑器看整棵检出）+ `执行根：<execRoot>`（本 change 的工作面，用户实际编辑的地方）；`execRoot = null`（legacy / 根 workspace）时 MUST NOT 渲染第二行、MUST NOT 留空行。两列 MUST NOT 互相顶替（把执行根当落位目录给用户，会让用户 `cd` 到既不是自己编辑处、也不是 `git worktree list` 所里的位置）。create 成功的警告清单（脏仓 / bootstrap）SHALL 以 warning toast 呈现（弹窗关闭后仍可见）——MUST NOT 静默丢弃。详情出线经 detail DTO 字段演进（wire contract 冻结约束下走 golden 显式重写流程）。
 
 #### Scenario: create 成功呈现路径与警告
 
 - **WHEN** create 成功返回（含或不含警告）
-- **THEN** 对话框成功面呈现 worktree 绝对路径（`execRoot` 非空时另起一行呈现执行根）与警告清单（有则行内列出）
+- **THEN** 警告清单非空时以 warning toast 呈现（title 含变更名、body 为警告逐条换行拼接）并照常导航详情；worktree / 执行根路径经详情信息面呈现（`execRoot` 非空时两行）
 
 #### Scenario: 详情信息行可达
 
@@ -295,7 +300,7 @@ create 产出与 change 详情 SHALL 暴露 worktree 绝对路径（记录带 wo
 6. **孤儿 worktree 对账（两源）**：create 中途崩溃遗留的 worktree / branch、以及删除失败留下的已注销孤儿，SHALL 以**两源**对账——① `git worktree list`；② 直接检查 worktree 落位根 `<git 根父目录>/.worktrees/<仓库目录名>/` 下的子目录。已注销孤儿不在 git 登记面（`list` 不显示、`prune` 无输出、`remove` 报 `not a working tree`），单靠 git 对账无法定位，故面向用户的残留指引 MUST NOT 只给 git 一侧。有建档记录的残留经清单删除入口勾选「同时清空 worktree」清理（desktop-change-delete——删除面按记录定位，故只覆盖有建档记录的残留），且回收单点自带 OS 层兜底、一次失败不再等于终态（见「worktree 回收两段式」）；无记录的孤儿仍须手动删除其目录。create 前置校验保证下次创建显式报错而非误用；create 前置 worktree 磁盘保底门槛为失控防线（见 desktop-change-create）。
 7. **report_dir 绝对路径接受失效**：phase_log 报告文本内嵌的 worktree 绝对路径在 worktree 删除后失效（转录历史，仅展示面），不做相对化；归档 Cleanup 步使删除成为缺省路径，本边界维持。
 8. **并行 merge 冲突处置分层**：两 change 改同一文件各自绿、merge 撞时——经 archive 相位自动合入的冲突由 Rebase / ResolveConflicts 步的解冲突 agent 裁决（agent 无法裁决时 lean 档停链转人工，见 desktop-change-archive）；链外用户手动 merge 的冲突走 git 原生冲突处理。
-9. **上游锁面不可表达**：`projects[].root` 的校验拒绝 `..` 段与绝对路径（该路径会成为安装命令的 cwd，逃逸即拆 cwd 逃逸护栏）⇒ 子目录 workspace 无法声明仓库根的 lockfile（monorepo 根 `pnpm-lock.yaml` 一类）；legacy 扫描也只看执行根 ⇒ 恒落「未识别依赖管理器，跳过依赖引导」。逃生口是 `projects: [{ root: "." }]`（仅当依赖清单就在执行根时有效），MUST NOT 为「看到仓库根」放开路径逃逸。
+9. **上游锁面不可表达**：`projects[].root` 的校验拒绝 `..` 段与绝对路径（该路径会成为安装命令的 cwd，逃逸即拆 cwd 逃逸护栏）⇒ 子目录 workspace 无法声明仓库根的 lockfile（monorepo 根 `pnpm-lock.yaml` 一类）；legacy 扫描也只看执行根 ⇒ 恒落「未识别依赖管理器，跳过依赖引导」。逃生口是 `projects: [{ root: "." }]`（仅当依赖清单就在执行根时有效）与 `projects[].install` 命令覆盖（cwd 仍囚于项目根），MUST NOT 为「看到仓库根」放开路径逃逸。
 
 #### Scenario: 边界留痕可考
 

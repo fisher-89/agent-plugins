@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 
 import { ipc } from '../../../lib/ipc';
+import { notify } from '../../../lib/notify';
 import { type ExploreRecord } from '../../../types/generated/bindings';
 
 export interface ExploreListState {
@@ -20,7 +21,8 @@ export interface ExploreListState {
   updateTitle: (name: string, title: string) => Promise<void>;
   /** 工作流类型回填（workflow_type 回填唯一写口；promote 选择器改即写）：invoke 后 refresh；失败向外 rethrow 供行内呈现 */
   updateWorkflowType: (name: string, workflowType: string) => Promise<void>;
-  /** 启动变更（promote，move 语义）：invoke 后 refresh；失败向外 rethrow 供行内呈现 */
+  /** 启动变更（promote，move 语义）：invoke 后 refresh，create 警告经 warning
+   * toast 呈现；失败向外 rethrow 供行内呈现 */
   promote: (name: string, workflowType: string) => Promise<void>;
 }
 
@@ -119,8 +121,12 @@ function useExploreDetailActions(
     async (name: string, workflowType: string) => {
       if (!root) return;
       try {
-        await ipc.promoteExplore(root, name, workflowType);
+        const outcome = await ipc.promoteExplore(root, name, workflowType);
         refresh();
+        // 与新建变更同口径：bootstrap / 脏仓警告经 toast 呈现，不静默丢弃
+        if (outcome.warnings.length > 0) {
+          notify('warning', `已创建变更「${outcome.changeName}」`, outcome.warnings.join('\n'));
+        }
       } catch (err: unknown) {
         onError(String(err));
         throw err;

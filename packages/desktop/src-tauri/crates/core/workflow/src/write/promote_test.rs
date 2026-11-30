@@ -601,13 +601,14 @@ fn promote_删笔记失败显式err携change_id与回写指引() {
 // 出线契约与 sync 纪律
 // ---------------------------------------------------------------------------
 
-/// PromoteOutcome 线形（边界）：返回 DTO 两字段 serde camelCase 出线
-/// （`changeId` / `changeName`），键集恰两键。
+/// PromoteOutcome 线形（边界）：返回 DTO 三字段 serde camelCase 出线
+/// （`changeId` / `changeName` / `warnings`），键集恰三键。
 #[test]
-fn promote_outcome线形camel_case两键() {
+fn promote_outcome线形camel_case三键() {
     let outcome = PromoteOutcome {
         change_id: "0198f7a0-0000-7000-8000-0000000000a1".to_owned(),
         change_name: "api-retry".to_owned(),
+        warnings: vec!["项目根 \"web\"：依赖引导失败（make install）: ERR".to_owned()],
     };
     let value = serde_json::to_value(&outcome).expect("serde 出线应成功");
     assert_eq!(
@@ -616,13 +617,36 @@ fn promote_outcome线形camel_case两键() {
     );
     assert_eq!(value["changeName"], serde_json::json!("api-retry"));
     assert_eq!(
+        value["warnings"],
+        serde_json::json!(["项目根 \"web\"：依赖引导失败（make install）: ERR"])
+    );
+    assert_eq!(
         value.as_object().map(|map| map.len()),
-        Some(2),
-        "线形恰两键（changeId / changeName）"
+        Some(3),
+        "线形恰三键（changeId / changeName / warnings）"
     );
     // 往返无损
     let back: PromoteOutcome = serde_json::from_value(value).expect("反序列化应成功");
-    assert_eq!(back, outcome, "两字段往返逐字段相等");
+    assert_eq!(back, outcome, "三字段往返逐字段相等");
+}
+
+/// create 警告透传（正向）：promote 走 legacy 扫描且空检出无 lockfile → 注记
+/// 随 `PromoteOutcome.warnings` 出线（与 CreateOutcome 同源，前端可呈现）。
+#[test]
+fn promote_warnings透传_create警告原样出线() {
+    let env = Env::new("warnings-passthrough");
+    let note = "# 标题\n正文";
+    env.seed_note("warn-topic", note);
+
+    let outcome = env
+        .promote("warn-topic", note, "标题")
+        .expect("promote 应成功");
+
+    assert_eq!(
+        outcome.warnings,
+        vec!["未识别依赖管理器，跳过依赖引导".to_owned()],
+        "create 警告原样透传（不丢弃、不改写）"
+    );
 }
 
 /// sync 零 Tauri / 零 tokio 纪律（边界）：`promote_explore` 为 sync 函数——在
@@ -803,6 +827,7 @@ fn proj_with(root: &str, depends_on: &[&str]) -> BootstrapProject {
             .iter()
             .map(|dependency| (*dependency).to_owned())
             .collect(),
+        install: None,
     }
 }
 

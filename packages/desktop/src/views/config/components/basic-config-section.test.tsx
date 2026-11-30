@@ -52,8 +52,8 @@ describe('BasicConfigSection：基础配置分区呈现（AC-5）', () => {
       <BasicConfigSection
         config={makeConfig({
           projects: [
-            { root: 'packages/desktop', language: null, dependsOn: null },
-            { root: 'packages/desktop/src-tauri', language: null, dependsOn: null },
+            { root: 'packages/desktop', language: null, dependsOn: null, install: null },
+            { root: 'packages/desktop/src-tauri', language: null, dependsOn: null, install: null },
           ],
         })}
         defaultedPaths={new Set()}
@@ -99,7 +99,7 @@ describe('BasicConfigSection：基础配置分区呈现（AC-5）', () => {
     render(
       <BasicConfigSection
         config={makeConfig({
-          projects: [{ root: 'packages/desktop', language: null, dependsOn: null }],
+          projects: [{ root: 'packages/desktop', language: null, dependsOn: null, install: null }],
           rules: { proposal: [], tasks: ['仅一条'] },
         })}
         defaultedPaths={new Set(['tests[0].coverage.lines', 'context'])}
@@ -114,8 +114,8 @@ describe('BasicConfigSection：基础配置分区呈现（AC-5）', () => {
   });
 });
 
-describe('ProjectsGroup：projects 区两协议字段呈现（AC-7）', () => {
-  it('单项目已设两字段：该 li 文本依次含 root / language：<值> / depends_on：<值>', () => {
+describe('ProjectsGroup：projects 区三协议字段呈现（AC-7）', () => {
+  it('单项目已设三字段：该 li 文本依次含 root / language：<值> / depends_on：<值> / install：<值>', () => {
     render(
       <BasicConfigSection
         config={makeConfig({
@@ -124,6 +124,7 @@ describe('ProjectsGroup：projects 区两协议字段呈现（AC-7）', () => {
               root: 'packages/desktop',
               language: 'typescript',
               dependsOn: ['packages/desktop/src-tauri'],
+              install: 'corepack pnpm install --frozen-lockfile',
             },
           ],
         })}
@@ -135,10 +136,13 @@ describe('ProjectsGroup：projects 区两协议字段呈现（AC-7）', () => {
     const items = group.querySelectorAll('li');
     expect(items).toHaveLength(1);
     expect(items[0]?.textContent).toBe(
-      'packages/desktoplanguage：typescriptdepends_on：packages/desktop/src-tauri',
+      'packages/desktoplanguage：typescriptdepends_on：packages/desktop/src-tauriinstall：corepack pnpm install --frozen-lockfile',
     );
     expect(screen.getByText('language：typescript') !== null).toBe(true);
     expect(screen.getByText('depends_on：packages/desktop/src-tauri') !== null).toBe(true);
+    expect(screen.getByText('install：corepack pnpm install --frozen-lockfile') !== null).toBe(
+      true,
+    );
   });
 
   it('多项目不同值并列：逐项呈现不串行，顺序 = 配置序', () => {
@@ -146,8 +150,8 @@ describe('ProjectsGroup：projects 区两协议字段呈现（AC-7）', () => {
       <BasicConfigSection
         config={makeConfig({
           projects: [
-            { root: 'web', language: 'typescript', dependsOn: ['api'] },
-            { root: 'api', language: 'rust', dependsOn: null },
+            { root: 'web', language: 'typescript', dependsOn: ['api'], install: 'make install' },
+            { root: 'api', language: 'rust', dependsOn: null, install: null },
           ],
         })}
         defaultedPaths={new Set()}
@@ -157,16 +161,16 @@ describe('ProjectsGroup：projects 区两协议字段呈现（AC-7）', () => {
     const group = screen.getByTestId('config-projects');
     const items = Array.from(group.querySelectorAll('li')).map((item) => item.textContent);
     expect(items).toEqual([
-      'weblanguage：typescriptdepends_on：api',
-      'apilanguage：rustdepends_on：未设',
+      'weblanguage：typescriptdepends_on：apiinstall：make install',
+      'apilanguage：rustdepends_on：未设install：未设',
     ]);
   });
 
-  it('两字段均未设：两处「未设」，root 仍呈现（未设不吞行）', () => {
+  it('三字段均未设：三处「未设」，root 仍呈现（未设不吞行）', () => {
     render(
       <BasicConfigSection
         config={makeConfig({
-          projects: [{ root: 'packages/desktop', language: null, dependsOn: null }],
+          projects: [{ root: 'packages/desktop', language: null, dependsOn: null, install: null }],
         })}
         defaultedPaths={new Set()}
       />,
@@ -174,6 +178,7 @@ describe('ProjectsGroup：projects 区两协议字段呈现（AC-7）', () => {
 
     expect(screen.getByText('language：未设') !== null).toBe(true);
     expect(screen.getByText('depends_on：未设') !== null).toBe(true);
+    expect(screen.getByText('install：未设') !== null).toBe(true);
     expect(screen.getByText('packages/desktop') !== null).toBe(true);
   });
 
@@ -188,7 +193,7 @@ describe('ProjectsGroup：projects 区两协议字段呈现（AC-7）', () => {
       const { unmount } = render(
         <BasicConfigSection
           config={makeConfig({
-            projects: [{ root: 'web', language: null, dependsOn }],
+            projects: [{ root: 'web', language: null, dependsOn, install: null }],
           })}
           defaultedPaths={new Set()}
         />,
@@ -203,7 +208,7 @@ describe('ProjectsGroup：projects 区两协议字段呈现（AC-7）', () => {
     render(
       <BasicConfigSection
         config={makeConfig({
-          projects: [{ root: 'web', language: '', dependsOn: [] }],
+          projects: [{ root: 'web', language: '', dependsOn: [], install: null }],
         })}
         defaultedPaths={new Set()}
       />,
@@ -211,7 +216,7 @@ describe('ProjectsGroup：projects 区两协议字段呈现（AC-7）', () => {
 
     const group = screen.getByTestId('config-projects');
     const item = group.querySelector('li');
-    expect(item?.textContent).toBe('weblanguage：depends_on：（空列表）');
+    expect(item?.textContent).toBe('weblanguage：depends_on：（空列表）install：未设');
     expect(screen.queryByText('language：未设')).toBeNull();
   });
 
@@ -230,7 +235,7 @@ describe('ProjectsGroup：projects 区两协议字段呈现（AC-7）', () => {
     render(
       <BasicConfigSection
         config={makeConfig({
-          projects: [{ root: 'web', language: longLanguage, dependsOn: deps }],
+          projects: [{ root: 'web', language: longLanguage, dependsOn: deps, install: null }],
         })}
         defaultedPaths={new Set()}
       />,
@@ -244,7 +249,7 @@ describe('ProjectsGroup：projects 区两协议字段呈现（AC-7）', () => {
     render(
       <BasicConfigSection
         config={makeConfig({
-          projects: [{ root: 'web', language: 'Type\nScript🙂', dependsOn: null }],
+          projects: [{ root: 'web', language: 'Type\nScript🙂', dependsOn: null, install: null }],
         })}
         defaultedPaths={new Set()}
       />,
@@ -259,7 +264,9 @@ describe('ProjectsGroup：projects 区两协议字段呈现（AC-7）', () => {
     render(
       <BasicConfigSection
         config={makeConfig({
-          projects: [{ root: 'web', language: 'typescript', dependsOn: ['api'] }],
+          projects: [
+            { root: 'web', language: 'typescript', dependsOn: ['api'], install: 'make install' },
+          ],
         })}
         defaultedPaths={new Set()}
       />,

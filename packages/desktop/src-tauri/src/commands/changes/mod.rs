@@ -482,7 +482,7 @@ pub(crate) async fn create_change_with<R: tauri::Runtime>(
     let main_root = PathBuf::from(root);
     let vcs = ProcessWorktree::new();
     tauri::async_runtime::spawn_blocking(move || {
-        // 项目锚点（root + depends_on）经 config crate 读取（主 workspace root
+        // 项目锚点（root + depends_on + install）经 config crate 读取（主 workspace root
         // 当前配置；未配置 / 空列表 → legacy worktree 根扫描由写面分派）；
         // language 在安装路径不消费。
         let projects: Vec<write::BootstrapProject> = config::load(&main_root)
@@ -492,6 +492,7 @@ pub(crate) async fn create_change_with<R: tauri::Runtime>(
             .map(|project| write::BootstrapProject {
                 root: project.root,
                 depends_on: project.depends_on.unwrap_or_default(),
+                install: project.install,
             })
             .collect();
         // worktree 落位父锚由写面经 vcs port 单点派生（git 根同级

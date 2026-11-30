@@ -1385,11 +1385,13 @@ export const ProjectConfigSchema = z.strictObject({
 	get root() { return z.string(); },
 	get language() { return z.string().nullable(); },
 	get dependsOn() { return z.array(z.string()).nullable(); },
+	get install() { return z.string().nullable(); },
 });
 
 export const PromoteOutcomeSchema = z.strictObject({
 	get changeId() { return z.string(); },
 	get changeName() { return z.string(); },
+	get warnings() { return z.array(z.string()); },
 });
 
 export const RecordEnvelopeSchema = z.strictObject({

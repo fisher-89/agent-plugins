@@ -102,7 +102,7 @@ function ipc(command: string): Promise<unknown> {
     });
   }
   if (command === 'promote_explore') {
-    return Promise.resolve({ changeId: 'chg-1', changeName: 'api-retry' });
+    return Promise.resolve({ changeId: 'chg-1', changeName: 'api-retry', warnings: [] });
   }
   if (command === 'create_explore_record') return Promise.resolve(placeholderRecord());
   if (command === 'update_explore_title') return Promise.resolve(placeholderRecord());

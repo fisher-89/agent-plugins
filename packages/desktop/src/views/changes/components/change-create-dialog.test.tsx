@@ -4,10 +4,22 @@ import { beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 import { driftCount, resetDrift } from '../../../lib/ipc-drift';
 import { ChangeCreateDialog } from './change-create-dialog';
 
-// 仅进程边界 mock
-const { invokeMock } = vi.hoisted(() => ({ invokeMock: vi.fn() }));
+// 仅进程边界 mock；toast 轨按参数断言（沿 use-change-list.toast.test 先例）
+const { invokeMock, toastMock } = vi.hoisted(() => ({
+  invokeMock: vi.fn(),
+  toastMock: {
+    success: vi.fn(),
+    warning: vi.fn(),
+    error: vi.fn(),
+  },
+}));
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
+vi.mock('sonner', () => ({ toast: toastMock }));
+
+beforeEach(() => {
+  for (const fn of Object.values(toastMock)) fn.mockReset();
+});
 
 const ROOT = '/repo';
 
@@ -581,5 +593,54 @@ describe('ChangeCreateDialog：成功面零路径渲染（零代码复核锚）'
     await waitFor(() => expect(screen.queryByTestId('change-create-name')).toBeNull());
     expect(document.body.textContent).not.toContain('C:\\host\\repo\\packages\\desktop');
     expect(document.body.textContent).not.toContain('执行根');
+  });
+});
+
+describe('ChangeCreateDialog：创建成功警告面（脏仓 / 依赖引导）', () => {
+  beforeEach(() => {
+    invokeMock.mockReset();
+  });
+
+  /** 按命令名分发：create_change 回带警告的 outcome，notification_record 走旁路。 */
+  function answerWithWarnings(warnings: string[]): void {
+    invokeMock.mockImplementation((command: string) =>
+      command === 'create_change'
+        ? Promise.resolve({ ...OUTCOME, warnings })
+        : Promise.resolve(null),
+    );
+  }
+
+  it('warnings 非空：warning toast 呈现逐条警告（body 为换行拼接），创建仍成功导航', async () => {
+    const warnings = [
+      '项目根 "./"：依赖引导失败（pnpm install --frozen-lockfile）: ERR_PNPM_BROKEN_LOCKFILE',
+      '主仓有未提交改动',
+    ];
+    answerWithWarnings(warnings);
+    const onCreated = vi.fn();
+    renderDialog(onCreated);
+    openForm();
+
+    submit('fix-bug', '警告面目标');
+
+    await waitFor(() => expect(onCreated).toHaveBeenCalledWith(OUTCOME.id));
+    expect(toastMock.warning).toHaveBeenCalledTimes(1);
+    expect(toastMock.warning).toHaveBeenCalledWith('已创建变更「fix-bug」', {
+      description: warnings.join('\n'),
+    });
+    expect(
+      invokeMock.mock.calls.filter(([command]) => command === 'notification_record'),
+    ).toHaveLength(1);
+  });
+
+  it('warnings 为空：零 warning toast（干净仓顺利路径静默）', async () => {
+    answerWithWarnings([]);
+    const onCreated = vi.fn();
+    renderDialog(onCreated);
+    openForm();
+
+    submit('fix-bug', '干净目标');
+
+    await waitFor(() => expect(onCreated).toHaveBeenCalledWith(OUTCOME.id));
+    expect(toastMock.warning).not.toHaveBeenCalled();
   });
 });

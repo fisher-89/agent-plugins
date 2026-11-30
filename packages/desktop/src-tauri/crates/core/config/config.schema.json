@@ -41,7 +41,7 @@
       "type": "string"
     },
     "projects": {
-      "description": "依赖引导项目锚点列表（相对执行根；元素为 root 锚点与可选 language / depends_on；有配置时按 depends_on 拓扑序逐项目扫描 lockfile 并在其目录执行安装）",
+      "description": "依赖引导项目锚点列表（相对执行根；元素为 root 锚点与可选 language / depends_on / install；有配置时按 depends_on 拓扑序逐项目扫描 lockfile 并在其目录执行安装）",
       "default": [],
       "type": "array",
       "items": {
@@ -62,6 +62,10 @@
               "type": "string"
             },
             "description": "依赖的项目根（值宜为某个 projects[].root；不做引用校验，安装时依赖先于依赖方）"
+          },
+          "install": {
+            "type": "string",
+            "description": "依赖引导安装命令覆盖（非空字符串；配置时替代 lockfile 扫描，cwd 为项目目录，命令经系统 shell 执行）"
           }
         },
         "required": [

@@ -82,12 +82,12 @@ queries SHALL 新增目录扫描（`scan_explores(layout)` 或等价 API）：�
 4. 调 workflow 写面 `promote_explore`（复用 change `create`：`name = explore.name`、`goal = 笔记全文`、`title = explore.title`、`workflow_type = 入参`，成功后删主仓 `.dev-team/explores/<name>.md`）；
 5. 写面成功后调 store `mark_explore_promoted(root, name, change_id)` 打标（会话链保留，MUST NOT 删 explore 记录）。
 
-命令 SHALL 返回 `PromoteOutcome`（`change_id` / `change_name`）。磁盘笔记删除 SHALL 仅经 workflow 写面完成，命令层 MUST NOT 直接 `remove_file`。写面 `promote_explore` SHALL 为 sync、零 Tauri、零 tokio（沿写面纪律），经 `Layout` 取全部磁盘路径（MUST NOT 自拼 `openspec` 字面量），并把 `workflow_type` 透传 `create`。
+命令 SHALL 返回 `PromoteOutcome`（`change_id` / `change_name` / `warnings`——create 的脏仓 / 依赖引导警告原样透传）。磁盘笔记删除 SHALL 仅经 workflow 写面完成，命令层 MUST NOT 直接 `remove_file`。写面 `promote_explore` SHALL 为 sync、零 Tauri、零 tokio（沿写面纪律），经 `Layout` 取全部磁盘路径（MUST NOT 自拼 `openspec` 字面量），并把 `workflow_type` 透传 `create`。
 
 #### Scenario: promote move 成功
 
 - **WHEN** 对已落盘且非空白的 kebab explore（`api-retry`，笔记首行 `# API 重试调研`，类型选择 requirement）调用 `promote_explore`
-- **THEN** 返回 `PromoteOutcome`（change_id / change_name=api-retry）；worktree 内 `changes/api-retry/explore.md` 内容为笔记全文；主仓 `.dev-team/explores/api-retry.md` 已删；store 记录 `promoted_to = change_id` 且会话链保留；铸出 change `workflow_type = "requirement"`
+- **THEN** 返回 `PromoteOutcome`（change_id / change_name=api-retry / warnings 与 create 产出同源）；worktree 内 `changes/api-retry/explore.md` 内容为笔记全文；主仓 `.dev-team/explores/api-retry.md` 已删；store 记录 `promoted_to = change_id` 且会话链保留；铸出 change `workflow_type = "requirement"`
 
 #### Scenario: test-only 类型透传
 

@@ -12,7 +12,8 @@ use crate::write::worktree::WorktreePort;
 use crate::write::BootstrapProject;
 
 /// promote 产出（IPC DTO）：本次铸出的 change 身份锚（前端跳转 / 一切后续寻
-/// 址入参）与 change 名（= explore name，promote 免转换语义的显式呈现）。
+/// 址入参）、change 名（= explore name，promote 免转换语义的显式呈现）与 create
+/// 警告清单（脏仓 / 依赖引导，与 `CreateOutcome.warnings` 同源）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct PromoteOutcome {
@@ -20,6 +21,8 @@ pub struct PromoteOutcome {
     pub change_id: String,
     /// change 名（= explore 记录 name，恒裸名）
     pub change_name: String,
+    /// create 产出的警告清单（清空即空列表）
+    pub warnings: Vec<String>,
 }
 
 /// promote（move）：调 [`create`](crate::write::create) 建 change（goal = 笔记
@@ -70,5 +73,6 @@ pub fn promote_explore(
     Ok(PromoteOutcome {
         change_id: outcome.id,
         change_name: outcome.name,
+        warnings: outcome.warnings,
     })
 }

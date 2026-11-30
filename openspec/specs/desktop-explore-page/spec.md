@@ -178,12 +178,17 @@ agent 会话中**经专用工具 `create_explore_note` 定名落盘**的笔记 S
 
 ### Requirement: promote 启动变更入口
 
-探索详情页 SHALL 在记录 `promoted_to` 为空时提供「启动变更」入口，并在入口旁提供工作流类型选择器（普通 select，内联实现，MUST NOT 抽共享组件）：默认值 = `record.workflow_type`（推算值），可改 `requirement` / `test-only`。点击后 SHALL 调 `promote_explore(root, name, workflow_type)`，成功后刷新清单并停留在详情页（promoted 态随即呈现「已转变更」+ 跳转，MUST NOT 自动导航离开）。`promoted_to` 非空时 SHALL 不呈现「启动变更」入口。后端错误 SHALL 行内呈现（break-all 错误块），用户可改后重试。测试挂钩 SHALL 使用 data-testid，MUST NOT 以样式类名作查询挂钩。
+探索详情页 SHALL 在记录 `promoted_to` 为空时提供「启动变更」入口，并在入口旁提供工作流类型选择器（普通 select，内联实现，MUST NOT 抽共享组件）：默认值 = `record.workflow_type`（推算值），可改 `requirement` / `test-only`。点击后 SHALL 调 `promote_explore(root, name, workflow_type)`，成功后刷新清单并停留在详情页（promoted 态随即呈现「已转变更」+ 跳转，MUST NOT 自动导航离开）；返回的 `warnings` 非空 SHALL 以 warning toast 呈现（title 含变更名、body 为警告逐条换行拼接，与新建变更同口径），MUST NOT 静默丢弃。`promoted_to` 非空时 SHALL 不呈现「启动变更」入口。后端错误 SHALL 行内呈现（break-all 错误块），用户可改后重试。测试挂钩 SHALL 使用 data-testid，MUST NOT 以样式类名作查询挂钩。
 
 #### Scenario: promote 成功流转
 
 - **WHEN** 用户在草稿态 explore 详情以默认（推算）类型点击「启动变更」且 promote 成功
 - **THEN** 清单刷新、记录 `promoted_to` 打标，详情呈 promoted 态（「已转变更」+ 跳转），URL 不离开 `/explores/<name>`；铸出 change 的 `workflow_type` = 用户选择值
+
+#### Scenario: promote 警告呈现
+
+- **WHEN** promote 成功且返回 `warnings` 非空（脏仓 / 依赖引导失败）
+- **THEN** 以 warning toast 呈现（title 含变更名、body 为警告逐条换行拼接），详情仍停在 promoted 态、零自动导航
 
 #### Scenario: 改选类型后 promote
 

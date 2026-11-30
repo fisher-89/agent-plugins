@@ -21,11 +21,12 @@ use crate::state::{
 // store / vcs
 // ---------------------------------------------------------------------------
 
-/// 项目锚点简写（无依赖声明）。
+/// 项目锚点简写（无依赖声明、无安装覆盖）。
 fn proj(root: &str) -> BootstrapProject {
     BootstrapProject {
         root: root.to_owned(),
         depends_on: Vec::new(),
+        install: None,
     }
 }
 
@@ -1772,6 +1773,16 @@ fn proj_with(root: &str, depends_on: &[&str]) -> BootstrapProject {
             .iter()
             .map(|dependency| (*dependency).to_owned())
             .collect(),
+        install: None,
+    }
+}
+
+/// 带安装命令覆盖的项目锚点（无依赖声明）。
+fn proj_with_install(root: &str, install: &str) -> BootstrapProject {
+    BootstrapProject {
+        root: root.to_owned(),
+        depends_on: Vec::new(),
+        install: Some(install.to_owned()),
     }
 }
 
@@ -1895,10 +1906,12 @@ fn 出口再导出取型_经write出口构造入参且拓扑序生效() {
         super::BootstrapProject {
             root: "web".to_owned(),
             depends_on: vec!["api".to_owned()],
+            install: None,
         },
         super::BootstrapProject {
             root: "api".to_owned(),
             depends_on: Vec::new(),
+            install: None,
         },
     ];
 
@@ -1976,6 +1989,7 @@ fn 超大输入_200项目加20层链线性完成且序确定() {
             } else {
                 Vec::new()
             },
+            install: None,
         })
         .collect();
     for index in 0..chain_len {
@@ -2144,6 +2158,106 @@ fn 拓扑序项目根不存在_警告按安装序排列且零安装() {
             "项目根 \"web\"：在执行根内不存在，跳过依赖引导".to_owned(),
         ],
         "缺失警告按安装序排列（依赖方在前）"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// 项目模式：projects[].install 安装命令覆盖
+// ---------------------------------------------------------------------------
+
+/// 覆盖优先（正向）：项目同时有 `pnpm-lock.yaml` 与 `install` 覆盖 → 恰执行
+/// 覆盖命令一次，lockfile 映射不参与；零警告。
+#[test]
+fn install覆盖_优先于lockfile映射() {
+    let env = Env::new("install-override-wins");
+    seed_main_path(&env, "web/pnpm-lock.yaml", "# pnpm");
+    let projects = [proj_with_install(
+        "web",
+        "corepack pnpm install --frozen-lockfile",
+    )];
+
+    let outcome = env
+        .create_with_projects("fix-bug", "覆盖 goal", &projects)
+        .expect("建域应 Ok");
+
+    assert_eq!(
+        env.vcs.installs(),
+        vec![(
+            env.worktree_root.join("fix-bug").join("web"),
+            "corepack pnpm install --frozen-lockfile".to_owned()
+        )],
+        "install 覆盖替代 lockfile 扫描，cwd = 项目根"
+    );
+    assert!(outcome.warnings.is_empty());
+}
+
+/// 覆盖无需 lockfile（正向）：项目目录存在但无任何已知 lockfile → 仍执行
+/// `install`，不产生「未识别依赖管理器」注记。
+#[test]
+fn install覆盖_无lockfile也执行且无未识别注记() {
+    let env = Env::new("install-override-no-lock");
+    seed_main_path(&env, "plain/README.md", "# plain");
+    let projects = [proj_with_install("plain", "make install")];
+
+    let outcome = env
+        .create_with_projects("fix-bug", "无锁 goal", &projects)
+        .expect("建域应 Ok");
+
+    assert_eq!(env.vcs.install_commands(), vec!["make install".to_owned()]);
+    assert!(outcome.warnings.is_empty(), "覆盖命中不落未识别注记");
+}
+
+/// 覆盖失败（异常）：非零退出 → 警告携覆盖命令原文，create 仍 Ok。
+#[test]
+fn install覆盖_失败警告携覆盖命令() {
+    let env = Env::new("install-override-fail");
+    seed_main_path(&env, "web/README.md", "# web");
+    env.vcs.set_install_failure("ERR_CUSTOM");
+    let projects = [proj_with_install("web", "custom install")];
+
+    let outcome = env
+        .create_with_projects("fix-bug", "失败 goal", &projects)
+        .expect("bootstrap 失败不回滚");
+
+    assert_eq!(
+        outcome.warnings,
+        vec!["项目根 \"web\"：依赖引导失败（custom install）: ERR_CUSTOM".to_owned()]
+    );
+}
+
+/// 空白覆盖（边界）：`install` 为纯空白 → 按未设处置，回退 lockfile 映射。
+#[test]
+fn install覆盖_空白串回退lockfile扫描() {
+    let env = Env::new("install-override-blank");
+    seed_main_path(&env, "web/pnpm-lock.yaml", "# pnpm");
+    let projects = [proj_with_install("web", "   ")];
+
+    let outcome = env
+        .create_with_projects("fix-bug", "空白 goal", &projects)
+        .expect("建域应 Ok");
+
+    assert_eq!(
+        env.vcs.install_commands(),
+        vec!["pnpm install --frozen-lockfile".to_owned()],
+        "空白覆盖按未设处置"
+    );
+    assert!(outcome.warnings.is_empty());
+}
+
+/// 覆盖 + 项目根不存在（异常）：目录判据先于覆盖 → 零安装、缺失警告。
+#[test]
+fn install覆盖_项目根不存在仍跳过() {
+    let env = Env::new("install-override-missing");
+    let projects = [proj_with_install("ghost", "make install")];
+
+    let outcome = env
+        .create_with_projects("fix-bug", "缺失 goal", &projects)
+        .expect("建域应 Ok");
+
+    assert!(env.vcs.install_commands().is_empty(), "目录缺失零安装");
+    assert_eq!(
+        outcome.warnings,
+        vec!["项目根 \"ghost\"：在执行根内不存在，跳过依赖引导".to_owned()]
     );
 }
 

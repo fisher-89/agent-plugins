@@ -13,7 +13,7 @@
 - `context`：项目上下文描述（字符串）。**当前零工程消费**——只在用户明确要求时写。
 - `rules`：按工作流阶段分组的自定义规则（对象，子字段 `proposal` / `tasks` 各为字符串数组）。**当前零工程消费**——只在用户明确要求时写。
 - `static_analysis`：静态分析工具标识（字符串）。
-- `projects`：依赖引导项目锚点列表（数组，元素含 `root` / `language` / `depends_on`）。
+- `projects`：依赖引导项目锚点列表（数组，元素含 `root` / `language` / `depends_on` / `install`）。
 - `tests`：测试 suite 列表（数组，元素含 `root` / `framework` / `cwd` / `config` / `includes` / `excludes` / `coverage` / `mutation`）。
 - `write_protection`：写入保护配置（对象，子字段 `files` 为规则数组，规则含 `glob` / `reason`）。
 
@@ -35,6 +35,7 @@
 
 - `projects[].language` 是开放字符串（零白名单、零归一、不与 `tests[].framework` 交叉校验）——写用户实际使用的语言名即可，如 `typescript` / `rust` / `go`。
 - `projects[].depends_on` 是**平级边**，表达「安装顺序」而非目录层级：被依赖项目的 root 逐个列出，保序、不去重、不做引用校验。
+- `projects[].install` 是**可选的安装命令覆盖**（非空字符串）：设置后，依赖引导不再扫描该项目目录的 lockfile，而是在项目根直接执行该命令（经系统 shell）；未设置才按 lockfile 映射。空白串或非字符串记 `invalidValue` 并按未设处理。只在仓库需要固定工具链 / 包管理器版本（如经版本管理器包装命令）时才写。
 - `projects[].language` / `depends_on` 在协议层零校验，规整只发生在消费侧——所以错了不会报 `invalidValue`，但会误导消费者，务必问清再写。
 
 ## 默认值的含义

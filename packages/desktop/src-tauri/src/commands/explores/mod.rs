@@ -486,7 +486,7 @@ pub(crate) async fn promote_explore_with<R: tauri::Runtime>(
     let title = record.title;
     let store_for_promote = store.clone();
     let outcome = tauri::async_runtime::spawn_blocking(move || {
-        // 项目锚点（root + depends_on）经 config crate 读取（主 workspace root
+        // 项目锚点（root + depends_on + install）经 config crate 读取（主 workspace root
         // 当前配置；未配置 / 空列表 → legacy worktree 根扫描由写面分派）；
         // language 在安装路径不消费。
         let projects: Vec<write::BootstrapProject> = config::load(&main_root)
@@ -496,6 +496,7 @@ pub(crate) async fn promote_explore_with<R: tauri::Runtime>(
             .map(|project| write::BootstrapProject {
                 root: project.root,
                 depends_on: project.depends_on.unwrap_or_default(),
+                install: project.install,
             })
             .collect();
         write::promote_explore(

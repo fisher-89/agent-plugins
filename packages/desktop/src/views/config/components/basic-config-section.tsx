@@ -67,9 +67,9 @@ function depsText(deps: string[] | null): string {
 }
 
 /**
- * projects 子组：逐项目呈现 root + 已设的 language / depends_on；未设标注
- *「未设」（呈现面不隐藏已配置值）。空数组呈「（空列表）」；重复 root 允许，
- * index 作 key；只读（无编辑控件、无写回通道）。
+ * projects 子组：逐项目呈现 root + 已设的 language / depends_on / install；未设
+ * 标注「未设」（呈现面不隐藏已配置值）。空数组呈「（空列表）」；重复 root
+ * 允许，index 作 key；只读（无编辑控件、无写回通道）。
  */
 function ProjectsGroup({ items }: { items: ProjectConfig[] }): React.JSX.Element {
   return (
@@ -84,6 +84,7 @@ function ProjectsGroup({ items }: { items: ProjectConfig[] }): React.JSX.Element
               <span>{project.root}</span>
               <span className="ml-3 text-xs text-muted-foreground">{`language：${project.language ?? '未设'}`}</span>
               <span className="ml-3 text-xs text-muted-foreground">{`depends_on：${depsText(project.dependsOn)}`}</span>
+              <span className="ml-3 text-xs text-muted-foreground">{`install：${project.install ?? '未设'}`}</span>
             </li>
           ))}
         </ul>

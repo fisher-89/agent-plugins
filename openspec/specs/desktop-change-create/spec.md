@@ -124,7 +124,7 @@ desktop-app 命令层 SHALL 提供 `create_change` 命令（落位 `commands/cha
 #### Scenario: 警告抵达前端
 
 - **WHEN** 以脏主仓（或 bootstrap 失败夹具）调用 `create_change` 成功
-- **THEN** 返回 DTO 的 `warnings` 含对应警告文案，前端对话框可行内呈现
+- **THEN** 返回 DTO 的 `warnings` 含对应警告文案；前端以 warning toast 呈现（title 含变更名、body 为警告逐条换行拼接）并照常导航详情，同时经前端反馈轨落库通知
 
 #### Scenario: workflow_type 透传
 
@@ -147,7 +147,7 @@ desktop-app 命令层 SHALL 提供 `create_change` 命令（落位 `commands/cha
 
 ### Requirement: 清单页新建入口
 
-变更清单页 SHALL 提供新建变更入口：toggle 展开新建对话框（沿 explore-create-dialog 先例），对话框含名称输入（kebab-case 提示）与 goal 多行输入，均必填；提交调用 `create_change`，成功后回调父层刷新清单并导航 `/changes/<id>`（以返回 DTO 的 id 为路由参数）；后端错误 SHALL 行内呈现（break-all 错误块）。测试挂钩 SHALL 使用 data-testid（沿用既有命名风格），MUST NOT 以样式类名作查询挂钩。
+变更清单页 SHALL 提供新建变更入口：toggle 展开新建对话框（沿 explore-create-dialog 先例），对话框含名称输入（kebab-case 提示）与 goal 多行输入，均必填；提交调用 `create_change`，成功后回调父层刷新清单并导航 `/changes/<id>`（以返回 DTO 的 id 为路由参数）；`CreateOutcome.warnings` 非空 SHALL 以 warning toast 呈现（warning-only：不阻断导航，弹窗关闭后仍可见），为空则静默；后端错误 SHALL 行内呈现（break-all 错误块）。测试挂钩 SHALL 使用 data-testid（沿用既有命名风格），MUST NOT 以样式类名作查询挂钩。
 
 #### Scenario: 创建成功流转
 
@@ -208,7 +208,7 @@ desktop-app 命令层 SHALL 提供 `create_change` 命令（落位 `commands/cha
 | `packages/desktop/src-tauri/src/commands/mod.rs` | 单一登记面 | `all_commands!` 追加 `create_change` |
 | `packages/desktop/src/types/generated/bindings.ts` | 类型跟随 | `createChange` 返回 `CreateOutcome.id` 再生成；生成物随前置重导出更新，过期由提交前人工核对 |
 | `packages/desktop/src/views/changes/components/change-create-dialog.test.tsx` 同目录 `change-create-dialog.tsx` | 新建对话框 | 名称（kebab-case 本地校验）+ goal 必填；错误行内呈现；成功回调刷新 + 导航 |
-| `packages/desktop/src/views/changes/components/change-create-dialog.tsx` + `change-list-view.tsx` | 成功流转 id 化 | 成功回调以 `outcome.id` 导航 `/changes/<id>`；对话框字段与错误行内呈现不变 |
+| `packages/desktop/src/views/changes/components/change-create-dialog.tsx` + `change-list-view.tsx` | 成功流转 id 化 | 成功回调以 `outcome.id` 导航 `/changes/<id>`；`warnings` 非空经 `lib/notify` warning toast 呈现；对话框字段与错误行内呈现不变 |
 | `packages/desktop/package.json` | 版本交付 | 0.4.0 → 0.4.1；`src-tauri/Cargo.toml` 不随动 |
 | `crates/core/workflow/src/write/create.rs` 内 workflow.json 初始文档写出段 | **（退役）** | 初始 workflow.json 写出职责随载体退役删除（`persist.rs` raw Value 保形改写退役见 desktop-workflow-write-face） |
 | `crates/core/workflow/src/write/create.rs`（前置八 / 九道，新） | 上限两道执法 | 前置⑧ active 计数（store 读 `list_change_records` 过滤 `status=active`）；前置⑨ `.worktrees/<仓库目录名>/` 直属目录数（fs 扫描，worktree 落位父锚经 `WorktreePort::worktree_root` 派生）；上限常量驻 create 私有（沿 `BOOTSTRAP_LOCKFILE_COMMANDS` / `FEEDBACK_LOOP_LIMIT` 先例，命名 design 定稿）；文案含计数 / 上限 / 引导 |
@@ -243,7 +243,7 @@ desktop-app 命令层 SHALL 提供 `create_change` 命令（落位 `commands/cha
 |------|------|------|
 | `crates/core/workflow/src/write/create.rs`（`create`） | 建域组合 | 前置校验新增第十道 `vcs.tracked_at_head(main_root, rel)`（`rel = ""` 零 spawn）；建档 `ChangeStateRecord` 同时携 `worktree`（host）与 `exec_root`；`resolve(&exec_root)` 建目录树 + `explore.md`；后置 `exec_root.is_dir()` 断言；`bootstrap(&exec_root, projects, …)` |
 | `crates/core/workflow/src/write/create.rs`（`CreateOutcome`） | 出线 DTO | 增 `pub exec_root: Option<String>`（serde camelCase → `execRoot`）；`worktree: String` 语义钉为 host |
-| `crates/core/workflow/src/write/promote.rs` | promote 透传 | 逐字不变（`promote_explore` → `create` 同参数，执行根由 create 承担；源 explore 读取仍锚主仓 workspace root） |
+| `crates/core/workflow/src/write/promote.rs` | promote 透传 | `promote_explore` → `create` 同参数（执行根由 create 承担；源 explore 读取仍锚主仓 workspace root）；`PromoteOutcome` 增 `warnings`（create 警告原样透传） |
 | `src/commands/changes/mod.rs`（`create_change` / `create_change_with`） | 命令面 | 薄包装零新增参数；`CreateOutcome` 原样透传（新增字段随 specta 出线） |
 | `packages/desktop/src/views/changes/components/change-create-dialog.tsx` | 成功面 | 落位行 + 条件执行根行（`execRoot = null` 零占位） |
 | `crates/core/workflow/src/write/create_test.rs` | 测试 | 前置第十道六形态、双列建档、后置补偿、子目录建域四件套（见 desktop-change-worktree 与提案 AC-2 / AC-3） |

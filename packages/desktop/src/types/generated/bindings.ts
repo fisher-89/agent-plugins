@@ -2321,7 +2321,7 @@ export type PhaseEntry = {
 
 /**
  *  项目配置（依赖引导项目锚点）：`root` 为目录锚点，`language` /
- *  `depends_on` 为软规则字段。
+ *  `depends_on` / `install` 为软规则字段。
  */
 export type ProjectConfig = {
 	/**  项目目录（非空、非绝对、无 `..` 段 / glob 通配符） */
@@ -2337,17 +2337,25 @@ export type ProjectConfig = {
 	 *  bootstrap 拓扑序安装（见 desktop-change-worktree「确定性依赖 bootstrap」）
 	 */
 	dependsOn: string[] | null,
+	/**
+	 *  依赖引导安装命令覆盖（非空字符串；未设为 `None`）——配置时替代该项目根的
+	 *  lockfile 扫描，cwd 仍为项目目录
+	 */
+	install: string | null,
 };
 
 /**
  *  promote 产出（IPC DTO）：本次铸出的 change 身份锚（前端跳转 / 一切后续寻
- *  址入参）与 change 名（= explore name，promote 免转换语义的显式呈现）。
+ *  址入参）、change 名（= explore name，promote 免转换语义的显式呈现）与 create
+ *  警告清单（脏仓 / 依赖引导，与 `CreateOutcome.warnings` 同源）。
  */
 export type PromoteOutcome = {
 	/**  本次铸出的 change id（uuid v7 形态；库内记录同值逐字一致） */
 	changeId: string,
 	/**  change 名（= explore 记录 name，恒裸名） */
 	changeName: string,
+	/**  create 产出的警告清单（清空即空列表） */
+	warnings: string[],
 };
 
 /**  记录信封：key / value 均为 JSON 值（native_db 类型不越信封，无二进制）。 */
@@ -2691,8 +2699,8 @@ export type WorkspaceConfig = {
 	/**  静态分析工具配置（未设为 `None`） */
 	staticAnalysis: string | null,
 	/**
-	 *  依赖引导项目锚点列表（元素携可选 `language` / `depends_on`；保序；
-	 *  未设 / 显式 null → 空列表且无诊断）
+	 *  依赖引导项目锚点列表（元素携可选 `language` / `depends_on` / `install`；
+	 *  保序；未设 / 显式 null → 空列表且无诊断）
 	 */
 	projects: ProjectConfig[],
 	/**  测试 suite 配置列表（保序；违例 suite 剔除） */

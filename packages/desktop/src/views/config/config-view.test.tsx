@@ -49,8 +49,8 @@ function makeConfig(overrides: Partial<WorkspaceConfig> = {}): WorkspaceConfig {
     rules: { proposal: ['提案规则一'], tasks: ['任务规则一'] },
     staticAnalysis: 'clippy',
     projects: [
-      { root: 'packages/desktop', language: null, dependsOn: null },
-      { root: 'packages/desktop/src-tauri', language: null, dependsOn: null },
+      { root: 'packages/desktop', language: null, dependsOn: null, install: null },
+      { root: 'packages/desktop/src-tauri', language: null, dependsOn: null, install: null },
     ],
     tests: [
       {

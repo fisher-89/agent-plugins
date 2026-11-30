@@ -567,7 +567,7 @@ fn projects元素非对象或root非法逐条剔除_合法保序() {
 }
 
 // ---------------------------------------------------------------------------
-// load：projects[].language / projects[].depends_on（协议扩展两字段）
+// load：projects[].language / projects[].depends_on / projects[].install（协议扩展三字段）
 // ---------------------------------------------------------------------------
 
 /// 合法信封（schema 显式设值 + 空 tests）包裹 projects 数组片段——零诊断基线。
@@ -860,6 +860,101 @@ fn 项目depends_on非数组落none并记invalid_value() {
             report.diagnostics
         );
     }
+}
+
+// ---------------------------------------------------------------------------
+// load：projects[].install（协议扩展字段）
+// ---------------------------------------------------------------------------
+
+#[test]
+fn 项目install缺失与null静默none_非空字符串原样保留() {
+    for project in [r#"{"root": "web"}"#, r#"{"root": "web", "install": null}"#] {
+        let report = load_single_project("install-absent", project);
+        assert!(
+            report.diagnostics.is_empty(),
+            "project={project} 应零诊断，实际 {:?}",
+            report.diagnostics
+        );
+        assert!(
+            report.config.projects[0].install.is_none(),
+            "project={project} 的 install 应为 None"
+        );
+    }
+
+    let report = load_single_project(
+        "install-set",
+        r#"{"root": "web", "install": "pnpm install --frozen-lockfile"}"#,
+    );
+    assert!(
+        report.diagnostics.is_empty(),
+        "合法 install 应零诊断，实际 {:?}",
+        report.diagnostics
+    );
+    assert_eq!(
+        report.config.projects[0].install.as_deref(),
+        Some("pnpm install --frozen-lockfile"),
+        "install 原样保留（不 trim、不归一）"
+    );
+    assert_self_consistent(&report.config);
+}
+
+#[test]
+fn 项目install空串与非字符串落none并记invalid_value() {
+    for (value, label) in [
+        (r#""""#, "空串"),
+        (r#""   ""#, "纯空白"),
+        ("5", "数字"),
+        ("{}", "对象"),
+        ("true", "布尔"),
+    ] {
+        let report = load_single_project(
+            "install-invalid",
+            &format!(r#"{{"root": "web", "install": {value}}}"#),
+        );
+
+        assert_eq!(
+            report.config.projects.len(),
+            1,
+            "install={label} 不参与元素去留，元素应仍在案"
+        );
+        assert!(
+            report.config.projects[0].install.is_none(),
+            "install={label} 应落 None"
+        );
+        assert!(
+            has_diag(
+                &report,
+                &DiagnosticKind::InvalidValue,
+                "projects[0].install"
+            ),
+            "install={label} 应记 path=projects[0].install，实际 {:?}",
+            report.diagnostics
+        );
+    }
+}
+
+#[test]
+fn 三软规则字段同时违例_诊断序language_depends_on_install() {
+    let report = load_single_project(
+        "three-fields-invalid",
+        r#"{"root": "web", "language": 5, "depends_on": [7], "install": ""}"#,
+    );
+
+    assert_eq!(report.config.projects.len(), 1, "仅 root 决定元素去留");
+    let paths: Vec<&str> = report
+        .diagnostics
+        .iter()
+        .map(|diagnostic| diagnostic.path.as_str())
+        .collect();
+    assert_eq!(
+        paths,
+        [
+            "projects[0].language",
+            "projects[0].depends_on",
+            "projects[0].install"
+        ],
+        "诊断追加序固定 language → depends_on → install"
+    );
 }
 
 #[test]
@@ -1921,7 +2016,7 @@ fn 违例矩阵抽样产出的config重序列化回写再组装恒零诊断() {
         // suite 必需字段违例 + 越界阈值 + cwd / score 非法 混合
         r#"{"tests": [{"root": "bad*", "framework": "bun", "cwd": 5, "coverage": {"lines": 101}, "mutation": {"score": -1}}]}"#,
         // 合法完整配置 + 未知字段
-        r#"{"schema": "spec-driven", "context": "上下文", "rules": {"proposal": ["规则"]}, "projects": [{"root": "packages/desktop"}], "tests": [{"root": "pkg", "framework": "vite-plus", "coverage": {"lines": 90.5, "branches": 80, "functions": 85}}], "write_protection": {"files": [{"glob": "tests/golden/**", "reason": "金样冻结"}]}, "custom": {"n": 1}}"#,
+        r#"{"schema": "spec-driven", "context": "上下文", "rules": {"proposal": ["规则"]}, "projects": [{"root": "packages/desktop", "install": "pnpm install --frozen-lockfile"}], "tests": [{"root": "pkg", "framework": "vite-plus", "coverage": {"lines": 90.5, "branches": 80, "functions": 85}}], "write_protection": {"files": [{"glob": "tests/golden/**", "reason": "金样冻结"}]}, "custom": {"n": 1}}"#,
     ];
     for content in matrix {
         ws.write_config(content);
@@ -2160,18 +2255,18 @@ fn project_item_field_mut<'a>(schema: &'a mut Value, key: &str) -> &'a mut Map<S
         .unwrap_or_else(|| panic!("入仓镜像 `projects.items.properties.{key}` 必须为对象"))
 }
 
-/// AC-6 项目元素镜像断言：键集恰 `root` / `language` / `depends_on` 三键、
-/// `required` 仅 `root`、两新属性只带 `type` + `description` 而不含严于实现的
-/// 约束（`minLength` / `uniqueItems` / `enum` 等）；失败文案指认具体缺失 /
-/// 越界项。
+/// AC-6 项目元素镜像断言：键集恰 `root` / `language` / `depends_on` / `install`
+/// 四键、`required` 仅 `root`、三软规则属性只带 `type` + `description` 而不含
+/// 严于实现的约束（`minLength` / `uniqueItems` / `enum` 等）；失败文案指认具体
+/// 缺失 / 越界项。
 fn assert_project_item_mirror(schema: &Value) {
     let properties = project_item_properties(schema);
     let mut keys: Vec<&str> = properties.keys().map(String::as_str).collect();
     keys.sort();
     assert_eq!(
         keys,
-        ["depends_on", "language", "root"],
-        "项目元素镜像键集失配：期望 root / language / depends_on 三键（排序后比较），实际 {keys:?}"
+        ["depends_on", "install", "language", "root"],
+        "项目元素镜像键集失配：期望 root / language / depends_on / install 四键（排序后比较），实际 {keys:?}"
     );
 
     let required: Vec<&str> = project_item_required(schema)
@@ -2186,7 +2281,7 @@ fn assert_project_item_mirror(schema: &Value) {
     assert_eq!(
         required,
         ["root"],
-        "required 应仅含 root（language / depends_on 为可选字段），实际 {required:?}"
+        "required 应仅含 root（language / depends_on / install 为可选字段），实际 {required:?}"
     );
 
     let language = project_item_field(properties, "language");
@@ -2250,6 +2345,37 @@ fn assert_project_item_mirror(schema: &Value) {
     assert!(
         description.contains("值宜为"),
         "`depends_on.description` 应为提示文案（含「值宜为」而非强制约束措辞），实际 {description:?}"
+    );
+
+    let install = project_item_field(properties, "install");
+    assert_eq!(
+        install.get("type"),
+        Some(&json!("string")),
+        "`install` 镜像 type 应为 string，实际 {:?}",
+        install.get("type")
+    );
+    for constraint in [
+        "minLength",
+        "maxLength",
+        "enum",
+        "pattern",
+        "default",
+        "const",
+    ] {
+        assert!(
+            !install.contains_key(constraint),
+            "`install` 镜像不得含 `{constraint}` 约束（镜像不得比实现严，DD3）"
+        );
+    }
+    let install_description = match install.get("description") {
+        Some(Value::String(text)) => text,
+        Some(Value::Null) => panic!("镜像 `install.description` 为 null"),
+        Some(other) => panic!("镜像 `install.description` 类型违例：期望字符串，实际 {other}"),
+        None => panic!("镜像缺 `projects.items.properties.install.description`"),
+    };
+    assert!(
+        install_description.contains("非空") && install_description.contains("lockfile"),
+        "`install.description` 应点明非空与替代 lockfile 扫描语义，实际 {install_description:?}"
     );
 }
 
@@ -2447,11 +2573,11 @@ fn 镜像结构四锚点与设计表一致() {
 }
 
 // ---------------------------------------------------------------------------
-// schema 镜像 projects.items（协议扩展两属性，AC-6）
+// schema 镜像 projects.items（协议扩展三属性，AC-6）
 // ---------------------------------------------------------------------------
 
 #[test]
-fn 项目元素镜像三键集与required仅root正向通过() {
+fn 项目元素镜像四键集与required仅root正向通过() {
     let schema = mirror();
 
     assert_project_item_mirror(&schema);
@@ -2463,13 +2589,13 @@ fn 项目元素镜像三键集与required仅root正向通过() {
     keys.sort();
     assert_eq!(
         keys,
-        ["depends_on", "language", "root"],
-        "项目元素镜像键集应恰为三键（root 之后增两属性）"
+        ["depends_on", "install", "language", "root"],
+        "项目元素镜像键集应恰为四键（root 之后增三属性）"
     );
     assert_eq!(
         project_item_required(&schema),
         &vec![json!("root")],
-        "required 应仍只含 root（两新键不入 required）"
+        "required 应仍只含 root（三软规则键不入 required）"
     );
 }
 
@@ -2541,7 +2667,41 @@ fn 项目元素镜像depends_on为字符串数组且带值宜为提示文案() {
 }
 
 #[test]
-fn 项目元素镜像缺键与required越界三副本被抓且文案指认() {
+fn 项目元素镜像install为字符串且点明非空与替代lockfile扫描() {
+    let schema = mirror();
+    let install = project_item_field(project_item_properties(&schema), "install");
+
+    assert_eq!(
+        install.get("type"),
+        Some(&json!("string")),
+        "`install` 镜像 type 应为 string，实际 {:?}",
+        install.get("type")
+    );
+    for constraint in [
+        "minLength",
+        "maxLength",
+        "enum",
+        "pattern",
+        "default",
+        "const",
+    ] {
+        assert!(
+            !install.contains_key(constraint),
+            "`install` 镜像不得含 `{constraint}`（非空校验在组装层，镜像不得更严）"
+        );
+    }
+    let description = install
+        .get("description")
+        .and_then(Value::as_str)
+        .expect("`install.description` 应为字符串");
+    assert!(
+        description.contains("非空") && description.contains("lockfile"),
+        "`install.description` 应点明非空与替代 lockfile 扫描语义，实际 {description:?}"
+    );
+}
+
+#[test]
+fn 项目元素镜像缺键与required越界四副本被抓且文案指认() {
     // 副本一：删除 language
     let mut copy = mirror_copy();
     project_item_properties_mut(&mut copy).remove("language");
@@ -2560,17 +2720,26 @@ fn 项目元素镜像缺键与required越界三副本被抓且文案指认() {
         "删 depends_on 的副本应被键集断言抓且指认缺键，实际文案 {text:?}"
     );
 
-    // 副本三：两新键写进 required（越界）
+    // 副本三：删除 install
+    let mut copy = mirror_copy();
+    project_item_properties_mut(&mut copy).remove("install");
+    let text = panic_text(|| assert_project_item_mirror(&copy));
+    assert!(
+        text.contains("install") && text.contains("键集"),
+        "删 install 的副本应被键集断言抓且指认缺键，实际文案 {text:?}"
+    );
+
+    // 副本四：三软规则键写进 required（越界）
     let mut copy = mirror_copy();
     let item = mirror_project_item_mut(&mut copy);
     item.insert(
         "required".to_owned(),
-        json!(["root", "language", "depends_on"]),
+        json!(["root", "language", "depends_on", "install"]),
     );
     let text = panic_text(|| assert_project_item_mirror(&copy));
     assert!(
         text.contains("required"),
-        "两新键进 required 的副本应被 required 断言抓，实际文案 {text:?}"
+        "三软规则键进 required 的副本应被 required 断言抓，实际文案 {text:?}"
     );
 }
 
@@ -2597,7 +2766,7 @@ fn 项目元素镜像类型违例两副本被抓且不越界unwrap() {
 
 #[test]
 fn 项目元素镜像属性顺序无关且language为null归类型违例() {
-    // 边界一：副本按倒序重建三属性 → 排序后比较仍通过（比较与入仓顺序无关）
+    // 边界一：副本按倒序重建四属性 → 排序后比较仍通过（比较与入仓顺序无关）
     let mut copy = mirror_copy();
     let properties = project_item_properties_mut(&mut copy);
     let root = properties.remove("root").expect("入仓镜像应有 root");
@@ -2607,6 +2776,8 @@ fn 项目元素镜像属性顺序无关且language为null归类型违例() {
     let depends_on = properties
         .remove("depends_on")
         .expect("入仓镜像应有 depends_on");
+    let install = properties.remove("install").expect("入仓镜像应有 install");
+    properties.insert("install".to_owned(), install);
     properties.insert("depends_on".to_owned(), depends_on);
     properties.insert("language".to_owned(), language);
     properties.insert("root".to_owned(), root);
@@ -3305,6 +3476,7 @@ fn full_file_face() -> Value {
         "projects": [
             {
                 "depends_on": ["packages/desktop"],
+                "install": "pnpm install --frozen-lockfile",
                 "language": "typescript",
                 "root": "packages/app",
             },

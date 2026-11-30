@@ -327,6 +327,15 @@ fn 骨架软规则与零消费事实在案() {
     }
 }
 
+/// 正向：`projects[].install` 安装命令覆盖字段在案（子字段不进派生词表，骨架是
+/// 唯一知识来源；缺锚即模型无从得知该字段）。
+#[test]
+fn 骨架项目install覆盖字段在案() {
+    for anchor in ["install", "安装命令覆盖", "lockfile", "项目根"] {
+        assert!(SKELETON.contains(anchor), "骨架缺 install 覆盖锚 {anchor}");
+    }
+}
+
 /// 边界：写权只作事实陈述（零内置锁定规则的键名 / glob 复述）。
 #[test]
 fn 骨架写权仅事实陈述() {

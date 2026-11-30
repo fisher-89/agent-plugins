@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 
 import { ipc } from '../../../lib/ipc';
+import { notify } from '../../../lib/notify';
 
 export interface ChangeCreateDialogProps {
   trigger: UseRenderRenderProp<DialogTriggerProps>;
@@ -219,6 +220,10 @@ export function ChangeCreateDialog({
       ipc
         .createChange(root, trimmedName, trimmedGoal, workflowType)
         .then((result) => {
+          // 弹窗成功即关窗：警告（脏仓 / 依赖引导）是用户唯一可见的收口提示面
+          if (result.warnings.length > 0) {
+            notify('warning', `已创建变更「${trimmedName}」`, result.warnings.join('\n'));
+          }
           onCreated(result.id);
           setFormData({ name: '', goal: '', workflowType: DEFAULT_WORKFLOW_TYPE });
           close();

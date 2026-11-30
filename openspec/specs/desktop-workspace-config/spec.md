@@ -2,7 +2,7 @@
 
 ## Purpose
 
-定义 desktop 工作区配置能力：core/config crate 的配置读取与校验契约（校验以 `core/config` 实现为权威 + `config.schema.json` 静态镜像双断言、默认值填充、passthrough、不复刻吞错的 `ConfigReport` 信封）、`projects` 项目协议（目录锚点 / 编码语言标注 / 项目间依赖声明）的语义边界与消费点纪律、`workspace_config` 命令轨道、`/config` 配置页的呈现面（左栏常驻 config 会话 + 右栏配置呈现 + 交互唯一写回入口）与显式刷新取数模型，以及 `config.json` 文件名字面量隔离执法与测试纪律。
+定义 desktop 工作区配置能力：core/config crate 的配置读取与校验契约（校验以 `core/config` 实现为权威 + `config.schema.json` 静态镜像双断言、默认值填充、passthrough、不复刻吞错的 `ConfigReport` 信封）、`projects` 项目协议（目录锚点 / 编码语言标注 / 项目间依赖声明 / 安装命令覆盖）的语义边界与消费点纪律、`workspace_config` 命令轨道、`/config` 配置页的呈现面（左栏常驻 config 会话 + 右栏配置呈现 + 交互唯一写回入口）与显式刷新取数模型，以及 `config.json` 文件名字面量隔离执法与测试纪律。
 
 ## Requirements
 
@@ -12,12 +12,13 @@ Rust 侧 SHALL 新增 crate `crates/core/config`（裸名 `config`），承载�
 
 - 依赖 SHALL 仅 `foundation`（workspace 内，取 config.json 路径）+ `serde` / `serde_json` / `specta`；MUST NOT 依赖 `workflow` / `agent` / 任何 infra crate，MUST NOT 依赖 Tauri；
 - 入口 API SHALL 为 `load(root) -> ConfigReport`（函数签名形态 design 定夺），`ConfigReport` SHALL 为 `{ config, diagnostics }` 信封：`config` 为**永远合法**的完整配置（违例字段以默认值填充），`diagnostics` 记录违例细节（哪项非法、哪些字段吃了默认、文件缺失等）；
-- 校验规则 SHALL 以 `core/config` **现行实现为权威**（`KNOWN_KEYS` 八项键集（含 `projects`）、`TestFramework` 八值枚举（`jest` / `vitest` / `vite-plus` / `bun` / `rust` / `node-test` / `go` / `pytest`）、数值阈值 0–100 值域（coverage lines / branches / functions、mutation score）、`tests[].root` 非空且 MUST NOT 含 glob 通配符（`*` `?` `{` `[`）、`projects[].root` 非空且 MUST NOT 为绝对路径 / 含 `..` 段 / `:` / glob 通配符（拒绝理由：该路径会成为依赖安装命令的进程 cwd——逃出执行根即逃出沙箱，谓词本身零改动）、`projects[].language` 只校验类型（内容零校验：无白名单 / 无归一 / 无交叉校验）、`projects[].depends_on` 只校验类型（内容零校验：无引用 / 自引用 / 成环 / 去重判定）、`schema` 字段字面量 `spec-driven`、顶层未知字段 passthrough 保留）：原对齐源（CLI zod `config.schema.ts`）已随插件退役删除，MUST NOT 再作为权威或对齐断言的目标；机器可读镜像见「`config.schema.json` 静态镜像与实现一致性」requirement；
+- 校验规则 SHALL 以 `core/config` **现行实现为权威**（`KNOWN_KEYS` 八项键集（含 `projects`）、`TestFramework` 八值枚举（`jest` / `vitest` / `vite-plus` / `bun` / `rust` / `node-test` / `go` / `pytest`）、数值阈值 0–100 值域（coverage lines / branches / functions、mutation score）、`tests[].root` 非空且 MUST NOT 含 glob 通配符（`*` `?` `{` `[`）、`projects[].root` 非空且 MUST NOT 为绝对路径 / 含 `..` 段 / `:` / glob 通配符（拒绝理由：该路径会成为依赖安装命令的进程 cwd——逃出执行根即逃出沙箱，谓词本身零改动）、`projects[].language` 只校验类型（内容零校验：无白名单 / 无归一 / 无交叉校验）、`projects[].depends_on` 只校验类型（内容零校验：无引用 / 自引用 / 成环 / 去重判定）、`projects[].install` 非空字符串校验（空串 / 纯空白 / 非字符串 → 未设 + `InvalidValue`，内容零执行前校验）、`schema` 字段字面量 `spec-driven`、顶层未知字段 passthrough 保留）：原对齐源（CLI zod `config.schema.ts`）已随插件退役删除，MUST NOT 再作为权威或对齐断言的目标；机器可读镜像见「`config.schema.json` 静态镜像与实现一致性」requirement；
 - 默认值 SHALL 为：coverage lines 80 / branches 70 / functions 75、mutation score 70、suite `cwd` `.`、`tests` `[]`、`projects` `[]`、`schema` `spec-driven`——数值以本 spec 与 `core/config` 实现为权威，原对齐源（CLI `defaults.ts`）已随插件退役删除，MUST NOT 再出现「对齐 `defaults.ts`」类断言或注释；
-- `projects` SHALL 为顶层数组（元素 `{ root: string, language?: string, depends_on?: string[] }`，字段集封闭，承载项目锚点声明 —— 目录锚点 + 编码语言标注 + 项目间依赖声明）：缺失 / 显式 null → 空列表且**零诊断**（「有配置才按项目根扫描」）；非数组 → 空列表 + `InvalidValue`（path `projects`）；元素非对象或 `root` 缺失 / 非法（空串、非字符串、绝对路径、`..` 段、`:`、glob 通配符）→ 该元素剔除 + `InvalidValue`（path `projects[i]` / `projects[i].root`）；合法元素保序保留，`root` 为相对**执行根**的项目目录（git 根 workspace 下执行根即 worktree 根；workspace root 为仓库子目录时执行根为 `worktree/<rel>`，见 desktop-change-worktree「子目录 workspace 的执行根对齐」——`rel` 本身 MUST NOT 出现在配置里）；元素内其余子键静默忽略（沿现状处置，零诊断）；
+- `projects` SHALL 为顶层数组（元素 `{ root: string, language?: string, depends_on?: string[], install?: string }`，字段集封闭，承载项目锚点声明 —— 目录锚点 + 编码语言标注 + 项目间依赖声明 + 安装命令覆盖）：缺失 / 显式 null → 空列表且**零诊断**（「有配置才按项目根扫描」）；非数组 → 空列表 + `InvalidValue`（path `projects`）；元素非对象或 `root` 缺失 / 非法（空串、非字符串、绝对路径、`..` 段、`:`、glob 通配符）→ 该元素剔除 + `InvalidValue`（path `projects[i]` / `projects[i].root`）；合法元素保序保留，`root` 为相对**执行根**的项目目录（git 根 workspace 下执行根即 worktree 根；workspace root 为仓库子目录时执行根为 `worktree/<rel>`，见 desktop-change-worktree「子目录 workspace 的执行根对齐」——`rel` 本身 MUST NOT 出现在配置里）；元素内其余子键静默忽略（沿现状处置，零诊断）；
 - `projects[].language` SHALL 为**开放字符串**（编码语言标注，如 `rust` / `typescript`）：缺失 / 显式 null → `None` 且**零诊断**；字符串 → `Some` 原样保留（MUST NOT trim、MUST NOT 大小写 / 别名归一、MUST NOT 白名单校验、MUST NOT 与 `tests[].framework` 交叉校验）；非字符串 → `None` + `InvalidValue`（path `projects[i].language`）；该字段 MUST NOT 影响元素去留（元素身份只由 `root` 决定）；
 - `projects[].depends_on` SHALL 为**字符串数组**（依赖的项目根，值宜为某个 `projects[].root`——镜像 description 可作提示文案，非断言）：缺失 / 显式 null → `None` 且**零诊断**；全字符串数组 → `Some`（保序、不去重、**零引用校验**：悬空 / 自引用 / 成环 / 重复项一律原样保留且零诊断，脏数据免疫责任在消费侧，见「项目协议语义边界与消费点纪律」）；非数组或元素混入非字符串 → `None` + `InvalidValue`（path `projects[i].depends_on`）；该字段 MUST NOT 影响元素去留；
-- `projects` 元素字段集 SHALL 封闭为 `root` / `language` / `depends_on` 三项：运行策略常量（active 建档数上限、worktree 磁盘门槛等）MUST NOT 经该键承载；
+- `projects[].install` SHALL 为**非空字符串**（依赖引导安装命令覆盖）：缺失 / 显式 null → `None` 且**零诊断**；非空字符串 → `Some` 原样保留（不 trim）；空串 / 纯空白 / 非字符串 → `None` + `InvalidValue`（path `projects[i].install`）；该字段 MUST NOT 影响元素去留；消费语义（替代该项目的 lockfile 扫描，cwd = 项目目录）见 desktop-change-worktree「确定性依赖 bootstrap」；
+- `projects` 元素字段集 SHALL 封闭为 `root` / `language` / `depends_on` / `install` 四项：运行策略常量（active 建档数上限、worktree 磁盘门槛等）MUST NOT 经该键承载；
 - CLI `readConfig` 的「非法即静默整体回默认」吞错语义 SHALL NOT 复刻：任意输入（缺失文件、坏 JSON、字段非法）MUST NOT 使 `load` 失败收场——产出合法 config + diagnostics；非法输入产出的 config SHALL 能通过同一套校验（自洽不变量）；
 - config.json 路径 SHALL 经 `foundation::layout` 的路径解析取得，crate 内 MUST NOT 出现 `config.json` 文件名字面量（隔离执法见 desktop-crate-layout 增量）。
 
@@ -69,8 +70,13 @@ Rust 侧 SHALL 新增 crate `crates/core/config`（裸名 `config`），承载�
 
 #### Scenario: 软规则字段不影响自洽不变量
 
-- **WHEN** 含 `language` / `depends_on` 的合法 config 重序列化回 `Value` 再经同一组装
-- **THEN** 二次组装零诊断（两字段回写形态可被判为合法），`config` 输出仍是同一套校验可接受的合法配置
+- **WHEN** 含 `language` / `depends_on` / `install` 的合法 config 重序列化回 `Value` 再经同一组装
+- **THEN** 二次组装零诊断（三字段回写形态可被判为合法），`config` 输出仍是同一套校验可接受的合法配置
+
+#### Scenario: install 覆盖合法与非法两形态
+
+- **WHEN** `projects` 元素为 `{"root": "web", "install": "corepack pnpm install --frozen-lockfile"}` 或 `{"root": "web", "install": ""}` / `{"root": "web", "install": 5}`
+- **THEN** 前者 `install` 原样保留且零诊断；后两者 `install` 落 `None` 并在 `projects[0].install` 记 `InvalidValue`，元素本身仍在案（仅 `root` 决定去留）
 
 #### Scenario: 项目根对位执行根
 
@@ -94,7 +100,7 @@ Rust 侧 SHALL 新增 crate `crates/core/config`（裸名 `config`），承载�
 
 - 落位 SHALL 为 `crates/core/config/config.schema.json`，与校验实现（`KNOWN_KEYS` / `TestFramework`）物理相邻；内容 SHALL 与实现字段面一致——**迁入时逐字承接，此后手工维护**（不再由任何代码生成），实现侧字段面变更 SHALL 在同一 commit 内同步镜像（含 `projects.items.properties` 的软规则字段）；
 - 镜像 SHALL 由同 crate 的一致性断言守护（两断言恒在，缺一即视为漂移无人拦）：`KNOWN_KEYS` 八项键集 == `schema.properties` 键集；`TestFramework` 八值枚举 == `tests.items.properties.framework.enum`。断言 SHALL 经 `include_str!` 或等价 crate 内读取路径取得镜像，MUST NOT 为此在实现侧新增导出；
-- 软规则字段（`projects.items.properties` 的 `language` / `depends_on`）SHALL 只以 `type` + `description` 入镜像，MUST NOT 为其新增第三条一致性断言（协议层零校验 ⇒ 无机械锚可断；同步纪律由本节与「项目协议语义边界与消费点纪律」承载）；`depends_on` 的 description SHALL 以「值宜为某个 `projects[].root`」形态作**提示文案**，MUST NOT 写成强制约束；
+- 软规则字段（`projects.items.properties` 的 `language` / `depends_on` / `install`）SHALL 只以 `type` + `description` 入镜像，MUST NOT 为其新增严于实现的约束（协议层零校验 / 非空校验在组装层；同步纪律由本节与「项目协议语义边界与消费点纪律」承载）；`depends_on` 的 description SHALL 以「值宜为某个 `projects[].root`」形态作**提示文案**，MUST NOT 写成强制约束；`install` 的 description SHALL 点明非空与「替代 lockfile 扫描」语义；
 - 镜像 MUST NOT 参与 tauri bundle 打包（编辑器消费走 GitHub raw URL），MUST NOT 改变包体积；
 - 镜像 MUST NOT 破坏 `desktop-crate-layout` 的隔离禁令（产品 `.rs` 的 `config.json` 字面量禁令与 `openspec` 目录名禁令照旧；镜像只由 `*_test.rs` 读取）；
 - 引用方 `$schema` SHALL 指向仓库内该路径的 raw URL（`…/master/packages/desktop/src-tauri/crates/core/config/config.schema.json`），MUST NOT 保留指向已删插件 `bin/` 目录的旧 URL；唯一引用方 `.dev-team/config.json` 的值 SHALL 按逐值清单（位置 / 旧值 / 新值，见该 change 的 design 与 tasks）以值级替换回填，回填后 MUST NOT 含旧资产路径（不变量见 `repo-surface-scope`）——本 crate 侧的可执行职责是「镜像在案且与实现字段面一致」与「目标 URL 尾路径与仓库内现存路径同形」。
@@ -107,12 +113,12 @@ Rust 侧 SHALL 新增 crate `crates/core/config`（裸名 `config`），承载�
 #### Scenario: 镜像与实现现状对齐
 
 - **WHEN** 现状下运行 `core/config` 测试
-- **THEN** 两断言通过（八项键集逐字相同、八值枚举逐字相同），且镜像 `projects.items.properties` 与实现字段集一致（`root` / `language` / `depends_on` 三项在案）
+- **THEN** 两断言通过（八项键集逐字相同、八值枚举逐字相同），且镜像 `projects.items.properties` 与实现字段集一致（`root` / `language` / `depends_on` / `install` 四项在案）
 
 #### Scenario: 软规则字段手工同步
 
-- **WHEN** 增删 `projects.items.properties` 的 `language` / `depends_on` 而未动两断言
-- **THEN** 两断言仍通过（软规则字段不设机械锚），镜像与实现的一致性由本节的同步纪律与实现 review 承载；镜像内 description 只作提示文案（`depends_on` 不作强制约束断言）
+- **WHEN** 增删 `projects.items.properties` 的 `language` / `depends_on` / `install` 而未动两断言
+- **THEN** 两断言仍通过（软规则字段不设严于实现的机械锚），镜像与实现的一致性由本节的同步纪律、项目元素镜像断言与实现 review 承载；镜像内 description 只作提示文案（`depends_on` 不作强制约束断言，`install` 不写 `minLength`）
 
 #### Scenario: 编辑器消费 URL 的落点与回填
 
@@ -169,7 +175,7 @@ Rust 侧 SHALL 新增 `commands/config/` 命令轨道，提供 `workspace_config
 
 呈现面 SHALL 分区：
 
-- **基础配置**：`$schema` / `schema` / `context` / `static_analysis` / `projects`（逐 project 呈现 `root`；`language` / `depends_on` 已设时并列呈现，未设时标注「未设」——呈现面 MUST NOT 隐藏已配置值；空列表标注）/ `rules`；
+- **基础配置**：`$schema` / `schema` / `context` / `static_analysis` / `projects`（逐 project 呈现 `root`；`language` / `depends_on` / `install` 已设时并列呈现，未设时标注「未设」——呈现面 MUST NOT 隐藏已配置值；空列表标注）/ `rules`；
 - **tests 面板**：逐 suite 呈现 root / framework / cwd / config / includes / excludes / coverage 阈值（lines / branches / functions）/ mutation（cwd / score）；未设阈值 SHALL 标注「未设（默认 N）」以区分文件值与默认值；
 - **write_protection 面板**：逐条 glob 规则与 reason；
 - **未知字段**：passthrough 字段可见（呈现形态 design 定夺）；
@@ -192,10 +198,10 @@ config.json 不存在 SHALL 呈现空态而非错误；坏 JSON 与命令 reject
 - **WHEN** config.json 含非法字段（吃默认）或未知字段
 - **THEN** 警示区逐项列出违例与默认值来源，passthrough 未知字段仍在配置区可见，页面不崩溃
 
-#### Scenario: projects 语言与依赖呈现
+#### Scenario: projects 语言 / 依赖 / 安装覆盖呈现
 
-- **WHEN** fixture 的 `projects` 为 `[{root: "packages/desktop", language: "typescript"}, {root: "packages/desktop/src-tauri", depends_on: ["packages/desktop"]}]`
-- **THEN** 逐 project 行呈现 `root` 与其已设字段（首行呈现 `language`，次行呈现 `depends_on` 列表）；未设字段呈现「未设」标注而非空白；呈现分区本身零编辑控件（写回只经左栏提案卡的「应用」）
+- **WHEN** fixture 的 `projects` 为 `[{root: "packages/desktop", language: "typescript"}, {root: "packages/desktop/src-tauri", depends_on: ["packages/desktop"], install: "corepack pnpm install --frozen-lockfile"}]`
+- **THEN** 逐 project 行呈现 `root` 与其已设字段（首行呈现 `language`，次行呈现 `depends_on` 列表与 `install` 命令）；未设字段呈现「未设」标注而非空白；呈现分区本身零编辑控件（写回只经左栏提案卡的「应用」）
 
 #### Scenario: 空态
 
