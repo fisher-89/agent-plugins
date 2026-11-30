@@ -317,7 +317,7 @@ describe('AgentSessionView（自持形态）', () => {
     const card = await screen.findByTestId('session-token-card');
     expect(within(card).getByTestId('session-token-cache-hit-rate').textContent).toBe('—');
     expect(within(card).getByTestId('session-token-no-cache-read').textContent).toBe('100');
-    expect(within(card).getByTestId('session-token-cache-write')).toBeNull();
+    expect(within(card).queryByTestId('session-token-cache-write')).toBeNull();
   });
 
   it('缺省 data-testid → agent-session-view（单一入口默认锚）', async () => {
