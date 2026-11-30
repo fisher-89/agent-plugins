@@ -85,7 +85,7 @@ function PreambleDrawer({ preamble }: { preamble: SessionPreambleInfo }): React.
               {PREAMBLE_GUIDE}
             </div>
             <pre
-              className="m-0 font-mono text-[12px] whitespace-pre-wrap break-words select-text"
+              className="m-0 font-mono text-[12px] whitespace-pre-wrap wrap-break-word select-text"
               data-testid="session-preamble-content"
             >
               {preamble.content}
@@ -100,7 +100,7 @@ function PreambleDrawer({ preamble }: { preamble: SessionPreambleInfo }): React.
 }
 
 /** token 用量卡片：悬停元信息行合计展开输入 / 输出 / 缓存读写与命中率。
- * 命中率 = 缓存读取 ÷ 输入（rig 口径：输入已含缓存读写），任一侧缺席即无定义。 */
+ * 命中率 = 命中缓存输入 ÷ 输入（rig 口径：输入已含缓存读写），任一侧缺席即无定义。 */
 function TokenCard({ stats }: { stats: SessionStats }): React.JSX.Element {
   const hitRate = cacheHitRate(stats.cachedInputTokens, stats.inputTokens);
   return (
@@ -125,14 +125,28 @@ function TokenCard({ stats }: { stats: SessionStats }): React.JSX.Element {
         >
           {formatPercent(hitRate)}
         </span>
-        <span className="text-muted-foreground">缓存读取</span>
-        <span className="text-right font-mono tabular-nums" data-testid="session-token-cache-read">
-          {formatTokens(stats.cachedInputTokens)}
+        <span className="text-muted-foreground">输入（未命中缓存）</span>
+        <span
+          className="text-right font-mono tabular-nums"
+          data-testid="session-token-no-cache-read"
+        >
+          {formatTokens(
+            stats.inputTokens === null && stats.cachedInputTokens === null
+              ? null
+              : (stats.inputTokens ?? 0) - (stats.cachedInputTokens ?? 0),
+          )}
         </span>
-        <span className="text-muted-foreground">缓存写入</span>
-        <span className="text-right font-mono tabular-nums" data-testid="session-token-cache-write">
-          {formatTokens(stats.cacheCreationInputTokens)}
-        </span>
+        {stats.cacheCreationInputTokens !== null && (
+          <>
+            <span className="text-muted-foreground">输出（命中缓存）</span>
+            <span
+              className="text-right font-mono tabular-nums"
+              data-testid="session-token-cache-write"
+            >
+              {formatTokens(stats.cacheCreationInputTokens)}
+            </span>
+          </>
+        )}
       </div>
     </div>
   );

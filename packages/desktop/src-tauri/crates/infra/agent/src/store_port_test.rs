@@ -596,7 +596,7 @@ fn reconcile_stats从转录重算校正篡改的轮行统计且转录逐字节�
     assert_eq!(stats.total_duration_ms, Some(300), "累计墙钟校正");
     assert_eq!(stats.input_tokens, Some(30), "累计 token 校正");
     assert_eq!(stats.output_tokens, Some(4));
-    assert_eq!(stats.cached_input_tokens, Some(8), "缓存读取随转录重算");
+    assert_eq!(stats.cached_input_tokens, Some(8), "命中缓存输入随转录重算");
     assert_eq!(stats.cache_creation_input_tokens, Some(2));
 
     // 不改转录纪律：密封转录逐字节不变

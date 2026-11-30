@@ -305,7 +305,7 @@ describe('AgentSessionView（自持形态）', () => {
     expect(within(card).getByTestId('session-token-input').textContent).toBe('12k');
     expect(within(card).getByTestId('session-token-output').textContent).toBe('1.5k');
     expect(within(card).getByTestId('session-token-cache-hit-rate').textContent).toBe('80%');
-    expect(within(card).getByTestId('session-token-cache-read').textContent).toBe('9.6k');
+    expect(within(card).getByTestId('session-token-no-cache-read').textContent).toBe('2.4k');
     expect(within(card).getByTestId('session-token-cache-write').textContent).toBe('1.2k');
   });
 
@@ -316,8 +316,8 @@ describe('AgentSessionView（自持形态）', () => {
     fireEvent.mouseEnter(await screen.findByTestId('session-meta-tokens'));
     const card = await screen.findByTestId('session-token-card');
     expect(within(card).getByTestId('session-token-cache-hit-rate').textContent).toBe('—');
-    expect(within(card).getByTestId('session-token-cache-read').textContent).toBe('—');
-    expect(within(card).getByTestId('session-token-cache-write').textContent).toBe('—');
+    expect(within(card).getByTestId('session-token-no-cache-read').textContent).toBe('100');
+    expect(within(card).getByTestId('session-token-cache-write')).toBeNull();
   });
 
   it('缺省 data-testid → agent-session-view（单一入口默认锚）', async () => {

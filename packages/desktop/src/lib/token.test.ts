@@ -52,12 +52,12 @@ describe('formatTokens：token 缩写分级（D8 阶界）', () => {
   });
 });
 
-describe('cacheHitRate：缓存读取 / 输入（输入已含缓存读写）', () => {
+describe('cacheHitRate：命中缓存输入 / 输入（输入已含缓存读写）', () => {
   it('9_600 / 12_000 → 0.8', () => {
     expect(cacheHitRate(9_600, 12_000)).toBe(0.8);
   });
 
-  it('缓存读取为 0 → 0（在场零值与缺席区分）', () => {
+  it('命中缓存输入为 0 → 0（在场零值与缺席区分）', () => {
     expect(cacheHitRate(0, 12_000)).toBe(0);
   });
 
