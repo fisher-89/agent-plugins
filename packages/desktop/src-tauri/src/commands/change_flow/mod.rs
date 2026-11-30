@@ -218,8 +218,12 @@ pub(crate) async fn change_flow_start_with<R: tauri::Runtime>(
     // vcs 执行缝装配（walker 第三缝）：归档 git 步（commit / rebase / merge /
     // finalize）与前置探测（current_branch / branch_merged）经 `ArchiveVcsPort`
     // 进程 spawn 执行，spawn 驻 infra/vcs（core 零 spawn 红线）；同一实例注入
-    // LocalToolSteps（Preflight 探测）与 walk_run（git 步直调）
-    let vcs: Arc<dyn ArchiveVcsPort> = Arc::new(ProcessArchiveVcs::new());
+    // LocalToolSteps（Preflight 探测）与 walk_run（git 步直调）。Node 版本锚 =
+    // change 执行根：worktree 全域提交在 git 落位根执行，子目录 workspace 的
+    // `.node-version` 在其下 workspace 子目录（git 根向上回溯命不中），提交
+    // 进程须经执行根锚定才能让 git hooks 用上 workspace 指定的 node/pnpm
+    let vcs: Arc<dyn ArchiveVcsPort> =
+        Arc::new(ProcessArchiveVcs::new().with_node_root(&exec_root));
     // checks 执行器装配：static-check 默认即 `ExecOutput::Recorded`（change name
     // 由 steps 消费点解析后传入，单一交错 `.log` 经 infra/exec 单点落盘并回填
     // output_ref）；test-execution 报告全量落 change 报告目录树并携 exec_id 回

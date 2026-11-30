@@ -122,17 +122,31 @@ impl WorktreePort for ProcessWorktree {
     }
 }
 
-/// git 归档工作面进程执行器（无状态，组合根按需构造——归档链命令组装配）。
+/// git 归档工作面进程执行器（组合根按需构造——归档链命令组装配）。
 /// 方法族随 archive-rebase-merge 演进：`rebase_branch` worktree 内重放（冲突
 /// 态保留，返回 `RebaseOutcome`，不自动 abort）、`ff_merge` 主仓纯快进、
 /// `worktree_snapshot` 后验快照、`rebase_continue` 链代续走、`rebase_abort`
 /// lean 收口——全部委托 git 子命令族。
-pub struct ProcessArchiveVcs;
+///
+/// `node_root`：归档 git 步的 Node 版本锚（change 执行根；`None` = 按各 git
+/// 步自身锚向上回溯）。worktree 全域提交以 worktree 落位根为 git 锚，子目录
+/// workspace 的 `.node-version` 不在其祖先面——组合根注入执行根后，提交进程
+/// 经 `fnm exec` 前缀 workspace 指定的 node/pnpm，git hooks（husky 等）与
+/// workspace 工具链对齐；git 锚 / 提交范围不受影响。
+pub struct ProcessArchiveVcs {
+    node_root: Option<PathBuf>,
+}
 
 impl ProcessArchiveVcs {
-    /// 构造（组合根装配）。
+    /// 构造（组合根装配）：未注入 Node 版本锚。
     pub fn new() -> Self {
-        Self
+        Self { node_root: None }
+    }
+
+    /// 注入归档 git 步的 Node 版本锚（change 执行根；见类型文档）。
+    pub fn with_node_root(mut self, root: impl AsRef<Path>) -> Self {
+        self.node_root = Some(root.as_ref().to_path_buf());
+        self
     }
 }
 
@@ -148,7 +162,7 @@ impl ArchiveVcsPort for ProcessArchiveVcs {
     }
 
     fn commit_all(&self, worktree: &Path, message: &str) -> Result<(), String> {
-        git::commit_all(worktree, message)
+        git::commit_all(worktree, self.node_root.as_deref(), message)
     }
 
     fn branch_merged(&self, main_root: &Path, branch: &str) -> Result<bool, String> {

@@ -290,8 +290,8 @@ fn process_archive_vcs干净仓空面透传() {
         "干净仓空补丁透传"
     );
 
-    // 构造形态：new() 与 Default::default() 等价可用（无状态缝）
-    let _default = ProcessArchiveVcs;
+    // 构造形态：new() 与 Default::default() 等价可用（默认未注入 Node 版本锚）
+    let _default = ProcessArchiveVcs::default();
     assert!(
         _default.change_edit_set(&root, "HEAD").is_ok(),
         "Default 构造面同式可用"
@@ -779,14 +779,14 @@ fn process_archive_vcs_remove_worktree脏worktree经force仍可移除() {
     assert!(root.join("a.txt").is_file(), "主仓无损");
 }
 
-/// 构造面（正向）：`new()` / `default()` 等值可重复构造（无状态缝——组合根
-/// 按需铸，随新方法扩展构造面持衡）。
+/// 构造面（正向）：`new()` / `default()` 等值可重复构造（组合根按需铸，
+/// 默认未注入 Node 版本锚——随新方法扩展构造面持衡）。
 #[test]
 fn process_archive_vcs构造_new与default等值() {
     let _a = ProcessArchiveVcs::new();
-    let _b = ProcessArchiveVcs;
+    let _b = ProcessArchiveVcs::default();
     let _c = ProcessArchiveVcs::new();
-    // 无状态空类型：可重复构造即断言面（字段零个，等值由类型层承载）
+    // 默认锚零注入：可重复构造即断言面（等值由类型层承载）
 }
 
 // ---------------------------------------------------------------------------
@@ -929,11 +929,11 @@ fn process_archive_vcs_restore_baseline_主仓双保险真件锚() {
 }
 
 /// 正向（构造持衡）：`new()` / `Default::default()` 等值构造既有断言随新方法
-/// 持衡（无状态装配回归锚）。
+/// 持衡（默认锚构造回归锚）。
 #[test]
 fn process_archive_vcs_restore_baseline构造持衡() {
     let _new = ProcessArchiveVcs::new();
-    let _default = ProcessArchiveVcs;
+    let _default = ProcessArchiveVcs::default();
 }
 
 // ---------------------------------------------------------------------------

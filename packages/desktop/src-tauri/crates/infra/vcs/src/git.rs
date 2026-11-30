@@ -9,7 +9,16 @@ use workflow::write::RepoProbe;
 
 /// 一次 git 子命令执行（stdout 捕获；stdin 关闭）
 pub(crate) fn git(main_root: &Path, args: &[&str]) -> Result<String, String> {
-    git_impl(main_root, args, None)
+    git_impl(main_root, args, None, None)
+}
+
+/// Node 版本锚定版 git 子命令执行：git 锚（`-C` / cwd / 提交范围）仍为
+/// `main_root`，仅 `with_node_version` 的版本文件回溯根换成 `node_root`——
+/// `main_root` 为 worktree 落位（git 根）而 `.node-version` 所在 workspace
+/// 是其子目录时，按 git 根向上回溯命不中，git hooks 会退到进程 PATH 默认
+/// 的 node/pnpm（见 [`commit_all`]）。
+fn git_with_node(main_root: &Path, node_root: &Path, args: &[&str]) -> Result<String, String> {
+    git_impl(main_root, args, None, Some(node_root))
 }
 
 /// stdin 载荷版 git 子命令执行：海量 pathspec 清单经
@@ -22,15 +31,16 @@ pub(crate) fn git_stdin(
     args: &[&str],
     stdin_payload: &[u8],
 ) -> Result<String, String> {
-    git_impl(main_root, args, Some(stdin_payload))
+    git_impl(main_root, args, Some(stdin_payload), None)
 }
 
 fn git_impl(
     main_root: &Path,
     args: &[&str],
     stdin_payload: Option<&[u8]>,
+    node_root: Option<&Path>,
 ) -> Result<String, String> {
-    let mut command = git_command(main_root, args);
+    let mut command = git_command(main_root, args, node_root);
     command
         .env("GIT_EDITOR", "true")
         .stdin(if stdin_payload.is_some() {
@@ -113,7 +123,7 @@ fn git_missing_message() -> String {
 /// 已知限制：MSYS 命令行解析会把 `\\` 折叠成 `\`，故 UNC 路径
 /// （`\\server\share\…`）与含连续反斜杠的参数不经 bash 臂保真（不在支持面，
 /// 见 desktop-crate-layout「vcs git 子进程的 Windows 壳执行基座」）。
-fn git_command(main_root: &Path, args: &[&str]) -> std::process::Command {
+fn git_command(main_root: &Path, args: &[&str], node_root: Option<&Path>) -> std::process::Command {
     #[cfg(windows)]
     let command = match exec::resolve_shell() {
         shell @ exec::ShellBase::GitBash(_) => {
@@ -129,7 +139,9 @@ fn git_command(main_root: &Path, args: &[&str]) -> std::process::Command {
         .arg("-C")
         .arg(main_root)
         .args(args);
-    let mut command = command.with_node_version(main_root).into_std();
+    let mut command = command
+        .with_node_version(node_root.unwrap_or(main_root))
+        .into_std();
     command.current_dir(main_root);
     command
 }
@@ -228,7 +240,7 @@ fn partition_windows_reserved(entries: Vec<String>, operation: &str) -> (Vec<Str
 /// 退出码通道（`git()` 的「非零即 Err」之外，需要**区分**退出 0 / 1 / 其余
 /// 的判据面专用）：返回 `(退出码, stdout, stderr)`，spawn 失败仍 `Err`。
 fn git_raw(main_root: &Path, args: &[&str]) -> Result<(i32, String, String), String> {
-    let output = git_command(main_root, args)
+    let output = git_command(main_root, args, None)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -534,7 +546,19 @@ pub(crate) fn dirty(root: &Path, paths: &[&str]) -> bool {
 /// 面；pattern 漏网时由 [`add_all_skipping_reserved`] 精确判出并从 pathspec
 /// 排除。若排除后索引面为空（仅剩保留名），按幂等成功收口——生产侧 archive
 /// Commit 步本就以 `dirty` 探测跳过，此支路只覆盖探测后 pattern 漏网的竞态。
-pub(crate) fn commit_all(worktree: &Path, message: &str) -> Result<(), String> {
+///
+/// `node_root`：提交进程的 Node 版本锚（`Some` = change 执行根；`None` =
+/// 回落 worktree）。提交以 worktree 落位根为 git 锚，而子目录 workspace 的
+/// `.node-version` / `.nvmrc` 位于其下 workspace 子目录——按 git 根向上回溯
+/// 命不中，git hooks（husky 等）会退到进程 PATH 的默认 node/pnpm，husky 4
+/// 的 `pnpx --no-install` 在 pnpm 7+ 已移除，提交直接失败；显式锚定后
+/// `fnm exec` 前缀 PATH，hooks 与 workspace 工具链对齐。git 锚与提交范围
+/// MUST NOT 随 `node_root` 变化（`add -A` 仍是 worktree 全域）。
+pub(crate) fn commit_all(
+    worktree: &Path,
+    node_root: Option<&Path>,
+    message: &str,
+) -> Result<(), String> {
     ensure_windows_reserved_exclude(worktree)?;
     let reserved = add_all_skipping_reserved(worktree, &[], "commit_all")?;
     if !reserved.is_empty() {
@@ -548,7 +572,12 @@ pub(crate) fn commit_all(worktree: &Path, message: &str) -> Result<(), String> {
             return Ok(());
         }
     }
-    git(worktree, &["commit", "-m", message]).map(|_| ())
+    git_with_node(
+        worktree,
+        node_root.unwrap_or(worktree),
+        &["commit", "-m", message],
+    )
+    .map(|_| ())
 }
 
 /// `git add -A` 的保留名避让（返回被排除的保留名）。无 reserved 时 argv 与

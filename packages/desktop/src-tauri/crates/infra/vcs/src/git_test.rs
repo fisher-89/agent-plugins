@@ -1017,11 +1017,11 @@ fn commit_all_fixture(dir: &Path, message: &str) {
 }
 
 /// 无状态装配入口：`new()` 与 `Default::default()` 等值可重复构造（组合根按
-/// 需铸的编译锚——`ProcessWorktree` 先例同型）。
+/// 需铸的编译锚——`ProcessWorktree` 先例同型；默认未注入 Node 版本锚）。
 #[test]
 fn process_archive_vcs构造锚_new与default等值可重复构造() {
     let _a = archive_vcs();
-    let _b = ProcessArchiveVcs;
+    let _b = ProcessArchiveVcs::default();
     let _c = ProcessArchiveVcs::new();
 }
 
@@ -1139,6 +1139,69 @@ fn commit_all_信息argv直传_cjk与空格逐字保真() {
         subject.trim(),
         message,
         "提交信息逐字一致（argv 直传零 shell 包装）"
+    );
+}
+
+/// commit_all 的 Node 版本锚（回归）：子目录 workspace 的 `.node-version` 不在
+/// worktree 根向上回溯面——显式 `node_root` 注入后提交进程被 fnm 包装（桩 fnm
+/// 前置 PATH 取证），不注入时零包装、提交照常成功。git 锚与提交范围 MUST NOT
+/// 随 Node 锚变化。
+#[test]
+fn commit_all_node根显式锚定_提交进程经fnm包装() {
+    let _guard = lock_path();
+    let vcs = archive_vcs();
+
+    // 无锚：`.node-version` 位于 workspace 子目录 → 向上回溯零命中 → 零包装，
+    // 提交照常成功、工作区收净（git 锚 = worktree 全域）。
+    let (_plain_dir, plain_root) = init_repo("arch-node-anchor-plain");
+    fs_write(&plain_root, "b.txt", "提交\n");
+    vcs.commit_all(&plain_root, "archive: no-anchor")
+        .expect("无 Node 版本锚时零包装提交应成功");
+    assert!(!vcs.dirty(&plain_root, &[]), "提交后全域干净");
+
+    // 有锚：桩 fnm 前置 PATH（真实 fnm 被遮蔽），提交进程归它接管即证明
+    // `fnm exec` 包装生效；桩退出非零 → 提交显式失败。
+    let (_tree_dir, tree_root) = init_repo("arch-node-anchor-tree");
+    let workspace = tree_root.join("sub");
+    std::fs::create_dir_all(&workspace).expect("建 workspace 子目录失败");
+    fs_write(&tree_root, "sub/.node-version", "16\n");
+    fs_write(&tree_root, "c.txt", "提交\n");
+
+    let stub_dir = tempfile::Builder::new()
+        .prefix("vcs-fnm-stub-")
+        .tempdir()
+        .expect("创建桩 fnm 目录失败");
+    let stub = stub_dir
+        .path()
+        .join(if cfg!(windows) { "fnm.exe" } else { "fnm" });
+    std::fs::write(&stub, "#!/bin/sh\nexit 1\n").expect("写桩 fnm 失败");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o755))
+            .expect("桩 fnm 加执行位失败");
+    }
+
+    let original = std::env::var_os("PATH");
+    let mut entries = vec![stub_dir.path().to_path_buf()];
+    entries.extend(std::env::split_paths(
+        original.as_deref().unwrap_or_default(),
+    ));
+    std::env::set_var(
+        "PATH",
+        std::env::join_paths(entries).expect("拼装桩 PATH 失败"),
+    );
+    let result = archive_vcs()
+        .with_node_root(&workspace)
+        .commit_all(&tree_root, "archive: anchored");
+    match original {
+        Some(value) => std::env::set_var("PATH", value),
+        None => std::env::remove_var("PATH"),
+    }
+
+    assert!(
+        result.is_err(),
+        "显式 node_root 下提交进程应经 fnm 包装（桩接管后失败），实际: {result:?}"
     );
 }
 
