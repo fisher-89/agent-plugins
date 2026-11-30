@@ -1,7 +1,10 @@
 //! 系统脚本执行统一实现（infra 层唯一 spawn 配置点）：
-//! - 壳包装：`SystemCommand::script` / `script_raw` / `script_with` 编码
-//!   Windows `cmd /C`、unix `sh -c`、GitBash `bash -c`、Windows `raw_arg`
-//!   保真四形态（平台壳探测见 `shell`）；
+//! - 壳包装：`SystemCommand::script` / `script_with` 编码 Windows GitBash
+//!   `bash -c`、PowerShell `-NoProfile -NonInteractive -Command`、unix
+//!   `sh -c` 三形态（平台壳探测见 `shell`）；
+//! - Node 版本锚定：`SystemCommand::with_node_version`（执行根
+//!   `.node-version` / `.nvmrc` → `fnm exec` 包装；无版本文件 / 无 fnm 零变化，见
+//!   `node_version`）；
 //! - 平台标志：`into_std` / `into_tokio` 统一施加（Windows `CREATE_NO_WINDOW`
 //!   抑制 GUI 进程 spawn 控制台命令的窗口闪烁）——新平台在此加 cfg 臂，
 //!   调用方零改动；
@@ -19,6 +22,7 @@
 
 mod job;
 mod lockprobe;
+mod node_version;
 mod output;
 mod run;
 mod shell;
@@ -30,7 +34,7 @@ pub use output::ProcessOutput;
 pub use run::{run_shell, RunError, RunOptions, RunOutcome, RunReport};
 #[cfg(windows)]
 pub use shell::probe_windows_shell;
-pub use shell::{resolve_shell, ShellBase};
+pub use shell::{resolve_shell, shell_search_dirs, ShellBase};
 pub use transient::{
     compiling_count, is_progress_stalled, is_transient, progress_series, AttemptTrace, RetryPolicy,
 };
@@ -43,15 +47,14 @@ use std::sync::{Arc, Mutex};
 
 use foundation::layout::ReportSlot;
 
-/// spawn 命令规格：程序 + 逐参 argv。`raw` 为 Windows 命令串原样入线标记
-/// （作用于末参，`raw_arg` 保真——仅 tokio 侧可表达；std 调用点不使用
-/// `script_raw`）。`Clone` 供执行体形式复用（`cwd` / `env` 由
-/// [`RunOptions`] 施加，命令规格本身与目标机无关）。
+/// spawn 命令规格：程序 + 逐参 argv + 壳基座自带环境（仅 `script_with` 的
+/// GitBash 臂使用，禁用 MSYS 路径转换）。`Clone` 供执行体形式复用（`cwd` /
+/// 调用方 `env` 由 [`RunOptions`] 施加，命令规格本身与目标机无关）。
 #[derive(Debug, Clone)]
 pub struct SystemCommand {
     program: OsString,
     args: Vec<OsString>,
-    raw: bool,
+    envs: Vec<(OsString, OsString)>,
 }
 
 impl SystemCommand {
@@ -60,49 +63,53 @@ impl SystemCommand {
         Self {
             program: program.as_ref().to_os_string(),
             args: Vec::new(),
-            raw: false,
+            envs: Vec::new(),
         }
     }
 
-    /// 平台默认壳包装脚本行：Windows `cmd /C`、其余 `sh -c`。
+    /// 追加一条仅供本命令使用的环境（壳基座内部配置面，调用方不可见）。
+    fn with_env(mut self, key: impl AsRef<OsStr>, value: impl AsRef<OsStr>) -> Self {
+        self.envs
+            .push((key.as_ref().to_os_string(), value.as_ref().to_os_string()));
+        self
+    }
+
+    /// 平台默认壳包装脚本行：Windows 经 [`resolve_shell`]（GitBash →
+    /// `bash -c`，未命中 → `powershell -NoProfile -NonInteractive -Command`）、
+    /// unix `sh -c`。
     pub fn script(script: &str) -> Self {
-        #[cfg(windows)]
-        {
-            Self::bare("cmd").arg("/C").arg(script)
-        }
-        #[cfg(not(windows))]
-        {
-            Self::bare("sh").arg("-c").arg(script)
-        }
-    }
-
-    /// 平台默认壳 + Windows 命令串原样入线（`raw_arg` 保真——脚本行是 shell
-    /// 行而非单 argv，`arg` 的 MSVC 转引会把模板内引号写成 `\"`，cmd 解析为
-    /// 反斜杠附着路径；注册表模板的 `> "{results_file}"` 重定向与
-    /// `--outputFile="{results_file}"` 参数依赖此语义）。unix 臂与 `script`
-    /// 等价。
-    pub fn script_raw(script: &str) -> Self {
-        #[cfg(windows)]
-        {
-            let mut command = Self::bare("cmd").arg("/C").arg(script);
-            command.raw = true;
-            command
-        }
-        #[cfg(not(windows))]
-        {
-            Self::script(script)
-        }
+        Self::script_with(&resolve_shell(), script)
     }
 
     /// 指定壳包装脚本行（`resolve_shell` 探测产物直用）：GitBash → `bash -c`、
-    /// Cmd → `cmd /C`、Sh → `sh -c`。
+    /// PowerShell → `-NoProfile -NonInteractive -Command`、Sh → `sh -c`。
+    ///
+    /// GitBash 臂钉 `MSYS2_ARG_CONV_EXCL=*` + `MSYS_NO_PATHCONV=1`：原生父进程
+    /// 拉起 MSYS bash 时，运行时默认对传给原生程序的 argv 做 POSIX 路径转换
+    /// （`cmd /C` 的 `/C` 被改写成盘符路径、`/t:build` 类旗标同理失真）；壳
+    /// 执行的命令线要求「argv 逐字如书写」，故对全部参数关闭转换。
     pub fn script_with(shell: &ShellBase, script: &str) -> Self {
         match shell {
-            ShellBase::GitBash(bash) => Self::bare(bash).arg("-c").arg(script),
-            ShellBase::Cmd => Self::bare("cmd").arg("/C").arg(script),
+            ShellBase::GitBash(bash) => Self::bare(bash)
+                .arg("-c")
+                .arg(script)
+                .with_env("MSYS2_ARG_CONV_EXCL", "*")
+                .with_env("MSYS_NO_PATHCONV", "1"),
+            ShellBase::PowerShell => Self::bare("powershell")
+                .args(["-NoProfile", "-NonInteractive", "-Command"])
+                .arg(script),
             #[cfg(not(windows))]
             ShellBase::Sh => Self::bare("sh").arg("-c").arg(script),
         }
+    }
+
+    /// 按执行根应用 Node 版本文件：root 或最近祖先存在 `.node-version` /
+    /// `.nvmrc`，且 PATH 上可达 `fnm` 时，把命令包成
+    /// `fnm exec --using=<版本文件> -- <原 program> <args…>`（版本解析与匹配
+    /// 委托 fnm；PATH 前缀沿子进程树继承——git hooks 等同享）；任一缺失原样
+    /// 返回（零变化）。
+    pub fn with_node_version(self, root: &Path) -> Self {
+        node_version::wrap(self, root)
     }
 
     /// 追加单个 argv。
@@ -127,6 +134,7 @@ impl SystemCommand {
     pub fn into_std(self) -> std::process::Command {
         let mut command = std::process::Command::new(&self.program);
         command.args(&self.args);
+        command.envs(self.envs.iter().map(|(key, value)| (key, value)));
         #[cfg(windows)]
         {
             // GUI 进程 spawn 控制台命令须抑制窗口闪烁（CREATE_NO_WINDOW = 0x08000000）
@@ -137,26 +145,12 @@ impl SystemCommand {
         command
     }
 
-    /// 物化为 `tokio::process::Command`：argv 逐参入线（`raw` 时末参经
-    /// `raw_arg` 原样入线）+ 平台标志统一施加（Windows `CREATE_NO_WINDOW`）。
+    /// 物化为 `tokio::process::Command`：argv 逐参入线 + 平台标志统一施加
+    /// （Windows `CREATE_NO_WINDOW`）。
     pub fn into_tokio(self) -> tokio::process::Command {
         let mut command = tokio::process::Command::new(&self.program);
-        #[cfg(windows)]
-        {
-            if self.raw {
-                let split = self.args.len().saturating_sub(1);
-                command.args(&self.args[..split]);
-                if let Some(last) = self.args.last() {
-                    command.raw_arg(last);
-                }
-            } else {
-                command.args(&self.args);
-            }
-        }
-        #[cfg(not(windows))]
-        {
-            command.args(&self.args);
-        }
+        command.args(&self.args);
+        command.envs(self.envs.iter().map(|(key, value)| (key, value)));
         #[cfg(windows)]
         {
             // tokio::process::Command 自带 creation_flags（cfg(windows) 固有方法）

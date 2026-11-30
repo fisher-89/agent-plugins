@@ -397,7 +397,7 @@ test-execution suite 命令的执行 SHALL 经 `exec::run_shell`（见 desktop-e
 
 test-execution 的命令展开 SHALL 受平台命令行长度预算约束（「命令行超平台上限」不再由 shell 层拒绝来表达）：
 
-- **预算常量**：Windows 臂 SHALL 取 `CMD_LINE_BUDGET: usize = 7000`（字符口径，`chars().count()`），余量口径 = `cmd.exe` 硬上限 8191 − 1191（`cmd /C ` 前缀 + `raw_arg` 转引放大 + 版本差异；实测脚本 8000 / 8150 通过、8200 拒绝）。非 Windows 臂 SHALL 无预算（`line_budget() == None`）——`ARG_MAX` 为 2 MB 量级，MUST NOT 为它引入第二套降级语义。预算与 `SUITE_COMMAND_TIMEOUT` / `TESTEXEC_TOTAL_BUDGET` 同性质，为**代码常量**，MUST NOT 进 config schema。
+- **预算常量**：Windows 臂 SHALL 取 `SHELL_LINE_BUDGET: usize = 7000`（字符口径，`chars().count()`）。Windows 壳为 Git Bash / PowerShell（CreateProcess 32767 字符上限），本值沿用 cmd 时代的保守值（壳前缀 + 引号转义放大 + 版本差异的余量）；扩额需重测壳前缀 / 转义与文件数口径，属独立变更。非 Windows 臂 SHALL 无预算（`line_budget() == None`）——`ARG_MAX` 为 2 MB 量级，MUST NOT 为它引入第二套降级语义。预算与 `SUITE_COMMAND_TIMEOUT` / `TESTEXEC_TOTAL_BUDGET` 同性质，为**代码常量**，MUST NOT 进 config schema。
 - **判定时点与对象**：裁决 SHALL 在逐 suite 模板展开之后、程序可达性检查之前单点执行，判定对象为 `WithFiles` 展开后的命令串字符数；边界 MUST 为「`len <= 预算` 不降级 / `len > 预算` 进入降级或拒绝」。
 - **三臂裁决**：
 

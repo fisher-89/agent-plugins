@@ -135,6 +135,12 @@ impl SpawnWindow {
             if !target.is_file() {
                 fs::write(&target, body).expect("写假 npx.cmd");
             }
+            // Windows 壳为 Git Bash：裸名 `npx` 须命中无扩展名 shim（bash 不认
+            // PATHEXT）；`.cmd` 留作 PowerShell 兜底
+            let shell_target = self.shim.path().join("npx");
+            if !shell_target.is_file() {
+                fs::write(&shell_target, UNIX_NPX_SHIM).expect("写假 npx shell shim");
+            }
         }
         #[cfg(not(windows))]
         {
@@ -478,8 +484,9 @@ if [ "$1" = "mutants" ]; then shift; fi
 exec sh mutants "$@"
 "#;
 
-/// unix 假 `npx`（记录 `argv|npx|…` 与 Windows 批处理同格式；可编程面同式）。
-#[cfg(not(windows))]
+/// 假 `npx` 的 POSIX shim（记录 `argv|npx|…` 与 Windows 批处理同格式；可编程
+/// 面同式）。Windows 壳为 Git Bash 时经 PATH 裸名 `npx` 命中本 shim（bash 不认
+/// PATHEXT），批处理形态留作 PowerShell 兜底。
 const UNIX_NPX_SHIM: &str = r#"#!/bin/sh
 {
   printf 'argv|npx'

@@ -2,7 +2,7 @@
 
 ## Purpose
 
-定义桌面端系统进程执行的统一执行体：`crates/infra/exec` 的 `run_shell`（超时 / 进程树击杀 / 双管道并发排水 / 取消四能力单点）、`foundation::cancel` 取消原语（零 tokio 下沉），以及超时预算、输出解读面与未迁移 spawn 面的边界。执行体周边另含两项单点能力：瞬态签名字典与有限重试策略（`transient`，锁冲突类失败的自愈重试）与锁占用精确探针（`lockprobe`，占用者点名归因），供检查域装配环境错误文案。执行体服务检查域四类外部进程（static-check / test-execution suite / cargo-mutants 段 / Stryker 段）；agent 边界的 bash 工具与 vcs 边界的 git 步不属本执行体消费面。
+定义桌面端系统进程执行的统一执行体：`crates/infra/exec` 的 `run_shell`（超时 / 进程树击杀 / 双管道并发排水 / 取消四能力单点）、`foundation::cancel` 取消原语（零 tokio 下沉），以及超时预算、输出解读面与未迁移 spawn 面的边界。执行体周边另含两项单点能力：瞬态签名字典与有限重试策略（`transient`，锁冲突类失败的自愈重试）与锁占用精确探针（`lockprobe`，占用者点名归因），供检查域装配环境错误文案。执行体服务检查域四类外部进程（static-check / test-execution suite / cargo-mutants 段 / Stryker 段）；agent 边界的 bash 工具与 vcs 边界的 git 步不属本执行体消费面（脚本壳基座 `SystemCommand::script` / `script_with` 为各边界共用：Windows Git Bash 优先、PowerShell 兜底；不加载 profile）。
 
 ## Requirements
 
@@ -15,7 +15,7 @@
 - 执行体 MUST 以 `kill_on_drop(true)` spawn（future 被 drop 时兜底终止），MUST 双管道并发排水（stdout 与 stderr 各一路**并发**进行，防单管道填满互锁）。排水 SHALL 为**chunk 循环读尽至 EOF**（单次块读 8 KiB 量级）：每读到一块即①追加进该路内存缓冲（既有消费面）、②在 `live` 在位时 tee 给观察者；读失败 MUST 按「已读即输出」收口（MUST NOT 上抛为 `RunError`），逐字节等价于此前 `read_to_end` 形态。
 - **实时观察面零侵入**：`live == None` 时排水行为 MUST 与本变更前逐字节等价（零额外缓冲、零额外写）；`live == Some(sink)` 时 MUST 以到达顺序把**该路**字节逐个 chunk 交给 sink，且 sink 的阻塞 MUST NOT 引入新的无界等待（被杀两臂的排水仍以 `FINISH_GRACE` 截断，见下条）。
 - **自然退出臂的有界排水**：子进程退出后，若孤儿孙进程仍持有继承的管道写端（Windows 上 cargo-mutants 超时只杀 `cargo test`、遗留测试可执行文件即典型），收尸完成后排水 MUST 以 `FINISH_GRACE` 截断收口，MUST NOT 等孙进程退出才返回。该异常面下 `stdout` / `stderr`（及 live 面已 tee 的字节）可能少掉尾字节（换取不悬挂），此为唯一允许的截断面；正常树输出仍 MUST 零截断。
-- `cwd` / `env` MUST 经 `RunOptions` 施加（命令规格 `SystemCommand` 只表达 program / argv / 平台标志），故 `SystemCommand` SHALL 可 `Clone`。
+- `cwd` / `env` MUST 经 `RunOptions` 施加；`SystemCommand` 只表达 program / argv / 平台标志与**壳基座内部环境**（GitBash 的 MSYS 路径转换关闭开关，见「脚本壳基座与 profile 策略」），故 `SystemCommand` SHALL 可 `Clone`。
 - 执行体 MUST NOT 吞掉「进程无退出码」情形：无可读退出码时 `exit_code` 同记 `-1`。
 - **尝试面**：`attempts` SHALL 为本命令实际尝试次数（≥ 1）；`retried` SHALL 只承载**此前**各次尝试（末次不入 `retried`）；`stdout` / `stderr` MUST 仍为**末次尝试**的输出字节——既有消费点（诊断 / 合并流 / 工件解析）的读法零变。`RetryPolicy::none()` 或未命中瞬态签名时 SHALL 为 `attempts == 1 && retried.is_empty()`，其行为 MUST 与单次执行逐字节等价。
 - 重试循环 MUST 复用同一执行骨架（同一 spawn / 排水 / 三臂竞速 / 杀树语义），MUST NOT 另写第二条 spawn 路径；每次尝试 MUST 同样观测 `cancel`。重试循环 MUST 把同一个 sink 交给每次尝试（多尝试面下 sink 收到的是全部尝试字节按序，权威内容仍由调用方在收口时一次性写入）。
@@ -64,6 +64,34 @@
 
 - **WHEN** 子进程被超时 / 取消击杀后仍有孙进程持有管道写端，且 `live: Some(sink)` 在位
 - **THEN** 排水仍以 `FINISH_GRACE` 截断收口并返回，墙钟上界与 `live: None` 路径一致；sink 收到截断前的字节，MUST NOT 因 sink 而挂起执行体
+
+### Requirement: 脚本壳基座与 profile 策略
+
+`SystemCommand::script` SHALL 经 `exec::shell::resolve_shell` 组装平台壳包装：Windows 优先探测 Git Bash（PATH 命中 `Git\bin\bash.exe` / `Git\usr\bin\bash.exe` 等形态，`bash -c`），未命中 SHALL 降级 PowerShell（`powershell -NoProfile -NonInteractive -Command`）；unix SHALL 为 `sh -c`。`script_with` SHALL 接受显式底座并按同一编码组装。壳 MUST NOT 加载用户 profile（bash 不设 `BASH_ENV`、非 `-l` / `-i`，故不读 `~/.bashrc` / `~/.bash_profile`；PowerShell `-NoProfile`）——用户 rc 的 stdout 输出会污染字节级解析面，加载亦带来启动开销与 fnm multishell 等副作用。脚本行 MUST 以单参传给壳（`-c` / `-Command`），MUST NOT 改写成 argv 位置参数。
+
+GitBash 臂 SHALL 钉 `MSYS2_ARG_CONV_EXCL=*` 与 `MSYS_NO_PATHCONV=1`：原生父进程拉起 MSYS bash 时，运行时默认对传给原生程序的 argv 做 POSIX 路径转换（`cmd /C` 的 `/C` 被改写成盘符路径、`/t:build` 类旗标同理失真）；壳执行的命令线要求 argv 逐字如书写，故对全部参数关闭转换。`exec::shell::shell_search_dirs` SHALL 暴露 GitBash 安装内 `bin` / `usr/bin` / `mingw64/bin` 目录，供程序可达性前置检查复用壳的解析模型（壳内可达但不在进程 PATH 的 `cp` / `cat` / `echo` 等不得被误拒）。
+
+`SystemCommand::with_node_version(root)` SHALL 在执行根（或最近祖先）存在 `.node-version` / `.nvmrc` 且 PATH 上可达 `fnm` 时，把命令包成 `fnm exec --using=<版本文件绝对路径> -- <原 program> <args…>`：版本文件解析与版本匹配（UTF-16 BOM / major / alias / lts）SHALL 委托 fnm，桌面端 MUST NOT 自行实现；无版本文件 / 无 fnm 时 SHALL 原样返回（零变化）；包装注入的 PATH 前缀沿子进程树继承（git hooks 等同享）。`fnm exec` MUST NOT 产生 fnm multishell，也 MUST NOT 加载任何 profile；版本文件指名版本未安装时 SHALL 显式失败（fnm stderr 上抛），MUST NOT 静默回退默认版本。
+
+#### Scenario: Windows 有 Git Bash 经 bash 执行
+
+- **WHEN** Windows 的 PATH 命中 Git Bash 形态时构造并执行任一 `SystemCommand::script` 命令
+- **THEN** 子进程为该 bash 的 `-c <脚本行>`；不加载 `~/.bashrc` / `~/.bash_profile`，标准输出仅含脚本自身输出，退出码即脚本退出码
+
+#### Scenario: Windows 无 Git Bash 降级 PowerShell
+
+- **WHEN** Windows 的 PATH 未命中 Git Bash 形态时构造并执行任一 `SystemCommand::script` 命令
+- **THEN** 子进程为 `powershell -NoProfile -NonInteractive -Command <脚本行>`；不加载 profile，标准输出仅含脚本自身输出，退出码即脚本退出码
+
+#### Scenario: 执行根 Node 版本文件经 fnm 生效
+
+- **WHEN** 执行根（或其最近祖先）存在 `.node-version` / `.nvmrc`，且 PATH 上可达 `fnm`
+- **THEN** 该根下 spawn 的脚本命令与 bare 命令均以 `fnm exec --using=<文件> --` 包装执行，`node --version` / `pnpm --version` 取版本文件对应安装（如 `16` → v16.20.2 / pnpm 6.x）；stdin / stdout / stderr / 退出码经 fnm 原样透传
+
+#### Scenario: 无版本文件或无 fnm 零变化
+
+- **WHEN** 执行根及祖先无 `.node-version` / `.nvmrc`，或 PATH 上无 fnm
+- **THEN** 命令 program / argv 与未启用版本锚定时逐字一致
 
 ### Requirement: 超时必填与超时预算表
 
@@ -171,7 +199,7 @@
 - agent 边界的 bash 工具（`crates/infra/agent/src/sdk/bash.rs`）——`[stderr]` 标记合并口径与 `[1 s, 600 s]` 超时钳位属 agent 租户语义，本执行体只是其**形态参考**；
 - `bootstrap`（`crates/infra/vcs/src/bootstrap.rs`：worktree 建置安装命令，自带 900 s 轮询 + `child.kill()`，属 vcs 边界）；
 - testexec 框架版本探测（std 短命令）；
-- vcs 边界 git 步（`bare` argv 直传，无壳包装）。
+- vcs 边界 git 步（经 Git Bash / PowerShell 壳包装，壳底座见 desktop-crate-layout「vcs git 子进程的 Windows 壳执行基座」）。
 
 #### Scenario: ProcessOutput 语义零变
 

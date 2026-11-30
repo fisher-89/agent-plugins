@@ -209,6 +209,18 @@ impl ChainWs {
                  exit 0\n",
             )
             .expect("写 node-shim.ps1 失败");
+            // Windows 壳为 Git Bash：PATH 前置 suite cwd 后裸名 `node` 须命中
+            // 无扩展名 shim（bash 不认 PATHEXT）；`--version` 在 sh 层短接
+            // （MUST NOT 落到 PowerShell 冷启），其余委派 ps1 承接逻辑
+            let ps1 = root.join("app").join("node-shim.ps1");
+            fs::write(
+                root.join("app").join("node"),
+                format!(
+                    "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then exit 0; fi\nexec powershell -NoProfile -ExecutionPolicy Bypass -File \"{}\" \"$@\"\n",
+                    ps1.display()
+                ),
+            )
+            .expect("写 node shim 失败");
         }
         #[cfg(not(target_os = "windows"))]
         {
@@ -402,6 +414,17 @@ impl ChainWs {
                 ),
             )
             .expect("写 npx-shim.ps1 失败");
+            // Windows 壳为 Git Bash：裸名 `npx` 走无扩展名 shim；`--version`
+            // 逐参扫描短接（探测预算扣除项，MUST NOT 落到 PowerShell 冷启）
+            let ps1 = self.root().join("app").join("npx-shim.ps1");
+            fs::write(
+                self.root().join("app").join("npx"),
+                format!(
+                    "#!/bin/sh\nfor a in \"$@\"; do [ \"$a\" = \"--version\" ] && exit 1; done\nexec powershell -NoProfile -ExecutionPolicy Bypass -File \"{}\" \"$@\"\n",
+                    ps1.display()
+                ),
+            )
+            .expect("写 npx shim 失败");
         }
         #[cfg(not(target_os = "windows"))]
         {

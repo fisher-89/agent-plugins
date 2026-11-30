@@ -18,6 +18,7 @@ const POLL_INTERVAL_MS: u64 = 200;
 /// 一次安装命令执行
 pub(crate) fn run_install(cwd: &Path, command: &str) -> Result<InstallRun, String> {
     let mut child = exec::SystemCommand::script(command)
+        .with_node_version(cwd)
         .into_std()
         .current_dir(cwd)
         .stdin(Stdio::null())

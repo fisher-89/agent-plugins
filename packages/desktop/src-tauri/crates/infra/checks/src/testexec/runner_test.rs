@@ -443,14 +443,10 @@ async fn 真实spawn_预置工件拷贝到占位路径_解析产出() {
 
     // 平台模板：首 token 均为 PATH / 系统目录可达程序；{results_file} 占位符
     // 由 execute_plan 展开（node-test 档 results 与 coverage 同文件）
-    let template = if cfg!(windows) {
-        format!(
-            "cmd /C type {} > {{results_file}}",
-            spec_src.to_string_lossy().replace('/', "\\")
-        )
-    } else {
-        format!("cp \"{}\" \"{{results_file}}\"", spec_src.to_string_lossy())
-    };
+    let template = format!(
+        "cp \"{}\" \"{{results_file}}\"",
+        shell_command_path(&spec_src)
+    );
     let plan = node_test_plan(&cwd, template);
 
     let execution = execute_plan(
@@ -556,18 +552,12 @@ async fn rust档零改写_模板自带重定向_命令串原样展开() {
     let res_src = preset(ws.path(), "rewrite-results-preset.txt", RUST_RESULTS_OUTPUT);
     let report_dir = ws.path().join("reports").join("rust-rewrite");
 
-    // 替身模板：生产形态（模板自带结果重定向）+ stderr 打点
-    let template = if cfg!(windows) {
-        format!(
-            "cmd /C type \"{}\" > \"{{report_dir}}/junit.xml\" & 1>&2 echo build-error",
-            res_src.to_string_lossy().replace('/', "\\")
-        )
-    } else {
-        format!(
-            "cp \"{}\" \"{{report_dir}}/junit.xml\"; echo build-error >&2",
-            res_src.to_string_lossy()
-        )
-    };
+    // 替身模板：生产形态（模板自带结果重定向）+ stderr 打点。Windows 壳为
+    // Git Bash，与 unix 同 POSIX 形态（源路径反斜杠归一到 `/`）
+    let template = format!(
+        "cat \"{}\" > \"{{report_dir}}/junit.xml\"; echo build-error >&2",
+        shell_command_path(&res_src)
+    );
     let plan = rust_plan(&cwd, template.clone());
 
     // 执行串即同一纯函数展开的结果：五占位符逐字替换、零后置拼装
@@ -639,19 +629,11 @@ async fn 单条命令双工件同落位_结果与覆盖同源解析() {
     let cov_src = preset(ws.path(), "dual-coverage-preset.json", LLVM_COV_OUTPUT);
     let report_dir = ws.path().join("reports").join("rust-dual");
 
-    let template = if cfg!(windows) {
-        format!(
-            "cmd /C type \"{}\" > \"{{coverage_file}}\" & cmd /C type \"{}\" > \"{{report_dir}}/junit.xml\"",
-            cov_src.to_string_lossy().replace('/', "\\"),
-            res_src.to_string_lossy().replace('/', "\\"),
-        )
-    } else {
-        format!(
-            "cp \"{}\" \"{{coverage_file}}\"; cat \"{}\" > \"{{report_dir}}/junit.xml\"",
-            cov_src.to_string_lossy(),
-            res_src.to_string_lossy(),
-        )
-    };
+    let template = format!(
+        "cp \"{}\" \"{{coverage_file}}\"; cat \"{}\" > \"{{report_dir}}/junit.xml\"",
+        shell_command_path(&cov_src),
+        shell_command_path(&res_src),
+    );
     let plan = rust_plan(&cwd, template);
 
     let execution = execute_plan(
@@ -784,19 +766,11 @@ async fn 退出码直继承_产双工件后非零() {
     let res_src = preset(ws.path(), "red-results-preset.txt", RUST_RESULTS_OUTPUT);
     let cov_src = preset(ws.path(), "red-coverage-preset.json", LLVM_COV_OUTPUT);
 
-    let template = if cfg!(windows) {
-        format!(
-            "cmd /C type \"{}\" > \"{{coverage_file}}\" & cmd /C type \"{}\" > \"{{report_dir}}/junit.xml\" & cmd /C exit /b 3",
-            cov_src.to_string_lossy().replace('/', "\\"),
-            res_src.to_string_lossy().replace('/', "\\"),
-        )
-    } else {
-        format!(
-            "cp \"{}\" \"{{coverage_file}}\"; cp \"{}\" \"{{report_dir}}/junit.xml\"; exit 3",
-            cov_src.to_string_lossy(),
-            res_src.to_string_lossy(),
-        )
-    };
+    let template = format!(
+        "cp \"{}\" \"{{coverage_file}}\"; cp \"{}\" \"{{report_dir}}/junit.xml\"; exit 3",
+        shell_command_path(&cov_src),
+        shell_command_path(&res_src),
+    );
     let plan = rust_plan(&cwd, template);
 
     let execution = execute_plan(
@@ -841,17 +815,10 @@ async fn llvm_cov工件缺失且非零_error面记因不出假绿() {
     std::fs::create_dir_all(&cwd).expect("创建 suite cwd");
     let res_src = preset(ws.path(), "lock-results-preset.txt", RUST_RESULTS_OUTPUT);
 
-    let template = if cfg!(windows) {
-        format!(
-            "cmd /C type \"{}\" > \"{{report_dir}}/junit.xml\" & 1>&2 echo error: failed to build archive: target\\llvm-cov-target\\x.rlib & cmd /C exit /b 101",
-            res_src.to_string_lossy().replace('/', "\\"),
-        )
-    } else {
-        format!(
-            "cp \"{}\" \"{{report_dir}}/junit.xml\"; echo \"error: failed to build archive: target/llvm-cov-target/x.rlib\" >&2; exit 101",
-            res_src.to_string_lossy(),
-        )
-    };
+    let template = format!(
+        "cp \"{}\" \"{{report_dir}}/junit.xml\"; echo \"error: failed to build archive: target/llvm-cov-target/x.rlib\" >&2; exit 101",
+        shell_command_path(&res_src),
+    );
     let plan = rust_plan(&cwd, template);
 
     let execution = execute_plan(
@@ -978,19 +945,11 @@ async fn istanbul文件级失败走附注_not零用例误归因() {
         ISTANBUL_RESULTS_FILE_FAILURE,
     );
 
-    let template = if cfg!(windows) {
-        format!(
-            "cmd /C type \"{}\" > \"{{coverage_file}}\" & cmd /C type \"{}\" > \"{{results_file}}\"",
-            cov_src.to_string_lossy().replace('/', "\\"),
-            res_src.to_string_lossy().replace('/', "\\"),
-        )
-    } else {
-        format!(
-            "cp \"{}\" \"{{coverage_file}}\"; cp \"{}\" \"{{results_file}}\"",
-            cov_src.to_string_lossy(),
-            res_src.to_string_lossy(),
-        )
-    };
+    let template = format!(
+        "cp \"{}\" \"{{coverage_file}}\"; cp \"{}\" \"{{results_file}}\"",
+        shell_command_path(&cov_src),
+        shell_command_path(&res_src),
+    );
     let plan = jest_plan(&cwd, template);
 
     let execution = execute_plan(
@@ -1221,19 +1180,11 @@ async fn jest档结果报告解析用例行_覆盖块独立读取() {
     let cov_src = preset(ws.path(), "jest-coverage-preset.json", ISTANBUL_SUMMARY);
     let res_src = preset(ws.path(), "jest-results-preset.json", JEST_RESULTS_JSON);
 
-    let template = if cfg!(windows) {
-        format!(
-            "cmd /C type \"{}\" > \"{{coverage_file}}\" & cmd /C type \"{}\" > \"{{results_file}}\"",
-            cov_src.to_string_lossy().replace('/', "\\"),
-            res_src.to_string_lossy().replace('/', "\\"),
-        )
-    } else {
-        format!(
-            "cp \"{}\" \"{{coverage_file}}\"; cp \"{}\" \"{{results_file}}\"",
-            cov_src.to_string_lossy(),
-            res_src.to_string_lossy(),
-        )
-    };
+    let template = format!(
+        "cp \"{}\" \"{{coverage_file}}\"; cp \"{}\" \"{{results_file}}\"",
+        shell_command_path(&cov_src),
+        shell_command_path(&res_src),
+    );
     let plan = jest_plan(&cwd, template);
 
     let execution = execute_plan(
@@ -1518,11 +1469,7 @@ async fn 合并流_stdout前缀stderr后缀逐字() {
     let ws = TempDir::new().expect("临时目录");
     let cwd = ws.path().join("app");
     std::fs::create_dir_all(&cwd).expect("创建 suite cwd");
-    let template = if cfg!(windows) {
-        "cmd /C echo stdout-marker& 1>&2 echo stderr-marker".to_owned()
-    } else {
-        "echo stdout-marker; echo stderr-marker >&2".to_owned()
-    };
+    let template = "echo stdout-marker; echo stderr-marker >&2".to_owned();
     let plan = node_test_plan(&cwd, template);
 
     let execution = execute_plan(
@@ -1551,11 +1498,7 @@ async fn 合并流独立承载_error经合并文本派生() {
     let ws = TempDir::new().expect("临时目录");
     let cwd = ws.path().join("app");
     std::fs::create_dir_all(&cwd).expect("创建 suite cwd");
-    let template = if cfg!(windows) {
-        "cmd /C echo artifact-stdout& 1>&2 echo compile-error& exit /b 7".to_owned()
-    } else {
-        "echo artifact-stdout; echo compile-error >&2; exit 7".to_owned()
-    };
+    let template = "echo artifact-stdout; echo compile-error >&2; exit 7".to_owned();
     let plan = node_test_plan(&cwd, template);
 
     let execution = execute_plan(
@@ -1601,17 +1544,10 @@ async fn 合并流语义保持_stdout进工件而output只载stderr() {
     let res_src = preset(ws.path(), "stream-results-preset.txt", RUST_RESULTS_OUTPUT);
 
     // 绿跑臂：stdout 经模板 `>` 进工件、stderr 留捕获面
-    let green = if cfg!(windows) {
-        format!(
-            "cmd /C type \"{}\" > \"{{report_dir}}/junit.xml\" & 1>&2 echo build-error",
-            res_src.to_string_lossy().replace('/', "\\")
-        )
-    } else {
-        format!(
-            "cp \"{}\" \"{{report_dir}}/junit.xml\"; echo build-error >&2",
-            res_src.to_string_lossy()
-        )
-    };
+    let green = format!(
+        "cp \"{}\" \"{{report_dir}}/junit.xml\"; echo build-error >&2",
+        shell_command_path(&res_src)
+    );
     let plan = rust_plan(&cwd, green);
     let report_dir = ws.path().join("reports").join("rust-stream");
     let execution = execute_plan(
@@ -1639,17 +1575,10 @@ async fn 合并流语义保持_stdout进工件而output只载stderr() {
     );
 
     // 红跑臂：stderr 驱动 error 面（合并文本派生），output 不倒灌 error 文案
-    let red = if cfg!(windows) {
-        format!(
-            "cmd /C type \"{}\" > \"{{report_dir}}/junit.xml\" & 1>&2 echo compile-error& cmd /C exit /b 7",
-            res_src.to_string_lossy().replace('/', "\\")
-        )
-    } else {
-        format!(
-            "cp \"{}\" \"{{report_dir}}/junit.xml\"; echo compile-error >&2; exit 7",
-            res_src.to_string_lossy()
-        )
-    };
+    let red = format!(
+        "cp \"{}\" \"{{report_dir}}/junit.xml\"; echo compile-error >&2; exit 7",
+        shell_command_path(&res_src)
+    );
     let plan = rust_plan(&cwd, red);
     let execution = execute_plan(
         &plan,
@@ -1712,11 +1641,7 @@ async fn 边界_空输出与大输出全量承载() {
     );
 
     let long = "x".repeat(1500);
-    let verbose = if cfg!(windows) {
-        format!("cmd /C echo {long}& 1>&2 echo tail-error")
-    } else {
-        format!("echo {long}; echo tail-error >&2")
-    };
+    let verbose = format!("echo {long}; echo tail-error >&2");
     let plan = node_test_plan(&cwd, verbose);
     let execution = execute_plan(
         &plan,
@@ -1748,11 +1673,7 @@ async fn 边界_空输出与大输出全量承载() {
 
     // rust 档形态：1500 字符 stdout 全量落结果工件（模板 `>` 重定向不截断），
     // stderr 尾段随 `output` 承载（序恒前缀 → 后缀）
-    let verbose_rust = if cfg!(windows) {
-        format!("cmd /C echo {long} > \"{{report_dir}}/junit.xml\" & 1>&2 echo tail-error")
-    } else {
-        format!("echo {long} > \"{{report_dir}}/junit.xml\"; echo tail-error >&2")
-    };
+    let verbose_rust = format!("echo {long} > \"{{report_dir}}/junit.xml\"; echo tail-error >&2");
     let plan = rust_plan(&cwd, verbose_rust);
     let report_dir = ws.path().join("reports").join("long-rust");
     let execution = execute_plan(
@@ -2032,19 +1953,11 @@ async fn 双管道大块并发_output全长拼接且不互锁() {
     std::fs::write(&out_src, "O".repeat(CHUNK)).expect("写 stdout 大块源");
     std::fs::write(&err_src, "E".repeat(CHUNK)).expect("写 stderr 大块源");
 
-    let template = if cfg!(windows) {
-        format!(
-            "cmd /C type \"{}\" & type \"{}\" 1>&2",
-            out_src.display(),
-            err_src.display()
-        )
-    } else {
-        format!(
-            "cat \"{}\"; cat \"{}\" >&2",
-            out_src.display(),
-            err_src.display()
-        )
-    };
+    let template = format!(
+        "cat \"{}\"; cat \"{}\" >&2",
+        shell_command_path(&out_src),
+        shell_command_path(&err_src)
+    );
     let plan = node_test_plan(&cwd, template);
 
     let started = Instant::now();
@@ -2130,47 +2043,38 @@ async fn advance_until<F: Fn() -> bool>(until: F, step: Duration, real_budget: D
 }
 
 /// 耗尽模板（每行一条 shell 语句；输出锁文本 + 非零退出，重试面恒命中签名）。
+/// Windows 壳为 Git Bash，与 unix 同 POSIX 形态。
 fn lock_always_template(locked: &Path) -> String {
     let text = format!(
         "error: failed to rename archive file: {}: os error 32",
         locked.display()
     );
-    if cfg!(windows) {
-        format!("cmd /C echo {text}& exit /b 1")
-    } else {
-        format!("echo {text}; exit 1")
-    }
+    format!("echo \"{text}\"; exit 1")
 }
 
-/// 自愈 shim（平台双形态）：首次拉起落标记并输出锁文本 + 非零，之后零退出
-/// 自愈 shim（平台双形态）：首次拉起落标记并输出锁文本 + 非零，之后零退出
-///（尝试次数由标记文件自身表达）；返回可直接作模板的 shim 绝对路径（tempdir
-/// 路径无空格，首 token 即程序）。
+/// 自愈 shim（POSIX sh，Windows 壳为 Git Bash / unix 同形）：首次拉起落标记并
+/// 输出锁文本 + 非零，之后零退出（尝试次数由标记文件自身表达）；返回可直接作
+/// 模板的 shim 绝对路径（Windows 反斜杠归一到 `/`，tempdir 路径无空格，首
+/// token 即程序）。
 fn write_selfheal_shim(dir: &Path, marker: &Path, locked: &Path) -> String {
-    #[cfg(windows)]
+    let path = dir.join("selfheal-shim.sh");
+    let body = format!(
+        "#!/bin/sh\nif [ -f \"{marker}\" ]; then exit 0; fi\n: > \"{marker}\"\necho \"error: failed to rename archive file: {locked}: os error 32\"\nexit 1\n",
+        marker = marker.display(),
+        locked = locked.display(),
+    );
+    std::fs::write(&path, body).expect("写自愈 shim");
+    #[cfg(unix)]
     {
-        let path = dir.join("selfheal-shim.cmd");
-        let body = format!(
-            "@echo off\r\nif exist \"{marker}\" exit /b 0\r\necho. > \"{marker}\"\r\necho error: failed to rename archive file: {locked}: os error 32\r\nexit /b 1\r\n",
-            marker = marker.display(),
-            locked = locked.display(),
-        );
-        std::fs::write(&path, body).expect("写自愈 shim");
-        path.display().to_string()
-    }
-    #[cfg(not(windows))]
-    {
-        let path = dir.join("selfheal-shim.sh");
-        let body = format!(
-            "#!/bin/sh\nif [ -f \"{marker}\" ]; then exit 0; fi\n: > \"{marker}\"\necho \"error: failed to rename archive file: {locked}: os error 32\"\nexit 1\n",
-            marker = marker.display(),
-            locked = locked.display(),
-        );
-        std::fs::write(&path, body).expect("写自愈 shim");
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("补执行位");
-        path.display().to_string()
     }
+    shell_command_path(&path)
+}
+
+/// bash 可执行的绝对路径形态（Windows 反斜杠归一到 `/`；unix 原样）。
+fn shell_command_path(path: &Path) -> String {
+    path.to_string_lossy().replace('\\', "/")
 }
 
 #[tokio::test(start_paused = true)]
@@ -2314,14 +2218,10 @@ async fn 裸failed_to_write不产fault且单次尝试() {
     let cwd = ws.path().join("app");
     std::fs::create_dir_all(&cwd).expect("创建 suite cwd");
     let target = cwd.join("libb.rmeta");
-    let template = if cfg!(windows) {
-        format!(
-            "cmd /C echo error: failed to write {}& exit /b 1",
-            target.display()
-        )
-    } else {
-        format!("echo error: failed to write {}; exit 1", target.display())
-    };
+    let template = format!(
+        "echo error: failed to write {}; exit 1",
+        shell_command_path(&target)
+    );
     let plan = node_test_plan(&cwd, template);
     let report_dir = ws.path().join("reports").join("it_node-test");
 
@@ -2387,7 +2287,7 @@ fn write_counting_template(
             ),
         )
         .expect("写计数 shim 失败");
-        wrapper.display().to_string()
+        shell_command_path(&wrapper)
     }
     #[cfg(not(windows))]
     {
@@ -2544,14 +2444,10 @@ async fn plan_execution字段面零变() {
     let cwd = ws.path().join("app");
     std::fs::create_dir_all(&cwd).expect("创建 suite cwd");
     let spec_src = preset(ws.path(), "preset-results.txt", SPEC_OUTPUT);
-    let template = if cfg!(windows) {
-        format!(
-            "cmd /C type {} > {{results_file}}",
-            spec_src.to_string_lossy().replace('/', "\\")
-        )
-    } else {
-        format!("cp \"{}\" \"{{results_file}}\"", spec_src.to_string_lossy())
-    };
+    let template = format!(
+        "cp \"{}\" \"{{results_file}}\"",
+        shell_command_path(&spec_src)
+    );
     let plan = node_test_plan(&cwd, template);
     let report_dir = ws.path().join("reports").join("it_node-test");
 
@@ -2968,7 +2864,7 @@ fn 预算取臂_平台双态() {
         assert_eq!(line_budget(), Some(7000), "Windows 臂恒 Some(7000)");
         assert_eq!(
             line_budget(),
-            Some(super::CMD_LINE_BUDGET),
+            Some(super::SHELL_LINE_BUDGET),
             "取臂值即常量本身（单源）"
         );
     }
@@ -2978,17 +2874,18 @@ fn 预算取臂_平台双态() {
     }
 }
 
-/// 边界（cfg 门控）：`CMD_LINE_BUDGET` 常量锚定 `== 7000`（`cmd.exe` 硬上限
-/// 8191 − 1191 余量）；非 Windows 该常量不可见（`#[cfg(windows)]` 编译期隔离
-/// 即断言面）。
+/// 边界（cfg 门控）：`SHELL_LINE_BUDGET` 常量锚定 `== 7000`（Windows 壳为
+/// Git Bash / PowerShell，CreateProcess 32767 上限；7000 为沿 cmd 时代的保守
+/// 余量，扩额属独立变更）；非 Windows 该常量不可见（`#[cfg(windows)]` 编译期
+/// 隔离即断言面）。
 #[test]
 fn 预算常量锚定七千() {
     #[cfg(windows)]
     {
         // 取值经局部绑定断言（避免 `assertions_on_constants` 噪声）
-        let budget = super::CMD_LINE_BUDGET;
-        assert_eq!(budget, 7000, "常量锚定 7000（非 8191）");
-        assert!(budget < 8191, "留出 cmd /C 前缀 + raw_arg 转引放大的余量");
+        let budget = super::SHELL_LINE_BUDGET;
+        assert_eq!(budget, 7000, "常量锚定 7000（保守值）");
+        assert!(budget < 32767, "留出壳前缀 + 引号转义放大的余量");
     }
     #[cfg(not(windows))]
     {
@@ -3353,14 +3250,10 @@ async fn 执行臂_未超预算零降级且argv_len同展开口径() {
     std::fs::create_dir_all(&cwd).expect("创建 suite cwd");
     let spec_src = preset(ws.path(), "argv-keep-preset.txt", SPEC_OUTPUT);
 
-    let template = if cfg!(windows) {
-        format!(
-            "cmd /C type {} > {{results_file}}",
-            spec_src.to_string_lossy().replace('/', "\\")
-        )
-    } else {
-        format!("cp \"{}\" \"{{results_file}}\"", spec_src.to_string_lossy())
-    };
+    let template = format!(
+        "cp \"{}\" \"{{results_file}}\"",
+        shell_command_path(&spec_src)
+    );
     let plan = node_test_plan(&cwd, template);
     let report_dir = ws.path().join("reports").join("it_node-test");
 
@@ -3476,10 +3369,21 @@ fn install_argv_shim(
          exit /b 0\r\n",
     )
     .expect("写 argvshim.cmd 失败");
+    // Windows 壳为 Git Bash：裸名 `argvshim` 须命中无扩展名 shim（bash 不认
+    // PATHEXT）；记录 / 拷贝语义与 .cmd 同形
+    std::fs::write(
+        cwd.join("argvshim"),
+        "#!/bin/sh\n\
+         if [ -n \"$ARGV_SHIM_LOG\" ]; then printf '%s\\n' \"$*\" > \"$ARGV_SHIM_LOG\"; fi\n\
+         if [ -n \"$ARGV_SHIM_RESULTS\" ]; then cp \"$ARGV_SHIM_SPEC\" \"$ARGV_SHIM_RESULTS\" 2>/dev/null; fi\n\
+         echo shim-ran\n\
+         exit 0\n",
+    )
+    .expect("写 argvshim shim 失败");
     std::env::set_var("ARGV_SHIM_LOG", argv_log.as_os_str());
     std::env::set_var("ARGV_SHIM_SPEC", spec_src.as_os_str());
     std::env::set_var("ARGV_SHIM_RESULTS", results_dest.as_os_str());
-    // 模板前缀（无引号填充段——`echo %*` 记录面不被引号配对吞掉重定向）
+    // 模板前缀（无引号填充段——记录面不被引号配对吞掉重定向）
     "argvshim --filler ".to_owned()
 }
 
@@ -3756,14 +3660,10 @@ async fn 执行臂_argv_len口径为字符数() {
 
     // 形态一：报告目录含中文（多字节路径进入展开串）
     let report_dir = ws.path().join("reports").join("中文计划");
-    let template = if cfg!(windows) {
-        format!(
-            "cmd /C type {} > {{results_file}}",
-            spec_src.to_string_lossy().replace('/', "\\")
-        )
-    } else {
-        format!("cp \"{}\" \"{{results_file}}\"", spec_src.to_string_lossy())
-    };
+    let template = format!(
+        "cp \"{}\" \"{{results_file}}\"",
+        shell_command_path(&spec_src)
+    );
     let plan = node_test_plan(&cwd, template);
     let execution = execute_plan(&plan, &report_dir, CancelFlag::never(), None, None)
         .await
@@ -3788,17 +3688,10 @@ async fn 执行臂_argv_len口径为字符数() {
 
     // 形态二：`files` 空 + 模板静态填充 → argv_len == 模板展开字符数
     let static_report_dir = ws.path().join("reports").join("rust-static");
-    let static_template = if cfg!(windows) {
-        format!(
-            "cmd /C type {} > {{report_dir}}/junit.xml",
-            spec_src.to_string_lossy().replace('/', "\\")
-        )
-    } else {
-        format!(
-            "cp \"{}\" \"{{report_dir}}/junit.xml\"",
-            spec_src.to_string_lossy()
-        )
-    };
+    let static_template = format!(
+        "cp \"{}\" \"{{report_dir}}/junit.xml\"",
+        shell_command_path(&spec_src)
+    );
     let rust = rust_plan(&cwd, static_template);
     let execution = execute_plan(&rust, &static_report_dir, CancelFlag::never(), None, None)
         .await
@@ -3882,17 +3775,10 @@ async fn 透传面_keep臂命令回吐恰一次且sink收输出() {
     std::fs::create_dir_all(&cwd).expect("创建 suite cwd");
     let spec_src = preset(ws.path(), "preset-results.txt", SPEC_OUTPUT);
     // 模板既落工件又向 stdout 写一行（tee 面观测需要真实 stdout 字节）
-    let template = if cfg!(windows) {
-        format!(
-            "cmd /C type \"{}\" > \"{{results_file}}\" & echo TEE-MARKER",
-            spec_src.to_string_lossy().replace('/', "\\")
-        )
-    } else {
-        format!(
-            "cp \"{}\" \"{{results_file}}\"; echo TEE-MARKER",
-            spec_src.to_string_lossy()
-        )
-    };
+    let template = format!(
+        "cp \"{}\" \"{{results_file}}\"; echo TEE-MARKER",
+        shell_command_path(&spec_src)
+    );
     let plan = node_test_plan(&cwd, template.clone());
     let (seen, on_command) = command_recorder();
     let (live, sink) = sink_recorder(ws.path(), LIVE_TAG);

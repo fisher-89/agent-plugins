@@ -508,7 +508,9 @@ fn path_root(path: &Path) -> PathBuf {
 /// `major.minor.patch`；命令失败 / 无 semver / 超时 → 空串（「特性不支持」
 /// 走基础模板，不失败不报错）。
 fn detect_framework_version(cwd: &Path, version_command: &str) -> String {
-    let mut command = exec::SystemCommand::script(version_command).into_std();
+    let mut command = exec::SystemCommand::script(version_command)
+        .with_node_version(cwd)
+        .into_std();
     command
         .current_dir(cwd)
         .stdin(Stdio::null())

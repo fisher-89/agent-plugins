@@ -31,7 +31,7 @@ pub(crate) async fn execute(root: &Path, input: &Value) -> Result<String, String
     }
     let timeout = Duration::from_millis(resolve_timeout_ms(input)?);
     let shell = exec::resolve_shell();
-    let mut child = build_command(&shell, &command)
+    let mut child = build_command(&shell, &command, root)
         .current_dir(root)
         .kill_on_drop(true)
         .spawn()
@@ -100,12 +100,16 @@ pub(crate) fn resolve_timeout_ms(input: &Value) -> Result<u64, String> {
     Ok(n)
 }
 
-/// 按底座组装命令：壳包装（GitBash → `bash -c`、Cmd → `cmd /C`、Sh →
-/// `sh -c`）与平台标志（Windows `CREATE_NO_WINDOW` 抑制 GUI 进程 spawn
-/// 控制台命令的窗口闪烁）由 exec 统一施加；此处仅补 stdin 置空、
+/// 按底座组装命令：壳包装（GitBash → `bash -c`、PowerShell →
+/// `-NoProfile -NonInteractive -Command`、Sh → `sh -c`）与平台标志
+/// （Windows `CREATE_NO_WINDOW` 抑制 GUI 进程 spawn 控制台命令的窗口闪烁）
+/// 由 exec 统一施加；执行根带 Node 版本文件时经 `fnm exec` 包装（见
+/// `SystemCommand::with_node_version`）；此处仅补 stdin 置空、
 /// stdout / stderr 按管道打开（env 继承缺省不動）。
-fn build_command(shell: &ShellBase, command: &str) -> Command {
-    let mut built = exec::SystemCommand::script_with(shell, command).into_tokio();
+fn build_command(shell: &ShellBase, command: &str, root: &Path) -> Command {
+    let mut built = exec::SystemCommand::script_with(shell, command)
+        .with_node_version(root)
+        .into_tokio();
     built
         .stdin(Stdio::null())
         .stdout(Stdio::piped())

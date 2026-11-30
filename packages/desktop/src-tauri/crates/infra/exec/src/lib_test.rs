@@ -11,12 +11,26 @@ use crate::{ShellBase, SystemCommand};
 fn script按平台默认壳组装() {
     let command = SystemCommand::script("echo hi").into_std();
     #[cfg(windows)]
-    {
-        assert_eq!(command.get_program(), OsStr::new("cmd"));
-        assert_eq!(
-            command.get_args().collect::<Vec<_>>(),
-            [OsStr::new("/C"), OsStr::new("echo hi")]
-        );
+    match crate::resolve_shell() {
+        ShellBase::GitBash(bash) => {
+            assert_eq!(command.get_program(), bash.as_os_str());
+            assert_eq!(
+                command.get_args().collect::<Vec<_>>(),
+                [OsStr::new("-c"), OsStr::new("echo hi")]
+            );
+        }
+        ShellBase::PowerShell => {
+            assert_eq!(command.get_program(), OsStr::new("powershell"));
+            assert_eq!(
+                command.get_args().collect::<Vec<_>>(),
+                [
+                    OsStr::new("-NoProfile"),
+                    OsStr::new("-NonInteractive"),
+                    OsStr::new("-Command"),
+                    OsStr::new("echo hi")
+                ]
+            );
+        }
     }
     #[cfg(not(windows))]
     {
@@ -26,23 +40,6 @@ fn script按平台默认壳组装() {
             [OsStr::new("-c"), OsStr::new("echo hi")]
         );
     }
-}
-
-#[test]
-fn script_raw形态与script同程序且末参原位() {
-    // raw 标记仅 tokio 侧（raw_arg）表达，std 侧 argv 形状与 script 一致
-    let command = SystemCommand::script_raw("echo hi").into_std();
-    #[cfg(windows)]
-    assert_eq!(command.get_program(), OsStr::new("cmd"));
-    #[cfg(not(windows))]
-    assert_eq!(command.get_program(), OsStr::new("sh"));
-    assert_eq!(
-        command.get_args().collect::<Vec<_>>(),
-        [
-            OsStr::new(if cfg!(windows) { "/C" } else { "-c" }),
-            OsStr::new("echo hi")
-        ]
-    );
 }
 
 #[test]
@@ -56,11 +53,16 @@ fn script_with按底座组装() {
         [OsStr::new("-c"), OsStr::new("echo hi")]
     );
 
-    let cmd = SystemCommand::script_with(&ShellBase::Cmd, "echo hi").into_std();
-    assert_eq!(cmd.get_program(), OsStr::new("cmd"));
+    let powershell = SystemCommand::script_with(&ShellBase::PowerShell, "echo hi").into_std();
+    assert_eq!(powershell.get_program(), OsStr::new("powershell"));
     assert_eq!(
-        cmd.get_args().collect::<Vec<_>>(),
-        [OsStr::new("/C"), OsStr::new("echo hi")]
+        powershell.get_args().collect::<Vec<_>>(),
+        [
+            OsStr::new("-NoProfile"),
+            OsStr::new("-NonInteractive"),
+            OsStr::new("-Command"),
+            OsStr::new("echo hi")
+        ]
     );
 
     #[cfg(not(windows))]
@@ -535,15 +537,29 @@ fn system_command_clone等价_壳包装() {
         cloned_std.get_args().collect::<Vec<_>>(),
         "clone 后 argv 逐字相等"
     );
+    #[cfg(windows)]
+    match crate::resolve_shell() {
+        ShellBase::GitBash(bash) => assert_eq!(
+            original_std.get_program(),
+            bash.as_os_str(),
+            "原值 clone 后仍可继续使用（未 move）"
+        ),
+        ShellBase::PowerShell => assert_eq!(
+            original_std.get_program(),
+            OsStr::new("powershell"),
+            "原值 clone 后仍可继续使用（未 move）"
+        ),
+    }
+    #[cfg(not(windows))]
     assert_eq!(
         original_std.get_program(),
-        OsStr::new(if cfg!(windows) { "cmd" } else { "sh" }),
+        OsStr::new("sh"),
         "原值 clone 后仍可继续使用（未 move）"
     );
 }
 
-/// 正向（表驱动 4 形态）：`bare` / `script` / `script_raw` / `script_with`
-/// 逐形态 clone → program + argv 逐字相等。
+/// 正向（表驱动 4 形态）：`bare` / `script` / `script_with(GitBash)` /
+/// `script_with(PowerShell)` 逐形态 clone → program + argv 逐字相等。
 #[test]
 fn system_command_clone等价_四形态() {
     let bash = PathBuf::from("C:/Git/bin/bash.exe");
@@ -553,7 +569,10 @@ fn system_command_clone等价_四形态() {
             SystemCommand::bare("cargo").args(["mutants", "--workspace"]),
         ),
         ("script", SystemCommand::script("echo hi")),
-        ("script_raw", SystemCommand::script_raw("npx stryker run")),
+        (
+            "script_with(PowerShell)",
+            SystemCommand::script_with(&ShellBase::PowerShell, "echo hi"),
+        ),
         (
             "script_with(GitBash)",
             SystemCommand::script_with(&ShellBase::GitBash(bash), "echo hi"),
@@ -630,26 +649,6 @@ fn system_command_clone等价_特殊字符与超长与非utf8() {
             .collect::<Vec<_>>(),
         "clone 后 argv 逐字节相等（含非 UTF-8 / 超长 / 特殊字符）"
     );
-}
-
-/// 边界：`raw` 标记保真——`script_raw` clone 后末参仍为命令串（`raw == true`
-/// 语义不因 clone 退化为 false；Windows 侧唯一可观测面在 tokio `raw_arg`，此处
-/// 以 `into_tokio().as_std()` 对拍 program + 末参）。
-#[test]
-fn system_command_clone等价_raw标记保真() {
-    let script = "npx --prefix 'C:/suite' stryker run '{config}' > '{x}'";
-    let cloned = SystemCommand::script_raw(script).clone();
-    let tokio_command = cloned.into_tokio();
-    let std_command = tokio_command.as_std();
-
-    assert_eq!(
-        std_command.get_program(),
-        OsStr::new(if cfg!(windows) { "cmd" } else { "sh" }),
-        "raw 形态不变（clone 后仍为平台壳）"
-    );
-    let args: Vec<_> = std_command.get_args().collect();
-    assert_eq!(args.len(), 2, "壳标记 + 末参恰两参: {args:?}");
-    assert_eq!(args[1], OsStr::new(script), "末参命令串逐字保真");
 }
 
 // ---------------------------------------------------------------------------

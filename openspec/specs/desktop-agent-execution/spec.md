@@ -521,7 +521,7 @@ SDK 引擎自建工具面 SHALL 完成两项质量升级与一项统一上限：
 SDK 引擎工具面 SHALL 增第七工具 `bash`，`RunStarted.tools` SHALL 报**本轮实际下发的工具面**（无注入会话即七工具；注入面见「会话级工具面注入与 explore 笔记工具」）：
 
 - **档位归属**：Default 档拒绝、AcceptEdits / BypassPermissions 档放行（见「SDK 引擎静态权限与路径沙箱」的三档分化）；拒绝形态与 write/edit 同构（`SystemNotice{subtype:"permission_denied"}` + is_error=true ToolResult，run 不中断）
-- **进程执行**：`tokio::process`，cwd = workspace root，环境继承当前进程；shell 底座 Windows SHALL 优先探测 git-bash（unix 语法对模型成功率最高），探测失败退 `cmd /C` 兜底（不损开箱即跑）；unix 侧 `sh -c`
+- **进程执行**：`tokio::process`，cwd = workspace root，环境继承当前进程；shell 底座 Windows SHALL 优先探测 git-bash（unix 语法对模型成功率最高），探测失败 SHALL 退 PowerShell 兜底（`powershell -NoProfile -NonInteractive -Command`，不损开箱即跑）；unix 侧 `sh -c`。两壳 MUST NOT 加载用户 profile（bash 不设 `BASH_ENV`、非 `-l` / `-i`，故不读 `~/.bashrc`；PowerShell `-NoProfile`）。workspace root（或最近祖先）存在 `.node-version` / `.nvmrc` 且 fnm 可达时，命令 SHALL 经 `fnm exec` 包装（见 desktop-exec-runtime「脚本壳基座与 profile 策略」）
 - **停止语义**：`kill_on_drop(true)` + Windows 进程树清理沿 `taskkill /T /F` 形状（原 `cli/runner.rs` `kill_process_tree` 同形，形状随 retire-cli-engine 迁驻 `sdk/bash.rs` 唯一持有；future drop 不自动杀子进程树）
 - **超时**：缺省 120s；显式值须在 [1s, 30min] 内，越界显式拒绝（不静默钳位）——活性护栏，非安全护栏
 - **调用意图参数 `intent`（定义面）**：`bash` 工具定义（挂载清单单源 `sdk/mount.rs`）SHALL 在 `parameters.properties` 增 `intent`（`type: "string"`）并 SHALL 将其并入 `parameters.required`（与 `command` 平级），使「每次调用都带一行意图」成为模型可见的协议要求；`intent` MUST NOT 声明 `maxLength`（长度是审美约束，加一个无执行体配合的上限只会造成假精确）。取值纪律与推荐长度 SHALL 在 `intent` 的字段 `description`（或工具级 `description`，二者分工单点、MUST NOT 各写一份独立措辞）中表达：一句话说明这条命令要干什么、折叠态用户只读这一行、建议不超过 30 字、写目的而非复述命令文本。其余六个内建工具定义 MUST NOT 变化。
@@ -548,7 +548,7 @@ SDK 引擎工具面 SHALL 增第七工具 `bash`，`RunStarted.tools` SHALL 报*
 #### Scenario: Windows 兜底探测
 
 - **WHEN** Windows 环境无 git-bash
-- **THEN** 经 `cmd /C` 兜底执行，开箱即跑不破坏；探测与兜底选择可测（探测函数纯化）
+- **THEN** 经 `powershell -NoProfile -NonInteractive -Command` 兜底执行，开箱即跑不破坏；探测与兜底选择可测（探测函数纯化）
 
 #### Scenario: 受保护写入被拒而任意命令仍可执行
 
@@ -1756,7 +1756,7 @@ SDK 引擎 SHALL 消费 provider 记录的 `efforts{high, low}`，把「同一�
 | `crates/infra/agent/src/sdk/` | SDK 引擎协议实现 | `normalize.rs` 双层化（Text/ReasoningDelta → delta、轮末密封）；`loop.rs` 密封收口；`resume.rs` 会话全史重建；`runner.rs` 协议实现且 `session_pump` 一轮一命（跨轮史槽不存，会话史唯一源 = store 全史转录重建，agent-turn-eof）；工具面/权限/沙箱语义见 SDK 各专章（AGENT.md 注入 / L1 工具质量 / bash / 三档分化 / L2-L3 防线） |
 | `crates/infra/agent/src/sdk/{loop,normalize,resume,runner,tools,policy,config}.rs` | facade 路径迁移 | `rig_core::` → `rig::`（纯 re-export 同名）；`rig_core::` 路径零残留 |
 | `crates/infra/agent/src/sdk/preamble.rs` | 系统提示词快照合成（**行替换**：原「起播前读 + 每轮重读」表述退役） | `load(root)` 读取 + 32KB char 边界截断 + `<agent_md>` 包装（签名与口径零改动，调用方由引擎改为组合根）；`freeze(knowledge, agent_md)` 合成单点（知识 → 空行 → `AGENT.md` 段，空段跳过、全空 → 空串）；零 core 改动 |
-| `crates/infra/agent/src/sdk/tools.rs` + `bash.rs` | 七工具面与质量 | `TOOL_NAMES` 七项；read 截断 + offset 翻页 + >100KB 无分页参数时前 100 行预览；grep 正则 + 上下文行；全工具单结果字节上限（`MAX_RESULT_BYTES` 50KB）；bash `tokio::process` + git-bash 探测 / `cmd /C` 兜底 / unix `sh -c`；`kill_on_drop` + `taskkill /T /F` 形状清理；超时活性护栏（缺省 120s、范围校验 [1s, 30min]，越界显式拒绝） |
+| `crates/infra/agent/src/sdk/tools.rs` + `bash.rs` | 七工具面与质量 | `TOOL_NAMES` 七项；read 截断 + offset 翻页 + >100KB 无分页参数时前 100 行预览；grep 正则 + 上下文行；全工具单结果字节上限（`MAX_RESULT_BYTES` 50KB）；bash `tokio::process` + git-bash 探测 / PowerShell 兜底 / unix `sh -c`（两壳不加载 profile）；`kill_on_drop` + `taskkill /T /F` 形状清理；超时活性护栏（缺省 120s、范围校验 [1s, 30min]，越界显式拒绝） |
 | `crates/infra/agent/src/sdk/policy.rs` | 三档决策表（bash 分化） | bash：Default 拒、AcceptEdits / Bypass 放；AcceptEdits ≠ Bypass 首次真实分化锁定测试 |
 | `crates/infra/agent/src/sdk/{context,compact}.rs` | L2 / L3 防线 | 标称窗长 = 该档模型名 `[1m]` 后缀 > provider `context_length` > 128K 启发式（按档独立）；生效窗长 = 标称 × 60% 与 400k 取小（水位一律据此推导）；字节启发式 token 估算（bytes ÷ 4）；prune 占位符（8k 门槛）+ 轮对裁剪（迟滞：剪到触发位 60% 目标，保护窗 + 首条 user 为地板）+ 保首条 user；LLM compaction（失败降级硬裁，run 不中断）；`context_pruned` / `context_compacted` SystemNotice；`TurnDone.usage.requests` 逐请求样本（`defense` 归因）；调用点 = resume 重建后 + 每请求前；store 转录全量不变 |
 | `crates/infra/agent/src/sdk/reasoning.rs`（新） | 思考块投影与回放 | `ISSUER = "anthropic"`；`project(&Sealed<Reasoning>) -> Vec<AgentBlock>`（逐载荷成块，不拼接）；`replay(thinking, signature, redacted) -> Option<AssistantContent>`（凭证即回放权，redacted 优先）；`strip_all(history)` 跨轮剔除（重建史入口单点，滤空消息原样保留防空白消息）；`without_reasoning(message)` 单条剔除口径（摘要转录用） |

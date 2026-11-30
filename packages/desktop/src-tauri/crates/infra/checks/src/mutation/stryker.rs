@@ -120,7 +120,7 @@ pub(crate) async fn run_suite(
         on_command(&command);
     }
     let run = exec::run_shell(
-        SystemCommand::script_raw(&command),
+        SystemCommand::script(&command).with_node_version(segment.suite_cwd),
         exec::RunOptions {
             cwd: Some(segment.suite_cwd.to_path_buf()),
             env: Vec::new(),

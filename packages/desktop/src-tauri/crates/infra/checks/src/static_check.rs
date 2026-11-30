@@ -111,7 +111,7 @@ async fn execute(
     // 命令内 `2>&1` 保留：两 fd 指向同一写端，交错序在 OS 层合并、`stderr` 恒空
     //——`diagnostics` / record 单流逐字还原终端（执行体只给两路原始字节，不合流）
     let run = exec::run_shell(
-        exec::SystemCommand::script(&script),
+        exec::SystemCommand::script(&script).with_node_version(Path::new(root)),
         exec::RunOptions {
             cwd: Some(Path::new(root).to_path_buf()),
             env: Vec::new(),
@@ -199,16 +199,14 @@ fn ensure_program_resolvable(root: &str, command: &str) -> Result<(), String> {
             "static-check 命令拉起失败: 程序 \"{program}\" 不可达（相对 root 不存在）"
         ));
     }
-    let dirs: Vec<PathBuf> = std::env::var_os("PATH")
+    let mut dirs: Vec<PathBuf> = std::env::var_os("PATH")
         .map(|value| std::env::split_paths(&value).collect())
         .unwrap_or_default();
-    // Windows 额外查 cwd（`cmd /C` 先搜当前目录）；其余平台仅 PATH
+    // 壳基座的隐式搜索目录（GitBash 的 usr/bin 等，壳内可达但不在进程 PATH）
+    dirs.extend(exec::shell_search_dirs());
+    // Windows 额外查 cwd（历史 cmd 语义，宽松前置——误接受只会落到壳非零退出）
     #[cfg(target_os = "windows")]
-    let dirs: Vec<PathBuf> = {
-        let mut dirs = dirs;
-        dirs.insert(0, PathBuf::from(root));
-        dirs
-    };
+    dirs.insert(0, PathBuf::from(root));
     if dirs.iter().any(|dir| reachable_in(dir, program)) {
         return Ok(());
     }

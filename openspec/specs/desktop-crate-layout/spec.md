@@ -146,7 +146,7 @@ Desktop 后端的外部依赖 SHALL 按边界分类组织，任何新特性落�
 
 ### Requirement: vcs git 子进程的 Windows 壳执行基座
 
-`crates/infra/vcs` 的 git 子进程 SHALL 经单一执行基座组装：非 Windows 直 spawn `git`；Windows SHALL 经 shell 执行——沿 `exec::resolve_shell`（与 agent bash 工具同一 PATH 探测底座）命中 Git Bash 时以 `bash -c` 执行，未命中时 SHALL 降级 PowerShell（`powershell -NoProfile -NonInteractive -Command`）。两壳 MUST NOT 加载用户 profile（保持干净 stdout 与确定性），MUST NOT 改写退出码——bash 以 `exec` 收口、PowerShell 以 `exit $LASTEXITCODE` 透传，0 / 1 / 其余三态判据与直 spawn 逐字等价（`rev-parse --verify --quiet` 的退出 1 仍判 miss，不得映射为 `Err`）。
+`crates/infra/vcs` 的 git 子进程 SHALL 经单一执行基座组装：非 Windows 直 spawn `git`；Windows SHALL 经 shell 执行——沿 `exec::resolve_shell` / `exec::SystemCommand::script_with`（与 agent bash 工具同一 `exec` 壳基座：PATH 探测 + MSYS 路径转换关闭）命中 Git Bash 时以 `bash -c` 执行，未命中时 SHALL 降级 PowerShell（`powershell -NoProfile -NonInteractive -Command`）。两壳 MUST NOT 加载用户 profile（保持干净 stdout 与确定性），MUST NOT 改写退出码——bash 以 `exec` 收口、PowerShell 以 `exit $LASTEXITCODE` 透传，0 / 1 / 其余三态判据与直 spawn 逐字等价（`rev-parse --verify --quiet` 的退出 1 仍判 miss，不得映射为 `Err`）。git 根（worktree / 主仓根）带 `.node-version` / `.nvmrc` 且 fnm 可达时，git 步 SHALL 经 `fnm exec` 包装（PATH 沿子进程树继承——git hooks 同享版本环境；见 desktop-exec-runtime「脚本壳基座与 profile 策略」）。
 
 git 参数 MUST NOT 经 bash 位置参数入线：Windows 原生父进程拉起 MSYS bash 时，运行时会对 argv 先做 glob 展开与引号重解析（`-e .*` 被展开成 `.` `..` …、`\"$@\"` 被拆坏），参数 SHALL 以 POSIX 单引号 token 内嵌进 `-c` 脚本；PowerShell 侧同样以单引号内嵌，并按 MSVCRT 载荷规则转义内嵌引号与反斜杠（PowerShell 5.1 对原生命令参数只补外层引号、不转义内嵌引号）。git 不可发现 SHALL 由壳内哨兵（`GIT_NOT_FOUND` + 退出码 127）统一映射为既有「git 不可用（PATH 未发现 git）」环境缺失文案，MUST NOT 泄露为 git 业务失败。
 

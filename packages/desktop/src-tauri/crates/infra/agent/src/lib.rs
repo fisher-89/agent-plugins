@@ -316,6 +316,3 @@ mod config_knowledge_test;
 #[cfg(test)]
 #[path = "ask_scripted_provider.rs"]
 pub(crate) mod ask_scripted_provider;
-
-#[cfg(test)]
-pub(crate) static TEST_PATH_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());

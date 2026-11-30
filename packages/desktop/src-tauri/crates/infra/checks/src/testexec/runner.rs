@@ -20,13 +20,14 @@ pub(crate) const SUITE_COMMAND_TIMEOUT: Duration = Duration::from_secs(1200);
 /// 框架版本探测超时（CLI `timeout: 30_000` 同值）。
 pub(crate) const VERSION_DETECT_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// Windows 命令行长度预算（字符口径，`chars().count()`）：`cmd.exe` 硬上限 8191
-/// − 1191 余量 = `cmd /C ` 前缀 + `raw_arg` 转引后的实际线长放大 + 不同 Windows
-/// 版本的细微差异（实测脚本 8000 / 8150 通过、8200 拒绝）。与
-/// [`SUITE_COMMAND_TIMEOUT`]（同文件）/ `TESTEXEC_TOTAL_BUDGET`（`mod.rs`）同
-/// 性质的**代码常量**，MUST NOT 进 config schema；suite 文件数增长时复核本值。
+/// Windows 命令行长度预算（字符口径，`chars().count()`）：Windows 壳为
+/// Git Bash / PowerShell（CreateProcess 32767 字符上限），本值沿用 cmd 时代的
+/// 保守 7000（壳前缀 + 引号转义放大 + 版本差异的余量）；扩额需重测壳前缀 /
+/// 转义与文件数口径，属独立变更。与 [`SUITE_COMMAND_TIMEOUT`]（同文件）/
+/// `TESTEXEC_TOTAL_BUDGET`（`mod.rs`）同性质的**代码常量**，MUST NOT 进
+/// config schema；suite 文件数增长时复核本值。
 #[cfg(windows)]
-const CMD_LINE_BUDGET: usize = 7000;
+const SHELL_LINE_BUDGET: usize = 7000;
 
 /// 平台命令行长度预算取臂（`None` = 无预算）。unix `ARG_MAX` 为 2 MB 量级，
 /// MUST NOT 为它引入第二套降级语义（命中仍是有界显式失败，不是假绿）。裁决
@@ -34,7 +35,7 @@ const CMD_LINE_BUDGET: usize = 7000;
 fn line_budget() -> Option<usize> {
     #[cfg(windows)]
     {
-        Some(CMD_LINE_BUDGET)
+        Some(SHELL_LINE_BUDGET)
     }
     #[cfg(not(windows))]
     {
@@ -191,7 +192,7 @@ pub(crate) async fn execute_plan(
     // 执行体（超时 / 双管道并发排水 / 进程树击杀 / 取消单点驻 exec；瞬态重试
     // 利用 cargo 增量进度自愈——已建成 crate 不重建，剩余待写文件递减）
     let run = exec::run_shell(
-        exec::SystemCommand::script_raw(&command),
+        exec::SystemCommand::script(&command).with_node_version(&plan.cwd),
         exec::RunOptions {
             cwd: Some(plan.cwd.clone()),
             env: Vec::new(),
@@ -549,15 +550,13 @@ fn ensure_program_resolvable(cwd: &Path, command: &str) -> Result<(), String> {
             "测试命令拉起失败: 程序 \"{program}\" 不可达（相对 suite cwd 不存在）"
         ));
     }
-    let dirs: Vec<PathBuf> = std::env::var_os("PATH")
+    let mut dirs: Vec<PathBuf> = std::env::var_os("PATH")
         .map(|value| std::env::split_paths(&value).collect())
         .unwrap_or_default();
+    // 壳基座的隐式搜索目录（GitBash 的 usr/bin 等，壳内可达但不在进程 PATH）
+    dirs.extend(exec::shell_search_dirs());
     #[cfg(target_os = "windows")]
-    let dirs: Vec<PathBuf> = {
-        let mut dirs = dirs;
-        dirs.insert(0, cwd.to_path_buf());
-        dirs
-    };
+    dirs.insert(0, cwd.to_path_buf());
     if dirs.iter().any(|dir| reachable_in(dir, program)) {
         return Ok(());
     }

@@ -8,9 +8,6 @@ use serde_json::json;
 
 use crate::sdk::bash::execute;
 
-/// PATH 环境变量修改串行化（crate 级锁：PATH 替换窗口期间其它 spawn 缝等窗口关闭）。
-use crate::TEST_PATH_LOCK as PATH_LOCK;
-
 fn tempdir(tag: &str) -> tempfile::TempDir {
     tempfile::Builder::new()
         .prefix(&format!("sdk-bash-test-{tag}-"))
@@ -361,10 +358,6 @@ async fn 意图闸先于spawn_缺意图不留产物副作用() {
 #[cfg(windows)]
 #[tokio::test]
 async fn 超时收口返回err携超时记因且进程树清理路径被触达() {
-    // PATH 锁：本用例的 ping 须由 PATH 解析，同二进制内 PATH 全局替换窗口
-    // （空 PATH 注入）期间 spawn 会得到「命令不可解析 → 秒级非零退出」而非
-    // 超时收口——按 crate 互斥纪律与替换窗口串行。
-    let _guard = PATH_LOCK.lock().expect("PATH 锁不可中毒");
     let dir = tempdir("timeout");
     // 跨 shell 可用的长驻命令：Windows ping（git-bash 与 cmd 同解析到系统 ping）
     let command = "ping -n 30 127.0.0.1";
@@ -518,33 +511,33 @@ async fn timeout_ms越界时命令不执行() {
 }
 
 // ---------------------------------------------------------------------------
-// execute：无 git-bash 环境走 cmd /C 兜底（边界；PATH 全局替换窗口）
+// PowerShell 壳底座执行（无 git-bash 环境的兜底编码）：直接以 script_with
+// 组装 PowerShell 命令，不经全局 PATH 替换（避免与同二进制并发用例的壳解析
+// 竞态；探测 → PowerShell 的纯函数判据见 infra/exec shell_test）
 // ---------------------------------------------------------------------------
 
 #[cfg(windows)]
 #[tokio::test]
-async fn path剔除git_bash条目后经cmd底座兜底成功() {
-    let _guard = PATH_LOCK.lock().expect("PATH 锁不可中毒");
-    let dir = tempdir("cmd-fallback");
-    // 空 PATH：探测零命中（退 Cmd），cmd.exe 由系统目录解析（不依赖 PATH）、
-    // echo 为 cmd 内建（无外部查询）
-    let original = std::env::var_os("PATH");
-    std::env::set_var("PATH", "");
+async fn powershell底座命令执行输出回灌() {
+    let dir = tempdir("powershell-base");
+    let mut command =
+        exec::SystemCommand::script_with(&exec::ShellBase::PowerShell, "echo powershell-base-ok")
+            .into_tokio();
+    command
+        .current_dir(dir.path())
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    let child = command.spawn().expect("PowerShell 拉起失败");
+    let output = child
+        .wait_with_output()
+        .await
+        .expect("等待 PowerShell 失败");
 
-    let result = execute(
-        dir.path(),
-        &json!({ "command": "echo cmd-fallback-ok", "intent": "校验 cmd 底座兜底" }),
-    )
-    .await;
-
-    match original {
-        Some(value) => std::env::set_var("PATH", value),
-        None => std::env::remove_var("PATH"),
-    }
-
-    let output = result.expect("无 git-bash 环境必须经 cmd /C 兜底成功");
+    assert!(output.status.success(), "PowerShell 执行应成功");
+    let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(
-        output.contains("cmd-fallback-ok"),
-        "兜底执行输出回灌: {output}"
+        stdout.contains("powershell-base-ok"),
+        "PowerShell 底座输出回灌: {stdout}"
     );
 }

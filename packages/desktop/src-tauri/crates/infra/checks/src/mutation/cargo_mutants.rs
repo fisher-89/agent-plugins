@@ -189,7 +189,9 @@ pub(crate) async fn run_suite(
     if let Some(on_command) = on_command {
         on_command(&format!("cargo {}", argv.join(" ")));
     }
-    let command = SystemCommand::bare("cargo").args(&argv);
+    let command = SystemCommand::bare("cargo")
+        .args(&argv)
+        .with_node_version(exec_dir);
     let run = exec::run_shell(
         command,
         exec::RunOptions {

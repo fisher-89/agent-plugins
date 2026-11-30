@@ -94,10 +94,16 @@ fn git_missing_message() -> String {
 ///
 /// Windows 壳探测沿 [`exec::resolve_shell`]（与 agent bash 工具同一底座：
 /// PATH 命中 `Git\bin\bash.exe` / `Git\usr\bin\bash.exe` 等形态）；未探测到
-/// Git Bash 时降级 PowerShell。两壳都不加载 profile（`bash -c` /
-/// `powershell -NoProfile`，保持既有命令执行面的干净 stdout 与确定性），也
-/// 不改写退出码：bash 以 `exec` 收口、PowerShell 以 `exit $LASTEXITCODE`
-/// 透传，三态判据面（0 / 1 / 其余）语义不变。
+/// Git Bash 时降级 PowerShell。两壳都不加载 profile（`bash -c` 不设
+/// `BASH_ENV`、非 `-l` / `-i`，故不读 `~/.bashrc`；PowerShell `-NoProfile`），
+/// 保持既有命令执行面的干净 stdout 与确定性，也不改写退出码：bash 以
+/// `exec` 收口、PowerShell 以 `exit $LASTEXITCODE` 透传，三态判据面
+/// （0 / 1 / 其余）语义不变。shell 进程以 git 根（worktree / 主仓根）为 cwd
+/// 启动——与 `-C <root>` 同锚；`-C` 保留，相对 pathspec 与错误语境不变。
+///
+/// 不加载 `~/.bashrc` 的取舍：应用式持久 PATH 已含工具链（fnm aliases 等），
+/// rc 不提供 git 所需环境；加载它反而每次调用 +~180ms、铸一个 fnm
+/// multishell，且用户 rc 的 stdout 输出会污染字节级解析的 git 输出。
 ///
 /// 参数一律以单引号 token 嵌入 `-c` 脚本而非走 bash 位置参数：Tauri 是原生
 /// Windows 父进程，MSYS 运行时会对 bash 的 argv 先做 glob 展开与夹带引号的
@@ -109,26 +115,23 @@ fn git_missing_message() -> String {
 /// 见 desktop-crate-layout「vcs git 子进程的 Windows 壳执行基座」）。
 fn git_command(main_root: &Path, args: &[&str]) -> std::process::Command {
     #[cfg(windows)]
-    {
-        match exec::resolve_shell() {
-            exec::ShellBase::GitBash(bash) => exec::SystemCommand::bare(bash)
-                .arg("-c")
-                .arg(bash_git_script(main_root, args))
-                .into_std(),
-            _ => exec::SystemCommand::bare("powershell")
-                .args(["-NoProfile", "-NonInteractive", "-Command"])
-                .arg(powershell_git_script(main_root, args))
-                .into_std(),
+    let command = match exec::resolve_shell() {
+        shell @ exec::ShellBase::GitBash(_) => {
+            exec::SystemCommand::script_with(&shell, &bash_git_script(main_root, args))
         }
-    }
+        _ => exec::SystemCommand::script_with(
+            &exec::ShellBase::PowerShell,
+            &powershell_git_script(main_root, args),
+        ),
+    };
     #[cfg(not(windows))]
-    {
-        exec::SystemCommand::bare("git")
-            .arg("-C")
-            .arg(main_root)
-            .args(args)
-            .into_std()
-    }
+    let command = exec::SystemCommand::bare("git")
+        .arg("-C")
+        .arg(main_root)
+        .args(args);
+    let mut command = command.with_node_version(main_root).into_std();
+    command.current_dir(main_root);
+    command
 }
 
 /// `bash -c` 脚本：git 不可发现时写哨兵退 127；否则 `exec` 让 git 接管进程

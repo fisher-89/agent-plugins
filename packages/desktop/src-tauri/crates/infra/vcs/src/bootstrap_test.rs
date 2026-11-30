@@ -1,41 +1,35 @@
 //! `bootstrap` 的单元测试（test-design「bootstrap.rs -> bootstrap_test.rs」节）：
 //! `run_install` 执行体真件半边（AC-5）——shell 包装 spawn、cwd = worktree、
 //! 环境全继承零注入、退出态、摘要尾部 ≤300 字、拉起失败统一 Err 面。真实
-//! 快命令子进程（cmd /C 与 sh -c 双平台口径，static_check 先例；平台分支互
-//! 异覆盖归 CI 矩阵——单平台单测只触达本机分支）；环境变量注入以唯一命名键
-//! 避免串扰、测毕恢复；拉起失败行以 PATH 隔离窗口注入（本 crate PATH 锁串
-//! 行化）。900 s 到点 kill 路径见 test-design 不可测试项 3。
+//! 快命令子进程（Windows 壳为 Git Bash `bash -c`、unix `sh -c`；测试机需
+//! Git Bash——PowerShell 兜底不属本测试面）；环境变量注入以唯一命名键避免
+//! 串扰、测毕恢复；拉起失败行以 PATH 隔离窗口注入（本 crate PATH 锁串行化）。
+//! 900 s 到点 kill 路径见 test-design 不可测试项 3。
 
 use std::path::Path;
 
 use super::bootstrap;
 use crate::test_path_lock as lock_path;
 
-/// 本机 shell 的 cwd 回显命令（cmd `cd` / sh `pwd`——平台分支互异）。
+/// 本机 shell 的 cwd 回显命令（Git Bash 的 `pwd -W` 输出 Windows 绝对路径，
+/// 与 `paths_equivalent` 的 canonicalize 归一面对齐）。
 fn echo_cwd_command() -> &'static str {
     if cfg!(windows) {
-        "cd"
+        "pwd -W"
     } else {
         "pwd"
     }
 }
 
-/// 本机 shell 的环境变量回显命令串。
+/// 本机 shell 的环境变量回显命令串（Windows 壳为 Git Bash / unix `sh`，同一
+/// POSIX 展开形态）。
 fn echo_env_command(var: &str) -> String {
-    if cfg!(windows) {
-        format!("echo %{var}%")
-    } else {
-        format!("echo ${var}")
-    }
+    format!("echo ${var}")
 }
 
-/// 非零退出 + stdout / stderr 各有输出的命令串（shell 连接符平台互异）。
+/// 非零退出 + stdout / stderr 各有输出的命令串（POSIX 壳连接符形态）。
 fn failing_command() -> &'static str {
-    if cfg!(windows) {
-        "echo stdout-line & echo stderr-line 1>&2 & exit 3"
-    } else {
-        "echo stdout-line; echo stderr-line 1>&2; exit 3"
-    }
+    "echo stdout-line; echo stderr-line 1>&2; exit 3"
 }
 
 fn worktree_dir(tag: &str) -> (tempfile::TempDir, std::path::PathBuf) {
@@ -182,12 +176,8 @@ fn shell包装语义_连接符与重定向可用() {
     assert!(run.success, "重定向语法可执行");
     assert!(wt.join("shell-probe.txt").is_file(), "重定向产物在案");
 
-    // 连接符：两条命令顺序执行（& / ; 平台互异由 failing_command 同款口径）
-    let chained = if cfg!(windows) {
-        "echo one & echo two"
-    } else {
-        "echo one; echo two"
-    };
+    // 连接符：两条命令顺序执行（Windows 壳为 Git Bash，与 unix 同 POSIX 形态）
+    let chained = "echo one; echo two";
     let run = bootstrap::run_install(&wt, chained).expect("应 Ok");
     assert!(run.success, "连接符语法可执行");
     assert!(
@@ -221,11 +211,10 @@ fn 拉起失败_shell不可spawn统一err面() {
     );
 }
 
-/// 拉起失败（Windows 半边）：CreateProcess 对 `cmd.exe` 有系统目录解析回退
-///（PATH 隔离不可剥夺 shell 本体——Err 拉起面在本平台不可经公共 API 触达，
-/// 跨平台行归 CI 矩阵，test-design 平台互异注记）；可达的「命令本体不可达」
-/// 收敛 `Ok(success: false)` + stderr 入摘要——D5 依赖引导失败警告面的输入
-/// 形态（create 侧「依赖引导失败（{command}）: {summary}」之源）。
+/// 拉起失败（Windows 半边）：本用例不注入 PATH 隔离（隔离窗口下壳本体亦不可
+/// 达，落 Err 面——与 unix 半边同面）；可达的「命令本体不可达」收敛
+/// `Ok(success: false)` + stderr 入摘要——D5 依赖引导失败警告面的输入形态
+/// （create 侧「依赖引导失败（{command}）: {summary}」之源）。
 #[cfg(windows)]
 #[test]
 fn 拉起失败_windows面_shell恒可spawn不可达名收敛success_false() {

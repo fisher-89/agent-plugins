@@ -35,7 +35,7 @@ fn probe命中git_bin形态条目返回gitbash全路径() {
             found, bash,
             "命中 <条目>\\Git\\bin\\bash.exe 形态，返回全路径"
         ),
-        _ => panic!("Git\\bin 形态必须命中 GitBash（实际退了 Cmd 兜底）"),
+        _ => panic!("Git\\bin 形态必须命中 GitBash（实际退了 PowerShell 兜底）"),
     }
 }
 
@@ -48,7 +48,7 @@ fn probe命中git_usr_bin形态条目且条目本身为git段时直接补bash_ex
     touch(&bash);
     match probe_windows_shell(OsStr::new(dir.path().as_os_str())) {
         ShellBase::GitBash(found) => assert_eq!(found, bash, "Git\\usr\\bin 形态同判"),
-        _ => panic!("Git\\usr\\bin 形态必须命中 GitBash（实际退了 Cmd 兜底）"),
+        _ => panic!("Git\\usr\\bin 形态必须命中 GitBash（实际退了 PowerShell 兜底）"),
     }
 
     // 形态二：PATH 条目本身已是 …\Git\bin 段 → 直接补 <条目>\bash.exe
@@ -61,7 +61,7 @@ fn probe命中git_usr_bin形态条目且条目本身为git段时直接补bash_ex
             found, segment_bash,
             "条目本身为 Git\\bin 段时补 <条目>\\bash.exe 命中"
         ),
-        _ => panic!("段形态必须命中 GitBash（实际退了 Cmd 兜底）"),
+        _ => panic!("段形态必须命中 GitBash（实际退了 PowerShell 兜底）"),
     }
 }
 
@@ -77,9 +77,9 @@ fn probe命中git_cmd标准安装布局返回兄弟bin的bash全路径() {
     match probe_windows_shell(entry.as_os_str()) {
         ShellBase::GitBash(found) => assert_eq!(
             found, bash,
-            "Git\\cmd 条目命中兄弟 bin\\bash.exe（标准安装布局不退 Cmd）"
+            "Git\\cmd 条目命中兄弟 bin\\bash.exe（标准安装布局必须命中 GitBash）"
         ),
-        _ => panic!("Git\\cmd 形态必须命中 GitBash（实际退了 Cmd 兜底）"),
+        _ => panic!("Git\\cmd 形态必须命中 GitBash（实际退了 PowerShell 兜底）"),
     }
 
     // usr\bin 兄弟布局同判
@@ -106,13 +106,13 @@ fn probe命中git根条目返回子bin的bash全路径() {
 
     match probe_windows_shell(entry.as_os_str()) {
         ShellBase::GitBash(found) => assert_eq!(found, bash, "Git 根条目命中子 bin\\bash.exe"),
-        _ => panic!("Git 根形态必须命中 GitBash（实际退了 Cmd 兜底）"),
+        _ => panic!("Git 根形态必须命中 GitBash（实际退了 PowerShell 兜底）"),
     }
 }
 
 #[cfg(windows)]
 #[test]
-fn probe排除system32同名误中_仅wsl形态条目时退cmd() {
+fn probe排除system32同名误中_仅wsl形态条目时退powershell() {
     // 同名误中形态：条目顶层放 bash.exe（System32\bash.exe 的 WSL 同名语义，
     // 不在 Git 形态段内）→ 不误中
     let dir = tempdir("probe-system32");
@@ -121,27 +121,30 @@ fn probe排除system32同名误中_仅wsl形态条目时退cmd() {
     let base = probe_windows_shell(OsStr::new(dir.path().as_os_str()));
 
     assert!(
-        matches!(base, ShellBase::Cmd),
-        "System32 WSL bash 同名不命中，退 Cmd 兜底"
+        matches!(base, ShellBase::PowerShell),
+        "System32 WSL bash 同名不命中，退 PowerShell 兜底"
     );
 }
 
 #[cfg(windows)]
 #[test]
-fn probe无任何bash条目退cmd() {
+fn probe无任何bash条目退powershell() {
     let dir = tempdir("probe-empty");
 
     let base = probe_windows_shell(OsStr::new(dir.path().as_os_str()));
 
-    assert!(matches!(base, ShellBase::Cmd), "无 bash 条目退 Cmd");
+    assert!(
+        matches!(base, ShellBase::PowerShell),
+        "无 bash 条目退 PowerShell"
+    );
 }
 
 #[cfg(windows)]
 #[test]
-fn shell_base枚举三变体调试形态可辨() {
-    // GitBash / Cmd（Sh 为 unix 臂变体）形状可辨，探测产物按底座组装命令
-    let cmd_base: ShellBase = ShellBase::Cmd;
-    assert!(matches!(cmd_base, ShellBase::Cmd));
+fn shell_base枚举变体调试形态可辨() {
+    // GitBash / PowerShell（Sh 为 unix 臂变体）形状可辨，探测产物按底座组装命令
+    let powershell_base: ShellBase = ShellBase::PowerShell;
+    assert!(matches!(powershell_base, ShellBase::PowerShell));
     let git_base: ShellBase = ShellBase::GitBash(PathBuf::from("C:\\Git\\bin\\bash.exe"));
     assert!(matches!(git_base, ShellBase::GitBash(_)));
 }

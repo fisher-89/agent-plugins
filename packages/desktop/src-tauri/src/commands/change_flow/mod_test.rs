@@ -2817,9 +2817,14 @@ async fn 基线红停_terminal收敛文案引导且转绿后干净重试() {
     };
     arm_red(true);
     fs::create_dir_all(worktree.join(".dev-team")).expect("建 worktree .dev-team 目录失败");
+    // Windows 壳为 Git Bash：裸名不认 PATHEXT，config 须登记带 `.cmd` 的实名
+    #[cfg(windows)]
+    let static_analysis = "static-shim.cmd";
+    #[cfg(not(windows))]
+    let static_analysis = "static-shim";
     fs::write(
         worktree.join(".dev-team/config.json"),
-        "{ \"static_analysis\": \"static-shim\" }",
+        format!("{{ \"static_analysis\": \"{static_analysis}\" }}"),
     )
     .expect("写 config 失败");
     seed_sdk_default_instance(&app);

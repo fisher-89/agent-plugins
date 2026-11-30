@@ -203,6 +203,17 @@ fn install_cargo_shim(ws: &TempWs) -> PathBuf {
              }\n\
              exit 0\n",
         );
+        // Windows 壳为 Git Bash（`bash -c`）：PATH 上的裸名 `cargo` 须命中
+        // 无扩展名 shim（bash 不认 PATHEXT），无扩展名 shim 委派 ps1 承接逻辑；
+        // `cargo.cmd` 留作 PowerShell 兜底（Get-Command 走 PATHEXT）
+        let ps1 = ws.root().join("shim").join("cargo-shim.ps1");
+        ws.write(
+            "shim/cargo",
+            &format!(
+                "#!/bin/sh\nexec powershell -NoProfile -ExecutionPolicy Bypass -File \"{}\" \"$@\"\n",
+                ps1.display()
+            ),
+        );
     }
     #[cfg(not(target_os = "windows"))]
     {
@@ -1221,12 +1232,15 @@ fn jest版本比较语义与cli同型() {
 
 #[tokio::test]
 async fn jest版本探测_randomize追加与失败基础模板() {
-    // 成功臂：Windows 在 suite cwd 落 npx.cmd（cmd /C 先搜 cwd）；Unix 经 PATH
-    // 窗口前置 shim 目录（sh -c 按 PATH 解析裸名）
+    // 成功臂：PATH 窗口前置 suite cwd——Windows 壳为 Git Bash（裸名走无扩展名
+    // shim；`npx.cmd` 留作 PowerShell 兜底），unix 同为无扩展名 shim
     let ws = TempWs::new("jest-randomize");
     ws.write("app/src/a.test.ts", "test");
     #[cfg(target_os = "windows")]
-    ws.write("app/npx.cmd", "@echo 29.7.0\r\n");
+    {
+        ws.write("app/npx.cmd", "@echo 29.7.0\r\n");
+        ws.write("app/npx", "#!/bin/sh\necho 29.7.0\n");
+    }
     #[cfg(not(target_os = "windows"))]
     ws.write_executable("app/npx", "#!/bin/sh\necho 29.7.0\n");
 
@@ -1237,9 +1251,8 @@ async fn jest版本探测_randomize追加与失败基础模板() {
         None,
         None,
     )];
-    // 全平台 PATH 窗口前置 shim 目录：Unix sh -c 按 PATH 解析裸名；Windows
-    // cmd 按 PATH（含 PATHEXT .cmd 候选）解析——不依赖 cwd 搜索（
-    // NoDefaultCurrentDirectoryInExePath 环境下 cmd 不搜 cwd）
+    // 全平台 PATH 窗口前置 shim 目录：Windows Git Bash / unix sh 均按 PATH
+    // 解析裸名（不依赖 cwd 搜索）
     let plans = {
         let window = PathWindow::enter();
         window.prepend(&ws.root().join("app"));
