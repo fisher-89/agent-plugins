@@ -144,6 +144,34 @@ Desktop 后端的外部依赖 SHALL 按边界分类组织，任何新特性落�
 - **WHEN** 检查 core 与 infra 各 crate（含 agent-runtime 与 checks、vcs 各 crate）的依赖声明
 - **THEN** 无任何 Tauri 系依赖，shell 依赖仅存在于 desktop-app
 
+### Requirement: vcs git 子进程的 Windows 壳执行基座
+
+`crates/infra/vcs` 的 git 子进程 SHALL 经单一执行基座组装：非 Windows 直 spawn `git`；Windows SHALL 经 shell 执行——沿 `exec::resolve_shell`（与 agent bash 工具同一 PATH 探测底座）命中 Git Bash 时以 `bash -c` 执行，未命中时 SHALL 降级 PowerShell（`powershell -NoProfile -NonInteractive -Command`）。两壳 MUST NOT 加载用户 profile（保持干净 stdout 与确定性），MUST NOT 改写退出码——bash 以 `exec` 收口、PowerShell 以 `exit $LASTEXITCODE` 透传，0 / 1 / 其余三态判据与直 spawn 逐字等价（`rev-parse --verify --quiet` 的退出 1 仍判 miss，不得映射为 `Err`）。
+
+git 参数 MUST NOT 经 bash 位置参数入线：Windows 原生父进程拉起 MSYS bash 时，运行时会对 argv 先做 glob 展开与引号重解析（`-e .*` 被展开成 `.` `..` …、`\"$@\"` 被拆坏），参数 SHALL 以 POSIX 单引号 token 内嵌进 `-c` 脚本；PowerShell 侧同样以单引号内嵌，并按 MSVCRT 载荷规则转义内嵌引号与反斜杠（PowerShell 5.1 对原生命令参数只补外层引号、不转义内嵌引号）。git 不可发现 SHALL 由壳内哨兵（`GIT_NOT_FOUND` + 退出码 127）统一映射为既有「git 不可用（PATH 未发现 git）」环境缺失文案，MUST NOT 泄露为 git 业务失败。
+
+**已知限制（不在支持面）**：UNC 路径（`\\server\share\…`）与含连续反斜杠的参数不经 Windows 壳执行保真——MSYS 运行时命令行解析会折叠 `\\`；workspace root / worktree 落位 MUST NOT 依赖该形态。
+
+#### Scenario: Windows 有 Git Bash 经 bash 执行
+
+- **WHEN** Windows 上 PATH 命中 Git Bash 时执行任一 vcs git 子命令（status / diff / add / commit / rebase / worktree 等）
+- **THEN** 子进程以 `bash -c` 执行且不加载 profile；argv 中的排除模式 / pathspec 通配符（`.*`、`path/**`）逐字入线，stdout / stderr 与退出码（含 0 / 1 / 其余三态）与直 spawn 逐字等价
+
+#### Scenario: Windows 无 Git Bash 降级 PowerShell
+
+- **WHEN** Windows 上 PATH 未命中 Git Bash 时执行任一 vcs git 子命令
+- **THEN** 子进程以 `powershell -NoProfile -NonInteractive -Command` 执行；含空格 / 单双引号 / 反斜杠 / 换行 / 中文的参数逐字还原，退出码三态判据不变
+
+#### Scenario: git 不可发现映射环境缺失
+
+- **WHEN** 两壳均无法定位 git（PATH 隔离）时执行任一 vcs git 子命令
+- **THEN** `Err` 含「git 不可用（PATH 未发现 git）」引导文案，MUST NOT 呈「退出码 127」等 git 业务失败形态；非 Windows 的 spawn 失败同文案
+
+#### Scenario: UNC 与连续反斜杠不在支持面（已知限制）
+
+- **WHEN** 以 UNC 路径（`\\server\share\…`）或含连续反斜杠的参数作为 git 入参（如 `-C` root / worktree 落位）
+- **THEN** Windows 壳执行不承诺逐字保真（MSYS 运行时折叠 `\\`），该形态不属支持面；本地盘符路径不受影响
+
 ### Requirement: 未来租户归位规则
 
 已规划特性 SHALL 按下表归位；未落地行 MUST NOT 被任何变更据表预建目录或 crate（首个真实成员出现才立）：

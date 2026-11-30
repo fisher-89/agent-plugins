@@ -30,11 +30,8 @@ fn git_impl(
     args: &[&str],
     stdin_payload: Option<&[u8]>,
 ) -> Result<String, String> {
-    let mut command = exec::SystemCommand::bare("git").into_std();
+    let mut command = git_command(main_root, args);
     command
-        .arg("-C")
-        .arg(main_root)
-        .args(args)
         .env("GIT_EDITOR", "true")
         .stdin(if stdin_payload.is_some() {
             Stdio::piped()
@@ -62,14 +59,130 @@ fn git_impl(
         .map_err(|error| format!("git {} 收敛失败: {error}", args.join(" ")))?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
+        let code = output.status.code().unwrap_or(-1);
+        if git_not_found(code, &stderr) {
+            return Err(git_missing_message());
+        }
         return Err(format!(
             "git {} 失败（退出码 {}）: {}",
             args.join(" "),
-            output.status.code().unwrap_or(-1),
+            code,
             stderr.trim()
         ));
     }
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+/// shell 包装层「git 未找到」哨兵（bash / PowerShell 两壳同文案）。与退出码
+/// 127 联判——git 自身 stderr 偶然含该串或业务命令退出 127 时不误判环境缺失。
+const GIT_NOT_FOUND: &str = "GIT_NOT_FOUND";
+
+/// shell 包装层「git 未找到」判据
+fn git_not_found(code: i32, stderr: &str) -> bool {
+    code == 127 && stderr.contains(GIT_NOT_FOUND)
+}
+
+/// 「git 不可发现」统一文案（与 spawn 失败同口径：环境缺失，不是 git 业务失败）
+fn git_missing_message() -> String {
+    "git 不可用（PATH 未发现 git）：Git Bash / PowerShell 均未能定位 git；\
+     change worktree 建域依赖 git，请安装 git 并确认 PATH 可达后重试"
+        .to_owned()
+}
+
+/// git 子进程组装：Windows 经 shell 执行（Git Bash 优先、PowerShell 兜底），
+/// 其余平台直 spawn `git`。`-C <root>` 由本函数统一追加。
+///
+/// Windows 壳探测沿 [`exec::resolve_shell`]（与 agent bash 工具同一底座：
+/// PATH 命中 `Git\bin\bash.exe` / `Git\usr\bin\bash.exe` 等形态）；未探测到
+/// Git Bash 时降级 PowerShell。两壳都不加载 profile（`bash -c` /
+/// `powershell -NoProfile`，保持既有命令执行面的干净 stdout 与确定性），也
+/// 不改写退出码：bash 以 `exec` 收口、PowerShell 以 `exit $LASTEXITCODE`
+/// 透传，三态判据面（0 / 1 / 其余）语义不变。
+///
+/// 参数一律以单引号 token 嵌入 `-c` 脚本而非走 bash 位置参数：Tauri 是原生
+/// Windows 父进程，MSYS 运行时会对 bash 的 argv 先做 glob 展开与夹带引号的
+/// 重解析（`-e .*` 被展开成 `.` `..` …、`\"$@\"` 被拆坏）；脚本整体作为
+/// 单个 argv 不含可命中的通配形态，bash 侧再按 POSIX 单引号逐字还原。
+///
+/// 已知限制：MSYS 命令行解析会把 `\\` 折叠成 `\`，故 UNC 路径
+/// （`\\server\share\…`）与含连续反斜杠的参数不经 bash 臂保真（不在支持面，
+/// 见 desktop-crate-layout「vcs git 子进程的 Windows 壳执行基座」）。
+fn git_command(main_root: &Path, args: &[&str]) -> std::process::Command {
+    #[cfg(windows)]
+    {
+        match exec::resolve_shell() {
+            exec::ShellBase::GitBash(bash) => exec::SystemCommand::bare(bash)
+                .arg("-c")
+                .arg(bash_git_script(main_root, args))
+                .into_std(),
+            _ => exec::SystemCommand::bare("powershell")
+                .args(["-NoProfile", "-NonInteractive", "-Command"])
+                .arg(powershell_git_script(main_root, args))
+                .into_std(),
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        exec::SystemCommand::bare("git")
+            .arg("-C")
+            .arg(main_root)
+            .args(args)
+            .into_std()
+    }
+}
+
+/// `bash -c` 脚本：git 不可发现时写哨兵退 127；否则 `exec` 让 git 接管进程
+/// （stdin / stdout / stderr / 退出码全沿用 git 自身）。哨兵字面量与
+/// [`GIT_NOT_FOUND`] 同值（const 不能拼进 const 脚本文本）。
+#[cfg(windows)]
+fn bash_git_script(main_root: &Path, args: &[&str]) -> String {
+    let mut tokens: Vec<String> = Vec::with_capacity(args.len() + 2);
+    tokens.push("-C".to_owned());
+    tokens.push(main_root.to_string_lossy().into_owned());
+    tokens.extend(args.iter().map(|arg| (*arg).to_owned()));
+    let mut script = String::from(
+        "command -v git >/dev/null 2>&1 || { echo GIT_NOT_FOUND >&2; exit 127; }; exec git",
+    );
+    for token in &tokens {
+        script.push(' ');
+        script.push_str(&sh_quote(token));
+    }
+    script
+}
+
+/// POSIX 单引号串转义（零插值形态：内嵌 `'` 写 `'\''`）
+#[cfg(windows)]
+fn sh_quote(value: &str) -> String {
+    format!("'{}'", value.replace('\'', "'\\''"))
+}
+
+/// PowerShell 兜底脚本：`Get-Command` 预检（缺失写同一哨兵退 127），命中后
+/// 逐参单引号入线（PowerShell 单引号串零插值，内嵌 `'` 以 `''` 转义）并
+/// `exit $LASTEXITCODE` 透传退出码。`-C <root>` 与 args 同序拼装。
+#[cfg(windows)]
+fn powershell_git_script(main_root: &Path, args: &[&str]) -> String {
+    let mut tokens: Vec<String> = Vec::with_capacity(args.len() + 2);
+    tokens.push("-C".to_owned());
+    tokens.push(main_root.to_string_lossy().into_owned());
+    tokens.extend(args.iter().map(|arg| (*arg).to_owned()));
+    let mut script = format!(
+        "$ErrorActionPreference='Stop'; \
+         if($null -eq (Get-Command git -ErrorAction SilentlyContinue)) \
+         {{[Console]::Error.WriteLine('{}'); exit 127}}; & git",
+        GIT_NOT_FOUND
+    );
+    for token in &tokens {
+        script.push(' ');
+        script.push_str(&powershell_quote(token));
+    }
+    script.push_str("; exit $LASTEXITCODE");
+    script
+}
+
+/// PowerShell 单引号串转义（零插值形态：内嵌 `'` 写 `''`）
+#[cfg(windows)]
+fn powershell_quote(value: &str) -> String {
+    format!("'{}'", value.replace('\'', "''"))
 }
 
 /// untracked 清单（gitignore 面不入）：`ls-files --others --exclude-standard -z`
@@ -112,20 +225,21 @@ fn partition_windows_reserved(entries: Vec<String>, operation: &str) -> (Vec<Str
 /// 退出码通道（`git()` 的「非零即 Err」之外，需要**区分**退出 0 / 1 / 其余
 /// 的判据面专用）：返回 `(退出码, stdout, stderr)`，spawn 失败仍 `Err`。
 fn git_raw(main_root: &Path, args: &[&str]) -> Result<(i32, String, String), String> {
-    let output = exec::SystemCommand::bare("git")
-        .into_std()
-        .arg("-C")
-        .arg(main_root)
-        .args(args)
+    let output = git_command(main_root, args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .output()
         .map_err(|error| format!("git 不可用（PATH 未发现 git）: {error}"))?;
+    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+    let code = output.status.code().unwrap_or(-1);
+    if git_not_found(code, &stderr) {
+        return Err(git_missing_message());
+    }
     Ok((
-        output.status.code().unwrap_or(-1),
+        code,
         String::from_utf8_lossy(&output.stdout).into_owned(),
-        String::from_utf8_lossy(&output.stderr).into_owned(),
+        stderr,
     ))
 }
 
@@ -233,24 +347,14 @@ pub(crate) fn probe(main_root: &Path) -> Result<RepoProbe, String> {
 /// 在案 true；退出 1 = miss false；其余 Err）。
 pub(crate) fn branch_exists(main_root: &Path, branch: &str) -> Result<bool, String> {
     let reference = format!("refs/heads/{branch}");
-    let output = exec::SystemCommand::bare("git")
-        .into_std()
-        .arg("-C")
-        .arg(main_root)
-        .args(["show-ref", "--verify", "--quiet"])
-        .arg(&reference)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .output()
-        .map_err(|error| format!("git 不可用（PATH 未发现 git）: {error}"))?;
-    match output.status.code() {
-        Some(0) => Ok(true),
-        Some(1) => Ok(false),
+    let (code, _stdout, stderr) =
+        git_raw(main_root, &["show-ref", "--verify", "--quiet", &reference])?;
+    match code {
+        0 => Ok(true),
+        1 => Ok(false),
         _ => Err(format!(
-            "git show-ref --verify {reference} 失败（退出码 {}）: {}",
-            output.status.code().unwrap_or(-1),
-            String::from_utf8_lossy(&output.stderr).trim()
+            "git show-ref --verify {reference} 失败（退出码 {code}）: {}",
+            stderr.trim()
         )),
     }
 }
@@ -492,25 +596,14 @@ fn add_all_skipping_reserved(
 /// 祖先判定：`merge-base --is-ancestor <branch> HEAD`——退出 0 = 分支已合入
 /// true、1 = 未合入 false、其余（分支缺失等）Err（与 miss 可辨）。
 pub(crate) fn branch_merged(main_root: &Path, branch: &str) -> Result<bool, String> {
-    let output = exec::SystemCommand::bare("git")
-        .into_std()
-        .arg("-C")
-        .arg(main_root)
-        .args(["merge-base", "--is-ancestor"])
-        .arg(branch)
-        .arg("HEAD")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .output()
-        .map_err(|error| format!("git 不可用（PATH 未发现 git）: {error}"))?;
-    match output.status.code() {
-        Some(0) => Ok(true),
-        Some(1) => Ok(false),
+    let (code, _stdout, stderr) =
+        git_raw(main_root, &["merge-base", "--is-ancestor", branch, "HEAD"])?;
+    match code {
+        0 => Ok(true),
+        1 => Ok(false),
         _ => Err(format!(
-            "git merge-base --is-ancestor {branch} HEAD 失败（退出码 {}）: {}",
-            output.status.code().unwrap_or(-1),
-            String::from_utf8_lossy(&output.stderr).trim()
+            "git merge-base --is-ancestor {branch} HEAD 失败（退出码 {code}）: {}",
+            stderr.trim()
         )),
     }
 }
@@ -575,25 +668,13 @@ fn rebase_head_sha(root: &Path) -> Result<Option<String>, String> {
     if !Path::new(state_dir.trim()).exists() {
         return Ok(None);
     }
-    let output = exec::SystemCommand::bare("git")
-        .into_std()
-        .arg("-C")
-        .arg(root)
-        .args(["rev-parse", "-q", "--verify", "REBASE_HEAD"])
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .output()
-        .map_err(|error| format!("git 不可用（PATH 未发现 git）: {error}"))?;
-    match output.status.code() {
-        Some(0) => Ok(Some(
-            String::from_utf8_lossy(&output.stdout).trim().to_owned(),
-        )),
-        Some(1) => Ok(Some("<rebase-merge>".to_owned())),
+    let (code, stdout, stderr) = git_raw(root, &["rev-parse", "-q", "--verify", "REBASE_HEAD"])?;
+    match code {
+        0 => Ok(Some(stdout.trim().to_owned())),
+        1 => Ok(Some("<rebase-merge>".to_owned())),
         _ => Err(format!(
-            "git rev-parse -q --verify REBASE_HEAD 失败（退出码 {}）: {}",
-            output.status.code().unwrap_or(-1),
-            String::from_utf8_lossy(&output.stderr).trim()
+            "git rev-parse -q --verify REBASE_HEAD 失败（退出码 {code}）: {}",
+            stderr.trim()
         )),
     }
 }

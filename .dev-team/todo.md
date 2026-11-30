@@ -69,18 +69,20 @@
 - [ ] 变更初始化过后代码有变化（fmt、generate）如何处理？
 - [ ] 变更支持从任意phase继续
 - [x] read工具返回的文本不要行数，改为在metadata中包含读取的范围
-- [ ] acceptance 工具面补齐架构图级断言
+- [ ] code-review 工具面补齐架构图级断言
 - [x] cargo test -p checks --test corpus_golden_test 单独跑会红，--workspace 下变绿——这是 serde_json 的 preserve_order 特性在全 workspace 下被 rig 统一开启、单包下没开导致的键序差异
-- [ ] 扩充project配置协议，可以指定编码语言，依赖project（仅列出project path即可），配置页面支持Agent检测生成配置。（未来基于project划分架构模块、编码/测试按语言使用不同prompt、编码/测试并行）
+- [x] 扩充project配置协议，可以指定编码语言，依赖project（仅列出project path即可），配置页面支持Agent检测生成配置。（未来基于project划分架构模块、编码/测试按语言使用不同prompt、编码/测试并行）
 - [ ] step增加属性“是否支持并行”用来标记高消耗步骤（如：突变执行），所有类型高消耗步骤共享一个运行队列，当前一个完成后才执行下一个
-- [ ] 模型配置增加Effort选项 https://api-docs.deepseek.com/zh-cn/guides/thinking_mode
+- [x] 模型配置增加Effort选项 https://api-docs.deepseek.com/zh-cn/guides/thinking_mode
 - [x] 每个模块指定根目录/文件、入口文件（选填，指定根目录时有默认值，指定根文件时无效，接口文件是 `<入口文件>.i.<文件后缀>`）、模块入口文档。总体原则：模块入口唯一，避免架构与实现歧义。
 - [ ] Edit工具多轮修改同一个文件，前一轮修改后应更新old_string，避免后续Edit提示“old_string未命中”，反复read
 - [ ] Agent聊天过程中补充消息未进入队列
-- [ ] 变更检查changes范围应该放过生成物
+- [x] 变更检查changes范围应该放过生成物
 - [x] 决策agent使用ask工具而非finish工具提问
-- [ ] checklist工具显示检查项标题
-- [ ] 按commit id记录初始化检查，通过一次就跳过后续检查，进行中也根据id等待同一轮结果
+- [x] checklist工具显示检查项标题
+- [x] 按commit id记录初始化检查，通过一次就跳过后续检查，进行中也根据id等待同一轮结果
 - [ ] 架构-测试协同优化，架构指导测试生成（只测试模块入口），测试mock过多时说明模块边界太长，测试用例过多时说明模块需要细分
 - [ ] 架构父子节点之间不需要显示标注依赖关系，默认父节点可依赖所有子节点的公共api，子节点不可依赖父节点
 - [ ] backtrack reason记录时，也要简单说明问题是什么，否则回溯的其他阶段缺少情报
+- [ ] 检查模块文档、接口契约中的orphaned
+- [ ] preamble增加显示系统注入的工具prompt

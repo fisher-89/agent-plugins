@@ -224,6 +224,95 @@ fn probe_git不可发现_err引导文案() {
     );
 }
 
+/// Windows 无 Git Bash 时降级 PowerShell（正向）：隔离 PATH 只留 PowerShell
+/// 自身目录与 `git.cmd` shim（shim 以绝对路径转发真实 git）→ probe 三连经
+/// PowerShell 走通、HEAD 与脏态原样透传。
+#[cfg(windows)]
+#[test]
+fn probe_无gitbash降级powershell_经shim执行真实git() {
+    let _guard = lock_path();
+    let (_dir, root) = init_repo("probe-powershell");
+    let expected_head = head_sha(&root);
+
+    let shim_dir = tempfile::Builder::new()
+        .prefix("vcs-git-powershell-shim-")
+        .tempdir()
+        .expect("创建 shim 目录失败");
+    std::fs::write(
+        shim_dir.path().join("git.cmd"),
+        format!(
+            "@echo off\r\n\"{}\" %*\r\nexit /b %errorlevel%\r\n",
+            real_git_exe().display()
+        ),
+    )
+    .expect("写 git shim 失败");
+    let isolated = std::env::join_paths([shim_dir.path(), windows_powershell_dir().as_path()])
+        .expect("拼装隔离 PATH 失败");
+
+    let original = std::env::var_os("PATH");
+    std::env::set_var("PATH", &isolated);
+    let result = git::probe(&root);
+    match original {
+        Some(value) => std::env::set_var("PATH", value),
+        None => std::env::remove_var("PATH"),
+    }
+
+    let probe = result.expect("PowerShell 兜底应执行成功");
+    assert_eq!(probe.head, expected_head, "HEAD 经 PowerShell 壳原样透传");
+    assert!(!probe.dirty, "干净仓脏态经 PowerShell 壳原样透传");
+}
+
+/// Windows 无 Git Bash 时降级 PowerShell（异常）：PATH 只留 PowerShell 自身
+/// 目录（git 不可发现）→ 哨兵 + 退出码 127 归一为既有「git 不可用」环境缺失
+/// 文案（不泄露为 git 业务失败）。
+#[cfg(windows)]
+#[test]
+fn probe_无gitbash降级powershell_git缺失仍映射环境缺失文案() {
+    let _guard = lock_path();
+    let (_dir, root) = init_repo("probe-powershell-missing-git");
+
+    let original = std::env::var_os("PATH");
+    std::env::set_var("PATH", windows_powershell_dir());
+    let result = git::probe(&root);
+    match original {
+        Some(value) => std::env::set_var("PATH", value),
+        None => std::env::remove_var("PATH"),
+    }
+
+    let error = result.expect_err("git 不可发现应 Err");
+    assert!(
+        error.contains("git 不可用（PATH 未发现 git）"),
+        "Err 为环境缺失文案（哨兵映射），实际: {error}"
+    );
+    assert!(
+        !error.contains("退出码 127"),
+        "哨兵退出码不泄露为 git 业务失败，实际: {error}"
+    );
+}
+
+/// 真实 git 可执行文件路径（`where git` 首行；隔离 PATH 前调用）。
+#[cfg(windows)]
+fn real_git_exe() -> PathBuf {
+    let output = Command::new("where")
+        .arg("git")
+        .output()
+        .expect("where git 拉起失败");
+    assert!(output.status.success(), "where git 未命中真实 git");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    PathBuf::from(stdout.lines().next().expect("where git 无输出").trim())
+}
+
+/// Windows PowerShell 5.1 所在目录（隔离 PATH 的壳可发现面）。
+#[cfg(windows)]
+fn windows_powershell_dir() -> PathBuf {
+    std::env::var_os("SystemRoot")
+        .map(PathBuf::from)
+        .expect("SystemRoot 环境变量缺失")
+        .join("System32")
+        .join("WindowsPowerShell")
+        .join("v1.0")
+}
+
 // ---------------------------------------------------------------------------
 // branch_exists 两态
 // ---------------------------------------------------------------------------
