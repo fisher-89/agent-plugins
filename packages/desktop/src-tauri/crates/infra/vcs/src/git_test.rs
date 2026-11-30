@@ -1205,6 +1205,57 @@ fn commit_all_node根显式锚定_提交进程经fnm包装() {
     );
 }
 
+/// 测试钩子落位（POSIX 置执行位；Windows 由 Git 经 sh 执行，无执行位要求）。
+fn write_test_hook(path: &Path, body: &str) {
+    std::fs::write(path, body).expect("装置写钩子失败");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755))
+            .expect("装置钩子加执行位失败");
+    }
+}
+
+/// 归档提交的 husky 旁路（回归）：worktree 依赖引导是「失败仅告警」的尽力
+/// 语义，husky pre-commit（lint-staged 等）依赖完整 node_modules，缺件会让
+/// 归档卡在最后一步。提交进程 SHALL 以两代开关旁路 husky 钩子，同时 MUST
+/// NOT 旁路非 husky 钩子（commit-msg 等照常执行）。
+#[test]
+fn commit_all_husky钩子旁路_非husky钩子照常执行() {
+    let _guard = lock_path();
+    let vcs = archive_vcs();
+    let (_dir, root) = init_repo("arch-hook-bypass");
+    let hooks = root.join(".git").join("hooks");
+    write_test_hook(
+        &hooks.join("pre-commit"),
+        "#!/bin/sh\n\
+         if [ \"$HUSKY_SKIP_HOOKS\" = \"1\" ] || [ \"$HUSKY_SKIP_HOOKS\" = \"true\" ] \
+         || [ \"$HUSKY\" = \"0\" ]; then exit 0; fi\n\
+         echo husky-pre-commit-blocked >&2\n\
+         exit 1\n",
+    );
+    write_test_hook(
+        &hooks.join("commit-msg"),
+        "#!/bin/sh\n\
+         if grep -q blocked-message \"$1\"; then echo commit-msg-blocked >&2; exit 1; fi\n\
+         exit 0\n",
+    );
+
+    fs_write(&root, "b.txt", "归档提交\n");
+    vcs.commit_all(&root, "archive: husky bypass")
+        .expect("husky 钩子应被旁路，归档提交成功");
+    assert!(!vcs.dirty(&root, &[]), "提交后全域干净");
+
+    fs_write(&root, "c.txt", "再次提交\n");
+    let error = vcs
+        .commit_all(&root, "blocked-message")
+        .expect_err("非 husky 钩子照常执行（commit-msg 拒绝该信息）");
+    assert!(
+        error.contains("commit-msg-blocked"),
+        "Err 携钩子 stderr: {error}"
+    );
+}
+
 /// branch_merged 三态：分支未合入 → false；merge 后 → true；缺分支 → Err
 ///（>1 退出码面，非 false——与 miss 可辨）。
 #[test]

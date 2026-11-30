@@ -120,7 +120,7 @@ change run SHALL 以双 root 组合执行：
 
 - **workspace root**（用户注册的 canonical root）是唯一 store 身份锚：`for_root` 派生 workspace 库、provider / 会话 / change 建档 / 相位状态全部钉在其上；worktree 路径 MUST NOT 进入 `for_root`（直接喂入会铸出空库）。
 - **exec root**（`ChangeRecord.exec_root` 在案 → 该绝对路径；`exec_root=None` 且 `worktree` 在案 → 该 worktree 绝对路径；两者皆 `None`（legacy 记录）→ 主 workspace root）承担：会话 cwd（经既有 `turn.root → SessionCtx.workspace_root` 通道，CLI `current_dir` 与 SDK `LoopTurn.cwd` 同锚）、工件根（`Layout::resolve`）、git diff 与检查器（static-check / test-execution）执行目录、bootstrap 扫描锚、archi 改动侧。
-- **host**（git 落位目录，`ChangeRecord.worktree`）承担全部 git 步与回收：`add_worktree` / `remove_worktree`、在场判定、`restore_baseline`、`worktree_snapshot`、`dirty` / `commit_all` / `rebase` / `ff_merge`、branch 探测。MUST NOT 把 exec root 交给 git 步——`reset --hard` 覆盖全树而 `clean -fd` 与 `ls-files` 只认 cwd 子树，锚 exec root 会得「半域恢复 / 索引缩域」的静默失真（workspace root 为仓库子目录时 exec root = `host/<rel>`，见「子目录 workspace 的执行根对齐」）。该禁令只约束 **git 锚**（cwd / `-C` / pathspec / 提交范围）；git 子进程的 **Node 版本锚**（`SystemCommand::with_node_version` 的版本文件回溯根）SHALL 取 exec root——子目录 workspace 的 `.node-version` / `.nvmrc` 常驻 `host/<rel>`，按 host 向上回溯命不中，husky 等 git hooks 会退到进程 PATH 的默认 node/pnpm（husky 4 的 `pnpx --no-install` 在 pnpm 7+ 已移除，归档提交直接失败）；组合根 SHALL 以执行根装配 `ProcessArchiveVcs` 的 Node 锚。
+- **host**（git 落位目录，`ChangeRecord.worktree`）承担全部 git 步与回收：`add_worktree` / `remove_worktree`、在场判定、`restore_baseline`、`worktree_snapshot`、`dirty` / `commit_all` / `rebase` / `ff_merge`、branch 探测。MUST NOT 把 exec root 交给 git 步——`reset --hard` 覆盖全树而 `clean -fd` 与 `ls-files` 只认 cwd 子树，锚 exec root 会得「半域恢复 / 索引缩域」的静默失真（workspace root 为仓库子目录时 exec root = `host/<rel>`，见「子目录 workspace 的执行根对齐」）。该禁令只约束 **git 锚**（cwd / `-C` / pathspec / 提交范围）；git 子进程的 **Node 版本锚**（`SystemCommand::with_node_version` 的版本文件回溯根）SHALL 取 exec root——子目录 workspace 的 `.node-version` / `.nvmrc` 常驻 `host/<rel>`，按 host 向上回溯命不中，husky 等 git hooks 会退到进程 PATH 的默认 node/pnpm（husky 4 的 `pnpx --no-install` 在 pnpm 7+ 已移除，归档提交直接失败）；组合根 SHALL 以执行根装配 `ProcessArchiveVcs` 的 Node 锚。归档提交进程另以 husky 旁路开关执行（见 desktop-change-archive「worktree 提交与主仓合入」）——Node 锚仍服务其余 git 钩子与子进程。
 
 `compose_turn` 的 store 半边 SHALL 由命令层预解析的 workspace root 库实例注入；相位状态机零 fs 保持不动；会话 resume 的 cwd 由当次 turn 的 root 重推导（`SessionRecord` 不存 cwd），resume 链零改动。SDK 路径沙箱前缀校验以会话 cwd（即 exec root）为锚（既有机制零改动），worktree change 的文件编辑 SHALL 因此囚于执行根内（根 workspace 下即整个 worktree）；worktree 内 `git diff HEAD` SHALL 恰为本 change 编辑集（不含主仓无关改动）。会话转录 / 三槽位 / StepRecord SHALL 照旧落 workspace root 库——db 不受 worktree 存在或删除影响是本能力核心不变量。
 
@@ -142,7 +142,7 @@ change run SHALL 以双 root 组合执行：
 #### Scenario: 子目录 workspace 的 run 全链落执行根
 
 - **WHEN** workspace root 为 git 仓库子目录（`rel = packages/desktop`）的 worktree change 发起 run 并走完一相位
-- **THEN** 会话 cwd / `Layout::resolve` 的工件根 / static-check 与 test-execution 的 spawn cwd / archi 改动侧全部为 `host/packages/desktop`；归档相位与 initialize 的 git 步（`restore_baseline` / `worktree_snapshot` / `commit_all`）仍以 host 为锚（覆盖全树、索引不缩域）；`commit_all` 的提交进程 SHALL 以执行根为 Node 版本锚（fnm 包装 PATH，hooks 与 workspace 工具链对齐），git 锚与提交范围仍为 host 全域
+- **THEN** 会话 cwd / `Layout::resolve` 的工件根 / static-check 与 test-execution 的 spawn cwd / archi 改动侧全部为 `host/packages/desktop`；归档相位与 initialize 的 git 步（`restore_baseline` / `worktree_snapshot` / `commit_all`）仍以 host 为锚（覆盖全树、索引不缩域）；`commit_all` 的提交进程 SHALL 以执行根为 Node 版本锚（fnm 包装 PATH）并旁路 husky 钩子（非 husky 钩子照常），git 锚与提交范围仍为 host 全域
 
 #### Scenario: legacy 主 root 执行
 

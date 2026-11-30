@@ -101,7 +101,7 @@ change 详情页 SHALL 以 run 流程的 archive 相位为归档入口：db `Cha
 
 ### Requirement: worktree 提交与主仓合入
 
-**锚点分工（本变更增补）**：归档链的 git 步（`Commit` / `Rebase` / `ResolveConflicts` / `Merge`）SHALL 锚 **host**（`ChangeRecord.worktree` 即 git 落位目录；`PhaseCursor.preflight.worktree` 承载该列），执行根 MUST NOT 参与任何 git 步——`commit_all` 的 `add -A`、`dirty` 的 `status` 都是全树语义，而 `git worktree remove` / `rebase` 认的是落位目录，传执行根会得「只提交 / 只回收子目录、登记与整树留下」的静默残缺。该禁令只约束 git 锚；归档 `Commit` 步的**提交进程 Node 版本锚** SHALL 取执行根（`git commit` 经 `fnm exec --using=<执行根 .node-version/.nvmrc>` 包装——子目录 workspace 的版本文件常驻 `host/<rel>`，按 host 向上回溯命不中，husky 等 git hooks 会退到进程 PATH 的默认 node/pnpm），git 锚与提交范围仍为 host 全域。前置载荷的**产物与 delta specs 探测** SHALL 锚 **执行根**（`PhaseCursor.preflight.execRoot`；`execRoot = None` 时回落 `worktree`）——workspace root 为仓库子目录时，change 目录在 `host/<rel>/openspec/changes/<name>/`，锚 host 会恒判「产物全缺」。双列 MUST NOT 互相顶替。
+**锚点分工（本变更增补）**：归档链的 git 步（`Commit` / `Rebase` / `ResolveConflicts` / `Merge`）SHALL 锚 **host**（`ChangeRecord.worktree` 即 git 落位目录；`PhaseCursor.preflight.worktree` 承载该列），执行根 MUST NOT 参与任何 git 步——`commit_all` 的 `add -A`、`dirty` 的 `status` 都是全树语义，而 `git worktree remove` / `rebase` 认的是落位目录，传执行根会得「只提交 / 只回收子目录、登记与整树留下」的静默残缺。该禁令只约束 git 锚；归档 `Commit` 步的**提交进程 Node 版本锚** SHALL 取执行根（`git commit` 经 `fnm exec --using=<执行根 .node-version/.nvmrc>` 包装——子目录 workspace 的版本文件常驻 `host/<rel>`，按 host 向上回溯命不中，husky 等 git hooks 会退到进程 PATH 的默认 node/pnpm），git 锚与提交范围仍为 host 全域。归档 `Commit` 步的提交进程 SHALL 另以 `HUSKY_SKIP_HOOKS=1` / `HUSKY=0`（husky 4 与 5+ 两代开关）**旁路 husky 钩子**：worktree 的依赖引导是「失败仅告警」的尽力语义，husky pre-commit（lint-staged 等）依赖完整 `node_modules`，缺件时归档会卡在最后一步；旁路 MUST NOT 使用 `--no-verify`（会连非 husky 钩子一并吞掉——`commit-msg` 等照常执行，Gerrit Change-Id 等由钩子生成的提交信息面不受影响），变更校验面由工作流自身的 static-analysis / test 相位承担。前置载荷的**产物与 delta specs 探测** SHALL 锚 **执行根**（`PhaseCursor.preflight.execRoot`；`execRoot = None` 时回落 `worktree`）——workspace root 为仓库子目录时，change 目录在 `host/<rel>/openspec/changes/<name>/`，锚 host 会恒判「产物全缺」。双列 MUST NOT 互相顶替。
 
 带 worktree 记录的 change，archive 相位 SHALL 经四步完成 worktree 提交与主仓合入：`Commit` 步在 worktree 内提交本 change 编辑集（git add 范围 = worktree 全域——worktree 为 change 私有执行锚，全域即本 change 编辑集；提交信息派生规则由 design 定稿），worktree 脏即提交、干净则跳过，worktree 目录缺失且分支已合入则跳过；`Rebase` 步将 branch `change/<name>` 以 `rebase --empty=drop` 重放至主仓当前分支之上（重放目标 = 主仓当前分支；已在目标中的重放提交显式丢弃），重放冲突时 SHALL 保留冲突态于 worktree（MUST NOT 自动 `rebase --abort`），冲突判据为 rebase 非零退出且冲突清单非空（`--diff-filter=U` 清单），命中时产出冲突清单入 `PhaseCursor.rebase_conflicts`；`ResolveConflicts` 步 SHALL 条件执行——无冲突 `passed` + `detail` 记「无冲突」；有冲突时唤起一个解冲突 agent 会话（cwd = worktree、bypassPermissions、经既有 WorkerAgent 通道），agent SHALL 仅编辑冲突清单内文件并以 pathspec 纪律收口（只 add 冲突清单，禁止 `add -A`），rebase 收口动词（`rebase --continue` / `rebase --abort`）由 walker 代行、agent 无收口权；`Merge` 步 SHALL 在主仓以 `merge --ff-only` 纯快进收口——线性历史零 merge commit。walker SHALL 对解冲突 agent 结果后验（REBASE_HEAD 在场 + 冲突标记复查 + 冲突清单外无新改动）：后验通过则 `rebase --continue` 续走、重放完成后快进；后验不通过（agent 失败 / 被停止 / 残留冲突 / REBASE_HEAD 缺席 / 清单外新改动）SHALL 以 lean 档收口（`rebase --abort` 恢复 worktree 干净态 + 步失败 `Terminal` + 冲突摘要与手动裁决引导）；rich 档留后续变更。非冲突失败（rebase 非零退出且冲突清单为空）SHALL 尽力 `rebase --abort` 后 `Terminal`（携带 git 语境与手动处置引导）。全程 MUST NOT 强制推送、MUST NOT 改写主仓历史；主仓无关未提交改动与无关 staged 条目 MUST NOT 被任何自动提交或解冲突 agent 吞并（主仓全程零冲突态——冲突面囚于 worktree）。legacy 记录（`worktree=None`）SHALL 跳过 Commit / Rebase / ResolveConflicts / Merge 四步（主仓工作区编辑的提交仍为用户手动面，语义见 desktop-change-worktree「V1 范围与边界留痕」）。
 
@@ -131,6 +131,11 @@ pending = cursor.rebase_conflicts
 
 - **WHEN** 子目录 workspace（`rel = packages/desktop`）的 worktree change 走 archive 相位至 Merge 步成功
 - **THEN** Commit 步在 `host` 全域提交（`add -A` 覆盖整棵检出，含执行根子树之外的改动）、Rebase / Merge 以 `host` 的 branch 收口；Preflight 的 `missingArtifacts` / `deltaSpecs` 以执行根 `host/packages/desktop` 解析（不出现「产物全缺」的假阴性）；主仓出现 `packages/desktop/openspec/changes/<name>/`
+
+#### Scenario: worktree 依赖不完整仍可归档提交
+
+- **WHEN** worktree 的 husky pre-commit 依赖缺失（如 `node_modules` 不完整导致 lint-staged 不可用）而归档走 Commit 步
+- **THEN** husky 钩子被旁路、提交照常成功；非 husky 钩子（`commit-msg` 等）照常执行（Gerrit Change-Id 等提交信息面不受影响），归档链续走至收口
 
 #### Scenario: 冲突 agent 解冲突续链
 

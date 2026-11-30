@@ -9,7 +9,7 @@ use workflow::write::RepoProbe;
 
 /// 一次 git 子命令执行（stdout 捕获；stdin 关闭）
 pub(crate) fn git(main_root: &Path, args: &[&str]) -> Result<String, String> {
-    git_impl(main_root, args, None, None)
+    git_impl(main_root, args, None, None, &[])
 }
 
 /// Node 版本锚定版 git 子命令执行：git 锚（`-C` / cwd / 提交范围）仍为
@@ -17,8 +17,13 @@ pub(crate) fn git(main_root: &Path, args: &[&str]) -> Result<String, String> {
 /// `main_root` 为 worktree 落位（git 根）而 `.node-version` 所在 workspace
 /// 是其子目录时，按 git 根向上回溯命不中，git hooks 会退到进程 PATH 默认
 /// 的 node/pnpm（见 [`commit_all`]）。
-fn git_with_node(main_root: &Path, node_root: &Path, args: &[&str]) -> Result<String, String> {
-    git_impl(main_root, args, None, Some(node_root))
+fn git_with_node(
+    main_root: &Path,
+    node_root: &Path,
+    envs: &[(&str, &str)],
+    args: &[&str],
+) -> Result<String, String> {
+    git_impl(main_root, args, None, Some(node_root), envs)
 }
 
 /// stdin 载荷版 git 子命令执行：海量 pathspec 清单经
@@ -31,7 +36,7 @@ pub(crate) fn git_stdin(
     args: &[&str],
     stdin_payload: &[u8],
 ) -> Result<String, String> {
-    git_impl(main_root, args, Some(stdin_payload), None)
+    git_impl(main_root, args, Some(stdin_payload), None, &[])
 }
 
 fn git_impl(
@@ -39,8 +44,10 @@ fn git_impl(
     args: &[&str],
     stdin_payload: Option<&[u8]>,
     node_root: Option<&Path>,
+    envs: &[(&str, &str)],
 ) -> Result<String, String> {
     let mut command = git_command(main_root, args, node_root);
+    command.envs(envs.iter().copied());
     command
         .env("GIT_EDITOR", "true")
         .stdin(if stdin_payload.is_some() {
@@ -539,6 +546,11 @@ pub(crate) fn dirty(root: &Path, paths: &[&str]) -> bool {
         .unwrap_or(false)
 }
 
+/// 归档提交的 husky 旁路环境：husky 4 认 `HUSKY_SKIP_HOOKS`、husky 5+ 认
+/// `HUSKY=0`（两代开关并存，跨版本零探测）。只关 husky 钩子——`commit-msg`
+/// 等非 husky 钩子照常执行（Gerrit Change-Id 等提交信息面不能被吞）。
+const COMMIT_HUSKY_BYPASS: [(&str, &str); 2] = [("HUSKY_SKIP_HOOKS", "1"), ("HUSKY", "0")];
+
 /// worktree 全域提交：`add -A` + `commit -m`——add 范围 = worktree 全域
 ///（worktree 为 change 私有执行锚，全域即本 change 编辑集与 spec 同步产物；
 /// `add -A` 尊重 .gitignore，bootstrap 的 node_modules 不进提交）。
@@ -552,8 +564,14 @@ pub(crate) fn dirty(root: &Path, paths: &[&str]) -> bool {
 /// `.node-version` / `.nvmrc` 位于其下 workspace 子目录——按 git 根向上回溯
 /// 命不中，git hooks（husky 等）会退到进程 PATH 的默认 node/pnpm，husky 4
 /// 的 `pnpx --no-install` 在 pnpm 7+ 已移除，提交直接失败；显式锚定后
-/// `fnm exec` 前缀 PATH，hooks 与 workspace 工具链对齐。git 锚与提交范围
-/// MUST NOT 随 `node_root` 变化（`add -A` 仍是 worktree 全域）。
+/// `fnm exec` 前缀 PATH，其余 git 钩子与子进程同享 workspace 工具链。git 锚
+/// 与提交范围 MUST NOT 随 `node_root` 变化（`add -A` 仍是 worktree 全域）。
+///
+/// 提交进程以 [`COMMIT_HUSKY_BYPASS`] 旁路 husky 钩子：worktree 的依赖引导
+/// 是「失败仅告警」的尽力语义，husky pre-commit（lint-staged 等）依赖完整
+/// `node_modules`，缺件时归档会卡在最后一步；校验面由工作流自身的
+/// static-analysis / test 相位承担。MUST NOT 以 `--no-verify` 整体旁路——
+/// 那会连 commit-msg 一并吞掉。
 pub(crate) fn commit_all(
     worktree: &Path,
     node_root: Option<&Path>,
@@ -575,6 +593,7 @@ pub(crate) fn commit_all(
     git_with_node(
         worktree,
         node_root.unwrap_or(worktree),
+        &COMMIT_HUSKY_BYPASS,
         &["commit", "-m", message],
     )
     .map(|_| ())
