@@ -138,12 +138,7 @@ fn 范围收窄_无命中回落全域() {
 #[test]
 fn 范围收窄_非istanbul工件不生效() {
     let root = Path::new("scope-test-root");
-    let files = vec![entry(
-        &absolute(root, "app/src/a.ts"),
-        (8, 10),
-        None,
-        None,
-    )];
+    let files = vec![entry(&absolute(root, "app/src/a.ts"), (8, 10), None, None)];
     let plan = plan("app", CoverageFormat::LlvmCov);
     assert_eq!(
         scoped_measured(root, &plan, &files),
@@ -155,12 +150,7 @@ fn 范围收窄_非istanbul工件不生效() {
 #[test]
 fn 范围收窄_相对路径条目同样命中() {
     let root = Path::new("scope-test-root");
-    let files = vec![entry(
-        "app/src/a.ts",
-        (8, 10),
-        Some((3, 4)),
-        Some((2, 2)),
-    )];
+    let files = vec![entry("app/src/a.ts", (8, 10), Some((3, 4)), Some((2, 2)))];
     let plan = plan("app", CoverageFormat::Istanbul);
     let measured = scoped_measured(root, &plan, &files).expect("相对条目命中");
     assert_eq!(measured.lines, Some(80.0));

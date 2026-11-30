@@ -147,15 +147,12 @@ impl CoverageTotals {
             self.lines_covered += covered;
             self.has_lines = true;
         }
-        if let (Some(total), Some(covered)) =
-            (coverage.total_branches, coverage.covered_branches)
-        {
+        if let (Some(total), Some(covered)) = (coverage.total_branches, coverage.covered_branches) {
             self.branches_total += total;
             self.branches_covered += covered;
             self.has_branches = true;
         }
-        if let (Some(total), Some(covered)) =
-            (coverage.total_functions, coverage.covered_functions)
+        if let (Some(total), Some(covered)) = (coverage.total_functions, coverage.covered_functions)
         {
             self.functions_total += total;
             self.functions_covered += covered;
