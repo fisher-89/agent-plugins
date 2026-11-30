@@ -246,6 +246,20 @@
           "step": "executor",
           "tokenInput": null,
           "tokenOutput": null
+        },
+        {
+          "attempt": 2,
+          "detail": "生成物：写入 2 份 / 未变 0 份",
+          "endedAt": 1727000061000,
+          "instanceNo": 0,
+          "outputRef": null,
+          "phase": "dev-design",
+          "sessionId": null,
+          "startedAt": 1727000060000,
+          "status": "passed",
+          "step": "api_generate",
+          "tokenInput": null,
+          "tokenOutput": null
         }
       ],
       "reason": "All phases have passed evaluation. Ready for archiving.",

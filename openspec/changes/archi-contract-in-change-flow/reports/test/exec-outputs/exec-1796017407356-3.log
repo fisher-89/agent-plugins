@@ -1,0 +1,45 @@
+$ pnpm run server:check && pnpm run bindings:export && pnpm run client:check
+$ cargo fmt --all --manifest-path src-tauri/Cargo.toml && cargo clippy --fix --allow-dirty --workspace --all-targets --manifest-path src-tauri/Cargo.toml
+    Checking agent v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-contract-in-change-flow\packages\desktop\src-tauri\crates\core\agent)
+    Checking watch v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-contract-in-change-flow\packages\desktop\src-tauri\crates\infra\watch)
+    Checking specta-zod v0.0.4 (D:\Projects\.worktrees\wps-claude-plugin\archi-contract-in-change-flow\packages\desktop\src-tauri\crates\tools\specta-zod-patched)
+    Checking checks v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-contract-in-change-flow\packages\desktop\src-tauri\crates\core\checks)
+    Checking archi v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-contract-in-change-flow\packages\desktop\src-tauri\crates\core\archi)
+    Checking exec v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-contract-in-change-flow\packages\desktop\src-tauri\crates\infra\exec)
+    Checking config v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-contract-in-change-flow\packages\desktop\src-tauri\crates\core\config)
+    Checking foundation v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-contract-in-change-flow\packages\desktop\src-tauri\crates\core\foundation)
+    Checking notification v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-contract-in-change-flow\packages\desktop\src-tauri\crates\core\notification)
+    Checking checks-runtime v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-contract-in-change-flow\packages\desktop\src-tauri\crates\infra\checks)
+    Checking archi-runtime v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-contract-in-change-flow\packages\desktop\src-tauri\crates\infra\archi)
+    Checking agent-runtime v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-contract-in-change-flow\packages\desktop\src-tauri\crates\infra\agent)
+    Checking workflow v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-contract-in-change-flow\packages\desktop\src-tauri\crates\core\workflow)
+    Checking vcs-runtime v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-contract-in-change-flow\packages\desktop\src-tauri\crates\infra\vcs)
+    Checking orchestration v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-contract-in-change-flow\packages\desktop\src-tauri\crates\core\orchestration)
+    Checking store v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-contract-in-change-flow\packages\desktop\src-tauri\crates\infra\store)
+    Checking dev-team v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-contract-in-change-flow\packages\desktop\src-tauri)
+       Fixed crates\infra\archi\src\runner_test.rs (2 fixes)
+       Fixed crates\core\orchestration\src\walker_test.rs (1 fix)
+    Checking export-bindings v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-contract-in-change-flow\packages\desktop\src-tauri\crates\tools\export-bindings)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 42.11s
+$ cargo run --quiet -p export-bindings --manifest-path src-tauri/Cargo.toml && pnpm run bindings:zod-check
+[zod-bindings] degraded: agentStart.onEvent — channel: 非 JSON 可表达，跳过值校验
+[zod-bindings] degraded: agentSessionWatch.onEvent — channel: 非 JSON 可表达，跳过值校验
+[zod-bindings] degraded: changeFlowStart.onEvent — channel: 非 JSON 可表达，跳过值校验
+[zod-bindings] degraded: changeFlowWatch.onEvent — channel: 非 JSON 可表达，跳过值校验
+[zod-bindings] degraded: watchSubscribe.onEvent — channel: 非 JSON 可表达，跳过值校验
+[zod-bindings] degraded: notificationSubscribe.onEvent — channel: 非 JSON 可表达，跳过值校验
+$ tsc --noEmit -p tsconfig.zod.json
+$ vp check --fix && knip
+[1m[31merror:[39m[0m Lint or type issues found
+x typescript(non-nullable-type-assertion-style): Use a ! assertion to more succinctly remove null and undefined from the type.
+      ,-[src/views/changes/flow/run-state.test.ts:1369:23]
+ 1368 |       expect(expected).toBeDefined();
+ 1369 |       const [snake] = expected as [RunStepKind, ChangeStepKind];
+      :                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+ 1370 |       expect(nodeIdentityKey(node)).toContain(`:${snake}:`);
+      `----
+
+Found 1 error and 0 warnings in 281 files (1.4s, 16 threads)
+[1m[94mpass:[39m[0m Formatting completed for checked files [2m(2.3s)[0m
+[ELIFECYCLE] Command failed with exit code 1.
+[ELIFECYCLE] Command failed with exit code 1.

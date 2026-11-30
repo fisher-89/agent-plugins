@@ -240,7 +240,8 @@ fn entry_missing_message(element: &ArchiElement, state: &EntryState) -> String {
             element.fqn
         ),
         EntryState::Invalid(EntryProblem::NotOnDisk { entry }) => format!(
-            "元素 {} 声明的入口 `{entry}` 不在盘上——写接口定义之前先修入口或删掉声明",
+            "元素 {} 声明的入口 `{entry}` 尚未落地（契约先行中间态）——生成面已按声明派生\
+             落点；源文件落地后本条自动消失",
             element.fqn
         ),
         EntryState::Invalid(EntryProblem::Duplicated { entry, other_fqn }) => format!(

@@ -201,7 +201,7 @@ fn parameters的evaluator臂enum逐值对拍八份语料() {
         ),
         (
             "test-design",
-            &["T1", "T2", "T3", "T4", "T5", "T6", "T7", "T8", "T9"],
+            &["T1", "T2", "T3", "T4", "T5", "T6", "T7", "T8", "T9", "T10"],
         ),
         ("implement", &["I1", "I2", "I3", "I4", "I5", "I6", "I7"]),
         (
@@ -210,7 +210,9 @@ fn parameters的evaluator臂enum逐值对拍八份语料() {
         ),
         (
             "code-review",
-            &["C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8", "C9", "C10"],
+            &[
+                "C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8", "C9", "C10", "C11",
+            ],
         ),
         (
             "code-analyze",

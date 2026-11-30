@@ -1302,9 +1302,10 @@ path = [\"crates/core/agent/\"]
     assert!(index.content.contains("types = 0"), "types = 0 仍输出键");
 }
 
-/// 异常（AC-3 落点迁移的反向面）：有契约有内容但**无可用入口**（`Absent` /
-/// `Invalid(NotOnDisk)`）→ 零 `.i.*`；盘上既有 `.i` 文件也不使其复位为「有入口」；
-/// `INDEX` 的 `generated` 留空串。
+/// 异常（AC-3 双消费面的两态）：**生成面无可用入口**（`Absent`）→ 零 `.i.*`、
+/// `INDEX` 的 `generated` 留空串；而**显式声明 `entry` 但文件未落盘**的元素由生成面
+/// 信任声明 ⇒ 产出入口同级 `.i.rs` 且 `generated` 有值（检查面同元素仍
+/// `Invalid(NotOnDisk)`——盘上既有 `.i` 不构成入口证据）。
 #[test]
 fn render_all无可用入口不产生成物且index留空() {
     let temp = TempDir::new("render-all-no-entry");
@@ -1336,15 +1337,22 @@ path = [\"crates/core/gone/\"]
     let snapshot = load_contracts(temp.root(), &elements).expect("装载应成功");
     let files = render_all(temp.root(), &snapshot).expect("渲染应成功");
 
-    assert!(
-        !files.iter().any(|file| {
+    // ① `Absent` 元素：生成面同样无入口 ⇒ 零 `.i.*`；② 声明 `entry` 而文件未落盘的
+    // 元素：生成面信任声明 ⇒ 恰一份 `.i.rs` 落在入口同级
+    let generated: Vec<&PathBuf> = files
+        .iter()
+        .filter(|file| {
             file.path
                 .file_name()
                 .and_then(|name| name.to_str())
                 .is_some_and(|name| name.ends_with(".i.rs") || name.ends_with(".i.ts"))
-        }),
-        "无可用入口即无 `.i.*`：{:?}",
-        files.iter().map(|file| &file.path).collect::<Vec<_>>()
+        })
+        .map(|file| &file.path)
+        .collect();
+    assert_eq!(
+        generated,
+        vec![&temp.root().join("crates/core/gone/src/lib.i.rs")],
+        "生成面：`Absent` 零产出、声明即信任产出入口同级 `.i.rs`"
     );
 
     let index = files
@@ -1353,8 +1361,15 @@ path = [\"crates/core/gone/\"]
         .expect("INDEX 仍产出");
     assert_eq!(
         index.content.matches("generated = \"\"").count(),
-        2,
-        "无入口元素的 `generated` 留空串：\n{}",
+        1,
+        "仅 `Absent` 元素的 `generated` 留空串（声明即信任者有值）：\n{}",
+        index.content
+    );
+    assert!(
+        index
+            .content
+            .contains("generated = \"crates/core/gone/src/lib.i.rs\""),
+        "声明 `entry` 的元素的 `generated` 列有值（与 `render_all` 同批换面）：\n{}",
         index.content
     );
     assert!(
@@ -1362,6 +1377,16 @@ path = [\"crates/core/gone/\"]
         "两元素仍进 INDEX（缺的是落点，不是条目）：\n{}",
         index.content
     );
+
+    // 检查面零漂移：盘上既有 `.i` 文件不构成入口证据，同一元素仍判 `Invalid`
+    let mut declared = element(not_on_disk, &["crates/core/gone/"]);
+    declared.entry = Some("crates/core/gone/src/lib.rs".to_owned());
+    match paths::entry_state(temp.root(), &elements, &declared) {
+        paths::EntryState::Invalid(paths::EntryProblem::NotOnDisk { entry }) => {
+            assert_eq!(entry, "crates/core/gone/src/lib.rs", "检查面点名缺失入口")
+        }
+        other => panic!("检查面应判 NotOnDisk，实际 {other:?}"),
+    }
 }
 
 /// 边界（AC-3 落点迁移的正向面）：`INDEX` 的 `generated` 列给出**入口同级**的落点串，
@@ -1505,7 +1530,8 @@ fn render_all多文件根取首条为入口() {
 }
 
 /// 异常（AC-5 源码自证）：`render_all` 体内零 `let scope = element.path.first()`；
-/// 落点入参唯一来源是 `entry_state` 的 `Resolved.entry`；`EmitTarget {` 字面量仍恰 1 处。
+/// 落点入参唯一来源是**生成面** `generation_entry` 的 `Resolved.entry`（声明即信任；
+/// 检查面 `entry_state` 不参与落点）；`EmitTarget {` 字面量仍恰 1 处。
 #[test]
 fn render_all落点入参唯一来源为入口() {
     let source = include_str!("mod.rs");
@@ -1528,8 +1554,8 @@ fn render_all落点入参唯一来源为入口() {
     );
     assert!(
         code.iter()
-            .any(|line| line.contains("paths::entry_state(root, &elements, element)")),
-        "入口经 `paths::entry_state` 单点（形态与落点同源）"
+            .any(|line| line.contains("paths::generation_entry(root, &elements, element)")),
+        "入口经 `paths::generation_entry` 单点（形态与落点同源，双消费面的生成侧）"
     );
     assert!(
         code.iter()
@@ -3553,8 +3579,8 @@ fn render_all的emit_target三值构造() {
     }
     // `entry` / `path` 仍是局部变量（入口解析结果与落点，不成为渲染器入参）
     assert!(
-        body.contains("paths::entry_state(root, &elements, element)"),
-        "入口由局部变量承接（`Resolved` 的 `form` / `entry`）：\n{body}"
+        body.contains("paths::generation_entry(root, &elements, element)"),
+        "入口由局部变量承接（生成面 `Resolved` 的 `form` / `entry`）：\n{body}"
     );
     assert!(
         body.contains("let Some(path) = paths::generated_path(root, &entry, kind)"),
@@ -5616,17 +5642,18 @@ fn entry_problem_reason空入口串仍完整() {
     assert!(reason.contains("之外"), "结构完整：{reason}");
 }
 
-/// 组合：四值措辞与 `check::entry_missing_message` 同源——两处文案的关键片段一致
-/// （既有措辞面零漂移）。
+/// 组合：四值措辞的两侧覆盖——`NotOnDisk` 的两处文案**有意分叉**（finding 侧是给读到
+/// 判据的人 / agent 的中间态引导，`resolvedEntry` / `bootstrap` 侧是事实陈述），故
+/// needle 逐侧取各自的措辞；其余三变体两侧同词（既有措辞面零漂移）。
 #[test]
 fn entry_problem_reason与check文案关键片段一致() {
     let check_source = include_str!("check.rs");
     let reason_source = include_str!("mod.rs");
-    for (variant, needle) in [
-        ("Malformed", "形态非法"),
-        ("OutsidePath", "之外"),
-        ("NotOnDisk", "不在盘"),
-        ("Duplicated", "同一个文件"),
+    for (variant, check_needle, reason_needle) in [
+        ("Malformed", "形态非法", "形态非法"),
+        ("OutsidePath", "之外", "之外"),
+        ("NotOnDisk", "尚未落地", "不在盘"),
+        ("Duplicated", "同一个文件", "同一个文件"),
     ] {
         assert!(
             check_source.contains(&format!("EntryProblem::{variant}")),
@@ -5636,12 +5663,19 @@ fn entry_problem_reason与check文案关键片段一致() {
             reason_source.contains(&format!("EntryProblem::{variant}")),
             "reason 侧覆盖 {variant}"
         );
-        assert!(check_source.contains(needle), "check 侧文案含「{needle}」");
         assert!(
-            reason_source.contains(needle),
-            "reason 侧文案含「{needle}」"
+            check_source.contains(check_needle),
+            "check 侧文案含「{check_needle}」"
+        );
+        assert!(
+            reason_source.contains(reason_needle),
+            "reason 侧文案含「{reason_needle}」"
         );
     }
+    assert!(
+        !check_source.contains("先修入口或删掉声明"),
+        "check 侧 MUST NOT 再引导「先修入口或删掉声明」"
+    );
 }
 
 // ===========================================================================
@@ -6316,4 +6350,262 @@ path = [\"src/legacy/\"]
         }
         other => panic!("期望 ApiError::Contract，实际：{other:?}"),
     }
+}
+
+// ---------------------------------------------------------------------------
+// 生成面换面（AC-1 / AC-7）：`render_all` 与 `generated_path_of` 同批改取
+// `paths::generation_entry`——声明即信任，但只有一条解析链
+// ---------------------------------------------------------------------------
+
+/// 单元素模型 + 两资产 + 声明式入口的夹具（生成面用例的公共形态）。
+fn trust_model(temp: &TempDir, fqn: &str, entry: &str) {
+    temp.write_model(&format!(
+        "[element.\"{fqn}\"]
+kind = \"module\"
+gate = \"warn\"
+api = \"declared\"
+entry = \"{entry}\"
+path = [\"crates/core/widget/\"]
+"
+    ));
+    temp.write_pair(fqn);
+}
+
+/// 生成物清单（repo 相对串；`.i.rs` / `.i.ts` 两份形态）。
+fn generated_rel(root: &Path, files: &[crate::api::GeneratedFile]) -> Vec<String> {
+    files
+        .iter()
+        .filter(|file| {
+            file.path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.ends_with(".i.rs") || name.ends_with(".i.ts"))
+        })
+        .map(|file| super::display(root, &file.path))
+        .collect()
+}
+
+/// 组合（AC-1 双消费面同批）：`INDEX` 的 `generated` 列与 `paths::generated_path`
+/// **同源**——只换 `render_all` 或只换 `generated_path_of` 即红（R-2）。
+#[test]
+fn render_all的generated列与generated_path同源() {
+    let temp = TempDir::new("render-all-generated-same-source");
+    let fqn = "App.Core.Widget";
+    let entry = "crates/core/widget/src/lib.rs";
+    trust_model(&temp, fqn, entry);
+
+    let elements = [element(fqn, &["crates/core/widget/"])];
+    let snapshot = load_contracts(temp.root(), &elements).expect("装载应成功");
+    let files = render_all(temp.root(), &snapshot).expect("渲染应成功");
+
+    let expected = paths::generated_path(temp.root(), entry, paths::GeneratedKind::Rust)
+        .expect("合法入口应可派生生成物路径");
+    let index = files
+        .iter()
+        .find(|file| file.path == paths::index_path(temp.root()))
+        .expect("INDEX 仍产出");
+    assert!(
+        index.content.contains(&format!(
+            "generated = \"{}\"",
+            super::display(temp.root(), &expected)
+        )),
+        "`generated` 列逐字等于 `paths::generated_path(root, 声明入口, Rust)`：\n{}",
+        index.content
+    );
+
+    // 生成面入口 → 落点与 `generated` 列同一个派生函数（第二份派生即漂移）
+    let mut declared = element(fqn, &["crates/core/widget/"]);
+    declared.entry = Some(entry.to_owned());
+    let entry_of_generation_face = match paths::generation_entry(temp.root(), &elements, &declared)
+    {
+        paths::EntryState::Resolved { entry, .. } => entry,
+        other => panic!("生成面应为 Resolved，实际 {other:?}"),
+    };
+    assert_eq!(
+        paths::generated_path(
+            temp.root(),
+            &entry_of_generation_face,
+            paths::GeneratedKind::Rust
+        ),
+        Some(expected),
+        "生成面入口 → 落点与 `generated` 列同一个派生函数"
+    );
+}
+
+/// 正向（AC-1）：声明 `entry` 而入口**未落盘**与入口**真实在盘**两态渲染结果逐字相等
+/// ——生成物的输入面是契约，不是入口源文；声明即信任只决定「产不产」。
+#[test]
+fn render_all声明未落盘与在盘同内容() {
+    let temp = TempDir::new("render-all-trust-content");
+    let fqn = "App.Core.Widget";
+    let entry = "crates/core/widget/src/lib.rs";
+    trust_model(&temp, fqn, entry);
+
+    let render_once = || {
+        let elements = [element(fqn, &["crates/core/widget/"])];
+        let snapshot = load_contracts(temp.root(), &elements).expect("装载应成功");
+        render_all(temp.root(), &snapshot).expect("渲染应成功")
+    };
+    let pick_generated = |files: Vec<crate::api::GeneratedFile>| {
+        files
+            .into_iter()
+            .find(|file| {
+                file.path
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| name == "lib.i.rs")
+            })
+            .expect("声明即信任应产出入口同级 `.i.rs`")
+    };
+
+    let absent = pick_generated(render_once());
+    assert_eq!(
+        super::display(temp.root(), &absent.path),
+        "crates/core/widget/src/lib.i.rs",
+        "落点 = `<入口主干>.i.rs`（入口同级）"
+    );
+    assert!(!absent.content.is_empty(), "生成物内容非空");
+
+    temp.write(
+        entry,
+        "pub fn file_stem(timestamp: &str) -> String { String::new() }\n",
+    );
+    let present = pick_generated(render_once());
+    assert_eq!(present.path, absent.path, "入口落盘不改变落点");
+    assert_eq!(
+        present.content, absent.content,
+        "「入口未落盘」与「入口在盘」两态渲染结果逐字相等（生成物只取决于契约）"
+    );
+}
+
+/// 正向（AC-1 检查面零波及）：`bootstrap` 对「声明 `entry` 未落盘」的元素仍失败，文案取
+/// `entry_problem_reason` 的「不在盘上」；`element_symbols` 对同元素零符号——生成面换面
+/// 零波及这两处（两处仍调 `entry_state`）。
+#[test]
+fn 声明未落盘零波及bootstrap与符号集() {
+    let temp = TempDir::new("declared-not-on-disk-check-face");
+    let fqn = "App.Core.Widget";
+    let entry = "crates/core/widget/src/lib.rs";
+    trust_model(&temp, fqn, entry);
+
+    let elements = [element(fqn, &["crates/core/widget/"])];
+    match bootstrap(temp.root(), fqn) {
+        Err(ApiError::Element(message)) => {
+            assert!(
+                message.contains("不在盘上"),
+                "文案取 `entry_problem_reason` 的 NotOnDisk 措辞：{message}"
+            );
+            assert!(message.contains(entry), "文案点名声明入口串：{message}");
+            assert!(
+                message.contains("无可用入口"),
+                "文案点名「无可用入口」：{message}"
+            );
+        }
+        other => panic!("{fqn} 应报 Element 错误，实际：{other:?}"),
+    }
+    let mut declared = element(fqn, &["crates/core/widget/"]);
+    declared.entry = Some(entry.to_owned());
+    assert!(
+        super::element_symbols(temp.root(), &elements, &declared).is_empty(),
+        "检查面无可用入口 ⇒ 符号集为空（缺口由 `apiEntryMissing` 报）"
+    );
+}
+
+/// 正向 / 异常（AC-7 可执行面）：零产出**五成因**逐条零 `.i.*`——五项之外「已声明
+/// `entry` 的新模块」不在清单内（A 的回退挡在这里）。
+#[test]
+fn 零产出五成因逐条且声明即信任不在其中() {
+    // ① `path` 空（容器元素零参与）
+    let temp = TempDir::new("zero-output-empty-path");
+    let fqn = "App.Core.Empty";
+    temp.write_model(&format!(
+        "[element.\"{fqn}\"]\nkind = \"module\"\ngate = \"warn\"\napi = \"declared\"\n"
+    ));
+    let elements = [element(fqn, &[])];
+    let snapshot = load_contracts(temp.root(), &elements).expect("装载应成功");
+    let files = render_all(temp.root(), &snapshot).expect("渲染应成功");
+    assert!(
+        generated_rel(temp.root(), &files).is_empty(),
+        "成因① `path` 空 ⇒ 零 `.i.*`"
+    );
+    assert_eq!(files.len(), 1, "INDEX 仍产出（生成物清单恒含索引一份）");
+
+    // ② 未写 `.schema.json`（接口面不存在）
+    let temp = TempDir::new("zero-output-no-schema");
+    let fqn = "App.Core.NoSchema";
+    temp.write_model(&format!(
+        "[element.\"{fqn}\"]\nkind = \"module\"\ngate = \"warn\"\napi = \"declared\"\npath = [\"crates/core/widget/\"]\n"
+    ));
+    temp.write_contract(fqn, &doc_of(fqn));
+    let elements = [element(fqn, &["crates/core/widget/"])];
+    let snapshot = load_contracts(temp.root(), &elements).expect("装载应成功");
+    let files = render_all(temp.root(), &snapshot).expect("渲染应成功");
+    assert!(
+        generated_rel(temp.root(), &files).is_empty(),
+        "成因② 无 `.schema.json` ⇒ 零 `.i.*`"
+    );
+
+    // ③ 接口面留白（`$defs` / ops / reexports 全空）
+    let temp = TempDir::new("zero-output-blank-api");
+    let fqn = "App.Core.Blank";
+    temp.write_model(&format!(
+        "[element.\"{fqn}\"]\nkind = \"module\"\ngate = \"warn\"\napi = \"declared\"\npath = [\"crates/core/widget/\"]\n"
+    ));
+    temp.write_pair_schema(fqn, &empty_schema(fqn));
+    temp.write("crates/core/widget/src/lib.rs", "pub fn run() {}\n");
+    let elements = [element(fqn, &["crates/core/widget/"])];
+    let snapshot = load_contracts(temp.root(), &elements).expect("装载应成功");
+    let files = render_all(temp.root(), &snapshot).expect("渲染应成功");
+    assert!(
+        generated_rel(temp.root(), &files).is_empty(),
+        "成因③ 接口面留白 ⇒ 零 `.i.*`（零 pub 项的生成物会触发 `unused_imports`）"
+    );
+    assert!(
+        files
+            .iter()
+            .any(|file| file.path == paths::index_path(temp.root()) && file.content.contains(fqn)),
+        "成因③ 仍产出 `INDEX.toml` 该元素条目（缺的是 `.i.*`，不是索引行）"
+    );
+
+    // ④ 目录型根未声明 `entry` 且四候选全不落盘
+    let temp = TempDir::new("zero-output-dir-root");
+    let fqn = "App.Backend.GeneratedBindings";
+    temp.write_model(&format!(
+        "[element.\"{fqn}\"]\nkind = \"module\"\ngate = \"warn\"\napi = \"none\"\npath = [\"crates/core/generated/\"]\n"
+    ));
+    let elements = [element(fqn, &["crates/core/generated/"])];
+    let snapshot = load_contracts(temp.root(), &elements).expect("装载应成功");
+    let files = render_all(temp.root(), &snapshot).expect("渲染应成功");
+    assert!(
+        generated_rel(temp.root(), &files).is_empty(),
+        "成因④ 目录型根零落盘 ⇒ 零 `.i.*`（不造语言 / 位置启发式）"
+    );
+
+    // ⑤ 入口形态非法（`Malformed`）
+    let temp = TempDir::new("zero-output-malformed");
+    let fqn = "App.Core.Malformed";
+    temp.write_model(&format!(
+        "[element.\"{fqn}\"]\nkind = \"module\"\ngate = \"warn\"\napi = \"declared\"\nentry = \"/abs/x.rs\"\npath = [\"crates/core/widget/\"]\n"
+    ));
+    temp.write_pair(fqn);
+    let elements = [element(fqn, &["crates/core/widget/"])];
+    let snapshot = load_contracts(temp.root(), &elements).expect("装载应成功");
+    let files = render_all(temp.root(), &snapshot).expect("渲染应成功");
+    assert!(
+        generated_rel(temp.root(), &files).is_empty(),
+        "成因⑤ 入口形态非法 ⇒ 零 `.i.*`"
+    );
+
+    // 非成因（异常面）：已声明 `entry` 的新模块产出 `.i.rs`
+    let temp = TempDir::new("zero-output-declared-trusted");
+    let fqn = "App.Core.Widget";
+    trust_model(&temp, fqn, "crates/core/widget/src/lib.rs");
+    let elements = [element(fqn, &["crates/core/widget/"])];
+    let snapshot = load_contracts(temp.root(), &elements).expect("装载应成功");
+    let files = render_all(temp.root(), &snapshot).expect("渲染应成功");
+    assert_eq!(
+        generated_rel(temp.root(), &files),
+        vec!["crates/core/widget/src/lib.i.rs".to_owned()],
+        "声明即信任不在五成因内（A 的回退挡在这里）"
+    );
 }

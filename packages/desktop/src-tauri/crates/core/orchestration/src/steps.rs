@@ -10,9 +10,9 @@ use workflow::state::{
 use workflow::write::{phase_table, SessionAnchors};
 
 use crate::port::{
-    ArchiCheckMode, ArchiCheckRunner, ArchiveVcsPort, BoxToolFuture, MutationRunner,
-    StaticCheckRunner, TestExecutionRunner, ToolCommand, ToolStepOutput, ToolStepPort,
-    ToolStepRequest,
+    ArchiCheckMode, ArchiCheckRunner, ArchiveVcsPort, ArtifactGenerateRunner, BoxToolFuture,
+    MutationRunner, StaticCheckRunner, TestExecutionRunner, ToolCommand, ToolStepOutput,
+    ToolStepPort, ToolStepRequest,
 };
 use crate::state::ArchivePreflight;
 
@@ -28,6 +28,9 @@ pub struct LocalToolSteps {
     mutation: Arc<dyn MutationRunner>,
     /// 架构漂移门禁缝（`archi-runtime` 实现；变更集经本消费点 vcs 缝取数注入）
     archi: Arc<dyn ArchiCheckRunner>,
+    /// 契约生成缝（`archi-runtime` 实现；`Option` 让「装配缺席」可表达、可断言——
+    /// MUST NOT 用「永远 `Err` 的空实现」把装配缺失伪装成运行时失败）
+    generate: Option<Arc<dyn ArtifactGenerateRunner>>,
     /// 归档 git 步执行缝（Preflight 的 vcs 探测同走本缝；进程 spawn 驻
     /// `crates/infra/vcs`）
     vcs: Arc<dyn ArchiveVcsPort>,
@@ -37,7 +40,7 @@ pub struct LocalToolSteps {
 
 impl LocalToolSteps {
     /// 组合根装配（run 作用域一次：锚点随 run 铸新、runner / vcs 随进程复用）。
-    /// 形参为组合根装配契约（四检查缝 + vcs + store + run_id），拆结构体只增间接。
+    /// 形参为组合根装配契约（四检查缝 + 生成缝 + vcs + store + run_id），拆结构体只增间接。
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         anchors: Arc<SessionAnchors>,
@@ -45,6 +48,7 @@ impl LocalToolSteps {
         test_execution: Arc<dyn TestExecutionRunner>,
         mutation: Arc<dyn MutationRunner>,
         archi: Arc<dyn ArchiCheckRunner>,
+        generate: Option<Arc<dyn ArtifactGenerateRunner>>,
         vcs: Arc<dyn ArchiveVcsPort>,
         store: Arc<dyn ChangeStateStore>,
         run_id: String,
@@ -55,6 +59,7 @@ impl LocalToolSteps {
             test_execution,
             mutation,
             archi,
+            generate,
             vcs,
             store,
             run_id,
@@ -69,6 +74,7 @@ impl ToolStepPort for LocalToolSteps {
         let test_execution = Arc::clone(&self.test_execution);
         let mutation = Arc::clone(&self.mutation);
         let archi = Arc::clone(&self.archi);
+        let generate = self.generate.clone();
         let vcs = Arc::clone(&self.vcs);
         let store = Arc::clone(&self.store);
         let run_id = self.run_id.clone();
@@ -79,6 +85,7 @@ impl ToolStepPort for LocalToolSteps {
                 test_execution,
                 mutation,
                 archi,
+                generate,
                 vcs,
                 store,
                 run_id,
@@ -89,7 +96,7 @@ impl ToolStepPort for LocalToolSteps {
     }
 }
 
-/// 执行一次工具步骤（四检查缝 + vcs + store 的组合根入参面——参数数随
+/// 执行一次工具步骤（四检查缝 + 生成缝 + vcs + store 的组合根入参面——参数数随
 /// archi 缝扩至 9，沿 `walk_run` 先例显式 allow）
 #[allow(clippy::too_many_arguments)]
 async fn execute(
@@ -98,6 +105,7 @@ async fn execute(
     test_execution: Arc<dyn TestExecutionRunner>,
     mutation: Arc<dyn MutationRunner>,
     archi: Arc<dyn ArchiCheckRunner>,
+    generate: Option<Arc<dyn ArtifactGenerateRunner>>,
     vcs: Arc<dyn ArchiveVcsPort>,
     store: Arc<dyn ChangeStateStore>,
     run_id: String,
@@ -323,6 +331,17 @@ async fn execute(
             let layout = resolve(Path::new(&step.root));
             let outcome = workflow::write::archive(&layout, store.as_ref(), &change_id)?;
             Ok(ToolStepOutput::ArchiveSeal(outcome))
+        }
+        // 契约生成步：不落审计行（生成步是执行图节点，非相位机步骤；`change_id`
+        // 只作同形寻址锚，本臂不读 store）。写盘与渲染单点都在 runner 侧，本臂零判定。
+        ToolCommand::ApiGenerate { .. } => {
+            let Some(generate) = generate else {
+                return Err(
+                    "契约生成 runner 未装配（组合根缺 `ArtifactGenerateRunner`）——拒绝静默成功"
+                        .to_owned(),
+                );
+            };
+            generate.run(&step.root, cancel).await
         }
     }
 }

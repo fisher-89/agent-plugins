@@ -31,6 +31,10 @@ pub struct DecisionInput {
     pub phase: String,
     /// 失败 attempt 号
     pub attempt: u32,
+    /// change **目录名**（`openspec/changes/<change>/` 的 `<change>`；取值链单处 =
+    /// `build_decision_input` 取 `ChangeDetail.name`）。**MUST NOT 用 `change_id`**——
+    /// 那是 UUID 形态的身份锚，拼出的路径不存在。用途只补路径、不预抽内容。
+    pub change: String,
     /// fail checklist（fail 项 + evidence）
     pub fail_checklist: Vec<ChecklistItem>,
     /// 失败条目 `report` 原文（升格落账写入的完整明细，有界 ≤

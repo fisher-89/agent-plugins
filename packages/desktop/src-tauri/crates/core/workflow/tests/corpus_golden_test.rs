@@ -943,14 +943,26 @@ fn build_run_history(tag: &str) -> Corpus {
         RunStatus::Completed,
         "All phases have passed evaluation. Ready for archiving.",
         t(29),
-        &[step(
-            "dev-design",
-            2,
-            ChangeStepKind::Executor,
-            ChangeStepStatus::Passed,
-            Some("ses-dd-exec-a2"),
-            None,
-        )],
+        &[
+            step(
+                "dev-design",
+                2,
+                ChangeStepKind::Executor,
+                ChangeStepStatus::Passed,
+                Some("ses-dd-exec-a2"),
+                None,
+            ),
+            // api_generate 契约生成步样本（dev-design 相位、工具步零会话、token
+            // 四字段皆 None；全词汇二十三值在案）
+            step(
+                "dev-design",
+                2,
+                ChangeStepKind::ApiGenerate,
+                ChangeStepStatus::Passed,
+                None,
+                Some("生成物：写入 2 份 / 未变 0 份"),
+            ),
+        ],
         &[],
     );
     // run-3：步级时间与 token 两态样本（desktop-step-running-snapshot D11，
@@ -2171,7 +2183,7 @@ fn corpusworktree建档语料_golden对拍() {
 }
 
 /// run 运行史全史语料：四次 run 全史 → detail `runs` / `nodes` / `edges` 投影
-/// golden（全史不截、emit 序稳定、二十二值词汇零过滤、四 kind 边齐备、稳定实例
+/// golden（全史不截、emit 序稳定、二十三值词汇零过滤、四 kind 边齐备、稳定实例
 /// 键、时间戳 ISO 出线——AC-11 / AC-12 矩阵）；全词汇在案断言 + **双口径**断言
 ///（真实相位形态样本 vs 存量解码形态样本并列、互不替换）+ feedback 边与实例号
 /// 递增在场断言。
@@ -2180,15 +2192,16 @@ fn corpusrun全史语料_golden对拍() {
     let corpus = build_run_history("run-history-golden");
     let projection = project_detail(&corpus, "id-run-history");
 
-    // 全词汇断言：runs[].nodes[].step 非归档十九词在案（零过滤——flow 面步骤与三
-    // 门同整包落库；mutation_test 拆步新词在案，AC-1 / AC-2；归档 9 步词样本由
-    // corpus-archive-prefix golden 承载）
-    const FULL_WORDS: [&str; 12] = [
+    // 全词汇断言：runs[].nodes[].step 非归档词在案（零过滤——flow 面步骤与三
+    // 门同整包落库；mutation_test / api_generate 新步词在案，AC-1 / AC-2；归档 9
+    // 步词样本由 corpus-archive-prefix golden 承载）
+    const FULL_WORDS: [&str; 13] = [
         "executor",
         "evaluator",
         "decision",
         "static_check",
         "archi_check",
+        "api_generate",
         "test_execution",
         "mutation_test",
         "phase_start",
@@ -2211,7 +2224,7 @@ fn corpusrun全史语料_golden对拍() {
             let word = node["step"].as_str().expect("step 出线词");
             assert!(
                 FULL_WORDS.contains(&word),
-                "落库步词汇 {word} 越二十二值封闭集"
+                "落库步词汇 {word} 越二十三值封闭集"
             );
             if !seen_words.contains(&word) {
                 seen_words.push(word);
@@ -2220,8 +2233,8 @@ fn corpusrun全史语料_golden对拍() {
         }
     }
     assert_eq!(
-        nodes_seen, 20,
-        "run-1 八条（真实相位形态：无 phase_start / phase_log / 三门）+ run-2 一条 + run-3 三条（两态样本）+ run-4 八条（存量解码形态五词样本），实际: {nodes_seen}"
+        nodes_seen, 21,
+        "run-1 八条（真实相位形态：无 phase_start / phase_log / 三门）+ run-2 两条（executor + api_generate）+ run-3 三条（两态样本）+ run-4 八条（存量解码形态五词样本），实际: {nodes_seen}"
     );
     for word in FULL_WORDS {
         assert!(seen_words.contains(&word), "词汇 {word} 应在案（零过滤）");

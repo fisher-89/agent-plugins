@@ -429,6 +429,7 @@ fn decision_input_fail_report字段面() {
     let base = DecisionInput {
         phase: "implement".to_owned(),
         attempt: 2,
+        change: "demo-change".to_owned(),
         fail_checklist: Vec::new(),
         fail_report: String::new(),
         allowed: vec![allowed_phase("proposal")],
@@ -517,6 +518,7 @@ fn input_with_window(backtrack_window: Vec<BacktrackWindowEntry>) -> DecisionInp
     DecisionInput {
         phase: "implement".to_owned(),
         attempt: 2,
+        change: "demo-change".to_owned(),
         fail_checklist: Vec::new(),
         fail_report: "失败明细".to_owned(),
         allowed: vec![allowed_phase("proposal")],
@@ -658,6 +660,7 @@ fn decision_input_空集与非空集可辨且零语义耦合() {
     let DecisionInput {
         phase: _,
         attempt: _,
+        change: _,
         fail_checklist: _,
         fail_report: _,
         allowed: _,
@@ -776,4 +779,129 @@ fn 退役面零残留且白名单门逐字不动() {
     ] {
         assert!(own.contains(wording), "既有拒绝文案逐字在场: {wording}");
     }
+}
+
+// ---------------------------------------------------------------------------
+// `DecisionInput.change`（AC-10）：新增字段的字段面 / 等值面 / 取值边界 / 既有构造点
+// ---------------------------------------------------------------------------
+
+/// 正向（AC-10）：字段在场、类型 `String`；change **目录名**形态（`archi-contract-in-
+/// change-flow`）可构造，spread 构造自动随动。
+#[test]
+fn decision_input_change字段面与目录名形态() {
+    let change_name = "archi-contract-in-change-flow";
+    let input = DecisionInput {
+        change: change_name.to_owned(),
+        ..input_with_window(Vec::new())
+    };
+    let kept: &str = &input.change;
+    assert_eq!(kept, change_name, "字段为 `String` 且原样承接目录名");
+
+    // spread 构造自动随动：既有站点只补该字段即编译通过，其余面继承
+    let spread = DecisionInput {
+        attempt: 0,
+        ..input.clone()
+    };
+    assert_eq!(spread.change, change_name, "spread 构造保留 change");
+    assert_eq!(spread.fail_report, input.fail_report, "其余面继承不变");
+}
+
+/// 异常（AC-10）：仅 `change` 不同的两个 `DecisionInput` 不相等（`PartialEq` 覆盖新
+/// 字段，不能漏比较）；缺字段构造即编译失败（无「默认空」后门）。
+#[test]
+fn decision_input_change参与等值比较() {
+    let base = input_with_window(Vec::new());
+    let other_change = DecisionInput {
+        change: "another-change".to_owned(),
+        ..base.clone()
+    };
+    assert_eq!(base, base.clone(), "自反");
+    assert_ne!(
+        base, other_change,
+        "仅 change 不同即不等（字段参与 PartialEq）"
+    );
+    assert_ne!(
+        other_change,
+        DecisionInput {
+            change: "third-change".to_owned(),
+            ..base.clone()
+        },
+        "两个不同 change 值互不相等"
+    );
+
+    // 字段面无缺省后门：解构必须列全（漏字段即编译失败）——此处以显式解构固定字段面
+    let DecisionInput {
+        phase: _,
+        attempt: _,
+        change: _,
+        fail_checklist: _,
+        fail_report: _,
+        allowed: _,
+        candidates: _,
+        backtrack_window: _,
+    } = base;
+}
+
+/// 边界（AC-10）：空串 / 超长（>1000 字符）/ 含 `\n` `\0` / emoji / `../` ⇒ 原样保真
+/// （字段不校验、不清洗；「目录名非 UUID」由填充点与 prompt 用例兜）。
+#[test]
+fn decision_input_change取值原样保真() {
+    let long = "集".repeat(1200);
+    let cases = [
+        "",
+        long.as_str(),
+        "a\nb",
+        "a\0b",
+        "🙂-change",
+        "../../etc/passwd",
+    ];
+    for change in cases {
+        let input = DecisionInput {
+            change: change.to_owned(),
+            ..input_with_window(Vec::new())
+        };
+        assert_eq!(input.change, change, "change {change:?} 原样保真（零清洗）");
+        assert_eq!(
+            input.change.chars().count(),
+            change.chars().count(),
+            "change {change:?} 零截断"
+        );
+    }
+}
+
+/// 正向（AC-10 既有构造点）：`input_with_window` / spread 两处构造点补 `change` 后既有
+/// 断言零变化；`change` 不参与路由判据（`validate_decision` / `ensure_backtrack_allowed`
+/// 的裁决与字段值无关）。
+#[test]
+fn decision_input_change不影响既有判据() {
+    let filled = input_with_window(vec![window_entry("test-gen", 5, "dev-design", 2, "R")]);
+    assert_eq!(filled.change, "demo-change", "夹具构造点补 change");
+    assert_eq!(filled.phase, "implement", "既有字段逐字不变");
+    assert_eq!(filled.attempt, 2, "既有字段逐字不变");
+    assert_eq!(filled.backtrack_window.len(), 1, "窗口面逐字不变");
+
+    let overwritten = DecisionInput {
+        change: String::new(),
+        ..filled.clone()
+    };
+    assert_eq!(
+        overwritten.backtrack_window, filled.backtrack_window,
+        "change 覆写不扰动窗口面"
+    );
+
+    // `change` 不入路由判据：同一 action 在两种 change 值下裁决一致
+    let action = validate_decision(&serde_json::json!({
+        "action": "backtrack",
+        "to": "proposal",
+        "reason": "任意",
+    }))
+    .expect("合法 backtrack");
+    assert!(
+        ensure_backtrack_allowed(&action, &filled.phase, &filled.allowed).is_ok(),
+        "白名单裁决不受 change 影响（change 只补路径）"
+    );
+    assert!(
+        ensure_backtrack_allowed(&action, &overwritten.phase, &overwritten.allowed).is_ok(),
+        "空 change 下裁决同样一致"
+    );
 }

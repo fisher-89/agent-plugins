@@ -1661,6 +1661,7 @@ async fn 组合根链路_localtoolsteps_vcs假件_processmutation假spawn() {
         Arc::new(UnusedSeamRunner),
         Arc::new(ProcessMutation::new()),
         Arc::new(UnusedArchiSeam),
+        None,
         Arc::clone(&vcs) as Arc<dyn ArchiveVcsPort>,
         Arc::clone(&store) as Arc<dyn ChangeStateStore>,
         "run-combo-0001".to_owned(),

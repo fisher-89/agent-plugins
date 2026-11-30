@@ -270,7 +270,9 @@ fn archi_matrix(phase: &str, role: &str) -> Option<Vec<&'static str>> {
             mount::ARCHI_API_TOOL,
             mount::ARCHI_DRIFT_TOOL,
         ]),
-        ("code-review", "evaluator") => Some(vec![mount::ARCHI_MODULE_TOOL]),
+        // code-review 的 evaluator 另取 `archi_api`（契约一致性判据 C11 要 `check` 的
+        // findings / artifact 读数）；只读档，不参与写权对拍
+        ("code-review", "evaluator") => Some(vec![mount::ARCHI_MODULE_TOOL, mount::ARCHI_API_TOOL]),
         ("acceptance", "evaluator") => Some(vec![mount::ARCHI_MODULE_TOOL]),
         _ => None,
     }

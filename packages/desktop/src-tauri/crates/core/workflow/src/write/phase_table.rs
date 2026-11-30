@@ -161,6 +161,15 @@ static DEV_DESIGN_STEPS: &[StepDefinition] = &[
         node: StepNode::Executor,
         on_fail: None,
     },
+    // 契约生成（确定性步）：契约冻结后机械生成一轮，evaluator 因此看到新鲜生成物、
+    // implement 开相时生成物已就位（它无写权）。失败 = 契约过不了写闸或 IO 失败，
+    // 正是本相位该修的东西 ⇒ 定向反馈边，上限与 implement 的 archi-check 同源同预算
+    StepDefinition {
+        node: StepNode::ApiGenerate,
+        on_fail: Some(OnFail::FeedbackLoop {
+            limit: ARCHI_FEEDBACK_LIMIT,
+        }),
+    },
     StepDefinition {
         node: StepNode::Evaluator,
         on_fail: None,

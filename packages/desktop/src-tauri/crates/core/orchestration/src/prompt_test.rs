@@ -94,6 +94,7 @@ fn base_input() -> DecisionInput {
     DecisionInput {
         phase: "test-gen".to_owned(),
         attempt: 3,
+        change: "demo-change".to_owned(),
         fail_checklist: vec![ChecklistItem {
             item: "覆盖 test-design 全行".to_owned(),
             pass: false,
@@ -500,6 +501,7 @@ fn prompt确定性_同输入重复组装逐字节一致() {
     let input = DecisionInput {
         phase: "implement".to_owned(),
         attempt: 2,
+        change: "demo-change".to_owned(),
         fail_checklist: vec![ChecklistItem {
             item: "项".to_owned(),
             pass: false,
@@ -936,13 +938,15 @@ fn decision_prompt窗口段空集整段省略() {
         "空集零窗口段标题: {prompt}"
     );
     assert!(!prompt.contains("<backtrack"), "空集零定界块残留: {prompt}");
-    // 段序不因空集破坏：开头句紧跟「失败相位报告」
+    // 段序不因空集破坏：开头句与「失败相位报告」之间恰为「变更目录」一行 +
+    // 空集窗口段（零残留块；窗口段仍是最前的**段**）
     let opening = prompt.find("需要你做出路由决策").expect("开头句在场");
     let report_at = prompt.find("## 失败相位报告").expect("报告段在场");
     assert_eq!(
         &prompt[opening..report_at],
-        "需要你做出路由决策。\n\n",
-        "空集时开头句与报告段之间恰为原有分隔（窗口段零残留）"
+        "需要你做出路由决策。\n\
+变更目录：`openspec/changes/demo-change/`（提案与变更范围见其 `proposal.md`）。\n\n",
+        "空集时开头句与报告段之间只有变更目录一行（窗口段零残留）"
     );
 }
 
@@ -1466,4 +1470,239 @@ fn prompt_rs零decision_answer_prompt且两个既有函数在位() {
     for kept in ["fn decision_prompt", "fn evaluator_protocol"] {
         assert!(own.contains(kept), "既有函数 {kept} 仍在位");
     }
+}
+
+// ---------------------------------------------------------------------------
+// AC-10：决策 prompt 的「变更目录」一行 + 「覆盖率不足的归因框架」段
+// ---------------------------------------------------------------------------
+
+/// 含指定 change 名的决策输入（其余面取 `base_input()`）。
+fn input_with_change(change: &str) -> DecisionInput {
+    DecisionInput {
+        change: change.to_owned(),
+        ..base_input()
+    }
+}
+
+/// 正向（AC-10）：`change` 为目录名 ⇒ prompt 含 `openspec/changes/<change>/` 与
+/// `proposal.md` 指路；位置在开头句之后、窗口段之前（窗口仍是最前的**段**）。
+#[test]
+fn decision_prompt变更目录行正向() {
+    let change = "archi-contract-in-change-flow";
+    let prompt = decision_prompt(&DecisionInput {
+        change: change.to_owned(),
+        backtrack_window: vec![window_entry(0, "设计返工")],
+        ..base_input()
+    });
+    let dir_line = format!("变更目录：`openspec/changes/{change}/`");
+    assert!(prompt.contains(&dir_line), "变更目录行逐字在案：{prompt}");
+    assert!(
+        prompt.contains("（提案与变更范围见其 `proposal.md`）"),
+        "变更目录行给出 `proposal.md` 指路：{prompt}"
+    );
+    assert_eq!(
+        block_count(&prompt, "变更目录："),
+        1,
+        "变更目录行恰一处（不是段，不被重复渲染）"
+    );
+
+    let opening = prompt.find("需要你做出路由决策").expect("开头句在场");
+    let dir_at = prompt.find(&dir_line).expect("变更目录行在场");
+    let window_at = prompt.find("## 回溯重做窗口").expect("窗口段在场");
+    assert!(
+        opening < dir_at && dir_at < window_at,
+        "位置：开头句 → 变更目录行 → 窗口段（{opening} / {dir_at} / {window_at}）"
+    );
+}
+
+/// 异常（AC-10）：`change` 空串 ⇒ 渲染 `openspec/changes//`（原值插入、零兜底推断、零
+/// panic）；UUID 形态值不被特判（不做「像 id 就换名」的猜测）。
+#[test]
+fn decision_prompt变更目录行空串与uuid形态不特判() {
+    let empty = decision_prompt(&input_with_change(""));
+    assert!(
+        empty.contains("变更目录：`openspec/changes//`"),
+        "空 change 原值插入（零兜底推断）：{empty}"
+    );
+
+    let uuid_like = "5c7a2e91-4b38-4d6f-a052-9e1c8b3d7f24";
+    let prompt = decision_prompt(&input_with_change(uuid_like));
+    assert!(
+        prompt.contains(&format!("openspec/changes/{uuid_like}/")),
+        "UUID 形态值原样插入（不做「像 id 就换名」的猜测）：{prompt}"
+    );
+    assert_eq!(
+        block_count(&prompt, "openspec/changes/"),
+        1,
+        "只有一个目录路径（零第二份推断路径）"
+    );
+}
+
+/// 边界（AC-10）：`change` 含 `\n` / emoji / `../` / 空格 / 超长 ⇒ 原样插值零清洗；
+/// 窗口段仍紧随变更目录行（既有位置断言零改动）。
+#[test]
+fn decision_prompt变更目录行取值原样插值() {
+    let long = "c".repeat(1200);
+    for change in [
+        "a\nb",
+        "🙂-change",
+        "../escape",
+        "with space",
+        long.as_str(),
+    ] {
+        let prompt = decision_prompt(&DecisionInput {
+            change: change.to_owned(),
+            backtrack_window: vec![window_entry(0, "R")],
+            ..base_input()
+        });
+        assert!(
+            prompt.contains(&format!("openspec/changes/{change}/")),
+            "change {change:?} 原样插值（零清洗、零转义）"
+        );
+        let dir_at = prompt
+            .find(&format!("openspec/changes/{change}/"))
+            .expect("目录行在场");
+        let window_at = prompt.find("## 回溯重做窗口").expect("窗口段在场");
+        assert!(
+            dir_at < window_at,
+            "change {change:?}：窗口段仍在变更目录行之后"
+        );
+    }
+}
+
+/// 正向（AC-10）：`phase == "test-execution"` ⇒ 段题 `## 覆盖率不足的归因框架` 恰一处，
+/// 含 ①`test-design` / ②`dev-design` / ③`dev-design` 三行与 ③ 的止损（范围外 ⇒ `stop`
+/// 且 reason 写清根因 / 影响面 / 建议）。
+#[test]
+fn decision_prompt归因段仅test_execution且三行俱在() {
+    let prompt = decision_prompt(&DecisionInput {
+        phase: "test-execution".to_owned(),
+        ..base_input()
+    });
+    assert_eq!(
+        block_count(&prompt, "## 覆盖率不足的归因框架"),
+        1,
+        "归因段恰一处：{prompt}"
+    );
+    for needle in [
+        "① **用例设计遗漏**",
+        "回溯 `test-design`",
+        "② **文档落后于代码**",
+        "③ **模块间依赖 / 接口设计不合理**",
+        "回溯 **`dev-design`**",
+        "`stop`，`reason` 写清根因 / 影响面 / 建议",
+        "`ask_user_question`",
+    ] {
+        assert!(prompt.contains(needle), "归因段缺 {needle}：{prompt}");
+    }
+    assert!(
+        prompt.contains("MUST NOT 擅自动范围外的代码"),
+        "③ 的止损纪律在案：{prompt}"
+    );
+}
+
+/// 异常（AC-10）：`phase` 取其它值（`implement` / `dev-design` / `code-review` /
+/// `test-gen` / 空串）⇒ 零该段、零残留标题；归因段关键词零泄漏。
+#[test]
+fn decision_prompt归因段其它相位零注入() {
+    for phase in [
+        "implement",
+        "dev-design",
+        "code-review",
+        "test-gen",
+        "",
+        "test-execution ",
+    ] {
+        let prompt = decision_prompt(&DecisionInput {
+            phase: phase.to_owned(),
+            ..base_input()
+        });
+        assert_eq!(
+            block_count(&prompt, "覆盖率不足的归因框架"),
+            0,
+            "phase {phase:?} 零归因段标题：{prompt}"
+        );
+        for leak in ["用例设计遗漏", "文档落后于代码", "擅自动范围外的代码"] {
+            assert!(
+                !prompt.contains(leak),
+                "phase {phase:?} 归因段关键词零泄漏（{leak}）：{prompt}"
+            );
+        }
+    }
+}
+
+/// 边界（AC-10 段序）：失败相位报告 < 失败清单 < 归因段 < 可回溯白名单；段块数恰 1；
+/// 既有段（窗口 / 失败清单 / 失败相位报告 / 候选 / 报告文件）内容逐字不变。
+#[test]
+fn decision_prompt归因段段序与既有段零扰动() {
+    let prompt = decision_prompt(&DecisionInput {
+        phase: "test-execution".to_owned(),
+        backtrack_window: vec![window_entry(0, "设计返工")],
+        ..base_input()
+    });
+    let window_at = prompt.find("## 回溯重做窗口").expect("窗口段在案");
+    let report_at = prompt.find("## 失败相位报告").expect("报告段在案");
+    let checklist_at = prompt.find("## 失败清单").expect("失败清单段在案");
+    let attribution_at = prompt.find("## 覆盖率不足的归因框架").expect("归因段在案");
+    let allowed_at = prompt.find("## 可回溯白名单").expect("白名单段在案");
+    let candidates_at = prompt
+        .find("## 候选相位最近一次评估报告")
+        .expect("候选段在案");
+    let report_file_at = prompt.find("## 报告文件").expect("报告文件段在案");
+    assert!(
+        window_at < report_at
+            && report_at < checklist_at
+            && checklist_at < attribution_at
+            && attribution_at < allowed_at
+            && allowed_at < candidates_at
+            && candidates_at < report_file_at,
+        "段序：窗口 → 报告 → 清单 → 归因 → 白名单 → 候选 → 报告文件（{window_at} / {report_at} / {checklist_at} / {attribution_at} / {allowed_at} / {candidates_at} / {report_file_at}）"
+    );
+
+    // 既有段内容逐字不变（取 base_input 的确定性渲染做对照；归因段只插在清单之后）
+    let baseline = decision_prompt(&base_input());
+    let slice = |text: &str, from: &str, to: &str| -> String {
+        let start = text.find(from).expect("段首在案");
+        let end = text.find(to).expect("段尾在案");
+        text[start..end].to_owned()
+    };
+    for (from, to) in [
+        ("## 失败相位报告", "## 失败清单"),
+        ("## 可回溯白名单", "## 候选相位最近一次评估报告"),
+        ("## 候选相位最近一次评估报告", "## 报告文件"),
+        ("## 报告文件", "## 决策协议"),
+    ] {
+        assert_eq!(
+            slice(&prompt, from, to),
+            slice(&baseline, from, to),
+            "既有段「{from}」内容逐字不变（归因段只插在清单之后）"
+        );
+    }
+    // 失败清单条目（段尾被归因段顶替，故单独比对条目文本）
+    for needle in ["覆盖 test-design 全行", "缺失废弃行承接"] {
+        assert!(
+            prompt.contains(needle) && baseline.contains(needle),
+            "失败清单条目「{needle}」逐字在案"
+        );
+    }
+}
+
+/// 异常（其余 prompt 零扰动）：零 Tera / 零外部模板——`prompt.rs` 内 `tera` 零命中，
+/// 动态面只剩 `format!` 插值位。
+#[test]
+fn decision_prompt零tera源码自证() {
+    let source = include_str!("prompt.rs");
+    assert!(
+        !source.to_lowercase().contains("tera"),
+        "MUST NOT 引入 Tera / 外部模板（动态面只有 `format!` 插值）"
+    );
+    assert!(
+        source.contains("fn coverage_attribution_section("),
+        "归因段经单点函数产出（零第二份文案）"
+    );
+    assert_eq!(
+        source.matches("## 覆盖率不足的归因框架").count(),
+        1,
+        "归因段文案单点（恰一处字面量）"
+    );
 }

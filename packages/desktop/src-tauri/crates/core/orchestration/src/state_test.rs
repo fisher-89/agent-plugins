@@ -1,6 +1,6 @@
 //! `state.rs`（run 状态与步状态类型）的单元测试（test-design「state.rs ->
 //! state_test.rs」节）：RunUpdate 五变体 `ipc` 信封线格式、SessionEvent /
-//! Finished 载荷、ChangeRunStatus 终态矩阵、ChangeStepKind 二十二值词汇（cleanup
+//! Finished 载荷、ChangeRunStatus 终态矩阵、ChangeStepKind 二十三值词汇（cleanup
 //! 归 Git 组——camel 与 snake 同形词面；clean 基线恢复步新臂——camel 与 snake
 //! 同形；archi_check 门禁步尾部追加）、ArchivePreflight 八字段停等载荷、
 //! ConfirmWait 双态（archive 随行）、ChangeStepState 步状态行、
@@ -230,7 +230,7 @@ fn 终态判别矩阵is_terminal互补() {
 }
 
 // ---------------------------------------------------------------------------
-// ChangeStepKind 二十二值词汇（四类可辨，含归档 9 步词、拆步新词 mutationTest、
+// ChangeStepKind 二十三值词汇（四类可辨，含归档 9 步词、拆步新词 mutationTest、
 // initialize 基线恢复步 clean 与尾部追加的 archi_check 门禁步）
 // ---------------------------------------------------------------------------
 
@@ -314,7 +314,7 @@ fn change_step_kind归档九步词camelcase与snake同源() {
     }
 }
 
-/// 非法词反序列化拒绝（异常）：二十二值封闭集之外的词形（snake 词 / kebab 词 /
+/// 非法词反序列化拒绝（异常）：二十三值封闭集之外的词形（snake 词 / kebab 词 /
 /// 近似词 / 空串 / 超长串 / 含换行与 emoji 的词）一律 `Err`（AC-2 线面契约守卫
 /// ——camelCase 封闭集不吞词；cleanup 扩词不松动防线：clean-up / cleanUp 等
 /// 近似词仍拒；clean 扩词同不松动——clear / clean step / 大写 Clean 仍拒，
@@ -353,7 +353,7 @@ fn change_step_kind非法词反序列化拒绝() {
 }
 
 #[test]
-fn change_step_kind二十二值词汇线格式逐字且四类可辨() {
+fn change_step_kind二十三值词汇线格式逐字且四类可辨() {
     let wire = |kind: ChangeStepKind| serde_json::to_value(kind).expect("词汇出线应成功");
 
     // WorkerAgent 五角色（含归档两会话步）
@@ -408,7 +408,7 @@ fn change_step_kind二十二值词汇线格式逐字且四类可辨() {
     );
     assert_eq!(ChangeStepKind::ArchiCheck.as_str(), "archi_check");
 
-    // 四类可辨（二十二值互异）
+    // 四类可辨（二十三值互异）
     let all = [
         ChangeStepKind::Executor,
         ChangeStepKind::Evaluator,
@@ -432,13 +432,20 @@ fn change_step_kind二十二值词汇线格式逐字且四类可辨() {
         ChangeStepKind::Seal,
         ChangeStepKind::Finalize,
         ChangeStepKind::ArchiCheck,
+        ChangeStepKind::ApiGenerate,
     ];
-    assert_eq!(all.len(), 22, "二十二值穷举无遗漏");
+    assert_eq!(all.len(), 23, "二十三值穷举无遗漏");
     assert_eq!(
         all.iter()
             .position(|kind| *kind == ChangeStepKind::ArchiCheck),
         Some(21),
-        "ArchiCheck 位序在末位（尾部追加——既有二十值下标零位移）"
+        "ArchiCheck 位序在既有末位（尾部追加——既有二十一值下标零位移）"
+    );
+    assert_eq!(
+        all.iter()
+            .position(|kind| *kind == ChangeStepKind::ApiGenerate),
+        Some(22),
+        "ApiGenerate 位序在新末位（尾部追加）"
     );
     let mut wires: Vec<String> = all
         .iter()
@@ -448,10 +455,10 @@ fn change_step_kind二十二值词汇线格式逐字且四类可辨() {
     wires.dedup();
     assert_eq!(
         wires.len(),
-        22,
-        "二十二值词汇互异（四类节点可辨，无 camelCase 碰撞）: {wires:?}"
+        23,
+        "二十三值词汇互异（四类节点可辨，无 camelCase 碰撞）: {wires:?}"
     );
-    // 身份串词面（snake_case）同集互异：22 值逐词可比、无重复
+    // 身份串词面（snake_case）同集互异：23 值逐词可比、无重复
     let mut snakes: Vec<&str> = all.iter().map(|kind| kind.as_str()).collect();
     let snake_total = snakes.len();
     snakes.sort_unstable();
@@ -459,7 +466,7 @@ fn change_step_kind二十二值词汇线格式逐字且四类可辨() {
     assert_eq!(
         snakes.len(),
         snake_total,
-        "二十二值身份串词面互异（snake 无重复）: {snakes:?}"
+        "二十三值身份串词面互异（snake 无重复）: {snakes:?}"
     );
     assert!(
         snakes.contains(&"archi_check")
@@ -635,7 +642,7 @@ fn specta_type可达编译期锚定() {
 // ---------------------------------------------------------------------------
 
 /// 正向：TestExecution 出线 `testExecution` camelCase 逐字断言（serde
-/// rename_all camelCase 线格式；二十二值封闭集下专词断言持衡）。
+/// rename_all camelCase 线格式；二十三值封闭集下专词断言持衡）。
 #[test]
 fn change_step_kind专词_testexecution出线逐字() {
     let wire = serde_json::to_value(ChangeStepKind::TestExecution).expect("词汇出线应成功");
@@ -651,11 +658,11 @@ fn change_step_kind专词_testexecution出线逐字() {
     assert_eq!(back, ChangeStepKind::TestExecution, "新变体双向派生可用");
 }
 
-/// 边界：二十二值词汇互异（camelCase 判别值集合无碰撞——四类节点可辨不变量
+/// 边界：二十三值词汇互异（camelCase 判别值集合无碰撞——四类节点可辨不变量
 /// 保持：WorkerAgent 五角色 + ToolStep 七步（含 mutationTest 与尾部追加的
 /// archiCheck）+ Git 六步（含 cleanup 与 clean）+ Gate 三门）。
 #[test]
-fn change_step_kind二十二值词汇互异无碰撞() {
+fn change_step_kind二十三值词汇互异无碰撞() {
     let all = [
         ChangeStepKind::Executor,
         ChangeStepKind::Evaluator,
@@ -679,6 +686,7 @@ fn change_step_kind二十二值词汇互异无碰撞() {
         ChangeStepKind::Seal,
         ChangeStepKind::Finalize,
         ChangeStepKind::ArchiCheck,
+        ChangeStepKind::ApiGenerate,
     ];
     let wires: Vec<String> = all
         .iter()
@@ -695,8 +703,8 @@ fn change_step_kind二十二值词汇互异无碰撞() {
     sorted.dedup();
     assert_eq!(
         sorted.len(),
-        22,
-        "二十二值词汇互异（无 camelCase 碰撞），实际: {wires:?}"
+        23,
+        "二十三值词汇互异（无 camelCase 碰撞），实际: {wires:?}"
     );
     assert!(
         wires.contains(&"archiCheck".to_owned()),
@@ -1871,7 +1879,8 @@ fn change_step_kind_archi_check词面与serde同源() {
     assert_eq!(back, kind, "往返恒等");
 }
 
-/// 边界（R-8 尾部追加纪律）：`ArchiCheck` 为枚举末位（既有 0..=20 下标零位移）。
+/// 边界（R-8 尾部追加纪律）：`ArchiCheck` 位于既有末位（0..=20 下标零位移；
+/// `ApiGenerate` 追加在它之后）。
 #[test]
 fn change_step_kind_archi_check为末位() {
     assert_eq!(
@@ -1918,11 +1927,11 @@ fn variant_block<'a>(source: &'a str, variant: &str) -> &'a str {
     &source[start..at + anchor.len()]
 }
 
-/// 变体序固定（异常，AC-6 防回退守卫）：22 值按声明序逐位比对（删变体 / 重排即
+/// 变体序固定（异常，AC-6 防回退守卫）：23 值按声明序逐位比对（删变体 / 重排即
 /// 红）；五词下标与改造前一致；camel 出线词与 snake `as_str()` 双词面各有词。
 #[test]
 fn 词汇冻结_变体序与五词双词面稳定() {
-    const ORDER: [(&str, &str); 22] = [
+    const ORDER: [(&str, &str); 23] = [
         ("Executor", "executor"),
         ("Evaluator", "evaluator"),
         ("Decision", "decision"),
@@ -1945,16 +1954,21 @@ fn 词汇冻结_变体序与五词双词面稳定() {
         ("Seal", "seal"),
         ("Finalize", "finalize"),
         ("ArchiCheck", "archiCheck"),
+        ("ApiGenerate", "apiGenerate"),
     ];
-    assert_eq!(ORDER.len(), 22, "二十二值");
+    assert_eq!(ORDER.len(), 23, "二十三值");
     assert_eq!(ORDER[0].0, "Executor", "首变体恒 Executor");
     assert_eq!(
         ORDER[21].0, "ArchiCheck",
-        "末变体恒 ArchiCheck（尾部追加先例）"
+        "既有 22 词的末位不变（API 生成步之前是 ArchiCheck）"
+    );
+    assert_eq!(
+        ORDER[22].0, "ApiGenerate",
+        "末变体恒 ApiGenerate（尾部追加先例）"
     );
 
     // snake as_str 与 camel 出线双词面各有词（不是只在一侧）
-    const KINDS: [ChangeStepKind; 22] = [
+    const KINDS: [ChangeStepKind; 23] = [
         ChangeStepKind::Executor,
         ChangeStepKind::Evaluator,
         ChangeStepKind::Decision,
@@ -1977,6 +1991,7 @@ fn 词汇冻结_变体序与五词双词面稳定() {
         ChangeStepKind::Seal,
         ChangeStepKind::Finalize,
         ChangeStepKind::ArchiCheck,
+        ChangeStepKind::ApiGenerate,
     ];
     for (index, kind) in KINDS.iter().enumerate() {
         assert_eq!(
@@ -2321,4 +2336,136 @@ fn run_update六变体kind与通知投影同序同值() {
             "通知判别词与 RunUpdate::kind() 逐字同源: {kind}"
         );
     }
+}
+
+// ---------------------------------------------------------------------------
+// `ChangeStepKind::ApiGenerate`（AC-5）：词面 / serde 线词 / 末位 / 旧库行下标
+// ---------------------------------------------------------------------------
+
+/// 正向（AC-5）：`as_str() == "api_generate"`、serde 线词 `"apiGenerate"`、往返恒等；
+/// 变体在**末位**（第 23 位 = 下标 22，`ArchiCheck` 之后）。
+#[test]
+fn change_step_kind_api_generate词面与serde同源() {
+    let kind = crate::state::ChangeStepKind::ApiGenerate;
+    assert_eq!(kind.as_str(), "api_generate", "节点身份串口径 snake_case");
+    let wire = serde_json::to_value(kind).expect("线面应可序列化");
+    assert_eq!(
+        wire,
+        serde_json::json!("apiGenerate"),
+        "serde 线词为 camelCase"
+    );
+    let back: crate::state::ChangeStepKind = serde_json::from_value(wire).expect("反序列化应成功");
+    assert_eq!(back, kind, "往返恒等");
+    assert_eq!(
+        crate::state::ChangeStepKind::ApiGenerate as usize,
+        22,
+        "末位：既有 22 词下标零位移（bincode 下标纪律）"
+    );
+}
+
+/// 异常（AC-5）：非法词逐值拒绝（`"api_generate"` / `"ApiGenerate"` / `"api-generate"` /
+/// 尾随空格 / 空串）；既有 22 词的线词与身份串逐字不变。
+#[test]
+fn change_step_kind_api_generate词汇外形态拒绝() {
+    for raw in [
+        "\"api_generate\"",
+        "\"ApiGenerate\"",
+        "\"api-generate\"",
+        "\"apiGenerate \"",
+        "\"\"",
+    ] {
+        let outcome: Result<crate::state::ChangeStepKind, _> = serde_json::from_str(raw);
+        assert!(
+            outcome.is_err(),
+            "{raw} 不在 camel 封闭词集内必须 Err（线面契约守卫）"
+        );
+    }
+    // 既有 22 词逐字不变（新词不挤占任一旧词面）
+    for (raw, expected) in [
+        ("\"executor\"", crate::state::ChangeStepKind::Executor),
+        ("\"archiCheck\"", crate::state::ChangeStepKind::ArchiCheck),
+        ("\"cleanup\"", crate::state::ChangeStepKind::Cleanup),
+        ("\"clean\"", crate::state::ChangeStepKind::Clean),
+    ] {
+        let decoded: crate::state::ChangeStepKind =
+            serde_json::from_str(raw).expect("旧词应可解码");
+        assert_eq!(decoded, expected, "旧词 {raw} 的解码结果逐字不变");
+    }
+}
+
+/// 边界（AC-5）：旧库行 22 值样本解码后下标逐字不变（bincode 下标纪律：新变体只追加在
+/// 尾部）；全词汇 23 值的身份串互异无碰撞。
+#[test]
+fn change_step_kind旧库行22值下标不变且23值身份串互异() {
+    const LEGACY: [(&str, usize); 22] = [
+        ("executor", 0),
+        ("evaluator", 1),
+        ("decision", 2),
+        ("phaseStart", 3),
+        ("staticCheck", 4),
+        ("testExecution", 5),
+        ("mutationTest", 6),
+        ("clean", 7),
+        ("phaseLog", 8),
+        ("verdictGate", 9),
+        ("retryGate", 10),
+        ("whitelistGate", 11),
+        ("preflight", 12),
+        ("commit", 13),
+        ("rebase", 14),
+        ("resolveConflicts", 15),
+        ("merge", 16),
+        ("specSync", 17),
+        ("cleanup", 18),
+        ("seal", 19),
+        ("finalize", 20),
+        ("archiCheck", 21),
+    ];
+    for (word, index) in LEGACY {
+        let kind: crate::state::ChangeStepKind =
+            serde_json::from_str(&format!("\"{word}\"")).expect("旧库行应可解码");
+        assert_eq!(
+            kind as usize, index,
+            "旧库行 {word} 的下标不变（尾部追加纪律）"
+        );
+    }
+    let new_kind: crate::state::ChangeStepKind =
+        serde_json::from_str("\"apiGenerate\"").expect("新词应可解码");
+    assert_eq!(new_kind as usize, 22, "唯一位于 22 的是新词");
+
+    // 全词汇 23 值的身份串互异（无 snake 碰撞）
+    let mut snakes: Vec<&str> = [
+        crate::state::ChangeStepKind::Executor,
+        crate::state::ChangeStepKind::Evaluator,
+        crate::state::ChangeStepKind::Decision,
+        crate::state::ChangeStepKind::PhaseStart,
+        crate::state::ChangeStepKind::StaticCheck,
+        crate::state::ChangeStepKind::TestExecution,
+        crate::state::ChangeStepKind::MutationTest,
+        crate::state::ChangeStepKind::Clean,
+        crate::state::ChangeStepKind::PhaseLog,
+        crate::state::ChangeStepKind::VerdictGate,
+        crate::state::ChangeStepKind::RetryGate,
+        crate::state::ChangeStepKind::WhitelistGate,
+        crate::state::ChangeStepKind::Preflight,
+        crate::state::ChangeStepKind::Commit,
+        crate::state::ChangeStepKind::Rebase,
+        crate::state::ChangeStepKind::ResolveConflicts,
+        crate::state::ChangeStepKind::Merge,
+        crate::state::ChangeStepKind::SpecSync,
+        crate::state::ChangeStepKind::Cleanup,
+        crate::state::ChangeStepKind::Seal,
+        crate::state::ChangeStepKind::Finalize,
+        crate::state::ChangeStepKind::ArchiCheck,
+        crate::state::ChangeStepKind::ApiGenerate,
+    ]
+    .iter()
+    .map(|kind| kind.as_str())
+    .collect();
+    let total = snakes.len();
+    snakes.sort_unstable();
+    snakes.dedup();
+    assert_eq!(total, 23, "二十三值穷举无遗漏");
+    assert_eq!(snakes.len(), total, "身份串互异无碰撞：{snakes:?}");
+    assert!(snakes.contains(&"api_generate"), "新词在集内");
 }

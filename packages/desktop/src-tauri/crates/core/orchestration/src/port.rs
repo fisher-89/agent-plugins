@@ -138,6 +138,9 @@ pub enum ToolCommand {
     /// 归档双写收口（写面 `archive` 单点复用：目录改名 + db 翻转；请求 root
     /// 恒主 workspace root）
     ArchiveSeal { change_id: String },
+    /// 契约生成步（确定性渲染 + 写盘；`dev-design` 相位在 evaluator 之前机械生成
+    /// 一轮）。`change_id` 只作同形寻址锚——本臂不读 store、不落审计行。
+    ApiGenerate { change_id: String },
 }
 
 /// 输出引用上抛回调：脚本步在 `exec_id` 铸造（且 live 记录文件已创建）后立即触发
@@ -217,6 +220,7 @@ pub enum ToolStepOutput {
     ArchiCheck(ArchiCheckOutcome),
     ArchivePreflight(ArchivePreflight),
     ArchiveSeal(workflow::write::ArchiveOutcome),
+    ApiGenerate(ArtifactGenerateOutcome),
 }
 
 /// 执行面归因（检查结论**之外**的原因；`None` 侧 = 结论本身有效）。
@@ -440,6 +444,25 @@ pub trait ToolStepPort: Send + Sync {
     fn run(&self, step: ToolStepRequest) -> BoxToolFuture;
 }
 
+/// 契约生成步产出载荷（`ToolStepOutput::ApiGenerate`）：**零产出是成功**（四类
+/// 跳过形态都记空 `written` / `unchanged`），内容失败只在 `diagnostics` 非空时表达
+/// （走定向反馈边），执行面归因在 `fault`。
+///
+/// **零 `Serialize`、不出线**：不进 `RunUpdate` / `RunNodeRecord`、不改
+/// `src/types/generated/bindings.ts`（与 [`RunFault`] 同口径）。节点 `detail` 只放
+/// 计数摘要（完整路径清单对读图的人是噪声，回查归 `git status` 与生成物检查）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArtifactGenerateOutcome {
+    /// 本轮实际写入的生成物（repo 相对 POSIX 串）
+    pub written: Vec<String>,
+    /// 字节相同、未重写的目标（幂等面）
+    pub unchanged: Vec<String>,
+    /// 渲染 / 写盘失败诊断行（非空即走反馈边；零产出时为空）
+    pub diagnostics: Vec<String>,
+    /// 执行面归因（`None` = 结论本身有效）
+    pub fault: Option<RunFault>,
+}
+
 /// static-check spawn 缝（infra 实现；W4——static-check 非 agent 会话，独立
 /// port 不并入 [`WorkerAgentPort`]）。产出契约与 [`ToolStepPort`] 同封闭集
 ///（`ToolStepOutput::StaticCheck`）。**磁盘面 port 收 name**（报告目录
@@ -539,6 +562,19 @@ pub trait ArchiCheckRunner: Send + Sync {
         changed: Vec<String>,
         cancel: CancelFlag,
     ) -> BoxToolFuture;
+}
+
+/// 契约生成缝（infra 实现，`crates/infra/archi`）：**独立** trait，MUST NOT 并进
+/// [`ArchiCheckRunner`]——一个 runner 一件事（那是只读判定，这是写盘动作）。
+///
+/// 实现 MUST 委托既有单点（渲染 `archi::api::workspace_render` + 写盘
+/// `api_artifacts::write_artifacts`），MUST NOT 重实现渲染 / 比对 / 写盘、MUST NOT
+/// 出现第二份 `fs::write` 生成物。形参不收 `name`（生成物零报告槽位），但收
+/// `cancel`：`fault = Stopped` 只能由本 runner 产生（walker 无法凭空造它）。
+pub trait ArtifactGenerateRunner: Send + Sync {
+    /// 取消置位 → 产出以 `fault = Some(RunFault::Stopped)` 正常返回（MUST NOT 以
+    /// `Err` 表达取消；`Err` 只留给装配缺席等基础设施失败）。
+    fn run(&self, root: &str, cancel: CancelFlag) -> BoxToolFuture;
 }
 
 /// git diff 变更文件上下文缝（infra 实现；W5——git diff 是进程 spawn，落

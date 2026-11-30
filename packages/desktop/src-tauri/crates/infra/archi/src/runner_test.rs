@@ -10,18 +10,20 @@
 use std::fs;
 use std::future::Future;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::task::{Context, Poll, RawWaker, RawWakerVTable, Waker};
 
 use archi::drift::{ArchiCheckStatus, ArchiDriftMode, ArchiDriftReport};
 use foundation::cancel::CancelFlag;
 use foundation::layout::{change_reports, ReportSlot};
 use orchestration::port::{
-    ArchiCheckMode, ArchiCheckOutcome, ArchiCheckRunner, RunFault, ToolStepOutput,
+    ArchiCheckMode, ArchiCheckOutcome, ArchiCheckRunner, ArtifactGenerateOutcome,
+    ArtifactGenerateRunner, RunFault, ToolStepOutput,
 };
 use orchestration::verdict::MAX_REPORT_CHARS;
 use tempfile::TempDir;
 
-use crate::LocalArchiCheck;
+use crate::{LocalArchiCheck, LocalArtifactGenerate};
 
 // ---------------------------------------------------------------------------
 // 最小执行器（本 crate 零 tokio 依赖，故手写 noop-waker block_on）
@@ -2023,4 +2025,629 @@ fn drift_mode映射单点且零第二套模式判定() {
             "runner 不得按变更集判模式（{forbidden}）"
         );
     }
+}
+
+// ---------------------------------------------------------------------------
+// 契约生成 runner（AC-6）：薄委托 / 幂等 / 零产出 / 失败折叠 / 取消落 Stopped
+//
+// 生成物内容的判据在 `archi` crate 的渲染面（`api::mod_test` 的
+// `render_all声明未落盘与在盘同内容`）；本节只判**委托与折叠**：runner 的产出必须与
+// `archi::workspace_render` 的直调结果逐字相等，且写盘只经
+// `crate::api_artifacts::write_artifacts` 一处。
+// ---------------------------------------------------------------------------
+
+/// 跑一次生成 runner（缺省不取消；`Err` 面原样返回到断言处）。
+fn run_generate(root: &Path, cancel: CancelFlag) -> Result<ArtifactGenerateOutcome, String> {
+    let runner = LocalArtifactGenerate::new();
+    block_on(runner.run(&root.to_string_lossy(), cancel)).map(|output| match output {
+        ToolStepOutput::ApiGenerate(outcome) => outcome,
+        other => panic!("产出类型漂移（期望 ApiGenerate）：{other:?}"),
+    })
+}
+
+/// 最小可渲染工作区（`App` 包 + 单模块 + 在盘入口；`api = declared` 但无接口定义 ⇒
+/// 零 `.i.*`，渲染仍产 `INDEX.toml` 一份——委托面因此有确定的非空产出可对拍）。
+fn renderable_fixture(root: &Path) {
+    write_model(
+        root,
+        "[element.\"App\"]\nkind = \"package\"\ngate = \"off\"\npath = []\n\n\
+[element.\"App.Widget\"]\nkind = \"module\"\ngate = \"warn\"\npath = [\"src/widget/\"]\n",
+    );
+    write(root, "src/widget/src/lib.rs", "pub fn run() {}\n");
+}
+
+/// 有内容的接口定义（1 op `run` + 1 类型 `Widget` + 镜像 `$ref`）：过 `validate_schema`
+/// 九闸，`render_all` 因此为该元素产 `<入口主干>.i.rs`（空留白的接口面会被跳过，零 `.i.*`）。
+fn typed_schema(fqn: &str) -> String {
+    format!(
+        r##"{{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "{fqn}.schema.json",
+  "title": "{fqn}",
+  "$defs": {{ "Widget": {{ "type": "object", "properties": {{}} }} }},
+  "properties": {{
+    "run": {{
+      "x-function": {{
+        "description": "",
+        "owner": "Widget",
+        "params": [{{ "name": "input", "schema": {{ "type": "string" }} }}],
+        "returns": {{ "type": "string" }}
+      }}
+    }},
+    "Widget": {{ "$ref": "#/$defs/Widget" }}
+  }}
+}}
+"##
+    )
+}
+
+/// 落一份**有内容**的接口定义（落点经 `paths::schema_path` 单点派生，口径同 [`write_schema`]）。
+fn write_typed_schema(root: &Path, fqn: &str) {
+    let path = archi::api::paths::schema_path(root, fqn).expect("合法 FQN");
+    let relative = path
+        .strip_prefix(root)
+        .expect("repo 相对路径")
+        .to_string_lossy()
+        .replace('\\', "/");
+    write(root, &relative, &typed_schema(fqn));
+}
+
+/// 可产出 `.i.*` 的最小工作区（`App` 包 + 单模块 + 在盘入口 + 有内容的接口定义 ⇒
+/// `render_all` 产 `src/widget/src/lib.i.rs` 与 `INDEX.toml` 两份）。
+fn generated_fixture(root: &Path) {
+    write_model(
+        root,
+        "[element.\"App\"]\nkind = \"package\"\ngate = \"off\"\npath = []\n\n\
+[element.\"App.Widget\"]\nkind = \"module\"\ngate = \"warn\"\napi = \"declared\"\n\
+path = [\"src/widget/\"]\n",
+    );
+    write(root, "src/widget/src/lib.rs", "pub fn run() {}\n");
+    write_typed_schema(root, "App.Widget");
+}
+
+/// **预声明入口而未落盘**的工作区（生成面正例）：`entry` 显式声明且落在 `path` 内、接口
+/// 定义在盘——`generation_entry` 信任声明 ⇒ `.i.*` 照产（检查面同元素仍 `NotOnDisk`）。
+///
+/// 返回声明的入口串（断言「入口未落盘」的锚）。
+fn declared_entry_fixture(root: &Path) -> &'static str {
+    let entry = "src/widget/src/lib.rs";
+    write_model(
+        root,
+        "[element.\"App\"]\nkind = \"package\"\ngate = \"off\"\npath = []\n\n\
+[element.\"App.Widget\"]\nkind = \"module\"\ngate = \"warn\"\napi = \"declared\"\n\
+entry = \"src/widget/src/lib.rs\"\npath = [\"src/widget/\"]\n",
+    );
+    write_typed_schema(root, "App.Widget");
+    entry
+}
+
+/// 重渲染工作区（200 个元素，各自入口在盘 + 有内容的接口定义）：渲染阶段的耗时足以让并发
+/// 的取消置位落在渲染之后（即「写盘前」那次判据的观测窗口）。
+fn bulk_fixture(root: &Path) {
+    let mut model =
+        String::from("[element.\"App\"]\nkind = \"package\"\ngate = \"off\"\npath = []\n\n");
+    for index in 0..200 {
+        let fqn = format!("App.M{index:03}");
+        model.push_str(&format!(
+            "[element.\"{fqn}\"]\nkind = \"module\"\ngate = \"off\"\napi = \"declared\"\n\
+path = [\"src/m{index:03}/\"]\n\n"
+        ));
+        write(
+            root,
+            &format!("src/m{index:03}/src/lib.rs"),
+            "pub fn run() {}\n",
+        );
+        write_typed_schema(root, &fqn);
+    }
+    write_model(root, &model);
+}
+
+/// `workspace_render` 直调产物 → repo 相对路径清单（runner 产出串的同口径基准）。
+fn expected_written(root: &Path) -> Vec<String> {
+    let mut paths: Vec<String> = archi::workspace_render(root)
+        .expect("最小夹具的渲染应成功")
+        .into_iter()
+        .map(|file| archi::display(root, &file.path))
+        .collect();
+    paths.sort();
+    paths
+}
+
+/// 正向（AC-6）：`new()` 与 `default()` 等价、零字段、可装箱为
+/// `Arc<dyn ArtifactGenerateRunner>`；构造零副作用（零 IO / 零 panic）。
+#[test]
+fn local_artifact_generate构造零字段可装箱() {
+    let boxed: Arc<dyn ArtifactGenerateRunner> = Arc::new(LocalArtifactGenerate::new());
+    // trait 对象可 await：空工作区的运行不 panic（取消置位 ⇒ 立刻 Stopped）
+    let cancel = CancelFlag::never();
+    cancel.handle().set();
+    let output = block_on(boxed.run("", cancel)).expect("runner 恒 Ok（取消落 fault）");
+    match output {
+        ToolStepOutput::ApiGenerate(outcome) => assert_eq!(
+            outcome,
+            ArtifactGenerateOutcome {
+                written: Vec::new(),
+                unchanged: Vec::new(),
+                diagnostics: Vec::new(),
+                fault: Some(RunFault::Stopped),
+            },
+            "取消置位 ⇒ 零产出 + Stopped（空 root 也不 panic）"
+        ),
+        other => panic!("产出类型漂移：{other:?}"),
+    }
+
+    // `new()` 与 `default()` 同值（零字段 ⇒ 无可比字段，以同型构造 + 零字段见证表达）
+    let explicit = LocalArtifactGenerate::new();
+    let defaulted = LocalArtifactGenerate;
+    assert_eq!(
+        std::mem::size_of_val(&explicit),
+        std::mem::size_of_val(&defaulted),
+        "零字段名义类型（两构造同型同尺寸）"
+    );
+    assert_eq!(
+        std::mem::size_of::<LocalArtifactGenerate>(),
+        0,
+        "零字段（ZST）"
+    );
+}
+
+/// 边界（AC-6）：`Send + Sync` 成立（跨线程 `Arc` 共享的编译见证）；零字段名义类型 ⇒ 不进
+/// `.schema.json`（不出线）。
+#[test]
+fn local_artifact_generate_send_sync且不出线() {
+    fn assert_send_sync<T: Send + Sync + ?Sized>() {}
+    assert_send_sync::<LocalArtifactGenerate>();
+    assert_send_sync::<dyn ArtifactGenerateRunner>();
+
+    let source = include_str!("runner.rs");
+    assert!(
+        source.contains("pub struct LocalArtifactGenerate;"),
+        "零字段名义类型（无字段即无出线面）"
+    );
+    let at = source
+        .find("pub struct LocalArtifactGenerate;")
+        .expect("定义在案");
+    let derives_start = source[..at].rfind("#[derive(").unwrap_or(at);
+    let derives = &source[derives_start..at];
+    assert!(
+        !derives.contains("Serialize") && !derives.contains("specta"),
+        "MUST NOT 派生 `Serialize` / `specta::Type`（零字段常量不进 bindings）：{derives}"
+    );
+}
+
+/// 正向（AC-6 委托面）：成功委托 ⇒ `written` 含该元素的 `.i.rs` 与 `INDEX.toml`，且与
+/// `archi::workspace_render` 直调产物的路径集合逐字相等；`unchanged` 空、`diagnostics`
+/// 空、`fault = None`。
+#[test]
+fn local_artifact_generate委托workspace_render与写盘() {
+    let temp = TempDir::new().expect("建临时目录失败");
+    let root = temp.path();
+    generated_fixture(root);
+
+    let outcome = run_generate(root, CancelFlag::never()).expect("runner 恒 Ok");
+    let mut written = outcome.written.clone();
+    written.sort();
+    assert_eq!(
+        written,
+        expected_written(root),
+        "`written` 与 `workspace_render` 直调产物的路径集合逐字相等"
+    );
+    assert!(
+        written.iter().any(|path| path == "src/widget/src/lib.i.rs"),
+        "入口同级的 `<入口主干>.i.rs` 在写入清单：{written:?}"
+    );
+    assert!(
+        written.iter().any(|path| path.ends_with("INDEX.toml")),
+        "`INDEX.toml` 恒写入：{written:?}"
+    );
+    assert!(outcome.unchanged.is_empty(), "首轮零未变");
+    assert!(outcome.diagnostics.is_empty(), "成功轮零诊断");
+    assert_eq!(outcome.fault, None, "成功不造 Stopped");
+
+    // 落盘事实：目标文件在盘
+    for path in &written {
+        assert!(root.join(path).is_file(), "生成物已落盘：{path}");
+    }
+}
+
+/// 组合（AC-6 链路）：`run → archi::workspace_render → api_artifacts::write_artifacts`——
+/// `.i.rs` 与 `INDEX.toml` 的落盘内容与 `workspace_render` 直调产物的
+/// `GeneratedFile.content` 逐字相等。
+#[test]
+fn local_artifact_generate落盘内容与直调产物逐字相等() {
+    let temp = TempDir::new().expect("建临时目录失败");
+    let root = temp.path();
+    generated_fixture(root);
+    let expected = archi::workspace_render(root).expect("渲染应成功");
+    assert_eq!(expected.len(), 2, "一份 `.i.rs` + 一份 `INDEX.toml`");
+
+    let _ = run_generate(root, CancelFlag::never()).expect("runner 恒 Ok");
+    for file in expected {
+        let relative = archi::display(root, &file.path);
+        let actual = fs::read_to_string(&file.path)
+            .unwrap_or_else(|error| panic!("读回生成物 {relative} 失败：{error}"));
+        assert_eq!(
+            actual, file.content,
+            "落盘内容与 `workspace_render` 直调产物逐字相等：{relative}"
+        );
+    }
+}
+
+/// 异常（AC-6 失败折叠）：坏模型（结构诊断）⇒ `diagnostics` 恰一条（`workspace_render` 的
+/// `Err` 折叠），`written` / `unchanged` 空、`fault = None`、零写盘、不返回 `Err`。
+#[test]
+fn local_artifact_generate坏模型折叠成一条诊断() {
+    let temp = TempDir::new().expect("建临时目录失败");
+    let root = temp.path();
+    // 子元素已声明而祖先缺失 ⇒ `elements_of` 的结构诊断（fail-closed）
+    write_model(
+        root,
+        "[element.\"App.Core.Widget\"]\nkind = \"module\"\ngate = \"warn\"\npath = [\"src/widget/\"]\n",
+    );
+
+    let outcome = run_generate(root, CancelFlag::never()).expect("runner 恒 Ok（诊断折叠）");
+    assert_eq!(outcome.diagnostics.len(), 1, "渲染 Err 折叠成恰一条诊断");
+    assert!(!outcome.diagnostics[0].is_empty(), "诊断文本非空");
+    assert!(outcome.written.is_empty(), "失败轮零写入");
+    assert!(outcome.unchanged.is_empty(), "失败轮零未变");
+    assert_eq!(outcome.fault, None, "内容失败不落 fault（走反馈边）");
+    assert!(
+        !root
+            .join(".dev-team/architecture/graph/INDEX.toml")
+            .exists(),
+        "失败轮零写盘（渲染在写盘之前）"
+    );
+}
+
+/// 边界（AC-6）：零产出（空接口面）⇒ 三空 + `fault = None`；两跑幂等：第二次全
+/// `unchanged`、`written` 空、目标文件字节不变。
+#[test]
+fn local_artifact_generate两跑幂等且零产出成功() {
+    let temp = TempDir::new().expect("建临时目录失败");
+    let root = temp.path();
+    renderable_fixture(root);
+
+    let first = run_generate(root, CancelFlag::never()).expect("首跑应 Ok");
+    assert!(!first.written.is_empty(), "首跑有写入");
+    let index = root.join(".dev-team/architecture/graph/INDEX.toml");
+    let bytes_first = fs::read(&index).expect("读回 INDEX 失败");
+
+    let second = run_generate(root, CancelFlag::never()).expect("次跑应 Ok");
+    assert!(
+        second.written.is_empty(),
+        "次跑零重写：{:?}",
+        second.written
+    );
+    assert_eq!(
+        second.unchanged, first.written,
+        "次跑全落 `unchanged`（与首跑的 `written` 同集）"
+    );
+    assert!(second.diagnostics.is_empty(), "幂等轮零诊断");
+    assert_eq!(second.fault, None, "幂等轮不造 Stopped");
+    assert_eq!(
+        fs::read(&index).expect("读回 INDEX 失败"),
+        bytes_first,
+        "目标文件字节不变（幂等）"
+    );
+}
+
+/// 正向（AC-6 取消分派）：渲染前 cancel 置位 ⇒ `fault = Some(Stopped)`、零写盘、零生成物。
+#[test]
+fn local_artifact_generate渲染前取消落stopped且零写盘() {
+    let temp = TempDir::new().expect("建临时目录失败");
+    let root = temp.path();
+    renderable_fixture(root);
+    let cancel = CancelFlag::never();
+    cancel.handle().set();
+
+    let outcome = run_generate(root, cancel).expect("取消落 fault（不以 Err 表达）");
+    assert_eq!(
+        outcome,
+        ArtifactGenerateOutcome {
+            written: Vec::new(),
+            unchanged: Vec::new(),
+            diagnostics: Vec::new(),
+            fault: Some(RunFault::Stopped),
+        },
+        "取消置位 ⇒ 零产出 + Stopped（MUST NOT 返回 Err）"
+    );
+    assert!(
+        !root
+            .join(".dev-team/architecture/graph/INDEX.toml")
+            .exists(),
+        "渲染前取消 ⇒ 零写盘、零生成物"
+    );
+}
+
+/// 边界（AC-6 取消面联动）：cancel 未置位 ⇒ `fault = None`（不得凭空造 Stopped）；stopped
+/// 时诊断为空（诊断不入反馈边）。
+#[test]
+fn local_artifact_generate未取消不造stopped且停止轮零诊断() {
+    let temp = TempDir::new().expect("建临时目录失败");
+    let root = temp.path();
+    renderable_fixture(root);
+
+    let outcome = run_generate(root, CancelFlag::never()).expect("应 Ok");
+    assert_eq!(outcome.fault, None, "未取消 ⇒ fault 恒 None");
+    assert!(
+        outcome.diagnostics.is_empty(),
+        "未取消的成功轮零诊断（fault 与 diagnostics 正交）"
+    );
+
+    let cancel = CancelFlag::never();
+    cancel.handle().set();
+    let stopped = run_generate(root, cancel).expect("应 Ok");
+    assert!(
+        stopped.diagnostics.is_empty(),
+        "stopped 轮零诊断（不入反馈边）"
+    );
+    assert!(stopped.written.is_empty(), "stopped 轮零写入");
+}
+
+/// 正向（AC-6 单点源码锚）：`workspace_render(` 与 `write_artifacts(` 各恰一处调用。
+#[test]
+fn local_artifact_generate单点委托源码自证() {
+    let source = include_str!("runner.rs");
+    assert_eq!(
+        source.matches("archi::workspace_render(").count(),
+        1,
+        "渲染调用单点（恰一处）"
+    );
+    assert_eq!(
+        source
+            .matches("crate::api_artifacts::write_artifacts(")
+            .count(),
+        1,
+        "写盘调用单点（恰一处）"
+    );
+}
+
+/// 异常（AC-6 单点源码锚）：`fs::write` / `fs::create_dir` / `render_all(` 零命中（零第二份
+/// 写盘、零第二份渲染）；`write_report(` 只出现在 archi-check 臂（生成面零报告槽位）。
+#[test]
+fn local_artifact_generate零第二份写盘与渲染() {
+    let source = include_str!("runner.rs");
+    for forbidden in ["fs::write", "fs::create_dir", "render_all("] {
+        assert_eq!(
+            source.matches(forbidden).count(),
+            0,
+            "MUST NOT 出现 `{forbidden}`（渲染 / 写盘各归既有单点）"
+        );
+    }
+    // 生成臂函数体内零报告写盘（`write_report` 只服务 archi-check 的判定报告）
+    let start = source
+        .find("impl ArtifactGenerateRunner for LocalArtifactGenerate")
+        .expect("生成臂实现块在案");
+    let block = &source[start + 1..];
+    let body = &source[start..start + 1 + block.find("\n}").expect("实现块收口")];
+    assert_eq!(
+        body.matches("write_report(").count(),
+        0,
+        "生成臂零报告写盘（生成物不是报告）：{body}"
+    );
+    assert_eq!(
+        body.matches("change_reports(").count(),
+        0,
+        "生成臂零报告目录派生（零报告槽位）"
+    );
+}
+
+/// 组合（AC-6 链路 / 生成面正例）：合法模型 + 在盘契约 + **预声明未落盘入口** ⇒
+/// `written` 非空、`unchanged` 空、`diagnostics` 空、`fault = None`；落盘内容与
+/// `workspace_render` 直调产物的 `GeneratedFile.content` 逐字相等（契约先行的新模块不因
+/// 入口尚未落地而缺席生成物）。
+#[test]
+fn local_artifact_generate预声明未落盘入口仍产出且内容逐字相等() {
+    let temp = TempDir::new().expect("建临时目录失败");
+    let root = temp.path();
+    let entry = declared_entry_fixture(root);
+    assert!(!root.join(entry).exists(), "前提：声明入口未落盘");
+
+    let mut expected: Vec<String> = archi::workspace_render(root)
+        .expect("生成面信任声明 ⇒ 渲染应成功")
+        .into_iter()
+        .map(|file| archi::display(root, &file.path))
+        .collect();
+    assert!(
+        expected
+            .iter()
+            .any(|path| path == "src/widget/src/lib.i.rs"),
+        "声明即信任 ⇒ `.i.rs` 进应生成集：{expected:?}"
+    );
+
+    let outcome = run_generate(root, CancelFlag::never()).expect("runner 恒 Ok");
+    let mut written = outcome.written.clone();
+    written.sort();
+    expected.sort();
+    assert_eq!(written, expected, "`written` = 应生成集（路径逐字）");
+    assert!(!outcome.written.is_empty(), "成功轮 `written` 非空");
+    assert!(
+        outcome.unchanged.is_empty(),
+        "首轮零未变：{:?}",
+        outcome.unchanged
+    );
+    assert!(
+        outcome.diagnostics.is_empty(),
+        "成功轮零诊断：{:?}",
+        outcome.diagnostics
+    );
+    assert_eq!(outcome.fault, None, "成功不造 Stopped");
+
+    for file in archi::workspace_render(root).expect("二次渲染应成功") {
+        let relative = archi::display(root, &file.path);
+        let actual = fs::read_to_string(&file.path)
+            .unwrap_or_else(|error| panic!("读回生成物 {relative} 失败：{error}"));
+        assert_eq!(
+            actual, file.content,
+            "落盘内容与 `workspace_render` 直调产物逐字相等：{relative}"
+        );
+    }
+    assert!(
+        !root.join(entry).exists(),
+        "入口仍未落盘（生成物不回流成入口）"
+    );
+}
+
+/// 异常（AC-6 写盘折叠）：写盘失败（目标位被目录占位 ⇒ `fs::write` 恒失败，跨平台同形态）
+/// ⇒ `diagnostics` 恰一条、`written` / `unchanged` 空、`fault = None`、不 panic、不返回
+/// `Err`，且首个目标失败即短路（不写半批）。
+#[test]
+fn local_artifact_generate写盘失败折叠成一条诊断() {
+    let temp = TempDir::new().expect("建临时目录失败");
+    let root = temp.path();
+    generated_fixture(root);
+    let blocked = root.join("src/widget/src/lib.i.rs");
+    fs::create_dir_all(&blocked).expect("目录占位应成功");
+
+    let outcome = run_generate(root, CancelFlag::never()).expect("写盘失败不返回 Err");
+    assert_eq!(
+        outcome.diagnostics.len(),
+        1,
+        "写盘 `Err` 折叠成恰一条诊断：{:?}",
+        outcome.diagnostics
+    );
+    assert!(!outcome.diagnostics[0].is_empty(), "诊断文本非空");
+    assert!(
+        outcome.diagnostics[0].contains("lib.i.rs"),
+        "诊断点名失败目标：{:?}",
+        outcome.diagnostics
+    );
+    assert!(
+        outcome.written.is_empty(),
+        "失败轮零写入：{:?}",
+        outcome.written
+    );
+    assert!(
+        outcome.unchanged.is_empty(),
+        "失败轮零未变：{:?}",
+        outcome.unchanged
+    );
+    assert_eq!(outcome.fault, None, "IO 失败不落 fault（走反馈边）");
+    assert!(blocked.is_dir(), "目标位仍是占位目录（零半批写盘）");
+    assert!(
+        !root
+            .join(".dev-team/architecture/graph/INDEX.toml")
+            .exists(),
+        "首个目标失败即短路 ⇒ INDEX 未写（不写半批文件）"
+    );
+}
+
+/// 异常（AC-6 取消分派）：**渲染后、写盘前**置位 ⇒ `fault = Some(Stopped)` 且零写盘。
+///
+/// 生成臂的体是单次 poll 全同步推进，故取消只能由另一线程在体执行期间置位：夹具让渲染阶段
+/// 足够长，置位落在渲染之后即命中「写盘前」那次判据；置位若落在渲染之前，产出与断言同形
+/// （`Stopped` + 零写盘），判据位置的确定性证据由
+/// `local_artifact_generate写盘前取消判据在渲染与写盘之间` 的源码锚承担。
+#[test]
+fn local_artifact_generate渲染后写盘前取消落stopped且零写盘() {
+    let temp = TempDir::new().expect("建临时目录失败");
+    let root = temp.path();
+    bulk_fixture(root);
+
+    let cancel = CancelFlag::never();
+    let handle = cancel.handle();
+    let setter = std::thread::spawn(move || {
+        // 置位窗口：晚于体的首次取消判据（纳秒级），早于 200 元素的渲染完成（毫秒级）
+        std::thread::sleep(std::time::Duration::from_micros(200));
+        handle.set();
+    });
+    let outcome = run_generate(root, cancel).expect("取消落 fault（不以 Err 表达）");
+    setter.join().expect("置位线程正常结束");
+
+    assert_eq!(
+        outcome.fault,
+        Some(RunFault::Stopped),
+        "渲染后取消 ⇒ Stopped（MUST NOT 返回 Err）"
+    );
+    assert!(
+        outcome.written.is_empty(),
+        "零写盘（不写出半批文件）：{:?}",
+        outcome.written
+    );
+    assert!(
+        outcome.unchanged.is_empty(),
+        "未进写盘面 ⇒ 零未变：{:?}",
+        outcome.unchanged
+    );
+    assert!(
+        outcome.diagnostics.is_empty(),
+        "stopped 轮零诊断（不入反馈边）：{:?}",
+        outcome.diagnostics
+    );
+    assert!(
+        !root
+            .join(".dev-team/architecture/graph/INDEX.toml")
+            .exists(),
+        "取消后零写盘：INDEX 未落盘"
+    );
+    assert!(
+        !root.join("src/m000/src/lib.i.rs").exists(),
+        "取消后零写盘：元素 `.i.rs` 未落盘"
+    );
+}
+
+/// 边界（AC-6 取消分派）：写盘前的取消判据**位置**（渲染之后、写盘之前）与其提前返回载荷
+/// ——「渲染后取消」分支的确定性证据（并发置位只证产出形态，位置由此锚钉住）。
+#[test]
+fn local_artifact_generate写盘前取消判据在渲染与写盘之间() {
+    let source = include_str!("runner.rs");
+    let render_at = source
+        .find("archi::workspace_render(")
+        .expect("渲染调用在案");
+    let write_at = source
+        .find("crate::api_artifacts::write_artifacts(")
+        .expect("写盘调用在案");
+    assert!(render_at < write_at, "渲染先于写盘");
+    let between = &source[render_at..write_at];
+    assert_eq!(
+        between.matches("cancel.is_set()").count(),
+        1,
+        "渲染与写盘之间恰一次取消判据：{between}"
+    );
+    let guard = &between[between.find("cancel.is_set()").expect("判据在案")..];
+    assert!(
+        guard.contains("RunFault::Stopped"),
+        "该判据的提前返回落 Stopped：{guard}"
+    );
+    assert!(
+        guard.contains("written: Vec::new()"),
+        "该判据零写入载荷：{guard}"
+    );
+    assert_eq!(
+        source.matches("cancel.is_set()").count(),
+        2,
+        "生成臂恰两次取消判据（渲染前 / 写盘前）"
+    );
+}
+
+/// 保留（AC-6 单点 / 导出面）：`lib.rs` 的 `mod runner` 仍私有、`runner` 的再导出面恰一名
+/// （`LocalArtifactGenerate`），且该名经 crate 根可用；新类型零 `Serialize`（不出线——
+/// 断言见 `local_artifact_generate_send_sync且不出线`）。
+#[test]
+fn lib导出面mod_runner私有且pub_use只增一名() {
+    let lib = include_str!("lib.rs");
+    assert!(lib.contains("mod runner;"), "模块声明在案：{lib}");
+    assert!(
+        !lib.contains("pub mod runner"),
+        "`mod runner` 仍私有（子模块不外露）：{lib}"
+    );
+    let mut reexports: Vec<&str> = lib
+        .lines()
+        .map(str::trim)
+        .filter(|line| line.starts_with("pub use runner::"))
+        .collect();
+    reexports.sort_unstable();
+    assert_eq!(
+        reexports,
+        vec!["pub use runner::LocalArtifactGenerate;"],
+        "`runner` 的再导出面恰一名（只增 `LocalArtifactGenerate`）"
+    );
+    assert!(
+        lib.contains("pub use api_gen::*;"),
+        "生成物导出面未被 runner 面取代：{lib}"
+    );
+
+    // 再导出生效的编译见证：crate 根路径可直接装箱为 trait 对象（零字段 ZST）
+    let boxed: Arc<dyn ArtifactGenerateRunner> = Arc::new(crate::LocalArtifactGenerate::new());
+    assert_eq!(std::mem::size_of_val(&*boxed), 0, "零字段（ZST）");
 }

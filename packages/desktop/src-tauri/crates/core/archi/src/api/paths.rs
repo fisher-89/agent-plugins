@@ -2,8 +2,9 @@
 //! `<叶段>.schema.json` 接口，文件名只取 FQN 叶段）、生成物落点、入口解析链与形态判定、
 //! TS import specifier、跨域 `$ref` 相对前缀。
 //!
-//! **几乎全是路径运算，零 IO**：[`entry_state`] 的存在性探测是唯一例外——它必须看盘
-//! 才能回答「入口在哪」；[`entry_candidates`] 的候选派生**纯文本、零 IO**。资产目录
+//! **几乎全是路径运算，零 IO**：[`entry_state`] / [`generation_entry`] 的存在性探测是
+//! 唯一例外——它们必须看盘才能回答「入口在哪」；[`entry_candidates`] 的候选派生
+//! **纯文本、零 IO**。资产目录
 //! 经 [`foundation::layout::archi_models_dir`]、契约索引经
 //! [`foundation::layout::archi_graph_dir`] 派生：本文件 MUST NOT 行内拼 `models` /
 //! `graph` 段，MUST NOT 手算 `../` 层数（值形态由本文件单点产出，消费方零字面量）。
@@ -430,12 +431,48 @@ pub fn entry_candidates(element: &ArchiElement) -> Vec<String> {
     ]
 }
 
+/// 入口解析链的**检查面**：判据 / 投影 / `bootstrap` / `element_symbols` 的唯一
+/// 入口——要求入口**在盘**（三态与四条判据逐字不变）。
+///
+/// 与 [`generation_entry`]（生成面）共用 [`resolve`] 的同一条解析链：候选派生、
+/// 归一、判序与形态派生零副本，唯一差别是存在判据。MUST NOT 在此复制第二份候选
+/// 派生。
+pub fn entry_state(root: &Path, elements: &[ArchiElement], element: &ArchiElement) -> EntryState {
+    resolve(root, elements, element, true)
+}
+
+/// 入口解析链的**生成面**：生成物渲染与 `INDEX.toml` 的 `generated` 列的唯一入口
+/// ——**声明即信任**（显式声明了 `entry` 的元素跳过在盘判据，契约先行的新模块因此
+/// 获得生成物）。
+///
+/// 三条信任规则：① 声明了 `entry` ⇒ 信任声明并跳过在盘判据；② 文件型根 ⇒ 取根自身
+/// （根文件是否在盘不改变「根即入口」）；③ 目录型根且未声明 `entry` ⇒ 仍 `Absent`、
+/// 零产出（四个约定候选靠「首个落盘者」定序，全不在盘时无从选择——MUST NOT 用语言 /
+/// 位置启发式替代）。MUST NOT 在此复制第二份候选派生，MUST NOT 新增第四条规则。
+pub fn generation_entry(
+    root: &Path,
+    elements: &[ArchiElement],
+    element: &ArchiElement,
+) -> EntryState {
+    resolve(root, elements, element, false)
+}
+
 /// 入口解析链的判定（三态）与四条判据的唯一判定点：**读盘只在此**（`is_file`）。
 ///
 /// 显式声明走 ①（基准 → 落位 → 存在 → 唯一，判序固定、MUST NOT 增分支）；否则由
 /// [`entry_candidates`] 按序取**首个**落盘者，再对命中者补跑落位与唯一两条判据
 /// （约定默认不会「越界」之外还有别的形态问题：候选由本文件拼出，形态必然合法）。
-pub fn entry_state(root: &Path, elements: &[ArchiElement], element: &ArchiElement) -> EntryState {
+///
+/// `require_present` 是**两面唯一的差别**：`true` = 检查面（[`entry_state`]）、
+/// `false` = 生成面（[`generation_entry`]，声明即信任）。生成面在约定默认分支多一条
+/// 兜底——候选恰一条且是源文件形态（即 `entry_candidates` 的 ② 文件型根）时取根
+/// 自身；目录型根的四候选全不落盘仍 `Absent`。
+fn resolve(
+    root: &Path,
+    elements: &[ArchiElement],
+    element: &ArchiElement,
+    require_present: bool,
+) -> EntryState {
     if let Some(declared) = &element.entry {
         let declared = normalize_root(declared);
         if !is_repo_relative(&declared) {
@@ -444,7 +481,7 @@ pub fn entry_state(root: &Path, elements: &[ArchiElement], element: &ArchiElemen
         if !within_path(element, &declared) {
             return EntryState::Invalid(EntryProblem::OutsidePath { entry: declared });
         }
-        if !root.join(&declared).is_file() {
+        if require_present && !root.join(&declared).is_file() {
             return EntryState::Invalid(EntryProblem::NotOnDisk { entry: declared });
         }
         if let Some(other_fqn) = duplicate_of(elements, element, &declared) {
@@ -458,10 +495,18 @@ pub fn entry_state(root: &Path, elements: &[ArchiElement], element: &ArchiElemen
             entry: declared,
         };
     }
-    let Some(found) = entry_candidates(element)
-        .into_iter()
+    let candidates = entry_candidates(element);
+    let found = candidates
+        .iter()
         .find(|candidate| root.join(candidate).is_file())
-    else {
+        .cloned()
+        // 生成面兜底：候选恰一条即文件型根（① 已在函数首部返回、④ 产出空表），
+        // 根文件自身即模块——MUST NOT 按扩展名 / 目录存在性猜目录型根的入口
+        .or_else(|| {
+            let file_root = candidates.len() == 1 && crate::scan::is_source_file(&candidates[0]);
+            (!require_present && file_root).then(|| candidates[0].clone())
+        });
+    let Some(found) = found else {
         return EntryState::Absent;
     };
     if !within_path(element, &found) {

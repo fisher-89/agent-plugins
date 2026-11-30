@@ -58,9 +58,39 @@ pub fn evaluator_prompt(phase_prompt: &str) -> String {
     format!("{phase_prompt}{}", evaluator_protocol())
 }
 
-/// 决策 prompt：有界输入组装（回溯重做窗口 + 失败报告 + fail checklist +
-/// 白名单 + 候选 eval report）+ 两动作封闭集说明（形状由工具 schema 给出）+
-/// 一句 ask 工具指路。输出协议同 evaluator——调 `finish_step` 收口。
+/// 覆盖率不足的归因框架段（**粗门控**：`phase == "test-execution"` 时恒注入——纯
+/// 测试失败也会看到它，属已接受的噪声；段本身只给判断依据、不改变可选动作集）。
+///
+/// 知识层引导，不改判定机制：① 用例设计遗漏 → `test-design`；② 文档落后于代码 →
+/// `dev-design`；③ 模块间依赖 / 接口设计不合理 → `dev-design`（③ 是架构越界的征兆，
+/// 不是测试债——该分支本不该出现在该模块里，测试设计因此无从派生）。③ 的止损：
+/// 动手前先对比 `proposal.md` 的变更范围，范围外 ⇒ `stop` 或先 `ask_user_question`。
+fn coverage_attribution_section(phase: &str) -> &'static str {
+    if phase != "test-execution" {
+        return "";
+    }
+    "\n\n## 覆盖率不足的归因框架\n\n\
+覆盖率不达标不是「补几个测试」的债，先归因到三个根因之一：\n\n\
+① **用例设计遗漏** —— 契约 / 文档已描述的场景、场景异常、边界没有对应用例\n\
+   ⇒ 回溯 `test-design`，重做测试设计\n\
+② **文档落后于代码** —— 契约没跟上实现\n\
+   ⇒ 回溯 `dev-design`，修订接口定义并重走生成\n\
+③ **模块间依赖 / 接口设计不合理** —— 模块里出现了与它职责不符的判定（典型：本该由\
+调用方经**注入**传入的决策，被写成模块内部的分支判断）。该分支在模块文档里没有场景\
+说明（本不该有），测试设计因此无从派生，覆盖率才出现空洞——这不是契约缺陷（MUST NOT \
+为它新增契约标注位）\n\
+   ⇒ 回溯 **`dev-design`** 修订依赖与接口设计（责任相位不是 implement：实现只是照着\
+错误的设计实现了一遍）\n\
+   ⚠ 此类问题往往是存量债务，修复可能牵动本次变更范围之外的模块。动手前先对比 \
+`proposal.md` 的「变更范围」：改动落在范围内 ⇒ 回溯 `dev-design`；需要范围外重构 ⇒ \
+`stop`，`reason` 写清根因 / 影响面 / 建议——或先经 `ask_user_question` 征询用户。\
+MUST NOT 擅自动范围外的代码。"
+}
+
+/// 决策 prompt：有界输入组装（变更目录一行 + 回溯重做窗口 + 失败报告 + fail
+/// checklist + 覆盖率归因框架（仅 test-execution）+ 白名单 + 候选 eval report）+
+/// 两动作封闭集说明（形状由工具 schema 给出）+ 一句 ask 工具指路。输出协议同
+/// evaluator——调 `finish_step` 收口。
 pub fn decision_prompt(input: &DecisionInput) -> String {
     let fail_items = input
         .fail_checklist
@@ -109,10 +139,15 @@ pub fn decision_prompt(input: &DecisionInput) -> String {
     // 回溯重做窗口段：文案与渲染只调写面单点（零第二份文案 / 零第二份判据 /
     // 零二次裁剪），空集产出空串 ⇒ 段序与其余段逐字不变
     let window_section = backtrack_window_section(&input.backtrack_window);
+    // 变更目录是**一行**（不是段）：紧随开头句，使「窗口段仍是段序最前」的既有断言
+    // 零改动。只补路径、不预抽内容——读不读、读哪一段归决策 agent
+    let change_dir = format!("openspec/changes/{}/", input.change);
+    let attribution = coverage_attribution_section(&input.phase);
     format!(
-        "相位「{phase}」第 {attempt} 次 attempt 评估失败，需要你做出路由决策。{window_section}\n\n\
+        "相位「{phase}」第 {attempt} 次 attempt 评估失败，需要你做出路由决策。\n\
+变更目录：`{change_dir}`（提案与变更范围见其 `proposal.md`）。{window_section}\n\n\
 ## 失败相位报告\n\n{fail_report}\n\n\
-## 失败清单\n\n{fail_items}\n\n\
+## 失败清单\n\n{fail_items}{attribution}\n\n\
 ## 可回溯白名单（仅可从中选择 backtrack 目标；每项括注该相位可操作的声明产物）\n\n{allowed}\n\n\
 ## 候选相位最近一次评估报告\n\n{candidates}\n\n\
 ## 报告文件\n\n\

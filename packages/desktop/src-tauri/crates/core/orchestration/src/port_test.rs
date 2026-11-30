@@ -5,9 +5,10 @@ use foundation::cancel::CancelFlag;
 use foundation::layout::ReportSlot;
 
 use crate::port::{
-    ArchiCheckMode, AskPort, BoxDiffFuture, DiffContextPort, OutputRefSink, RunEventSink, RunFault,
-    StaticCheckOutcome, StaticCheckRunner, ToolCommand, ToolStepOutput, ToolStepPort,
-    WorkerAgentPort, WorkerRole, WorkerTurnOutcome, WorkerTurnRequest, WorkflowSnapshotPort,
+    ArchiCheckMode, ArtifactGenerateOutcome, ArtifactGenerateRunner, AskPort, BoxDiffFuture,
+    DiffContextPort, OutputRefSink, RunEventSink, RunFault, StaticCheckOutcome, StaticCheckRunner,
+    ToolCommand, ToolStepOutput, ToolStepPort, WorkerAgentPort, WorkerRole, WorkerTurnOutcome,
+    WorkerTurnRequest, WorkflowSnapshotPort,
 };
 use crate::state::{ArchivePreflight, AskPayload, RunUpdate};
 use workflow::write::{
@@ -231,6 +232,7 @@ async fn tool_command十一变体封闭集且match穷尽分发() {
             ToolCommand::ArchiCheck { .. } => "archi-check",
             ToolCommand::ArchivePreflight { .. } => "archive-preflight",
             ToolCommand::ArchiveSeal { .. } => "archive-seal",
+            ToolCommand::ApiGenerate { .. } => "api-generate",
         }
     }
 
@@ -248,7 +250,8 @@ async fn tool_command十一变体封闭集且match穷尽分发() {
             | ToolCommand::MutationTest { change_id }
             | ToolCommand::ArchiCheck { change_id, .. }
             | ToolCommand::ArchivePreflight { change_id }
-            | ToolCommand::ArchiveSeal { change_id } => change_id,
+            | ToolCommand::ArchiveSeal { change_id }
+            | ToolCommand::ApiGenerate { change_id } => change_id,
         }
     }
 
@@ -1042,6 +1045,7 @@ async fn test_execution命令第七变体封闭集且change载荷透传() {
             ToolCommand::ArchiCheck { .. } => "archi-check",
             ToolCommand::ArchivePreflight { .. } => "archive-preflight",
             ToolCommand::ArchiveSeal { .. } => "archive-seal",
+            ToolCommand::ApiGenerate { .. } => "api-generate",
         }
     }
     assert_eq!(
@@ -3106,6 +3110,7 @@ fn tool_step_output十一变体穷尽零扩展() {
             ToolStepOutput::ArchiCheck(_) => "archi-check",
             ToolStepOutput::ArchivePreflight(_) => "archive-preflight",
             ToolStepOutput::ArchiveSeal(_) => "archive-seal",
+            ToolStepOutput::ApiGenerate(_) => "api-generate",
         }
     }
 
@@ -4530,4 +4535,433 @@ fn 既有八条port面与ask_port并存不扰动() {
     event_face.emit(RunUpdate::Ask {
         ask: sample_ask_payload(),
     });
+}
+
+// ---------------------------------------------------------------------------
+// 契约生成缝（AC-6）：`ArtifactGenerateRunner` 独立 trait + `ArtifactGenerateOutcome`
+// 载荷 + `ToolCommand::ApiGenerate` 命令面
+// ---------------------------------------------------------------------------
+
+/// 可编程产出 / Err 的假契约生成 runner（`(root, cancel)` 双参捕获面——本 trait 不收
+/// `name`：生成物零报告槽位）。
+struct RecordingArtifactGenerate {
+    calls: Arc<Mutex<Vec<String>>>,
+    cancels: Arc<Mutex<Vec<CancelFlag>>>,
+    outcome: Result<ArtifactGenerateOutcome, String>,
+}
+
+impl RecordingArtifactGenerate {
+    #[allow(clippy::type_complexity)]
+    fn with_outcome(
+        outcome: Result<ArtifactGenerateOutcome, String>,
+    ) -> (Self, Arc<Mutex<Vec<String>>>, Arc<Mutex<Vec<CancelFlag>>>) {
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        let cancels = Arc::new(Mutex::new(Vec::new()));
+        (
+            Self {
+                calls: Arc::clone(&calls),
+                cancels: Arc::clone(&cancels),
+                outcome,
+            },
+            calls,
+            cancels,
+        )
+    }
+}
+
+impl ArtifactGenerateRunner for RecordingArtifactGenerate {
+    fn run(&self, root: &str, cancel: CancelFlag) -> BoxToolFuture {
+        self.calls
+            .lock()
+            .expect("calls 锁不可中毒")
+            .push(root.to_owned());
+        self.cancels
+            .lock()
+            .expect("cancels 锁不可中毒")
+            .push(cancel);
+        let outcome = self.outcome.clone();
+        Box::pin(async move { outcome.map(ToolStepOutput::ApiGenerate) })
+    }
+}
+
+/// 全空产出（三 `Vec` 空 + `fault = None`）：零产出是成功。
+fn empty_generate_outcome() -> ArtifactGenerateOutcome {
+    ArtifactGenerateOutcome {
+        written: Vec::new(),
+        unchanged: Vec::new(),
+        diagnostics: Vec::new(),
+        fault: None,
+    }
+}
+
+/// 正向（AC-6）：假 runner 经 `Arc<dyn ArtifactGenerateRunner>` 注入并 await ⇒ `root`
+/// 与 `cancel` 逐字透传（置位形态可观测），返回 `ToolStepOutput::ApiGenerate` 四字段相等。
+#[tokio::test]
+async fn artifact_generate_runner假实现经arc注入且root_cancel透传() {
+    let outcome = ArtifactGenerateOutcome {
+        written: vec!["crates/core/archi/src/lib.i.rs".to_owned()],
+        unchanged: vec!["INDEX.toml".to_owned()],
+        diagnostics: Vec::new(),
+        fault: None,
+    };
+    let (inner, calls, cancels) = RecordingArtifactGenerate::with_outcome(Ok(outcome.clone()));
+    let runner: Arc<dyn ArtifactGenerateRunner> = Arc::new(inner);
+    let cancel = CancelFlag::never();
+    cancel.handle().set();
+
+    let output = runner
+        .run("/tmp/root", cancel.clone())
+        .await
+        .expect("假 runner 应 Ok");
+    assert_eq!(
+        calls.lock().expect("调用锁").as_slice(),
+        ["/tmp/root"],
+        "root 逐字透传（恰一次调用）"
+    );
+    let recorded = cancels.lock().expect("cancel 锁").clone();
+    assert_eq!(recorded.len(), 1, "cancel 恰一次透传");
+    assert_eq!(recorded[0], cancel, "同一原子（身份相等）");
+    assert!(recorded[0].is_set(), "置位形态可观测（未重建、未清零）");
+
+    match output {
+        ToolStepOutput::ApiGenerate(produced) => assert_eq!(
+            produced, outcome,
+            "四字段（written / unchanged / diagnostics / fault）逐字保真"
+        ),
+        other => panic!("产出类型漂移（期望 ApiGenerate）：{other:?}"),
+    }
+}
+
+/// 异常（AC-6）：runner 返回 `Err("…")` ⇒ 原样上抛（装配缺席 / 输出漂移路径），零
+/// panic；失败面不以 `ToolStepOutput` 表达（`Err` 直达 `Terminal`）。
+#[tokio::test]
+async fn artifact_generate_runner_err臂原样上抛() {
+    let (inner, calls, _) =
+        RecordingArtifactGenerate::with_outcome(Err("runner 装配缺席".to_owned()));
+    let runner: Arc<dyn ArtifactGenerateRunner> = Arc::new(inner);
+    let error = runner
+        .run("/tmp/root", CancelFlag::never())
+        .await
+        .expect_err("Err 臂应原样上抛");
+    assert_eq!(error, "runner 装配缺席", "错误串逐字上抛（不改写、不吞）");
+    assert_eq!(
+        calls.lock().expect("调用锁").len(),
+        1,
+        "仍恰一次调用（零重试）"
+    );
+}
+
+/// 边界（AC-6）：`ArtifactGenerateOutcome` 四形态经 trait 对象往返逐字保真——全空 /
+/// 超大列表（>1000 条）/ `fault = Some(Stopped)` / `fault = Some(Environment(…))`。
+#[tokio::test]
+async fn artifact_generate_outcome四形态往返保真() {
+    let huge: Vec<String> = (0..1001)
+        .map(|index| format!("crates/core/archi/src/lib-{index}.i.rs"))
+        .collect();
+    let cases = [
+        ("全空", empty_generate_outcome()),
+        (
+            "超大列表",
+            ArtifactGenerateOutcome {
+                written: huge.clone(),
+                unchanged: huge,
+                diagnostics: Vec::new(),
+                fault: None,
+            },
+        ),
+        (
+            "stopped",
+            ArtifactGenerateOutcome {
+                written: Vec::new(),
+                unchanged: Vec::new(),
+                diagnostics: Vec::new(),
+                fault: Some(RunFault::Stopped),
+            },
+        ),
+        (
+            "environment",
+            ArtifactGenerateOutcome {
+                written: Vec::new(),
+                unchanged: Vec::new(),
+                diagnostics: vec!["写盘失败".to_owned()],
+                fault: Some(RunFault::Environment("锁耗尽".to_owned())),
+            },
+        ),
+    ];
+    for (label, outcome) in cases {
+        let (inner, _, _) = RecordingArtifactGenerate::with_outcome(Ok(outcome.clone()));
+        let runner: Arc<dyn ArtifactGenerateRunner> = Arc::new(inner);
+        let output = runner
+            .run("/tmp/root", CancelFlag::never())
+            .await
+            .expect("应 Ok");
+        match output {
+            ToolStepOutput::ApiGenerate(produced) => {
+                assert_eq!(produced, outcome, "{label}：经 trait 对象往返逐字保真")
+            }
+            other => panic!("{label}：产出类型漂移：{other:?}"),
+        }
+    }
+}
+
+/// 正向（AC-6）：命令封闭集由十一 → **十二**值——逐变体 `describe` / `change_id` 归键，
+/// `ApiGenerate { change_id }` 是唯一载荷形态。
+#[test]
+fn tool_command十二变体含api_generate且change载荷归键() {
+    fn label(command: &ToolCommand) -> &'static str {
+        match command {
+            ToolCommand::PhaseNext { .. } => "phase-next",
+            ToolCommand::PhaseStart { .. } => "phase-start",
+            ToolCommand::PhaseLog { .. } => "phase-log",
+            ToolCommand::Backtrack { .. } => "backtrack",
+            ToolCommand::DecisionLog { .. } => "decision-log",
+            ToolCommand::StaticCheck { .. } => "static-check",
+            ToolCommand::TestExecution { .. } => "test-execution",
+            ToolCommand::MutationTest { .. } => "mutation-test",
+            ToolCommand::ArchiCheck { .. } => "archi-check",
+            ToolCommand::ArchivePreflight { .. } => "archive-preflight",
+            ToolCommand::ArchiveSeal { .. } => "archive-seal",
+            ToolCommand::ApiGenerate { .. } => "api-generate",
+        }
+    }
+
+    fn change_of(command: &ToolCommand) -> &str {
+        match command {
+            ToolCommand::PhaseNext { change_id, .. }
+            | ToolCommand::PhaseStart { change_id, .. }
+            | ToolCommand::PhaseLog { change_id, .. }
+            | ToolCommand::Backtrack { change_id, .. }
+            | ToolCommand::DecisionLog { change_id, .. }
+            | ToolCommand::StaticCheck { change_id, .. }
+            | ToolCommand::TestExecution { change_id, .. }
+            | ToolCommand::MutationTest { change_id }
+            | ToolCommand::ArchiCheck { change_id, .. }
+            | ToolCommand::ArchivePreflight { change_id }
+            | ToolCommand::ArchiveSeal { change_id }
+            | ToolCommand::ApiGenerate { change_id } => change_id,
+        }
+    }
+
+    let commands = vec![
+        ToolCommand::PhaseNext {
+            change_id: CHANGE_ID.to_owned(),
+            run_id: "run-1".to_owned(),
+        },
+        ToolCommand::PhaseStart {
+            change_id: CHANGE_ID.to_owned(),
+            phase: "implement".to_owned(),
+        },
+        ToolCommand::PhaseLog {
+            change_id: CHANGE_ID.to_owned(),
+            phase: "implement".to_owned(),
+            input: sample_phase_log_input(),
+        },
+        ToolCommand::Backtrack {
+            change_id: CHANGE_ID.to_owned(),
+            phase: "implement".to_owned(),
+            input: sample_backtrack_input(),
+        },
+        ToolCommand::DecisionLog {
+            change_id: CHANGE_ID.to_owned(),
+            phase: "implement".to_owned(),
+            session_id: "sess-1".to_owned(),
+        },
+        ToolCommand::StaticCheck {
+            change_id: CHANGE_ID.to_owned(),
+            slot: ReportSlot::Test,
+        },
+        ToolCommand::TestExecution {
+            change_id: CHANGE_ID.to_owned(),
+            slot: ReportSlot::Test,
+        },
+        ToolCommand::MutationTest {
+            change_id: CHANGE_ID.to_owned(),
+        },
+        ToolCommand::ArchiCheck {
+            change_id: CHANGE_ID.to_owned(),
+            mode: ArchiCheckMode::Full,
+        },
+        ToolCommand::ArchivePreflight {
+            change_id: CHANGE_ID.to_owned(),
+        },
+        ToolCommand::ArchiveSeal {
+            change_id: CHANGE_ID.to_owned(),
+        },
+        ToolCommand::ApiGenerate {
+            change_id: CHANGE_ID.to_owned(),
+        },
+    ];
+    assert_eq!(commands.len(), 12, "命令封闭集恰十二值");
+    let labels: Vec<&str> = commands.iter().map(label).collect();
+    assert_eq!(
+        labels,
+        [
+            "phase-next",
+            "phase-start",
+            "phase-log",
+            "backtrack",
+            "decision-log",
+            "static-check",
+            "test-execution",
+            "mutation-test",
+            "archi-check",
+            "archive-preflight",
+            "archive-seal",
+            "api-generate",
+        ],
+        "十二变体逐位可辨（新变体在末位）"
+    );
+    for command in &commands {
+        assert_eq!(
+            change_of(command),
+            CHANGE_ID,
+            "各变体 change_id 归键原样承接（{command:?}）"
+        );
+    }
+}
+
+/// 边界（AC-6）：`ApiGenerate` 的 `change_id` 载荷逐值原样承载（不校验 / 不裁剪 / 不做
+/// UUID 假设）：空串 / 超长（>1000 字符）/ 含 `\n` `\0` emoji。
+#[test]
+fn api_generate命令载荷边界逐值承载() {
+    let long = "a".repeat(1200);
+    for change_id in ["", long.as_str(), "c\u{0}d\ne🚀"] {
+        let command = ToolCommand::ApiGenerate {
+            change_id: change_id.to_owned(),
+        };
+        match &command {
+            ToolCommand::ApiGenerate { change_id: kept } => assert_eq!(
+                kept, change_id,
+                "change_id {change_id:?} 原样承载（不校验、不裁剪）"
+            ),
+            other => panic!("变体漂移：{other:?}"),
+        }
+        assert_eq!(
+            command,
+            ToolCommand::ApiGenerate {
+                change_id: change_id.to_owned()
+            },
+            "同值等值（PartialEq 覆盖载荷）"
+        );
+        assert_ne!(
+            command,
+            ToolCommand::ApiGenerate {
+                change_id: format!("{change_id}-x")
+            },
+            "载荷不同即不等（不能漏比较）"
+        );
+    }
+}
+
+/// 正向（AC-6 类型面）：`Debug` / `Clone` / `PartialEq` / `Eq` 派生与 `RunFault` 同口径；
+/// `ToolStepOutput::ApiGenerate` 的 `TryFrom` 往返相等。
+#[test]
+fn artifact_generate_outcome类型面与tryfrom往返() {
+    fn assert_traits<T: std::fmt::Debug + Clone + PartialEq + Eq>() {}
+    assert_traits::<ArtifactGenerateOutcome>();
+    assert_traits::<RunFault>();
+
+    let outcome = ArtifactGenerateOutcome {
+        written: vec!["a.i.rs".to_owned()],
+        unchanged: Vec::new(),
+        diagnostics: vec!["诊断".to_owned()],
+        fault: Some(RunFault::Stopped),
+    };
+    let cloned = outcome.clone();
+    assert_eq!(cloned, outcome, "Clone + PartialEq 逐字段");
+    assert!(!format!("{outcome:?}").is_empty(), "Debug 可用");
+
+    let output = ToolStepOutput::ApiGenerate(outcome.clone());
+    assert_eq!(
+        ArtifactGenerateOutcome::try_from(output).expect("变体命中应 Ok"),
+        outcome,
+        "`TryFrom<ToolStepOutput>` 往返恒等"
+    );
+}
+
+/// 异常（AC-6 类型面）：零 `Serialize`——派生行与结构块处 `Serialize` / `serde` 零命中
+/// （不出线、不进 `RunUpdate` / `RunNodeRecord` / bindings）。
+#[test]
+fn artifact_generate_outcome零serialize不出线() {
+    let source = include_str!("port.rs");
+    let at = source
+        .find("pub struct ArtifactGenerateOutcome {")
+        .expect("结构定义在案");
+    let derives_start = source[..at].rfind("#[derive(").expect("派生行在案");
+    let derives = &source[derives_start..at];
+    assert!(
+        derives.contains("Debug")
+            && derives.contains("Clone")
+            && derives.contains("PartialEq")
+            && derives.contains("Eq"),
+        "派生面与 `RunFault` 同口径：{derives}"
+    );
+    assert!(
+        !derives.contains("Serialize") && !derives.contains("specta"),
+        "MUST NOT 派生 `Serialize` / `specta::Type`（与 `RunFault` 同口径，零出线）：{derives}"
+    );
+    let block_end = source[at..]
+        .find("\n}\n")
+        .map(|offset| at + offset)
+        .expect("结构块结束在案");
+    let block = &source[at..block_end];
+    assert!(
+        !block.contains("serde(rename") && !block.contains("#[serde"),
+        "结构块内零 `serde` 属性：{block}"
+    );
+}
+
+/// 边界（AC-6 类型面）：从其它 `ToolStepOutput` 变体做 `TryFrom` ⇒ `Err(())`（output
+/// drift 统一形态）；`fault` 三态各可构造且与 `diagnostics` 正交。
+#[test]
+fn artifact_generate_outcome跨变体tryfrom拒绝且fault正交() {
+    let others = vec![
+        ToolStepOutput::StaticCheck(StaticCheckOutcome {
+            fault: None,
+            passed: true,
+            diagnostics: String::new(),
+            output_ref: None,
+            report_dir: String::new(),
+        }),
+        ToolStepOutput::DecisionLog(DecisionLogOutcome {
+            phase: "implement".to_owned(),
+        }),
+        ToolStepOutput::ArchiveSeal(ArchiveOutcome {
+            name: "c".to_owned(),
+            archived_date: "2026-10-01".to_owned(),
+        }),
+    ];
+    for output in others {
+        assert_eq!(
+            ArtifactGenerateOutcome::try_from(output.clone()),
+            Err(()),
+            "非 `ApiGenerate` 变体一律 `Err(())`（output drift 统一形态）：{output:?}"
+        );
+    }
+
+    // `fault` 三态与 `diagnostics` 正交：四组组合均可构造且互不推导
+    let combinations = [
+        (None, true),
+        (Some(RunFault::Stopped), true),
+        (Some(RunFault::Environment("超时".to_owned())), true),
+        (None, false),
+    ];
+    for (fault, has_diagnostics) in combinations {
+        let outcome = ArtifactGenerateOutcome {
+            written: Vec::new(),
+            unchanged: Vec::new(),
+            diagnostics: if has_diagnostics {
+                vec!["诊断".to_owned()]
+            } else {
+                Vec::new()
+            },
+            fault: fault.clone(),
+        };
+        assert_eq!(outcome.fault, fault, "fault 原样保真");
+        assert_eq!(
+            outcome.diagnostics.is_empty(),
+            !has_diagnostics,
+            "diagnostics 面独立于 fault（二者正交）"
+        );
+    }
 }

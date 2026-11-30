@@ -2247,7 +2247,7 @@ fn channel面五kind通知各自一拍且零载荷键() {
 // 零参构造（无 `recorded(change)` 装配分支——默认即 recorded）→ `LocalToolSteps`
 // StaticCheck 步 → 平台 shim 命令真实 spawn → infra/exec 单点落单一 `.log` 并
 // 回填 `output_ref`；审计行落库。与 `change_flow_start_with` 的组合根装配同式
-//（同一 `LocalToolSteps::new(...)` 八参 + `ProcessStaticCheck::new()`）。
+//（同一 `LocalToolSteps::new(...)` 九参 + `ProcessStaticCheck::new()`）。
 // ---------------------------------------------------------------------------
 
 /// PATH 前置 workspace 根窗口（shim 裸名经 PATH 解析；经 commands 级 PATH 锁
@@ -2319,6 +2319,7 @@ async fn 组合根装配_staticcheck步默认recorded落单一log并回填引用
         Arc::new(checks_runtime::ProcessTestExecution::new()),
         Arc::new(checks_runtime::ProcessMutation::new()),
         Arc::new(archi_runtime::LocalArchiCheck::new()),
+        None,
         Arc::new(vcs_runtime::ProcessArchiveVcs::new()),
         store_port,
         "run-assembly".to_owned(),
@@ -3218,6 +3219,7 @@ async fn 组合根装配_archicheck命令由第五形参承接且报告目录为
         Arc::new(checks_runtime::ProcessTestExecution::new()),
         Arc::new(checks_runtime::ProcessMutation::new()),
         Arc::new(archi_runtime::LocalArchiCheck::new()),
+        None,
         Arc::new(vcs_runtime::ProcessArchiveVcs::new()),
         store_port,
         "run-archi".to_owned(),
@@ -3356,6 +3358,7 @@ async fn 注入runner失败面_不降级假通过且其余三runner零误调用(
         Arc::new(ZeroCallCheckRunner::new(Arc::clone(&seen))),
         Arc::new(ZeroCallCheckRunner::new(Arc::clone(&seen))),
         Arc::clone(&archi) as Arc<dyn orchestration::port::ArchiCheckRunner>,
+        None,
         Arc::new(vcs_runtime::ProcessArchiveVcs::new()),
         store_port,
         "run-archi-failure".to_owned(),
@@ -3454,6 +3457,7 @@ async fn run启动路径_implement恰一步archicheck且注入runner恰一次调
         Arc::new(ZeroCallCheckRunner::new(Arc::clone(&seen))),
         Arc::new(ZeroCallCheckRunner::new(Arc::clone(&seen))),
         Arc::clone(&archi) as Arc<dyn orchestration::port::ArchiCheckRunner>,
+        None,
         Arc::new(vcs_runtime::ProcessArchiveVcs::new()),
         store_port,
         "run-archi-path".to_owned(),
@@ -4016,6 +4020,7 @@ async fn 组合根装配_请求上抛通道原样透传且core依赖零反向边
         Arc::new(checks_runtime::ProcessTestExecution::new()),
         Arc::new(checks_runtime::ProcessMutation::new()),
         Arc::new(archi_runtime::LocalArchiCheck::new()),
+        None,
         Arc::new(vcs_runtime::ProcessArchiveVcs::new()),
         store_port,
         "run-passthrough".to_owned(),
@@ -5792,4 +5797,139 @@ fn 流程组合根零第二份写盘() {
             "该类型只出现在导入与注入两处：{line}"
         );
     }
+}
+
+// ===========================================================================
+// 本变更：组合根的契约生成缝装配（`generate` 位在 archi 与 vcs 之间）
+// ===========================================================================
+
+/// 壳层 `LocalToolSteps::new(…)` 的实参表（自调用点至收口 `)`，含逐行实参）。
+fn local_tool_steps_args(source: &str) -> String {
+    let start = source
+        .find("LocalToolSteps::new(")
+        .expect("组合根装配调用在案");
+    let rest = &source[start..];
+    // 装配调用以「顶格缩进 + `));`」收口（内层 `Arc::new(...)` 的 `))` 不构成边界）
+    let end = rest
+        .find(
+            "
+    ));",
+        )
+        .map(|offset| {
+            offset
+                + "
+    ));"
+                .len()
+        })
+        .unwrap_or(rest.len());
+    rest[..end].to_owned()
+}
+
+/// 正向（AC-6）：`LocalToolSteps::new(` 恰一处装配，实参序为
+/// `[anchors, static_check, test_execution, mutation, archi, generate, vcs, store, run_id]`
+/// ——`generate` 位是 `Some(Arc::new(LocalArtifactGenerate::new()) as Arc<dyn
+/// ArtifactGenerateRunner>)`；`use archi_runtime::{LocalArchiCheck, LocalArtifactGenerate}`
+/// 同在。
+#[test]
+fn 组合根装配注入契约生成缝且位在archi与vcs之间() {
+    let source = include_str!("mod.rs");
+    assert_eq!(
+        source.matches("LocalToolSteps::new(").count(),
+        1,
+        "组合根装配恰一处（零第二条装配路径）"
+    );
+    assert!(
+        source.contains(
+            "Some(Arc::new(LocalArtifactGenerate::new()) as Arc<dyn ArtifactGenerateRunner>)"
+        ),
+        "generate 位实参在位（显式类型转换成 trait 对象）"
+    );
+    assert_eq!(
+        source.matches("LocalArtifactGenerate::new()").count(),
+        1,
+        "壳层恰一处构造（单点装配）"
+    );
+    assert!(
+        source.contains("use archi_runtime::{LocalArchiCheck, LocalArtifactGenerate};"),
+        "导入单点（同批 `use`）"
+    );
+    assert!(
+        source.contains("ArtifactGenerateRunner"),
+        "trait 名经 `orchestration::port` 导入（`use` 面在位）"
+    );
+
+    // 实参相对序：archi → generate → vcs
+    let args = local_tool_steps_args(source);
+    let archi_at = args.find("LocalArchiCheck::new()").expect("archi 位实参");
+    let generate_at = args
+        .find("LocalArtifactGenerate::new()")
+        .expect("generate 位实参");
+    let vcs_at = args.find("Arc::clone(&vcs)").expect("vcs 位实参");
+    assert!(
+        archi_at < generate_at && generate_at < vcs_at,
+        "实参序：archi（第 5）→ generate（第 6）→ vcs（第 7）（{archi_at} / {generate_at} / {vcs_at}）"
+    );
+
+    // 五既有缝类型与相对序不变（仅插入一位）
+    let static_at = args
+        .find("ProcessStaticCheck::new()")
+        .expect("static 位实参");
+    let execution_at = args
+        .find("ProcessTestExecution::new()")
+        .expect("test-execution 位实参");
+    let mutation_at = args
+        .find("ProcessMutation::new()")
+        .expect("mutation 位实参");
+    let store_at = args.find("Arc::clone(&store_port)").expect("store 位实参");
+    assert!(
+        static_at < execution_at
+            && execution_at < mutation_at
+            && mutation_at < archi_at
+            && vcs_at < store_at,
+        "既有五缝相对序不变（仅插入 generate 一位）"
+    );
+}
+
+/// 异常（AC-6）：generate 位 MUST NOT 为 `None`——壳层装配的缺席面由 `steps` 臂以显式
+/// `Err` 表达（不静默成功），故生产装配恒给 `Some(...)`；同批 `use` 零遗漏。
+#[test]
+fn 组合根装配generate位非空且导入零遗漏() {
+    let source = include_str!("mod.rs");
+    let args = local_tool_steps_args(source);
+    assert!(
+        !args.contains("None,"),
+        "generate 位 MUST NOT 为 `None`（生产装配恒在位）"
+    );
+    assert!(
+        args.contains("Some(Arc::new(LocalArtifactGenerate::new())"),
+        "generate 位实参为 `Some(...)`"
+    );
+    assert!(
+        source.contains("use archi_runtime::{LocalArchiCheck, LocalArtifactGenerate};"),
+        "两类型同批导入（单点 `use`）"
+    );
+    assert!(
+        source.contains("ArtifactGenerateRunner"),
+        "trait 面导入在位（`Some(... as Arc<dyn ArtifactGenerateRunner>)` 的类型来源）"
+    );
+}
+
+/// 边界（AC-6）：既有五缝类型与相对序不变（仅插入一位）；既有 start / stop / watch /
+/// answer / confirm 命令面在案（装配改动零触及命令面）。
+#[test]
+fn 组合根装配既有命令面零触及() {
+    let source = include_str!("mod.rs");
+    for command in [
+        "pub(crate) async fn change_flow_start_with",
+        "change_flow_stop",
+        "change_flow_watch",
+        "change_flow_answer",
+        "change_flow_confirm",
+    ] {
+        assert!(source.contains(command), "既有命令面在案：{command}");
+    }
+    // 九参装配（`anchors` + 四检查缝 + 生成缝 + vcs + store + run_id）
+    let args = local_tool_steps_args(source);
+    let commas = args.matches(',').count();
+    assert!(commas >= 8, "实参表至少八处分隔（九参形态），实际 {commas}");
 }

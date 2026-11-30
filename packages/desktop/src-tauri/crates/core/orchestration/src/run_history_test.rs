@@ -301,8 +301,12 @@ fn 全词汇直映射二十二值零过滤() {
             ChangeStepKind::ArchiCheck,
             workflow::state::RunStepKind::ArchiCheck,
         ),
+        (
+            ChangeStepKind::ApiGenerate,
+            workflow::state::RunStepKind::ApiGenerate,
+        ),
     ];
-    assert_eq!(all.len(), 22, "二十二值封闭集全枚举");
+    assert_eq!(all.len(), 23, "二十三值封闭集全枚举");
 
     let nodes: Vec<ChangeStepState> = all
         .iter()
@@ -319,8 +323,8 @@ fn 全词汇直映射二十二值零过滤() {
 
     assert_eq!(
         command.nodes.len(),
-        22,
-        "二十二值全词汇零过滤（archi_check / cleanup / clean 节点在案）"
+        23,
+        "二十三值全词汇零过滤（archi_check / api_generate / cleanup / clean 节点在案）"
     );
     for (index, (_, expect)) in all.iter().enumerate() {
         assert_eq!(command.nodes[index].step, *expect, "第 {index} 词汇直映射");

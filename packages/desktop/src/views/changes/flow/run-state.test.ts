@@ -344,7 +344,7 @@ describe('runStepNodes：稳定身份键渲染（overlay 输入面）', () => {
     });
   });
 
-  it('四类可辨：二十二步词汇 → WorkerAgent / ToolStep / Git / Gate 分组与 role 逐词对应', () => {
+  it('四类可辨：二十三步词汇 → WorkerAgent / ToolStep / Git / Gate 分组与 role 逐词对应', () => {
     const GROUP_OF: Record<
       ChangeStepKind,
       {
@@ -360,6 +360,7 @@ describe('runStepNodes：稳定身份键渲染（overlay 输入面）', () => {
       testExecution: { group: 'toolStep', role: null },
       mutationTest: { group: 'toolStep', role: null },
       archiCheck: { group: 'toolStep', role: null },
+      apiGenerate: { group: 'toolStep', role: null },
       clean: { group: 'git', role: null },
       phaseLog: { group: 'toolStep', role: null },
       verdictGate: { group: 'gate', role: null },
@@ -381,7 +382,7 @@ describe('runStepNodes：稳定身份键渲染（overlay 输入面）', () => {
     );
 
     const nodes = runStepNodes(steps, REQUIREMENT_PHASES);
-    expect(nodes).toHaveLength(22);
+    expect(nodes).toHaveLength(23);
     for (const node of nodes) {
       const expected = GROUP_OF[node.runStepKind];
       expect(node.group).toBe(expected.group);
@@ -442,8 +443,8 @@ describe('run-state：缺省字段（推导不崩）', () => {
   });
 });
 
-// RunStepKind 词汇 import 面锚（二十二值全词汇直测归一单点的输入域——mutation_test
-// 拆步新词、cleanup 尽力步与 clean 基线恢复步新臂在案、archi_check 架构门禁步尾词
+// RunStepKind 词汇 import 面锚（二十三值全词汇直测归一单点的输入域——mutation_test
+// 拆步新词、cleanup 尽力步与 clean 基线恢复步新臂在案、archi_check / api_generate
 // 在案，AC-1 / AC-2 / AC-16）
 const PERSISTED_WORDS: RunStepKind[] = [
   'executor',
@@ -468,11 +469,12 @@ const PERSISTED_WORDS: RunStepKind[] = [
   'seal',
   'finalize',
   'archi_check',
+  'api_generate',
 ];
 
-/** 二十二值 snake 词 → camel 词期望表（normalizeKind 逐词对拍——词汇漂移即断；
- * cleanup 为 identity 词、snake / camel 同形零显式 case；archi_check → archiCheck
- * 为架构门禁步新臂）。 */
+/** 二十三值 snake 词 → camel 词期望表（normalizeKind 逐词对拍——词汇漂移即断；
+ * cleanup 为 identity 词、snake / camel 同形零显式 case；api_generate → apiGenerate
+ * 为契约生成步新臂）。 */
 const NORMALIZE_EXPECTED: Array<[RunStepKind, ChangeStepKind]> = [
   ['executor', 'executor'],
   ['evaluator', 'evaluator'],
@@ -496,10 +498,11 @@ const NORMALIZE_EXPECTED: Array<[RunStepKind, ChangeStepKind]> = [
   ['seal', 'seal'],
   ['finalize', 'finalize'],
   ['archi_check', 'archiCheck'],
+  ['api_generate', 'apiGenerate'],
 ];
 
-describe('unifiedRunNodes：二十二值词汇全量归一', () => {
-  it('二十二值 snake 词全量归一可达（normalizeKind 逐词对拍——词汇漂移即断）', () => {
+describe('unifiedRunNodes：二十三值词汇全量归一', () => {
+  it('二十三值 snake 词全量归一可达（normalizeKind 逐词对拍——词汇漂移即断）', () => {
     const steps = PERSISTED_WORDS.map((step, index) =>
       runStepRow({ instanceNo: index, step, sessionId: null }),
     );
@@ -513,7 +516,7 @@ describe('unifiedRunNodes：二十二值词汇全量归一', () => {
     }
   });
 
-  it('双向 round-trip：stepWord(normalizeKind(word)) 恒回 snake 词（二十二值全词汇）', () => {
+  it('双向 round-trip：stepWord(normalizeKind(word)) 恒回 snake 词（二十三值全词汇）', () => {
     const steps = PERSISTED_WORDS.map((step, index) =>
       runStepRow({ instanceNo: index, step, sessionId: null }),
     );
@@ -842,22 +845,23 @@ describe('mutationTest 步词汇归一与分组（AC-2）', () => {
     expect(nodes[0].role).toBeNull();
   });
 
-  it('零过滤丢步：二十二词全词汇经 runStepNodes 全量出图（mutation_test / cleanup / clean / archi_check 在案不被滤除）', () => {
+  it('零过滤丢步：二十三词全词汇经 runStepNodes 全量出图（mutation_test / cleanup / clean / archi_check / api_generate 在案不被滤除）', () => {
     const steps = PERSISTED_WORDS.map((step, index) =>
       stepRow({ instanceNo: index, step: normalizeWord(step), sessionId: null }),
     );
     const nodes = runStepNodes(steps, REQUIREMENT_PHASES);
-    // 二十二词全量出图（零过滤）
-    expect(nodes).toHaveLength(22);
+    // 二十三词全量出图（零过滤）
+    expect(nodes).toHaveLength(23);
     expect(nodes.some((node) => node.runStepKind === 'mutationTest')).toBe(true);
     expect(nodes.some((node) => node.runStepKind === 'cleanup')).toBe(true);
     expect(nodes.some((node) => node.runStepKind === 'clean')).toBe(true);
     expect(nodes.some((node) => node.runStepKind === 'archiCheck')).toBe(true);
-    expect(new Set(nodes.map((node) => node.id)).size).toBe(22);
+    expect(nodes.some((node) => node.runStepKind === 'apiGenerate')).toBe(true);
+    expect(new Set(nodes.map((node) => node.id)).size).toBe(23);
   });
 });
 
-/** snake 词 → 活面 camel 词（测试内小表——22 词 round-trip 用）。 */
+/** snake 词 → 活面 camel 词（测试内小表——23 词 round-trip 用）。 */
 function normalizeWord(word: RunStepKind): ChangeStepKind {
   const entry = NORMALIZE_EXPECTED.find(([snake]) => snake === word);
   if (!entry) {
@@ -1308,5 +1312,67 @@ describe('run-state：畸形步记录防御（旧报告 / 反序列化残留）'
     const node = runStepNodes(unified, REQUIREMENT_PHASES)[0];
     expect(node.runStepKind).toBe('archiCheck');
     expect(nodeIdentityKey(node)).toBe('implement:1:archi_check:undefined');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 契约生成步词汇（AC-12）：`api_generate` ↔ `apiGenerate` 归一 / 分组 / 身份键
+// ---------------------------------------------------------------------------
+
+describe('契约生成步词汇归一（api_generate ↔ apiGenerate）', () => {
+  it('正向：api_generate 归一为 apiGenerate，反向 stepWord 回 snake 词；group 归 toolStep、role 恒 null', () => {
+    // 库读史 snake 词 `api_generate` 经归一单点进入活面
+    const nodes = runStepNodes(
+      unifiedRunNodes(
+        [runEntry({ nodes: [runStepRow({ step: 'api_generate', sessionId: null })] })],
+        null,
+      ),
+      REQUIREMENT_PHASES,
+    );
+    expect(nodes).toHaveLength(1);
+    expect(nodes[0].runStepKind).toBe('apiGenerate');
+    expect(nodes[0].group).toBe('toolStep');
+    expect(nodes[0].role).toBeNull();
+    expect(nodes[0].detail).toBeNull();
+    // 反向归一：身份键内嵌 stepWord(apiGenerate) = api_generate（与后端端点逐字可比）
+    expect(nodeIdentityKey(nodes[0])).toBe('implement:1:api_generate:0');
+    expect(nodes[0].id).toContain('apiGenerate');
+  });
+
+  it('异常：枚举外字符串（未知词）落 default 归 toolStep、身份键原样、不崩不抛', () => {
+    const unknownKind = 'apiGenerateNext' as ChangeStepKind;
+    const steps = [stepRow({ step: unknownKind, sessionId: null })];
+    const nodes = runStepNodes(steps, REQUIREMENT_PHASES);
+    expect(nodes).toHaveLength(1);
+    expect(nodes[0].runStepKind).toBe(unknownKind);
+    expect(nodes[0].group).toBe('toolStep');
+    expect(nodes[0].role).toBeNull();
+    expect(nodeIdentityKey(nodes[0])).toContain(unknownKind);
+  });
+
+  it('边界：23 值全词汇出图零过滤、逐词 round-trip、身份键互异且 apiGenerate 在末位', () => {
+    const steps = PERSISTED_WORDS.map((step, index) =>
+      runStepRow({ instanceNo: index, step, sessionId: null }),
+    );
+    const nodes = runStepNodes(
+      unifiedRunNodes([runEntry({ nodes: steps })], null),
+      REQUIREMENT_PHASES,
+    );
+    expect(nodes).toHaveLength(23);
+    expect(PERSISTED_WORDS[PERSISTED_WORDS.length - 1]).toBe('api_generate');
+    expect(nodes.some((node) => node.runStepKind === 'apiGenerate')).toBe(true);
+
+    // 逐词 round-trip：身份键的步段回到 snake 词（23 值逐字对应）
+    const SNAKE_BY_CAMEL = new Map<ChangeStepKind, RunStepKind>(
+      NORMALIZE_EXPECTED.map(([snake, camel]): [ChangeStepKind, RunStepKind] => [camel, snake]),
+    );
+    expect(SNAKE_BY_CAMEL.size).toBe(23);
+    for (const node of nodes) {
+      const snake = SNAKE_BY_CAMEL.get(node.runStepKind);
+      expect(snake).toBeDefined();
+      expect(nodeIdentityKey(node)).toContain(`:${snake}:`);
+    }
+    // 身份键 23 值互异（无碰撞）
+    expect(new Set(nodes.map((node) => node.id)).size).toBe(23);
   });
 });

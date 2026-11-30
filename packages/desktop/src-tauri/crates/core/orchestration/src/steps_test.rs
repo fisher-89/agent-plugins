@@ -30,11 +30,11 @@ use workflow::write::{ArchiveOutcome, BacktrackInput, PhaseLogInput, SessionAnch
 use foundation::cancel::CancelFlag;
 
 use crate::port::{
-    ArchiCheckMode, ArchiCheckOutcome, ArchiCheckRunner, ArchiveVcsPort, BoxToolFuture,
-    MutationCounts, MutationSkipReason, MutationTestConclusion, MutationTestOutcome, OutputRefSink,
-    RebaseOutcome, StaticCheckOutcome, StaticCheckRunner, TestExecutionConclusion,
-    TestExecutionOutcome, TestExecutionRunner, ToolCommand, ToolStepOutput, ToolStepPort,
-    ToolStepRequest, WorktreeSnapshot,
+    ArchiCheckMode, ArchiCheckOutcome, ArchiCheckRunner, ArchiveVcsPort, ArtifactGenerateOutcome,
+    ArtifactGenerateRunner, BoxToolFuture, MutationCounts, MutationSkipReason,
+    MutationTestConclusion, MutationTestOutcome, OutputRefSink, RebaseOutcome, StaticCheckOutcome,
+    StaticCheckRunner, TestExecutionConclusion, TestExecutionOutcome, TestExecutionRunner,
+    ToolCommand, ToolStepOutput, ToolStepPort, ToolStepRequest, WorktreeSnapshot,
 };
 use crate::steps::LocalToolSteps;
 use foundation::layout::ReportSlot;
@@ -644,8 +644,8 @@ impl ArchiCheckRunner for UnusedArchiRunner {
     }
 }
 
-/// 组合根装配句柄：steps + 双 runner + mutation 假件（调用记录读面）。八参构造
-/// 同式——run 级锚点 + 四检查缝（含 archi 门禁）+ vcs 缝 + store 缝 + run_id
+/// 组合根装配句柄：steps + 双 runner + mutation 假件（调用记录读面）。九参构造
+/// 同式——run 级锚点 + 四检查缝（含 archi 门禁）+ 生成缝 + vcs 缝 + store 缝 + run_id
 ///（组合根一次装配）。
 struct Assembled {
     steps: Arc<LocalToolSteps>,
@@ -708,6 +708,7 @@ fn assemble_with_vcs_and_mutation(
         Arc::clone(&execution) as Arc<dyn TestExecutionRunner>,
         Arc::clone(&mutation) as Arc<dyn crate::port::MutationRunner>,
         Arc::new(UnusedArchiRunner),
+        None,
         Arc::clone(&vcs) as Arc<dyn ArchiveVcsPort>,
         store,
         run_id.to_owned(),
@@ -4234,6 +4235,7 @@ fn assemble_with_archi(
         Arc::new(FakeTestExecutionRunner::passing()) as Arc<dyn TestExecutionRunner>,
         Arc::new(FakeMutationRunner::skipping()) as Arc<dyn crate::port::MutationRunner>,
         archi as Arc<dyn ArchiCheckRunner>,
+        None,
         vcs as Arc<dyn ArchiveVcsPort>,
         store,
         run_id.to_owned(),
@@ -6487,5 +6489,273 @@ async fn archive_preflight执行根越界_探测不读域外且出线原值() {
         payload.exec_root.as_deref(),
         Some(outside.to_string_lossy().as_ref()),
         "execRoot 出线原始越界值（原始列 vs 访问器两口径可辨）"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// 契约生成臂（AC-6）：装配缝在位 / 缺席显式 Err / 零审计行 / Err 原样上抛
+// ---------------------------------------------------------------------------
+
+/// 记录 `(root, cancel)` 并吐出预录产出的假契约生成 runner。
+struct FakeGenerateRunner {
+    calls: Mutex<Vec<(String, foundation::cancel::CancelFlag)>>,
+    result: Result<ArtifactGenerateOutcome, String>,
+}
+
+impl FakeGenerateRunner {
+    fn with_result(result: Result<ArtifactGenerateOutcome, String>) -> Self {
+        Self {
+            calls: Mutex::new(Vec::new()),
+            result,
+        }
+    }
+
+    fn calls(&self) -> Vec<(String, foundation::cancel::CancelFlag)> {
+        self.calls.lock().expect("calls 锁不可中毒").clone()
+    }
+}
+
+impl ArtifactGenerateRunner for FakeGenerateRunner {
+    fn run(&self, root: &str, cancel: foundation::cancel::CancelFlag) -> BoxToolFuture {
+        self.calls
+            .lock()
+            .expect("calls 锁不可中毒")
+            .push((root.to_owned(), cancel));
+        let result = self.result.clone();
+        Box::pin(async move { result.map(ToolStepOutput::ApiGenerate) })
+    }
+}
+
+/// 生成面产出（三 `Vec` 空 + `fault = None` 的零产出成功形态）。
+fn zero_generate_outcome() -> ArtifactGenerateOutcome {
+    ArtifactGenerateOutcome {
+        written: Vec::new(),
+        unchanged: Vec::new(),
+        diagnostics: Vec::new(),
+        fault: None,
+    }
+}
+
+/// 组合根装配（显式生成缝注入——本节的观察面；其余八缝同 [`assemble`] 缺省形态）。
+fn assemble_with_generate(
+    store: Arc<dyn ChangeStateStore>,
+    run_id: &str,
+    generate: Option<Arc<dyn ArtifactGenerateRunner>>,
+) -> Arc<LocalToolSteps> {
+    Arc::new(LocalToolSteps::new(
+        Arc::new(SessionAnchors::new()),
+        Arc::new(FakeRunner::passing()) as Arc<dyn StaticCheckRunner>,
+        Arc::new(FakeTestExecutionRunner::passing()) as Arc<dyn TestExecutionRunner>,
+        Arc::new(FakeMutationRunner::skipping()) as Arc<dyn crate::port::MutationRunner>,
+        Arc::new(UnusedArchiRunner),
+        generate,
+        Arc::new(FakeVcs::clean()) as Arc<dyn ArchiveVcsPort>,
+        store,
+        run_id.to_owned(),
+    ))
+}
+
+/// 正向（AC-6）：九参装配（`generate = Some(fake)`）后 `run(ApiGenerate { change_id })`
+/// 走到 fake——`root` / `cancel` 逐字透传，产出 `ToolStepOutput::ApiGenerate` 与 fake
+/// 产出相等；`change_id` 在臂内零消费（不读 store、不派生 name）。
+#[tokio::test]
+async fn 契约生成臂装配在位_委托runner且root_cancel透传() {
+    let db = TestDb::open("api-generate-arm");
+    seed_change(db.store.as_ref(), CHANGE_ID, NAME, "requirement");
+    let outcome = ArtifactGenerateOutcome {
+        written: vec!["crates/core/archi/src/lib.i.rs".to_owned()],
+        unchanged: vec!["INDEX.toml".to_owned()],
+        diagnostics: Vec::new(),
+        fault: None,
+    };
+    let generate = Arc::new(FakeGenerateRunner::with_result(Ok(outcome.clone())));
+    let steps = assemble_with_generate(
+        db.store_arc(),
+        "run-api-generate",
+        Some(Arc::clone(&generate) as Arc<dyn ArtifactGenerateRunner>),
+    );
+    let cancel = foundation::cancel::CancelFlag::never();
+
+    let output = steps
+        .run(ToolStepRequest {
+            root: ROOT.to_owned(),
+            cancel: cancel.clone(),
+            command: ToolCommand::ApiGenerate {
+                change_id: CHANGE_ID.to_owned(),
+            },
+            on_output_ref: None,
+        })
+        .await
+        .expect("生成臂应成功");
+    match output {
+        ToolStepOutput::ApiGenerate(produced) => {
+            assert_eq!(produced, outcome, "载荷即 runner 产出（逐字相等）")
+        }
+        other => panic!("产出类型漂移（期望 ApiGenerate）：{other:?}"),
+    }
+    let calls = generate.calls();
+    assert_eq!(calls.len(), 1, "fake 恰一次调用");
+    assert_eq!(calls[0].0, ROOT, "`step.root` 逐字透传");
+    assert_eq!(
+        calls[0].1, cancel,
+        "`step.cancel` 原样透传（同一实例：`CancelFlag` 的 `PartialEq` 是身份比较）"
+    );
+}
+
+/// 异常（AC-6）：`generate = None` ⇒ 显式 `Err`（文案点名装配缺失），零写盘、零 panic、
+/// 零 `StepRecord`、不静默返回空产出；其余七臂在该装配下逐字不变（缺席不污染别的臂）。
+#[tokio::test]
+async fn 契约生成臂装配缺席显式err且不静默成功() {
+    let db = TestDb::open("api-generate-absent");
+    seed_change(db.store.as_ref(), CHANGE_ID, NAME, "requirement");
+    let steps = assemble_with_generate(db.store_arc(), "run-api-absent", None);
+
+    let error = steps
+        .run(ToolStepRequest {
+            root: ROOT.to_owned(),
+            cancel: foundation::cancel::CancelFlag::never(),
+            command: ToolCommand::ApiGenerate {
+                change_id: CHANGE_ID.to_owned(),
+            },
+            on_output_ref: None,
+        })
+        .await
+        .expect_err("装配缺席 MUST 显式 Err（不静默成功）");
+    for needle in ["契约生成 runner 未装配", "ArtifactGenerateRunner"] {
+        assert!(
+            error.contains(needle),
+            "错误文案点名装配缺失「{needle}」：{error}"
+        );
+    }
+    assert!(
+        db.store
+            .list_steps(CHANGE_ID, Some("run-api-absent"))
+            .expect("读试应成功")
+            .is_empty(),
+        "缺席臂零审计行"
+    );
+
+    // 缺席 generate 不污染其它臂：同一装配下相位机臂照常可用
+    let next = steps
+        .run(ToolStepRequest {
+            root: ROOT.to_owned(),
+            cancel: foundation::cancel::CancelFlag::never(),
+            command: ToolCommand::PhaseNext {
+                change_id: CHANGE_ID.to_owned(),
+                run_id: "run-api-absent".to_owned(),
+            },
+            on_output_ref: None,
+        })
+        .await
+        .expect("相位机臂不因生成缝缺席而失败");
+    assert!(
+        matches!(next, ToolStepOutput::PhaseNext(_)),
+        "其余臂行为不变"
+    );
+}
+
+/// 边界（AC-6）：生成臂**不落审计行**——`StepStateRecord` 零新增行（与 `StaticCheck` /
+/// `ArchiCheck` 的落行形态对比）；`StepKind` 枚举未新增第四个工具变体。
+#[tokio::test]
+async fn 契约生成臂零审计行且step_kind不扩变体() {
+    let db = TestDb::open("api-generate-audit");
+    seed_change(db.store.as_ref(), CHANGE_ID, NAME, "requirement");
+    let generate = Arc::new(FakeGenerateRunner::with_result(Ok(zero_generate_outcome())));
+    let steps = assemble_with_generate(
+        db.store_arc(),
+        "run-api-audit",
+        Some(Arc::clone(&generate) as Arc<dyn ArtifactGenerateRunner>),
+    );
+
+    // 对照面：static-check 臂落一行
+    let _ = run_step(
+        &steps,
+        ToolCommand::StaticCheck {
+            change_id: CHANGE_ID.to_owned(),
+            slot: ReportSlot::Test,
+        },
+    )
+    .await;
+    let baseline = db
+        .store
+        .list_steps(CHANGE_ID, Some("run-api-audit"))
+        .expect("读试应成功")
+        .len();
+    assert_eq!(baseline, 1, "static-check 臂落一行审计（对照面）");
+
+    for _ in 0..2 {
+        let _ = run_step(
+            &steps,
+            ToolCommand::ApiGenerate {
+                change_id: CHANGE_ID.to_owned(),
+            },
+        )
+        .await;
+    }
+    assert_eq!(generate.calls().len(), 2, "生成臂恰两次调用");
+    assert_eq!(
+        db.store
+            .list_steps(CHANGE_ID, Some("run-api-audit"))
+            .expect("读试应成功")
+            .len(),
+        baseline,
+        "生成臂零新增审计行（生成步是执行图节点，非相位机步骤）"
+    );
+
+    // `StepKind` 仍是九值封闭集（生成臂不新增审计词）
+    let kinds = [
+        StepKind::PhaseNext,
+        StepKind::PhaseStart,
+        StepKind::PhaseLog,
+        StepKind::Backtrack,
+        StepKind::DecisionLog,
+        StepKind::StaticCheck,
+        StepKind::TestExecution,
+        StepKind::MutationTest,
+        StepKind::ArchiCheck,
+    ];
+    assert_eq!(kinds.len(), 9, "相位机步骤种类恒九臂（生成臂不入集）");
+    assert!(
+        !kinds.iter().any(|kind| kind.as_str().contains("api")),
+        "`StepKind` 零 api_generate 词面"
+    );
+}
+
+/// 异常（AC-6）：runner `Err` 原样上抛（`err_string` 形态，不经 `audit_outcome` 改写）；
+/// 臂内零 panic、零审计行。
+#[tokio::test]
+async fn 契约生成臂runner_err原样上抛() {
+    let db = TestDb::open("api-generate-err");
+    seed_change(db.store.as_ref(), CHANGE_ID, NAME, "requirement");
+    let generate = Arc::new(FakeGenerateRunner::with_result(Err(
+        "契约渲染失败：模型坏".to_owned()
+    )));
+    let steps = assemble_with_generate(
+        db.store_arc(),
+        "run-api-err",
+        Some(Arc::clone(&generate) as Arc<dyn ArtifactGenerateRunner>),
+    );
+
+    let error = steps
+        .run(ToolStepRequest {
+            root: ROOT.to_owned(),
+            cancel: foundation::cancel::CancelFlag::never(),
+            command: ToolCommand::ApiGenerate {
+                change_id: CHANGE_ID.to_owned(),
+            },
+            on_output_ref: None,
+        })
+        .await
+        .expect_err("Err 臂应上抛");
+    assert_eq!(
+        error, "契约渲染失败：模型坏",
+        "错误串逐字上抛（零改写、零包装）"
+    );
+    assert!(
+        db.store
+            .list_steps(CHANGE_ID, Some("run-api-err"))
+            .expect("读试应成功")
+            .is_empty(),
+        "失败臂亦零审计行（生成臂整体不落行）"
     );
 }

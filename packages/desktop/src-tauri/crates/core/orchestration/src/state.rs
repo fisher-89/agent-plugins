@@ -33,8 +33,8 @@ impl ChangeRunStatus {
 
 /// 步词汇（四类节点可辨）：WorkerAgent 步（executor / evaluator / decision /
 /// spec-sync / resolve-conflicts）+ 相位机 / 工具步（phase-start / phase-log /
-/// static-check / test-execution / mutation-test / archi-check / preflight /
-/// seal）+ Git 步
+/// static-check / test-execution / mutation-test / archi-check / api-generate /
+/// preflight / seal）+ Git 步
 ///（clean / commit / rebase / merge / cleanup / finalize——clean 为 initialize
 /// 基线恢复步）+ Gate 三门。
 //
@@ -95,6 +95,8 @@ pub enum ChangeStepKind {
     Finalize,
     /// archi-check 门禁工具步（架构漂移判定，定向反馈边）
     ArchiCheck,
+    /// 契约生成工具步（dev-design 相位确定性生成一轮；尾部追加）
+    ApiGenerate,
 }
 
 impl ChangeStepKind {
@@ -124,6 +126,7 @@ impl ChangeStepKind {
             ChangeStepKind::Seal => "seal",
             ChangeStepKind::Finalize => "finalize",
             ChangeStepKind::ArchiCheck => "archi_check",
+            ChangeStepKind::ApiGenerate => "api_generate",
         }
     }
 }

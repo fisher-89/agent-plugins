@@ -50,6 +50,7 @@ const STEP_LABEL: Record<ChangeStepKind, string> = {
   cleanup: 'worktree 清理',
   seal: '归档收口',
   finalize: '归档落盘',
+  apiGenerate: '契约生成',
 };
 
 /** 步状态视觉：running pulse / failed 红态 / stopped 灰态 / passed 常态。 */

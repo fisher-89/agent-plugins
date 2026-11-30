@@ -16,11 +16,11 @@ use crate::decision::{ensure_backtrack_allowed, CandidateReport, DecisionAction,
 use crate::finish::FinishPayload;
 use crate::notify::RunNotifier;
 use crate::port::{
-    ArchiCheckMode, ArchiCheckOutcome, ArchiveVcsPort, MutationSkipReason, MutationTestConclusion,
-    MutationTestOutcome, OutputRefSink, RebaseOutcome, RunFault, RunHistoryPort,
-    StaticCheckOutcome, TestExecutionConclusion, TestExecutionOutcome, ToolCommand, ToolStepOutput,
-    ToolStepPort, WorkerAgentPort, WorkerRole, WorkerTurnOutcome, WorkerTurnRequest,
-    WorkflowSnapshotPort, WorktreeSnapshot,
+    ArchiCheckMode, ArchiCheckOutcome, ArchiveVcsPort, ArtifactGenerateOutcome, MutationSkipReason,
+    MutationTestConclusion, MutationTestOutcome, OutputRefSink, RebaseOutcome, RunFault,
+    RunHistoryPort, StaticCheckOutcome, TestExecutionConclusion, TestExecutionOutcome, ToolCommand,
+    ToolStepOutput, ToolStepPort, WorkerAgentPort, WorkerRole, WorkerTurnOutcome,
+    WorkerTurnRequest, WorkflowSnapshotPort, WorktreeSnapshot,
 };
 use crate::prompt::{decision_prompt, evaluator_prompt, merge_conflict_prompt, spec_sync_prompt};
 use crate::run_history;
@@ -595,6 +595,7 @@ async fn run_step(
         StepNode::TestExecution => step_test_execution(ctx, trace, cursor, step).await,
         StepNode::MutationTest => step_mutation_test(ctx, trace, cursor, step).await,
         StepNode::ArchiCheck => step_archi_check(ctx, trace, cursor, step).await,
+        StepNode::ApiGenerate => step_api_generate(ctx, trace, cursor, step).await,
         StepNode::Evaluator => {
             step_evaluator(ctx, trace, cursor).await?;
             Ok(StepFlow::Proceed)
@@ -1706,6 +1707,143 @@ async fn step_archi_check_feedback(
             outcome.diagnostics
         );
         // 反馈边：违例诊断注入同一 executor 会话（Continue）修复——修复节点为
+        // instance_no 递增的独立新节点，边 kind = feedback（phase 内回边）
+        let fix = run_worker(
+            ctx.worker,
+            ctx.guard,
+            ctx.request,
+            &ctx.request.root,
+            ctx.phase,
+            cursor.attempt,
+            WorkerRole::Executor,
+            fix_prompt,
+            cursor.executor_level,
+            cursor.executor_session.clone(),
+            trace,
+            EdgeKind::Feedback,
+            SettleMode::Immediate,
+        )
+        .await?;
+        cursor.executor_session = Some(fix.outcome.session_id);
+    }
+}
+
+/// 契约生成步执行体（`dev-design` 相位 `on_fail=FeedbackLoop{3}`）：与
+/// [`step_archi_check_feedback`] 逐段同型——fault 先行 / 无诊断即 passed / 诊断非空
+/// 进定向反馈边（注入**同一 executor 会话**，修复节点为 `instance_no` 递增的独立新
+/// 节点）/ 超限代写 fail 落账并升格相位 fail。
+///
+/// **本步不是门禁**：不判 `passed` 的检查结论、不代写 fail `phase_log`（只在反馈边
+/// 超限时升格）、不触发决策分叉。**零产出是成功**（接口面留白 / 未写 `.schema.json`
+/// / 入口未解析 ⇒ `written` 与 `unchanged` 皆空，步仍 passed）——把它判 fail 会让每个
+/// 「只改代码不动契约」的 dev-design 相位必然红一次。
+async fn step_api_generate(
+    ctx: &StepContext<'_>,
+    trace: &mut EdgeTrace,
+    cursor: &mut PhaseCursor,
+    step: &StepDefinition,
+) -> Result<StepFlow, Terminal> {
+    let limit = feedback_limit(step, "api-generate")?;
+    let mut feedback: u32 = 0;
+    loop {
+        let instance_no = begin_node(
+            ctx.guard,
+            trace,
+            ctx.phase,
+            cursor.attempt,
+            ChangeStepKind::ApiGenerate,
+            EdgeKind::Forward,
+        );
+        emit_node(
+            ctx.guard,
+            ctx.phase,
+            cursor.attempt,
+            ChangeStepKind::ApiGenerate,
+            instance_no,
+            StepSettle::running(),
+        );
+        let outcome: ArtifactGenerateOutcome = run_tool(
+            ctx.tools,
+            ctx.guard,
+            &ctx.request.root,
+            ToolCommand::ApiGenerate {
+                change_id: ctx.request.change_id.clone(),
+            },
+            "api-generate",
+            Some(StepIdentity {
+                phase: ctx.phase.to_owned(),
+                attempt: cursor.attempt,
+                step: ChangeStepKind::ApiGenerate,
+                instance_no,
+            }),
+        )
+        .await?;
+        // fault 先于结论：取消 / 环境错误不烧反馈边预算（零 executor 会话）、不升格
+        // 相位 fail；本 runner 零进程 ⇒ 生产路径 `fault` 恒 None，`Stopped` 由 runner
+        // 的取消观测产生
+        if let Some(fault) = outcome.fault.as_ref() {
+            return Err(settle_fault(
+                ctx.guard,
+                ctx.phase,
+                cursor.attempt,
+                ChangeStepKind::ApiGenerate,
+                instance_no,
+                fault,
+                None,
+                "",
+                None,
+            ));
+        }
+        if outcome.diagnostics.is_empty() {
+            let detail = if outcome.written.is_empty() && outcome.unchanged.is_empty() {
+                "生成物：零产出（契约面留白或入口未解析）".to_owned()
+            } else {
+                format!(
+                    "生成物：写入 {} 份 / 未变 {} 份",
+                    outcome.written.len(),
+                    outcome.unchanged.len()
+                )
+            };
+            emit_node(
+                ctx.guard,
+                ctx.phase,
+                cursor.attempt,
+                ChangeStepKind::ApiGenerate,
+                instance_no,
+                StepSettle::passed(Some(detail)),
+            );
+            return Ok(StepFlow::Proceed);
+        }
+        let diagnostics = outcome.diagnostics.join("\n");
+        emit_node(
+            ctx.guard,
+            ctx.phase,
+            cursor.attempt,
+            ChangeStepKind::ApiGenerate,
+            instance_no,
+            StepSettle::failed(Some(diagnose_brief(&diagnostics))),
+        );
+        if feedback >= limit {
+            step_gate_fail_phase_log(
+                ctx.tools,
+                ctx.guard,
+                ctx.request,
+                cursor,
+                ctx.phase,
+                GateFailLog {
+                    item: "契约生成",
+                    reason: "契约生成反馈边超限（连续修复仍未通过），相位升格 fail",
+                    diagnostics: &diagnostics,
+                },
+            )
+            .await?;
+            return Ok(StepFlow::Upgraded);
+        }
+        feedback += 1;
+        let fix_prompt = format!(
+            "契约生成失败（第 {feedback}/{limit} 次反馈修复）：请按诊断修订契约（.schema.json 或模型声明）后重新提交：\n\n{diagnostics}"
+        );
+        // 反馈边：诊断注入同一 executor 会话（Continue）修复——修复节点为
         // instance_no 递增的独立新节点，边 kind = feedback（phase 内回边）
         let fix = run_worker(
             ctx.worker,
@@ -3291,7 +3429,8 @@ async fn decision_session(
 /// report 原文 + 回溯重做窗口）：`fail_report` 取失败相位最新 attempt 的
 /// `report`（升格落账写入的完整明细，空则空串——prompt 侧渲染「（无报告文
 /// 本）」）；`backtrack_window` 原样取自写面 error 响应（零 store 读取、零相位
-/// 表推导——判据单源在写面）。
+/// 表推导——判据单源在写面）；`change` 取 `ChangeDetail.name`（change **目录
+/// 名**，`detail` 已在手——MUST NOT 回落到 `change_id`，那是 UUID）。
 fn build_decision_input(
     detail: &ChangeDetail,
     fail_phase: &str,
@@ -3346,6 +3485,7 @@ fn build_decision_input(
     DecisionInput {
         phase: fail_phase.to_owned(),
         attempt,
+        change: detail.name.clone(),
         fail_checklist,
         fail_report,
         allowed: allowed.to_vec(),
@@ -3755,6 +3895,16 @@ impl TryFrom<ToolStepOutput> for MutationTestOutcome {
     fn try_from(value: ToolStepOutput) -> Result<Self, Self::Error> {
         match value {
             ToolStepOutput::MutationTest(outcome) => Ok(outcome),
+            _ => Err(()),
+        }
+    }
+}
+
+impl TryFrom<ToolStepOutput> for ArtifactGenerateOutcome {
+    type Error = ();
+    fn try_from(value: ToolStepOutput) -> Result<Self, Self::Error> {
+        match value {
+            ToolStepOutput::ApiGenerate(outcome) => Ok(outcome),
             _ => Err(()),
         }
     }

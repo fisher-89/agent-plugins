@@ -20,6 +20,8 @@ pub use api_gen::*;
 mod report;
 mod runner;
 
+pub use runner::LocalArtifactGenerate;
+
 pub mod api_artifacts;
 
 #[cfg(test)]

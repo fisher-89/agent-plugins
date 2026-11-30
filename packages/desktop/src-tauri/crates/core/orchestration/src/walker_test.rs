@@ -10,13 +10,13 @@ use foundation::cancel::CancelFlag;
 use crate::control::{emit_node, ChangeFlowControl, RunGuard, StepSettle};
 use crate::notify::{NotifyContext, RunNotifier};
 use crate::port::{
-    ArchiCheckMode, ArchiCheckOutcome, ArchiCheckRunner, ArchiveVcsPort, BoxToolFuture,
-    BoxTurnFuture, IndexEntry, MutationCounts, MutationSkipReason, MutationTestConclusion,
-    MutationTestOutcome, OutputRefSink, RebaseOutcome, RunFault, RunHistoryPort,
-    StaticCheckOutcome, StaticCheckRunner, TestExecutionConclusion, TestExecutionOutcome,
-    TestExecutionRunner, ToolCommand, ToolStepOutput, ToolStepPort, ToolStepRequest,
-    WorkerAgentPort, WorkerRole, WorkerTurnOutcome, WorkerTurnRequest, WorkflowSnapshotPort,
-    WorktreeSnapshot,
+    ArchiCheckMode, ArchiCheckOutcome, ArchiCheckRunner, ArchiveVcsPort, ArtifactGenerateOutcome,
+    ArtifactGenerateRunner, BoxToolFuture, BoxTurnFuture, IndexEntry, MutationCounts,
+    MutationSkipReason, MutationTestConclusion, MutationTestOutcome, OutputRefSink, RebaseOutcome,
+    RunFault, RunHistoryPort, StaticCheckOutcome, StaticCheckRunner, TestExecutionConclusion,
+    TestExecutionOutcome, TestExecutionRunner, ToolCommand, ToolStepOutput, ToolStepPort,
+    ToolStepRequest, WorkerAgentPort, WorkerRole, WorkerTurnOutcome, WorkerTurnRequest,
+    WorkflowSnapshotPort, WorktreeSnapshot,
 };
 use crate::snapshot::StoreSnapshot;
 use crate::state::{
@@ -678,6 +678,8 @@ struct FakeTools {
     mutation: Mutex<VecDeque<MutationTestOutcome>>,
     /// archi-check 产出可编程序列（耗尽回落恒通过零诊断——本变更新形参的默认臂）
     archi_check: Mutex<VecDeque<ArchiCheckOutcome>>,
+    /// 契约生成产出可编程序列（耗尽回落零产出成功——dev-design 真实三步序的中间步）
+    api_generate: Mutex<VecDeque<ArtifactGenerateOutcome>>,
     /// 命中即 Err 的步标签（phase-next / phase-start / phase-log / backtrack /
     /// decision-log / static-check / test-execution / mutation-test /
     /// archive-preflight / archive-seal）
@@ -703,6 +705,7 @@ impl FakeTools {
             archive_seal: Mutex::new(VecDeque::new()),
             mutation: Mutex::new(VecDeque::new()),
             archi_check: Mutex::new(VecDeque::new()),
+            api_generate: Mutex::new(VecDeque::new()),
             fail_on: Mutex::new(None),
             phase_log_attempts: Mutex::new(VecDeque::new()),
             attempt_counter: AtomicUsize::new(0),
@@ -763,6 +766,13 @@ impl FakeTools {
         self
     }
 
+    /// 契约生成产出序列预录（零产出 / 计数面 / 诊断面 / fault 三态；耗尽回落零产出
+    /// 成功——生成步在既有链路里零扰动）。
+    fn with_api_generate(mut self, outcomes: Vec<ArtifactGenerateOutcome>) -> Self {
+        self.api_generate = Mutex::new(outcomes.into());
+        self
+    }
+
     fn with_test_execution(mut self, outcomes: Vec<TestExecutionOutcome>) -> Self {
         self.test_execution = Mutex::new(outcomes.into());
         self
@@ -799,6 +809,7 @@ fn command_label(command: &ToolCommand) -> &'static str {
         ToolCommand::ArchiCheck { .. } => "archi-check",
         ToolCommand::ArchivePreflight { .. } => "archive-preflight",
         ToolCommand::ArchiveSeal { .. } => "archive-seal",
+        ToolCommand::ApiGenerate { .. } => "api-generate",
     }
 }
 
@@ -1009,6 +1020,22 @@ impl ToolStepPort for FakeTools {
                         archived_date: "2026-10-01".to_owned(),
                     });
                 Box::pin(async move { Ok(ToolStepOutput::ArchiveSeal(outcome)) })
+            }
+            // 契约生成臂：预录产出逐次弹出（零产出 / 计数 / 诊断 / fault 三态），耗尽
+            // 回落**零产出成功**——dev-design 真实三步序的中间步不被装配缺席打断
+            ToolCommand::ApiGenerate { .. } => {
+                let outcome = self
+                    .api_generate
+                    .lock()
+                    .expect("api-generate 队列锁不可中毒")
+                    .pop_front()
+                    .unwrap_or(ArtifactGenerateOutcome {
+                        written: Vec::new(),
+                        unchanged: Vec::new(),
+                        diagnostics: Vec::new(),
+                        fault: None,
+                    });
+                Box::pin(async move { Ok(ToolStepOutput::ApiGenerate(outcome)) })
             }
         }
     }
@@ -2861,6 +2888,7 @@ async fn 真实写面组合全程演进对照一致() {
         Arc::new(NullTestExecutionRunner),
         Arc::new(NullMutationRunner),
         Arc::new(NullArchiRunner),
+        null_generate(),
         Arc::new(FakeVcs::clean()),
         db.store_arc(),
         "run-1".to_owned(),
@@ -3052,6 +3080,7 @@ async fn 重入自active_phase续走不重跑已pass相位() {
         Arc::new(NullTestExecutionRunner),
         Arc::new(NullMutationRunner),
         Arc::new(NullArchiRunner),
+        null_generate(),
         Arc::new(FakeVcs::clean()),
         db.store_arc(),
         "run-1".to_owned(),
@@ -4582,6 +4611,7 @@ async fn 真实写面组合_会话槽位落账与决策挂账全链对应() {
         Arc::new(NullTestExecutionRunner),
         Arc::new(NullMutationRunner),
         Arc::new(NullArchiRunner),
+        null_generate(),
         Arc::new(FakeVcs::clean()),
         db.store_arc(),
         "run-1".to_owned(),
@@ -4676,6 +4706,7 @@ async fn 真实写面组合_决策挂账先于解析_parse失败同样留痕() {
         Arc::new(NullTestExecutionRunner),
         Arc::new(NullMutationRunner),
         Arc::new(NullArchiRunner),
+        null_generate(),
         Arc::new(FakeVcs::clean()),
         db.store_arc(),
         "run-1".to_owned(),
@@ -4790,6 +4821,7 @@ async fn 真实写面组合_升格fail条目仅携executor槽位且修复轮续�
         Arc::new(NullTestExecutionRunner),
         Arc::new(NullMutationRunner),
         Arc::new(NullArchiRunner),
+        null_generate(),
         Arc::new(FakeVcs::clean()),
         db.store_arc(),
         "run-1".to_owned(),
@@ -5260,6 +5292,28 @@ impl TestExecutionRunner for NullTestExecutionRunner {
 /// mutation-test 空清单跳过占位（真实 LocalToolSteps 组合用例的注入 runner
 /// ——EmptyDiff 跳过面恒 Pass 零反馈，非突变用例不被扰动；可编程序列用例由
 /// FakeTools 可编程臂承载）。
+/// 契约生成 runner 的测试替身：恒**零产出成功**（既有全链路用例不含生成面断言；
+/// 生成步的三态断言由生成步扩展节的预录替身承载）。
+struct NullGenerateRunner;
+
+impl ArtifactGenerateRunner for NullGenerateRunner {
+    fn run(&self, _root: &str, _cancel: CancelFlag) -> BoxToolFuture {
+        Box::pin(async move {
+            Ok(ToolStepOutput::ApiGenerate(ArtifactGenerateOutcome {
+                written: Vec::new(),
+                unchanged: Vec::new(),
+                diagnostics: Vec::new(),
+                fault: None,
+            }))
+        })
+    }
+}
+
+/// 装配位实参（`None` 语义留给「装配缺席 ⇒ 显式 Err」用例，既有链路一律给替身）。
+fn null_generate() -> Option<Arc<dyn ArtifactGenerateRunner>> {
+    Some(Arc::new(NullGenerateRunner))
+}
+
 /// archi-check 门禁假件（本变更新形参的编译级补位：恒通过、零诊断——真实判定
 /// 在 `archi` crate 的判定面测试；用例面由 test-gen 相位补齐）。
 struct NullArchiRunner;
@@ -6096,6 +6150,7 @@ async fn 真件组合_多相位run落库回验_emit序与终态逐字段一致()
         Arc::new(NullTestExecutionRunner),
         Arc::new(NullMutationRunner),
         Arc::new(NullArchiRunner),
+        null_generate(),
         Arc::new(FakeVcs::clean()),
         db.store_arc(),
         "run-1".to_owned(),
@@ -6136,7 +6191,7 @@ async fn 真件组合_多相位run落库回验_emit序与终态逐字段一致()
     // 节点整包：node_seq 升序 = emit 序、二十一值全词汇零过滤、整包同刻
     let nodes = store.list_run_nodes("run-1").expect("节点读史应成功");
     assert!(!nodes.is_empty(), "多相位 run 节点整包非空");
-    const FULL_WORDS: [workflow::state::RunStepKind; 22] = [
+    const FULL_WORDS: [workflow::state::RunStepKind; 23] = [
         workflow::state::RunStepKind::Executor,
         workflow::state::RunStepKind::Evaluator,
         workflow::state::RunStepKind::Decision,
@@ -6159,11 +6214,12 @@ async fn 真件组合_多相位run落库回验_emit序与终态逐字段一致()
         workflow::state::RunStepKind::Seal,
         workflow::state::RunStepKind::Finalize,
         workflow::state::RunStepKind::ArchiCheck,
+        workflow::state::RunStepKind::ApiGenerate,
     ];
     for row in &nodes {
         assert!(
             FULL_WORDS.contains(&row.step),
-            "落库步词汇越二十二值全词汇封闭集，实际: {:?}",
+            "落库步词汇越二十三值全词汇封闭集，实际: {:?}",
             row.step
         );
         assert_eq!(
@@ -6353,6 +6409,7 @@ async fn 真实形态run零过滤_真实步在案而辅助步退场() {
     assert_eq!(
         distinct,
         vec![
+            "api_generate".to_owned(),
             "archi_check".to_owned(),
             "decision".to_owned(),
             "evaluator".to_owned(),
@@ -6534,6 +6591,7 @@ async fn 续走不重头_第二轮run已pass相位零重执行attempt延续() {
             Arc::new(NullTestExecutionRunner),
             Arc::new(NullMutationRunner),
             Arc::new(NullArchiRunner),
+            null_generate(),
             Arc::new(FakeVcs::clean()),
             db.store_arc(),
             "run-1".to_owned(),
@@ -6583,6 +6641,7 @@ async fn 续走不重头_第二轮run已pass相位零重执行attempt延续() {
             Arc::new(NullTestExecutionRunner),
             Arc::new(NullMutationRunner),
             Arc::new(NullArchiRunner),
+            null_generate(),
             Arc::new(FakeVcs::clean()),
             db.store_arc(),
             "run-2".to_owned(),
@@ -8902,6 +8961,7 @@ async fn 组合链路归档落库与空checklist落账() {
         Arc::new(NullTestExecutionRunner),
         Arc::new(NullMutationRunner),
         Arc::new(NullArchiRunner),
+        null_generate(),
         Arc::new(FakeVcs::clean()),
         db.store_arc(),
         "run-archive".to_owned(),
@@ -12119,6 +12179,7 @@ async fn 停止运行中检查步_秒级收敛stopped且无failed节点() {
         Arc::new(NullTestExecutionRunner),
         Arc::new(NullMutationRunner),
         Arc::new(NullArchiRunner),
+        null_generate(),
         Arc::new(FakeVcs::clean()),
         db.store_arc(),
         "run-1".to_owned(),
@@ -12230,6 +12291,7 @@ async fn 非取消类err收敛failed且文案含原错误串() {
         Arc::new(NullTestExecutionRunner),
         Arc::new(NullMutationRunner),
         Arc::new(NullArchiRunner),
+        null_generate(),
         Arc::new(FakeVcs::clean()),
         db.store_arc(),
         "run-1".to_owned(),
@@ -12512,6 +12574,7 @@ async fn 挂起且不观测cancel_walker不作步内截止且收口由runner产�
         Arc::new(NullTestExecutionRunner),
         Arc::new(NullMutationRunner),
         Arc::new(NullArchiRunner),
+        null_generate(),
         Arc::new(FakeVcs::clean()),
         db.store_arc(),
         "run-1".to_owned(),
@@ -14861,6 +14924,7 @@ async fn archi_check变更集取数失败收敛failed不降级无变更() {
         Arc::new(NullTestExecutionRunner),
         Arc::new(NullMutationRunner),
         archi,
+        null_generate(),
         Arc::clone(&vcs) as Arc<dyn ArchiveVcsPort>,
         db.store_arc(),
         "run-1".to_owned(),
@@ -16212,6 +16276,17 @@ impl ToolStepPort for ScriptedTools {
                 };
                 Box::pin(async move { Ok(ToolStepOutput::ArchiveSeal(outcome)) })
             }
+            // 契约生成臂：默认**零产出成功**（dev-design 真实三步序的中间步；本装置
+            // 只保证既有链路不被「装配缺席」打断——生成面的产出 / 诊断 / fault 三态
+            // 由生成步扩展节另行预录）
+            ToolCommand::ApiGenerate { .. } => Box::pin(async move {
+                Ok(ToolStepOutput::ApiGenerate(ArtifactGenerateOutcome {
+                    written: Vec::new(),
+                    unchanged: Vec::new(),
+                    diagnostics: Vec::new(),
+                    fault: None,
+                }))
+            }),
         }
     }
 }
@@ -17077,11 +17152,12 @@ fn 载荷装配点定义式各一处且升格落账函数已退场() {
             "装配点 `{definition}` 定义式恰一处"
         );
     }
-    // 调用点数：门禁升格单点 = 定义 + static-check / archi-check 两调用点
+    // 调用点数：门禁升格单点 = 定义 + static-check / archi-check / api-generate 三
+    // 调用点（生成步超限是同一落账判据的第三种触发者，零第二份实现）
     assert_eq!(
         code.matches("step_gate_fail_phase_log(").count(),
-        3,
-        "`step_gate_fail_phase_log` 定义 + 两调用点（static-check / archi-check）"
+        4,
+        "`step_gate_fail_phase_log` 定义 + 三调用点（static-check / archi-check / api-generate）"
     );
     assert_eq!(
         code.matches("test_execution_phase_log_input(").count(),
@@ -17158,8 +17234,8 @@ fn 死面退役八词零命中且feedback_limit调用点收窄() {
     );
     assert_eq!(
         code.matches("feedback_limit(step,").count(),
-        2,
-        "`feedback_limit(` 调用点总数恰 2（去一留二）"
+        3,
+        "`feedback_limit(` 调用点总数恰 3（static-check / archi-check / api-generate）"
     );
 }
 
@@ -17928,6 +18004,7 @@ async fn 开相attempt口径含stale且与pipeline条数可辨() {
         Arc::new(NullTestExecutionRunner),
         Arc::new(NullMutationRunner),
         Arc::new(NullArchiRunner),
+        null_generate(),
         Arc::new(FakeVcs::clean()),
         db.store_arc(),
         "run-attempt".to_owned(),
@@ -17982,6 +18059,7 @@ async fn 开相重入幂等_两次同attempt且行数不变() {
         Arc::new(NullTestExecutionRunner),
         Arc::new(NullMutationRunner),
         Arc::new(NullArchiRunner),
+        null_generate(),
         Arc::new(FakeVcs::clean()),
         db.store_arc(),
         "run-enter".to_owned(),
@@ -18074,6 +18152,7 @@ async fn 开相相位串边界五形态经写面err() {
         Arc::new(NullTestExecutionRunner),
         Arc::new(NullMutationRunner),
         Arc::new(NullArchiRunner),
+        null_generate(),
         Arc::new(FakeVcs::clean()),
         db.store_arc(),
         "run-boundary".to_owned(),
@@ -18180,6 +18259,7 @@ fn settle_probe_fixture(tag: &str) -> (TestDb, Arc<dyn ToolStepPort>, RunRequest
         Arc::new(NullTestExecutionRunner),
         Arc::new(NullMutationRunner),
         Arc::new(NullArchiRunner),
+        null_generate(),
         Arc::new(FakeVcs::clean()),
         db.store_arc(),
         format!("run-{tag}"),
@@ -20349,6 +20429,7 @@ async fn 整链节点总数等于真实步数之和且辅助步零出现() {
         Arc::new(NullTestExecutionRunner),
         Arc::new(NullMutationRunner),
         Arc::new(NullArchiRunner),
+        null_generate(),
         Arc::new(FakeVcs::clean()),
         db.store_arc(),
         "run-full-chain".to_owned(),
@@ -20395,7 +20476,7 @@ async fn 整链节点总数等于真实步数之和且辅助步零出现() {
     }
     let total: usize = expected.iter().map(|(_, count)| count).sum();
     assert_eq!(nodes.len(), total, "落包节点总数 = 真实步数之和 {total}");
-    assert_eq!(total, 26, "九相位（legacy initialize 零节点）合计 26");
+    assert_eq!(total, 27, "九相位（legacy initialize 零节点）合计 27");
 
     // 词集：辅助步 / 三门零出现
     let words: Vec<String> = nodes
@@ -20944,6 +21025,7 @@ async fn 开相零节点零审计_运行中active_phase在案且落账后清位(
         Arc::new(NullTestExecutionRunner),
         Arc::new(NullMutationRunner),
         Arc::new(NullArchiRunner),
+        null_generate(),
         Arc::new(FakeVcs::clean()),
         db.store_arc(),
         "run-enter-active".to_owned(),
@@ -21091,6 +21173,7 @@ async fn 真实写面红节点_active_phase未清位且审计零行() {
         Arc::new(NullTestExecutionRunner),
         Arc::new(NullMutationRunner),
         Arc::new(NullArchiRunner),
+        null_generate(),
         Arc::new(FakeVcs::clean()),
         db.store_arc(),
         "run-red-executor".to_owned(),
@@ -21186,6 +21269,7 @@ async fn 真实写面红节点_active_phase未清位且审计零行() {
         Arc::new(NullTestExecutionRunner),
         Arc::new(NullMutationRunner),
         Arc::new(NullArchiRunner),
+        null_generate(),
         Arc::new(FakeVcs::clean()),
         db.store_arc(),
         "run-red-runner".to_owned(),
@@ -23671,5 +23755,927 @@ async fn 归档半程快照真件_锚host含域外index条目() {
             .filter(|segment| !segment.is_empty())
             .any(|segment| segment.ends_with("\ta.txt")),
         "执行根锚缩域：不含域外条目（锚点不可替换的反向对照）"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// 契约生成步（AC-6 / AC-10）：成功分派 / 反馈边 / fault 分派 / 决策输入 change 填充点
+// ---------------------------------------------------------------------------
+
+/// 生成面产出（`written` / `unchanged` 计数面 + 诊断 + fault 三态直构）。
+fn generate_outcome(
+    written: &[&str],
+    unchanged: &[&str],
+    diagnostics: &[&str],
+    fault: Option<RunFault>,
+) -> ArtifactGenerateOutcome {
+    ArtifactGenerateOutcome {
+        written: written.iter().map(|path| (*path).to_owned()).collect(),
+        unchanged: unchanged.iter().map(|path| (*path).to_owned()).collect(),
+        diagnostics: diagnostics.iter().map(|line| (*line).to_owned()).collect(),
+        fault,
+    }
+}
+
+/// 零产出成功（三 `Vec` 空 + `fault = None`）。
+fn zero_output() -> ArtifactGenerateOutcome {
+    generate_outcome(&[], &[], &[], None)
+}
+
+/// 计划步序列覆写的路由产出（异常面：构造「ApiGenerate 声明非 FeedbackLoop」的
+/// 漂移计划图，其余面与 [`route_outcome`] 同形）。
+fn route_with_steps(phase: &str, steps: Vec<StepDefinition>) -> PhaseNextOutcome {
+    let mut outcome = route_outcome(phase, &[phase]);
+    outcome.steps = steps;
+    outcome
+}
+
+/// 生成步反馈边会话数（`prompt` 携「契约生成失败」的 executor 会话——零反馈边 ⇔ 零条）。
+/// 相位首发 executor 会话不算反馈会话（`dev-design` 首步恒开一次会话）。
+fn api_generate_fix_sessions(requests: &[WorkerTurnRequest]) -> usize {
+    requests
+        .iter()
+        .filter(|request| request.role == WorkerRole::Executor)
+        .filter(|request| request.prompt.contains("契约生成失败"))
+        .count()
+}
+
+/// dev-design 相位的生成步节点（`history.finish()` 落包捕获面）。
+fn api_generate_nodes(finish: &workflow::state::RunFinishCommand) -> Vec<&RunNodeEntry> {
+    finish
+        .nodes
+        .iter()
+        .filter(|node| node.step == workflow::state::RunStepKind::ApiGenerate)
+        .collect()
+}
+
+/// 正向（AC-6 成功分派）：dev-design 三步序驱动（`Executor → ApiGenerate →
+/// Evaluator`）——生成步节点 `passed`，detail = `生成物：写入 N 份 / 未变 M 份` 与
+/// outcome 计数一致；随后 evaluator 照常执行（步序不跳、attempt 不变）。
+#[tokio::test]
+async fn api_generate步成功分派_detail计数且步序不跳() {
+    let timeline = Arc::new(Mutex::new(Vec::new()));
+    let (worker, requests, _sessions) = FakeWorker::new(&timeline)
+        .with_evaluator_reports(vec![Ok(PASS_JSON.to_owned())])
+        .assemble();
+    let (tools, commands) = FakeTools::new(&timeline)
+        .with_phase_next(vec![
+            route_outcome("dev-design", &["dev-design"]),
+            done_outcome(),
+        ])
+        .with_api_generate(vec![generate_outcome(
+            &["crates/a/src/lib.i.rs", "INDEX.toml"],
+            &["crates/b/src/lib.i.rs"],
+            &[],
+            None,
+        )])
+        .assemble();
+
+    let snapshot: Arc<dyn WorkflowSnapshotPort> = Arc::new(StubSnapshot);
+    let control = Arc::new(ChangeFlowControl::new(Arc::new(AskRegistry::default())));
+    let (task, _rx, history) = spawn_run(worker, tools, snapshot, &control, false, "/tmp/root");
+    let _confirmer = spawn_confirmer(&control, true);
+    let status = task.await.expect("run 任务正常结束");
+    assert_eq!(status, ChangeRunStatus::Completed, "生成步通过即走完相位");
+
+    // 步序：executor → api-generate → evaluator（不跳步、不进反馈边）
+    let timeline = timeline.lock().expect("时间线锁");
+    let position = |label: &str| -> usize {
+        timeline
+            .iter()
+            .position(|entry| entry == label)
+            .unwrap_or_else(|| panic!("时间线缺 {label}：{timeline:?}"))
+    };
+    assert!(
+        position("executor") < position("api-generate")
+            && position("api-generate") < position("evaluator"),
+        "dev-design 三步序逐位（生成步夹在 executor 与 evaluator 之间）：{timeline:?}"
+    );
+    assert_eq!(
+        timeline
+            .iter()
+            .filter(|entry| entry.as_str() == "api-generate")
+            .count(),
+        1,
+        "生成步恰一次（零重复）"
+    );
+    drop(timeline);
+
+    // 命令面：恰一次 ApiGenerate，载荷 change_id 归键
+    let commands = commands.lock().expect("命令锁");
+    let generate_calls: Vec<&ToolCommand> = commands
+        .iter()
+        .filter(|command| matches!(command, ToolCommand::ApiGenerate { .. }))
+        .collect();
+    assert_eq!(generate_calls.len(), 1, "生成步恰一次调用");
+    match generate_calls[0] {
+        ToolCommand::ApiGenerate { change_id } => {
+            assert_eq!(change_id, CHANGE_ID, "change_id 归键原样")
+        }
+        other => panic!("命令漂移：{other:?}"),
+    }
+    drop(commands);
+
+    let finish = history.finish().expect("收口落包捕获");
+    let nodes = api_generate_nodes(&finish);
+    assert_eq!(nodes.len(), 1, "生成步恰一个节点实例");
+    assert_eq!(nodes[0].status, RunStepStatus::Passed, "成功即 passed");
+    assert_eq!(nodes[0].phase, "dev-design", "归属 dev-design 相位");
+    assert_eq!(
+        nodes[0].detail.as_deref(),
+        Some("生成物：写入 2 份 / 未变 1 份"),
+        "detail 与 outcome 计数一致"
+    );
+
+    // evaluator 照常执行（attempt 不变：同一相位同一轮）
+    let requests = requests.lock().expect("请求锁");
+    assert_eq!(
+        requests
+            .iter()
+            .filter(|request| request.role == WorkerRole::Evaluator)
+            .count(),
+        1,
+        "evaluator 恰一次（步序不跳）"
+    );
+    assert_eq!(nodes[0].attempt, 1, "同相位同 attempt");
+}
+
+/// 异常（AC-6 成功分派反向面）：`on_fail` 非 `FeedbackLoop`（`Terminal` / `Escalate` /
+/// `None` 三构造）⇒ `Terminal::failed`，文案点名计划图漂移与 `api-generate`；零生成节点、
+/// 零会话、零生成命令。
+#[tokio::test]
+async fn api_generate步on_fail非feedbackloop即计划图漂移失败() {
+    let cases = [
+        ("Terminal", Some(OnFail::Terminal)),
+        ("Escalate", Some(OnFail::Escalate)),
+        ("None", None),
+    ];
+    for (label, on_fail) in cases {
+        let timeline = Arc::new(Mutex::new(Vec::new()));
+        let (worker, requests, _sessions) = FakeWorker::new(&timeline).assemble();
+        let steps = vec![StepDefinition {
+            node: StepNode::ApiGenerate,
+            on_fail,
+        }];
+        let (tools, commands) = FakeTools::new(&timeline)
+            .with_phase_next(vec![route_with_steps("dev-design", steps), done_outcome()])
+            .assemble();
+
+        let snapshot: Arc<dyn WorkflowSnapshotPort> = Arc::new(StubSnapshot);
+        let control = Arc::new(ChangeFlowControl::new(Arc::new(AskRegistry::default())));
+        let (task, _rx, history) = spawn_run(worker, tools, snapshot, &control, false, "/tmp/root");
+        let _confirmer = spawn_confirmer(&control, true);
+        let status = task.await.expect("run 任务正常结束");
+        assert_eq!(
+            status,
+            ChangeRunStatus::Failed,
+            "{label}：计划图漂移即失败停给用户"
+        );
+
+        assert!(
+            !commands
+                .lock()
+                .expect("命令锁")
+                .iter()
+                .any(|command| matches!(command, ToolCommand::ApiGenerate { .. })),
+            "{label}：漂移在调用前即拦下（零生成命令）"
+        );
+        assert_eq!(
+            requests.lock().expect("请求锁").len(),
+            0,
+            "{label}：零会话（单步计划图不含 executor / evaluator）"
+        );
+        assert!(
+            api_generate_nodes(&history.finish().expect("收口落包捕获")).is_empty(),
+            "{label}：零生成节点产出（失败在节点之前）"
+        );
+    }
+}
+
+/// 边界（AC-6 / DD-19）：`diagnostics` 空且两计数皆零 ⇒ `passed` 且 detail =
+/// `生成物：零产出（契约面留白或入口未解析）`；`written` 非空 / `unchanged` 空与反之
+/// 两形态 detail 逐字（零产出是成功，不是失败）。
+#[tokio::test]
+async fn api_generate步零产出passed且计数形态detail逐字() {
+    let cases = [
+        (
+            "零产出",
+            zero_output(),
+            "生成物：零产出（契约面留白或入口未解析）",
+        ),
+        (
+            "仅写入",
+            generate_outcome(&["a.i.rs"], &[], &[], None),
+            "生成物：写入 1 份 / 未变 0 份",
+        ),
+        (
+            "仅未变",
+            generate_outcome(&[], &["a.i.rs", "b.i.rs"], &[], None),
+            "生成物：写入 0 份 / 未变 2 份",
+        ),
+    ];
+    for (label, outcome, expected_detail) in cases {
+        let timeline = Arc::new(Mutex::new(Vec::new()));
+        let (worker, _requests, _sessions) = FakeWorker::new(&timeline)
+            .with_evaluator_reports(vec![Ok(PASS_JSON.to_owned())])
+            .assemble();
+        let (tools, _commands) = FakeTools::new(&timeline)
+            .with_phase_next(vec![
+                route_outcome("dev-design", &["dev-design"]),
+                done_outcome(),
+            ])
+            .with_api_generate(vec![outcome])
+            .assemble();
+
+        let snapshot: Arc<dyn WorkflowSnapshotPort> = Arc::new(StubSnapshot);
+        let control = Arc::new(ChangeFlowControl::new(Arc::new(AskRegistry::default())));
+        let (task, _rx, history) = spawn_run(worker, tools, snapshot, &control, false, "/tmp/root");
+        let _confirmer = spawn_confirmer(&control, true);
+        assert_eq!(
+            task.await.expect("run 任务正常结束"),
+            ChangeRunStatus::Completed,
+            "{label}：零产出即成功（不判 fail）"
+        );
+        let finish = history.finish().expect("收口落包捕获");
+        let nodes = api_generate_nodes(&finish);
+        assert_eq!(nodes.len(), 1, "{label}：恰一个节点");
+        assert_eq!(
+            nodes[0].status,
+            RunStepStatus::Passed,
+            "{label}：步 status 恒 passed"
+        );
+        assert_eq!(
+            nodes[0].detail.as_deref(),
+            Some(expected_detail),
+            "{label}：detail 逐字"
+        );
+    }
+}
+
+/// 正向（AC-6 反馈边）：首轮 `diagnostics` 非空 ⇒ failed 节点 + Feedback 边注回**同一
+/// executor 会话**（`cursor.executor_session` 覆写为返回值），prompt 含
+/// `契约生成失败（第 1/3 次反馈修复）` 与诊断原文；次轮空诊断 ⇒ passed。
+#[tokio::test]
+async fn api_generate反馈边同会话注入修复() {
+    let timeline = Arc::new(Mutex::new(Vec::new()));
+    let (worker, requests, sessions) = FakeWorker::new(&timeline)
+        .with_evaluator_reports(vec![Ok(PASS_JSON.to_owned())])
+        .assemble();
+    let (tools, commands) = FakeTools::new(&timeline)
+        .with_phase_next(vec![
+            route_outcome("dev-design", &["dev-design"]),
+            done_outcome(),
+        ])
+        .with_api_generate(vec![
+            generate_outcome(&[], &[], &["契约写闸拒绝：`$id` 与 FQN 不符"], None),
+            generate_outcome(&["crates/a/src/lib.i.rs"], &[], &[], None),
+        ])
+        .assemble();
+
+    let snapshot: Arc<dyn WorkflowSnapshotPort> = Arc::new(StubSnapshot);
+    let control = Arc::new(ChangeFlowControl::new(Arc::new(AskRegistry::default())));
+    let (task, _rx, history) = spawn_run(worker, tools, snapshot, &control, false, "/tmp/root");
+    let _confirmer = spawn_confirmer(&control, true);
+    assert_eq!(
+        task.await.expect("run 任务正常结束"),
+        ChangeRunStatus::Completed,
+        "修复后通过即走完相位"
+    );
+
+    // 反馈 prompt：同会话续注（continue_session = 首发 executor 会话 id）
+    let first_executor_session = sessions
+        .lock()
+        .expect("会话锁")
+        .iter()
+        .find(|(role, _)| *role == WorkerRole::Executor)
+        .map(|(_, session)| session.clone())
+        .expect("首发 executor 会话在案");
+    let requests = requests.lock().expect("请求锁");
+    let fix_requests: Vec<&WorkerTurnRequest> = requests
+        .iter()
+        .filter(|request| request.role == WorkerRole::Executor)
+        .filter(|request| request.prompt.contains("契约生成失败"))
+        .collect();
+    assert_eq!(fix_requests.len(), 1, "一次反馈修复会话");
+    assert!(
+        fix_requests[0]
+            .prompt
+            .contains("契约生成失败（第 1/3 次反馈修复）"),
+        "反馈计数递进到 1/3：{}",
+        fix_requests[0].prompt
+    );
+    assert!(
+        fix_requests[0]
+            .prompt
+            .contains("契约写闸拒绝：`$id` 与 FQN 不符"),
+        "诊断原文注入修复 prompt：{}",
+        fix_requests[0].prompt
+    );
+    assert_eq!(
+        fix_requests[0].continue_session.as_deref(),
+        Some(first_executor_session.as_str()),
+        "注回同一 executor 会话（cursor.executor_session 覆写为返回值）"
+    );
+    assert_eq!(
+        requests
+            .iter()
+            .filter(|request| request.role == WorkerRole::Executor)
+            .count(),
+        2,
+        "首发 + 修复一次（反馈边预算消耗 1）"
+    );
+    drop(requests);
+
+    // 节点面：两次生成节点（instance_no 递增）+ feedback 边
+    let finish = history.finish().expect("收口落包捕获");
+    let nodes = api_generate_nodes(&finish);
+    assert_eq!(nodes.len(), 2, "两次生成节点独立在案");
+    let mut instances: Vec<u32> = nodes.iter().map(|node| node.instance_no).collect();
+    instances.sort_unstable();
+    assert_eq!(instances, vec![0, 1], "instance_no 递增");
+    assert_eq!(
+        nodes
+            .iter()
+            .filter(|node| node.status == RunStepStatus::Failed)
+            .count(),
+        1,
+        "首轮（诊断非空）节点 failed"
+    );
+    assert_eq!(
+        nodes
+            .iter()
+            .filter(|node| node.status == RunStepStatus::Passed)
+            .count(),
+        1,
+        "次轮（空诊断）节点 passed"
+    );
+    assert!(
+        finish
+            .edges
+            .iter()
+            .any(|edge| edge.edge_kind.as_str() == "feedback"),
+        "反馈边 kind = feedback"
+    );
+    assert_eq!(
+        commands
+            .lock()
+            .expect("命令锁")
+            .iter()
+            .filter(|command| matches!(command, ToolCommand::ApiGenerate { .. }))
+            .count(),
+        2,
+        "生成命令恰两次（首轮 + 复查）"
+    );
+}
+
+/// 异常（AC-6 反馈边超限）：连续 3 次非空诊断 ⇒ 第 4 轮升格相位 fail（代写 fail
+/// `phase_log`，item = `契约生成`）+ 不跑 evaluator；反馈边恰 ≤3 次、fail 条目只携
+/// executor 槽位。
+#[tokio::test]
+async fn api_generate三次超限升格相位fail不跑evaluator() {
+    let timeline = Arc::new(Mutex::new(Vec::new()));
+    let (worker, requests, _sessions) = FakeWorker::new(&timeline).assemble();
+    let (tools, commands) = FakeTools::new(&timeline)
+        .with_phase_next(vec![
+            route_outcome("dev-design", &["dev-design"]),
+            done_outcome(),
+        ])
+        .with_api_generate(vec![
+            generate_outcome(&[], &[], &["契约写闸拒绝"], None);
+            4
+        ])
+        .assemble();
+
+    let snapshot: Arc<dyn WorkflowSnapshotPort> = Arc::new(StubSnapshot);
+    let control = Arc::new(ChangeFlowControl::new(Arc::new(AskRegistry::default())));
+    let (task, _rx, _history) = spawn_run(worker, tools, snapshot, &control, false, "/tmp/root");
+    let _confirmer = spawn_confirmer(&control, true);
+    assert_eq!(
+        task.await.expect("run 任务正常结束"),
+        ChangeRunStatus::Completed,
+        "升格 fail 落账后分叉收敛"
+    );
+
+    let commands = commands.lock().expect("命令锁");
+    assert_eq!(
+        commands
+            .iter()
+            .filter(|command| matches!(command, ToolCommand::ApiGenerate { .. }))
+            .count(),
+        4,
+        "首轮 + 三次反馈复查（上限 3）"
+    );
+    let upgrade = commands
+        .iter()
+        .find_map(|command| match command {
+            ToolCommand::PhaseLog { input, .. } if input.report.contains("升格") => {
+                Some(input.clone())
+            }
+            _ => None,
+        })
+        .expect("升格代写 fail phase-log 在场");
+    assert_eq!(upgrade.checklist.len(), 1, "fail 条目恰一条");
+    assert!(!upgrade.checklist[0].pass, "升格落账为 fail checklist");
+    assert!(
+        upgrade.checklist[0].item.contains("契约生成"),
+        "条目名指向契约生成：{}",
+        upgrade.checklist[0].item
+    );
+    assert!(
+        upgrade.report.contains("契约生成反馈边超限"),
+        "report 点名反馈边超限：{}",
+        upgrade.report
+    );
+    assert!(
+        upgrade.executor_session_id.is_some(),
+        "fail 条目携 executor 槽位（反馈边续注同一会话）"
+    );
+    assert_eq!(
+        upgrade.evaluator_session_id, None,
+        "fail 条目零 evaluator 槽位（evaluator 未跑）"
+    );
+    assert_eq!(
+        upgrade.decision_session_id, None,
+        "fail 条目零 decision 槽位"
+    );
+    drop(commands);
+
+    let requests = requests.lock().expect("请求锁");
+    assert!(
+        requests
+            .iter()
+            .all(|request| request.role != WorkerRole::Evaluator),
+        "升格路径零 evaluator 会话"
+    );
+    assert_eq!(
+        requests
+            .iter()
+            .filter(|request| request.role == WorkerRole::Executor)
+            .count(),
+        4,
+        "executor 首发一次 + 修复三次"
+    );
+}
+
+/// 边界（AC-6 反馈边上限分档）：生成步上限取自身 `on_fail` 声明的 3（
+/// `ARCHI_FEEDBACK_LIMIT`），与 static-check 的 5 分档不串用；多行诊断经
+/// `diagnose_brief` 截断（>200 字符留 `…`）、≤200 不截断。
+#[tokio::test]
+async fn api_generate反馈上限与static_check分档且诊断截断有界() {
+    assert_eq!(
+        feedback_limit_of("dev-design", StepNode::ApiGenerate),
+        3,
+        "生成步上限 = ARCHI_FEEDBACK_LIMIT（3）"
+    );
+    assert_eq!(
+        static_check_feedback_limit(),
+        5,
+        "static-check 仍是 5（两档互不挤占）"
+    );
+
+    let long = "契约写闸拒绝".repeat(60);
+    assert!(long.chars().count() > 200, "样本超 200 字符");
+    let short = "契约写闸拒绝：`$id` 与 FQN 不符";
+    for (label, diagnostics, truncated) in [("超长", long.as_str(), true), ("短", short, false)]
+    {
+        let timeline = Arc::new(Mutex::new(Vec::new()));
+        let (worker, _requests, _sessions) = FakeWorker::new(&timeline)
+            .with_evaluator_reports(vec![Ok(PASS_JSON.to_owned())])
+            .assemble();
+        let (tools, _commands) = FakeTools::new(&timeline)
+            .with_phase_next(vec![
+                route_outcome("dev-design", &["dev-design"]),
+                done_outcome(),
+            ])
+            .with_api_generate(vec![
+                generate_outcome(&[], &[], &[diagnostics, "第二条诊断"], None),
+                zero_output(),
+            ])
+            .assemble();
+
+        let snapshot: Arc<dyn WorkflowSnapshotPort> = Arc::new(StubSnapshot);
+        let control = Arc::new(ChangeFlowControl::new(Arc::new(AskRegistry::default())));
+        let (task, _rx, history) = spawn_run(
+            worker,
+            tools,
+            Arc::clone(&snapshot),
+            &control,
+            false,
+            "/tmp/root",
+        );
+        let _confirmer = spawn_confirmer(&control, true);
+        assert_eq!(
+            task.await.expect("run 任务正常结束"),
+            ChangeRunStatus::Completed
+        );
+        let finish = history.finish().expect("收口落包捕获");
+        let failed = api_generate_nodes(&finish)
+            .into_iter()
+            .find(|node| node.status == RunStepStatus::Failed)
+            .expect("首轮诊断非空 ⇒ failed 节点");
+        let detail = failed.detail.as_deref().unwrap_or_default();
+        assert!(
+            detail.chars().count() <= 201,
+            "{label}：detail 有界（≤200 + 省略号），实际 {} 字符",
+            detail.chars().count()
+        );
+        assert_eq!(
+            detail.ends_with('…'),
+            truncated,
+            "{label}：detail 截断痕迹与预期一致：{detail}"
+        );
+        if truncated {
+            assert!(
+                !detail.contains("第二条诊断"),
+                "{label}：超 200 字符后第二条诊断被截断（有界语义）：{detail}"
+            );
+        } else {
+            assert!(
+                detail.contains("第二条诊断"),
+                "{label}：多行诊断经空白折叠后拼接：{detail}"
+            );
+        }
+    }
+}
+
+/// 正向（AC-6 fault 分派）：`fault = Some(Stopped)` ⇒ 节点 `stopped` + `Terminal::stopped`，
+/// run 收敛 `stopped`（MUST NOT 显为 failed），零反馈会话（相位首发 executor 一次不算），
+/// 零相位升格。
+#[tokio::test]
+async fn api_generate步fault_stopped收敛stopped非failed() {
+    let timeline = Arc::new(Mutex::new(Vec::new()));
+    let (worker, requests, _sessions) = FakeWorker::new(&timeline).assemble();
+    let (tools, commands) = FakeTools::new(&timeline)
+        .with_phase_next(vec![
+            route_outcome("dev-design", &["dev-design"]),
+            done_outcome(),
+        ])
+        .with_api_generate(vec![generate_outcome(
+            &[],
+            &[],
+            &[],
+            Some(RunFault::Stopped),
+        )])
+        .assemble();
+
+    let snapshot: Arc<dyn WorkflowSnapshotPort> = Arc::new(StubSnapshot);
+    let control = Arc::new(ChangeFlowControl::new(Arc::new(AskRegistry::default())));
+    let (task, _rx, history) = spawn_run(worker, tools, snapshot, &control, false, "/tmp/root");
+    let _confirmer = spawn_confirmer(&control, true);
+    let status = task.await.expect("run 任务正常结束");
+    assert_eq!(
+        status,
+        ChangeRunStatus::Stopped,
+        "取消 ⇒ run 收敛 stopped（MUST NOT 呈现为失败）"
+    );
+
+    let finish = history.finish().expect("收口落包捕获");
+    assert_eq!(
+        finish.status,
+        RunStatus::Stopped,
+        "收口落包 stopped（取消不作 failed）"
+    );
+    let nodes = api_generate_nodes(&finish);
+    assert_eq!(nodes.len(), 1, "恰一个生成节点");
+    assert_eq!(
+        nodes[0].status,
+        RunStepStatus::Stopped,
+        "节点 status = stopped（非 failed）"
+    );
+    assert!(
+        nodes[0]
+            .detail
+            .as_deref()
+            .is_some_and(|detail| detail.contains("用户请求停止")),
+        "节点 detail 记停因：{:?}",
+        nodes[0].detail
+    );
+    let requests = requests.lock().expect("请求锁");
+    assert_eq!(
+        api_generate_fix_sessions(&requests),
+        0,
+        "fault 先行 ⇒ 零反馈会话（诊断不注回 executor）"
+    );
+    assert_eq!(
+        requests
+            .iter()
+            .filter(|request| request.role == WorkerRole::Executor)
+            .count(),
+        1,
+        "仅 dev-design 首步 executor 一次会话（fault 不追加会话）"
+    );
+    assert!(
+        requests
+            .iter()
+            .all(|request| request.role != WorkerRole::Evaluator),
+        "fault 先行 ⇒ evaluator 步零会话"
+    );
+    drop(requests);
+    assert!(
+        !commands.lock().expect("命令锁").iter().any(|command| {
+            matches!(command, ToolCommand::PhaseLog { input, .. }
+                if input.report.contains("升格"))
+        }),
+        "取消不升格相位 fail"
+    );
+}
+
+/// 异常（AC-6 fault 分派）：`fault = Some(Environment("…"))` ⇒ 节点 `failed` +
+/// `Terminal::failed`，零反馈预算消耗、零反馈会话（相位首发 executor 一次不算）、
+/// 零 `phase_next` 分叉。
+#[tokio::test]
+async fn api_generate步fault_environment收敛failed且零反馈预算() {
+    let timeline = Arc::new(Mutex::new(Vec::new()));
+    let (worker, requests, _sessions) = FakeWorker::new(&timeline).assemble();
+    let (tools, commands) = FakeTools::new(&timeline)
+        .with_phase_next(vec![
+            route_outcome("dev-design", &["dev-design"]),
+            done_outcome(),
+        ])
+        .with_api_generate(vec![generate_outcome(
+            &[],
+            &[],
+            &["契约写闸拒绝"],
+            Some(RunFault::Environment("瞬态锁耗尽".to_owned())),
+        )])
+        .assemble();
+
+    let snapshot: Arc<dyn WorkflowSnapshotPort> = Arc::new(StubSnapshot);
+    let control = Arc::new(ChangeFlowControl::new(Arc::new(AskRegistry::default())));
+    let (task, _rx, history) = spawn_run(worker, tools, snapshot, &control, false, "/tmp/root");
+    let _confirmer = spawn_confirmer(&control, true);
+    let status = task.await.expect("run 任务正常结束");
+    assert_eq!(status, ChangeRunStatus::Failed, "环境错误 ⇒ run failed");
+
+    let finish = history.finish().expect("收口落包捕获");
+    let nodes = api_generate_nodes(&finish);
+    assert_eq!(nodes.len(), 1, "恰一个生成节点");
+    assert_eq!(
+        nodes[0].status,
+        RunStepStatus::Failed,
+        "环境错误 ⇒ 节点 failed"
+    );
+    assert!(
+        nodes[0]
+            .detail
+            .as_deref()
+            .is_some_and(|detail| detail.contains("瞬态锁耗尽")),
+        "detail 携环境错误摘要：{:?}",
+        nodes[0].detail
+    );
+    let commands = commands.lock().expect("命令锁");
+    assert_eq!(
+        commands
+            .iter()
+            .filter(|command| matches!(command, ToolCommand::ApiGenerate { .. }))
+            .count(),
+        1,
+        "零反馈预算消耗（不重跑生成步）"
+    );
+    assert_eq!(
+        commands
+            .iter()
+            .filter(|command| matches!(command, ToolCommand::PhaseNext { .. }))
+            .count(),
+        1,
+        "零 phase_next 分叉（环境错误不停留重试）"
+    );
+    let requests = requests.lock().expect("请求锁");
+    assert_eq!(
+        api_generate_fix_sessions(&requests),
+        0,
+        "环境错误不注回 executor（零反馈会话）"
+    );
+    assert_eq!(
+        requests
+            .iter()
+            .filter(|request| request.role == WorkerRole::Executor)
+            .count(),
+        1,
+        "仅 dev-design 首步 executor 一次会话（环境错误不烧反馈预算）"
+    );
+    assert!(
+        requests
+            .iter()
+            .all(|request| request.role != WorkerRole::Evaluator),
+        "环境错误 ⇒ evaluator 步零会话"
+    );
+}
+
+/// 边界（AC-6 fault 先于诊断）：`fault` 与 `diagnostics` 同时在场 ⇒ fault 先行（诊断
+/// 不注回、不烧预算、不升格）。
+#[tokio::test]
+async fn api_generate步fault与诊断同在场时fault先行() {
+    let timeline = Arc::new(Mutex::new(Vec::new()));
+    let (worker, requests, _sessions) = FakeWorker::new(&timeline).assemble();
+    let (tools, commands) = FakeTools::new(&timeline)
+        .with_phase_next(vec![
+            route_outcome("dev-design", &["dev-design"]),
+            done_outcome(),
+        ])
+        .with_api_generate(vec![generate_outcome(
+            &[],
+            &[],
+            &["契约写闸拒绝"],
+            Some(RunFault::Stopped),
+        )])
+        .assemble();
+
+    let snapshot: Arc<dyn WorkflowSnapshotPort> = Arc::new(StubSnapshot);
+    let control = Arc::new(ChangeFlowControl::new(Arc::new(AskRegistry::default())));
+    let (task, _rx, _history) = spawn_run(worker, tools, snapshot, &control, false, "/tmp/root");
+    let _confirmer = spawn_confirmer(&control, true);
+    assert_eq!(
+        task.await.expect("run 任务正常结束"),
+        ChangeRunStatus::Stopped,
+        "fault 先行 ⇒ 收敛 stopped（诊断不参与分派）"
+    );
+    let requests = requests.lock().expect("请求锁");
+    assert_eq!(
+        api_generate_fix_sessions(&requests),
+        0,
+        "诊断不注回 executor（零反馈会话）"
+    );
+    assert_eq!(
+        requests
+            .iter()
+            .filter(|request| request.role == WorkerRole::Executor)
+            .count(),
+        1,
+        "fault 先行 ⇒ 零新增会话（仅相位首发 executor 一次）"
+    );
+    drop(requests);
+    let commands = commands.lock().expect("命令锁");
+    assert_eq!(
+        commands
+            .iter()
+            .filter(|command| matches!(command, ToolCommand::ApiGenerate { .. }))
+            .count(),
+        1,
+        "不烧反馈预算（恰一次生成）"
+    );
+    assert!(
+        !commands.iter().any(|command| {
+            matches!(command, ToolCommand::PhaseLog { input, .. }
+                if input.report.contains("升格"))
+        }),
+        "不升格相位 fail"
+    );
+}
+
+/// 决策 prompt 驱动（`test-execution` / 其它相位共用）：返回决策会话的 prompt 原文。
+async fn decision_prompt_with_fail_phase(tag: &str, fail_phase: &str) -> String {
+    decision_prompt_with_change_name(tag, fail_phase, NAME).await
+}
+
+/// 同上，change **名**可注入：`detail.name` 的取值面（空名边界 = 合成 detail 的可构造面）。
+async fn decision_prompt_with_change_name(tag: &str, fail_phase: &str, change: &str) -> String {
+    let root = TempRoot::new(tag);
+    root.change(change);
+    let db = TestDb::open(tag);
+    seed_change(db.store.as_ref(), CHANGE_ID, change);
+
+    let timeline = Arc::new(Mutex::new(Vec::new()));
+    let (worker, requests, _sessions) = FakeWorker::new(&timeline)
+        .with_decision_reports(vec![
+            r#"{ "action": "stop", "reason": "范围外，停" }"#.to_owned()
+        ])
+        .assemble();
+    let (tools, _commands) = FakeTools::new(&timeline)
+        .with_phase_next(vec![
+            route_outcome(fail_phase, &[fail_phase]),
+            max_retries_outcome(fail_phase, &[fail_phase], "首轮未过"),
+        ])
+        .assemble();
+
+    let snapshot: Arc<dyn WorkflowSnapshotPort> =
+        Arc::new(StoreSnapshot::new(root.root_str(), db.store_arc()));
+    let control = Arc::new(ChangeFlowControl::new(Arc::new(AskRegistry::default())));
+    let (task, _rx, _history) =
+        spawn_run(worker, tools, snapshot, &control, false, &root.root_str());
+    let _confirmer = spawn_confirmer(&control, true);
+    let _ = task.await.expect("run 任务正常结束");
+    decision_prompt_of(&requests)
+}
+
+/// 正向（AC-10 change 填充点）：决策会话由 fail 条目触发时 `DecisionInput.change ==
+/// detail.name`（目录名形态），prompt 渲染 `openspec/changes/<name>/`。
+#[tokio::test]
+async fn build_decision_input_change取detail_name() {
+    let prompt = decision_prompt_with_fail_phase("decision-change-name", "test-execution").await;
+    assert!(
+        prompt.contains(&format!("openspec/changes/{NAME}/")),
+        "prompt 渲染目录名形态的变更目录：{prompt}"
+    );
+    assert!(
+        prompt.contains("变更目录：`openspec/changes/")
+            && prompt.contains("（提案与变更范围见其 `proposal.md`）"),
+        "变更目录行逐字在案：{prompt}"
+    );
+    assert!(
+        prompt.contains("相位「test-execution」"),
+        "失败相位随行（决策输入相位面）：{prompt}"
+    );
+}
+
+/// 异常（AC-10 / R-13）：`detail.id` 是 UUID 形态、`detail.name` 是目录名 ⇒ `change`
+/// 取 name，prompt 全文零 UUID 子串（用 `change_id` 构造必红）。
+#[tokio::test]
+async fn build_decision_input_change不用uuid形态id() {
+    let prompt = decision_prompt_with_fail_phase("decision-change-no-uuid", "test-execution").await;
+    assert!(
+        !prompt.contains(CHANGE_ID),
+        "prompt 全文零 change_id 子串（UUID 拼出的路径不存在）：{prompt}"
+    );
+    assert!(
+        !prompt.contains("openspec/changes/5c7a2e91"),
+        "变更目录 MUST NOT 由 UUID 前缀派生：{prompt}"
+    );
+    assert!(
+        prompt.contains(&format!("openspec/changes/{NAME}/")),
+        "变更目录取 detail.name：{prompt}"
+    );
+}
+
+/// 边界（AC-10 change 填充点）：`name` 空串（合成 detail）⇒ `change` 空串、prompt 渲染空
+/// 目录段、零 panic（生产不可达但边界可构造），且 MUST NOT 回落到 change_id 或常量名。
+#[tokio::test]
+async fn build_decision_input_change空目录名零兜底() {
+    let prompt =
+        decision_prompt_with_change_name("decision-change-empty", "test-execution", "").await;
+    assert!(
+        prompt.contains("变更目录：`openspec/changes//`"),
+        "空目录名原样插入（零兜底推断）：{prompt}"
+    );
+    assert!(
+        !prompt.contains(&format!("openspec/changes/{NAME}/")),
+        "MUST NOT 回落到既有 change 名：{prompt}"
+    );
+    assert!(
+        !prompt.contains(CHANGE_ID),
+        "MUST NOT 回落到 change_id：{prompt}"
+    );
+    assert!(
+        prompt.contains("相位「test-execution」"),
+        "失败相位随行（零 panic 的可见证据）：{prompt}"
+    );
+    assert_eq!(
+        prompt.matches("## 覆盖率不足的归因框架").count(),
+        1,
+        "归因段仍按相位注入（合成 detail 不影响其余段）：{prompt}"
+    );
+}
+
+/// 组合（AC-10 段序）：`walk_run（test-execution 相位 fail）→ 决策 prompt` 同时含
+/// 「变更目录」行与「## 覆盖率不足的归因框架」段，段序为 窗口 → 失败相位报告 →
+/// 失败清单 → 归因段 → 可回溯白名单；非 test-execution 相位的决策 prompt 零归因段。
+#[tokio::test]
+async fn build_decision_input组合归因段随test_execution注入() {
+    let prompt = decision_prompt_with_fail_phase("decision-attribution", "test-execution").await;
+    assert_eq!(
+        prompt.matches("## 覆盖率不足的归因框架").count(),
+        1,
+        "归因段恰一处：{prompt}"
+    );
+    for needle in [
+        "① **用例设计遗漏**",
+        "② **文档落后于代码**",
+        "③ **模块间依赖",
+    ] {
+        assert!(prompt.contains(needle), "归因框架三行俱在：缺 {needle}");
+    }
+    assert!(
+        prompt.contains("`stop`，`reason` 写清根因 / 影响面 / 建议"),
+        "③ 的止损（范围外 ⇒ stop）在案：{prompt}"
+    );
+
+    // 段序：失败相位报告 < 失败清单 < 归因段 < 可回溯白名单
+    let report_at = prompt.find("## 失败相位报告").expect("报告段在案");
+    let checklist_at = prompt.find("## 失败清单").expect("失败清单段在案");
+    let attribution_at = prompt.find("## 覆盖率不足的归因框架").expect("归因段在案");
+    let allowed_at = prompt.find("## 可回溯白名单").expect("白名单段在案");
+    assert!(
+        report_at < checklist_at && checklist_at < attribution_at && attribution_at < allowed_at,
+        "段序：报告 → 清单 → 归因 → 白名单（{report_at} / {checklist_at} / {attribution_at} / {allowed_at}）"
+    );
+    assert!(
+        prompt.contains("变更目录：`openspec/changes/"),
+        "变更目录行与归因段同轮在场"
+    );
+
+    // 非 test-execution 相位：零归因段（同装置直接组装 prompt 的对照面）
+    let control = crate::prompt::decision_prompt(&crate::decision::DecisionInput {
+        phase: "code-review".to_owned(),
+        attempt: 1,
+        change: NAME.to_owned(),
+        fail_checklist: Vec::new(),
+        fail_report: String::new(),
+        allowed: Vec::new(),
+        candidates: Vec::new(),
+        backtrack_window: Vec::new(),
+    });
+    assert!(
+        !control.contains("覆盖率不足的归因框架"),
+        "非 test-execution 相位零归因段：{control}"
     );
 }

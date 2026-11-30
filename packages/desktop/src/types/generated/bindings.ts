@@ -1726,8 +1726,8 @@ export type ChangeStatus =
 /**
  *  步词汇（四类节点可辨）：WorkerAgent 步（executor / evaluator / decision /
  *  spec-sync / resolve-conflicts）+ 相位机 / 工具步（phase-start / phase-log /
- *  static-check / test-execution / mutation-test / archi-check / preflight /
- *  seal）+ Git 步
+ *  static-check / test-execution / mutation-test / archi-check / api-generate /
+ *  preflight / seal）+ Git 步
  * （clean / commit / rebase / merge / cleanup / finalize——clean 为 initialize
  *  基线恢复步）+ Gate 三门。
  */
@@ -1775,7 +1775,9 @@ export type ChangeStepKind =
 /**  归档落盘提交步（vcs） */
 "finalize" | 
 /**  archi-check 门禁工具步（架构漂移判定，定向反馈边） */
-"archiCheck";
+"archiCheck" | 
+/**  契约生成工具步（dev-design 相位确定性生成一轮；尾部追加） */
+"apiGenerate";
 
 /**
  *  步状态行：一次 `RunUpdate::Step` 的载荷，运行步节点推导的唯一输入面。稳定
@@ -2438,10 +2440,10 @@ export type RunStatus =
 "interrupted";
 
 /**
- *  run 步词汇封闭集（**二十二值全词汇**，线格式 snake_case 词）：agent 阶段
+ *  run 步词汇封闭集（**二十三值全词汇**，线格式 snake_case 词）：agent 阶段
  * （executor / evaluator / decision）、脚本阶段（static_check / test_execution /
- *  mutation_test / archi_check）、initialize 基线步（clean）、流程面步骤
- * （phase_start / phase_log）、三门 gate（verdict_gate、retry_gate、
+ *  mutation_test / archi_check / api_generate）、initialize 基线步（clean）、流程面
+ *  步骤（phase_start / phase_log）、三门 gate（verdict_gate、retry_gate、
  *  whitelist_gate）与归档 9 步（preflight / commit / rebase / resolve_conflicts /
  *  merge / spec_sync / cleanup / seal / finalize）。词汇本体单点——落库命令
  * （`RunNodeEntry.step`）与查询投影（`detail.rs`）同本类型消费，落库零过滤
@@ -2494,7 +2496,9 @@ export type RunStepKind =
 /**  归档落盘提交步（vcs） */
 "finalize" | 
 /**  archi-check 门禁工具步（架构漂移判定；尾部追加——bincode 下标纪律） */
-"archi_check";
+"archi_check" | 
+/**  契约生成步（dev-design 相位确定性生成一轮；尾部追加——bincode 下标纪律） */
+"api_generate";
 
 /**  run 步状态四值（线格式 camelCase 词）。 */
 export type RunStepStatus = 

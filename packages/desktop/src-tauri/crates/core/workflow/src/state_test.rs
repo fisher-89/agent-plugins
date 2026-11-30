@@ -1,7 +1,7 @@
 //! `state.rs` 中性状态类型的单元测试（test-design「state.rs ->
-//! state_test.rs」节）：计划图侧类型封闭集（StepNode 二十二值全词汇 +
+//! state_test.rs」节）：计划图侧类型封闭集（StepNode 二十三值全词汇 +
 //! `group()` / `role()` 派生访问器（四分类含 Git 六步——clean 基线恢复步入族）+ OnFail 两变体 + StepDefinition /
-//! ArtifactSpec 声明面）+ 执行图侧词汇（RunStepKind 二十二值零过滤 /
+//! ArtifactSpec 声明面）+ 执行图侧词汇（RunStepKind 二十三值零过滤 /
 //! RunEdgeKind 四值 snake_case）+ 节点与边中性类型序列化往返（身份键
 //! `(run_id, phase, attempt, step, instance_no)`、session_id / detail /
 //! output_ref 两态）+ ChangeStateRecord 身份面（`id` 首字段为身份锚、`name`
@@ -55,12 +55,12 @@ fn run_status五值线面lowercase逐字() {
     assert_eq!(RunStatus::Interrupted.as_str(), "interrupted");
 }
 
-/// RunStepKind **二十二值全词汇**出线恰为 snake_case 词（AC-2 词汇单点前置——落库命
+/// RunStepKind **二十三值全词汇**出线恰为 snake_case 词（AC-2 词汇单点前置——落库命
 /// 令与查询投影同类型消费；流程面 phase_start / phase_log 与三门不再被过滤弃落，
 /// 归档 9 步词同面在案（cleanup 尽力步新臂在案）；mutation_test 拆步新词在案，
 /// AC-1 / AC-2；initialize 基线恢复步 clean 新臂在案——位序 MutationTest 后）。
 #[test]
-fn run_step_kind二十二值全词汇snake_case逐字() {
+fn run_step_kind二十三值全词汇snake_case逐字() {
     let wire = |kind: RunStepKind| serde_json::to_value(kind).expect("词汇出线应成功");
     assert_eq!(wire(RunStepKind::Executor), json!("executor"));
     assert_eq!(wire(RunStepKind::Evaluator), json!("evaluator"));
@@ -107,7 +107,7 @@ fn run_step_kind二十二值全词汇snake_case逐字() {
     assert_eq!(
         wire(RunStepKind::ArchiCheck),
         json!("archi_check"),
-        "架构漂移门禁步尾词（AC-16 二十二值在案）"
+        "架构漂移门禁步既有尾词（AC-16 二十三值在案）"
     );
 
     assert_eq!(RunStepKind::Executor.as_str(), "executor");
@@ -133,7 +133,7 @@ fn run_step_kind二十二值全词汇snake_case逐字() {
     assert_eq!(RunStepKind::Finalize.as_str(), "finalize");
     assert_eq!(RunStepKind::ArchiCheck.as_str(), "archi_check");
 
-    // 二十二值封闭集：全枚举 len==22、wire 词面互异（无遗漏无重复——词汇漂移即断）
+    // 二十三值封闭集：全枚举 len==23、wire 词面互异（无遗漏无重复——词汇漂移即断）
     let all = [
         RunStepKind::Executor,
         RunStepKind::Evaluator,
@@ -157,8 +157,9 @@ fn run_step_kind二十二值全词汇snake_case逐字() {
         RunStepKind::Seal,
         RunStepKind::Finalize,
         RunStepKind::ArchiCheck,
+        RunStepKind::ApiGenerate,
     ];
-    assert_eq!(all.len(), 22, "二十二值穷举无遗漏");
+    assert_eq!(all.len(), 23, "二十三值穷举无遗漏");
     assert_eq!(
         all.iter().position(|k| *k == RunStepKind::Clean),
         Some(6),
@@ -168,7 +169,7 @@ fn run_step_kind二十二值全词汇snake_case逐字() {
     let total = words.len();
     words.sort_unstable();
     words.dedup();
-    assert_eq!(words.len(), total, "二十二值词面互异（无重复）: {words:?}");
+    assert_eq!(words.len(), total, "二十三值词面互异（无重复）: {words:?}");
     assert!(
         words.contains(&"clean") && words.contains(&"cleanup"),
         "clean 与 cleanup 两词面同集可辨"
@@ -210,7 +211,7 @@ fn 非法词反序列化拒绝_封闭集防线() {
         let back: Result<RunStatus, _> = serde_json::from_value(json!(illegal));
         assert!(back.is_err(), "RunStatus 越集词 {illegal:?} 应拒绝");
     }
-    // RunStepKind：camel 词 / 近似词 / 空串越集（二十二值词汇之外的词形一律拒绝；
+    // RunStepKind：camel 词 / 近似词 / 空串越集（二十三值词汇之外的词形一律拒绝；
     // cleanup 扩词不松动防线——cleanUp / clean-up / cleanups 仍拒；clean 拆步扩词
     // 同不松动——clear / clean step / Clean 大写词形仍拒，"clean" 本词已合法入集）
     for illegal in [
@@ -931,11 +932,11 @@ fn change_state_store全方法id形参编译面() {
 }
 
 // ---------------------------------------------------------------------------
-// 计划图侧类型（StepNode 二十二值全词汇 + 派生访问器 + OnFail / StepDefinition /
+// 计划图侧类型（StepNode 二十三值全词汇 + 派生访问器 + OnFail / StepDefinition /
 // ArtifactSpec）
 // ---------------------------------------------------------------------------
 
-/// `StepNode` 二十二值全词汇 snake_case 逐字出线（executor / evaluator / decision /
+/// `StepNode` 二十三值全词汇 snake_case 逐字出线（executor / evaluator / decision /
 /// phase_start / static_check / test_execution / mutation_test / clean / phase_log /
 /// verdict_gate / retry_gate / whitelist_gate + 归档九步 preflight / commit /
 /// rebase / resolve_conflicts / merge / spec_sync / cleanup / seal / finalize）
@@ -943,7 +944,7 @@ fn change_state_store全方法id形参编译面() {
 /// mutation_test 拆步新词在案，AC-1；cleanup 尽力步新臂在案；initialize 基线
 /// 恢复步 clean 新臂在案——位序 MutationTest 后）。
 #[test]
-fn step_node二十二值全词汇snake_case逐字() {
+fn step_node二十三值全词汇snake_case逐字() {
     let wire = |node: StepNode| serde_json::to_value(node).expect("词汇出线应成功");
     assert_eq!(wire(StepNode::Executor), json!("executor"));
     assert_eq!(wire(StepNode::Evaluator), json!("evaluator"));
@@ -981,7 +982,7 @@ fn step_node二十二值全词汇snake_case逐字() {
     assert_eq!(
         wire(StepNode::ArchiCheck),
         json!("archi_check"),
-        "架构漂移门禁工具步尾词（AC-16 二十二值在案）"
+        "架构漂移门禁工具步既有尾词（AC-16 二十三值在案）"
     );
 
     // as_str 单点同源（线格式词与序列化词汇一字不差）
@@ -1009,11 +1010,11 @@ fn step_node二十二值全词汇snake_case逐字() {
     assert_eq!(StepNode::ArchiCheck.as_str(), "archi_check");
 }
 
-/// `StepNode` 与 `RunStepKind` 逐字同源（22 值 1:1 全映射；线格式词一字不差，
+/// `StepNode` 与 `RunStepKind` 逐字同源（23 值 1:1 全映射；线格式词一字不差，
 /// AC-2 / AC-6 落库零过滤前置；cleanup 对拍行补齐——两域词面零错位；clean 基线
 /// 恢复步对拍行补齐）。
 #[test]
-fn step_node与run_step_kind逐字同源二十二值() {
+fn step_node与run_step_kind逐字同源二十三值() {
     for (node, kind, word) in [
         (StepNode::Executor, RunStepKind::Executor, "executor"),
         (StepNode::Evaluator, RunStepKind::Evaluator, "evaluator"),
@@ -1061,6 +1062,11 @@ fn step_node与run_step_kind逐字同源二十二值() {
         (StepNode::Seal, RunStepKind::Seal, "seal"),
         (StepNode::Finalize, RunStepKind::Finalize, "finalize"),
         (StepNode::ArchiCheck, RunStepKind::ArchiCheck, "archi_check"),
+        (
+            StepNode::ApiGenerate,
+            RunStepKind::ApiGenerate,
+            "api_generate",
+        ),
     ] {
         assert_eq!(node.as_str(), word, "{node:?} 计划图侧词面");
         assert_eq!(kind.as_str(), word, "{kind:?} 执行图侧词面");
@@ -1086,6 +1092,7 @@ fn step_node分组与角色派生访问器一致() {
         StepNode::TestExecution,
         StepNode::MutationTest,
         StepNode::ArchiCheck,
+        StepNode::ApiGenerate,
         StepNode::PhaseLog,
         StepNode::Preflight,
         StepNode::Seal,
@@ -1132,7 +1139,7 @@ fn step_node分组与角色派生访问器一致() {
         assert_eq!(node.group(), StepGroup::Gate, "{node:?} 属 Gate");
         assert_eq!(node.role(), None, "门步无角色");
     }
-    // 四分类互斥：Exec / Agent / Git / Gate 覆盖全词汇（22 值无遗漏无重叠）
+    // 四分类互斥：Exec / Agent / Git / Gate 覆盖全词汇（23 值无遗漏无重叠）
     let groups: Vec<StepGroup> = [
         StepNode::Executor,
         StepNode::Evaluator,
@@ -1156,12 +1163,13 @@ fn step_node分组与角色派生访问器一致() {
         StepNode::Seal,
         StepNode::Finalize,
         StepNode::ArchiCheck,
+        StepNode::ApiGenerate,
     ]
     .iter()
     .map(|node| node.group())
     .collect();
-    assert_eq!(groups.len(), 22, "二十二值穷举无遗漏");
-    assert_eq!(groups.iter().filter(|g| **g == StepGroup::Exec).count(), 8);
+    assert_eq!(groups.len(), 23, "二十三值穷举无遗漏");
+    assert_eq!(groups.iter().filter(|g| **g == StepGroup::Exec).count(), 9);
     assert_eq!(groups.iter().filter(|g| **g == StepGroup::Agent).count(), 5);
     assert_eq!(groups.iter().filter(|g| **g == StepGroup::Git).count(), 6);
     assert_eq!(groups.iter().filter(|g| **g == StepGroup::Gate).count(), 3);
@@ -1495,7 +1503,7 @@ fn run_node_state_record全字段往返可辨() {
         }
     }
 
-    // 二十二值全词汇 step 出线（节点行 zero filter 前置；mutation_test 拆步新词、
+    // 步词汇 step 出线（节点行 zero filter 前置；mutation_test 拆步新词、
     // cleanup 尽力步新臂与 clean 基线恢复步新臂在案）
     for (kind, word) in [
         (RunStepKind::Executor, "executor"),
@@ -2038,12 +2046,12 @@ fn 词汇冻结_冻结语义说明在场() {
     );
 }
 
-/// 变体序与下标稳定（边界）：首变体 `Executor`、末变体 `ArchiCheck`（尾部追加
-/// 先例）；五词下标与改造前一致（`PhaseStart` 第 4 / `PhaseLog` 第 9 /
+/// 变体序与下标稳定（边界）：首变体 `Executor`、末变体 `ApiGenerate`（尾部追加
+/// 先例；既有 22 词的相对序与下标不变）；五词下标与改造前一致（`PhaseStart` 第 4 / `PhaseLog` 第 9 /
 /// `VerdictGate` 第 10 / `RetryGate` 第 11 / `WhitelistGate` 第 12 位）。
 #[test]
 fn 词汇冻结_变体序与五词下标稳定() {
-    const ORDER: [&str; 22] = [
+    const ORDER: [&str; 23] = [
         "executor",
         "evaluator",
         "decision",
@@ -2066,8 +2074,9 @@ fn 词汇冻结_变体序与五词下标稳定() {
         "seal",
         "finalize",
         "archi_check",
+        "api_generate",
     ];
-    const NODES: [StepNode; 22] = [
+    const NODES: [StepNode; 23] = [
         StepNode::Executor,
         StepNode::Evaluator,
         StepNode::Decision,
@@ -2090,12 +2099,18 @@ fn 词汇冻结_变体序与五词下标稳定() {
         StepNode::Seal,
         StepNode::Finalize,
         StepNode::ArchiCheck,
+        StepNode::ApiGenerate,
     ];
     assert_eq!(NODES[0].as_str(), "executor", "首变体恒 Executor");
     assert_eq!(
         NODES[21].as_str(),
         "archi_check",
-        "末变体恒 ArchiCheck（尾部追加先例）"
+        "既有 22 词的末位不变（API 生成步之前是 ArchiCheck）"
+    );
+    assert_eq!(
+        NODES[22].as_str(),
+        "api_generate",
+        "末变体恒 ApiGenerate（尾部追加先例）"
     );
     for (index, node) in NODES.iter().enumerate() {
         assert_eq!(node.as_str(), ORDER[index], "第 {index} 位词面逐字");
@@ -2137,7 +2152,7 @@ fn 词汇冻结_gate分支不可删的反向判据() {
         json!("gate"),
         "Gate 线面词冻结"
     );
-    // 分组计数和 = 22（无遗漏无重叠）
+    // 分组计数和 = 23（无遗漏无重叠）
     let all = [
         StepNode::Executor,
         StepNode::Evaluator,
@@ -2161,6 +2176,7 @@ fn 词汇冻结_gate分支不可删的反向判据() {
         StepNode::Seal,
         StepNode::Finalize,
         StepNode::ArchiCheck,
+        StepNode::ApiGenerate,
     ];
     let count = |group: StepGroup| all.iter().filter(|node| node.group() == group).count();
     assert_eq!(
@@ -2168,8 +2184,8 @@ fn 词汇冻结_gate分支不可删的反向判据() {
             + count(StepGroup::Agent)
             + count(StepGroup::Git)
             + count(StepGroup::Gate),
-        22,
-        "四组计数和 = 22（无遗漏无重叠）"
+        23,
+        "四组计数和 = 23（无遗漏无重叠）"
     );
     assert_eq!(count(StepGroup::Gate), 3, "Gate 恰三词");
 }
@@ -2543,4 +2559,150 @@ fn exec_root字段面_声明序在worktree之后base_commit之前() {
     };
     assert_ne!(with_exec, base, "exec_root 参与等值面（逐字段可辨）");
     assert_eq!(with_exec.worktree, base.worktree, "worktree 字段面零改");
+}
+
+// ---------------------------------------------------------------------------
+// `StepNode::ApiGenerate` / `RunStepKind::ApiGenerate`（AC-5）：词面 / 分组 / 角色 /
+// 末位 / 旧库行下标
+// ---------------------------------------------------------------------------
+
+/// 正向（AC-5）：`StepNode::ApiGenerate` 的 `as_str() == "api_generate"`、
+/// `group() == StepGroup::Exec`、`role() == None`；变体在 `ArchiCheck` 之后（第 23 位），
+/// 与 `RunStepKind::ApiGenerate` 逐字同源。
+#[test]
+fn step_node_api_generate词面分组角色与同源() {
+    assert_eq!(
+        StepNode::ApiGenerate.as_str(),
+        "api_generate",
+        "词面 snake_case"
+    );
+    assert_eq!(
+        StepNode::ApiGenerate.group(),
+        StepGroup::Exec,
+        "确定性生成步归 Exec（非 agent / 非 git / 非 gate）"
+    );
+    assert_eq!(StepNode::ApiGenerate.role(), None, "零角色（确定性步）");
+    assert_eq!(
+        serde_json::to_value(StepNode::ApiGenerate).expect("出线应成功"),
+        json!("api_generate"),
+        "线格式 snake_case 逐字"
+    );
+    assert_eq!(
+        StepNode::ApiGenerate.as_str(),
+        RunStepKind::ApiGenerate.as_str(),
+        "计划图侧与执行图侧逐字同源"
+    );
+    assert_eq!(
+        RunStepKind::ApiGenerate as usize,
+        22,
+        "末位（第 23 位；既有 22 词下标零位移）"
+    );
+}
+
+/// 异常（AC-5）：越集词形（camel / kebab / 尾随空格 / 空串）在 `StepNode` 与
+/// `RunStepKind` 两处反序列化面均被拒；`StepGroup::Gate` 与 `group()` 的三词分支仍在
+/// （辅助步冻结面，MUST NOT 删）。
+#[test]
+fn step_node_api_generate越集词形拒绝且gate分支在场() {
+    for raw in [
+        "\"apiGenerate\"",
+        "\"ApiGenerate\"",
+        "\"api-generate\"",
+        "\"api_generate \"",
+        "\"\"",
+    ] {
+        let node: Result<StepNode, _> = serde_json::from_str(raw);
+        assert!(node.is_err(), "{raw} 不在 StepNode 封闭词集内必须 Err");
+        let kind: Result<RunStepKind, _> = serde_json::from_str(raw);
+        assert!(kind.is_err(), "{raw} 不在 RunStepKind 封闭词集内必须 Err");
+    }
+    // Gate 三词分支仍在（辅助步冻结面）
+    for gate in [
+        StepNode::VerdictGate,
+        StepNode::RetryGate,
+        StepNode::WhitelistGate,
+    ] {
+        assert_eq!(gate.group(), StepGroup::Gate, "{gate:?} 仍属 Gate");
+        assert_eq!(gate.role(), None, "{gate:?} 无角色");
+    }
+    let source = include_str!("state.rs");
+    assert!(
+        source.contains("StepGroup::Gate"),
+        "`group()` 的 Gate 分支在案（MUST NOT 删）"
+    );
+}
+
+/// 边界（AC-5）：旧库行 22 值样本经 `RunStepKind` 解码后下标逐字不变（bincode 下标纪律
+/// ——新变体只追加在尾部）；`StepNode` / `RunStepKind` 23 值逐位同词面。
+#[test]
+fn run_step_kind旧库行22值下标不变且两枚举23值同词面() {
+    const LEGACY: [(&str, usize); 22] = [
+        ("executor", 0),
+        ("evaluator", 1),
+        ("decision", 2),
+        ("static_check", 3),
+        ("test_execution", 4),
+        ("mutation_test", 5),
+        ("clean", 6),
+        ("phase_start", 7),
+        ("phase_log", 8),
+        ("verdict_gate", 9),
+        ("retry_gate", 10),
+        ("whitelist_gate", 11),
+        ("preflight", 12),
+        ("commit", 13),
+        ("rebase", 14),
+        ("resolve_conflicts", 15),
+        ("merge", 16),
+        ("spec_sync", 17),
+        ("cleanup", 18),
+        ("seal", 19),
+        ("finalize", 20),
+        ("archi_check", 21),
+    ];
+    for (word, index) in LEGACY {
+        let kind: RunStepKind =
+            serde_json::from_str(&format!("\"{word}\"")).expect("旧库行应可解码");
+        assert_eq!(
+            kind as usize, index,
+            "旧库行 {word} 的下标不变（尾部追加纪律）"
+        );
+    }
+    let new_kind: RunStepKind = serde_json::from_str("\"api_generate\"").expect("新词应可解码");
+    assert_eq!(new_kind as usize, 22, "唯一位于 22 的是新词");
+
+    // 23 值逐位同词面（两枚举 1:1）
+    let pairs: [(StepNode, RunStepKind); 23] = [
+        (StepNode::Executor, RunStepKind::Executor),
+        (StepNode::Evaluator, RunStepKind::Evaluator),
+        (StepNode::Decision, RunStepKind::Decision),
+        (StepNode::PhaseStart, RunStepKind::PhaseStart),
+        (StepNode::StaticCheck, RunStepKind::StaticCheck),
+        (StepNode::TestExecution, RunStepKind::TestExecution),
+        (StepNode::MutationTest, RunStepKind::MutationTest),
+        (StepNode::Clean, RunStepKind::Clean),
+        (StepNode::PhaseLog, RunStepKind::PhaseLog),
+        (StepNode::VerdictGate, RunStepKind::VerdictGate),
+        (StepNode::RetryGate, RunStepKind::RetryGate),
+        (StepNode::WhitelistGate, RunStepKind::WhitelistGate),
+        (StepNode::Preflight, RunStepKind::Preflight),
+        (StepNode::Commit, RunStepKind::Commit),
+        (StepNode::Rebase, RunStepKind::Rebase),
+        (StepNode::ResolveConflicts, RunStepKind::ResolveConflicts),
+        (StepNode::Merge, RunStepKind::Merge),
+        (StepNode::SpecSync, RunStepKind::SpecSync),
+        (StepNode::Cleanup, RunStepKind::Cleanup),
+        (StepNode::Seal, RunStepKind::Seal),
+        (StepNode::Finalize, RunStepKind::Finalize),
+        (StepNode::ArchiCheck, RunStepKind::ArchiCheck),
+        (StepNode::ApiGenerate, RunStepKind::ApiGenerate),
+    ];
+    assert_eq!(pairs.len(), 23, "二十三值 1:1 穷举");
+    for (node, kind) in pairs {
+        assert_eq!(
+            node.as_str(),
+            kind.as_str(),
+            "{node:?} / {kind:?} 词面逐字同源"
+        );
+    }
 }

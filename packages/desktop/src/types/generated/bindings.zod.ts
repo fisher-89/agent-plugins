@@ -1167,7 +1167,7 @@ export const ChangeSourceSchema = z.union([z.literal("active"), z.literal("archi
 
 export const ChangeStatusSchema = z.union([z.literal("active"), z.literal("archived")]);
 
-export const ChangeStepKindSchema = z.union([z.literal("executor"), z.literal("evaluator"), z.literal("decision"), z.literal("phaseStart"), z.literal("staticCheck"), z.literal("testExecution"), z.literal("mutationTest"), z.literal("clean"), z.literal("phaseLog"), z.literal("verdictGate"), z.literal("retryGate"), z.literal("whitelistGate"), z.literal("preflight"), z.literal("commit"), z.literal("rebase"), z.literal("resolveConflicts"), z.literal("merge"), z.literal("specSync"), z.literal("cleanup"), z.literal("seal"), z.literal("finalize"), z.literal("archiCheck")]);
+export const ChangeStepKindSchema = z.union([z.literal("executor"), z.literal("evaluator"), z.literal("decision"), z.literal("phaseStart"), z.literal("staticCheck"), z.literal("testExecution"), z.literal("mutationTest"), z.literal("clean"), z.literal("phaseLog"), z.literal("verdictGate"), z.literal("retryGate"), z.literal("whitelistGate"), z.literal("preflight"), z.literal("commit"), z.literal("rebase"), z.literal("resolveConflicts"), z.literal("merge"), z.literal("specSync"), z.literal("cleanup"), z.literal("seal"), z.literal("finalize"), z.literal("archiCheck"), z.literal("apiGenerate")]);
 
 export const ChangeStepStateSchema = z.strictObject({
 	get phase() { return z.string(); },
@@ -1427,7 +1427,7 @@ export const RunNoticeSchema = z.union([z.strictObject({
 
 export const RunStatusSchema = z.union([z.literal("running"), z.literal("completed"), z.literal("stopped"), z.literal("failed"), z.literal("interrupted")]);
 
-export const RunStepKindSchema = z.union([z.literal("executor"), z.literal("evaluator"), z.literal("decision"), z.literal("static_check"), z.literal("test_execution"), z.literal("mutation_test"), z.literal("clean"), z.literal("phase_start"), z.literal("phase_log"), z.literal("verdict_gate"), z.literal("retry_gate"), z.literal("whitelist_gate"), z.literal("preflight"), z.literal("commit"), z.literal("rebase"), z.literal("resolve_conflicts"), z.literal("merge"), z.literal("spec_sync"), z.literal("cleanup"), z.literal("seal"), z.literal("finalize"), z.literal("archi_check")]);
+export const RunStepKindSchema = z.union([z.literal("executor"), z.literal("evaluator"), z.literal("decision"), z.literal("static_check"), z.literal("test_execution"), z.literal("mutation_test"), z.literal("clean"), z.literal("phase_start"), z.literal("phase_log"), z.literal("verdict_gate"), z.literal("retry_gate"), z.literal("whitelist_gate"), z.literal("preflight"), z.literal("commit"), z.literal("rebase"), z.literal("resolve_conflicts"), z.literal("merge"), z.literal("spec_sync"), z.literal("cleanup"), z.literal("seal"), z.literal("finalize"), z.literal("archi_check"), z.literal("api_generate")]);
 
 export const RunStepStatusSchema = z.union([z.literal("running"), z.literal("passed"), z.literal("failed"), z.literal("stopped")]);
 

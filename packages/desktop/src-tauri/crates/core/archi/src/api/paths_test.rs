@@ -21,10 +21,10 @@ use crate::dto::{ApiStatus, ArchiElement, ElementKind, GateTier, NodeMark};
 
 use super::paths::{
     checked_root, contract_path, dir_segments, directory, entry_candidates, entry_state,
-    generated_kind, generated_path, index_path, is_fqn, is_module_segment, is_rust_keyword,
-    language_of, leaf_name, module_name, normalize_root, ref_relative, rust_module_path,
-    schema_fqn, schema_path, ts_import_specifier, EntryForm, EntryProblem, EntryState,
-    GeneratedKind, Language,
+    generated_kind, generated_path, generation_entry, index_path, is_fqn, is_module_segment,
+    is_rust_keyword, language_of, leaf_name, module_name, normalize_root, ref_relative,
+    rust_module_path, schema_fqn, schema_path, ts_import_specifier, EntryForm, EntryProblem,
+    EntryState, GeneratedKind, Language,
 };
 
 // ---------------------------------------------------------------------------
@@ -2948,6 +2948,558 @@ fn 载体派生单份() {
             source.matches(retired).count(),
             0,
             "该符号已随资产① 落点收面退役：{retired}"
+        );
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 生成面 `generation_entry`（AC-1：同一条解析链 + 三条信任规则）
+//
+// 两面共用 `resolve`：本节每个用例都把 `entry_state` 与 `generation_entry` 并置断言，
+// 「哪一面松、松在哪一条判据」因此逐条可读——不是两份互相独立的期望表。
+// ---------------------------------------------------------------------------
+
+/// 带显式 `entry` 声明的元素（声明原文直传，归一由被测函数完成）。
+fn declared(fqn: &str, paths: &[&str], entry: &str) -> ArchiElement {
+    let mut element = element(fqn, paths);
+    element.entry = Some(entry.to_owned());
+    element
+}
+
+/// 正向（AC-1 信任规则①）：显式声明 `entry`（合法且落在 `path` 内）而文件**不在盘** ⇒
+/// 生成面按声明派生落点（`Resolved`），检查面同夹具仍 `Invalid(NotOnDisk)`——两面唯一
+/// 差别是存在判据，形态位与入口串逐字相同。
+#[test]
+fn generation_entry显式声明即信任() {
+    let temp = TempDir::new("generation-entry-trust");
+
+    // Crate 形态：入口以 `src/lib.rs` 收尾
+    let crate_element = declared(
+        "App.Core.Archi",
+        &["crates/core/archi/"],
+        "crates/core/archi/src/lib.rs",
+    );
+    assert_eq!(
+        generation_entry(
+            temp.root(),
+            std::slice::from_ref(&crate_element),
+            &crate_element
+        ),
+        EntryState::Resolved {
+            form: EntryForm::Crate,
+            entry: "crates/core/archi/src/lib.rs".to_owned(),
+        },
+        "声明即信任：即便文件不在盘也产出入口（契约先行中间态）"
+    );
+    assert_eq!(
+        entry_state(
+            temp.root(),
+            std::slice::from_ref(&crate_element),
+            &crate_element
+        ),
+        EntryState::Invalid(EntryProblem::NotOnDisk {
+            entry: "crates/core/archi/src/lib.rs".to_owned(),
+        }),
+        "同夹具检查面仍判 NotOnDisk（A 不改这一面）"
+    );
+
+    // SubdirModule 形态：既非 `src/lib.rs` 收尾、也不等于根
+    let subdir = declared("App.Views", &["src/views/"], "src/views/index.tsx");
+    assert_eq!(
+        generation_entry(temp.root(), std::slice::from_ref(&subdir), &subdir),
+        EntryState::Resolved {
+            form: EntryForm::SubdirModule,
+            entry: "src/views/index.tsx".to_owned(),
+        },
+        "目录形态入口按声明派生态位（`index.tsx` 不是 `src/lib.rs` 收尾）"
+    );
+
+    // SingleFile 形态：入口 == 根
+    let single = declared(
+        "App.Frontend.Welcome",
+        &["views/welcome-view.tsx"],
+        "views/welcome-view.tsx",
+    );
+    assert_eq!(
+        generation_entry(temp.root(), std::slice::from_ref(&single), &single),
+        EntryState::Resolved {
+            form: EntryForm::SingleFile,
+            entry: "views/welcome-view.tsx".to_owned(),
+        },
+        "入口等于根 ⇒ SingleFile（不因文件未落盘而变形态）"
+    );
+
+    // 声明值经归一：`./` 前缀剥除，`entry` 载荷是归一后原文
+    let messy = declared(
+        "App.Core.Archi",
+        &["crates/core/archi/"],
+        "./crates/core/archi/src/api.rs",
+    );
+    assert_eq!(
+        generation_entry(temp.root(), std::slice::from_ref(&messy), &messy),
+        EntryState::Resolved {
+            form: EntryForm::SubdirModule,
+            entry: "crates/core/archi/src/api.rs".to_owned(),
+        },
+        "归一后原样（不去扩展名、零清洗）；非 `src/lib.rs` 收尾、不等于根 ⇒ SubdirModule"
+    );
+}
+
+/// 异常（AC-1 判据未放宽）：生成面仍守基准 / 落位 / 唯一三条判据——三反例与检查面
+/// **同值**逐条相等（两侧并置断言即对拍）。
+#[test]
+fn generation_entry仍守三条判据() {
+    let temp = TempDir::new("generation-entry-judges");
+    temp.touch("src/a/x.rs");
+    temp.touch("src/b/y.rs");
+
+    // 基准判据：形态非法
+    let malformed = declared("App.A", &["src/a/"], "/abs/x.rs");
+    let generated = generation_entry(temp.root(), std::slice::from_ref(&malformed), &malformed);
+    assert_eq!(
+        generated,
+        entry_state(temp.root(), std::slice::from_ref(&malformed), &malformed),
+        "生成面与检查面同判 Malformed（未因声明即信任而放宽形态闸）"
+    );
+    assert_eq!(
+        generated,
+        EntryState::Invalid(EntryProblem::Malformed {
+            entry: "/abs/x.rs".to_owned(),
+        }),
+        "载荷逐字"
+    );
+
+    // 落位判据：落在本元素 path 之外
+    let outside = declared("App.A", &["src/a/"], "src/b/y.rs");
+    assert_eq!(
+        generation_entry(temp.root(), std::slice::from_ref(&outside), &outside),
+        entry_state(temp.root(), std::slice::from_ref(&outside), &outside),
+        "生成面与检查面同判 OutsidePath"
+    );
+
+    // 唯一判据：跨元素同一入口文本（两元素都在盘，检查面也走到唯一判据）
+    let first = declared("App.A", &["src/a/"], "src/a/x.rs");
+    let second = declared("App.B", &["src/a/x.rs"], "src/a/x.rs");
+    let both = vec![first.clone(), second.clone()];
+    for element in [&first, &second] {
+        let generated = generation_entry(temp.root(), &both, element);
+        assert_eq!(
+            generated,
+            entry_state(temp.root(), &both, element),
+            "生成面与检查面同判 Duplicated（{}）",
+            element.fqn
+        );
+        match generated {
+            EntryState::Invalid(EntryProblem::Duplicated { other_fqn, .. }) => {
+                let expected = if element.fqn == "App.A" {
+                    "App.B"
+                } else {
+                    "App.A"
+                };
+                assert_eq!(other_fqn, expected, "冲突方 FQN 逐字");
+            }
+            other => panic!("跨元素同一入口应判 Duplicated，实际：{other:?}"),
+        }
+    }
+}
+
+/// 边界（声明值逐值）：形态非法的声明值在**两面**都得 `Malformed` 且载荷是归一后原文
+/// （零清洗）；超长 / 含控制字符 / emoji 的**合法形态**值两面同样一致——区别只在存在
+/// 判据，不在取值清洗。单独的非 ASCII 段不构成形态非法（归落位判据，见 ①附）。
+#[test]
+fn generation_entry声明值边界两面同判() {
+    let temp = TempDir::new("generation-entry-declared-edges");
+
+    // ① 形态非法逐值：两面同 `Malformed`，载荷逐字（`\` → `/` 由归一完成）
+    let long_absolute = format!("/{}", "a".repeat(1200));
+    let cases = [
+        ("", ""),
+        ("/abs/x.rs", "/abs/x.rs"),
+        ("C:\\x.rs", "C:/x.rs"),
+        ("../x.rs", "../x.rs"),
+        ("src//a.rs", "src//a.rs"),
+        ("src/a/../b.rs", "src/a/../b.rs"),
+        (long_absolute.as_str(), long_absolute.as_str()),
+    ];
+    for (declared_value, normalized) in cases {
+        let target = declared("App.A", &["src/a/"], declared_value);
+        let generated = generation_entry(temp.root(), std::slice::from_ref(&target), &target);
+        assert_eq!(
+            generated,
+            EntryState::Invalid(EntryProblem::Malformed {
+                entry: normalized.to_owned(),
+            }),
+            "声明 {declared_value:?} 形态非法 ⇒ 生成面 Malformed（载荷为归一后原文 {normalized:?}）"
+        );
+        assert_eq!(
+            generated,
+            entry_state(temp.root(), std::slice::from_ref(&target), &target),
+            "声明 {declared_value:?} 两面同判"
+        );
+    }
+
+    // ①附 非 ASCII 段不构成形态非法（`is_repo_relative` 不按字符集判）⇒ 归落位判据：
+    // 声明 `🙂/x.rs` 不在 `src/a/` 之内 ⇒ 两面同 `OutsidePath`，载荷原样
+    let emoji_outside = declared("App.A", &["src/a/"], "🙂/x.rs");
+    let expected_outside = EntryState::Invalid(EntryProblem::OutsidePath {
+        entry: "🙂/x.rs".to_owned(),
+    });
+    assert_eq!(
+        generation_entry(
+            temp.root(),
+            std::slice::from_ref(&emoji_outside),
+            &emoji_outside
+        ),
+        expected_outside,
+        "非 ASCII 段落 OutsidePath（形态闸不按字符集判，零清洗）"
+    );
+    assert_eq!(
+        entry_state(
+            temp.root(),
+            std::slice::from_ref(&emoji_outside),
+            &emoji_outside
+        ),
+        expected_outside,
+        "同值两面同判 OutsidePath（存在判据尚未走到）"
+    );
+
+    // ② 合法形态但含控制字符 / 换行 / emoji：两面同值（差别只在存在判据）
+    for declared_value in ["src/a/x\n.rs", "src/a/x\0.rs", "src/a/🙂.rs"] {
+        let target = declared("App.A", &["src/a/"], declared_value);
+        let generated = generation_entry(temp.root(), std::slice::from_ref(&target), &target);
+        assert_eq!(
+            generated,
+            EntryState::Resolved {
+                form: EntryForm::SubdirModule,
+                entry: declared_value.to_owned(),
+            },
+            "合法形态声明 {declared_value:?} 生成面按声明派生（零清洗、不因控制字符拒绝）"
+        );
+        assert_eq!(
+            entry_state(temp.root(), std::slice::from_ref(&target), &target),
+            EntryState::Invalid(EntryProblem::NotOnDisk {
+                entry: declared_value.to_owned(),
+            }),
+            "同值检查面判 NotOnDisk（存在判据是两面唯一差别）"
+        );
+    }
+
+    // ③ 超长但合法形态（落在 path 之内）：两面同值、payload 不截断
+    let long_relative = format!("src/a/{}", "b".repeat(1200));
+    let long_target = declared("App.A", &["src/a/"], &long_relative);
+    assert_eq!(
+        generation_entry(
+            temp.root(),
+            std::slice::from_ref(&long_target),
+            &long_target
+        ),
+        EntryState::Resolved {
+            form: EntryForm::SubdirModule,
+            entry: long_relative.clone(),
+        },
+        "超长声明值原样承接（零截断）"
+    );
+    assert_eq!(
+        entry_state(
+            temp.root(),
+            std::slice::from_ref(&long_target),
+            &long_target
+        ),
+        EntryState::Invalid(EntryProblem::NotOnDisk {
+            entry: long_relative,
+        }),
+        "检查面同值"
+    );
+}
+
+/// 正向（AC-1 信任规则②）：`path` 首条为源文件（`.rs` / `.tsx` 两形态）且文件在盘 ⇒
+/// 两面同 `Resolved { SingleFile, 根自身 }`。
+#[test]
+fn generation_entry文件型根取根自身() {
+    let temp = TempDir::new("generation-entry-file-root");
+    for (fqn, root_path) in [
+        ("App.Core.X", "crates/core/x/src/lib.rs"),
+        ("App.Frontend.Welcome", "views/welcome-view.tsx"),
+    ] {
+        temp.touch(root_path);
+        let file_root = element(fqn, &[root_path]);
+        assert_eq!(
+            generation_entry(temp.root(), std::slice::from_ref(&file_root), &file_root),
+            EntryState::Resolved {
+                form: EntryForm::SingleFile,
+                entry: root_path.to_owned(),
+            },
+            "文件型根：{root_path} 生成面取根自身"
+        );
+        assert_eq!(
+            entry_state(temp.root(), std::slice::from_ref(&file_root), &file_root),
+            EntryState::Resolved {
+                form: EntryForm::SingleFile,
+                entry: root_path.to_owned(),
+            },
+            "文件型根在盘时两面同值（{root_path}）"
+        );
+    }
+}
+
+/// 异常（AC-1 信任规则②）：文件型根但文件**不在盘** ⇒ 检查面 `Absent`、生成面
+/// `Resolved { SingleFile, 根自身 }`——两面唯一差别只在存在判据。
+#[test]
+fn generation_entry文件型根不在盘时两面分叉() {
+    let temp = TempDir::new("generation-entry-file-root-absent");
+    let file_root = element("App.Frontend.Welcome", &["views/welcome-view.tsx"]);
+    assert_eq!(
+        entry_state(temp.root(), std::slice::from_ref(&file_root), &file_root),
+        EntryState::Absent,
+        "检查面：约定默认全不落盘 ⇒ Absent"
+    );
+    assert_eq!(
+        generation_entry(temp.root(), std::slice::from_ref(&file_root), &file_root),
+        EntryState::Resolved {
+            form: EntryForm::SingleFile,
+            entry: "views/welcome-view.tsx".to_owned(),
+        },
+        "生成面：文件型根取根自身（根文件是否在盘不改变「根即入口」）"
+    );
+}
+
+/// 边界（AC-1 / DD-1）：`path` 首条扩展名不在源文件白名单（`.txt` / 无扩展名 / 末尾点号）
+/// ⇒ 归目录型根，四候选全不落盘 ⇒ **两面皆 `Absent`**（MUST NOT 按扩展名猜入口）。
+#[test]
+fn generation_entry非源扩展名根两面皆absent() {
+    let temp = TempDir::new("generation-entry-non-source-root");
+    for root_path in ["docs/notes.txt", "tools/runner", "src/trailing."] {
+        let target = element("App.Core.X", &[root_path]);
+        assert_eq!(
+            entry_candidates(&target).len(),
+            4,
+            "{root_path} 归目录型根（四候选）"
+        );
+        assert_eq!(
+            generation_entry(temp.root(), std::slice::from_ref(&target), &target),
+            EntryState::Absent,
+            "{root_path}：四候选全不落盘 ⇒ 生成面也 Absent（不为目录型根造启发式）"
+        );
+        assert_eq!(
+            entry_state(temp.root(), std::slice::from_ref(&target), &target),
+            EntryState::Absent,
+            "{root_path}：检查面同判 Absent"
+        );
+    }
+}
+
+/// 正向（AC-1 信任规则③反面：「在盘优先」不被兜底抢跑）：目录型根 + 未声明 `entry` +
+/// 仅 `mod.rs` 落盘 ⇒ 两面同 `Resolved` 且取该候选。
+#[test]
+fn generation_entry目录型根在盘优先() {
+    let temp = TempDir::new("generation-entry-dir-root-present");
+    temp.touch("crates/core/archi/mod.rs");
+    let target = element("App.Core.Archi", &["crates/core/archi/"]);
+    assert_eq!(
+        generation_entry(temp.root(), std::slice::from_ref(&target), &target),
+        EntryState::Resolved {
+            form: EntryForm::SubdirModule,
+            entry: "crates/core/archi/mod.rs".to_owned(),
+        },
+        "生成面仍按「首个落盘者」取候选（兜底只在零落盘时生效）"
+    );
+    assert_eq!(
+        entry_state(temp.root(), std::slice::from_ref(&target), &target),
+        EntryState::Resolved {
+            form: EntryForm::SubdirModule,
+            entry: "crates/core/archi/mod.rs".to_owned(),
+        },
+        "两面同值"
+    );
+}
+
+/// 异常（AC-1 信任规则③）：目录型根 + 未声明 `entry` + 四候选全不落盘 ⇒ **两面皆
+/// `Absent`**（生成面不造第四条信任规则）。
+#[test]
+fn generation_entry目录型根零落盘仍absent() {
+    let temp = TempDir::new("generation-entry-dir-root-absent");
+    let target = element("App.Backend.GeneratedBindings", &["crates/core/generated/"]);
+    assert_eq!(
+        generation_entry(temp.root(), std::slice::from_ref(&target), &target),
+        EntryState::Absent,
+        "目录型根四候选全不落盘 ⇒ 生成面 Absent（零产出）"
+    );
+    assert_eq!(
+        entry_state(temp.root(), std::slice::from_ref(&target), &target),
+        EntryState::Absent,
+        "检查面同判 Absent"
+    );
+}
+
+/// 边界（AC-1 候选序）：目录型根 + 两候选同时落盘 ⇒ 两面同取序首那条、
+/// `candidates.len() == 4` 不触发兜底；同目录 `lib.rs`（非 `src/lib.rs`）不在候选。
+#[test]
+fn generation_entry目录型根多候选取序首() {
+    let temp = TempDir::new("generation-entry-dir-root-multi");
+    temp.touch("crates/core/archi/src/lib.rs");
+    temp.touch("crates/core/archi/mod.rs");
+    temp.touch("crates/core/archi/lib.rs");
+    let target = element("App.Core.Archi", &["crates/core/archi/"]);
+    assert_eq!(
+        entry_candidates(&target).len(),
+        4,
+        "目录型根恒四候选（`<dir>/lib.rs` 不在列）"
+    );
+    assert_eq!(
+        generation_entry(temp.root(), std::slice::from_ref(&target), &target),
+        EntryState::Resolved {
+            form: EntryForm::Crate,
+            entry: "crates/core/archi/src/lib.rs".to_owned(),
+        },
+        "生成面取序首 `src/lib.rs`（不因兜底改序）"
+    );
+    assert_eq!(
+        entry_state(temp.root(), std::slice::from_ref(&target), &target),
+        EntryState::Resolved {
+            form: EntryForm::Crate,
+            entry: "crates/core/archi/src/lib.rs".to_owned(),
+        },
+        "两面同值"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// 解析链单点源码自证（AC-1：两面共用 `resolve`，零第二份候选派生 / 零第二份读盘）
+// ---------------------------------------------------------------------------
+
+/// 某函数定义到首个顶格 `}` 之间的产品代码行（剔行注释后切片）。
+fn paths_function_body(lines: &[&str], signature: &str) -> Vec<String> {
+    let start = lines
+        .iter()
+        .position(|line| line.contains(signature))
+        .unwrap_or_else(|| panic!("源码缺 {signature:?}"));
+    let mut end = start;
+    while end + 1 < lines.len() {
+        end += 1;
+        // 顶格 `}` 才是函数收口（嵌套块的收口带缩进）
+        if lines[end] == "}" {
+            break;
+        }
+    }
+    lines[start..=end]
+        .iter()
+        .map(|line| (*line).to_owned())
+        .collect()
+}
+
+/// 正向（AC-1 单点）：`fn resolve(` 恰一处定义、`is_file(` 的存在判据恰两处（都在
+/// `resolve` 体内）；两个薄入口各恰一行 `resolve(`，第二实参分别 `true` / `false`。
+#[test]
+fn 两面共用resolve单点() {
+    let code: Vec<&str> = include_str!("paths.rs")
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("//"))
+        .collect();
+    assert_eq!(
+        code.iter()
+            .filter(|line| line.contains("fn resolve("))
+            .count(),
+        1,
+        "`fn resolve(` 定义恰一处"
+    );
+    let resolve_body = paths_function_body(&code, "fn resolve(").join("\n");
+    assert_eq!(
+        code.iter().filter(|line| line.contains("is_file(")).count(),
+        2,
+        "存在判据恰两处（显式声明一次 + 约定候选一次）"
+    );
+    assert!(
+        resolve_body.matches("is_file(").count() == 2,
+        "两处 `is_file(` 都在 `resolve` 体内（唯一读盘点）"
+    );
+
+    let calls: Vec<&str> = code
+        .iter()
+        .copied()
+        .filter(|line| {
+            line.trim_start()
+                .starts_with("resolve(root, elements, element, ")
+        })
+        .collect();
+    assert_eq!(calls.len(), 2, "两个薄入口各恰一行 `resolve(` 调用");
+    assert_eq!(
+        calls.iter().filter(|line| line.contains(", true)")).count(),
+        1,
+        "检查面实参恒 `true`"
+    );
+    assert_eq!(
+        calls
+            .iter()
+            .filter(|line| line.contains(", false)"))
+            .count(),
+        1,
+        "生成面实参恒 `false`"
+    );
+}
+
+/// 异常（AC-1 零副本）：两个薄入口函数体内零 `entry_candidates(` / 零 `is_file(` /
+/// 零 `duplicate_of(` / 零 `within_path(` / 零 `normalize_root(`——候选派生、读盘、三条
+/// 判据全部只在 `resolve` 内。
+#[test]
+fn 两个薄入口零第二份派生() {
+    let code: Vec<&str> = include_str!("paths.rs")
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("//"))
+        .collect();
+    for signature in ["pub fn entry_state(", "pub fn generation_entry("] {
+        let body = paths_function_body(&code, signature);
+        for forbidden in [
+            "entry_candidates(",
+            "is_file(",
+            "duplicate_of(",
+            "within_path(",
+            "normalize_root(",
+        ] {
+            assert!(
+                !body.iter().any(|line| line.contains(forbidden)),
+                "{signature} 体内 MUST NOT 出现 `{forbidden}`（零第二份派生 / 零第二份读盘）：{body:?}"
+            );
+        }
+    }
+}
+
+/// 边界（AC-1 守卫未反向 + 底层派生逐字不变）：生成面兜底条件的合取式恰一处、
+/// 同含 `is_source_file` 与 `require_present` 的反向守卫；六个既有派生函数的签名逐字
+/// 在案（本变更只加薄入口，不动底层派生）。
+#[test]
+fn 生成面兜底守卫未反向且底层派生不变() {
+    let code: Vec<&str> = include_str!("paths.rs")
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("//"))
+        .collect();
+    assert_eq!(
+        code.iter()
+            .filter(|line| line.contains("is_source_file(&candidates[0])"))
+            .count(),
+        1,
+        "文件型根判据在解析链内恰一处"
+    );
+    assert_eq!(
+        code.iter()
+            .filter(|line| line.contains("(!require_present && file_root)"))
+            .count(),
+        1,
+        "兜底合取式恰一处且方向为「生成面（require_present = false）才兜底」（守卫未反向）"
+    );
+
+    let source = include_str!("paths.rs");
+    for signature in [
+        "pub fn entry_candidates(element: &ArchiElement) -> Vec<String> {",
+        "pub fn normalize_root(raw: &str) -> String {",
+        "fn form_of(entry: &str, element: &ArchiElement) -> EntryForm {",
+        "pub fn language_of(file: &str) -> Language {",
+        "fn within_path(element: &ArchiElement, entry: &str) -> bool {",
+        "fn duplicate_of<'a>(",
+    ] {
+        assert_eq!(
+            source.matches(signature).count(),
+            1,
+            "既有派生函数签名逐字在案（恰一处）：{signature}"
         );
     }
 }

@@ -490,10 +490,11 @@ pub fn render_all(root: &Path, snapshot: &ApiSnapshot) -> Result<Vec<GeneratedFi
         if contract.ops.is_empty() && contract.types.is_empty() && contract.reexports.is_empty() {
             continue;
         }
-        // 入口形态与落点均取 `entry_state` 的 `Resolved`（D41 / D6）：无可用入口 ⇒ 该接口
-        // 不产 `.i.*`（与「零内容不生成」同口径）——形态 MUST NOT 由渲染器二次推导
+        // 入口形态与落点均取**生成面**的 `generation_entry`（D6 / A：声明即信任）：
+        // 契约先行的新模块在此获得生成物，入口尚未落地不阻断产出——形态 MUST NOT 由
+        // 渲染器二次推导
         let paths::EntryState::Resolved { form, entry } =
-            paths::entry_state(root, &elements, element)
+            paths::generation_entry(root, &elements, element)
         else {
             continue;
         };
@@ -523,8 +524,9 @@ pub fn render_all(root: &Path, snapshot: &ApiSnapshot) -> Result<Vec<GeneratedFi
 /// `present` 直判 `paths::schema_path(...).is_file()`（D-13：不依赖 `contract.is_some()`，
 /// 因为 `api = none` 的越界 schema 同样在案）；统计字段取 `snapshot`（不另读盘）。
 ///
-/// `generated` 取**入口同级**的生成物路径；无可用入口（`Absent` / `Invalid`）留空——
-/// 生成物路径是入口的函数，无入口即无路径可写。
+/// `generated` 取**入口同级**的生成物路径（生成面 [`paths::generation_entry`]，与
+/// [`render_all`] 同批换面）；生成面无可用入口（`Absent` / `Invalid`）留空——生成物
+/// 路径是入口的函数，无入口即无路径可写。
 fn index_entries(
     root: &Path,
     snapshot: &ApiSnapshot,
@@ -969,13 +971,17 @@ fn module_refs(
 ///
 /// 语言 → 生成物种类经 [`paths::generated_kind`] 单点分派、**输入改为入口**，本函数零
 /// 第二份 match；`paths::generated_path` 只收入口串——「容器元素天然无生成物」由
-/// [`paths::entry_state`] 的 `Absent` 表达，MUST NOT 为凑参数构造占位 `ArchiElement`。
+/// [`paths::generation_entry`] 的 `Absent` 表达，MUST NOT 为凑参数构造占位 `ArchiElement`。
+///
+/// **与 [`render_all`] 同源、MUST 同批换面**：本函数经 [`index_entries`] 供 `INDEX.toml`
+/// 的 `generated` 列；只换一处会让「文件已落盘而索引说无生成物」（或反之）。
 fn generated_path_of(
     root: &Path,
     elements: &[ArchiElement],
     element: &ArchiElement,
 ) -> Option<PathBuf> {
-    let paths::EntryState::Resolved { entry, .. } = paths::entry_state(root, elements, element)
+    let paths::EntryState::Resolved { entry, .. } =
+        paths::generation_entry(root, elements, element)
     else {
         return None;
     };

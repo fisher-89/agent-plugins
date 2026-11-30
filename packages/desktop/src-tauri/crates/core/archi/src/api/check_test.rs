@@ -570,7 +570,7 @@ fn 判据一四理由文案各点名对象() {
                 fixture.with_element(target)
             },
             "src/alpha/missing.rs",
-            "不在盘上",
+            "尚未落地",
         ),
         (
             // 冲突对：目录型根两侧约定形态同时在盘时按序取 `src/lib.rs`（不与自己冲突），
@@ -617,6 +617,11 @@ fn 判据一四理由文案各点名对象() {
         assert!(
             finding.message.contains(phrase),
             "{label} 文案给出理由措辞 {phrase}：{}",
+            finding.message
+        );
+        assert!(
+            !finding.message.contains("先修入口或删掉声明"),
+            "{label} 文案 MUST NOT 再引导「先修入口或删掉声明」（契约先行中间态不是债）：{}",
             finding.message
         );
     }
@@ -3313,5 +3318,102 @@ fn 首错短路只留实现缺失() {
         ArchiApiFindingKind::ApiMissing,
         "首错短路只留 apiMissing：{:?}",
         findings[0].message
+    );
+}
+
+// ---------------------------------------------------------------------------
+// AC-4：`NotOnDisk` 文案改准（契约先行中间态）与判据 / 档位零漂移
+// ---------------------------------------------------------------------------
+
+/// 单一 `NotOnDisk` 元素的夹具（声明 `entry` 未落盘，同目录 `src/lib.rs` 在盘也不回落）。
+fn not_on_disk_fixture(tag: &str) -> (Fixture, String, String) {
+    let fixture = Fixture::new(tag);
+    fixture.temp.write("src/alpha/src/lib.rs", "");
+    let fqn = "App.Core.NotOnDisk".to_owned();
+    let entry = "src/alpha/missing.rs".to_owned();
+    let mut target = element(&fqn, &["src/alpha/"]);
+    target.entry = Some(entry.clone());
+    (fixture.with_element(target), fqn, entry)
+}
+
+/// 正向（AC-4）：声明 `entry` 未落盘 ⇒ `apiEntryMissing` 恰一条，message 点名入口串与
+/// FQN，且给出「尚未落地」「契约先行中间态」的表述（不再是「写接口定义之前先修入口」）。
+#[test]
+fn not_on_disk文案含中间态表述与点名对象() {
+    let (fixture, fqn, entry) = not_on_disk_fixture("not-on-disk-wording");
+    let findings = fixture.run();
+    assert_eq!(
+        count(&findings, ArchiApiFindingKind::ApiEntryMissing),
+        1,
+        "恰一条入口判据：{:?}",
+        findings.iter().map(|f| &f.message).collect::<Vec<_>>()
+    );
+    let message = &findings[0].message;
+    assert!(message.contains(&entry), "文案点名声明入口串：{message}");
+    assert!(message.contains(&fqn), "文案点名元素 FQN：{message}");
+    assert!(
+        message.contains("尚未落地"),
+        "文案给出「尚未落地」的中间态表述：{message}"
+    );
+    assert!(
+        message.contains("契约先行中间态"),
+        "文案点名「契约先行中间态」（契约先行不是债）：{message}"
+    );
+    assert!(
+        message.contains("生成面"),
+        "文案说明生成面已按声明派生落点：{message}"
+    );
+}
+
+/// 异常（AC-4）：message 零「先修入口或删掉声明」反向指引——原句逐字零命中，且不诱导
+/// 「删掉声明」的等价措辞。
+#[test]
+fn not_on_disk文案零反向指引() {
+    let (fixture, _, _) = not_on_disk_fixture("not-on-disk-no-reverse");
+    let findings = fixture.run();
+    let message = &findings[0].message;
+    assert!(
+        !message.contains("先修入口或删掉声明"),
+        "原句逐字零命中：{message}"
+    );
+    for forbidden in ["删掉声明", "删掉 `entry`", "修入口", "补入口"] {
+        assert!(
+            !message.contains(forbidden),
+            "MUST NOT 诱导「{forbidden}」（那是把契约先行的中间态当债）：{message}"
+        );
+    }
+}
+
+/// 边界（AC-4）：改文案前后只差文案——`kind = apiEntryMissing`、`category = "entry"`、
+/// `severity = warn`、`element` 在案、`target = None`、`occurrences` 空逐项不变。
+#[test]
+fn not_on_disk命中形态与档位不变() {
+    let (fixture, fqn, _) = not_on_disk_fixture("not-on-disk-shape");
+    let findings = fixture.run();
+    assert_eq!(findings.len(), 1, "恰一条判据");
+    let finding = &findings[0];
+    assert_eq!(
+        finding.kind,
+        ArchiApiFindingKind::ApiEntryMissing,
+        "kind 不变"
+    );
+    assert_eq!(
+        finding.kind.severity().as_str(),
+        "warn",
+        "`apiEntryMissing` 仍 warn 档（`apiMissing` / `apiSignatureMismatch` 才是 error）"
+    );
+    assert_eq!(finding.category, "entry", "分类不变");
+    assert_eq!(
+        finding.element.as_deref(),
+        Some(fqn.as_str()),
+        "归属元素在案"
+    );
+    assert_eq!(finding.target, None, "元素级命中 target 恒 None");
+    assert!(finding.occurrences.is_empty(), "元素级命中无命中点");
+    // 入口面不新增第 11 个判据值：`ArchiApiFindingKind` 清单仍恰十值
+    assert_eq!(
+        ArchiApiFindingKind::ALL.len(),
+        10,
+        "判据清单仍恰十值（改文案不扩判据）"
     );
 }

@@ -38,6 +38,7 @@ fn mapped_step(kind: ChangeStepKind) -> RunStepKind {
         ChangeStepKind::Seal => RunStepKind::Seal,
         ChangeStepKind::Finalize => RunStepKind::Finalize,
         ChangeStepKind::ArchiCheck => RunStepKind::ArchiCheck,
+        ChangeStepKind::ApiGenerate => RunStepKind::ApiGenerate,
     }
 }
 

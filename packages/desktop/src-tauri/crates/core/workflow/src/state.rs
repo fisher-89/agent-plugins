@@ -346,6 +346,9 @@ pub enum StepNode {
     /// `FeedbackLoop` = implement 相位定向反馈边、`Terminal` = initialize 相位
     /// 单发终态，零进程）
     ArchiCheck,
+    /// 契约生成步（确定性渲染 + 写盘；`dev-design` 相位在 evaluator 之前机械生成
+    /// 一轮，失败走定向反馈边。尾部追加——bincode 下标纪律）
+    ApiGenerate,
 }
 
 impl StepNode {
@@ -374,6 +377,7 @@ impl StepNode {
             StepNode::Seal => "seal",
             StepNode::Finalize => "finalize",
             StepNode::ArchiCheck => "archi_check",
+            StepNode::ApiGenerate => "api_generate",
         }
     }
 
@@ -393,6 +397,7 @@ impl StepNode {
             | StepNode::TestExecution
             | StepNode::MutationTest
             | StepNode::ArchiCheck
+            | StepNode::ApiGenerate
             | StepNode::PhaseLog
             | StepNode::Preflight
             | StepNode::Seal => StepGroup::Exec,
@@ -422,6 +427,7 @@ impl StepNode {
             | StepNode::TestExecution
             | StepNode::MutationTest
             | StepNode::ArchiCheck
+            | StepNode::ApiGenerate
             | StepNode::Clean
             | StepNode::PhaseLog
             | StepNode::Preflight
@@ -524,10 +530,10 @@ impl RunStatus {
     }
 }
 
-/// run 步词汇封闭集（**二十二值全词汇**，线格式 snake_case 词）：agent 阶段
+/// run 步词汇封闭集（**二十三值全词汇**，线格式 snake_case 词）：agent 阶段
 ///（executor / evaluator / decision）、脚本阶段（static_check / test_execution /
-/// mutation_test / archi_check）、initialize 基线步（clean）、流程面步骤
-///（phase_start / phase_log）、三门 gate（verdict_gate、retry_gate、
+/// mutation_test / archi_check / api_generate）、initialize 基线步（clean）、流程面
+/// 步骤（phase_start / phase_log）、三门 gate（verdict_gate、retry_gate、
 /// whitelist_gate）与归档 9 步（preflight / commit / rebase / resolve_conflicts /
 /// merge / spec_sync / cleanup / seal / finalize）。词汇本体单点——落库命令
 ///（`RunNodeEntry.step`）与查询投影（`detail.rs`）同本类型消费，落库零过滤
@@ -593,6 +599,8 @@ pub enum RunStepKind {
     Finalize,
     /// archi-check 门禁工具步（架构漂移判定；尾部追加——bincode 下标纪律）
     ArchiCheck,
+    /// 契约生成步（dev-design 相位确定性生成一轮；尾部追加——bincode 下标纪律）
+    ApiGenerate,
 }
 
 impl RunStepKind {
@@ -621,6 +629,7 @@ impl RunStepKind {
             RunStepKind::Seal => "seal",
             RunStepKind::Finalize => "finalize",
             RunStepKind::ArchiCheck => "archi_check",
+            RunStepKind::ApiGenerate => "api_generate",
         }
     }
 }

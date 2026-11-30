@@ -1059,7 +1059,14 @@ const AUXILIARY_STEP_WORDS: [StepNode; 3] = [
 fn expected_steps(phase: &str) -> Vec<StepNode> {
     match phase {
         "initialize" => INITIALIZE_STEP_ORDER.to_vec(),
-        "proposal" | "dev-design" | "test-design" | "code-analyze" => {
+        // dev-design 三步序：生成物是 evaluator 的输入，机械生成 MUST 落在 executor
+        // 之后、evaluator 之前（末尾生成会让 evaluator 刚判过的清单失效）
+        "dev-design" => vec![
+            StepNode::Executor,
+            StepNode::ApiGenerate,
+            StepNode::Evaluator,
+        ],
+        "proposal" | "test-design" | "code-analyze" => {
             vec![StepNode::Executor, StepNode::Evaluator]
         }
         "implement" => vec![
@@ -1099,6 +1106,11 @@ fn expected_on_fail(phase_id: &str, node: StepNode) -> Option<OnFail> {
             Some(OnFail::Escalate)
         }
         StepNode::ArchiCheck if phase_id == "implement" => Some(OnFail::FeedbackLoop { limit: 3 }),
+        // 生成失败 = 契约过不了写闸或 IO 失败 ⇒ 写权相位该修的东西（与 archi-check
+        // 同源同预算 ARCHI_FEEDBACK_LIMIT = 3）
+        StepNode::ApiGenerate if phase_id == "dev-design" => {
+            Some(OnFail::FeedbackLoop { limit: 3 })
+        }
         StepNode::StaticCheck => Some(OnFail::FeedbackLoop { limit: 5 }),
         _ => None,
     }
@@ -1323,6 +1335,7 @@ fn 计划图on_fail语义与步绑定() {
                 let allowed = (matches!(def.id, "implement" | "test-gen")
                     && step.node == StepNode::StaticCheck)
                     || (def.id == "implement" && step.node == StepNode::ArchiCheck)
+                    || (def.id == "dev-design" && step.node == StepNode::ApiGenerate)
                     || step.node == StepNode::VerdictGate;
                 assert!(
                     allowed,
@@ -1353,11 +1366,13 @@ fn 计划图on_fail语义与步绑定() {
     }
 
     // FeedbackLoop 计数上限两档：既有 static-check / verdict-gate 为 5，架构漂移
-    // 门禁步为独立的 3（三段计数互不占用；limit 逐值可辨由 state_test 承载）
+    // 门禁步与契约生成步为同源的 3（三段计数互不占用；limit 逐值可辨由 state_test
+    // 承载）
     for def in table {
         for step in def.steps {
             if let Some(OnFail::FeedbackLoop { limit }) = step.on_fail {
-                let expected = if step.node == StepNode::ArchiCheck {
+                let expected = if matches!(step.node, StepNode::ArchiCheck | StepNode::ApiGenerate)
+                {
                     ARCHI_FEEDBACK_LIMIT
                 } else {
                     FEEDBACK_LOOP_LIMIT
@@ -2979,7 +2994,7 @@ const ARCHI_PROMPT_MATRIX: [(&str, [bool; 5]); 6] = [
     ("dev-design-evaluator", [true, true, false, false, false]),
     ("test-design-planner", [true, true, false, false, false]),
     ("implementation-generator", [true, false, true, true, false]),
-    ("code-review-evaluator", [true, false, false, false, false]),
+    ("code-review-evaluator", [true, false, true, false, false]),
 ];
 
 /// 五维工具名（序即矩阵列序）。
@@ -3028,14 +3043,15 @@ fn implementation_generator含archi_api自检句() {
     );
 }
 
-/// 异常（AC-16 / spec「其余相位 prompt 零 diff」）：13 份 md 逐份零 `archi_api`；矩阵
-/// `api` 维度仅 `implementation-generator` 为真（反向臂）。
+/// 异常（AC-16 / spec「其余相位 prompt 零 diff」）：未命中 `archi_api` 的 md 逐份零
+/// 该工具名；矩阵 `api` 维度恰四份为真（两起草相位 + implement + code-review）。
 #[test]
 fn 其余md零archi_api() {
     for name in prompt_names() {
         if name == "implementation-generator"
             || name == "proposal-planner"
             || name == "dev-design-planner"
+            || name == "code-review-evaluator"
         {
             continue;
         }
@@ -3052,9 +3068,10 @@ fn 其余md零archi_api() {
         vec![
             "proposal-planner",
             "dev-design-planner",
-            "implementation-generator"
+            "implementation-generator",
+            "code-review-evaluator"
         ],
-        "矩阵 api 维度三份命中（起草与改码两侧都要能算 $ref 与自查）"
+        "矩阵 api 维度四份命中（起草 / 改码自查 / 评审一致性判据各取所需）"
     );
 }
 
@@ -3369,8 +3386,8 @@ fn evaluator语料逐份项数与id序列守卫() {
         ),
         (
             "test-design",
-            9,
-            &["T1", "T2", "T3", "T4", "T5", "T6", "T7", "T8", "T9"],
+            10,
+            &["T1", "T2", "T3", "T4", "T5", "T6", "T7", "T8", "T9", "T10"],
         ),
         ("implement", 7, &["I1", "I2", "I3", "I4", "I5", "I6", "I7"]),
         (
@@ -3380,8 +3397,10 @@ fn evaluator语料逐份项数与id序列守卫() {
         ),
         (
             "code-review",
-            10,
-            &["C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8", "C9", "C10"],
+            11,
+            &[
+                "C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8", "C9", "C10", "C11",
+            ],
         ),
         (
             "code-analyze",
@@ -3410,7 +3429,7 @@ fn evaluator语料逐份项数与id序列守卫() {
         );
         total += entries.len();
     }
-    assert_eq!(total, 65, "8 份合计 65 项");
+    assert_eq!(total, 67, "8 份合计 67 项（+T10 / +C11）");
 }
 
 #[test]
@@ -3532,12 +3551,12 @@ fn phase_table_source() -> String {
         .unwrap_or_else(|error| panic!("读取 {} 失败: {error}", path.display()))
 }
 
-/// 步数逐表（正向 / AC-1）：requirement 表 10 相位步数 = `[4,2,2,2,4,3,2,1,1,9]`
-/// （合计 30）；test-only 表 7 相位 = `[4,2,2,2,3,2,9]`（合计 24）；两表
+/// 步数逐表（正向 / AC-1）：requirement 表 10 相位步数 = `[4,2,3,2,4,3,2,1,1,9]`
+/// （合计 31）；test-only 表 7 相位 = `[4,2,2,2,3,2,9]`（合计 24）；两表
 /// initialize 共用同一 static（四步）。
 #[test]
 fn 辅助步退场_两表步数逐项收敛() {
-    const REQUIREMENT_STEP_COUNTS: [usize; 10] = [4, 2, 2, 2, 4, 3, 2, 1, 1, 9];
+    const REQUIREMENT_STEP_COUNTS: [usize; 10] = [4, 2, 3, 2, 4, 3, 2, 1, 1, 9];
     const TEST_ONLY_STEP_COUNTS: [usize; 7] = [4, 2, 2, 2, 3, 2, 9];
 
     let requirement = phase_table("requirement").expect("requirement 应返回 Some");
@@ -3550,8 +3569,8 @@ fn 辅助步退场_两表步数逐项收敛() {
     );
     assert_eq!(
         requirement_counts.iter().sum::<usize>(),
-        30,
-        "requirement 表步数合计 30（29 + initialize 的 archi 基线检查一步）"
+        31,
+        "requirement 表步数合计 31（30 + dev-design 的契约生成一步）"
     );
 
     let test_only_counts: Vec<usize> = test_only.iter().map(|def| def.steps.len()).collect();
@@ -4388,11 +4407,7 @@ fn 测试设计相位取接口键名摘要() {
         text.contains("另一只只读工具 `archi_module`（定位）"),
         "工具行新增句形态：{text}"
     );
-    for piece in [
-        "`assets.interface`",
-        "`ops` / `types`",
-        "接口定义是手写真相",
-    ] {
+    for piece in ["`assets.interface`", "`x-function`", "接口定义是手写真相"] {
         assert!(text.contains(piece), "含 `{piece}`：{text}");
     }
     assert!(
@@ -4631,4 +4646,277 @@ fn 测试设计相位零路径模板与字段长表() {
         !text.contains("接口还没写也可以从源码导出反推"),
         "零把侧门写正的表述"
     );
+}
+
+// ---------------------------------------------------------------------------
+// AC-8 / AC-9 / AC-11：四份角色 prompt md 的契约面条款（静态文本判据）
+// ---------------------------------------------------------------------------
+
+/// 读 `ARCHI_PROMPT_MATRIX` 里某份 prompt 的 archi 工具勾选位（矩阵单源对拍）。
+fn prompt_matrix_bits(name: &str) -> [bool; 5] {
+    ARCHI_PROMPT_MATRIX
+        .iter()
+        .find(|(prompt_name, _)| *prompt_name == name)
+        .map(|(_, bits)| *bits)
+        .unwrap_or_else(|| panic!("`{name}` 应在 ARCHI_PROMPT_MATRIX 内"))
+}
+
+/// 正向（AC-9 planner 侧）：4a 含「有契约面 ⇒ 模块根」与「无契约面 ⇒ 源文件（降级）」；
+/// 4b 含 `x-function` 键与非纯 `$ref` 的 `$defs` 类型派生句；4c 含契约声明场景 + 场景
+/// 异常 + 边界。
+#[test]
+fn 测试设计规划者契约面优先与派生来源() {
+    let text = prompt_text("test-design-planner");
+    for needle in [
+        "有契约面 ⇒ 左侧写模块根路径",
+        "无契约面（该模块没有接口定义）⇒ 降级写源文件路径",
+        "`properties` 的 `x-function` 键",
+        "非纯 `$ref`",
+        "接口定义是手写真相",
+        "契约声明的场景",
+        "场景异常",
+        "边界",
+    ] {
+        assert!(text.contains(needle), "4a / 4b / 4c 条款缺「{needle}」");
+    }
+    assert_eq!(
+        text.matches("### <左侧> -> <测试文件>").count(),
+        1,
+        "标题形态句恰一处（模块根 / 源文件两形态同判）"
+    );
+}
+
+/// 异常（AC-9 planner 侧）：自检「契约面每个 op / type 至少一行用例」在位；「覆盖率归因
+/// MUST NOT 写进 `test-design.md`」在位；旧「左侧只许源文件」的单一形态句零命中。
+#[test]
+fn 测试设计规划者自检与归因禁令与旧单一形态零残留() {
+    let text = prompt_text("test-design-planner");
+    assert!(
+        text.contains("契约面每个 op / type 至少有一行用例"),
+        "自检条款在位"
+    );
+    assert!(
+        text.contains("覆盖率归因 MUST NOT 写进 `test-design.md`"),
+        "覆盖率归因禁令在位（设计期零执行数据）"
+    );
+    for retired in [
+        "给出每个源文件到测试文件的映射对（源文件 -> 测试文件）",
+        "### 源文件 -> 测试文件",
+        "在 `## 单元测试` 下建独立 `### 源文件 -> 测试文件` 章节",
+    ] {
+        assert!(
+            !text.contains(retired),
+            "旧「左侧只许源文件」的单一形态句零命中：{retired}"
+        );
+    }
+}
+
+/// 边界（AC-9 planner 侧）：两句纪律逐字保留；`ARCHI_PROMPT_MATRIX` 的
+/// `test-design-planner` 行仍 `[module, search]`（零新增 archi 工具名）。
+#[test]
+fn 测试设计规划者纪律句保留且工具位不变() {
+    let text = prompt_text("test-design-planner");
+    for kept in [
+        "不得 grep 源文件导出声明或虚构条目",
+        "接口定义是手写真相",
+        "MUST NOT 用 grep 源码导出的方式替代它",
+    ] {
+        assert!(text.contains(kept), "纪律句逐字保留：{kept}");
+    }
+    assert_eq!(
+        prompt_matrix_bits("test-design-planner"),
+        [true, true, false, false, false],
+        "`test-design-planner` 行仍 `archi_module` + `archi_search`（零新增工具名）"
+    );
+    assert!(
+        !text.contains("archi_api") && !text.contains("archi_drift"),
+        "该行零 archi_api / archi_drift"
+    );
+}
+
+/// 正向（AC-9 evaluator 侧）：T8-U1 含「模块根路径」放宽句；T2 含「被测文件或模块」列
+/// 与 heading 左侧双向一致（模块根同判）。
+#[test]
+fn 测试设计评估者模块根放宽与双向一致() {
+    let text = prompt_text("test-design-evaluator");
+    for needle in [
+        "左侧为文件路径或模块根路径",
+        "有契约面的模块写模块根，两者同判",
+        "`被测文件或模块`",
+        "双向没有缺失",
+    ] {
+        assert!(text.contains(needle), "T8-U1 / T2 条款缺「{needle}」");
+    }
+    assert!(text.contains("T1–T10"), "清单项数口径随 T10 扩位：{text}");
+}
+
+/// 异常（AC-9 evaluator 侧）：T10 在场且判据只锚「每个 `x-function` 键与每个非纯 `$ref`
+/// 的 `$defs` 类型都有 `#### 待测功能` 条目」；T1–T9 各行逐字保留。
+#[test]
+fn 测试设计评估者清单第十项在场且前九项保留() {
+    let text = prompt_text("test-design-evaluator");
+    assert!(text.contains("| T10 | 契约面覆盖 |"), "T10 行在位");
+    for needle in [
+        "每个 `x-function` 键与每个非纯 `$ref` 的 `$defs` 类型",
+        "在 `#### 待测功能` 里有条目",
+        "在 `#### 用例` 里有用例",
+    ] {
+        assert!(text.contains(needle), "T10 判据缺「{needle}」");
+    }
+    for id in ["T1", "T2", "T3", "T4", "T5", "T6", "T7", "T8", "T9"] {
+        assert!(
+            text.contains(&format!("| {id} |")),
+            "T1–T9 逐行保留：缺 {id}"
+        );
+    }
+}
+
+/// 边界（AC-9 evaluator 侧）：旧 T8-U1「左右两侧为文件路径」的强约束措辞零残留；
+/// `test-design-evaluator` 仍是矩阵外 md（整篇零 archi 工具名，工具面由注入矩阵外置）。
+#[test]
+fn 测试设计评估者旧强约束零残留且工具位不变() {
+    let text = prompt_text("test-design-evaluator");
+    assert!(
+        !text.contains("左右两侧为文件路径"),
+        "旧 T8-U1 强约束措辞零残留"
+    );
+    assert!(
+        text.contains("**左侧为文件路径或模块根路径**"),
+        "放宽后的措辞逐字在案"
+    );
+    // `test-design-evaluator` 不在 `ARCHI_PROMPT_MATRIX` 内（矩阵外的「零 archi 工具」行）
+    // ⇒ 逐名对拍退化为「整篇零 archi 工具名」。
+    assert!(
+        !ARCHI_PROMPT_MATRIX
+            .iter()
+            .any(|(name, _)| *name == "test-design-evaluator"),
+        "`test-design-evaluator` 是矩阵外 md（evaluator 零 archi 工具）"
+    );
+    for tool in ARCHI_TOOLS {
+        assert!(
+            !text.contains(tool),
+            "`test-design-evaluator` 零 {tool}（矩阵外 md 整篇零 archi 工具名）"
+        );
+    }
+}
+
+/// 正向（AC-8）：`implementation-generator.md` 契约纪律第 ④ 条三句俱在——先整读生成物 /
+/// 类型以它为准不重复声明（`E0428`）/ `impl` 写在本模块手写文件。
+#[test]
+fn 实现生成器继承生成物类型三句俱在() {
+    let text = prompt_text("implementation-generator");
+    for needle in [
+        "**继承生成物类型**",
+        "先整读它",
+        "`<入口主干>.i.rs`",
+        "`.i.ts`",
+        "类型定义以它为准",
+        "MUST NOT 在别的文件重复声明同名类型",
+        "编译期会 `E0428` 重复定义",
+        "`impl` 块写在本模块任意手写文件",
+    ] {
+        assert!(text.contains(needle), "第 ④ 条缺「{needle}」");
+    }
+}
+
+/// 异常（AC-8）：archi 工具集合仍三名且零 `archi_generate`（矩阵行不动）。
+#[test]
+fn 实现生成器工具集合三名零生成工具() {
+    let text = prompt_text("implementation-generator");
+    for present in ["`archi_module`", "`archi_api`", "`archi_drift`"] {
+        assert!(text.contains(present), "工具名在位：{present}");
+    }
+    assert!(
+        !text.contains("archi_generate"),
+        "MUST NOT 下发 `archi_generate`（实现相位无生成物写权）"
+    );
+    assert_eq!(
+        prompt_matrix_bits("implementation-generator"),
+        [true, false, true, true, false],
+        "矩阵行不变（module / api / drift 三位在位）"
+    );
+}
+
+/// 边界（AC-8）：①②③（不改契约 / `check` 自查 / 两条出路）逐字保留。
+#[test]
+fn 实现生成器既有三条纪律保留() {
+    let text = prompt_text("implementation-generator");
+    for kept in [
+        "**不改契约**",
+        "**两条出路**",
+        "改完代码用 `check` 看两轴",
+        "生成物同理 MUST NOT 手改",
+        "架构模型已锁",
+    ] {
+        assert!(text.contains(kept), "既有纪律句逐字保留：{kept}");
+    }
+}
+
+/// 正向（AC-11）：`code-review-evaluator.md` 工具行含 `archi_api`；Check List 含 C11 且
+/// 判据只锚「契约声明的行为在代码中是否落实」。
+#[test]
+fn 代码评审评估者第十一项与接口只读工具在位() {
+    let text = prompt_text("code-review-evaluator");
+    for needle in [
+        "`archi_api`",
+        "| C11 |",
+        "契约声明的行为在代码中已实现",
+        "实现与模块文档的描述一致",
+        "只锚**语义一致性**",
+    ] {
+        assert!(text.contains(needle), "C11 / 工具行缺「{needle}」");
+    }
+    assert_eq!(
+        prompt_matrix_bits("code-review-evaluator"),
+        [true, false, true, false, false],
+        "矩阵行由 `[module]` 改 `[module, api]`（只读档）"
+    );
+}
+
+/// 异常（AC-11）：C11 三条边界写死——名字存在性归 `apiMissing` / 无契约面按
+/// `assets.interface.abstract` 记 pass 并注明 / 覆盖面只到本次变更涉及的模块；零「与 C3
+/// 的分工」类元规则句。
+#[test]
+fn 代码评审评估者第十一项三条边界与零元规则() {
+    let text = prompt_text("code-review-evaluator");
+    for needle in [
+        "名字存在性不归本条",
+        "`apiMissing`",
+        "「无契约面」不等于 fail",
+        "`assets.interface.abstract`",
+        "覆盖面只到本次变更涉及的模块",
+        "不做全仓契约巡检",
+    ] {
+        assert!(text.contains(needle), "C11 边界缺「{needle}」");
+    }
+    for forbidden in ["与 C3 的分工", "与 C1 的分工", "本条与 C3"] {
+        assert!(
+            !text.contains(forbidden),
+            "零「{forbidden}」类元规则句（判据自足）"
+        );
+    }
+}
+
+/// 边界（AC-11）：C1–C10 逐行保留；`acceptance-evaluator.md` 仍零 archi 工具字样、判据仍
+/// A1 / A2（跨文件零外溢）。
+#[test]
+fn 代码评审评估者前十项保留且验收面零外溢() {
+    let text = prompt_text("code-review-evaluator");
+    for id in ["C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8", "C9", "C10"] {
+        assert!(
+            text.contains(&format!("| {id} |")),
+            "C1–C10 逐行保留：缺 {id}"
+        );
+    }
+
+    let acceptance = prompt_text("acceptance-evaluator");
+    for absent in ["archi_api", "archi_module", "C11"] {
+        assert!(
+            !acceptance.contains(absent),
+            "`acceptance-evaluator` 零 {absent}（跨文件零外溢）"
+        );
+    }
+    for id in ["A1", "A2"] {
+        assert!(acceptance.contains(&format!("| {id} |")), "验收判据仍 {id}");
+    }
 }

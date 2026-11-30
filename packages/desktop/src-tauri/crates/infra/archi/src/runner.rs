@@ -1,5 +1,5 @@
-//! 门禁执行体：[`ArchiCheckRunner`] 的 `archi-runtime` 实现——调判定 → 落盘 →
-//! 派生 outcome。
+//! 执行体两条：[`ArchiCheckRunner`]（门禁判定——调判定 → 落盘 → 派生 outcome）与
+//! [`ArtifactGenerateRunner`]（契约生成——渲染 → 写盘的薄委托，两个既有单点零副本）。
 //!
 //! `passed` / 摘要 / 违例明细 / 固定处置提示**全部在本 runner 侧装配**（walker 只
 //! 认 `passed` / `diagnostics` / `fault`，不引入任何 `archi` 词汇）；文本上限复用
@@ -14,7 +14,8 @@ use archi::drift::{check, ArchiCheckStatus, ArchiDriftMode, ArchiDriftReport, Ch
 use foundation::cancel::CancelFlag;
 use foundation::layout::{change_reports, ReportSlot};
 use orchestration::port::{
-    ArchiCheckMode, ArchiCheckOutcome, ArchiCheckRunner, BoxToolFuture, RunFault, ToolStepOutput,
+    ArchiCheckMode, ArchiCheckOutcome, ArchiCheckRunner, ArtifactGenerateOutcome,
+    ArtifactGenerateRunner, BoxToolFuture, RunFault, ToolStepOutput,
 };
 use orchestration::verdict::MAX_REPORT_CHARS;
 
@@ -114,6 +115,80 @@ impl ArchiCheckRunner for LocalArchiCheck {
                 report_ref,
             }))
         })
+    }
+}
+
+/// 契约生成 runner 的载体（写盘动作的执行体；零字段名义类型，`LocalArchiCheck`
+/// 同形制）。实现只用既有单点，本类型不持任何状态。
+pub struct LocalArtifactGenerate;
+
+impl LocalArtifactGenerate {
+    /// 构造器（零字段）。
+    pub fn new() -> Self {
+        Self
+    }
+}
+
+impl Default for LocalArtifactGenerate {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// 契约生成 runner：渲染 → 写盘的**薄委托**（两个既有单点，零第二份实现）。
+///
+/// 失败面折叠：渲染 `Err`（坏模型 / 读盘失败）与写盘 `Err`（写闸越根 / IO 失败）各
+/// 折叠成一条 `diagnostics` 串——非空即走定向反馈边（该相位能自修的事 MUST NOT 表达
+/// 成 `Err`，那会直达 `Terminal` 判成环境不可达）。`fault` 只由取消置位产生。
+impl ArtifactGenerateRunner for LocalArtifactGenerate {
+    fn run(&self, root: &str, cancel: CancelFlag) -> BoxToolFuture {
+        let root = root.to_owned();
+        Box::pin(async move {
+            let root_path = Path::new(&root);
+            // 渲染前先判一次取消：整轮生成可能覆盖大量文件，没人看结果时不必写盘
+            if cancel.is_set() {
+                return Ok(ToolStepOutput::ApiGenerate(ArtifactGenerateOutcome {
+                    written: Vec::new(),
+                    unchanged: Vec::new(),
+                    diagnostics: Vec::new(),
+                    fault: Some(RunFault::Stopped),
+                }));
+            }
+            let files = match archi::workspace_render(root_path) {
+                Ok(files) => files,
+                Err(error) => {
+                    return Ok(ToolStepOutput::ApiGenerate(failed(vec![error.message()])))
+                }
+            };
+            // 写盘前再判一次：渲染是纯读、可能耗时（模型 + 契约装载）
+            if cancel.is_set() {
+                return Ok(ToolStepOutput::ApiGenerate(ArtifactGenerateOutcome {
+                    written: Vec::new(),
+                    unchanged: Vec::new(),
+                    diagnostics: Vec::new(),
+                    fault: Some(RunFault::Stopped),
+                }));
+            }
+            match crate::api_artifacts::write_artifacts(root_path, &files) {
+                Ok(outcome) => Ok(ToolStepOutput::ApiGenerate(ArtifactGenerateOutcome {
+                    written: outcome.written,
+                    unchanged: outcome.unchanged,
+                    diagnostics: Vec::new(),
+                    fault: None,
+                })),
+                Err(error) => Ok(ToolStepOutput::ApiGenerate(failed(vec![error]))),
+            }
+        })
+    }
+}
+
+/// 失败载荷（诊断非空即走反馈边；零产出是成功，不是失败）。
+fn failed(diagnostics: Vec<String>) -> ArtifactGenerateOutcome {
+    ArtifactGenerateOutcome {
+        written: Vec::new(),
+        unchanged: Vec::new(),
+        diagnostics,
+        fault: None,
     }
 }
 

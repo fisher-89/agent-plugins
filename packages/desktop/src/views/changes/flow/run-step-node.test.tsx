@@ -101,6 +101,13 @@ const FAMILIES: Array<{
     label: '架构检查',
     role: null,
   },
+  {
+    runStepKind: 'apiGenerate',
+    group: 'toolStep',
+    badge: 'Tool',
+    label: '契约生成',
+    role: null,
+  },
   { runStepKind: 'phaseLog', group: 'toolStep', badge: 'Tool', label: '评估落账', role: null },
   { runStepKind: 'verdictGate', group: 'gate', badge: 'Gate', label: 'verdict 门', role: null },
   { runStepKind: 'retryGate', group: 'gate', badge: 'Gate', label: '重试门', role: null },
@@ -142,8 +149,8 @@ function renderNode(node: RuntimeFlowNode) {
 }
 
 describe('RunStepNode：三分类徽章可辨（AC-5 可辨半边）', () => {
-  it('二十二步词汇逐词渲染：Agent / Tool / Git / Gate 徽章文案、步文案、data-run-group 标记逐族对应', () => {
-    expect(FAMILIES).toHaveLength(22);
+  it('二十三步词汇逐词渲染：Agent / Tool / Git / Gate 徽章文案、步文案、data-run-group 标记逐族对应', () => {
+    expect(FAMILIES).toHaveLength(23);
     for (const family of FAMILIES) {
       const rendered = renderNode(
         runtimeNode({
@@ -222,8 +229,8 @@ describe('RunStepNode：三分类徽章可辨（AC-5 可辨半边）', () => {
     }
   });
 
-  it('STEP_LABEL 封闭联合穷举：Record<ChangeStepKind, string> 键集恰等二十二词零缺键（21 → 22 扩位——运行时穷举兜底断言）', () => {
-    // 二十二值全词汇键集（bindings RunStepKind 联合——缺键即编译期 Record 报错、
+  it('STEP_LABEL 封闭联合穷举：Record<ChangeStepKind, string> 键集恰等二十三词零缺键（22 → 23 扩位——运行时穷举兜底断言）', () => {
+    // 二十三值全词汇键集（bindings ChangeStepKind 联合——缺键即编译期 Record 报错、
     // 运行期穷举兜底防词面漂移）
     const allKinds: ChangeStepKind[] = [
       'executor',
@@ -234,6 +241,7 @@ describe('RunStepNode：三分类徽章可辨（AC-5 可辨半边）', () => {
       'testExecution',
       'mutationTest',
       'archiCheck',
+      'apiGenerate',
       'clean',
       'phaseLog',
       'verdictGate',
@@ -599,7 +607,7 @@ describe('RunStepNode：mutationTest 步节点（AC-2）', () => {
     }
   });
 
-  it('STEP_LABEL 键集恰等：二十二词全词汇逐词渲染零缺键（编译期穷尽表的运行时兜底）', () => {
+  it('STEP_LABEL 键集恰等：二十三词全词汇逐词渲染零缺键（编译期穷尽表的运行时兜底）', () => {
     const ALL_KINDS: ChangeStepKind[] = [
       'executor',
       'evaluator',
@@ -609,6 +617,7 @@ describe('RunStepNode：mutationTest 步节点（AC-2）', () => {
       'testExecution',
       'mutationTest',
       'archiCheck',
+      'apiGenerate',
       'clean',
       'phaseLog',
       'verdictGate',
@@ -624,7 +633,7 @@ describe('RunStepNode：mutationTest 步节点（AC-2）', () => {
       'seal',
       'finalize',
     ];
-    expect(ALL_KINDS).toHaveLength(22);
+    expect(ALL_KINDS).toHaveLength(23);
     for (const kind of ALL_KINDS) {
       const rendered = renderNode(
         runtimeNode({
@@ -1042,5 +1051,64 @@ describe('RunStepNode：常驻行与既有锚并存（异常载荷 / D10 排布�
     // DOM 先后序：头行 < 常驻行 < detail（FOLLOWING 位恒成立即序稳定）
     expect(header.compareDocumentPosition(metrics) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(metrics.compareDocumentPosition(detail) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 契约生成步节点（AC-12）：`apiGenerate` 的人读文案 / 徽章 / 度量行判据
+// ---------------------------------------------------------------------------
+
+describe('RunStepNode：apiGenerate 步节点（契约生成）', () => {
+  it('正向：apiGenerate 渲染「契约生成」文案、Tool 徽章、data-run-group=toolStep 且 run-step-kind 非空', () => {
+    const rendered = renderNode(
+      runtimeNode({
+        id: 'run:dev-design:1:apiGenerate',
+        phase: 'dev-design',
+        runStepKind: 'apiGenerate',
+        group: 'toolStep',
+        role: null,
+        sessionId: null,
+        detail: '生成物：写入 2 份 / 未变 1 份',
+      }),
+    );
+    const node = screen.getByTestId('run-step-node');
+    expect(node.getAttribute('data-run-group')).toBe('toolStep');
+    const badge = within(node).getByTestId('run-step-group');
+    expect(badge.textContent).toBe('Tool');
+    expect(badge.className).toContain('bg-secondary');
+    const kind = within(node).getByTestId('run-step-kind');
+    expect(kind.textContent).toBe('契约生成');
+    expect(kind.textContent).not.toBe('');
+    expect(node.textContent).toContain('生成物：写入 2 份 / 未变 1 份');
+    rendered.unmount();
+  });
+
+  it('异常：FAMILIES 全词汇覆盖 23 且 apiGenerate 一族的 label / badge / role 逐字', () => {
+    expect(FAMILIES).toHaveLength(23);
+    const family = FAMILIES.find((entry) => entry.runStepKind === 'apiGenerate');
+    expect(family).toBeDefined();
+    expect(family?.label).toBe('契约生成');
+    expect(family?.badge).toBe('Tool');
+    expect(family?.group).toBe('toolStep');
+    expect(family?.role).toBeNull();
+  });
+
+  it('边界：非 workerAgent 组不渲染 token 段（度量行判据不因新词改变）', () => {
+    const rendered = renderNode(
+      runtimeNode({
+        id: 'run:dev-design:1:apiGenerate',
+        phase: 'dev-design',
+        runStepKind: 'apiGenerate',
+        group: 'toolStep',
+        role: null,
+        sessionId: null,
+        tokenInput: 1234,
+        tokenOutput: 5678,
+      }),
+    );
+    const node = screen.getByTestId('run-step-node');
+    expect(within(node).queryByTestId('run-step-tokens')).toBeNull();
+    expect(node.textContent).not.toContain('tokens');
+    rendered.unmount();
   });
 });

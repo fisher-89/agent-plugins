@@ -9,13 +9,13 @@ use tauri::{AppHandle, Manager};
 
 use ::agent::{AskRegistry, SessionStreamRegistry, SteerRegistry, StopRegistry};
 use agent_runtime::{compose_turn, ComposedTurn, KernelWorkerPort};
-use archi_runtime::LocalArchiCheck;
+use archi_runtime::{LocalArchiCheck, LocalArtifactGenerate};
 use checks_runtime::{ProcessMutation, ProcessStaticCheck, ProcessTestExecution};
 use orchestration::control::ChangeFlowControl;
 use orchestration::notify::{self, NotifyContext, RunNotifier};
 use orchestration::port::{
-    ArchiveVcsPort, AskPort, RunEventSink, RunHistoryPort, ToolStepPort, WorkerAgentPort,
-    WorkflowSnapshotPort,
+    ArchiveVcsPort, ArtifactGenerateRunner, AskPort, RunEventSink, RunHistoryPort, ToolStepPort,
+    WorkerAgentPort, WorkflowSnapshotPort,
 };
 use orchestration::run_history::StoreRunHistory;
 use orchestration::snapshot::StoreSnapshot;
@@ -231,6 +231,8 @@ pub(crate) async fn change_flow_start_with<R: tauri::Runtime>(
         Arc::new(ProcessMutation::new()),
         // 架构漂移门禁：判定全在 archi，本层只落盘 + 派生 outcome
         Arc::new(LocalArchiCheck::new()),
+        // 契约生成：dev-design 相位的确定性步；渲染与写盘都委托 infra 既有单点
+        Some(Arc::new(LocalArtifactGenerate::new()) as Arc<dyn ArtifactGenerateRunner>),
         Arc::clone(&vcs),
         Arc::clone(&store_port),
         run_id.clone(),
