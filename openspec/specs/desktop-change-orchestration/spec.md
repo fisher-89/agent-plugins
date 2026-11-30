@@ -236,7 +236,7 @@ Evaluator 会话 SHALL 以 `finish_step` 工具收口（协议定义见 desktop-
 
 ### Requirement: 决策协议
 
-写面 `phase_next` 返回决策分叉触发（任意相位最新 fail 条目未挂决策会话；或窗口 fail 数达重试上限的标注变体）时，walker SHALL 唤起决策 agent（compose_turn 新会话，`ModelLevel::High`）；walker 自走同相位重跑 SHALL 退役（盲目重跑的会话消耗高于一次决策）。确定性相位（initialize / archive：executor / evaluator 双缺席）不触发决策，fail 落账照常同相位重路由。决策 agent 输入 SHALL 有界且来自 db 状态与写面响应：fail checklist（fail 项 + evidence）、失败条目 `report`（失败报告原文，见「失败升格落账与决策信息面」）、`allowed_backtrack_phases`（写面 `phase_next` 白名单，**随分叉错误响应下发**——walker MUST NOT 跨轮缓存（run 首轮即分叉时无「上一站」可缓存），MUST NOT 自相位表推导；每项 SHALL 携相位特性描述与该相位声明的可操作产物清单，描述 / 产物单源 = 本期相位表 `PhaseDefinition.description` / `PhaseDefinition.artifact_manifest`，随表分派不串味）、候选相位最近一次 eval report、`backtrack_window`（回溯重做窗口集合，透传自写面 error 响应——每项携发起相位 / 目标相位 / 两个泳道序 / 原因原文；walker MUST NOT 自读 store、MUST NOT 自相位表二次推导，判据单源见 desktop-workflow-write-face「回溯重做窗口推导与 prompt 携带」）。决策 prompt 白名单段 SHALL 逐条渲染 `- <相位 id>（<特性描述>）：<可操作产物段>`，供决策 agent 判断回溯目标（回溯即重做该相位产物；描述空串退化为 id-only 行，零声明产物渲染「无声明产物」）。决策输入 MUST NOT 携相位 retry 语义标记（retry 已退役，无「评估-only / 带 executor」二分支指引）。决策输出 SHALL 为**经 `finish_step` 工具提交**的封闭集**两动作**（本变更把 `ask` 迁出为独立工具，`ask` 不再是决策动作）：
+写面 `phase_next` 返回决策分叉触发（任意相位最新 fail 条目未挂决策会话；或窗口 fail 数达重试上限的标注变体）时，walker SHALL 唤起决策 agent（compose_turn 新会话，`ModelLevel::High`）；walker 自走同相位重跑 SHALL 退役（盲目重跑的会话消耗高于一次决策）。确定性相位（initialize / archive：executor / evaluator 双缺席）不触发决策，fail 落账照常同相位重路由。决策 agent 输入 SHALL 有界且来自 db 状态与写面响应：fail checklist（fail 项 + evidence）、失败条目 `report`（失败报告原文，见「失败升格落账与决策信息面」）、`change`（change **目录名**，供 agent 定位 `openspec/changes/<name>/` 与其中的 `proposal.md` 变更范围）、`allowed_backtrack_phases`（写面 `phase_next` 白名单，**随分叉错误响应下发**——walker MUST NOT 跨轮缓存（run 首轮即分叉时无「上一站」可缓存），MUST NOT 自相位表推导；每项 SHALL 携相位特性描述与该相位声明的可操作产物清单，描述 / 产物单源 = 本期相位表 `PhaseDefinition.description` / `PhaseDefinition.artifact_manifest`，随表分派不串味）、候选相位最近一次 eval report、`backtrack_window`（回溯重做窗口集合，透传自写面 error 响应——每项携发起相位 / 目标相位 / 两个泳道序 / 原因原文；walker MUST NOT 自读 store、MUST NOT 自相位表二次推导，判据单源见 desktop-workflow-write-face「回溯重做窗口推导与 prompt 携带」）。决策 prompt 白名单段 SHALL 逐条渲染 `- <相位 id>（<特性描述>）：<可操作产物段>`，供决策 agent 判断回溯目标（回溯即重做该相位产物；描述空串退化为 id-only 行，零声明产物渲染「无声明产物」）。决策输入 MUST NOT 携相位 retry 语义标记（retry 已退役，无「评估-only / 带 executor」二分支指引）。决策输出 SHALL 为**经 `finish_step` 工具提交**的封闭集**两动作**（本变更把 `ask` 迁出为独立工具，`ask` 不再是决策动作）：
 
 - `{ action: "backtrack", to ∈ 白名单, reason ≤500 }` — 自治，walker 经写面 `backtrack` 执行；目标为失败相位自身即「重做本相位」（仅当该相位在白名单内）；
 - `{ action: "stop", reason }` — 终止 run。
@@ -250,6 +250,16 @@ Evaluator 会话 SHALL 以 `finish_step` 工具收口（协议定义见 desktop-
 段内条目数 SHALL 由写面下发的集合决定，且该集合的规模语义 MUST 写成双分支（与写面同一双分支，MUST NOT 只写其中一支）：**未超过写面上限（`MAX_BACKTRACK_WINDOWS`，0 / 1 / 2 层）时全量并集**（0 层即整段省略，1 / 2 层全部渲染，多窗互不暂停互不覆盖）；**超过上限时取创建序末位两层**，被裁的恒为创建序最早那条（等价于该组中 `from_index` 最大者；「最旧最宽」只是其常见口语后果）。越限裁剪的**唯一实现点**在写面「回溯重做窗口推导与 prompt 携带」——本侧对传入集合逐条渲染，MUST NOT 自行实现一次上限裁剪（第二套裁剪会与写面的并集语义分叉）；该常量定义在写面 `phase_table.rs`，本侧只引用其语义、不另行定义。
 
 决策面携带窗口的收益 SHALL 如实记为**语义级**而非结构级：窗口段只渲染原因原文（不含 `from` / `to`），故「同一原因再次回跳同一目标」只能靠原因文本的语义理解识别，MUST NOT 宣称其与「渲染 `from` / `to` 的结构判据」等价。该降级已接受（现状决策 prompt 零历史回溯信息，弱化后仍显著优于现状；深层重复回跳仍由 `MAX_ROUNDS=20` 兜底）；升级路径为渲染 fn 单点加回 `from` / `to`，结构体与判据零改动。
+
+决策 prompt SHALL 渲染**变更目录**一行（紧随开头一句、不改变既有段序与段内容）：`openspec/changes/<change>/`（`<change>` 取 `DecisionInput.change`，即 change **目录名**；MUST NOT 用 `change_id`——它是 UUID，拼出的路径不存在），并注明提案与变更范围见该目录的 `proposal.md`。该行**只补路径、不预抽内容**：agent 自行决定读不读、读哪一段（把内容塞进 prompt 会多一处文件解析与一处文本裁剪，且 `proposal.md` 形态可能漂移）。
+
+决策 prompt SHALL 增「覆盖率不足的归因框架」段，且注入口径 SHALL 为**粗门控**：`input.phase == "test-execution"` 时恒注入（纯测试失败也会看到该段，属噪声但无害；MUST NOT 为区分「测试失败」与「覆盖率不达标」给 `DecisionInput` 增失败类别字段——那要多一字段 + 一处填充 + 一处测试，收益不足）。段内容 SHALL 给出三类根因与各自的责任相位：
+
+- **① 用例设计遗漏**（契约 / 文档已描述的场景、场景异常、边界没有对应用例）⇒ 回溯 `test-design`，重做测试设计；
+- **② 文档落后于代码**（契约没跟上实现）⇒ 回溯 `dev-design`，修订接口定义并重走生成；
+- **③ 模块间依赖与接口设计不合理**（模块里出现了与它职责不符的判定——典型形态是本该由调用方经**注入**传入的决策被写成模块内部的分支判断）⇒ 回溯 **`dev-design`** 修订依赖与接口设计（责任相位不是 implement：实现只是照着错误的设计实现了一遍）。**该分支在模块文档里没有场景说明（本不该有），测试设计因此无从派生，覆盖率才出现空洞**——MUST NOT 把它当作契约缺陷：MUST NOT 为它新增 `x-unexpressible` 一类契约标注位，也 MUST NOT 登记为「契约词汇表达不出」。
+
+**③ 的止损 SHALL 写进同一段**：此类问题往往是存量债务，修复可能牵动本次变更范围之外的模块 ⇒ agent 动手前 SHALL 对比 `proposal.md` 的「变更范围」：改动落在范围内 ⇒ `backtrack` 到 `dev-design`；需要范围外重构 ⇒ `stop`（`reason` MUST 写清**根因**（哪个模块的哪条依赖 / 接口设计不合理）、**影响面**（需要动哪些范围外的文件 / 模块）、**建议**（是否值得单开变更））或先经 `ask_user_question` 征询用户后再决定——MUST NOT 擅自动范围外的代码。段位置 SHALL 在「失败清单」之后、「可回溯白名单」之前（先给判断依据，再给可选动作）；非 `test-execution` 相位的决策 prompt MUST NOT 含该段。
 
 决策决议的兑现 SHALL 依赖「每个 fail 条目只触发一次决策」语义：决策会话挂账（decision_session_id）后的同一条目 MUST NOT 重复触发决策分叉（该条目已进入过决策，不再重复分叉）。唯一合法重入路径 SHALL 为决策 backtrack——写面改写最新条目 `backtrack_to` → 下一轮 `phase_next` 的回溯分支先手接管路由（走不到两道分叉判断）→ 目标相位真执行 → 新落账 fail 条目无决策标记，触发点对新条目照常生效。MUST NOT 以「放行同相位重跑」作为兑现面：删掉该幂等闸后，fail 过的相位在重做 pass 后仍会因最新 fail 条目再次分叉、相位永不执行，直烧到 `MAX_ROUNDS=20` 硬失败。
 
@@ -316,9 +326,19 @@ Evaluator 会话 SHALL 以 `finish_step` 工具收口（协议定义见 desktop-
 - **WHEN** 审查 `build_decision_input` 的取数面
 - **THEN** 字段值原样取自写面 error 响应的 `backtrack_window`；函数体内零 store 读取、零相位表遍历推导窗口
 
+#### Scenario: 覆盖率归因段按相位注入且段序固定
+
+- **WHEN** 分别以 `phase = "test-execution"` 与 `phase = "implement"` 组装决策 prompt
+- **THEN** 前者含三类根因（① 用例设计遗漏 → test-design、② 文档落后于代码 → dev-design、③ 依赖 / 接口设计不合理 → dev-design）与 ③ 的止损（范围外 ⇒ `stop`，`reason` 含根因 / 影响面 / 建议；或先经 `ask_user_question`）；后者零该段、零残留标题。前者段索引起点 SHALL 大于「失败清单」段末、小于「可回溯白名单」段起点（先判断依据、后可选动作）；粗门控如实成立（纯测试失败也会注入，属已接受的噪声）
+
+#### Scenario: 变更目录渲染为目录名而非 id
+
+- **WHEN** 以 `DecisionInput.change = "archi-contract-in-change-flow"` 与同一 run 的 `change_id`（UUID 形态）组装决策 prompt
+- **THEN** prompt 正文出现 `openspec/changes/archi-contract-in-change-flow/` 与「`proposal.md`」指引（其余段序与段内容逐字不变）；UUID 字面量在 prompt 正文零命中；`build_decision_input` 的填充取 `ChangeDetail.name`（源码锚：函数体内零 `change_id` 参与该字段）
+
 ### Requirement: 失败升格落账与决策信息面
 
-失败升格落账（test-execution / mutation-test 首败及此后每次失败）SHALL 写一条 fail PhaseRecord：`report` 携完整失败明细（test-execution = `findings_detail`、mutation-test = `feedback_text`，上限 `MAX_REPORT_CHARS = 2000` 字符，超长截断留省略号），`checklist` 恰一条 `pass=false`，evidence 为诊断摘要（`diagnose_brief` 口径）+ 报告目录，executor / evaluator / decision 三会话槽位恒 `None`（本相位零会话；决策会话槽位由 `decision-log` 另行挂账）。决策有界输入 `DecisionInput` SHALL 增 `fail_report: String`（取失败条目 `report` 原文），并保留 fail checklist（fail 项 + evidence）、`allowed`（白名单，项 = 相位 id + 特性描述）、`candidates`（候选相位最近一次 eval report）、`backtrack_window`（回溯重做窗口集合，透传自 error 响应；渲染与判据归「决策协议」与 desktop-workflow-write-face「回溯重做窗口推导与 prompt 携带」，本条只登记它是决策输入的第五个有界面）；`eval_only` 字段 SHALL 删除（retry 退役后无消费者）。决策 prompt SHALL 增「失败相位报告」段（渲染 `fail_report`），并 SHALL 明示决策 agent 可用 `read` 工具读取报告文件（test-execution 的 `reports/test/summary.json`、突变的段级 / 归并报告）取全量明细。决策输入 MUST NOT 内联全量 findings / 存活突变体清单（有界：报告文本 ≤2000 字符 + checklist 项 + 候选 report）。
+失败升格落账（test-execution / mutation-test 首败及此后每次失败）SHALL 写一条 fail PhaseRecord：`report` 携完整失败明细（test-execution = `findings_detail`、mutation-test = `feedback_text`，上限 `MAX_REPORT_CHARS = 2000` 字符，超长截断留省略号），`checklist` 恰一条 `pass=false`，evidence 为诊断摘要（`diagnose_brief` 口径）+ 报告目录，executor / evaluator / decision 三会话槽位恒 `None`（本相位零会话；决策会话槽位由 `decision-log` 另行挂账）。决策有界输入 `DecisionInput` SHALL 增 `fail_report: String`（取失败条目 `report` 原文）、`change: String`（change **目录名**，填充取 `ChangeDetail.name`——MUST NOT 用 `change_id`，渲染与用途见「决策协议」），并保留 fail checklist（fail 项 + evidence）、`allowed`（白名单，项 = 相位 id + 特性描述）、`candidates`（候选相位最近一次 eval report）、`backtrack_window`（回溯重做窗口集合，透传自 error 响应；渲染与判据归「决策协议」与 desktop-workflow-write-face「回溯重做窗口推导与 prompt 携带」，本条只登记它是决策输入的第五个有界面）；`eval_only` 字段 SHALL 删除（retry 退役后无消费者）。决策 prompt SHALL 增「失败相位报告」段（渲染 `fail_report`），并 SHALL 明示决策 agent 可用 `read` 工具读取报告文件（test-execution 的 `reports/test/summary.json`、突变的段级 / 归并报告）取全量明细。决策输入 MUST NOT 内联全量 findings / 存活突变体清单（有界：报告文本 ≤2000 字符 + checklist 项 + 候选 report）。
 
 #### Scenario: 决策输入携完整失败报告
 
@@ -1118,6 +1138,43 @@ evaluator 形态的 `finish_step` SHALL 让逐项结果自带**检查项标题**
 - **WHEN** 分别读取 `parameters(FinishSpec::EvaluatorChecklist, prompt)` 与 `parameters(FinishSpec::Decision, prompt)`
 - **THEN** 前者 `items.items.properties.title.type == "string"` 且 `items.items.required` 逐值等于 `["id","title","pass","evidence"]`；后者返回值与改动前逐字相同（`action.enum` 仍为 `["backtrack","stop"]`，无 `title` 相关键）
 
+### Requirement: ApiGenerate 步接线与确定性生成
+
+Walker SHALL 执行契约生成步（`StepNode::ApiGenerate` / `ToolCommand::ApiGenerate`，相位序列见 `desktop-workflow-write-face`「相位定义有序 step 序列与 artifact 清单」），语义为**契约冻结之后机械生成一轮生成物**：evaluator 因此看到新鲜生成物，`implement` 开相时生成物已就位（`implement` 无写权、相位锁不许它生成）。本步 MUST NOT 被当作门禁：它不判 `passed` 的检查结论、不代写 fail `phase_log`、不触发决策分叉。
+
+- **port 四件**：`orchestration::port` SHALL 定义 `ToolCommand::ApiGenerate { change_id }`、`ToolStepOutput::ApiGenerate(ArtifactGenerateOutcome)`、`struct ArtifactGenerateOutcome { written: Vec<String>, unchanged: Vec<String>, diagnostics: Vec<String>, fault: Option<RunFault> }`（repo 相对 POSIX 串 + 诊断行，**MUST NOT 出线**：不进 IPC、不进 `RunUpdate` / `RunNodeRecord`、不改 `bindings.ts`，与 `RunFault` 同口径），以及**独立** `trait ArtifactGenerateRunner`。MUST NOT 把生成塞进 `ArchiCheckRunner`——一个 runner 一件事，且那是只读判定、这是写盘动作。
+- **写盘单点与零第二份实现**：runner 实现 SHALL 委托 `archi::api::workspace_render`（渲染，纯读、零写盘、零 spawn）+ `api_artifacts::write_artifacts`（唯一写盘单点）。orchestration 侧 MUST NOT 重实现渲染 / 比对 / 写盘，MUST NOT 出现第二份 `fs::write` 生成物，MUST NOT 新增第三方依赖（`infra/archi` 已具备 `archi` 与 `foundation`）。
+- **fault 先于结论**（沿用「执行面归因 RunFault 与门禁步分派」的两条收敛语义）：`fault = Stopped` ⇒ 节点 `stopped` + `Terminal::stopped`；`fault = Environment(…)` ⇒ 节点 `failed` + `Terminal::failed`，零 WorkerAgent 会话、零反馈边计数、零 `phase_next` 分叉。
+- **失败走定向反馈边**：`diagnostics` 非空（写闸拒收 / IO 失败）⇒ 诊断注入**同一 executor 会话**、反馈计数 +1；超 `ARCHI_FEEDBACK_LIMIT`（3，与 implement 的 archi-check 同源常量）⇒ 升格相位 fail。成功（含 `written` 与 `unchanged` 皆空 = 零产出）⇒ 步 `passed`。
+- **零产出是成功**：接口面留白、未写 `.schema.json`、入口未解析（目录型根未声明 `entry` 且候选全不落盘）⇒ `written` / `unchanged` 皆空、步 `passed`，MUST NOT 以 `Err` 或 fail 表达（口径同 `desktop-archi-agent`「archi_generate 生成物工具」）。
+- **幂等**：同一契约连跑两次，第二次全部进 `unchanged`（写盘幂等语义归 `write_artifacts`，本步 MUST NOT 另实现一次比对）。
+- **装配面**：`LocalToolSteps` SHALL 增 `generate` 字段（构造入参 +1）并在 `execute()` 内分派；shell 装配 SHALL 注入 infra 侧实现。runner 缺席（生产不可达）SHALL 以显式 `Err` 收场，MUST NOT 静默成功、MUST NOT panic。
+
+#### Scenario: 生成成功且第二次幂等
+
+- **WHEN** 在 `(dev-design, executor)` 之后执行同一相位的 `ApiGenerate` 步两次（契约两次之间未变）
+- **THEN** 第一次 `written` 与盘上实际变化一一对应、步 `passed`；第二次 `written` 为空、目标全进 `unchanged`、步仍 `passed`；两次期间未变化生成物的 `mtime` 不变
+
+#### Scenario: 生成失败注回同一会话
+
+- **WHEN** 接口文件过不了写闸（诊断非空）第 1 次与第 4 次
+- **THEN** 前三次诊断注入同一 executor 会话（反馈计数逐次 +1、无新会话），第 4 次升格相位 fail（`ARCHI_FEEDBACK_LIMIT = 3`）；生成 / 检查之间不出现第二次写盘实现
+
+#### Scenario: 停止与环境错误各自可辨
+
+- **WHEN** 生成过程中用户停止（`fault = Stopped`），以及 runner 以 `fault = Environment(…)` 收场
+- **THEN** 前者节点 `stopped`、run 收敛 `Terminal::stopped`（MUST NOT 显为失败）；后者节点 `failed`、run 收敛 `Terminal::failed`，零会话、零反馈边计数、零决策分叉
+
+#### Scenario: 零产出记成功
+
+- **WHEN** 对「接口面留白」与「入口未解析（目录型根、未声明 `entry`、候选全不落盘）」两类元素执行该步
+- **THEN** 步 `passed`、`written` 与 `unchanged` 皆空、磁盘零变化；evaluator 步照常执行（零产出不阻断相位）
+
+#### Scenario: 装配缺席不静默成功
+
+- **WHEN** runner 未装配（构造缺席）时执行该步
+- **THEN** 返回显式 `Err`（文案点名装配缺失）、零写盘、进程不 panic、run 不静默推进
+
 ## Module Contract
 
 | 模块 | 职责 | 关键契约 |
@@ -1319,3 +1376,39 @@ evaluator 形态的 `finish_step` SHALL 让逐项结果自带**检查项标题**
 | `crates/core/orchestration/src/state.rs`（`ArchivePreflight`） | DTO | 增 `pub exec_root: Option<String>`（serde camelCase → `execRoot`）；既有七字段与语义不变 |
 | `src/commands/change_flow/mod.rs` | 发起前置校验 | exec root 解析改记录访问器；`RunRequest.worktree` 由 `record.worktree` 直供 |
 | `crates/core/orchestration/src/{walker,steps}_test.rs` | 测试 | 子目录夹具三根断言、Clean 锚 host 的全树断言、legacy 判据显式化 |
+
+### 模块增量：ApiGenerate 步接线与决策 prompt 两处改写（archi-contract-in-change-flow）
+
+主基线既有行逐字沿用；本变更受影响模块如下：
+
+#### Function: `crates/core/orchestration/src/port.rs`
+
+| 项 | 变化 | 描述 |
+|---|---|---|
+| `ToolCommand::ApiGenerate { change_id }` | 新增 | 生成步的命令载荷 |
+| `ToolStepOutput::ApiGenerate(ArtifactGenerateOutcome)` | 新增 | 步输出；结果结构不出线 |
+| `struct ArtifactGenerateOutcome { written, unchanged, diagnostics, fault }` | 新增 | 三实例字段 + `fault`（沿用 `RunFault` 两条收敛语义） |
+| `trait ArtifactGenerateRunner` | 新增 | 独立 trait（MUST NOT 并入 `ArchiCheckRunner`） |
+
+#### Function: `crates/core/orchestration/src/{steps,walker}.rs`
+
+| 项 | 变化 | 描述 |
+|---|---|---|
+| `LocalToolSteps`（`generate` 字段 / `new()` 形参 / `execute()` 分派） | 改 | 装配面 +1；分派 `StepNode::ApiGenerate` |
+| `run_step` + `step_api_generate` | 新增 | 照 `step_static_check` 的 FeedbackLoop 臂：fault 先于结论、失败注回同一会话、超 `ARCHI_FEEDBACK_LIMIT` 升格 |
+| `build_decision_input` | 改 | 填 `DecisionInput.change = detail.name.clone()`（目录名，非 id） |
+
+#### Function: `crates/core/orchestration/src/{state,decision,prompt}.rs`
+
+| 项 | 变化 | 描述 |
+|---|---|---|
+| `ChangeStepKind::ApiGenerate` + `as_str()` | 新增 | `"api_generate"`，末位追加 |
+| `DecisionInput.change` | 新增 | change 目录名 |
+| `decision_prompt` | 改 | 首行变更目录 + 「覆盖率不足的归因框架」段（`phase == "test-execution"` 粗门控、段序在失败清单之后 / 白名单之前）；其余段与 `decision_fix_prompt` / `spec_sync_prompt` / `merge_conflict_prompt` 逐字不变；不引入 Tera |
+
+#### Component: `crates/infra/archi` + shell 装配
+
+| 项 | 变化 | 描述 |
+|---|---|---|
+| `crates/infra/archi/src/runner.rs`（新 runner 实现） | 新增 | 委托 `archi::api::workspace_render` + `api_artifacts::write_artifacts`；零第二份写盘 |
+| `src-tauri/src/commands/change_flow/mod.rs` | 改 | 装配 +1 行 |

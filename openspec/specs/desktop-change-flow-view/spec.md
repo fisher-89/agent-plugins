@@ -261,7 +261,7 @@ phase 列头与 runtime step 节点 SHALL 提供同一交互入口：点击打�
 
 change 详情流程图 SHALL 升级为实时执行视图：运行期间，当前执行位置的 step 节点 SHALL 呈现运行态（pulse 视觉），ToolStep 节点、Git 节点与 Gate 节点 SHALL 与 WorkerAgent 节点同等上图并可辨（分组徽章呈 Agent / Tool / Git / Gate，四类可区分）。运行态呈现 SHALL 与既有节点模型并存：step 节点 running / failed / stopped / passed 四态如实；`PIPELINE_PHASES` 10 列布局、边表读取规则与空列恒定 MUST NOT 因运行态呈现改变。eval 节点与 active 节点 SHALL 不再上图（相位节点整体退役，见「流程图节点模型与两分类」）。
 
-运行收口后，图 SHALL 保持**步节点常驻渲染**：已落库执行图节点（`runs[].nodes` 二十二值全词汇）自统一视图派生常驻上图，与运行中实时面走**同一条派生路径**；运行态视觉（pulse）褪去、终态样式呈现。常驻渲染 SHALL 取**全史叠加**（多次 run 的节点全部保留），archive 相位节点随当前 run 常驻。节点身份键 SHALL 为 `(phase, attempt, step, instanceNo)`（自后端直读），前端 `runStepNodes` 的「槽位配对 + `:seq` 后缀堆叠」机制 SHALL 退役。归档步词 SHALL 落到 `RunStepGroup` 的 git / exec / agent 分类（`GROUP_LABEL` 同步），`archive-panel` / `StageList` 六段清单 SHALL 退役（归档步作为 archive 列 step 节点呈现，不设独立面板）。步词汇归一（库读史 snake 词 → 活面 camel 词，`normalizeKind` / `stepWord` 单点）SHALL 保持二十二值逐词对应：`mutation_test` ↔ `mutationTest`、`archi_check` ↔ `archiCheck`、`cleanup` ↔ `cleanup` 与 `clean` ↔ `clean` 在案、`mutationTest` 与 `archiCheck` 归 exec 分类、`cleanup` 与 `clean` 归 git 分类（现有步骤渲染直接吃，零渲染改动）。Cleanup 步的 detail 警告（清理失败 / 跳过注记）SHALL 随节点 detail 面呈现。
+运行收口后，图 SHALL 保持**步节点常驻渲染**：已落库执行图节点（`runs[].nodes` 二十三值全词汇）自统一视图派生常驻上图，与运行中实时面走**同一条派生路径**；运行态视觉（pulse）褪去、终态样式呈现。常驻渲染 SHALL 取**全史叠加**（多次 run 的节点全部保留），archive 相位节点随当前 run 常驻。节点身份键 SHALL 为 `(phase, attempt, step, instanceNo)`（自后端直读），前端 `runStepNodes` 的「槽位配对 + `:seq` 后缀堆叠」机制 SHALL 退役。归档步词 SHALL 落到 `RunStepGroup` 的 git / exec / agent 分类（`GROUP_LABEL` 同步），`archive-panel` / `StageList` 六段清单 SHALL 退役（归档步作为 archive 列 step 节点呈现，不设独立面板）。步词汇归一（库读史 snake 词 → 活面 camel 词，`normalizeKind` / `stepWord` 单点）SHALL 保持二十三值逐词对应：`mutation_test` ↔ `mutationTest`、`archi_check` ↔ `archiCheck`、`api_generate` ↔ `apiGenerate`、`cleanup` ↔ `cleanup` 与 `clean` ↔ `clean` 在案、`mutationTest` / `archiCheck` / `apiGenerate` 归 exec 分类、`cleanup` 与 `clean` 归 git 分类（现有步骤渲染直接吃，零渲染改动）；`STEP_LABEL` 穷尽 Record SHALL 同时含 `apiGenerate` 的人读文案（缺键即编译失败）。Cleanup 步的 detail 警告（清理失败 / 跳过注记）SHALL 随节点 detail 面呈现。
 
 **词汇冻结与存量解码面 SHALL 零改动**：后端的相位表辅助步（`phase_start` / `phase_log` / `verdict_gate`）退场后，新 run 不再产出这三类节点，但**旧库行仍会解码出这三词**——`STEP_LABEL` 的穷尽 Record、`normalizeKind` / `stepWord` 的 snake ↔ camel 映射、`runStepGroup` 的 `gate` 分类（`verdictGate` / `retryGate` / `whitelistGate` 三词归 `gate`）SHALL 逐键保留，MUST NOT 因「不再产出」而删除键、MUST NOT 收缩分组。前端 MUST NOT 为「辅助步退场」新增任何分支或占位：不存在的节点天然不上图，既有渲染零改动即可。
 
@@ -294,6 +294,11 @@ change 详情流程图 SHALL 升级为实时执行视图：运行期间，当前
 
 - **WHEN** test-execution 相位 MutationTest 步上图（活面或库读史）
 - **THEN** `mutation_test` ↔ `mutationTest` 归一在 `normalizeKind` / `stepWord` 单点可考，节点落 exec 分类徽章；现有步骤渲染零改动消费
+
+#### Scenario: api_generate 步词归一与呈现
+
+- **WHEN** 库读史节点 `step = "api_generate"`（dev-design 相位的生成步）与活面节点 `runStepKind = "apiGenerate"` 分别上图
+- **THEN** 两者经 `normalizeKind` / `stepWord` 单点归一为同一身份键，节点落 exec 分类徽章（`groupOf` 走 default 归工具步），`STEP_LABEL` 取到非空人读文案；耗时 / token 常驻行按既有规则呈现（工具步零 token 行）；现有步骤渲染零改动消费
 
 #### Scenario: cleanup 步词汇归一与警告呈现
 
@@ -755,3 +760,16 @@ initialize 相位（表头一次性基线检查相位，见 desktop-change-orche
 | `packages/desktop/src/views/changes/flow/run-step-node.tsx`（零改动） | 人读文案穷尽表 | `STEP_LABEL.archiCheck = '架构检查'` 已在案；`GROUP_LABEL` 四类不变 |
 | `packages/desktop/src/views/changes/flow/*`（零改动） | 节点渲染与终态呈现 | 新节点由后端 emit 序驱动上图；无新组件、无新 data-testid 约定、无按相位分支 |
 | `packages/desktop/src/types/generated/bindings.ts`（零 diff） | 词面 | `RunStepKind` 二十二值已在案，本变更零生成物变化 |
+
+### 模块增量：api_generate 步词归一与呈现（archi-contract-in-change-flow）
+
+主基线既有行逐字沿用；本变更受影响模块如下：
+
+#### Component: `packages/desktop/src/views/changes/flow/`
+
+| 文件 | 变化 | 描述 |
+|---|---|---|
+| `run-state.ts`（`normalizeKind` / `stepWord` / `groupOf`） | 改 | 补 `api_generate` ↔ `apiGenerate` 一对一映射；`apiGenerate` 归 `toolStep`（exec 分类）；词汇 22 → 23 |
+| `run-step-node.tsx`（`STEP_LABEL`） | 改 | 穷尽 Record 补 `apiGenerate` 人读文案；`GROUP_LABEL` 四类不变 |
+| `run-state.test.ts` | 改 | 词汇表 / 逐词对拍 / 身份键三处锚由 22 改 23 |
+| 其余渲染面 | 零改动 | 节点类型、布局、边表、抽屉交互、常驻行规则逐字不变 |

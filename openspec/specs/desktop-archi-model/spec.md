@@ -58,9 +58,9 @@ apis = ["ErrorCode"]        # 选填：这条依赖实际用到 `to` 元素的�
 - **未知字段拒绝**：元素表内出现未列出的字段（如 `gatte` / `docs`）SHALL 由 `deny_unknown_fields` 拒绝（`unknownField`）。
 - **属性与语义分离**：`gate` 档位 SHALL 是模型属性（本能力定义其值域与缺省）；档位的**语义消费**（参与归属、违例定级、门禁结论）归 `desktop-archi-drift` 与 `desktop-archi-gate`，本能力 MUST NOT 定义任何定级规则。
 - **`api` 状态指针（显式字段，非 `metadata`）**：元素 SHALL 有封闭二值的 `api` 字段（`declared` 缺省 / `none`，附 `ApiStatus::ALL`），语义为「本模块是否有公共 API 契约」的状态指针：**`declared` ⇒ 接口真相 = 同目录 `<叶段>.schema.json`；`none` ⇒ 无接口面（schema 在盘即违约）**。本变更起它**不再兼任入口文档载体的开关**——资产① 的落点恒为派生 `<models>/<分层目录…>/<叶段>.md`（= `contract_path`），与 `api` 无关；`doc` 零判据读者（`declared` 元素写了也不报，`apiUnexpected` 形态②已删除）。该字段 MUST NOT 承载任何协议正文（签名 / 符号 / 接口 / 规范全文）。走显式字段而非 `metadata` 自由键的理由是可获得 `deny_unknown_fields` 的拼写校验：`api = "non"` 报 `invalidValue` 并列全合法值，而 `metadata = { api = "non" }` 会静默变成「未声明」。完备性判据（`api = none` 而 schema 在盘 ⇒ `apiUnexpected`）归 `desktop-archi-api-check`。
-- **`entry` 是实现入口指针（显式字段，非 `metadata`）**：语义为「本模块的实现入口文件」——**单值**、repo 相对 POSIX 路径（与 `path` 同口径，`./` 前缀由归一剥除、不参与身份）。四条判据（基准 / 落位 = 某条 `path` 或目录型 `path` 之内 / 存在 = 盘上必须有 / 跨元素唯一）与三态解析链（声明 → 语言约定默认 → 无入口）归 `desktop-archi-api`「生成物落点与入口查找」，本能力只定义字段本身的值域与解析面。走显式字段而非 `metadata` 自由键的理由同 `api`：`entry = ["a"]`（数组）与 `entery`（拼错）必须能机械拒收。
+- **`entry` 是实现入口指针（显式字段，非 `metadata`）**：语义为「本模块的实现入口文件」——**单值**、repo 相对 POSIX 路径（与 `path` 同口径，`./` 前缀由归一剥除、不参与身份）。四条判据（基准 / 落位 = 某条 `path` 或目录型 `path` 之内 / **存在** / 跨元素唯一）与三态解析链（声明 → 语言约定默认 → 无入口）归 `desktop-archi-api`「生成物落点与入口查找」，本能力只定义字段本身的值域与解析面。**其中「存在」按消费面而异**：检查面（判据、投影、`bootstrap`）要求文件在盘；**生成面（生成物渲染与 `INDEX.toml` 的 `generated` 列派生）信任声明、跳过在盘判据**——契约先行的新模块因此可获得生成物。两面共用同一条解析链，唯一差别是存在判据（见 `desktop-archi-api`）。走显式字段而非 `metadata` 自由键的理由同 `api`：`entry = ["a"]`（数组）与 `entery`（拼错）必须能机械拒收。
 - **`doc` 是入口文档指针（显式字段，更早变更已落地；本变更只把它的读者面降为零）**：语义为「本模块的入口文档路径」——**单值**、repo 相对 POSIX 路径（`./` 前缀由归一剥除、不参与身份；无绝对前缀 / 无盘符 / 无 `..` / 无空段）。形态与纪律各一条：① **只有 `api = none` 的元素会写**（`declared` 的文档在派生落点）——该条是**约定而非机械判据**（写了不报、指不到不报）；② **值 MUST NOT 指向** `<archi_dir>/models/<分层目录…>/**` 与 `openspec/specs/**`（机械拒收：`invalidValue`）。**`doc` 零判据读者**：判据面 / 纳管面 / 路径派生面都不读它（指不到盘也不报），其值仅供 `archi_module` 投影与画布「入口文档」段呈现；本能力只定义字段与值域。走显式字段而非 `metadata` 的理由同 `api`：数组形态与拼错键必须能机械拒收。
-- **三个指针都 MUST NOT 承载协议正文**：`entry` 是**位置**指针（文件在哪），`api` 是**状态**指针（有无公共 API），`doc` 是**入口文档**指针（读哪一份就懂这个模块）；三者都 MUST NOT 让模型开始携带签名 / 导出符号 / 接口定义。单文件根元素（`views/welcome-view.tsx` 一类）MUST NOT 声明 `entry`——它的根文件就是入口，声明即冗余；显式 `entry` 的正当用法只有「约定默认指不到」的两类：目录型壳（`src-tauri/src/` → 显式 `src/lib.rs`）与二进制 crate（只有 `src/main.rs`）。
+- **三个指针都 MUST NOT 承载协议正文**：`entry` 是**位置**指针（文件在哪），`api` 是**状态**指针（有无公共 API），`doc` 是**入口文档**指针（读哪一份就懂这个模块）；三者都 MUST NOT 让模型开始携带签名 / 导出符号 / 接口定义。单文件根元素（`views/welcome-view.tsx` 一类）MUST NOT 声明 `entry`——它的根文件就是入口，声明即冗余。显式 `entry` 的正当用法是**约定默认指不到**的场合（目录型壳 `src-tauri/src/` → `src/lib.rs`、二进制 crate 只有 `src/main.rs` 两例同属此原则）；**契约先行时新模块可预声明尚未落盘的入口**，这是「存在判据按消费面而异」的**显式例外**（见 `desktop-archi-api`），与上一条禁令不冲突：该例外只管「文件还没落盘」，不管「文件已存在时的风格选择」——已存在的单文件根元素仍 MUST NOT 声明 `entry`。
 - **协议正文不经模型**（知情边界，防误加字段）：元素上 MUST NOT 出现接口 / 导出符号 / 签名一类协议**正文**字段——唯一允许的协议相关字段是上述三个指针（`api` / `entry` / `doc`）。原边界要求的两个问题：**契约权威在哪**——接口在 `<archi_models_dir>/<分层目录…>/<叶段>.schema.json`（理由在同目录 `<叶段>.md`，见 `desktop-archi-api`），模型只存状态指针；**两套提取器怎么对齐**——不提两套：单一 schema + 单一生成器，`scan/rust.rs` / `scan/ts.rs` 是既有取数器（非权威），只供一次性 bootstrap。模型内再存一份协议正文必然漂移，该做法仍被否决；重提须独立变更。
 - **关系 `apis` 不属协议正文（本变更的边界区分，防被当作破例）**：上条禁令的对象是**元素**上的正文，理由是「存一份正文必然漂移」。`relation.apis` 在四个维度上都与之可分——① **位置**：在关系上（**消费方**的依赖选择），不是元素上（提供方的自我描述）；② **内容**：只有名字，没有签名 / 类型形状 / 接口定义；③ **权威**：名字的权威仍在代码导出集与契约 fence，模型只回答「这条依赖选了哪几个」；④ **抗漂移**：每次检查与扫描事实机械对差（两桶见 `desktop-archi-drift`），错名不会静默。因此**元素**上的正文禁令逐字保留，关系上的**名字清单**被本条显式授权；把签名 / 类型形状 / `::` 限定路径写进 `apis` 仍按上条拒收。
 - 新元素缺省 `gate = "off"`（ratchet：存量全 `off`，想收紧的模块逐个改 `strict`，一个 change 收紧一块）。
@@ -122,8 +122,8 @@ apis = ["ErrorCode"]        # 选填：这条依赖实际用到 `to` 元素的�
 
 #### Scenario: entry 单值可解析且缺省为 null
 
-- **WHEN** 解析三份模型：一份省略 `entry`、一份对目录型壳 `Backend.Shell`（`path = ["./packages/desktop/src-tauri/src/"]`）写 `entry = "./packages/desktop/src-tauri/src/lib.rs"`、一份写 `entry = ["./a.rs", "./b.rs"]`
-- **THEN** 前者投影出 `entry = null`（字段不省略）；中者逐字读出该字符串（`./` 由归一剥除后参与判据；目录型壳的约定默认指不到，显式值正是本字段的正当用法——14 个 `src/lib.rs` 命中的 crate 与单文件根元素 MUST NOT 声明 `entry`，基线数据纪律见 `repo-archi-model`）；后者报 `invalidValue`（`entry` 是单值，数组形态直接拒收，MUST NOT 静默取首条）
+- **WHEN** 解析四份模型：① 省略 `entry`；② 对目录型壳 `Backend.Shell`（`path = ["./packages/desktop/src-tauri/src/"]`）写 `entry = "./packages/desktop/src-tauri/src/lib.rs"`；③ 一个新模块预声明 `entry` 而其文件尚未落盘；④ 写 `entry = ["./a.rs", "./b.rs"]`
+- **THEN** ① 投影出 `entry = null`（字段不省略）；② 逐字读出该字符串（`./` 由归一剥除后参与判据；目录型壳的约定默认指不到，显式值正是本字段的正当用法——14 个 `src/lib.rs` 命中的 crate 与单文件根元素 MUST NOT 声明 `entry`，基线数据纪律见 `repo-archi-model`）；③ **解析成功且 `entry` 逐字保留**（存在判据不属模型解析面：检查面判 `NotOnDisk`、生成面照常产出——见 `desktop-archi-api` 的双消费面）；④ 报 `invalidValue`（`entry` 是单值，数组形态直接拒收，MUST NOT 静默取首条）
 
 #### Scenario: 关系四键解析与缺省
 
@@ -779,3 +779,21 @@ diff 的消费面为归档确认面的「架构变更」区块（数据源经命
 | 画布 `incremental` 改档 | 仍走「一个显式写命令 + 写前校验 + 渲染自证 + 原子写回」；规范化内嵌于同一 `plan_element_upsert`，命令面与交互零感知（首次写到含历史错位的文件时可能夹带搬家，`06` 已在本变更内人工搬迁清零） |
 | 契约面板 / 门禁 / 文件树 / 漂移报告 | 判据与报告结构零变化；`modelHash` 随模型字节变（`06` 搬迁）是运行期事实，不是判据变化 |
 | `.dev-team/architecture/graph/INDEX.toml` / `models/**` / `.i.rs` / `.i.ts` | 零 diff（生成物按 FQN，与文件内块位置无关） |
+
+### 模块增量：入口存在判据按消费面而异（archi-contract-in-change-flow）
+
+主基线既有行逐字沿用；本变更受影响模块如下：
+
+#### Function: `.dev-team/architecture/graph/model/*.toml`（模型解析面）
+
+| 项 | 变化 | 描述 |
+|---|---|---|
+| `entry` 字段的值域与解析面（`parse` 出口） | 零改动 | 仍是「单值与 `null`」二态、`./` 归一、数组形态拒收；本变更只改**判据归属表述**（存在判据按消费面而异，归 `desktop-archi-api`），解析器一行不动 |
+| 元素字段面八项 | 零改动 | `kind` / `gate` / `api` / `entry` / `path` / `doc` / `summary` / `metadata` 逐字不变；MUST NOT 为契约先行新增字段 |
+| 结构化诊断九类 | 零改动 | 契约先行的入口缺盘不是模型结构错（不进九类诊断、不停摆整图） |
+
+#### API: 对外面（零变化）
+
+| 项 | 变化 | 描述 |
+|---|---|---|
+| IPC 九命令 / 写面原语 | 零改动 | 字段面与线面逐字不变；`entry` 的新模块形态只是既有单值形态的一个取值 |

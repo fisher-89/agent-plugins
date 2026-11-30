@@ -347,14 +347,14 @@ SDK 引擎 SHALL 提供专用工具 `archi_generate`（不在七通用工具 `TO
 - **执行链三步，任一步失败即零写盘**：① `archi::workspace_render(root)`（既有单点，纯读、零写盘、零 spawn）；② 对**每一份**目标文件过**同一** `ProtectRules`（规则序与首命中即拒归 `desktop-write-protection`）；③ 全部通过后调端口 `ArchiContext.writer` 的 `write(root, files)`，实现委托 `archi_runtime::api_artifacts::write_artifacts`（唯一写盘单点）。MUST NOT 在执行体内重实现渲染、比对或写盘，MUST NOT 出现第二份 `fs::write` 生成物。
 - **响应三字段**：`{ written: string[], unchanged: string[], conflicts: [{ path, reason }] }`（repo 相对 POSIX 串）。`conflicts` 非空 ⇒ `written` 与 `unchanged` 皆空（整批拒绝、零写盘），工具仍返回 `Ok`（冲突要 agent 转告用户处置，不是 run 的错误）。该形状 SHALL 在**工具响应层**拼装：`ArchiApiWriteOutcome` 与 IPC DTO 逐字不变，MUST NOT 为它新增 DTO 字段或枚举。
 - **幂等**：字节相同的目标计入 `unchanged` 且不重写（`mtime` 不动）；生成器**从不删除**文件（孤儿生成物只由检查命令报告）。
-- **零产出是正常**：`render_all` 对「`path` 为空 / 无 `<叶段>.schema.json` / 接口面留白（无 op 无类型无透传）/ 入口未解析」的元素一律跳过 ⇒ 新模块在起草期零产出常见，MUST NOT 以 `Err` 表达。
+- **零产出是正常**：`render_all` 对「`path` 为空 / 无 `<叶段>.schema.json` / 接口面留白（无 op 无类型无透传）/ **入口未解析**（目录型根未声明 `entry` 且四个约定候选全不落盘） / 入口形态非法」的元素一律跳过 ⇒ 新模块在起草期零产出常见，MUST NOT 以 `Err` 表达。**「入口文件不在盘」本身不再构成零产出成因**：元素声明了 `entry` 即由生成面信任并从声明派生落点（契约先行的新模块因此有产出，见 `desktop-archi-api`「生成物落点与入口查找」的双消费面）。
 - **档位与归属**：`ToolTier::Write`（`default` 档拒绝，`acceptEdits` / `bypassPermissions` 放行，与 `write` / `edit` 同档）、`ToolExec::Archi`、无路径参数（`tools::input_path` 对其恒 `None`，沙箱改写面原样返回）。写入保护对它**有射程**（执行体内逐份判定），MUST NOT 因「无 `path` 入参」判在射程之外。
 - **写作范围封闭**：本工具只写三类生成物（架构域 `INDEX.toml`、入口同级 `.i.rs` / `.i.ts`），MUST NOT 写模型 TOML、MUST NOT 写接口定义或契约文档（后者归 `write` / `edit` 与写闸）。
 - **上下文缺席**：端口未装配（生产不可达）或 per-turn 上下文缺席 SHALL 以 `is_error` 回灌，MUST NOT panic、MUST NOT 静默成功。
 - **描述面（`mount.rs`）SHALL 含五句，且 MUST NOT 省略任意一句**：
 
   ① **用法与响应**：按当前模型的契约渲染并写入三类生成物，幂等（字节相同即不重写、不动 `mtime`），返回 `written` / `unchanged` / `conflicts`；
-  ② **零产出**：入口未解析 / 接口面留白 / 未写接口定义的元素不产生生成物——零产出是正常，不是失败；
+  ② **零产出**：入口未解析（目录型根未声明 `entry` 且候选全不落盘）/ 接口面留白 / 未写接口定义的元素不产生生成物——零产出是正常，不是失败（已声明 `entry` 而文件尚未落盘的新模块**会**产出，不在此列）；
   ③ **孤儿**：生成器从不删除孤儿生成物，`orphaned` 非空属常态，MUST NOT 为了清空它去手改生成物；
   ④ **覆盖风险**：生成会覆盖同名 `<入口主干>.i.*`——调用前先 `git status` 确认工作树干净，以便意外可 `git restore` 回滚；
   ⑤ **冲突处置**：`conflicts` 非空即被写保护拒绝、整批零写盘；把冲突报告给用户，MUST NOT 换工具重试。
@@ -368,8 +368,9 @@ SDK 引擎 SHALL 提供专用工具 `archi_generate`（不在七通用工具 `TO
 
 #### Scenario: 零产出三成因不被当作失败
 
-- **WHEN** 对「模型有元素但没写 `.schema.json`」「schema 在盘但 `properties` 与 `$defs` 皆空」「schema 有 op 但入口路径不在盘」三类元素调用 `archi_generate`
+- **WHEN** 对「模型有元素但没写 `.schema.json`」「schema 在盘但 `properties` 与 `$defs` 皆空」「schema 有 op 但入口未解析（目录型根、未声明 `entry`、四个约定候选全不落盘）」三类元素调用 `archi_generate`
 - **THEN** 三次均返回 `written = []` 与 `unchanged = []`、`is_error` 为假；磁盘零变化；坏模型（结构错）才走 `is_error`
+- **AND** 对照第四例：schema 有 op、元素**显式声明了 `entry` 而该文件尚未落盘** ⇒ 产出该入口同级的 `.i.*`（`written` 非空）——此形态不属零产出（见 `desktop-archi-api` 的双消费面）
 
 #### Scenario: 冲突整批零写盘
 
@@ -399,18 +400,18 @@ archi 专用工具的**下发面** SHALL 由 `agent-runtime` 组合根以**工�
 | `dev-design` | evaluator | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | `test-design` | executor | **✅** | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | `implement` | executor | ✅ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ |
-| `code-review` | evaluator | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| `code-review` | evaluator | ✅ | ❌ | **✅** | ❌ | ❌ | ❌ | ❌ | ❌ |
 | `acceptance` | evaluator | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | 其余相位（initialize / test-gen / test-execution / code-analyze / archive 的 SpecSync 等） | 任意 | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 
 - **`archi_api` 的两格扩面（本变更）**：`(proposal, executor)` / `(dev-design, executor)` 由 ❌ 改 ✅。理由：接口定义成了手写真相，`bootstrap` 双草稿与 `link` 的 `$ref` 计算价值恰在起草相位；不补则 `archi_scaffold` 描述里「接口草稿用 `archi_api` 的 `bootstrap`」指向一个未下发的工具。`archi_api` 是**只读**档，扩面不扩写权（两**模型**写工具的矩阵集与 `model_write_lock` 的同集纪律逐字不变）。
-- **`archi_generate` 的两格 + 臂（本变更新增）**：只给两处**契约起草相位**（`proposal/executor`、`dev-design/executor`）与 archi 来源臂。理由：生成物的渲染输入只有 schema，代码变化不影响生成物 ⇒ 契约冻结的 `implement` 期生成物恒新鲜，不给即正确；而通用工作区没有「本仓生成命令」，起草相位与架构页会话是唯一可行落点。`implement/executor` MUST NOT 下发（它仍持 `archi_api`，据 `remedy` 的第三态指向架构页会话）。
+- **`archi_generate` 的两格 + 臂（本变更新增）**：只给两处**契约起草相位**（`proposal/executor`、`dev-design/executor`）与 archi 来源臂。理由：生成物的渲染输入只有 schema，代码变化不影响生成物，**且 `dev-design` 相位的 `ApiGenerate` 确定性步在 evaluator 之前机械生成一轮**（该步之后契约不再变化）⇒ `implement` 期生成物恒新鲜，不给即正确；而通用工作区没有「本仓生成命令」，起草相位与架构页会话是唯一可行落点。`implement/executor` MUST NOT 下发（它仍持 `archi_api`，据 `remedy` 的第三态指向架构页会话）。
 - **`test-design/executor` 加 `archi_module`（本变更新增）**：契约在 `dev-design` 定死之后，「对着接口协议设计测试」需要 `assets.interface` 的 `ops` / `types` 键名，而 `archi_search` 只给发现面。该格 SHALL 恰为 `[archi_search, archi_module]`，MUST NOT 追加其它 archi 工具。
 - **矩阵单源**：`(phase, role)` → archi 工具名清单的映射 SHALL 只在 `archi_matrix` 一处（未命中即零 archi 工具），MUST NOT 在别处再写一份同名映射。`dev-design` 的 executor / evaluator **分两行**（`drift` 与两写工具只给写模型的执行侧），MUST NOT 合并成一行后按 role 分支。
 - **写权不变量收窄（本变更改写）**：矩阵下发**模型写工具**（`archi_element` / `archi_relation`）的 `(phase, role)` 集合 SHALL 与 `compose::model_write_lock` 判定为 `None`（不挂会话锁）的集合**逐格相等**——MUST NOT 出现「矩阵给了工具但写权锁着」或「锁开了却没有写工具」的错配（两条方向都设断言）。**`archi_generate` 不在该对拍集**：它是写工具但不写模型（只写三类生成物），相位锁对它零射程，MUST NOT 为凑对拍而把它下发给 `implement` 或从起草相位撤掉。
 - **`archi_drift` 只给两处直接产出漂移的相位**：`dev-design/executor`（写元素与边）与 `implement/executor`（改代码 ⇒ 未声明依赖）。`code-review` / `acceptance` MUST NOT 下发（越界判断仍只读模型面；「时机差」作为将来放宽的理由需独立裁决，MUST NOT 由本期实现顺手放开）。
 - **`archi_scaffold` 只给两处写权相位**（`proposal/executor`、`dev-design/executor`）与 archi 来源臂——模型写权之外的下发等于许诺一个不会被允许落地的模板。
-- **`archi_api` 只给三处并集**（`proposal/executor`、`dev-design/executor`、`implement/executor`）与 archi 来源臂：其余相位 MUST NOT 下发（生成物新鲜度由门禁与契约面板承担）。
+- **`archi_api` 只给四处并集**（`proposal/executor`、`dev-design/executor`、`implement/executor`、**`code-review/evaluator`**）与 archi 来源臂：其余相位 MUST NOT 下发（生成物新鲜度由门禁与契约面板承担）。`code-review/evaluator` 那一格的用途是契约一致性判据（C11）：`check` 的响应已含 `findings.items`（十判据）+ `artifacts` + 矩阵感知的 `remedy`，evaluator 只读不生成；`archi_api` 是只读档，扩面不扩写权。
 - **archi 来源臂**：`source = "archi"` 的会话 SHALL 装配为七内建全量（含 `write` / `edit` / `bash`）+ **八个** archi 工具名（`archi_module` / `archi_search` / `archi_api` / `archi_drift` / `archi_scaffold` / `archi_element` / `archi_relation` / `archi_generate`）+ `preamble = Some(<架构会话知识文本>)`（知识内容见「架构会话的系统知识注入」）+ `before_done = Some(ArchiPreclose)`（收口前自检装配档位，见「收口前引擎自检（架构判据读数）」）。该臂 SHALL 以 `source` 短路命中，MUST NOT 进入 `source_ref` 相位解析——`source_ref` 为 null（一 workspace 一份历史）与该定式无关，且其取任意值（含畸形四段）MUST NOT 改变该臂的下发面，MUST NOT 因解析失败退化为零 archi 工具。该臂是「full 模式页内会话清理过期生成物」的**唯一通路**（画布仍零生成入口，见 `desktop-archi-canvas`）。
 - `phase` / `role` SHALL 取自既有 provenance `source_ref` 定式 `{change_id}/{phase}/{role}/{attempt}`（不新增契约字段）；解析 SHALL 取尾三段的定式（`attempt` → `role` → `phase`），段数 < 4 或末段非数字即 `None`。
 - 解析不出该定式（畸形 / 短段 / 未知 phase）SHALL **fail-closed**：零 archi 工具（MUST NOT 退化为"给全部工具"）。
@@ -422,7 +423,7 @@ archi 专用工具的**下发面** SHALL 由 `agent-runtime` 组合根以**工�
 #### Scenario: 逐相位矩阵命中（含 generate 与 test-design 两格）
 
 - **WHEN** 分别以 8 行矩阵的 `(phase, role)` 发起会话并审查该轮 definitions
-- **THEN** 每行 definitions 中 archi 工具恰为矩阵勾选者（proposal 为 `module` / `search` / `api` / `scaffold` / `element` / `relation` / `generate`；dev-design 执行为 `module` / `search` / `api` / `drift` / `scaffold` / `element` / `relation` / `generate`、评估为 `module` / `search`；test-design 为 `search` / `module`；implement 为 `module` / `api` / `drift`（**零 `generate`**）；code-review / acceptance 只 `module`），`RunStarted.tools` 与实际下发面逐名一致
+- **THEN** 每行 definitions 中 archi 工具恰为矩阵勾选者（proposal 为 `module` / `search` / `api` / `scaffold` / `element` / `relation` / `generate`；dev-design 执行为 `module` / `search` / `api` / `drift` / `scaffold` / `element` / `relation` / `generate`、评估为 `module` / `search`；test-design 为 `search` / `module`；implement 为 `module` / `api` / `drift`（**零 `generate`**）；code-review 为 `module` / `api`、acceptance 只 `module`），`RunStarted.tools` 与实际下发面逐名一致
 
 #### Scenario: 写工具与写权锁同集（收窄到模型写工具）
 
@@ -1271,3 +1272,22 @@ SDK 引擎 SHALL 提供两个专用**写**工具（不在七通用工具 `TOOL_N
 | 九个 IPC 命令 | 零改动 | 清单与签名零变化：`archi_generate` 是 **agent 工具**，不是命令；`archi_api_generate` 仍走同一 `write_artifacts` 单点 |
 | 画布 / 契约面板 | 面板文案一行 | `full` 模式提示文案改「生成需开 change，或让左侧会话生成」；生成按钮与模式权限断言逐字不变 |
 | `.dev-team/architecture/**` | 零字节变化 | 模型拓扑与表头计数逐字不变；`api:export` / `api:check` 零 diff |
+
+### 模块增量：code-review 矩阵补 archi_api 与零产出成因改述（archi-contract-in-change-flow）
+
+主基线既有行逐字沿用；本变更受影响模块如下：
+
+#### Function: `crates/infra/agent/src/compose.rs`（矩阵单源）
+
+| 项 | 变化 | 描述 |
+|---|---|---|
+| `archi_matrix("code-review", "evaluator")` | 改 | 由 `[archi_module]` 改为 `[archi_module, archi_api]`（C11 取 `check` 的 findings / artifact / `remedy` 读数）；只读档，不参与「模型写工具 ⟺ `model_write_lock` 为 None」对拍 |
+| 其余七行 | 零改动 | 逐格与基线相同；`implement/executor` 仍零 `archi_generate`、两起草相位仍全开 |
+| archi 来源臂 | 零改动 | 仍为七内建全量 + 八个 archi 工具 |
+
+#### Component: `archi_generate` 工具面
+
+| 项 | 变化 | 描述 |
+|---|---|---|
+| `mount.rs` 的工具定义 / 描述五句 / 响应三字段 / 档位 | 零改动 | 工具面逐字不变；本变更只改「谁在什么时候调它」（dev-design 的确定性步）与「哪些形态算零产出」 |
+| 零产出成因清单 | 改述 | 「入口文件不在盘」不再是成因（声明即信任）；成因只剩 `path` 为空 / 未写 schema / 接口面留白 / 入口未解析（目录型根无 `entry` 且候选全不落盘）/ 形态非法 |

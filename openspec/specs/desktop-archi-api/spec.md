@@ -187,7 +187,9 @@
   ```
 
   `<root>` SHALL 为 `path.first()` 经 `normalize_root` 归一的形态（`\` → `/`、剥 `./`、去尾 `/`，**MUST NOT 去扩展名**——文件型根的扩展名正是「根即入口」的判据）。**③ 不做语言判定**：目录型根没有扩展名（`language_of` 对它是 `Unknown`），故四种约定形态一律列出、按序取首个落盘者——四种形态互不相交（同一目录不可能既是 crate 又是视图），因此「按序」不构成语言猜测，也**不**退化成 R2 的列目录规则（R2 已明确否决：新增一个源文件就换默认入口，正是本变更要消灭的漂移源）。`<dir>/lib.rs` MUST NOT 在候选列内（crate 的 `lib.rs` 恒在 `src/` 下）；`<dir>.rs` / `<dir>.ts` / `<dir>.tsx` 三条 MUST NOT 在列（对目录型根它们只能指到 `path` 之外的兄弟文件，必违落位判据）。
-- **`entry` 的四条判据**（字段定义见 `desktop-archi-model`「架构模型文件格式与字段封闭」）：**基准** repo 相对 POSIX 路径（与 `path` 同口径，`./` 前缀不参与身份）；**落位** MUST 等于某条 `path` 条目或落在某条**目录型** `path` 之内（单文件根元素声明「同目录的另一个文件」也判 `OutsidePath`）；**存在** 声明或默认命中的文件 MUST 在盘上；**跨元素** 任何两个元素 MUST NOT 解析到同一入口文件。四条违反一律走 `EntryState::Invalid`，由 `apiEntryMissing` 报出（语义见 `desktop-archi-api-check`），MUST NOT 进结构化诊断（九类诊断会让整图停摆，过重）。
+- **`entry` 的四条判据**（字段定义见 `desktop-archi-model`「架构模型文件格式与字段封闭」）：**基准** repo 相对 POSIX 路径（与 `path` 同口径，`./` 前缀不参与身份）；**落位** MUST 等于某条 `path` 条目或落在某条**目录型** `path` 之内（单文件根元素声明「同目录的另一个文件」也判 `OutsidePath`）；**存在** 声明或默认命中的文件 MUST 在盘上（**检查面**判据——同一判据的两个消费面见下条，MUST NOT 读成两套判据）；**跨元素** 任何两个元素 MUST NOT 解析到同一入口文件。四条违反一律走 `EntryState::Invalid`，由 `apiEntryMissing` 报出（语义见 `desktop-archi-api-check`），MUST NOT 进结构化诊断（九类诊断会让整图停摆，过重）。
+- **入口解析 SHALL 提供同一解析链的两个消费面**：`entry_state`（**检查面**，含在盘判据，三态语义逐字不变）与 `generation_entry`（**生成面**，声明即信任）。两面的候选派生、归一、判序与形态派生共用同一实现，唯一差别是存在判据。生成面的消费者 SHALL 恰为两处——**生成物渲染**（`render_all`）与 **`INDEX.toml` 的 `generated` 列派生**（`index_entries` 经 `generated_path_of`）；两处 MUST 同批换面（只换一处的后果是文件已落盘而索引说「无生成物」）。判据面（`apiMissing` 等十判据的门控）、投影面（`entry` 的投影读数）与 `bootstrap` MUST NOT 换用生成面：换用会让契约先行中间态误报 `apiMissing`（`error` 档、进 `passed`），且 `bootstrap` 本需读源码抽符号。
+- **生成面的信任规则 SHALL 为三条**：① **声明了 `entry`** ⇒ 信任并跳过在盘判据（契约先行的新模块由此获得生成物）；② **文件型根** ⇒ 取根自身（根文件是否在盘不改变「根即入口」）；③ **目录型根且未声明 `entry`** ⇒ 仍 `Absent`、零产出（四个约定候选靠「首个落盘者」定序，全不在盘时无从选择——MUST NOT 用语言 / 位置启发式替代，那是第二份判定）。⇒ 由此得一条纪律：**新模块要提前生成 MUST 显式声明 `entry`**；生成面 MUST NOT 新增第四条规则。
 - **「无入口」是合法终态**：`Absent` 即该元素不参与契约面（`apiEntryMissing` 的语义：**未声明且无约定默认**）。本仓现基线**恰一例**（本变更新增的生成物中继元素 `Desktop.GeneratedBindings`：`path` 指向生成目录，目录内是三个叶子文件、没有 `index.ts(x)`，且它 `api = none` 已退出入口判据 ⇒ **零 `apiEntryMissing`**）；其余元素由 ①②③ 命中。该状态仍然合法（新加目录元素在其入口落地前就会落此态），MUST NOT 用 `api = none` 冒充——两者是不同的事实（「没有门」vs「明说无公共 API」）；反向也 MUST NOT 为消一个 `Absent` 而给生成目录造 `index.ts`（生成目录不是模块入口，造了即造假入口）。
 - **`<name>` 的旧口径只剩透传命名面**：`module_name(<root>)`（路径末段）SHALL 继续只服务 Rust / TS 透传命名（D40），MUST NOT 参与生成物文件名——两者的判据不同（`Backend.Infra.ArchiRuntime` 的 FQN 末段是 `ArchiRuntime`、路径末段是 `archi`、入口主干是 `lib`）。
 - **不强制模块成目录，也不禁止目录成模块**：前端 14 个单文件根元素零模型改动——② 让「根文件自身」成为入口；目录型根的门由约定默认（③）或显式 `entry` 给出。反向同理：目录型根补一个 `index.ts(x)` 即由 ③ 命中，**无需**声明 `entry`（本仓 12 个目录模块入口即此形态，见 `repo-archi-model`「基线落位与模型文件划分」）；本能力 MUST NOT 因「目录型根没有入口」要求新增字段或解析分支。
@@ -218,7 +220,7 @@
 - **并集 MUST NOT 实现为候选短路**：命中集 SHALL 为「对每个候选各跑一遍最长前缀后合并去重」，再按前缀长度定档（同长仍归 `Ambiguous`）；MUST NOT 写成「候选 1 命中即返回」——那会让 `src/dir.i.ts`（候选 1 全等 `src/dir`、候选 2 得 `src/dir.ts`）只走一条路径，与并集语义不符。定档用例：元素根 `src/dir/` 与 `src/dir.ts` 同时在场、探针 `src/dir.i.ts` ⇒ 归更具体的单文件根（前缀更长者胜出）；`src/a.ts` 与 `src/a.tsx` 同时在场、探针 `src/a.i.ts` ⇒ 两文件型根的主干同长，归 `Ambiguous`（MUST NOT 任选）。
 - **白名单外后缀零误剥**：`.i.py` / `.d.rs` / 大写 `.I.rs` / 无扩展名 `.i` SHALL 原样返回单个候选（不剥），归属与改动前逐值相同。
 - **父子路径重叠不缩窄父契约**：子元素根路径是父元素根路径的前缀，最长前缀匹配已正确处理（`.../src/scan/x.rs` 归 `Scan`、`.../src/dto.rs` 归 `Archi`；`components/agent/` 与 7 个 `components/agent/*.tsx` 子元素的文件型根同理——子元素优先，`index.tsx` 归目录模块）。
-- **无可用入口即 `apiEntryMissing`**：`EntryState` 为 `Absent` 或 `Invalid(_)` ⇒ 该元素不是可用模块 → 报一条 `apiEntryMissing`（定义与档位见 `desktop-archi-api-check`）。它比 `apiMissing` 更基础——**在契约生成之前就失效**，防止给不存在的模块写契约。`.i` 生成物的存在 MUST NOT 再当作入口的替代证据：生成物路径是入口的函数，无入口即无生成物路径可派生。**例外恒定**：`api = none` 元素退出入口判据（见 `desktop-archi-api-check`「`api = none` 元素退出入口判据」），故本仓唯一那例 `Absent`（生成物中继元素）零 `apiEntryMissing`。
+- **无可用入口即 `apiEntryMissing`**：`EntryState` 为 `Absent` 或 `Invalid(_)`（**检查面**，口径见上条）⇒ 该元素不是可用模块 → 报一条 `apiEntryMissing`（定义与档位见 `desktop-archi-api-check`）。它比 `apiMissing` 更基础——**在契约生成之前就失效**，防止给不存在的模块写契约。`.i` 生成物的存在 MUST NOT 再当作入口的替代证据：生成物路径是入口（声明或约定默认）的函数，且生成面按**声明**产出 ⇒ 生成物在盘不构成检查面的入口证据（契约先行中间态里，生成物先于入口落地是常态）。**例外恒定**：`api = none` 元素退出入口判据（见 `desktop-archi-api-check`「`api = none` 元素退出入口判据」），故本仓唯一那例 `Absent`（生成物中继元素）零 `apiEntryMissing`——它在生成面同样 `Absent`（目录型根、未声明 `entry`、候选全不落盘）。
 
 #### Scenario: 入口解析链三态各命中一条
 
@@ -228,7 +230,12 @@
 #### Scenario: 四条判据各一反例
 
 - **WHEN** 分别构造四个反例：`entry = "/abs/x.rs"`（绝对路径）、`entry` 指向另一个元素的 `path` 内的文件、`entry` 指向不存在的文件、两个元素声明同一入口文件；再补一例「文件型根元素声明同目录的另一个文件」
-- **THEN** 依次为 `Invalid(Malformed)` / `Invalid(OutsidePath)` / `Invalid(NotOnDisk)` / 双方各 `Invalid(Duplicated)` / `Invalid(OutsidePath)`；五例各自的 `apiEntryMissing` 文案点名具体理由（越界目标 / 缺失文件 / 冲突方 FQN），MUST NOT 只写通用「无入口」
+- **THEN** 依次为 `Invalid(Malformed)` / `Invalid(OutsidePath)` / `Invalid(NotOnDisk)` / 双方各 `Invalid(Duplicated)` / `Invalid(OutsidePath)`；五例各自的 `apiEntryMissing` 文案点名具体理由（越界目标 / 缺失文件 / 冲突方 FQN），MUST NOT 只写通用「无入口」；其中「指向不存在的文件」一例**只对检查面成立**——同一元素在生成面为 `Resolved`（见下条）
+
+#### Scenario: 双解析面各一条正反例
+
+- **WHEN** 对同一元素（同一进程、同一模型集）分别取检查面与生成面：① 元素显式声明 `entry` 而该文件**不在盘**，且接口面非空；② 目录型根元素未声明 `entry` 且四个约定候选全不落盘；③ 文件型根元素（根文件即入口）
+- **THEN** ① `entry_state = Invalid(NotOnDisk)` 而 `generation_entry = Resolved`——前者产一条 `apiEntryMissing`（`warn`），后者使生成物渲染产出 `<入口主干>.i.rs` 且 `INDEX.toml` 的 `generated` 列有值（两处同批）；② 两面皆 `Absent`、零生成物（MUST NOT 用语言 / 位置启发式挑一个候选）；③ 两面皆 `Resolved` 且入口为根文件自身。三例均不 panic、不读源码抽符号、不新增解析分支
 
 #### Scenario: 生成物落入口同级且 #[path] 无目录段
 
@@ -1147,3 +1154,36 @@ if x-class == true:
 | `.dev-team/architecture/models/Backend/Core/Archi.md` | 改（两处成因句） | 契约面段：见证链已接（入口 `#[path] mod api_gen`）；类型段：`$defs` 为空的成因改为「属性层此前无归属 + 迁移是独立一轮」；MUST NOT 列导出名 |
 | `.dev-team/architecture/models/Backend/Core/Foundation.md` | 改（一处成因句） | 不接生成物的原因改为「`owner` 方法的接收器在契约里不可表达 ⇒ 见证形态对 `is_set` 结构性失效」；「不为让生成物能编译而多开导出面」的立场逐字保留 |
 | `.dev-team/architecture/models/**/<叶段>.schema.json`、`graph/model/*.toml` | 零改动 | 接口面与拓扑逐字节不变（本变更不增删元素 / 关系 / op / 类型） |
+
+### 模块增量：入口解析双消费面（检查面 / 生成面）（archi-contract-in-change-flow）
+
+主基线既有行逐字沿用；本变更受影响模块如下：
+
+#### Function: `crates/core/archi/src/api/paths.rs`
+
+| 项 | 变化 | 描述 |
+|---|---|---|
+| `entry_state(root, elements, element)` | 语义零变化（薄入口） | **检查面**：`resolve(…, require_present = true)`；三态、四条判据、判序、`apiEntryMissing` 语义逐字不变 |
+| `generation_entry(root, elements, element)` | 新增（薄入口） | **生成面**：`resolve(…, require_present = false)`——声明即信任；三条信任规则见 requirement |
+| `resolve(…)` | 新增（内部单点） | 同一条解析链的唯一实现，两面唯一差别是存在判据（MUST NOT 复制第二份候选派生） |
+| `entry_candidates` / `normalize_root` / `form_of` / `language_of` / `within_path` / `duplicate_of` | 零改动 | 候选派生零 IO；落位判据是纯字符串比较（新模块的 `path` 指向尚不存在的目录不影响落位判定） |
+
+#### Function: `crates/core/archi/src/api/mod.rs`
+
+| 项 | 变化 | 描述 |
+|---|---|---|
+| `render_all` | 换面 | 改取 `generation_entry`（此前取 `entry_state` 的 `Resolved`）；其余跳过条件与产出形态逐字不变 |
+| `generated_path_of`（`index_entries` 的 `generated` 列） | 换面（与上条同批） | 同取 `generation_entry`；`index_entries` 其余列与 `degraded` 口径零改动。**本行取代**此前「`render_all` / `generated_path_of` / `index_entries` / `element_symbols` / `bootstrap` 一律取 `entry_state`」的读数（该表述是双消费面之前的形态） |
+| `element_symbols` / `api_ref_of` / `bootstrap` | 零改动 | 仍取 `entry_state`：判据面要读代码导出集、投影面如实呈「入口还没落盘」、`bootstrap` 本需读源码抽符号 |
+
+#### Function: `crates/core/archi/src/api/check.rs`
+
+| 项 | 变化 | 描述 |
+|---|---|---|
+| `NotOnDisk` 的单句理由文案 | 改 | 由「写接口定义之前先修入口或删掉声明」改为「入口尚未落地（契约先行中间态）」——原文案与契约优先方向相反；判据、档位分派、`apiEntryMissing` 条数零改动 |
+
+#### CLI: 命令面
+
+| 项 | 变化 | 描述 |
+|---|---|---|
+| `archi_generate`（工具与等价 IPC） | 语义零变化 | 生成物三类、幂等、写盘单点不变；新模块首次产出只改「有产出 vs 零产出」，不改产出形态 |
