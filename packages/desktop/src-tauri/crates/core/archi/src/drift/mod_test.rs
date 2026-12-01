@@ -2139,8 +2139,8 @@ fn 留白遇契约在案产出留白判据() {
 }
 
 /// 边界（D27 交汇）：`properties` 全为函数未标 `x-class` → 该提示只在生成器 stderr，
-/// **不**进 `apiFindings` 也不改 `status`；`x-class` 带属性 → 契约错误映射
-/// `CheckError::Config`（检查不执行、不产半真报告）。
+/// **不**进 `apiFindings` 也不改 `status`；`x-class` 带数据字段 → 合法契约（不再映射为
+/// `CheckError::Config`），检查照常执行且零判据。
 #[test]
 fn xclass两判据不串入报告装配() {
     let fqn = "App.Backend.Infra.ArchiRuntime";
@@ -2188,24 +2188,24 @@ fn xclass两判据不串入报告装配() {
     );
     assert!(baseline.api_findings.is_empty(), "对照树同样零判据");
 
-    // 形态二：x-class 带属性 → 契约错误（D20 映射，检查不执行）
-    let broken = TempDir::new("xclass-error-shape");
-    broken.write_model(&declared_chain_model(fqn, "crates/infra/archi/"));
-    broken.write("crates/infra/archi/src/lib.rs", "pub struct Handlers;\n");
+    // 形态二：x-class 带数据字段 → 合法契约（检查照常执行、零判据）
+    let with_fields = TempDir::new("xclass-field-shape");
+    with_fields.write_model(&declared_chain_model(fqn, "crates/infra/archi/"));
+    with_fields.write("crates/infra/archi/src/lib.rs", "pub struct Handlers;\n");
     write_contract(
-        &broken,
+        &with_fields,
         fqn,
         &types_only_contract(
             fqn,
-            "{\"Handlers\": {\"x-class\": true, \"properties\": {\"field\": {\"type\": \"string\"}}}}",
+            "{\"Handlers\": {\"type\": \"object\", \"x-class\": true, \"properties\": {\"field\": {\"type\": \"string\"}}, \"required\": [\"field\"]}}",
         ),
     );
-    match run_full(broken.root()) {
-        Err(CheckError::Config(message)) => {
-            assert!(message.contains("x-class"), "文案点名 x-class：{message}");
-        }
-        other => panic!("x-class 带属性应报 CheckError::Config，实际：{other:?}"),
-    }
+    let report = run_full(with_fields.root()).expect("x-class 字段合法，检查应执行");
+    assert!(
+        report.api_findings.is_empty(),
+        "x-class 字段不再产生契约错误或判据：{:?}",
+        report.api_findings
+    );
 }
 
 /// 边界（AC-7 规模 / D18 聚合）：300 元素（100 有契约）+ 300 源文件 → 条数可判、不

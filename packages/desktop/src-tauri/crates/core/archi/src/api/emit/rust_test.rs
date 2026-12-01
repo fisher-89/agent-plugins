@@ -2151,32 +2151,48 @@ fn render静态方法形态边界() {
     );
 }
 
-/// 异常（`trait_block` 渲染期零判据）：`x-class` 条目 `properties` 含非函数值（绕过写闸直喂）
-/// ⇒ 该行被跳过、零 panic、`render` 仍只出 `String`（错误面只在 `schema.rs`）。
+/// 正向（方案 A）：`x-class` 条目的数据字段投影为 `fn <字段>(&self) -> T;` 访问器；
+/// `x-function` 成员仍出方法签名；非 `required` 字段包 `Option<T>`；零自动 impl。
 #[test]
-fn render类条目非函数属性跳过该行() {
+fn render类条目字段产访问器() {
     let mixed = render_types(
-        r#"{"Gate": {"type": "object", "x-class": true, "properties": {"count": {"type": "integer"}, "run": {"x-function": {}}}}}"#,
+        r#"{"Gate": {"type": "object", "x-class": true, "properties": {"count": {"type": "integer"}, "run": {"x-function": {}}}, "required": ["count"]}}"#,
     );
     assert!(
-        mixed.contains("pub trait Gate {\n    fn run();\n}\n"),
-        "非函数属性零行、方法行按声明序在案：\n{mixed}"
+        mixed.contains("pub trait Gate {\n    fn count(&self) -> i64;\n    fn run();\n}\n"),
+        "required 字段 → 访问器、方法 → 方法行：\n{mixed}"
+    );
+
+    let optional = render_types(
+        r#"{"Gate": {"type": "object", "x-class": true, "properties": {"count": {"type": "integer"}}}}"#,
     );
     assert!(
-        !mixed.contains("fn count"),
-        "非函数值不产 trait 方法行（本层零判据）：\n{mixed}"
+        optional.contains("pub trait Gate {\n    fn count(&self) -> Option<i64>;\n}\n"),
+        "非 required 字段 → Option<T> 访问器：\n{optional}"
+    );
+
+    let keyword = render_types(
+        r#"{"Gate": {"type": "object", "x-class": true, "properties": {"type": {"type": "string"}}, "required": ["type"]}}"#,
+    );
+    assert!(
+        keyword.contains("    fn r#type(&self) -> String;\n"),
+        "字段名经 field_ident 派生（Rust 关键字出 r#）：\n{keyword}"
+    );
+
+    let reference = render_types(
+        r##"{"Gate": {"type": "object", "x-class": true, "properties": {"child": {"$ref": "#/$defs/Child"}}, "required": ["child"]}}"##,
+    );
+    assert!(
+        reference.contains("    fn child(&self) -> Child;\n"),
+        "$ref 字段 → 访问器返回类型：\n{reference}"
     );
 
     let only_field = render_types(
         r#"{"Gate": {"type": "object", "x-class": true, "properties": {"count": {"type": "integer"}}}}"#,
     );
     assert!(
-        only_field.contains("pub trait Gate {\n}\n"),
-        "全非函数属性 ⇒ 空 trait body、零 panic：\n{only_field}"
-    );
-    assert!(
         !only_field.contains("impl Gate {"),
-        "`x-class` 条目零自动 impl（非函数属性不进 body）：\n{only_field}"
+        "`x-class` 条目零自动 impl（字段只产访问器）：\n{only_field}"
     );
 }
 

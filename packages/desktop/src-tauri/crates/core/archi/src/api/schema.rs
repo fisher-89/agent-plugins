@@ -13,10 +13,10 @@
 //! `TypeScript`——语言特定只落取数器与渲染器。
 //!
 //! **`x-class` 的骨架与两个行为面键的判据只在本模块**：[`verify_defs`] 一趟判
-//! ① 骨架四判据（`type: "object"` / 无 `additionalProperties` / 无 `required` /
-//! `properties` 全为方法）、② 两个新键（`x-constructor` / `x-static`）的形态、③ 它们的落点
-//! （只许在 `x-class` 条目顶层，全文档单趟）。名字族与预留名归 [`super::contract::verify`]，
-//! 渲染期零判据——同一事实 MUST NOT 有第二份实现。
+//! ① 骨架判据（`type: "object"` / 无 `additionalProperties` / `required` 只列数据字段）、
+//! ② 两个新键（`x-constructor` / `x-static`）的形态、③ 它们的落点（只许在 `x-class` 条目
+//! 顶层，全文档单趟）。名字族与预留名归 [`super::contract::verify`]，渲染期零判据——同一
+//! 事实 MUST NOT 有第二份实现。
 
 use std::collections::BTreeMap;
 
@@ -151,7 +151,7 @@ fn collect_degraded<'a>(value: &'a Value, pointer: &str, marks: &mut Vec<(String
 /// ⑧ 顶层键封闭      六键封闭；`$id` / `title` / `$defs` / `properties` 四键必在场
 /// ⑨ 复用三闸        [`super::contract::verify`]（七族名字 / 落点（封闭四处）/ `required ⊆ properties`
 ///                   / `x-class` 条目的三条预留名）
-///                   + [`verify_defs`]（五条 `$defs` 规则、`x-class` 骨架四判据与两键形态、
+///                   + [`verify_defs`]（五条 `$defs` 规则、`x-class` 骨架判据与两键形态、
 ///                   两键落点单趟、封闭词表形态三判（`enum` 数组 / 裸 `const` / 不可 raw 键名）、
 ///                   降级词表）
 /// ```
@@ -492,16 +492,18 @@ fn locate(file: &str, error: ApiError) -> ApiError {
 ///    `x-class` 骨架规则先命中）：条目顶层 `enum` 拒收 / 条目顶层裸 `const` 拒收 / 条目第一层
 ///    `properties` 的键 ∈ 四不可 raw 词拒收。
 ///
-/// `x-class: true` 的类型是 trait，**仅允许方法**，且骨架与行为面分两处声明。判序固定
-/// （判序即错误面）：
+/// `x-class: true` 的类型是类：骨架（`type` / 无 `additionalProperties`）与成员（方法 /
+/// 数据字段）分两处声明。判序固定（判序即错误面）：
 ///
 /// ① 条目缺 `type: "object"`（骨架不在场：标准校验器视作任意值，且 `type: "string"` 一类会被
 /// 静默吞成 trait）→ 错误；
-/// ② 条目带 `additionalProperties`（对象 / 布尔形态同拒：字典断言与「仅允许方法的 trait」
-/// 语义互斥，放行即静默丢，且会反噬出 `impl <trait>`）→ 错误；
-/// ③ 条目带 `required` → 错误（既有）；
-/// ④ 某个 `properties` 值不是 `x-function`（声明了数据属性）→ 错误（既有）；
-/// ⑤ `x-constructor` / `x-static` 的形态（[`verify_class_members`]）。
+/// ② 条目带 `additionalProperties`（对象 / 布尔形态同拒：字典断言与「类」语义互斥，
+/// 放行即静默丢）→ 错误；
+/// ③ `required` 列了方法（`x-function` 成员恒为必选，列了不会生效）→ 错误；
+/// ④ `x-constructor` / `x-static` 的形态（[`verify_class_members`]）。
+///
+/// `properties` 成员按形状二分：带 `x-function` 即方法，其余即数据字段；字段值形态沿用
+/// 对象字段的 `value_type` 空间。两类成员都合法，不再要求「全为方法」。
 ///
 /// 逐条目循环之后另有**两个新键的落点单趟**（[`verify_class_key_positions`]），最后是降级
 /// 词表扫描。全部拦在装载期（[`super::load_contracts`] 随即中止、不产出半真报告）；
@@ -547,11 +549,12 @@ pub fn verify_defs(schema: &Value) -> Result<(), ApiError> {
                 }
             }
         }
-        // `x-class: true` 的 trait **仅允许方法**，且骨架与行为面分两处声明。判序固定（判序即
-        // 错误面）：`type: "object"` → 无 `additionalProperties` → 无 `required` →
-        // `properties` 全为方法 → 两键形态。①② 两条排在既有两条**之前**——「你不是 object」
-        // 与「你是字典」都比「你不能有 required」更根本；排在嵌套 `$defs` 与 `$ref` 两条之后
-        // （外层规则优先，MUST NOT 遮蔽既有五条 `$defs` 规则）。
+        // `x-class: true` 的类型是类：骨架（`type` / 无 `additionalProperties`）与成员
+        // （方法 / 数据字段）分两处声明。判序固定（判序即错误面）：`type: "object"` →
+        // 无 `additionalProperties` → `required` 只列数据字段 → 两键形态。①② 两条排在
+        // 既有两条**之前**——「你不是 object」与「你是字典」都比「required 列了方法」更根本；
+        // 排在嵌套 `$defs` 与 `$ref` 两条之后（外层规则优先，MUST NOT 遮蔽既有五条 `$defs`
+        // 规则）。
         if definition.get("x-class").and_then(Value::as_bool) == Some(true) {
             if definition.get("type").and_then(Value::as_str) != Some("object") {
                 let actual = match definition.get("type") {
@@ -561,7 +564,7 @@ pub fn verify_defs(schema: &Value) -> Result<(), ApiError> {
                 };
                 return Err(ApiError::Contract(format!(
                     "`$defs.{name}.type` 必须是 `\"object\"`（实际为 {actual}）——`x-class` 声明\
-                     行为面，骨架（标准 JSON Schema 能看见的形状）MUST 同时在场：补 \
+                     类语义，骨架（标准 JSON Schema 能看见的形状）MUST 同时在场：补 \
                      `\"type\": \"object\"` 即通过（不写 `type` 的条目在标准校验器里是「任意值」，\
                      而 `type: \"string\"` 一类会被静默吞成 trait）"
                 )));
@@ -569,32 +572,32 @@ pub fn verify_defs(schema: &Value) -> Result<(), ApiError> {
             if definition.contains_key("additionalProperties") {
                 return Err(ApiError::Contract(format!(
                     "`$defs.{name}` 标了 `x-class` 却带 `additionalProperties`——它断言「键任意、\
-                     值同型、无行为」，与「仅允许方法的 trait」语义互斥，放行即静默丢。两条出路：\
+                     值同型、无行为」，与「类」语义互斥，放行即静默丢。两条出路：\
                      ① 去掉 `x-class` 把它变纯数据（注意：条目层的 map 形态本期不渲染，键值对容器\
                      写在值位——`x-function.params[].schema` / `returns` / 字段位）；\
-                     ② 若本意是「方法集合」，去掉 `additionalProperties`——trait 没有实例数据面"
+                     ② 若本意是「类成员」，去掉 `additionalProperties`——类成员写在 `properties`\
+                     （方法 / 数据字段），没有实例字典面"
                 )));
             }
-            if definition.contains_key("required") {
-                return Err(ApiError::Contract(format!(
-                    "`$defs.{name}` 标了 `x-class` 却同时带 `required`——trait 仅允许方法；\
-                     普通对象去掉 `x-class` 即通过"
-                )));
-            }
-            for (field, property) in definition
-                .get("properties")
-                .and_then(Value::as_object)
-                .into_iter()
-                .flatten()
-            {
-                if property.get("x-function").is_some() {
-                    continue;
+            // `required` 只列数据字段：方法（`x-function` 成员）恒为必选，列进 `required`
+            // 不会生效（TS 侧静默忽略、Rust 侧无意义），故在这里 fail-closed。
+            if let Some(required) = definition.get("required").and_then(Value::as_array) {
+                let properties = definition.get("properties").and_then(Value::as_object);
+                for (index, element) in required.iter().enumerate() {
+                    let Some(key) = element.as_str() else {
+                        continue;
+                    };
+                    if properties
+                        .and_then(|properties| properties.get(key))
+                        .is_some_and(|property| property.get("x-function").is_some())
+                    {
+                        return Err(ApiError::Contract(format!(
+                            "`$defs.{name}.required[{index}]` 指向方法 `{key}`——`x-class` 的 \
+                             `required` 只允许列数据字段（方法恒为必选，列了也不会生效）；\
+                             从 `required` 移除 `{key}`"
+                        )));
+                    }
                 }
-                return Err(ApiError::Contract(format!(
-                    "`$defs.{name}` 标了 `x-class` 却在 `properties.{field}` 上声明了属性——\
-                     trait 仅允许方法（每个 `properties` 值 MUST 是 `x-function`）；\
-                     普通对象去掉 `x-class` 即通过"
-                )));
             }
             verify_class_members(name, definition)?;
         }

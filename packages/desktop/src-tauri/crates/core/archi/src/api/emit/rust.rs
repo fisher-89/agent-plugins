@@ -14,8 +14,9 @@
 //!
 //! **trait body 的两类新成员**（`x-class` 条目）：构造入口（`fn new(<params>) -> Self;`，名字
 //! 由协议固定、返回面由语义固定）与静态方法（`fn <名><method_signature>;`）——排在既有
-//! `properties` 方法之后，读写面来自装载期的形态判据（本层零判错）。trait 不出 `T::new`
-//! 见证：绑定由 `impl` 处的编译器强制，`impl <trait>` 不可编译。
+//! `properties` 成员（方法 / 字段访问器）之后，读写面来自装载期的形态判据（本层零判错）。
+//! `x-class` 的数据字段投影为访问器 `fn <名>(&self) -> T;`（非 `required` 包 `Option<T>`）；
+//! trait 不出 `T::new` 见证：绑定由 `impl` 处的编译器强制，`impl <trait>` 不可编译。
 //!
 //! **签名见证必须写 `super::Type::method` 形态**：`#[path] mod api_gen` 内的裸名看不见
 //! crate 根的 inherent 方法（实测报 `E0425`）；`super::LocalArchiCheck::file_stem` 有效
@@ -215,7 +216,7 @@ fn needs_map_import(body: &str) -> bool {
 /// 单个 `$defs` 条目的形态（六种协议映射的**唯一判定**）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Shape {
-    /// `x-class` 条目（trait，仅方法）
+    /// `x-class` 条目（trait；方法 + 字段访问器）
     Trait,
     /// 零字段 `object`（名义类型）
     Unit,
@@ -754,29 +755,39 @@ fn struct_block(
     format!("pub struct {name} {{\n{body}}}\n")
 }
 
-/// `x-class` → `pub trait`（仅允许方法）。带属性即契约错误——错误侧由
-/// [`super::super::schema::verify_defs`] 在装载期拦住（本函数因此只会看到方法）；
-/// 反方向的「`properties` 全为函数却未标 `x-class`」是警告，由
-/// [`super::render_target`] 在语言分派处提示。两侧都不在本渲染器内。
+/// `x-class` → `pub trait`：`properties` 成员按形状二分——带 `x-function` 出方法签名，
+/// 其余出字段访问器 `fn <名>(&self) -> T;`（非 `required` 包 `Option<T>`；名字经
+/// [`field_ident`] 派生）。骨架与 `required` 判据由
+/// [`super::super::schema::verify_defs`] 在装载期拦住；反方向「`properties` 全为函数却未标
+/// `x-class`」是警告，由 [`super::render_target`] 在语言分派处提示。两侧都不在本渲染器内。
 ///
-/// body 三段按序：`properties` 方法 → 构造器（`fn new(<params>) -> Self;`）→ `x-static`
-/// 成员（`fn <名><method_signature>;`），各按 `serde_json::Map` 迭代序。构造器与静态方法的
-/// 读写面来自装载期的形态判据（`returns` / `async` 已在那里禁掉），本函数不重复判错。
+/// body 三段按序：`properties` 成员（方法 / 字段访问器）→ 构造器（`fn new(<params>) -> Self;`）
+/// → `x-static` 成员（`fn <名><method_signature>;`），各按 `serde_json::Map` 迭代序。
+/// 构造器与静态方法的读写面来自装载期的形态判据（`returns` / `async` 已在那里禁掉），
+/// 本函数不重复判错。
 fn trait_block(
     name: &str,
     object: &Map<String, Value>,
     common: &BTreeMap<String, CommonRule>,
 ) -> String {
     let mut body = String::new();
+    let required = required_of(object);
     if let Some(properties) = object.get("properties").and_then(Value::as_object) {
-        for (method, schema) in properties {
-            let Some(function) = schema.get("x-function") else {
+        for (member, schema) in properties {
+            if let Some(function) = schema.get("x-function") {
+                body.push_str(&format!(
+                    "    fn {member}{};\n",
+                    method_signature(function, common)
+                ));
                 continue;
+            }
+            let ty = value_type(schema, Position::Return, common);
+            let ty = if required.iter().any(|item| item == member) {
+                ty
+            } else {
+                optional_of(ty)
             };
-            body.push_str(&format!(
-                "    fn {method}{};\n",
-                method_signature(function, common)
-            ));
+            body.push_str(&format!("    fn {}(&self) -> {ty};\n", field_ident(member)));
         }
     }
     if let Some(constructor) = object

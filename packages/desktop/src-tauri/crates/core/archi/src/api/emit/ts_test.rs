@@ -1136,9 +1136,9 @@ fn render无品牌类型() {
 }
 
 /// 边界（D27）：本渲染器零 `eprintln!`（`x-class` 警告单点在 `emit/mod.rs`），故同一
-/// 契约不会「rust 侧警告 + ts 侧再警告」双报；`x-class` 的文本只含方法成员。
+/// 契约不会「rust 侧警告 + ts 侧再警告」双报；`x-class` 的 interface 同时承载方法与字段。
 #[test]
-fn render零eprintln且x_class只含方法() {
+fn render零eprintln且x_class字段与方法并存() {
     assert!(
         !include_str!("ts.rs").contains("eprintln!("),
         "本渲染器零 eprintln!（警告单点在 emit/mod.rs）"
@@ -1149,21 +1149,22 @@ fn render零eprintln且x_class只含方法() {
   "Runner": {
     "type": "object",
     "x-class": true,
-    "properties": {"run": {"x-function": {"params": [], "returns": {"type": "boolean"}}}}
+    "properties": {
+      "count": {"type": "integer"},
+      "run": {"x-function": {"params": [], "returns": {"type": "boolean"}}}
+    },
+    "required": ["count"]
   }
 }"#,
     );
-    let members: Vec<&str> = text
-        .lines()
-        .filter(|line| line.starts_with("  ") && line.contains(':'))
-        .collect();
-    assert!(!members.is_empty(), "有方法成员：\n{text}");
-    for member in members {
-        assert!(
-            member.contains("=>"),
-            "x-class 的 interface 成员必须是方法（含 `=>`）：{member}"
-        );
-    }
+    assert!(
+        text.contains("  count: number;\n"),
+        "数据字段按 required 出必填属性：\n{text}"
+    );
+    assert!(
+        text.contains("  run: () => boolean;\n"),
+        "方法仍出函数属性：\n{text}"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -2636,17 +2637,24 @@ fn render方法成员兜底() {
     }
 }
 
-/// 异常（`interface_block` 渲染期零判据）：`x-class` 条目 `properties` 含非函数值（绕过
-/// 写闸直喂）⇒ 该成员按字段面 `{field}?: T` 渲染、零 panic；`x-constructor` 带 `returns` /
-/// `async: true` ⇒ 不被读取、不报错。
+/// 正向（方案 A）：`x-class` 条目的数据字段按字段面渲染（`required` → `{field}: T`，
+/// 否则 `{field}?: T`）；`x-constructor` 带 `returns` / `async: true` 仍不被值声明读取。
 #[test]
-fn render界面块零判据() {
-    let mixed = render_types(
+fn render界面块字段与方法并存() {
+    let optional = render_types(
         r#"{"Gate": {"type": "object", "x-class": true, "properties": {"count": {"type": "integer"}, "run": {"x-function": {}}}}}"#,
     );
     assert!(
-        mixed.contains("  count?: number;\n") && mixed.contains("  run: () => void;\n"),
-        "非函数值按字段面渲染：\n{mixed}"
+        optional.contains("  count?: number;\n") && optional.contains("  run: () => void;\n"),
+        "非 required 字段按可选字段面渲染：\n{optional}"
+    );
+
+    let required = render_types(
+        r#"{"Gate": {"type": "object", "x-class": true, "properties": {"count": {"type": "integer"}}, "required": ["count"]}}"#,
+    );
+    assert!(
+        required.contains("  count: number;\n"),
+        "required 字段出必填属性：\n{required}"
     );
 
     let illegal_constructor = render_types(

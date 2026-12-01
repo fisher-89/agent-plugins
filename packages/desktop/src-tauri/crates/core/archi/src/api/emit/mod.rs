@@ -10,7 +10,7 @@
 //! **`x-class` 反向提示只在本处分派处发**：[`render_target`] 在分派前扫 `$defs` 本地
 //! 条目，`properties` 非空且全为 `x-function` 却未标 `x-class` ⇒ 一行 `eprintln!` 警告
 //! （每元素恰一次；两侧渲染器各报即双报，故 [`rust`] / [`ts`] 保持纯函数出 `String`、
-//! 零 stderr）。正方向的「`x-class` 带属性即契约错误」由
+//! 零 stderr）。正方向的 x-class 骨架 / `required` 判据由
 //! [`super::schema::verify_defs`] 拦在装载期。两者都不进 `ArchiApiFindingKind` /
 //! `apiFindings`，也不改 `--check` 退出码。
 //!

@@ -1,6 +1,6 @@
 //! `api::schema` 的单元测试：`validate_schema` 的九道闸（identity / 键空间 / 形态 /
 //! 镜像 / `$ref` 前缀 / 顶层键封闭 / 复用三闸 + `$defs` 规则）、`verify_defs` 的五条
-//! 规则 + 透传纯 `$ref` 校验 + `x-class` 带属性判错、`build_index` 的说明段 / 七字段 /
+//! 规则 + 透传纯 `$ref` 校验 + `x-class` 字段合法 / `required` 只列字段、`build_index` 的说明段 / 七字段 /
 //! 字典序 / `[entry.categories]` 形状分布与整段省略。
 //!
 //! 零 mock：接口定义文本手写（`json!` / 原始 `&str`），真实 `serde_json` 解析与真实
@@ -786,35 +786,48 @@ fn verify_defs空与边缘形态() {
 }
 
 // ---------------------------------------------------------------------------
-// verify_defs：x-class 带属性判错（D27）
+// verify_defs：x-class 字段合法 / required 只列数据字段
 // ---------------------------------------------------------------------------
 
-/// 异常（AC-5 / D27）：`x-class: true` 带 `properties` / `required` → `Err` 并点名
-/// 类型名 + 违规键；**缺 `type: "object"` 的骨架**（`{"x-class": true}`）同样 `Err` 并给出路
-/// （补 `"type": "object"`）；`x-class: false` + 带属性 → `Ok`（不参与判定）。
+/// 正向（方案 A）：`x-class` 可带数据字段（非 `x-function`），`required` 可列字段；
+/// 异常：`required` 列方法 → `Err` 并点名 pointer 与方法名；缺 `type: "object"` 的骨架
+/// （`{"x-class": true}`）同样 `Err` 并给出路（补 `"type": "object"`）；
+/// `x-class: false` + 字段 → `Ok`（不参与判定）。
 #[test]
-fn verify_defs的x_class带属性判错() {
-    let with_property = json!({"$defs": {"Gate": {
+fn verify_defs的x_class字段合法且required只列字段() {
+    let with_fields = json!({"$defs": {"Gate": {
         "type": "object",
         "x-class": true,
-        "properties": {"count": {"type": "integer"}}
+        "properties": {
+            "count": {"type": "integer"},
+            "run": {"x-function": {"params": [], "returns": {"type": "string"}}}
+        },
+        "required": ["count"]
     }}});
-    let error = contract_error(verify_defs(&with_property));
-    assert!(error.contains("Gate"), "点名类型名：{error}");
-    assert!(error.contains("properties"), "点名违规键：{error}");
-    assert!(error.contains("trait"), "点明 trait 仅允许方法：{error}");
+    assert_eq!(
+        verify_defs(&with_fields),
+        Ok(()),
+        "字段 + 方法并存、required 列字段 ⇒ Ok"
+    );
 
-    let with_required = json!({"$defs": {"Gate": {
+    let required_method = json!({"$defs": {"Gate": {
         "type": "object",
         "x-class": true,
-        "required": ["a"]
+        "properties": {"run": {"x-function": {}}},
+        "required": ["run"]
     }}});
-    let error = contract_error(verify_defs(&with_required));
-    assert!(error.contains("Gate"), "点名类型名：{error}");
-    assert!(error.contains("required"), "点名违规键：{error}");
+    let error = contract_error(verify_defs(&required_method));
+    assert!(
+        error.contains("$defs.Gate.required[0]") && error.contains("run"),
+        "点名 required 下标与方法名：{error}"
+    );
+    assert!(
+        error.contains("数据字段"),
+        "出路是 required 只列数据字段：{error}"
+    );
 
     // 缺骨架：`x-class` MUST 带 `type: "object"`（不写 `type` 的条目在标准校验器里是「任意值」，
-    // 且 `type: "string"` 一类会被静默吞成 trait）——本臂由正例翻负例（AC-5 / AC-11）
+    // 且 `type: "string"` 一类会被静默吞成 trait）
     let bare = json!({"$defs": {"Gate": {"x-class": true}}});
     let bare_error = contract_error(verify_defs(&bare));
     assert!(
@@ -842,9 +855,7 @@ fn verify_defs的x_class带属性判错() {
 fn verify_defs的x_class不吞并既有规则() {
     let nested = json!({"A": {"type": "object", "$defs": {"B": {"type": "object"}}}});
     let x_class = json!({"Gate": {
-        "type": "object",
-        "x-class": true,
-        "properties": {"count": {"type": "integer"}}
+        "x-class": true
     }});
 
     let mut combined = Map::new();
@@ -888,11 +899,7 @@ fn verify_defs的x_class不吞并既有规则() {
 /// 第四变体；判据不写进 `check.rs`（源码自证十值不外扩）。
 #[test]
 fn verify_defs判错只出contract变体() {
-    let schema = json!({"$defs": {"Gate": {
-        "type": "object",
-        "x-class": true,
-        "properties": {"count": {"type": "integer"}}
-    }}});
+    let schema = json!({"$defs": {"Gate": {"x-class": true}}});
     match verify_defs(&schema) {
         Err(ApiError::Contract(_)) => {}
         other => panic!("x-class 判错必须是 ApiError::Contract，实际：{other:?}"),
@@ -1749,7 +1756,7 @@ fn verify_defs深层非法值() {
 }
 
 /// 边界（表驱动，既有规则零回归）：嵌套 `$defs` / `$ref` 非顶层 / 同名两次 / `x-class`
-/// 带属性 / 透传条目带结构关键字各自仍报既有错误（新增取值校验不遮蔽）。
+/// 缺骨架 / 透传条目带结构关键字各自仍报既有错误（新增取值校验不遮蔽）。
 #[test]
 fn verify_defs既有规则零回归() {
     let nested = json!({"$defs": {"A": {"type": "object", "$defs": {"B": {"type": "object"}}}}});
@@ -1777,11 +1784,11 @@ fn verify_defs既有规则零回归() {
         "同名两次（文本层判据）：{duplicate_error}"
     );
 
-    let x_class = json!({"$defs": {"Gate": {"type": "object", "x-class": true, "properties": {"count": {"type": "integer"}}}}});
+    let x_class = json!({"$defs": {"Gate": {"x-class": true}}});
     let x_class_error = contract_error(verify_defs(&x_class));
     assert!(
-        x_class_error.contains("x-class") && x_class_error.contains("trait"),
-        "`x-class` 带属性：{x_class_error}"
+        x_class_error.contains("x-class") && x_class_error.contains("type"),
+        "`x-class` 缺骨架：{x_class_error}"
     );
 
     let reexport = json!({"$defs": {"A": {
@@ -1923,9 +1930,9 @@ fn class_gate(rest: &str) -> Value {
     gate(&body)
 }
 
-/// 正向（AC-5 正例面 / 骨架四判据全过）：空 `properties`（空 trait）、全 `x-function`
-/// 方法、`x-class: false` + 带属性、`x-class` 为字符串 `"true"`（非 bool 不命中 class
-/// 分支）四臂 ⇒ 全 `Ok`。
+/// 正向（AC-5 正例面 / 骨架判据全过）：空 `properties`（空 trait）、全 `x-function`
+/// 方法、字段与方法并存、`x-class: false` + 带属性、`x-class` 为字符串 `"true"`（非 bool
+/// 不命中 class 分支）五臂 ⇒ 全 `Ok`。
 #[test]
 fn verify_defs合法骨架面全过() {
     let cases = [
@@ -1936,6 +1943,10 @@ fn verify_defs合法骨架面全过() {
         (
             "全 x-function 方法的 trait",
             r#"{"Gate": {"type": "object", "x-class": true, "properties": {"run": {"x-function": {"params": [], "returns": {"type": "string"}}}}}}"#,
+        ),
+        (
+            "字段与方法并存",
+            r#"{"Gate": {"type": "object", "x-class": true, "properties": {"count": {"type": "integer"}, "run": {"x-function": {"params": [], "returns": {"type": "string"}}}}, "required": ["count"]}}"#,
         ),
         (
             "x-class: false 带属性",
@@ -1950,7 +1961,7 @@ fn verify_defs合法骨架面全过() {
         assert_eq!(
             verify_defs(&defs_value(defs)),
             Ok(()),
-            "{label}：骨架四判据应全过"
+            "{label}：骨架判据应全过"
         );
     }
 }
@@ -2045,14 +2056,13 @@ fn verify_defs良性对照只治x_class一侧() {
     );
 }
 
-/// 边界（判序固定，判序即错误面）：`additionalProperties` + `required` + 非函数属性并存
+/// 边界（判序固定，判序即错误面）：`additionalProperties` + `required` 列方法并存
 /// ⇒ 报 `additionalProperties`；`type` 缺失 + 其余并存 ⇒ 报 `type`；有 `type` 时
-/// `required` + 非函数属性 ⇒ 报 `required`；只剩非函数属性 ⇒ 报 `properties`——四条文案
-/// 互不相等（逐条可辨）。
+/// `required` 列方法 ⇒ 报 `required`；只剩数据字段 ⇒ `Ok`——三条文案互不相等。
 #[test]
-fn verify_defs骨架四判据判序固定() {
+fn verify_defs骨架判据判序固定() {
     let dictionary = contract_error(verify_defs(&gate(
-        r#"{"type": "object", "x-class": true, "additionalProperties": false, "required": ["a"], "properties": {"a": {"type": "integer"}}}"#,
+        r#"{"type": "object", "x-class": true, "additionalProperties": false, "required": ["run"], "properties": {"run": {"x-function": {}}}}"#,
     )));
     assert!(
         dictionary.contains("additionalProperties"),
@@ -2060,7 +2070,7 @@ fn verify_defs骨架四判据判序固定() {
     );
 
     let skeleton = contract_error(verify_defs(&gate(
-        r#"{"x-class": true, "required": ["a"], "properties": {"a": {"type": "integer"}}}"#,
+        r#"{"x-class": true, "required": ["run"], "properties": {"run": {"x-function": {}}}}"#,
     )));
     assert!(
         skeleton.contains("$defs.Gate.type"),
@@ -2068,30 +2078,22 @@ fn verify_defs骨架四判据判序固定() {
     );
 
     let required = contract_error(verify_defs(&gate(
-        r#"{"type": "object", "x-class": true, "required": ["a"], "properties": {"a": {"type": "integer"}}}"#,
+        r#"{"type": "object", "x-class": true, "required": ["run"], "properties": {"run": {"x-function": {}}}}"#,
     )));
     assert!(
-        required.contains("required") && !required.contains("$defs.Gate.type"),
+        required.contains("$defs.Gate.required[0]") && !required.contains("$defs.Gate.type"),
         "第三判据是 required：{required}"
     );
 
-    let properties = contract_error(verify_defs(&gate(
-        r#"{"type": "object", "x-class": true, "properties": {"a": {"type": "integer"}}}"#,
-    )));
-    assert!(
-        properties.contains("properties.a"),
-        "末位判据是 properties：{properties}"
+    let only_fields = gate(
+        r#"{"type": "object", "x-class": true, "properties": {"count": {"type": "integer"}}, "required": ["count"]}"#,
     );
+    assert_eq!(verify_defs(&only_fields), Ok(()), "只剩数据字段 ⇒ 合法");
 
-    let messages = [
-        dictionary.clone(),
-        skeleton.clone(),
-        required.clone(),
-        properties.clone(),
-    ];
+    let messages = [dictionary, skeleton, required];
     for (index, left) in messages.iter().enumerate() {
         for right in messages.iter().skip(index + 1) {
-            assert_ne!(left, right, "四判据文案互不相等（逐条可辨）");
+            assert_ne!(left, right, "三条判据文案互不相等（逐条可辨）");
         }
     }
 }
@@ -2620,7 +2622,7 @@ fn validate_schema空壳规模与分工() {
 }
 
 /// 回归（源码锚 D-1 / 闸 ⑨ doc 同批）：两条别名常量经 `super::contract::X_*` 引用（协议词汇
-/// 单点持有），`validate_schema` 的闸 ⑨ doc 描述「五条 `$defs` 规则 + 骨架四判据 + 两键形态
+/// 单点持有），`validate_schema` 的闸 ⑨ doc 描述「五条 `$defs` 规则 + 骨架判据 + 两键形态
 /// 与落点」。
 #[test]
 fn schema闸九别名与doc随动() {
@@ -2639,7 +2641,7 @@ fn schema闸九别名与doc随动() {
         1,
         "静态方法表别名引用 `super::contract`"
     );
-    for needle in ["骨架四判据", "两键形态", "落点"] {
+    for needle in ["骨架判据", "两键形态", "落点"] {
         assert!(
             source.contains(needle),
             "闸 ⑨ 的 doc 含 `{needle}`（与判据同批）"
@@ -2837,7 +2839,7 @@ fn verify_defs的四词只在第一层生效() {
 }
 
 /// 异常（AC-4 判序）：同时违反 `$ref` 纯度与顶层 `enum` ⇒ 文案归因 `$ref` 结构关键字；
-/// `x-class` 带属性与顶层 `enum` 同时在场 ⇒ 归因 `x-class` 骨架规则（新三判排在既有规则
+/// `x-class` 缺骨架与顶层 `enum` 同时在场 ⇒ 归因 `x-class` 骨架规则（新三判排在既有规则
 /// 之后，零改判）。
 #[test]
 fn verify_defs的新三判排在既有规则之后() {
@@ -2854,6 +2856,7 @@ fn verify_defs的新三判排在既有规则之后() {
     let tied_class = json!({"$defs": {"Plain": {
         "type": "object",
         "x-class": true,
+        "additionalProperties": false,
         "properties": {"count": {"type": "integer"}},
         "enum": ["a"]
     }}});

@@ -587,23 +587,48 @@ fn render_target的x_class警告不进报告面() {
     );
 }
 
-/// 异常（D27 反例）：`x-class: true` + `properties` 非全函数 → 契约在
-/// `schema::verify_defs` 已判错（`render_target` 收不到该输入）；本文件不复制该判错。
+/// 正向（方案 A）：`x-class` 的字段在 `verify_defs` 合法；Rust / TS 两侧分别渲染访问器
+/// 与字段属性。源码自证：`emit/` 内零 `$defs` 判错分支，required-字段判据只在 `schema.rs`。
 #[test]
-fn render_target不复制x_class错误判据() {
-    let invalid = mirrored_schema_text(
+fn render_target渲染类字段且判据只在schema() {
+    let source = mirrored_schema_text(
         FQN,
-        r#""Gate": {"type": "object", "x-class": true, "properties": {"count": {"type": "integer"}}}"#,
+        r#""Gate": {"type": "object", "x-class": true, "properties": {"count": {"type": "integer"}}, "required": ["count"]}"#,
         "",
     );
-    let (_contract, schema) = prepare(&invalid, FQN, FILE);
-    // 错误侧在装载期（本测试直接调 verify_defs 复现拦截面）
+    let (contract, schema) = prepare(&source, FQN, FILE);
     assert!(
-        verify_defs(&schema).is_err(),
-        "带属性的 x-class 在 verify_defs 即判错（render_target 收不到）"
+        verify_defs(&schema).is_ok(),
+        "字段 x-class 在 verify_defs 合法（判据面不再拦截）"
     );
 
-    // 源码自证：`emit/` 内零 `x-class` 判错分支（错误判据只在 schema.rs）
+    let rust_text = render_target(
+        &target(GeneratedKind::Rust),
+        &contract,
+        &schema,
+        &meta(),
+        &no_schemas(),
+    )
+    .expect("Rust 渲染应成功");
+    assert!(
+        rust_text.contains("    fn count(&self) -> i64;\n"),
+        "Rust 侧字段 → 访问器：\n{rust_text}"
+    );
+
+    let ts_text = render_target(
+        &target(GeneratedKind::TypeScript),
+        &contract,
+        &schema,
+        &meta(),
+        &no_schemas(),
+    )
+    .expect("TS 渲染应成功");
+    assert!(
+        ts_text.contains("  count: number;\n"),
+        "TS 侧字段 → 属性：\n{ts_text}"
+    );
+
+    // 源码自证：`emit/` 内零 `x-class` 判错分支（判据只在 schema.rs）
     for (label, source) in [
         ("mod.rs", include_str!("mod.rs")),
         ("rust.rs", include_str!("rust.rs")),
@@ -614,13 +639,13 @@ fn render_target不复制x_class错误判据() {
             "`emit/{label}` 不复制 $defs 判错文案"
         );
         assert!(
-            !source.contains("trait 仅允许方法"),
-            "`emit/{label}` 不复制 trait 判错语义"
+            !source.contains("只允许列数据字段"),
+            "`emit/{label}` 不复制 required 字段判错语义"
         );
     }
     assert!(
-        include_str!("../schema.rs").contains("trait 仅允许方法"),
-        "错误判据的落点只在 schema.rs"
+        include_str!("../schema.rs").contains("只允许列数据字段"),
+        "required 字段判据的落点只在 schema.rs"
     );
 }
 

@@ -18,10 +18,11 @@
 //! 实现）与错误通道走 `Promise` reject（不在类型系统内）。标量别名是**按设计退化、
 //! 不记 degraded**；MUST NOT 做品牌类型（`number & { __brand }` 会让 cast 传染）。
 //!
-//! **`x-class` 的两侧判据不在本文件**：带属性即契约错误由
-//! [`crate::api::schema::verify_defs`] 判、`properties` 全为函数却未标的提示由
-//! [`super::render_target`]（语言分派处）发——本文件零 `eprintln!`（同一条契约两侧
-//! 各报一次即噪声）。
+//! **`x-class` 的判据不在本文件**：骨架（`type` / 无 `additionalProperties`）与
+//! `required` 只列字段由 [`crate::api::schema::verify_defs`] 判、`properties` 全为函数
+//! 却未标的提示由 [`super::render_target`]（语言分派处）发——本文件零 `eprintln!`
+//! （同一条契约两侧各报一次即噪声）。字段与方法都按形状渲染：`x-function` 出函数属性，
+//! 其余出数据属性。
 //!
 //! 边界：纯函数出 `String`，零写盘、零 `../` 手算（specifier 由
 //! [`crate::api::paths`] 的 `ts_import_specifier` 单点产出）。

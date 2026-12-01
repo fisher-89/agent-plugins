@@ -1275,6 +1275,17 @@ fn verify类条目三条预留名() {
     );
     assert!(message.contains("保留名"), "点名保留名：{message}");
 
+    let data_field_new = serde_json::json!({
+        "type": "object",
+        "x-class": true,
+        "properties": {"new": {"type": "string"}},
+    });
+    let message = class_error("Ship", data_field_new);
+    assert!(
+        message.contains("properties.new"),
+        "数据字段同名保留名同样拦：{message}"
+    );
+
     let shared = serde_json::json!({
         "type": "object",
         "x-class": true,

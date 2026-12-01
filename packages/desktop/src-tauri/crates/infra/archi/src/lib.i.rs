@@ -1,5 +1,6 @@
 // 生成于 archi-api 0.1.0 · common.json@sha256:1f8f0ec14abb —— 勿手改
 
+/// 门禁判定的执行体：把判定域的结论落成审计报告，再派生门禁通过与否。不持状态——可自由构造、跨线程共享，也可直接装箱成端口给相位走线。判定、归属与定级都不在这里：本类型只做执行面，改判据请改判定域。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LocalArchiCheck;
 

@@ -16,7 +16,7 @@ summary = "rig 驱动的 agent 会话运行时与工具沙箱"
 kind = "package"
 gate = "off"
 path = ["./packages/desktop/src-tauri/crates/infra/archi/"]
-summary = "架构漂移门禁执行体：取输入、调判定、落报告与派生结论"
+summary = "架构漂移门禁执行体 + 生成物写盘单点：取输入、调判定、落报告、派生结论，并承担生成物（及报告）两处 dumb IO 落盘"
 
 [element."Backend.Infra.ChecksRuntime"]
 kind = "package"
