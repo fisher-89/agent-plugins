@@ -3503,3 +3503,56 @@ fn 生成面兜底守卫未反向且底层派生不变() {
         );
     }
 }
+
+// ---------------------------------------------------------------------------
+// 契约面第二个 op `is_fqn`（AC9）：形态边界零回归，本变更零 delta
+// ---------------------------------------------------------------------------
+
+/// 边界（AC9 契约面零回归）：`is_fqn` 与 `link` / `$ref` 前缀共用形态判据——合法（单段 / 四段 /
+/// 千字符超长）与非法（空串 / 空段 / 尾点 / 首点 / 含 `/` / 含 `\` / 盘符前缀）逐值；带点段的
+/// 「文件名形态」不归本谓词（归 `schema_fqn` 的 stem 判据）。
+#[test]
+fn is_fqn边界与schema_fqn分工() {
+    let long = "A".repeat(1200);
+    for valid in [
+        "App",
+        "App.Auth",
+        "App.Backend.Infra.ArchiRuntime",
+        long.as_str(),
+    ] {
+        assert!(is_fqn(valid), "合法 FQN：{valid:.20?}");
+    }
+    for invalid in [
+        "",
+        "App..Auth",
+        "App.",
+        ".App",
+        "App/Auth",
+        r"App\Auth",
+        "C:App",
+    ] {
+        assert!(!is_fqn(invalid), "非法 FQN：{invalid:?}");
+    }
+
+    assert!(
+        is_fqn("App.Core.Mod.schema.json"),
+        "形态谓词只管点段形态（后缀归 `schema_fqn`）"
+    );
+    assert_eq!(
+        schema_fqn(Path::new("App/Core/Mod.schema.json")),
+        Some("App.Core.Mod".to_owned()),
+        "分层目录段 + 叶段主干拼回 FQN"
+    );
+    assert_eq!(
+        schema_fqn(Path::new("App/Core/Mod.Schema.json")),
+        None,
+        "主干带点 / 后缀不符 ⇒ 反查失败（不把非派生位置当接口）"
+    );
+
+    let source = include_str!("paths.rs");
+    assert_eq!(
+        source.matches("pub fn is_fqn").count(),
+        1,
+        "契约面 op `is_fqn` 定义恰一处（本变更零 delta）"
+    );
+}

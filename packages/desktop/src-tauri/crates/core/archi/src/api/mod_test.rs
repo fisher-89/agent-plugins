@@ -1758,6 +1758,9 @@ fn render_all的index_categories() {
 
 /// 边界（D26 / 阶段九判序）：六形状经 `render_all` → `categories_of` 驱动（不直接调私有
 /// 函数）；并存形态按判序取先者；非 object 值退 `object` 不 panic。
+///
+/// 透传臂是**真透传**（跨元素外部 `$ref`，且带 `description` 注记）：本地别名
+/// （`#/$defs/<名>`）由装载期 B1 判死，注记不改变归类（`reexport = 1` 逐字不变）。
 #[test]
 fn render_all的def_shape六形状() {
     let temp = TempDir::new("render-all-shapes");
@@ -1766,16 +1769,70 @@ fn render_all的def_shape六形状() {
 kind = \"module\"
 gate = \"warn\"
 path = [\"src/shapes/\"]
+
+[element.\"App.Core.Side\"]
+kind = \"module\"
+gate = \"warn\"
+path = [\"src/side/\"]
 ",
     );
     let fqn = "App.Core.Shapes";
+    let target = "App.Core.Side";
+    let reference = format!(
+        "{}{}.schema.json#/$defs/Reexport",
+        paths::ref_relative(fqn, target),
+        paths::leaf_name(target)
+    );
+    let mut defs = serde_json::Map::new();
+    defs.insert(
+        "Reexport".to_owned(),
+        serde_json::json!({ "$ref": reference, "description": "跨元素透传（注记不改变归类）" }),
+    );
+    defs.insert(
+        "Class".to_owned(),
+        serde_json::json!({"type": "object", "x-class": true}),
+    );
+    defs.insert(
+        "Variant".to_owned(),
+        serde_json::json!({"oneOf": [{"$ref": "#/$defs/Alpha"}]}),
+    );
+    defs.insert(
+        "Choice".to_owned(),
+        serde_json::json!({"oneOf": [{"const": "a"}, {"const": "b"}]}),
+    );
+    defs.insert("Scalar".to_owned(), serde_json::json!({"type": "integer"}));
+    defs.insert(
+        "Object".to_owned(),
+        serde_json::json!({"type": "object", "properties": {}}),
+    );
+    defs.insert(
+        "Both".to_owned(),
+        serde_json::json!({
+            "type": "object",
+            "x-class": true,
+            "oneOf": [{"$ref": "#/$defs/Alpha"}]
+        }),
+    );
+    defs.insert(
+        "Alpha".to_owned(),
+        serde_json::json!({"type": "object", "properties": {}}),
+    );
     temp.write_pair_schema(
         fqn,
-        &mirrored_schema_text(fqn, r##""Reexport": {"$ref": "#/$defs/Alpha"}, "Class": {"type": "object", "x-class": true}, "Variant": {"oneOf": [{"$ref": "#/$defs/Alpha"}]}, "Choice": {"oneOf": [{"const": "a"}, {"const": "b"}]}, "Scalar": {"type": "integer"}, "Object": {"type": "object", "properties": {}}, "Both": {"type": "object", "x-class": true, "oneOf": [{"$ref": "#/$defs/Alpha"}]}, "Alpha": {"type": "object", "properties": {}}"##, ""),
+        &mirrored_schema_text(
+            fqn,
+            serde_json::to_string(&Value::Object(defs)).expect("夹具 $defs 可序列化"),
+            "",
+        ),
     );
+    temp.write_pair_schema(target, &mirrored_schema_text(target, "", ""));
     temp.write("src/shapes/lib.rs", "pub fn f() {}\n");
+    temp.write("src/side/lib.rs", "pub fn f() {}\n");
 
-    let elements = [element(fqn, &["src/shapes/"])];
+    let elements = [
+        element(fqn, &["src/shapes/"]),
+        element(target, &["src/side/"]),
+    ];
     let snapshot = load_contracts(temp.root(), &elements).expect("装载应成功");
     let files = render_all(temp.root(), &snapshot).expect("渲染应成功");
     let index = files
@@ -4817,10 +4874,13 @@ fn closure_elements() -> Vec<ArchiElement> {
 }
 
 /// 合成 barrel 的契约源文：2 个 op + 2 个 `$defs` 类型（均在闭包符号集内）。
+///
+/// 类型形状统一为 `type: "object"`：条目层 `type` 值域封闭为五个具名落点，`array` 一类
+/// 容器没有具名落点（写进值位），故 `$defs` 条目不再用它表达列表。
 fn closure_contract(fqn: &str) -> String {
     mirrored_schema_text(
         fqn,
-        r#""AgentInputProps": {"type": "object", "properties": {}},"MessageList": {"type": "array", "items": {"type": "string"}}"#,
+        r#""AgentInputProps": {"type": "object", "properties": {}},"MessageList": {"type": "object", "properties": {}}"#,
         format!(
             "{}, {}",
             r#""useAgentInput": { "x-function": {"params": [], "returns": {"type": "boolean"}} }"#,
@@ -6589,5 +6649,182 @@ fn 零产出五成因逐条且声明即信任不在其中() {
         generated_rel(temp.root(), &files),
         vec!["crates/core/widget/src/lib.i.rs".to_owned()],
         "声明即信任不在五成因内（A 的回退挡在这里）"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// 键集封闭四子闸与装配面（AC2 / AC7 / AC9）：bootstrap 闭环、本地别名停摆、契约面两 op
+// ---------------------------------------------------------------------------
+
+/// 正向（AC2 闭环 / R-13 硬锚）：`bootstrap` 对返回 `Outcome<T>` 的符号起草的 schema
+/// **原样过写闸**——值位允许集的动态部分（映射规则键 `outcome`）派生自 `common.json`，
+/// 静态 19 键表会把它当场拒掉。
+#[test]
+fn bootstrap的outcome草稿原样过写闸() {
+    let temp = TempDir::new("bootstrap-outcome");
+    let fqn = "App.Core.Outcomes";
+    temp.write_model(&format!(
+        "[element.\"{fqn}\"]\nkind = \"module\"\ngate = \"warn\"\npath = [\"src/outcomes/\"]\n"
+    ));
+    temp.write(
+        "src/outcomes/src/lib.rs",
+        concat!(
+            "pub fn fetch() -> Result<String, String> { Ok(String::new()) }\n",
+            "pub struct Config;\n",
+            "pub fn config() -> Result<Config, String> { Ok(Config) }\n"
+        ),
+    );
+
+    let drafts = bootstrap(temp.root(), fqn).expect("起草应成功");
+    let value: Value = serde_json::from_str(&drafts.schema).expect("草稿是合法 JSON");
+    let returns = value["properties"]["fetch"]["x-function"]["returns"].clone();
+    assert!(
+        returns.get("outcome").is_some(),
+        "`Outcome<T>` 起草成 `{{\"x-common\": …, \"outcome\": …}}` 信封：{returns}"
+    );
+    assert_eq!(
+        returns["outcome"],
+        serde_json::json!({"type": "string"}),
+        "`outcome` 的内容位是 `T` 的粗投影：{returns}"
+    );
+
+    crate::api::schema::validate_schema(fqn, &drafts.schema)
+        .expect("草稿自己起草的 Outcome 信封 MUST 原样过写闸（映射键派生自规则表）");
+
+    // 反例：把规则键换成表外键 `result` ⇒ 写闸 Err（映射键只能源自规则表，零第二份清单）
+    let broken = drafts.schema.replace("\"outcome\"", "\"result\"");
+    let error = crate::api::schema::validate_schema(fqn, &broken)
+        .expect_err("表外键 `result` 在值位 MUST 被拒");
+    assert!(
+        matches!(error, ApiError::Contract(_)),
+        "写闸的错误变体仍是 Contract：{error:?}"
+    );
+    assert!(
+        error.message().contains("result") && error.message().contains("不在值位允许集内"),
+        "文案点名表外键与值位允许集：{}",
+        error.message()
+    );
+}
+
+/// 正常（AC2 草稿值位形态）：`Outcome<Vec<u8>>` / `Outcome<Config>`（具名）/ `Option<Vec<String>>`
+/// 三种返回值 ⇒ 草稿分别落 `outcome` 内容位的 `array` + `items` / 本地 `$ref` /
+/// `array` + `items`（`Optional` 是粗投影、不落可空轴），三者全过写闸。
+#[test]
+fn bootstrap草稿值位三种形态() {
+    let temp = TempDir::new("bootstrap-shapes");
+    let fqn = "App.Core.Drafts";
+    temp.write_model(&format!(
+        "[element.\"{fqn}\"]\nkind = \"module\"\ngate = \"warn\"\npath = [\"src/drafts/\"]\n"
+    ));
+    temp.write(
+        "src/drafts/src/lib.rs",
+        concat!(
+            "pub struct Config;\n",
+            "pub fn bytes() -> Result<Vec<u8>, String> { Ok(Vec::new()) }\n",
+            "pub fn config() -> Result<Config, String> { Ok(Config) }\n",
+            "pub fn names() -> Option<Vec<String>> { None }\n"
+        ),
+    );
+
+    let drafts = bootstrap(temp.root(), fqn).expect("起草应成功");
+    crate::api::schema::validate_schema(fqn, &drafts.schema).expect("三种返回值形态的草稿全过写闸");
+    let value: Value = serde_json::from_str(&drafts.schema).expect("草稿是合法 JSON");
+
+    let bytes = &value["properties"]["bytes"]["x-function"]["returns"]["outcome"];
+    assert_eq!(
+        bytes,
+        &serde_json::json!({"type": "array", "items": {"type": "integer"}}),
+        "`Outcome<Vec<u8>>` 的内容位是 `array` + `items`：{bytes}"
+    );
+
+    let config = &value["properties"]["config"]["x-function"]["returns"]["outcome"];
+    assert_eq!(
+        config,
+        &serde_json::json!({"$ref": "#/$defs/Config"}),
+        "`Outcome<Config>` 的内容位是本文件 `$ref`：{config}"
+    );
+
+    let names = &value["properties"]["names"]["x-function"]["returns"];
+    assert_eq!(
+        names,
+        &serde_json::json!({"type": "array", "items": {"type": "string"}}),
+        "`Option<Vec<String>>` 是粗投影（不落可空轴）：{names}"
+    );
+    assert!(
+        names.get("outcome").is_none(),
+        "`Optional` 不进 `outcome` 信封：{names}"
+    );
+}
+
+/// 异常（AC3 / B1 停摆）：`$defs` 含本地别名 `{\"$ref\": \"#/$defs/Alpha\"}` ⇒
+/// `load_contracts` 直接 `Err(ApiError::Contract(..))` 并点名本地别名——零半真报告、零生成物
+/// （快照结构上不存在，判据面收不到）。
+#[test]
+fn load_contracts本地别名停摆() {
+    let temp = TempDir::new("load-local-alias");
+    let fqn = "App.Core.Alias";
+    temp.write_model(&format!(
+        "[element.\"{fqn}\"]\nkind = \"module\"\ngate = \"warn\"\npath = [\"src/alias/\"]\n"
+    ));
+    temp.write_pair_schema(
+        fqn,
+        &mirrored_schema_text(
+            fqn,
+            r##""Alpha": {"type": "object", "properties": {}}, "Alias": {"$ref": "#/$defs/Alpha"}"##,
+            "",
+        ),
+    );
+    temp.write("src/alias/lib.rs", "pub struct Alpha;\n");
+
+    let elements = [element(fqn, &["src/alias/"])];
+    let error = load_contracts(temp.root(), &elements).expect_err("本地别名 MUST 中止装载");
+    assert!(
+        matches!(error, ApiError::Contract(_)),
+        "装载期错误变体是 Contract：{error:?}"
+    );
+    assert!(
+        error.message().contains("本地别名"),
+        "文案点名本地别名族：{}",
+        error.message()
+    );
+    assert!(
+        error.message().contains("#/$defs/Alpha"),
+        "文案点名原文（改到那一行）：{}",
+        error.message()
+    );
+}
+
+/// 正常（AC9 契约面零 delta）：`Backend.Core.Archi` 的两个纯标量 op 经 crate 根可达且行为
+/// 零回归；crate 根的五个再导出名逐条在册（接口面无新增导出 / 零具名类型）。
+#[test]
+fn 契约面两op经crate根零回归() {
+    assert!(crate::is_fqn("App.Core.Export"), "`is_fqn` 经 crate 根可用");
+    assert!(!crate::is_fqn(""), "空串不是 FQN（边界零回归）");
+    assert!(
+        crate::is_identifier("file_stem"),
+        "`is_identifier` 经 crate 根可用"
+    );
+    assert!(
+        !crate::is_identifier("1bad"),
+        "数字开头不是标识符（边界零回归）"
+    );
+
+    let source = include_str!("../lib.rs");
+    for name in [
+        "pub use api::contract::is_identifier;",
+        "pub use api::paths::{is_fqn, schema_fqn};",
+        "pub use api::schema::validate_schema;",
+        "BootstrapDrafts",
+    ] {
+        assert!(
+            source.contains(name),
+            "crate 根再导出在册（零新增导出）：缺 `{name}`"
+        );
+    }
+    let contract = include_str!("contract.rs");
+    assert_eq!(
+        contract.matches("pub fn is_identifier").count(),
+        1,
+        "`is_identifier` 定义恰一处（契约面 op，本变更零 delta）"
     );
 }

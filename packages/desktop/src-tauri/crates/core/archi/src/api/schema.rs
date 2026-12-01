@@ -17,6 +17,12 @@
 //! ② 两个新键（`x-constructor` / `x-static`）的形态、③ 它们的落点（只许在 `x-class` 条目
 //! 顶层，全文档单趟）。名字族与预留名归 [`super::contract::verify`]，渲染期零判据——同一
 //! 事实 MUST NOT 有第二份实现。
+//!
+//! **`$defs` 条目层与值位各持一张封闭允许集**（allowlist，不是黑名单）：允许集 = 结构键 ∪
+//! 注记切片（值位另有从 `common.json` 派生的映射规则协议键），表外一律 `ApiError`；条目层与
+//! 值位的 `type` 值域不对称（数组与 map 只属值位、nullable 只属值位）；`$ref` 条目的兄弟键
+//! MUST ⊆ 注记集、本地 `$ref` 别名判死；`oneOf` 与 `anyOf` MUST NOT 并存。四子闸同落 ⑨
+//! （闸数仍九道；判序与遍历器形状见 [`verify_entry_keys`] / [`verify_value_positions`]）。
 
 use std::collections::BTreeMap;
 
@@ -153,8 +159,17 @@ fn collect_degraded<'a>(value: &'a Value, pointer: &str, marks: &mut Vec<(String
 ///                   / `x-class` 条目的三条预留名）
 ///                   + [`verify_defs`]（五条 `$defs` 规则、`x-class` 骨架判据与两键形态、
 ///                   两键落点单趟、封闭词表形态三判（`enum` 数组 / 裸 `const` / 不可 raw 键名）、
-///                   降级词表）
+///                   条目层与值位的键集封闭（G1 条目层键集 / E 条目层 `type` 值域 / G2 值位键集
+///                   与 `type` 值域 / G3 `$ref` 条目谓词与本地 alias 判死 / G4 `oneOf` 与 `anyOf`
+///                   不并存）、降级词表）
 /// ```
+///
+/// **键集封闭四子闸同落 ⑨（闸数仍九道）**：判序排在既有五条 `$defs` 规则、`x-class` 骨架分支与
+/// 封闭词表三判**之后**，[`verify_class_key_positions`] 与降级词表**之前**（外层规则与骨架规则
+/// 优先，MUST NOT 被新判据遮蔽）；条目层内先判 `type` 值域（E）再判键集（G1）。G3 是既有 ②
+/// （`$ref` 形态与兄弟键）的改写，落点不变。`$defs` 条目与值位的允许集、两层 `type` 值域、
+/// 值位根枚举与四个下行口归 [`verify_entry_keys`] / [`verify_value_positions`] /
+/// [`visit_value`]。
 ///
 /// `Contract.file` 取接口文件的 repo 相对路径（`<models>/<分层目录…>/<叶段>.schema.json`，
 /// 本函数无 root 入参，经 [`paths::schema_rel`] 派生）；装载期在成功后把它覆写为实际
@@ -477,12 +492,494 @@ fn locate(file: &str, error: ApiError) -> ApiError {
     ApiError::Contract(format!("{file}: {message}"))
 }
 
-/// `$defs` 五条规则 + 透传条目纯 `$ref` 校验 + `x-class` 的骨架 / 形态 / 落点判据：
+/// **条目层允许集的结构键部分**（判定 = 本集 ∪ 注记切片 `contract::ANNOTATION_KEYS` ⇒
+/// 两者的并集恰是规格里的条目层 19 键表；结构性消除注记双写）。
+///
+/// 逐键点名消费者（无消费者的键不进表）：`$ref` → `Contract::from_schema` / `reexport_defs`；
+/// `type` → `shape_of` / `def_shape`；`properties` → `trait_block` / `interface_block`；
+/// `required` → 可选轴（`Option<T>` / `{field}?: T`）；`oneOf` / `anyOf` → `union_choices`；
+/// `default` → `enum_default_variant`；`minimum` / `maximum` / `exclusive*` → `integer_type`；
+/// `x-class` / `x-constructor` / `x-static` → 类语义。
+///
+/// **刻意不含** `items` / `additionalProperties`：`$defs` 条目是**具名类型**，`array` / map
+/// 没有具名落点（命中走 [`VALUE_ONLY_KEYS`] 的专属文案）。
+const ENTRY_STRUCTURAL_KEYS: [&str; 14] = [
+    "$ref",
+    "type",
+    "properties",
+    "required",
+    "oneOf",
+    "anyOf",
+    "default",
+    "minimum",
+    "maximum",
+    "exclusiveMinimum",
+    "exclusiveMaximum",
+    "x-class",
+    X_CONSTRUCTOR,
+    X_STATIC,
+];
+
+/// **条目层 `type` 值域**（缺省合法）：具名类型只有标量与对象两种落点——`array` / `null` /
+/// 数组形态一律拒（容器与 nullable 只属值位：`array` / `items` 与 `nullable_breakdown` 都在
+/// 值位侧）。
+const ENTRY_TYPE_VALUES: [&str; 5] = ["object", "string", "integer", "number", "boolean"];
+
+/// **值位允许集的结构键部分**（判定 = 本集 ∪ 注记切片 ∪ 映射规则协议键
+/// [`protocol_value_keys`] ⇒ 静态 19 键 + 动态规则键）。含 `properties` / `required`
+/// （值位内联 object 是协议内合法形态）与 `items` / `additionalProperties`。
+const VALUE_STRUCTURAL_KEYS: [&str; 14] = [
+    "$ref",
+    "type",
+    "properties",
+    "required",
+    "items",
+    "additionalProperties",
+    "oneOf",
+    "anyOf",
+    "const",
+    "default",
+    "minimum",
+    "maximum",
+    "exclusiveMinimum",
+    "exclusiveMaximum",
+];
+
+/// **值位 `type` 值域**：条目层五值 + `array` + `null`（数组形态另判，见 [`verify_value_type`]）。
+const VALUE_TYPE_VALUES: [&str; 7] = [
+    "object", "string", "integer", "number", "boolean", "array", "null",
+];
+
+/// **值位专属键**（只喂文案）：条目层命中它们时报「条目层没有落点」，MUST NOT 落通用未知键族
+/// ——`$defs` 条目是具名类型，`array` / map 形态只出现在值位。
+const VALUE_ONLY_KEYS: [&str; 2] = ["items", "additionalProperties"];
+
+/// **构图族**（断言了组合，本协议零渲染消费者）——**只喂文案，MUST NOT 参与判定**：判定是
+/// allowlist，表外键即使不在这两族里也照样被拒（落未归类措辞）。新增键 MUST 改规格里的集表，
+/// MUST NOT 只加进本表。
+const COMPOSITION_KEYS: [&str; 16] = [
+    "allOf",
+    "not",
+    "if",
+    "then",
+    "else",
+    "dependentSchemas",
+    "dependentRequired",
+    "dependencies",
+    "patternProperties",
+    "propertyNames",
+    "unevaluatedProperties",
+    "unevaluatedItems",
+    "prefixItems",
+    "contains",
+    "minContains",
+    "maxContains",
+];
+
+/// **约束族**（断言了约束，本协议零渲染消费者）——只喂文案，纪律同 [`COMPOSITION_KEYS`]。
+const CONSTRAINT_KEYS: [&str; 10] = [
+    "pattern",
+    "format",
+    "minLength",
+    "maxLength",
+    "minItems",
+    "maxItems",
+    "uniqueItems",
+    "multipleOf",
+    "minProperties",
+    "maxProperties",
+];
+
+/// 条目层允许集判定（结构键 ∪ 注记切片——注记子集与 `$ref` 兄弟键判据同源，不另抄字面量）。
+fn is_allowed_entry_key(key: &str) -> bool {
+    ENTRY_STRUCTURAL_KEYS.contains(&key) || contract::is_annotation_key(key)
+}
+
+/// 值位允许集判定（结构键 ∪ 注记切片 ∪ 映射规则协议键）。
+fn is_allowed_value_key(key: &str, protocol: &[String]) -> bool {
+    VALUE_STRUCTURAL_KEYS.contains(&key)
+        || contract::is_annotation_key(key)
+        || protocol.iter().any(|rule| rule == key)
+}
+
+/// 族别归因（**只喂文案**；[`None`] = 未归类）。判定本身是 allowlist，本函数不参与放行。
+fn key_family(key: &str) -> Option<&'static str> {
+    if COMPOSITION_KEYS.contains(&key) {
+        return Some("构图族");
+    }
+    if CONSTRAINT_KEYS.contains(&key) {
+        return Some("约束族");
+    }
+    None
+}
+
+/// 表外键的族别措辞（三族共用：构图族 / 约束族 / 未归类）。
+fn key_family_note(key: &str) -> String {
+    match key_family(key) {
+        Some(family) => format!(
+            "（{family}：断言了{}，本协议零支持——两个渲染器结构上不认这些词，放行即静默丢）",
+            if family == "构图族" {
+                "组合"
+            } else {
+                "约束"
+            }
+        ),
+        None => "（未归类：本协议零消费者）".to_owned(),
+    }
+}
+
+/// 条目层允许集的展示串（文案用；结构键 + 注记五项）。
+fn entry_allowlist() -> String {
+    let mut keys: Vec<&str> = ENTRY_STRUCTURAL_KEYS.to_vec();
+    keys.extend(contract::ANNOTATION_KEYS);
+    keys.join(" / ")
+}
+
+/// 值位允许集的展示串（文案用；结构键 + 注记五项 + 映射规则键现名）。
+fn value_allowlist(protocol: &[String]) -> String {
+    let mut keys: Vec<&str> = VALUE_STRUCTURAL_KEYS.to_vec();
+    keys.extend(contract::ANNOTATION_KEYS);
+    let mut shown = keys.join(" / ");
+    for key in protocol {
+        shown.push_str(" / ");
+        shown.push_str(key);
+    }
+    shown
+}
+
+/// 值位允许集的**动态部分**：映射规则表的协议键（`common.json` 的规则名经
+/// [`super::protocol_key`] 归一，现网恰 `["outcome"]`）。
+///
+/// 派生的理由：`bootstrap` 自己起草的 `Outcome` 信封与全部手写信封都含该键——静态 19 键会
+/// 把它们当场拒掉。`meta()` 是 `include_str!` 的纯函数（零读盘），故本函数不破
+/// [`validate_schema`] 的纯函数面，也不改它的签名。
+fn protocol_value_keys() -> Vec<String> {
+    super::meta()
+        .common
+        .keys()
+        .map(|name| super::protocol_key(name))
+        .collect()
+}
+
+/// 条目层三判（**E → G1 → G4**，顺序即错误面，MUST NOT 调换：`array` 一旦被判死，`items` 的
+/// 错位文案就不是首要问题）。
+fn verify_entry_keys(name: &str, definition: &Map<String, Value>) -> Result<(), ApiError> {
+    verify_entry_type(name, definition)?;
+    verify_entry_key_set(name, definition)?;
+    verify_union_exclusivity(&format!("$defs.{name}"), definition)
+}
+
+/// **E · 条目层 `type` 值域**：缺省合法；字符串形态 MUST ∈ [`ENTRY_TYPE_VALUES`]；其余形态
+/// （数组形态）全拒。
+///
+/// 这是**值域谓词**，MUST NOT 被实现成第二套形状判定——`shape_of` / `def_shape` 的判序与
+/// 「形态判定只做一次」的纪律逐字不变。
+fn verify_entry_type(name: &str, definition: &Map<String, Value>) -> Result<(), ApiError> {
+    let Some(declared) = definition.get("type") else {
+        return Ok(());
+    };
+    let actual = match declared.as_str() {
+        Some(kind) if ENTRY_TYPE_VALUES.contains(&kind) => return Ok(()),
+        Some(kind) => format!("`{kind}`"),
+        None => format!("{} `{declared}`", kind_of(declared)),
+    };
+    Err(ApiError::Contract(format!(
+        "`$defs.{name}.type` 是 {actual}——条目层 `type` 值域封闭为 {}（或缺省）：`$defs` 条目是\
+         具名类型，数组与 map 没有具名落点，nullable 只属值位。出路：容器写进字段值 \
+         `properties.<f>` 或参数位；可空写进值位（`\"type\": [\"string\", \"null\"]` 一类只在值位合法）",
+        ENTRY_TYPE_VALUES.join(" / ")
+    )))
+}
+
+/// **G1 · 条目层键集**：`$defs.<T>` 的键 MUST ⊆ 条目层允许集（结构键 ∪ 注记切片）。
+///
+/// 两族文案分立且出路一致：`items` / `additionalProperties` 命中「条目层没有落点」（MUST NOT
+/// 落通用未知键族），其余表外键按 [`key_family_note`] 的族别措辞。
+fn verify_entry_key_set(name: &str, definition: &Map<String, Value>) -> Result<(), ApiError> {
+    for key in definition.keys() {
+        if is_allowed_entry_key(key) {
+            continue;
+        }
+        if VALUE_ONLY_KEYS.contains(&key.as_str()) {
+            return Err(ApiError::Contract(format!(
+                "`$defs.{name}.{key}` 在条目层没有落点——`$defs` 条目是具名类型，`array` / map 形态\
+                 只出现在值位（`items` / `additionalProperties` 是值位专属键）。出路：把容器写进字段 \
+                 `properties.<f>` 的值，或写进参数位 / `returns`"
+            )));
+        }
+        return Err(ApiError::Contract(format!(
+            "`$defs.{name}.{key}` 不在条目层允许集内{}——条目层允许集 = {}。出路：成员写进 \
+             `properties`；容器（数组 / map）写在值位（字段值或参数位）。新增键 MUST 先改规格里的集表",
+            key_family_note(key),
+            entry_allowlist()
+        )));
+    }
+    Ok(())
+}
+
+/// **G4 · `oneOf` 与 `anyOf` MUST NOT 并存**（条目层与值位**同一实现**、同一文案）。
+///
+/// 今天两层各有一套静默优先级（条目层 `oneOf.or_else(anyOf)`、值位 `anyOf.or_else(oneOf)`）
+/// ——同一份 schema 在两处含义不同，且落后的那一支整段丢。
+fn verify_union_exclusivity(pointer: &str, object: &Map<String, Value>) -> Result<(), ApiError> {
+    if !(object.contains_key("oneOf") && object.contains_key("anyOf")) {
+        return Ok(());
+    }
+    Err(ApiError::Contract(format!(
+        "`{pointer}` 同时带 `oneOf` 与 `anyOf`——两键 MUST NOT 并存：条目层优先 `oneOf`、值位优先 \
+         `anyOf`（同一份 schema 在两处含义不同），且落后的那一支整段丢（两渲染器只读一支）。\
+         出路：只留一个"
+    )))
+}
+
+/// **G2 · 值位根（R2–R5，枚举式，MUST NOT 纯递归）**。
+///
+/// 为什么不能纯递归：`x-function` 内层是自由形状（`params[]` 的 `name` / `async` / `owner`
+/// 不是 schema），`default` 是标量、`examples` 是任意 JSON 数组——「碰到对象就判」会把这些
+/// 全判成未知键。
+///
+/// ```text
+/// R2 条目成员   $defs.<T>.properties.<f>  ← 带 x-function ⇒ 其 `.x-function` 下的 params[].schema /
+///                                          returns 是根（方法 / 函数指针字段）；否则该值本身是值位 schema
+/// R3 构造入口   $defs.<T>.x-constructor.x-function.params[].schema
+/// R4 静态方法   $defs.<T>.x-static.<名>.x-function.params[].schema / returns
+/// R5 union 分支 条目层 oneOf / anyOf 的每个分支（分支走同一 value_type）
+/// ```
+fn verify_value_positions(
+    name: &str,
+    definition: &Map<String, Value>,
+    protocol: &[String],
+) -> Result<(), ApiError> {
+    if let Some(fields) = definition.get("properties").and_then(Value::as_object) {
+        for (field, property) in fields {
+            let pointer = format!("$defs.{name}.properties.{field}");
+            match property.get(X_FUNCTION).and_then(Value::as_object) {
+                Some(function) => visit_function_value_roots(
+                    &format!("{pointer}.{X_FUNCTION}"),
+                    function,
+                    protocol,
+                )?,
+                None => visit_value(&pointer, property, protocol)?,
+            }
+        }
+    }
+    let constructor = definition
+        .get(X_CONSTRUCTOR)
+        .and_then(Value::as_object)
+        .and_then(|constructor| constructor.get(X_FUNCTION))
+        .and_then(Value::as_object);
+    if let Some(function) = constructor {
+        visit_function_value_roots(
+            &format!("$defs.{name}.{X_CONSTRUCTOR}.{X_FUNCTION}"),
+            function,
+            protocol,
+        )?;
+    }
+    if let Some(statics) = definition.get(X_STATIC).and_then(Value::as_object) {
+        for (member, value) in statics {
+            let function = value.get(X_FUNCTION).and_then(Value::as_object);
+            if let Some(function) = function {
+                visit_function_value_roots(
+                    &format!("$defs.{name}.{X_STATIC}.{member}.{X_FUNCTION}"),
+                    function,
+                    protocol,
+                )?;
+            }
+        }
+    }
+    for key in ["oneOf", "anyOf"] {
+        let Some(branches) = definition.get(key).and_then(Value::as_array) else {
+            continue;
+        };
+        for (index, branch) in branches.iter().enumerate() {
+            visit_value(&format!("$defs.{name}.{key}[{index}]"), branch, protocol)?;
+        }
+    }
+    Ok(())
+}
+
+/// **R1 · 模块 op 的值位**（全文档单趟）：`properties.<k>.x-function.params[].schema` /
+/// `.returns` 是根——`x-function` 内层其余键零判定（自由形状，裁决 C）。
+fn verify_module_value_positions(schema: &Value, protocol: &[String]) -> Result<(), ApiError> {
+    let Some(properties) = properties_of(schema) else {
+        return Ok(());
+    };
+    for (op, property) in properties {
+        let function = property.get(X_FUNCTION).and_then(Value::as_object);
+        if let Some(function) = function {
+            visit_function_value_roots(
+                &format!("properties.{op}.{X_FUNCTION}"),
+                function,
+                protocol,
+            )?;
+        }
+    }
+    Ok(())
+}
+
+/// 签名位的值位根（R1 / R2 方法分流 / R3 / R4 的**唯一**走向）：只读 `params[].schema` 与
+/// `returns`；`params[].name` / `async` / `owner` / `description` **零判定**（`x-function`
+/// 内层自由形状，裁决 C）。
+fn visit_function_value_roots(
+    pointer: &str,
+    function: &Map<String, Value>,
+    protocol: &[String],
+) -> Result<(), ApiError> {
+    if let Some(params) = function.get("params").and_then(Value::as_array) {
+        for (index, param) in params.iter().enumerate() {
+            let Some(schema) = param.get("schema") else {
+                continue;
+            };
+            visit_value(
+                &format!("{pointer}.params[{index}].schema"),
+                schema,
+                protocol,
+            )?;
+        }
+    }
+    if let Some(returns) = function.get("returns") {
+        visit_value(&format!("{pointer}.returns"), returns, protocol)?;
+    }
+    Ok(())
+}
+
+/// **值位 `type` 值域**：字符串形态 MUST ∈ [`VALUE_TYPE_VALUES`]；数组形态要求「每项都是字符串
+/// ∧ 每项 ∈ 值域 ∧ **非 `null` 项恰一个**」（`["null"]` 指向 `"type": "null"`；
+/// `["string","integer"]` 是多类型联合——渲染器会静默丢，故拒）。
+fn verify_value_type(pointer: &str, object: &Map<String, Value>) -> Result<(), ApiError> {
+    let Some(declared) = object.get("type") else {
+        return Ok(());
+    };
+    let invalid = |actual: String, hint: &str| {
+        ApiError::Contract(format!(
+            "`{pointer}.type` 是 {actual}——值位 `type` 值域封闭为 {}，数组形态只接受 `[X]` / \
+             `[X, \"null\"]`（非 `null` 项恰一个）。{hint}",
+            VALUE_TYPE_VALUES.join(" / ")
+        ))
+    };
+    if let Some(kind) = declared.as_str() {
+        if VALUE_TYPE_VALUES.contains(&kind) {
+            return Ok(());
+        }
+        return Err(invalid(
+            format!("`{kind}`"),
+            "出路：`type` 只写值域内的单个值（容器 / 可空都写这一处）",
+        ));
+    }
+    let Some(kinds) = declared.as_array() else {
+        return Err(invalid(
+            format!("{} `{declared}`", kind_of(declared)),
+            "出路：`type` 只写字符串或上述数组形态",
+        ));
+    };
+    let mut non_null = 0usize;
+    for item in kinds {
+        match item.as_str() {
+            Some(kind) if VALUE_TYPE_VALUES.contains(&kind) => {
+                if kind != "null" {
+                    non_null += 1;
+                }
+            }
+            _ => {
+                return Err(invalid(
+                    format!("数组形态 `{declared}`（含非字符串或值域外的项）"),
+                    "出路：数组形态的每项都必须是值域内的字符串",
+                ))
+            }
+        }
+    }
+    match non_null {
+        1 => Ok(()),
+        0 => Err(invalid(
+            format!("`{declared}`（没有非 `null` 项）"),
+            "出路：纯 null 写 `\"type\": \"null\"`，MUST NOT 用只含 `null` 的数组",
+        )),
+        _ => Err(invalid(
+            format!("多类型联合 `{declared}`"),
+            "出路：多类型联合只渲染一支、其余静默丢——拆成两处（数据字段各写自己的 `type`），\
+             可空写 `[X, \"null\"]`",
+        )),
+    }
+}
+
+/// **G2 · 值位封闭的递归主体**（下行口四个，不是三个）。
+///
+/// 内部顺序固定（MUST NOT 调换）：① 值位 `type` 值域 → ② 键集（`enum` 特判：表外键，但规格
+/// 要专属出路）→ ③ `$ref` 兄弟键 ⊆ 注记集 → ④ G4 → ⑤ 四个下行口
+/// （`properties.<f>` / `items` / `additionalProperties` / `oneOf`·`anyOf[i]`）。
+///
+/// 只有对象形态才下降：`additionalProperties: false`（布尔是断言）与 tuple 形态 `items`
+/// （数组）都不是 schema，下降会把标量当 schema 判。
+fn visit_value(pointer: &str, schema: &Value, protocol: &[String]) -> Result<(), ApiError> {
+    let Some(object) = schema.as_object() else {
+        return Ok(());
+    };
+    verify_value_type(pointer, object)?;
+    for key in object.keys() {
+        if is_allowed_value_key(key, protocol) {
+            continue;
+        }
+        if key == "enum" {
+            return Err(ApiError::Contract(format!(
+                "`{pointer}.enum` 是退役写法——值位闭集 MUST 写成 `\"oneOf\": [{{\"const\": \
+                 \"<值>\", \"description\": \"<语义>\"}}, …]`：每个取值一个分支，`const` 承载\
+                 线格式的值、`description` 承载该值的语义；`enum` 数组的逐值语义没有落点"
+            )));
+        }
+        return Err(ApiError::Contract(format!(
+            "`{pointer}.{key}` 不在值位允许集内{}——值位允许集 = {}。出路：成员写进 \
+             `properties`；容器写 `items` / `additionalProperties`；新增键 MUST 先改规格里的集表",
+            key_family_note(key),
+            value_allowlist(protocol)
+        )));
+    }
+    if object.contains_key("$ref") {
+        for key in object.keys() {
+            if key == "$ref" || contract::is_annotation_key(key) {
+                continue;
+            }
+            return Err(ApiError::Contract(format!(
+                "`{pointer}` 的 `$ref` 带兄弟键 `{key}`——值位 `$ref` 的其余键 MUST ⊆ 注记集（{}）：\
+                 渲染器只读 `$ref`，其余键会被静默丢。出路：删掉该键，或去掉 `$ref` 展开成完整\
+                 值位 schema",
+                contract::ANNOTATION_KEYS.join(" / ")
+            )));
+        }
+    }
+    verify_union_exclusivity(pointer, object)?;
+    if let Some(fields) = object.get("properties").and_then(Value::as_object) {
+        for (field, property) in fields {
+            visit_value(&format!("{pointer}.properties.{field}"), property, protocol)?;
+        }
+    }
+    if let Some(items) = object.get("items").filter(|value| value.is_object()) {
+        visit_value(&format!("{pointer}.items"), items, protocol)?;
+    }
+    if let Some(values) = object
+        .get("additionalProperties")
+        .filter(|value| value.is_object())
+    {
+        visit_value(&format!("{pointer}.additionalProperties"), values, protocol)?;
+    }
+    for key in ["oneOf", "anyOf"] {
+        let Some(branches) = object.get(key).and_then(Value::as_array) else {
+            continue;
+        };
+        for (index, branch) in branches.iter().enumerate() {
+            visit_value(&format!("{pointer}.{key}[{index}]"), branch, protocol)?;
+        }
+    }
+    Ok(())
+}
+
+/// `$defs` 五条规则 + 透传条目的形态（G3 / B1）+ `x-class` 的骨架 / 形态 / 落点判据 +
+/// 条目层与值位的键集封闭（E / G1 / G2 / G4）：
 ///
 /// 1. 身份 = 键名（JSON 对象天然键唯一）；
 /// 2. 嵌套 `$defs` MUST 为空——名字提升后原名保留，MUST NOT 构成作用域；
 /// 3. 所有 `$ref` target MUST 是顶层条目（`#/$defs/<名>`）或外部文件形式
-///    （`<相对前缀><叶段>.schema.json#/$defs/<名>`）；
+///    （`<相对前缀><叶段>.schema.json#/$defs/<名>`）；**`$defs` 条目的 `$ref` 只许外部形式**
+///    ——本地别名（`#/$defs/<名>`）判死（[`is_top_level_ref`] 命中即错，B1）；
 /// 4. 同名只定义一次；
 /// 5. **MUST NOT 按结构去重**（本函数不做任何合并动作即满足；相等形状不合并）；
 /// 6. 任意对象位的 `x-common.degraded` 取值 MUST ∈ 封闭四值词表 [`DEGRADED_KINDS`]
@@ -490,7 +987,15 @@ fn locate(file: &str, error: ApiError) -> ApiError {
 ///    不受校验、不进债表（自由注记）；
 /// 7. **封闭词表形态三判**（[`verify_closed_vocabulary`]，排在每条目末尾 ⇒ 既有五条规则与
 ///    `x-class` 骨架规则先命中）：条目顶层 `enum` 拒收 / 条目顶层裸 `const` 拒收 / 条目第一层
-///    `properties` 的键 ∈ 四不可 raw 词拒收。
+///    `properties` 的键 ∈ 四不可 raw 词拒收；
+/// 8. **条目层键集封闭**（[`verify_entry_keys`]，E → G1 → G4；紧随封闭词表三判之后）：
+///    `type` 值域（[`ENTRY_TYPE_VALUES`]）→ 允许集（[`ENTRY_STRUCTURAL_KEYS`] ∪ 注记切片，
+///    `items` / `additionalProperties` 命中「条目层没有落点」专属文案）→ `oneOf` 与 `anyOf`
+///    不并存；
+/// 9. **值位键集封闭**（[`verify_value_positions`]，G2）：R2–R5 枚举式根 → [`visit_value`]
+///    （值位 `type` 值域 → 键集（`enum` 退役）→ `$ref` 兄弟键 → G4 → 四个下行口）；循环之后
+///    另有 R1 模块 op 值位（[`verify_module_value_positions`]）单趟。**MUST NOT 纯递归**：
+///    `x-function` 内层是自由形状、`default` / `examples` 不是 schema。
 ///
 /// `x-class: true` 的类型是类：骨架（`type` / 无 `additionalProperties`）与成员（方法 /
 /// 数据字段）分两处声明。判序固定（判序即错误面）：
@@ -515,6 +1020,10 @@ pub fn verify_defs(schema: &Value) -> Result<(), ApiError> {
             "schema 缺 `$defs` 对象（每个具名类型 MUST 在顶层定义恰一次）".to_owned(),
         ));
     };
+    // 值位允许集的**动态部分**：映射规则表的协议键（`common.json` 的规则名经
+    // `protocol_key` 归一，现网恰 `outcome`）。MUST NOT 手抄规则名——增删规则必须自动跟随，
+    // 否则 `bootstrap` 自己起草的信封会在下一次改表时被自己的闸拒。
+    let protocol = protocol_value_keys();
     for (name, definition) in defs {
         let Some(definition) = definition.as_object() else {
             return Err(ApiError::Contract(format!(
@@ -534,19 +1043,35 @@ pub fn verify_defs(schema: &Value) -> Result<(), ApiError> {
                     "`$defs.{name}.$ref` 必须是字符串"
                 )));
             };
-            if !is_top_level_ref(reference) && !is_external_ref(reference) {
+            // B1 · 本地别名判死（`#/$defs/<名>`）：两渲染器对含 `$ref` 的条目早返回、透传段
+            // 又解不出本地目标 ⇒ 声明合法、产物零字节的幽灵；同文件复用直接在各处写 `$ref`。
+            if is_top_level_ref(reference) {
+                return Err(ApiError::Contract(format!(
+                    "`$defs.{name}.$ref` 指向本文件的 `{reference}`——本地别名无落点（两渲染器对含 \
+                     `$ref` 的条目早返回、透传段又解不出本地目标：声明合法、产物零字节）。出路：\
+                     同文件复用直接在各处写 `$ref`；跨元素透传写 \
+                     `<相对前缀><叶段>.schema.json#/$defs/<名>`"
+                )));
+            }
+            if !is_external_ref(reference) {
                 return Err(ApiError::Contract(format!(
                     "`$defs.{name}.$ref` 指向 `{reference}`——target MUST 是顶层 `$defs` 条目\
                      或外部契约文件，MUST NOT 指向 `properties` / `items` / `allOf/0` 一类无名位置"
                 )));
             }
-            for disallowed in ["type", "properties", "enum", "const", "items", "oneOf"] {
-                if definition.contains_key(disallowed) {
-                    return Err(ApiError::Contract(format!(
-                        "`$defs.{name}` 同时带 `$ref` 与结构关键字 `{disallowed}`——\
-                         透传条目 MUST 是纯 `$ref` alias，携带结构即沦为重复定义"
-                    )));
+            // G3 · 兄弟键 MUST ⊆ 注记集（allowlist，不是六项黑名单）：任何结构关键字与 `$ref`
+            // 并存都令该条目「既是透传又是本地定义」，而产物两侧只读其一 ⇒ 静默丢一半。
+            for key in definition.keys() {
+                if key == "$ref" || contract::is_annotation_key(key) {
+                    continue;
                 }
+                return Err(ApiError::Contract(format!(
+                    "`$defs.{name}` 同时带 `$ref` 与结构关键字 `{key}`——透传条目的兄弟键 MUST ⊆ \
+                     注记集（{}）：注记不携带断言，故与透传并存合法；结构关键字携带即沦为重复\
+                     定义，生成物两侧零字节（渲染器对含 `$ref` 的条目早返回、透传段只认 `$ref`）。\
+                     出路：删掉该键，或去掉 `$ref` 写成完整本地定义",
+                    contract::ANNOTATION_KEYS.join(" / ")
+                )));
             }
         }
         // `x-class: true` 的类型是类：骨架（`type` / 无 `additionalProperties`）与成员
@@ -605,7 +1130,13 @@ pub fn verify_defs(schema: &Value) -> Result<(), ApiError> {
         // 封闭词表形态三判：排在每条目末尾 ⇒ 既有五条 `$defs` 规则与 `x-class` 骨架规则
         // 先命中（外层规则与骨架规则优先，MUST NOT 被新判据遮蔽）
         verify_closed_vocabulary(name, definition)?;
+        // 条目层键集封闭三判（E → G1 → G4），紧随封闭词表三判之后
+        verify_entry_keys(name, definition)?;
+        // 值位键集封闭（G2）：R2–R5 枚举式根 → `visit_value` 递归
+        verify_value_positions(name, definition, &protocol)?;
     }
+    // R1 · 模块 op 的值位（全文档单趟，与 `verify_class_key_positions` 相邻：两者都是全文档面）
+    verify_module_value_positions(schema, &protocol)?;
     // 两个新键的落点（全文档单趟；排在逐条目循环之后 ⇒ 外层规则先命中，`degraded` 词表仍在最后）
     verify_class_key_positions(schema)?;
     // 降级词表（与计数同源的 `degraded_marks` 单点扫描）：取值 MUST ∈ 四值词表，非字符串

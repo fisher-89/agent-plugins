@@ -604,7 +604,8 @@ pub struct ArchiTopologyAsset {
 /// 接口资产：`<叶段>.schema.json` 的键名摘要与一句话判读（**零 content**）。
 ///
 /// 三个数组即定义：`ops` = 带 `x-function` 的 `properties` 键、`types` = `$defs` 本地定义
-/// 键、`reexports` = 纯 `$ref` alias 键。整读接口文件会灌爆上下文，且键名已够定位。
+/// 键、`reexports` = 透传条目键（含 `$ref` 且其余键 ⊆ 注记集）。整读接口文件会灌爆上下文，
+/// 且键名已够定位。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ArchiInterfaceAsset {
@@ -616,9 +617,9 @@ pub struct ArchiInterfaceAsset {
     pub bytes: u64,
     /// 操作键（`properties` 里带 `x-function` 的键）
     pub ops: Vec<String>,
-    /// 本模块自有类型键（`$defs` 里非纯 `$ref` alias 者）
+    /// 本模块自有类型键（`$defs` 里**非透传条目**者）
     pub types: Vec<String>,
-    /// 透传键（`$defs` 里的纯 `$ref` alias 者）
+    /// 透传键（`$defs` 里的**透传条目**者）
     pub reexports: Vec<String>,
     /// 一句话判读（`abstract` 是 Rust 保留字，故字段名带后缀、线格式由 `rename` 出线）
     #[serde(rename = "abstract")]
@@ -738,7 +739,7 @@ fn interface_asset(root: &Path, fqn: &str) -> ArchiInterfaceAsset {
         .into_iter()
         .flatten()
     {
-        if crate::api::check::is_pure_ref_alias(definition) {
+        if crate::api::contract::is_reexport_entry(definition) {
             reexports.push(name.clone());
         } else {
             types.push(name.clone());

@@ -4358,3 +4358,163 @@ fn 静态指引零插值() {
         );
     }
 }
+
+// ---------------------------------------------------------------------------
+// assets.interface 的三数组二分（C5 / AC3）：`$ref` + 注记归 `reexports`
+// ---------------------------------------------------------------------------
+
+/// 正向（AC3）：`$ref` + `description` 的条目 ⇒ `types` 零、`reexports` 含它，`abstract` 报
+/// 透传（本模块无本地定义）。
+#[test]
+fn 接口资产透传条目带注记归reexports() {
+    let temp = asset_dir("assets-reexport-annotated");
+    write_interface(
+        &temp,
+        "App.Auth",
+        r##""Up": {"$ref": "../App/App.Other.schema.json#/$defs/Up", "description": "跨元素透传"}"##,
+        "",
+    );
+    let detail = dto::module_detail(temp.root(), "App.Auth").expect("Ok");
+    let interface = &detail.assets.interface;
+    assert!(
+        interface.types.is_empty(),
+        "注记 + `$ref` MUST NOT 掉进 `types`：{:?}",
+        interface.types
+    );
+    assert_eq!(
+        interface.reexports,
+        vec!["Up".to_owned()],
+        "透传条目归 `reexports`：{:?}",
+        interface.reexports
+    );
+    assert!(
+        interface.abstract_note.contains("含透传"),
+        "判读报透传（本模块无本地定义）：{}",
+        interface.abstract_note
+    );
+}
+
+/// 正常（AC3 五注记逐个）：五注记分别与 `$ref` 并存 ⇒ 仍归 `reexports`（注记不改变分类）。
+#[test]
+fn 接口资产五注记逐个仍归reexports() {
+    for (key, value) in [
+        ("description", "\"透传说明\""),
+        ("$comment", "\"写者注\""),
+        ("title", "\"Up\""),
+        ("examples", "[{\"input\": \"x\"}]"),
+        ("x-common", "{\"note\": \"自由注记\"}"),
+    ] {
+        let temp = asset_dir(&format!("assets-annotation-{}", key.len()));
+        let defs = format!(
+            r##""Up": {{"$ref": "../App/App.Other.schema.json#/$defs/Up", "{key}": {value}}}"##
+        );
+        write_interface(&temp, "App.Auth", &defs, "");
+        let detail = dto::module_detail(temp.root(), "App.Auth").expect("Ok");
+        let interface = &detail.assets.interface;
+        assert!(
+            interface.types.is_empty() && interface.reexports == vec!["Up".to_owned()],
+            "`$ref` + `{key}` ⇒ 仍归 `reexports`：types={:?} reexports={:?}",
+            interface.types,
+            interface.reexports
+        );
+    }
+}
+
+/// 边界（AC3 / D-9 既有口径）：纯 `$ref` 条目与本地定义的分流逐字不变；坏 JSON 不 `Err`
+/// （接口面退「不可解析」，导航面零阻断）。
+#[test]
+fn 接口资产既有语料零回归() {
+    let temp = asset_dir("assets-existing-split");
+    write_interface(
+        &temp,
+        "App.Auth",
+        r##""Local": {"type": "object", "properties": {}}, "Up": {"$ref": "../App/App.Other.schema.json#/$defs/Up"}"##,
+        r##""run": {"x-function": {"params": []}}"##,
+    );
+    let detail = dto::module_detail(temp.root(), "App.Auth").expect("Ok");
+    let interface = &detail.assets.interface;
+    assert_eq!(interface.ops, vec!["run".to_owned()], "op 面逐字不变");
+    assert_eq!(
+        interface.types,
+        vec!["Local".to_owned()],
+        "本地定义归 `types`：{:?}",
+        interface.types
+    );
+    assert_eq!(
+        interface.reexports,
+        vec!["Up".to_owned()],
+        "纯 `$ref` 归 `reexports`：{:?}",
+        interface.reexports
+    );
+
+    let broken = asset_dir("assets-broken-json");
+    write_interface(&broken, "App.Auth", "not-an-object", "");
+    let detail = dto::module_detail(broken.root(), "App.Auth").expect("坏 JSON 不 Err");
+    assert!(
+        detail.assets.interface.present,
+        "文件在盘 ⇒ present 为真（判读只报不可解析）"
+    );
+    assert!(
+        detail.assets.interface.abstract_note.contains("不可解析"),
+        "坏 JSON 退「不可解析」：{}",
+        detail.assets.interface.abstract_note
+    );
+}
+
+/// 边界（AC3 空面与退化）：`$defs` 空 / 缺席 / 条目为标量或数组 ⇒ 三数组面按判据落位、
+/// `abstract` 四形态与字段形状逐字不变（本模块零本地定义 ⇒ 标量 / 数组条目归 `types`）。
+#[test]
+fn 接口资产空面与退化() {
+    let cases: [(&str, &str, &str, &str); 4] = [
+        ("空 defs", "", "", "留白"),
+        ("标量条目", r#""Scalar": "x""#, "", "只有类型"),
+        ("数组条目", r#""List": [1, 2]"#, "", "只有类型"),
+        (
+            "标量加操作",
+            r#""Scalar": "x""#,
+            r##""run": {"x-function": {"params": []}}"##,
+            "既有操作也有类型",
+        ),
+    ];
+    for (label, defs, properties, expected) in cases {
+        let temp = asset_dir(&format!("assets-degenerate-{}", label.len()));
+        write_interface(&temp, "App.Auth", defs, properties);
+        let detail = dto::module_detail(temp.root(), "App.Auth").expect("Ok");
+        let interface = &detail.assets.interface;
+        assert!(
+            interface.abstract_note.contains(expected),
+            "{label} 的判读应含 `{expected}`：{}",
+            interface.abstract_note
+        );
+        assert!(
+            interface.reexports.is_empty(),
+            "{label} 无透传条目：{:?}",
+            interface.reexports
+        );
+    }
+
+    // `$defs` 缺席的接口定义（只有操作）：仍是「只有操作」判读，三数组面零 panic
+    let temp = asset_dir("assets-no-defs");
+    let path = paths::schema_path(temp.root(), "App.Auth").expect("合法 FQN");
+    let relative = path
+        .strip_prefix(temp.root())
+        .expect("相对路径")
+        .to_string_lossy()
+        .replace(std::path::MAIN_SEPARATOR, "/");
+    temp.write(
+        &relative,
+        r#"{"$id": "App.Auth.schema.json", "title": "App.Auth", "properties": {"run": {"x-function": {"params": []}}}}
+"#,
+    );
+    let detail = dto::module_detail(temp.root(), "App.Auth").expect("缺 $defs 不 Err");
+    assert!(
+        detail.assets.interface.types.is_empty() && detail.assets.interface.reexports.is_empty(),
+        "缺 `$defs` ⇒ 两侧皆空：{:?}",
+        detail.assets.interface.types
+    );
+    assert!(
+        detail.assets.interface.abstract_note.contains("只有操作"),
+        "缺 `$defs` 的判读：{}",
+        detail.assets.interface.abstract_note
+    );
+}

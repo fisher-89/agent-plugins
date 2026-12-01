@@ -3670,3 +3670,97 @@ fn render的enum数组渲染支已退役() {
         "`op_witness` 的 owner / 自由函数两臂逐字不变：\n{witness}"
     );
 }
+
+// ---------------------------------------------------------------------------
+// type_block：透传早返回与零组合分支（C6 / AC7 第二半 / AC8）
+// ---------------------------------------------------------------------------
+
+/// 渲染给定 `$defs` 表（整对象直传——`fragment` 接受带外层大括号的对象）。
+fn render_defs(defs: serde_json::Value) -> String {
+    render_types(&serde_json::to_string(&defs).expect("夹具 $defs 可序列化"))
+}
+
+/// 边界（AC7 第二半 + AC8）：`type_block` 内的「含 `$ref` 早返回」仍在函数体内（源码锚，
+/// MUST NOT 删），且直调渲染对 `$ref` 条目零本地定义文本——注记不改变该事实。
+#[test]
+fn type_block的ref早返回仍在() {
+    let source = include_str!("rust.rs");
+    let body = function_body(source, "fn type_block(");
+    assert!(
+        body.contains("contains_key(\"$ref\")"),
+        "早返回的判据仍在 `type_block` 体内：\n{body}"
+    );
+    assert!(
+        body.contains("String::new()"),
+        "早返回零文本（渲染期不兜底）：\n{body}"
+    );
+
+    let reference = "../Core/Agent.schema.json#/$defs/Up";
+    let annotations = [
+        ("", Value::Null),
+        ("description", serde_json::json!("透传说明")),
+        ("$comment", serde_json::json!("写者注")),
+        ("title", serde_json::json!("Up")),
+        ("examples", serde_json::json!([1, 2])),
+        ("x-common", serde_json::json!({"note": "注"})),
+    ];
+    for (key, value) in annotations {
+        let mut entry = serde_json::Map::new();
+        entry.insert("$ref".to_owned(), serde_json::json!(reference));
+        if !key.is_empty() {
+            entry.insert(key.to_owned(), value);
+        }
+        let text = render_defs(serde_json::json!({"Item": Value::Object(entry)}));
+        assert!(
+            !text.contains("struct Item") && !text.contains("Item("),
+            "`$ref` + `{key}` 仍零本地定义文本：\n{text}"
+        );
+    }
+}
+
+/// 边界（AC8 零分支）：组合 / 约束关键字直调渲染 ⇒ 按兜底 object 形态出无字段 struct、
+/// 零报错、零专属分支（`serde(flatten)` / 交叉类型一类零命中）。
+#[test]
+fn type_block组合关键字零分支() {
+    for (label, definition) in [
+        ("allOf", serde_json::json!({"allOf": [{"type": "string"}]})),
+        (
+            "patternProperties",
+            serde_json::json!({"patternProperties": {}}),
+        ),
+        (
+            "if/then",
+            serde_json::json!({"if": {"type": "string"}, "then": {"type": "integer"}}),
+        ),
+        (
+            "unevaluatedProperties",
+            serde_json::json!({"unevaluatedProperties": false}),
+        ),
+    ] {
+        let text = render_defs(serde_json::json!({"Mix": definition}));
+        assert!(
+            text.contains("pub struct Mix"),
+            "{label} ⇒ 兜底 object 形态（无字段 struct，零报错）：\n{text}"
+        );
+        assert!(
+            !text.contains("flatten"),
+            "{label} ⇒ 零专属渲染分支（MUST NOT 在渲染期兜底）：\n{text}"
+        );
+    }
+
+    // 源码自证：六个组合 / 约束关键字在本文件零字面量
+    let source = include_str!("rust.rs");
+    for needle in [
+        "\"allOf\"",
+        "\"patternProperties\"",
+        "\"if\"",
+        "\"then\"",
+        "\"pattern\"",
+        "\"unevaluatedProperties\"",
+    ] {
+        assert!(
+            !source.contains(needle),
+            "rust.rs MUST NOT 含渲染分支字面量 {needle}"
+        );
+    }
+}

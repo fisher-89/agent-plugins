@@ -55,7 +55,7 @@ use crate::drift::report::{
 };
 use crate::dto::{ApiStatus, ArchiElement};
 
-use super::contract::{is_constructor, Contract};
+use super::contract::{is_constructor, is_reexport_entry, Contract};
 use super::extract::{self, ApiSymbol, ApiSymbolKind};
 use super::paths::{self, EntryProblem, EntryState};
 use super::ApiCheckInput;
@@ -256,8 +256,8 @@ fn entry_missing_message(element: &ArchiElement, state: &EntryState) -> String {
 ///
 /// **`$defs` 类型面与 op 面同一条判据、同一次求值**（D44）：两类都**只判存在**（签名
 /// 归一致性第一步），共同排除面两条——**构造器双向排除**（`is_constructor` 既不进声明集也
-/// 不进导出集）、**透传纯 `$ref` alias 排除**（透传条目在本模块无本地定义，其实现由目标
-/// 元素承担；判据即 [`is_pure_ref_alias`]，不另写一份）。签名不在此判。
+/// 不进导出集）、**透传条目排除**（透传条目在本模块无本地定义，其实现由目标元素承担；判据即
+/// [`super::contract::is_reexport_entry`]，不另写一份）。签名不在此判。
 /// `ApiSymbolKind::{Type, Trait, Enum}` 与 `Function` 各归各自的面，MUST NOT 交叉。
 ///
 /// **`occurrences.line` 恒 `0`**（D51）：接口定义文件没有 op 级行号
@@ -351,12 +351,12 @@ fn is_type_symbol(kind: ApiSymbolKind) -> bool {
     )
 }
 
-/// 接口声明的类型名清单（`$defs` 键集，**纯 `$ref` alias 排除**，D44）。
+/// 接口声明的类型名清单（`$defs` 键集，**透传条目排除**，D44）。
 ///
 /// 取数面是**已装载的接口定义**（`input.schemas`）：它的 `$defs` 恰是本模块自有类型与透传
-/// alias 的装配结果——文档无结构、MUST NOT 并读（D17：同一事实的第二个来源必然漂移）。
-/// **排除面与 [`is_pure_ref_alias`] 同一判据**：透传条目在本模块无本地定义、其实现由目标
-/// 元素承担，参与 `apiMissing` 会让每个父子接口恒报缺失。
+/// 条目的装配结果——文档无结构、MUST NOT 并读（D17：同一事实的第二个来源必然漂移）。
+/// **排除面即 [`super::contract::is_reexport_entry`]**（唯一判据）：透传条目在本模块无本地
+/// 定义、其实现由目标元素承担，参与 `apiMissing` 会让每个父子接口恒报缺失。
 ///
 /// **行号取 `0`（位置未知，D51）**：接口定义文件没有条目级行号（`$defs` 是裸 `Map`），
 /// 而 [`ArchiDriftOccurrence::line`] 的既有口径已用 `0` 表达「位置未知」（`drift/mod.rs`
@@ -372,21 +372,9 @@ fn declared_types(schema: Option<&Value>) -> Vec<String> {
         return Vec::new();
     };
     defs.iter()
-        .filter(|(_, definition)| !is_pure_ref_alias(definition))
+        .filter(|(_, definition)| !is_reexport_entry(definition))
         .map(|(name, _)| name.clone())
         .collect()
-}
-
-/// 纯 `$ref` alias 判据（`{"$ref": …}` 且仅此一键）：透传条目与本地定义的唯一分界。
-///
-/// **三处共用本函数、MUST NOT 各写一份**：`apiMissing` 的类型面（[`declared_types`]）、
-/// `dto` 的 `assets.interface` 三数组二分、`Contract::from_schema` 的 `types` / `reexports`
-/// 分流。
-pub(crate) fn is_pure_ref_alias(definition: &Value) -> bool {
-    definition
-        .as_object()
-        .map(|object| object.contains_key("$ref") && object.len() == 1)
-        .unwrap_or(false)
 }
 
 /// 完备性判据 `apiUndeclared`：代码 `external` 导出集 − 接口 `$defs` 键集（档位

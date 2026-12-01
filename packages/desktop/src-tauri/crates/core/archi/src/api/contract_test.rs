@@ -1392,7 +1392,8 @@ fn x_constructor与x_static常量单点() {
 }
 
 /// 异常（近形键）：`$defs` 条目顶层写 `x-construct` / `x-Statics` / `x_constructor` ⇒ 不命中
-/// 新键判据、不新增错误面（当作普通未知键由既有闸处置）。
+/// 新键（`x-constructor` / `x-static`）的落点判据与形态判据，但**仍被条目层封闭允许集拒收**
+/// ——判定是 allowlist 而非黑名单，近形写法的归宿是「未归类的表外键」，不是放行。
 #[test]
 fn 近形键不误判() {
     for key in ["x-construct", "x-Statics", "x_constructor"] {
@@ -1403,13 +1404,17 @@ fn 近形键不误判() {
         assert_eq!(
             class_verify("Plain", definition.clone()),
             Ok(()),
-            "近形键 `{key}` 不被当新键"
+            "近形键 `{key}` 不被当新键（落点闸不误判）"
         );
         let (_, schema) = class_pair("Plain", definition);
-        assert_eq!(
-            crate::api::schema::verify_defs(&schema),
-            Ok(()),
-            "近形键 `{key}` 不新增落点错误面"
+        let message = defs_error(&schema);
+        assert!(
+            message.contains(&format!("$defs.Plain.{key}")),
+            "近形键 `{key}` ⇒ 条目层封闭允许集点名该键：{message}"
+        );
+        assert!(
+            message.contains("未归类"),
+            "近形键 `{key}` 归「未归类」措辞（不是新键族、也不是黑名单放行）：{message}"
         );
     }
 }
@@ -1489,4 +1494,280 @@ fn x_function_position_error四种pointer形态() {
             "{label} ⇒ 数组下标形态在案：{message}"
         );
     }
+}
+
+// ---------------------------------------------------------------------------
+// 注记集切片与透传条目谓词（C1 / AC3 / AC7）：单一真值来源
+// ---------------------------------------------------------------------------
+
+/// 正常（AC3 注记集五项）：`ANNOTATION_KEYS` 五项逐个真——注记不携带断言，故既进两张
+/// 允许集、又能与透传的 `$ref` 并存。
+#[test]
+fn is_annotation_key五项为真() {
+    use super::contract::{is_annotation_key, ANNOTATION_KEYS};
+
+    assert_eq!(
+        ANNOTATION_KEYS.len(),
+        5,
+        "注记集恰五项（多一项即第二份允许集）：{ANNOTATION_KEYS:?}"
+    );
+    for key in ["description", "$comment", "title", "examples", "x-common"] {
+        assert!(is_annotation_key(key), "注记键 `{key}` 应判真");
+    }
+}
+
+/// 边界（AC3 表外键逐项假）：结构键 / 值位专属键 / 空串 / 大小写不同的近形键逐个假
+/// （判据是精确比较，零归一）。
+#[test]
+fn is_annotation_key表外键为假() {
+    use super::contract::is_annotation_key;
+
+    for key in [
+        "type",
+        "properties",
+        "oneOf",
+        "anyOf",
+        "default",
+        "minimum",
+        "x-class",
+        "x-constructor",
+        "x-static",
+        "items",
+        "additionalProperties",
+        "$ref",
+        "",
+        "Description",
+        "description ",
+        "x_common",
+    ] {
+        assert!(!is_annotation_key(key), "表外键 `{key}` 应判假");
+    }
+}
+
+/// 正常（AC3 真臂）：单键外部 `$ref`、`$ref` + 五注记逐个、五注记并存 ⇒ 全 `true`。
+#[test]
+fn is_reexport_entry真臂() {
+    use super::contract::is_reexport_entry;
+
+    let reference = "../Core/Agent.schema.json#/$defs/AgentInput";
+    for definition in [
+        serde_json::json!({"$ref": reference}),
+        serde_json::json!({"$ref": reference, "description": "透传说明"}),
+        serde_json::json!({"$ref": reference, "$comment": "写者注"}),
+        serde_json::json!({"$ref": reference, "title": "AgentInput"}),
+        serde_json::json!({"$ref": reference, "examples": [{"input": "x"}]}),
+        serde_json::json!({"$ref": reference, "x-common": {"note": "自由注记"}}),
+        serde_json::json!({
+            "$ref": reference,
+            "description": "透传说明",
+            "$comment": "写者注",
+            "title": "AgentInput",
+            "examples": [1],
+            "x-common": {"note": "自由注记"}
+        }),
+    ] {
+        assert!(
+            is_reexport_entry(&definition),
+            "含 `$ref` ∧ 其余键 ⊆ 注记集 ⇒ 透传条目：{definition}"
+        );
+    }
+}
+
+/// 边界（AC3 值类型不参与）：`{"$ref": null}` / `{"$ref": 0}` / `{"$ref": true}` ⇒ 仍 `true`
+/// ——本谓词只答「透传还是本地定义」，名字合法性归写闸（D-l）。
+#[test]
+fn is_reexport_entry不看值类型() {
+    use super::contract::is_reexport_entry;
+
+    for definition in [
+        serde_json::json!({"$ref": null}),
+        serde_json::json!({"$ref": 0}),
+        serde_json::json!({"$ref": true}),
+        serde_json::json!({"$ref": ["#/$defs/A"]}),
+    ] {
+        assert!(
+            is_reexport_entry(&definition),
+            "分类不看值类型（`{definition}`）"
+        );
+    }
+}
+
+/// 异常（AC3 结构键假臂）：`$ref` + 任一结构关键字 ⇒ `false`——该形态不构成透传条目，
+/// 且在装载期由 G3 拒（两处判据各自成立、不互相代替）。
+#[test]
+fn is_reexport_entry结构键为假() {
+    use super::contract::is_reexport_entry;
+
+    let reference = "../Core/Agent.schema.json#/$defs/AgentInput";
+    for (key, value) in [
+        ("type", serde_json::json!("object")),
+        ("properties", serde_json::json!({})),
+        ("oneOf", serde_json::json!([{"const": "a"}])),
+        ("default", serde_json::json!({})),
+        ("minimum", serde_json::json!(0)),
+        ("x-class", serde_json::json!(true)),
+        ("items", serde_json::json!({"type": "string"})),
+    ] {
+        let mut definition = serde_json::Map::new();
+        definition.insert("$ref".to_owned(), serde_json::json!(reference));
+        definition.insert(key.to_owned(), value);
+        let definition = Value::Object(definition);
+        assert!(
+            !is_reexport_entry(&definition),
+            "`$ref` + 结构键 `{key}` 不是透传条目：{definition}"
+        );
+    }
+}
+
+/// 边界（AC3 非对象与无 `$ref`）：`""` / `1` / `[]` / `null` / `{}` / 无 `$ref` 的定义 ⇒ `false`
+/// （非对象与 `local_defs` 的「按本地定义放行」口径相容）。
+#[test]
+fn is_reexport_entry非对象与无ref为假() {
+    use super::contract::is_reexport_entry;
+
+    for definition in [
+        serde_json::json!(""),
+        serde_json::json!(1),
+        serde_json::json!([]),
+        Value::Null,
+        serde_json::json!({}),
+        serde_json::json!({"type": "object"}),
+        serde_json::json!({"properties": {}}),
+        serde_json::json!({"description": "只有注记、没有 `$ref`"}),
+    ] {
+        assert!(
+            !is_reexport_entry(&definition),
+            "非对象 / 无 `$ref` 都不是透传条目：{definition}"
+        );
+    }
+}
+
+/// 表驱动（AC3 / C1）：`Contract::from_schema` 的 `types` / `reexports` 二分改读同一谓词——
+/// `$ref` + `description` ⇒ `types` 零且 `reexports` 有它；纯外部 `$ref` ⇒ `reexports`；
+/// 带 `properties` 的定义 ⇒ `types`（既有「纯 alias 二分」三臂逐字保留）。
+#[test]
+fn from_schema按透传条目二分() {
+    let target = "App.Demo.Input";
+    let prefix = super::paths::ref_relative(FQN, target);
+    let leaf = super::paths::leaf_name(target);
+    let reference = format!("{prefix}{leaf}.schema.json#/$defs/AgentInput");
+    let schema = serde_json::json!({
+        "$defs": {
+            "AgentInput": {"$ref": reference},
+            "Annotated": {"$ref": reference, "description": "带注记的透传"},
+            "Widget": {"type": "object", "properties": {}}
+        }
+    });
+
+    let contract = Contract::from_schema(FQN, FILE, &schema);
+    assert_eq!(
+        contract.reexports.get("AgentInput").and_then(Value::as_str),
+        Some(target),
+        "纯外部 `$ref` ⇒ `reexports`（值 = 目标 FQN）"
+    );
+    assert_eq!(
+        contract.reexports.get("Annotated").and_then(Value::as_str),
+        Some(target),
+        "`$ref` + 注记 ⇒ 仍归 `reexports`（注记不改变归类）"
+    );
+    assert!(
+        !contract.types.contains_key("Annotated"),
+        "注记 + `$ref` 的条目 MUST NOT 掉回 `types`：{:?}",
+        contract.types.keys().collect::<Vec<_>>()
+    );
+    assert!(
+        contract.types.contains_key("Widget"),
+        "带 `properties` 的定义归 `types`"
+    );
+    assert_eq!(contract.reexports.len(), 2, "透传恰两条");
+    assert_eq!(contract.types.len(), 1, "自有定义恰一条");
+}
+
+/// 边界（AC3 / C1）：本地 `#/$defs/<名>` 条目 ⇒ 两表皆无（`reexport_target` 的第二道门槛
+/// 逐字不变——本地 `$ref` 不是透传，也不构成自有定义）。
+#[test]
+fn from_schema本地别名不入两表() {
+    let schema = serde_json::json!({
+        "$defs": {
+            "Local": {"$ref": "#/$defs/Widget"},
+            "Widget": {"type": "object", "properties": {}}
+        }
+    });
+    let contract = Contract::from_schema(FQN, FILE, &schema);
+    assert!(
+        !contract.types.contains_key("Local"),
+        "本地别名不是自有定义（`types` 只收非透传条目）"
+    );
+    assert!(
+        !contract.reexports.contains_key("Local"),
+        "本地别名不是透传（第二道门槛：目标反查不出外部 FQN）"
+    );
+    assert!(
+        contract.types.contains_key("Widget"),
+        "同文件的真实定义仍在"
+    );
+}
+
+/// 边界（AC3 退化输入）：`$defs {}` / 缺 `$defs` ⇒ 三表空；条目为标量 / 数组 ⇒ 零 panic 且
+/// 按「非透传条目」落 `types`（分类不看值形态，装载期另有对象闸）。
+#[test]
+fn from_schema退化输入() {
+    for schema in [
+        serde_json::json!({"$defs": {}, "properties": {}}),
+        serde_json::json!({"properties": {}}),
+    ] {
+        let contract = Contract::from_schema(FQN, FILE, &schema);
+        assert!(contract.ops.is_empty(), "零 op：{schema}");
+        assert!(contract.types.is_empty(), "零类型：{schema}");
+        assert!(contract.reexports.is_empty(), "零透传：{schema}");
+    }
+
+    let odd = serde_json::json!({"$defs": {"Scalar": "x", "List": [1, 2]}, "properties": {}});
+    let contract = Contract::from_schema(FQN, FILE, &odd);
+    assert_eq!(
+        contract.types.len(),
+        2,
+        "非对象条目按非透传条目放行（零 panic）"
+    );
+    assert!(contract.reexports.is_empty(), "非对象条目不是透传条目");
+}
+
+/// 正常（AC7 常量单点，源码锚）：`ANNOTATION_KEYS` 定义恰 1 处、`is_annotation_key` 是切片的
+/// 唯一读者、别处不另抄一份注记字面量表。
+#[test]
+fn 注记集常量单点() {
+    let contract = include_str!("contract.rs");
+    assert_eq!(
+        contract.matches("const ANNOTATION_KEYS").count(),
+        1,
+        "注记集切片全仓唯一定义"
+    );
+    assert_eq!(
+        contract.matches("fn is_annotation_key").count(),
+        1,
+        "注记键判据唯一定义"
+    );
+    assert_eq!(
+        contract.matches("ANNOTATION_KEYS.contains").count(),
+        1,
+        "`is_annotation_key` 是切片的唯一读者"
+    );
+
+    for (name, source) in [
+        ("schema.rs", include_str!("schema.rs")),
+        ("check.rs", include_str!("check.rs")),
+        ("../dto.rs", include_str!("../dto.rs")),
+        ("emit/mod.rs", include_str!("emit/mod.rs")),
+        ("mod.rs", include_str!("mod.rs")),
+    ] {
+        assert!(
+            !source.contains("[\"description\", \"$comment\""),
+            "{name} MUST NOT 另抄一份注记字面量表（单点持有）"
+        );
+    }
+    assert_eq!(
+        super::contract::ANNOTATION_KEYS,
+        ["description", "$comment", "title", "examples", "x-common"],
+        "五项内容与声明序逐字不变"
+    );
 }

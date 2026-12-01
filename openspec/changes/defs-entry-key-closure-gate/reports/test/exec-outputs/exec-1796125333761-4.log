@@ -1,0 +1,38 @@
+$ pnpm run server:check && pnpm run bindings:export && pnpm run client:check
+$ cargo fmt --all --manifest-path src-tauri/Cargo.toml && cargo clippy --fix --allow-dirty --workspace --all-targets --manifest-path src-tauri/Cargo.toml
+    Checking agent v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\defs-entry-key-closure-gate\packages\desktop\src-tauri\crates\core\agent)
+    Checking watch v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\defs-entry-key-closure-gate\packages\desktop\src-tauri\crates\infra\watch)
+    Checking specta-zod v0.0.4 (D:\Projects\.worktrees\wps-claude-plugin\defs-entry-key-closure-gate\packages\desktop\src-tauri\crates\tools\specta-zod-patched)
+    Checking checks v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\defs-entry-key-closure-gate\packages\desktop\src-tauri\crates\core\checks)
+    Checking archi v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\defs-entry-key-closure-gate\packages\desktop\src-tauri\crates\core\archi)
+    Checking exec v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\defs-entry-key-closure-gate\packages\desktop\src-tauri\crates\infra\exec)
+    Checking config v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\defs-entry-key-closure-gate\packages\desktop\src-tauri\crates\core\config)
+    Checking foundation v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\defs-entry-key-closure-gate\packages\desktop\src-tauri\crates\core\foundation)
+    Checking notification v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\defs-entry-key-closure-gate\packages\desktop\src-tauri\crates\core\notification)
+    Checking checks-runtime v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\defs-entry-key-closure-gate\packages\desktop\src-tauri\crates\infra\checks)
+    Checking agent-runtime v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\defs-entry-key-closure-gate\packages\desktop\src-tauri\crates\infra\agent)
+    Checking archi-runtime v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\defs-entry-key-closure-gate\packages\desktop\src-tauri\crates\infra\archi)
+    Checking vcs-runtime v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\defs-entry-key-closure-gate\packages\desktop\src-tauri\crates\infra\vcs)
+error[E0308]: mismatched types
+    --> crates\core\archi\src\api\check_test.rs:3647:18
+     |
+3647 |         symbols: &empty,
+     |                  ^^^^^^ expected `&BTreeMap<String, Vec<ApiSymbol>>`, found `&BTreeMap<String, Value>`
+     |
+     = note: expected reference `&std::collections::BTreeMap<_, std::vec::Vec<api::extract::ApiSymbol>>`
+                found reference `&std::collections::BTreeMap<_, serde_json::Value>`
+
+error[E0308]: mismatched types
+    --> crates\core\archi\src\api\check_test.rs:3648:22
+     |
+3648 |         doc_present: &empty,
+     |                      ^^^^^^ expected `&BTreeMap<String, bool>`, found `&BTreeMap<String, Value>`
+     |
+     = note: expected reference `&std::collections::BTreeMap<_, bool>`
+                found reference `&std::collections::BTreeMap<_, serde_json::Value>`
+
+For more information about this error, try `rustc --explain E0308`.
+error: could not compile `archi` (lib test) due to 2 previous errors
+warning: build failed, waiting for other jobs to finish...
+[ELIFECYCLE] Command failed with exit code 101.
+[ELIFECYCLE] Command failed with exit code 101.

@@ -35,7 +35,7 @@ use std::collections::BTreeMap;
 
 use serde_json::{Map, Value};
 
-use super::contract::Contract;
+use super::contract::{is_reexport_entry, Contract};
 use super::paths::{EntryForm, GeneratedKind};
 use super::{reexport_target, ref_name, short_digest, ApiError, ApiMeta};
 
@@ -179,32 +179,33 @@ pub(crate) fn declared_ops(contract: &Contract) -> Vec<&super::contract::Contrac
         .collect()
 }
 
-/// `$defs` 的透传条目（纯 `$ref` alias）与本地定义分流：返回（名字，目标引用）。
+/// `$defs` 的透传条目与本地定义分流：返回（名字，目标引用）。
+///
+/// 分类与 `Contract` / `dto` / `def_shape` 同源（[`is_reexport_entry`] 是唯一判据）；
+/// 本函数只补「取 `$ref` 原文」这一步。
 pub(crate) fn reexport_defs(schema: &Value) -> Vec<(String, String)> {
     let Some(defs) = schema.get("$defs").and_then(Value::as_object) else {
         return Vec::new();
     };
     defs.iter()
+        .filter(|(_, definition)| is_reexport_entry(definition))
         .filter_map(|(name, definition)| {
-            let object = definition.as_object()?;
-            let reference = object.get("$ref")?.as_str()?;
+            let reference = definition.get("$ref")?.as_str()?;
             Some((name.clone(), reference.to_owned()))
         })
         .collect()
 }
 
-/// 本地定义（非纯 `$ref` 条目）的名字清单（`$defs` 声明序，零排序、零合并）。
+/// 本地定义（非透传条目）的名字清单（`$defs` 声明序，零排序、零合并）。
+///
+/// 分类与 `Contract` / `dto` / `def_shape` 同源（[`is_reexport_entry`]）；非对象条目仍按本地
+/// 定义放行（它们由装载期的「值必须是 JSON 对象」拒收，不在本层兜底）。
 pub(crate) fn local_defs(schema: &Value) -> Vec<(String, Value)> {
     let Some(defs) = schema.get("$defs").and_then(Value::as_object) else {
         return Vec::new();
     };
     defs.iter()
-        .filter(|(_, definition)| {
-            definition
-                .as_object()
-                .map(|object| !object.contains_key("$ref"))
-                .unwrap_or(true)
-        })
+        .filter(|(_, definition)| !is_reexport_entry(definition))
         .map(|(name, definition)| (name.clone(), definition.clone()))
         .collect()
 }

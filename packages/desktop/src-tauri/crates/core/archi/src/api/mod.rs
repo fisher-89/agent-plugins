@@ -596,10 +596,14 @@ fn categories_of(schema: Option<&Value>) -> BTreeMap<String, usize> {
 
 /// 单个 `$defs` 条目的形状名（开放字符串集；新增形状只改本函数）。
 ///
-/// 判序固定：纯 `$ref` → `reexport`；`x-class` → `class`；`oneOf` / `anyOf` →
+/// 判序固定：`$ref` 透传条目 → `reexport`；`x-class` → `class`；`oneOf` / `anyOf` →
 /// `enum`（非空且**全 `const` 分支**，即封闭枚举）或 `variant`（其余 union：带负载分支
 /// 或空 union——两者都是「线形态未定义」的 union）；标量（`string` / `integer` /
 /// `number` / `boolean` 且无 `enum`）→ `scalar`；其余（含 `object`）→ `object`。
+///
+/// 透传判据与 `Contract` / `dto` / 两个渲染器分流同源
+/// （[`contract::is_reexport_entry`]）：注记与 `$ref` 并存仍是透传条目，类目仍记
+/// `reexport`（`INDEX.toml` 的 `categories` 键集合与计数口径不变）。
 ///
 /// `enum` 类目**仍保留名字、只改触发点**：`enum` 数组已在装载期被
 /// [`schema::verify_defs`] 拒收，故旧路径自然归零，`categories` 的键集合不变
@@ -609,12 +613,12 @@ fn categories_of(schema: Option<&Value>) -> BTreeMap<String, usize> {
 /// 分类（`entry` / `contract` / …），随债数漂移；本函数是接口形状的静态分布，只随
 /// 接口改动变化。
 fn def_shape(definition: &Value) -> &'static str {
+    if contract::is_reexport_entry(definition) {
+        return "reexport";
+    }
     let Some(object) = definition.as_object() else {
         return "object";
     };
-    if object.contains_key("$ref") {
-        return "reexport";
-    }
     if object.get("x-class").and_then(Value::as_bool) == Some(true) {
         return "class";
     }

@@ -678,7 +678,10 @@ fn type_block(name: &str, definition: &Value, view: &DefsView<'_>) -> (String, b
         return (format!("pub struct {name};\n"), false);
     };
     if object.contains_key("$ref") {
-        // 纯 `$ref` alias 由透传段接管（本文不重复定义）
+        // 透传条目由透传段接管（本文不重复定义）。分类与判据在装载期
+        // （`contract::is_reexport_entry` ⇒ `emit::reexport_defs` / `local_defs`），渲染期
+        // 结构上收不到本地 alias 与「`$ref` + 结构关键字」——本分支保留为直连渲染的稳健性，
+        // MUST NOT 在此长出形态
         return (String::new(), false);
     }
     let shape = shape_of(definition);

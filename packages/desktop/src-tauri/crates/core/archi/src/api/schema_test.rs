@@ -3,6 +3,11 @@
 //! 规则 + 透传纯 `$ref` 校验 + `x-class` 字段合法 / `required` 只列字段、`build_index` 的说明段 / 七字段 /
 //! 字典序 / `[entry.categories]` 形状分布与整段省略。
 //!
+//! 键集封闭四子闸（同落 ⑨、闸数仍九道）也在此：G1 条目层键集 / E 条目层 `type` 值域 /
+//! G2 值位键集与 `type` 值域 / G3 透传条目谓词与本地 alias 判死（B1）/ G4 两层 `oneOf` 与
+//! `anyOf` 不并存，另有判序不遮蔽、值位根枚举（R1–R5 + 四个下行口）、映射键派生自规则表、
+//! 存量 14 份语料零回归与渲染器零字面量自证。
+//!
 //! 零 mock：接口定义文本手写（`json!` / 原始 `&str`），真实 `serde_json` 解析与真实
 //! `paths::ref_relative`；`toml` 反解析真实执行（INDEX 可解析性即被测语义）；`ApiMeta`
 //! 以字面量构造真实值（零替身类型）。写闸与装载期共用同一入口，故本文件的判据面即
@@ -668,8 +673,9 @@ fn verify_defs嵌套defs须提升() {
     );
 }
 
-/// 异常（规则 3，AC-3）：`$ref` 指向 `properties` / `items` / `allOf/0` /
-/// `$defs/A/properties/y` → 全 `Err` 并给原文；`#/$defs/A` 与外部文件形态 → `Ok`。
+/// 异常（规则 3 / B1，AC-3）：`$ref` 指向 `properties` / `items` / `allOf/0` /
+/// `$defs/A/properties/y` → 全 `Err` 并给原文；本地别名 `#/$defs/<名>`（B1）→ `Err` 且
+/// 出路指向「同文件复用直接写 `$ref`」；外部文件形态 → `Ok`。
 #[test]
 fn verify_defs的ref只能指顶层() {
     for reference in [
@@ -687,28 +693,44 @@ fn verify_defs的ref只能指顶层() {
         assert!(error.contains("顶层"), "点明 target 形态：{error}");
     }
 
-    for reference in ["#/$defs/A", "../Core/Agent.schema.json#/$defs/AgentInput"] {
+    // B1：本地别名（`$ref` 指本文件的 `$defs`）是「声明合法、产物零字节」的幽灵 —— 判死
+    for reference in ["#/$defs/A", "#/$defs/Other"] {
         let schema = json!({"$defs": {"A": {"$ref": reference}}});
-        let result = verify_defs(&schema);
+        let error = contract_error(verify_defs(&schema));
         assert!(
-            result.is_ok(),
-            "顶层与外部文件形态合法（{reference}）：{result:?}"
+            error.contains(reference) && error.contains("本地别名"),
+            "本地别名 `{reference}` ⇒ 点名原文与族别：{error}"
+        );
+        assert!(
+            error.contains("各处写 `$ref`") && error.contains(".schema.json#/$defs/"),
+            "出路：同文件复用直接写 `$ref`，跨元素写外部透传：{error}"
+        );
+        assert!(
+            error.contains("产物零字节"),
+            "点明成因（两渲染器早返回 + 透传段解不出本地目标）：{error}"
         );
     }
+
+    let external = json!({"$defs": {"A": {"$ref": "../Core/Agent.schema.json#/$defs/AgentInput"}}});
+    assert_eq!(
+        verify_defs(&external),
+        Ok(()),
+        "外部文件形态合法（唯一允许的 `$defs` 条目 `$ref` 走向）"
+    );
 }
 
-/// 边界（规则 4）：两个 `$ref` 指向同一顶层条目 → `Ok`（多次引用、一次定义）；
+/// 边界（规则 4）：两个透传条目指向同一外部目标 → `Ok`（多次引用、一次定义）；
 /// `A` 与 `a` 两键 → `Ok`（键名精确比较，不做归一）。
 #[test]
 fn verify_defs同类型只定义一次() {
     let multi_reference = json!({"$defs": {
         "A": {"type": "object"},
-        "B": {"$ref": "#/$defs/A"},
-        "C": {"$ref": "#/$defs/A"}
+        "B": {"$ref": "../Core/Agent.schema.json#/$defs/AgentInput"},
+        "C": {"$ref": "../Core/Agent.schema.json#/$defs/AgentInput"}
     }});
     assert!(
         verify_defs(&multi_reference).is_ok(),
-        "多引用一次定义是正确形态"
+        "多引用一次定义是正确形态（本地别名已由 B1 判死，多引用只能经外部透传表达）"
     );
 
     let cased = json!({"$defs": {
@@ -764,8 +786,8 @@ fn verify_defs透传条目不得带结构关键字() {
 }
 
 /// 边界：`$defs` 缺席 → `Err`（本实现把缺 `$defs` 视为契约错误——每个具名类型 MUST
-/// 在顶层定义恰一次）；`$defs = {}` → `Ok`；标准关键字（`anyOf` / `minLength` /
-/// `pattern`）→ `Ok`。
+/// 在顶层定义恰一次）；`$defs = {}` → `Ok`；`anyOf`（构图族里唯一进允许集的键）→ `Ok`；
+/// 同族的约束关键字（`minLength` / `pattern`）在条目层 → `Err`（G1 约束族）。
 #[test]
 fn verify_defs空与边缘形态() {
     let no_defs = json!({"properties": {}});
@@ -774,15 +796,26 @@ fn verify_defs空与边缘形态() {
 
     assert!(verify_defs(&json!({"$defs": {}})).is_ok(), "空 $defs 合法");
 
-    let standard = json!({"$defs": {"A": {
-        "anyOf": [{"type": "string"}, {"type": "integer"}],
-        "minLength": 1,
-        "pattern": "^[a-z]+$"
+    let union = json!({"$defs": {"A": {
+        "anyOf": [{"type": "string"}, {"type": "integer"}]
     }}});
     assert!(
-        verify_defs(&standard).is_ok(),
-        "原生 JSON Schema 关键字全可表达"
+        verify_defs(&union).is_ok(),
+        "`anyOf` 在条目层允许集内（值位根 R5 逐分支判定）：{union}"
     );
+
+    for (key, value) in [("minLength", json!(1)), ("pattern", json!("^[a-z]+$"))] {
+        let standard = json!({"$defs": {"A": {"type": "string", key: value}}});
+        let error = contract_error(verify_defs(&standard));
+        assert!(
+            error.contains("$defs.A.") && error.contains(key),
+            "`{key}` 在条目层 ⇒ 点名 `$defs.A.{key}`：{error}"
+        );
+        assert!(
+            error.contains("约束族"),
+            "`{key}` 归约束族（断言了约束、本协议零支持）：{error}"
+        );
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1732,14 +1765,15 @@ fn verify_defs非字符串取值报错() {
     }
 }
 
-/// 异常（表驱动）：深层非法值（`items` / `params[].schema` 内）→ `Err` 并点名该
+/// 异常（表驱动）：深层非法值（值位 `items` / `params[].schema` 内）→ `Err` 并点名该
 /// pointer（校验面与计数面同源）。
 #[test]
 fn verify_defs深层非法值() {
     let cases = [
         (
-            json!({"$defs": {"W": {"type": "array", "items": {"x-common": {"degraded": "typo"}}}}}),
-            "$.$defs.W.items.x-common.degraded",
+            // 条目层 `type: "array"` 已被 E 判死，故容器形态写成字段值（值位）
+            json!({"$defs": {"W": {"properties": {"list": {"type": "array", "items": {"x-common": {"degraded": "typo"}}}}}}}),
+            "$.$defs.W.properties.list.items.x-common.degraded",
         ),
         (
             json!({"$defs": {"W": {"type": "object", "properties": {"send": {"x-function": {
@@ -2034,26 +2068,42 @@ fn verify_defs的additional_properties四形态互斥() {
     }
 }
 
-/// 边界（AC-8 反向断言：只治一侧）：无 `x-class` 的 `additionalProperties` 字典 ⇒ `Ok`；
-/// 同形态再带 `properties` ⇒ 仍 `Ok`（本期不改它的静默）。
+/// 边界（两族文案分工，AC4）：`x-class` + `additionalProperties` ⇒「与类语义互斥」（③ 先命中）；
+/// 非类条目 + 同键 ⇒「条目层没有落点」（⑦ 专属文案，MUST NOT 落通用未知键族）；两串
+/// 不相等且同指「容器写值位」这一条出路。
 #[test]
-fn verify_defs良性对照只治x_class一侧() {
-    let dictionary =
-        defs_value(r#"{"Dict": {"type": "object", "additionalProperties": {"type": "string"}}}"#);
-    assert_eq!(
-        verify_defs(&dictionary),
-        Ok(()),
-        "无 x-class 的字典仍被写闸放行"
+fn verify_defs两族文案分工() {
+    let class_side = contract_error(verify_defs(&class_gate(
+        r#""additionalProperties": {"type": "string"}"#,
+    )));
+    assert!(
+        class_side.contains("与「类」语义互斥"),
+        "类条目 ⇒ 骨架判据的互斥族：{class_side}"
+    );
+    assert!(
+        class_side.contains("additionalProperties"),
+        "点名该键：{class_side}"
     );
 
-    let with_fields = defs_value(
-        r#"{"Dict": {"type": "object", "additionalProperties": {"type": "boolean"}, "properties": {"size": {"type": "integer"}}}}"#,
+    let plain_side = contract_error(verify_defs(&defs_value(
+        r#"{"Dict": {"type": "object", "additionalProperties": {"type": "string"}}}"#,
+    )));
+    assert!(
+        plain_side.contains("在条目层没有落点"),
+        "非类条目 ⇒ 值位族错位的专属文案：{plain_side}"
     );
-    assert_eq!(
-        verify_defs(&with_fields),
-        Ok(()),
-        "带 properties 的字典仍放行"
+    assert!(
+        !plain_side.contains("构图族") && !plain_side.contains("约束族"),
+        "专属文案 MUST NOT 落两族措辞（也不是通用未知键族）：{plain_side}"
     );
+
+    assert_ne!(class_side, plain_side, "两族文案 MUST NOT 合并（逐条可辨）");
+    for message in [&class_side, &plain_side] {
+        assert!(
+            message.contains("容器") && message.contains("值位"),
+            "两族同指出路「容器写值位」：{message}"
+        );
+    }
 }
 
 /// 边界（判序固定，判序即错误面）：`additionalProperties` + `required` 列方法并存
@@ -2297,9 +2347,12 @@ fn verify_class_key_positions合法位() {
     }
 }
 
-/// 异常（AC-4 落点）：非类条目四形态——纯 `object` / 封闭枚举（`oneOf` 全 `const`）/ 标量 /
-/// 纯 `$ref` alias 上写 `x-constructor` ⇒ 各 `Err` 点名 `$defs.<T>.x-constructor` 与出路；
-/// `x-static` 写进封闭枚举 / 纯 alias 两臂同断言。
+/// 异常（AC-4 落点）：非类条目三形态——纯 `object` / 封闭枚举（`oneOf` 全 `const`）/ 标量
+/// 上写 `x-constructor` ⇒ 各 `Err` 点名 `$defs.<T>.x-constructor` 与出路；`x-static` 写进封闭
+/// 枚举同断言。
+///
+/// 第四形态（透传条目）在本变更后**结构上收不到落点闸**：`$ref` + 结构关键字先被 G3 拒、
+/// 本地别名先被 B1 拒（见下两臂）——判据面换了归因，事实（不许携带）不变。
 #[test]
 fn verify_class_key_positions非类条目四形态() {
     let constructor = r#""x-constructor": {"x-function": {}}"#;
@@ -2319,12 +2372,6 @@ fn verify_class_key_positions非类条目四形态() {
             "标量",
             format!(r#"{{"Plain": {{"type": "string", {constructor}}}}}"#),
         ),
-        (
-            "纯 $ref alias",
-            format!(
-                r##"{{"Other": {{"type": "object"}}, "Plain": {{"$ref": "#/$defs/Other", {constructor}}}}}"##
-            ),
-        ),
     ];
     for (label, defs) in cases {
         let message = contract_error(verify_defs(&defs_value(&defs)));
@@ -2338,24 +2385,29 @@ fn verify_class_key_positions非类条目四形态() {
         );
     }
 
-    for (label, defs) in [
-        (
-            "封闭枚举",
-            format!(r#"{{"Plain": {{"oneOf": [{{"const": "a"}}], {statics}}}}}"#),
-        ),
-        (
-            "纯 $ref alias",
-            format!(
-                r##"{{"Other": {{"type": "object"}}, "Plain": {{"$ref": "#/$defs/Other", {statics}}}}}"##
-            ),
-        ),
-    ] {
-        let message = contract_error(verify_defs(&defs_value(&defs)));
-        assert!(
-            message.contains("$defs.Plain.x-static"),
-            "{label} 的 x-static ⇒ 点名键位：{message}"
-        );
-    }
+    let enum_statics = format!(r#"{{"Plain": {{"oneOf": [{{"const": "a"}}], {statics}}}}}"#);
+    let message = contract_error(verify_defs(&defs_value(&enum_statics)));
+    assert!(
+        message.contains("$defs.Plain.x-static"),
+        "封闭枚举的 x-static ⇒ 点名键位：{message}"
+    );
+
+    // 透传条目形态：先被 B1 / G3 命中（落点闸不再首命中，但「不许携带」的事实不变）
+    let local_alias = format!(r##"{{"Plain": {{"$ref": "#/$defs/Other", {constructor}}}}}"##);
+    let message = contract_error(verify_defs(&defs_value(&local_alias)));
+    assert!(
+        message.contains("本地别名"),
+        "本地别名 + 新键 ⇒ B1 先命中：{message}"
+    );
+
+    let external_alias = format!(
+        r#"{{"Plain": {{"$ref": "../Core/Other.schema.json#/$defs/Other", {constructor}}}}}"#
+    );
+    let message = contract_error(verify_defs(&defs_value(&external_alias)));
+    assert!(
+        message.contains("结构关键字") && message.contains("$defs.Plain"),
+        "外部透传 + 新键 ⇒ G3 先命中（透传条目 MUST NOT 带结构关键字）：{message}"
+    );
 }
 
 /// 异常（AC-4 深层与模块位）：`properties.<k>.x-function` 内写新键 / `$defs` 条目内更深层
@@ -2389,6 +2441,15 @@ fn verify_class_key_positions深层与模块位() {
     assert!(
         message.contains("items.x-static") && message.contains("params[0]"),
         "items 内 ⇒ 点名 pointer（含数组段）：{message}"
+    );
+    // 归因改判：`items` 内的结构键由 G2（值位键集）先命中，落点闸不再是首命中者
+    assert!(
+        message.contains("不在值位允许集内"),
+        "`items` 内的 `x-static` 归 G2（值位键集）：{message}"
+    );
+    assert!(
+        !message.contains("落点非法"),
+        "落点闸不抢先（值位封闭先判）：{message}"
     );
 
     let nested = class_gate(
@@ -2843,8 +2904,9 @@ fn verify_defs的四词只在第一层生效() {
 /// 之后，零改判）。
 #[test]
 fn verify_defs的新三判排在既有规则之后() {
+    // 透传条目的 `$ref` 只能是外部形态（本地别名由 B1 判死），故本臂换成外部 `$ref`
     let tied_ref = json!({"$defs": {"Plain": {
-        "$ref": "#/$defs/Other",
+        "$ref": "../Core/Other.schema.json#/$defs/Other",
         "enum": ["a"]
     }}});
     let ref_error = contract_error(verify_defs(&tied_ref));
@@ -2898,4 +2960,919 @@ fn validate_schema与verify_defs同源() {
             "写闸与装载期同源（同一实现报同一 pointer `{pointer}`）：{message}"
         );
     }
+}
+
+// ---------------------------------------------------------------------------
+// 键集封闭四子闸（G1 条目层键集 / E 条目层 `type` 值域 / G2 值位键集与 `type` 值域 /
+// G3 透传条目谓词与本地 alias 判死 / G4 两层并存）——同落 ⑨，闸数仍九道
+// ---------------------------------------------------------------------------
+
+/// 正向（AC1）：条目层允许集内的键组合成一个条目 ⇒ `Ok`。
+///
+/// 覆盖面：结构键 14（`type` / `properties` / `required` / `oneOf` / `default` / 三个数值界 /
+/// `x-class` / `x-constructor` / `x-static`）+ 注记 5 全量。`default` / `examples` 是任意
+/// JSON（不是 schema），故 `{"count": 0}` 一类嵌套对象**不被**当值位扫。
+#[test]
+fn verify_defs条目层允许集组合正例() {
+    let full = json!({"$defs": {"T": {
+        "type": "object",
+        "description": "类型说明",
+        "$comment": "写者注",
+        "title": "T",
+        "examples": [{"count": 0}, "样本"],
+        "x-common": {"note": "自由注记"},
+        "properties": {"count": {"type": "integer"}},
+        "required": ["count"],
+        "oneOf": [{"const": "a"}],
+        "default": {"count": 0},
+        "minimum": 0,
+        "maximum": 10,
+        "exclusiveMinimum": -1,
+        "exclusiveMaximum": 11,
+        "x-class": true,
+        "x-constructor": {"x-function": {"params": []}},
+        "x-static": {"open": {"x-function": {"params": [], "returns": {}}}}
+    }}});
+    assert_eq!(
+        verify_defs(&full),
+        Ok(()),
+        "条目层允许集 = 结构键 14 ∪ 注记切片 5 ⇒ 全量组合应 Ok（`default` / `examples` 不下降）：{full}"
+    );
+}
+
+/// 异常（AC1，构图族逐键）：16 个构图族关键字写进条目层 ⇒ 逐键 `Err`，文案点名
+/// `$defs.<T>.<key>` + 构图族别 + 条目层允许集 + 一条出路。
+#[test]
+fn verify_defs构图族逐键报错() {
+    let cases: [(&str, Value); 16] = [
+        ("allOf", json!([])),
+        ("not", json!({})),
+        ("if", json!({})),
+        ("then", json!({})),
+        ("else", json!({})),
+        ("dependentSchemas", json!({})),
+        ("dependentRequired", json!({})),
+        ("dependencies", json!({})),
+        ("patternProperties", json!({})),
+        ("propertyNames", json!({})),
+        ("unevaluatedProperties", json!(false)),
+        ("unevaluatedItems", json!(false)),
+        ("prefixItems", json!([])),
+        ("contains", json!({})),
+        ("minContains", json!(1)),
+        ("maxContains", json!(2)),
+    ];
+    for (key, value) in cases {
+        let mut definition = Map::new();
+        definition.insert("type".to_owned(), json!("object"));
+        definition.insert(key.to_owned(), value);
+        let schema = json!({"$defs": {"T": Value::Object(definition)}});
+        let error = contract_error(verify_defs(&schema));
+        assert!(
+            error.contains(&format!("$defs.T.{key}")),
+            "`{key}` ⇒ 点名键位：{error}"
+        );
+        assert!(
+            error.contains("构图族") && error.contains("断言了组合"),
+            "`{key}` ⇒ 构图族别与成因：{error}"
+        );
+        assert!(
+            error.contains("条目层允许集 = "),
+            "`{key}` ⇒ 并列允许集：{error}"
+        );
+        assert!(
+            error.contains("写在值位") && error.contains("`properties`"),
+            "`{key}` ⇒ 一条可执行出路：{error}"
+        );
+    }
+}
+
+/// 异常（AC1，约束族逐键）：10 个约束族关键字写进条目层 ⇒ 逐键 `Err`，文案点名约束族别
+/// （与构图族文案**不相等**）。
+#[test]
+fn verify_defs约束族逐键报错() {
+    let cases: [(&str, Value); 10] = [
+        ("pattern", json!("^[a-z]+$")),
+        ("format", json!("date-time")),
+        ("minLength", json!(1)),
+        ("maxLength", json!(9)),
+        ("minItems", json!(1)),
+        ("maxItems", json!(9)),
+        ("uniqueItems", json!(true)),
+        ("multipleOf", json!(2)),
+        ("minProperties", json!(1)),
+        ("maxProperties", json!(9)),
+    ];
+    let mut messages: Vec<String> = Vec::new();
+    for (key, value) in cases {
+        let mut definition = Map::new();
+        definition.insert("type".to_owned(), json!("string"));
+        definition.insert(key.to_owned(), value);
+        let schema = json!({"$defs": {"T": Value::Object(definition)}});
+        let error = contract_error(verify_defs(&schema));
+        assert!(
+            error.contains(&format!("$defs.T.{key}")) && error.contains("约束族"),
+            "`{key}` ⇒ 点名键位与约束族别：{error}"
+        );
+        assert!(error.contains("断言了约束"), "`{key}` ⇒ 族别成因：{error}");
+        assert!(
+            !error.contains("构图族"),
+            "`{key}` ⇒ MUST NOT 落构图族措辞：{error}"
+        );
+        messages.push(error);
+    }
+
+    let composition = contract_error(verify_defs(&json!({"$defs": {"T": {"allOf": []}}})));
+    for message in &messages {
+        assert_ne!(message, &composition, "两族文案 MUST 互不相等（族别可辨）");
+    }
+}
+
+/// 边界（AC1 值位族错位）：条目层的 `items` / `additionalProperties` 走**专属文案**
+/// （「条目层没有落点」），MUST NOT 落通用未知键的两族 / 未归类措辞——三种值形态同判。
+#[test]
+fn verify_defs条目层值位族错位() {
+    let cases: [(&str, Value); 5] = [
+        ("items", json!({"type": "string"})),
+        ("items", json!([{"type": "string"}])),
+        ("items", json!(false)),
+        ("additionalProperties", json!({"type": "string"})),
+        ("additionalProperties", json!(false)),
+    ];
+    for (key, value) in cases {
+        let mut definition = Map::new();
+        definition.insert("type".to_owned(), json!("object"));
+        definition.insert(key.to_owned(), value.clone());
+        let schema = json!({"$defs": {"T": Value::Object(definition)}});
+        let error = contract_error(verify_defs(&schema));
+        assert!(
+            error.contains(&format!("$defs.T.{key}")) && error.contains("在条目层没有落点"),
+            "`{key}` = {value} ⇒ 专属文案：{error}"
+        );
+        for family in ["构图族", "约束族", "未归类"] {
+            assert!(
+                !error.contains(family),
+                "`{key}` = {value} ⇒ MUST NOT 落通用未知键族 `{family}`：{error}"
+            );
+        }
+        assert!(
+            error.contains("容器") && error.contains("值位"),
+            "`{key}` = {value} ⇒ 出路是「容器写进值位」：{error}"
+        );
+    }
+}
+
+/// 边界（AC1 未归类）：不在两族清单内的表外键照样 `Err`（判定是 allowlist，不是黑名单），
+/// 文案走「未归类」措辞。
+#[test]
+fn verify_defs未归类表外键仍报错() {
+    for key in ["result", "$anchor", "x-owner"] {
+        let mut definition = Map::new();
+        definition.insert("type".to_owned(), json!("object"));
+        definition.insert(key.to_owned(), json!({}));
+        let schema = json!({"$defs": {"T": Value::Object(definition)}});
+        let error = contract_error(verify_defs(&schema));
+        assert!(
+            error.contains(&format!("$defs.T.{key}")),
+            "`{key}` ⇒ 点名键位：{error}"
+        );
+        assert!(
+            error.contains("未归类"),
+            "`{key}` ⇒ 未归类措辞（allowlist 而非黑名单）：{error}"
+        );
+    }
+}
+
+/// 边界（AC1 值形态）：同一表外键的值取 `null` / `false` / `""` / 千字符超长串 / 嵌套对象 /
+/// 数组 ⇒ 逐形态 `Err` 且零 panic（判据只看**键**，与值形态无关）。
+#[test]
+fn verify_defs表外键只看键在场() {
+    let long = "x".repeat(1200);
+    let cases = [
+        Value::Null,
+        json!(false),
+        json!(""),
+        json!(long),
+        json!({"nested": {"deep": [1, 2, 3]}}),
+        json!([{ "type": "string" }]),
+    ];
+    for value in cases {
+        let mut definition = Map::new();
+        definition.insert("type".to_owned(), json!("object"));
+        definition.insert("result".to_owned(), value.clone());
+        let schema = json!({"$defs": {"T": Value::Object(definition)}});
+        let error = contract_error(verify_defs(&schema));
+        assert!(
+            error.contains("$defs.T.result"),
+            "值形态 {value} ⇒ 仍点名该键（判据只看键）：{error}"
+        );
+    }
+}
+
+/// 正向（AC1 / E）：`{object, string, integer, number, boolean}` 逐值 + `type` 缺省 ⇒ `Ok`。
+#[test]
+fn verify_defs条目层type值域正例() {
+    for kind in ["object", "string", "integer", "number", "boolean"] {
+        let schema = json!({"$defs": {"T": {"type": kind}}});
+        assert_eq!(
+            verify_defs(&schema),
+            Ok(()),
+            "条目层 `type` 值域内的 `{kind}` 应 Ok"
+        );
+    }
+    assert_eq!(
+        verify_defs(&json!({"$defs": {"T": {"properties": {}}}})),
+        Ok(()),
+        "`type` 缺省同样合法（值域含缺省）"
+    );
+}
+
+/// 异常（AC1 / E）：`array` / `null` / 数组形态 / 空串 / 千字符超长串 ⇒ 逐值 `Err`，文案点名
+/// `$defs.<T>.type`、并列五值值域并指向「容器与可空写进值位」。
+#[test]
+fn verify_defs条目层type值域反例() {
+    let long = "z".repeat(1200);
+    let cases = [
+        json!("array"),
+        json!("null"),
+        json!(["object", "null"]),
+        json!(["string"]),
+        json!(""),
+        json!(long),
+    ];
+    for value in cases {
+        let schema = json!({"$defs": {"T": {"type": value.clone()}}});
+        let error = contract_error(verify_defs(&schema));
+        assert!(
+            error.contains("$defs.T.type"),
+            "`type` = {value} ⇒ 点名键位：{error}"
+        );
+        assert!(
+            error.contains("object / string / integer / number / boolean"),
+            "`type` = {value} ⇒ 并列值域五值：{error}"
+        );
+        assert!(
+            error.contains("可空写进值位") && error.contains("容器写进字段值"),
+            "`type` = {value} ⇒ 出路（容器 / 可空写值位）：{error}"
+        );
+    }
+}
+
+/// 边界（AC1 判序 E → G1）：同一条目同时带 `type: "array"` 与 `items`、或 `type: "null"` 与
+/// `allOf` ⇒ 文案归 E（值域先于键集）。
+#[test]
+fn verify_defs条目层判序先判type值域() {
+    let with_items = json!({"$defs": {"T": {"type": "array", "items": {"type": "string"}}}});
+    let error = contract_error(verify_defs(&with_items));
+    assert!(
+        error.contains("$defs.T.type"),
+        "`type` 值域先于键集（报 type 而非 items）：{error}"
+    );
+    assert!(
+        !error.contains("在条目层没有落点"),
+        "items 的错位文案不抢先：{error}"
+    );
+
+    let with_all_of = json!({"$defs": {"T": {"type": "null", "allOf": []}}});
+    let error = contract_error(verify_defs(&with_all_of));
+    assert!(
+        error.contains("$defs.T.type"),
+        "`type` 值域先于构图族归因：{error}"
+    );
+    assert!(!error.contains("构图族"), "构图族文案不抢先：{error}");
+}
+
+/// 异常（AC2 · G2 值位五个根）：R1（模块 op 的 `params[].schema` / `returns`）/ R2（数据字段与
+/// 函数指针字段的 `returns`）/ R3（构造入口 `params[].schema`）/ R4（静态方法 `returns`）/
+/// R5（`oneOf[1]`）与三层嵌套 `properties.a.properties.b` ⇒ 八次 `Err`，pointer 逐处点名。
+#[test]
+fn verify_defs值位五个根逐处点名() {
+    let cases: [(&str, Value, &str); 8] = [
+        (
+            "R1 op returns",
+            json!({"$defs": {}, "properties": {"run": {"x-function": {
+                "params": [], "returns": {"allOf": []}}}}}),
+            "properties.run.x-function.returns.allOf",
+        ),
+        (
+            "R1 op param",
+            json!({"$defs": {}, "properties": {"run": {"x-function": {
+                "params": [{"name": "x", "schema": {"pattern": "^a$"}}],
+                "returns": {"type": "string"}}}}}),
+            "properties.run.x-function.params[0].schema.pattern",
+        ),
+        (
+            "R2 数据字段",
+            json!({"$defs": {"T": {"type": "object", "properties": {"count": {"allOf": []}}}}}),
+            "$defs.T.properties.count.allOf",
+        ),
+        (
+            "R2 函数指针字段 returns",
+            json!({"$defs": {"T": {"type": "object", "properties": {"cb": {"x-function": {
+                "params": [], "returns": {"allOf": []}}}}}}}),
+            "$defs.T.properties.cb.x-function.returns.allOf",
+        ),
+        (
+            "R3 构造入口 params[].schema",
+            json!({"$defs": {"T": {"type": "object", "x-class": true, "x-constructor": {
+                "x-function": {"params": [{"name": "p", "schema": {"pattern": "^a$"}}]}}}}}),
+            "$defs.T.x-constructor.x-function.params[0].schema.pattern",
+        ),
+        (
+            "R4 静态方法 returns",
+            json!({"$defs": {"T": {"type": "object", "x-class": true, "x-static": {"open": {
+                "x-function": {"params": [], "returns": {"allOf": []}}}}}}}),
+            "$defs.T.x-static.open.x-function.returns.allOf",
+        ),
+        (
+            "R5 union 分支",
+            json!({"$defs": {"T": {"oneOf": [{"type": "string"}, {"allOf": []}]}}}),
+            "$defs.T.oneOf[1].allOf",
+        ),
+        (
+            "三层嵌套",
+            json!({"$defs": {"T": {"properties": {"a": {
+                "type": "object",
+                "properties": {"b": {"additionalProperties": {"pattern": "^a$"}}}
+            }}}}}),
+            "$defs.T.properties.a.properties.b.additionalProperties.pattern",
+        ),
+    ];
+    for (label, schema, pointer) in cases {
+        let error = contract_error(verify_defs(&schema));
+        assert!(
+            error.contains(pointer),
+            "{label} ⇒ pointer 应是 `{pointer}`：{error}"
+        );
+    }
+}
+
+/// 异常（AC2 · G2 四个下行口）：值位 `properties.<f>` / `items` / `additionalProperties` /
+/// `anyOf[0]` 各一反例 ⇒ `Err`，pointer 分别含 `.properties.` / `.items` /
+/// `.additionalProperties` / `.anyOf[0]`。
+#[test]
+fn verify_defs值位四个下行口() {
+    let cases: [(&str, Value, &str); 4] = [
+        (
+            "properties",
+            json!({"type": "object", "properties": {"inner": {"pattern": "^a$"}}}),
+            "$defs.T.properties.f.properties.inner.pattern",
+        ),
+        (
+            "items",
+            json!({"type": "array", "items": {"allOf": []}}),
+            "$defs.T.properties.f.items.allOf",
+        ),
+        (
+            "additionalProperties",
+            json!({"type": "object", "additionalProperties": {"pattern": "^a$"}}),
+            "$defs.T.properties.f.additionalProperties.pattern",
+        ),
+        (
+            "anyOf[0]",
+            json!({"anyOf": [{"allOf": []}, {"type": "string"}]}),
+            "$defs.T.properties.f.anyOf[0].allOf",
+        ),
+    ];
+    for (label, value, pointer) in cases {
+        let schema = json!({"$defs": {"T": {"properties": {"f": value}}}});
+        let error = contract_error(verify_defs(&schema));
+        assert!(
+            error.contains(pointer),
+            "{label} 下行口 ⇒ pointer 应是 `{pointer}`：{error}"
+        );
+    }
+}
+
+/// 正向（AC2 · 裁决 C 防误伤）：`x-function` 内层是自由形状——`params[].name` / `async` /
+/// `owner` / `description` 与 `default` / `examples` 的任意 JSON **不被**判未知键
+/// （枚举式根 R1–R5，非纯递归）。
+#[test]
+fn verify_defs签名内层零误伤() {
+    let signature = json!({
+        "description": "跑",
+        "async": false,
+        "owner": "T",
+        "deprecated": true,
+        "params": [{
+            "name": "xs",
+            "async": false,
+            "owner": "T",
+            "description": "入参",
+            "schema": {"type": "string", "default": {"any": [1, 2]}, "examples": [{"weird": 1}]}
+        }],
+        "returns": {"type": "string"}
+    });
+
+    let entry_side = json!({"$defs": {"T": {"type": "object", "properties": {
+        "run": {"x-function": signature.clone()}
+    }}}});
+    assert_eq!(
+        verify_defs(&entry_side),
+        Ok(()),
+        "条目层 `x-function` 内层零判定（自由形状）"
+    );
+
+    let module_side = json!({"$defs": {}, "properties": {"run": {"x-function": signature}}});
+    assert_eq!(
+        verify_defs(&module_side),
+        Ok(()),
+        "模块 op 的 `x-function` 内层零判定（R1 只读 params[].schema 与 returns）"
+    );
+}
+
+/// 异常（AC2 值位 `enum`）：值位 `{"enum": [...]}` ⇒ `Err`，出路指 `oneOf` + `const`；
+/// 对照 `{"const": …}` 与 `oneOf` 的多 `const` 分支 ⇒ `Ok`。
+#[test]
+fn verify_defs值位enum退役() {
+    let retired = json!({"$defs": {"T": {"properties": {"mode": {"enum": ["a", "b"]}}}}});
+    let error = contract_error(verify_defs(&retired));
+    assert!(
+        error.contains("$defs.T.properties.mode.enum"),
+        "点名值位 pointer：{error}"
+    );
+    assert!(error.contains("退役写法"), "点名退役：{error}");
+    assert!(
+        error.contains("\"oneOf\"") && error.contains("\"const\""),
+        "出路指 `oneOf` + `const`（MUST NOT 只写「非法」）：{error}"
+    );
+    assert!(
+        error.contains("description"),
+        "出路含逐值语义的落点：{error}"
+    );
+
+    for passing in [
+        json!({"$defs": {"T": {"properties": {"mode": {"const": "a"}}}}}),
+        json!({"$defs": {"T": {"properties": {"mode": {"oneOf": [
+            {"const": "a", "description": "取值 a"},
+            {"const": "b", "description": "取值 b"}
+        ]}}}}}),
+    ] {
+        assert_eq!(
+            verify_defs(&passing),
+            Ok(()),
+            "`const` 与 `oneOf` + `const` 是值位放行形态：{passing}"
+        );
+    }
+}
+
+/// 边界（AC2 值位 `type` 值域）：`array` / `null` / `["string","null"]` / 重复 `null` 数组通过；
+/// 多类型联合 / 只含 `null` / 非字符串项 / 空串 / 数字形态各 `Err` 并给专属出路。
+#[test]
+fn verify_defs值位type值域() {
+    for kind in [
+        json!("array"),
+        json!("null"),
+        json!("string"),
+        json!(["string", "null"]),
+        json!(["string", "null", "null"]),
+        json!(["array"]),
+    ] {
+        let schema = json!({"$defs": {"T": {"properties": {"v": {"type": kind.clone()}}}}});
+        assert_eq!(verify_defs(&schema), Ok(()), "值位 `type` = {kind} 应 Ok");
+    }
+
+    let cases: [(Value, &str); 5] = [
+        (json!(["string", "integer"]), "拆成两处"),
+        (json!(["null"]), "纯 null 写"),
+        (json!([1]), "每项都必须是值域内的字符串"),
+        (json!(""), "值域内的单个值"),
+        (json!(1), "只写字符串或上述数组形态"),
+    ];
+    for (kind, hint) in cases {
+        let schema = json!({"$defs": {"T": {"properties": {"v": {"type": kind.clone()}}}}});
+        let error = contract_error(verify_defs(&schema));
+        assert!(
+            error.contains("$defs.T.properties.v.type"),
+            "`type` = {kind} ⇒ 点名值位 pointer：{error}"
+        );
+        assert!(
+            error.contains("object / string / integer / number / boolean / array / null"),
+            "`type` = {kind} ⇒ 并列值域七值：{error}"
+        );
+        assert!(
+            error.contains(hint),
+            "`type` = {kind} ⇒ 出路含 `{hint}`：{error}"
+        );
+    }
+}
+
+/// 边界（AC2 映射键派生，R-13 的硬锚）：值位允许集的动态部分**派生自规则表**——对
+/// `meta().common` 每条规则名经 `protocol_key` 归一键逐个在值位合法；把该键换成表外键
+/// `result` ⇒ `Err`（零第二份清单）。
+#[test]
+fn verify_defs值位映射键派生自规则表() {
+    let rules = super::meta().common;
+    assert!(
+        !rules.is_empty(),
+        "映射规则表非空（值位允许集的动态部分是派生出来的）"
+    );
+
+    for name in rules.keys() {
+        let key = super::protocol_key(name);
+        assert_eq!(
+            key,
+            name.to_ascii_lowercase(),
+            "`protocol_key` 是归一的单点（`{name}` ⇒ `{key}`）"
+        );
+
+        let mut envelope = Map::new();
+        envelope.insert("x-common".to_owned(), json!({"note": "错误面"}));
+        envelope.insert(key.clone(), json!({"type": "string"}));
+        let schema = json!({"$defs": {"T": {"properties": {"v": Value::Object(envelope)}}},
+            "properties": {"fetch": {"x-function": {"params": [], "returns":
+                {"x-common": {"note": "错误面"}}}}}});
+        assert_eq!(
+            verify_defs(&schema),
+            Ok(()),
+            "规则名 `{name}` 归一键 `{key}` 在值位合法（派生自 common.json）"
+        );
+    }
+
+    let outsider = "result";
+    for name in rules.keys() {
+        assert_ne!(
+            super::protocol_key(name),
+            outsider,
+            "`{outsider}` 不是映射规则键（否则本反例不成立）"
+        );
+    }
+    let mut envelope = Map::new();
+    envelope.insert("x-common".to_owned(), json!({"note": "错误面"}));
+    envelope.insert(outsider.to_owned(), json!({"type": "string"}));
+    let schema = json!({"$defs": {"T": {"properties": {"v": Value::Object(envelope)}}}});
+    let error = contract_error(verify_defs(&schema));
+    assert!(
+        error.contains("$defs.T.properties.v.result"),
+        "表外键 ⇒ 点名键位：{error}"
+    );
+    assert!(
+        error.contains("未归类"),
+        "表外键落未归类措辞（不是映射规则键）：{error}"
+    );
+    for name in rules.keys() {
+        let key = super::protocol_key(name);
+        assert!(
+            error.contains(&key),
+            "值位允许集的展示串含派生的规则键 `{key}`：{error}"
+        );
+    }
+}
+
+/// 异常（AC2 值位 `$ref` 兄弟键）：值位 `$ref` 的其余键 MUST ⊆ 注记集——`type` /
+/// `properties` / `oneOf` 各 `Err`，`description` 并存 ⇒ `Ok`（与条目层同一措辞族）。
+#[test]
+fn verify_defs值位ref兄弟键() {
+    for (key, value) in [
+        ("type", json!("null")),
+        ("properties", json!({})),
+        ("oneOf", json!([{"type": "string"}])),
+    ] {
+        let mut reference = Map::new();
+        reference.insert("$ref".to_owned(), json!("#/$defs/T"));
+        reference.insert(key.to_owned(), value);
+        let schema = json!({"$defs": {"T": {"properties": {"v": Value::Object(reference)}}}});
+        let error = contract_error(verify_defs(&schema));
+        assert!(
+            error.contains("$defs.T.properties.v") && error.contains(&format!("`{key}`")),
+            "值位 `$ref` + `{key}` ⇒ 点名 pointer 与兄弟键：{error}"
+        );
+        assert!(
+            error.contains("description / $comment / title / examples / x-common"),
+            "并列注记集五项：{error}"
+        );
+    }
+
+    let annotated = json!({"$defs": {"T": {"properties": {"v": {
+        "$ref": "#/$defs/T", "description": "别名的注记"
+    }}}}});
+    assert_eq!(
+        verify_defs(&annotated),
+        Ok(()),
+        "注记与值位 `$ref` 并存合法（注记不携带断言）"
+    );
+}
+
+/// 正向（AC3 · G3）：纯外部 `$ref` 与「`$ref` + 五注记逐个」及「五注记并存」⇒ `Ok`
+/// （注记不携带断言，故与透传并存合法）。
+#[test]
+fn verify_defs透传条目正例() {
+    let reference = "../Core/Agent.schema.json#/$defs/AgentInput";
+    assert_eq!(
+        verify_defs(&json!({"$defs": {"A": {"$ref": reference}}})),
+        Ok(()),
+        "纯外部 `$ref` 是透传条目的基本形态"
+    );
+
+    for (key, value) in [
+        ("description", json!("透传说明")),
+        ("$comment", json!("写者注")),
+        ("title", json!("AgentInput")),
+        ("examples", json!([{"input": "x"}])),
+        ("x-common", json!({"note": "自由注记"})),
+    ] {
+        let mut entry_value = Map::new();
+        entry_value.insert("$ref".to_owned(), json!(reference));
+        entry_value.insert(key.to_owned(), value.clone());
+        let schema = json!({"$defs": {"A": Value::Object(entry_value)}});
+        assert_eq!(
+            verify_defs(&schema),
+            Ok(()),
+            "`$ref` + 注记 `{key}` 应 Ok（注记在透传条目里合法）"
+        );
+    }
+
+    let mut all = Map::new();
+    all.insert("$ref".to_owned(), json!(reference));
+    for (key, value) in [
+        ("description", json!("透传说明")),
+        ("$comment", json!("写者注")),
+        ("title", json!("AgentInput")),
+        ("examples", json!([1, 2])),
+        ("x-common", json!({"note": "自由注记"})),
+    ] {
+        all.insert(key.to_owned(), value);
+    }
+    assert_eq!(
+        verify_defs(&json!({"$defs": {"A": Value::Object(all)}})),
+        Ok(()),
+        "五注记并存仍合法"
+    );
+}
+
+/// 异常（AC3 · G3 反例逐键）：`$ref` + 任一结构关键字 ⇒ `Err`，文案含「结构关键字」字样、
+/// 注记集五项与出路（删掉该键 / 去掉 `$ref` 写成完整本地定义）。
+#[test]
+fn verify_defs透传条目反例逐键() {
+    let reference = "../Core/Agent.schema.json#/$defs/AgentInput";
+    let cases = [
+        ("type", json!("object")),
+        ("properties", json!({})),
+        ("default", json!({})),
+        ("minimum", json!(0)),
+        ("oneOf", json!([{"const": "a"}])),
+        ("x-class", json!(true)),
+        ("x-constructor", json!({"x-function": {}})),
+        ("x-static", json!({"open": {"x-function": {}}})),
+    ];
+    for (key, value) in cases {
+        let mut entry_value = Map::new();
+        entry_value.insert("$ref".to_owned(), json!(reference));
+        entry_value.insert(key.to_owned(), value);
+        let schema = json!({"$defs": {"A": Value::Object(entry_value)}});
+        let error = contract_error(verify_defs(&schema));
+        assert!(
+            error.contains("结构关键字") && error.contains(&format!("`{key}`")),
+            "`$ref` + `{key}` ⇒ 点名措辞与键：{error}"
+        );
+        assert!(
+            error.contains("description / $comment / title / examples / x-common"),
+            "`$ref` + `{key}` ⇒ 并列注记集五项：{error}"
+        );
+        assert!(
+            error.contains("删掉该键") && error.contains("完整本地定义"),
+            "`$ref` + `{key}` ⇒ 两条出路：{error}"
+        );
+    }
+}
+
+/// 异常（AC3 · G4 两层同判）：条目层同带 `oneOf` 与 `anyOf` ⇒ `Err`；值位同带 ⇒ `Err`；
+/// 文案点名并存两键 + 「只留一个」；只剩一个时两侧仍 `Ok`。
+#[test]
+fn verify_defs的oneof与anyof不并存() {
+    let entry_level = json!({"$defs": {"T": {
+        "oneOf": [{"type": "string"}],
+        "anyOf": [{"type": "integer"}]
+    }}});
+    let error = contract_error(verify_defs(&entry_level));
+    assert!(
+        error.contains("$defs.T") && error.contains("`oneOf`") && error.contains("`anyOf`"),
+        "条目层 ⇒ 点名 pointer 与并存两键：{error}"
+    );
+    assert!(error.contains("只留一个"), "出路是只留一个：{error}");
+
+    let value_level = json!({"$defs": {"T": {"properties": {"v": {
+        "oneOf": [{"type": "string"}],
+        "anyOf": [{"type": "integer"}]
+    }}}}});
+    let error = contract_error(verify_defs(&value_level));
+    assert!(
+        error.contains("$defs.T.properties.v"),
+        "值位 ⇒ 点名 pointer：{error}"
+    );
+    assert!(
+        error.contains("条目层优先 `oneOf`") && error.contains("值位优先 `anyOf`"),
+        "文案写明两层优先级相反：{error}"
+    );
+
+    for passing in [
+        json!({"$defs": {"T": {"oneOf": [{"type": "string"}]}}}),
+        json!({"$defs": {"T": {"anyOf": [{"type": "string"}]}}}),
+        json!({"$defs": {"T": {"properties": {"v": {"oneOf": [{"type": "string"}]}}}}}),
+        json!({"$defs": {"T": {"properties": {"v": {"anyOf": [{"type": "string"}]}}}}}),
+    ] {
+        assert_eq!(
+            verify_defs(&passing),
+            Ok(()),
+            "只剩一支 ⇒ 两侧仍 Ok：{passing}"
+        );
+    }
+}
+
+/// 边界（AC4 判序不遮蔽，表驱动）：四组「既有违例 + 新违例」并存 ⇒ 各报先命中者，且各自
+/// 去掉既有违例后才落到新子闸文案（既有五条 `$defs` 规则 / `x-class` 骨架 / 封闭词表三判
+/// 优先，新子闸不遮蔽）。
+#[test]
+fn verify_defs四子闸判序不遮蔽() {
+    // ① 嵌套 `$defs` 先于 G1
+    let nested = json!({"$defs": {"A": {
+        "type": "object", "$defs": {"B": {"type": "object"}}, "allOf": []
+    }}});
+    let error = contract_error(verify_defs(&nested));
+    assert!(
+        error.contains("嵌套") && !error.contains("构图族"),
+        "嵌套 `$defs` 先命中：{error}"
+    );
+    let without_nested = json!({"$defs": {"A": {"type": "object", "allOf": []}}});
+    let error = contract_error(verify_defs(&without_nested));
+    assert!(error.contains("构图族"), "去掉嵌套违例后才落到 G1：{error}");
+
+    // ② `x-class` 缺骨架先于 G1
+    let class_broken = json!({"$defs": {"Gate": {"x-class": true, "allOf": []}}});
+    let error = contract_error(verify_defs(&class_broken));
+    assert!(
+        error.contains("$defs.Gate.type") && !error.contains("构图族"),
+        "`x-class` 骨架先命中：{error}"
+    );
+    let skeleton_fixed = json!({"$defs": {"Gate": {
+        "type": "object", "x-class": true, "allOf": []
+    }}});
+    let error = contract_error(verify_defs(&skeleton_fixed));
+    assert!(error.contains("构图族"), "补骨架后才落到 G1：{error}");
+
+    // ③ 封闭词表（条目顶层 `enum`）先于 G1
+    let enum_broken = json!({"$defs": {"Plain": {"enum": ["a"], "allOf": []}}});
+    let error = contract_error(verify_defs(&enum_broken));
+    assert!(
+        error.contains("退役写法") && !error.contains("构图族"),
+        "封闭词表三判先命中：{error}"
+    );
+    let enum_fixed = json!({"$defs": {"Plain": {"allOf": []}}});
+    let error = contract_error(verify_defs(&enum_fixed));
+    assert!(error.contains("构图族"), "去掉 `enum` 后才落到 G1：{error}");
+
+    // ④ `x-class` + `additionalProperties` 落骨架互斥族；非类条目才落值位族错位
+    let class_side = json!({"$defs": {"Gate": {
+        "type": "object", "x-class": true, "additionalProperties": false
+    }}});
+    let error = contract_error(verify_defs(&class_side));
+    assert!(
+        error.contains("与「类」语义互斥") && !error.contains("在条目层没有落点"),
+        "类条目 ⇒ 骨架互斥族：{error}"
+    );
+    let plain_side = json!({"$defs": {"Gate": {
+        "type": "object", "additionalProperties": false
+    }}});
+    let error = contract_error(verify_defs(&plain_side));
+    assert!(
+        error.contains("在条目层没有落点"),
+        "非类条目 ⇒ 值位族错位的专属文案：{error}"
+    );
+}
+
+/// 回归（AC4 / D-k）：四子闸经 ⑨ 生效——`validate_schema` 的 doc 块仍列九道闸、⑨ 含四子闸
+/// 表述，三条既有 needle（`骨架判据` / `两键形态` / `落点`）仍在，零第十道闸。
+#[test]
+fn schema闸数与doc含四子闸() {
+    let source = include_str!("schema.rs");
+    let doc = &source[..source
+        .find("pub fn validate_schema(")
+        .expect("源码内应有 `validate_schema`")];
+
+    assert!(doc.contains("⑨ 复用三闸"), "闸 ⑨ 仍在案：{doc:.40}");
+    assert!(!doc.contains("⑩"), "闸数仍九道（MUST NOT 新增第十道闸）");
+    for needle in ["G1", "G2", "G3", "G4", "值域", "键集封闭"] {
+        assert!(
+            doc.contains(needle),
+            "闸 ⑨ 的 doc 含四子闸表述 `{needle}`（与判据同批）"
+        );
+    }
+    for needle in ["骨架判据", "两键形态", "落点"] {
+        assert!(
+            doc.contains(needle),
+            "既有 needle `{needle}` 仍在（零删断言）"
+        );
+    }
+}
+
+/// 正常（AC8 源码自证）：两渲染器内组合 / 约束关键字的字面量零命中——闸挡在装载期，
+/// 渲染期不兜底任何被闸拒的形态。
+#[test]
+fn emit渲染器零组合约束字面量() {
+    for (name, source) in [
+        ("emit/rust.rs", include_str!("emit/rust.rs")),
+        ("emit/ts.rs", include_str!("emit/ts.rs")),
+    ] {
+        for needle in [
+            "\"allOf\"",
+            "\"patternProperties\"",
+            "\"if\"",
+            "\"then\"",
+            "\"pattern\"",
+            "\"unevaluatedProperties\"",
+        ] {
+            assert!(
+                !source.contains(needle),
+                "{name} MUST NOT 含渲染分支字面量 {needle}（零兜底、零第二份判据）"
+            );
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 存量零回归（AC5 硬闸）：在盘模型目录的 13 份接口定义 + corpus 的 1 份，逐份过写闸
+// ---------------------------------------------------------------------------
+
+/// 递归收集 `*.schema.json`（字典序，保证用例确定性）。
+fn collect_schema_files(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            collect_schema_files(&path, out);
+            continue;
+        }
+        let is_schema = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name.ends_with(".schema.json"));
+        if is_schema {
+            out.push(path);
+        }
+    }
+    out.sort();
+}
+
+/// 仓库根（`crates/core/archi` 上溯六层）——`CARGO_MANIFEST_DIR` 之外零手拼路径。
+fn repo_root() -> std::path::PathBuf {
+    let mut root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    for _ in 0..6 {
+        root = root.parent().expect("archi crate 应位于仓库内的六层深处");
+    }
+    root.to_path_buf()
+}
+
+/// 正向（AC5 硬闸，fixture 驱动 / 零手抄 FQN）：模型目录（经
+/// `foundation::layout::archi_models_dir` 派生，MUST NOT 手拼 `.dev-team`）下全部
+/// `*.schema.json` + corpus 的 1 份，逐份 `validate_schema` ⇒ `Ok`。
+///
+/// FQN 由 [`paths::schema_fqn`] 从「相对派生根的路径」反查，与 `$id` / `title` 三处同源
+/// ——语料增删自动跟随，断言面零清单。
+#[test]
+fn validate_schema存量语料零回归() {
+    let models = foundation::layout::archi_models_dir(&repo_root());
+    let mut files: Vec<std::path::PathBuf> = Vec::new();
+    collect_schema_files(&models, &mut files);
+    assert!(
+        files.len() >= 13,
+        "模型目录应至少 13 份接口定义（实际 {}，目录 {}）",
+        files.len(),
+        models.display()
+    );
+
+    let mut checked: Vec<String> = Vec::new();
+    for file in &files {
+        let relative = file
+            .strip_prefix(&models)
+            .unwrap_or_else(|_| panic!("接口定义应在派生根之下：{}", file.display()));
+        let fqn = paths::schema_fqn(relative)
+            .unwrap_or_else(|| panic!("路径应能反查出 FQN：{}", relative.display()));
+        let text = std::fs::read_to_string(file)
+            .unwrap_or_else(|error| panic!("读接口定义失败（{fqn}）：{error}"));
+        validate_schema(&fqn, &text).unwrap_or_else(|error| {
+            panic!(
+                "模型目录的存量接口定义 MUST 过九闸（{fqn}）：{}",
+                error.message()
+            )
+        });
+        checked.push(fqn);
+    }
+    assert_eq!(checked.len(), files.len(), "模型目录逐份都被校验（零跳过）");
+    assert!(
+        !checked.is_empty() && checked.iter().all(|fqn| fqn.contains('.')),
+        "反查出的 FQN 形态合法：{checked:?}"
+    );
+
+    // corpus 语料：基准 = 该 corpus 的 contracts 根（同样经 `CARGO_MANIFEST_DIR` 派生）
+    let contracts =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus/drift/api-mismatch/contracts");
+    let relative = Path::new("App/Mod.schema.json");
+    let corpus = contracts.join(relative);
+    assert!(corpus.is_file(), "corpus 语料在盘：{}", corpus.display());
+    let fqn = paths::schema_fqn(relative).expect("corpus 路径可反查出 FQN");
+    let text = std::fs::read_to_string(&corpus).expect("读 corpus 语料");
+    validate_schema(&fqn, &text).expect("corpus 语料 MUST 过九闸");
+    assert_eq!(fqn, "App.Mod", "corpus 的 FQN 由路径反查（零手抄）");
 }

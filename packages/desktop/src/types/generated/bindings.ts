@@ -1247,7 +1247,8 @@ export type ArchiGraph = {
  *  接口资产：`<叶段>.schema.json` 的键名摘要与一句话判读（**零 content**）。
  * 
  *  三个数组即定义：`ops` = 带 `x-function` 的 `properties` 键、`types` = `$defs` 本地定义
- *  键、`reexports` = 纯 `$ref` alias 键。整读接口文件会灌爆上下文，且键名已够定位。
+ *  键、`reexports` = 透传条目键（含 `$ref` 且其余键 ⊆ 注记集）。整读接口文件会灌爆上下文，
+ *  且键名已够定位。
  */
 export type ArchiInterfaceAsset = {
 	/**  接口定义文件的 repo 相对路径（派生不出路径时为 `null`） */
@@ -1258,9 +1259,9 @@ export type ArchiInterfaceAsset = {
 	bytes: number,
 	/**  操作键（`properties` 里带 `x-function` 的键） */
 	ops: string[],
-	/**  本模块自有类型键（`$defs` 里非纯 `$ref` alias 者） */
+	/**  本模块自有类型键（`$defs` 里**非透传条目**者） */
 	types: string[],
-	/**  透传键（`$defs` 里的纯 `$ref` alias 者） */
+	/**  透传键（`$defs` 里的**透传条目**者） */
 	reexports: string[],
 	/**  一句话判读（`abstract` 是 Rust 保留字，故字段名带后缀、线格式由 `rename` 出线） */
 	abstract: string,

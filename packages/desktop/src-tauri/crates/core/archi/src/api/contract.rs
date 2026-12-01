@@ -3,6 +3,9 @@
 //! ③–⑧ 闸）。**[`verify`] 是写闸与装载期共用的复用面**（七族名字 / 落点（封闭四处）/ 自洽三闸），
 //! 文本层重复键另由 [`duplicate_keys`] 判。三闸同趟收口 ⇒ 渲染期零标识符判据；错误带 `file`
 //! 前缀与（可能的）行号——接口文件坏了要能直接改到那一处。
+//!
+//! **注记集切片 + 两个谓词是接口面分类的唯一真值来源**（[`ANNOTATION_KEYS`] / [`is_annotation_key`] /
+//! [`is_reexport_entry`]）：条目是「透传」还是「本地定义」只有一个判据，六个消费面共用，MUST NOT 另写。
 
 use serde_json::{Map, Value};
 
@@ -17,6 +20,24 @@ pub(crate) const X_CONSTRUCTOR: &str = "x-constructor";
 
 /// 静态方法表关键字（同上，单点持有）：`x-class` 条目的「名字 → 签名」类型级可调用成员。
 pub(crate) const X_STATIC: &str = "x-static";
+
+/// **注记集切片**（全仓唯一定义）：`description` / `$comment` / `title` / `examples` / `x-common` 不携带断言
+/// ⇒ 能进两张允许集又能与透传的 `$ref` 并存；[`is_reexport_entry`] 与 `super::schema` 都读这一份。
+pub(crate) const ANNOTATION_KEYS: [&str; 5] =
+    ["description", "$comment", "title", "examples", "x-common"];
+
+/// 注记键判据（[`ANNOTATION_KEYS`] 的**唯一读者**）。
+pub(crate) fn is_annotation_key(key: &str) -> bool {
+    ANNOTATION_KEYS.contains(&key)
+}
+
+/// 透传条目判据（**唯一实现**）：含 `$ref` ∧ 其余键 ⊆ 注记集；非对象 ⇒ `false`（与 `emit::local_defs`
+/// 「非对象按本地定义放行」相容）。**值类型不参与判定**（`{"$ref": null}` 仍是透传条目）——六面共用。
+pub(crate) fn is_reexport_entry(definition: &Value) -> bool {
+    definition.as_object().is_some_and(|object| {
+        object.contains_key("$ref") && object.keys().all(|k| k == "$ref" || is_annotation_key(k))
+    })
+}
 
 /// 构造器名的精确匹配集与前缀集（契约 MUST NOT 声明构造器——构造器由生成器自动产出）。
 const CONSTRUCTOR_NAMES: [&str; 6] = ["new", "default", "build", "empty", "never", "open"];
@@ -33,9 +54,9 @@ pub struct Contract {
     pub file: String,
     /// 操作清单（`properties` 声明序）
     pub ops: Vec<ContractOp>,
-    /// 本模块自有 `$defs` 定义（非纯 `$ref` alias，声明序）
+    /// 本模块自有 `$defs` 定义（**非透传条目**，声明序）
     pub types: Map<String, Value>,
-    /// 透传清单（纯 `$ref` alias 且目标可反查：键 = 导出名、值 = 直接子元素 FQN）
+    /// 透传清单（**透传条目**且目标可反查：键 = 导出名、值 = 直接子元素 FQN）
     pub reexports: Map<String, Value>,
 }
 
@@ -51,9 +72,9 @@ pub struct ContractOp {
 }
 
 impl Contract {
-    /// schema → `Contract` 投影（零失败面：调用方已跑过 ③–⑧ 闸）：`types` = `$defs` 里非纯
-    /// alias 的条目；`reexports` = 纯 alias 且文件主干可经 [`super::reexport_target`] 反查出目标
-    /// FQN 的条目（**本地 alias 不入 `reexports`**——它不是透传）。`description` 不进投影。
+    /// schema → `Contract` 投影（零失败面：调用方已跑过 ③–⑧ 闸）：`types` = **非透传条目**；
+    /// `reexports` = 透传条目（[`is_reexport_entry`]）且主干可经 [`super::reexport_target`] 反查出
+    /// 目标 FQN 的那些（**本地 `$ref` 不入 `reexports`**——它不是透传）。`description` 不进投影。
     pub fn from_schema(fqn: &str, file: &str, schema: &Value) -> Contract {
         let title_text = schema.get("title").and_then(Value::as_str);
         let title = title_text.unwrap_or(fqn).to_owned();
@@ -76,7 +97,7 @@ impl Contract {
         let mut types: Map<String, Value> = Map::new();
         let mut reexports: Map<String, Value> = Map::new();
         for (name, definition) in defs(schema) {
-            if super::check::is_pure_ref_alias(definition) {
+            if is_reexport_entry(definition) {
                 let target = definition
                     .get("$ref")
                     .and_then(Value::as_str)

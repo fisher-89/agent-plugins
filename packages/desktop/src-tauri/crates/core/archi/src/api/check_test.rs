@@ -2770,7 +2770,7 @@ fn pair判据不落relation槽位() {
 }
 
 // ===========================================================================
-// 纯 alias 判据：单一判据 / 三消费者 / 退役三值的零产出
+// 透传条目判据：单一判据 / 六消费者 / 退役三值的零产出
 // ===========================================================================
 
 /// 落一份派生 `<叶段>.md`（只为「文档在盘」这一独立事实；正文形态不参与判据）。
@@ -2784,30 +2784,37 @@ fn write_doc(temp: &TempDir, fqn: &str, body: &str) {
     temp.write(&relative, body);
 }
 
-/// 边界（判据边界，六形态）：`is_pure_ref_alias` 只问「`$ref` 是唯一键」——不看目标形态、
-/// 不看值类型。
+/// 边界（判据边界，`true` 六臂 / `false` 八项）：`is_reexport_entry` 只问「含 `$ref` ∧
+/// 其余键 ⊆ 注记集」——不看目标形态、不看值类型（名字合法性归写闸）。
 ///
-/// `true` 三臂：跨元素 `$ref`（带文件部分）/ 本地 `#/$defs/<名>` / 单键但值非字符串
-/// （`{"$ref": null}`）；`false` 三臂：带兄弟键（`description` / `x-class` / `x-common`）/
-/// 无 `$ref` 的对象（`{}` / 带 `properties` 的定义）/ 非对象（字符串 / 数组 / `null`）。
+/// `true` 六臂：跨元素 `$ref`（带文件部分）/ 本地 `#/$defs/<名>`（判据只答分类，本地别名
+/// 由装载期的 B1 判死）/ 单键但值非字符串（`{"$ref": null}`）/ `$ref` + 任一注记键（注记
+/// **五项**含 `x-common`——注记不携带断言，故与透传并存合法）。
+///
+/// `false` 八项：`$ref` + 结构关键字（`type` / `x-class` / `items` 一类——该形态在装载期即
+/// 被 G3 拒，判据面结构上收不到）/ 无 `$ref` 的对象（`{}` / 带 `properties` 的定义）/
+/// 非对象（字符串 / 数组 / `null`）。
 #[test]
-fn 纯alias判据单一() {
-    let aliases = [
+fn 透传条目判据单一() {
+    let reexports = [
         json!({ "$ref": "./Other.schema.json#/$defs/Pass" }),
         json!({ "$ref": "#/$defs/Local" }),
         json!({ "$ref": null }),
+        json!({ "$ref": "#/$defs/Local", "description": "别名注记" }),
+        json!({ "$ref": "#/$defs/Local", "x-common": { "note": "自由注记" } }),
+        json!({ "$ref": "#/$defs/Local", "title": "T", "examples": [1], "$comment": "写者注" }),
     ];
-    for definition in aliases {
+    for definition in reexports {
         assert!(
-            super::check::is_pure_ref_alias(&definition),
-            "纯 `$ref` 唯一键即 alias（不看目标形态与值类型）：{definition}"
+            super::contract::is_reexport_entry(&definition),
+            "含 `$ref` ∧ 其余键 ⊆ 注记集即透传条目（不看目标形态与值类型）：{definition}"
         );
     }
 
     let definitions = [
-        json!({ "$ref": "#/$defs/Local", "description": "带兄弟键" }),
+        json!({ "$ref": "#/$defs/Local", "type": "object" }),
         json!({ "$ref": "#/$defs/Local", "x-class": "Trait" }),
-        json!({ "$ref": "#/$defs/Local", "x-common": true }),
+        json!({ "$ref": "#/$defs/Local", "items": {} }),
         json!({}),
         json!({ "type": "object", "properties": {} }),
         json!("不是对象"),
@@ -2816,67 +2823,96 @@ fn 纯alias判据单一() {
     ];
     for definition in definitions {
         assert!(
-            !super::check::is_pure_ref_alias(&definition),
-            "带兄弟键 / 无 `$ref` / 非对象都不是纯 alias：{definition}"
+            !super::contract::is_reexport_entry(&definition),
+            "`$ref` + 结构关键字 / 无 `$ref` / 非对象都不是透传条目：{definition}"
         );
     }
 }
 
-/// 边界（源码锚 · 三消费者一份判据）：`is_pure_ref_alias` 的**定义只在 `check.rs`**，
-/// 三处消费者各恰一条调用——`check` 的 `declared_types`（类型面排除）、
-/// `contract::Contract::from_schema`（`types` / `reexports` 分流）、`dto` 的
-/// `interface_asset`（三数组二分）。
+/// 边界（源码锚 · 六消费者一份判据）：`is_reexport_entry` 的**定义只在 `contract.rs`**，
+/// 六个消费面各恰一条调用——`Contract::from_schema`（`types` / `reexports` 二分）、
+/// `check` 的 `declared_types`（类型面排除）、`emit` 的 `local_defs` 与 `reexport_defs`
+/// （渲染分流）、`api` 的 `def_shape`（`categories.reexport`）、`dto` 的 `interface_asset`
+/// （三数组二分）。
 ///
-/// 计数口径：三份语料拼接后 `is_pure_ref_alias(` 合计恰 **4** = 定义 1 + 调用 3（带括号
-/// 计数，避开 doc 注释里 `[`is_pure_ref_alias`]` 链接形态）；`contract.rs` / `dto.rs` 内
-/// `fn is_pure_ref_alias` 与判据体 `len() == 1` 恒 0（零第二份 alias 判定）。
+/// 计数口径：五份语料拼接后 `is_reexport_entry(` 合计恰 **7** = 定义 1 + 调用 6（带括号
+/// 计数，避开 doc 注释里 ``[`is_reexport_entry`]`` 链接形态）；非 `contract.rs` 的语料内
+/// `fn is_reexport_entry` 恒 0（零第二份别名判定），到处 `len() == 1` 恒 0（「`$ref` 恰
+/// 一键」的旧判据已退役）。两处渲染期「含 `$ref` 早返回」仍在（MUST NOT 删）。
 #[test]
-fn 三消费者一份判据() {
-    let check_source = include_str!("check.rs");
+fn 六消费者一份判据() {
     let contract_source = include_str!("contract.rs");
+    let check_source = include_str!("check.rs");
+    let emit_source = include_str!("emit/mod.rs");
+    let api_source = include_str!("mod.rs");
     let dto_source = include_str!("../dto.rs");
-    let occurrences = check_source.matches("is_pure_ref_alias(").count()
-        + contract_source.matches("is_pure_ref_alias(").count()
-        + dto_source.matches("is_pure_ref_alias(").count();
+    let sources = [
+        ("contract.rs", contract_source),
+        ("check.rs", check_source),
+        ("emit/mod.rs", emit_source),
+        ("mod.rs", api_source),
+        ("dto.rs", dto_source),
+    ];
+    let counted = |source: &str| source.matches("is_reexport_entry(").count();
+    let total: usize = sources.iter().map(|(_, source)| counted(source)).sum();
     assert_eq!(
-        occurrences, 4,
-        "定义 1（check.rs）+ 调用 3（check.rs / contract.rs / dto.rs）：check={} contract={} dto={}",
-        check_source.matches("is_pure_ref_alias(").count(),
-        contract_source.matches("is_pure_ref_alias(").count(),
-        dto_source.matches("is_pure_ref_alias(").count()
+        total,
+        7,
+        "定义 1（contract.rs）+ 调用 6（contract.rs / check.rs / emit/mod.rs ×2 / mod.rs / \
+         dto.rs）：contract={} check={} emit={} api={} dto={}",
+        counted(contract_source),
+        counted(check_source),
+        counted(emit_source),
+        counted(api_source),
+        counted(dto_source)
     );
 
-    for (name, source) in [
-        ("check.rs", check_source),
-        ("contract.rs", contract_source),
-        ("dto.rs", dto_source),
-    ] {
-        let expected_definitions = usize::from(name == "check.rs");
+    for (name, source) in sources {
+        let expected_definitions = usize::from(name == "contract.rs");
         assert_eq!(
-            source.matches("fn is_pure_ref_alias").count(),
+            source.matches("fn is_reexport_entry").count(),
             expected_definitions,
-            "`fn is_pure_ref_alias` 只在 check.rs 出现（{name}）"
+            "`fn is_reexport_entry` 只在 contract.rs 出现（{name}）"
         );
         assert_eq!(
             source.matches("len() == 1").count(),
-            expected_definitions,
-            "判据体 `len() == 1` 不许在 {name} 出现第二份"
+            0,
+            "「`$ref` 恰一键」的旧判据已退役，不许在 {name} 复活"
         );
     }
 
-    // 三消费者逐条点名（漏哪个消费者即红）
+    // 六个消费面逐条点名（漏哪个消费者即红）
     assert!(
-        check_source.contains("!is_pure_ref_alias("),
+        contract_source.contains("if is_reexport_entry(definition)"),
+        "`Contract::from_schema` 的二分走同一判据"
+    );
+    assert!(
+        check_source.contains("!is_reexport_entry(definition)"),
         "`check` 的类型面排除走同一判据"
     );
     assert!(
-        contract_source.contains("check::is_pure_ref_alias("),
-        "`Contract::from_schema` 的分流走同一判据"
+        emit_source.contains("is_reexport_entry(definition)"),
+        "`emit` 的两张表分流走同一判据"
     );
     assert!(
-        dto_source.contains("check::is_pure_ref_alias("),
+        api_source.contains("contract::is_reexport_entry(definition)"),
+        "`def_shape` 的 `reexport` 类目走同一判据"
+    );
+    assert!(
+        dto_source.contains("contract::is_reexport_entry(definition)"),
         "`dto` 的三数组二分走同一判据"
     );
+
+    // 两处渲染期「含 `$ref` 早返回」保留不删（它们不再承担判据）
+    for (name, source) in [
+        ("emit/rust.rs", include_str!("emit/rust.rs")),
+        ("emit/ts.rs", include_str!("emit/ts.rs")),
+    ] {
+        assert!(
+            source.contains(r#"object.contains_key("$ref")"#),
+            "`{name}` 的含 `$ref` 早返回保留（直连渲染的稳健性）"
+        );
+    }
 }
 
 /// 边界（AC-13 反向锁）：构造「派生 md 在盘、schema 缺、`path` 非空且在盘、入口已解析」
@@ -3415,5 +3451,277 @@ fn not_on_disk命中形态与档位不变() {
         ArchiApiFindingKind::ALL.len(),
         10,
         "判据清单仍恰十值（改文案不扩判据）"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// 透传条目与新子闸的判据面（AC3 / AC6 / AC7）：注记不改变分类、坏形态在装载期停摆
+// ---------------------------------------------------------------------------
+
+/// 单元素判据输入：`$defs.Widget` 取给定原文（`None` ⇒ 零 `$defs`），代码侧符号集由调用方给。
+///
+/// 零替身：判据的事实源（接口投影 / 接口原文 / 符号集 / 文档存在性）全为真实产出——契约由
+/// `Contract::from_schema` 投影，`doc_present` 显式为真（`docMissing` 不该抢镜）。
+fn judge(fqn: &str, definition: Option<Value>, symbols: Vec<ApiSymbol>) -> Vec<ArchiApiFinding> {
+    let temp = TempDir::new("judge-definition");
+    // 入口在盘（否则 ① `apiEntryMissing` 会短路 ②③④，判据面测不到 `apiMissing`）
+    temp.write("crates/core/archi/src/lib.rs", "");
+    let mut defs = serde_json::Map::new();
+    if let Some(definition) = definition {
+        defs.insert("Widget".to_owned(), definition);
+    }
+    let schema = json!({"$defs": Value::Object(defs), "properties": {}});
+    let contract = Contract::from_schema(fqn, &format!("{fqn}.schema.json"), &schema);
+
+    let mut schemas = BTreeMap::new();
+    schemas.insert(fqn.to_owned(), schema);
+    let mut symbol_map = BTreeMap::new();
+    symbol_map.insert(fqn.to_owned(), symbols);
+    let mut doc_present = BTreeMap::new();
+    doc_present.insert(fqn.to_owned(), true);
+    let elements = [element(fqn, &["crates/core/archi/"])];
+    let contracts = [contract];
+
+    check(ApiCheckInput {
+        root: temp.root(),
+        elements: &elements,
+        contracts: &contracts,
+        schemas: &schemas,
+        symbols: &symbol_map,
+        doc_present: &doc_present,
+        enabled: true,
+    })
+}
+
+/// 判据读取面对「`$defs.Widget` 这个名」的所有读数（`kind` + `target` + 命中点数，稳定序）。
+fn readings(findings: &[ArchiApiFinding]) -> Vec<String> {
+    findings
+        .iter()
+        .filter(|finding| finding.target.as_deref() == Some("Widget"))
+        .map(|finding| {
+            format!(
+                "{}@{:?}#{}",
+                finding.kind.as_str(),
+                finding.target,
+                finding.occurrences.len()
+            )
+        })
+        .collect()
+}
+
+/// 正常（AC3 / AC7 判据面）：透传条目带 `description` 注记、代码侧不导出该名 ⇒ 零
+/// `apiMissing`；删掉注记再跑 ⇒ 两次 `apiFindings` 读数逐字相同（注记不改变分类）。
+#[test]
+fn check透传条目注记不改变读数() {
+    let fqn = "App.Backend.Infra.ArchiRuntime";
+    let reference = format!(
+        "{}{}.schema.json#/$defs/Widget",
+        paths::ref_relative(fqn, "App.Backend.Core.Agent"),
+        paths::leaf_name("App.Backend.Core.Agent")
+    );
+
+    let annotated = judge(
+        fqn,
+        Some(json!({"$ref": reference, "description": "跨元素透传（注记不改变归类）"})),
+        Vec::new(),
+    );
+    let plain = judge(fqn, Some(json!({"$ref": reference})), Vec::new());
+
+    assert!(
+        count(&annotated, ArchiApiFindingKind::ApiMissing) == 0,
+        "透传条目不进声明集（代码侧不导出也不报 `apiMissing`）：{annotated:?}"
+    );
+    assert_eq!(
+        readings(&annotated),
+        readings(&plain),
+        "注记不进判据读数（两次求值逐字相同）"
+    );
+    assert!(
+        readings(&annotated)
+            .iter()
+            .all(|reading| !reading.starts_with("apiMissing")),
+        "注记名的 `apiMissing` 零命中：{:?}",
+        readings(&annotated)
+    );
+
+    // 正对照：同名的本地定义（代码侧不导出）⇒ 恰一条 `apiMissing` 点名该类型
+    let local = judge(
+        fqn,
+        Some(json!({"type": "object", "properties": {}})),
+        Vec::new(),
+    );
+    assert!(
+        count(&local, ArchiApiFindingKind::ApiMissing) == 1,
+        "本地定义进声明集（代码侧必须导出）：{local:?}"
+    );
+    assert!(
+        readings(&local)
+            .iter()
+            .any(|reading| reading.starts_with("apiMissing@Some(\"Widget\")")),
+        "读数点名 `Widget`：{:?}",
+        readings(&local)
+    );
+}
+
+/// 正常（AC3 五注记逐个）：`$ref` 与五注记逐个并存 ⇒ 均不进声明集（零 `apiMissing`），读数
+/// 与纯 `$ref` 逐字相同。
+#[test]
+fn declared_types五注记逐个不进声明集() {
+    let fqn = "App.Backend.Infra.ArchiRuntime";
+    let reference = format!(
+        "{}{}.schema.json#/$defs/Widget",
+        paths::ref_relative(fqn, "App.Backend.Core.Agent"),
+        paths::leaf_name("App.Backend.Core.Agent")
+    );
+    let baseline = judge(fqn, Some(json!({"$ref": reference})), Vec::new());
+
+    for (key, value) in [
+        ("description", json!("透传说明")),
+        ("$comment", json!("写者注")),
+        ("title", json!("Widget")),
+        ("examples", json!([{"input": "x"}])),
+        ("x-common", json!({"note": "自由注记"})),
+    ] {
+        let mut definition = serde_json::Map::new();
+        definition.insert("$ref".to_owned(), json!(reference));
+        definition.insert(key.to_owned(), value);
+        let findings = judge(fqn, Some(Value::Object(definition)), Vec::new());
+        assert_eq!(
+            count(&findings, ArchiApiFindingKind::ApiMissing),
+            0,
+            "`$ref` + `{key}` 不进声明集（零 `apiMissing`）：{findings:?}"
+        );
+        assert_eq!(
+            readings(&findings),
+            readings(&baseline),
+            "`$ref` + `{key}` 与纯 `$ref` 的读数逐字相同"
+        );
+    }
+}
+
+/// 边界（AC3 / AC6 退化输入）：`$defs` 缺席 ⇒ 声明集空、零 `apiMissing`、零 panic；
+/// 代码侧多导出的名仍由 `off` 档的 `apiUndeclared` 跳过（判据词汇零变化）。
+#[test]
+fn declared_types退化输入零panic() {
+    let fqn = "App.Backend.Infra.ArchiRuntime";
+    let findings = judge(fqn, None, vec![type_symbol("Extra", ApiSymbolKind::Type)]);
+    assert_eq!(
+        count(&findings, ArchiApiFindingKind::ApiMissing),
+        0,
+        "零 `$defs` ⇒ 声明集空（零 `apiMissing`）：{findings:?}"
+    );
+    assert_eq!(
+        count(&findings, ArchiApiFindingKind::ApiUndeclared),
+        0,
+        "`apiUndeclared` 仍是 `off` 档（跳过的既有口径不变）：{findings:?}"
+    );
+}
+
+/// 异常（AC3 / 坏形态停摆）：本地别名与「`$ref` + 结构关键字」两种形态经写闸即 `Err`——判据
+/// 面结构上收不到它们，MUST NOT 产半真报告。
+#[test]
+fn 坏形态在装载期停摆() {
+    use crate::api::ApiError;
+
+    let temp = TempDir::new("gate-standstill");
+    let fqn = "App.Backend.Infra.ArchiRuntime";
+    let cases = [
+        (
+            r##""Alias": {"$ref": "#/$defs/Alpha"}, "Alpha": {"type": "object", "properties": {}}"##,
+            "本地别名",
+        ),
+        (
+            r##""Item": {"$ref": "../Core/Other.schema.json#/$defs/Item", "type": "object"}"##,
+            "结构关键字",
+        ),
+    ];
+    for (defs, needle) in cases {
+        let text = mirrored_schema_text(fqn, defs, "");
+        let error =
+            crate::api::schema::validate_schema(fqn, &text).expect_err("坏形态 MUST 被装载期拒收");
+        assert!(
+            matches!(error, ApiError::Contract(_)),
+            "写闸的错误变体是 Contract：{error:?}"
+        );
+        assert!(
+            error.message().contains(needle),
+            "写闸点名该族（`{needle}`）：{}",
+            error.message()
+        );
+    }
+
+    let schemas: BTreeMap<String, Value> = BTreeMap::new();
+    let symbols: BTreeMap<String, Vec<ApiSymbol>> = BTreeMap::new();
+    let doc_present: BTreeMap<String, bool> = BTreeMap::new();
+    let findings = check(ApiCheckInput {
+        root: temp.root(),
+        elements: &[],
+        contracts: &[],
+        schemas: &schemas,
+        symbols: &symbols,
+        doc_present: &doc_present,
+        enabled: true,
+    });
+    assert!(
+        findings.is_empty(),
+        "装载期停摆 ⇒ 判据面零 `apiFindings`（MUST NOT 产半真报告）：{findings:?}"
+    );
+}
+
+/// 正常（AC6 词汇零变化）：`ALL` 十值、`severity()` 三档（`error` 恰 `apiMissing` +
+/// `apiSignatureMismatch`、`off` 恰 `apiUndeclared`）、`category_of` 七值逐字不变。
+#[test]
+fn 判据词汇十值三档七分类零变化() {
+    use crate::drift::report::ApiFindingSeverity;
+
+    assert_eq!(ArchiApiFindingKind::ALL.len(), 10, "词汇十值封闭");
+
+    let error_tier: Vec<&str> = ArchiApiFindingKind::ALL
+        .iter()
+        .filter(|kind| kind.severity() == ApiFindingSeverity::Error)
+        .map(|kind| kind.as_str())
+        .collect();
+    assert_eq!(
+        error_tier,
+        vec!["apiMissing", "apiSignatureMismatch"],
+        "`error` 档恰两条"
+    );
+
+    let off_tier: Vec<&str> = ArchiApiFindingKind::ALL
+        .iter()
+        .filter(|kind| kind.severity() == ApiFindingSeverity::Off)
+        .map(|kind| kind.as_str())
+        .collect();
+    assert_eq!(off_tier, vec!["apiUndeclared"], "`off` 档恰一条");
+
+    let warn_tier = ArchiApiFindingKind::ALL
+        .iter()
+        .filter(|kind| kind.severity() == ApiFindingSeverity::Warn)
+        .count();
+    assert_eq!(warn_tier, 7, "`warn` 档恰七条（十 = 二 + 一 + 七）");
+
+    let mut categories: Vec<&str> = ArchiApiFindingKind::ALL
+        .iter()
+        .map(|kind| category_of(*kind))
+        .collect();
+    categories.sort_unstable();
+    categories.dedup();
+    assert_eq!(
+        categories,
+        vec![
+            "constructor",
+            "contract",
+            "doc",
+            "entry",
+            "nesting",
+            "reexport",
+            "signature"
+        ],
+        "分类恰七值（零新增分组）"
+    );
+    assert_eq!(
+        category_of(ArchiApiFindingKind::ApiMissing),
+        "contract",
+        "`apiMissing` 的分组逐字不变"
     );
 }

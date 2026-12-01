@@ -1491,3 +1491,146 @@ fn render_target的本文件引用优先与超大表() {
         "空 `BTreeMap` 与「无表」同形（同一入参形态）"
     );
 }
+
+// ---------------------------------------------------------------------------
+// 渲染分流两张表（C4 / AC3）：过滤条件读同一透传谓词，返回形逐字不变
+// ---------------------------------------------------------------------------
+
+/// 跨元素透传的 `$ref` 原文（前缀经 `paths::ref_relative` 单点求出，零手算 `../` 层数）。
+fn up_reference(target: &str) -> String {
+    format!(
+        "{}{}.schema.json#/$defs/Up",
+        crate::api::paths::ref_relative(FQN, target),
+        crate::api::paths::leaf_name(target)
+    )
+}
+
+/// 正常（AC3）：透传条目带注记 ⇒ 只进透传段；`reexport_defs` 的返回形（名字 → `$ref` 原文）
+/// 逐字不变，本地定义段零出现（读 `render_target` 产出文本）。
+#[test]
+fn reexport_defs注记与ref只进透传段() {
+    let reference = up_reference("App.Backend.Core.Agent");
+    for definition in [
+        serde_json::json!({"$ref": reference}),
+        serde_json::json!({"$ref": reference, "description": "跨元素透传"}),
+    ] {
+        let schema = serde_json::json!({
+            "$defs": {"Up": definition},
+            "properties": {"Up": {"$ref": "#/$defs/Up"}}
+        });
+        assert_eq!(
+            super::reexport_defs(&schema),
+            vec![("Up".to_owned(), reference.clone())],
+            "透传段返回形逐字不变（名字 → `$ref` 原文）：{schema}"
+        );
+        assert!(
+            super::local_defs(&schema).is_empty(),
+            "透传条目 MUST NOT 落本地定义段：{schema}"
+        );
+
+        let contract = Contract::from_schema(FQN, FILE, &schema);
+        for kind in [GeneratedKind::Rust, GeneratedKind::TypeScript] {
+            let text = render_target(&target(kind), &contract, &schema, &meta(), &no_schemas())
+                .expect("渲染应成功");
+            assert!(
+                !text.contains("struct Up") && !text.contains("interface Up"),
+                "本地定义段零出现（透传条目由透传段接管）：\n{text}"
+            );
+        }
+    }
+}
+
+/// 正常（AC3 既有语料零回归）：纯 `$ref` 进透传段、本地定义进本地段——分流逐字不变。
+#[test]
+fn reexport_defs既有语料零回归() {
+    let reference = up_reference("App.Backend.Core.Agent");
+    let schema = serde_json::json!({
+        "$defs": {
+            "Up": {"$ref": reference},
+            "Local": {"type": "object", "properties": {}}
+        }
+    });
+    assert_eq!(
+        super::reexport_defs(&schema),
+        vec![("Up".to_owned(), reference.clone())],
+        "纯 `$ref` 进透传段"
+    );
+    let local = super::local_defs(&schema);
+    assert_eq!(local.len(), 1, "本地定义恰一条：{local:?}");
+    assert_eq!(local[0].0, "Local", "本地段的名字与 `$defs` 键同源");
+}
+
+/// 边界（AC3 退化输入）：`$defs` 缺席 / 空表 / 条目为标量或数组 / `$ref` 值为非字符串 ⇒
+/// 零 panic、两类返回形不变（非对象条目仍按本地定义放行）。
+#[test]
+fn local_defs退化输入零panic() {
+    for (label, schema) in [
+        ("缺 $defs", serde_json::json!({"properties": {}})),
+        ("空表", serde_json::json!({"$defs": {}})),
+    ] {
+        assert!(
+            super::local_defs(&schema).is_empty() && super::reexport_defs(&schema).is_empty(),
+            "{label} ⇒ 两表皆空"
+        );
+    }
+
+    let scalar = serde_json::json!({"$defs": {"Scalar": "x", "List": [1, 2]}});
+    let names: Vec<String> = super::local_defs(&scalar)
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect();
+    assert_eq!(
+        names,
+        vec!["Scalar".to_owned(), "List".to_owned()],
+        "非对象条目按本地定义放行（声明序，零 panic）"
+    );
+    assert!(
+        super::reexport_defs(&scalar).is_empty(),
+        "非对象条目不是透传条目"
+    );
+
+    // `$ref` 值为非字符串：谓词判「是透传」（不看值类型），而返回形要求 `$ref` 原文是字符串
+    // ⇒ 两表都不收它、零 panic（名字合法性归写闸，渲染期不兜底）
+    let non_string = serde_json::json!({"$defs": {"Ref": {"$ref": 0}}});
+    assert!(
+        super::local_defs(&non_string).is_empty(),
+        "谓词判为透传条目 ⇒ 不进本地定义段"
+    );
+    assert!(
+        super::reexport_defs(&non_string).is_empty(),
+        "`$ref` 原文不是字符串 ⇒ 透传段无该条目（零 panic）"
+    );
+}
+
+/// 边界（AC3 结构键形态）：`$ref` + 结构键（装载期已拒的形态）直调渲染 ⇒ 归本地定义段但
+/// **零本地定义文本**（`type_block` 的「含 `$ref` 早返回」保留，MUST NOT 删）。
+#[test]
+fn local_defs结构键形态零本地定义文本() {
+    let reference = up_reference("App.Backend.Core.Agent");
+    let schema = serde_json::json!({
+        "$defs": {"Item": {"$ref": reference, "type": "object"}},
+        "properties": {"Item": {"$ref": "#/$defs/Item"}}
+    });
+    assert_eq!(
+        super::local_defs(&schema).len(),
+        1,
+        "该形态不是透传条目 ⇒ 归本地定义段（写闸在装载期拒它）"
+    );
+    assert!(
+        super::reexport_defs(&schema).is_empty(),
+        "它不是透传条目 ⇒ 不进透传段"
+    );
+
+    let contract = Contract::from_schema(FQN, FILE, &schema);
+    for (kind, absent) in [
+        (GeneratedKind::Rust, "struct Item"),
+        (GeneratedKind::TypeScript, "interface Item"),
+    ] {
+        let text = render_target(&target(kind), &contract, &schema, &meta(), &no_schemas())
+            .expect("渲染应成功");
+        assert!(
+            !text.contains(absent),
+            "含 `$ref` 的条目早返回（零本地定义文本，MUST NOT 删该分支）：\n{text}"
+        );
+    }
+}
