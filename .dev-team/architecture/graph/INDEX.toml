@@ -58,12 +58,16 @@ generated = "packages/desktop/src-tauri/crates/core/foundation/src/lib.i.rs"
 
 [[entry]]
 fqn = "Backend.Core.Notification"
-status = "absent"
-types = 0
+status = "declared"
+types = 5
 ops = 0
 degraded = 0
-schema = ""
-generated = ""
+schema = ".dev-team/architecture/models/Backend/Core/Notification.schema.json"
+generated = "packages/desktop/src-tauri/crates/core/notification/src/lib.i.rs"
+
+[entry.categories]
+enum = 2
+object = 3
 
 [[entry]]
 fqn = "Backend.Core.Orchestration"

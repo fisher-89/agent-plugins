@@ -828,7 +828,7 @@ export type ArchiApiFindingKind =
 /**
  *  生成载元的出线形态（`ArchiApiCheck.meta`）。
  * 
- *  只两项：`ApiMeta` 的 `schemaUri` / `generatedNotice` / `common` 规则表 MUST NOT
+ *  只两项：`ApiMeta` 的 `schemaUri` / `common` 规则表 MUST NOT
  *  出线（前端不消费，出线等于把内部载元变成协议面）。`commonDigest` 出**全量**
  *  `sha256:<hex>`——截断只发生在生成物文本（`api::short_digest`），面板自行截断显示。
  */

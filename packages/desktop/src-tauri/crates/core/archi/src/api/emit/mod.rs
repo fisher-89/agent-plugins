@@ -211,16 +211,11 @@ pub(crate) fn local_defs(schema: &Value) -> Vec<(String, Value)> {
 
 /// 头注释块（`.i.rs` / `.i.ts` 共用文案；语言注释前缀由各渲染器给）。
 pub(crate) fn notice_lines(meta: &ApiMeta) -> Vec<String> {
-    vec![
-        format!(
-            "生成于 archi-api {} · common.json@{} —— 勿手改",
-            meta.tool_version,
-            short_digest(&meta.common_digest)
-        ),
-        "手改将在下次生成时被覆盖，且与契约的差异会被生成物检查判出。".to_owned(),
-        "类型定义与自动构造器由契约派发；impl 块写在本模块任意手写文件。".to_owned(),
-        meta.generated_notice.to_owned(),
-    ]
+    vec![format!(
+        "生成于 archi-api {} · common.json@{} —— 勿手改",
+        meta.tool_version,
+        short_digest(&meta.common_digest)
+    )]
 }
 
 #[cfg(test)]

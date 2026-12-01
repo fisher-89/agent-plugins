@@ -1011,7 +1011,8 @@ fn render的透传export_type() {
     );
 }
 
-/// 正向（D13）：文本首部为 `//` 注释块，含四句 + 工具版本 + `common.json` 摘要前 12 位；
+/// 正向（D13）：文本首部为单行 `//` 注释「生成于 archi-api … —— 勿手改」，
+/// 含工具版本 + `common.json` 摘要前 12 位；
 /// 注释块之外是可编译的 TS 语句形态。
 #[test]
 fn render的头注释() {
@@ -1024,9 +1025,10 @@ fn render的头注释() {
         .lines()
         .take_while(|line| line.starts_with("//"))
         .collect();
-    assert!(header.len() >= 4, "头注释至少四行：{header:?}");
+    assert_eq!(header.len(), 1, "头注释恰一行：{header:?}");
     let joined = header.join("\n");
-    for phrase in ["勿手改", "下次生成时被覆盖", "生成物检查", "impl 块"] {
+    {
+        let phrase = "勿手改";
         assert!(joined.contains(phrase), "头注释含 `{phrase}`：\n{joined}");
     }
     for command in ["api:check", "api:export", "pnpm"] {

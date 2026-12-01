@@ -30,7 +30,7 @@
 - **路径串口径**：三列元素 SHALL 为 repo 相对 POSIX 串（剥 `root` 前缀、`\` → `/`、去前导 `./`），经 `archi::display` 单点产出；MUST NOT 在命令层或前端另写一份归一。
 - **错误面**：空白 / 不可读 / 非目录 root、模型结构诊断非空、接口文件非法（任意一份 schema 装载校验失败）SHALL 以 `Result<T, String>` 的 `Err` 返回且零部分结果（沿既有命令面口径；`ApiError::message()` 透传原文，MUST NOT 包装、MUST NOT 补默认值）。
 - **出线形状**：`ArchiApiCheck` / `ArchiApiMeta` SHALL 带 `specta::Type` 与 `serde(rename_all = "camelCase")`，字段序即声明序，经 `bindings:export` 生成到 `bindings.ts` / `bindings.zod.ts`；MUST NOT 手写前端类型镜像。**本变更这两条命令的形状零改动**（`enabled` 的语义收紧不改字段名 / 类型），但绑定文件不是零 diff——`dto.rs` 的 `DocRef` / `DocKind` / `DocSource` / `WarningKind` / `ArchiWarning` 离场与 `doc` 三处进场（`ArchiModuleDetail.doc` / `ArchiSearchResult.doc` / `ArchiElement.doc`）经 `bindings:export` 反映到生成物；`ArchiApiCheck` / `ArchiApiMeta` 的字段名 / 字段序 / 联合成员零变化、`bindings:export` 幂等。
-- **`meta` 只带两项**：`ArchiApiMeta` SHALL 只含 `toolVersion` / `commonDigest`——`ApiMeta` 的 `schemaUri` / `generatedNotice` / `common` 规则表 MUST NOT 出线（前端不消费，出线等于把内部载元变成协议面）。
+- **`meta` 只带两项**：`ArchiApiMeta` SHALL 只含 `toolVersion` / `commonDigest`——`ApiMeta` 的 `schemaUri` / `common` 规则表 MUST NOT 出线（前端不消费，出线等于把内部载元变成协议面）。
 
 #### Scenario: 零写盘且三类差异齐备
 

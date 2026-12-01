@@ -1,7 +1,7 @@
 //! `api::emit::rust`（`.i.rs` 渲染）的单元测试：七种协议映射（`object` → `struct`、
 //! `oneOf` / `anyOf` 全 `const` → 封闭 `enum`、其余 union → 带负载 enum、`x-class` → `trait`、标量 →
 //! newtype、`x-function` → `pub fn`、`Outcome` → `Result<T, String>`）、非 `required` →
-//! `Option<T>`、自动构造器、签名见证形态（`super::` 前缀）、透传 `pub use`、头注释四句、
+//! `Option<T>`、自动构造器、签名见证形态（`super::` 前缀）、透传 `pub use`、头注释单行、
 //! 泛型零支持与幂等；闸二（D45 / AC-23 ②⑤）的注释转义单点 `rust_comment_text`（防断行）
 //! 与变体名归一 `variant_name`（恒为合法标识符，经 `render` 的 enum 成员断言）。
 //!
@@ -608,19 +608,20 @@ fn render的透传pub_use() {
 // 头注释
 // ---------------------------------------------------------------------------
 
-/// 正向（AC-2 / D13）：文本前若干行为注释块，含勿手改 / 覆盖 / 生成物检查 / impl 分离
-/// 四句 + 工具版本 + `common.json@sha256:<12 位>`；文案零本仓脚本名。
+/// 正向（AC-2 / D13）：文本首行为注释块，仅一行「生成于 archi-api … —— 勿手改」，
+/// 含工具版本 + `common.json@sha256:<12 位>` 短形；文案零本仓脚本名。
 #[test]
-fn render的头注释四句() {
+fn render的头注释单行() {
     let text = render_source(&empty_schema(FQN));
     let header: Vec<&str> = text
         .lines()
         .take_while(|line| line.starts_with("//"))
         .collect();
-    assert!(header.len() >= 4, "头注释至少四行：{header:?}");
+    assert_eq!(header.len(), 1, "头注释恰一行：{header:?}");
 
     let joined = header.join("\n");
-    for phrase in ["勿手改", "下次生成时被覆盖", "生成物检查", "impl 块"] {
+    {
+        let phrase = "勿手改";
         assert!(joined.contains(phrase), "头注释含 `{phrase}`：\n{joined}");
     }
     for command in ["api:check", "api:export", "pnpm"] {

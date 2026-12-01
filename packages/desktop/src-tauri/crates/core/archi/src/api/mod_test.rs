@@ -2261,7 +2261,7 @@ fn 双草稿可直接落盘() {
     assert_eq!(
         value["$comment"].as_str(),
         Some(super::SCHEMA_WRITER_NOTICE),
-        "`$comment` 取写者纪律注（与 `GENERATED_NOTICE` 分家）"
+        "`$comment` 取写者纪律注（不进生成物）"
     );
     assert_eq!(
         value["properties"]["run"]["x-function"]["description"].as_str(),
@@ -2944,7 +2944,7 @@ path = [\"crates/infra/archi/\"]
 
 /// 边界：`meta()` 三常量稳定（`tool_version` = 编译期常量、摘要 `sha256:<64 hex>` 且与
 /// **独立重算** `common.json` 的 `sha256` 逐字相等、短形恰 12 位十六进制、方言常量 =
-/// draft 2020-12、警示文案含「勿手改」语义）。
+/// draft 2020-12）。
 #[test]
 fn meta三常量形态() {
     use sha2::{Digest, Sha256};
@@ -2989,18 +2989,6 @@ fn meta三常量形态() {
         meta.schema_uri,
         "https://json-schema.org/draft/2020-12/schema"
     );
-    assert!(
-        meta.generated_notice.contains("勿手改") && meta.generated_notice.contains("生成物检查"),
-        "警示文案含「勿手改」与生成物检查语义：{}",
-        meta.generated_notice
-    );
-    assert!(
-        !meta.generated_notice.contains("api:check")
-            && !meta.generated_notice.contains("api:export")
-            && !meta.generated_notice.contains("pnpm"),
-        "警示文案零本仓脚本名（通用工作区没有这些命令）：{}",
-        meta.generated_notice
-    );
 }
 
 #[test]
@@ -3011,7 +2999,6 @@ fn meta幂等且三处产出物载元一致() {
     assert_eq!(first.tool_version, second.tool_version);
     assert_eq!(first.common_digest, second.common_digest);
     assert_eq!(first.schema_uri, second.schema_uri);
-    assert_eq!(first.generated_notice, second.generated_notice);
 
     let temp = TempDir::new("meta-shares");
     temp.write_model(
@@ -3069,11 +3056,6 @@ fn meta幂等且三处产出物载元一致() {
             "{label} 含同一摘要短串 `{short}`：\n{text}"
         );
     }
-    assert!(
-        module_file.content.contains(meta().generated_notice),
-        "`.i.rs` 头注释逐字取同一份载元的 generated_notice：\n{}",
-        module_file.content
-    );
 }
 
 /// 异常（AC-12）：`meta()` 纯计算零 IO 零 spawn——调用前后 tempdir 全量字节快照相等；
@@ -4070,7 +4052,7 @@ fn artifact_check的meta投影() {
         vec!["toolVersion", "commonDigest"],
         "meta 二字段"
     );
-    for absent in ["schemaUri", "schema_uri", "generatedNotice", "common"] {
+    for absent in ["schemaUri", "schema_uri", "common"] {
         assert!(
             !value.as_object().expect("对象").contains_key(absent)
                 && !value["meta"]

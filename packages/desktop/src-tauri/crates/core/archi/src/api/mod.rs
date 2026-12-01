@@ -104,8 +104,6 @@ pub struct ApiMeta {
     pub common_digest: String,
     /// schema 方言常量（draft 2020-12）
     pub schema_uri: &'static str,
-    /// 生成物警示文案（schema 的 `$comment` 与 `.i.*` 头注释共用）
-    pub generated_notice: &'static str,
     /// 跨语言映射规则表（键 = 协议名字，值 = 各语言单槽位；D54 ②）
     pub common: BTreeMap<String, CommonRule>,
 }
@@ -193,7 +191,6 @@ pub fn meta() -> ApiMeta {
         tool_version: env!("CARGO_PKG_VERSION"),
         common_digest: format!("sha256:{digest}"),
         schema_uri: SCHEMA_URI,
-        generated_notice: GENERATED_NOTICE,
         // 资产恒在场且形态由 `load_contracts` 把关；此处不 panic（见上注）。
         common: parse_common(COMMON_JSON).unwrap_or_default(),
     }
@@ -736,10 +733,6 @@ pub(crate) fn entry_problem_reason(problem: &paths::EntryProblem) -> String {
 }
 
 /// 接口骨架的写者纪律注（`$comment`；人员可读、零判据读者）。
-///
-/// **`GENERATED_NOTICE` 与写者纪律分家**：前者经 `emit::notice_lines` 进 `.i.rs` / `.i.ts`
-/// 头注释，改它即改生成物字节（须与在案生成物同批重生成）。故写者纪律另立一条常量，
-/// 只出现在新骨架的 `$comment` 里。
 const SCHEMA_WRITER_NOTICE: &str = "本文件是手写接口真相（不是生成物）：导出名 / 签名 / 类型的唯一持有者；`x-function.description` 只写调用方要知道的语义、MUST NOT 复述签名；改完用 `archi_api` 的 `check` 自查";
 
 /// 接口骨架文本（六顶层键、每 op 一项 `x-function`、每类型一项 `$defs` + `properties`
@@ -1074,9 +1067,6 @@ pub(crate) const COMMON_JSON: &str = include_str!("common.json");
 /// schema 方言常量（draft 2020-12；消费方 MUST 按此方言 + `strict: "log"` 校验，
 /// `x-*` 是未知关键字）。
 const SCHEMA_URI: &str = "https://json-schema.org/draft/2020-12/schema";
-
-/// 生成物警示文案（`$comment` 与 `.i.*` 头注释共用同一句）。
-const GENERATED_NOTICE: &str = "本文件由元素的契约 markdown 生成，勿手改：手改将在下次生成时被覆盖，且与契约的差异会被生成物检查判出";
 
 /// 索引侧有界枚举（`diff::api_dir_artifacts`）的深度上限（分层目录深度随 FQN 深度增长，8 层
 /// 对「`Frontend/Components/Agent/` 级」留足余量；本值只防环，不是布局判据）。
