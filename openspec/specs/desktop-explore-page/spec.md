@@ -13,7 +13,7 @@
 - **从已有文档创建**（导入入口）：触发器 SHALL 打开下拉菜单（`DropdownMenu`），经导入扫描列出 explores 目录中未被绑定且 **stem 为 kebab-case** 的 `*.md`（命令层以 store 清单滤除已绑定、再滤除非 kebab stem）；扫描中 SHALL 呈「扫描中…」、空结果 SHALL 呈空态提示、扫描失败 SHALL 以 toast 呈现后端原文（菜单保持空面，不崩）；选中即创建 `ExploreRecord` 绑定该文件（`name` = 文件 stem、`title` 初始 = name，invoke 携显式名），建档失败 SHALL 以 toast 呈现错误原文；
 - **新话题**（创建入口）：触发器 SHALL 打开标准对话框（`StandardDialog`，标题「新建探索」，footer「取消 / 提交」），输入**需求自然语言**（多行文本）建档——前端以 `name = null` 调 `create_explore_record`（后端同事务生成占位名 `draft-*` 与临时标题，见 desktop-workspace-store「ExploreRecord 模型与 explore 清单操作面」），MUST NOT 要求用户输入 kebab 名、MUST NOT 由应用预建空文件或落盘 `explore.md`（内容唯一真源在磁盘，笔记由 agent 会话经专用工具定名落盘，见 desktop-agent-execution「会话级工具面注入与 explore 笔记工具」；未落盘期间预览呈空态）。kebab-case 本地校验 SHALL 随新话题入口退役（空白输入 SHALL 于提交时行内拒绝并零 invoke；kebab 过滤仅存导入路径）。建档成功后 SHALL 关窗并携路由 `state.autoPrompt = 需求` 导航进详情（auto-send 见「会话链与 stance 前导」）。
 
-agent 会话中**经专用工具 `create_explore_note` 定名落盘**的笔记 SHALL 随记录 in-place 改名即时进入清单（文件与记录同名绑定）；**绕过专用工具**（如经 bash 重定向）新建的 explore 文件 MUST NOT 自动进入清单（绑定是显式动作，未导入前于清单隐形）。清单条目 SHALL 提供删除入口（删记录不动磁盘文件；该记录名下的会话 runs 与事件随记录在 store 层同事务级联删除——对话随身份消亡，磁盘笔记文件是唯一保留物）。
+agent 会话中**经专用工具 `create_explore_note` 定名落盘**的笔记 SHALL 随记录 in-place 改名即时进入清单（定名成功结果到达即刷新，不待会话轮终态；文件与记录同名绑定）；**绕过专用工具**（如经 bash 重定向）新建的 explore 文件 MUST NOT 自动进入清单（绑定是显式动作，未导入前于清单隐形）。清单条目 SHALL 提供删除入口（删记录不动磁盘文件；该记录名下的会话 runs 与事件随记录在 store 层同事务级联删除——对话随身份消亡，磁盘笔记文件是唯一保留物）。
 
 #### Scenario: 清单按 workspace 过滤且来自 store
 
@@ -39,7 +39,7 @@ agent 会话中**经专用工具 `create_explore_note` 定名落盘**的笔记 S
 #### Scenario: 专用工具定名即时入清单
 
 - **WHEN** agent 在会话中经 `create_explore_note(name="agent-topic", …)` 定名成功
-- **THEN** 记录名变为 `agent-topic`，清单条目随刷新以新名呈现；绕过专用工具新建的 `rogue.md` 不进入清单（经导入扫描选中后才出现）
+- **THEN** 记录名变为 `agent-topic`，清单在成功结果到达后即以新名呈现（不待 run 终态）；绕过专用工具新建的 `rogue.md` 不进入清单（经导入扫描选中后才出现）
 
 #### Scenario: 清单渲染 title
 
@@ -48,7 +48,7 @@ agent 会话中**经专用工具 `create_explore_note` 定名落盘**的笔记 S
 
 ### Requirement: 双栏详情与实时预览
 
-探索详情页（`/explores/:name`）SHALL 为左右双栏布局（resizable，可拖分界）：左对话区、右文档预览。详情头 SHALL 渲染 `title`。预览 SHALL 经 `explore_doc_path` 派生绝对路径 + 通用 `read_file` 读取磁盘 `explore.md` 并以既有 `MarkdownDocRenderer` 渲染（路径解析按臂单次、读取与 watch 订阅共用）；页面挂载时 SHALL 对当前 explore.md 发起 watch 订阅，收到修改信号后前端防抖再显式重读刷新（数据面无轮询）。目标文件未落盘或已被删除时预览 SHALL 呈空态（记录保留、不报错）。记录 `promoted_to` 非空时（已 promote），详情 SHALL 显示「已转变更」徽标与「查看变更」跳转（路由 `/changes/<promoted_to>`），预览区 SHALL 显示已 promote 提示而非继续读 `.dev-team/explores/<name>.md`（笔记已移走）。
+探索详情页（`/explores/:name`）SHALL 为左右双栏布局（resizable，可拖分界）：左对话区、右文档预览。详情头 SHALL 渲染 `title`。预览 SHALL 经 `explore_doc_path` 派生绝对路径 + 通用 `read_file` 读取磁盘 `explore.md` 并以既有 `MarkdownDocRenderer` 渲染（路径解析按臂单次、读取与 watch 订阅共用）；页面挂载时 SHALL 对当前 explore.md 发起 watch 订阅，收到修改信号后前端防抖再显式重读刷新（数据面无轮询）。目标文件未落盘或已被删除时预览 SHALL 呈空态（记录保留、不报错），且 MUST NOT 呈现「刷新」入口（空态无刷新对象；刷新入口仅在文档在盘时呈现）。记录 `promoted_to` 非空时（已 promote），详情 SHALL 显示「已转变更」徽标与「查看变更」跳转（路由 `/changes/<promoted_to>`），预览区 SHALL 显示已 promote 提示而非继续读 `.dev-team/explores/<name>.md`（笔记已移走）。
 
 #### Scenario: 预览随磁盘刷新
 
@@ -58,7 +58,7 @@ agent 会话中**经专用工具 `create_explore_note` 定名落盘**的笔记 S
 #### Scenario: 未落盘与已删除空态
 
 - **WHEN** 新话题尚未落盘，或磁盘 explore.md 被删除
-- **THEN** 预览呈空态，页面不报错；文件（重）出现后经 watch 信号恢复内容
+- **THEN** 预览呈空态、无「刷新」入口，页面不报错；文件（重）出现后经 watch 信号恢复内容（刷新入口随文档在盘呈现）
 
 #### Scenario: promoted 态呈现
 
@@ -131,21 +131,26 @@ agent 会话中**经专用工具 `create_explore_note` 定名落盘**的笔记 S
 
 ### Requirement: 免命名定名与改名感知
 
-占位名 SHALL 仅存在于 store 记录名（从未落盘——世上不存在占位名文件路径）；定名 SHALL 唯一经 agent 会话内的 `create_explore_note(name, content)` 原子完成（文件落盘 + 记录 in-place 改名，引擎侧契约见 desktop-agent-execution「会话级工具面注入与 explore 笔记工具」），前端 MUST NOT 提供定名 / 改名入口（`rename_explore_record` 维持不接线）。**改名感知（id 桥）**：详情页 SHALL 在 run 终态（`running` true→false 既有 effect）时刷新清单并**按记录 `id`**（in-place 改名不变）重寻记录——名变则 `navigate replace(/explores/<新名>)`，`useExploreDoc` 以 name 为依赖自动重订阅新路径（既有机制零改）；刷新与导航之间按旧名寻址 miss SHALL 以既有记录快照兜底，MUST NOT 闪现 MissingRecord 占位。**中间窗口**：定名发生到 run 终态之间页面停留占位名（URL / watch 旧路径、预览空态、标题「分析中」），run 终态后一次收敛（与「分析中」临时标题同窗，留痕接受）。**promote 门禁**：记录名为占位前缀时「启动变更」 SHALL 得到后端显式 `Err`（引导先完成会话定名，见 desktop-explore-queries「promote_explore 命令与笔记搬运」）并照既有行内错误呈现；定名后 promote 入口语义不变。
+占位名 SHALL 仅存在于 store 记录名（从未落盘——世上不存在占位名文件路径）；定名 SHALL 唯一经 agent 会话内的 `create_explore_note(name, content)` 原子完成（文件落盘 + 记录 in-place 改名，引擎侧契约见 desktop-agent-execution「会话级工具面注入与 explore 笔记工具」），前端 MUST NOT 提供定名 / 改名入口（`rename_explore_record` 维持不接线）。**改名感知（id 桥）**：详情页 SHALL 在两个时机刷新清单并**按记录 `id`**（in-place 改名不变）重寻记录——① 会话观测到 `create_explore_note` **成功结果**（工具部件成功输出；运行中实时消息与重放历史同样生效）；② run 终态（`running` true→false 既有 effect，兜底）。名变则 `navigate replace(/explores/<新名>)`，`useExploreDoc` 以 name 为依赖自动重订阅新路径（既有机制零改）；刷新与导航之间按旧名寻址 miss SHALL 以既有记录快照兜底，MUST NOT 闪现 MissingRecord 占位。**定名即时收敛**：工具执行体先落盘 + 记录改名、后出结果事件，故成功结果到达时库内已可读新名——前端 SHALL 立即刷新清单与文档，MUST NOT 停留占位名等待 run 终态；重放历史含成功结果而当前记录仍为占位名时（中途离开后重进 / 终态时详情页未挂载）SHALL 在装载时同样对账刷新。同步 SHALL 按工具调用 `id` 幂等（重放 / 重挂不重复触发）；`is_error` 结果 MUST NOT 触发同步（记录未改名，无收敛对象）。**promote 门禁**：记录名为占位前缀时「启动变更」 SHALL 得到后端显式 `Err`（引导先完成会话定名，见 desktop-explore-queries「promote_explore 命令与笔记搬运」）并照既有行内错误呈现；定名后 promote 入口语义不变。
 
-#### Scenario: 原子定名收敛
+#### Scenario: 原子定名即收敛（运行中）
 
-- **WHEN** agent 首轮经 `create_explore_note(name="api-retry", …)` 定名成功且 run 转入终态
-- **THEN** 记录 `name="api-retry"`（`id` / `session_id` 不变）、磁盘出现 `.dev-team/explores/api-retry.md`、占位名文件不存在；URL replace 至 `/explores/api-retry`、清单刷新、预览读新名文件，title 与 workflow_type 回填照常触发
+- **WHEN** agent 首轮经 `create_explore_note(name="api-retry", …)` 定名成功且 run 仍在进行
+- **THEN** 记录 `name="api-retry"`（`id` / `session_id` 不变）、磁盘出现 `.dev-team/explores/api-retry.md`、占位名文件不存在；详情页在成功结果到达即刷新清单、URL replace 至 `/explores/api-retry`、watch 重订、预览读新名文件，title 与 workflow_type 回填照常触发（不待 run 终态）
 
-#### Scenario: 终态前中间窗口
+#### Scenario: 定名前保持占位形态
 
-- **WHEN** `create_explore_note` 已执行成功而 run 仍在进行
-- **THEN** 详情页 URL / watch / 预览仍停留占位名（预览空态、标题「分析中」），无报错；run 终态后经 id 桥一次收敛到新名
+- **WHEN** `create_explore_note` 尚未执行或执行失败而 run 仍在进行
+- **THEN** 详情页 URL / watch / 预览停留占位名（预览空态），无报错；成功结果到达后按上一条即时收敛
+
+#### Scenario: 重进对账（重放历史含成功结果）
+
+- **WHEN** 详情页在定名成功后卸载，重进时会话重放历史含成功结果而清单快照仍为占位记录
+- **THEN** 装载完成即刷新清单并按 id 桥收敛到新名；重放历史无成功结果（或仅错误结果）时零刷新
 
 #### Scenario: 刷新导航无 MissingRecord 闪现
 
-- **WHEN** run 终态触发的清单刷新完成后、URL 替换完成前，详情页按旧名（占位名）从清单寻址记录
+- **WHEN** 定名成功或 run 终态触发的清单刷新完成后、URL 替换完成前，详情页按旧名（占位名）从清单寻址记录
 - **THEN** 以既有记录快照兜底呈现（不闪现 MissingRecord 占位），随 `navigate replace` 完成后按新名寻址
 
 #### Scenario: promote 占位拦截
@@ -265,8 +270,8 @@ agent 会话中**经专用工具 `create_explore_note` 定名落盘**的笔记 S
 | `packages/desktop/src/views/explores/explore-list-view.tsx`（新） | 清单页 + 新建流程 | store 清单按 root 过滤；右上角两个图标触发器（`explore-create-open` / `explore-import-open`，tooltip 补足语义）分别挂新建对话框与导入下拉；删除入口（不动文件，对话随记录级联清）；onCreated 先 refresh 清单再导航携 `state.autoPrompt`；清单数据区经 `groupExploreRecords` 派生两组后分区渲染（`explore-items` 容器内 `explore-group-active` / `explore-group-promoted` 两个 `section`，组标题携计数、组内空渲染占位文案；零记录维持 `explore-list-empty` 且不渲染分组区） |
 | `packages/desktop/src/lib/explore-groups.ts` | 清单分组与排序纯函数 | `groupExploreRecords(records: ExploreRecord[]) => { active: ExploreRecord[]; promoted: ExploreRecord[] }`：按 `promotedTo` 二分；组内 `createdAt` 倒序、同刻 `id` 倒序；拷贝后排序（入参只读）；零 IO、零 invoke、零 React 依赖（与 `lib/explore-title.ts` / `lib/explore-stance.ts` 同族） |
 | `packages/desktop/src/views/explores/explore-detail-view.tsx`（新） | 详情页（路由页） | 自路由参数派生选中（无本地 state 双轨）：URL 名 find → 快照 id 重寻（id 桥）→ 快照本体兜底；workspace 根切换带旧选中即 replace 落 `/explores`；渲染委托 `ExploreDetailPane` |
-| `packages/desktop/src/views/explores/explore-detail-pane.tsx`（原 `explore-detail-view.tsx`） | 双栏详情呈现面 | props 注入 `record` / `list`（零 URL 派生）；resizable 分栏；左对话区右预览；对话区唯一呈现入口为 `AgentSessionView`（`root` + 记录回写的 `sessionId` + `composer` = `<ExploreComposer />`，实时流双起点、滚动与消息状态归组件）；run 终态 id 桥（refresh → 按 id 重寻 → 名变 `navigate replace`）；promote 错误行内呈现照旧；对话区滚动承载零改动（虚拟窗口与 sticky 吸附全在 `AgentMessages` / `message-scroller` 内部，本页零滚动代码、零列表窗口状态） |
-| `views/explores/components/`（composer / 预览 / 新建对话框 / 导入下拉；`explore-conversation.tsx` 已删） | 呈现件 | 对话区由 `components/agent/AgentSessionView` 承载（私有渲染实现收编，用例随迁组件族测试）；`ExploreComposer`（`running` / `onSend` / `onStop`，testid 前缀 `explore-*`）为 `AgentInput` 薄适配，经 composer 插槽注入；ask_user_question 静态卡片；预览复用 `MarkdownDocRenderer` |
+| `packages/desktop/src/views/explores/explore-detail-pane.tsx`（原 `explore-detail-view.tsx`） | 双栏详情呈现面 | props 注入 `record` / `list`（零 URL 派生）；resizable 分栏；左对话区右预览；对话区唯一呈现入口为 `AgentSessionView`（`root` + 记录回写的 `sessionId` + `composer` = `<ExploreComposer />`，实时流双起点、滚动与消息状态归组件）；定名即时同步 + run 终态双触发 id 桥（`create_explore_note` 成功结果到达即 refresh → 按 id 重寻 → 名变 `navigate replace`；重放历史含成功结果且记录仍为占位名时装载对账）；预览「刷新」与定名同步共用 doc+list 同点刷新回调；promote 错误行内呈现照旧；对话区滚动承载零改动（虚拟窗口与 sticky 吸附全在 `AgentMessages` / `message-scroller` 内部，本页零滚动代码、零列表窗口状态） |
+| `views/explores/components/`（composer / 预览 / 新建对话框 / 导入下拉；`explore-conversation.tsx` 已删） | 呈现件 | 对话区由 `components/agent/AgentSessionView` 承载（私有渲染实现收编，用例随迁组件族测试）；`ExploreComposer`（`running` / `onSend` / `onStop`，testid 前缀 `explore-*`）为 `AgentInput` 薄适配，经 composer 插槽注入；ask_user_question 静态卡片；预览复用 `MarkdownDocRenderer`；预览「刷新」入口仅在文档在盘时呈现（空态无入口） |
 | `views/explores/components/explore-create-dialog.tsx`（改） | 新建对话框 | `StandardDialog` 弹窗（标题「新建探索」、footer「取消 / 提交」、trigger 由清单页注入）：需求 textarea（testid `explore-topic-requirement`）以 `name = null` invoke建档；空白提交行内拒绝零 invoke；成功后清空输入并关窗；onCreated 携占位名 + 需求 trim 后回调；错误经 `explore-create-error` 行内呈现（不跨提交残留） |
 | `views/explores/components/explore-open-file.tsx`（新） | 导入下拉菜单 | `DropdownMenu`（trigger 由清单页注入，base-ui 触发 props 原样落地）：挂载即 `scan_explores(root)`（root 切换重扫、旧应答取消抑制）；扫描中 / 空态 / 候选三形态（`explore-import-loading` / `explore-import-empty` / `explore-import-item`）；扫描与建档失败经 toast 呈现、不阻断菜单；选中候选以显式名 invoke，成功后 onCreated(entry.name, null) |
 | `views/explores/hooks/use-explore-session.ts`（改） | 会话链与刷新编排 | `useExploreSession(root, record, autoPrompt?) => { sessionId, session, send, stop, ... }`；改走 `useAgentSession`（重放装载 + 链参数经 body 穿透）；stance 文本组装与 auto-send 闸门留本 hook（来源侧），首轮 stance 分形调用（占位 → 命名指令形 / 已定名 → 定位形）与三条件 auto-send effect 语义不变；会话 id 经记录回写 / `ensureExploreSession` 补齐后交组件挂流；watch 信号防抖 → `read_file` 显式刷新 |

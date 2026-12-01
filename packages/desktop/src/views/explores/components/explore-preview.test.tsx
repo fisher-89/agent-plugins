@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { render } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vite-plus/test';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 
 import type { ExploreDoc } from '../hooks/use-explore-doc';
 import { ExplorePreview } from './explore-preview';
@@ -23,6 +23,11 @@ const refresh = vi.fn();
 
 beforeEach(() => {
   markdownSpy.mockClear();
+  refresh.mockClear();
+});
+
+afterEach(() => {
+  cleanup();
 });
 
 describe('ExplorePreview：流式期间不重解析笔记', () => {
@@ -46,5 +51,21 @@ describe('ExplorePreview：流式期间不重解析笔记', () => {
       />,
     );
     expect(markdownSpy).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('ExplorePreview：刷新入口仅在文档在盘时呈现', () => {
+  it('空态（doc = null，未落盘 / 已删除）→ 无刷新入口', () => {
+    render(<ExplorePreview doc={null} loading={false} onRefresh={refresh} />);
+
+    expect(screen.getByTestId('preview-empty')).toBeTruthy();
+    expect(screen.queryByTestId('preview-refresh')).toBeNull();
+  });
+
+  it('文档在盘 → 刷新入口在场，点击回调 onRefresh', () => {
+    render(<ExplorePreview doc={DOC} loading={false} onRefresh={refresh} />);
+
+    fireEvent.click(screen.getByTestId('preview-refresh'));
+    expect(refresh).toHaveBeenCalledTimes(1);
   });
 });

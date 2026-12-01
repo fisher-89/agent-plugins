@@ -27,7 +27,8 @@ function toEnvelope(doc: ExploreDoc): ArtifactEnvelope {
 /**
  * 预览（详情页右栏）：read_explore 文本经既有 MarkdownDocRenderer 渲染；
  * 未落盘 / 已删除呈空态（记录保留、不报错），文件（重）出现后经 watch 信号
- * 恢复内容。watch 信号为失效信号（无内容），刷新一律显式拉取。
+ * 恢复内容。watch 信号为失效信号（无内容），刷新一律显式拉取。空态无刷新
+ * 对象——刷新入口仅在文档在盘时呈现。
  */
 function ExplorePreviewBase({ doc, loading, onRefresh }: ExplorePreviewProps): React.JSX.Element {
   // doc 引用只在 read/watch 刷新时变化；流式 delta 期间三者稳定。
@@ -45,14 +46,16 @@ function ExplorePreviewBase({ doc, loading, onRefresh }: ExplorePreviewProps): R
               刷新中…
             </span>
           )}
-          <button
-            type="button"
-            className="cursor-pointer border-0 bg-transparent p-0 text-xs text-muted-foreground underline hover:text-foreground"
-            data-testid="preview-refresh"
-            onClick={onRefresh}
-          >
-            刷新
-          </button>
+          {doc !== null && (
+            <button
+              type="button"
+              className="cursor-pointer border-0 bg-transparent p-0 text-xs text-muted-foreground underline hover:text-foreground"
+              data-testid="preview-refresh"
+              onClick={onRefresh}
+            >
+              刷新
+            </button>
+          )}
         </span>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">

@@ -6,8 +6,10 @@ import { Button } from '@/components/ui/button';
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable';
 
 import { AgentSessionView, type AgentSessionActions } from '../../components/agent';
+import type { AgentUIMessage } from '../../lib/agent-adapter';
 import { extractMarkdownTitle } from '../../lib/explore-title';
 import { extractWorkflowType } from '../../lib/explore-workflow-type';
+import { asRecord } from '../../lib/parse';
 import type { ExploreRecord } from '../../types/dto';
 import { ExploreComposer } from './components/explore-composer';
 import { ExplorePreview } from './components/explore-preview';
@@ -160,6 +162,57 @@ function useRecordBackfill(
     promotedTo,
     list.updateWorkflowType,
   );
+}
+
+/** 定名工具部件名（`tool-<工具名>` 信封；与后端 `create_explore_note` 工具名、
+ * stance 文案三处同字面量，改动需同步） */
+const NOTE_TOOL_PART = 'tool-create_explore_note';
+
+/** 占位名前缀（与 store `EXPLORE_PLACEHOLDER_PREFIX`、`lib/explore-stance.ts`
+ * 双源互链——前端不引后端常量，改动需同步） */
+const DRAFT_NAME_PREFIX = 'draft-';
+
+/** 定名工具**成功**结果的工具调用 id（非定名工具 / 未完成 / 错误结果 → null）。
+ * `isError` 显式 `false` 才认成功——载荷形态无从保证，缺失按失败处理（宁缺
+ * 勿滥：错误结果不会改名，无收敛对象）。 */
+function noteSuccessId(part: AgentUIMessage['parts'][number]): string | null {
+  if (part.type !== NOTE_TOOL_PART) return null;
+  if (part.state !== 'output-available') return null;
+  if (asRecord(part.output).isError !== false) return null;
+  return part.toolCallId;
+}
+
+/**
+ * 定名即时同步：`create_explore_note` 成功结果到达即刷新清单与文档，MUST NOT
+ * 等 run 终态（工具执行体先落盘 + 记录改名、后出结果事件，此刻重取清单必得
+ * 新名）。两个触发面：
+ * - run 运行中观测到成功结果（实时镜像）；
+ * - 重放历史含成功结果而当前记录仍为占位名——清单快照落后于库（中途离开后
+ *   重进 / 终态时详情页未挂载），装载即对账。
+ *
+ * 按 `toolCallId` 记账：重放 / 重挂不重复触发；错误结果跳过（记录未改名，无
+ * 收敛对象）。
+ */
+function useNoteBindingSync(
+  session: ReturnType<typeof useExploreSession>['session'],
+  staleRecord: boolean,
+  running: boolean,
+  onSynced: () => void,
+): void {
+  const handledRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    const handled = handledRef.current;
+    let synced = false;
+    for (const message of session.messages) {
+      for (const part of message.parts) {
+        const id = noteSuccessId(part);
+        if (id === null || handled.has(id)) continue;
+        handled.add(id);
+        synced = true;
+      }
+    }
+    if (synced && (running || staleRecord)) onSynced();
+  }, [running, staleRecord, session.messages, onSynced]);
 }
 
 /** promoted 态动作面：「已转变更」徽标 + 「查看变更」跳转（恒 id 寻址） */
@@ -318,16 +371,18 @@ function ChatPane({
 function PreviewPane({
   doc,
   promoted,
+  onRefresh,
 }: {
   doc: ReturnType<typeof useExploreDoc>;
   promoted: boolean;
+  onRefresh: () => void;
 }): React.JSX.Element {
   return (
     <div className="h-full min-h-0 pl-1.5">
       {promoted ? (
         <PromotedPreview />
       ) : (
-        <ExplorePreview doc={doc.doc} loading={doc.loading} onRefresh={doc.refresh} />
+        <ExplorePreview doc={doc.doc} loading={doc.loading} onRefresh={onRefresh} />
       )}
     </div>
   );
@@ -363,16 +418,27 @@ export function ExploreDetailPane({
 
   useRecordBackfill(record, promotedTo, doc.doc?.content ?? null, list);
 
+  // 文档 + 清单同点重读（定名即时同步 / 手动刷新 / run 终态兜底共用）
+  const running = session.session.running;
+  const refreshNoteAndList = useCallback(() => {
+    doc.refresh();
+    list.refresh();
+  }, [doc.refresh, list.refresh]);
+
+  // 定名成功结果到达即刷新（不待 run 终态；重放历史对账覆盖中途离开后重进）
+  useNoteBindingSync(
+    session.session,
+    record?.name.startsWith(DRAFT_NAME_PREFIX) ?? false,
+    running,
+    refreshNoteAndList,
+  );
+
   // run 终态定点重读文档（含本轮 agent 落盘 / 更新笔记的情形）+ 刷新清单
   // （id 桥数据半边）；挂载不触发。运行标记取库态（轮行含 running）
-  const running = session.session.running;
   useEffect(() => {
-    if (wasRunning.current && !running) {
-      doc.refresh();
-      list.refresh();
-    }
+    if (wasRunning.current && !running) refreshNoteAndList();
     wasRunning.current = running;
-  }, [running, doc.refresh, list.refresh]);
+  }, [running, refreshNoteAndList]);
 
   // 名变收敛（id 桥导航半边）：派生记录名与 URL 名分叉（create_explore_note
   // in-place 改名后按 id 重寻得新名）→ replace 至新名路径（不携带 state——
@@ -403,7 +469,7 @@ export function ExploreDetailPane({
         </ResizablePanel>
         <ResizableHandle withHandle />
         <ResizablePanel defaultSize="45" minSize="20">
-          <PreviewPane doc={doc} promoted={promotedTo !== null} />
+          <PreviewPane doc={doc} onRefresh={refreshNoteAndList} promoted={promotedTo !== null} />
         </ResizablePanel>
       </ResizablePanelGroup>
     </div>

@@ -686,11 +686,218 @@ describe('ExploreDetailPane：run 终态刷新与名变收敛（AC-4 收敛链�
 });
 
 // ---------------------------------------------------------------------------
-// 占位中间窗口（proposal 风险 5 留痕口径）与 promote 门禁行内呈现（AC-9）
+// 定名即时同步（create_explore_note 成功结果 → 不等 run 终态）
 // ---------------------------------------------------------------------------
 
-describe('ExploreDetailPane：占位中间窗口与 promote 门禁行内呈现（AC-2 / AC-9）', () => {
-  it('正向：create 已执行、run 未终态 → 页面停留占位名、标题「分析中」、无 MissingRecord', async () => {
+/** create_explore_note 工具调用事件（assistant toolUse 块）。 */
+function noteToolUseEvent(seq: number, id: string): AgentEvent {
+  return {
+    seq,
+    timestampMs: 1727000000000,
+    turnId: 1,
+    kind: 'message',
+    role: 'assistant',
+    blocks: [
+      {
+        kind: 'toolUse',
+        id,
+        name: 'create_explore_note',
+        input: { name: 'api-retry', content: '# 接口重试策略\n正文' },
+      },
+    ],
+    parentToolUseId: null,
+  };
+}
+
+/** create_explore_note 结果事件（tool role toolResult 块）。 */
+function noteToolResultEvent(seq: number, id: string, isError: boolean): AgentEvent {
+  return {
+    seq,
+    timestampMs: 1727000000000,
+    turnId: 1,
+    kind: 'message',
+    role: 'tool',
+    blocks: [
+      {
+        kind: 'toolResult',
+        id,
+        content: isError ? '目标名已被其他探索记录占用' : '.dev-team/explores/api-retry.md',
+        isError,
+      },
+    ],
+    parentToolUseId: null,
+  };
+}
+
+describe('ExploreDetailPane：定名即时同步（成功结果到达即刷新）', () => {
+  it('正向：run 未终态收到成功结果 → 立即刷新清单并重读文档（不等终态）', async () => {
+    mockEmptySessionIpc();
+    invokeMock.mockImplementation((command: string) => {
+      if (command === 'agent_start') {
+        return Promise.resolve({
+          ...completedTurn('ses-draft-1727000001000'),
+          status: 'running',
+          finishedAt: null,
+          numTurns: null,
+          costUsd: null,
+          durationMs: null,
+        });
+      }
+      return mockEmptySessionAnswer(command);
+    });
+    const list = makeList();
+    renderDetailWithState(
+      placeholderRecord(),
+      list,
+      { autoPrompt: '首轮需求' },
+      `/explores/${PLACEHOLDER_NAME}`,
+    );
+
+    await waitFor(() => expect(startCalls()).toHaveLength(1));
+    await waitFor(() =>
+      expect(screen.getByTestId('session-meta-status').textContent).toBe('运行中'),
+    );
+    const readsBefore = invokeMock.mock.calls.filter(([name]) => name === 'read_file').length;
+
+    act(() => {
+      lastChannelLike().onmessage?.({ ipc: 'event', event: noteToolUseEvent(0, 'call-note') });
+      lastChannelLike().onmessage?.({
+        ipc: 'event',
+        event: noteToolResultEvent(1, 'call-note', false),
+      });
+    });
+
+    await waitFor(() => expect(list.refresh).toHaveBeenCalledTimes(1));
+    await waitFor(() => {
+      const reads = invokeMock.mock.calls.filter(([name]) => name === 'read_file').length;
+      expect(reads).toBeGreaterThan(readsBefore);
+    });
+  });
+
+  it('边界：结果 is_error → 不触发同步（记录未改名，无收敛对象）', async () => {
+    mockEmptySessionIpc();
+    invokeMock.mockImplementation((command: string) => {
+      if (command === 'agent_start') {
+        return Promise.resolve({
+          ...completedTurn('ses-draft-1727000001000'),
+          status: 'running',
+          finishedAt: null,
+          numTurns: null,
+          costUsd: null,
+          durationMs: null,
+        });
+      }
+      return mockEmptySessionAnswer(command);
+    });
+    const list = makeList();
+    renderDetailWithState(
+      placeholderRecord(),
+      list,
+      { autoPrompt: '首轮需求' },
+      `/explores/${PLACEHOLDER_NAME}`,
+    );
+
+    await waitFor(() => expect(startCalls()).toHaveLength(1));
+    await waitFor(() =>
+      expect(screen.getByTestId('session-meta-status').textContent).toBe('运行中'),
+    );
+
+    act(() => {
+      lastChannelLike().onmessage?.({ ipc: 'event', event: noteToolUseEvent(0, 'call-failed') });
+      lastChannelLike().onmessage?.({
+        ipc: 'event',
+        event: noteToolResultEvent(1, 'call-failed', true),
+      });
+    });
+    // 等工具卡落位（消息已处理）后断言零同步
+    const chat = await screen.findByTestId('explore-chat');
+    await waitFor(() =>
+      expect(within(chat).getAllByTestId('block-tool-use').length).toBeGreaterThan(0),
+    );
+    await act(async () => {});
+    expect(list.refresh).not.toHaveBeenCalled();
+  });
+
+  it('正向：重进时清单快照仍为占位名而重放历史含成功结果 → 装载即对账刷新', async () => {
+    invokeMock.mockImplementation((command: string) => {
+      if (command === 'read_file') return Promise.resolve(sliceOf(''));
+      if (command === 'explore_doc_path') {
+        return Promise.resolve('C:\\demo\\alpha\\.dev-team\\explores\\api-retry.md');
+      }
+      if (command === 'watch_subscribe') return Promise.resolve(1);
+      if (command === 'watch_unsubscribe') return Promise.resolve(null);
+      if (command === 'session_detail') {
+        return Promise.resolve(completedSession('ses-draft-1727000001000'));
+      }
+      if (command === 'agent_session_transcript') {
+        return Promise.resolve([
+          noteToolUseEvent(0, 'call-note'),
+          noteToolResultEvent(1, 'call-note', false),
+        ]);
+      }
+      return Promise.resolve(null);
+    });
+    const list = makeList();
+    renderDetailWithState(placeholderRecord(), list, null, `/explores/${PLACEHOLDER_NAME}`);
+
+    await waitFor(() => expect(list.refresh).toHaveBeenCalledTimes(1));
+  });
+
+  it('边界：已收口且记录已定名 → 重放历史成功结果不触发（挂载不重取清单）', async () => {
+    invokeMock.mockImplementation((command: string) => {
+      if (command === 'read_file') return Promise.resolve(sliceOf(''));
+      if (command === 'explore_doc_path') {
+        return Promise.resolve('C:\\demo\\alpha\\.dev-team\\explores\\api-retry.md');
+      }
+      if (command === 'watch_subscribe') return Promise.resolve(1);
+      if (command === 'watch_unsubscribe') return Promise.resolve(null);
+      if (command === 'session_detail') {
+        return Promise.resolve(completedSession('ses-explore-1'));
+      }
+      if (command === 'agent_session_transcript') {
+        return Promise.resolve([
+          noteToolUseEvent(0, 'call-note'),
+          noteToolResultEvent(1, 'call-note', false),
+        ]);
+      }
+      return Promise.resolve(null);
+    });
+    const list = makeList();
+    renderDetail(record({ sessionId: 'ses-explore-1' }), list);
+
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith(
+        'agent_session_transcript',
+        expect.objectContaining({ sessionId: 'ses-explore-1' }),
+      ),
+    );
+    await act(async () => {});
+    expect(list.refresh).not.toHaveBeenCalled();
+  });
+
+  it('正向：预览「刷新」→ 文档重读 + 清单对账刷新同点触发', async () => {
+    docResult = { name: 'api-retry', content: '# 接口重试策略\n正文' };
+    const list = makeList();
+    renderDetail(record(), list);
+
+    await screen.findByTestId('preview-doc');
+    const readsBefore = invokeMock.mock.calls.filter(([name]) => name === 'read_file').length;
+    fireEvent.click(screen.getByTestId('preview-refresh'));
+
+    await waitFor(() => expect(list.refresh).toHaveBeenCalledTimes(1));
+    await waitFor(() => {
+      const reads = invokeMock.mock.calls.filter(([name]) => name === 'read_file').length;
+      expect(reads).toBeGreaterThan(readsBefore);
+    });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 占位形态（定名成功前）与 promote 门禁行内呈现（AC-2 / AC-9）
+// ---------------------------------------------------------------------------
+
+describe('ExploreDetailPane：占位形态与 promote 门禁行内呈现（AC-2 / AC-9）', () => {
+  it('边界：create 尚未成功、run 未终态 → 页面停留占位名、标题「分析中」、无 MissingRecord', async () => {
     mockEmptySessionIpc();
     invokeMock.mockImplementation((command: string) => {
       if (command === 'agent_start') return new Promise<TurnSummaryLike>(() => {});
