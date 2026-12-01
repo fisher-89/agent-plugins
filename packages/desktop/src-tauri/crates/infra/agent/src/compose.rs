@@ -49,7 +49,7 @@ const CONFIG_SOURCE: &str = "config";
 ///   的 `ask = None` 即静默禁用，通用会话会失去 ask）。
 ///
 /// `protect` 位由单点 [`model_write_lock`] 逐臂置位（模型与契约资产的相位锁；判定矩阵
-/// 归 `desktop-write-protection`）：archi 臂与两处写权相位 `None`（不挂锁），其余一切
+/// 归 `desktop-write-protection`）：archi 臂与三处写权相位 `None`（不挂锁），其余一切
 /// `Some(两条：模型 + 契约)`。
 ///
 /// `before_done` 位（收口前钩子档位）只由 archi 臂置位 `Some(ArchiPreclose)`——
@@ -219,23 +219,23 @@ fn change_phase_role(source_ref: &str) -> Option<(&str, &str)> {
 /// archi 工具面注入矩阵单源（8 行含兜底行，`(phase, role)` → 下发工具名清单；
 /// 未命中即零 archi 工具）。矩阵只决定**下发面**，不决定 prompt 文本。
 ///
-/// `drift` 只给两处**直接产出漂移**的相位（写完模型 / 改完代码）；`scaffold` 与两**模型**
-/// 写工具只给两处写权相位与 archi 臂——两模型写工具的下发集合 MUST 与
+/// `drift` 只给三处**直接产出漂移**的相位（写完模型 / 改完代码）；`scaffold` 与两**模型**
+/// 写工具只给三处写权相位与 archi 臂——两模型写工具的下发集合 MUST 与
 /// [`model_write_lock`] 的不挂锁集合逐格相等（「有工具但锁着」与「锁开了却没工具」都是
 /// 错配）。`code-review` / `acceptance` 仍只读模型面（保守案：时机差是理由，不是给
 /// evaluator 发读数工具的充分理由）。
 ///
-/// **`api` 给两处写权相位**（前一变更扩面）：接口定义成了手写真相，`bootstrap` 双草稿与
+/// **`api` 给三处写权相位**（前一变更扩面）：接口定义成了手写真相，`bootstrap` 双草稿与
 /// `link` 算 `$ref` 的价值恰在起草相位；`scaffold` 的描述也指向它（不补即「指向一个未下发
 /// 的工具」）。`api` 是**只读**档，扩面不扩写权——两模型写工具的矩阵集与
 /// [`model_write_lock`] 的同集纪律逐字不变（`generate` 不在该对拍集，见下）。
 ///
-/// **`generate` 只给两处契约起草相位与 archi 臂**（本变更）：生成物的渲染输入只有
-/// schema，代码变化不影响生成物 ⇒ 契约冻结的 `implement` 期生成物恒新鲜，不给即正确；
-/// 而通用工作区没有「本仓生成命令」，起草相位与架构页会话是唯一可行落点。它是写工具但
-/// **不写模型**（只写三类生成物），故不进写权对拍集、不因对拍而改下发面。
+/// **`generate` 只给三处契约起草相位与 archi 臂**（本变更扩面到 code-analyze）：生成物的
+/// 渲染输入只有 schema，代码变化不影响生成物 ⇒ 契约冻结的 `implement` 期生成物恒新鲜，不给
+/// 即正确；而通用工作区没有「本仓生成命令」，起草相位与架构页会话是唯一可行落点。它是写
+/// 工具但**不写模型**（只写三类生成物），故不进写权对拍集、不因对拍而改下发面。
 ///
-/// **`test-design` 加 `module`**：契约在 `dev-design` 定死之后，「对着接口协议设计测试」
+/// **`test-design` 加 `module`**：契约在起草相位定死之后，「对着接口协议设计测试」
 /// 需要 `assets.interface` 的 `ops` / `types` 键名，而 `search` 只给发现面——该格恒为
 /// `search` + `module`，MUST NOT 追加其它 archi 工具。两行的向量序即 spec 所列。
 fn archi_matrix(phase: &str, role: &str) -> Option<Vec<&'static str>> {
@@ -259,6 +259,21 @@ fn archi_matrix(phase: &str, role: &str) -> Option<Vec<&'static str>> {
             mount::ARCHI_RELATION_TOOL,
             mount::ARCHI_GENERATE_TOOL,
         ]),
+        // test-only 没有 dev-design：code-analyze 是契约作者，工具面与写权同 dev-design；
+        // 其 evaluator 取两只只读工具核对契约资产落盘与模型声明
+        ("code-analyze", "executor") => Some(vec![
+            mount::ARCHI_MODULE_TOOL,
+            mount::ARCHI_SEARCH_TOOL,
+            mount::ARCHI_API_TOOL,
+            mount::ARCHI_DRIFT_TOOL,
+            mount::ARCHI_SCAFFOLD_TOOL,
+            mount::ARCHI_ELEMENT_TOOL,
+            mount::ARCHI_RELATION_TOOL,
+            mount::ARCHI_GENERATE_TOOL,
+        ]),
+        ("code-analyze", "evaluator") => {
+            Some(vec![mount::ARCHI_MODULE_TOOL, mount::ARCHI_SEARCH_TOOL])
+        }
         ("dev-design", "evaluator") => {
             Some(vec![mount::ARCHI_MODULE_TOOL, mount::ARCHI_SEARCH_TOOL])
         }
@@ -282,15 +297,18 @@ fn archi_matrix(phase: &str, role: &str) -> Option<Vec<&'static str>> {
 /// `Some(两条)` = 挂会话级禁区规则（模型声明目录 + 契约资产目录，两串模板各自单源）。
 ///
 /// 政策：可写 ⟺ 架构页会话（`source = "archi"`） ∨ (`source = "change"` ∧
-/// `(phase, role) = (proposal|dev-design, executor)`)。其余一切锁定——含
+/// `(phase, role) = (proposal|dev-design|code-analyze, executor)`)。其余一切锁定——含
 /// `dev-design/evaluator` 与 `explore` / `debug`。fail-closed 方向：畸形
 /// `source_ref` / 未知 phase / 非 change 来源一律挂锁。
+///
+/// `code-analyze` 是 test-only 工作流无 `dev-design` 时的契约作者（逆向测绘既有实现并
+/// 维护接口协议）；它与 `proposal` / `dev-design` 同权，不因相位名不同而收窄。
 ///
 /// **锁面恰两条：`graph/model/**` 与 `models/**`**（规则序 = 优先级，模型目录在前）。
 /// 契约资产（`.schema.json` + `.md`）入锁的理由：`apiMissing` / `apiSignatureMismatch`
 /// 是唯二 `error` 档判据（能阻断归档），若实现相位能改契约，最省事的修法恒为「改 schema
 /// 迎合代码」，`error` 档随即名不副实。**代价如实记账**：判据在 `implement` 内不再可自愈
-/// ——实现相位发现契约写错或不可实现的唯一出路是 `backtrack` 回 `dev-design` 修订（或请
+/// ——实现相位发现契约写错或不可实现的唯一出路是 `backtrack` 回契约写权相位修订（或请
 /// 用户改用架构页会话），「飘到 backtrack 为止」是本次政策的显式选择，不是遗漏。
 ///
 /// 生成物（索引 `INDEX.toml` / `.i.rs` / `.i.ts`）与架构域看护配置**不在锁面**
@@ -302,7 +320,7 @@ fn model_write_lock(provenance: &SessionProvenance) -> Option<Vec<agent::Session
     if provenance.source == CHANGE_SOURCE {
         let phase_role = change_phase_role(provenance.source_ref.as_deref().unwrap_or(""));
         if let Some((phase, "executor")) = phase_role {
-            if phase == "proposal" || phase == "dev-design" {
+            if phase == "proposal" || phase == "dev-design" || phase == "code-analyze" {
                 return None;
             }
         }

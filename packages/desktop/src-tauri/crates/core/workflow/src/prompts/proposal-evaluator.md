@@ -29,8 +29,6 @@
 - 只读评估：不得修改 `proposal.md` 或 `specs/`。
 - 不写任何评估记录 / 工作流记录文件，不使用 write / edit / bash 落盘。
 - 证据必须引用或指向产物中的具体内容，不得泛泛而谈。
-- 架构模型已锁：MUST NOT 尝试写架构模型文件；需要改模型时把需求写进产物（design.md / tasks.md / 评审结论），由 dev-design 相位落地，或提示用户改用架构页会话维护。
-- 静态脚本（static-check / test-execution 等机械步骤）由桌面端执行，agent 内不重复执行。
 - 叙事内容用简体中文；代码标识符 / 文件路径 / CLI 命令 / 通用技术缩写 / 规范关键词保持英文。
 
 ## Check List

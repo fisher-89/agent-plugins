@@ -249,7 +249,7 @@
 命中保护时 SHALL 产出一条面向 **Agent**（首要读者，模型可见）兼可读于用户（次读者）的拒绝指令串，四类形态：
 
 - **内置 `config.json` 规则串**：SHALL 含五要素——① 该文件受写入保护（携路径）；② 该文件是工作区配置权威、Agent 不得改写；③ 如需调整须在回复中说明「改哪个字段、改成什么、为什么」并由用户自行操作；④ 若任务无法在不改该文件的前提下完成，立即停止并通知用户；⑤ 不要改用其他命令或工具尝试绕过（所有写入路径均被拦截）。④⑤ MUST NOT 省略——`deny` 不中断 run，模型被拒后会自然换路重试（write → 重定向 → `cp` → `node -e`），这两句是掐断该链的唯一手段。
-- **会话级相位锁串（本变更新增）**：SHALL 含四要素——① 该路径受**相位锁**保护（携路径与工具名 `%t`）；② 架构模型只在 `proposal` / `dev-design` 相位的执行侧（及架构页会话）可写；③ 补救路径（把需求写进 `design.md` / `tasks.md` 由 `dev-design` 相位同步模型，或请用户改用架构页会话直接维护）；④ 不要改用其他命令或工具尝试绕过（写入路径均走同一闸）。该模板 SHALL 单点定义在 `sdk/protect/reason.rs`（装配层取它构造规则串），MUST NOT 在装配层再抄一份文案。
+- **会话级相位锁串（本变更新增）**：SHALL 含四要素——① 该路径受**相位锁**保护（携路径与工具名 `%t`）；② 架构模型在本会话相位不可写（写权白名单由装配层按相位判定，不写进文案）；③ 补救路径（把需求写进 `design.md` / `tasks.md` 并停止写入，或请用户改用架构页会话直接维护）；④ 不要改用其他命令或工具尝试绕过（写入路径均走同一闸）。该模板 SHALL 单点定义在 `sdk/protect/reason.rs`（装配层取它构造规则串），MUST NOT 在装配层再抄一份文案。
 - **用户规则带 `reason`**：SHALL 原样透传配置文案，并完成占位符替换——`%s` → 命中路径，`%t` → 工具名（`write` / `edit` / `bash`），全量替换所有出现。
 - **用户规则无 `reason` 回落串**：SHALL 为通用串——该文件受写入保护（携路径与工具名）+ 请调整方案避免修改该文件 + 如无法规避立即停止并通知用户、不要改用其他命令绕过。
 - **传递面**：拒绝串 SHALL 以单条字符串返回，由 loop 侧同时写进 `SystemNotice.payload.reason`（前端 notice 展示）与 is_error `ToolResult.content`（模型可见）；保护模块 MUST NOT 自行发事件、MUST NOT 分叉出第二套文案。
@@ -263,7 +263,7 @@
 #### Scenario: 相位锁串四要素齐备
 
 - **WHEN** 非白名单相位（`implement/executor`）写 `<archi_dir>/graph/model/03-x.toml`
-- **THEN** 拒绝串含路径、「只在 `proposal` / `dev-design` 执行侧可写」、补救路径（`design.md` / `tasks.md` 或架构页会话）与「不要改用其他命令或工具尝试绕过」四要素；`%t` 已替换为实际工具名（`write` / `edit` / `bash` 三形态各一例）
+- **THEN** 拒绝串含路径、「架构模型在本会话相位不可写」、补救路径（`design.md` / `tasks.md` 或架构页会话）与「不要改用其他命令或工具尝试绕过」四要素；`%t` 已替换为实际工具名（`write` / `edit` / `bash` 三形态各一例）
 
 #### Scenario: 用户 reason 占位符替换
 
@@ -351,33 +351,33 @@
 
 保护面 SHALL 支持**会话级**规则（第三来源），用于表达「按相位条件」的写入禁区；本变更在该面上落一条**架构模型 + 契约资产相位锁**：
 
-- **政策（绝对命题）**：架构模型（`<archi_dir>/graph/model/**`）与**契约资产**（`<archi_dir>/models/**`）可写 ⟺ ① 架构页通用会话（`source = "archi"`）∨ ② (`source = "change"` ∧ `phase ∈ {proposal, dev-design}` ∧ `role = executor`)。其余一切会话锁定——**含 `dev-design/evaluator`**（白名单按 `(phase, role)` 而非 phase：评审批次不写模型、不写契约）与 `explore` / `debug`（不是「步骤」，但政策不设旁路）。
+- **政策（绝对命题）**：架构模型（`<archi_dir>/graph/model/**`）与**契约资产**（`<archi_dir>/models/**`）可写 ⟺ ① 架构页通用会话（`source = "archi"`）∨ ② (`source = "change"` ∧ `phase ∈ {proposal, dev-design, code-analyze}` ∧ `role = executor`)。其余一切会话锁定——**含 `dev-design/evaluator` / `code-analyze/evaluator`**（白名单按 `(phase, role)` 而非 phase：评审批次不写模型、不写契约）与 `explore` / `debug`（不是「步骤」，但政策不设旁路）。`code-analyze` 是 test-only 工作流无 `dev-design` 时的契约作者，与 `proposal` / `dev-design` 同权。
 - **载体**：会话规则的来源 SHALL 为 `SessionInjections.protect`（装配层从 provenance 派生，规则 glob 由 `foundation::layout` 的架构域派生族给出，`core` 不解释路径语义）；`ProtectRules` SHALL 以 `with_session(Option<Vec<SessionProtectRule>>)` 追加（`load` 的签名与「唯一 IO 点」语义逐字不变）。挂锁格 SHALL 为**两条**规则（模型声明目录 + 契约资产目录），不挂锁格仍为 `None`。
 - **规则序**：**内置（`config.json`）→ 会话（相位锁）→ 用户（自选）**，首个命中即定，MUST NOT 拼接多条 reason。会话规则排在用户之前的理由是文案：相位锁串带指路，MUST NOT 被用户自选 reason 盖掉。
 - **锁面范围（封闭四项）**：
   | 路径 | 锁 | 理由 |
   |---|---|---|
   | `<archi_dir>/graph/model/**` | ✅ | 它就是「模型」 |
-  | `<archi_dir>/models/**`（契约资产 md / schema） | ✅ | 契约是**手写真相**，`apiMissing` / `apiSignatureMismatch` 是唯二 `error` 档判据 ⇒「改契约迎合代码」必须结构上不可达，否则 `error` 档名不副实。**代价如实记账**：实现相位一旦发现契约写错或不可实现，判据在 `implement` 内**不再可自愈**——唯一出路是 `backtrack` 回 `dev-design` 修订（或请用户改用架构页会话）；这条「飘到 backtrack 为止」是本次政策的显式选择，不是遗漏 |
+  | `<archi_dir>/models/**`（契约资产 md / schema） | ✅ | 契约是**手写真相**，`apiMissing` / `apiSignatureMismatch` 是唯二 `error` 档判据 ⇒「改契约迎合代码」必须结构上不可达，否则 `error` 档名不副实。**代价如实记账**：实现相位一旦发现契约写错或不可实现，判据在 `implement` 内**不再可自愈**——唯一出路是 `backtrack` 回契约写权相位修订（或请用户改用架构页会话）；这条「飘到 backtrack 为止」是本次政策的显式选择，不是遗漏 |
   | `<archi_dir>/graph/INDEX.toml` | ❌ | 生成物，「MUST NOT 手改」已足够；生成归 `archi_generate` 与 IPC 生成命令 |
   | `<archi_dir>/graph/model` 之外的 `<archi_dir>` 其它子树（`.i.rs` / `.i.ts` 生成物、`config.json`） | ❌ | 生成物与看护配置不是契约；生成物由专用工具写、配置不是模型 |
 - **判定的工具面覆盖（本变更扩面）**：本相位锁与用户规则 SHALL 对**全部写模型 / 写契约入口**生效——`write` / `edit` 按入参 `path` 判定、`bash` 按写入面提取判定（既有三路），两个 agent 模型写工具（`archi_element` / `archi_relation`）SHALL 在**落点解析之后**以解析出的目标文件过**同一** `ProtectRules`，生成物写工具（`archi_generate`）SHALL 在**写盘之前**把**每一份**应生成物过同一 `ProtectRules`（同一规则序、同一首命中即拒、同一拒串族；MUST NOT 另立规则集、MUST NOT 另写文案）。落点只有 `plan_*` 之后才知道、应生成集只有 `workspace_render` 之后才知道，故判定点可在执行体内（实现选择归 `desktop-archi-agent`）；MUST NOT 因为「工具没有 `path` 入参」而把它判在保护射程之外。
 - **fail-closed 方向**：`source_ref` 畸形 / 短段 / 未知 phase / 非 change 与 archi 来源 → **挂锁**（与工具面「零 archi 工具」同方向）。装配层 MUST NOT 因解析失败而放行写权。
 - **拒绝文案 SHALL 分两份（本变更新增第二份）**：模型目录与契约目录的拒串 MUST NOT 共用一份——模型串通篇说「架构模型 / 元素与关系」，拿它拒 `.schema.json` 会三重误导（说错了对象、说错了动作、给错了出路）。
-  - **模型串**（既有 `SESSION_LOCK_TEMPLATE`，逐字不变）：四要素——① 该路径受相位锁保护并携路径与工具名（`%t`）；② 架构模型只在 `proposal` / `dev-design` 相位的执行侧（及架构页会话）可写；③ 补救路径——把需求写进 `design.md` / `tasks.md` 由 `dev-design` 相位同步模型，或请用户改用架构页会话直接维护；④ **不要改用其他命令或工具尝试绕过**（写入路径均走同一闸）。
-  - **契约串**（新增 `CONTRACT_LOCK_TEMPLATE`，单点定义在 `sdk/protect/reason.rs`）：① 该路径受相位锁保护并携路径与工具名（`%t`）；② 接口定义（`.schema.json`）与模块文档（`.md`）只在 `proposal` / `dev-design` 相位的执行侧（以及架构页会话）写入，实现相位只实现契约、不改契约；③ **三条出路写死**——代码与契约不符时先确认哪一方对：契约对就**改代码追上它**；契约确实不可实现或写错，就停下来说明冲突、由用户决定走 `backtrack` 回 `dev-design` 修订；或请用户改用架构页会话直接维护；④ **不要改用其他命令或工具尝试绕过**（所有写入路径均被拦截）。③ 不是修辞：被拒的模型会自然换路重试（`write` → 重定向 → `cp` → `node -e`），不给具体出路就是被拒进死循环。
+  - **模型串**（既有 `SESSION_LOCK_TEMPLATE`，政策变为本会话禁令、补救路径为写进产物并停止写入）：四要素——① 该路径受相位锁保护并携路径与工具名（`%t`）；② 架构模型在本会话相位不可写；③ 补救路径——把需求写进 `design.md` / `tasks.md` 并停止对该路径的写入尝试，或请用户改用架构页会话直接维护；④ **不要改用其他命令或工具尝试绕过**（写入路径均走同一闸）。
+  - **契约串**（新增 `CONTRACT_LOCK_TEMPLATE`，单点定义在 `sdk/protect/reason.rs`）：① 该路径受相位锁保护并携路径与工具名（`%t`）；② 接口定义（`.schema.json`）与模块文档（`.md`）在本会话相位不可写；③ **三条出路写死**——代码与契约不符时先确认哪一方对：契约对就**改代码追上它**；契约确实不可实现或写错，就停下来说明冲突、等待后续裁决；或请用户改用架构页会话直接维护；④ **不要改用其他命令或工具尝试绕过**（所有写入路径均被拦截）。③ 不是修辞：被拒的模型会自然换路重试（`write` → 重定向 → `cp` → `node -e`），不给具体出路就是被拒进死循环。
 - **与架构页通路零冲突**：`source = "archi"` 的会话 MUST NOT 挂会话锁（通路 B 的可写性是既有承诺，见 `desktop-archi-agent`「模型 = 源码（两条写入口与写纪律）」）。
 - **不是安全边界（如实留痕）**：会话锁与内置锁同一口径——`bash` 内容级写入检测是启发式，`git stash` / `git clean` 等**批量动作**不按相位判别（`BulkGlobs` 与相位无关）；`git checkout <ref> -- <path>`、重定向 / `tee` / node-inline 等**单路径**形态已被会话规则覆盖。该缺口 MUST NOT 被表述为「模型目录或契约目录在非白名单相位不可改」。
 
 #### Scenario: 白名单相位写模型成功
 
-- **WHEN** 以 `source = "change"`、`source_ref = <id>/dev-design/executor/2` 发起会话并以 `write` / `edit` 改 `<archi_dir>/graph/model/*.toml`
+- **WHEN** 以 `source = "change"`、`source_ref = <id>/dev-design/executor/2`（或 `<id>/code-analyze/executor/1`）发起会话并以 `write` / `edit` 改 `<archi_dir>/graph/model/*.toml`
 - **THEN** `evaluate` 返回 `None`（会话规则缺席），写入照常执行；内置锁面仍只有工作区 `config.json` 一条
 
 #### Scenario: 非白名单相位被拒且文案指路
 
-- **WHEN** 以 `<id>/implement/executor/1` / `<id>/code-review/evaluator/1` / `<id>/dev-design/evaluator/1` / `source = "explore"` / `source = "debug"` 发起会话并 `write` 模型文件
-- **THEN** 一律拒绝；拒绝串含路径、工具名、「只在 `proposal` / `dev-design` 执行侧可写」、「写进 `design.md` / `tasks.md` 或改用架构页会话」与「不要改用其他命令或工具尝试绕过」四要素（取**模型串**）；`SystemNotice.payload.reason` 与 is_error `ToolResult.content` 为同一串
+- **WHEN** 以 `<id>/implement/executor/1` / `<id>/code-review/evaluator/1` / `<id>/dev-design/evaluator/1` / `<id>/code-analyze/evaluator/1` / `source = "explore"` / `source = "debug"` 发起会话并 `write` 模型文件
+- **THEN** 一律拒绝；拒绝串含路径、工具名、「架构模型在本会话相位不可写」、「写进 `design.md` / `tasks.md` 并停止写入或改用架构页会话」与「不要改用其他命令或工具尝试绕过」四要素（取**模型串**）；`SystemNotice.payload.reason` 与 is_error `ToolResult.content` 为同一串
 
 #### Scenario: 写工具在保护闸内且档位／成员校验在其前
 
@@ -387,7 +387,7 @@
 #### Scenario: 契约资产入锁、生成物与配置不锁（本变更反转）
 
 - **WHEN** 以 `<id>/implement/executor/1` 会话分别写 `<archi_dir>/models/<分层…>/<叶段>.md`、同目录 `<叶段>.schema.json`、`<archi_dir>/graph/INDEX.toml`、`.i.rs` / `.i.ts`、`<archi_dir>/config.json`
-- **THEN** 前两者**一律拒绝**（拒串取**契约串**：携路径与 `%t`、说明「实现相位只实现契约、不改契约」、给出三条出路、「不要改用其他命令或工具尝试绕过」）；后三者放行；模型目录同轮的写入仍被拒（模型串）。两串 MUST NOT 互换、MUST NOT 拼接
+- **THEN** 前两者**一律拒绝**（拒串取**契约串**：携路径与 `%t`、说明「接口定义与模块文档在本会话相位不可写」、给出三条出路、「不要改用其他命令或工具尝试绕过」）；后三者放行；模型目录同轮的写入仍被拒（模型串）。两串 MUST NOT 互换、MUST NOT 拼接
 
 #### Scenario: 挂锁格恰两条规则且文案各自单源
 

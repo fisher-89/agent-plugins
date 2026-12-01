@@ -256,10 +256,12 @@ Evaluator 会话 SHALL 以 `finish_step` 工具收口（协议定义见 desktop-
 决策 prompt SHALL 增「覆盖率不足的归因框架」段，且注入口径 SHALL 为**粗门控**：`input.phase == "test-execution"` 时恒注入（纯测试失败也会看到该段，属噪声但无害；MUST NOT 为区分「测试失败」与「覆盖率不达标」给 `DecisionInput` 增失败类别字段——那要多一字段 + 一处填充 + 一处测试，收益不足）。段内容 SHALL 给出三类根因与各自的责任相位：
 
 - **① 用例设计遗漏**（契约 / 文档已描述的场景、场景异常、边界没有对应用例）⇒ 回溯 `test-design`，重做测试设计；
-- **② 文档落后于代码**（契约没跟上实现）⇒ 回溯 `dev-design`，修订接口定义并重走生成；
-- **③ 模块间依赖与接口设计不合理**（模块里出现了与它职责不符的判定——典型形态是本该由调用方经**注入**传入的决策被写成模块内部的分支判断）⇒ 回溯 **`dev-design`** 修订依赖与接口设计（责任相位不是 implement：实现只是照着错误的设计实现了一遍）。**该分支在模块文档里没有场景说明（本不该有），测试设计因此无从派生，覆盖率才出现空洞**——MUST NOT 把它当作契约缺陷：MUST NOT 为它新增 `x-unexpressible` 一类契约标注位，也 MUST NOT 登记为「契约词汇表达不出」。
+- **② 文档落后于代码**（契约没跟上实现）⇒ 回溯契约写权相位（requirement 的 `dev-design` / test-only 的 `code-analyze`；`proposal` 亦可承接），修订接口定义并重走生成；
+- **③ 模块间依赖与接口设计不合理**（模块里出现了与它职责不符的判定——典型形态是本该由调用方经**注入**传入的决策被写成模块内部的分支判断）⇒ 回溯 **契约写权相位**（requirement 的 `dev-design` / test-only 的 `code-analyze`；`proposal` 亦可承接）修订依赖与接口设计（责任相位不是 implement：实现只是照着错误的设计实现了一遍）。**该分支在模块文档里没有场景说明（本不该有），测试设计因此无从派生，覆盖率才出现空洞**——MUST NOT 把它当作契约缺陷：MUST NOT 为它新增 `x-unexpressible` 一类契约标注位，也 MUST NOT 登记为「契约词汇表达不出」。
 
-**③ 的止损 SHALL 写进同一段**：此类问题往往是存量债务，修复可能牵动本次变更范围之外的模块 ⇒ agent 动手前 SHALL 对比 `proposal.md` 的「变更范围」：改动落在范围内 ⇒ `backtrack` 到 `dev-design`；需要范围外重构 ⇒ `stop`（`reason` MUST 写清**根因**（哪个模块的哪条依赖 / 接口设计不合理）、**影响面**（需要动哪些范围外的文件 / 模块）、**建议**（是否值得单开变更））或先经 `ask_user_question` 征询用户后再决定——MUST NOT 擅自动范围外的代码。段位置 SHALL 在「失败清单」之后、「可回溯白名单」之前（先给判断依据，再给可选动作）；非 `test-execution` 相位的决策 prompt MUST NOT 含该段。
+**③ 的止损 SHALL 写进同一段**：此类问题往往是存量债务，修复可能牵动本次变更范围之外的模块 ⇒ agent 动手前 SHALL 对比 `proposal.md` 的「变更范围」：改动落在范围内 ⇒ `backtrack` 到契约写权相位；需要范围外重构 ⇒ `stop`（`reason` MUST 写清**根因**（哪个模块的哪条依赖 / 接口设计不合理）、**影响面**（需要动哪些范围外的文件 / 模块）、**建议**（是否值得单开变更））或先经 `ask_user_question` 征询用户后再决定——MUST NOT 擅自动范围外的代码。段位置 SHALL 在「失败清单」之后、「可回溯白名单」之前（先给判断依据，再给可选动作）；非 `test-execution` 相位的决策 prompt MUST NOT 含该段。
+
+决策 prompt SHALL 另增「架构契约资产缺失的归因」段，注入口径同样为**粗门控**：`input.phase ∈ {"code-analyze", "test-design"}` 时恒注入，两相位文案分述。code-analyze 段 SHALL 说明本相位是 test-only 的契约写权相位（回溯本相位重做即可补落盘；白名单含 proposal 时也可回溯 proposal；其它非写权相位不能补）；test-design 段 SHALL 说明 T11 类失败的责任相位是白名单内的契约写权相位（`proposal` / `dev-design` / `code-analyze`——测试向工作流没有 `dev-design`，由 `code-analyze` 承接），重做 `test-design` 不能补落盘（该相位没有模型写权）。两段均 SHALL 要求回溯目标从白名单内选择，白名单不含写权相位时 `stop` 并说明缺口；段位置 SHALL 与覆盖率归因段同位（失败清单之后、可回溯白名单之前）；其它相位的决策 prompt MUST NOT 含该段。
 
 决策决议的兑现 SHALL 依赖「每个 fail 条目只触发一次决策」语义：决策会话挂账（decision_session_id）后的同一条目 MUST NOT 重复触发决策分叉（该条目已进入过决策，不再重复分叉）。唯一合法重入路径 SHALL 为决策 backtrack——写面改写最新条目 `backtrack_to` → 下一轮 `phase_next` 的回溯分支先手接管路由（走不到两道分叉判断）→ 目标相位真执行 → 新落账 fail 条目无决策标记，触发点对新条目照常生效。MUST NOT 以「放行同相位重跑」作为兑现面：删掉该幂等闸后，fail 过的相位在重做 pass 后仍会因最新 fail 条目再次分叉、相位永不执行，直烧到 `MAX_ROUNDS=20` 硬失败。
 
@@ -329,7 +331,12 @@ Evaluator 会话 SHALL 以 `finish_step` 工具收口（协议定义见 desktop-
 #### Scenario: 覆盖率归因段按相位注入且段序固定
 
 - **WHEN** 分别以 `phase = "test-execution"` 与 `phase = "implement"` 组装决策 prompt
-- **THEN** 前者含三类根因（① 用例设计遗漏 → test-design、② 文档落后于代码 → dev-design、③ 依赖 / 接口设计不合理 → dev-design）与 ③ 的止损（范围外 ⇒ `stop`，`reason` 含根因 / 影响面 / 建议；或先经 `ask_user_question`）；后者零该段、零残留标题。前者段索引起点 SHALL 大于「失败清单」段末、小于「可回溯白名单」段起点（先判断依据、后可选动作）；粗门控如实成立（纯测试失败也会注入，属已接受的噪声）
+- **THEN** 前者含三类根因（① 用例设计遗漏 → test-design、② 文档落后于代码 → 契约写权相位（dev-design / code-analyze / proposal）、③ 依赖 / 接口设计不合理 → 同一写权相位）与 ③ 的止损（范围外 ⇒ `stop`，`reason` 含根因 / 影响面 / 建议；或先经 `ask_user_question`）；后者零该段、零残留标题。前者段索引起点 SHALL 大于「失败清单」段末、小于「可回溯白名单」段起点（先判断依据、后可选动作）；粗门控如实成立（纯测试失败也会注入，属已接受的噪声）
+
+#### Scenario: 契约资产归因段仅 code-analyze / test-design 注入
+
+- **WHEN** 分别以 `phase = "code-analyze"` / `phase = "test-design"` 与 `phase = "test-execution"` / `phase = "implement"` 组装决策 prompt
+- **THEN** 前两者各含「架构契约资产缺失的归因」段（各恰一处）：code-analyze 段指出本相位即 test-only 写权相位（重做可补落盘，白名单含 proposal 时也可回溯 proposal）；test-design 段指出责任相位是白名单内的契约写权相位（`proposal` / `dev-design` / `code-analyze`；测试向工作流没有 `dev-design`，由 `code-analyze` 承接），重做 test-design 不能补落盘；后两者零该段、零残留标题；该段与覆盖率归因段同位（失败清单之后、可回溯白名单之前）
 
 #### Scenario: 变更目录渲染为目录名而非 id
 
@@ -1140,7 +1147,7 @@ evaluator 形态的 `finish_step` SHALL 让逐项结果自带**检查项标题**
 
 ### Requirement: ApiGenerate 步接线与确定性生成
 
-Walker SHALL 执行契约生成步（`StepNode::ApiGenerate` / `ToolCommand::ApiGenerate`，相位序列见 `desktop-workflow-write-face`「相位定义有序 step 序列与 artifact 清单」），语义为**契约冻结之后机械生成一轮生成物**：evaluator 因此看到新鲜生成物，`implement` 开相时生成物已就位（`implement` 无写权、相位锁不许它生成）。本步 MUST NOT 被当作门禁：它不判 `passed` 的检查结论、不代写 fail `phase_log`、不触发决策分叉。
+Walker SHALL 执行契约生成步（`StepNode::ApiGenerate` / `ToolCommand::ApiGenerate`，相位序列见 `desktop-workflow-write-face`「相位定义有序 step 序列与 artifact 清单」），语义为**契约冻结之后机械生成一轮生成物**：evaluator 因此看到新鲜生成物，下游开相时生成物已就位（requirement 的 `implement` 与 test-only 的 `test-gen` 均无模型 / 契约写权，相位锁不许它们生成）。dev-design 与 code-analyze 两相位 SHALL 各在自己的 executor 之后、evaluator 之前声明本步（test-only 无 dev-design，code-analyze 是契约作者）。本步 MUST NOT 被当作门禁：它不判 `passed` 的检查结论、不代写 fail `phase_log`、不触发决策分叉。
 
 - **port 四件**：`orchestration::port` SHALL 定义 `ToolCommand::ApiGenerate { change_id }`、`ToolStepOutput::ApiGenerate(ArtifactGenerateOutcome)`、`struct ArtifactGenerateOutcome { written: Vec<String>, unchanged: Vec<String>, diagnostics: Vec<String>, fault: Option<RunFault> }`（repo 相对 POSIX 串 + 诊断行，**MUST NOT 出线**：不进 IPC、不进 `RunUpdate` / `RunNodeRecord`、不改 `bindings.ts`，与 `RunFault` 同口径），以及**独立** `trait ArtifactGenerateRunner`。MUST NOT 把生成塞进 `ArchiCheckRunner`——一个 runner 一件事，且那是只读判定、这是写盘动作。
 - **写盘单点与零第二份实现**：runner 实现 SHALL 委托 `archi::api::workspace_render`（渲染，纯读、零写盘、零 spawn）+ `api_artifacts::write_artifacts`（唯一写盘单点）。orchestration 侧 MUST NOT 重实现渲染 / 比对 / 写盘，MUST NOT 出现第二份 `fs::write` 生成物，MUST NOT 新增第三方依赖（`infra/archi` 已具备 `archi` 与 `foundation`）。
@@ -1152,7 +1159,7 @@ Walker SHALL 执行契约生成步（`StepNode::ApiGenerate` / `ToolCommand::Api
 
 #### Scenario: 生成成功且第二次幂等
 
-- **WHEN** 在 `(dev-design, executor)` 之后执行同一相位的 `ApiGenerate` 步两次（契约两次之间未变）
+- **WHEN** 在 `(dev-design, executor)` 或 `(code-analyze, executor)` 之后执行同一相位的 `ApiGenerate` 步两次（契约两次之间未变）
 - **THEN** 第一次 `written` 与盘上实际变化一一对应、步 `passed`；第二次 `written` 为空、目标全进 `unchanged`、步仍 `passed`；两次期间未变化生成物的 `mtime` 不变
 
 #### Scenario: 生成失败注回同一会话
@@ -1404,7 +1411,7 @@ Walker SHALL 执行契约生成步（`StepNode::ApiGenerate` / `ToolCommand::Api
 |---|---|---|
 | `ChangeStepKind::ApiGenerate` + `as_str()` | 新增 | `"api_generate"`，末位追加 |
 | `DecisionInput.change` | 新增 | change 目录名 |
-| `decision_prompt` | 改 | 首行变更目录 + 「覆盖率不足的归因框架」段（`phase == "test-execution"` 粗门控、段序在失败清单之后 / 白名单之前）；其余段与 `decision_fix_prompt` / `spec_sync_prompt` / `merge_conflict_prompt` 逐字不变；不引入 Tera |
+| `decision_prompt` | 改 | 首行变更目录 + 「覆盖率不足的归因框架」段（`phase == "test-execution"` 粗门控）+ 「架构契约资产缺失的归因」段（`phase == "code-analyze" || "test-design"` 粗门控，两相位文案分述；段序均在失败清单之后 / 白名单之前）；其余段与 `decision_fix_prompt` / `spec_sync_prompt` / `merge_conflict_prompt` 逐字不变；不引入 Tera |
 
 #### Component: `crates/infra/archi` + shell 装配
 

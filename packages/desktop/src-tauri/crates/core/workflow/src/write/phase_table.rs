@@ -101,7 +101,7 @@ const TEST_EXECUTION_DESCRIPTION: &str = "执行自动化测试，收集数据�
 const CODE_REVIEW_DESCRIPTION: &str = "代码审查";
 const ACCEPTANCE_DESCRIPTION: &str = "验收评估";
 const ARCHIVE_DESCRIPTION: &str = "代码回合基线，设计归档";
-const CODE_ANALYZE_DESCRIPTION: &str = "分析代码生成详细设计";
+const CODE_ANALYZE_DESCRIPTION: &str = "分析代码生成详细设计并维护接口协议";
 
 // --- 相位计划步序列（编译期 const 有序序列；kind / role 由 `StepNode` 派生，
 // 门禁步由 step 声明而非 walker 常量注入）---------------------------------
@@ -143,12 +143,22 @@ static PROPOSAL_STEPS: &[StepDefinition] = &[
     },
 ];
 
-/// code-analyze 相位步序列（P→E，与 proposal / dev-design 同形的分析设计相位：
-/// Executor → Evaluator；verdict 裁决在 evaluator 步内闭合）。
+/// code-analyze 相位步序列（test-only 的分析设计相位：Executor → ApiGenerate →
+/// Evaluator；本相位是 test-only 的契约作者——逆向测绘既有实现并维护接口协议，
+/// 生成步在 evaluator 之前机械刷新生成物，失败反馈边与 dev-design 同源同预算）。
 static CODE_ANALYZE_STEPS: &[StepDefinition] = &[
     StepDefinition {
         node: StepNode::Executor,
         on_fail: None,
+    },
+    // 契约生成（确定性步）：契约冻结后机械生成一轮，evaluator 因此看到新鲜生成物、
+    // test-gen 开相时生成物已就位。失败 = 契约过不了写闸或 IO 失败，正是本相位该修
+    // 的东西 ⇒ 定向反馈边，上限与 dev-design / implement 的 archi-check 同源同预算
+    StepDefinition {
+        node: StepNode::ApiGenerate,
+        on_fail: Some(OnFail::FeedbackLoop {
+            limit: ARCHI_FEEDBACK_LIMIT,
+        }),
     },
     StepDefinition {
         node: StepNode::Evaluator,

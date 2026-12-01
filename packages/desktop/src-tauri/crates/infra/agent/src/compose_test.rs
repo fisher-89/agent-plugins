@@ -3441,7 +3441,7 @@ fn 矩阵外相位回落default() {
         "add-feature/test-gen/executor/1",
         "add-feature/test-execution/executor/1",
         "add-feature/archive/spec_sync/1",
-        "add-feature/code-analyze/executor/1",
+        "add-feature/code-analyze/decision/1",
         "add-feature/initialize/executor/1",
         "add-feature/proposal/evaluator/1",
     ] {
@@ -5369,11 +5369,11 @@ fn archi_of(injections: &agent::SessionInjections) -> Vec<String> {
         .collect()
 }
 
-/// 正向：8 行注入矩阵逐格（每行 = 七内建 + 该行下发的 archi 名 + 两 DB 名）。
+/// 正向：9 行注入矩阵逐格（每行 = 七内建 + 该行下发的 archi 名 + 两 DB 名）。
 #[test]
-fn 注入矩阵八行逐行命中() {
+fn 注入矩阵九行逐行命中() {
     // `(phase, role, 下发的 archi 名序)`——序即 `compose::archi_matrix` 的向量序
-    let rows: [(&str, &str, &[&str]); 7] = [
+    let rows: [(&str, &str, &[&str]); 9] = [
         (
             "proposal",
             "executor",
@@ -5403,6 +5403,28 @@ fn 注入矩阵八行逐行命中() {
         ),
         (
             "dev-design",
+            "evaluator",
+            &[
+                crate::sdk::mount::ARCHI_MODULE_TOOL,
+                crate::sdk::mount::ARCHI_SEARCH_TOOL,
+            ],
+        ),
+        (
+            "code-analyze",
+            "executor",
+            &[
+                crate::sdk::mount::ARCHI_MODULE_TOOL,
+                crate::sdk::mount::ARCHI_SEARCH_TOOL,
+                crate::sdk::mount::ARCHI_API_TOOL,
+                crate::sdk::mount::ARCHI_DRIFT_TOOL,
+                crate::sdk::mount::ARCHI_SCAFFOLD_TOOL,
+                crate::sdk::mount::ARCHI_ELEMENT_TOOL,
+                crate::sdk::mount::ARCHI_RELATION_TOOL,
+                crate::sdk::mount::ARCHI_GENERATE_TOOL,
+            ],
+        ),
+        (
+            "code-analyze",
             "evaluator",
             &[
                 crate::sdk::mount::ARCHI_MODULE_TOOL,
@@ -5460,9 +5482,10 @@ fn 注入矩阵八行逐行命中() {
             Some(expected_names),
             "命中行名字清单 = 七内建 + 矩阵命中 + 两 DB 名: {phase}/{role}"
         );
-        // 知识段与写权同源：`proposal` / `dev-design` 的 executor 不挂锁 ⇒ 注入知识；
+        // 知识段与写权同源：三处契约写权相位的 executor 不挂锁 ⇒ 注入知识；
         // 其余行恒不消费
-        let write_phase = (phase == "proposal" || phase == "dev-design") && role == "executor";
+        let write_phase = (phase == "proposal" || phase == "dev-design" || phase == "code-analyze")
+            && role == "executor";
         assert_eq!(
             injections.preamble.is_some(),
             write_phase,
@@ -5506,6 +5529,7 @@ fn 模型写权无锁格() {
         ("archi", Some("chg-1/implement/executor/1")),
         ("change", Some("chg-1/proposal/executor/1")),
         ("change", Some("chg-1/dev-design/executor/1")),
+        ("change", Some("chg-1/code-analyze/executor/1")),
     ] {
         let injections = injections_of(source, source_ref);
         assert!(
@@ -5524,6 +5548,7 @@ fn 模型写权挂锁格() {
         vec![("explore", None), ("debug", None), ("unknown-source", None)];
     for source_ref in [
         "chg-1/dev-design/evaluator/1",
+        "chg-1/code-analyze/evaluator/1",
         "chg-1/implement/executor/1",
         "chg-1/test-design/executor/1",
         "chg-1/code-review/evaluator/1",
@@ -5666,9 +5691,9 @@ fn 工具面与写权两位解耦() {
 }
 
 /// 端到端写权（AC-5）：装配面产出 → `ProtectRules::load().with_session()` → 写入模型
-/// 目录被拒，拒绝串含相位指路与「不要改用其他命令或工具尝试绕过」。
+/// 目录被拒，拒绝串含本会话禁令与「不要改用其他命令或工具尝试绕过」。
 #[test]
-fn 端到端写权拒绝串含指路与禁止绕过() {
+fn 端到端写权拒绝串含禁令与禁止绕过() {
     let injections = injections_of("change", Some("chg-1/implement/executor/1"));
     let rules =
         crate::sdk::protect::ProtectRules::load(None).with_session(injections.protect.clone());
@@ -5685,7 +5710,10 @@ fn 端到端写权拒绝串含指路与禁止绕过() {
             root,
         )
         .expect("implement 相位写模型应被拒");
-    for piece in ["proposal / dev-design", "不要改用其他命令或工具尝试绕过"] {
+    for piece in [
+        "架构模型在本会话相位不可写",
+        "不要改用其他命令或工具尝试绕过",
+    ] {
         assert!(reason.contains(piece), "拒绝串含 `{piece}`：{reason}");
     }
 }
@@ -7100,7 +7128,7 @@ fn phase_lock_rules(provenance: &SessionProvenance) -> crate::sdk::protect::Prot
 
 /// 正向（AC-7）：`<id>/implement/executor/1` 会话以 `write` / `edit` 落
 /// `<archi_dir>/models/<分层…>/<叶段>.schema.json` 与同名 `.md` ⇒ 一律拒，拒串取**契约串**
-/// （含路径、`%t`、「实现相位只实现契约、不改契约」、三条出路、不得绕过）；archi 臂与两起草
+/// （含路径、`%t`、本会话相位不可写、三条出路、不得绕过）；archi 臂与两起草
 /// 相位 ⇒ `evaluate` 返回 `None` 放行。
 #[test]
 fn 相位锁端到端拒契约写且起草相位放行() {
@@ -7121,9 +7149,9 @@ fn 相位锁端到端拒契约写且起草相位放行() {
             for piece in [
                 path.as_str(),
                 "接口定义（.schema.json）与模块文档（.md）",
-                "实现相位只实现契约、不改契约",
+                "在本会话相位不可写",
                 "契约对就改代码追上它",
-                "backtrack 回到 dev-design 修订",
+                "等待后续裁决",
                 "或请用户改用架构页会话直接维护",
                 "不要改用其他命令或工具尝试绕过",
                 tool,
@@ -7142,6 +7170,7 @@ fn 相位锁端到端拒契约写且起草相位放行() {
         ("archi", None),
         ("change", Some("chg-1/proposal/executor/1")),
         ("change", Some("chg-1/dev-design/executor/1")),
+        ("change", Some("chg-1/code-analyze/executor/1")),
     ] {
         let rules = phase_lock_rules(&SessionProvenance {
             source: source.to_owned(),

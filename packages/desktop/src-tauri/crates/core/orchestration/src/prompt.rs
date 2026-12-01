@@ -62,7 +62,8 @@ pub fn evaluator_prompt(phase_prompt: &str) -> String {
 /// 测试失败也会看到它，属已接受的噪声；段本身只给判断依据、不改变可选动作集）。
 ///
 /// 知识层引导，不改判定机制：① 用例设计遗漏 → `test-design`；② 文档落后于代码 →
-/// `dev-design`；③ 模块间依赖 / 接口设计不合理 → `dev-design`（③ 是架构越界的征兆，
+/// 契约写权相位（requirement 的 `dev-design` / test-only 的 `code-analyze`；`proposal`
+/// 亦可承接）；③ 模块间依赖 / 接口设计不合理 → 同一写权相位（③ 是架构越界的征兆，
 /// 不是测试债——该分支本不该出现在该模块里，测试设计因此无从派生）。③ 的止损：
 /// 动手前先对比 `proposal.md` 的变更范围，范围外 ⇒ `stop` 或先 `ask_user_question`。
 fn coverage_attribution_section(phase: &str) -> &'static str {
@@ -74,23 +75,54 @@ fn coverage_attribution_section(phase: &str) -> &'static str {
 ① **用例设计遗漏** —— 契约 / 文档已描述的场景、场景异常、边界没有对应用例\n\
    ⇒ 回溯 `test-design`，重做测试设计\n\
 ② **文档落后于代码** —— 契约没跟上实现\n\
-   ⇒ 回溯 `dev-design`，修订接口定义并重走生成\n\
+   ⇒ 回溯契约写权相位（requirement 的 `dev-design` / test-only 的 `code-analyze`；\
+`proposal` 亦可承接），修订接口定义并重走生成\n\
 ③ **模块间依赖 / 接口设计不合理** —— 模块里出现了与它职责不符的判定（典型：本该由\
 调用方经**注入**传入的决策，被写成模块内部的分支判断）。该分支在模块文档里没有场景\
 说明（本不该有），测试设计因此无从派生，覆盖率才出现空洞——这不是契约缺陷（MUST NOT \
 为它新增契约标注位）\n\
-   ⇒ 回溯 **`dev-design`** 修订依赖与接口设计（责任相位不是 implement：实现只是照着\
+   ⇒ 回溯 **契约写权相位**（requirement 的 `dev-design` / test-only 的 `code-analyze`；\
+`proposal` 亦可承接）修订依赖与接口设计（责任相位不是 implement：实现只是照着\
 错误的设计实现了一遍）\n\
    ⚠ 此类问题往往是存量债务，修复可能牵动本次变更范围之外的模块。动手前先对比 \
-`proposal.md` 的「变更范围」：改动落在范围内 ⇒ 回溯 `dev-design`；需要范围外重构 ⇒ \
+`proposal.md` 的「变更范围」：改动落在范围内 ⇒ 回溯契约写权相位；需要范围外重构 ⇒ \
 `stop`，`reason` 写清根因 / 影响面 / 建议——或先经 `ask_user_question` 征询用户。\
 MUST NOT 擅自动范围外的代码。"
 }
 
+/// 架构契约资产缺失的归因段（粗门控：`phase == "code-analyze"` / `"test-design"`
+/// 时恒注入——CA9 / T11 失败项说明契约资产未落盘；段只给判断依据、不改变可选
+/// 动作集）。code-analyze 自身是 test-only 的写权相位（重做可补落盘），
+/// test-design 没有写权（重做不能补），两段文案分述。
+fn contract_attribution_section(phase: &str) -> &'static str {
+    match phase {
+        "code-analyze" => {
+            "\n\n## 架构契约资产缺失的归因\n\n\
+失败清单若含「接口协议已落盘」（CA9）类条目，责任可落在本相位：\n\n\
+- 本相位是 test-only 的契约写权相位——回溯本相位（重做）即可补写接口定义、把 `api` 改为 \
+`declared` 并重走生成；\n\
+- 白名单含 `proposal` 时也可回溯 `proposal`；其它非写权相位不能补落盘。\n\n\
+回溯目标 MUST 从白名单内选择；白名单不含写权相位时 `stop` 并说明缺口。"
+        }
+        "test-design" => {
+            "\n\n## 架构契约资产缺失的归因\n\n\
+失败清单若含「架构契约资产已落盘」（T11）类条目，责任相位是具备契约写权的设计相位，\
+不是 `test-design`：\n\n\
+- 补写接口定义、把 `api` 改为 `declared` 并重走生成 ⇒ 回溯白名单内的契约写权相位：\
+`proposal` / `dev-design` / `code-analyze`（测试向工作流没有 `dev-design`，由 \
+`code-analyze` 承接；`proposal` 两工作流均在场）；\n\
+- 重做 `test-design` 不能补落盘：该相位没有模型写权，重试同一相位只会重复同一个缺口。\n\n\
+回溯目标 MUST 从白名单内选择；白名单不含写权相位时 `stop` 并说明缺口。"
+        }
+        _ => "",
+    }
+}
+
 /// 决策 prompt：有界输入组装（变更目录一行 + 回溯重做窗口 + 失败报告 + fail
-/// checklist + 覆盖率归因框架（仅 test-execution）+ 白名单 + 候选 eval report）+
-/// 两动作封闭集说明（形状由工具 schema 给出）+ 一句 ask 工具指路。输出协议同
-/// evaluator——调 `finish_step` 收口。
+/// checklist + 覆盖率归因框架（仅 test-execution）+ 契约资产缺失归因（仅
+/// code-analyze / test-design）+ 白名单 + 候选 eval report）+ 两动作封闭集说明
+/// （形状由工具 schema 给出）+ 一句 ask 工具指路。输出协议同 evaluator——调
+/// `finish_step` 收口。
 pub fn decision_prompt(input: &DecisionInput) -> String {
     let fail_items = input
         .fail_checklist
@@ -142,7 +174,11 @@ pub fn decision_prompt(input: &DecisionInput) -> String {
     // 变更目录是**一行**（不是段）：紧随开头句，使「窗口段仍是段序最前」的既有断言
     // 零改动。只补路径、不预抽内容——读不读、读哪一段归决策 agent
     let change_dir = format!("openspec/changes/{}/", input.change);
-    let attribution = coverage_attribution_section(&input.phase);
+    let attribution = format!(
+        "{}{}",
+        coverage_attribution_section(&input.phase),
+        contract_attribution_section(&input.phase)
+    );
     format!(
         "相位「{phase}」第 {attempt} 次 attempt 评估失败，需要你做出路由决策。\n\
 变更目录：`{change_dir}`（提案与变更范围见其 `proposal.md`）。{window_section}\n\n\

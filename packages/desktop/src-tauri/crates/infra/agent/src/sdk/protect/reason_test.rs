@@ -273,18 +273,18 @@ fn session_reason() -> ReasonKind {
     ReasonKind::Session(reason::session_lock_template().to_owned())
 }
 
-/// 正向（表驱动）：模板四要素逐条在场——`%s`（路径位）/ `%t`（工具位）/ 写权相位
-/// 政策 / 补救指路 / 不得绕过。
+/// 正向（表驱动）：模板四要素逐条在场——`%s`（路径位）/ `%t`（工具位）/ 本会话
+/// 不可写政策 / 补救指路 / 不得绕过。
 #[test]
 fn session_lock_template四要素齐备() {
     let template = reason::session_lock_template();
     for piece in [
         "%s",
         "%t",
-        "proposal / dev-design 相位的执行侧（以及架构页会话）",
+        "架构模型在本会话相位不可写",
         "design.md",
         "tasks.md",
-        "dev-design 相位落地",
+        "并停止对该路径的写入尝试",
         "架构页会话",
         NO_BYPASS_SENTENCE,
     ] {
@@ -389,8 +389,7 @@ const CONTRACT_PATH: &str = "/repo/archi/models/App/Auth.schema.json";
 const CONTRACT_TOOL: &str = "edit";
 
 /// 正向（AC-7）：以中性路径与工具名展开后四要素逐个在场——① 事实串（相位锁 + 路径原文 +
-/// 工具名）；② 政策（接口定义与模块文档 + 只在哪两处写 + 实现相位只实现契约）；③ **三条
-/// 出路**；④ 不得绕过。
+/// 工具名）；② 政策（接口定义与模块文档在本会话相位不可写）；③ **三条出路**；④ 不得绕过。
 #[test]
 fn 契约锁模板四要素齐备() {
     let text = reason::deny_reason(&contract_reason(), CONTRACT_PATH, CONTRACT_TOOL);
@@ -403,9 +402,7 @@ fn 契约锁模板四要素齐备() {
     // ② 政策
     for piece in [
         "接口定义（.schema.json）与模块文档（.md）",
-        "proposal / dev-design 相位的执行侧",
-        "（以及架构页会话）写入",
-        "实现相位只实现契约、不改契约",
+        "在本会话相位不可写",
     ] {
         assert!(text.contains(piece), "政策句含 `{piece}`：{text}");
     }
@@ -413,7 +410,7 @@ fn 契约锁模板四要素齐备() {
     // ③ 三条出路
     for piece in [
         "契约对就改代码追上它",
-        "停下来说明冲突，由用户决定走 backtrack 回到 dev-design 修订",
+        "停下来说明冲突，等待后续裁决",
         "或请用户改用架构页会话直接维护",
     ] {
         assert!(text.contains(piece), "出路句含 `{piece}`：{text}");

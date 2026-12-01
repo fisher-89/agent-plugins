@@ -1571,8 +1571,8 @@ fn decision_prompt变更目录行取值原样插值() {
 }
 
 /// 正向（AC-10）：`phase == "test-execution"` ⇒ 段题 `## 覆盖率不足的归因框架` 恰一处，
-/// 含 ①`test-design` / ②`dev-design` / ③`dev-design` 三行与 ③ 的止损（范围外 ⇒ `stop`
-/// 且 reason 写清根因 / 影响面 / 建议）。
+/// 含 ①`test-design` / ②契约写权相位（dev-design / code-analyze / proposal）/
+/// ③ 同一写权相位三行与 ③ 的止损（范围外 ⇒ `stop` 且 reason 写清根因 / 影响面 / 建议）。
 #[test]
 fn decision_prompt归因段仅test_execution且三行俱在() {
     let prompt = decision_prompt(&DecisionInput {
@@ -1589,7 +1589,9 @@ fn decision_prompt归因段仅test_execution且三行俱在() {
         "回溯 `test-design`",
         "② **文档落后于代码**",
         "③ **模块间依赖 / 接口设计不合理**",
-        "回溯 **`dev-design`**",
+        "回溯 **契约写权相位**",
+        "test-only 的 `code-analyze`",
+        "`proposal` 亦可承接",
         "`stop`，`reason` 写清根因 / 影响面 / 建议",
         "`ask_user_question`",
     ] {
@@ -1628,6 +1630,76 @@ fn decision_prompt归因段其它相位零注入() {
                 "phase {phase:?} 归因段关键词零泄漏（{leak}）：{prompt}"
             );
         }
+    }
+}
+
+/// 正向（回归）：`phase == "test-design"` / `"code-analyze"` ⇒ 契约资产归因段恰一处；
+/// test-design 指出责任相位是 `proposal` / `dev-design` 且重做本相位不能补落盘，
+/// code-analyze 指出本相位即写权相位（重做可补落盘）；其它相位零注入。
+#[test]
+fn decision_prompt契约资产归因段仅test_design与code_analyze() {
+    let prompt = decision_prompt(&DecisionInput {
+        phase: "test-design".to_owned(),
+        ..base_input()
+    });
+    assert_eq!(
+        block_count(&prompt, "## 架构契约资产缺失的归因"),
+        1,
+        "契约资产归因段恰一处：{prompt}"
+    );
+    for needle in [
+        "T11",
+        "回溯白名单内的契约写权相位",
+        "`proposal` / `dev-design` / `code-analyze`",
+        "测试向工作流没有 `dev-design`，由 `code-analyze` 承接",
+        "重做 `test-design` 不能补落盘",
+        "白名单不含写权相位时 `stop`",
+    ] {
+        assert!(
+            prompt.contains(needle),
+            "契约资产归因段缺 {needle}：{prompt}"
+        );
+    }
+
+    let code_analyze = decision_prompt(&DecisionInput {
+        phase: "code-analyze".to_owned(),
+        ..base_input()
+    });
+    assert_eq!(
+        block_count(&code_analyze, "## 架构契约资产缺失的归因"),
+        1,
+        "code-analyze 契约资产归因段恰一处：{code_analyze}"
+    );
+    for needle in [
+        "CA9",
+        "本相位是 test-only 的契约写权相位",
+        "回溯本相位（重做）",
+        "白名单含 `proposal` 时也可回溯 `proposal`",
+        "其它非写权相位不能补落盘",
+    ] {
+        assert!(
+            code_analyze.contains(needle),
+            "code-analyze 契约资产归因段缺 {needle}：{code_analyze}"
+        );
+    }
+
+    for phase in [
+        "test-execution",
+        "implement",
+        "dev-design",
+        "code-review",
+        "test-gen",
+        "",
+    ] {
+        let other = decision_prompt(&DecisionInput {
+            phase: phase.to_owned(),
+            ..base_input()
+        });
+        assert_eq!(
+            block_count(&other, "架构契约资产缺失的归因"),
+            0,
+            "phase {phase:?} 零契约资产归因段：{other}"
+        );
     }
 }
 
