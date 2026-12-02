@@ -126,7 +126,7 @@ impl ArchiContext {
         archi::dto::search(&self.root, query, scope).and_then(to_value)
     }
 
-    /// `archi_drift`：恒全量判定（`mode = Full` + 空变更集 + 无 change 上下文 +
+    /// `archi_drift`：恒全仓判定（无模式、无变更集、无 change 上下文、
     /// `CancelFlag::never()`），`scope` 三值逐级追加；不命中即 `Err` 点名合法值
     /// （MUST NOT 静默退化成缺省）。零跨调用缓存：每次调用都重新判定并各自计时。
     fn drift_payload(&self, input: &Value) -> Result<Value, String> {
@@ -144,8 +144,6 @@ impl ArchiContext {
         let started = std::time::Instant::now();
         let report = archi::drift::check(archi::drift::CheckInput {
             root: &self.root,
-            mode: archi::drift::ArchiDriftMode::Full,
-            changed: &[],
             change: None,
             cancel: foundation::cancel::CancelFlag::never(),
         })
@@ -202,7 +200,10 @@ impl ArchiContext {
                 }
                 let artifacts =
                     archi::api::artifact_check(&self.root).map_err(|error| error.message())?;
-                let items = archi::api::findings(&self.root, &graph.elements)
+                // 元素事实由本工具自建（判定的第二入参；无 change 上下文 ⇒ 无 unresolved
+                // 留痕可读——「不可判」降级只对门禁 / 命令面生效）
+                let facts = archi::ElementFacts::build(&self.root, &graph.elements, &[]);
+                let items = archi::api::findings(&self.root, &graph.elements, &facts)
                     .map_err(|error| error.message())?;
                 let mut by_category: BTreeMap<String, usize> = BTreeMap::new();
                 for finding in &items {

@@ -14,7 +14,7 @@ use std::path::Path;
 
 use foundation::cancel::CancelFlag;
 
-use crate::drift::{self, report::ArchiDriftOccurrence, ArchiDriftMode};
+use crate::drift::{self, report::ArchiDriftOccurrence};
 use crate::dto::{self, ArchiElement, ArchiRelationDetail, EdgeMark};
 use crate::scan::{self, owner::Owner, owner::OwnerIndex, ScanInput};
 
@@ -50,12 +50,12 @@ pub fn relation_detail(root: &Path, from: &str, to: &str) -> Result<ArchiRelatio
     let known: BTreeSet<String> = elements.iter().map(|entry| entry.fqn.clone()).collect();
     let config = drift::config::load_config(root, &known)?;
 
-    // 定向取样：`changed` 白名单的字面语义就是「只扫其中的源文件」
-    let changed = from_side_sources(root, &elements, from);
+    // 定向取样：扫描范围白名单的字面语义就是「只扫清单内的源文件」（不进报告、不参与
+    // 定级、不由 vcs 派生——判定面仍恒全仓）
+    let files = from_side_sources(root, &elements, from);
     let outcome = scan::scan(ScanInput {
         root,
-        mode: ArchiDriftMode::Incremental,
-        changed: &changed,
+        files: Some(&files),
         exclude: &config.exclude,
         elements: &elements,
         cancel: CancelFlag::never(),

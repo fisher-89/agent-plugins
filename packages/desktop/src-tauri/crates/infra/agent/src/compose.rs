@@ -219,21 +219,22 @@ fn change_phase_role(source_ref: &str) -> Option<(&str, &str)> {
 /// archi 工具面注入矩阵单源（8 行含兜底行，`(phase, role)` → 下发工具名清单；
 /// 未命中即零 archi 工具）。矩阵只决定**下发面**，不决定 prompt 文本。
 ///
-/// `drift` 只给三处**直接产出漂移**的相位（写完模型 / 改完代码）；`scaffold` 与两**模型**
+/// `drift` 只给四处**直接产出漂移**的相位（写完拓扑 / 改完代码）；`scaffold` 与两**模型**
 /// 写工具只给三处写权相位与 archi 臂——两模型写工具的下发集合 MUST 与
 /// [`model_write_lock`] 的不挂锁集合逐格相等（「有工具但锁着」与「锁开了却没工具」都是
 /// 错配）。`code-review` / `acceptance` 仍只读模型面（保守案：时机差是理由，不是给
 /// evaluator 发读数工具的充分理由）。
 ///
-/// **`api` 给三处写权相位**（前一变更扩面）：接口定义成了手写真相，`bootstrap` 双草稿与
-/// `link` 算 `$ref` 的价值恰在起草相位；`scaffold` 的描述也指向它（不补即「指向一个未下发
-/// 的工具」）。`api` 是**只读**档，扩面不扩写权——两模型写工具的矩阵集与
+/// **`api` / `generate` 的可下发格收为两处登记相位**（`dev-design` / `code-analyze`）：
+/// 登记字段（`entry` / `path` / `apis`）与接口定义的真值来自代码与磁盘事实，只有掌握事实的
+/// 相位才该写它们；`proposal` 因而撤掉这两个工具（`bootstrap` / `link` / 生成物刷新在
+/// 「预测」阶段没有真值可对）。`api` 是**只读**档，撤面不撤写权——两模型写工具的矩阵集与
 /// [`model_write_lock`] 的同集纪律逐字不变（`generate` 不在该对拍集，见下）。
 ///
-/// **`generate` 只给三处契约起草相位与 archi 臂**（本变更扩面到 code-analyze）：生成物的
-/// 渲染输入只有 schema，代码变化不影响生成物 ⇒ 契约冻结的 `implement` 期生成物恒新鲜，不给
-/// 即正确；而通用工作区没有「本仓生成命令」，起草相位与架构页会话是唯一可行落点。它是写
-/// 工具但**不写模型**（只写三类生成物），故不进写权对拍集、不因对拍而改下发面。
+/// **`generate` 只给两处契约起草相位与 archi 臂**：生成物的渲染输入只有 schema，代码变化
+/// 不影响生成物 ⇒ 契约冻结的 `implement` 期生成物恒新鲜，不给即正确；而通用工作区没有
+/// 「本仓生成命令」，起草相位与架构页会话是唯一可行落点。它是写工具但**不写模型**（只写三类
+/// 生成物），故不进写权对拍集、不因对拍而改下发面。
 ///
 /// **`test-design` 加 `module`**：契约在起草相位定死之后，「对着接口协议设计测试」
 /// 需要 `assets.interface` 的 `ops` / `types` 键名，而 `search` 只给发现面——该格恒为
@@ -243,11 +244,10 @@ fn archi_matrix(phase: &str, role: &str) -> Option<Vec<&'static str>> {
         ("proposal", "executor") => Some(vec![
             mount::ARCHI_MODULE_TOOL,
             mount::ARCHI_SEARCH_TOOL,
-            mount::ARCHI_API_TOOL,
+            mount::ARCHI_DRIFT_TOOL,
             mount::ARCHI_SCAFFOLD_TOOL,
             mount::ARCHI_ELEMENT_TOOL,
             mount::ARCHI_RELATION_TOOL,
-            mount::ARCHI_GENERATE_TOOL,
         ]),
         ("dev-design", "executor") => Some(vec![
             mount::ARCHI_MODULE_TOOL,

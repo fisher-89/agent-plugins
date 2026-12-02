@@ -1,0 +1,1528 @@
+$ pnpm run server:check && pnpm run bindings:export && pnpm run client:check
+$ cargo fmt --all --manifest-path src-tauri/Cargo.toml && cargo clippy --fix --allow-dirty --workspace --all-targets --manifest-path src-tauri/Cargo.toml
+    Checking agent v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-assets-phase-responsibility\packages\desktop\src-tauri\crates\core\agent)
+    Checking archi v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-assets-phase-responsibility\packages\desktop\src-tauri\crates\core\archi)
+    Checking watch v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-assets-phase-responsibility\packages\desktop\src-tauri\crates\infra\watch)
+    Checking specta-zod v0.0.4 (D:\Projects\.worktrees\wps-claude-plugin\archi-assets-phase-responsibility\packages\desktop\src-tauri\crates\tools\specta-zod-patched)
+    Checking checks v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-assets-phase-responsibility\packages\desktop\src-tauri\crates\core\checks)
+    Checking exec v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-assets-phase-responsibility\packages\desktop\src-tauri\crates\infra\exec)
+    Checking config v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-assets-phase-responsibility\packages\desktop\src-tauri\crates\core\config)
+    Checking foundation v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-assets-phase-responsibility\packages\desktop\src-tauri\crates\core\foundation)
+    Checking notification v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-assets-phase-responsibility\packages\desktop\src-tauri\crates\core\notification)
+    Checking workflow v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-assets-phase-responsibility\packages\desktop\src-tauri\crates\core\workflow)
+error[E0432]: unresolved import `super::enabled`
+  --> crates\core\archi\src\api\mod_test.rs:29:32
+   |
+29 |     api_ref, bootstrap, check, enabled, findings, load_contracts, meta, render_all, ApiCheckInput,
+   |                                ^^^^^^^ no `enabled` in `api`
+
+error[E0432]: unresolved import `super::report::ArchiObservationKind`
+  --> crates\core\archi\src\drift\mod_test.rs:21:60
+   |
+21 |     ArchiApiFindingKind, ArchiCheckStatus, ArchiDriftKind, ArchiObservationKind, ArchiSuppressVia,
+   |                                                            ^^^^^^^^^^^^^^^^^^^^ no `ArchiObservationKind` in `drift::report`
+
+error[E0432]: unresolved imports `super::report::ArchiDriftMode`, `super::report::ArchiDriftObservation`, `super::report::ArchiObservationKind`
+  --> crates\core\archi\src\drift\report_test.rs:12:5
+   |
+12 |     ArchiDriftMode, ArchiDriftModel, ArchiDriftObservation, ArchiDriftOccurrence, ArchiDriftReport,
+   |     ^^^^^^^^^^^^^^                   ^^^^^^^^^^^^^^^^^^^^^ no `ArchiDriftObservation` in `drift::report`
+   |     |
+   |     no `ArchiDriftMode` in `drift::report`
+13 |     ArchiDriftSuppressedEntry, ArchiExcludedFile, ArchiGateCount, ArchiMatchedElement,
+14 |     ArchiObservationKind, ArchiScanReport, ArchiSuppressVia, ArchiUnresolvedFile, Report,
+   |     ^^^^^^^^^^^^^^^^^^^^ no `ArchiObservationKind` in `drift::report`
+   |
+help: a similar name exists in the module
+   |
+12 |     ArchiDriftModel, ArchiDriftModel, ArchiDriftObservation, ArchiDriftOccurrence, ArchiDriftReport,
+   |                   +
+
+error[E0432]: unresolved import `crate::drift::report::ArchiDriftMode`
+  --> crates\core\archi\src\scan\mod_test.rs:16:5
+   |
+16 | use crate::drift::report::ArchiDriftMode;
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ no `ArchiDriftMode` in `drift::report`
+   |
+help: a similar name exists in the module
+   |
+16 | use crate::drift::report::ArchiDriftModel;
+   |                                         +
+
+error[E0432]: unresolved import `crate::drift::ArchiDriftMode`
+  --> crates\core\archi\src\relation_test.rs:17:5
+   |
+17 | use crate::drift::ArchiDriftMode;
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ no `ArchiDriftMode` in `drift`
+   |
+help: a similar name exists in the module
+   |
+17 | use crate::drift::ArchiDriftModel;
+   |                                 +
+
+error[E0433]: cannot find `ArchiDriftMode` in `super`
+   --> crates\core\archi\src\drift\mod_test.rs:125:22
+    |
+125 |         mode: super::ArchiDriftMode::Full,
+    |                      ^^^^^^^^^^^^^^ could not find `ArchiDriftMode` in `super`
+    |
+help: a struct with a similar name exists
+    |
+125 |         mode: super::ArchiDriftModel::Full,
+    |                                    +
+
+error[E0433]: cannot find `ArchiDriftMode` in `super`
+   --> crates\core\archi\src\drift\mod_test.rs:136:22
+    |
+136 |         mode: super::ArchiDriftMode::Incremental,
+    |                      ^^^^^^^^^^^^^^ could not find `ArchiDriftMode` in `super`
+    |
+help: a struct with a similar name exists
+    |
+136 |         mode: super::ArchiDriftModel::Incremental,
+    |                                    +
+
+error[E0433]: cannot find `ArchiDriftMode` in `super`
+    --> crates\core\archi\src\drift\mod_test.rs:1189:22
+     |
+1189 |         mode: super::ArchiDriftMode::Full,
+     |                      ^^^^^^^^^^^^^^ could not find `ArchiDriftMode` in `super`
+     |
+help: a struct with a similar name exists
+     |
+1189 |         mode: super::ArchiDriftModel::Full,
+     |                                    +
+
+error[E0433]: cannot find `ArchiDriftMode` in `super`
+    --> crates\core\archi\src\drift\mod_test.rs:1264:22
+     |
+1264 |         mode: super::ArchiDriftMode::Full,
+     |                      ^^^^^^^^^^^^^^ could not find `ArchiDriftMode` in `super`
+     |
+help: a struct with a similar name exists
+     |
+1264 |         mode: super::ArchiDriftModel::Full,
+     |                                    +
+
+error[E0433]: cannot find `ArchiDriftMode` in `super`
+    --> crates\core\archi\src\drift\mod_test.rs:1285:22
+     |
+1285 |         mode: super::ArchiDriftMode::Full,
+     |                      ^^^^^^^^^^^^^^ could not find `ArchiDriftMode` in `super`
+     |
+help: a struct with a similar name exists
+     |
+1285 |         mode: super::ArchiDriftModel::Full,
+     |                                    +
+
+error[E0433]: cannot find `ArchiDriftMode` in `super`
+    --> crates\core\archi\src\drift\mod_test.rs:1316:26
+     |
+1316 |             mode: super::ArchiDriftMode::Full,
+     |                          ^^^^^^^^^^^^^^ could not find `ArchiDriftMode` in `super`
+     |
+help: a struct with a similar name exists
+     |
+1316 |             mode: super::ArchiDriftModel::Full,
+     |                                        +
+
+error[E0433]: cannot find `ArchiDriftMode` in `drift`
+    --> crates\core\archi\src\dto_test.rs:4021:29
+     |
+4021 |         mode: crate::drift::ArchiDriftMode::Full,
+     |                             ^^^^^^^^^^^^^^ could not find `ArchiDriftMode` in `drift`
+     |
+help: a struct with a similar name exists
+     |
+4021 |         mode: crate::drift::ArchiDriftModel::Full,
+     |                                           +
+
+error[E0433]: cannot find `ArchiObservationKind` in `drift`
+   --> crates\core\archi\src\relation_test.rs:668:41
+    |
+668 |             entry.kind == crate::drift::ArchiObservationKind::UnusedDeclaration
+    |                                         ^^^^^^^^^^^^^^^^^^^^ could not find `ArchiObservationKind` in `drift`
+
+error[E0425]: cannot find function `enabled` in module `super`
+    --> crates\core\archi\src\api\mod_test.rs:4047:16
+     |
+4047 |         super::enabled(temp.root(), &elements),
+     |                ^^^^^^^ not found in `super`
+
+error[E0425]: cannot find function `gating_findings` in module `super`
+    --> crates\core\archi\src\api\mod_test.rs:4202:24
+     |
+4202 |     let gated = super::gating_findings(temp.root(), &elements, &findings);
+     |                        ^^^^^^^^^^^^^^^ not found in `super`
+
+error[E0425]: cannot find function `gating_findings` in module `super`
+    --> crates\core\archi\src\api\mod_test.rs:4217:16
+     |
+4217 |         super::gating_findings(temp.root(), &elements, &findings).is_empty(),
+     |                ^^^^^^^^^^^^^^^ not found in `super`
+
+error[E0425]: cannot find function `gating_findings` in module `super`
+    --> crates\core\archi\src\api\mod_test.rs:4223:16
+     |
+4223 |         super::gating_findings(temp.root(), &elements, &findings).len(),
+     |                ^^^^^^^^^^^^^^^ not found in `super`
+
+error[E0425]: cannot find function `gating_findings` in module `super`
+    --> crates\core\archi\src\api\mod_test.rs:4241:16
+     |
+4241 |         super::gating_findings(temp.root(), std::slice::from_ref(&blank), &findings).is_empty(),
+     |                ^^^^^^^^^^^^^^^ not found in `super`
+
+error[E0425]: cannot find function `gating_findings` in module `super`
+    --> crates\core\archi\src\api\mod_test.rs:4249:16
+     |
+4249 |         super::gating_findings(temp.root(), std::slice::from_ref(&declared), &findings).len(),
+     |                ^^^^^^^^^^^^^^^ not found in `super`
+
+error[E0425]: cannot find function `gating_findings` in module `super`
+    --> crates\core\archi\src\api\mod_test.rs:4268:24
+     |
+4268 |     let gated = super::gating_findings(temp.root(), &elements, &findings);
+     |                        ^^^^^^^^^^^^^^^ not found in `super`
+
+error[E0425]: cannot find function `gating_findings` in module `super`
+    --> crates\core\archi\src\api\mod_test.rs:4283:16
+     |
+4283 |         super::gating_findings(temp.root(), &elements, &[]).is_empty(),
+     |                ^^^^^^^^^^^^^^^ not found in `super`
+
+error[E0425]: cannot find function `gating_findings` in module `super`
+    --> crates\core\archi\src\api\mod_test.rs:4287:16
+     |
+4287 |         super::gating_findings(temp.root(), &[], &findings).is_empty(),
+     |                ^^^^^^^^^^^^^^^ not found in `super`
+
+error[E0425]: cannot find function `gating_findings` in module `super`
+    --> crates\core\archi\src\api\mod_test.rs:4291:16
+     |
+4291 |         super::gating_findings(temp.root(), &elements, &findings).is_empty(),
+     |                ^^^^^^^^^^^^^^^ not found in `super`
+
+error[E0425]: cannot find function `gating_findings` in module `super`
+    --> crates\core\archi\src\api\mod_test.rs:4311:24
+     |
+4311 |     let first = super::gating_findings(temp.root(), &elements, &findings);
+     |                        ^^^^^^^^^^^^^^^ not found in `super`
+
+error[E0425]: cannot find function `gating_findings` in module `super`
+    --> crates\core\archi\src\api\mod_test.rs:4312:25
+     |
+4312 |     let second = super::gating_findings(temp.root(), &elements, &findings);
+     |                         ^^^^^^^^^^^^^^^ not found in `super`
+
+error[E0425]: cannot find function `gating_findings` in module `super`
+    --> crates\core\archi\src\api\mod_test.rs:5549:16
+     |
+5549 |         super::gating_findings(temp.root(), &elements, &stranger).is_empty(),
+     |                ^^^^^^^^^^^^^^^ not found in `super`
+
+error[E0425]: cannot find function `gating_findings` in module `super`
+    --> crates\core\archi\src\api\mod_test.rs:5562:16
+     |
+5562 |         super::gating_findings(temp.root(), &in_play, &doc_missing).is_empty(),
+     |                ^^^^^^^^^^^^^^^ not found in `super`
+
+error[E0425]: cannot find function `gating_findings` in module `super`
+    --> crates\core\archi\src\api\mod_test.rs:5581:24
+     |
+5581 |     let gated = super::gating_findings(temp.root(), &[subject], &findings);
+     |                        ^^^^^^^^^^^^^^^ not found in `super`
+
+error[E0425]: cannot find type `ArchiDriftObservation` in module `super`
+    --> crates\core\archi\src\drift\mod_test.rs:3315:23
+     |
+3315 |     entries: &[super::ArchiDriftObservation],
+     |                       ^^^^^^^^^^^^^^^^^^^^^ not found in `super`
+
+error[E0560]: struct `api::ApiCheckInput<'_>` has no field named `enabled`
+   --> crates\core\archi\src\api\check_test.rs:299:13
+    |
+299 |             enabled: true,
+    |             ^^^^^^^ `api::ApiCheckInput<'_>` does not have this field
+    |
+    = note: available fields are: `facts`
+
+error[E0560]: struct `api::ApiCheckInput<'_>` has no field named `enabled`
+   --> crates\core\archi\src\api\check_test.rs:326:13
+    |
+326 |             enabled: true,
+    |             ^^^^^^^ `api::ApiCheckInput<'_>` does not have this field
+    |
+    = note: available fields are: `facts`
+
+error[E0599]: no method named `severity` found for enum `drift::report::ArchiApiFindingKind` in the current scope
+   --> crates\core\archi\src\api\check_test.rs:875:44
+    |
+875 |         ArchiApiFindingKind::ApiUndeclared.severity().as_str(),
+    |                                            ^^^^^^^^ method not found in `drift::report::ArchiApiFindingKind`
+    |
+   ::: crates\core\archi\src\drift\report.rs:237:1
+    |
+237 | pub enum ArchiApiFindingKind {
+    | ---------------------------- method `severity` not found for this enum
+    |
+    = help: items from traits can only be used if the trait is implemented and in scope
+    = note: the following trait defines an item `severity`, perhaps you need to implement it:
+            candidate #1: `oxc_diagnostics::protocol::Diagnostic`
+
+error[E0560]: struct `api::ApiCheckInput<'_>` has no field named `enabled`
+    --> crates\core\archi\src\api\check_test.rs:1477:9
+     |
+1477 |         enabled: true,
+     |         ^^^^^^^ `api::ApiCheckInput<'_>` does not have this field
+     |
+     = note: available fields are: `facts`
+
+error[E0560]: struct `api::ApiCheckInput<'_>` has no field named `enabled`
+    --> crates\core\archi\src\api\check_test.rs:1581:9
+     |
+1581 |         enabled: true,
+     |         ^^^^^^^ `api::ApiCheckInput<'_>` does not have this field
+     |
+     = note: available fields are: `facts`
+
+error[E0560]: struct `api::ApiCheckInput<'_>` has no field named `enabled`
+    --> crates\core\archi\src\api\check_test.rs:1590:9
+     |
+1590 |         enabled: true,
+     |         ^^^^^^^ `api::ApiCheckInput<'_>` does not have this field
+     |
+     = note: available fields are: `facts`
+
+error[E0560]: struct `api::ApiCheckInput<'_>` has no field named `enabled`
+    --> crates\core\archi\src\api\check_test.rs:1678:9
+     |
+1678 |         enabled: true,
+     |         ^^^^^^^ `api::ApiCheckInput<'_>` does not have this field
+     |
+     = note: available fields are: `facts`
+
+error[E0560]: struct `api::ApiCheckInput<'_>` has no field named `enabled`
+    --> crates\core\archi\src\api\check_test.rs:1689:9
+     |
+1689 |         enabled: false,
+     |         ^^^^^^^ `api::ApiCheckInput<'_>` does not have this field
+     |
+     = note: available fields are: `facts`
+
+error[E0599]: no method named `severity` found for enum `drift::report::ArchiApiFindingKind` in the current scope
+    --> crates\core\archi\src\api\check_test.rs:3437:22
+     |
+3437 |         finding.kind.severity().as_str(),
+     |                      ^^^^^^^^ method not found in `drift::report::ArchiApiFindingKind`
+     |
+    ::: crates\core\archi\src\drift\report.rs:237:1
+     |
+ 237 | pub enum ArchiApiFindingKind {
+     | ---------------------------- method `severity` not found for this enum
+     |
+     = help: items from traits can only be used if the trait is implemented and in scope
+     = note: the following trait defines an item `severity`, perhaps you need to implement it:
+             candidate #1: `oxc_diagnostics::protocol::Diagnostic`
+
+error[E0560]: struct `api::ApiCheckInput<'_>` has no field named `enabled`
+    --> crates\core\archi\src\api\check_test.rs:3492:9
+     |
+3492 |         enabled: true,
+     |         ^^^^^^^ `api::ApiCheckInput<'_>` does not have this field
+     |
+     = note: available fields are: `facts`
+
+error[E0560]: struct `api::ApiCheckInput<'_>` has no field named `enabled`
+    --> crates\core\archi\src\api\check_test.rs:3663:9
+     |
+3663 |         enabled: true,
+     |         ^^^^^^^ `api::ApiCheckInput<'_>` does not have this field
+     |
+     = note: available fields are: `facts`
+
+error[E0599]: no method named `severity` found for reference `&&drift::report::ArchiApiFindingKind` in the current scope
+    --> crates\core\archi\src\api\check_test.rs:3681:29
+     |
+3681 |         .filter(|kind| kind.severity() == ApiFindingSeverity::Error)
+     |                             ^^^^^^^^ method not found in `&&drift::report::ArchiApiFindingKind`
+     |
+     = help: items from traits can only be used if the trait is implemented and in scope
+     = note: the following trait defines an item `severity`, perhaps you need to implement it:
+             candidate #1: `oxc_diagnostics::protocol::Diagnostic`
+
+error[E0599]: no method named `severity` found for reference `&&drift::report::ArchiApiFindingKind` in the current scope
+    --> crates\core\archi\src\api\check_test.rs:3692:29
+     |
+3692 |         .filter(|kind| kind.severity() == ApiFindingSeverity::Off)
+     |                             ^^^^^^^^ method not found in `&&drift::report::ArchiApiFindingKind`
+     |
+     = help: items from traits can only be used if the trait is implemented and in scope
+     = note: the following trait defines an item `severity`, perhaps you need to implement it:
+             candidate #1: `oxc_diagnostics::protocol::Diagnostic`
+
+error[E0599]: no variant or associated item named `Off` found for enum `drift::report::ApiFindingSeverity` in the current scope
+    --> crates\core\archi\src\api\check_test.rs:3692:63
+     |
+3692 |         .filter(|kind| kind.severity() == ApiFindingSeverity::Off)
+     |                                                               ^^^ variant or associated item not found in `drift::report::ApiFindingSeverity`
+     |
+    ::: crates\core\archi\src\drift\report.rs:136:1
+     |
+ 136 | pub enum ApiFindingSeverity {
+     | --------------------------- variant or associated item `Off` not found for this enum
+
+error[E0599]: no method named `severity` found for reference `&&drift::report::ArchiApiFindingKind` in the current scope
+    --> crates\core\archi\src\api\check_test.rs:3699:29
+     |
+3699 |         .filter(|kind| kind.severity() == ApiFindingSeverity::Warn)
+     |                             ^^^^^^^^ method not found in `&&drift::report::ArchiApiFindingKind`
+     |
+     = help: items from traits can only be used if the trait is implemented and in scope
+     = note: the following trait defines an item `severity`, perhaps you need to implement it:
+             candidate #1: `oxc_diagnostics::protocol::Diagnostic`
+
+error[E0061]: this function takes 3 arguments but 2 arguments were supplied
+   --> crates\core\archi\src\api\mod_test.rs:712:13
+    |
+712 |             findings(temp.root(), std::slice::from_ref(&element)).is_err(),
+    |             ^^^^^^^^--------------------------------------------- argument #3 of type `&drift::fact::ElementFacts` is missing
+    |
+note: function defined here
+   --> crates\core\archi\src\api\mod.rs:307:8
+    |
+307 | pub fn findings(
+    |        ^^^^^^^^
+...
+310 |     facts: &ElementFacts,
+    |     --------------------
+help: provide the argument
+    |
+712 |             findings(temp.root(), std::slice::from_ref(&element), /* &drift::fact::ElementFacts */).is_err(),
+    |                                                                 ++++++++++++++++++++++++++++++++++
+
+error[E0560]: struct `api::ApiCheckInput<'_>` has no field named `enabled`
+    --> crates\core\archi\src\api\mod_test.rs:1963:9
+     |
+1963 |         enabled: true,
+     |         ^^^^^^^ `api::ApiCheckInput<'_>` does not have this field
+     |
+     = note: available fields are: `facts`
+
+error[E0560]: struct `api::ApiCheckInput<'_>` has no field named `enabled`
+    --> crates\core\archi\src\api\mod_test.rs:2069:9
+     |
+2069 |         enabled: false,
+     |         ^^^^^^^ `api::ApiCheckInput<'_>` does not have this field
+     |
+     = note: available fields are: `facts`
+
+error[E0560]: struct `api::ApiCheckInput<'_>` has no field named `enabled`
+    --> crates\core\archi\src\api\mod_test.rs:2149:9
+     |
+2149 |         enabled: true,
+     |         ^^^^^^^ `api::ApiCheckInput<'_>` does not have this field
+     |
+     = note: available fields are: `facts`
+
+error[E0560]: struct `api::ApiCheckInput<'_>` has no field named `enabled`
+    --> crates\core\archi\src\api\mod_test.rs:2225:9
+     |
+2225 |         enabled: true,
+     |         ^^^^^^^ `api::ApiCheckInput<'_>` does not have this field
+     |
+     = note: available fields are: `facts`
+
+error[E0063]: missing field `tier` in initializer of `drift::report::ArchiApiFinding`
+    --> crates\core\archi\src\api\mod_test.rs:4000:5
+     |
+4000 |     ArchiApiFinding {
+     |     ^^^^^^^^^^^^^^^ missing `tier`
+
+error[E0609]: no field `enabled` on type `dto::ArchiApiCheck`
+    --> crates\core\archi\src\api\mod_test.rs:4046:13
+     |
+4046 |         dto.enabled,
+     |             ^^^^^^^ unknown field
+     |
+     = note: available fields are: `meta`, `mismatched`, `orphaned`, `missing`
+
+error[E0609]: no field `enabled` on type `dto::ArchiApiCheck`
+    --> crates\core\archi\src\api\mod_test.rs:4134:22
+     |
+4134 |         assert!(!dto.enabled, "{tag}：enabled == false");
+     |                      ^^^^^^^ unknown field
+     |
+     = note: available fields are: `meta`, `mismatched`, `orphaned`, `missing`
+
+error[E0609]: no field `enabled` on type `dto::ArchiApiCheck`
+    --> crates\core\archi\src\api\mod_test.rs:4184:17
+     |
+4184 |     assert!(dto.enabled, "契约面启用");
+     |                 ^^^^^^^ unknown field
+     |
+     = note: available fields are: `meta`, `mismatched`, `orphaned`, `missing`
+
+error[E0061]: this function takes 3 arguments but 2 arguments were supplied
+    --> crates\core\archi\src\api\mod_test.rs:4338:20
+     |
+4338 |     let findings = super::findings(temp.root(), &elements).expect("装配应成功");
+     |                    ^^^^^^^^^^^^^^^------------------------ argument #3 of type `&drift::fact::ElementFacts` is missing
+     |
+note: function defined here
+    --> crates\core\archi\src\api\mod.rs:307:8
+     |
+ 307 | pub fn findings(
+     |        ^^^^^^^^
+...
+ 310 |     facts: &ElementFacts,
+     |     --------------------
+help: provide the argument
+     |
+4338 |     let findings = super::findings(temp.root(), &elements, /* &drift::fact::ElementFacts */).expect("装配应成功");
+     |                                                          ++++++++++++++++++++++++++++++++++
+
+error[E0560]: struct `api::ApiCheckInput<'_>` has no field named `enabled`
+    --> crates\core\archi\src\api\mod_test.rs:4356:9
+     |
+4356 |         enabled: true,
+     |         ^^^^^^^ `api::ApiCheckInput<'_>` does not have this field
+     |
+     = note: available fields are: `facts`
+
+error[E0061]: this function takes 3 arguments but 2 arguments were supplied
+    --> crates\core\archi\src\api\mod_test.rs:4372:13
+     |
+4372 |             super::findings(temp.root(), &elements).expect("未启用不报错"),
+     |             ^^^^^^^^^^^^^^^------------------------ argument #3 of type `&drift::fact::ElementFacts` is missing
+     |
+note: function defined here
+    --> crates\core\archi\src\api\mod.rs:307:8
+     |
+ 307 | pub fn findings(
+     |        ^^^^^^^^
+...
+ 310 |     facts: &ElementFacts,
+     |     --------------------
+help: provide the argument
+     |
+4372 |             super::findings(temp.root(), &elements, /* &drift::fact::ElementFacts */).expect("未启用不报错"),
+     |                                                   ++++++++++++++++++++++++++++++++++
+
+error[E0061]: this function takes 3 arguments but 2 arguments were supplied
+    --> crates\core\archi\src\api\mod_test.rs:4408:9
+     |
+4408 |         findings(temp.root(), &[element(fqn, &["src/alpha/"])]).expect_err("非法接口文件：应 Err");
+     |         ^^^^^^^^----------------------------------------------- argument #3 of type `&drift::fact::ElementFacts` is missing
+     |
+note: function defined here
+    --> crates\core\archi\src\api\mod.rs:307:8
+     |
+ 307 | pub fn findings(
+     |        ^^^^^^^^
+...
+ 310 |     facts: &ElementFacts,
+     |     --------------------
+help: provide the argument
+     |
+4408 |         findings(temp.root(), &[element(fqn, &["src/alpha/"])], /* &drift::fact::ElementFacts */).expect_err("非法接口文件：应 Err");
+     |                                                               ++++++++++++++++++++++++++++++++++
+
+error[E0061]: this function takes 3 arguments but 2 arguments were supplied
+    --> crates\core\archi\src\api\mod_test.rs:4924:17
+     |
+4924 |     let found = findings(temp.root(), &elements).expect("判据装配应成功");
+     |                 ^^^^^^^^------------------------ argument #3 of type `&drift::fact::ElementFacts` is missing
+     |
+note: function defined here
+    --> crates\core\archi\src\api\mod.rs:307:8
+     |
+ 307 | pub fn findings(
+     |        ^^^^^^^^
+...
+ 310 |     facts: &ElementFacts,
+     |     --------------------
+help: provide the argument
+     |
+4924 |     let found = findings(temp.root(), &elements, /* &drift::fact::ElementFacts */).expect("判据装配应成功");
+     |                                                ++++++++++++++++++++++++++++++++++
+
+error[E0599]: no method named `severity` found for enum `drift::report::ArchiApiFindingKind` in the current scope
+    --> crates\core\archi\src\api\mod_test.rs:4944:44
+     |
+4944 |         ArchiApiFindingKind::ApiUndeclared.severity(),
+     |                                            ^^^^^^^^ method not found in `drift::report::ArchiApiFindingKind`
+     |
+    ::: crates\core\archi\src\drift\report.rs:237:1
+     |
+ 237 | pub enum ArchiApiFindingKind {
+     | ---------------------------- method `severity` not found for this enum
+     |
+     = help: items from traits can only be used if the trait is implemented and in scope
+     = note: the following trait defines an item `severity`, perhaps you need to implement it:
+             candidate #1: `oxc_diagnostics::protocol::Diagnostic`
+
+error[E0599]: no variant or associated item named `Off` found for enum `drift::report::ApiFindingSeverity` in the current scope
+    --> crates\core\archi\src\api\mod_test.rs:4945:51
+     |
+4945 |         crate::drift::report::ApiFindingSeverity::Off,
+     |                                                   ^^^ variant or associated item not found in `drift::report::ApiFindingSeverity`
+     |
+    ::: crates\core\archi\src\drift\report.rs:136:1
+     |
+ 136 | pub enum ApiFindingSeverity {
+     | --------------------------- variant or associated item `Off` not found for this enum
+
+error[E0061]: this function takes 3 arguments but 2 arguments were supplied
+    --> crates\core\archi\src\api\mod_test.rs:5056:9
+     |
+5056 |         findings(temp.root(), &elements).expect("未启用不报错"),
+     |         ^^^^^^^^------------------------ argument #3 of type `&drift::fact::ElementFacts` is missing
+     |
+note: function defined here
+    --> crates\core\archi\src\api\mod.rs:307:8
+     |
+ 307 | pub fn findings(
+     |        ^^^^^^^^
+...
+ 310 |     facts: &ElementFacts,
+     |     --------------------
+help: provide the argument
+     |
+5056 |         findings(temp.root(), &elements, /* &drift::fact::ElementFacts */).expect("未启用不报错"),
+     |                                        ++++++++++++++++++++++++++++++++++
+
+error[E0061]: this function takes 3 arguments but 2 arguments were supplied
+    --> crates\core\archi\src\api\mod_test.rs:5188:17
+     |
+5188 |     let found = findings(temp.root(), &elements).expect("判据应成功");
+     |                 ^^^^^^^^------------------------ argument #3 of type `&drift::fact::ElementFacts` is missing
+     |
+note: function defined here
+    --> crates\core\archi\src\api\mod.rs:307:8
+     |
+ 307 | pub fn findings(
+     |        ^^^^^^^^
+...
+ 310 |     facts: &ElementFacts,
+     |     --------------------
+help: provide the argument
+     |
+5188 |     let found = findings(temp.root(), &elements, /* &drift::fact::ElementFacts */).expect("判据应成功");
+     |                                                ++++++++++++++++++++++++++++++++++
+
+error[E0061]: this function takes 3 arguments but 2 arguments were supplied
+    --> crates\core\archi\src\api\mod_test.rs:5291:17
+     |
+5291 |     let found = findings(temp.root(), &elements).expect("判据应成功");
+     |                 ^^^^^^^^------------------------ argument #3 of type `&drift::fact::ElementFacts` is missing
+     |
+note: function defined here
+    --> crates\core\archi\src\api\mod.rs:307:8
+     |
+ 307 | pub fn findings(
+     |        ^^^^^^^^
+...
+ 310 |     facts: &ElementFacts,
+     |     --------------------
+help: provide the argument
+     |
+5291 |     let found = findings(temp.root(), &elements, /* &drift::fact::ElementFacts */).expect("判据应成功");
+     |                                                ++++++++++++++++++++++++++++++++++
+
+error[E0061]: this function takes 3 arguments but 2 arguments were supplied
+    --> crates\core\archi\src\api\mod_test.rs:5431:17
+     |
+5431 |     let first = findings(temp.root(), &elements).expect("缺文档不是错误");
+     |                 ^^^^^^^^------------------------ argument #3 of type `&drift::fact::ElementFacts` is missing
+     |
+note: function defined here
+    --> crates\core\archi\src\api\mod.rs:307:8
+     |
+ 307 | pub fn findings(
+     |        ^^^^^^^^
+...
+ 310 |     facts: &ElementFacts,
+     |     --------------------
+help: provide the argument
+     |
+5431 |     let first = findings(temp.root(), &elements, /* &drift::fact::ElementFacts */).expect("缺文档不是错误");
+     |                                                ++++++++++++++++++++++++++++++++++
+
+error[E0061]: this function takes 3 arguments but 2 arguments were supplied
+    --> crates\core\archi\src\api\mod_test.rs:5440:18
+     |
+5440 |     let second = findings(temp.root(), &elements).expect("第二次");
+     |                  ^^^^^^^^------------------------ argument #3 of type `&drift::fact::ElementFacts` is missing
+     |
+note: function defined here
+    --> crates\core\archi\src\api\mod.rs:307:8
+     |
+ 307 | pub fn findings(
+     |        ^^^^^^^^
+...
+ 310 |     facts: &ElementFacts,
+     |     --------------------
+help: provide the argument
+     |
+5440 |     let second = findings(temp.root(), &elements, /* &drift::fact::ElementFacts */).expect("第二次");
+     |                                                 ++++++++++++++++++++++++++++++++++
+
+error[E0061]: this function takes 3 arguments but 2 arguments were supplied
+    --> crates\core\archi\src\api\mod_test.rs:5444:9
+     |
+5444 |         findings(temp.root(), &[]).expect("空元素表").is_empty(),
+     |         ^^^^^^^^------------------ argument #3 of type `&drift::fact::ElementFacts` is missing
+     |
+note: function defined here
+    --> crates\core\archi\src\api\mod.rs:307:8
+     |
+ 307 | pub fn findings(
+     |        ^^^^^^^^
+...
+ 310 |     facts: &ElementFacts,
+     |     --------------------
+help: provide the argument
+     |
+5444 |         findings(temp.root(), &[], /* &drift::fact::ElementFacts */).expect("空元素表").is_empty(),
+     |                                  ++++++++++++++++++++++++++++++++++
+
+error[E0061]: this function takes 3 arguments but 2 arguments were supplied
+    --> crates\core\archi\src\api\mod_test.rs:5492:26
+     |
+5492 |     let produced = match findings(temp.root(), &[blank]) {
+     |                          ^^^^^^^^----------------------- argument #3 of type `&drift::fact::ElementFacts` is missing
+     |
+note: function defined here
+    --> crates\core\archi\src\api\mod.rs:307:8
+     |
+ 307 | pub fn findings(
+     |        ^^^^^^^^
+...
+ 310 |     facts: &ElementFacts,
+     |     --------------------
+help: provide the argument
+     |
+5492 |     let produced = match findings(temp.root(), &[blank], /* &drift::fact::ElementFacts */) {
+     |                                                        ++++++++++++++++++++++++++++++++++
+
+error[E0609]: no field `enabled` on type `dto::ArchiApiCheck`
+    --> crates\core\archi\src\api\mod_test.rs:5505:18
+     |
+5505 |     assert!(!dto.enabled, "冷启动 ⇒ 未启用");
+     |                  ^^^^^^^ unknown field
+     |
+     = note: available fields are: `meta`, `mismatched`, `orphaned`, `missing`
+
+error[E0560]: struct `drift::CheckInput<'_>` has no field named `mode`
+   --> crates\core\archi\src\drift\mod_test.rs:125:9
+    |
+125 |         mode: super::ArchiDriftMode::Full,
+    |         ^^^^ `drift::CheckInput<'_>` does not have this field
+    |
+    = note: all struct fields are already assigned
+
+error[E0560]: struct `drift::CheckInput<'_>` has no field named `changed`
+   --> crates\core\archi\src\drift\mod_test.rs:126:9
+    |
+126 |         changed: &[],
+    |         ^^^^^^^ `drift::CheckInput<'_>` does not have this field
+    |
+    = note: all struct fields are already assigned
+
+error[E0560]: struct `drift::CheckInput<'_>` has no field named `mode`
+   --> crates\core\archi\src\drift\mod_test.rs:136:9
+    |
+136 |         mode: super::ArchiDriftMode::Incremental,
+    |         ^^^^ `drift::CheckInput<'_>` does not have this field
+    |
+    = note: all struct fields are already assigned
+
+error[E0560]: struct `drift::CheckInput<'_>` has no field named `changed`
+   --> crates\core\archi\src\drift\mod_test.rs:137:9
+    |
+137 |         changed,
+    |         ^^^^^^^ `drift::CheckInput<'_>` does not have this field
+    |
+    = note: all struct fields are already assigned
+
+error[E0609]: no field `observations` on type `drift::report::ArchiDriftReport`
+   --> crates\core\archi\src\drift\mod_test.rs:554:16
+    |
+554 |         report.observations.is_empty(),
+    |                ^^^^^^^^^^^^ unknown field
+    |
+    = note: available fields are: `version`, `timestamp`, `root`, `change`, `model_hash` ... and 7 others
+
+error[E0609]: no field `observations` on type `drift::report::ArchiDriftReport`
+   --> crates\core\archi\src\drift\mod_test.rs:816:23
+    |
+816 |     assert_eq!(report.observations.len(), 1, "一条观察项");
+    |                       ^^^^^^^^^^^^ unknown field
+    |
+    = note: available fields are: `version`, `timestamp`, `root`, `change`, `model_hash` ... and 7 others
+
+error[E0609]: no field `observations` on type `drift::report::ArchiDriftReport`
+   --> crates\core\archi\src\drift\mod_test.rs:817:31
+    |
+817 |     let observation = &report.observations[0];
+    |                               ^^^^^^^^^^^^ unknown field
+    |
+    = note: available fields are: `version`, `timestamp`, `root`, `change`, `model_hash` ... and 7 others
+
+error[E0609]: no field `observations` on type `drift::report::ArchiDriftReport`
+   --> crates\core\archi\src\drift\mod_test.rs:853:23
+    |
+853 |     assert_eq!(report.observations.len(), 1, "增量同样产出观察项");
+    |                       ^^^^^^^^^^^^ unknown field
+    |
+    = note: available fields are: `version`, `timestamp`, `root`, `change`, `model_hash` ... and 7 others
+
+error[E0609]: no field `observations` on type `drift::report::ArchiDriftReport`
+   --> crates\core\archi\src\drift\mod_test.rs:855:16
+    |
+855 |         report.observations[0]
+    |                ^^^^^^^^^^^^ unknown field
+    |
+    = note: available fields are: `version`, `timestamp`, `root`, `change`, `model_hash` ... and 7 others
+
+error[E0609]: no field `observations` on type `drift::report::ArchiDriftReport`
+   --> crates\core\archi\src\drift\mod_test.rs:859:16
+    |
+859 |         report.observations[0].message
+    |                ^^^^^^^^^^^^ unknown field
+    |
+    = note: available fields are: `version`, `timestamp`, `root`, `change`, `model_hash` ... and 7 others
+
+error[E0560]: struct `scan::ScanInput<'_>` has no field named `mode`
+    --> crates\core\archi\src\drift\mod_test.rs:1189:9
+     |
+1189 |         mode: super::ArchiDriftMode::Full,
+     |         ^^^^ `scan::ScanInput<'_>` does not have this field
+     |
+     = note: available fields are: `files`
+
+error[E0560]: struct `scan::ScanInput<'_>` has no field named `changed`
+    --> crates\core\archi\src\drift\mod_test.rs:1190:9
+     |
+1190 |         changed: &[],
+     |         ^^^^^^^ `scan::ScanInput<'_>` does not have this field
+     |
+     = note: available fields are: `files`
+
+error[E0560]: struct `drift::CheckInput<'_>` has no field named `mode`
+    --> crates\core\archi\src\drift\mod_test.rs:1264:9
+     |
+1264 |         mode: super::ArchiDriftMode::Full,
+     |         ^^^^ `drift::CheckInput<'_>` does not have this field
+     |
+     = note: all struct fields are already assigned
+
+error[E0560]: struct `drift::CheckInput<'_>` has no field named `changed`
+    --> crates\core\archi\src\drift\mod_test.rs:1265:9
+     |
+1265 |         changed: &[],
+     |         ^^^^^^^ `drift::CheckInput<'_>` does not have this field
+     |
+     = note: all struct fields are already assigned
+
+error[E0560]: struct `drift::CheckInput<'_>` has no field named `mode`
+    --> crates\core\archi\src\drift\mod_test.rs:1285:9
+     |
+1285 |         mode: super::ArchiDriftMode::Full,
+     |         ^^^^ `drift::CheckInput<'_>` does not have this field
+     |
+     = note: all struct fields are already assigned
+
+error[E0560]: struct `drift::CheckInput<'_>` has no field named `changed`
+    --> crates\core\archi\src\drift\mod_test.rs:1286:9
+     |
+1286 |         changed: &[],
+     |         ^^^^^^^ `drift::CheckInput<'_>` does not have this field
+     |
+     = note: all struct fields are already assigned
+
+error[E0560]: struct `drift::CheckInput<'_>` has no field named `mode`
+    --> crates\core\archi\src\drift\mod_test.rs:1316:13
+     |
+1316 |             mode: super::ArchiDriftMode::Full,
+     |             ^^^^ `drift::CheckInput<'_>` does not have this field
+     |
+     = note: all struct fields are already assigned
+
+error[E0560]: struct `drift::CheckInput<'_>` has no field named `changed`
+    --> crates\core\archi\src\drift\mod_test.rs:1317:13
+     |
+1317 |             changed: &[],
+     |             ^^^^^^^ `drift::CheckInput<'_>` does not have this field
+     |
+     = note: all struct fields are already assigned
+
+error[E0609]: no field `base` on type `drift::report::ArchiDriftReport`
+    --> crates\core\archi\src\drift\mod_test.rs:1417:28
+     |
+1417 |     assert_eq!(incremental.base.as_deref(), Some("HEAD"), "增量基准恒 HEAD");
+     |                            ^^^^ unknown field
+     |
+     = note: available fields are: `version`, `timestamp`, `root`, `change`, `model_hash` ... and 7 others
+
+error[E0609]: no field `base` on type `drift::report::ArchiDriftReport`
+    --> crates\core\archi\src\drift\mod_test.rs:1418:21
+     |
+1418 |     assert_eq!(full.base, None, "全量无基准");
+     |                     ^^^^ unknown field
+     |
+     = note: available fields are: `version`, `timestamp`, `root`, `change`, `model_hash` ... and 7 others
+
+error[E0609]: no field `observations` on type `drift::report::ArchiDriftReport`
+    --> crates\core\archi\src\drift\mod_test.rs:1547:20
+     |
+1547 |     assert!(report.observations.is_empty(), "既有 observations 空");
+     |                    ^^^^^^^^^^^^ unknown field
+     |
+     = note: available fields are: `version`, `timestamp`, `root`, `change`, `model_hash` ... and 7 others
+
+error[E0609]: no field `observations` on type `drift::report::ArchiDriftReport`
+    --> crates\core\archi\src\drift\mod_test.rs:1884:16
+     |
+1884 |         before.observations, after.observations,
+     |                ^^^^^^^^^^^^ unknown field
+     |
+     = note: available fields are: `version`, `timestamp`, `root`, `change`, `model_hash` ... and 7 others
+
+error[E0609]: no field `observations` on type `drift::report::ArchiDriftReport`
+    --> crates\core\archi\src\drift\mod_test.rs:1884:36
+     |
+1884 |         before.observations, after.observations,
+     |                                    ^^^^^^^^^^^^ unknown field
+     |
+     = note: available fields are: `version`, `timestamp`, `root`, `change`, `model_hash` ... and 7 others
+
+error[E0609]: no field `observations` on type `drift::report::ArchiDriftReport`
+    --> crates\core\archi\src\drift\mod_test.rs:3409:14
+     |
+3409 |             .observations
+     |              ^^^^^^^^^^^^ unknown field
+     |
+     = note: available fields are: `version`, `timestamp`, `root`, `change`, `model_hash` ... and 7 others
+
+error[E0609]: no field `observations` on type `drift::report::ArchiDriftReport`
+    --> crates\core\archi\src\drift\mod_test.rs:3413:16
+     |
+3413 |         report.observations
+     |                ^^^^^^^^^^^^ unknown field
+     |
+     = note: available fields are: `version`, `timestamp`, `root`, `change`, `model_hash` ... and 7 others
+
+error[E0609]: no field `observations` on type `drift::report::ArchiDriftReport`
+    --> crates\core\archi\src\drift\mod_test.rs:3431:35
+     |
+3431 |         observation_kinds(&report.observations),
+     |                                   ^^^^^^^^^^^^ unknown field
+     |
+     = note: available fields are: `version`, `timestamp`, `root`, `change`, `model_hash` ... and 7 others
+
+error[E0609]: no field `observations` on type `drift::report::ArchiDriftReport`
+    --> crates\core\archi\src\drift\mod_test.rs:3441:27
+     |
+3441 |     let message = &report.observations[0].message;
+     |                           ^^^^^^^^^^^^ unknown field
+     |
+     = note: available fields are: `version`, `timestamp`, `root`, `change`, `model_hash` ... and 7 others
+
+error[E0609]: no field `observations` on type `drift::report::ArchiDriftReport`
+    --> crates\core\archi\src\drift\mod_test.rs:3473:14
+     |
+3473 |             .observations
+     |              ^^^^^^^^^^^^ unknown field
+     |
+     = note: available fields are: `version`, `timestamp`, `root`, `change`, `model_hash` ... and 7 others
+
+error[E0609]: no field `observations` on type `drift::report::ArchiDriftReport`
+    --> crates\core\archi\src\drift\mod_test.rs:3477:16
+     |
+3477 |         report.observations
+     |                ^^^^^^^^^^^^ unknown field
+     |
+     = note: available fields are: `version`, `timestamp`, `root`, `change`, `model_hash` ... and 7 others
+
+error[E0609]: no field `observations` on type `drift::report::ArchiDriftReport`
+    --> crates\core\archi\src\drift\mod_test.rs:3494:20
+     |
+3494 |     assert!(report.observations.is_empty(), "全匹配零观察项");
+     |                    ^^^^^^^^^^^^ unknown field
+     |
+     = note: available fields are: `version`, `timestamp`, `root`, `change`, `model_hash` ... and 7 others
+
+error[E0609]: no field `observations` on type `drift::report::ArchiDriftReport`
+    --> crates\core\archi\src\drift\mod_test.rs:3507:35
+     |
+3507 |         observation_kinds(&report.observations),
+     |                                   ^^^^^^^^^^^^ unknown field
+     |
+     = note: available fields are: `version`, `timestamp`, `root`, `change`, `model_hash` ... and 7 others
+
+error[E0609]: no field `observations` on type `drift::report::ArchiDriftReport`
+    --> crates\core\archi\src\drift\mod_test.rs:3628:14
+     |
+3628 |             .observations
+     |              ^^^^^^^^^^^^ unknown field
+     |
+     = note: available fields are: `version`, `timestamp`, `root`, `change`, `model_hash` ... and 7 others
+
+error[E0609]: no field `observations` on type `drift::report::ArchiDriftReport`
+    --> crates\core\archi\src\drift\mod_test.rs:3632:16
+     |
+3632 |         report.observations
+     |                ^^^^^^^^^^^^ unknown field
+     |
+     = note: available fields are: `version`, `timestamp`, `root`, `change`, `model_hash` ... and 7 others
+
+error[E0560]: struct `drift::report::ArchiScanReport` has no field named `mode`
+  --> crates\core\archi\src\drift\report_test.rs:57:9
+   |
+57 |         mode: ArchiDriftMode::Full,
+   |         ^^^^ `drift::report::ArchiScanReport` does not have this field
+   |
+   = note: all struct fields are already assigned
+
+error[E0560]: struct `drift::report::ArchiScanReport` has no field named `changed_files`
+  --> crates\core\archi\src\drift\report_test.rs:58:9
+   |
+58 |         changed_files: 1,
+   |         ^^^^^^^^^^^^^ `drift::report::ArchiScanReport` does not have this field
+   |
+   = note: all struct fields are already assigned
+
+error[E0560]: struct `drift::report::ArchiDriftReport` has no field named `mode`
+  --> crates\core\archi\src\drift\report_test.rs:82:9
+   |
+82 |         mode: ArchiDriftMode::Incremental,
+   |         ^^^^ `drift::report::ArchiDriftReport` does not have this field
+   |
+   = note: all struct fields are already assigned
+
+error[E0560]: struct `drift::report::ArchiDriftReport` has no field named `base`
+  --> crates\core\archi\src\drift\report_test.rs:85:9
+   |
+85 |         base: Some("HEAD".to_owned()),
+   |         ^^^^ `drift::report::ArchiDriftReport` does not have this field
+   |
+   = note: all struct fields are already assigned
+
+error[E0560]: struct `drift::report::ArchiDriftReport` has no field named `observations`
+   --> crates\core\archi\src\drift\report_test.rs:123:9
+    |
+123 |         observations: vec![ArchiDriftObservation {
+    |         ^^^^^^^^^^^^ `drift::report::ArchiDriftReport` does not have this field
+    |
+    = note: all struct fields are already assigned
+
+error[E0560]: struct `drift::report::ArchiDriftReport` has no field named `mode`
+   --> crates\core\archi\src\drift\report_test.rs:139:9
+    |
+139 |         mode: ArchiDriftMode::Full,
+    |         ^^^^ `drift::report::ArchiDriftReport` does not have this field
+    |
+    = note: all struct fields are already assigned
+
+error[E0560]: struct `drift::report::ArchiDriftReport` has no field named `base`
+   --> crates\core\archi\src\drift\report_test.rs:142:9
+    |
+142 |         base: None,
+    |         ^^^^ `drift::report::ArchiDriftReport` does not have this field
+    |
+    = note: all struct fields are already assigned
+
+error[E0560]: struct `drift::report::ArchiScanReport` has no field named `mode`
+   --> crates\core\archi\src\drift\report_test.rs:152:13
+    |
+152 |             mode: ArchiDriftMode::Full,
+    |             ^^^^ `drift::report::ArchiScanReport` does not have this field
+    |
+    = note: all struct fields are already assigned
+
+error[E0560]: struct `drift::report::ArchiScanReport` has no field named `changed_files`
+   --> crates\core\archi\src\drift\report_test.rs:153:13
+    |
+153 |             changed_files: 0,
+    |             ^^^^^^^^^^^^^ `drift::report::ArchiScanReport` does not have this field
+    |
+    = note: all struct fields are already assigned
+
+error[E0560]: struct `drift::report::ArchiDriftReport` has no field named `observations`
+   --> crates\core\archi\src\drift\report_test.rs:163:9
+    |
+163 |         observations: Vec::new(),
+    |         ^^^^^^^^^^^^ `drift::report::ArchiDriftReport` does not have this field
+    |
+    = note: all struct fields are already assigned
+
+error[E0609]: no field `base` on type `drift::report::ArchiDriftReport`
+   --> crates\core\archi\src\drift\report_test.rs:372:21
+    |
+372 |     assert_eq!(back.base, None, "null 往返为 None");
+    |                     ^^^^ unknown field
+    |
+    = note: available fields are: `version`, `timestamp`, `root`, `change`, `model_hash` ... and 7 others
+
+error[E0063]: missing field `tier` in initializer of `drift::report::ArchiApiFinding`
+   --> crates\core\archi\src\drift\report_test.rs:570:5
+    |
+570 |     ArchiApiFinding {
+    |     ^^^^^^^^^^^^^^^ missing `tier`
+
+error[E0599]: no method named `severity` found for reference `&drift::report::ArchiApiFindingKind` in the current scope
+   --> crates\core\archi\src\drift\report_test.rs:659:29
+    |
+659 |         .filter(|kind| kind.severity() == ApiFindingSeverity::Warn)
+    |                             ^^^^^^^^ method not found in `&drift::report::ArchiApiFindingKind`
+    |
+    = help: items from traits can only be used if the trait is implemented and in scope
+    = note: the following trait defines an item `severity`, perhaps you need to implement it:
+            candidate #1: `oxc_diagnostics::protocol::Diagnostic`
+
+error[E0599]: no method named `severity` found for reference `&drift::report::ArchiApiFindingKind` in the current scope
+   --> crates\core\archi\src\drift\report_test.rs:664:29
+    |
+664 |         .filter(|kind| kind.severity() == ApiFindingSeverity::Off)
+    |                             ^^^^^^^^ method not found in `&drift::report::ArchiApiFindingKind`
+    |
+    = help: items from traits can only be used if the trait is implemented and in scope
+    = note: the following trait defines an item `severity`, perhaps you need to implement it:
+            candidate #1: `oxc_diagnostics::protocol::Diagnostic`
+
+error[E0599]: no variant or associated item named `Off` found for enum `drift::report::ApiFindingSeverity` in the current scope
+   --> crates\core\archi\src\drift\report_test.rs:664:63
+    |
+664 |         .filter(|kind| kind.severity() == ApiFindingSeverity::Off)
+    |                                                               ^^^ variant or associated item not found in `drift::report::ApiFindingSeverity`
+    |
+   ::: crates\core\archi\src\drift\report.rs:136:1
+    |
+136 | pub enum ApiFindingSeverity {
+    | --------------------------- variant or associated item `Off` not found for this enum
+
+error[E0599]: no method named `severity` found for reference `&drift::report::ArchiApiFindingKind` in the current scope
+   --> crates\core\archi\src\drift\report_test.rs:669:29
+    |
+669 |         .filter(|kind| kind.severity() == ApiFindingSeverity::Error)
+    |                             ^^^^^^^^ method not found in `&drift::report::ArchiApiFindingKind`
+    |
+    = help: items from traits can only be used if the trait is implemented and in scope
+    = note: the following trait defines an item `severity`, perhaps you need to implement it:
+            candidate #1: `oxc_diagnostics::protocol::Diagnostic`
+
+error[E0599]: no variant or associated item named `Off` found for enum `drift::report::ApiFindingSeverity` in the current scope
+   --> crates\core\archi\src\drift\report_test.rs:692:36
+    |
+692 |     assert_eq!(ApiFindingSeverity::Off.as_str(), "off");
+    |                                    ^^^ variant or associated item not found in `drift::report::ApiFindingSeverity`
+    |
+   ::: crates\core\archi\src\drift\report.rs:136:1
+    |
+136 | pub enum ApiFindingSeverity {
+    | --------------------------- variant or associated item `Off` not found for this enum
+
+error[E0599]: no variant or associated item named `Off` found for enum `drift::report::ApiFindingSeverity` in the current scope
+   --> crates\core\archi\src\drift\report_test.rs:702:51
+    |
+702 |     let from_severity = match ApiFindingSeverity::Off {
+    |                                                   ^^^ variant or associated item not found in `drift::report::ApiFindingSeverity`
+    |
+   ::: crates\core\archi\src\drift\report.rs:136:1
+    |
+136 | pub enum ApiFindingSeverity {
+    | --------------------------- variant or associated item `Off` not found for this enum
+
+error[E0599]: no variant or associated item named `Off` found for enum `drift::report::ApiFindingSeverity` in the current scope
+   --> crates\core\archi\src\drift\report_test.rs:703:29
+    |
+703 |         ApiFindingSeverity::Off => "off",
+    |                             ^^^ variant or associated item not found in `drift::report::ApiFindingSeverity`
+    |
+   ::: crates\core\archi\src\drift\report.rs:136:1
+    |
+136 | pub enum ApiFindingSeverity {
+    | --------------------------- variant or associated item `Off` not found for this enum
+
+error[E0063]: missing field `tier` in initializer of `drift::report::ArchiApiFinding`
+   --> crates\core\archi\src\drift\report_test.rs:760:16
+    |
+760 |     let bare = ArchiApiFinding {
+    |                ^^^^^^^^^^^^^^^ missing `tier`
+
+error[E0063]: missing field `tier` in initializer of `drift::report::ArchiApiFinding`
+    --> crates\core\archi\src\drift\report_test.rs:1051:9
+     |
+1051 |         ArchiApiFinding {
+     |         ^^^^^^^^^^^^^^^ missing `tier`
+
+error[E0063]: missing field `tier` in initializer of `drift::report::ArchiApiFinding`
+    --> crates\core\archi\src\drift\report_test.rs:1059:9
+     |
+1059 |         ArchiApiFinding {
+     |         ^^^^^^^^^^^^^^^ missing `tier`
+
+error[E0063]: missing field `tier` in initializer of `drift::report::ArchiApiFinding`
+    --> crates\core\archi\src\drift\report_test.rs:1067:9
+     |
+1067 |         ArchiApiFinding {
+     |         ^^^^^^^^^^^^^^^ missing `tier`
+
+error[E0063]: missing field `tier` in initializer of `drift::report::ArchiApiFinding`
+    --> crates\core\archi\src\drift\report_test.rs:1224:28
+     |
+1224 |         api_findings: vec![ArchiApiFinding {
+     |                            ^^^^^^^^^^^^^^^ missing `tier`
+
+error[E0063]: missing field `tier` in initializer of `drift::report::ArchiApiFinding`
+    --> crates\core\archi\src\drift\report_test.rs:1297:5
+     |
+1297 |     ArchiApiFinding {
+     |     ^^^^^^^^^^^^^^^ missing `tier`
+
+error[E0599]: no variant or associated item named `Off` found for enum `drift::report::ApiFindingSeverity` in the current scope
+    --> crates\core\archi\src\drift\report_test.rs:1456:30
+     |
+1456 |         (ApiFindingSeverity::Off, "off"),
+     |                              ^^^ variant or associated item not found in `drift::report::ApiFindingSeverity`
+     |
+    ::: crates\core\archi\src\drift\report.rs:136:1
+     |
+ 136 | pub enum ApiFindingSeverity {
+     | --------------------------- variant or associated item `Off` not found for this enum
+
+error[E0560]: struct `scan::ScanInput<'_>` has no field named `mode`
+   --> crates\core\archi\src\scan\mod_test.rs:127:9
+    |
+127 |         mode: ArchiDriftMode::Full,
+    |         ^^^^ `scan::ScanInput<'_>` does not have this field
+    |
+    = note: available fields are: `files`
+
+error[E0560]: struct `scan::ScanInput<'_>` has no field named `changed`
+   --> crates\core\archi\src\scan\mod_test.rs:128:9
+    |
+128 |         changed: &[],
+    |         ^^^^^^^ `scan::ScanInput<'_>` does not have this field
+    |
+    = note: available fields are: `files`
+
+error[E0560]: struct `scan::ScanInput<'_>` has no field named `mode`
+   --> crates\core\archi\src\scan\mod_test.rs:144:9
+    |
+144 |         mode: ArchiDriftMode::Incremental,
+    |         ^^^^ `scan::ScanInput<'_>` does not have this field
+    |
+    = note: available fields are: `files`
+
+error[E0560]: struct `scan::ScanInput<'_>` has no field named `changed`
+   --> crates\core\archi\src\scan\mod_test.rs:145:9
+    |
+145 |         changed,
+    |         ^^^^^^^ `scan::ScanInput<'_>` does not have this field
+    |
+    = note: available fields are: `files`
+
+error[E0609]: no field `changed_files` on type `drift::report::ArchiScanReport`
+   --> crates\core\archi\src\scan\mod_test.rs:449:28
+    |
+449 |     assert_eq!(full.report.changed_files, 0, "全量模式恒 0");
+    |                            ^^^^^^^^^^^^^ unknown field
+    |
+help: a field with a similar name exists
+    |
+449 -     assert_eq!(full.report.changed_files, 0, "全量模式恒 0");
+449 +     assert_eq!(full.report.scanned_files, 0, "全量模式恒 0");
+    |
+
+error[E0609]: no field `changed_files` on type `drift::report::ArchiScanReport`
+   --> crates\core\archi\src\scan\mod_test.rs:452:37
+    |
+452 |     assert_eq!(empty_changed.report.changed_files, 0, "零变更集 ⇒ 0");
+    |                                     ^^^^^^^^^^^^^ unknown field
+    |
+help: a field with a similar name exists
+    |
+452 -     assert_eq!(empty_changed.report.changed_files, 0, "零变更集 ⇒ 0");
+452 +     assert_eq!(empty_changed.report.scanned_files, 0, "零变更集 ⇒ 0");
+    |
+
+error[E0609]: no field `changed_files` on type `drift::report::ArchiScanReport`
+   --> crates\core\archi\src\scan\mod_test.rs:466:25
+    |
+466 |         doc_only.report.changed_files, 0,
+    |                         ^^^^^^^^^^^^^ unknown field
+    |
+help: a field with a similar name exists
+    |
+466 -         doc_only.report.changed_files, 0,
+466 +         doc_only.report.scanned_files, 0,
+    |
+
+error[E0609]: no field `changed_files` on type `drift::report::ArchiScanReport`
+   --> crates\core\archi\src\scan\mod_test.rs:478:26
+    |
+478 |         with_test.report.changed_files, 1,
+    |                          ^^^^^^^^^^^^^ unknown field
+    |
+help: a field with a similar name exists
+    |
+478 -         with_test.report.changed_files, 1,
+478 +         with_test.report.scanned_files, 1,
+    |
+
+error[E0609]: no field `changed_files` on type `drift::report::ArchiScanReport`
+   --> crates\core\archi\src\scan\mod_test.rs:528:24
+    |
+528 |         outcome.report.changed_files, 1000,
+    |                        ^^^^^^^^^^^^^ unknown field
+    |
+help: a field with a similar name exists
+    |
+528 -         outcome.report.changed_files, 1000,
+528 +         outcome.report.scanned_files, 1000,
+    |
+
+error[E0560]: struct `scan::ScanInput<'_>` has no field named `mode`
+   --> crates\core\archi\src\scan\mod_test.rs:549:9
+    |
+549 |         mode: ArchiDriftMode::Full,
+    |         ^^^^ `scan::ScanInput<'_>` does not have this field
+    |
+    = note: available fields are: `files`
+
+error[E0560]: struct `scan::ScanInput<'_>` has no field named `changed`
+   --> crates\core\archi\src\scan\mod_test.rs:550:9
+    |
+550 |         changed: &[],
+    |         ^^^^^^^ `scan::ScanInput<'_>` does not have this field
+    |
+    = note: available fields are: `files`
+
+error[E0609]: no field `changed_files` on type `drift::report::ArchiScanReport`
+   --> crates\core\archi\src\scan\mod_test.rs:753:31
+    |
+753 |     assert_eq!(outcome.report.changed_files, 1, "变更集计数照实");
+    |                               ^^^^^^^^^^^^^ unknown field
+    |
+help: a field with a similar name exists
+    |
+753 -     assert_eq!(outcome.report.changed_files, 1, "变更集计数照实");
+753 +     assert_eq!(outcome.report.scanned_files, 1, "变更集计数照实");
+    |
+
+error[E0026]: variant `scan::owner::Owner::Element` does not have a field named `gate`
+  --> crates\core\archi\src\scan\owner_test.rs:82:17
+   |
+82 |                 gate: tier,
+   |                 ^^^^ variant `scan::owner::Owner::Element` does not have this field
+
+error[E0026]: variant `scan::owner::Owner::Element` does not have a field named `gate`
+  --> crates\core\archi\src\scan\owner_test.rs:98:31
+   |
+98 |         Owner::Element { fqn, gate } => {
+   |                               ^^^^ variant `scan::owner::Owner::Element` does not have this field
+
+error[E0560]: struct `dto::ArchiApiCheck` has no field named `enabled`
+    --> crates\core\archi\src\dto_test.rs:2150:9
+     |
+2150 |         enabled: true,
+     |         ^^^^^^^ `dto::ArchiApiCheck` does not have this field
+     |
+     = note: all struct fields are already assigned
+
+error[E0609]: no field `enabled` on type `dto::ArchiApiCheck`
+    --> crates\core\archi\src\dto_test.rs:2243:13
+     |
+2243 |         dto.enabled = enabled;
+     |             ^^^^^^^ unknown field
+     |
+     = note: available fields are: `meta`, `mismatched`, `orphaned`, `missing`
+
+error[E0609]: no field `enabled` on type `dto::ArchiApiCheck`
+    --> crates\core\archi\src\dto_test.rs:2246:25
+     |
+2246 |         assert_eq!(back.enabled, enabled, "enabled 两值往返");
+     |                         ^^^^^^^ unknown field
+     |
+     = note: available fields are: `meta`, `mismatched`, `orphaned`, `missing`
+
+error[E0560]: struct `drift::CheckInput<'_>` has no field named `mode`
+    --> crates\core\archi\src\dto_test.rs:4021:9
+     |
+4021 |         mode: crate::drift::ArchiDriftMode::Full,
+     |         ^^^^ `drift::CheckInput<'_>` does not have this field
+     |
+     = note: all struct fields are already assigned
+
+error[E0560]: struct `drift::CheckInput<'_>` has no field named `changed`
+    --> crates\core\archi\src\dto_test.rs:4022:9
+     |
+4022 |         changed: &[],
+     |         ^^^^^^^ `drift::CheckInput<'_>` does not have this field
+     |
+     = note: all struct fields are already assigned
+
+error[E0560]: struct `drift::CheckInput<'_>` has no field named `mode`
+   --> crates\core\archi\src\relation_test.rs:638:13
+    |
+638 |             mode: ArchiDriftMode::Full,
+    |             ^^^^ `drift::CheckInput<'_>` does not have this field
+    |
+    = note: all struct fields are already assigned
+
+error[E0560]: struct `drift::CheckInput<'_>` has no field named `changed`
+   --> crates\core\archi\src\relation_test.rs:639:13
+    |
+639 |             changed: &[],
+    |             ^^^^^^^ `drift::CheckInput<'_>` does not have this field
+    |
+    = note: all struct fields are already assigned
+
+error[E0609]: no field `observations` on type `drift::report::ArchiDriftReport`
+   --> crates\core\archi\src\relation_test.rs:667:46
+    |
+667 |         let drift_declared_not_used = report.observations.iter().any(|entry| {
+    |                                              ^^^^^^^^^^^^ unknown field
+    |
+    = note: available fields are: `version`, `timestamp`, `root`, `change`, `model_hash` ... and 7 others
+
+Some errors have detailed explanations: E0026, E0061, E0063, E0425, E0432, E0433, E0560, E0599, E0609.
+For more information about an error, try `rustc --explain E0026`.
+error: could not compile `archi` (lib test) due to 149 previous errors
+warning: build failed, waiting for other jobs to finish...
+error[E0432]: unresolved import `archi::ArchiDriftMode`
+  --> crates\core\archi\tests\perf.rs:34:38
+   |
+34 | use archi::{check, ArchiCheckStatus, ArchiDriftMode, ArchiDriftReport, CheckInput};
+   |                                      ^^^^^^^^^^^^^^ no `ArchiDriftMode` in the root
+   |
+help: a similar name exists in the module
+   |
+34 - use archi::{check, ArchiCheckStatus, ArchiDriftMode, ArchiDriftReport, CheckInput};
+34 + use archi::{check, ArchiCheckStatus, ArchiDriftKind, ArchiDriftReport, CheckInput};
+   |
+
+error[E0560]: struct `archi::CheckInput<'_>` has no field named `mode`
+   --> crates\core\archi\tests\perf.rs:182:9
+    |
+182 |         mode: ArchiDriftMode::Full,
+    |         ^^^^ `archi::CheckInput<'_>` does not have this field
+    |
+    = note: all struct fields are already assigned
+
+error[E0560]: struct `archi::CheckInput<'_>` has no field named `changed`
+   --> crates\core\archi\tests\perf.rs:183:9
+    |
+183 |         changed: &[],
+    |         ^^^^^^^ `archi::CheckInput<'_>` does not have this field
+    |
+    = note: all struct fields are already assigned
+
+Some errors have detailed explanations: E0432, E0560.
+For more information about an error, try `rustc --explain E0432`.
+error: could not compile `archi` (test "perf") due to 3 previous errors
+error[E0599]: no method named `severity` found for enum `archi::ArchiApiFindingKind` in the current scope
+   --> crates\core\archi\tests\vocabulary_test.rs:771:29
+    |
+771 |         let severity = kind.severity();
+    |                             ^^^^^^^^ method not found in `archi::ArchiApiFindingKind`
+
+For more information about this error, try `rustc --explain E0599`.
+error: could not compile `archi` (test "vocabulary_test") due to 1 previous error
+error[E0432]: unresolved import `archi::drift::ArchiDriftMode`
+   --> crates\core\archi\tests\golden_test.rs:462:27
+    |
+462 | use archi::drift::{check, ArchiDriftMode, ArchiDriftReport, CheckError, CheckInput};
+    |                           ^^^^^^^^^^^^^^ no `ArchiDriftMode` in `drift`
+    |
+help: a similar name exists in the module
+    |
+462 | use archi::drift::{check, ArchiDriftModel, ArchiDriftReport, CheckError, CheckInput};
+    |                                         +
+
+error[E0560]: struct `archi::CheckInput<'_>` has no field named `mode`
+    --> crates\core\archi\tests\golden_test.rs:1030:9
+     |
+1030 |         mode: drift_mode(expectation.mode),
+     |         ^^^^ `archi::CheckInput<'_>` does not have this field
+     |
+     = note: all struct fields are already assigned
+
+error[E0560]: struct `archi::CheckInput<'_>` has no field named `changed`
+    --> crates\core\archi\tests\golden_test.rs:1031:9
+     |
+1031 |         changed: &changed,
+     |         ^^^^^^^ `archi::CheckInput<'_>` does not have this field
+     |
+     = note: all struct fields are already assigned
+
+error[E0609]: no field `mode` on type `archi::ArchiDriftReport`
+    --> crates\core\archi\tests\golden_test.rs:1103:20
+     |
+1103 |             report.mode,
+     |                    ^^^^ unknown field
+     |
+help: a field with a similar name exists
+     |
+1103 |             report.model,
+     |                        +
+
+error[E0609]: no field `changed_files` on type `archi::drift::report::ArchiScanReport`
+    --> crates\core\archi\tests\golden_test.rs:1108:25
+     |
+1108 |             report.scan.changed_files, expectation.changed_files,
+     |                         ^^^^^^^^^^^^^ unknown field
+     |
+help: a field with a similar name exists
+     |
+1108 -             report.scan.changed_files, expectation.changed_files,
+1108 +             report.scan.scanned_files, expectation.changed_files,
+     |
+
+error[E0609]: no field `observations` on type `archi::ArchiDriftReport`
+    --> crates\core\archi\tests\golden_test.rs:1202:14
+     |
+1202 |             .observations
+     |              ^^^^^^^^^^^^ unknown field
+     |
+     = note: available fields are: `version`, `timestamp`, `root`, `change`, `model_hash` ... and 7 others
+
+error[E0560]: struct `archi::CheckInput<'_>` has no field named `mode`
+    --> crates\core\archi\tests\golden_test.rs:1246:13
+     |
+1246 |             mode: drift_mode(expectation.mode),
+     |             ^^^^ `archi::CheckInput<'_>` does not have this field
+     |
+     = note: all struct fields are already assigned
+
+error[E0560]: struct `archi::CheckInput<'_>` has no field named `changed`
+    --> crates\core\archi\tests\golden_test.rs:1247:13
+     |
+1247 |             changed: &changed_set,
+     |             ^^^^^^^ `archi::CheckInput<'_>` does not have this field
+     |
+     = note: all struct fields are already assigned
+
+error[E0609]: no field `base` on type `archi::ArchiDriftReport`
+    --> crates\core\archi\tests\golden_test.rs:1386:28
+     |
+1386 |         incremental_report.base.as_deref(),
+     |                            ^^^^ unknown field
+     |
+     = note: available fields are: `version`, `timestamp`, `root`, `change`, `model_hash` ... and 7 others
+
+error[E0609]: no field `base` on type `archi::ArchiDriftReport`
+    --> crates\core\archi\tests\golden_test.rs:1390:25
+     |
+1390 |     assert!(full_report.base.is_none(), "全量模式无基准（base = null）");
+     |                         ^^^^ unknown field
+     |
+     = note: available fields are: `version`, `timestamp`, `root`, `change`, `model_hash` ... and 7 others
+
+Some errors have detailed explanations: E0432, E0560, E0609.
+error: could not compile `archi` (test "golden_test") due to 10 previous errors
+[ELIFECYCLE] Command failed with exit code 101.
+[ELIFECYCLE] Command failed with exit code 101.

@@ -1,9 +1,8 @@
 //! 归属单点（语言无关）：元素 `path` 条目归一后的**最长前缀匹配**。
 //!
-//! 三值不做「off 特判」（归属是事实，档位语义由调用侧决定）：
-//! - 唯一最长 → [`Owner::Element`]（**含 `off` 元素**——调用侧据此把源文件计入
-//!   `unmatchedFiles`，而目标侧仍可作 `to`：`off` 只表示「本模块不参与定级」，
-//!   不表示「元素不存在」；`off` 源文件的依赖**照常抽取**，见 `scan` 的归属段）；
+//! 归属是**纯事实**——不看元素 `gate` 档（档位与归属正交：所有 `path` 非空的元素都
+//! 参与归属，`matched[]` 因此是全量），也不看判据面：
+//! - 唯一最长 → [`Owner::Element`]；
 //! - 同长多命中 → [`Owner::Ambiguous`]（MUST NOT 任选）；
 //! - 无命中 → [`Owner::None`]。
 //!
@@ -21,7 +20,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::is_source_file;
-use crate::dto::{ArchiElement, GateTier};
+use crate::dto::ArchiElement;
 
 /// 生成物命名后缀标记（`.i.<ext>` 的中间段）。
 const GENERATED_MARKER: &str = "i";
@@ -36,8 +35,6 @@ pub enum Owner {
     Element {
         /// 元素 FQN
         fqn: String,
-        /// 元素 gate 档位（定级语义由调用侧裁决）
-        gate: GateTier,
     },
     /// 同长多命中（候选元素 FQN 字典序）
     Ambiguous(Vec<String>),
@@ -45,7 +42,7 @@ pub enum Owner {
     None,
 }
 
-/// 归属索引（构建一次复用）：归一后的 `(元素 FQN, 前缀, gate)` 条目表。
+/// 归属索引（构建一次复用）：归一后的 `(元素 FQN, 前缀)` 条目表。
 pub struct OwnerIndex {
     entries: Vec<OwnerEntry>,
 }
@@ -56,7 +53,6 @@ struct OwnerEntry {
     prefix: String,
     /// 文件型 `path` 的去扩展名形态（主干对齐候选的比对目标）；非源文件形态 → `None`
     stem: Option<String>,
-    gate: GateTier,
 }
 
 /// 路径归一：`\` → `/`、剥前导 `./`、去尾 `/`（元素 `path` 与磁盘相对路径同口径）。
@@ -89,7 +85,6 @@ impl OwnerIndex {
                     fqn: element.fqn.clone(),
                     prefix,
                     stem,
-                    gate: element.gate,
                 });
             }
         }
@@ -104,29 +99,28 @@ impl OwnerIndex {
     /// （`src/dir.i.ts` 的整组剥离候选命中 `src/dir`、替换扩展名候选命中
     /// `src/dir.ts`，短路即与并集语义不符）。同长仍归 [`Owner::Ambiguous`]。
     pub fn owner_of(&self, rel_path: &str) -> Owner {
-        let mut merged: BTreeMap<String, (usize, GateTier)> = BTreeMap::new();
+        let mut merged: BTreeMap<String, usize> = BTreeMap::new();
         for candidate in strip_candidates(rel_path) {
-            for (fqn, length, gate) in self.longest_prefix_hits(&candidate) {
-                let slot = merged.entry(fqn).or_insert((length, gate));
-                if length > slot.0 {
-                    *slot = (length, gate);
+            for (fqn, length) in self.longest_prefix_hits(&candidate) {
+                let slot = merged.entry(fqn).or_insert(length);
+                if length > *slot {
+                    *slot = length;
                 }
             }
         }
-        let Some(best) = merged.values().map(|(length, _)| *length).max() else {
+        let Some(best) = merged.values().copied().max() else {
             return Owner::None;
         };
-        let hits: Vec<(&str, GateTier)> = merged
+        let hits: Vec<&str> = merged
             .iter()
-            .filter(|(_, (length, _))| *length == best)
-            .map(|(fqn, (_, gate))| (fqn.as_str(), *gate))
+            .filter(|(_, length)| **length == best)
+            .map(|(fqn, _)| fqn.as_str())
             .collect();
         match hits.as_slice() {
-            [(fqn, gate)] => Owner::Element {
+            [fqn] => Owner::Element {
                 fqn: (*fqn).to_owned(),
-                gate: *gate,
             },
-            _ => Owner::Ambiguous(hits.iter().map(|(fqn, _)| (*fqn).to_owned()).collect()),
+            _ => Owner::Ambiguous(hits.iter().map(|fqn| (*fqn).to_owned()).collect()),
         }
     }
 
@@ -169,12 +163,12 @@ impl OwnerIndex {
     /// 比对目标由候选种类定：[`StrippedCandidate::Prefix`] 比元素 `path` 归一前缀，
     /// [`StrippedCandidate::Stem`] 比**文件型 `path` 的去扩展名形态**（目录型 `path` 无
     /// 该形态，故不参与主干对齐）。
-    fn longest_prefix_hits(&self, candidate: &StrippedCandidate) -> Vec<(String, usize, GateTier)> {
+    fn longest_prefix_hits(&self, candidate: &StrippedCandidate) -> Vec<(String, usize)> {
         let rel = match candidate {
             StrippedCandidate::Prefix(text) | StrippedCandidate::Stem(text) => normalize(text),
         };
         let mut best: Option<usize> = None;
-        let mut hits: BTreeMap<String, (usize, GateTier)> = BTreeMap::new();
+        let mut hits: BTreeMap<String, usize> = BTreeMap::new();
         for entry in &self.entries {
             let target = match candidate {
                 StrippedCandidate::Prefix(_) => entry.prefix.as_str(),
@@ -190,18 +184,16 @@ impl OwnerIndex {
             match best {
                 Some(current) if length < current => {}
                 Some(current) if length == current => {
-                    hits.insert(entry.fqn.clone(), (length, entry.gate));
+                    hits.insert(entry.fqn.clone(), length);
                 }
                 _ => {
                     best = Some(length);
                     hits.clear();
-                    hits.insert(entry.fqn.clone(), (length, entry.gate));
+                    hits.insert(entry.fqn.clone(), length);
                 }
             }
         }
-        hits.into_iter()
-            .map(|(fqn, (length, gate))| (fqn, length, gate))
-            .collect()
+        hits.into_iter().collect()
     }
 }
 

@@ -10,9 +10,7 @@ use std::fs;
 use std::path::Path;
 
 use archi::drift::report::{ArchiDriftModel, ArchiGateCount, ArchiScanReport};
-use archi::drift::{
-    ArchiCheckStatus, ArchiDriftEntry, ArchiDriftKind, ArchiDriftMode, ArchiDriftReport,
-};
+use archi::drift::{ArchiCheckStatus, ArchiDriftEntry, ArchiDriftKind, ArchiDriftReport};
 use foundation::layout::{change_reports, ReportSlot};
 use tempfile::TempDir;
 
@@ -25,12 +23,10 @@ use crate::report::write_report;
 /// 空报告（`clean`）。
 fn empty_report(timestamp: &str) -> ArchiDriftReport {
     ArchiDriftReport {
-        version: 2,
+        version: 4,
         timestamp: timestamp.to_owned(),
-        mode: ArchiDriftMode::Incremental,
         root: "/tmp/workspace".to_owned(),
         change: Some("demo".to_owned()),
-        base: Some("HEAD".to_owned()),
         model_hash: "sha256:00ff".to_owned(),
         model: ArchiDriftModel {
             elements: 0,
@@ -40,8 +36,6 @@ fn empty_report(timestamp: &str) -> ArchiDriftReport {
             warnings: Vec::new(),
         },
         scan: ArchiScanReport {
-            mode: ArchiDriftMode::Incremental,
-            changed_files: 0,
             scanned_files: 0,
             excluded: Vec::new(),
             unmatched_files: Vec::new(),
@@ -51,7 +45,6 @@ fn empty_report(timestamp: &str) -> ArchiDriftReport {
         errors: Vec::new(),
         warnings: Vec::new(),
         suppressed: Vec::new(),
-        observations: Vec::new(),
         api_findings: Vec::new(),
         status: ArchiCheckStatus::Clean,
     }
@@ -440,7 +433,8 @@ fn report内零file_stem定义() {
 }
 
 /// 正向（AC-8 交汇）：写完读回与入参报告逐字段相等，含非空 `api_findings` 与
-/// `version == 2`（契约槽位随报告一并往返，零裁剪、零默认值补齐）。
+/// `version == 4`（契约槽位随报告一并往返，零裁剪；`tier` 是进程内派生态、
+/// `#[serde(skip)]` ⇒ 读回取默认 `warn`）。
 #[test]
 fn 内容往返含非空api_findings() {
     use archi::drift::report::ArchiDriftOccurrence;
@@ -454,7 +448,7 @@ fn 内容往返含非空api_findings() {
     let back: ArchiDriftReport =
         serde_json::from_slice(&fs::read(&written).expect("读回失败")).expect("反序列化失败");
     assert_eq!(back.api_findings.len(), 0, "空槽位往返仍为空");
-    assert_eq!(back.version, 2, "版本 2 往返");
+    assert_eq!(back.version, 4, "版本 4 往返");
 
     // 形态二：非空槽位（三判据三种 category，occurrences 逐项）
     let mut filled = empty_report("2026-10-20T08:31:13Z");
@@ -466,6 +460,7 @@ fn 内容往返含非空api_findings() {
             target: None,
             message: "契约文件缺失".to_owned(),
             occurrences: Vec::new(),
+            tier: ApiFindingSeverity::Warn,
         },
         ArchiApiFinding {
             kind: ArchiApiFindingKind::ApiSignatureMismatch,
@@ -487,6 +482,8 @@ fn 内容往返含非空api_findings() {
                     type_only: true,
                 },
             ],
+            // `tier` 是进程内派生态（`#[serde(skip)]`）：线面不带它，读回取默认 `warn`
+            tier: ApiFindingSeverity::Warn,
         },
         ArchiApiFinding {
             kind: ArchiApiFindingKind::ApiUndeclared,
@@ -495,12 +492,13 @@ fn 内容往返含非空api_findings() {
             target: Some("extra".to_owned()),
             message: "未在契约声明".to_owned(),
             occurrences: Vec::new(),
+            tier: ApiFindingSeverity::Warn,
         },
     ];
     assert_eq!(
-        ArchiApiFindingKind::ApiUndeclared.severity(),
-        ApiFindingSeverity::Off,
-        "本用例同时锁定 off 档判据的词汇归属（不因落盘而变）"
+        archi::severity(ArchiApiFindingKind::ApiUndeclared, true),
+        ApiFindingSeverity::Warn,
+        "完备性判据恒 warn（off 档已退役）"
     );
 
     let written = write_report(temp.path(), "demo", &filled).expect("写盘成功");
@@ -517,7 +515,7 @@ fn 内容往返含非空api_findings() {
         back.api_findings[1].occurrences[1].line, 19,
         "occurrence 的行号保留"
     );
-    assert_eq!(back.version, 2, "版本号随报告往返");
+    assert_eq!(back.version, 4, "版本号随报告往返");
 
     // 落盘文本含契约槽位键（线面名 camelCase）
     let text = fs::read_to_string(&written).expect("读文本失败");
@@ -527,18 +525,162 @@ fn 内容往返含非空api_findings() {
     );
 }
 
-/// 边界（交接清单版本值面）：夹具按 `REPORT_VERSION = 2` 构造可编译，且序列化往返
-/// 成立（值面本身由 `drift/mod.rs` 的常量单点裁定，此处只断言写下即读得回）。
+/// 边界（交接清单版本值面）：夹具按 `REPORT_VERSION = 4` 构造可编译，且序列化往返
+/// 成立（值面本身由 `drift/report.rs` 的常量单点裁定，此处只断言写下即读得回）。
 #[test]
 fn 夹具版本值面与序列化往返() {
     let temp = TempDir::new().expect("建临时目录失败");
     let report = empty_report("2026-10-20T08:31:12Z");
-    assert_eq!(report.version, 2, "夹具版本值与 REPORT_VERSION 同源");
+    assert_eq!(report.version, 4, "夹具版本值与 REPORT_VERSION 同源");
     let value = serde_json::to_value(&report).expect("序列化成功");
-    assert_eq!(value["version"], serde_json::json!(2), "线面版本为数字 2");
+    assert_eq!(value["version"], serde_json::json!(4), "线面版本为数字 4");
     let written = write_report(temp.path(), "demo", &report).expect("写盘成功");
     let text = fs::read_to_string(&written).expect("读文本失败");
-    assert!(text.contains("\"version\": 2"), "落盘文本版本为 2：{text}");
+    assert!(text.contains("\"version\": 4"), "落盘文本版本为 4：{text}");
     let back: ArchiDriftReport = serde_json::from_str(&text).expect("反序列化失败");
-    assert_eq!(back.version, 2, "读回版本仍为 2");
+    assert_eq!(back.version, 4, "读回版本仍为 4");
+}
+
+// ---------------------------------------------------------------------------
+// 报告面收缩（AC-6 / AC-9）：键集十二项、条目六项、`tier` 不出线
+// ---------------------------------------------------------------------------
+
+/// 边界：落盘文本键集——根级恰十二键（零 `mode` / `base` / `observations`）、
+/// `scan` 零 `changedFiles`、`ArchiApiFinding` 落盘恰六键（零 `tier`）。
+#[test]
+fn 落盘文本零退役键() {
+    use archi::drift::report::{ApiFindingSeverity, ArchiApiFinding, ArchiApiFindingKind};
+
+    let temp = TempDir::new().expect("建临时目录失败");
+    let mut report = empty_report("2026-10-20T08:31:12Z");
+    report.api_findings = vec![ArchiApiFinding {
+        kind: ArchiApiFindingKind::SchemaMissing,
+        category: "schema".to_owned(),
+        element: Some("App.Backend.Infra.ArchiRuntime".to_owned()),
+        target: Some("Infra/App.Backend.Infra.ArchiRuntime.schema.json".to_owned()),
+        message: "接口定义未就位".to_owned(),
+        occurrences: Vec::new(),
+        tier: ApiFindingSeverity::Error,
+    }];
+    let written = write_report(temp.path(), "demo", &report).expect("写盘成功");
+    let value: serde_json::Value =
+        serde_json::from_slice(&fs::read(&written).expect("读回失败")).expect("落盘为 JSON");
+
+    let mut keys: Vec<&str> = value
+        .as_object()
+        .expect("根级为对象")
+        .keys()
+        .map(String::as_str)
+        .collect();
+    keys.sort_unstable();
+    assert_eq!(
+        keys,
+        vec![
+            "apiFindings",
+            "change",
+            "errors",
+            "model",
+            "modelHash",
+            "root",
+            "scan",
+            "status",
+            "suppressed",
+            "timestamp",
+            "version",
+            "warnings",
+        ],
+        "根级十二键（`mode` / `base` / `observations` 三键已离场）"
+    );
+    assert!(value.get("mode").is_none(), "根级零 `mode`");
+    assert!(value.get("base").is_none(), "根级零 `base`");
+    assert!(value.get("observations").is_none(), "根级零 `observations`");
+    assert!(
+        value["scan"].get("changedFiles").is_none(),
+        "`scan` 零 `changedFiles`"
+    );
+
+    let finding = value["apiFindings"][0].as_object().expect("条目为对象");
+    let mut finding_keys: Vec<&str> = finding.keys().map(String::as_str).collect();
+    finding_keys.sort_unstable();
+    assert_eq!(
+        finding_keys,
+        vec![
+            "category",
+            "element",
+            "kind",
+            "message",
+            "occurrences",
+            "target"
+        ],
+        "条目落盘恰六键（`tier` 是进程内派生态）"
+    );
+    assert!(finding.get("tier").is_none(), "`tier` 不出线");
+}
+
+/// 异常：读回面损坏与旧版本报文——截断 / 非法 JSON / 缺必填键三形态一律 `Err`（零半真
+/// 报告、MUST NOT 补默认值）；`version: 3` 的旧报文不设兼容垫片（值原样读回、不抬到 4），
+/// 未知顶层键沿用「忽略未知字段」既有口径。
+#[test]
+fn 读回面损坏与旧版本报文零垫片() {
+    let temp = TempDir::new().expect("建临时目录失败");
+    let written =
+        write_report(temp.path(), "demo", &empty_report("2026-10-20T08:31:12Z")).expect("写盘成功");
+    let valid = fs::read(&written).expect("读回失败");
+
+    // ① 截断：只留前半段字节
+    let truncated = valid[..valid.len() / 2].to_vec();
+    assert!(
+        serde_json::from_slice::<ArchiDriftReport>(&truncated).is_err(),
+        "截断报文必须 Err"
+    );
+
+    // ② 非法 JSON
+    assert!(
+        serde_json::from_slice::<ArchiDriftReport>(b"{ not json").is_err(),
+        "非法 JSON 必须 Err"
+    );
+
+    // ③ 缺必填键（逐键各一形态）：`version` / `status` / `scan`
+    let full: serde_json::Value = serde_json::from_slice(&valid).expect("合法报文可解析");
+    for key in ["version", "status", "scan"] {
+        let mut missing = full.clone();
+        let _ = missing.as_object_mut().expect("根级为对象").remove(key);
+        assert!(
+            serde_json::from_value::<ArchiDriftReport>(missing).is_err(),
+            "缺必填键 `{key}` 必须 Err（零默认值兜底）"
+        );
+    }
+
+    // ④ 旧版本报文：不做兼容垫片——`version` 值原样读回（不抬到 4、不按版本分支）
+    let mut legacy = full.clone();
+    legacy["version"] = serde_json::json!(3);
+    let back: ArchiDriftReport = serde_json::from_value(legacy).expect("结构合法的旧报文可解析");
+    assert_eq!(back.version, 3, "版本值原样保留（零按版本抬升）");
+
+    // ⑤ 未知顶层键：沿用「忽略未知字段」口径（只 `tier` 与三退役键属反向断言）
+    let mut unknown = full.clone();
+    unknown["unknownTopLevelKey"] = serde_json::json!({"any": 1});
+    assert!(
+        serde_json::from_value::<ArchiDriftReport>(unknown).is_ok(),
+        "未知顶层键被忽略（既有口径）"
+    );
+
+    // 源码自证：报告面零按版本分支（`REPORT_VERSION` 单点 + 零 `match` on version）
+    let archi_report = include_str!("../../../core/archi/src/drift/report.rs");
+    assert_eq!(
+        archi_report
+            .matches("pub(crate) const REPORT_VERSION: u32 = 4;")
+            .count(),
+        1,
+        "版本常量单点且值为 4"
+    );
+    assert!(
+        !archi_report.contains("match report.version") && !archi_report.contains("match version"),
+        "报告面零按 `version` 分支（无兼容垫片）"
+    );
+    let own = include_str!("report.rs");
+    assert!(
+        !own.contains("match report.version") && !own.contains("match version"),
+        "落盘面同样零版本分支"
+    );
 }

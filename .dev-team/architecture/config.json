@@ -1,3 +1,10 @@
 {
-  "exclude": ["openspec/**"]
+  "exclude": ["openspec/**"],
+  "ignore": [
+    {
+      "from": "Desktop.Views.Changes.Agent",
+      "to": "Desktop.Components.Ui",
+      "reason": "该元素对仅测试文件引用（本仓测试文件跨元素引用不产生违例），非架构依赖"
+    }
+  ]
 }

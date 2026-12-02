@@ -1,7 +1,7 @@
 //! 写面反馈判据：把既有判据面的五个词在写面重述为「已落盘、未阻断」的事实。
 //!
 //! 这组事实**不引入新判据、新词汇或新档位**：`kind` 取自 [`ArchiDriftKind::as_str`] /
-//! [`ArchiApiFindingKind::as_str`]，`severity` 取自 [`ArchiApiFindingKind::severity`]
+//! [`ArchiApiFindingKind::as_str`]，`severity` 取自 [`crate::drift::report::severity`]
 //! （drift 侧两值恒落报告的 `warnings` 桶 ⇒ 恒 `warn`），路径取自
 //! [`crate::api::paths::contract_path`]（文档）与 [`crate::api::paths::schema_path`]
 //! （接口）。
@@ -29,8 +29,8 @@ use crate::model::Element;
 
 /// 一条写面 warning：判据词 + 档位词 + 判据句与下一步。
 ///
-/// `kind` / `severity` 存既有单点的 `as_str()` 返回值——字面量持有者仍是那两个枚举与
-/// [`ArchiApiFindingKind::severity`]，写面 MUST NOT 新增第三份词表。
+/// `kind` / `severity` 存既有单点的 `as_str()` 返回值——字面量持有者仍是那两个枚举，
+/// 档位规则归 [`crate::drift::report::severity`]，写面 MUST NOT 新增第三份词表。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct EditWarning {
     /// 判据词（`ArchiDriftKind` / `ArchiApiFindingKind` 的线格式词）
@@ -161,9 +161,12 @@ fn drift_severity() -> &'static str {
     ApiFindingSeverity::Warn.as_str()
 }
 
-/// 接口侧档位（取 [`ArchiApiFindingKind::severity`] 单点）。
+/// 接口侧档位（取 [`crate::drift::report::severity`] 单点）。
+///
+/// 写面只报两条与元素事实无关的判据（P4 `docMissing` / P1 `apiUnexpected`），任一事实值
+/// 都得同一档——传 `true` 不是为了「假定有代码」，而是这两条按类别定档，事实位不参与。
 fn contract_severity(kind: ArchiApiFindingKind) -> &'static str {
-    kind.severity().as_str()
+    crate::drift::report::severity(kind, true).as_str()
 }
 
 /// 路径类字段（模型 `path` 条目）是否在盘：归一与越根判据归

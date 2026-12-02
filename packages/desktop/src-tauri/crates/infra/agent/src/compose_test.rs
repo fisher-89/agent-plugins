@@ -5380,11 +5380,10 @@ fn 注入矩阵九行逐行命中() {
             &[
                 crate::sdk::mount::ARCHI_MODULE_TOOL,
                 crate::sdk::mount::ARCHI_SEARCH_TOOL,
-                crate::sdk::mount::ARCHI_API_TOOL,
+                crate::sdk::mount::ARCHI_DRIFT_TOOL,
                 crate::sdk::mount::ARCHI_SCAFFOLD_TOOL,
                 crate::sdk::mount::ARCHI_ELEMENT_TOOL,
                 crate::sdk::mount::ARCHI_RELATION_TOOL,
-                crate::sdk::mount::ARCHI_GENERATE_TOOL,
             ],
         ),
         (
@@ -7099,20 +7098,34 @@ fn 同集不变式双向断言() {
         }
     }
 
-    // 生成物写的下发面不因对拍被挪动：implement 仍零 generate，两起草相位仍在
+    // 生成物写的下发面不因对拍被挪动：implement 仍零 generate，两登记相位仍在，
+    // `proposal` 已撤（预测阶段没有真值可对）
     assert!(
         !archi_matrix("implement", "executor")
             .unwrap_or_default()
             .contains(&crate::sdk::mount::ARCHI_GENERATE_TOOL),
         "implement 仍零生成物写（不为凑对拍而扩面）"
     );
-    for phase in ["proposal", "dev-design"] {
+    for phase in ["dev-design", "code-analyze"] {
         assert!(
             archi_matrix(phase, "executor")
                 .unwrap_or_default()
                 .contains(&crate::sdk::mount::ARCHI_GENERATE_TOOL),
-            "{phase}/executor 仍有生成物写（不为凑对拍而撤掉）"
+            "{phase}/executor 仍有生成物写（登记相位不因对拍而撤掉）"
         );
+    }
+    for phase in ["proposal", "test-design"] {
+        for tool in [
+            crate::sdk::mount::ARCHI_GENERATE_TOOL,
+            crate::sdk::mount::ARCHI_API_TOOL,
+        ] {
+            assert!(
+                !archi_matrix(phase, "executor")
+                    .unwrap_or_default()
+                    .contains(&tool),
+                "{phase}/executor 不再下发 {tool}（可下发格收为两处登记相位）"
+            );
+        }
     }
 }
 
@@ -7522,11 +7535,10 @@ fn 注入矩阵其余七行与矩阵外形态不变() {
             vec![
                 crate::sdk::mount::ARCHI_MODULE_TOOL,
                 crate::sdk::mount::ARCHI_SEARCH_TOOL,
-                crate::sdk::mount::ARCHI_API_TOOL,
+                crate::sdk::mount::ARCHI_DRIFT_TOOL,
                 crate::sdk::mount::ARCHI_SCAFFOLD_TOOL,
                 crate::sdk::mount::ARCHI_ELEMENT_TOOL,
                 crate::sdk::mount::ARCHI_RELATION_TOOL,
-                crate::sdk::mount::ARCHI_GENERATE_TOOL,
             ],
         ),
         (

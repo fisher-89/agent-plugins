@@ -10,7 +10,7 @@ use foundation::cancel::CancelFlag;
 use crate::control::{emit_node, ChangeFlowControl, RunGuard, StepSettle};
 use crate::notify::{NotifyContext, RunNotifier};
 use crate::port::{
-    ArchiCheckMode, ArchiCheckOutcome, ArchiCheckRunner, ArchiveVcsPort, ArtifactGenerateOutcome,
+    ArchiCheckOutcome, ArchiCheckRunner, ArchiveVcsPort, ArtifactGenerateOutcome,
     ArtifactGenerateRunner, BoxToolFuture, BoxTurnFuture, IndexEntry, MutationCounts,
     MutationSkipReason, MutationTestConclusion, MutationTestOutcome, OutputRefSink, RebaseOutcome,
     RunFault, RunHistoryPort, StaticCheckOutcome, StaticCheckRunner, TestExecutionConclusion,
@@ -5319,14 +5319,7 @@ fn null_generate() -> Option<Arc<dyn ArtifactGenerateRunner>> {
 struct NullArchiRunner;
 
 impl ArchiCheckRunner for NullArchiRunner {
-    fn run(
-        &self,
-        root: &str,
-        name: &str,
-        _mode: ArchiCheckMode,
-        _changed: Vec<String>,
-        _cancel: CancelFlag,
-    ) -> BoxToolFuture {
+    fn run(&self, root: &str, name: &str, _cancel: CancelFlag) -> BoxToolFuture {
         use foundation::layout::{change_reports, ReportSlot};
         let report_dir = change_reports(PathBuf::from(root).as_path(), name, ReportSlot::Archi)
             .to_string_lossy()
@@ -10801,12 +10794,9 @@ async fn initialize四步序全绿链_排除面与baseline槽位与机械checkli
         vcs.calls()
     );
 
-    // ToolCommand 构造点：static / test 两检查步 slot=Baseline + archi 步
-    // mode=Full（无 slot 字段——报告槽位恒 Archi 由 runner 内部取用）
-    let (slots, archi_modes): (
-        Vec<(&str, foundation::layout::ReportSlot)>,
-        Vec<ArchiCheckMode>,
-    ) = {
+    // ToolCommand 构造点：static / test 两检查步 slot=Baseline + archi 步单字段
+    //（无 slot 字段——报告槽位恒 Archi 由 runner 内部取用）
+    let (slots, archi_calls): (Vec<(&str, foundation::layout::ReportSlot)>, usize) = {
         let commands = commands.lock().expect("命令捕获锁");
         let slots = commands
             .iter()
@@ -10816,14 +10806,11 @@ async fn initialize四步序全绿链_排除面与baseline槽位与机械checkli
                 _ => None,
             })
             .collect();
-        let archi_modes = commands
+        let archi_calls = commands
             .iter()
-            .filter_map(|command| match command {
-                ToolCommand::ArchiCheck { mode, .. } => Some(*mode),
-                _ => None,
-            })
-            .collect();
-        (slots, archi_modes)
+            .filter(|command| matches!(command, ToolCommand::ArchiCheck { .. }))
+            .count();
+        (slots, archi_calls)
     };
     assert_eq!(
         slots,
@@ -10834,9 +10821,8 @@ async fn initialize四步序全绿链_排除面与baseline槽位与机械checkli
         "initialize static / test 两步构造 slot=Baseline（构造点分派单源）"
     );
     assert_eq!(
-        archi_modes,
-        [ArchiCheckMode::Full],
-        "archi 基线检查携 mode=Full（全量口径，零 vcs 触碰）"
+        archi_calls, 1,
+        "archi 基线检查恰一次（全仓口径，零 vcs 触碰）"
     );
 
     // PhaseLog 机械 checklist 落账载荷（FakeTools 命令捕获——写面载荷直检）
@@ -14318,21 +14304,11 @@ async fn archi_check反馈边同会话注入修复() {
     let status = task.await.expect("run 任务正常结束");
     assert_eq!(status, ChangeRunStatus::Completed, "修复后通过即走完相位");
 
-    // 门禁调用两次（失败 + 修复后复查）；反馈边挂载点恒携 `Incremental`
-    //（模式由消费面声明——initialize 全量臂走另一执行体，两挂载点共用同一 runner）
-    let archi_modes: Vec<ArchiCheckMode> = commands
-        .lock()
-        .expect("命令锁")
-        .iter()
-        .filter_map(|command| match command {
-            ToolCommand::ArchiCheck { mode, .. } => Some(*mode),
-            _ => None,
-        })
-        .collect();
+    // 门禁调用两次（失败 + 修复后复查）；两挂载点共用同一 runner（恒全仓口径）
+    let archi_calls = archi_check_calls(&commands.lock().expect("命令锁"));
     assert_eq!(
-        archi_modes,
-        [ArchiCheckMode::Incremental, ArchiCheckMode::Incremental],
-        "失败一次 + 复查一次，且反馈边挂载点命令载荷恒增量"
+        archi_calls, 2,
+        "失败一次 + 复查一次（反馈边复用同一执行体）"
     );
 
     // 反馈 prompt 注入同一 executor 会话（续注，非新会话）
@@ -14850,148 +14826,6 @@ async fn archi_check三段计数互不占用各自超限升格() {
             .count(),
         6,
         "两条反馈链各按自身预算续注"
-    );
-}
-
-/// 记录型架构 runner（`LocalToolSteps` 组合用例的观察面：只记被调次数）。
-struct CountingArchiRunner {
-    calls: Arc<AtomicUsize>,
-}
-
-impl ArchiCheckRunner for CountingArchiRunner {
-    fn run(
-        &self,
-        root: &str,
-        name: &str,
-        _mode: ArchiCheckMode,
-        _changed: Vec<String>,
-        _cancel: CancelFlag,
-    ) -> BoxToolFuture {
-        self.calls.fetch_add(1, Ordering::SeqCst);
-        use foundation::layout::{change_reports, ReportSlot};
-        let report_dir = change_reports(std::path::Path::new(root), name, ReportSlot::Archi)
-            .to_string_lossy()
-            .into_owned();
-        Box::pin(async move {
-            Ok(ToolStepOutput::ArchiCheck(ArchiCheckOutcome {
-                passed: true,
-                diagnostics: "架构检查通过".to_owned(),
-                fault: None,
-                report_dir,
-                report_ref: None,
-            }))
-        })
-    }
-}
-
-/// 异常（AC-15）：`steps.rs` 经 vcs 缝取变更集失败 → 步失败直达 `Terminal`
-/// （**MUST NOT** 降级空清单变成 `noChanges` 假通过）；架构 runner 零调用、
-/// 零 evaluator 会话、零反馈边。
-#[tokio::test]
-async fn archi_check变更集取数失败收敛failed不降级无变更() {
-    let root = TempRoot::new("archi-vcs-err");
-    root.change(NAME);
-    let db = TestDb::open("archi-vcs-err");
-    seed_change(db.store.as_ref(), CHANGE_ID, NAME);
-    // 前置四相位已 pass（run 直达 implement 站）
-    for (index, phase) in ["initialize", "proposal", "dev-design", "test-design"]
-        .into_iter()
-        .enumerate()
-    {
-        seed_entry(
-            db.store.as_ref(),
-            CHANGE_ID,
-            phase,
-            Verdict::Pass,
-            "前置相位通过",
-            Vec::new(),
-            TS_BASE + index as i64 * 60_000,
-        );
-    }
-
-    let vcs = Arc::new(FakeVcs::clean());
-    *vcs.edit_set_error.lock().expect("vcs 清单错误锁不可中毒") = Some("git 不可用".to_owned());
-    let calls = Arc::new(AtomicUsize::new(0));
-    let archi = Arc::new(CountingArchiRunner {
-        calls: Arc::clone(&calls),
-    });
-
-    let timeline = Arc::new(Mutex::new(Vec::new()));
-    let (worker, requests, _sessions) = FakeWorker::new(&timeline).assemble();
-    let steps: Arc<dyn ToolStepPort> = Arc::new(LocalToolSteps::new(
-        Arc::new(SessionAnchors::new()),
-        Arc::new(NullRunner),
-        Arc::new(NullTestExecutionRunner),
-        Arc::new(NullMutationRunner),
-        archi,
-        null_generate(),
-        Arc::clone(&vcs) as Arc<dyn ArchiveVcsPort>,
-        db.store_arc(),
-        "run-1".to_owned(),
-    ));
-    let snapshot: Arc<dyn WorkflowSnapshotPort> =
-        Arc::new(StoreSnapshot::new(root.root_str(), db.store_arc()));
-    let control = Arc::new(ChangeFlowControl::new(Arc::new(AskRegistry::default())));
-
-    let (task, _rx, history) =
-        spawn_run(worker, steps, snapshot, &control, false, &root.root_str());
-    let _confirmer = spawn_confirmer(&control, true);
-    assert_eq!(
-        task.await.expect("run 任务正常结束"),
-        ChangeRunStatus::Failed,
-        "取数失败即步失败（Terminal 收口）"
-    );
-
-    let finish = history.finish().expect("收口落包捕获");
-    let reason = finish.reason.as_deref().unwrap_or_default();
-    assert!(
-        reason.contains("git 不可用"),
-        "记因携 vcs 错误串（不吞因）：{reason}"
-    );
-    assert_eq!(
-        calls.load(Ordering::SeqCst),
-        0,
-        "取数失败即止——架构 runner 零调用"
-    );
-    assert_eq!(
-        vcs.call_count("change_edit_set:HEAD"),
-        1,
-        "变更集唯一入口（vcs 缝）恰调用一次"
-    );
-    assert!(
-        requests
-            .lock()
-            .expect("请求锁")
-            .iter()
-            .all(|request| request.role != WorkerRole::Evaluator),
-        "失败即收口，不进 evaluator"
-    );
-    assert!(
-        !finish
-            .edges
-            .iter()
-            .any(|edge| edge.edge_kind.as_str() == "feedback"),
-        "零反馈边（未进入门禁判定分支）"
-    );
-    // 不降级假通过：无任何 passed 的 archi_check 节点，也不出现「未检查」文案
-    let archi_nodes: Vec<&RunNodeEntry> = finish
-        .nodes
-        .iter()
-        .filter(|node| node.step == workflow::state::RunStepKind::ArchiCheck)
-        .collect();
-    assert!(
-        archi_nodes
-            .iter()
-            .all(|node| node.status != RunStepStatus::Passed),
-        "archi_check 不得以 passed 收口（noChanges 假通过防线）"
-    );
-    assert!(
-        archi_nodes.iter().all(|node| !node
-            .detail
-            .as_deref()
-            .unwrap_or_default()
-            .contains("未检查")),
-        "不降级为「未检查」文案"
     );
 }
 
@@ -20476,7 +20310,7 @@ async fn 整链节点总数等于真实步数之和且辅助步零出现() {
     }
     let total: usize = expected.iter().map(|(_, count)| count).sum();
     assert_eq!(nodes.len(), total, "落包节点总数 = 真实步数之和 {total}");
-    assert_eq!(total, 27, "九相位（legacy initialize 零节点）合计 27");
+    assert_eq!(total, 28, "九相位（legacy initialize 零节点）合计 28");
 
     // 词集：辅助步 / 三门零出现
     let words: Vec<String> = nodes
@@ -21937,15 +21771,12 @@ async fn drive_initialize_archi(
     (status, finish, captured_commands, captured_requests)
 }
 
-/// 命令序列中 `ArchiCheck` 的模式清单（构造点分派观察面）。
-fn archi_modes_of(commands: &[ToolCommand]) -> Vec<ArchiCheckMode> {
+/// 命令序列中 `ArchiCheck` 的调用次数（构造点分派观察面；判定恒全仓，无模式轴）。
+fn archi_check_calls(commands: &[ToolCommand]) -> usize {
     commands
         .iter()
-        .filter_map(|command| match command {
-            ToolCommand::ArchiCheck { mode, .. } => Some(*mode),
-            _ => None,
-        })
-        .collect()
+        .filter(|command| matches!(command, ToolCommand::ArchiCheck { .. }))
+        .count()
 }
 
 /// archi 节点清单（步词面 `archi_check`）。
@@ -22075,9 +21906,9 @@ async fn archi_check分派terminal单发终态零会话零反馈边() {
         nodes[0].detail
     );
     assert_eq!(
-        archi_modes_of(&commands.lock().expect("命令锁")),
-        [ArchiCheckMode::Full],
-        "Terminal 臂 = 全量口径（单发基线检查，零 vcs 触碰）"
+        archi_check_calls(&commands.lock().expect("命令锁")),
+        1,
+        "Terminal 臂 = 单发基线检查（零 vcs 触碰）"
     );
     assert!(
         requests.lock().expect("请求锁").is_empty(),
@@ -22215,9 +22046,9 @@ async fn archi_check分派feedback_limit上限不溢出() {
     assert_eq!(status, ChangeRunStatus::Completed, "修复后复查通过收口");
 
     assert_eq!(
-        archi_modes_of(&commands.lock().expect("命令锁")),
-        [ArchiCheckMode::Incremental, ArchiCheckMode::Incremental],
-        "失败 + 复查两次均 Incremental 口径"
+        archi_check_calls(&commands.lock().expect("命令锁")),
+        2,
+        "失败 + 复查两次调用"
     );
     let requests = requests.lock().expect("请求锁");
     let fix_prompt = requests
@@ -22588,8 +22419,8 @@ async fn initialize_archi红后二次发起干净重试() {
         );
         assert_eq!(vcs.restore_calls().len(), 1, "Clean 先恢复基线恰一次");
         assert_eq!(
-            archi_modes_of(&commands.lock().expect("命令锁")),
-            [ArchiCheckMode::Full],
+            archi_check_calls(&commands.lock().expect("命令锁")),
+            1,
             "重试后 archi 复查一次（不继承前次失败）"
         );
         let finish = history.finish().expect("收口落包捕获");

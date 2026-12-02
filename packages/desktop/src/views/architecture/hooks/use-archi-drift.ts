@@ -1,10 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 
-import {
-  commands,
-  type ArchiDriftMode,
-  type ArchiDriftReport,
-} from '../../../types/generated/bindings';
+import { commands, type ArchiDriftReport } from '../../../types/generated/bindings';
 
 export interface ArchiDriftState {
   /** 漂移报告（无根 / 首轮未回 / 取数失败为 null——画布照常渲染零标记图） */
@@ -18,13 +14,13 @@ export interface ArchiDriftState {
 }
 
 /**
- * 漂移取数 hook：三触发（挂载 / 观察根或模式变化 / 手动刷新），零 watch。
+ * 漂移取数 hook：三触发（挂载 / 观察根变化 / 手动刷新），零 watch。
  *
- * `mode` 由挂载点给定（`/architecture` = `full`、change 详情 = `incremental`），
- * 直传 `archi_drift`；`root === null` 不 invoke。取数失败降级为 `report = null` +
- * `error`——漂移面是叠加信息，MUST NOT 影响图本身的渲染。
+ * 判定恒全仓、幂等（没有模式轴）：观察根是唯一入参——`/architecture` 与 change 详情两个
+ * 挂载点同源同形态，只差观察根。`root === null` 不 invoke。取数失败降级为 `report =
+ * null` + `error`——漂移面是叠加信息，MUST NOT 影响图本身的渲染。
  */
-export function useArchiDrift(root: string | null, mode: ArchiDriftMode): ArchiDriftState {
+export function useArchiDrift(root: string | null): ArchiDriftState {
   const [report, setReport] = useState<ArchiDriftReport | null>(null);
   const [loadedKey, setLoadedKey] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -45,11 +41,11 @@ export function useArchiDrift(root: string | null, mode: ArchiDriftMode): ArchiD
     setLoading(true);
     setError(null);
     commands
-      .archiDrift(root, mode)
+      .archiDrift(root)
       .then((result) => {
         if (cancelled) return;
         setReport(result);
-        setLoadedKey(`${mode}:${root}`);
+        setLoadedKey(root);
         setLoading(false);
       })
       .catch((reason: unknown) => {
@@ -64,7 +60,7 @@ export function useArchiDrift(root: string | null, mode: ArchiDriftMode): ArchiD
     return () => {
       cancelled = true;
     };
-  }, [root, mode, tick]);
+  }, [root, tick]);
 
-  return { report: loadedKey === `${mode}:${root}` ? report : null, loading, error, refresh };
+  return { report: loadedKey === root ? report : null, loading, error, refresh };
 }

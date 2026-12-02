@@ -383,8 +383,9 @@ fn archi_search_definition() -> ToolDefinition {
 /// 零写盘）。
 ///
 /// 四句描述：① `bootstrap` 是新建 / 补接口的第一步（给两份草稿）；② `link` 算 `$ref` 串
-/// （勿手拼 `../` 层数）；③ **三类**生成物的点名 + 「MUST NOT 手改」；④ 冷启动口径
-/// （`artifacts.enabled = false` 不等于零问题）。`.schema.json` MUST NOT 被说成生成物。
+/// （勿手拼 `../` 层数）；③ **三类**生成物的点名 + 「MUST NOT 手改」；④ 判据摘要全量、无
+/// 「接口面是否启用」这一层（没有 schema 时 `api = declared` 元素各一条 `schemaMissing`，
+/// `warn` 档不阻断）。`.schema.json` MUST NOT 被说成生成物。
 fn archi_api_definition() -> ToolDefinition {
     ToolDefinition {
         name: ARCHI_API_TOOL.to_owned(),
@@ -398,8 +399,9 @@ fn archi_api_definition() -> ToolDefinition {
             "MUST NOT 手拼 `../` 层数。三个动作都零写盘。",
             "生成物三类：架构域 `INDEX.toml`、入口同级 `.i.rs` / `.i.ts`——过期调 `archi_generate` 重生成，",
             "MUST NOT 手改生成物（`.schema.json` 是手写真相，不是生成物）。",
-            "`check` 的 `artifacts.enabled = false` 即接口面未启用（此时 `findings` 恒空，",
-            "不等于零问题）。模型结构错时返回诊断清单（先修模型）"
+            "`check` 的判据摘要全量、无「接口面是否启用」这一层：没有 schema 时每个 ",
+            "`api = declared` 元素各一条 `schemaMissing`（`warn` 档不阻断）。",
+            "模型结构错时返回诊断清单（先修模型）"
         )
         .to_owned(),
         parameters: serde_json::json!({
@@ -417,15 +419,17 @@ fn archi_api_definition() -> ToolDefinition {
 }
 /// `archi_drift` 定义（漂移判据读数：写完模型 / 改完代码后自查覆盖、归属与契约面）。
 ///
-/// 描述里的两句是**读数口径**而非免责声明：`gate` 全 `off` 的模型 `unmatchedFiles`
-/// 是数百条量级的常态（直出即 15–25 KB 噪声），故明细只在 `scope = files` 出现。
+/// 描述面与判定面同向：归属面覆盖全部 `path` 非空元素（`gate` 不参与匹配），
+/// `unmatchedFiles` 只剩真无主（明细只在 `scope = files` 出现、摘要里只有计数位）；
+/// 三桶（`errors` / `warnings` / `apiFindings`）非空即逐条修，`warn` 档不阻断、`errors` 档阻断。
 fn archi_drift_definition() -> ToolDefinition {
     ToolDefinition {
         name: ARCHI_DRIFT_TOOL.to_owned(),
         description: format!(
             "读架构漂移判据（写完模型 / 改完代码后自查覆盖、归属与契约面）。恒全量、零写盘。\
-             gate 全 off 时 unmatchedFiles 是数百条量级的常态不是错误（明细只在 scope = files 出现，\
-             摘要里只有计数位）。errors / warnings 通常为空，非空即逐条修；files 只在排查归属问题时用。\
+             归属面覆盖全部 path 非空元素（gate 不参与匹配）、unmatchedFiles 只剩真无主——\
+             明细只在 scope = files 出现，摘要里只有计数位。errors / warnings / apiFindings 非空即\
+             逐条修——warn 档不阻断、errors 档阻断。files 只在排查归属问题时用。\
              scope 三值：{}（缺省 summary）。每次调用都重新全量判定、零跨调用缓存——durationMs 让\
              重复调用的浪费可见",
             DRIFT_SCOPES.join(" / "),
@@ -453,7 +457,8 @@ fn archi_scaffold_definition() -> ToolDefinition {
             "只读零写盘——模型写面是两个写工具 archi_element / archi_relation，本工具只出模板。",
             "kind 省略取 domain，值集见 enum。",
             "草稿可直接抄改（单段占位 FQN，多段时先声明祖先），改完用 archi_drift 自查；",
-            "接口面的草稿（契约骨架 + 文档骨架）用 archi_api 的 bootstrap 取",
+            "接口面的草稿（契约骨架 + 文档骨架）用 archi_api 的 bootstrap 取——该工具只在已下发它",
+            "的会话（登记与接触面的写权会话）可用",
         )
         .to_owned(),
         parameters: serde_json::json!({

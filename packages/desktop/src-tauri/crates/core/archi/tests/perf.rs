@@ -31,7 +31,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-use archi::{check, ArchiCheckStatus, ArchiDriftMode, ArchiDriftReport, CheckInput};
+use archi::{check, ArchiCheckStatus, ArchiDriftReport, CheckInput};
 use foundation::cancel::CancelFlag;
 use foundation::layout;
 
@@ -179,8 +179,6 @@ fn source_of(element: usize, index: usize, target: usize) -> String {
 fn run_full(root: &Path) -> ArchiDriftReport {
     check(CheckInput {
         root,
-        mode: ArchiDriftMode::Full,
-        changed: &[],
         change: None,
         cancel: CancelFlag::never(),
     })
@@ -310,18 +308,18 @@ fn 千文件三百元素夹具上的全量判定p95不越硬线() {
     );
     assert_eq!(
         baseline.errors.len(),
-        fixture.strict_pairs,
-        "strict 档引入方的未声明依赖按元素对聚合后条数一致"
+        0,
+        "`undeclaredDependency` 是 P2（有实现无声明）⇒ 不进行 `errors[]`（档位零定级语义）"
     );
     assert_eq!(
         baseline.warnings.len(),
-        fixture.warn_pairs,
-        "warn 档引入方的未声明依赖按元素对聚合后条数一致"
+        fixture.strict_pairs + fixture.warn_pairs,
+        "两档引入方的未声明依赖同进 `warnings[]`（按元素对聚合后条数一致）"
     );
     assert_eq!(
         baseline.status,
-        ArchiCheckStatus::Errors,
-        "有 strict 档违例 ⇒ status = errors（夹具确实压到判定链路末端）"
+        ArchiCheckStatus::Warnings,
+        "P2 违例 ⇒ status = warnings（夹具确实压到判定链路末端）"
     );
 
     // ② 计时（release 10 次、debug 1 次；逐次判定必须做同样的工作量）
@@ -332,13 +330,13 @@ fn 千文件三百元素夹具上的全量判定p95不越硬线() {
         let started = Instant::now();
         let report = run_full(&fixture.root);
         let elapsed = started.elapsed();
-        violations += report.errors.len();
+        violations += report.warnings.len();
         samples.push(elapsed);
     }
     assert_eq!(samples.len(), budget, "样本数与口径一致");
     assert_eq!(
         violations,
-        fixture.strict_pairs * budget,
+        (fixture.strict_pairs + fixture.warn_pairs) * budget,
         "每次计时判定都报出同一批违例（工作量未因缓存 / 短路而塌陷）"
     );
 

@@ -905,3 +905,112 @@ fn decision_input_change不影响既有判据() {
         "空 change 下裁决同样一致"
     );
 }
+
+// ---------------------------------------------------------------------------
+// 异常 / 边界（AC-19 反证面）：写权分工对照段只在 `prompt.rs`，
+// 越权判定与 `DecisionInput` 字段面零改动
+// ---------------------------------------------------------------------------
+
+/// 异常：**越权不因对照段放行**——四形态（空白名单 / 白名单外 / 自环 / 非 `backtrack`）
+/// 逐字与改前相同；`decision.rs` 内两行对照字面量与本段装配函数零命中（对照段是 prompt
+/// 措辞，MUST NOT 成为白名单来源）。
+#[test]
+fn 越权不因对照段放行() {
+    // ① 空白名单：任何 backtrack ⇒ Err（无跳转出口）
+    let any = DecisionAction::Backtrack {
+        to: "proposal".to_owned(),
+        reason: "任意".to_owned(),
+    };
+    let empty = ensure_backtrack_allowed(&any, "implement", &[]).expect_err("空白名单应 Err");
+    assert!(
+        empty.contains("越权") || empty.contains("白名单"),
+        "空名单记因：{empty}"
+    );
+
+    // ② 白名单外相位 ⇒ Err（文案携目标与白名单原文）
+    let allowed = vec![allowed_phase("proposal"), allowed_phase("dev-design")];
+    let outside = DecisionAction::Backtrack {
+        to: "code-review".to_owned(),
+        reason: "任意".to_owned(),
+    };
+    let outside_err =
+        ensure_backtrack_allowed(&outside, "implement", &allowed).expect_err("白名单外应 Err");
+    assert!(
+        outside_err.contains("code-review") && outside_err.contains("越权"),
+        "越权记因携目标：{outside_err}"
+    );
+
+    // ③ 自环 ⇒ Err 且文案与通用越权不相等（两成因可区分）
+    let self_loop = DecisionAction::Backtrack {
+        to: "test-execution".to_owned(),
+        reason: "重跑".to_owned(),
+    };
+    let self_err =
+        ensure_backtrack_allowed(&self_loop, "test-execution", &allowed).expect_err("自环应 Err");
+    assert_ne!(self_err, outside_err, "自环 ≠ 通用越权");
+
+    // ④ 非 backtrack 动作恒 Ok
+    let stop = DecisionAction::Stop {
+        reason: "停".to_owned(),
+    };
+    assert!(
+        ensure_backtrack_allowed(&stop, "implement", &[]).is_ok(),
+        "stop 恒通过（对照段不在放行判据里）"
+    );
+
+    // 源码锚：对照段与两行字面量只存在于 `prompt.rs`
+    let source = include_str!("decision.rs");
+    for absent in ["write_scope_attribution_section", "拓扑类", "登记类"] {
+        assert!(
+            !source.contains(absent),
+            "decision.rs MUST NOT 承载对照段（{absent} 零命中）"
+        );
+    }
+}
+
+/// 边界：**文件级零代码改动**——`decision.rs` 的代码行（非注释）零对照段措辞，doc 面
+/// 仅新增一句指向 `prompt.rs` 的装配点；`DecisionInput` 字段数与名逐字不变（八字段的
+/// 完整字面量构造即编译期判据）。
+#[test]
+fn 文件级零代码改动与字段面零增删() {
+    let source = include_str!("decision.rs");
+    let code = source
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("//"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    for absent in ["写权分工", "拓扑类", "登记类"] {
+        assert!(
+            !code.contains(absent),
+            "代码行零对照段措辞（{absent} 只在 doc）：{absent}"
+        );
+    }
+    assert!(
+        source.contains("写权分工"),
+        "doc 面新增一句（对照段落点说明）"
+    );
+    assert!(
+        source.contains("crate::prompt::decision_prompt"),
+        "doc 面点名装配点（对照段不在本文件装配）"
+    );
+
+    // 字段面零增删：八字段全给（无 `..`）即编译期判据
+    let DecisionInput {
+        phase,
+        attempt,
+        change,
+        fail_checklist,
+        fail_report,
+        allowed,
+        candidates,
+        backtrack_window,
+    } = input_with_window(Vec::new());
+    assert_eq!(phase, "implement", "phase 字段名与值");
+    assert_eq!(attempt, 2, "attempt 字段名与值");
+    assert_eq!(change, "demo-change", "change 字段名与值");
+    assert!(fail_checklist.is_empty(), "fail_checklist 字段在案");
+    assert_eq!(fail_report, "失败明细", "fail_report 字段名与值");
+    assert_eq!(allowed.len(), 1, "allowed 字段在案");
+    assert_eq!(candidates.len(), 1, "candidates 字段在案");
+    assert!(backtrack_window.is_empty(), "backtrack_window 字段在案");
+}

@@ -1,12 +1,14 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 
-import type { ArchiDriftMode, ArchiDriftReport } from '../../../types/generated/bindings';
+import type { ArchiDriftReport } from '../../../types/generated/bindings';
 import { useArchiDrift } from './use-archi-drift';
 
 /**
- * `useArchiDrift` 单测（AC-19）：三触发取数（挂载 / `root` 或 `mode` 变化 / 手动
- * 刷新）、`root = null` 不发 invoke、失败降级 `report = null` + `error`、卸载与
+ * `useArchiDrift` 单测：三触发取数（挂载 / `root` 变化 / 手动刷新）、`root = null` 不发 invoke、失败降级 `report = null` + `error`、卸载与
  * 竞态不写状态、零 watch 零轮询。
  *
  * 进程边界 mock：`@tauri-apps/api/core` 的 `invoke`（生成的 `commands.archiDrift`
@@ -20,12 +22,10 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
 /** 漂移报告 fixture（`clean` 全量）。 */
 function driftReport(): ArchiDriftReport {
   return {
-    version: 1,
+    version: 4,
     timestamp: '2026-10-20T08:31:12Z',
-    mode: 'full',
     root: '/ws',
     change: null,
-    base: null,
     modelHash: 'sha256:00ff',
     model: {
       elements: 2,
@@ -35,8 +35,6 @@ function driftReport(): ArchiDriftReport {
       warnings: [],
     },
     scan: {
-      mode: 'full',
-      changedFiles: 0,
       scannedFiles: 2,
       excluded: [],
       unmatchedFiles: [],
@@ -46,7 +44,6 @@ function driftReport(): ArchiDriftReport {
     errors: [],
     warnings: [],
     suppressed: [],
-    observations: [],
     apiFindings: [],
     status: 'clean',
   };
@@ -74,20 +71,14 @@ beforeEach(() => {
 });
 
 describe('useArchiDrift 三触发', () => {
-  it('应在挂载时以当前 root 与 mode 发起一次 archi_drift 并落地报告', async () => {
-    const { result } = renderHook(() => useArchiDrift('/ws', 'incremental'));
+  it('应在挂载时以当前 root 发起一次 archi_drift 并落地报告', async () => {
+    const { result } = renderHook(() => useArchiDrift('/ws'));
 
     await waitFor(() => expect(result.current.loading).toBe(false));
     expect(result.current.report).toEqual(driftReport());
     expect(result.current.error).toBeNull();
     expect(driftCalls()).toHaveLength(1);
-    expect(driftCalls()[0]?.params).toEqual({ root: '/ws', mode: 'incremental' });
-  });
-
-  it.each(['incremental', 'full'] as const)('应把 mode = %s 逐字透传给命令', async (mode) => {
-    const { result } = renderHook(() => useArchiDrift('/ws', mode));
-    await waitFor(() => expect(result.current.report).not.toBeNull());
-    expect(driftCalls()[0]?.params).toEqual({ root: '/ws', mode });
+    expect(driftCalls()[0]?.params).toEqual({ root: '/ws' });
   });
 
   it('应在 root 变化时以新 root 重发，并丢弃旧根迟到应答', async () => {
@@ -99,13 +90,9 @@ describe('useArchiDrift 三触发', () => {
           pending.push(resolve);
         }),
     );
-    const modes: ArchiDriftMode[] = [];
-    const { result, rerender } = renderHook(
-      ({ root }: { root: string }) => useArchiDrift(root, modes[0] ?? 'full'),
-      {
-        initialProps: { root: '/ws/alpha' },
-      },
-    );
+    const { result, rerender } = renderHook(({ root }: { root: string }) => useArchiDrift(root), {
+      initialProps: { root: '/ws/alpha' },
+    });
     await act(async () => {
       pending[0]?.(driftReport());
     });
@@ -128,7 +115,7 @@ describe('useArchiDrift 三触发', () => {
   });
 
   it('应在手动刷新时重发（连续两次刷新累计 3 次 invoke，不去重）', async () => {
-    const { result } = renderHook(() => useArchiDrift('/ws', 'full'));
+    const { result } = renderHook(() => useArchiDrift('/ws'));
     await waitFor(() => expect(result.current.report).not.toBeNull());
 
     act(() => result.current.refresh());
@@ -139,7 +126,7 @@ describe('useArchiDrift 三触发', () => {
   });
 
   it('应在渲染后等待一个宏任务窗口不增长调用次数（零 watch 零轮询）', async () => {
-    const { result } = renderHook(() => useArchiDrift('/ws', 'full'));
+    const { result } = renderHook(() => useArchiDrift('/ws'));
     await waitFor(() => expect(result.current.report).not.toBeNull());
     const baseline = driftCalls().length;
     await act(async () => {
@@ -151,7 +138,7 @@ describe('useArchiDrift 三触发', () => {
 
 describe('useArchiDrift 无根与失败面', () => {
   it('应在 root 为 null 时零 invoke 且状态清零', async () => {
-    const { result } = renderHook(() => useArchiDrift(null, 'full'));
+    const { result } = renderHook(() => useArchiDrift(null));
     await act(async () => {
       await Promise.resolve();
     });
@@ -172,7 +159,7 @@ describe('useArchiDrift 无根与失败面', () => {
     ['Error 原因', new Error('boom')],
   ])('应在 invoke reject（%s）时降级为 error + report = null 且不抛', async (_tag, reason) => {
     invokeMock.mockImplementation(() => Promise.reject(reason));
-    const { result } = renderHook(() => useArchiDrift('/ws', 'full'));
+    const { result } = renderHook(() => useArchiDrift('/ws'));
 
     await waitFor(() => expect(result.current.loading).toBe(false));
     expect(result.current.report).toBeNull();
@@ -183,7 +170,7 @@ describe('useArchiDrift 无根与失败面', () => {
   it('应在失败后刷新成功时清空错误面（错误不粘滞）', async () => {
     invokeMock.mockImplementationOnce(() => Promise.reject(new Error('首次失败')));
     invokeMock.mockImplementation(() => Promise.resolve(driftReport()));
-    const { result } = renderHook(() => useArchiDrift('/ws', 'full'));
+    const { result } = renderHook(() => useArchiDrift('/ws'));
     await waitFor(() => expect(result.current.error).not.toBeNull());
 
     act(() => result.current.refresh());
@@ -202,7 +189,7 @@ describe('useArchiDrift 生命周期与返回面', () => {
           pending.push(resolve);
         }),
     );
-    const { unmount } = renderHook(() => useArchiDrift('/ws', 'full'));
+    const { unmount } = renderHook(() => useArchiDrift('/ws'));
     await waitFor(() => expect(driftCalls()).toHaveLength(1));
     unmount();
     await act(async () => {
@@ -212,11 +199,66 @@ describe('useArchiDrift 生命周期与返回面', () => {
   });
 
   it('应暴露 report / loading / error / refresh 四键且 refresh 引用稳定', async () => {
-    const { result, rerender } = renderHook(() => useArchiDrift('/ws', 'full'));
+    const { result, rerender } = renderHook(() => useArchiDrift('/ws'));
     await waitFor(() => expect(result.current.report).not.toBeNull());
     const firstRefresh = result.current.refresh;
     expect(Object.keys(result.current).sort()).toEqual(['error', 'loading', 'refresh', 'report']);
     rerender();
     expect(result.current.refresh).toBe(firstRefresh);
+  });
+});
+
+describe('useArchiDrift 畸形与旧报文（异常）', () => {
+  it('应在旧报文（含 mode / observations / scan.changedFiles）下原样落地且零本地判定', async () => {
+    const legacy = {
+      ...driftReport(),
+      mode: 'full',
+      base: 'HEAD~1',
+      observations: [{ kind: 'unfulfilledDeclaration' }],
+      scan: { ...driftReport().scan, changedFiles: ['src/a.ts'] },
+    } as unknown as ArchiDriftReport;
+    invokeMock.mockImplementation(() => Promise.resolve(legacy));
+
+    const { result } = renderHook(() => useArchiDrift('/ws'));
+    await waitFor(() => expect(result.current.report).not.toBeNull());
+
+    expect(result.current.report).toEqual(legacy);
+    expect(result.current.error).toBeNull();
+    expect(driftCalls()[0]?.params).toEqual({ root: '/ws' });
+  });
+
+  it('应在缺 errors / warnings 的残报文下零崩溃且不补默认值', async () => {
+    const truncated = {
+      version: 4,
+      timestamp: '2026-10-20T08:31:12Z',
+      root: '/ws',
+      change: null,
+      modelHash: 'sha256:00ff',
+      model: driftReport().model,
+      scan: driftReport().scan,
+      suppressed: [],
+      apiFindings: [],
+      status: 'clean',
+    } as unknown as ArchiDriftReport;
+    invokeMock.mockImplementation(() => Promise.resolve(truncated));
+
+    const { result } = renderHook(() => useArchiDrift('/ws'));
+    await waitFor(() => expect(result.current.report).not.toBeNull());
+
+    const landed = result.current.report as unknown as Record<string, unknown>;
+    expect(landed.errors).toBeUndefined();
+    expect(landed.warnings).toBeUndefined();
+    expect(result.current.error).toBeNull();
+  });
+
+  it('应在源码面零 observations / mode / changedFiles（不读旧桶、不派生标记）', () => {
+    const source = readFileSync(
+      resolve(process.cwd(), 'src/views/architecture/hooks/use-archi-drift.ts'),
+      'utf8',
+    );
+    for (const word of ['observations', 'mode', 'changedFiles']) {
+      expect(source.includes(word), `hook 源码 MUST NOT 含 ${word}`).toBe(false);
+    }
+    expect(source.includes('archiDrift(root)'), '单参取数（报告键集收缩后无模式轴）').toBe(true);
   });
 });

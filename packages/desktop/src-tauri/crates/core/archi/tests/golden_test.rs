@@ -459,21 +459,18 @@ fn 登记面kind均属封闭词汇() {
 //   `repo/**`        → 暂存到 `<tmp>/**`（源码观察面）
 // ===========================================================================
 
-use archi::drift::{check, ArchiDriftMode, ArchiDriftReport, CheckError, CheckInput};
+use archi::drift::{check, ArchiDriftKind, ArchiDriftReport, CheckError, CheckInput};
 use foundation::cancel::CancelFlag;
 
 /// 单 case 期望形态（判定面：`status` / 计数 / 元素对级条目 / 留痕面）。
 struct DriftExpectation {
     /// case 目录名（`expected/` 之外）
     case: &'static str,
-    /// 检查模式
-    mode: &'static str,
-    /// 增量模式变更集（全量模式恒空）
-    changed: &'static [&'static str],
+    /// 快照变体标签（**只作** `expected/<case>.<variant>.json` 的文件名分量：判定恒
+    /// 全仓、没有模式轴，同 case 两行驱动的是同一份原始语料）
+    variant: &'static str,
     /// `status` 线词（`clean` / `errors` / `warnings` / `noChanges` / `skipped`）
     status: &'static str,
-    /// `scan.changedFiles`
-    changed_files: u32,
     /// `scan.scannedFiles`
     scanned_files: u32,
     /// `scan.excluded[]`（file → 命中的具体 glob）
@@ -490,7 +487,9 @@ struct DriftExpectation {
     warnings: &'static [(&'static str, &'static str)],
     /// `suppressed[]`（from → to → via）
     suppressed: &'static [(&'static str, &'static str, &'static str)],
-    /// `observations[]`（from → to）
+    /// 声明侧条目（`unfulfilledDeclaration` / `unusedDeclaration`，from → to）——
+    /// 观察桶退役后它们分居 `errors[]`（元素有代码）与 `warnings[]`（未激活 / 不可判 /
+    /// 依赖事实取不到），本列按 `kind` 从两桶合并取数
     observations: &'static [(&'static str, &'static str)],
     /// `errors[]` 中 `typeOnly = true` 的 occurrence 总数
     type_only_occurrences: u32,
@@ -499,302 +498,61 @@ struct DriftExpectation {
     api_findings: u32,
 }
 
-/// 判定语料登记面（18 个 case 目录 / 20 行驱动；`unfulfilled-declaration` 与
-/// `two-modes-consistent` 各以全量 + 增量双行驱动同一目录——① 观察项在增量模式
-/// 同样产出、两模式元素对级一致两条断言的事实源）。
+/// 判定语料登记面（18 个 case 目录 / 20 行驱动；两个 case 各以两个 `variant` 标签驱动
+/// 同一目录——标签只决定快照文件名，判定恒全仓、没有模式轴）。
 const DRIFT_CASES: &[DriftExpectation] = &[
-    // 1. 未声明三档：strict → errors / warn → warnings / off → 零记录（+ unmatched）
     DriftExpectation {
-        case: "undeclared-three-gates",
-        mode: "full",
-        changed: &[],
+        case: "api-absent",
+        variant: "full",
+        status: "warnings",
+        scanned_files: 2,
+        excluded: &[],
+        unmatched: &[],
+        unresolved: 0,
+        structural_errors: 0,
+        errors: &[],
+        warnings: &[],
+        suppressed: &[],
+        observations: &[],
+        type_only_occurrences: 0,
+        api_findings: 6,
+    },
+    DriftExpectation {
+        case: "api-declared-exact",
+        variant: "full",
+        status: "warnings",
+        scanned_files: 2,
+        excluded: &[],
+        unmatched: &[],
+        unresolved: 0,
+        structural_errors: 0,
+        errors: &[],
+        warnings: &[],
+        suppressed: &[],
+        observations: &[],
+        type_only_occurrences: 0,
+        api_findings: 6,
+    },
+    DriftExpectation {
+        case: "api-declared-not-used",
+        variant: "full",
         status: "errors",
-        changed_files: 0,
-        scanned_files: 4,
-        excluded: &[],
-        unmatched: &["src/off/a.ts"],
-        unresolved: 0,
-        structural_errors: 0,
-        errors: &[("App.Strict", "App.Shared", 1)],
-        warnings: &[("App.Warn", "App.Shared")],
-        suppressed: &[],
-        observations: &[],
-        type_only_occurrences: 0,
-        api_findings: 0,
-    },
-    // 2. occurrences 按元素对聚合（3 文件各 1 处 → 1 条 + 3 项）
-    DriftExpectation {
-        case: "occurrences-aggregated",
-        mode: "full",
-        changed: &[],
-        status: "errors",
-        changed_files: 0,
-        scanned_files: 4,
-        excluded: &[],
-        unmatched: &[],
-        unresolved: 0,
-        structural_errors: 0,
-        errors: &[("App.Billing", "App.Auth", 3)],
-        warnings: &[],
-        suppressed: &[],
-        observations: &[],
-        type_only_occurrences: 0,
-        api_findings: 0,
-    },
-    // 3. 目标不可归属：丢边 + 来源面留痕（零违例，MUST NOT 冒充 warning）
-    DriftExpectation {
-        case: "target-unowned",
-        mode: "full",
-        changed: &[],
-        status: "clean",
-        changed_files: 0,
-        scanned_files: 2,
-        excluded: &[],
-        unmatched: &["src/shared/token.ts"],
-        unresolved: 0,
-        structural_errors: 0,
-        errors: &[],
-        warnings: &[],
-        suppressed: &[],
-        observations: &[],
-        type_only_occurrences: 0,
-        api_findings: 0,
-    },
-    // 4. 测试文件排除留痕（跨元素 import 零违例 + excluded 逐条）
-    DriftExpectation {
-        case: "test-file-excluded",
-        mode: "full",
-        changed: &[],
-        status: "clean",
-        changed_files: 0,
-        scanned_files: 2,
-        excluded: &[("src/auth/auth.test.ts", "**/*.test.ts")],
-        unmatched: &[],
-        unresolved: 0,
-        structural_errors: 0,
-        errors: &[],
-        warnings: &[],
-        suppressed: &[],
-        observations: &[],
-        type_only_occurrences: 0,
-        api_findings: 0,
-    },
-    // 5. import type 同权（只标注 typeOnly，不豁免）
-    DriftExpectation {
-        case: "import-type",
-        mode: "full",
-        changed: &[],
-        status: "errors",
-        changed_files: 0,
         scanned_files: 2,
         excluded: &[],
         unmatched: &[],
         unresolved: 0,
         structural_errors: 0,
-        errors: &[("App.Billing", "App.Auth", 1)],
+        errors: &[("App.Consumer", "App.Api", 0)],
         warnings: &[],
         suppressed: &[],
-        observations: &[],
-        type_only_occurrences: 1,
-        api_findings: 0,
-    },
-    // 6. 内联豁免留痕（via = inline，带 file / line / reason）
-    DriftExpectation {
-        case: "inline-suppressed",
-        mode: "full",
-        changed: &[],
-        status: "clean",
-        changed_files: 0,
-        scanned_files: 2,
-        excluded: &[],
-        unmatched: &[],
-        unresolved: 0,
-        structural_errors: 0,
-        errors: &[],
-        warnings: &[],
-        suppressed: &[("App.Billing", "App.Auth", "inline")],
-        observations: &[],
+        observations: &[("App.Consumer", "App.Api")],
         type_only_occurrences: 0,
-        api_findings: 0,
+        api_findings: 6,
     },
-    // 7. 配置豁免留痕（via = config，file / line 双 null）
-    DriftExpectation {
-        case: "config-suppressed",
-        mode: "full",
-        changed: &[],
-        status: "clean",
-        changed_files: 0,
-        scanned_files: 2,
-        excluded: &[],
-        unmatched: &[],
-        unresolved: 0,
-        structural_errors: 0,
-        errors: &[],
-        warnings: &[],
-        suppressed: &[("App.Billing", "App.Auth", "config")],
-        observations: &[],
-        type_only_occurrences: 0,
-        api_findings: 0,
-    },
-    // 8. 解析失败只留痕（动态 import() 不可静态判定）
-    DriftExpectation {
-        case: "unresolved-dynamic",
-        mode: "full",
-        changed: &[],
-        status: "clean",
-        changed_files: 0,
-        scanned_files: 2,
-        excluded: &[],
-        unmatched: &[],
-        unresolved: 1,
-        structural_errors: 0,
-        errors: &[],
-        warnings: &[],
-        suppressed: &[],
-        observations: &[],
-        type_only_occurrences: 0,
-        api_findings: 0,
-    },
-    // 9. 声明未兑现 → observations（全量 + 增量双模式驱动；status 不受影响）
-    DriftExpectation {
-        case: "unfulfilled-declaration",
-        mode: "full",
-        changed: &[],
-        status: "clean",
-        changed_files: 0,
-        scanned_files: 2,
-        excluded: &[],
-        unmatched: &[],
-        unresolved: 0,
-        structural_errors: 0,
-        errors: &[],
-        warnings: &[],
-        suppressed: &[],
-        observations: &[("App.Billing", "App.Auth")],
-        type_only_occurrences: 0,
-        api_findings: 0,
-    },
-    DriftExpectation {
-        case: "unfulfilled-declaration",
-        mode: "incremental",
-        changed: &["src/billing/x.ts"],
-        status: "clean",
-        changed_files: 1,
-        scanned_files: 1,
-        excluded: &[],
-        unmatched: &[],
-        unresolved: 0,
-        structural_errors: 0,
-        errors: &[],
-        warnings: &[],
-        suppressed: &[],
-        observations: &[("App.Billing", "App.Auth")],
-        type_only_occurrences: 0,
-        api_findings: 0,
-    },
-    // 10. 结构错即不通过（errors[] 空、structuralErrors 非空；元素面停摆 →
-    //     源文件无人认领，照实进 unmatchedFiles）
-    DriftExpectation {
-        case: "structural-error",
-        mode: "full",
-        changed: &[],
-        status: "errors",
-        changed_files: 0,
-        scanned_files: 1,
-        excluded: &[],
-        unmatched: &["src/auth/token.ts"],
-        unresolved: 0,
-        structural_errors: 1,
-        errors: &[],
-        warnings: &[],
-        suppressed: &[],
-        observations: &[],
-        type_only_occurrences: 0,
-        api_findings: 0,
-    },
-    // 11. 空模型合法（冷启动 clean，区别于无模型 skipped）
-    DriftExpectation {
-        case: "empty-model",
-        mode: "full",
-        changed: &[],
-        status: "clean",
-        changed_files: 0,
-        scanned_files: 1,
-        excluded: &[],
-        unmatched: &["src/a.ts"],
-        unresolved: 0,
-        structural_errors: 0,
-        errors: &[],
-        warnings: &[],
-        suppressed: &[],
-        observations: &[],
-        type_only_occurrences: 0,
-        api_findings: 0,
-    },
-    // 12. 无变更（增量零变更集 → noChanges，MUST NOT 为 clean）
-    DriftExpectation {
-        case: "no-changes",
-        mode: "incremental",
-        changed: &[],
-        status: "noChanges",
-        changed_files: 0,
-        scanned_files: 0,
-        excluded: &[],
-        unmatched: &[],
-        unresolved: 0,
-        structural_errors: 0,
-        errors: &[],
-        warnings: &[],
-        suppressed: &[],
-        observations: &[],
-        type_only_occurrences: 0,
-        api_findings: 0,
-    },
-    // 13. 两模式元素对级一致（增量 ⊆ 全量，同一元素对同级别）
-    DriftExpectation {
-        case: "two-modes-consistent",
-        mode: "full",
-        changed: &[],
-        status: "errors",
-        changed_files: 0,
-        scanned_files: 2,
-        excluded: &[],
-        unmatched: &[],
-        unresolved: 0,
-        structural_errors: 0,
-        errors: &[("App.Billing", "App.Auth", 1)],
-        warnings: &[],
-        suppressed: &[],
-        observations: &[],
-        type_only_occurrences: 0,
-        api_findings: 0,
-    },
-    DriftExpectation {
-        case: "two-modes-consistent",
-        mode: "incremental",
-        changed: &["src/billing/x.ts"],
-        status: "errors",
-        changed_files: 1,
-        scanned_files: 1,
-        excluded: &[],
-        unmatched: &[],
-        unresolved: 0,
-        structural_errors: 0,
-        errors: &[("App.Billing", "App.Auth", 1)],
-        warnings: &[],
-        suppressed: &[],
-        observations: &[],
-        type_only_occurrences: 0,
-        api_findings: 0,
-    },
-    // 契约判据非空金样（`apiSignatureMismatch`；契约在案 ⇒ 判据纳管 ⇒ error 档 ⇒
-    // `status = errors` 且 `passed == false`——首错改写后的新口径）
     DriftExpectation {
         case: "api-mismatch",
-        mode: "full",
-        changed: &[],
+        variant: "full",
         status: "errors",
-        changed_files: 0,
         scanned_files: 1,
         excluded: &[],
         unmatched: &[],
@@ -807,72 +565,156 @@ const DRIFT_CASES: &[DriftExpectation] = &[
         type_only_occurrences: 0,
         api_findings: 1,
     },
-    // 17. 名字级两桶：声明与事实全匹配 ⇒ 两桶皆空、零条目（clean）
-    DriftExpectation {
-        case: "api-declared-exact",
-        mode: "full",
-        changed: &[],
-        status: "clean",
-        changed_files: 0,
-        scanned_files: 2,
-        excluded: &[],
-        unmatched: &[],
-        unresolved: 0,
-        structural_errors: 0,
-        errors: &[],
-        warnings: &[],
-        suppressed: &[],
-        observations: &[],
-        type_only_occurrences: 0,
-        api_findings: 0,
-    },
-    // 18. 用了没声明：事实多出 `SessionPanel` ⇒ strict 引入方进 errors（符号级）
     DriftExpectation {
         case: "api-used-not-declared",
-        mode: "full",
-        changed: &[],
+        variant: "full",
+        status: "warnings",
+        scanned_files: 2,
+        excluded: &[],
+        unmatched: &[],
+        unresolved: 0,
+        structural_errors: 0,
+        errors: &[],
+        warnings: &[("App.Consumer", "App.Api")],
+        suppressed: &[],
+        observations: &[],
+        type_only_occurrences: 0,
+        api_findings: 6,
+    },
+    DriftExpectation {
+        case: "config-suppressed",
+        variant: "full",
+        status: "warnings",
+        scanned_files: 2,
+        excluded: &[],
+        unmatched: &[],
+        unresolved: 0,
+        structural_errors: 0,
+        errors: &[],
+        warnings: &[],
+        suppressed: &[("App.Billing", "App.Auth", "config")],
+        observations: &[],
+        type_only_occurrences: 0,
+        api_findings: 6,
+    },
+    DriftExpectation {
+        case: "empty-model",
+        variant: "full",
+        status: "clean",
+        scanned_files: 1,
+        excluded: &[],
+        unmatched: &["src/a.ts"],
+        unresolved: 0,
+        structural_errors: 0,
+        errors: &[],
+        warnings: &[],
+        suppressed: &[],
+        observations: &[],
+        type_only_occurrences: 0,
+        api_findings: 0,
+    },
+    DriftExpectation {
+        case: "import-type",
+        variant: "full",
+        status: "warnings",
+        scanned_files: 2,
+        excluded: &[],
+        unmatched: &[],
+        unresolved: 0,
+        structural_errors: 0,
+        errors: &[],
+        warnings: &[("App.Billing", "App.Auth")],
+        suppressed: &[],
+        observations: &[],
+        type_only_occurrences: 0,
+        api_findings: 6,
+    },
+    DriftExpectation {
+        case: "inline-suppressed",
+        variant: "full",
+        status: "warnings",
+        scanned_files: 2,
+        excluded: &[],
+        unmatched: &[],
+        unresolved: 0,
+        structural_errors: 0,
+        errors: &[],
+        warnings: &[],
+        suppressed: &[("App.Billing", "App.Auth", "inline")],
+        observations: &[],
+        type_only_occurrences: 0,
+        api_findings: 6,
+    },
+    DriftExpectation {
+        case: "no-changes",
+        variant: "incremental",
+        status: "warnings",
+        scanned_files: 1,
+        excluded: &[],
+        unmatched: &[],
+        unresolved: 0,
+        structural_errors: 0,
+        errors: &[],
+        warnings: &[],
+        suppressed: &[],
+        observations: &[],
+        type_only_occurrences: 0,
+        api_findings: 4,
+    },
+    DriftExpectation {
+        case: "occurrences-aggregated",
+        variant: "full",
+        status: "warnings",
+        scanned_files: 4,
+        excluded: &[],
+        unmatched: &[],
+        unresolved: 0,
+        structural_errors: 0,
+        errors: &[],
+        warnings: &[("App.Billing", "App.Auth")],
+        suppressed: &[],
+        observations: &[],
+        type_only_occurrences: 0,
+        api_findings: 6,
+    },
+    DriftExpectation {
+        case: "structural-error",
+        variant: "full",
         status: "errors",
-        changed_files: 0,
-        scanned_files: 2,
+        scanned_files: 1,
         excluded: &[],
-        unmatched: &[],
+        unmatched: &["src/auth/token.ts"],
         unresolved: 0,
-        structural_errors: 0,
-        errors: &[("App.Consumer", "App.Api", 1)],
+        structural_errors: 1,
+        errors: &[],
         warnings: &[],
         suppressed: &[],
         observations: &[],
         type_only_occurrences: 0,
         api_findings: 0,
     },
-    // 19. 声明没用：事实少 `SessionPanel` ⇒ 只作观察项（不进门禁）
     DriftExpectation {
-        case: "api-declared-not-used",
-        mode: "full",
-        changed: &[],
-        status: "clean",
-        changed_files: 0,
+        case: "target-unowned",
+        variant: "full",
+        status: "warnings",
         scanned_files: 2,
         excluded: &[],
-        unmatched: &[],
+        unmatched: &["src/shared/token.ts"],
         unresolved: 0,
         structural_errors: 0,
         errors: &[],
         warnings: &[],
         suppressed: &[],
-        observations: &[("App.Consumer", "App.Api")],
+        observations: &[],
         type_only_occurrences: 0,
-        api_findings: 0,
+        api_findings: 2,
     },
-    // 20. 关系省略 `apis`（冷启动基线）：零新增条目，与改造前逐条相同
     DriftExpectation {
-        case: "api-absent",
-        mode: "full",
-        changed: &[],
-        status: "clean",
-        changed_files: 0,
+        case: "test-file-excluded",
+        variant: "full",
+        status: "warnings",
         scanned_files: 2,
-        excluded: &[],
+        excluded: &[("src/auth/auth.test.ts", "**/*.test.ts")],
         unmatched: &[],
         unresolved: 0,
         structural_errors: 0,
@@ -881,7 +723,107 @@ const DRIFT_CASES: &[DriftExpectation] = &[
         suppressed: &[],
         observations: &[],
         type_only_occurrences: 0,
-        api_findings: 0,
+        api_findings: 6,
+    },
+    DriftExpectation {
+        case: "two-modes-consistent",
+        variant: "full",
+        status: "warnings",
+        scanned_files: 2,
+        excluded: &[],
+        unmatched: &[],
+        unresolved: 0,
+        structural_errors: 0,
+        errors: &[],
+        warnings: &[("App.Billing", "App.Auth")],
+        suppressed: &[],
+        observations: &[],
+        type_only_occurrences: 0,
+        api_findings: 6,
+    },
+    DriftExpectation {
+        case: "two-modes-consistent",
+        variant: "incremental",
+        status: "warnings",
+        scanned_files: 2,
+        excluded: &[],
+        unmatched: &[],
+        unresolved: 0,
+        structural_errors: 0,
+        errors: &[],
+        warnings: &[("App.Billing", "App.Auth")],
+        suppressed: &[],
+        observations: &[],
+        type_only_occurrences: 0,
+        api_findings: 6,
+    },
+    DriftExpectation {
+        case: "undeclared-three-gates",
+        variant: "full",
+        status: "warnings",
+        scanned_files: 4,
+        excluded: &[],
+        unmatched: &[],
+        unresolved: 0,
+        structural_errors: 0,
+        errors: &[],
+        warnings: &[
+            ("App.Off", "App.Shared"),
+            ("App.Strict", "App.Shared"),
+            ("App.Warn", "App.Shared"),
+        ],
+        suppressed: &[],
+        observations: &[],
+        type_only_occurrences: 0,
+        api_findings: 10,
+    },
+    DriftExpectation {
+        case: "unfulfilled-declaration",
+        variant: "full",
+        status: "warnings",
+        scanned_files: 2,
+        excluded: &[],
+        unmatched: &[],
+        unresolved: 0,
+        structural_errors: 0,
+        errors: &[],
+        warnings: &[("App.Billing", "App.Auth")],
+        suppressed: &[],
+        observations: &[("App.Billing", "App.Auth")],
+        type_only_occurrences: 0,
+        api_findings: 6,
+    },
+    DriftExpectation {
+        case: "unfulfilled-declaration",
+        variant: "incremental",
+        status: "warnings",
+        scanned_files: 2,
+        excluded: &[],
+        unmatched: &[],
+        unresolved: 0,
+        structural_errors: 0,
+        errors: &[],
+        warnings: &[("App.Billing", "App.Auth")],
+        suppressed: &[],
+        observations: &[("App.Billing", "App.Auth")],
+        type_only_occurrences: 0,
+        api_findings: 6,
+    },
+    DriftExpectation {
+        case: "unresolved-dynamic",
+        variant: "full",
+        status: "warnings",
+        scanned_files: 2,
+        excluded: &[],
+        unmatched: &[],
+        unresolved: 1,
+        structural_errors: 0,
+        errors: &[],
+        warnings: &[],
+        suppressed: &[],
+        observations: &[],
+        type_only_occurrences: 0,
+        api_findings: 6,
     },
 ];
 
@@ -1008,27 +950,11 @@ impl Drop for DriftStage {
     }
 }
 
-/// 模式解析（登记面线词 → 枚举；词汇外即红）。
-fn drift_mode(word: &str) -> ArchiDriftMode {
-    match word {
-        "full" => ArchiDriftMode::Full,
-        "incremental" => ArchiDriftMode::Incremental,
-        other => panic!("登记面的 mode 越集：{other}"),
-    }
-}
-
 /// 驱动单个 case（暂存 → `drift::check`）。
 fn run_drift_case(expectation: &DriftExpectation) -> (DriftStage, ArchiDriftReport) {
     let stage = DriftStage::new(expectation.case);
-    let changed: Vec<String> = expectation
-        .changed
-        .iter()
-        .map(|entry| (*entry).to_owned())
-        .collect();
     let report = check(CheckInput {
         root: stage.root(),
-        mode: drift_mode(expectation.mode),
-        changed: &changed,
         change: Some(expectation.case),
         cancel: CancelFlag::never(),
     })
@@ -1040,6 +966,26 @@ fn run_drift_case(expectation: &DriftExpectation) -> (DriftStage, ArchiDriftRepo
         )
     });
     (stage, report)
+}
+
+/// 声明侧元素对（`unfulfilledDeclaration` / `unusedDeclaration` 两 kind，从 `errors[]`
+/// 与 `warnings[]` 合并取数——观察桶退役后它们分居两桶，一条判据不再有独立槽位）。
+fn declaration_pairs(report: &ArchiDriftReport) -> Vec<(String, String)> {
+    report
+        .errors
+        .iter()
+        .chain(report.warnings.iter())
+        .filter(|entry| {
+            matches!(
+                entry.kind,
+                ArchiDriftKind::UnfulfilledDeclaration | ArchiDriftKind::UnusedDeclaration
+            )
+        })
+        .filter_map(|entry| match (&entry.from, &entry.to) {
+            (Some(from), Some(to)) => Some((from.clone(), to.clone())),
+            _ => None,
+        })
+        .collect()
 }
 
 /// 元素对（`errors[]` / `warnings[]` 共用形态）。
@@ -1057,7 +1003,7 @@ fn entry_pairs(entries: &[archi::drift::ArchiDriftEntry]) -> Vec<(String, String
 fn drift_expected_path(expectation: &DriftExpectation) -> PathBuf {
     drift_corpus_root()
         .join("expected")
-        .join(format!("{}.{}.json", expectation.case, expectation.mode))
+        .join(format!("{}.{}.json", expectation.case, expectation.variant))
 }
 
 /// 报告快照文本（易变字段归一：`root` / `timestamp` 与绝对路径无关）。
@@ -1092,21 +1038,12 @@ fn read_expected_snapshot(path: &Path) -> Result<serde_json::Value, String> {
 fn 判定语料逐case匹配登记面() {
     for expectation in DRIFT_CASES {
         let (stage, report) = run_drift_case(expectation);
-        let label = format!("case {}（{}）", expectation.case, expectation.mode);
+        let label = format!("case {}（{}）", expectation.case, expectation.variant);
 
         assert_eq!(
             report.status.as_str(),
             expectation.status,
             "{label}：status 不符"
-        );
-        assert_eq!(
-            report.mode,
-            drift_mode(expectation.mode),
-            "{label}：报告 mode 随输入"
-        );
-        assert_eq!(
-            report.scan.changed_files, expectation.changed_files,
-            "{label}：changedFiles"
         );
         assert_eq!(
             report.scan.scanned_files, expectation.scanned_files,
@@ -1198,11 +1135,7 @@ fn 判定语料逐case匹配登记面() {
                 .collect::<Vec<(String, String, String)>>(),
             "{label}：suppressed 留痕（via）"
         );
-        let observations: Vec<(String, String)> = report
-            .observations
-            .iter()
-            .map(|observation| (observation.from.clone(), observation.to.clone()))
-            .collect();
+        let observations: Vec<(String, String)> = declaration_pairs(&report);
         assert_eq!(
             observations,
             expectation
@@ -1236,15 +1169,8 @@ fn 判定语料逐case匹配登记面() {
 
         // 零写盘：判定纯读盘（同一暂存树字节快照前后相等）
         let before = stage.snapshot();
-        let changed_set: Vec<String> = expectation
-            .changed
-            .iter()
-            .map(|entry| (*entry).to_owned())
-            .collect();
         check(CheckInput {
             root: stage.root(),
-            mode: drift_mode(expectation.mode),
-            changed: &changed_set,
             change: Some(expectation.case),
             cancel: CancelFlag::never(),
         })
@@ -1282,7 +1208,7 @@ fn 判定语料快照对拍与显式重写闸() {
         let (_stage, report) = run_drift_case(expectation);
         let actual = drift_snapshot(&report);
         let path = drift_expected_path(expectation);
-        let label = format!("case {}（{}）", expectation.case, expectation.mode);
+        let label = format!("case {}（{}）", expectation.case, expectation.variant);
 
         if rewrite {
             fs::create_dir_all(path.parent().expect("快照目录")).expect("建快照目录失败");
@@ -1339,71 +1265,42 @@ fn golden缺失或非法即以明确文案失败() {
     let _ = fs::remove_file(&broken);
 }
 
-/// 边界（AC-7 / AC-13）：两模式元素对级一致——同一语料的全量与增量报告里，
-/// 增量的 `errors` / `warnings` 元素对集合 ⊆ 全量的同集合（不因模式改级别）。
+/// 边界（AC-10）：同一语料的两次判定逐字段相同（除 `timestamp`）——判据面是位置无关的
+/// 幂等快照，没有模式轴。
 #[test]
-fn 两模式元素对级一致() {
-    let full = DRIFT_CASES
+fn 二次判定幂等() {
+    let subject = DRIFT_CASES
         .iter()
-        .find(|expectation| {
-            expectation.case == "two-modes-consistent" && expectation.mode == "full"
-        })
-        .expect("全量行在册");
-    let incremental = DRIFT_CASES
-        .iter()
-        .find(|expectation| {
-            expectation.case == "two-modes-consistent" && expectation.mode == "incremental"
-        })
-        .expect("增量行在册");
+        .find(|expectation| expectation.case == "two-modes-consistent")
+        .expect("该 case 在册");
 
-    let (_full_stage, full_report) = run_drift_case(full);
-    let (_incremental_stage, incremental_report) = run_drift_case(incremental);
+    let (_first_stage, first) = run_drift_case(subject);
+    let (_second_stage, second) = run_drift_case(subject);
 
-    let full_errors: BTreeSet<(String, String)> =
-        entry_pairs(&full_report.errors).into_iter().collect();
-    let incremental_errors: BTreeSet<(String, String)> = entry_pairs(&incremental_report.errors)
-        .into_iter()
-        .collect();
+    let fields = |report: &ArchiDriftReport| {
+        (
+            report.status,
+            entry_pairs(&report.errors),
+            entry_pairs(&report.warnings),
+            report.scan.scanned_files,
+            report.model_hash.clone(),
+        )
+    };
+    assert_eq!(fields(&first), fields(&second), "两次判定逐字段相同");
     assert!(
-        incremental_errors.is_subset(&full_errors),
-        "增量 errors 元素对应为全量子集：{incremental_errors:?} ⊄ {full_errors:?}"
-    );
-    assert!(
-        !incremental_errors.is_empty(),
-        "该语料两模式都命中同一元素对（级别一致）"
-    );
-    let full_warnings: BTreeSet<(String, String)> =
-        entry_pairs(&full_report.warnings).into_iter().collect();
-    let incremental_warnings: BTreeSet<(String, String)> =
-        entry_pairs(&incremental_report.warnings)
-            .into_iter()
-            .collect();
-    assert!(
-        incremental_warnings.is_subset(&full_warnings),
-        "增量 warnings 元素对应为全量子集"
-    );
-    assert_eq!(
-        incremental_report.base.as_deref(),
-        Some("HEAD"),
-        "增量基准恒 HEAD"
-    );
-    assert!(full_report.base.is_none(), "全量模式无基准（base = null）");
-    // status 同级别（errors 对 errors）
-    assert_eq!(
-        incremental_report.status.as_str(),
-        full_report.status.as_str(),
-        "同一元素对不因模式不同而级别不同"
+        !entry_pairs(&first.errors).is_empty() || !entry_pairs(&first.warnings).is_empty(),
+        "该语料命中同一元素对（级别稳定）"
     );
 }
 
-/// 边界（AC-7）：每份已登记快照都含 `apiFindings` 键且 `version == 3`——
-/// 旧金样未重写即在此点名（不静默补默认值，D21 与报告 `version` 兼容说明同口径）。
+/// 边界：每份已登记快照都含 `apiFindings` 键且 `version == 4`——旧金样未重写即在此点名
+/// （不静默补默认值，与报告 `version` 兼容说明同口径）。
 #[test]
 #[allow(non_snake_case)]
-fn 判定语料快照均含apiFindings键且版本为三() {
+fn 判定语料快照均含apiFindings键且版本为四() {
     for expectation in DRIFT_CASES {
         let path = drift_expected_path(expectation);
-        let label = format!("case {}（{}）", expectation.case, expectation.mode);
+        let label = format!("case {}（{}）", expectation.case, expectation.variant);
         let snapshot =
             read_expected_snapshot(&path).unwrap_or_else(|error| panic!("{label}：{error}"));
         let object = snapshot.as_object().expect("快照为对象");
@@ -1413,8 +1310,8 @@ fn 判定语料快照均含apiFindings键且版本为三() {
         );
         assert_eq!(
             snapshot["version"],
-            serde_json::json!(3),
-            "{label}：快照 version 随 REPORT_VERSION = 3"
+            serde_json::json!(4),
+            "{label}：快照 version 随 REPORT_VERSION = 4"
         );
         // 除 `api-mismatch` 外恒空数组（这些语料均无契约面）
         let expected_len = expectation.api_findings as usize;
@@ -1437,7 +1334,7 @@ fn 判定语料快照均含apiFindings键且版本为三() {
 fn 非空apiFindings金样在案() {
     let expectation = DRIFT_CASES
         .iter()
-        .find(|expectation| expectation.case == "api-mismatch" && expectation.mode == "full")
+        .find(|expectation| expectation.case == "api-mismatch")
         .expect("api-mismatch 的 full 行在册");
     assert_eq!(expectation.api_findings, 1, "登记面：恰一条判据");
 
@@ -1488,21 +1385,17 @@ fn 非空apiFindings金样在案() {
     );
 }
 
-/// 边界（**AC-8 / AC-7 ②**）：既有金样重写面——16 份快照的键集**逐字一致**（顶层恰
-/// `version` + 14 个既有字段 + `apiFindings`），且 `version == 3`；除 `api-mismatch`
-/// 外 `apiFindings` 均为空数组（这些语料无契约面）；`DESKTOP_GOLDEN_REWRITE=1` 之外
-/// 零残留旧形态（无 `"version": 1`、无缺 `apiFindings` 的键集）。
+/// 边界：既有金样重写面——全部快照的键集**逐字一致**（顶层恰 `version` + 十一个字段，
+/// 含 `apiFindings`；`mode` / `base` / `observations` 三键随 `version = 4` 净删除），
+/// 且 `version == 4`；除 `api-mismatch` 外 `apiFindings` 均为空数组（这些语料无契约面）。
 #[test]
 fn 既有金样重写面键集一致() {
     let expected_keys: BTreeSet<&str> = [
         "apiFindings",
-        "base",
         "change",
         "errors",
-        "mode",
         "model",
         "modelHash",
-        "observations",
         "root",
         "scan",
         "status",
@@ -1531,12 +1424,12 @@ fn 既有金样重写面键集一致() {
         let keys: BTreeSet<&str> = object.keys().map(String::as_str).collect();
         assert_eq!(
             keys, expected_keys,
-            "{label}：顶层键集逐字一致（AC-8 十四字段 + apiFindings）"
+            "{label}：顶层键集逐字一致（version + 十一字段）"
         );
         assert_eq!(
             snapshot["version"],
-            serde_json::json!(3),
-            "{label}：version = 3"
+            serde_json::json!(4),
+            "{label}：version = 4"
         );
         assert!(
             !path.to_string_lossy().is_empty(),
@@ -1644,7 +1537,7 @@ fn 契约判据语料注释与金样自洽() {
 fn api_mismatch判据条数与类别不变() {
     let expectation = DRIFT_CASES
         .iter()
-        .find(|expectation| expectation.case == "api-mismatch" && expectation.mode == "full")
+        .find(|expectation| expectation.case == "api-mismatch")
         .expect("api-mismatch 的 full 行在册");
     assert_eq!(expectation.api_findings, 1, "登记面恰一条");
     assert_eq!(

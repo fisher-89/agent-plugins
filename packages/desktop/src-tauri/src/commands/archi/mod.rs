@@ -4,10 +4,9 @@
 //! 组装纯函数（`*_inner` app 层微形态先例，离 Tauri 运行时可测）。文档正文读取归
 //! `commands::fs::read_file`（通用读面，不再有架构专用读取命令）。
 //!
-//! `archi_drift` 是**架构漂移检查**的命令面（两模式）：全量模式直接调判定、增量
-//! 模式经 vcs 缝取变更集后同源判定；判定规则全在 `archi::drift`——命令层零判定
-//! （无归属匹配、无定级分支、无 `status` 推导），两条消费面（本命令与门禁 runner）
-//! 共用同一实现（判定单源）。`archi_relation` 是**按需事实取样**：只调
+//! `archi_drift` 是**架构漂移检查**的命令面（恒全仓、幂等、零 vcs 取数）：判定规则全在
+//! `archi::drift`——命令层零判定（无归属匹配、无定级分支、无 `status` 推导），两条消费面
+//! （本命令与门禁 runner）共用同一实现（判定单源）。`archi_relation` 是**按需事实取样**：只调
 //! `archi::relation::relation_detail`（模型面 + 定向扫描 + 两桶），不组装报告、不产出
 //! `status` / `passed`、零缓存。
 //!
@@ -37,7 +36,7 @@
 use std::fs;
 use std::path::Path;
 
-use archi::drift::{ArchiDriftMode, ArchiDriftReport, CheckInput};
+use archi::drift::{ArchiDriftReport, CheckInput};
 use archi::dto::{
     self, ArchiApiCheck, ArchiApiWriteOutcome, ArchiChangeSummary, ArchiFileTree, ArchiGraph,
     ArchiModuleDetail, ArchiRelationDetail,
@@ -45,10 +44,8 @@ use archi::dto::{
 use archi::edit::{plan_element_upsert, ElementSpec};
 use archi::GateTier;
 use foundation::cancel::CancelFlag;
-use orchestration::port::ArchiveVcsPort;
 use store::WorkspaceStores;
 use tauri::AppHandle;
-use vcs_runtime::ProcessArchiveVcs;
 use workflow::state::ChangeStatus;
 
 use crate::commands::atomic::write_atomic;
@@ -200,40 +197,27 @@ pub fn archi_set_gate_inner(root: &Path, element: &str, gate: GateTier) -> Resul
     write_atomic(&outcome.write.file, &outcome.write.content)
 }
 
-/// 架构漂移检查（两模式；命令层零判定）。
+/// 架构漂移检查（命令层零判定、零 vcs 取数）。
 #[tauri::command]
 #[specta::specta]
-pub async fn archi_drift(root: String, mode: ArchiDriftMode) -> Result<ArchiDriftReport, String> {
-    let vcs = ProcessArchiveVcs::new();
-    tauri::async_runtime::spawn_blocking(move || archi_drift_inner(Path::new(&root), mode, &vcs))
+pub async fn archi_drift(root: String) -> Result<ArchiDriftReport, String> {
+    tauri::async_runtime::spawn_blocking(move || archi_drift_inner(Path::new(&root)))
         .await
         .map_err(|error| format!("漂移检查任务失败: {error}"))?
 }
 
-/// [`archi_drift`] 的领域组装纯函数：root 检查 → 增量经 vcs 缝取变更集 → 调判定
-/// 纯函数 → 错误串映射。
+/// [`archi_drift`] 的领域组装纯函数：root 检查 → 调判定纯函数 → 错误串映射。
 ///
-/// - 模式分流：`full` → 空变更集（无基准）；`incremental` →
-///   `change_edit_set(root, "HEAD")`（git 失败显式 `Err`，MUST NOT 降级空清单——
-///   空清单会静默变成 `noChanges` = 假通过）；
-/// - 无 change 上下文：命令面恒 `change = None`（与门禁面的区别仅此与
-///   `timestamp`）；取消不可达（`CancelFlag::never()`）；
+/// - 恒全仓口径、零变更集：判定是位置无关的幂等快照，命令面因此不碰版本控制（也没有
+///   「取数失败」这一失败面）；
+/// - 无 change 上下文：命令面恒 `change = None`（与门禁面的区别仅此与 `timestamp`）；
+///   取消不可达（`CancelFlag::never()`）；
 /// - 错误面：模型结构错**不** `Err`（进报告 `model.structuralErrors` 并令
 ///   `status = errors`）；配置非法 / 扫描硬失败 → `Err`（文案指明条目）。
-pub fn archi_drift_inner(
-    root: &Path,
-    mode: ArchiDriftMode,
-    vcs: &dyn ArchiveVcsPort,
-) -> Result<ArchiDriftReport, String> {
+pub fn archi_drift_inner(root: &Path) -> Result<ArchiDriftReport, String> {
     check_root(root)?;
-    let changed = match mode {
-        ArchiDriftMode::Full => Vec::new(),
-        ArchiDriftMode::Incremental => vcs.change_edit_set(root, "HEAD")?,
-    };
     archi::drift::check(CheckInput {
         root,
-        mode,
-        changed: &changed,
         change: None,
         cancel: CancelFlag::never(),
     })
@@ -268,10 +252,10 @@ pub async fn archi_api_check(root: String) -> Result<ArchiApiCheck, String> {
 }
 
 /// [`archi_api_check`] 的领域组装纯函数：root 检查 → `archi::api::artifact_check`
-/// （三类差异 + `enabled` + `meta` 的投影单点在 `archi`）。
+/// （三类差异 + `meta` 的投影单点在 `archi`）。
 ///
-/// 零写盘、零 spawn、零 watch；`enabled = false` 仍 `Ok`（应生成集只含 `INDEX.toml`，
-/// `missing` 照实报）；结构错 / 契约资产非法 → `Err`（文案透传 `ApiError::message()`）。
+/// 零写盘、零 spawn、零 watch；冷启动态（应生成集只含 `INDEX.toml`）仍 `Ok` 且
+/// `missing` 照实报；结构错 / 契约资产非法 → `Err`（文案透传 `ApiError::message()`）。
 pub fn archi_api_check_inner(root: &Path) -> Result<ArchiApiCheck, String> {
     check_root(root)?;
     archi::api::artifact_check(root).map_err(|error| error.message())

@@ -2748,8 +2748,8 @@ async fn 基线绿走_initialize先于proposal_报告落baseline树() {
         "exec-outputs 落 baseline 树（static-check 输出记录）"
     );
 
-    // 全量架构判定报告落 worktree reports/archi（与 baseline 树分树隔离；报告体
-    // 自述 mode = full、base = null、change = change 名——AC-4 真件全链）
+    // 恒全仓架构判定报告落 worktree reports/archi（与 baseline 树分树隔离；报告体
+    // 自述 change = change 名、模式轴零字段——AC-4 真件全链）
     let archi_dir = worktree
         .join("openspec/changes")
         .join(CHANGE)
@@ -2763,10 +2763,20 @@ async fn 基线绿走_initialize先于proposal_报告落baseline树() {
     assert_eq!(reports.len(), 1, "全量判定恰落一份报告");
     let report: serde_json::Value =
         serde_json::from_slice(&fs::read(&reports[0]).expect("读报告")).expect("报告为 JSON");
-    assert_eq!(report["mode"], "full", "报告自述 mode = full");
-    assert_eq!(report["base"], serde_json::Value::Null, "全量无基准");
+    assert!(
+        report.get("mode").is_none(),
+        "`mode` 已随模式轴退役（报告零该键）"
+    );
+    assert!(
+        report.get("base").is_none(),
+        "`base` 已随模式轴退役（报告零该键）"
+    );
     assert_eq!(report["change"], CHANGE, "change = change 名");
-    assert_eq!(report["scan"]["changedFiles"], 0, "全量 changed_files = 0");
+    assert!(
+        report["scan"].get("changedFiles").is_none(),
+        "`scan.changedFiles` 已随增量轴退役"
+    );
+    assert_eq!(report["version"], 4, "报告版本 4");
 
     // PhaseRecord：initialize pass 在案（先于 proposal）
     let entries = store.list_phase_records(CHANGE).expect("读相位条目应成功");
@@ -3033,7 +3043,7 @@ fn git_init_repo(root: &Path) {
 }
 
 /// 捕获的三参：`(root, name, changed)`（取消信号由 runner 内部只观测不决策）。
-type ArchiRunCall = (String, String, Vec<String>);
+type ArchiRunCall = (String, String);
 
 /// 记录型 archi runner（组合根注入面观测：四参 + 调用次数 + 可编程错误面）。
 struct RecordingArchiRunner {
@@ -3066,15 +3076,12 @@ impl orchestration::port::ArchiCheckRunner for RecordingArchiRunner {
         &self,
         root: &str,
         name: &str,
-        _mode: orchestration::port::ArchiCheckMode,
-        changed: Vec<String>,
         _cancel: foundation::cancel::CancelFlag,
     ) -> orchestration::port::BoxToolFuture {
-        self.calls.lock().expect("calls 锁不可中毒").push((
-            root.to_owned(),
-            name.to_owned(),
-            changed,
-        ));
+        self.calls
+            .lock()
+            .expect("calls 锁不可中毒")
+            .push((root.to_owned(), name.to_owned()));
         let error = self.error.clone();
         Box::pin(async move {
             if let Some(message) = error {
@@ -3084,6 +3091,56 @@ impl orchestration::port::ArchiCheckRunner for RecordingArchiRunner {
                 orchestration::port::ArchiCheckOutcome {
                     passed: true,
                     diagnostics: "架构检查通过".to_owned(),
+                    fault: None,
+                    report_dir: "openspec/changes/flow-change/reports/archi".to_owned(),
+                    report_ref: None,
+                },
+            ))
+        })
+    }
+}
+
+/// 门禁红面假件（`passed = false` + 固定诊断）：`FeedbackLoop` 一臂的诊断注入面观测
+/// ——诊断串原样进产出，审计摘要只留定式短串（`archi_check passed=false`）。
+struct FailingArchiRunner {
+    diagnostics: String,
+    calls: Arc<Mutex<Vec<ArchiRunCall>>>,
+}
+
+impl FailingArchiRunner {
+    fn new(diagnostics: &str) -> Self {
+        Self {
+            diagnostics: diagnostics.to_owned(),
+            calls: Arc::new(Mutex::new(Vec::new())),
+        }
+    }
+
+    fn diagnostics(&self) -> String {
+        self.diagnostics.clone()
+    }
+
+    fn calls(&self) -> Vec<ArchiRunCall> {
+        self.calls.lock().expect("calls 锁不可中毒").clone()
+    }
+}
+
+impl orchestration::port::ArchiCheckRunner for FailingArchiRunner {
+    fn run(
+        &self,
+        root: &str,
+        name: &str,
+        _cancel: foundation::cancel::CancelFlag,
+    ) -> orchestration::port::BoxToolFuture {
+        self.calls
+            .lock()
+            .expect("calls 锁不可中毒")
+            .push((root.to_owned(), name.to_owned()));
+        let diagnostics = self.diagnostics.clone();
+        Box::pin(async move {
+            Ok(orchestration::port::ToolStepOutput::ArchiCheck(
+                orchestration::port::ArchiCheckOutcome {
+                    passed: false,
+                    diagnostics,
                     fault: None,
                     report_dir: "openspec/changes/flow-change/reports/archi".to_owned(),
                     report_ref: None,
@@ -3236,7 +3293,6 @@ async fn 组合根装配_archicheck命令由第五形参承接且报告目录为
             cancel: foundation::cancel::CancelFlag::never(),
             command: ToolCommand::ArchiCheck {
                 change_id: CHANGE.to_owned(),
-                mode: orchestration::port::ArchiCheckMode::Incremental,
             },
             on_output_ref: None,
         })
@@ -3375,7 +3431,6 @@ async fn 注入runner失败面_不降级假通过且其余三runner零误调用(
             cancel: foundation::cancel::CancelFlag::never(),
             command: ToolCommand::ArchiCheck {
                 change_id: CHANGE.to_owned(),
-                mode: orchestration::port::ArchiCheckMode::Incremental,
             },
             on_output_ref: None,
         })
@@ -3474,7 +3529,6 @@ async fn run启动路径_implement恰一步archicheck且注入runner恰一次调
             cancel: foundation::cancel::CancelFlag::never(),
             command: ToolCommand::ArchiCheck {
                 change_id: CHANGE.to_owned(),
-                mode: orchestration::port::ArchiCheckMode::Incremental,
             },
             on_output_ref: None,
         })
@@ -3490,9 +3544,8 @@ async fn run启动路径_implement恰一步archicheck且注入runner恰一次调
     assert_eq!(calls[0].0, root, "root 为请求 root（exec root 口径）");
     assert_eq!(calls[0].1, CHANGE, "name 取记录 name（非寻址 id 的另写）");
     assert!(
-        calls[0].2.is_empty(),
-        "变更集来自 vcs 缝（干净仓 → 空清单），实得 {:?}",
-        calls[0].2
+        seen.lock().expect("seen 锁不可中毒").is_empty(),
+        "判定恒全仓 ⇒ 零 vcs 触碰"
     );
     assert!(
         seen.lock().expect("seen 锁不可中毒").is_empty(),
@@ -5937,4 +5990,436 @@ fn 组合根装配既有命令面零触及() {
     let args = local_tool_steps_args(source);
     let commas = args.matches(',').count();
     assert!(commas >= 8, "实参表至少八处分隔（九参形态），实际 {commas}");
+}
+// ---------------------------------------------------------------------------
+// 本变更：检查步的结论路径与两臂分派（AC-8 / AC-9 / AC-18 收口面）
+// ---------------------------------------------------------------------------
+
+/// 夹具提交：把 worktree 内的模型 / 源码 / config 落成 **tracked** 文件。
+///
+/// initialize 的首步 `Clean` 走 `reset --hard` + `clean -fd`，排除面只有剪枝目录、
+/// `.*`（dot 目录）与 `openspec`——`src/` 下的未跟踪源码会在基线恢复时被清掉，
+/// 故夹具必须先提交（clean 不删 tracked 文件）。
+fn commit_worktree_fixture(worktree: &Path) {
+    let run_git = |args: &[&str]| {
+        let output = std::process::Command::new("git")
+            .arg("-C")
+            .arg(worktree)
+            .args(args)
+            .output()
+            .unwrap_or_else(|error| panic!("夹具 git 拉起失败: {error}"));
+        assert!(
+            output.status.success(),
+            "夹具 git {} 失败: {}",
+            args.join(" "),
+            String::from_utf8_lossy(&output.stderr)
+        );
+    };
+    run_git(&["add", "-A"]);
+    run_git(&["commit", "-q", "-m", "archi fixture"]);
+}
+
+/// 异常（组合，AC-8 / AC-9）：`initialize` 的 `Terminal` 一臂——真件 `LocalArchiCheck`
+/// 在全链里判出漂移违例（`unfulfilledDeclaration`，P3 有代码档）⇒ run 以失败收敛、
+/// `proposal` 及之后零 run 节点、审计行 `archi_check passed=false` 在案、报告整份落盘
+/// （不因门禁红而半写）；零「继续跑下一相位」。
+#[tokio::test]
+async fn initialize的terminal一臂_门禁红即停且报告照落盘() {
+    let env = Env::new("archi-initialize-red");
+    let app = app_with(&env);
+    let root = env.root();
+    let worktree = env.data_dir.path().join("wt").join(CHANGE);
+    fs::create_dir_all(env.data_dir.path().join("wt")).expect("建 wt 父目录失败");
+    git_main_with_worktree(env.ws_root.path(), &worktree, &format!("change/{CHANGE}"));
+    fs::create_dir_all(worktree.join("openspec/changes").join(CHANGE))
+        .expect("预置 worktree openspec 树失败");
+    seed_change_with_worktree(&app, &root, CHANGE, &worktree);
+
+    #[cfg(windows)]
+    let shim = "static-shim.cmd".to_owned();
+    #[cfg(not(windows))]
+    let shim = "static-shim".to_owned();
+    fs::create_dir_all(worktree.join(".dev-team")).expect("建 worktree .dev-team 目录失败");
+    fs::write(
+        worktree.join(".dev-team/config.json"),
+        format!("{{ \"static_analysis\": \"{shim}\" }}"),
+    )
+    .expect("写 config 失败");
+
+    let model_dir = foundation::layout::archi_graph_model_dir(&worktree);
+    fs::create_dir_all(&model_dir).expect("建模型声明目录失败");
+    fs::write(
+        model_dir.join("01-app.toml"),
+        concat!(
+            "[element.\"App\"]\n",
+            "kind = \"package\"\n",
+            "path = [\"./src/\"]\n",
+            "\n",
+            "[element.\"App.A\"]\n",
+            "kind = \"module\"\n",
+            "path = [\"./src/a/\"]\n",
+            "\n",
+            "[element.\"App.B\"]\n",
+            "kind = \"module\"\n",
+            "path = [\"./src/b/\"]\n",
+            "\n",
+            "[element.\"App.C\"]\n",
+            "kind = \"module\"\n",
+            "path = [\"./src/c/\"]\n",
+            "\n",
+            "[[relation]]\n",
+            "from = \"App.A\"\n",
+            "to = \"App.B\"\n",
+        ),
+    )
+    .expect("写模型文件失败");
+    for (relative, content) in [
+        ("src/a/x.ts", "import { y } from '../c/y';\n"),
+        ("src/b/z.ts", "export const z = 1;\n"),
+        ("src/c/y.ts", "export const y = 1;\n"),
+    ] {
+        let path = worktree.join(relative);
+        fs::create_dir_all(path.parent().expect("父目录")).expect("建源码目录失败");
+        fs::write(path, content).expect("写源码失败");
+    }
+    // 模型与源码必须先提交：`Clean` 步的 `clean -fd` 会清掉 `src/` 下的未跟踪文件
+    commit_worktree_fixture(&worktree);
+    seed_sdk_default_instance(&app);
+
+    let (guard, original) = prefix_path(&worktree);
+    let (diag_channel, _diag_captured) = capturing_channel();
+    change_flow_start_with(
+        app.handle().clone(),
+        diag_channel,
+        root.clone(),
+        CHANGE.to_owned(),
+        false,
+    )
+    .await
+    .expect("发起应成功（失败面在 initialize 的检查步收口）");
+
+    let control = app.state::<Arc<ChangeFlowControl>>();
+    let deadline = Instant::now() + Duration::from_secs(120);
+    while control.snapshot(&root, CHANGE).is_some() {
+        assert!(Instant::now() < deadline, "等待 run 终态除名超时（120s）");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    restore_path(guard, original);
+
+    let store = app
+        .state::<WorkspaceStores>()
+        .for_root(&root)
+        .expect("for_root 应成功");
+    let runs = store.list_change_runs(CHANGE).expect("run 史应成功");
+    assert_eq!(runs.len(), 1, "单 run");
+    assert_eq!(
+        runs[0].status,
+        workflow::state::RunStatus::Failed,
+        "`Terminal` 一臂：门禁红即停（失败收敛），零继续跑下一相位"
+    );
+
+    let nodes = store
+        .list_run_nodes(&runs[0].run_id)
+        .expect("节点清单应成功");
+    let archi_position = nodes
+        .iter()
+        .position(|node| {
+            node.phase == "initialize" && node.step == workflow::state::RunStepKind::ArchiCheck
+        })
+        .unwrap_or_else(|| panic!("initialize 的 archi_check 节点应在案：{nodes:?}"));
+    assert!(
+        !nodes
+            .iter()
+            .skip(archi_position)
+            .any(|node| node.phase == "proposal"),
+        "检查步之后零 proposal 节点（失败即停）：{nodes:?}"
+    );
+
+    let rows = store
+        .list_change_steps(CHANGE, Some(runs[0].run_id.as_str()))
+        .expect("读审计行应成功");
+    let archi_row = rows
+        .iter()
+        .find(|row| row.step_kind == workflow::state::StepKind::ArchiCheck)
+        .unwrap_or_else(|| panic!("审计行应在案：{rows:?}"));
+    assert_eq!(
+        archi_row.summary, "archi_check passed=false",
+        "审计摘要逐字（门禁红如实落账）"
+    );
+
+    let archi_dir = worktree
+        .join("openspec/changes")
+        .join(CHANGE)
+        .join("reports/archi");
+    let reports: Vec<std::path::PathBuf> = fs::read_dir(&archi_dir)
+        .expect("读 reports/archi 应成功")
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
+        .collect();
+    assert_eq!(reports.len(), 1, "红态也恰落一份报告（不半写）");
+    let report: serde_json::Value =
+        serde_json::from_slice(&fs::read(&reports[0]).expect("读报告")).expect("报告为 JSON");
+    assert_eq!(report["version"], 4, "报告版本 4");
+    assert_eq!(report["status"], "errors", "门禁红 ⇒ status = errors");
+    assert_eq!(report["change"], CHANGE, "change = change 名");
+    assert!(
+        report.get("mode").is_none() && report.get("base").is_none(),
+        "模式轴两键已离场：{report}"
+    );
+    assert!(
+        report["scan"].get("changedFiles").is_none(),
+        "`scan.changedFiles` 已离场"
+    );
+    let kinds: Vec<&str> = report["errors"]
+        .as_array()
+        .expect("errors 为数组")
+        .iter()
+        .filter_map(|entry| entry["kind"].as_str())
+        .collect();
+    assert!(
+        kinds.contains(&"unfulfilledDeclaration"),
+        "P3 有代码档落 errors[]：{kinds:?}"
+    );
+}
+
+/// 异常（组合，AC-8 / AC-18）：`FeedbackLoop` 一臂——`dev-design` / `code-analyze` /
+/// `implement` 三处挂载共用同一 `ARCHI_FEEDBACK_LIMIT`（三处 limit 逐值相等且为 3；三相位
+/// 按两表各取：`dev-design` / `implement` 归 requirement 表、`code-analyze` 归 test-only
+/// 表，即 AC-8 的「两表各取」口径）；同一
+/// `ToolCommand::ArchiCheck` 交给注入 runner 时诊断逐字回到调用方（本层零新增文案），审计
+/// 摘要 `archi_check passed=false` 与诊断长度无关（截断只在 runner 侧）。
+#[tokio::test]
+async fn feedbackloop一臂_三相位同源且诊断逐字透传() {
+    use orchestration::port::{ToolCommand, ToolStepOutput, ToolStepPort, ToolStepRequest};
+    use orchestration::steps::LocalToolSteps;
+    use workflow::state::{ChangeStateStore, OnFail, StepNode};
+
+    let requirement =
+        workflow::write::phase_table("requirement").expect("requirement 相位表应可达");
+    let test_only = workflow::write::phase_table("test-only").expect("test-only 相位表应可达");
+    // 三处挂载按两表各取：dev-design / implement 归 requirement，code-analyze 归 test-only
+    let requirement_phases: &[&str] = &["dev-design", "implement"];
+    let test_only_phases: &[&str] = &["code-analyze"];
+    let mut limits: Vec<u32> = Vec::new();
+    for (table, phases) in [
+        (requirement, requirement_phases),
+        (test_only, test_only_phases),
+    ] {
+        for phase in phases {
+            let definition = table
+                .iter()
+                .find(|definition| definition.id == *phase)
+                .unwrap_or_else(|| panic!("相位表缺 `{phase}`"));
+            let archi: Vec<&workflow::state::StepDefinition> = definition
+                .steps
+                .iter()
+                .filter(|step| step.node == StepNode::ArchiCheck)
+                .collect();
+            assert_eq!(archi.len(), 1, "`{phase}` 恰一处 ArchiCheck 挂载");
+            match &archi[0].on_fail {
+                Some(OnFail::FeedbackLoop { limit }) => limits.push(*limit),
+                other => panic!("`{phase}` 的 ArchiCheck MUST 走 FeedbackLoop，实际：{other:?}"),
+            }
+        }
+    }
+    assert_eq!(
+        limits,
+        vec![3, 3, 3],
+        "三处挂载的反馈上限逐值相等（同源常量 ARCHI_FEEDBACK_LIMIT = 3）"
+    );
+
+    let env = Env::new("archi-feedback");
+    let root = env.root();
+    let app = app_with(&env);
+    seed_change(&app, &root, CHANGE, "requirement");
+    git_init_repo(env.ws_root.path());
+    let store = app
+        .state::<WorkspaceStores>()
+        .for_root(&root)
+        .expect("for_root 应成功");
+    let store_port: Arc<dyn ChangeStateStore> = store.clone();
+    let seen: Arc<Mutex<Vec<&'static str>>> = Arc::new(Mutex::new(Vec::new()));
+    let archi = Arc::new(FailingArchiRunner::new(
+        "拓扑类（缺元素 / 缺边 / kind 错）：先按模型改代码；若真实设计如此，应回 proposal",
+    ));
+    let tools = LocalToolSteps::new(
+        Arc::new(workflow::write::SessionAnchors::new()),
+        Arc::new(ZeroCallCheckRunner::new(Arc::clone(&seen))),
+        Arc::new(ZeroCallCheckRunner::new(Arc::clone(&seen))),
+        Arc::new(ZeroCallCheckRunner::new(Arc::clone(&seen))),
+        Arc::clone(&archi) as Arc<dyn orchestration::port::ArchiCheckRunner>,
+        None,
+        Arc::new(vcs_runtime::ProcessArchiveVcs::new()),
+        store_port,
+        "run-archi-feedback".to_owned(),
+    );
+    let output = tools
+        .run(ToolStepRequest {
+            root: root.clone(),
+            cancel: foundation::cancel::CancelFlag::never(),
+            command: ToolCommand::ArchiCheck {
+                change_id: CHANGE.to_owned(),
+            },
+            on_output_ref: None,
+        })
+        .await
+        .expect("命令应 Ok（passed=false 不升格为 Err）");
+    let ToolStepOutput::ArchiCheck(outcome) = output else {
+        panic!("产出应为 ArchiCheck 变体");
+    };
+    assert!(!outcome.passed, "门禁红如实透出（MUST NOT 升格为 Err）");
+    assert_eq!(
+        outcome.diagnostics,
+        archi.diagnostics(),
+        "诊断逐字透传（本层零新增文案；walker 侧只注入这一串）"
+    );
+    assert_eq!(archi.calls().len(), 1, "同一注入缝恰承接一次");
+    let rows = store
+        .list_change_steps(CHANGE, Some("run-archi-feedback"))
+        .expect("读审计行应成功");
+    assert_eq!(rows.len(), 1, "一条审计行");
+    assert_eq!(
+        rows[0].summary, "archi_check passed=false",
+        "审计摘要定式短串（与诊断体量无关）"
+    );
+}
+
+/// 边界（组合，AC-8 / AC-9）：检查步的三种非绿结论——① 无模型 ⇒ `skipped` +
+/// 「未检查（无模型）」+ `passed = true`（真件全链仍算绿：「没检查」不得读成「检查过了没
+/// 问题」）；② `cancel` 置位 ⇒ `fault = Some(Stopped)` + `report_ref = None`（取消不以
+/// `Err` 表达）；③ 门禁红面 ⇒ 审计摘要仍为定式短串（截断只在 runner 侧，审计零波及）。
+#[tokio::test]
+async fn 检查步的三种非绿结论() {
+    use orchestration::port::{ToolCommand, ToolStepOutput, ToolStepPort, ToolStepRequest};
+    use orchestration::steps::LocalToolSteps;
+    use workflow::state::ChangeStateStore;
+
+    let env = Env::new("archi-non-green");
+    let root = env.root();
+    let app = app_with(&env);
+    seed_change(&app, &root, CHANGE, "requirement");
+    git_init_repo(env.ws_root.path());
+    let store = app
+        .state::<WorkspaceStores>()
+        .for_root(&root)
+        .expect("for_root 应成功");
+    let store_port: Arc<dyn ChangeStateStore> = store.clone();
+    let seen: Arc<Mutex<Vec<&'static str>>> = Arc::new(Mutex::new(Vec::new()));
+    let tools = LocalToolSteps::new(
+        Arc::new(workflow::write::SessionAnchors::new()),
+        Arc::new(ZeroCallCheckRunner::new(Arc::clone(&seen))),
+        Arc::new(ZeroCallCheckRunner::new(Arc::clone(&seen))),
+        Arc::new(ZeroCallCheckRunner::new(Arc::clone(&seen))),
+        Arc::new(archi_runtime::LocalArchiCheck::new()),
+        None,
+        Arc::new(vcs_runtime::ProcessArchiveVcs::new()),
+        Arc::clone(&store_port),
+        "run-archi-non-green".to_owned(),
+    );
+    let skipped = tools
+        .run(ToolStepRequest {
+            root: root.clone(),
+            cancel: foundation::cancel::CancelFlag::never(),
+            command: ToolCommand::ArchiCheck {
+                change_id: CHANGE.to_owned(),
+            },
+            on_output_ref: None,
+        })
+        .await
+        .expect("无模型仍 Ok");
+    let ToolStepOutput::ArchiCheck(outcome) = skipped else {
+        panic!("产出应为 ArchiCheck 变体");
+    };
+    assert!(outcome.passed, "「没检查」算绿（零 errors）");
+    assert_eq!(
+        outcome.diagnostics, "未检查（无模型）",
+        "跳过面逐字（不冒充「没问题」）"
+    );
+    assert_eq!(outcome.fault, None, "无模型不是故障");
+    assert!(
+        outcome.report_ref.is_some(),
+        "skipped 报告照常落盘并回填引用"
+    );
+
+    // ② cancel 置位 ⇒ fault = Stopped（模型在盘才有扫描面，取消才可见）
+    let model_dir = foundation::layout::archi_graph_model_dir(Path::new(&root));
+    fs::create_dir_all(&model_dir).expect("建模型声明目录失败");
+    fs::write(
+        model_dir.join("02-app.toml"),
+        concat!(
+            "[element.\"App\"]\n",
+            "kind = \"package\"\n",
+            "path = [\"./src/\"]\n",
+        ),
+    )
+    .expect("写模型文件失败");
+    fs::create_dir_all(Path::new(&root).join("src")).expect("建源码目录失败");
+    fs::write(
+        Path::new(&root).join("src/loose.ts"),
+        "export const a = 1;\n",
+    )
+    .expect("写源码失败");
+    let cancelled = foundation::cancel::CancelFlag::never();
+    cancelled.handle().set();
+    let stopped = tools
+        .run(ToolStepRequest {
+            root: root.clone(),
+            cancel: cancelled,
+            command: ToolCommand::ArchiCheck {
+                change_id: CHANGE.to_owned(),
+            },
+            on_output_ref: None,
+        })
+        .await
+        .expect("取消不以 Err 表达");
+    let ToolStepOutput::ArchiCheck(outcome) = stopped else {
+        panic!("产出应为 ArchiCheck 变体");
+    };
+    assert_eq!(
+        outcome.fault,
+        Some(orchestration::port::RunFault::Stopped),
+        "取消落 fault（步层不 Err）"
+    );
+    assert!(outcome.report_ref.is_none(), "取消不落半份报告");
+    assert!(!outcome.passed, "未判定即不算通过");
+
+    // ③ 门禁红面：审计摘要仍为定式短串（截断归 runner 的报告文本面）
+    let failing = Arc::new(FailingArchiRunner::new(
+        "架构漂移门禁未通过（status=errors，1 条违例，扫描 2 文件）",
+    ));
+    let long_tools = LocalToolSteps::new(
+        Arc::new(workflow::write::SessionAnchors::new()),
+        Arc::new(ZeroCallCheckRunner::new(Arc::clone(&seen))),
+        Arc::new(ZeroCallCheckRunner::new(Arc::clone(&seen))),
+        Arc::new(ZeroCallCheckRunner::new(Arc::clone(&seen))),
+        Arc::clone(&failing) as Arc<dyn orchestration::port::ArchiCheckRunner>,
+        None,
+        Arc::new(vcs_runtime::ProcessArchiveVcs::new()),
+        Arc::clone(&store_port),
+        "run-archi-red".to_owned(),
+    );
+    let red = long_tools
+        .run(ToolStepRequest {
+            root: root.clone(),
+            cancel: foundation::cancel::CancelFlag::never(),
+            command: ToolCommand::ArchiCheck {
+                change_id: CHANGE.to_owned(),
+            },
+            on_output_ref: None,
+        })
+        .await
+        .expect("命令应 Ok");
+    let ToolStepOutput::ArchiCheck(outcome) = red else {
+        panic!("产出应为 ArchiCheck 变体");
+    };
+    assert!(!outcome.passed, "红面如实透出");
+    let rows = store
+        .list_change_steps(CHANGE, Some("run-archi-red"))
+        .expect("读审计行应成功");
+    assert_eq!(rows.len(), 1, "一条审计行");
+    assert_eq!(
+        rows[0].summary, "archi_check passed=false",
+        "审计摘要与诊断内容 / 体量无关（截断只在 runner 侧）"
+    );
 }

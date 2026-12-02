@@ -143,8 +143,6 @@ async fn run(
     let outcome = tokio::task::spawn_blocking(move || {
         archi::drift::check(archi::drift::CheckInput {
             root: &cwd,
-            mode: archi::drift::ArchiDriftMode::Full,
-            changed: &[],
             change: None,
             cancel: foundation::cancel::CancelFlag::never(),
         })

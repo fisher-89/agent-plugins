@@ -508,6 +508,55 @@ fn api_root(tag: &str) -> tempfile::TempDir {
     dir
 }
 
+/// 契约面语料根（`apiMissing` 形态）：`App.Api.Subject` 有入口源文（`has_code == true`），
+/// 接口定义声明了代码里没有的 op `ghost` ⇒ 一条 `apiMissing`（每元素至多一条、首错短路后
+/// 不再判一致性）。
+fn api_missing_root(tag: &str) -> tempfile::TempDir {
+    let dir = tempdir(tag);
+    write_model(
+        dir.path(),
+        "01-api.toml",
+        concat!(
+            "[element.\"App\"]\nkind = \"package\"\n\n",
+            "[element.\"App.Api\"]\nkind = \"domain\"\n\n",
+            "[element.\"App.Api.Subject\"]\nkind = \"module\"\n",
+            "path = [\"./crates/api/subject/\"]\n",
+        ),
+    );
+    write_file(
+        dir.path(),
+        "crates/api/subject/src/lib.rs",
+        "pub fn file_stem(timestamp: &str) -> String { String::new() }\n",
+    );
+    write_file(
+        dir.path(),
+        ".dev-team/architecture/models/App/Api/Subject.md",
+        "# App.Api.Subject\n\n## 职能\n\n工具语料。\n",
+    );
+    write_file(
+        dir.path(),
+        ".dev-team/architecture/models/App/Api/Subject.schema.json",
+        concat!(
+            "{\n",
+            "  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n",
+            "  \"$id\": \"App.Api.Subject.schema.json\",\n",
+            "  \"title\": \"App.Api.Subject\",\n",
+            "  \"$defs\": {},\n",
+            "  \"properties\": {\n",
+            "    \"ghost\": {\n",
+            "      \"x-function\": {\n",
+            "        \"owner\": \"LocalApi\",\n",
+            "        \"params\": [],\n",
+            "        \"returns\": { \"type\": \"string\" }\n",
+            "      }\n",
+            "    }\n",
+            "  }\n",
+            "}\n",
+        ),
+    );
+    dir
+}
+
 /// 全量字节快照（零写盘对拍）。
 fn snapshot(root: &Path) -> Vec<(String, Vec<u8>)> {
     fn walk(base: &Path, dir: &Path, out: &mut Vec<(String, Vec<u8>)>) {
@@ -560,7 +609,7 @@ async fn archi_api_check结构诊断即err() {
     assert!(error.contains("共 "), "文案含诊断条数：{error}");
 }
 
-/// 正向（AC-15 / D13）：`check` 返回两轴结构化摘要——`artifacts` 五字段 + `findings`
+/// 正向（AC-15 / D13）：`check` 返回两轴结构化摘要——`artifacts` 四字段 + `findings`
 /// 三字段（`total` / `byCategory` / `items`）；`total == items.len()` 且 `byCategory`
 /// 与 `items` 的分组计数逐项相等（零新词表）。
 #[tokio::test]
@@ -570,13 +619,16 @@ async fn archi_api_check两轴结构化摘要() {
     let payload = execute_json(&context, ARCHI_API_TOOL, json!({ "action": "check" })).await;
 
     let artifacts = &payload["artifacts"];
-    for key in ["enabled", "meta", "mismatched", "orphaned", "missing"] {
+    for key in ["meta", "mismatched", "orphaned", "missing"] {
         assert!(
             artifacts.get(key).is_some(),
             "artifacts 含 {key}：{artifacts}"
         );
     }
-    assert_eq!(artifacts["enabled"], json!(true), "契约面启用");
+    assert!(
+        artifacts.get("enabled").is_none(),
+        "`enabled` 字段退役（冷启动态由 `missing` 三列表达）：{artifacts}"
+    );
     assert!(
         !artifacts["missing"]
             .as_array()
@@ -616,7 +668,7 @@ async fn archi_api_check两轴结构化摘要() {
 }
 
 /// 边界（AC-15）：契约面缺席 → `findings.total == 0` / `byCategory == {}` / `items == []`，
-/// `artifacts.enabled == false` 且 `missing` 恰 `INDEX.toml`（`is_error == false`）。
+/// `artifacts` 四键（零 `enabled`）且 `missing` 恰 `INDEX.toml`（`is_error == false`）。
 #[tokio::test]
 async fn archi_api_check零判据成功态() {
     let dir = tempdir("api-check-empty");
@@ -631,13 +683,26 @@ async fn archi_api_check零判据成功态() {
 
     let context = ArchiContext::new(dir.path().to_path_buf());
     let payload = execute_json(&context, ARCHI_API_TOOL, json!({ "action": "check" })).await;
-    assert_eq!(payload["findings"]["total"], json!(0), "零判据");
-    assert_eq!(payload["findings"]["byCategory"], json!({}), "空分组表");
-    assert_eq!(payload["findings"]["items"], json!([]), "空条目");
     assert_eq!(
-        payload["artifacts"]["enabled"],
-        json!(false),
-        "契约面未启用"
+        payload["findings"]["total"],
+        json!(2),
+        "零资产 ⇒ 恰两条 P4 提示（docMissing + schemaMissing）：{}",
+        payload["findings"]
+    );
+    assert_eq!(
+        payload["findings"]["byCategory"],
+        json!({ "doc": 1, "schema": 1 }),
+        "两分组各一条"
+    );
+    assert_eq!(
+        payload["findings"]["items"].as_array().map(Vec::len),
+        Some(2),
+        "条明细长度与 total 一致"
+    );
+    assert!(
+        payload["artifacts"].get("enabled").is_none(),
+        "`enabled` 字段退役：{}",
+        payload["artifacts"]
     );
     let missing = payload["artifacts"]["missing"]
         .as_array()
@@ -649,6 +714,105 @@ async fn archi_api_check零判据成功态() {
     assert!(
         missing[0].as_str().is_some_and(index_root),
         "缺口是 graph 根下的索引（父目录末段 = graph）：{missing:?}"
+    );
+}
+
+/// 正向（test-design:809）：`check` 自建元素事实（`ElementFacts::build` 对真实盘求值）——
+/// 有代码元素的一处接口声明缺失 ⇒ 响应含 `apiMissing`，档位按 `has_code == true` 落
+/// `error`。反证不传空事实集合：同一判据喂零元素事实即降 `warn`。
+#[tokio::test]
+async fn archi_api_check元素事实随盘取数() {
+    let dir = api_missing_root("api-check-facts");
+    let context = ArchiContext::new(dir.path().to_path_buf());
+    let payload = execute_json(&context, ARCHI_API_TOOL, json!({ "action": "check" })).await;
+
+    let items = payload["findings"]["items"].as_array().expect("items 数组");
+    assert_eq!(items.len(), 1, "一条实现缺失判据：{items:?}");
+    assert_eq!(
+        items[0]["kind"],
+        json!("apiMissing"),
+        "判据词逐字：{items:?}"
+    );
+    assert!(
+        items[0].get("tier").is_none(),
+        "`tier` 是进程内派生态，不落线：{items:?}"
+    );
+
+    // 命令面同源：同一模型同根的直调读数（零 `unresolved` 留痕）
+    let graph = archi::dto::graph_view(dir.path()).expect("模型读取应成功");
+    let facts = archi::ElementFacts::build(dir.path(), &graph.elements, &[]);
+    let direct = archi::findings(dir.path(), &graph.elements, &facts).expect("判据求值应成功");
+    assert_eq!(direct.len(), 1, "命令面同判：{direct:?}");
+    assert_eq!(
+        direct[0].kind,
+        archi::ArchiApiFindingKind::ApiMissing,
+        "同一条判据"
+    );
+    assert_eq!(
+        direct[0].tier,
+        archi::ApiFindingSeverity::Error,
+        "元素有代码 ⇒ `error` 档（事实来自盘，不是空集合）"
+    );
+
+    // 逐字段同源：工具响应条目 == 命令面条目（`tier` 不落线，故线面逐字相等）
+    let expected = serde_json::to_value(&direct[0]).expect("条目序列化应成功");
+    assert_eq!(items[0], expected, "工具响应与命令面同源：{items:?}");
+
+    // 反证：零元素事实 ⇒ 同一判据降 `warn`（工具若传空 facts 就是这个读数）
+    let empty = archi::ElementFacts::build(dir.path(), &[], &[]);
+    let degraded = archi::findings(dir.path(), &graph.elements, &empty).expect("判据求值应成功");
+    assert_eq!(degraded.len(), 1, "同一判据仍在：{degraded:?}");
+    assert_eq!(
+        degraded[0].tier,
+        archi::ApiFindingSeverity::Warn,
+        "零事实 ⇒ `warn`（反证工具未传空 facts）"
+    );
+}
+
+/// 边界（test-design:810）：`check` 自建事实时 `unresolved` 恒空（`build(root, &elements,
+/// &[])`）⇒ 三轴响应（`artifacts` / `findings` / `remedy`）与命令面同源：同模型同根下逐字段
+/// 相同（报告面 `timestamp` 不在本响应内）。
+#[tokio::test]
+async fn archi_api_check零unresolved与命令面同源() {
+    let dir = api_missing_root("api-check-same-source");
+    let context = ArchiContext::new(dir.path().to_path_buf());
+    let payload = execute_json(&context, ARCHI_API_TOOL, json!({ "action": "check" })).await;
+
+    let artifacts = archi::artifact_check(dir.path()).expect("三类差异求值应成功");
+    assert_eq!(
+        payload["artifacts"],
+        serde_json::to_value(&artifacts).expect("artifacts 序列化应成功"),
+        "`artifacts` 与命令面同源：{}",
+        payload["artifacts"]
+    );
+
+    let graph = archi::dto::graph_view(dir.path()).expect("模型读取应成功");
+    let facts = archi::ElementFacts::build(dir.path(), &graph.elements, &[]);
+    let items = archi::findings(dir.path(), &graph.elements, &facts).expect("判据求值应成功");
+    let expected: Vec<Value> = items
+        .iter()
+        .map(|item| serde_json::to_value(item).expect("条目序列化应成功"))
+        .collect();
+    assert_eq!(
+        payload["findings"]["items"],
+        json!(expected),
+        "`findings.items` 与命令面同源：{}",
+        payload["findings"]
+    );
+    assert_eq!(
+        payload["findings"]["total"],
+        json!(items.len()),
+        "`total` 与命令面同源"
+    );
+    // 第三轴：`remedy` 由 `artifacts` 三列与下发旗标单点派生（三列全空即 `null`）
+    let differing = !(artifacts.mismatched.is_empty()
+        && artifacts.orphaned.is_empty()
+        && artifacts.missing.is_empty());
+    assert_eq!(
+        payload["remedy"].is_null(),
+        !differing,
+        "`remedy` 三态由 `artifacts` 三列单点派生：{}",
+        payload["remedy"]
     );
 }
 
@@ -751,8 +915,8 @@ async fn archi_api输出过cap_result() {
         &text[text.len().saturating_sub(200)..]
     );
     assert!(
-        text.contains("\"total\":3001"),
-        "摘要优先：total 全量保留（3000 元素 + 启用证据元素各一条 docMissing）（{}）",
+        text.contains("\"total\":6002"),
+        "摘要优先：total 全量保留（3001 元素 × 两条 P4 提示）（{}）",
         &text[..200.min(text.len())]
     );
 }
@@ -1916,8 +2080,9 @@ async fn archi_drift三scope逐级包含() {
     .await;
 
     assert!(
-        entries["observations"].is_array(),
-        "entries 含 observations"
+        entries.get("observations").is_none(),
+        "`observations` 槽位随观察桶退役：{}",
+        entries
     );
     assert!(
         entries["apiFindings"]["items"].is_array(),
@@ -1982,7 +2147,11 @@ async fn archi_drift恒全量零change上下文() {
     let dir = drift_dir("drift-full", 3);
     let context = ArchiContext::new(dir.path().to_path_buf());
     let value = execute_json(&context, crate::sdk::tools::ARCHI_DRIFT_TOOL, json!({})).await;
-    assert_eq!(value["mode"], "full", "恒全量");
+    assert!(
+        value.get("mode").is_none(),
+        "`mode` 槽位退役（模式轴撤线）：{}",
+        value
+    );
     assert!(value.get("change").is_none(), "payload 零 change 槽位");
     assert!(value.get("base").is_none(), "payload 零 base 槽位");
 }
@@ -4807,7 +4976,7 @@ async fn remedy两态按generate位切换() {
     assert_eq!(first["findings"], second["findings"], "两态 findings 相同");
 }
 
-/// 异常：三态之外的输入面——`artifacts.enabled = false`（接口面未启用）时 `remedy` 仍按
+/// 异常：三态之外的输入面——接口面留白（`artifacts` 三列只剩索引缺失）时 `remedy` 仍按
 /// 「三列是否全空」判定（不新造第四态）；响应体长度不因 `remedy` 触发截断（短串）。
 #[tokio::test]
 async fn remedy不新造第四态且不触发截断() {
@@ -4828,7 +4997,11 @@ async fn remedy不新造第四态且不触发截断() {
         json!({ "action": "check" }),
     )
     .await;
-    assert_eq!(value["artifacts"]["enabled"], json!(false), "接口面未启用");
+    assert!(
+        value["artifacts"].get("enabled").is_none(),
+        "`enabled` 字段退役：{}",
+        value["artifacts"]
+    );
     assert!(
         value["remedy"].as_str().is_some(),
         "有差异 ⇒ 第二态（不新造第四态）：{value}"

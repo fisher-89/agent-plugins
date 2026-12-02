@@ -2144,10 +2144,9 @@ fn 既有词汇与出线类型零变化() {
 // 本变更新增三 DTO（ArchiApiCheck / ArchiApiMeta / ArchiApiWriteOutcome）
 // ---------------------------------------------------------------------------
 
-/// 五字段 DTO 夹具（全字段给定值）。
+/// 四字段 DTO 夹具（全字段给定值）。
 fn api_check_fixture() -> ArchiApiCheck {
     ArchiApiCheck {
-        enabled: true,
         meta: ArchiApiMeta {
             tool_version: "0.6.40".to_owned(),
             common_digest: format!("sha256:{}", "a".repeat(64)),
@@ -2158,9 +2157,9 @@ fn api_check_fixture() -> ArchiApiCheck {
     }
 }
 
-/// 正向（AC-3 / spec「DTO 形状」）：五字段声明序出线（camelCase），序列化往返逐字段相等。
+/// 正向（spec「DTO 形状」）：四字段声明序出线（camelCase），序列化往返逐字段相等。
 #[test]
-fn api_check五字段声明序出线() {
+fn api_check四字段声明序出线() {
     let dto = api_check_fixture();
     let value = serde_json::to_value(&dto).expect("序列化成功");
     let keys: Vec<&str> = value
@@ -2171,12 +2170,54 @@ fn api_check五字段声明序出线() {
         .collect();
     assert_eq!(
         keys,
-        vec!["enabled", "meta", "mismatched", "orphaned", "missing"],
-        "五字段声明序（camelCase）"
+        vec!["meta", "mismatched", "orphaned", "missing"],
+        "四字段声明序（camelCase）"
     );
 
     let back: ArchiApiCheck = serde_json::from_value(value).expect("反序列化成功");
     assert_eq!(back, dto, "往返逐字段相等");
+}
+
+/// 异常（AC-13 绑定差异第 3 类）：带 `enabled: false` 的旧报文反序列化 `Ok` 且该键被
+/// 忽略（既有的「未知字段忽略」口径）；线面再序列化后零 `enabled` 键，`dto.rs` 内亦零
+/// 该字段残留——冷启动态改由判据轴（`schemaMissing` / `docMissing`）表达，不再有开关。
+#[test]
+fn api_check旧报文带enabled被忽略() {
+    let mut legacy = serde_json::to_value(api_check_fixture()).expect("序列化成功");
+    legacy["enabled"] = json!(false);
+    let back: ArchiApiCheck = serde_json::from_value(legacy).expect("旧报文按未知字段忽略解析成功");
+    assert_eq!(back, api_check_fixture(), "enabled 被忽略、四键逐字保真");
+
+    let value = serde_json::to_value(&back).expect("序列化成功");
+    assert!(value.get("enabled").is_none(), "线面零 enabled 键：{value}");
+    assert_eq!(
+        value.as_object().expect("对象").len(),
+        4,
+        "线面恰四键（meta / mismatched / orphaned / missing）"
+    );
+
+    // `enabled = true` 的同形态旧报文同样被忽略（两档取值都不进解析面）
+    let mut legacy_true = serde_json::to_value(api_check_fixture()).expect("序列化成功");
+    legacy_true["enabled"] = json!(true);
+    let back_true: ArchiApiCheck =
+        serde_json::from_value(legacy_true).expect("旧报文（enabled = true）解析成功");
+    assert_eq!(back_true, api_check_fixture(), "两档取值一视同仁");
+
+    // 冷启动态不再靠 enabled 表达：missing 空即「全在盘」
+    let mut all_present = api_check_fixture();
+    all_present.missing = Vec::new();
+    let value = serde_json::to_value(&all_present).expect("序列化成功");
+    assert_eq!(
+        value["missing"],
+        json!([]),
+        "missing 空数组显式出线（不是省略键）"
+    );
+
+    let source = include_str!("dto.rs");
+    assert!(
+        !source.contains("enabled"),
+        "`dto.rs` 内零 enabled 字段残留"
+    );
 }
 
 /// 正向（AC-3）：`ArchiApiMeta` 二字段（`toolVersion` / `commonDigest`）；摘要为
@@ -2233,19 +2274,10 @@ fn api_write_outcome二字段() {
     assert_eq!(back, outcome, "往返逐字段相等");
 }
 
-/// 边界（边界 / str 与 list 映射）：`enabled` 取两值；字符串取空串 / 超长 / 含 `\n` 与
-/// emoji；三列与两列取 `[]` / 单元素 / 1000 条 / **非字典序输入**（DTO 零重排）→ 往返后
-/// 逐字段相等。
+/// 边界（边界 / str 与 list 映射）：字符串取空串 / 超长 / 含 `\n` 与 emoji；三列与两列
+/// 取 `[]` / 单元素 / 1000 条 / **非字典序输入**（DTO 零重排）→ 往返后逐字段相等。
 #[test]
 fn 三新dto字段值边界() {
-    for enabled in [true, false] {
-        let mut dto = api_check_fixture();
-        dto.enabled = enabled;
-        let back: ArchiApiCheck =
-            serde_json::from_value(serde_json::to_value(&dto).expect("序列化")).expect("反序列化");
-        assert_eq!(back.enabled, enabled, "enabled 两值往返");
-    }
-
     let dirty_strings = [
         String::new(),
         "x".repeat(1100),
@@ -2323,10 +2355,10 @@ fn 三新dto词汇外与缺字段反序列化() {
     }
 
     let mut wrong_type = base.clone();
-    wrong_type["enabled"] = json!("true");
+    wrong_type["meta"] = json!("0.1.0");
     assert!(
         serde_json::from_value::<ArchiApiCheck>(wrong_type).is_err(),
-        "enabled 传字符串 → Err"
+        "meta 传字符串 → Err"
     );
 
     let mut extra = base.clone();
@@ -4018,8 +4050,6 @@ fn 不可与聚合modelHash互比() {
     let detail = dto::module_detail(temp.root(), "App.Auth").expect("Ok");
     let report = crate::drift::check(crate::drift::CheckInput {
         root: temp.root(),
-        mode: crate::drift::ArchiDriftMode::Full,
-        changed: &[],
         change: None,
         cancel: foundation::cancel::CancelFlag::never(),
     })

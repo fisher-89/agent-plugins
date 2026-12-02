@@ -579,11 +579,11 @@ fn render_target的x_class警告不进报告面() {
         "警告对头注释零影响"
     );
 
-    // 警告不是判据：`ArchiApiFindingKind` 十值（与本变更的词汇收缩同批）
+    // 警告不是判据：`ArchiApiFindingKind` 十一值（`schemaMissing` 属资产段，与 x-class 无关）
     assert_eq!(
         crate::drift::report::ArchiApiFindingKind::ALL.len(),
-        10,
-        "警告不新增 kind（判据词汇仍是十值）"
+        11,
+        "警告不新增 kind（判据词汇仍是十一值）"
     );
 }
 
@@ -1632,5 +1632,110 @@ fn local_defs结构键形态零本地定义文本() {
             !text.contains(absent),
             "含 `$ref` 的条目早返回（零本地定义文本，MUST NOT 删该分支）：\n{text}"
         );
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 词汇面随动（AC-6 / AC-15）：渲染规则本体零改动，判据 / 档位词汇的收口只发生在断言侧
+// ---------------------------------------------------------------------------
+
+/// 边界：严重度词汇二值——`ApiFindingSeverity::ALL` 恰 `warn` / `error` 两值、两两不
+/// 等，`off` 词在档位枚举与产品源码内零命中。渲染不读档位，但两路共用同一批词汇收口。
+#[test]
+fn 严重度词汇二值且off零残留() {
+    use crate::drift::report::ApiFindingSeverity;
+
+    assert_eq!(ApiFindingSeverity::ALL.len(), 2, "档位二值（`Off` 已退役）");
+    let words: Vec<&str> = ApiFindingSeverity::ALL
+        .iter()
+        .map(|severity| severity.as_str())
+        .collect();
+    assert_eq!(words, vec!["warn", "error"], "两值逐位且词面固定");
+    assert_eq!(
+        words
+            .iter()
+            .copied()
+            .collect::<std::collections::BTreeSet<&str>>()
+            .len(),
+        2,
+        "两值两两不等：{words:?}"
+    );
+    assert_eq!(
+        ApiFindingSeverity::default(),
+        ApiFindingSeverity::Warn,
+        "缺省 `warn`（读回缺字段的兜底与渲染无关）"
+    );
+
+    // 源码自证：`report.rs` 内 `off` 词（线格式与变体名两形态）零命中
+    let report = include_str!("../../drift/report.rs");
+    assert!(!report.contains("\"off\""), "线格式 `off` 零命中");
+    assert!(!report.contains("Off,"), "`Off` 变体零命中");
+    assert!(!report.contains("Off =>"), "`Off` 分支零命中");
+}
+
+/// 异常（零静默兜底）：`ArchiApiFindingKind` 是 `serde` 封闭枚举——词表外值反序列化
+/// `Err`，MUST NOT 兜底成最相近 kind 或 `warn`；`ApiFindingSeverity` 零 serde 派生面
+/// （纯进程内枚举），故「线格式未知词」在该类型上结构性地不可能被接受。
+#[test]
+#[allow(non_snake_case)]
+fn 判据词汇词表外值即Err且零静默兜底() {
+    use crate::drift::report::ArchiApiFindingKind;
+
+    // 正例：`schemaMissing` 已进场且可被线格式接受
+    let schema_missing: ArchiApiFindingKind =
+        serde_json::from_str("\"schemaMissing\"").expect("新值可反序列化");
+    assert_eq!(schema_missing, ArchiApiFindingKind::SchemaMissing);
+    assert_eq!(schema_missing.as_str(), "schemaMissing");
+
+    for word in [
+        "\"unknown\"",
+        "\"schemaMissing2\"",
+        "\"\"",
+        "\"ApiMissing\"",
+        "\"api_missing\"",
+    ] {
+        assert!(
+            serde_json::from_str::<ArchiApiFindingKind>(word).is_err(),
+            "词表外值 {word} 必须 Err（封闭枚举即判据，零兜底）"
+        );
+    }
+
+    // 源码自证：`ApiFindingSeverity` 的定义不带 serde 派生 ⇒ 线格式未知词无处落地
+    let report = include_str!("../../drift/report.rs");
+    let definition = report
+        .lines()
+        .position(|line| line.contains("pub enum ApiFindingSeverity {"))
+        .expect("档位枚举定义在案");
+    let preceding = report
+        .lines()
+        .skip(definition.saturating_sub(6))
+        .take(6)
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(
+        !preceding.contains("Deserialize"),
+        "`ApiFindingSeverity` MUST NOT 派发反序列化面（纯进程内档位）：{preceding}"
+    );
+    assert!(
+        report.contains("pub enum ArchiApiFindingKind {") && report.contains("Deserialize"),
+        "判据种类仍是 serde 封闭枚举（词表外值即 Err 的依据）"
+    );
+}
+
+/// 边界（零 diff 面）：`emit/` 三份规则文件内 `tier` / `severity` / `observations` 三词
+/// 零命中——渲染规则不读档位、不读观察桶，词汇面收口只发生在 `mod_test.rs` 的断言侧。
+#[test]
+fn 规则本体零档位与零观察桶() {
+    for (label, source) in [
+        ("mod.rs", include_str!("mod.rs")),
+        ("rust.rs", include_str!("rust.rs")),
+        ("ts.rs", include_str!("ts.rs")),
+    ] {
+        for word in ["tier", "severity", "observations"] {
+            assert!(
+                !source.contains(word),
+                "emit/{label} MUST NOT 含 `{word}`（渲染规则与判据档位 / 观察桶解耦）"
+            );
+        }
     }
 }

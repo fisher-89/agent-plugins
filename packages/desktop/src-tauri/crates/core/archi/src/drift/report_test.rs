@@ -1,6 +1,6 @@
-//! `drift::report` 的单元测试：三组封闭词汇（`status` 五值 / 漂移四条 / 观察
-//! 两条）+ 豁免来源 / 模式两值的 `ALL` 长度与线形、完整报告 JSON 往返、camelCase
-//! 字段面、`Option` 字段的 `null` 形态与空报告确定性。
+//! `drift::report` 的单元测试：两组封闭词汇（`status` 五值 / 漂移七值）+ 接口判据
+//! 十一值 + 豁免来源 / 判据档位二值的 `ALL` 长度与线形、档位派生（类别 × 元素事实）、
+//! 完整报告 JSON 往返、camelCase 字段面、`Option` 字段的 `null` 形态与空报告确定性。
 //!
 //! 零 mock：真实 `serde_json` 序列化 / 反序列化（线形即被测对象）；零 IO、零
 //! 判定（全内存构造）。
@@ -8,10 +8,11 @@
 use crate::dto::{ArchiDiagnostic, DiagnosticKind, GateTier};
 
 use super::report::{
-    ArchiApiFinding, ArchiApiFindingKind, ArchiCheckStatus, ArchiDriftEntry, ArchiDriftKind,
-    ArchiDriftMode, ArchiDriftModel, ArchiDriftObservation, ArchiDriftOccurrence, ArchiDriftReport,
-    ArchiDriftSuppressedEntry, ArchiExcludedFile, ArchiGateCount, ArchiMatchedElement,
-    ArchiObservationKind, ArchiScanReport, ArchiSuppressVia, ArchiUnresolvedFile, Report,
+    drift_severity, severity, ApiFindingSeverity, ArchiApiFinding, ArchiApiFindingKind,
+    ArchiCheckStatus, ArchiDriftEntry, ArchiDriftKind, ArchiDriftModel, ArchiDriftOccurrence,
+    ArchiDriftReport, ArchiDriftSuppressedEntry, ArchiExcludedFile, ArchiGateCount,
+    ArchiMatchedElement, ArchiScanReport, ArchiSuppressVia, ArchiUnresolvedFile, Report,
+    REPORT_VERSION,
 };
 
 // ---------------------------------------------------------------------------
@@ -54,8 +55,6 @@ fn diagnostic() -> ArchiDiagnostic {
 /// 扫描面事实（全字段填一条）。
 fn scan_report() -> ArchiScanReport {
     ArchiScanReport {
-        mode: ArchiDriftMode::Full,
-        changed_files: 1,
         scanned_files: 2,
         excluded: vec![ArchiExcludedFile {
             file: "src/a/x.test.ts".to_owned(),
@@ -74,15 +73,13 @@ fn scan_report() -> ArchiScanReport {
     }
 }
 
-/// 十四字段全填充的报告。
+/// 全字段填充的报告。
 fn full_report() -> ArchiDriftReport {
     ArchiDriftReport {
-        version: 3,
+        version: REPORT_VERSION,
         timestamp: "2026-10-20T08:31:12Z".to_owned(),
-        mode: ArchiDriftMode::Incremental,
         root: "/tmp/workspace".to_owned(),
         change: Some("archi-check-and-gate".to_owned()),
-        base: Some("HEAD".to_owned()),
         model_hash: "sha256:00ff".to_owned(),
         model: ArchiDriftModel {
             elements: 2,
@@ -120,12 +117,6 @@ fn full_report() -> ArchiDriftReport {
             file: None,
             line: None,
         }],
-        observations: vec![ArchiDriftObservation {
-            kind: ArchiObservationKind::UnfulfilledDeclaration,
-            from: "App.A".to_owned(),
-            to: "App.B".to_owned(),
-            message: "本次扫描面内未见 App.A → App.B 的 import".to_owned(),
-        }],
         api_findings: Vec::new(),
         status: ArchiCheckStatus::Errors,
     }
@@ -134,12 +125,10 @@ fn full_report() -> ArchiDriftReport {
 /// 全空数组 + `clean` 的报告。
 fn empty_report() -> ArchiDriftReport {
     ArchiDriftReport {
-        version: 3,
+        version: REPORT_VERSION,
         timestamp: "2026-10-20T08:31:12Z".to_owned(),
-        mode: ArchiDriftMode::Full,
         root: "/tmp/workspace".to_owned(),
         change: None,
-        base: None,
         model_hash: "sha256:e3b0".to_owned(),
         model: ArchiDriftModel {
             elements: 0,
@@ -149,8 +138,6 @@ fn empty_report() -> ArchiDriftReport {
             warnings: Vec::new(),
         },
         scan: ArchiScanReport {
-            mode: ArchiDriftMode::Full,
-            changed_files: 0,
             scanned_files: 0,
             excluded: Vec::new(),
             unmatched_files: Vec::new(),
@@ -160,7 +147,6 @@ fn empty_report() -> ArchiDriftReport {
         errors: Vec::new(),
         warnings: Vec::new(),
         suppressed: Vec::new(),
-        observations: Vec::new(),
         api_findings: Vec::new(),
         status: ArchiCheckStatus::Clean,
     }
@@ -194,64 +180,28 @@ fn 状态词汇五值封闭() {
     assert_eq!(distinct.len(), 5, "五值线词互不相同");
 }
 
-/// 正向：`ArchiDriftMode` 二值 `ALL` 与线形往返。
+/// 正向：`ArchiDriftKind` 七值 `ALL` 与 camelCase 线形往返（新值置末：`undeclaredApi`
+/// 之后接观察桶退役并入的两值）。
 #[test]
-fn 模式词汇二值() {
-    assert_eq!(ArchiDriftMode::ALL.len(), 2, "二值清单");
-    for (mode, word) in [
-        (ArchiDriftMode::Full, "full"),
-        (ArchiDriftMode::Incremental, "incremental"),
-    ] {
-        assert_eq!(mode.as_str(), word, "as_str 词面");
-        let json = serde_json::to_string(&mode).expect("序列化失败");
-        assert_eq!(json, format!("\"{word}\""), "小写线形");
-        assert_eq!(
-            serde_json::from_str::<ArchiDriftMode>(&json).expect("反序列化失败"),
-            mode,
-            "往返恒等"
-        );
-    }
-}
-
-/// 正向：`ArchiDriftKind` 五值 `ALL` 与 camelCase 线形往返（新值置末）。
-#[test]
-fn 漂移词汇五值() {
-    assert_eq!(ArchiDriftKind::ALL.len(), 5, "五值清单");
+fn 漂移词汇七值() {
+    assert_eq!(ArchiDriftKind::ALL.len(), 7, "七值清单");
     for (kind, word) in [
         (ArchiDriftKind::UndeclaredDependency, "undeclaredDependency"),
         (ArchiDriftKind::PathNotFound, "pathNotFound"),
         (ArchiDriftKind::AmbiguousOwner, "ambiguousOwner"),
         (ArchiDriftKind::NoPath, "noPath"),
         (ArchiDriftKind::UndeclaredApi, "undeclaredApi"),
+        (
+            ArchiDriftKind::UnfulfilledDeclaration,
+            "unfulfilledDeclaration",
+        ),
+        (ArchiDriftKind::UnusedDeclaration, "unusedDeclaration"),
     ] {
         assert_eq!(kind.as_str(), word, "as_str 词面");
         let json = serde_json::to_string(&kind).expect("序列化失败");
         assert_eq!(json, format!("\"{word}\""), "camelCase 线形");
         assert_eq!(
             serde_json::from_str::<ArchiDriftKind>(&json).expect("反序列化失败"),
-            kind,
-            "往返恒等"
-        );
-    }
-}
-
-/// 正向：`ArchiObservationKind` 二值（`unusedDeclaration` 本期不产出但词汇位
-/// 保留，D1）。
-#[test]
-fn 观察词汇二值() {
-    assert_eq!(ArchiObservationKind::ALL.len(), 2, "二值清单");
-    for (kind, word) in [
-        (
-            ArchiObservationKind::UnfulfilledDeclaration,
-            "unfulfilledDeclaration",
-        ),
-        (ArchiObservationKind::UnusedDeclaration, "unusedDeclaration"),
-    ] {
-        assert_eq!(kind.as_str(), word, "as_str 词面");
-        let json = serde_json::to_string(&kind).expect("序列化失败");
-        assert_eq!(json, format!("\"{word}\""), "camelCase 线形");
-        assert_eq!(
-            serde_json::from_str::<ArchiObservationKind>(&json).expect("反序列化失败"),
             kind,
             "往返恒等"
         );
@@ -322,16 +272,14 @@ fn 完整报告往返() {
     assert_eq!(back.scan, report.scan, "扫描段逐字段相等");
 }
 
-/// 边界：字段线形为 camelCase——含 `modelHash` / `scannedFiles` / `changedFiles` /
-/// `structuralErrors` / `byGate` / `typeOnly` / `unmatchedFiles`，不含 snake_case
-/// 形态。
+/// 边界：字段线形为 camelCase——含 `modelHash` / `scannedFiles` / `structuralErrors` /
+/// `byGate` / `typeOnly` / `unmatchedFiles`，不含 snake_case 形态。
 #[test]
 fn 字段线形camel_case() {
     let text = serde_json::to_string(&full_report()).expect("序列化失败");
     for needle in [
         "modelHash",
         "scannedFiles",
-        "changedFiles",
         "structuralErrors",
         "byGate",
         "typeOnly",
@@ -366,10 +314,8 @@ fn option字段null往返() {
     let report = empty_report();
     let text = serde_json::to_string(&report).expect("序列化失败");
     assert!(text.contains("\"change\":null"), "无 change 上下文为 null");
-    assert!(text.contains("\"base\":null"), "全量模式 base 为 null");
     let back: ArchiDriftReport = serde_json::from_str(&text).expect("反序列化失败");
     assert_eq!(back.change, None, "null 往返为 None");
-    assert_eq!(back.base, None, "null 往返为 None");
 
     let entry = ArchiDriftEntry {
         kind: ArchiDriftKind::NoPath,
@@ -563,8 +509,6 @@ fn 模型面字段面往返() {
 // 契约判据词汇与 `apiFindings` 槽位（`module-api-contract-format` / AC-8）
 // ===========================================================================
 
-use super::report::ApiFindingSeverity;
-
 /// 全字段填充的契约判据条目（`occurrences` 两条）。
 fn api_finding() -> ArchiApiFinding {
     ArchiApiFinding {
@@ -591,13 +535,15 @@ fn api_finding() -> ArchiApiFinding {
                 type_only: false,
             },
         ],
+        tier: ApiFindingSeverity::Warn,
     }
 }
 
-/// 正向（AC-8）：十值 `ALL` 长度 10、`as_str` 逐值 camelCase、无重复。
+/// 正向（AC-5 / AC-6）：十一值 `ALL` 长度 11、`as_str` 逐值 camelCase、无重复；末位为
+/// 本变更新增的 `schemaMissing`（前十字逐字与序不变）。
 #[test]
-fn 契约判据词汇十值封闭() {
-    assert_eq!(ArchiApiFindingKind::ALL.len(), 10, "十值清单");
+fn 契约判据词汇十一值封闭() {
+    assert_eq!(ArchiApiFindingKind::ALL.len(), 11, "十一值清单");
     let expected = [
         (ArchiApiFindingKind::ApiEntryMissing, "apiEntryMissing"),
         (ArchiApiFindingKind::ApiMissing, "apiMissing"),
@@ -618,8 +564,9 @@ fn 契约判据词汇十值封闭() {
             "apiConstructorDeclared",
         ),
         (ArchiApiFindingKind::DocMissing, "docMissing"),
+        (ArchiApiFindingKind::SchemaMissing, "schemaMissing"),
     ];
-    assert_eq!(expected.len(), 10, "表驱动十值");
+    assert_eq!(expected.len(), 11, "表驱动十一值");
     for (kind, word) in expected {
         assert_eq!(kind.as_str(), word, "{kind:?} 的线词");
         assert_eq!(
@@ -638,7 +585,7 @@ fn 契约判据词汇十值封闭() {
     let all_words = words.clone();
     words.sort_unstable();
     words.dedup();
-    assert_eq!(words.len(), 10, "ALL 无重复值");
+    assert_eq!(words.len(), 11, "ALL 无重复值");
     assert_eq!(
         all_words,
         expected
@@ -647,49 +594,94 @@ fn 契约判据词汇十值封闭() {
             .collect::<Vec<&str>>(),
         "ALL 顺序与 spec 表一致"
     );
+    assert_eq!(
+        ArchiApiFindingKind::ALL[10],
+        ArchiApiFindingKind::SchemaMissing,
+        "新值末位追加（前十字位置不变）"
+    );
+    assert_eq!(
+        ArchiApiFindingKind::SchemaMissing.as_str(),
+        "schemaMissing",
+        "新值线词"
+    );
 }
 
-/// 正向（AC-8）：`severity()` 三档分布 `Off 1 + Error 2 + Warn 7`；
-/// `ApiFindingSeverity` 三值 `ALL` 与线词；与 `GateTier` 类型分立（各自 `match` 穷尽）。
+/// 正向：档位派生 `severity(kind, has_code)`——P1 五项恒 `error`、P2 恒 `warn`、
+/// P3 两项随元素事实两档、P4 两项恒 `warn`、`apiEntryMissing`（判不了）恒 `warn`；
+/// `ApiFindingSeverity` 二值 `ALL` 与线词；与 `GateTier` 类型分立（各自 `match` 穷尽）。
 #[test]
-fn 契约判据档位三档分布() {
-    let warn: Vec<ArchiApiFindingKind> = ArchiApiFindingKind::ALL
+fn 契约判据档位由类别与元素事实派生() {
+    let with_code = |kind: ArchiApiFindingKind| severity(kind, true);
+    let without_code = |kind: ArchiApiFindingKind| severity(kind, false);
+
+    let error_all: Vec<ArchiApiFindingKind> = ArchiApiFindingKind::ALL
         .iter()
         .copied()
-        .filter(|kind| kind.severity() == ApiFindingSeverity::Warn)
+        .filter(|kind| with_code(*kind) == ApiFindingSeverity::Error)
         .collect();
-    let off: Vec<ArchiApiFindingKind> = ArchiApiFindingKind::ALL
-        .iter()
-        .copied()
-        .filter(|kind| kind.severity() == ApiFindingSeverity::Off)
-        .collect();
-    let error: Vec<ArchiApiFindingKind> = ArchiApiFindingKind::ALL
-        .iter()
-        .copied()
-        .filter(|kind| kind.severity() == ApiFindingSeverity::Error)
-        .collect();
-    assert_eq!(warn.len(), 7, "七条 warn 档：{warn:?}");
-    assert_eq!(off.len(), 1, "唯一完备性判据 off：{off:?}");
     assert_eq!(
-        off,
-        vec![ArchiApiFindingKind::ApiUndeclared],
-        "off 档恒为 apiUndeclared"
-    );
-    assert_eq!(
-        error,
+        error_all,
         vec![
             ArchiApiFindingKind::ApiMissing,
-            ArchiApiFindingKind::ApiSignatureMismatch
+            ArchiApiFindingKind::ApiSignatureMismatch,
+            ArchiApiFindingKind::ApiUnexpected,
+            ArchiApiFindingKind::ApiShadowing,
+            ArchiApiFindingKind::ApiRefMissing,
+            ArchiApiFindingKind::ApiNestedCrossCrate,
+            ArchiApiFindingKind::ApiConstructorDeclared,
         ],
-        "error 档恰 apiMissing / apiSignatureMismatch：{error:?}"
-    );
-    assert!(
-        !warn.contains(&ArchiApiFindingKind::ApiUndeclared),
-        "warn 档不含完备性判据"
+        "元素有代码时 error 档 = P3 两项 + P1 五项（按 ALL 序；P4 与判不了的档位不在此列）"
     );
 
-    assert_eq!(ApiFindingSeverity::ALL.len(), 3, "档位三值");
-    assert_eq!(ApiFindingSeverity::Off.as_str(), "off");
+    // P1 五项恒 error（与元素事实无关）
+    for kind in [
+        ArchiApiFindingKind::ApiShadowing,
+        ArchiApiFindingKind::ApiRefMissing,
+        ArchiApiFindingKind::ApiNestedCrossCrate,
+        ArchiApiFindingKind::ApiConstructorDeclared,
+        ArchiApiFindingKind::ApiUnexpected,
+    ] {
+        assert_eq!(with_code(kind), ApiFindingSeverity::Error, "{kind:?} 恒拦");
+        assert_eq!(
+            without_code(kind),
+            ApiFindingSeverity::Error,
+            "{kind:?} 与元素事实无关"
+        );
+    }
+
+    // P2 / P4 / 判不了恒 warn（两档事实同值）
+    for kind in [
+        ArchiApiFindingKind::ApiUndeclared,
+        ArchiApiFindingKind::DocMissing,
+        ArchiApiFindingKind::SchemaMissing,
+        ArchiApiFindingKind::ApiEntryMissing,
+    ] {
+        assert_eq!(with_code(kind), ApiFindingSeverity::Warn, "{kind:?} 恒提示");
+        assert_eq!(
+            without_code(kind),
+            ApiFindingSeverity::Warn,
+            "{kind:?} 恒提示"
+        );
+    }
+
+    // P3 两档：有代码 ⇒ error、无代码 ⇒ warn
+    for kind in [
+        ArchiApiFindingKind::ApiMissing,
+        ArchiApiFindingKind::ApiSignatureMismatch,
+    ] {
+        assert_eq!(
+            with_code(kind),
+            ApiFindingSeverity::Error,
+            "{kind:?} 有代码即拦"
+        );
+        assert_eq!(
+            without_code(kind),
+            ApiFindingSeverity::Warn,
+            "{kind:?} 无代码即未激活"
+        );
+    }
+
+    assert_eq!(ApiFindingSeverity::ALL.len(), 2, "档位二值（off 已退役）");
     assert_eq!(ApiFindingSeverity::Warn.as_str(), "warn");
     assert_eq!(ApiFindingSeverity::Error.as_str(), "error");
 
@@ -699,12 +691,213 @@ fn 契约判据档位三档分布() {
         GateTier::Warn => "warn",
         GateTier::Strict => "strict",
     };
-    let from_severity = match ApiFindingSeverity::Off {
-        ApiFindingSeverity::Off => "off",
+    let from_severity = match ApiFindingSeverity::Warn {
         ApiFindingSeverity::Warn => "warn",
         ApiFindingSeverity::Error => "error",
     };
-    assert_eq!(from_gate, from_severity, "词面相同（`off`）但类型分立");
+    assert_ne!(from_gate, from_severity, "两词表不重合（类型分立）");
+}
+
+/// 正向（AC-1）：漂移判据的 P2 三值——`undeclaredDependency` / `undeclaredApi` /
+/// `ambiguousOwner` × 两元素事实 ⇒ 恒 `warn`（「有实现无声明」不拦门禁，元素事实零影响）。
+#[test]
+fn 漂移判据档位p2三值恒提示() {
+    for kind in [
+        ArchiDriftKind::UndeclaredDependency,
+        ArchiDriftKind::UndeclaredApi,
+        ArchiDriftKind::AmbiguousOwner,
+    ] {
+        assert_eq!(
+            drift_severity(kind, true),
+            ApiFindingSeverity::Warn,
+            "{kind:?} 元素有代码仍为提示档"
+        );
+        assert_eq!(
+            drift_severity(kind, false),
+            ApiFindingSeverity::Warn,
+            "{kind:?} 元素无代码亦为提示档（两档事实同值）"
+        );
+        assert_eq!(
+            drift_severity(kind, true).as_str(),
+            "warn",
+            "{kind:?} 有代码线词"
+        );
+        assert_eq!(
+            drift_severity(kind, false).as_str(),
+            "warn",
+            "{kind:?} 无代码线词"
+        );
+    }
+}
+
+/// 边界（AC-1 / AC-4）：P3 两值随元素事实两档——`unfulfilledDeclaration` /
+/// `unusedDeclaration`：`true ⇒ error`、`false ⇒ warn`；两值同档（同一 `Principle`），
+/// 且与契约侧 `apiMissing` / `apiSignatureMismatch` 共一张 `tier` 规则（不各写一份）。
+#[test]
+fn 漂移判据档位p3两值随元素事实() {
+    for kind in [
+        ArchiDriftKind::UnfulfilledDeclaration,
+        ArchiDriftKind::UnusedDeclaration,
+    ] {
+        assert_eq!(
+            drift_severity(kind, true),
+            ApiFindingSeverity::Error,
+            "{kind:?} 元素有代码即拦门禁"
+        );
+        assert_eq!(
+            drift_severity(kind, false),
+            ApiFindingSeverity::Warn,
+            "{kind:?} 元素无代码降为「未激活」提示档"
+        );
+        assert_eq!(
+            drift_severity(kind, true).as_str(),
+            "error",
+            "{kind:?} 有代码线词"
+        );
+        assert_eq!(
+            drift_severity(kind, false).as_str(),
+            "warn",
+            "{kind:?} 无代码线词"
+        );
+    }
+
+    assert_eq!(
+        drift_severity(ArchiDriftKind::UnfulfilledDeclaration, true),
+        severity(ArchiApiFindingKind::ApiMissing, true),
+        "漂移侧与契约侧的 P3「有代码」同档（同一张 tier 规则）"
+    );
+    assert_eq!(
+        drift_severity(ArchiDriftKind::UnusedDeclaration, false),
+        severity(ArchiApiFindingKind::ApiSignatureMismatch, false),
+        "两族的「未激活」同档"
+    );
+    assert_eq!(
+        drift_severity(ArchiDriftKind::UnfulfilledDeclaration, true),
+        drift_severity(ArchiDriftKind::UnusedDeclaration, true),
+        "P3 两值同档（同一 `Principle`，不因子类分叉）"
+    );
+}
+
+/// 边界（AC-1）：P4 `pathNotFound` 与「判不了」`noPath` × 两元素事实 ⇒ 恒 `warn`
+/// （声明不完整不是「声明有实现无」，有代码也不升 `error`）。
+#[test]
+fn 漂移判据档位p4与判不了恒提示() {
+    for kind in [ArchiDriftKind::PathNotFound, ArchiDriftKind::NoPath] {
+        assert_eq!(
+            drift_severity(kind, true),
+            ApiFindingSeverity::Warn,
+            "{kind:?} 元素有代码仍为提示档"
+        );
+        assert_eq!(
+            drift_severity(kind, false),
+            ApiFindingSeverity::Warn,
+            "{kind:?} 元素无代码亦为提示档"
+        );
+    }
+    assert_eq!(
+        drift_severity(ArchiDriftKind::PathNotFound, true).as_str(),
+        "warn",
+        "`pathNotFound` 落 P4（资产缺失提示档）"
+    );
+    assert_ne!(
+        drift_severity(ArchiDriftKind::NoPath, true),
+        ApiFindingSeverity::Error,
+        "「判不了」档 MUST NOT 因元素有代码升为 error"
+    );
+}
+
+/// 异常（AC-1）：七值全覆盖对拍（新增值必须显式决定档位——`drift_severity` 的 `match`
+/// 无 `_` 兜底臂，少一臂即编译红）+ 档位单点源码锚（`tier()` 定义恰一处、两张薄壳各
+/// 调用一次、两面零 `gate` 读取）。
+#[test]
+fn 漂移判据档位全覆盖与单点() {
+    let expected = [
+        (
+            ArchiDriftKind::UndeclaredDependency,
+            ApiFindingSeverity::Warn,
+            ApiFindingSeverity::Warn,
+        ),
+        (
+            ArchiDriftKind::PathNotFound,
+            ApiFindingSeverity::Warn,
+            ApiFindingSeverity::Warn,
+        ),
+        (
+            ArchiDriftKind::AmbiguousOwner,
+            ApiFindingSeverity::Warn,
+            ApiFindingSeverity::Warn,
+        ),
+        (
+            ArchiDriftKind::NoPath,
+            ApiFindingSeverity::Warn,
+            ApiFindingSeverity::Warn,
+        ),
+        (
+            ArchiDriftKind::UndeclaredApi,
+            ApiFindingSeverity::Warn,
+            ApiFindingSeverity::Warn,
+        ),
+        (
+            ArchiDriftKind::UnfulfilledDeclaration,
+            ApiFindingSeverity::Error,
+            ApiFindingSeverity::Warn,
+        ),
+        (
+            ArchiDriftKind::UnusedDeclaration,
+            ApiFindingSeverity::Error,
+            ApiFindingSeverity::Warn,
+        ),
+    ];
+    assert_eq!(
+        expected.len(),
+        ArchiDriftKind::ALL.len(),
+        "七值逐条在案（长度即红灯）"
+    );
+    for (kind, with_code, without_code) in expected {
+        assert_eq!(drift_severity(kind, true), with_code, "{kind:?} 有代码档位");
+        assert_eq!(
+            drift_severity(kind, false),
+            without_code,
+            "{kind:?} 无代码档位"
+        );
+    }
+    let mut error_count = 0_usize;
+    for (_, with_code, _) in expected {
+        if with_code == ApiFindingSeverity::Error {
+            error_count += 1;
+        }
+    }
+    assert_eq!(error_count, 2, "有代码时 error 档恰两支（P3 两值）");
+
+    let source = include_str!("report.rs");
+    assert_eq!(
+        source
+            .matches("fn tier(principle: Principle, element_has_code: bool)")
+            .count(),
+        1,
+        "档位规则 `tier()` 恰一处定义（两面共用单点）"
+    );
+    assert_eq!(
+        source.matches("tier(principle, element_has_code)").count(),
+        2,
+        "两张薄壳各调用一次 `tier()`（`severity` / `drift_severity`）"
+    );
+    for (start_marker, end_marker) in [
+        ("pub fn severity(", "pub fn drift_severity("),
+        ("pub fn drift_severity(", "/// 接口判据种类"),
+    ] {
+        let start = source
+            .find(start_marker)
+            .unwrap_or_else(|| panic!("{start_marker} 在案"));
+        let body = &source[start..];
+        let body = &body[..body
+            .find(end_marker)
+            .unwrap_or_else(|| panic!("{end_marker} 在案"))];
+        assert!(
+            !body.to_lowercase().contains("gate"),
+            "{start_marker} 体零 `gate` 读取（档位不读元素档）"
+        );
+    }
 }
 
 /// 异常（Enum N+1）：词汇外十形态 → 反序列化全 `Err`（封闭词汇严格，零宽松归一）。
@@ -752,6 +945,65 @@ fn 契约判据条目六字段往返() {
     assert_eq!(back.occurrences[1].line, 32, "occurrences 的 line 保留");
 }
 
+/// 边界（AC-1 / Q-3 的落盘语义）：`tier` 是进程内派生态——序列化键集恰六键、零
+/// `tier` 键；缺 `tier` 的 JSON 反序列化回落缺省 `warn`（MUST NOT 从落盘报告重算
+/// 结论）；派生面 `#[serde(skip)]` 属性行恰一处（同时管住线面与 specta 类型图；
+/// 按属性行计数，文档注释里以反引号引用的同字面量不计入）。
+#[test]
+fn 契约判据档位不落线() {
+    // 档位设为 `error` 再序列化：线面若漏出 `tier`，反序列化就会读回 `error` 而不是缺省值
+    let finding = ArchiApiFinding {
+        tier: ApiFindingSeverity::Error,
+        ..api_finding()
+    };
+    let value = serde_json::to_value(&finding).expect("序列化失败");
+    let object = value.as_object().expect("对象");
+    let mut keys: Vec<&str> = object.keys().map(String::as_str).collect();
+    keys.sort_unstable();
+    assert_eq!(
+        keys,
+        [
+            "category",
+            "element",
+            "kind",
+            "message",
+            "occurrences",
+            "target"
+        ],
+        "键集恰六键（`tier` 不在其中）：{value}"
+    );
+    assert!(
+        !object.contains_key("tier"),
+        "零 `tier` 键（进程内派生态不进线面）：{value}"
+    );
+
+    let back: ArchiApiFinding = serde_json::from_value(value).expect("反序列化失败");
+    assert_eq!(
+        back.tier,
+        ApiFindingSeverity::Warn,
+        "缺 `tier` 的落盘条目反序列化后回落缺省 `warn`"
+    );
+    assert_eq!(
+        ApiFindingSeverity::default(),
+        ApiFindingSeverity::Warn,
+        "缺省档位是 `warn`（回落值不得是 `error`）"
+    );
+
+    let source = include_str!("report.rs");
+    let skip_attr_lines = source
+        .lines()
+        .filter(|line| line.trim_start().starts_with("#[serde(skip)]"))
+        .count();
+    assert_eq!(
+        skip_attr_lines, 1,
+        "派生面 `#[serde(skip)]` 属性行恰一处（`///` 注释里的同字面量不计）"
+    );
+    assert!(
+        source.contains("#[serde(skip)]\n    pub tier: ApiFindingSeverity,"),
+        "`skip` 落在 `tier` 字段上（唯一进程内字段）"
+    );
+}
+
 /// 边界（AC-8）：`element` / `target` 为 `None` → 文本含 `null` 且往返回 `None`；
 /// `occurrences = []` → 文本含 `[]`（不是省略字段）；`category` 为开放值集（六值 +
 /// 域外字符串均可往返）。
@@ -764,6 +1016,7 @@ fn 契约判据条目空字段与开放分类() {
         target: None,
         message: "元素无入口".to_owned(),
         occurrences: Vec::new(),
+        tier: ApiFindingSeverity::Warn,
     };
     let text = serde_json::to_string(&bare).expect("序列化失败");
     assert!(
@@ -799,8 +1052,9 @@ fn 契约判据条目空字段与开放分类() {
     }
 }
 
-/// 边界（AC-8）：`api_findings = []` → 文本含 `"apiFindings":[]`；既有字段面零变化
-/// （16 键 = 既有 15 + `apiFindings`）；`status` 恒为末字段、`apiFindings` 紧邻其前。
+/// 边界（AC-6 / AC-8）：`api_findings = []` → 文本含 `"apiFindings":[]`；字段面为收缩后的
+/// 12 键（`mode` / `base` / `observations` 三键离场）；`status` 恒为末字段、`apiFindings`
+/// 紧邻其前。
 #[test]
 fn 报告api_findings槽位与字段面() {
     let bare = empty_report();
@@ -816,7 +1070,11 @@ fn 报告api_findings槽位与字段面() {
         .keys()
         .cloned()
         .collect();
-    assert_eq!(keys.len(), 15, "既有 14 字段 + apiFindings");
+    assert_eq!(
+        keys.len(),
+        12,
+        "顶层键集 12 键（三键离场：`mode` / `base` / `observations`）"
+    );
     let api_position = keys
         .iter()
         .position(|key| key == "apiFindings")
@@ -838,17 +1096,14 @@ fn 报告api_findings槽位与字段面() {
     for key in [
         "version",
         "timestamp",
-        "mode",
         "root",
         "change",
-        "base",
         "modelHash",
         "model",
         "scan",
         "errors",
         "warnings",
         "suppressed",
-        "observations",
         "apiFindings",
         "status",
     ] {
@@ -989,9 +1244,9 @@ fn 契约判据规模与特殊字符() {
     assert_eq!(first, second, "两次 pretty 序列化字节相等");
 }
 
-/// 边界（AC-8 源码自证）：`api_findings` 在结构体内**末位追加**（`observations` 与
-/// `status` 之间）、无 `#[serde(default)]`（旧报告不补默认值）、`category` 是开放值集
-/// 字符串（无 `ALL`）、档位唯一来源是本文件的 `severity()`。
+/// 边界（源码自证）：`api_findings` 在结构体内位于 `suppressed` 与 `status` 之间、无 `#[serde(default)]`（旧报告不补默认值）、`category` 是开放值集
+/// 字符串（无 `ALL`）、档位唯一来源是本文件的 `tier()`（`severity` / `drift_severity` 为
+/// 两张薄壳）。
 #[test]
 fn 报告结构源码自证槽位形态() {
     let source = include_str!("report.rs");
@@ -1001,20 +1256,22 @@ fn 报告结构源码自证槽位形态() {
     let body = &source[struct_start..];
     let body = &body[..body.find("\n}").expect("结构体收口")];
 
-    let observations = body.find("pub observations:").expect("observations 字段");
+    let suppressed = body
+        .find("pub suppressed:")
+        .expect("suppressed 字段（api_findings 之前）");
     let slot = body.find("pub api_findings:").expect("api_findings 字段");
     let status = body.find("pub status:").expect("status 字段");
     assert!(
-        observations < slot && slot < status,
-        "api_findings 位于 observations 与 status 之间（末位追加、status 收口）"
+        suppressed < slot && slot < status,
+        "api_findings 位于 suppressed 与 status 之间（status 收口）"
     );
     let field_count = body
         .lines()
         .filter(|line| line.trim_start().starts_with("pub ") && line.trim_end().ends_with(','))
         .count();
     assert_eq!(
-        field_count, 15,
-        "报告字段面 = 既有 14 + api_findings（零插入、零改名字段）"
+        field_count, 12,
+        "报告字段面 = 12 键（`mode` / `base` / `observations` 离场后：version / timestamp /          root / change / modelHash / model / scan / errors / warnings / suppressed /          apiFindings / status）"
     );
 
     let slot_block = &body[slot..status];
@@ -1033,8 +1290,8 @@ fn 报告结构源码自证槽位形态() {
     );
 
     assert!(
-        source.contains("ArchiApiFindingKind::ApiUndeclared => ApiFindingSeverity::Off"),
-        "判据级档位唯一来源在 report.rs 的 severity()"
+        source.contains("fn tier(principle: Principle, element_has_code: bool)"),
+        "档位唯一来源是 report.rs 的私有 tier()（两面各一张类别映射）"
     );
     assert!(
         !source.contains("GateTier::Strict => ApiFindingSeverity"),
@@ -1055,6 +1312,7 @@ fn 报告非空api_findings往返() {
             target: None,
             message: "元素无实现入口".to_owned(),
             occurrences: Vec::new(),
+            tier: ApiFindingSeverity::Warn,
         },
         ArchiApiFinding {
             kind: ArchiApiFindingKind::ApiRefMissing,
@@ -1063,6 +1321,7 @@ fn 报告非空api_findings往返() {
             target: Some("App.Backend.Infra.ArchiRuntime".to_owned()),
             message: "透传键集不一致".to_owned(),
             occurrences: Vec::new(),
+            tier: ApiFindingSeverity::Warn,
         },
         ArchiApiFinding {
             kind: ArchiApiFindingKind::ApiConstructorDeclared,
@@ -1076,6 +1335,7 @@ fn 报告非空api_findings往返() {
                 specifier: Some("new".to_owned()),
                 type_only: false,
             }],
+            tier: ApiFindingSeverity::Warn,
         },
     ];
     let report = ArchiDriftReport {
@@ -1116,104 +1376,103 @@ fn 报告非空api_findings往返() {
     }
 }
 
-/// 边界（AC-8 金样对拍）：以既有金样 `tests/corpus/drift/expected/empty-model.full.json`
-/// 为基线（`include_str!` 编译期内嵌）——新增字段之外的所有键名集合与值逐字相等，
-/// 字段顺序上 `apiFindings` 追加在既有 14 字段之后、`status` 收口于末位。
+/// 边界：报告顶层字段序（`version` 起、`status` 收口）与嵌套键面——同形态报告序列化后
+/// 逐键对读结构体声明序（`mode` / `base` / `observations` 三键已在 `version = 4` 净删除，
+/// MUST NOT 复活）。
 #[test]
-fn 既有金样字段面基线与末位追加() {
-    const GOLDEN: &str = include_str!("../../tests/corpus/drift/expected/empty-model.full.json");
-    let golden: serde_json::Value = serde_json::from_str(GOLDEN).expect("金样应为合法 JSON");
-    let keys: Vec<&str> = golden
+fn 报告顶层字段序与嵌套键面() {
+    let value = serde_json::to_value(empty_report()).expect("序列化失败");
+    let keys: Vec<&str> = value
         .as_object()
-        .expect("金样为对象")
+        .expect("对象")
         .keys()
         .map(String::as_str)
         .collect();
 
-    // 既有 14 字段逐字在案（键名与顺序零变化）
-    let existing = [
+    let expected = [
         "version",
         "timestamp",
-        "mode",
         "root",
         "change",
-        "base",
         "modelHash",
         "model",
         "scan",
         "errors",
         "warnings",
         "suppressed",
-        "observations",
+        "apiFindings",
+        "status",
     ];
-    for (index, key) in existing.iter().enumerate() {
-        assert_eq!(keys[index], *key, "既有字段第 {index} 位逐字不变");
+    for (index, key) in expected.iter().enumerate() {
+        assert_eq!(keys[index], *key, "顶层字段第 {index} 位逐字不变");
     }
-    assert_eq!(keys.len(), 15, "既有 13 + apiFindings + status");
-    let slot = keys
-        .iter()
-        .position(|key| *key == "apiFindings")
-        .expect("金样含 apiFindings（旧金样未重写即红）");
-    assert_eq!(slot, 13, "apiFindings 追加在既有字段之后");
-    assert_eq!(keys[14], "status", "status 收口于末位");
+    assert_eq!(keys.len(), expected.len(), "顶层恰十二键");
     assert_eq!(
-        golden["version"],
-        serde_json::json!(3),
-        "金样版本随 REPORT_VERSION = 3"
+        keys[keys.len() - 1],
+        "status",
+        "status 收口于末位（结论面单点）"
     );
     assert_eq!(
-        golden["apiFindings"],
+        value["version"],
+        serde_json::json!(REPORT_VERSION),
+        "线面版本随 REPORT_VERSION"
+    );
+    assert_eq!(
+        value["apiFindings"],
         serde_json::json!([]),
-        "这些语料无契约面 ⇒ 空数组（不是省略字段）"
+        "无契约面 ⇒ 空数组（不是省略字段）"
     );
-
-    // 既有字段的**键名集合**与同形态报告逐字相等（字段面零变化：嵌套对象不因新增槽位
-    // 增删任何键；值面由该语料自身的判定事实决定，不在此重算）
-    let value = serde_json::to_value(empty_report()).expect("序列化失败");
-    for key in ["model", "scan"] {
-        let mut golden_keys: Vec<&str> = golden[key]
-            .as_object()
-            .expect("嵌套对象")
-            .keys()
-            .map(String::as_str)
-            .collect();
-        let mut report_keys: Vec<&str> = value[key]
-            .as_object()
-            .expect("嵌套对象")
-            .keys()
-            .map(String::as_str)
-            .collect();
-        golden_keys.sort_unstable();
-        report_keys.sort_unstable();
-        assert_eq!(
-            golden_keys, report_keys,
-            "嵌套字段面 {key} 的键名集合零变化"
+    for gone in ["mode", "base", "observations"] {
+        assert!(
+            !value.as_object().expect("对象").contains_key(gone),
+            "退役键 MUST NOT 复活：{gone}"
         );
     }
 
-    // 四槽位在本语料为空数组（既有语义零变化，不因新增槽位被改写）
-    for key in ["errors", "warnings", "suppressed", "observations"] {
-        assert_eq!(golden[key], serde_json::json!([]), "{key} 在本语料为空数组");
+    // 嵌套字段面：扫描段逐键在案（`mode` / `changedFiles` 已净删除）
+    let scan_keys: Vec<&str> = value["scan"]
+        .as_object()
+        .expect("扫描段对象")
+        .keys()
+        .map(String::as_str)
+        .collect();
+    assert_eq!(
+        scan_keys,
+        vec![
+            "scannedFiles",
+            "excluded",
+            "unmatchedFiles",
+            "matched",
+            "unresolved"
+        ],
+        "扫描段五键"
+    );
+    for key in ["errors", "warnings", "suppressed"] {
+        assert_eq!(value[key], serde_json::json!([]), "{key} 为空数组");
     }
 }
 
 // ---------------------------------------------------------------------------
-// 本变更：版本 3 的线形与 `status` 五值（回归登记 + 新增口径）
+// 本变更：`version = 4` 的线形与 `status` 五值（回归登记 + 新增口径）
 // ---------------------------------------------------------------------------
 
-/// 正向（AC-7 / D8）：`version = 3` 的报告往返后仍 3，且为 `number` 类型（非字符串）；
-/// `api_findings` 槽位形状不变（空数组恰 `[]`、非空逐项六字段 camelCase）。
+/// 正向：`version = 4` 的报告往返后仍 4，且为 `number` 类型（非字符串）；`api_findings`
+/// 槽位形状不变（空数组恰 `[]`、非空逐项六字段 camelCase）。
 #[test]
-fn 版本3线形与api_findings槽位() {
+fn 版本4线形与api_findings槽位() {
     let report = empty_report();
-    assert_eq!(report.version, 3, "夹具版本 = REPORT_VERSION");
+    assert_eq!(report.version, 4, "夹具版本 = REPORT_VERSION（version 4）");
     let value = serde_json::to_value(&report).expect("序列化失败");
     assert!(
         value["version"].is_number(),
         "version 为 number（非字符串）：{:?}",
         value["version"]
     );
-    assert_eq!(value["version"], serde_json::json!(3), "版本 3");
+    assert_eq!(
+        value["version"],
+        serde_json::json!(REPORT_VERSION),
+        "版本随 REPORT_VERSION"
+    );
     assert_eq!(
         value["apiFindings"],
         serde_json::json!([]),
@@ -1228,6 +1487,7 @@ fn 版本3线形与api_findings槽位() {
             target: None,
             message: "契约签名与代码签名不一致".to_owned(),
             occurrences: Vec::new(),
+            tier: ApiFindingSeverity::Warn,
         }],
         ..empty_report()
     };
@@ -1292,7 +1552,9 @@ fn 状态词五值线形不变() {
 
 use super::report::has_error_tier;
 
-/// 构造一条指定 kind 的判据（`element` 可选）。
+/// 构造一条指定 kind 的判据（`element` 可选）：`tier` 由
+/// [`super::report::severity`] 在构造期算出（与 `api::check` 同一条路径——夹具不得手搓
+/// 档位，否则门禁布尔用例会与实现分叉）。
 fn finding_of(kind: ArchiApiFindingKind, element: Option<&str>) -> ArchiApiFinding {
     ArchiApiFinding {
         kind,
@@ -1301,6 +1563,7 @@ fn finding_of(kind: ArchiApiFindingKind, element: Option<&str>) -> ArchiApiFindi
         target: None,
         message: "门禁布尔夹具".to_owned(),
         occurrences: Vec::new(),
+        tier: super::report::severity(kind, true),
     }
 }
 
@@ -1321,7 +1584,20 @@ fn has_error_tier只看档位() {
     );
     assert!(
         !has_error_tier(&[finding_of(ArchiApiFindingKind::ApiUndeclared, None)]),
-        "仅 off 档 ⇒ 假"
+        "P2 恒 warn ⇒ 假"
+    );
+    // 反证「按 kind 重算」：kind 是 P3 但进程内档位为 `warn` ⇒ 念 `tier` 而非 `kind`
+    let mut downgraded = finding_of(ArchiApiFindingKind::ApiMissing, Some("App.A"));
+    downgraded.tier = ApiFindingSeverity::Warn;
+    assert!(
+        !has_error_tier(&[downgraded]),
+        "kind = apiMissing 但 tier = warn ⇒ 假（读字段不读 kind）"
+    );
+    let mut escalated = finding_of(ArchiApiFindingKind::DocMissing, Some("App.A"));
+    escalated.tier = ApiFindingSeverity::Error;
+    assert!(
+        has_error_tier(&[escalated]),
+        "kind = docMissing 但 tier = error ⇒ 真（读字段不读 kind）"
     );
     assert!(!has_error_tier(&[]), "空切片 ⇒ 假");
     assert!(
@@ -1355,7 +1631,7 @@ fn passed零error即真() {
     report.api_findings = vec![
         finding_of(ArchiApiFindingKind::DocMissing, Some("App.A")),
         finding_of(ArchiApiFindingKind::ApiEntryMissing, Some("App.B")),
-        finding_of(ArchiApiFindingKind::ApiUnexpected, Some("App.C")),
+        finding_of(ArchiApiFindingKind::SchemaMissing, Some("App.C")),
     ];
     assert!(
         report.passed(),
@@ -1450,24 +1726,23 @@ fn 三新词线面与唯一性() {
         .collect();
     words.sort_unstable();
     words.dedup();
-    assert_eq!(words.len(), 10, "十词两两不等");
+    assert_eq!(words.len(), 11, "十一词两两不等");
 
     for (severity, word) in [
-        (ApiFindingSeverity::Off, "off"),
         (ApiFindingSeverity::Warn, "warn"),
         (ApiFindingSeverity::Error, "error"),
     ] {
         assert_eq!(severity.as_str(), word, "{severity:?} 的线词");
         assert_eq!(word, word.to_lowercase(), "档位词全小写（零大小写变体）");
     }
-    assert_eq!(ApiFindingSeverity::ALL.len(), 3, "档位三值");
+    assert_eq!(ApiFindingSeverity::ALL.len(), 2, "档位二值（off 已退役）");
 }
 
-/// 边界：`REPORT_VERSION` 仍为 3，`api_findings` 序列化键名仍为 `apiFindings`，报告字段面
-/// 与序零变化（十值进场不动线形）。
+/// 边界：`REPORT_VERSION == 4`，`api_findings` 序列化键名仍为 `apiFindings`，报告字段面
+/// 按新版本收口（三键净删除）。
 #[test]
-fn 报告版本与槽位键名零变化() {
-    assert_eq!(super::REPORT_VERSION, 3, "报告版本仍 3");
+fn 报告版本与槽位键名() {
+    assert_eq!(REPORT_VERSION, 4, "本变更报告版本 4");
     let text = serde_json::to_string(&empty_report()).expect("序列化失败");
     assert!(
         text.contains("\"apiFindings\":[]"),
@@ -1485,21 +1760,18 @@ fn 报告版本与槽位键名零变化() {
         vec![
             "version",
             "timestamp",
-            "mode",
             "root",
             "change",
-            "base",
             "modelHash",
             "model",
             "scan",
             "errors",
             "warnings",
             "suppressed",
-            "observations",
             "apiFindings",
             "status",
         ],
-        "报告字段面与序零变化：{keys:?}"
+        "报告字段面与序（version = 4）：{keys:?}"
     );
 }
 
@@ -1552,55 +1824,49 @@ fn undeclared_api条目键集零扩张() {
     assert_eq!(back, subject, "往返恒等");
 }
 
-/// 边界：观察二值 `ALL` 未扩（仍二值），`unusedDeclaration` 线形往返一致，观察项键集
-/// 零变化（不新增 `occurrences`）。
+/// 边界：`unusedDeclaration` 并进漂移组后线形往返一致、条目键集与既有条目逐键相同
+/// （并入不扩字段）。
 #[test]
-fn unused_declaration观察项键集零变化() {
-    assert_eq!(ArchiObservationKind::ALL.len(), 2, "观察二值未扩");
+fn unused_declaration并入漂移组键集零扩张() {
+    assert_eq!(ArchiDriftKind::ALL.len(), 7, "漂移七值（两值并入）");
     assert_eq!(
-        ArchiObservationKind::ALL[1],
-        ArchiObservationKind::UnusedDeclaration,
-        "第二位即本期产出值"
+        ArchiDriftKind::ALL[6],
+        ArchiDriftKind::UnusedDeclaration,
+        "末位即并入值"
     );
-    let subject = ArchiDriftObservation {
-        kind: ArchiObservationKind::UnusedDeclaration,
-        from: "App.A".to_owned(),
-        to: "App.B".to_owned(),
+    let subject = ArchiDriftEntry {
+        kind: ArchiDriftKind::UnusedDeclaration,
+        from: Some("App.A".to_owned()),
+        to: Some("App.B".to_owned()),
+        gate: Some(GateTier::Warn),
         message: "声明没用".to_owned(),
+        occurrences: Vec::new(),
     };
     let json = serde_json::to_value(&subject).expect("序列化失败");
     let mut keys: Vec<&str> = json
         .as_object()
-        .expect("观察项为对象")
+        .expect("条目为对象")
         .keys()
         .map(String::as_str)
         .collect();
     keys.sort();
     assert_eq!(
         keys,
-        vec!["from", "kind", "message", "to"],
-        "四字段零扩张（无 occurrences）"
+        vec!["from", "gate", "kind", "message", "occurrences", "to"],
+        "六字段（与既有条目同形）"
     );
     assert_eq!(json["kind"], "unusedDeclaration");
-    let back: ArchiDriftObservation = serde_json::from_value(json).expect("反序列化失败");
+    let back: ArchiDriftEntry = serde_json::from_value(json).expect("反序列化失败");
     assert_eq!(back, subject, "往返恒等");
-
-    for probe in ["unusedDeclarations", "UnusedDeclaration", ""] {
-        let text = format!("\"{probe}\"");
-        assert!(
-            serde_json::from_str::<ArchiObservationKind>(&text).is_err(),
-            "{probe:?} 不是合法观察种类"
-        );
-    }
 }
 
-/// 边界：报告版本常量与顶层字段序零变化（`REPORT_VERSION == 3`）。
+/// 边界：报告版本常量与顶层字段序（`REPORT_VERSION == 4`）。
 #[test]
-fn 报告版本常量与字段序零变化() {
-    assert_eq!(super::REPORT_VERSION, 3, "报告版本仍为 3");
+fn 报告版本常量与字段序() {
+    assert_eq!(REPORT_VERSION, 4, "本变更报告版本 4");
     assert_eq!(
         serde_json::to_value(full_report()).expect("序列化失败")["version"],
-        3,
+        4,
         "线面版本随常量"
     );
 }
@@ -1611,15 +1877,15 @@ fn 报告版本常量与字段序零变化() {
 fn unused_declaration产出面单点() {
     let report_source = include_str!("report.rs");
     assert!(
-        !report_source.contains("observations.push"),
-        "报告模块只定义词汇，不装配产出"
+        !report_source.contains("warnings.push"),
+        "报告模块只定义词汇与报告结构，不装配产出"
     );
     let drift_source = include_str!("mod.rs");
     assert_eq!(
         drift_source
-            .matches("ArchiObservationKind::UnusedDeclaration")
+            .matches("ArchiDriftKind::UnusedDeclaration")
             .count(),
-        1,
-        "装配侧只在 drift::check 一处产出"
+        2,
+        "装配侧只在 drift::check 的 ①ᵃ 一段产出（定级 + 落桶各一次提及）"
     );
 }

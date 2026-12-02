@@ -22,17 +22,23 @@ use serde_json::Value;
 use crate::api::contract::Contract;
 use crate::api::extract;
 use crate::api::paths;
+use crate::drift::fact::ElementFacts;
 use crate::drift::report::{ArchiApiFinding, ArchiApiFindingKind};
 use crate::dto::{ApiStatus, ArchiElement, ElementKind, GateTier, NodeMark};
 
 use super::{
-    api_ref, bootstrap, check, enabled, findings, load_contracts, meta, render_all, ApiCheckInput,
-    ApiError, ApiSnapshot,
+    api_ref, bootstrap, check, findings, load_contracts, meta, render_all, ApiCheckInput, ApiError,
+    ApiSnapshot,
 };
 
 // ---------------------------------------------------------------------------
 // 真实临时目录（本 crate 无 dev-dependency，故用 std 自建）
 // ---------------------------------------------------------------------------
+
+/// 空元素事实（无代码 / 无 unresolved）：判据面的事实入参，测试侧显式给。
+fn no_code_facts() -> ElementFacts {
+    ElementFacts::default()
+}
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -390,106 +396,6 @@ fn empty_snapshot() -> ApiSnapshot {
 }
 
 // ---------------------------------------------------------------------------
-// enabled：declared ∧ path 非空 ∧ schema 在盘
-// ---------------------------------------------------------------------------
-
-/// 正向（D-5）：启用判据五形态——`declared` ∧ `path` 非空 ∧ `<叶段>.schema.json` 在盘 ⇒
-/// `true`；同条件 schema 缺席（文档在盘）⇒ `false`；`api = none` ∧ schema 在盘 ⇒ `false`
-/// （越界契约不是启用证据）；`path = []` ∧ schema 在盘 ⇒ `false`；空元素表 ⇒ `false`。
-#[test]
-fn 启用只认declared且schema在盘() {
-    let fqn = "App.Infra.Rt";
-
-    let live = TempDir::new("enabled-schema");
-    live.write_schema(fqn, &pilot_schema(fqn));
-    assert!(
-        enabled(live.root(), &[element(fqn, &["src/rt/"])]),
-        "declared + path 非空 + schema 在盘 → 启用"
-    );
-
-    // 同一份内容落在文档位：接口事实只认 schema，文档在盘零启用证据
-    let doc_only = TempDir::new("enabled-doc-only");
-    doc_only.write_contract(fqn, &doc_of(fqn));
-    assert!(
-        !enabled(doc_only.root(), &[element(fqn, &["src/rt/"])]),
-        "只有文档（即便带历史 fence）→ 未启用"
-    );
-
-    let blank = TempDir::new("enabled-none");
-    blank.write_schema(fqn, &pilot_schema(fqn));
-    let mut undeclared = element(fqn, &["src/rt/"]);
-    undeclared.api = ApiStatus::None;
-    assert!(
-        !enabled(blank.root(), &[undeclared]),
-        "`api = none` 的越界 schema → 未启用"
-    );
-
-    let container = TempDir::new("enabled-container");
-    container.write_schema(fqn, &pilot_schema(fqn));
-    assert!(
-        !enabled(container.root(), &[element(fqn, &[])]),
-        "`path = []` 元素零参与"
-    );
-    assert!(!enabled(container.root(), &[]), "空元素表 → 未启用");
-}
-
-/// 异常（D-5）：散落文件不构成启用证据——目录缺席 / 空目录 / `<archi_models_dir>` 一级的
-/// 笔记 / 与任何元素无关的 `<叶段>.schema.json`，以及元素 `doc` 字段指向的在盘文档，一律不算。
-#[test]
-fn 散落文件不构成启用证据() {
-    let bare = TempDir::new("enabled-bare");
-    assert!(
-        !enabled(bare.root(), &[element("App.X", &["src/x/"])]),
-        "无 .dev-team → false（零 panic）"
-    );
-
-    let empty = TempDir::new("enabled-empty");
-    fs::create_dir_all(archi_models_dir(empty.root())).expect("建空契约目录");
-    assert!(
-        !enabled(empty.root(), &[element("App.X", &["src/x/"])]),
-        "空契约目录 → false"
-    );
-
-    let stray = TempDir::new("enabled-stray");
-    stray.write(
-        ".dev-team/architecture/models/notes.md",
-        &doc_of("App.Notes"),
-    );
-    stray.write(
-        ".dev-team/architecture/models/Other.schema.json",
-        &pilot_schema("App.Other"),
-    );
-    assert!(
-        !enabled(stray.root(), &[element("App.X", &["src/x/"])]),
-        "与元素无关的文件（含 schema）→ 未启用（MUST NOT 退化为递归任意 *.schema.json）"
-    );
-
-    // `doc` 字段零参与：即便指向一份在盘的文档，也不构成启用证据（D-23 的零判据读者）
-    let doc_field = TempDir::new("enabled-doc-field");
-    doc_field.write("guides/auth.md", &doc_of("App.Auth"));
-    let mut with_doc = element("App.Auth", &["src/auth/"]);
-    with_doc.doc = Some("guides/auth.md".to_owned());
-    assert!(
-        !enabled(doc_field.root(), &[with_doc]),
-        "`doc` 是约定字段，零启用证据"
-    );
-}
-
-/// 边界：`path` 空元素零参与——即便其 `doc` 指向一份带 fence 的文件，也不构成启用证据。
-#[test]
-fn enabled容器元素零参与() {
-    let temp = TempDir::new("enabled-container");
-    temp.write("README.md", &legacy_doc_with_fences("README.md"));
-    let mut container = element("App", &[]);
-    container.api = ApiStatus::None;
-    container.doc = Some("README.md".to_owned());
-    assert!(
-        !enabled(temp.root(), &[container]),
-        "path 空元素不入载体装配"
-    );
-}
-
-// ---------------------------------------------------------------------------
 // load_contracts：全链 / 缺 md / 跳过 / 路径空 / 异常面
 // ---------------------------------------------------------------------------
 
@@ -709,7 +615,12 @@ fn load_contracts坏契约即报错() {
 
         // 无半真报告：判据装配与生成预览同源停摆
         assert!(
-            findings(temp.root(), std::slice::from_ref(&element)).is_err(),
+            findings(
+                temp.root(),
+                std::slice::from_ref(&element),
+                &ElementFacts::default()
+            )
+            .is_err(),
             "{label}：`findings` MUST 同源停摆"
         );
         temp.write_model(&format!(
@@ -1953,6 +1864,7 @@ path = [\"src/alpha/\"]
         .clone();
 
     // 判定面多报（不同的 input 只影响 findings，不影响 INDEX）
+    let facts = no_code_facts();
     let extra = ApiCheckInput {
         root: temp.root(),
         elements: &elements,
@@ -1960,7 +1872,7 @@ path = [\"src/alpha/\"]
         schemas: &snapshot.schemas,
         symbols: &snapshot.symbols,
         doc_present: &snapshot.doc_present,
-        enabled: true,
+        facts: &facts,
     };
     let _ = check(extra);
 
@@ -2050,27 +1962,6 @@ fn 结构诊断下render_all与bootstrap拒绝生成() {
 // check：短路 / 稳定排序 / 委托单点
 // ---------------------------------------------------------------------------
 
-/// 边界（D17）：`enabled = false` + 其它字段全非空 → 空 `Vec`（启用条件优先）。
-#[test]
-fn check未启用短路() {
-    let temp = TempDir::new("check-disabled");
-    let fqn = "App.Core.Alpha";
-    temp.write_pair(fqn);
-    let elements = [element(fqn, &["src/alpha/"])];
-    let snapshot = load_contracts(temp.root(), &elements).expect("装载应成功");
-
-    let findings = check(ApiCheckInput {
-        root: temp.root(),
-        elements: &elements,
-        contracts: &snapshot.contracts,
-        schemas: &snapshot.schemas,
-        symbols: &snapshot.symbols,
-        doc_present: &snapshot.doc_present,
-        enabled: false,
-    });
-    assert!(findings.is_empty(), "未启用即空集，不因数据存在而产出");
-}
-
 /// 正向（D18）：构造多元素多 kind 命中（`docMissing` ×2 + `apiEntryMissing` ×1 +
 /// `apiMissing` ×1 + `apiConstructorDeclared` ×1）→ 返回序按 `(kind, element, target)`
 /// 升序；**两次运行逐字段相等**（可逐字 diff 的报告）。元素输入序故意与期望序相反
@@ -2139,6 +2030,7 @@ fn check稳定排序() {
             .collect::<Vec<_>>()
     );
 
+    let facts = no_code_facts();
     let input = || ApiCheckInput {
         root: temp.root(),
         elements: &elements,
@@ -2146,7 +2038,7 @@ fn check稳定排序() {
         schemas: &snapshot.schemas,
         symbols: &snapshot.symbols,
         doc_present: &snapshot.doc_present,
-        enabled: true,
+        facts: &facts,
     };
 
     let first = check(input());
@@ -2171,7 +2063,16 @@ fn check稳定排序() {
         3,
         "三份无载体元素各一条（`Plain` / `NoEntryA` / `NoEntryB`）：{kinds:?}"
     );
-    assert_eq!(first.len(), 6, "共六条命中：{kinds:?}");
+    assert_eq!(
+        count("schemaMissing"),
+        3,
+        "三份缺接口定义的元素各一条：{kinds:?}"
+    );
+    assert_eq!(
+        first.len(),
+        9,
+        "共九条命中（原六条 + 三份 schema 缺口）：{kinds:?}"
+    );
 
     let keys: Vec<(String, Option<String>, Option<String>)> = first
         .iter()
@@ -2215,6 +2116,7 @@ fn check委托单点() {
     let elements = [element("App.Core.NoEntry", &["src/missing/"])];
     let snapshot = load_contracts(temp.root(), &elements).expect("装载应成功");
 
+    let facts = no_code_facts();
     let build = || ApiCheckInput {
         root: temp.root(),
         elements: &elements,
@@ -2222,7 +2124,7 @@ fn check委托单点() {
         schemas: &snapshot.schemas,
         symbols: &snapshot.symbols,
         doc_present: &snapshot.doc_present,
-        enabled: true,
+        facts: &facts,
     };
     let outer = check(build());
     let mut inner = super::check::check(build());
@@ -3995,18 +3897,6 @@ fn mismatch_schema(fqn: &str) -> String {
 const MISMATCH_SOURCE: &str =
     "pub struct LocalCheck;\n\npub fn count_all(input: &str) -> String { input.to_owned() }\n";
 
-/// 判据构造器（`gating_findings` 只吃 `element` 与序，其余字段取稳定缺省）。
-fn api_finding(element: Option<&str>, kind: ArchiApiFindingKind) -> ArchiApiFinding {
-    ArchiApiFinding {
-        kind,
-        category: "contract".to_owned(),
-        element: element.map(str::to_owned),
-        target: Some("count_all".to_owned()),
-        message: "语料判据".to_owned(),
-        occurrences: Vec::new(),
-    }
-}
-
 #[test]
 fn artifact_check三列与compare逐列相等() {
     let temp = TempDir::new("artifact-check-eq");
@@ -4041,12 +3931,6 @@ fn artifact_check三列与compare逐列相等() {
     assert_eq!(dto.mismatched, diff.mismatched, "mismatched 逐列相等");
     assert_eq!(dto.orphaned, diff.orphaned, "orphaned 逐列相等");
     assert_eq!(dto.missing, diff.missing, "missing 逐列相等");
-    let elements = super::elements_of(temp.root()).expect("模型在场");
-    assert_eq!(
-        dto.enabled,
-        super::enabled(temp.root(), &elements),
-        "enabled 同源"
-    );
     assert_eq!(dto.orphaned, vec!["src/loose.i.rs".to_owned()], "孤儿一条");
     // 手写接口文件不在孤儿枚举面（进枚举即「全红」）
     let schema_rel = super::display(
@@ -4095,7 +3979,7 @@ fn artifact_check的meta投影() {
         .collect();
     assert_eq!(
         keys,
-        vec!["enabled", "meta", "mismatched", "orphaned", "missing"],
+        vec!["meta", "mismatched", "orphaned", "missing"],
         "五字段声明序"
     );
     let meta_keys: Vec<&str> = value["meta"]
@@ -4121,17 +4005,16 @@ fn artifact_check的meta投影() {
     }
 }
 
-/// 边界（AC-10 的数据侧）：契约面未启用（① 目录缺席② 目录存在但零 md）→ `Ok`、
-/// `enabled == false`、`missing` 恰 `INDEX.toml` 一条；MUST NOT `Err`、MUST NOT 三列全空。
+/// 边界：冷启动态（① 契约目录缺席 ② 目录存在但零资产）→ `Ok`、`missing` 恰
+/// `INDEX.toml` 一条；MUST NOT `Err`、MUST NOT 三列全空。
 #[test]
-fn artifact_check未启用契约面仍ok() {
+fn artifact_check冷启动仍ok() {
     let absent = TempDir::new("artifact-check-absent");
     let empty_dir = TempDir::new("artifact-check-empty-dir");
     fs::create_dir_all(archi_models_dir(empty_dir.root())).expect("建空契约目录");
 
     for (tag, temp) in [("目录缺席", &absent), ("零 md", &empty_dir)] {
         let dto = super::artifact_check(temp.root()).expect("未启用仍 Ok");
-        assert!(!dto.enabled, "{tag}：enabled == false");
         assert_eq!(dto.missing.len(), 1, "{tag}：missing 恰一条");
         assert!(
             dto.missing[0].ends_with("INDEX.toml"),
@@ -4162,7 +4045,7 @@ fn artifact_check结构错模型即err() {
     assert_eq!(before, temp.snapshot(), "Err 前后零写盘");
 }
 
-/// 边界（AC-10）：应生成集逐份落盘且一致 → 三列全空且 `enabled == true`。
+/// 边界（AC-10）：应生成集逐份落盘且一致 → 三列全空。
 #[test]
 fn artifact_check零差异的成功态() {
     let temp = TempDir::new("artifact-check-clean");
@@ -4181,143 +4064,9 @@ fn artifact_check零差异的成功态() {
     }
 
     let dto = super::artifact_check(temp.root()).expect("应成功");
-    assert!(dto.enabled, "契约面启用");
     assert!(dto.mismatched.is_empty(), "零不符");
     assert!(dto.orphaned.is_empty(), "零孤儿");
     assert!(dto.missing.is_empty(), "零缺失");
-}
-
-/// 正向（AC-6 / D6）：`api = declared` 且契约 md 在案的元素判据入选；返回序与入参序一致。
-#[test]
-fn gating_findings契约在案的declared元素判据入选() {
-    let temp = TempDir::new("gating-hit");
-    let fqn = "App.Core.Alpha";
-    temp.write_pair_schema(fqn, &empty_schema(fqn));
-    let elements = [element(fqn, &["src/alpha/"])];
-    let findings = vec![
-        api_finding(Some(fqn), ArchiApiFindingKind::ApiMissing),
-        api_finding(Some(fqn), ArchiApiFindingKind::ApiSignatureMismatch),
-    ];
-
-    let gated = super::gating_findings(temp.root(), &elements, &findings);
-    assert_eq!(gated.len(), 2, "两条均入选");
-    assert_eq!(gated, findings, "返回序与入参序一致（零重排）");
-}
-
-/// 异常（AC-6 / D6）：元素 `api = declared` 但契约 md 缺席 → 判据落选；补上 md 后同一判据
-/// 入选（自激活，无白名单）。
-#[test]
-fn gating_findings无契约文件落选() {
-    let temp = TempDir::new("gating-missing-contract");
-    let fqn = "App.Core.Alpha";
-    let elements = [element(fqn, &["src/alpha/"])];
-    let findings = vec![api_finding(Some(fqn), ArchiApiFindingKind::ApiMissing)];
-
-    assert!(
-        super::gating_findings(temp.root(), &elements, &findings).is_empty(),
-        "契约 md 缺席 ⇒ 落选"
-    );
-
-    temp.write_pair_schema(fqn, &empty_schema(fqn));
-    assert_eq!(
-        super::gating_findings(temp.root(), &elements, &findings).len(),
-        1,
-        "补上契约 md 后同一判据入选"
-    );
-}
-
-/// 正向（纳管口径单支）：`api = declared` ∧ schema 在盘 ⇒ 承诺已成立 ⇒ 纳管；
-/// `api = none` 元素即便 schema 在盘也不纳管（留白违约是判据面的债，不是承诺未兑现）。
-#[test]
-fn gating_findings留白元素不纳管() {
-    let temp = TempDir::new("gating-none-no-gate");
-    let fqn = "App.Core.Blank";
-    temp.write_schema(fqn, &pilot_schema(fqn));
-    let mut blank = element(fqn, &["src/x/"]);
-    blank.api = ApiStatus::None;
-    blank.doc = Some("guides/nowhere.md".to_owned());
-    let findings = vec![api_finding(Some(fqn), ArchiApiFindingKind::ApiUnexpected)];
-    assert!(
-        super::gating_findings(temp.root(), std::slice::from_ref(&blank), &findings).is_empty(),
-        "`api = none` 带 schema 不纳管（`apiUnexpected` 是留白违约，warn 且不进 status）"
-    );
-
-    let mut declared = element(fqn, &["src/x/"]);
-    declared.api = ApiStatus::Declared;
-    declared.doc = None;
-    assert_eq!(
-        super::gating_findings(temp.root(), std::slice::from_ref(&declared), &findings).len(),
-        1,
-        "改 `declared` 后同一判据入选（接口文件已在盘）"
-    );
-}
-
-/// 异常（AC-6 / D6）：`element = None` 的判据落选；同一调用里带归属且契约在案的另一条
-/// 入选（同场不互相带过）。
-#[test]
-fn gating_findings元素归属为none落选() {
-    let temp = TempDir::new("gating-none-element");
-    let fqn = "App.Core.Alpha";
-    temp.write_pair_schema(fqn, &empty_schema(fqn));
-    let elements = [element(fqn, &["src/alpha/"])];
-    let findings = vec![
-        api_finding(None, ArchiApiFindingKind::ApiMissing),
-        api_finding(Some(fqn), ArchiApiFindingKind::ApiMissing),
-    ];
-
-    let gated = super::gating_findings(temp.root(), &elements, &findings);
-    assert_eq!(gated.len(), 1, "无归属者落选、有归属者入选");
-    assert_eq!(gated[0].element.as_deref(), Some(fqn));
-}
-
-/// 边界（边界 / list 映射）：①`findings = []`②`elements = []`③契约面未启用 → 三种均返回
-/// `[]` 且不 panic。
-#[test]
-fn gating_findings空列表与零元素() {
-    let temp = TempDir::new("gating-empty");
-    let fqn = "App.Core.Alpha";
-    let elements = [element(fqn, &["src/alpha/"])];
-    let findings = vec![api_finding(Some(fqn), ArchiApiFindingKind::ApiMissing)];
-
-    assert!(
-        super::gating_findings(temp.root(), &elements, &[]).is_empty(),
-        "空判据"
-    );
-    assert!(
-        super::gating_findings(temp.root(), &[], &findings).is_empty(),
-        "零元素"
-    );
-    assert!(
-        super::gating_findings(temp.root(), &elements, &findings).is_empty(),
-        "契约面未启用"
-    );
-}
-
-/// 边界（边界）：1000 条判据（半数命中）→ 命中条数与序稳定；连调两次逐条相等。
-#[test]
-fn gating_findings超大列表与去重稳定() {
-    let temp = TempDir::new("gating-large");
-    let hit = "App.Core.Hit";
-    let miss = "App.Core.Miss";
-    temp.write_pair_schema(hit, &empty_schema(hit));
-    let elements = [element(hit, &["src/hit/"]), element(miss, &["src/miss/"])];
-    let findings: Vec<ArchiApiFinding> = (0..1000)
-        .map(|index| {
-            let owner = if index % 2 == 0 { hit } else { miss };
-            api_finding(Some(owner), ArchiApiFindingKind::ApiMissing)
-        })
-        .collect();
-
-    let first = super::gating_findings(temp.root(), &elements, &findings);
-    let second = super::gating_findings(temp.root(), &elements, &findings);
-    assert_eq!(first.len(), 500, "半数命中");
-    assert_eq!(first, second, "两次调用逐条相等");
-    assert!(
-        first
-            .iter()
-            .all(|finding| finding.element.as_deref() == Some(hit)),
-        "只留契约在案元素"
-    );
 }
 
 /// 正向（AC-6 / D7）：契约签名与代码签名不符 → `findings` 返回该条，且与
@@ -4335,7 +4084,8 @@ fn findings正常装配产出判据() {
     temp.write("src/alpha/src/lib.rs", MISMATCH_SOURCE);
 
     let elements = [element(fqn, &["src/alpha/"])];
-    let findings = super::findings(temp.root(), &elements).expect("装配应成功");
+    let findings =
+        super::findings(temp.root(), &elements, &ElementFacts::default()).expect("装配应成功");
     assert!(!findings.is_empty(), "非空判据：{findings:?}");
     let mismatch: Vec<&ArchiApiFinding> = findings
         .iter()
@@ -4353,7 +4103,7 @@ fn findings正常装配产出判据() {
         schemas: &snapshot.schemas,
         symbols: &snapshot.symbols,
         doc_present: &snapshot.doc_present,
-        enabled: true,
+        facts: &ElementFacts::default(),
     });
     assert_eq!(findings, direct, "与判据单点逐字段相等");
 }
@@ -4361,17 +4111,32 @@ fn findings正常装配产出判据() {
 /// 边界（AC-6 / D7）：契约面未启用（① 缺席 ② 零载体）→ `Ok(vec![])`；源码面自证
 /// `findings` 体内零独立启用判定（启用由快照的载体事实派生，同一 `load_contracts` 装配）。
 #[test]
-fn findings未启用短路() {
+#[allow(non_snake_case)]
+fn findings资产缺席恒两条P4() {
     let absent = TempDir::new("findings-absent");
     let empty_dir = TempDir::new("findings-empty-dir");
     fs::create_dir_all(archi_models_dir(empty_dir.root())).expect("建空契约目录");
     let elements = [element("App.Core.Alpha", &["src/alpha/"])];
 
     for (tag, temp) in [("目录缺席", &absent), ("零 md", &empty_dir)] {
+        let produced = super::findings(temp.root(), &elements, &ElementFacts::default())
+            .expect("零资产不报错");
         assert_eq!(
-            super::findings(temp.root(), &elements).expect("未启用不报错"),
-            Vec::new(),
-            "{tag}：空集"
+            produced
+                .iter()
+                .map(|finding| finding.kind)
+                .collect::<Vec<_>>(),
+            vec![
+                ArchiApiFindingKind::DocMissing,
+                ArchiApiFindingKind::SchemaMissing
+            ],
+            "{tag}：资产段并列两条 P4 提示（零启用开关可读）"
+        );
+        assert!(
+            produced
+                .iter()
+                .all(|finding| finding.tier == crate::drift::report::ApiFindingSeverity::Warn),
+            "{tag}：P4 恒 warn"
         );
     }
 
@@ -4384,9 +4149,9 @@ fn findings未启用短路() {
         .expect("函数体收口")
         .0;
     assert_eq!(
-        body.matches("enabled(root, elements)").count(),
-        1,
-        "启用判据经唯一本体 `enabled`（零第二份判定）：\n{body}"
+        body.matches("enabled(").count(),
+        0,
+        "判据装配零启用位（全元素参与）：\n{body}"
     );
     assert_eq!(
         body.matches("load_contracts(root, elements)?").count(),
@@ -4404,8 +4169,12 @@ fn findings契约非法即err() {
         "src/alpha/src/lib.rs",
         "pub fn a() -> String { String::new() }\n",
     );
-    let error =
-        findings(temp.root(), &[element(fqn, &["src/alpha/"])]).expect_err("非法接口文件：应 Err");
+    let error = findings(
+        temp.root(),
+        &[element(fqn, &["src/alpha/"])],
+        &ElementFacts::default(),
+    )
+    .expect_err("非法接口文件：应 Err");
     assert!(
         matches!(error, ApiError::Contract(_)),
         "非法接口归 Contract：{error:?}"
@@ -4419,8 +4188,7 @@ fn findings契约非法即err() {
     );
 }
 
-/// 异常（AC-6 / D7）：`mod.rs` 自证装配单点——三新函数各恰一处、`is_file` 只出现在
-/// `gating_findings`、`pub mod diff;` / `pub mod render;` 按字母序插入。
+/// 异常（D7）：`mod.rs` 自证装配单点——两出口各恰一处、`pub mod` 声明按字母序插入。
 #[test]
 fn findings装配单点与子模块声明序() {
     let source = include_str!("mod.rs");
@@ -4430,31 +4198,9 @@ fn findings装配单点与子模块声明序() {
         "装配单点恰一处"
     );
     assert_eq!(
-        source.matches("pub fn gating_findings(").count(),
-        1,
-        "筛选单点恰一处"
-    );
-    assert_eq!(
         source.matches("pub fn artifact_check(").count(),
         1,
         "投影单点恰一处"
-    );
-
-    let gating = source
-        .split_once("pub fn gating_findings(")
-        .expect("gating_findings 在案")
-        .1
-        .split_once("\n}\n")
-        .expect("函数体收口")
-        .0;
-    assert!(
-        gating.contains("schema_on_disk("),
-        "接口文件在案的判据经 `schema_on_disk`（`gating_findings` 内）"
-    );
-    assert_eq!(
-        gating.matches("schema_on_disk(").count(),
-        1,
-        "筛单点内只有一处接口文件在案判据"
     );
 
     let contract = source.find("pub mod contract;").expect("contract 声明");
@@ -4921,7 +4667,7 @@ fn findings组合闭包只减不增() {
     temp.write_pair_schema(CLOSURE_AGENT, &closure_contract(CLOSURE_AGENT));
 
     let elements = closure_elements();
-    let found = findings(temp.root(), &elements).expect("判据装配应成功");
+    let found = findings(temp.root(), &elements, &ElementFacts::default()).expect("判据装配应成功");
     let kinds: Vec<ArchiApiFindingKind> = found.iter().map(|finding| finding.kind).collect();
     assert_eq!(
         kinds
@@ -4937,19 +4683,24 @@ fn findings组合闭包只减不增() {
             .iter()
             .filter(|kind| **kind == ArchiApiFindingKind::ApiUndeclared)
             .count(),
-        0,
-        "`apiUndeclared` 档位 off ⇒ 零新增条目"
+        1,
+        "完备性判据恒产出（`off` 档已退役）：{:?}",
+        found.iter().map(|f| &f.message).collect::<Vec<_>>()
     );
     assert_eq!(
-        ArchiApiFindingKind::ApiUndeclared.severity(),
-        crate::drift::report::ApiFindingSeverity::Off,
-        "档位口径不变（off 是本变更的既有事实）"
+        crate::drift::report::severity(ArchiApiFindingKind::ApiUndeclared, true),
+        crate::drift::report::ApiFindingSeverity::Warn,
+        "P2「有实现无声明」恒 warn"
     );
     for finding in &found {
-        assert_eq!(
-            finding.kind,
-            ArchiApiFindingKind::DocMissing,
-            "父元素之外的五份无载体元素是唯一余下条目：{}",
+        assert!(
+            matches!(
+                finding.kind,
+                ArchiApiFindingKind::DocMissing
+                    | ArchiApiFindingKind::SchemaMissing
+                    | ArchiApiFindingKind::ApiUndeclared
+            ),
+            "父元素之外只剩资产段两条与完备性一条：{}",
             finding.message
         );
     }
@@ -5015,114 +4766,6 @@ fn bootstrap与element_symbols调用点机械锚() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// enabled：模型文件不是启用证据（`module-entry-docs-semantics` / AC-4）
-//
-// 判据 = `models/`（== 契约资产目录）递归含 ≥1 份 `*.md`；`graph/model/` 一级的
-// `NN-<域>.toml` 是模型声明，**不是**启用证据——「有模型、零契约 md」必须是未启用。
-// ---------------------------------------------------------------------------
-
-/// 异常（AC-4 反向判据）：`graph/model/` 一级恰 6 个 `NN-<域>.toml`（外加 schema 与
-/// 索引），而 `models/` 递归零 `*.md` → 未启用。
-#[test]
-fn enabled模型文件不是启用证据() {
-    let temp = TempDir::new("enabled-models-only");
-    for name in [
-        "01-app",
-        "02-backend",
-        "03-infra",
-        "04-frontend",
-        "05-checks",
-        "06-tools",
-    ] {
-        temp.write(
-            &format!(".dev-team/architecture/graph/model/{name}.toml"),
-            "[element.\"App\"]\nkind = \"package\"\n",
-        );
-    }
-    temp.write(
-        ".dev-team/architecture/models/Backend/Infra/App.Backend.Infra.ArchiRuntime.schema.json",
-        "{\"$defs\": {}}\n",
-    );
-    temp.write(".dev-team/architecture/graph/INDEX.toml", "# 空索引\n");
-
-    assert!(
-        !enabled(temp.root(), &[element("App.Core.Alpha", &["src/alpha/"])]),
-        "6 份模型 toml + schema + 索引而零载体 ⇒ 未启用（模型文件不是启用证据）"
-    );
-
-    let elements = [element("App.Core.Alpha", &["src/alpha/"])];
-    assert_eq!(
-        findings(temp.root(), &elements).expect("未启用不报错"),
-        Vec::new(),
-        "有模型、零契约 md ⇒ 契约判据空集（与 enabled 同一条判据）"
-    );
-}
-
-/// 正向（AC-4）：模型声明 toml 与契约 md 并存 → 启用（两目录分家零干扰）；`models/`
-/// 与 `graph/` 两目录都在但零 md 的冷启动态 → 未启用且零 panic。
-#[test]
-fn enabled模型与契约混居与冷启动态() {
-    let mixed = TempDir::new("enabled-mixed");
-    mixed.write(
-        ".dev-team/architecture/graph/model/01-app.toml",
-        "[element.\"App\"]\nkind = \"package\"\n",
-    );
-    let fqn = "App.Backend.Infra.ArchiRuntime";
-    mixed.write_pair(fqn);
-    let carriers = [element(fqn, &["crates/infra/archi/"])];
-    assert!(
-        enabled(mixed.root(), &carriers),
-        "模型 toml + 含 fence 的载体并存 ⇒ 启用（模型文件不遮蔽载体）"
-    );
-
-    let cold = TempDir::new("enabled-cold-start");
-    fs::create_dir_all(archi_models_dir(cold.root())).expect("建契约目录");
-    let index = paths::index_path(cold.root());
-    fs::create_dir_all(index.parent().expect("索引有父目录")).expect("建索引目录");
-    assert!(
-        !enabled(cold.root(), &carriers),
-        "两目录在、零载体 ⇒ 未启用（零 panic）"
-    );
-}
-
-/// 边界（D-5 单点判定自证）：启用判据本体只在 `enabled` 一处（`schema_path` + `is_file`，
-/// 零 `contract_path`）；`artifact_check` 与 `findings` 各恰一处调用它；旧 fence 面判据零残留。
-#[test]
-fn enabled判定单点自证() {
-    let source = include_str!("mod.rs");
-    let start = source.find("pub fn enabled(").expect("`enabled` 在案");
-    let rest = &source[start..];
-    let end = rest.find("\n}\n").expect("函数体收尾");
-    let body = &rest[..end];
-    assert!(
-        body.contains("schema_on_disk("),
-        "启用判据本体经 `schema_on_disk` 单点：{body}"
-    );
-    assert!(
-        !body.contains("contract_path("),
-        "文档在盘与否零参与（`docMissing` 永不纳管）：{body}"
-    );
-    for retired in ["has_api_fence", "facts_enabled", "doc_facts"] {
-        assert_eq!(
-            source.matches(retired).count(),
-            0,
-            "旧判据 `{retired}` 已整体退役"
-        );
-    }
-    // 两处消费方各恰一处调用（生成预览 + 判据装配），零第三处
-    for caller in ["artifact_check", "findings"] {
-        let start = source.find(&format!("pub fn {caller}(")).expect("函数在案");
-        let rest = &source[start..];
-        let end = rest.find("\n}\n").expect("函数体收尾");
-        assert_eq!(
-            rest[..end].matches("enabled(root").count(),
-            1,
-            "`{caller}` 恰好经 `enabled` 一次"
-        );
-    }
-}
-
 /// 正向（AC-4 读数守恒）：契约 md 与模型 toml 同住 `models/`（md 在 `<分层目录…>/` 子目录）
 /// 时启用，`load_contracts` 正常出三表——模型文件混居零结构诊断。
 #[test]
@@ -5140,10 +4783,6 @@ fn load_contracts双身份混居仍出三表() {
     temp.write_pair(fqn);
 
     let elements = [element(fqn, &["crates/infra/archi/"])];
-    assert!(
-        enabled(temp.root(), &elements),
-        "md 落 `models/<分层目录…>/` 子目录仍启用"
-    );
     let snapshot = load_contracts(temp.root(), &elements).expect("混居不产出结构诊断");
     assert_eq!(snapshot.contracts.len(), 1, "contracts 就位");
     assert_eq!(snapshot.schemas.len(), 1, "schemas 就位");
@@ -5185,7 +4824,7 @@ fn findings计数与模型文件混居无关() {
         element(with_contract, &["src/alpha/"]),
         element(without, &["src/beta/"]),
     ];
-    let found = findings(temp.root(), &elements).expect("判据应成功");
+    let found = findings(temp.root(), &elements, &ElementFacts::default()).expect("判据应成功");
     let count = |kind: &str| -> usize {
         found
             .iter()
@@ -5221,9 +4860,18 @@ fn findings计数与模型文件混居无关() {
             .collect::<Vec<_>>()
     );
     assert_eq!(
-        found.len(),
+        count("schemaMissing"),
         1,
-        "模型 toml 与契约子树混居零附加判据：{:?}",
+        "同批缺接口定义一条：{:?}",
+        found
+            .iter()
+            .map(|finding| finding.kind.as_str())
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(
+        found.len(),
+        2,
+        "模型 toml 与契约子树混居零附加判据（只有资产段两条）：{:?}",
         found
             .iter()
             .map(|finding| finding.kind.as_str())
@@ -5288,7 +4936,7 @@ fn findings离线可推读数四十四减二减一() {
         "契约文件在案恰 1 份（落在 `models/Core/` 下）"
     );
 
-    let found = findings(temp.root(), &elements).expect("判据应成功");
+    let found = findings(temp.root(), &elements, &ElementFacts::default()).expect("判据应成功");
     let count = |kind: &str| -> usize {
         found
             .iter()
@@ -5328,80 +4976,19 @@ fn findings离线可推读数四十四减二减一() {
             .collect::<Vec<_>>()
     );
     assert_eq!(
+        count("schemaMissing"),
+        41,
+        "41 份接口定义缺失各一条（资产段并列、与文档缺口互不遮蔽）：{:?}",
+        found
+            .iter()
+            .map(|finding| (finding.kind.as_str(), finding.element.clone()))
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(
         found.len(),
-        43,
-        "判据总数 43（`docMissing 43` 独占，分母 44 减已兑现 1 份）"
+        84,
+        "判据总数 84 = docMissing 43 + schemaMissing 41（分母 44 减已兑现 1 份、减 2 个留白）"
     );
-}
-
-// ===========================================================================
-// 启用判据：`<叶段>.schema.json` 在盘
-// ===========================================================================
-
-/// 正向：两份元素其一 `<叶段>.schema.json` 在盘即启用；元素顺序与 `path` 段数无关。
-#[test]
-fn enabled任一份载体含fence即启用() {
-    let temp = TempDir::new("enabled-any-carrier");
-    let live = "App.Core.Live";
-    let dark = "App.Core.Dark";
-    temp.write_schema(live, &pilot_schema(live));
-    let elements = [element(live, &["src/live/"]), element(dark, &["src/dark/"])];
-    assert!(
-        enabled(temp.root(), &elements),
-        "两份元素其一 schema 在盘即启用"
-    );
-
-    // 深度无关：任意分层深度的 `<叶段>.schema.json` 都按 FQN 派生落点判定
-    for index in ["App.Core.Deep", "App.Backend.Infra.Agent.Session"] {
-        let temp = TempDir::new(&format!("enabled-depth-{index}"));
-        temp.write_schema(index, &pilot_schema(index));
-        assert!(
-            enabled(temp.root(), &[element(index, &["src/pos/"])]),
-            "{index} 的 schema 在盘仍命中"
-        );
-    }
-}
-
-/// 异常（AC-7 反向判据）：旧「递归任意 `*.md` / 任意 `*.schema.json`」形态一律**不**构成
-/// 启用证据——文档位的历史 fence、`models/README.md`、`models/` 仅 `*.toml`、目录缺席。
-#[test]
-fn enabled旧判据残留形态一律不启用() {
-    let fqn = "App.Core.Candidate";
-
-    // ① 文档位（历史形态：正文含 `api-op` fence）不是启用证据
-    let doc_block = TempDir::new("enabled-plain-block");
-    doc_block.write_contract(fqn, &legacy_doc_with_fences(fqn));
-    assert!(
-        !enabled(doc_block.root(), &[element(fqn, &["src/b/"])]),
-        "文档位的 fence 不是接口事实"
-    );
-
-    // ② `models/README.md`（旧判据的「任意 md」形态）
-    let readme = TempDir::new("enabled-readme");
-    readme.write(".dev-team/architecture/models/README.md", "# 说明\n");
-    assert!(
-        !enabled(readme.root(), &[element(fqn, &["src/b/"])]),
-        "README.md 不是任何元素的接口文件"
-    );
-
-    // ③ `graph/model/` 仅 `*.toml`（模型声明不是启用证据）
-    let toml_only = TempDir::new("enabled-toml-only");
-    toml_only.write(
-        ".dev-team/architecture/graph/model/01-app.toml",
-        "[element.\"App\"]\nkind = \"package\"\n",
-    );
-    assert!(
-        !enabled(toml_only.root(), &[element(fqn, &["src/b/"])]),
-        "模型文件不是启用证据"
-    );
-
-    // ④ `models/` 缺席（冷启动）+ 零元素
-    let bare = TempDir::new("enabled-absent-models");
-    assert!(
-        !enabled(bare.root(), &[element(fqn, &["src/b/"])]),
-        "契约目录缺席 ⇒ 未启用（零 panic）"
-    );
-    assert!(!enabled(bare.root(), &[]), "零元素 ⇒ 未启用（零读盘）");
 }
 
 /// 边界：启用后缺派生 `<叶段>.md` 的 declared 元素 ⇒ 恰一条 `docMissing`（warn 档，不是
@@ -5428,28 +5015,44 @@ impl LocalArchiCheck {
         element(no_doc, &["src/nodoc/"]),
     ];
 
-    let first = findings(temp.root(), &elements).expect("缺文档不是错误");
-    assert_eq!(first.len(), 1, "一条 docMissing：{first:?}");
-    assert_eq!(first[0].kind, ArchiApiFindingKind::DocMissing, "判据种类");
-    assert_eq!(first[0].category, "doc", "分类 doc");
+    let first = findings(temp.root(), &elements, &ElementFacts::default()).expect("缺文档不是错误");
     assert_eq!(
-        first[0].element.as_deref(),
+        first.len(),
+        2,
+        "资产段两条（缺 md + 缺接口定义）：{first:?}"
+    );
+    let missing = first
+        .iter()
+        .find(|finding| finding.kind == ArchiApiFindingKind::DocMissing)
+        .expect("docMissing 在案");
+    assert_eq!(missing.category, "doc", "分类 doc");
+    assert_eq!(
+        missing.element.as_deref(),
         Some(no_doc),
         "判据归属缺文档的元素"
     );
-    let second = findings(temp.root(), &elements).expect("第二次");
+    assert!(
+        first
+            .iter()
+            .all(|finding| finding.element.as_deref() == Some(no_doc)),
+        "已齐备的元素零判据"
+    );
+    let second = findings(temp.root(), &elements, &ElementFacts::default()).expect("第二次");
     assert_eq!(first, second, "两次调用逐条相等（报告面可重复）");
 
     assert!(
-        findings(temp.root(), &[]).expect("空元素表").is_empty(),
+        findings(temp.root(), &[], &ElementFacts::default())
+            .expect("空元素表")
+            .is_empty(),
         "空元素表 ⇒ 空 Vec"
     );
 }
 
-/// 异常（D-5）：`findings` 体内零独立启用判定——`load_contracts(` 与 `enabled(root, elements)`
-/// 各恰 1 次（两处同源单点），文档事实经快照读取，零直接 `is_file(` 判定。
+/// 异常（两层退役）：`findings` 体内零启用位、零 `gating_findings`——装载单点恰一处、
+/// 文档事实经快照读取，零直接 `is_file(` 判定；`api::enabled` / `api::gating_findings`
+/// 在文件内零定义（零调用面见「判据装配零启用位」一例）。
 #[test]
-fn findings启用判据不独立装配() {
+fn findings两层退役且装载单点() {
     let source = include_str!("mod.rs");
     let start = source.find("pub fn findings(").expect("`findings` 在案");
     let rest = &source[start..];
@@ -5460,10 +5063,11 @@ fn findings启用判据不独立装配() {
         1,
         "装载单点恰一处：{body}"
     );
+    assert_eq!(body.matches("enabled(").count(), 0, "启用位已退役：{body}");
     assert_eq!(
-        body.matches("enabled(root, elements)").count(),
-        1,
-        "启用判据经 `enabled` 单点（不自行判定）：{body}"
+        body.matches("gating_findings").count(),
+        0,
+        "两层退役（零调用）：{body}"
     );
     assert!(
         body.contains("doc_present: &snapshot.doc_present"),
@@ -5471,7 +5075,17 @@ fn findings启用判据不独立装配() {
     );
     assert!(
         !body.contains("is_file("),
-        "`findings` 体内零直接读盘判定（存在性判定只在 `enabled` / `doc_presence`）：{body}"
+        "`findings` 体内零直接读盘判定（存在性判定只在 `doc_presence`）：{body}"
+    );
+    assert_eq!(
+        source.matches("fn enabled(").count(),
+        0,
+        "`api::enabled` 零定义"
+    );
+    assert_eq!(
+        source.matches("fn gating_findings(").count(),
+        0,
+        "`api::gating_findings` 零定义"
     );
 }
 
@@ -5489,20 +5103,27 @@ fn findings不可读载体走未启用而非io错误() {
     blank.api = ApiStatus::None;
     blank.doc = Some("guides/binary.md".to_owned());
 
-    let produced = match findings(temp.root(), &[blank]) {
+    let produced = match findings(
+        temp.root(),
+        std::slice::from_ref(&blank),
+        &ElementFacts::default(),
+    ) {
         Ok(produced) => produced,
         Err(error) => panic!("不可读载体不得打成 Io 错误：{error:?}"),
     };
-    assert!(produced.is_empty(), "启用判据为假 ⇒ 空判据集：{produced:?}");
+    assert!(
+        produced
+            .iter()
+            .all(|finding| finding.kind == ArchiApiFindingKind::DocMissing),
+        "无接口面时只可能是资产缺口判据：{produced:?}"
+    );
 }
 
-/// 异常：无模型（`.dev-team` 缺席）→ `artifact_check` 仍 `Ok` 且 `enabled = false`
-/// （冷启动态），不产出半真结果。
+/// 异常：无模型（`.dev-team` 缺席）→ `artifact_check` 仍 `Ok`（冷启动态），不产出半真结果。
 #[test]
-fn artifact_check冷启动ok且未启用() {
+fn artifact_check冷启动ok() {
     let temp = TempDir::new("artifact-cold-start");
     let dto = super::artifact_check(temp.root()).expect("无模型不是错误");
-    assert!(!dto.enabled, "冷启动 ⇒ 未启用");
     assert!(dto.mismatched.is_empty(), "零不符");
     assert!(dto.orphaned.is_empty(), "零孤儿");
     assert!(
@@ -5522,65 +5143,14 @@ fn artifact_check元素表取数单点() {
     let rest = &source[start..];
     let end = rest.find("\n}\n").expect("函数体收尾");
     let body = &rest[..end];
-    assert_eq!(
-        body.matches("elements_of(root)?").count(),
-        1,
-        "元素表只取一次：{body}"
+    assert!(
+        !body.contains("enabled"),
+        "`artifact_check` 零开关位（冷启动态由判据读数表达）：{body}"
     );
     assert!(
-        body.contains("enabled: enabled(root, &elements)"),
-        "`enabled` 由元素表派生：{body}"
+        body.contains("diff::compare(root)?"),
+        "比对照经 `diff::compare` 单点：{body}"
     );
-}
-
-/// 异常：判据归属的元素不在 `elements` 表内 ⇒ 落选（无承诺可对）；`docMissing` 两支
-/// （`declared` 载体不在盘 / `none` 未声明）都不纳管。
-#[test]
-fn gating_findings不在表内与两条docmissing均落选() {
-    let temp = TempDir::new("gating-not-in-table");
-    let fqn = "App.Core.Alpha";
-    temp.write_pair_schema(fqn, &empty_schema(fqn));
-    let elements = [element(fqn, &["src/alpha/"])];
-    let stranger = vec![api_finding(
-        Some("App.Core.Stranger"),
-        ArchiApiFindingKind::ApiMissing,
-    )];
-    assert!(
-        super::gating_findings(temp.root(), &elements, &stranger).is_empty(),
-        "元素不在表内 ⇒ 落选"
-    );
-
-    let mut blank = element("App.Core.Blank", &["src/blank/"]);
-    blank.api = ApiStatus::None;
-    // 本臂的 declared 元素**契约 md 不在盘**（`docMissing` 的另一支）
-    let in_play = [element("App.Core.NoContract", &["src/nc/"]), blank];
-    let doc_missing = vec![
-        api_finding(Some("App.Core.Blank"), ArchiApiFindingKind::DocMissing),
-        api_finding(Some("App.Core.NoContract"), ArchiApiFindingKind::DocMissing),
-    ];
-    assert!(
-        super::gating_findings(temp.root(), &in_play, &doc_missing).is_empty(),
-        "docMissing 两支都不纳管（承诺尚未成立）"
-    );
-}
-
-/// 边界：`declared` 元素写了 `doc` 且载体在盘（判据面报 `apiUnexpected`）→ 仍纳管
-/// （承诺已成立即纳管，矛盾本身照常进 status）；条目顺序与输入顺序一致。
-#[test]
-fn gating_findings留白矛盾仍纳管且保序() {
-    let temp = TempDir::new("gating-unexpected");
-    let fqn = "App.Core.Alpha";
-    temp.write_pair_schema(fqn, &empty_schema(fqn));
-    let mut subject = element(fqn, &["src/alpha/"]);
-    subject.doc = Some("guides/a.md".to_owned());
-    let findings = vec![
-        api_finding(Some(fqn), ArchiApiFindingKind::ApiUnexpected),
-        api_finding(Some(fqn), ArchiApiFindingKind::ApiUnexpected),
-        api_finding(Some(fqn), ArchiApiFindingKind::ApiUnexpected),
-    ];
-    let gated = super::gating_findings(temp.root(), &[subject], &findings);
-    assert_eq!(gated.len(), 3, "载体在盘 ⇒ 矛盾判据仍纳管");
-    assert_eq!(gated, findings, "过滤不改序");
 }
 
 // ===========================================================================
@@ -6220,9 +5790,7 @@ fn 出口面零别名与既有名单逐字不变() {
         "artifact_check",
         "bootstrap",
         "check as api_check",
-        "enabled as api_enabled",
         "findings",
-        "gating_findings",
         "load_contracts",
         "meta",
         "render_all",
@@ -6826,5 +6394,68 @@ fn 契约面两op经crate根零回归() {
         contract.matches("pub fn is_identifier").count(),
         1,
         "`is_identifier` 定义恰一处（契约面 op，本变更零 delta）"
+    );
+}
+
+/// 异常（AC-6 / AC-15）：crate 根再导出面——退役名零命中（`api_enabled` /
+/// `gating_findings` / `ArchiDriftMode` / `ArchiObservationKind` / `ArchiDriftObservation`）；
+/// 档位表与元素事实的单点出口在册且经**模块路径**可达；契约面两 op 经 crate 根零回归。
+#[test]
+fn crate根再导出面退役名零命中() {
+    let source = include_str!("../lib.rs");
+    for retired in [
+        "api_enabled",
+        "gating_findings",
+        "ArchiDriftMode",
+        "ArchiObservationKind",
+        "ArchiDriftObservation",
+    ] {
+        assert!(
+            !source.contains(retired),
+            "退役再导出名零命中：`{retired}`（本变更只删不加）"
+        );
+    }
+    for kept in [
+        "pub use drift::fact::{element_has_code, has_import_facts, ElementFacts};",
+        "drift_severity, severity,",
+        "pub use api::contract::is_identifier;",
+        "pub use api::paths::{is_fqn, schema_fqn};",
+    ] {
+        assert!(source.contains(kept), "单点出口在册：缺 `{kept}`");
+    }
+
+    // 模块路径可达（`pub mod` + `pub fn`）：档位表两函数按元素事实分档
+    assert_eq!(
+        crate::drift::report::severity(ArchiApiFindingKind::ApiMissing, true).as_str(),
+        "error",
+        "P3 有代码 ⇒ error（档位表单点经模块路径可用）"
+    );
+    assert_eq!(
+        crate::drift::report::severity(ArchiApiFindingKind::ApiMissing, false).as_str(),
+        "warn",
+        "P3 无代码 ⇒ warn（同一档位表单点）"
+    );
+    assert_eq!(
+        crate::drift::report::drift_severity(
+            crate::drift::report::ArchiDriftKind::UnusedDeclaration,
+            false,
+        )
+        .as_str(),
+        "warn",
+        "漂移侧档位表单点经模块路径可用（无代码 ⇒ warn）"
+    );
+
+    // 元素事实三件经模块路径可取（零新增根级再导出、零第二份判据）
+    let _element_has_code: fn(&Path, &ArchiElement) -> bool = crate::drift::fact::element_has_code;
+    let _has_import_facts: fn(&[crate::scan::DependencyEdge], &str) -> bool =
+        crate::drift::fact::has_import_facts;
+    let facts = crate::drift::fact::ElementFacts::default();
+    assert!(
+        !facts.has_code("App.Core.Absent"),
+        "空事实集合 ⇒ 零元素有代码（零 panic）"
+    );
+    assert!(
+        !facts.unresolved("App.Core.Absent"),
+        "空事实集合 ⇒ 零不可判元素（零 panic）"
     );
 }

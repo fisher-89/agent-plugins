@@ -1,9 +1,12 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import type { Channel } from '@tauri-apps/api/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 import { type ZodObject, type ZodType } from 'zod';
 
 import type { AgentRunMessage, FileWatchEvent, RunNotice } from '../types/dto';
-import { type ArchiDriftMode, commands } from '../types/generated/bindings';
+import { commands } from '../types/generated/bindings';
 import { argsSchemas, channelArgs, resultSchemas } from '../types/generated/bindings.zod';
 import { ipc } from './ipc';
 import { driftCount, driftReports, reportDrift, resetDrift } from './ipc-drift';
@@ -1130,17 +1133,16 @@ function driftEntry(kind = 'undeclaredDependency'): Record<string, unknown> {
 }
 
 /**
- * 全字段 `ArchiDriftReport`：14 个既有根级字段 + `apiFindings` 全部非空，嵌套面 model 5 / scan 7 / 条目 6 /
- * 命中点 4 / 结构诊断 5 各至少一项（单次 parse 即覆盖 drift / scan 图全部字段 getter）。
+ * 全字段 `ArchiDriftReport`：12 个根级字段 + `apiFindings` 全部非空，嵌套面 model 5 / scan 5 /
+ * 条目 6 / 命中点 4 / 结构诊断 5 各至少一项（单次 parse 即覆盖 drift / scan 图全部字段 getter）。
+ * `mode` / `base` / `observations` 三键随模式轴与观察桶退役。
  */
 function archiDriftReport(): Record<string, unknown> {
   return {
     version: 1,
     timestamp: '2026-10-20T08:31:12Z',
-    mode: 'incremental',
     root: '/repo',
     change: 'archi-check-and-gate',
-    base: 'HEAD',
     modelHash: 'sha256:9f2c1e',
     model: {
       elements: 50,
@@ -1150,8 +1152,6 @@ function archiDriftReport(): Record<string, unknown> {
       warnings: [driftEntry('noPath')],
     },
     scan: {
-      mode: 'incremental',
-      changedFiles: 12,
       scannedFiles: 10,
       excluded: [{ file: 'src/auth/auth.test.ts', rule: '**/*.test.ts' }],
       unmatchedFiles: ['src/shared/token.ts'],
@@ -1168,14 +1168,6 @@ function archiDriftReport(): Record<string, unknown> {
         reason: '迁移期',
         file: 'src/auth/token.ts',
         line: 3,
-      },
-    ],
-    observations: [
-      {
-        kind: 'unfulfilledDeclaration',
-        from: 'App.Auth',
-        to: 'App.Billing',
-        message: '本次扫描面内未见该 import',
       },
     ],
     apiFindings: [
@@ -1241,21 +1233,18 @@ function firstIssuePath(payload: unknown): string {
   return `#${first.path.map((segment) => `/${String(segment)}`).join('')}`;
 }
 
-/** 根级必填键（`ArchiDriftReport` 字段面全集：既有 14 + `apiFindings`）。 */
+/** 根级必填键（`ArchiDriftReport` 字段面全集：12 键，`mode` / `base` / `observations` 退役）。 */
 const ARCHI_ROOT_KEYS = [
   'version',
   'timestamp',
-  'mode',
   'root',
   'change',
-  'base',
   'modelHash',
   'model',
   'scan',
   'errors',
   'warnings',
   'suppressed',
-  'observations',
   'apiFindings',
   'status',
 ] as const;
@@ -1264,17 +1253,14 @@ const ARCHI_ROOT_KEYS = [
 const ARCHI_ROOT_WRONG_TYPES: ReadonlyArray<[string, unknown]> = [
   ['version', null],
   ['timestamp', 42],
-  ['mode', 'dirty'],
   ['root', 42],
   ['change', 42],
-  ['base', 42],
   ['modelHash', 42],
   ['model', []],
   ['scan', 'scan'],
   ['errors', 'errors'],
   ['warnings', {}],
   ['suppressed', 'suppressed'],
-  ['observations', 'observations'],
   ['status', 42],
 ];
 
@@ -1284,7 +1270,6 @@ const ARCHI_NESTED_KEYS: ReadonlyArray<[string, string[]]> = [
   ['scan.matched[0].files', ['scan', 'matched', '0', 'files']],
   ['errors[0].occurrences[0].typeOnly', ['errors', '0', 'occurrences', '0', 'typeOnly']],
   ['suppressed[0].reason', ['suppressed', '0', 'reason']],
-  ['observations[0].to', ['observations', '0', 'to']],
 ];
 
 /** 嵌套键 5 处的错类型取样。 */
@@ -1296,23 +1281,21 @@ const ARCHI_NESTED_WRONG_TYPES: ReadonlyArray<[string, string[], unknown]> = [
   ['suppressed[0].line', ['suppressed', '0', 'line'], 3.5],
 ];
 
-/** 九处数组字段（`[]` 与单元素两态、规模面）。 */
+/** 八处数组字段（`[]` 与单元素两态、规模面）。 */
 const ARCHI_ARRAY_PATHS: ReadonlyArray<[string, string[]]> = [
   ['errors', ['errors']],
   ['warnings', ['warnings']],
   ['model.warnings', ['model', 'warnings']],
   ['model.structuralErrors', ['model', 'structuralErrors']],
   ['suppressed', ['suppressed']],
-  ['observations', ['observations']],
   ['scan.excluded', ['scan', 'excluded']],
   ['scan.matched', ['scan', 'matched']],
   ['scan.unresolved', ['scan', 'unresolved']],
 ];
 
-/** 十处可空位（`null` 与有值两态）。 */
+/** 九处可空位（`null` 与有值两态）。 */
 const ARCHI_NULLABLE_PATHS: ReadonlyArray<[string, string[]]> = [
   ['change', ['change']],
-  ['base', ['base']],
   ['errors[0].from', ['errors', '0', 'from']],
   ['errors[0].to', ['errors', '0', 'to']],
   ['errors[0].gate', ['errors', '0', 'gate']],
@@ -1323,10 +1306,9 @@ const ARCHI_NULLABLE_PATHS: ReadonlyArray<[string, string[]]> = [
   ['scan.unresolved[0].specifier', ['scan', 'unresolved', '0', 'specifier']],
 ];
 
-/** u32 面六键（`0` 与 `4294967295` 两界）。 */
+/** u32 面五键（`0` 与 `4294967295` 两界）。 */
 const ARCHI_U32_PATHS: ReadonlyArray<[string, string[]]> = [
   ['version', ['version']],
-  ['scan.changedFiles', ['scan', 'changedFiles']],
   ['scan.scannedFiles', ['scan', 'scannedFiles']],
   ['model.elements', ['model', 'elements']],
   ['model.relations', ['model', 'relations']],
@@ -1342,24 +1324,33 @@ const ARCHI_STRING_PATHS: ReadonlyArray<[string, string[]]> = [
   ['scan.excluded[0].rule', ['scan', 'excluded', '0', 'rule']],
 ];
 
-/** 词外枚举值（各挂一处枚举面：status / mode / driftKind / observationKind / via）。 */
+/** `ArchiDriftKind` 七值（前五值序不变，两新值末位追加）。 */
+const ARCHI_DRIFT_KINDS = [
+  'undeclaredDependency',
+  'pathNotFound',
+  'ambiguousOwner',
+  'noPath',
+  'undeclaredApi',
+  'unfulfilledDeclaration',
+  'unusedDeclaration',
+] as const;
+
+/** 词外枚举值（各挂一处枚举面：status / driftKind / via）。 */
 const ARCHI_OUT_OF_VOCAB: ReadonlyArray<[string, string[], unknown]> = [
   ['status 词外值', ['status'], 'unknown'],
   ['status 大小写变体', ['status'], 'ArchiCheck'],
   ['status 空串', ['status'], ''],
   ['status null', ['status'], null],
-  ['mode 词外值', ['mode'], 'dirty'],
   ['driftKind 词外值', ['errors', '0', 'kind'], 'undeclared_dependency'],
-  ['observationKind 词外值', ['observations', '0', 'kind'], 'Unknown'],
   ['suppressVia 词外值', ['suppressed', '0', 'via'], 'INLINE'],
 ];
 
 describe('ipc archi_drift：resultSchemas.archiDrift 全字段 parse', () => {
-  it('14 根级字段全非空的报告 → safeParse 成功（drift / scan 图字段 getter 一次遍历全覆盖）', () => {
+  it('12 根级字段全非空的报告 → safeParse 成功（drift / scan 图字段 getter 一次遍历全覆盖）', () => {
     expect(parsesReport(archiDriftReport())).toBe(true);
   });
 
-  it('字段面计数在案：根 14 / model 5 / scan 7 / 条目 6 / 命中点 4 / 结构诊断 5', () => {
+  it('字段面计数在案：根 12 / model 5 / scan 5 / 条目 6 / 命中点 4 / 结构诊断 5', () => {
     const report = archiDriftReport();
     const model = report.model as Record<string, unknown>;
     const scan = report.scan as Record<string, unknown>;
@@ -1368,25 +1359,25 @@ describe('ipc archi_drift：resultSchemas.archiDrift 全字段 parse', () => {
     const [occurrence] = error.occurrences as Array<Record<string, unknown>>;
     const [diagnostic] = model.structuralErrors as Array<Record<string, unknown>>;
 
-    expect(Object.keys(report)).toHaveLength(15);
+    expect(Object.keys(report)).toHaveLength(12);
     expect(Object.keys(model)).toHaveLength(5);
-    expect(Object.keys(scan)).toHaveLength(7);
+    expect(Object.keys(scan)).toHaveLength(5);
     expect(Object.keys(error)).toHaveLength(6);
     expect(Object.keys(warning)).toHaveLength(6);
     expect(Object.keys(occurrence)).toHaveLength(4);
     expect(Object.keys(diagnostic)).toHaveLength(5);
   });
 
-  it('ipc.archiDrift 端到端（零漂移）：命令名 archi_drift、payload 键集恰 [root, mode]、原引用返回', async () => {
+  it('ipc.archiDrift 端到端（零漂移）：命令名 archi_drift、payload 键集恰 [root]、原引用返回', async () => {
     const report = archiDriftReport();
     invokeMock.mockResolvedValue(report);
 
-    const result = await ipc.archiDrift('/repo', 'incremental');
+    const result = await ipc.archiDrift('/repo');
 
     expect(invokeMock).toHaveBeenCalledTimes(1);
     expect(invokeMock.mock.calls[0][0]).toBe('archi_drift');
-    expect(Object.keys(payloadOf('archi_drift'))).toEqual(['root', 'mode']);
-    expect(payloadOf('archi_drift')).toEqual({ root: '/repo', mode: 'incremental' });
+    expect(Object.keys(payloadOf('archi_drift'))).toEqual(['root']);
+    expect(payloadOf('archi_drift')).toEqual({ root: '/repo' });
     expect(result).toBe(report);
     expect(driftCount()).toBe(0);
   });
@@ -1400,24 +1391,36 @@ describe('ipc archi_drift：枚举词面与可空位', () => {
     },
   );
 
-  it.each(['full', 'incremental'])('mode 合法值 %s → 根与 scan.mode 两处均 parse 通过', (mode) => {
-    expect(parsesReport(reportWith(['mode'], mode))).toBe(true);
-    expect(parsesReport(reportWith(['scan', 'mode'], mode))).toBe(true);
+  it('模式轴已退役：`mode` / `scan.mode` / `scan.changedFiles` 三处多余键 → parse 失败', () => {
+    expect(parsesReport(reportWith(['mode'], 'full'))).toBe(false);
+    expect(parsesReport(reportWith(['scan', 'mode'], 'full'))).toBe(false);
+    expect(parsesReport(reportWith(['scan', 'changedFiles'], 0))).toBe(false);
   });
 
-  it.each(['undeclaredDependency', 'pathNotFound', 'ambiguousOwner', 'noPath'])(
-    'errors[0].kind 合法值 %s → parse 通过',
-    (kind) => {
-      expect(parsesReport(reportWith(['errors', '0', 'kind'], kind))).toBe(true);
-    },
-  );
+  it.each(ARCHI_DRIFT_KINDS)('errors[0].kind 合法值 %s → parse 通过', (kind) => {
+    expect(parsesReport(reportWith(['errors', '0', 'kind'], kind))).toBe(true);
+  });
 
-  it.each(['unfulfilledDeclaration', 'unusedDeclaration'])(
-    'observations[0].kind 合法值 %s → parse 通过（词汇位保留，不因本期不产出而缺位）',
-    (kind) => {
-      expect(parsesReport(reportWith(['observations', '0', 'kind'], kind))).toBe(true);
-    },
-  );
+  it.each(ARCHI_DRIFT_KINDS)('warnings[0].kind 合法值 %s → parse 通过', (kind) => {
+    expect(parsesReport(reportWith(['warnings', '0', 'kind'], kind))).toBe(true);
+  });
+
+  it('P3 两档同词：unfulfilledDeclaration / unusedDeclaration 在两桶里都合法', () => {
+    for (const kind of ['unfulfilledDeclaration', 'unusedDeclaration']) {
+      expect(parsesReport(reportWith(['errors', '0', 'kind'], kind))).toBe(true);
+      expect(parsesReport(reportWith(['warnings', '0', 'kind'], kind))).toBe(true);
+    }
+  });
+
+  it('七值词表封闭：词外小写变体与旧值 undeclared_dependency 一律 parse 失败', () => {
+    for (const kind of ['unfulfilleddeclaration', 'unuseddeclaration', 'undeclared_dependency']) {
+      expect(parsesReport(reportWith(['errors', '0', 'kind'], kind))).toBe(false);
+    }
+  });
+
+  it('观察桶已退役：`observations` 多余键 → parse 失败', () => {
+    expect(parsesReport(reportWith(['observations'], []))).toBe(false);
+  });
 
   it.each(['config', 'inline'])('suppressed[0].via 合法值 %s → parse 通过', (via) => {
     expect(parsesReport(reportWith(['suppressed', '0', 'via'], via))).toBe(true);
@@ -1486,7 +1489,7 @@ describe('ipc archi_drift：必填字段缺失与错类型必拒', () => {
     const dirty = reportWith(['surplus'], 1);
     invokeMock.mockResolvedValue(dirty);
 
-    const result = await ipc.archiDrift('/repo', 'full');
+    const result = await ipc.archiDrift('/repo');
 
     expect(driftCount()).toBe(1);
     expect(result).toBe(dirty);
@@ -1555,7 +1558,7 @@ describe('ipc archi_drift：结果面脏值只上报、参数面本地拒', () =
       const dirty = reportWith(segments, value);
       invokeMock.mockResolvedValue(dirty);
 
-      const result = await ipc.archiDrift('/repo', 'incremental');
+      const result = await ipc.archiDrift('/repo');
 
       expect(result).toBe(dirty);
       expect(driftCount()).toBe(1);
@@ -1571,7 +1574,7 @@ describe('ipc archi_drift：结果面脏值只上报、参数面本地拒', () =
     const dirty = reportWith(['status'], 'dirty');
     invokeMock.mockResolvedValue(dirty);
 
-    const result = await ipc.archiDrift('/repo', 'incremental');
+    const result = await ipc.archiDrift('/repo');
 
     expect(result).toBe(dirty);
     expect(driftCount()).toBe(1);
@@ -1582,7 +1585,7 @@ describe('ipc archi_drift：结果面脏值只上报、参数面本地拒', () =
   });
 
   it('root 传数字 → IpcArgsError（cmd archiDrift / path #/root / expected string）、invoke 零调用', async () => {
-    const error = await rejectionOf(ipc.archiDrift(42 as unknown as string, 'incremental'));
+    const error = await rejectionOf(ipc.archiDrift(42 as unknown as string));
 
     const view = expectArgsError(error);
     expect(view.cmd).toBe('archiDrift');
@@ -1592,22 +1595,6 @@ describe('ipc archi_drift：结果面脏值只上报、参数面本地拒', () =
     expect(invokeMock).not.toHaveBeenCalled();
     expect(driftCount()).toBe(0);
   });
-
-  it.each([
-    ['词外值', 'dirty'],
-    ['null', null],
-  ] as ReadonlyArray<[string, unknown]>)(
-    'mode 传 %s → 本地拒（路径 #/mode）、零 IPC 往返',
-    async (_label, mode) => {
-      const error = await rejectionOf(ipc.archiDrift('/repo', mode as ArchiDriftMode));
-
-      const view = expectArgsError(error);
-      expect(view.cmd).toBe('archiDrift');
-      expect(view.path).toBe('#/mode');
-      expect(view.got).toBe(mode);
-      expect(invokeMock).not.toHaveBeenCalled();
-    },
-  );
 });
 
 describe('ipc archi_drift：三表表项形态与无状态残留', () => {
@@ -1618,7 +1605,7 @@ describe('ipc archi_drift：三表表项形态与无状态残留', () => {
     expect(Object.keys(table)).toHaveLength(0);
     invokeMock.mockResolvedValue(archiDriftReport());
 
-    await ipc.archiDrift('/repo', 'full');
+    await ipc.archiDrift('/repo');
 
     expect(invokeMock).toHaveBeenCalledTimes(1);
     expect(driftCount()).toBe(0);
@@ -1641,9 +1628,166 @@ describe('ipc archi_drift：三表表项形态与无状态残留', () => {
     }
   });
 
-  it('argsSchemas.archiDrift.shape 键序恰 [root, mode]（与 bindings.ts 形参序对位）', () => {
+  it('argsSchemas.archiDrift.shape 键序恰 [root]（与 bindings.ts 形参序对位）', () => {
     const schema = Reflect.get(argsSchemas, 'archiDrift') as ZodObject;
 
-    expect(Object.keys(schema.shape)).toEqual(['root', 'mode']);
+    expect(Object.keys(schema.shape)).toEqual(['root']);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// `archi_api_check` 命令面：四键 DTO（`enabled` 随「接口面未启用」态退役）
+// ---------------------------------------------------------------------------
+
+/** 四键 `ArchiApiCheck` 夹具（三列各一条；零 `enabled`）。 */
+function apiCheck(): Record<string, unknown> {
+  return {
+    meta: { toolVersion: '0.7.36', commonDigest: `sha256:${'c'.repeat(64)}` },
+    mismatched: ['crates/core/archi/src/lib.i.rs'],
+    orphaned: ['crates/core/archi/src/lib.i.ts'],
+    missing: ['INDEX.toml'],
+  };
+}
+
+/** `resultSchemas.archiApiCheck` 表项（getter → `z.lazy`，每次读取新实例）。 */
+function apiCheckSchema(): ZodType {
+  return Reflect.get(resultSchemas, 'archiApiCheck') as ZodType;
+}
+
+/** api_check payload 的 parse 是否通过。 */
+function parsesApiCheck(payload: unknown): boolean {
+  return apiCheckSchema().safeParse(payload).success;
+}
+
+/** 生成物的 `z.union([z.literal(…)…])` 枚举词（按声明序）。 */
+function zodLiteralsOf(source: string, name: string): string[] {
+  const marker = `export const ${name}Schema = z.union([`;
+  const start = source.indexOf(marker);
+  if (start < 0) throw new Error(`未找到 ${name}Schema 声明`);
+  const end = source.indexOf(']);', start);
+  const block = source.slice(start, end);
+  return [...block.matchAll(/z\.literal\("([^"]+)"\)/g)].map((match) => match[1]!);
+}
+
+/** 生成物全文（vitest 以包根为 cwd，`src/**` 为稳定相对面）。 */
+function generatedSource(relative: string): string {
+  return readFileSync(resolve(process.cwd(), relative), 'utf8');
+}
+
+describe('ipc archi_api_check：四键 DTO', () => {
+  it('四键夹具 → safeParse 成功且键集恰 [meta, mismatched, orphaned, missing]', () => {
+    const fixture = apiCheck();
+
+    expect(parsesApiCheck(fixture)).toBe(true);
+    expect(Object.keys(fixture)).toEqual(['meta', 'mismatched', 'orphaned', 'missing']);
+    expect(Object.keys(fixture)).toHaveLength(4);
+  });
+
+  it('enabled 旧报文 → parse 失败（strictObject 拒绝多余键，旧态不得复活）', () => {
+    expect(parsesApiCheck({ ...apiCheck(), enabled: true })).toBe(false);
+    expect(parsesApiCheck({ ...apiCheck(), enabled: false })).toBe(false);
+  });
+
+  it('生成绑定文本面零 enabled（类型与 schema 两面同源）', () => {
+    expect(generatedSource('src/types/generated/bindings.ts')).not.toContain('enabled');
+    expect(generatedSource('src/types/generated/bindings.zod.ts')).not.toContain('enabled');
+  });
+
+  it('ipc.archiApiCheck 端到端（零漂移）：命令名 archi_api_check、payload 键集恰 [root]', async () => {
+    const fixture = apiCheck();
+    invokeMock.mockResolvedValue(fixture);
+
+    const result = await ipc.archiApiCheck('/repo');
+
+    expect(invokeMock.mock.calls[0][0]).toBe('archi_api_check');
+    expect(Object.keys(payloadOf('archi_api_check'))).toEqual(['root']);
+    expect(payloadOf('archi_api_check')).toEqual({ root: '/repo' });
+    expect(result).toBe(fixture);
+    expect(driftCount()).toBe(0);
+  });
+
+  it('argsSchemas.archiApiCheck.shape 键序恰 [root]；channelArgs 表项为空对象', () => {
+    const schema = Reflect.get(argsSchemas, 'archiApiCheck') as ZodObject;
+
+    expect(Object.keys(schema.shape)).toEqual(['root']);
+    expect(Reflect.get(channelArgs, 'archiApiCheck')).toEqual({});
+  });
+
+  it('缺 meta / meta 多一键 / 三列给非字符串项 → parse 失败（strictObject 深层生效）', () => {
+    const [meta, mismatched] = [apiCheck().meta, apiCheck().mismatched];
+    expect(parsesApiCheck({ mismatched, orphaned: [], missing: [] })).toBe(false);
+    expect(parsesApiCheck({ ...apiCheck(), meta: { ...(meta as object), extra: 1 } })).toBe(false);
+    expect(parsesApiCheck({ ...apiCheck(), mismatched: [42] })).toBe(false);
+  });
+
+  it('三列边界：空数组 / 单元素 / 千条 / 特殊字符路径均纯透传', () => {
+    expect(parsesApiCheck({ ...apiCheck(), mismatched: [], orphaned: [], missing: [] })).toBe(true);
+    expect(parsesApiCheck({ ...apiCheck(), missing: ['行\n列\0🎯.i.rs'] })).toBe(true);
+    expect(
+      parsesApiCheck({
+        ...apiCheck(),
+        mismatched: Array.from({ length: 1000 }, (_, index) => `m${index}.i.rs`),
+      }),
+    ).toBe(true);
+  });
+
+  it('带多余键的旧报文经 ipc 调用 → 只记 1 条漂移、返回值原引用（soft-report）', async () => {
+    const dirty = { ...apiCheck(), enabled: true };
+    invokeMock.mockResolvedValue(dirty);
+
+    const result = await ipc.archiApiCheck('/repo');
+
+    expect(driftCount()).toBe(1);
+    expect(driftReports()[0].cmd).toBe('archiApiCheck');
+    expect(result).toBe(dirty);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 生成绑定面：`ArchiObservationKind` / `ArchiDriftMode` 零定义（词边界判据，
+// 不误伤同前缀的 `ArchiDriftModel`）
+// ---------------------------------------------------------------------------
+
+describe('ipc 生成绑定面：两种退役类型零定义', () => {
+  const RETIRED = [/ArchiObservationKind/, /ArchiDriftMode\b/] as const;
+
+  it('bindings.ts / bindings.zod.ts 文本内两种退役类型零命中', () => {
+    for (const relative of [
+      'src/types/generated/bindings.ts',
+      'src/types/generated/bindings.zod.ts',
+    ]) {
+      const source = generatedSource(relative);
+      for (const pattern of RETIRED) {
+        expect(pattern.test(source), `${relative} 零 ${pattern.source}`).toBe(false);
+      }
+      // 同前缀的在册类型仍在场（词边界判据非全文禁词）
+      expect(source).toContain('ArchiDriftModel');
+    }
+  });
+
+  it('resultSchemas / argsSchemas 无两种退役类型的同名表项', () => {
+    for (const table of [resultSchemas, argsSchemas, channelArgs]) {
+      const names = Object.keys(table);
+      expect(names).not.toContain('archiObservationKind');
+      expect(names).not.toContain('ArchiObservationKind');
+      expect(names).not.toContain('ArchiDriftMode');
+    }
+  });
+
+  it('生成物的 ArchiDriftKind 七值且前五值序不变（两新值末位追加）', () => {
+    const literals = zodLiteralsOf(
+      generatedSource('src/types/generated/bindings.zod.ts'),
+      'ArchiDriftKind',
+    );
+
+    expect(literals).toEqual([...ARCHI_DRIFT_KINDS]);
+    expect(literals.slice(0, 5)).toEqual([
+      'undeclaredDependency',
+      'pathNotFound',
+      'ambiguousOwner',
+      'noPath',
+      'undeclaredApi',
+    ]);
+    expect(literals.slice(5)).toEqual(['unfulfilledDeclaration', 'unusedDeclaration']);
   });
 });

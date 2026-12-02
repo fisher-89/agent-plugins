@@ -2,12 +2,13 @@
 //! （`summary` ⊂ `entries` ⊂ `files`）、键集齐备、`durationMs` 透传、常态量大报告
 //! 的「路径串只在 files 侧」纪律，以及 `DRIFT_SCOPES` 词表单点。
 //!
-//! 零 mock：`Report` 由真实 `archi::drift::check(Full, …)` 在真实 tempdir 盘面上产出
+//! 零 mock：`Report` 由真实 `archi::drift::check(…)` 在真实 tempdir 盘面上产出
 //! ——直构 30+ 字段的替身会掩盖真实计数形态（本模块只裁剪，报告形态即被测事实）。
 
 use std::path::Path;
 
-use archi::drift::{check, ArchiDriftMode, CheckInput, Report};
+use archi::drift::report::{severity, ApiFindingSeverity, ArchiApiFinding, ArchiApiFindingKind};
+use archi::drift::{check, CheckInput, Report};
 use foundation::cancel::CancelFlag;
 use serde_json::Value;
 
@@ -37,8 +38,6 @@ fn write_model(root: &Path, content: &str) {
 fn report_of(root: &Path) -> Report {
     check(CheckInput {
         root,
-        mode: ArchiDriftMode::Full,
-        changed: &[],
         change: None,
         cancel: CancelFlag::never(),
     })
@@ -53,6 +52,20 @@ fn keys(value: &Value) -> Vec<String> {
         .keys()
         .cloned()
         .collect()
+}
+
+/// 契约判据夹具：`tier` 显式给定（进程内派生态，MUST NOT 落线），与 `kind` 的判据
+/// 档位可以刻意相反——反证「按 `kind` 重算」的前提。
+fn api_finding(kind: ArchiApiFindingKind, tier: ApiFindingSeverity) -> ArchiApiFinding {
+    ArchiApiFinding {
+        kind,
+        category: kind.as_str().to_owned(),
+        element: Some("App.Auth".to_owned()),
+        target: None,
+        message: format!("夹具条目 {}", kind.as_str()),
+        occurrences: Vec::new(),
+        tier,
+    }
 }
 
 /// 健康盘面：一元素认领 `src/auth/`，另有一处无主源文件（常态 unmatched）。
@@ -93,7 +106,6 @@ fn drift_summary键集齐备() {
     assert_eq!(
         keys(&summary),
         vec![
-            "mode",
             "status",
             "passed",
             "modelHash",
@@ -110,20 +122,23 @@ fn drift_summary键集齐备() {
         .collect::<Vec<String>>(),
         "summary 键集逐项在场"
     );
-    assert_eq!(summary["mode"], "full", "恒全量模式");
+    assert!(
+        summary.get("mode").is_none(),
+        "`mode` 已退役（模式轴撤线）：{}",
+        summary
+    );
     assert_eq!(summary["status"], report.status.as_str());
     assert_eq!(summary["passed"], report.passed());
     assert_eq!(summary["modelHash"], report.model_hash);
 
-    for key in [
-        "errors",
-        "warnings",
-        "suppressed",
-        "observations",
-        "modelWarnings",
-    ] {
+    for key in ["errors", "warnings", "suppressed", "modelWarnings"] {
         assert!(summary["counts"][key].is_u64(), "counts.{key} 为计数字段");
     }
+    assert!(
+        summary["counts"].get("observations").is_none(),
+        "`counts.observations` 槽位随观察桶退役：{}",
+        summary["counts"]
+    );
     assert_eq!(
         summary["counts"]["errors"],
         report.errors.len(),
@@ -136,10 +151,14 @@ fn drift_summary键集齐备() {
     );
     assert!(
         summary["counts"]["apiFindings"]["bySeverity"].is_object(),
-        "bySeverity 为对象（四档计数位恒在场）"
+        "bySeverity 为对象（两档计数位恒在场）"
+    );
+    assert!(
+        summary["counts"]["scan"].get("changedFiles").is_none(),
+        "`changedFiles` 槽位随增量轴退役：{}",
+        summary["counts"]["scan"]
     );
     for key in [
-        "changedFiles",
         "scannedFiles",
         "excluded",
         "unmatched",
@@ -168,6 +187,105 @@ fn drift_summary键集齐备() {
             && summary["model"]["byGate"]["off"].is_u64()
             && summary["model"]["structuralErrorCount"].is_u64(),
         "model 面计数与 gate 三档齐备"
+    );
+}
+
+/// 正向（`bySeverity` 恰两键）：键集逐字 = 档位词表（`error` / `warn`，`Off` 档退役），
+/// 两档计数位恒在场（零条也是 `0`），且两档计数和 = 契约判据总数。
+#[test]
+fn drift_summary_byseverity恰两键且计数和等于总数() {
+    let healthy = healthy_root("severity-keys");
+    let empty = tempfile::Builder::new()
+        .prefix("sdk-archi-drift-view-severity-empty-")
+        .tempdir()
+        .expect("创建合成目录失败");
+
+    let mut expected: Vec<&'static str> = ApiFindingSeverity::ALL
+        .iter()
+        .map(|severity| severity.as_str())
+        .collect();
+    expected.sort_unstable();
+
+    for root in [healthy.path(), empty.path()] {
+        let report = report_of(root);
+        let summary = drift_summary(&report, 0);
+        let by_severity = summary["counts"]["apiFindings"]["bySeverity"]
+            .as_object()
+            .expect("bySeverity 恒为对象");
+        let keys: Vec<&str> = by_severity.keys().map(String::as_str).collect();
+
+        assert_eq!(
+            keys,
+            vec!["error", "warn"],
+            "恰两键且键序为字典序：{by_severity:?}"
+        );
+        assert_eq!(keys, expected, "键集 = 档位词表单源（零第三档）");
+        let total: u64 = by_severity
+            .values()
+            .map(|count| count.as_u64().expect("计数为无符号整数"))
+            .sum();
+        assert_eq!(
+            total as usize,
+            report.api_findings.len(),
+            "两档计数和 = apiFindings.len()：{by_severity:?}"
+        );
+        assert_eq!(
+            summary["counts"]["apiFindings"]["total"],
+            Value::from(report.api_findings.len()),
+            "总数位与两档计数和同源"
+        );
+    }
+}
+
+/// 异常（反证「按 `kind` 重算」）：`bySeverity` 读 `finding.tier` 而非 `kind`——
+/// `kind = apiMissing`（元素有代码时 `severity(.., true) == error`）但 `tier = warn`
+/// 的条目计入 `warn`；`kind = docMissing`（恒 `warn`）但 `tier = error` 的条目计入
+/// `error`。
+#[test]
+fn drift_summary_byseverity读tier不读kind() {
+    let root = healthy_root("severity-tier");
+    let mut report = report_of(root.path());
+    report.api_findings = vec![
+        api_finding(ArchiApiFindingKind::ApiMissing, ApiFindingSeverity::Warn),
+        api_finding(ArchiApiFindingKind::ApiMissing, ApiFindingSeverity::Warn),
+        api_finding(ArchiApiFindingKind::DocMissing, ApiFindingSeverity::Error),
+    ];
+
+    let summary = drift_summary(&report, 0);
+    let by_severity = summary["counts"]["apiFindings"]["bySeverity"]
+        .as_object()
+        .expect("bySeverity 恒为对象");
+
+    assert_eq!(by_severity.len(), 2, "恰两键：{by_severity:?}");
+    assert_eq!(
+        by_severity["warn"],
+        Value::from(2),
+        "两条 tier = warn（其中两条 kind 按判据本是 error 档）：{by_severity:?}"
+    );
+    assert_eq!(
+        by_severity["error"],
+        Value::from(1),
+        "一条 tier = error（其 kind 按判据本是 warn 档）：{by_severity:?}"
+    );
+
+    // 同一夹具按 `kind` × 元素有代码重算 ⇒ warn 1 / error 2（与实测相反），故本用例
+    // 把「读 `tier` 而非 `kind`」钉死：任一方向改成按 kind 重算，两条断言必红。
+    let mut by_kind = (0_usize, 0_usize);
+    for finding in &report.api_findings {
+        match severity(finding.kind, true) {
+            ApiFindingSeverity::Warn => by_kind.0 += 1,
+            ApiFindingSeverity::Error => by_kind.1 += 1,
+        }
+    }
+    assert_eq!(
+        by_kind,
+        (1, 2),
+        "按 kind 重算得 warn 1 / error 2（与按 tier 的 2 / 1 相反）"
+    );
+    assert_eq!(
+        severity(ArchiApiFindingKind::ApiMissing, true).as_str(),
+        "error",
+        "apiMissing 在元素有代码时按判据是 error 档（反证的前提）"
     );
 }
 
@@ -207,7 +325,11 @@ fn drift_summary空报告键不缺席() {
     );
     assert_eq!(summary["counts"]["errors"], Value::from(0));
     assert_eq!(summary["counts"]["warnings"], Value::from(0));
-    assert_eq!(summary["counts"]["observations"], Value::from(0));
+    assert!(
+        summary["counts"].get("observations").is_none(),
+        "`counts.observations` 槽位随观察桶退役：{}",
+        summary["counts"]
+    );
     assert_eq!(
         summary["counts"]["apiFindings"]["total"],
         Value::from(0),
@@ -248,24 +370,27 @@ fn drift_summary常态unmatched只在计数位() {
         orphans.push(relative);
     }
     let report = report_of(root.path());
-    // `gate = off` 的元素不参与归属 ⇒ 它覆盖的 `src/auth/lib.rs` 同样计入 unmatched
-    //（这正是「gate 全 off 时 unmatchedFiles 是常态」的形态）
+    // `gate = off` 的元素同样参与归属（归属是事实面、零定级语义）⇒ 它覆盖的
+    // `src/auth/lib.rs` 进 matched，不进 unmatched
     assert_eq!(
         report.scan.unmatched_files.len(),
-        orphans.len() + 1,
-        "无主源文件逐条进 unmatched 清单（含 off 档元素覆盖文件）"
+        orphans.len(),
+        "无主源文件逐条进 unmatched 清单"
     );
-    assert_eq!(
-        report.scan.matched.len(),
-        0,
-        "off 档元素零归属（matched 空）"
+    assert!(
+        !report
+            .scan
+            .unmatched_files
+            .contains(&"src/auth/lib.rs".to_owned()),
+        "off 档元素覆盖的文件不进 unmatched：{:?}",
+        report.scan.unmatched_files
     );
 
     let summary = drift_summary(&report, 3);
     assert_eq!(
         summary["counts"]["scan"]["unmatched"],
-        Value::from(orphans.len() + 1),
-        "计数位等于清单长度（含 off 档元素覆盖文件）"
+        Value::from(orphans.len()),
+        "计数位等于清单长度"
     );
     let text = serde_json::to_string(&summary).expect("序列化成功");
     for orphan in &orphans {
@@ -276,8 +401,8 @@ fn drift_summary常态unmatched只在计数位() {
     }
 }
 
-/// 异常：`errors` 非空 → `status = "errors"` 且 `passed = false`（与
-/// `report.passed()` 同值——投影不另算一份门禁布尔）。
+/// 异常：`warnings` 非空 → `status = "warnings"` 且 `passed = true`（与
+/// `report.passed()` 同值——投影不另算一份门禁布尔；`path` 失效是资产债、不进 `errors`）。
 #[test]
 fn drift_summary错误面与passed同源() {
     let root = tempfile::Builder::new()
@@ -298,21 +423,30 @@ fn drift_summary错误面与passed同源() {
     );
     write_file(root.path(), "src/other/thing.ts", "export const x = 1;\n");
     let report = report_of(root.path());
-    assert!(!report.errors.is_empty(), "strict 档 path 失效进 errors");
+    assert!(
+        report.errors.is_empty(),
+        "path 失效是资产债 ⇒ 不进 errors：{:?}",
+        report.errors
+    );
+    assert!(
+        !report.warnings.is_empty(),
+        "path 失效进 warnings：{:?}",
+        report.warnings
+    );
 
     let summary = drift_summary(&report, 1);
-    assert_eq!(summary["status"], "errors");
-    assert_eq!(summary["passed"], Value::Bool(false));
+    assert_eq!(summary["status"], "warnings");
+    assert_eq!(summary["passed"], Value::Bool(true));
     assert_eq!(
         summary["passed"],
         Value::Bool(report.passed()),
         "passed 与 report.passed() 同源"
     );
     assert!(
-        summary["errors"]
+        summary["warnings"]
             .as_array()
             .is_some_and(|items| !items.is_empty()),
-        "errors 明细在场"
+        "warnings 明细在场（资产债只抬 warnings）"
     );
 }
 
@@ -359,7 +493,7 @@ fn drift_summary坏模型结构错并列槽位() {
 /// 正向：`entries` 含 `summary` 全部键 ∧ 追加 `observations` 与契约判据条目明细
 /// （`byKind` 计数仍只在 `summary` 侧）。
 #[test]
-fn drift_entries在summary之上追加观察项与判据条目() {
+fn drift_entries在summary之上追加判据条目() {
     let root = healthy_root("entries");
     let report = report_of(root.path());
     let summary = drift_summary(&report, 5);
@@ -368,10 +502,9 @@ fn drift_entries在summary之上追加观察项与判据条目() {
     for key in keys(&summary) {
         assert!(entries.get(&key).is_some(), "entries 应含 summary 键 {key}");
     }
-    assert_eq!(
-        entries["observations"].as_array().map(Vec::len),
-        Some(report.observations.len()),
-        "观察项全量追加"
+    assert!(
+        entries.get("declarations").is_none() && entries.get("observations").is_none(),
+        "观察桶已退役：投影不出声明侧独立键（两值并入 errors / warnings）"
     );
     assert_eq!(
         entries["apiFindings"]["items"].as_array().map(Vec::len),
@@ -447,7 +580,8 @@ fn drift_files在entries之上追加四类清单() {
     );
 }
 
-/// 边界（表驱动）：`summary ⊂ entries ⊂ files`——键集严格包含、逐级只增不减。
+/// 边界（表驱动）：`summary ⊂ entries ⊂ files`——键集逐级包含、只增不减（`entries` 只在
+/// `apiFindings` 内追加 `items`，故顶层键数可与 `summary` 相同；`files` 另加一键）。
 #[test]
 fn 三scope键集严格包含() {
     let root = healthy_root("containment");
@@ -474,7 +608,7 @@ fn 三scope键集严格包含() {
             );
         }
         assert!(
-            outer_keys.len() > inner_keys.len(),
+            outer_keys.len() >= inner_keys.len(),
             "{context}：逐级只增不减（内 {} 键 / 外 {} 键）",
             inner_keys.len(),
             outer_keys.len()

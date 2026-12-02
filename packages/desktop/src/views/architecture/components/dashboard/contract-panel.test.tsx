@@ -14,9 +14,9 @@ import { ContractPanel, type ContractPanelProps } from './contract-panel';
 /**
  * `ContractPanel` 单测：两轴并列与各自
  * 计数（零跨轴合计）、三分组与组内计数、chip 由数据派生与过滤、条目点击 = 聚焦、路径行经
- * `FileViewer` + `read_file`、五态（加载 / 未启用 / 零差异零判据 / 检查失败行内 / 生成失败
+ * `FileViewer` + `read_file`、五态（加载 / 冷启动 / 零差异零判据 / 检查失败行内 / 生成失败
  * 顶部）与首帧未载入态的「解析中…」判定序、生成二次确认与调用序、`full` 零生成入口、
- * `meta` 头部短摘要、零第二份取数。
+ * `meta` 头部短摘要、零第二份取数、零 `enabled` 分支（`ArchiApiCheck` 四键 DTO 的取数面）。
  *
  * 进程边界 mock：`@tauri-apps/api/core` 的 `invoke`，按命令名分发 `archi_api_check` /
  * `archi_api_generate` / `read_file`。`useArchiApiCheck` / `FileViewer` / `StandardDialog` /
@@ -34,11 +34,10 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
 
 const ROOT = '/ws';
 
-/** 五字段 DTO 夹具（三列缺省空、`enabled` 缺省 true；头部载元取不含「6」的形态，
- * 便于「跨轴合计不得出现」的文本判据不被版本号误伤）。 */
+/** 四字段 DTO 夹具（三列缺省空；头部载元取不含「6」的形态，便于「跨轴合计不得出现」
+ * 的文本判据不被版本号误伤）。 */
 function apiCheck(overrides: Partial<ArchiApiCheck> = {}): ArchiApiCheck {
   return {
-    enabled: true,
     meta: { toolVersion: '0.1.0', commonDigest: `sha256:${'b'.repeat(64)}` },
     mismatched: [],
     orphaned: [],
@@ -353,15 +352,26 @@ describe('ContractPanel：状态矩阵', () => {
     );
   });
 
-  it('应在 enabled = false 的冷启动仍列出 missing 一条（不渲成空面板）', async () => {
-    serve(apiCheck({ enabled: false, missing: ['INDEX.toml'] }));
+  it('应在冷启动态（仅 INDEX 缺失）仍列出 missing 一条（不渲成空面板）', async () => {
+    serve(apiCheck({ missing: ['INDEX.toml'] }));
     renderPanel();
     await waitFor(() => expect(itemsIn('artifacts')).toHaveLength(1));
 
-    const status = screen.getByTestId('archi-contract-status').textContent ?? '';
-    expect(status).toContain('接口面未启用');
-    expect(status).toContain('INDEX.toml');
+    // 有欠账时状态行不出现（状态词只在「全绿 / 解析中 / 无根」三态给结论）
+    expect(screen.queryByTestId('archi-contract-status')).toBeNull();
     expect(itemsIn('artifacts')[0]?.getAttribute('data-kind')).toBe('missing');
+    expect(itemsIn('artifacts')[0]?.textContent ?? '').toContain('INDEX.toml');
+  });
+
+  it('应在四键 DTO（无 enabled）下照常渲三列且全文零「未启用」旧态', async () => {
+    serve(apiCheck({ mismatched: ['m.i.rs'], orphaned: ['o.i.ts'], missing: ['x.schema.json'] }));
+    renderPanel();
+    await waitFor(() => expect(itemsIn('artifacts')).toHaveLength(3));
+
+    expect(Object.keys(apiCheck())).toHaveLength(4);
+    expect('enabled' in apiCheck()).toBe(false);
+    expect(document.body.textContent ?? '').not.toContain('未启用');
+    expect(document.body.textContent ?? '').not.toContain('接口面未启用');
   });
 
   it('应在零差异零判据时渲「生成物最新，判据 0 条」且零 chip 零条目', async () => {
@@ -653,6 +663,17 @@ describe('ContractPanel：零第二份取数（源码自证）', () => {
       ).toBe(false);
     }
     expect(source).toContain('new Map<string, number>()');
+  });
+
+  it('应零 enabled 分支与零「接口面未启用」旧态（四键 DTO 的取数面）', () => {
+    const source = sourceOf('src/views/architecture/components/dashboard/contract-panel.tsx');
+    for (const retired of ['enabled', 'check.enabled', '接口面未启用']) {
+      expect(source.includes(retired), `contract-panel.tsx 零 ${retired}`).toBe(false);
+    }
+    // 冷启动态由判据 / 生成物读数呈现：`missing` 三列照常渲染（不另开状态分支）
+    expect(source.includes("'missing'")).toBe(true);
+    expect(source).toContain('mismatched');
+    expect(source).toContain('orphaned');
   });
 });
 

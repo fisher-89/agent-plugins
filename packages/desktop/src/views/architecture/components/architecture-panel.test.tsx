@@ -282,21 +282,19 @@ function callsOf(command: string): Record<string, unknown>[] {
     .map(([, params]) => (params ?? {}) as Record<string, unknown>);
 }
 
-/** 漂移报告 fixture（两段与状态可指定；其余字段取稳定默认值）。 */
+/** 漂移报告 fixture（声明侧 / 豁免两段与状态可指定；其余字段取稳定默认值）。 */
 function driftReport(
   options: {
-    observations?: ArchiDriftReport['observations'];
+    declarations?: ArchiDriftReport['warnings'];
     suppressed?: ArchiDriftReport['suppressed'];
     status?: ArchiDriftReport['status'];
   } = {},
 ): ArchiDriftReport {
   return {
-    version: 1,
+    version: 4,
     timestamp: '2026-10-20T08:31:12Z',
-    mode: 'full',
     root: 'C:demoalpha',
     change: null,
-    base: null,
     modelHash: 'sha256:00ff',
     model: {
       elements: 2,
@@ -306,8 +304,6 @@ function driftReport(
       warnings: [],
     },
     scan: {
-      mode: 'full',
-      changedFiles: 0,
       scannedFiles: 2,
       excluded: [],
       unmatchedFiles: [],
@@ -315,9 +311,8 @@ function driftReport(
       unresolved: [],
     },
     errors: [],
-    warnings: [],
+    warnings: options.declarations ?? [],
     suppressed: options.suppressed ?? [],
-    observations: options.observations ?? [],
     apiFindings: [],
     status: options.status ?? 'clean',
   };
@@ -853,12 +848,14 @@ describe('漂移面接线（AC-19）', () => {
     serveGraphAndDrift(
       healthyGraph(),
       driftReport({
-        observations: [
+        declarations: [
           {
             kind: 'unfulfilledDeclaration',
             from: 'App.Auth',
             to: 'App',
+            gate: null,
             message: '本次扫描面内未见 App.Auth → App 的 import',
+            occurrences: [],
           },
         ],
       }),
@@ -981,13 +978,13 @@ describe('漂移面接线（AC-19）', () => {
     expect(screen.queryAllByTestId(/^rf__node-/)).toHaveLength(0);
   });
 
-  it('应在两种挂载形态下把 mode 与 root 逐值透传给 archi_drift', async () => {
+  it('应在两种挂载形态下都把 root 逐值透传给 archi_drift（判定恒全仓、模式参已撤线）', async () => {
     for (const mode of ['full', 'incremental'] as const) {
       invokeMock.mockClear();
       serveGraphAndDrift(healthyGraph(), driftReport());
       render(<ArchitecturePanel root={'C:demoalpha'} mode={mode} />);
       await waitFor(() => expect(callsOf('archi_drift').length).toBeGreaterThan(0));
-      expect(callsOf('archi_drift').at(-1)).toEqual({ root: 'C:demoalpha', mode });
+      expect(callsOf('archi_drift').at(-1)).toEqual({ root: 'C:demoalpha' });
       cleanup();
     }
   });
@@ -1455,10 +1452,9 @@ describe('左栏文件树接线（AC-11 / AC-12 / AC-13）', () => {
 // 本变更：左栏第三视图（contract）+ `apiFindings` 下传 + full 模式权限
 // ---------------------------------------------------------------------------
 
-/** `archi_api_check` 的 DTO 夹具（三列缺省空、`enabled` 缺省 true）。 */
+/** `archi_api_check` 的 DTO 夹具（三列缺省空；`enabled` 已随判据启用口径退役）。 */
 function apiCheck(overrides: Record<string, unknown> = {}) {
   return {
-    enabled: true,
     meta: { toolVersion: '0.6.40', commonDigest: `sha256:${'a'.repeat(64)}` },
     mismatched: [],
     orphaned: [],
@@ -2343,9 +2339,9 @@ describe('左栏分段控件与缺省视图（AC-5 / AC-6）', () => {
 
       await waitFor(() => expect(screen.getByTestId('archi-element-tree')).toBeTruthy());
       expect(callsOf('archi_file_tree')).toHaveLength(0);
-      // 漂移载荷逐值透传（两挂载点的模式分流不被缺省视图影响）
+      // 漂移载荷逐值透传（判定恒全仓 ⇒ 只有 root；两挂载形态同判）
       await waitFor(() => expect(callsOf('archi_drift').length).toBeGreaterThan(0));
-      expect(callsOf('archi_drift').at(-1)).toEqual({ root: 'C:demoalpha', mode });
+      expect(callsOf('archi_drift').at(-1)).toEqual({ root: 'C:demoalpha' });
       cleanup();
     }
   });

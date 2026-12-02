@@ -1,10 +1,8 @@
 {
-  "version": 3,
+  "version": 4,
   "timestamp": "<timestamp>",
-  "mode": "full",
   "root": "<root>",
   "change": "api-mismatch",
-  "base": null,
   "modelHash": "sha256:7af8905b89810087e2b2ed115107c066ec53b12fccb2acd4c062c4061e38af4b",
   "model": {
     "elements": 2,
@@ -27,8 +25,6 @@
     ]
   },
   "scan": {
-    "mode": "full",
-    "changedFiles": 0,
     "scannedFiles": 1,
     "excluded": [],
     "unmatchedFiles": [],
@@ -45,7 +41,6 @@
   "errors": [],
   "warnings": [],
   "suppressed": [],
-  "observations": [],
   "apiFindings": [
     {
       "kind": "apiSignatureMismatch",

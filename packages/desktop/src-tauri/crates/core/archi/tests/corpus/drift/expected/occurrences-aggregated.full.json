@@ -1,10 +1,8 @@
 {
-  "version": 3,
+  "version": 4,
   "timestamp": "<timestamp>",
-  "mode": "full",
   "root": "<root>",
   "change": "occurrences-aggregated",
-  "base": null,
   "modelHash": "sha256:07d304392a9ae1527ee2c75f76285bded3a122589eaf6595dc1090151070a935",
   "model": {
     "elements": 3,
@@ -18,8 +16,6 @@
     "warnings": []
   },
   "scan": {
-    "mode": "full",
-    "changedFiles": 0,
     "scannedFiles": 4,
     "excluded": [],
     "unmatchedFiles": [],
@@ -41,13 +37,14 @@
     ],
     "unresolved": []
   },
-  "errors": [
+  "errors": [],
+  "warnings": [
     {
       "kind": "undeclaredDependency",
       "from": "App.Billing",
       "to": "App.Auth",
       "gate": "strict",
-      "message": "未声明依赖：App.Billing → App.Auth（引入方 gate=strict，3 处命中）",
+      "message": "未声明依赖：App.Billing → App.Auth（3 处命中）",
       "occurrences": [
         {
           "file": "src/billing/f0.ts",
@@ -70,9 +67,56 @@
       ]
     }
   ],
-  "warnings": [],
   "suppressed": [],
-  "observations": [],
-  "apiFindings": [],
-  "status": "errors"
+  "apiFindings": [
+    {
+      "kind": "docMissing",
+      "category": "doc",
+      "element": "App",
+      "target": null,
+      "message": "元素 App 的派生文档不在盘：.dev-team/architecture/models/App.md——文档写理由（为什么这样切 / 有什么坑 / 什么不归它管），接口写同目录的 `.schema.json`",
+      "occurrences": []
+    },
+    {
+      "kind": "docMissing",
+      "category": "doc",
+      "element": "App.Auth",
+      "target": null,
+      "message": "元素 App.Auth 的派生文档不在盘：.dev-team/architecture/models/App/Auth.md——文档写理由（为什么这样切 / 有什么坑 / 什么不归它管），接口写同目录的 `.schema.json`",
+      "occurrences": []
+    },
+    {
+      "kind": "docMissing",
+      "category": "doc",
+      "element": "App.Billing",
+      "target": null,
+      "message": "元素 App.Billing 的派生文档不在盘：.dev-team/architecture/models/App/Billing.md——文档写理由（为什么这样切 / 有什么坑 / 什么不归它管），接口写同目录的 `.schema.json`",
+      "occurrences": []
+    },
+    {
+      "kind": "schemaMissing",
+      "category": "schema",
+      "element": "App",
+      "target": null,
+      "message": "元素 App 声明 `api = declared` 但接口定义不在盘：.dev-team/architecture/models/App.schema.json——接口写跨过这条边时\n的接触面（导出名 / 签名 / 类型）；本模块确实没有接口面就改成 `api = none`，\n有面但暂时没有导出就写空 schema（`$defs {}` + `properties {}`）",
+      "occurrences": []
+    },
+    {
+      "kind": "schemaMissing",
+      "category": "schema",
+      "element": "App.Auth",
+      "target": null,
+      "message": "元素 App.Auth 声明 `api = declared` 但接口定义不在盘：.dev-team/architecture/models/App/Auth.schema.json——接口写跨过这条边时\n的接触面（导出名 / 签名 / 类型）；本模块确实没有接口面就改成 `api = none`，\n有面但暂时没有导出就写空 schema（`$defs {}` + `properties {}`）",
+      "occurrences": []
+    },
+    {
+      "kind": "schemaMissing",
+      "category": "schema",
+      "element": "App.Billing",
+      "target": null,
+      "message": "元素 App.Billing 声明 `api = declared` 但接口定义不在盘：.dev-team/architecture/models/App/Billing.schema.json——接口写跨过这条边时\n的接触面（导出名 / 签名 / 类型）；本模块确实没有接口面就改成 `api = none`，\n有面但暂时没有导出就写空 schema（`$defs {}` + `properties {}`）",
+      "occurrences": []
+    }
+  ],
+  "status": "warnings"
 }

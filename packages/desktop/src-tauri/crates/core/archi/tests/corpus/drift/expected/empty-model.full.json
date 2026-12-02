@@ -1,10 +1,8 @@
 {
-  "version": 3,
+  "version": 4,
   "timestamp": "<timestamp>",
-  "mode": "full",
   "root": "<root>",
   "change": "empty-model",
-  "base": null,
   "modelHash": "sha256:bfe605b29ef8231b71c2f943260704925b2e795c0bc5ec358560cd5abdcf6142",
   "model": {
     "elements": 0,
@@ -18,8 +16,6 @@
     "warnings": []
   },
   "scan": {
-    "mode": "full",
-    "changedFiles": 0,
     "scannedFiles": 1,
     "excluded": [],
     "unmatchedFiles": [
@@ -31,7 +27,6 @@
   "errors": [],
   "warnings": [],
   "suppressed": [],
-  "observations": [],
   "apiFindings": [],
   "status": "clean"
 }

@@ -1759,6 +1759,79 @@ fn decision_prompt归因段段序与既有段零扰动() {
     }
 }
 
+/// 正向（AC-19）：写权分工两行对照**恒在场**——三个相位各取一次，两行逐字在案、段题
+/// 恰一处；候选报告与失败清单的内容不影响该段（`allowed` / `candidates` /
+/// `fail_checklist` 清空后仍在场）。
+#[test]
+fn decision_prompt写权分工两行恒在场() {
+    for phase in ["proposal", "dev-design", "code-analyze"] {
+        let prompt = decision_prompt(&DecisionInput {
+            phase: phase.to_owned(),
+            ..base_input()
+        });
+        assert_eq!(
+            block_count(&prompt, "## 写权分工（缺陷类型 → 回哪个相位）"),
+            1,
+            "phase {phase} 的写权分工段恰一处：{prompt}"
+        );
+        for needle in [
+            "拓扑类（缺元素 / 缺边 / kind 错）⇒ 回 proposal 补拓扑声明",
+            "登记类（entry / path / apis / schema / doc）⇒ 回 dev-design / code-analyze",
+        ] {
+            assert_eq!(
+                block_count(&prompt, needle),
+                1,
+                "phase {phase} 的两行对照各恰一次：{needle}"
+            );
+        }
+    }
+
+    // 内容无关：失败清单 / 候选 / 白名单皆空时两行仍在场
+    let bare = decision_prompt(&DecisionInput {
+        phase: "implement".to_owned(),
+        fail_checklist: Vec::new(),
+        candidates: Vec::new(),
+        allowed: Vec::new(),
+        fail_report: String::new(),
+        ..base_input()
+    });
+    assert_eq!(
+        block_count(&bare, "## 写权分工（缺陷类型 → 回哪个相位）"),
+        1,
+        "空输入下段仍在场：{bare}"
+    );
+    for needle in [
+        "拓扑类（缺元素 / 缺边 / kind 错）⇒ 回 proposal 补拓扑声明",
+        "登记类（entry / path / apis / schema / doc）⇒ 回 dev-design / code-analyze",
+    ] {
+        assert_eq!(
+            block_count(&bare, needle),
+            1,
+            "空输入下两行对照各恰一次：{needle}"
+        );
+    }
+}
+
+/// 边界（AC-19 段序）：写权分工段落在失败清单之后、白名单之前；决策协议两动作与
+/// 白名单集合逐字不变（本段只追加、不重排）。
+#[test]
+fn decision_prompt写权分工段序与协议零扰动() {
+    let prompt = decision_prompt(&base_input());
+    let checklist_at = prompt.find("## 失败清单").expect("失败清单段在案");
+    let scope_at = prompt
+        .find("## 写权分工（缺陷类型 → 回哪个相位）")
+        .expect("写权分工段在案");
+    let allowed_at = prompt.find("## 可回溯白名单").expect("白名单段在案");
+    let protocol_at = prompt.find("## 决策协议").expect("协议段在案");
+    assert!(
+        checklist_at < scope_at && scope_at < allowed_at && allowed_at < protocol_at,
+        "段序：清单 → 写权分工 → 白名单 → 协议（{checklist_at} / {scope_at} / {allowed_at} / {protocol_at}）"
+    );
+    for needle in ["- `backtrack`", "- `stop`"] {
+        assert!(prompt.contains(needle), "两动作封闭集逐字在案：{needle}");
+    }
+}
+
 /// 异常（其余 prompt 零扰动）：零 Tera / 零外部模板——`prompt.rs` 内 `tera` 零命中，
 /// 动态面只剩 `format!` 插值位。
 #[test]
@@ -1776,5 +1849,208 @@ fn decision_prompt零tera源码自证() {
         source.matches("## 覆盖率不足的归因框架").count(),
         1,
         "归因段文案单点（恰一处字面量）"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// 本变更：写权分工对照段的「与内容无关」/「单源」/「字段面零增删」（AC-19）
+// ---------------------------------------------------------------------------
+
+/// 两行对照（拓扑类 / 登记类）逐字原文——单源锚的判据常量（与 `prompt.rs` 内
+/// `write_scope_attribution_section` 的同一份措辞对齐）。
+const TOPOLOGY_LINE: &str = "拓扑类（缺元素 / 缺边 / kind 错）⇒ 回 proposal 补拓扑声明";
+const REGISTRATION_LINE: &str =
+    "登记类（entry / path / apis / schema / doc）⇒ 回 dev-design / code-analyze";
+
+/// 段切片：`from`（含）到 `to`（不含）之间的字节（段序断言与逐字节比对用）。
+fn section_slice(text: &str, from: &str, to: &str) -> String {
+    let start = text
+        .find(from)
+        .unwrap_or_else(|| panic!("段头 `{from}` 应在位：{text}"));
+    let end = text
+        .find(to)
+        .unwrap_or_else(|| panic!("段尾 `{to}` 应在位：{text}"));
+    assert!(start < end, "段序：`{from}` 应在 `{to}` 之前");
+    text[start..end].to_owned()
+}
+
+/// crate 内非测试源文件文本（`*_test.rs` 之外——测试侧引用字面量不算第二份副本）。
+fn crate_sources() -> Vec<(String, String)> {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut sources: Vec<(String, String)> = Vec::new();
+    for entry in std::fs::read_dir(&dir)
+        .expect("读取 crate src 目录失败")
+        .flatten()
+    {
+        let path = entry.path();
+        if path.extension().is_none_or(|ext| ext != "rs") {
+            continue;
+        }
+        let name = path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        if name.ends_with("_test.rs") {
+            continue;
+        }
+        let text = std::fs::read_to_string(&path)
+            .unwrap_or_else(|error| panic!("读取源文件 {} 失败：{error}", path.display()));
+        sources.push((name, text));
+    }
+    sources
+}
+
+/// 异常（AC-19 与内容无关）：候选 eval report 超长（> `MAX_REPORT_CHARS`）与多项失败清单
+/// 下，两行对照仍各恰一次、段题恰一处——对照段是静态措辞，MUST NOT 依赖候选报告或失败
+/// 清单的内容，段字节也不随输入伸缩。
+#[test]
+fn decision_prompt超长报告与多项清单下两行各一次() {
+    let limit = crate::verdict::MAX_REPORT_CHARS;
+    let long_report = format!(
+        "## 失败用例明细\n\n{}",
+        "expected '[]' to equal '[a]'\n".repeat(200)
+    );
+    assert!(
+        long_report.chars().count() > limit,
+        "夹具报告超长（> {limit} 字符，实际 {}）",
+        long_report.chars().count()
+    );
+
+    let prompt = decision_prompt(&DecisionInput {
+        phase: "dev-design".to_owned(),
+        fail_checklist: (0..8)
+            .map(|index| ChecklistItem {
+                item: format!("检查项 {index}"),
+                pass: false,
+                evidence: format!("证据 {index}：src/alpha/lib.rs:{index}"),
+            })
+            .collect(),
+        fail_report: long_report,
+        candidates: vec![
+            CandidateReport {
+                phase: "test-design".to_owned(),
+                verdict: Some(Verdict::Fail),
+                report: Some("长".repeat(limit + 200)),
+            },
+            CandidateReport {
+                phase: "code-analyze".to_owned(),
+                verdict: None,
+                report: None,
+            },
+        ],
+        ..base_input()
+    });
+
+    assert_eq!(
+        block_count(&prompt, "## 写权分工（缺陷类型 → 回哪个相位）"),
+        1,
+        "超长输入下对照段题仍恰一处"
+    );
+    for needle in [TOPOLOGY_LINE, REGISTRATION_LINE] {
+        assert_eq!(
+            block_count(&prompt, needle),
+            1,
+            "超长输入下两行对照各恰一次：{needle}"
+        );
+    }
+
+    let short = decision_prompt(&base_input());
+    assert_eq!(
+        section_slice(
+            &prompt,
+            "## 写权分工（缺陷类型 → 回哪个相位）",
+            "## 可回溯白名单"
+        ),
+        section_slice(
+            &short,
+            "## 写权分工（缺陷类型 → 回哪个相位）",
+            "## 可回溯白名单"
+        ),
+        "对照段字节与短输入逐字相同（不随报告 / 清单内容伸缩）"
+    );
+}
+
+/// 异常（AC-19 单源锚）：`write_scope_attribution_section` 在 `prompt.rs` 内恰一处定义 +
+/// `decision_prompt` 内恰一处调用；两行字面量在 crate 内非测试文件中各恰一次（MUST NOT
+/// 第二份副本 / 第二常量），零入参（不经新字段注入）。
+#[test]
+fn decision_prompt写权分工单源锚() {
+    let source = include_str!("prompt.rs");
+    assert_eq!(
+        source.matches("write_scope_attribution_section(").count(),
+        2,
+        "一处定义 + 一处调用（零第二份副本）"
+    );
+    assert!(
+        source.contains("fn write_scope_attribution_section() -> &'static str {"),
+        "对照段是零入参纯函数（不读 `DecisionInput` 任何字段）"
+    );
+    assert!(
+        source.contains("写权分工对照段（**与 `phase` 无关、恒注入**）"),
+        "单源锚：段头 doc 点明与相位无关、恒注入"
+    );
+
+    let sources = crate_sources();
+    assert!(
+        sources.len() > 10,
+        "非测试源文件清单非空（实际 {} 份）",
+        sources.len()
+    );
+    for needle in [TOPOLOGY_LINE, REGISTRATION_LINE] {
+        let hits: Vec<String> = sources
+            .iter()
+            .filter(|(_, text)| text.contains(needle))
+            .map(|(name, _)| name.clone())
+            .collect();
+        assert_eq!(
+            hits,
+            vec!["prompt.rs".to_owned()],
+            "两行字面量只在 `prompt.rs` 内出现一次（`{needle}` 的实际落点：{hits:?}）"
+        );
+        assert_eq!(
+            source.matches(needle).count(),
+            1,
+            "单源锚：`{needle}` 在 `prompt.rs` 内恰一次"
+        );
+    }
+    assert!(
+        !source.contains("const TOPOLOGY_LINE") && !source.contains("const REGISTRATION_LINE"),
+        "MUST NOT 把两行拆成第二份常量副本"
+    );
+    assert_eq!(
+        source
+            .matches("## 写权分工（缺陷类型 → 回哪个相位）")
+            .count(),
+        1,
+        "段题字面量单点（第二份副本会在上文的两行计数里露头）"
+    );
+}
+
+/// 边界（AC-19 字段面）：`DecisionInput` 八字段逐名显式构造即编译通过（零增删、零新字段
+/// 注入路径）；对照段仍恒在场，`allowed_backtrack_phases` 语义不经该段扩集。
+#[test]
+fn decision_prompt字段面零增删() {
+    let input = DecisionInput {
+        phase: "code-analyze".to_owned(),
+        attempt: 1,
+        change: "demo-change".to_owned(),
+        fail_checklist: Vec::new(),
+        fail_report: String::new(),
+        allowed: vec![allowed_phase("proposal", "需求提案与规格说明")],
+        candidates: Vec::new(),
+        backtrack_window: Vec::new(),
+    };
+    let prompt = decision_prompt(&input);
+    for needle in [TOPOLOGY_LINE, REGISTRATION_LINE] {
+        assert_eq!(
+            block_count(&prompt, needle),
+            1,
+            "零覆写字段下两行对照仍各恰一次：{needle}"
+        );
+    }
+    assert_eq!(
+        input.allowed.len(),
+        1,
+        "白名单仍只由 `allowed_backtrack_phases` 决定（对照段不扩集）"
     );
 }

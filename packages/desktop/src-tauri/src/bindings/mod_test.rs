@@ -339,9 +339,7 @@ const DTO_TYPES: &[&str] = &[
     "ArchiDocAsset",
     "ArchiDriftEntry",
     "ArchiDriftKind",
-    "ArchiDriftMode",
     "ArchiDriftModel",
-    "ArchiDriftObservation",
     "ArchiDriftOccurrence",
     "ArchiDriftReport",
     "ArchiDriftSuppressedEntry",
@@ -355,7 +353,6 @@ const DTO_TYPES: &[&str] = &[
     "ArchiInterfaceAsset",
     "ArchiMatchedElement",
     "ArchiModuleDetail",
-    "ArchiObservationKind",
     "ArchiRelation",
     "ArchiRelationDetail",
     "ArchiScanReport",
@@ -1335,8 +1332,8 @@ fn command清单补录_app_environment后38条且既有锚点与在册命令保�
 fn dto类型清单零补录_条目数与首尾锚持衡() {
     assert_eq!(
         DTO_TYPES.len(),
-        115,
-        "清单 111 → 115：本变更补录四类型（三资产三件 + `ArchiAssetSet` 容器）"
+        112,
+        "清单 115 → 112：本变更净减三类型（`ArchiDriftMode` + 观察桶两类型），资产面类型照旧在册"
     );
     assert_eq!(DTO_TYPES.first(), Some(&"ActivePhase"), "首锚持衡");
     assert_eq!(
@@ -2255,7 +2252,7 @@ fn archi三资产四类型逐名出线() {
 /// 正向（AC-8 / AC-3）：`ArchiApiFindingKind` 联合出线恰十成员——三值随事实源消失而
 /// 离场，十词逐名在场；`bindings.zod.ts` 的 enum 同批收缩（两产物同源）。
 #[test]
-fn archi判据联合出线恰十成员且三值离场() {
+fn archi判据联合出线恰十一成员且三值离场() {
     let _lock = lock();
     let content = String::from_utf8(authoritative_snapshot()).expect("产物为 UTF-8 文本");
     let union = type_section(&content, "ArchiApiFindingKind");
@@ -2271,6 +2268,7 @@ fn archi判据联合出线恰十成员且三值离场() {
         "apiNestedCrossCrate",
         "apiConstructorDeclared",
         "docMissing",
+        "schemaMissing",
     ];
     for member in members {
         assert!(
@@ -2282,7 +2280,7 @@ fn archi判据联合出线恰十成员且三值离场() {
     assert_eq!(
         union.matches('|').count(),
         members.len() - 1,
-        "联合恰十成员（九个分隔符）：\n{union}"
+        "联合恰十一成员（十个分隔符）：\n{union}"
     );
     for retired in ["apiReexportDrift", "docNotFound", "apiDocMissing"] {
         assert!(
@@ -2291,7 +2289,7 @@ fn archi判据联合出线恰十成员且三值离场() {
         );
     }
 
-    // 第二产物同批收缩：zod enum 十值逐名在场、三值零命中
+    // 第二产物同批收缩：zod enum 十一值逐名在场、三值零命中
     let zod = String::from_utf8(zod_authoritative_snapshot()).expect("zod 产物为 UTF-8 文本");
     for member in members {
         assert!(
@@ -2617,29 +2615,26 @@ fn 登记面_既有条目零位移() {
 
 // ---------------------------------------------------------------------------
 // `archi_drift` 命令面（archi-check-and-gate，AC-7 / AC-15 / AC-20）：唯一登记面
-// 补一行 → 产物出线（命令 + `ArchiDriftMode` 联合 + 15 类报告 DTO + 步词新臂）
+// 补一行 → 产物出线（命令 + 15 类报告 DTO + 步词新臂）
 // ---------------------------------------------------------------------------
 
 /// 架构漂移检查命令的 invoke 名 / 包装名（唯一登记面补录的唯一新命令）。
 const ARCHI_DRIFT_COMMAND: &str = "archi_drift";
 const ARCHI_DRIFT_WRAPPER: &str = "archiDrift";
 
-/// 架构漂移报告出线类型名（14 结构 / 词汇段 + `ArchiDriftMode` 命令参类型 =
+/// 架构漂移报告出线类型名（14 结构 / 词汇段 =
 /// 16 条；`Report` 短名经 `pub use` 别名出线为 `ArchiDriftReport`）。
-const ARCHI_DRIFT_DTO_TYPES: [&str; 16] = [
+const ARCHI_DRIFT_DTO_TYPES: [&str; 13] = [
     "ArchiCheckStatus",
     "ArchiDriftEntry",
     "ArchiDriftKind",
-    "ArchiDriftMode",
     "ArchiDriftModel",
-    "ArchiDriftObservation",
     "ArchiDriftOccurrence",
     "ArchiDriftReport",
     "ArchiDriftSuppressedEntry",
     "ArchiExcludedFile",
     "ArchiGateCount",
     "ArchiMatchedElement",
-    "ArchiObservationKind",
     "ArchiScanReport",
     "ArchiSuppressVia",
     "ArchiUnresolvedFile",
@@ -2699,30 +2694,30 @@ fn archi_drift登记面加一且尾锚随动() {
     }
 }
 
-/// 正向（AC-20）：产物出线——命令包装逐字（两参透传 + `ArchiDriftMode` 参类型 +
-/// `ArchiDriftReport` 返回）、`ArchiDriftMode` 二值联合、15 类报告 DTO 在案、
+/// 正向（AC-20）：产物出线——命令包装逐字（单参透传 + `ArchiDriftReport` 返回）、
+/// 模式轴零出线、15 类报告 DTO 在案、
 /// 步词汇三枚举新臂在案。
 #[test]
 fn archi_drift产物出线与漂移报告dto在案() {
     let _lock = lock();
     let content = String::from_utf8(authoritative_snapshot()).expect("产物为 UTF-8 文本");
 
-    // 命令包装逐字（root + mode 两参透传，invoke 目标为 snake 命令名）
+    // 命令包装逐字（单参透传，invoke 目标为 snake 命令名）
     let wrapper_line = format!(
-        "{ARCHI_DRIFT_WRAPPER}: (root: string, mode: ArchiDriftMode) => __TAURI_INVOKE<ArchiDriftReport>(\"{ARCHI_DRIFT_COMMAND}\", {{ root, mode }}),"
+        "{ARCHI_DRIFT_WRAPPER}: (root: string) => __TAURI_INVOKE<ArchiDriftReport>(\"{ARCHI_DRIFT_COMMAND}\", {{ root }}),"
     );
     assert!(
         content.contains(&wrapper_line),
         "生成绑定形态不符（参数面 / 返回类型 / invoke 目标），期望行:\n{wrapper_line}"
     );
 
-    // `ArchiDriftMode` 二值联合（serde lowercase 线词）
-    let mode_section = type_section(&content, "ArchiDriftMode");
-    for variant in ["\"full\"", "\"incremental\""] {
-        assert!(
-            mode_section.contains(variant),
-            "ArchiDriftMode 缺变体 {variant}，实际段:\n{mode_section}"
-        );
+    // 模式轴撤线：`ArchiDriftMode` 类型声明与两档线词零出线
+    assert!(
+        !content.contains("export type ArchiDriftMode ="),
+        "`ArchiDriftMode` 已随模式轴退役：MUST NOT 出线"
+    );
+    for retired in ["\"full\"", "\"incremental\""] {
+        assert!(!content.contains(retired), "模式线词 `{retired}` 零出线");
     }
 
     // 15 类报告 DTO + 命令参类型：清单 ↔ 产物双向在案
@@ -2759,33 +2754,27 @@ fn archi_drift报告字段面出线逐键() {
         vec![
             "version",
             "timestamp",
-            "mode",
             "root",
             "change",
-            "base",
             "modelHash",
             "model",
             "scan",
             "errors",
             "warnings",
             "suppressed",
-            "observations",
             "apiFindings",
             "status",
         ],
-        "ArchiDriftReport 十四字段 + apiFindings（末位追加）按声明序出线（camelCase 键），实际段:\n{report}"
+        "ArchiDriftReport 十一字段 + apiFindings 按声明序出线（`mode` / `base` / `observations` 净删除；camelCase 键），实际段:\n{report}"
     );
     for literal in [
-        "mode: ArchiDriftMode,",
         "change: string | null,",
-        "base: string | null,",
         "modelHash: string,",
         "model: ArchiDriftModel,",
         "scan: ArchiScanReport,",
         "errors: ArchiDriftEntry[],",
         "warnings: ArchiDriftEntry[],",
         "suppressed: ArchiDriftSuppressedEntry[],",
-        "observations: ArchiDriftObservation[],",
         "apiFindings: ArchiApiFinding[],",
         "status: ArchiCheckStatus,",
     ] {

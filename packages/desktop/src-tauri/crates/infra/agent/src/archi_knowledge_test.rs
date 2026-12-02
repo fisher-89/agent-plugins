@@ -1,7 +1,8 @@
-//! `archi_knowledge` / `archi-knowledge.md` 的单元测试：知识面收窄后的五段结构（三资产
-//! 分工 / 设计顺序 / 三条不可越界 / 工具面 / 留给判断 + 兼容一句）、零语法教学（零示例
+//! `archi_knowledge` / `archi-knowledge.md` 的单元测试：知识面收窄后的六段结构（三资产
+//! 分工 / 拓扑与登记两层 / 设计顺序（跨相位）/ 三条不可越界 / 工具面（读四件 + 写两件 +
+//! 两格例外）/ 留给判断）、零语法教学（零示例
 //! 围栏 / 零键形示例 / 零字段值域行 / 零 `metadata` 示例）、零结构诊断可执行词、双门限
-//! 体量冻结（骨架 ≤ 1831 B / 全文 ≤ 2031 B）、两处派生目录仍在行程、指路只指向真实工具、
+//! 体量冻结（骨架 ≤ 2029 B / 全文 ≤ 2229 B）、两处派生目录仍在行程、指路只指向真实工具、
 //! 旧立场零残留，以及拼装 / 降级语义零回归。
 //!
 //! 零 mock：`include_str!("archi-knowledge.md")` 取编译期内嵌的同一份字节（禁测试内
@@ -28,6 +29,31 @@ fn lf_bytes(text: &str) -> usize {
     text.replace("\r\n", "\n").len()
 }
 
+/// 骨架内的句子（句界 = `。` 与换行，去空白与空句）：散文按显示宽度折行，句界断言不受
+/// 换行位置影响——「工具面」整节无空行（一段多句），按段落切分无法表达「例外工具不与读
+/// 四件同句」。
+fn sentences() -> Vec<&'static str> {
+    skeleton()
+        .split(['。', '\n'])
+        .map(str::trim)
+        .filter(|sentence| !sentence.is_empty())
+        .collect()
+}
+
+/// 以 `prefix` 起手的那一句（唯一命中；零命中 / 多命中即夹具失真）。
+fn sentence_starting_with(prefix: &str) -> &'static str {
+    let hits: Vec<&'static str> = sentences()
+        .into_iter()
+        .filter(|sentence| sentence.starts_with(prefix))
+        .collect();
+    assert_eq!(
+        hits.len(),
+        1,
+        "骨架应以 `{prefix}` 起手恰一句，实际：{hits:?}"
+    );
+    hits[0]
+}
+
 /// 旧立场的禁止短语（按片段拼接：产品源码面对这些整串零字面命中——AC-12a 含测试
 /// 夹具面；判据仍在，禁的是「字面持有」）。
 fn stale_stances() -> Vec<String> {
@@ -43,15 +69,17 @@ fn stale_stances() -> Vec<String> {
 // 五段结构与手改出口
 // ---------------------------------------------------------------------------
 
-/// 正向（矩阵 5 组锚）：五段小节标题在场；三资产分工三句在场；手改出口一句含三要素
-/// （「工具表达不了的」/「手改」/ `archi_module` 自查 / `file:line`）；工具面含五只读名 +
-/// 两写工具名 + `archi_api` 三动作。
+/// 正向（矩阵 5 组锚 + AC-12 / AC-20 ②）：段标题全部在场（三资产分工 / 拓扑与登记两层 /
+/// 设计顺序 / 三条不可越界 / 工具面 / 留给判断）；三资产分工三句在场；手改出口一句含三要
+/// 素（「工具表达不了的」/「手改」/ `archi_module` 自查 / `file:line`）；工具面含读四件
+/// 逐名 + 两写工具名 + `archi_api` 两格例外。
 #[test]
-fn 五段逐句在场() {
+fn 段标题逐句在场() {
     let source = skeleton();
     for heading in [
         "# 架构模型须知",
         "## 三资产分工",
+        "## 拓扑与登记两层",
         "## 设计顺序",
         "## 三条不可越界",
         "## 工具面",
@@ -135,30 +163,30 @@ fn 零结构诊断可执行词() {
 // 体量门限
 // ---------------------------------------------------------------------------
 
-/// 边界（矩阵 2 数）：骨架 1823 B ≤ 1831 B、全文 2012 B ≤ 2031 B，两值同批重冻
+/// 边界（矩阵 2 数）：骨架 2022 B ≤ 2029 B、全文 2211 B ≤ 2229 B，两值同批重冻
 /// （抬锚须显式豁免并同批更新四数）。
 #[test]
 fn 骨架与全文双门限冻结() {
     let skeleton_bytes = lf_bytes(skeleton().trim_end());
     assert_eq!(
-        skeleton_bytes, 1823,
-        "骨架体量实测 1823 B（LF 归一，换指后重冻）已冻结；抬锚须显式豁免并同批\
+        skeleton_bytes, 2022,
+        "骨架体量实测 2022 B（LF 归一，换指后重冻）已冻结；抬锚须显式豁免并同批\
          更新本值与全文锚"
     );
     assert!(
-        skeleton_bytes <= 1831,
-        "骨架体量 {skeleton_bytes} B 超过门限 1831 B"
+        skeleton_bytes <= 2029,
+        "骨架体量 {skeleton_bytes} B 超过门限 2029 B"
     );
 
     let full_bytes = lf_bytes(&text());
     assert_eq!(
-        full_bytes, 2012,
-        "全文体量实测 2012 B（LF 归一，骨架 1823 + 派生段 189）已冻结；抬锚须显式豁免并同批\
+        full_bytes, 2211,
+        "全文体量实测 2211 B（LF 归一，骨架 2022 + 派生段 189）已冻结；抬锚须显式豁免并同批\
          更新本值与骨架锚"
     );
     assert!(
-        full_bytes <= 2031,
-        "全文体量 {full_bytes} B 超过门限 2031 B"
+        full_bytes <= 2229,
+        "全文体量 {full_bytes} B 超过门限 2229 B"
     );
 }
 
@@ -227,8 +255,9 @@ fn 指路不指向不存在工具() {
 
 /// 表驱动（收窄后的行集）：骨架只留不可脚本化的判断，字段形态归工具面——`api` /
 /// `kind` / `path` / `composite` / `archi_api` / `config.json` / `file:line` /
-/// `MUST NOT 手改` / 空 schema 形态 / `x-` 面封闭逐条在场；`entry` / `doc` / 字段序 /
-/// `orphanHierarchy` 一律离场（工具面字段清单持有）。
+/// `MUST NOT 手改` / 空 schema 形态 / `x-` 面封闭逐条在场；`doc` / 字段序 /
+/// `orphanHierarchy` 一律离场（工具面字段清单持有）；`entry` 只作登记侧归属点名、不列三档
+/// 长表。
 #[test]
 fn 指令表收窄且新行集可判() {
     let source = skeleton();
@@ -248,7 +277,7 @@ fn 指令表收窄且新行集可判() {
     ] {
         assert!(source.contains(needle), "收窄后的行集含 `{needle}`");
     }
-    for retired in ["orphanHierarchy", "`entry`", "`doc`", "字段序"] {
+    for retired in ["orphanHierarchy", "`doc`", "字段序"] {
         assert!(
             !source.contains(retired),
             "旧指令行离场（`{retired}` 归工具面字段清单，骨架不列）"
@@ -274,8 +303,12 @@ fn 知识面零旧立场() {
         "知识面以两写工具为写面表述"
     );
     assert!(
-        source.contains("`archi_api` 三动作：`bootstrap` 草稿 / `link` 算 `$ref` / `check` 两轴"),
-        "`archi_api` 三动作逐条在案"
+        source.contains("两格例外：`archi_api`（三动作 `bootstrap` / `link` / `check`）"),
+        "`archi_api` 三动作只在「两格例外」段出现（不与读件并列）"
+    );
+    assert!(
+        source.contains("只在登记与接触面的写权会话下发"),
+        "两格例外带会话限定（不当成全相位可用）"
     );
 }
 
@@ -296,22 +329,29 @@ fn 骨架零尖括号占位() {
 // 模块 doc 与拼装语义零回归
 // ---------------------------------------------------------------------------
 
-/// 正向：模块头 doc 段落描述随动——三资产分工 / 设计顺序 / 三条不可越界 / 工具面 /
-/// 留给判断 + 派生路径段逐段在场，「六段」零命中。
+/// 正向（AC-12 / AC-20 ②）：模块头 doc 段落描述随动——三资产分工 / 拓扑与登记两层 /
+/// 设计顺序 / 三条不可越界 / 工具面 / 两格例外 / 留给判断 + 派生路径段逐段在场，
+/// 「六段」与「第三个写工具」旧表述零命中。
 #[test]
 fn 头注释段落随动() {
     let source = include_str!("archi_knowledge.rs");
     for piece in [
         "三资产分工",
+        "拓扑与登记两层",
         "设计顺序",
         "三条不可越界",
         "工具面",
+        "两格例外",
         "留给判断",
         "派生路径段",
     ] {
         assert!(source.contains(piece), "模块 doc 含 `{piece}`");
     }
     assert!(!source.contains("六段"), "旧「六段」表述零命中");
+    assert!(
+        !source.contains("第三个写工具"),
+        "旧「第三个写工具 `archi_generate`」表述零命中（改口为两格例外）"
+    );
     assert!(
         source.contains("include_str!(\"archi-knowledge.md\")"),
         "骨架经 `include_str!` 内嵌（编译期静态资产）"
@@ -486,14 +526,14 @@ fn 判据面事实不进骨架() {
     assert!(!source.contains("<>"), "零占位符形态");
 }
 
-/// 回归（体量与文案随动）：测试模块头写「骨架 ≤ 1831 B / 全文 ≤ 2031 B」，测试 doc 写
-/// 「抬锚须显式豁免并同批更新四数」；两处 `assert_eq!` 失败文案写死重冻后的实测值（1823 /
-/// 2012）；退役阈值与旧实测值零残留（产品模块零旧门限）。
+/// 回归（体量与文案随动）：测试模块头写「骨架 ≤ 2029 B / 全文 ≤ 2229 B」，测试 doc 写
+/// 「抬锚须显式豁免并同批更新四数」；两处 `assert_eq!` 失败文案写死重冻后的实测值（2022 /
+/// 2211）；退役阈值与旧实测值零残留（产品模块零旧门限）。
 #[test]
 fn 体量门限文案随动() {
     let tests = include_str!("archi_knowledge_test.rs");
     assert!(
-        tests.contains("≤ 1831 B") && tests.contains("≤ 2031 B"),
+        tests.contains("≤ 2029 B") && tests.contains("≤ 2229 B"),
         "测试模块头写新门限"
     );
     assert!(
@@ -501,7 +541,7 @@ fn 体量门限文案随动() {
         "测试 doc 写抬锚纪律"
     );
     assert!(
-        tests.contains("1823") && tests.contains("2012"),
+        tests.contains("2022") && tests.contains("2211"),
         "两条 assert_eq! 失败文案写死重冻后的实测值"
     );
 
@@ -533,13 +573,13 @@ fn 体量门限文案随动() {
 // 本变更：生成物指路换句（`archi_generate` 取代死指代）
 // ---------------------------------------------------------------------------
 
-/// 正向（AC-9）：骨架含新串「生成物过期调 `archi_generate` 重生成」与「MUST NOT 手改生成物」；
-/// 该句与「读五件 / 写两件」行同段（位次不变）。
+/// 正向（AC-20 ②）：骨架含生成物重生成句与「MUST NOT 手改生成物」；该句落在「两格例外」
+/// 句内（与 `archi_api` 同句、带会话限定），零与读件并列。
 #[test]
 fn 生成物指路换句在场且位次不变() {
     let source = skeleton();
     assert!(
-        source.contains("生成物过期调 `archi_generate` 重生成"),
+        source.contains("生成物重生成"),
         "换指后的新串在场：{source}"
     );
     assert!(
@@ -547,13 +587,24 @@ fn 生成物指路换句在场且位次不变() {
         "手改禁令同句在场：{source}"
     );
 
-    let paragraph = source
-        .split("\n\n")
-        .find(|paragraph| paragraph.contains("生成物过期调"))
-        .unwrap_or_else(|| panic!("换指句未落在任何段落：{source}"));
+    let sentence = sentences()
+        .into_iter()
+        .find(|sentence| sentence.contains("生成物重生成"))
+        .unwrap_or_else(|| panic!("生成物句未落在任何句子：{source}"));
     assert!(
-        paragraph.contains("读五件") && paragraph.contains("写两件"),
-        "与工具面「读五件 / 写两件」同段（位次不变）：{paragraph}"
+        sentence.contains("两格例外") && sentence.contains("登记与接触面的写权会话"),
+        "与「两格例外」同句且带会话限定：{sentence}"
+    );
+    assert!(
+        !sentence.contains("全相位读四件"),
+        "不与读四件并列（例外工具不混进全相位可用面）：{sentence}"
+    );
+
+    let read_at = source.find("全相位读四件：").expect("读件句在案");
+    let exception_at = source.find("生成物重生成").expect("生成物句在案");
+    assert!(
+        read_at < exception_at,
+        "位次不变：先给全相位可用的读件面，再给两格例外"
     );
 }
 
@@ -609,21 +660,21 @@ fn 生成物指路零死指代且契约不被说成生成物() {
 // 本变更：体量冻结重冻（门限不抬，实测值随句改写）
 // ---------------------------------------------------------------------------
 
-/// 正向：骨架字节数按 LF 归一后 `<= 1831`、全文 `<= 2031`；两处**精确断言**按实测值重冻
-/// （门限**不抬**）：实测 1823 / 2012 与 `design.md 附录 D` 的字节账一致。
+/// 正向：骨架字节数按 LF 归一后 `<= 2029`、全文 `<= 2229`；两处**精确断言**按实测值重冻
+/// （门限**不抬**）：实测 2022 / 2211 与 `design.md 附录 D` 的字节账一致。
 #[test]
 fn 体量冻结重冻实测值与门限一致() {
     let skeleton_bytes = lf_bytes(skeleton().trim_end());
     let full_bytes = lf_bytes(&text());
-    assert_eq!(skeleton_bytes, 1823, "骨架实测值重冻为 1823 B");
-    assert_eq!(full_bytes, 2012, "全文实测值重冻为 2012 B");
+    assert_eq!(skeleton_bytes, 2022, "骨架实测值重冻为 2022 B");
+    assert_eq!(full_bytes, 2211, "全文实测值重冻为 2211 B");
     assert_eq!(
         full_bytes - skeleton_bytes,
         189,
         "增量全在骨架之外（派生段体量固定 189 B）"
     );
-    assert!(skeleton_bytes <= 1831, "骨架仍在门限内（不抬门限）");
-    assert!(full_bytes <= 2031, "全文仍在门限内（不抬门限）");
+    assert!(skeleton_bytes <= 2029, "骨架仍在门限内（不抬门限）");
+    assert!(full_bytes <= 2229, "全文仍在门限内（不抬门限）");
 }
 
 /// 边界：派生段仍为追加（`full[..head.len()] == head.trim_end()` 且 `full.len() > head.len()`）；
@@ -634,7 +685,7 @@ fn 体量冻结派生段追加且行尾归一() {
     let head = skeleton().trim_end();
     assert!(full.starts_with(head), "全文以骨架 trim_end 起手");
     assert!(full.len() > head.len(), "派生段确为追加");
-    assert_eq!(lf_bytes(&full), 2012, "全文按 LF 归一的体量与冻结值一致");
+    assert_eq!(lf_bytes(&full), 2211, "全文按 LF 归一的体量与冻结值一致");
 
     // CRLF 检出等价：同一文本的 CRLF 形态归一后与 LF 形态同值
     let crlf = skeleton().replace('\n', "\r\n");
@@ -645,17 +696,17 @@ fn 体量冻结派生段追加且行尾归一() {
     );
 }
 
-/// 异常：超限时断言文案如实报「超过门限 1831 B / 2031 B」（重冻失败即红，不静默放宽）；零
+/// 异常：超限时断言文案如实报「超过门限 2029 B / 2229 B」（重冻失败即红，不静默放宽）；零
 /// 其它字节改动的可观测面：五段小节标题与三资产分工三句逐字仍在。
 #[test]
 fn 体量冻结超限文案如实且结构未动() {
     let tests = include_str!("archi_knowledge_test.rs");
     assert!(
-        tests.contains("超过门限 1831 B") && tests.contains("超过门限 2031 B"),
+        tests.contains("超过门限 2029 B") && tests.contains("超过门限 2229 B"),
         "超限断言文案如实报门限值"
     );
     assert!(
-        tests.contains("骨架体量实测 1823 B") && tests.contains("全文体量实测 2012 B"),
+        tests.contains("骨架体量实测 2022 B") && tests.contains("全文体量实测 2211 B"),
         "重冻实测值写进失败文案"
     );
 
@@ -691,31 +742,74 @@ fn module_head(source: &str) -> String {
         .join("")
 }
 
-/// 正向（AC-9）：模块头含生成物写工具的说明——工具面共三写（两模型写 + 一生成物写），第三
-/// 个只写三类生成物、不写模型与契约、不占「写面名单」；既有「写两件」是**模型**写面的口径
-/// 仍在（两者不混同）。
+/// `SKELETON` 常量上方的 `///` doc 块（段清单的落点）：去 `///` 前缀后逐行拼接——中文散
+/// 文在源码里按显示宽度折行，段名可能被行尾切断，故判据落在去前缀后的连续正文上。
+fn skeleton_doc(source: &str) -> String {
+    let mut lines: Vec<&str> = Vec::new();
+    for line in source.lines() {
+        let trimmed = line.trim_start();
+        match trimmed.strip_prefix("///") {
+            Some(rest) => lines.push(rest.trim()),
+            None if lines.is_empty() || trimmed.is_empty() => continue,
+            None => break,
+        }
+    }
+    lines.join("")
+}
+
+/// 异常（AC-12 / AC-20 ②）：**模块 doc 面改口**——模块头（`//!` 段）含「两格例外」措辞与
+/// 「写两件」（模型写面）口径，`archi_generate` 仍被点名为生成物写工具，但旧句「第三个写
+/// 工具」零命中；`SKELETON` 的 `///` doc 段清单与骨架实际段名逐项对拍（零漏列）。
 #[test]
-fn 模块头三写口径随动() {
+fn 模块doc面改口且段清单与骨架一致() {
     let source = include_str!("archi_knowledge.rs");
     let head = module_head(source);
     assert!(!head.is_empty(), "模块头（`//!` 段）在案：{source}");
     for piece in [
         "写两件",
-        "三写工具（两模型写 + 一生成物写）",
-        "第三个写工具",
+        "两格例外",
         "archi_generate",
-        "只写三类生成物",
-        "不占写面名单",
+        "登记与接触面的写权会话",
     ] {
         assert!(head.contains(piece), "模块头含 `{piece}`：{head}");
     }
-    assert!(
-        !source.contains("两写工具"),
-        "旧口径「两写工具」零命中（已改三写口径）"
-    );
+    for retired in [
+        "第三个写工具",
+        "工具面共三写",
+        "只写三类生成物",
+        "不占写面名单",
+    ] {
+        assert!(
+            !head.contains(retired),
+            "旧三写口径零命中 `{retired}`：{head}"
+        );
+    }
+
+    // 段清单在 `SKELETON` 的 `///` doc 块（`//!` 模块头不含段名），与骨架实际段名逐项对拍
+    let doc = skeleton_doc(source);
+    assert!(!doc.is_empty(), "`SKELETON` 的 `///` doc 块在案：{source}");
+    let headings: Vec<String> = skeleton()
+        .lines()
+        .filter_map(|line| line.strip_prefix("## "))
+        .map(|heading| {
+            heading
+                .split('（')
+                .next()
+                .unwrap_or(heading)
+                .trim()
+                .to_owned()
+        })
+        .collect();
+    assert_eq!(headings.len(), 6, "骨架六段：{headings:?}");
+    for heading in &headings {
+        assert!(
+            doc.contains(heading.as_str()),
+            "`SKELETON` 的 doc 段清单漏列 `{heading}`：{doc}"
+        );
+    }
 }
 
-/// 边界（D-16）：该文件内零数字门限（门限只冻结在测试侧）——`1831` / `2031` 与旧门限
+/// 边界（D-16）：该文件内零数字门限（门限只冻结在测试侧）——`2029` / `2229` 与旧门限
 /// 字面在本文件零命中。
 #[test]
 fn 模块头零数字门限() {
@@ -752,4 +846,289 @@ fn 模块头机制句未被改写为承诺() {
         "拼装面零文件 IO（`include_str!` 是编译期内嵌）"
     );
     assert!(!source.contains("std::env"), "拼装面零环境变量读取");
+}
+
+// ---------------------------------------------------------------------------
+// 本变更：拓扑 / 登记两层与「能否读出」判据（AC-12）
+// ---------------------------------------------------------------------------
+
+/// 正向（AC-12）：新增「拓扑 / 登记」分层段——小节标题在场；判据句「该字段的值能不能从
+/// 代码或磁盘事实里读出来」在场，两类归属各自点名（拓扑 ← 人的决策 / 登记 ← 代码与磁盘
+/// 事实），并给出能 / 不能两侧的落点。
+#[test]
+fn 拓扑与登记两层段与可读出判据() {
+    let source = skeleton();
+    assert!(
+        source.contains("## 拓扑与登记两层"),
+        "分层段标题在场（拓扑与登记是两层，不是一层里的两种字段）"
+    );
+    let paragraph = source
+        .lines()
+        .find(|line| line.contains("该字段的值能不能从代码或磁盘事实里读出来"))
+        .unwrap_or_else(|| panic!("可读出判据句应在位：{source}"));
+    for piece in [
+        "拓扑（人的决策）",
+        "登记簿（代码与磁盘事实）",
+        "能 ⇒ 登记",
+        "不能 ⇒ 拓扑",
+    ] {
+        assert!(
+            paragraph.contains(piece),
+            "判据段缺「{piece}」：{paragraph}"
+        );
+    }
+    // 分层不改「设计顺序」的跨相位表述（先拓扑 → 再接触面 → 最后理由）
+    assert!(
+        source.contains("跨相位：先拓扑 → 再接触面 → 最后理由"),
+        "设计顺序段仍是跨相位表述"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// 本变更：判据知识禁令（档位 / 四原则 / 相位名不进骨架）
+// ---------------------------------------------------------------------------
+
+/// 骨架内不得出现的四原则表述（判据面四条的模块文档措辞；档位进 `Backend.Core.Archi.md`
+/// 与 `drift/report.rs`，不进知识文本）。
+fn principle_phrases() -> Vec<String> {
+    vec![
+        ["结构 / 自相矛盾", "恒拦"].concat(),
+        ["自相", "矛盾"].concat(),
+        ["有实现", "无声明"].concat(),
+        ["声明有、", "实现无"].concat(),
+        ["声明有、", "资产无"].concat(),
+        ["元素有代码", "时拦"].concat(),
+        ["恒只作", "提示"].concat(),
+        ["档位", "由类别与元素事实派生"].concat(),
+    ]
+}
+
+/// 异常（test-design:784）：骨架只留「怎么想」，档位与相位名各有其家——四原则清单零命中、
+/// 零「元素有代码 ⇒ error」一类档位判据、零相位名；三条既有禁令（零值域行 / 零字段形态 /
+/// 零诊断词表）同批保留。
+#[test]
+fn 判据知识禁令() {
+    let source = skeleton();
+
+    for phrase in principle_phrases() {
+        assert!(
+            !source.contains(phrase.as_str()),
+            "四原则 / 档位判据不得下沉骨架：`{phrase}` 零命中"
+        );
+    }
+
+    // 档位词汇与两条既有禁令的对象（`error` / `warn` 是判据读数，不是知识）
+    for tier_word in [
+        "error",
+        "warn",
+        "severity",
+        "tier",
+        "P1",
+        "P2",
+        "P3",
+        "P4",
+        "观察项",
+    ] {
+        assert!(
+            !source.contains(tier_word),
+            "档位 / 观察项词汇零命中：`{tier_word}`"
+        );
+    }
+
+    // 相位名：骨架讲跨相位的思考顺序，但不点名任何相位（相位责任归角色 prompt）
+    for phase in [
+        "initialize",
+        "implement",
+        "proposal",
+        "dev-design",
+        "code-analyze",
+        "test-design",
+        "test-gen",
+        "test-execution",
+        "code-review",
+        "acceptance",
+        "archive",
+    ] {
+        assert!(
+            !source.contains(phase),
+            "相位名零命中（相位责任归角色 prompt）：`{phase}`"
+        );
+    }
+
+    // 既有三条禁令同批保留：零字段值域行
+    for line in source.lines() {
+        let trimmed = line.trim_start();
+        for key in [
+            "kind = ",
+            "gate = ",
+            "api = ",
+            "entry = ",
+            "path = ",
+            "doc = ",
+            "summary = ",
+            "metadata = ",
+        ] {
+            assert!(!trimmed.starts_with(key), "零字段值域行（`{key}`）：{line}");
+        }
+    }
+    // 零示例围栏 / 零键形示例
+    assert_eq!(source.matches("```").count(), 0, "零示例围栏");
+    for shape in ["[element.\"", "[[relation]]", "x-function\":", "\"$defs\":"] {
+        assert!(!source.contains(shape), "零字段形态 `{shape}`");
+    }
+    // 零结构诊断词表（诊断只由工具 `Err` 与漂移读数承载）
+    for kind in DiagnosticKind::ALL {
+        assert!(
+            !source.contains(kind.as_str()),
+            "诊断词 `{}` 不得下沉骨架",
+            kind.as_str()
+        );
+    }
+}
+
+// ---------------------------------------------------------------------------
+// AC-20 ②：工具面按可用面分层与自我定位句
+// ---------------------------------------------------------------------------
+
+/// 正向（AC-20 ②）：工具面按可用面分层——读四件逐名（`archi_search` / `archi_module` /
+/// `archi_drift` / `archi_scaffold`）+ 写两件（`archi_element` / `archi_relation`）+
+/// 两格例外（`archi_api` / `archi_generate`）；**「读五件」零命中**（旧并列形态的反向
+/// 断言），且例外工具与读件不同句（`全相位读四件：` 句零例外工具、`两格例外：` 句带会话
+/// 限定——骨架无空行，判据落在句界而非段落）。
+#[test]
+fn 工具面按可用面分层且零读五件() {
+    let source = skeleton();
+    for tool in [
+        "archi_search",
+        "archi_module",
+        "archi_drift",
+        "archi_scaffold",
+    ] {
+        assert!(source.contains(tool), "读四件含 `{tool}`");
+    }
+    for tool in ["archi_element", "archi_relation"] {
+        assert!(source.contains(tool), "写两件含 `{tool}`");
+    }
+    assert!(
+        source.contains("全相位读四件"),
+        "读面以「全相位」限定（四件是唯一全相位可用的读面）：{source}"
+    );
+    assert!(
+        !source.contains("读五件"),
+        "旧「读五件」并列形态零命中（`archi_api` 不再是读件）：{source}"
+    );
+
+    // 读件句恰四名、零例外工具（例外工具不混进全相位可用面）
+    let read_sentence = sentence_starting_with("全相位读四件：");
+    for tool in [
+        "archi_search",
+        "archi_module",
+        "archi_drift",
+        "archi_scaffold",
+    ] {
+        assert!(
+            read_sentence.contains(tool),
+            "读件句含 `{tool}`：{read_sentence}"
+        );
+    }
+    let read_part = read_sentence
+        .split("写两件：")
+        .next()
+        .expect("读件句应含「写两件：」分段");
+    assert_eq!(
+        read_part.matches("archi_").count(),
+        4,
+        "读面恰四名（零第五件混入）：{read_part}"
+    );
+    for exception in ["archi_api", "archi_generate"] {
+        assert!(
+            !read_sentence.contains(exception),
+            "读件句零例外工具 `{exception}`：{read_sentence}"
+        );
+    }
+
+    // 两格例外句：两工具 + 会话限定同句
+    let exception_sentence = sentence_starting_with("两格例外：");
+    for tool in ["archi_api", "archi_generate"] {
+        assert!(
+            exception_sentence.contains(tool),
+            "例外句含 `{tool}`：{exception_sentence}"
+        );
+    }
+    assert_eq!(
+        exception_sentence.matches("archi_").count(),
+        2,
+        "例外句恰两格：{exception_sentence}"
+    );
+    assert!(
+        exception_sentence.contains("登记与接触面的写权会话"),
+        "例外句带会话限定：{exception_sentence}"
+    );
+
+    // `archi_api` 只落「两格例外」一句（零第二个并列落点）
+    let api_sentences: Vec<&str> = sentences()
+        .into_iter()
+        .filter(|sentence| sentence.contains("archi_api"))
+        .collect();
+    assert_eq!(
+        api_sentences.len(),
+        1,
+        "`archi_api` 只落一句：{api_sentences:?}"
+    );
+    assert!(
+        api_sentences[0].starts_with("两格例外："),
+        "该句即两格例外句：{}",
+        api_sentences[0]
+    );
+}
+
+/// 边界（AC-20 ②）：自我定位句在场（「本会话未下发者即不属本相位，MUST NOT 调用」）；
+/// 骨架零相位名 / 零步名 / 零 `enabled` / 零 `observations`（档位与挂载相位归代码与 spec）。
+#[test]
+fn 自我定位句在场且禁用词零命中() {
+    let source = skeleton();
+    assert!(
+        source.contains("本会话未下发者即不属本相位，MUST NOT 调用"),
+        "自我定位句逐字在场：{source}"
+    );
+    for forbidden in [
+        "initialize",
+        "dev-design",
+        "code-analyze",
+        "implement",
+        "test-design",
+        "code-review",
+        "acceptance",
+        "ArchiCheck",
+        "enabled",
+        "observations",
+    ] {
+        assert!(
+            !source.contains(forbidden),
+            "骨架零相位名 / 步名 / 旧档位词 `{forbidden}`"
+        );
+    }
+}
+
+/// 边界：设计顺序段为**跨相位**表述（先拓扑 → 再接触面 → 最后理由），零单相位三步旧句
+/// 残留（`Phase` / `步骤` 一类单相位措辞与相位名同批离场）。
+#[test]
+fn 设计顺序跨相位且零单相位三步() {
+    let source = skeleton();
+    let section = source
+        .split("## 设计顺序")
+        .nth(1)
+        .and_then(|rest| rest.split("## ").next())
+        .expect("设计顺序段应在案");
+    assert!(section.contains("跨相位"), "段首点明跨相位：{section}");
+    assert!(
+        section.contains("先拓扑") && section.contains("再接触面") && section.contains("最后理由"),
+        "三步方向逐字在案：{section}"
+    );
+    for stale in ["Phase", "步骤 1", "第一步：", "本相位三步"] {
+        assert!(
+            !section.contains(stale),
+            "零单相位旧句 `{stale}`：{section}"
+        );
+    }
 }

@@ -16,7 +16,6 @@ use store::{Store, WorkspaceStores};
 use tauri::{App, Manager, State};
 use workflow::state::{ChangeStateRecord, ChangeStatus};
 
-use archi::drift::ArchiDriftMode;
 use archi::edit::{plan_element_upsert, ElementSpec};
 use archi::GateTier;
 
@@ -299,9 +298,7 @@ async fn 九命令root校验四形态一律err() {
             "archi_change_summary root 非法应 Err"
         );
         assert!(
-            archi_drift(rendering.clone(), ArchiDriftMode::Full)
-                .await
-                .is_err(),
+            archi_drift(rendering.clone()).await.is_err(),
             "archi_drift root 非法应 Err（校验前置，零 vcs）"
         );
         assert!(
@@ -445,7 +442,7 @@ fn 四条取数命令首次poll为pending() {
     let temp = tree_fixture("offload-first-poll");
     let root = temp.root();
     assert_offloaded(archi_graph(root.clone()));
-    assert_offloaded(archi_drift(root.clone(), ArchiDriftMode::Full));
+    assert_offloaded(archi_drift(root.clone()));
     assert_offloaded(archi_file_tree(root.clone()));
     assert_offloaded(archi_api_check(root));
 }
@@ -1109,112 +1106,8 @@ fn change_summary_inner回落主仓根() {
 }
 
 // ---------------------------------------------------------------------------
-// archi_drift：两模式 / 变更集缝 / 错误面 / 与门禁 runner 同源（AC-7 / AC-10 / AC-15）
+// archi_drift：零 vcs / 错误面 / 与门禁 runner 同源（AC-7 / AC-10 / AC-15）
 // ---------------------------------------------------------------------------
-
-/// 假 vcs 缝：`change_edit_set` 可编程（清单 / `Err`），并捕获入参；其余方法只
-/// 在命令面消费别的缝时才可达，故以 `panic!` 起「零意外调用」告警。
-struct FakeVcs {
-    outcome: Result<Vec<String>, String>,
-    calls: std::sync::Mutex<Vec<(String, String)>>,
-}
-
-impl FakeVcs {
-    fn with(changed: &[&str]) -> Self {
-        FakeVcs {
-            outcome: Ok(changed.iter().map(|item| (*item).to_owned()).collect()),
-            calls: std::sync::Mutex::new(Vec::new()),
-        }
-    }
-
-    fn failing(message: &str) -> Self {
-        FakeVcs {
-            outcome: Err(message.to_owned()),
-            calls: std::sync::Mutex::new(Vec::new()),
-        }
-    }
-
-    fn calls(&self) -> Vec<(String, String)> {
-        self.calls.lock().expect("调用记录锁").clone()
-    }
-}
-
-impl orchestration::port::ArchiveVcsPort for FakeVcs {
-    fn dirty(&self, _root: &Path, _paths: &[&str]) -> bool {
-        panic!("命令面不应调用 dirty")
-    }
-
-    fn commit_all(&self, _worktree: &Path, _message: &str) -> Result<(), String> {
-        panic!("命令面不应调用 commit_all")
-    }
-
-    fn branch_merged(&self, _main_root: &Path, _branch: &str) -> Result<bool, String> {
-        panic!("命令面不应调用 branch_merged")
-    }
-
-    fn rebase_branch(
-        &self,
-        _worktree: &Path,
-        _onto: &str,
-    ) -> Result<orchestration::port::RebaseOutcome, String> {
-        panic!("命令面不应调用 rebase_branch")
-    }
-
-    fn ff_merge(&self, _main_root: &Path, _branch: &str) -> Result<(), String> {
-        panic!("命令面不应调用 ff_merge")
-    }
-
-    fn worktree_snapshot(
-        &self,
-        _root: &Path,
-    ) -> Result<orchestration::port::WorktreeSnapshot, String> {
-        panic!("命令面不应调用 worktree_snapshot")
-    }
-
-    fn rebase_continue(
-        &self,
-        _worktree: &Path,
-    ) -> Result<orchestration::port::RebaseOutcome, String> {
-        panic!("命令面不应调用 rebase_continue")
-    }
-
-    fn rebase_abort(&self, _worktree: &Path) -> Result<(), String> {
-        panic!("命令面不应调用 rebase_abort")
-    }
-
-    fn current_branch(&self, _main_root: &Path) -> Result<String, String> {
-        panic!("命令面不应调用 current_branch")
-    }
-
-    fn commit_paths(
-        &self,
-        _main_root: &Path,
-        _paths: &[&str],
-        _message: &str,
-    ) -> Result<(), String> {
-        panic!("命令面不应调用 commit_paths")
-    }
-
-    fn change_edit_set(&self, root: &Path, base: &str) -> Result<Vec<String>, String> {
-        self.calls
-            .lock()
-            .expect("调用记录锁")
-            .push((root.to_string_lossy().into_owned(), base.to_owned()));
-        self.outcome.clone()
-    }
-
-    fn change_edit_patch(&self, _root: &Path, _base: &str) -> Result<String, String> {
-        panic!("命令面不应调用 change_edit_patch")
-    }
-
-    fn remove_worktree(&self, _main_root: &Path, _worktree: &Path) -> Result<(), String> {
-        panic!("命令面不应调用 remove_worktree")
-    }
-
-    fn restore_baseline(&self, _worktree: &Path, _exclusions: &[&str]) -> Result<String, String> {
-        panic!("命令面不应调用 restore_baseline")
-    }
-}
 
 /// 判定语料 fixture：两元素（strict 引入方 / off 被引入方）+ 一条跨元素 import。
 fn drift_fixture(tag: &str) -> TempDir {
@@ -1234,62 +1127,51 @@ fn drift_fixture(tag: &str) -> TempDir {
     temp
 }
 
-/// 正向（AC-7）：全量模式——`mode = full` / `base = None` / `change = None` /
-/// `changed_files = 0`，且 vcs 缝零调用（全量不取变更集）。
+/// 正向：命令面判定恒全仓——`change = None`、扫描全根、strict 违例照报。
 #[test]
 #[allow(non_snake_case)]
-fn archi_drift全量模式零vcs调用() {
+fn archi_drift恒全仓且零vcs调用() {
     let temp = drift_fixture("drift-full");
-    let vcs = FakeVcs::with(&["src/billing/x.ts"]);
-    let report = archi_drift_inner(temp.path(), ArchiDriftMode::Full, &vcs).expect("全量应成功");
+    let report = archi_drift_inner(temp.path()).expect("判定应成功");
 
-    assert_eq!(report.mode, ArchiDriftMode::Full, "模式逐字");
-    assert_eq!(report.base, None, "全量无基准");
     assert_eq!(report.change, None, "命令面无 change 上下文");
-    assert_eq!(report.scan.changed_files, 0, "全量忽略变更集");
-    assert!(vcs.calls().is_empty(), "全量 MUST NOT 取变更集");
-    assert_eq!(report.errors.len(), 1, "strict 违例照报");
+    assert!(report.scan.scanned_files >= 1, "扫描全根可判文件");
+    assert!(
+        report.errors.is_empty(),
+        "`undeclaredDependency` 是 P2 ⇒ 不进 errors：{:?}",
+        report.errors
+    );
+    assert_eq!(report.warnings.len(), 1, "P2 提示照报（恒 warn）");
 }
 
-/// 正向（AC-15）：增量模式——`base = Some("HEAD")`，变更集经 vcs 缝注入且捕获
-/// `(root, "HEAD")` 一次。
+/// 边界（源码锚，AC-9）：装配面零 vcs 缝、零模式形参——`mod.rs` 内
+/// `ArchiveVcsPort` / `ProcessArchiveVcs` / 两模式枚举名与 `mode:` 形参全零命中，
+/// 判定入参只三字段（`root` / `change` / `cancel`）。
 #[test]
 #[allow(non_snake_case)]
-fn archi_drift增量模式经vcs缝取变更集() {
-    let temp = drift_fixture("drift-incremental");
-    let cases: [Vec<&str>; 3] = [
-        vec![],
-        vec!["src/billing/x.ts"],
-        vec!["src/billing/x.ts", "src/auth/token.ts"],
-    ];
-    for changed in cases {
-        let vcs = FakeVcs::with(&changed);
-        let report =
-            archi_drift_inner(temp.path(), ArchiDriftMode::Incremental, &vcs).expect("增量应成功");
-        assert_eq!(report.mode, ArchiDriftMode::Incremental, "模式逐字");
-        assert_eq!(report.base.as_deref(), Some("HEAD"), "增量基准恒 HEAD");
-        assert_eq!(
-            report.scan.changed_files as usize,
-            changed.len(),
-            "changed_files 反映注入清单"
-        );
-        assert_eq!(
-            vcs.calls(),
-            vec![(temp.root(), "HEAD".to_owned())],
-            "变更集唯一入口捕获 (root, HEAD) 恰一次"
+fn archi_drift装配面零vcs零模式() {
+    let source = include_str!("mod.rs");
+
+    for forbidden in [
+        "ArchiveVcsPort",
+        "ProcessArchiveVcs",
+        "ArchiCheckMode",
+        "ArchiDriftMode",
+        "mode:",
+        "changed:",
+    ] {
+        assert!(
+            !source.contains(forbidden),
+            "命令层 MUST NOT 含 vcs / 模式缝 {forbidden}"
         );
     }
-}
-
-/// 异常（AC-15）：变更集取数失败即 `Err`（不降级空清单、零报告）。
-#[test]
-#[allow(non_snake_case)]
-fn archi_drift变更集失败即Err() {
-    let temp = drift_fixture("drift-vcs-error");
-    let vcs = FakeVcs::failing("git 不可用");
-    let error = archi_drift_inner(temp.path(), ArchiDriftMode::Incremental, &vcs)
-        .expect_err("取数失败必须 Err");
-    assert_eq!(error, "git 不可用", "错误面原样透传");
+    let start = source
+        .find("archi::drift::check(CheckInput")
+        .expect("判定入参由 CheckInput 字面量构造");
+    let call = source[start..].split_once("\n}\n").expect("判定调用收口").0;
+    for field in ["root", "change: None", "cancel:"] {
+        assert!(call.contains(field), "判定入参含 {field}：\n{call}");
+    }
 }
 
 /// 异常：root 校验四形态（空 / 纯空白 / 不存在 / 普通文件）→ `Err`，零 vcs 零判定。
@@ -1299,24 +1181,19 @@ fn archi_drift_root校验() {
     let temp = TempDir::new("drift-root");
     let file = temp.write("plain.txt", "not a directory\n");
     let missing = temp.path().join("no-such-root");
-    let vcs = FakeVcs::with(&[]);
     for root in [PathBuf::new(), PathBuf::from("   "), missing, file] {
-        let error =
-            archi_drift_inner(&root, ArchiDriftMode::Full, &vcs).expect_err("无效 root 必须 Err");
+        let error = archi_drift_inner(&root).expect_err("无效 root 必须 Err");
         assert!(!error.is_empty(), "错误文案非空（root {root:?}）");
     }
-    assert!(vcs.calls().is_empty(), "root 校验前置 ⇒ 零 vcs 调用");
 }
 
-/// 边界（AC-8）：无 `<archi_dir>/models` → `Ok(skipped)`（命令层不把「没检查」
-/// 映射成 `Err`）。
+/// 边界：无模型 → `Ok(skipped)`（命令层不把「没检查」映射成 `Err`）。
 #[test]
 #[allow(non_snake_case)]
 fn archi_drift无模型skipped() {
     let temp = TempDir::new("drift-skipped");
     temp.write("src/a.ts", "export const a = 1;\n");
-    let vcs = FakeVcs::with(&["src/a.ts"]);
-    let report = archi_drift_inner(temp.path(), ArchiDriftMode::Incremental, &vcs).expect("不 Err");
+    let report = archi_drift_inner(temp.path()).expect("不 Err");
     assert_eq!(
         report.status,
         archi::drift::ArchiCheckStatus::Skipped,
@@ -1324,8 +1201,7 @@ fn archi_drift无模型skipped() {
     );
 }
 
-/// 异常（AC-8 / AC-12）：坏模型（`cycle`）→ `Ok(report)` 且结构错非空、
-/// `status = errors`（命令层不把结构错映射成 `Err`）。
+/// 异常：坏模型（`cycle`）→ `Ok(report)` 且结构错非空、`status = errors`。
 #[test]
 #[allow(non_snake_case)]
 fn archi_drift坏模型结构化错误不panic() {
@@ -1340,8 +1216,7 @@ fn archi_drift坏模型结构化错误不panic() {
         ),
     );
     temp.write("src/a.ts", "export const a = 1;\n");
-    let vcs = FakeVcs::with(&["src/a.ts"]);
-    let report = archi_drift_inner(temp.path(), ArchiDriftMode::Incremental, &vcs).expect("不 Err");
+    let report = archi_drift_inner(temp.path()).expect("不 Err");
     assert!(
         !report.model.structural_errors.is_empty(),
         "结构错进报告 model 段"
@@ -1361,26 +1236,21 @@ fn archi_drift配置非法Err() {
     let config = foundation::layout::archi_config_path(temp.path());
     fs::create_dir_all(config.parent().expect("父目录")).expect("建架构域目录失败");
     fs::write(&config, "{ \"rules\": [] }").expect("写配置失败");
-    let vcs = FakeVcs::with(&["src/billing/x.ts"]);
-    let error = archi_drift_inner(temp.path(), ArchiDriftMode::Incremental, &vcs)
-        .expect_err("配置非法必须 Err");
+    let error = archi_drift_inner(temp.path()).expect_err("配置非法必须 Err");
     assert!(
         error.contains("unknown field"),
         "文案含 serde 原文：{error}"
     );
 }
 
-/// 边界（AC-7）：全量调用前后 tempdir 字节快照相等（命令面零写盘、`reports/`
-/// 零创建）。
+/// 边界：判定前后 tempdir 字节快照相等（命令面零写盘、`reports/` 零创建）。
 #[test]
 #[allow(non_snake_case)]
-fn archi_drift全量零写盘() {
+fn archi_drift零写盘() {
     let temp = drift_fixture("drift-no-write");
-    let vcs = FakeVcs::with(&[]);
     let before = snapshot(temp.path());
-    let _ = archi_drift_inner(temp.path(), ArchiDriftMode::Full, &vcs).expect("全量应成功");
-    let after = snapshot(temp.path());
-    assert_eq!(before, after, "全量判定零写盘");
+    let _ = archi_drift_inner(temp.path()).expect("判定应成功");
+    assert_eq!(before, snapshot(temp.path()), "判定零写盘");
     assert!(
         !temp.path().join("openspec").exists(),
         "命令面不创建报告目录"
@@ -1411,19 +1281,15 @@ fn block_on<F: std::future::Future>(future: F) -> F::Output {
 #[test]
 #[allow(non_snake_case)]
 fn archi_drift与门禁runner同源() {
-    use orchestration::port::{ArchiCheckMode, ArchiCheckRunner, ToolStepOutput};
+    use orchestration::port::{ArchiCheckRunner, ToolStepOutput};
 
     let temp = drift_fixture("drift-same-source");
-    let vcs = FakeVcs::with(&["src/billing/x.ts"]);
-    let by_command =
-        archi_drift_inner(temp.path(), ArchiDriftMode::Incremental, &vcs).expect("命令面应成功");
+    let by_command = archi_drift_inner(temp.path()).expect("命令面应成功");
 
     let runner = archi_runtime::LocalArchiCheck::new();
     let future = runner.run(
         &temp.root(),
         "demo",
-        ArchiCheckMode::Incremental,
-        vec!["src/billing/x.ts".to_owned()],
         foundation::cancel::CancelFlag::never(),
     );
     let output = block_on(future).expect("runner 不 Err");
@@ -1477,8 +1343,7 @@ fn archi_drift命令层零判定() {
 #[allow(non_snake_case)]
 fn archi_drift根路径边界逐字回填() {
     let temp = drift_fixture("drift 根 空格 与中文");
-    let vcs = FakeVcs::with(&[]);
-    let report = archi_drift_inner(temp.path(), ArchiDriftMode::Full, &vcs).expect("应成功");
+    let report = archi_drift_inner(temp.path()).expect("应成功");
     assert_eq!(
         report.root,
         temp.root(),
@@ -1487,30 +1352,23 @@ fn archi_drift根路径边界逐字回填() {
 }
 
 // ---------------------------------------------------------------------------
-// 包装 ↔ inner：`archi_drift`（新增命令；包装在体内装配真实 `ProcessArchiveVcs`）
+// 包装 ↔ inner：`archi_drift`（单参命令；包装零 vcs、零模式形参）
 // ---------------------------------------------------------------------------
 
-/// 正向（AC-7 / AC-10）：`archi_drift` 包装与 `archi_drift_inner` 逐字段一致——
-/// 包装只在体内构造真实 `ProcessArchiveVcs`（全量模式不取变更集 ⇒ 进程边零触达，
-/// 结果确定性可对拍），`timestamp` 为 wall-clock，对拍前归一为同一值。
+/// 正向：`archi_drift` 包装与 `archi_drift_inner` 逐字段一致——包装零加工（判定恒
+/// 全仓、零 vcs 触碰，结果确定性可对拍），`timestamp` 为 wall-clock，对拍前归一。
 #[tokio::test]
 #[allow(non_snake_case)]
 async fn archi_drift包装与inner一致() {
     let temp = drift_fixture("drift-wrapper");
-    let outer = archi_drift(temp.root(), ArchiDriftMode::Full)
-        .await
-        .expect("包装应 Ok");
-    let inner = archi_drift_inner(temp.path(), ArchiDriftMode::Full, &FakeVcs::with(&[]))
-        .expect("inner 应 Ok");
+    let outer = archi_drift(temp.root()).await.expect("包装应 Ok");
+    let inner = archi_drift_inner(temp.path()).expect("inner 应 Ok");
 
-    assert_eq!(outer.mode, ArchiDriftMode::Full, "模式逐字");
-    assert_eq!(outer.base, None, "全量无基准");
     assert_eq!(
         outer.change, None,
         "命令面无 change 上下文（包装不补 change）"
     );
-    assert_eq!(outer.scan.changed_files, 0, "全量不取变更集");
-    assert_eq!(outer.errors.len(), 1, "strict 违例照报（包装零加工）");
+    assert_eq!(outer.warnings.len(), 1, "P2 提示照报（包装零加工）");
     assert_eq!(outer.status, inner.status, "status 逐字一致");
     assert_eq!(outer.root, inner.root, "root 逐字回填一致");
 
@@ -1524,7 +1382,7 @@ async fn archi_drift包装与inner一致() {
 }
 
 /// 异常：包装侧的 root 校验前置——空 root / 纯空白 / 普通文件 / 不存在目录一律
-/// `Err`（`ProcessArchiveVcs` 已构造但判定与取数均不触达），且零写盘。
+/// `Err`（校验在 `spawn_blocking` 之前，判定与取数均不触达），且零写盘。
 #[tokio::test]
 #[allow(non_snake_case)]
 async fn archi_drift包装root校验前置() {
@@ -1533,29 +1391,12 @@ async fn archi_drift包装root校验前置() {
     let missing = temp.path().join("no-such-root");
     let before = snapshot(temp.path());
     for root in [PathBuf::new(), PathBuf::from("   "), missing, file] {
-        let error = archi_drift(root.to_string_lossy().into_owned(), ArchiDriftMode::Full)
+        let error = archi_drift(root.to_string_lossy().into_owned())
             .await
             .expect_err("无效 root 必须 Err");
         assert!(!error.is_empty(), "错误文案非空（root {root:?}）");
     }
     assert_eq!(before, snapshot(temp.path()), "包装侧 root 校验失败零写盘");
-}
-
-/// 异常（AC-1 / 事实校准 3）：增量模式经真实 `ProcessArchiveVcs` 取变更集——非 git
-/// 语料上显式 `Err` 且文案点名 git 失败（MUST NOT 降级空清单 ⇒ 静默 `noChanges` 假通过）。
-#[tokio::test]
-#[allow(non_snake_case)]
-async fn archi_drift增量模式取变更集失败即err() {
-    let temp = drift_fixture("drift-wrapper-incremental");
-    let before = snapshot(temp.path());
-    let error = archi_drift(temp.root(), ArchiDriftMode::Incremental)
-        .await
-        .expect_err("非 git 语料取变更集必须 Err");
-    assert!(
-        error.contains("git"),
-        "文案点名 git 失败（不降级空清单）：{error}"
-    );
-    assert_eq!(before, snapshot(temp.path()), "取数失败零写盘（不落报告）");
 }
 
 // ===========================================================================
@@ -1826,17 +1667,12 @@ fn 命令层零领域规则() {
         "错误映射单点：零直通写法、零全角冒号"
     );
 
-    // `ProcessArchiveVcs` 装配留在 async 体、先于阻塞池投递（子进程面不搬进闭包）
+    // 模式轴撤线：`archi_drift` 体内零 `ProcessArchiveVcs` 装配（判定零 vcs 取数）
     let drift_body = async_body_of("archi_drift");
-    let vcs_at = drift_body
-        .find("let vcs = ProcessArchiveVcs::new();")
-        .unwrap_or_else(|| panic!("`archi_drift` 体内装配 vcs：\n{drift_body}"));
-    let spawn_at = drift_body
-        .find("tauri::async_runtime::spawn_blocking(")
-        .unwrap_or_else(|| panic!("`archi_drift` 体内投递阻塞池：\n{drift_body}"));
     assert!(
-        vcs_at < spawn_at,
-        "vcs 装配先于闭包（闭包为单表达式）：\n{drift_body}"
+        !drift_body.contains("ProcessArchiveVcs"),
+        "`archi_drift` 体内零 vcs 装配：
+{drift_body}"
     );
 
     // 作用域否定：切出四条 wrapper 体后残余源码零 `spawn_blocking`
@@ -1955,8 +1791,7 @@ fn archi_module试点declared且同输入判据零命中() {
         "有 path 即有生成物路径"
     );
 
-    let vcs = FakeVcs::with(&[]);
-    let report = archi_drift_inner(temp.path(), ArchiDriftMode::Full, &vcs).expect("全量应成功");
+    let report = archi_drift_inner(temp.path()).expect("判定应成功");
     let api_findings: Vec<&archi::drift::report::ArchiApiFinding> = report
         .api_findings
         .iter()
@@ -2326,15 +2161,54 @@ async fn api_check包装与inner逐字段一致() {
         serde_json::to_value(&inner).expect("序列化"),
         "命令层零投影：包装与 inner 逐字段相等"
     );
-    assert!(outer.enabled, "契约面启用");
     assert!(
         !outer.missing.is_empty() || !outer.mismatched.is_empty(),
         "未生成时应报缺口：{outer:?}"
     );
 }
 
+/// 正向（AC-13）：出参序列化键集恰四键（`meta` + 三列），`enabled` 随「接口面未启用」
+/// 态退役 ⇒ 零第五键；三列条目为 repo 相对 POSIX 串、`meta` 两键在位。
+#[tokio::test]
+async fn api_check出参四键键集() {
+    let temp = api_fixture("api-check-keys");
+    let value = serde_json::to_value(archi_api_check_inner(temp.path()).expect("inner 应 Ok"))
+        .expect("序列化");
+    let object = value.as_object().expect("出参为对象");
+    let mut keys: Vec<String> = object.keys().cloned().collect();
+    keys.sort_unstable();
+
+    assert_eq!(
+        keys,
+        vec![
+            "meta".to_owned(),
+            "mismatched".to_owned(),
+            "missing".to_owned(),
+            "orphaned".to_owned(),
+        ],
+        "四键键集（`enabled` 零命中）"
+    );
+    assert_eq!(object.len(), 4, "零第五键：{value}");
+    assert!(
+        !value.to_string().contains("enabled"),
+        "出参零 enabled：{value}"
+    );
+    for column in ["mismatched", "orphaned", "missing"] {
+        assert!(
+            object[column]
+                .as_array()
+                .is_some_and(|items| items.iter().all(serde_json::Value::is_string)),
+            "{column} 为字符串数组：{value}"
+        );
+    }
+    assert!(
+        object["meta"]["toolVersion"].is_string() && object["meta"]["commonDigest"].is_string(),
+        "meta 两键在位：{value}"
+    );
+}
+
 /// 正向（AC-1 / AC-2）：`check` 后 `generate` → 两列与 `_inner` 逐字段相等；复检三列全空、
-/// `enabled` 保持；`written + unchanged` = 应生成份数；二次 generate 幂等。
+/// 四键 DTO 键集不变；`written + unchanged` = 应生成份数；二次 generate 幂等。
 #[tokio::test]
 async fn api_generate写后复检三列全空() {
     let temp = api_fixture("api-generate");
@@ -2363,7 +2237,6 @@ async fn api_generate写后复检三列全空() {
     assert!(after.mismatched.is_empty(), "复检零不符");
     assert!(after.orphaned.is_empty(), "复检零孤儿");
     assert!(after.missing.is_empty(), "复检零缺失");
-    assert!(after.enabled, "enabled 保持");
 
     let again = archi_api_generate(temp.root()).expect("二次生成应 Ok");
     assert!(again.written.is_empty(), "二次生成零写入");
@@ -2427,11 +2300,11 @@ async fn 结构错模型两命令均err且零写盘() {
     assert_eq!(snapshot(temp.path()), before, "两次调用前后零写盘");
 }
 
-/// 边界（AC-10 的数据侧）：无 `<archi_models_dir>` → `check` 仍 `Ok`、`enabled == false`、
-/// `missing` 恰 `INDEX.toml` 一条；`generate` 仍可写该份。
+/// 边界（AC-10 的数据侧）：无 `<archi_models_dir>` → `check` 仍 `Ok`（四键 DTO、零
+/// `enabled` 分支）、`missing` 恰 `INDEX.toml` 一条；`generate` 仍可写该份。
 #[tokio::test]
-async fn 未启用契约面check仍ok且generate可写() {
-    let temp = TempDir::new("api-not-enabled");
+async fn 无契约目录check仍ok且generate可写() {
+    let temp = TempDir::new("api-no-contract-dir");
     temp.write_model(
         "01-api.toml",
         "[element.\"App\"]\nkind = \"package\"\n\n\
@@ -2444,8 +2317,7 @@ async fn 未启用契约面check仍ok且generate可写() {
         "pub fn file_stem(timestamp: &str) -> String { String::new() }\n",
     );
 
-    let checked = archi_api_check(temp.root()).await.expect("未启用仍 Ok");
-    assert!(!checked.enabled, "enabled == false");
+    let checked = archi_api_check(temp.root()).await.expect("无契约目录仍 Ok");
     assert_eq!(checked.missing.len(), 1, "missing 恰一条");
     assert!(
         checked.missing[0].ends_with("INDEX.toml"),
@@ -2667,9 +2539,7 @@ async fn api命令root字符串边界() {
             "不存在的 root 应 Err（形态边界不 panic）：{root}"
         );
         assert!(
-            archi_drift(root.clone(), ArchiDriftMode::Full)
-                .await
-                .is_err(),
+            archi_drift(root.clone()).await.is_err(),
             "不存在的 root 应 Err（校验前置，零 vcs）：{root}"
         );
         assert!(
@@ -2884,26 +2754,40 @@ fn archi_relation与drift跨命令对拍() {
         let temp = relation_fixture("relation-cross", apis);
         temp.write("src/billing/x.ts", import);
         let detail = archi_relation_inner(temp.path(), "App.Billing", "App.Auth").expect("应 Ok");
-        let vcs = FakeVcs::with(&[]);
-        let report = archi_drift_inner(temp.path(), ArchiDriftMode::Full, &vcs).expect("判定应 Ok");
+        let report = archi_drift_inner(temp.path()).expect("判定应 Ok");
 
-        let drift_error = report.errors.iter().find(|entry| {
-            entry.from.as_deref() == Some("App.Billing") && entry.to.as_deref() == Some("App.Auth")
-        });
+        let drift_used = report
+            .errors
+            .iter()
+            .chain(report.warnings.iter())
+            .find(|entry| {
+                entry.kind == archi::drift::ArchiDriftKind::UndeclaredApi
+                    && entry.from.as_deref() == Some("App.Billing")
+                    && entry.to.as_deref() == Some("App.Auth")
+            });
         assert_eq!(
-            drift_error.is_some(),
+            drift_used.is_some(),
             used_only,
             "{import:?} 用了没声明两面口径一致"
         );
+
         let drift_observation = report
-            .observations
+            .errors
             .iter()
-            .any(|entry| entry.from == "App.Billing" && entry.to == "App.Auth");
+            .chain(report.warnings.iter())
+            .any(|entry| {
+                matches!(
+                    entry.kind,
+                    archi::drift::ArchiDriftKind::UnfulfilledDeclaration
+                        | archi::drift::ArchiDriftKind::UnusedDeclaration
+                ) && entry.from.as_deref() == Some("App.Billing")
+                    && entry.to.as_deref() == Some("App.Auth")
+            });
         assert_eq!(
             drift_observation, declared_only,
             "{import:?} 声明没用两面口径一致"
         );
-        if let Some(entry) = drift_error {
+        if let Some(entry) = drift_used {
             assert_eq!(
                 entry.occurrences.len(),
                 detail.occurrences.len(),

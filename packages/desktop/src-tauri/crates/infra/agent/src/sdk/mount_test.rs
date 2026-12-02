@@ -1199,11 +1199,11 @@ fn archi_api三档恒放行() {
     }
 }
 
-/// 正向（AC-5 / AC-9）：`archi_api` 的入参 schema 形态——`action` 为封闭三值
+/// 正向（AC-5 / AC-9 / AC-20）：`archi_api` 的入参 schema 形态——`action` 为封闭三值
 /// （`check` / `bootstrap` / `link`）、`element` / `from` / `to` / `name` 均可选字符串、
 /// `required == ["action"]`；描述含 bootstrap 指路（`第一步`）、三类生成物点名
 /// （`INDEX.toml` / `.i.rs` / `.i.ts`）、手写真相（`.schema.json` 不是生成物）与冷启动
-/// 口径（`enabled` + `findings`）。
+/// 口径（`schemaMissing`，零 `enabled` 前置）。
 #[test]
 fn archi_api入参schema形态() {
     let definition = lookup(ARCHI_API_TOOL).expect("定义在案");
@@ -1238,8 +1238,7 @@ fn archi_api入参schema形态() {
         "INDEX.toml",
         ".i.rs",
         ".i.ts",
-        "enabled",
-        "findings",
+        "schemaMissing",
     ] {
         assert!(
             definition.description.contains(piece),
@@ -1249,24 +1248,37 @@ fn archi_api入参schema形态() {
     }
 }
 
-/// 正向（AC-5）：冷启动口径同一句——以 `。` 切句后，含 `enabled` 的那一段同时含
-/// `findings` 与「不等于零问题」（拆成两句即红）。
+/// 正向（AC-20 ①）：`archi_api` 的冷启动句——按 `。` 切句后，含 `schemaMissing` 的那一段
+/// 同时含「`api = declared`」与「不阻断」（拆成两句即红）；反向断言：描述内零 `enabled`
+/// 前置、零「不等于零问题」旧措辞、零 `artifacts.enabled`（判据面同向换面）。
 #[test]
-fn archi_api冷启动口径同句() {
+fn archi_api冷启动句() {
     let definition = lookup(ARCHI_API_TOOL).expect("定义在案");
-    let sentence = definition
-        .description
+    let description = &definition.description;
+    let sentence = description
         .split('。')
-        .find(|sentence| sentence.contains("enabled"))
-        .unwrap_or_else(|| panic!("描述缺冷启动口径：{}", definition.description));
+        .find(|sentence| sentence.contains("schemaMissing"))
+        .unwrap_or_else(|| panic!("描述缺 `schemaMissing` 冷启动句：{description}"));
     assert!(
-        sentence.contains("findings"),
-        "同句含 `findings`：{sentence}"
+        sentence.contains("api = declared"),
+        "同句点明适用面 `api = declared`：{sentence}"
     );
     assert!(
-        sentence.contains("不等于零问题"),
-        "同句点明「不等于零问题」：{sentence}"
+        sentence.contains("不阻断"),
+        "同句点明 `warn` 档不阻断：{sentence}"
     );
+
+    for stale in [
+        "enabled",
+        "不等于零问题",
+        "artifacts.enabled",
+        "接口面未启用",
+    ] {
+        assert!(
+            !description.contains(stale),
+            "描述零旧口径 `{stale}`（冷启动由 `schemaMissing` 表达）：{description}"
+        );
+    }
 }
 
 /// 正向（AC-9）：首句语义对齐「两轴事实 + 起草与引用」，旧单义括号形态 `（自检）` 零残留。
@@ -1290,27 +1302,39 @@ fn archi_api首句自检与草稿() {
     );
 }
 
-/// 边界（AC-5）：落位与尾句——`bootstrap` → `第一步` → `.schema.json` → `enabled` 下标
-/// 单调，诊断收尾句仍占末位（冷启动句不越位）。
+/// 边界（AC-20 ①）：落位与尾句——`bootstrap` → `第一步` → `生成物三类` → `schemaMissing`
+/// 下标单调，诊断收尾句仍占末位（冷启动句不越位）。
 #[test]
 fn archi_api描述落位与尾句() {
     let definition = lookup(ARCHI_API_TOOL).expect("定义在案");
     let description = &definition.description;
-    let positions: Vec<usize> = ["两轴事实", "bootstrap", "第一步", "生成物三类", "enabled"]
-        .iter()
-        .map(|needle| {
-            description
-                .find(needle)
-                .unwrap_or_else(|| panic!("描述缺 `{needle}`：{description}"))
-        })
-        .collect();
+    let positions: Vec<usize> = [
+        "两轴事实",
+        "bootstrap",
+        "第一步",
+        "生成物三类",
+        "schemaMissing",
+    ]
+    .iter()
+    .map(|needle| {
+        description
+            .find(needle)
+            .unwrap_or_else(|| panic!("描述缺 `{needle}`：{description}"))
+    })
+    .collect();
     assert!(
         positions.windows(2).all(|pair| pair[0] < pair[1]),
-        "下标单调（两轴事实 → bootstrap → 第一步 → 生成物三类 → enabled），实际 {positions:?}"
+        "下标单调（两轴事实 → bootstrap → 第一步 → 生成物三类 → schemaMissing），实际 {positions:?}"
     );
     assert!(
         description.trim_end().ends_with("（先修模型）"),
         "诊断收尾句仍在末位：{description}"
+    );
+    let schema_missing = positions[4];
+    let closing = description.find("（先修模型）").expect("诊断收尾句在案");
+    assert!(
+        schema_missing < closing,
+        "`schemaMissing` 段落在诊断收尾句之前（不越位）：{description}"
     );
 }
 
@@ -1665,31 +1689,53 @@ fn mount描述enum词面零旧值() {
 // 本变更：`archi_drift` / `archi_scaffold` 定义面与 `archi_module` 描述改述
 // ---------------------------------------------------------------------------
 
-/// 正向：`archi_drift` 描述含三要素——漂移读数语义、**「`gate` 全 `off` 时
-/// `unmatchedFiles` 是常态不是错误」**、`files` 只在排查归属问题时用。
+/// 正向（AC-20 ①）：`archi_drift` 描述的归属与读数句——四要素：归属面覆盖全部、`
+/// unmatchedFiles` 只剩真无主、三桶非空即逐条修、`warn` 档不阻断；反向断言：旧口径
+/// 「`gate` 全 `off` 时 `unmatchedFiles`」与「常态不是错误」逐句离场。
 #[test]
-fn archi_drift定义描述三要素() {
+fn archi_drift归属与读数句() {
     let definition = lookup(ARCHI_DRIFT_TOOL).expect("定义在案");
     assert_eq!(ARCHI_DRIFT_TOOL, "archi_drift", "常量值");
     let description = &definition.description;
-    for piece in ["漂移", "全量", "零写盘"] {
+    for piece in [
+        "归属面覆盖全部",
+        "unmatchedFiles 只剩真无主",
+        "errors / warnings / apiFindings 非空即逐条修",
+        "warn 档不阻断",
+    ] {
         assert!(
             description.contains(piece),
-            "描述含读数语义 `{piece}`：{description}"
+            "描述含归属与读数要素 `{piece}`：{description}"
         );
     }
-    assert!(
-        description.contains("gate 全 off 时 unmatchedFiles"),
-        "描述点名常态量：{description}"
-    );
-    assert!(
-        description.contains("常态不是错误"),
-        "描述把常态与错误分开：{description}"
-    );
-    assert!(
-        description.contains("files 只在排查归属问题时用"),
-        "描述限定 files 的使用时机：{description}"
-    );
+    for stale in [
+        "gate 全 off 时 unmatchedFiles",
+        "常态不是错误",
+        "gate 全 off",
+    ] {
+        assert!(
+            !description.contains(stale),
+            "描述零旧口径 `{stale}`（`gate` 不再参与归属匹配）：{description}"
+        );
+    }
+}
+
+/// 保留（AC-20 ①）：`archi_drift` 的三句读数口径逐字保留——「恒全量、零写盘」「`files`
+/// 只在排查归属问题时用」「`durationMs` 让重复调用的浪费可见」（改描述面不得顺手删读数）。
+#[test]
+fn archi_drift保留三句() {
+    let description = lookup(ARCHI_DRIFT_TOOL).expect("定义在案").description;
+    for piece in [
+        "恒全量、零写盘",
+        "files 只在排查归属问题时用",
+        "durationMs",
+        "重复调用的浪费可见",
+    ] {
+        assert!(
+            description.contains(piece),
+            "读数口径 `{piece}` 逐字保留：{description}"
+        );
+    }
 }
 
 /// 边界：`archi_drift` 的 `scope` enum 逐值等于 `DRIFT_SCOPES`、`required` 为空数组、
@@ -3199,4 +3245,100 @@ fn 源码锚旧重生成措辞零残留与名字字面单点() {
         1,
         "常量定义恰一处"
     );
+}
+
+// ---------------------------------------------------------------------------
+// AC-20 ①：承载面收口（三处工具描述与判据面同向）
+// ---------------------------------------------------------------------------
+
+/// 正向（AC-20 ①）：`archi_scaffold` 的 `bootstrap` 指路限定——指路句与「只在已下发
+/// 它的会话（登记与接触面的写权会话）可用」限定同句（拆到两段即红：读者会把 `archi_api`
+/// 当全相位可用）。
+#[test]
+fn archi_scaffold的bootstrap限定同句() {
+    let description = lookup(ARCHI_SCAFFOLD_TOOL).expect("定义在案").description;
+    let sentence = description
+        .split('。')
+        .find(|sentence| sentence.contains("bootstrap"))
+        .unwrap_or_else(|| panic!("描述缺 `bootstrap` 指路句：{description}"));
+    assert!(
+        sentence.contains("已下发它"),
+        "限定与指路同句（零无限定指路）：{sentence}"
+    );
+    assert!(
+        sentence.contains("登记与接触面的写权会话"),
+        "同句点名会话限定（两格例外）：{sentence}"
+    );
+    assert!(
+        sentence.contains("archi_api"),
+        "同句点名 `archi_api`（例外工具单点）：{sentence}"
+    );
+    let limited = description.find("已下发它").expect("限定句在案");
+    let pointer = description.find("bootstrap").expect("指路句在案");
+    assert!(
+        pointer < limited,
+        "先指路后限定（同句内顺序固定）：{description}"
+    );
+}
+
+/// 异常（AC-20 ① / ③）：**旧口径整面离场**——对 `registry()` 全量描述做反向断言：六串
+/// 旧口径零命中（不只三处目标描述：兄弟描述函数被误改或旧句被顺手回填即红），且
+/// `mount.rs` 源码内这六串零第二份副本（描述文案单点）。
+#[test]
+fn 旧口径整面离场且兄弟描述零波及() {
+    let stale: [&str; 6] = [
+        "artifacts.enabled",
+        "enabled = false",
+        "接口面未启用",
+        "不等于零问题",
+        "gate 全 off 时",
+        "常态不是错误",
+    ];
+    for mount in registry() {
+        for piece in stale {
+            assert!(
+                !mount.definition.description.contains(piece),
+                "描述面 ``{}`` 零旧口径 `{piece}`：{}",
+                mount.definition.name,
+                mount.definition.description
+            );
+        }
+    }
+
+    // 三处旧句逐句零命中（回填即红）
+    for sentence in [
+        "artifacts.enabled = false",
+        "gate 全 off 时 unmatchedFiles",
+        "接口面未启用",
+    ] {
+        for mount in registry() {
+            assert!(
+                !mount.definition.description.contains(sentence),
+                "旧句 `{sentence}` 已整句离场：{}",
+                mount.definition.name
+            );
+        }
+    }
+
+    // 源码锚：三处目标描述之外零第二份旧串副本
+    let source = source_of("src/sdk/mount.rs");
+    for piece in stale {
+        assert!(
+            !source.contains(piece),
+            "mount.rs MUST NOT 保留旧口径字面量 `{piece}`（承载面单点）"
+        );
+    }
+    // 目标描述与执行体同源：`lookup` 命中的即挂载清单里那一份
+    for name in [ARCHI_API_TOOL, ARCHI_DRIFT_TOOL, ARCHI_SCAFFOLD_TOOL] {
+        let by_lookup = lookup(name).expect("`lookup` 单点可取");
+        let mounts: Vec<&ToolMount> = registry()
+            .iter()
+            .filter(|mount| mount.definition.name == name)
+            .collect();
+        assert_eq!(mounts.len(), 1, "{name} 在挂载清单内恰一项");
+        assert_eq!(
+            mounts[0].definition.description, by_lookup.description,
+            "{name} 描述单源（清单与 `lookup` 零第二份）"
+        );
+    }
 }

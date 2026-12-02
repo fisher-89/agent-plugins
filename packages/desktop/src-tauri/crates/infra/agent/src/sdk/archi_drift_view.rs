@@ -2,8 +2,8 @@
 //! 零第二份装配。本模块零判定、零 IO——报告由 `archi::drift::check` 产出，这里只裁剪。
 //!
 //! 三 scope 逐级追加（`summary` ⊂ `entries` ⊂ `files`）：`summary` 只出计数与全量
-//! 条目（`unmatchedFiles` 这类常态量**只出现在计数位**），`entries` 追加观察项与
-//! 契约判据条目，`files` 追加四类扫描清单（只在排查归属问题时用）。
+//! 条目（`unmatchedFiles` 这类常态量**只出现在计数位**），`entries` 追加契约判据条目，
+//! `files` 追加四类扫描清单（只在排查归属问题时用）。
 
 use std::collections::BTreeMap;
 
@@ -23,13 +23,10 @@ pub(crate) fn drift_summary(report: &Report, duration_ms: u64) -> Value {
     }
     let mut by_kind: BTreeMap<&'static str, usize> = BTreeMap::new();
     for finding in &report.api_findings {
-        *by_severity
-            .entry(finding.kind.severity().as_str())
-            .or_insert(0) += 1;
+        *by_severity.entry(finding.tier.as_str()).or_insert(0) += 1;
         *by_kind.entry(finding.kind.as_str()).or_insert(0) += 1;
     }
     json!({
-        "mode": report.mode.as_str(),
         "status": report.status.as_str(),
         "passed": report.passed(),
         "modelHash": report.model_hash,
@@ -48,14 +45,12 @@ pub(crate) fn drift_summary(report: &Report, duration_ms: u64) -> Value {
             "errors": report.errors.len(),
             "warnings": report.warnings.len(),
             "suppressed": report.suppressed.len(),
-            "observations": report.observations.len(),
             "modelWarnings": report.model.warnings.len(),
             "apiFindings": {
                 "total": report.api_findings.len(),
                 "bySeverity": by_severity,
             },
             "scan": {
-                "changedFiles": report.scan.changed_files,
                 "scannedFiles": report.scan.scanned_files,
                 "excluded": report.scan.excluded.len(),
                 "unmatched": report.scan.unmatched_files.len(),
@@ -71,13 +66,12 @@ pub(crate) fn drift_summary(report: &Report, duration_ms: u64) -> Value {
     })
 }
 
-/// `summary` 之上追加观察项与契约判据条目全量（计数仍由 `summary` 持有）。
+/// `summary` 之上追加契约判据条目全量（计数仍由 `summary` 持有）。
 pub(crate) fn drift_entries(report: &Report, duration_ms: u64) -> Value {
     let value = drift_summary(report, duration_ms);
     let Value::Object(mut object) = value else {
         return value;
     };
-    object.insert("observations".to_owned(), json!(report.observations));
     if let Some(Value::Object(api_findings)) = object.get_mut("apiFindings") {
         api_findings.insert("items".to_owned(), json!(report.api_findings));
     }

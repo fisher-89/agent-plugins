@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 
@@ -18,10 +21,9 @@ const { invokeMock } = vi.hoisted(() => ({ invokeMock: vi.fn() }));
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
 
-/** 五字段 DTO 夹具（三列缺省空、`enabled` 缺省 true）。 */
+/** 四字段 DTO 夹具（三列缺省空）。 */
 function apiCheck(overrides: Partial<ArchiApiCheck> = {}): ArchiApiCheck {
   return {
-    enabled: true,
     meta: { toolVersion: '0.6.40', commonDigest: `sha256:${'a'.repeat(64)}` },
     mismatched: [],
     orphaned: [],
@@ -299,5 +301,50 @@ describe('useArchiApiCheck 透传边界', () => {
     await waitFor(() => expect(checkCalls()).toHaveLength(1));
     expect(checkCalls()[0]?.params).toEqual({ root: undefined });
     await waitFor(() => expect(result.current.check).not.toBeNull());
+  });
+});
+
+// ---------------------------------------------------------------------------
+// `enabled` 零进入取数面（AC-13）：四键 DTO 的透传 + 源码锚零 `enabled`
+// ---------------------------------------------------------------------------
+
+describe('useArchiApiCheck 零 enabled 取数面', () => {
+  /** 源文件全文（vitest 以包根为 cwd，`src/**` 为稳定相对面）。 */
+  function sourceOf(relative: string): string {
+    return readFileSync(resolve(process.cwd(), relative), 'utf8');
+  }
+
+  it('应在挂载后透传恰四键 DTO（meta + 三列，键序与后端一致）', async () => {
+    const { result } = renderHook(() => useArchiApiCheck('/ws/alpha'));
+    await waitFor(() => expect(result.current.check).not.toBeNull());
+
+    const check = result.current.check!;
+    expect(Object.keys(check)).toEqual(['meta', 'mismatched', 'orphaned', 'missing']);
+    expect(Object.keys(check)).toHaveLength(4);
+    expect('enabled' in check).toBe(false);
+    expect(check.meta.toolVersion).toBe('0.6.40');
+  });
+
+  it('应把带 enabled 的旧报文原样透传（hook 零本地判定、零裁剪、零补默认值）', async () => {
+    const stale = { ...apiCheck(), enabled: false } as unknown as ArchiApiCheck;
+    invokeMock.mockImplementation(() => Promise.resolve(stale));
+    const { result } = renderHook(() => useArchiApiCheck('/ws/alpha'));
+    await waitFor(() => expect(result.current.check).not.toBeNull());
+
+    expect(result.current.check).toBe(stale);
+    expect(result.current.error).toBeNull();
+    // 旧报文不派生任何新状态：返回面仍恰四成员
+    expect(Object.keys(result.current).sort()).toEqual(['check', 'error', 'loading', 'refresh']);
+  });
+
+  it('应在源码面零 enabled 引用与零「接口面未启用」文案', () => {
+    const source = sourceOf('src/views/architecture/hooks/use-archi-api-check.ts');
+
+    expect(source.includes('enabled'), 'use-archi-api-check.ts 零 enabled').toBe(false);
+    expect(source.includes('接口面未启用'), 'use-archi-api-check.ts 零「接口面未启用」文案').toBe(
+      false,
+    );
+    expect(source).toContain("from '../../../types/generated/bindings'");
+    expect(source).toContain('.archiApiCheck(root)');
   });
 });

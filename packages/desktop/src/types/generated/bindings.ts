@@ -320,8 +320,8 @@ export const commands = {
 	archiChangeSummary: (root: string, changeId: string) => __TAURI_INVOKE<ArchiChangeSummary | null>("archi_change_summary", { root, changeId }),
 	/**  改档写回（唯一写命令）。 */
 	archiSetGate: (root: string, element: string, gate: GateTier) => __TAURI_INVOKE<null>("archi_set_gate", { root, element, gate }),
-	/**  架构漂移检查（两模式；命令层零判定）。 */
-	archiDrift: (root: string, mode: ArchiDriftMode) => __TAURI_INVOKE<ArchiDriftReport>("archi_drift", { root, mode }),
+	/**  架构漂移检查（命令层零判定、零 vcs 取数）。 */
+	archiDrift: (root: string) => __TAURI_INVOKE<ArchiDriftReport>("archi_drift", { root }),
 	/**  左栏文件树数据（仓库源文件与模块根的扁平条目投影）。 */
 	archiFileTree: (root: string) => __TAURI_INVOKE<ArchiFileTree>("archi_file_tree", { root }),
 	/**  契约生成物新鲜度的检查（零写盘）。 */
@@ -750,15 +750,13 @@ export type AppEnvironment = {
  *  串（经 `api::display` 单点产出，MUST NOT 在命令层或前端另归一）。
  */
 export type ArchiApiCheck = {
-	/**  接口面是否启用（`api::enabled` 单点判定） */
-	enabled: boolean,
 	/**  生成载元（`api::meta()` 投影） */
 	meta: ArchiApiMeta,
 	/**  内容不符（文件在盘但字节与渲染结果不同） */
 	mismatched: string[],
 	/**  应删未删（盘上存在、命名符合生成物判据、不在应生成集） */
 	orphaned: string[],
-	/**  应生成未生成（`enabled = false` 时通常只 `INDEX.toml` 一条） */
+	/**  应生成未生成（冷启动态通常只 `INDEX.toml` 一条） */
 	missing: string[],
 };
 
@@ -769,13 +767,18 @@ export type ArchiApiCheck = {
  *  `occurrences` 复用 [`ArchiDriftOccurrence`]（同元素对的多处命中聚在一条内，不按行
  *  铺开）。`category` 是**开放值集字符串**（无 `ALL`，渲染层据此分组）：新增分类只改
  *  打标处，不动枚举、不动 `ALL`、不动金样词汇对拍。
+ * 
+ *  **档位不落线**：`tier` 是进程内派生态（构造期由 [`severity`] 一次算出），JSON 键集
+ *  因此与改动前逐字相同、`bindings` 面不多出字段。反序列化后该字段回落缺省 `warn`
+ *  ——档位只在**组装态**有效，MUST NOT 从落盘报告重算结论（`passed()` 的调用点紧跟
+ *  `check()`，恒内存态）。
  */
 export type ArchiApiFinding = {
 	/**  判据种类 */
 	kind: ArchiApiFindingKind,
 	/**
-	 *  报告分组（开放值集，**七值**：`entry` / `contract` / `signature` / `reexport` /
-	 *  `nesting` / `constructor` / `doc`——`doc` 只剩 `docMissing` 一个成员）
+	 *  报告分组（开放值集，**八值**：`entry` / `contract` / `signature` / `reexport` /
+	 *  `nesting` / `constructor` / `doc` / `schema`——`doc` / `schema` 各自单成员）
 	 */
 	category: string,
 	/**  归属元素 FQN */
@@ -789,23 +792,23 @@ export type ArchiApiFinding = {
 };
 
 /**
- *  接口判据种类（封闭十值；线格式 camelCase）。
+ *  接口判据种类（封闭十一值；线格式 camelCase）。
  * 
- *  **本变更由十三值收为十值**：散文透传列表对拍、文档在盘无 fence、`doc` 指不到盘三值的
- *  事实源随真相搬移消失（md 无结构、`doc` 字段惰性化）——这是**词汇缩小**而非标准降低，
- *  补位判据（`schemaMissing` / `schemaInvalid`）明属后续 change，MUST NOT 以别名预铺。
+ *  **本变更由十值扩为十一值**：新增 `schemaMissing`（P4「声明有、资产无」）——基线把
+ *  它归后续 change，本变更兑现；同时删除「档位 `off`」这一层（完备性判据
+ *  `apiUndeclared` 转 `warn`、恒产出）。
  * 
- *  **与 [`ArchiDriftKind`] 分立**（不并入的四值枚举）：① 事实源不同——`ArchiDriftKind`
- *  是「模型 relation 图 vs 代码」，本枚举是「契约文件 vs 代码」；② 定级语义不同——
- *  前者看引入方元素 `gate`，后者自带 [`ArchiApiFindingKind::severity`]；③ 扩展节奏
- *  不同——契约判据按迁移进度逐个打开，混装要动既有语料金样与全部 `match` 臂。
+ *  **与 [`ArchiDriftKind`] 分立**（不并入的两套封闭词汇）：① 事实源不同——
+ *  `ArchiDriftKind` 是「模型 relation 图 vs 代码」，本枚举是「契约文件 vs 代码」；
+ *  ② 扩展节奏不同——契约判据按迁移进度逐个打开，混装要动既有语料金样与全部 `match`
+ *  臂。档位两者共通：都走 [`tier`] 一处规则。
  */
 export type ArchiApiFindingKind = 
 /**  元素根路径下既无生成物也无实现入口（结构前提失效） */
 "apiEntryMissing" | 
-/**  有约定无兑现（声明的 op / 类型在代码里没有；契约文件缺失已改名 `docMissing`） */
+/**  有约定无兑现（声明的 op / 类型在代码里没有） */
 "apiMissing" | 
-/**  代码有 `external` 面但契约未声明（**唯一完备性判据**，档位 `off`） */
+/**  代码有 `external` 面但契约未声明（完备性判据，恒 `warn`） */
 "apiUndeclared" | 
 /**  契约签名与代码签名（归一后）不一致 */
 "apiSignatureMismatch" | 
@@ -823,7 +826,12 @@ export type ArchiApiFindingKind =
  *  文档未就位（单成因）：派生的 `<archi_models_dir>/<分层目录…>/<叶段>.md` 不在盘，
  *  **与 `api` 状态、`doc` 字段都无关**
  */
-"docMissing";
+"docMissing" | 
+/**
+ *  接口定义未就位：`api = declared` 而派生的 `<叶段>.schema.json` 不在盘（P4，恒
+ *  `warn`——「留白」= 空 schema 在盘，不是文件缺）
+ */
+"schemaMissing";
 
 /**
  *  生成载元的出线形态（`ArchiApiCheck.meta`）。
@@ -925,7 +933,7 @@ export type ArchiCheckStatus =
 "errors" | 
 /**  零违例、存在提示 */
 "warnings" | 
-/**  无文件可判（增量变更集内无源文件） */
+/**  无文件可判（扫描面内无源文件） */
 "noChanges" | 
 /**  无模型（不检查） */
 "skipped";
@@ -1013,7 +1021,13 @@ export type ArchiDriftEntry = {
 	from: string | null,
 	/**  被引入元素 FQN（path 类条目为 `null`） */
 	to: string | null,
-	/**  定级依据的 gate 档（`null` = 无元素可归因） */
+	/**
+	 *  定级依据的 gate 档（`null` = 无元素可归因）。
+	 * 
+	 *  **事实投影、零定级语义**（本变更起）：档位由判据类别 × 元素事实派生，条目落
+	 *  `errors` / `warnings` 已表达结论；本字段只供审计对读模型当时的值，随
+	 *  `archi-model-field-shrink` 退役。
+	 */
 	gate: GateTier | null,
 	/**  人读文案 */
 	message: string,
@@ -1022,11 +1036,15 @@ export type ArchiDriftEntry = {
 };
 
 /**
- *  漂移条目种类（封闭五值；线格式 camelCase）：`undeclaredDependency`（未声明
- *  依赖，进 errors / warnings）、`undeclaredApi`（关系写了 `apis` 而代码用了清单外
- *  的名字，与前者同档规则、粒度到符号）、`pathNotFound`（元素 path 失效）、
- *  `ambiguousOwner`（归属不确定）、`noPath`（`package` / `module` 未声明 `path`；
- *  `domain` / `composite` 空 `path` 是合法形态）。
+ *  漂移条目种类（封闭七值；线格式 camelCase）：`undeclaredDependency`（未声明
+ *  依赖）、`undeclaredApi`（关系写了 `apis` 而代码用了清单外的名字）、`pathNotFound`
+ *  （元素 path 失效）、`ambiguousOwner`（归属不确定）、`noPath`（`package` / `module`
+ *  未声明 `path`；`domain` / `composite` 空 `path` 是合法形态）、
+ *  `unfulfilledDeclaration`（声明未兑现）、`unusedDeclaration`（关系 `apis` 里的名字
+ *  未在扫描事实里出现）。
+ * 
+ *  **后两值本是观察项**（本变更并入：观察桶退役后「声明了必须兑现」由 P3 家族承担
+ *  ——元素有代码 ⇒ `errors[]`，无代码 / 不可判 / 依赖事实取不到 ⇒ `warnings[]`）。
  */
 export type ArchiDriftKind = 
 /**  代码存在跨元素 import 而模型未声明该关系 */
@@ -1038,17 +1056,11 @@ export type ArchiDriftKind =
 /**  `package` / `module` 未声明 `path`（不参与归属；容器空 `path` 是合法形态） */
 "noPath" | 
 /**  关系写了 `apis` 而代码对该元素对用了 `apis` 之外的名字（符号级对偶） */
-"undeclaredApi";
-
-/**
- *  检查模式（封闭二值）：`full` = workspace 级全量（不落盘）、`incremental` =
- *  change 级增量（只扫变更集，落 `reports/archi`）。
- */
-export type ArchiDriftMode = 
-/**  全量模式 */
-"full" | 
-/**  增量模式 */
-"incremental";
+"undeclaredApi" | 
+/**  模型声明 `A -> B` 而代码无该 import（P3：三档——兑现 / 未激活 / 不可判） */
+"unfulfilledDeclaration" | 
+/**  关系 `apis` 里的名字未在扫描事实里出现（P3 同族） */
+"unusedDeclaration";
 
 /**  模型面事实（元素 / 关系计数 + 结构错 + 模型警告）。 */
 export type ArchiDriftModel = {
@@ -1056,24 +1068,15 @@ export type ArchiDriftModel = {
 	elements: number,
 	/**  关系总数 */
 	relations: number,
-	/**  gate 档位分布 */
+	/**
+	 *  gate 档位分布（**事实投影、零定级语义**：档位不读 `gate`；随
+	 *  `archi-model-field-shrink` 退役）
+	 */
 	byGate: ArchiGateCount,
 	/**  结构诊断（读存量模型遇错也照录；进 `status = errors` 但不进 `errors[]`） */
 	structuralErrors: ArchiDiagnostic[],
 	/**  模型警告（`pathNotFound` / `noPath`——判定域自己的模型警告） */
 	warnings: ArchiDriftEntry[],
-};
-
-/**  观察项（设计态陈述；永不影响 `status` / `passed`）。 */
-export type ArchiDriftObservation = {
-	/**  观察项种类 */
-	kind: ArchiObservationKind,
-	/**  声明方元素 FQN */
-	from: string,
-	/**  被声明依赖的元素 FQN */
-	to: string,
-	/**  人读文案（增量模式显式声明扫描面，避免被读成全仓结论） */
-	message: string,
 };
 
 /**  违例命中点（同元素对的全部命中点聚合在一条条目内，不按行铺开）。 */
@@ -1088,40 +1091,31 @@ export type ArchiDriftOccurrence = {
 	typeOnly: boolean,
 };
 
-/**  架构漂移检查报告（两模式共用；命令面出线与门禁面 `passed` 派生同源）。 */
+/**  架构漂移检查报告（命令面出线与门禁面 `passed` 派生同源；恒全仓口径）。 */
 export type ArchiDriftReport = {
 	/**  报告结构版本号（字段演进须递增并走显式兼容说明） */
 	version: number,
 	/**  RFC3339 UTC 时间戳 */
 	timestamp: string,
-	/**  检查模式 */
-	mode: ArchiDriftMode,
 	/**  观察根（绝对路径） */
 	root: string,
-	/**  change 磁盘名（全量模式 / 命令面无 change 上下文时 `null`） */
+	/**  change 磁盘名（命令面无 change 上下文时 `null`） */
 	change: string | null,
-	/**  增量基准（增量恒 `HEAD`；全量模式 `null`） */
-	base: string | null,
 	/**  `models/*.toml` 聚合哈希（`sha256:<hex>`） */
 	modelHash: string,
 	/**  模型面事实 */
 	model: ArchiDriftModel,
 	/**  扫描面事实 */
 	scan: ArchiScanReport,
-	/**  违例（按引入方 `gate` 档收口） */
+	/**  违例（P1 与 P3 的 Err 档，含①家族） */
 	errors: ArchiDriftEntry[],
-	/**  提示（`warn` 档违例 / 目标未建模 / 归属不确定 / path 失效等） */
+	/**  提示（P2 / P4 / 判不了 / `noPath` / ①家族的 warn 档） */
 	warnings: ArchiDriftEntry[],
 	/**  被抑制的违例（豁免留痕） */
 	suppressed: ArchiDriftSuppressedEntry[],
-	/**  观察项（永不影响 `status` / `passed`） */
-	observations: ArchiDriftObservation[],
 	/**
-	 *  接口判据（并列槽位；空数组 = 无接口问题）。对 `status` **与** `passed` 的影响
-	 *  限于**接口承诺已成立**（`api = declared` ∧ schema 在盘）的纳管子集（纳管口径归
-	 *  `desktop-archi-api-check`，
-	 *  筛选单点在 `api::gating_findings`）——严重度由判据级
-	 *  [`ArchiApiFindingKind::severity`] 决定
+	 *  接口判据（并列槽位；空数组 = 无接口问题）。**全量参与** `status` 与 `passed`：
+	 *  任一条 `error` 档即 `passed = false`（档位由 [`severity`] 派生，构造期已定）
 	 */
 	apiFindings: ArchiApiFinding[],
 	/**  检查结论 */
@@ -1309,16 +1303,6 @@ export type ArchiModuleDetail = {
 	reading: string,
 };
 
-/**
- *  观察项种类（封闭二值；线格式 camelCase）：`unfulfilledDeclaration`（声明未
- *  兑现）、`unusedDeclaration`（`declared ∖ used` 时产出——`ALL` 仍二值）。
- */
-export type ArchiObservationKind = 
-/**  模型声明 `A -> B` 而代码无该 import */
-"unfulfilledDeclaration" | 
-/**  关系 `apis` 里的名字未在扫描事实里出现（`declared ∖ used` 时产出） */
-"unusedDeclaration";
-
 /**  关系投影（`reason` 本期恒 `null`，`exempt` 场景的呈现载体）。 */
 export type ArchiRelation = {
 	/**  起点元素 FQN */
@@ -1391,15 +1375,11 @@ export type ArchiResolvedEntry = {
 
 /**  扫描面事实（枚举 / 排除 / 归属 / 留痕）。 */
 export type ArchiScanReport = {
-	/**  扫描模式 */
-	mode: ArchiDriftMode,
-	/**  变更集内源文件数（全量模式恒 0） */
-	changedFiles: number,
 	/**  实际可判源文件数（候选源文件 − 被排除数） */
 	scannedFiles: number,
 	/**  被排除文件（逐条留痕） */
 	excluded: ArchiExcludedFile[],
-	/**  无元素认领的文件（含 `off` 元素覆盖与归属不确定） */
+	/**  无元素认领的文件（真无主 / 归属不确定） */
 	unmatchedFiles: string[],
 	/**  按元素聚合的归属结果 */
 	matched: ArchiMatchedElement[],

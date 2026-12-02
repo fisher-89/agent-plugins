@@ -118,11 +118,22 @@ fn contract_attribution_section(phase: &str) -> &'static str {
     }
 }
 
+/// 写权分工对照段（**与 `phase` 无关、恒注入**）：缺陷类型 → 回哪个相位。
+///
+/// 两行静态措辞，不解析任何产物、不读候选 eval report 或 fail checklist、不扩白名单——
+/// 回溯目标仍只由 `allowed_backtrack_phases` 决定，本段只说明「修这类东西谁有写权」。
+fn write_scope_attribution_section() -> &'static str {
+    "\n\n## 写权分工（缺陷类型 → 回哪个相位）\n\n\
+     拓扑类（缺元素 / 缺边 / kind 错）⇒ 回 proposal 补拓扑声明；\n\
+     登记类（entry / path / apis / schema / doc）⇒ 回 dev-design / code-analyze（测试向\
+     工作流没有 dev-design，由 code-analyze 承接）。"
+}
+
 /// 决策 prompt：有界输入组装（变更目录一行 + 回溯重做窗口 + 失败报告 + fail
 /// checklist + 覆盖率归因框架（仅 test-execution）+ 契约资产缺失归因（仅
-/// code-analyze / test-design）+ 白名单 + 候选 eval report）+ 两动作封闭集说明
-/// （形状由工具 schema 给出）+ 一句 ask 工具指路。输出协议同 evaluator——调
-/// `finish_step` 收口。
+/// code-analyze / test-design）+ 写权分工对照（恒在）+ 白名单 + 候选 eval report）+
+/// 两动作封闭集说明（形状由工具 schema 给出）+ 一句 ask 工具指路。输出协议同
+/// evaluator——调 `finish_step` 收口。
 pub fn decision_prompt(input: &DecisionInput) -> String {
     let fail_items = input
         .fail_checklist
@@ -175,9 +186,10 @@ pub fn decision_prompt(input: &DecisionInput) -> String {
     // 零改动。只补路径、不预抽内容——读不读、读哪一段归决策 agent
     let change_dir = format!("openspec/changes/{}/", input.change);
     let attribution = format!(
-        "{}{}",
+        "{}{}{}",
         coverage_attribution_section(&input.phase),
-        contract_attribution_section(&input.phase)
+        contract_attribution_section(&input.phase),
+        write_scope_attribution_section()
     );
     format!(
         "相位「{phase}」第 {attempt} 次 attempt 评估失败，需要你做出路由决策。\n\

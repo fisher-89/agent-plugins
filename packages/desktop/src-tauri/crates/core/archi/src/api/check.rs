@@ -1,37 +1,36 @@
-//! 十契约判据的单点求值：`check(ApiCheckInput) -> Vec<ArchiApiFinding>`。
+//! 十一契约判据的单点求值：`check(ApiCheckInput) -> Vec<ArchiApiFinding>`。
 //!
-//! **求值序固定：按 `api` 状态分两条互斥支链，支内首错短路**（一个元素至多一条元素
-//! 锚点；跨支不比较，同一元素只走一支）：
+//! **求值序固定：资产段并列 + 实现段首错**（资产段不短路——两份资产是两个对象的两份
+//! 缺口，让一方遮住另一方等于让债隐身；实现段是同一对象的缺口进阶，故首错）：
 //!
 //! ```text
-//! api = none 支（两步；不依赖入口）
-//!   ① apiUnexpected   `<叶段>.schema.json` 在盘 ⇒ 留白被违反（必须先判）
-//!   ② docMissing      派生 `<叶段>.md` 不在盘
+//! 资产段（P4，并列、各报一条、不短路）
+//!   ⓐ schemaMissing   `api = declared` 而派生 `<叶段>.schema.json` 不在盘
+//!   ⓑ docMissing      派生 `<叶段>.md` 不在盘
 //!
-//! api = declared 支（四步）
-//!   ③ docMissing      派生 `<叶段>.md` 不在盘（文档未就位；单成因）
-//!   ④ apiEntryMissing entry_state = Absent / Invalid（code 面的结构前提）
-//!   ⑤ apiMissing      schema 在盘时：接口声明 op / `$defs` 类型而代码导出集里没有
-//!   ⑥ 一致性（首条命中即停）：apiSignatureMismatch → apiConstructorDeclared
+//! 实现段（单支首错；`api` 状态分两支）
+//!   `api = declared`：
+//!     ① schema 不在盘 ⇒ 短路（无声明集，后续无对象可判）
+//!     ② apiEntryMissing entry_state = Absent / Invalid（code 面的结构前提）
+//!     ③ apiMissing      schema 在盘时：接口声明 op / `$defs` 类型而代码导出集里没有
+//!     ④ 一致性（首条命中即停）：apiSignatureMismatch → apiConstructorDeclared
+//!     ⑤ 完备性 apiUndeclared（声明集前提 = schema 在盘；恒产出、每元素至多一条）
+//!   `api = none`：
+//!     ① apiUnexpected   `<叶段>.schema.json` 在盘 ⇒ 留白被违反（必须先判）
+//!     ② docMissing      派生 `<叶段>.md` 不在盘
 //!
 //! pair 锚点（不进元素循环，与元素锚点并列、互不挤占）
 //!   ⓐ apiNestedCrossCrate → ⓑ apiRefMissing → ⓒ apiShadowing
 //! ```
 //!
-//! **分界不是排版而是依赖**：①–③ 只读模型 + 盘（文档派生路径与接口派生路径的存活性），
-//! **零导出集依赖**——文档存在性在装载期由 `api::doc_presence` 一次装配进
-//! `input.doc_present`，本文件仍零内容读；④ 起经导出集需 `EntryState::Resolved`——入口
-//! 非 `Resolved` 时导出集为空，⑤⑥ 无对象可判，故短路的不是真问题而是**尚不存在的
-//! 对象**。
+//! **档位在构造期一次定死**（唯一来源 [`severity`]，入参是判据类别 × 元素事实）：P1 五
+//! 项恒 `error`、P2 恒 `warn`、P3 两项随「元素是否有代码」两档、P4 两项恒 `warn`、
+//! `apiEntryMissing`（判不了）恒 `warn`。**P3 两项另叠加一条降级**（只降不升）：该元素的
+//! 引用方文件命中 `scan.unresolved[]` ⇒ `warn` 且文案点名成因（取数面是 under-approx，
+//! 「代码里没有」是缺席证据而非反证）。漂移侧 ①/①ᵃ 的档位与降级 MUST NOT 在本文件出现
+//! （归 `drift` 单点）。
 //!
-//! **③ 判的是文档，不是接口**：`docMissing` 在本变更收成单因（派生 `<叶段>.md` 不在盘），
-//! 与 `api` 状态、模型 `doc` 字段都无关。**「接口未写」（schema 不在盘）不产任何判据**：
-//! 它在 ⑤⑥ 表现为「声明集不存在 ⇒ 零对象」（`schemaMissing` 归后续 change，MUST NOT
-//! 以别名预铺）。
-//!
-//! **`api = none` 支把 `apiUnexpected` 排第一**：该判据与文档无关（判的是「派生路径上
-//! 冒出了接口定义」），而 `docMissing` 是 `warn` 且不纳管——若让它先短路，一个没写文档的
-//! `api = none` 元素就能把它那份放错位置的接口遮住。
+//! **不存在「接口面启用」这一层前置**：全元素参与，冷启动态由 `schemaMissing` 读数表达。
 //!
 //! **`$defs` 只读接口定义文件**（`input.schemas`），MUST NOT 并读文档正文：接口真相的
 //! 唯一持有者是 `.schema.json`，文档无结构。
@@ -41,7 +40,7 @@
 //! 代码侧经取数器的归一签名函数——两者同一短形词汇，本文件只调用不自建；「位置 × 语言 →
 //! 文本形」的映射只在 [`super::emit`]。
 //!
-//! **零第二份判定**：本文件是十条判据的唯一实现，命令面（`archi_drift`）与门禁面
+//! **零第二份判定**：本文件是十一条判据的唯一实现，命令面（`archi_drift`）与门禁面
 //! （`LocalArchiCheck`）都经 [`crate::api::check`] 抵达这里。
 //!
 //! 边界：纯读 `input`（零读盘、零写盘、零 spawn）。
@@ -50,8 +49,9 @@ use std::collections::BTreeSet;
 
 use serde_json::Value;
 
+use crate::drift::fact::ElementFacts;
 use crate::drift::report::{
-    ApiFindingSeverity, ArchiApiFinding, ArchiApiFindingKind, ArchiDriftOccurrence,
+    severity, ApiFindingSeverity, ArchiApiFinding, ArchiApiFindingKind, ArchiDriftOccurrence,
 };
 use crate::dto::{ApiStatus, ArchiElement};
 
@@ -60,12 +60,11 @@ use super::extract::{self, ApiSymbol, ApiSymbolKind};
 use super::paths::{self, EntryProblem, EntryState};
 use super::ApiCheckInput;
 
-/// 开放分类的单点打标（七值）：新增分类只改本函数，不动枚举、不动 `ALL`、不动金样
+/// 开放分类的单点打标（八值）：新增分类只改本函数，不动枚举、不动 `ALL`、不动金样
 /// 词汇对拍。
 ///
-/// **七个分组是本变更的判据集合最小值**：`doc` 只剩 `docMissing` 一个成员——分组集合
-/// 不变、成员随三值删除收缩（散文透传列表、文档在盘无 fence、`doc` 指不到盘三条事实源
-/// 已随真相搬移而离场）。MUST NOT 为「只剩一个成员的分组」做合并或改名。
+/// **`doc` / `schema` 各自单成员**（`docMissing` / `schemaMissing`）：两份资产是两个
+/// 对象的两份缺口，分组随资产分立——MUST NOT 为「只剩一个成员的分组」做合并或改名。
 pub fn category_of(kind: ArchiApiFindingKind) -> &'static str {
     match kind {
         ArchiApiFindingKind::ApiEntryMissing | ArchiApiFindingKind::ApiUnexpected => "entry",
@@ -75,30 +74,35 @@ pub fn category_of(kind: ArchiApiFindingKind) -> &'static str {
         ArchiApiFindingKind::ApiNestedCrossCrate => "nesting",
         ArchiApiFindingKind::ApiConstructorDeclared => "constructor",
         ArchiApiFindingKind::DocMissing => "doc",
+        ArchiApiFindingKind::SchemaMissing => "schema",
     }
 }
 
-/// 十判据求值（单点实现；返回前不做排序——排序在 [`super::check`] 的对外入口）。
+/// 十一判据求值（单点实现；返回前不做排序——排序在 [`crate::api::check`] 的对外入口）。
 ///
-/// 元素锚点两支各自首错短路（`none` 支 2 步、`declared` 支 4 步）；三条 pair 锚点在元素
-/// 循环之外，与元素锚点互不挤占。
+/// 资产段并列（`schemaMissing` / `docMissing` 各报一条、不短路）；实现段首错（`api =
+/// declared` 支四步、`api = none` 支两步）；三条 pair 锚点在元素循环之外，与元素锚点互不
+/// 挤占。推入序不承载语义（对外入口按 `(kind, element, target)` 稳定排序），「先算谁」只
+/// 约束短路关系。
 pub fn check(input: ApiCheckInput<'_>) -> Vec<ArchiApiFinding> {
     let mut findings: Vec<ArchiApiFinding> = Vec::new();
+    let facts = input.facts;
     for element in input.elements {
         if element.path.is_empty() {
             continue;
         }
-        // 文档事实由装载期装配（`doc_presence` 以同一份元素表装配 ⇒ 本处缺表项不可达；
-        // 兜底 `false` 只是零 panic，判据语义仍是「派生 md 不在盘」）
+        // 资产事实由装载期 / 派生路径一次取（check 侧零读盘）
         let doc_present = input
             .doc_present
             .get(&element.fqn)
             .copied()
             .unwrap_or(false);
+        let schema_present =
+            paths::schema_path(input.root, &element.fqn).is_some_and(|path| path.is_file());
         match element.api {
             ApiStatus::None => {
                 // ① 留白被违反：派生接口路径上冒出接口定义（与 `doc` 无关，必须先判）
-                if paths::schema_path(input.root, &element.fqn).is_some_and(|path| path.is_file()) {
+                if schema_present {
                     findings.push(finding(
                         ArchiApiFindingKind::ApiUnexpected,
                         element,
@@ -110,23 +114,31 @@ pub fn check(input: ApiCheckInput<'_>) -> Vec<ArchiApiFinding> {
                                 .unwrap_or_else(|| format!("{}.schema.json", element.fqn))
                         ),
                         Vec::new(),
+                        facts,
                     ));
                     continue;
                 }
-                // ② 派生文档不在盘（warn，永不纳管）
+                // ② 派生文档不在盘（P4，恒 warn）
                 if !doc_present {
-                    findings.push(doc_missing(input.root, element));
+                    findings.push(doc_missing(input.root, element, facts));
                 }
                 continue;
             }
             ApiStatus::Declared => {}
         }
-        // ③ 派生文档不在盘（单成因，与 `api` / `doc` 都无关）
+        // 资产段（并列、各报一条、不短路）：接口定义与文档是两个对象的两份缺口
+        if !schema_present {
+            findings.push(schema_missing(input.root, element, facts));
+        }
         if !doc_present {
-            findings.push(doc_missing(input.root, element));
+            findings.push(doc_missing(input.root, element, facts));
+        }
+        // 实现段 ①：schema 不在盘 ⇒ 无声明集，`apiEntryMissing` / `apiMissing` / 一致性
+        // / 完备性都无对象可判（省下的不是真问题，而是尚不存在的对象）
+        if !schema_present {
             continue;
         }
-        // ④ code 面的结构前提：`entry_state` 非 `Resolved` ⇒ 导出集为空，⑤⑥ 无对象可判
+        // 实现段 ②：code 面的结构前提（`entry_state` 非 `Resolved` ⇒ 导出集为空）
         let state = paths::entry_state(input.root, input.elements, element);
         if !matches!(state, EntryState::Resolved { .. }) {
             findings.push(finding(
@@ -135,11 +147,10 @@ pub fn check(input: ApiCheckInput<'_>) -> Vec<ArchiApiFinding> {
                 None,
                 entry_missing_message(element, &state),
                 Vec::new(),
+                facts,
             ));
             continue;
         }
-        // 声明集只来自接口定义文件：`contracts` / `schemas` 只在 schema 在盘时装配 ⇒
-        // 「接口未写」在这一步表现为「无对象」（零判据，MUST NOT 以别名预铺）
         let contract = input
             .contracts
             .iter()
@@ -150,25 +161,23 @@ pub fn check(input: ApiCheckInput<'_>) -> Vec<ArchiApiFinding> {
             .get(&element.fqn)
             .map(Vec::as_slice)
             .unwrap_or(&[]);
-        // ⑤ 接口 → 代码缺失（只剩「有约定无兑现」形态）
-        if let Some(found) = missing_contracts(element, contract, schema, symbols) {
+        // 实现段 ③ 接口 → 代码缺失（只剩「有约定无兑现」形态）
+        if let Some(found) = missing_contracts(element, contract, schema, symbols, facts) {
             findings.push(found);
             continue;
         }
-        // ⑥ 一致性（首条命中即停）：签名 → 构造器
-        if let Some(found) = signature_mismatch(element, contract, symbols) {
+        // 实现段 ④ 一致性（首条命中即停）：签名 → 构造器
+        if let Some(found) = signature_mismatch(element, contract, symbols, facts) {
             findings.push(found);
             continue;
         }
-        if let Some(found) = constructor_declared(element, contract) {
+        if let Some(found) = constructor_declared(element, contract, facts) {
             findings.push(found);
             continue;
         }
-        // 完备性判据（档位 `off` ⇒ 本步恒不产出；保留实现以便将来单值收紧）
-        if ArchiApiFindingKind::ApiUndeclared.severity() != ApiFindingSeverity::Off {
-            if let Some(found) = undeclared(schema, symbols, element) {
-                findings.push(found);
-            }
+        // 实现段 ⑤ 完备性判据（恒产出、每元素至多一条；档位 P2 恒 warn）
+        if let Some(found) = undeclared(schema, symbols, element, facts) {
+            findings.push(found);
         }
     }
 
@@ -183,7 +192,11 @@ pub fn check(input: ApiCheckInput<'_>) -> Vec<ArchiApiFinding> {
 ///
 /// **不含「入口文档」一类指针措辞**——文档就是文档（产品面内容），与 `api` 状态、
 /// 模型 `doc` 字段无关；「接口未写」不归本值。
-fn doc_missing(root: &std::path::Path, element: &ArchiElement) -> ArchiApiFinding {
+fn doc_missing(
+    root: &std::path::Path,
+    element: &ArchiElement,
+    facts: &ElementFacts,
+) -> ArchiApiFinding {
     let expected = paths::contract_path(root, &element.fqn)
         .map(|path| super::display(root, &path))
         .unwrap_or_else(|| format!("<无法派生：FQN `{}` 形态非法>", element.fqn));
@@ -196,6 +209,35 @@ fn doc_missing(root: &std::path::Path, element: &ArchiElement) -> ArchiApiFindin
             element.fqn
         ),
         Vec::new(),
+        facts,
+    )
+}
+
+/// `schemaMissing` 的唯一文案（P4「声明有、资产无」，恒 `warn`）：`api = declared` 而派生
+/// 的 `<叶段>.schema.json` 不在盘。
+///
+/// **「留白」与「文件缺」必须可分**：留白 = 空 schema 在盘（`$defs {}` + `properties {}`），
+/// 文件不在盘是缺口——两者都能被装载期跳过，但只有后者该报。
+fn schema_missing(
+    root: &std::path::Path,
+    element: &ArchiElement,
+    facts: &ElementFacts,
+) -> ArchiApiFinding {
+    let expected = paths::schema_path(root, &element.fqn)
+        .map(|path| super::display(root, &path))
+        .unwrap_or_else(|| format!("<无法派生：FQN `{}` 形态非法>", element.fqn));
+    finding(
+        ArchiApiFindingKind::SchemaMissing,
+        element,
+        None,
+        format!(
+            "元素 {} 声明 `api = declared` 但接口定义不在盘：{expected}——接口写跨过这条边时\n\
+             的接触面（导出名 / 签名 / 类型）；本模块确实没有接口面就改成 `api = none`，\n\
+             有面但暂时没有导出就写空 schema（`$defs {{}}` + `properties {{}}`）",
+            element.fqn
+        ),
+        Vec::new(),
+        facts,
     )
 }
 
@@ -267,12 +309,13 @@ fn entry_missing_message(element: &ArchiElement, state: &EntryState) -> String {
 /// [`ArchiDriftOccurrence::line`]: crate::drift::report::ArchiDriftOccurrence::line
 ///
 /// **接口文件缺失不归本判据**：装载期不装配该元素的 `Contract`（schema 不在盘即跳过），
-/// 故本函数拿到 `None` 直接零命中——「接口未写」本期零判据。
+/// 故本函数拿到 `None` 直接零命中——「接口未写」由资产段的 `schemaMissing` 报。
 fn missing_contracts(
     element: &ArchiElement,
     contract: Option<&Contract>,
     schema: Option<&Value>,
     symbols: &[ApiSymbol],
+    facts: &ElementFacts,
 ) -> Option<ArchiApiFinding> {
     let contract = contract?;
     let exports: Vec<&ApiSymbol> = symbols
@@ -340,6 +383,7 @@ fn missing_contracts(
             }
         ),
         occurrences,
+        facts,
     ))
 }
 
@@ -377,12 +421,13 @@ fn declared_types(schema: Option<&Value>) -> Vec<String> {
         .collect()
 }
 
-/// 完备性判据 `apiUndeclared`：代码 `external` 导出集 − 接口 `$defs` 键集（档位
-/// `off`，调用点即按档位跳过；保留实现以便将来单值收紧）。
+/// 完备性判据 `apiUndeclared`：代码 `external` 导出集 − 接口 `$defs` 键集（P2 恒
+/// `warn`，每元素至多一条、多处名字由 `target` 承载）。
 fn undeclared(
     schema: Option<&Value>,
     symbols: &[ApiSymbol],
     element: &ArchiElement,
+    facts: &ElementFacts,
 ) -> Option<ArchiApiFinding> {
     let declared: BTreeSet<&str> = schema
         .and_then(|value| value.get("$defs"))
@@ -411,6 +456,7 @@ fn undeclared(
             undeclared.join(" / ")
         ),
         Vec::new(),
+        facts,
     ))
 }
 
@@ -419,6 +465,7 @@ fn signature_mismatch(
     element: &ArchiElement,
     contract: Option<&Contract>,
     symbols: &[ApiSymbol],
+    facts: &ElementFacts,
 ) -> Option<ArchiApiFinding> {
     let contract = contract?;
     let mut occurrences: Vec<ArchiDriftOccurrence> = Vec::new();
@@ -459,6 +506,7 @@ fn signature_mismatch(
             details.join("；")
         ),
         occurrences,
+        facts,
     ))
 }
 
@@ -469,6 +517,7 @@ fn signature_mismatch(
 fn constructor_declared(
     element: &ArchiElement,
     contract: Option<&Contract>,
+    facts: &ElementFacts,
 ) -> Option<ArchiApiFinding> {
     let contract = contract?;
     let op = contract.ops.iter().find(|op| is_constructor(&op.id))?;
@@ -481,6 +530,7 @@ fn constructor_declared(
             contract.file, op.id
         ),
         Vec::new(),
+        facts,
     ))
 }
 
@@ -517,6 +567,7 @@ fn shadowing(input: &ApiCheckInput<'_>, findings: &mut Vec<ArchiApiFinding>) {
                     shared.join(" / ")
                 ),
                 Vec::new(),
+                input.facts,
             ));
         }
     }
@@ -575,6 +626,7 @@ fn ref_missing(input: &ApiCheckInput<'_>, findings: &mut Vec<ArchiApiFinding>) {
                 Some(target.to_owned()),
                 message,
                 Vec::new(),
+                input.facts,
             ));
         }
     }
@@ -606,6 +658,7 @@ fn nested_cross_crate(input: &ApiCheckInput<'_>, findings: &mut Vec<ArchiApiFind
                     element.fqn, child.fqn
                 ),
                 Vec::new(),
+                input.facts,
             ));
         }
     }
@@ -665,14 +718,33 @@ fn reference_target(from_fqn: &str, reference: &str) -> Option<String> {
     super::reexport_target(from_fqn, reference)
 }
 
-/// 条目构造（`category` 只经 [`category_of`] 打标——本文件零分类字面量）。
+/// 条目构造（`category` 只经 [`category_of`] 打标、档位只经 [`severity`] 派生——本文件
+/// 零分类字面量、零档位表）。
+///
+/// **P3 家族的「不可判」降级在这里叠加一次**（只降不升）：该元素的引用方文件命中
+/// `scan.unresolved[]` ⇒ `warn`，文案点名命中的 file / message。档位在构造期定死，报告
+/// 落盘后不再重算（`has_error_tier` 只读字段）。
 fn finding(
     kind: ArchiApiFindingKind,
     element: &ArchiElement,
     target: Option<String>,
     message: String,
     occurrences: Vec<ArchiDriftOccurrence>,
+    facts: &ElementFacts,
 ) -> ArchiApiFinding {
+    let mut tier = severity(kind, facts.has_code(&element.fqn));
+    let mut message = message;
+    let declared_unbuilt = matches!(
+        kind,
+        ArchiApiFindingKind::ApiMissing | ArchiApiFindingKind::ApiSignatureMismatch
+    );
+    if declared_unbuilt && facts.unresolved(&element.fqn) {
+        tier = ApiFindingSeverity::Warn;
+        message.push_str(&format!(
+            "（不可判降级：该元素的引用方文件命中 unresolved——{}）",
+            facts.unresolved_notes(&element.fqn).join("；")
+        ));
+    }
     ArchiApiFinding {
         kind,
         category: category_of(kind).to_owned(),
@@ -680,5 +752,6 @@ fn finding(
         target,
         message,
         occurrences,
+        tier,
     }
 }

@@ -25,9 +25,9 @@ function ModelEmptyNotice(): React.JSX.Element {
 
 export function ArchitecturePanel({ root, mode }: ArchitectureCanvasProps): React.JSX.Element {
   const { graph, loading, error, refresh } = useArchiGraph(root);
-  // 漂移取数：与图同一观察根、模式随挂载点分流（`full` / `incremental`）；
+  // 漂移取数：与图同一观察根（判定恒全仓、无模式轴——`mode` 只承载写入口门控）；
   // 标记生产在 drift-marks 纯函数，本组件只做一行合并
-  const { report, error: driftError } = useArchiDrift(root, mode);
+  const { report, error: driftError } = useArchiDrift(root);
   const marked = useMemo(
     () => (graph === null ? null : driftMarks(report, graph)),
     [graph, report],

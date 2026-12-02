@@ -30,7 +30,7 @@ use workflow::write::{ArchiveOutcome, BacktrackInput, PhaseLogInput, SessionAnch
 use foundation::cancel::CancelFlag;
 
 use crate::port::{
-    ArchiCheckMode, ArchiCheckOutcome, ArchiCheckRunner, ArchiveVcsPort, ArtifactGenerateOutcome,
+    ArchiCheckOutcome, ArchiCheckRunner, ArchiveVcsPort, ArtifactGenerateOutcome,
     ArtifactGenerateRunner, BoxToolFuture, MutationCounts, MutationSkipReason,
     MutationTestConclusion, MutationTestOutcome, OutputRefSink, RebaseOutcome, StaticCheckOutcome,
     StaticCheckRunner, TestExecutionConclusion, TestExecutionOutcome, TestExecutionRunner,
@@ -624,14 +624,7 @@ impl TestExecutionRunner for FakeTestExecutionRunner {
 struct UnusedArchiRunner;
 
 impl ArchiCheckRunner for UnusedArchiRunner {
-    fn run(
-        &self,
-        _root: &str,
-        _name: &str,
-        _mode: ArchiCheckMode,
-        _changed: Vec<String>,
-        _cancel: CancelFlag,
-    ) -> BoxToolFuture {
+    fn run(&self, _root: &str, _name: &str, _cancel: CancelFlag) -> BoxToolFuture {
         Box::pin(async move {
             Ok(ToolStepOutput::ArchiCheck(ArchiCheckOutcome {
                 passed: true,
@@ -4120,8 +4113,8 @@ fn rebase半程探测调用序单点() {
 // 取数失败即步失败、产出类型漂移、审计行两形态、审计失败不阻断臂
 // ---------------------------------------------------------------------------
 
-/// archi 门禁一次调用的入参记录（`root` / `name` / `mode` / `changed`）。
-type ArchiRunCall = (String, String, ArchiCheckMode, Vec<String>);
+/// archi 门禁一次调用的入参记录（`root` / `name`）。
+type ArchiRunCall = (String, String);
 
 /// 记录型 archi runner：捕获五参（root / name / mode / changed / cancel）与可编程
 /// 产出（含「错型变体」与「Err 文案」注入位）。
@@ -4170,24 +4163,15 @@ impl RecordingArchiRunner {
 }
 
 impl ArchiCheckRunner for RecordingArchiRunner {
-    fn run(
-        &self,
-        root: &str,
-        name: &str,
-        mode: ArchiCheckMode,
-        changed: Vec<String>,
-        cancel: CancelFlag,
-    ) -> BoxToolFuture {
+    fn run(&self, root: &str, name: &str, cancel: CancelFlag) -> BoxToolFuture {
         self.cancels
             .lock()
             .expect("cancels 锁不可中毒")
             .push(cancel.is_set());
-        self.calls.lock().expect("calls 锁不可中毒").push((
-            root.to_owned(),
-            name.to_owned(),
-            mode,
-            changed,
-        ));
+        self.calls
+            .lock()
+            .expect("calls 锁不可中毒")
+            .push((root.to_owned(), name.to_owned()));
         let outcome = self.outcome.clone();
         let drifting = self.drift_to_static;
         let error = self.error.clone();
@@ -4263,7 +4247,6 @@ async fn archi_check步委托注入runner且name取记录名() {
         &steps,
         ToolCommand::ArchiCheck {
             change_id: CHANGE_ID.to_owned(),
-            mode: ArchiCheckMode::Incremental,
         },
     )
     .await;
@@ -4276,55 +4259,45 @@ async fn archi_check步委托注入runner且name取记录名() {
     }
     assert_eq!(
         archi.calls(),
-        [(
-            ROOT.to_owned(),
-            NAME.to_owned(),
-            ArchiCheckMode::Incremental,
-            Vec::new()
-        )],
-        "root 为请求 root、name 为记录 name（非寻址 id）、mode 透传"
+        [(ROOT.to_owned(), NAME.to_owned())],
+        "root 为请求 root、name 为记录 name（非寻址 id）"
     );
 }
 
-/// 正向（AC-15）：变更集经 vcs 缝注入——`change_edit_set(root, "HEAD")` 一次，
-/// 清单按序交给 runner 的 `changed`。
+/// 正向：判定恒全仓——`ArchiCheck` 臂完全不碰 vcs 缝（`change_edit_set` 零调用），
+/// 同一命令连跑逐次产出同结论。
 #[tokio::test]
-async fn archi_check变更集经vcs缝注入() {
-    let db = TestDb::open("archi-changed");
+async fn archi_check臂零vcs触碰() {
+    let db = TestDb::open("archi-no-vcs");
     seed_change(db.store.as_ref(), CHANGE_ID, NAME, "requirement");
-    let cases: [Vec<&str>; 3] = [
-        vec![],
-        vec!["src/billing/x.ts"],
-        vec!["src/auth/token.ts", "src/billing/x.ts", "src/search/y.ts"],
-    ];
-    for changed in cases {
+    for round in 0..3 {
         let archi = Arc::new(RecordingArchiRunner::with(archi_outcome(true, "ok")));
-        let vcs = Arc::new(
-            FakeVcs::clean().with_edit(changed.iter().map(|item| (*item).to_owned()).collect(), ""),
+        let vcs = Arc::new(FakeVcs::clean().with_edit(vec!["src/billing/x.ts".to_owned()], ""));
+        let steps = assemble_with_archi(
+            db.store_arc(),
+            &format!("run-changed-{round}"),
+            Arc::clone(&archi),
+            Arc::clone(&vcs),
         );
-        let steps = assemble_with_archi(db.store_arc(), "run-changed", Arc::clone(&archi), vcs);
         let _ = run_step(
             &steps,
             ToolCommand::ArchiCheck {
                 change_id: CHANGE_ID.to_owned(),
-                mode: ArchiCheckMode::Incremental,
             },
         )
         .await;
+        assert!(vcs.calls().is_empty(), "全仓口径：本臂零 vcs 调用");
         assert_eq!(
-            archi.calls()[0].3,
-            changed
-                .iter()
-                .map(|item| (*item).to_owned())
-                .collect::<Vec<String>>(),
-            "变更集按序注入（base = HEAD）"
+            archi.calls(),
+            [(ROOT.to_owned(), NAME.to_owned())],
+            "runner 恰一次、root / name 逐值"
         );
     }
 }
 
 /// 异常（AC-15）：变更集取数失败即步失败——runner 零调用（不降级空清单）。
 #[tokio::test]
-async fn archi_check取数失败即步失败() {
+async fn archi_check取数故障零影响() {
     let db = TestDb::open("archi-vcs-error");
     seed_change(db.store.as_ref(), CHANGE_ID, NAME, "requirement");
     let archi = Arc::new(RecordingArchiRunner::with(archi_outcome(true, "ok")));
@@ -4339,17 +4312,17 @@ async fn archi_check取数失败即步失败() {
         CancelFlag::never(),
         ToolCommand::ArchiCheck {
             change_id: CHANGE_ID.to_owned(),
-            mode: ArchiCheckMode::Incremental,
         },
     )
     .await;
-    match outcome {
-        Err(error) => assert_eq!(error, "git 不可用", "取数失败原样透传为步失败"),
-        Ok(_) => panic!("取数失败 MUST NOT 产出结论"),
-    }
     assert!(
-        archi.calls().is_empty(),
-        "取数失败 ⇒ runner 零调用（空清单会静默变 noChanges = 假通过）"
+        matches!(outcome, Ok(ToolStepOutput::ArchiCheck(_))),
+        "判定恒全仓、零 vcs 取数 ⇒ vcs 故障对步零影响"
+    );
+    assert_eq!(
+        archi.calls().len(),
+        1,
+        "runner 照常调用一次（不再读变更集）"
     );
 }
 
@@ -4369,7 +4342,6 @@ async fn archi_check未建档显式err() {
         CancelFlag::never(),
         ToolCommand::ArchiCheck {
             change_id: CHANGE_ID.to_owned(),
-            mode: ArchiCheckMode::Incremental,
         },
     )
     .await;
@@ -4397,7 +4369,6 @@ async fn archi_check产出类型漂移留痕() {
         &steps,
         ToolCommand::ArchiCheck {
             change_id: CHANGE_ID.to_owned(),
-            mode: ArchiCheckMode::Incremental,
         },
     )
     .await;
@@ -4433,7 +4404,6 @@ async fn archi_check审计行成功面() {
             &steps,
             ToolCommand::ArchiCheck {
                 change_id: CHANGE_ID.to_owned(),
-                mode: ArchiCheckMode::Incremental,
             },
         )
         .await;
@@ -4482,7 +4452,6 @@ async fn archi_check取消透传() {
         cancel,
         ToolCommand::ArchiCheck {
             change_id: CHANGE_ID.to_owned(),
-            mode: ArchiCheckMode::Incremental,
         },
     )
     .await
@@ -4522,7 +4491,6 @@ async fn archi_check审计摘要面有界_长诊断不进摘要且错误串截�
         &steps,
         ToolCommand::ArchiCheck {
             change_id: CHANGE_ID.to_owned(),
-            mode: ArchiCheckMode::Incremental,
         },
     )
     .await;
@@ -4555,7 +4523,6 @@ async fn archi_check审计摘要面有界_长诊断不进摘要且错误串截�
         CancelFlag::never(),
         ToolCommand::ArchiCheck {
             change_id: CHANGE_ID.to_owned(),
-            mode: ArchiCheckMode::Incremental,
         },
     )
     .await;
@@ -4593,7 +4560,6 @@ async fn archi_check审计摘要面有界_长诊断不进摘要且错误串截�
         CancelFlag::never(),
         ToolCommand::ArchiCheck {
             change_id: CHANGE_ID.to_owned(),
-            mode: ArchiCheckMode::Incremental,
         },
     )
     .await;
@@ -4630,7 +4596,6 @@ async fn archi_check审计落行失败不阻断臂业务产出() {
         &steps,
         ToolCommand::ArchiCheck {
             change_id: CHANGE_ID.to_owned(),
-            mode: ArchiCheckMode::Incremental,
         },
     )
     .await;
@@ -4644,12 +4609,7 @@ async fn archi_check审计落行失败不阻断臂业务产出() {
     }
     assert_eq!(
         archi.calls(),
-        [(
-            ROOT.to_owned(),
-            NAME.to_owned(),
-            ArchiCheckMode::Incremental,
-            Vec::new()
-        )],
+        [(ROOT.to_owned(), NAME.to_owned())],
         "业务链路照常走完（runner 一次，name 解析不受审计故障影响）"
     );
     assert!(fake.steps().is_empty(), "审计行缺席（写入失败被吞）");
@@ -4676,7 +4636,6 @@ async fn archi_check全量臂零vcs调用且空变更集() {
         &steps,
         ToolCommand::ArchiCheck {
             change_id: CHANGE_ID.to_owned(),
-            mode: ArchiCheckMode::Full,
         },
     )
     .await;
@@ -4692,12 +4651,7 @@ async fn archi_check全量臂零vcs调用且空变更集() {
     );
     assert_eq!(
         archi.calls(),
-        [(
-            ROOT.to_owned(),
-            NAME.to_owned(),
-            ArchiCheckMode::Full,
-            Vec::new()
-        )],
+        [(ROOT.to_owned(), NAME.to_owned())],
         "runner 收到 Full 与空变更集（预置清单不被读）"
     );
     assert_eq!(archi.cancels(), vec![false], "取消信号照常透传");
@@ -4724,7 +4678,6 @@ async fn archi_check全量臂vcs不可用仍照跑与增量臂对照() {
         &steps,
         ToolCommand::ArchiCheck {
             change_id: CHANGE_ID.to_owned(),
-            mode: ArchiCheckMode::Full,
         },
     )
     .await;
@@ -4733,8 +4686,6 @@ async fn archi_check全量臂vcs不可用仍照跑与增量臂对照() {
         "全量臂不消费 vcs ⇒ 取数故障零影响"
     );
     assert!(vcs.calls().is_empty(), "全量臂零 vcs 调用");
-    assert_eq!(archi.calls()[0].2, ArchiCheckMode::Full, "模式透传 Full");
-    assert!(archi.calls()[0].3.is_empty(), "空变更集");
 
     // 增量臂：同一注入下取数失败显式传播（MUST NOT 降级空清单）
     let incremental_archi = Arc::new(RecordingArchiRunner::with(archi_outcome(true, "ok")));
@@ -4749,25 +4700,25 @@ async fn archi_check全量臂vcs不可用仍照跑与增量臂对照() {
         CancelFlag::never(),
         ToolCommand::ArchiCheck {
             change_id: CHANGE_ID.to_owned(),
-            mode: ArchiCheckMode::Incremental,
         },
     )
     .await;
-    assert_eq!(
-        outcome.err().as_deref(),
-        Some("git 不可用"),
-        "增量臂取数失败即步失败"
-    );
     assert!(
-        incremental_archi.calls().is_empty(),
-        "增量臂取数失败 ⇒ runner 零调用（不降级假通过）"
+        matches!(outcome, Ok(ToolStepOutput::ArchiCheck(_))),
+        "第二臂同样零 vcs 取数 ⇒ 故障零影响"
+    );
+    assert_eq!(
+        incremental_archi.calls().len(),
+        1,
+        "第二臂 runner 照常调用一次"
     );
 }
 
-/// 异常（两模式同形）：未建档 change → `Err`（文案含「未建档」）、runner 零调用。
+/// 异常：未建档 change → `Err`（文案含「未建档」）、runner 零调用。
 #[tokio::test]
-async fn archi_check未建档两模式同形() {
-    for mode in [ArchiCheckMode::Full, ArchiCheckMode::Incremental] {
+async fn archi_check未建档() {
+    {
+        let mode_tag = "full";
         let db = TestDb::open("archi-unbuilt-modes");
         let archi = Arc::new(RecordingArchiRunner::with(archi_outcome(true, "ok")));
         let steps = assemble_with_archi(
@@ -4781,28 +4732,30 @@ async fn archi_check未建档两模式同形() {
             CancelFlag::never(),
             ToolCommand::ArchiCheck {
                 change_id: CHANGE_ID.to_owned(),
-                mode,
             },
         )
         .await;
         match outcome {
             Err(error) => assert!(
                 error.contains("未建档") && error.contains("架构漂移门禁"),
-                "{mode:?} 未建档文案应指明面：{error}"
+                "{mode_tag} 未建档文案应指明面：{error}"
             ),
-            Ok(_) => panic!("{mode:?} 未建档 MUST NOT 产出结论"),
+            Ok(_) => panic!("{mode_tag} 未建档 MUST NOT 产出结论"),
         }
-        assert!(archi.calls().is_empty(), "{mode:?} 未建档 ⇒ runner 零调用");
+        assert!(
+            archi.calls().is_empty(),
+            "{mode_tag} 未建档 ⇒ runner 零调用"
+        );
     }
 }
 
-/// 异常（两模式同形）：runner 返回 `StaticCheck` 变体 → 臂不静默包装成架构结论
-/// （产出原样上抛，错型由消费面 `TryFrom` 收口）、审计行以「输出漂移」留痕且
-/// 非 `ok` 态。
+/// 异常：runner 返回 `StaticCheck` 变体 → 臂不静默包装成架构结论（产出原样上抛，
+/// 错型由消费面 `TryFrom` 收口）、审计行以「输出漂移」留痕且非 `ok` 态。
 #[tokio::test]
-async fn archi_check产出类型漂移两模式留痕() {
-    for mode in [ArchiCheckMode::Full, ArchiCheckMode::Incremental] {
-        let tag = format!("archi-drift-{}", mode.as_str());
+async fn archi_check产出类型漂移留痕且审计非ok() {
+    {
+        let mode_tag = "full";
+        let tag = format!("archi-drift-{}", mode_tag);
         let db = TestDb::open(&tag);
         seed_change(db.store.as_ref(), CHANGE_ID, NAME, "requirement");
         let archi = Arc::new(RecordingArchiRunner::drifting(archi_outcome(true, "ok")));
@@ -4817,48 +4770,48 @@ async fn archi_check产出类型漂移两模式留痕() {
             &steps,
             ToolCommand::ArchiCheck {
                 change_id: CHANGE_ID.to_owned(),
-                mode,
             },
         )
         .await;
         assert!(
             matches!(output, ToolStepOutput::StaticCheck(_)),
-            "{mode:?} 错型产出原样上抛（MUST NOT 静默包装成 ArchiCheck）"
+            "{mode_tag} 错型产出原样上抛（MUST NOT 静默包装成 ArchiCheck）"
         );
         assert!(
             crate::port::ArchiCheckOutcome::try_from(output).is_err(),
-            "{mode:?} 消费面窄化恒 Err（不取默认值）"
+            "{mode_tag} 消费面窄化恒 Err（不取默认值）"
         );
         let rows = db
             .store
             .list_change_steps(CHANGE_ID, Some("run-drift"))
             .expect("读审计行应成功");
-        assert_eq!(rows.len(), 1, "{mode:?} 失败留痕（审计行仍落库）");
+        assert_eq!(rows.len(), 1, "{mode_tag} 失败留痕（审计行仍落库）");
         assert_eq!(
             rows[0].step_kind,
             StepKind::ArchiCheck,
-            "{mode:?} kind 归键"
+            "{mode_tag} kind 归键"
         );
-        assert_ne!(rows[0].status, "ok", "{mode:?} 审计行非 ok 态");
+        assert_ne!(rows[0].status, "ok", "{mode_tag} 审计行非 ok 态");
         assert!(
             rows[0].summary.contains("漂移"),
-            "{mode:?} 审计摘要载错型归因：{:?}",
+            "{mode_tag} 审计摘要载错型归因：{:?}",
             rows[0].summary
         );
     }
 }
 
-/// 边界（审计形状零变化）：两模式 × `passed` 两态的审计行逐字同形——`kind` 归键、
-/// `status = ok`、`summary` 恰 `archi_check passed=<bool>`（**不含** mode 词，审计
-/// schema 零改动）、`reference = outcome.report_dir`。
+/// 边界（审计形状）：`passed` 两态的审计行逐字同形——`kind` 归键、`status = ok`、
+/// `summary` 恰 `archi_check passed=<bool>`（**不含**判定模式词，审计 schema 零改动）、
+/// `reference = outcome.report_dir`。
 #[tokio::test]
-async fn archi_check审计行两模式同形且摘要不含模式词() {
-    for mode in [ArchiCheckMode::Full, ArchiCheckMode::Incremental] {
+async fn archi_check审计行摘要不含模式词() {
+    {
         for passed in [true, false] {
-            let tag = format!("archi-audit-{}-{passed}", mode.as_str());
+            let mode_tag = "full";
+            let tag = format!("archi-audit-{passed}");
             let db = TestDb::open(&tag);
             seed_change(db.store.as_ref(), CHANGE_ID, NAME, "requirement");
-            let run_id = format!("run-audit-{}", mode.as_str());
+            let run_id = format!("run-audit-{passed}");
             let archi = Arc::new(RecordingArchiRunner::with(archi_outcome(passed, "明细")));
             let steps = assemble_with_archi(
                 db.store_arc(),
@@ -4870,7 +4823,6 @@ async fn archi_check审计行两模式同形且摘要不含模式词() {
                 &steps,
                 ToolCommand::ArchiCheck {
                     change_id: CHANGE_ID.to_owned(),
-                    mode,
                 },
             )
             .await;
@@ -4879,22 +4831,22 @@ async fn archi_check审计行两模式同形且摘要不含模式词() {
                 .store
                 .list_change_steps(CHANGE_ID, Some(&run_id))
                 .expect("读审计行应成功");
-            assert_eq!(rows.len(), 1, "{mode:?}/{passed} 一条审计行");
+            assert_eq!(rows.len(), 1, "{mode_tag}/{passed} 一条审计行");
             assert_eq!(rows[0].step_kind, StepKind::ArchiCheck);
-            assert_eq!(rows[0].status, "ok", "{mode:?}/{passed} 成功面状态");
+            assert_eq!(rows[0].status, "ok", "{mode_tag}/{passed} 成功面状态");
             assert_eq!(
                 rows[0].summary,
                 format!("archi_check passed={passed}"),
-                "{mode:?}/{passed} 摘要为定式短串（不含 mode 词）"
+                "{mode_tag}/{passed} 摘要为定式短串"
             );
             assert!(
                 !rows[0].summary.contains("full") && !rows[0].summary.contains("incremental"),
-                "{mode:?} 审计摘要不得出现模式词（schema 零改动）"
+                "{mode_tag} 审计摘要不得出现判定模式词"
             );
             assert_eq!(
                 rows[0].reference.as_deref(),
                 Some(format!("{ROOT}/openspec/changes/{NAME}/reports/archi").as_str()),
-                "{mode:?} reference 恒 outcome.report_dir"
+                "{mode_tag} reference 恒 outcome.report_dir"
             );
         }
     }
@@ -4903,8 +4855,9 @@ async fn archi_check审计行两模式同形且摘要不含模式词() {
 /// 边界（两模式同形）：审计落行失败 best-effort——`append_step` 注入 `StoreFault`
 /// 后臂仍返回自身产出（`ArchiCheck` 变体逐字段原样），审计行缺席。
 #[tokio::test]
-async fn archi_check审计落行失败两模式不阻断() {
-    for mode in [ArchiCheckMode::Full, ArchiCheckMode::Incremental] {
+async fn archi_check审计落行失败不阻断() {
+    {
+        let mode_tag = "full";
         let fake = Arc::new(FakeStore::new());
         fake.fail_append_step(StoreFault::Db("写步骤审计行失败".to_owned()));
         fake.seed_change(CHANGE_ID, NAME);
@@ -4919,17 +4872,16 @@ async fn archi_check审计落行失败两模式不阻断() {
             &steps,
             ToolCommand::ArchiCheck {
                 change_id: CHANGE_ID.to_owned(),
-                mode,
             },
         )
         .await;
         assert!(
             matches!(output, ToolStepOutput::ArchiCheck(_)),
-            "{mode:?} 审计失败不淹没业务产出"
+            "{mode_tag} 审计失败不淹没业务产出"
         );
         assert!(
             fake.steps().is_empty(),
-            "{mode:?} 审计行缺席（写入失败被吞）"
+            "{mode_tag} 审计行缺席（写入失败被吞）"
         );
     }
 }
@@ -4937,8 +4889,9 @@ async fn archi_check审计落行失败两模式不阻断() {
 /// 边界（两模式同形）：取消透传——`cancel` 置位 → runner 观测 `is_set() == true`；
 /// 产出 `fault = Some(Stopped)` 原样上抛（不以 `Err` 表达取消）。
 #[tokio::test]
-async fn archi_check取消透传两模式() {
-    for mode in [ArchiCheckMode::Full, ArchiCheckMode::Incremental] {
+async fn archi_check取消透传至产出fault() {
+    {
+        let mode_tag = "full";
         let db = TestDb::open("archi-cancel-modes");
         seed_change(db.store.as_ref(), CHANGE_ID, NAME, "requirement");
         let mut outcome = archi_outcome(false, "检查已取消");
@@ -4957,17 +4910,16 @@ async fn archi_check取消透传两模式() {
             cancel,
             ToolCommand::ArchiCheck {
                 change_id: CHANGE_ID.to_owned(),
-                mode,
             },
         )
         .await
         .expect("取消面以 outcome.fault 表达（步层不 Err）");
-        assert_eq!(archi.cancels(), vec![true], "{mode:?} cancel 置位透传");
+        assert_eq!(archi.cancels(), vec![true], "{mode_tag} cancel 置位透传");
         match output {
             ToolStepOutput::ArchiCheck(payload) => assert_eq!(
                 payload.fault,
                 Some(crate::port::RunFault::Stopped),
-                "{mode:?} fault 原样进产出"
+                "{mode_tag} fault 原样进产出"
             ),
             other => panic!("产出应为 ArchiCheck 变体，实际: {other:?}"),
         }
@@ -4994,15 +4946,12 @@ async fn archi_check全量命令完整段_vcs与runner与审计三面() {
         &steps,
         ToolCommand::ArchiCheck {
             change_id: CHANGE_ID.to_owned(),
-            mode: ArchiCheckMode::Full,
         },
     )
     .await;
 
     assert!(vcs.calls().is_empty(), "vcs 缝零调用");
     assert_eq!(archi.calls().len(), 1, "runner 恰一次");
-    assert_eq!(archi.calls()[0].2, ArchiCheckMode::Full, "模式 Full");
-    assert!(archi.calls()[0].3.is_empty(), "变更集为空");
     let rows = db
         .store
         .list_change_steps(CHANGE_ID, Some("run-full-segment"))
@@ -5229,7 +5178,6 @@ async fn 其余九分支_不消费上抛回调且零副作用() {
         },
         ToolCommand::ArchiCheck {
             change_id: CHANGE_ID.to_owned(),
-            mode: ArchiCheckMode::Incremental,
         },
         ToolCommand::ArchivePreflight {
             change_id: CHANGE_ID.to_owned(),
@@ -5452,7 +5400,6 @@ async fn 门禁四臂name解析合流且文案逐字等价() {
         (
             ToolCommand::ArchiCheck {
                 change_id: "未建档-archi".to_owned(),
-                mode: ArchiCheckMode::Incremental,
             },
             GATE_WHATS[3],
         ),
@@ -6758,4 +6705,102 @@ async fn 契约生成臂runner_err原样上抛() {
             .is_empty(),
         "失败臂亦零审计行（生成臂整体不落行）"
     );
+}
+
+// ---------------------------------------------------------------------------
+// 边界（AC-9 / AC-8 收口面）：`ArchiCheck` 臂的 `change_id` 退化与 `name` 原样承载
+// ---------------------------------------------------------------------------
+
+/// 边界：`ArchiCheck` 臂的 `change_id` 四类退化（`""` / 超长 / 含 `\n` `\0` 与
+/// emoji / 磁盘无对应记录）⇒ `resolve_change_name` 显式 `Err`（文案点名「架构漂移门
+/// 禁」），archi 假件零调用、vcs 零调用、审计行零落（步未执行）；记录命中时含非
+/// ASCII / 空格的 `name` 逐字透传（零裁剪），`cancel` 两形态经臂原样透传。
+#[tokio::test]
+async fn archi_check臂change_id退化与name原样承载() {
+    let db = TestDb::open("archi-id-degraded");
+    let archi = Arc::new(RecordingArchiRunner::with(archi_outcome(true, "ok")));
+    let vcs = Arc::new(FakeVcs::clean());
+    let steps = assemble_with_archi(
+        db.store_arc(),
+        "run-archi-degraded",
+        Arc::clone(&archi),
+        Arc::clone(&vcs),
+    );
+
+    let long = "长".repeat(1200);
+    for id in [
+        "",
+        "   ",
+        "no-such-change",
+        long.as_str(),
+        "emoji-🚀-\u{0}-\n",
+    ] {
+        let error = run_step_with_cancel(
+            &steps,
+            CancelFlag::never(),
+            ToolCommand::ArchiCheck {
+                change_id: id.to_owned(),
+            },
+        )
+        .await
+        .expect_err("未建档 id 必须显式 Err");
+        assert!(
+            error.contains(id) && error.contains("架构漂移门禁"),
+            "文案逐字携原 id 且点名门禁：id={id:?} err={error}"
+        );
+    }
+    assert!(archi.calls().is_empty(), "退化 id ⇒ archi 假件零调用");
+    assert!(
+        vcs.calls().is_empty(),
+        "退化 id ⇒ vcs 零调用（本臂无变更集取数）"
+    );
+    assert!(
+        db.store
+            .list_change_steps(CHANGE_ID, Some("run-archi-degraded"))
+            .expect("读审计行应成功")
+            .is_empty(),
+        "解析早退 ⇒ 审计行零落（步未执行）"
+    );
+
+    // 记录命中：`name`（非 ASCII / 空格 / `\0` 之外的特殊字符）逐字透传、零裁剪
+    let name = "含 空格 与中文 change";
+    seed_change(db.store.as_ref(), CHANGE_ID, name, "requirement");
+    let output = run_step_with_cancel(
+        &steps,
+        CancelFlag::never(),
+        ToolCommand::ArchiCheck {
+            change_id: CHANGE_ID.to_owned(),
+        },
+    )
+    .await
+    .expect("建档后应成功");
+    assert!(
+        matches!(output, ToolStepOutput::ArchiCheck(_)),
+        "产出为架构结论变体"
+    );
+    assert_eq!(
+        archi.calls(),
+        [(ROOT.to_owned(), name.to_owned())],
+        "name 逐字透传（零裁剪 / 零 trim）"
+    );
+    assert_eq!(archi.cancels(), [false], "未置位形态透传 `false`");
+
+    // 置位形态：同一臂透传 `true`（本臂不改写取消标志，也不以 `Err` 表达）
+    let cancelled = CancelFlag::never();
+    cancelled.handle().set();
+    let _ = run_step_with_cancel(
+        &steps,
+        cancelled,
+        ToolCommand::ArchiCheck {
+            change_id: CHANGE_ID.to_owned(),
+        },
+    )
+    .await
+    .expect("取消不作为失败");
+    assert_eq!(
+        archi.cancels(),
+        [false, true],
+        "两形态逐值到达 runner（`is_set()` 透传）"
+    );
+    assert_eq!(archi.calls().len(), 2, "两次命令各一次委托");
 }

@@ -427,11 +427,11 @@ fn kind与severity逐值取自既有单点() {
             ("noPath", "warn"),
             ("pathNotFound", "warn"),
             ("docMissing", "warn"),
-            ("apiUnexpected", "warn"),
+            ("apiUnexpected", "error"),
         ]
         .into_iter()
         .collect::<std::collections::BTreeSet<_>>(),
-        "四档组合逐值对齐（全 warn：`docNotFound` 已退役）"
+        "四档组合逐值对齐（`apiUnexpected` 属 P1 恒 error，其余三条 warn）"
     );
 }
 
@@ -480,7 +480,7 @@ fn message只写判据句事实与下一步() {
 // 删除面（第 7 条）与恒进场
 // ---------------------------------------------------------------------------
 
-/// 正向：元素删除后派生 `<叶段>.schema.json` 仍在盘 ⇒ 恰一条 `apiUnexpected` / `warn` 且
+/// 正向：元素删除后派生 `<叶段>.schema.json` 仍在盘 ⇒ 恰一条 `apiUnexpected` / `error` 且
 /// 尾句为「一并清理」；接口文件不在盘 ⇒ 零条（文档 `md` 不构成孤儿——它是理由资产）。
 #[test]
 fn 删除后孤儿契约报一条() {
@@ -491,7 +491,11 @@ fn 删除后孤儿契约报一条() {
 
     let warnings = delete_warnings(temp.root(), "App.Core");
     assert_eq!(warnings.len(), 1, "只此一条：{warnings:?}");
-    assert_eq!(pair(&warnings[0]), ("apiUnexpected", "warn"));
+    assert_eq!(
+        pair(&warnings[0]),
+        ("apiUnexpected", "error"),
+        "P1「留白被违反」恒 error（档位来自 `report::severity` 单点）"
+    );
     assert!(
         warnings[0].message.contains("一并清理"),
         "尾句为「一并清理」：{}",
@@ -744,7 +748,11 @@ fn 留白不该有接口文件() {
         false,
     );
     assert_eq!(warnings.len(), 1, "只此一条：{warnings:?}");
-    assert_eq!(pair(&warnings[0]), ("apiUnexpected", "warn"));
+    assert_eq!(
+        pair(&warnings[0]),
+        ("apiUnexpected", "error"),
+        "P1 与元素事实无关（`api = none` 遇 schema 恒 error）"
+    );
     assert!(
         warnings[0].message.contains("删该 schema") && warnings[0].message.contains("改 declared"),
         "尾句给两条出路：{}",
@@ -770,4 +778,219 @@ fn 留白不该有接口文件() {
         false,
     );
     assert!(quiet.is_empty(), "留白且无接口 ⇒ 零条：{quiet:?}");
+}
+
+// ---------------------------------------------------------------------------
+// 档位单点：写面与判据面同源（`report::severity(kind, true)`）
+// ---------------------------------------------------------------------------
+
+/// 正向（D-10 单源锚）：写面只报两条与元素事实无关的判据——`docMissing`（`created` 且派生
+/// md 缺 → P4 `warn`）与 `apiUnexpected`（`api = none` 且 schema 在盘 → P1 `error`）的
+/// `severity` 都取 `report::severity(kind, true)` 单点，与判据面两事实值下的档位逐字相等
+/// （写面零第二张档位表）。
+#[test]
+fn 写面档位与判据面同源() {
+    let doc = TempDir::new("severity-doc-missing");
+    let warnings = upsert_warnings(
+        doc.root(),
+        &element_of(DECLARED_NO_CONTRACT, "App.Core"),
+        &changed(&["path"]),
+        true,
+    );
+    let missing = warnings
+        .iter()
+        .find(|warning| warning.kind == ArchiApiFindingKind::DocMissing.as_str())
+        .unwrap_or_else(|| panic!("created 且 md 缺 ⇒ docMissing：{warnings:?}"));
+    assert_eq!(
+        missing.severity,
+        ApiFindingSeverity::Warn.as_str(),
+        "docMissing 的写面档位为 warn"
+    );
+
+    let api = TempDir::new("severity-api-unexpected");
+    let schema = schema_path(api.root(), "App.Core").expect("接口路径可派生");
+    fs::create_dir_all(schema.parent().expect("接口有父目录")).expect("建接口目录失败");
+    fs::write(&schema, "{\"$defs\": {}, \"properties\": {}}\n").expect("写接口失败");
+    let warnings = upsert_warnings(
+        api.root(),
+        &element_of(NONE_WITHOUT_DOC, "App.Core"),
+        &changed(&["api"]),
+        false,
+    );
+    let unexpected = warnings
+        .iter()
+        .find(|warning| warning.kind == ArchiApiFindingKind::ApiUnexpected.as_str())
+        .unwrap_or_else(|| panic!("留白遇 schema 在盘 ⇒ apiUnexpected：{warnings:?}"));
+    assert_eq!(
+        unexpected.severity,
+        ApiFindingSeverity::Error.as_str(),
+        "apiUnexpected 属 P1 ⇒ 写面档位为 error"
+    );
+
+    // 与判据面单点对拍：两判据在两个元素事实值下同档（写面传 `true` 与事实无关）
+    // `docMissing` 属 P4 恒 warn；`apiUnexpected` 属 P1 恒 error（两判据都不读元素事实）
+    for (kind, expected) in [
+        (ArchiApiFindingKind::DocMissing, "warn"),
+        (ArchiApiFindingKind::ApiUnexpected, "error"),
+    ] {
+        for has_code in [true, false] {
+            assert_eq!(
+                crate::drift::report::severity(kind, has_code).as_str(),
+                expected,
+                "{kind:?} 在 has_code={has_code} 下恒为 {expected}（按类别定档）"
+            );
+        }
+    }
+}
+
+/// 边界（单源源码锚）：`warnings.rs` 代码面 `report::severity(` 恰一处调用、第二实参固定
+/// `true`，且零本地档位映射分支（`match kind` 产档位的形状不出现）。
+#[test]
+fn 写面档位单源源码锚() {
+    let own = include_str!("warnings.rs");
+    let code = own
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("//"))
+        .collect::<Vec<_>>()
+        .join("\n");
+
+    assert_eq!(
+        code.matches("report::severity(").count(),
+        1,
+        "档位单点恰一处调用"
+    );
+    assert!(
+        code.contains("report::severity(kind, true)"),
+        "第二实参固定 `true`（写面两条判据与元素事实无关）"
+    );
+    assert!(
+        !code.contains("match kind"),
+        "零本地档位映射分支（写面不自建第二张表）"
+    );
+}
+
+/// 异常（跨族判据不得进写面）：写面只报四条与元素事实无关的判据——
+/// ① 全量产出的 `kind` 集合 ⊆ `{noPath, pathNotFound, docMissing, apiUnexpected}`，
+/// P3 族（`apiMissing` / `apiSignatureMismatch` / `unfulfilledDeclaration` /
+/// `unusedDeclaration`）与 `schemaMissing` / `apiUndeclared` 零命中；
+/// ② 变异夹具：`api = declared` 元素接口文件被删（`api` 改动但非 `created`）⇒ 写面零
+/// warning（缺 schema 归门禁步，不归写面）；关系面零判据（写面不读 import 事实）；
+/// ③ 档位与元素事实无关：`severity(kind, false)` 与 `severity(kind, true)` 同值，
+/// 而写面恒传 `true`（源码锚单处，`false` 零命中）。
+#[test]
+fn 跨族判据不得进写面() {
+    use crate::drift::report::severity;
+
+    let temp = TempDir::new("cross-family");
+    let mut produced: Vec<EditWarning> = Vec::new();
+    produced.extend(upsert_warnings(
+        temp.root(),
+        &element_of(PACKAGE_EMPTY_PATH, "App.Core"),
+        &changed(&["path"]),
+        false,
+    ));
+    produced.extend(upsert_warnings(
+        temp.root(),
+        &element_of(PATH_MISSING, "App.Core"),
+        &changed(&["path"]),
+        false,
+    ));
+    produced.extend(upsert_warnings(
+        temp.root(),
+        &element_of(DECLARED_NO_CONTRACT, "App.Core"),
+        &changed(&["api"]),
+        true,
+    ));
+    // `api = none` + 接口文件在盘 ⇒ `apiUnexpected`（P1 的唯一写面触发形态）
+    let none_root = TempDir::new("cross-family-api-unexpected");
+    let schema = schema_path(none_root.root(), "App.Core").expect("接口路径可派生");
+    fs::create_dir_all(schema.parent().expect("接口有父目录")).expect("建接口目录失败");
+    fs::write(&schema, "{\"$defs\": {}, \"properties\": {}}\n").expect("写接口失败");
+    produced.extend(upsert_warnings(
+        none_root.root(),
+        &element_of(NONE_WITHOUT_DOC, "App.Core"),
+        &changed(&["api"]),
+        false,
+    ));
+
+    // ① 写面词集封闭：恰四条，且跨族判据零命中
+    let write_face = [
+        ArchiDriftKind::NoPath.as_str(),
+        ArchiDriftKind::PathNotFound.as_str(),
+        ArchiApiFindingKind::DocMissing.as_str(),
+        ArchiApiFindingKind::ApiUnexpected.as_str(),
+    ];
+    let produced_kinds: std::collections::BTreeSet<&str> = kinds(&produced).into_iter().collect();
+    assert_eq!(
+        produced_kinds,
+        write_face
+            .into_iter()
+            .collect::<std::collections::BTreeSet<_>>(),
+        "写面恰四条判据：{produced:?}"
+    );
+    for forbidden in [
+        ArchiApiFindingKind::ApiMissing.as_str(),
+        ArchiApiFindingKind::ApiSignatureMismatch.as_str(),
+        ArchiApiFindingKind::SchemaMissing.as_str(),
+        ArchiApiFindingKind::ApiUndeclared.as_str(),
+        ArchiDriftKind::UnfulfilledDeclaration.as_str(),
+        ArchiDriftKind::UnusedDeclaration.as_str(),
+    ] {
+        assert!(
+            !produced_kinds.contains(forbidden),
+            "跨族判据 {forbidden} MUST NOT 出现在写面"
+        );
+    }
+
+    // ② 变异夹具一：`api = declared` 且接口文件被删（`api` 改动、非 `created`）
+    let mutated = TempDir::new("cross-family-mutated");
+    let element = element_of(DECLARED_NO_CONTRACT, "App.Core");
+    assert!(
+        schema_path(mutated.root(), &element.fqn)
+            .map(|path| !path.is_file())
+            .unwrap_or(true),
+        "前置：接口文件不在盘"
+    );
+    assert!(
+        upsert_warnings(mutated.root(), &element, &changed(&["api"]), false).is_empty(),
+        "缺 schema 归门禁步：写面零 warning（不是 `created`，也不产 `schemaMissing`）"
+    );
+    // 变异夹具二：关系面（零 import 事实）零判据——写面入口不吃关系，也不读 import
+    let own = include_str!("warnings.rs");
+    for forbidden in ["relation", "import"] {
+        assert!(
+            !own.contains(forbidden),
+            "写面 MUST NOT 读关系 / import 事实（{forbidden} 零命中）"
+        );
+    }
+
+    // ③ 档位与元素事实无关：两事实值下同值（P4 `docMissing` 恒 warn / P1 恒 error）
+    for (kind, expected) in [
+        (ArchiApiFindingKind::DocMissing, "warn"),
+        (ArchiApiFindingKind::ApiUnexpected, "error"),
+    ] {
+        for has_code in [true, false] {
+            assert_eq!(
+                severity(kind, has_code).as_str(),
+                expected,
+                "{kind:?} 在 has_code={has_code} 下恒 {expected}（事实位不参与）"
+            );
+        }
+    }
+
+    // 源码锚：写面恒传 `true`（单处），`false` 实参零命中
+    let code = own
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("//"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert_eq!(
+        code.matches("report::severity(kind, true)").count(),
+        1,
+        "档位单点唯一调用点固定传 `true`"
+    );
+    assert!(
+        !code.contains("report::severity(kind, false)"),
+        "写面 MUST NOT 传 `false`（两条判据与元素事实无关）"
+    );
 }

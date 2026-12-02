@@ -1,10 +1,8 @@
 {
-  "version": 3,
+  "version": 4,
   "timestamp": "<timestamp>",
-  "mode": "incremental",
   "root": "<root>",
   "change": "no-changes",
-  "base": "HEAD",
   "modelHash": "sha256:de80946b988421957a1b4f70df5803aee9129f2edc61a734667aac72910164ef",
   "model": {
     "elements": 2,
@@ -18,18 +16,55 @@
     "warnings": []
   },
   "scan": {
-    "mode": "incremental",
-    "changedFiles": 0,
-    "scannedFiles": 0,
+    "scannedFiles": 1,
     "excluded": [],
     "unmatchedFiles": [],
-    "matched": [],
+    "matched": [
+      {
+        "element": "App.Billing",
+        "files": [
+          "src/billing/x.ts"
+        ]
+      }
+    ],
     "unresolved": []
   },
   "errors": [],
   "warnings": [],
   "suppressed": [],
-  "observations": [],
-  "apiFindings": [],
-  "status": "noChanges"
+  "apiFindings": [
+    {
+      "kind": "docMissing",
+      "category": "doc",
+      "element": "App",
+      "target": null,
+      "message": "元素 App 的派生文档不在盘：.dev-team/architecture/models/App.md——文档写理由（为什么这样切 / 有什么坑 / 什么不归它管），接口写同目录的 `.schema.json`",
+      "occurrences": []
+    },
+    {
+      "kind": "docMissing",
+      "category": "doc",
+      "element": "App.Billing",
+      "target": null,
+      "message": "元素 App.Billing 的派生文档不在盘：.dev-team/architecture/models/App/Billing.md——文档写理由（为什么这样切 / 有什么坑 / 什么不归它管），接口写同目录的 `.schema.json`",
+      "occurrences": []
+    },
+    {
+      "kind": "schemaMissing",
+      "category": "schema",
+      "element": "App",
+      "target": null,
+      "message": "元素 App 声明 `api = declared` 但接口定义不在盘：.dev-team/architecture/models/App.schema.json——接口写跨过这条边时\n的接触面（导出名 / 签名 / 类型）；本模块确实没有接口面就改成 `api = none`，\n有面但暂时没有导出就写空 schema（`$defs {}` + `properties {}`）",
+      "occurrences": []
+    },
+    {
+      "kind": "schemaMissing",
+      "category": "schema",
+      "element": "App.Billing",
+      "target": null,
+      "message": "元素 App.Billing 声明 `api = declared` 但接口定义不在盘：.dev-team/architecture/models/App/Billing.schema.json——接口写跨过这条边时\n的接触面（导出名 / 签名 / 类型）；本模块确实没有接口面就改成 `api = none`，\n有面但暂时没有导出就写空 schema（`$defs {}` + `properties {}`）",
+      "occurrences": []
+    }
+  ],
+  "status": "warnings"
 }

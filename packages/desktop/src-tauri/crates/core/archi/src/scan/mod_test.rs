@@ -1,6 +1,6 @@
 //! `scan`（扫描编排单点）的单元测试：枚举 → 排除 → 归属 → 双解析器抽取 →
-//! 跨元素边聚合，`scannedFiles` / `changedFiles` 计数不变量，取消与留痕，以及
-//! `inline_ignore` 的行号 / 理由文本边界。
+//! 跨元素边聚合，`scannedFiles` 计数不变量与扫描范围白名单（`files`）的分流，取消与
+//! 留痕，以及 `inline_ignore` 的行号 / 理由文本边界。
 //!
 //! 零 mock：真实临时目录 + 真实 `ignore::WalkBuilder` + 真实 `ExcludeSet` /
 //! `OwnerIndex` / `TsResolver` / `RustResolver` 组合（编排语义即被测对象）；
@@ -13,7 +13,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use foundation::cancel::CancelFlag;
 
-use crate::drift::report::ArchiDriftMode;
 use crate::drift::CheckError;
 use crate::dto::{ApiStatus, ArchiElement, ElementKind, GateTier, NodeMark};
 
@@ -116,7 +115,7 @@ fn two_element_model() -> Vec<ArchiElement> {
     ]
 }
 
-/// 全量模式扫描（无变更集）。
+/// 全仓扫描（`files: None`，判定的唯一口径）。
 fn scan_full<'a>(
     root: &'a Path,
     elements: &'a [ArchiElement],
@@ -124,15 +123,14 @@ fn scan_full<'a>(
 ) -> Result<ScanOutcome, CheckError> {
     scan(ScanInput {
         root,
-        mode: ArchiDriftMode::Full,
-        changed: &[],
+        files: None,
         exclude,
         elements,
         cancel: CancelFlag::never(),
     })
 }
 
-/// 增量模式扫描。
+/// 白名单扫描（`files: Some(list)`，只留清单内的源文件——`relation` 的按需取样形态）。
 fn scan_incremental<'a>(
     root: &'a Path,
     elements: &'a [ArchiElement],
@@ -141,8 +139,7 @@ fn scan_incremental<'a>(
 ) -> Result<ScanOutcome, CheckError> {
     scan(ScanInput {
         root,
-        mode: ArchiDriftMode::Incremental,
-        changed,
+        files: Some(changed),
         exclude,
         elements,
         cancel: CancelFlag::never(),
@@ -436,23 +433,25 @@ fn scanned_files不变量() {
     );
 }
 
-/// 边界（D22）：`changedFiles` 模式分流——全量恒 0；增量零变更集 0；非源扩展名
-/// 不计入；测试文件计入但被排除。
+/// 边界：扫描范围白名单分流——`None` 扫全仓；`Some([])` 零可判；清单外的源文件不扫；
+/// 清单内的测试文件仍被排除矩阵收走（排除在归属之前）。
 #[test]
-fn changed_files模式分流() {
+fn 扫描范围白名单分流() {
     let temp = TempDir::new("changed-files");
     temp.write("src/auth/token.ts", "export const token = 1;\n");
     temp.write("src/auth/a.test.ts", "// 测试\n");
     let elements = two_element_model();
 
     let full = scan_full(temp.root(), &elements, &[]).expect("全量扫描应成功");
-    assert_eq!(full.report.changed_files, 0, "全量模式恒 0");
+    assert_eq!(
+        full.report.scanned_files, 1,
+        "全仓口径：只收源文件且测试文件被排除"
+    );
 
     let empty_changed = scan_incremental(temp.root(), &elements, &[], &[]).expect("扫描应成功");
-    assert_eq!(empty_changed.report.changed_files, 0, "零变更集 ⇒ 0");
     assert_eq!(
         empty_changed.report.scanned_files, 0,
-        "零变更集不扫（incremental 只留变更集内文件）"
+        "空白名单不扫（只留清单内的源文件）"
     );
 
     let doc_only = scan_incremental(
@@ -462,10 +461,7 @@ fn changed_files模式分流() {
         &strings(&["README.md", "package.json"]),
     )
     .expect("扫描应成功");
-    assert_eq!(
-        doc_only.report.changed_files, 0,
-        "非源扩展名不计入 changed_files"
-    );
+    assert_eq!(doc_only.report.scanned_files, 0, "非源扩展名不构成可判文件");
 
     let with_test = scan_incremental(
         temp.root(),
@@ -475,13 +471,9 @@ fn changed_files模式分流() {
     )
     .expect("扫描应成功");
     assert_eq!(
-        with_test.report.changed_files, 1,
-        "测试文件计入 changed_files"
-    );
-    assert_eq!(
         with_test.report.excluded.len(),
         1,
-        "但进 excluded[]（排除在归属之前）"
+        "清单命中后仍进 excluded[]（排除在归属之前）"
     );
     assert_eq!(with_test.report.scanned_files, 0, "被排除 ⇒ 零可判");
 }
@@ -513,7 +505,7 @@ fn 增量模式只扫变更集() {
     assert!(no_change.edges.is_empty(), "零变更集 ⇒ 零边");
 }
 
-/// 边界：`changed` 1000 条（多数不存在）→ 不 panic 且计数只数源扩展名条目。
+/// 边界：白名单 1000 条（多数不存在）→ 不 panic 且零可判。
 #[test]
 fn 大列表边界() {
     let temp = TempDir::new("large-changed");
@@ -524,10 +516,6 @@ fn 大列表边界() {
         changed.push(format!("src/missing/f{index}.ts"));
     }
     let outcome = scan_incremental(temp.root(), &elements, &[], &changed).expect("不 panic");
-    assert_eq!(
-        outcome.report.changed_files, 1000,
-        "1000 条源扩展名条目全部计入 changed_files"
-    );
     assert_eq!(outcome.report.scanned_files, 0, "均不存在 ⇒ 零可判");
 }
 
@@ -546,8 +534,7 @@ fn 取消返回Stopped() {
     cancel.handle().set();
     let outcome = scan(ScanInput {
         root: temp.root(),
-        mode: ArchiDriftMode::Full,
-        changed: &[],
+        files: None,
         exclude: &[],
         elements: &elements,
         cancel,
@@ -574,24 +561,21 @@ fn off元素覆盖源文件仍抽取依赖() {
         element("App.Legacy", GateTier::Off, &["./src/legacy/"]),
     ];
     let outcome = scan_full(temp.root(), &elements, &[]).expect("扫描应成功");
-    assert_eq!(
-        outcome
+    assert!(
+        !outcome
             .report
             .unmatched_files
-            .iter()
-            .filter(|file| file.as_str() == "src/legacy/x.ts")
-            .count(),
-        1,
-        "off 覆盖的文件计入 unmatched：{:?}",
+            .contains(&"src/legacy/x.ts".to_owned()),
+        "`off` 覆盖的文件不进 unmatched（归属不读档位）：{:?}",
         outcome.report.unmatched_files
     );
     assert!(
-        !outcome
+        outcome
             .report
             .matched
             .iter()
             .any(|entry| entry.element == "App.Legacy"),
-        "off 元素不进 matched[]（不参与定级）"
+        "`off` 元素同样进 matched[]（归属是事实面、零定级语义）"
     );
     assert_eq!(outcome.edges.len(), 1, "依赖照常抽取成边");
     assert_eq!(
@@ -738,7 +722,7 @@ fn 源文件读盘失败不panic() {
     let temp = TempDir::new("missing-source");
     temp.write("src/auth/token.ts", "export const token = 1;\n");
     let elements = two_element_model();
-    let changed = strings(&["src/auth/deleted.ts"]);
+    let changed = strings(&["src/auth/token.ts", "src/auth/deleted.ts"]);
     let outcome = scan_incremental(temp.root(), &elements, &[], &changed).expect("不 panic");
     assert!(
         outcome.report.unresolved.is_empty(),
@@ -749,8 +733,10 @@ fn 源文件读盘失败不panic() {
         outcome.report.excluded.is_empty(),
         "不存在的变更项不进 excluded"
     );
-    assert_eq!(outcome.report.scanned_files, 0, "不变量仍成立");
-    assert_eq!(outcome.report.changed_files, 1, "变更集计数照实");
+    assert_eq!(
+        outcome.report.scanned_files, 1,
+        "白名单内存在的那份源文件照实计入（不存在的项被过滤）"
+    );
 }
 
 /// 边界：扫描前后 tempdir 全量字节快照相等（`archi` 只读盘纪律的装置化断言）。
@@ -1123,6 +1109,50 @@ fn 三helper提权保持单源() {
     assert_eq!(code_lines, 0, "遍历面零 `read_dir` 自建实现");
 }
 
+/// 边界（报告面，AC-9）：`ArchiScanReport` 的字段面恰五键——穷举式结构体字面量本身
+/// 即编译期判据（多一个 `mode` / `changed_files` 字段即编译失败），序列化键集与
+/// `mod.rs` 源码双面无增量轴残留。
+#[test]
+fn 报告面无模式轴字段() {
+    use crate::drift::report::ArchiScanReport;
+
+    let report = ArchiScanReport {
+        scanned_files: 0,
+        excluded: Vec::new(),
+        unmatched_files: Vec::new(),
+        matched: Vec::new(),
+        unresolved: Vec::new(),
+    };
+    let value = serde_json::to_value(&report).expect("报告面可序列化");
+    let object = value.as_object().expect("报告面为 JSON 对象");
+    let mut keys: Vec<&str> = object.keys().map(String::as_str).collect();
+    keys.sort_unstable();
+
+    assert_eq!(
+        keys,
+        vec![
+            "excluded",
+            "matched",
+            "scannedFiles",
+            "unmatchedFiles",
+            "unresolved",
+        ],
+        "报告面恰五键（零 mode / 零 changedFiles）：{value}"
+    );
+    assert!(
+        object.get("mode").is_none() && object.get("changedFiles").is_none(),
+        "模式轴两键已离场：{value}"
+    );
+
+    let source = include_str!("mod.rs");
+    for forbidden in ["mode", "changed", "changed_files", "changedFiles", "增量"] {
+        assert!(
+            !source.contains(forbidden),
+            "扫描面零增量轴残留：{forbidden}"
+        );
+    }
+}
+
 /// 边界（`entry` 的零敏感面）：元素带显式 `entry`（合法 / 非法各一）→ 扫描结果与
 /// `entry = None` 逐字段相同（扫描只吃 `path` / 配置）。
 #[test]
@@ -1436,5 +1466,55 @@ fn 归一单点源码自证() {
         drift_source.matches("normalize_names").count(),
         1,
         "`drift::edge_names` 只转调不复制"
+    );
+}
+
+/// 边界（AC-3）：白名单含重复项——同一路径写两次、`./` 前缀 / `\` 分隔的同一形态
+/// 各写一次 ⇒ 归一后去重，`scannedFiles` / `matched[]` / `edges` 与单次列举逐值相同
+/// （不重复计数、不重复抽取）；`files` 不是第二个模式轴，故报告面零膨胀。
+#[test]
+fn 白名单重复项去重() {
+    let temp = TempDir::new("dup-changed-files");
+    temp.write("src/auth/token.ts", "export const token = 1;\n");
+    temp.write(
+        "src/billing/one.ts",
+        "import { token } from '../auth/token';\n",
+    );
+    let elements = two_element_model();
+
+    let single = strings(&["src/billing/one.ts"]);
+    let baseline = scan_incremental(temp.root(), &elements, &[], &single).expect("扫描应成功");
+    assert_eq!(
+        baseline.report.scanned_files, 1,
+        "单次列举 ⇒ 一份可判源文件"
+    );
+    assert_eq!(baseline.edges.len(), 1, "单次列举 ⇒ 一条跨元素边");
+
+    let duplicated = strings(&[
+        "src/billing/one.ts",
+        "src/billing/one.ts",
+        "./src/billing/one.ts",
+        "src\\billing\\one.ts",
+    ]);
+    let outcome =
+        scan_incremental(temp.root(), &elements, &[], &duplicated).expect("重复项不应报错");
+    assert_eq!(
+        outcome.report.scanned_files, 1,
+        "重复项归一后去重（不重复计数）"
+    );
+    assert_eq!(outcome.edges.len(), 1, "去重后边数不变（不重复抽取）");
+    assert_eq!(
+        outcome.report.matched, baseline.report.matched,
+        "`matched[]` 聚合逐值相同（同一元素一份文件，不因重复项膨胀）"
+    );
+    assert!(
+        outcome.report.unmatched_files.is_empty(),
+        "无主清单不因重复项伪造条目：{:?}",
+        outcome.report.unmatched_files
+    );
+    assert!(
+        outcome.report.excluded.is_empty(),
+        "重复项不制造排除账目：{:?}",
+        outcome.report.excluded
     );
 }

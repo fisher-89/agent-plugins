@@ -14,7 +14,6 @@ use foundation::cancel::CancelFlag;
 use foundation::layout::archi_config_path;
 
 use crate::drift::report::ArchiDriftOccurrence;
-use crate::drift::ArchiDriftMode;
 use crate::dto::EdgeMark;
 
 use super::relation_detail;
@@ -635,8 +634,6 @@ fn 与drift判定逐字相等() {
         let detail = relation_detail(temp.root(), "App.Billing", "App.Auth").expect("应成功");
         let report = crate::drift::check(crate::drift::CheckInput {
             root: temp.root(),
-            mode: ArchiDriftMode::Full,
-            changed: &[],
             change: None,
             cancel: CancelFlag::never(),
         })
@@ -647,7 +644,8 @@ fn 与drift判定逐字相等() {
             .iter()
             .chain(report.warnings.iter())
             .find(|entry| {
-                entry.from.as_deref() == Some("App.Billing")
+                entry.kind == crate::drift::ArchiDriftKind::UndeclaredApi
+                    && entry.from.as_deref() == Some("App.Billing")
                     && entry.to.as_deref() == Some("App.Auth")
             })
             .map(|entry| entry.kind);
@@ -664,20 +662,28 @@ fn 与drift判定逐字相等() {
             );
         }
 
-        let drift_declared_not_used = report.observations.iter().any(|entry| {
-            entry.kind == crate::drift::ArchiObservationKind::UnusedDeclaration
-                && entry.from == "App.Billing"
-                && entry.to == "App.Auth"
-        });
+        let drift_declared_not_used =
+            report
+                .errors
+                .iter()
+                .chain(report.warnings.iter())
+                .any(|entry| {
+                    entry.kind == crate::drift::ArchiDriftKind::UnusedDeclaration
+                        && entry.from.as_deref() == Some("App.Billing")
+                        && entry.to.as_deref() == Some("App.Auth")
+                });
         assert_eq!(
             drift_declared_not_used,
             !detail.declared_not_used.is_empty(),
             "{import:?} 声明没用两侧口径一致"
         );
 
-        // 事实面同源：drift 侧条目（error / warning）的命中点与该详情逐条同形
+        // 事实面同源：drift 侧的 `undeclaredApi` 条目与其命中点与该详情逐条同形
+        // （声明侧条目 `unusedDeclaration` 与事实面无关，`occurrences` 恒空）
         if let Some(entry) = report.errors.iter().find(|entry| {
-            entry.from.as_deref() == Some("App.Billing") && entry.to.as_deref() == Some("App.Auth")
+            entry.kind == crate::drift::ArchiDriftKind::UndeclaredApi
+                && entry.from.as_deref() == Some("App.Billing")
+                && entry.to.as_deref() == Some("App.Auth")
         }) {
             assert_eq!(
                 occurrences(&entry.occurrences),

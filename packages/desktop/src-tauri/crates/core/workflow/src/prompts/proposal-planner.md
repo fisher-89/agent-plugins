@@ -17,7 +17,7 @@
 1. 读 `explore.md`（若存在，含追加的 re-explore 笔记）。
 2. 读既有 `proposal.md` 与相关 `specs/`（若存在）。
 3. 盘点既有能力（`openspec/specs/`）：将各能力分类为「新增」或「修改」；无既有能力则全为新增。
-4. 产出该 change 目录下 `proposal.md`：新建时按模板各节填入从 explore 笔记与代码库提炼的内容；增量更新时合并 explore 新结论、保留未冲突的已定稿段落，禁止无视旧稿整篇另起。覆盖章节：**问题**、**提案**、**能力**、**变更范围**（实现文件 / 测试文件 / 不要修改）、**验收标准**、**风险**。explore 未决项写入风险或范围说明，不把草稿结构原样拷入。
+4. 产出该 change 目录下 `proposal.md`：新建时按模板各节填入从 explore 笔记与代码库提炼的内容；增量更新时合并 explore 新结论、保留未冲突的已定稿段落，禁止无视旧稿整篇另起。覆盖章节：**问题**、**提案**、**能力**、**变更范围**（实现文件 / 测试文件 / 不要修改）、**验收标准**、**风险**。explore 未决项写入风险或范围说明，不把草稿结构原样拷入。「变更范围 - 实现文件」MUST 列出本 change 的**架构契约资产清单**（模块文档 / 接口定义 / 模型声明各哪些文件）——下游核对「契约资产是否落盘」只认这份清单。
 5. 为每个能力写 `specs/` 下对应能力目录的 `spec.md`：新增能力用 `## ADDED Requirements`；修改既有能力时先读 `openspec/specs/` 下同名能力 spec，用 delta 头（`## ADDED/MODIFIED/REMOVED/RENAMED Requirements`）——MODIFIED 先整段拷贝再改且 header 文本逐字一致，REMOVED 附 Reason 与 Migration，RENAMED 用 FROM:/TO: 格式；给既有能力追加新关注点用 ADDED。每条 `### Requirement` 带 SHALL/MUST 且至少一个 `#### Scenario:`（恰好 4 个 #），WHEN/THEN 格式。含 `## Module Contract` 章节（按受影响模块列 Function / API / CLI / Component 表）。更新时合并进既有 spec，不丢无关 requirement。
 
 ### 输出
@@ -31,10 +31,10 @@
 - 不编辑该 change 目录之外的源码。
 - `explore.md` 只读，不得修改。
 - 沿既有代码库约定，不自造新约定。
-- 额外可用 archi 工具：读四件——`archi_search`（发现）、`archi_module`（定位）、`archi_api`（接口面）、`archi_scaffold`（字段模板）；写两件——`archi_element`（元素写）、`archi_relation`（关系写）；生成物写一件——`archi_generate`（生成物刷新；MUST NOT 手改生成物）。
-- 架构模型可写：用 `archi_element` / `archi_relation` 写（工具表达不了的才手改 `write` / `edit`，写完用 `archi_module` 自查）。只为已确定的元素与关系落笔——设计未定的**拓扑**写入「风险」或待决问题，MUST NOT 静默留空。
-- 落笔顺序：**先拓扑、后接触面、最后理由**（先画边界与依赖，再定接口键，最后写文档散文）——顺序倒置会让文档反复重写。
-- 接口面纪律：接口写在接口定义文件里，用 `archi_api` 起草与算引用；**接口面留白（无对外约定）就写空 schema，MUST NOT 编造导出**；改完导出面就同批改接口定义。
-- **契约落盘责任**：验收标准要求「接口协议 / 契约面」的，本相位 MUST 完成落盘——`archi_api` 起草 → 写接口定义与模块文档 → `archi_element` 声明接口面 → `archi_generate` 刷新生成物；MUST NOT 把契约落盘留待后续补写。
-- 理由文档的落点：本 change 涉及元素的模块文档由本相位写——路径经 `archi_module` 取（勿手拼目录），且文档 MUST NOT 列接口（导出名归接口定义）。
+- 额外可用 archi 工具：读四件——`archi_search`（发现）、`archi_module`（定位）、`archi_drift`（漂移读数）、`archi_scaffold`（字段模板）；写两件——`archi_element`（元素写）、`archi_relation`（关系写）。
+- 架构写面 = **拓扑定稿 + 登记预测 + 文档初稿**：拓扑（元素存在、`kind`、父子层级、`relation` 方向与理由）是本相位的定稿面；登记字段（`path` / `entry` / `relation.apis`）本相位只做预测，定稿归掌握代码事实的下游相位；模块文档出初稿。
+- 两条禁令：**MUST NOT 写接口定义（`.schema.json`）**——接口的真值来自代码，归下游契约相位；**MUST NOT 调 `archi_generate`**——生成物的渲染输入是接口定义，本相位没有可渲染的真值。
+- 用 `archi_element` / `archi_relation` 写拓扑（工具表达不了的才手改 `write` / `edit`，写完用 `archi_drift` 与 `archi_module` 自查）。只为已确定的元素与关系落笔——设计未定的**拓扑**写入「风险」或待决问题，MUST NOT 静默留空。
+- 自查边界：本相位只处理**拓扑类**欠账（缺元素 / 缺边 / `kind` 错）；`entry` / `apis` 写错、接口定义缺失、文档缺失都属下游登记面，MUST NOT 在此处补写。
+- 理由文档的落点：本 change 涉及元素的模块文档由本相位写初稿——路径经 `archi_module` 取（勿手拼目录），且文档 MUST NOT 列接口（导出名归接口定义）。
 - 叙事内容用简体中文；代码标识符 / 文件路径 / CLI 命令 / 通用技术缩写 / spec 头 / scenario 标记 / 规范关键词保持英文。

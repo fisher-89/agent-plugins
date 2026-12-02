@@ -1,22 +1,36 @@
 //! 判定单点：`check(CheckInput) -> Result<Report, CheckError>`。
 //!
-//! 唯一入口（命令面 `archi_drift` 与门禁 runner `LocalArchiCheck` 都调本函数）：
-//! 模型读取（[`crate::dto::graph_view`]，图单点构建）→ 看护配置 → 扫描
-//! （[`crate::scan`]）→ ① / ② / ④ 对账 → 定级（**只看引入方**）→ 豁免裁决
-//! （声明 > 配置 > 内联）→ 名字级两桶（仅 `apis` 非空的关系：`used ∖ declared` 按
-//! 引入方档位定级、`declared ∖ used` 只作观察项，求差单点见 [`api_buckets`]）→
-//! `occurrences` 聚合 → `status` 推导 → 报告装配。
+//! 唯一入口（命令面 `archi_drift`、门禁 runner `LocalArchiCheck` 与 agent 工具都调本
+//! 函数）：模型读取（[`crate::dto::graph_view`]，图单点构建）→ 看护配置 → 扫描
+//! （[`crate::scan`]）→ **元素事实**（[`fact::ElementFacts`]）→ ① / ② / ④ 对账 → 豁免
+//! 裁决（声明 > 配置 > 内联）→ 名字级两桶（仅 `apis` 非空的关系）→ `occurrences` 聚合
+//! → 契约判据装配 → `status` 推导 → 报告装配。
+//!
+//! **档位是「判据类别 × 元素事实」的派生量**（唯一来源 `report::drift_severity`，与契约
+//! 判据面的 `report::severity` 共用同一张档位规则）：
+//!
+//! - P1（结构 / 自相矛盾）恒 `error`——结构诊断走 `model.structuralErrors`，不占 `errors[]`；
+//! - P2（有实现无声明）恒 `warn`：② `undeclaredDependency`、②ᵃ `undeclaredApi`、
+//!   `ambiguousOwner`；
+//! - P3（声明有、实现无）两档：① `unfulfilledDeclaration` / ①ᵃ `unusedDeclaration` ——
+//!   元素**有代码** ⇒ `errors[]`；无代码 ⇒ `warnings[]`「未激活」；
+//! - P4（声明有、资产无）恒 `warn`：④ `pathNotFound`；`noPath` 恒 `warn`（声明不完整）。
+//!
+//! **P3 的两条降级**（只降不升，`message` 逐条点名成因）：引用方命中 `scan.unresolved[]`
+//! ⇒「不可判」（取数面是 under-approx）；**引入方零跨元素 import 事实** ⇒「依赖事实取不
+//! 到」（由清单派生边的元素在这条判据上天然零事实——缺证据 MUST NOT 被读成缺实现）。
 //!
 //! ④ 段的 `noPath` 按 `kind` 分档：`package` / `module` 空 `path` 记一条警告，
 //! `domain` / `composite` 空 `path` 是其标准形态、零告警——但所有空 `path` 元素都
 //! 不进 path 存在性循环。
 //!
-//! 边界：纯读盘、**零写盘**、**零 spawn**（报告落盘在 `crates/infra/archi`，本
-//! crate 只出结构）。`status` 推导序见 [`derive_status`]——`api_findings` 经纳管子集
-//! （入口文档承诺已成立元素的判据）影响 `status` 与 `passed`：子集内任一 `error` 档
-//! 条目把 `status` 抬到 `errors`，`passed` 同步为 `false`。
+//! 边界：纯读盘、**零写盘**、**零 spawn**、**零 vcs**（报告落盘在 `crates/infra/archi`，
+//! 本 crate 只出结构）。`status` 推导序见 [`derive_status`]——报告恒全仓口径，
+//! `api_findings` **全量**参与 `status` 与 `passed`（任一 `error` 档条目把 `status` 抬到
+//! `errors`）。
 
 pub mod config;
+pub mod fact;
 pub mod report;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -28,24 +42,16 @@ use sha2::{Digest, Sha256};
 use crate::dto::{self, ElementKind, GateTier};
 use crate::scan::{self, DependencyEdge, ScanInput};
 use report::{
-    ArchiDriftModel, ArchiDriftObservation, ArchiDriftOccurrence, ArchiDriftSuppressedEntry,
-    ArchiExcludedFile, ArchiGateCount, ArchiScanReport, ArchiUnresolvedFile,
+    ApiFindingSeverity, ArchiDriftModel, ArchiDriftOccurrence, ArchiDriftSuppressedEntry,
+    ArchiExcludedFile, ArchiGateCount, ArchiScanReport, ArchiUnresolvedFile, REPORT_VERSION,
 };
 
 /// 报告结构短名（spec Module Contract 的 `Report`；线面名带 `Archi` 前缀是
 /// specta 注册表按裸名唯一的约束）。
 pub use report::ArchiDriftReport as Report;
 pub use report::{
-    ArchiCheckStatus, ArchiDriftEntry, ArchiDriftKind, ArchiDriftMode, ArchiDriftReport,
-    ArchiObservationKind, ArchiSuppressVia,
+    ArchiCheckStatus, ArchiDriftEntry, ArchiDriftKind, ArchiDriftReport, ArchiSuppressVia,
 };
-
-/// 报告结构版本号（字段演进须递增并走显式兼容说明）。
-///
-/// 兼容三点：`version = 1` 的报告没有 `api_findings` 字段；`version = 2` 有该字段但
-/// `status` 推导不读契约判据；`version = 3` 起**入口文档承诺已成立**元素的判据纳管进
-/// `status` **与** `passed`。消费方按 `version` 分支，MUST NOT 对旧报告补默认值。
-const REPORT_VERSION: u32 = 3;
 
 /// 判定域错误面（封闭三值）：取消与失败面必须**可辨**——runner 靠 `Stopped` 映射
 /// `fault = Some(RunFault::Stopped)`；配置非法 / 扫描硬失败透传文案（检查不执行、
@@ -71,25 +77,20 @@ impl CheckError {
     }
 }
 
-/// 判定入参（观察根 + 模式 + 变更集 + change 上下文 + 取消标志）。
+/// 判定入参（观察根 + change 上下文 + 取消标志）。
 ///
-/// `root` 单参贯穿：模型与源码同根读盘（MUST NOT 出现「模型读主仓、源码读
-/// worktree」的混根）；`changed` 由调用方经 `ArchiveVcsPort::change_edit_set`
-/// 取数后注入（本 crate 零 git）。
+/// `root` 单参贯穿：模型与源码同根读盘（MUST NOT 出现「模型读主仓、源码读 worktree」的
+/// 混根）。**没有模式与变更集**：判据面恒全仓一次幂等检查，位置无关。
 pub struct CheckInput<'a> {
     /// 观察根（workspace 级 = 主仓根 / change 级 = worktree）
     pub root: &'a Path,
-    /// 检查模式
-    pub mode: ArchiDriftMode,
-    /// 变更集（增量模式只扫其中的源文件；全量模式忽略）
-    pub changed: &'a [String],
-    /// change 磁盘名（全量模式 / 命令面无 change 上下文时为 `None`）
+    /// change 磁盘名（命令面无 change 上下文时为 `None`）
     pub change: Option<&'a str>,
     /// 取消标志（扫描循环内轮询）
     pub cancel: CancelFlag,
 }
 
-/// 判定唯一入口（两消费面同源）。
+/// 判定唯一入口（全部消费面同源）。
 pub fn check(input: CheckInput<'_>) -> Result<Report, CheckError> {
     let timestamp = now_timestamp();
     let model_hash = model_hash(input.root);
@@ -111,7 +112,7 @@ pub fn check(input: CheckInput<'_>) -> Result<Report, CheckError> {
         .collect();
     let config = config::load_config(input.root, &known).map_err(CheckError::Config)?;
 
-    // ④ 模型警告（`noPath` / `pathNotFound`）与 path 失效条目（按元素档位定级）；
+    // ④ 模型警告（`noPath` / `pathNotFound`）与 path 失效条目（P4，恒 warn）；
     //    `noPath` 按 `kind` 分档（`domain` / `composite` 豁免）
     let mut model_warnings: Vec<ArchiDriftEntry> = Vec::new();
     let mut path_entries: Vec<ArchiDriftEntry> = Vec::new();
@@ -157,17 +158,21 @@ pub fn check(input: CheckInput<'_>) -> Result<Report, CheckError> {
         }
     }
 
-    // ⑤ 扫描（事实面：枚举 / 排除 / 归属 / 抽取 / 聚合）
+    // ⑤ 扫描（事实面：枚举 / 排除 / 归属 / 抽取 / 聚合；恒全仓，白名单不进判定面）
     let outcome = scan::scan(ScanInput {
         root: input.root,
-        mode: input.mode,
-        changed: input.changed,
+        files: None,
         exclude: &config.exclude,
         elements: &graph.elements,
         cancel: input.cancel,
     })?;
 
-    // ⑥ 对账：声明 vs 依赖事实（按 `(from, to)` 分桶 → 按元素对聚合，不按行铺开）
+    // ⑤ᵃ 元素事实（**唯一构建点**）：`with_code` / `unresolved` 供 P3 两档与降级判定，
+    //     与契约判据面（`api::findings`）共用同一份
+    let facts = fact::ElementFacts::build(input.root, &graph.elements, &outcome.report.unresolved);
+
+    // ⑥ ② 对账：声明 vs 依赖事实（按 `(from, to)` 分桶 → 按元素对聚合，不按行铺开）。
+    //    P2「有实现无声明」恒 `warn`——不读元素档位、零短路
     let mut errors: Vec<ArchiDriftEntry> = Vec::new();
     let mut warnings: Vec<ArchiDriftEntry> = outcome.findings.clone();
     let mut suppressed: Vec<ArchiDriftSuppressedEntry> = Vec::new();
@@ -176,6 +181,7 @@ pub fn check(input: CheckInput<'_>) -> Result<Report, CheckError> {
         .iter()
         .map(|relation| (relation.from.clone(), relation.to.clone()))
         .collect();
+    // `gate` 只作条目的事实投影（零定级语义）
     let gates: BTreeMap<&str, GateTier> = graph
         .elements
         .iter()
@@ -193,25 +199,9 @@ pub fn check(input: CheckInput<'_>) -> Result<Report, CheckError> {
         if declared.contains(&(from.clone(), to.clone())) {
             continue;
         }
-        // `off` 引入方：本模块不参与判定 → 零违例、零留痕（其边仍被抽取，只用于
-        // 「声明是否兑现」的事实核对；定级只看引入方，见 D6）
-        if gates.get(from.as_str()) == Some(&GateTier::Off) {
-            continue;
-        }
         // 第 2 层：配置元素对豁免（留痕）
-        if let Some(rule) = config
-            .ignore
-            .iter()
-            .find(|rule| &rule.from == from && &rule.to == to)
-        {
-            suppressed.push(ArchiDriftSuppressedEntry {
-                from: from.clone(),
-                to: to.clone(),
-                via: ArchiSuppressVia::Config,
-                reason: rule.reason.clone(),
-                file: None,
-                line: None,
-            });
+        if let Some(rule) = ignore_rule(&config, from, to) {
+            suppressed.push(config_suppressed(from, to, rule));
             continue;
         }
         // 第 3 层：内联豁免（逐 occurrence 判定——全部命中才抑制；留痕带 file /
@@ -230,78 +220,78 @@ pub fn check(input: CheckInput<'_>) -> Result<Report, CheckError> {
             continue;
         }
         let occurrences = occurrences_of(edges);
+        let gate = gates.get(from.as_str()).copied();
         // 目标未建模：归因不明 → warning（MUST NOT 记 error）
         if !known.contains(to) {
             warnings.push(ArchiDriftEntry {
                 kind: ArchiDriftKind::UndeclaredDependency,
                 from: Some(from.clone()),
                 to: Some(to.clone()),
-                gate: None,
+                gate,
                 message: format!("未声明依赖（目标未建模，归因不明）：{from} → {to}"),
                 occurrences,
             });
             continue;
         }
-        let Some(gate) = gates.get(from.as_str()).copied() else {
-            continue;
-        };
-        let entry = ArchiDriftEntry {
+        warnings.push(ArchiDriftEntry {
             kind: ArchiDriftKind::UndeclaredDependency,
             from: Some(from.clone()),
             to: Some(to.clone()),
-            gate: Some(gate),
-            message: format!(
-                "未声明依赖：{from} → {to}（引入方 gate={}，{} 处命中）",
-                gate.as_str(),
-                edges.len()
-            ),
+            gate,
+            message: format!("未声明依赖：{from} → {to}（{} 处命中）", edges.len()),
             occurrences,
-        };
-        // 定级只看引入方：strict → errors / warn → warnings / off → 不出现
-        match gate {
-            GateTier::Strict => errors.push(entry),
-            GateTier::Warn => warnings.push(entry),
-            GateTier::Off => {}
-        }
+        });
     }
 
-    // path 失效按元素档位定级（strict → errors / warn 与 off → warnings）
-    for entry in path_entries {
-        match entry.gate {
-            Some(GateTier::Strict) => errors.push(entry),
-            _ => warnings.push(entry),
-        }
-    }
+    // ④ P4「声明有、资产无」恒 warn
+    warnings.extend(path_entries);
 
-    // ⑦ ① 声明未兑现：永远只作观察项（不进 `status`、不进 `passed`）。`message`
-    //    显式声明扫描面——全量模式覆盖观察根下全部源文件，增量模式只覆盖变更集，
-    //    后者 MUST NOT 被读成全仓结论。
-    let mut observations: Vec<ArchiDriftObservation> = Vec::new();
+    // ⑦ ① 声明未兑现（P3 家族的**唯一实现点**）：元素有代码 ⇒ `errors[]`；三条降级
+    //    （无代码 / 不可判 / 依赖事实取不到）⇒ `warnings[]`，`message` 逐条点名成因
     for (from, to) in &declared {
         if buckets.contains_key(&(from.clone(), to.clone())) {
             continue;
         }
-        let message = match input.mode {
-            ArchiDriftMode::Full => format!(
-                "全量模式已覆盖观察根下的全部源文件，仍未见 {from} → {to} 的 import\
-                 （观察项，不参与门禁判据）"
+        // 第 2 层豁免对声明侧同样成立：`ignore` 的语义是「该元素对不可判 / 不该判」——
+        // 否则「事实取不到的声明」只能靠改拓扑消掉（豁免留痕与 ② 同形）
+        if let Some(rule) = ignore_rule(&config, from, to) {
+            suppressed.push(config_suppressed(from, to, rule));
+            continue;
+        }
+        let (tier, cause) = declaration_tier(
+            ArchiDriftKind::UnfulfilledDeclaration,
+            from,
+            &facts,
+            &outcome.edges,
+        );
+        let message = match &cause {
+            Some(cause) => format!(
+                "声明未兑现（提示档）：{from} → {to}——{cause}；本判据只看得见扫描事实，\
+                 缺证据 MUST NOT 被读成缺实现"
             ),
-            ArchiDriftMode::Incremental => format!(
-                "增量模式只覆盖变更集内的源文件，本次扫描面内未见 {from} → {to} 的 import\
-                 （观察项，不参与门禁判据）"
+            None => format!(
+                "声明未兑现：{from} → {to}——模型声明了该依赖，全仓扫描未见对应 import\
+                 （该元素有代码，声明了必须兑现）"
             ),
         };
-        observations.push(ArchiDriftObservation {
-            kind: ArchiObservationKind::UnfulfilledDeclaration,
-            from: from.clone(),
-            to: to.clone(),
-            message,
-        });
+        push_by_tier(
+            &mut errors,
+            &mut warnings,
+            tier,
+            ArchiDriftEntry {
+                kind: ArchiDriftKind::UnfulfilledDeclaration,
+                from: Some(from.clone()),
+                to: Some(to.clone()),
+                gate: gates.get(from.as_str()).copied(),
+                message,
+                occurrences: Vec::new(),
+            },
+        );
     }
 
     // ⑦ᵃ 名字级两桶（前置：关系在模型内且写了 `apis`）：`used ∖ declared` 有证据
-    //     （import 是硬事实）⇒ 按引入方档位落 errors / warnings；`declared ∖ used`
-    //     无证据（≠ 反证）⇒ 观察项，永不进 `status` / `passed`。`apis` 为空即跳过
+    //     （import 是硬事实）⇒ P2 恒 `warn`；`declared ∖ used` 无证据（≠ 反证）⇒
+    //     P3 同族（元素有代码 ⇒ `errors`，三条降级 ⇒ `warnings`）。`apis` 为空即跳过
     //     （缺省语义是「不声明 API 粒度」，不是「零依赖」）。
     for relation in &graph.relations {
         if relation.apis.is_empty() {
@@ -311,59 +301,67 @@ pub fn check(input: CheckInput<'_>) -> Result<Report, CheckError> {
         let edges: &[&DependencyEdge] = buckets.get(&key).map_or(&[], Vec::as_slice);
         let (used_not_declared, declared_not_used) =
             api_buckets(&relation.apis, &edge_names(edges));
-        let Some(gate) = gates.get(relation.from.as_str()).copied() else {
-            continue;
-        };
+        let gate = gates.get(relation.from.as_str()).copied();
         if !used_not_declared.is_empty() {
-            let entry = ArchiDriftEntry {
+            warnings.push(ArchiDriftEntry {
                 kind: ArchiDriftKind::UndeclaredApi,
                 from: Some(relation.from.clone()),
                 to: Some(relation.to.clone()),
-                gate: Some(gate),
+                gate,
                 message: format!(
-                    "用了没声明：{} → {} 的 import 用了 apis 之外的名字（{}）；引入方 \
-                     gate={}，{} 处命中",
+                    "用了没声明：{} → {} 的 import 用了 apis 之外的名字（{}）；{} 处命中",
                     relation.from,
                     relation.to,
                     used_not_declared.join(" / "),
-                    gate.as_str(),
                     edges.len()
                 ),
                 occurrences: occurrences_of(edges),
-            };
-            match gate {
-                GateTier::Strict => errors.push(entry),
-                GateTier::Warn => warnings.push(entry),
-                GateTier::Off => {}
-            }
+            });
         }
         if !declared_not_used.is_empty() {
-            // 「同一个值 MUST NOT 承载两种缺口」的显式豁免点：`used` 是 under-approx，
-            // 两种成因（真没用 / 写错或看不见）不可机械分辨，故只作观察项且文案并列。
-            observations.push(ArchiDriftObservation {
-                kind: ArchiObservationKind::UnusedDeclaration,
-                from: relation.from.clone(),
-                to: relation.to.clone(),
-                message: format!(
-                    "声明没用：{} → {} 的 apis 中 {} 未出现在扫描事实里——可能已不再依赖，\
-                     也可能名字写错或该依赖以方法调用 / 内联限定路径 / glob 形态存在而扫描\
-                     看不见（观察项，不参与门禁判据；本对无 import 时另有 \
-                     unfulfilledDeclaration 一条）",
-                    relation.from,
-                    relation.to,
-                    declared_not_used.join(" / ")
+            if let Some(rule) = ignore_rule(&config, &relation.from, &relation.to) {
+                suppressed.push(config_suppressed(&relation.from, &relation.to, rule));
+                continue;
+            }
+            let (tier, cause) = declaration_tier(
+                ArchiDriftKind::UnusedDeclaration,
+                &relation.from,
+                &facts,
+                &outcome.edges,
+            );
+            let names = declared_not_used.join(" / ");
+            let message = match &cause {
+                Some(cause) => format!(
+                    "声明没用（提示档）：{} → {} 的 apis 中 {names} 未出现在扫描事实里——{cause}",
+                    relation.from, relation.to
                 ),
-            });
+                None => format!(
+                    "声明没用：{} → {} 的 apis 中 {names} 未出现在扫描事实里——可能已不再依赖，\
+                     也可能名字写错或该依赖以方法调用 / 内联限定路径 / glob 形态存在而扫描看不见\
+                     （本对无 import 时另有 unfulfilledDeclaration 一条）",
+                    relation.from, relation.to
+                ),
+            };
+            push_by_tier(
+                &mut errors,
+                &mut warnings,
+                tier,
+                ArchiDriftEntry {
+                    kind: ArchiDriftKind::UnusedDeclaration,
+                    from: Some(relation.from.clone()),
+                    to: Some(relation.to.clone()),
+                    gate,
+                    message,
+                    occurrences: Vec::new(),
+                },
+            );
         }
     }
 
     // ⑧ 契约判据（与模型面并列；装配单点在 `crate::api::findings`，drift 侧零第二份
-    //    装配）。`status` 只吃**纳管子集**（入口文档承诺已成立元素的判据，筛选单点在
-    //    `crate::api::gating_findings`）；`passed` 经 `Report::passed` 读同一子集的
-    //    `error` 档（唯一判据 `report::has_error_tier`）。
-    let api_findings = crate::api::findings(input.root, &graph.elements)
+    //    装配）。档位在构造期由 `report::severity` 定，`status` / `passed` 读全量
+    let api_findings = crate::api::findings(input.root, &graph.elements, &facts)
         .map_err(|error| CheckError::Config(error.message()))?;
-    let gating = crate::api::gating_findings(input.root, &graph.elements, &api_findings);
 
     let structural_errors = graph.diagnostics.clone();
     let status = derive_status(
@@ -371,53 +369,124 @@ pub fn check(input: CheckInput<'_>) -> Result<Report, CheckError> {
         outcome.report.scanned_files,
         &errors,
         &warnings,
-        &gating,
+        &api_findings,
     );
     Ok(Report {
         version: REPORT_VERSION,
         timestamp,
-        mode: input.mode,
         root: input.root.to_string_lossy().into_owned(),
         change: input.change.map(str::to_owned),
-        base: (input.mode == ArchiDriftMode::Incremental).then(|| "HEAD".to_owned()),
         model_hash,
         model: model_section(&graph, model_warnings, structural_errors),
         scan: outcome.report,
         errors,
         warnings,
         suppressed,
-        observations,
         api_findings,
         status,
     })
 }
 
+/// ①/①ᵃ 的档位与三条降级（**P3 家族的唯一定级点**，`api/check.rs` MUST NOT 复制）：
+/// 返回 `(档位, 降级成因)`——成因 `Some` 时档位恒 `warn`，且文案据此点名。
+fn declaration_tier(
+    kind: ArchiDriftKind,
+    from: &str,
+    facts: &fact::ElementFacts,
+    edges: &[DependencyEdge],
+) -> (ApiFindingSeverity, Option<String>) {
+    let has_code = facts.has_code(from);
+    let tier = report::drift_severity(kind, has_code);
+    if !has_code {
+        return (
+            ApiFindingSeverity::Warn,
+            Some("未激活（该元素 path 下无源文件，契约先行 / 预留模块不背这个债）".to_owned()),
+        );
+    }
+    if facts.unresolved(from) {
+        return (
+            ApiFindingSeverity::Warn,
+            Some(format!(
+                "不可判（引用方文件命中 unresolved：{}）",
+                facts.unresolved_notes(from).join("；")
+            )),
+        );
+    }
+    if !fact::has_import_facts(edges, from) {
+        return (
+            ApiFindingSeverity::Warn,
+            Some(format!(
+                "依赖事实取不到（元素 {from} 在本次扫描里零跨元素 import 事实）"
+            )),
+        );
+    }
+    (tier, None)
+}
+
+/// 配置元素对豁免的唯一查表点（② / ① / ①ᵃ 三处共用）：`ignore` 的语义是「该元素对不可
+/// 判 / 不该判」，对「有实现无声明」与「声明未兑现」两个方向一视同仁。
+fn ignore_rule<'a>(
+    config: &'a config::CheckConfig,
+    from: &str,
+    to: &str,
+) -> Option<&'a config::IgnoreRule> {
+    config
+        .ignore
+        .iter()
+        .find(|rule| rule.from == from && rule.to == to)
+}
+
+/// 配置豁免的留痕条目（三处共用同一形状：`via = config`、无 file / line）。
+fn config_suppressed(from: &str, to: &str, rule: &config::IgnoreRule) -> ArchiDriftSuppressedEntry {
+    ArchiDriftSuppressedEntry {
+        from: from.to_owned(),
+        to: to.to_owned(),
+        via: ArchiSuppressVia::Config,
+        reason: rule.reason.clone(),
+        file: None,
+        line: None,
+    }
+}
+
+/// 按档位落桶（固定桶的两族由调用点直落，P3 家族经本函数）。
+fn push_by_tier(
+    errors: &mut Vec<ArchiDriftEntry>,
+    warnings: &mut Vec<ArchiDriftEntry>,
+    tier: ApiFindingSeverity,
+    entry: ArchiDriftEntry,
+) {
+    match tier {
+        ApiFindingSeverity::Error => errors.push(entry),
+        ApiFindingSeverity::Warn => warnings.push(entry),
+    }
+}
+
 /// `status` 推导（封闭五值，序固定）：
 ///
-/// `skipped`（无模型，调用方早退）→ `errors`（模型结构错 / `errors[]` 非空 /
-/// 纳管子集含任一 `error` 档判据）→ `noChanges`（可判文件为 0）→ `warnings`
-/// （`warnings[]` 非空 **或** 纳管子集非空且无 `error` 档）→ `clean`。
+/// `skipped`（无模型，调用方早退）→ `errors`（模型结构错 / `errors[]` 非空 / 全量判据
+/// 含任一 `error` 档）→ `noChanges`（可判文件为 0）→ `warnings`（`warnings[]` 非空
+/// **或** 判据非空且无 `error` 档）→ `clean`。
 ///
 /// **错误面先于 `noChanges`**：结构错、`errors[]` 与 `error` 档判据都必须在「无文件
 /// 可判」之前判定——否则会得到「步 failed 且 detail 写没检查」的自相矛盾。按本序
 /// `status == errors ⟺ passed == false` 恒成立。
 ///
-/// **纳管两档**：`warn` 档只把 `clean` 抬到 `warnings`；`error` 档把 `clean` /
-/// `warnings` / `noChanges` 一律抬到 `errors`（门禁阻断）。
+/// **不再有纳管子集**：P4 的资产缺口（`docMissing` / `schemaMissing` 等 `warn` 档）只把
+/// `clean` 抬到 `warnings`，MUST NOT 把 `passed` 打假。
 fn derive_status(
     structural_errors: &[dto::ArchiDiagnostic],
     scanned_files: u32,
     errors: &[ArchiDriftEntry],
     warnings: &[ArchiDriftEntry],
-    gating: &[report::ArchiApiFinding],
+    api_findings: &[report::ArchiApiFinding],
 ) -> ArchiCheckStatus {
-    if !structural_errors.is_empty() || !errors.is_empty() || report::has_error_tier(gating) {
+    if !structural_errors.is_empty() || !errors.is_empty() || report::has_error_tier(api_findings) {
         return ArchiCheckStatus::Errors;
     }
     if scanned_files == 0 {
         return ArchiCheckStatus::NoChanges;
     }
-    if !warnings.is_empty() || !gating.is_empty() {
+    if !warnings.is_empty() || !api_findings.is_empty() {
         return ArchiCheckStatus::Warnings;
     }
     ArchiCheckStatus::Clean
@@ -446,15 +515,13 @@ fn model_section(
     }
 }
 
-/// 无模型早退报告（`skipped`）：扫描计数全零、零条目、零豁免、零观察项。
+/// 无模型早退报告（`skipped`）：扫描计数全零、零条目、零豁免。
 fn skipped_report(input: &CheckInput<'_>, timestamp: String, model_hash: String) -> Report {
     Report {
         version: REPORT_VERSION,
         timestamp,
-        mode: input.mode,
         root: input.root.to_string_lossy().into_owned(),
         change: input.change.map(str::to_owned),
-        base: (input.mode == ArchiDriftMode::Incremental).then(|| "HEAD".to_owned()),
         model_hash,
         model: ArchiDriftModel {
             elements: 0,
@@ -464,8 +531,6 @@ fn skipped_report(input: &CheckInput<'_>, timestamp: String, model_hash: String)
             warnings: Vec::new(),
         },
         scan: ArchiScanReport {
-            mode: input.mode,
-            changed_files: 0,
             scanned_files: 0,
             excluded: Vec::<ArchiExcludedFile>::new(),
             unmatched_files: Vec::new(),
@@ -475,7 +540,6 @@ fn skipped_report(input: &CheckInput<'_>, timestamp: String, model_hash: String)
         errors: Vec::new(),
         warnings: Vec::new(),
         suppressed: Vec::new(),
-        observations: Vec::new(),
         api_findings: Vec::new(),
         status: ArchiCheckStatus::Skipped,
     }
@@ -489,7 +553,8 @@ fn skipped_report(input: &CheckInput<'_>, timestamp: String, model_hash: String)
 /// 大小写折叠、MUST NOT 驼峰归一——否则判定侧常驻第二处映射规则。
 ///
 /// 两侧不对称的原因在取数精度：`used` 是 under-approx（方法调用、内联限定路径、
-/// 观察根无 workspace 清单时的 Rust 事实都看不见），故 `declared ∖ used` 只作观察项。
+/// 观察根无 workspace 清单时的 Rust 事实都看不见），故 `declared ∖ used` 无证据（≠ 反证），
+/// 按 P3 同族分档：元素有代码 ⇒ `errors`，三条降级 ⇒ `warnings`。
 pub fn api_buckets(declared: &[String], used: &[String]) -> (Vec<String>, Vec<String>) {
     let declared: BTreeSet<&str> = declared.iter().map(String::as_str).collect();
     let used: BTreeSet<&str> = used.iter().map(String::as_str).collect();
@@ -694,6 +759,8 @@ fn collect_by_extension(dir: &Path, keep: &dyn Fn(&str) -> bool, files: &mut Vec
 
 #[cfg(test)]
 mod config_test;
+#[cfg(test)]
+mod fact_test;
 #[cfg(test)]
 mod mod_test;
 #[cfg(test)]

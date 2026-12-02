@@ -376,15 +376,13 @@ pub struct ArchiApiMeta {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ArchiApiCheck {
-    /// 接口面是否启用（`api::enabled` 单点判定）
-    pub enabled: bool,
     /// 生成载元（`api::meta()` 投影）
     pub meta: ArchiApiMeta,
     /// 内容不符（文件在盘但字节与渲染结果不同）
     pub mismatched: Vec<String>,
     /// 应删未删（盘上存在、命名符合生成物判据、不在应生成集）
     pub orphaned: Vec<String>,
-    /// 应生成未生成（`enabled = false` 时通常只 `INDEX.toml` 一条）
+    /// 应生成未生成（冷启动态通常只 `INDEX.toml` 一条）
     pub missing: Vec<String>,
 }
 

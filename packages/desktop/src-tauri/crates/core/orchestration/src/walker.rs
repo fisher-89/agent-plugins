@@ -16,7 +16,7 @@ use crate::decision::{ensure_backtrack_allowed, CandidateReport, DecisionAction,
 use crate::finish::FinishPayload;
 use crate::notify::RunNotifier;
 use crate::port::{
-    ArchiCheckMode, ArchiCheckOutcome, ArchiveVcsPort, ArtifactGenerateOutcome, MutationSkipReason,
+    ArchiCheckOutcome, ArchiveVcsPort, ArtifactGenerateOutcome, MutationSkipReason,
     MutationTestConclusion, MutationTestOutcome, OutputRefSink, RebaseOutcome, RunFault,
     RunHistoryPort, StaticCheckOutcome, TestExecutionConclusion, TestExecutionOutcome, ToolCommand,
     ToolStepOutput, ToolStepPort, WorkerAgentPort, WorkerRole, WorkerTurnOutcome,
@@ -1517,9 +1517,9 @@ async fn step_archi_check(
 }
 
 /// initialize 相位 archi-check 单发执行体（`on_fail=Terminal` 分派臂）：与
-/// [`step_static_check_terminal`] 逐段同型——单节点 running → 全量判定（携
-/// `ArchiCheckMode::Full`，零 vcs 触碰）→ pass / fail 收口。pass：`passed` + 诊断
-/// 摘要后 Proceed（runner 侧文本携 `mode=full` / 状态词 / 扫描文件数；`skipped` /
+/// [`step_static_check_terminal`] 逐段同型——单节点 running → 全仓判定（零 vcs 触碰）
+/// → pass / fail 收口。pass：`passed` + 诊断
+/// 摘要后 Proceed（runner 侧文本携状态词 / 扫描文件数；`skipped` /
 /// `noChanges` 两态逐字原样透出，MUST NOT 写成「检查通过」）；fail：failed 节点 +
 /// `Terminal::failed`（archi 基线红文案携 `reports/archi` 目录——`{dir}` 占位
 /// 由 `outcome.report_dir` 供给）。
@@ -1558,7 +1558,6 @@ async fn step_archi_check_terminal(
         &ctx.request.root,
         ToolCommand::ArchiCheck {
             change_id: ctx.request.change_id.clone(),
-            mode: ArchiCheckMode::Full,
         },
         "archi-check",
         None,
@@ -1601,11 +1600,12 @@ async fn step_archi_check_terminal(
     ))
 }
 
-/// archi-check 反馈边执行体（implement 相位 `on_fail=FeedbackLoop{3}`）：与
-/// `step_static_check` 逐段同型——fault 先行 / `passed` 收口 / `failed` 进定向
-/// 反馈边（诊断注入**同一 executor 会话**，修复节点为 `instance_no` 递增的独立新
-/// 节点）/ 超限代写 fail 落账并升格相位 fail。增量口径（`Incremental`）是本相位
-/// 唯一口径：变更集经 `steps.rs` 的 vcs 缝取数注入。
+/// archi-check 反馈边执行体（dev-design / code-analyze / implement 三处挂载，
+/// `on_fail=FeedbackLoop{ARCHI_FEEDBACK_LIMIT}`）：与 `step_static_check` 逐段同型
+/// ——fault 先行 / `passed` 收口 / `failed` 进定向反馈边（诊断注入**同一 executor
+/// 会话**，修复节点为 `instance_no` 递增的独立新节点）/ 超限代写 fail 落账并升格相位
+/// fail。**口径唯一**：判定恒全仓、零 vcs 取数；反馈文本是 `outcome.diagnostics` 逐字
+/// 透传（本层零文案、零类别判断）。
 ///
 /// **零进程零自动修复**：本 runner 不 spawn、不写源码 / 模型；改代码是 executor
 /// 的活，改模型要回 dev-design。报告路径随步 detail 呈现，**MUST NOT** 走节点
@@ -1641,7 +1641,6 @@ async fn step_archi_check_feedback(
             &ctx.request.root,
             ToolCommand::ArchiCheck {
                 change_id: ctx.request.change_id.clone(),
-                mode: ArchiCheckMode::Incremental,
             },
             "archi-check",
             None,

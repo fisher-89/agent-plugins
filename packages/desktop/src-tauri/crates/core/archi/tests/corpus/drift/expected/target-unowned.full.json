@@ -1,10 +1,8 @@
 {
-  "version": 3,
+  "version": 4,
   "timestamp": "<timestamp>",
-  "mode": "full",
   "root": "<root>",
   "change": "target-unowned",
-  "base": null,
   "modelHash": "sha256:8b14bb16e199d1f3700fc7e30bf06b83fab558e3abb329c308303e304558ebeb",
   "model": {
     "elements": 2,
@@ -27,8 +25,6 @@
     ]
   },
   "scan": {
-    "mode": "full",
-    "changedFiles": 0,
     "scannedFiles": 2,
     "excluded": [],
     "unmatchedFiles": [
@@ -47,7 +43,23 @@
   "errors": [],
   "warnings": [],
   "suppressed": [],
-  "observations": [],
-  "apiFindings": [],
-  "status": "clean"
+  "apiFindings": [
+    {
+      "kind": "docMissing",
+      "category": "doc",
+      "element": "App.Billing",
+      "target": null,
+      "message": "元素 App.Billing 的派生文档不在盘：.dev-team/architecture/models/App/Billing.md——文档写理由（为什么这样切 / 有什么坑 / 什么不归它管），接口写同目录的 `.schema.json`",
+      "occurrences": []
+    },
+    {
+      "kind": "schemaMissing",
+      "category": "schema",
+      "element": "App.Billing",
+      "target": null,
+      "message": "元素 App.Billing 声明 `api = declared` 但接口定义不在盘：.dev-team/architecture/models/App/Billing.schema.json——接口写跨过这条边时\n的接触面（导出名 / 签名 / 类型）；本模块确实没有接口面就改成 `api = none`，\n有面但暂时没有导出就写空 schema（`$defs {}` + `properties {}`）",
+      "occurrences": []
+    }
+  ],
+  "status": "warnings"
 }

@@ -262,7 +262,12 @@ function FindingsAxis({
   );
 }
 
-/** 面板状态词（五态里「呈文字」的四个；`check` 失败不渲状态词，成因只由错误块承载）。 */
+/**
+ * 面板状态词（五态里「呈文字」的四个；`check` 失败不渲状态词，成因只由错误块承载）。
+ *
+ * 冷启动态（应生成集只含 `INDEX.toml`）不再有专门的「未启用」文案：它由判据轴的读数
+ * （`schemaMissing` / `docMissing`）表达，本函数零二次判据、零额外 invoke。
+ */
 function statusText(
   root: string | null,
   error: string | null,
@@ -273,7 +278,6 @@ function statusText(
   if (root === null) return '无工作区根';
   if (error !== null) return null;
   if (loading || check === null) return '解析中…';
-  if (!check.enabled) return '接口面未启用（应生成集此时只含 `INDEX.toml`）';
   const artifacts = check.mismatched.length + check.orphaned.length + check.missing.length;
   if (artifacts === 0 && findings.length === 0) return '生成物最新，判据 0 条';
   return null;

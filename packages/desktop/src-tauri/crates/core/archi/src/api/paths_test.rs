@@ -3556,3 +3556,148 @@ fn is_fqn边界与schema_fqn分工() {
         "契约面 op `is_fqn` 定义恰一处（本变更零 delta）"
     );
 }
+
+// ---------------------------------------------------------------------------
+// 与元素事实的分界（`entry` 可解析 ⇎ `path` 下有源文件）
+// ---------------------------------------------------------------------------
+
+/// 边界（AC-15 相邻面）：入口解析与元素事实**互不蕴含**，两函数组合各断言一形态——
+/// ① `Resolved` + `element_has_code == false`：入口存在性判据只看 `is_file`，而元素事实
+/// 走 `walk_source_files`（构建产物目录被遍历剪枝，两判据不同源）；
+/// ② `Absent` + `has_code == true`：目录型根未声明 `entry`、约定候选全不落盘，但目录里
+/// 有源文件。本用例只锚分界，不在本文件重算元素事实。
+#[test]
+fn 入口解析与元素事实互不蕴含() {
+    let declared = TempDir::new("entry-vs-fact");
+    declared.touch("dist/mod/index.ts");
+    let trusted = ArchiElement {
+        entry: Some("dist/mod/index.ts".to_owned()),
+        ..element("App.Dist", &["dist/mod/"])
+    };
+    let state = entry_state(declared.root(), std::slice::from_ref(&trusted), &trusted);
+    assert!(
+        matches!(state, EntryState::Resolved { .. }),
+        "声明的入口在盘且落在 path 内 ⇒ Resolved：{state:?}"
+    );
+    assert!(
+        !crate::drift::fact::element_has_code(declared.root(), &trusted),
+        "遍历面剪掉构建产物目录 ⇒ 元素事实为「无代码」（两判据不同源）"
+    );
+
+    let plain = TempDir::new("fact-vs-entry");
+    plain.touch("src/mod/x.ts");
+    let bare = element("App.Mod", &["src/mod/"]);
+    assert_eq!(
+        entry_state(plain.root(), std::slice::from_ref(&bare), &bare),
+        EntryState::Absent,
+        "目录型根未声明 entry 且约定候选全不落盘 ⇒ Absent"
+    );
+    assert!(
+        crate::drift::fact::element_has_code(plain.root(), &bare),
+        "目录下有源文件 ⇒ 元素事实为「有代码」（互不蕴含的另一半）"
+    );
+}
+
+/// 异常：非法入口四形态**不升级为失败**——入口解析是检查面的事实来源，四条判据一律返
+/// `EntryState`（零 `Err`、零 panic）；`path` 空与 `path` 指向不存在目录两形态同判。
+///
+/// 判序固定（基准 → 落位 → 存在 → 唯一）：`path` 空时基准与落位两条照判，不存在目录时
+/// 存在判据单独命中，唯一判据只在盘上落位后才参与。
+#[test]
+fn 非法入口四形态不升级为失败() {
+    let temp = TempDir::new("entry-never-errs");
+    temp.touch("src/a/x.rs");
+
+    // ① Malformed：基准判据先于落位与存在（`path` 空也照判）
+    let mut malformed = element("App.A", &[]);
+    malformed.entry = Some("/abs/x.rs".to_owned());
+    assert_eq!(
+        entry_state(temp.root(), std::slice::from_ref(&malformed), &malformed),
+        EntryState::Invalid(EntryProblem::Malformed {
+            entry: "/abs/x.rs".to_owned(),
+        }),
+        "`path` 空 + 绝对路径 ⇒ Malformed（基准判据不依赖 path）"
+    );
+
+    // ② OutsidePath：`path` 空 ⇒ 任何 repo 相对声明都落在 path 之外
+    let mut outside = element("App.A", &[]);
+    outside.entry = Some("src/a/x.rs".to_owned());
+    assert_eq!(
+        entry_state(temp.root(), std::slice::from_ref(&outside), &outside),
+        EntryState::Invalid(EntryProblem::OutsidePath {
+            entry: "src/a/x.rs".to_owned(),
+        }),
+        "`path` 空 ⇒ OutsidePath（落位判据先于读盘）"
+    );
+
+    // ③ NotOnDisk：`path` 指向不存在目录（落位成立、存在判据不成立）
+    let mut not_on_disk = element("App.A", &["src/absent-dir/"]);
+    not_on_disk.entry = Some("src/absent-dir/x.rs".to_owned());
+    assert_eq!(
+        entry_state(
+            temp.root(),
+            std::slice::from_ref(&not_on_disk),
+            &not_on_disk
+        ),
+        EntryState::Invalid(EntryProblem::NotOnDisk {
+            entry: "src/absent-dir/x.rs".to_owned(),
+        }),
+        "目录不存在 ⇒ NotOnDisk（不因目录缺席改判 Malformed / OutsidePath）"
+    );
+
+    // ④ Duplicated：需在盘（存在判据先于唯一判据），两侧各点名对方
+    let mut first = element("App.A", &["src/a/"]);
+    first.entry = Some("src/a/x.rs".to_owned());
+    let mut second = element("App.B", &["src/a/x.rs"]);
+    second.entry = Some("src/a/x.rs".to_owned());
+    let both = vec![first.clone(), second.clone()];
+    for (element, other) in [(&first, "App.B"), (&second, "App.A")] {
+        match entry_state(temp.root(), &both, element) {
+            EntryState::Invalid(EntryProblem::Duplicated { entry, other_fqn }) => {
+                assert_eq!(entry, "src/a/x.rs", "载荷为归一后声明值");
+                assert_eq!(other_fqn, other, "点名冲突方 FQN");
+            }
+            other_state => panic!("两元素同一入口应判 Duplicated，实际：{other_state:?}"),
+        }
+    }
+
+    // 四形态一律是**返回值**而非 `Err`（函数签名无 `Result`）：检查面三形态各判
+    // `Invalid`，生成面只在存在判据处分叉——基准与落位两条判据两面共用。
+    for (element, expected) in [
+        (
+            &malformed,
+            EntryProblem::Malformed {
+                entry: "/abs/x.rs".to_owned(),
+            },
+        ),
+        (
+            &outside,
+            EntryProblem::OutsidePath {
+                entry: "src/a/x.rs".to_owned(),
+            },
+        ),
+    ] {
+        assert_eq!(
+            entry_state(temp.root(), std::slice::from_ref(element), element),
+            EntryState::Invalid(expected.clone()),
+            "检查面：基准 / 落位判据零 Err"
+        );
+        assert_eq!(
+            generation_entry(temp.root(), std::slice::from_ref(element), element),
+            EntryState::Invalid(expected),
+            "生成面：两判据同样拦下（共用 `resolve`，零第二份派生）"
+        );
+    }
+    assert_eq!(
+        generation_entry(
+            temp.root(),
+            std::slice::from_ref(&not_on_disk),
+            &not_on_disk
+        ),
+        EntryState::Resolved {
+            form: EntryForm::SubdirModule,
+            entry: "src/absent-dir/x.rs".to_owned(),
+        },
+        "生成面声明即信任（存在判据不参与）——两面差别仅此一条"
+    );
+}

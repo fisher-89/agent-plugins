@@ -1,7 +1,10 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { describe, expect, it } from 'vite-plus/test';
 
 import type {
-  ArchiDriftObservation,
+  ArchiDriftEntry,
   ArchiDriftReport,
   ArchiDriftSuppressedEntry,
   ArchiGraph,
@@ -9,7 +12,7 @@ import type {
 import { driftMarks } from './drift-marks';
 
 /**
- * `driftMarks` 单测（AC-19 / D20 / D21）：只读 `observations` / `suppressed` 两段——
+ * `driftMarks` 单测：只读 `errors[] ∪ warnings[]` 的声明侧条目与 `suppressed[]` 两段——
  * `unfulfilledDeclaration` → 边 `unfulfilled`、`suppressed` → 边 `exempt`（reason）、
  * 其余保持 `none`；只产边标记（节点标记不呈现，元素 `mark` 原样透传）；畸形报告不抛错。
  *
@@ -63,13 +66,15 @@ function graph(): ArchiGraph {
   };
 }
 
-/** 单条观察项。 */
-function observation(from: string, to: string): ArchiDriftObservation {
+/** 单条声明侧条目（`warnings[]` 形态；观察桶退役后它与 `errors[]` 同形）。 */
+function observation(from: string, to: string): ArchiDriftEntry {
   return {
     kind: 'unfulfilledDeclaration',
     from,
     to,
+    gate: null,
     message: `本次扫描面内未见 ${from} → ${to} 的 import`,
+    occurrences: [],
   };
 }
 
@@ -87,17 +92,13 @@ function suppressed(from: string, to: string, reason: string): ArchiDriftSuppres
 
 /** 报告（只填两段；其余字段取稳定默认值）。 */
 function report(
-  overrides: Partial<
-    Pick<ArchiDriftReport, 'observations' | 'suppressed' | 'errors' | 'status'>
-  > = {},
+  overrides: Partial<Pick<ArchiDriftReport, 'warnings' | 'suppressed' | 'errors' | 'status'>> = {},
 ): ArchiDriftReport {
   return {
-    version: 1,
+    version: 4,
     timestamp: '2026-10-20T08:31:12Z',
-    mode: 'full',
     root: '/ws',
     change: null,
-    base: null,
     modelHash: 'sha256:00ff',
     model: {
       elements: 2,
@@ -107,8 +108,6 @@ function report(
       warnings: [],
     },
     scan: {
-      mode: 'full',
-      changedFiles: 0,
       scannedFiles: 2,
       excluded: [],
       unmatchedFiles: [],
@@ -118,7 +117,6 @@ function report(
     errors: [],
     warnings: [],
     suppressed: [],
-    observations: [],
     apiFindings: [],
     status: 'clean',
     ...overrides,
@@ -172,11 +170,86 @@ describe('driftMarks 空报告面', () => {
 describe('driftMarks 未兑现声明', () => {
   it('应只把未兑现声明的边标为 unfulfilled（节点标记不派生）', () => {
     const result = driftMarks(
-      report({ observations: [observation('App.Auth', 'App.Billing')] }),
+      report({ warnings: [observation('App.Auth', 'App.Billing')] }),
       graph(),
     );
     expect(edgeMark(result, 'App.Auth', 'App.Billing')?.mark).toBe('unfulfilled');
     expect(result.elements.every((element) => element.mark === 'none')).toBe(true);
+  });
+
+  it('应在 errors[] 命中未兑现声明时标 unfulfilled 且 reason 为 null（节点标记不派生）', () => {
+    const result = driftMarks(
+      report({ status: 'errors', errors: [observation('App.Auth', 'App.Billing')] }),
+      graph(),
+    );
+    const edge = edgeMark(result, 'App.Auth', 'App.Billing');
+    expect(edge?.mark).toBe('unfulfilled');
+    expect(edge?.reason).toBeNull();
+    expect(result.elements.every((element) => element.mark === 'none')).toBe(true);
+  });
+
+  it('应在仅 warnings[] 命中（errors 空）时仍标灰虚线——取数层不区分三条降级档', () => {
+    const payload = report({
+      status: 'warnings',
+      errors: [],
+      warnings: [observation('App.Auth', 'App.Billing')],
+    });
+    expect(payload.errors).toHaveLength(0);
+    expect(payload.warnings).toHaveLength(1);
+
+    const result = driftMarks(payload, graph());
+    expect(edgeMark(result, 'App.Auth', 'App.Billing')?.mark).toBe('unfulfilled');
+    expect(result.elements.every((element) => element.mark === 'none')).toBe(true);
+  });
+
+  it('应在两段各命中一条时标两条边，同一元素对两段都命中只标一条边', () => {
+    const input = graph();
+    input.elements.push({
+      fqn: 'App.Search',
+      kind: 'domain',
+      gate: 'off',
+      api: 'declared',
+      path: ['./src/search/'],
+      summary: null,
+      metadata: {},
+      modelFile: '.dev-team/architecture/graph/model/03-auth.toml',
+      modelLine: 15,
+      entry: null,
+      doc: null,
+      mark: 'none',
+    });
+    input.relations.push({
+      from: 'App.Auth',
+      to: 'App.Search',
+      description: null,
+      mark: 'none',
+      reason: null,
+      apis: [],
+    });
+
+    // 两段各命中一条不同元素对
+    const split = driftMarks(
+      report({
+        errors: [observation('App.Auth', 'App.Billing')],
+        warnings: [observation('App.Auth', 'App.Search')],
+      }),
+      input,
+    );
+    expect(edgeMark(split, 'App.Auth', 'App.Billing')?.mark).toBe('unfulfilled');
+    expect(edgeMark(split, 'App.Auth', 'App.Search')?.mark).toBe('unfulfilled');
+    expect(split.relations.filter((relation) => relation.mark === 'unfulfilled')).toHaveLength(2);
+
+    // 同一元素对两段都命中 ⇒ 集合去重，仍只一条边
+    const both = driftMarks(
+      report({
+        errors: [observation('App.Auth', 'App.Billing')],
+        warnings: [observation('App.Auth', 'App.Billing')],
+      }),
+      input,
+    );
+    expect(both.relations.filter((relation) => relation.mark === 'unfulfilled')).toHaveLength(1);
+    expect(edgeMark(both, 'App.Auth', 'App.Billing')?.mark).toBe('unfulfilled');
+    expect(edgeMark(both, 'App.Auth', 'App.Billing')?.reason).toBeNull();
   });
 
   it('应在同一 from 对 3 个 to 时标 3 条边且元素标记不变', () => {
@@ -231,7 +304,7 @@ describe('driftMarks 未兑现声明', () => {
     );
     const result = driftMarks(
       report({
-        observations: [
+        warnings: [
           observation('App.Auth', 'App.Billing'),
           observation('App.Auth', 'App.Search'),
           observation('App.Auth', 'App.Docs'),
@@ -273,7 +346,7 @@ describe('driftMarks 豁免留痕', () => {
   it('应在同一元素对同时命中两段时取 unfulfilled', () => {
     const result = driftMarks(
       report({
-        observations: [observation('App.Auth', 'App.Billing')],
+        warnings: [observation('App.Auth', 'App.Billing')],
         suppressed: [suppressed('App.Auth', 'App.Billing', '迁移期')],
       }),
       graph(),
@@ -289,7 +362,7 @@ describe('driftMarks 未命中与既有标记', () => {
     const input = graph();
     const result = driftMarks(
       report({
-        observations: [observation('App.Ghost', 'App.Nowhere')],
+        warnings: [observation('App.Ghost', 'App.Nowhere')],
         suppressed: [suppressed('App.Nobody', 'App.Nothing', 'x')],
       }),
       input,
@@ -303,14 +376,14 @@ describe('driftMarks 未命中与既有标记', () => {
   it('应保持既有 crossKind 标记不被覆写', () => {
     const input = graph();
     input.relations[0] = { ...input.relations[0]!, mark: 'crossKind' };
-    const result = driftMarks(report({ observations: [] }), input);
+    const result = driftMarks(report({ warnings: [] }), input);
     expect(result.relations[0]?.mark).toBe('crossKind');
   });
 
   it('应在空图 + 非空报告时返回空图', () => {
     const empty: ArchiGraph = { elements: [], relations: [], diagnostics: [] };
     const result = driftMarks(
-      report({ observations: [observation('App.Auth', 'App.Billing')] }),
+      report({ warnings: [observation('App.Auth', 'App.Billing')] }),
       empty,
     );
     expect(result.elements).toEqual([]);
@@ -318,16 +391,28 @@ describe('driftMarks 未命中与既有标记', () => {
   });
 });
 
+describe('driftMarks 取数面源码自证', () => {
+  /** 源文件全文（vitest 以包根为 cwd，`src/**` 为稳定相对面）。 */
+  function sourceOf(relative: string): string {
+    return readFileSync(resolve(process.cwd(), relative), 'utf8');
+  }
+
+  it('应零引用 observations（取数面只读 errors ∪ warnings ∪ suppressed 三段）', () => {
+    const source = sourceOf('src/views/architecture/lib/drift-marks.ts');
+    expect(source.includes('observations'), 'drift-marks.ts 零 observations').toBe(false);
+    expect(source).toContain('report.errors');
+    expect(source).toContain('report.warnings');
+    expect(source).toContain('report.suppressed');
+  });
+});
+
 describe('driftMarks 纯函数性', () => {
   it('应不改写入参且两次调用结果深相等', () => {
     const input = graph();
     const snapshot = structuredClone(input);
-    const first = driftMarks(
-      report({ observations: [observation('App.Auth', 'App.Billing')] }),
-      input,
-    );
+    const first = driftMarks(report({ warnings: [observation('App.Auth', 'App.Billing')] }), input);
     const second = driftMarks(
-      report({ observations: [observation('App.Auth', 'App.Billing')] }),
+      report({ warnings: [observation('App.Auth', 'App.Billing')] }),
       input,
     );
     expect(input).toEqual(snapshot);
@@ -361,14 +446,17 @@ describe('driftMarks 纯函数性', () => {
         apis: [],
       });
     }
-    const observations: ArchiDriftObservation[] = [];
+    const observations: ArchiDriftEntry[] = [];
     const suppressedEntries: ArchiDriftSuppressedEntry[] = [];
     for (let index = 0; index < 1000; index += 1) {
       observations.push(observation(`App.E${index}`, `App.E${(index + 1) % 1000}`));
       suppressedEntries.push(suppressed(`App.E${index}`, `App.E${(index + 2) % 1000}`, 'r'));
     }
-    const result = driftMarks(report({ observations, suppressed: suppressedEntries }), big);
-    // 每个 (from, to) 都命中观察项 ⇒ 全部 unfulfilled（观察项优先）
+    const result = driftMarks(
+      report({ warnings: observations, suppressed: suppressedEntries }),
+      big,
+    );
+    // 每个 (from, to) 都命中声明侧条目 ⇒ 全部 unfulfilled（声明侧优先）
     expect(result.relations.every((relation) => relation.mark === 'unfulfilled')).toBe(true);
     expect(result.elements.every((element) => element.mark === 'none')).toBe(true);
   });
@@ -378,7 +466,7 @@ describe('driftMarks 畸形报告降级', () => {
   it('应忽略越集 kind 与空串 FQN 等畸形条目而不抛错', () => {
     const malformed = {
       ...report(),
-      observations: [
+      warnings: [
         { kind: 'unusedDeclaration', from: 'App.Auth', to: 'App.Billing', message: 'x' },
         { kind: 'someFutureKind', from: 'App.Auth', to: 'App.Billing', message: 'x' },
         { kind: 'unfulfilledDeclaration', from: '', to: '', message: 'x' },
@@ -390,10 +478,10 @@ describe('driftMarks 畸形报告降级', () => {
     expect(result.elements.every((element) => element.mark === 'none')).toBe(true);
   });
 
-  it('应在 observations 为空数组而 suppressed 为畸形值时降级为零标记', () => {
+  it('应在声明侧为空而 suppressed 为畸形值时降级为零标记', () => {
     const malformed = {
       ...report(),
-      observations: [],
+      warnings: [],
       suppressed: 'not-an-array',
     } as unknown as ArchiDriftReport;
     expect(() => driftMarks(malformed, graph())).not.toThrow();

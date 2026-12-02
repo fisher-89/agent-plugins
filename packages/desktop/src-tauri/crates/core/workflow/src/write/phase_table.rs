@@ -144,8 +144,10 @@ static PROPOSAL_STEPS: &[StepDefinition] = &[
 ];
 
 /// code-analyze 相位步序列（test-only 的分析设计相位：Executor → ApiGenerate →
-/// Evaluator；本相位是 test-only 的契约作者——逆向测绘既有实现并维护接口协议，
-/// 生成步在 evaluator 之前机械刷新生成物，失败反馈边与 dev-design 同源同预算）。
+/// ArchiCheck → Evaluator；本相位是 test-only 的契约作者——逆向测绘既有实现并维护
+/// 接口协议与登记字段，生成步在 evaluator 之前机械刷新生成物，archi-check 在同一写权
+/// 窗口内把「声明 vs 实现」的违例摆出来（硬闸必须在写权还开着时跑），两步的失败反馈边
+/// 与 dev-design 同源同预算）。
 static CODE_ANALYZE_STEPS: &[StepDefinition] = &[
     StepDefinition {
         node: StepNode::Executor,
@@ -156,6 +158,14 @@ static CODE_ANALYZE_STEPS: &[StepDefinition] = &[
     // 的东西 ⇒ 定向反馈边，上限与 dev-design / implement 的 archi-check 同源同预算
     StepDefinition {
         node: StepNode::ApiGenerate,
+        on_fail: Some(OnFail::FeedbackLoop {
+            limit: ARCHI_FEEDBACK_LIMIT,
+        }),
+    },
+    // 架构检查（确定性步）：与 implement 同一判定、同一档位派生、同一反馈次数——位置
+    // 不同只因为写权窗口不同（本相位还能改登记字段与契约资产）
+    StepDefinition {
+        node: StepNode::ArchiCheck,
         on_fail: Some(OnFail::FeedbackLoop {
             limit: ARCHI_FEEDBACK_LIMIT,
         }),
@@ -176,6 +186,14 @@ static DEV_DESIGN_STEPS: &[StepDefinition] = &[
     // 正是本相位该修的东西 ⇒ 定向反馈边，上限与 implement 的 archi-check 同源同预算
     StepDefinition {
         node: StepNode::ApiGenerate,
+        on_fail: Some(OnFail::FeedbackLoop {
+            limit: ARCHI_FEEDBACK_LIMIT,
+        }),
+    },
+    // 架构检查（确定性步）：判据面位置无关，挂在写权窗口内是频率问题——本相位能补
+    // 登记字段与契约资产，故违例在这里可兑现（implement 的同一检查是第二道）
+    StepDefinition {
+        node: StepNode::ArchiCheck,
         on_fail: Some(OnFail::FeedbackLoop {
             limit: ARCHI_FEEDBACK_LIMIT,
         }),

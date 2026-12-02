@@ -17,9 +17,7 @@ use crate::api::mod_test::{mirrored_schema_text, op_schema};
 use crate::dto;
 use crate::scan::{self, ScanInput};
 
-use super::report::{
-    ArchiApiFindingKind, ArchiCheckStatus, ArchiDriftKind, ArchiObservationKind, ArchiSuppressVia,
-};
+use super::report::{ArchiApiFindingKind, ArchiCheckStatus, ArchiDriftKind, ArchiSuppressVia};
 use super::{api_buckets, check, edge_names, occurrences_of, CheckError, CheckInput, Report};
 use crate::scan::DependencyEdge;
 
@@ -61,6 +59,24 @@ impl TempDir {
     /// 落模型（`.dev-team/architecture/graph/model/01-test.toml`）。
     fn write_model(&self, content: &str) {
         self.write(".dev-team/architecture/graph/model/01-test.toml", content);
+    }
+
+    /// 落模型并把每个元素置为**留空接口面**（`api = "none"`）+ 落派生 md。
+    ///
+    /// 契约判据面因此零条目，`status` 只由漂移侧读数决定——本文件的被测面是漂移侧，
+    /// 契约资产债的语料在 `api/*_test.rs`（声明 `api = declared` 而无资产的元素现在恒产
+    /// `docMissing` / `schemaMissing` 两条 P4 提示，会把只关心漂移的夹具染成 `warnings`）。
+    fn write_model_quiet(&self, content: &str) {
+        self.write_model(&quiet_api(content));
+        for fqn in element_fqns(content) {
+            let path = crate::api::paths::contract_path(self.root(), &fqn).expect("合法 FQN");
+            let relative = path
+                .strip_prefix(self.root())
+                .expect("repo 相对路径")
+                .to_string_lossy()
+                .replace('\\', "/");
+            self.write(&relative, "# 模块文档（占位）\n");
+        }
     }
 
     /// 落接口定义（`<archi_models_dir>/<分层目录…>/<叶段>.schema.json`）。
@@ -122,19 +138,15 @@ impl Drop for TempDir {
 fn run_full(root: &Path) -> Result<Report, CheckError> {
     check(CheckInput {
         root,
-        mode: super::ArchiDriftMode::Full,
-        changed: &[],
         change: None,
         cancel: CancelFlag::never(),
     })
 }
 
 /// 增量判定。
-fn run_incremental(root: &Path, changed: &[String]) -> Result<Report, CheckError> {
+fn run_incremental(root: &Path, _changed: &[String]) -> Result<Report, CheckError> {
     check(CheckInput {
         root,
-        mode: super::ArchiDriftMode::Incremental,
-        changed,
         change: Some("archi-check-and-gate"),
         cancel: CancelFlag::never(),
     })
@@ -143,6 +155,47 @@ fn run_incremental(root: &Path, changed: &[String]) -> Result<Report, CheckError
 /// 字符串切片 → 向量。
 fn strings(items: &[&str]) -> Vec<String> {
     items.iter().map(|item| (*item).to_owned()).collect()
+}
+
+/// 模型文本里的元素 FQN（`[element."FQN"]` 头逐行抽取）。
+fn element_fqns(model: &str) -> Vec<String> {
+    model
+        .lines()
+        .filter_map(|line| {
+            line.trim()
+                .strip_prefix("[element.\"")
+                .and_then(|rest| rest.strip_suffix("\"]"))
+                .map(str::to_owned)
+        })
+        .collect()
+}
+
+/// 把每个元素块的 `api` 键改写成 `api = "none"`（缺省时补一行）。
+///
+/// 只服务 [`TempDir::write_model_quiet`]：让契约判据面静音，与漂移侧断言无关。
+fn quiet_api(model: &str) -> String {
+    let mut out: String = String::new();
+    let mut in_element = false;
+    for line in model.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with("[element.\"") {
+            in_element = true;
+            out.push_str(line);
+            out.push('\n');
+            out.push_str("api = \"none\"");
+            out.push('\n');
+            continue;
+        }
+        if trimmed.starts_with('[') || trimmed.is_empty() {
+            in_element = false;
+        }
+        if in_element && trimmed.starts_with("api =") {
+            continue;
+        }
+        out.push_str(line);
+        out.push('\n');
+    }
+    out
 }
 
 /// 两元素模型（`strict` 引入方 + `warn` 被引入方），两目录均落盘。
@@ -220,7 +273,7 @@ fn 空模型与单元素模型clean() {
     assert!(report.model.structural_errors.is_empty(), "零结构错");
 
     let single = TempDir::new("single-element");
-    single.write_model("[element.\"Auth\"]\nkind = \"module\"\npath = [\"./src/auth/\"]\n");
+    single.write_model_quiet("[element.\"Auth\"]\nkind = \"module\"\npath = [\"./src/auth/\"]\n");
     single.write("src/auth/token.ts", "export const token = 1;\n");
     let report = run_full(single.root()).expect("单元素合法");
     assert_eq!(report.status, ArchiCheckStatus::Clean, "零违例 ⇒ clean");
@@ -259,29 +312,61 @@ fn warn档产出warnings() {
     );
 }
 
-/// 正向（AC-4）：`strict` 档 → `errors` + 一条条目（字段面逐值）。
+/// 正向（AC-1 / AC-4）：`undeclaredDependency` 恒落 `warnings[]`——引入方 `gate` 三档
+/// 读数逐字相同（`gate` 只是条目的**事实投影**，零定级语义），且文件一律进
+/// `matched[]`、不进 `unmatchedFiles[]`（归属不读档位）。
 #[test]
-fn strict档产出errors() {
-    let temp = TempDir::new("strict");
-    strict_over_auth(&temp);
-    temp.write("src/auth/token.ts", "export const token = 1;\n");
-    temp.write(
-        "src/billing/x.ts",
-        "import { token } from '../auth/token';\n",
-    );
-    let report = run_full(temp.root()).expect("判定应成功");
-    assert_eq!(
-        report.status,
-        ArchiCheckStatus::Errors,
-        "strict 档 ⇒ errors"
-    );
-    assert_eq!(report.errors.len(), 1, "一条违例");
-    let entry = &report.errors[0];
-    assert_eq!(entry.kind, ArchiDriftKind::UndeclaredDependency, "kind");
-    assert_eq!(entry.from.as_deref(), Some("Billing"), "from 为引入方");
-    assert_eq!(entry.to.as_deref(), Some("Auth"), "to 为目标");
-    assert_eq!(entry.gate, Some(dto::GateTier::Strict), "gate 为引入方档位");
-    assert_eq!(entry.occurrences.len(), 1, "一处命中");
+fn 未声明依赖三档同落warnings() {
+    for (gate, tier) in [
+        ("strict", dto::GateTier::Strict),
+        ("warn", dto::GateTier::Warn),
+        ("off", dto::GateTier::Off),
+    ] {
+        let temp = TempDir::new("undeclared-three-gates");
+        temp.write_model(&format!(
+            "[element.\"Auth\"]\nkind = \"module\"\ngate = \"off\"\npath = [\"./src/auth/\"]\n\n[element.\"Billing\"]\nkind = \"module\"\ngate = \"{gate}\"\npath = [\"./src/billing/\"]\n"
+        ));
+        temp.write("src/auth/token.ts", "export const token = 1;\n");
+        temp.write(
+            "src/billing/x.ts",
+            "import { token } from '../auth/token';\n",
+        );
+        let report = run_full(temp.root()).expect("判定应成功");
+        assert_eq!(
+            report.status,
+            ArchiCheckStatus::Warnings,
+            "gate={gate} ⇒ warnings（P2 恒 warn）"
+        );
+        assert!(report.errors.is_empty(), "gate={gate} 零 errors");
+        assert_eq!(report.warnings.len(), 1, "gate={gate} 恰一条提示");
+        let entry = &report.warnings[0];
+        assert_eq!(entry.kind, ArchiDriftKind::UndeclaredDependency, "kind");
+        assert_eq!(entry.from.as_deref(), Some("Billing"), "from 为引入方");
+        assert_eq!(entry.to.as_deref(), Some("Auth"), "to 为目标");
+        assert_eq!(entry.gate, Some(tier), "gate 恒为引入方档位（事实投影）");
+        assert_eq!(entry.occurrences.len(), 1, "一处命中");
+        assert!(
+            !entry.message.contains("gate="),
+            "文案零 `gate=` 定级措辞：{}",
+            entry.message
+        );
+        assert!(
+            report
+                .scan
+                .matched
+                .iter()
+                .any(|matched| matched.element == "Billing"),
+            "gate={gate} 的文件进 matched[]"
+        );
+        assert!(
+            !report
+                .scan
+                .unmatched_files
+                .contains(&"src/billing/x.ts".to_owned()),
+            "gate={gate} 的文件不进 unmatchedFiles[]"
+        );
+        assert!(report.passed(), "warnings 不阻断门禁");
+    }
 }
 
 /// 正向（AC-8）：五值全覆盖且互斥——五种构造分别命中 `skipped` / `noChanges` /
@@ -295,16 +380,12 @@ fn 状态五值全覆盖() {
     reached.push(run_full(skipped.root()).expect("skipped 构造").status);
 
     let no_changes = TempDir::new("v-no-changes");
-    no_changes.write_model("[element.\"App\"]\nkind = \"package\"\npath = [\"./src/\"]\n");
-    no_changes.write("src/a.ts", "export const a = 1;\n");
-    reached.push(
-        run_incremental(no_changes.root(), &[])
-            .expect("noChanges 构造")
-            .status,
-    );
+    no_changes.write_model_quiet("[element.\"App\"]\nkind = \"package\"\npath = [\"./src/\"]\n");
+    no_changes.write("src/a.test.ts", "// 测试文件（默认排除）\n");
+    reached.push(run_full(no_changes.root()).expect("noChanges 构造").status);
 
     let clean = TempDir::new("v-clean");
-    clean.write_model("[element.\"App\"]\nkind = \"package\"\npath = [\"./src/\"]\n");
+    clean.write_model_quiet("[element.\"App\"]\nkind = \"package\"\npath = [\"./src/\"]\n");
     clean.write("src/a.ts", "export const a = 1;\n");
     reached.push(run_full(clean.root()).expect("clean 构造").status);
 
@@ -320,12 +401,13 @@ fn 状态五值全覆盖() {
     reached.push(run_full(warnings.root()).expect("warnings 构造").status);
 
     let errors = TempDir::new("v-errors");
-    strict_over_auth(&errors);
-    errors.write("src/auth/token.ts", "export const token = 1;\n");
-    errors.write(
-        "src/billing/x.ts",
-        "import { token } from '../auth/token';\n",
+    errors.write_model(
+        "[element.\"Auth\"]\nkind = \"module\"\npath = [\"./src/auth/\"]\n\n[element.\"Billing\"]\nkind = \"module\"\npath = [\"./src/billing/\"]\n\n[element.\"Util\"]\nkind = \"module\"\npath = [\"./src/util/\"]\n\n[[relation]]\nfrom = \"Billing\"\nto = \"Auth\"\n",
     );
+    errors.write("src/auth/token.ts", "export const token = 1;\n");
+    errors.write("src/util/h.ts", "export const helper = 1;\n");
+    // Billing 有代码、有一条到 Util 的跨元素 import 事实，但零到 Auth 的 import
+    errors.write("src/billing/x.ts", "import { helper } from '../util/h';\n");
     reached.push(run_full(errors.root()).expect("errors 构造").status);
 
     assert_eq!(reached.len(), 5, "五种构造各一：{reached:?}");
@@ -361,50 +443,63 @@ fn 结构错先于noChanges() {
     assert_eq!(report.scan.scanned_files, 0, "确实无可判文件");
 }
 
-/// 边界（D10）：同一次检查同时命中 strict 与 warn 违例 → `errors`，两数组各非空。
+/// 边界（D10 / AC-7）：同一次检查同时命中 ① 的 `error` 档与 ② 的 `warn` 档 ⇒
+/// `status = errors`（推导序 `errors` 先于 `warnings`），两数组各非空、`passed = false`。
 #[test]
 fn errors先于warnings() {
     let temp = TempDir::new("errors-first");
     temp.write_model(
-        "[element.\"Auth\"]\nkind = \"module\"\ngate = \"off\"\npath = [\"./src/auth/\"]\n\n[element.\"Billing\"]\nkind = \"module\"\ngate = \"strict\"\npath = [\"./src/billing/\"]\n\n[element.\"Search\"]\nkind = \"module\"\ngate = \"warn\"\npath = [\"./src/search/\"]\n",
+        "[element.\"Auth\"]\nkind = \"module\"\npath = [\"./src/auth/\"]\n\n[element.\"Billing\"]\nkind = \"module\"\npath = [\"./src/billing/\"]\n\n[element.\"Util\"]\nkind = \"module\"\npath = [\"./src/util/\"]\n\n[[relation]]\nfrom = \"Billing\"\nto = \"Auth\"\n",
     );
     temp.write("src/auth/token.ts", "export const token = 1;\n");
-    temp.write(
-        "src/billing/x.ts",
-        "import { token } from '../auth/token';\n",
-    );
-    temp.write(
-        "src/search/y.ts",
-        "import { token } from '../auth/token';\n",
-    );
+    temp.write("src/util/h.ts", "export const helper = 1;\n");
+    // Billing：有代码 + 有一条到 Util 的跨元素 import 事实，但零到 Auth 的 import
+    temp.write("src/billing/x.ts", "import { helper } from '../util/h';\n");
     let report = run_full(temp.root()).expect("判定应成功");
     assert_eq!(report.status, ArchiCheckStatus::Errors, "errors 优先");
-    assert_eq!(report.errors.len(), 1, "一条 strict 违例");
-    assert_eq!(report.warnings.len(), 1, "一条 warn 提示");
+    assert_eq!(report.errors.len(), 1, "一条 ① 的 error 档（声明未兑现）");
+    assert_eq!(
+        report.errors[0].kind,
+        ArchiDriftKind::UnfulfilledDeclaration,
+        "error 档来自 ① 家族"
+    );
+    assert_eq!(report.warnings.len(), 1, "一条 ② 的 warn 档（未声明依赖）");
+    assert_eq!(
+        report.warnings[0].kind,
+        ArchiDriftKind::UndeclaredDependency,
+        "warn 档来自 ② 家族"
+    );
+    assert!(!report.passed(), "status = errors ⇒ passed = false");
 }
 
-/// 边界（AC-7）：增量零变更集 → `noChanges` + `scanned_files == 0`；全量零可判文件
-/// → 同样 `noChanges`。
+/// 边界（AC-7）：`noChanges` 的唯一判据是「零可判文件」——全部源文件被排除 ⇒
+/// `noChanges` + `scanned_files == 0`，带 `change` 上下文与不带 `change` 两形态同判
+/// （`change` 不进判定面）。
 #[test]
 #[allow(non_snake_case)]
 fn noChanges判据() {
-    let temp = TempDir::new("no-changes");
-    temp.write_model("[element.\"App\"]\nkind = \"package\"\npath = [\"./src/\"]\n");
-    temp.write("src/a.ts", "export const a = 1;\n");
+    for with_change in [false, true] {
+        let temp = TempDir::new("no-changes");
+        temp.write_model("[element.\"App\"]\nkind = \"package\"\npath = [\"./src/\"]\n");
+        temp.write("src/a.test.ts", "// 测试\n");
 
-    let incremental = run_incremental(temp.root(), &[]).expect("判定应成功");
-    assert_eq!(
-        incremental.status,
-        ArchiCheckStatus::NoChanges,
-        "零变更集 ⇒ noChanges"
-    );
-    assert_eq!(incremental.scan.scanned_files, 0, "零可判文件");
-
-    let all_excluded = TempDir::new("no-changes-full");
-    all_excluded.write_model("[element.\"App\"]\nkind = \"package\"\npath = [\"./src/\"]\n");
-    all_excluded.write("src/a.test.ts", "// 测试\n");
-    let full = run_full(all_excluded.root()).expect("判定应成功");
-    assert_eq!(full.status, ArchiCheckStatus::NoChanges, "全量零可判同判");
+        let report = if with_change {
+            run_incremental(temp.root(), &[]).expect("判定应成功")
+        } else {
+            run_full(temp.root()).expect("判定应成功")
+        };
+        assert_eq!(
+            report.status,
+            ArchiCheckStatus::NoChanges,
+            "零可判文件 ⇒ noChanges（with_change = {with_change}）"
+        );
+        assert_eq!(report.scan.scanned_files, 0, "零可判文件");
+        assert_eq!(
+            report.change,
+            with_change.then(|| "archi-check-and-gate".to_owned()),
+            "`change` 只作报告字段（不参与 status 推导）"
+        );
+    }
 }
 
 /// 边界（D11）：结构错不进 `errors[]`——`model.structural_errors` 非空、
@@ -433,55 +528,89 @@ fn 结构错不进errors数组() {
 }
 
 // ---------------------------------------------------------------------------
-// 正向：定级只看引入方
+// 正向：`gate` 零定级语义（档位只作事实投影）
 // ---------------------------------------------------------------------------
 
-/// 正向（AC-4）：同一 `A 引入 B` 在引入方 strict / warn / off 三档下分别出 error /
-/// warning / 零记录。
+/// `(kind, from, to, message)` 投影——剥离 `gate` 这个**事实投影**字段后的可比形态
+/// （档位对比用例的唯一差异就落在这里）。
+fn tierless(
+    entries: &[super::ArchiDriftEntry],
+) -> Vec<(ArchiDriftKind, Option<String>, Option<String>, String)> {
+    entries
+        .iter()
+        .map(|entry| {
+            (
+                entry.kind,
+                entry.from.clone(),
+                entry.to.clone(),
+                entry.message.clone(),
+            )
+        })
+        .collect()
+}
+
+/// 组合（AC-1 的反证形态）：同一模型只把 `Auth` 的 `gate` 从 `off` 改 `strict` ——
+/// `errors` / `warnings`（剥离 `gate` 投影）/ `apiFindings` / `status` / `passed` 逐字相
+/// 同，唯一差异是 `model.byGate` 与条目的 `gate` 投影。
 #[test]
-fn 定级只看引入方三档() {
-    for (gate, expect_errors, expect_warnings) in
-        [("strict", 1usize, 0usize), ("warn", 0, 1), ("off", 0, 0)]
-    {
-        let temp = TempDir::new("grading-from");
+fn gate零定级语义() {
+    let read = |gate: &str| {
+        let temp = TempDir::new("gate-agnostic");
         temp.write_model(&format!(
-            "[element.\"Auth\"]\nkind = \"module\"\ngate = \"off\"\npath = [\"./src/auth/\"]\n\n[element.\"Billing\"]\nkind = \"module\"\ngate = \"{gate}\"\npath = [\"./src/billing/\"]\n"
+            "[element.\"Auth\"]\nkind = \"module\"\npath = [\"./src/auth/\"]\n\n[element.\"Billing\"]\nkind = \"module\"\ngate = \"{gate}\"\npath = [\"./src/billing/\"]\n"
         ));
         temp.write("src/auth/token.ts", "export const token = 1;\n");
         temp.write(
             "src/billing/x.ts",
             "import { token } from '../auth/token';\n",
         );
-        let report = run_full(temp.root()).expect("判定应成功");
-        assert_eq!(
-            report.errors.len(),
-            expect_errors,
-            "引入方 gate={gate} 的 errors 数"
-        );
-        assert_eq!(
-            report.warnings.len(),
-            expect_warnings,
-            "引入方 gate={gate} 的 warnings 数"
-        );
-        if gate == "off" {
-            assert!(
-                report
-                    .scan
-                    .unmatched_files
-                    .contains(&"src/billing/x.ts".to_owned()),
-                "off 档文件计入 unmatched_files"
-            );
-        }
-    }
+        run_full(temp.root()).expect("判定应成功")
+    };
+    let off = read("off");
+    let strict = read("strict");
+
+    assert_eq!(off.errors, strict.errors, "errors 逐字相同");
+    assert_eq!(
+        tierless(&off.warnings),
+        tierless(&strict.warnings),
+        "warnings 除 `gate` 投影外逐字相同"
+    );
+    assert_eq!(
+        off.api_findings, strict.api_findings,
+        "apiFindings 逐字相同"
+    );
+    assert_eq!(off.status, strict.status, "status 逐字相同");
+    assert_eq!(off.passed(), strict.passed(), "passed 逐字相同");
+    assert_eq!(off.scan, strict.scan, "scan 面逐字相同（归属不读档位）");
+
+    // 唯一差异：`byGate` 的事实投影（`Auth` 未写 `gate` ⇒ 缺省 off）
+    assert_eq!(
+        off.model.by_gate.off, 2,
+        "off 模型：Billing + 缺省档的 Auth"
+    );
+    assert_eq!(off.model.by_gate.strict, 0, "off 模型：零 strict 档");
+    assert_eq!(strict.model.by_gate.strict, 1, "strict 模型：Billing 一例");
+    assert_eq!(strict.model.by_gate.off, 1, "strict 模型：Auth 仍缺省 off");
+    assert_eq!(
+        off.warnings[0].gate,
+        Some(dto::GateTier::Off),
+        "条目 `gate` 投影取引入方档位（定级不读它）"
+    );
+    assert_eq!(
+        strict.warnings[0].gate,
+        Some(dto::GateTier::Strict),
+        "条目 `gate` 投影取引入方档位（定级不读它）"
+    );
 }
 
-/// 正确性（AC-4）：目标元素档位三档替换 → 结论不变（只看引入方）。
+/// 正确性（AC-1）：目标元素档位三档替换 → 结论不变（`to` 的档位既不进定级、也不进
+/// 条目投影——`gate` 恒取引入方）。
 #[test]
 fn 目标档位不影响结论() {
     for gate in ["strict", "warn", "off"] {
         let temp = TempDir::new("grading-to");
         temp.write_model(&format!(
-            "[element.\"Auth\"]\nkind = \"module\"\ngate = \"{gate}\"\npath = [\"./src/auth/\"]\n\n[element.\"Billing\"]\nkind = \"module\"\ngate = \"strict\"\npath = [\"./src/billing/\"]\n"
+            "[element.\"Auth\"]\nkind = \"module\"\ngate = \"{gate}\"\npath = [\"./src/auth/\"]\n\n[element.\"Billing\"]\nkind = \"module\"\ngate = \"warn\"\npath = [\"./src/billing/\"]\n"
         ));
         temp.write("src/auth/token.ts", "export const token = 1;\n");
         temp.write(
@@ -490,25 +619,26 @@ fn 目标档位不影响结论() {
         );
         let report = run_full(temp.root()).expect("判定应成功");
         assert_eq!(
-            report.errors.len(),
+            report.warnings.len(),
             1,
-            "目标档 gate={gate} 时结论不变（仍 1 条 errors）"
+            "目标档 gate={gate} 时结论不变（仍 1 条 warnings）"
         );
+        assert!(report.errors.is_empty(), "目标档不参与定级");
         assert_eq!(
-            report.errors[0].gate,
-            Some(dto::GateTier::Strict),
+            report.warnings[0].gate,
+            Some(dto::GateTier::Warn),
             "gate 字段恒为引入方档位"
         );
     }
 }
 
-/// 边界（D6）：`strict` 元素引入 `off` 元素 → 仍产 `errors[]`（`to` 为该 off 元素
-/// FQN，`gate` 为引入方档）。
+/// 边界（D6）：`off` 元素被引入 → 仍可作 `to`（`to` 为该 off 元素 FQN、`gate` 为引入方
+/// 档）；`off` 不遮蔽被引入方的事实面。
 #[test]
 fn 目标off仍可作to() {
     let temp = TempDir::new("off-target");
     temp.write_model(
-        "[element.\"Auth\"]\nkind = \"module\"\ngate = \"off\"\npath = [\"./src/auth/\"]\n\n[element.\"Billing\"]\nkind = \"module\"\ngate = \"strict\"\npath = [\"./src/billing/\"]\n",
+        "[element.\"Auth\"]\nkind = \"module\"\ngate = \"off\"\npath = [\"./src/auth/\"]\n\n[element.\"Billing\"]\nkind = \"module\"\ngate = \"warn\"\npath = [\"./src/billing/\"]\n",
     );
     temp.write("src/auth/token.ts", "export const token = 1;\n");
     temp.write(
@@ -516,11 +646,19 @@ fn 目标off仍可作to() {
         "import { token } from '../auth/token';\n",
     );
     let report = run_full(temp.root()).expect("判定应成功");
-    assert_eq!(report.errors.len(), 1, "off 目标仍可作 to");
+    assert_eq!(report.warnings.len(), 1, "off 目标仍可作 to");
     assert_eq!(
-        report.errors[0].to.as_deref(),
+        report.warnings[0].to.as_deref(),
         Some("Auth"),
         "to 为 off 元素 FQN"
+    );
+    assert!(
+        report
+            .scan
+            .matched
+            .iter()
+            .any(|matched| matched.element == "Auth"),
+        "off 元素覆盖的文件同样进 matched[]"
     );
 }
 
@@ -531,7 +669,7 @@ fn 目标off仍可作to() {
 #[test]
 fn 目标不可归属时丢边并留痕() {
     let temp = TempDir::new("unknown-target");
-    temp.write_model(
+    temp.write_model_quiet(
         "[element.\"Billing\"]\nkind = \"module\"\ngate = \"strict\"\npath = [\"./src/billing/\"]\n",
     );
     temp.write("src/vendor/token.ts", "export const token = 1;\n");
@@ -551,7 +689,7 @@ fn 目标不可归属时丢边并留痕() {
         "零 suppressed（丢边不产豁免留痕）"
     );
     assert!(
-        report.observations.is_empty(),
+        declarations(&report).is_empty(),
         "零 observations（未建模目标不产观察项）"
     );
     assert_eq!(
@@ -594,8 +732,8 @@ fn to元素名不在模型内的防御臂源码自证() {
         "防御臂条目 kind 为 undeclaredDependency：{body}"
     );
     assert!(
-        body.contains("gate: None"),
-        "防御臂条目 gate 为 None（未建模目标无档位可归）：{body}"
+        body.contains("gate,"),
+        "防御臂条目 gate 取引入方档位（事实投影，不再是 `None`）：{body}"
     );
     assert!(
         body.contains("warnings.push"),
@@ -611,8 +749,9 @@ fn to元素名不在模型内的防御臂源码自证() {
 // 边界：type-only 同权与 occurrences 聚合
 // ---------------------------------------------------------------------------
 
-/// 边界（AC-4）：`import type` 同权 —— 单条 type import → 一条 error 且
-/// `occurrences[0].type_only == true`；普通 + type 同元素对 → 两条 occurrence。
+/// 边界（AC-4）：`import type` 同权 —— 单条 type import → 一条 `undeclaredDependency`
+/// （P2 恒 warn）且 `occurrences[0].type_only == true`；普通 + type 同元素对 → 两条
+/// occurrence。
 #[test]
 fn type_only同权() {
     let only_type = TempDir::new("only-type");
@@ -623,9 +762,9 @@ fn type_only同权() {
         "import type { Token } from '../auth/token';\n",
     );
     let report = run_full(only_type.root()).expect("判定应成功");
-    assert_eq!(report.errors.len(), 1, "type-only 同权产出");
+    assert_eq!(report.warnings.len(), 1, "type-only 同权产出");
     assert!(
-        report.errors[0].occurrences[0].type_only,
+        report.warnings[0].occurrences[0].type_only,
         "occurrence 标注 type_only = true"
     );
 
@@ -637,9 +776,9 @@ fn type_only同权() {
         "import { token } from '../auth/token';\nimport type { Token } from '../auth/token';\n",
     );
     let report = run_full(mixed.root()).expect("判定应成功");
-    assert_eq!(report.errors.len(), 1, "仍是一条元素对条目");
-    assert_eq!(report.errors[0].occurrences.len(), 2, "两条命中点");
-    let flags: Vec<bool> = report.errors[0]
+    assert_eq!(report.warnings.len(), 1, "仍是一条元素对条目");
+    assert_eq!(report.warnings[0].occurrences.len(), 2, "两条命中点");
+    let flags: Vec<bool> = report.warnings[0]
         .occurrences
         .iter()
         .map(|occurrence| occurrence.type_only)
@@ -655,8 +794,8 @@ fn occurrences按元素对聚合() {
     strict_over_auth(&temp);
     three_occurrence_fixture(&temp);
     let report = run_full(temp.root()).expect("判定应成功");
-    assert_eq!(report.errors.len(), 1, "聚合为一条记录");
-    let occurrences = &report.errors[0].occurrences;
+    assert_eq!(report.warnings.len(), 1, "聚合为一条记录");
+    let occurrences = &report.warnings[0].occurrences;
     assert_eq!(occurrences.len(), 3, "三项命中点");
     assert!(
         occurrences
@@ -695,7 +834,7 @@ fn 聚合序确定性() {
     let first = run_full(temp.root()).expect("判定应成功");
     let second = run_full(temp.root()).expect("判定应成功");
     assert_eq!(
-        first.errors[0].occurrences, second.errors[0].occurrences,
+        first.warnings[0].occurrences, second.warnings[0].occurrences,
         "两次判定的 occurrences 顺序逐字段相等（扫描序稳定）"
     );
 }
@@ -799,81 +938,193 @@ fn 豁免层序() {
 }
 
 // ---------------------------------------------------------------------------
-// 正向 / 边界：声明未兑现（observations）
+// 正向 / 异常：① 的 P3 家族（有代码 ⇒ errors；三条降级 ⇒ warnings）
 // ---------------------------------------------------------------------------
 
-/// 正向（D13）：模型声明 `A -> B` 而代码零 import → 一条 `unfulfilledDeclaration`
-/// 观察项，`status` 仍 `clean`。
+/// 正向（AC-4）：模型声明 `Billing → Auth`、`Billing` 的 `path` 下有源文件且含至少一条
+/// **到别的元素**的 import、而零到 `Auth` 的 import ⇒ `errors[]` 恰一条
+/// `unfulfilledDeclaration`、`status = errors`、`passed = false`。
 #[test]
-fn 声明未兑现为观察项() {
-    let temp = TempDir::new("unfulfilled");
+fn 声明未兑现有代码即errors() {
+    let temp = TempDir::new("unfulfilled-error");
+    temp.write_model(
+        "[element.\"Auth\"]\nkind = \"module\"\npath = [\"./src/auth/\"]\n\n[element.\"Billing\"]\nkind = \"module\"\npath = [\"./src/billing/\"]\n\n[element.\"Util\"]\nkind = \"module\"\npath = [\"./src/util/\"]\n\n[[relation]]\nfrom = \"Billing\"\nto = \"Auth\"\n",
+    );
+    temp.write("src/auth/token.ts", "export const token = 1;\n");
+    temp.write("src/util/h.ts", "export const helper = 1;\n");
+    temp.write("src/billing/x.ts", "import { helper } from '../util/h';\n");
+
+    let report = run_full(temp.root()).expect("判定应成功");
+    let unfulfilled: Vec<&super::ArchiDriftEntry> = report
+        .errors
+        .iter()
+        .filter(|entry| entry.kind == ArchiDriftKind::UnfulfilledDeclaration)
+        .collect();
+    assert_eq!(unfulfilled.len(), 1, "errors[] 恰一条声明的 error 档");
+    assert!(
+        unfulfilled[0].message.contains("Billing") && unfulfilled[0].message.contains("Auth"),
+        "文案点名元素对：{}",
+        unfulfilled[0].message
+    );
+    assert!(
+        !unfulfilled[0].message.contains("提示档"),
+        "error 档不带降级措辞：{}",
+        unfulfilled[0].message
+    );
+    assert_eq!(report.status, ArchiCheckStatus::Errors, "status = errors");
+    assert!(!report.passed(), "status = errors ⇒ passed = false");
+}
+
+/// 异常（降级一「未激活」）：同一声明但 `Billing` 的 `path` 下无源文件 ⇒ `warnings[]`
+/// 一条、`message` 含「未激活」与元素对；`errors[]` 零该条。
+#[test]
+fn 声明未兑现无代码落未激活() {
+    let temp = TempDir::new("unfulfilled-inactive");
     temp.write_model(
         "[element.\"Auth\"]\nkind = \"module\"\npath = [\"./src/auth/\"]\n\n[element.\"Billing\"]\nkind = \"module\"\npath = [\"./src/billing/\"]\n\n[[relation]]\nfrom = \"Billing\"\nto = \"Auth\"\n",
     );
     temp.write("src/auth/token.ts", "export const token = 1;\n");
-    temp.write("src/billing/x.ts", "export const x = 1;\n");
+    // 目录在盘但零源文件（只有一份说明文档）⇒ 勾不上「有代码」
+    temp.write("src/billing/notes.md", "# 说明\n");
+
     let report = run_full(temp.root()).expect("判定应成功");
-    assert_eq!(report.observations.len(), 1, "一条观察项");
-    let observation = &report.observations[0];
-    assert_eq!(
-        observation.kind,
-        ArchiObservationKind::UnfulfilledDeclaration,
-        "kind 为声明未兑现"
+    assert!(
+        !report
+            .errors
+            .iter()
+            .any(|entry| entry.kind == ArchiDriftKind::UnfulfilledDeclaration),
+        "无代码 ⇒ errors[] 零该条"
     );
     assert!(
-        observation
-            .message
-            .contains("全量模式已覆盖观察根下的全部源文件，仍未见 Billing → Auth 的 import"),
-        "全量模式文案写明「已覆盖全部源文件」并带元素对：{}",
-        observation.message
+        report.errors.is_empty(),
+        "errors[] 全空：{:?}",
+        report.errors
     );
+    let warned = declarations(&report);
+    assert_eq!(warned.len(), 1, "warnings[] 恰一条");
     assert!(
-        !observation.message.contains("只覆盖"),
-        "全量模式 MUST NOT 用「只覆盖」的退让句式（D13）：{}",
-        observation.message
+        warned[0].message.contains("未激活")
+            && warned[0].message.contains("Billing")
+            && warned[0].message.contains("Auth"),
+        "文案点名成因与元素对：{}",
+        warned[0].message
     );
     assert_eq!(
         report.status,
-        ArchiCheckStatus::Clean,
-        "观察项不影响 status"
+        ArchiCheckStatus::Warnings,
+        "warn 档 ⇒ warnings"
+    );
+    assert!(report.passed(), "warnings 不阻断门禁");
+}
+
+/// 异常（降级二「不可判」）：引用方源文件命中 `scan.unresolved`（动态 `import()` 不可静
+/// 态判定）⇒ `warnings[]` 一条、`message` 点名命中的 `file` 与成因；同一夹具删掉该文件 ⇒
+/// 同一声明转 `errors[]`（两跑对照）。
+#[test]
+fn 声明未兑现命中unresolved即不可判() {
+    let temp = TempDir::new("unfulfilled-unresolved");
+    temp.write_model(
+        "[element.\"Auth\"]\nkind = \"module\"\npath = [\"./src/auth/\"]\n\n[element.\"Billing\"]\nkind = \"module\"\npath = [\"./src/billing/\"]\n\n[element.\"Util\"]\nkind = \"module\"\npath = [\"./src/util/\"]\n\n[[relation]]\nfrom = \"Billing\"\nto = \"Auth\"\n",
+    );
+    temp.write("src/auth/token.ts", "export const token = 1;\n");
+    temp.write("src/util/h.ts", "export const helper = 1;\n");
+    temp.write("src/billing/x.ts", "import { helper } from '../util/h';\n");
+    // 动态 `import()`：解析器记 `unresolved`（不可静态判定）
+    temp.write("src/billing/dyn.ts", "import('../util/h');\n");
+
+    let report = run_full(temp.root()).expect("判定应成功");
+    assert!(
+        !report
+            .errors
+            .iter()
+            .any(|entry| entry.kind == ArchiDriftKind::UnfulfilledDeclaration),
+        "不可判 ⇒ errors[] 零该条"
+    );
+    assert!(
+        report
+            .scan
+            .unresolved
+            .iter()
+            .any(|item| item.file == "src/billing/dyn.ts"),
+        "扫描面如实留痕 unresolved：{:?}",
+        report.scan.unresolved
+    );
+    let warned = declarations(&report);
+    assert_eq!(warned.len(), 1, "warnings[] 恰一条");
+    assert!(
+        warned[0].message.contains("不可判") && warned[0].message.contains("src/billing/dyn.ts"),
+        "文案点名 unresolved 的 file 与成因：{}",
+        warned[0].message
+    );
+
+    // 两跑对照：删掉产生 unresolved 的文件 ⇒ 同一声明转 errors[]
+    fs::remove_file(temp.root().join("src/billing/dyn.ts")).expect("删除动态 import 文件");
+    let after = run_full(temp.root()).expect("判定应成功");
+    assert!(
+        after
+            .errors
+            .iter()
+            .any(|entry| entry.kind == ArchiDriftKind::UnfulfilledDeclaration),
+        "去掉 unresolved ⇒ 同一声明落 errors[]：{:?}",
+        after.errors
+    );
+    assert!(
+        !after
+            .scan
+            .unresolved
+            .iter()
+            .any(|item| item.file == "src/billing/dyn.ts"),
+        "unresolved 面同步清空"
     );
 }
 
-/// 边界（D13）：增量模式同样产出观察项（`status` 不因它变 `warnings`）。
+/// 异常（降级三「依赖事实取不到」）：`Billing` 有源文件但本次扫描零跨元素 import 事实
+/// （后端 Cargo 派生边的形态）⇒ `warnings[]` 一条、`message` 含「依赖事实取不到」；
+/// 给 `from` 加一条无关跨元素 import ⇒ 同一声明转 `errors[]`。
 #[test]
-fn 声明未兑现增量同样产出() {
-    let temp = TempDir::new("unfulfilled-incremental");
+fn 声明未兑现零事实即依赖事实取不到() {
+    let temp = TempDir::new("unfulfilled-no-facts");
     temp.write_model(
-        "[element.\"Auth\"]\nkind = \"module\"\npath = [\"./src/auth/\"]\n\n[element.\"Billing\"]\nkind = \"module\"\npath = [\"./src/billing/\"]\n\n[[relation]]\nfrom = \"Billing\"\nto = \"Auth\"\n",
+        "[element.\"Auth\"]\nkind = \"module\"\npath = [\"./src/auth/\"]\n\n[element.\"Billing\"]\nkind = \"module\"\npath = [\"./src/billing/\"]\n\n[element.\"Util\"]\nkind = \"module\"\npath = [\"./src/util/\"]\n\n[[relation]]\nfrom = \"Billing\"\nto = \"Auth\"\n",
     );
     temp.write("src/auth/token.ts", "export const token = 1;\n");
+    temp.write("src/util/h.ts", "export const helper = 1;\n");
     temp.write("src/billing/x.ts", "export const x = 1;\n");
-    let report =
-        run_incremental(temp.root(), &strings(&["src/auth/token.ts"])).expect("判定应成功");
-    assert_eq!(report.observations.len(), 1, "增量同样产出观察项");
+
+    let report = run_full(temp.root()).expect("判定应成功");
+    let warned = declarations(&report);
+    assert_eq!(warned.len(), 1, "warnings[] 恰一条");
     assert!(
-        report.observations[0]
-            .message
-            .contains("增量模式只覆盖变更集内的源文件，本次扫描面内未见 Billing → Auth 的 import"),
-        "增量模式文案声明只覆盖变更集（D13）：{}",
-        report.observations[0].message
+        warned[0].message.contains("依赖事实取不到") && warned[0].message.contains("Billing"),
+        "文案点名第三降级与引入方：{}",
+        warned[0].message
     );
-    assert_ne!(
-        report.status,
-        ArchiCheckStatus::Warnings,
-        "观察项不得把 status 拉成 warnings"
+    assert_eq!(report.status, ArchiCheckStatus::Warnings, "降级 ⇒ warnings");
+    assert!(report.passed(), "降级档不阻断门禁");
+
+    // 加一条无关跨元素 import ⇒ 同一声明转 errors[]
+    temp.write("src/billing/x.ts", "import { helper } from '../util/h';\n");
+    let after = run_full(temp.root()).expect("判定应成功");
+    assert!(
+        after
+            .errors
+            .iter()
+            .any(|entry| entry.kind == ArchiDriftKind::UnfulfilledDeclaration),
+        "有 import 事实 ⇒ 同一声明落 errors[]：{:?}",
+        after.errors
     );
+    assert_eq!(after.status, ArchiCheckStatus::Errors, "status = errors");
 }
 
 // ---------------------------------------------------------------------------
 // 异常：模型警告（path 失效 / noPath / 归属不确定）
 // ---------------------------------------------------------------------------
 
-/// 异常（AC-4）：`path` 失效按元素档定级——`strict` → `errors`、`warn` / `off` →
-/// `warnings`；条目 `occurrences` 一条且 `line = 0`。
+/// 异常（AC-1 / P4）：`path` 失效恒落 `warnings[]`（P4 不随元素事实变档）——`strict` /
+/// `warn` / `off` 三档读数逐字相同；条目 `occurrences` 一条且 `line = 0`。
 #[test]
-fn path失效按元素档定级() {
-    for (gate, in_errors) in [("strict", true), ("warn", false), ("off", false)] {
+fn path失效恒落warnings() {
+    for gate in ["strict", "warn", "off"] {
         let temp = TempDir::new("path-not-found");
         temp.write_model(&format!(
             "[element.\"Ghost\"]\nkind = \"module\"\ngate = \"{gate}\"\npath = [\"./src/ghost/\"]\n"
@@ -890,14 +1141,12 @@ fn path失效按元素档定级() {
             .iter()
             .filter(|entry| entry.kind == ArchiDriftKind::PathNotFound)
             .collect();
-        if in_errors {
-            assert_eq!(errors.len(), 1, "strict 档 path 失效进 errors");
-            assert!(warnings.is_empty(), "同条不进 warnings");
-            assert_eq!(errors[0].occurrences[0].line, 0, "path 类条目 line = 0");
-        } else {
-            assert!(errors.is_empty(), "{gate} 档 path 失效不进 errors");
-            assert_eq!(warnings.len(), 1, "{gate} 档进 warnings");
-        }
+        assert!(
+            errors.is_empty(),
+            "gate={gate} 的 path 失效不进 errors：{errors:?}"
+        );
+        assert_eq!(warnings.len(), 1, "gate={gate} 恒进 warnings");
+        assert_eq!(warnings[0].occurrences[0].line, 0, "path 类条目 line = 0");
         assert_eq!(
             report.model.warnings.len(),
             1,
@@ -907,6 +1156,11 @@ fn path失效按元素档定级() {
             report.model.warnings[0].kind,
             ArchiDriftKind::PathNotFound,
             "kind 为 pathNotFound"
+        );
+        assert_eq!(
+            report.status,
+            ArchiCheckStatus::Warnings,
+            "gate={gate} 的 status 同为 warnings"
         );
     }
 }
@@ -1186,8 +1440,7 @@ fn 报告字段面与计数() {
     let graph = dto::graph_view(temp.root()).expect("图视图应成功");
     let direct = scan::scan(ScanInput {
         root: temp.root(),
-        mode: super::ArchiDriftMode::Full,
-        changed: &[],
+        files: None,
         exclude: &[],
         elements: &graph.elements,
         cancel: CancelFlag::never(),
@@ -1206,7 +1459,7 @@ fn timestamp与version形态() {
     temp.write_model("[element.\"App\"]\nkind = \"package\"\npath = [\"./src/\"]\n");
     temp.write("src/a.ts", "export const a = 1;\n");
     let report = run_full(temp.root()).expect("判定应成功");
-    assert_eq!(report.version, 3, "报告版本号常量（REPORT_VERSION = 3）");
+    assert_eq!(report.version, 4, "报告版本号常量（REPORT_VERSION = 4）");
     assert_ne!(report.version, 0, "版本号非 0");
     let timestamp = &report.timestamp;
     assert!(timestamp.ends_with('Z'), "UTC 结尾 Z：{timestamp}");
@@ -1261,8 +1514,6 @@ fn 取消返回Stopped() {
     cancel.handle().set();
     let outcome = check(CheckInput {
         root: temp.root(),
-        mode: super::ArchiDriftMode::Full,
-        changed: &[],
         change: None,
         cancel,
     });
@@ -1282,8 +1533,6 @@ fn 配置非法即不执行() {
     temp.write_config("{ \"rules\": [] }");
     let outcome = check(CheckInput {
         root: temp.root(),
-        mode: super::ArchiDriftMode::Full,
-        changed: &[],
         change: None,
         cancel: CancelFlag::never(),
     });
@@ -1313,8 +1562,6 @@ fn exclude语法非法归扫描面错误() {
         temp.write_config(&format!("{{ \"exclude\": [\"{entry}\"] }}"));
         let outcome = check(CheckInput {
             root: temp.root(),
-            mode: super::ArchiDriftMode::Full,
-            changed: &[],
             change: None,
             cancel: CancelFlag::never(),
         });
@@ -1359,7 +1606,7 @@ fn 根路径边界() {
     );
 
     let spaced = TempDir::new("根 空格 与中文");
-    spaced.write_model("[element.\"App\"]\nkind = \"package\"\npath = [\"./src/\"]\n");
+    spaced.write_model_quiet("[element.\"App\"]\nkind = \"package\"\npath = [\"./src/\"]\n");
     spaced.write("src/a.ts", "export const a = 1;\n");
     assert_eq!(
         run_full(spaced.root())
@@ -1384,13 +1631,14 @@ fn 零写盘() {
 }
 
 // ---------------------------------------------------------------------------
-// 边界：两模式一致性与规模
+// 边界：变更上下文一致性与规模
 // ---------------------------------------------------------------------------
 
-/// 边界（AC-7）：增量报告的元素对级结论 ⊆ 全量报告（按 `(from, to)` 比较）。
+/// 边界（AC-7 / AC-10）：`change` 上下文不影响结论——同一语料带 `change` 与不带 `change`
+/// 的元素对级读数相同（判定恒全仓，无模式分派），且两次结论逐字一致。
 #[test]
-fn 两模式元素对级一致() {
-    let temp = TempDir::new("mode-parity");
+fn 变更上下文不改结论() {
+    let temp = TempDir::new("change-parity");
     strict_over_auth(&temp);
     three_occurrence_fixture(&temp);
     let full = run_full(temp.root()).expect("全量判定应成功");
@@ -1400,25 +1648,56 @@ fn 两模式元素对级一致() {
         "src/billing/f2.ts",
         "src/auth/token.ts",
     ]);
-    let incremental = run_incremental(temp.root(), &changed).expect("增量判定应成功");
+    let with_change = run_incremental(temp.root(), &changed).expect("带 change 判定应成功");
 
     let full_pairs: BTreeSet<(String, String)> = pairs(&full.errors)
         .into_iter()
         .chain(pairs(&full.warnings))
         .collect();
-    let incremental_pairs: BTreeSet<(String, String)> = pairs(&incremental.errors)
+    let change_pairs: BTreeSet<(String, String)> = pairs(&with_change.errors)
         .into_iter()
-        .chain(pairs(&incremental.warnings))
+        .chain(pairs(&with_change.warnings))
         .collect();
-    assert!(
-        incremental_pairs.is_subset(&full_pairs),
-        "增量结论必须是全量子集：{incremental_pairs:?} ⊄ {full_pairs:?}"
+    assert_eq!(
+        change_pairs, full_pairs,
+        "变更上下文不进判定面：{change_pairs:?} ≠ {full_pairs:?}"
     );
-    assert_eq!(incremental.base.as_deref(), Some("HEAD"), "增量基准恒 HEAD");
-    assert_eq!(full.base, None, "全量无基准");
+    assert_eq!(
+        with_change.status, full.status,
+        "同一语料二次判定同结论（判据面幂等、位置无关）"
+    );
+    assert_eq!(
+        with_change.change.as_deref(),
+        Some("archi-check-and-gate"),
+        "`change` 只作报告字段"
+    );
 }
 
-/// 边界（D4）：300 文件各一处同一元素对 → `errors` 仍 1 条、`occurrences` 300 项。
+/// 边界（AC-10）：同一 `root` 连跑两次，两次报告除 `timestamp` 外逐字段相等（全仓一次
+/// 检查是纯函数：归属序、聚合序、判据序都由字典序钉死）。
+#[test]
+fn 同一根连跑两次幂等() {
+    let temp = TempDir::new("idempotent");
+    strict_over_auth(&temp);
+    three_occurrence_fixture(&temp);
+
+    let first = run_full(temp.root()).expect("第一次判定应成功");
+    let second = run_full(temp.root()).expect("第二次判定应成功");
+
+    assert!(
+        !first.timestamp.is_empty() && first.timestamp.ends_with('Z'),
+        "时间戳形态不变（RFC3339 UTC）：{}",
+        first.timestamp
+    );
+    let mut comparable = second;
+    comparable.timestamp = first.timestamp.clone();
+    assert_eq!(
+        first, comparable,
+        "除 `timestamp` 外逐字段相等（幂等、零随机序）"
+    );
+}
+
+/// 边界（D4）：300 文件各一处同一元素对 → `warnings` 仍 1 条、`occurrences` 300 项。
 #[test]
 fn 三百文件规模聚合() {
     let temp = TempDir::new("scale");
@@ -1431,8 +1710,8 @@ fn 三百文件规模聚合() {
         );
     }
     let report = run_full(temp.root()).expect("判定应成功");
-    assert_eq!(report.errors.len(), 1, "聚合不随规模膨胀");
-    assert_eq!(report.errors[0].occurrences.len(), 300, "300 项命中点");
+    assert_eq!(report.warnings.len(), 1, "聚合不随规模膨胀");
+    assert_eq!(report.warnings[0].occurrences.len(), 300, "300 项命中点");
 }
 
 // ---------------------------------------------------------------------------
@@ -1523,10 +1802,12 @@ fn mismatched_contract(fqn: &str) -> String {
     )
 }
 
-/// 边界（D17 / AC-8）：tempdir 有模型与源文件但 `models/**` 零 `*.md` → `Ok`，
-/// `api_findings` 空、`version == 3`，既有各槽位与「契约面未引入时」等价。
+/// 正向（AC-5 / AC-7）：契约资产缺席（`<叶段>.md` 与 `<叶段>.schema.json` 皆不在盘）
+/// ⇒ 每个 `api = declared` 元素各两条 P4 提示（`docMissing` + `schemaMissing`、恒 `warn`），
+/// `status` 抬到 `warnings`、`passed` 仍真。
 #[test]
-fn 契约面缺席时_api_findings为空() {
+#[allow(non_snake_case)]
+fn 契约资产缺席产两条P4提示() {
     let temp = TempDir::new("contract-face-absent");
     temp.write_model(
         "[element.\"App\"]\nkind = \"package\"\npath = [\"./src/\"]\n\n\
@@ -1535,22 +1816,37 @@ fn 契约面缺席时_api_findings为空() {
     temp.write("src/auth/token.ts", "export const token = 1;\n");
 
     let report = run_full(temp.root()).expect("判定应成功");
-    assert!(report.api_findings.is_empty(), "契约面缺席 → 空槽位");
-    assert_eq!(report.version, 3, "版本号为 3（REPORT_VERSION）");
     assert_eq!(
-        report.status.as_str(),
-        "clean",
-        "既有 status 推导不受契约面影响"
+        count_kind(&report, ArchiApiFindingKind::DocMissing),
+        2,
+        "两元素各缺派生 md 一条"
     );
+    assert_eq!(
+        count_kind(&report, ArchiApiFindingKind::SchemaMissing),
+        2,
+        "两元素各缺接口定义一条（`api = declared` 是缺省）"
+    );
+    assert_eq!(report.api_findings.len(), 4, "资产段并列、互不遮蔽");
+    assert!(
+        report
+            .api_findings
+            .iter()
+            .all(|finding| finding.tier == crate::drift::report::ApiFindingSeverity::Warn),
+        "P4 两条恒 warn：{:?}",
+        report.api_findings
+    );
+    assert_eq!(report.version, 4, "版本号为 4（REPORT_VERSION）");
+    assert_eq!(report.status.as_str(), "warnings", "P4 只抬到 warnings");
+    assert!(report.passed(), "P4 不打假门禁");
     assert!(report.errors.is_empty(), "既有 errors 空");
-    assert!(report.warnings.is_empty(), "既有 warnings 空");
-    assert!(report.observations.is_empty(), "既有 observations 空");
+    assert!(report.warnings.is_empty(), "漂移侧 warnings 空");
+    assert!(declarations(&report).is_empty(), "既有声明侧条目空");
 }
 
-/// 正向（AC-13 / D9）：试点元素（入口命中 + 契约在案 + 签名一致）→ `api_findings` 空
-/// （十判据零命中）；契约面判据 0 条 ⇒ 纳管子集空 ⇒ `status` 与无契约目录时相同。
+/// 正向（AC-4）：契约完整（md + schema + 入口在盘、签名一致）⇒ 十一判据零命中、`status` 为
+/// `clean`；对照臂删掉全部资产 ⇒ 恰两条 P4 提示、`status` 抬到 `warnings` 而 `passed` 仍真。
 #[test]
-fn 试点元素零命中且不改status() {
+fn 试点元素零命中即clean() {
     let temp = TempDir::new("pilot-clean");
     let fqn = "App.Backend.Infra.ArchiRuntime";
     temp.write_model(&declared_chain_model(fqn, "crates/infra/archi/"));
@@ -1563,15 +1859,20 @@ fn 试点元素零命中且不改status() {
     let with_contract = run_full(temp.root()).expect("判定应成功");
     assert!(
         with_contract.api_findings.is_empty(),
-        "十判据零命中：{:?}",
+        "十一判据零命中：{:?}",
         with_contract
             .api_findings
             .iter()
             .map(|finding| &finding.message)
             .collect::<Vec<_>>()
     );
+    assert_eq!(
+        with_contract.status,
+        ArchiCheckStatus::Clean,
+        "零判据 ⇒ clean"
+    );
 
-    // 对照：删掉契约目录 → 同一 status（契约面判据 0 条 ⇒ 不改 status）
+    // 对照臂：删掉全部资产（md 与 schema）⇒ 资产段并列两条 P4 提示
     let without = TempDir::new("pilot-clean-baseline");
     without.write_model(&declared_chain_model(fqn, "crates/infra/archi/"));
     without.write(
@@ -1580,11 +1881,24 @@ fn 试点元素零命中且不改status() {
     );
     let baseline = run_full(without.root()).expect("判定应成功");
     assert_eq!(
-        with_contract.status.as_str(),
-        baseline.status.as_str(),
-        "判据 0 条 ⇒ 纳管子集空 ⇒ status 与无契约面时逐字相同"
+        baseline
+            .api_findings
+            .iter()
+            .map(|finding| finding.kind)
+            .collect::<Vec<_>>(),
+        vec![
+            ArchiApiFindingKind::DocMissing,
+            ArchiApiFindingKind::SchemaMissing
+        ],
+        "资产缺席 ⇒ 恰两条 P4 提示：{:?}",
+        baseline.api_findings
     );
-    assert!(baseline.api_findings.is_empty(), "无契约面即空槽位");
+    assert_eq!(
+        baseline.status,
+        ArchiCheckStatus::Warnings,
+        "P4 抬到 warnings"
+    );
+    assert!(baseline.passed(), "P4 不打假门禁");
 }
 
 /// 正向（AC-8 非空槽位 / AC-6 / D9）：契约签名与代码不一致 → `api_findings` 非空，
@@ -1710,50 +2024,55 @@ fn 入口缺失元素的判据不进纳管子集() {
 /// 边界（AC-8）：`api_findings` 空时序列化文本含 `"apiFindings":[]`；非空时逐项在文本
 /// 中可辨（`kind` 与 `category` 双在）。
 #[test]
+/// 边界（AC-6）：报告线面显式含 `apiFindings` 槽位（空槽位恰 `[]`）、`version = 4`、
+/// 零 `observations` 键（观察项退役的线面锚）。
 fn 报告线面含契约判据槽位() {
     let temp = TempDir::new("contract-slot-json");
-    let fqn = "App.Backend.Infra.ArchiRuntime";
-    temp.write_model(&declared_chain_model(fqn, "crates/infra/archi/"));
+    temp.write_model_quiet(
+        "[element.\"App\"]
+kind = \"package\"
+path = [\"./src/\"]
+
+         [element.\"App.Backend.Infra.ArchiRuntime\"]
+kind = \"module\"
+         path = [\"crates/infra/archi/\"]
+",
+    );
     temp.write(
         "crates/infra/archi/src/lib.rs",
-        "pub fn file_stem(timestamp: &str) -> String { String::new() }\n",
+        "pub fn noop() {}
+",
     );
 
-    let empty = run_full(temp.root()).expect("判定应成功");
-    let empty_text = serde_json::to_string(&empty).expect("序列化失败");
-    assert!(
-        empty_text.contains("\"apiFindings\":[]"),
-        "空槽位显式 []：{empty_text}"
+    let report = run_full(temp.root()).expect("判定应成功");
+    let value = serde_json::to_value(&report).expect("序列化失败");
+    assert_eq!(
+        value["apiFindings"],
+        serde_json::json!([]),
+        "空槽位显式 []：{value}"
     );
-
-    write_contract(&temp, fqn, &mismatched_contract(fqn));
-    let filled = run_full(temp.root()).expect("判定应成功");
-    let filled_text = serde_json::to_string(&filled).expect("序列化失败");
+    assert_eq!(value["version"], serde_json::json!(4), "版本号 4");
     assert!(
-        filled_text.contains("\"kind\":\"apiSignatureMismatch\""),
-        "非空条目的 kind 在文本中：{filled_text}"
-    );
-    assert!(
-        filled_text.contains("\"category\":\"signature\""),
-        "非空条目的 category 在文本中：{filled_text}"
+        value.get("observations").is_none(),
+        "报告零 observations 键"
     );
 }
 
-/// 边界（D17 / AC-8）：无模型（`skipped`）→ `api_findings` 空、`version == 3`
+/// 边界（D17 / AC-8）：无模型（`skipped`）→ `api_findings` 空、`version == 4`
 /// （未启用即空，零契约面参与）。
 #[test]
-fn skipped分支恒空且版本为三() {
+fn skipped分支恒空且版本为四() {
     let temp = TempDir::new("skipped-empty");
     let report = run_full(temp.root()).expect("判定应成功");
     assert_eq!(report.status.as_str(), "skipped", "无模型 → skipped");
     assert!(report.api_findings.is_empty(), "skipped 分支恒空槽位");
-    assert_eq!(report.version, 3, "版本号为 3");
+    assert_eq!(report.version, 4, "版本号为 4");
 }
 
 /// 边界（AC-8 / D18）：任一分支产出的报告 `version` 均为 `3`（`skipped` / `noChanges` /
 /// `clean` / `errors` 四分支表驱动）——常量与报告字段同源。
 #[test]
-fn 四分支版本号恒为三() {
+fn 四分支版本号恒为四() {
     // errors 分支：strict 元素引入未声明目标
     let errors = TempDir::new("version-errors");
     errors.write_model(
@@ -1768,13 +2087,13 @@ fn 四分支版本号恒为三() {
 
     // clean 分支：无跨元素 import
     let clean = TempDir::new("version-clean");
-    clean.write_model("[element.\"App\"]\nkind = \"package\"\npath = [\"./src/\"]\n");
+    clean.write_model_quiet("[element.\"App\"]\nkind = \"package\"\npath = [\"./src/\"]\n");
     clean.write("src/a.ts", "export const a = 1;\n");
 
     // noChanges 分支：增量零变更集
     let no_changes = TempDir::new("version-no-changes");
-    no_changes.write_model("[element.\"App\"]\nkind = \"package\"\npath = [\"./src/\"]\n");
-    no_changes.write("src/a.ts", "export const a = 1;\n");
+    no_changes.write_model_quiet("[element.\"App\"]\nkind = \"package\"\npath = [\"./src/\"]\n");
+    no_changes.write("src/a.test.ts", "// 测试文件（默认排除）\n");
 
     // skipped 分支：无模型
     let skipped = TempDir::new("version-skipped");
@@ -1789,7 +2108,7 @@ fn 四分支版本号恒为三() {
         ("skipped", run_full(skipped.root()).expect("判定应成功")),
     ];
     for (label, report) in cases {
-        assert_eq!(report.version, 3, "{label} 分支的 version 恒为 3");
+        assert_eq!(report.version, 4, "{label} 分支的 version 恒为 4");
         assert_eq!(
             report.status.as_str(),
             label,
@@ -1881,10 +2200,16 @@ fn 契约面不改既有槽位() {
     assert_eq!(before.warnings, after.warnings, "warnings 零变化");
     assert_eq!(before.suppressed, after.suppressed, "suppressed 零变化");
     assert_eq!(
-        before.observations, after.observations,
+        declarations(&before),
+        declarations(&after),
         "observations 零变化"
     );
-    assert_eq!(before.status.as_str(), "clean", "追加前 status 为 clean");
+    assert_eq!(
+        before.status.as_str(),
+        "warnings",
+        "追加前只有 P4 资产债 ⇒ warnings"
+    );
+    assert!(before.passed(), "P4 不打假门禁");
     assert_eq!(
         after.status.as_str(),
         "errors",
@@ -1946,25 +2271,62 @@ fn count_kind(report: &Report, kind: ArchiApiFindingKind) -> usize {
         .count()
 }
 
-/// 边界（D17）：`models/**` 零 `*.md`（只有模型文件与 `graph/INDEX.toml`）→ 契约面
-/// 未启用，`api_findings` 空、既有槽位与「目录缺席」形态逐字段等价——模型文件与索引
-/// 都不是启用证据。
+/// 边界（D17）：`models/**` 零 `*.md`（只有模型文件与 `graph/INDEX.toml`）→ 契约判据面
+/// 零判据（`api = none` 元素不产 `docMissing` / `schemaMissing`），既有槽位与「目录缺席」
+/// 形态逐字段等价——模型文件与索引都不是「接口已声明」的证据。
 #[test]
-fn 契约目录零md即未启用() {
+/// 边界（AC-5）：`models/**` 零资产（只有模型文件与 `graph/INDEX.toml`）⇒ `api = declared`
+/// 元素恰两条 P4 提示；「目录存在但零资产」与「目录缺席」逐字段等价——模型文件与索引都
+/// 不是「接口已声明」的证据，零资产同样是缺口。
+fn 契约资产缺席两跑等价() {
     let temp = TempDir::new("api-dir-without-md");
-    temp.write_model("[element.\"App\"]\nkind = \"package\"\npath = [\"./src/\"]\n");
-    temp.write("src/a.ts", "export const a = 1;\n");
-    temp.write(".dev-team/architecture/graph/INDEX.toml", "# 空索引\n");
+    temp.write_model(
+        "[element.\"App\"]
+kind = \"package\"
+path = [\"./src/\"]
+",
+    );
+    temp.write(
+        "src/a.ts",
+        "export const a = 1;
+",
+    );
+    temp.write(
+        ".dev-team/architecture/graph/INDEX.toml",
+        "# 空索引
+",
+    );
 
     let report = run_full(temp.root()).expect("判定应成功");
-    assert!(report.api_findings.is_empty(), "零 md ⇒ 未启用 ⇒ 空槽位");
-    assert_eq!(report.version, 3, "版本号仍为 3");
-    assert_eq!(report.status.as_str(), "clean", "既有 status 零变化");
+    assert_eq!(
+        report
+            .api_findings
+            .iter()
+            .map(|finding| finding.kind)
+            .collect::<Vec<_>>(),
+        vec![
+            ArchiApiFindingKind::DocMissing,
+            ArchiApiFindingKind::SchemaMissing
+        ],
+        "零资产 ⇒ 恰两条 P4 提示（按 kind 稳定排序）"
+    );
+    assert_eq!(report.version, 4, "版本号仍为 4");
+    assert_eq!(report.status.as_str(), "warnings", "P4 只抬到 warnings");
+    assert!(report.passed(), "P4 不打假门禁");
 
     // 对照：同树无契约目录 → 两报告除时间戳 / 根 / 摘要外逐字段相等
     let bare = TempDir::new("api-dir-absent-baseline");
-    bare.write_model("[element.\"App\"]\nkind = \"package\"\npath = [\"./src/\"]\n");
-    bare.write("src/a.ts", "export const a = 1;\n");
+    bare.write_model(
+        "[element.\"App\"]
+kind = \"package\"
+path = [\"./src/\"]
+",
+    );
+    bare.write(
+        "src/a.ts",
+        "export const a = 1;
+",
+    );
     let baseline = run_full(bare.root()).expect("判定应成功");
 
     let mut comparable = report.clone();
@@ -1973,7 +2335,7 @@ fn 契约目录零md即未启用() {
     comparable.model_hash = baseline.model_hash.clone();
     assert_eq!(
         comparable, baseline,
-        "「目录存在但零 md」与「目录缺席」逐字段等价（同一未启用分支）"
+        "「目录存在但零资产」与「目录缺席」逐字段等价（无启用开关可读）"
     );
 }
 
@@ -2031,9 +2393,10 @@ fn 缺md产出契约缺失判据() {
     );
     assert_eq!(
         report.status.as_str(),
-        "clean",
-        "`docMissing` 未纳管（承诺未成立）⇒ status 不长档"
+        "warnings",
+        "`docMissing` 是 P4 提示：只抬 warnings、不打假门禁"
     );
+    assert!(report.passed(), "P4 不打假门禁");
 }
 
 /// 正向（AC-7 / D16）：元素 `path` 非空但四分支全不命中 → 1 条 `apiEntryMissing`，
@@ -2135,7 +2498,7 @@ fn 留白遇契约在案产出留白判据() {
         .expect("条目前置已断言");
     assert_eq!(finding.category, "entry", "⑤ 的分类 = entry");
     assert_eq!(finding.element.as_deref(), Some(fqn));
-    assert_eq!(report.version, 3, "契约面启用不影响版本号");
+    assert_eq!(report.version, 4, "契约面启用不影响版本号");
 }
 
 /// 边界（D27 交汇）：`properties` 全为函数未标 `x-class` → 该提示只在生成器 stderr，
@@ -2256,8 +2619,18 @@ fn 组合链规模与多判据独立() {
         0,
         "100 份契约与代码签名一致"
     );
-    assert_eq!(report.api_findings.len(), 200, "条数可判、零意外条目");
-    assert_eq!(report.status.as_str(), "clean", "契约面不进 status");
+    assert_eq!(
+        count_kind(&report, ArchiApiFindingKind::SchemaMissing),
+        200,
+        "200 个元素缺接口定义各 1 条"
+    );
+    assert_eq!(report.api_findings.len(), 400, "条数可判、零意外条目");
+    assert_eq!(
+        report.status.as_str(),
+        "warnings",
+        "P4 资产债只抬到 warnings"
+    );
+    assert!(report.passed(), "P4 不打假门禁");
 
     // ---- 聚合面：同一元素缺 3 个 op → 1 条 ②，`occurrences` 3 项 ----
     let aggregate = TempDir::new("api-occurrences-aggregated");
@@ -2373,11 +2746,11 @@ fn 组合链规模与多判据独立() {
     );
 }
 
-/// 边界（AC-6 / AC-7 / D7 / D9）：`api_findings` 不参与 `status` 推导——`derive_status`
-/// 的实参是**纳管子集** `&gating`；契约判据的装配单点在 `crate::api::findings`（drift 侧
-/// 零契约装载）；槽位装配排在 ⑦ 观察项之后、`status` 推导之前（源码自证）。
+/// 边界：`api_findings` **全量**参与 `status` 推导（纳管子集退役）——契约判据的装配单点
+/// 在 `crate::api::findings`（drift 侧零契约装载）；声明侧条目（P3 家族）在槽位装配之前
+/// 已落桶（源码自证）。
 #[test]
-fn 判定序源码自证不含api_findings() {
+fn 判定序源码自证api_findings全量参与() {
     let source = include_str!("mod.rs");
     assert_eq!(
         source
@@ -2389,10 +2762,10 @@ fn 判定序源码自证不含api_findings() {
     let slot = source
         .find("let api_findings = crate::api::findings(")
         .expect("槽位装配点");
-    let gating = source
-        .find("let gating = crate::api::gating_findings(")
-        .expect("纳管筛选单点");
-    assert!(slot < gating, "纳管筛选排在判据装配之后");
+    assert!(
+        !source.contains("gating_findings"),
+        "纳管子集筛选已退役（全量参与 status）"
+    );
 
     let call_start = source
         .find("let status = derive_status(")
@@ -2400,18 +2773,16 @@ fn 判定序源码自证不含api_findings() {
     let call = &source[call_start..];
     let call = &call[..call.find(");").expect("调用以 `);` 收口")];
     assert!(
-        !call.contains("api_findings"),
-        "derive_status 的实参 MUST NOT 含 api_findings：{call}"
+        call.contains("&api_findings"),
+        "derive_status 的实参含全量 api_findings：{call}"
     );
-    assert!(call.contains("&gating"), "status 只吃纳管子集：{call}");
-    assert!(gating < call_start, "status 推导排在纳管筛选之后");
 
-    let observations = source
-        .find("observations.push(ArchiDriftObservation")
-        .expect("⑦ 观察项装配在案");
+    let declarations = source
+        .find("ArchiDriftKind::UnfulfilledDeclaration")
+        .expect("① 声明未兑现装配在案");
     assert!(
-        observations < slot,
-        "契约判据装配排在 ⑦ 观察项之后（判定序零漂移）"
+        declarations < slot,
+        "契约判据装配排在 ① 声明侧条目之后（判定序零漂移）"
     );
     assert!(
         !source.contains("load_contracts"),
@@ -2422,9 +2793,11 @@ fn 判定序源码自证不含api_findings() {
         "skipped 分支显式空槽位（未启用即空）"
     );
     assert_eq!(
-        source.matches("const REPORT_VERSION: u32 = 3;").count(),
+        include_str!("report.rs")
+            .matches("pub(crate) const REPORT_VERSION: u32 = 4;")
+            .count(),
         1,
-        "报告版本常量单点 = 3（改常量即全分支随动）"
+        "报告版本常量单点 = 4（改常量即全分支随动）"
     );
 }
 
@@ -2435,25 +2808,36 @@ fn 判定序源码自证不含api_findings() {
 /// 正向（AC-7 / D8）：`run_full` 与 `skipped` 早退臂的报告 `version` 均 3；源码自证
 /// `REPORT_VERSION: u32 = 3` 恰一处、零 `= 2`。
 #[test]
-fn 报告版本常量为3() {
-    let temp = TempDir::new("version-three");
-    temp.write_model("[element.\"Auth\"]\nkind = \"module\"\npath = [\"./src/auth/\"]\n");
-    temp.write("src/auth/token.ts", "export const token = 1;\n");
+/// 正向（AC-6 / AC-7）：`run_full` 与 `skipped` 早退臂的报告 `version` 均 4；源码自证
+/// `REPORT_VERSION: u32 = 4` 恰一处、零旧值 3。
+fn 报告版本常量为4() {
+    let temp = TempDir::new("version-four");
+    temp.write_model_quiet(
+        "[element.\"Auth\"]
+kind = \"module\"
+path = [\"./src/auth/\"]
+",
+    );
+    temp.write(
+        "src/auth/token.ts",
+        "export const token = 1;
+",
+    );
     let full = run_full(temp.root()).expect("判定应成功");
-    assert_eq!(full.version, 3, "全量报告的 version 为 3");
+    assert_eq!(full.version, 4, "全量报告的 version 为 4");
 
-    let skipped = TempDir::new("version-three-skipped");
+    let skipped = TempDir::new("version-four-skipped");
     let early = run_full(skipped.root()).expect("无模型不是错误");
     assert_eq!(early.status, ArchiCheckStatus::Skipped, "早退臂");
-    assert_eq!(early.version, 3, "skipped 早退报告同样为 3");
+    assert_eq!(early.version, 4, "skipped 早退报告同样为 4");
 
-    let source = include_str!("mod.rs");
+    let source = include_str!("report.rs");
     assert_eq!(
-        source.matches("REPORT_VERSION: u32 = 3").count(),
+        source.matches("REPORT_VERSION: u32 = 4").count(),
         1,
-        "版本常量恰一处且为 3"
+        "版本常量恰一处且为 4"
     );
-    assert!(!source.contains("REPORT_VERSION: u32 = 2"), "零旧值 2");
+    assert!(!source.contains("REPORT_VERSION: u32 = 3"), "零旧值 3");
 }
 
 /// 正向（AC-9）：纳管子集非空且全为 `warn` 档（`apiEntryMissing`）而 `errors` / `warnings`
@@ -2557,7 +2941,7 @@ fn errors非空时仍errors() {
 #[test]
 fn 纳管子集空时status不变() {
     let clean = TempDir::new("gating-clean");
-    clean.write_model("[element.\"Auth\"]\nkind = \"module\"\npath = [\"./src/auth/\"]\n");
+    clean.write_model_quiet("[element.\"Auth\"]\nkind = \"module\"\npath = [\"./src/auth/\"]\n");
     clean.write("src/auth/token.ts", "export const token = 1;\n");
     let clean_report = run_full(clean.root()).expect("判定应成功");
     assert_eq!(
@@ -2568,8 +2952,9 @@ fn 纳管子集空时status不变() {
     assert!(clean_report.api_findings.is_empty(), "契约面缺席 ⇒ 空槽位");
 
     let no_changes = TempDir::new("gating-no-changes");
-    no_changes.write_model("[element.\"Auth\"]\nkind = \"module\"\npath = [\"./src/auth/\"]\n");
-    no_changes.write("src/auth/token.ts", "export const token = 1;\n");
+    no_changes
+        .write_model_quiet("[element.\"Auth\"]\nkind = \"module\"\npath = [\"./src/auth/\"]\n");
+    no_changes.write("src/auth/token.test.ts", "// 测试文件（默认排除）\n");
     let no_changes_report = run_incremental(no_changes.root(), &[]).expect("判定应成功");
     assert_eq!(
         no_changes_report.status,
@@ -2632,8 +3017,7 @@ fn 契约不在案且判据存在时不改status() {
     // 「纳管子集空 ⇒ status 不被契约判据抬起」
     temp.write(
         "crates/infra/archi/src/token.rs",
-        "pub fn token() -> &'static str { \"t\" }
-",
+        "pub fn token() -> &'static str { \"t\" }\n",
     );
 
     let absent = run_full(temp.root()).expect("判定应成功");
@@ -2648,9 +3032,10 @@ fn 契约不在案且判据存在时不改status() {
     );
     assert_eq!(
         absent.status,
-        ArchiCheckStatus::Clean,
-        "载体未就位 ⇒ 纳管子集空 ⇒ status 不改"
+        ArchiCheckStatus::Warnings,
+        "P4 资产债 ⇒ warnings（不打假门禁）"
     );
+    assert!(absent.passed(), "P4 不打假门禁");
 
     write_contract(&temp, fqn, &mismatched_contract(fqn));
     let present = run_full(temp.root()).expect("判定应成功");
@@ -2678,7 +3063,8 @@ fn passed随error档反转() {
     assert_eq!(
         gated_report.status,
         ArchiCheckStatus::Errors,
-        "纳管 error 档 ⇒ errors"
+        "纳管 error 档 ⇒ errors：{:?}",
+        gated_report.api_findings
     );
     assert!(
         !gated_report.passed(),
@@ -2686,15 +3072,23 @@ fn passed随error档反转() {
     );
 
     let broken = TempDir::new("gating-not-passed");
-    strict_over_auth(&broken);
+    broken.write_model(
+        "[element.\"Auth\"]\nkind = \"module\"\npath = [\"./src/auth/\"]\n\n         [element.\"Billing\"]\nkind = \"module\"\npath = [\"./src/billing/\"]\n",
+    );
     broken.write("src/auth/token.ts", "export const token = 1;\n");
+    // 约定入口 `src/lib.rs` 在盘（`entry_state = Resolved`）；签名字面不一致
     broken.write(
-        "src/billing/x.ts",
-        "import { token } from '../auth/token';\n",
+        "src/billing/src/lib.rs",
+        "pub fn file_stem(timestamp: &str) -> String { String::new() }\n",
     );
     write_contract(&broken, "Billing", &mismatched_contract("Billing"));
     let failed_report = run_full(broken.root()).expect("判定应成功");
-    assert_eq!(failed_report.status, ArchiCheckStatus::Errors, "errors 档");
+    assert_eq!(
+        failed_report.status,
+        ArchiCheckStatus::Errors,
+        "errors 档：{:?}",
+        failed_report.api_findings
+    );
     assert!(
         !failed_report.passed(),
         "errors 非空 ⇒ 门禁 passed == false"
@@ -2740,6 +3134,8 @@ fn warnings与纳管并存不叠加升级() {
 /// 异常（AC-6 / D7）：`drift/mod.rs` 源码自证——判据装配与筛单各恰一处、零 `load_contracts`
 /// 内联、零 `is_file`、零「首期 MUST NOT」字样。
 #[test]
+/// 异常（两层退役 / 装配单点）：`drift/mod.rs` 源码自证——判据装配恰一处且吃同一份元素
+/// 事实、`gating_findings` 零调用、零 `load_contracts` 内联、代码面零 `is_file`。
 fn 判据装配改走api单点() {
     let source = include_str!("mod.rs");
     assert_eq!(
@@ -2749,21 +3145,31 @@ fn 判据装配改走api单点() {
     );
     assert_eq!(
         source.matches("crate::api::gating_findings(").count(),
+        0,
+        "纳管两层退役（`gating_findings` 零调用）"
+    );
+    assert_eq!(
+        source
+            .matches("crate::api::findings(input.root, &graph.elements, &facts)")
+            .count(),
         1,
-        "纳管筛选经 `api::gating_findings` 恰一处"
+        "元素事实透传给契约判据（同一份 `facts`）"
     );
     assert!(
         !source.contains("load_contracts"),
         "契约装载只在 `core/archi::api`（drift 侧零内联装配）"
     );
-    // `assets_hash` 的资产枚举是唯一例外（`index.is_file()` + `metadata.is_file()`），
-    // 契约在案判据仍只在 `api::gating_findings`
+    let code: String = source
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("//"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    // `assets_hash` 的资产枚举是唯一例外（`index.is_file()` + `metadata.is_file()`）
     assert_eq!(
-        source.matches("is_file").count(),
-        source.matches("index.is_file()").count() + source.matches("metadata.is_file()").count(),
-        "契约在案判据只在 `api::gating_findings`（drift 侧 `is_file` 仅资产枚举用）"
+        code.matches("is_file").count(),
+        code.matches("index.is_file()").count() + code.matches("metadata.is_file()").count(),
+        "除 `assets_hash` 两处外零直接读盘判定"
     );
-    assert!(!source.contains("首期 MUST NOT"), "零旧口径字样");
 }
 
 // ===========================================================================
@@ -3296,6 +3702,39 @@ fn api_model(temp: &TempDir, gate: &str, apis: &str) {
     );
 }
 
+/// 同 [`api_model`]，但元素置为留空接口面 + 落派生 md：只关心两桶读数的夹具不再被
+/// 契约资产债（P4 两条提示）染成 `warnings`。
+fn api_model_quiet(temp: &TempDir, gate: &str, apis: &str) {
+    temp.write_model_quiet(&format!(
+        concat!(
+            "[element.\"Auth\"]
+kind = \"module\"
+gate = \"off\"
+path = [\"./src/auth/\"]
+
+",
+            "[element.\"Billing\"]
+kind = \"module\"
+gate = \"{gate}\"
+path = [\"./src/billing/\"]
+
+",
+            "[[relation]]
+from = \"Billing\"
+to = \"Auth\"
+{apis}",
+        ),
+        gate = gate,
+        apis = apis
+    ));
+    temp.write(
+        "src/auth/token.ts",
+        "export const alpha = 1;
+export const gamma = 2;
+",
+    );
+}
+
 /// 条目里的元素对（`(from, to, kind)` 三元组清单）。
 fn entry_kinds(entries: &[super::ArchiDriftEntry]) -> Vec<(String, String, ArchiDriftKind)> {
     entries
@@ -3310,20 +3749,42 @@ fn entry_kinds(entries: &[super::ArchiDriftEntry]) -> Vec<(String, String, Archi
         .collect()
 }
 
-/// 观察项里的元素对（`(from, to, kind)` 三元组清单）。
-fn observation_kinds(
-    entries: &[super::ArchiDriftObservation],
-) -> Vec<(String, String, ArchiObservationKind)> {
-    entries
+/// 声明侧条目（`unfulfilledDeclaration` / `unusedDeclaration`）：观察桶退役后两值分居
+/// `errors[]`（元素有代码）与 `warnings[]`（未激活 / 不可判 / 依赖事实取不到），本 helper
+/// 按 `kind` 从两桶合并取数。
+fn declarations(report: &Report) -> Vec<&super::ArchiDriftEntry> {
+    report
+        .errors
         .iter()
-        .map(|entry| (entry.from.clone(), entry.to.clone(), entry.kind))
+        .chain(report.warnings.iter())
+        .filter(|entry| {
+            matches!(
+                entry.kind,
+                ArchiDriftKind::UnfulfilledDeclaration | ArchiDriftKind::UnusedDeclaration
+            )
+        })
         .collect()
 }
 
-/// 正向：strict 引入方 + 事实多出一项 → `errors` 恰一条 `undeclaredApi`，`gate =
-/// Some(strict)`，文案点名多出的名字与档位。
+/// 声明侧条目的 `(from, to, kind)` 三元组清单。
+fn observation_kinds(report: &Report) -> Vec<(String, String, ArchiDriftKind)> {
+    declarations(report)
+        .into_iter()
+        .map(|entry| {
+            (
+                entry.from.clone().unwrap_or_default(),
+                entry.to.clone().unwrap_or_default(),
+                entry.kind,
+            )
+        })
+        .collect()
+}
+
+/// 正向（AC-1 / P2）：引入方 `gate = strict` + 事实多出一项 → `warnings` 恰一条
+/// `undeclaredApi`（P2 恒 warn，档位零参与），`gate` 只作事实投影，文案点名多出的名字且
+/// 不带档位定级措辞。
 #[test]
-fn 两桶装配strict多出进errors() {
+fn 两桶装配strict多出进warnings() {
     let temp = TempDir::new("api-strict-used-only");
     api_model(&temp, "strict", "apis = [\"alpha\"]\n");
     temp.write(
@@ -3332,36 +3793,36 @@ fn 两桶装配strict多出进errors() {
     );
     let report = run_full(temp.root()).expect("判定应成功");
     assert_eq!(
-        entry_kinds(&report.errors),
+        entry_kinds(&report.warnings),
         vec![(
             "Billing".to_owned(),
             "Auth".to_owned(),
             ArchiDriftKind::UndeclaredApi
         )],
-        "strict 引入方：用了没声明进 errors"
+        "strict 引入方：用了没声明仍进 warnings"
     );
+    assert!(report.errors.is_empty(), "P2 恒 warn ⇒ 零 errors");
     assert_eq!(
-        report.errors[0].gate,
+        report.warnings[0].gate,
         Some(crate::dto::GateTier::Strict),
-        "档位取引入方"
+        "档位取引入方（只是事实投影）"
     );
     assert!(
-        report.errors[0].message.contains("gamma"),
+        report.warnings[0].message.contains("gamma"),
         "文案点名多出的名字：{}",
-        report.errors[0].message
+        report.warnings[0].message
     );
     assert!(
-        report.errors[0].message.contains("strict"),
-        "文案点名档位：{}",
-        report.errors[0].message
+        !report.warnings[0].message.contains("strict"),
+        "文案零档位定级措辞：{}",
+        report.warnings[0].message
     );
-    assert!(report.warnings.is_empty(), "warn 面无条目");
     assert_eq!(
         report.status,
-        ArchiCheckStatus::Errors,
-        "errors 非空 ⇒ status = errors"
+        ArchiCheckStatus::Warnings,
+        "warnings 非空 ⇒ status = warnings"
     );
-    assert!(!report.passed(), "status = errors ⇒ passed = false");
+    assert!(report.passed(), "warnings 不阻断门禁");
 }
 
 /// 正向：warn 引入方同形态 → `warnings` 恰一条、`errors` 空、`status = warnings`、
@@ -3392,9 +3853,11 @@ fn 两桶装配warn多出进warnings() {
     assert!(report.passed(), "warnings 不阻断门禁");
 }
 
-/// 正向：off 引入方同形态 → 零条目（三数组皆不出现该名字）。
+/// 正向（AC-1 的反证）：`off` 引入方同形态 → **同样**一条 `undeclaredApi` 进
+/// `warnings`（档位不参与定级，`off` 不再是「零条目臂」），且该元素的文件照常进
+/// `matched[]`。
 #[test]
-fn 两桶装配off零条目() {
+fn 两桶装配off也落warnings() {
     let temp = TempDir::new("api-off-used-only");
     api_model(&temp, "off", "apis = [\"alpha\"]\n");
     temp.write(
@@ -3403,22 +3866,37 @@ fn 两桶装配off零条目() {
     );
     let report = run_full(temp.root()).expect("判定应成功");
     assert!(report.errors.is_empty(), "off ⇒ 零 errors");
-    assert!(report.warnings.is_empty(), "off ⇒ 零 warnings");
-    assert!(
-        !report
-            .observations
-            .iter()
-            .any(|entry| entry.kind == ArchiObservationKind::UnusedDeclaration),
-        "off 引入方也不产观察项：{:?}",
-        report.observations
+    assert_eq!(
+        entry_kinds(&report.warnings),
+        vec![(
+            "Billing".to_owned(),
+            "Auth".to_owned(),
+            ArchiDriftKind::UndeclaredApi
+        )],
+        "off 引入方同样一条 undeclaredApi"
     );
-    assert_eq!(report.status, ArchiCheckStatus::Clean, "全无条目 ⇒ clean");
+    assert_eq!(
+        report.warnings[0].gate,
+        Some(crate::dto::GateTier::Off),
+        "档位取引入方（事实投影）"
+    );
+    assert!(
+        report
+            .scan
+            .matched
+            .iter()
+            .any(|matched| matched.element == "Billing"),
+        "off 元素的文件进 matched[]（归属不读档位）"
+    );
+    assert_eq!(report.status, ArchiCheckStatus::Warnings);
+    assert!(report.passed(), "warnings 不阻断门禁");
 }
 
-/// 正向：声明多一项（事实少 `beta`）→ `observations` 恰一条 `unusedDeclaration`、
-/// `status = clean`、`passed = true`（观察项不进门禁）。
+/// 正向（①ᵃ 同族同构 / P3）：声明多一项（事实少 `beta`）且引入方有代码 + 有 import 事实
+/// ⇒ `errors` 恰一条 `unusedDeclaration`、`status = errors`、`passed = false`；文案点名未出
+/// 现的名字与三条取数上限。
 #[test]
-fn 两桶装配声明多出只作观察项() {
+fn 两桶装配声明多出有代码即errors() {
     let temp = TempDir::new("api-declared-only");
     api_model(&temp, "strict", "apis = [\"alpha\", \"beta\"]\n");
     temp.write(
@@ -3426,19 +3904,23 @@ fn 两桶装配声明多出只作观察项() {
         "import { alpha } from '../auth/token';\n",
     );
     let report = run_full(temp.root()).expect("判定应成功");
-    assert!(report.errors.is_empty(), "声明多出不是错误");
     assert_eq!(
-        observation_kinds(&report.observations),
+        entry_kinds(&report.errors),
         vec![(
             "Billing".to_owned(),
             "Auth".to_owned(),
-            ArchiObservationKind::UnusedDeclaration
+            ArchiDriftKind::UnusedDeclaration
         )],
-        "声明没用恰一条观察项"
+        "有代码 + 有事实 ⇒ 声明没用落 errors"
     );
-    assert_eq!(report.status, ArchiCheckStatus::Clean);
-    assert!(report.passed(), "观察项永不进 status / passed");
-    let message = &report.observations[0].message;
+    assert!(
+        report.warnings.is_empty(),
+        "warn 面无条目：{:?}",
+        report.warnings
+    );
+    assert_eq!(report.status, ArchiCheckStatus::Errors);
+    assert!(!report.passed(), "status = errors ⇒ passed = false");
+    let message = report.errors[0].message.clone();
     assert!(message.contains("beta"), "文案点名未出现的名字：{message}");
     assert!(
         message.contains("不再依赖") && message.contains("名字写错"),
@@ -3456,11 +3938,41 @@ fn 两桶装配声明多出只作观察项() {
     );
 }
 
+/// 边界（降级一「未激活」）：声明多一项但引入方 `path` 下零源文件 ⇒ 同一条落
+/// `warnings[]`、`status = warnings`、`passed = true`（P3 家族的另一档）。
+#[test]
+fn 两桶装配声明多出无代码落warnings() {
+    let temp = TempDir::new("api-declared-only-inactive");
+    api_model(&temp, "strict", "apis = [\"alpha\", \"beta\"]\n");
+    // 目录在盘但零源文件（只有一份说明文档）⇒ 勾不上「有代码」
+    temp.write("src/billing/notes.md", "# 说明\n");
+
+    let report = run_full(temp.root()).expect("判定应成功");
+    assert!(
+        report.errors.is_empty(),
+        "无代码 ⇒ 零 errors：{:?}",
+        report.errors
+    );
+    let unused: Vec<&super::ArchiDriftEntry> = report
+        .warnings
+        .iter()
+        .filter(|entry| entry.kind == ArchiDriftKind::UnusedDeclaration)
+        .collect();
+    assert_eq!(unused.len(), 1, "声明没用仍留一条（降级到 warnings）");
+    assert!(
+        unused[0].message.contains("未激活"),
+        "文案点名成因「未激活」：{}",
+        unused[0].message
+    );
+    assert_eq!(report.status, ArchiCheckStatus::Warnings);
+    assert!(report.passed(), "降级档不阻断门禁");
+}
+
 /// 边界：关系省略 `apis`（冷启动）→ 零新增条目（两桶段整体跳过）。
 #[test]
 fn 两桶装配省略apis零条目() {
     let temp = TempDir::new("api-absent");
-    api_model(&temp, "strict", "");
+    api_model_quiet(&temp, "strict", "");
     temp.write(
         "src/billing/x.ts",
         "import { alpha, gamma } from '../auth/token';\n",
@@ -3469,12 +3981,11 @@ fn 两桶装配省略apis零条目() {
     assert!(report.errors.is_empty(), "省略 apis ⇒ 零 errors");
     assert!(report.warnings.is_empty(), "省略 apis ⇒ 零 warnings");
     assert!(
-        !report
-            .observations
+        !declarations(&report)
             .iter()
-            .any(|entry| entry.kind == ArchiObservationKind::UnusedDeclaration),
+            .any(|entry| entry.kind == ArchiDriftKind::UnusedDeclaration),
         "省略 apis ⇒ 零 unusedDeclaration：{:?}",
-        report.observations
+        declarations(&report)
     );
     assert_eq!(report.status, ArchiCheckStatus::Clean);
 }
@@ -3483,7 +3994,7 @@ fn 两桶装配省略apis零条目() {
 #[test]
 fn 两桶装配全匹配零条目() {
     let temp = TempDir::new("api-exact");
-    api_model(&temp, "strict", "apis = [\"alpha\", \"gamma\"]\n");
+    api_model_quiet(&temp, "strict", "apis = [\"alpha\", \"gamma\"]\n");
     temp.write(
         "src/billing/x.ts",
         "import { alpha, gamma } from '../auth/token';\n",
@@ -3491,34 +4002,41 @@ fn 两桶装配全匹配零条目() {
     let report = run_full(temp.root()).expect("判定应成功");
     assert!(report.errors.is_empty(), "全匹配零错误");
     assert!(report.warnings.is_empty(), "全匹配零警告");
-    assert!(report.observations.is_empty(), "全匹配零观察项");
+    assert!(declarations(&report).is_empty(), "全匹配零观察项");
     assert_eq!(report.status, ArchiCheckStatus::Clean);
 }
 
 /// 边界：同一元素对无 import 且 `apis` 非空 → `unfulfilledDeclaration` 与
-/// `unusedDeclaration` 并存（两条事实不同，允许并存）。
+/// `unusedDeclaration` 并存（两条事实不同，允许并存）；引入方零 import 事实 ⇒ 两条同落
+/// `warnings[]`（第三降级），`status = warnings`。
 #[test]
 fn 两桶装配两观察项并存() {
-    let temp = TempDir::new("api-both-observations");
+    let temp = TempDir::new("api-both-declarations");
     api_model(&temp, "strict", "apis = [\"alpha\"]\n");
     temp.write("src/billing/x.ts", "export const local = 1;\n");
     let report = run_full(temp.root()).expect("判定应成功");
     assert_eq!(
-        observation_kinds(&report.observations),
+        observation_kinds(&report),
         vec![
             (
                 "Billing".to_owned(),
                 "Auth".to_owned(),
-                ArchiObservationKind::UnfulfilledDeclaration
+                ArchiDriftKind::UnfulfilledDeclaration
             ),
             (
                 "Billing".to_owned(),
                 "Auth".to_owned(),
-                ArchiObservationKind::UnusedDeclaration
+                ArchiDriftKind::UnusedDeclaration
             ),
         ],
         "声明未兑现与声明没用并存（两条事实、零去重）"
     );
+    assert!(
+        report.errors.is_empty(),
+        "零 import 事实 ⇒ 两条同落 warnings"
+    );
+    assert_eq!(report.status, ArchiCheckStatus::Warnings);
+    assert!(report.passed(), "降级档不阻断门禁");
 }
 
 /// 异常：两桶条目的 `occurrences` 与该元素对全部命中边逐条同形（按 file / line 排序，
@@ -3536,8 +4054,8 @@ fn 两桶条目命中点同形() {
         "import { gamma } from '../auth/token';\n",
     );
     let report = run_full(temp.root()).expect("判定应成功");
-    assert_eq!(report.errors.len(), 1, "恰一条 undeclaredApi");
-    let occurrences = &report.errors[0].occurrences;
+    assert_eq!(report.warnings.len(), 1, "恰一条 undeclaredApi");
+    let occurrences = &report.warnings[0].occurrences;
     assert_eq!(occurrences.len(), 2, "两条命中边各一条命中点");
     assert_eq!(
         occurrences
@@ -3553,7 +4071,8 @@ fn 两桶条目命中点同形() {
     }
 }
 
-/// 边界：报告 `version` 与顶层字段集不因两桶而扩（`version == 3`，条目键集不变）。
+/// 边界：报告 `version` 与顶层字段集不因两桶而扩（`version == 4`，`observations` / `mode` /
+/// `base` 三键离场，条目键集不变）。
 #[test]
 fn 两桶不扩报告字段集() {
     let temp = TempDir::new("api-report-shape");
@@ -3571,13 +4090,10 @@ fn 两桶不扩报告字段集() {
         keys,
         vec![
             "apiFindings",
-            "base",
             "change",
             "errors",
-            "mode",
             "model",
             "modelHash",
-            "observations",
             "root",
             "scan",
             "status",
@@ -3586,10 +4102,10 @@ fn 两桶不扩报告字段集() {
             "version",
             "warnings",
         ],
-        "顶层键集零扩张"
+        "顶层键集（version = 4：mode / base / observations 净删除）"
     );
-    assert_eq!(json["version"], 3, "报告版本仍为 3");
-    let entry = json["errors"][0].as_object().expect("条目为对象");
+    assert_eq!(json["version"], 4, "报告版本为 4");
+    let entry = json["warnings"][0].as_object().expect("条目为对象");
     let mut entry_keys: Vec<&str> = entry.keys().map(String::as_str).collect();
     entry_keys.sort();
     assert_eq!(
@@ -3598,7 +4114,7 @@ fn 两桶不扩报告字段集() {
         "条目键集零扩张（新增取值不扩字段）"
     );
     assert_eq!(
-        json["errors"][0]["kind"], "undeclaredApi",
+        json["warnings"][0]["kind"], "undeclaredApi",
         "线格式 camelCase"
     );
 }
@@ -3624,12 +4140,11 @@ fn 两桶装配from元素缺席跳过() {
         entry_kinds(&report.errors)
     );
     assert!(
-        !report
-            .observations
+        !declarations(&report)
             .iter()
-            .any(|entry| entry.kind == ArchiObservationKind::UnusedDeclaration),
+            .any(|entry| entry.kind == ArchiDriftKind::UnusedDeclaration),
         "gate 取不到 ⇒ 零 unusedDeclaration：{:?}",
-        report.observations
+        declarations(&report)
     );
     assert!(
         !report.model.structural_errors.is_empty(),
@@ -3637,64 +4152,60 @@ fn 两桶装配from元素缺席跳过() {
     );
 }
 
-/// 边界（定级分支单点，源码复核）：`errors.push` / `warnings.push` 只出现在既有 ⑥ 段与
-/// 新增两桶段（⑦ᵃ）——无第三处定级点、⑦ 之后零 push。
+/// 异常（装配单点源码锚）：元素事实恰一处构建、契约判据恰一处装配且吃同一份事实、
+/// `status` 推导恰一处调用且吃**全量** `apiFindings`；退役词汇（`gating_findings` /
+/// `ArchiObservation` / `ArchiDriftMode`）在代码面零命中。
 #[test]
-fn 定级分支单点源码复核() {
+fn 装配单点源码锚() {
     let source = include_str!("mod.rs");
-    let six = source
-        .split("// ⑥ 对账：声明 vs 依赖事实")
-        .nth(1)
-        .expect("⑥ 段在案")
-        .split("// ⑦ ① 声明未兑现")
-        .next()
-        .expect("⑦ 段边界在案");
+    let code = source
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("//"))
+        .collect::<Vec<_>>()
+        .join("\n");
+
     assert_eq!(
-        six.matches("errors.push(").count(),
-        2,
-        "⑥ 段两处：引入方 strict + path 失效 strict"
-    );
-    assert_eq!(
-        six.matches("warnings.push(").count(),
-        3,
-        "⑥ 段三处：目标未建模 + warn 引入方 + path 失效 warn"
-    );
-    let two_bucket = source
-        .split("// ⑦ᵃ 名字级两桶")
-        .nth(1)
-        .expect("⑦ᵃ 段在案")
-        .split("// ⑧ 契约判据")
-        .next()
-        .expect("⑧ 段边界在案");
-    assert_eq!(
-        two_bucket.matches("errors.push(").count(),
+        code.matches("ElementFacts::build(").count(),
         1,
-        "两桶段只一处 errors.push（strict 臂）"
+        "元素事实唯一构建点"
     );
     assert_eq!(
-        two_bucket.matches("warnings.push(").count(),
+        code.matches("crate::api::findings(").count(),
         1,
-        "两桶段只一处 warnings.push（warn 臂）"
+        "契约判据唯一装配点"
     );
     assert!(
-        two_bucket.contains("GateTier::Off => {}"),
-        "off 引入方零条目臂在案"
-    );
-    // 全文件合计：定级面 push 恰为两段之和，其余 push 只属模型警告面
-    assert_eq!(
-        source.matches("errors.push(").count(),
-        3,
-        "全文件 errors.push 恰三处（⑥ 两处 + 两桶一处）"
+        code.contains("crate::api::findings(input.root, &graph.elements, &facts)"),
+        "契约判据与漂移判据共用同一份元素事实"
     );
     assert_eq!(
-        source.matches("model_warnings.push(").count(),
-        2,
-        "模型警告两处（noPath / pathNotFound），不属定级面"
+        code.matches("fn derive_status(").count(),
+        1,
+        "状态推导单点定义"
     );
     assert_eq!(
-        source.matches("warnings.push(").count(),
-        6,
-        "全文件 warnings.push = ⑥ 三处 + 两桶一处 + 模型警告两处"
+        code.matches("let status = derive_status(").count(),
+        1,
+        "状态推导恰一处调用"
+    );
+    assert!(
+        code.contains("&api_findings,"),
+        "`status` 推导吃全量 `apiFindings`（不只 error 档）"
+    );
+    assert!(
+        !code.contains("gating_findings"),
+        "`mod.rs` 代码面零 `gating_findings`（两层退役）"
+    );
+    assert!(
+        !code.contains("ArchiObservation"),
+        "`mod.rs` 代码面零 `ArchiObservation`（观察项退役）"
+    );
+    // `ArchiDriftModel` 含 `ArchiDriftMode` 子串，先剔除前者再判
+    assert!(
+        !code
+            .replace("ArchiDriftModel", "")
+            .contains("ArchiDriftMode"),
+        "`mod.rs` 代码面零 `ArchiDriftMode`（模式轴撤线）"
     );
 }
 

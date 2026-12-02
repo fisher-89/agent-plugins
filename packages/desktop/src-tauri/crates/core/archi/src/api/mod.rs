@@ -1,5 +1,5 @@
 //! 模块 API 接口面：手写 `<叶段>.schema.json`（唯一凭据）+ 纯散文 `<叶段>.md` →
-//! 三类生成物 → 十条判据的判定与装配层。
+//! 三类生成物 → 十一判据的判定与装配层。
 //!
 //! **三资产分工**：拓扑在 `graph/model/*.toml`（谁在谁的里面、谁依赖谁）、接口在同目录
 //! `<叶段>.schema.json`（跨过这条边时接触面长什么样，**唯一凭据**）、理由在同目录
@@ -13,14 +13,12 @@
 //! 同一写盘单点——**端口是类型，不是实现**，不破「本 crate 只读盘」。
 //!
 //! **零 md 回落**：读面只从 `.schema.json` 取接口事实，MUST NOT 解析文档正文（历史
-//! `api-*` fence 视为普通内容）。接口文件不在盘 ⇒ 该元素「接口未写」（零判据）；在盘但
-//! 校验失败 ⇒ [`ApiError`] **停摆**（不产半真报告）。
+//! `api-*` fence 视为普通内容）。接口文件不在盘 ⇒ 该元素「接口未写」（由 `schemaMissing`
+//! 报，P4 恒 warn）；在盘但校验失败 ⇒ [`ApiError`] **停摆**（不产半真报告）。
 //!
-//! **接口面启用条件（冷启动纪律）**：任一 `path` 非空 ∧ `api = declared` 元素的
-//! `<叶段>.schema.json` 在盘 ⇒ 启用；否则判据返回空集且既有漂移语料逐字不变。散落的
-//! 与任何元素无关的 `*.md` / `*.schema.json`、以及 `api = none` 元素在盘的 schema 都**不是**
-//! 启用证据。
-//! 一旦启用即**全部 `path` 非空元素**纳入判据，无白名单、无开关、无部分豁免。
+//! **没有「接口面启用」这一层**（本变更退役）：全部 `path` 非空元素参与判据，无纳管子
+//! 集、无白名单、无开关、无部分豁免——冷启动态由 `schemaMissing` / `docMissing` 的读数
+//! 表达，而不是一个布尔前置。
 //!
 //! 边界：零 UI 框架 / 零库句柄 / 零子进程 / 零工作流与编排 crate 依赖 / 零工作区
 //! 配置读取。
@@ -34,13 +32,14 @@ pub mod paths;
 pub mod render;
 pub mod schema;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
+use crate::drift::fact::ElementFacts;
 use crate::drift::report::ArchiApiFinding;
 use crate::dto::{
     ApiStatus, ArchiApiCheck, ArchiApiMeta, ArchiApiRef, ArchiApiWriteOutcome, ArchiElement,
@@ -170,8 +169,8 @@ pub struct ApiCheckInput<'a> {
     pub symbols: &'a BTreeMap<String, Vec<ApiSymbol>>,
     /// FQN → 派生 `<叶段>.md` 是否在盘（check 侧唯一读取面：零读盘）
     pub doc_present: &'a BTreeMap<String, bool>,
-    /// 接口面是否启用（`false` ⇒ 判据空集）
-    pub enabled: bool,
+    /// 元素事实（档位的第二入参；`drift` 侧同批构建的唯一一份）
+    pub facts: &'a ElementFacts,
 }
 
 /// 生成载元单点（`CARGO_PKG_VERSION` + `common.json` 的 `sha256` 摘要 + 规则表）。
@@ -264,16 +263,12 @@ pub(crate) fn protocol_key(name: &str) -> String {
     name.to_ascii_lowercase()
 }
 
-/// 十条接口判据的**对外唯一入口**：`enabled == false` → 空 `Vec`（接口面未启用）；
-/// 否则委托 [`check::check`] 单点求值，再按 `(kind, element, target)` 稳定排序（可逐字
-/// diff 的报告）。
+/// 十一条接口判据的**对外唯一入口**：委托 [`check::check`] 单点求值，再按
+/// `(kind, element, target)` 稳定排序（可逐字 diff 的报告）。
 ///
 /// 模块名与函数名分属不同命名空间（`api::check` 是模块、`api::check::check` 是函数），
 /// 对外只暴露本函数；调用方一律走 `api::check(input)`。
 pub fn check(input: ApiCheckInput<'_>) -> Vec<crate::drift::report::ArchiApiFinding> {
-    if !input.enabled {
-        return Vec::new();
-    }
     let mut findings = check::check(input);
     findings.sort_by(|left, right| {
         left.kind
@@ -285,18 +280,15 @@ pub fn check(input: ApiCheckInput<'_>) -> Vec<crate::drift::report::ArchiApiFind
     findings
 }
 
-/// 检查即生成预览（DTO 投影单点）：三类差异 + `enabled` + `meta()` 三面对照。
+/// 检查即生成预览（DTO 投影单点）：三类差异 + `meta()` 两面对照。
 ///
-/// 命令层零投影——`archi_api_check` 只是本函数 + `check_root` + 错误映射；
-/// `enabled = false` 仍 `Ok`（应生成集只含 `INDEX.toml`，`missing` 照实报，面板据此
-/// 呈现冷启动态而非空面板）。
+/// 命令层零投影——`archi_api_check` 只是本函数 + `check_root` + 错误映射。冷启动态
+/// （应生成集只含 `INDEX.toml`）不需要开关位：`missing` 照实报，接口侧缺口由判据读数
+/// （`schemaMissing` / `docMissing`）呈现。
 pub fn artifact_check(root: &Path) -> Result<ArchiApiCheck, ApiError> {
     let diff = diff::compare(root)?;
     let meta = meta();
-    // 启用判据需元素表（经 `elements_of` 单点取数；模型结构诊断 ⇒ `ApiError::Element`）
-    let elements = elements_of(root)?;
     Ok(ArchiApiCheck {
-        enabled: enabled(root, &elements),
         meta: ArchiApiMeta {
             tool_version: meta.tool_version.to_owned(),
             common_digest: meta.common_digest,
@@ -307,12 +299,16 @@ pub fn artifact_check(root: &Path) -> Result<ArchiApiCheck, ApiError> {
     })
 }
 
-/// 接口判据装配单点：一次装载 → 由元素表派生启用 → 十条判据（稳定排序）。
+/// 接口判据装配单点：一次装载 → 十一条判据（稳定排序）。
 ///
 /// [`crate::drift::check`] 与 agent 工具 `archi_api` 共用本函数，MUST NOT 出现第二份
-/// 「接口输入装配」（两份必然在接口文件非法时分叉）。`enabled` 由元素表直判（
-/// [`enabled`] 单点），`api::check` 的对外入口仍保留 `enabled == false → 空集` 短路。
-pub fn findings(root: &Path, elements: &[ArchiElement]) -> Result<Vec<ArchiApiFinding>, ApiError> {
+/// 「接口输入装配」（两份必然在接口文件非法时分叉）。`facts` 由调用方给（判定的唯一
+/// 构建点），本函数不自建第二份元素事实。
+pub fn findings(
+    root: &Path,
+    elements: &[ArchiElement],
+    facts: &ElementFacts,
+) -> Result<Vec<ArchiApiFinding>, ApiError> {
     let snapshot = load_contracts(root, elements)?;
     Ok(check(ApiCheckInput {
         root,
@@ -321,61 +317,8 @@ pub fn findings(root: &Path, elements: &[ArchiElement]) -> Result<Vec<ArchiApiFi
         schemas: &snapshot.schemas,
         symbols: &snapshot.symbols,
         doc_present: &snapshot.doc_present,
-        enabled: enabled(root, elements),
+        facts,
     }))
-}
-
-/// `status` 纳管子集筛选单点：口径 = **接口承诺已成立**（`api = declared` ∧ schema 在盘）。
-///
-/// 入选 = `element` 非空 ∧ `api = declared` ∧ `<叶段>.schema.json` 在盘。**文档在盘与否
-/// 退出纳管口径**——`docMissing` 恒 `warn` 且两侧都不成立 ⇒ 永不纳管（否则存量文档债会
-/// 把状态词常规化为永久 `warnings`）；`api = none` 元素因其 schema 在盘即违约
-/// （`apiUnexpected`、`warn`）⇒ 也不纳管：留白违约是判据面的债，不是「承诺未兑现」。
-///
-/// 「接口在盘」的判定只在本函数一次性发生（Q9 的锚点），`drift` 侧 MUST NOT 自行判
-/// `is_file`，前端 / 命令层 MUST NOT 二次筛选。`element = None` 的条目落选（无归属即
-/// 无承诺可对）。
-pub fn gating_findings(
-    root: &Path,
-    elements: &[ArchiElement],
-    findings: &[ArchiApiFinding],
-) -> Vec<ArchiApiFinding> {
-    let gating: BTreeSet<&str> = elements
-        .iter()
-        .filter(|element| element.api == ApiStatus::Declared)
-        .filter(|element| schema_on_disk(root, &element.fqn))
-        .map(|element| element.fqn.as_str())
-        .collect();
-    findings
-        .iter()
-        .filter(|finding| {
-            finding
-                .element
-                .as_deref()
-                .is_some_and(|element| gating.contains(element))
-        })
-        .cloned()
-        .collect()
-}
-
-/// 接口面启用的唯一判据：任一 `path` 非空 ∧ `api = declared` 元素的
-/// `<叶段>.schema.json` 在盘。
-///
-/// **单点纯函数**：[`artifact_check`]（生成预览）与 [`findings`]（判据面）同调本函数，
-/// MUST NOT 从快照反推、MUST NOT 在命令层另判一套。MUST NOT 退化为「`<archi_models_dir>`
-/// 递归任意 `*.schema.json`」——散落的无关文件 MUST NOT 构成启用证据；`api = none`
-/// 元素在盘的 schema 是违约事实（`apiUnexpected`），同样 MUST NOT 构成启用证据。
-pub fn enabled(root: &Path, elements: &[ArchiElement]) -> bool {
-    elements
-        .iter()
-        .filter(|element| !element.path.is_empty())
-        .filter(|element| element.api == ApiStatus::Declared)
-        .any(|element| schema_on_disk(root, &element.fqn))
-}
-
-/// 接口文件是否在盘（形态非法的 FQN 一律按「不在盘」处理——它派生不出路径）。
-fn schema_on_disk(root: &Path, fqn: &str) -> bool {
-    paths::schema_path(root, fqn).is_some_and(|path| path.is_file())
 }
 
 /// 文档事实装配（**唯一装配点**）：派生 `<叶段>.md` 是否在盘，逐元素一次。

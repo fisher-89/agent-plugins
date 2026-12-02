@@ -1,0 +1,13 @@
+
+=== packages_desktop_vite-plus (vite-plus) · files=4 ===
+[32m11:36:21 (21756) INFO ProjectReader[39m Found 4 of 55537 file(s) to be mutated.
+[32m11:36:22 (21756) INFO Instrumenter[39m Instrumented 4 source file(s) with 276 mutant(s)
+[32m11:36:25 (21756) INFO ConcurrencyTokenProvider[39m Creating 8 test runner process(es).
+[32m11:37:07 (21756) INFO DryRunExecutor[39m Starting initial test run (vitest test runner with "perTest" coverage analysis). This may take a while.
+[32m11:37:50 (21756) INFO DryRunExecutor[39m Initial test run succeeded. Ran 405 tests in 42 seconds (net 21227.272499999923 ms, overhead 21736.727500000077 ms).
+[32m11:41:30 (21756) INFO JsonReporter[39m Your report can be found at: file:///D:/Projects/.worktrees/wps-claude-plugin/archi-assets-phase-responsibility/openspec/changes/archi-assets-phase-responsibility/reports/test/packages_desktop_vite-plus/mutation/mutation-seg-0.json
+[32m11:41:30 (21756) INFO MutationTestExecutor[39m Done in 5 minutes and 17 seconds.
+
+=== packages_desktop_src-tauri_rust (rust) · files=80 ===
+Found 132 mutants to test
+132 mutants tested in 6m: 4 caught, 128 unviable

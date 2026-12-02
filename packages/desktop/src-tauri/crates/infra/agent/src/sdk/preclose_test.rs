@@ -505,8 +505,8 @@ async fn 常态大报告只出计数() {
     let payload = notices[0].1;
     assert_eq!(
         payload["counts"]["scan"]["unmatched"],
-        Value::from(orphans.len() + 1),
-        "计数位等于清单长度（含 off 档元素覆盖文件）"
+        Value::from(orphans.len()),
+        "计数位等于清单长度（`off` 元素覆盖的文件进 matched，不占 unmatched）"
     );
     let text = payload.to_string();
     for orphan in &orphans {
@@ -528,8 +528,6 @@ async fn payload与drift_summary同源() {
 
     let report = archi::drift::check(archi::drift::CheckInput {
         root: root.path(),
-        mode: archi::drift::ArchiDriftMode::Full,
-        changed: &[],
         change: None,
         cancel: foundation::cancel::CancelFlag::never(),
     })
@@ -649,5 +647,93 @@ fn 自检任务失败分支带成因文案() {
     assert!(
         source.contains("ARCHI_PRECLOSE_SKIPPED"),
         "失败面走 archi_preclose_skipped 子类"
+    );
+}
+
+/// 异常（fail-open ②③）：**不改 `TurnDone`、不可阻断收敛**——触发面（T1 命中）与失败
+/// 面（`CheckError`）两形态的事件种类集合都 ⊆ `{SystemNotice}`（零 `TurnDone`、零
+/// `api_error`、零 `Message` / `MessageDelta`）；`before_done` 三臂一律正常返回
+/// （返回 `()`）；接收端先行关闭仍不 panic、不阻断收敛。
+///
+/// `JoinError` 臂不造人为崩溃——以「两个 match 臂共用同一 `archi_preclose_skipped`
+/// 常量」的源码锚覆盖（常量单点、字面量单处、`TurnDone` 只出现在 doc 禁令里）。
+#[tokio::test]
+async fn fail_open不改trundone且不可阻断收敛() {
+    // ① 触发面（T1 命中）：事件流恰一条 SystemNotice，零其它事件种类
+    let root = healthy_root("run-fail-open-trigger");
+    let turn = loop_turn(root.path());
+    let events = drive(&preclose::ArchiPreclose::new(), &turn, true, |_| {}).await;
+    assert_eq!(events.len(), 1, "触发面事件流只有一条，实际: {events:?}");
+    assert!(
+        matches!(events[0], AgentEventKind::SystemNotice { .. }),
+        "唯一事件是 SystemNotice（零 TurnDone）：{events:?}"
+    );
+
+    // ② 失败面（`CheckError`）：同样只有一条 SystemNotice，subtype 为 skipped
+    let broken = healthy_root("run-fail-open-error");
+    let config = foundation::layout::archi_config_path(broken.path());
+    std::fs::create_dir_all(config.parent().expect("父目录")).expect("建架构域目录");
+    std::fs::write(&config, "{ \"unknownKey\": [] }").expect("写配置");
+    let broken_turn = loop_turn(broken.path());
+    let failed = drive(&preclose::ArchiPreclose::new(), &broken_turn, true, |_| {}).await;
+    assert_eq!(failed.len(), 1, "失败面事件流只有一条，实际: {failed:?}");
+    let failed_notices = notices(&failed);
+    assert_eq!(failed_notices.len(), 1, "恰一条 notice");
+    assert_eq!(
+        failed_notices[0].0, "archi_preclose_skipped",
+        "失败面走 skipped 子类（不改 TurnDone 的 subtype / is_error）"
+    );
+    assert!(
+        failed_notices[0].1.get("reason").is_some(),
+        "payload 只有成因（不回灌模型、不携历史）：{:?}",
+        failed_notices[0].1
+    );
+
+    // ③ 接收端先行关闭（sender 侧 send 失败）：`before_done` 仍返回 `()`、零 panic
+    let closed_root = healthy_root("run-fail-open-closed");
+    let closed_turn = loop_turn(closed_root.path());
+    let hook = preclose::ArchiPreclose::new();
+    hook.start(&closed_turn).await;
+    let input = serde_json::json!({ "path": new_model_file(&closed_turn.cwd).to_string_lossy() });
+    hook.observe_tool("write", &input, &closed_turn.cwd);
+    let (sender, receiver) = mpsc::channel::<AgentEventKind>(1);
+    drop(receiver);
+    hook.before_done(&sender, &closed_turn).await;
+    drop(sender);
+    // 到达此处即「不可阻断收敛」：三臂签名返回 `()`，零 `Err` 上抛
+
+    // 源码锚：常量单点 + 字面量单处 + 零 TurnDone 代码面 + 失败面日志一行
+    let source = include_str!("preclose.rs");
+    assert_eq!(
+        source.matches("const ARCHI_PRECLOSE_SKIPPED").count(),
+        1,
+        "skipped 常量单点定义"
+    );
+    assert_eq!(
+        source.matches("\"archi_preclose_skipped\"").count(),
+        1,
+        "字面量只在常量定义处（零第二份副本）"
+    );
+    assert_eq!(
+        source.matches("ARCHI_PRECLOSE_SKIPPED").count(),
+        3,
+        "常量三处：定义 + 两个 match 臂（共用同一子类）"
+    );
+    let code = source
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("//"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(
+        !code.contains("TurnDone") && !code.contains("api_error"),
+        "代码面零 TurnDone / 零 api_error（本钩子不改终态事件）"
+    );
+    assert!(
+        !code.contains("Message"),
+        "代码面零 Message / MessageDelta（payload 不回灌模型）"
+    );
+    assert!(
+        source.contains("收口自检失败"),
+        "失败面在引擎日志留一行（可观测但不成事件）"
     );
 }

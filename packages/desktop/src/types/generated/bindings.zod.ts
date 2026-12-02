@@ -271,7 +271,6 @@ export const argsSchemas = {
 		}); },
 	get "archiDrift"() { return z.strictObject({
 			"root": z.string(),
-			"mode": z.lazy(() => ArchiDriftModeSchema),
 		}); },
 	get "archiFileTree"() { return z.strictObject({
 			"root": z.string(),
@@ -747,7 +746,6 @@ export const AppEnvironmentSchema = z.strictObject({
 });
 
 export const ArchiApiCheckSchema = z.strictObject({
-	get enabled() { return z.boolean(); },
 	get meta() { return ArchiApiMetaSchema; },
 	get mismatched() { return z.array(z.string()); },
 	get orphaned() { return z.array(z.string()); },
@@ -763,7 +761,7 @@ export const ArchiApiFindingSchema = z.strictObject({
 	get occurrences() { return z.array(ArchiDriftOccurrenceSchema); },
 });
 
-export const ArchiApiFindingKindSchema = z.union([z.literal("apiEntryMissing"), z.literal("apiMissing"), z.literal("apiUndeclared"), z.literal("apiSignatureMismatch"), z.literal("apiUnexpected"), z.literal("apiShadowing"), z.literal("apiRefMissing"), z.literal("apiNestedCrossCrate"), z.literal("apiConstructorDeclared"), z.literal("docMissing")]);
+export const ArchiApiFindingKindSchema = z.union([z.literal("apiEntryMissing"), z.literal("apiMissing"), z.literal("apiUndeclared"), z.literal("apiSignatureMismatch"), z.literal("apiUnexpected"), z.literal("apiShadowing"), z.literal("apiRefMissing"), z.literal("apiNestedCrossCrate"), z.literal("apiConstructorDeclared"), z.literal("docMissing"), z.literal("schemaMissing")]);
 
 export const ArchiApiMetaSchema = z.strictObject({
 	get toolVersion() { return z.string(); },
@@ -836,9 +834,7 @@ export const ArchiDriftEntrySchema = z.strictObject({
 	get occurrences() { return z.array(ArchiDriftOccurrenceSchema); },
 });
 
-export const ArchiDriftKindSchema = z.union([z.literal("undeclaredDependency"), z.literal("pathNotFound"), z.literal("ambiguousOwner"), z.literal("noPath"), z.literal("undeclaredApi")]);
-
-export const ArchiDriftModeSchema = z.union([z.literal("full"), z.literal("incremental")]);
+export const ArchiDriftKindSchema = z.union([z.literal("undeclaredDependency"), z.literal("pathNotFound"), z.literal("ambiguousOwner"), z.literal("noPath"), z.literal("undeclaredApi"), z.literal("unfulfilledDeclaration"), z.literal("unusedDeclaration")]);
 
 export const ArchiDriftModelSchema = z.strictObject({
 	get elements() { return z.int().min(0).max(4294967295); },
@@ -846,13 +842,6 @@ export const ArchiDriftModelSchema = z.strictObject({
 	get byGate() { return ArchiGateCountSchema; },
 	get structuralErrors() { return z.array(ArchiDiagnosticSchema); },
 	get warnings() { return z.array(ArchiDriftEntrySchema); },
-});
-
-export const ArchiDriftObservationSchema = z.strictObject({
-	get kind() { return ArchiObservationKindSchema; },
-	get from() { return z.string(); },
-	get to() { return z.string(); },
-	get message() { return z.string(); },
 });
 
 export const ArchiDriftOccurrenceSchema = z.strictObject({
@@ -865,17 +854,14 @@ export const ArchiDriftOccurrenceSchema = z.strictObject({
 export const ArchiDriftReportSchema = z.strictObject({
 	get version() { return z.int().min(0).max(4294967295); },
 	get timestamp() { return z.string(); },
-	get mode() { return ArchiDriftModeSchema; },
 	get root() { return z.string(); },
 	get change() { return z.string().nullable(); },
-	get base() { return z.string().nullable(); },
 	get modelHash() { return z.string(); },
 	get model() { return ArchiDriftModelSchema; },
 	get scan() { return ArchiScanReportSchema; },
 	get errors() { return z.array(ArchiDriftEntrySchema); },
 	get warnings() { return z.array(ArchiDriftEntrySchema); },
 	get suppressed() { return z.array(ArchiDriftSuppressedEntrySchema); },
-	get observations() { return z.array(ArchiDriftObservationSchema); },
 	get apiFindings() { return z.array(ArchiApiFindingSchema); },
 	get status() { return ArchiCheckStatusSchema; },
 });
@@ -969,8 +955,6 @@ export const ArchiModuleDetailSchema = z.strictObject({
 	get reading() { return z.string(); },
 });
 
-export const ArchiObservationKindSchema = z.union([z.literal("unfulfilledDeclaration"), z.literal("unusedDeclaration")]);
-
 export const ArchiRelationSchema = z.strictObject({
 	get from() { return z.string(); },
 	get to() { return z.string(); },
@@ -1002,8 +986,6 @@ export const ArchiResolvedEntrySchema = z.strictObject({
 });
 
 export const ArchiScanReportSchema = z.strictObject({
-	get mode() { return ArchiDriftModeSchema; },
-	get changedFiles() { return z.int().min(0).max(4294967295); },
 	get scannedFiles() { return z.int().min(0).max(4294967295); },
 	get excluded() { return z.array(ArchiExcludedFileSchema); },
 	get unmatchedFiles() { return z.array(z.string()); },

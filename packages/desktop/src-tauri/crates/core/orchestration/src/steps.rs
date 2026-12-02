@@ -10,9 +10,9 @@ use workflow::state::{
 use workflow::write::{phase_table, SessionAnchors};
 
 use crate::port::{
-    ArchiCheckMode, ArchiCheckRunner, ArchiveVcsPort, ArtifactGenerateRunner, BoxToolFuture,
-    MutationRunner, StaticCheckRunner, TestExecutionRunner, ToolCommand, ToolStepOutput,
-    ToolStepPort, ToolStepRequest,
+    ArchiCheckRunner, ArchiveVcsPort, ArtifactGenerateRunner, BoxToolFuture, MutationRunner,
+    StaticCheckRunner, TestExecutionRunner, ToolCommand, ToolStepOutput, ToolStepPort,
+    ToolStepRequest,
 };
 use crate::state::ArchivePreflight;
 
@@ -26,7 +26,7 @@ pub struct LocalToolSteps {
     test_execution: Arc<dyn TestExecutionRunner>,
     /// 突变执行缝（checks 边界 infra 实现；清单 / 补丁经本消费点 vcs 缝取数注入）
     mutation: Arc<dyn MutationRunner>,
-    /// 架构漂移门禁缝（`archi-runtime` 实现；变更集经本消费点 vcs 缝取数注入）
+    /// 架构漂移门禁缝（`archi-runtime` 实现；判定恒全仓、零 vcs 取数——本缝无变更集概念）
     archi: Arc<dyn ArchiCheckRunner>,
     /// 契约生成缝（`archi-runtime` 实现；`Option` 让「装配缺席」可表达、可断言——
     /// MUST NOT 用「永远 `Err` 的空实现」把装配缺失伪装成运行时失败）
@@ -281,22 +281,13 @@ async fn execute(
             );
             output
         }
-        ToolCommand::ArchiCheck { change_id, mode } => {
+        ToolCommand::ArchiCheck { change_id } => {
             // 磁盘面 port 收 name（报告目录派生为 name 化）：消费点经 id → 记录 →
             // name 解析（未建档显式 Err，与既有三 runner 同式）
             let name = resolve_change_name(store.as_ref(), &change_id, "架构漂移门禁")?;
-            // 观察口径由消费面声明（initialize 全量 / implement 增量）：
-            // 全量臂零 vcs 触碰——取数只会引入与基线架构无关的失败面（git 不可达
-            // 时基线架构检查照样执行）；增量臂的变更集唯一入口（vcs 缝取数注入
-            // runner——infra 侧零 git；取数失败显式传播为步失败，MUST NOT 降级空
-            // 清单——空清单会静默变成 noChanges = 假通过）
-            let changed = match mode {
-                ArchiCheckMode::Full => Vec::new(),
-                ArchiCheckMode::Incremental => {
-                    vcs.change_edit_set(Path::new(&step.root), "HEAD")?
-                }
-            };
-            let output = archi.run(&step.root, &name, mode, changed, cancel).await;
+            // 判定恒全仓、零 vcs 取数：本臂不持 `ArchiveVcsPort` 引用（变更集概念已
+            // 随模式轴退役——取数只会引入与架构判定无关的失败面）
+            let output = archi.run(&step.root, &name, cancel).await;
             audit_outcome(
                 store.as_ref(),
                 &run_id,

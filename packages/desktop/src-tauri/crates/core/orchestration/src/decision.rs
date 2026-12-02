@@ -24,7 +24,11 @@ pub struct CandidateReport {
     pub report: Option<String>,
 }
 
-/// 决策有界输入
+/// 决策有界输入。
+///
+/// 字段面是**有界契约**（零增删）：prompt 侧恒注入的「写权分工（缺陷类型 → 回哪个
+/// 相位）」对照段在 [`crate::prompt::decision_prompt`] 装配，不读本结构之外的事实、
+/// MUST NOT 成为白名单来源（回溯目标仍只由 `allowed` 决定）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DecisionInput {
     /// 失败相位 id

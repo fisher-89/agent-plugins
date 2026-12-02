@@ -658,7 +658,8 @@ fn api_status缺省与线形封闭() {
 
 /// 异常（封闭性 / `entry` 的开放值域）：`entry` 的值域是**开放集**（任意 repo 相对
 /// 路径），故它不派生任何词表——四面 `ALL` 的线词集合里零 `entry` 字样，且
-/// `DiagnosticKind` 仍九值、`ArchiApiFindingKind` 收缩为十值（入口四条判据同报一个 kind）。
+/// `DiagnosticKind` 仍九值、`ArchiApiFindingKind` 为十一值（入口四条判据同报一个 kind；
+/// 第十一值 `schemaMissing` 属资产段，与入口开放值域无关）。
 #[test]
 fn entry不派生词表且四面封闭() {
     assert_eq!(
@@ -674,8 +675,8 @@ fn entry不派生词表且四面封闭() {
     );
     assert_eq!(
         archi::drift::report::ArchiApiFindingKind::ALL.len(),
-        10,
-        "契约判据十值（四条入口理由同报 `apiEntryMissing`）"
+        11,
+        "契约判据十一值（四条入口理由同报 `apiEntryMissing`）"
     );
 
     let words: Vec<&str> = archi::dto::ElementKind::ALL
@@ -704,21 +705,22 @@ fn entry不派生词表且四面封闭() {
 // ===========================================================================
 // `doc` 面词汇三面（枚举 / `ALL` / 线格式词）与退役词汇组
 //
-// `ArchiApiFindingKind` 十值、`ApiFindingSeverity` 三值：线格式词与 `ALL` 逐值对拍
-// （金样与 IPC 面都只认这一份词表）；文档种类 / 文档来源 / 警告种类三组词汇随文档关联
-// 能力退役，零引用零定义。
+// `ArchiApiFindingKind` 十一值、`ApiFindingSeverity` 二值、`ArchiDriftKind` 七值：线格式词
+// 与 `ALL` 逐值对拍（金样与 IPC 面都只认这一份词表）；文档种类 / 文档来源 / 警告种类三组
+// 词汇随文档关联能力退役，观察项词汇（`ArchiObservationKind` 一族）随观察桶退役，
+// 零引用零定义。
 // ===========================================================================
 
-/// 正向：`ArchiApiFindingKind` 十值——`ALL` 逐值 `as_str` 两两不等，序列化值与 `as_str`
-/// 逐值相等（`doc` 组只剩 `docMissing` 一词）。
+/// 正向：`ArchiApiFindingKind` 十一值——`ALL` 逐值 `as_str` 两两不等，序列化值与 `as_str`
+/// 逐值相等（`doc` 组只剩 `docMissing` 一词，`schema` 组单成员 `schemaMissing`）。
 #[test]
 fn 契约判据十值三面对拍() {
     use archi::drift::report::ArchiApiFindingKind;
 
     assert_eq!(
         ArchiApiFindingKind::ALL.len(),
-        10,
-        "十值清单（`doc` 组只剩 `docMissing`）"
+        11,
+        "十一值清单（`doc` 组只剩 `docMissing`，`schema` 组单成员）"
     );
     let mut words = Vec::new();
     for kind in ArchiApiFindingKind::ALL {
@@ -746,7 +748,7 @@ fn 契约判据十值三面对拍() {
     let mut unique = words.clone();
     unique.sort_unstable();
     unique.dedup();
-    assert_eq!(unique.len(), 10, "十词两两不等：{words:?}");
+    assert_eq!(unique.len(), 11, "十一词两两不等：{words:?}");
     assert_eq!(
         ArchiApiFindingKind::ALL[0],
         ArchiApiFindingKind::ApiEntryMissing,
@@ -754,29 +756,128 @@ fn 契约判据十值三面对拍() {
     );
 }
 
-/// 正向 / 异常：`ApiFindingSeverity` 三值——`ALL` 逐值线词 `off` / `warn` / `error`，
-/// `severity()` 的返回值 ∈ `ALL`（十值逐值验证），零第四档残留。
+/// 正向 / 异常：`ApiFindingSeverity` 二值——`ALL` 逐值线词 `warn` / `error`，
+/// `severity()` 的返回值 ∈ `ALL`（十一值逐值验证），零 `off` 档残留。
 #[test]
-fn 档位三值封闭且severity落在其上() {
-    use archi::drift::report::{ApiFindingSeverity, ArchiApiFindingKind};
+fn 档位二值封闭且severity落在其上() {
+    use archi::drift::report::{severity, ApiFindingSeverity, ArchiApiFindingKind};
 
-    assert_eq!(ApiFindingSeverity::ALL.len(), 3, "档位三值");
+    assert_eq!(ApiFindingSeverity::ALL.len(), 2, "档位二值（off 已退役）");
     let words: Vec<&str> = ApiFindingSeverity::ALL
         .iter()
         .map(|severity| severity.as_str())
         .collect();
-    assert_eq!(words, vec!["off", "warn", "error"], "三值线词");
+    assert_eq!(words, vec!["warn", "error"], "二值线词");
 
+    // 档位是「类别 × 元素事实」的函数：两档事实下都必须落在封闭二值内
     for kind in ArchiApiFindingKind::ALL {
-        let severity = kind.severity();
+        for has_code in [true, false] {
+            let tier = severity(kind, has_code);
+            assert!(
+                ApiFindingSeverity::ALL.contains(&tier),
+                "{kind:?}（has_code = {has_code}）的档位落二值内：{tier:?}"
+            );
+        }
+    }
+    for word in ["off", "info", "fatal", "silent"] {
+        assert!(!words.contains(&word), "无第三档残留：{word}");
+    }
+}
+
+/// 正向：`ArchiDriftKind` 七值——长度、序与逐词逐字不变（前五值零漂移，两新值末位
+/// 追加），线格式词与 `serde_json` 线形逐值对拍且往返相等。crate 外视角：经 crate 根
+/// 再导出面读同一份词表（长度即红灯）。
+#[test]
+fn 漂移判据七值序与词零漂移() {
+    use archi::drift::report::ArchiDriftKind;
+
+    let expected = [
+        (ArchiDriftKind::UndeclaredDependency, "undeclaredDependency"),
+        (ArchiDriftKind::PathNotFound, "pathNotFound"),
+        (ArchiDriftKind::AmbiguousOwner, "ambiguousOwner"),
+        (ArchiDriftKind::NoPath, "noPath"),
+        (ArchiDriftKind::UndeclaredApi, "undeclaredApi"),
+        (
+            ArchiDriftKind::UnfulfilledDeclaration,
+            "unfulfilledDeclaration",
+        ),
+        (ArchiDriftKind::UnusedDeclaration, "unusedDeclaration"),
+    ];
+    assert_eq!(
+        ArchiDriftKind::ALL.len(),
+        7,
+        "七值清单（观察桶退役后并入的两值置末）"
+    );
+    assert_eq!(
+        ArchiDriftKind::ALL.to_vec(),
+        expected.iter().map(|(kind, _)| *kind).collect::<Vec<_>>(),
+        "逐位序与值不变（前五值零漂移、两新值末位）"
+    );
+
+    let mut words: Vec<&str> = Vec::new();
+    for (index, (kind, word)) in expected.iter().enumerate() {
+        assert_eq!(kind.as_str(), *word, "第 {index} 位线词逐字不变");
+        assert_eq!(
+            serde_json::to_value(kind).expect("序列化成功"),
+            serde_json::json!(word),
+            "{word} 的 serde 线形与 as_str 一致"
+        );
+        let back: ArchiDriftKind =
+            serde_json::from_value(serde_json::json!(*word)).expect("反序列化成功");
+        assert_eq!(back, *kind, "{word} 往返逐值相等");
+        words.push(*word);
+    }
+
+    let mut unique = words.clone();
+    unique.sort_unstable();
+    unique.dedup();
+    assert_eq!(unique.len(), 7, "七词两两不等：{words:?}");
+    for word in &words {
         assert!(
-            ApiFindingSeverity::ALL.contains(&severity),
-            "{kind:?} 的档位落三值内：{severity:?}"
+            word.chars()
+                .next()
+                .is_some_and(|first| first.is_ascii_lowercase())
+                && word.chars().all(|ch| ch.is_ascii_alphanumeric()),
+            "camelCase 线词（首字符小写、零分隔符）：{word}"
         );
     }
-    for word in ["info", "fatal", "silent"] {
-        assert!(!words.contains(&word), "无第四档残留：{word}");
+    assert_eq!(
+        archi::ArchiDriftKind::ALL.len(),
+        7,
+        "crate 根再导出面同源（词表只有一份）"
+    );
+}
+
+/// 异常（观察项退役）：`ArchiObservationKind` 与观察项条目类型在 crate 内零定义、crate
+/// 根 `pub use` 面零命中——「编译期不可达」在测试里写不出来（写出来即编译失败），故以
+/// 源码锚双向断言（定义面 + 再导出面）；并以漂移七值仍可达反证是**净删除**而非改名。
+#[test]
+fn 观察项词汇零定义且再导出面零命中() {
+    // 标识符由片段拼出：避免断言面自身命中造成的假阴性
+    let retired = [
+        format!("Archi{}Kind", "Observation"),
+        format!("Archi{}Observation", "Drift"),
+    ];
+    let sources = [
+        (include_str!("../src/drift/report.rs"), "报告词汇定义面"),
+        (include_str!("../src/lib.rs"), "crate 根再导出面"),
+        (include_str!("../src/drift/mod.rs"), "判定装配面"),
+    ];
+    for (source, face) in sources {
+        for name in &retired {
+            assert!(
+                !source.contains(name.as_str()),
+                "{face}零命中退役标识符：{name}"
+            );
+        }
     }
+
+    // 反证：收缩是净删除——漂移七值仍从 crate 根可达
+    assert_eq!(
+        archi::ArchiDriftKind::ALL.len(),
+        7,
+        "漂移判据七值仍可达（观察项不是改名迁入）"
+    );
 }
 
 /// 异常（退役词汇组）：本文件与产品源码内三个退役类型标识符零引用；

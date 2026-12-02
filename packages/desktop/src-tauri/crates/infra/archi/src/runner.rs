@@ -10,33 +10,27 @@
 
 use std::path::Path;
 
-use archi::drift::{check, ArchiCheckStatus, ArchiDriftMode, ArchiDriftReport, CheckError};
+use archi::drift::{check, ArchiCheckStatus, ArchiDriftReport, CheckError};
 use foundation::cancel::CancelFlag;
 use foundation::layout::{change_reports, ReportSlot};
 use orchestration::port::{
-    ArchiCheckMode, ArchiCheckOutcome, ArchiCheckRunner, ArtifactGenerateOutcome,
-    ArtifactGenerateRunner, BoxToolFuture, RunFault, ToolStepOutput,
+    ArchiCheckOutcome, ArchiCheckRunner, ArtifactGenerateOutcome, ArtifactGenerateRunner,
+    BoxToolFuture, RunFault, ToolStepOutput,
 };
 use orchestration::verdict::MAX_REPORT_CHARS;
 
 use crate::report::write_report;
 use crate::LocalArchiCheck;
 
-/// 失败态固定处置提示（提示来自本常量，MUST NOT 改动 `prompts/` 静态角色 md）。
-const FIX_HINT: &str = "先按模型改代码；若真实设计如此，应回到 dev-design 补模型声明，\
-                        MUST NOT 在此处硬改代码消违例";
+/// 失败态处置提示（**单常量两段可选句**，各占一行；取舍见 [`fix_hint`]）。
+///
+/// 两段分别对两类缺陷的落点：拓扑类缺陷（缺元素 / 缺边 / `kind` 错）只有 `proposal` 能
+/// 补；登记类（`entry` / `path` / `apis` / schema / doc）本相位可写。MUST NOT 拆成两个
+/// 常量、MUST NOT 在 `prompts/` 静态角色 md 里另存第二份副本。
+const FIX_HINT: &str = "拓扑类（缺元素 / 缺边 / kind 错）：先按模型改代码；若真实设计如此，应回 proposal 补拓扑声明，MUST NOT 在此处硬改代码消违例\n登记类（entry / path / apis / schema / doc）：改登记字段或补资产（本相位可写）；MUST NOT 改拓扑来迁就实现";
 
 /// 截断留痕尾注。
 const TRUNCATED: &str = "…（已截断，全量见报告文件）";
-
-/// port 词 → 判定域词的唯一映射点（port 面零 `archi` 词汇泄漏，判定面零 port
-/// 词汇）。
-fn drift_mode(mode: ArchiCheckMode) -> ArchiDriftMode {
-    match mode {
-        ArchiCheckMode::Full => ArchiDriftMode::Full,
-        ArchiCheckMode::Incremental => ArchiDriftMode::Incremental,
-    }
-}
 
 impl LocalArchiCheck {
     /// 时间戳 → 文件名主干：只保留 ASCII 数字与 `T` / `Z`（`2026-10-20T08:31:12Z` →
@@ -63,14 +57,7 @@ impl Default for LocalArchiCheck {
 }
 
 impl ArchiCheckRunner for LocalArchiCheck {
-    fn run(
-        &self,
-        root: &str,
-        name: &str,
-        mode: ArchiCheckMode,
-        changed: Vec<String>,
-        cancel: CancelFlag,
-    ) -> BoxToolFuture {
+    fn run(&self, root: &str, name: &str, cancel: CancelFlag) -> BoxToolFuture {
         let root = root.to_owned();
         let name = name.to_owned();
         Box::pin(async move {
@@ -78,12 +65,9 @@ impl ArchiCheckRunner for LocalArchiCheck {
             let report_dir = change_reports(root_path, &name, ReportSlot::Archi)
                 .to_string_lossy()
                 .into_owned();
-            // 模式是入参不是派生量：全量忽略变更集是判定域的既有语义，runner 侧
-            // 不再判空（否则构成第二套模式判定）
+            // 判定恒全仓、零 vcs：入参只有根 / 变更名 / 取消信号
             let outcome = check(archi::drift::CheckInput {
                 root: root_path,
-                mode: drift_mode(mode),
-                changed: &changed,
                 change: Some(&name),
                 cancel,
             });
@@ -197,18 +181,17 @@ fn failed(diagnostics: Vec<String>) -> ArtifactGenerateOutcome {
 /// - `skipped` → `未检查（无模型）`（逐字，**不附路径**——「没检查」MUST NOT 被读成
 ///   「检查过了没问题」）；
 /// - `noChanges` → `未检查（无可判文件）`（逐字，不附路径）；
-/// - `clean` → 通过摘要（模式 / 状态 / 扫描文件数）+ 报告路径；
-/// - `warnings` → 通过摘要 + 逐条提示 + 报告路径；
+/// - `clean` → 通过摘要（状态 / 扫描文件数）+ 报告路径；
+/// - `warnings` → 通过摘要 + 逐条提示 + 报告路径 + 按命中类别取舍的处置提示；
 /// - `errors` → 逐条违例（`from → to`、档位、出现次数、至多两处 `file:line`）+
-///   单列结构错 + 末行固定处置提示。
+///   单列结构错 + 按命中类别取舍的处置提示。
 fn compose_text(report: &ArchiDriftReport, report_ref: Option<&str>) -> String {
     match report.status {
         ArchiCheckStatus::Skipped => "未检查（无模型）".to_owned(),
         ArchiCheckStatus::NoChanges => "未检查（无可判文件）".to_owned(),
         ArchiCheckStatus::Clean => {
             let mut text = format!(
-                "架构检查通过（mode={} status=clean，零违例，扫描 {} 文件）",
-                report.mode.as_str(),
+                "架构检查通过（status=clean，零违例，扫描 {} 文件）",
                 report.scan.scanned_files
             );
             text.push_str(&report_suffix(report_ref));
@@ -216,8 +199,7 @@ fn compose_text(report: &ArchiDriftReport, report_ref: Option<&str>) -> String {
         }
         ArchiCheckStatus::Warnings => {
             let mut text = format!(
-                "架构检查通过（mode={} status=warnings，{} 条提示，扫描 {} 文件）",
-                report.mode.as_str(),
+                "架构检查通过（status=warnings，{} 条提示，扫描 {} 文件）",
                 report.warnings.len(),
                 report.scan.scanned_files
             );
@@ -226,12 +208,12 @@ fn compose_text(report: &ArchiDriftReport, report_ref: Option<&str>) -> String {
                 text.push_str(&entry_line(warning));
             }
             text.push_str(&report_suffix(report_ref));
+            append_fix_hint(&mut text, report);
             clip(text)
         }
         ArchiCheckStatus::Errors => {
             let mut text = format!(
-                "架构漂移门禁未通过（mode={} status=errors，{} 条违例，扫描 {} 文件）",
-                report.mode.as_str(),
+                "架构漂移门禁未通过（status=errors，{} 条违例，扫描 {} 文件）",
                 report.errors.len(),
                 report.scan.scanned_files
             );
@@ -253,11 +235,37 @@ fn compose_text(report: &ArchiDriftReport, report_ref: Option<&str>) -> String {
                 }
             }
             text.push_str(&report_suffix(report_ref));
-            text.push('\n');
-            text.push_str(FIX_HINT);
+            append_fix_hint(&mut text, report);
             clip(text)
         }
     }
+}
+
+/// 末行处置提示的**取舍判据**（零类别词表、零逐条分类）：拓扑段出现 ⟺ `errors` 或
+/// `warnings` 非空；登记段出现 ⟺ `apiFindings` 非空。两句都缺（典型：仅模型结构错）即
+/// 一条都不出现——结构错按既有「单列」形态呈现。
+fn fix_hint(report: &ArchiDriftReport) -> String {
+    let mut segments = FIX_HINT.split('\n');
+    let mut lines: Vec<&str> = Vec::new();
+    let topology = segments.next();
+    let registry = segments.next();
+    if !report.errors.is_empty() || !report.warnings.is_empty() {
+        lines.extend(topology);
+    }
+    if !report.api_findings.is_empty() {
+        lines.extend(registry);
+    }
+    lines.join("\n")
+}
+
+/// 追加末行提示（取舍后为空即不追加）。
+fn append_fix_hint(text: &mut String, report: &ArchiDriftReport) {
+    let hint = fix_hint(report);
+    if hint.is_empty() {
+        return;
+    }
+    text.push('\n');
+    text.push_str(&hint);
 }
 
 /// 单条目摘要行（元素对 + 档位 + 出现次数 + 至多两处 `file:line`）。

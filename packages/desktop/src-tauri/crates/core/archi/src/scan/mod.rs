@@ -19,11 +19,11 @@ use foundation::cancel::CancelFlag;
 use ignore::WalkBuilder;
 
 use crate::drift::report::{
-    ArchiDriftEntry, ArchiDriftKind, ArchiDriftMode, ArchiExcludedFile, ArchiMatchedElement,
-    ArchiScanReport, ArchiUnresolvedFile,
+    ArchiDriftEntry, ArchiDriftKind, ArchiExcludedFile, ArchiMatchedElement, ArchiScanReport,
+    ArchiUnresolvedFile,
 };
 use crate::drift::CheckError;
-use crate::dto::{ArchiElement, GateTier};
+use crate::dto::ArchiElement;
 
 use exclude::ExcludeSet;
 use owner::{Owner, OwnerIndex};
@@ -80,8 +80,8 @@ pub(crate) fn normalize_names(names: impl IntoIterator<Item = String>) -> Vec<St
 
 /// 跨元素依赖事实（已剔除同元素内边；目标不可归属的边不在此列）。
 ///
-/// `from` 可以是 `gate = off` 的元素（`off` 只表示「本模块不参与定级」，不表示
-/// 「元素不存在」）——这类边照常产出，定级在 [`crate::drift`] 侧按引入方档位处理。
+/// `from` 可以是任一 `path` 非空元素——归属不看元素 `gate` 档，定级在
+/// [`crate::drift`] 侧按判据类别 × 元素事实处理。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DependencyEdge {
     /// 引入方元素 FQN
@@ -102,17 +102,19 @@ pub struct DependencyEdge {
     pub names: Vec<String>,
 }
 
-/// 扫描入参（观察根 + 模式 + 变更集 + 配置排除 + 取消标志 + 已建好的模型元素表）。
+/// 扫描入参（观察根 + 可选文件白名单 + 配置排除 + 取消标志 + 已建好的模型元素表）。
 ///
 /// `elements` 由调用方（[`crate::drift::check`]）经 `dto::graph_view` 单点取来后
 /// 传入——扫描面 MUST NOT 二次读模型、二次建图（图单点构建纪律）。
+///
+/// `files` 是**扫描范围白名单**（`None` = 全仓，判定面的唯一口径；`Some(list)` = 只扫
+/// 清单内的源文件，供 `relation` 的按需事实取样）。它不是第二个模式轴：不进报告、不参与
+/// 定级、不由版本控制派生。
 pub struct ScanInput<'a> {
     /// 观察根（模型与源码同根）
     pub root: &'a Path,
-    /// 检查模式
-    pub mode: ArchiDriftMode,
-    /// 变更集（增量模式只扫其中的源文件；全量模式忽略）
-    pub changed: &'a [String],
+    /// 扫描范围白名单（`None` = 全仓）
+    pub files: Option<&'a [String]>,
     /// 架构域配置的 `exclude` 追加项（默认约定之外的追加，不替换）
     pub exclude: &'a [String],
     /// 模型元素表（归属索引构建源）
@@ -137,13 +139,9 @@ pub struct ScanOutcome {
 /// → `Err(CheckError::Scan)`。
 pub fn scan(input: ScanInput<'_>) -> Result<ScanOutcome, CheckError> {
     let exclusions = ExcludeSet::build(input.exclude).map_err(CheckError::Scan)?;
-    let changed: std::collections::BTreeSet<String> =
-        input.changed.iter().map(|entry| posix(entry)).collect();
-    let changed_files = if input.mode == ArchiDriftMode::Incremental {
-        changed.iter().filter(|entry| is_source_file(entry)).count() as u32
-    } else {
-        0
-    };
+    let allowed: Option<std::collections::BTreeSet<String>> = input
+        .files
+        .map(|files| files.iter().map(|entry| posix(entry)).collect());
 
     // ① 枚举（gitignore 感知；只收五种源文件扩展名）
     let mut candidates: Vec<String> = Vec::new();
@@ -158,8 +156,8 @@ pub fn scan(input: ScanInput<'_>) -> Result<ScanOutcome, CheckError> {
         if !is_source_file(&rel) {
             continue;
         }
-        // ② 模式过滤（增量只留变更集内的源文件；全量忽略变更集）
-        if input.mode == ArchiDriftMode::Incremental && !changed.contains(&rel) {
+        // ② 范围过滤（给了白名单就只留清单内的源文件；全仓口径恒 `None`）
+        if allowed.as_ref().is_some_and(|files| !files.contains(&rel)) {
             continue;
         }
         candidates.push(rel);
@@ -177,9 +175,8 @@ pub fn scan(input: ScanInput<'_>) -> Result<ScanOutcome, CheckError> {
         }
     }
 
-    // ④ 归属（唯一最长前缀）：`off` 元素覆盖的文件计入 `unmatchedFiles[]`（本模块
-    //    不参与定级），但**依赖照常抽取**——抽取是事实面、定级才是结论面。把 `off`
-    //    折进「不抽取」会让 gate 全 `off` 的工程把所有声明边误报成「声明未兑现」。
+    // ④ 归属（唯一最长前缀）：命中即入 `matchedFiles[]`——归属是事实面，不读元素档位；
+    //    `unmatchedFiles[]` 因此只剩「真无主」与「归属不确定」两类。
     let owners = OwnerIndex::build(input.elements);
     let mut unmatched_files: Vec<String> = Vec::new();
     let mut findings: Vec<ArchiDriftEntry> = Vec::new();
@@ -187,16 +184,11 @@ pub fn scan(input: ScanInput<'_>) -> Result<ScanOutcome, CheckError> {
     let mut owned: Vec<(String, String)> = Vec::new();
     for rel in &kept {
         match owners.owner_of(rel) {
-            Owner::Element { fqn, gate } => {
-                if gate == GateTier::Off {
-                    // `off` = 本模块不参与定级 → 与无主同视（零违例）；依赖仍抽取
-                    unmatched_files.push(rel.clone());
-                } else {
-                    matched_files
-                        .entry(fqn.clone())
-                        .or_default()
-                        .push(rel.clone());
-                }
+            Owner::Element { fqn } => {
+                matched_files
+                    .entry(fqn.clone())
+                    .or_default()
+                    .push(rel.clone());
                 owned.push((rel.clone(), fqn));
             }
             Owner::Ambiguous(candidates) => {
@@ -257,9 +249,8 @@ pub fn scan(input: ScanInput<'_>) -> Result<ScanOutcome, CheckError> {
                 continue;
             };
             let to = match owners.owner_of(&target_rel) {
-                // 目标归属：唯一命中即可作 `to`（含 `off` 元素——只表示本模块不
-                // 参与定级，不表示元素不存在；定级只看引入方）
-                Owner::Element { fqn, .. } => fqn,
+                // 目标归属：唯一命中即可作 `to`
+                Owner::Element { fqn } => fqn,
                 // 目标不可归属（不确定 / 无命中）→ 丢弃该边（看不见的依赖不该
                 // 变成红点；来源文件面已在 unmatched 留痕）
                 Owner::Ambiguous(_) | Owner::None => continue,
@@ -295,8 +286,6 @@ pub fn scan(input: ScanInput<'_>) -> Result<ScanOutcome, CheckError> {
 
     Ok(ScanOutcome {
         report: ArchiScanReport {
-            mode: input.mode,
-            changed_files,
             scanned_files: kept.len() as u32,
             excluded,
             unmatched_files,

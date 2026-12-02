@@ -1,0 +1,48 @@
+$ pnpm run server:check && pnpm run bindings:export && pnpm run client:check
+$ cargo fmt --all --manifest-path src-tauri/Cargo.toml && cargo clippy --fix --allow-dirty --workspace --all-targets --manifest-path src-tauri/Cargo.toml
+    Checking agent v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-assets-phase-responsibility\packages\desktop\src-tauri\crates\core\agent)
+    Checking archi v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-assets-phase-responsibility\packages\desktop\src-tauri\crates\core\archi)
+    Checking watch v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-assets-phase-responsibility\packages\desktop\src-tauri\crates\infra\watch)
+    Checking specta-zod v0.0.4 (D:\Projects\.worktrees\wps-claude-plugin\archi-assets-phase-responsibility\packages\desktop\src-tauri\crates\tools\specta-zod-patched)
+    Checking checks v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-assets-phase-responsibility\packages\desktop\src-tauri\crates\core\checks)
+    Checking exec v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-assets-phase-responsibility\packages\desktop\src-tauri\crates\infra\exec)
+    Checking config v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-assets-phase-responsibility\packages\desktop\src-tauri\crates\core\config)
+    Checking foundation v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-assets-phase-responsibility\packages\desktop\src-tauri\crates\core\foundation)
+    Checking notification v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-assets-phase-responsibility\packages\desktop\src-tauri\crates\core\notification)
+    Checking workflow v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-assets-phase-responsibility\packages\desktop\src-tauri\crates\core\workflow)
+error[E0603]: function `contract_severity` is private
+   --> crates\core\archi\src\edit\warnings_test.rs:21:23
+    |
+ 21 | use super::warnings::{contract_severity, delete_warnings, upsert_warnings, EditWarning};
+    |                       ^^^^^^^^^^^^^^^^^ private function
+    |
+note: the function `contract_severity` is defined here
+   --> crates\core\archi\src\edit\warnings.rs:168:1
+    |
+168 | fn contract_severity(kind: ArchiApiFindingKind) -> &'static str {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0599]: no method named `dir` found for struct `drift::mod_test::TempDir` in the current scope
+   --> crates\core\archi\src\drift\mod_test.rs:928:10
+    |
+ 30 | struct TempDir(PathBuf);
+    | -------------- method `dir` not found for this struct
+...
+928 |     temp.dir("src/billing");
+    |          ^^^ method not found in `drift::mod_test::TempDir`
+
+error[E0599]: no method named `dir` found for struct `drift::mod_test::TempDir` in the current scope
+    --> crates\core\archi\src\drift\mod_test.rs:3726:10
+     |
+  30 | struct TempDir(PathBuf);
+     | -------------- method `dir` not found for this struct
+...
+3726 |     temp.dir("src/billing");
+     |          ^^^ method not found in `drift::mod_test::TempDir`
+
+Some errors have detailed explanations: E0599, E0603.
+For more information about an error, try `rustc --explain E0599`.
+error: could not compile `archi` (lib test) due to 3 previous errors
+warning: build failed, waiting for other jobs to finish...
+[ELIFECYCLE] Command failed with exit code 101.
+[ELIFECYCLE] Command failed with exit code 101.

@@ -61,9 +61,10 @@ fn 最长前缀唯一命中() {
     );
 }
 
-/// 正向（AC-4）：`gate` 三档逐档透传（定级依据随归属单点出线）。
+/// 正向：归属与元素 `gate` 档**无关**——三档元素都按最长前缀命中同一个 `Element`
+/// （档位是判据面的事，归属只出事实）。
 #[test]
-fn gate档位逐档透传() {
+fn gate档位不影响归属() {
     let cases = [
         (
             "App.Strict",
@@ -77,28 +78,19 @@ fn gate档位逐档透传() {
     for (fqn, gate, probe, path) in cases {
         let index = OwnerIndex::build(&[element(fqn, gate, &[path])]);
         match index.owner_of(probe) {
-            Owner::Element {
-                fqn: hit,
-                gate: tier,
-            } => {
-                assert_eq!(hit, fqn, "{probe} 归属 {fqn}");
-                assert_eq!(tier, gate, "gate 应逐档透传（定级依据随归属出线）");
-            }
+            Owner::Element { fqn: hit } => assert_eq!(hit, fqn, "{probe} 归属 {fqn}"),
             other => panic!("{probe} 期望 Element 归属，实际：{other:?}"),
         }
     }
 }
 
-/// 边界（D6）：文件只被 `gate = off` 元素覆盖 → 仍返回 `Element`（不折叠成
-/// `None`；「计 unmatched」由调用侧决定）。
+/// 边界（本变更）：文件只被 `gate = off` 元素覆盖 → 仍返回 `Element`（归属面覆盖全部
+/// `path` 非空元素；`off` 不再把文件折出 `matched[]`）。
 #[test]
 fn off元素仍可归属() {
     let index = OwnerIndex::build(&[element("App.Legacy", GateTier::Off, &["./src/legacy/"])]);
     match index.owner_of("src/legacy/old.ts") {
-        Owner::Element { fqn, gate } => {
-            assert_eq!(fqn, "App.Legacy");
-            assert_eq!(gate, GateTier::Off, "档位原样返回，不特判");
-        }
+        Owner::Element { fqn } => assert_eq!(fqn, "App.Legacy"),
         other => panic!("off 元素仍应可归属，实际：{other:?}"),
     }
 }

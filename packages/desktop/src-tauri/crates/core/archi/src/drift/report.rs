@@ -1,14 +1,19 @@
-//! 架构漂移报告结构（四组封闭词汇 + 全部线面 wire 类型）。
+//! 架构漂移报告结构（三组封闭词汇 + 全部线面 wire 类型 + 档位派生单点）。
 //!
 //! 纯数据（零 IO、零判定）：词汇与字段面在这里单点定义，判定与装配在
 //! [`super::check`]，报告落盘在 `crates/infra/archi`。
 //!
-//! **词汇封闭且单点**：`status`（五值）、漂移条目 `kind`（**五值**）、观察项 `kind`
-//! （两值）、**接口判据 `kind`（十值）** 各持一份 `ALL` 常量——新增变体必须同补
-//! `ALL`（长度即红灯），语料对拍覆盖全部取值。四组词汇 MUST NOT 复用既有 DTO 词汇
-//! （`DiagnosticKind` 结构诊断九类 / `EdgeMark` / `NodeMark` 画布标记）——混用会让
-//! 「结构错」「漂移违例」两类在类型上不可辨。（退役的文档警告单值已随三源文档关联
-//! 一并删除，不再作为一组词汇出现。）
+//! **词汇封闭且单点**：`status`（五值）、漂移条目 `kind`（**七值**）、**接口判据
+//! `kind`（十一值）** 各持一份 `ALL` 常量——新增变体必须同补 `ALL`（长度即红灯），
+//! 语料对拍覆盖全部取值。三组词汇 MUST NOT 复用既有 DTO 词汇（`DiagnosticKind` 结构
+//! 诊断九类 / `EdgeMark` / `NodeMark` 画布标记）——混用会让「结构错」「漂移违例」两类
+//! 在类型上不可辨。（观察项那一组词汇已退役：`unfulfilledDeclaration` /
+//! `unusedDeclaration` 两值并入漂移组。）
+//!
+//! **档位是函数不是配置项**：判据档位 = `f(判据语义类别, 元素是否有代码)`，唯一实现是
+//! 私有 [`tier`]，对外只有 [`severity`]（契约判据面）与 [`drift_severity`]（漂移判据
+//! 面）两张薄壳。三值常量表已退役：没有 `off` 档、没有元素 `gate` 的读面、没有配置键 /
+//! 环境变量 / 命令行 flag 可改档位。
 //!
 //! **线面名带 `Archi` 前缀**：specta 的类型注册表按**裸类型名**唯一（`dto.rs` 的
 //! `ArchiDiagnosticKind` 先例同约束），故报告类型一律前缀化，短名 `Report` 经
@@ -17,6 +22,13 @@
 use serde::{Deserialize, Serialize};
 
 use crate::dto::{ArchiDiagnostic, GateTier};
+
+/// 报告结构版本号（字段演进须递增并走显式兼容说明）。
+///
+/// **`version = 4`**：字段面净删除（`observations` / `mode` / `base` 三键离场）。
+/// 消费方只读本次调用返回的报告；历史 `version = 3` 报告按目录自然淘汰，MUST NOT 回放、
+/// MUST NOT 补默认值。
+pub(crate) const REPORT_VERSION: u32 = 4;
 
 /// 检查结论状态（封闭五值；线格式 `lowercase` 其四 + `noChanges` 驼峰）。
 ///
@@ -33,7 +45,7 @@ pub enum ArchiCheckStatus {
     Errors,
     /// 零违例、存在提示
     Warnings,
-    /// 无文件可判（增量变更集内无源文件）
+    /// 无文件可判（扫描面内无源文件）
     NoChanges,
     /// 无模型（不检查）
     Skipped,
@@ -61,35 +73,15 @@ impl ArchiCheckStatus {
     ];
 }
 
-/// 检查模式（封闭二值）：`full` = workspace 级全量（不落盘）、`incremental` =
-/// change 级增量（只扫变更集，落 `reports/archi`）。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "lowercase")]
-pub enum ArchiDriftMode {
-    /// 全量模式
-    Full,
-    /// 增量模式
-    Incremental,
-}
-
-impl ArchiDriftMode {
-    /// 线格式小写词。
-    pub fn as_str(self) -> &'static str {
-        match self {
-            ArchiDriftMode::Full => "full",
-            ArchiDriftMode::Incremental => "incremental",
-        }
-    }
-
-    /// 全部合法值。
-    pub const ALL: [ArchiDriftMode; 2] = [ArchiDriftMode::Full, ArchiDriftMode::Incremental];
-}
-
-/// 漂移条目种类（封闭五值；线格式 camelCase）：`undeclaredDependency`（未声明
-/// 依赖，进 errors / warnings）、`undeclaredApi`（关系写了 `apis` 而代码用了清单外
-/// 的名字，与前者同档规则、粒度到符号）、`pathNotFound`（元素 path 失效）、
-/// `ambiguousOwner`（归属不确定）、`noPath`（`package` / `module` 未声明 `path`；
-/// `domain` / `composite` 空 `path` 是合法形态）。
+/// 漂移条目种类（封闭七值；线格式 camelCase）：`undeclaredDependency`（未声明
+/// 依赖）、`undeclaredApi`（关系写了 `apis` 而代码用了清单外的名字）、`pathNotFound`
+/// （元素 path 失效）、`ambiguousOwner`（归属不确定）、`noPath`（`package` / `module`
+/// 未声明 `path`；`domain` / `composite` 空 `path` 是合法形态）、
+/// `unfulfilledDeclaration`（声明未兑现）、`unusedDeclaration`（关系 `apis` 里的名字
+/// 未在扫描事实里出现）。
+///
+/// **后两值本是观察项**（本变更并入：观察桶退役后「声明了必须兑现」由 P3 家族承担
+/// ——元素有代码 ⇒ `errors[]`，无代码 / 不可判 / 依赖事实取不到 ⇒ `warnings[]`）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum ArchiDriftKind {
@@ -103,6 +95,10 @@ pub enum ArchiDriftKind {
     NoPath,
     /// 关系写了 `apis` 而代码对该元素对用了 `apis` 之外的名字（符号级对偶）
     UndeclaredApi,
+    /// 模型声明 `A -> B` 而代码无该 import（P3：三档——兑现 / 未激活 / 不可判）
+    UnfulfilledDeclaration,
+    /// 关系 `apis` 里的名字未在扫描事实里出现（P3 同族）
+    UnusedDeclaration,
 }
 
 impl ArchiDriftKind {
@@ -114,58 +110,32 @@ impl ArchiDriftKind {
             ArchiDriftKind::AmbiguousOwner => "ambiguousOwner",
             ArchiDriftKind::NoPath => "noPath",
             ArchiDriftKind::UndeclaredApi => "undeclaredApi",
+            ArchiDriftKind::UnfulfilledDeclaration => "unfulfilledDeclaration",
+            ArchiDriftKind::UnusedDeclaration => "unusedDeclaration",
         }
     }
 
-    /// 全部合法值（新值置末：既有四值的位置不因扩充而变）。
-    pub const ALL: [ArchiDriftKind; 5] = [
+    /// 全部合法值（新值置末：既有五值的位置不因扩充而变）。
+    pub const ALL: [ArchiDriftKind; 7] = [
         ArchiDriftKind::UndeclaredDependency,
         ArchiDriftKind::PathNotFound,
         ArchiDriftKind::AmbiguousOwner,
         ArchiDriftKind::NoPath,
         ArchiDriftKind::UndeclaredApi,
+        ArchiDriftKind::UnfulfilledDeclaration,
+        ArchiDriftKind::UnusedDeclaration,
     ];
 }
 
-/// 观察项种类（封闭二值；线格式 camelCase）：`unfulfilledDeclaration`（声明未
-/// 兑现）、`unusedDeclaration`（`declared ∖ used` 时产出——`ALL` 仍二值）。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub enum ArchiObservationKind {
-    /// 模型声明 `A -> B` 而代码无该 import
-    UnfulfilledDeclaration,
-    /// 关系 `apis` 里的名字未在扫描事实里出现（`declared ∖ used` 时产出）
-    UnusedDeclaration,
-}
-
-impl ArchiObservationKind {
-    /// 线格式 camelCase 词。
-    pub fn as_str(self) -> &'static str {
-        match self {
-            ArchiObservationKind::UnfulfilledDeclaration => "unfulfilledDeclaration",
-            ArchiObservationKind::UnusedDeclaration => "unusedDeclaration",
-        }
-    }
-
-    /// 全部合法值。
-    pub const ALL: [ArchiObservationKind; 2] = [
-        ArchiObservationKind::UnfulfilledDeclaration,
-        ArchiObservationKind::UnusedDeclaration,
-    ];
-}
-
-/// 判据级档位（封闭三值，纯进程内枚举——零 serde / specta，不进 IPC）：`off` 不产出
-/// 条目、`warn` 产出提示、`error` 产出提示并阻断门禁。
+/// 判据级档位（封闭二值，纯进程内枚举——零 serde / specta，不进 IPC）：`warn` 产出
+/// 提示、`error` 产出提示并阻断门禁。
 ///
-/// **与元素 `gate` 类型分立**：`GateTier` 的 `strict` 是元素档位，本枚举的 `error` 是
-/// 判据档位——复用 `GateTier` 会让两者在类型上可互换，而那正是本契约要解耦的那件事。
-/// 唯一来源是 [`ArchiApiFindingKind::severity`]；无配置键、无环境变量、无命令行 flag
-/// 可改档位。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// **`off` 已退役**：判据面不再有「不产出条目」这一档——档位恒由判据语义类别 × 元素
+/// 事实派生（见 [`severity`] / [`drift_severity`]），两人配项为零。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ApiFindingSeverity {
-    /// 不产出条目（完备性判据的档位）
-    Off,
-    /// 产出提示（结构债 / 中间态的档位）
+    /// 产出提示（结构债 / 中间态 / 判不了的档位）
+    #[default]
     Warn,
     /// 产出提示并进 `status = errors` 与 `passed = false`
     Error,
@@ -175,38 +145,101 @@ impl ApiFindingSeverity {
     /// 线格式小写词。
     pub fn as_str(self) -> &'static str {
         match self {
-            ApiFindingSeverity::Off => "off",
             ApiFindingSeverity::Warn => "warn",
             ApiFindingSeverity::Error => "error",
         }
     }
 
     /// 全部合法值（清单单点）。
-    pub const ALL: [ApiFindingSeverity; 3] = [
-        ApiFindingSeverity::Off,
-        ApiFindingSeverity::Warn,
-        ApiFindingSeverity::Error,
-    ];
+    pub const ALL: [ApiFindingSeverity; 2] = [ApiFindingSeverity::Warn, ApiFindingSeverity::Error];
 }
 
-/// 接口判据种类（封闭十值；线格式 camelCase）。
+/// 档位规则的四条判据原则 + 「判不了」一档（**私有**：词汇面外溢为零）。
 ///
-/// **本变更由十三值收为十值**：散文透传列表对拍、文档在盘无 fence、`doc` 指不到盘三值的
-/// 事实源随真相搬移消失（md 无结构、`doc` 字段惰性化）——这是**词汇缩小**而非标准降低，
-/// 补位判据（`schemaMissing` / `schemaInvalid`）明属后续 change，MUST NOT 以别名预铺。
+/// P1 结构 / 自相矛盾、P2 有实现无声明、P3 声明有实现无、P4 声明有资产无；`Unavailable`
+/// 是「判不了」（入口不可解析 / 声明不完整），恒 `warn` 且 MUST NOT 被读成「没问题」。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Principle {
+    /// P1：结构 / 自相矛盾（恒 error）
+    Contradiction,
+    /// P2：有实现无声明（恒 warn）
+    ImplementationUndeclared,
+    /// P3：声明有、实现无（元素有代码 ⇒ error；无代码 ⇒ warn「未激活」）
+    DeclaredUnbuilt,
+    /// P4：声明有、资产无（恒 warn）
+    AssetMissing,
+    /// 判不了（恒 warn）
+    Unavailable,
+}
+
+/// 档位规则单点（两面共用）：P1 与元素事实无关、P3 随元素事实两档、其余恒 `warn`。
+fn tier(principle: Principle, element_has_code: bool) -> ApiFindingSeverity {
+    match principle {
+        Principle::Contradiction => ApiFindingSeverity::Error,
+        Principle::DeclaredUnbuilt if element_has_code => ApiFindingSeverity::Error,
+        Principle::DeclaredUnbuilt
+        | Principle::ImplementationUndeclared
+        | Principle::AssetMissing
+        | Principle::Unavailable => ApiFindingSeverity::Warn,
+    }
+}
+
+/// 契约判据的档位（**唯一来源**）：判据类别 × 元素是否有代码。
 ///
-/// **与 [`ArchiDriftKind`] 分立**（不并入的四值枚举）：① 事实源不同——`ArchiDriftKind`
-/// 是「模型 relation 图 vs 代码」，本枚举是「契约文件 vs 代码」；② 定级语义不同——
-/// 前者看引入方元素 `gate`，后者自带 [`ArchiApiFindingKind::severity`]；③ 扩展节奏
-/// 不同——契约判据按迁移进度逐个打开，混装要动既有语料金样与全部 `match` 臂。
+/// 调用方 MUST NOT 另写档位表、MUST NOT 读元素 `gate`；`error` 档只可能落在「声明已
+/// 成立且元素有代码」的组合上——这是 `status == errors ⟺ passed == false` 的结构性保证。
+pub fn severity(kind: ArchiApiFindingKind, element_has_code: bool) -> ApiFindingSeverity {
+    let principle = match kind {
+        ArchiApiFindingKind::ApiShadowing
+        | ArchiApiFindingKind::ApiRefMissing
+        | ArchiApiFindingKind::ApiNestedCrossCrate
+        | ArchiApiFindingKind::ApiConstructorDeclared
+        | ArchiApiFindingKind::ApiUnexpected => Principle::Contradiction,
+        ArchiApiFindingKind::ApiUndeclared => Principle::ImplementationUndeclared,
+        ArchiApiFindingKind::ApiMissing | ArchiApiFindingKind::ApiSignatureMismatch => {
+            Principle::DeclaredUnbuilt
+        }
+        ArchiApiFindingKind::DocMissing | ArchiApiFindingKind::SchemaMissing => {
+            Principle::AssetMissing
+        }
+        ArchiApiFindingKind::ApiEntryMissing => Principle::Unavailable,
+    };
+    tier(principle, element_has_code)
+}
+
+/// 漂移判据的档位（**唯一来源**）：同一张 [`tier`] 规则，另一张类别映射。
+pub fn drift_severity(kind: ArchiDriftKind, element_has_code: bool) -> ApiFindingSeverity {
+    let principle = match kind {
+        ArchiDriftKind::UndeclaredDependency
+        | ArchiDriftKind::UndeclaredApi
+        | ArchiDriftKind::AmbiguousOwner => Principle::ImplementationUndeclared,
+        ArchiDriftKind::UnfulfilledDeclaration | ArchiDriftKind::UnusedDeclaration => {
+            Principle::DeclaredUnbuilt
+        }
+        ArchiDriftKind::PathNotFound => Principle::AssetMissing,
+        ArchiDriftKind::NoPath => Principle::Unavailable,
+    };
+    tier(principle, element_has_code)
+}
+
+/// 接口判据种类（封闭十一值；线格式 camelCase）。
+///
+/// **本变更由十值扩为十一值**：新增 `schemaMissing`（P4「声明有、资产无」）——基线把
+/// 它归后续 change，本变更兑现；同时删除「档位 `off`」这一层（完备性判据
+/// `apiUndeclared` 转 `warn`、恒产出）。
+///
+/// **与 [`ArchiDriftKind`] 分立**（不并入的两套封闭词汇）：① 事实源不同——
+/// `ArchiDriftKind` 是「模型 relation 图 vs 代码」，本枚举是「契约文件 vs 代码」；
+/// ② 扩展节奏不同——契约判据按迁移进度逐个打开，混装要动既有语料金样与全部 `match`
+/// 臂。档位两者共通：都走 [`tier`] 一处规则。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum ArchiApiFindingKind {
     /// 元素根路径下既无生成物也无实现入口（结构前提失效）
     ApiEntryMissing,
-    /// 有约定无兑现（声明的 op / 类型在代码里没有；契约文件缺失已改名 `docMissing`）
+    /// 有约定无兑现（声明的 op / 类型在代码里没有）
     ApiMissing,
-    /// 代码有 `external` 面但契约未声明（**唯一完备性判据**，档位 `off`）
+    /// 代码有 `external` 面但契约未声明（完备性判据，恒 `warn`）
     ApiUndeclared,
     /// 契约签名与代码签名（归一后）不一致
     ApiSignatureMismatch,
@@ -223,6 +256,9 @@ pub enum ArchiApiFindingKind {
     /// 文档未就位（单成因）：派生的 `<archi_models_dir>/<分层目录…>/<叶段>.md` 不在盘，
     /// **与 `api` 状态、`doc` 字段都无关**
     DocMissing,
+    /// 接口定义未就位：`api = declared` 而派生的 `<叶段>.schema.json` 不在盘（P4，恒
+    /// `warn`——「留白」= 空 schema 在盘，不是文件缺）
+    SchemaMissing,
 }
 
 impl ArchiApiFindingKind {
@@ -239,28 +275,12 @@ impl ArchiApiFindingKind {
             ArchiApiFindingKind::ApiNestedCrossCrate => "apiNestedCrossCrate",
             ArchiApiFindingKind::ApiConstructorDeclared => "apiConstructorDeclared",
             ArchiApiFindingKind::DocMissing => "docMissing",
+            ArchiApiFindingKind::SchemaMissing => "schemaMissing",
         }
     }
 
-    /// 判据级档位（**唯一来源**）：`error` 恰两项（`apiMissing` / `apiSignatureMismatch`）、
-    /// `off` 恰 `apiUndeclared`、其余七项 `warn`。
-    ///
-    /// `error` 只可能落在「接口定义已就位」的元素上（两项都以 schema 在盘且过校验为前提、
-    /// 且 `apiMissing` / `apiSignatureMismatch` 的触发条件蕴含纳管成立）——这是
-    /// `status == errors ⟺ passed == false` 的结构性保证。
-    pub fn severity(self) -> ApiFindingSeverity {
-        match self {
-            ArchiApiFindingKind::ApiUndeclared => ApiFindingSeverity::Off,
-            ArchiApiFindingKind::ApiMissing | ArchiApiFindingKind::ApiSignatureMismatch => {
-                ApiFindingSeverity::Error
-            }
-            // 新增变体落哪一档须在此显式决定（兜底只为现有变体的 `warn` 面）
-            _ => ApiFindingSeverity::Warn,
-        }
-    }
-
-    /// 全部合法值（清单单点：新增变体不同步即语料红）。**恰十值**（本变更由十三收十）。
-    pub const ALL: [ArchiApiFindingKind; 10] = [
+    /// 全部合法值（清单单点：新增变体不同步即语料红）。**恰十一值**。
+    pub const ALL: [ArchiApiFindingKind; 11] = [
         ArchiApiFindingKind::ApiEntryMissing,
         ArchiApiFindingKind::ApiMissing,
         ArchiApiFindingKind::ApiUndeclared,
@@ -271,6 +291,7 @@ impl ArchiApiFindingKind {
         ArchiApiFindingKind::ApiNestedCrossCrate,
         ArchiApiFindingKind::ApiConstructorDeclared,
         ArchiApiFindingKind::DocMissing,
+        ArchiApiFindingKind::SchemaMissing,
     ];
 }
 
@@ -319,7 +340,11 @@ pub struct ArchiDriftEntry {
     pub from: Option<String>,
     /// 被引入元素 FQN（path 类条目为 `null`）
     pub to: Option<String>,
-    /// 定级依据的 gate 档（`null` = 无元素可归因）
+    /// 定级依据的 gate 档（`null` = 无元素可归因）。
+    ///
+    /// **事实投影、零定级语义**（本变更起）：档位由判据类别 × 元素事实派生，条目落
+    /// `errors` / `warnings` 已表达结论；本字段只供审计对读模型当时的值，随
+    /// `archi-model-field-shrink` 退役。
     pub gate: Option<GateTier>,
     /// 人读文案
     pub message: String,
@@ -346,33 +371,24 @@ pub struct ArchiDriftSuppressedEntry {
     pub line: Option<u32>,
 }
 
-/// 观察项（设计态陈述；永不影响 `status` / `passed`）。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub struct ArchiDriftObservation {
-    /// 观察项种类
-    pub kind: ArchiObservationKind,
-    /// 声明方元素 FQN
-    pub from: String,
-    /// 被声明依赖的元素 FQN
-    pub to: String,
-    /// 人读文案（增量模式显式声明扫描面，避免被读成全仓结论）
-    pub message: String,
-}
-
 /// 契约判据条目（`apiFindings[]` 的条目形状）。
 ///
 /// `element` 对应既有条目的「引入方」语义、`target` 对应「被引入方」语义；
 /// `occurrences` 复用 [`ArchiDriftOccurrence`]（同元素对的多处命中聚在一条内，不按行
 /// 铺开）。`category` 是**开放值集字符串**（无 `ALL`，渲染层据此分组）：新增分类只改
 /// 打标处，不动枚举、不动 `ALL`、不动金样词汇对拍。
+///
+/// **档位不落线**：`tier` 是进程内派生态（构造期由 [`severity`] 一次算出），JSON 键集
+/// 因此与改动前逐字相同、`bindings` 面不多出字段。反序列化后该字段回落缺省 `warn`
+/// ——档位只在**组装态**有效，MUST NOT 从落盘报告重算结论（`passed()` 的调用点紧跟
+/// `check()`，恒内存态）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ArchiApiFinding {
     /// 判据种类
     pub kind: ArchiApiFindingKind,
-    /// 报告分组（开放值集，**七值**：`entry` / `contract` / `signature` / `reexport` /
-    /// `nesting` / `constructor` / `doc`——`doc` 只剩 `docMissing` 一个成员）
+    /// 报告分组（开放值集，**八值**：`entry` / `contract` / `signature` / `reexport` /
+    /// `nesting` / `constructor` / `doc` / `schema`——`doc` / `schema` 各自单成员）
     pub category: String,
     /// 归属元素 FQN
     pub element: Option<String>,
@@ -382,6 +398,9 @@ pub struct ArchiApiFinding {
     pub message: String,
     /// 命中点（同元素对聚合）
     pub occurrences: Vec<ArchiDriftOccurrence>,
+    /// 判据档位（进程内派生态；`#[serde(skip)]` 同时管住线面与 specta 类型图）
+    #[serde(skip)]
+    pub tier: ApiFindingSeverity,
 }
 
 /// gate 档位计数。
@@ -404,7 +423,8 @@ pub struct ArchiDriftModel {
     pub elements: u32,
     /// 关系总数
     pub relations: u32,
-    /// gate 档位分布
+    /// gate 档位分布（**事实投影、零定级语义**：档位不读 `gate`；随
+    /// `archi-model-field-shrink` 退役）
     pub by_gate: ArchiGateCount,
     /// 结构诊断（读存量模型遇错也照录；进 `status = errors` 但不进 `errors[]`）
     pub structural_errors: Vec<ArchiDiagnostic>,
@@ -448,15 +468,11 @@ pub struct ArchiUnresolvedFile {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ArchiScanReport {
-    /// 扫描模式
-    pub mode: ArchiDriftMode,
-    /// 变更集内源文件数（全量模式恒 0）
-    pub changed_files: u32,
     /// 实际可判源文件数（候选源文件 − 被排除数）
     pub scanned_files: u32,
     /// 被排除文件（逐条留痕）
     pub excluded: Vec<ArchiExcludedFile>,
-    /// 无元素认领的文件（含 `off` 元素覆盖与归属不确定）
+    /// 无元素认领的文件（真无主 / 归属不确定）
     pub unmatched_files: Vec<String>,
     /// 按元素聚合的归属结果
     pub matched: Vec<ArchiMatchedElement>,
@@ -464,7 +480,7 @@ pub struct ArchiScanReport {
     pub unresolved: Vec<ArchiUnresolvedFile>,
 }
 
-/// 架构漂移检查报告（两模式共用；命令面出线与门禁面 `passed` 派生同源）。
+/// 架构漂移检查报告（命令面出线与门禁面 `passed` 派生同源；恒全仓口径）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ArchiDriftReport {
@@ -472,33 +488,24 @@ pub struct ArchiDriftReport {
     pub version: u32,
     /// RFC3339 UTC 时间戳
     pub timestamp: String,
-    /// 检查模式
-    pub mode: ArchiDriftMode,
     /// 观察根（绝对路径）
     pub root: String,
-    /// change 磁盘名（全量模式 / 命令面无 change 上下文时 `null`）
+    /// change 磁盘名（命令面无 change 上下文时 `null`）
     pub change: Option<String>,
-    /// 增量基准（增量恒 `HEAD`；全量模式 `null`）
-    pub base: Option<String>,
     /// `models/*.toml` 聚合哈希（`sha256:<hex>`）
     pub model_hash: String,
     /// 模型面事实
     pub model: ArchiDriftModel,
     /// 扫描面事实
     pub scan: ArchiScanReport,
-    /// 违例（按引入方 `gate` 档收口）
+    /// 违例（P1 与 P3 的 Err 档，含①家族）
     pub errors: Vec<ArchiDriftEntry>,
-    /// 提示（`warn` 档违例 / 目标未建模 / 归属不确定 / path 失效等）
+    /// 提示（P2 / P4 / 判不了 / `noPath` / ①家族的 warn 档）
     pub warnings: Vec<ArchiDriftEntry>,
     /// 被抑制的违例（豁免留痕）
     pub suppressed: Vec<ArchiDriftSuppressedEntry>,
-    /// 观察项（永不影响 `status` / `passed`）
-    pub observations: Vec<ArchiDriftObservation>,
-    /// 接口判据（并列槽位；空数组 = 无接口问题）。对 `status` **与** `passed` 的影响
-    /// 限于**接口承诺已成立**（`api = declared` ∧ schema 在盘）的纳管子集（纳管口径归
-    /// `desktop-archi-api-check`，
-    /// 筛选单点在 `api::gating_findings`）——严重度由判据级
-    /// [`ArchiApiFindingKind::severity`] 决定
+    /// 接口判据（并列槽位；空数组 = 无接口问题）。**全量参与** `status` 与 `passed`：
+    /// 任一条 `error` 档即 `passed = false`（档位由 [`severity`] 派生，构造期已定）
     pub api_findings: Vec<ArchiApiFinding>,
     /// 检查结论
     pub status: ArchiCheckStatus,
@@ -506,11 +513,11 @@ pub struct ArchiDriftReport {
 
 impl ArchiDriftReport {
     /// 门禁布尔单点（`status == errors ⟺ passed == false`）：`errors` 空 ∧ 模型结构错
-    /// 空 ∧ **纳管子集内零 `error` 档判据**。
+    /// 空 ∧ **零 `error` 档判据**（三合取形状逐字不变，第三项的取数面换面：全量判据、
+    /// 不再有纳管子集）。
     ///
-    /// `error` 档的触发条件都蕴含纳管成立（两项都以「接口定义在盘且过装载校验」为前提），
-    /// 故不存在「打断了 `passed` 却不进 `status`」的旁路。门禁执行体只读本方法，MUST NOT
-    /// 另写一份判据。
+    /// `error` 档的触发条件都蕴含「声明已成立且元素有代码」，故不存在「打断了 `passed`
+    /// 却不进 `status`」的旁路。门禁执行体只读本方法，MUST NOT 另写一份判据。
     pub fn passed(&self) -> bool {
         self.errors.is_empty()
             && self.model.structural_errors.is_empty()
@@ -523,7 +530,7 @@ impl ArchiDriftReport {
 pub fn has_error_tier(findings: &[ArchiApiFinding]) -> bool {
     findings
         .iter()
-        .any(|finding| finding.kind.severity() == ApiFindingSeverity::Error)
+        .any(|finding| finding.tier == ApiFindingSeverity::Error)
 }
 
 /// 报告结构短名（spec Module Contract 的 `Report`；线面名带 `Archi` 前缀是
