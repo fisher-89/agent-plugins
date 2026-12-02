@@ -72,58 +72,60 @@
 
 ### Requirement: 桌面端特性适配（迁移是改写非搬运）
 
-每个 md SHALL 适配桌面执行环境：只引用桌面七工具（read / grep / glob / ls / write / edit / bash）、**注入矩阵命中的 archi 工具**（五只读：`archi_module` / `archi_search` / `archi_api` / `archi_drift` / `archi_scaffold`；两模型写：`archi_element` / `archi_relation`；一生成物写：`archi_generate`——矩阵单源见 `desktop-archi-agent`「archi 工具面注入与 (phase, role) 矩阵」）与 cwd=workspace root；MUST NOT 携带插件 Agent / MCP 工具假设（`__MCP:spec_list__` / `__MCP:phase_log__` / `__MCP:workflow_files__` / `__MCP:test_detect_frameworks__` 等）；**静态脚本外置的声明按相位收窄**——产出代码 / 测试的 `implementation-generator` / `implementation-evaluator` / `test-gen-generator` / `test-gen-evaluator` 四份 md SHALL 明确**静态脚本由桌面端执行、agent 内不重复执行**（静态检查 / 测试执行等机械步骤已外置，agent 只做知识性工作，省 token 为显式约束），设计相位（proposal / dev-design / code-analyze / test-design）的 md 无需复述该声明。原文的「迁移」已完成且源侧文件已随插件退役删除——本条自此为**防回退护栏**：新增或改写 md MUST NOT 反向携带插件时代的工具 / 令牌假设。
+每个 md SHALL 适配桌面执行环境：只引用桌面七工具（read / grep / glob / ls / write / edit / bash）、**注入矩阵命中的 archi 工具**（五只读：`archi_module` / `archi_search` / `archi_api` / `archi_drift` / `archi_scaffold`；两模型写：`archi_element` / `archi_relation`；一生成物写：`archi_generate`——矩阵单源见 `desktop-archi-agent`「archi 工具面注入与 (phase, role) 矩阵」）与 cwd=workspace root；MUST NOT 携带插件 Agent / MCP 工具假设（`__MCP:spec_list__` / `__MCP:phase_log__` / `__MCP:workflow_files__` / `__MCP:test_detect_frameworks__` 等）；**静态脚本外置的声明按相位收窄**——产出代码 / 测试的 `implementation-generator` / `implementation-evaluator` / `test-gen-generator` / `test-gen-evaluator` 四份 md SHALL 明确**静态脚本由桌面端执行、agent 内不重复执行**，设计相位（proposal / dev-design / code-analyze / test-design）的 md 无需复述该声明。原文的「迁移」已完成且源侧文件已随插件退役删除——本条自此为**防回退护栏**：新增或改写 md MUST NOT 反向携带插件时代的工具 / 令牌假设。
 
 **archi 工具引用纪律**：仅矩阵命中该工具的角色 md SHALL 提及它——
 
 | 角色 md | 可提及的 archi 工具 |
 |---|---|
-| `proposal-planner` | `archi_module` + `archi_search` + `archi_api` + `archi_scaffold` + `archi_element` + `archi_relation` + **`archi_generate`** |
-| `dev-design-planner` | `archi_module` + `archi_search` + `archi_api` + `archi_drift` + `archi_scaffold` + `archi_element` + `archi_relation` + **`archi_generate`** |
-| `code-analyze-planner` | `archi_module` + `archi_search` + `archi_api` + `archi_drift` + `archi_scaffold` + `archi_element` + `archi_relation` + **`archi_generate`**（test-only 契约作者，工具面与 dev-design 同式） |
+| `proposal-planner` | `archi_module` + `archi_search` + **`archi_drift`** + `archi_scaffold` + `archi_element` + `archi_relation`（**零 `archi_api` / 零 `archi_generate`**：接口定义与生成物不在本相位写，见「模型写面按相位分流」） |
+| `dev-design-planner` | `archi_module` + `archi_search` + `archi_api` + `archi_drift` + `archi_scaffold` + `archi_element` + `archi_relation` + `archi_generate` |
+| `code-analyze-planner` | `archi_module` + `archi_search` + `archi_api` + `archi_drift` + `archi_scaffold` + `archi_element` + `archi_relation` + `archi_generate`（test-only 契约作者，工具面与 dev-design 同式） |
 | `dev-design-evaluator` | `archi_module` + `archi_search` |
 | `code-analyze-evaluator` | `archi_module` + `archi_search`（核对契约资产落盘与模型声明） |
-| `test-design-planner` | **`archi_search` + `archi_module`** |
+| `test-design-planner` | `archi_search` + `archi_module` |
 | `implementation-generator` | `archi_module` + `archi_api` + `archi_drift`（**零 `archi_generate`**：本相位不改契约，生成物恒新鲜） |
-| `code-review-evaluator` | `archi_module` + **`archi_api`**（契约一致性判据 C11 取 `check` 的两轴读数） |
+| `code-review-evaluator` | `archi_module` + `archi_api`（契约一致性判据 C11 取 `check` 的两轴读数） |
 | `acceptance-evaluator` | 仅 `archi_module`（工具仍下发，prompt 侧不承诺） |
 
-（`acceptance-evaluator` 的特殊口径：不点名任何 archi 工具——`archi_module` 仍由注入矩阵下发，prompt 侧不承诺）；未命中角色（`initialize` 相关、`test-gen`、`test-execution`、`archive` SpecSync，以及 `proposal-evaluator` / `test-design-evaluator` / `implementation-evaluator` / `test-gen-evaluator`）MUST NOT 提及任何 archi 工具——否则等于在 prompt 里许诺一个未下发的工具面（模型会尝试调用并被成员校验拒绝）。archi 工具的提及 SHALL 只给**工具名与何时用**（发现 / 定位 / 漂移读数 / 字段模板 / 接口面 / 元素写 / 关系写 / 生成物刷新）；**MUST NOT 复述工具响应字段、参数结构、返回形状或路径键**——形态归工具定义与返回值（`modelFile` / `modelLine` / `contractPath` / `schemaPath` / `generatedPath` / `assets.interface` / `fileHash` 等一律不进 prompt；`$defs` / `x-function` / `$ref` 只在 `test-design-evaluator` 的 T10 / T11 判据中作为 schema 字面词出现，见下条），MUST NOT 插值具体路径模板、MUST NOT 教模型拼架构域目录字面路径、MUST NOT 复述字段形态长表。
+（`acceptance-evaluator` 的特殊口径：不点名任何 archi 工具——`archi_module` 仍由注入矩阵下发，prompt 侧不承诺）；未命中角色（`initialize` 相关、`test-gen`、`test-execution`、`archive` SpecSync，以及 `proposal-evaluator` / `test-design-evaluator` / `implementation-evaluator` / `test-gen-evaluator`）MUST NOT 提及任何 archi 工具——否则等于在 prompt 里许诺一个未下发的工具面（模型会尝试调用并被成员校验拒绝）。archi 工具的提及 SHALL 只给**工具名与何时用**（发现 / 定位 / 漂移读数 / 字段模板 / 接口面 / 元素写 / 关系写 / 生成物刷新）；**MUST NOT 复述工具响应字段、参数结构、返回形状或路径键**（`modelFile` / `modelLine` / `contractPath` / `schemaPath` / `generatedPath` / `assets.interface` / `fileHash` 等一律不进 prompt；`$defs` / `x-function` / `$ref` 只在 `test-design-evaluator` 的 T10 / T11 判据中作为 schema 字面词出现），MUST NOT 插值具体路径模板、MUST NOT 教模型拼架构域目录字面路径、MUST NOT 复述字段形态长表。
 
-**模型写面按相位分流**：
+**模型写面按相位分流（本变更换面：拓扑 / 登记两段 handoff）**：
 
-- **写权相位（`proposal-planner` / `dev-design-planner` / `code-analyze-planner`）** SHALL 指示四件事（`proposal-planner` 与 `code-analyze-planner` 另加第 5 条契约落盘责任；`code-analyze-planner` 是 test-only 的契约作者，工具面与写权同 `dev-design-planner`）：
-  1. **写面与自查**——架构模型经 `archi_element` / `archi_relation` 维护（参数面即字段清单、坏文本零落盘；工具表达不了的才用 `write` / `edit` 手改——**口径**：「表达不了」= 批量整理与同层手排序；子树连续与关系组连续由写面自动维持，故 MUST NOT 把整份文件排序列为手改理由，md 侧保留简写即可）；只为**已确定**的元素与关系落笔，设计未定的**拓扑**写入「风险」或待决问题，MUST NOT 静默留空；写完用 `archi_drift`（`proposal` 无该工具时省）与 `archi_module`（结构诊断）自查。
-  2. **设计顺序**——先画拓扑（边界与依赖），再定接触面（接口键），最后写理由（文档散文）；三者的落笔顺序 MUST NOT 倒置（先写理由再改接口会让文档反复重写）。
-  3. **接口面纪律**——接口写在接口定义文件里，用 `archi_api` 起草与算引用；**接口面留白（无对外约定）就写空 schema，MUST NOT 编造导出**；改完导出面 MUST 同批改接口定义（**本相位是契约作者**；`implement` 相位不可改契约，见下条其余 md 的纪律）。
-  4. **生成物与理由的落点（本变更新增）**——生成物过期时调 `archi_generate`，MUST NOT 手改生成物；本 change 涉及元素的模块文档（理由）**由本相位写**，路径经 `archi_module` 取（勿手拼目录），且 MUST NOT 在文档里列接口（导出名归接口定义）。
-  5. **契约落盘责任**——验收标准要求「接口协议 / 契约面」时，本相位 MUST 完成落盘——`archi_api` 起草 → 写接口定义与模块文档 → `archi_element` 声明接口面 → `archi_generate` 刷新生成物；MUST NOT 把契约落盘留待后续补写。该条加在 `proposal-planner` 与 `code-analyze-planner`。
-
-  该段 MUST NOT 复述字段形态长表（形态归 `archi_scaffold` 的返回值与写工具参数面），MUST NOT 复述工具响应字段 / 路径键，MUST NOT 把「读工具」「写工具」「生成工具」以外的 archi 工具名写进本相位；MUST NOT 要求 agent 记得或执行任何文件排序动作（写入序归工具）。
-- **其余 11 份 md**（`test-design-planner` / `implementation-generator` / `test-gen-generator` / 8 份 evaluator）的写入约束按产物风险分档：① **产出代码 / 测试的生成相位**（`implementation-generator` / `test-gen-generator`）SHALL 各含一句「**架构模型已锁**」并**只述禁令**（MUST NOT 尝试写模型；需要改模型时把需求写进产物（`design.md` / `tasks.md` / 评审结论））；② **评估者 md** SHALL 各含只读声明——「只读评估：不得修改 …」或只读规则行「**MUST NOT** 修改源码、变更文档、配置、架构模型」（`code-review-evaluator` / `acceptance-evaluator` 采用后者）；③ **设计相位**（`proposal` / `code-analyze` / `test-design`）的修改范围已由产物清单与输出节明确，其 md 无需复述模型锁定句——模型写权的执行面禁令由会话级相位锁兜底（见 `desktop-write-protection`「会话级写入禁区（相位锁）」）。锁定句若在场，MUST 为**中文措辞**且 MUST NOT 含 ASCII 子串 `archi`（未命中档案的「零 archi 字样」断言在案），MUST NOT 指示任何路由 / 落账工具调用（evaluator md 仍 MUST 保持零 `backtrack` 字样，见「evaluator 知识不含落账 / 路由指令」），且 MUST NOT 携带其他相位的落地指路（不得出现其他相位 id、「由 X 相位落地」/「回 X 修订」/ 写权归属叙述）——写权归属与回退目标知识只在决策 prompt 承载（见 `desktop-change-orchestration`「决策协议」）。
-- **`implementation-generator` 的契约纪律句（本变更反转）**：该 md SHALL 含四条——① **不改契约**：接口定义与模块文档在本相位受相位锁保护，改了会被拒，且校验失败时 MUST 守住「坏文本零落盘」；② **生成物新鲜度自查**：改完代码用 `archi_api` 自查生成物新鲜度与契约判据（本相位无 `archi_generate`，据响应指路转告用户）；③ **两条出路**：代码与契约不符时先确认哪一方对——契约对就**改代码追上它**；契约确实不可实现或写错，就停下来说明冲突，由用户裁决（或改用架构页会话）；④ **继承生成物类型**：本模块若已有生成物（开相时已由确定性生成步产出），**先整读它**——类型定义以它为准，MUST NOT 在别的文件重复声明同名类型（会 `E0428`）；`impl` 块写在本模块任意手写文件。MUST NOT 再写「改了导出面就同批同步接口定义」一类正句（它把「改契约迎合代码」写成纪律）。
-- **`test-design-planner` 的契约阅读纪律（本变更升级）**：该 md SHALL 说明 `archi_module` 返回的**接口面**是**用例派生的唯一来源**（不再只是「核对 `design.md` 是否一致」）——**有契约面时把每个操作与每个具名类型（纯引用除外）**作为 `#### 待测功能` 的派生输入，`### <左侧> -> <测试文件>` 的左侧写**模块根**（无契约面才降级写源文件）；并 SHALL 明写四件事：① **接口定义是手写真相，MUST NOT 用 grep 源码导出的方式替代它**（既有「不得 grep 源文件导出声明或虚构条目」的禁令逐字保留，两者不冲突：前者读接口定义、后者扫源码）；② 设计期只判**契约面覆盖**这一个静态事实（每个操作 / 具名类型至少一行用例），**覆盖率归因 MUST NOT 写进 `test-design.md`**（设计期没有任何执行数据，覆盖率是执行期事实）；③ 同一模块根可出现多次（每次配一个测试文件）；④ **契约资产核对**——`proposal.md`「变更范围 - 实现文件」列出的架构契约资产（模块文档 / 接口定义 / 模型声明）必须先在盘，缺失时在 `## 不可测试项` 如实记录，MUST NOT 以「由桌面端检查工具承接」一类措辞转交（检查工具不产出资产）；AC 要求接口协议 / 契约面时该模块不属于「无契约面」，MUST NOT 降级用 `design.md` 公开 API。该 md MUST NOT 复述 `$defs` / `x-function` / `$ref` 等接口字段名（形态归 `archi_module` 返回值与接口定义）。
-- **`test-design-evaluator` 的判据增量（本变更升级）**：该 md 的 Check List SHALL 扩到 **T11**——T8-U1 的三级标题左侧放宽为「文件路径**或模块根路径**」、T2 的「被测文件或模块」列与 heading 左侧**双向一致**（模块根同判）、T10「契约面覆盖：有契约面时 schema 的每个 `x-function` 键与每个非纯 `$ref` 的 `$defs` 类型都在 `#### 待测功能` 里有条目、在 `#### 用例` 里有用例（判据取引擎的接口面读数）」、新增 T11「架构契约资产已落盘」：对 proposal「变更范围 - 实现文件」中属于架构契约资产的条目（模块文档 / 接口定义 / 架构模型声明）逐条核对路径在盘、proposal 明示的模型声明变更（例：`api = none → declared`）已是目标状态且旧值零残留、AC 要求接口协议的对应接口定义在盘且模型已声明接口面；生成物（索引与 `.i.*`）与源码文件不归本条；「由桌面端检查工具承接」不构成落地证据。T1–T10 既有判据逐字保留。T10 / T11 SHALL 使用 schema 与模型声明的字面术语（`x-function` / `$defs` / `$ref` / `api = none` / `declared` / `.i.*`）与引擎读数对齐；其余清单项仍 MUST NOT 复述接口字段名。
-- **`code-analyze-evaluator` 的判据增量（本变更新增）**：该 md 的 Check List SHALL 扩到 **CA9「接口协议已落盘」**——对 proposal 覆盖范围内、`design.md` 测绘出导出面或 AC 要求接口协议的模块，核对接口定义在盘（接口面留白的空 schema 也算在盘）、模型已声明接口面；证据给接口定义路径与模型声明。任一缺失即 fail。CA1–CA8 既有判据逐字保留；该 md MUST NOT 复述接口字段名。
-- **`code-review-evaluator` 的 C11（本变更新增）**：该 md 的工具行 SHALL 补 `archi_api`（接口面读数），Check List SHALL 追加 **C11「契约声明的行为在代码中已实现，且实现与模块文档的描述一致」**：逐条对照变更涉及模块的接口定义与模块文档，检查对应代码是否存在、行为是否吻合。三条边界 MUST 写明：① **名字存在性不归本条**（已由机器门禁判定）；② **「无契约面」不等于 fail**——按 `archi_module` 的接口面判读，「接口未写」/「接口面留白」记 pass 并注明，「接口文件不可解析」记 fail；③ 覆盖面只到本次变更涉及的模块（`git diff` 命中的元素），不做全仓契约巡检。MUST NOT 写「与 C3 的分工」一类元规则（易与 C3 实际文本漂移），MUST NOT 复述接口判据字段名（`apiMissing` / `assets.interface.abstract` 等不进 prompt）。
-- **两半的落点**：写权指示与锁定表述 MUST 按同一张 `(phase, role)` 白名单落地（`proposal` / `dev-design` / `code-analyze` 的 executor 为写权侧，其余全部为锁定侧）。写权侧提及**写工具**；锁定侧的评估者 md 含只读声明，产出代码 / 测试的生成相位（`implementation-generator` / `test-gen-generator`）含「架构模型已锁」句；设计相位（`proposal` / `code-analyze` / `test-design`）的修改范围由产物清单明确，无需重复模型锁定句（执行面禁令由会话级相位锁兜底，见 `desktop-write-protection`）。锁定侧 MUST NOT 提及任何 archi 工具名（含两模型写工具与 `archi_generate`；例外是命中矩阵的角色 md：`implementation-generator` 命中三只读工具、`code-review-evaluator` 命中 `archi_module` + `archi_api`、`code-analyze-evaluator` 命中 `archi_module` + `archi_search`，但三者 MUST NOT 提及 `archi_generate`）。
+- **判据一句话**：`graph/model/*.toml` 一个文件两种身份——**拓扑**（真值来自人的决策：元素存在 / `kind` / 父子层级 / 关系存在 + 方向 + `desc` / `summary` / `metadata`）与**登记簿**（真值来自代码与磁盘事实：`path` / `entry` / `relation.apis`）。**该字段的值能不能从代码或磁盘事实里读出来？能 ⇒ 登记簿；不能 ⇒ 拓扑。**
+- **`proposal-planner`（拓扑相位）** SHALL 指示五件事：
+  1. **拓扑定稿**——元素与边经 `archi_element` / `archi_relation` 维护（参数面即字段清单、坏文本零落盘；工具表达不了的才用 `write` / `edit` 手改——**口径**：「表达不了」= 批量整理与同层手排序）；只为**已确定**的元素与关系落笔，设计未定的拓扑写入「风险」或待决问题，MUST NOT 静默留空。
+  2. **登记预测**——`path` / `entry` / `apis` 按当前认识写（登记的真值在 dev-design 定稿，本相位写的是预测值，可被下游纠正）。
+  3. **文档初稿**——本 change 涉及元素的模块文档（理由）写初稿，路径经 `archi_module` 取（勿手拼目录），且 MUST NOT 在文档里列接口（导出名归接口定义）。
+  4. **两条禁令**——MUST NOT 写接口定义（`.schema.json` 归 dev-design / code-analyze）、MUST NOT 调 `archi_generate`（生成物的渲染输入只有接口定义，本相位没有可渲染的东西）。
+  5. **契约资产清单（本变更新增，T11 的锚）**——`proposal.md` 的「变更范围 - 实现文件」MUST 列出本 change 的**架构契约资产**条目（模块文档 / 接口定义 / 模型声明变更），使 `test-design-evaluator` 的 T11 与 `code-analyze-evaluator` 的 CA9 有可核对的对象；MUST NOT 只写源码文件。
+  6. **自查**——写完用 `archi_drift`（本相位起命中矩阵）与 `archi_module`（结构诊断）自查；**撤权后的自查边界**：`archi_drift` 报出的 `entry` / `apis` / schema / doc 类问题属下游相位职责，本相位只处理拓扑类（缺元素 / 缺边 / `kind`）。
+- **`dev-design-planner` / `code-analyze-planner`（登记与接触面相位）** SHALL 指示五件事：
+  1. **登记定稿**——`path` / `entry` / `relation.apis` 按代码与磁盘事实定稿（`entry` 决定生成物落点、FQN 是接口定义的路径根、`apis` 的取值域是代码导出名）。
+  2. **接口定义与理由**——`archi_api` 起草（`bootstrap` 取双草稿 / `link` 算引用）→ 接口写 `.schema.json`（坏文本零落盘）、理由写模块文档（定稿）；**接口面留白（无对外约定）就写空 schema（`$defs {}` + `properties {}`），MUST NOT 编造导出**。
+  3. **生成物**——`archi_generate` 刷新生成物，MUST NOT 手改生成物；零产出是正常形态。
+  4. **MUST NOT 改拓扑**——缺元素 / 缺边 / `kind` 错不是本相位可修的东西：停下并说明，由用户裁决 `backtrack` 回 proposal（或改用架构页会话）；MUST NOT 在本相位「顺手补个元素 / 连条边」。
+  5. **自查**——`archi_drift` 与 `archi_module` 双查；`code-analyze` 另加**执行前提**（见下条）。
+- **`code-analyze-planner` 的执行前提（本变更新增）**：该相位是 test-only 的契约作者，但**只做逆测绘与契约维护，不改实现**。故 SHALL 明写前提——「待分析模块的实现已就位（`path` 下有源文件、能通过既有测试）」；**前提不成立即停**：按缺陷类型 `backtrack` 或 `stop` 告知用户，MUST NOT 在前提不成立时扩大写权去补实现。门禁的 P3 家族（声明有、实现无）在该相位报 `error` 时，指向的正是「**实现还没到位**」而非相位内缺陷——该表述 MUST NOT 被写成「本相位可以改实现」。
+- **设计顺序（本变更改为跨相位）**：`proposal` 先边界与依赖（拓扑）；`dev-design` / `code-analyze` 再定接触面（接口键）、最后写理由（文档散文）。三段的先后 MUST NOT 倒置（先写理由再改接口会让文档反复重写）；单相位内部仍守「先接触面、后理由」。
+- **`test-design-planner` 的契约资产核对**：该 md SHALL 说明 `archi_module` 返回的**接口面**是**用例派生的唯一来源**——有契约面时把每个操作与每个具名类型（纯引用除外）作为 `#### 待测功能` 的派生输入，`### <左侧> -> <测试文件>` 的左侧写**模块根**；并 SHALL 明写四件事：① **接口定义是手写真相，MUST NOT 用 grep 源码导出的方式替代它**；② 设计期只判**契约面覆盖**这一个静态事实，**覆盖率归因 MUST NOT 写进 `test-design.md`**；③ 同一模块根可出现多次；④ **契约资产核对**——`proposal.md`「变更范围 - 实现文件」列出的架构契约资产（模块文档 / 接口定义 / 模型声明）必须先在盘，缺失时在 `## 不可测试项` 如实记录，MUST NOT 以「由桌面端检查工具承接」一类措辞转交。该 md MUST NOT 复述 `$defs` / `x-function` / `$ref` 等接口字段名。
+- **`test-design-evaluator` 的 T11（语义随本变更收紧）**：T11「架构契约资产已落盘」的对象 SHALL 为 `proposal.md`「变更范围 - 实现文件」中属于架构契约资产的条目（模块文档 / 接口定义 / 架构模型声明）——proposal 侧现已**被要求**列出该清单（见上），故 T11 不再是空转判据；「由桌面端检查工具承接」不构成落地证据。T1–T10 既有判据逐字保留。
+- **`implementation-generator` 的契约纪律句**（逐字沿用）：① **不改契约**（接口定义与模块文档受相位锁保护，改了会被拒，校验失败时守住「坏文本零落盘」）；② **生成物新鲜度自查**（改完代码用 `archi_api` 自查，本相位无 `archi_generate`，据响应指路转告用户）；③ **两条出路**（契约对就**改代码追上它**；契约确实不可实现或写错，就停下来说明冲突，由用户裁决）；④ **继承生成物类型**（先整读 `.i.*`，类型以它为准，MUST NOT 重复声明同名类型）。
+- **`code-analyze-evaluator` 的 CA9 与 `code-review-evaluator` 的 C11**（逐字沿用）：CA9 核对接口定义在盘（留白空 schema 也算在盘）与模型已声明接口面；C11 判「契约声明的行为在代码中已实现」，名字存在性不归本条、无契约面记 pass 并注明、覆盖面只到本次变更涉及的模块。
+- **其余 md 的写入约束按产物风险分档**（逐字沿用）：① 产出代码 / 测试的生成相位各含一句「**架构模型已锁**」并只述禁令；② 评估者 md 各含只读声明；③ 设计相位（`proposal` / `code-analyze` / `test-design`）的修改范围由产物清单与输出节明确，无需复述模型锁定句。锁定句若在场 MUST 为中文措辞且 MUST NOT 含 ASCII 子串 `archi`，MUST NOT 指示任何路由 / 落账工具调用（evaluator md 仍 MUST 保持零 `backtrack` 字样），且 MUST NOT 携带其他相位的落地指路——**写权归属与回退目标知识只在决策 prompt 承载**。
+- **两半的落点**：写权指示与锁定表述 MUST 按同一张 `(phase, role)` 白名单落地（`proposal` / `dev-design` / `code-analyze` 的 executor 为写权侧，其余全部为锁定侧）。写权侧提及**写工具**；锁定侧 MUST NOT 提及任何 archi 工具名（例外是命中矩阵的角色 md：`implementation-generator` 命中三只读工具、`code-review-evaluator` 命中 `archi_module` + `archi_api`、`code-analyze-evaluator` 命中 `archi_module` + `archi_search`，三者 MUST NOT 提及 `archi_generate`）。
 
 #### Scenario: 只引桌面七工具与矩阵命中的 archi 工具
 
 - **WHEN** 审查 14 个 md 的工具引用
 - **THEN** 通用工具仅出现 read / grep / glob / ls / write / edit / bash 七项，无任何 `__MCP:*` 调用
-- **AND** archi 工具只出现在矩阵命中该工具的角色 md 内（`proposal-planner` → `module` / `search` / `api` / `scaffold` / `element` / `relation` / `generate`；`dev-design-planner` → `module` / `search` / `api` / `drift` / `scaffold` / `element` / `relation` / `generate`；`code-analyze-planner` → 同 `dev-design-planner` 全八名；`dev-design-evaluator` / `code-analyze-evaluator` → `module` / `search`；`test-design-planner` → `search` / `module`；`implementation-generator` → `module` / `api` / `drift`；`code-review-evaluator` → `module` + `api`；`acceptance-evaluator` 零 archi 工具字样——工具仍下发但 prompt 侧不承诺），其余 md 零 archi 工具字样（含 `archi_generate` 与两写工具零命中）
+- **AND** archi 工具只出现在矩阵命中该工具的角色 md 内（`proposal-planner` → `module` / `search` / `drift` / `scaffold` / `element` / `relation`——**零 `archi_api` / 零 `archi_generate`**；`dev-design-planner` 与 `code-analyze-planner` → 全八名；`dev-design-evaluator` / `code-analyze-evaluator` → `module` / `search`；`test-design-planner` → `search` / `module`；`implementation-generator` → `module` / `api` / `drift`；`code-review-evaluator` → `module` + `api`；`acceptance-evaluator` 零 archi 工具字样），其余 md 零 archi 工具字样（含 `archi_generate` 与两写工具零命中）
 - **AND** 无插件侧 `__DEV_TEAM_ROOT__` / `__INCLUDE:*` / `__MODEL_*__` 片段注入标记
 
 #### Scenario: archi 工具只给工具名与用途
 
 - **WHEN** 读取命中角色的 md 内 archi 工具表述
-- **THEN** 只含工具名与「何时用」的用途标注（发现 / 定位 / 漂移读数 / 字段模板 / 接口面 / 元素写 / 关系写 / 生成物刷新）；不含工具响应字段 / 参数结构 / 返回形状 / 路径键（`modelFile`、`modelLine`、`contractPath`、`schemaPath`、`generatedPath`、`assets.interface`、`$defs`、`x-function`、`fileHash` 等零命中）；不含具体路径模板、不含教模型拼架构域目录字面路径的措辞、不含字段形态长表（形态归工具定义与返回值）
-
-#### Scenario: 写权相位含设计顺序与留白写法
-
-- **WHEN** 读取 `proposal-planner.md` / `dev-design-planner.md` / `code-analyze-planner.md`
-- **THEN** 三者均含写工具句（点名 `archi_element` / `archi_relation` 为写面、「工具表达不了的才手改」）、设计顺序句（「先拓扑、后接触面、最后理由」同义表述）与接口面纪律句（`archi_api` 起草；空 schema；MUST NOT 编造导出）；三者均含 `archi_generate` 句与「MUST NOT 手改生成物」；`proposal-planner` 与 `code-analyze-planner` 另含 md 责任句（本 change 元素的模块文档由本相位写、路径经 `archi_module` 取）与契约落盘责任句（AC 要求接口协议 / 契约面时本相位完成落盘，MUST NOT 留待后续补写）；三者均零字段形态长表、零架构域路径模板、零工具响应字段复述（`$defs` / `properties` / `bootstrap` / `link` / `contractPath` 等）
+- **THEN** 只含工具名与「何时用」的用途标注（发现 / 定位 / 漂移读数 / 字段模板 / 接口面 / 元素写 / 关系写 / 生成物刷新）；不含工具响应字段 / 参数结构 / 返回形状 / 路径键（`modelFile`、`modelLine`、`contractPath`、`schemaPath`、`generatedPath`、`assets.interface`、`$defs`、`x-function`、`fileHash` 等零命中）；不含具体路径模板、不含教模型拼架构域目录字面路径的措辞、不含字段形态长表
 
 #### Scenario: implementation-generator 契约纪律句反转
 
@@ -151,11 +153,6 @@
 - **THEN** proposal 列出的架构契约资产（模块文档 / 接口定义 / 模型声明）逐条有落盘判据：路径在盘、模型声明已是 proposal 明示的目标状态（T11 以 `api = none → declared` 为示例）、AC 要求接口协议的模块接口定义在盘且模型已声明接口面；T11 明确生成物（索引与 `.i.*`）与源码文件不归本条
 - **AND** `test-design.md` 以「由桌面端检查工具承接」转交契约资产不构成落地证据（T11 fail），planner 在资产缺失时如实记录于 `## 不可测试项`
 
-#### Scenario: 提案相位承接 AC 要求的契约落盘
-
-- **WHEN** 读取 `proposal-planner.md`
-- **THEN** 含「契约落盘责任」句：AC 要求「接口协议 / 契约面」时本相位 MUST 完成接口定义落盘、接口面声明与生成物刷新，且不得把落盘留待后续补写
-
 #### Scenario: code-review C11 只判语义一致性
 
 - **WHEN** 读取 `code-review-evaluator.md`
@@ -171,18 +168,37 @@
 #### Scenario: 其余十一份写入约束按产物分档且不越权
 
 - **WHEN** 逐份读取其余 11 个 md
-- **THEN** 8 份 evaluator md 各含只读声明（「只读评估：不得修改 …」或只读规则行「MUST NOT 修改源码、变更文档、配置、架构模型」）；`implementation-generator` / `test-gen-generator` 另各含「架构模型已锁」禁令；设计相位（`proposal` / `code-analyze` / `test-design`）的 md 无需复述模型锁定句——修改范围已由产物清单明确，模型写权由会话级相位锁兜底
-- **AND** 锁定句若在场为中文措辞、零 ASCII `archi` 字样、**零其他相位 id / 落地指路**；8 份 evaluator md 仍零 `backtrack` / `phase_log` / `phase_next` 字样；未命中工具面的 md 零 archi 工具名（`archi_element` / `archi_relation` / `archi_generate` 同样零命中）
+- **THEN** 8 份 evaluator md 各含只读声明；`implementation-generator` / `test-gen-generator` 各含「架构模型已锁」禁令；锁定句若在场为中文措辞、零 ASCII `archi` 字样、零其他相位 id / 落地指路；8 份 evaluator md 仍零 `backtrack` / `phase_log` / `phase_next` 字样；未命中工具面的 md 零 archi 工具名
 
 #### Scenario: 角色 md 零跨相位落地指路
 
 - **WHEN** 逐份读取 14 个角色 md
-- **THEN** 不出现其他相位的落地指路（「由 X 相位落地」/「回 X 修订」/「后续相位」/「测试向工作流没有」等编排知识），零 `backtrack` 等路由工具名；写权归属与回退目标知识只出现在决策 prompt（见 `desktop-change-orchestration`「决策协议」）；执行面的不可写禁令由会话级相位锁兜底
+- **THEN** 不出现其他相位的落地指路（「由 X 相位落地」/「回 X 修订」/「后续相位」等编排知识），零 `backtrack` 等路由工具名；写权归属与回退目标知识只出现在决策 prompt（见 `desktop-change-orchestration`「决策协议」）——**唯一例外**是本 delta 明文要求的「MUST NOT 改拓扑 ⇒ 回 proposal」（它是写权归属句，不是路由指令；出现在两份登记相位的 md 内且不含路由工具名）
 
 #### Scenario: code-analyze 承担 test-only 契约维护
 
 - **WHEN** 读取 `code-analyze-planner.md` / `code-analyze-evaluator.md` 与 `TEST_ONLY_TABLE` 的 code-analyze 步序列
-- **THEN** planner 含写权句与契约落盘责任（工具面与 dev-design 同式：`archi_api` 起草、`archi_element` 声明接口面、`archi_generate` 刷新生成物、文档不列接口）；evaluator 含 CA9「接口协议已落盘」（接口定义在盘、模型已声明接口面）；步序列为 `Executor → ApiGenerate(FeedbackLoop{ARCHI_FEEDBACK_LIMIT}) → Evaluator`（生成步的确定性刷新由步本身承载，不在 CA9 重复判定）
+- **THEN** planner 含写权句与契约落盘责任（工具面与 dev-design 同式：`archi_api` 起草、`archi_element` 声明接口面、`archi_generate` 刷新生成物、文档不列接口）；evaluator 含 CA9「接口协议已落盘」（接口定义在盘、模型已声明接口面）；步序列为 `Executor → ApiGenerate(FeedbackLoop{ARCHI_FEEDBACK_LIMIT}) → ArchiCheck(FeedbackLoop{ARCHI_FEEDBACK_LIMIT}) → Evaluator`（生成步的确定性刷新由步本身承载，不在 CA9 重复判定）
+
+#### Scenario: 拓扑 / 登记两段 handoff 可指认
+
+- **WHEN** 读取 `proposal-planner.md` / `dev-design-planner.md` / `code-analyze-planner.md`
+- **THEN** 三份都含「拓扑 / 登记」的分层表述与判据句（该字段的值能否从代码或磁盘事实读出）；`proposal-planner` 含「拓扑定稿 + 登记预测 + 文档初稿」与两条禁令（MUST NOT 写接口定义 / MUST NOT 调 `archi_generate`）与自查边界（只处理拓扑类问题）；`dev-design-planner` / `code-analyze-planner` 含「登记定稿 + 接口定义 + 模块文档 + 生成物」与「MUST NOT 改拓扑（缺元素 / 缺边 / `kind` 错 ⇒ 回 proposal）」；三份均零字段形态长表、零架构域路径模板、零工具响应字段复述
+
+#### Scenario: proposal 列出契约资产清单
+
+- **WHEN** 读取 `proposal-planner.md` 的输出节与 `test-design-evaluator.md` 的 T11
+- **THEN** 前者含「『变更范围 - 实现文件』MUST 列出架构契约资产（模块文档 / 接口定义 / 模型声明）」一句；后者 T11 以该清单为核对对象并明写「『由桌面端检查工具承接』不构成落地证据」；两处的资产类别名逐字一致
+
+#### Scenario: code-analyze 的执行前提
+
+- **WHEN** 读取 `code-analyze-planner.md`
+- **THEN** 含「待分析模块的实现已就位（`path` 下有源文件、能通过既有测试）」这一前提句与「前提不成立即停（`backtrack` 或 `stop` 告知用户，MUST NOT 扩大写权去补实现）」；含「P3 的 `error` 指向实现未到位、不是本相位可改实现」的边界句；写权与工具面仍与 `dev-design-planner` 同式
+
+#### Scenario: 写权相位的自查与生成物纪律
+
+- **WHEN** 读取三份 planner md 的自查段
+- **THEN** `proposal-planner` 的自查只承诺拓扑类处置（`archi_drift` + `archi_module`），并明写「`entry` / `apis` / schema / doc 类问题属下游职责」；两份登记相位含 `archi_drift` / `archi_module` 双查与「生成物过期调 `archi_generate`、MUST NOT 手改生成物、零产出是正常形态」
 
 ### Requirement: evaluator 知识不含落账 / 路由指令
 
@@ -292,3 +308,21 @@
 |---|---|---|
 | `phase_table.rs` 的 `include_str!` 装配 | 零改动 | 14 条字面路径与角色表逐字不变 |
 | 注入矩阵 | 见 `desktop-archi-agent` | 本能力只登记 prompt 侧引用纪律，工具面真源仍在 infra |
+
+### 模块增量：写权两段 handoff（archi-assets-phase-responsibility）
+
+| 模块 | 职责 | 关键契约 |
+|------|------|----------|
+| `crates/core/workflow/src/prompts/proposal-planner.md` | 拓扑相位 | 工具行六名（module / search / drift / scaffold / element / relation）；「拓扑定稿 + 登记预测 + 文档初稿」；两条禁令（零 `.schema.json`、零 `archi_generate`）；契约资产清单责任；自查边界（只处理拓扑类） |
+| `crates/core/workflow/src/prompts/dev-design-planner.md` | 登记与接触面相位 | 工具行八名逐字不变；「登记定稿 + 接口定义 + 模块文档 + 生成物」；MUST NOT 改拓扑（回 proposal）；设计顺序段（接触面先于理由） |
+| `crates/core/workflow/src/prompts/code-analyze-planner.md` | test-only 契约作者 | 同 dev-design；另加执行前提（实现已就位）与「P3 的 `error` 不代表本相位可改实现」边界句 |
+| `crates/core/workflow/src/prompts/test-design-planner.md` / `test-design-evaluator.md` | 契约消费面（**字节零变化**） | 派生纪律逐字不变；T11 的核对对象改为 proposal 必须列出的契约资产清单（语义收紧，**md 文本不动**——T11 的对象口径由 proposal 侧新增的清单责任兑现） |
+| `crates/core/workflow/src/prompts/*.md`（其余 9 份；14 − 3 份 planner − 2 份 test-design 消费面） | 零改动 | 工具引用纪律、锁定表述、零 `backtrack` / 零落账指令断言逐字不变。与「其余 **11 份**字节零变化」口径互补：11 = 14 − 3 份 planner，含本行 9 份与 test-design 两份（`desktop-archi-gate` / `desktop-change-orchestration` 的 md 断言按 11 份口径，三份 planner 按 proposal 的 AC-11 断言） |
+| `crates/core/workflow/src/write/phase_table.rs` | 静态装配单源 | 14 条 `include_str!` 字面路径与角色表逐字不变 |
+
+| 项 | 变化 | 描述 |
+|---|---|---|
+| 三份 planner md | 改写 | 写面集合按相位切开（见上表）；「本相位是契约作者」的单相位表述**作废**——契约作者收敛为 dev-design / code-analyze |
+| `proposal-planner` 的 archi 工具面 | 收窄 | 撤 `archi_api` / `archi_generate`、增 `archi_drift`（矩阵同批改，见 `desktop-archi-agent`） |
+| 设计顺序 | 跨相位 | 「先拓扑、后接触面、最后理由」由单相位三步改为两段：拓扑@proposal → 接触面/理由@dev-design；单相位内仍守「先接触面后理由」 |
+| 断言面 | 换面 | 「写权相位含设计顺序与留白写法」的旧断言改为「拓扑 / 登记两段 handoff 可指认」+ 「proposal 列出契约资产清单」+「code-analyze 执行前提」三组；其余 md 的零字样断言逐字保留 |
