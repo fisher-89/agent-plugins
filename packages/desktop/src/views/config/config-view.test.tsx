@@ -61,7 +61,7 @@ function makeConfig(overrides: Partial<WorkspaceConfig> = {}): WorkspaceConfig {
         includes: ['src/**/*.test.tsx'],
         excludes: null,
         coverage: { lines: 80, branches: 70, functions: 75 },
-        mutation: { cwd: null, score: 70 },
+        mutation: { cwd: null, score: 70, ignorePatterns: null },
       },
       {
         root: 'src-tauri',
@@ -71,7 +71,7 @@ function makeConfig(overrides: Partial<WorkspaceConfig> = {}): WorkspaceConfig {
         includes: null,
         excludes: ['target/**'],
         coverage: { lines: 90, branches: 88, functions: 85 },
-        mutation: { cwd: 'src-tauri', score: 75 },
+        mutation: { cwd: 'src-tauri', score: 75, ignorePatterns: null },
       },
     ],
     writeProtection: { files: [{ glob: 'tests/golden/**', reason: '金样冻结' }] },

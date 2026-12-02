@@ -1345,6 +1345,7 @@ export const ModelInfoSchema = z.strictObject({
 export const MutationConfigSchema = z.strictObject({
 	get cwd() { return z.string().nullable(); },
 	get score() { return z.number().nullable(); },
+	get ignorePatterns() { return z.array(z.string()).nullable(); },
 });
 
 export const NodeMarkSchema = z.union([z.literal("none"), z.literal("unfulfilled")]);

@@ -242,7 +242,7 @@ Walker SHALL 在 test-execution 相位以独立 MutationTest 门禁步（`ToolCo
 
 #### Scenario: runner 显式失败停给用户
 
-- **WHEN** cargo-mutants / npx stryker 程序不可达或配置不支持
+- **WHEN** cargo-mutants / 本地 Stryker 入口（`node`）不可达或配置不支持
 - **THEN** runner 显式 `Err`，图上 MutationTest 节点呈失败态，run 不静默越过、不产出部分结论
 
 #### Scenario: 相位内两节点无辅助步

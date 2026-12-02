@@ -36,7 +36,7 @@ use super::{
 /// 模板展开 / env 共享 / spawn cwd 断言的原料）。
 #[derive(Debug, Clone)]
 pub(super) struct SpawnRecord {
-    /// 逐参 argv（程序首 token 在内：`mutants` / `npx`）
+    /// 逐参 argv（程序首 token 在内：`mutants` / `node`）
     pub argv: Vec<String>,
     /// spawn cwd（平台原样：批处理 `%CD%` 反斜杠、`pwd -W` 正斜杠——断言侧归一）
     pub cwd: Option<String>,
@@ -51,7 +51,7 @@ pub(super) struct SpawnRecord {
 pub(super) struct SpawnWindow {
     /// 进 PATH 前原 PATH（Drop 还原面）
     original_path: Option<OsString>,
-    /// shim 目录（假 cargo / npx 与记录、canned 工件落位）
+    /// shim 目录（假 cargo / node 与记录、canned 工件落位）
     shim: TempDir,
     /// crate 环境锁（字段序最后——Drop 后最后释放，PATH 先还原）
     _lock: MutexGuard<'static, ()>,
@@ -117,39 +117,33 @@ impl SpawnWindow {
         write_mutants_script(exec_dir);
     }
 
-    /// 假 `npx` 落位（cmd /C 经 PATHEXT 解析 `.cmd`、unix 经 PATH 解析脚本；
-    /// 记录 `argv|npx|…` + cwd，可编程自旋挂起 / 输出 / 段报告 / 退出码）。
-    pub(super) fn install_npx(&self) {
-        #[cfg(windows)]
-        {
-            // 自旋壳（记录自身 winpid 后恒活）——无内建 pid 变量的 cmd 面经
-            // PowerShell 承接 winpid 落盘；`taskkill /T /F` 整树击杀后该 pid 消失。
-            // 壳路径**绝对内联**（`%~dp0` 在 PATH 解析的裸名调用下退化为 cwd，
-            // 不能用于定位同目录兄弟件）
-            let spin = self.shim.path().join("npx-spin.ps1");
-            if !spin.is_file() {
-                fs::write(&spin, NPX_SPIN_PS1).expect("写假 npx 自旋壳");
-            }
-            let target = self.shim.path().join("npx.cmd");
-            let body = NPX_CMD.replace("{spin_script}", &spin.display().to_string());
-            if !target.is_file() {
-                fs::write(&target, body).expect("写假 npx.cmd");
-            }
-            // Windows 壳为 Git Bash：裸名 `npx` 须命中无扩展名 shim（bash 不认
-            // PATHEXT）；`.cmd` 留作 PowerShell 兜底
-            let shell_target = self.shim.path().join("npx");
-            if !shell_target.is_file() {
-                fs::write(&shell_target, UNIX_NPX_SHIM).expect("写假 npx shell shim");
-            }
+    /// 假 `node` 落位（Git Bash 壳经 PATH 裸名解析本 shim——与旧假 npx 同式；
+    /// 记录 `argv|node|…` + cwd，可编程自旋 / 输出 / 段报告 / 退出码）。
+    pub(super) fn install_node(&self) {
+        let target = self.shim.path().join("node");
+        if !target.is_file() {
+            fs::write(&target, UNIX_NODE_SHIM).expect("写假 node shim");
+            set_executable(&target);
         }
-        #[cfg(not(windows))]
-        {
-            let target = self.shim.path().join("npx");
-            if !target.is_file() {
-                fs::write(&target, UNIX_NPX_SHIM).expect("写假 npx shim");
-                set_executable(&target);
-            }
-        }
+    }
+
+    /// 假 Stryker 装置：`node` shim + suite cwd 下的 `@stryker-mutator/core` 包
+    /// （package.json + bin 入口占位——解析面需要真实文件；执行面由 shim 承接）。
+    pub(super) fn install_stryker(&self, suite_cwd: &Path) {
+        self.install_node();
+        fs::create_dir_all(suite_cwd).expect("建 suite 执行目录");
+        let package_dir = suite_cwd
+            .join("node_modules")
+            .join("@stryker-mutator")
+            .join("core");
+        let bin_dir = package_dir.join("bin");
+        fs::create_dir_all(&bin_dir).expect("建假 Stryker 包目录");
+        fs::write(
+            package_dir.join("package.json"),
+            r#"{ "name": "@stryker-mutator/core", "bin": { "stryker": "./bin/stryker.js" } }"#,
+        )
+        .expect("写假 Stryker package.json");
+        fs::write(bin_dir.join("stryker.js"), "#!/bin/sh\nexit 0\n").expect("写假 Stryker 入口");
     }
 
     /// canned 输出源（stdout 面；段报告面在 `set_report` 时同源写出）。
@@ -181,7 +175,7 @@ impl SpawnWindow {
         }
     }
 
-    /// 可编程非零退出（npx 面 / cargo 面共键）。
+    /// 可编程非零退出（Stryker 面 / cargo 面共键）。
     pub(super) fn set_exit(&self, code: i32) {
         std::env::set_var("FAKE_SPAWN_EXIT", code.to_string());
     }
@@ -484,12 +478,12 @@ if [ "$1" = "mutants" ]; then shift; fi
 exec sh mutants "$@"
 "#;
 
-/// 假 `npx` 的 POSIX shim（记录 `argv|npx|…` 与 Windows 批处理同格式；可编程
-/// 面同式）。Windows 壳为 Git Bash 时经 PATH 裸名 `npx` 命中本 shim（bash 不认
-/// PATHEXT），批处理形态留作 PowerShell 兜底。
-const UNIX_NPX_SHIM: &str = r#"#!/bin/sh
+/// 假 `node` 的 POSIX shim（记录 `argv|node|…`；Windows 壳为 Git Bash 时经
+/// PATH 裸名解析本文件——bash 不认 PATHEXT，与旧假 npx 同式）。可编程面同
+/// cargo 面：自旋挂起 / 输出 / 段报告 / 退出码。
+const UNIX_NODE_SHIM: &str = r#"#!/bin/sh
 {
-  printf 'argv|npx'
+  printf 'argv|node'
   for fake_arg in "$@"; do printf '|%s' "$fake_arg"; done
   printf '\n'
   if fake_win_cwd=$(pwd -W 2>/dev/null) && [ -n "$fake_win_cwd" ]; then
@@ -525,41 +519,6 @@ fi
 exit "$fake_exit"
 "#;
 
-/// Windows 假 `npx.cmd`（cmd /C 经 PATHEXT 解析——bare spawn 只认 PE、壳面经
-/// `cmd /C` 免此限；**CRLF 行终结**——cmd 对 LF-only 批处理解析不稳；逐参收集
-/// 记录 `argv|npx|…`（`%~1` 去引号）、`%CD%` 记 cwd、可编程自旋挂起 / 输出 /
-/// 段报告 / 退出码）。
-#[cfg(windows)]
-const NPX_CMD: &str = concat!(
-    "@echo off\r\n",
-    "setlocal EnableDelayedExpansion\r\n",
-    "set \"line=argv|npx\"\r\n",
-    ":collect\r\n",
-    "if \"%~1\"==\"\" goto collected\r\n",
-    "set \"line=!line!|%~1\"\r\n",
-    "shift\r\n",
-    "goto collect\r\n",
-    ":collected\r\n",
-    ">>\"%FAKE_SPAWN_LOG%\" echo(!line!\r\n",
-    ">>\"%FAKE_SPAWN_LOG%\" echo(cwd^|!CD!\r\n",
-    "if defined FAKE_SPAWN_SLEEP goto spin\r\n",
-    "if defined FAKE_SPAWN_OUT_SRC type \"!FAKE_SPAWN_OUT_SRC!\"\r\n",
-    "if defined FAKE_SPAWN_ERR_SRC type \"!FAKE_SPAWN_ERR_SRC!\" 1>&2\r\n",
-    "if defined FAKE_SPAWN_REPORT if defined FAKE_SPAWN_OUT_SRC copy /y \"!FAKE_SPAWN_OUT_SRC!\" \"!FAKE_SPAWN_REPORT!\" >nul\r\n",
-    "if defined FAKE_SPAWN_EXIT exit /b !FAKE_SPAWN_EXIT!\r\n",
-    "exit /b 0\r\n",
-    ":spin\r\n",
-    "if defined FAKE_SPAWN_PIDFILE powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"{spin_script}\"\r\n",
-    "goto spin\r\n",
-);
-
-/// Windows 假 `npx.cmd` 的自旋壳（记录自身 winpid 后恒活）：cmd 无内建 pid
-/// 变量，winpid 经 PowerShell 落盘——`taskkill /T /F` 整树击杀后该 pid 必消失
-///（进程树回收的可稳定观测面）。
-#[cfg(windows)]
-const NPX_SPIN_PS1: &str =
-    "if ($env:FAKE_SPAWN_PIDFILE) { Set-Content -Path $env:FAKE_SPAWN_PIDFILE -Value $PID -NoNewline -Encoding ascii }\nwhile ($true) { Start-Sleep -Milliseconds 100 }\n";
-
 // ---------------------------------------------------------------------------
 // canned 面与 config fixture
 // ---------------------------------------------------------------------------
@@ -573,8 +532,9 @@ const TWO_RUST_CONFIG: &str = r#"{ "tests": [
   { "root": "src-tauri", "framework": "rust", "coverage": { "lines": 80, "branches": 70, "functions": 75 }, "mutation": { "score": 70 } }
 ] }"#;
 
-/// vitest suite（app 锚点、阈 80）——js 族 Stryker 全链面。
-const VITEST_CONFIG: &str = r#"{ "tests": [ { "root": "app", "framework": "vitest", "coverage": { "lines": 80, "branches": 70, "functions": 75 }, "mutation": { "score": 80 } } ] }"#;
+/// vitest suite（app 锚点、阈 80、workspace 排除面显式配置）——js 族 Stryker
+/// 全链面。
+const VITEST_CONFIG: &str = r#"{ "tests": [ { "root": "app", "framework": "vitest", "coverage": { "lines": 80, "branches": 70, "functions": 75 }, "mutation": { "score": 80, "ignore_patterns": ["workspace-skip/**"] } } ] }"#;
 
 /// Stryker 段报告 canned（metrics 面：9 killed + 1 survived / 10 → score 90）。
 const STRYKER_SEG_PASS: &str =
@@ -1084,18 +1044,17 @@ async fn summary零回写_在位不改写不在位不新建() {
 // ---------------------------------------------------------------------------
 
 /// 正向：**js suite 全链（Stryker）**——vitest suite 零预置段报告（不走复用门）
-/// 经假 spawn 真执行 npx 段 → `ToolStepOutput::MutationTest` 载荷全字段 + 段级 /
-/// 归并报告落盘，summary 面零回写（AC-10 字节判据）；记录面 argv 逐参（`npx
-/// --prefix <suite cwd> stryker run <config>`）与 spawn cwd 断言（AC-4 js 族 →
+/// 经假 spawn 真执行 node 直启段 → `ToolStepOutput::MutationTest` 载荷全字段 +
+/// 段级 / 归并报告落盘，summary 面零回写（AC-10 字节判据）；记录面 argv 逐参
+///（`node <本地 Stryker 入口> run <config>`）与 spawn cwd 断言（AC-4 js 族 →
 /// Stryker；执行链按 Mock 表走假 spawn）。
 #[tokio::test]
 async fn 执行链js_suite全链stryker假spawn产出() {
     let window = SpawnWindow::enter("js-chain");
-    window.install_npx();
     let ws = ChainWs::with_config("js-chain", VITEST_CONFIG).with_summary();
     let before = read_summary_bytes(&ws);
     let suite_cwd = ws.root.join("app");
-    fs::create_dir_all(&suite_cwd).expect("建 suite 执行目录");
+    window.install_stryker(&suite_cwd);
     let reports = foundation::layout::change_test_reports(&ws.root, ws.change);
     let mutation_dir = reports.join("app_vitest").join("mutation");
     let report_path = mutation_dir.join("mutation-seg-0.json");
@@ -1157,13 +1116,12 @@ async fn 执行链js_suite全链stryker假spawn产出() {
     let records = window.records();
     assert_eq!(records.len(), 1, "js 段恰一次假 spawn（执行链非复用门）");
     let config_path = mutation_dir.join("mutation-stryker-seg-0.conf.json");
+    let entry = suite_cwd.join("node_modules/@stryker-mutator/core/bin/stryker.js");
     assert_eq!(
         records[0].argv,
         vec![
-            "npx".to_owned(),
-            "--prefix".to_owned(),
-            to_posix(&suite_cwd),
-            "stryker".to_owned(),
+            "node".to_owned(),
+            to_posix(&entry),
             "run".to_owned(),
             to_posix(&config_path),
         ],
@@ -1827,6 +1785,7 @@ fn suite归桶_前缀匹配与跨桶单归与锚点归一() {
             mutation: MutationConfig {
                 cwd: None,
                 score: 80.0,
+                ignore_patterns: None,
             },
         },
         config::TestSuite {
@@ -1844,6 +1803,7 @@ fn suite归桶_前缀匹配与跨桶单归与锚点归一() {
             mutation: MutationConfig {
                 cwd: None,
                 score: 70.0,
+                ignore_patterns: None,
             },
         },
     ];
@@ -1939,10 +1899,10 @@ fn 执行框架矩阵_三族封闭() {
     assert_eq!(framework_name(&TestFramework::NodeTest), "node-test");
 }
 
-/// 边界（E9）：突变常量值锚定（D9 不进 config schema——`MutationConfig` 仅
-/// cwd / score 两字段，本用例同时锚定 schema 零新字段面）。
+/// 边界（E9）：突变常量值锚定（`MutationConfig` 三字段穷尽解构——workspace
+/// 定制 `ignore_patterns` 经该字段进 sandbox 排除面）。
 #[test]
-fn 突变常量锚定与config_schema零新字段() {
+fn 突变常量锚定与config字段穷尽解构() {
     assert_eq!(
         MUTATION_JOBS_DIVISOR, 4,
         "worker 并发除数 4（每份 worker 吃 4 核）"
@@ -1955,14 +1915,23 @@ fn 突变常量锚定与config_schema零新字段() {
         "单文件突变体密度（实测 21.6 取上界）"
     );
 
-    // MutationConfig schema 零新字段（穷尽解构无 `..`——D9 不进 config schema）
+    // MutationConfig 三字段穷尽解构（无 `..`——新增字段须同步本断言）
     let config = MutationConfig {
         cwd: None,
         score: 80.0,
+        ignore_patterns: Some(vec!["legacy/**".to_owned()]),
     };
-    let MutationConfig { cwd, score } = config;
+    let MutationConfig {
+        cwd,
+        score,
+        ignore_patterns,
+    } = config;
     assert_eq!(cwd, None);
     assert_eq!(score, 80.0);
+    assert_eq!(
+        ignore_patterns.as_deref(),
+        Some(&["legacy/**".to_owned()][..])
+    );
 }
 
 /// 跳过面产出形态（`skip_outcome` 直测）：结论恒 Pass、0.0 占位、零清单零
@@ -2026,6 +1995,7 @@ fn filter_suite(root: &str, framework: TestFramework, excludes: Vec<&str>) -> co
         mutation: MutationConfig {
             cwd: None,
             score: 80.0,
+            ignore_patterns: None,
         },
     }
 }
@@ -2201,9 +2171,8 @@ async fn 单桶滤空掉出runnable_余桶照跑() {
 async fn 中断保留失败段产物_反馈附路径() {
     let window = SpawnWindow::enter("retain-failure");
     let ws = ChainWs::with_config("retain-failure", VITEST_CONFIG).with_summary();
-    window.install_npx();
-    fs::create_dir_all(ws.root.join("app")).expect("建 suite 执行目录");
-    // 假 npx 非零退出 + 无段报告（run_segment 写盘 config 后 spawn 崩面）
+    window.install_stryker(&ws.root.join("app"));
+    // 假 node 非零退出 + 无段报告（run_segment 写盘 config 后 spawn 崩面）
     window.set_out(SEG_INTERRUPT_GARBAGE);
     window.set_exit(101);
     // 预置 sandbox 目录（真 Stryker 建置面模拟）
@@ -2227,6 +2196,14 @@ async fn 中断保留失败段产物_反馈附路径() {
         config_path.is_file(),
         "失败段临时 config 在盘: {}",
         to_posix(&config_path)
+    );
+    let written: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&config_path).expect("失败段临时 config 可读"))
+            .expect("失败段临时 config 可解析");
+    assert_eq!(
+        written["ignorePatterns"],
+        serde_json::json!(["workspace-skip/**"]),
+        "workspace ignore_patterns 经 bucket → segment → build_config 原样注入"
     );
     assert!(
         mutation_dir.join("_stryker-tmp").is_dir(),
@@ -2255,8 +2232,7 @@ async fn 中断保留失败段产物_反馈附路径() {
 async fn 成功全段_临时产物照清() {
     let window = SpawnWindow::enter("retain-clean");
     let ws = ChainWs::with_config("retain-clean", VITEST_CONFIG);
-    window.install_npx();
-    fs::create_dir_all(ws.root.join("app")).expect("建 suite 执行目录");
+    window.install_stryker(&ws.root.join("app"));
     window.set_out(STRYKER_SEG_PASS);
     let mutation_dir = foundation::layout::change_test_reports(&ws.root, ws.change)
         .join("app_vitest")
@@ -2509,7 +2485,7 @@ const RUST_AND_VITEST_CONFIG: &str = r#"{ "tests": [
 ] }"#;
 
 /// 双桶中途取消装置：第 1 桶（rust）预置新鲜段报告走复用门（零 spawn），第 2
-/// 桶（vitest）假 `npx` 自旋挂起并落 pid——返回（workspace、pid 落位路径）。
+/// 桶（vitest）假 `node` 自旋挂起并落 pid——返回（workspace、pid 落位路径）。
 fn two_bucket_ws(tag: &str) -> (ChainWs, PathBuf) {
     let ws = ChainWs::with_config(tag, RUST_AND_VITEST_CONFIG).with_summary();
     let rust_seg_dir = foundation::layout::change_test_reports(&ws.root, ws.change)
@@ -2520,7 +2496,7 @@ fn two_bucket_ws(tag: &str) -> (ChainWs, PathBuf) {
         .expect("写第 1 桶复用段报告");
     // 第 2 桶 suite 执行目录（spawn cwd 前置——`current_dir` 施加面）
     fs::create_dir_all(ws.root.join("web")).expect("建 web suite 执行目录");
-    let pid_file = ws.root.join("npx-pid.txt");
+    let pid_file = ws.root.join("node-pid.txt");
     (ws, pid_file)
 }
 
@@ -2532,9 +2508,9 @@ fn two_bucket_ws(tag: &str) -> (ChainWs, PathBuf) {
 #[tokio::test]
 async fn 多桶中途取消_第二桶取消且首桶报告路径在案() {
     let window = SpawnWindow::enter("cancel-multi-bucket");
-    window.install_npx();
     window.set_sleep(1); // 第 2 桶自旋挂起（第 1 桶零 spawn，不受此键影响）
     let (ws, pid_file) = two_bucket_ws("cancel-multi-bucket");
+    window.install_stryker(&ws.root.join("web"));
     window.set_pidfile(&pid_file);
     let before = read_summary_bytes(&ws);
 
@@ -2620,9 +2596,9 @@ async fn 多桶中途取消_第二桶取消且首桶报告路径在案() {
 #[tokio::test]
 async fn 循环内clone共享原子_置位在链尾执行体可见() {
     let window = SpawnWindow::enter("cancel-clone-identity");
-    window.install_npx();
     window.set_sleep(1);
     let (ws, pid_file) = two_bucket_ws("cancel-clone-identity");
+    window.install_stryker(&ws.root.join("web"));
     window.set_pidfile(&pid_file);
 
     let files = vec!["app/src/lib.rs".to_owned(), "web/src/panel.ts".to_owned()];
@@ -2685,10 +2661,9 @@ async fn 循环内clone共享原子_置位在链尾执行体可见() {
 async fn 取消后stryker临时面保留_保留段与路径在案() {
     let window = SpawnWindow::enter("cancel-retain");
     let ws = ChainWs::with_config("cancel-retain", VITEST_CONFIG).with_summary();
-    window.install_npx();
-    fs::create_dir_all(ws.root.join("app")).expect("建 suite 执行目录");
+    window.install_stryker(&ws.root.join("app"));
     window.set_sleep(1); // 记录后自旋挂起（段执行体恒活，运行中窗口可置位）
-    let pid_file = ws.root.join("npx-cancel-retain-pid.txt");
+    let pid_file = ws.root.join("node-cancel-retain-pid.txt");
     window.set_pidfile(&pid_file);
     // 预置 sandbox 目录（真 Stryker 建置面模拟——保留断言原料在盘）
     let mutation_dir = foundation::layout::change_test_reports(&ws.root, ws.change)

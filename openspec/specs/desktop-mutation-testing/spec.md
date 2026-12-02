@@ -93,9 +93,21 @@ MutationTest 对每个 suite 桶 SHALL 以**单次 spawn 整体执行**该桶的
 
 Stryker 桶的突变数 SHALL 按「文件总行数 × `MUTANTS_PER_LINE`」估算（Stryker 无 `--list` 等价物）；其超时 SHALL 按「单轮测试耗时 × (1 + 突变体数 × `PER_MUTANT_TEST_RATIO`) × 2」折算，单轮测试耗时取同 plan 的 test-execution 报告 `duration_ms`，取不到时退回下限。Stryker **没有编译阶段**，故不存在「每突变体撞满 per-mutant 超时」那种可折算的最坏上界。
 
+Stryker 段 SHALL 以本地 `@stryker-mutator/core` CLI 入口经 `node <entry> run <config>` 直启：入口按 Node 模块解析语义从 suite cwd 向上逐级查找 `node_modules/@stryker-mutator/core/package.json` 的 `bin` 声明；MUST NOT 经 npx / npm exec（npx 11 对 pnpm sh shim 的裸名解析会把 basedir 定位到 cwd，拼出错误的祖先路径）；缺包 → `Fatal` + 安装引导，零 spawn、零报告。
+
 rust 桶 SHALL 以 `--profile mutants` 构建（根 `Cargo.toml` 的 `[profile.mutants]`：`inherits = "test"` + `debug = "none"`——突变体预期「编译通过、测试失败」，符号价值远不及编译速度；cargo 不会因定义 profile 就自动采用，必须显式选中；实测全 workspace 冷编 -25%、target -36%，且测试提速后原先被 per-mutant 超时误伤的长用例回归正常判定）。
 
 每次执行 SHALL 产出原始报告 `mutation-seg-0.json`（原始 Stryker / cargo-mutants 报告全程留存 `reports/test/<plan>/mutation/` 子树，MUST NOT 清理），归并出总块（沿 `aggregate_mutation`）。文件名保留 `seg-0` 前缀而不改为无语义名，是因为既有报告树与归档产物的读取面按该形态定位；单桶恒只有一个文件，`<i>` 恒为 0。
+
+#### Scenario: Stryker 段不经 npx
+
+- **WHEN** js suite 的 mutation 段执行
+- **THEN** spawn 为 `node <本地 @stryker-mutator/core 入口> run <config>`；npx / npm exec / package manager shim MUST NOT 出现在执行链
+
+#### Scenario: 本地 Stryker 缺包显式停给用户
+
+- **WHEN** suite cwd 及祖先 node_modules 均无 `@stryker-mutator/core`
+- **THEN** 段返回 `Fatal`（携安装引导文案），零 spawn、零报告；MUST NOT 以 shell 非零退出 / 零报告形式中断
 
 #### Scenario: 单次 spawn 跑完整桶
 
@@ -121,6 +133,8 @@ rust 桶 SHALL 以 `--profile mutants` 构建（根 `Cargo.toml` 的 `[profile.m
 
 Stryker 桶 SHALL 为一次执行建一份 sandbox（`tempDirName`），执行结束后统一清理；cargo-mutants 桶 SHALL 以**相对路径** `target` 注入 `CARGO_TARGET_DIR`——相对值按各子进程自己的 cwd 解析，而 `--jobs > 1` 时各 worker 各持一份独立临时副本，故天然各写各的 target；相对值同时覆盖父进程可能全局导出的绝对值。共享同一绝对 target dir 是错误的：rustc 的 `-C metadata` 不含源码路径与内容，各副本会撞同一 fingerprint / 产物名，实测表现为 `Fresh` 复用别的副本的二进制（源码已变却不重编 → 假 caught / 假 missed）与并发链接争用（`LNK1104` → 假 unviable）。
 
+Stryker 临时 config 的 `ignorePatterns` SHALL 仅由 workspace `mutation.ignore_patterns` 决定：设置时**原样注入**（MUST NOT 追加 / 合并 / 改写），未设时**不注入该键**（Stryker 默认空排除面，桌面 MUST NOT 施加任何默认排除模式）；显式空数组合法。Stryker **不读 `.gitignore`**、内置 `ALWAYS_IGNORE` 只含 `node_modules` / `.git` 等——需要剪枝的构建产物目录（如 `src-tauri/target` / `dist`）SHALL 由 workspace 显式配置；未配置时 sandbox 会整份复制这些目录（实测 541,743 文件 / ~119GB）。
+
 每次 spawn 前 SHALL 清场 `mutants.out` 与 `mutants.out.old` 两个目录（陈旧报告不得被误读；轮换目录不堆积）。清理 SHALL 在执行完成后一次执行，且只清 `_stryker-tmp` 与临时 config 文件——原始报告与归并报告等报告工件 MUST NOT 被清理。**失败（Interrupted / Fatal / Cancelled）的 Stryker 桶临时面 SHALL 保留不清理**，失败面（升格 report / Err）附保留产物路径供复现；rust 桶失败零保留（无临时面）；保留产物由 workspace `.git/info/exclude` 保证 MUST NOT 进归档提交（见清单封装 Requirement 的 ensure 语义）。
 
 #### Scenario: rust 桶 scratch 落同源盘
@@ -137,6 +151,16 @@ Stryker 桶 SHALL 为一次执行建一份 sandbox（`tempDirName`），执行�
 
 - **WHEN** suite 根为 `src-tauri` 且 `tauri.conf.json` 的 `version` 为相对路径（`../package.json`），cargo-mutants 把源码复制到临时目录后构建 `dev-team` 包
 - **THEN** 执行经 `TAURI_CONFIG` 注入从源树解析出的字面版本，`tauri_build` 不再因副本缺上级 `package.json` 而 panic；该包的突变体正常进入分母（不因整包 unviable 变成 score 恒 100 假绿）
+
+#### Scenario: sandbox 排除面 workspace 原样注入
+
+- **WHEN** suite 设 `mutation.ignore_patterns: ["legacy/**"]`
+- **THEN** Stryker 临时 config 的 `ignorePatterns` 恰为 `["legacy/**"]`（MUST NOT 追加任何默认项）
+
+#### Scenario: 未设排除面不注入
+
+- **WHEN** suite 未设 `mutation.ignore_patterns`
+- **THEN** Stryker 临时 config 不含 `ignorePatterns` 键（Stryker 默认空排除面）；桌面 MUST NOT 代为提供默认剪枝
 
 #### Scenario: 成功清理不触报告工件
 
@@ -282,7 +306,7 @@ Stryker 无相应的增量成果文件（报告只在正常退出时由 jsonRepo
 | `crates/infra/checks/src/mutation/mod.rs`（归桶） | mutate 面过滤 | `bucket_suites`：`is_file_excluded` 全桶 + `is_stryker_instrumentable` / `is_test_file`（tool-scoped）；全桶滤空 → `skip_outcome(MutationSkipReason::EmptyDiff)` |
 | `crates/infra/checks/src/mutation/mod.rs`（保留面） | 失败桶临时面保留 | `retain` 只对 `MutationTool::Stryker` 失败桶置位；`retained_artifacts_section(&retained)` 拼入 `feedback_text` / `Err` |
 | `crates/infra/checks/src/mutation/cargo_mutants.rs` | 整体执行（rust） | `run_suite(patch_path, exec_dir, mutant_count, cancel) -> (String, bool)` 经 `run_shell`（`CARGO_TARGET_DIR=target` 相对注入 + `TEMP`/`TMP`/`TMPDIR` 重定向到 `target/mutants-scratch` + `--profile mutants` + `--gitignore true` + `TAURI_CONFIG` 版本覆盖、超时按 `segments::run_spawn_timeout_ms`、`RetryPolicy::none()`）；`recover_partial(exec_dir)` 从 `caught.txt`/`missed.txt`/`timeout.txt`/`unviable.txt` 行数合成计数面（全空 → `None`）；`TimedOut` / `Cancelled` / 崩溃臂先试回读，回读不到才映射 `Interrupted` / `Cancelled` |
-| `crates/infra/checks/src/mutation/stryker.rs` | 整体执行（js 族） | `run_suite(segment, round_duration_ms, cancel) -> (String, bool)` 经 `run_shell`（`cwd = suite_cwd`、超时按 `estimate_timeout_ms(突变数, 单轮测试耗时)`、`RetryPolicy::none()`）；突变数 = 文件总行数 × `MUTANTS_PER_LINE`（业界通用值）；`PER_MUTANT_TEST_RATIO` = 0.1（业界通用值）；无增量成果文件，终止面只有中断一条路径（布尔位恒 `false`） |
+| `crates/infra/checks/src/mutation/stryker.rs` | 整体执行（js 族） | `run_suite(segment, round_duration_ms, cancel) -> (String, bool)`：`resolve_stryker_entry` 从 suite cwd 向上解析本地 `@stryker-mutator/core` 入口 → 命令串 `node "<entry>" run "<config>"` 经 `SystemCommand::script` + `run_shell`（`cwd = suite_cwd`、超时按 `estimate_timeout_ms(突变数, 单轮测试耗时)`、`RetryPolicy::none()`）；`build_config` 的 `ignorePatterns` = workspace `mutation.ignore_patterns` 原样注入（未设不注入、桌面零默认）；突变数 = 文件总行数 × `MUTANTS_PER_LINE`（业界通用值）；`PER_MUTANT_TEST_RATIO` = 0.1（业界通用值）；无增量成果文件，终止面只有中断一条路径（布尔位恒 `false`） |
 | `crates/core/orchestration/src/port.rs` | 载荷 | `MutationTestOutcome { conclusion, skip, score, threshold, counts, report_paths, feedback_text, fault: Option<RunFault> }`（仍零 Serialize，不出线） |
 | `crates/core/orchestration/src/walker.rs`（`step_mutation_test_escalate`） | 升格落账入口改调用 | 改调 `settle_phase(PhaseSettle::Fail(PhaseFail { item: "突变测试", report, evidence, executor_session: None }))`（原 `step_mutation_test_upgraded_phase_log` 退役）；`feedback_text` / 报告路径清单装配逐字不变；三会话槽位 None；随后 `StepFlow::Upgraded` |
 | `crates/core/orchestration/src/port.rs` | port 契约 | `MutationRunner::run(&self, root: &str, name: &str, files: &[String], patch: &str, cancel: CancelFlag, on_output_ref: Option<OutputRefSink>) -> BoxToolFuture`（末位与 `StaticCheckRunner` / `TestExecutionRunner` 同形） |

@@ -133,7 +133,8 @@ impl Default for CoverageThresholds {
     }
 }
 
-/// 变异测试配置：`score` 恒有值（未设 / 非法吃默认 70）；`cwd` 无默认。
+/// 变异测试配置：`score` 恒有值（未设 / 非法吃默认 70）；`cwd` 无默认；
+/// `ignore_patterns` 无默认（未设时执行侧不注入）。
 #[derive(Debug, Clone, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct MutationConfig {
@@ -141,14 +142,18 @@ pub struct MutationConfig {
     pub cwd: Option<String>,
     /// 变异测试得分阈值（默认 70）
     pub score: f64,
+    /// sandbox 复制排除 glob（相对 mutation 执行目录；`Some` 原样注入
+    /// Stryker，`None` 不注入——默认空排除面）
+    pub ignore_patterns: Option<Vec<String>>,
 }
 
 impl Default for MutationConfig {
-    /// 全默认基线：`cwd` 未设、score 70。
+    /// 全默认基线：`cwd` 未设、score 70、排除面无（不注入）。
     fn default() -> Self {
         Self {
             cwd: None,
             score: MUTATION_SCORE_DEFAULT,
+            ignore_patterns: None,
         }
     }
 }
@@ -695,6 +700,12 @@ fn assemble_suite(
                 &format!("{mutation_path}.score"),
                 diagnostics,
             ),
+            ignore_patterns: opt_string_list(
+                mutation_map,
+                "ignore_patterns",
+                &format!("{mutation_path}.ignore_patterns"),
+                diagnostics,
+            ),
         },
         Some(other) => {
             diagnostics.push(invalid(
@@ -1220,6 +1231,7 @@ pub fn to_file_value(config: &WorkspaceConfig, template: &Value) -> Result<Value
     rename_in_place(&mut value, "staticAnalysis", "static_analysis");
     rename_in_place(&mut value, "writeProtection", "write_protection");
     rename_in_place(&mut value, "dependsOn", "depends_on");
+    rename_in_place(&mut value, "ignorePatterns", "ignore_patterns");
     integerize(&mut value);
     expand_extra(&mut value)?;
     Ok(trim(value, template))

@@ -2225,12 +2225,20 @@ export type ModelInfo = {
 	count: number,
 };
 
-/**  变异测试配置：`score` 恒有值（未设 / 非法吃默认 70）；`cwd` 无默认。 */
+/**
+ *  变异测试配置：`score` 恒有值（未设 / 非法吃默认 70）；`cwd` 无默认；
+ *  `ignore_patterns` 无默认（未设时执行侧不注入）。
+ */
 export type MutationConfig = {
 	/**  突变执行目录（相对 root；未设为 `None`，由消费者按 LCA 计算） */
 	cwd: string | null,
 	/**  变异测试得分阈值（默认 70） */
 	score: number | null,
+	/**
+	 *  sandbox 复制排除 glob（相对 mutation 执行目录；`Some` 原样注入
+	 *  Stryker，`None` 不注入——默认空排除面）
+	 */
+	ignorePatterns: string[] | null,
 };
 
 /**  节点标记（封闭两值；结构错不入标记——结构错一律停摆）。 */

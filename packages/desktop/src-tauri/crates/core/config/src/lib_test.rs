@@ -1773,6 +1773,97 @@ fn mutation_score越界或非数值吃默认记invalid_value_cwd非法none加诊
     ));
 }
 
+#[test]
+fn mutation_ignore_patterns_合法解析与非法诊断与文件面回写() {
+    // 合法：原样保留（保序、不去重 / 不 trim）+ 线面 camelCase
+    let ws = TempWs::new("mutation-ignore-legal");
+    ws.ensure_dir();
+    ws.write_config(
+        r#"{"tests": [{"root": "a", "framework": "vite-plus", "mutation": {"ignore_patterns": ["legacy/**", "!src/generated/**"]}}]}"#,
+    );
+    let report = load(ws.root());
+    assert_eq!(
+        report.config.tests[0].mutation.ignore_patterns,
+        Some(vec!["legacy/**".to_owned(), "!src/generated/**".to_owned()]),
+        "合法数组原样保留（保序、不去重）"
+    );
+    assert!(
+        !has_diag(
+            &report,
+            &DiagnosticKind::InvalidValue,
+            "tests[0].mutation.ignore_patterns"
+        ),
+        "合法值零诊断"
+    );
+    let wire = serde_json::to_value(&report.config).expect("线面序列化");
+    assert_eq!(
+        wire["tests"][0]["mutation"]["ignorePatterns"],
+        serde_json::json!(["legacy/**", "!src/generated/**"]),
+        "线面字段名 ignorePatterns"
+    );
+
+    // 文件面：snake_case 键名回写（不落 camelCase）
+    let template = serde_json::json!({
+        "tests": [{
+            "root": "a",
+            "framework": "vite-plus",
+            "mutation": { "ignore_patterns": ["legacy/**"] }
+        }]
+    });
+    let file = to_file_value(&report.config, &template).expect("文件面投影");
+    assert_eq!(
+        file["tests"][0]["mutation"]["ignore_patterns"],
+        serde_json::json!(["legacy/**", "!src/generated/**"]),
+        "文件面键名 ignore_patterns 且值原样"
+    );
+    assert!(
+        file["tests"][0]["mutation"].get("ignorePatterns").is_none(),
+        "文件面 MUST NOT 落 camelCase 键"
+    );
+
+    // 缺失 / 显式 null：None 且零诊断
+    for config in [
+        r#"{"tests": [{"root": "a", "framework": "vite-plus", "mutation": {"score": 70}}]}"#,
+        r#"{"tests": [{"root": "a", "framework": "vite-plus", "mutation": {"score": 70, "ignore_patterns": null}}]}"#,
+    ] {
+        let ws = TempWs::new("mutation-ignore-absent");
+        ws.ensure_dir();
+        ws.write_config(config);
+        let report = load(ws.root());
+        assert_eq!(report.config.tests[0].mutation.ignore_patterns, None);
+        assert!(
+            !has_diag(
+                &report,
+                &DiagnosticKind::InvalidValue,
+                "tests[0].mutation.ignore_patterns"
+            ),
+            "缺失 / null 零诊断: {config}"
+        );
+    }
+
+    // 非数组 / 元素混入非字符串：None + InvalidValue（按未设处理）
+    for value in [r#""x""#, "5", "{}", r#"["ok", 5]"#] {
+        let ws = TempWs::new("mutation-ignore-invalid");
+        ws.ensure_dir();
+        ws.write_config(&format!(
+            r#"{{"tests": [{{"root": "a", "framework": "vite-plus", "mutation": {{"ignore_patterns": {value}}}}}]}}"#
+        ));
+        let report = load(ws.root());
+        assert_eq!(
+            report.config.tests[0].mutation.ignore_patterns, None,
+            "非法值 {value} 按未设处理"
+        );
+        assert!(
+            has_diag(
+                &report,
+                &DiagnosticKind::InvalidValue,
+                "tests[0].mutation.ignore_patterns"
+            ),
+            "非法值 {value} 应记 InvalidValue"
+        );
+    }
+}
+
 // ---------------------------------------------------------------------------
 // load：write_protection
 // ---------------------------------------------------------------------------
@@ -3497,7 +3588,11 @@ fn full_file_face() -> Value {
                 "excludes": ["dist/**"],
                 "framework": "vite-plus",
                 "includes": ["src/**/*.test.tsx"],
-                "mutation": {"cwd": "packages/desktop", "score": 75},
+                "mutation": {
+                    "cwd": "packages/desktop",
+                    "ignore_patterns": ["legacy/**"],
+                    "score": 75
+                },
                 "root": "packages/desktop",
             },
             {

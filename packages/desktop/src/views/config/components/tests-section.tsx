@@ -105,7 +105,7 @@ function CoverageRow({
   );
 }
 
-/** suite 卡片 mutation 行：cwd 内联 + score 阈值（标注按 path 对位） */
+/** suite 卡片 mutation 行：cwd 内联 + score 阈值 + ignore_patterns 列表（标注按 path 对位） */
 function MutationRow({
   base,
   mutation,
@@ -125,12 +125,23 @@ function MutationRow({
         path={`${base}.mutation.score`}
         value={mutation.score}
       />
+      <span className="min-w-0 break-all whitespace-nowrap">
+        {'ignore '}
+        <span
+          className={
+            mutation.ignorePatterns === null ? 'text-muted-foreground' : 'font-mono text-xs'
+          }
+        >
+          {listValue(mutation.ignorePatterns)}
+        </span>
+      </span>
     </div>
   );
 }
 
 /** 单 suite 卡片：全字段呈现（root / framework / cwd / config / includes /
- * excludes / coverage 三阈值 / mutation cwd + score），阈值标注按 path 对位 */
+ * excludes / coverage 三阈值 / mutation cwd + score + ignore_patterns），阈值
+ * 标注按 path 对位 */
 function SuiteCard({
   suite,
   index,

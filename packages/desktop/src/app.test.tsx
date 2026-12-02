@@ -162,7 +162,7 @@ const WORKSPACE_CONFIG: WorkspaceConfigReport = {
         includes: null,
         excludes: null,
         coverage: { lines: 80, branches: 70, functions: 75 },
-        mutation: { cwd: null, score: 70 },
+        mutation: { cwd: null, score: 70, ignorePatterns: null },
       },
     ],
     writeProtection: null,

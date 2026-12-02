@@ -394,8 +394,11 @@ struct SuiteBucket {
     framework: &'static str,
     /// 突变执行器（`None` = 框架无突变执行器——跳过记 evidence）
     tool: Option<MutationTool>,
-    /// 逐 suite 阈值（`suite.mutation.score` 既有字段原样消费，schema 零扩展）
+    /// 逐 suite 阈值（`suite.mutation.score` 既有字段原样消费）
     threshold: f64,
+    /// workspace 定制 sandbox 排除面（`suite.mutation.ignore_patterns`；`None` =
+    /// 不注入——Stryker 默认空排除面）
+    mutation_ignore: Option<Vec<String>>,
     /// suite 锚点（POSIX 归一；`.` = 全匹配）
     root: String,
     /// 桶内文件（项目根相对 POSIX，字典序去重）
@@ -418,6 +421,7 @@ fn bucket_suites(root_path: &Path, suites: &[TestSuite], files: &[String]) -> Ve
             framework: framework_name(&suite.framework),
             tool: mutation_tool(&suite.framework),
             threshold: suite.mutation.score,
+            mutation_ignore: suite.mutation.ignore_patterns.clone(),
             root: normalize_root(&suite.root),
             files: Vec::new(),
             suite_root: root_path.join(&suite.root),
@@ -738,6 +742,7 @@ async fn execute_suite(
                     project_root: root_path,
                     framework: bucket.framework,
                     suite_config: bucket.suite_config.as_deref(),
+                    ignore_patterns: bucket.mutation_ignore.as_deref(),
                 },
                 // 单轮测试耗时：同 plan 的 test-execution 报告（一次真实全量墙钟）
                 round_duration_ms(reports_dir, &bucket.plan_id),

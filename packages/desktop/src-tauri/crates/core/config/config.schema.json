@@ -166,6 +166,13 @@
                 "type": "number",
                 "minimum": 0,
                 "maximum": 100
+              },
+              "ignore_patterns": {
+                "description": "Stryker sandbox 复制排除 glob（相对 mutation 执行目录）。设置后原样传入 Stryker 的 ignorePatterns；未设置时不注入该键（Stryker 默认空排除面）。Stryker 不读 .gitignore，需要剪枝的构建产物目录应由本字段显式配置。",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
               }
             }
           }

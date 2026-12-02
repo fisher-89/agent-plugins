@@ -20,7 +20,7 @@ function makeSuite(overrides: Partial<TestSuite> = {}, index = 0): TestSuite {
     includes: null,
     excludes: null,
     coverage: { lines: 80, branches: 70, functions: 75 },
-    mutation: { cwd: null, score: 70 },
+    mutation: { cwd: null, score: 70, ignorePatterns: null },
     ...overrides,
   };
 }
@@ -44,7 +44,7 @@ describe('TestsSection：tests 面板逐 suite 卡片与阈值标注对位（AC-
           config: 'Cargo.toml',
           excludes: ['target/**'],
           coverage: { lines: 90, branches: 88, functions: 85 },
-          mutation: { cwd: 'src-tauri', score: 75 },
+          mutation: { cwd: 'src-tauri', score: 75, ignorePatterns: ['legacy/**'] },
         },
         1,
       ),
@@ -72,6 +72,7 @@ describe('TestsSection：tests 面板逐 suite 卡片与阈值标注对位（AC-
     expect(cards[1].textContent).toContain('functions 85');
     expect(cards[1].textContent).toContain('score 75');
     expect(cards[1].textContent).toContain('cwd src-tauri');
+    expect(cards[1].textContent).toContain('ignore legacy/**');
   });
 
   it('阈值标注索引对位：tests[0].coverage.lines 标注落在第一卡片，tests[1] 同字段不受波及', () => {
@@ -98,8 +99,9 @@ describe('TestsSection：tests 面板逐 suite 卡片与阈值标注对位（AC-
     render(<TestsSection suites={[makeSuite({ root: 'nulls' })]} defaultedPaths={new Set()} />);
 
     expect(screen.getAllByTestId('config-suite')).toHaveLength(1);
-    // config 行 + includes 行 + excludes 行 + mutation.cwd 内联各一处占位
-    expect(screen.getAllByText('未配置')).toHaveLength(4);
+    // config 行 + includes 行 + excludes 行 + mutation.cwd 内联 +
+    // mutation.ignore_patterns 内联各一处占位
+    expect(screen.getAllByText('未配置')).toHaveLength(5);
   });
 
   it('阈值 number | null 出线口径的 null 值：?? 防御呈现不崩', () => {

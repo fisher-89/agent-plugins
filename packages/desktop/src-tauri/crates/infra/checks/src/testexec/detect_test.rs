@@ -85,6 +85,7 @@ fn suite(
         mutation: MutationConfig {
             cwd: None,
             score: 70.0,
+            ignore_patterns: None,
         },
     }
 }

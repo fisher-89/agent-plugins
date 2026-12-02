@@ -125,6 +125,7 @@ fn suite(root: &str, framework: TestFramework, excludes: Option<Vec<String>>) ->
         mutation: MutationConfig {
             cwd: None,
             score: 70.0,
+            ignore_patterns: None,
         },
     }
 }

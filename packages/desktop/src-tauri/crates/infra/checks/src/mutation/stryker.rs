@@ -69,13 +69,18 @@ pub(crate) struct StrykerSegment<'a> {
     pub framework: &'a str,
     /// 框架配置文件（suite `tests[].config` 绝对路径；未设为 `None`）
     pub suite_config: Option<&'a Path>,
+    /// workspace 定制 sandbox 排除面（`tests[].mutation.ignore_patterns`；
+    /// `Some` 原样注入，`None` 不注入——Stryker 默认空排除面）
+    pub ignore_patterns: Option<&'a [String]>,
 }
 
 /// 段执行：临时 config 写盘（`mutate` = 段清单、`tempDirName` = 共享 sandbox
-/// 全段共用、`concurrency` = 半 CPU）→ `npx --prefix <suite cwd> stryker run
-/// <config>` 经 `exec::run_shell` 执行（超时 / 双管道 / 进程树击杀 / 取消单点驻
-/// exec）→ 读回段原始报告（jsonReporter 直写段报告路径）。sandbox 清理归调用方
-///（全段后一次——段间零清理）。
+/// 全段共用、`concurrency` = 半 CPU）→ 本地 `@stryker-mutator/core` 入口经
+/// `node <entry> run <config>` 直启（不经 npx——npx 对 pnpm sh shim 的裸名解析
+/// 会把基于 cwd 的 `../@stryker-mutator/core` 指到错误的祖先目录）→
+/// `exec::run_shell` 执行（超时 / 双管道 / 进程树击杀 / 取消单点驻 exec）→ 读回
+/// 段原始报告（jsonReporter 直写段报告路径）。sandbox 清理归调用方（全段后一次
+/// ——段间零清理）。
 pub(crate) async fn run_suite(
     segment: &StrykerSegment<'_>,
     round_duration_ms: Option<f64>,
@@ -83,8 +88,10 @@ pub(crate) async fn run_suite(
     live: Option<exec::LiveSink>,
     on_command: Option<&(dyn Fn(&str) + Sync)>,
 ) -> Result<(String, bool, Vec<u8>), SegmentFailure> {
-    // 程序解析前置（E5：npx 不可达显式 Err——壳会吞缺失程序，先查 PATH）
-    ensure_on_path("npx").map_err(SegmentFailure::Fatal)?;
+    // 程序解析前置（E5：node / 本地 Stryker 入口不可达显式 Err——壳会吞缺失
+    // 程序，先查 PATH / node_modules）
+    ensure_on_path("node").map_err(SegmentFailure::Fatal)?;
+    let stryker_entry = resolve_stryker_entry(segment.suite_cwd).map_err(SegmentFailure::Fatal)?;
 
     // 突变数估算：文件总行数 × 密度（Stryker 无 `--list` 等价物，只能靠密度）。
     let total_lines: usize = segment
@@ -110,10 +117,12 @@ pub(crate) async fn run_suite(
         ))
     })?;
 
-    // 模板展开（CLI `npx --prefix "{prefix}" stryker run "{config}"` 同款口径）
+    // 命令文本单点：同一份既喂 shell，也用于 `.cmd` sidecar 展示（面板「最上方
+    // 显示执行的命令」面）——两处不可能漂移。入口为绝对路径，shell 不再经
+    // npx / `.bin` shim 解析（pnpm sh shim 的裸名 basedir 缺陷不可达）。
     let command = format!(
-        "npx --prefix \"{}\" stryker run \"{}\"",
-        to_posix(segment.suite_cwd),
+        "node \"{}\" run \"{}\"",
+        to_posix(&stryker_entry),
         to_posix(&config_path)
     );
     if let Some(on_command) = on_command {
@@ -184,6 +193,61 @@ fn segment_failure_message(exit_code: i32, output: &[u8]) -> String {
     exec::ProcessOutput::new(exit_code, output.to_vec()).failure_message(&head)
 }
 
+/// 本地 Stryker CLI 入口解析（Node 模块解析语义：从 suite cwd 向上逐级查找
+/// `node_modules/@stryker-mutator/core/package.json`，再按 `bin` 声明定位入口）。
+/// 不经 npx / package manager shim：pnpm 的 sh shim 在裸名调用下会把 basedir
+/// 定位到 cwd，拼出错误的祖先路径。找不到 → 显式 `Err`（E5：依赖未安装是可修
+/// 环境问题，停给用户）。
+fn resolve_stryker_entry(suite_cwd: &Path) -> Result<PathBuf, String> {
+    let mut current = Some(suite_cwd);
+    while let Some(dir) = current {
+        let package_dir = dir
+            .join("node_modules")
+            .join("@stryker-mutator")
+            .join("core");
+        let package_json = package_dir.join("package.json");
+        if package_json.is_file() {
+            let raw = std::fs::read_to_string(&package_json).map_err(|error| {
+                format!(
+                    "Stryker 包清单读取失败 {}: {error}",
+                    to_posix(&package_json)
+                )
+            })?;
+            let package: serde_json::Value = serde_json::from_str(&raw).map_err(|error| {
+                format!(
+                    "Stryker 包清单解析失败 {}: {error}",
+                    to_posix(&package_json)
+                )
+            })?;
+            let bin = &package["bin"];
+            let relative = bin
+                .as_str()
+                .or_else(|| bin.get("stryker").and_then(serde_json::Value::as_str))
+                .ok_or_else(|| {
+                    format!(
+                        "Stryker 入口不可用：{} 未声明 stryker bin",
+                        to_posix(&package_json)
+                    )
+                })?;
+            // bin 声明惯用 `./bin/stryker.js`：剥前导 `./`，避免入口路径出现
+            // `/./` 伪段（spawn argv / sidecar 文本面不携多余段）。
+            let entry = package_dir.join(relative.strip_prefix("./").unwrap_or(relative));
+            if !entry.is_file() {
+                return Err(format!(
+                    "Stryker 入口不可用：{} 不存在（依赖安装不完整，请重装）",
+                    to_posix(&entry)
+                ));
+            }
+            return Ok(entry);
+        }
+        current = dir.parent();
+    }
+    Err(format!(
+        "突变执行器不可达：未在 {} 及祖先 node_modules 中找到 @stryker-mutator/core，请先安装依赖（pnpm install / npm install）后重试",
+        to_posix(suite_cwd)
+    ))
+}
+
 /// 临时 config 组装（CLI `generateTempConfig` 口径的桌面段化形态：`mutate` = 段
 /// 清单、`tempDirName` = 共享 sandbox（全段共用同一路径——sandbox 建置只发生一
 /// 次）、`jsonReporter` 直写段报告路径、`concurrency` = 半 CPU）。
@@ -208,6 +272,11 @@ fn build_config(segment: &StrykerSegment<'_>, report_path: &Path) -> serde_json:
         "timeoutFactor": 1.5,
         "timeoutMS": 10000,
     });
+    // workspace 定制排除面：设置时原样注入；未设不注入该键（Stryker 默认空
+    // 排除面，桌面不施加任何默认模式）。
+    if let Some(ignore_patterns) = segment.ignore_patterns {
+        config["ignorePatterns"] = serde_json::json!(ignore_patterns);
+    }
     if let Some(suite_config) = segment.suite_config {
         let config_file = suite_config
             .strip_prefix(segment.suite_cwd)

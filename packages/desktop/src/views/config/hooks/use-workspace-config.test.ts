@@ -263,7 +263,7 @@ function makeSuite(overrides: Record<string, unknown> = {}): Record<string, unkn
     includes: null,
     excludes: null,
     coverage: { lines: 90, branches: 85, functions: 90 },
-    mutation: { cwd: null, score: 70 },
+    mutation: { cwd: null, score: 70, ignorePatterns: null },
     ...overrides,
   };
 }

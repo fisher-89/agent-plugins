@@ -9,8 +9,8 @@ use super::super::report::to_posix;
 use super::super::stryker_concurrency;
 use super::super::{SegmentFailure, SEGMENT_SPAWN_TIMEOUT_MS};
 use super::{
-    build_config, ensure_on_path, plugin_package, relative_to_cwd, run_suite, test_runner,
-    StrykerSegment,
+    build_config, ensure_on_path, plugin_package, relative_to_cwd, resolve_stryker_entry,
+    run_suite, test_runner, StrykerSegment,
 };
 
 /// Stryker 段报告 canned（metrics 面：9 killed + 1 survived / total 10——
@@ -36,6 +36,7 @@ fn segment<'a>(
         project_root,
         framework,
         suite_config: None,
+        ignore_patterns: None,
     }
 }
 
@@ -84,6 +85,10 @@ fn 临时config组装_共享sandbox与半cpu与json直写() {
     assert_eq!(config["disableTypeChecks"], serde_json::json!(true));
     assert_eq!(config["ignoreStatic"], serde_json::json!(true));
     assert_eq!(config["timeoutFactor"], serde_json::json!(1.5));
+    assert!(
+        config.get("ignorePatterns").is_none(),
+        "未设 workspace 排除面 → 不注入 ignorePatterns（桌面零默认）"
+    );
 
     // 多段共享面：不同 index 的 tempDirName 逐字相同（sandbox 跨段复用锚）
     let seg1_report = mutation_dir.join("mutation-seg-1.json");
@@ -100,6 +105,103 @@ fn 临时config组装_共享sandbox与半cpu与json直写() {
         serde_json::json!("/ws/root/reports/test/app_vite-plus/mutation/mutation-seg-1.json"),
         "jsonReporter 随段落位"
     );
+}
+
+/// 边界：workspace `mutation.ignore_patterns` 原样注入；未设不注入（零默认）。
+#[test]
+fn ignore_patterns_workspace原样注入与未设省略() {
+    let project = Path::new("/ws/root");
+    let suite_cwd = Path::new("/ws/root/app");
+    let mutation_dir = Path::new("/ws/reports/mutation");
+    let report_path = mutation_dir.join("mutation-seg-0.json");
+    let files = vec!["src/a.ts".to_owned()];
+    let custom = vec!["legacy/**".to_owned(), "generated/**".to_owned()];
+    let custom_segment = StrykerSegment {
+        ignore_patterns: Some(&custom),
+        ..segment(suite_cwd, mutation_dir, 0, &files, project, "vitest")
+    };
+
+    let config = build_config(&custom_segment, &report_path);
+
+    assert_eq!(
+        config["ignorePatterns"],
+        serde_json::json!(["legacy/**", "generated/**"]),
+        "workspace 值原样注入（保序、零追加）"
+    );
+
+    // 显式空数组 → 原样空数组（Stryker 只保留自身 ALWAYS_IGNORE）
+    let empty: Vec<String> = Vec::new();
+    let empty_segment = StrykerSegment {
+        ignore_patterns: Some(&empty),
+        ..segment(suite_cwd, mutation_dir, 0, &files, project, "vitest")
+    };
+    assert_eq!(
+        build_config(&empty_segment, &report_path)["ignorePatterns"],
+        serde_json::json!([]),
+        "显式空数组原样注入"
+    );
+
+    // 未设 → 键缺席（桌面零默认）
+    let default_segment = segment(suite_cwd, mutation_dir, 0, &files, project, "vitest");
+    assert!(
+        build_config(&default_segment, &report_path)
+            .get("ignorePatterns")
+            .is_none(),
+        "未设 → 不注入 ignorePatterns"
+    );
+}
+
+/// 正向 / 边界：本地 Stryker 入口解析——本包优先、祖先回溯、缺失显式 Err。
+#[test]
+fn 入口解析_本包祖先与缺失() {
+    let tmp = tempfile::Builder::new()
+        .prefix("checks-mutation-stryker-entry-")
+        .tempdir()
+        .expect("创建临时目录失败");
+    let root = tmp.path();
+    let suite_cwd = root.join("app");
+    std::fs::create_dir_all(&suite_cwd).expect("建 suite 目录");
+    let write_package = |dir: &Path| {
+        let package_dir = dir
+            .join("node_modules")
+            .join("@stryker-mutator")
+            .join("core");
+        std::fs::create_dir_all(package_dir.join("bin")).expect("建包目录");
+        std::fs::write(
+            package_dir.join("package.json"),
+            r#"{ "name": "@stryker-mutator/core", "bin": { "stryker": "./bin/stryker.js" } }"#,
+        )
+        .expect("写 package.json");
+        let entry = package_dir.join("bin").join("stryker.js");
+        std::fs::write(&entry, "").expect("写入口占位");
+        entry
+    };
+
+    // 祖先命中（依赖装在 workspace 根）
+    let ancestor_entry = write_package(root);
+    assert_eq!(
+        resolve_stryker_entry(&suite_cwd).expect("祖先入口应命中"),
+        ancestor_entry
+    );
+
+    // 本包优先（suite 自己的 node_modules 覆盖祖先）
+    let local_entry = write_package(&suite_cwd);
+    assert_eq!(
+        resolve_stryker_entry(&suite_cwd).expect("本包入口应优先"),
+        local_entry
+    );
+
+    // 缺失 → 显式 Err 携安装引导（独立临时根——避免祖先命中）
+    let missing = tempfile::Builder::new()
+        .prefix("checks-mutation-stryker-entry-missing-")
+        .tempdir()
+        .expect("创建缺失 fixture 目录失败");
+    let error = resolve_stryker_entry(missing.path()).expect_err("缺包应 Err");
+    assert!(
+        error.contains("突变执行器不可达") && error.contains("@stryker-mutator/core"),
+        "Err 记因可修面: {error}"
+    );
+    assert!(error.contains("请先安装依赖"), "携修复引导: {error}");
 }
 
 /// 正向：runner / 插件包映射（CLI `resolveTestRunner` / `resolvePluginPackage`
@@ -297,14 +399,15 @@ impl SpawnWs {
             project_root: &self.root,
             framework: "vitest",
             suite_config: None,
+            ignore_patterns: None,
         }
     }
 }
 
-/// 正向：**spawn 模板展开**——argv 逐参等值（`npx --prefix <suite cwd> stryker
-/// run <config>`，config = `mutation-stryker-seg-0.conf.json`）+ spawn cwd 捕获
-/// + 段报告经假 spawn `jsonReporter` 面直写落位（假 spawn 记录面——Mock 表装
-/// 置，执行链真实组合）。
+/// 正向：**spawn 模板展开**——argv 逐参等值（`node <本地 Stryker 入口> run
+/// <config>`，config = `mutation-stryker-seg-0.conf.json`）+ spawn cwd 捕获 + 段
+/// 报告经假 spawn `jsonReporter` 面直写落位（假 spawn 记录面——Mock 表装置，
+/// 执行链真实组合）。
 #[tokio::test]
 async fn spawn模板展开_argv逐参等值与cwd捕获() {
     let ws = SpawnWs::new("argv");
@@ -313,7 +416,7 @@ async fn spawn模板展开_argv逐参等值与cwd捕获() {
         "app/src/b.test.ts".to_owned(),
     ];
     let window = SpawnWindow::enter("stryker-argv");
-    window.install_npx();
+    window.install_stryker(&ws.suite_cwd);
     window.set_out(STRYKER_SEG_CANNED);
     let report_path = ws.mutation_dir.join("mutation-seg-0.json");
     window.set_report(&report_path);
@@ -333,13 +436,14 @@ async fn spawn模板展开_argv逐参等值与cwd捕获() {
     let records = window.records();
     assert_eq!(records.len(), 1, "恰一次假 spawn");
     let config_path = ws.mutation_dir.join("mutation-stryker-seg-0.conf.json");
+    let entry = ws
+        .suite_cwd
+        .join("node_modules/@stryker-mutator/core/bin/stryker.js");
     assert_eq!(
         records[0].argv,
         vec![
-            "npx".to_owned(),
-            "--prefix".to_owned(),
-            to_posix(&ws.suite_cwd),
-            "stryker".to_owned(),
+            "node".to_owned(),
+            to_posix(&entry),
             "run".to_owned(),
             to_posix(&config_path),
         ],
@@ -370,7 +474,7 @@ async fn 非零退出中断_携退出码与输出尾部捕获() {
     let ws = SpawnWs::new("exit3");
     let files = vec!["app/src/a.test.ts".to_owned()];
     let window = SpawnWindow::enter("stryker-exit");
-    window.install_npx();
+    window.install_stryker(&ws.suite_cwd);
     window.set_out("stryker harness boom-marker"); // 非 JSON 损坏输出（零段报告面）
     window.set_exit(3);
 
@@ -406,8 +510,16 @@ async fn 非零退出中断_携退出码与输出尾部捕获() {
     // 假 spawn 记录面（模板展开同装置承接）
     let records = window.records();
     assert_eq!(records.len(), 1, "恰一次假 spawn");
-    assert_eq!(records[0].argv[0], "npx");
-    assert_eq!(records[0].argv.get(1).map(String::as_str), Some("--prefix"));
+    assert_eq!(records[0].argv[0], "node");
+    assert!(
+        records[0]
+            .argv
+            .get(1)
+            .is_some_and(|entry| entry.ends_with("stryker.js")),
+        "第二参为本地 Stryker 入口: {:?}",
+        records[0].argv
+    );
+    assert_eq!(records[0].argv.get(2).map(String::as_str), Some("run"));
 }
 
 /// 异常：**超时 → 中断不挂死 + pid 回收**——假 spawn 可编程自旋挂起（管道恒
@@ -419,7 +531,7 @@ async fn 非零退出中断_携退出码与输出尾部捕获() {
 async fn 超时中断_强制终止且pid消失不挂死() {
     let ws = SpawnWs::new("timeout");
     let window = SpawnWindow::enter("stryker-timeout");
-    window.install_npx();
+    window.install_stryker(&ws.suite_cwd);
     window.set_sleep(1); // 记录后自旋挂起（stdout/stderr 恒开）
     let pid_file = ws.mutation_dir.join("stryker-timeout-pid.txt");
     window.set_pidfile(&pid_file);
@@ -438,6 +550,7 @@ async fn 超时中断_强制终止且pid消失不挂死() {
             project_root: &project_root,
             framework: "vitest",
             suite_config: None,
+            ignore_patterns: None,
         };
         run_suite(
             &segment,
@@ -481,14 +594,14 @@ async fn 超时中断_强制终止且pid消失不挂死() {
 // 取消臂（test-design「mutation/stryker.rs -> stryker_test.rs」节，AC-4 / D13）
 // ---------------------------------------------------------------------------
 
-/// 正向（AC-4）：运行中 cancel——自旋假 `npx` 运行中置位 → `Cancelled` 文案
+/// 正向（AC-4）：运行中 cancel——自旋假 `node` 运行中置位 → `Cancelled` 文案
 ///「Stryker 执行已取消」+ 临时 config 已写盘（取消不清理临时面，交由调用方
 /// 保留纪律）+ 墙钟上界。
 #[tokio::test]
 async fn 运行中cancel_段取消变体且临时config保留() {
     let ws = SpawnWs::new("cancel");
     let window = SpawnWindow::enter("stryker-cancel");
-    window.install_npx();
+    window.install_stryker(&ws.suite_cwd);
     window.set_sleep(1);
     let pid_file = ws.mutation_dir.join("stryker-cancel-pid.txt");
     window.set_pidfile(&pid_file);
@@ -512,6 +625,7 @@ async fn 运行中cancel_段取消变体且临时config保留() {
             project_root: &project_root,
             framework: "vitest",
             suite_config: None,
+            ignore_patterns: None,
         };
         run_suite(&segment, None, cancel, None, None).await
     });
@@ -549,12 +663,12 @@ async fn 运行中cancel_段取消变体且临时config保留() {
 }
 
 /// 正向（AC-4 / D4）：已置位 cancel 的入口短路——临时 config 已写盘但进程未
-/// 拉起（假 `npx` 零记录），直接 `Cancelled("Stryker 执行已取消")`。
+/// 拉起（假 `node` 零记录），直接 `Cancelled("Stryker 执行已取消")`。
 #[tokio::test]
 async fn 已置位cancel_入口短路零spawn且临时config在位() {
     let ws = SpawnWs::new("cancel-pre");
     let window = SpawnWindow::enter("stryker-cancel-pre");
-    window.install_npx();
+    window.install_stryker(&ws.suite_cwd);
     let files = vec!["app/src/add.test.mjs".to_owned()];
 
     let cancel = foundation::cancel::CancelFlag::never();
@@ -575,7 +689,7 @@ async fn 已置位cancel_入口短路零spawn且临时config在位() {
     }
     assert!(
         window.records().is_empty(),
-        "入口短路零 spawn（取消不拉起 npx）"
+        "入口短路零 spawn（取消不拉起 node）"
     );
     assert!(
         ws.mutation_dir
@@ -604,7 +718,7 @@ async fn 合并流与大输出_双管道大块逐字节() {
     {
         let ws = SpawnWs::new("merge-empty");
         let window = SpawnWindow::enter("stryker-merge-empty");
-        window.install_npx();
+        window.install_stryker(&ws.suite_cwd);
         window.set_exit(1);
 
         let result = tokio::time::timeout(
@@ -646,7 +760,7 @@ async fn 合并流与大输出_双管道大块逐字节() {
 
         let ws = SpawnWs::new("merge-big");
         let window = SpawnWindow::enter("stryker-merge-big");
-        window.install_npx();
+        window.install_stryker(&ws.suite_cwd);
         window.set_out(&format!("{stdout_line}\n"));
         window.set_err(&format!("{stderr_line}\n"));
         window.set_exit(101);
@@ -697,14 +811,14 @@ async fn 合并流与大输出_双管道大块逐字节() {
     }
 }
 
-/// 正向（AC-2）：零重试——`npx` 输出含瞬态签名（`resource busy or locked`）+
+/// 正向（AC-2）：零重试——`node` 输出含瞬态签名（`resource busy or locked`）+
 /// `exit 1` → 段尝试次数恰 1（假 spawn 记录仅一条）、分流仍为 `Interrupted`
 ///（段层 `RetryPolicy::none()`：签名命中不追加尝试）。
 #[tokio::test]
 async fn 输出含瞬态签名不触发段重试() {
     let ws = SpawnWs::new("no-retry");
     let window = SpawnWindow::enter("stryker-no-retry");
-    window.install_npx();
+    window.install_stryker(&ws.suite_cwd);
     window.set_out("Error: resource busy or locked");
     window.set_exit(1);
 
@@ -743,7 +857,7 @@ async fn live透传_字节落sink且命令回吐恰一次() {
     let ws = SpawnWs::new("live");
     let files = vec!["app/src/a.test.ts".to_owned()];
     let window = SpawnWindow::enter("stryker-live");
-    window.install_npx();
+    window.install_stryker(&ws.suite_cwd);
     // 假执行体的 stdout 源同时充当段报告源（`FAKE_SPAWN_REPORT` 拷贝同内容到
     // 报告路径）——故以合法报告体作输出面，断言取其中的文本片段
     window.set_out(STRYKER_SEG_CANNED);
@@ -788,8 +902,8 @@ async fn live透传_字节落sink且命令回吐恰一次() {
     let recorded = commands.lock().expect("命令记录锁不可中毒").clone();
     assert_eq!(recorded.len(), 1, "命令回吐恰一次");
     assert!(
-        recorded[0].starts_with("npx --prefix") && recorded[0].contains("stryker run"),
-        "命令串 = 模板展开形态: {}",
+        recorded[0].starts_with("node \"") && recorded[0].contains(" run \""),
+        "命令串 = node 直启形态: {}",
         recorded[0]
     );
 }
@@ -817,7 +931,7 @@ fn tree_names(root: &Path) -> Vec<String> {
     names
 }
 
-/// 正向：**端到端跑通 + 段执行体零记录面**——假 `npx` 直写段报告（`jsonReporter`
+/// 正向：**端到端跑通 + 段执行体零记录面**——假 `node` 直写段报告（`jsonReporter`
 /// 面）→ 段执行 `Ok` 且载荷为 canned 原样；`live: None`（缺省调用形态）下报告树
 /// （`reports/test/<planId>/`）与兄弟槽位 `exec-outputs/` 均不新建、`mutation/`
 /// 内零 `.log` / `.cmd` 新增（记录生命周期归 `execute` 单点）。
@@ -826,7 +940,7 @@ async fn 端到端跑通且段执行体零exec_outputs() {
     let ws = SpawnWs::new("no-live");
     let files = vec!["app/src/a.test.ts".to_owned()];
     let window = SpawnWindow::enter("stryker-no-live");
-    window.install_npx();
+    window.install_stryker(&ws.suite_cwd);
     window.set_out(STRYKER_SEG_CANNED);
     let report_path = ws.mutation_dir.join("mutation-seg-0.json");
     window.set_report(&report_path);
@@ -878,7 +992,7 @@ async fn 同段两跑幂等_临时config同路径覆写且零残留() {
     let ws = SpawnWs::new("idempotent");
     let files = vec!["app/src/a.test.ts".to_owned()];
     let window = SpawnWindow::enter("stryker-idempotent");
-    window.install_npx();
+    window.install_stryker(&ws.suite_cwd);
     window.set_out(STRYKER_SEG_CANNED);
     let report_path = ws.mutation_dir.join("mutation-seg-0.json");
     window.set_report(&report_path);

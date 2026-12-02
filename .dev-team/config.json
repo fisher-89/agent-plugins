@@ -11,7 +11,7 @@
       "includes": ["src/**/*.test.{ts,tsx}"],
       "excludes": ["src/components/ui/**/*", "src/routes.tsx", "src/types/generated/**/*"],
       "coverage": { "lines": 85, "branches": 75, "functions": 80 },
-      "mutation": { "score": 60 }
+      "mutation": { "score": 60, "ignore_patterns": ["src-tauri", "dist"] }
     },
     {
       "root": "packages/desktop/src-tauri",
