@@ -1359,33 +1359,6 @@ fn noPath警告() {
     );
 }
 
-/// 异常（AC-2 交汇）：同长多命中文件 → `warnings[]` 一条 `ambiguousOwner` +
-/// `unmatched_files` 含该文件 + `errors[]` 空。
-#[test]
-#[allow(non_snake_case)]
-fn ambiguousOwner警告() {
-    let temp = TempDir::new("ambiguous-owner");
-    temp.write_model(
-        "[element.\"Zeta\"]\nkind = \"module\"\ngate = \"strict\"\npath = [\"src/aa/\"]\n\n[element.\"Alpha\"]\nkind = \"module\"\ngate = \"strict\"\npath = [\"src/aa/\"]\n",
-    );
-    temp.write("src/aa/x.ts", "import { token } from '../auth/token';\n");
-    let report = run_full(temp.root()).expect("判定应成功");
-    assert!(report.errors.is_empty(), "归属不确定不冒充 errors");
-    assert_eq!(report.warnings.len(), 1, "一条 ambiguousOwner 提示");
-    assert_eq!(
-        report.warnings[0].kind,
-        ArchiDriftKind::AmbiguousOwner,
-        "kind 为 ambiguousOwner"
-    );
-    assert!(
-        report
-            .scan
-            .unmatched_files
-            .contains(&"src/aa/x.ts".to_owned()),
-        "该文件计 unmatched"
-    );
-}
-
 // ---------------------------------------------------------------------------
 // 边界：摘要 / 时间戳 / 字段面
 // ---------------------------------------------------------------------------
@@ -4554,4 +4527,222 @@ fn 注入reader与空清单() {
         super::file_hash_of(&path, content),
         "空清单 = 空累加摘要（与任一非空内容可辨）"
     );
+}
+
+// ---------------------------------------------------------------------------
+// 元素根重复的升档面（AC-4：`ambiguousOwner` 进 `errors[]`）
+// ---------------------------------------------------------------------------
+
+/// 落一个「同长多命中」夹具：`Zeta` / `Alpha` 声明同一条 `path`，`files` 逐个落在该目录下。
+fn write_ambiguous_corpus(temp: &TempDir, files: &[&str]) {
+    temp.write_model(
+        "[element.\"Zeta\"]\nkind = \"module\"\ngate = \"strict\"\npath = [\"src/aa/\"]\n\n\
+         [element.\"Alpha\"]\nkind = \"module\"\ngate = \"strict\"\npath = [\"src/aa/\"]\n",
+    );
+    for file in files {
+        temp.write(file, "export const token = 1;\n");
+    }
+}
+
+/// 正向（AC-4）：同候选集 ⇒ 升档后 `errors[]` 恰一条 `ambiguousOwner`（`warnings[]` 不含该
+/// 条），`status == errors`、`passed() == false`。
+#[test]
+#[allow(non_snake_case)]
+fn ambiguousOwner落errors桶() {
+    let temp = TempDir::new("ambiguous-owner-errors");
+    write_ambiguous_corpus(&temp, &["src/aa/x.ts"]);
+    let report = run_full(temp.root()).expect("判定应成功");
+
+    assert_eq!(report.errors.len(), 1, "升档后恰一条违例：{report:?}");
+    assert_eq!(
+        report.errors[0].kind,
+        ArchiDriftKind::AmbiguousOwner,
+        "kind 为 ambiguousOwner"
+    );
+    assert!(
+        !report
+            .warnings
+            .iter()
+            .any(|entry| entry.kind == ArchiDriftKind::AmbiguousOwner),
+        "`warnings[]` 不含该条：{:?}",
+        report.warnings
+    );
+    assert!(
+        report
+            .scan
+            .unmatched_files
+            .contains(&"src/aa/x.ts".to_owned()),
+        "该文件计 unmatched（事实投影不聚合）"
+    );
+    assert_eq!(
+        report.status,
+        ArchiCheckStatus::Errors,
+        "status 抬到 errors"
+    );
+    assert!(!report.passed(), "status = errors ⇒ passed = false");
+}
+
+/// 正向（聚合接管）：同候选集 3 个文件 ⇒ `errors[]` 里仍是 **1 条**（逐文件不再各一条），
+/// `occurrences` 承载全部 3 个文件。
+#[test]
+#[allow(non_snake_case)]
+fn ambiguousOwner同候选集三文件聚合一条() {
+    let temp = TempDir::new("ambiguous-owner-aggregate");
+    write_ambiguous_corpus(&temp, &["src/aa/x.ts", "src/aa/y.ts", "src/aa/z.ts"]);
+    let report = run_full(temp.root()).expect("判定应成功");
+
+    let ambiguous: Vec<_> = report
+        .errors
+        .iter()
+        .filter(|entry| entry.kind == ArchiDriftKind::AmbiguousOwner)
+        .collect();
+    assert_eq!(ambiguous.len(), 1, "按候选集聚合成一条：{ambiguous:?}");
+    assert_eq!(
+        ambiguous[0].occurrences.len(),
+        3,
+        "`occurrences` 不截断：{:?}",
+        ambiguous[0].occurrences
+    );
+    assert_eq!(report.scan.unmatched_files.len(), 3, "事实面仍逐文件留痕");
+}
+
+/// 边界（零存量红）：模型无重复根、只有 `warn` 档的资产缺口（`docMissing` /
+/// `schemaMissing`）⇒ `errors[]` 空，`ambiguousOwner` 零条。
+#[test]
+#[allow(non_snake_case)]
+fn 零重复根零存量红() {
+    let temp = TempDir::new("no-ambiguous-baseline");
+    temp.write_model(
+        "[element.\"Solo\"]\nkind = \"module\"\ngate = \"strict\"\npath = [\"src/solo/\"]\n",
+    );
+    temp.write("src/solo/x.ts", "export const token = 1;\n");
+    let report = run_full(temp.root()).expect("判定应成功");
+
+    assert!(report.errors.is_empty(), "零存量红：{:?}", report.errors);
+    for entry in report.errors.iter().chain(report.warnings.iter()) {
+        assert_ne!(
+            entry.kind,
+            ArchiDriftKind::AmbiguousOwner,
+            "无重复根 ⇒ 零 ambiguousOwner"
+        );
+    }
+    assert!(
+        !report.api_findings.is_empty(),
+        "夹具前提：契约面资产缺口在案（warn 档）"
+    );
+    assert_eq!(
+        report.status,
+        ArchiCheckStatus::Warnings,
+        "warn 档只抬到 warnings"
+    );
+    assert!(report.passed(), "warn 档不打假门禁");
+}
+
+/// 异常（两臂互不吞并）：`ambiguousOwner`（漂移 `error` 档）与 `api_findings` 的 `error` 档
+/// 条目共存 ⇒ `errors[]` 只含前者的条目数，`api_findings` 各自留痕。
+#[test]
+#[allow(non_snake_case)]
+fn ambiguousOwner与契约error档并存互不吞并() {
+    let temp = TempDir::new("ambiguous-with-api-error");
+    // `api = none` 而接口文件在盘 ⇒ `apiUnexpected`（P1，恒 error）
+    temp.write_model(
+        "[element.\"Zeta\"]\nkind = \"module\"\ngate = \"strict\"\npath = [\"src/aa/\"]\n\n\
+         [element.\"Alpha\"]\nkind = \"module\"\ngate = \"strict\"\npath = [\"src/aa/\"]\n\n\
+         [element.\"Surface\"]\nkind = \"domain\"\ngate = \"strict\"\napi = \"none\"\n\
+         path = [\"src/surface/\"]\n",
+    );
+    temp.write("src/aa/x.ts", "export const token = 1;\n");
+    temp.write_schema("Surface", "{\"$defs\": {}, \"properties\": {}}\n");
+
+    let report = run_full(temp.root()).expect("判定应成功");
+    let ambiguous = report
+        .errors
+        .iter()
+        .filter(|entry| entry.kind == ArchiDriftKind::AmbiguousOwner)
+        .count();
+    assert_eq!(ambiguous, 1, "漂移侧 errors 恰一条：{:?}", report.errors);
+    assert!(
+        report
+            .api_findings
+            .iter()
+            .any(|finding| finding.kind == ArchiApiFindingKind::ApiUnexpected
+                && finding.tier.as_str() == "error"),
+        "契约侧 error 档条目独立留痕：{:?}",
+        report.api_findings
+    );
+    assert_eq!(report.status, ArchiCheckStatus::Errors);
+    assert!(!report.passed());
+}
+
+/// 异常（源码锚）：扫描侧 findings 的落桶走档位表单点（通用式）——零 `match entry.kind`
+/// 临时分支、零整体 `clone()` 进 `warnings`。
+#[test]
+#[allow(non_snake_case)]
+fn check落桶通用式零第二份档位表() {
+    let source = include_str!("mod.rs");
+    assert!(
+        source.contains("report::drift_severity(entry.kind, false)"),
+        "落桶经档位表单点（元素事实位固定 `false`）"
+    );
+    assert!(
+        source.contains("push_by_tier("),
+        "落桶仍经既有 `push_by_tier`（零第二套分桶）"
+    );
+    // 注释行排除（模块头把 `match entry.kind` 当反例写着：doc 述及不算持有）
+    let code = source
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("//"))
+        .collect::<Vec<&str>>()
+        .join("\n");
+    for forbidden in [
+        "match entry.kind",
+        "outcome.findings.clone()",
+        "findings.clone()",
+    ] {
+        assert!(
+            !code.contains(forbidden),
+            "MUST NOT 出现第二份档位表：{forbidden}"
+        );
+    }
+}
+
+/// 边界（模块头）：档位清单里 `ambiguousOwner` 只出现在 P1（结构 / 自相矛盾）行，P2 行零
+/// 命中；「档位唯一来源」句逐字保留。
+#[test]
+#[allow(non_snake_case)]
+fn 模块头档位清单换面() {
+    let source = include_str!("mod.rs");
+    let lines: Vec<&str> = source.lines().collect();
+    let p1 = lines
+        .iter()
+        .position(|line| line.contains("P1（结构 / 自相矛盾）"))
+        .expect("P1 行在案");
+    let p2 = lines
+        .iter()
+        .position(|line| line.contains("P2（有实现无声明）"))
+        .expect("P2 行在案");
+    assert!(p1 < p2, "档位清单序为 P1 → P2");
+    assert!(
+        lines[p1..p2].join("\n").contains("ambiguousOwner"),
+        "P1 行点名 `ambiguousOwner`"
+    );
+    assert!(
+        !lines[p2].contains("ambiguousOwner"),
+        "P2 行零 `ambiguousOwner`：{}",
+        lines[p2]
+    );
+    assert!(
+        source.contains("唯一来源 `report::drift_severity`"),
+        "「档位唯一来源」句逐字保留"
+    );
+}
+
+/// 边界（零词表变化）：`ArchiDriftKind` 七值、`ArchiApiFindingKind` 十一值、
+/// `ArchiCheckStatus` 五值。
+#[test]
+#[allow(non_snake_case)]
+fn 升档零词表变化() {
+    assert_eq!(ArchiDriftKind::ALL.len(), 7, "漂移词表七值");
+    assert_eq!(ArchiApiFindingKind::ALL.len(), 11, "契约词表十一值");
+    assert_eq!(ArchiCheckStatus::ALL.len(), 5, "状态词五值");
 }

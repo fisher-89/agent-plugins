@@ -5182,3 +5182,175 @@ async fn 生成物写不动契约资产且未知名仍err() {
         "文档 mtime 不变"
     );
 }
+
+// ---------------------------------------------------------------------------
+// 元素根重复的工具面（AC-9）：两个工具同文案源 / 零写盘 / 写面第六种 warning
+// ---------------------------------------------------------------------------
+
+/// 重复根模型（`App` 包 + 两模块同一条 `path`）。
+fn duplicate_root_model() -> String {
+    concat!(
+        "[element.\"App\"]\nkind = \"package\"\n\n",
+        "[element.\"App.Api\"]\nkind = \"domain\"\ngate = \"off\"\n\n",
+        "[element.\"App.Api.Subject\"]\nkind = \"module\"\ngate = \"warn\"\n",
+        "path = [\"./crates/shared/\"]\n\n",
+        "[element.\"App.Api.Fixture\"]\nkind = \"module\"\ngate = \"warn\"\n",
+        "path = [\"crates/shared\"]\n",
+    )
+    .to_owned()
+}
+
+/// 异常（AC-9）：`archi_generate` 在重复根模型下 `Err`（`is_error`）——文案含「元素根重复」
+/// 与两侧 FQN；注入的 `ArtifactWriter` 端口零回传、盘面字节快照前后相等（零写盘）；错误串
+/// 里零 `written` 形载荷（不是「空数组」）。
+#[tokio::test]
+async fn archi_generate重复根即err且零写盘() {
+    let dir = tempdir("generate-duplicate-root");
+    write_model(dir.path(), "01-api.toml", &duplicate_root_model());
+    write_file(dir.path(), "crates/shared/src/lib.rs", GENERATE_ENTRY);
+    let writer = Arc::new(RecordingWriter::new());
+    let context = with_writer(dir.path(), &writer);
+
+    let before = snapshot(dir.path());
+    let error = context
+        .execute(GENERATE_TOOL, &json!({}))
+        .await
+        .expect_err("重复根 ⇒ Err（is_error）");
+    assert!(error.contains("元素根重复"), "文案点名元素根重复：{error}");
+    for fqn in ["App.Api.Subject", "App.Api.Fixture"] {
+        assert!(error.contains(fqn), "文案点名两侧 FQN {fqn}：{error}");
+    }
+    assert!(error.contains("crates/shared"), "文案给归一根：{error}");
+    assert_eq!(writer.call_count(), 0, "端口零回传（渲染未到写盘一步）");
+    assert_eq!(
+        before,
+        snapshot(dir.path()),
+        "运行前后盘面字节相等（零写盘）"
+    );
+    for absent in ["written", "unchanged", "conflicts"] {
+        assert!(
+            !error.contains(absent),
+            "错误面零 `{absent}` 形载荷（不是空数组）：{error}"
+        );
+    }
+}
+
+/// 异常（AC-9 同文案源）：`archi_api(action = "check")` 在重复根模型下 `Err` 且文案含
+/// 「元素根重复」（与 `archi_generate` 同一文案源）。
+#[tokio::test]
+async fn archi_api_check重复根即err() {
+    let dir = tempdir("api-check-duplicate-root");
+    write_model(dir.path(), "01-api.toml", &duplicate_root_model());
+    write_file(dir.path(), "crates/shared/src/lib.rs", GENERATE_ENTRY);
+    let context = ArchiContext::new(dir.path().to_path_buf());
+
+    let error = context
+        .execute(ARCHI_API_TOOL, &json!({ "action": "check" }))
+        .await
+        .expect_err("重复根 ⇒ Err（is_error）");
+    assert!(error.contains("元素根重复"), "文案含元素根重复：{error}");
+    assert!(error.contains("（共 1 处）"), "文案含条数：{error}");
+}
+
+/// 正向（AC-9 零裁剪）：在模型里已有共根元素的前提下 upsert 造成跨元素同根 ⇒ 响应
+/// `warnings[]` 出现第六种 `kind`（`ambiguousOwner`）、`severity == "warn"`（工具面零裁剪
+/// 零重定档）。
+#[tokio::test]
+async fn archi_element跨元素同根出第六种warning() {
+    let dir = tempdir("element-duplicate-root");
+    write_model(
+        dir.path(),
+        "01-core.toml",
+        concat!(
+            "[element.\"App\"]\nkind = \"package\"\n\n",
+            "[element.\"App.Auth\"]\nkind = \"domain\"\npath = [\"./src/auth/\"]\n\n",
+            "[element.\"App.Billing\"]\nkind = \"module\"\npath = [\"./src/billing/\"]\n",
+        ),
+    );
+    let context = with_protect(dir.path());
+    let payload = element_write(
+        &context,
+        json!({ "action": "upsert", "element": "App.Billing", "path": ["./src/auth/"] }),
+    )
+    .await;
+
+    let warnings = payload["warnings"].as_array().expect("warnings 为数组");
+    let ambiguous: Vec<&Value> = warnings
+        .iter()
+        .filter(|warning| warning.get("kind").and_then(Value::as_str) == Some("ambiguousOwner"))
+        .collect();
+    assert_eq!(ambiguous.len(), 1, "恰一条 ambiguousOwner：{warnings:?}");
+    assert_eq!(
+        ambiguous[0]["severity"],
+        json!("warn"),
+        "写面只提示不阻断（工具面零重定档）：{:?}",
+        ambiguous[0]
+    );
+    let message = ambiguous[0]["message"].as_str().expect("message 为字符串");
+    assert!(message.contains("App.Auth"), "点名对端 FQN：{message}");
+    assert!(message.contains("App.Billing"), "点名本元素 FQN：{message}");
+    assert!(message.contains("src/auth"), "给出归一根：{message}");
+    assert_eq!(
+        payload["changed"],
+        json!(["path"]),
+        "只 `path` 一项变化（其余判据不触发）"
+    );
+}
+
+/// 异常（AC-9 两种边界）：①对端 `path` 是非法形态（`/abs` / `..`）⇒ 零 `ambiguousOwner`，
+/// 既有判据照常；②写闸拒收（必填字段缺失）⇒ 工具 `Err` 且模型字节零变化（写没发生 ⇒ 无
+/// 第 6 条可报）。
+#[tokio::test]
+async fn archi_element非法形态与写闸拒收() {
+    for (tag, illegal) in [("abs", "/abs"), ("dotdot", "..")] {
+        let dir = tempdir(&format!("element-illegal-{tag}"));
+        write_model(
+            dir.path(),
+            "01-core.toml",
+            &format!(
+                "[element.\"App\"]\nkind = \"package\"\n\n\
+                 [element.\"App.Auth\"]\nkind = \"domain\"\npath = [\"{illegal}\"]\n\n\
+                 [element.\"App.Billing\"]\nkind = \"module\"\npath = [\"./src/billing/\"]\n"
+            ),
+        );
+        let context = with_protect(dir.path());
+        let payload = element_write(
+            &context,
+            json!({ "action": "upsert", "element": "App.Billing", "path": ["./src/auth/"] }),
+        )
+        .await;
+        let warnings = payload["warnings"].as_array().expect("warnings 为数组");
+        assert!(
+            !warnings.iter().any(
+                |warning| warning.get("kind").and_then(Value::as_str) == Some("ambiguousOwner")
+            ),
+            "对端非法形态 {illegal:?} ⇒ 零 ambiguousOwner：{warnings:?}"
+        );
+    }
+
+    let dir = tempdir("element-write-gate");
+    write_model(
+        dir.path(),
+        "01-core.toml",
+        concat!(
+            "[element.\"App\"]\nkind = \"package\"\n\n",
+            "[element.\"App.Auth\"]\nkind = \"domain\"\npath = [\"./src/auth/\"]\n",
+        ),
+    );
+    let model_file = core_model_path(dir.path());
+    let before = fs::read(&model_file).expect("读模型失败");
+    let context = with_protect(dir.path());
+    let error = context
+        .execute(
+            ARCHI_ELEMENT_TOOL,
+            &json!({ "action": "upsert", "element": "App.New" }),
+        )
+        .await
+        .expect_err("新建缺 `kind` ⇒ 写闸拒收");
+    assert!(!error.is_empty(), "错误串非空：{error}");
+    assert_eq!(
+        fs::read(&model_file).expect("读模型失败"),
+        before,
+        "写没发生 ⇒ 模型字节零变化（无第 6 条可报）"
+    );
+}

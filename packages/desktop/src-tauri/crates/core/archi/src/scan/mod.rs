@@ -19,8 +19,8 @@ use foundation::cancel::CancelFlag;
 use ignore::WalkBuilder;
 
 use crate::drift::report::{
-    ArchiDriftEntry, ArchiDriftKind, ArchiExcludedFile, ArchiMatchedElement, ArchiScanReport,
-    ArchiUnresolvedFile,
+    ArchiDriftEntry, ArchiDriftKind, ArchiDriftOccurrence, ArchiExcludedFile, ArchiMatchedElement,
+    ArchiScanReport, ArchiUnresolvedFile,
 };
 use crate::drift::CheckError;
 use crate::dto::ArchiElement;
@@ -127,7 +127,8 @@ pub struct ScanInput<'a> {
 pub struct ScanOutcome {
     /// 扫描面事实
     pub report: ArchiScanReport,
-    /// 扫描侧留痕条目（`ambiguousOwner` 事实；`drift` 只按档位归置，不重算归属）
+    /// 扫描侧留痕条目（`ambiguousOwner` 事实，**按候选集聚合成一条**；`drift` 只按档位
+    /// 归置，不重算归属）
     pub findings: Vec<ArchiDriftEntry>,
     /// 跨元素依赖事实（已剔除同元素内边）
     pub edges: Vec<DependencyEdge>,
@@ -177,10 +178,16 @@ pub fn scan(input: ScanInput<'_>) -> Result<ScanOutcome, CheckError> {
 
     // ④ 归属（唯一最长前缀）：命中即入 `matchedFiles[]`——归属是事实面，不读元素档位；
     //    `unmatchedFiles[]` 因此只剩「真无主」与「归属不确定」两类。
+    //
+    //    **`ambiguousOwner` 按候选集聚合成一条**（升档到 `errors[]` 之后，一次模型笔误
+    //    不该产 N 条违例）：键直接用 `owner_of` 给出的候选集（`OwnerIndex` 内部是
+    //    `BTreeMap`，已是字典序去重，故不重排、不再归一），值是命中该候选集的文件。
+    //    `unmatchedFiles[]` 仍**逐文件**留痕——它是事实投影，MUST NOT 跟着聚合。
     let owners = OwnerIndex::build(input.elements);
     let mut unmatched_files: Vec<String> = Vec::new();
     let mut findings: Vec<ArchiDriftEntry> = Vec::new();
     let mut matched_files: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut ambiguous: BTreeMap<Vec<String>, Vec<String>> = BTreeMap::new();
     let mut owned: Vec<(String, String)> = Vec::new();
     for rel in &kept {
         match owners.owner_of(rel) {
@@ -193,28 +200,36 @@ pub fn scan(input: ScanInput<'_>) -> Result<ScanOutcome, CheckError> {
             }
             Owner::Ambiguous(candidates) => {
                 unmatched_files.push(rel.clone());
-                findings.push(ArchiDriftEntry {
-                    kind: ArchiDriftKind::AmbiguousOwner,
-                    from: None,
-                    to: None,
-                    gate: None,
-                    message: format!(
-                        "归属不确定：{} 同时命中 {} 个元素的同长 path 前缀（{}）——不任选，\
-                         不参与判定",
-                        rel,
-                        candidates.len(),
-                        candidates.join(" / ")
-                    ),
-                    occurrences: vec![crate::drift::report::ArchiDriftOccurrence {
-                        file: rel.clone(),
-                        line: 0,
-                        specifier: None,
-                        type_only: false,
-                    }],
-                });
+                ambiguous.entry(candidates).or_default().push(rel.clone());
             }
             Owner::None => unmatched_files.push(rel.clone()),
         }
+    }
+    // 组间序由键序（候选集字典序）决定、组内序由 `kept` 的既有字典序决定 ⇒ 报告字节确定。
+    // 组内不截断（`clip` 兜底在反馈装配侧，事实面不丢文件）。
+    for (candidates, files) in ambiguous {
+        findings.push(ArchiDriftEntry {
+            kind: ArchiDriftKind::AmbiguousOwner,
+            from: None,
+            to: None,
+            gate: None,
+            message: format!(
+                "归属不确定：{} 个文件的路径同时命中 {} 个元素的同长 path 前缀（{}）——\
+                 不任选，不参与判定",
+                files.len(),
+                candidates.len(),
+                candidates.join(" / ")
+            ),
+            occurrences: files
+                .into_iter()
+                .map(|file| ArchiDriftOccurrence {
+                    file,
+                    line: 0,
+                    specifier: None,
+                    type_only: false,
+                })
+                .collect(),
+        });
     }
 
     // ⑤ 逐文件抽取（按扩展名选解析器）→ specifier 落盘 → 目标归属 → 成边

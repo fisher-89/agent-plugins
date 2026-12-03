@@ -1,8 +1,8 @@
-//! `edit::warnings` 的单元测试：写面反馈面五条判据（`noPath` / `pathNotFound` /
-//! `docMissing` / `apiUnexpected` / 删除后孤儿接口）逐条红绿、
+//! `edit::warnings` 的单元测试：写面反馈面六条判据（`noPath` / `pathNotFound` /
+//! `ambiguousOwner` / `docMissing` / `apiUnexpected` / 删除后孤儿接口）逐条红绿、
 //! `kind` 与 `severity` 逐值取自既有两个单点、降噪不变式（非诱发字段零 warning、
-//! `created` 视为全字段、两类归因互不串门）、`message` 形态，以及「零 `drift::check`
-//! 零写盘」的源码锚。
+//! `created` 视为全字段、两类归因互不串门）、跨元素根冲突的写后视图双向取事实、
+//! `message` 形态，以及「零 `drift::check` 零写盘」的源码锚。
 //!
 //! 真值面：`api::paths::{contract_path, schema_path}` 与真实盘上文件——「派生 md 在 / 不在」
 //! 与「`path` 条目在 / 不在盘」正是被测判据，替身会把它抹掉；`Element` 由真实
@@ -15,7 +15,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::api::paths::{contract_path, schema_path};
 use crate::drift::report::{ApiFindingSeverity, ArchiApiFindingKind, ArchiDriftKind};
-use crate::model::Element;
+use crate::model::{Element, Model};
 use crate::parse::{SourceParser, TomlParser};
 
 use super::warnings::{delete_warnings, upsert_warnings, EditWarning};
@@ -155,7 +155,13 @@ fn 纯分组容器外的空path报noPath() {
         (COMPOSITE_EMPTY_PATH, 0),
     ] {
         let element = element_of(source, "App.Core");
-        let warnings = upsert_warnings(temp.root(), &element, &changed(&["path"]), false);
+        let warnings = upsert_warnings(
+            temp.root(),
+            &Model::empty(),
+            &element,
+            &changed(&["path"]),
+            false,
+        );
         assert_eq!(
             warnings.len(),
             expected,
@@ -184,14 +190,26 @@ fn noPath只由path或kind诱发() {
     let element = element_of(PACKAGE_EMPTY_PATH, "App.Core");
 
     for fields in [&["api"][..], &["doc"][..]] {
-        let warnings = upsert_warnings(temp.root(), &element, &changed(fields), false);
+        let warnings = upsert_warnings(
+            temp.root(),
+            &Model::empty(),
+            &element,
+            &changed(fields),
+            false,
+        );
         assert!(
             !kinds(&warnings).contains(&"noPath"),
             "{fields:?} 不诱发 noPath：{warnings:?}"
         );
     }
     for fields in [&["path"][..], &["kind"][..]] {
-        let warnings = upsert_warnings(temp.root(), &element, &changed(fields), false);
+        let warnings = upsert_warnings(
+            temp.root(),
+            &Model::empty(),
+            &element,
+            &changed(fields),
+            false,
+        );
         assert_eq!(
             kinds(&warnings),
             vec!["noPath"],
@@ -210,7 +228,13 @@ fn path缺席逐条报pathNotFound() {
     temp.contract("App.Core");
     let element = element_of(PATH_MISSING, "App.Core");
 
-    let warnings = upsert_warnings(temp.root(), &element, &changed(&["path"]), false);
+    let warnings = upsert_warnings(
+        temp.root(),
+        &Model::empty(),
+        &element,
+        &changed(&["path"]),
+        false,
+    );
     assert_eq!(warnings.len(), 2, "每条缺席项一条：{warnings:?}");
     assert_eq!(
         kinds(&warnings),
@@ -234,6 +258,7 @@ fn path缺席逐条报pathNotFound() {
     );
     let warnings = upsert_warnings(
         temp.root(),
+        &Model::empty(),
         &element_of(file_form, "App.Core"),
         &changed(&["path"]),
         false,
@@ -242,7 +267,13 @@ fn path缺席逐条报pathNotFound() {
 
     temp.dir_entry("src/absent-a");
     temp.dir_entry("src/absent-b");
-    let warnings = upsert_warnings(temp.root(), &element, &changed(&["path"]), false);
+    let warnings = upsert_warnings(
+        temp.root(),
+        &Model::empty(),
+        &element,
+        &changed(&["path"]),
+        false,
+    );
     assert!(warnings.is_empty(), "全部在盘 ⇒ 零条：{warnings:?}");
 }
 
@@ -259,7 +290,13 @@ fn declared缺契约报docMissing() {
     let element = element_of(DECLARED_NO_CONTRACT, "App.Core");
 
     // `docMissing` 只由 `created` 诱发（派生 md 的存在性与字段值无关）
-    let warnings = upsert_warnings(temp.root(), &element, &changed(&["api"]), true);
+    let warnings = upsert_warnings(
+        temp.root(),
+        &Model::empty(),
+        &element,
+        &changed(&["api"]),
+        true,
+    );
     assert_eq!(warnings.len(), 1, "只此一条：{warnings:?}");
     assert_eq!(pair(&warnings[0]), ("docMissing", "warn"));
     assert!(
@@ -269,11 +306,23 @@ fn declared缺契约报docMissing() {
     );
 
     temp.contract("App.Core");
-    let warnings = upsert_warnings(temp.root(), &element, &changed(&["api"]), true);
+    let warnings = upsert_warnings(
+        temp.root(),
+        &Model::empty(),
+        &element,
+        &changed(&["api"]),
+        true,
+    );
     assert!(warnings.is_empty(), "派生 md 在盘 ⇒ 零条：{warnings:?}");
 
     // 非 `created` 的 upsert 不复读存量文档债
-    let existing = upsert_warnings(temp.root(), &element, &changed(&["api"]), false);
+    let existing = upsert_warnings(
+        temp.root(),
+        &Model::empty(),
+        &element,
+        &changed(&["api"]),
+        false,
+    );
     assert!(
         existing.is_empty(),
         "既有元素的 upsert 零文档债：{existing:?}"
@@ -292,7 +341,13 @@ fn 非诱发字段零warning() {
     let element = element_of(PACKAGE_EMPTY_PATH, "App.Core");
 
     for fields in [&["summary"][..], &["gate"][..], &["metadata"][..], &[][..]] {
-        let warnings = upsert_warnings(temp.root(), &element, &changed(fields), false);
+        let warnings = upsert_warnings(
+            temp.root(),
+            &Model::empty(),
+            &element,
+            &changed(fields),
+            false,
+        );
         assert!(
             warnings.is_empty(),
             "{fields:?} 不诱发任何判据：{warnings:?}"
@@ -307,14 +362,26 @@ fn created放行全集() {
     let temp = TempDir::new("created-full");
     let element = element_of(PACKAGE_EMPTY_PATH, "App.Core");
 
-    let created = upsert_warnings(temp.root(), &element, &changed(&["kind"]), true);
+    let created = upsert_warnings(
+        temp.root(),
+        &Model::empty(),
+        &element,
+        &changed(&["kind"]),
+        true,
+    );
     assert_eq!(
         kinds(&created),
         vec!["noPath", "docMissing"],
         "created 视为全字段（path 面 + 契约面各一条）"
     );
 
-    let narrowed = upsert_warnings(temp.root(), &element, &changed(&["kind"]), false);
+    let narrowed = upsert_warnings(
+        temp.root(),
+        &Model::empty(),
+        &element,
+        &changed(&["kind"]),
+        false,
+    );
     assert_eq!(
         kinds(&narrowed),
         vec!["noPath"],
@@ -329,11 +396,23 @@ fn 两类warning归因互不串门() {
     let temp = TempDir::new("attribution");
     let element = element_of(PACKAGE_EMPTY_PATH, "App.Core");
 
-    let path_only = upsert_warnings(temp.root(), &element, &changed(&["path"]), false);
+    let path_only = upsert_warnings(
+        temp.root(),
+        &Model::empty(),
+        &element,
+        &changed(&["path"]),
+        false,
+    );
     assert_eq!(kinds(&path_only), vec!["noPath"], "只走 path 面");
 
     // `doc` 字段零读者：任何取值都不产 warning（旧 `docNotFound` 已随判据值删除）
-    let doc_only = upsert_warnings(temp.root(), &element, &changed(&["doc"]), false);
+    let doc_only = upsert_warnings(
+        temp.root(),
+        &Model::empty(),
+        &element,
+        &changed(&["doc"]),
+        false,
+    );
     assert!(
         doc_only.is_empty(),
         "只改 `doc` ⇒ 零条（`doc` 是零判据读者）：{doc_only:?}"
@@ -341,7 +420,13 @@ fn 两类warning归因互不串门() {
 
     // 其余非诱发字段同样零条
     for field in ["summary", "gate", "metadata"] {
-        let warnings = upsert_warnings(temp.root(), &element, &changed(&[field]), false);
+        let warnings = upsert_warnings(
+            temp.root(),
+            &Model::empty(),
+            &element,
+            &changed(&[field]),
+            false,
+        );
         assert!(warnings.is_empty(), "只改 `{field}` ⇒ 零条：{warnings:?}");
     }
 }
@@ -360,18 +445,21 @@ fn kind与severity逐值取自既有单点() {
     // 四个 upsert 判据逐条触发（`created` 面单独覆盖 docMissing）
     produced.extend(upsert_warnings(
         temp.root(),
+        &Model::empty(),
         &element_of(PACKAGE_EMPTY_PATH, "App.Core"),
         &changed(&["path"]),
         false,
     ));
     produced.extend(upsert_warnings(
         temp.root(),
+        &Model::empty(),
         &element_of(PATH_MISSING, "App.Core"),
         &changed(&["path"]),
         false,
     ));
     produced.extend(upsert_warnings(
         temp.root(),
+        &Model::empty(),
         &element_of(DECLARED_NO_CONTRACT, "App.Core"),
         &changed(&["api"]),
         true,
@@ -383,6 +471,7 @@ fn kind与severity逐值取自既有单点() {
     fs::write(&schema, "{\"$defs\": {}, \"properties\": {}}\n").expect("写接口失败");
     produced.extend(upsert_warnings(
         temp_none.root(),
+        &Model::empty(),
         &element_of(NONE_WITHOUT_DOC, "App.Core"),
         &changed(&["api"]),
         false,
@@ -446,7 +535,13 @@ fn message只写判据句事实与下一步() {
     ];
     for (source, fields, created) in cases {
         let element = element_of(source, "App.Core");
-        let warnings = upsert_warnings(temp.root(), &element, &changed(fields), created);
+        let warnings = upsert_warnings(
+            temp.root(),
+            &Model::empty(),
+            &element,
+            &changed(fields),
+            created,
+        );
         assert!(!warnings.is_empty(), "{fields:?} 应有判据命中");
         for warning in &warnings {
             assert!(!warning.message.is_empty(), "message 非空");
@@ -563,6 +658,7 @@ fn EditWarning零新词表() {
     temp.contract("App.Core");
     let warnings = upsert_warnings(
         temp.root(),
+        &Model::empty(),
         &element_of(PACKAGE_EMPTY_PATH, "App.Core"),
         &changed(&["path"]),
         false,
@@ -649,6 +745,7 @@ fn 只改doc恒空() {
     // ① 写值（指向不存在的文件）
     let written = upsert_warnings(
         temp.root(),
+        &Model::empty(),
         &element_of(NONE_WITH_DOC, "App.Core"),
         &changed(&["doc"]),
         false,
@@ -661,6 +758,7 @@ fn 只改doc恒空() {
     // ② 清键（`doc` 缺席）
     let cleared = upsert_warnings(
         temp.root(),
+        &Model::empty(),
         &element_of(NONE_WITHOUT_DOC, "App.Core"),
         &changed(&["doc"]),
         false,
@@ -673,6 +771,7 @@ fn 只改doc恒空() {
     // ③ 指向不存在文件（与 `summary` 同批改，仍零条）
     let dangling = upsert_warnings(
         temp.root(),
+        &Model::empty(),
         &element_of(NONE_WITH_DOC, "App.Core"),
         &changed(&["doc", "summary"]),
         false,
@@ -690,6 +789,7 @@ fn 写面不再有该值() {
     let temp = TempDir::new("doc-not-found-retired");
     let warnings = upsert_warnings(
         temp.root(),
+        &Model::empty(),
         &element_of(NONE_WITH_DOC, "App.Core"),
         &changed(&["doc"]),
         false,
@@ -743,6 +843,7 @@ fn 留白不该有接口文件() {
 
     let warnings = upsert_warnings(
         with_schema.root(),
+        &Model::empty(),
         &element_of(NONE_WITHOUT_DOC, fqn),
         &changed(&["api"]),
         false,
@@ -762,6 +863,7 @@ fn 留白不该有接口文件() {
     // `declared` ∧ schema 在盘 ⇒ 合法形态，零条
     let declared = upsert_warnings(
         with_schema.root(),
+        &Model::empty(),
         &element_of(DECLARED_NO_CONTRACT, fqn),
         &changed(&["api"]),
         false,
@@ -773,6 +875,7 @@ fn 留白不该有接口文件() {
     clean.contract(fqn);
     let quiet = upsert_warnings(
         clean.root(),
+        &Model::empty(),
         &element_of(NONE_WITHOUT_DOC, fqn),
         &changed(&["api"]),
         false,
@@ -793,6 +896,7 @@ fn 写面档位与判据面同源() {
     let doc = TempDir::new("severity-doc-missing");
     let warnings = upsert_warnings(
         doc.root(),
+        &Model::empty(),
         &element_of(DECLARED_NO_CONTRACT, "App.Core"),
         &changed(&["path"]),
         true,
@@ -813,6 +917,7 @@ fn 写面档位与判据面同源() {
     fs::write(&schema, "{\"$defs\": {}, \"properties\": {}}\n").expect("写接口失败");
     let warnings = upsert_warnings(
         api.root(),
+        &Model::empty(),
         &element_of(NONE_WITHOUT_DOC, "App.Core"),
         &changed(&["api"]),
         false,
@@ -885,18 +990,21 @@ fn 跨族判据不得进写面() {
     let mut produced: Vec<EditWarning> = Vec::new();
     produced.extend(upsert_warnings(
         temp.root(),
+        &Model::empty(),
         &element_of(PACKAGE_EMPTY_PATH, "App.Core"),
         &changed(&["path"]),
         false,
     ));
     produced.extend(upsert_warnings(
         temp.root(),
+        &Model::empty(),
         &element_of(PATH_MISSING, "App.Core"),
         &changed(&["path"]),
         false,
     ));
     produced.extend(upsert_warnings(
         temp.root(),
+        &Model::empty(),
         &element_of(DECLARED_NO_CONTRACT, "App.Core"),
         &changed(&["api"]),
         true,
@@ -908,6 +1016,7 @@ fn 跨族判据不得进写面() {
     fs::write(&schema, "{\"$defs\": {}, \"properties\": {}}\n").expect("写接口失败");
     produced.extend(upsert_warnings(
         none_root.root(),
+        &Model::empty(),
         &element_of(NONE_WITHOUT_DOC, "App.Core"),
         &changed(&["api"]),
         false,
@@ -952,7 +1061,14 @@ fn 跨族判据不得进写面() {
         "前置：接口文件不在盘"
     );
     assert!(
-        upsert_warnings(mutated.root(), &element, &changed(&["api"]), false).is_empty(),
+        upsert_warnings(
+            mutated.root(),
+            &Model::empty(),
+            &element,
+            &changed(&["api"]),
+            false
+        )
+        .is_empty(),
         "缺 schema 归门禁步：写面零 warning（不是 `created`，也不产 `schemaMissing`）"
     );
     // 变异夹具二：关系面（零 import 事实）零判据——写面入口不吃关系，也不读 import
@@ -992,5 +1108,488 @@ fn 跨族判据不得进写面() {
     assert!(
         !code.contains("report::severity(kind, false)"),
         "写面 MUST NOT 传 `false`（两条判据与元素事实无关）"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// 第 6 条：跨元素根冲突（写面只提示不阻断）
+// ---------------------------------------------------------------------------
+
+/// 自身元素的写后形态（`path` 与模型里另一元素同根）。
+const SELF_SHARED_ROOT: &str = concat!(
+    "[element.\"App.Core\"]\n",
+    "kind = \"module\"\n",
+    "path = [\"crates/shared/\"]\n",
+);
+
+/// 模型里另一元素同根（`\` 写法，归一后同一条根）。
+const OTHER_SHARED_ROOT: &str = concat!(
+    "[element.\"App.Core\"]\n",
+    "kind = \"module\"\n",
+    "path = [\"crates/solo/\"]\n",
+    "\n",
+    "[element.\"App.Other\"]\n",
+    "kind = \"module\"\n",
+    "path = [\"crates\\\\shared\"]\n",
+);
+
+/// 由合成源构建全模型（真实解析器，零手搓）。
+fn model_of(source: &str) -> Model {
+    let outcome = TomlParser::parse(source);
+    assert!(
+        outcome.diagnostics.is_empty(),
+        "合成源应零诊断：{:?}",
+        outcome.diagnostics
+    );
+    outcome.model
+}
+
+/// 正向（AC-3）：本元素 `path` 与模型里另一元素归一后同根（且 `changed` 含 `path`）⇒ 恰一条
+/// `ambiguousOwner` / `warn`，`message` 点名两侧 FQN 与归一根 + 处置出口。
+#[test]
+#[allow(non_snake_case)]
+fn 跨元素同根报一条ambiguousOwner() {
+    let temp = TempDir::new("root-ambiguous");
+    temp.contract("App.Core");
+    temp.dir_entry("crates/shared");
+    let element = element_of(SELF_SHARED_ROOT, "App.Core");
+    let model = model_of(OTHER_SHARED_ROOT);
+
+    let warnings = upsert_warnings(temp.root(), &model, &element, &changed(&["path"]), false);
+    assert_eq!(warnings.len(), 1, "恰一条（其余判据不触发）：{warnings:?}");
+    assert_eq!(
+        pair(&warnings[0]),
+        ("ambiguousOwner", "warn"),
+        "判据词与档位"
+    );
+    let message = &warnings[0].message;
+    assert!(message.contains("App.Core"), "点名本元素 FQN：{message}");
+    assert!(message.contains("App.Other"), "点名对端 FQN：{message}");
+    assert!(
+        message.contains("crates/shared"),
+        "给出归一根（非原文）：{message}"
+    );
+    assert!(
+        message.contains("改模型"),
+        "给出处置出口（改模型，不改实现）：{message}"
+    );
+    assert_eq!(
+        warnings[0].kind,
+        ArchiDriftKind::AmbiguousOwner.as_str(),
+        "`kind` 取自既有单点词表（零新词）"
+    );
+}
+
+/// 正向（三方共根）：本元素 + 两元素同根 ⇒ 仍恰一条（按冲突根一条，不按对端 FQN 展开）。
+#[test]
+#[allow(non_snake_case)]
+fn 三方共根仍一条() {
+    let temp = TempDir::new("root-ambiguous-three");
+    temp.contract("App.Core");
+    temp.dir_entry("crates/shared");
+    let element = element_of(SELF_SHARED_ROOT, "App.Core");
+    let model = model_of(concat!(
+        "[element.\"App.Core\"]\nkind = \"module\"\npath = [\"crates/solo/\"]\n\n",
+        "[element.\"App.Other\"]\nkind = \"module\"\npath = [\"crates/shared\"]\n\n",
+        "[element.\"App.Third\"]\nkind = \"module\"\npath = [\"./crates/shared/\"]\n",
+    ));
+
+    let warnings = upsert_warnings(temp.root(), &model, &element, &changed(&["path"]), false);
+    assert_eq!(
+        kinds(&warnings),
+        vec!["ambiguousOwner"],
+        "按根一条（不按对端展开）：{warnings:?}"
+    );
+    let message = &warnings[0].message;
+    assert!(
+        message.contains("App.Other") && message.contains("App.Third"),
+        "两个对端 FQN 同条点名：{message}"
+    );
+}
+
+/// 边界（零冲突）：模型里另一元素的根不同 ⇒ 零条（其余既有判据亦不触发）。
+#[test]
+#[allow(non_snake_case)]
+fn 零冲突模型零ambiguousOwner() {
+    let temp = TempDir::new("root-ambiguous-none");
+    temp.contract("App.Core");
+    temp.dir_entry("crates/shared");
+    let element = element_of(SELF_SHARED_ROOT, "App.Core");
+    let model = model_of(concat!(
+        "[element.\"App.Core\"]\nkind = \"module\"\npath = [\"crates/solo/\"]\n\n",
+        "[element.\"App.Other\"]\nkind = \"module\"\npath = [\"crates/other/\"]\n",
+    ));
+
+    let warnings = upsert_warnings(temp.root(), &model, &element, &changed(&["path"]), false);
+    assert!(
+        !kinds(&warnings).contains(&"ambiguousOwner"),
+        "不同根不报：{warnings:?}"
+    );
+}
+
+/// 边界（降噪不变式）：只改 `summary` / `metadata` / `doc` / `api`（`changed` 不含 `path` /
+/// `kind`、`created = false`）⇒ 零条——`ambiguousOwner` 只由 `path`（或 `kind`）诱发。
+#[test]
+#[allow(non_snake_case)]
+fn 非path字段不诱发ambiguousOwner() {
+    let temp = TempDir::new("root-ambiguous-induced");
+    temp.contract("App.Core");
+    temp.dir_entry("crates/shared");
+    let element = element_of(SELF_SHARED_ROOT, "App.Core");
+    let model = model_of(OTHER_SHARED_ROOT);
+
+    for fields in [
+        &["summary"][..],
+        &["metadata"][..],
+        &["doc"][..],
+        &["api"][..],
+    ] {
+        let warnings = upsert_warnings(temp.root(), &model, &element, &changed(fields), false);
+        assert!(
+            !kinds(&warnings).contains(&"ambiguousOwner"),
+            "{fields:?} 不诱发 ambiguousOwner：{warnings:?}"
+        );
+    }
+}
+
+/// 边界：本元素自身多条 `path` 且其中一条重复声明 ⇒ 零条（同元素重复不误报）。
+#[test]
+#[allow(non_snake_case)]
+fn 同元素重复声明不误报() {
+    let temp = TempDir::new("root-ambiguous-self-dup");
+    temp.contract("App.Core");
+    temp.dir_entry("crates/shared");
+    let element = element_of(
+        concat!(
+            "[element.\"App.Core\"]\n",
+            "kind = \"module\"\n",
+            "path = [\"crates/shared/\", \"./crates/shared\"]\n",
+        ),
+        "App.Core",
+    );
+    let warnings = upsert_warnings(
+        temp.root(),
+        // 模型里另一元素的根不同：唯一候选根只有本元素自己
+        &model_of(concat!(
+            "[element.\"App.Core\"]\nkind = \"module\"\npath = [\"crates/solo/\"]\n\n",
+            "[element.\"App.Other\"]\nkind = \"module\"\npath = [\"crates/other/\"]\n",
+        )),
+        &element,
+        &changed(&["path"]),
+        false,
+    );
+    assert!(
+        !kinds(&warnings).contains(&"ambiguousOwner"),
+        "同元素重复声明不误报：{warnings:?}"
+    );
+}
+
+/// 边界（`created` 视为全字段）：`created = true` 且存在跨元素同根 ⇒ 冲突仍产一条。
+#[test]
+#[allow(non_snake_case)]
+fn created视为全字段仍报() {
+    let temp = TempDir::new("root-ambiguous-created");
+    temp.contract("App.Core");
+    temp.dir_entry("crates/shared");
+    let element = element_of(SELF_SHARED_ROOT, "App.Core");
+    let warnings = upsert_warnings(
+        temp.root(),
+        &model_of(OTHER_SHARED_ROOT),
+        &element,
+        &changed(&[]),
+        true,
+    );
+    assert!(
+        kinds(&warnings).contains(&"ambiguousOwner"),
+        "`created = true` 视为 `path` 变化 ⇒ 仍报：{warnings:?}"
+    );
+}
+
+/// 异常（写后视图双向，D-2）：①模型旧 `path` 无冲突、写后新 `path` 有冲突 ⇒ 报；
+/// ②模型旧 `path` 有冲突、写后 `path` 已改开 ⇒ 不报。
+#[test]
+#[allow(non_snake_case)]
+fn 写后视图双向取事实() {
+    let temp = TempDir::new("root-ambiguous-after-write");
+    temp.contract("App.Core");
+    temp.dir_entry("crates/shared");
+    temp.dir_entry("crates/solo");
+
+    // ① 写后才冲突（模型里本元素的旧路径是 crates/solo）
+    let reported = upsert_warnings(
+        temp.root(),
+        &model_of(OTHER_SHARED_ROOT),
+        &element_of(SELF_SHARED_ROOT, "App.Core"),
+        &changed(&["path"]),
+        false,
+    );
+    assert!(
+        kinds(&reported).contains(&"ambiguousOwner"),
+        "①写后新 path 与对端同根 ⇒ 报：{reported:?}"
+    );
+
+    // ② 写后已改开（模型里本元素的旧路径与对端同根）
+    let resolved = upsert_warnings(
+        temp.root(),
+        &model_of(concat!(
+            "[element.\"App.Core\"]\nkind = \"module\"\npath = [\"crates/shared/\"]\n\n",
+            "[element.\"App.Other\"]\nkind = \"module\"\npath = [\"crates/shared\"]\n",
+        )),
+        &element_of(
+            concat!(
+                "[element.\"App.Core\"]\n",
+                "kind = \"module\"\n",
+                "path = [\"crates/solo/\"]\n",
+            ),
+            "App.Core",
+        ),
+        &changed(&["path"]),
+        false,
+    );
+    assert!(
+        !kinds(&resolved).contains(&"ambiguousOwner"),
+        "②写后已改开 ⇒ 不报（读的是写后视图）：{resolved:?}"
+    );
+}
+
+/// 边界（空容器 / 非法值）：`model` 为空模型（仅本元素）⇒ 零条；`model` 含非法形态 `path`
+/// （`/abs` / `..`）⇒ 跳过不 panic。
+#[test]
+#[allow(non_snake_case)]
+fn 空模型与非法形态零panic() {
+    let temp = TempDir::new("root-ambiguous-edge");
+    temp.contract("App.Core");
+    temp.dir_entry("crates/shared");
+    let element = element_of(SELF_SHARED_ROOT, "App.Core");
+
+    let solo = upsert_warnings(
+        temp.root(),
+        &Model::empty(),
+        &element,
+        &changed(&["path"]),
+        false,
+    );
+    assert!(
+        !kinds(&solo).contains(&"ambiguousOwner"),
+        "空模型零冲突：{solo:?}"
+    );
+
+    let illegal = upsert_warnings(
+        temp.root(),
+        &model_of(concat!(
+            "[element.\"App.Abs\"]\nkind = \"module\"\npath = [\"/abs\"]\n\n",
+            "[element.\"App.DotDot\"]\nkind = \"module\"\npath = [\"..\"]\n",
+        )),
+        &element,
+        &changed(&["path"]),
+        false,
+    );
+    assert!(
+        !kinds(&illegal).contains(&"ambiguousOwner"),
+        "非法形态跳过（派生不出根即不产歧义）：{illegal:?}"
+    );
+}
+
+/// 边界（超长 / 特殊字符）：>1000 字符与特殊字符的根 ⇒ `message` 可装配、不 panic。
+#[test]
+#[allow(non_snake_case)]
+fn 超长与特殊字符根可装配() {
+    let temp = TempDir::new("root-ambiguous-long");
+    let long_root = format!("crates/{}", "a".repeat(1200));
+    let element = element_of(
+        &format!("[element.\"App.Core\"]\nkind = \"module\"\npath = [\"{long_root}\"]\n"),
+        "App.Core",
+    );
+    let model = model_of(&format!(
+        "[element.\"App.Core\"]\nkind = \"module\"\npath = [\"crates/solo\"]\n\n\
+         [element.\"App.Other\"]\nkind = \"module\"\npath = [\"{long_root}/\"]\n"
+    ));
+    let warnings = upsert_warnings(temp.root(), &model, &element, &changed(&["path"]), false);
+    let ambiguous: Vec<&EditWarning> = warnings
+        .iter()
+        .filter(|warning| warning.kind == "ambiguousOwner")
+        .collect();
+    assert_eq!(ambiguous.len(), 1, "超长根仍可配对：{warnings:?}");
+    assert!(!ambiguous[0].message.is_empty(), "message 非空（可装配）");
+
+    // TOML 侧一律写转义形态（真换行会破坏 basic string）：`\n` / emoji / 空格各一
+    for toml_path in ["crates/a\\nb", "crates/🎯", "crates/a b"] {
+        let temp = TempDir::new("root-ambiguous-special");
+        let element = element_of(
+            &format!("[element.\"App.Core\"]\nkind = \"module\"\npath = [\"{toml_path}\"]\n"),
+            "App.Core",
+        );
+        let model = model_of(&format!(
+            "[element.\"App.Core\"]\nkind = \"module\"\npath = [\"crates/solo\"]\n\n\
+             [element.\"App.Other\"]\nkind = \"module\"\npath = [\"{toml_path}/\"]\n"
+        ));
+        let warnings = upsert_warnings(temp.root(), &model, &element, &changed(&["path"]), false);
+        assert!(
+            kinds(&warnings).contains(&"ambiguousOwner"),
+            "特殊字符根（{toml_path:?}）可配对且不 panic：{warnings:?}"
+        );
+    }
+}
+
+/// 回归锚（删除面）：第 6 条不覆盖 `delete` 动作——删掉一侧根即解法，`delete_warnings` 的
+/// 签名与判据逐字不变；只有孤儿接口一条，三形态各零 `ambiguousOwner`。
+#[test]
+#[allow(non_snake_case)]
+fn 删除面零ambiguousOwner() {
+    let temp = TempDir::new("root-ambiguous-delete");
+    let schema = schema_path(temp.root(), "App.Core").expect("接口路径可派生");
+    fs::create_dir_all(schema.parent().expect("接口有父目录")).expect("建接口目录失败");
+    fs::write(&schema, "{\"$defs\": {}, \"properties\": {}}\n").expect("写接口失败");
+
+    let warnings = delete_warnings(temp.root(), "App.Core");
+    assert_eq!(kinds(&warnings), vec!["apiUnexpected"], "只此一条孤儿接口");
+    for fqn in ["App.NoSchema", "", ".."] {
+        let empty = delete_warnings(temp.root(), fqn);
+        assert!(
+            empty.is_empty(),
+            "{fqn:?}：无在盘接口 ⇒ 零条且零 panic（含空串 / 非法形态）"
+        );
+    }
+}
+
+/// 异常（形状锚）：第 6 条走同一 `EditWarning` 形状（`kind` / `severity` 仍 `&'static str`、
+/// `message` 仍 `String`），零第四字段；序列化后条目键集恰三键。
+#[test]
+#[allow(non_snake_case)]
+fn 第6条不追加字段() {
+    let temp = TempDir::new("root-ambiguous-shape");
+    temp.contract("App.Core");
+    temp.dir_entry("crates/shared");
+    let warnings = upsert_warnings(
+        temp.root(),
+        &model_of(OTHER_SHARED_ROOT),
+        &element_of(SELF_SHARED_ROOT, "App.Core"),
+        &changed(&["path"]),
+        false,
+    );
+    let warning = warnings
+        .iter()
+        .find(|warning| warning.kind == "ambiguousOwner")
+        .unwrap_or_else(|| panic!("应有 ambiguousOwner 条目：{warnings:?}"));
+    let EditWarning {
+        kind,
+        severity,
+        message,
+    } = warning.clone();
+    let kind: &'static str = kind;
+    let severity: &'static str = severity;
+    assert_eq!(
+        kind,
+        ArchiDriftKind::AmbiguousOwner.as_str(),
+        "`kind` 取自枚举单点"
+    );
+    assert_eq!(
+        severity,
+        ApiFindingSeverity::Warn.as_str(),
+        "`severity` 取自档位单点"
+    );
+    assert!(message.contains("App.Core"), "`message` 为 String 事实串");
+
+    let json = serde_json::to_value(warning).expect("序列化失败");
+    let mut keys: Vec<&str> = json
+        .as_object()
+        .expect("线面为对象")
+        .keys()
+        .map(String::as_str)
+        .collect();
+    keys.sort_unstable();
+    assert_eq!(
+        keys,
+        vec!["kind", "message", "severity"],
+        "恰三键（零新增字段）"
+    );
+}
+
+/// 源码锚：文档头由「五条」改为六条口径；本地 `drift_severity()` 仍返回 `warn` 且注释改为
+/// 「写面只提示不阻断是设计选择」（不再声称「因为报告也 warn」）。
+#[test]
+#[allow(non_snake_case)]
+fn 第6条源码锚与档位口径() {
+    let own = include_str!("warnings.rs");
+    assert!(
+        own.contains("六个词"),
+        "文档头改为六条口径（「六个词」在案）"
+    );
+    assert!(
+        !own.contains("五条 upsert 判据"),
+        "旧「五条 upsert 判据」表述零残留"
+    );
+    assert!(
+        own.contains("写面只提示不阻断是设计选择")
+            || own.contains("这是设计选择，不是报告档位的投影"),
+        "档位注释改为设计选择口径"
+    );
+    assert!(
+        !own.contains("drift 侧两值恒落报告的 `warnings` 桶"),
+        "旧「因为报告也 warn」的理由句零残留"
+    );
+    let code = own
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("//"))
+        .collect::<Vec<&str>>()
+        .join("\n");
+    assert_eq!(
+        code.matches("ApiFindingSeverity::Warn.as_str()").count(),
+        1,
+        "本地档位单点恰一处（仍 `warn`）"
+    );
+    assert!(
+        code.contains("fn drift_severity() -> &'static str"),
+        "本地档位函数形态不变"
+    );
+}
+
+/// 异常（AC-3 反向锚）：`edit/` 目录零 `drift::check` 引用、零 `scan::` 引用；`warnings.rs`
+/// 零第二套 `load_model` 读盘（模型由入参注入）。
+#[test]
+#[allow(non_snake_case)]
+fn 写面不读判定面() {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/edit");
+    let mut checked: Vec<String> = Vec::new();
+    for entry in fs::read_dir(&dir).expect("读 edit 目录失败") {
+        let path = entry.expect("目录项可读").path();
+        if path.extension().and_then(|extension| extension.to_str()) != Some("rs") {
+            continue;
+        }
+        let name = path
+            .file_name()
+            .map(|name| name.to_string_lossy().to_string())
+            .unwrap_or_default();
+        if name.ends_with("_test.rs") {
+            continue;
+        }
+        let text = fs::read_to_string(&path).expect("读源文件失败");
+        // doc 述及不算引用：只在非注释行里查
+        let code = text
+            .lines()
+            .filter(|line| !line.trim_start().starts_with("//"))
+            .collect::<Vec<&str>>()
+            .join("\n");
+        for forbidden in ["drift::check", "scan::"] {
+            assert!(
+                !code.contains(forbidden),
+                "{name} 内零 {forbidden}（写面不读判定面）"
+            );
+        }
+        checked.push(name);
+    }
+    assert!(
+        checked.len() >= 4,
+        "edit/ 目录的四个产品文件全部核对：{checked:?}"
+    );
+
+    let own = include_str!("warnings.rs");
+    assert!(
+        !own.contains("load_model"),
+        "第 6 条不引入第二套读盘（模型由入参注入）"
+    );
+    assert!(
+        own.contains("duplicate_root"),
+        "判据复用根唯一判据单点（不另写归一 / 前缀比较）"
     );
 }

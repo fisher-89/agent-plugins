@@ -21,6 +21,7 @@
 //! 写。判据与 `scan::rust::normalize_rel` 同一条纪律（repo
 //! 相对：`/` 分隔、无绝对前缀、无盘符、无 `.` / `..` / 空段），MUST NOT 靠调用方自觉。
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};
 
 use foundation::layout::{archi_graph_dir, archi_models_dir};
@@ -677,6 +678,57 @@ pub(crate) fn checked_root(raw: &str) -> Option<String> {
         return None;
     }
     Some(root)
+}
+
+/// 一处元素根冲突：归一后的根 + 声明它的元素 FQN 集（字典序去重，长度 ≥ 2）。
+///
+/// 进程内类型（零 serde / 零 specta / 零线面）：它只在两个消费面（生成前置闸 / 写面
+/// 提示）的栈上活一次，不进 IPC、不进报告、不进绑定。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct RootConflict {
+    /// 归一后的根（[`checked_root`] 的产物）
+    pub path: String,
+    /// 声明该根的元素 FQN（字典序去重）
+    pub fqns: Vec<String>,
+}
+
+/// 元素根唯一判据（**唯一实现**）：两个元素声明同一条归一 `path` 即一处冲突。
+///
+/// 入参泛化到「FQN + `path` 列表」的迭代器——生成面持 DTO 元素表、写面持已装载的模型，
+/// 两侧各投影一行即得，MUST NOT 任一方为此另建元素表（那是第二套模型）。归一与形态判据
+/// 全部经 [`checked_root`]，MUST NOT 出现第二份 trim / 前缀比较。
+///
+/// 六条口径各有一个反例（都在下面这一段的形状里，零分支森林）：
+/// - 非法形态（`checked_root` 为 `None`）跳过——派生不出入口，既不产生成物也不产歧义；
+/// - 同元素重复声明同一条 `path` 不报——`BTreeSet` 按 FQN 去重 ⇒ 集合大小仍是 1；
+/// - 前缀嵌套（`a` 与 `a/b`）不报——只判全等，零前缀比较（合法父子形态由最长前缀裁决）；
+/// - 同根但两侧声明不同 `entry` 仍报——判据**不读** `entry`（归属坏了下游判不出模块）；
+/// - 三种写法（`./x/` / `x\` / `x`）归一后同根即报——只此一条归一链；
+/// - 目录型根与文件型根主干重合不报——归一去尾 `/` 但**不去扩展名**，两条根不相等
+///   （那属归属面的 `Ambiguous`，不在根唯一面）。
+///
+/// 出线按归一根字典序（`BTreeMap` 的键序），`fqns` 字典序去重。
+pub(crate) fn duplicate_root<'a, I>(elements: I) -> Vec<RootConflict>
+where
+    I: IntoIterator<Item = (&'a str, &'a [String])>,
+{
+    let mut roots: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for (fqn, paths) in elements {
+        for path in paths {
+            let Some(root) = checked_root(path) else {
+                continue;
+            };
+            roots.entry(root).or_default().insert(fqn.to_owned());
+        }
+    }
+    roots
+        .into_iter()
+        .filter(|(_, fqns)| fqns.len() >= 2)
+        .map(|(path, fqns)| RootConflict {
+            path,
+            fqns: fqns.into_iter().collect(),
+        })
+        .collect()
 }
 
 /// repo 相对路径判据的**唯一实现**（文档关联能力已退役）：`/` 分隔、无绝对前缀、

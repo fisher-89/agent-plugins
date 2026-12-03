@@ -1132,3 +1132,154 @@ fn 设计顺序跨相位且零单相位三步() {
         );
     }
 }
+
+// ---------------------------------------------------------------------------
+// 骨架 ↔ `FixScope` 的可指对应（AC-7：新增 scope 未补映射即红）
+// ---------------------------------------------------------------------------
+
+use archi::drift::report::{FixScope, FixTarget};
+
+/// 七字段族的可指认映射：骨架串 ↔ 处置对象（两张清单的连线单点）。
+const FIELD_FAMILIES: [(&str, FixScope); 7] = [
+    ("元素", FixScope::ElementExists),
+    ("`kind`", FixScope::Kind),
+    ("层级", FixScope::Hierarchy),
+    ("关系方向", FixScope::Relation),
+    ("`path`", FixScope::Path),
+    ("`entry`", FixScope::Entry),
+    ("关系上选用的名字", FixScope::RelationApis),
+];
+
+/// 骨架里 `## <标题>` 段的正文切片（到下一个 `## ` 或文末）。
+fn section(title: &str) -> &'static str {
+    let header = format!("## {title}\n");
+    let start = SKELETON
+        .find(header.as_str())
+        .unwrap_or_else(|| panic!("骨架缺段 `{title}`"));
+    let rest = &SKELETON[start + header.len()..];
+    let end = rest.find("\n## ").map_or(rest.len(), |index| index);
+    &rest[..end]
+}
+
+/// 正向（AC-7 七族）：七个字段族的骨架串与 `FixScope` 名字集逐对可指；映射值两两不等（七
+/// 个族不共用一个 scope）。
+#[test]
+fn 七字段族与处置对象逐对可指认() {
+    let topology = section("拓扑与登记两层");
+    for (phrase, scope) in FIELD_FAMILIES {
+        assert!(
+            topology.contains(phrase),
+            "「拓扑与登记两层」段应点名字段族 {phrase}（{}）：{topology}",
+            scope.as_str()
+        );
+    }
+    let mapped: Vec<&str> = FIELD_FAMILIES
+        .iter()
+        .map(|(_, scope)| scope.as_str())
+        .collect();
+    let mut sorted = mapped.clone();
+    sorted.sort_unstable();
+    let mut deduped = sorted.clone();
+    deduped.dedup();
+    assert_eq!(
+        deduped, sorted,
+        "七族逐对一一对应（无两族共用 scope）：{mapped:?}"
+    );
+
+    // 字面同名的四个字段位（`kind` / `path` / `entry` / `relationApis` 的名字半边）在段内
+    // 逐字在场——审阅者无需查表即可指认
+    for literal in ["`kind`", "`path`", "`entry`"] {
+        assert!(topology.contains(literal), "段内逐字在场：{literal}");
+    }
+    assert!(
+        FIELD_FAMILIES
+            .iter()
+            .all(|(_, scope)| scope.layer() == FixTarget::Topology
+                || scope.layer() == FixTarget::Registry),
+        "七族的落点层都派生自 `layer()`（两层而非相位）"
+    );
+}
+
+/// 正常（AC-7 三资产）：`Schema` ↔「schema（唯一凭据）」、`Doc` ↔「md 答理由」在「三资产
+/// 分工」段内可指认；四拓扑值词在该段零出现（资产不进拓扑列）。
+#[test]
+fn 三资产分工与处置对象可指认() {
+    let assets = section("三资产分工");
+    assert!(
+        assets.contains("schema（唯一凭据）"),
+        "`Schema` 的骨架串在案：{assets}"
+    );
+    assert!(assets.contains("md 答理由"), "`Doc` 的骨架串在案：{assets}");
+    assert_eq!(FixScope::Schema.as_str(), "schema", "`Schema` 词面");
+    assert_eq!(FixScope::Doc.as_str(), "doc", "`Doc` 词面");
+    for topology_scope in [
+        FixScope::ElementExists,
+        FixScope::Kind,
+        FixScope::Hierarchy,
+        FixScope::Relation,
+    ] {
+        assert!(
+            !assets.contains(topology_scope.as_str()),
+            "资产段零拓扑列词：{}",
+            topology_scope.as_str()
+        );
+    }
+}
+
+/// 异常（AC-7 零判据三字段）：`desc` / `summary` / `metadata` 在 `FixScope::ALL` 的 `as_str`
+/// 集合零命中（含大小写变体）；三者仍留在「拓扑与登记两层」段（零判据对象但不改写骨架）。
+#[test]
+fn 零判据三字段不入处置对象() {
+    let words: Vec<&str> = FixScope::ALL.iter().map(|scope| scope.as_str()).collect();
+    for field in ["desc", "summary", "metadata"] {
+        for word in &words {
+            assert_ne!(
+                word.to_lowercase(),
+                field,
+                "自由文本字段 {field} MUST NOT 成为处置对象"
+            );
+        }
+        assert!(
+            section("拓扑与登记两层").contains(field),
+            "三字段仍在骨架的拓扑列：{field}"
+        );
+    }
+}
+
+/// 正常（AC-7 闭包）：`FixScope::ALL` 每值都可在两段内指认——七族映射 ∪ 两份资产 == 全集；
+/// 缺一项即红并列出缺失清单（「新增 scope 未补映射即红」）。
+#[test]
+fn 处置对象闭包九值可指认() {
+    let mut mapped = Vec::new();
+    for (_, scope) in FIELD_FAMILIES {
+        mapped.push(scope);
+    }
+    mapped.push(FixScope::Schema);
+    mapped.push(FixScope::Doc);
+
+    let mut missing: Vec<&str> = FixScope::ALL
+        .iter()
+        .copied()
+        .filter(|scope| !mapped.contains(scope))
+        .map(|scope| scope.as_str())
+        .collect();
+    missing.sort_unstable();
+    assert!(
+        missing.is_empty(),
+        "`FixScope::ALL` 的每值都需在骨架里可指认，缺失：{missing:?}"
+    );
+    assert_eq!(
+        mapped.len(),
+        FixScope::ALL.len(),
+        "映射表与 `ALL` 同长（9 = 7 + 2）"
+    );
+
+    // 层级词（`topology` / `registry`）不是可指认命中：骨架说的是两层，不是枚举值
+    let skeleton = skeleton();
+    for layer_word in ["topology", "registry"] {
+        assert!(
+            !skeleton.contains(layer_word),
+            "层级词不作为可指认命中：{layer_word}"
+        );
+    }
+}

@@ -1,0 +1,71 @@
+$ pnpm run server:check && pnpm run bindings:export && pnpm run client:check
+$ cargo fmt --all --manifest-path src-tauri/Cargo.toml && cargo clippy --fix --allow-dirty --workspace --all-targets --manifest-path src-tauri/Cargo.toml
+    Checking agent v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\element-root-uniqueness\packages\desktop\src-tauri\crates\core\agent)
+    Checking watch v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\element-root-uniqueness\packages\desktop\src-tauri\crates\infra\watch)
+    Checking specta-zod v0.0.4 (D:\Projects\.worktrees\wps-claude-plugin\element-root-uniqueness\packages\desktop\src-tauri\crates\tools\specta-zod-patched)
+    Checking checks v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\element-root-uniqueness\packages\desktop\src-tauri\crates\core\checks)
+    Checking archi v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\element-root-uniqueness\packages\desktop\src-tauri\crates\core\archi)
+    Checking exec v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\element-root-uniqueness\packages\desktop\src-tauri\crates\infra\exec)
+    Checking config v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\element-root-uniqueness\packages\desktop\src-tauri\crates\core\config)
+    Checking foundation v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\element-root-uniqueness\packages\desktop\src-tauri\crates\core\foundation)
+    Checking notification v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\element-root-uniqueness\packages\desktop\src-tauri\crates\core\notification)
+    Checking workflow v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\element-root-uniqueness\packages\desktop\src-tauri\crates\core\workflow)
+error: couldn't read `crates\core\archi\src\api\../mod.rs`: 系统找不到指定的文件。 (os error 2)
+   --> crates\core\archi\src\api\render_test.rs:836:18
+    |
+836 |     let module = include_str!("../mod.rs");
+    |                  ^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+help: there is a file with the same name in a different directory
+    |
+836 -     let module = include_str!("../mod.rs");
+836 +     let module = include_str!("mod.rs");
+    |
+
+error[E0308]: mismatched types
+   --> crates\core\archi\src\api\render_test.rs:704:35
+    |
+704 |         temp.write_absolute(&doc, crate::api::mod_test::doc_of(fqn));
+    |              --------------       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `&str`, found `String`
+    |              |
+    |              arguments to this method are incorrect
+    |
+note: method defined here
+   --> crates\core\archi\src\api\render_test.rs:52:8
+    |
+ 52 |     fn write_absolute(&self, path: &Path, content: &str) {
+    |        ^^^^^^^^^^^^^^                     -------------
+help: consider borrowing here
+    |
+704 |         temp.write_absolute(&doc, &crate::api::mod_test::doc_of(fqn));
+    |                                   +
+
+error[E0308]: mismatched types
+    --> crates\core\archi\src\scan\mod_test.rs:1531:55
+     |
+1531 |         elements.push(element(left, GateTier::Warn, &[*path]));
+     |                                                       ^^^^^ expected `&str`, found `str`
+     |
+help: consider removing deref here
+     |
+1531 -         elements.push(element(left, GateTier::Warn, &[*path]));
+1531 +         elements.push(element(left, GateTier::Warn, &[path]));
+     |
+
+error[E0308]: mismatched types
+    --> crates\core\archi\src\scan\mod_test.rs:1532:56
+     |
+1532 |         elements.push(element(right, GateTier::Warn, &[*path]));
+     |                                                        ^^^^^ expected `&str`, found `str`
+     |
+help: consider removing deref here
+     |
+1532 -         elements.push(element(right, GateTier::Warn, &[*path]));
+1532 +         elements.push(element(right, GateTier::Warn, &[path]));
+     |
+
+For more information about this error, try `rustc --explain E0308`.
+error: could not compile `archi` (lib test) due to 4 previous errors
+warning: build failed, waiting for other jobs to finish...
+[ELIFECYCLE] Command failed with exit code 101.
+[ELIFECYCLE] Command failed with exit code 101.

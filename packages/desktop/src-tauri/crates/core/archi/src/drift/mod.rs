@@ -10,8 +10,9 @@
 //! 判据面的 `report::severity` 共用同一张档位规则）：
 //!
 //! - P1（结构 / 自相矛盾）恒 `error`——结构诊断走 `model.structuralErrors`，不占 `errors[]`；
-//! - P2（有实现无声明）恒 `warn`：② `undeclaredDependency`、②ᵃ `undeclaredApi`、
-//!   `ambiguousOwner`；
+//!   漂移侧只有 `ambiguousOwner` 属此列（两个元素对同一条根各自声称真值，与代码无关），
+//!   故它进 `errors[]` 且与元素事实无关；
+//! - P2（有实现无声明）恒 `warn`：② `undeclaredDependency`、②ᵃ `undeclaredApi`；
 //! - P3（声明有、实现无）两档：① `unfulfilledDeclaration` / ①ᵃ `unusedDeclaration` ——
 //!   元素**有代码** ⇒ `errors[]`；无代码 ⇒ `warnings[]`「未激活」；
 //! - P4（声明有、资产无）恒 `warn`：④ `pathNotFound`；`noPath` 恒 `warn`（声明不完整）。
@@ -174,7 +175,18 @@ pub fn check(input: CheckInput<'_>) -> Result<Report, CheckError> {
     // ⑥ ② 对账：声明 vs 依赖事实（按 `(from, to)` 分桶 → 按元素对聚合，不按行铺开）。
     //    P2「有实现无声明」恒 `warn`——不读元素档位、零短路
     let mut errors: Vec<ArchiDriftEntry> = Vec::new();
-    let mut warnings: Vec<ArchiDriftEntry> = outcome.findings.clone();
+    let mut warnings: Vec<ArchiDriftEntry> = Vec::new();
+    // 扫描侧 findings 的落桶交给档位表单点：**通用式**，MUST NOT 写 `match entry.kind` 的
+    // 临时分支（那会成为档位表的第二份副本）。元素事实位传 `false` 是显式表达「本类判据
+    // 与元素事实无关」（`ambiguousOwner` 属类别定档的 P1），不是假定元素无代码
+    for entry in outcome.findings {
+        push_by_tier(
+            &mut errors,
+            &mut warnings,
+            report::drift_severity(entry.kind, false),
+            entry,
+        );
+    }
     let mut suppressed: Vec<ArchiDriftSuppressedEntry> = Vec::new();
     let declared: BTreeSet<(String, String)> = graph
         .relations

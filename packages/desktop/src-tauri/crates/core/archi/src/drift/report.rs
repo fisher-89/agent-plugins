@@ -1,4 +1,4 @@
-//! 架构漂移报告结构（三组封闭词汇 + 全部线面 wire 类型 + 档位派生单点）。
+//! 架构漂移报告结构（三组封闭词汇 + 全部线面 wire 类型 + 档位派生单点 + 处置层派生单点）。
 //!
 //! 纯数据（零 IO、零判定）：词汇与字段面在这里单点定义，判定与装配在
 //! [`super::check`]，报告落盘在 `crates/infra/archi`。
@@ -14,6 +14,12 @@
 //! 私有 [`tier`]，对外只有 [`severity`]（契约判据面）与 [`drift_severity`]（漂移判据
 //! 面）两张薄壳。三值常量表已退役：没有 `off` 档、没有元素 `gate` 的读面、没有配置键 /
 //! 环境变量 / 命令行 flag 可改档位。
+//!
+//! **处置层也是函数**：[`FixScope`] / [`FixTarget`] 与私有 [`Principle`] / [`tier`] 同
+//! 类——**进程内派生态**，零 `Serialize` / 零 `specta::Type` / 零绑定 / 零报告 JSON 键，
+//! 故「三组封闭词汇」仍是三组。两张薄壳 [`drift_fix_scope`] / [`api_fix_scope`] 回答
+//! 「这条判据该改哪个对象」，[`FixScope::layer`] 是唯一的层派生点；枚举只有两层、零相位
+//! 名（它不回答「哪个相位能改」）。
 //!
 //! **线面名带 `Archi` 前缀**：specta 的类型注册表按**裸类型名**唯一（`dto.rs` 的
 //! `ArchiDiagnosticKind` 先例同约束），故报告类型一律前缀化，短名 `Report` 经
@@ -208,11 +214,24 @@ pub fn severity(kind: ArchiApiFindingKind, element_has_code: bool) -> ApiFinding
 }
 
 /// 漂移判据的档位（**唯一来源**）：同一张 [`tier`] 规则，另一张类别映射。
+///
+/// `AmbiguousOwner` 归 **P1 结构 / 自相矛盾**：重复 `path` 是两个元素对同一条根**各自声称
+/// 真值**——模型自相矛盾，与代码无关（P2「有实现无声明」的成立条件是「代码有、声明无」，
+/// 而重复根里两个元素都声明了）。故它与元素事实无关（`element_has_code` 不参与）、没有
+/// 降级档，也没有假阳防线。
+///
+/// **两条成因同档、判据不识别成因**：① 两个元素归一后同一条 `path`（模型自相矛盾）；② 目录
+/// 型根与同主干文件型元素共存（模型合法，只在 `.i.<ext>` 生成物的归属上可达）。识别成因会在
+/// 归属面或定级面新增第二份判定，而两条的处置出口本就一致（改一侧根，或给元素显式声明
+/// `entry`）——故档位只由 `kind` 决定。**理由落在这里而不是 `ArchiDriftKind` 的变体 doc**：
+/// 该枚举派生 `specta::Type`，变体 doc 是绑定文本（`bindings.ts` 的 JSDoc 源），一句注释
+/// 会把一次措辞编辑变成一次生成物再生。
 pub fn drift_severity(kind: ArchiDriftKind, element_has_code: bool) -> ApiFindingSeverity {
     let principle = match kind {
-        ArchiDriftKind::UndeclaredDependency
-        | ArchiDriftKind::UndeclaredApi
-        | ArchiDriftKind::AmbiguousOwner => Principle::ImplementationUndeclared,
+        ArchiDriftKind::UndeclaredDependency | ArchiDriftKind::UndeclaredApi => {
+            Principle::ImplementationUndeclared
+        }
+        ArchiDriftKind::AmbiguousOwner => Principle::Contradiction,
         ArchiDriftKind::UnfulfilledDeclaration | ArchiDriftKind::UnusedDeclaration => {
             Principle::DeclaredUnbuilt
         }
@@ -220,6 +239,147 @@ pub fn drift_severity(kind: ArchiDriftKind, element_has_code: bool) -> ApiFindin
         ArchiDriftKind::NoPath => Principle::Unavailable,
     };
     tier(principle, element_has_code)
+}
+
+/// 处置对象（封闭九值，**纯进程内枚举**——零 `Serialize` / 零 `specta::Type` / 零报告键，
+/// 与私有 `Principle` / `tier` 同类）：一条判据「该改哪个对象」。
+///
+/// 它存在的理由是**反馈文本的落点**：旧做法的取段判据是「按报告的桶」（`errors` 非空 ⇒
+/// 拓扑段），于是只含 `pathNotFound`（`warnings[]`、`path` 是登记簿字段）的报告把「改
+/// `path`」指成「回 proposal 补拓扑声明」。本枚举把「写权矩阵的那根轴」与「提示的那根
+/// 轴」钉在同一份对象清单上：九值经 [`FixScope::layer`] 归成两层，矩阵与取段共用它。
+///
+/// **MUST NOT 表达相位**：只有两层、零相位名——能不能改是相位的事，本枚举只回答「改
+/// 哪个对象」。**三个自由文本字段刻意不入**（`desc` / `summary` / `metadata`）：当前零
+/// 判据（无任何 `kind` 因它们产出），塞进来会让读者以为它们能诱发报告条目。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FixScope {
+    /// 元素是否存在
+    ElementExists,
+    /// 元素 `kind`
+    Kind,
+    /// 元素层级（父 / 子、跨 crate 嵌套）
+    Hierarchy,
+    /// 关系 `from -> to`（拓扑边本身）
+    Relation,
+    /// 关系的 `apis` 名字集（登记簿字段）
+    RelationApis,
+    /// 元素的 `path` 条目
+    Path,
+    /// 元素的 `entry`
+    Entry,
+    /// 接口定义（`<叶段>.schema.json`，手写真相）
+    Schema,
+    /// 模块文档（`<叶段>.md`）
+    Doc,
+}
+
+impl FixScope {
+    /// 线格式 camelCase 词（本枚举不进线面，词面只服务人读与对拍）。
+    pub fn as_str(self) -> &'static str {
+        match self {
+            FixScope::ElementExists => "elementExists",
+            FixScope::Kind => "kind",
+            FixScope::Hierarchy => "hierarchy",
+            FixScope::Relation => "relation",
+            FixScope::RelationApis => "relationApis",
+            FixScope::Path => "path",
+            FixScope::Entry => "entry",
+            FixScope::Schema => "schema",
+            FixScope::Doc => "doc",
+        }
+    }
+
+    /// 全部合法值（清单单点：新增对象不同步即语料红）。**恰九值**。
+    pub const ALL: [FixScope; 9] = [
+        FixScope::ElementExists,
+        FixScope::Kind,
+        FixScope::Hierarchy,
+        FixScope::Relation,
+        FixScope::RelationApis,
+        FixScope::Path,
+        FixScope::Entry,
+        FixScope::Schema,
+        FixScope::Doc,
+    ];
+
+    /// 处置落点的**唯一派生点**：值能否从代码或磁盘事实读出——`ElementExists` / `Kind` /
+    /// `Hierarchy` / `Relation` 只能改拓扑（`Topology`），其余五项是登记字段或资产
+    /// （`Registry`）。**没有第三层**，也不按报告的桶推断（`pathNotFound` 只落
+    /// `warnings[]` 却属登记层、`unfulfilledDeclaration` 与 `unusedDeclaration` 是 P3
+    /// 对偶却分属两层）。
+    pub fn layer(self) -> FixTarget {
+        match self {
+            FixScope::ElementExists | FixScope::Kind | FixScope::Hierarchy | FixScope::Relation => {
+                FixTarget::Topology
+            }
+            FixScope::RelationApis
+            | FixScope::Path
+            | FixScope::Entry
+            | FixScope::Schema
+            | FixScope::Doc => FixTarget::Registry,
+        }
+    }
+}
+
+/// 处置落点的层（封闭二值，纯进程内枚举）：[`FixScope::layer`] 的值域，也是反馈文本的
+/// **段序**（`ALL` 的顺序即 `FIX_HINT` 的行序，拓扑段恒在前）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FixTarget {
+    /// 拓扑层（元素 / `kind` / 层级 / 关系）
+    Topology,
+    /// 登记层（`apis` / `path` / `entry` / 接口定义 / 文档）
+    Registry,
+}
+
+impl FixTarget {
+    /// 线格式小写词（零线面，词面只服务人读与对拍）。
+    pub fn as_str(self) -> &'static str {
+        match self {
+            FixTarget::Topology => "topology",
+            FixTarget::Registry => "registry",
+        }
+    }
+
+    /// 全部合法值（**顺序即提示段的固定序**：拓扑段在前、登记段在后）。
+    pub const ALL: [FixTarget; 2] = [FixTarget::Topology, FixTarget::Registry];
+}
+
+/// 漂移判据 → 处置对象（七行，`match` 穷尽 ⇒ 新增 `kind` 编译期红）。
+///
+/// 与 [`severity`] / [`drift_severity`] 同形：是**函数**不是 `kind` 的方法（方法会让读者
+/// 以为每条 `kind` 有固定档位）。两处按字段归属定档、不按桶：`unfulfilledDeclaration`
+/// （关系存在、代码没有）与 `unusedDeclaration`（`apis` 名字没出现）是 P3 对偶却分属两层。
+pub fn drift_fix_scope(kind: ArchiDriftKind) -> FixScope {
+    match kind {
+        ArchiDriftKind::UndeclaredDependency | ArchiDriftKind::UnfulfilledDeclaration => {
+            FixScope::Relation
+        }
+        ArchiDriftKind::UnusedDeclaration | ArchiDriftKind::UndeclaredApi => FixScope::RelationApis,
+        ArchiDriftKind::PathNotFound | ArchiDriftKind::NoPath | ArchiDriftKind::AmbiguousOwner => {
+            FixScope::Path
+        }
+    }
+}
+
+/// 契约判据 → 处置对象（十一行，`match` 穷尽 ⇒ 新增 `kind` 编译期红）。
+///
+/// 按**字段归属**定档而非按事实位置：`apiMissing` / `apiSignatureMismatch` 的事实虽在代码
+/// 里，处置却可能只是补资产（登记段原文已含「或补资产」），故归 `Schema` 不另开第三段。
+pub fn api_fix_scope(kind: ArchiApiFindingKind) -> FixScope {
+    match kind {
+        ArchiApiFindingKind::ApiEntryMissing => FixScope::Entry,
+        ArchiApiFindingKind::ApiNestedCrossCrate => FixScope::Hierarchy,
+        ArchiApiFindingKind::DocMissing => FixScope::Doc,
+        ArchiApiFindingKind::ApiMissing
+        | ArchiApiFindingKind::ApiUndeclared
+        | ArchiApiFindingKind::ApiSignatureMismatch
+        | ArchiApiFindingKind::ApiUnexpected
+        | ArchiApiFindingKind::ApiShadowing
+        | ArchiApiFindingKind::ApiRefMissing
+        | ArchiApiFindingKind::ApiConstructorDeclared
+        | ArchiApiFindingKind::SchemaMissing => FixScope::Schema,
+    }
 }
 
 /// 接口判据种类（封闭十一值；线格式 camelCase）。

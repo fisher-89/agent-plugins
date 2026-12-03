@@ -463,7 +463,7 @@ pub fn plan_element_upsert(root: &Path, spec: &ElementSpec) -> Result<WriteOutco
     let counts = counts_of(&written);
     let warnings = written
         .element(&spec.fqn)
-        .map(|element| upsert_warnings(root, element, &changed, creating))
+        .map(|element| upsert_warnings(root, model, element, &changed, creating))
         .unwrap_or_default();
     Ok(WriteOutcome {
         write,

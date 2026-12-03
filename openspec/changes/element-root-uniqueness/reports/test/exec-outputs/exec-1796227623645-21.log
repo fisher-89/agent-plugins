@@ -1,0 +1,22 @@
+$ pnpm run server:check && pnpm run bindings:export && pnpm run client:check
+$ cargo fmt --all --manifest-path src-tauri/Cargo.toml && cargo clippy --fix --allow-dirty --workspace --all-targets --manifest-path src-tauri/Cargo.toml
+error: missing parameters for function definition
+    --> \\?\D:\Projects\.worktrees\wps-claude-plugin\element-root-uniqueness\packages\desktop\src-tauri\crates\core\archi\src\edit\warnings_test.rs:1370:13
+     |
+1370 | fn 空模型与非法形态不 panic() {
+     |                      ^
+     |
+help: add a parameter list
+     |
+1370 | fn 空模型与非法形态不() panic() {
+     |                      ++
+
+error: expected one of `->`, `<`, `where`, or `{`, found `panic`
+    --> \\?\D:\Projects\.worktrees\wps-claude-plugin\element-root-uniqueness\packages\desktop\src-tauri\crates\core\archi\src\edit\warnings_test.rs:1370:14
+     |
+1370 | fn 空模型与非法形态不 panic() {
+     |                       ^^^^^ expected one of `->`, `<`, `where`, or `{`
+
+Error writing files: failed to resolve mod `warnings_test`: cannot parse \\?\D:\Projects\.worktrees\wps-claude-plugin\element-root-uniqueness\packages\desktop\src-tauri\crates\core\archi\src\edit\warnings_test.rs
+[ELIFECYCLE] Command failed with exit code 1.
+[ELIFECYCLE] Command failed with exit code 1.

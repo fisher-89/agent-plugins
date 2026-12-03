@@ -8,11 +8,11 @@
 use crate::dto::{ArchiDiagnostic, DiagnosticKind, GateTier};
 
 use super::report::{
-    drift_severity, severity, ApiFindingSeverity, ArchiApiFinding, ArchiApiFindingKind,
-    ArchiCheckStatus, ArchiDriftEntry, ArchiDriftKind, ArchiDriftModel, ArchiDriftOccurrence,
-    ArchiDriftReport, ArchiDriftSuppressedEntry, ArchiExcludedFile, ArchiGateCount,
-    ArchiMatchedElement, ArchiScanReport, ArchiSuppressVia, ArchiUnresolvedFile, Report,
-    REPORT_VERSION,
+    api_fix_scope, drift_fix_scope, drift_severity, severity, ApiFindingSeverity, ArchiApiFinding,
+    ArchiApiFindingKind, ArchiCheckStatus, ArchiDriftEntry, ArchiDriftKind, ArchiDriftModel,
+    ArchiDriftOccurrence, ArchiDriftReport, ArchiDriftSuppressedEntry, ArchiExcludedFile,
+    ArchiGateCount, ArchiMatchedElement, ArchiScanReport, ArchiSuppressVia, ArchiUnresolvedFile,
+    FixScope, FixTarget, Report, REPORT_VERSION,
 };
 
 // ---------------------------------------------------------------------------
@@ -698,14 +698,13 @@ fn 契约判据档位由类别与元素事实派生() {
     assert_ne!(from_gate, from_severity, "两词表不重合（类型分立）");
 }
 
-/// 正向（AC-1）：漂移判据的 P2 三值——`undeclaredDependency` / `undeclaredApi` /
-/// `ambiguousOwner` × 两元素事实 ⇒ 恒 `warn`（「有实现无声明」不拦门禁，元素事实零影响）。
+/// 正向（AC-4 前列）：漂移判据的 P2 只剩两值——`undeclaredDependency` / `undeclaredApi` ×
+/// 两元素事实 ⇒ 恒 `warn`（「有实现无声明」不拦门禁，元素事实零影响）。
 #[test]
-fn 漂移判据档位p2三值恒提示() {
+fn 漂移判据档位p2二值恒提示() {
     for kind in [
         ArchiDriftKind::UndeclaredDependency,
         ArchiDriftKind::UndeclaredApi,
-        ArchiDriftKind::AmbiguousOwner,
     ] {
         assert_eq!(
             drift_severity(kind, true),
@@ -726,6 +725,24 @@ fn 漂移判据档位p2三值恒提示() {
             drift_severity(kind, false).as_str(),
             "warn",
             "{kind:?} 无代码线词"
+        );
+    }
+}
+
+/// 正向（AC-4 / P1 升档）：`ambiguousOwner` 归「结构 / 自相矛盾」——两个元素对同一条根各自
+/// 声称真值，与元素是否有代码无关，故 `(AmbiguousOwner, false)` 与 `(…, true)` 均得 `Error`。
+#[test]
+fn 漂移判据档位ambiguousOwner恒错误() {
+    for has_code in [true, false] {
+        assert_eq!(
+            drift_severity(ArchiDriftKind::AmbiguousOwner, has_code),
+            ApiFindingSeverity::Error,
+            "has_code={has_code}：重复根与元素事实无关"
+        );
+        assert_eq!(
+            drift_severity(ArchiDriftKind::AmbiguousOwner, has_code).as_str(),
+            "error",
+            "has_code={has_code}：线词为 error"
         );
     }
 }
@@ -824,8 +841,8 @@ fn 漂移判据档位全覆盖与单点() {
         ),
         (
             ArchiDriftKind::AmbiguousOwner,
-            ApiFindingSeverity::Warn,
-            ApiFindingSeverity::Warn,
+            ApiFindingSeverity::Error,
+            ApiFindingSeverity::Error,
         ),
         (
             ArchiDriftKind::NoPath,
@@ -867,7 +884,10 @@ fn 漂移判据档位全覆盖与单点() {
             error_count += 1;
         }
     }
-    assert_eq!(error_count, 2, "有代码时 error 档恰两支（P3 两值）");
+    assert_eq!(
+        error_count, 3,
+        "有代码时 error 档恰三支（P1 的 `ambiguousOwner` + P3 两值）"
+    );
 
     let source = include_str!("report.rs");
     assert_eq!(
@@ -1887,5 +1907,561 @@ fn unused_declaration产出面单点() {
             .count(),
         2,
         "装配侧只在 drift::check 的 ①ᵃ 一段产出（定级 + 落桶各一次提及）"
+    );
+}
+
+// ===========================================================================
+// 处置层（本变更）：`FixScope` / `FixTarget` / 两张薄壳 / 零线面锚
+//
+// 这三组的共同纪律：**处置层也是函数**——`FixScope` / `FixTarget` 是进程内派生态（零
+// `Serialize` / 零 `specta::Type` / 零绑定 / 零报告 JSON 键），`as_str` 只服务人读与对拍，
+// 取段判据在 `crates/infra/archi` 由 `layer()` 单点回答。
+// ===========================================================================
+
+/// 九值处置对象的线格式词清单（逐值对拍的期望表；长度即红灯）。
+const FIX_SCOPE_WORDS: [&str; 9] = [
+    "elementExists",
+    "kind",
+    "hierarchy",
+    "relation",
+    "relationApis",
+    "path",
+    "entry",
+    "schema",
+    "doc",
+];
+
+/// 取 `signature` 起的函数体原文（到首个行首 `}` 为止）。
+fn body_of<'a>(source: &'a str, signature: &str) -> &'a str {
+    let start = source
+        .find(signature)
+        .unwrap_or_else(|| panic!("缺少函数签名 `{signature}`"));
+    let rest = &source[start..];
+    let end = rest.find("\n}\n").map_or(rest.len(), |index| index + 1);
+    &rest[..end]
+}
+
+/// 取 `header` 起的 impl 块原文（到首个行首 `}` 为止）——`impl FixScope` / `impl FixTarget`。
+fn impl_slice<'a>(source: &'a str, header: &str) -> &'a str {
+    let start = source
+        .find(header)
+        .unwrap_or_else(|| panic!("缺少 `{header}`"));
+    let rest = &source[start..];
+    let end = rest.find("\n}").map_or(rest.len(), |index| index);
+    &rest[..end]
+}
+
+/// 递归收集 JSON 的键面（对象键入集，数组逐个下钻）。
+fn json_keys(value: &serde_json::Value, out: &mut std::collections::BTreeSet<String>) {
+    match value {
+        serde_json::Value::Object(map) => {
+            for (key, nested) in map {
+                out.insert(key.clone());
+                json_keys(nested, out);
+            }
+        }
+        serde_json::Value::Array(items) => {
+            for item in items {
+                json_keys(item, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// 枚举声明体里的变体数（跳过 `enum X {` 自身、doc 行与注释行）——`ALL` 长度断言的第二面。
+fn enum_variant_count(source: &str, signature: &str) -> usize {
+    let start = source
+        .find(signature)
+        .unwrap_or_else(|| panic!("缺少枚举 `{signature}`"));
+    let rest = &source[start..];
+    let end = rest.find("\n}").map_or(rest.len(), |index| index);
+    rest[..end]
+        .lines()
+        .skip(1)
+        .filter(|line| {
+            let trimmed = line.trim();
+            !trimmed.is_empty() && !trimmed.starts_with("//")
+        })
+        .count()
+}
+
+/// `needle` 所在行**紧邻其上的** `///` 行（逆序收集后正序返回）。
+fn doc_lines_before(source: &str, needle: &str) -> Vec<String> {
+    let lines: Vec<&str> = source.lines().collect();
+    let index = lines
+        .iter()
+        .position(|line| line.trim() == needle)
+        .unwrap_or_else(|| panic!("缺少 `{needle}` 所在行"));
+    let mut docs: Vec<String> = Vec::new();
+    let mut cursor = index;
+    while cursor > 0 {
+        let previous = lines[cursor - 1].trim();
+        if previous.starts_with("///") {
+            docs.push(previous.to_owned());
+            cursor -= 1;
+        } else {
+            break;
+        }
+    }
+    docs.reverse();
+    docs
+}
+
+/// 正向（AC-5）：`FixScope::ALL` 恰九值、无重复，`as_str()` 逐值等于线格式词（`elementExists`
+/// … `doc`）。
+#[test]
+fn 处置对象九值封闭与词面() {
+    assert_eq!(FixScope::ALL.len(), 9, "恰九值");
+    let words: Vec<&str> = FixScope::ALL.iter().map(|scope| scope.as_str()).collect();
+    assert_eq!(words, FIX_SCOPE_WORDS.to_vec(), "逐值词面与声明序一致");
+
+    let mut sorted = words.clone();
+    sorted.sort();
+    let mut deduped = sorted.clone();
+    deduped.dedup();
+    assert_eq!(deduped, sorted, "九值词两两不等（无重复值绕过长度断言）");
+    assert!(
+        words.iter().all(|word| !word.is_empty()),
+        "九值词全非空：{words:?}"
+    );
+}
+
+/// 异常（满员红灯）：`ALL.len()` 与枚举声明体的变体数相等——新增 / 删除变体而未同步 `ALL`
+/// 即红。
+#[test]
+fn 处置对象满员红灯按声明体变体数() {
+    let source = include_str!("report.rs");
+    let declared = enum_variant_count(source, "pub enum FixScope {");
+    assert_eq!(
+        declared,
+        FixScope::ALL.len(),
+        "`ALL` 长度 == 枚举声明体变体数（新增变体未同步清单即红）"
+    );
+    assert_eq!(declared, 9, "九值封闭");
+}
+
+/// 边界（`FixTarget`）：恰二值、顺序 `[Topology, Registry]`（固定序即 `FIX_HINT` 的行序），
+/// 两值线词为 `topology` / `registry` 且与九值词集零重名。
+#[test]
+fn 处置层二值固定序与词面() {
+    assert_eq!(
+        FixTarget::ALL,
+        [FixTarget::Topology, FixTarget::Registry],
+        "顺序即提示段的固定序（拓扑段在前）"
+    );
+    assert_eq!(FixTarget::ALL.len(), 2, "恰二值（无第三层、无退役 off 档）");
+    let words: Vec<&str> = FixTarget::ALL
+        .iter()
+        .map(|target| target.as_str())
+        .collect();
+    assert_eq!(words, vec!["topology", "registry"], "二值线词");
+
+    let scope_words: std::collections::BTreeSet<&str> =
+        FixScope::ALL.iter().map(|scope| scope.as_str()).collect();
+    for word in &words {
+        assert!(!word.is_empty(), "层词非空");
+        assert!(
+            !scope_words.contains(word),
+            "两层词面不混用（`{word}` 不出现在九值词集里）"
+        );
+    }
+
+    let source = include_str!("report.rs");
+    assert_eq!(
+        enum_variant_count(source, "pub enum FixTarget {"),
+        2,
+        "声明体变体数与 `ALL` 同长"
+    );
+}
+
+/// 正向（AC-5 两层）：`layer()` 四拓扑（`elementExists` / `kind` / `hierarchy` / `relation`）
+/// × 五登记（`relationApis` / `path` / `entry` / `schema` / `doc`）；两层并集恰 `ALL`、交集空。
+#[test]
+fn 处置对象两层划分完备() {
+    let topology = [
+        FixScope::ElementExists,
+        FixScope::Kind,
+        FixScope::Hierarchy,
+        FixScope::Relation,
+    ];
+    let registry = [
+        FixScope::RelationApis,
+        FixScope::Path,
+        FixScope::Entry,
+        FixScope::Schema,
+        FixScope::Doc,
+    ];
+    for scope in topology {
+        assert_eq!(
+            scope.layer(),
+            FixTarget::Topology,
+            "拓扑层：{}",
+            scope.as_str()
+        );
+    }
+    for scope in registry {
+        assert_eq!(
+            scope.layer(),
+            FixTarget::Registry,
+            "登记层：{}",
+            scope.as_str()
+        );
+    }
+    assert_eq!(
+        topology.len() + registry.len(),
+        FixScope::ALL.len(),
+        "9 = 4 + 5"
+    );
+
+    let mut union: Vec<FixScope> = topology.iter().chain(registry.iter()).copied().collect();
+    union.sort_by(|left, right| left.as_str().cmp(right.as_str()));
+    let mut all: Vec<FixScope> = FixScope::ALL.to_vec();
+    all.sort_by(|left, right| left.as_str().cmp(right.as_str()));
+    assert_eq!(union, all, "两层并集恰 `ALL`（划分完备）");
+
+    let mut deduped = union.clone();
+    deduped.dedup();
+    assert_eq!(deduped.len(), union.len(), "两层交集为空（无值同时属两层）");
+}
+
+/// 正向（七行映射）：漂移判据 → `FixScope` 逐行对表。
+#[test]
+fn 漂移判据七行对表() {
+    let table = [
+        (ArchiDriftKind::UndeclaredDependency, FixScope::Relation),
+        (ArchiDriftKind::UnfulfilledDeclaration, FixScope::Relation),
+        (ArchiDriftKind::UnusedDeclaration, FixScope::RelationApis),
+        (ArchiDriftKind::UndeclaredApi, FixScope::RelationApis),
+        (ArchiDriftKind::PathNotFound, FixScope::Path),
+        (ArchiDriftKind::NoPath, FixScope::Path),
+        (ArchiDriftKind::AmbiguousOwner, FixScope::Path),
+    ];
+    for (kind, scope) in table {
+        assert_eq!(drift_fix_scope(kind), scope, "{kind:?} 的处置对象");
+    }
+    let covered: std::collections::BTreeSet<&str> =
+        table.iter().map(|(kind, _)| kind.as_str()).collect();
+    let all: std::collections::BTreeSet<&str> = ArchiDriftKind::ALL
+        .iter()
+        .map(|kind| kind.as_str())
+        .collect();
+    assert_eq!(covered, all, "七行逐值在案（无遗漏 / 无多余）");
+}
+
+/// 正向（十一行映射）：契约判据 → `FixScope` 逐行对表。
+#[test]
+fn 契约判据十一行对表() {
+    let table = [
+        (ArchiApiFindingKind::ApiEntryMissing, FixScope::Entry),
+        (ArchiApiFindingKind::ApiMissing, FixScope::Schema),
+        (ArchiApiFindingKind::ApiUndeclared, FixScope::Schema),
+        (ArchiApiFindingKind::ApiSignatureMismatch, FixScope::Schema),
+        (ArchiApiFindingKind::ApiUnexpected, FixScope::Schema),
+        (ArchiApiFindingKind::ApiShadowing, FixScope::Schema),
+        (ArchiApiFindingKind::ApiRefMissing, FixScope::Schema),
+        (
+            ArchiApiFindingKind::ApiConstructorDeclared,
+            FixScope::Schema,
+        ),
+        (ArchiApiFindingKind::SchemaMissing, FixScope::Schema),
+        (
+            ArchiApiFindingKind::ApiNestedCrossCrate,
+            FixScope::Hierarchy,
+        ),
+        (ArchiApiFindingKind::DocMissing, FixScope::Doc),
+    ];
+    for (kind, scope) in table {
+        assert_eq!(api_fix_scope(kind), scope, "{kind:?} 的处置对象");
+    }
+    let covered: std::collections::BTreeSet<&str> =
+        table.iter().map(|(kind, _)| kind.as_str()).collect();
+    let all: std::collections::BTreeSet<&str> = ArchiApiFindingKind::ALL
+        .iter()
+        .map(|kind| kind.as_str())
+        .collect();
+    assert_eq!(covered, all, "十一行逐值在案（无遗漏 / 无多余）");
+}
+
+/// 边界（按字段归属定档的两处对偶）：`unfulfilledDeclaration`（拓扑）与
+/// `unusedDeclaration`（登记）是 P3 对偶却分属两层；`ambiguousOwner`（登记 `path`）与
+/// `apiEntryMissing`（登记 `entry`）同层。
+#[test]
+fn 处置对象按字段归属不按桶() {
+    assert_eq!(
+        drift_fix_scope(ArchiDriftKind::UnfulfilledDeclaration).layer(),
+        FixTarget::Topology,
+        "关系边本身只有拓扑能改"
+    );
+    assert_eq!(
+        drift_fix_scope(ArchiDriftKind::UnusedDeclaration).layer(),
+        FixTarget::Registry,
+        "`apis` 名字集是登记字段"
+    );
+    assert_eq!(
+        drift_fix_scope(ArchiDriftKind::AmbiguousOwner).layer(),
+        api_fix_scope(ArchiApiFindingKind::ApiEntryMissing).layer(),
+        "`ambiguousOwner` 与 `apiEntryMissing` 同属登记层（不因档位 / 桶不同而分叉）"
+    );
+    assert_eq!(
+        drift_fix_scope(ArchiDriftKind::AmbiguousOwner),
+        FixScope::Path,
+        "重复根改的是 `path` 条目"
+    );
+    assert_eq!(
+        api_fix_scope(ArchiApiFindingKind::ApiEntryMissing),
+        FixScope::Entry,
+        "缺入口改的是 `entry`"
+    );
+}
+
+/// 异常（`match` 穷尽、零兜底臂）：两张映射与两张 `as_str` / `layer` 体内零 `_ =>`；
+/// 臂数与枚举值数一致（新增 `kind` 即编译期红，删值即此断言红）。
+#[test]
+fn 处置层零兜底臂与臂数() {
+    let source = include_str!("report.rs");
+
+    let scope_impl = impl_slice(source, "impl FixScope {");
+    assert!(
+        !scope_impl.contains("_ =>"),
+        "`as_str` / `layer` 零 `_ =>` 兜底臂"
+    );
+    assert_eq!(
+        scope_impl.matches("=> \"").count(),
+        9,
+        "`as_str` 九臂各返回一个字面量"
+    );
+    for forbidden in ["format!", "to_owned", "String::from"] {
+        assert!(
+            !scope_impl.contains(forbidden),
+            "`as_str` 零 `{forbidden}`（`&'static str` 字面量）"
+        );
+    }
+    assert_eq!(
+        scope_impl.matches("FixTarget::Topology").count(),
+        1,
+        "`layer` 的拓扑臂恰一处（四值合取）"
+    );
+    assert_eq!(
+        scope_impl.matches("FixTarget::Registry").count(),
+        1,
+        "`layer` 的登记臂恰一处（五值合取）"
+    );
+
+    let target_impl = impl_slice(source, "impl FixTarget {");
+    assert!(
+        !target_impl.contains("_ =>"),
+        "`FixTarget::as_str` 零 `_ =>` 兜底臂"
+    );
+    assert_eq!(
+        target_impl.matches("=> \"").count(),
+        2,
+        "二臂各返回一个字面量"
+    );
+
+    let drift_map = body_of(source, "pub fn drift_fix_scope(");
+    assert!(!drift_map.contains("_ =>"), "漂移映射零兜底臂");
+    assert_eq!(
+        drift_map.matches("ArchiDriftKind::").count(),
+        ArchiDriftKind::ALL.len(),
+        "七臂逐值（臂数 == 枚举值数）"
+    );
+
+    let api_map = body_of(source, "pub fn api_fix_scope(");
+    assert!(!api_map.contains("_ =>"), "契约映射零兜底臂");
+    assert_eq!(
+        api_map.matches("ArchiApiFindingKind::").count(),
+        ArchiApiFindingKind::ALL.len(),
+        "十一臂逐值（臂数 == 枚举值数）"
+    );
+}
+
+/// 异常（零线面四处）：两枚举的派生面恰 `Debug / Clone / Copy / PartialEq / Eq`；序列化报告
+/// 后 JSON 文本里九值词与两层词零命中；`src/types/generated/**` 零对应键。
+#[test]
+fn 处置层零线面四处() {
+    let source = include_str!("report.rs");
+    for (label, declaration) in [
+        (
+            "FixScope",
+            "#[derive(Debug, Clone, Copy, PartialEq, Eq)]\npub enum FixScope {",
+        ),
+        (
+            "FixTarget",
+            "#[derive(Debug, Clone, Copy, PartialEq, Eq)]\npub enum FixTarget {",
+        ),
+    ] {
+        assert!(
+            source.contains(declaration),
+            "{label} 的派生面恰五项（零 `Serialize` / 零 `Deserialize` / 零 `specta::Type`）"
+        );
+    }
+
+    // 报告 JSON 的**键面**零扩张：`elementExists` / `relationApis` / `hierarchy` / `schema` /
+    // `entry` / `doc` 与两层词都不得成为键。`kind` / `path` 是报告既有键（条目判据词、扫描面
+    // 路径字段），不算泄漏证据，故不在此列
+    let value = serde_json::to_value(full_report()).expect("序列化失败");
+    let mut keys: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    json_keys(&value, &mut keys);
+    for forbidden in [
+        "elementExists",
+        "relationApis",
+        "hierarchy",
+        "schema",
+        "entry",
+        "doc",
+        "topology",
+        "registry",
+        "fixScope",
+        "fixTarget",
+    ] {
+        assert!(
+            !keys.contains(forbidden),
+            "报告 JSON 键面零处置层词：{forbidden}"
+        );
+    }
+
+    let generated = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .nth(4)
+        .expect("archi crate 应位于 packages/desktop 之下四层")
+        .join("src/types/generated");
+    let mut checked = 0_usize;
+    for name in ["bindings.ts", "bindings.zod.ts", "bindings.zod.check.ts"] {
+        let path = generated.join(name);
+        let text = std::fs::read_to_string(&path)
+            .unwrap_or_else(|error| panic!("读生成绑定失败：{}（{error}）", path.display()));
+        for forbidden in ["FixScope", "FixTarget", "elementExists", "relationApis"] {
+            assert!(
+                !text.contains(forbidden),
+                "{name} 零 {forbidden}（线面零新增）"
+            );
+        }
+        checked += 1;
+    }
+    assert_eq!(checked, 3, "三份生成绑定逐份核对");
+}
+
+/// 边界（D-7 导出面）：`archi/src/lib.rs` 零逐名再导出——两枚举由 `infra/archi` 按
+/// `archi::drift::report` 路径消费；两枚举的 `pub` 可见性与派生面逐字不变。
+#[test]
+fn 处置层导出面零新增() {
+    let lib = include_str!("../lib.rs");
+    for forbidden in ["FixScope", "FixTarget", "drift_fix_scope", "api_fix_scope"] {
+        assert!(
+            !lib.contains(forbidden),
+            "`lib.rs` 零逐名再导出（{forbidden} 零命中）"
+        );
+    }
+    let source = include_str!("report.rs");
+    for declaration in [
+        "#[derive(Debug, Clone, Copy, PartialEq, Eq)]\npub enum FixScope {",
+        "#[derive(Debug, Clone, Copy, PartialEq, Eq)]\npub enum FixTarget {",
+    ] {
+        assert!(
+            source.contains(declaration),
+            "两枚举 `pub` + 五项派生逐字不变"
+        );
+    }
+    let runner = include_str!("../../../../infra/archi/src/runner.rs");
+    assert!(
+        runner.contains("use archi::drift::report::{api_fix_scope, drift_fix_scope, FixTarget}"),
+        "消费方按 `archi::drift::report` 路径导入（不经 crate 根再导出）"
+    );
+}
+
+/// 异常（零相位名）：两层词面与相位名集合（`plan` / `propose` / `apply` / `design` /
+/// `implement` / `review`）零交集——处置层不回答「哪个相位能改」。
+#[test]
+fn 处置层零相位名() {
+    let phases = ["plan", "propose", "apply", "design", "implement", "review"];
+    let mut words: Vec<&str> = FixScope::ALL.iter().map(|scope| scope.as_str()).collect();
+    words.extend(FixTarget::ALL.iter().map(|target| target.as_str()));
+    for phase in phases {
+        assert!(!words.contains(&phase), "处置层词面零相位名：{phase}");
+    }
+}
+
+/// 边界（D-11 绑定锚）：`ArchiDriftKind::AmbiguousOwner` 的变体 doc 恰一行且与 HEAD 逐字
+/// 相同——多行 / 空续行 / 理由句都会改 `bindings.ts` 的 JSDoc 源。
+#[test]
+fn 变体doc单行是绑定零diff的前置证据() {
+    let source = include_str!("report.rs");
+    let docs = doc_lines_before(source, "AmbiguousOwner,");
+    assert_eq!(docs.len(), 1, "变体 doc 恰一行：{docs:?}");
+    assert_eq!(
+        docs[0], "/// 同一最长前缀命中多个元素（归属不确定）",
+        "与 HEAD 逐字相同（无句号）"
+    );
+    let joined = docs.join("\n");
+    for forbidden in ["成因", "同档", "P1", "自相矛盾"] {
+        assert!(
+            !joined.contains(forbidden),
+            "变体 doc 零理由句（{forbidden} 零命中）"
+        );
+    }
+    assert!(
+        source.contains(
+            "#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]"
+        ),
+        "`ArchiDriftKind` 的派生面逐字不变（`specta::Type` 仍在，绑定再生同源）"
+    );
+    assert!(
+        source.contains("#[serde(rename_all = \"camelCase\")]\npub enum ArchiDriftKind {"),
+        "线格式 camelCase 与变体声明面逐字不变（词表零漂移）"
+    );
+}
+
+/// 正常（理由落点）：`drift_severity` 的函数 doc 承载「两条成因同档、判据不识别成因」；
+/// 同一理由在变体 doc 切片零命中（补回变体 doc ⇒ 上一行红）。
+#[test]
+fn drift_severity函数doc承载理由() {
+    let source = include_str!("report.rs");
+    let docs = doc_lines_before(
+        source,
+        "pub fn drift_severity(kind: ArchiDriftKind, element_has_code: bool) -> ApiFindingSeverity {",
+    );
+    let joined = docs.join("\n");
+    assert!(!joined.is_empty(), "函数 doc 在案");
+    for required in ["两条成因同档", "判据不识别成因"] {
+        assert!(joined.contains(required), "函数 doc 承载理由句：{required}");
+    }
+    let variant = doc_lines_before(source, "AmbiguousOwner,").join("\n");
+    for required in ["两条成因同档", "判据不识别成因"] {
+        assert!(
+            !variant.contains(required),
+            "变体 doc 零理由句（理由只落函数 doc）：{required}"
+        );
+    }
+}
+
+/// 异常（防回退）：`AmbiguousOwner` 不与 `ImplementationUndeclared` 同臂；档位仍只经
+/// `tier(principle, fact)` 一处派生。
+#[test]
+fn 处置档位单点与升档臂独立() {
+    let source = include_str!("report.rs");
+    let body = body_of(
+        source,
+        "pub fn drift_severity(kind: ArchiDriftKind, element_has_code: bool) -> ApiFindingSeverity {",
+    );
+    let lines: Vec<&str> = body.lines().collect();
+    let undeclared_index = lines
+        .iter()
+        .position(|line| line.contains("Principle::ImplementationUndeclared"))
+        .expect("P2 臂在案");
+    let arm_window: Vec<&str> =
+        lines[undeclared_index.saturating_sub(3)..=undeclared_index].to_vec();
+    assert!(
+        !arm_window.join("\n").contains("AmbiguousOwner"),
+        "`AmbiguousOwner` MUST NOT 回退到 P2 臂：{arm_window:?}"
+    );
+    assert!(
+        body.contains("ArchiDriftKind::AmbiguousOwner => Principle::Contradiction"),
+        "`AmbiguousOwner` 归 P1（结构 / 自相矛盾）"
+    );
+    assert_eq!(
+        source.matches("tier(principle, element_has_code)").count(),
+        2,
+        "档位仍只经 `tier()` 一处派生（两张薄壳各一次）"
     );
 }

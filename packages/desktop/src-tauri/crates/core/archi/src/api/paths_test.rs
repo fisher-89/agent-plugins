@@ -18,13 +18,14 @@ use crate::api::emit::{EmitTarget, ModuleRef};
 use crate::api::mod_test::{declare_ancestors, mirrored_schema_text, reexport_def};
 use crate::api::{load_contracts, meta, render_all};
 use crate::dto::{ApiStatus, ArchiElement, ElementKind, GateTier, NodeMark};
+use crate::parse::{SourceParser, TomlParser};
 
 use super::paths::{
-    checked_root, contract_path, dir_segments, directory, entry_candidates, entry_state,
-    generated_kind, generated_path, generation_entry, index_path, is_fqn, is_module_segment,
-    is_rust_keyword, language_of, leaf_name, module_name, normalize_root, ref_relative,
-    rust_module_path, schema_fqn, schema_path, ts_import_specifier, EntryForm, EntryProblem,
-    EntryState, GeneratedKind, Language,
+    checked_root, contract_path, dir_segments, directory, duplicate_root, entry_candidates,
+    entry_state, generated_kind, generated_path, generation_entry, index_path, is_fqn,
+    is_module_segment, is_rust_keyword, language_of, leaf_name, module_name, normalize_root,
+    ref_relative, rust_module_path, schema_fqn, schema_path, ts_import_specifier, EntryForm,
+    EntryProblem, EntryState, GeneratedKind, Language, RootConflict,
 };
 
 // ---------------------------------------------------------------------------
@@ -1909,8 +1910,9 @@ fn 形态判据三单点各一处定义() {
     );
     assert_eq!(
         source.matches("checked_root(").count(),
-        4,
-        "`checked_root` 定义 1 + 三个消费面（`generated_path` / `entry_candidates` / `form_of`）"
+        5,
+        "`checked_root` 定义 1 + 四个消费面（`generated_path` / `entry_candidates` / `form_of` / \
+         `duplicate_root`）——根唯一判据经同一处归一与形态闸，零第二份 trim"
     );
     // `is_repo_relative` 只被 `checked_root` / `doc_path` 与入口判据消费：定义 1 +
     // `checked_root` 1 + `doc_path` 1 + 基准 / 落位两条判据各 1
@@ -3699,5 +3701,656 @@ fn 非法入口四形态不升级为失败() {
             entry: "src/absent-dir/x.rs".to_owned(),
         },
         "生成面声明即信任（存在判据不参与）——两面差别仅此一条"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// 元素根唯一判据 `duplicate_root` / `RootConflict`
+// （本变更：生成前置闸与写面提示共用的唯一实现）
+// ---------------------------------------------------------------------------
+
+/// 元素根投影：`(FQN, path 原文)` 表 → `duplicate_root` 的入参形态（两个消费面各投影一行，
+/// MUST NOT 为此另建元素表）。
+fn conflicts(elements: &[(&str, &[&str])]) -> Vec<RootConflict> {
+    let owned: Vec<(&str, Vec<String>)> = elements
+        .iter()
+        .map(|(fqn, paths)| {
+            (
+                *fqn,
+                paths
+                    .iter()
+                    .map(|path| (*path).to_owned())
+                    .collect::<Vec<String>>(),
+            )
+        })
+        .collect();
+    duplicate_root(owned.iter().map(|(fqn, paths)| (*fqn, paths.as_slice())))
+}
+
+/// 仓库根（`crates/core/archi` 上溯六层）——契约面资产的读面基准。
+fn repo_root() -> PathBuf {
+    let mut root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    for _ in 0..6 {
+        root = root.parent().expect("archi crate 应位于仓库内的六层深处");
+    }
+    root.to_path_buf()
+}
+
+/// 正向（口径一 / 口径五）：两元素声明同一归一根 ⇒ 恰 1 条，`path` 为**归一根**、`fqns`
+/// 为字典序；输入序（谁先声明）不影响结论。
+#[test]
+#[allow(non_snake_case)]
+fn duplicate_root同根报一条且fqns字典序() {
+    let forward = conflicts(&[
+        ("App.Zeta", &["crates/shared/"]),
+        ("App.Alpha", &["crates/shared"]),
+    ]);
+    assert_eq!(forward.len(), 1, "同根恰一条：{forward:?}");
+    assert_eq!(
+        forward[0].path, "crates/shared",
+        "`path` 是归一根（去尾斜杠）"
+    );
+    assert_eq!(
+        forward[0].fqns,
+        vec!["App.Alpha".to_owned(), "App.Zeta".to_owned()],
+        "`fqns` 字典序"
+    );
+
+    let reversed = conflicts(&[
+        ("App.Alpha", &["crates/shared"]),
+        ("App.Zeta", &["crates/shared/"]),
+    ]);
+    assert_eq!(forward, reversed, "输入序不影响结论");
+}
+
+/// 正向（口径二）：多 `path` 元素逐条入表——`Desktop.Shell` 五条形根分别与三个不同元素
+/// 共根 ⇒ 恰 3 条冲突，每条 `fqns` 含该元素（不是「该元素只报一次」）。
+#[test]
+#[allow(non_snake_case)]
+fn duplicate_root多path元素逐条入表() {
+    let shell = [
+        "crates/a/",
+        "crates/b/",
+        "crates/c/",
+        "crates/d/",
+        "crates/e/",
+    ];
+    let found = conflicts(&[
+        ("Desktop.Shell", &shell[..]),
+        ("Desktop.Alpha", &["crates/b"]),
+        ("Desktop.Beta", &["crates/d/"]),
+        ("Desktop.Gamma", &["crates/e"]),
+    ]);
+    assert_eq!(found.len(), 3, "三条根冲突：{found:?}");
+    assert_eq!(
+        found
+            .iter()
+            .map(|conflict| conflict.path.as_str())
+            .collect::<Vec<&str>>(),
+        vec!["crates/b", "crates/d", "crates/e"],
+        "逐条按归一根字典序出线"
+    );
+    for conflict in &found {
+        assert_eq!(conflict.fqns.len(), 2, "每条只承载真冲突的两方");
+        assert!(
+            conflict.fqns.iter().any(|fqn| fqn == "Desktop.Shell"),
+            "五条形元素的每一条命中都入表：{conflict:?}"
+        );
+    }
+}
+
+/// 正向：三方共根 ⇒ 恰 1 条冲突承载全部 FQN（按根一条，不按对展开）。
+#[test]
+#[allow(non_snake_case)]
+fn duplicate_root三方共根一条承载全部fqn() {
+    let found = conflicts(&[
+        ("App.One", &["crates/three/"]),
+        ("App.Two", &["crates/three"]),
+        ("App.Three", &["./crates/three/"]),
+    ]);
+    assert_eq!(found.len(), 1, "按根一条：{found:?}");
+    assert_eq!(
+        found[0].fqns,
+        vec![
+            "App.One".to_owned(),
+            "App.Three".to_owned(),
+            "App.Two".to_owned()
+        ],
+        "全部 FQN 字典序、零重复"
+    );
+}
+
+/// 正向（输出序确定）：乱序输入的四处冲突按归一根字典序出线，两次调用逐值相等。
+#[test]
+#[allow(non_snake_case)]
+fn duplicate_root输出序按归一根字典序() {
+    let input = [
+        ("App.M4", &["roots/d/"][..]),
+        ("App.M1", &["roots/a"][..]),
+        ("App.M3", &["roots/c"][..]),
+        ("App.M2", &["roots/b"][..]),
+        ("App.N4", &["roots/d"][..]),
+        ("App.N1", &["roots/a/"][..]),
+        ("App.N3", &["roots/c/"][..]),
+        ("App.N2", &["roots/b/"][..]),
+    ];
+    let first = conflicts(&input);
+    assert_eq!(
+        first
+            .iter()
+            .map(|conflict| conflict.path.as_str())
+            .collect::<Vec<&str>>(),
+        vec!["roots/a", "roots/b", "roots/c", "roots/d"],
+        "输出序由归一根字典序决定（不随输入序）"
+    );
+    assert_eq!(first, conflicts(&input), "两次调用逐值相等（报告字节确定）");
+}
+
+/// 边界（口径二）：同元素重复声明同一条 `path` ⇒ 零条——`BTreeSet` 按 FQN 去重，集合
+/// 大小仍是 1（不是「同元素自己与自己冲突」）。
+#[test]
+#[allow(non_snake_case)]
+fn duplicate_root同元素重复声明不报() {
+    assert!(
+        conflicts(&[(
+            "App.Core.Archi",
+            &[
+                "crates/core/archi/",
+                "crates/core/archi",
+                "./crates/core/archi/"
+            ],
+        )])
+        .is_empty(),
+        "同元素三条同根声明仍是 1 个 declarer"
+    );
+}
+
+/// 边界：空 `path`（`composite` / `domain` 容器）⇒ 零条，且不与其他容器构成冲突。
+#[test]
+#[allow(non_snake_case)]
+fn duplicate_root空path零冲突() {
+    let empty: &[&str] = &[];
+    assert!(
+        conflicts(&[("App.Core", empty), ("App.Frontend", empty)]).is_empty(),
+        "两个空 `path` 容器不构成同根冲突"
+    );
+}
+
+/// 边界（口径五）：三种写法 `./x/` / `x\` / `x` 归一后同根 ⇒ 恰 1 条、`path` 为 `x`。
+#[test]
+#[allow(non_snake_case)]
+fn duplicate_root三写法归一后同根() {
+    let found = conflicts(&[
+        ("App.Dot", &["./x/"]),
+        ("App.Backslash", &["x\\"]),
+        ("App.Plain", &["x"]),
+    ]);
+    assert_eq!(found.len(), 1, "三写法同根恰一条：{found:?}");
+    assert_eq!(found[0].path, "x", "出线的是归一根而非任一原文");
+    assert_eq!(found[0].fqns.len(), 3, "三种写法各算一个 declarer");
+}
+
+/// 异常（口径一）：非法形态逐形态跳过（`checked_root` 为 `None`）⇒ 零条且不 panic，
+/// 同一批里的合法对仍照报。
+#[test]
+#[allow(non_snake_case)]
+fn duplicate_root非法形态逐形态跳过() {
+    for illegal in ["/abs", "C:/x", "~/x", "a/../b", "a//b", ""] {
+        let found = conflicts(&[
+            ("App.Left", &[illegal]),
+            ("App.Right", &[illegal]),
+            ("App.Twin", &["crates/ok/"]),
+            ("App.Twin2", &["crates/ok/"]),
+        ]);
+        assert_eq!(
+            found.len(),
+            1,
+            "非法形态 {illegal:?} 零冲突，合法对仍报：{found:?}"
+        );
+        assert_eq!(found[0].path, "crates/ok");
+    }
+}
+
+/// 边界（口径三）：前缀嵌套 `a/` 与 `a/b/` ⇒ 零条（只判全等，零前缀比较）；本仓实测
+/// 形态的 60 对父子嵌套逐对零冲突。
+#[test]
+#[allow(non_snake_case)]
+fn duplicate_root前缀嵌套不报() {
+    assert!(
+        conflicts(&[("App.Parent", &["a/"]), ("App.Child", &["a/b/"])]).is_empty(),
+        "父子嵌套是合法形态，由最长前缀裁决归属"
+    );
+    for index in 0..60 {
+        let parent = format!("crates/scope{index:02}/");
+        let child = format!("crates/scope{index:02}/inner/");
+        assert!(
+            conflicts(&[
+                ("App.Parent", &[parent.as_str()]),
+                ("App.Child", &[child.as_str()]),
+            ])
+            .is_empty(),
+            "第 {index} 对父子嵌套零冲突"
+        );
+    }
+}
+/// 边界（口径四）：同根但两侧声明**不同** `entry`（含 `None` 与 `Some` 混搭）⇒ 仍报——
+/// 判据**不读** `entry`（入口归属坏了下游判不出模块）。
+///
+/// 行为断言是主证据；源码锚只放行两种可执行形态：①签名锚（入参项只有 FQN 与 `path`
+/// 列表）；②形态化 body 锚（`entry` 的每个出现点必须是 `BTreeMap::entry` 归组的
+/// `.entry(` 形态）+ ③载体字段锚（`RootConflict` 恰 `path` / `fqns`）。MUST NOT 用
+/// `!body.contains("entry")` 这类宽子串否定——`roots.entry(root)` 是方法名而非元素字段读，
+/// 宽锚会把它一并判红。
+#[test]
+#[allow(non_snake_case)]
+fn duplicate_root同根不同entry仍报() {
+    let crate_form = declared(
+        "App.Core.Alpha",
+        &["crates/shared/"],
+        "crates/shared/src/lib.rs",
+    );
+    let module_form = declared("App.Core.Beta", &["crates/shared"], "crates/shared/mod.rs");
+    let mut absent_entry = element("App.Core.Gamma", &["crates/shared/"]);
+    absent_entry.entry = None;
+
+    let elements = [crate_form, module_form, absent_entry];
+    let found = duplicate_root(
+        elements
+            .iter()
+            .map(|element| (element.fqn.as_str(), element.path.as_slice())),
+    );
+    assert_eq!(found.len(), 1, "不同 `entry` 不消解根冲突：{found:?}");
+    assert_eq!(found[0].fqns.len(), 3, "三条声明同根的 `path` 全部入表");
+
+    let source = include_str!("paths.rs");
+    let body = function_body(source, "pub(crate) fn duplicate_root");
+    assert!(
+        body.contains("IntoIterator<Item = (&'a str, &'a [String])>"),
+        "签名锚：入参项只有 FQN 与 `path` 列表，无 `entry` 分量"
+    );
+    let mut occurrences = 0usize;
+    let mut cursor = 0usize;
+    while let Some(offset) = body[cursor..].find("entry") {
+        let at = cursor + offset;
+        let before = body[..at].trim_end();
+        let after = body[at + "entry".len()..].trim_start();
+        assert!(
+            before.ends_with('.') && after.starts_with('('),
+            "`entry` 只以 `BTreeMap::entry` 归组形态（`.entry(`）出现于判据体；\
+             出现 `element.entry` / `.entry.` / `entry:` 字段读形态即红（偏移 {at}）"
+        );
+        occurrences += 1;
+        cursor = at + "entry".len();
+    }
+    assert!(
+        occurrences >= 1 && body.contains(".entry("),
+        "归组形态 `.entry(` 在案（锚非空转）"
+    );
+
+    let carrier = function_body(source, "pub(crate) struct RootConflict");
+    for field in ["pub path: ", "pub fqns: "] {
+        assert!(carrier.contains(field), "载体字段在案：{field}");
+    }
+    assert!(
+        !carrier.contains("entry"),
+        "载体字段恰 `path` / `fqns`（零 `entry`）"
+    );
+}
+
+/// 边界（口径六）：目录型根与同主干文件型根（`a/b` 与 `a/b.rs`）⇒ 零条——归一去尾 `/`
+/// 但**不去扩展名**，两条根不相等（那属归属面的 `Ambiguous`，不在根唯一面）。
+#[test]
+#[allow(non_snake_case)]
+fn duplicate_root目录型与文件型主干不报() {
+    assert!(
+        conflicts(&[("App.Dir", &["a/b/"]), ("App.File", &["a/b.rs"])]).is_empty(),
+        "主干重合不改写根身份"
+    );
+    assert!(
+        conflicts(&[("App.DirTs", &["a/b"]), ("App.FileTs", &["a/b.ts"])]).is_empty(),
+        "前端单文件根同理"
+    );
+}
+
+/// 边界：空迭代器 / 单元素 / 单元素单 `path` ⇒ 返回空 `Vec`（零 panic）。
+#[test]
+#[allow(non_snake_case)]
+fn duplicate_root空与单元素零冲突() {
+    assert!(
+        duplicate_root(std::iter::empty::<(&str, &[String])>()).is_empty(),
+        "空迭代器零冲突"
+    );
+    let no_elements: &[(&str, &[&str])] = &[];
+    assert!(conflicts(no_elements).is_empty(), "空元素表零冲突");
+    let solo = element("App.Solo", &["crates/solo/"]);
+    assert!(
+        duplicate_root(std::iter::once((solo.fqn.as_str(), solo.path.as_slice()))).is_empty(),
+        "单元素零冲突"
+    );
+    assert!(
+        conflicts(&[("App.Solo2", &["crates/solo2/"])]).is_empty(),
+        "单元素单 `path` 零冲突"
+    );
+}
+
+/// 边界（超长 / 特殊字符）：>1000 字符与 `\n` / NUL / emoji 的根归一后可比较、可配对成
+/// 冲突，不 panic。
+#[test]
+#[allow(non_snake_case)]
+fn duplicate_root超长与特殊字符可配对() {
+    let long = format!("crates/{}", "a".repeat(1200));
+    let elements: Vec<(&str, Vec<String>)> = vec![
+        ("App.Long", vec![long.clone()]),
+        ("App.LongTwin", vec![format!("{long}/")]),
+        ("App.Newline", vec!["crates/a\nb".to_owned()]),
+        ("App.NewlineTwin", vec!["crates/a\nb/".to_owned()]),
+        ("App.Nul", vec!["crates/a\0b".to_owned()]),
+        ("App.NulTwin", vec!["./crates/a\0b".to_owned()]),
+        ("App.Emoji", vec!["crates/🎯".to_owned()]),
+        ("App.EmojiTwin", vec!["crates\\🎯\\".to_owned()]),
+    ];
+    let found = duplicate_root(elements.iter().map(|(fqn, paths)| (*fqn, paths.as_slice())));
+    assert_eq!(found.len(), 4, "四组特殊形态各配成一条：{found:?}");
+    assert!(
+        found
+            .iter()
+            .all(|conflict| conflict.fqns.len() == 2 && !conflict.path.is_empty()),
+        "每条两组 FQN、`path` 非空"
+    );
+    assert!(
+        found
+            .iter()
+            .any(|conflict| conflict.path.chars().count() > 1000),
+        "超长根仍是可比较形态"
+    );
+    assert!(
+        found.iter().any(|conflict| conflict.path.contains('\n')),
+        "含换行的根原样参与比较"
+    );
+    assert!(
+        found.iter().any(|conflict| conflict.path.contains('\0')),
+        "含 NUL 的根原样参与比较"
+    );
+    assert!(
+        found.iter().any(|conflict| conflict.path.contains('🎯')),
+        "含 emoji 的根原样参与比较"
+    );
+}
+
+/// 正向（字段面）：`path` 是归一后形态、`fqns` 已去重且字典序；派生面恰
+/// `Debug / Clone / PartialEq / Eq`——零 `Serialize` / 零 `specta::Type` / 零线面。
+#[test]
+#[allow(non_snake_case)]
+fn RootConflict字段面与零线面() {
+    let found = conflicts(&[("App.B", &["./x/"]), ("App.A", &["x\\"])]);
+    let conflict = &found[0];
+    assert_eq!(conflict.path, "x", "`path` 是归一根");
+    assert_eq!(
+        conflict.fqns,
+        vec!["App.A".to_owned(), "App.B".to_owned()],
+        "`fqns` 去重且字典序"
+    );
+
+    let source = include_str!("paths.rs");
+    assert!(
+        source.contains("#[derive(Debug, Clone, PartialEq, Eq)]\npub(crate) struct RootConflict"),
+        "`RootConflict` 的派生面恰 `Debug / Clone / PartialEq / Eq`"
+    );
+    let body = function_body(source, "pub(crate) struct RootConflict");
+    for forbidden in ["Serialize", "Deserialize", "specta", "serde_json"] {
+        assert!(
+            !body.contains(forbidden),
+            "进程内载体零线面（{forbidden} 零命中）"
+        );
+    }
+}
+
+/// 异常（反向不变式）：混合输入（非法形态 / 空 `path` / 同元素重复 / 前缀嵌套 / 真冲突）
+/// 下出线的每一条 MUST 满足 `fqns.len() >= 2` 且无重复、`path` 与 `checked_root` 逐字
+/// 相等且非空——任一条带空串 / 尾 `/` / 未归一形态即红。
+#[test]
+#[allow(non_snake_case)]
+fn duplicate_root混合输入的反向不变式() {
+    let empty: &[&str] = &[];
+    let found = conflicts(&[
+        ("App.Illegal", &["/abs"][..]),
+        ("App.IllegalTwin", &["/abs"][..]),
+        ("App.Empty", empty),
+        ("App.Dup", &["crates/dup/", "crates/dup"][..]),
+        ("App.Parent", &["crates/parent/"][..]),
+        ("App.Child", &["crates/parent/child/"][..]),
+        ("App.RealA", &["./crates/real/"][..]),
+        ("App.RealB", &["crates\\real"][..]),
+    ]);
+    assert_eq!(found.len(), 1, "混合输入只出真冲突：{found:?}");
+
+    for conflict in &found {
+        assert!(conflict.fqns.len() >= 2, "每条冲突至少两方：{conflict:?}");
+        let mut sorted = conflict.fqns.clone();
+        sorted.sort();
+        let mut deduped = sorted.clone();
+        deduped.dedup();
+        assert_eq!(deduped, sorted, "`fqns` 无重复");
+        assert_eq!(conflict.fqns, deduped, "`fqns` 已字典序");
+        assert!(!conflict.path.is_empty(), "`path` 非空");
+        assert!(
+            !conflict.path.ends_with('/') && !conflict.path.contains('\\'),
+            "`path` 是归一后形态：{:?}",
+            conflict.path
+        );
+        assert_eq!(
+            checked_root(&conflict.path),
+            Some(conflict.path.clone()),
+            "`path` 与 `checked_root` 的归一结果逐字相等（幂等且合法）"
+        );
+    }
+}
+
+/// 边界（归一调用链单点，反向锚）：`normalize_root` 定义与反斜杠 / 尾斜杠处理各恰一处；
+/// `duplicate_root` 体内零第二份 trim / 零前缀比较；归属面 `scan/owner.rs` 零消费本判据
+/// （它是另一条归一链，本变更零改动）。
+#[test]
+#[allow(non_snake_case)]
+fn duplicate_root归一单点与零第二份trim() {
+    let source = include_str!("paths.rs");
+    assert_eq!(
+        source.matches("fn normalize_root(").count(),
+        1,
+        "`normalize_root` 恰一处定义"
+    );
+    assert_eq!(
+        source.matches("replace('\\\\', \"/\")").count(),
+        1,
+        "反斜杠归一只在 `normalize_root` 内一处"
+    );
+    assert_eq!(
+        source.matches("trim_end_matches('/')").count(),
+        1,
+        "尾斜杠处理只一处"
+    );
+
+    let body = function_body(source, "pub(crate) fn duplicate_root");
+    for forbidden in [
+        "replace(",
+        "trim_end_matches",
+        "strip_prefix",
+        "starts_with",
+    ] {
+        assert!(
+            !body.contains(forbidden),
+            "判据体内零第二份归一 / 零前缀比较（{forbidden} 零命中）"
+        );
+    }
+    assert!(
+        body.contains("checked_root("),
+        "归一与形态闸只经 `checked_root`"
+    );
+
+    let owner = include_str!("../scan/owner.rs");
+    for forbidden in ["duplicate_root", "normalize_root", "RootConflict"] {
+        assert!(
+            !owner.contains(forbidden),
+            "归属面零消费根唯一判据（{forbidden} 零命中，`scan/owner.rs` 零改动）"
+        );
+    }
+}
+
+/// 边界（可见性）：`duplicate_root` / `RootConflict` 恰为 `pub(crate)`——`lib.rs` 再导出面、
+/// `lib.i.rs` 生成面与两份契约面 `.schema.json` 全零命中（crate 外零命中）。
+#[test]
+#[allow(non_snake_case)]
+fn duplicate_root可见性crate外零命中() {
+    let source = include_str!("paths.rs");
+    assert_eq!(
+        source.matches("pub(crate) fn duplicate_root").count(),
+        1,
+        "`duplicate_root` 为 `pub(crate)`（恰一处定义）"
+    );
+    assert_eq!(
+        source.matches("pub(crate) struct RootConflict").count(),
+        1,
+        "`RootConflict` 为 `pub(crate)`（恰一处定义）"
+    );
+    assert_eq!(
+        source.matches("pub fn duplicate_root").count(),
+        0,
+        "`duplicate_root` MUST NOT 为 `pub`"
+    );
+
+    for (label, text) in [
+        ("lib.rs", include_str!("../lib.rs")),
+        ("lib.i.rs", include_str!("../lib.i.rs")),
+    ] {
+        for forbidden in ["duplicate_root", "RootConflict"] {
+            assert!(
+                !text.contains(forbidden),
+                "{label} 零 {forbidden}（不进再导出面 / 生成面）"
+            );
+        }
+    }
+
+    let repo = repo_root();
+    for fqn in ["Backend.Core.Archi", "Backend.Infra.ArchiRuntime"] {
+        let path = schema_path(&repo, fqn).expect("测试 FQN 恒为合法形态");
+        let text = fs::read_to_string(&path)
+            .unwrap_or_else(|error| panic!("读接口定义失败：{}（{error}）", path.display()));
+        for forbidden in ["duplicate_root", "RootConflict"] {
+            assert!(
+                !text.contains(forbidden),
+                "{}：契约面零 {forbidden}（不进模型接口）",
+                path.display()
+            );
+        }
+    }
+}
+
+/// 正向（两消费面同源）：写法 A 由元素表 DTO（`ArchiElement.fqn` / `.path`）投影、写法 B
+/// 由写模型（`Element.fqn` / `.path`，真实 `TomlParser` 解析）投影 ⇒ 同一模型下两次调用
+/// 结果逐值相等。
+#[test]
+#[allow(non_snake_case)]
+fn duplicate_root两消费面同源() {
+    let dto_elements = [
+        element("App.Core.Alpha", &["./crates/shared/"]),
+        element("App.Core.Beta", &["crates\\shared"]),
+        element("App.Core.Gamma", &["crates/solo/"]),
+    ];
+    let from_dto = duplicate_root(
+        dto_elements
+            .iter()
+            .map(|element| (element.fqn.as_str(), element.path.as_slice())),
+    );
+
+    let source = concat!(
+        "[element.\"App.Core.Alpha\"]\nkind = \"module\"\npath = [\"./crates/shared/\"]\n\n",
+        "[element.\"App.Core.Beta\"]\nkind = \"module\"\npath = [\"crates\\\\shared\"]\n\n",
+        "[element.\"App.Core.Gamma\"]\nkind = \"module\"\npath = [\"crates/solo/\"]\n",
+    );
+    let outcome = TomlParser::parse(source);
+    assert!(
+        outcome.diagnostics.is_empty(),
+        "合成模型应零结构诊断：{:?}",
+        outcome.diagnostics
+    );
+    let from_model = duplicate_root(
+        outcome
+            .model
+            .elements
+            .iter()
+            .map(|element| (element.fqn.as_str(), element.path.as_slice())),
+    );
+
+    assert_eq!(from_dto, from_model, "两投影同源（同一判据、零第二套模型）");
+    assert_eq!(from_dto.len(), 1, "同一模型下恰一处冲突：{from_dto:?}");
+    assert_eq!(from_dto[0].path, "crates/shared", "归一根");
+}
+
+/// 正向（契约面回归锚）：合法点分段形态逐值 `true`（本变更零改动）。
+#[test]
+#[allow(non_snake_case)]
+fn is_fqn合法形态逐值放行() {
+    for valid in ["App", "App.Auth", "Backend.Core.Archi"] {
+        assert!(is_fqn(valid), "合法 FQN：{valid}");
+    }
+}
+
+/// 异常（契约面回归锚）：四条判据逐条打假且零 panic——非空 / 路径分隔符 / 盘符前缀 /
+/// 空段；判据之外的字形不参与判定（空格、emoji 仍 `true`）；>1000 字符的合法形态仍 `true`。
+#[test]
+#[allow(non_snake_case)]
+fn is_fqn四条判据逐条打假() {
+    for (reason, invalid) in [
+        ("非空", ""),
+        ("路径分隔符", "App/Auth"),
+        ("反斜杠分隔符", "App\\Auth"),
+        ("盘符前缀", "C:App"),
+        ("空段", "App..Auth"),
+        ("尾点空段", "App."),
+    ] {
+        assert!(!is_fqn(invalid), "{reason} ⇒ 拒：{invalid:?}");
+    }
+    for shaped in ["App.A uth", "App.A😀"] {
+        assert!(
+            is_fqn(shaped),
+            "判据之外的字形不参与判定（只判分隔符 / 盘符 / 空段）：{shaped:?}"
+        );
+    }
+    let long = format!("App.{}", "a".repeat(1200));
+    assert!(is_fqn(&long), "超长但形态合法的 FQN 仍放行");
+}
+
+/// 异常（判据串门即红）：`is_identifier` 是契约文本的名字判据、`is_repo_relative` 是路径
+/// 形态判据——`paths.rs` 零 `is_identifier(` 调用、`contract.rs` 零 `is_repo_relative`
+/// 调用，`duplicate_root` 的形态闸只经 `is_repo_relative`（收在 `checked_root` 一处）。
+#[test]
+#[allow(non_snake_case)]
+fn is_identifier与路径判据各守一侧() {
+    let paths = include_str!("paths.rs");
+    assert_eq!(
+        paths.matches("is_identifier(").count(),
+        0,
+        "`paths.rs` 零 `is_identifier(` 调用（doc 述及不算调用）"
+    );
+    let contract = include_str!("contract.rs");
+    assert_eq!(
+        contract.matches("fn is_identifier(").count(),
+        1,
+        "`is_identifier` 在 `api/contract.rs` 恰一处定义"
+    );
+    assert_eq!(
+        contract.matches("is_repo_relative").count(),
+        0,
+        "`contract.rs` 全文零 `is_repo_relative`（两个判据各守一侧）"
+    );
+
+    let checked = function_body(paths, "pub(crate) fn checked_root");
+    assert!(
+        checked.contains("is_repo_relative("),
+        "路径形态闸只经 `is_repo_relative`"
+    );
+    let brief = function_body(paths, "pub(crate) fn duplicate_root");
+    assert!(
+        !brief.contains("is_repo_relative(") && !brief.contains("is_identifier("),
+        "判据体内零形态判据直调（形态闸收在 `checked_root` 一处）"
     );
 }

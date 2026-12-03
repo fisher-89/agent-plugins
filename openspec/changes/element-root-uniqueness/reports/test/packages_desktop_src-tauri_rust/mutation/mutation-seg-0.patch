@@ -1,0 +1,4769 @@
+diff --git a/crates/core/archi/src/api/mod.rs b/crates/core/archi/src/api/mod.rs
+index e01aad0328e4..50bc23fe276d 100644
+--- a/crates/core/archi/src/api/mod.rs
++++ b/crates/core/archi/src/api/mod.rs
+@@ -61,7 +61,8 @@ pub enum ApiError {
+     /// 接口定义非法（身份 / 键空间 / 形态 / 镜像 / `$ref` 前缀 / 顶层键 / 名字 / `$defs` 规则）
+     Contract(String),
+     /// 元素入参非法（FQN 不存在 / 无可用入口 / 语言不可判）或元素表不可得
+-    /// （模型结构性错，见 [`elements_of`]——不新增第四变体，D20 的封闭三值不动）
++    /// （模型结构性错，见 [`elements_of`] ∨ 元素根重复，见 [`render::workspace_render`]
++    /// ——不新增第四变体，D20 的封闭三值不动）
+     Element(String),
+ }
+ 
+diff --git a/crates/core/archi/src/api/paths.rs b/crates/core/archi/src/api/paths.rs
+index e1c2d45a50ef..f03b92b0c15c 100644
+--- a/crates/core/archi/src/api/paths.rs
++++ b/crates/core/archi/src/api/paths.rs
+@@ -21,6 +21,7 @@
+ //! 写。判据与 `scan::rust::normalize_rel` 同一条纪律（repo
+ //! 相对：`/` 分隔、无绝对前缀、无盘符、无 `.` / `..` / 空段），MUST NOT 靠调用方自觉。
+ 
++use std::collections::{BTreeMap, BTreeSet};
+ use std::path::{Component, Path, PathBuf};
+ 
+ use foundation::layout::{archi_graph_dir, archi_models_dir};
+@@ -679,6 +680,57 @@ pub(crate) fn checked_root(raw: &str) -> Option<String> {
+     Some(root)
+ }
+ 
++/// 一处元素根冲突：归一后的根 + 声明它的元素 FQN 集（字典序去重，长度 ≥ 2）。
++///
++/// 进程内类型（零 serde / 零 specta / 零线面）：它只在两个消费面（生成前置闸 / 写面
++/// 提示）的栈上活一次，不进 IPC、不进报告、不进绑定。
++#[derive(Debug, Clone, PartialEq, Eq)]
++pub(crate) struct RootConflict {
++    /// 归一后的根（[`checked_root`] 的产物）
++    pub path: String,
++    /// 声明该根的元素 FQN（字典序去重）
++    pub fqns: Vec<String>,
++}
++
++/// 元素根唯一判据（**唯一实现**）：两个元素声明同一条归一 `path` 即一处冲突。
++///
++/// 入参泛化到「FQN + `path` 列表」的迭代器——生成面持 DTO 元素表、写面持已装载的模型，
++/// 两侧各投影一行即得，MUST NOT 任一方为此另建元素表（那是第二套模型）。归一与形态判据
++/// 全部经 [`checked_root`]，MUST NOT 出现第二份 trim / 前缀比较。
++///
++/// 六条口径各有一个反例（都在下面这一段的形状里，零分支森林）：
++/// - 非法形态（`checked_root` 为 `None`）跳过——派生不出入口，既不产生成物也不产歧义；
++/// - 同元素重复声明同一条 `path` 不报——`BTreeSet` 按 FQN 去重 ⇒ 集合大小仍是 1；
++/// - 前缀嵌套（`a` 与 `a/b`）不报——只判全等，零前缀比较（合法父子形态由最长前缀裁决）；
++/// - 同根但两侧声明不同 `entry` 仍报——判据**不读** `entry`（归属坏了下游判不出模块）；
++/// - 三种写法（`./x/` / `x\` / `x`）归一后同根即报——只此一条归一链；
++/// - 目录型根与文件型根主干重合不报——归一去尾 `/` 但**不去扩展名**，两条根不相等
++///   （那属归属面的 `Ambiguous`，不在根唯一面）。
++///
++/// 出线按归一根字典序（`BTreeMap` 的键序），`fqns` 字典序去重。
++pub(crate) fn duplicate_root<'a, I>(elements: I) -> Vec<RootConflict>
++where
++    I: IntoIterator<Item = (&'a str, &'a [String])>,
++{
++    let mut roots: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
++    for (fqn, paths) in elements {
++        for path in paths {
++            let Some(root) = checked_root(path) else {
++                continue;
++            };
++            roots.entry(root).or_default().insert(fqn.to_owned());
++        }
++    }
++    roots
++        .into_iter()
++        .filter(|(_, fqns)| fqns.len() >= 2)
++        .map(|(path, fqns)| RootConflict {
++            path,
++            fqns: fqns.into_iter().collect(),
++        })
++        .collect()
++}
++
+ /// repo 相对路径判据的**唯一实现**（文档关联能力已退役）：`/` 分隔、无绝对前缀、
+ /// 无盘符、无 `~`、无 `.` / `..` / 空段、非空。
+ ///
+diff --git a/crates/core/archi/src/api/paths_test.rs b/crates/core/archi/src/api/paths_test.rs
+index f82af4b08123..3bf95bdb69c0 100644
+--- a/crates/core/archi/src/api/paths_test.rs
++++ b/crates/core/archi/src/api/paths_test.rs
+@@ -18,13 +18,14 @@ use crate::api::emit::{EmitTarget, ModuleRef};
+ use crate::api::mod_test::{declare_ancestors, mirrored_schema_text, reexport_def};
+ use crate::api::{load_contracts, meta, render_all};
+ use crate::dto::{ApiStatus, ArchiElement, ElementKind, GateTier, NodeMark};
++use crate::parse::{SourceParser, TomlParser};
+ 
+ use super::paths::{
+-    checked_root, contract_path, dir_segments, directory, entry_candidates, entry_state,
+-    generated_kind, generated_path, generation_entry, index_path, is_fqn, is_module_segment,
+-    is_rust_keyword, language_of, leaf_name, module_name, normalize_root, ref_relative,
+-    rust_module_path, schema_fqn, schema_path, ts_import_specifier, EntryForm, EntryProblem,
+-    EntryState, GeneratedKind, Language,
++    checked_root, contract_path, dir_segments, directory, duplicate_root, entry_candidates,
++    entry_state, generated_kind, generated_path, generation_entry, index_path, is_fqn,
++    is_module_segment, is_rust_keyword, language_of, leaf_name, module_name, normalize_root,
++    ref_relative, rust_module_path, schema_fqn, schema_path, ts_import_specifier, EntryForm,
++    EntryProblem, EntryState, GeneratedKind, Language, RootConflict,
+ };
+ 
+ // ---------------------------------------------------------------------------
+@@ -1909,8 +1910,9 @@ fn 形态判据三单点各一处定义() {
+     );
+     assert_eq!(
+         source.matches("checked_root(").count(),
+-        4,
+-        "`checked_root` 定义 1 + 三个消费面（`generated_path` / `entry_candidates` / `form_of`）"
++        5,
++        "`checked_root` 定义 1 + 四个消费面（`generated_path` / `entry_candidates` / `form_of` / \
++         `duplicate_root`）——根唯一判据经同一处归一与形态闸，零第二份 trim"
+     );
+     // `is_repo_relative` 只被 `checked_root` / `doc_path` 与入口判据消费：定义 1 +
+     // `checked_root` 1 + `doc_path` 1 + 基准 / 落位两条判据各 1
+@@ -3701,3 +3703,654 @@ fn 非法入口四形态不升级为失败() {
+         "生成面声明即信任（存在判据不参与）——两面差别仅此一条"
+     );
+ }
++
++// ---------------------------------------------------------------------------
++// 元素根唯一判据 `duplicate_root` / `RootConflict`
++// （本变更：生成前置闸与写面提示共用的唯一实现）
++// ---------------------------------------------------------------------------
++
++/// 元素根投影：`(FQN, path 原文)` 表 → `duplicate_root` 的入参形态（两个消费面各投影一行，
++/// MUST NOT 为此另建元素表）。
++fn conflicts(elements: &[(&str, &[&str])]) -> Vec<RootConflict> {
++    let owned: Vec<(&str, Vec<String>)> = elements
++        .iter()
++        .map(|(fqn, paths)| {
++            (
++                *fqn,
++                paths
++                    .iter()
++                    .map(|path| (*path).to_owned())
++                    .collect::<Vec<String>>(),
++            )
++        })
++        .collect();
++    duplicate_root(owned.iter().map(|(fqn, paths)| (*fqn, paths.as_slice())))
++}
++
++/// 仓库根（`crates/core/archi` 上溯六层）——契约面资产的读面基准。
++fn repo_root() -> PathBuf {
++    let mut root = Path::new(env!("CARGO_MANIFEST_DIR"));
++    for _ in 0..6 {
++        root = root.parent().expect("archi crate 应位于仓库内的六层深处");
++    }
++    root.to_path_buf()
++}
++
++/// 正向（口径一 / 口径五）：两元素声明同一归一根 ⇒ 恰 1 条，`path` 为**归一根**、`fqns`
++/// 为字典序；输入序（谁先声明）不影响结论。
++#[test]
++#[allow(non_snake_case)]
++fn duplicate_root同根报一条且fqns字典序() {
++    let forward = conflicts(&[
++        ("App.Zeta", &["crates/shared/"]),
++        ("App.Alpha", &["crates/shared"]),
++    ]);
++    assert_eq!(forward.len(), 1, "同根恰一条：{forward:?}");
++    assert_eq!(
++        forward[0].path, "crates/shared",
++        "`path` 是归一根（去尾斜杠）"
++    );
++    assert_eq!(
++        forward[0].fqns,
++        vec!["App.Alpha".to_owned(), "App.Zeta".to_owned()],
++        "`fqns` 字典序"
++    );
++
++    let reversed = conflicts(&[
++        ("App.Alpha", &["crates/shared"]),
++        ("App.Zeta", &["crates/shared/"]),
++    ]);
++    assert_eq!(forward, reversed, "输入序不影响结论");
++}
++
++/// 正向（口径二）：多 `path` 元素逐条入表——`Desktop.Shell` 五条形根分别与三个不同元素
++/// 共根 ⇒ 恰 3 条冲突，每条 `fqns` 含该元素（不是「该元素只报一次」）。
++#[test]
++#[allow(non_snake_case)]
++fn duplicate_root多path元素逐条入表() {
++    let shell = [
++        "crates/a/",
++        "crates/b/",
++        "crates/c/",
++        "crates/d/",
++        "crates/e/",
++    ];
++    let found = conflicts(&[
++        ("Desktop.Shell", &shell[..]),
++        ("Desktop.Alpha", &["crates/b"]),
++        ("Desktop.Beta", &["crates/d/"]),
++        ("Desktop.Gamma", &["crates/e"]),
++    ]);
++    assert_eq!(found.len(), 3, "三条根冲突：{found:?}");
++    assert_eq!(
++        found
++            .iter()
++            .map(|conflict| conflict.path.as_str())
++            .collect::<Vec<&str>>(),
++        vec!["crates/b", "crates/d", "crates/e"],
++        "逐条按归一根字典序出线"
++    );
++    for conflict in &found {
++        assert_eq!(conflict.fqns.len(), 2, "每条只承载真冲突的两方");
++        assert!(
++            conflict.fqns.iter().any(|fqn| fqn == "Desktop.Shell"),
++            "五条形元素的每一条命中都入表：{conflict:?}"
++        );
++    }
++}
++
++/// 正向：三方共根 ⇒ 恰 1 条冲突承载全部 FQN（按根一条，不按对展开）。
++#[test]
++#[allow(non_snake_case)]
++fn duplicate_root三方共根一条承载全部fqn() {
++    let found = conflicts(&[
++        ("App.One", &["crates/three/"]),
++        ("App.Two", &["crates/three"]),
++        ("App.Three", &["./crates/three/"]),
++    ]);
++    assert_eq!(found.len(), 1, "按根一条：{found:?}");
++    assert_eq!(
++        found[0].fqns,
++        vec![
++            "App.One".to_owned(),
++            "App.Three".to_owned(),
++            "App.Two".to_owned()
++        ],
++        "全部 FQN 字典序、零重复"
++    );
++}
++
++/// 正向（输出序确定）：乱序输入的四处冲突按归一根字典序出线，两次调用逐值相等。
++#[test]
++#[allow(non_snake_case)]
++fn duplicate_root输出序按归一根字典序() {
++    let input = [
++        ("App.M4", &["roots/d/"][..]),
++        ("App.M1", &["roots/a"][..]),
++        ("App.M3", &["roots/c"][..]),
++        ("App.M2", &["roots/b"][..]),
++        ("App.N4", &["roots/d"][..]),
++        ("App.N1", &["roots/a/"][..]),
++        ("App.N3", &["roots/c/"][..]),
++        ("App.N2", &["roots/b/"][..]),
++    ];
++    let first = conflicts(&input);
++    assert_eq!(
++        first
++            .iter()
++            .map(|conflict| conflict.path.as_str())
++            .collect::<Vec<&str>>(),
++        vec!["roots/a", "roots/b", "roots/c", "roots/d"],
++        "输出序由归一根字典序决定（不随输入序）"
++    );
++    assert_eq!(first, conflicts(&input), "两次调用逐值相等（报告字节确定）");
++}
++
++/// 边界（口径二）：同元素重复声明同一条 `path` ⇒ 零条——`BTreeSet` 按 FQN 去重，集合
++/// 大小仍是 1（不是「同元素自己与自己冲突」）。
++#[test]
++#[allow(non_snake_case)]
++fn duplicate_root同元素重复声明不报() {
++    assert!(
++        conflicts(&[(
++            "App.Core.Archi",
++            &[
++                "crates/core/archi/",
++                "crates/core/archi",
++                "./crates/core/archi/"
++            ],
++        )])
++        .is_empty(),
++        "同元素三条同根声明仍是 1 个 declarer"
++    );
++}
++
++/// 边界：空 `path`（`composite` / `domain` 容器）⇒ 零条，且不与其他容器构成冲突。
++#[test]
++#[allow(non_snake_case)]
++fn duplicate_root空path零冲突() {
++    let empty: &[&str] = &[];
++    assert!(
++        conflicts(&[("App.Core", empty), ("App.Frontend", empty)]).is_empty(),
++        "两个空 `path` 容器不构成同根冲突"
++    );
++}
++
++/// 边界（口径五）：三种写法 `./x/` / `x\` / `x` 归一后同根 ⇒ 恰 1 条、`path` 为 `x`。
++#[test]
++#[allow(non_snake_case)]
++fn duplicate_root三写法归一后同根() {
++    let found = conflicts(&[
++        ("App.Dot", &["./x/"]),
++        ("App.Backslash", &["x\\"]),
++        ("App.Plain", &["x"]),
++    ]);
++    assert_eq!(found.len(), 1, "三写法同根恰一条：{found:?}");
++    assert_eq!(found[0].path, "x", "出线的是归一根而非任一原文");
++    assert_eq!(found[0].fqns.len(), 3, "三种写法各算一个 declarer");
++}
++
++/// 异常（口径一）：非法形态逐形态跳过（`checked_root` 为 `None`）⇒ 零条且不 panic，
++/// 同一批里的合法对仍照报。
++#[test]
++#[allow(non_snake_case)]
++fn duplicate_root非法形态逐形态跳过() {
++    for illegal in ["/abs", "C:/x", "~/x", "a/../b", "a//b", ""] {
++        let found = conflicts(&[
++            ("App.Left", &[illegal]),
++            ("App.Right", &[illegal]),
++            ("App.Twin", &["crates/ok/"]),
++            ("App.Twin2", &["crates/ok/"]),
++        ]);
++        assert_eq!(
++            found.len(),
++            1,
++            "非法形态 {illegal:?} 零冲突，合法对仍报：{found:?}"
++        );
++        assert_eq!(found[0].path, "crates/ok");
++    }
++}
++
++/// 边界（口径三）：前缀嵌套 `a/` 与 `a/b/` ⇒ 零条（只判全等，零前缀比较）；本仓实测
++/// 形态的 60 对父子嵌套逐对零冲突。
++#[test]
++#[allow(non_snake_case)]
++fn duplicate_root前缀嵌套不报() {
++    assert!(
++        conflicts(&[("App.Parent", &["a/"]), ("App.Child", &["a/b/"])]).is_empty(),
++        "父子嵌套是合法形态，由最长前缀裁决归属"
++    );
++    for index in 0..60 {
++        let parent = format!("crates/scope{index:02}/");
++        let child = format!("crates/scope{index:02}/inner/");
++        assert!(
++            conflicts(&[
++                ("App.Parent", &[parent.as_str()]),
++                ("App.Child", &[child.as_str()]),
++            ])
++            .is_empty(),
++            "第 {index} 对父子嵌套零冲突"
++        );
++    }
++}
++/// 边界（口径四）：同根但两侧声明**不同** `entry`（含 `None` 与 `Some` 混搭）⇒ 仍报——
++/// 判据**不读** `entry`（入口归属坏了下游判不出模块）。
++///
++/// 行为断言是主证据；源码锚只放行两种可执行形态：①签名锚（入参项只有 FQN 与 `path`
++/// 列表）；②形态化 body 锚（`entry` 的每个出现点必须是 `BTreeMap::entry` 归组的
++/// `.entry(` 形态）+ ③载体字段锚（`RootConflict` 恰 `path` / `fqns`）。MUST NOT 用
++/// `!body.contains("entry")` 这类宽子串否定——`roots.entry(root)` 是方法名而非元素字段读，
++/// 宽锚会把它一并判红。
++#[test]
++#[allow(non_snake_case)]
++fn duplicate_root同根不同entry仍报() {
++    let crate_form = declared(
++        "App.Core.Alpha",
++        &["crates/shared/"],
++        "crates/shared/src/lib.rs",
++    );
++    let module_form = declared("App.Core.Beta", &["crates/shared"], "crates/shared/mod.rs");
++    let mut absent_entry = element("App.Core.Gamma", &["crates/shared/"]);
++    absent_entry.entry = None;
++
++    let elements = [crate_form, module_form, absent_entry];
++    let found = duplicate_root(
++        elements
++            .iter()
++            .map(|element| (element.fqn.as_str(), element.path.as_slice())),
++    );
++    assert_eq!(found.len(), 1, "不同 `entry` 不消解根冲突：{found:?}");
++    assert_eq!(found[0].fqns.len(), 3, "三条声明同根的 `path` 全部入表");
++
++    let source = include_str!("paths.rs");
++    let body = function_body(source, "pub(crate) fn duplicate_root");
++    assert!(
++        body.contains("IntoIterator<Item = (&'a str, &'a [String])>"),
++        "签名锚：入参项只有 FQN 与 `path` 列表，无 `entry` 分量"
++    );
++    let mut occurrences = 0usize;
++    let mut cursor = 0usize;
++    while let Some(offset) = body[cursor..].find("entry") {
++        let at = cursor + offset;
++        let before = body[..at].trim_end();
++        let after = body[at + "entry".len()..].trim_start();
++        assert!(
++            before.ends_with('.') && after.starts_with('('),
++            "`entry` 只以 `BTreeMap::entry` 归组形态（`.entry(`）出现于判据体；\
++             出现 `element.entry` / `.entry.` / `entry:` 字段读形态即红（偏移 {at}）"
++        );
++        occurrences += 1;
++        cursor = at + "entry".len();
++    }
++    assert!(
++        occurrences >= 1 && body.contains(".entry("),
++        "归组形态 `.entry(` 在案（锚非空转）"
++    );
++
++    let carrier = function_body(source, "pub(crate) struct RootConflict");
++    for field in ["pub path: ", "pub fqns: "] {
++        assert!(carrier.contains(field), "载体字段在案：{field}");
++    }
++    assert!(
++        !carrier.contains("entry"),
++        "载体字段恰 `path` / `fqns`（零 `entry`）"
++    );
++}
++
++/// 边界（口径六）：目录型根与同主干文件型根（`a/b` 与 `a/b.rs`）⇒ 零条——归一去尾 `/`
++/// 但**不去扩展名**，两条根不相等（那属归属面的 `Ambiguous`，不在根唯一面）。
++#[test]
++#[allow(non_snake_case)]
++fn duplicate_root目录型与文件型主干不报() {
++    assert!(
++        conflicts(&[("App.Dir", &["a/b/"]), ("App.File", &["a/b.rs"])]).is_empty(),
++        "主干重合不改写根身份"
++    );
++    assert!(
++        conflicts(&[("App.DirTs", &["a/b"]), ("App.FileTs", &["a/b.ts"])]).is_empty(),
++        "前端单文件根同理"
++    );
++}
++
++/// 边界：空迭代器 / 单元素 / 单元素单 `path` ⇒ 返回空 `Vec`（零 panic）。
++#[test]
++#[allow(non_snake_case)]
++fn duplicate_root空与单元素零冲突() {
++    assert!(
++        duplicate_root(std::iter::empty::<(&str, &[String])>()).is_empty(),
++        "空迭代器零冲突"
++    );
++    let no_elements: &[(&str, &[&str])] = &[];
++    assert!(conflicts(no_elements).is_empty(), "空元素表零冲突");
++    let solo = element("App.Solo", &["crates/solo/"]);
++    assert!(
++        duplicate_root(std::iter::once((solo.fqn.as_str(), solo.path.as_slice()))).is_empty(),
++        "单元素零冲突"
++    );
++    assert!(
++        conflicts(&[("App.Solo2", &["crates/solo2/"])]).is_empty(),
++        "单元素单 `path` 零冲突"
++    );
++}
++
++/// 边界（超长 / 特殊字符）：>1000 字符与 `\n` / NUL / emoji 的根归一后可比较、可配对成
++/// 冲突，不 panic。
++#[test]
++#[allow(non_snake_case)]
++fn duplicate_root超长与特殊字符可配对() {
++    let long = format!("crates/{}", "a".repeat(1200));
++    let elements: Vec<(&str, Vec<String>)> = vec![
++        ("App.Long", vec![long.clone()]),
++        ("App.LongTwin", vec![format!("{long}/")]),
++        ("App.Newline", vec!["crates/a\nb".to_owned()]),
++        ("App.NewlineTwin", vec!["crates/a\nb/".to_owned()]),
++        ("App.Nul", vec!["crates/a\0b".to_owned()]),
++        ("App.NulTwin", vec!["./crates/a\0b".to_owned()]),
++        ("App.Emoji", vec!["crates/🎯".to_owned()]),
++        ("App.EmojiTwin", vec!["crates\\🎯\\".to_owned()]),
++    ];
++    let found = duplicate_root(elements.iter().map(|(fqn, paths)| (*fqn, paths.as_slice())));
++    assert_eq!(found.len(), 4, "四组特殊形态各配成一条：{found:?}");
++    assert!(
++        found
++            .iter()
++            .all(|conflict| conflict.fqns.len() == 2 && !conflict.path.is_empty()),
++        "每条两组 FQN、`path` 非空"
++    );
++    assert!(
++        found
++            .iter()
++            .any(|conflict| conflict.path.chars().count() > 1000),
++        "超长根仍是可比较形态"
++    );
++    assert!(
++        found.iter().any(|conflict| conflict.path.contains('\n')),
++        "含换行的根原样参与比较"
++    );
++    assert!(
++        found.iter().any(|conflict| conflict.path.contains('\0')),
++        "含 NUL 的根原样参与比较"
++    );
++    assert!(
++        found.iter().any(|conflict| conflict.path.contains('🎯')),
++        "含 emoji 的根原样参与比较"
++    );
++}
++
++/// 正向（字段面）：`path` 是归一后形态、`fqns` 已去重且字典序；派生面恰
++/// `Debug / Clone / PartialEq / Eq`——零 `Serialize` / 零 `specta::Type` / 零线面。
++#[test]
++#[allow(non_snake_case)]
++fn RootConflict字段面与零线面() {
++    let found = conflicts(&[("App.B", &["./x/"]), ("App.A", &["x\\"])]);
++    let conflict = &found[0];
++    assert_eq!(conflict.path, "x", "`path` 是归一根");
++    assert_eq!(
++        conflict.fqns,
++        vec!["App.A".to_owned(), "App.B".to_owned()],
++        "`fqns` 去重且字典序"
++    );
++
++    let source = include_str!("paths.rs");
++    assert!(
++        source.contains("#[derive(Debug, Clone, PartialEq, Eq)]\npub(crate) struct RootConflict"),
++        "`RootConflict` 的派生面恰 `Debug / Clone / PartialEq / Eq`"
++    );
++    let body = function_body(source, "pub(crate) struct RootConflict");
++    for forbidden in ["Serialize", "Deserialize", "specta", "serde_json"] {
++        assert!(
++            !body.contains(forbidden),
++            "进程内载体零线面（{forbidden} 零命中）"
++        );
++    }
++}
++
++/// 异常（反向不变式）：混合输入（非法形态 / 空 `path` / 同元素重复 / 前缀嵌套 / 真冲突）
++/// 下出线的每一条 MUST 满足 `fqns.len() >= 2` 且无重复、`path` 与 `checked_root` 逐字
++/// 相等且非空——任一条带空串 / 尾 `/` / 未归一形态即红。
++#[test]
++#[allow(non_snake_case)]
++fn duplicate_root混合输入的反向不变式() {
++    let empty: &[&str] = &[];
++    let found = conflicts(&[
++        ("App.Illegal", &["/abs"][..]),
++        ("App.IllegalTwin", &["/abs"][..]),
++        ("App.Empty", empty),
++        ("App.Dup", &["crates/dup/", "crates/dup"][..]),
++        ("App.Parent", &["crates/parent/"][..]),
++        ("App.Child", &["crates/parent/child/"][..]),
++        ("App.RealA", &["./crates/real/"][..]),
++        ("App.RealB", &["crates\\real"][..]),
++    ]);
++    assert_eq!(found.len(), 1, "混合输入只出真冲突：{found:?}");
++
++    for conflict in &found {
++        assert!(conflict.fqns.len() >= 2, "每条冲突至少两方：{conflict:?}");
++        let mut sorted = conflict.fqns.clone();
++        sorted.sort();
++        let mut deduped = sorted.clone();
++        deduped.dedup();
++        assert_eq!(deduped, sorted, "`fqns` 无重复");
++        assert_eq!(conflict.fqns, deduped, "`fqns` 已字典序");
++        assert!(!conflict.path.is_empty(), "`path` 非空");
++        assert!(
++            !conflict.path.ends_with('/') && !conflict.path.contains('\\'),
++            "`path` 是归一后形态：{:?}",
++            conflict.path
++        );
++        assert_eq!(
++            checked_root(&conflict.path),
++            Some(conflict.path.clone()),
++            "`path` 与 `checked_root` 的归一结果逐字相等（幂等且合法）"
++        );
++    }
++}
++
++/// 边界（归一调用链单点，反向锚）：`normalize_root` 定义与反斜杠 / 尾斜杠处理各恰一处；
++/// `duplicate_root` 体内零第二份 trim / 零前缀比较；归属面 `scan/owner.rs` 零消费本判据
++/// （它是另一条归一链，本变更零改动）。
++#[test]
++#[allow(non_snake_case)]
++fn duplicate_root归一单点与零第二份trim() {
++    let source = include_str!("paths.rs");
++    assert_eq!(
++        source.matches("fn normalize_root(").count(),
++        1,
++        "`normalize_root` 恰一处定义"
++    );
++    assert_eq!(
++        source.matches("replace('\\\\', \"/\")").count(),
++        1,
++        "反斜杠归一只在 `normalize_root` 内一处"
++    );
++    assert_eq!(
++        source.matches("trim_end_matches('/')").count(),
++        1,
++        "尾斜杠处理只一处"
++    );
++
++    let body = function_body(source, "pub(crate) fn duplicate_root");
++    for forbidden in [
++        "replace(",
++        "trim_end_matches",
++        "strip_prefix",
++        "starts_with",
++    ] {
++        assert!(
++            !body.contains(forbidden),
++            "判据体内零第二份归一 / 零前缀比较（{forbidden} 零命中）"
++        );
++    }
++    assert!(
++        body.contains("checked_root("),
++        "归一与形态闸只经 `checked_root`"
++    );
++
++    let owner = include_str!("../scan/owner.rs");
++    for forbidden in ["duplicate_root", "normalize_root", "RootConflict"] {
++        assert!(
++            !owner.contains(forbidden),
++            "归属面零消费根唯一判据（{forbidden} 零命中，`scan/owner.rs` 零改动）"
++        );
++    }
++}
++
++/// 边界（可见性）：`duplicate_root` / `RootConflict` 恰为 `pub(crate)`——`lib.rs` 再导出面、
++/// `lib.i.rs` 生成面与两份契约面 `.schema.json` 全零命中（crate 外零命中）。
++#[test]
++#[allow(non_snake_case)]
++fn duplicate_root可见性crate外零命中() {
++    let source = include_str!("paths.rs");
++    assert_eq!(
++        source.matches("pub(crate) fn duplicate_root").count(),
++        1,
++        "`duplicate_root` 为 `pub(crate)`（恰一处定义）"
++    );
++    assert_eq!(
++        source.matches("pub(crate) struct RootConflict").count(),
++        1,
++        "`RootConflict` 为 `pub(crate)`（恰一处定义）"
++    );
++    assert_eq!(
++        source.matches("pub fn duplicate_root").count(),
++        0,
++        "`duplicate_root` MUST NOT 为 `pub`"
++    );
++
++    for (label, text) in [
++        ("lib.rs", include_str!("../lib.rs")),
++        ("lib.i.rs", include_str!("../lib.i.rs")),
++    ] {
++        for forbidden in ["duplicate_root", "RootConflict"] {
++            assert!(
++                !text.contains(forbidden),
++                "{label} 零 {forbidden}（不进再导出面 / 生成面）"
++            );
++        }
++    }
++
++    let repo = repo_root();
++    for fqn in ["Backend.Core.Archi", "Backend.Infra.ArchiRuntime"] {
++        let path = schema_path(&repo, fqn).expect("测试 FQN 恒为合法形态");
++        let text = fs::read_to_string(&path)
++            .unwrap_or_else(|error| panic!("读接口定义失败：{}（{error}）", path.display()));
++        for forbidden in ["duplicate_root", "RootConflict"] {
++            assert!(
++                !text.contains(forbidden),
++                "{}：契约面零 {forbidden}（不进模型接口）",
++                path.display()
++            );
++        }
++    }
++}
++
++/// 正向（两消费面同源）：写法 A 由元素表 DTO（`ArchiElement.fqn` / `.path`）投影、写法 B
++/// 由写模型（`Element.fqn` / `.path`，真实 `TomlParser` 解析）投影 ⇒ 同一模型下两次调用
++/// 结果逐值相等。
++#[test]
++#[allow(non_snake_case)]
++fn duplicate_root两消费面同源() {
++    let dto_elements = [
++        element("App.Core.Alpha", &["./crates/shared/"]),
++        element("App.Core.Beta", &["crates\\shared"]),
++        element("App.Core.Gamma", &["crates/solo/"]),
++    ];
++    let from_dto = duplicate_root(
++        dto_elements
++            .iter()
++            .map(|element| (element.fqn.as_str(), element.path.as_slice())),
++    );
++
++    let source = concat!(
++        "[element.\"App.Core.Alpha\"]\nkind = \"module\"\npath = [\"./crates/shared/\"]\n\n",
++        "[element.\"App.Core.Beta\"]\nkind = \"module\"\npath = [\"crates\\\\shared\"]\n\n",
++        "[element.\"App.Core.Gamma\"]\nkind = \"module\"\npath = [\"crates/solo/\"]\n",
++    );
++    let outcome = TomlParser::parse(source);
++    assert!(
++        outcome.diagnostics.is_empty(),
++        "合成模型应零结构诊断：{:?}",
++        outcome.diagnostics
++    );
++    let from_model = duplicate_root(
++        outcome
++            .model
++            .elements
++            .iter()
++            .map(|element| (element.fqn.as_str(), element.path.as_slice())),
++    );
++
++    assert_eq!(from_dto, from_model, "两投影同源（同一判据、零第二套模型）");
++    assert_eq!(from_dto.len(), 1, "同一模型下恰一处冲突：{from_dto:?}");
++    assert_eq!(from_dto[0].path, "crates/shared", "归一根");
++}
++
++/// 正向（契约面回归锚）：合法点分段形态逐值 `true`（本变更零改动）。
++#[test]
++#[allow(non_snake_case)]
++fn is_fqn合法形态逐值放行() {
++    for valid in ["App", "App.Auth", "Backend.Core.Archi"] {
++        assert!(is_fqn(valid), "合法 FQN：{valid}");
++    }
++}
++
++/// 异常（契约面回归锚）：四条判据逐条打假且零 panic——非空 / 路径分隔符 / 盘符前缀 /
++/// 空段；判据之外的字形不参与判定（空格、emoji 仍 `true`）；>1000 字符的合法形态仍 `true`。
++#[test]
++#[allow(non_snake_case)]
++fn is_fqn四条判据逐条打假() {
++    for (reason, invalid) in [
++        ("非空", ""),
++        ("路径分隔符", "App/Auth"),
++        ("反斜杠分隔符", "App\\Auth"),
++        ("盘符前缀", "C:App"),
++        ("空段", "App..Auth"),
++        ("尾点空段", "App."),
++    ] {
++        assert!(!is_fqn(invalid), "{reason} ⇒ 拒：{invalid:?}");
++    }
++    for shaped in ["App.A uth", "App.A😀"] {
++        assert!(
++            is_fqn(shaped),
++            "判据之外的字形不参与判定（只判分隔符 / 盘符 / 空段）：{shaped:?}"
++        );
++    }
++    let long = format!("App.{}", "a".repeat(1200));
++    assert!(is_fqn(&long), "超长但形态合法的 FQN 仍放行");
++}
++
++/// 异常（判据串门即红）：`is_identifier` 是契约文本的名字判据、`is_repo_relative` 是路径
++/// 形态判据——`paths.rs` 零 `is_identifier(` 调用、`contract.rs` 零 `is_repo_relative`
++/// 调用，`duplicate_root` 的形态闸只经 `is_repo_relative`（收在 `checked_root` 一处）。
++#[test]
++#[allow(non_snake_case)]
++fn is_identifier与路径判据各守一侧() {
++    let paths = include_str!("paths.rs");
++    assert_eq!(
++        paths.matches("is_identifier(").count(),
++        0,
++        "`paths.rs` 零 `is_identifier(` 调用（doc 述及不算调用）"
++    );
++    let contract = include_str!("contract.rs");
++    assert_eq!(
++        contract.matches("fn is_identifier(").count(),
++        1,
++        "`is_identifier` 在 `api/contract.rs` 恰一处定义"
++    );
++    assert_eq!(
++        contract.matches("is_repo_relative").count(),
++        0,
++        "`contract.rs` 全文零 `is_repo_relative`（两个判据各守一侧）"
++    );
++
++    let checked = function_body(paths, "pub(crate) fn checked_root");
++    assert!(
++        checked.contains("is_repo_relative("),
++        "路径形态闸只经 `is_repo_relative`"
++    );
++    let brief = function_body(paths, "pub(crate) fn duplicate_root");
++    assert!(
++        !brief.contains("is_repo_relative(") && !brief.contains("is_identifier("),
++        "判据体内零形态判据直调（形态闸收在 `checked_root` 一处）"
++    );
++}
+diff --git a/crates/core/archi/src/api/render.rs b/crates/core/archi/src/api/render.rs
+index 572e35f58cc6..6c0d2890b562 100644
+--- a/crates/core/archi/src/api/render.rs
++++ b/crates/core/archi/src/api/render.rs
+@@ -4,16 +4,52 @@
+ //! **纯读盘、零写盘、零 spawn**：两条 IPC（检查 / 生成）与 agent 工具
+ //! （`archi_generate`）共用本函数，MUST NOT 出现第二份 `collect`。
+ //!
+-//! fail-closed 来自 [`super::elements_of`]：模型含任一结构诊断即 `ApiError::Element`
+-//! ⇒ 坏模型不会被固化成入库生成物（与 [`super::bootstrap`] 同口径）。
++//! fail-closed 有两个来源，都在 [`super::elements_of`] 之后、`load_contracts` 之前成形：
++//! ① 模型含任一结构诊断 ⇒ `ApiError::Element`；② 两个元素声明同一条归一 `path`
++//! （[`paths::duplicate_root`]）⇒ 同样 `ApiError::Element`——坏模型不会被固化成入库生成物
++//! （与 [`super::bootstrap`] 同口径）。② 的后果比 ① 更隐蔽：同根 + 同约定入口 ⇒ 入口候选
++//! 集相同 ⇒ 双方互相判 `EntryState::Invalid(Duplicated)` ⇒ `render_all` 对双方都跳过 ⇒
++//! **双双零生成物**（契约面看着在、编译期看不到任何导出），故必须在渲染批入口拦下。
++//!
++//! 三处**故意不进闸**：`bootstrap`（起草契约不需要生成物，起草不许被模型错误阻断）、
++//! `api_ref` / `api_ref_of`（投影面不 `Err`）、`render_all`（纯函数：输入快照、输出应生成
++//! 集）。闸因此 MUST NOT 下沉进 `elements_of`，也 MUST NOT 晚于 `load_contracts`
++//! （读一遍 schema 才发现模型坏是白读）。
+ 
+ use std::path::Path;
+ 
++use super::paths::{self, RootConflict};
+ use super::{elements_of, load_contracts, render_all, ApiError, GeneratedFile};
+ 
+ /// 观察根下的应生成集（各元素 `.i.rs` / `.i.ts` → `INDEX.toml` 末位）。
+ pub fn workspace_render(root: &Path) -> Result<Vec<GeneratedFile>, ApiError> {
+     let elements = elements_of(root)?;
++    let conflicts = paths::duplicate_root(
++        elements
++            .iter()
++            .map(|element| (element.fqn.as_str(), element.path.as_slice())),
++    );
++    if !conflicts.is_empty() {
++        return Err(ApiError::Element(root_conflict_message(&conflicts)));
++    }
+     let snapshot = load_contracts(root, &elements)?;
+     render_all(root, &snapshot)
+ }
++
++/// 根冲突的失败文案（三行可读、**不截断**——重复根罕见，且判据已保证「同元素多 `path`」
++/// 不误报，故无需有界化）。
++fn root_conflict_message(conflicts: &[RootConflict]) -> String {
++    let mut text = format!("元素根重复（共 {} 处）：", conflicts.len());
++    for conflict in conflicts {
++        text.push_str(&format!(
++            "\n- `{}` 由 {} 同时声明",
++            conflict.path,
++            conflict.fqns.join(" / ")
++        ));
++    }
++    text.push_str(
++        "\n两个元素不得声明同一条 `path`——重复的根会让双方都拿不到生成物；\
++         改模型，不要改实现",
++    );
++    text
++}
+diff --git a/crates/core/archi/src/api/render_test.rs b/crates/core/archi/src/api/render_test.rs
+index 6e572404d293..dccc60847e57 100644
+--- a/crates/core/archi/src/api/render_test.rs
++++ b/crates/core/archi/src/api/render_test.rs
+@@ -486,3 +486,364 @@ fn workspace_render纯读盘零spawn() {
+         "渲染恰一处（零第二份 collect）"
+     );
+ }
++// ---------------------------------------------------------------------------
++// 元素根重复前置闸（AC-2：装配序 `elements_of` → 根唯一闸 → `load_contracts`）
++// ---------------------------------------------------------------------------
++
++/// 同根模型夹具：两元素声明归一后同一条 `path`（各自可带不同 `entry`，返回两侧 FQN）。
++fn write_duplicate_root_model(temp: &TempDir, entries: Option<(&str, &str)>) -> (String, String) {
++    let left = "App.Core.Alpha";
++    let right = "App.Core.Zeta";
++    let (left_entry, right_entry) = match entries {
++        Some((left_entry, right_entry)) => (
++            format!("\nentry = \"{left_entry}\""),
++            format!("\nentry = \"{right_entry}\""),
++        ),
++        None => (String::new(), String::new()),
++    };
++    temp.write_model(&format!(
++        "[element.\"{left}\"]\nkind = \"module\"\ngate = \"warn\"\n\
++         path = [\"./crates/shared/\"]{left_entry}\n\n\
++         [element.\"{right}\"]\nkind = \"module\"\ngate = \"warn\"\n\
++         path = [\"crates\\\\shared\"]{right_entry}\n"
++    ));
++    (left.to_owned(), right.to_owned())
++}
++
++/// 取 `signature` 起的函数体原文（到首个行首 `}` 为止）——`api/mod.rs` 切片用。
++fn body_of<'a>(source: &'a str, signature: &str) -> &'a str {
++    let start = source
++        .find(signature)
++        .unwrap_or_else(|| panic!("缺少函数签名 `{signature}`"));
++    let rest = &source[start..];
++    let end = rest.find("\n}\n").map_or(rest.len(), |index| index + 1);
++    &rest[..end]
++}
++
++/// 正向（AC-2 文案）：两元素同根 ⇒ `Err(ApiError::Element)`，文案三行齐备——首行含
++/// 「元素根重复（共 1 处）」、逐处行含两侧 FQN 与**归一根**、末行含处置句「改模型，不要
++/// 改实现」。
++#[test]
++#[allow(non_snake_case)]
++fn workspace_render重复根即err且文案三行() {
++    let temp = TempDir::new("render-duplicate-root");
++    let (left, right) = write_duplicate_root_model(&temp, None);
++
++    let error = workspace_render(temp.root()).expect_err("重复根 ⇒ 整体 Err");
++    assert!(
++        matches!(error, ApiError::Element(_)),
++        "错误面为 Element（不新增第四变体）：{error:?}"
++    );
++    let message = error.message();
++    let lines: Vec<&str> = message.lines().collect();
++    assert_eq!(lines.len(), 3, "三行：首行 / 逐处 / 处置句：{message}");
++    assert!(
++        lines[0].contains("元素根重复（共 1 处）"),
++        "首行点名冲突条数：{}",
++        lines[0]
++    );
++    assert!(
++        lines[1].contains(&left) && lines[1].contains(&right),
++        "逐处行点名两侧 FQN：{}",
++        lines[1]
++    );
++    assert!(
++        lines[1].contains("crates/shared"),
++        "逐处行给归一根（非原文）：{}",
++        lines[1]
++    );
++    assert!(
++        lines[2].contains("改模型，不要改实现"),
++        "末行含处置句：{}",
++        lines[2]
++    );
++}
++
++/// 正向（条数 / 序）：两处冲突 ⇒ 首行「共 2 处」、逐处各一行，FQN 取字典序（不随模型
++/// 文件书写序）。
++#[test]
++#[allow(non_snake_case)]
++fn workspace_render两处冲突逐处一行() {
++    let temp = TempDir::new("render-duplicate-root-two");
++    temp.write_model(
++        "[element.\"App.Core.Zulu\"]\nkind = \"module\"\npath = [\"crates/b/\"]\n\n\
++         [element.\"App.Core.Alpha\"]\nkind = \"module\"\npath = [\"crates/a/\"]\n\n\
++         [element.\"App.Core.Yankee\"]\nkind = \"module\"\npath = [\"crates/b\"]\n\n\
++         [element.\"App.Core.Bravo\"]\nkind = \"module\"\npath = [\"./crates/a\"]\n",
++    );
++
++    let error = workspace_render(temp.root()).expect_err("两处重复根 ⇒ Err");
++    assert!(matches!(error, ApiError::Element(_)), "错误面为 Element");
++    let message = error.message();
++    let lines: Vec<&str> = message.lines().collect();
++    assert_eq!(lines.len(), 4, "首行 + 两处 + 处置句：{message}");
++    assert!(
++        lines[0].contains("元素根重复（共 2 处）"),
++        "首行条数：{}",
++        lines[0]
++    );
++    assert!(
++        lines[1].contains("`crates/a`")
++            && lines[1].contains("App.Core.Alpha")
++            && lines[1].contains("App.Core.Bravo"),
++        "第一处按归一根字典序，FQN 字典序：{}",
++        lines[1]
++    );
++    assert!(
++        lines[2].contains("`crates/b`")
++            && lines[2].contains("App.Core.Yankee")
++            && lines[2].contains("App.Core.Zulu"),
++        "第二处同理（书写序不参与）：{}",
++        lines[2]
++    );
++}
++
++/// 边界（前沿口径不误报）：单元素多 `path`（`Desktop.Shell` 五条形根）⇒ `Ok`，零 `Err`。
++#[test]
++#[allow(non_snake_case)]
++fn workspace_render单元素多path不误报() {
++    let temp = TempDir::new("render-single-multi-path");
++    temp.write_model(
++        "[element.\"Desktop.Shell\"]\nkind = \"module\"\ngate = \"warn\"\n\
++         path = [\"apps/shell/\", \"apps/shell/src/\", \"apps/shell/web/\", \
++         \"apps/shell/web/src/\", \"apps/shell/assets/\"]\n",
++    );
++    let files = workspace_render(temp.root()).expect("单元素多 path 不误报");
++    assert_eq!(files.len(), 1, "零契约 ⇒ 只剩索引一份");
++}
++
++/// 边界：前缀嵌套父子（`a/` + `a/b/`）与同元素重复声明同一条 `path` ⇒ 均 `Ok`。
++#[test]
++#[allow(non_snake_case)]
++fn workspace_render前缀嵌套与重复声明仍ok() {
++    let nested = TempDir::new("render-nested-prefix");
++    nested.write_model(
++        "[element.\"App.Core.Parent\"]\nkind = \"module\"\ngate = \"warn\"\n\
++         path = [\"crates/parent/\"]\n\n\
++         [element.\"App.Core.Child\"]\nkind = \"module\"\ngate = \"warn\"\n\
++         path = [\"crates/parent/child/\"]\n",
++    );
++    assert!(
++        workspace_render(nested.root()).is_ok(),
++        "父子嵌套是合法形态（最长前缀裁决归属）"
++    );
++
++    let repeated = TempDir::new("render-repeated-path");
++    repeated.write_model(
++        "[element.\"App.Core.Archi\"]\nkind = \"module\"\ngate = \"warn\"\n\
++         path = [\"crates/core/archi/\", \"./crates/core/archi\"]\n",
++    );
++    assert!(
++        workspace_render(repeated.root()).is_ok(),
++        "同元素重复声明同一条 `path` 不是冲突"
++    );
++}
++
++/// 边界（三写法）：`./x/` / `x\` / `x` 落两个元素 ⇒ `Err`，且文案给**归一根**而非原文。
++#[test]
++#[allow(non_snake_case)]
++fn workspace_render三写法给归一根() {
++    let temp = TempDir::new("render-three-writings");
++    temp.write_model(
++        "[element.\"App.Core.Alpha\"]\nkind = \"module\"\npath = [\"./apps/web/\"]\n\n\
++         [element.\"App.Core.Beta\"]\nkind = \"module\"\npath = [\"apps\\\\web\"]\n\n\
++         [element.\"App.Core.Gamma\"]\nkind = \"module\"\npath = [\"apps/web/\"]\n",
++    );
++    let error = workspace_render(temp.root()).expect_err("三写法归一后同根 ⇒ Err");
++    let message = error.message();
++    assert!(message.contains("（共 1 处）"), "三种写法归一处：{message}");
++    assert!(message.contains("`apps/web`"), "文案给归一根：{message}");
++    assert!(
++        !message.contains("./apps/web") && !message.contains("apps\\web"),
++        "文案不回显未归一原文：{message}"
++    );
++}
++
++/// 异常（AC-2 硬锚）：`Err` 前后对 `root` 递归快照（字节 + `mtime`）逐值相等；`Ok` 侧同样
++/// 零写盘（纯读盘，两种情况同一根断言）。
++#[test]
++#[allow(non_snake_case)]
++fn workspace_render重复根零写盘() {
++    let temp = TempDir::new("render-duplicate-root-no-write");
++    let (left, right) = write_duplicate_root_model(&temp, None);
++    temp.write_contract(&left, &typed_contract(&left));
++    temp.write_contract(&right, &typed_contract(&right));
++
++    let before = temp.snapshot();
++    let error = workspace_render(temp.root()).expect_err("重复根 ⇒ Err");
++    assert!(matches!(error, ApiError::Element(_)), "错误面为 Element");
++    assert_eq!(before, temp.snapshot(), "`Err` 前后字节与 mtime 逐项相等");
++
++    // `Ok` 侧同一断言：闸放行也不写盘
++    let clean = TempDir::new("render-clean-no-write");
++    clean.write_model(
++        "[element.\"App.Core.Solo\"]\nkind = \"module\"\ngate = \"warn\"\n\
++         path = [\"crates/solo/\"]\n",
++    );
++    clean.write_contract("App.Core.Solo", &typed_contract("App.Core.Solo"));
++    let clean_before = clean.snapshot();
++    workspace_render(clean.root()).expect("无冲突模型应 `Ok`");
++    assert_eq!(
++        clean_before,
++        clean.snapshot(),
++        "`Ok` 侧同样零写盘（应生成集只进返回值）"
++    );
++}
++
++/// 异常（闸先于 `load_contracts`）：把某元素的 `.schema.json` 写成非法 JSON（装载必 `Err`）
++/// ⇒ 返回的仍是 `ApiError::Element` 的根重复文案（等价桩证明 schema 零读盘）。
++#[test]
++#[allow(non_snake_case)]
++fn workspace_render闸先于契约装载() {
++    let temp = TempDir::new("render-gate-before-contracts");
++    let (left, right) = write_duplicate_root_model(&temp, None);
++    for fqn in [&left, &right] {
++        let schema = paths::schema_path(temp.root(), fqn).expect("合法 FQN");
++        temp.write_absolute(&schema, "{ 这不是 JSON");
++        let doc = paths::contract_path(temp.root(), fqn).expect("合法 FQN");
++        temp.write_absolute(&doc, &crate::api::mod_test::doc_of(fqn));
++    }
++
++    let error = workspace_render(temp.root()).expect_err("重复根先拦");
++    assert!(
++        matches!(error, ApiError::Element(_)),
++        "错误面仍为 Element（不是 schema 类错误）：{error:?}"
++    );
++    assert!(
++        error.message().contains("元素根重复"),
++        "文案是根重复（`load_contracts` 未被读到）：{}",
++        error.message()
++    );
++    assert!(
++        !error.message().contains("接口定义"),
++        "零 schema 读盘（非法 JSON 未被装载）：{}",
++        error.message()
++    );
++}
++
++/// 边界（结构诊断优先）：坏模型（缺祖先声明）叠加重复根 ⇒ 仍报既有结构诊断 `Err`，
++/// 根唯一闸不掩盖它。
++#[test]
++#[allow(non_snake_case)]
++fn workspace_render结构诊断优先于根唯一闸() {
++    let temp = TempDir::new("render-structure-first");
++    // 绕过 `declare_ancestors`：两元素同根且祖先声明缺席（orphanHierarchy）
++    temp.write(
++        ".dev-team/architecture/graph/model/01-test.toml",
++        "[element.\"App.Auth.Token\"]\nkind = \"module\"\npath = [\"crates/shared/\"]\n\n\
++         [element.\"App.Auth.Other\"]\nkind = \"module\"\npath = [\"crates/shared\"]\n",
++    );
++
++    let error = workspace_render(temp.root()).expect_err("结构错 ⇒ Err");
++    assert!(matches!(error, ApiError::Element(_)), "错误面为 Element");
++    assert!(
++        error.message().contains("模型结构错"),
++        "结构诊断仍是首因：{}",
++        error.message()
++    );
++    assert!(
++        !error.message().contains("元素根重复"),
++        "根唯一闸不掩盖结构诊断：{}",
++        error.message()
++    );
++}
++
++/// 正向（闸不进 `elements_of`）：同重复根模型下 `api::bootstrap` 仍返回双草稿——两侧各自
++/// 显式声明不同 `entry`，故入口唯一判据不介入。
++#[test]
++#[allow(non_snake_case)]
++fn workspace_render重复根下bootstrap仍双草稿() {
++    let temp = TempDir::new("render-bootstrap-unaffected");
++    let (left, right) = write_duplicate_root_model(
++        &temp,
++        Some(("crates/shared/alpha.rs", "crates/shared/beta.rs")),
++    );
++    temp.write("crates/shared/alpha.rs", "pub fn alpha() {}\n");
++    temp.write("crates/shared/beta.rs", "pub fn beta() {}\n");
++
++    assert!(
++        workspace_render(temp.root()).is_err(),
++        "渲染面仍被闸拦下（同一模型）"
++    );
++    for fqn in [&left, &right] {
++        let drafts = crate::api::bootstrap(temp.root(), fqn)
++            .unwrap_or_else(|error| panic!("{fqn}：起草不受闸影响，实际：{error:?}"));
++        assert!(!drafts.schema.is_empty(), "{fqn}：接口草稿非空");
++        assert!(!drafts.doc.is_empty(), "{fqn}：文档草稿非空");
++    }
++}
++
++/// 边界（空容器）：空模型与零契约冷启动 ⇒ `Ok`，应生成集与既有基线逐值相同（只有索引
++/// 一份、内容非空）。
++#[test]
++#[allow(non_snake_case)]
++fn workspace_render首启应生成集与基线相同() {
++    let absent = TempDir::new("render-gate-empty-absent");
++    let zero_contract = TempDir::new("render-gate-zero-contract");
++    zero_contract.write_model(
++        "[element.\"App.Core.Archi\"]\nkind = \"module\"\ngate = \"warn\"\n\
++         path = [\"crates/core/archi/\"]\n",
++    );
++
++    for (tag, temp) in [("模型目录缺席", &absent), ("零契约", &zero_contract)] {
++        let files = workspace_render(temp.root()).expect("零冲突零 Err");
++        assert_eq!(files.len(), 1, "{tag}：恰一份生成物");
++        assert_eq!(
++            files[0].path,
++            paths::index_path(temp.root()),
++            "{tag}：唯一生成物是 INDEX.toml"
++        );
++        assert!(!files[0].content.is_empty(), "{tag}：索引内容非空");
++    }
++}
++
++/// 边界（文档头与装配序，源码锚）：头注释点名两处 fail-closed 与三处不进闸；装配序为
++/// `elements_of` → `duplicate_root` → `load_contracts`；闸不下沉进 `elements_of`、不上浮
++/// 进 `bootstrap` / `api_ref` / `api_ref_of` / `render_all`。
++#[test]
++#[allow(non_snake_case)]
++fn workspace_render模块文档头与装配序单点() {
++    let render = include_str!("render.rs");
++    assert!(
++        render.contains("fail-closed 有两个来源"),
++        "文档头点名两处 fail-closed 来源"
++    );
++    assert!(
++        render.contains("三处**故意不进闸**"),
++        "文档头点名三处故意不进闸"
++    );
++    for mentioned in ["`bootstrap`", "`api_ref`", "`render_all`"] {
++        assert!(
++            render.contains(mentioned),
++            "文档头点名不进闸的消费面：{mentioned}"
++        );
++    }
++
++    let body = body_of(render, "pub fn workspace_render");
++    let take = body.find("elements_of(root)").expect("元素表取数在体内");
++    let gate = body
++        .find("duplicate_root(")
++        .expect("根唯一闸在体内（装配序固定）");
++    let contracts = body
++        .find("load_contracts(root, &elements)")
++        .expect("契约装载在体内");
++    assert!(take < gate, "闸在 `elements_of` 之后");
++    assert!(
++        gate < contracts,
++        "闸在 `load_contracts` 之前（不白读 schema）"
++    );
++
++    let module = include_str!("mod.rs");
++    for (label, signature) in [
++        ("elements_of", "fn elements_of("),
++        ("bootstrap", "pub fn bootstrap("),
++        ("api_ref", "pub fn api_ref("),
++        ("api_ref_of", "pub fn api_ref_of("),
++    ] {
++        let body = body_of(module, signature);
++        assert!(
++            !body.contains("duplicate_root"),
++            "{label} 体内零根唯一闸（闸不下沉 / 不上浮）"
++        );
++    }
++}
+diff --git a/crates/core/archi/src/drift/mod.rs b/crates/core/archi/src/drift/mod.rs
+index ab648e3c870f..d2d365e57f40 100644
+--- a/crates/core/archi/src/drift/mod.rs
++++ b/crates/core/archi/src/drift/mod.rs
+@@ -10,8 +10,9 @@
+ //! 判据面的 `report::severity` 共用同一张档位规则）：
+ //!
+ //! - P1（结构 / 自相矛盾）恒 `error`——结构诊断走 `model.structuralErrors`，不占 `errors[]`；
+-//! - P2（有实现无声明）恒 `warn`：② `undeclaredDependency`、②ᵃ `undeclaredApi`、
+-//!   `ambiguousOwner`；
++//!   漂移侧只有 `ambiguousOwner` 属此列（两个元素对同一条根各自声称真值，与代码无关），
++//!   故它进 `errors[]` 且与元素事实无关；
++//! - P2（有实现无声明）恒 `warn`：② `undeclaredDependency`、②ᵃ `undeclaredApi`；
+ //! - P3（声明有、实现无）两档：① `unfulfilledDeclaration` / ①ᵃ `unusedDeclaration` ——
+ //!   元素**有代码** ⇒ `errors[]`；无代码 ⇒ `warnings[]`「未激活」；
+ //! - P4（声明有、资产无）恒 `warn`：④ `pathNotFound`；`noPath` 恒 `warn`（声明不完整）。
+@@ -174,7 +175,18 @@ pub fn check(input: CheckInput<'_>) -> Result<Report, CheckError> {
+     // ⑥ ② 对账：声明 vs 依赖事实（按 `(from, to)` 分桶 → 按元素对聚合，不按行铺开）。
+     //    P2「有实现无声明」恒 `warn`——不读元素档位、零短路
+     let mut errors: Vec<ArchiDriftEntry> = Vec::new();
+-    let mut warnings: Vec<ArchiDriftEntry> = outcome.findings.clone();
++    let mut warnings: Vec<ArchiDriftEntry> = Vec::new();
++    // 扫描侧 findings 的落桶交给档位表单点：**通用式**，MUST NOT 写 `match entry.kind` 的
++    // 临时分支（那会成为档位表的第二份副本）。元素事实位传 `false` 是显式表达「本类判据
++    // 与元素事实无关」（`ambiguousOwner` 属类别定档的 P1），不是假定元素无代码
++    for entry in outcome.findings {
++        push_by_tier(
++            &mut errors,
++            &mut warnings,
++            report::drift_severity(entry.kind, false),
++            entry,
++        );
++    }
+     let mut suppressed: Vec<ArchiDriftSuppressedEntry> = Vec::new();
+     let declared: BTreeSet<(String, String)> = graph
+         .relations
+diff --git a/crates/core/archi/src/drift/mod_test.rs b/crates/core/archi/src/drift/mod_test.rs
+index ba396a31f6f2..63557744b7ee 100644
+--- a/crates/core/archi/src/drift/mod_test.rs
++++ b/crates/core/archi/src/drift/mod_test.rs
+@@ -1359,33 +1359,6 @@ fn noPath警告() {
+     );
+ }
+ 
+-/// 异常（AC-2 交汇）：同长多命中文件 → `warnings[]` 一条 `ambiguousOwner` +
+-/// `unmatched_files` 含该文件 + `errors[]` 空。
+-#[test]
+-#[allow(non_snake_case)]
+-fn ambiguousOwner警告() {
+-    let temp = TempDir::new("ambiguous-owner");
+-    temp.write_model(
+-        "[element.\"Zeta\"]\nkind = \"module\"\ngate = \"strict\"\npath = [\"src/aa/\"]\n\n[element.\"Alpha\"]\nkind = \"module\"\ngate = \"strict\"\npath = [\"src/aa/\"]\n",
+-    );
+-    temp.write("src/aa/x.ts", "import { token } from '../auth/token';\n");
+-    let report = run_full(temp.root()).expect("判定应成功");
+-    assert!(report.errors.is_empty(), "归属不确定不冒充 errors");
+-    assert_eq!(report.warnings.len(), 1, "一条 ambiguousOwner 提示");
+-    assert_eq!(
+-        report.warnings[0].kind,
+-        ArchiDriftKind::AmbiguousOwner,
+-        "kind 为 ambiguousOwner"
+-    );
+-    assert!(
+-        report
+-            .scan
+-            .unmatched_files
+-            .contains(&"src/aa/x.ts".to_owned()),
+-        "该文件计 unmatched"
+-    );
+-}
+-
+ // ---------------------------------------------------------------------------
+ // 边界：摘要 / 时间戳 / 字段面
+ // ---------------------------------------------------------------------------
+@@ -4555,3 +4528,221 @@ fn 注入reader与空清单() {
+         "空清单 = 空累加摘要（与任一非空内容可辨）"
+     );
+ }
++
++// ---------------------------------------------------------------------------
++// 元素根重复的升档面（AC-4：`ambiguousOwner` 进 `errors[]`）
++// ---------------------------------------------------------------------------
++
++/// 落一个「同长多命中」夹具：`Zeta` / `Alpha` 声明同一条 `path`，`files` 逐个落在该目录下。
++fn write_ambiguous_corpus(temp: &TempDir, files: &[&str]) {
++    temp.write_model(
++        "[element.\"Zeta\"]\nkind = \"module\"\ngate = \"strict\"\npath = [\"src/aa/\"]\n\n\
++         [element.\"Alpha\"]\nkind = \"module\"\ngate = \"strict\"\npath = [\"src/aa/\"]\n",
++    );
++    for file in files {
++        temp.write(file, "export const token = 1;\n");
++    }
++}
++
++/// 正向（AC-4）：同候选集 ⇒ 升档后 `errors[]` 恰一条 `ambiguousOwner`（`warnings[]` 不含该
++/// 条），`status == errors`、`passed() == false`。
++#[test]
++#[allow(non_snake_case)]
++fn ambiguousOwner落errors桶() {
++    let temp = TempDir::new("ambiguous-owner-errors");
++    write_ambiguous_corpus(&temp, &["src/aa/x.ts"]);
++    let report = run_full(temp.root()).expect("判定应成功");
++
++    assert_eq!(report.errors.len(), 1, "升档后恰一条违例：{report:?}");
++    assert_eq!(
++        report.errors[0].kind,
++        ArchiDriftKind::AmbiguousOwner,
++        "kind 为 ambiguousOwner"
++    );
++    assert!(
++        !report
++            .warnings
++            .iter()
++            .any(|entry| entry.kind == ArchiDriftKind::AmbiguousOwner),
++        "`warnings[]` 不含该条：{:?}",
++        report.warnings
++    );
++    assert!(
++        report
++            .scan
++            .unmatched_files
++            .contains(&"src/aa/x.ts".to_owned()),
++        "该文件计 unmatched（事实投影不聚合）"
++    );
++    assert_eq!(
++        report.status,
++        ArchiCheckStatus::Errors,
++        "status 抬到 errors"
++    );
++    assert!(!report.passed(), "status = errors ⇒ passed = false");
++}
++
++/// 正向（聚合接管）：同候选集 3 个文件 ⇒ `errors[]` 里仍是 **1 条**（逐文件不再各一条），
++/// `occurrences` 承载全部 3 个文件。
++#[test]
++#[allow(non_snake_case)]
++fn ambiguousOwner同候选集三文件聚合一条() {
++    let temp = TempDir::new("ambiguous-owner-aggregate");
++    write_ambiguous_corpus(&temp, &["src/aa/x.ts", "src/aa/y.ts", "src/aa/z.ts"]);
++    let report = run_full(temp.root()).expect("判定应成功");
++
++    let ambiguous: Vec<_> = report
++        .errors
++        .iter()
++        .filter(|entry| entry.kind == ArchiDriftKind::AmbiguousOwner)
++        .collect();
++    assert_eq!(ambiguous.len(), 1, "按候选集聚合成一条：{ambiguous:?}");
++    assert_eq!(
++        ambiguous[0].occurrences.len(),
++        3,
++        "`occurrences` 不截断：{:?}",
++        ambiguous[0].occurrences
++    );
++    assert_eq!(report.scan.unmatched_files.len(), 3, "事实面仍逐文件留痕");
++}
++
++/// 边界（零存量红）：模型无重复根、只有 `warn` 档的资产缺口（`docMissing` /
++/// `schemaMissing`）⇒ `errors[]` 空，`ambiguousOwner` 零条。
++#[test]
++#[allow(non_snake_case)]
++fn 零重复根零存量红() {
++    let temp = TempDir::new("no-ambiguous-baseline");
++    temp.write_model(
++        "[element.\"Solo\"]\nkind = \"module\"\ngate = \"strict\"\npath = [\"src/solo/\"]\n",
++    );
++    temp.write("src/solo/x.ts", "export const token = 1;\n");
++    let report = run_full(temp.root()).expect("判定应成功");
++
++    assert!(report.errors.is_empty(), "零存量红：{:?}", report.errors);
++    for entry in report.errors.iter().chain(report.warnings.iter()) {
++        assert_ne!(
++            entry.kind,
++            ArchiDriftKind::AmbiguousOwner,
++            "无重复根 ⇒ 零 ambiguousOwner"
++        );
++    }
++    assert!(
++        !report.api_findings.is_empty(),
++        "夹具前提：契约面资产缺口在案（warn 档）"
++    );
++    assert_eq!(
++        report.status,
++        ArchiCheckStatus::Warnings,
++        "warn 档只抬到 warnings"
++    );
++    assert!(report.passed(), "warn 档不打假门禁");
++}
++
++/// 异常（两臂互不吞并）：`ambiguousOwner`（漂移 `error` 档）与 `api_findings` 的 `error` 档
++/// 条目共存 ⇒ `errors[]` 只含前者的条目数，`api_findings` 各自留痕。
++#[test]
++#[allow(non_snake_case)]
++fn ambiguousOwner与契约error档并存互不吞并() {
++    let temp = TempDir::new("ambiguous-with-api-error");
++    // `api = none` 而接口文件在盘 ⇒ `apiUnexpected`（P1，恒 error）
++    temp.write_model(
++        "[element.\"Zeta\"]\nkind = \"module\"\ngate = \"strict\"\npath = [\"src/aa/\"]\n\n\
++         [element.\"Alpha\"]\nkind = \"module\"\ngate = \"strict\"\npath = [\"src/aa/\"]\n\n\
++         [element.\"Surface\"]\nkind = \"domain\"\ngate = \"strict\"\napi = \"none\"\n\
++         path = [\"src/surface/\"]\n",
++    );
++    temp.write("src/aa/x.ts", "export const token = 1;\n");
++    temp.write_schema("Surface", "{\"$defs\": {}, \"properties\": {}}\n");
++
++    let report = run_full(temp.root()).expect("判定应成功");
++    let ambiguous = report
++        .errors
++        .iter()
++        .filter(|entry| entry.kind == ArchiDriftKind::AmbiguousOwner)
++        .count();
++    assert_eq!(ambiguous, 1, "漂移侧 errors 恰一条：{:?}", report.errors);
++    assert!(
++        report
++            .api_findings
++            .iter()
++            .any(|finding| finding.kind == ArchiApiFindingKind::ApiUnexpected
++                && finding.tier.as_str() == "error"),
++        "契约侧 error 档条目独立留痕：{:?}",
++        report.api_findings
++    );
++    assert_eq!(report.status, ArchiCheckStatus::Errors);
++    assert!(!report.passed());
++}
++
++/// 异常（源码锚）：扫描侧 findings 的落桶走档位表单点（通用式）——零 `match entry.kind`
++/// 临时分支、零整体 `clone()` 进 `warnings`。
++#[test]
++#[allow(non_snake_case)]
++fn check落桶通用式零第二份档位表() {
++    let source = include_str!("mod.rs");
++    assert!(
++        source.contains("report::drift_severity(entry.kind, false)"),
++        "落桶经档位表单点（元素事实位固定 `false`）"
++    );
++    assert!(
++        source.contains("push_by_tier("),
++        "落桶仍经既有 `push_by_tier`（零第二套分桶）"
++    );
++    // 注释行排除（模块头把 `match entry.kind` 当反例写着：doc 述及不算持有）
++    let code = source
++        .lines()
++        .filter(|line| !line.trim_start().starts_with("//"))
++        .collect::<Vec<&str>>()
++        .join("\n");
++    for forbidden in [
++        "match entry.kind",
++        "outcome.findings.clone()",
++        "findings.clone()",
++    ] {
++        assert!(
++            !code.contains(forbidden),
++            "MUST NOT 出现第二份档位表：{forbidden}"
++        );
++    }
++}
++
++/// 边界（模块头）：档位清单里 `ambiguousOwner` 只出现在 P1（结构 / 自相矛盾）行，P2 行零
++/// 命中；「档位唯一来源」句逐字保留。
++#[test]
++#[allow(non_snake_case)]
++fn 模块头档位清单换面() {
++    let source = include_str!("mod.rs");
++    let lines: Vec<&str> = source.lines().collect();
++    let p1 = lines
++        .iter()
++        .position(|line| line.contains("P1（结构 / 自相矛盾）"))
++        .expect("P1 行在案");
++    let p2 = lines
++        .iter()
++        .position(|line| line.contains("P2（有实现无声明）"))
++        .expect("P2 行在案");
++    assert!(p1 < p2, "档位清单序为 P1 → P2");
++    assert!(
++        lines[p1..p2].join("\n").contains("ambiguousOwner"),
++        "P1 行点名 `ambiguousOwner`"
++    );
++    assert!(
++        !lines[p2].contains("ambiguousOwner"),
++        "P2 行零 `ambiguousOwner`：{}",
++        lines[p2]
++    );
++    assert!(
++        source.contains("唯一来源 `report::drift_severity`"),
++        "「档位唯一来源」句逐字保留"
++    );
++}
++
++/// 边界（零词表变化）：`ArchiDriftKind` 七值、`ArchiApiFindingKind` 十一值、
++/// `ArchiCheckStatus` 五值。
++#[test]
++#[allow(non_snake_case)]
++fn 升档零词表变化() {
++    assert_eq!(ArchiDriftKind::ALL.len(), 7, "漂移词表七值");
++    assert_eq!(ArchiApiFindingKind::ALL.len(), 11, "契约词表十一值");
++    assert_eq!(ArchiCheckStatus::ALL.len(), 5, "状态词五值");
++}
+diff --git a/crates/core/archi/src/drift/report.rs b/crates/core/archi/src/drift/report.rs
+index 28eb90d5ccac..62ac2a0b18b6 100644
+--- a/crates/core/archi/src/drift/report.rs
++++ b/crates/core/archi/src/drift/report.rs
+@@ -1,4 +1,4 @@
+-//! 架构漂移报告结构（三组封闭词汇 + 全部线面 wire 类型 + 档位派生单点）。
++//! 架构漂移报告结构（三组封闭词汇 + 全部线面 wire 类型 + 档位派生单点 + 处置层派生单点）。
+ //!
+ //! 纯数据（零 IO、零判定）：词汇与字段面在这里单点定义，判定与装配在
+ //! [`super::check`]，报告落盘在 `crates/infra/archi`。
+@@ -15,6 +15,12 @@
+ //! 面）两张薄壳。三值常量表已退役：没有 `off` 档、没有元素 `gate` 的读面、没有配置键 /
+ //! 环境变量 / 命令行 flag 可改档位。
+ //!
++//! **处置层也是函数**：[`FixScope`] / [`FixTarget`] 与私有 [`Principle`] / [`tier`] 同
++//! 类——**进程内派生态**，零 `Serialize` / 零 `specta::Type` / 零绑定 / 零报告 JSON 键，
++//! 故「三组封闭词汇」仍是三组。两张薄壳 [`drift_fix_scope`] / [`api_fix_scope`] 回答
++//! 「这条判据该改哪个对象」，[`FixScope::layer`] 是唯一的层派生点；枚举只有两层、零相位
++//! 名（它不回答「哪个相位能改」）。
++//!
+ //! **线面名带 `Archi` 前缀**：specta 的类型注册表按**裸类型名**唯一（`dto.rs` 的
+ //! `ArchiDiagnosticKind` 先例同约束），故报告类型一律前缀化，短名 `Report` 经
+ //! `pub use` 别名出线（消费侧仍按 spec Module Contract 的短名引用）。
+@@ -208,11 +214,24 @@ pub fn severity(kind: ArchiApiFindingKind, element_has_code: bool) -> ApiFinding
+ }
+ 
+ /// 漂移判据的档位（**唯一来源**）：同一张 [`tier`] 规则，另一张类别映射。
++///
++/// `AmbiguousOwner` 归 **P1 结构 / 自相矛盾**：重复 `path` 是两个元素对同一条根**各自声称
++/// 真值**——模型自相矛盾，与代码无关（P2「有实现无声明」的成立条件是「代码有、声明无」，
++/// 而重复根里两个元素都声明了）。故它与元素事实无关（`element_has_code` 不参与）、没有
++/// 降级档，也没有假阳防线。
++///
++/// **两条成因同档、判据不识别成因**：① 两个元素归一后同一条 `path`（模型自相矛盾）；② 目录
++/// 型根与同主干文件型元素共存（模型合法，只在 `.i.<ext>` 生成物的归属上可达）。识别成因会在
++/// 归属面或定级面新增第二份判定，而两条的处置出口本就一致（改一侧根，或给元素显式声明
++/// `entry`）——故档位只由 `kind` 决定。**理由落在这里而不是 `ArchiDriftKind` 的变体 doc**：
++/// 该枚举派生 `specta::Type`，变体 doc 是绑定文本（`bindings.ts` 的 JSDoc 源），一句注释
++/// 会把一次措辞编辑变成一次生成物再生。
+ pub fn drift_severity(kind: ArchiDriftKind, element_has_code: bool) -> ApiFindingSeverity {
+     let principle = match kind {
+-        ArchiDriftKind::UndeclaredDependency
+-        | ArchiDriftKind::UndeclaredApi
+-        | ArchiDriftKind::AmbiguousOwner => Principle::ImplementationUndeclared,
++        ArchiDriftKind::UndeclaredDependency | ArchiDriftKind::UndeclaredApi => {
++            Principle::ImplementationUndeclared
++        }
++        ArchiDriftKind::AmbiguousOwner => Principle::Contradiction,
+         ArchiDriftKind::UnfulfilledDeclaration | ArchiDriftKind::UnusedDeclaration => {
+             Principle::DeclaredUnbuilt
+         }
+@@ -222,6 +241,147 @@ pub fn drift_severity(kind: ArchiDriftKind, element_has_code: bool) -> ApiFindin
+     tier(principle, element_has_code)
+ }
+ 
++/// 处置对象（封闭九值，**纯进程内枚举**——零 `Serialize` / 零 `specta::Type` / 零报告键，
++/// 与私有 `Principle` / `tier` 同类）：一条判据「该改哪个对象」。
++///
++/// 它存在的理由是**反馈文本的落点**：旧做法的取段判据是「按报告的桶」（`errors` 非空 ⇒
++/// 拓扑段），于是只含 `pathNotFound`（`warnings[]`、`path` 是登记簿字段）的报告把「改
++/// `path`」指成「回 proposal 补拓扑声明」。本枚举把「写权矩阵的那根轴」与「提示的那根
++/// 轴」钉在同一份对象清单上：九值经 [`FixScope::layer`] 归成两层，矩阵与取段共用它。
++///
++/// **MUST NOT 表达相位**：只有两层、零相位名——能不能改是相位的事，本枚举只回答「改
++/// 哪个对象」。**三个自由文本字段刻意不入**（`desc` / `summary` / `metadata`）：当前零
++/// 判据（无任何 `kind` 因它们产出），塞进来会让读者以为它们能诱发报告条目。
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++pub enum FixScope {
++    /// 元素是否存在
++    ElementExists,
++    /// 元素 `kind`
++    Kind,
++    /// 元素层级（父 / 子、跨 crate 嵌套）
++    Hierarchy,
++    /// 关系 `from -> to`（拓扑边本身）
++    Relation,
++    /// 关系的 `apis` 名字集（登记簿字段）
++    RelationApis,
++    /// 元素的 `path` 条目
++    Path,
++    /// 元素的 `entry`
++    Entry,
++    /// 接口定义（`<叶段>.schema.json`，手写真相）
++    Schema,
++    /// 模块文档（`<叶段>.md`）
++    Doc,
++}
++
++impl FixScope {
++    /// 线格式 camelCase 词（本枚举不进线面，词面只服务人读与对拍）。
++    pub fn as_str(self) -> &'static str {
++        match self {
++            FixScope::ElementExists => "elementExists",
++            FixScope::Kind => "kind",
++            FixScope::Hierarchy => "hierarchy",
++            FixScope::Relation => "relation",
++            FixScope::RelationApis => "relationApis",
++            FixScope::Path => "path",
++            FixScope::Entry => "entry",
++            FixScope::Schema => "schema",
++            FixScope::Doc => "doc",
++        }
++    }
++
++    /// 全部合法值（清单单点：新增对象不同步即语料红）。**恰九值**。
++    pub const ALL: [FixScope; 9] = [
++        FixScope::ElementExists,
++        FixScope::Kind,
++        FixScope::Hierarchy,
++        FixScope::Relation,
++        FixScope::RelationApis,
++        FixScope::Path,
++        FixScope::Entry,
++        FixScope::Schema,
++        FixScope::Doc,
++    ];
++
++    /// 处置落点的**唯一派生点**：值能否从代码或磁盘事实读出——`ElementExists` / `Kind` /
++    /// `Hierarchy` / `Relation` 只能改拓扑（`Topology`），其余五项是登记字段或资产
++    /// （`Registry`）。**没有第三层**，也不按报告的桶推断（`pathNotFound` 只落
++    /// `warnings[]` 却属登记层、`unfulfilledDeclaration` 与 `unusedDeclaration` 是 P3
++    /// 对偶却分属两层）。
++    pub fn layer(self) -> FixTarget {
++        match self {
++            FixScope::ElementExists | FixScope::Kind | FixScope::Hierarchy | FixScope::Relation => {
++                FixTarget::Topology
++            }
++            FixScope::RelationApis
++            | FixScope::Path
++            | FixScope::Entry
++            | FixScope::Schema
++            | FixScope::Doc => FixTarget::Registry,
++        }
++    }
++}
++
++/// 处置落点的层（封闭二值，纯进程内枚举）：[`FixScope::layer`] 的值域，也是反馈文本的
++/// **段序**（`ALL` 的顺序即 `FIX_HINT` 的行序，拓扑段恒在前）。
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++pub enum FixTarget {
++    /// 拓扑层（元素 / `kind` / 层级 / 关系）
++    Topology,
++    /// 登记层（`apis` / `path` / `entry` / 接口定义 / 文档）
++    Registry,
++}
++
++impl FixTarget {
++    /// 线格式小写词（零线面，词面只服务人读与对拍）。
++    pub fn as_str(self) -> &'static str {
++        match self {
++            FixTarget::Topology => "topology",
++            FixTarget::Registry => "registry",
++        }
++    }
++
++    /// 全部合法值（**顺序即提示段的固定序**：拓扑段在前、登记段在后）。
++    pub const ALL: [FixTarget; 2] = [FixTarget::Topology, FixTarget::Registry];
++}
++
++/// 漂移判据 → 处置对象（七行，`match` 穷尽 ⇒ 新增 `kind` 编译期红）。
++///
++/// 与 [`severity`] / [`drift_severity`] 同形：是**函数**不是 `kind` 的方法（方法会让读者
++/// 以为每条 `kind` 有固定档位）。两处按字段归属定档、不按桶：`unfulfilledDeclaration`
++/// （关系存在、代码没有）与 `unusedDeclaration`（`apis` 名字没出现）是 P3 对偶却分属两层。
++pub fn drift_fix_scope(kind: ArchiDriftKind) -> FixScope {
++    match kind {
++        ArchiDriftKind::UndeclaredDependency | ArchiDriftKind::UnfulfilledDeclaration => {
++            FixScope::Relation
++        }
++        ArchiDriftKind::UnusedDeclaration | ArchiDriftKind::UndeclaredApi => FixScope::RelationApis,
++        ArchiDriftKind::PathNotFound | ArchiDriftKind::NoPath | ArchiDriftKind::AmbiguousOwner => {
++            FixScope::Path
++        }
++    }
++}
++
++/// 契约判据 → 处置对象（十一行，`match` 穷尽 ⇒ 新增 `kind` 编译期红）。
++///
++/// 按**字段归属**定档而非按事实位置：`apiMissing` / `apiSignatureMismatch` 的事实虽在代码
++/// 里，处置却可能只是补资产（登记段原文已含「或补资产」），故归 `Schema` 不另开第三段。
++pub fn api_fix_scope(kind: ArchiApiFindingKind) -> FixScope {
++    match kind {
++        ArchiApiFindingKind::ApiEntryMissing => FixScope::Entry,
++        ArchiApiFindingKind::ApiNestedCrossCrate => FixScope::Hierarchy,
++        ArchiApiFindingKind::DocMissing => FixScope::Doc,
++        ArchiApiFindingKind::ApiMissing
++        | ArchiApiFindingKind::ApiUndeclared
++        | ArchiApiFindingKind::ApiSignatureMismatch
++        | ArchiApiFindingKind::ApiUnexpected
++        | ArchiApiFindingKind::ApiShadowing
++        | ArchiApiFindingKind::ApiRefMissing
++        | ArchiApiFindingKind::ApiConstructorDeclared
++        | ArchiApiFindingKind::SchemaMissing => FixScope::Schema,
++    }
++}
++
+ /// 接口判据种类（封闭十一值；线格式 camelCase）。
+ ///
+ /// **本变更由十值扩为十一值**：新增 `schemaMissing`（P4「声明有、资产无」）——基线把
+diff --git a/crates/core/archi/src/drift/report_test.rs b/crates/core/archi/src/drift/report_test.rs
+index d4955cc1257c..e4ae7cd3e009 100644
+--- a/crates/core/archi/src/drift/report_test.rs
++++ b/crates/core/archi/src/drift/report_test.rs
+@@ -8,11 +8,11 @@
+ use crate::dto::{ArchiDiagnostic, DiagnosticKind, GateTier};
+ 
+ use super::report::{
+-    drift_severity, severity, ApiFindingSeverity, ArchiApiFinding, ArchiApiFindingKind,
+-    ArchiCheckStatus, ArchiDriftEntry, ArchiDriftKind, ArchiDriftModel, ArchiDriftOccurrence,
+-    ArchiDriftReport, ArchiDriftSuppressedEntry, ArchiExcludedFile, ArchiGateCount,
+-    ArchiMatchedElement, ArchiScanReport, ArchiSuppressVia, ArchiUnresolvedFile, Report,
+-    REPORT_VERSION,
++    api_fix_scope, drift_fix_scope, drift_severity, severity, ApiFindingSeverity, ArchiApiFinding,
++    ArchiApiFindingKind, ArchiCheckStatus, ArchiDriftEntry, ArchiDriftKind, ArchiDriftModel,
++    ArchiDriftOccurrence, ArchiDriftReport, ArchiDriftSuppressedEntry, ArchiExcludedFile,
++    ArchiGateCount, ArchiMatchedElement, ArchiScanReport, ArchiSuppressVia, ArchiUnresolvedFile,
++    FixScope, FixTarget, Report, REPORT_VERSION,
+ };
+ 
+ // ---------------------------------------------------------------------------
+@@ -698,14 +698,13 @@ fn 契约判据档位由类别与元素事实派生() {
+     assert_ne!(from_gate, from_severity, "两词表不重合（类型分立）");
+ }
+ 
+-/// 正向（AC-1）：漂移判据的 P2 三值——`undeclaredDependency` / `undeclaredApi` /
+-/// `ambiguousOwner` × 两元素事实 ⇒ 恒 `warn`（「有实现无声明」不拦门禁，元素事实零影响）。
++/// 正向（AC-4 前列）：漂移判据的 P2 只剩两值——`undeclaredDependency` / `undeclaredApi` ×
++/// 两元素事实 ⇒ 恒 `warn`（「有实现无声明」不拦门禁，元素事实零影响）。
+ #[test]
+-fn 漂移判据档位p2三值恒提示() {
++fn 漂移判据档位p2二值恒提示() {
+     for kind in [
+         ArchiDriftKind::UndeclaredDependency,
+         ArchiDriftKind::UndeclaredApi,
+-        ArchiDriftKind::AmbiguousOwner,
+     ] {
+         assert_eq!(
+             drift_severity(kind, true),
+@@ -730,6 +729,24 @@ fn 漂移判据档位p2三值恒提示() {
+     }
+ }
+ 
++/// 正向（AC-4 / P1 升档）：`ambiguousOwner` 归「结构 / 自相矛盾」——两个元素对同一条根各自
++/// 声称真值，与元素是否有代码无关，故 `(AmbiguousOwner, false)` 与 `(…, true)` 均得 `Error`。
++#[test]
++fn 漂移判据档位ambiguousOwner恒错误() {
++    for has_code in [true, false] {
++        assert_eq!(
++            drift_severity(ArchiDriftKind::AmbiguousOwner, has_code),
++            ApiFindingSeverity::Error,
++            "has_code={has_code}：重复根与元素事实无关"
++        );
++        assert_eq!(
++            drift_severity(ArchiDriftKind::AmbiguousOwner, has_code).as_str(),
++            "error",
++            "has_code={has_code}：线词为 error"
++        );
++    }
++}
++
+ /// 边界（AC-1 / AC-4）：P3 两值随元素事实两档——`unfulfilledDeclaration` /
+ /// `unusedDeclaration`：`true ⇒ error`、`false ⇒ warn`；两值同档（同一 `Principle`），
+ /// 且与契约侧 `apiMissing` / `apiSignatureMismatch` 共一张 `tier` 规则（不各写一份）。
+@@ -824,8 +841,8 @@ fn 漂移判据档位全覆盖与单点() {
+         ),
+         (
+             ArchiDriftKind::AmbiguousOwner,
+-            ApiFindingSeverity::Warn,
+-            ApiFindingSeverity::Warn,
++            ApiFindingSeverity::Error,
++            ApiFindingSeverity::Error,
+         ),
+         (
+             ArchiDriftKind::NoPath,
+@@ -867,7 +884,10 @@ fn 漂移判据档位全覆盖与单点() {
+             error_count += 1;
+         }
+     }
+-    assert_eq!(error_count, 2, "有代码时 error 档恰两支（P3 两值）");
++    assert_eq!(
++        error_count, 3,
++        "有代码时 error 档恰三支（P1 的 `ambiguousOwner` + P3 两值）"
++    );
+ 
+     let source = include_str!("report.rs");
+     assert_eq!(
+@@ -1889,3 +1909,559 @@ fn unused_declaration产出面单点() {
+         "装配侧只在 drift::check 的 ①ᵃ 一段产出（定级 + 落桶各一次提及）"
+     );
+ }
++
++// ===========================================================================
++// 处置层（本变更）：`FixScope` / `FixTarget` / 两张薄壳 / 零线面锚
++//
++// 这三组的共同纪律：**处置层也是函数**——`FixScope` / `FixTarget` 是进程内派生态（零
++// `Serialize` / 零 `specta::Type` / 零绑定 / 零报告 JSON 键），`as_str` 只服务人读与对拍，
++// 取段判据在 `crates/infra/archi` 由 `layer()` 单点回答。
++// ===========================================================================
++
++/// 九值处置对象的线格式词清单（逐值对拍的期望表；长度即红灯）。
++const FIX_SCOPE_WORDS: [&str; 9] = [
++    "elementExists",
++    "kind",
++    "hierarchy",
++    "relation",
++    "relationApis",
++    "path",
++    "entry",
++    "schema",
++    "doc",
++];
++
++/// 取 `signature` 起的函数体原文（到首个行首 `}` 为止）。
++fn body_of<'a>(source: &'a str, signature: &str) -> &'a str {
++    let start = source
++        .find(signature)
++        .unwrap_or_else(|| panic!("缺少函数签名 `{signature}`"));
++    let rest = &source[start..];
++    let end = rest.find("\n}\n").map_or(rest.len(), |index| index + 1);
++    &rest[..end]
++}
++
++/// 取 `header` 起的 impl 块原文（到首个行首 `}` 为止）——`impl FixScope` / `impl FixTarget`。
++fn impl_slice<'a>(source: &'a str, header: &str) -> &'a str {
++    let start = source
++        .find(header)
++        .unwrap_or_else(|| panic!("缺少 `{header}`"));
++    let rest = &source[start..];
++    let end = rest.find("\n}").map_or(rest.len(), |index| index);
++    &rest[..end]
++}
++
++/// 递归收集 JSON 的键面（对象键入集，数组逐个下钻）。
++fn json_keys(value: &serde_json::Value, out: &mut std::collections::BTreeSet<String>) {
++    match value {
++        serde_json::Value::Object(map) => {
++            for (key, nested) in map {
++                out.insert(key.clone());
++                json_keys(nested, out);
++            }
++        }
++        serde_json::Value::Array(items) => {
++            for item in items {
++                json_keys(item, out);
++            }
++        }
++        _ => {}
++    }
++}
++
++/// 枚举声明体里的变体数（跳过 `enum X {` 自身、doc 行与注释行）——`ALL` 长度断言的第二面。
++fn enum_variant_count(source: &str, signature: &str) -> usize {
++    let start = source
++        .find(signature)
++        .unwrap_or_else(|| panic!("缺少枚举 `{signature}`"));
++    let rest = &source[start..];
++    let end = rest.find("\n}").map_or(rest.len(), |index| index);
++    rest[..end]
++        .lines()
++        .skip(1)
++        .filter(|line| {
++            let trimmed = line.trim();
++            !trimmed.is_empty() && !trimmed.starts_with("//")
++        })
++        .count()
++}
++
++/// `needle` 所在行**紧邻其上的** `///` 行（逆序收集后正序返回）。
++fn doc_lines_before(source: &str, needle: &str) -> Vec<String> {
++    let lines: Vec<&str> = source.lines().collect();
++    let index = lines
++        .iter()
++        .position(|line| line.trim() == needle)
++        .unwrap_or_else(|| panic!("缺少 `{needle}` 所在行"));
++    let mut docs: Vec<String> = Vec::new();
++    let mut cursor = index;
++    while cursor > 0 {
++        let previous = lines[cursor - 1].trim();
++        if previous.starts_with("///") {
++            docs.push(previous.to_owned());
++            cursor -= 1;
++        } else {
++            break;
++        }
++    }
++    docs.reverse();
++    docs
++}
++
++/// 正向（AC-5）：`FixScope::ALL` 恰九值、无重复，`as_str()` 逐值等于线格式词（`elementExists`
++/// … `doc`）。
++#[test]
++fn 处置对象九值封闭与词面() {
++    assert_eq!(FixScope::ALL.len(), 9, "恰九值");
++    let words: Vec<&str> = FixScope::ALL.iter().map(|scope| scope.as_str()).collect();
++    assert_eq!(words, FIX_SCOPE_WORDS.to_vec(), "逐值词面与声明序一致");
++
++    let mut sorted = words.clone();
++    sorted.sort();
++    let mut deduped = sorted.clone();
++    deduped.dedup();
++    assert_eq!(deduped, sorted, "九值词两两不等（无重复值绕过长度断言）");
++    assert!(
++        words.iter().all(|word| !word.is_empty()),
++        "九值词全非空：{words:?}"
++    );
++}
++
++/// 异常（满员红灯）：`ALL.len()` 与枚举声明体的变体数相等——新增 / 删除变体而未同步 `ALL`
++/// 即红。
++#[test]
++fn 处置对象满员红灯按声明体变体数() {
++    let source = include_str!("report.rs");
++    let declared = enum_variant_count(source, "pub enum FixScope {");
++    assert_eq!(
++        declared,
++        FixScope::ALL.len(),
++        "`ALL` 长度 == 枚举声明体变体数（新增变体未同步清单即红）"
++    );
++    assert_eq!(declared, 9, "九值封闭");
++}
++
++/// 边界（`FixTarget`）：恰二值、顺序 `[Topology, Registry]`（固定序即 `FIX_HINT` 的行序），
++/// 两值线词为 `topology` / `registry` 且与九值词集零重名。
++#[test]
++fn 处置层二值固定序与词面() {
++    assert_eq!(
++        FixTarget::ALL,
++        [FixTarget::Topology, FixTarget::Registry],
++        "顺序即提示段的固定序（拓扑段在前）"
++    );
++    assert_eq!(FixTarget::ALL.len(), 2, "恰二值（无第三层、无退役 off 档）");
++    let words: Vec<&str> = FixTarget::ALL
++        .iter()
++        .map(|target| target.as_str())
++        .collect();
++    assert_eq!(words, vec!["topology", "registry"], "二值线词");
++
++    let scope_words: std::collections::BTreeSet<&str> =
++        FixScope::ALL.iter().map(|scope| scope.as_str()).collect();
++    for word in &words {
++        assert!(!word.is_empty(), "层词非空");
++        assert!(
++            !scope_words.contains(word),
++            "两层词面不混用（`{word}` 不出现在九值词集里）"
++        );
++    }
++
++    let source = include_str!("report.rs");
++    assert_eq!(
++        enum_variant_count(source, "pub enum FixTarget {"),
++        2,
++        "声明体变体数与 `ALL` 同长"
++    );
++}
++
++/// 正向（AC-5 两层）：`layer()` 四拓扑（`elementExists` / `kind` / `hierarchy` / `relation`）
++/// × 五登记（`relationApis` / `path` / `entry` / `schema` / `doc`）；两层并集恰 `ALL`、交集空。
++#[test]
++fn 处置对象两层划分完备() {
++    let topology = [
++        FixScope::ElementExists,
++        FixScope::Kind,
++        FixScope::Hierarchy,
++        FixScope::Relation,
++    ];
++    let registry = [
++        FixScope::RelationApis,
++        FixScope::Path,
++        FixScope::Entry,
++        FixScope::Schema,
++        FixScope::Doc,
++    ];
++    for scope in topology {
++        assert_eq!(
++            scope.layer(),
++            FixTarget::Topology,
++            "拓扑层：{}",
++            scope.as_str()
++        );
++    }
++    for scope in registry {
++        assert_eq!(
++            scope.layer(),
++            FixTarget::Registry,
++            "登记层：{}",
++            scope.as_str()
++        );
++    }
++    assert_eq!(
++        topology.len() + registry.len(),
++        FixScope::ALL.len(),
++        "9 = 4 + 5"
++    );
++
++    let mut union: Vec<FixScope> = topology.iter().chain(registry.iter()).copied().collect();
++    union.sort_by(|left, right| left.as_str().cmp(right.as_str()));
++    let mut all: Vec<FixScope> = FixScope::ALL.to_vec();
++    all.sort_by(|left, right| left.as_str().cmp(right.as_str()));
++    assert_eq!(union, all, "两层并集恰 `ALL`（划分完备）");
++
++    let mut deduped = union.clone();
++    deduped.dedup();
++    assert_eq!(deduped.len(), union.len(), "两层交集为空（无值同时属两层）");
++}
++
++/// 正向（七行映射）：漂移判据 → `FixScope` 逐行对表。
++#[test]
++fn 漂移判据七行对表() {
++    let table = [
++        (ArchiDriftKind::UndeclaredDependency, FixScope::Relation),
++        (ArchiDriftKind::UnfulfilledDeclaration, FixScope::Relation),
++        (ArchiDriftKind::UnusedDeclaration, FixScope::RelationApis),
++        (ArchiDriftKind::UndeclaredApi, FixScope::RelationApis),
++        (ArchiDriftKind::PathNotFound, FixScope::Path),
++        (ArchiDriftKind::NoPath, FixScope::Path),
++        (ArchiDriftKind::AmbiguousOwner, FixScope::Path),
++    ];
++    for (kind, scope) in table {
++        assert_eq!(drift_fix_scope(kind), scope, "{kind:?} 的处置对象");
++    }
++    let covered: std::collections::BTreeSet<&str> =
++        table.iter().map(|(kind, _)| kind.as_str()).collect();
++    let all: std::collections::BTreeSet<&str> = ArchiDriftKind::ALL
++        .iter()
++        .map(|kind| kind.as_str())
++        .collect();
++    assert_eq!(covered, all, "七行逐值在案（无遗漏 / 无多余）");
++}
++
++/// 正向（十一行映射）：契约判据 → `FixScope` 逐行对表。
++#[test]
++fn 契约判据十一行对表() {
++    let table = [
++        (ArchiApiFindingKind::ApiEntryMissing, FixScope::Entry),
++        (ArchiApiFindingKind::ApiMissing, FixScope::Schema),
++        (ArchiApiFindingKind::ApiUndeclared, FixScope::Schema),
++        (ArchiApiFindingKind::ApiSignatureMismatch, FixScope::Schema),
++        (ArchiApiFindingKind::ApiUnexpected, FixScope::Schema),
++        (ArchiApiFindingKind::ApiShadowing, FixScope::Schema),
++        (ArchiApiFindingKind::ApiRefMissing, FixScope::Schema),
++        (
++            ArchiApiFindingKind::ApiConstructorDeclared,
++            FixScope::Schema,
++        ),
++        (ArchiApiFindingKind::SchemaMissing, FixScope::Schema),
++        (
++            ArchiApiFindingKind::ApiNestedCrossCrate,
++            FixScope::Hierarchy,
++        ),
++        (ArchiApiFindingKind::DocMissing, FixScope::Doc),
++    ];
++    for (kind, scope) in table {
++        assert_eq!(api_fix_scope(kind), scope, "{kind:?} 的处置对象");
++    }
++    let covered: std::collections::BTreeSet<&str> =
++        table.iter().map(|(kind, _)| kind.as_str()).collect();
++    let all: std::collections::BTreeSet<&str> = ArchiApiFindingKind::ALL
++        .iter()
++        .map(|kind| kind.as_str())
++        .collect();
++    assert_eq!(covered, all, "十一行逐值在案（无遗漏 / 无多余）");
++}
++
++/// 边界（按字段归属定档的两处对偶）：`unfulfilledDeclaration`（拓扑）与
++/// `unusedDeclaration`（登记）是 P3 对偶却分属两层；`ambiguousOwner`（登记 `path`）与
++/// `apiEntryMissing`（登记 `entry`）同层。
++#[test]
++fn 处置对象按字段归属不按桶() {
++    assert_eq!(
++        drift_fix_scope(ArchiDriftKind::UnfulfilledDeclaration).layer(),
++        FixTarget::Topology,
++        "关系边本身只有拓扑能改"
++    );
++    assert_eq!(
++        drift_fix_scope(ArchiDriftKind::UnusedDeclaration).layer(),
++        FixTarget::Registry,
++        "`apis` 名字集是登记字段"
++    );
++    assert_eq!(
++        drift_fix_scope(ArchiDriftKind::AmbiguousOwner).layer(),
++        api_fix_scope(ArchiApiFindingKind::ApiEntryMissing).layer(),
++        "`ambiguousOwner` 与 `apiEntryMissing` 同属登记层（不因档位 / 桶不同而分叉）"
++    );
++    assert_eq!(
++        drift_fix_scope(ArchiDriftKind::AmbiguousOwner),
++        FixScope::Path,
++        "重复根改的是 `path` 条目"
++    );
++    assert_eq!(
++        api_fix_scope(ArchiApiFindingKind::ApiEntryMissing),
++        FixScope::Entry,
++        "缺入口改的是 `entry`"
++    );
++}
++
++/// 异常（`match` 穷尽、零兜底臂）：两张映射与两张 `as_str` / `layer` 体内零 `_ =>`；
++/// 臂数与枚举值数一致（新增 `kind` 即编译期红，删值即此断言红）。
++#[test]
++fn 处置层零兜底臂与臂数() {
++    let source = include_str!("report.rs");
++
++    let scope_impl = impl_slice(source, "impl FixScope {");
++    assert!(
++        !scope_impl.contains("_ =>"),
++        "`as_str` / `layer` 零 `_ =>` 兜底臂"
++    );
++    assert_eq!(
++        scope_impl.matches("=> \"").count(),
++        9,
++        "`as_str` 九臂各返回一个字面量"
++    );
++    for forbidden in ["format!", "to_owned", "String::from"] {
++        assert!(
++            !scope_impl.contains(forbidden),
++            "`as_str` 零 `{forbidden}`（`&'static str` 字面量）"
++        );
++    }
++    assert_eq!(
++        scope_impl.matches("FixTarget::Topology").count(),
++        1,
++        "`layer` 的拓扑臂恰一处（四值合取）"
++    );
++    assert_eq!(
++        scope_impl.matches("FixTarget::Registry").count(),
++        1,
++        "`layer` 的登记臂恰一处（五值合取）"
++    );
++
++    let target_impl = impl_slice(source, "impl FixTarget {");
++    assert!(
++        !target_impl.contains("_ =>"),
++        "`FixTarget::as_str` 零 `_ =>` 兜底臂"
++    );
++    assert_eq!(
++        target_impl.matches("=> \"").count(),
++        2,
++        "二臂各返回一个字面量"
++    );
++
++    let drift_map = body_of(source, "pub fn drift_fix_scope(");
++    assert!(!drift_map.contains("_ =>"), "漂移映射零兜底臂");
++    assert_eq!(
++        drift_map.matches("ArchiDriftKind::").count(),
++        ArchiDriftKind::ALL.len(),
++        "七臂逐值（臂数 == 枚举值数）"
++    );
++
++    let api_map = body_of(source, "pub fn api_fix_scope(");
++    assert!(!api_map.contains("_ =>"), "契约映射零兜底臂");
++    assert_eq!(
++        api_map.matches("ArchiApiFindingKind::").count(),
++        ArchiApiFindingKind::ALL.len(),
++        "十一臂逐值（臂数 == 枚举值数）"
++    );
++}
++
++/// 异常（零线面四处）：两枚举的派生面恰 `Debug / Clone / Copy / PartialEq / Eq`；序列化报告
++/// 后 JSON 文本里九值词与两层词零命中；`src/types/generated/**` 零对应键。
++#[test]
++fn 处置层零线面四处() {
++    let source = include_str!("report.rs");
++    for (label, declaration) in [
++        (
++            "FixScope",
++            "#[derive(Debug, Clone, Copy, PartialEq, Eq)]\npub enum FixScope {",
++        ),
++        (
++            "FixTarget",
++            "#[derive(Debug, Clone, Copy, PartialEq, Eq)]\npub enum FixTarget {",
++        ),
++    ] {
++        assert!(
++            source.contains(declaration),
++            "{label} 的派生面恰五项（零 `Serialize` / 零 `Deserialize` / 零 `specta::Type`）"
++        );
++    }
++
++    // 报告 JSON 的**键面**零扩张：`elementExists` / `relationApis` / `hierarchy` / `schema` /
++    // `entry` / `doc` 与两层词都不得成为键。`kind` / `path` 是报告既有键（条目判据词、扫描面
++    // 路径字段），不算泄漏证据，故不在此列
++    let value = serde_json::to_value(full_report()).expect("序列化失败");
++    let mut keys: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
++    json_keys(&value, &mut keys);
++    for forbidden in [
++        "elementExists",
++        "relationApis",
++        "hierarchy",
++        "schema",
++        "entry",
++        "doc",
++        "topology",
++        "registry",
++        "fixScope",
++        "fixTarget",
++    ] {
++        assert!(
++            !keys.contains(forbidden),
++            "报告 JSON 键面零处置层词：{forbidden}"
++        );
++    }
++
++    let generated = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
++        .ancestors()
++        .nth(4)
++        .expect("archi crate 应位于 packages/desktop 之下四层")
++        .join("src/types/generated");
++    let mut checked = 0_usize;
++    for name in ["bindings.ts", "bindings.zod.ts", "bindings.zod.check.ts"] {
++        let path = generated.join(name);
++        let text = std::fs::read_to_string(&path)
++            .unwrap_or_else(|error| panic!("读生成绑定失败：{}（{error}）", path.display()));
++        for forbidden in ["FixScope", "FixTarget", "elementExists", "relationApis"] {
++            assert!(
++                !text.contains(forbidden),
++                "{name} 零 {forbidden}（线面零新增）"
++            );
++        }
++        checked += 1;
++    }
++    assert_eq!(checked, 3, "三份生成绑定逐份核对");
++}
++
++/// 边界（D-7 导出面）：`archi/src/lib.rs` 零逐名再导出——两枚举由 `infra/archi` 按
++/// `archi::drift::report` 路径消费；两枚举的 `pub` 可见性与派生面逐字不变。
++#[test]
++fn 处置层导出面零新增() {
++    let lib = include_str!("../lib.rs");
++    for forbidden in ["FixScope", "FixTarget", "drift_fix_scope", "api_fix_scope"] {
++        assert!(
++            !lib.contains(forbidden),
++            "`lib.rs` 零逐名再导出（{forbidden} 零命中）"
++        );
++    }
++    let source = include_str!("report.rs");
++    for declaration in [
++        "#[derive(Debug, Clone, Copy, PartialEq, Eq)]\npub enum FixScope {",
++        "#[derive(Debug, Clone, Copy, PartialEq, Eq)]\npub enum FixTarget {",
++    ] {
++        assert!(
++            source.contains(declaration),
++            "两枚举 `pub` + 五项派生逐字不变"
++        );
++    }
++    let runner = include_str!("../../../../infra/archi/src/runner.rs");
++    assert!(
++        runner.contains("use archi::drift::report::{api_fix_scope, drift_fix_scope, FixTarget}"),
++        "消费方按 `archi::drift::report` 路径导入（不经 crate 根再导出）"
++    );
++}
++
++/// 异常（零相位名）：两层词面与相位名集合（`plan` / `propose` / `apply` / `design` /
++/// `implement` / `review`）零交集——处置层不回答「哪个相位能改」。
++#[test]
++fn 处置层零相位名() {
++    let phases = ["plan", "propose", "apply", "design", "implement", "review"];
++    let mut words: Vec<&str> = FixScope::ALL.iter().map(|scope| scope.as_str()).collect();
++    words.extend(FixTarget::ALL.iter().map(|target| target.as_str()));
++    for phase in phases {
++        assert!(!words.contains(&phase), "处置层词面零相位名：{phase}");
++    }
++}
++
++/// 边界（D-11 绑定锚）：`ArchiDriftKind::AmbiguousOwner` 的变体 doc 恰一行且与 HEAD 逐字
++/// 相同——多行 / 空续行 / 理由句都会改 `bindings.ts` 的 JSDoc 源。
++#[test]
++fn 变体doc单行是绑定零diff的前置证据() {
++    let source = include_str!("report.rs");
++    let docs = doc_lines_before(source, "AmbiguousOwner,");
++    assert_eq!(docs.len(), 1, "变体 doc 恰一行：{docs:?}");
++    assert_eq!(
++        docs[0], "/// 同一最长前缀命中多个元素（归属不确定）",
++        "与 HEAD 逐字相同（无句号）"
++    );
++    let joined = docs.join("\n");
++    for forbidden in ["成因", "同档", "P1", "自相矛盾"] {
++        assert!(
++            !joined.contains(forbidden),
++            "变体 doc 零理由句（{forbidden} 零命中）"
++        );
++    }
++    assert!(
++        source.contains(
++            "#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]"
++        ),
++        "`ArchiDriftKind` 的派生面逐字不变（`specta::Type` 仍在，绑定再生同源）"
++    );
++    assert!(
++        source.contains("#[serde(rename_all = \"camelCase\")]\npub enum ArchiDriftKind {"),
++        "线格式 camelCase 与变体声明面逐字不变（词表零漂移）"
++    );
++}
++
++/// 正常（理由落点）：`drift_severity` 的函数 doc 承载「两条成因同档、判据不识别成因」；
++/// 同一理由在变体 doc 切片零命中（补回变体 doc ⇒ 上一行红）。
++#[test]
++fn drift_severity函数doc承载理由() {
++    let source = include_str!("report.rs");
++    let docs = doc_lines_before(
++        source,
++        "pub fn drift_severity(kind: ArchiDriftKind, element_has_code: bool) -> ApiFindingSeverity {",
++    );
++    let joined = docs.join("\n");
++    assert!(!joined.is_empty(), "函数 doc 在案");
++    for required in ["两条成因同档", "判据不识别成因"] {
++        assert!(joined.contains(required), "函数 doc 承载理由句：{required}");
++    }
++    let variant = doc_lines_before(source, "AmbiguousOwner,").join("\n");
++    for required in ["两条成因同档", "判据不识别成因"] {
++        assert!(
++            !variant.contains(required),
++            "变体 doc 零理由句（理由只落函数 doc）：{required}"
++        );
++    }
++}
++
++/// 异常（防回退）：`AmbiguousOwner` 不与 `ImplementationUndeclared` 同臂；档位仍只经
++/// `tier(principle, fact)` 一处派生。
++#[test]
++fn 处置档位单点与升档臂独立() {
++    let source = include_str!("report.rs");
++    let body = body_of(
++        source,
++        "pub fn drift_severity(kind: ArchiDriftKind, element_has_code: bool) -> ApiFindingSeverity {",
++    );
++    let lines: Vec<&str> = body.lines().collect();
++    let undeclared_index = lines
++        .iter()
++        .position(|line| line.contains("Principle::ImplementationUndeclared"))
++        .expect("P2 臂在案");
++    let arm_window: Vec<&str> =
++        lines[undeclared_index.saturating_sub(3)..=undeclared_index].to_vec();
++    assert!(
++        !arm_window.join("\n").contains("AmbiguousOwner"),
++        "`AmbiguousOwner` MUST NOT 回退到 P2 臂：{arm_window:?}"
++    );
++    assert!(
++        body.contains("ArchiDriftKind::AmbiguousOwner => Principle::Contradiction"),
++        "`AmbiguousOwner` 归 P1（结构 / 自相矛盾）"
++    );
++    assert_eq!(
++        source.matches("tier(principle, element_has_code)").count(),
++        2,
++        "档位仍只经 `tier()` 一处派生（两张薄壳各一次）"
++    );
++}
+diff --git a/crates/core/archi/src/edit/mod.rs b/crates/core/archi/src/edit/mod.rs
+index 8da4ddbba013..c753235ad993 100644
+--- a/crates/core/archi/src/edit/mod.rs
++++ b/crates/core/archi/src/edit/mod.rs
+@@ -463,7 +463,7 @@ pub fn plan_element_upsert(root: &Path, spec: &ElementSpec) -> Result<WriteOutco
+     let counts = counts_of(&written);
+     let warnings = written
+         .element(&spec.fqn)
+-        .map(|element| upsert_warnings(root, element, &changed, creating))
++        .map(|element| upsert_warnings(root, model, element, &changed, creating))
+         .unwrap_or_default();
+     Ok(WriteOutcome {
+         write,
+diff --git a/crates/core/archi/src/edit/mod_test.rs b/crates/core/archi/src/edit/mod_test.rs
+index 836a359f9c24..d83979bcc034 100644
+--- a/crates/core/archi/src/edit/mod_test.rs
++++ b/crates/core/archi/src/edit/mod_test.rs
+@@ -4159,7 +4159,13 @@ fn warnings由模块单点产出() {
+ 
+     let written = model_of(&outcome.write.content);
+     let element = written.element("App.Core").expect("写后元素在场");
+-    let expected = upsert_warnings(temp.root(), element, &outcome.changed, outcome.created);
++    let expected = upsert_warnings(
++        temp.root(),
++        &written,
++        element,
++        &outcome.changed,
++        outcome.created,
++    );
+     assert_eq!(outcome.warnings, expected, "warnings 由模块单点产出");
+     assert!(
+         !outcome.warnings.is_empty(),
+@@ -4583,7 +4589,8 @@ fn crate根出口含六个写面类型与warnings三名() {
+     ] {
+         assert!(source.contains(name), "既有出口 `{name}` 未丢");
+     }
+-    let _: fn(&Path, &crate::Element, &[String], bool) -> Vec<EditWarning> = upsert_warnings;
++    let _: fn(&Path, &Model, &crate::Element, &[String], bool) -> Vec<EditWarning> =
++        upsert_warnings;
+     let _: fn(&Path, &str) -> Vec<EditWarning> = delete_warnings;
+ }
+ 
+@@ -5439,3 +5446,103 @@ fn layout测试登记在册且与mod平级() {
+         "WriteOutcome 末位字段在案"
+     );
+ }
++
++// ---------------------------------------------------------------------------
++// 元素根重复在写面的投影（AC-3 的消费面：`plan_element_upsert` 补 `model` 实参）
++// ---------------------------------------------------------------------------
++
++/// 两元素不同根（`App.Auth` / `App.Billing`）：写回一侧后可与另一侧同根。
++const ROOT_PLAN_SOURCE: &str = concat!(
++    "[element.\"App\"]\n",
++    "kind = \"package\"\n",
++    "\n",
++    "[element.\"App.Auth\"]\n",
++    "kind = \"module\"\n",
++    "path = [\"src/auth\"]\n",
++    "\n",
++    "[element.\"App.Billing\"]\n",
++    "kind = \"module\"\n",
++    "path = [\"src/billing\"]\n",
++);
++
++/// 正向：模型含跨元素同根、写回该元素 ⇒ `WriteOutcome.warnings` 含一条 `ambiguousOwner`
++/// （写面走通用例的 `warnings` 集合按新判据复核）。
++#[test]
++#[allow(non_snake_case)]
++fn plan_element_upsert写回后报根冲突() {
++    let temp = TempDir::new("plan-root-conflict");
++    temp.write_model("01-core.toml", ROOT_PLAN_SOURCE);
++    let spec = ElementSpec {
++        fqn: "App.Billing".to_owned(),
++        path: Some(vec!["src/auth".to_owned()]),
++        ..Default::default()
++    };
++
++    let plan = plan_element_upsert(temp.root(), &spec).expect("改 path 应成功");
++    assert_eq!(plan.changed, vec!["path".to_owned()], "只 `path` 一项变化");
++    assert!(
++        plan.write.content.contains("src/auth"),
++        "待落盘全文含新 path：\n{}",
++        plan.write.content
++    );
++    let ambiguous = plan
++        .warnings
++        .iter()
++        .filter(|warning| warning.kind == "ambiguousOwner")
++        .count();
++    assert_eq!(ambiguous, 1, "写面复核第 6 条判据：{:?}", plan.warnings);
++    let severity = plan
++        .warnings
++        .iter()
++        .find(|warning| warning.kind == "ambiguousOwner")
++        .map(|warning| warning.severity)
++        .expect("歧义条目在案");
++    assert_eq!(severity, "warn", "写面只提示不阻断");
++}
++
++/// 边界：同模型下只改 `summary`（`path_induced` 假）⇒ `warnings` 零条——第 6 条不被非路径
++/// 字段诱发。
++#[test]
++#[allow(non_snake_case)]
++fn plan_element_upsert非路径字段零warning() {
++    let temp = TempDir::new("plan-root-non-path");
++    temp.write_model("01-core.toml", ROOT_PLAN_SOURCE);
++    let spec = spec_summary("App.Billing", Some(Some("计费域")));
++
++    let plan = plan_element_upsert(temp.root(), &spec).expect("改摘要应成功");
++    assert_eq!(
++        plan.changed,
++        vec!["summary".to_owned()],
++        "只 `summary` 变化"
++    );
++    assert!(
++        plan.warnings.is_empty(),
++        "非路径字段不诱发任何 warning：{:?}",
++        plan.warnings
++    );
++}
++
++/// 异常（源码锚）：`plan_element_upsert` 复用开头已装载的 `model`——函数体内 `load_model`
++/// 恰调用一次（零额外读盘）。
++#[test]
++#[allow(non_snake_case)]
++fn plan_element_upsert零第二次读盘() {
++    let source = include_str!("mod.rs");
++    let start = source
++        .find("pub fn plan_element_upsert(")
++        .expect("函数在案");
++    let rest = &source[start..];
++    let end = rest.find("\n}\n").map_or(rest.len(), |index| index + 1);
++    let body = &rest[..end];
++    assert_eq!(
++        body.matches("load_model(").count(),
++        1,
++        "模型装载恰一次（第 6 条复用该 `model`，零新读盘）"
++    );
++    assert_eq!(
++        body.matches("upsert_warnings(root, model, element, &changed, creating)")
++            .count(),
++        1,
++        "调用实参含 `model`（机械补参的唯一调用点）"
++    );
++}
+diff --git a/crates/core/archi/src/edit/warnings.rs b/crates/core/archi/src/edit/warnings.rs
+index 264d7523425b..1d9789862e52 100644
+--- a/crates/core/archi/src/edit/warnings.rs
++++ b/crates/core/archi/src/edit/warnings.rs
+@@ -1,19 +1,20 @@
+-//! 写面反馈判据：把既有判据面的五个词在写面重述为「已落盘、未阻断」的事实。
++//! 写面反馈判据：把既有判据面的六个词在写面重述为「已落盘、未阻断」的事实。
+ //!
+ //! 这组事实**不引入新判据、新词汇或新档位**：`kind` 取自 [`ArchiDriftKind::as_str`] /
+ //! [`ArchiApiFindingKind::as_str`]，`severity` 取自 [`crate::drift::report::severity`]
+-//! （drift 侧两值恒落报告的 `warnings` 桶 ⇒ 恒 `warn`），路径取自
++//! （契约侧）与本地 [`drift_severity`]（路径类三条恒 `warn`），路径取自
+ //! [`crate::api::paths::contract_path`]（文档）与 [`crate::api::paths::schema_path`]
+ //! （接口）。
+ //!
+ //! **零 `drift::check`、零 scan、零第二套模型**：推导只用「写工具已持有的字段值 +
+-//! `Path::is_file` / `exists`」两类零成本事实（写是高频动作）。
++//! `Path::is_file` / `exists`」两类零成本事实（写是高频动作）；第 6 条另消费调用方**已
++//! 装载**的 `&Model`（跨元素这件事只有模型能回答），零额外读盘。
+ //!
+ //! **降噪不变式**：`action = upsert` 时 `kind` 集合 ⊆ 由 `changed` 诱发的集合
+-//! （`created` 视为全字段）——`noPath` / `pathNotFound` 只由 `path`（或 `kind`）诱发；
+-//! `apiUnexpected` 只由 `api` 诱发；`docMissing` 只由 `created` 诱发（派生 md 的存在性与
+-//! 字段值无关）；**只改 `summary` / `gate` / `metadata` / `doc` ⇒ 恒空**。删除动作只允许
+-//! 孤儿接口文件一条（由动作本身解释）。
++//! （`created` 视为全字段）——`noPath` / `pathNotFound` / `ambiguousOwner` 只由 `path`
++//! （或 `kind`）诱发；`apiUnexpected` 只由 `api` 诱发；`docMissing` 只由 `created` 诱发
++//! （派生 md 的存在性与字段值无关）；**只改 `summary` / `gate` / `metadata` / `doc` ⇒ 恒
++//! 空**。删除动作只允许孤儿接口文件一条（由动作本身解释）。
+ //!
+ //! **`doc` 字段零读者**：它的任何取值都不产 warning（三条建在 `doc` 上的旧事实随
+ //! `DocNotFound` 判据值一并删除）。
+@@ -22,10 +23,10 @@ use std::path::Path;
+ 
+ use serde::Serialize;
+ 
+-use crate::api::paths::{checked_root, contract_path, schema_path};
++use crate::api::paths::{checked_root, contract_path, duplicate_root, schema_path};
+ use crate::drift::report::{ApiFindingSeverity, ArchiApiFindingKind, ArchiDriftKind};
+ use crate::dto::{ApiStatus, ElementKind};
+-use crate::model::Element;
++use crate::model::{Element, Model};
+ 
+ /// 一条写面 warning：判据词 + 档位词 + 判据句与下一步。
+ ///
+@@ -41,12 +42,15 @@ pub struct EditWarning {
+     pub message: String,
+ }
+ 
+-/// 元素写回后的 warnings（五条 upsert 判据 + 降噪过滤）。
++/// 元素写回后的 warnings（六条 upsert 判据 + 降噪过滤）。
+ ///
+-/// `element` 取**写后文件的重解析结果**（写面事实的唯一来源）；`changed` 是该次写回的
+-/// 参数面字段名子集，`created` 为真时视为全字段变化。
++/// `element` 取**写后文件的重解析结果**（写面事实的唯一来源）；`model` 是调用方已装载的
++/// 全模型——「跨元素」这件事只有它能回答，但它**不是**第 6 条的唯一事实源（见
++/// [`root_warnings`]）；`changed` 是该次写回的参数面字段名子集，`created` 为真时视为全
++/// 字段变化。
+ pub fn upsert_warnings(
+     root: &Path,
++    model: &Model,
+     element: &Element,
+     changed: &[String],
+     created: bool,
+@@ -59,6 +63,7 @@ pub fn upsert_warnings(
+     let mut warnings: Vec<EditWarning> = Vec::new();
+     if path_induced {
+         path_warnings(root, element, &mut warnings);
++        root_warnings(model, element, &mut warnings);
+     }
+     if created {
+         doc_warnings(root, element, &mut warnings);
+@@ -111,6 +116,50 @@ fn path_warnings(root: &Path, element: &Element, warnings: &mut Vec<EditWarning>
+     }
+ }
+ 
++/// 第 6 条（本变更新增）：本元素的某条 `path` 与**另一元素**的某条 `path` 归一后同根。
++///
++/// **事实源是「写后视图」**，不是任一份单份快照：`recount` 产出的 `element` 是**写后**的
++/// 本元素（跨文件冲突看不见），`model` 是**写前**的全模型（刚写进去的 `path` 看不见）。
++/// 故投影 = 「`model` 里除本元素外的全部元素」∪「`element`」——零额外读盘、零元素表副本。
++///
++/// 判据与归组全部复用 [`duplicate_root`]（MUST NOT 在写面另写归一或前缀比较）；**每个
++/// 冲突根一条**（不按对端 FQN 展开，否则三方冲突会产三条同义提示）。目录型根与同主干
++/// 文件型根的重合不在此列（那不是模型错误，只由门禁的 `ambiguousOwner` 表达）。
++fn root_warnings(model: &Model, element: &Element, warnings: &mut Vec<EditWarning>) {
++    let projection: Vec<(&str, &[String])> = model
++        .elements
++        .iter()
++        .filter(|candidate| candidate.fqn != element.fqn)
++        .map(|candidate| (candidate.fqn.as_str(), candidate.path.as_slice()))
++        .chain(std::iter::once((
++            element.fqn.as_str(),
++            element.path.as_slice(),
++        )))
++        .collect();
++    for conflict in duplicate_root(projection) {
++        if !conflict.fqns.contains(&element.fqn) {
++            continue;
++        }
++        let others: Vec<&str> = conflict
++            .fqns
++            .iter()
++            .filter(|fqn| **fqn != element.fqn)
++            .map(String::as_str)
++            .collect();
++        warnings.push(warning(
++            ArchiDriftKind::AmbiguousOwner.as_str(),
++            drift_severity(),
++            format!(
++                "{} 与 {} 的 path 归一后同根：`{}`——两个元素不得声明同一条 path；\
++                 重复的根会让双方都拿不到生成物；改模型，不要改实现",
++                element.fqn,
++                others.join(" / "),
++                conflict.path
++            ),
++        ));
++    }
++}
++
+ /// 第 3 条：`created` 且派生 `<叶段>.md` 不在盘（**只由 `created` 诱发**，与 `api` 无关）。
+ ///
+ /// 与判据面的 `docMissing` 同义（单成因：派生 md 不在盘）；只由 `created` 诱发是为了避免
+@@ -155,8 +204,12 @@ fn warning(kind: &'static str, severity: &'static str, message: String) -> EditW
+     }
+ }
+ 
+-/// drift 侧两值恒落报告的 `warnings` 桶（`desktop-archi-drift` 的桶定义背书）⇒ 写面恒
+-/// `warn`；档位词仍复用 [`ApiFindingSeverity`] 一处，不另立档位表。
++/// 路径类三条（`noPath` / `pathNotFound` / `ambiguousOwner`）在写面恒 `warn`。
++///
++/// **这是设计选择，不是报告档位的投影**：同一个 `kind` 在两个面可以不同档——`ambiguousOwner`
++/// 在报告面是 `error`（P1，阻断门禁），在写面是 `warn`（只提示）。理由按「此刻能不能改
++/// 模型」：写面正是能改的那一刻，提示即够；报告面是结论面，告警会让人以为它还能被忽略。
++/// 档位词仍复用 [`ApiFindingSeverity`] 一处，不另立档位表。
+ fn drift_severity() -> &'static str {
+     ApiFindingSeverity::Warn.as_str()
+ }
+diff --git a/crates/core/archi/src/edit/warnings_test.rs b/crates/core/archi/src/edit/warnings_test.rs
+index 5d33fce751a7..49930fe1d843 100644
+--- a/crates/core/archi/src/edit/warnings_test.rs
++++ b/crates/core/archi/src/edit/warnings_test.rs
+@@ -1,8 +1,8 @@
+-//! `edit::warnings` 的单元测试：写面反馈面五条判据（`noPath` / `pathNotFound` /
+-//! `docMissing` / `apiUnexpected` / 删除后孤儿接口）逐条红绿、
++//! `edit::warnings` 的单元测试：写面反馈面六条判据（`noPath` / `pathNotFound` /
++//! `ambiguousOwner` / `docMissing` / `apiUnexpected` / 删除后孤儿接口）逐条红绿、
+ //! `kind` 与 `severity` 逐值取自既有两个单点、降噪不变式（非诱发字段零 warning、
+-//! `created` 视为全字段、两类归因互不串门）、`message` 形态，以及「零 `drift::check`
+-//! 零写盘」的源码锚。
++//! `created` 视为全字段、两类归因互不串门）、跨元素根冲突的写后视图双向取事实、
++//! `message` 形态，以及「零 `drift::check` 零写盘」的源码锚。
+ //!
+ //! 真值面：`api::paths::{contract_path, schema_path}` 与真实盘上文件——「派生 md 在 / 不在」
+ //! 与「`path` 条目在 / 不在盘」正是被测判据，替身会把它抹掉；`Element` 由真实
+@@ -15,7 +15,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
+ 
+ use crate::api::paths::{contract_path, schema_path};
+ use crate::drift::report::{ApiFindingSeverity, ArchiApiFindingKind, ArchiDriftKind};
+-use crate::model::Element;
++use crate::model::{Element, Model};
+ use crate::parse::{SourceParser, TomlParser};
+ 
+ use super::warnings::{delete_warnings, upsert_warnings, EditWarning};
+@@ -155,7 +155,13 @@ fn 纯分组容器外的空path报noPath() {
+         (COMPOSITE_EMPTY_PATH, 0),
+     ] {
+         let element = element_of(source, "App.Core");
+-        let warnings = upsert_warnings(temp.root(), &element, &changed(&["path"]), false);
++        let warnings = upsert_warnings(
++            temp.root(),
++            &Model::empty(),
++            &element,
++            &changed(&["path"]),
++            false,
++        );
+         assert_eq!(
+             warnings.len(),
+             expected,
+@@ -184,14 +190,26 @@ fn noPath只由path或kind诱发() {
+     let element = element_of(PACKAGE_EMPTY_PATH, "App.Core");
+ 
+     for fields in [&["api"][..], &["doc"][..]] {
+-        let warnings = upsert_warnings(temp.root(), &element, &changed(fields), false);
++        let warnings = upsert_warnings(
++            temp.root(),
++            &Model::empty(),
++            &element,
++            &changed(fields),
++            false,
++        );
+         assert!(
+             !kinds(&warnings).contains(&"noPath"),
+             "{fields:?} 不诱发 noPath：{warnings:?}"
+         );
+     }
+     for fields in [&["path"][..], &["kind"][..]] {
+-        let warnings = upsert_warnings(temp.root(), &element, &changed(fields), false);
++        let warnings = upsert_warnings(
++            temp.root(),
++            &Model::empty(),
++            &element,
++            &changed(fields),
++            false,
++        );
+         assert_eq!(
+             kinds(&warnings),
+             vec!["noPath"],
+@@ -210,7 +228,13 @@ fn path缺席逐条报pathNotFound() {
+     temp.contract("App.Core");
+     let element = element_of(PATH_MISSING, "App.Core");
+ 
+-    let warnings = upsert_warnings(temp.root(), &element, &changed(&["path"]), false);
++    let warnings = upsert_warnings(
++        temp.root(),
++        &Model::empty(),
++        &element,
++        &changed(&["path"]),
++        false,
++    );
+     assert_eq!(warnings.len(), 2, "每条缺席项一条：{warnings:?}");
+     assert_eq!(
+         kinds(&warnings),
+@@ -234,6 +258,7 @@ fn path缺席逐条报pathNotFound() {
+     );
+     let warnings = upsert_warnings(
+         temp.root(),
++        &Model::empty(),
+         &element_of(file_form, "App.Core"),
+         &changed(&["path"]),
+         false,
+@@ -242,7 +267,13 @@ fn path缺席逐条报pathNotFound() {
+ 
+     temp.dir_entry("src/absent-a");
+     temp.dir_entry("src/absent-b");
+-    let warnings = upsert_warnings(temp.root(), &element, &changed(&["path"]), false);
++    let warnings = upsert_warnings(
++        temp.root(),
++        &Model::empty(),
++        &element,
++        &changed(&["path"]),
++        false,
++    );
+     assert!(warnings.is_empty(), "全部在盘 ⇒ 零条：{warnings:?}");
+ }
+ 
+@@ -259,7 +290,13 @@ fn declared缺契约报docMissing() {
+     let element = element_of(DECLARED_NO_CONTRACT, "App.Core");
+ 
+     // `docMissing` 只由 `created` 诱发（派生 md 的存在性与字段值无关）
+-    let warnings = upsert_warnings(temp.root(), &element, &changed(&["api"]), true);
++    let warnings = upsert_warnings(
++        temp.root(),
++        &Model::empty(),
++        &element,
++        &changed(&["api"]),
++        true,
++    );
+     assert_eq!(warnings.len(), 1, "只此一条：{warnings:?}");
+     assert_eq!(pair(&warnings[0]), ("docMissing", "warn"));
+     assert!(
+@@ -269,11 +306,23 @@ fn declared缺契约报docMissing() {
+     );
+ 
+     temp.contract("App.Core");
+-    let warnings = upsert_warnings(temp.root(), &element, &changed(&["api"]), true);
++    let warnings = upsert_warnings(
++        temp.root(),
++        &Model::empty(),
++        &element,
++        &changed(&["api"]),
++        true,
++    );
+     assert!(warnings.is_empty(), "派生 md 在盘 ⇒ 零条：{warnings:?}");
+ 
+     // 非 `created` 的 upsert 不复读存量文档债
+-    let existing = upsert_warnings(temp.root(), &element, &changed(&["api"]), false);
++    let existing = upsert_warnings(
++        temp.root(),
++        &Model::empty(),
++        &element,
++        &changed(&["api"]),
++        false,
++    );
+     assert!(
+         existing.is_empty(),
+         "既有元素的 upsert 零文档债：{existing:?}"
+@@ -292,7 +341,13 @@ fn 非诱发字段零warning() {
+     let element = element_of(PACKAGE_EMPTY_PATH, "App.Core");
+ 
+     for fields in [&["summary"][..], &["gate"][..], &["metadata"][..], &[][..]] {
+-        let warnings = upsert_warnings(temp.root(), &element, &changed(fields), false);
++        let warnings = upsert_warnings(
++            temp.root(),
++            &Model::empty(),
++            &element,
++            &changed(fields),
++            false,
++        );
+         assert!(
+             warnings.is_empty(),
+             "{fields:?} 不诱发任何判据：{warnings:?}"
+@@ -307,14 +362,26 @@ fn created放行全集() {
+     let temp = TempDir::new("created-full");
+     let element = element_of(PACKAGE_EMPTY_PATH, "App.Core");
+ 
+-    let created = upsert_warnings(temp.root(), &element, &changed(&["kind"]), true);
++    let created = upsert_warnings(
++        temp.root(),
++        &Model::empty(),
++        &element,
++        &changed(&["kind"]),
++        true,
++    );
+     assert_eq!(
+         kinds(&created),
+         vec!["noPath", "docMissing"],
+         "created 视为全字段（path 面 + 契约面各一条）"
+     );
+ 
+-    let narrowed = upsert_warnings(temp.root(), &element, &changed(&["kind"]), false);
++    let narrowed = upsert_warnings(
++        temp.root(),
++        &Model::empty(),
++        &element,
++        &changed(&["kind"]),
++        false,
++    );
+     assert_eq!(
+         kinds(&narrowed),
+         vec!["noPath"],
+@@ -329,11 +396,23 @@ fn 两类warning归因互不串门() {
+     let temp = TempDir::new("attribution");
+     let element = element_of(PACKAGE_EMPTY_PATH, "App.Core");
+ 
+-    let path_only = upsert_warnings(temp.root(), &element, &changed(&["path"]), false);
++    let path_only = upsert_warnings(
++        temp.root(),
++        &Model::empty(),
++        &element,
++        &changed(&["path"]),
++        false,
++    );
+     assert_eq!(kinds(&path_only), vec!["noPath"], "只走 path 面");
+ 
+     // `doc` 字段零读者：任何取值都不产 warning（旧 `docNotFound` 已随判据值删除）
+-    let doc_only = upsert_warnings(temp.root(), &element, &changed(&["doc"]), false);
++    let doc_only = upsert_warnings(
++        temp.root(),
++        &Model::empty(),
++        &element,
++        &changed(&["doc"]),
++        false,
++    );
+     assert!(
+         doc_only.is_empty(),
+         "只改 `doc` ⇒ 零条（`doc` 是零判据读者）：{doc_only:?}"
+@@ -341,7 +420,13 @@ fn 两类warning归因互不串门() {
+ 
+     // 其余非诱发字段同样零条
+     for field in ["summary", "gate", "metadata"] {
+-        let warnings = upsert_warnings(temp.root(), &element, &changed(&[field]), false);
++        let warnings = upsert_warnings(
++            temp.root(),
++            &Model::empty(),
++            &element,
++            &changed(&[field]),
++            false,
++        );
+         assert!(warnings.is_empty(), "只改 `{field}` ⇒ 零条：{warnings:?}");
+     }
+ }
+@@ -360,18 +445,21 @@ fn kind与severity逐值取自既有单点() {
+     // 四个 upsert 判据逐条触发（`created` 面单独覆盖 docMissing）
+     produced.extend(upsert_warnings(
+         temp.root(),
++        &Model::empty(),
+         &element_of(PACKAGE_EMPTY_PATH, "App.Core"),
+         &changed(&["path"]),
+         false,
+     ));
+     produced.extend(upsert_warnings(
+         temp.root(),
++        &Model::empty(),
+         &element_of(PATH_MISSING, "App.Core"),
+         &changed(&["path"]),
+         false,
+     ));
+     produced.extend(upsert_warnings(
+         temp.root(),
++        &Model::empty(),
+         &element_of(DECLARED_NO_CONTRACT, "App.Core"),
+         &changed(&["api"]),
+         true,
+@@ -383,6 +471,7 @@ fn kind与severity逐值取自既有单点() {
+     fs::write(&schema, "{\"$defs\": {}, \"properties\": {}}\n").expect("写接口失败");
+     produced.extend(upsert_warnings(
+         temp_none.root(),
++        &Model::empty(),
+         &element_of(NONE_WITHOUT_DOC, "App.Core"),
+         &changed(&["api"]),
+         false,
+@@ -446,7 +535,13 @@ fn message只写判据句事实与下一步() {
+     ];
+     for (source, fields, created) in cases {
+         let element = element_of(source, "App.Core");
+-        let warnings = upsert_warnings(temp.root(), &element, &changed(fields), created);
++        let warnings = upsert_warnings(
++            temp.root(),
++            &Model::empty(),
++            &element,
++            &changed(fields),
++            created,
++        );
+         assert!(!warnings.is_empty(), "{fields:?} 应有判据命中");
+         for warning in &warnings {
+             assert!(!warning.message.is_empty(), "message 非空");
+@@ -563,6 +658,7 @@ fn EditWarning零新词表() {
+     temp.contract("App.Core");
+     let warnings = upsert_warnings(
+         temp.root(),
++        &Model::empty(),
+         &element_of(PACKAGE_EMPTY_PATH, "App.Core"),
+         &changed(&["path"]),
+         false,
+@@ -649,6 +745,7 @@ fn 只改doc恒空() {
+     // ① 写值（指向不存在的文件）
+     let written = upsert_warnings(
+         temp.root(),
++        &Model::empty(),
+         &element_of(NONE_WITH_DOC, "App.Core"),
+         &changed(&["doc"]),
+         false,
+@@ -661,6 +758,7 @@ fn 只改doc恒空() {
+     // ② 清键（`doc` 缺席）
+     let cleared = upsert_warnings(
+         temp.root(),
++        &Model::empty(),
+         &element_of(NONE_WITHOUT_DOC, "App.Core"),
+         &changed(&["doc"]),
+         false,
+@@ -673,6 +771,7 @@ fn 只改doc恒空() {
+     // ③ 指向不存在文件（与 `summary` 同批改，仍零条）
+     let dangling = upsert_warnings(
+         temp.root(),
++        &Model::empty(),
+         &element_of(NONE_WITH_DOC, "App.Core"),
+         &changed(&["doc", "summary"]),
+         false,
+@@ -690,6 +789,7 @@ fn 写面不再有该值() {
+     let temp = TempDir::new("doc-not-found-retired");
+     let warnings = upsert_warnings(
+         temp.root(),
++        &Model::empty(),
+         &element_of(NONE_WITH_DOC, "App.Core"),
+         &changed(&["doc"]),
+         false,
+@@ -743,6 +843,7 @@ fn 留白不该有接口文件() {
+ 
+     let warnings = upsert_warnings(
+         with_schema.root(),
++        &Model::empty(),
+         &element_of(NONE_WITHOUT_DOC, fqn),
+         &changed(&["api"]),
+         false,
+@@ -762,6 +863,7 @@ fn 留白不该有接口文件() {
+     // `declared` ∧ schema 在盘 ⇒ 合法形态，零条
+     let declared = upsert_warnings(
+         with_schema.root(),
++        &Model::empty(),
+         &element_of(DECLARED_NO_CONTRACT, fqn),
+         &changed(&["api"]),
+         false,
+@@ -773,6 +875,7 @@ fn 留白不该有接口文件() {
+     clean.contract(fqn);
+     let quiet = upsert_warnings(
+         clean.root(),
++        &Model::empty(),
+         &element_of(NONE_WITHOUT_DOC, fqn),
+         &changed(&["api"]),
+         false,
+@@ -793,6 +896,7 @@ fn 写面档位与判据面同源() {
+     let doc = TempDir::new("severity-doc-missing");
+     let warnings = upsert_warnings(
+         doc.root(),
++        &Model::empty(),
+         &element_of(DECLARED_NO_CONTRACT, "App.Core"),
+         &changed(&["path"]),
+         true,
+@@ -813,6 +917,7 @@ fn 写面档位与判据面同源() {
+     fs::write(&schema, "{\"$defs\": {}, \"properties\": {}}\n").expect("写接口失败");
+     let warnings = upsert_warnings(
+         api.root(),
++        &Model::empty(),
+         &element_of(NONE_WITHOUT_DOC, "App.Core"),
+         &changed(&["api"]),
+         false,
+@@ -885,18 +990,21 @@ fn 跨族判据不得进写面() {
+     let mut produced: Vec<EditWarning> = Vec::new();
+     produced.extend(upsert_warnings(
+         temp.root(),
++        &Model::empty(),
+         &element_of(PACKAGE_EMPTY_PATH, "App.Core"),
+         &changed(&["path"]),
+         false,
+     ));
+     produced.extend(upsert_warnings(
+         temp.root(),
++        &Model::empty(),
+         &element_of(PATH_MISSING, "App.Core"),
+         &changed(&["path"]),
+         false,
+     ));
+     produced.extend(upsert_warnings(
+         temp.root(),
++        &Model::empty(),
+         &element_of(DECLARED_NO_CONTRACT, "App.Core"),
+         &changed(&["api"]),
+         true,
+@@ -908,6 +1016,7 @@ fn 跨族判据不得进写面() {
+     fs::write(&schema, "{\"$defs\": {}, \"properties\": {}}\n").expect("写接口失败");
+     produced.extend(upsert_warnings(
+         none_root.root(),
++        &Model::empty(),
+         &element_of(NONE_WITHOUT_DOC, "App.Core"),
+         &changed(&["api"]),
+         false,
+@@ -952,7 +1061,14 @@ fn 跨族判据不得进写面() {
+         "前置：接口文件不在盘"
+     );
+     assert!(
+-        upsert_warnings(mutated.root(), &element, &changed(&["api"]), false).is_empty(),
++        upsert_warnings(
++            mutated.root(),
++            &Model::empty(),
++            &element,
++            &changed(&["api"]),
++            false
++        )
++        .is_empty(),
+         "缺 schema 归门禁步：写面零 warning（不是 `created`，也不产 `schemaMissing`）"
+     );
+     // 变异夹具二：关系面（零 import 事实）零判据——写面入口不吃关系，也不读 import
+@@ -994,3 +1110,486 @@ fn 跨族判据不得进写面() {
+         "写面 MUST NOT 传 `false`（两条判据与元素事实无关）"
+     );
+ }
++
++// ---------------------------------------------------------------------------
++// 第 6 条：跨元素根冲突（写面只提示不阻断）
++// ---------------------------------------------------------------------------
++
++/// 自身元素的写后形态（`path` 与模型里另一元素同根）。
++const SELF_SHARED_ROOT: &str = concat!(
++    "[element.\"App.Core\"]\n",
++    "kind = \"module\"\n",
++    "path = [\"crates/shared/\"]\n",
++);
++
++/// 模型里另一元素同根（`\` 写法，归一后同一条根）。
++const OTHER_SHARED_ROOT: &str = concat!(
++    "[element.\"App.Core\"]\n",
++    "kind = \"module\"\n",
++    "path = [\"crates/solo/\"]\n",
++    "\n",
++    "[element.\"App.Other\"]\n",
++    "kind = \"module\"\n",
++    "path = [\"crates\\\\shared\"]\n",
++);
++
++/// 由合成源构建全模型（真实解析器，零手搓）。
++fn model_of(source: &str) -> Model {
++    let outcome = TomlParser::parse(source);
++    assert!(
++        outcome.diagnostics.is_empty(),
++        "合成源应零诊断：{:?}",
++        outcome.diagnostics
++    );
++    outcome.model
++}
++
++/// 正向（AC-3）：本元素 `path` 与模型里另一元素归一后同根（且 `changed` 含 `path`）⇒ 恰一条
++/// `ambiguousOwner` / `warn`，`message` 点名两侧 FQN 与归一根 + 处置出口。
++#[test]
++#[allow(non_snake_case)]
++fn 跨元素同根报一条ambiguousOwner() {
++    let temp = TempDir::new("root-ambiguous");
++    temp.contract("App.Core");
++    temp.dir_entry("crates/shared");
++    let element = element_of(SELF_SHARED_ROOT, "App.Core");
++    let model = model_of(OTHER_SHARED_ROOT);
++
++    let warnings = upsert_warnings(temp.root(), &model, &element, &changed(&["path"]), false);
++    assert_eq!(warnings.len(), 1, "恰一条（其余判据不触发）：{warnings:?}");
++    assert_eq!(
++        pair(&warnings[0]),
++        ("ambiguousOwner", "warn"),
++        "判据词与档位"
++    );
++    let message = &warnings[0].message;
++    assert!(message.contains("App.Core"), "点名本元素 FQN：{message}");
++    assert!(message.contains("App.Other"), "点名对端 FQN：{message}");
++    assert!(
++        message.contains("crates/shared"),
++        "给出归一根（非原文）：{message}"
++    );
++    assert!(
++        message.contains("改模型"),
++        "给出处置出口（改模型，不改实现）：{message}"
++    );
++    assert_eq!(
++        warnings[0].kind,
++        ArchiDriftKind::AmbiguousOwner.as_str(),
++        "`kind` 取自既有单点词表（零新词）"
++    );
++}
++
++/// 正向（三方共根）：本元素 + 两元素同根 ⇒ 仍恰一条（按冲突根一条，不按对端 FQN 展开）。
++#[test]
++#[allow(non_snake_case)]
++fn 三方共根仍一条() {
++    let temp = TempDir::new("root-ambiguous-three");
++    temp.contract("App.Core");
++    temp.dir_entry("crates/shared");
++    let element = element_of(SELF_SHARED_ROOT, "App.Core");
++    let model = model_of(concat!(
++        "[element.\"App.Core\"]\nkind = \"module\"\npath = [\"crates/solo/\"]\n\n",
++        "[element.\"App.Other\"]\nkind = \"module\"\npath = [\"crates/shared\"]\n\n",
++        "[element.\"App.Third\"]\nkind = \"module\"\npath = [\"./crates/shared/\"]\n",
++    ));
++
++    let warnings = upsert_warnings(temp.root(), &model, &element, &changed(&["path"]), false);
++    assert_eq!(
++        kinds(&warnings),
++        vec!["ambiguousOwner"],
++        "按根一条（不按对端展开）：{warnings:?}"
++    );
++    let message = &warnings[0].message;
++    assert!(
++        message.contains("App.Other") && message.contains("App.Third"),
++        "两个对端 FQN 同条点名：{message}"
++    );
++}
++
++/// 边界（零冲突）：模型里另一元素的根不同 ⇒ 零条（其余既有判据亦不触发）。
++#[test]
++#[allow(non_snake_case)]
++fn 零冲突模型零ambiguousOwner() {
++    let temp = TempDir::new("root-ambiguous-none");
++    temp.contract("App.Core");
++    temp.dir_entry("crates/shared");
++    let element = element_of(SELF_SHARED_ROOT, "App.Core");
++    let model = model_of(concat!(
++        "[element.\"App.Core\"]\nkind = \"module\"\npath = [\"crates/solo/\"]\n\n",
++        "[element.\"App.Other\"]\nkind = \"module\"\npath = [\"crates/other/\"]\n",
++    ));
++
++    let warnings = upsert_warnings(temp.root(), &model, &element, &changed(&["path"]), false);
++    assert!(
++        !kinds(&warnings).contains(&"ambiguousOwner"),
++        "不同根不报：{warnings:?}"
++    );
++}
++
++/// 边界（降噪不变式）：只改 `summary` / `metadata` / `doc` / `api`（`changed` 不含 `path` /
++/// `kind`、`created = false`）⇒ 零条——`ambiguousOwner` 只由 `path`（或 `kind`）诱发。
++#[test]
++#[allow(non_snake_case)]
++fn 非path字段不诱发ambiguousOwner() {
++    let temp = TempDir::new("root-ambiguous-induced");
++    temp.contract("App.Core");
++    temp.dir_entry("crates/shared");
++    let element = element_of(SELF_SHARED_ROOT, "App.Core");
++    let model = model_of(OTHER_SHARED_ROOT);
++
++    for fields in [
++        &["summary"][..],
++        &["metadata"][..],
++        &["doc"][..],
++        &["api"][..],
++    ] {
++        let warnings = upsert_warnings(temp.root(), &model, &element, &changed(fields), false);
++        assert!(
++            !kinds(&warnings).contains(&"ambiguousOwner"),
++            "{fields:?} 不诱发 ambiguousOwner：{warnings:?}"
++        );
++    }
++}
++
++/// 边界：本元素自身多条 `path` 且其中一条重复声明 ⇒ 零条（同元素重复不误报）。
++#[test]
++#[allow(non_snake_case)]
++fn 同元素重复声明不误报() {
++    let temp = TempDir::new("root-ambiguous-self-dup");
++    temp.contract("App.Core");
++    temp.dir_entry("crates/shared");
++    let element = element_of(
++        concat!(
++            "[element.\"App.Core\"]\n",
++            "kind = \"module\"\n",
++            "path = [\"crates/shared/\", \"./crates/shared\"]\n",
++        ),
++        "App.Core",
++    );
++    let warnings = upsert_warnings(
++        temp.root(),
++        // 模型里另一元素的根不同：唯一候选根只有本元素自己
++        &model_of(concat!(
++            "[element.\"App.Core\"]\nkind = \"module\"\npath = [\"crates/solo/\"]\n\n",
++            "[element.\"App.Other\"]\nkind = \"module\"\npath = [\"crates/other/\"]\n",
++        )),
++        &element,
++        &changed(&["path"]),
++        false,
++    );
++    assert!(
++        !kinds(&warnings).contains(&"ambiguousOwner"),
++        "同元素重复声明不误报：{warnings:?}"
++    );
++}
++
++/// 边界（`created` 视为全字段）：`created = true` 且存在跨元素同根 ⇒ 冲突仍产一条。
++#[test]
++#[allow(non_snake_case)]
++fn created视为全字段仍报() {
++    let temp = TempDir::new("root-ambiguous-created");
++    temp.contract("App.Core");
++    temp.dir_entry("crates/shared");
++    let element = element_of(SELF_SHARED_ROOT, "App.Core");
++    let warnings = upsert_warnings(
++        temp.root(),
++        &model_of(OTHER_SHARED_ROOT),
++        &element,
++        &changed(&[]),
++        true,
++    );
++    assert!(
++        kinds(&warnings).contains(&"ambiguousOwner"),
++        "`created = true` 视为 `path` 变化 ⇒ 仍报：{warnings:?}"
++    );
++}
++
++/// 异常（写后视图双向，D-2）：①模型旧 `path` 无冲突、写后新 `path` 有冲突 ⇒ 报；
++/// ②模型旧 `path` 有冲突、写后 `path` 已改开 ⇒ 不报。
++#[test]
++#[allow(non_snake_case)]
++fn 写后视图双向取事实() {
++    let temp = TempDir::new("root-ambiguous-after-write");
++    temp.contract("App.Core");
++    temp.dir_entry("crates/shared");
++    temp.dir_entry("crates/solo");
++
++    // ① 写后才冲突（模型里本元素的旧路径是 crates/solo）
++    let reported = upsert_warnings(
++        temp.root(),
++        &model_of(OTHER_SHARED_ROOT),
++        &element_of(SELF_SHARED_ROOT, "App.Core"),
++        &changed(&["path"]),
++        false,
++    );
++    assert!(
++        kinds(&reported).contains(&"ambiguousOwner"),
++        "①写后新 path 与对端同根 ⇒ 报：{reported:?}"
++    );
++
++    // ② 写后已改开（模型里本元素的旧路径与对端同根）
++    let resolved = upsert_warnings(
++        temp.root(),
++        &model_of(concat!(
++            "[element.\"App.Core\"]\nkind = \"module\"\npath = [\"crates/shared/\"]\n\n",
++            "[element.\"App.Other\"]\nkind = \"module\"\npath = [\"crates/shared\"]\n",
++        )),
++        &element_of(
++            concat!(
++                "[element.\"App.Core\"]\n",
++                "kind = \"module\"\n",
++                "path = [\"crates/solo/\"]\n",
++            ),
++            "App.Core",
++        ),
++        &changed(&["path"]),
++        false,
++    );
++    assert!(
++        !kinds(&resolved).contains(&"ambiguousOwner"),
++        "②写后已改开 ⇒ 不报（读的是写后视图）：{resolved:?}"
++    );
++}
++
++/// 边界（空容器 / 非法值）：`model` 为空模型（仅本元素）⇒ 零条；`model` 含非法形态 `path`
++/// （`/abs` / `..`）⇒ 跳过不 panic。
++#[test]
++#[allow(non_snake_case)]
++fn 空模型与非法形态零panic() {
++    let temp = TempDir::new("root-ambiguous-edge");
++    temp.contract("App.Core");
++    temp.dir_entry("crates/shared");
++    let element = element_of(SELF_SHARED_ROOT, "App.Core");
++
++    let solo = upsert_warnings(
++        temp.root(),
++        &Model::empty(),
++        &element,
++        &changed(&["path"]),
++        false,
++    );
++    assert!(
++        !kinds(&solo).contains(&"ambiguousOwner"),
++        "空模型零冲突：{solo:?}"
++    );
++
++    let illegal = upsert_warnings(
++        temp.root(),
++        &model_of(concat!(
++            "[element.\"App.Abs\"]\nkind = \"module\"\npath = [\"/abs\"]\n\n",
++            "[element.\"App.DotDot\"]\nkind = \"module\"\npath = [\"..\"]\n",
++        )),
++        &element,
++        &changed(&["path"]),
++        false,
++    );
++    assert!(
++        !kinds(&illegal).contains(&"ambiguousOwner"),
++        "非法形态跳过（派生不出根即不产歧义）：{illegal:?}"
++    );
++}
++
++/// 边界（超长 / 特殊字符）：>1000 字符与特殊字符的根 ⇒ `message` 可装配、不 panic。
++#[test]
++#[allow(non_snake_case)]
++fn 超长与特殊字符根可装配() {
++    let temp = TempDir::new("root-ambiguous-long");
++    let long_root = format!("crates/{}", "a".repeat(1200));
++    let element = element_of(
++        &format!("[element.\"App.Core\"]\nkind = \"module\"\npath = [\"{long_root}\"]\n"),
++        "App.Core",
++    );
++    let model = model_of(&format!(
++        "[element.\"App.Core\"]\nkind = \"module\"\npath = [\"crates/solo\"]\n\n\
++         [element.\"App.Other\"]\nkind = \"module\"\npath = [\"{long_root}/\"]\n"
++    ));
++    let warnings = upsert_warnings(temp.root(), &model, &element, &changed(&["path"]), false);
++    let ambiguous: Vec<&EditWarning> = warnings
++        .iter()
++        .filter(|warning| warning.kind == "ambiguousOwner")
++        .collect();
++    assert_eq!(ambiguous.len(), 1, "超长根仍可配对：{warnings:?}");
++    assert!(!ambiguous[0].message.is_empty(), "message 非空（可装配）");
++
++    // TOML 侧一律写转义形态（真换行会破坏 basic string）：`\n` / emoji / 空格各一
++    for toml_path in ["crates/a\\nb", "crates/🎯", "crates/a b"] {
++        let temp = TempDir::new("root-ambiguous-special");
++        let element = element_of(
++            &format!("[element.\"App.Core\"]\nkind = \"module\"\npath = [\"{toml_path}\"]\n"),
++            "App.Core",
++        );
++        let model = model_of(&format!(
++            "[element.\"App.Core\"]\nkind = \"module\"\npath = [\"crates/solo\"]\n\n\
++             [element.\"App.Other\"]\nkind = \"module\"\npath = [\"{toml_path}/\"]\n"
++        ));
++        let warnings = upsert_warnings(temp.root(), &model, &element, &changed(&["path"]), false);
++        assert!(
++            kinds(&warnings).contains(&"ambiguousOwner"),
++            "特殊字符根（{toml_path:?}）可配对且不 panic：{warnings:?}"
++        );
++    }
++}
++
++/// 回归锚（删除面）：第 6 条不覆盖 `delete` 动作——删掉一侧根即解法，`delete_warnings` 的
++/// 签名与判据逐字不变；只有孤儿接口一条，三形态各零 `ambiguousOwner`。
++#[test]
++#[allow(non_snake_case)]
++fn 删除面零ambiguousOwner() {
++    let temp = TempDir::new("root-ambiguous-delete");
++    let schema = schema_path(temp.root(), "App.Core").expect("接口路径可派生");
++    fs::create_dir_all(schema.parent().expect("接口有父目录")).expect("建接口目录失败");
++    fs::write(&schema, "{\"$defs\": {}, \"properties\": {}}\n").expect("写接口失败");
++
++    let warnings = delete_warnings(temp.root(), "App.Core");
++    assert_eq!(kinds(&warnings), vec!["apiUnexpected"], "只此一条孤儿接口");
++    for fqn in ["App.NoSchema", "", ".."] {
++        let empty = delete_warnings(temp.root(), fqn);
++        assert!(
++            empty.is_empty(),
++            "{fqn:?}：无在盘接口 ⇒ 零条且零 panic（含空串 / 非法形态）"
++        );
++    }
++}
++
++/// 异常（形状锚）：第 6 条走同一 `EditWarning` 形状（`kind` / `severity` 仍 `&'static str`、
++/// `message` 仍 `String`），零第四字段；序列化后条目键集恰三键。
++#[test]
++#[allow(non_snake_case)]
++fn 第6条不追加字段() {
++    let temp = TempDir::new("root-ambiguous-shape");
++    temp.contract("App.Core");
++    temp.dir_entry("crates/shared");
++    let warnings = upsert_warnings(
++        temp.root(),
++        &model_of(OTHER_SHARED_ROOT),
++        &element_of(SELF_SHARED_ROOT, "App.Core"),
++        &changed(&["path"]),
++        false,
++    );
++    let warning = warnings
++        .iter()
++        .find(|warning| warning.kind == "ambiguousOwner")
++        .unwrap_or_else(|| panic!("应有 ambiguousOwner 条目：{warnings:?}"));
++    let EditWarning {
++        kind,
++        severity,
++        message,
++    } = warning.clone();
++    let kind: &'static str = kind;
++    let severity: &'static str = severity;
++    assert_eq!(
++        kind,
++        ArchiDriftKind::AmbiguousOwner.as_str(),
++        "`kind` 取自枚举单点"
++    );
++    assert_eq!(
++        severity,
++        ApiFindingSeverity::Warn.as_str(),
++        "`severity` 取自档位单点"
++    );
++    assert!(message.contains("App.Core"), "`message` 为 String 事实串");
++
++    let json = serde_json::to_value(warning).expect("序列化失败");
++    let mut keys: Vec<&str> = json
++        .as_object()
++        .expect("线面为对象")
++        .keys()
++        .map(String::as_str)
++        .collect();
++    keys.sort_unstable();
++    assert_eq!(
++        keys,
++        vec!["kind", "message", "severity"],
++        "恰三键（零新增字段）"
++    );
++}
++
++/// 源码锚：文档头由「五条」改为六条口径；本地 `drift_severity()` 仍返回 `warn` 且注释改为
++/// 「写面只提示不阻断是设计选择」（不再声称「因为报告也 warn」）。
++#[test]
++#[allow(non_snake_case)]
++fn 第6条源码锚与档位口径() {
++    let own = include_str!("warnings.rs");
++    assert!(
++        own.contains("六个词"),
++        "文档头改为六条口径（「六个词」在案）"
++    );
++    assert!(
++        !own.contains("五条 upsert 判据"),
++        "旧「五条 upsert 判据」表述零残留"
++    );
++    assert!(
++        own.contains("写面只提示不阻断是设计选择")
++            || own.contains("这是设计选择，不是报告档位的投影"),
++        "档位注释改为设计选择口径"
++    );
++    assert!(
++        !own.contains("drift 侧两值恒落报告的 `warnings` 桶"),
++        "旧「因为报告也 warn」的理由句零残留"
++    );
++    let code = own
++        .lines()
++        .filter(|line| !line.trim_start().starts_with("//"))
++        .collect::<Vec<&str>>()
++        .join("\n");
++    assert_eq!(
++        code.matches("ApiFindingSeverity::Warn.as_str()").count(),
++        1,
++        "本地档位单点恰一处（仍 `warn`）"
++    );
++    assert!(
++        code.contains("fn drift_severity() -> &'static str"),
++        "本地档位函数形态不变"
++    );
++}
++
++/// 异常（AC-3 反向锚）：`edit/` 目录零 `drift::check` 引用、零 `scan::` 引用；`warnings.rs`
++/// 零第二套 `load_model` 读盘（模型由入参注入）。
++#[test]
++#[allow(non_snake_case)]
++fn 写面不读判定面() {
++    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/edit");
++    let mut checked: Vec<String> = Vec::new();
++    for entry in fs::read_dir(&dir).expect("读 edit 目录失败") {
++        let path = entry.expect("目录项可读").path();
++        if path.extension().and_then(|extension| extension.to_str()) != Some("rs") {
++            continue;
++        }
++        let name = path
++            .file_name()
++            .map(|name| name.to_string_lossy().to_string())
++            .unwrap_or_default();
++        if name.ends_with("_test.rs") {
++            continue;
++        }
++        let text = fs::read_to_string(&path).expect("读源文件失败");
++        // doc 述及不算引用：只在非注释行里查
++        let code = text
++            .lines()
++            .filter(|line| !line.trim_start().starts_with("//"))
++            .collect::<Vec<&str>>()
++            .join("\n");
++        for forbidden in ["drift::check", "scan::"] {
++            assert!(
++                !code.contains(forbidden),
++                "{name} 内零 {forbidden}（写面不读判定面）"
++            );
++        }
++        checked.push(name);
++    }
++    assert!(
++        checked.len() >= 4,
++        "edit/ 目录的四个产品文件全部核对：{checked:?}"
++    );
++
++    let own = include_str!("warnings.rs");
++    assert!(
++        !own.contains("load_model"),
++        "第 6 条不引入第二套读盘（模型由入参注入）"
++    );
++    assert!(
++        own.contains("duplicate_root"),
++        "判据复用根唯一判据单点（不另写归一 / 前缀比较）"
++    );
++}
+diff --git a/crates/core/archi/src/scan/mod.rs b/crates/core/archi/src/scan/mod.rs
+index 18c2a362e3f3..366d5502a7b1 100644
+--- a/crates/core/archi/src/scan/mod.rs
++++ b/crates/core/archi/src/scan/mod.rs
+@@ -19,8 +19,8 @@ use foundation::cancel::CancelFlag;
+ use ignore::WalkBuilder;
+ 
+ use crate::drift::report::{
+-    ArchiDriftEntry, ArchiDriftKind, ArchiExcludedFile, ArchiMatchedElement, ArchiScanReport,
+-    ArchiUnresolvedFile,
++    ArchiDriftEntry, ArchiDriftKind, ArchiDriftOccurrence, ArchiExcludedFile, ArchiMatchedElement,
++    ArchiScanReport, ArchiUnresolvedFile,
+ };
+ use crate::drift::CheckError;
+ use crate::dto::ArchiElement;
+@@ -127,7 +127,8 @@ pub struct ScanInput<'a> {
+ pub struct ScanOutcome {
+     /// 扫描面事实
+     pub report: ArchiScanReport,
+-    /// 扫描侧留痕条目（`ambiguousOwner` 事实；`drift` 只按档位归置，不重算归属）
++    /// 扫描侧留痕条目（`ambiguousOwner` 事实，**按候选集聚合成一条**；`drift` 只按档位
++    /// 归置，不重算归属）
+     pub findings: Vec<ArchiDriftEntry>,
+     /// 跨元素依赖事实（已剔除同元素内边）
+     pub edges: Vec<DependencyEdge>,
+@@ -177,10 +178,16 @@ pub fn scan(input: ScanInput<'_>) -> Result<ScanOutcome, CheckError> {
+ 
+     // ④ 归属（唯一最长前缀）：命中即入 `matchedFiles[]`——归属是事实面，不读元素档位；
+     //    `unmatchedFiles[]` 因此只剩「真无主」与「归属不确定」两类。
++    //
++    //    **`ambiguousOwner` 按候选集聚合成一条**（升档到 `errors[]` 之后，一次模型笔误
++    //    不该产 N 条违例）：键直接用 `owner_of` 给出的候选集（`OwnerIndex` 内部是
++    //    `BTreeMap`，已是字典序去重，故不重排、不再归一），值是命中该候选集的文件。
++    //    `unmatchedFiles[]` 仍**逐文件**留痕——它是事实投影，MUST NOT 跟着聚合。
+     let owners = OwnerIndex::build(input.elements);
+     let mut unmatched_files: Vec<String> = Vec::new();
+     let mut findings: Vec<ArchiDriftEntry> = Vec::new();
+     let mut matched_files: BTreeMap<String, Vec<String>> = BTreeMap::new();
++    let mut ambiguous: BTreeMap<Vec<String>, Vec<String>> = BTreeMap::new();
+     let mut owned: Vec<(String, String)> = Vec::new();
+     for rel in &kept {
+         match owners.owner_of(rel) {
+@@ -193,29 +200,37 @@ pub fn scan(input: ScanInput<'_>) -> Result<ScanOutcome, CheckError> {
+             }
+             Owner::Ambiguous(candidates) => {
+                 unmatched_files.push(rel.clone());
+-                findings.push(ArchiDriftEntry {
+-                    kind: ArchiDriftKind::AmbiguousOwner,
+-                    from: None,
+-                    to: None,
+-                    gate: None,
+-                    message: format!(
+-                        "归属不确定：{} 同时命中 {} 个元素的同长 path 前缀（{}）——不任选，\
+-                         不参与判定",
+-                        rel,
+-                        candidates.len(),
+-                        candidates.join(" / ")
+-                    ),
+-                    occurrences: vec![crate::drift::report::ArchiDriftOccurrence {
+-                        file: rel.clone(),
+-                        line: 0,
+-                        specifier: None,
+-                        type_only: false,
+-                    }],
+-                });
++                ambiguous.entry(candidates).or_default().push(rel.clone());
+             }
+             Owner::None => unmatched_files.push(rel.clone()),
+         }
+     }
++    // 组间序由键序（候选集字典序）决定、组内序由 `kept` 的既有字典序决定 ⇒ 报告字节确定。
++    // 组内不截断（`clip` 兜底在反馈装配侧，事实面不丢文件）。
++    for (candidates, files) in ambiguous {
++        findings.push(ArchiDriftEntry {
++            kind: ArchiDriftKind::AmbiguousOwner,
++            from: None,
++            to: None,
++            gate: None,
++            message: format!(
++                "归属不确定：{} 个文件的路径同时命中 {} 个元素的同长 path 前缀（{}）——\
++                 不任选，不参与判定",
++                files.len(),
++                candidates.len(),
++                candidates.join(" / ")
++            ),
++            occurrences: files
++                .into_iter()
++                .map(|file| ArchiDriftOccurrence {
++                    file,
++                    line: 0,
++                    specifier: None,
++                    type_only: false,
++                })
++                .collect(),
++        });
++    }
+ 
+     // ⑤ 逐文件抽取（按扩展名选解析器）→ specifier 落盘 → 目标归属 → 成边
+     let mut ts = ts::TsResolver::new(input.root);
+diff --git a/crates/core/archi/src/scan/mod_test.rs b/crates/core/archi/src/scan/mod_test.rs
+index 548c8b1223e3..6fbdba6a472b 100644
+--- a/crates/core/archi/src/scan/mod_test.rs
++++ b/crates/core/archi/src/scan/mod_test.rs
+@@ -1518,3 +1518,241 @@ fn 白名单重复项去重() {
+         outcome.report.excluded
+     );
+ }
++
++// ---------------------------------------------------------------------------
++// `ambiguousOwner` 按候选集聚合成一条（AC-4 聚合 + AC-14 反向锚）
++// ---------------------------------------------------------------------------
++
++/// 同候选集夹具：`pairs`（每个候选集两个 FQN）各认领同一组 `path`，`files` 全部落在首个
++/// 候选集的目录下。
++fn ambiguous_elements(pairs: &[(&str, &str, &str)]) -> Vec<ArchiElement> {
++    let mut elements: Vec<ArchiElement> = Vec::new();
++    for &(left, right, path) in pairs {
++        elements.push(element(left, GateTier::Warn, &[path]));
++        elements.push(element(right, GateTier::Warn, &[path]));
++    }
++    elements
++}
++
++/// 正向（AC-4）：同一候选集命中 3 个文件 ⇒ `findings` 里 `ambiguousOwner` 恰 **1 条**、
++/// `occurrences.len() == 3`；`unmatched_files[]` 仍逐文件 3 条。
++#[test]
++#[allow(non_snake_case)]
++fn 归属不确定按候选集聚合成一条() {
++    let temp = TempDir::new("ambiguous-aggregate");
++    for name in ["x", "y", "z"] {
++        temp.write(&format!("src/aa/{name}.ts"), "export const a = 1;\n");
++    }
++    let elements = ambiguous_elements(&[("App.Zeta", "App.Alpha", "src/aa/")]);
++    let outcome = scan_full(temp.root(), &elements, &[]).expect("扫描应成功");
++
++    assert_eq!(
++        outcome.findings.len(),
++        1,
++        "按候选集聚合成一条（不按文件铺开）：{:?}",
++        outcome.findings
++    );
++    assert_eq!(
++        outcome.findings[0].kind,
++        crate::drift::ArchiDriftKind::AmbiguousOwner,
++        "留痕 kind 为 ambiguousOwner"
++    );
++    assert_eq!(
++        outcome.findings[0].occurrences.len(),
++        3,
++        "`occurrences` 承载全部命中文件（不截断）"
++    );
++    assert_eq!(
++        outcome.report.unmatched_files.len(),
++        3,
++        "事实投影不聚合（逐文件留痕）：{:?}",
++        outcome.report.unmatched_files
++    );
++    assert!(
++        outcome.edges.is_empty(),
++        "归属不确定的文件一律不参与抽取（零边）"
++    );
++}
++
++/// 正向：两个不同候选集各命中 2 文件 ⇒ 恰 2 条，每条 `occurrences` 长度 2；组间序 = 候选集
++/// 字典序（两次扫描逐值相等）。
++#[test]
++#[allow(non_snake_case)]
++fn 归属不确定两组各聚一条() {
++    let temp = TempDir::new("ambiguous-two-groups");
++    for name in ["x", "y"] {
++        temp.write(&format!("src/aa/{name}.ts"), "export const a = 1;\n");
++        temp.write(&format!("src/bb/{name}.ts"), "export const b = 1;\n");
++    }
++    let elements = ambiguous_elements(&[
++        ("App.Zeta", "App.Alpha", "src/aa/"),
++        ("App.Delta", "App.Charlie", "src/bb/"),
++    ]);
++    let outcome = scan_full(temp.root(), &elements, &[]).expect("扫描应成功");
++    assert_eq!(
++        outcome.findings.len(),
++        2,
++        "两组各一条：{:?}",
++        outcome.findings
++    );
++    for finding in &outcome.findings {
++        assert_eq!(
++            finding.kind,
++            crate::drift::ArchiDriftKind::AmbiguousOwner,
++            "两条同 kind"
++        );
++        assert_eq!(finding.occurrences.len(), 2, "每组两个文件");
++    }
++    let first_group: Vec<String> = outcome.findings[0]
++        .occurrences
++        .iter()
++        .map(|occurrence| occurrence.file.clone())
++        .collect();
++    assert_eq!(
++        first_group,
++        vec!["src/aa/x.ts".to_owned(), "src/aa/y.ts".to_owned()],
++        "组内序 = 命中文件字典序"
++    );
++
++    let again = scan_full(temp.root(), &elements, &[]).expect("扫描应成功");
++    assert_eq!(outcome.findings, again.findings, "同一输入两次扫描逐值相等");
++}
++
++/// 边界（超大列表）：50 个文件命中同一候选集 ⇒ 1 条 + 50 个 `occurrences`（不截断）。
++#[test]
++#[allow(non_snake_case)]
++fn 归属不确定五十文件不截断() {
++    let temp = TempDir::new("ambiguous-fifty");
++    for index in 0..50 {
++        temp.write(&format!("src/aa/f{index:02}.ts"), "export const a = 1;\n");
++    }
++    let elements = ambiguous_elements(&[("App.Zeta", "App.Alpha", "src/aa/")]);
++    let outcome = scan_full(temp.root(), &elements, &[]).expect("扫描应成功");
++    assert_eq!(outcome.findings.len(), 1, "仍是一条");
++    assert_eq!(outcome.findings[0].occurrences.len(), 50, "零截断");
++    assert_eq!(outcome.report.unmatched_files.len(), 50, "事实面同样 50 条");
++}
++
++/// 异常（字段面）：候选集 3 个 FQN ⇒ `message` 点名全部三个；`from` / `to` / `gate` 恒
++/// `None`；`line = 0`、`specifier = None`、`type_only = false`。
++#[test]
++#[allow(non_snake_case)]
++fn 归属不确定message点名全部候选() {
++    let temp = TempDir::new("ambiguous-message");
++    temp.write("src/aa/x.ts", "export const a = 1;\n");
++    let mut elements = ambiguous_elements(&[("App.Zeta", "App.Alpha", "src/aa/")]);
++    elements.push(element("App.Middle", GateTier::Warn, &["src/aa"]));
++    let outcome = scan_full(temp.root(), &elements, &[]).expect("扫描应成功");
++    assert_eq!(outcome.findings.len(), 1, "三方同长仍是同一条冲突");
++    let finding = &outcome.findings[0];
++    for fqn in ["App.Alpha", "App.Middle", "App.Zeta"] {
++        assert!(
++            finding.message.contains(fqn),
++            "message 点名候选元素 {fqn}：{}",
++            finding.message
++        );
++    }
++    assert!(
++        finding.message.contains("1 个文件") && finding.message.contains("3 个元素"),
++        "message 给出文件计数与候选计数：{}",
++        finding.message
++    );
++    assert!(finding.from.is_none(), "无 `from`（不是关系条目）");
++    assert!(finding.to.is_none(), "无 `to`");
++    assert!(finding.gate.is_none(), "无 `gate`（归属不读档位）");
++    for occurrence in &finding.occurrences {
++        assert_eq!(occurrence.line, 0, "`line = 0`（文件级事实）");
++        assert!(occurrence.specifier.is_none(), "无 specifier");
++        assert!(!occurrence.type_only, "`type_only = false`");
++    }
++}
++
++/// 边界（真无主 vs 归属不确定）：`Owner::None` 的文件 ⇒ 零 `findings`、仍进
++/// `unmatchedFiles[]`（不进聚合）。
++#[test]
++#[allow(non_snake_case)]
++fn 真无主文件零findings() {
++    let temp = TempDir::new("unowned-no-findings");
++    temp.write("src/orphan/x.ts", "export const a = 1;\n");
++    temp.write("src/aa/x.ts", "export const b = 1;\n");
++    let elements = ambiguous_elements(&[("App.Zeta", "App.Alpha", "src/aa/")]);
++    let outcome = scan_full(temp.root(), &elements, &[]).expect("扫描应成功");
++
++    assert_eq!(outcome.findings.len(), 1, "只有归属不确定那一条");
++    assert!(
++        outcome
++            .report
++            .unmatched_files
++            .contains(&"src/orphan/x.ts".to_owned()),
++        "真无主文件仍逐文件留痕：{:?}",
++        outcome.report.unmatched_files
++    );
++    assert!(
++        !outcome.findings.iter().any(|finding| finding
++            .occurrences
++            .iter()
++            .any(|occurrence| occurrence.file == "src/orphan/x.ts")),
++        "真无主不进聚合条目"
++    );
++}
++
++/// 边界（空容器）：零源文件 / 全排除 ⇒ 零 `findings`、零 `unmatchedFiles`。
++#[test]
++#[allow(non_snake_case)]
++fn 零源文件零findings() {
++    let temp = TempDir::new("ambiguous-empty");
++    let elements = ambiguous_elements(&[("App.Zeta", "App.Alpha", "src/aa/")]);
++    let outcome = scan_full(temp.root(), &elements, &[]).expect("扫描应成功");
++    assert_eq!(outcome.report.scanned_files, 0, "零源文件");
++    assert!(outcome.findings.is_empty(), "零 findings");
++    assert!(outcome.report.unmatched_files.is_empty(), "零 unmatched");
++
++    temp.write("src/aa/x.ts", "export const a = 1;\n");
++    let excluded = scan_full(temp.root(), &elements, &["**/*.ts".to_owned()]).expect("扫描应成功");
++    assert_eq!(excluded.report.scanned_files, 0, "全排除 ⇒ 零可判文件");
++    assert!(excluded.findings.is_empty(), "全排除 ⇒ 零 findings");
++    assert!(
++        excluded.report.unmatched_files.is_empty(),
++        "全排除 ⇒ 零 unmatched"
++    );
++    assert_eq!(
++        excluded.report.excluded.len(),
++        1,
++        "被排除文件逐条留痕（与聚合无关）"
++    );
++}
++
++/// 异常（AC-14 反向锚）：`scan/mod.rs` 零「按成因分档」的第二份判据——`ambiguous` 的候选集
++/// 来源不做特判，`Owner::Ambiguous` 只在一处被消费；`FileTreeMark::ambiguous` 词面逐字保留。
++#[test]
++#[allow(non_snake_case)]
++fn 归属不确定零成因特判() {
++    let source = include_str!("mod.rs");
++    assert_eq!(
++        source
++            .matches("kind: ArchiDriftKind::AmbiguousOwner")
++            .count(),
++        1,
++        "`ambiguousOwner` 条目只有一处生产点"
++    );
++    assert_eq!(
++        source.matches("ambiguous.entry(candidates)").count(),
++        1,
++        "聚合键直接取 `owner_of` 给出的候选集（零二次归一 / 零成因特判）"
++    );
++    for forbidden in ["disambiguate", "cause_of", "resolve_ambiguous"] {
++        assert!(
++            !source.contains(forbidden),
++            "零「按成因分档」的第二份判据：{forbidden}"
++        );
++    }
++    let dto = include_str!("../dto.rs");
++    assert!(
++        dto.contains("FileTreeMark::Ambiguous => \"ambiguous\""),
++        "`FileTreeMark::ambiguous` 词面逐字保留"
++    );
++    assert!(
++        include_str!("owner.rs").contains("Ambiguous(Vec<String>)"),
++        "`Owner::Ambiguous` 载荷形态逐字保留"
++    );
++}
+diff --git a/crates/infra/agent/src/archi_knowledge_test.rs b/crates/infra/agent/src/archi_knowledge_test.rs
+index a7eba18fed10..8d11f8fe309b 100644
+--- a/crates/infra/agent/src/archi_knowledge_test.rs
++++ b/crates/infra/agent/src/archi_knowledge_test.rs
+@@ -1132,3 +1132,154 @@ fn 设计顺序跨相位且零单相位三步() {
+         );
+     }
+ }
++
++// ---------------------------------------------------------------------------
++// 骨架 ↔ `FixScope` 的可指对应（AC-7：新增 scope 未补映射即红）
++// ---------------------------------------------------------------------------
++
++use archi::drift::report::{FixScope, FixTarget};
++
++/// 七字段族的可指认映射：骨架串 ↔ 处置对象（两张清单的连线单点）。
++const FIELD_FAMILIES: [(&str, FixScope); 7] = [
++    ("元素", FixScope::ElementExists),
++    ("`kind`", FixScope::Kind),
++    ("层级", FixScope::Hierarchy),
++    ("关系方向", FixScope::Relation),
++    ("`path`", FixScope::Path),
++    ("`entry`", FixScope::Entry),
++    ("关系上选用的名字", FixScope::RelationApis),
++];
++
++/// 骨架里 `## <标题>` 段的正文切片（到下一个 `## ` 或文末）。
++fn section(title: &str) -> &'static str {
++    let header = format!("## {title}\n");
++    let start = SKELETON
++        .find(header.as_str())
++        .unwrap_or_else(|| panic!("骨架缺段 `{title}`"));
++    let rest = &SKELETON[start + header.len()..];
++    let end = rest.find("\n## ").map_or(rest.len(), |index| index);
++    &rest[..end]
++}
++
++/// 正向（AC-7 七族）：七个字段族的骨架串与 `FixScope` 名字集逐对可指；映射值两两不等（七
++/// 个族不共用一个 scope）。
++#[test]
++fn 七字段族与处置对象逐对可指认() {
++    let topology = section("拓扑与登记两层");
++    for (phrase, scope) in FIELD_FAMILIES {
++        assert!(
++            topology.contains(phrase),
++            "「拓扑与登记两层」段应点名字段族 {phrase}（{}）：{topology}",
++            scope.as_str()
++        );
++    }
++    let mapped: Vec<&str> = FIELD_FAMILIES
++        .iter()
++        .map(|(_, scope)| scope.as_str())
++        .collect();
++    let mut sorted = mapped.clone();
++    sorted.sort_unstable();
++    let mut deduped = sorted.clone();
++    deduped.dedup();
++    assert_eq!(
++        deduped, sorted,
++        "七族逐对一一对应（无两族共用 scope）：{mapped:?}"
++    );
++
++    // 字面同名的四个字段位（`kind` / `path` / `entry` / `relationApis` 的名字半边）在段内
++    // 逐字在场——审阅者无需查表即可指认
++    for literal in ["`kind`", "`path`", "`entry`"] {
++        assert!(topology.contains(literal), "段内逐字在场：{literal}");
++    }
++    assert!(
++        FIELD_FAMILIES
++            .iter()
++            .all(|(_, scope)| scope.layer() == FixTarget::Topology
++                || scope.layer() == FixTarget::Registry),
++        "七族的落点层都派生自 `layer()`（两层而非相位）"
++    );
++}
++
++/// 正常（AC-7 三资产）：`Schema` ↔「schema（唯一凭据）」、`Doc` ↔「md 答理由」在「三资产
++/// 分工」段内可指认；四拓扑值词在该段零出现（资产不进拓扑列）。
++#[test]
++fn 三资产分工与处置对象可指认() {
++    let assets = section("三资产分工");
++    assert!(
++        assets.contains("schema（唯一凭据）"),
++        "`Schema` 的骨架串在案：{assets}"
++    );
++    assert!(assets.contains("md 答理由"), "`Doc` 的骨架串在案：{assets}");
++    assert_eq!(FixScope::Schema.as_str(), "schema", "`Schema` 词面");
++    assert_eq!(FixScope::Doc.as_str(), "doc", "`Doc` 词面");
++    for topology_scope in [
++        FixScope::ElementExists,
++        FixScope::Kind,
++        FixScope::Hierarchy,
++        FixScope::Relation,
++    ] {
++        assert!(
++            !assets.contains(topology_scope.as_str()),
++            "资产段零拓扑列词：{}",
++            topology_scope.as_str()
++        );
++    }
++}
++
++/// 异常（AC-7 零判据三字段）：`desc` / `summary` / `metadata` 在 `FixScope::ALL` 的 `as_str`
++/// 集合零命中（含大小写变体）；三者仍留在「拓扑与登记两层」段（零判据对象但不改写骨架）。
++#[test]
++fn 零判据三字段不入处置对象() {
++    let words: Vec<&str> = FixScope::ALL.iter().map(|scope| scope.as_str()).collect();
++    for field in ["desc", "summary", "metadata"] {
++        for word in &words {
++            assert_ne!(
++                word.to_lowercase(),
++                field,
++                "自由文本字段 {field} MUST NOT 成为处置对象"
++            );
++        }
++        assert!(
++            section("拓扑与登记两层").contains(field),
++            "三字段仍在骨架的拓扑列：{field}"
++        );
++    }
++}
++
++/// 正常（AC-7 闭包）：`FixScope::ALL` 每值都可在两段内指认——七族映射 ∪ 两份资产 == 全集；
++/// 缺一项即红并列出缺失清单（「新增 scope 未补映射即红」）。
++#[test]
++fn 处置对象闭包九值可指认() {
++    let mut mapped = Vec::new();
++    for (_, scope) in FIELD_FAMILIES {
++        mapped.push(scope);
++    }
++    mapped.push(FixScope::Schema);
++    mapped.push(FixScope::Doc);
++
++    let mut missing: Vec<&str> = FixScope::ALL
++        .iter()
++        .copied()
++        .filter(|scope| !mapped.contains(scope))
++        .map(|scope| scope.as_str())
++        .collect();
++    missing.sort_unstable();
++    assert!(
++        missing.is_empty(),
++        "`FixScope::ALL` 的每值都需在骨架里可指认，缺失：{missing:?}"
++    );
++    assert_eq!(
++        mapped.len(),
++        FixScope::ALL.len(),
++        "映射表与 `ALL` 同长（9 = 7 + 2）"
++    );
++
++    // 层级词（`topology` / `registry`）不是可指认命中：骨架说的是两层，不是枚举值
++    let skeleton = skeleton();
++    for layer_word in ["topology", "registry"] {
++        assert!(
++            !skeleton.contains(layer_word),
++            "层级词不作为可指认命中：{layer_word}"
++        );
++    }
++}
+diff --git a/crates/infra/agent/src/sdk/archi_tool_test.rs b/crates/infra/agent/src/sdk/archi_tool_test.rs
+index 680d6717f9ad..32af62b2b6ac 100644
+--- a/crates/infra/agent/src/sdk/archi_tool_test.rs
++++ b/crates/infra/agent/src/sdk/archi_tool_test.rs
+@@ -5182,3 +5182,175 @@ async fn 生成物写不动契约资产且未知名仍err() {
+         "文档 mtime 不变"
+     );
+ }
++
++// ---------------------------------------------------------------------------
++// 元素根重复的工具面（AC-9）：两个工具同文案源 / 零写盘 / 写面第六种 warning
++// ---------------------------------------------------------------------------
++
++/// 重复根模型（`App` 包 + 两模块同一条 `path`）。
++fn duplicate_root_model() -> String {
++    concat!(
++        "[element.\"App\"]\nkind = \"package\"\n\n",
++        "[element.\"App.Api\"]\nkind = \"domain\"\ngate = \"off\"\n\n",
++        "[element.\"App.Api.Subject\"]\nkind = \"module\"\ngate = \"warn\"\n",
++        "path = [\"./crates/shared/\"]\n\n",
++        "[element.\"App.Api.Fixture\"]\nkind = \"module\"\ngate = \"warn\"\n",
++        "path = [\"crates/shared\"]\n",
++    )
++    .to_owned()
++}
++
++/// 异常（AC-9）：`archi_generate` 在重复根模型下 `Err`（`is_error`）——文案含「元素根重复」
++/// 与两侧 FQN；注入的 `ArtifactWriter` 端口零回传、盘面字节快照前后相等（零写盘）；错误串
++/// 里零 `written` 形载荷（不是「空数组」）。
++#[tokio::test]
++async fn archi_generate重复根即err且零写盘() {
++    let dir = tempdir("generate-duplicate-root");
++    write_model(dir.path(), "01-api.toml", &duplicate_root_model());
++    write_file(dir.path(), "crates/shared/src/lib.rs", GENERATE_ENTRY);
++    let writer = Arc::new(RecordingWriter::new());
++    let context = with_writer(dir.path(), &writer);
++
++    let before = snapshot(dir.path());
++    let error = context
++        .execute(GENERATE_TOOL, &json!({}))
++        .await
++        .expect_err("重复根 ⇒ Err（is_error）");
++    assert!(error.contains("元素根重复"), "文案点名元素根重复：{error}");
++    for fqn in ["App.Api.Subject", "App.Api.Fixture"] {
++        assert!(error.contains(fqn), "文案点名两侧 FQN {fqn}：{error}");
++    }
++    assert!(error.contains("crates/shared"), "文案给归一根：{error}");
++    assert_eq!(writer.call_count(), 0, "端口零回传（渲染未到写盘一步）");
++    assert_eq!(
++        before,
++        snapshot(dir.path()),
++        "运行前后盘面字节相等（零写盘）"
++    );
++    for absent in ["written", "unchanged", "conflicts"] {
++        assert!(
++            !error.contains(absent),
++            "错误面零 `{absent}` 形载荷（不是空数组）：{error}"
++        );
++    }
++}
++
++/// 异常（AC-9 同文案源）：`archi_api(action = "check")` 在重复根模型下 `Err` 且文案含
++/// 「元素根重复」（与 `archi_generate` 同一文案源）。
++#[tokio::test]
++async fn archi_api_check重复根即err() {
++    let dir = tempdir("api-check-duplicate-root");
++    write_model(dir.path(), "01-api.toml", &duplicate_root_model());
++    write_file(dir.path(), "crates/shared/src/lib.rs", GENERATE_ENTRY);
++    let context = ArchiContext::new(dir.path().to_path_buf());
++
++    let error = context
++        .execute(ARCHI_API_TOOL, &json!({ "action": "check" }))
++        .await
++        .expect_err("重复根 ⇒ Err（is_error）");
++    assert!(error.contains("元素根重复"), "文案含元素根重复：{error}");
++    assert!(error.contains("（共 1 处）"), "文案含条数：{error}");
++}
++
++/// 正向（AC-9 零裁剪）：在模型里已有共根元素的前提下 upsert 造成跨元素同根 ⇒ 响应
++/// `warnings[]` 出现第六种 `kind`（`ambiguousOwner`）、`severity == "warn"`（工具面零裁剪
++/// 零重定档）。
++#[tokio::test]
++async fn archi_element跨元素同根出第六种warning() {
++    let dir = tempdir("element-duplicate-root");
++    write_model(
++        dir.path(),
++        "01-core.toml",
++        concat!(
++            "[element.\"App\"]\nkind = \"package\"\n\n",
++            "[element.\"App.Auth\"]\nkind = \"domain\"\npath = [\"./src/auth/\"]\n\n",
++            "[element.\"App.Billing\"]\nkind = \"module\"\npath = [\"./src/billing/\"]\n",
++        ),
++    );
++    let context = with_protect(dir.path());
++    let payload = element_write(
++        &context,
++        json!({ "action": "upsert", "element": "App.Billing", "path": ["./src/auth/"] }),
++    )
++    .await;
++
++    let warnings = payload["warnings"].as_array().expect("warnings 为数组");
++    let ambiguous: Vec<&Value> = warnings
++        .iter()
++        .filter(|warning| warning.get("kind").and_then(Value::as_str) == Some("ambiguousOwner"))
++        .collect();
++    assert_eq!(ambiguous.len(), 1, "恰一条 ambiguousOwner：{warnings:?}");
++    assert_eq!(
++        ambiguous[0]["severity"],
++        json!("warn"),
++        "写面只提示不阻断（工具面零重定档）：{:?}",
++        ambiguous[0]
++    );
++    let message = ambiguous[0]["message"].as_str().expect("message 为字符串");
++    assert!(message.contains("App.Auth"), "点名对端 FQN：{message}");
++    assert!(message.contains("App.Billing"), "点名本元素 FQN：{message}");
++    assert!(message.contains("src/auth"), "给出归一根：{message}");
++    assert_eq!(
++        payload["changed"],
++        json!(["path"]),
++        "只 `path` 一项变化（其余判据不触发）"
++    );
++}
++
++/// 异常（AC-9 两种边界）：①对端 `path` 是非法形态（`/abs` / `..`）⇒ 零 `ambiguousOwner`，
++/// 既有判据照常；②写闸拒收（必填字段缺失）⇒ 工具 `Err` 且模型字节零变化（写没发生 ⇒ 无
++/// 第 6 条可报）。
++#[tokio::test]
++async fn archi_element非法形态与写闸拒收() {
++    for (tag, illegal) in [("abs", "/abs"), ("dotdot", "..")] {
++        let dir = tempdir(&format!("element-illegal-{tag}"));
++        write_model(
++            dir.path(),
++            "01-core.toml",
++            &format!(
++                "[element.\"App\"]\nkind = \"package\"\n\n\
++                 [element.\"App.Auth\"]\nkind = \"domain\"\npath = [\"{illegal}\"]\n\n\
++                 [element.\"App.Billing\"]\nkind = \"module\"\npath = [\"./src/billing/\"]\n"
++            ),
++        );
++        let context = with_protect(dir.path());
++        let payload = element_write(
++            &context,
++            json!({ "action": "upsert", "element": "App.Billing", "path": ["./src/auth/"] }),
++        )
++        .await;
++        let warnings = payload["warnings"].as_array().expect("warnings 为数组");
++        assert!(
++            !warnings.iter().any(
++                |warning| warning.get("kind").and_then(Value::as_str) == Some("ambiguousOwner")
++            ),
++            "对端非法形态 {illegal:?} ⇒ 零 ambiguousOwner：{warnings:?}"
++        );
++    }
++
++    let dir = tempdir("element-write-gate");
++    write_model(
++        dir.path(),
++        "01-core.toml",
++        concat!(
++            "[element.\"App\"]\nkind = \"package\"\n\n",
++            "[element.\"App.Auth\"]\nkind = \"domain\"\npath = [\"./src/auth/\"]\n",
++        ),
++    );
++    let model_file = core_model_path(dir.path());
++    let before = fs::read(&model_file).expect("读模型失败");
++    let context = with_protect(dir.path());
++    let error = context
++        .execute(
++            ARCHI_ELEMENT_TOOL,
++            &json!({ "action": "upsert", "element": "App.New" }),
++        )
++        .await
++        .expect_err("新建缺 `kind` ⇒ 写闸拒收");
++    assert!(!error.is_empty(), "错误串非空：{error}");
++    assert_eq!(
++        fs::read(&model_file).expect("读模型失败"),
++        before,
++        "写没发生 ⇒ 模型字节零变化（无第 6 条可报）"
++    );
++}
+diff --git a/crates/infra/archi/src/runner.rs b/crates/infra/archi/src/runner.rs
+index 4c44999bc81a..8d2cda73620c 100644
+--- a/crates/infra/archi/src/runner.rs
++++ b/crates/infra/archi/src/runner.rs
+@@ -10,6 +10,7 @@
+ 
+ use std::path::Path;
+ 
++use archi::drift::report::{api_fix_scope, drift_fix_scope, FixTarget};
+ use archi::drift::{check, ArchiCheckStatus, ArchiDriftReport, CheckError};
+ use foundation::cancel::CancelFlag;
+ use foundation::layout::{change_reports, ReportSlot};
+@@ -24,9 +25,10 @@ use crate::LocalArchiCheck;
+ 
+ /// 失败态处置提示（**单常量两段可选句**，各占一行；取舍见 [`fix_hint`]）。
+ ///
+-/// 两段分别对两类缺陷的落点：拓扑类缺陷（缺元素 / 缺边 / `kind` 错）只有 `proposal` 能
+-/// 补；登记类（`entry` / `path` / `apis` / schema / doc）本相位可写。MUST NOT 拆成两个
+-/// 常量、MUST NOT 在 `prompts/` 静态角色 md 里另存第二份副本。
++/// 两段的段名与 `archi::drift::report` 的**两层**对齐（拓扑层在前、登记层在后）：拓扑层
++/// （`elementExists` / `kind` / `hierarchy` / `relation`）只有 `proposal` 能补；登记层
++/// （`relationApis` / `path` / `entry` / `schema` / `doc`）改登记字段或补资产。MUST NOT
++/// 拆成两个常量、MUST NOT 在 `prompts/` 静态角色 md 里另存第二份副本。
+ const FIX_HINT: &str = "拓扑类（缺元素 / 缺边 / kind 错）：先按模型改代码；若真实设计如此，应回 proposal 补拓扑声明，MUST NOT 在此处硬改代码消违例\n登记类（entry / path / apis / schema / doc）：改登记字段或补资产（本相位可写）；MUST NOT 改拓扑来迁就实现";
+ 
+ /// 截断留痕尾注。
+@@ -241,23 +243,42 @@ fn compose_text(report: &ArchiDriftReport, report_ref: Option<&str>) -> String {
+     }
+ }
+ 
+-/// 末行处置提示的**取舍判据**（零类别词表、零逐条分类）：拓扑段出现 ⟺ `errors` 或
+-/// `warnings` 非空；登记段出现 ⟺ `apiFindings` 非空。两句都缺（典型：仅模型结构错）即
+-/// 一条都不出现——结构错按既有「单列」形态呈现。
++/// 末行处置提示的**取舍判据**：按报告里命中的判据**类别**派生的落点层取段（映射表单源
++/// 在 `archi::drift::report`，本层零类别词表、零逐条分类）。
++///
++/// `FIX_HINT` 按行切段、按 [`FixTarget::ALL`] 的**固定序**（拓扑段在前、登记段在后）逐段
++/// 判命中——两句皆缺（典型：仅模型结构错）即一条都不出现，结构错按既有「单列」形态呈现。
++///
++/// **MUST NOT 按报告的桶推断**：`pathNotFound` 只落 `warnings[]` 却属登记层，
++/// `unfulfilledDeclaration` 与 `unusedDeclaration` 是 P3 对偶却分属两段——按桶取段会把
++/// 「改 `path` / 改 `apis`」指成「回 proposal 补拓扑声明」。
+ fn fix_hint(report: &ArchiDriftReport) -> String {
+-    let mut segments = FIX_HINT.split('\n');
++    let segments: Vec<&str> = FIX_HINT.split('\n').collect();
+     let mut lines: Vec<&str> = Vec::new();
+-    let topology = segments.next();
+-    let registry = segments.next();
+-    if !report.errors.is_empty() || !report.warnings.is_empty() {
+-        lines.extend(topology);
+-    }
+-    if !report.api_findings.is_empty() {
+-        lines.extend(registry);
++    for (index, target) in FixTarget::ALL.into_iter().enumerate() {
++        if !layer_hit(target, report) {
++            continue;
++        }
++        if let Some(segment) = segments.get(index) {
++            lines.push(segment);
++        }
+     }
+     lines.join("\n")
+ }
+ 
++/// 该落点层是否被报告里任一判据点名（三层条目各按自身的 `kind` 取 scope，任一等即命中）。
++fn layer_hit(target: FixTarget, report: &ArchiDriftReport) -> bool {
++    report
++        .errors
++        .iter()
++        .chain(report.warnings.iter())
++        .any(|entry| drift_fix_scope(entry.kind).layer() == target)
++        || report
++            .api_findings
++            .iter()
++            .any(|finding| api_fix_scope(finding.kind).layer() == target)
++}
++
+ /// 追加末行提示（取舍后为空即不追加）。
+ fn append_fix_hint(text: &mut String, report: &ArchiDriftReport) {
+     let hint = fix_hint(report);
+diff --git a/crates/infra/archi/src/runner_test.rs b/crates/infra/archi/src/runner_test.rs
+index 1780d484a534..744b2c4dd074 100644
+--- a/crates/infra/archi/src/runner_test.rs
++++ b/crates/infra/archi/src/runner_test.rs
+@@ -1698,24 +1698,62 @@ fn api_findings参与passed的error档() {
+     assert_eq!(before_report.errors, after_report.errors, "errors 面零变化");
+ }
+ 
+-/// 边界（AC-4）：`ArchiCheckOutcome` 的五字段面（`passed` / `diagnostics` / `fault` /
++/// 边界（AC-4 / AC-6）：`ArchiCheckOutcome` 的五字段面（`passed` / `diagnostics` / `fault` /
+ /// `report_dir` / `report_ref`）不含契约槽位——槽位只在报告文件里；`passed` 的派生
+ /// 单点只读 `report.passed()`（源码自证，零第二份双判）。
++///
++/// 第三锚随取段判据退役而改写：旧锚 `report.api_findings.is_empty()` 钉的是「按槽位空否
++/// 推断取段」的改前形态，改后按每条判据的落点层逐条取层已成唯一口径。现锚为可执行的
++/// 形态化锚——`layer_hit` 内逐条 `report.api_findings.iter()` 经 `api_fix_scope(kind)
++/// .layer()` 取层，漂移三层条目经 `drift_fix_scope(kind).layer()` 取层；取段链 `fix_hint`
++/// 只经 `FixTarget::ALL` + `layer_hit` 派段。两处皆零 `is_empty()` 槽位推断。
+ #[test]
+ fn 槽位不进outcome且passed派生单点() {
++    fn body<'a>(source: &'a str, signature: &str) -> &'a str {
++        let rest = &source[source
++            .find(signature)
++            .unwrap_or_else(|| panic!("缺少函数签名 `{signature}`"))..];
++        &rest[..rest.find("\n}\n").expect("函数体以 `}` 收尾") + 1]
++    }
++
+     let source = include_str!("runner.rs");
+     assert!(
+         !source.contains("api_findings["),
+-        "runner.rs 零逐条读契约判据（只判槽位空否，不做第二套判定）"
++        "runner.rs 零逐条索引读契约判据（逐条只取层 `api_fix_scope(kind).layer()`，\
++         不做第二套判定）"
+     );
+     assert!(
+         source.contains("let passed = report.passed();"),
+         "passed 只经报告门禁布尔单点"
+     );
+-    assert!(
+-        source.contains("report.api_findings.is_empty()"),
+-        "末行提示的登记段取舍只读槽位空否（不改门禁布尔）"
+-    );
++
++    let layer_hit = body(source, "fn layer_hit(");
++    let compact: String = layer_hit.split_whitespace().collect();
++    for needle in [
++        "report.api_findings.iter()",
++        "api_fix_scope(finding.kind).layer()",
++        "drift_fix_scope(entry.kind).layer()",
++    ] {
++        assert!(
++            compact.contains(needle),
++            "取段按层：`layer_hit` 内逐条取层形态在案（{needle} 命中）：{compact}"
++        );
++    }
++
++    let fix_hint = body(source, "fn fix_hint(");
++    for needle in ["FixTarget::ALL", "layer_hit("] {
++        assert!(
++            fix_hint.contains(needle),
++            "取段链只经 `FixTarget::ALL` + `layer_hit`（{needle} 命中）：{fix_hint}"
++        );
++    }
++
++    for (label, text) in [("layer_hit", layer_hit), ("fix_hint", fix_hint)] {
++        assert!(
++            !text.contains("is_empty()"),
++            "{label} 内零 `is_empty()` 槽位推断（取段只看判据的落点层，不看槽位空否）"
++        );
++    }
+ }
+ 
+ /// 边界（AC-16 零债务消解）：`ArchiCheckRunner` 实现体、`FIX_HINT` / `TRUNCATED` 常量
+@@ -2805,3 +2843,410 @@ fn lib导出面mod_runner私有且pub_use只增一名() {
+     let boxed: Arc<dyn ArtifactGenerateRunner> = Arc::new(crate::LocalArtifactGenerate::new());
+     assert_eq!(std::mem::size_of_val(&*boxed), 0, "零字段（ZST）");
+ }
++
++// ---------------------------------------------------------------------------
++// 取段判据的换面（AC-6）：按判据的处置层取段，不按报告的桶推断
++// ---------------------------------------------------------------------------
++
++/// 段名常量（与 `FIX_HINT` 逐字对齐；若常量改口，此处三处断言同时红）。
++const TOPOLOGY_SEGMENT: &str = "拓扑类（缺元素 / 缺边 / kind 错）";
++const REGISTRY_SEGMENT: &str = "登记类（entry / path / apis / schema / doc）";
++
++/// 正向（AC-6 ①，改前会红即缺陷证据）：报告只含 `pathNotFound`（`warn`、`Path` → 登记层）
++/// ⇒ **只出登记段**，拓扑段零命中。
++#[test]
++fn 末行pathNotFound只出登记段() {
++    let temp = TempDir::new().expect("建临时目录失败");
++    write_model_quiet(
++        temp.path(),
++        "[element.\"Auth\"]\nkind = \"module\"\npath = [\"./src/auth/\"]\n\n\
++         [element.\"Ghost\"]\nkind = \"module\"\npath = [\"./src/ghost/\"]\n",
++    );
++    write(
++        temp.path(),
++        "src/auth/token.ts",
++        "export const token = 1;\n",
++    );
++
++    let outcome = run(temp.path(), "demo", CancelFlag::never()).expect("runner 不 Err");
++    let report = read_report(&outcome.report_ref.clone().expect("报告应落盘"));
++    assert_eq!(
++        report.status,
++        ArchiCheckStatus::Warnings,
++        "夹具应为 warnings"
++    );
++    assert_eq!(
++        report
++            .warnings
++            .iter()
++            .map(|entry| entry.kind.as_str())
++            .collect::<Vec<&str>>(),
++        vec!["pathNotFound"],
++        "夹具只含 `pathNotFound`：{:?}",
++        report.warnings
++    );
++    assert_eq!(
++        outcome.diagnostics.matches(REGISTRY_SEGMENT).count(),
++        1,
++        "登记段恰一次：{}",
++        outcome.diagnostics
++    );
++    assert_eq!(
++        outcome.diagnostics.matches(TOPOLOGY_SEGMENT).count(),
++        0,
++        "拓扑段零命中（按桶推断会错出）：{}",
++        outcome.diagnostics
++    );
++}
++
++/// 正向（AC-6 ②）：报告只含 `undeclaredDependency`（`Relation` → 拓扑层）⇒ 只出拓扑段。
++#[test]
++fn 末行undeclaredDependency只出拓扑段() {
++    let temp = TempDir::new().expect("建临时目录失败");
++    write_model_quiet(
++        temp.path(),
++        "[element.\"Auth\"]\nkind = \"module\"\npath = [\"./src/auth/\"]\n\n\
++         [element.\"Billing\"]\nkind = \"module\"\npath = [\"./src/billing/\"]\n",
++    );
++    write(
++        temp.path(),
++        "src/auth/token.ts",
++        "export const token = 1;\n",
++    );
++    write(
++        temp.path(),
++        "src/billing/x.ts",
++        "import { token } from '../auth/token';\n",
++    );
++
++    let outcome = run(temp.path(), "demo", CancelFlag::never()).expect("runner 不 Err");
++    let report = read_report(&outcome.report_ref.clone().expect("报告应落盘"));
++    assert_eq!(
++        report
++            .warnings
++            .iter()
++            .map(|entry| entry.kind.as_str())
++            .collect::<Vec<&str>>(),
++        vec!["undeclaredDependency"],
++        "夹具只含 `undeclaredDependency`"
++    );
++    assert_eq!(
++        outcome.diagnostics.matches(TOPOLOGY_SEGMENT).count(),
++        1,
++        "拓扑段恰一次：{}",
++        outcome.diagnostics
++    );
++    assert_eq!(
++        outcome.diagnostics.matches(REGISTRY_SEGMENT).count(),
++        0,
++        "登记段零命中（契约面零判据）：{}",
++        outcome.diagnostics
++    );
++}
++
++/// 正向（AC-6 ③ + ⑧）：只有 `ambiguousOwner`（升档后落 `errors[]`、`Path` → 登记层）⇒
++/// 只出登记段——不因在 `errors` 桶而被判成拓扑；`apiFindings` 空时拓扑段仍缺席。
++#[test]
++fn 末行ambiguousOwner只出登记段() {
++    let temp = TempDir::new().expect("建临时目录失败");
++    write_model_quiet(
++        temp.path(),
++        "[element.\"Zeta\"]\nkind = \"module\"\npath = [\"./src/aa/\"]\n\n\
++         [element.\"Alpha\"]\nkind = \"module\"\npath = [\"./src/aa/\"]\n",
++    );
++    write(temp.path(), "src/aa/x.ts", "export const token = 1;\n");
++
++    let outcome = run(temp.path(), "demo", CancelFlag::never()).expect("runner 不 Err");
++    let report = read_report(&outcome.report_ref.clone().expect("报告应落盘"));
++    assert_eq!(report.status, ArchiCheckStatus::Errors, "夹具应为 errors");
++    assert_eq!(
++        report
++            .errors
++            .iter()
++            .map(|entry| entry.kind.as_str())
++            .collect::<Vec<&str>>(),
++        vec!["ambiguousOwner"],
++        "`errors[]` 只含 ambiguousOwner（`warnings[]` 空）"
++    );
++    assert!(report.api_findings.is_empty(), "夹具契约面零判据");
++    assert_eq!(
++        outcome.diagnostics.matches(REGISTRY_SEGMENT).count(),
++        1,
++        "登记段恰一次：{}",
++        outcome.diagnostics
++    );
++    assert_eq!(
++        outcome.diagnostics.matches(TOPOLOGY_SEGMENT).count(),
++        0,
++        "拓扑段缺席（桶不是取段判据）：{}",
++        outcome.diagnostics
++    );
++    assert!(!outcome.passed, "升档后门禁失败");
++}
++
++/// 正向（AC-6 ④ 混合）：`pathNotFound`（登记）+ `undeclaredDependency`（拓扑）+
++/// `docMissing`（登记）⇒ 两段各恰一次。
++#[test]
++fn 末行混合两段各一次() {
++    let temp = TempDir::new().expect("建临时目录失败");
++    write_model(
++        temp.path(),
++        "[element.\"Auth\"]\nkind = \"module\"\npath = [\"./src/auth/\"]\n\n\
++         [element.\"Billing\"]\nkind = \"module\"\npath = [\"./src/billing/\"]\n\n\
++         [element.\"Ghost\"]\nkind = \"module\"\npath = [\"./src/ghost/\"]\n",
++    );
++    write(
++        temp.path(),
++        "src/auth/token.ts",
++        "export const token = 1;\n",
++    );
++    write(
++        temp.path(),
++        "src/billing/x.ts",
++        "import { token } from '../auth/token';\n",
++    );
++
++    let outcome = run(temp.path(), "demo", CancelFlag::never()).expect("runner 不 Err");
++    let report = read_report(&outcome.report_ref.clone().expect("报告应落盘"));
++    let kinds: Vec<&str> = report
++        .warnings
++        .iter()
++        .map(|entry| entry.kind.as_str())
++        .collect();
++    assert!(
++        kinds.contains(&"undeclaredDependency") && kinds.contains(&"pathNotFound"),
++        "漂移两桶齐备：{kinds:?}"
++    );
++    assert!(
++        report
++            .api_findings
++            .iter()
++            .any(|finding| finding.kind == ArchiApiFindingKind::DocMissing),
++        "契约面 docMissing 在案：{:?}",
++        report.api_findings
++    );
++    assert_eq!(
++        outcome.diagnostics.matches(TOPOLOGY_SEGMENT).count(),
++        1,
++        "拓扑段恰一次：{}",
++        outcome.diagnostics
++    );
++    assert_eq!(
++        outcome.diagnostics.matches(REGISTRY_SEGMENT).count(),
++        1,
++        "登记段恰一次：{}",
++        outcome.diagnostics
++    );
++}
++
++/// 边界（判据的自然结果，不作 spec 承诺）：契约面只含 `apiNestedCrossCrate`
++/// （`Hierarchy` → 拓扑层、P1 恒 `error`）而漂移两桶皆空 ⇒ 只出拓扑段、登记段零命中。
++///
++/// 该判据是唯一落在**拓扑层**的 `apiFindings`：漂移两桶为空时桶推断会把「非空
++/// `apiFindings`」读成登记类，故本条与 `ambiguousOwner`（同为 `errors` 桶却是登记层）
++/// 互为反证——取段只看判据的落点层，不看它落在哪个桶。
++#[test]
++fn 末行apiNestedCrossCrate只出拓扑段() {
++    let temp = TempDir::new().expect("建临时目录失败");
++    // 父 `App` 与子 `App.Inner` 的根分属两个 crate（`crates/infra/archi` vs
++    // `crates/core/archi`）⇒ 跨包嵌套；两侧皆有源文件、零 import ⇒ 漂移侧零条目
++    write_model_quiet(
++        temp.path(),
++        "[element.\"App\"]\nkind = \"package\"\npath = [\"crates/infra/archi/\"]\n\n\
++         [element.\"App.Inner\"]\nkind = \"module\"\npath = [\"crates/core/archi/\"]\n",
++    );
++    write(
++        temp.path(),
++        "crates/infra/archi/src/lib.rs",
++        "pub fn run() {}\n",
++    );
++    write(
++        temp.path(),
++        "crates/core/archi/src/lib.rs",
++        "pub fn inner() {}\n",
++    );
++
++    let outcome = run(temp.path(), "demo", CancelFlag::never()).expect("runner 不 Err");
++    let report = read_report(&outcome.report_ref.clone().expect("报告应落盘"));
++    assert!(
++        report.errors.is_empty(),
++        "漂移 `errors` 桶空（取段不得按桶推断）：{:?}",
++        report.errors
++    );
++    assert!(
++        report.warnings.is_empty(),
++        "漂移 `warnings` 桶空：{:?}",
++        report.warnings
++    );
++    assert_eq!(
++        report
++            .api_findings
++            .iter()
++            .map(|finding| finding.kind.as_str())
++            .collect::<Vec<&str>>(),
++        vec!["apiNestedCrossCrate"],
++        "夹具契约面只含跨包嵌套一条：{:?}",
++        report.api_findings
++    );
++    assert_eq!(
++        report.status,
++        ArchiCheckStatus::Errors,
++        "P1 判据把 `status` 抬到 errors（两桶仍空）"
++    );
++    assert_eq!(
++        outcome.diagnostics.matches(TOPOLOGY_SEGMENT).count(),
++        1,
++        "拓扑段恰一次：{}",
++        outcome.diagnostics
++    );
++    assert_eq!(
++        outcome.diagnostics.matches(REGISTRY_SEGMENT).count(),
++        0,
++        "登记段零命中（按桶推断会错出）：{}",
++        outcome.diagnostics
++    );
++}
++
++/// 边界（`FIX_HINT` 文档注释）：段名对齐 `FixScope` 的两层（拓扑层 / 登记层）且零相位名；
++/// 常量仍一个、行序 = `FixTarget::ALL`（拓扑段在前）。
++#[test]
++fn 处置提示段名对齐两层() {
++    let source = include_str!("runner.rs");
++    let start = source
++        .find("/// 失败态处置提示")
++        .expect("`FIX_HINT` 的 doc 在案");
++    let end = source.find("const FIX_HINT").expect("常量声明在案");
++    let doc = &source[start..end];
++    for layer in ["拓扑层", "登记层"] {
++        assert!(doc.contains(layer), "doc 点名层名：{layer}");
++    }
++    for phase in ["plan", "propose", "design", "apply", "implement", "review"] {
++        assert!(!doc.to_lowercase().contains(phase), "doc 零相位名：{phase}");
++    }
++
++    let constant_start = end;
++    let constant_end = source[constant_start..]
++        .find(';')
++        .map(|index| constant_start + index)
++        .expect("常量声明以 `;` 收尾");
++    let constant = &source[constant_start..constant_end];
++    let topology = constant.find(TOPOLOGY_SEGMENT).expect("拓扑段在常量内");
++    let registry = constant.find(REGISTRY_SEGMENT).expect("登记段在常量内");
++    assert!(topology < registry, "行序 = `FixTarget::ALL`（拓扑段在前）");
++    assert_eq!(
++        source.matches("const FIX_HINT").count(),
++        1,
++        "常量仍一个（零第二份）"
++    );
++}
++
++/// 全量字节快照（相对路径 → 字节；零写盘对拍用）。
++fn snapshot(root: &Path) -> Vec<(String, Vec<u8>)> {
++    let mut entries: Vec<(String, Vec<u8>)> = Vec::new();
++    let mut frontier: Vec<PathBuf> = vec![root.to_path_buf()];
++    while let Some(dir) = frontier.pop() {
++        let Ok(read) = fs::read_dir(&dir) else {
++            continue;
++        };
++        for entry in read.flatten() {
++            let path = entry.path();
++            if path.is_dir() {
++                frontier.push(path);
++                continue;
++            }
++            let relative = path
++                .strip_prefix(root)
++                .expect("相对路径")
++                .to_string_lossy()
++                .replace('\\', "/");
++            entries.push((relative, fs::read(&path).expect("读文件")));
++        }
++    }
++    entries.sort();
++    entries
++}
++
++// ---------------------------------------------------------------------------
++// 生成 runner 的失败折叠：元素根重复照走定向反馈边（AC-10）
++// ---------------------------------------------------------------------------
++
++/// 正向 / 异常（AC-10）：重复根模型 ⇒ `ArtifactGenerateOutcome.diagnostics` 恰 1 条且含
++/// 「元素根重复」、`written` / `unchanged` 空、`fault = None`（非 `Terminal`），且生成物
++/// 目录字节快照与运行前相等（零写盘）。
++#[test]
++fn 生成runner重复根折叠一条诊断() {
++    let temp = TempDir::new().expect("建临时目录失败");
++    write_model(
++        temp.path(),
++        "[element.\"App\"]\nkind = \"package\"\ngate = \"off\"\npath = []\n\n\
++         [element.\"App.Widget\"]\nkind = \"module\"\ngate = \"warn\"\npath = [\"src/shared/\"]\n\n\
++         [element.\"App.Gadget\"]\nkind = \"module\"\ngate = \"warn\"\npath = [\"./src/shared/\"]\n",
++    );
++    write(temp.path(), "src/shared/src/lib.rs", "pub fn run() {}\n");
++
++    let before = snapshot(temp.path());
++    let outcome = run_generate(temp.path(), CancelFlag::never()).expect("渲染 Err 折叠成诊断");
++    assert_eq!(
++        outcome.diagnostics.len(),
++        1,
++        "恰一条诊断：{:?}",
++        outcome.diagnostics
++    );
++    assert!(
++        outcome.diagnostics[0].contains("元素根重复"),
++        "诊断点名元素根重复：{}",
++        outcome.diagnostics[0]
++    );
++    assert!(outcome.written.is_empty(), "零写出：{:?}", outcome.written);
++    assert!(
++        outcome.unchanged.is_empty(),
++        "零未变：{:?}",
++        outcome.unchanged
++    );
++    assert!(
++        outcome.fault.is_none(),
++        "非 `Terminal`（fault 为 None）：{:?}",
++        outcome.fault
++    );
++    assert_eq!(
++        before,
++        snapshot(temp.path()),
++        "运行前后盘面字节相等（零写盘）"
++    );
++}
++
++// ---------------------------------------------------------------------------
++// `file_stem` 边界补充（契约面：时间戳 → 报告文件名主干）
++// ---------------------------------------------------------------------------
++
++/// 异常（边界逐形态）：过滤后为空即退化 `report`；路径穿越文本不可越出报告目录；非 ASCII
++/// 退化；`\` 分隔同样被剔除。
++#[test]
++fn file_stem过滤后为空即退化() {
++    assert_eq!(
++        LocalArchiCheck::file_stem("::::"),
++        "report",
++        "全非法字符退化"
++    );
++    assert_eq!(
++        LocalArchiCheck::file_stem("../../etc/passwd"),
++        "report",
++        "零数字 / T / Z ⇒ 退化（不可越出报告目录）"
++    );
++    assert_eq!(
++        LocalArchiCheck::file_stem("2026-10-20\\08:31:12"),
++        "20261020083112",
++        "反斜杠分隔同样剔除"
++    );
++    assert_eq!(
++        LocalArchiCheck::file_stem("二〇二六"),
++        "report",
++        "Unicode 数字不在 ASCII 字符集内"
++    );
++    let long = format!("{}:{}", "9".repeat(600), "8".repeat(600));
++    assert_eq!(
++        LocalArchiCheck::file_stem(&long).len(),
++        1200,
++        "超长串不 panic 且不截断"
++    );
++}

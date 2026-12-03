@@ -4159,7 +4159,13 @@ fn warnings由模块单点产出() {
 
     let written = model_of(&outcome.write.content);
     let element = written.element("App.Core").expect("写后元素在场");
-    let expected = upsert_warnings(temp.root(), element, &outcome.changed, outcome.created);
+    let expected = upsert_warnings(
+        temp.root(),
+        &written,
+        element,
+        &outcome.changed,
+        outcome.created,
+    );
     assert_eq!(outcome.warnings, expected, "warnings 由模块单点产出");
     assert!(
         !outcome.warnings.is_empty(),
@@ -4583,7 +4589,8 @@ fn crate根出口含六个写面类型与warnings三名() {
     ] {
         assert!(source.contains(name), "既有出口 `{name}` 未丢");
     }
-    let _: fn(&Path, &crate::Element, &[String], bool) -> Vec<EditWarning> = upsert_warnings;
+    let _: fn(&Path, &Model, &crate::Element, &[String], bool) -> Vec<EditWarning> =
+        upsert_warnings;
     let _: fn(&Path, &str) -> Vec<EditWarning> = delete_warnings;
 }
 
@@ -5437,5 +5444,105 @@ fn layout测试登记在册且与mod平级() {
     assert!(
         source.contains("pub reordered: Reorder,"),
         "WriteOutcome 末位字段在案"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// 元素根重复在写面的投影（AC-3 的消费面：`plan_element_upsert` 补 `model` 实参）
+// ---------------------------------------------------------------------------
+
+/// 两元素不同根（`App.Auth` / `App.Billing`）：写回一侧后可与另一侧同根。
+const ROOT_PLAN_SOURCE: &str = concat!(
+    "[element.\"App\"]\n",
+    "kind = \"package\"\n",
+    "\n",
+    "[element.\"App.Auth\"]\n",
+    "kind = \"module\"\n",
+    "path = [\"src/auth\"]\n",
+    "\n",
+    "[element.\"App.Billing\"]\n",
+    "kind = \"module\"\n",
+    "path = [\"src/billing\"]\n",
+);
+
+/// 正向：模型含跨元素同根、写回该元素 ⇒ `WriteOutcome.warnings` 含一条 `ambiguousOwner`
+/// （写面走通用例的 `warnings` 集合按新判据复核）。
+#[test]
+#[allow(non_snake_case)]
+fn plan_element_upsert写回后报根冲突() {
+    let temp = TempDir::new("plan-root-conflict");
+    temp.write_model("01-core.toml", ROOT_PLAN_SOURCE);
+    let spec = ElementSpec {
+        fqn: "App.Billing".to_owned(),
+        path: Some(vec!["src/auth".to_owned()]),
+        ..Default::default()
+    };
+
+    let plan = plan_element_upsert(temp.root(), &spec).expect("改 path 应成功");
+    assert_eq!(plan.changed, vec!["path".to_owned()], "只 `path` 一项变化");
+    assert!(
+        plan.write.content.contains("src/auth"),
+        "待落盘全文含新 path：\n{}",
+        plan.write.content
+    );
+    let ambiguous = plan
+        .warnings
+        .iter()
+        .filter(|warning| warning.kind == "ambiguousOwner")
+        .count();
+    assert_eq!(ambiguous, 1, "写面复核第 6 条判据：{:?}", plan.warnings);
+    let severity = plan
+        .warnings
+        .iter()
+        .find(|warning| warning.kind == "ambiguousOwner")
+        .map(|warning| warning.severity)
+        .expect("歧义条目在案");
+    assert_eq!(severity, "warn", "写面只提示不阻断");
+}
+
+/// 边界：同模型下只改 `summary`（`path_induced` 假）⇒ `warnings` 零条——第 6 条不被非路径
+/// 字段诱发。
+#[test]
+#[allow(non_snake_case)]
+fn plan_element_upsert非路径字段零warning() {
+    let temp = TempDir::new("plan-root-non-path");
+    temp.write_model("01-core.toml", ROOT_PLAN_SOURCE);
+    let spec = spec_summary("App.Billing", Some(Some("计费域")));
+
+    let plan = plan_element_upsert(temp.root(), &spec).expect("改摘要应成功");
+    assert_eq!(
+        plan.changed,
+        vec!["summary".to_owned()],
+        "只 `summary` 变化"
+    );
+    assert!(
+        plan.warnings.is_empty(),
+        "非路径字段不诱发任何 warning：{:?}",
+        plan.warnings
+    );
+}
+
+/// 异常（源码锚）：`plan_element_upsert` 复用开头已装载的 `model`——函数体内 `load_model`
+/// 恰调用一次（零额外读盘）。
+#[test]
+#[allow(non_snake_case)]
+fn plan_element_upsert零第二次读盘() {
+    let source = include_str!("mod.rs");
+    let start = source
+        .find("pub fn plan_element_upsert(")
+        .expect("函数在案");
+    let rest = &source[start..];
+    let end = rest.find("\n}\n").map_or(rest.len(), |index| index + 1);
+    let body = &rest[..end];
+    assert_eq!(
+        body.matches("load_model(").count(),
+        1,
+        "模型装载恰一次（第 6 条复用该 `model`，零新读盘）"
+    );
+    assert_eq!(
+        body.matches("upsert_warnings(root, model, element, &changed, creating)")
+            .count(),
+        1,
+        "调用实参含 `model`（机械补参的唯一调用点）"
     );
 }

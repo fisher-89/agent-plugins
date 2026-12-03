@@ -486,3 +486,364 @@ fn workspace_render纯读盘零spawn() {
         "渲染恰一处（零第二份 collect）"
     );
 }
+// ---------------------------------------------------------------------------
+// 元素根重复前置闸（AC-2：装配序 `elements_of` → 根唯一闸 → `load_contracts`）
+// ---------------------------------------------------------------------------
+
+/// 同根模型夹具：两元素声明归一后同一条 `path`（各自可带不同 `entry`，返回两侧 FQN）。
+fn write_duplicate_root_model(temp: &TempDir, entries: Option<(&str, &str)>) -> (String, String) {
+    let left = "App.Core.Alpha";
+    let right = "App.Core.Zeta";
+    let (left_entry, right_entry) = match entries {
+        Some((left_entry, right_entry)) => (
+            format!("\nentry = \"{left_entry}\""),
+            format!("\nentry = \"{right_entry}\""),
+        ),
+        None => (String::new(), String::new()),
+    };
+    temp.write_model(&format!(
+        "[element.\"{left}\"]\nkind = \"module\"\ngate = \"warn\"\n\
+         path = [\"./crates/shared/\"]{left_entry}\n\n\
+         [element.\"{right}\"]\nkind = \"module\"\ngate = \"warn\"\n\
+         path = [\"crates\\\\shared\"]{right_entry}\n"
+    ));
+    (left.to_owned(), right.to_owned())
+}
+
+/// 取 `signature` 起的函数体原文（到首个行首 `}` 为止）——`api/mod.rs` 切片用。
+fn body_of<'a>(source: &'a str, signature: &str) -> &'a str {
+    let start = source
+        .find(signature)
+        .unwrap_or_else(|| panic!("缺少函数签名 `{signature}`"));
+    let rest = &source[start..];
+    let end = rest.find("\n}\n").map_or(rest.len(), |index| index + 1);
+    &rest[..end]
+}
+
+/// 正向（AC-2 文案）：两元素同根 ⇒ `Err(ApiError::Element)`，文案三行齐备——首行含
+/// 「元素根重复（共 1 处）」、逐处行含两侧 FQN 与**归一根**、末行含处置句「改模型，不要
+/// 改实现」。
+#[test]
+#[allow(non_snake_case)]
+fn workspace_render重复根即err且文案三行() {
+    let temp = TempDir::new("render-duplicate-root");
+    let (left, right) = write_duplicate_root_model(&temp, None);
+
+    let error = workspace_render(temp.root()).expect_err("重复根 ⇒ 整体 Err");
+    assert!(
+        matches!(error, ApiError::Element(_)),
+        "错误面为 Element（不新增第四变体）：{error:?}"
+    );
+    let message = error.message();
+    let lines: Vec<&str> = message.lines().collect();
+    assert_eq!(lines.len(), 3, "三行：首行 / 逐处 / 处置句：{message}");
+    assert!(
+        lines[0].contains("元素根重复（共 1 处）"),
+        "首行点名冲突条数：{}",
+        lines[0]
+    );
+    assert!(
+        lines[1].contains(&left) && lines[1].contains(&right),
+        "逐处行点名两侧 FQN：{}",
+        lines[1]
+    );
+    assert!(
+        lines[1].contains("crates/shared"),
+        "逐处行给归一根（非原文）：{}",
+        lines[1]
+    );
+    assert!(
+        lines[2].contains("改模型，不要改实现"),
+        "末行含处置句：{}",
+        lines[2]
+    );
+}
+
+/// 正向（条数 / 序）：两处冲突 ⇒ 首行「共 2 处」、逐处各一行，FQN 取字典序（不随模型
+/// 文件书写序）。
+#[test]
+#[allow(non_snake_case)]
+fn workspace_render两处冲突逐处一行() {
+    let temp = TempDir::new("render-duplicate-root-two");
+    temp.write_model(
+        "[element.\"App.Core.Zulu\"]\nkind = \"module\"\npath = [\"crates/b/\"]\n\n\
+         [element.\"App.Core.Alpha\"]\nkind = \"module\"\npath = [\"crates/a/\"]\n\n\
+         [element.\"App.Core.Yankee\"]\nkind = \"module\"\npath = [\"crates/b\"]\n\n\
+         [element.\"App.Core.Bravo\"]\nkind = \"module\"\npath = [\"./crates/a\"]\n",
+    );
+
+    let error = workspace_render(temp.root()).expect_err("两处重复根 ⇒ Err");
+    assert!(matches!(error, ApiError::Element(_)), "错误面为 Element");
+    let message = error.message();
+    let lines: Vec<&str> = message.lines().collect();
+    assert_eq!(lines.len(), 4, "首行 + 两处 + 处置句：{message}");
+    assert!(
+        lines[0].contains("元素根重复（共 2 处）"),
+        "首行条数：{}",
+        lines[0]
+    );
+    assert!(
+        lines[1].contains("`crates/a`")
+            && lines[1].contains("App.Core.Alpha")
+            && lines[1].contains("App.Core.Bravo"),
+        "第一处按归一根字典序，FQN 字典序：{}",
+        lines[1]
+    );
+    assert!(
+        lines[2].contains("`crates/b`")
+            && lines[2].contains("App.Core.Yankee")
+            && lines[2].contains("App.Core.Zulu"),
+        "第二处同理（书写序不参与）：{}",
+        lines[2]
+    );
+}
+
+/// 边界（前沿口径不误报）：单元素多 `path`（`Desktop.Shell` 五条形根）⇒ `Ok`，零 `Err`。
+#[test]
+#[allow(non_snake_case)]
+fn workspace_render单元素多path不误报() {
+    let temp = TempDir::new("render-single-multi-path");
+    temp.write_model(
+        "[element.\"Desktop.Shell\"]\nkind = \"module\"\ngate = \"warn\"\n\
+         path = [\"apps/shell/\", \"apps/shell/src/\", \"apps/shell/web/\", \
+         \"apps/shell/web/src/\", \"apps/shell/assets/\"]\n",
+    );
+    let files = workspace_render(temp.root()).expect("单元素多 path 不误报");
+    assert_eq!(files.len(), 1, "零契约 ⇒ 只剩索引一份");
+}
+
+/// 边界：前缀嵌套父子（`a/` + `a/b/`）与同元素重复声明同一条 `path` ⇒ 均 `Ok`。
+#[test]
+#[allow(non_snake_case)]
+fn workspace_render前缀嵌套与重复声明仍ok() {
+    let nested = TempDir::new("render-nested-prefix");
+    nested.write_model(
+        "[element.\"App.Core.Parent\"]\nkind = \"module\"\ngate = \"warn\"\n\
+         path = [\"crates/parent/\"]\n\n\
+         [element.\"App.Core.Child\"]\nkind = \"module\"\ngate = \"warn\"\n\
+         path = [\"crates/parent/child/\"]\n",
+    );
+    assert!(
+        workspace_render(nested.root()).is_ok(),
+        "父子嵌套是合法形态（最长前缀裁决归属）"
+    );
+
+    let repeated = TempDir::new("render-repeated-path");
+    repeated.write_model(
+        "[element.\"App.Core.Archi\"]\nkind = \"module\"\ngate = \"warn\"\n\
+         path = [\"crates/core/archi/\", \"./crates/core/archi\"]\n",
+    );
+    assert!(
+        workspace_render(repeated.root()).is_ok(),
+        "同元素重复声明同一条 `path` 不是冲突"
+    );
+}
+
+/// 边界（三写法）：`./x/` / `x\` / `x` 落两个元素 ⇒ `Err`，且文案给**归一根**而非原文。
+#[test]
+#[allow(non_snake_case)]
+fn workspace_render三写法给归一根() {
+    let temp = TempDir::new("render-three-writings");
+    temp.write_model(
+        "[element.\"App.Core.Alpha\"]\nkind = \"module\"\npath = [\"./apps/web/\"]\n\n\
+         [element.\"App.Core.Beta\"]\nkind = \"module\"\npath = [\"apps\\\\web\"]\n\n\
+         [element.\"App.Core.Gamma\"]\nkind = \"module\"\npath = [\"apps/web/\"]\n",
+    );
+    let error = workspace_render(temp.root()).expect_err("三写法归一后同根 ⇒ Err");
+    let message = error.message();
+    assert!(message.contains("（共 1 处）"), "三种写法归一处：{message}");
+    assert!(message.contains("`apps/web`"), "文案给归一根：{message}");
+    assert!(
+        !message.contains("./apps/web") && !message.contains("apps\\web"),
+        "文案不回显未归一原文：{message}"
+    );
+}
+
+/// 异常（AC-2 硬锚）：`Err` 前后对 `root` 递归快照（字节 + `mtime`）逐值相等；`Ok` 侧同样
+/// 零写盘（纯读盘，两种情况同一根断言）。
+#[test]
+#[allow(non_snake_case)]
+fn workspace_render重复根零写盘() {
+    let temp = TempDir::new("render-duplicate-root-no-write");
+    let (left, right) = write_duplicate_root_model(&temp, None);
+    temp.write_contract(&left, &typed_contract(&left));
+    temp.write_contract(&right, &typed_contract(&right));
+
+    let before = temp.snapshot();
+    let error = workspace_render(temp.root()).expect_err("重复根 ⇒ Err");
+    assert!(matches!(error, ApiError::Element(_)), "错误面为 Element");
+    assert_eq!(before, temp.snapshot(), "`Err` 前后字节与 mtime 逐项相等");
+
+    // `Ok` 侧同一断言：闸放行也不写盘
+    let clean = TempDir::new("render-clean-no-write");
+    clean.write_model(
+        "[element.\"App.Core.Solo\"]\nkind = \"module\"\ngate = \"warn\"\n\
+         path = [\"crates/solo/\"]\n",
+    );
+    clean.write_contract("App.Core.Solo", &typed_contract("App.Core.Solo"));
+    let clean_before = clean.snapshot();
+    workspace_render(clean.root()).expect("无冲突模型应 `Ok`");
+    assert_eq!(
+        clean_before,
+        clean.snapshot(),
+        "`Ok` 侧同样零写盘（应生成集只进返回值）"
+    );
+}
+
+/// 异常（闸先于 `load_contracts`）：把某元素的 `.schema.json` 写成非法 JSON（装载必 `Err`）
+/// ⇒ 返回的仍是 `ApiError::Element` 的根重复文案（等价桩证明 schema 零读盘）。
+#[test]
+#[allow(non_snake_case)]
+fn workspace_render闸先于契约装载() {
+    let temp = TempDir::new("render-gate-before-contracts");
+    let (left, right) = write_duplicate_root_model(&temp, None);
+    for fqn in [&left, &right] {
+        let schema = paths::schema_path(temp.root(), fqn).expect("合法 FQN");
+        temp.write_absolute(&schema, "{ 这不是 JSON");
+        let doc = paths::contract_path(temp.root(), fqn).expect("合法 FQN");
+        temp.write_absolute(&doc, &crate::api::mod_test::doc_of(fqn));
+    }
+
+    let error = workspace_render(temp.root()).expect_err("重复根先拦");
+    assert!(
+        matches!(error, ApiError::Element(_)),
+        "错误面仍为 Element（不是 schema 类错误）：{error:?}"
+    );
+    assert!(
+        error.message().contains("元素根重复"),
+        "文案是根重复（`load_contracts` 未被读到）：{}",
+        error.message()
+    );
+    assert!(
+        !error.message().contains("接口定义"),
+        "零 schema 读盘（非法 JSON 未被装载）：{}",
+        error.message()
+    );
+}
+
+/// 边界（结构诊断优先）：坏模型（缺祖先声明）叠加重复根 ⇒ 仍报既有结构诊断 `Err`，
+/// 根唯一闸不掩盖它。
+#[test]
+#[allow(non_snake_case)]
+fn workspace_render结构诊断优先于根唯一闸() {
+    let temp = TempDir::new("render-structure-first");
+    // 绕过 `declare_ancestors`：两元素同根且祖先声明缺席（orphanHierarchy）
+    temp.write(
+        ".dev-team/architecture/graph/model/01-test.toml",
+        "[element.\"App.Auth.Token\"]\nkind = \"module\"\npath = [\"crates/shared/\"]\n\n\
+         [element.\"App.Auth.Other\"]\nkind = \"module\"\npath = [\"crates/shared\"]\n",
+    );
+
+    let error = workspace_render(temp.root()).expect_err("结构错 ⇒ Err");
+    assert!(matches!(error, ApiError::Element(_)), "错误面为 Element");
+    assert!(
+        error.message().contains("模型结构错"),
+        "结构诊断仍是首因：{}",
+        error.message()
+    );
+    assert!(
+        !error.message().contains("元素根重复"),
+        "根唯一闸不掩盖结构诊断：{}",
+        error.message()
+    );
+}
+
+/// 正向（闸不进 `elements_of`）：同重复根模型下 `api::bootstrap` 仍返回双草稿——两侧各自
+/// 显式声明不同 `entry`，故入口唯一判据不介入。
+#[test]
+#[allow(non_snake_case)]
+fn workspace_render重复根下bootstrap仍双草稿() {
+    let temp = TempDir::new("render-bootstrap-unaffected");
+    let (left, right) = write_duplicate_root_model(
+        &temp,
+        Some(("crates/shared/alpha.rs", "crates/shared/beta.rs")),
+    );
+    temp.write("crates/shared/alpha.rs", "pub fn alpha() {}\n");
+    temp.write("crates/shared/beta.rs", "pub fn beta() {}\n");
+
+    assert!(
+        workspace_render(temp.root()).is_err(),
+        "渲染面仍被闸拦下（同一模型）"
+    );
+    for fqn in [&left, &right] {
+        let drafts = crate::api::bootstrap(temp.root(), fqn)
+            .unwrap_or_else(|error| panic!("{fqn}：起草不受闸影响，实际：{error:?}"));
+        assert!(!drafts.schema.is_empty(), "{fqn}：接口草稿非空");
+        assert!(!drafts.doc.is_empty(), "{fqn}：文档草稿非空");
+    }
+}
+
+/// 边界（空容器）：空模型与零契约冷启动 ⇒ `Ok`，应生成集与既有基线逐值相同（只有索引
+/// 一份、内容非空）。
+#[test]
+#[allow(non_snake_case)]
+fn workspace_render首启应生成集与基线相同() {
+    let absent = TempDir::new("render-gate-empty-absent");
+    let zero_contract = TempDir::new("render-gate-zero-contract");
+    zero_contract.write_model(
+        "[element.\"App.Core.Archi\"]\nkind = \"module\"\ngate = \"warn\"\n\
+         path = [\"crates/core/archi/\"]\n",
+    );
+
+    for (tag, temp) in [("模型目录缺席", &absent), ("零契约", &zero_contract)] {
+        let files = workspace_render(temp.root()).expect("零冲突零 Err");
+        assert_eq!(files.len(), 1, "{tag}：恰一份生成物");
+        assert_eq!(
+            files[0].path,
+            paths::index_path(temp.root()),
+            "{tag}：唯一生成物是 INDEX.toml"
+        );
+        assert!(!files[0].content.is_empty(), "{tag}：索引内容非空");
+    }
+}
+
+/// 边界（文档头与装配序，源码锚）：头注释点名两处 fail-closed 与三处不进闸；装配序为
+/// `elements_of` → `duplicate_root` → `load_contracts`；闸不下沉进 `elements_of`、不上浮
+/// 进 `bootstrap` / `api_ref` / `api_ref_of` / `render_all`。
+#[test]
+#[allow(non_snake_case)]
+fn workspace_render模块文档头与装配序单点() {
+    let render = include_str!("render.rs");
+    assert!(
+        render.contains("fail-closed 有两个来源"),
+        "文档头点名两处 fail-closed 来源"
+    );
+    assert!(
+        render.contains("三处**故意不进闸**"),
+        "文档头点名三处故意不进闸"
+    );
+    for mentioned in ["`bootstrap`", "`api_ref`", "`render_all`"] {
+        assert!(
+            render.contains(mentioned),
+            "文档头点名不进闸的消费面：{mentioned}"
+        );
+    }
+
+    let body = body_of(render, "pub fn workspace_render");
+    let take = body.find("elements_of(root)").expect("元素表取数在体内");
+    let gate = body
+        .find("duplicate_root(")
+        .expect("根唯一闸在体内（装配序固定）");
+    let contracts = body
+        .find("load_contracts(root, &elements)")
+        .expect("契约装载在体内");
+    assert!(take < gate, "闸在 `elements_of` 之后");
+    assert!(
+        gate < contracts,
+        "闸在 `load_contracts` 之前（不白读 schema）"
+    );
+
+    let module = include_str!("mod.rs");
+    for (label, signature) in [
+        ("elements_of", "fn elements_of("),
+        ("bootstrap", "pub fn bootstrap("),
+        ("api_ref", "pub fn api_ref("),
+        ("api_ref_of", "pub fn api_ref_of("),
+    ] {
+        let body = body_of(module, signature);
+        assert!(
+            !body.contains("duplicate_root"),
+            "{label} 体内零根唯一闸（闸不下沉 / 不上浮）"
+        );
+    }
+}

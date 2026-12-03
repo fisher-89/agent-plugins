@@ -61,7 +61,8 @@ pub enum ApiError {
     /// 接口定义非法（身份 / 键空间 / 形态 / 镜像 / `$ref` 前缀 / 顶层键 / 名字 / `$defs` 规则）
     Contract(String),
     /// 元素入参非法（FQN 不存在 / 无可用入口 / 语言不可判）或元素表不可得
-    /// （模型结构性错，见 [`elements_of`]——不新增第四变体，D20 的封闭三值不动）
+    /// （模型结构性错，见 [`elements_of`] ∨ 元素根重复，见 [`render::workspace_render`]
+    /// ——不新增第四变体，D20 的封闭三值不动）
     Element(String),
 }
 

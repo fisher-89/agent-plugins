@@ -1698,24 +1698,62 @@ fn api_findings参与passed的error档() {
     assert_eq!(before_report.errors, after_report.errors, "errors 面零变化");
 }
 
-/// 边界（AC-4）：`ArchiCheckOutcome` 的五字段面（`passed` / `diagnostics` / `fault` /
+/// 边界（AC-4 / AC-6）：`ArchiCheckOutcome` 的五字段面（`passed` / `diagnostics` / `fault` /
 /// `report_dir` / `report_ref`）不含契约槽位——槽位只在报告文件里；`passed` 的派生
 /// 单点只读 `report.passed()`（源码自证，零第二份双判）。
+///
+/// 第三锚随取段判据退役而改写：旧锚 `report.api_findings.is_empty()` 钉的是「按槽位空否
+/// 推断取段」的改前形态，改后按每条判据的落点层逐条取层已成唯一口径。现锚为可执行的
+/// 形态化锚——`layer_hit` 内逐条 `report.api_findings.iter()` 经 `api_fix_scope(kind)
+/// .layer()` 取层，漂移三层条目经 `drift_fix_scope(kind).layer()` 取层；取段链 `fix_hint`
+/// 只经 `FixTarget::ALL` + `layer_hit` 派段。两处皆零 `is_empty()` 槽位推断。
 #[test]
 fn 槽位不进outcome且passed派生单点() {
+    fn body<'a>(source: &'a str, signature: &str) -> &'a str {
+        let rest = &source[source
+            .find(signature)
+            .unwrap_or_else(|| panic!("缺少函数签名 `{signature}`"))..];
+        &rest[..rest.find("\n}\n").expect("函数体以 `}` 收尾") + 1]
+    }
+
     let source = include_str!("runner.rs");
     assert!(
         !source.contains("api_findings["),
-        "runner.rs 零逐条读契约判据（只判槽位空否，不做第二套判定）"
+        "runner.rs 零逐条索引读契约判据（逐条只取层 `api_fix_scope(kind).layer()`，\
+         不做第二套判定）"
     );
     assert!(
         source.contains("let passed = report.passed();"),
         "passed 只经报告门禁布尔单点"
     );
-    assert!(
-        source.contains("report.api_findings.is_empty()"),
-        "末行提示的登记段取舍只读槽位空否（不改门禁布尔）"
-    );
+
+    let layer_hit = body(source, "fn layer_hit(");
+    let compact: String = layer_hit.split_whitespace().collect();
+    for needle in [
+        "report.api_findings.iter()",
+        "api_fix_scope(finding.kind).layer()",
+        "drift_fix_scope(entry.kind).layer()",
+    ] {
+        assert!(
+            compact.contains(needle),
+            "取段按层：`layer_hit` 内逐条取层形态在案（{needle} 命中）：{compact}"
+        );
+    }
+
+    let fix_hint = body(source, "fn fix_hint(");
+    for needle in ["FixTarget::ALL", "layer_hit("] {
+        assert!(
+            fix_hint.contains(needle),
+            "取段链只经 `FixTarget::ALL` + `layer_hit`（{needle} 命中）：{fix_hint}"
+        );
+    }
+
+    for (label, text) in [("layer_hit", layer_hit), ("fix_hint", fix_hint)] {
+        assert!(
+            !text.contains("is_empty()"),
+            "{label} 内零 `is_empty()` 槽位推断（取段只看判据的落点层，不看槽位空否）"
+        );
+    }
 }
 
 /// 边界（AC-16 零债务消解）：`ArchiCheckRunner` 实现体、`FIX_HINT` / `TRUNCATED` 常量
@@ -2804,4 +2842,411 @@ fn lib导出面mod_runner私有且pub_use只增一名() {
     // 再导出生效的编译见证：crate 根路径可直接装箱为 trait 对象（零字段 ZST）
     let boxed: Arc<dyn ArtifactGenerateRunner> = Arc::new(crate::LocalArtifactGenerate::new());
     assert_eq!(std::mem::size_of_val(&*boxed), 0, "零字段（ZST）");
+}
+
+// ---------------------------------------------------------------------------
+// 取段判据的换面（AC-6）：按判据的处置层取段，不按报告的桶推断
+// ---------------------------------------------------------------------------
+
+/// 段名常量（与 `FIX_HINT` 逐字对齐；若常量改口，此处三处断言同时红）。
+const TOPOLOGY_SEGMENT: &str = "拓扑类（缺元素 / 缺边 / kind 错）";
+const REGISTRY_SEGMENT: &str = "登记类（entry / path / apis / schema / doc）";
+
+/// 正向（AC-6 ①，改前会红即缺陷证据）：报告只含 `pathNotFound`（`warn`、`Path` → 登记层）
+/// ⇒ **只出登记段**，拓扑段零命中。
+#[test]
+fn 末行pathNotFound只出登记段() {
+    let temp = TempDir::new().expect("建临时目录失败");
+    write_model_quiet(
+        temp.path(),
+        "[element.\"Auth\"]\nkind = \"module\"\npath = [\"./src/auth/\"]\n\n\
+         [element.\"Ghost\"]\nkind = \"module\"\npath = [\"./src/ghost/\"]\n",
+    );
+    write(
+        temp.path(),
+        "src/auth/token.ts",
+        "export const token = 1;\n",
+    );
+
+    let outcome = run(temp.path(), "demo", CancelFlag::never()).expect("runner 不 Err");
+    let report = read_report(&outcome.report_ref.clone().expect("报告应落盘"));
+    assert_eq!(
+        report.status,
+        ArchiCheckStatus::Warnings,
+        "夹具应为 warnings"
+    );
+    assert_eq!(
+        report
+            .warnings
+            .iter()
+            .map(|entry| entry.kind.as_str())
+            .collect::<Vec<&str>>(),
+        vec!["pathNotFound"],
+        "夹具只含 `pathNotFound`：{:?}",
+        report.warnings
+    );
+    assert_eq!(
+        outcome.diagnostics.matches(REGISTRY_SEGMENT).count(),
+        1,
+        "登记段恰一次：{}",
+        outcome.diagnostics
+    );
+    assert_eq!(
+        outcome.diagnostics.matches(TOPOLOGY_SEGMENT).count(),
+        0,
+        "拓扑段零命中（按桶推断会错出）：{}",
+        outcome.diagnostics
+    );
+}
+
+/// 正向（AC-6 ②）：报告只含 `undeclaredDependency`（`Relation` → 拓扑层）⇒ 只出拓扑段。
+#[test]
+fn 末行undeclaredDependency只出拓扑段() {
+    let temp = TempDir::new().expect("建临时目录失败");
+    write_model_quiet(
+        temp.path(),
+        "[element.\"Auth\"]\nkind = \"module\"\npath = [\"./src/auth/\"]\n\n\
+         [element.\"Billing\"]\nkind = \"module\"\npath = [\"./src/billing/\"]\n",
+    );
+    write(
+        temp.path(),
+        "src/auth/token.ts",
+        "export const token = 1;\n",
+    );
+    write(
+        temp.path(),
+        "src/billing/x.ts",
+        "import { token } from '../auth/token';\n",
+    );
+
+    let outcome = run(temp.path(), "demo", CancelFlag::never()).expect("runner 不 Err");
+    let report = read_report(&outcome.report_ref.clone().expect("报告应落盘"));
+    assert_eq!(
+        report
+            .warnings
+            .iter()
+            .map(|entry| entry.kind.as_str())
+            .collect::<Vec<&str>>(),
+        vec!["undeclaredDependency"],
+        "夹具只含 `undeclaredDependency`"
+    );
+    assert_eq!(
+        outcome.diagnostics.matches(TOPOLOGY_SEGMENT).count(),
+        1,
+        "拓扑段恰一次：{}",
+        outcome.diagnostics
+    );
+    assert_eq!(
+        outcome.diagnostics.matches(REGISTRY_SEGMENT).count(),
+        0,
+        "登记段零命中（契约面零判据）：{}",
+        outcome.diagnostics
+    );
+}
+
+/// 正向（AC-6 ③ + ⑧）：只有 `ambiguousOwner`（升档后落 `errors[]`、`Path` → 登记层）⇒
+/// 只出登记段——不因在 `errors` 桶而被判成拓扑；`apiFindings` 空时拓扑段仍缺席。
+#[test]
+fn 末行ambiguousOwner只出登记段() {
+    let temp = TempDir::new().expect("建临时目录失败");
+    write_model_quiet(
+        temp.path(),
+        "[element.\"Zeta\"]\nkind = \"module\"\npath = [\"./src/aa/\"]\n\n\
+         [element.\"Alpha\"]\nkind = \"module\"\npath = [\"./src/aa/\"]\n",
+    );
+    write(temp.path(), "src/aa/x.ts", "export const token = 1;\n");
+
+    let outcome = run(temp.path(), "demo", CancelFlag::never()).expect("runner 不 Err");
+    let report = read_report(&outcome.report_ref.clone().expect("报告应落盘"));
+    assert_eq!(report.status, ArchiCheckStatus::Errors, "夹具应为 errors");
+    assert_eq!(
+        report
+            .errors
+            .iter()
+            .map(|entry| entry.kind.as_str())
+            .collect::<Vec<&str>>(),
+        vec!["ambiguousOwner"],
+        "`errors[]` 只含 ambiguousOwner（`warnings[]` 空）"
+    );
+    assert!(report.api_findings.is_empty(), "夹具契约面零判据");
+    assert_eq!(
+        outcome.diagnostics.matches(REGISTRY_SEGMENT).count(),
+        1,
+        "登记段恰一次：{}",
+        outcome.diagnostics
+    );
+    assert_eq!(
+        outcome.diagnostics.matches(TOPOLOGY_SEGMENT).count(),
+        0,
+        "拓扑段缺席（桶不是取段判据）：{}",
+        outcome.diagnostics
+    );
+    assert!(!outcome.passed, "升档后门禁失败");
+}
+
+/// 正向（AC-6 ④ 混合）：`pathNotFound`（登记）+ `undeclaredDependency`（拓扑）+
+/// `docMissing`（登记）⇒ 两段各恰一次。
+#[test]
+fn 末行混合两段各一次() {
+    let temp = TempDir::new().expect("建临时目录失败");
+    write_model(
+        temp.path(),
+        "[element.\"Auth\"]\nkind = \"module\"\npath = [\"./src/auth/\"]\n\n\
+         [element.\"Billing\"]\nkind = \"module\"\npath = [\"./src/billing/\"]\n\n\
+         [element.\"Ghost\"]\nkind = \"module\"\npath = [\"./src/ghost/\"]\n",
+    );
+    write(
+        temp.path(),
+        "src/auth/token.ts",
+        "export const token = 1;\n",
+    );
+    write(
+        temp.path(),
+        "src/billing/x.ts",
+        "import { token } from '../auth/token';\n",
+    );
+
+    let outcome = run(temp.path(), "demo", CancelFlag::never()).expect("runner 不 Err");
+    let report = read_report(&outcome.report_ref.clone().expect("报告应落盘"));
+    let kinds: Vec<&str> = report
+        .warnings
+        .iter()
+        .map(|entry| entry.kind.as_str())
+        .collect();
+    assert!(
+        kinds.contains(&"undeclaredDependency") && kinds.contains(&"pathNotFound"),
+        "漂移两桶齐备：{kinds:?}"
+    );
+    assert!(
+        report
+            .api_findings
+            .iter()
+            .any(|finding| finding.kind == ArchiApiFindingKind::DocMissing),
+        "契约面 docMissing 在案：{:?}",
+        report.api_findings
+    );
+    assert_eq!(
+        outcome.diagnostics.matches(TOPOLOGY_SEGMENT).count(),
+        1,
+        "拓扑段恰一次：{}",
+        outcome.diagnostics
+    );
+    assert_eq!(
+        outcome.diagnostics.matches(REGISTRY_SEGMENT).count(),
+        1,
+        "登记段恰一次：{}",
+        outcome.diagnostics
+    );
+}
+
+/// 边界（判据的自然结果，不作 spec 承诺）：契约面只含 `apiNestedCrossCrate`
+/// （`Hierarchy` → 拓扑层、P1 恒 `error`）而漂移两桶皆空 ⇒ 只出拓扑段、登记段零命中。
+///
+/// 该判据是唯一落在**拓扑层**的 `apiFindings`：漂移两桶为空时桶推断会把「非空
+/// `apiFindings`」读成登记类，故本条与 `ambiguousOwner`（同为 `errors` 桶却是登记层）
+/// 互为反证——取段只看判据的落点层，不看它落在哪个桶。
+#[test]
+fn 末行apiNestedCrossCrate只出拓扑段() {
+    let temp = TempDir::new().expect("建临时目录失败");
+    // 父 `App` 与子 `App.Inner` 的根分属两个 crate（`crates/infra/archi` vs
+    // `crates/core/archi`）⇒ 跨包嵌套；两侧皆有源文件、零 import ⇒ 漂移侧零条目
+    write_model_quiet(
+        temp.path(),
+        "[element.\"App\"]\nkind = \"package\"\npath = [\"crates/infra/archi/\"]\n\n\
+         [element.\"App.Inner\"]\nkind = \"module\"\npath = [\"crates/core/archi/\"]\n",
+    );
+    write(
+        temp.path(),
+        "crates/infra/archi/src/lib.rs",
+        "pub fn run() {}\n",
+    );
+    write(
+        temp.path(),
+        "crates/core/archi/src/lib.rs",
+        "pub fn inner() {}\n",
+    );
+
+    let outcome = run(temp.path(), "demo", CancelFlag::never()).expect("runner 不 Err");
+    let report = read_report(&outcome.report_ref.clone().expect("报告应落盘"));
+    assert!(
+        report.errors.is_empty(),
+        "漂移 `errors` 桶空（取段不得按桶推断）：{:?}",
+        report.errors
+    );
+    assert!(
+        report.warnings.is_empty(),
+        "漂移 `warnings` 桶空：{:?}",
+        report.warnings
+    );
+    assert_eq!(
+        report
+            .api_findings
+            .iter()
+            .map(|finding| finding.kind.as_str())
+            .collect::<Vec<&str>>(),
+        vec!["apiNestedCrossCrate"],
+        "夹具契约面只含跨包嵌套一条：{:?}",
+        report.api_findings
+    );
+    assert_eq!(
+        report.status,
+        ArchiCheckStatus::Errors,
+        "P1 判据把 `status` 抬到 errors（两桶仍空）"
+    );
+    assert_eq!(
+        outcome.diagnostics.matches(TOPOLOGY_SEGMENT).count(),
+        1,
+        "拓扑段恰一次：{}",
+        outcome.diagnostics
+    );
+    assert_eq!(
+        outcome.diagnostics.matches(REGISTRY_SEGMENT).count(),
+        0,
+        "登记段零命中（按桶推断会错出）：{}",
+        outcome.diagnostics
+    );
+}
+
+/// 边界（`FIX_HINT` 文档注释）：段名对齐 `FixScope` 的两层（拓扑层 / 登记层）且零相位名；
+/// 常量仍一个、行序 = `FixTarget::ALL`（拓扑段在前）。
+#[test]
+fn 处置提示段名对齐两层() {
+    let source = include_str!("runner.rs");
+    let start = source
+        .find("/// 失败态处置提示")
+        .expect("`FIX_HINT` 的 doc 在案");
+    let end = source.find("const FIX_HINT").expect("常量声明在案");
+    let doc = &source[start..end];
+    for layer in ["拓扑层", "登记层"] {
+        assert!(doc.contains(layer), "doc 点名层名：{layer}");
+    }
+    for phase in ["plan", "propose", "design", "apply", "implement", "review"] {
+        assert!(!doc.to_lowercase().contains(phase), "doc 零相位名：{phase}");
+    }
+
+    let constant_start = end;
+    let constant_end = source[constant_start..]
+        .find(';')
+        .map(|index| constant_start + index)
+        .expect("常量声明以 `;` 收尾");
+    let constant = &source[constant_start..constant_end];
+    let topology = constant.find(TOPOLOGY_SEGMENT).expect("拓扑段在常量内");
+    let registry = constant.find(REGISTRY_SEGMENT).expect("登记段在常量内");
+    assert!(topology < registry, "行序 = `FixTarget::ALL`（拓扑段在前）");
+    assert_eq!(
+        source.matches("const FIX_HINT").count(),
+        1,
+        "常量仍一个（零第二份）"
+    );
+}
+
+/// 全量字节快照（相对路径 → 字节；零写盘对拍用）。
+fn snapshot(root: &Path) -> Vec<(String, Vec<u8>)> {
+    let mut entries: Vec<(String, Vec<u8>)> = Vec::new();
+    let mut frontier: Vec<PathBuf> = vec![root.to_path_buf()];
+    while let Some(dir) = frontier.pop() {
+        let Ok(read) = fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in read.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                frontier.push(path);
+                continue;
+            }
+            let relative = path
+                .strip_prefix(root)
+                .expect("相对路径")
+                .to_string_lossy()
+                .replace('\\', "/");
+            entries.push((relative, fs::read(&path).expect("读文件")));
+        }
+    }
+    entries.sort();
+    entries
+}
+
+// ---------------------------------------------------------------------------
+// 生成 runner 的失败折叠：元素根重复照走定向反馈边（AC-10）
+// ---------------------------------------------------------------------------
+
+/// 正向 / 异常（AC-10）：重复根模型 ⇒ `ArtifactGenerateOutcome.diagnostics` 恰 1 条且含
+/// 「元素根重复」、`written` / `unchanged` 空、`fault = None`（非 `Terminal`），且生成物
+/// 目录字节快照与运行前相等（零写盘）。
+#[test]
+fn 生成runner重复根折叠一条诊断() {
+    let temp = TempDir::new().expect("建临时目录失败");
+    write_model(
+        temp.path(),
+        "[element.\"App\"]\nkind = \"package\"\ngate = \"off\"\npath = []\n\n\
+         [element.\"App.Widget\"]\nkind = \"module\"\ngate = \"warn\"\npath = [\"src/shared/\"]\n\n\
+         [element.\"App.Gadget\"]\nkind = \"module\"\ngate = \"warn\"\npath = [\"./src/shared/\"]\n",
+    );
+    write(temp.path(), "src/shared/src/lib.rs", "pub fn run() {}\n");
+
+    let before = snapshot(temp.path());
+    let outcome = run_generate(temp.path(), CancelFlag::never()).expect("渲染 Err 折叠成诊断");
+    assert_eq!(
+        outcome.diagnostics.len(),
+        1,
+        "恰一条诊断：{:?}",
+        outcome.diagnostics
+    );
+    assert!(
+        outcome.diagnostics[0].contains("元素根重复"),
+        "诊断点名元素根重复：{}",
+        outcome.diagnostics[0]
+    );
+    assert!(outcome.written.is_empty(), "零写出：{:?}", outcome.written);
+    assert!(
+        outcome.unchanged.is_empty(),
+        "零未变：{:?}",
+        outcome.unchanged
+    );
+    assert!(
+        outcome.fault.is_none(),
+        "非 `Terminal`（fault 为 None）：{:?}",
+        outcome.fault
+    );
+    assert_eq!(
+        before,
+        snapshot(temp.path()),
+        "运行前后盘面字节相等（零写盘）"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// `file_stem` 边界补充（契约面：时间戳 → 报告文件名主干）
+// ---------------------------------------------------------------------------
+
+/// 异常（边界逐形态）：过滤后为空即退化 `report`；路径穿越文本不可越出报告目录；非 ASCII
+/// 退化；`\` 分隔同样被剔除。
+#[test]
+fn file_stem过滤后为空即退化() {
+    assert_eq!(
+        LocalArchiCheck::file_stem("::::"),
+        "report",
+        "全非法字符退化"
+    );
+    assert_eq!(
+        LocalArchiCheck::file_stem("../../etc/passwd"),
+        "report",
+        "零数字 / T / Z ⇒ 退化（不可越出报告目录）"
+    );
+    assert_eq!(
+        LocalArchiCheck::file_stem("2026-10-20\\08:31:12"),
+        "20261020083112",
+        "反斜杠分隔同样剔除"
+    );
+    assert_eq!(
+        LocalArchiCheck::file_stem("二〇二六"),
+        "report",
+        "Unicode 数字不在 ASCII 字符集内"
+    );
+    let long = format!("{}:{}", "9".repeat(600), "8".repeat(600));
+    assert_eq!(
+        LocalArchiCheck::file_stem(&long).len(),
+        1200,
+        "超长串不 panic 且不截断"
+    );
 }

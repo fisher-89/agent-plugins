@@ -10,6 +10,7 @@
 
 use std::path::Path;
 
+use archi::drift::report::{api_fix_scope, drift_fix_scope, FixTarget};
 use archi::drift::{check, ArchiCheckStatus, ArchiDriftReport, CheckError};
 use foundation::cancel::CancelFlag;
 use foundation::layout::{change_reports, ReportSlot};
@@ -24,9 +25,10 @@ use crate::LocalArchiCheck;
 
 /// 失败态处置提示（**单常量两段可选句**，各占一行；取舍见 [`fix_hint`]）。
 ///
-/// 两段分别对两类缺陷的落点：拓扑类缺陷（缺元素 / 缺边 / `kind` 错）只有 `proposal` 能
-/// 补；登记类（`entry` / `path` / `apis` / schema / doc）本相位可写。MUST NOT 拆成两个
-/// 常量、MUST NOT 在 `prompts/` 静态角色 md 里另存第二份副本。
+/// 两段的段名与 `archi::drift::report` 的**两层**对齐（拓扑层在前、登记层在后）：拓扑层
+/// （`elementExists` / `kind` / `hierarchy` / `relation`）只有 `proposal` 能补；登记层
+/// （`relationApis` / `path` / `entry` / `schema` / `doc`）改登记字段或补资产。MUST NOT
+/// 拆成两个常量、MUST NOT 在 `prompts/` 静态角色 md 里另存第二份副本。
 const FIX_HINT: &str = "拓扑类（缺元素 / 缺边 / kind 错）：先按模型改代码；若真实设计如此，应回 proposal 补拓扑声明，MUST NOT 在此处硬改代码消违例\n登记类（entry / path / apis / schema / doc）：改登记字段或补资产（本相位可写）；MUST NOT 改拓扑来迁就实现";
 
 /// 截断留痕尾注。
@@ -241,21 +243,40 @@ fn compose_text(report: &ArchiDriftReport, report_ref: Option<&str>) -> String {
     }
 }
 
-/// 末行处置提示的**取舍判据**（零类别词表、零逐条分类）：拓扑段出现 ⟺ `errors` 或
-/// `warnings` 非空；登记段出现 ⟺ `apiFindings` 非空。两句都缺（典型：仅模型结构错）即
-/// 一条都不出现——结构错按既有「单列」形态呈现。
+/// 末行处置提示的**取舍判据**：按报告里命中的判据**类别**派生的落点层取段（映射表单源
+/// 在 `archi::drift::report`，本层零类别词表、零逐条分类）。
+///
+/// `FIX_HINT` 按行切段、按 [`FixTarget::ALL`] 的**固定序**（拓扑段在前、登记段在后）逐段
+/// 判命中——两句皆缺（典型：仅模型结构错）即一条都不出现，结构错按既有「单列」形态呈现。
+///
+/// **MUST NOT 按报告的桶推断**：`pathNotFound` 只落 `warnings[]` 却属登记层，
+/// `unfulfilledDeclaration` 与 `unusedDeclaration` 是 P3 对偶却分属两段——按桶取段会把
+/// 「改 `path` / 改 `apis`」指成「回 proposal 补拓扑声明」。
 fn fix_hint(report: &ArchiDriftReport) -> String {
-    let mut segments = FIX_HINT.split('\n');
+    let segments: Vec<&str> = FIX_HINT.split('\n').collect();
     let mut lines: Vec<&str> = Vec::new();
-    let topology = segments.next();
-    let registry = segments.next();
-    if !report.errors.is_empty() || !report.warnings.is_empty() {
-        lines.extend(topology);
-    }
-    if !report.api_findings.is_empty() {
-        lines.extend(registry);
+    for (index, target) in FixTarget::ALL.into_iter().enumerate() {
+        if !layer_hit(target, report) {
+            continue;
+        }
+        if let Some(segment) = segments.get(index) {
+            lines.push(segment);
+        }
     }
     lines.join("\n")
+}
+
+/// 该落点层是否被报告里任一判据点名（三层条目各按自身的 `kind` 取 scope，任一等即命中）。
+fn layer_hit(target: FixTarget, report: &ArchiDriftReport) -> bool {
+    report
+        .errors
+        .iter()
+        .chain(report.warnings.iter())
+        .any(|entry| drift_fix_scope(entry.kind).layer() == target)
+        || report
+            .api_findings
+            .iter()
+            .any(|finding| api_fix_scope(finding.kind).layer() == target)
 }
 
 /// 追加末行提示（取舍后为空即不追加）。
