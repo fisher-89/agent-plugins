@@ -92,7 +92,18 @@
 
 **模型写面按相位分流（本变更换面：拓扑 / 登记两段 handoff）**：
 
-- **判据一句话**：`graph/model/*.toml` 一个文件两种身份——**拓扑**（真值来自人的决策：元素存在 / `kind` / 父子层级 / 关系存在 + 方向 + `desc` / `summary` / `metadata`）与**登记簿**（真值来自代码与磁盘事实：`path` / `entry` / `relation.apis`）。**该字段的值能不能从代码或磁盘事实里读出来？能 ⇒ 登记簿；不能 ⇒ 拓扑。**
+- **判据一句话**：`graph/model/*.toml` 一个文件两种身份——**拓扑**（真值来自人的决策）与**登记簿**（真值来自代码与磁盘事实）。**该字段的值能不能从代码或磁盘事实里读出来？能 ⇒ 登记簿；不能 ⇒ 拓扑。** 这句 SHALL 同时是矩阵分栏与本能力「处置分界」的唯一判据（`layer()` 的派生依据同此句，映射表单源在 `desktop-archi-drift`「处置层派生单点」）。
+- **矩阵（本变更换面：两列判据对象名的并集恰九值）**：
+
+  | 拓扑（判据对象四项） | 登记簿（判据对象五项） |
+  |---|---|
+  | 元素存在 → `elementExists` · `kind` → `kind` · 父子层级 → `hierarchy` · 关系存在 + 方向 → `relation` | `path` → `path` · `entry` → `entry` · 关系名 `relation.apis` → `relationApis` · 接口定义 → `schema` · 模块文档 → `doc` |
+  | `desc` / `summary` / `metadata`——**零判据对象、不入 `FixScope`**（自由文本；当前没有任何判据因它们产出报告条目，计入矩阵但**不计入判据对象名**） | —（登记面不出产自由文本字段） |
+
+  - **两处口径**：① **两份契约资产在登记列**——接口定义（`.schema.json`）与模块文档（`.md`）不是模型字段，但真值与 `path` / `entry` / `apis` 同源（代码导出名与磁盘事实）、处置同段（登记相位可写、MUST NOT 改拓扑来迁就实现），故随登记列入表，`FixScope` 的 `Schema` / `Doc` 两值即它们（旧矩阵的登记列只写 `path` / `entry` / `relation.apis`，漏了这两份资产）。② **三个自由文本字段不入枚举**——`desc` / `summary` / `metadata` 是真拓扑字段，但**零判据**：矩阵 SHALL 就地为它们写明「零判据对象、不入 `FixScope`」，MUST NOT 为「凑齐矩阵」把它们塞进枚举；将来某条判据点名它们时，与「新增 `kind` ⇒ `match` 编译期红」同批扩。
+- **对象清单同一份（本变更新增约束）**：矩阵两列中**作为判据对象出现的名字** MUST ⊆ `FixScope` 的九值名字集（`elementExists` / `kind` / `hierarchy` / `relation` / `relationApis` / `path` / `entry` / `schema` / `doc`），且两列的**并集恰为该九值**（零遗漏、零多余）；矩阵是 prose、MUST NOT 被代码化（它带工具面，代码化会牵动相位表与 prompt 生成）——约束只落在「判据对象名不许出现枚举外的对象，三个自由文本字段必须带零判据括注」。
+- **矩阵 MUST NOT 表达相位（本变更新增约束）**：两列零相位名（`proposal` / `dev-design` / `code-analyze` / `implement` 逐一零命中）；`FixScope` / `FixTarget` 只有两层。写权「谁在哪个相位能写」与回退目标知识仍只由三份 planner md 与决策 prompt 承载——给枚举加相位维度即等于把相位表复制进判据面。
+- **三层锚点环闭合（本变更新增）**：矩阵（本能力）→ 三份 planner md 与知识骨架的措辞（判据同一句）→ `FixScope` 的九值 → `FIX_HINT` 的两段。任一环改动都必须让其余环的机械断言同批更新：矩阵的判据对象名由本 requirement 的 scenario 对拍，骨架与枚举的对应由 `archi_knowledge_test.rs` 的可指对应断言守护（映射表单源同上）。
 - **`proposal-planner`（拓扑相位）** SHALL 指示五件事：
   1. **拓扑定稿**——元素与边经 `archi_element` / `archi_relation` 维护（参数面即字段清单、坏文本零落盘；工具表达不了的才用 `write` / `edit` 手改——**口径**：「表达不了」= 批量整理与同层手排序）；只为**已确定**的元素与关系落笔，设计未定的拓扑写入「风险」或待决问题，MUST NOT 静默留空。
   2. **登记预测**——`path` / `entry` / `apis` 按当前认识写（登记的真值在 dev-design 定稿，本相位写的是预测值，可被下游纠正）。
@@ -199,6 +210,27 @@
 
 - **WHEN** 读取三份 planner md 的自查段
 - **THEN** `proposal-planner` 的自查只承诺拓扑类处置（`archi_drift` + `archi_module`），并明写「`entry` / `apis` / schema / doc 类问题属下游职责」；两份登记相位含 `archi_drift` / `archi_module` 双查与「生成物过期调 `archi_generate`、MUST NOT 手改生成物、零产出是正常形态」
+
+#### Scenario: 矩阵判据对象名 ⊆ FixScope 名字集
+
+- **WHEN** 取本 requirement 的写权矩阵两列中**作为判据对象出现**的名字，与 `drift/report.rs` 的 `FixScope::ALL` 的 `as_str` 集合逐名比对
+- **THEN** 每个判据对象名都能在九个名字里指到同一个（元素存在 / `kind` / 父子层级 / 关系存在 + 方向 → `elementExists` / `kind` / `hierarchy` / `relation`；`path` / `entry` / 关系名 `relation.apis` / 接口定义 / 模块文档 → `path` / `entry` / `relationApis` / `schema` / `doc`）；矩阵里不出现九个名字之外的判据对象名（`desc` / `summary` / `metadata` 按下一 scenario 标为零判据对象、不计入）
+- **AND** 两列判据对象名的**并集恰等于九值**（零遗漏、零多余）——旧矩阵只有七项（拓扑列把 `desc` / `summary` / `metadata` 当判据对象、登记列缺 schema / doc），故本 scenario 对旧文本**必然判红**，这是换面的验收锚
+
+#### Scenario: 三个自由文本字段标明零判据
+
+- **WHEN** 读矩阵的拓扑列
+- **THEN** `desc` / `summary` / `metadata` 三项出现且被明写为「零判据对象、不入 `FixScope`」；`FixScope::ALL` 的 `as_str` 集合里三项零命中（反向断言）；矩阵旁注不出现「等」一类开放式收尾（枚举边界必须可数）
+
+#### Scenario: 矩阵不表达相位
+
+- **WHEN** 审查 `FixScope` / `FixTarget` 的全部取值与 `layer()` 实现，以及矩阵两列的行文
+- **THEN** 零相位名（`proposal` / `dev-design` / `code-analyze` / `implement` 逐一零命中）、`layer()` 只返两值；两列同样零相位名——写权「谁在哪个相位能写」仍只由三份 planner md 与决策 prompt 承载
+
+#### Scenario: 与骨架措辞的三层锚点
+
+- **WHEN** 同时取矩阵两列、三份 planner md 的判据句、知识骨架的「拓扑与登记两层」段与 `FixScope::ALL`
+- **THEN** 四处的判据句是同一句（「该字段的值能不能从代码或磁盘事实里读出来」）；骨架的七个字段族与 `FixScope` 的七个字段值一一可指，`Schema` / `Doc` 两值在骨架的「三资产分工」段可指认，骨架多出的 `desc` / `summary` / `metadata` 在枚举内零对应（跨 crate 以 `include_str!` 的文本断言承载，见 proposal AC-7）；三份 planner md 与骨架**字节零变化**
 
 ### Requirement: evaluator 知识不含落账 / 路由指令
 
@@ -326,3 +358,39 @@
 | `proposal-planner` 的 archi 工具面 | 收窄 | 撤 `archi_api` / `archi_generate`、增 `archi_drift`（矩阵同批改，见 `desktop-archi-agent`） |
 | 设计顺序 | 跨相位 | 「先拓扑、后接触面、最后理由」由单相位三步改为两段：拓扑@proposal → 接触面/理由@dev-design；单相位内仍守「先接触面后理由」 |
 | 断言面 | 换面 | 「写权相位含设计顺序与留白写法」的旧断言改为「拓扑 / 登记两段 handoff 可指认」+ 「proposal 列出契约资产清单」+「code-analyze 执行前提」三组；其余 md 的零字样断言逐字保留 |
+
+### 模块增量：写权矩阵判据对象名对齐 FixScope（element-root-uniqueness）
+
+主基线既有行逐字沿用；本变更受影响模块如下：
+
+#### CLI / Component: `packages/desktop/src-tauri/crates/core/workflow/src/prompts/**`
+
+| 项 | 变化 | 描述 |
+|---|---|---|
+| `proposal-planner.md` / `dev-design-planner.md` / `code-analyze-planner.md` | 零改动 | 写权指示（拓扑定稿 / 登记定稿 / 文档 / 生成物）、禁令（MUST NOT 写 schema、MUST NOT 调 `archi_generate`、MUST NOT 改拓扑）与自查边界逐字不变；本 delta 不新增任何措辞 |
+| 其余 11 份角色 md | 零改动 | 工具引用纪律、锁定句、零路由纪律逐字不变 |
+| 工具引用纪律表（`(phase, role)` 白名单对照） | 零改动 | `proposal-planner` 仍零 `archi_api` / 零 `archi_generate`；两格例外的措辞不变 |
+
+#### API: 写权矩阵（prose，本能力持有）
+
+| 项 | 变化 | 描述 |
+|---|---|---|
+| 矩阵本体（「模型写面按相位分流」的判据句） | 换面 | 由单段 prose 改为两列表：拓扑列四项判据对象（元素存在 · `kind` · 父子层级 · 关系存在 + 方向）+ 一行零判据的自由文本字段；登记列五项判据对象（`path` · `entry` · 关系名 `relation.apis` · 接口定义 `schema` · 模块文档 `doc`）。两列**判据对象名的并集恰九值**（零遗漏、零多余），与 `FixScope` 的九值名字集一一对应 |
+| `desc` / `summary` / `metadata` | 加括注 | 仍留在拓扑列（真值来自人的决策），但明写「**零判据对象、不入 `FixScope`**」——自由文本，当前无任何判据因它们产出报告条目；**不计入**判据对象名 |
+| 接口定义 / 模块文档 | 新增进表 | 两份**契约资产**随登记列入表（不是模型字段，但真值与 `path` / `entry` / `apis` 同源、处置同段）——`FixScope` 的 `Schema` / `Doc` 两值即它们；这是旧矩阵「登记列缺 schema / doc」的补齐 |
+| 「矩阵 MUST NOT 表达相位」 | 新增约束 | 两列零相位名；`FixScope` / `FixTarget` 只有两层；写权归属与回退目标知识仍只由决策 prompt 承载（角色 md 的零跨相位指路约束逐字不变） |
+| 「设计顺序」段 | 零改动 | 跨相位三段（先拓扑 → 再接触面 → 最后理由）逐字保留 |
+
+#### Function: `packages/desktop/src-tauri/crates/infra/agent/src/archi_knowledge.rs` / `archi-knowledge.md`
+
+| 项 | 变化 | 描述 |
+|---|---|---|
+| 骨架文本 | 零改动（字节） | 「拓扑与登记两层」段与「三资产分工」段逐字不变（本 delta 只加跨 crate 对照断言，不改文本） |
+| `archi_knowledge_test.rs` | 语料（新增） | 三层锚点的可指对应：七个字段族与 `FixScope` 七值逐对、`Schema` / `Doc` 在两资产段可指认、`desc` / `summary` / `metadata` 反向零对应；骨架体量锚与既有三条禁令断言逐字保留 |
+
+#### CLI: 语料
+
+| 项 | 变化 | 描述 |
+|---|---|---|
+| `.../workflow/src/write/phase_table_test.rs`（md 断言面） | 零改动 | 三份 planner md 的写面集合与禁令断言、其余 11 份零 archi 工具字样逐字保留 |
+| `.../archi/src/drift/report_test.rs` | 语料（本变更另册） | `FixScope::ALL` 九值与其 `as_str` 词面（本 requirement 的「名字集」以上述词面为准，见 `desktop-archi-drift`） |

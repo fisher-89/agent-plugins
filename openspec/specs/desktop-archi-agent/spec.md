@@ -354,7 +354,7 @@ SDK 引擎 SHALL 提供专用工具 `archi_generate`（不在七通用工具 `TO
 { "name": "archi_generate", "parameters": {} }   // 无参数：root 取 per-turn 上下文的会话 cwd
 ```
 
-- **执行链三步，任一步失败即零写盘**：① `archi::workspace_render(root)`（既有单点，纯读、零写盘、零 spawn）；② 对**每一份**目标文件过**同一** `ProtectRules`（规则序与首命中即拒归 `desktop-write-protection`）；③ 全部通过后调端口 `ArchiContext.writer` 的 `write(root, files)`，实现委托 `archi_runtime::api_artifacts::write_artifacts`（唯一写盘单点）。MUST NOT 在执行体内重实现渲染、比对或写盘，MUST NOT 出现第二份 `fs::write` 生成物。
+- **执行链三步，任一步失败即零写盘**：① `archi::workspace_render(root)`（既有单点，纯读、零写盘、零 spawn）——它的 `Err` 面 SHALL 含三支：读盘失败 / 模型结构性错 / **元素根重复**（新增，见 `desktop-archi-api`「元素根唯一（生成前置闸）」），三支一律走本工具的 `is_error` 且零写盘，文案由 `ApiError::message()` 透传（MUST NOT 在执行体内另拼一份「根重复」判据）；② 对**每一份**目标文件过**同一** `ProtectRules`（规则序与首命中即拒归 `desktop-write-protection`）；③ 全部通过后调端口 `ArchiContext.writer` 的 `write(root, files)`，实现委托 `archi_runtime::api_artifacts::write_artifacts`（唯一写盘单点）。MUST NOT 在执行体内重实现渲染、比对或写盘，MUST NOT 出现第二份 `fs::write` 生成物。
 - **响应三字段**：`{ written: string[], unchanged: string[], conflicts: [{ path, reason }] }`（repo 相对 POSIX 串）。`conflicts` 非空 ⇒ `written` 与 `unchanged` 皆空（整批拒绝、零写盘），工具仍返回 `Ok`（冲突要 agent 转告用户处置，不是 run 的错误）。该形状 SHALL 在**工具响应层**拼装：`ArchiApiWriteOutcome` 与 IPC DTO 逐字不变，MUST NOT 为它新增 DTO 字段或枚举。
 - **幂等**：字节相同的目标计入 `unchanged` 且不重写（`mtime` 不动）；生成器**从不删除**文件（孤儿生成物只由检查命令报告）。
 - **零产出是正常**：`render_all` 对「`path` 为空 / 无 `<叶段>.schema.json` / 接口面留白（无 op 无类型无透传）/ **入口未解析**（目录型根未声明 `entry` 且四个约定候选全不落盘） / 入口形态非法」的元素一律跳过 ⇒ 新模块在起草期零产出常见，MUST NOT 以 `Err` 表达。**「入口文件不在盘」本身不再构成零产出成因**：元素声明了 `entry` 即由生成面信任并从声明派生落点（契约先行的新模块因此有产出，见 `desktop-archi-api`「生成物落点与入口查找」的双消费面）。
@@ -389,8 +389,8 @@ SDK 引擎 SHALL 提供专用工具 `archi_generate`（不在七通用工具 `TO
 
 #### Scenario: 端口缺席与坏模型各自可辨
 
-- **WHEN** 分别在端口未装配的上下文调用 `archi_generate`、在模型被写坏后调用
-- **THEN** 前者 `is_error`（文案点名装配缺失）、后者 `is_error` 且诊断带 `file:line`；两例均零写盘、进程不 panic、run 不中断
+- **WHEN** 分别在端口未装配的上下文调用 `archi_generate`、在模型被写坏后调用、在模型含一处重复元素根时调用
+- **THEN** 三者均 `is_error`：前者文案点名装配缺失；中者诊断带 `file:line`；后者文案含「元素根重复（共 N 处）」与两侧 FQN。三例均零写盘（响应不带 `written` 键——**不是空数组**）、进程不 panic、run 不中断
 
 #### Scenario: 描述面五句与写作范围
 
@@ -884,9 +884,9 @@ SDK 引擎 SHALL 提供两个专用**写**工具（不在七通用工具 `TOOL_N
                  "Desktop.Views.Changes.Renderers", "Desktop.Views.Changes.Agent"] } }
 ```
 
-- **`warnings` 恒在场**：`archi_element` 的判据与降噪不变式归 `desktop-archi-model`「写面反馈判据」；本工具只负责把它序列化进响应（`kind` / `severity` / `message` 三字段，`kind` 与 `severity` MUST NOT 在此另作裁剪或重定档）。`archi_relation` 的 `warnings` SHALL 恒为空数组。**写入序规范化 MUST NOT 新增 warning 条目**（它不是判据）。
+- **`warnings` 恒在场**：`archi_element` 的判据与降噪不变式归 `desktop-archi-model`「写面反馈判据（六条 warnings 与降噪不变式）」；本工具只负责把它序列化进响应（`kind` / `severity` / `message` 三字段，`kind` 与 `severity` MUST NOT 在此另作裁剪或重定档）。**判据集本变更由五种扩为六种**（新增 `ambiguousOwner`），工具面因此 MUST NOT 硬编码 kind 白名单。**档位分叉显式在此登记**：同一个 `ambiguousOwner` 在写面是 `warn`（只提示）、在 `archi_drift` 报告面是 `error`（阻断门禁）——这是「此刻能不能改模型」的设计选择，不是本工具的缺陷；工具 MUST NOT 为对齐报告而把写面档位改成 `error`。`archi_relation` 的 `warnings` SHALL 恒为空数组。**写入序规范化 MUST NOT 新增 warning 条目**（它不是判据）。
 - **`changed`**：`action = upsert` 时 SHALL 为**参数面字段名的子集**（实际变化的字段；空数组 = 字段零变化）；`action = delete` 时为空数组。`archi_relation` 的 `changed` SHALL 为 `desc` / `apis` 的子集。**`changed` 空而盘上字节变化是正当形态**（首次把含历史错位的文件规范化），判据取 `changed` 空 **且** `reordered.moved = 0`。
-- **`reordered` 恒在场（本变更新增）**：`{ moved, blocks }`——`moved` 为本次搬迁的**块数真值**（永不截断），`blocks` 为各块首元素 FQN（元素面）/ `from` FQN（关系面），按文件序、**cap 8 项**（超出即截断，MUST NOT 附「…等 N 项」文本）；零值时也写 `{"moved":0,"blocks":[]}`（MUST NOT 省略字段）。语义与 cap 归 `desktop-archi-model`「模型写回原语族」的产出形状条，本工具 MUST NOT 在执行体内另算。
+- **`reordered` 恒在场（上一轮新增，逐字保留）**：`{ moved, blocks }`——`moved` 为本次搬迁的**块数真值**（永不截断），`blocks` 为各块首元素 FQN（元素面）/ `from` FQN（关系面），按文件序、**cap 8 项**（超出即截断，MUST NOT 附「…等 N 项」文本）；零值时也写 `{"moved":0,"blocks":[]}`（MUST NOT 省略字段）。语义与 cap 归 `desktop-archi-model`「模型写回原语族」的产出形状条，本工具 MUST NOT 在执行体内另算。
 - **`archi_relation` 的响应是薄形**：`{ warnings（恒空数组）, action, from, to, file, hash, created, changed, reordered }`——**键面恰九项**；MUST NOT 携带 `relations` 四计数与 `counts` / `model`（一次写只动一条边，计数另经 `archi_drift` 取，不为一行数据付全量重解析）。`reordered` 照带（规范化已在 `apply_*` 内完成，零额外解析）。
 - **`relations` 四计数**：`created + updated + deleted + unchanged` SHALL 恒等于入参 `relations` 数组长度（可直接断言的守恒式）；未给 `relations` 时四项皆 `0`（字段不省略）。
 - **`counts` / `model`**：`counts` SHALL 等于写后该文件的重解析计数（与表头括号数字同源），`model` SHALL 等于全模型计数（前值 ± 本次增量），两者 MUST NOT 独立于重解析结果另算。
@@ -918,6 +918,11 @@ SDK 引擎 SHALL 提供两个专用**写**工具（不在七通用工具 `TOOL_N
 
 - **WHEN** 对 `api = declared` 且契约 md 缺失的元素分别调「只改 `gate`」与「改 `path`」两次 upsert
 - **THEN** 前者 `warnings = []`；后者 `warnings` 含 `path` 诱发的条目；两次的 `warnings[].kind` 恒为既有两词汇集的 `as_str` 之一（`ArchiDriftKind` / `ArchiApiFindingKind`），severity 与判据面单点同值；规范化搬迁块不产任何 warning
+
+#### Scenario: 写面提示与报告档位分叉
+
+- **WHEN** 对某元素 upsert 一条与另一元素同根的 `path`，随后取同一模型的 `archi_drift` 报告
+- **THEN** 工具响应 `warnings` 含一条 `kind = "ambiguousOwner"` / `severity = "warn"`，响应其余键（`hash` / `changed` / `counts` / `model` / `reordered`）照常在位；报告 `errors[]` 含一条同 `kind` 条目且 `passed = false`——两处同 `kind` 不同档，工具面 MUST NOT 因报告升档而改写 `severity`
 
 #### Scenario: 四计数守恒与幂等
 
@@ -1349,3 +1354,32 @@ SDK 引擎 SHALL 提供两个专用**写**工具（不在七通用工具 `TOOL_N
 | 知识骨架 | 第四次改写 | 加「拓扑 / 登记」段与可读出判据；设计顺序改跨相位一句；**工具行按可用面分层（全相位读四件 + 两写；`archi_api` / `archi_generate` 为两格例外）**；新增「判据与相位知识不进骨架」禁令；体量锚重测 |
 | 工具描述面（`mount.rs` / `mount_test.rs`） | 三处换面 | `archi_api` 冷启动句（`enabled` → `schemaMissing`）、`archi_drift` 归属与读数句（「`gate` 全 off」→「归属面全量 + 三桶非空即修」）、`archi_scaffold` 的 `bootstrap` 指路（限定两格例外）；参数面与档位零变化 |
 | 知识注入面 | 零改动 | 三处写权相位 + archi 臂仍注入同一份（`model_write_lock == None` 单判据） |
+
+### 模块增量：生成面与写面承接元素根唯一（工具面零参数变化）（element-root-uniqueness）
+
+主基线既有行逐字沿用；本变更受影响模块如下：
+
+#### Function: `packages/desktop/src-tauri/crates/infra/agent/src/sdk/archi_tool.rs`
+
+| 项 | 变化 | 描述 |
+|---|---|---|
+| `archi_generate` 的执行体 | 零改动（`Err` 面扩一支） | 仍 `archi::workspace_render(&self.root).map_err(\|error\| error.message())?` 三段串接；元素根重复由该单点返回 `ApiError::Element`，本层只透传文案，MUST NOT 另判一次 |
+| `archi_element` 的执行体 | 零改动 | `warnings` 的三字段序列化原样；`kind` / `severity` 不在工具面裁剪或重定档（第六种 `kind` 自动流出） |
+| `archi_api(action = "check")` | 零改动（`Err` 面扩一支） | 经 `api::artifact_check` → `workspace_render`，同一模型下同样 `is_error`；三动作与参数面逐字不变 |
+
+#### API: 工具面（参数面与描述面零变化）
+
+| 项 | 变化 | 描述 |
+|---|---|---|
+| `mount.rs` 的 `archi_generate` / `archi_api` 描述 | 零改动 | 描述面五句 / 四句逐字保留——「坏模型 → `is_error`」一支的**文案**由 `ApiError` 承载，描述不逐列错误成因（否则每加一支判据就要改描述） |
+| `mount.rs` 的其余工具描述与工具名常量 | 零改动 | 五只读 + 三写的档位、成员校验、参数 schema 逐字不变 |
+| `crates/infra/agent/src/archi-knowledge.md` | 零改动 | 骨架字节零变化；与 `FixScope` 的可指对应由本 crate 的 `archi_knowledge_test.rs` 断言守护（映射表单源在 `desktop-archi-drift`「处置层派生单点」；见 proposal AC-7） |
+| `crates/infra/agent/src/compose.rs` 的注入矩阵 | 零改动 | `(phase, role)` 矩阵与工具集合逐字不变（本变更零新工具、零撤工具） |
+
+#### CLI / 语料
+
+| 项 | 变化 | 描述 |
+|---|---|---|
+| `.../infra/agent/src/sdk/archi_tool_test.rs` | 语料（新增） | 重复根模型下 `archi_generate` 与 `archi_api(check)` 均 `is_error`、零写盘、`written` 键缺席（不是空数组）；`archi_element` 的 `warnings` 含 `ambiguousOwner` / `warn` 且其余键照常 |
+| `.../infra/agent/src/archi_knowledge_test.rs` | 语料（新增） | 骨架字段清单与 `FixScope` 的可指对应（七族逐对 + `Schema` / `Doc` 在「三资产分工」段可指认 + `desc` / `summary` / `metadata` 反向零对应）；骨架**字节零变化** |
+| `.../infra/agent/src/sdk/mount_test.rs` | 零改动 | 三处描述断言、参数面、单源与单行散文断言逐字保留 |
