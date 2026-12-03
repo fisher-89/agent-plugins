@@ -3,7 +3,7 @@
   "timestamp": "<timestamp>",
   "root": "<root>",
   "change": "test-file-excluded",
-  "modelHash": "sha256:87a8ba487f22c8c7693659c1531bb1ba247ac73a1424e500c00f97852c22ce18",
+  "modelHash": "sha256:29dc0d98e2299adddad93be4f8304471baa95ae00a4557d97de2ba5f29509f89",
   "model": {
     "elements": 3,
     "relations": 0,

@@ -3,7 +3,7 @@
   "timestamp": "<timestamp>",
   "root": "<root>",
   "change": "import-type",
-  "modelHash": "sha256:a02f17b210fac0252dbe41196f220f76956994d2fa68c6c741a54ec11a87211c",
+  "modelHash": "sha256:f79d10452ea267ee0e149ac20be6d13a72085e84301e69450c8cf8d323dd8d6f",
   "model": {
     "elements": 3,
     "relations": 0,

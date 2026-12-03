@@ -3,7 +3,7 @@
   "timestamp": "<timestamp>",
   "root": "<root>",
   "change": "occurrences-aggregated",
-  "modelHash": "sha256:ec5f2ed90cbfc0961064d42685c4775348e358df3d991695f5a191c2ab969460",
+  "modelHash": "sha256:e5d5c3703eec458f433c2b6968913f6db45b335f1701eddb697db77ff47f08e2",
   "model": {
     "elements": 3,
     "relations": 0,
