@@ -9,6 +9,8 @@
 //! 边界：零 Tauri / 零 spawn（无 `std::process` / `tokio::process` / shell）/ 零
 //! vcs（无变更集概念：判定恒全仓）/ 零 store / 零 config / 零 workflow。
 
+#![cfg_attr(test, allow(non_snake_case))]
+
 // 生成类型与自动构造器由契约派发，落**实现入口同级**（本文件同目录的 `lib.i.rs`）。
 // `#[path]` 的值是**字面量**（Rust 属性值不能由函数求值）；入口同级后该值**恒为文件名
 // （零 `../`）**——等值性由 `paths_test` 断言「本行字面量 == `paths::generated_path(...)`

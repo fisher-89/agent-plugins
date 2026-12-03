@@ -9,6 +9,8 @@
 //! 依赖面仍仅有 `sha2`，无任何 workspace 内 crate、无 tokio；两消费者为编排
 //! 侧 `RunGuard`（写）与执行体 `exec::run_shell`（读）。
 
+#![cfg_attr(test, allow(non_snake_case))]
+
 pub mod cancel;
 pub mod identity;
 pub mod layout;

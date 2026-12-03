@@ -39,6 +39,8 @@
 //! 边界限制（`watch_target_of` 休眠语义本体，零改动）：父目录缺失时本 crate 不
 //! 预建目录也不挂祖先——只是该形态由「订阅成功但 OS 监听休眠」改为显式失败。
 
+#![cfg_attr(test, allow(non_snake_case))]
+
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Sender;
 

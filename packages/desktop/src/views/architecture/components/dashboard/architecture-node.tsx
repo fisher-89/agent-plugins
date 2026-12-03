@@ -4,6 +4,10 @@ import {
   Card,
   CardContent,
   CardHeader,
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyTitle,
   ResizablePanel,
   Tabs,
   TabsContent,
@@ -45,7 +49,7 @@ interface InspectorInputs {
 
 interface ArchitectureNodeProps {
   graph: ArchiGraph;
-  focus: string | null;
+  focus: string;
   setFocusOverride: (focus: string) => void;
   driftError: string | null;
   selectedEdge: RelationEdge | null;
@@ -130,8 +134,26 @@ function ArchitectureNodeViews({
 
 /** 右栏（`Card` = 面板位 + 画布）：`CardHeader` 承载两态面板，`CardContent` 是
  * xyflow 画布（与面板两态切换互不影响）。 */
-export function ArchitectureNode(props: ArchitectureNodeProps): React.JSX.Element {
-  const { inspector } = props;
+export function ArchitectureNode(props: {
+  graph: ArchiGraph;
+  focus: string | null;
+  setFocusOverride: (focus: string) => void;
+  driftError: string | null;
+  selectedEdge: RelationEdge | null;
+  onSelectEdge: (edge: RelationEdge | null) => void;
+  inspector: InspectorInputs;
+}): React.JSX.Element {
+  const { focus, inspector } = props;
+  if (focus === null) {
+    return (
+      <Empty>
+        <EmptyHeader>
+          <EmptyTitle>未选中任何元素</EmptyTitle>
+          <EmptyDescription>在左侧点击选择任意元素</EmptyDescription>
+        </EmptyHeader>
+      </Empty>
+    );
+  }
   return (
     <ResizablePanel>
       <Card className="h-full flex flex-col">
@@ -139,7 +161,7 @@ export function ArchitectureNode(props: ArchitectureNodeProps): React.JSX.Elemen
           <InspectorPanels {...inspector} />
         </CardHeader>
         <CardContent className="min-h-0 flex-1 rounded-md" data-testid="archi-canvas">
-          <ArchitectureNodeViews {...props} />
+          <ArchitectureNodeViews {...props} focus={focus} />
         </CardContent>
       </Card>
     </ResizablePanel>

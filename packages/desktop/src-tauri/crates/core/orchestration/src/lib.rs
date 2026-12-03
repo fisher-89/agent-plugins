@@ -1,3 +1,5 @@
+#![cfg_attr(test, allow(non_snake_case))]
+
 pub mod ask;
 pub mod control;
 pub mod decision;

@@ -1,10 +1,7 @@
 import { Handle, type Node, type NodeProps, Position } from '@xyflow/react';
+import { CircleIcon } from 'lucide-react';
 
-import { Badge, Card, CardHeader, CardTitle } from '@/components/ui';
-
-type ModelNodeData = { label: string; mark: string };
-
-type ModelFlowNode = Node<ModelNodeData, 'model'>;
+export type ArchiNodeData = { label: string };
 
 /** 隐形把手（连线锚点：入边左 / 出边右）；xyflow 无把手即不求边位置，边不入 DOM。 */
 function NodeHandles(): React.JSX.Element {
@@ -24,27 +21,50 @@ function NodeHandles(): React.JSX.Element {
   );
 }
 
-/** 分组节点（聚焦元素有子节点时）：标题栏 + 子节点渲染在其区域内的容器。 */
-export function ElementGroupNode({
-  data,
-}: NodeProps<Node<ModelNodeData, 'modelGroup'>>): React.JSX.Element {
+export function CardNode({ data }: NodeProps<Node<ArchiNodeData>>): React.JSX.Element {
   return (
-    <Card className="h-full w-full" data-testid="archi-canvas-node">
+    <div
+      className="h-full w-full bg-stone-700 rounded-2xl border-stone-500 border-2 border-solid"
+      data-testid="archi-canvas-node"
+    >
       <NodeHandles />
-      <CardHeader>
-        <CardTitle>{data.label}</CardTitle>
-      </CardHeader>
-    </Card>
+      <div className="p-1 text-card-foreground text-center truncate font-bold">{data.label}</div>
+    </div>
   );
 }
 
-/** 叶子节点短名徽章：邻域成员按内容自适应；分组内容区里的子节点行带定尺，
- * 铺满整行（`w-full` / `h-full` 覆盖徽章的 `w-fit` / 定高）。 */
-export function ElementNode({ data }: NodeProps<ModelFlowNode>): React.JSX.Element {
+export function CircleNode({ data }: NodeProps<Node<ArchiNodeData>>): React.JSX.Element {
   return (
-    <Badge variant="secondary" className="p-3" data-testid="archi-canvas-node">
+    <div className="h-full w-full text-secondary-foreground" data-testid="archi-canvas-node">
+      <NodeHandles />
+      <CircleIcon className="h-full w-full" fill="black" fillOpacity="0.6" />
+      <div className="absolute -translate-x-1/2 left-1/2 max-w-40 truncate text-card-foreground/80 font-bold">
+        {data.label}
+      </div>
+    </div>
+  );
+}
+
+export function BadgeNode({ data }: NodeProps<Node<ArchiNodeData>>): React.JSX.Element {
+  return (
+    <div
+      className="h-full w-full p-1 bg-stone-800 rounded-full text-center text-card-foreground/80 truncate font-bold border-stone-700 border-2 border-solid"
+      data-testid="archi-canvas-node"
+    >
       <NodeHandles />
       {data.label}
-    </Badge>
+    </div>
+  );
+}
+
+export function ZoneNode({ data }: NodeProps<Node<ArchiNodeData>>): React.JSX.Element {
+  return (
+    <div
+      className="h-full w-full border-muted-foreground/50 border-2 border-dashed rounded-md text-center truncate"
+      data-testid="archi-canvas-node"
+    >
+      <NodeHandles />
+      <div className="p-2 text-muted-foreground text-center truncate">{data.label}</div>
+    </div>
   );
 }

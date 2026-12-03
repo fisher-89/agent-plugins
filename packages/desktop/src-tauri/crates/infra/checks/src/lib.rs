@@ -1,3 +1,5 @@
+#![cfg_attr(test, allow(non_snake_case))]
+
 mod environment;
 mod static_check;
 mod testexec;

@@ -15,6 +15,8 @@
 //! 写文件 / 其他应用 CLI / 远程 API）。第二条渠道立项前 MUST NOT 在此预铺渠道
 //! 开关或注册表。
 
+#![cfg_attr(test, allow(non_snake_case))]
+
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};

@@ -4,6 +4,8 @@
 //! 三分优先级 / 校验 / 双写与留痕），`selfcheck` 为 `--self-check` 自检契约。
 //! 两者均为壳层模块（core / infra 仍禁 Tauri，判别源不越层）。
 
+#![cfg_attr(test, allow(non_snake_case))]
+
 pub mod bindings;
 pub mod commands;
 pub mod env;

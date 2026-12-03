@@ -1,3 +1,5 @@
+#![cfg_attr(test, allow(non_snake_case))]
+
 mod ask;
 mod event;
 mod kernel;

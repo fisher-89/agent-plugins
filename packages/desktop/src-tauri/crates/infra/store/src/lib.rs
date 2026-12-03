@@ -1,3 +1,5 @@
+#![cfg_attr(test, allow(non_snake_case))]
+
 mod canonical;
 mod change_port;
 mod describe;

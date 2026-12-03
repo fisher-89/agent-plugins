@@ -43,6 +43,8 @@
 //! `建档表坏行直写注入_读侧store_error显式记因不静默`：裸 redb 直写截断
 //! 坏字节行 → list / find 读面显式 Err 不静默），本文件不伪造。
 
+#![allow(non_snake_case)]
+
 use std::fs;
 use std::path::{Path, PathBuf};
 

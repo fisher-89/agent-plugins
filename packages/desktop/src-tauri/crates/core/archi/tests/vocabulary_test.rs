@@ -6,6 +6,8 @@
 //! （三面同源即被测语义，任何一层替身都会抹掉判据）；不读 `bindings.ts` 产物、不
 //! 依赖 IPC runtime。
 
+#![allow(non_snake_case)]
+
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};

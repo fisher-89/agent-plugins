@@ -6,6 +6,8 @@
 //! - `write`：change 状态写面（相位表单源 + 相位机操作，sync 零 tokio；落库
 //!   经 `state::ChangeStateStore` port 缝，双向墙——零 workflow.json 触点）
 
+#![cfg_attr(test, allow(non_snake_case))]
+
 pub mod artifacts;
 pub mod model;
 pub mod queries;

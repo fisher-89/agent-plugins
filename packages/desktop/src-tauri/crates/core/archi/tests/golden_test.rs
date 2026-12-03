@@ -6,6 +6,8 @@
 //! 渲染为 `<case>/render.txt` 快照（供人工核对与评审），断言仍按登记面执行——快照
 //! 不参与判定，避免「自证自己」。
 
+#![allow(non_snake_case)]
+
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};

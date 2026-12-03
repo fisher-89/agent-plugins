@@ -15,6 +15,8 @@
 //! 3. **未知键口径**：顶层未知键无条件 passthrough 进 `extra`（key + 原文值，无诊断）；
 //!    元素（suite / project / 写保护规则）内的未知子键在组装路径上静默丢弃。
 
+#![cfg_attr(test, allow(non_snake_case))]
+
 use std::{
     fs,
     path::{Path, PathBuf},

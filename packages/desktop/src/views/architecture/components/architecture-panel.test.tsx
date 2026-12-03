@@ -70,15 +70,17 @@ interface FlowProps {
     width?: number;
     height?: number;
     measured?: { width: number; height: number };
-    data: { label: string; mark: string };
+    data: { label: string };
   }[];
   edges: {
     id: string;
     source: string;
     target: string;
+    type?: string;
     label?: string;
-    style: { stroke: string; strokeDasharray?: string };
-    labelStyle: { fill: string; fontSize: number };
+    markerEnd?: { type: string; width: number; height: number };
+    style: { stroke: string; strokeDasharray?: string; strokeWidth?: number };
+    labelStyle?: { fill: string; fontSize: number };
   }[];
   nodeTypes: Record<string, unknown>;
   nodesDraggable: boolean;
@@ -396,10 +398,10 @@ function nodeTransform(fqn: string): string {
   return screen.getByTestId(`rf__node-${fqn}`).style.transform;
 }
 
-/** 单个节点的文案（短名；节点状态点已退役）。 */
+/** 单个节点的文案（短名 / 分区标题；节点状态点已退役）。取节点包裹层文本，
+ * 对四类节点视图（卡片 / 圆 / 徽章 / 分区）一致。 */
 function nodeText(fqn: string): string {
-  const view = within(screen.getByTestId(`rf__node-${fqn}`)).getByTestId('archi-canvas-node');
-  return view.textContent ?? '';
+  return screen.getByTestId(`rf__node-${fqn}`).textContent?.trim() ?? '';
 }
 
 beforeEach(() => {
@@ -408,13 +410,20 @@ beforeEach(() => {
   serveGraph(healthyGraph());
 
   vi.stubGlobal('ResizeObserver', ResizeObserverStub);
+  // 节点度量垫片：xyflow 用 `offsetWidth/Height` 量节点；有内联定尺（分区 / 卡片 / 徽章 /
+  // 子元素圆）按定尺回报，其余沿用 100。全量 100 会让 `extent: 'parent'` 的子节点在
+  // 度量回调里被夹到父容器左上角，圆点连线随之退化。
   Object.defineProperty(HTMLElement.prototype, 'offsetWidth', {
     configurable: true,
-    get: () => 100,
+    get(this: HTMLElement) {
+      return Number.parseFloat(this.style.width) || 100;
+    },
   });
   Object.defineProperty(HTMLElement.prototype, 'offsetHeight', {
     configurable: true,
-    get: () => 100,
+    get(this: HTMLElement) {
+      return Number.parseFloat(this.style.height) || 100;
+    },
   });
   vi.stubGlobal(
     'DOMMatrixReadOnly',
@@ -532,19 +541,33 @@ describe('正常态：缺省 1-hop 渲染面', () => {
     await openGraph();
     await waitFor(() => expect(screen.getByTestId('rf__node-Svc')).toBeTruthy());
 
-    // 成员集 = 聚焦 + 出边（Dst1 / Dst2 / 悬空 Ghost 无元素体⇒跳过）+ 入边（Src1..3）+ 直接子元素（Svc.A / Svc.B）
+    // 节点集 = 聚焦 + 直接子元素 + 入 / 出两个分区容器及其成员；悬空 Ghost 无元素体⇒跳过
     expect(renderedNodeIds().sort()).toEqual(
-      ['Dst1', 'Dst2', 'Src1', 'Src2', 'Src3', 'Svc', 'Svc.A', 'Svc.B'].sort(),
+      [
+        'Dst1',
+        'Dst2',
+        'Src1',
+        'Src2',
+        'Src3',
+        'Svc',
+        'Svc.A',
+        'Svc.B',
+        'incoming',
+        'outgoing',
+      ].sort(),
     );
+    // 声明序 = 聚焦 → 子元素 → 入边分区（容器先于成员）→ 出边分区（容器先于成员）
     expect(flow().nodes.map((node) => node.id)).toEqual([
       'Svc',
-      'Dst1',
-      'Dst2',
+      'Svc.A',
+      'Svc.B',
+      'incoming',
       'Src1',
       'Src2',
       'Src3',
-      'Svc.A',
-      'Svc.B',
+      'outgoing',
+      'Dst1',
+      'Dst2',
     ]);
     // 孙元素 / 点前缀相近的兄弟 / 未声明目标 零出现
     for (const excluded of ['Svc.A.Deep', 'SvcX', 'Ghost']) {
@@ -552,96 +575,131 @@ describe('正常态：缺省 1-hop 渲染面', () => {
     }
   });
 
-  it('应按纯拓扑网格给出节点坐标（子元素在分组内容区内，出边列避让分组右缘）', async () => {
-    serveGraph(hubGraph());
-    render(<ArchitecturePanel root={'C:\\demo\\alpha'} mode="full" />);
-    await openGraph();
-    await waitFor(() => expect(screen.getByTestId('rf__node-Svc')).toBeTruthy());
-
-    expect(nodeTransform('Svc')).toBe('translate(0px,0px)');
-    // 入边 3 条：x = -240；纵向以分组高度 176 的中线（88）居中 ⇒ -8 / 88 / 184
-    expect(nodeTransform('Src1')).toBe('translate(-240px,-8px)');
-    expect(nodeTransform('Src2')).toBe('translate(-240px,88px)');
-    expect(nodeTransform('Src3')).toBe('translate(-240px,184px)');
-    // 出边列在分组右缘（宽 240）之外一格 ⇒ x = 480；纵向同上居中
-    expect(nodeTransform('Dst1')).toBe('translate(480px,-8px)');
-    expect(nodeTransform('Dst2')).toBe('translate(480px,88px)');
-    // 直接子元素在分组内容区内（相对分组左上角：x = 16，y = 64 / 116）
-    expect(nodeTransform('Svc.A')).toBe('translate(16px,64px)');
-    expect(nodeTransform('Svc.B')).toBe('translate(16px,116px)');
-
-    expect(flow().nodes.map((node) => node.position)).toEqual([
-      { x: 0, y: 0 },
-      { x: 480, y: -8 },
-      { x: 480, y: 88 },
-      { x: -240, y: -8 },
-      { x: -240, y: 88 },
-      { x: -240, y: 184 },
-      { x: 16, y: 64 },
-      { x: 16, y: 116 },
-    ]);
-  });
-
-  it('应把直接子元素挂到聚焦分组节点下（parentId / extent，尺寸随内容）', async () => {
+  it('应按分区布局给出节点坐标（入 / 出边列分居两侧、聚焦卡片与分区垂直居中）', async () => {
     serveGraph(hubGraph());
     render(<ArchitecturePanel root={'C:\\demo\\alpha'} mode="full" />);
     await openGraph();
     await waitFor(() => expect(screen.getByTestId('rf__node-Svc')).toBeTruthy());
 
     const byId = new Map(flow().nodes.map((node) => [node.id, node]));
-    expect(byId.get('Svc')).toMatchObject({
-      type: 'modelGroup',
-      width: 240,
-      height: 176,
-      measured: { width: 240, height: 176 },
-    });
-    expect(byId.get('Svc')?.parentId).toBeUndefined();
-    for (const child of ['Svc.A', 'Svc.B']) {
-      expect(byId.get(child)).toMatchObject({
-        type: 'model',
-        parentId: 'Svc',
-        extent: 'parent',
-      });
-      // 子节点不声明尺寸：徽章随短名自适应
-      expect(byId.get(child)?.width).toBeUndefined();
-      expect(byId.get(child)?.height).toBeUndefined();
-    }
-    // 子节点行完整落在分组区域内（行高按布局常量 44）
-    const group = byId.get('Svc')!;
-    for (const childId of ['Svc.A', 'Svc.B']) {
-      const child = byId.get(childId)!;
-      expect(child.position.x).toBeGreaterThanOrEqual(0);
-      expect(child.position.y + 44).toBeLessThanOrEqual(group.height ?? 0);
-    }
-    // 邻域成员不入分组：无 parentId / extent / 定尺
-    for (const fqn of ['Src1', 'Src2', 'Src3', 'Dst1', 'Dst2']) {
-      const node = byId.get(fqn);
-      expect(node?.parentId).toBeUndefined();
-      expect(node?.extent).toBeUndefined();
-      expect(node?.width).toBeUndefined();
-      expect(node?.height).toBeUndefined();
-    }
+    const focus = byId.get('Svc')!;
+    const incoming = byId.get('incoming')!;
+    const outgoing = byId.get('outgoing')!;
+
+    // 三分区横排：入边列最左（0）→ 聚焦卡片（入边宽 220 + 区间 120）→ 出边列（聚焦右缘 + 120）
+    expect(incoming.position).toEqual({ x: 0, y: 0 });
+    expect(focus.position.x).toBe(220 + 120);
+    expect(outgoing.position.x).toBe(focus.position.x + (focus.width ?? 0) + 120);
+    // 分区定尺：成员徽章 160×36、行距 40、上下留白 30 → n 行高 76n + 56。
+    // 入边 3 个成员（284），出边 2 个成员（悬空 Ghost 无元素体 ⇒ 不入分区，208）。
+    expect(incoming).toMatchObject({ width: 220, height: 284 });
+    expect(outgoing).toMatchObject({ width: 220, height: 208 });
+    // 较矮的分区 / 卡片按最高分区（284）垂直居中
+    expect(focus.position.y).toBe((284 - (focus.height ?? 0)) / 2);
+    expect(outgoing.position.y).toBe((284 - 208) / 2);
+
+    // 分区成员以父容器相对坐标自顶向下排（徽章 x = 30，行距 76）；
+    // 节点 DOM 的 transform 为绝对坐标（父容器位置 + 相对坐标）
+    expect(nodeTransform('incoming')).toBe('translate(0px,0px)');
+    expect(nodeTransform('Src1')).toBe('translate(30px,66px)');
+    expect(nodeTransform('Src2')).toBe('translate(30px,142px)');
+    expect(nodeTransform('Src3')).toBe('translate(30px,218px)');
+    expect(nodeTransform('Dst1')).toBe(
+      `translate(${outgoing.position.x + 30}px,${outgoing.position.y + 66}px)`,
+    );
+    expect(nodeTransform('Dst2')).toBe(
+      `translate(${outgoing.position.x + 30}px,${outgoing.position.y + 142}px)`,
+    );
+    expect(nodeTransform('Svc')).toBe(`translate(${focus.position.x}px,${focus.position.y}px)`);
   });
 
-  it('应以虚线分区框住入边列（dependedBy），分区不入节点集', async () => {
+  it('应把直接子元素挂到聚焦卡片下（parentId / extent，圆节点定尺）', async () => {
     serveGraph(hubGraph());
     render(<ArchitecturePanel root={'C:\\demo\\alpha'} mode="full" />);
     await openGraph();
     await waitFor(() => expect(screen.getByTestId('rf__node-Svc')).toBeTruthy());
-    await waitFor(() => expect(screen.getByTestId('archi-canvas-zone')).toBeTruthy());
 
-    // 入边 3 条列首 y = -8、列尾 y = 184；分区外扩 20、徽章定高 20、标题带高 30
-    const zone = screen.getByTestId('archi-canvas-zone');
-    expect(zone.style.left).toBe('-260px');
-    expect(zone.style.top).toBe('-58px');
-    expect(zone.style.width).toBe('200px');
-    expect(zone.style.height).toBe('282px');
-    // 分区是背景装饰：不产生节点、不吞点击
-    expect(renderedNodeIds()).toHaveLength(8);
-    expect(zone.className.split(/\s+/)).toContain('pointer-events-none');
+    const byId = new Map(flow().nodes.map((node) => [node.id, node]));
+    // 聚焦卡片随子元素包围盒撑开（定尺由力布局包围盒给出，非固定常量）
+    expect(byId.get('Svc')?.type).toBe('focus');
+    expect(byId.get('Svc')?.parentId).toBeUndefined();
+    expect(byId.get('Svc')?.width).toBeGreaterThan(0);
+    expect(byId.get('Svc')?.height).toBeGreaterThan(0);
+    for (const child of ['Svc.A', 'Svc.B']) {
+      expect(byId.get(child)).toMatchObject({
+        type: 'child',
+        parentId: 'Svc',
+        extent: 'parent',
+        width: 20,
+        height: 20,
+      });
+    }
+    // 子元素圆完整落在卡片内容区内（标题带高 36 之下）
+    const card = byId.get('Svc')!;
+    for (const childId of ['Svc.A', 'Svc.B']) {
+      const child = byId.get(childId)!;
+      expect(child.position.x).toBeGreaterThanOrEqual(0);
+      expect(child.position.x + 20).toBeLessThanOrEqual(card.width ?? 0);
+      expect(child.position.y).toBeGreaterThanOrEqual(36);
+      expect(child.position.y + 20).toBeLessThanOrEqual(card.height ?? 0);
+    }
+    // 邻域成员挂在对应分区下（定尺徽章）；分区容器自身无 parentId
+    for (const fqn of ['Src1', 'Src2', 'Src3']) {
+      expect(byId.get(fqn)).toMatchObject({
+        type: 'sibling',
+        parentId: 'incoming',
+        extent: 'parent',
+        width: 160,
+        height: 36,
+      });
+    }
+    for (const fqn of ['Dst1', 'Dst2']) {
+      expect(byId.get(fqn)).toMatchObject({
+        type: 'sibling',
+        parentId: 'outgoing',
+        extent: 'parent',
+        width: 160,
+        height: 36,
+      });
+    }
+    expect(byId.get('incoming')?.type).toBe('zone');
+    expect(byId.get('outgoing')?.type).toBe('zone');
   });
 
-  it('应在无入边时不渲分区（只框 dependedBy，不框出边）', async () => {
+  it('应把入边列与出边列各渲成虚线分区节点（分区入节点集、标题固定）', async () => {
+    serveGraph(hubGraph());
+    render(<ArchitecturePanel root={'C:\\demo\\alpha'} mode="full" />);
+    await openGraph();
+    await waitFor(() => expect(screen.getByTestId('rf__node-Svc')).toBeTruthy());
+    await waitFor(() => expect(screen.getByTestId('rf__node-incoming')).toBeTruthy());
+
+    const incoming = screen.getByTestId('rf__node-incoming');
+    const outgoing = screen.getByTestId('rf__node-outgoing');
+    // 分区是节点（入节点集、可被点击），标题逐字
+    expect(within(incoming).getByTestId('archi-canvas-node').textContent).toContain(
+      '被以下模块引用',
+    );
+    expect(within(outgoing).getByTestId('archi-canvas-node').textContent).toContain('引用以下模块');
+    // 成员挂在分区内（8 个成员节点 + 2 个分区容器）
+    expect(renderedNodeIds()).toHaveLength(10);
+    // 分区成员不落进聚焦卡片区域：入 / 出边列 x 均在卡片两侧之外
+    const byId = new Map(flow().nodes.map((node) => [node.id, node]));
+    const card = byId.get('Svc')!;
+    const incomingZone = byId.get('incoming')!;
+    const outgoingZone = byId.get('outgoing')!;
+    for (const fqn of ['Src1', 'Src2', 'Src3']) {
+      const member = byId.get(fqn)!;
+      expect(incomingZone.position.x + member.position.x).toBeLessThan(card.position.x);
+    }
+    for (const fqn of ['Dst1', 'Dst2']) {
+      const member = byId.get(fqn)!;
+      expect(outgoingZone.position.x + member.position.x).toBeGreaterThanOrEqual(
+        card.position.x + (card.width ?? 0),
+      );
+    }
+  });
+
+  it('应在无入边时只渲出边分区（有空成员的分区才出现）', async () => {
     serveGraph({
       elements: [element('Solo'), element('Peer')],
       relations: [relation('Solo', 'Peer', null)],
@@ -650,7 +708,40 @@ describe('正常态：缺省 1-hop 渲染面', () => {
     render(<ArchitecturePanel root={'C:\\demo\\alpha'} mode="full" />);
     await openGraph();
     await waitFor(() => expect(screen.getByTestId('rf__node-Solo')).toBeTruthy());
-    expect(screen.queryByTestId('archi-canvas-zone')).toBeNull();
+    expect(screen.queryByTestId('rf__node-incoming')).toBeNull();
+    expect(screen.getByTestId('rf__node-outgoing')).toBeTruthy();
+  });
+
+  it('应把子元素之间的依赖画成直线边（insideDependency），不进入邻域分区', async () => {
+    serveGraph({
+      elements: [element('Mod'), element('Mod.A'), element('Mod.B')],
+      relations: [relation('Mod.A', 'Mod.B', '子模块依赖')],
+      diagnostics: [],
+    });
+    render(<ArchitecturePanel root={'C:\\demo\\alpha'} mode="full" />);
+    await openGraph();
+    await waitFor(() => expect(screen.getByTestId('rf__node-Mod')).toBeTruthy());
+
+    // 两端皆为直接子元素 ⇒ insideDependency 边；不产生入 / 出边分区
+    expect(flow().nodes.map((node) => `${node.id}:${node.type}`)).toEqual([
+      'Mod:focus',
+      'Mod.A:child',
+      'Mod.B:child',
+    ]);
+    const inside = flow().edges.find((edge) => edge.id === 'Mod.A->Mod.B');
+    expect(inside).toMatchObject({
+      type: 'insideDependency',
+      source: 'Mod.A',
+      target: 'Mod.B',
+    });
+
+    await measureNodes();
+    await waitFor(() => expect(screen.queryByTestId('rf__edge-Mod.A->Mod.B')).not.toBeNull());
+    const path = screen
+      .getByTestId('rf__edge-Mod.A->Mod.B')
+      .querySelector('.react-flow__edge-path');
+    // 自定义直线边：圆心连线路径（M 起点 L 终点）
+    expect(path?.getAttribute('d')).toMatch(/^M [\d.eE+-]+,[\d.eE+-]+ L [\d.eE+-]+,[\d.eE+-]+$/);
   });
 
   it('应按短名渲染节点文案（末段短名，节点不呈标记点）', async () => {
@@ -663,18 +754,22 @@ describe('正常态：缺省 1-hop 渲染面', () => {
     expect(nodeText('Src1')).toBe('Src1');
     expect(nodeText('Svc.A')).toBe('A');
     expect(nodeText('Svc.B')).toBe('B');
-    // 节点类型：聚焦元素有子节点 ⇒ 分组节点，其余（含子节点）为叶子节点
+    expect(nodeText('incoming')).toBe('被以下模块引用');
+    expect(nodeText('outgoing')).toBe('引用以下模块');
+    // 节点类型：聚焦卡片 / 子元素圆 / 邻域徽章 / 入出边分区
     expect(flow().nodes.map((node) => `${node.id}:${node.type}`)).toEqual([
-      'Svc:modelGroup',
-      'Dst1:model',
-      'Dst2:model',
-      'Src1:model',
-      'Src2:model',
-      'Src3:model',
-      'Svc.A:model',
-      'Svc.B:model',
+      'Svc:focus',
+      'Svc.A:child',
+      'Svc.B:child',
+      'incoming:zone',
+      'Src1:sibling',
+      'Src2:sibling',
+      'Src3:sibling',
+      'outgoing:zone',
+      'Dst1:sibling',
+      'Dst2:sibling',
     ]);
-    expect(Object.keys(flow().nodeTypes)).toEqual(['model', 'modelGroup']);
+    expect(Object.keys(flow().nodeTypes)).toEqual(['focus', 'child', 'sibling', 'zone']);
   });
 
   it('应只画与聚焦相连的边（id / 端点 / style 逐值），无关边零出现', async () => {
@@ -759,8 +854,9 @@ describe('正常态：缺省 1-hop 渲染面', () => {
     expect(props.zoomOnDoubleClick).toBe(false);
     expect(props.panOnScroll).toBe(true);
     expect(props.fitView).toBe(true);
-    expect(props.fitViewOptions).toEqual({ padding: 0.2, minZoom: 0.2, maxZoom: 1 });
-    expect(props.nodes).toHaveLength(8);
+    expect(props.fitViewOptions).toEqual({ padding: 0.2, minZoom: 0.5, maxZoom: 1 });
+    // 节点集含入 / 出边分区两个容器（8 个成员 + 2 个分区）
+    expect(props.nodes).toHaveLength(10);
     expect(props.edges).toHaveLength(6);
   });
 });
@@ -781,9 +877,18 @@ describe('缺省聚焦与 1-hop 边界', () => {
       expect(renderedNodeIds().sort()).toEqual(['A', 'A.B', 'A.C']);
     });
     expect(nodeTransform('A')).toBe('translate(0px,0px)');
-    // 直接子元素在分组内容区内：x = 16，y = 64 / 116（声明序自上而下）
-    expect(nodeTransform('A.B')).toBe('translate(16px,64px)');
-    expect(nodeTransform('A.C')).toBe('translate(16px,116px)');
+    // 直接子元素：圆节点挂聚焦卡片下，落在卡片内容区内（力布局坐标，不逐像素断言）
+    const byId = new Map(flow().nodes.map((node) => [node.id, node]));
+    expect(byId.get('A.B')).toMatchObject({ type: 'child', parentId: 'A', width: 20, height: 20 });
+    expect(byId.get('A.C')).toMatchObject({ type: 'child', parentId: 'A', width: 20, height: 20 });
+    const card = byId.get('A')!;
+    for (const childId of ['A.B', 'A.C']) {
+      const child = byId.get(childId)!;
+      expect(child.position.x).toBeGreaterThanOrEqual(0);
+      expect(child.position.y).toBeGreaterThanOrEqual(36);
+      expect(child.position.x + 20).toBeLessThanOrEqual(card.width ?? 0);
+      expect(child.position.y + 20).toBeLessThanOrEqual(card.height ?? 0);
+    }
   });
 
   it('应在无任何顶层元素时以首个元素为聚焦', async () => {
@@ -814,12 +919,16 @@ describe('缺省聚焦与 1-hop 边界', () => {
     fireEvent.click(src1Node);
     await waitFor(() => expect(screen.getByTestId('archi-drawer-fqn').textContent).toBe('Src1'));
 
-    // 聚焦 Src1 的邻域：出边（Svc / Dst1）+ 无入边 + 无子元素
-    expect(renderedNodeIds().sort()).toEqual(['Dst1', 'Src1', 'Svc']);
+    // 聚焦 Src1 的邻域：出边（Svc / Dst1 成出边分区）+ 无入边 + 无子元素
+    expect(renderedNodeIds().sort()).toEqual(['Dst1', 'Src1', 'Svc', 'outgoing']);
     expect(flow().edges.map((edge) => edge.id)).toEqual(['Src1->Svc', 'Src1->Dst1']);
-    expect(nodeTransform('Src1')).toBe('translate(0px,0px)');
-    expect(nodeTransform('Svc')).toBe('translate(240px,-48px)');
-    expect(nodeTransform('Dst1')).toBe('translate(240px,48px)');
+    // 聚焦卡片（160×36）与两条徽章的出边分区（220×208）垂直居中：
+    // 卡片 (0,86)，分区 (280,0)，徽章相对 (30,66) / (30,142)
+    expect(nodeTransform('Src1')).toBe('translate(0px,86px)');
+    expect(nodeTransform('outgoing')).toBe('translate(280px,0px)');
+    // 成员坐标是绝对坐标（父容器 280,0 + 相对 30,66 / 30,142）
+    expect(nodeTransform('Svc')).toBe('translate(310px,66px)');
+    expect(nodeTransform('Dst1')).toBe('translate(310px,142px)');
 
     expect(callsOf('archi_graph')).toHaveLength(graphCalls);
     expect(callsOf('archi_module').at(-1)).toEqual({
@@ -838,7 +947,7 @@ describe('缺省聚焦与 1-hop 边界', () => {
     fireEvent.click(screen.getByTestId('rf__node-Dst1'));
     await waitFor(() => expect(screen.getByTestId('archi-drawer-fqn').textContent).toBe('Dst1'));
     // 聚焦 Dst1：入边 Svc / Src1（无关边）+ 无出边 + 无子元素
-    expect(renderedNodeIds().sort()).toEqual(['Dst1', 'Src1', 'Svc']);
+    expect(renderedNodeIds().sort()).toEqual(['Dst1', 'Src1', 'Svc', 'incoming']);
     expect(callsOf('archi_graph')).toHaveLength(graphCalls);
   });
 });
@@ -852,9 +961,9 @@ describe('漂移面接线（AC-19）', () => {
           {
             kind: 'unfulfilledDeclaration',
             from: 'App.Auth',
-            to: 'App',
+            to: 'App.Billing',
             gate: null,
-            message: '本次扫描面内未见 App.Auth → App 的 import',
+            message: '本次扫描面内未见 App.Auth → App.Billing 的 import',
             occurrences: [],
           },
         ],
@@ -886,7 +995,7 @@ describe('漂移面接线（AC-19）', () => {
         suppressed: [
           {
             from: 'App.Auth',
-            to: 'App',
+            to: 'App.Billing',
             via: 'config',
             reason: '迁移期允许',
             file: null,
@@ -1258,9 +1367,20 @@ describe('左栏文件树接线（AC-11 / AC-12 / AC-13）', () => {
 
     await waitFor(() => expect(screen.getByTestId('archi-drawer-fqn').textContent).toBe('Svc'));
     expect(callsOf('archi_module').at(-1)).toEqual({ root: 'C:demoalpha', element: 'Svc' });
-    // 画布切到该元素的 1-hop 邻域（hub 图：入边 3 + 出边 2 + 子元素 2）
+    // 画布切到该元素的 1-hop 邻域（hub 图：入边 3 + 出边 2 + 子元素 2 + 两个分区容器）
     expect(renderedNodeIds().sort()).toEqual(
-      ['Dst1', 'Dst2', 'Src1', 'Src2', 'Src3', 'Svc', 'Svc.A', 'Svc.B'].sort(),
+      [
+        'Dst1',
+        'Dst2',
+        'Src1',
+        'Src2',
+        'Src3',
+        'Svc',
+        'Svc.A',
+        'Svc.B',
+        'incoming',
+        'outgoing',
+      ].sort(),
     );
   });
 
@@ -1616,8 +1736,13 @@ describe('左栏第三视图（契约）', () => {
       expect(screen.getByTestId('archi-drawer-fqn').textContent).toBe('App.Billing'),
     );
     expect(callsOf('archi_module').some((payload) => payload.element === 'App.Billing')).toBe(true);
-    // 画布节点集合切到该元素的 1-hop 邻域（入边两条：App.Auth / 子元素 App.Billing.Invoice）
-    expect(renderedNodeIds().sort()).toEqual(['App.Auth', 'App.Billing', 'App.Billing.Invoice']);
+    // 画布节点集合切到该元素的 1-hop 邻域（入边 App.Auth / 子元素 App.Billing.Invoice / 入边分区容器）
+    expect(renderedNodeIds().sort()).toEqual([
+      'App.Auth',
+      'App.Billing',
+      'App.Billing.Invoice',
+      'incoming',
+    ]);
   });
 
   it('应在 full 模式下零生成入口 + 一行只读提示', async () => {
@@ -1890,14 +2015,15 @@ describe('停摆 / 空模型 / 报告缺席三态的左栏', () => {
 // 重复点开命中 hook 缓存。未声明 `apis` 的边零取数（面板仍开、空态① 渲染）。
 // ===========================================================================
 
-/** 可选边的图：聚焦 `App`（缺省顶层），两条出边一有 `apis` 一为空。 */
+/** 可选边的图：聚焦 `App`（缺省顶层），两条出边（扁平元素，非直接子元素）一有
+ * `apis` 一为空——子元素与聚焦之间的边不进入邻域三桶，故边点击语料用同层元素。 */
 function selectableGraph(): ArchiGraph {
   return {
-    elements: [element('App'), element('App.Auth', { gate: 'strict' }), element('App.Billing')],
+    elements: [element('App'), element('Auth', { gate: 'strict' }), element('Billing')],
     relations: [
       {
         from: 'App',
-        to: 'App.Auth',
+        to: 'Auth',
         description: '核心聚合认证',
         mark: 'none',
         reason: null,
@@ -1905,7 +2031,7 @@ function selectableGraph(): ArchiGraph {
       },
       {
         from: 'App',
-        to: 'App.Billing',
+        to: 'Billing',
         description: null,
         mark: 'none',
         reason: null,
@@ -1993,7 +2119,7 @@ describe('边点击 → 关系态面板（两态同槽互斥）', () => {
     render(<ArchitecturePanel root={'C:\\demo\\alpha'} mode="full" />);
     await openGraph();
 
-    await clickEdge('App->App.Auth');
+    await clickEdge('App->Auth');
 
     await waitFor(() => expect(screen.getByTestId('archi-relation-info')).toBeTruthy());
     expect(screen.queryByTestId('archi-drawer')).toBeNull();
@@ -2001,7 +2127,7 @@ describe('边点击 → 关系态面板（两态同槽互斥）', () => {
     expect(callsOf('archi_relation')[0]).toEqual({
       root: 'C:\\demo\\alpha',
       from: 'App',
-      to: 'App.Auth',
+      to: 'Auth',
     });
     await waitFor(() =>
       expect(screen.getByTestId('archi-relation-used').textContent).toBe('Token'),
@@ -2014,18 +2140,18 @@ describe('边点击 → 关系态面板（两态同槽互斥）', () => {
     await openGraph();
 
     const before = flow()
-      .edges.filter((edge) => edge.id === 'App->App.Auth')
+      .edges.filter((edge) => edge.id === 'App->Auth')
       .map((edge) => (edge.style as { strokeWidth?: number }).strokeWidth);
     expect(before).toEqual([undefined]);
 
-    await clickEdge('App->App.Auth');
+    await clickEdge('App->Auth');
     await waitFor(() => expect(screen.getByTestId('archi-relation-info')).toBeTruthy());
 
-    const after = flow().edges.find((edge) => edge.id === 'App->App.Auth');
-    expect((after?.style as { strokeWidth?: number } | undefined)?.strokeWidth).toBe(3);
+    const after = flow().edges.find((edge) => edge.id === 'App->Auth');
+    expect((after?.style as { strokeWidth?: number } | undefined)?.strokeWidth).toBe(2);
     expect(after?.style).toMatchObject({ stroke: NEUTRAL.stroke });
     // 未选中的边零加粗
-    const other = flow().edges.find((edge) => edge.id === 'App->App.Billing');
+    const other = flow().edges.find((edge) => edge.id === 'App->Billing');
     expect((other?.style as { strokeWidth?: number } | undefined)?.strokeWidth).toBeUndefined();
   });
 
@@ -2034,12 +2160,12 @@ describe('边点击 → 关系态面板（两态同槽互斥）', () => {
     render(<ArchitecturePanel root={'C:\\demo\\alpha'} mode="full" />);
     await openGraph();
 
-    await clickEdge('App->App.Auth');
+    await clickEdge('App->Auth');
     await waitFor(() => expect(screen.getByTestId('archi-relation-info')).toBeTruthy());
     const relationCalls = callsOf('archi_relation').length;
 
-    await waitFor(() => expect(screen.queryByTestId('rf__node-App.Auth')).not.toBeNull());
-    fireEvent.click(screen.getByTestId('rf__node-App.Auth'));
+    await waitFor(() => expect(screen.queryByTestId('rf__node-Auth')).not.toBeNull());
+    fireEvent.click(screen.getByTestId('rf__node-Auth'));
 
     await waitFor(() => expect(screen.getByTestId('archi-drawer')).toBeTruthy());
     expect(screen.queryByTestId('archi-relation-info')).toBeNull();
@@ -2051,7 +2177,7 @@ describe('边点击 → 关系态面板（两态同槽互斥）', () => {
     render(<ArchitecturePanel root={'C:\\demo\\alpha'} mode="full" />);
     await openGraph();
 
-    await clickEdge('App->App.Billing');
+    await clickEdge('App->Billing');
 
     await waitFor(() => expect(screen.getByTestId('archi-relation-info')).toBeTruthy());
     expect(screen.getByTestId('archi-relation-undeclared').textContent).toContain('未声明依赖 API');
@@ -2063,14 +2189,14 @@ describe('边点击 → 关系态面板（两态同槽互斥）', () => {
     render(<ArchitecturePanel root={'C:\\demo\\alpha'} mode="full" />);
     await openGraph();
 
-    await clickEdge('App->App.Auth');
+    await clickEdge('App->Auth');
     await waitFor(() => expect(callsOf('archi_relation')).toHaveLength(1));
 
-    await waitFor(() => expect(screen.queryByTestId('rf__node-App.Auth')).not.toBeNull());
-    fireEvent.click(screen.getByTestId('rf__node-App.Auth'));
+    await waitFor(() => expect(screen.queryByTestId('rf__node-Auth')).not.toBeNull());
+    fireEvent.click(screen.getByTestId('rf__node-Auth'));
     await waitFor(() => expect(screen.getByTestId('archi-drawer')).toBeTruthy());
 
-    await clickEdge('App->App.Auth');
+    await clickEdge('App->Auth');
     await waitFor(() => expect(screen.getByTestId('archi-relation-info')).toBeTruthy());
     expect(callsOf('archi_relation')).toHaveLength(1);
   });
@@ -2080,7 +2206,7 @@ describe('边点击 → 关系态面板（两态同槽互斥）', () => {
       suppressed: [
         {
           from: 'App',
-          to: 'App.Auth',
+          to: 'Auth',
           via: 'config',
           reason: '迁移期允许',
           file: null,
@@ -2091,7 +2217,7 @@ describe('边点击 → 关系态面板（两态同槽互斥）', () => {
     render(<ArchitecturePanel root={'C:\\demo\\alpha'} mode="full" />);
     await openGraph();
 
-    await clickEdge('App->App.Auth');
+    await clickEdge('App->Auth');
 
     await waitFor(() => expect(screen.getByTestId('archi-relation-exempt')).toBeTruthy());
     const exempt = screen.getByTestId('archi-relation-exempt');
@@ -2106,7 +2232,7 @@ describe('边点击 → 关系态面板（两态同槽互斥）', () => {
     const graphCalls = callsOf('archi_graph').length;
     const driftCalls = callsOf('archi_drift').length;
 
-    await clickEdge('App->App.Auth');
+    await clickEdge('App->Auth');
 
     await waitFor(() => expect(screen.getByTestId('archi-relation-error')).toBeTruthy());
     expect(screen.getByTestId('archi-relation-error').textContent).toContain('取数失败');
@@ -2128,7 +2254,7 @@ describe('边点击 → 关系态面板（两态同槽互斥）', () => {
 
     // 换根重挂 → 右栏分段复位到缺省「文档」：重新切到关系图再点边
     await openGraph();
-    await clickEdge('App->App.Auth');
+    await clickEdge('App->Auth');
     await waitFor(() => expect(callsOf('archi_relation')).toHaveLength(1));
     expect(callsOf('archi_relation')[0]?.root).toBe('C:\\demo\\beta');
   });
@@ -2168,7 +2294,7 @@ describe('边点击 → 关系态面板（两态同槽互斥）', () => {
       const view = render(<ArchitecturePanel root={'C:\\demo\\alpha'} mode="full" />);
       await openGraph();
 
-      await clickEdge('App->App.Auth');
+      await clickEdge('App->Auth');
 
       await waitFor(() => expect(screen.getByTestId('archi-relation-info')).toBeTruthy());
       expect(screen.queryByTestId('archi-relation-exempt'), variant.tag).toBeNull();
@@ -2186,7 +2312,7 @@ describe('边点击 → 关系态面板（两态同槽互斥）', () => {
     await openGraph();
     const graphCalls = callsOf('archi_graph').length;
 
-    clickEdgeProp('App.Ghost', 'App.Auth');
+    clickEdgeProp('App.Ghost', 'Auth');
     await act(async () => {
       await Promise.resolve();
     });
@@ -2199,46 +2325,48 @@ describe('边点击 → 关系态面板（两态同槽互斥）', () => {
 
   it('应在模型重复声明同一元素对时按 (from, to) 去重（零双面板）', async () => {
     const graph = selectableGraph();
-    graph.relations.push({ ...relation('App', 'App.Auth', '核心聚合认证'), apis: ['Token'] });
+    graph.relations.push({ ...relation('App', 'Auth', '核心聚合认证'), apis: ['Token'] });
     serveSelectable(graph);
     render(<ArchitecturePanel root={'C:\\demo\\alpha'} mode="full" />);
     await openGraph();
 
-    clickEdgeProp('App', 'App.Auth');
+    clickEdgeProp('App', 'Auth');
 
     await waitFor(() => expect(screen.getAllByTestId('archi-relation-info')).toHaveLength(1));
     expect(callsOf('archi_relation')).toHaveLength(1);
     expect(callsOf('archi_relation')[0]).toEqual({
       root: 'C:\\demo\\alpha',
       from: 'App',
-      to: 'App.Auth',
+      to: 'Auth',
     });
   });
 
-  it('应让入边分区只作装饰：边身份与过滤语义不因选中而变', async () => {
+  it('应让入 / 出边分区作为容器：边身份与过滤语义不因选中而变', async () => {
     const graph = selectableGraph();
-    graph.relations.push({ ...relation('App.Auth', 'App', '反向引用'), apis: ['Token'] });
+    graph.relations.push({ ...relation('Auth', 'App', '反向引用'), apis: ['Token'] });
     serveSelectable(graph);
     render(<ArchitecturePanel root={'C:\\demo\\alpha'} mode="full" />);
     await openGraph();
 
-    await clickEdge('App.Auth->App');
+    await clickEdge('Auth->App');
 
     await waitFor(() => expect(screen.getByTestId('archi-relation-info')).toBeTruthy());
     expect(callsOf('archi_relation')).toHaveLength(1);
     expect(callsOf('archi_relation')[0]).toEqual({
       root: 'C:\\demo\\alpha',
-      from: 'App.Auth',
+      from: 'Auth',
       to: 'App',
     });
-    expect(screen.getByTestId('archi-canvas-zone')).toBeTruthy();
+    // 反向关系成为入边分区的成员；正向两条仍是出边分区成员——两分区容器都在节点集
+    expect(screen.getByTestId('rf__node-incoming')).toBeTruthy();
+    expect(screen.getByTestId('rf__node-outgoing')).toBeTruthy();
     expect(
       flow()
         .edges.map((edge) => edge.id)
         .sort(),
-    ).toEqual(['App->App.Auth', 'App->App.Billing', 'App.Auth->App']);
-    const incoming = flow().edges.find((edge) => edge.id === 'App.Auth->App');
-    expect(incoming?.source).toBe('App.Auth');
+    ).toEqual(['App->Auth', 'App->Billing', 'Auth->App']);
+    const incoming = flow().edges.find((edge) => edge.id === 'Auth->App');
+    expect(incoming?.source).toBe('Auth');
     expect(incoming?.target).toBe('App');
   });
 
@@ -2246,7 +2374,7 @@ describe('边点击 → 关系态面板（两态同槽互斥）', () => {
     serveSelectable(selectableGraph());
     const { rerender } = render(<ArchitecturePanel root={'C:\\demo\\alpha'} mode="full" />);
     await openGraph();
-    await clickEdge('App->App.Auth');
+    await clickEdge('App->Auth');
     await waitFor(() => expect(screen.getByTestId('archi-relation-info')).toBeTruthy());
 
     rerender(<ArchitecturePanel root={'C:\\demo\\beta'} mode="full" />);
@@ -2259,7 +2387,7 @@ describe('边点击 → 关系态面板（两态同槽互斥）', () => {
     serveSelectable(selectableGraph());
     const first = render(<ArchitecturePanel root={'C:\\demo\\alpha'} mode="full" />);
     await openGraph();
-    await clickEdge('App->App.Auth');
+    await clickEdge('App->Auth');
     await waitFor(() => expect(screen.getByTestId('archi-relation-info')).toBeTruthy());
 
     first.unmount();

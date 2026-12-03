@@ -20,6 +20,8 @@
 //! - 进程输出解读面：[`ProcessOutput`]（错误信息 + 末尾行双面——失败归因
 //!   文本统一装配，替代各调用点自截尾部）。
 
+#![cfg_attr(test, allow(non_snake_case))]
+
 mod job;
 mod lockprobe;
 mod node_version;

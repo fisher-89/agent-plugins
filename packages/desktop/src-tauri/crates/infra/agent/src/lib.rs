@@ -1,3 +1,5 @@
+#![cfg_attr(test, allow(non_snake_case))]
+
 mod archi_knowledge;
 mod compose;
 mod config_knowledge;

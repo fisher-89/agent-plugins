@@ -1,4 +1,4 @@
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui';
 
 interface TextTooltipProps {
   children: React.JSX.Element;
@@ -7,9 +7,9 @@ interface TextTooltipProps {
 
 export function TextTooltip({ children, text }: TextTooltipProps) {
   return (
-    <Tooltip>
-      <TooltipTrigger render={children} />
-      <TooltipContent>{text}</TooltipContent>
-    </Tooltip>
+    <HoverCard>
+      <HoverCardTrigger render={children} />
+      <HoverCardContent className="w-auto">{text}</HoverCardContent>
+    </HoverCard>
   );
 }

@@ -20,8 +20,11 @@
 | 元素视图 | `components/dashboard/element-tree.tsx` | FQN 前缀派生树 |
 | 文件视图 | `components/dashboard/file-tree.tsx` | 扁平条目 → 森林 + 归属标记 |
 | 契约视图 | `components/dashboard/contract-panel.tsx` | 两轴并列 + 生成入口 |
-| 画布面板 | `components/dashboard/architecture-node.tsx` | 三 tab + 元素 / 关系两态装配 |
-| 邻域关系图 | `components/graph/node-relation-graph.tsx` | 纯拓扑布局，无布局引擎 |
+| 画布面板 | `components/dashboard/architecture-node.tsx` | 三 tab + 元素 / 关系两态装配；无聚焦时整块空态 |
+| 邻域关系图 | `components/graph/node-relation-graph.tsx` | 分区布局装配 + 边类型分派 |
+| 分区与布局 | `components/graph/use-relation-graph.ts` | 邻域三桶、d3-force 子元素布局、三分区横排 |
+| 节点视图 | `components/graph/element-node.tsx` | 卡片 / 圆 / 徽章 / 分区四种节点 |
+| 直线边 | `components/graph/straight-edge.tsx` | 子元素依赖的圆心连线（半径缩进 + 自绘箭头） |
 | 元素态面板 | `components/model-info.tsx` | 概览 / 契约 / 入口文档 / 豁免 / 改档 |
 | 关系态面板 | `components/dashboard/relation-info.tsx` | 七段固定序 + 四空态 |
 | 架构会话面 | `agent/archi-chat-panel.tsx` | 判据单源 + 复用会话骨架 |
@@ -90,23 +93,32 @@
 
 ## 画布与边标记
 
-- **邻域三项**：聚焦元素的出边目标、入边来源、直接子元素——只有这三类入图。
-- **纯拓扑布局，零布局引擎**：聚焦居中；出边列在右（有子节点时让到分组右缘之外）、入边列在左，
-  两列各按分组高度垂直居中；子元素在聚焦节点内容区内自上而下堆叠。步长 240 / 96，分组尺寸
-  240 宽 × 标题栏 + 留白 + 行高累加；初视口 `fitView`（留边 0.2，缩放 0.2–1，单节点不过度放大）。
-- **入边分区**：框住整列入边节点的虚线框「被以下模块引用」，纯背景装饰——不进节点集、不响应
-  点击（`pointer-events-none`），无入边即无分区。
+- **邻域三桶**：聚焦元素的出边目标（`outgoing`）、入边来源（`incoming`）、直接子元素
+  （`children`）；两端皆为直接子元素的关系另入 `inside` 桶，画成子元素之间的直线边。聚焦卡片
+  与直接子元素之间的边不进任何桶（层级不是关系）。
+- **三分区横排，布局在 `use-relation-graph.ts`**：入边分区 | 聚焦卡片 | 出边分区自左向右排列，
+  按最高分区垂直居中，区间留白 120；入 / 出边成员各以徽章节点挂在分区下（宽 160、高 36、行距
+  40，分区上下留白 30、宽 220），无成员的分区不渲。布局结果按邻域 `useMemo` 缓存——力模拟
+  成本高，节点对象身份稳定才不会让 xyflow 每次渲染重置度量。初视口 `fitView`（留边 0.2，缩放
+  0.5–1）。
+- **聚焦卡片与子元素力布局**：聚焦元素是 `focus` 卡片节点（标题栏 + 内容区），直接子元素是
+  `child` 圆节点（20×20），挂 `parentId` / `extent: 'parent'`，在内容区内由 d3-force
+  （link / charge / collide / x / y）`stop()` 后同步迭代定位；卡片尺寸随子元素包围盒撑开。
+- **子元素依赖直线边**：`inside` 关系渲成 `insideDependency` 类型（`StraightEdge`）——取两端
+  节点圆心连线、按半径（圆节点取 `min(w,h)/2`）缩进首尾，目标端自绘箭头；不进入邻域分区。
 - **交互面刻意收窄**：节点不可拖、不可连；滚轮不缩放、双击不缩放，滚动即平移。点节点 = 清选中
-  边 + 切聚焦；点边 = 选中该边。
+  边 + 切聚焦；点边 = 选中该边。分区容器也是节点（入节点集），点击它按「聚焦覆盖失效即回落
+  缺省聚焦」处理。
 - **边标记单源且只产边**：漂移报告折三处来源——`errors[]` 与 `warnings[]` 的 `unfulfilledDeclaration` 条目 → `unfulfilled` 边、
   `suppressed[]` → `exempt` 边（理由与来源 `config` / `inline` 随面板呈现）；同一元素对冲突取
   `unfulfilled`。**「未兑现」的条目落在两桶里**（有代码即错误、无代码 / 取不到事实即提示），
   取数因此必须 errors 与 warnings 两桶都读——只读错误桶会漏掉灰虚线。观察项桶已撤，取数面 MUST NOT 再引用它。
   MUST NOT 改写元素 `mark`：画布与元素树都不呈现节点标记。
 - **边样式四值封闭**：`none` 实线 / `unfulfilled` 灰虚线 / `crossKind` 橙虚线 / `exempt` 灰
-  实线；词汇外值退化为中性且不抛错。选中边只加粗既有描边（3px），不换色、不引新标记词汇。
-- **节点渲染**：叶子 = 短名徽章，有子节点的聚焦元素 = 分组卡片（标题栏 + 内容区）。两类都挂
-  隐形把手——xyflow 无把手就不求边位置，边不入 DOM。
+  实线；词汇外值退化为中性且不抛错。选中边只加粗既有描边（2px），不换色、不引新标记词汇。
+- **节点渲染**：聚焦 = 卡片（`CardNode`），直接子元素 = 圆形（`CircleNode`），邻域成员 = 徽章
+  （`BadgeNode`），入 / 出边分区 = 虚线分区（`ZoneNode`，标题「被以下模块引用」/「引用以下
+  模块」）。四类都挂隐形把手——xyflow 无把手就不求边位置，边不入 DOM。
 
 ## 信息面板两态
 

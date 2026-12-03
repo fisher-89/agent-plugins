@@ -1,3 +1,5 @@
+#![cfg_attr(test, allow(non_snake_case))]
+
 use std::path::{Path, PathBuf};
 
 use orchestration::port::{RebaseOutcome, WorktreeSnapshot};

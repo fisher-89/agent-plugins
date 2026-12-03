@@ -18,11 +18,12 @@
 - **观察根就是当前工作根**：命令签名 SHALL 一律显式带 `root`，MUST NOT 引入「当前选中 change」一类隐式上下文。change 侧的 `root` 派生口径 SHALL 与既有会话 `cwd` 口径同源（`detail.worktree`；归档 change 恒回落主仓根）。
 - **显式取数**：画布取数 SHALL 只在三种触发下发起——组件挂载、`root` 变化、用户显式刷新；MUST NOT 引入目录监听（watch）或轮询（沿 `desktop-file-watch` 既有红线，本变更不得以任何形式偷加自动刷新）。
 - **按需查询不计入三触发（本变更显式开窗）**：边点击取关系详情（`archi_relation`，见「关系信息面板（RelationInfo）与边点击」）由**显式用户动作**发起，既非 watch 也非轮询，**不计入上述三触发**；其触发面 SHALL 恰为「选中边变化（且该元素对有 `apis`）」与「用户点重试」。除此之外 MUST NOT 有任何自动重取（含选中态保持期间的任何重取、`root` 未变时的后台刷新）。本条是本 requirement 三触发纪律的唯一开窗，MUST NOT 被援引为引入 watch / 轮询 / 定时刷新的先例。
-- 画布区块 SHALL 为**两栏横向可调宽布局**（`ResizablePanelGroup`）：**左栏**为 `ResizablePanel`（`defaultSize={300}` / `minSize={200}`；面板内 base-ui `Tabs` 在**一个栏位内三种视图**间切换——缺省**元素树**（层级由 FQN 前缀派生）/ **文件树**（磁盘枚举 + 元素根归属标记）/ **契约视图**（生成物差异 + 契约判据两轴，见 `desktop-archi-contract-panel`）；三视图共用同一面板，栏宽可拖拽、MUST NOT 随视图切换变化）；**右栏**为 `ResizablePanel` 内的 `Card`——`CardHeader` 承载**两态面板**（元素态 `ModelInfo`，测试挂钩沿用 `archi-drawer`；关系态 `RelationInfo`，见「关系信息面板（RelationInfo）与边点击」），`CardContent` 承载**三个分段视图**（base-ui `Tabs`，声明序 **文档 / 接口 / 关系图**，缺省「文档」；画布区挂 `data-testid="archi-canvas"`）：「文档」段按本元素 `api` 三路径（`contractPath` / `schemaPath` / `generatedPath`，仅非空项）逐条出文件页签并挂载 `FileViewerBlock`（正文经通用 `read_file` 自取）；「接口」段为本期占位（「敬请期待」）；「关系图」段承载 xyflow 画布（节点 = element，边 = relation）。xyflow 只在切到「关系图」分段时挂载（首屏零 ReactFlow 渲染）。左栏三种视图的完整契约分别归 `desktop-archi-file-tree`（文件 / 元素两视图、分段切换语义与缺省视图）与 `desktop-archi-contract-panel`（契约视图）；本能力只登记「左栏是画布区第一栏、其缺省视图为元素树且文件树不参与首屏」。
+- 画布区块 SHALL 为**两栏横向可调宽布局**（`ResizablePanelGroup`）：**左栏**为 `ResizablePanel`（`defaultSize={300}` / `minSize={200}`；面板内 base-ui `Tabs` 在**一个栏位内三种视图**间切换——缺省**元素树**（层级由 FQN 前缀派生）/ **文件树**（磁盘枚举 + 元素根归属标记）/ **契约视图**（生成物差异 + 契约判据两轴，见 `desktop-archi-contract-panel`）；三视图共用同一面板，栏宽可拖拽、MUST NOT 随视图切换变化）；**右栏**为 `ResizablePanel` 内的 `Card`——`CardHeader` 承载**两态面板**（元素态 `ModelInfo`，测试挂钩沿用 `archi-drawer`；关系态 `RelationInfo`，见「关系信息面板（RelationInfo）与边点击」），`CardContent` 承载**三个分段视图**（base-ui `Tabs`，声明序 **文档 / 接口 / 关系图**，缺省「文档」；画布区挂 `data-testid="archi-canvas"`）：「文档」段按本元素 `api` 三路径（`contractPath` / `schemaPath` / `generatedPath`，仅非空项）逐条出文件页签并挂载 `FileViewerBlock`（正文经通用 `read_file` 自取）；「接口」段为本期占位（「敬请期待」）；「关系图」段承载 xyflow 画布（节点 = 邻域成员与分区容器，边 = relation）。xyflow 只在切到「关系图」分段时挂载（首屏零 ReactFlow 渲染）。左栏三种视图的完整契约分别归 `desktop-archi-file-tree`（文件 / 元素两视图、分段切换语义与缺省视图）与 `desktop-archi-contract-panel`（契约视图）；本能力只登记「左栏是画布区第一栏、其缺省视图为元素树且文件树不参与首屏」。
 - 右栏「关系图」分段的画布缺省渲染 SHALL 只呈现**聚焦元素的 1-hop 邻域**（入边 + 出边 + 直接子元素），聚焦切换 SHALL 由图内交互完成；全量铺开 MUST NOT 作为缺省形态（防大模型过载）。
-- 直接子元素 SHALL 渲染在聚焦节点**区域内**：聚焦元素有直接子元素时呈分组容器节点（标题栏 + 内容区），子节点以 xyflow `parentId` + `extent: 'parent'` 挂在容器下、逐行排在内容区内；邻域入 / 出边节点分布在容器左右两侧之外，MUST NOT 落进容器区域。
-- 入边列（`dependedBy`：依赖当前元素的节点）SHALL 以**虚线分区**框选：分区完整包住整列入边节点，作为画布背景装饰——MUST NOT 计入节点集、MUST NOT 响应点击 / 聚焦；无入边时不渲分区。
-- 测试挂钩 SHALL 用 data-testid，MUST NOT 以样式类名作查询挂钩（沿 `desktop-standard-components` 既有纪律）。
+- 直接子元素 SHALL 渲染在聚焦节点**区域内**：聚焦元素呈**卡片容器节点**（`type: 'focus'`，标题栏 + 内容区），子节点呈**圆节点**（`type: 'child'`，20×20），以 xyflow `parentId` + `extent: 'parent'` 挂在卡片下，在内容区内由力导向布局（d3-force）定位；卡片尺寸随子元素包围盒撑开；邻域入 / 出边成员分布在卡片左右两侧之外，MUST NOT 落进卡片区域。
+- 邻域入边列 / 出边列 SHALL 各渲染为一个**虚线分区节点**（`type: 'zone'`）：入边分区标题「被以下模块引用」、出边分区标题「引用以下模块」；分区是节点集的成员（计入节点集、可响应点击），成员以徽章节点（`type: 'sibling'`，160×36）经 `parentId` + `extent: 'parent'` 挂在对应分区下；无成员的分区不渲。三分区（入边 / 聚焦 / 出边）SHALL 自左向右横排，按最高分区垂直居中。
+- 直接子元素之间的依赖关系（两端皆为本聚焦元素的直接子元素）SHALL 以**直线边**（`type: 'insideDependency'`）呈现：沿两端圆节点圆心连线、按半径缩进首尾，目标端绘制箭头；该类边 MUST NOT 进入入 / 出边分区。聚焦卡片与直接子元素之间的边不属于邻域三桶，MUST NOT 渲染（层级不是关系）。
+- 测试挂钩 SHALL 用 data-testid，MUST NOT 以样式类名作查询挂钩（沿 `desktop-standard-components` 既有纪律）。四类节点视图（卡片 / 圆 / 徽章 / 分区）均挂 `data-testid="archi-canvas-node"`。
 
 #### Scenario: 两处挂载点共用同一组件
 
@@ -52,12 +53,17 @@
 #### Scenario: 直接子元素渲染在聚焦节点区域内
 
 - **WHEN** 聚焦一个有直接子元素的元素
-- **THEN** 该元素渲染为分组容器节点（标题栏呈短名），直接子元素挂在其下并逐行排在容器内容区内；邻域入边 / 出边节点分布在容器左右两侧之外，不出现在容器区域内
+- **THEN** 该元素渲染为卡片容器节点（标题栏呈短名），直接子元素以圆节点挂在其下、由力导向布局排在卡片内容区内，卡片尺寸随子元素包围盒撑开；邻域入边 / 出边成员分布在卡片左右两侧之外，不出现在卡片区域内
 
-#### Scenario: 入边虚线分区框选
+#### Scenario: 入 / 出边虚线分区
 
-- **WHEN** 聚焦一个有入边（`dependedBy`）的元素
-- **THEN** 画布在入边列外围渲染一个虚线矩形分区，完整框住该列全部节点；分区不参与节点点击与聚焦（背景装饰），无入边时分区缺席
+- **WHEN** 聚焦一个同时有入边（`dependedBy`）与出边（`dependsOn`）的元素
+- **THEN** 画布在入边列外围渲染虚线分区「被以下模块引用」、在出边列外围渲染虚线分区「引用以下模块」，两个分区都是节点集的成员并完整包住各自成员（成员经 `parentId` 挂在分区下）；三分区自左向右横排并按最高分区垂直居中；无成员的分区缺席
+
+#### Scenario: 子元素依赖直线边
+
+- **WHEN** 聚焦元素的两个直接子元素之间存在依赖关系
+- **THEN** 该关系渲成 `insideDependency` 直线边：沿两端圆节点圆心连线、按半径缩进首尾并在目标端绘箭头；该边不进入入 / 出边分区
 
 ### Requirement: 结构错的停摆态（全或无）
 
@@ -217,7 +223,7 @@
 
 画布的边 SHALL **可点**：点击一条边后，右栏 `CardHeader` 由元素态（`ModelInfo`）切到**关系态**（`RelationInfo`），两者共用同一块面板位——MUST NOT 新开抽屉、MUST NOT 用边旁浮卡（`EdgeLabelRenderer`）呈现详情。
 
-- **两态互斥且可回来**：同一时刻 `CardHeader` 恰呈一种面态；点边 → 关系态，点节点 → 元素态（并清空选中边）；`root` 变化、用户显式刷新、取数失败降级时选中边 SHALL 清空（回到元素态或空态），MUST NOT 保留指向旧图的选中。右栏「关系图」分段的 xyflow 画布与既有 1-hop / 分组容器 / 入边分区渲染逐字不变。
+- **两态互斥且可回来**：同一时刻 `CardHeader` 恰呈一种面态；点边 → 关系态，点节点 → 元素态（并清空选中边）；`root` 变化、用户显式刷新、取数失败降级时选中边 SHALL 清空（回到元素态或空态），MUST NOT 保留指向旧图的选中。右栏「关系图」分段的 xyflow 画布与既有 1-hop / 卡片容器 / 入出边分区渲染逐字不变。
 - **边身份 = `(from, to)`**：选中态 SHALL 以元素对为身份（与 `ArchiRelation` / 报告聚合同一身份，沿用既有 edge `id = '<from>-><to>'`），MUST NOT 以像素 / 边序号为身份。
 - **两段取数分工（零重复 invoke）**：**声明清单**取图数据里已有的 `ArchiRelation.apis`（模型拷贝，点开即有，**零取数**）；**实际使用 / 两桶 / 命中点 / 模型行号**取自按需查询 `archi_relation(root, from, to)`（见 `desktop-archi-model`「IPC 命令面契约（九命令）」）。面板 MUST NOT 自行求差、MUST NOT 读 `archi_drift` 报告重算——两桶是命令返回值。
 - **面板七段（顺序固定）**：① 关系（`from` → `to` + 标记徽标，取 `ArchiRelation.mark` / `reason`）；② 说明（`description`，`null` 时不占文案）；③ 声明 API（`apis` 逐名，空则空态①）；④ 实际使用（`used` 逐名）；⑤ 两桶（`usedNotDeclared` / `declaredNotUsed` 两行，空则显「—」）；⑥ 命中点（`occurrences` 逐条 `file:line` + `specifier`）；⑦ 模型（`modelFile:modelLine` + 「查看」，经通用 `read_file` 打开该模型文件——与入口文档同一通路，MUST NOT 新增专用读取命令）。
@@ -281,8 +287,10 @@
 | `src/views/architecture/components/dashboard/architecture-dashboard.tsx` | 两栏布局与交互态 | `ResizablePanelGroup`：左栏 `ResizablePanel`（`defaultSize={300}` / `minSize={200}`）内 `TreeColumn`，右栏 `ArchitectureNode`；持有聚焦（缺省首个顶层元素，显式覆盖失效即回落）、`treeMode`（初值 `'element'`）与选中边（派生态：元素对不在图内即按无选中渲染）；`root` 变化清选中；边选中且 `apis` 非空才发起 `archi_relation` |
 | `src/views/architecture/components/dashboard/tree-column.tsx` | 左栏三视图 | base-ui `Tabs`（`TabsList` 携 `data-testid="archi-tree-mode"` 与 `role="group"`，三枚 `TabsTrigger` 声明序**元素 / 文件 / 契约**，`options` 与 `TabsTrigger` 同源）切换 `ElementTree` / `FileTree`（`desktop-archi-file-tree`）/ `ContractPanel`（`desktop-archi-contract-panel`）；三视图共用同一栏位，切换 MUST NOT 改变栏宽或触发图 / 面板重取数；缺省渲元素树 ⇒ `FileTree` 不挂载、`archi_file_tree` 零调用 |
 | `src/views/architecture/components/dashboard/architecture-node.tsx` | 右栏面板 + 分段视图 | `Card`：`CardHeader` 两态互斥（`ModelInfo` ⇄ `RelationInfo`）；`CardContent`（`data-testid="archi-canvas"`）为 base-ui `Tabs` 三段（文档 / 接口 / 关系图）：文档段按本元素 `api` 三路径（仅非空项）挂 `FileViewerBlock`；接口段占位；关系图段挂 `NodeRelationGraph`。右栏另取一次 `useArchiModule` 供文档段路径（与面板同 hook / 同载荷） |
-| `src/views/architecture/components/graph/node-relation-graph.tsx` | xyflow 画布 | `toNodes` / `toEdges` / `neighborhoodPositions` / 入边分区（`ViewportPortal`，`data-testid="archi-canvas-zone"`，背景装饰不入节点集）；只读交互选项（禁拖 / 禁连 / 禁滚轮缩放 / 初视口适配全图）；漂移取数失败行内提示（`archi-drift-error`）且 MUST NOT 阻断图渲染 |
-| `src/views/architecture/components/graph/element-node.tsx` | 画布节点视图 | `ElementNode`（叶子短名徽章，`data-testid="archi-canvas-node"`）与 `ElementGroupNode`（分组容器：聚焦元素有直接子元素时，子节点以 `parentId` 渲染在其区域内） |
+| `src/views/architecture/components/graph/node-relation-graph.tsx` | xyflow 画布 | `useRelationGraph` 给出分区 / 关系三桶后装配 `toNodes` / `toEdges`：节点类型 `focus` / `child` / `sibling` / `zone`，邻域边为默认贝塞尔边（带箭头 marker）、子元素依赖边为 `insideDependency` 类型；只读交互选项（禁拖 / 禁连 / 禁滚轮缩放 / 初视口适配全图，`minZoom = 0.5`）；漂移取数失败行内提示（`archi-drift-error`）且 MUST NOT 阻断图渲染 |
+| `src/views/architecture/components/graph/use-relation-graph.ts` | 邻域布局（纯布局，零 IO） | `useRelationGraph(graph, focus) -> { zones, relations }`：邻域分 `inside` / `incoming` / `outgoing` 三桶；子元素在卡片内由 d3-force 静态迭代定位；入 / 出边成员按竖列错位（徽章 160×36、行距 40、分区留白 30）；三分区横排居中（区间 120）；结果按 `(graph, focus)` 缓存 |
+| `src/views/architecture/components/graph/element-node.tsx` | 画布节点视图 | `CardNode`（聚焦卡片）/ `CircleNode`（直接子元素圆点）/ `BadgeNode`（邻域成员徽章）/ `ZoneNode`（入 / 出边虚线分区，含标题）；四类均挂 `data-testid="archi-canvas-node"` 与隐形把手 |
+| `src/views/architecture/components/graph/straight-edge.tsx` | 子元素依赖直线边 | `StraightEdge`（`insideDependency`）：按两端 `measured` 尺寸取圆心、以 `min(w,h)/2` 缩进首尾；目标端无 `markerEnd` 时自绘箭头 marker |
 | `src/views/architecture/lib/drift-marks.ts` | 报告 → 边标记纯函数 | `driftMarks(report, graph) -> ArchiGraph`：只读 `observations` / `suppressed` 两段、按 `(from, to)` 命中边；MUST NOT 派生节点标记（节点标记不呈现）；零判定、零 IO、无渲染依赖 |
 | `src/views/architecture/hooks/use-archi-drift.ts` | 漂移取数 | 经 `archi_drift(root, mode)` 显式取数（挂载 / 根切换 / 手动刷新三触发，零 watch 零轮询）；`mode` 由挂载点给定（A=`full` / B=`incremental`）；取数失败同时清空 `report` 与已载键（旧报告 MUST NOT 冒充本次结论）；返回 `report` / `loading` / `error` |
 | `src/views/architecture/components/dashboard/element-tree.tsx` | 左栏元素视图（缺省视图） | 层级由 FQN 前缀派生；节点只呈短名（节点标记不呈现，叶子留禁用的展开空位）；停摆态零节点；testid `archi-element-tree` / `archi-tree-node` 不变（入参 / 渲染零改动，消费画布已取的 `elements` ⇒ 零新增 invoke） |
