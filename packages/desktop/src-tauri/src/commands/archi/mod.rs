@@ -254,8 +254,8 @@ pub async fn archi_api_check(root: String) -> Result<ArchiApiCheck, String> {
 /// [`archi_api_check`] 的领域组装纯函数：root 检查 → `archi::api::artifact_check`
 /// （三类差异 + `meta` 的投影单点在 `archi`）。
 ///
-/// 零写盘、零 spawn、零 watch；冷启动态（应生成集只含 `INDEX.toml`）仍 `Ok` 且
-/// `missing` 照实报；结构错 / 契约资产非法 → `Err`（文案透传 `ApiError::message()`）。
+/// 零写盘、零 spawn、零 watch；冷启动态应生成集为空 ⇒ 三列全空是正确读数；
+/// 结构错 / 契约资产非法 → `Err`（文案透传 `ApiError::message()`）。
 pub fn archi_api_check_inner(root: &Path) -> Result<ArchiApiCheck, String> {
     check_root(root)?;
     archi::api::artifact_check(root).map_err(|error| error.message())

@@ -1,6 +1,6 @@
 //! `graph` 的单元测试：唯一建图点（`build` / `model`）、四类邻域查询（出边 /
-//! 入边 / 直接子元素 / 顶层）、1-hop 组合，以及四类自实现结构诊断（成环 /
-//! 依赖祖先 / 未定义引用 / 孤儿层级）的一次列全与边界。
+//! 入边 / 直接子元素 / 顶层）、1-hop 组合，以及六类自实现结构诊断（成环 /
+//! 依赖祖先 / 未定义引用 / 孤儿层级 / 入口越界 / 重复的根与入口）的一次列全与边界。
 //!
 //! 零 mock：`Model` / `Element` / `Relation` 结构体字面量直构（不经解析），
 //! `petgraph` 真实 `DiGraph` + `tarjan_scc`（图算法即被测语义）。
@@ -577,15 +577,17 @@ fn 特殊字符fqn在诊断消息中逐字保留() {
     );
 }
 
-/// 边界（`entry` 零敏感面）：两元素仅 `entry` 不同（含 `"/abs/x.rs"` 这类非法值）→
-/// 结构诊断集合逐值相同——`entry` 违反判据走 `apiFindings`，不进九值结构诊断。
+/// 边界（`entry` 形态面零敏感）：仅当 `entry` 形态非法（[`paths::checked_root`] 为
+/// `None`）时结构诊断集合逐值相同——形态面违例归检查期的 `apiEntryMissing`，装载期
+/// 不为「值写错了」停摆；形态合法而落位越界则由 `entryOutsidePath` 承担（见下节）。
 #[test]
-fn 结构诊断面对entry零敏感() {
+fn 结构诊断面对entry形态非法零敏感() {
     let render = |entry: Option<&str>| {
-        let mut auth = element("App.Auth");
-        auth.entry = entry.map(str::to_owned);
         let model = Model {
-            elements: vec![element("App"), auth],
+            elements: vec![
+                element("App"),
+                placed("App.Auth", &["src/auth/"], entry, "01-core.toml", 1),
+            ],
             relations: Vec::new(),
         };
         ModelGraph::build(model).diagnostics()
@@ -593,16 +595,519 @@ fn 结构诊断面对entry零敏感() {
 
     let plain = render(None);
     assert!(plain.is_empty(), "健康模型零诊断：{plain:?}");
-    for entry in [
-        "packages/desktop/src/auth/token.ts",
-        "/abs/x.rs",
-        "",
-        "src/🎯.ts",
-    ] {
+    for entry in ["/abs/x.rs", "", "../x.rs", "C:/x.rs", "~/x.rs"] {
         assert_eq!(
             render(Some(entry)),
             plain,
-            "`entry` 值 {entry:?} 不进结构诊断（违反判据归 `apiFindings`）"
+            "形态非法的 `entry` 值 {entry:?} 不进结构诊断（违反判据归 `apiFindings`）"
         );
     }
+    // 形态合法且落在 `path` 覆盖范围内 → 同样零诊断
+    assert_eq!(
+        render(Some("src/auth/token.rs")),
+        plain,
+        "合法落位的 `entry` 不进结构诊断"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// 正向 / 边界：入口越界（I4，装载期停摆）
+// ---------------------------------------------------------------------------
+
+/// 元素构造器（带 `path` / `entry` 与声明位置）——入口与落位用例的直接夹具。
+fn placed(fqn: &str, path: &[&str], entry: Option<&str>, file: &str, line: u32) -> Element {
+    let mut built = element(fqn);
+    built.path = path.iter().map(|path| (*path).to_owned()).collect();
+    built.entry = entry.map(str::to_owned);
+    built.file = file.to_owned();
+    built.line = line;
+    built
+}
+
+/// 模型构造器：自动补齐**祖先声明**（`App.Auth` ⇒ 补 `App`，与装载期
+/// `declare_ancestors` 同形），使夹具只表达被测判据、不额外诱发孤儿层级诊断。
+fn model_of_elements(elements: Vec<Element>) -> Model {
+    let mut declared: Vec<Element> = Vec::new();
+    for candidate in &elements {
+        let segments: Vec<&str> = candidate.fqn.split('.').collect();
+        for depth in 1..segments.len() {
+            let ancestor = segments[..depth].join(".");
+            if declared.iter().any(|existing| existing.fqn == ancestor) {
+                continue;
+            }
+            declared.push(element(&ancestor));
+        }
+        if !declared
+            .iter()
+            .any(|existing| existing.fqn == candidate.fqn)
+        {
+            declared.push(candidate.clone());
+        }
+    }
+    Model {
+        elements: declared,
+        relations: Vec::new(),
+    }
+}
+
+/// 正向：`path = ["crates/x/"]` + `entry` 落在 `crates/y/` 之下 ⇒ 恰 1 条
+/// `entryOutsidePath`，`message` 同时点名 FQN、入口值与 `path` 集合。
+#[test]
+fn 入口越界点名元素入口与path集合() {
+    let graph = ModelGraph::build(model_of_elements(vec![placed(
+        "Backend.Core.Archi",
+        &["crates/x/"],
+        Some("crates/y/src/lib.rs"),
+        "03-backend-infra.toml",
+        42,
+    )]));
+    let diagnostics = graph.diagnostics();
+    assert_eq!(diagnostics.len(), 1, "一处越界一条诊断：{diagnostics:?}");
+    let diagnostic = &diagnostics[0];
+    assert_eq!(diagnostic.kind, DiagnosticKind::EntryOutsidePath);
+    for needle in ["Backend.Core.Archi", "crates/y/src/lib.rs", "crates/x/"] {
+        assert!(
+            diagnostic.message.contains(needle),
+            "message 应点名 {needle:?}: {}",
+            diagnostic.message
+        );
+    }
+    assert_eq!(diagnostic.file, "03-backend-infra.toml", "位置取元素声明处");
+    assert_eq!(diagnostic.line, 42);
+}
+
+/// 正向：文件型 `path` 只判全等——同目录的兄弟文件不构成「在范围内」。
+#[test]
+fn 入口越界文件型根只判全等() {
+    let graph = ModelGraph::build(model_of_elements(vec![placed(
+        "App.Token",
+        &["a/lib.rs"],
+        Some("a/other.rs"),
+        "01-core.toml",
+        7,
+    )]));
+    let diagnostics = graph.diagnostics();
+    assert_eq!(diagnostics.len(), 1, "同目录他文件仍越界：{diagnostics:?}");
+    assert_eq!(diagnostics[0].kind, DiagnosticKind::EntryOutsidePath);
+}
+
+/// 边界：三态跳过——`entry` 省略 / `entry = "none"` / 形态非法（`checked_root` 为
+/// `None`）⇒ 零条（`path` 为空亦有出口，但那是「有入口而无范围」的越界形态）。
+#[test]
+fn 入口越界跳过无入口与非法形态三类() {
+    for entry in [None, Some("none"), Some("../x.rs")] {
+        let graph = ModelGraph::build(model_of_elements(vec![placed(
+            "App.Auth",
+            &["src/auth/"],
+            entry,
+            "01-core.toml",
+            3,
+        )]));
+        assert!(
+            graph.diagnostics().is_empty(),
+            "无入口 / 非法形态 {entry:?} 不产越界诊断：{:?}",
+            graph.diagnostics()
+        );
+    }
+    // 有入口而无 `path`：入口无处可落 ⇒ 仍为越界（message 走「path 为空」分支）
+    let bare = ModelGraph::build(model_of_elements(vec![placed(
+        "App.Bare",
+        &[],
+        Some("src/lib.rs"),
+        "01-core.toml",
+        4,
+    )]));
+    let diagnostics = bare.diagnostics();
+    assert_eq!(
+        diagnostics.len(),
+        1,
+        "无 range 可覆盖即越界：{diagnostics:?}"
+    );
+    assert_eq!(diagnostics[0].kind, DiagnosticKind::EntryOutsidePath);
+    assert!(
+        diagnostics[0].message.contains("path` 为空"),
+        "空 `path` 有专门措辞: {}",
+        diagnostics[0].message
+    );
+}
+
+/// 边界：合法形态两路——`entry` 与文件型 `path` 逐字相等；两种写法（`./a/lib.rs` /
+/// `a\lib.rs`）经归一后相等。
+#[test]
+fn 入口越界全等与归一写法均合法() {
+    let equal = ModelGraph::build(model_of_elements(vec![placed(
+        "App.Token",
+        &["a/lib.rs"],
+        Some("a/lib.rs"),
+        "01-core.toml",
+        1,
+    )]));
+    assert!(equal.diagnostics().is_empty(), "文件型根全等即合法");
+
+    let normalized = ModelGraph::build(model_of_elements(vec![placed(
+        "App.Token",
+        &["./a/lib.rs"],
+        Some("a\\lib.rs"),
+        "01-core.toml",
+        1,
+    )]));
+    assert!(
+        normalized.diagnostics().is_empty(),
+        "归一后全等即合法：{:?}",
+        normalized.diagnostics()
+    );
+}
+
+/// 边界：多 `path` 元素任一条覆盖即合法（落在第 2 条之内）。
+#[test]
+fn 入口越界多path任一条覆盖即合法() {
+    let covered = ModelGraph::build(model_of_elements(vec![placed(
+        "App.Multi",
+        &["a/", "b/"],
+        Some("b/x.rs"),
+        "01-core.toml",
+        1,
+    )]));
+    assert!(
+        covered.diagnostics().is_empty(),
+        "第 2 条 path 覆盖即合法：{:?}",
+        covered.diagnostics()
+    );
+
+    let outside = ModelGraph::build(model_of_elements(vec![placed(
+        "App.Multi",
+        &["a/", "b/"],
+        Some("c/x.rs"),
+        "01-core.toml",
+        1,
+    )]));
+    let diagnostics = outside.diagnostics();
+    assert_eq!(diagnostics.len(), 1);
+    assert!(
+        diagnostics[0].message.contains("`a/`") && diagnostics[0].message.contains("`b/`"),
+        "message 列出全部 path 条目: {}",
+        diagnostics[0].message
+    );
+}
+
+// ---------------------------------------------------------------------------
+// 正向 / 异常 / 边界：重复的根与重复的入口（I7 / I8，同一个 `duplicatePath` 词）
+// ---------------------------------------------------------------------------
+
+/// 正向：两元素同归一 `path` ⇒ 恰 1 条 `duplicatePath`，message 含「重复的根」+ 双方
+/// FQN + 归一路径。
+#[test]
+fn 重复的根点名双方fqn与归一路径() {
+    let graph = ModelGraph::build(model_of_elements(vec![
+        placed("App.Auth", &["crates/x/"], None, "01-core.toml", 1),
+        placed("App.Billing", &["crates\\x"], None, "01-core.toml", 5),
+    ]));
+    let diagnostics = graph.diagnostics();
+    assert_eq!(diagnostics.len(), 1, "同根一条：{diagnostics:?}");
+    let diagnostic = &diagnostics[0];
+    assert_eq!(diagnostic.kind, DiagnosticKind::DuplicatePath);
+    assert!(
+        diagnostic.message.contains("重复的根"),
+        "message 以「重复的根：」起首: {}",
+        diagnostic.message
+    );
+    for needle in ["App.Auth", "App.Billing", "crates/x"] {
+        assert!(
+            diagnostic.message.contains(needle),
+            "message 应点名 {needle:?}: {}",
+            diagnostic.message
+        );
+    }
+}
+
+/// 正向：两元素同 `entry` 值 ⇒ 恰 1 条 `duplicatePath`，message 为「重复的入口」口径
+/// （与「重复的根」句可分）。
+#[test]
+fn 重复的入口点名双方fqn与入口值() {
+    let graph = ModelGraph::build(model_of_elements(vec![
+        placed(
+            "App.Auth",
+            &["shared/"],
+            Some("shared/src/lib.rs"),
+            "01-core.toml",
+            1,
+        ),
+        placed(
+            "App.Billing",
+            &["shared/src/"],
+            Some("./shared/src/lib.rs"),
+            "01-core.toml",
+            9,
+        ),
+    ]));
+    let diagnostics = graph.diagnostics();
+    assert_eq!(diagnostics.len(), 1, "同入口一条：{diagnostics:?}");
+    let diagnostic = &diagnostics[0];
+    assert_eq!(diagnostic.kind, DiagnosticKind::DuplicatePath);
+    assert!(
+        diagnostic.message.contains("重复的入口"),
+        "message 以「重复的入口：」起首: {}",
+        diagnostic.message
+    );
+    for needle in ["App.Auth", "App.Billing", "shared/src/lib.rs"] {
+        assert!(
+            diagnostic.message.contains(needle),
+            "message 应点名 {needle:?}: {}",
+            diagnostic.message
+        );
+    }
+}
+
+/// 异常（组合）：同根 **且** 同入口 ⇒ 2 条——一条「重复的根」、一条「重复的入口」。
+/// 两者 `kind` 相同，只有 message 片段可区分（MUST NOT 按 `kind` 猜对象）。
+#[test]
+fn 同根且同入口两条消息分指对象() {
+    let graph = ModelGraph::build(model_of_elements(vec![
+        placed(
+            "App.Auth",
+            &["dup/"],
+            Some("dup/src/lib.rs"),
+            "01-core.toml",
+            1,
+        ),
+        placed(
+            "App.Billing",
+            &["dup/"],
+            Some("dup/src/lib.rs"),
+            "01-core.toml",
+            2,
+        ),
+    ]));
+    let diagnostics = graph.diagnostics();
+    assert_eq!(diagnostics.len(), 2, "两个对象各一条：{diagnostics:?}");
+    assert!(
+        diagnostics
+            .iter()
+            .all(|diagnostic| diagnostic.kind == DiagnosticKind::DuplicatePath),
+        "两对象同词"
+    );
+    assert_eq!(
+        diagnostics
+            .iter()
+            .filter(|diagnostic| diagnostic.message.contains("重复的根"))
+            .count(),
+        1,
+        "恰一条「重复的根」"
+    );
+    assert_eq!(
+        diagnostics
+            .iter()
+            .filter(|diagnostic| diagnostic.message.contains("重复的入口"))
+            .count(),
+        1,
+        "恰一条「重复的入口」"
+    );
+}
+
+/// 边界：三方共根 / 三方同入口 ⇒ 各 1 条（按冲突值一条，不按对端展开），message 承载
+/// 全部 FQN。
+#[test]
+fn 重复判据按冲突值一条不按对展开() {
+    let roots = ModelGraph::build(model_of_elements(vec![
+        placed("App.A", &["same/"], None, "01-core.toml", 1),
+        placed("App.B", &["same/"], None, "01-core.toml", 2),
+        placed("App.C", &["same/"], None, "01-core.toml", 3),
+    ]));
+    let diagnostics = roots.diagnostics();
+    assert_eq!(diagnostics.len(), 1, "三方共根一条：{diagnostics:?}");
+    for fqn in ["App.A", "App.B", "App.C"] {
+        assert!(
+            diagnostics[0].message.contains(fqn),
+            "message 承载全部 FQN（缺 {fqn}）: {}",
+            diagnostics[0].message
+        );
+    }
+
+    let entries = ModelGraph::build(model_of_elements(vec![
+        placed("App.A", &["s/"], Some("s/src/lib.rs"), "01-core.toml", 1),
+        placed(
+            "App.B",
+            &["s/src/"],
+            Some("s/src/lib.rs"),
+            "01-core.toml",
+            2,
+        ),
+        placed(
+            "App.C",
+            &["s/src/lib.rs"],
+            Some("s/src/lib.rs"),
+            "01-core.toml",
+            3,
+        ),
+    ]));
+    let diagnostics = entries.diagnostics();
+    assert_eq!(diagnostics.len(), 1, "三方同入口一条：{diagnostics:?}");
+    assert!(diagnostics[0].message.contains("重复的入口"));
+}
+
+/// 边界：确定序——多冲突按归一路径 / 入口值字典序出线；`file` / `line` 取冲突组内
+/// **字典序首个 FQN** 的声明位置（不随书写序）。
+#[test]
+fn 重复判据确定序与声明位置取组内首个fqn() {
+    let graph = ModelGraph::build(model_of_elements(vec![
+        // 书写序：Zeta 在前、Alpha 在后（字典序相反）
+        placed("App.Zeta", &["zzz/"], None, "beta.toml", 90),
+        placed("App.Alpha", &["zzz/"], None, "alpha.toml", 10),
+        placed("App.Mid", &["aaa/"], None, "mid.toml", 50),
+        placed("App.Mid2", &["aaa/"], None, "mid.toml", 60),
+    ]));
+    let diagnostics = graph.diagnostics();
+    assert_eq!(diagnostics.len(), 2, "两处冲突各一条：{diagnostics:?}");
+    assert!(
+        diagnostics[0].message.contains("`aaa`"),
+        "按归一根字典序出线（aaa 在前）: {}",
+        diagnostics[0].message
+    );
+    assert!(
+        diagnostics[1].message.contains("`zzz`"),
+        "zzz 在后: {}",
+        diagnostics[1].message
+    );
+    assert_eq!(diagnostics[0].file, "mid.toml", "位置取组内字典序首个 FQN");
+    assert_eq!(diagnostics[0].line, 50);
+    assert_eq!(
+        diagnostics[1].file, "alpha.toml",
+        "位置取 App.Alpha（字典序首个）而非书写在前的 App.Zeta"
+    );
+    assert_eq!(diagnostics[1].line, 10);
+}
+
+/// 边界：静默形态——同元素重复声明同一条 `path` ⇒ 0 条；`entry = "none"` / 省略两形态
+/// 不参与入口冲突；两侧都是 `"none"` 或一侧形态非法 ⇒ 0 条。
+#[test]
+fn 重复判据静默形态逐条不报() {
+    let repeated = ModelGraph::build(model_of_elements(vec![placed(
+        "App.Only",
+        &["x/", "./x/", "x\\"],
+        None,
+        "01-core.toml",
+        1,
+    )]));
+    assert!(
+        repeated.diagnostics().is_empty(),
+        "同元素三写法同一条 path 不报：{:?}",
+        repeated.diagnostics()
+    );
+
+    let none_entries = ModelGraph::build(model_of_elements(vec![
+        placed("App.A", &["a/"], Some("none"), "01-core.toml", 1),
+        placed("App.B", &["b/"], Some("none"), "01-core.toml", 2),
+        placed("App.C", &["c/"], None, "01-core.toml", 3),
+    ]));
+    assert!(
+        none_entries.diagnostics().is_empty(),
+        "`\"none\"` 与省略不参与入口冲突：{:?}",
+        none_entries.diagnostics()
+    );
+
+    let illegal = ModelGraph::build(model_of_elements(vec![
+        placed("App.A", &["a/"], Some("x"), "01-core.toml", 1),
+        placed("App.B", &["b/"], Some("x"), "01-core.toml", 2),
+    ]));
+    assert_eq!(
+        illegal
+            .diagnostics()
+            .iter()
+            .filter(|diagnostic| diagnostic.message.contains("重复的入口"))
+            .count(),
+        0,
+        "形态非法的同值入口不参与冲突：{:?}",
+        illegal.diagnostics()
+    );
+}
+
+/// 正向（六类一次列全）：六类坏点共存 ⇒ 7 条（末两类共用 `duplicatePath` 词、各一条），
+/// 序固定（末尾两条恒为 `entryOutsidePath` / `duplicatePath`），不短路。
+#[test]
+fn 六类结构诊断一次列全且序固定() {
+    let model = Model {
+        elements: vec![
+            // ① 孤儿层级：`Orphan` 未声明
+            placed("Orphan.Child", &["a/"], None, "01-core.toml", 1),
+            // ② 成环：Ring1 ↔ Ring2
+            placed("Ring1", &["b/"], None, "01-core.toml", 2),
+            placed("Ring2", &["c/"], None, "01-core.toml", 3),
+            // ③ 依赖祖先：Anc.Leaf → Anc
+            placed("Anc", &["d/"], None, "01-core.toml", 4),
+            placed("Anc.Leaf", &["e/"], None, "01-core.toml", 5),
+            // ④ 未定义引用：Ghoster → Missing
+            placed("Ghoster", &["f/"], None, "01-core.toml", 6),
+            // ⑤ 入口越界：path 在 x/，入口在 y/
+            placed(
+                "Ranged",
+                &["crates/x/"],
+                Some("crates/y/src/lib.rs"),
+                "01-core.toml",
+                7,
+            ),
+            // ⑥ 重复的根：Dup1 / Dup2 同根（各自入口也落在该根内，不另产越界）
+            placed("Dup1", &["dup/"], Some("dup/src/lib.rs"), "01-core.toml", 8),
+            placed("Dup2", &["dup/"], Some("dup/src/lib.rs"), "01-core.toml", 9),
+        ],
+        relations: vec![
+            relation("Ring1", "Ring2"),
+            relation("Ring2", "Ring1"),
+            relation("Anc.Leaf", "Anc"),
+            relation("Ghoster", "Missing"),
+        ],
+    };
+    let diagnostics = ModelGraph::build(model).diagnostics();
+    let kinds: Vec<DiagnosticKind> = diagnostics
+        .iter()
+        .map(|diagnostic| diagnostic.kind)
+        .collect();
+    assert_eq!(
+        kinds,
+        vec![
+            DiagnosticKind::OrphanHierarchy,
+            DiagnosticKind::Cycle,
+            DiagnosticKind::DependsOnAncestor,
+            DiagnosticKind::UnknownReference,
+            DiagnosticKind::EntryOutsidePath,
+            DiagnosticKind::DuplicatePath,
+            DiagnosticKind::DuplicatePath,
+        ],
+        "六类一次列全且序固定（重复判据两对象各一条）：{diagnostics:?}"
+    );
+    assert!(
+        diagnostics[4].message.contains("入口越界"),
+        "倒数第三类为入口越界"
+    );
+    assert!(
+        diagnostics[5].message.contains("重复的根")
+            && diagnostics[6].message.contains("重复的入口"),
+        "末两类为重复的根 / 重复的入口"
+    );
+}
+
+/// 异常（源码锚）：判据全部经 `api::paths` 的单点原语——本图零自写 `\` 归一、零自写尾
+/// `/` 剥离、零前缀比较字面；词表副本亦零（`DiagnosticKind::ALL` 只在 `dto.rs`）。
+#[test]
+fn 结构诊断判据全部经paths原语() {
+    let source = include_str!("graph.rs");
+    for forbidden in ["replace('\\\\', \"/\")", "trim_end_matches('/')"] {
+        assert!(
+            !source.contains(forbidden),
+            "graph.rs 不得自写判据片段 {forbidden:?}"
+        );
+    }
+    for required in [
+        "paths::within_path",
+        "paths::duplicate_root",
+        "paths::duplicate_entry",
+        "paths::checked_root",
+        "paths::ENTRY_NONE",
+    ] {
+        assert!(source.contains(required), "graph.rs 应经 {required} 取判据");
+    }
+    let dto = include_str!("dto.rs");
+    assert!(
+        dto.contains("pub const ALL: [DiagnosticKind; 11]"),
+        "词表长度单一持有者仍是 dto.rs"
+    );
 }

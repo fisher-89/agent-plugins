@@ -1,5 +1,8 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
+import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'vite-plus/test';
 
 import type { ArchiFileTree, ArchiFileEntry } from '../../../../types/generated/bindings';
 import { FileTree } from './file-tree';
@@ -157,16 +160,12 @@ describe('FileTree 归属标记呈现', () => {
   it('应逐值渲出标记节点与 tooltip（member / none 行零标记节点）', async () => {
     await renderTree([
       dir('roots', { mark: 'elementRoot', owners: ['App.A'] }),
-      dir('shared', { mark: 'ambiguous', owners: ['App.A', 'App.B'] }),
       dir('members', { mark: 'member', owners: ['App.A'] }),
       dir('container', { mark: 'containsElements', contains: 2 }),
       file('loose.ts', { mark: 'none' }),
     ]);
 
-    const cases: [string, string, string][] = [
-      ['shared', 'ambiguous', '多归属：App.A、App.B'],
-      ['container', 'containsElements', '含 2 个模块'],
-    ];
+    const cases: [string, string, string][] = [['container', 'containsElements', '含 2 个模块']];
     for (const [path, mark, title] of cases) {
       const node = markOf(path);
       expect(node, `${path} 应有标记节点`).not.toBeNull();
@@ -213,18 +212,16 @@ describe('FileTree 行点击语义', () => {
     expect(onFocus).toHaveBeenLastCalledWith('App.Core.Archi');
   });
 
-  it('应在非归属三值行点击时零 onFocus、只切展开（且不弹候选层）', async () => {
+  it('应在非归属两值行点击时零 onFocus、只切展开（且不弹候选层）', async () => {
     const { onFocus } = await renderTree([
-      dir('shared', { mark: 'ambiguous', owners: ['A', 'B'] }),
-      dir('shared/nested'),
       dir('container', { mark: 'containsElements', contains: 1 }),
       dir('container/nested'),
       dir('plain', { mark: 'none' }),
       dir('plain/nested'),
     ]);
 
-    // 三层语料使父目录缺省展开、子目录缺省折叠（点击父行即收起、点击子行即展开）
-    for (const path of ['shared', 'container', 'plain']) {
+    // 两层语料使父目录缺省展开、子目录缺省折叠（点击父行即收起、点击子行即展开）
+    for (const path of ['container', 'plain']) {
       const child = `${path}/nested`;
       expect(rowOf(child), `${child} 缺省可见`).toBeDefined();
       fireEvent.click(rowOf(path)!);
@@ -477,5 +474,63 @@ describe('FileTree 条目形态与规模边界', () => {
     // 单段 path：无 chevron（无子目录）
     const single = rowOf('single.ts')!;
     expect(within(single).queryByLabelText(/展开|收起/)).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 词表四值（`FileTreeMark` 5 → 4：`ambiguous` 退役）——行名样式逐值、徽章逐值，
+// 多归属徽章与「多归属：A、B」文案零渲染（同根 / 同入口已由装载期停摆拦下）。
+// ---------------------------------------------------------------------------
+
+describe('FileTree 四值词面', () => {
+  it('应按四值逐值渲行名样式，且多归属徽章零渲染', async () => {
+    await renderTree([
+      dir('roots', { mark: 'elementRoot', owners: ['App.A'] }),
+      dir('members', { mark: 'member', owners: ['App.A'] }),
+      dir('container', { mark: 'containsElements', contains: 2 }),
+      file('loose.ts', { mark: 'none' }),
+    ]);
+
+    const expectNameClass: [string, string][] = [
+      ['roots', 'font-medium text-primary'],
+      ['members', 'text-muted-foreground'],
+      ['container', ''],
+      ['loose.ts', ''],
+    ];
+    for (const [path, className] of expectNameClass) {
+      const name = path.split('/').at(-1) ?? path;
+      const span = within(rowOf(path)!).getByText(name);
+      expect(span.className, `${path} 的行名样式`).toBe(className);
+    }
+
+    // 徽章面：elementRoot（按钮化）/ containsElements（计数）各有标记节点，member / none 零标记
+    expect(markOf('roots')?.getAttribute('data-mark')).toBe('elementRoot');
+    expect(markOf('container')?.getAttribute('data-mark')).toBe('containsElements');
+    for (const path of ['members', 'loose.ts']) {
+      expect(markOf(path), `${path} 不应有标记节点`).toBeNull();
+    }
+    // 多归属形态已不存在：每行至多一枚徽章、零「多归属」文案（归属由装载期停摆兜住）
+    expect(screen.queryAllByText(/多归属/)).toHaveLength(0);
+    for (const badgePath of ['roots', 'members', 'container', 'loose.ts']) {
+      const expected = badgePath === 'roots' || badgePath === 'container' ? 1 : 0;
+      expect(
+        rowOf(badgePath)!.querySelectorAll('[data-testid="archi-file-mark"]'),
+        `${badgePath} 至多一枚归属徽章`,
+      ).toHaveLength(expected);
+    }
+  });
+
+  it('异常：`ambiguous` 词在类型面与组件面零命中', () => {
+    // 类型层拒绝：`FileTreeMark` 四值 union，`'ambiguous'` 取出即 `never`（编译期红即证）
+    expectTypeOf<Extract<ArchiFileEntry['mark'], 'ambiguous'>>().toBeNever();
+
+    const source = readFileSync(
+      resolve(process.cwd(), 'src/views/architecture/components/dashboard/file-tree.tsx'),
+      'utf8',
+    );
+    expect(source).not.toContain('ambiguous');
+    expect(source).not.toContain('多归属');
+    expect(source).not.toContain('五值');
+    expect(source).toContain('四值');
   });
 });

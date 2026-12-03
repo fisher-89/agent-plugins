@@ -93,7 +93,7 @@ const CORE: &str = concat!(
     "kind = \"package\"\n",
     "\n",
     "[element.\"App.Auth\"]\n",
-    "kind = \"domain\"\n",
+    "kind = \"composite\"\n",
     "gate = \"off\"\n",
     "\n",
     "[element.\"App.Billing\"]\n",
@@ -357,7 +357,7 @@ async fn graph正常态与停摆态() {
     assert!(graph.diagnostics.is_empty());
 
     let broken = TempDir::new("graph-broken");
-    broken.write_model("01.toml", "[element.\"App.Auth\"]\nkind = \"domain\"\n");
+    broken.write_model("01.toml", "[element.\"App.Auth\"]\nkind = \"composite\"\n");
     let graph = archi_graph(broken.root()).await.expect("停摆仍 Ok");
     assert!(graph.elements.is_empty() && graph.relations.is_empty());
     assert!(!graph.diagnostics.is_empty(), "停摆态带诊断");
@@ -517,7 +517,7 @@ fn set_gate往返与跨文件与插入() {
     let core_path = temp.write_model("01-core.toml", "[element.\"App\"]\nkind = \"package\"\n");
     let auth_path = temp.write_model(
         "02-auth.toml",
-        "[element.\"App.Auth\"]\nkind = \"domain\"\n",
+        "[element.\"App.Auth\"]\nkind = \"composite\"\n",
     );
     let core_before = fs::read(&core_path).expect("读 core");
 
@@ -1450,7 +1450,7 @@ fn archi_module出参含api并列字段() {
     // 追加一个带 `path` 的元素（三路径全 `Some` 的形态；`CORE` 内元素 path 为空）
     temp.write_model(
         "02-shop.toml",
-        "[element.\"App.Shop\"]\nkind = \"module\"\npath = [\"./src/shop/\"]\n",
+        "[element.\"App.Shop\"]\nkind = \"module\"\nentry = \"src/shop/src/lib.rs\"\npath = [\"./src/shop/\"]\n",
     );
     let fqn = "App.Shop";
     write_contract(temp.path(), fqn, &format!("# {fqn}\n\n## 职能\n\n正文。\n"));
@@ -1743,9 +1743,10 @@ fn archi_module试点declared且同输入判据零命中() {
         "01-pilot.toml",
         concat!(
             "[element.\"App\"]\nkind = \"package\"\ngate = \"off\"\n\n",
-            "[element.\"App.Backend\"]\nkind = \"domain\"\ngate = \"off\"\n\n",
-            "[element.\"App.Backend.Core\"]\nkind = \"domain\"\ngate = \"off\"\n\n",
+            "[element.\"App.Backend\"]\nkind = \"composite\"\ngate = \"off\"\n\n",
+            "[element.\"App.Backend.Core\"]\nkind = \"composite\"\ngate = \"off\"\n\n",
             "[element.\"App.Backend.Core.Archi\"]\nkind = \"module\"\ngate = \"off\"\n",
+            "entry = \"crates/core/archi/src/lib.rs\"\n",
             "path = [\"crates/core/archi/\"]\n",
         ),
     );
@@ -1818,7 +1819,7 @@ fn tree_fixture(tag: &str) -> TempDir {
         "01-tree.toml",
         concat!(
             "[element.\"App\"]\nkind = \"package\"\n\n",
-            "[element.\"App.Core\"]\nkind = \"domain\"\n\n",
+            "[element.\"App.Core\"]\nkind = \"composite\"\n\n",
             "[element.\"App.Core.Archi\"]\nkind = \"module\"\n",
             "path = [\"./crates/core/archi/\"]\n",
         ),
@@ -1951,6 +1952,71 @@ async fn archi_file_tree结构诊断非空即err() {
         archi_file_tree(healthy.root()).await.is_ok(),
         "对照臂：同形态健康模型 Ok"
     );
+}
+
+/// 异常（AC-3 / D-7）：两条新结构诊断（重复的根 / 入口越界）各一份模型 ⇒ 命令错误面
+/// 沿用既有形态——`graph_view` 停摆（`archi_graph` 回空图 + 诊断）、`file_tree` 取
+/// `Err`；错误串只由 `dto::graph_diagnostics_error` 装配（kind 词 + 声明位置），命令层
+/// 零第二份文案。
+#[tokio::test]
+#[allow(non_snake_case)]
+async fn 停摆面重复根与入口越界沿用既有错误形态() {
+    let cases: [(&str, &str, &str); 2] = [
+        (
+            "stall-duplicate-root",
+            concat!(
+                "[element.\"App\"]\nkind = \"package\"\n\n",
+                "[element.\"App.Auth\"]\nkind = \"module\"\npath = [\"./src/auth/\"]\n\n",
+                "[element.\"App.Billing\"]\nkind = \"module\"\npath = [\"./src/auth/\"]\n",
+            ),
+            "duplicatePath",
+        ),
+        (
+            "stall-entry-outside",
+            concat!(
+                "[element.\"App\"]\nkind = \"package\"\n\n",
+                "[element.\"App.Auth\"]\nkind = \"module\"\npath = [\"./src/auth/\"]\n",
+                "entry = \"crates/billing/src/lib.rs\"\n",
+            ),
+            "entryOutsidePath",
+        ),
+    ];
+
+    for (tag, model, kind) in cases {
+        let temp = TempDir::new(tag);
+        temp.write_model("01-core.toml", model);
+        temp.write("src/auth/token.ts", "export const token = 1;\n");
+
+        let graph = archi_graph(temp.root()).await.expect("图命令停摆仍 Ok");
+        assert!(
+            graph.elements.is_empty() && graph.relations.is_empty(),
+            "{tag} 停摆清空两数组"
+        );
+        assert_eq!(graph.diagnostics.len(), 1, "{tag} 一处坏点一条诊断");
+        assert_eq!(graph.diagnostics[0].kind.as_str(), kind, "{tag} 诊断种类");
+
+        let error = archi_file_tree(temp.root())
+            .await
+            .expect_err("结构诊断非空应 Err");
+        assert!(
+            error.contains("模型结构错（共 1 条）"),
+            "{tag} 文案形：{error}"
+        );
+        assert!(error.contains(kind), "{tag} 文案点名诊断种类：{error}");
+        // 错误串只带 kind 词与声明位置：`graph.rs` 的处置句不入命令面
+        for needle in ["重复的根", "重复的入口", "入口越界"] {
+            assert!(
+                !error.contains(needle),
+                "{tag} 错误面零处置句 {needle:?}：{error}"
+            );
+        }
+    }
+
+    // 源码锚：三句处置文案单点在 `archi::graph`，命令层零拷贝
+    let source = include_str!("mod.rs");
+    for needle in ["重复的根", "重复的入口", "入口越界"] {
+        assert!(!source.contains(needle), "命令层零第二份文案：{needle}");
+    }
 }
 
 /// 边界（AC-2 / spec Scenario「空模型返回全 none」）：模型目录缺席与零 `.toml`
@@ -2133,8 +2199,9 @@ fn api_fixture(tag: &str) -> TempDir {
         "01-api.toml",
         concat!(
             "[element.\"App\"]\nkind = \"package\"\n\n",
-            "[element.\"App.Api\"]\nkind = \"domain\"\ngate = \"off\"\n\n",
+            "[element.\"App.Api\"]\nkind = \"composite\"\ngate = \"off\"\n\n",
             "[element.\"App.Api.Subject\"]\nkind = \"module\"\ngate = \"warn\"\n",
+            "entry = \"crates/api/subject/src/lib.rs\"\n",
             "path = [\"./crates/api/subject/\"]\n",
         ),
     );
@@ -2300,16 +2367,17 @@ async fn 结构错模型两命令均err且零写盘() {
     assert_eq!(snapshot(temp.path()), before, "两次调用前后零写盘");
 }
 
-/// 边界（AC-10 的数据侧）：无 `<archi_models_dir>` → `check` 仍 `Ok`（四键 DTO、零
-/// `enabled` 分支）、`missing` 恰 `INDEX.toml` 一条；`generate` 仍可写该份。
+/// 边界（AC-10 的数据侧）：无 `<archi_models_dir>`（零契约）→ `check` 仍 `Ok`（四键 DTO、
+/// 零 `enabled` 分支）且三列全空（应生成集为空是正确读数，不是漏报）；`generate` 同样零写入。
 #[tokio::test]
 async fn 无契约目录check仍ok且generate可写() {
     let temp = TempDir::new("api-no-contract-dir");
     temp.write_model(
         "01-api.toml",
         "[element.\"App\"]\nkind = \"package\"\n\n\
-         [element.\"App.Api\"]\nkind = \"domain\"\ngate = \"off\"\n\n\
+         [element.\"App.Api\"]\nkind = \"composite\"\ngate = \"off\"\n\n\
          [element.\"App.Api.Subject\"]\nkind = \"module\"\ngate = \"warn\"\n\
+         entry = \"crates/api/subject/src/lib.rs\"\n\
          path = [\"./crates/api/subject/\"]\n",
     );
     temp.write(
@@ -2318,19 +2386,22 @@ async fn 无契约目录check仍ok且generate可写() {
     );
 
     let checked = archi_api_check(temp.root()).await.expect("无契约目录仍 Ok");
-    assert_eq!(checked.missing.len(), 1, "missing 恰一条");
     assert!(
-        checked.missing[0].ends_with("INDEX.toml"),
-        "缺口是索引：{:?}",
+        checked.missing.is_empty(),
+        "零契约 ⇒ 应生成集为空 ⇒ 缺口零份：{:?}",
         checked.missing
+    );
+    assert!(
+        checked.orphaned.is_empty() && checked.mismatched.is_empty(),
+        "另两列同样空：{:?}",
+        checked
     );
 
     let generated = archi_api_generate(temp.root()).expect("生成应 Ok");
-    assert_eq!(generated.written.len(), 1, "应生成集只此一份");
     assert!(
-        generated.written[0].ends_with("INDEX.toml"),
-        "写入的是索引：{:?}",
-        generated.written
+        generated.written.is_empty() && generated.unchanged.is_empty(),
+        "应生成集为空 ⇒ 两列皆空：{:?}",
+        generated
     );
 }
 
@@ -2339,21 +2410,19 @@ async fn 无契约目录check仍ok且generate可写() {
 #[test]
 fn 写失败文案透传不称全或无() {
     let temp = api_fixture("api-write-failure");
-    // `INDEX.toml` 落点被同名目录占位 ⇒ 该份 `fs::write` 必失败（前序份已写）
-    fs::create_dir_all(temp.path().join(".dev-team/architecture/graph/INDEX.toml"))
-        .expect("建同名目录失败");
+    // 唯一生成物落点被同名目录占位 ⇒ 该份 `fs::write` 必失败
+    let target = temp.path().join("crates/api/subject/src/lib.i.rs");
+    fs::create_dir_all(&target).expect("建同名目录失败");
 
     let error = archi_api_generate(temp.root()).expect_err("写盘失败应 Err");
     assert!(error.contains("写入失败"), "文案透传写盘单点原因：{error}");
     assert!(
-        !error.contains("全部成功"),
-        "MUST NOT 声称全部成功：{error}"
+        error.contains("不回滚"),
+        "文案如实报非原子（不回滚）：{error}"
     );
     assert!(
-        temp.path()
-            .join("crates/api/subject/src/lib.i.rs")
-            .is_file(),
-        "非原子：失败点之前已写（不回滚）"
+        !error.contains("全部成功"),
+        "MUST NOT 声称全部成功：{error}"
     );
 }
 
@@ -3285,4 +3354,55 @@ fn 实现类型不进agent_side() {
         !agent_cargo.contains("archi-runtime"),
         "agent-runtime 不依赖 archi-runtime（零反向依赖）"
     );
+}
+
+// ===========================================================================
+// 三处「索引是生成物」陈述随动（C13 / AC-7）：`commands/archi/mod.rs` 一面
+// ===========================================================================
+
+/// 正常（源码锚）：`mod.rs` 全文零 `INDEX` 字面（索引生成物整批退役），而
+/// `archi_api_check_inner` 的 doc 仍以「三类差异」指三列，冷启动口径换面为
+/// 「应生成集为空 ⇒ 三列全空是正确读数」。
+#[test]
+fn 冷启动陈述换面且零索引字面() {
+    let source = include_str!("mod.rs").replace("\r\n", "\n");
+    assert!(
+        !source.contains("INDEX"),
+        "索引生成物整批退役：`mod.rs` 全文零 `INDEX` 字面"
+    );
+
+    let doc = doc_above(&source, "pub fn archi_api_check_inner(root: &Path)");
+    assert!(
+        doc.contains("三类差异"),
+        "「三类差异」一词保留（指 `mismatched` / `orphaned` / `missing` 三列）：{doc}"
+    );
+    assert!(
+        doc.contains("应生成集为空") && doc.contains("三列全空是正确读数"),
+        "冷启动口径换面为「应生成集为空 ⇒ 三列全空是正确读数」：{doc}"
+    );
+    assert!(
+        !doc.contains("只含") && !doc.contains("冷启动态（应生成集"),
+        "旧句「冷启动态（应生成集只含 …）」零命中：{doc}"
+    );
+}
+
+/// 边界（辅助）：取 `marker` 紧邻上方的 `///` 文档块（从标记行向上连续收集），供陈述锚
+/// 复用；块内不含目标函数的签名行。
+fn doc_above(source: &str, marker: &str) -> String {
+    let index = source
+        .find(marker)
+        .unwrap_or_else(|| panic!("{marker} 在案"));
+    let mut collected: Vec<&str> = Vec::new();
+    for line in source[..index].lines().rev() {
+        let trimmed = line.trim_end();
+        if let Some(rest) = trimmed.strip_prefix("///") {
+            collected.push(rest.trim());
+        } else if trimmed.is_empty() && collected.is_empty() {
+            continue;
+        } else {
+            break;
+        }
+    }
+    collected.reverse();
+    collected.join("\n")
 }

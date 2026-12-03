@@ -129,9 +129,8 @@ fn name_of(path: &str) -> &str {
 }
 
 /// 归属定档（判据顺序 ① 模块根表 → ② `OwnerIndex::owner_of` → ③ 后代含根）：
-/// 表项恰 1 个 FQN → `elementRoot`、≥ 2 个 → `ambiguous`；否则 `member` /
-/// `ambiguous` / `containsElements`（后代含根时）/ `none`。两条 `ambiguous` 来源
-/// （同路径多元素声明、同长不同前缀）同走一条分支，源码零特判。
+/// 表项恰 1 个 FQN → `elementRoot`；否则 `member` / `containsElements`（后代含根时）/
+/// `none`。归属无唯一答案的模型（同根 / 同入口）在装载期已停摆，故这里只剩单值分支。
 fn mark_of(
     path: &str,
     roots: &BTreeMap<&str, Vec<&str>>,
@@ -139,15 +138,15 @@ fn mark_of(
 ) -> (FileTreeMark, Vec<String>) {
     if let Some(fqns) = roots.get(path) {
         let owned: Vec<String> = fqns.iter().map(|fqn| (*fqn).to_owned()).collect();
-        return if owned.len() == 1 {
-            (FileTreeMark::ElementRoot, owned)
-        } else {
-            (FileTreeMark::Ambiguous, owned)
-        };
+        // 表项 ≥ 2 不可达（同根在装载期停摆）：不任选其一，退化为 `none` + 空 owners
+        if owned.len() != 1 {
+            debug_assert_eq!(owned.len(), 1, "同根多元素应在装载期停摆");
+            return (FileTreeMark::None, Vec::new());
+        }
+        return (FileTreeMark::ElementRoot, owned);
     }
     match owners.owner_of(path) {
         Owner::Element { fqn, .. } => (FileTreeMark::Member, vec![fqn]),
-        Owner::Ambiguous(fqns) => (FileTreeMark::Ambiguous, fqns),
         Owner::None => {
             if owners.contains_count(path) > 0 {
                 (FileTreeMark::ContainsElements, Vec::new())

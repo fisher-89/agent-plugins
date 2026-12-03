@@ -361,6 +361,7 @@ const DTO_TYPES: &[&str] = &[
     "ArchiUnresolvedFile",
     "EdgeMark",
     "ElementKind",
+    "EntryAbsence",
     "FileEntryKind",
     "FileTreeMark",
     "GateTier",
@@ -1332,8 +1333,8 @@ fn command清单补录_app_environment后38条且既有锚点与在册命令保�
 fn dto类型清单零补录_条目数与首尾锚持衡() {
     assert_eq!(
         DTO_TYPES.len(),
-        112,
-        "清单 115 → 112：本变更净减三类型（`ArchiDriftMode` + 观察桶两类型），资产面类型照旧在册"
+        113,
+        "清单 112 → 113：`EntryAbsence` 进场（`EntryVia` 同时离场）"
     );
     assert_eq!(DTO_TYPES.first(), Some(&"ActivePhase"), "首锚持衡");
     assert_eq!(
@@ -1978,7 +1979,7 @@ const ARCHI_COMMANDS: [(&str, &str); 9] = [
 ];
 
 /// 架构域出线类型名（`Archi*` 投影 + 五组封闭词汇）。
-const ARCHI_DTO_TYPES: [&str; 26] = [
+const ARCHI_DTO_TYPES: [&str; 27] = [
     "ArchiApiCheck",
     "ArchiApiMeta",
     "ArchiApiWriteOutcome",
@@ -2001,6 +2002,7 @@ const ARCHI_DTO_TYPES: [&str; 26] = [
     "ArchiTopologyAsset",
     "EdgeMark",
     "ElementKind",
+    "EntryAbsence",
     "FileEntryKind",
     "FileTreeMark",
     "GateTier",
@@ -2160,17 +2162,25 @@ fn archi出线类型逐名命中产物() {
         "`ArchiElementBrief` 零出线（AC-10：产物增面恰为 resolvedEntry 三件）"
     );
 
-    // 入口解析结果：三字段皆不省略（`via` 封闭二值）
+    // 入口解析结果：三字段皆不省略（`absence` 两值 + `null`）
     let resolved = type_section(&content, "ArchiResolvedEntry");
     assert_eq!(
         field_names(&resolved),
-        vec!["path", "via", "problem"],
+        vec!["path", "absence", "problem"],
         "ArchiResolvedEntry 三字段按声明序出线，实际段:
 {resolved}"
     );
     assert!(
-        content.contains("export type EntryVia ="),
-        "`EntryVia` 二值封闭类型出线"
+        content.contains("export type EntryAbsence ="),
+        "`EntryAbsence` 两值封闭类型出线"
+    );
+    assert!(
+        !content.contains("EntryVia"),
+        "`EntryVia` 零残留（清单与产物两处）"
+    );
+    assert!(
+        content.contains("absence: EntryAbsence | null"),
+        "`absence` 线形为可空枚举"
     );
 
     let element = type_section(&content, "ArchiElement");
@@ -2237,9 +2247,10 @@ fn archi三资产四类型逐名出线() {
             "ops",
             "types",
             "reexports",
+            "categories",
             "abstract"
         ],
-        "接口面七键（`abstract_note` 出线名 `abstract`）：\n{interface}"
+        "接口面八键（`categories` 插在 `reexports` 与 `abstract` 之间）：\n{interface}"
     );
     let doc = type_section(&content, "ArchiDocAsset");
     assert_eq!(
@@ -3758,7 +3769,7 @@ fn 文件树登记面尾锚零位移() {
     );
 }
 
-/// 正向（AC-4 / AC-14）：`FileTreeMark` 五线值与 `FileEntryKind` 二线值在产物中
+/// 正向（AC-4 / AC-14）：`FileTreeMark` 四线值与 `FileEntryKind` 二线值在产物中
 /// 逐字命中，且两词表互不串味（`NodeMark` 的 `unfulfilled` 不进文件树词表）。
 #[test]
 fn 文件树词表线值在产物逐字命中() {
@@ -3766,13 +3777,7 @@ fn 文件树词表线值在产物逐字命中() {
     let content = String::from_utf8(authoritative_snapshot()).expect("产物为 UTF-8 文本");
 
     let mark_section = type_section(&content, "FileTreeMark");
-    for word in [
-        "elementRoot",
-        "ambiguous",
-        "member",
-        "containsElements",
-        "none",
-    ] {
+    for word in ["elementRoot", "member", "containsElements", "none"] {
         assert!(
             mark_section.contains(&format!("\"{word}\"")),
             "FileTreeMark 缺线值 {word}，实际段：\n{mark_section}"
@@ -5052,5 +5057,39 @@ fn zod_schema同字段为必填string() {
     assert!(
         schema.starts_with("export const ArchiModuleDetailSchema = z.strictObject({"),
         "schema 面仍是 strictObject 包裹（基座判型机制零改动）"
+    );
+}
+
+/// 正向（AC-8 · 能力搬位）：`ArchiInterfaceAsset.categories` 出线——字段位在 `reexports`
+/// 与 `abstract` 之间，线形为「形状名 → 条数」的映射（`def_shape` 六形态同源）。
+#[test]
+fn archi接口资产categories字段出线() {
+    let _lock = lock();
+    let content = String::from_utf8(authoritative_snapshot()).expect("产物为 UTF-8 文本");
+    let section = type_section(&content, "ArchiInterfaceAsset");
+    let fields = field_names(&section);
+    let reexports = fields
+        .iter()
+        .position(|field| field == "reexports")
+        .expect("`reexports` 仍在字段面");
+    let categories = fields
+        .iter()
+        .position(|field| field == "categories")
+        .expect("`categories` 出线");
+    let abstract_at = fields
+        .iter()
+        .position(|field| field == "abstract")
+        .expect("`abstract` 仍在字段面");
+    assert!(
+        reexports < categories && categories < abstract_at,
+        "字段位在 `reexports` 与 `abstract` 之间：{fields:?}"
+    );
+    assert!(
+        section.contains("[key in string]: number"),
+        "`categories` 线形为「键 → 条数」映射：{section}"
+    );
+    assert!(
+        DTO_TYPES.contains(&"ArchiInterfaceAsset") && !DTO_TYPES.contains(&"IndexEntry"),
+        "资产类型在册且索引类型零出线"
     );
 }

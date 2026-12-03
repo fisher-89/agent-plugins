@@ -16,6 +16,25 @@ fn parse_with_models(source: &str) -> crate::model::ParseOutcome {
     TomlParser::parse(source)
 }
 
+/// `declaration` 之前紧邻的连续 `///` doc 行（源码锚用：窗口按整段 doc 取，不按字节数截）。
+fn doc_lines_before(source: &str, declaration: &str) -> String {
+    let index = source.find(declaration).expect("字段声明在场");
+    // 声明行本身带缩进（结构体字段）——`find` 命中的位置落在行中，故先丢掉「声明之前
+    // 那一行的残段」（只有缩进空白），否则首个候选行不以 `///` 开头，窗口会被截成空串
+    let head = source[..index]
+        .rsplit_once('\n')
+        .map_or("", |(head, _)| head);
+    let mut collected: Vec<&str> = Vec::new();
+    for line in head.lines().rev() {
+        if !line.trim_start().starts_with("///") {
+            break;
+        }
+        collected.push(line);
+    }
+    collected.reverse();
+    collected.join("\n")
+}
+
 /// 元素构造器：缺省 `module` / `off` / `declared` / 空 path / 空 docs / 无摘要 / 空 metadata。
 fn element(fqn: &str) -> Element {
     Element {
@@ -36,7 +55,7 @@ fn element(fqn: &str) -> Element {
 /// 三元素模型（`App` / `App.Auth` / `App.Auth.Token`），中间元素带全字段。
 fn three_elements() -> Model {
     let mut auth = element("App.Auth");
-    auth.kind = ElementKind::Domain;
+    auth.kind = ElementKind::Composite;
     auth.gate = GateTier::Strict;
     auth.path = vec!["./src/auth/".to_owned(), "./src/token/".to_owned()];
     auth.doc = Some("./src/auth/README.md".to_owned());
@@ -62,7 +81,7 @@ fn element按fqn取元素且九字段逐项相等() {
     let model = three_elements();
     let found = model.element("App.Auth").expect("App.Auth 应命中");
     assert_eq!(found.fqn, "App.Auth");
-    assert_eq!(found.kind, ElementKind::Domain);
+    assert_eq!(found.kind, ElementKind::Composite);
     assert_eq!(found.gate, GateTier::Strict);
     assert_eq!(
         found.path,
@@ -469,7 +488,7 @@ fn element字段数恰十一个且两个指针各一处() {
 fn element_entry缺省与显式逐字保留() {
     let omitted = parse_with_models(
         "[element.\"App.Auth\"]
-kind = \"domain\"
+kind = \"composite\"
 gate = \"warn\"
 path = [\"src/auth/\"]
 ",
@@ -485,7 +504,7 @@ path = [\"src/auth/\"]
     for raw in ["./src/auth/token.ts", "src/auth/token.ts"] {
         let source = format!(
             "[element.\"App.Auth\"]
-kind = \"domain\"
+kind = \"composite\"
 gate = \"warn\"
              entry = \"{raw}\"
 path = [\"src/auth/\"]
@@ -594,7 +613,7 @@ fn element_api两值经解析面逐值相等() {
         ("", ApiStatus::Declared),
     ] {
         let outcome = parse_with_models(&format!(
-            "[element.\"App.Auth\"]\nkind = \"domain\"\n{fragment}"
+            "[element.\"App.Auth\"]\nkind = \"composite\"\n{fragment}"
         ));
         assert!(
             outcome.diagnostics.is_empty(),
@@ -603,7 +622,7 @@ fn element_api两值经解析面逐值相等() {
         );
         let found = outcome.model.element("App.Auth").expect("元素在案");
         assert_eq!(found.api, expected, "api 值逐值相等（{fragment:?}）");
-        assert_eq!(found.kind, ElementKind::Domain, "kind 逐值相等");
+        assert_eq!(found.kind, ElementKind::Composite, "kind 逐值相等");
         assert_eq!(found.gate, GateTier::Off, "省略 gate 即缺省 off");
         assert!(found.path.is_empty(), "省略 path 即空数组");
         assert_eq!(found.doc, None, "省略 doc 即 None");
@@ -617,7 +636,7 @@ fn element_api两值经解析面逐值相等() {
 fn element_path原文在api字段新增后逐字保留() {
     let outcome = parse_with_models(
         "[element.\"App.Auth\"]\n\
-         kind = \"domain\"\n\
+         kind = \"composite\"\n\
          api = \"none\"\n\
          path = [\"./src/auth/\", \"src/token\"]\n\
          doc = \"./src/auth/README.md\"\n",
@@ -977,4 +996,141 @@ fn relation_apis空向量结构比较零panic() {
     let outcome = parse_with_models("[[relation]]\nfrom = \"A\"\nto = \"B\"\n");
     assert!(outcome.diagnostics.is_empty(), "缺省 apis 零诊断");
     assert_eq!(model.relations[0].apis, outcome.model.relations[0].apis);
+}
+
+// ===========================================================================
+// 字段 doc 换面（三态 / 覆盖范围）：字段与类型零变化
+// ===========================================================================
+
+/// 边界（源码锚）：`Element.entry` 的 doc 含「三态」与 `"none"` 两要素、`Element.path` 的
+/// doc 含「覆盖范围」；两字段声明行逐字不变（本变更只改 doc，零类型变化）。
+#[test]
+fn 元素入口与范围字段doc换面且类型零变化() {
+    let source = include_str!("model.rs");
+    let entry_doc = doc_lines_before(source, "pub entry: Option<String>");
+    assert!(
+        entry_doc.contains("三态"),
+        "`entry` 的 doc 含「三态」：{entry_doc}"
+    );
+    assert!(
+        entry_doc.contains("\"none\""),
+        "`entry` 的 doc 含第二态字面量：{entry_doc}"
+    );
+
+    let path_doc = doc_lines_before(source, "pub path: Vec<String>");
+    assert!(
+        path_doc.contains("覆盖范围"),
+        "`path` 的 doc 含「覆盖范围」：{path_doc}"
+    );
+
+    assert_eq!(
+        source.matches("pub entry: Option<String>").count(),
+        1,
+        "`entry` 仍是单值可选字段"
+    );
+    assert_eq!(
+        source.matches("pub path: Vec<String>").count(),
+        1,
+        "`path` 仍是多值清单"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// 入口三态与覆盖范围的模型层事实（`entry` 零归一、`path` 原文序）
+// ---------------------------------------------------------------------------
+
+/// 正常 / 边界（三态第二态与范围容器）：`entry = "none"` 逐字为 `Some("none")`（模型层不
+/// 解释「明说无入口」的语义）；单元素五条 `path` 顺序逐字保留（`main_root` 取首条的主根
+/// 事实不被重排）；空 `path` 表逐字为 `[]`（`composite` 容器的标准形态，模型层不补默认）。
+#[test]
+fn element_entry第二态与path五条与空表逐字保留() {
+    let second_state = parse_with_models(
+        "[element.\"Desktop.GeneratedBindings\"]\n\
+         kind = \"composite\"\n\
+         entry = \"none\"\n",
+    );
+    assert!(
+        second_state.diagnostics.is_empty(),
+        "第二态零诊断：{:?}",
+        second_state.diagnostics
+    );
+    assert_eq!(
+        second_state
+            .model
+            .element("Desktop.GeneratedBindings")
+            .expect("元素在案")
+            .entry,
+        Some("none".to_owned()),
+        "`\"none\"` 逐字入模型（语义归检查面 / 投影面）"
+    );
+
+    let many = parse_with_models(
+        "[element.\"App.Wide\"]\n\
+         kind = \"module\"\n\
+         path = [\"a/\", \"./b/\", \"c/d/\", \"e/lib.rs\", \"f\\\\g\"]\n",
+    );
+    assert!(
+        many.diagnostics.is_empty(),
+        "多条 path 对 module 合法：{:?}",
+        many.diagnostics
+    );
+    assert_eq!(
+        many.model.element("App.Wide").expect("元素在案").path,
+        vec![
+            "a/".to_owned(),
+            "./b/".to_owned(),
+            "c/d/".to_owned(),
+            "e/lib.rs".to_owned(),
+            "f\\g".to_owned(),
+        ],
+        "五条 path 顺序与原文逐字保留（零归一 / 零排序）"
+    );
+
+    let empty = parse_with_models(
+        "[element.\"App.Container\"]\n\
+         kind = \"composite\"\n",
+    );
+    assert!(
+        empty.diagnostics.is_empty(),
+        "空 path 表零诊断：{:?}",
+        empty.diagnostics
+    );
+    assert!(
+        empty
+            .model
+            .element("App.Container")
+            .expect("元素在案")
+            .path
+            .is_empty(),
+        "空 `path` 表逐字为 `[]`（模型层不补默认根）"
+    );
+}
+
+/// 异常（模型层零兜底）：三形态非法 `entry`（`"a"` 无扩展名 / `"../x.rs"` 非 repo 相对 /
+/// `""` 空串）经真实 `parse_with_models` 装载 ⇒ 各一条 `invalidValue`，且模型内该元素的
+/// `entry` 仍是**原文**（MUST NOT 静默降级成 `None`，也 MUST NOT 被纠正成合法路径）。
+#[test]
+fn element_entry非法形态不降级也不纠正() {
+    for written in ["a", "../x.rs", ""] {
+        let source = format!("[element.\"App.Bad\"]\nkind = \"module\"\nentry = \"{written}\"\n");
+        let outcome = parse_with_models(&source);
+        assert_eq!(
+            outcome.diagnostics.len(),
+            1,
+            "非法形态 {written:?} 恰一条诊断：{:?}",
+            outcome.diagnostics
+        );
+        assert_eq!(
+            outcome.diagnostics[0].kind,
+            crate::dto::DiagnosticKind::InvalidValue,
+            "非法形态 {written:?} 归 invalidValue：{:?}",
+            outcome.diagnostics[0]
+        );
+        let kept = outcome.model.element("App.Bad").expect("元素仍在案");
+        assert_eq!(
+            kept.entry.as_deref(),
+            Some(written),
+            "模型层零兜底：`entry` 原文保留（不降级成 None、不纠正）"
+        );
+    }
 }

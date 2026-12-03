@@ -4843,7 +4843,7 @@ const ARCHI_CORE: &str = concat!(
     "kind = \"package\"\n",
     "\n",
     "[element.\"App.Auth\"]\n",
-    "kind = \"domain\"\n",
+    "kind = \"composite\"\n",
     "gate = \"strict\"\n",
     "summary = \"认证域\"\n",
 );

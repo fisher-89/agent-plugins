@@ -815,7 +815,7 @@ export const ArchiDiagnosticSchema = z.strictObject({
 	get column() { return z.int().min(0).max(4294967295).nullable(); },
 });
 
-export const ArchiDiagnosticKindSchema = z.union([z.literal("syntaxError"), z.literal("missingField"), z.literal("invalidValue"), z.literal("unknownField"), z.literal("duplicateElement"), z.literal("cycle"), z.literal("dependsOnAncestor"), z.literal("unknownReference"), z.literal("orphanHierarchy")]);
+export const ArchiDiagnosticKindSchema = z.union([z.literal("syntaxError"), z.literal("missingField"), z.literal("invalidValue"), z.literal("unknownField"), z.literal("duplicateElement"), z.literal("cycle"), z.literal("dependsOnAncestor"), z.literal("unknownReference"), z.literal("orphanHierarchy"), z.literal("entryOutsidePath"), z.literal("duplicatePath")]);
 
 export const ArchiDocAssetSchema = z.strictObject({
 	get path() { return z.string().nullable(); },
@@ -834,7 +834,7 @@ export const ArchiDriftEntrySchema = z.strictObject({
 	get occurrences() { return z.array(ArchiDriftOccurrenceSchema); },
 });
 
-export const ArchiDriftKindSchema = z.union([z.literal("undeclaredDependency"), z.literal("pathNotFound"), z.literal("ambiguousOwner"), z.literal("noPath"), z.literal("undeclaredApi"), z.literal("unfulfilledDeclaration"), z.literal("unusedDeclaration")]);
+export const ArchiDriftKindSchema = z.union([z.literal("undeclaredDependency"), z.literal("pathNotFound"), z.literal("noPath"), z.literal("undeclaredApi"), z.literal("unfulfilledDeclaration"), z.literal("unusedDeclaration"), z.literal("siblingOverlap"), z.literal("ancestorContainment")]);
 
 export const ArchiDriftModelSchema = z.strictObject({
 	get elements() { return z.int().min(0).max(4294967295); },
@@ -934,6 +934,7 @@ export const ArchiInterfaceAssetSchema = z.strictObject({
 	get ops() { return z.array(z.string()); },
 	get types() { return z.array(z.string()); },
 	get reexports() { return z.array(z.string()); },
+	get categories() { return z.record(z.string(), z.number()); },
 	get abstract() { return z.string(); },
 });
 
@@ -981,7 +982,7 @@ export const ArchiRelationDetailSchema = z.strictObject({
 
 export const ArchiResolvedEntrySchema = z.strictObject({
 	get path() { return z.string().nullable(); },
-	get via() { return EntryViaSchema.nullable(); },
+	get absence() { return EntryAbsenceSchema.nullable(); },
 	get problem() { return z.string().nullable(); },
 });
 
@@ -1246,9 +1247,9 @@ export const DirNodeSchema = z.strictObject({
 
 export const EdgeMarkSchema = z.union([z.literal("none"), z.literal("unfulfilled"), z.literal("crossKind"), z.literal("exempt")]);
 
-export const ElementKindSchema = z.union([z.literal("package"), z.literal("domain"), z.literal("module"), z.literal("composite")]);
+export const ElementKindSchema = z.union([z.literal("package"), z.literal("module"), z.literal("composite")]);
 
-export const EntryViaSchema = z.union([z.literal("explicit"), z.literal("convention")]);
+export const EntryAbsenceSchema = z.union([z.literal("undeclared"), z.literal("disabled")]);
 
 export const ExecOutputChunkSchema = z.strictObject({
 	get text() { return z.string(); },
@@ -1298,7 +1299,7 @@ export const FileStatSchema = z.strictObject({
 	get isDir() { return z.boolean(); },
 });
 
-export const FileTreeMarkSchema = z.union([z.literal("elementRoot"), z.literal("ambiguous"), z.literal("member"), z.literal("containsElements"), z.literal("none")]);
+export const FileTreeMarkSchema = z.union([z.literal("elementRoot"), z.literal("member"), z.literal("containsElements"), z.literal("none")]);
 
 export const FileWatchEventSchema = z.strictObject({
 	get path() { return z.string(); },

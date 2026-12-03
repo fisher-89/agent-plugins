@@ -1,4 +1,4 @@
-//! `drift::report` 的单元测试：两组封闭词汇（`status` 五值 / 漂移七值）+ 接口判据
+//! `drift::report` 的单元测试：两组封闭词汇（`status` 五值 / 漂移八值）+ 接口判据
 //! 十一值 + 豁免来源 / 判据档位二值的 `ALL` 长度与线形、档位派生（类别 × 元素事实）、
 //! 完整报告 JSON 往返、camelCase 字段面、`Option` 字段的 `null` 形态与空报告确定性。
 //!
@@ -102,11 +102,11 @@ fn full_report() -> ArchiDriftReport {
         scan: scan_report(),
         errors: vec![entry("App.A", "App.B")],
         warnings: vec![ArchiDriftEntry {
-            kind: ArchiDriftKind::AmbiguousOwner,
-            from: None,
-            to: None,
+            kind: ArchiDriftKind::SiblingOverlap,
+            from: Some("App.A".to_owned()),
+            to: Some("App.B".to_owned()),
             gate: None,
-            message: "归属不确定".to_owned(),
+            message: "同级范围交叉".to_owned(),
             occurrences: Vec::new(),
         }],
         suppressed: vec![ArchiDriftSuppressedEntry {
@@ -180,15 +180,14 @@ fn 状态词汇五值封闭() {
     assert_eq!(distinct.len(), 5, "五值线词互不相同");
 }
 
-/// 正向：`ArchiDriftKind` 七值 `ALL` 与 camelCase 线形往返（新值置末：`undeclaredApi`
-/// 之后接观察桶退役并入的两值）。
+/// 正向：`ArchiDriftKind` 八值 `ALL` 与 camelCase 线形往返（新值置末：两条范围判据
+/// 追加在观察桶退役并入的两值之后，`ambiguousOwner` 净删除）。
 #[test]
-fn 漂移词汇七值() {
-    assert_eq!(ArchiDriftKind::ALL.len(), 7, "七值清单");
+fn 漂移词汇八值() {
+    assert_eq!(ArchiDriftKind::ALL.len(), 8, "八值清单");
     for (kind, word) in [
         (ArchiDriftKind::UndeclaredDependency, "undeclaredDependency"),
         (ArchiDriftKind::PathNotFound, "pathNotFound"),
-        (ArchiDriftKind::AmbiguousOwner, "ambiguousOwner"),
         (ArchiDriftKind::NoPath, "noPath"),
         (ArchiDriftKind::UndeclaredApi, "undeclaredApi"),
         (
@@ -196,6 +195,8 @@ fn 漂移词汇七值() {
             "unfulfilledDeclaration",
         ),
         (ArchiDriftKind::UnusedDeclaration, "unusedDeclaration"),
+        (ArchiDriftKind::SiblingOverlap, "siblingOverlap"),
+        (ArchiDriftKind::AncestorContainment, "ancestorContainment"),
     ] {
         assert_eq!(kind.as_str(), word, "as_str 词面");
         let json = serde_json::to_string(&kind).expect("序列化失败");
@@ -388,7 +389,7 @@ fn 空报告确定性与契约面() {
 // ---------------------------------------------------------------------------
 
 /// 边界（D11）：`model.structural_errors` 元素为 `dto::ArchiDiagnostic`，其 `kind`
-/// 走 `DiagnosticKind` 词汇（模型面零新增词，封闭九值）。
+/// 走 `DiagnosticKind` 词汇（模型面零新增词，封闭十一值）。
 #[test]
 fn 结构诊断复用dto词汇() {
     let report = full_report();
@@ -398,7 +399,7 @@ fn 结构诊断复用dto词汇() {
         DiagnosticKind::DependsOnAncestor,
         "结构诊断 kind 复用 dto 词汇"
     );
-    assert_eq!(DiagnosticKind::ALL.len(), 9, "封闭九值不变");
+    assert_eq!(DiagnosticKind::ALL.len(), 11, "封闭十一值（+两停摆判据）");
     let back: ArchiDriftReport =
         serde_json::from_str(&serde_json::to_string(&report).expect("序列化失败"))
             .expect("反序列化失败");
@@ -729,24 +730,6 @@ fn 漂移判据档位p2二值恒提示() {
     }
 }
 
-/// 正向（AC-4 / P1 升档）：`ambiguousOwner` 归「结构 / 自相矛盾」——两个元素对同一条根各自
-/// 声称真值，与元素是否有代码无关，故 `(AmbiguousOwner, false)` 与 `(…, true)` 均得 `Error`。
-#[test]
-fn 漂移判据档位ambiguousOwner恒错误() {
-    for has_code in [true, false] {
-        assert_eq!(
-            drift_severity(ArchiDriftKind::AmbiguousOwner, has_code),
-            ApiFindingSeverity::Error,
-            "has_code={has_code}：重复根与元素事实无关"
-        );
-        assert_eq!(
-            drift_severity(ArchiDriftKind::AmbiguousOwner, has_code).as_str(),
-            "error",
-            "has_code={has_code}：线词为 error"
-        );
-    }
-}
-
 /// 边界（AC-1 / AC-4）：P3 两值随元素事实两档——`unfulfilledDeclaration` /
 /// `unusedDeclaration`：`true ⇒ error`、`false ⇒ warn`；两值同档（同一 `Principle`），
 /// 且与契约侧 `apiMissing` / `apiSignatureMismatch` 共一张 `tier` 规则（不各写一份）。
@@ -823,7 +806,7 @@ fn 漂移判据档位p4与判不了恒提示() {
     );
 }
 
-/// 异常（AC-1）：七值全覆盖对拍（新增值必须显式决定档位——`drift_severity` 的 `match`
+/// 异常（AC-1）：八值全覆盖对拍（新增值必须显式决定档位——`drift_severity` 的 `match`
 /// 无 `_` 兜底臂，少一臂即编译红）+ 档位单点源码锚（`tier()` 定义恰一处、两张薄壳各
 /// 调用一次、两面零 `gate` 读取）。
 #[test]
@@ -840,9 +823,14 @@ fn 漂移判据档位全覆盖与单点() {
             ApiFindingSeverity::Warn,
         ),
         (
-            ArchiDriftKind::AmbiguousOwner,
-            ApiFindingSeverity::Error,
-            ApiFindingSeverity::Error,
+            ArchiDriftKind::SiblingOverlap,
+            ApiFindingSeverity::Warn,
+            ApiFindingSeverity::Warn,
+        ),
+        (
+            ArchiDriftKind::AncestorContainment,
+            ApiFindingSeverity::Warn,
+            ApiFindingSeverity::Warn,
         ),
         (
             ArchiDriftKind::NoPath,
@@ -868,7 +856,7 @@ fn 漂移判据档位全覆盖与单点() {
     assert_eq!(
         expected.len(),
         ArchiDriftKind::ALL.len(),
-        "七值逐条在案（长度即红灯）"
+        "八值逐条在案（长度即红灯）"
     );
     for (kind, with_code, without_code) in expected {
         assert_eq!(drift_severity(kind, true), with_code, "{kind:?} 有代码档位");
@@ -885,8 +873,8 @@ fn 漂移判据档位全覆盖与单点() {
         }
     }
     assert_eq!(
-        error_count, 3,
-        "有代码时 error 档恰三支（P1 的 `ambiguousOwner` + P3 两值）"
+        error_count, 2,
+        "有代码时 error 档恰两支（P3 两值；两条范围判据恒 warn、P1 已随归属面退役）"
     );
 
     let source = include_str!("report.rs");
@@ -1845,14 +1833,27 @@ fn undeclared_api条目键集零扩张() {
 }
 
 /// 边界：`unusedDeclaration` 并进漂移组后线形往返一致、条目键集与既有条目逐键相同
-/// （并入不扩字段）。
+/// （并入不扩字段）；并入值位置前移而新值仍置末——`ALL` 末两位是两条范围判据。
 #[test]
 fn unused_declaration并入漂移组键集零扩张() {
-    assert_eq!(ArchiDriftKind::ALL.len(), 7, "漂移七值（两值并入）");
+    assert_eq!(
+        ArchiDriftKind::ALL.len(),
+        8,
+        "漂移八值（观察桶并入两值 + 范围两判据，`ambiguousOwner` 净删除）"
+    );
     assert_eq!(
         ArchiDriftKind::ALL[6],
-        ArchiDriftKind::UnusedDeclaration,
-        "末位即并入值"
+        ArchiDriftKind::SiblingOverlap,
+        "末位第二位为同级范围重叠"
+    );
+    assert_eq!(
+        ArchiDriftKind::ALL[7],
+        ArchiDriftKind::AncestorContainment,
+        "末位为祖先范围不持有"
+    );
+    assert!(
+        ArchiDriftKind::ALL.contains(&ArchiDriftKind::UnusedDeclaration),
+        "并入值仍在册（位置前移不改变键集）"
     );
     let subject = ArchiDriftEntry {
         kind: ArchiDriftKind::UnusedDeclaration,
@@ -1985,29 +1986,6 @@ fn enum_variant_count(source: &str, signature: &str) -> usize {
         })
         .count()
 }
-
-/// `needle` 所在行**紧邻其上的** `///` 行（逆序收集后正序返回）。
-fn doc_lines_before(source: &str, needle: &str) -> Vec<String> {
-    let lines: Vec<&str> = source.lines().collect();
-    let index = lines
-        .iter()
-        .position(|line| line.trim() == needle)
-        .unwrap_or_else(|| panic!("缺少 `{needle}` 所在行"));
-    let mut docs: Vec<String> = Vec::new();
-    let mut cursor = index;
-    while cursor > 0 {
-        let previous = lines[cursor - 1].trim();
-        if previous.starts_with("///") {
-            docs.push(previous.to_owned());
-            cursor -= 1;
-        } else {
-            break;
-        }
-    }
-    docs.reverse();
-    docs
-}
-
 /// 正向（AC-5）：`FixScope::ALL` 恰九值、无重复，`as_str()` 逐值等于线格式词（`elementExists`
 /// … `doc`）。
 #[test]
@@ -2125,9 +2103,9 @@ fn 处置对象两层划分完备() {
     assert_eq!(deduped.len(), union.len(), "两层交集为空（无值同时属两层）");
 }
 
-/// 正向（七行映射）：漂移判据 → `FixScope` 逐行对表。
+/// 正向（八行映射）：漂移判据 → `FixScope` 逐行对表。
 #[test]
-fn 漂移判据七行对表() {
+fn 漂移判据八行对表() {
     let table = [
         (ArchiDriftKind::UndeclaredDependency, FixScope::Relation),
         (ArchiDriftKind::UnfulfilledDeclaration, FixScope::Relation),
@@ -2135,7 +2113,8 @@ fn 漂移判据七行对表() {
         (ArchiDriftKind::UndeclaredApi, FixScope::RelationApis),
         (ArchiDriftKind::PathNotFound, FixScope::Path),
         (ArchiDriftKind::NoPath, FixScope::Path),
-        (ArchiDriftKind::AmbiguousOwner, FixScope::Path),
+        (ArchiDriftKind::SiblingOverlap, FixScope::Path),
+        (ArchiDriftKind::AncestorContainment, FixScope::Path),
     ];
     for (kind, scope) in table {
         assert_eq!(drift_fix_scope(kind), scope, "{kind:?} 的处置对象");
@@ -2146,7 +2125,7 @@ fn 漂移判据七行对表() {
         .iter()
         .map(|kind| kind.as_str())
         .collect();
-    assert_eq!(covered, all, "七行逐值在案（无遗漏 / 无多余）");
+    assert_eq!(covered, all, "八行逐值在案（无遗漏 / 无多余）");
 }
 
 /// 正向（十一行映射）：契约判据 → `FixScope` 逐行对表。
@@ -2184,7 +2163,7 @@ fn 契约判据十一行对表() {
 }
 
 /// 边界（按字段归属定档的两处对偶）：`unfulfilledDeclaration`（拓扑）与
-/// `unusedDeclaration`（登记）是 P3 对偶却分属两层；`ambiguousOwner`（登记 `path`）与
+/// `unusedDeclaration`（登记）是 P3 对偶却分属两层；`siblingOverlap`（登记 `path`）与
 /// `apiEntryMissing`（登记 `entry`）同层。
 #[test]
 fn 处置对象按字段归属不按桶() {
@@ -2199,14 +2178,14 @@ fn 处置对象按字段归属不按桶() {
         "`apis` 名字集是登记字段"
     );
     assert_eq!(
-        drift_fix_scope(ArchiDriftKind::AmbiguousOwner).layer(),
+        drift_fix_scope(ArchiDriftKind::SiblingOverlap).layer(),
         api_fix_scope(ArchiApiFindingKind::ApiEntryMissing).layer(),
-        "`ambiguousOwner` 与 `apiEntryMissing` 同属登记层（不因档位 / 桶不同而分叉）"
+        "`siblingOverlap` 与 `apiEntryMissing` 同属登记层（不因档位 / 桶不同而分叉）"
     );
     assert_eq!(
-        drift_fix_scope(ArchiDriftKind::AmbiguousOwner),
+        drift_fix_scope(ArchiDriftKind::AncestorContainment),
         FixScope::Path,
-        "重复根改的是 `path` 条目"
+        "子范围越界改的是 `path` 条目"
     );
     assert_eq!(
         api_fix_scope(ArchiApiFindingKind::ApiEntryMissing),
@@ -2264,7 +2243,7 @@ fn 处置层零兜底臂与臂数() {
     assert_eq!(
         drift_map.matches("ArchiDriftKind::").count(),
         ArchiDriftKind::ALL.len(),
-        "七臂逐值（臂数 == 枚举值数）"
+        "八臂逐值（臂数 == 枚举值数）"
     );
 
     let api_map = body_of(source, "pub fn api_fix_scope(");
@@ -2382,83 +2361,35 @@ fn 处置层零相位名() {
     }
 }
 
-/// 边界（D-11 绑定锚）：`ArchiDriftKind::AmbiguousOwner` 的变体 doc 恰一行且与 HEAD 逐字
-/// 相同——多行 / 空续行 / 理由句都会改 `bindings.ts` 的 JSDoc 源。
+/// 异常（防回退）：两范围判据落 P2（`ImplementationUndeclared`）恒 `warn`，退役的
+/// `AmbiguousOwner` 在档位函数体内零残留；档位仍只经 `tier(principle, fact)` 一处派生。
 #[test]
-fn 变体doc单行是绑定零diff的前置证据() {
-    let source = include_str!("report.rs");
-    let docs = doc_lines_before(source, "AmbiguousOwner,");
-    assert_eq!(docs.len(), 1, "变体 doc 恰一行：{docs:?}");
-    assert_eq!(
-        docs[0], "/// 同一最长前缀命中多个元素（归属不确定）",
-        "与 HEAD 逐字相同（无句号）"
-    );
-    let joined = docs.join("\n");
-    for forbidden in ["成因", "同档", "P1", "自相矛盾"] {
-        assert!(
-            !joined.contains(forbidden),
-            "变体 doc 零理由句（{forbidden} 零命中）"
-        );
-    }
-    assert!(
-        source.contains(
-            "#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]"
-        ),
-        "`ArchiDriftKind` 的派生面逐字不变（`specta::Type` 仍在，绑定再生同源）"
-    );
-    assert!(
-        source.contains("#[serde(rename_all = \"camelCase\")]\npub enum ArchiDriftKind {"),
-        "线格式 camelCase 与变体声明面逐字不变（词表零漂移）"
-    );
-}
-
-/// 正常（理由落点）：`drift_severity` 的函数 doc 承载「两条成因同档、判据不识别成因」；
-/// 同一理由在变体 doc 切片零命中（补回变体 doc ⇒ 上一行红）。
-#[test]
-fn drift_severity函数doc承载理由() {
-    let source = include_str!("report.rs");
-    let docs = doc_lines_before(
-        source,
-        "pub fn drift_severity(kind: ArchiDriftKind, element_has_code: bool) -> ApiFindingSeverity {",
-    );
-    let joined = docs.join("\n");
-    assert!(!joined.is_empty(), "函数 doc 在案");
-    for required in ["两条成因同档", "判据不识别成因"] {
-        assert!(joined.contains(required), "函数 doc 承载理由句：{required}");
-    }
-    let variant = doc_lines_before(source, "AmbiguousOwner,").join("\n");
-    for required in ["两条成因同档", "判据不识别成因"] {
-        assert!(
-            !variant.contains(required),
-            "变体 doc 零理由句（理由只落函数 doc）：{required}"
-        );
-    }
-}
-
-/// 异常（防回退）：`AmbiguousOwner` 不与 `ImplementationUndeclared` 同臂；档位仍只经
-/// `tier(principle, fact)` 一处派生。
-#[test]
-fn 处置档位单点与升档臂独立() {
+fn 处置档位单点与范围判据同臂() {
     let source = include_str!("report.rs");
     let body = body_of(
         source,
         "pub fn drift_severity(kind: ArchiDriftKind, element_has_code: bool) -> ApiFindingSeverity {",
     );
-    let lines: Vec<&str> = body.lines().collect();
-    let undeclared_index = lines
-        .iter()
+    assert_eq!(
+        body.matches("AmbiguousOwner").count(),
+        0,
+        "退役判据零残留（净删除，不是改名迁入）"
+    );
+    let p2_arm = body
+        .lines()
         .position(|line| line.contains("Principle::ImplementationUndeclared"))
         .expect("P2 臂在案");
-    let arm_window: Vec<&str> =
-        lines[undeclared_index.saturating_sub(3)..=undeclared_index].to_vec();
-    assert!(
-        !arm_window.join("\n").contains("AmbiguousOwner"),
-        "`AmbiguousOwner` MUST NOT 回退到 P2 臂：{arm_window:?}"
+    let arm: Vec<&str> = body.lines().collect();
+    let window = arm[p2_arm.saturating_sub(4)..=p2_arm].join(
+        "
+",
     );
-    assert!(
-        body.contains("ArchiDriftKind::AmbiguousOwner => Principle::Contradiction"),
-        "`AmbiguousOwner` 归 P1（结构 / 自相矛盾）"
-    );
+    for needle in ["SiblingOverlap", "AncestorContainment"] {
+        assert!(
+            window.contains(needle),
+            "`{needle}` 落 P2 臂（与 `UndeclaredDependency` 同族）：{window}"
+        );
+    }
     assert_eq!(
         source.matches("tier(principle, element_has_code)").count(),
         2,

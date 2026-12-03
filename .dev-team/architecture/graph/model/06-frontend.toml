@@ -139,7 +139,7 @@ path = ["./packages/desktop/src/components/agent/message-cards/tool-cards.tsx"]
 summary = "工具调用卡片的专门呈现"
 
 [element."Desktop.Components.Standard"]
-kind = "domain"
+kind = "composite"
 gate = "off"
 summary = "通用交互组件集合（对话框、抽屉、分页、选择、组合框）"
 
@@ -189,6 +189,7 @@ summary = "shadcn 原语层，恒为被依赖方"
 kind = "module"
 gate = "off"
 api = "none"
+entry = "none"
 path = ["./packages/desktop/src/types/generated/"]
 summary = "IPC 命令面与出线 DTO 的 TypeScript 投影（tauri-specta 生成，勿手改）"
 

@@ -204,3 +204,30 @@ describe('规模与特殊字符', () => {
     expect(fqns.length).toBe(elements.length);
   });
 });
+
+// ---------------------------------------------------------------------------
+// 图标分支：`ElementKind` 三值（`domain` 分支与 `NetworkIcon` 已删）
+// ---------------------------------------------------------------------------
+
+describe('ElementTree：种类图标三分支', () => {
+  it.each(['package', 'module', 'composite'] as const)(
+    '应在 kind = %s 时渲染该行并给出一个图标',
+    (kind) => {
+      renderTree([{ ...element(`App.${kind}`), kind }]);
+      expect(renderedFqns()).toEqual([`App.${kind}`]);
+      // 三种 kind 各渲一枚图标（`package` / `module` / `composite`），零 `NetworkIcon` 分支
+      const [node] = screen.queryAllByTestId('archi-tree-node');
+      expect(node?.querySelector('svg')).not.toBeNull();
+    },
+  );
+
+  it('应在同一棵树里混排三 kind 且零 `domain` 夹具', () => {
+    renderTree([
+      { ...element('App'), kind: 'package' },
+      { ...element('App.Auth'), kind: 'module' },
+      { ...element('App.Group'), kind: 'composite' },
+    ]);
+    expect(screen.queryAllByTestId('archi-tree-node')).toHaveLength(3);
+    expect(JSON.stringify(renderedFqns())).not.toContain('domain');
+  });
+});

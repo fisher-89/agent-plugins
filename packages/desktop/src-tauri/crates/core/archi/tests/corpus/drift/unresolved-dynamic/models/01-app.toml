@@ -1,15 +1,18 @@
 # 不可静态判定语料：动态 import() / require() → unresolved 留痕，errors 为空。
 [element."App"]
 kind = "package"
+entry = "none"
 gate = "off"
 path = ["./src/"]
 
 [element."App.Auth"]
 kind = "module"
+entry = "src/auth/token.ts"
 gate = "warn"
 path = ["./src/auth/"]
 
 [element."App.Billing"]
 kind = "module"
+entry = "src/billing/x.ts"
 gate = "strict"
 path = ["./src/billing/"]

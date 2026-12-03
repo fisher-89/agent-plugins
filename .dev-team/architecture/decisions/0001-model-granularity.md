@@ -18,15 +18,15 @@
 
 子域计数口径示例：`Desktop.Views.Changes.Flow` 的目录顶层与子目录合计 16 个非测试源文件、`renderers` 8 个、`agent` 4 个（含其 `hooks/`），恰三处达标。
 
-元素类型与粒度档对应：crate（`crates/{core,infra,tools}/<dir>/`）与两个包根（`Backend` / `Desktop`）`kind = "package"`（`path` 至多一条包根：持根路径即兜底面，纯容器可留空）；`core` / `infra` / `tools` **纯分组容器**（`Backend.Core` / `Backend.Infra` / `Backend.Tools`）`kind = "composite"`（无层级、不持文件，空 `path` 正是标准形态）；业务聚合容器（`Desktop.Views` / `Desktop.Components` / `Desktop.Components.Standard`）`kind = "domain"`（`path` 选填）；目录 / 视图 / 单文件组件（含 barrel 与生成物中继）`kind = "module"`（`path` 必填、可多条 = 若干根的清单）。`composite` 不承担层级，只把过多的同级元素分类、可嵌套在任意类型之上；`path` 选填，填了即持文件并可作端点，不填则纯分组。
+元素类型与粒度档对应：crate（`crates/{core,infra,tools}/<dir>/`）与两个包根（`Backend` / `Desktop`）`kind = "package"`（`path` 至多一条包根：持根路径即兜底面，纯容器可留空）；**六个容器全 `kind = "composite"`**（`Backend.Core` / `Backend.Infra` / `Backend.Tools` / `Desktop.Views` / `Desktop.Components` / `Desktop.Components.Standard`——纯分组、无层级、空 `path` 正是标准形态；`domain` 已退役）；目录 / 视图 / 单文件组件（含 barrel 与生成物中继）`kind = "module"`（`path` 必填、可多条 = 若干根的清单）。`composite` 不承担层级，只把过多的同级元素分类、可嵌套在任意类型之上；`path` 选填，填了即持文件并可作端点，不填则纯分组。`path` 是**覆盖范围**、不承载入口推导；入口只由 `entry` 三态给出。
 
 ## 3. 容器 `path` 选填；包根兜底文件归属；barrel 是目录模块的入口
 
-包含关系由 FQN 前缀表达，不由关系表达。六个容器按语义分两组：**`composite` 纯分组组** = `Backend.Core` / `Backend.Infra` / `Backend.Tools`（无层级、不持文件，空 `path` 是典型形态）；**`domain` 业务聚合组** = `Desktop.Views` / `Desktop.Components` / `Desktop.Components.Standard`（可持文件）。两组的 `path` 都是**选填**字段：本基线六个容器全部留空（`composite` 组空 `path` 就是它的形态本身，`domain` 组空 `path` 表示当前不持文件）；填了即「它自己持有文件」，该元素因而可以成为关系端点。容器持 `path` 时须留意：子元素依赖它会写出「子 → 父」，`dependsOnAncestor` 立即停摆——本基线因此让六个容器保持空。
+包含关系由 FQN 前缀表达，不由关系表达。六个容器**全 `composite`**（`Backend.Core` / `Backend.Infra` / `Backend.Tools` / `Desktop.Views` / `Desktop.Components` / `Desktop.Components.Standard`）：无层级、不持文件，空 `path` 就是它的形态本身。六个容器的 `path` 都是**选填**字段，本基线全部留空；填了即「它自己持有文件」，该元素因而可以成为关系端点（容器持 `path` 只在「该范围内没有任何应被单独建模的东西」时成立）。容器持 `path` 时须留意：子元素依赖它会写出「子 → 父」，`dependsOnAncestor` 立即停摆——本基线因此让六个容器保持空。
 
 两个包根 `Backend` / `Desktop` 不在此列：它们是 `kind = "package"` 的**持有者**，各持根路径（`./packages/desktop/src-tauri/` 与 `./packages/desktop/src/`），把未被更具体元素认领的文件兜在自己名下。这是「包 = 文件归属兜底面」的显式表达；`Backend` 与 `Desktop` 因而可以成为关系端点（如 `Desktop → Desktop.GeneratedBindings`），不属于「容器随手连边」。
 
-barrel 不是容器的特权，而是**目录模块**（`kind = "module"` 的叶）的入口：前端 12 个目录模块（8 个视图目录根 + 3 个视图内子域 + `components/ui`）各持一个 `index.ts`，`Desktop.Components.Agent` 亦为目录型 `module`（`path` = `./packages/desktop/src/components/agent/`，入口由入口解析链的 ③ 命中目录内 `index.tsx`），与这 12 个入口同形。生成物中继 `Desktop.GeneratedBindings` 是唯一**持目录 `path` 而无模块入口**的叶元素（三个生成文件是叶子集合、没有 `index.ts`，见第 7 节），MUST NOT 为它造入口。目录模块因此合法成为关系端点：`Desktop.Components.Agent` 的端点边恰 **8 条**：3 条出边（入口 `index.tsx` 重导出 `AgentInput` / `AgentSessionView` / `SessionPanel`）+ 5 条入边（`Views.AgentDebug` / `Views.Changes.Agent` / `Views.Changes.Flow` / `Views.Config` / `Views.Explores` import `@/components/agent`）。其余 12 个入口只 re-export 本元素直属文件，`from == to` 的自边被 `scan` 丢弃 ⇒ 前端关系数不因入口而变。
+barrel 不是容器的特权，而是**目录模块**（`kind = "module"` 的叶）的入口：前端 12 个目录模块（8 个视图目录根 + 3 个视图内子域 + `components/ui`）各持一个 `index.ts`，`Desktop.Components.Agent` 亦为目录型 `module`（`path` = `./packages/desktop/src/components/agent/`）——它是本基线**未声明 `entry`** 的元素之一（约定默认候选已退役，入口须显式声明，见第 9 节的入口面账本）。生成物中继 `Desktop.GeneratedBindings` 是**明说无入口**的叶元素（三个生成文件是叶子集合、没有 `index.ts`，见第 7 节），写法是 `entry = "none"`：MUST NOT 为它造入口，MUST NOT 用「省略 `entry`」冒充。目录模块因此合法成为关系端点：`Desktop.Components.Agent` 的端点边恰 **8 条**：3 条出边（入口 `index.tsx` 重导出 `AgentInput` / `AgentSessionView` / `SessionPanel`）+ 5 条入边（`Views.AgentDebug` / `Views.Changes.Agent` / `Views.Changes.Flow` / `Views.Config` / `Views.Explores` import `@/components/agent`）。其余 12 个入口只 re-export 本元素直属文件，`from == to` 的自边被 `scan` 丢弃 ⇒ 前端关系数不因入口而变。
 
 两条反例分别是：
 
@@ -57,7 +57,7 @@ test-only 互依的事实由 `Cargo.toml` 自身承载，模型 MUST NOT 重复�
 
 唯一的映射例外是生成物：`types/generated/bindings` 的 import 不丢弃，而是映射为命令面依赖 → `Desktop.GeneratedBindings`（`desc` 写明「经生成的 IPC 绑定」）。这是前端依赖命令面的唯一合法边来源（前端 → 生成物；生成物 → 后端那一段不声明，理由见下）。
 
-该映射现在**有主 ⇒ 兑现**：`src/types/generated/` 由 `Desktop.GeneratedBindings` 持有（`api = none`、零 `entry`、零关系出边），扫描解析出目标文件后按 `Owner::Element` 归属，13 条命令面边不再落 `observations[].unfulfilledDeclaration`。上游生成链（`GeneratedBindings → Shell`）不是 `import` 事实、**不声明**——声明即永久 `unfulfilledDeclaration`，要表达它须先有「生成链对账」判据（`bindings.ts` 的 invoke 串集 ↔ `#[tauri::command]` 名集），属独立能力。
+该映射现在**有主 ⇒ 兑现**：`src/types/generated/` 由 `Desktop.GeneratedBindings` 持有（`api = none`、`entry = "none"`、零关系出边），扫描解析出目标文件后按 `Owner::Element` 归属，13 条命令面边不再落 `observations[].unfulfilledDeclaration`。上游生成链（`GeneratedBindings → Shell`）不是 `import` 事实、**不声明**——声明即永久 `unfulfilledDeclaration`，要表达它须先有「生成链对账」判据（`bindings.ts` 的 invoke 串集 ↔ `#[tauri::command]` 名集），属独立能力。
 
 ## 8. 已知缺口与修改纪律
 
@@ -66,7 +66,7 @@ test-only 互依的事实由 `Cargo.toml` 自身承载，模型 MUST NOT 重复�
 - **已知缺口（判据无档）**：`components/file/file-viewer.tsx` 没有独立元素（归属落 `Desktop`）——第 2 节三层表只有 `components/agent/*` 与 `components/standard/*.tsx` 两档，没有 `components/<其它目录>` 档。**补它须改本能力：新增 `components/<其它目录>` 粒度档**（连带决定该档是否排除 barrel / hooks），故本期只登记。
 - **已知缺口（判据命中未建元素）**：`views/architecture/agent/` 的递归非测试源文件 3 个（`archi-chat-composer.tsx` / `archi-chat-panel.tsx` / `hooks/use-archi-chat.ts`）已命中第 2 节的视图内子域判据，但模型未建 `Desktop.Views.Architecture.Agent`。补齐属独立变更（元素面与全部计数同批换段），不由本期顺手加。
 - **已知缺口（边面）**：11 条已建元素之间的跨元素 `import` 尚未声明：`Desktop.Views.Architecture → Desktop.Components.Agent`、`…Views.Architecture → …Components.Standard.Dailog`、`…Views.Changes → …Components.Agent`、`…Views.Changes → …Components.Standard.Drawer`、`…Views.Changes → …Views.Changes.Renderers`、`…Views.Explores → …Components.Standard.Dailog`、`…Components.Agent.AgentInput → …Components.Standard.Select`、`…Components.Agent.AgentInput → …Components.Ui`、`…Components.Agent.ToolCards → …Components.Ui`、`…Components.Agent → …Components.Agent.AgentMessages`、`…Views.Changes.Flow → …Views.Changes`（`…` 承接同一条前缀 `Desktop.`）。其中末条是「子 → 父」形态，声明即 `dependsOnAncestor` 停摆，**补齐须先改代码分层**；其余十条补声明即可，但只补边不补元素会让「加边前后的差」失去可对拍性，故本期不补。同条附一处反向缺口：`…Views.Changes.Agent → …Components.Ui` 已声明而扫描面无证据（该目录只有测试文件 import `@/components/ui/resizable`），清除或保留须与代码分层一并定。
-- **覆盖判据第 4 档（生成物中继）**：`Desktop.GeneratedBindings` 的判据 = `path` 恰为生成目录 `./packages/desktop/src/types/generated/`、`api = none`、零 `entry`、零关系出边（只作 `to`）。生成物是唯一真相：手写契约、模块入口与生成链都会漂，故它只持有归属、不承担判定——`gate = off` 只关定级、不关事实，13 条命令面边以 `Owner::Element` 命中即兑现。
+- **覆盖判据第 4 档（生成物中继）**：`Desktop.GeneratedBindings` 的判据 = `path` 恰为生成目录 `./packages/desktop/src/types/generated/`、`api = none`、`entry = "none"`、零关系出边（只作 `to`）。生成物是唯一真相：手写契约、模块入口与生成链都会漂，故它只持有归属、不承担判定——`gate = off` 只关定级、不关事实，13 条命令面边以 `Owner::Element` 命中即兑现。
 - **上游生成链不声明**：`GeneratedBindings → Shell` 不是 `import` 事实，声明即永久 `unfulfilledDeclaration`；要表达它须先有「生成链对账」判据（`bindings.ts` 的 invoke 串集 ↔ `#[tauri::command]` 名集，零格式转换），属独立能力，不在基线内顺手加。
 - **漂移纪律**：新增 / 删除 crate、视图、视图内子域、共享组件，或新增跨元素 `import` 依赖时，同一 change 内必须同步模型（元素 / 关系 / `path`），MUST NOT 留待「下次整理」。
 - **修改纪律**：偏离判据（例如想给 crate 内部模块建元素、想让容器随手连边、想按「语义上该有」补边）必须改本能力的 requirement，不得就地加元素或加边；模型是数据资产，判据是它的唯一合法性来源。
@@ -81,5 +81,7 @@ test-only 互依的事实由 `Cargo.toml` 自身承载，模型 MUST NOT 重复�
 ```
 
 若某次落笔得到前端 66，说明 8 条 barrel 端点边被漏掉（判据自相矛盾），MUST NOT 以「容器不入边」为由删减——要回到 66 只能撤销第 3 节的目录模块入口或改第 7 节的映射规则，两者都是改本能力。
+
+**入口面账本（`path` 非空 48 个元素）**：`41 = 48 − 6 − 1`——6 个元素已显式声明 `entry`（`Backend.Shell` / `Backend.Tools.ExportBindings` 与四个 crate 元素 `Backend.Core.Archi` / `Backend.Core.Foundation` / `Backend.Core.Notification` / `Backend.Infra.ArchiRuntime`），1 个明说无入口（`Desktop.GeneratedBindings` 的 `entry = "none"`），其余 41 个是**未声明**（`apiEntryMissing` 一条 warn 一个）——这是「设计阶段」的可见债，不是判据失效。实现债随之推迟：未声明 `entry` 的元素导出集为空，`apiUndeclared` 因而不在它们身上产出。
 
 **留痕（既有陈旧，本变更同批校正）**：`53 / 121`、`06(30) / 72`、前端 `65 + 7` 与第 2 节的「39 个文件」、第 3 节的「端点边 7 条（4 条入边）」都是旧读数——`Combobox` 元素与其两条关系、`Views.Config → Components.Agent` 的入边早已在盘上存在而读数未追改。故 `53 → 55` 是本变更 **+1（生成物中继元素、零新关系）与既有陈旧 +1** 的合计，MUST NOT 把它读成「一次 +1」；处置是计数复述三处（本节 / 第 1 节 / `06` 表头）与两处构成读数同批换段。

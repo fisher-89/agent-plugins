@@ -1,16 +1,13 @@
-//! 接口定义文件的**唯一**校验单点、`$defs` 规则校验与 `INDEX.toml` 装配。
+//! 接口定义文件的**唯一**校验单点与 `$defs` 规则校验。
 //!
-//! **真相方向**：`<叶段>.schema.json` 是**手写的接口真相**（人写、写闸校验），`INDEX.toml`
-//! 与 `.i.rs` / `.i.ts` 是生成物。故本模块的公开入口是
+//! **真相方向**：`<叶段>.schema.json` 是**手写的接口真相**（人写、写闸校验），`.i.rs` /
+//! `.i.ts` 是生成物。故本模块的公开入口是
 //! [`validate_schema`]（写闸与装载期共用的九道闸），而不再是「由 md 装配 schema」。
 //!
 //! **文件级自洽、零跨元素**：[`validate_schema`] 只吃「本文件 + 本 FQN」。跨元素的一切
 //! （`$ref` 目标是否在模型内 / 是否直接子元素 / 目标是否 `api = none` / 目标文件在不在盘）
 //! 归 `apiRefMissing` 既有判据面——写闸做它就变成第二份判据。唯一例外是跨元素 `$ref` 的
 //! **前缀**：它只需两个 FQN 做纯计算，故留在写闸。
-//!
-//! **索引零语言词**：`INDEX.toml` 里不出现 `crate` / `Cargo.toml` / `Rust` /
-//! `TypeScript`——语言特定只落取数器与渲染器。
 //!
 //! **`x-class` 的骨架与两个行为面键的判据只在本模块**：[`verify_defs`] 一趟判
 //! ① 骨架判据（`type: "object"` / 无 `additionalProperties` / `required` 只列数据字段）、
@@ -24,13 +21,10 @@
 //! MUST ⊆ 注记集、本地 `$ref` 别名判死；`oneOf` 与 `anyOf` MUST NOT 并存。四子闸同落 ⑨
 //! （闸数仍九道；判序与遍历器形状见 [`verify_entry_keys`] / [`verify_value_positions`]）。
 
-use std::collections::BTreeMap;
-
 use serde_json::{Map, Value};
-use toml_edit::{DocumentMut, Item, Table, Value as TomlValue};
 
 use super::contract::{self, Contract};
-use super::{kind_of, paths, short_digest, ApiError, ApiMeta, DEFS_FRAGMENT, SCHEMA_FILE_SUFFIX};
+use super::{kind_of, paths, ApiError, DEFS_FRAGMENT, SCHEMA_FILE_SUFFIX};
 
 /// **封闭降级词表**（首期四值）：`x-common.degraded` 的取值域。
 ///
@@ -50,93 +44,6 @@ pub(crate) const DEGRADED_KINDS: [&str; 4] = [
     "unrepresentable",
     "crossLanguage",
 ];
-
-/// `INDEX.toml` 的接口文件在案状态（封闭二值）：文件事实，与模型意图
-/// [`crate::dto::ApiStatus`] 分立——后者是「承诺有接口」，前者是「文件在案」。
-///
-/// **值域不动**（`declared` / `absent`）：`present`（`declared` 的判定）改为直判
-/// 「`<叶段>.schema.json` 在盘」，命名债（`declared` 读起来像意图）并入清理轮。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ApiFormStatus {
-    /// 接口文件在案
-    Declared,
-    /// `declared` 但文件缺失
-    Absent,
-}
-
-impl ApiFormStatus {
-    /// 线格式小写词。
-    pub fn as_str(self) -> &'static str {
-        match self {
-            ApiFormStatus::Declared => "declared",
-            ApiFormStatus::Absent => "absent",
-        }
-    }
-}
-
-/// `INDEX.toml` 的单元素条目。
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct IndexEntry {
-    /// 元素 FQN
-    pub fqn: String,
-    /// 接口文件事实（`declared` = `<叶段>.schema.json` 在盘）
-    pub status: ApiFormStatus,
-    /// `$defs` 条目数
-    pub types: usize,
-    /// 操作数
-    pub ops: usize,
-    /// `x-common.degraded` 标记的**出现次数**（全深度：`$defs` 条目自身、条目第一层
-    /// `properties` 的值、`properties` 里的 `x-function.params[].schema` 及更深；与
-    /// [`degraded_marks`] 同源，不再是 `$defs` 条目数）
-    pub degraded: usize,
-    /// 分类分布（`category` → 条数；开放值集）
-    pub categories: BTreeMap<String, usize>,
-    /// 接口定义文件的 repo 相对路径（`absent` 时为空串）
-    pub schema_rel: String,
-    /// 元素生成物的 repo 相对路径（无则 `None`）
-    pub generated_rel: Option<String>,
-}
-
-/// `x-common.degraded` 的**全深度单点扫描**：返回每个标记的 `(JSON pointer, 原值)`。
-///
-/// 扫描面是 `$defs` 条目自身、条目第一层 `properties` 的值、`properties` 里的
-/// `x-function.params[].schema` 以及更深的对象 / 数组。锚点是**对象自身的
-/// `x-common.degraded`**，而非任意名为 `degraded` 的键——数据字段名合法可为 `degraded`，
-/// 松锚点会把它计成债。pointer 指到标记本身（`$defs.<名>.properties.<字段>.x-common.degraded`，
-/// 数组段 `[i]`，根节点段 `$`）。
-///
-/// [`verify_defs`]（取值校验）与 [`super::index_entries`]（计数）各调一次本函数，
-/// MUST NOT 存在第二套遍历。返回值保留 [`Value`] 形态：校验面要能拒收**非字符串**值并
-/// 点名其形态，计数面只用 `.len()`。
-pub(crate) fn degraded_marks(schema: &Value) -> Vec<(String, &Value)> {
-    let mut marks: Vec<(String, &Value)> = Vec::new();
-    collect_degraded(schema, "$", &mut marks);
-    marks
-}
-
-/// [`degraded_marks`] 的递归主体（逐键下沉，对象键段 `.key`、数组段 `[i]`）。
-fn collect_degraded<'a>(value: &'a Value, pointer: &str, marks: &mut Vec<(String, &'a Value)>) {
-    match value {
-        Value::Object(object) => {
-            if let Some(mark) = object
-                .get("x-common")
-                .and_then(Value::as_object)
-                .and_then(|common| common.get("degraded"))
-            {
-                marks.push((format!("{pointer}.x-common.degraded"), mark));
-            }
-            for (key, inner) in object {
-                collect_degraded(inner, &format!("{pointer}.{key}"), marks);
-            }
-        }
-        Value::Array(items) => {
-            for (index, item) in items.iter().enumerate() {
-                collect_degraded(item, &format!("{pointer}[{index}]"), marks);
-            }
-        }
-        _ => {}
-    }
-}
 
 /// 接口定义文件的**唯一**校验入口（写闸与装载期共用，只差错误映射）：九道闸一趟走完
 /// 并产出 [`Contract`]。
@@ -1139,26 +1046,50 @@ pub fn verify_defs(schema: &Value) -> Result<(), ApiError> {
     verify_module_value_positions(schema, &protocol)?;
     // 两个新键的落点（全文档单趟；排在逐条目循环之后 ⇒ 外层规则先命中，`degraded` 词表仍在最后）
     verify_class_key_positions(schema)?;
-    // 降级词表（与计数同源的 `degraded_marks` 单点扫描）：取值 MUST ∈ 四值词表，非字符串
-    // 亦拒收——`true` 不携带任何原因信息，债表不可读。错误面沿用本函数既有形态
-    // （`$defs.<名>…` 的 pointer 文案，签名只有 schema）。
-    for (pointer, mark) in degraded_marks(schema) {
-        if mark
-            .as_str()
-            .is_some_and(|kind| DEGRADED_KINDS.contains(&kind))
-        {
-            continue;
+    // 降级词表：取值 MUST ∈ 四值词表，非字符串亦拒收——`true` 不携带任何原因信息，债表
+    // 不可读。错误面沿用本函数既有形态（`$defs.<名>…` 的 pointer 文案，签名只有 schema）。
+    verify_degraded_marks("$", schema)
+}
+
+/// `x-common.degraded` 的取值校验（**单趟递归**，全深度）。
+///
+/// 扫描面是 `$defs` 条目自身、条目第一层 `properties` 的值、`properties` 里的
+/// `x-function.params[].schema` 以及更深的对象 / 数组。锚点是**对象自身的
+/// `x-common.degraded`**，而非任意名为 `degraded` 的键——数据字段名合法可为 `degraded`，
+/// 松锚点会把它计成债。pointer 指到标记本身（`$defs.<名>.properties.<字段>.x-common.degraded`，
+/// 数组段 `[i]`，根节点段 `$`），文案与取值域逐字沿用。
+fn verify_degraded_marks(pointer: &str, value: &Value) -> Result<(), ApiError> {
+    match value {
+        Value::Object(object) => {
+            if let Some(mark) = object
+                .get("x-common")
+                .and_then(Value::as_object)
+                .and_then(|common| common.get("degraded"))
+            {
+                if !mark
+                    .as_str()
+                    .is_some_and(|kind| DEGRADED_KINDS.contains(&kind))
+                {
+                    let shown = match mark.as_str() {
+                        Some(kind) => format!("`{kind}`"),
+                        None => format!("{} `{mark}`", kind_of(mark)),
+                    };
+                    return Err(ApiError::Contract(format!(
+                        "`{pointer}.x-common.degraded` 的取值必须是降级词表内的字符串（实际为 {shown}）——词表封闭为 {}；非字符串与词表外值都让债表不可读（`true` 不携带任何原因信息），新增第五值 MUST 改「降级词表与真实债表」",
+                        DEGRADED_KINDS.join(" / ")
+                    )));
+                }
+            }
+            for (key, inner) in object {
+                verify_degraded_marks(&format!("{pointer}.{key}"), inner)?;
+            }
         }
-        let shown = match mark.as_str() {
-            Some(kind) => format!("`{kind}`"),
-            None => format!("{} `{mark}`", kind_of(mark)),
-        };
-        return Err(ApiError::Contract(format!(
-            "`{pointer}` 的取值必须是降级词表内的字符串（实际为 {shown}）——词表封闭为 {}；\
-             非字符串与词表外值都让债表不可读（`true` 不携带任何原因信息），\
-             新增第五值 MUST 改「降级词表与真实债表」",
-            DEGRADED_KINDS.join(" / ")
-        )));
+        Value::Array(items) => {
+            for (index, item) in items.iter().enumerate() {
+                verify_degraded_marks(&format!("{pointer}[{index}]"), item)?;
+            }
+        }
+        _ => {}
     }
     Ok(())
 }
@@ -1344,66 +1275,6 @@ fn scan_class_key_positions(value: &Value, pointer: &str, class_top: bool) -> Re
         }
         _ => Ok(()),
     }
-}
-
-/// `INDEX.toml` 文本装配：顶部说明段（生成警示 / review 口径 / 生成器标识）+
-/// 按 FQN 字典序的条目。
-///
-/// 说明段承载两件事：**手写 / 生成分界**（`<叶段>.schema.json` 与 `<叶段>.md` 是手写资产，
-/// 本文件与 `.i.*` 是生成物）与 P6 的命名债注解（`status` 的 `declared` = 接口文件在案，
-/// 值域不动）。
-pub fn build_index(entries: &[IndexEntry], meta: &ApiMeta) -> String {
-    let mut ordered: Vec<&IndexEntry> = entries.iter().collect();
-    ordered.sort_by(|left, right| left.fqn.cmp(&right.fqn));
-
-    let mut document = DocumentMut::new();
-    // 说明段取契约资产所在目录，MUST NOT 取索引自身目录（索引与契约已分家）。
-    let contract_dir = foundation::layout::archi_models_rel_dir();
-    let digest = short_digest(&meta.common_digest);
-    let header = format!(
-        "由 archi-api 生成 · 勿手改\n\
-         review 口径：读 `<叶段>.schema.json`（接口，手写真相）与 `<叶段>.md`（理由；同目录、叶段即 FQN 末段）；status 的 declared = 接口文件在案；本文件与 `*.i.*` 的 diff 视为机械噪声。\n\
-         契约面：目录 {} · 生成器 archi-api {} · 映射规则摘要 {}\n",
-        contract_dir, meta.tool_version, digest
-    );
-    document.decor_mut().set_prefix(format!(
-        "{}
-",
-        comment_block(&header)
-    ));
-    let mut array = toml_edit::ArrayOfTables::new();
-    for entry in ordered {
-        let mut table = Table::new();
-        table["fqn"] = TomlValue::from(entry.fqn.clone()).into();
-        table["status"] = TomlValue::from(entry.status.as_str()).into();
-        table["types"] = TomlValue::from(entry.types as i64).into();
-        table["ops"] = TomlValue::from(entry.ops as i64).into();
-        table["degraded"] = TomlValue::from(entry.degraded as i64).into();
-        table["schema"] = TomlValue::from(entry.schema_rel.clone()).into();
-        table["generated"] =
-            TomlValue::from(entry.generated_rel.clone().unwrap_or_default()).into();
-        let mut categories = Table::new();
-        for (category, count) in &entry.categories {
-            categories[category.as_str()] = TomlValue::from(*count as i64).into();
-        }
-        if !categories.is_empty() {
-            table["categories"] = Item::Table(categories);
-        }
-        array.push(table);
-    }
-    document["entry"] = Item::ArrayOfTables(array);
-    document.to_string()
-}
-
-/// `#` 注释块（逐行前缀化；末尾补换行）。
-fn comment_block(text: &str) -> String {
-    let mut output = String::new();
-    for line in text.lines() {
-        output.push_str("# ");
-        output.push_str(line);
-        output.push('\n');
-    }
-    output
 }
 
 /// 顶层 `$defs` 引用的形态判据（`#/$defs/<名>`）。

@@ -25,7 +25,7 @@ function graph(): ArchiGraph {
     elements: [
       {
         fqn: 'App.Auth',
-        kind: 'domain',
+        kind: 'composite',
         gate: 'strict',
         api: 'declared',
         path: ['./src/auth/'],
@@ -39,7 +39,7 @@ function graph(): ArchiGraph {
       },
       {
         fqn: 'App.Billing',
-        kind: 'domain',
+        kind: 'composite',
         gate: 'warn',
         api: 'declared',
         path: ['./src/billing/'],
@@ -206,7 +206,7 @@ describe('driftMarks 未兑现声明', () => {
     const input = graph();
     input.elements.push({
       fqn: 'App.Search',
-      kind: 'domain',
+      kind: 'composite',
       gate: 'off',
       api: 'declared',
       path: ['./src/search/'],
@@ -257,7 +257,7 @@ describe('driftMarks 未兑现声明', () => {
     input.elements.push(
       {
         fqn: 'App.Search',
-        kind: 'domain',
+        kind: 'composite',
         gate: 'off',
         api: 'declared',
         path: ['./src/search/'],
@@ -271,7 +271,7 @@ describe('driftMarks 未兑现声明', () => {
       },
       {
         fqn: 'App.Docs',
-        kind: 'domain',
+        kind: 'composite',
         gate: 'off',
         api: 'declared',
         path: ['./src/docs/'],
@@ -403,6 +403,18 @@ describe('driftMarks 取数面源码自证', () => {
     expect(source).toContain('report.errors');
     expect(source).toContain('report.warnings');
     expect(source).toContain('report.suppressed');
+  });
+
+  it('应零 FileTreeMark 分支（`ambiguous` 在取数面与视觉映射面均零命中）', () => {
+    for (const relative of [
+      'src/views/architecture/lib/drift-marks.ts',
+      'src/views/architecture/lib/marks.ts',
+    ]) {
+      const source = sourceOf(relative);
+      // 文件树词表五→四只动 `FileTreeMark` 自身，两处视觉映射零分支可触达
+      expect(source.includes('FileTreeMark'), `${relative} 零 FileTreeMark`).toBe(false);
+      expect(source.includes('ambiguous'), `${relative} 零 ambiguous`).toBe(false);
+    }
   });
 });
 

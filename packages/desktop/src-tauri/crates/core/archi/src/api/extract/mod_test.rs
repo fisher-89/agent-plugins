@@ -598,7 +598,8 @@ fn extract_element与bootstrap同源() {
     temp.write(
         ".dev-team/architecture/graph/model/01-test.toml",
         &crate::api::mod_test::declare_ancestors(&format!(
-            "[element.\"{fqn}\"]\nkind = \"module\"\ngate = \"warn\"\npath = [\"src/alpha/\"]\n"
+            "[element.\"{fqn}\"]\nkind = \"module\"\ngate = \"warn\"\n\
+             entry = \"src/alpha/src/lib.rs\"\npath = [\"src/alpha/\"]\n"
         )),
     );
     temp.write(
@@ -2474,17 +2475,19 @@ fn extract_element闭包元素表极端() {
     assert_eq!(symbols[0].name, "far");
 }
 
-/// 异常（AC-4，表驱动 4 行）：四条 re-export——① 目标归属本元素子树 ② 归属另一元素
-/// ③ 无元素认领 ④ 两元素等长前缀 → `Owner::Ambiguous` ⇒ 只 ① 入集，其余零符号零 panic。
+/// 异常（AC-4，表驱动 3 行）：三条 re-export——① 目标归属本元素子树 ② 归属另一元素
+/// ③ 无元素认领 ⇒ 只 ① 入集，其余零符号零 panic。
+///
+/// 「两元素等长前缀」一态随 `Owner::Ambiguous` 退役：同根由装载期停摆拦下，归属只剩
+/// 「有主 / 无主」两态，该第三态已不可构造。
 #[test]
-fn extract_element闭包同元素约束四值() {
+fn extract_element闭包同元素约束三值() {
     let temp = TempDir::new("closure-owner-four");
     temp.write(
         "views/agent/index.ts",
         "export { ownOp } from './input/a';\n\
          export { otherOp } from '../other/o';\n\
-         export { orphanOp } from '../../shared/s';\n\
-         export { ambiguousOp } from '../amb/x';\n",
+         export { orphanOp } from '../../shared/s';\n",
     );
     temp.write(
         "views/agent/input/a.ts",
@@ -2498,10 +2501,6 @@ fn extract_element闭包同元素约束四值() {
         "shared/s.ts",
         "export function orphanOp(): string { return ''; }\n",
     );
-    temp.write(
-        "views/amb/x.ts",
-        "export function ambiguousOp(): string { return ''; }\n",
-    );
 
     let elements = [
         element("App.Frontend.Components.Agent", &["views/agent/"]),
@@ -2510,15 +2509,13 @@ fn extract_element闭包同元素约束四值() {
             &["views/agent/input/"],
         ),
         element("App.Frontend.Components.Other", &["views/other/"]),
-        element("App.Frontend.Components.Amb1", &["views/amb/"]),
-        element("App.Frontend.Components.Amb2", &["views/amb/"]),
     ];
     let symbols = extract_element(temp.root(), &elements, &elements[0], "views/agent/index.ts");
     let names: Vec<&str> = symbols.iter().map(|symbol| symbol.name.as_str()).collect();
     assert_eq!(
         names,
         vec!["ownOp"],
-        "只有子树命中的一条入集（另一元素 / 无主 / 歧义三条全拒）"
+        "只有子树命中的一条入集（另一元素 / 无主两条全拒）"
     );
     assert_eq!(
         symbols[0].file, "views/agent/input/a.ts",

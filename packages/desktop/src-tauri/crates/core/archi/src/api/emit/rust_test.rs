@@ -2765,18 +2765,17 @@ fn render的golden接口资产宽度与可选叠加() {
     );
 }
 
-/// `ElementKind` 的契约原文：`oneOf` 四分支 `const` + 逐分支语义、无 `default`。
+/// `ElementKind` 的契约原文：`oneOf` 三分支 `const` + 逐分支语义、无 `default`。
 fn element_kind_types() -> &'static str {
     r##"{"ElementKind": {"oneOf": [
   {"const": "package", "description": "包级（最小编译单元 / 独立依赖管理）"},
-  {"const": "domain", "description": "域级（按业务实体边界聚合的代码）"},
   {"const": "module", "description": "模块级（目录型模块 / 视图 / 单文件组件）"},
   {"const": "composite", "description": "组合（无实际层级，仅将过多的同级元素分类；可嵌套在任意类型之上）"}
 ]}}"##
 }
 
-/// 正向（AC-3 / AC-2）：四 `const` 分支 ⇒ 与 `dto.rs::ElementKind` 段落逐字相同——9 项
-/// derive 单行（88 字符）+ `#[serde(rename_all = "lowercase")]` + 四变体各带 `///`；零
+/// 正向（AC-3 / AC-2）：三 `const` 分支 ⇒ 与 `dto.rs::ElementKind` 段落逐字相同——9 项
+/// derive 单行（88 字符）+ `#[serde(rename_all = "lowercase")]` + 三变体各带 `///`；零
 /// `Default` / 零 `#[default]`（`default` 缺席即不推，D-2）。
 #[test]
 fn render的golden元素种类与dto逐字相同() {

@@ -71,6 +71,10 @@ fn stale_stances() -> Vec<String> {
         ["无专用", "写工具"].concat(),
         ["不设专用", "写工具"].concat(),
         ["MUST NOT 存在", "专用写"].concat(),
+        // 本变更退役的三词：索引生成物、入口三态的旧字段名（`via`）、四值词表（`domain`）
+        "INDEX.toml".to_owned(),
+        "via".to_owned(),
+        "domain".to_owned(),
     ]
 }
 
@@ -1199,10 +1203,10 @@ fn archi_api三档恒放行() {
     }
 }
 
-/// 正向（AC-5 / AC-9 / AC-20）：`archi_api` 的入参 schema 形态——`action` 为封闭三值
+/// 正向（AC-7 / AC-9）：`archi_api` 的入参 schema 形态——`action` 为封闭三值
 /// （`check` / `bootstrap` / `link`）、`element` / `from` / `to` / `name` 均可选字符串、
-/// `required == ["action"]`；描述含 bootstrap 指路（`第一步`）、三类生成物点名
-/// （`INDEX.toml` / `.i.rs` / `.i.ts`）、手写真相（`.schema.json` 不是生成物）与冷启动
+/// `required == ["action"]`；描述含 bootstrap 指路（`第一步`）、两类生成物点名
+/// （`.i.rs` / `.i.ts`，`INDEX.toml` 零命中）、手写真相（`.schema.json` 不是生成物）与冷启动
 /// 口径（`schemaMissing`，零 `enabled` 前置）。
 #[test]
 fn archi_api入参schema形态() {
@@ -1235,9 +1239,10 @@ fn archi_api入参schema形态() {
         "重生成",
         "第一步",
         ".schema.json",
-        "INDEX.toml",
+        "生成物两类",
         ".i.rs",
         ".i.ts",
+        "应生成集为空",
         "schemaMissing",
     ] {
         assert!(
@@ -1302,7 +1307,7 @@ fn archi_api首句自检与草稿() {
     );
 }
 
-/// 边界（AC-20 ①）：落位与尾句——`bootstrap` → `第一步` → `生成物三类` → `schemaMissing`
+/// 边界（AC-7）：落位与尾句——`bootstrap` → `第一步` → `生成物两类` → `schemaMissing`
 /// 下标单调，诊断收尾句仍占末位（冷启动句不越位）。
 #[test]
 fn archi_api描述落位与尾句() {
@@ -1312,7 +1317,7 @@ fn archi_api描述落位与尾句() {
         "两轴事实",
         "bootstrap",
         "第一步",
-        "生成物三类",
+        "生成物两类",
         "schemaMissing",
     ]
     .iter()
@@ -1324,7 +1329,7 @@ fn archi_api描述落位与尾句() {
     .collect();
     assert!(
         positions.windows(2).all(|pair| pair[0] < pair[1]),
-        "下标单调（两轴事实 → bootstrap → 第一步 → 生成物三类 → schemaMissing），实际 {positions:?}"
+        "下标单调（两轴事实 → bootstrap → 第一步 → 生成物两类 → schemaMissing），实际 {positions:?}"
     );
     assert!(
         description.trim_end().ends_with("（先修模型）"),
@@ -1772,7 +1777,7 @@ fn archi_drift定义scope词表单点且零多余参数() {
 }
 
 /// 正向：`archi_scaffold` 描述改词典措辞——含「字段词典 / 逐字段一行纪律 / 值域 /
-/// 关系四键 / `kind` 省略取 `domain` / 只读零写盘 / 本工具只出模板」；旧标签（字段序枚举 /
+/// 关系四键 / `kind` 省略取 `composite` / 只读零写盘 / 本工具只出模板」；旧标签（字段序枚举 /
 /// 内联 `metadata` / `path` 必填提示 / 关系模板）**零命中**（正反两向同批落地，R-4），
 /// 写面指路为两个写工具（AC-12a 的 scaffold doc 面）。
 #[test]
@@ -1785,7 +1790,7 @@ fn archi_scaffold定义描述要素() {
         "逐字段一行纪律",
         "值域",
         "关系四键",
-        "kind 省略取 domain",
+        "kind 省略取 composite",
         "只读零写盘",
         "本工具只出模板",
     ] {
@@ -1794,7 +1799,13 @@ fn archi_scaffold定义描述要素() {
             "描述含词典要素 `{piece}`：{description}"
         );
     }
-    for stale in ["字段序", "内联 metadata", "path 必填提示", "关系模板"] {
+    for stale in [
+        "字段序",
+        "内联 metadata",
+        "path 必填提示",
+        "关系模板",
+        "四值",
+    ] {
         assert!(
             !description.contains(stale),
             "描述零旧标签 `{stale}`（去枚举后不再点名）：{description}"
@@ -1864,7 +1875,7 @@ fn archi_scaffold定义单源且零新参数() {
         kind["description"]
             .as_str()
             .unwrap_or_default()
-            .contains("元素 kind 四值之一（省略取 domain）"),
+            .contains("元素 kind 三值之一（省略取 composite）"),
         "`kind` 的属性描述在场：{}",
         kind["description"]
     );
@@ -1907,7 +1918,7 @@ fn snapshot_dir(root: &std::path::Path) -> Vec<(String, Vec<u8>)> {
 }
 
 /// 执行 `archi_scaffold` 并取 `{ draft }` 内的草稿正文：响应是紧凑 JSON，草稿里的
-/// `kind = "domain"` 到响应原文已转义成 `kind = \"domain\"`，故必须解 JSON 后断
+/// `kind = "composite"` 到响应原文已转义成 `kind = \"composite\"`，故必须解 JSON 后断
 /// `draft` 字段（对原文 `contains` 恒假）。
 async fn scaffold_draft(context: &ArchiContext, input: serde_json::Value) -> String {
     let text = context
@@ -1921,8 +1932,8 @@ async fn scaffold_draft(context: &ArchiContext, input: serde_json::Value) -> Str
         .to_owned()
 }
 
-/// 组合：描述与执行行为同源——省略 `kind` 回 `domain`、显式 `kind = "module"` 回 `module`
-///（省略态若回别的值，描述句 `kind 省略取 domain` 即与执行体错位）；调用前后盘面字节快照
+/// 组合：描述与执行行为同源——省略 `kind` 回 `composite`、显式 `kind = "module"` 回 `module`
+///（省略态若回别的值，描述句 `kind 省略取 composite` 即与执行体错位）；调用前后盘面字节快照
 /// 相同（只读零写盘，写面仍走 `write` / `edit`）。
 #[tokio::test]
 async fn archi_scaffold描述与执行体同源() {
@@ -1935,7 +1946,7 @@ async fn archi_scaffold描述与执行体同源() {
 
     let context = ArchiContext::new(dir.path().to_path_buf());
     for (input, expected) in [
-        (serde_json::json!({}), archi::dto::ElementKind::Domain),
+        (serde_json::json!({}), archi::dto::ElementKind::Composite),
         (
             serde_json::json!({ "kind": "module" }),
             archi::dto::ElementKind::Module,
@@ -2144,17 +2155,17 @@ fn archi_scaffold定义kind词表派生() {
         .map(archi::dto::ElementKind::as_str)
         .to_vec();
     assert_eq!(enum_values, expected, "kind enum 由词表派生");
-    assert_eq!(enum_values.len(), 4, "四值封闭");
+    assert_eq!(enum_values.len(), 3, "三值封闭（`domain` 退役）");
     assert_eq!(
         definition.parameters["required"],
         serde_json::json!([]),
-        "kind 可选（省略取 domain）"
+        "kind 可选（省略取 composite）"
     );
 }
 
 /// 正向（表驱动）：`archi_module` 描述改述后的三句 + 第四句——`hasPath` 判缺 `path`、
-/// 入口解析结果随响应给出（显式 / 约定默认 / 不可用成因）、新元素字段形态用
-/// `archi_scaffold`，以及三条路径各自独立出线的指路。
+/// 入口三态随响应给出（`resolvedEntry` 的 `path` / `absence` / `problem` 三分）、新元素字段
+/// 形态用 `archi_scaffold`，以及三条路径各自独立出线的指路。
 #[test]
 fn archi_module描述补三句指路() {
     let definition = lookup(ARCHI_MODULE_TOOL).expect("定义在案");
@@ -2173,9 +2184,46 @@ fn archi_module描述补三句指路() {
             "描述含新指路 `{piece}`：{description}"
         );
     }
+    let sentence = description
+        .split('。')
+        .find(|sentence| sentence.contains("resolvedEntry"))
+        .unwrap_or_else(|| panic!("描述缺 `resolvedEntry` 句：{description}"));
+    for needle in ["入口三态", "path 有值", "undeclared", "disabled", "problem"] {
+        assert!(
+            sentence.contains(needle),
+            "`resolvedEntry` 句含 `{needle}`：{sentence}"
+        );
+    }
     assert!(
-        description.contains("入口解析结果") || description.contains("显式命中"),
-        "入口解析三态有交代：{description}"
+        !sentence.contains("via") && !sentence.contains("约定默认"),
+        "旧字段名 / 旧入口候选口径零命中：{sentence}"
+    );
+}
+
+/// 正向（AC-8）：`archi_module` 描述的 `categories` 句——接口资产段点名 `categories`
+/// 形状分布并说明其与键名摘要同源（一次 `$defs` 遍历）；两块资产段的三段 `present` 独立句
+/// 仍在同段。
+#[test]
+fn archi_module描述categories句() {
+    let definition = lookup(ARCHI_MODULE_TOOL).expect("定义在案");
+    let description = &definition.description;
+    let sentence = description
+        .split('。')
+        .find(|sentence| sentence.contains("categories"))
+        .unwrap_or_else(|| panic!("描述缺 `categories` 句：{description}"));
+    for needle in ["categories", "形状分布", "接口"] {
+        assert!(
+            sentence.contains(needle),
+            "`categories` 句含 `{needle}`：{sentence}"
+        );
+    }
+    assert!(
+        sentence.contains("三段各自 present"),
+        "三段资产各自独立句仍在同一段：{sentence}"
+    );
+    assert!(
+        description.contains("资产") || description.contains("assets"),
+        "资产段在案：{description}"
     );
 }
 
@@ -2532,6 +2580,71 @@ fn scaffold文档句改写() {
     );
 }
 
+/// 正向（AC-2 / AC-9）：`archi_element` 参数面三处措辞——`kind` 三值（enum 与
+/// `ElementKind::ALL` 同序）、`entry` 三态（省略 = 不动 / `null` = 清键 / 值 = 设值，含
+/// `"none"`）与落位约束（`MUST 落在 path 覆盖范围内`）、`path` 覆盖范围语义（不承载入口
+/// 推导、`composite` 选填）；定义面与参数面 `domain` 零命中。
+#[test]
+fn archi_element参数面三值三态与覆盖范围() {
+    let definition = lookup(ARCHI_ELEMENT_TOOL).expect("定义在案");
+    let properties = &definition.parameters["properties"];
+
+    let kinds: Vec<&str> = properties["kind"]["enum"]
+        .as_array()
+        .expect("`kind` enum 为数组")
+        .iter()
+        .map(|value| value.as_str().expect("enum 元素为字符串"))
+        .collect();
+    assert_eq!(
+        kinds,
+        ElementKind::ALL
+            .iter()
+            .map(|kind| kind.as_str())
+            .collect::<Vec<_>>(),
+        "`kind` 词表由 `ElementKind::ALL` 派生且同序"
+    );
+    assert_eq!(kinds.len(), 3, "三值封闭（`domain` 退役）");
+
+    let entry = properties["entry"]["description"]
+        .as_str()
+        .expect("`entry` 描述为字符串");
+    for needle in [
+        "三态",
+        "省略 = 不动",
+        "null = 清键",
+        "repo 相对 POSIX",
+        "\"none\"",
+        "MUST 落在 path 覆盖范围内",
+    ] {
+        assert!(
+            entry.contains(needle),
+            "`entry` 参数描述含 `{needle}`：{entry}"
+        );
+    }
+
+    let path = properties["path"]["description"]
+        .as_str()
+        .expect("`path` 描述为字符串");
+    for needle in ["覆盖范围", "不承载入口推导", "composite 选填"] {
+        assert!(
+            path.contains(needle),
+            "`path` 参数描述含 `{needle}`：{path}"
+        );
+    }
+
+    assert!(
+        !definition.description.contains("domain"),
+        "定义描述零旧四值 `domain`：{}",
+        definition.description
+    );
+    assert!(
+        !serde_json::to_string(&definition.parameters)
+            .expect("参数面可序列化")
+            .contains("domain"),
+        "参数面零旧四值 `domain`"
+    );
+}
+
 /// 边界（矩阵 2 形态）：未知名查空（`archi_elementx` / 空串）且十九项名字零重复登记。
 #[test]
 fn 未知名查空且零重复() {
@@ -2867,8 +2980,8 @@ fn 生成物写工具定义零属性且五句齐备() {
 }
 
 /// 边界：描述零本仓命令名（`api:export` / `pnpm` / `bindings:export` 一类零命中）；
-/// `.schema.json` 出现处均与「未写 / 手写 / 不是生成物」同句（MUST NOT 说成生成物）；三类
-/// 生成物点名齐备（`INDEX.toml` / `.i.rs` / `.i.ts`）。
+/// `.schema.json` 出现处均与「未写 / 手写 / 不是生成物」同句（MUST NOT 说成生成物）；两类
+/// 生成物点名齐备（`.i.rs` / `.i.ts`），`INDEX.toml` 零命中。
 #[test]
 fn 生成物写工具描述零本仓命令名与schema同句纪律() {
     let definition = lookup(ARCHI_GENERATE_TOOL).expect("定义在案");
@@ -2896,12 +3009,20 @@ fn 生成物写工具描述零本仓命令名与schema同句纪律() {
             "`.schema.json` 所在句须与「未写 / 手写 / 不是生成物」同句：{sentence}"
         );
     }
-    for kind in ["INDEX.toml", ".i.rs", ".i.ts"] {
+    assert!(
+        description.contains("两类生成物"),
+        "生成物分类句在案：{description}"
+    );
+    for kind in [".i.rs", ".i.ts"] {
         assert!(
             description.contains(kind),
-            "三类生成物点名 `{kind}`：{description}"
+            "两类生成物点名 `{kind}`：{description}"
         );
     }
+    assert!(
+        !description.contains("INDEX"),
+        "索引生成物整批退役（零 `INDEX` 字面）：{description}"
+    );
 }
 
 /// 异常（反向禁句）：描述内零「MUST NOT 存在专用写生成物工具」一类旧绝对句、零「本仓」/
@@ -3062,14 +3183,14 @@ fn archi八项不落内建段与提案之后() {
 // ---------------------------------------------------------------------------
 
 /// 正向：`lookup("archi_api")` 描述第 ③ 句含 `archi_generate`（「过期调 `archi_generate`
-/// 重生成」）与「MUST NOT 手改生成物」，三类生成物点名仍在。
+/// 重生成」）与「MUST NOT 手改生成物」，两类生成物点名仍在。
 #[test]
 fn archi_api描述换指生成物写工具() {
     let definition = lookup(ARCHI_API_TOOL).expect("定义在案");
     let description = &definition.description;
     let sentence = description
         .split('。')
-        .find(|sentence| sentence.contains("生成物三类"))
+        .find(|sentence| sentence.contains("生成物两类"))
         .unwrap_or_else(|| panic!("描述缺第 ③ 句：{description}"));
     assert!(
         sentence.contains("archi_generate") && sentence.contains("重生成"),
@@ -3079,12 +3200,16 @@ fn archi_api描述换指生成物写工具() {
         sentence.contains("MUST NOT 手改生成物"),
         "手改禁令仍在同句：{sentence}"
     );
-    for kind in ["INDEX.toml", ".i.rs", ".i.ts"] {
+    for kind in [".i.rs", ".i.ts"] {
         assert!(
             sentence.contains(kind),
-            "三类生成物点名 `{kind}`：{sentence}"
+            "两类生成物点名 `{kind}`：{sentence}"
         );
     }
+    assert!(
+        !sentence.contains("INDEX"),
+        "索引已退役（同句零 `INDEX`）：{sentence}"
+    );
 }
 
 /// 边界：描述内零「既有生成命令」/「本仓的生成命令」字面；`archi_api` 仍
@@ -3279,6 +3404,35 @@ fn archi_scaffold的bootstrap限定同句() {
         pointer < limited,
         "先指路后限定（同句内顺序固定）：{description}"
     );
+}
+
+/// 异常（AC-6 / AC-7 / AC-9）：词面集合封闭——十九项工具的描述与参数面、以及合成 prompt
+/// 文本对 `stale_stances()` 全表零命中（`INDEX.toml` / `via` / `domain` 三词随本变更整面
+/// 离场，旧立场句同样零残留）。
+#[test]
+fn 描述与prompt词面集合封闭() {
+    let prompt = prompt_of(&["C1", "C2"]);
+    for stale in stale_stances() {
+        assert!(
+            !prompt.contains(&stale),
+            "prompt 文本零旧词 `{stale}`：{prompt}"
+        );
+        for mount in registry() {
+            let definition = &mount.definition;
+            assert!(
+                !definition.description.contains(&stale),
+                "{} 描述零旧词 `{stale}`：{}",
+                definition.name,
+                definition.description
+            );
+            let parameters = serde_json::to_string(&definition.parameters).expect("参数面可序列化");
+            assert!(
+                !parameters.contains(&stale),
+                "{} 参数面零旧词 `{stale}`：{parameters}",
+                definition.name
+            );
+        }
+    }
 }
 
 /// 异常（AC-20 ① / ③）：**旧口径整面离场**——对 `registry()` 全量描述做反向断言：六串

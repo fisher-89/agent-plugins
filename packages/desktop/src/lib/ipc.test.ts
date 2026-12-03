@@ -1159,7 +1159,7 @@ function archiDriftReport(): Record<string, unknown> {
       unresolved: [{ file: 'src/dyn.ts', specifier: './dyn', message: '动态导入' }],
     },
     errors: [driftEntry()],
-    warnings: [driftEntry('ambiguousOwner')],
+    warnings: [driftEntry('siblingOverlap')],
     suppressed: [
       {
         from: 'App.Auth',
@@ -1324,15 +1324,16 @@ const ARCHI_STRING_PATHS: ReadonlyArray<[string, string[]]> = [
   ['scan.excluded[0].rule', ['scan', 'excluded', '0', 'rule']],
 ];
 
-/** `ArchiDriftKind` 七值（前五值序不变，两新值末位追加）。 */
+/** `ArchiDriftKind` 八值（前六值序不变；`ambiguousOwner` 离场，两范围判据末位追加）。 */
 const ARCHI_DRIFT_KINDS = [
   'undeclaredDependency',
   'pathNotFound',
-  'ambiguousOwner',
   'noPath',
   'undeclaredApi',
   'unfulfilledDeclaration',
   'unusedDeclaration',
+  'siblingOverlap',
+  'ancestorContainment',
 ] as const;
 
 /** 词外枚举值（各挂一处枚举面：status / driftKind / via）。 */
@@ -1412,7 +1413,7 @@ describe('ipc archi_drift：枚举词面与可空位', () => {
     }
   });
 
-  it('七值词表封闭：词外小写变体与旧值 undeclared_dependency 一律 parse 失败', () => {
+  it('八值词表封闭：词外小写变体与旧值 undeclared_dependency 一律 parse 失败', () => {
     for (const kind of ['unfulfilleddeclaration', 'unuseddeclaration', 'undeclared_dependency']) {
       expect(parsesReport(reportWith(['errors', '0', 'kind'], kind))).toBe(false);
     }
@@ -1645,7 +1646,7 @@ function apiCheck(): Record<string, unknown> {
     meta: { toolVersion: '0.7.36', commonDigest: `sha256:${'c'.repeat(64)}` },
     mismatched: ['crates/core/archi/src/lib.i.rs'],
     orphaned: ['crates/core/archi/src/lib.i.ts'],
-    missing: ['INDEX.toml'],
+    missing: ['crates/core/archi/src/lib.schema.json'],
   };
 }
 
@@ -1774,20 +1775,53 @@ describe('ipc 生成绑定面：两种退役类型零定义', () => {
     }
   });
 
-  it('生成物的 ArchiDriftKind 七值且前五值序不变（两新值末位追加）', () => {
+  it('生成物的 ArchiDriftKind 八值且前六值序不变（两范围判据末位追加）', () => {
     const literals = zodLiteralsOf(
       generatedSource('src/types/generated/bindings.zod.ts'),
       'ArchiDriftKind',
     );
 
     expect(literals).toEqual([...ARCHI_DRIFT_KINDS]);
-    expect(literals.slice(0, 5)).toEqual([
+    expect(literals.slice(0, 6)).toEqual([
       'undeclaredDependency',
       'pathNotFound',
-      'ambiguousOwner',
       'noPath',
       'undeclaredApi',
+      'unfulfilledDeclaration',
+      'unusedDeclaration',
     ]);
-    expect(literals.slice(5)).toEqual(['unfulfilledDeclaration', 'unusedDeclaration']);
+    expect(literals.slice(6)).toEqual(['siblingOverlap', 'ancestorContainment']);
+    expect(literals).not.toContain('ambiguousOwner');
+  });
+
+  it('生成物的 ElementKind 三值 / FileTreeMark 四值（`domain` 与 `ambiguous` 零命中）', () => {
+    const source = generatedSource('src/types/generated/bindings.zod.ts');
+    expect(zodLiteralsOf(source, 'ElementKind')).toEqual(['package', 'module', 'composite']);
+    expect(zodLiteralsOf(source, 'FileTreeMark')).toEqual([
+      'elementRoot',
+      'member',
+      'containsElements',
+      'none',
+    ]);
+    const structural = zodLiteralsOf(source, 'ArchiDiagnosticKind');
+    expect(structural).toHaveLength(11);
+    expect(structural.slice(9)).toEqual(['entryOutsidePath', 'duplicatePath']);
+    expect(source).not.toContain('"domain"');
+    expect(source).not.toContain('"ambiguous"');
+  });
+
+  it('生成物的 EntryAbsence 两值且 ArchiResolvedEntry 三字段（`via` 零命中）', () => {
+    const source = generatedSource('src/types/generated/bindings.zod.ts');
+    expect(zodLiteralsOf(source, 'EntryAbsence')).toEqual(['undeclared', 'disabled']);
+    expect(source).toContain('export const EntryAbsenceSchema');
+    expect(source).not.toContain('EntryVia');
+    const types = generatedSource('src/types/generated/bindings.ts');
+    expect(types).not.toContain('EntryVia');
+    const start = types.indexOf('export type ArchiResolvedEntry = {');
+    expect(start).toBeGreaterThanOrEqual(0);
+    const block = types.slice(start, types.indexOf('};', start));
+    const order = ['path:', 'absence:', 'problem:'].map((field) => block.indexOf(field));
+    expect(order.every((index) => index >= 0)).toBe(true);
+    expect(order).toEqual([...order].sort((left, right) => left - right));
   });
 });

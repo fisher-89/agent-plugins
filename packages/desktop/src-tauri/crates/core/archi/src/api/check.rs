@@ -1,27 +1,27 @@
 //! 十一契约判据的单点求值：`check(ApiCheckInput) -> Vec<ArchiApiFinding>`。
 //!
-//! **求值序固定：资产段并列 + 实现段首错**（资产段不短路——两份资产是两个对象的两份
-//! 缺口，让一方遮住另一方等于让债隐身；实现段是同一对象的缺口进阶，故首错）：
+//! **求值序固定：并列段三步 + 实现段首错**（并列段各报一条、互不短路——三份资产是三个
+//! 对象的三份缺口，让一方遮住另一方等于让债隐身；实现段是同一对象的缺口进阶，故首错）：
 //!
 //! ```text
-//! 资产段（P4，并列、各报一条、不短路）
+//! 并列段（各报一条、不短路）
 //!   ⓐ schemaMissing   `api = declared` 而派生 `<叶段>.schema.json` 不在盘
-//!   ⓑ docMissing      派生 `<叶段>.md` 不在盘
+//!     apiUnexpected   `api = none` 而派生 `<叶段>.schema.json` 在盘（留白被违反）
+//!   ⓑ docMissing      派生 `<叶段>.md` 不在盘（与 `api` 状态无关）
+//!   ⓒ apiEntryMissing entry_state ∈ {未声明, Invalid}（`"none"` / 有值零条）
 //!
-//! 实现段（单支首错；`api` 状态分两支）
-//!   `api = declared`：
-//!     ① schema 不在盘 ⇒ 短路（无声明集，后续无对象可判）
-//!     ② apiEntryMissing entry_state = Absent / Invalid（code 面的结构前提）
-//!     ③ apiMissing      schema 在盘时：接口声明 op / `$defs` 类型而代码导出集里没有
-//!     ④ 一致性（首条命中即停）：apiSignatureMismatch → apiConstructorDeclared
-//!     ⑤ 完备性 apiUndeclared（声明集前提 = schema 在盘；恒产出、每元素至多一条）
-//!   `api = none`：
-//!     ① apiUnexpected   `<叶段>.schema.json` 在盘 ⇒ 留白被违反（必须先判）
-//!     ② docMissing      派生 `<叶段>.md` 不在盘
+//! 实现段（前置 = `api = declared` ∧ schema 在盘；**不读 `entry_state`**；单支首错）
+//!   ① apiMissing     接口声明 op / `$defs` 类型而代码导出集里没有
+//!   ② 一致性（首条命中即停）：apiSignatureMismatch → apiConstructorDeclared
+//!   ③ 完备性 apiUndeclared（恒产出、每元素至多一条；导出集为空时自然归零）
 //!
 //! pair 锚点（不进元素循环，与元素锚点并列、互不挤占）
 //!   ⓐ apiNestedCrossCrate → ⓑ apiRefMissing → ⓒ apiShadowing
 //! ```
+//!
+//! **`api = none` 不再豁免入口判据**：`api` 与 `entry` 正交，「无入口」只有
+//! `entry = "none"` 一条表达路径。入口不可用时导出集为空，实现段照判——那是「声明了、
+//! 导出集里没有」的读数，入口债 MUST NOT 遮蔽实现债。
 //!
 //! **档位在构造期一次定死**（唯一来源 [`severity`]，入参是判据类别 × 元素事实）：P1 五
 //! 项恒 `error`、P2 恒 `warn`、P3 两项随「元素是否有代码」两档、P4 两项恒 `warn`、
@@ -53,7 +53,7 @@ use crate::drift::fact::ElementFacts;
 use crate::drift::report::{
     severity, ApiFindingSeverity, ArchiApiFinding, ArchiApiFindingKind, ArchiDriftOccurrence,
 };
-use crate::dto::{ApiStatus, ArchiElement};
+use crate::dto::{ApiStatus, ArchiElement, EntryAbsence};
 
 use super::contract::{is_constructor, is_reexport_entry, Contract};
 use super::extract::{self, ApiSymbol, ApiSymbolKind};
@@ -80,10 +80,10 @@ pub fn category_of(kind: ArchiApiFindingKind) -> &'static str {
 
 /// 十一判据求值（单点实现；返回前不做排序——排序在 [`crate::api::check`] 的对外入口）。
 ///
-/// 资产段并列（`schemaMissing` / `docMissing` 各报一条、不短路）；实现段首错（`api =
-/// declared` 支四步、`api = none` 支两步）；三条 pair 锚点在元素循环之外，与元素锚点互不
-/// 挤占。推入序不承载语义（对外入口按 `(kind, element, target)` 稳定排序），「先算谁」只
-/// 约束短路关系。
+/// 并列段三步（`schemaMissing` / `apiUnexpected` → `docMissing` → `apiEntryMissing`，
+/// 各报一条、不短路，与 `api` 状态无关）+ 实现段首错（前置 = `declared` ∧ schema 在盘，
+/// 不读 `entry_state`）；三条 pair 锚点在元素循环之外，与元素锚点互不挤占。推入序不承载
+/// 语义（对外入口按 `(kind, element, target)` 稳定排序），「先算谁」只约束短路关系。
 pub fn check(input: ApiCheckInput<'_>) -> Vec<ArchiApiFinding> {
     let mut findings: Vec<ArchiApiFinding> = Vec::new();
     let facts = input.facts;
@@ -99,48 +99,38 @@ pub fn check(input: ApiCheckInput<'_>) -> Vec<ArchiApiFinding> {
             .unwrap_or(false);
         let schema_present =
             paths::schema_path(input.root, &element.fqn).is_some_and(|path| path.is_file());
+        // 并列段 ⓐ：接口定义在盘与否 × `api` 状态（两个方向的同一份资产缺口）
         match element.api {
-            ApiStatus::None => {
-                // ① 留白被违反：派生接口路径上冒出接口定义（与 `doc` 无关，必须先判）
-                if schema_present {
-                    findings.push(finding(
-                        ArchiApiFindingKind::ApiUnexpected,
-                        element,
-                        None,
-                        format!(
-                            "元素 {} 声明 `api = none`（本模块无接口面），但派生路径上存在接口定义文件——要么删掉 `{}`，要么把模型改成 `declared`",
-                            element.fqn,
-                            paths::schema_rel(&element.fqn)
-                                .unwrap_or_else(|| format!("{}.schema.json", element.fqn))
-                        ),
-                        Vec::new(),
-                        facts,
-                    ));
-                    continue;
-                }
-                // ② 派生文档不在盘（P4，恒 warn）
-                if !doc_present {
-                    findings.push(doc_missing(input.root, element, facts));
-                }
-                continue;
+            ApiStatus::None if schema_present => {
+                findings.push(finding(
+                    ArchiApiFindingKind::ApiUnexpected,
+                    element,
+                    None,
+                    format!(
+                        "元素 {} 声明 `api = none`（本模块无接口面），但派生路径上存在接口定义文件——要么删掉 `{}`，要么把模型改成 `declared`",
+                        element.fqn,
+                        paths::schema_rel(&element.fqn)
+                            .unwrap_or_else(|| format!("{}.schema.json", element.fqn))
+                    ),
+                    Vec::new(),
+                    facts,
+                ));
             }
-            ApiStatus::Declared => {}
+            ApiStatus::Declared if !schema_present => {
+                findings.push(schema_missing(input.root, element, facts));
+            }
+            ApiStatus::None | ApiStatus::Declared => {}
         }
-        // 资产段（并列、各报一条、不短路）：接口定义与文档是两个对象的两份缺口
-        if !schema_present {
-            findings.push(schema_missing(input.root, element, facts));
-        }
+        // 并列段 ⓑ：派生文档不在盘（与 `api` 状态无关）
         if !doc_present {
             findings.push(doc_missing(input.root, element, facts));
         }
-        // 实现段 ①：schema 不在盘 ⇒ 无声明集，`apiEntryMissing` / `apiMissing` / 一致性
-        // / 完备性都无对象可判（省下的不是真问题，而是尚不存在的对象）
-        if !schema_present {
-            continue;
-        }
-        // 实现段 ②：code 面的结构前提（`entry_state` 非 `Resolved` ⇒ 导出集为空）
-        let state = paths::entry_state(input.root, input.elements, element);
-        if !matches!(state, EntryState::Resolved { .. }) {
+        // 并列段 ⓒ：入口债（`"none"` 与有值零条）——`api` 状态不豁免本判据
+        let state = paths::entry_state(input.root, element);
+        if matches!(
+            state,
+            EntryState::Absent(EntryAbsence::Undeclared) | EntryState::Invalid(_)
+        ) {
             findings.push(finding(
                 ArchiApiFindingKind::ApiEntryMissing,
                 element,
@@ -149,6 +139,10 @@ pub fn check(input: ApiCheckInput<'_>) -> Vec<ArchiApiFinding> {
                 Vec::new(),
                 facts,
             ));
+        }
+        // 实现段前置：`api = declared` ∧ schema 在盘（**不读 `entry_state`**——入口不可用
+        // 时导出集为空集，`apiMissing` / `apiUndeclared` 照判，入口债不遮蔽实现债）
+        if element.api != ApiStatus::Declared || !schema_present {
             continue;
         }
         let contract = input
@@ -161,12 +155,12 @@ pub fn check(input: ApiCheckInput<'_>) -> Vec<ArchiApiFinding> {
             .get(&element.fqn)
             .map(Vec::as_slice)
             .unwrap_or(&[]);
-        // 实现段 ③ 接口 → 代码缺失（只剩「有约定无兑现」形态）
+        // 实现段 ① 接口 → 代码缺失（只剩「有约定无兑现」形态）
         if let Some(found) = missing_contracts(element, contract, schema, symbols, facts) {
             findings.push(found);
             continue;
         }
-        // 实现段 ④ 一致性（首条命中即停）：签名 → 构造器
+        // 实现段 ② 一致性（首条命中即停）：签名 → 构造器
         if let Some(found) = signature_mismatch(element, contract, symbols, facts) {
             findings.push(found);
             continue;
@@ -175,7 +169,7 @@ pub fn check(input: ApiCheckInput<'_>) -> Vec<ArchiApiFinding> {
             findings.push(found);
             continue;
         }
-        // 实现段 ⑤ 完备性判据（恒产出、每元素至多一条；档位 P2 恒 warn）
+        // 实现段 ③ 完备性判据（恒产出、每元素至多一条；档位 P2 恒 warn）
         if let Some(found) = undeclared(schema, symbols, element, facts) {
             findings.push(found);
         }
@@ -241,54 +235,30 @@ fn schema_missing(
     )
 }
 
-/// ① 的文案（R-3）：**按 `EntryProblem` 分列理由**，MUST NOT 只写通用「无入口」。
+/// 并列段 ⓒ 的文案：**按三态与 `EntryProblem` 分列理由**，MUST NOT 只写通用「无入口」。
 ///
-/// 四条判据同报一个 finding kind、同档同分类（入口面因此不需要第 11 个值）；理由只能
-/// 落在文案里，故必须点名具体对象——越界目标 / 缺失文件 / 冲突方 FQN / 形态非法的声明值。
+/// 三态与两值同报一个 finding kind、同档同分类（入口面因此不需要第 12 个值）；理由只能
+/// 落在文案里，故必须点名具体对象——未声明的事实 / 形态非法的声明值 / 尚未落地的文件。
+/// `Absent(Disabled)` 与 `Resolved` 零条（本函数对它们只留「已解析」一句，实际不可达）。
 fn entry_missing_message(element: &ArchiElement, state: &EntryState) -> String {
     match state {
         EntryState::Resolved { entry, .. } => {
             format!("元素 {} 已解析出可用入口 {entry}", element.fqn)
         }
-        EntryState::Absent => {
-            let candidates = paths::entry_candidates(element);
-            let expected = if candidates.is_empty() {
-                "（`path` 为空或形态非法，无候选可派生）".to_owned()
-            } else {
-                format!(
-                    "约定候选 {} 皆不在盘",
-                    candidates
-                        .iter()
-                        .map(|candidate| format!("`{candidate}`"))
-                        .collect::<Vec<String>>()
-                        .join(" / ")
-                )
-            };
-            format!(
-                "元素 {} 无可用入口：未声明 `entry`，且{expected}（目录型根缺 \
-                 `index.ts(x)`、或该元素本就没有门）——补约定入口、显式声明 `entry`，\
-                 或判 `api = none`",
-                element.fqn
-            )
-        }
-        EntryState::Invalid(EntryProblem::Malformed { entry }) => format!(
-            "元素 {} 声明的入口 `{entry}` 形态非法：入口 MUST 是 repo 相对 POSIX 路径\
-             （无绝对前缀 / 盘符 / `..` 段 / 空段）",
+        EntryState::Absent(EntryAbsence::Undeclared) => format!(
+            "元素 {} 未声明 `entry`（设计阶段，warn）——补显式 `entry`，或写 `entry = \"none\"` 明说无入口",
             element.fqn
         ),
-        EntryState::Invalid(EntryProblem::OutsidePath { entry }) => format!(
-            "元素 {} 声明的入口 `{entry}` 落在该元素的 `path` 之外：入口 MUST 等于某条 \
-             `path` 条目，或落在某条目录型 `path` 之内",
+        EntryState::Absent(EntryAbsence::Disabled) => format!(
+            "元素 {} 写了 `entry = \"none\"`（明说无入口）——本判据零条",
+            element.fqn
+        ),
+        EntryState::Invalid(EntryProblem::Malformed { entry }) => format!(
+            "元素 {} 声明的入口 `{entry}` 形态非法：入口 MUST 是 repo 相对 POSIX 路径且以源文件扩展名结尾（无绝对前缀 / 盘符 / `..` 段 / 空段）",
             element.fqn
         ),
         EntryState::Invalid(EntryProblem::NotOnDisk { entry }) => format!(
-            "元素 {} 声明的入口 `{entry}` 尚未落地（契约先行中间态）——生成面已按声明派生\
-             落点；源文件落地后本条自动消失",
-            element.fqn
-        ),
-        EntryState::Invalid(EntryProblem::Duplicated { entry, other_fqn }) => format!(
-            "元素 {} 声明的入口 `{entry}` 与元素 {other_fqn} 是同一个文件——\
-             一个入口只能属于一个模块",
+            "元素 {} 声明的入口 `{entry}` 尚未落地（契约先行中间态）——生成面已按声明派生落点；源文件落地后本条自动消失",
             element.fqn
         ),
     }
@@ -666,7 +636,7 @@ fn nested_cross_crate(input: &ApiCheckInput<'_>, findings: &mut Vec<ArchiApiFind
 
 /// 元素的包根（`crates/{core,infra,tools}/<dir>` 前三段；非该形态 → `None`）。
 fn crate_root(element: &ArchiElement) -> Option<String> {
-    let normalized = paths::normalize_root(element.path.first()?);
+    let normalized = paths::main_root(&element.path)?;
     let segments: Vec<&str> = normalized.split('/').collect();
     if segments.len() < 3 || segments[0] != "crates" {
         return None;

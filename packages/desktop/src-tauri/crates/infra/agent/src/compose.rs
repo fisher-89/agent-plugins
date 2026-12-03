@@ -311,7 +311,7 @@ fn archi_matrix(phase: &str, role: &str) -> Option<Vec<&'static str>> {
 /// ——实现相位发现契约写错或不可实现的唯一出路是 `backtrack` 回契约写权相位修订（或请
 /// 用户改用架构页会话），「飘到 backtrack 为止」是本次政策的显式选择，不是遗漏。
 ///
-/// 生成物（索引 `INDEX.toml` / `.i.rs` / `.i.ts`）与架构域看护配置**不在锁面**
+/// 两类生成物（`.i.rs` / `.i.ts`）与架构域看护配置**不在锁面**
 /// （「MUST NOT 手改」已足够；生成物由 `archi_generate` 写，配置不是模型也不是契约）。
 fn model_write_lock(provenance: &SessionProvenance) -> Option<Vec<agent::SessionProtectRule>> {
     if provenance.source == ARCHI_SOURCE {

@@ -41,10 +41,11 @@ const ARCHITECTURE_DIR_NAME: &str = "architecture";
 /// 本目录只住 `<分层目录…>/<叶段>.md` 与同目录 `.schema.json`
 const MODELS_DIR_NAME: &str = "models";
 
-/// 契约索引子目录名（相对架构域根锚定）——`INDEX.toml` 的路径段唯一持有者
+/// 模型声明父目录名（相对架构域根锚定）——`graph/` 的路径段唯一持有者，其下只住
+/// [`MODEL_DIR_NAME`] 一份
 const GRAPH_DIR_NAME: &str = "graph";
 
-/// 模型声明子目录名（相对契约索引目录锚定）——模型声明 `NN-<域>.toml` 的路径段
+/// 模型声明子目录名（相对模型声明父目录锚定）——模型声明 `NN-<域>.toml` 的路径段
 /// 唯一持有者
 const MODEL_DIR_NAME: &str = "model";
 
@@ -166,10 +167,10 @@ pub fn archi_config_path(root: &Path) -> PathBuf {
     archi_dir(root).join(CONFIG_FILE_NAME)
 }
 
-/// 架构契约索引目录派生（`<架构域根>/graph`；全从 [`archi_dir`] 派生，段名取
-/// [`GRAPH_DIR_NAME`]）。契约索引 `INDEX.toml` 的唯一合法定位函数——消费者
-/// MUST NOT 行内拼 `graph` 段；纯推导零 IO，存在性判定交读取面。本目录住索引与
-/// 模型声明子目录（[`archi_graph_model_dir`]）两份。
+/// 架构模型声明父目录派生（`<架构域根>/graph`；全从 [`archi_dir`] 派生，段名取
+/// [`GRAPH_DIR_NAME`]）。消费者 MUST NOT 行内拼 `graph` 段；纯推导零 IO，存在性判定交
+/// 读取面。本目录一级**只住**模型声明子目录（[`archi_graph_model_dir`]）——契约资产在
+/// [`archi_models_dir`] 侧，生成物落实现入口同级，`graph/` 一级不再有别的住户。
 pub fn archi_graph_dir(root: &Path) -> PathBuf {
     archi_dir(root).join(GRAPH_DIR_NAME)
 }
@@ -209,7 +210,7 @@ pub fn archi_models_rel_dir() -> String {
     format!("{}/{}", archi_rel_dir(), MODELS_DIR_NAME)
 }
 
-/// 架构契约索引目录的 repo 相对路径（`<archi_rel_dir>/graph`；全从
+/// 架构模型声明父目录的 repo 相对路径（`<archi_rel_dir>/graph`；全从
 /// [`archi_rel_dir`] 派生）。`/` 分隔、零前导 `./`——消费者限于架构会话知识文本
 /// 与段名纪律登记。
 pub fn archi_graph_rel_dir() -> String {

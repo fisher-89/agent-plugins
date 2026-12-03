@@ -2,11 +2,13 @@
 # status = errors（结构错不进 errors[]）。
 [element."App"]
 kind = "package"
+entry = "none"
 gate = "off"
 path = ["./src/"]
 
 [element."App.Auth"]
-kind = "domain"
+kind = "composite"
+entry = "src/auth/token.ts"
 gate = "warn"
 path = ["./src/auth/"]
 

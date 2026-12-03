@@ -5618,8 +5618,8 @@ fn 模型写权锁规则内容() {
 }
 
 /// 边界（AC-7 / AC-8）：生成物与模型锁面分离——模型声明目录与契约资产目录（`.schema.json` /
-/// `.md`）被拒；`<archi_dir>/graph/INDEX.toml`、`<archi_dir>/config.json`、`.i.*` 仍放行（经
-/// 真实 glob 匹配面判定）。
+/// `.md`）被拒；`<archi_dir>/config.json` 与两类生成物 `.i.rs` / `.i.ts` 仍放行（经真实
+/// glob 匹配面判定）。索引已整批退役，不再作为生成物样本。
 #[test]
 fn 锁面覆盖模型与契约且生成物放行() {
     let injections = injections_of("explore", None);
@@ -5657,9 +5657,8 @@ fn 锁面覆盖模型与契约且生成物放行() {
         assert!(verdict.is_some(), "契约资产在锁面：{relative}");
     }
 
-    // 生成物与架构域看护配置不在锁面
+    // 两类生成物与架构域看护配置不在锁面（索引已退役，样本只余 `.i.rs` / `.i.ts`）
     for relative in [
-        format!("{}/INDEX.toml", foundation::layout::archi_graph_rel_dir()),
         format!("{}/config.json", foundation::layout::archi_rel_dir()),
         "crates/api/src/lib.i.rs".to_owned(),
         "crates/api/src/lib.i.ts".to_owned(),
@@ -7200,8 +7199,9 @@ fn 相位锁端到端拒契约写且起草相位放行() {
     }
 }
 
-/// 边界（AC-8 分离面）：同轮写 `<archi_dir>/graph/INDEX.toml`、`<archi_dir>/config.json`、
-/// `.i.rs` / `.i.ts` ⇒ 全部放行；模型目录同轮仍被拒且取**模型串**（两串不互换、不拼接）。
+/// 边界（AC-8 分离面）：同轮写 `<archi_dir>/config.json` 与两类生成物 `.i.rs` / `.i.ts`
+/// ⇒ 全部放行；模型目录同轮仍被拒且取**模型串**（两串不互换、不拼接）。索引已退役，
+/// 不再是放行样本。
 #[test]
 fn 相位锁分离生成物与模型面() {
     let root = std::path::Path::new("/repo");
@@ -7211,7 +7211,6 @@ fn 相位锁分离生成物与模型面() {
     });
 
     for relative in [
-        format!("{}/INDEX.toml", foundation::layout::archi_graph_rel_dir()),
         format!("{}/config.json", foundation::layout::archi_rel_dir()),
         "crates/api/src/lib.i.rs".to_owned(),
         "crates/api/src/lib.i.ts".to_owned(),
@@ -7610,4 +7609,38 @@ fn 注入矩阵其余七行与矩阵外形态不变() {
         );
     }
     assert_eq!(matched, 7, "矩阵恰七行命中（test-gen/executor 不在表内）");
+}
+
+// ===========================================================================
+// 三处「索引是生成物」陈述随动（C13 / AC-7）：`compose.rs` 一面
+// ===========================================================================
+
+/// 正常（源码锚）：`model_write_lock` 的锁面 doc 只述「两类生成物（`.i.rs` / `.i.ts`）」，
+/// `INDEX.toml` 在整个 `compose.rs` 零命中；两条 glob 与 fail-closed 判定逐字不变。
+#[test]
+fn 锁面陈述只述两类生成物且零索引字面() {
+    let source = include_str!("compose.rs");
+    assert!(
+        !source.contains("INDEX"),
+        "索引生成物整批退役：`compose.rs` 全文零 `INDEX` 字面"
+    );
+    let doc_start = source
+        .find("/// `(phase, role) = (proposal")
+        .expect("锁面 doc 段在场");
+    let doc = source[doc_start..]
+        .split("\nfn model_write_lock(")
+        .next()
+        .expect("锁面 doc 段收口");
+    assert!(
+        doc.contains("两类生成物（`.i.rs` / `.i.ts`）"),
+        "生成物陈述换面为两类：{doc}"
+    );
+    assert!(
+        doc.contains("锁面恰两条"),
+        "锁面两条 glob 的口径句逐字保留：{doc}"
+    );
+    assert!(
+        !doc.contains("索引") && !doc.contains("生成物三类"),
+        "旧「索引 `INDEX.toml` / `.i.rs` / `.i.ts`」陈述零命中：{doc}"
+    );
 }

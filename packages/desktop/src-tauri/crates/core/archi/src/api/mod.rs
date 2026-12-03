@@ -1,12 +1,12 @@
 //! 模块 API 接口面：手写 `<叶段>.schema.json`（唯一凭据）+ 纯散文 `<叶段>.md` →
-//! 三类生成物 → 十一判据的判定与装配层。
+//! 两类生成物（`.i.rs` / `.i.ts`）→ 十一判据的判定与装配层。
 //!
 //! **三资产分工**：拓扑在 `graph/model/*.toml`（谁在谁的里面、谁依赖谁）、接口在同目录
 //! `<叶段>.schema.json`（跨过这条边时接触面长什么样，**唯一凭据**）、理由在同目录
 //! `<叶段>.md`（纯散文、无结构、读面零解析）。
 //!
-//! **纯读盘、零写盘、零 spawn**（沿本 crate 既有纪律）：接口校验、`$defs` 规则、索引
-//! 装配、声明抽取、判据求值、渲染与比对全在这里。生成物写盘单点在
+//! **纯读盘、零写盘、零 spawn**（沿本 crate 既有纪律）：接口校验、`$defs` 规则、
+//! 声明抽取、判据求值、渲染与比对全在这里。生成物写盘单点在
 //! `crates/infra/archi::api_artifacts`（与报告落盘并列的第二处 dumb IO 面），
 //! 两条 IPC（检查 / 生成）与 agent 工具同源；本 crate 零写盘
 //! 纪律 MUST NOT 反向稀释。写生成物的 agent 工具经 [`ArtifactWriter`] 端口委托
@@ -49,7 +49,6 @@ use crate::dto::{
 use contract::Contract;
 use emit::{EmitTarget, ModuleRef};
 use extract::{ApiSymbol, ApiSymbolKind, ApiType};
-use schema::{build_index, ApiFormStatus, IndexEntry};
 
 /// 接口面错误面（封闭三值）：接口定义是判定的输入资产，资产坏了应「检查不执行、不产出
 /// 半真报告」（[`crate::drift::check`] 把它映射进既有 `CheckError::Config`，不新增
@@ -61,8 +60,7 @@ pub enum ApiError {
     /// 接口定义非法（身份 / 键空间 / 形态 / 镜像 / `$ref` 前缀 / 顶层键 / 名字 / `$defs` 规则）
     Contract(String),
     /// 元素入参非法（FQN 不存在 / 无可用入口 / 语言不可判）或元素表不可得
-    /// （模型结构性错，见 [`elements_of`] ∨ 元素根重复，见 [`render::workspace_render`]
-    /// ——不新增第四变体，D20 的封闭三值不动）
+    /// （模型结构性错，见 [`elements_of`]——不新增第四变体，D20 的封闭三值不动）
     Element(String),
 }
 
@@ -284,8 +282,8 @@ pub fn check(input: ApiCheckInput<'_>) -> Vec<crate::drift::report::ArchiApiFind
 /// 检查即生成预览（DTO 投影单点）：三类差异 + `meta()` 两面对照。
 ///
 /// 命令层零投影——`archi_api_check` 只是本函数 + `check_root` + 错误映射。冷启动态
-/// （应生成集只含 `INDEX.toml`）不需要开关位：`missing` 照实报，接口侧缺口由判据读数
-/// （`schemaMissing` / `docMissing`）呈现。
+/// （应生成集为空）不需要开关位：`missing` 照实报，接口侧缺口由判据读数
+/// （`schemaMissing` / `docMissing` / `apiEntryMissing`）呈现。
 pub fn artifact_check(root: &Path) -> Result<ArchiApiCheck, ApiError> {
     let diff = diff::compare(root)?;
     let meta = meta();
@@ -392,15 +390,14 @@ fn element_symbols(
     elements: &[ArchiElement],
     element: &ArchiElement,
 ) -> Vec<ApiSymbol> {
-    let paths::EntryState::Resolved { entry, .. } = paths::entry_state(root, elements, element)
-    else {
+    let paths::EntryState::Resolved { entry, .. } = paths::entry_state(root, element) else {
         return Vec::new();
     };
     extract::extract_element(root, elements, element, &entry)
 }
 
-/// 装配三类生成物为内存清单（**零写盘**）：`INDEX.toml` / `<入口主干>.i.rs` /
-/// `<入口主干>.i.ts`（后两者落**实现入口同级**）。
+/// 装配两类生成物为内存清单（**零写盘**）：`<入口主干>.i.rs` / `<入口主干>.i.ts`
+/// （都落**实现入口同级**）。
 ///
 /// `<叶段>.schema.json` **不在应生成集**：它是手写真相（第二份资产），进应生成集就会让
 /// `generate` 覆写手写内容、让生成物检查一改即报 `mismatched`。
@@ -431,16 +428,17 @@ pub fn render_all(root: &Path, snapshot: &ApiSnapshot) -> Result<Vec<GeneratedFi
         if contract.ops.is_empty() && contract.types.is_empty() && contract.reexports.is_empty() {
             continue;
         }
-        // 入口形态与落点均取**生成面**的 `generation_entry`（D6 / A：声明即信任）：
-        // 契约先行的新模块在此获得生成物，入口尚未落地不阻断产出——形态 MUST NOT 由
-        // 渲染器二次推导
-        let paths::EntryState::Resolved { form, entry } =
-            paths::generation_entry(root, &elements, element)
+        // 入口形态与落点均取**生成面**的 `generation_entry`（声明即信任）：契约先行的
+        // 新模块在此获得生成物，入口尚未落地不阻断产出——形态 MUST NOT 由渲染器二次推导
+        let paths::EntryState::Resolved { form, entry } = paths::generation_entry(root, element)
         else {
             continue;
         };
-        // 语言 → 生成物种类由 `paths::generated_kind` 单点分派（输入是入口扩展名）
-        let kind = paths::generated_kind(paths::language_of(&entry));
+        // 语言 → 生成物种类由 `paths::generated_kind` 单点分派（输入是入口扩展名）；
+        // `None` = 该入口派生不出生成物种类（非源文件形态），跳过该元素
+        let Some(kind) = paths::generated_kind(paths::language_of(&entry)) else {
+            continue;
+        };
         let Some(path) = paths::generated_path(root, &entry, kind) else {
             continue;
         };
@@ -453,89 +451,7 @@ pub fn render_all(root: &Path, snapshot: &ApiSnapshot) -> Result<Vec<GeneratedFi
             emit::render_target(&target, contract, schema_value, &meta, &snapshot.schemas)?;
         files.push(GeneratedFile { path, content });
     }
-    files.push(GeneratedFile {
-        path: paths::index_path(root),
-        content: build_index(&index_entries(root, snapshot, &elements), &meta),
-    });
     Ok(files)
-}
-
-/// `INDEX.toml` 条目（全部 `path` 非空元素各一条；`status` 按**接口文件是否在案**）。
-///
-/// `present` 直判 `paths::schema_path(...).is_file()`（D-13：不依赖 `contract.is_some()`，
-/// 因为 `api = none` 的越界 schema 同样在案）；统计字段取 `snapshot`（不另读盘）。
-///
-/// `generated` 取**入口同级**的生成物路径（生成面 [`paths::generation_entry`]，与
-/// [`render_all`] 同批换面）；生成面无可用入口（`Absent` / `Invalid`）留空——生成物
-/// 路径是入口的函数，无入口即无路径可写。
-fn index_entries(
-    root: &Path,
-    snapshot: &ApiSnapshot,
-    elements: &[ArchiElement],
-) -> Vec<IndexEntry> {
-    let mut entries: Vec<IndexEntry> = Vec::new();
-    for element in elements {
-        if element.path.is_empty() {
-            continue;
-        }
-        let contract = snapshot
-            .contracts
-            .iter()
-            .find(|contract| contract.fqn == element.fqn);
-        let present = paths::schema_path(root, &element.fqn).is_some_and(|path| path.is_file());
-        let schema_value = snapshot.schemas.get(&element.fqn);
-        let types = schema_value
-            .and_then(|value| value.get("$defs"))
-            .and_then(Value::as_object)
-            .map(|defs| defs.len())
-            .unwrap_or(0);
-        let ops = contract.map(|contract| contract.ops.len()).unwrap_or(0);
-        // 降级计数与取值校验同源（`schema::degraded_marks` 单点全深度扫描）：口径是
-        // **标记出现次数**，不是 `$defs` 条目数——真实降级落点在属性位。
-        let degraded = schema_value
-            .map(|value| schema::degraded_marks(value).len())
-            .unwrap_or(0);
-        let generated_rel = generated_path_of(root, elements, element)
-            .filter(|_| present)
-            .map(|path| display(root, &path));
-        entries.push(IndexEntry {
-            fqn: element.fqn.clone(),
-            status: if present {
-                ApiFormStatus::Declared
-            } else {
-                ApiFormStatus::Absent
-            },
-            types,
-            ops,
-            degraded,
-            categories: categories_of(schema_value),
-            schema_rel: match paths::schema_path(root, &element.fqn) {
-                Some(path) if present => display(root, &path),
-                _ => String::new(),
-            },
-            generated_rel,
-        });
-    }
-    entries
-}
-
-/// `$defs` 形状分布（`category` → 条数；`BTreeMap` 保字典序 ⇒ 幂等 diff）。
-///
-/// 无接口的 `absent` 元素返回空表（[`build_index`] 会整段省略，MUST NOT 输出空表）。
-fn categories_of(schema: Option<&Value>) -> BTreeMap<String, usize> {
-    let mut categories: BTreeMap<String, usize> = BTreeMap::new();
-    let Some(defs) = schema
-        .and_then(|value| value.get("$defs"))
-        .and_then(Value::as_object)
-    else {
-        return categories;
-    };
-    for definition in defs.values() {
-        *categories
-            .entry(def_shape(definition).to_owned())
-            .or_insert(0) += 1;
-    }
-    categories
 }
 
 /// 单个 `$defs` 条目的形状名（开放字符串集；新增形状只改本函数）。
@@ -547,16 +463,16 @@ fn categories_of(schema: Option<&Value>) -> BTreeMap<String, usize> {
 ///
 /// 透传判据与 `Contract` / `dto` / 两个渲染器分流同源
 /// （[`contract::is_reexport_entry`]）：注记与 `$ref` 并存仍是透传条目，类目仍记
-/// `reexport`（`INDEX.toml` 的 `categories` 键集合与计数口径不变）。
+/// `reexport`（`ArchiInterfaceAsset.categories` 的键集合与计数口径不变）。
 ///
 /// `enum` 类目**仍保留名字、只改触发点**：`enum` 数组已在装载期被
-/// [`schema::verify_defs`] 拒收，故旧路径自然归零，`categories` 的键集合不变
-/// （`INDEX.toml` 与面板零改动）。
+/// [`schema::verify_defs`] 拒收，故旧路径自然归零，`categories` 的键集合不变。
+/// 唯一消费者是 `dto::interface_asset`（与 `$defs` 键名摘要同一次遍历内产出）。
 ///
 /// **MUST NOT 复用判据分类**（`check` 模块里按 kind 打标那个函数）：那是判据结果的
 /// 分类（`entry` / `contract` / …），随债数漂移；本函数是接口形状的静态分布，只随
 /// 接口改动变化。
-fn def_shape(definition: &Value) -> &'static str {
+pub(crate) fn def_shape(definition: &Value) -> &'static str {
     if contract::is_reexport_entry(definition) {
         return "reexport";
     }
@@ -627,29 +543,24 @@ pub fn bootstrap(root: &Path, element: &str) -> Result<BootstrapDrafts, ApiError
                 elements.len()
             ))
         })?;
-    let state = paths::entry_state(root, &elements, found);
+    let state = paths::entry_state(root, found);
     let paths::EntryState::Resolved { entry, .. } = state else {
-        let candidates = paths::entry_candidates(found);
         // 理由与 `check::entry_missing_message` 同一套判据（同一 `EntryProblem`）：判据面出
         // 完整 finding 文案，本处只补「为什么没有入口」那一句
         let reason = match &state {
             paths::EntryState::Invalid(problem) => {
                 format!("声明的 `entry` {}", entry_problem_reason(problem))
             }
-            _ => "未声明 `entry`".to_owned(),
-        };
-        let expected = if candidates.is_empty() {
-            "（`path` 为空或形态非法，无候选可派生）".to_owned()
-        } else {
-            candidates
-                .iter()
-                .map(|candidate| format!("`{candidate}`"))
-                .collect::<Vec<String>>()
-                .join(" / ")
+            paths::EntryState::Absent(crate::dto::EntryAbsence::Disabled) => {
+                "`entry = \"none\"`（明说无入口）".to_owned()
+            }
+            paths::EntryState::Absent(crate::dto::EntryAbsence::Undeclared) => {
+                "未声明 `entry`".to_owned()
+            }
+            paths::EntryState::Resolved { .. } => "已有可用入口".to_owned(),
         };
         return Err(ApiError::Element(format!(
-            "元素 {element} 无可用入口（{reason}；约定的候选 {expected} 皆不在盘）——\
-             无法起草接口定义"
+            "元素 {element} 无可用入口（{reason}）——无法起草接口定义"
         )));
     };
     // 取数面与判据的「代码导出集」同源（同一元素的公开面散在入口与它引用的各文件里）；
@@ -662,21 +573,15 @@ pub fn bootstrap(root: &Path, element: &str) -> Result<BootstrapDrafts, ApiError
 }
 
 /// `EntryProblem` 的一句话理由（「为什么这个入口不可用」）——[`bootstrap`] 失败文案的
-/// 素材，与 `check::entry_missing_message` 同源（同一 `EntryProblem` 四值，零第二份判据）。
+/// 素材，与 `check::entry_missing_message` 同源（同一 `EntryProblem` 两值，零第二份判据）。
 ///
-/// `dto` 的 `resolvedEntry.problem` 复用本函数，MUST NOT 另抄四值措辞。
+/// `dto` 的 `resolvedEntry.problem` 复用本函数，MUST NOT 另抄两值措辞。
 pub(crate) fn entry_problem_reason(problem: &paths::EntryProblem) -> String {
     match problem {
         paths::EntryProblem::Malformed { entry } => {
             format!("`{entry}` 形态非法（MUST 是 repo 相对 POSIX 路径）")
         }
-        paths::EntryProblem::OutsidePath { entry } => {
-            format!("`{entry}` 落在该元素的 `path` 之外")
-        }
         paths::EntryProblem::NotOnDisk { entry } => format!("`{entry}` 不在盘上"),
-        paths::EntryProblem::Duplicated { entry, other_fqn } => {
-            format!("`{entry}` 与元素 {other_fqn} 是同一个文件")
-        }
     }
 }
 
@@ -809,15 +714,17 @@ fn json_type(ty: &ApiType) -> String {
 pub fn api_ref(root: &Path, fqn: &str) -> ArchiApiRef {
     let elements = elements_of(root).unwrap_or_default();
     match elements.iter().find(|candidate| candidate.fqn == fqn) {
-        Some(element) => api_ref_of(root, &elements, element),
+        Some(element) => api_ref_of(root, element),
         None => ref_projection(root, fqn, None),
     }
 }
 
-/// 同一投影的元素形态入口（消费方已有元素表时用——入口解析需**全表**判跨元素唯一，
-/// 投影层不必为拿一条路径而二次读模型）。
-pub fn api_ref_of(root: &Path, elements: &[ArchiElement], element: &ArchiElement) -> ArchiApiRef {
-    let entry = match paths::entry_state(root, elements, element) {
+/// 同一投影的元素形态入口（消费方已有元素时用，省一次模型查找）。
+///
+/// 入口解析**不再需要元素表**：跨元素唯一判据已搬装载期停摆，故本函数只收元素本身
+/// ——一个恒被忽略的形参比删掉更坏。
+pub fn api_ref_of(root: &Path, element: &ArchiElement) -> ArchiApiRef {
+    let entry = match paths::entry_state(root, element) {
         paths::EntryState::Resolved { entry, .. } => Some(entry),
         _ => None,
     };
@@ -830,11 +737,8 @@ fn ref_projection(root: &Path, fqn: &str, entry: Option<&str>) -> ArchiApiRef {
     let doc = paths::contract_path(root, fqn).filter(|path| path.is_file());
     let schema = paths::schema_path(root, fqn).filter(|path| path.is_file());
     let generated = entry.and_then(|entry| {
-        paths::generated_path(
-            root,
-            entry,
-            paths::generated_kind(paths::language_of(entry)),
-        )
+        let kind = paths::generated_kind(paths::language_of(entry))?;
+        paths::generated_path(root, entry, kind)
     });
     ArchiApiRef {
         status: match schema {
@@ -885,10 +789,10 @@ fn module_refs(
         let Some(element) = elements.iter().find(|candidate| candidate.fqn == fqn) else {
             continue;
         };
-        let Some(element_root) = element.path.first() else {
+        let Some(element_root) = paths::main_root(&element.path) else {
             continue;
         };
-        let name = paths::module_name(element_root);
+        let name = paths::module_name(&element_root);
         // 空末段（`"./"` 归一后）在两语言下都「没有模块名可派生」——语言无关的退化，与
         // 「模型里没有该元素」同一条降级通路（不是字符集判据）。
         if name.is_empty() {
@@ -901,40 +805,18 @@ fn module_refs(
             fqn.to_owned(),
             ModuleRef {
                 name,
-                module_path: paths::rust_module_path(element_root),
+                module_path: paths::rust_module_path(&element_root),
             },
         );
     }
     modules
 }
 
-/// 元素生成物路径（入口解析 → 语言分派 → 落点派生；无可用入口 → `None`）。
-///
-/// 语言 → 生成物种类经 [`paths::generated_kind`] 单点分派、**输入改为入口**，本函数零
-/// 第二份 match；`paths::generated_path` 只收入口串——「容器元素天然无生成物」由
-/// [`paths::generation_entry`] 的 `Absent` 表达，MUST NOT 为凑参数构造占位 `ArchiElement`。
-///
-/// **与 [`render_all`] 同源、MUST 同批换面**：本函数经 [`index_entries`] 供 `INDEX.toml`
-/// 的 `generated` 列；只换一处会让「文件已落盘而索引说无生成物」（或反之）。
-fn generated_path_of(
-    root: &Path,
-    elements: &[ArchiElement],
-    element: &ArchiElement,
-) -> Option<PathBuf> {
-    let paths::EntryState::Resolved { entry, .. } =
-        paths::generation_entry(root, elements, element)
-    else {
-        return None;
-    };
-    let kind = paths::generated_kind(paths::language_of(&entry));
-    paths::generated_path(root, &entry, kind)
-}
-
 /// 模型元素表（`path` 非空判据的输入；模型目录缺席 → 空表）。
 ///
 /// **取材单点**：经 [`crate::dto::graph_view`]（画布 / 漂移门禁 / 工具侧同一入口），
 /// MUST NOT 自行 `parse_dir` 再抄一份元素投影——同一事实两个来源必然在停摆态分叉
-/// （`graph_view` 给空表，自抄投影照出元素，`INDEX.toml` 随即被改写成全体 `absent`）。
+/// （`graph_view` 给空表，自抄投影照出元素，应生成集随即被装配成半真）。
 ///
 /// 结构诊断 ⇒ `Err(ApiError::Element)`（fail-closed）：模型本身坏了时写生成物会把
 /// 坏事实固化进入库资产，本面与既有 `dto` 各投影的「结构错 ⇒ `Err`」同口径。
@@ -1015,10 +897,6 @@ pub(crate) const COMMON_JSON: &str = include_str!("common.json");
 /// schema 方言常量（draft 2020-12；消费方 MUST 按此方言 + `strict: "log"` 校验，
 /// `x-*` 是未知关键字）。
 const SCHEMA_URI: &str = "https://json-schema.org/draft/2020-12/schema";
-
-/// 索引侧有界枚举（`diff::api_dir_artifacts`）的深度上限（分层目录深度随 FQN 深度增长，8 层
-/// 对「`Frontend/Components/Agent/` 级」留足余量；本值只防环，不是布局判据）。
-const MAX_API_WALK_DEPTH: usize = 8;
 
 /// `$ref` 的 `$defs` 片段（[`ref_name`] 的切分点，schema 装配与两渲染器同源）。
 pub(crate) const DEFS_FRAGMENT: &str = "#/$defs/";

@@ -2,18 +2,22 @@
 # `used ∖ declared`（用了没声明 = 硬事实）与 `declared ∖ used`（声明没用 = 观察项）
 # 按引入方档位分桶；本 case 形态为「关系省略 apis（冷启动基线：零新增条目）」。
 
+# 容器元素明说无入口（`entry = "none"`）——本 case 的读数只落资产面，入口判据零条
 [element."App"]
 kind = "package"
+entry = "none"
 gate = "off"
 path = ["./src/"]
 
 [element."App.Api"]
 kind = "module"
+entry = "src/api/index.ts"
 gate = "strict"
 path = ["./src/api/"]
 
 [element."App.Consumer"]
 kind = "module"
+entry = "src/consumer/x.ts"
 gate = "strict"
 path = ["./src/consumer/"]
 

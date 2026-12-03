@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
+import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'vite-plus/test';
 
 import type * as DetailDrawerModule from '@/views/changes/flow/detail-drawer';
 
@@ -16,6 +16,7 @@ import type {
   SessionPage,
   SessionSummary,
 } from '../../types/dto';
+import type { ArchiElement } from '../../types/generated/bindings';
 import { ChangeDetailView } from './change-detail-view';
 import { mountMaterials } from './flow/attachments';
 
@@ -108,7 +109,7 @@ const ARCHI_ELEMENTS = [
   },
   {
     fqn: 'App.Auth',
-    kind: 'domain' as const,
+    kind: 'composite' as const,
     gate: 'strict' as const,
     path: [],
     summary: null,
@@ -3045,6 +3046,19 @@ describe('ChangeDetailView：架构页签（挂载点 B）', () => {
     fireEvent.click(screen.getByTestId('detail-tab-flow'));
     await waitFor(() => expect(screen.queryByTestId('archi-canvas-error')).toBeNull());
     expect(screen.getByTestId('detail-tab-flow')).toBeTruthy();
+  });
+
+  it('词汇面：元素夹具只用三值 kind（`domain` 零命中，词表由生成绑定单点提供）', async () => {
+    // 类型层拒绝：`ElementKind` 四→三后 `'domain'` 取出即 `never`（编译期红即证）
+    expectTypeOf<Extract<ArchiElement['kind'], 'domain'>>().toBeNever();
+
+    renderDetail({ detail: detail({ worktree: 'C:demowt' }) });
+    await waitFor(() => expect(screen.getByTestId('detail-tab-architecture')).toBeTruthy());
+    fireEvent.click(screen.getByTestId('detail-tab-architecture'));
+
+    // 夹具两元素（`package` / `composite`）照常装配画布：词表收窄不改取数 / 渲染面
+    await waitFor(() => expect(screen.getByTestId('archi-canvas')).toBeTruthy());
+    expect(document.body.textContent).not.toContain('domain');
   });
 });
 

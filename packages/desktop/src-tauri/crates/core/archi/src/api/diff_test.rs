@@ -116,15 +116,19 @@ fn typed_contract(fqn: &str) -> String {
     mirrored_schema_text(fqn, r#""Item": {"type": "object", "properties": {}}"#, "")
 }
 
-/// 双语言语料（crate 形态 + 前端目录形态），返回 `(core, frontend)` 两个 FQN。
+/// 两语言语料（crate 形态的 Rust 入口 + 单文件形态的 TS 入口）：两元素各带显式 `entry`，
+/// 故应生成集恒为 `.i.rs` + `.i.ts` 两份。
 fn write_two_language_corpus(temp: &TempDir) -> (String, String) {
     let core = "App.Core.Archi";
     let frontend = "App.Frontend.Welcome";
+    let separator = '\n';
     temp.write_model(&format!(
-        "[element.\"{core}\"]\nkind = \"module\"\ngate = \"warn\"\n\
-         path = [\"./crates/core/archi/\"]\n\n\
-         [element.\"{frontend}\"]\nkind = \"module\"\ngate = \"warn\"\n\
-         path = [\"views/welcome-view.tsx\"]\n"
+        "[element.\"{core}\"]{separator}kind = \"module\"{separator}gate = \"warn\"{separator}\
+         entry = \"crates/core/archi/src/lib.rs\"{separator}\
+         path = [\"./crates/core/archi/\"]{separator}{separator}\
+         [element.\"{frontend}\"]{separator}kind = \"module\"{separator}gate = \"warn\"{separator}\
+         entry = \"views/welcome-view.tsx\"{separator}\
+         path = [\"views/welcome-view.tsx\"]{separator}"
     ));
     temp.write_contract(core, &typed_contract(core));
     temp.write_contract(frontend, &typed_contract(frontend));
@@ -253,10 +257,8 @@ fn compare三类差异同场互不混淆() {
     )
     .expect("TS 生成物路径");
     temp.write_absolute(&rust_generated, "// 手改一\n");
-    temp.write_absolute(&ts_generated, "// 手改二\n");
-
-    // 第三列与「不符」正交：删索引制造缺失
-    fs::remove_file(paths::index_path(temp.root())).expect("索引缺失侧");
+    // 第三列与「不符」正交：删掉另一份应生成物制造缺失
+    fs::remove_file(&ts_generated).expect("应生成物缺失侧");
 
     temp.write("src/zzz.i.ts", "// 孤儿 z\n");
     temp.write("src/aaa.i.rs", "// 孤儿 a\n");
@@ -264,7 +266,7 @@ fn compare三类差异同场互不混淆() {
     let diff = compare(temp.root()).expect("比对应成功");
     assert_eq!(
         diff.mismatched,
-        vec![rel(&temp, &rust_generated), rel(&temp, &ts_generated)],
+        vec![rel(&temp, &rust_generated)],
         "mismatched 序 = 应生成集输出序"
     );
     assert_eq!(
@@ -274,8 +276,8 @@ fn compare三类差异同场互不混淆() {
     );
     assert_eq!(
         diff.missing,
-        vec![rel(&temp, &paths::index_path(temp.root()))],
-        "missing 恰为被删的索引"
+        vec![rel(&temp, &ts_generated)],
+        "missing 恰为被删的应生成物"
     );
 
     let mut triples = diff
@@ -298,11 +300,7 @@ fn compare零差异三列全空() {
     let temp = TempDir::new("compare-clean");
     write_two_language_corpus(&temp);
     let written = materialize(&temp);
-    assert_eq!(
-        written.len(),
-        3,
-        "基线三类产物（`.i.rs` + `.i.ts` + `INDEX.toml`）"
-    );
+    assert_eq!(written.len(), 2, "基线两类产物（`.i.rs` + `.i.ts`）");
     assert!(
         !written.iter().any(|(path, _)| path
             .file_name()
@@ -321,8 +319,9 @@ fn compare零差异三列全空() {
 // 异常：命名判据 / 剪枝 / gitignore
 // ---------------------------------------------------------------------------
 
-/// 异常（AC-3 / 反向判据）：非生成物命名的同名文件均不入 `orphaned`（判据为
-/// `ends_with(".i.rs") || ends_with(".i.ts")`，与落点深度无关）；对照臂 `src/x.i.ts` 入列。
+/// 异常（AC-3 / 反向判据）：非生成物命名的同名文件不入 `orphaned`；命名判据是
+/// `<主干>.i.<ext>`（`ext` 五值白名单，含历史 `.i.tsx` / `.i.js`），与落点深度无关——
+/// 三份命中形态（含两份遗留扩展名）逐条入列。
 #[test]
 fn compare盘上无关同名文件不误报() {
     let temp = TempDir::new("compare-name-rule");
@@ -334,13 +333,22 @@ fn compare盘上无关同名文件不误报() {
         "src/app.tsx",
         "src/app.js",
         "src/app.schema.json.bak",
-        "src/dir.i.tsx",
-        "src/notes.i.js",
     ];
     for relative in non_hits {
-        temp.write(relative, "// 非生成物\n");
+        temp.write(
+            relative,
+            "// 非生成物
+",
+        );
     }
-    temp.write("src/x.i.ts", "// 命中命名判据\n");
+    // 命名判据白名单五扩展名：`.i.ts` 与两份遗留形态（`.i.tsx` / `.i.js`）同样入列
+    for relative in ["src/dir.i.tsx", "src/notes.i.js", "src/x.i.ts"] {
+        temp.write(
+            relative,
+            "// 命中命名判据
+",
+        );
+    }
 
     let diff = compare(temp.root()).expect("比对应成功");
     for relative in non_hits {
@@ -352,8 +360,12 @@ fn compare盘上无关同名文件不误报() {
     }
     assert_eq!(
         diff.orphaned,
-        vec!["src/x.i.ts".to_owned()],
-        "对照臂：命名命中即入列（与落点深度无关）"
+        vec![
+            "src/dir.i.tsx".to_owned(),
+            "src/notes.i.js".to_owned(),
+            "src/x.i.ts".to_owned()
+        ],
+        "命名命中即入列（白名单五扩展名、与落点深度无关）"
     );
 }
 
@@ -423,11 +435,11 @@ fn compare_gitignore命中项不扫() {
     );
 }
 
-/// 正向（AC-2 / R1 收面）：`<archi_models_dir>/**` 的 `.schema.json`（含与任何元素无关的一份）
-/// **不进** `orphaned`；索引侧枚举面只剩 `<archi_graph_dir>/**/INDEX.toml`——内容不符即入
-/// `mismatched`（只改一半的症状是全红）。
+/// 正向（AC-7 / C6）：`<archi_models_dir>/**` 的 `.schema.json`（含与任何元素无关的一份）
+/// **不进** `orphaned`；`<archi_graph_dir>/INDEX.toml` 已退出应生成集，盘上残留同样三列零
+/// 命中——命名判据只认 `<stem>.i.<ext>`，索引文件既非应生成物也不进孤儿枚举。
 #[test]
-fn compare契约目录的schema与索引孤儿() {
+fn compare契约目录schema与索引残留均不入孤儿() {
     let temp = TempDir::new("compare-api-dir-artifacts");
     write_two_language_corpus(&temp);
     materialize(&temp);
@@ -436,81 +448,36 @@ fn compare契约目录的schema与索引孤儿() {
     let api_dir = paths::directory(temp.root());
     let ghost = api_dir.join("App").join("Ghost.schema.json");
     temp.write_absolute(&ghost, "{\"$defs\": {}}\n");
-    let index = paths::index_path(temp.root());
-    temp.write_absolute(&index, "# 旧索引（内容不符）\n");
+
+    // 旧索引残留：既不在应生成集（两类生成物）也不在命名判据射程（非 `.i.<ext>`）
+    let leftover_index = foundation::layout::archi_graph_dir(temp.root()).join("INDEX.toml");
+    temp.write_absolute(&leftover_index, "# 旧索引残留\n");
 
     let diff = compare(temp.root()).expect("比对应成功");
-    assert!(
-        diff.orphaned.is_empty(),
-        "`.schema.json` 不进孤儿枚举：{:?}",
-        diff.orphaned
-    );
-    assert_eq!(
-        diff.mismatched,
-        vec![rel(&temp, &index)],
-        "内容不符的 INDEX.toml 入 mismatched（索引侧唯一枚举面）"
-    );
-    assert!(diff.missing.is_empty(), "零缺失");
-}
-
-/// 边界（AC-4 / D3 / 零新常量）：契约目录枚举的深度上限两侧——恰好到
-/// `MAX_API_WALK_DEPTH` 层仍入 `orphaned`，再深两层即不入列、不 panic。层数由常量推导
-/// （不写死数字）：分层目录加深时只须改常量一处。
-#[test]
-fn compare契约目录有界枚举的深度上限() {
-    let temp = TempDir::new("compare-api-depth");
-    write_two_language_corpus(&temp);
-    materialize(&temp);
-
-    // 索引侧唯一枚举面：`INDEX.toml`（命名即身份），深度上限只防环、不是布局判据
-    let graph_dir = foundation::layout::archi_graph_dir(temp.root());
-    let shallow = graph_dir.join(paths::INDEX_FILE_NAME);
-    let at_limit = nested(&graph_dir, super::MAX_API_WALK_DEPTH).join(paths::INDEX_FILE_NAME);
-    let beyond = nested(&graph_dir, super::MAX_API_WALK_DEPTH + 2).join(paths::INDEX_FILE_NAME);
-    temp.write_absolute(&shallow, "# 与应生成内容不符\n");
-    temp.write_absolute(&at_limit, "# 深层索引\n");
-    temp.write_absolute(&beyond, "# 越界索引\n");
-
-    let diff = compare(temp.root()).expect("比对应成功");
-    assert!(diff.mismatched.contains(&rel(&temp, &shallow)), "浅层入列");
-    assert!(
-        diff.orphaned.contains(&rel(&temp, &at_limit)),
-        "等于上限（depth {}）仍在扫面",
-        super::MAX_API_WALK_DEPTH
-    );
-    assert!(
-        !diff.orphaned.contains(&rel(&temp, &beyond)),
-        "越过上限（depth {}）不入列",
-        super::MAX_API_WALK_DEPTH + 2
+    assert_clean(
+        &diff,
+        "`.schema.json` 不进孤儿枚举、`INDEX.toml` 残留三列零命中（手写真相）",
     );
 }
-
-/// 深度辅助：`base` 下套 `depth` 层目录（`a/b/c/…`），供上限两侧用例共用。
-fn nested(base: &std::path::Path, depth: usize) -> std::path::PathBuf {
-    let mut path = base.to_path_buf();
-    for index in 0..depth {
-        path.push(((b'a' + (index % 26) as u8) as char).to_string());
-    }
-    path
-}
-
 // ---------------------------------------------------------------------------
 // 边界：空仓库 / 路径归一 / 零写盘 / root 形态 / 超大孤儿列表
 // ---------------------------------------------------------------------------
 
-/// 边界（AC-3 / AC-7）：①模型缺席②零 `*.toml`③有元素但契约 md 缺席 → 均 `Ok`；`missing`
-/// 恰为 `graph/` 根下的 `INDEX.toml` 一条、另两列空（`enabled = false` 时照常报该条，不因
-/// 未启用而空列）。
+/// 边界（冷启动）：①模型目录缺席 ②零 `*.toml` ③有元素但无入口 / 无契约 md → 均 `Ok`，
+/// **三列全空**——应生成集为空是正确读数（不是漏报）；`INDEX.toml` 已不在命名判据射程内。
 #[test]
-fn compare空仓库与契约面未启用() {
+fn compare空仓库三列全空() {
     let absent = TempDir::new("compare-empty-absent");
     let no_toml = TempDir::new("compare-empty-no-toml");
     fs::create_dir_all(no_toml.root().join(".dev-team/architecture/graph/model"))
         .expect("建空模型声明目录");
     let no_api_dir = TempDir::new("compare-empty-no-api");
     no_api_dir.write_model(
-        "[element.\"App.Core.Archi\"]\nkind = \"module\"\ngate = \"warn\"\n\
-         path = [\"crates/core/archi/\"]\n",
+        "[element.\"App.Core.Archi\"]
+kind = \"module\"
+gate = \"warn\"
+         path = [\"crates/core/archi/\"]
+",
     );
 
     for (tag, temp) in [
@@ -519,11 +486,9 @@ fn compare空仓库与契约面未启用() {
         ("契约 md 缺席", &no_api_dir),
     ] {
         let diff = compare(temp.root()).expect("空仓库不报错");
-        assert_eq!(diff.missing.len(), 1, "{tag}：missing 恰一条");
         assert!(
-            diff.missing[0].ends_with("graph/INDEX.toml"),
-            "{tag}：缺口是 graph 根下的 INDEX.toml（仅判 `INDEX.toml` 钉不住新索引家）：{:?}",
-            diff.missing
+            diff.missing.is_empty(),
+            "{tag}：应生成集为空 ⇒ missing 空集"
         );
         assert!(diff.mismatched.is_empty(), "{tag}：零不符");
         assert!(diff.orphaned.is_empty(), "{tag}：零孤儿");
@@ -591,7 +556,13 @@ fn compare零写盘() {
     write_two_language_corpus(&temp);
     materialize(&temp);
     temp.write("src/loose.i.rs", "// 孤儿不得被删\n");
-    fs::remove_file(paths::index_path(temp.root())).expect("删索引制造缺口");
+    let vanished = paths::generated_path(
+        temp.root(),
+        "crates/core/archi/src/lib.rs",
+        paths::GeneratedKind::Rust,
+    )
+    .expect("Rust 生成物路径");
+    fs::remove_file(vanished).expect("删应生成物制造缺口");
 
     let before = temp.snapshot();
     let diff = compare(temp.root()).expect("比对应成功");
@@ -648,45 +619,6 @@ fn compare结构错模型即err() {
     assert_eq!(before, temp.snapshot(), "Err 前后零写盘");
 }
 
-/// 异常（AC-4 / D3 / AC-7）：`include_str!("diff.rs")` 自证遍历面零第二份实现——
-/// `walk_source_files` 调用恰一处、`WalkBuilder` 零命中、`read_dir` 只出现在同一份有界枚举
-/// （两处派生的 `collect_artifacts`）、深度上限复用既有常量、零 `SKIPPED_DIRECTORY` /
-/// `MAX_MODULE_WALK_DEPTH`、`pub fn` 计数恰 1。
-#[test]
-fn compare遍历面零第二份实现() {
-    let source = include_str!("diff.rs");
-    assert_eq!(
-        source.matches("walk_source_files(root)").count(),
-        1,
-        "仓库级遍历恰一处（MUST NOT 复制第二份遍历）"
-    );
-    assert!(
-        !source.contains("WalkBuilder"),
-        "零自建遍历器（`ignore` 只经 `scan::walk_source_files`）"
-    );
-    assert_eq!(
-        source.matches("read_dir").count(),
-        1,
-        "`read_dir` 只出现在契约目录有界枚举里"
-    );
-    assert_eq!(
-        source.matches("depth > super::MAX_API_WALK_DEPTH").count(),
-        1,
-        "深度上限复用既有常量（零新常量）"
-    );
-    for absent in ["SKIPPED_DIRECTORY", "MAX_MODULE_WALK_DEPTH"] {
-        assert!(
-            !source.contains(absent),
-            "`api/diff.rs` 零 `{absent}`（剪枝单点在 `scan`）"
-        );
-    }
-    assert_eq!(
-        source.matches("pub fn ").count(),
-        1,
-        "公共面恰一个函数（compare）"
-    );
-}
-
 /// 边界（边界）：`root` 为空 `Path` / 不存在 / 指向文件 → 落 `Result` 内不 panic；盘上 1000
 /// 份孤儿 → `orphaned.len() == 1000`、序为路径字节序、不抛错。
 #[test]
@@ -698,7 +630,10 @@ fn compare_root非法与超大孤儿列表() {
     let empty_root = TempDir::new("compare-root-empty");
     let empty_outcome = compare(Path::new(""));
     if let Ok(diff) = &empty_outcome {
-        assert_eq!(diff.missing.len(), 1, "空 Path：缺口恒为索引一份");
+        assert!(
+            diff.missing.is_empty(),
+            "空 Path：应生成集为空 ⇒ 缺口零份（索引已退役）"
+        );
     }
     assert!(
         empty_root.snapshot() == empty_root.snapshot(),
@@ -713,7 +648,10 @@ fn compare_root非法与超大孤儿列表() {
             Ok(diff) => {
                 assert!(diff.mismatched.is_empty(), "无非空模型 ⇒ 零不符");
                 assert!(diff.orphaned.is_empty(), "无不存在的盘面 ⇒ 零孤儿");
-                assert_eq!(diff.missing.len(), 1, "缺口恒为索引一份");
+                assert!(
+                    diff.missing.is_empty(),
+                    "应生成集为空 ⇒ 缺口零份（索引已退役）"
+                );
             }
             Err(error) => panic!("{root:?}：元素表缺席不应 Err，实际：{error:?}"),
         }
@@ -756,8 +694,8 @@ fn 落点样例改述为入口同级() {
         );
     }
     assert!(
-        source.contains("命名即身份") || source.contains("与落点深度无关"),
-        "判据说明保留：命名即身份、与落点深度无关"
+        source.contains("可在仓库任意深度") || source.contains("与文件树同源"),
+        "判据说明保留：命名判据与落点深度无关（遍历经 `walk_source_files`）"
     );
 }
 
@@ -795,43 +733,6 @@ fn compare收面后缀与目录形态逐值拒收() {
         diff.orphaned
     );
     assert_clean(&diff, "既有应生成集未被上述盘面文件扰动");
-}
-
-/// 边界（AC-7）：索引侧同形有界枚举——`graph/` 深层索引越过 `MAX_API_WALK_DEPTH` 不入
-/// 列、上限内入列；`graph/` 内的 `*.schema.json` 不在收面（后缀仍只收 `INDEX.toml`）。
-#[test]
-fn compare索引侧深度与收面后缀() {
-    let temp = TempDir::new("compare-graph-depth");
-    write_two_language_corpus(&temp);
-    materialize(&temp);
-
-    let graph_dir = foundation::layout::archi_graph_dir(temp.root());
-    let at_limit = nested(&graph_dir, super::MAX_API_WALK_DEPTH).join("INDEX.toml");
-    let beyond = nested(&graph_dir, super::MAX_API_WALK_DEPTH + 2).join("INDEX.toml");
-    let schema_in_graph = graph_dir.join("Sub.schema.json");
-    temp.write_absolute(&at_limit, "# 上限内的深层索引\n");
-    temp.write_absolute(&beyond, "# 越过上限的深层索引\n");
-    temp.write_absolute(&schema_in_graph, "{\"$defs\": {}}\n");
-
-    let diff = compare(temp.root()).expect("比对应成功");
-    assert!(
-        diff.orphaned.contains(&rel(&temp, &at_limit)),
-        "等于上限（depth {}）→ 入列：{:?}",
-        super::MAX_API_WALK_DEPTH,
-        diff.orphaned
-    );
-    assert!(
-        !diff.orphaned.contains(&rel(&temp, &beyond)),
-        "越过上限（depth {}）→ 不入列：{:?}",
-        super::MAX_API_WALK_DEPTH + 2,
-        diff.orphaned
-    );
-    assert!(
-        !diff.orphaned.contains(&rel(&temp, &schema_in_graph)),
-        "graph/ 内的 *.schema.json 不在索引侧收面：{:?}",
-        diff.orphaned
-    );
-    assert_eq!(diff.orphaned.len(), 1, "仅上限内的索引入列");
 }
 
 /// 边界（AC-7）：符号链接**不跟随**——`models/` 与 `graph/` 各一条，链接指向含孤儿
@@ -887,64 +788,42 @@ fn compare契约与索引两侧均不跟随符号链接() {
     }
 }
 
-/// 正向（AC-7 零第二份递归，源码自证）：`collect_artifacts(` 恰 3 处（定义 1 + 调用 2），
-/// 两处调用的根与后缀四个实参各恰 1 处；旧收面函数名与「等于索引路径」判据零命中。
+/// 异常（命名判据单点，源码自证）：`diff.rs` 的生成物枚举只经
+/// `paths::is_generated_file_name`（恰一处调用），索引面的旧符号（`collect_artifacts` /
+/// `api_dir_artifacts` / `INDEX_FILE_NAME` / `collect_api_dir`）零命中——历史 `.i.tsx` /
+/// `.i.js` 由命名判据自动发现，`INDEX.toml` 不在其射程内。
 #[test]
-fn compare两处派生共用同一份递归() {
+fn compare命名判据单点且索引面零残留() {
     let source = include_str!("diff.rs");
+    let code: Vec<&str> = source
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("//"))
+        .collect();
     assert_eq!(
-        source.matches("collect_artifacts(").count(),
-        3,
-        "一份递归：定义 1 + 递归 1 + 顶层派生 1（索引侧唯一枚举面，零第二份手写递归）"
+        code.iter()
+            .filter(|line| line.contains("is_some_and(super::paths::is_generated_file_name)"))
+            .count(),
+        1,
+        "命名判据恰一处调用（MUST NOT 另写后缀清单）"
     );
-    for needle in [
-        "foundation::layout::archi_graph_dir(root)",
-        "super::paths::INDEX_FILE_NAME",
+    assert_eq!(
+        code.iter()
+            .filter(|line| line.contains("crate::scan::walk_source_files(root)"))
+            .count(),
+        1,
+        "仓库级遍历经 `walk_source_files` 单点（gitignore 感知）"
+    );
+    for removed in [
+        "collect_artifacts",
+        "api_dir_artifacts",
+        "INDEX_FILE_NAME",
+        "collect_api_dir",
+        "index_path",
     ] {
-        assert_eq!(
-            source.matches(needle).count(),
-            1,
-            "`{needle}` 恰一处（两处派生各取一个根与后缀，根与后缀两实参不同）"
-        );
-    }
-    for removed in ["collect_api_dir", "path == index"] {
         assert_eq!(
             source.matches(removed).count(),
             0,
-            "旧收面形态 `{removed}` 零命中"
+            "索引面符号 `{removed}` 零命中"
         );
     }
-}
-
-/// 异常（AC-5 段名纪律 + AC-7 三语义照搬）：`diff.rs` 内零 `"INDEX.toml"` / `"models"` /
-/// `"graph"` 引号字面量；`symlink_metadata` + `is_symlink` 跳过、`!is_file` 跳过与深度上限
-/// 复用既有常量三段照搬在案。
-#[test]
-fn compare段名纪律与跳过语义源码在场() {
-    let source = include_str!("diff.rs");
-    for banned in ["\"INDEX.toml\"", "\"models\"", "\"graph\""] {
-        assert_eq!(
-            source.matches(banned).count(),
-            0,
-            "`diff.rs` 内零 `{banned}` 字面量（行内拼段零残留）"
-        );
-    }
-    for needle in [
-        "symlink_metadata",
-        "is_symlink()",
-        "!metadata.is_file()",
-        "super::MAX_API_WALK_DEPTH",
-    ] {
-        assert!(
-            source.contains(needle),
-            "跳过 / 深度语义 `{needle}` 仍在（三语义照搬，MUST NOT 另写一份）"
-        );
-    }
-    assert_eq!(
-        include_str!("paths.rs")
-            .matches("const INDEX_FILE_NAME")
-            .count(),
-        1,
-        "索引文件名唯一持有者在 `paths.rs`"
-    );
 }

@@ -5,21 +5,46 @@
 //! 保护），本文件管看护策略（豁免 / 扫描排除）——MUST NOT 出现第三个配置文件，
 //! MUST NOT 把 `architecture` 键塞进工作区配置。
 //!
-//! **缺失即空配置**：文件不存在视为 `{ ignore: [], exclude: [] }`（冷启动合法
-//! 起点），MUST NOT 报错。
+//! **缺失即空配置**：文件不存在视为 `{ ignore: [], exclude: [], pathRules: { disabled: [] } }`
+//! （冷启动合法起点，即范围判据全开），MUST NOT 报错。
 
 use std::collections::BTreeSet;
 use std::path::Path;
 
 use serde::Deserialize;
 
-/// 架构域看护配置（两键封闭）。
+use super::report::ArchiDriftKind;
+
+/// 架构域看护配置（三键封闭）。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CheckConfig {
     /// 元素对豁免（第 2 层忽略规则；粒度封闭——只允许 `(from 元素, to 元素)`）
     pub ignore: Vec<IgnoreRule>,
     /// 文件级排除 glob（**追加**于七条默认约定之后，不替换）
     pub exclude: Vec<String>,
+    /// 范围判据的关闭集（缺省全开）
+    pub path_rules: PathRules,
+}
+
+/// 范围判据开关（减项：只关报告，不改归属）。
+///
+/// `disabled` 为空即全开——本仓存量零违例，故看护配置文件无需改动。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PathRules {
+    /// 被关闭的规则（每条带理由）
+    pub disabled: Vec<PathRule>,
+}
+
+/// 一条被关闭的范围判据（`rule` 只收两新值，`reason` 必填非空白）。
+///
+/// `rule` 复用 [`ArchiDriftKind`]（值域与漂移词表逐字同名），MUST NOT 造第二个封闭枚举；
+/// 只接受 `SiblingOverlap` / `AncestorContainment` 两值，其余值按「不在可关闭集」拒收。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PathRule {
+    /// 被关闭的判据（恰 `SiblingOverlap` / `AncestorContainment`）
+    pub rule: ArchiDriftKind,
+    /// 关闭理由（必填非空白——「为什么这条范围写得可以」必须可审计）
+    pub reason: String,
 }
 
 /// 元素对豁免条目（`from` / `to` 均为模型内元素 FQN；`reason` 必填非空白）。
@@ -42,6 +67,26 @@ struct RawConfig {
     ignore: Vec<RawIgnoreRule>,
     #[serde(default)]
     exclude: Vec<String>,
+    #[serde(default, rename = "pathRules")]
+    path_rules: RawPathRules,
+}
+
+/// 线面 `pathRules` 形态（`disabled` 条目逐条校验）。
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawPathRules {
+    #[serde(default)]
+    disabled: Vec<RawPathRule>,
+}
+
+/// 线面 `pathRules.disabled[]` 条目（`rule` / `reason` 缺失可辨）。
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawPathRule {
+    #[serde(default)]
+    rule: Option<String>,
+    #[serde(default)]
+    reason: Option<String>,
 }
 
 /// 线面豁免条目（`to` / `reason` 缺失可辨——分别是「元素对不完整」与「豁免必须
@@ -120,8 +165,57 @@ pub fn load_config(root: &Path, known: &BTreeSet<String>) -> Result<CheckConfig,
         }
     }
 
+    let path_rules = parse_path_rules(raw.path_rules)?;
+
     Ok(CheckConfig {
         ignore,
         exclude: raw.exclude,
+        path_rules,
     })
+}
+
+/// `pathRules.disabled[]` 的校验（`rule` 恰两值、`reason` 必填非空白）。
+///
+/// 值域不另造封闭枚举：合法值清单由 [`ArchiDriftKind::as_str`] 拼出，只放行两条范围判据
+/// ——把别的判据名写进来不是「拼错了」，而是「这条判据没有开关」。
+fn parse_path_rules(raw: RawPathRules) -> Result<PathRules, String> {
+    let closable = [
+        ArchiDriftKind::SiblingOverlap,
+        ArchiDriftKind::AncestorContainment,
+    ];
+    let allowed = closable
+        .iter()
+        .map(|kind| kind.as_str())
+        .collect::<Vec<&str>>()
+        .join(" / ");
+    let mut disabled: Vec<PathRule> = Vec::new();
+    for (index, entry) in raw.disabled.into_iter().enumerate() {
+        let position = index + 1;
+        let rule = entry.rule.ok_or_else(|| {
+            format!(
+                "架构域配置 pathRules.disabled 第 {position} 条缺 `rule`：范围判据开关只收 {allowed}"
+            )
+        })?;
+        let matched = closable
+            .iter()
+            .find(|kind| kind.as_str() == rule.trim())
+            .copied()
+            .ok_or_else(|| {
+                format!(
+                    "架构域配置 pathRules.disabled 第 {position} 条的 `rule` 不是可关闭的范围判据：\"{rule}\"（只收 {allowed}）"
+                )
+            })?;
+        let reason = entry.reason.unwrap_or_default();
+        if reason.trim().is_empty() {
+            return Err(format!(
+                "架构域配置 pathRules.disabled 第 {position} 条（{}）缺 `reason`：关闭一条判据必须带理由",
+                matched.as_str()
+            ));
+        }
+        disabled.push(PathRule {
+            rule: matched,
+            reason: reason.trim().to_owned(),
+        });
+    }
+    Ok(PathRules { disabled })
 }

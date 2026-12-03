@@ -2,15 +2,18 @@
 # 不报并进 suppressed[]（via = inline，带 file / line / reason）。
 [element."App"]
 kind = "package"
+entry = "none"
 gate = "off"
 path = ["./src/"]
 
 [element."App.Auth"]
 kind = "module"
+entry = "src/auth/token.ts"
 gate = "warn"
 path = ["./src/auth/"]
 
 [element."App.Billing"]
 kind = "module"
+entry = "src/billing/x.ts"
 gate = "strict"
 path = ["./src/billing/"]

@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { HashRouter } from 'react-router';
 import { toast } from 'sonner';
-import { beforeEach, describe, expect, it, vi } from 'vite-plus/test';
+import { beforeEach, describe, expect, expectTypeOf, it, vi } from 'vite-plus/test';
 
 import App from './app';
 import type {
@@ -12,6 +12,7 @@ import type {
   WorkspaceRecord,
 } from './types/dto';
 import type {
+  ArchiElement,
   CodeStatsReport,
   Notification,
   WorkspaceConfigReport,
@@ -221,7 +222,7 @@ const ARCHI_ELEMENTS = [
   },
   {
     fqn: 'App.Auth',
-    kind: 'domain' as const,
+    kind: 'composite' as const,
     gate: 'strict' as const,
     path: ['./src/auth/'],
     summary: '认证域',
@@ -1784,6 +1785,23 @@ describe('App：架构页路由（/architecture）', () => {
     expect(screen.queryByText('add-feature')).toBeNull();
     // 取数只发 archi_graph（携当前根）
     expect(invokeMock).toHaveBeenCalledWith('archi_graph', { root: FIRST.root });
+  });
+
+  it('应在元素夹具上只用三值 kind（`domain` 由类型层拒绝）', async () => {
+    // 类型层拒绝：`ElementKind` 四→三后 `'domain'` 取出即 `never`（编译期红即证）
+    expectTypeOf<Extract<ArchiElement['kind'], 'domain'>>().toBeNever();
+
+    window.location.hash = '#/architecture';
+    render(<App />);
+    await waitFor(() => expect(screen.getByTestId('archi-element-tree')).not.toBeNull());
+
+    // 夹具两元素（`package` / `composite`）照常成行：词表收窄不改渲染面
+    const fqns = [...screen.getByTestId('archi-element-tree').querySelectorAll('[data-fqn]')].map(
+      (node) => node.getAttribute('data-fqn'),
+    );
+    expect(fqns).toEqual(['App', 'App.Auth']);
+    expect(JSON.stringify(fqns)).not.toContain('domain');
+    expect(screen.getByTestId('archi-element-tree').textContent).not.toContain('domain');
   });
 
   it('应从侧栏进入架构页并在切回变更页时复原（分支卸载 / 挂载）', async () => {

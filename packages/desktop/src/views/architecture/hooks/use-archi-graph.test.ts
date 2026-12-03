@@ -1,7 +1,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vite-plus/test';
+import { beforeEach, describe, expect, expectTypeOf, it, vi } from 'vite-plus/test';
 
-import type { ArchiGraph } from '../../../types/generated/bindings';
+import type { ArchiElement, ArchiGraph } from '../../../types/generated/bindings';
 import { useArchiGraph } from './use-archi-graph';
 
 /**
@@ -36,7 +36,7 @@ function healthyGraph(): ArchiGraph {
       },
       {
         fqn: 'App.Auth',
-        kind: 'domain',
+        kind: 'composite',
         gate: 'strict',
         api: 'declared',
         path: ['./src/auth/'],
@@ -230,6 +230,40 @@ describe('useArchiGraph 两态透出', () => {
     expect(result.current.graph).toEqual(haltedGraph());
     expect(result.current.graph?.diagnostics).toHaveLength(1);
     expect(result.current.error).toBeNull();
+  });
+});
+
+describe('useArchiGraph 三 kind 词汇面', () => {
+  /** 指定 `kind` 的健康图（首个元素换 kind，其余字段不变）。 */
+  function graphWithKind(kind: ArchiElement['kind']): ArchiGraph {
+    const graph = healthyGraph();
+    return {
+      ...graph,
+      elements: graph.elements.map((element, index) =>
+        index === 0 ? { ...element, kind } : element,
+      ),
+    };
+  }
+
+  it.each(['package', 'module', 'composite'] as const)(
+    '应在 kind = %s 的元素上原样透传（hook 零词表判定）',
+    async (kind) => {
+      invokeMock.mockImplementation(() => Promise.resolve(graphWithKind(kind)));
+      const { result } = renderHook(() => useArchiGraph('C:\\demo\\alpha'));
+
+      await waitFor(() => expect(result.current.graph).not.toBeNull());
+      expect(result.current.graph).toEqual(graphWithKind(kind));
+      expect(result.current.graph?.elements[0]?.kind).toBe(kind);
+      expect(result.current.error).toBeNull();
+    },
+  );
+
+  it('应只用三值 kind（`domain` 由类型层拒绝，夹具零命中）', () => {
+    // 类型层拒绝：`ElementKind` 四→三后 `'domain'` 取出即 `never`（编译期红即证）
+    expectTypeOf<Extract<ArchiElement['kind'], 'domain'>>().toBeNever();
+    const kinds: string[] = ['package', 'module', 'composite'];
+    expect(kinds).toHaveLength(3);
+    expect(kinds).not.toContain('domain');
   });
 });
 

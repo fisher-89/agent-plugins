@@ -193,7 +193,7 @@ const HEALTHY_HIERARCHY: &str = concat!(
     "kind = \"package\"\n",
     "\n",
     "[element.\"App.Auth\"]\n",
-    "kind = \"domain\"\n",
+    "kind = \"composite\"\n",
     "\n",
     "[element.\"App.Billing\"]\n",
     "kind = \"module\"\n",

@@ -2429,7 +2429,7 @@ const ARCHI_ROOT_A: &str = concat!(
     "kind = \"package\"\n",
     "\n",
     "[element.\"Alpha.Core\"]\n",
-    "kind = \"domain\"\n",
+    "kind = \"composite\"\n",
 );
 
 /// 铸造根 B 的模型（另一套元素——换 root 即换结果）。
@@ -4765,8 +4765,9 @@ impl archi::ArtifactWriter for RecordingArtifactWriter {
     }
 }
 
-/// 生成物面「有差异」的根（单元素带 `path`、无 `<叶段>.schema.json`）：`artifact_check`
-/// 恒报 `INDEX.toml` 缺失 ⇒ `remedy` 的第二 / 第三态判据成立。
+/// 生成物面「有差异」的根（`Gamma.Auth` 声明入口 + 在盘源文件 + 一份有类型的接口定义，
+/// `.i.ts` 尚未落盘）：`artifact_check` 恒报 `missing` 一条 ⇒ `remedy` 的第二 / 第三态
+/// 判据成立。
 fn generate_differing_root(tag: &str) -> tempfile::TempDir {
     let dir = workspace_root(tag);
     archi_write_model(
@@ -4778,9 +4779,31 @@ fn generate_differing_root(tag: &str) -> tempfile::TempDir {
             "\n",
             "[element.\"Gamma.Auth\"]\n",
             "kind = \"module\"\n",
+            "entry = \"src/auth/lib.ts\"\n",
             "path = [\"./src/auth/\"]\n",
         ),
     );
+    // 入口源文件 + 一份有类型的接口定义：应生成集因此非空（`src/auth/lib.i.ts` 尚未落盘）
+    let source = dir.path().join("src").join("auth");
+    std::fs::create_dir_all(&source).expect("建源码目录失败");
+    std::fs::write(
+        source.join("lib.ts"),
+        "export interface Token { value: string }\n",
+    )
+    .expect("写入口源文件失败");
+    let schema_dir = foundation::layout::archi_models_dir(dir.path()).join("Gamma");
+    std::fs::create_dir_all(&schema_dir).expect("建契约目录失败");
+    // 接口定义按 `validate_schema` 的六道闸写：`$id` / `title` 与 FQN 逐字一致，`$defs`
+    // 每个名字在 `properties` 里有一条 `$ref` 镜像
+    std::fs::write(
+        schema_dir.join("Auth.schema.json"),
+        concat!(
+            "{\"$id\": \"Gamma.Auth.schema.json\", \"title\": \"Gamma.Auth\",",
+            " \"$defs\": {\"Token\": {\"type\": \"object\", \"properties\": {}}},",
+            " \"properties\": {\"Token\": {\"$ref\": \"#/$defs/Token\"}}}\n",
+        ),
+    )
+    .expect("写接口定义失败");
     dir
 }
 
@@ -4874,8 +4897,8 @@ async fn 生成物写判据位八名同在仍为真() {
         "八名同在时 generate 位仍置位：{remedy}"
     );
 
-    // 零元素的根：应生成集只差 `INDEX.toml` ⇒ 有差异面照旧（`remedy` 非 null），键恒在场的
-    // 判据由下面的存在性断言承担（null 亦出键）
+    // 零元素的根：应生成集为空 ⇒ 有差异面归零（`remedy` 为 null），键恒在场的判据由下面的
+    // 存在性断言承担（null 亦出键）
     let sparse = workspace_root("mint-generate-sparse");
     archi_write_model(
         sparse.path(),
@@ -5019,7 +5042,7 @@ async fn 泵内铸archi上下文携带注入的写盘端口() {
     );
     assert!(
         !calls[0].1.is_empty(),
-        "应生成集非空（INDEX.toml 至少一份）"
+        "应生成集非空（`src/auth/lib.i.ts` 尚未落盘）"
     );
 }
 

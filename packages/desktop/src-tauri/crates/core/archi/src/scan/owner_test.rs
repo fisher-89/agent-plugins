@@ -1,6 +1,6 @@
-//! `scan::owner` 的单元测试：归属单点四形态（唯一最长前缀 / 同长多命中 /
-//! 无命中 / `off` 元素仍可归属），`path` 归一三写法，文件级粒度，空前缀与规模
-//! 边界。
+//! `scan::owner` 的单元测试：归属两态（唯一最长前缀 / 无命中）、`off` 元素仍可归属、
+//! `.i.<ext>` 生成物的入口派生路径恒等命中，`path` 归一三写法，文件级粒度，空前缀与
+//! 规模边界。
 //!
 //! 零 mock：`ArchiElement` 直接构造（纯值，不经解析——AC-2 要求「直接造模型」）；
 //! 零 IO（纯字符串前缀匹配）。
@@ -95,53 +95,6 @@ fn off元素仍可归属() {
     }
 }
 
-// ---------------------------------------------------------------------------
-// 异常：同长多命中不任选
-// ---------------------------------------------------------------------------
-
-/// 异常（AC-2）：两元素同长前缀同时覆盖某文件 → `Ambiguous`，候选 FQN 字典序且
-/// 两次调用相等（确定性）。
-#[test]
-fn 同长多命中不任选() {
-    let index = OwnerIndex::build(&[
-        element("App.Zeta", GateTier::Warn, &["./src/aa/"]),
-        element("App.Alpha", GateTier::Warn, &["src/aa"]),
-    ]);
-    let first = index.owner_of("src/aa/x.ts");
-    let second = index.owner_of("src/aa/x.ts");
-    assert_eq!(first, second, "两次归属结果必须相等（不随内部序漂移）");
-    match first {
-        Owner::Ambiguous(candidates) => {
-            assert_eq!(
-                candidates,
-                vec!["App.Alpha".to_owned(), "App.Zeta".to_owned()],
-                "候选 FQN 应字典序"
-            );
-        }
-        other => panic!("同长多命中应 Ambiguous，实际：{other:?}"),
-    }
-}
-
-/// 异常：三元素同长重叠 → 三候选全进 `Ambiguous`（不截断、不任选）。
-#[test]
-fn 三元素同长多命中全量候选() {
-    let index = OwnerIndex::build(&[
-        element("App.C", GateTier::Warn, &["src/aa/"]),
-        element("App.B", GateTier::Warn, &["./src/aa/"]),
-        element("App.A", GateTier::Warn, &["src\\aa"]),
-    ]);
-    match index.owner_of("src/aa/x.ts") {
-        Owner::Ambiguous(candidates) => {
-            assert_eq!(
-                candidates,
-                vec!["App.A".to_owned(), "App.B".to_owned(), "App.C".to_owned()],
-                "三种写法的同长前缀归一后全为候选，且字典序"
-            );
-        }
-        other => panic!("三元素同长重叠应 Ambiguous，实际：{other:?}"),
-    }
-}
-
 /// 异常：无命中——空索引与「索引只覆盖别的目录」两形态均 `None`。
 #[test]
 #[allow(non_snake_case)]
@@ -174,7 +127,6 @@ fn path归一三写法等价() {
         let index = OwnerIndex::build(&[element("App.Auth", GateTier::Warn, &[form])]);
         match index.owner_of("src/auth/token.ts") {
             Owner::Element { fqn, .. } => results.push(Some(fqn)),
-            Owner::Ambiguous(_) => results.push(Some("<ambiguous>".to_owned())),
             Owner::None => results.push(None),
         }
     }
@@ -251,18 +203,13 @@ fn 空元素列表恒无主() {
 // 边界：规模与字符面
 // ---------------------------------------------------------------------------
 
-/// 边界：300 元素（其中 100 条同长重叠）→ 命中项恒为最长，同长重叠为
-/// `Ambiguous`；构建一次后多次查询结果稳定。
+/// 边界：200 元素规模（各持互不重叠的前缀）→ 命中项恒为最长且唯一；构建一次后多次
+/// 查询结果稳定。
+///
+/// 同根重叠的旧样例已删：那是装载期 `duplicatePath` 停摆的形态，扫描面拿不到那样的图。
 #[test]
-fn 三百元素规模与重叠前缀() {
+fn 二百元素规模与最长唯一前缀() {
     let mut elements: Vec<ArchiElement> = Vec::new();
-    for index in 0..100 {
-        elements.push(element(
-            &format!("App.Overlap{index:03}"),
-            GateTier::Warn,
-            &["src/overlap/"],
-        ));
-    }
     for index in 0..200 {
         elements.push(element(
             &format!("App.Distinct{index:03}"),
@@ -272,22 +219,13 @@ fn 三百元素规模与重叠前缀() {
     }
     let index = OwnerIndex::build(&elements);
 
-    // 重叠面对面：恒 Ambiguous，两次查询相等。
-    let first = index.owner_of("src/overlap/x.ts");
-    let second = index.owner_of("src/overlap/x.ts");
-    assert_eq!(first, second, "规模下结果仍确定性");
-    match &first {
-        Owner::Ambiguous(candidates) => {
-            assert_eq!(candidates.len(), 100, "100 条同长重叠全为候选");
-        }
-        other => panic!("重叠前缀应 Ambiguous，实际：{other:?}"),
-    }
-
-    // 五个互不重叠的探针：恒最长且唯一。
+    // 五个互不重叠的探针：恒最长且唯一，两次查询相等。
     for probe_index in [0usize, 1, 42, 137, 199] {
         let probe = format!("src/distinct{probe_index:03}/x.ts");
+        let owner = index.owner_of(&probe);
+        assert_eq!(owner, index.owner_of(&probe), "规模下结果仍确定性");
         assert_eq!(
-            owned_fqn(&index.owner_of(&probe)),
+            owned_fqn(&owner),
             format!("App.Distinct{probe_index:03}"),
             "{probe} 命中最长唯一前缀"
         );
@@ -334,22 +272,41 @@ fn 非ASCII与超长路径() {
 }
 
 // ===========================================================================
-// `.i.<ext>` 生成物剥离（`module-api-contract-format` / D3 + 并集判据）
+// `.i.<ext>` 生成物归属：入口派生路径恒等命中（`archi-model-path-entry` / C-4）
 //
-// 生成物有两种落点形态且互不相交：① 元素根同级（`<root>.i.rs`，需**整组剥离**
-// `archi.i.rs → archi`）、② 元素目录内（`<dir>/<name>.i.<ext>`，需**替换扩展名**
-// `archi.i.rs → archi.rs`）。`strip_candidates` 对白名单内的末段返回这两个候选，
-// `owner_of` 对每个候选各跑一遍最长前缀、合并去重后按前缀长度定档（**禁止候选
-// 短路**）。`normalize` / `prefix_matches` / `build` 语义逐字零变化——非
-// `.i.<ext>` 路径的归属结果与改动前完全相同。
+// 生成物落**实现入口同级**（`<入口目录>/<入口主干>.i.<ext>`），那条相对路径是 `entry`
+// 的单值函数（`api::paths::generated_rel`）。归属因此是「归一路径 → FQN」的一次
+// `BTreeMap` 命中——不经 `path`、零候选并集、零启发式。表项未命中的路径按普通源文件
+// 走最长前缀，`normalize` / `prefix_matches` / `module_roots` / `contains_count`
+// 语义逐字不变。
 // ===========================================================================
 
-/// 正向：剥后形态与原模块文件同名（`views/architecture.tsx` ← `architecture.tsx.i.ts`
-/// 走 `<stem>.<ext>` 规则时不等，故取真正的等价形态）——目录形态元素根的**目录内**
-/// 生成物由目录前缀命中；根同级生成物由整组剥离候选（`<root>.i.<ext>` → `<root>`）
-/// 命中（见下一用例）。
+/// 正向：入口派生路径恒等命中与 `path` 前缀各自独立——目录内生成物归入口元素，
+/// 同目录普通源文件仍按 `path` 最长前缀；首段相似的点文件不被任何前缀认领。
 #[test]
-fn 生成物剥离四种形态各归其元素() {
+fn 生成物按入口表命中而同目录源文件走前缀() {
+    let index = OwnerIndex::build(&[with_entry("App.Core.Dir", &["src/dir/"], "src/dir/lib.rs")]);
+    assert_eq!(
+        owned_fqn(&index.owner_of("src/dir/lib.i.rs")),
+        "App.Core.Dir",
+        "`<入口主干>.i.<ext>` 由入口表恒等命中"
+    );
+    assert_eq!(
+        owned_fqn(&index.owner_of("src/dir/other.rs")),
+        "App.Core.Dir",
+        "同目录普通源文件仍由 `path` 前缀归属"
+    );
+    assert_eq!(
+        index.owner_of("src/dir.evil.i.rs"),
+        Owner::None,
+        "`src/dir.evil.i.rs` 不在入口表、也不在 `src/dir/` 前缀内 ⇒ 无主"
+    );
+}
+
+/// 正向：**目录内**生成物无论主干是否与目录同名，都由 `path` 前缀归属——落点派生
+/// 只决定 `entry` 元素的生成物，非入口目录内的 `<name>.i.<ext>` 走普通前缀判据。
+#[test]
+fn 目录内生成物仍由路径前缀归属() {
     let index = OwnerIndex::build(&[
         element(
             "App.Frontend.Views.Architecture",
@@ -373,7 +330,6 @@ fn 生成物剥离四种形态各归其元素() {
         ),
     ]);
 
-    // 四种「目录形态」生成物：剥后仍落在目录内，由 `prefix + "/"` 判据命中。
     let cases = [
         (
             "views/architecture/architecture.i.ts",
@@ -393,11 +349,10 @@ fn 生成物剥离四种形态各归其元素() {
         assert_eq!(
             owned_fqn(&index.owner_of(probe)),
             expected,
-            "{probe} 剥后缀后由目录前缀命中"
+            "{probe} 在元素目录内 ⇒ 由目录前缀归属"
         );
     }
 
-    // 非 `.i` 路径的归属与改动前逐字相同
     assert_eq!(
         owned_fqn(&index.owner_of("crates/core/archi/src/dto.rs")),
         "App.Backend.Core.Archi",
@@ -405,148 +360,25 @@ fn 生成物剥离四种形态各归其元素() {
     );
 }
 
-/// 正向（AC-7 / 翻转臂）：根同级生成物的两种元素根形态——单文件形（`<root>.<ext>`）
-/// 由替换扩展名候选命中、目录形（`<root>/`）由整组剥离候选命中。目录形元素的
-/// `src/dir.i.ts` 修复前落 `None`，并集判据下归元素。
+/// 反向：`entry` 缺省的元素**不认领**任何根同级点文件——旧的「整组剥离 / 替换扩展名 /
+/// 主干对齐」三路候选已整批退役，`src/dir.i.ts` / `src/my.mod.i.rs` 无主。
 #[test]
-fn 生成物根同级形态各归其元素() {
-    let single = OwnerIndex::build(&[element(
-        "App.View.Welcome",
-        GateTier::Warn,
-        &["views/welcome.ts"],
-    )]);
-    // 替换扩展名候选 `views/welcome.ts` 与元素根全等（`rel == prefix` 分支）→ 命中
-    assert_eq!(
-        owned_fqn(&single.owner_of("views/welcome.i.ts")),
-        "App.View.Welcome",
-        "单文件元素根（views/welcome.ts）的根同级生成物由替换候选命中"
-    );
-    // 其余扩展名：候选 1 / 2 皆与元素根不等，但**主干对齐**（候选 3）把 `<主干>.i.<ext>`
-    // 与文件型 `path` 的去扩展名形态对齐 ⇒ 归该元素（判据与扩展名无关）
-    for extension in ["rs", "tsx", "js", "jsx"] {
-        assert_eq!(
-            owned_fqn(&single.owner_of(&format!("views/welcome.i.{extension}"))),
-            "App.View.Welcome",
-            "views/welcome.i.{extension} 由主干对齐候选命中（文件型根的去扩展名形态）"
-        );
-    }
-
-    // 目录形元素根：整组剥离候选 `src/dir` 落在目录前缀内 → 命中（修复前为 None）
+fn 无入口声明的根同级点文件无主() {
     let directory = OwnerIndex::build(&[element("App.Core.Dir", GateTier::Warn, &["src/dir/"])]);
     assert_eq!(
-        owned_fqn(&directory.owner_of("src/dir.i.ts")),
-        "App.Core.Dir",
-        "目录形态元素根的根同级生成物由整组剥离候选命中（并集判据翻转臂）"
+        directory.owner_of("src/dir.i.ts"),
+        Owner::None,
+        "`src/dir.i.ts` 与 `src/dir/` 前缀不合（末段不是 `/` 边界）⇒ 无主"
     );
     assert_eq!(
         owned_fqn(&directory.owner_of("src/dir/dir.i.ts")),
         "App.Core.Dir",
-        "目录形态元素根的目录内生成物由目录前缀命中"
-    );
-}
-
-/// 正向（AC-7 / D1 并集判据）：四条根同级实形态——元素目录旁边的 `<末段>.i.<ext>`
-/// 全部归该元素（整组剥离候选生效）。
-#[test]
-fn 生成物根同级四实形态归元素() {
-    let cases = [
-        (
-            "App.Frontend.Views.Architecture",
-            "./views/architecture/",
-            "views/architecture/architecture.i.tsx",
-        ),
-        ("App.Frontend.Lib", "./src/lib/", "src/lib/lib.i.ts"),
-        ("App.Backend.Core.X", "./core/x/", "core/x/x.i.rs"),
-        (
-            "App.Backend.Infra.ArchiRuntime",
-            "./crates/infra/archi/",
-            "crates/infra/archi.i.rs",
-        ),
-    ];
-    for (fqn, path, probe) in cases {
-        let index = OwnerIndex::build(&[element(fqn, GateTier::Warn, &[path])]);
-        assert_eq!(
-            owned_fqn(&index.owner_of(probe)),
-            fqn,
-            "{probe} 的整组剥离候选落在 {path} 前缀内 → 归 {fqn}"
-        );
-    }
-}
-
-/// 异常（AC-7 / R-1）：并集定档下更具体的单文件根胜出——若实现成「首条候选命中
-/// 即短路」，整组候选 `src/dir` 会先给出 `App.Core.Dir`，本用例必红。
-#[test]
-fn 并集定档使更具体的单文件根胜出() {
-    let index = OwnerIndex::build(&[
-        element("App.Core.Dir", GateTier::Warn, &["./src/dir/"]),
-        element("App.Core.DirFile", GateTier::Warn, &["./src/dir.ts"]),
-    ]);
-    assert_eq!(
-        owned_fqn(&index.owner_of("src/dir.i.ts")),
-        "App.Core.DirFile",
-        "替换扩展名候选 `src/dir.ts` 更长 → 归更具体的单文件根（禁止候选短路）"
-    );
-}
-
-/// 异常（AC-7 / 既有语义保持）：两候选合并后同长仍歧义——三个元素分别被两条候选
-/// 命中（整组候选命中 1 个、替换候选命中 2 个），合并后取最长档仍为多命中，
-/// `Ambiguous` 全量字典序（不因合并且退化为单值）。
-#[test]
-fn 生成物并集合并后同长仍歧义() {
-    let index = OwnerIndex::build(&[
-        element("App.A", GateTier::Warn, &["src/x/"]),
-        element("App.B", GateTier::Warn, &["src/x.ts"]),
-        element("App.C", GateTier::Warn, &["src/x.ts"]),
-    ]);
-    match index.owner_of("src/x.i.ts") {
-        Owner::Ambiguous(candidates) => {
-            assert_eq!(
-                candidates,
-                vec!["App.B".to_owned(), "App.C".to_owned()],
-                "替换候选（`src/x.ts`，更长）的同长多命中全量保留且字典序"
-            );
-        }
-        other => panic!("并集合并后同长应 Ambiguous，实际：{other:?}"),
-    }
-}
-
-/// 正向（AC-7 / 两候选来源独立可达）：仅目录根时整组候选生效；仅文件根时替换
-/// 候选生效——两条候选路径各被一次独立证明。
-#[test]
-fn 两候选来源各自独立可达() {
-    let directory_only =
-        OwnerIndex::build(&[element("App.Core.Archi", GateTier::Warn, &["src/archi/"])]);
-    assert_eq!(
-        owned_fqn(&directory_only.owner_of("src/archi.i.rs")),
-        "App.Core.Archi",
-        "只声明目录根 ⇒ 整组剥离候选命中"
+        "对照：目录内同主干生成物由前缀归属"
     );
 
-    let file_only =
-        OwnerIndex::build(&[element("App.Core.Archi", GateTier::Warn, &["src/archi.rs"])]);
-    assert_eq!(
-        owned_fqn(&file_only.owner_of("src/archi.i.rs")),
-        "App.Core.Archi",
-        "只声明文件根 ⇒ 替换扩展名候选命中"
-    );
-}
-
-/// 边界（D3 反例）：白名单外的后缀（`.i.py` / `.d.rs` / 无扩展名 `.i` / 大写标记
-/// `.I.rs`）→ 剥离不生效，归属按原路径判定，与改动前逐值相等。
-#[test]
-fn 生成物白名单外后缀不剥离() {
-    let index = OwnerIndex::build(&[element("App.Core.Mod", GateTier::Warn, &["src/mod/"])]);
-    // 目录内：剥与不剥都由目录前缀命中（这一面无法区分剥离是否发生）
-    for probe in ["src/mod/mod.i.py", "src/mod/mod.d.rs", "src/mod/mod.i"] {
-        assert_eq!(
-            owned_fqn(&index.owner_of(probe)),
-            "App.Core.Mod",
-            "{probe} 落在元素目录内 → 剥离不生效也照常归属"
-        );
-    }
-    // 目录外：剥离生效才会命中，故白名单外后缀必须落 None
     let file_root = OwnerIndex::build(&[element("App.MyMod", GateTier::Warn, &["src/my.mod.rs"])]);
     for probe in [
+        "src/my.mod.i.rs",
         "src/my.mod.i.py",
         "src/my.mod.d.rs",
         "src/my.mod.i",
@@ -555,91 +387,80 @@ fn 生成物白名单外后缀不剥离() {
         assert_eq!(
             file_root.owner_of(probe),
             Owner::None,
-            "{probe} 不在五扩展名 / 标记白名单内 → 无主（零误剥）"
+            "{probe} 无入口表条目、与文件型根也不全等 ⇒ 无主"
         );
     }
-    // 对照：白名单内同前缀形态归元素
     assert_eq!(
-        owned_fqn(&file_root.owner_of("src/my.mod.i.rs")),
+        owned_fqn(&file_root.owner_of("src/my.mod.rs")),
         "App.MyMod",
-        "白名单内后缀正常剥离"
+        "文件型根只认自身（精确全等）"
+    );
+
+    // 对照：同一元素声明入口后，落点由入口派生
+    let with_declared_entry =
+        OwnerIndex::build(&[with_entry("App.MyMod", &["src/my.mod.rs"], "src/my.mod.rs")]);
+    assert_eq!(
+        owned_fqn(&with_declared_entry.owner_of("src/my.mod.i.rs")),
+        "App.MyMod",
+        "声明入口后 `<入口主干>.i.<ext>` 由入口表命中"
     );
 }
 
-/// 边界（剥的是整组 `.i.<ext>`，不是只去 `.i`）：`a.i.ts` → `a.ts`（与元素根全等）；
-/// `<root>` 自身含点时只剥最后一组（`my.mod.i.rs` → `my.mod.rs`）。
+/// 边界：入口索引只收**该入口语言对应**的那一种扩展名——不再有「主干对齐」把
+/// `<主干>.i.<其它扩展名>` 也算成同一元素（一个元素只落一份生成物）。
 #[test]
-fn 生成物剥离只去末段标记() {
-    let index = OwnerIndex::build(&[
-        element("App.A", GateTier::Warn, &["src/a.ts"]),
-        element("App.MyMod", GateTier::Warn, &["src/my.mod.rs"]),
-    ]);
+fn 入口索引不猜扩展名() {
+    let ts = OwnerIndex::build(&[with_entry("App.Core.A", &["src/a.ts"], "src/a.ts")]);
     assert_eq!(
-        owned_fqn(&index.owner_of("src/a.i.ts")),
-        "App.A",
-        "`a.i.ts` 剥成 `a.ts`（末段整组替换，不是只去 `.i`）"
+        owned_fqn(&ts.owner_of("src/a.i.ts")),
+        "App.Core.A",
+        "`src/a.ts` 的落点是 `src/a.i.ts`"
     );
     assert_eq!(
-        owned_fqn(&index.owner_of("src/my.mod.i.rs")),
-        "App.MyMod",
-        "`<root>` 自身含点时只剥最后一组 `.i.<ext>`"
-    );
-    // 错判据对照：只去 `.i` 会得到 `src/a.ts.ts` / `src/my.mod.rs.rs`（皆不命中原文件）
-    let wrong_stem = OwnerIndex::build(&[element("App.A", GateTier::Warn, &["src/a.ts.ts"])]);
-    assert_eq!(
-        wrong_stem.owner_of("src/a.i.ts"),
+        ts.owner_of("src/a.i.rs"),
         Owner::None,
-        "若按「只去 `.i`」实现，剥后形态与真实元素根不等 → 可判为错"
+        "`src/a.i.rs` 不是该入口的落点（未命中入口表、也不在前缀内）"
+    );
+
+    let rust = OwnerIndex::build(&[with_entry("App.Core.B", &["src/b.rs"], "src/b.rs")]);
+    assert_eq!(
+        owned_fqn(&rust.owner_of("src/b.i.rs")),
+        "App.Core.B",
+        "`src/b.rs` 的落点是 `src/b.i.rs`"
+    );
+    assert_eq!(
+        rust.owner_of("src/b.i.ts"),
+        Owner::None,
+        "跨语言不命中（零主干对齐启发式）"
     );
 }
 
-/// 边界：末段为空 stem（`.i.rs`，其 `rsplit_once('.')` 的 module 为空）/ 以 `/` 结尾 →
-/// 归属落封闭三值内且零 panic；反斜杠分隔与 `./` 前缀的生成物仍剥。
+/// 边界：生成物路径先经 `normalize` 再查入口表——反斜杠分隔与 `./` 前缀同样命中；
+/// 空 stem（`.i.rs`）与尾 `/` 形态落在封闭两值内且零 panic。
 #[test]
-fn 生成物边界形态不panic() {
-    let index = OwnerIndex::build(&[element("App.MyMod", GateTier::Warn, &["src/my.mod.rs"])]);
-    for probe in [".i.rs", "src/my.mod.i.rs/"] {
-        let owner = index.owner_of(probe);
-        assert!(
-            matches!(
-                owner,
-                Owner::Element { .. } | Owner::Ambiguous(_) | Owner::None
-            ),
-            "{probe} 的归属落在封闭三值内：{owner:?}"
-        );
-    }
+fn 生成物路径归一后仍命中入口表() {
+    let index = OwnerIndex::build(&[with_entry("App.MyMod", &["src/my.mod.rs"], "src/my.mod.rs")]);
     assert_eq!(
         owned_fqn(&index.owner_of("src\\my.mod.i.rs")),
         "App.MyMod",
-        "反斜杠分隔的生成物路径同样剥后缀"
+        "反斜杠分隔归一后命中入口表"
     );
     assert_eq!(
         owned_fqn(&index.owner_of("./src/my.mod.i.rs")),
         "App.MyMod",
-        "`./` 前缀由 normalize 剥离（与剥后缀互不干扰）"
+        "`./` 前缀由 `normalize` 剥离后命中入口表"
     );
-}
-
-/// 边界：剥离不改变歧义语义——同长多命中的生成物仍 `Ambiguous`（候选全量、字典序）。
-#[test]
-fn 生成物形态下同长多命中仍歧义() {
-    let overlap = OwnerIndex::build(&[
-        element("App.C", GateTier::Warn, &["src/x.ts"]),
-        element("App.D", GateTier::Warn, &["src/x.ts"]),
-    ]);
-    match overlap.owner_of("src/x.i.ts") {
-        Owner::Ambiguous(candidates) => {
-            assert_eq!(candidates.len(), 2, "剥后同长多命中仍为全量候选");
-            let mut sorted = candidates.clone();
-            sorted.sort();
-            assert_eq!(candidates, sorted, "候选字典序");
-        }
-        other => panic!("同长多命中应 Ambiguous，实际：{other:?}"),
+    for probe in [".i.rs", "src/my.mod.i.rs/"] {
+        let owner = index.owner_of(probe);
+        assert!(
+            matches!(owner, Owner::Element { .. } | Owner::None),
+            "{probe} 的归属落在封闭两值内：{owner:?}"
+        );
     }
 }
 
-/// 边界（AC-16）：非生成物路径的归属结果与改动前逐值相等（新增剥离只对 `.i.<ext>`
-/// 生效）——三条既有点位逐条回归 + 文件名含 `.i` 的非生成物。
+/// 边界（AC-16）：非生成物路径的归属结果与改造前逐值相等——三条既有点位逐条回归
+/// + 文件名含 `.i` 的非生成物（入口索引只认 `<主干>.i.<ext>` 的精确落点）。
 #[test]
 fn 非生成物路径归属零变化() {
     let index = OwnerIndex::build(&[
@@ -683,192 +504,47 @@ fn 非生成物路径归属零变化() {
     }
 }
 
-/// 边界（D3 单源）：两常量各只定义一处（`include_str!` 计数自证）；五扩展名逐值可剥
-/// （缺 `js` / `jsx` 会落 `Owner::None`，即 D3 反例）。
+/// 异常（判据面单源）：入口索引只经 `api::paths::{generated_kind, generated_rel}` 派生
+/// （各恰一处调用）；四条保留原语（`normalize` / `prefix_matches` / `module_roots` /
+/// `contains_count`）各恰一处定义；同长多命中的 `debug_assert` 守卫在案。
 #[test]
-fn 生成物常量单源与五扩展名齐备() {
+fn 保留原语单源与入口派生委托() {
     let source = include_str!("owner.rs");
     assert_eq!(
-        source.matches("const GENERATED_MARKER").count(),
+        source.matches("generated_rel(").count(),
         1,
-        "标记常量恰定义一处"
+        "落点派生只经 `api::paths::generated_rel` 一处（零第二份命名规则）"
     );
     assert_eq!(
-        source.matches("const GENERATED_EXTENSIONS").count(),
+        source.matches("generated_kind(").count(),
         1,
-        "扩展名常量恰定义一处"
-    );
-    assert!(
-        source.contains("const GENERATED_MARKER: &str = \"i\";"),
-        "标记值为 `i`"
-    );
-    assert!(
-        source.contains("[&str; 5]"),
-        "扩展名常量为五元数组（长度即判据）"
-    );
-
-    // 行为面：五扩展名各剥后命中（以文件名形态的元素根为基准）
-    let index = OwnerIndex::build(&[element("App.Core.Mod", GateTier::Warn, &["src/mod.ts"])]);
-    let mut hit = Vec::new();
-    for extension in ["rs", "ts", "tsx", "js", "jsx"] {
-        // 每个扩展名用各自可命中的元素根（`<stem>.<ext>` 与元素根全等）
-        let path = format!("src/mod.{extension}");
-        let one = OwnerIndex::build(&[element("App.Core.Mod", GateTier::Warn, &[path.as_str()])]);
-        if matches!(
-            one.owner_of(&format!("src/mod.i.{extension}")),
-            Owner::Element { .. }
-        ) {
-            hit.push(extension);
-        }
-    }
-    assert_eq!(
-        hit,
-        vec!["rs", "ts", "tsx", "js", "jsx"],
-        "五扩展名逐值可剥（长度 5、集合封闭）"
-    );
-    // 缺 js / jsx 的反例：这两类生成物若不被剥，元素根同级形态必落 None
-    let js_only = OwnerIndex::build(&[element("App.Core.Js", GateTier::Warn, &["src/js.js"])]);
-    assert_eq!(
-        owned_fqn(&js_only.owner_of("src/js.i.js")),
-        "App.Core.Js",
-        "`.i.js` 被剥（D3：漏 js 会让该元素生成物落 None）"
-    );
-    let _ = index;
-}
-
-/// 正向（第三候选的两种真实落点）：容器 barrel 的文件型 `path`
-/// （`components/agent/index.ts` → 条目 `index.i.ts`）与单文件 `.rs` 根
-/// （`src/a.rs` → `src/a.i.rs`）各自由候选命中。
-#[test]
-fn 生成物主干对齐命中barrel与单文件rs根() {
-    let barrel = OwnerIndex::build(&[element(
-        "Components.Agent",
-        GateTier::Warn,
-        &["components/agent/index.ts"],
-    )]);
-    assert_eq!(
-        owned_fqn(&barrel.owner_of("components/agent/index.i.ts")),
-        "Components.Agent",
-        "容器 barrel 的文件型 path：替换扩展名候选与元素根全等"
+        "生成物种类只经 `api::paths::generated_kind` 一处"
     );
     assert_eq!(
-        owned_fqn(&barrel.owner_of("components/agent/index.i.rs")),
-        "Components.Agent",
-        "主干对齐（不比对扩展名）⇒ `.i.rs` 同归该元素"
-    );
-
-    let single_rs = OwnerIndex::build(&[element("App.Core.A", GateTier::Warn, &["src/a.rs"])]);
-    assert_eq!(
-        owned_fqn(&single_rs.owner_of("src/a.i.rs")),
-        "App.Core.A",
-        "单文件 `.rs` 根：替换扩展名候选 `src/a.rs` 全等命中"
-    );
-    assert_eq!(
-        owned_fqn(&single_rs.owner_of("src/a.i.ts")),
-        "App.Core.A",
-        "单文件 `.rs` 根对 `.i.ts` 亦命中（主干对齐与扩展名无关）"
-    );
-}
-
-/// 边界（`stem` 的派生判据）：只有**源文件形态**的 `path` 才产出主干——非白名单扩展名
-/// （`src/a.py`）的条目对 `<主干>.i.<ext>` 零命中；同一 FQN 的多条同值 `path` 在主干面
-/// 只计一条（去重沿用既有，结果恒定非 `Ambiguous`）。
-#[test]
-fn 主干只在源文件形态path上派生() {
-    let non_source = OwnerIndex::build(&[element("App.Core.Py", GateTier::Warn, &["src/a.py"])]);
-    assert_eq!(
-        non_source.owner_of("src/a.i.ts"),
-        Owner::None,
-        "`src/a.py` 不产出主干 ⇒ 主干对齐候选零命中（剥离候选也不等于它）"
-    );
-
-    let source = OwnerIndex::build(&[element("App.Core.Ts", GateTier::Warn, &["src/a.ts"])]);
-    assert_eq!(
-        owned_fqn(&source.owner_of("src/a.i.ts")),
-        "App.Core.Ts",
-        "源文件形态 path 产出主干 ⇒ 同主干命中"
-    );
-
-    let duplicated_paths = OwnerIndex::build(&[element(
-        "App.Core.Dup",
-        GateTier::Warn,
-        &["src/a.ts", "./src/a.ts"],
-    )]);
-    assert_eq!(
-        owned_fqn(&duplicated_paths.owner_of("src/a.i.ts")),
-        "App.Core.Dup",
-        "同一 FQN 的多条同值 path 在主干面只计一条（不假阳成 Ambiguous）"
-    );
-
-    // 五扩展名逐值产出主干（集合与 `scan::is_source_file` 同源，零第二份清单）
-    for extension in ["rs", "ts", "tsx", "js", "jsx"] {
-        let path = format!("src/stem.{extension}");
-        let index =
-            OwnerIndex::build(&[element("App.Core.Stem", GateTier::Warn, &[path.as_str()])]);
-        assert_eq!(
-            owned_fqn(&index.owner_of("src/stem.i.ts")),
-            "App.Core.Stem",
-            "扩展名 {extension} 的 path 产出主干（与比对侧扩展名无关）"
-        );
-    }
-}
-
-/// 异常（源码自证）：`owner.rs` 零第二份扩展名清单（白名单字面只出现在
-/// `GENERATED_EXTENSIONS`）、文件型判据只经 `scan::is_source_file`、`stem` 只在
-/// `build` 的条目构造处派生一次。
-#[test]
-fn 主干派生单源与零第二份清单() {
-    let source = include_str!("owner.rs");
-    assert_eq!(
-        source.matches("use super::is_source_file;").count(),
+        source.matches("language_of(").count(),
         1,
-        "文件型判据只经 `scan::is_source_file`（零第二份白名单）"
+        "语言判定只经 `api::paths::language_of` 一处"
     );
-    assert_eq!(
-        source.matches("is_source_file(").count(),
-        1,
-        "`is_source_file` 只被 `build` 的 `stem` 派生引用一次（文件型判据单源）"
-    );
-    assert_eq!(
-        source.matches("stem: Option<String>").count(),
-        1,
-        "`OwnerEntry.stem` 恰一处字段声明"
-    );
-    // `rsplit_once('.')` 三个落点：`build` 的去扩展名（主干派生）+ `strip_candidates`
-    // 的「扩展名 → `.i` 标记」两段切分（生成物剥离判据，非主干派生）
-    assert_eq!(
-        source.matches(".rsplit_once('.')").count(),
-        3,
-        "切分点全部在案：主干派生 1 + 生成物剥离 2（零第三类切分）"
-    );
-    let stem_derivations = source
-        .lines()
-        .filter(|line| line.contains("is_source_file(&prefix).then("))
-        .count();
-    assert_eq!(
-        stem_derivations, 1,
-        "`stem` 只在 `build` 的条目构造处派生一次"
-    );
-    for extension in ["rs", "ts", "tsx", "js", "jsx"] {
-        let literal = format!("\"{extension}\"");
-        assert_eq!(
-            source.matches(&literal).count(),
-            1,
-            "扩展名字面 {literal} 只出现在 `GENERATED_EXTENSIONS`（白名单单源）"
-        );
-    }
-    for unchanged in [
+    for helper in [
         "fn normalize",
         "fn prefix_matches",
         "fn module_roots",
         "fn contains_count",
     ] {
         assert_eq!(
-            source.matches(unchanged).count(),
+            source.matches(helper).count(),
             1,
-            "{unchanged} 语义零改动（各恰一处定义）"
+            "{helper} 语义零改动（各恰一处定义）"
         );
     }
+    assert!(
+        source.contains("debug_assert_eq!"),
+        "同长多命中只留 `debug_assert` 守卫（MUST NOT 增设第三态）"
+    );
+    assert!(
+        !source.contains("rsplit_once('.')") && !source.contains("is_source_file("),
+        "主干派生整批退役：本文件零扩展名切分、零源文件白名单引用"
+    );
 }
 
 // ===========================================================================
@@ -898,8 +574,9 @@ fn 模块根表按归一路径归并去重() {
     assert_eq!(roots.get("src/billing").cloned(), Some(vec!["B"]));
 }
 
-/// 异常（AC-5 / spec Scenario 同一归一路径被多元素声明）：表项 ≥ 2 且字典序 ⇒
-/// 树侧据此判 `ambiguous`。
+/// 边界（同根为装载期停摆形态）：本表仍按归一路径归并，`len >= 2` 的表项在装载期
+/// 已被 `duplicatePath` 拦下（`tree::mark_of` 的守卫面据此断言不可达），故这里只钉
+/// 函数自身的归并与字典序事实。
 #[test]
 fn 模块根表同路径多元素声明给出全量候选() {
     let index = OwnerIndex::build(&[
@@ -910,7 +587,7 @@ fn 模块根表同路径多元素声明给出全量候选() {
     assert_eq!(
         roots.get("src/shared").cloned(),
         Some(vec!["App.Alpha", "App.Zeta"]),
-        "同归一路径多元素 ⇒ 表项字典序全量（len >= 2 判 ambiguous）"
+        "同归一路径多元素 ⇒ 表项字典序全量（`len >= 2` 属装载期停摆形态）"
     );
 }
 
@@ -1047,30 +724,29 @@ fn 后代计数上界与空模型() {
 // 判据面单源（AC-6）：源码自证
 // ===========================================================================
 
-/// 异常（AC-6）：`strip_generated` 零残留、`strip_candidates` 恰一处定义 + 一处调用、
-/// 三个新 helper 各恰一处、三处零改动件签名逐字未变。
+/// 异常（判据面单源）：`strip_candidates` / `StrippedCandidate` / `OwnerEntry.stem` /
+/// `GENERATED_MARKER` / `GENERATED_EXTENSIONS` / `Owner::Ambiguous` 六符号零命中；`OwnerEntry`
+/// 字段恰 `fqn` / `prefix`；四条保留原语各恰一处定义。
 #[test]
 fn 判定面单源与零改动件签名() {
     let source = include_str!("owner.rs");
-    assert_eq!(
-        source.matches("strip_generated").count(),
-        0,
-        "旧剥离函数零残留（并集判据已取代）"
-    );
-    assert_eq!(
-        source.matches("fn strip_candidates").count(),
-        1,
-        "候选构造函数恰一处定义"
-    );
-    assert_eq!(
-        source.matches("strip_candidates(").count(),
-        2,
-        "候选构造函数恰一处定义 + 一处调用（owner_of 内）"
-    );
+    for retired in [
+        "fn strip_candidates",
+        "StrippedCandidate",
+        "stem",
+        "GENERATED_MARKER",
+        "GENERATED_EXTENSIONS",
+        "Ambiguous",
+    ] {
+        assert_eq!(
+            source.matches(retired).count(),
+            0,
+            "已退役符号零命中：{retired}"
+        );
+    }
     for helper in [
         "fn module_roots",
         "fn contains_count",
-        "fn longest_prefix_hits",
         "fn normalize",
         "fn prefix_matches",
         "pub fn build",
@@ -1078,10 +754,11 @@ fn 判定面单源与零改动件签名() {
     ] {
         assert_eq!(source.matches(helper).count(), 1, "{helper} 恰一处定义");
     }
-    // 零短路结构：候选循环体内不得出现早退
     assert!(
-        source.contains("for candidate in strip_candidates("),
-        "候选集合并定档的循环在案（MUST NOT 短路）"
+        source.contains("struct OwnerEntry {")
+            && source.contains("fqn: String,")
+            && source.contains("prefix: String,"),
+        "`OwnerEntry` 字段收敛为 `fqn` / `prefix`"
     );
     assert!(
         source.contains("pub(crate) fn module_roots(&self) -> BTreeMap<&str, Vec<&str>>"),
@@ -1090,5 +767,146 @@ fn 判定面单源与零改动件签名() {
     assert!(
         source.contains("pub(crate) fn contains_count(&self, path: &str) -> u32"),
         "后代计数签名"
+    );
+    assert!(
+        source.contains("generated: BTreeMap<String, String>"),
+        "入口索引表在案（`.i` 归属的单点）"
+    );
+}
+
+// ===========================================================================
+// entry-keyed 归属（`.i` 生成物按入口派生路径恒等命中）
+// ===========================================================================
+
+/// 带 `entry` 的元素（`path` 与 `entry` 原文直传）。
+fn with_entry(fqn: &str, paths: &[&str], entry: &str) -> ArchiElement {
+    let mut built = element(fqn, GateTier::Warn, paths);
+    built.entry = Some(entry.to_owned());
+    built
+}
+
+/// 正向：`entry` 声明的元素独占其生成物——`crates/infra/archi/src/lib.i.rs` 归
+/// `Backend.Infra.ArchiRuntime`，**不经** `path` 前缀（`path` 指向完全不相干的目录）。
+#[test]
+fn 生成物按入口恒等命中() {
+    let index = OwnerIndex::build(&[with_entry(
+        "Backend.Infra.ArchiRuntime",
+        &["crates/elsewhere/"],
+        "crates/infra/archi/src/lib.rs",
+    )]);
+    assert_eq!(
+        owned_fqn(&index.owner_of("crates/infra/archi/src/lib.i.rs")),
+        "Backend.Infra.ArchiRuntime",
+        "生成物归属取入口派生路径，与 `path` 无关"
+    );
+    assert!(
+        matches!(
+            index.owner_of("crates/infra/archi/src/other.rs"),
+            Owner::None
+        ),
+        "同目录的普通源文件仍只按 `path` 前缀（本例无覆盖）"
+    );
+}
+
+/// 正向：同一入口的 `.i.ts` 归同一元素（`generated_kind(TypeScript)` 同表命中）。
+#[test]
+fn 生成物两扩展名同归其元素() {
+    let rust = OwnerIndex::build(&[with_entry(
+        "App.Core.Archi",
+        &["crates/core/archi/"],
+        "crates/core/archi/src/lib.rs",
+    )]);
+    assert_eq!(
+        owned_fqn(&rust.owner_of("crates/core/archi/src/lib.i.rs")),
+        "App.Core.Archi"
+    );
+
+    let ts = OwnerIndex::build(&[with_entry(
+        "Desktop.Views.Architecture",
+        &["src/views/architecture/"],
+        "src/views/architecture/index.ts",
+    )]);
+    assert_eq!(
+        owned_fqn(&ts.owner_of("src/views/architecture/index.i.ts")),
+        "Desktop.Views.Architecture",
+        "`.i.ts` 与落点派生同源"
+    );
+}
+
+/// 边界：非 `.i` 路径的归属与改造前逐值相同——目录型前缀三例（根 / 根之下 / 前缀相似
+/// `ab` 不命中）+ 文件型全等一例。
+#[test]
+fn 非生成物归属逐值不变() {
+    let index = OwnerIndex::build(&[
+        element("App", GateTier::Warn, &["src/"]),
+        element("App.Auth", GateTier::Warn, &["src/auth/"]),
+        element("App.File", GateTier::Warn, &["src/auth/token.ts"]),
+    ]);
+    assert_eq!(owned_fqn(&index.owner_of("src/x.ts")), "App", "根覆盖");
+    assert_eq!(
+        owned_fqn(&index.owner_of("src/auth/y.ts")),
+        "App.Auth",
+        "根之下取最长"
+    );
+    assert_eq!(
+        owned_fqn(&index.owner_of("src/auth/token.ts")),
+        "App.File",
+        "文件型根全等命中（比目录型更长）"
+    );
+    assert!(
+        matches!(index.owner_of("src/ab/x.ts"), Owner::Element { .. }),
+        "前缀相似不误判（仍由 `src/` 覆盖）"
+    );
+    let narrow = OwnerIndex::build(&[element("App", GateTier::Warn, &["src/"])]);
+    assert!(
+        matches!(narrow.owner_of("srcx/y.ts"), Owner::None),
+        "`srcx` 不被 `src` 前缀误覆盖"
+    );
+}
+
+/// 边界（静默形态）：`entry = "none"` / `entry` 缺省 / 非法形态 / 无源文件扩展名 ⇒
+/// 入口索引零条目（生成物落点无主）且不 panic；`path` 空但有入口 ⇒ 生成物仍归它。
+#[test]
+fn 入口索引静默形态零条目() {
+    for entry in [Some("none"), None, Some("../x.rs"), Some("src/a/lib.md")] {
+        let mut built = element("App.Probe", GateTier::Warn, &["src/a/"]);
+        built.entry = entry.map(str::to_owned);
+        let index = OwnerIndex::build(&[built]);
+        assert!(
+            matches!(index.owner_of("generated/lib.i.rs"), Owner::None),
+            "静默入口不产入口索引条目（{entry:?}）"
+        );
+        assert!(
+            matches!(index.owner_of("src/a/lib.i.rs"), Owner::Element { .. }),
+            "普通前缀归属不受影响（{entry:?}）"
+        );
+    }
+
+    // `path` 空条目：前缀表零条目，但入口索引照建（落点是入口的单值函数）
+    let index = OwnerIndex::build(&[with_entry("App.Only", &[], "src/only/lib.rs")]);
+    assert_eq!(
+        owned_fqn(&index.owner_of("src/only/lib.i.rs")),
+        "App.Only",
+        "`path` 空但有入口 ⇒ 生成物仍归它"
+    );
+    assert!(
+        matches!(index.owner_of("src/only/x.rs"), Owner::None),
+        "前缀表零条目 ⇒ 普通源文件无主"
+    );
+}
+
+/// 正向（形状）：`Owner` 两变体、词面可辨；`Ambiguous` 在变体 / 匹配臂 / 断言面零命中。
+#[test]
+fn 归属结果两态且多归属已退役() {
+    let index = OwnerIndex::build(&[element("App", GateTier::Warn, &["src/"])]);
+    let hit = index.owner_of("src/x.ts");
+    let miss = index.owner_of("other/x.ts");
+    assert!(matches!(hit, Owner::Element { .. }));
+    assert!(matches!(miss, Owner::None));
+    assert_ne!(hit, miss, "两态可辨");
+    assert_eq!(
+        include_str!("owner.rs").matches("Ambiguous").count(),
+        0,
+        "`Owner::Ambiguous` 三处零命中（同根 / 同入口由装载期停摆拦下）"
     );
 }

@@ -1,7 +1,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vite-plus/test';
+import { beforeEach, describe, expect, expectTypeOf, it, vi } from 'vite-plus/test';
 
-import type { ArchiFileTree } from '../../../types/generated/bindings';
+import type { ArchiFileEntry, ArchiFileTree } from '../../../types/generated/bindings';
 import { useArchiFileTree } from './use-archi-file-tree';
 
 /**
@@ -16,7 +16,7 @@ const { invokeMock } = vi.hoisted(() => ({ invokeMock: vi.fn() }));
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
 
-/** 文件树 fixture（三条含五种标记代表值的扁平条目）。 */
+/** 文件树 fixture（三条扁平条目：两个目录 + 一个文件，归属跨两元素）。 */
 function fileTree(tag: string): ArchiFileTree {
   return {
     entries: [
@@ -42,8 +42,25 @@ function fileTree(tag: string): ArchiFileTree {
         path: `crates/core/${tag}/src/lib.rs`,
         name: 'lib.rs',
         kind: 'file',
-        mark: 'ambiguous',
+        mark: 'member',
         owners: ['App.Core.Archi', 'App.Core.Other'],
+        contains: 0,
+        exists: true,
+      },
+    ],
+  };
+}
+
+/** 单条目 fixture（按 `mark` 覆盖四值词表；hook 只搬运，零改写）。 */
+function treeMarked(mark: ArchiFileEntry['mark']): ArchiFileTree {
+  return {
+    entries: [
+      {
+        path: 'crates/core/alpha',
+        name: 'alpha',
+        kind: 'dir',
+        mark,
+        owners: mark === 'none' ? [] : ['App.Core.Archi'],
         contains: 0,
         exists: true,
       },
@@ -137,6 +154,54 @@ describe('useArchiFileTree 空根与返回面', () => {
     expect(Object.keys(result.current).sort()).toEqual(['error', 'loading', 'tree']);
     expect(result.current).not.toHaveProperty('refresh');
     expect('refresh' in result.current).toBe(false);
+  });
+});
+
+describe('useArchiFileTree 四值 mark 透传', () => {
+  it.each(['elementRoot', 'member', 'containsElements', 'none'] as const)(
+    '应在 mark = %s 的条目上原样透传（hook 零词表判定）',
+    async (mark) => {
+      invokeMock.mockImplementation(() => Promise.resolve(treeMarked(mark)));
+      const { result } = renderHook(() => useArchiFileTree('C:\\demo\\alpha'));
+
+      await waitFor(() => expect(result.current.tree).not.toBeNull());
+      expect(result.current.tree).toEqual(treeMarked(mark));
+      expect(result.current.tree?.entries[0]?.mark).toBe(mark);
+      expect(result.current.error).toBeNull();
+    },
+  );
+
+  it('应把空树与单节点两态逐字透出（空数组是成功态，不是未载入）', async () => {
+    invokeMock.mockImplementation(() => Promise.resolve({ entries: [] }));
+    const empty = renderHook(() => useArchiFileTree('C:\\demo\\alpha'));
+    await waitFor(() => expect(empty.result.current.tree).not.toBeNull());
+    expect(empty.result.current.tree?.entries).toEqual([]);
+    expect(empty.result.current.loading).toBe(false);
+
+    invokeMock.mockImplementation(() => Promise.resolve(treeMarked('elementRoot')));
+    const single = renderHook(() => useArchiFileTree('C:\\demo\\beta'));
+    await waitFor(() => expect(single.result.current.tree?.entries.length).toBe(1));
+    expect(single.result.current.tree?.entries[0]?.path).toBe('crates/core/alpha');
+  });
+
+  it('应只接受四值词表：`ambiguous` 由类型层拒绝（夹具零命中）', () => {
+    // 类型层拒绝：`FileTreeMark` 五→四后 `'ambiguous'` 取出即 `never`（编译期红即证）
+    expectTypeOf<Extract<ArchiFileEntry['mark'], 'ambiguous'>>().toBeNever();
+    const marks: string[] = ['elementRoot', 'member', 'containsElements', 'none'];
+    expect(marks).toHaveLength(4);
+    expect(marks).not.toContain('ambiguous');
+  });
+
+  it('应把结构诊断错误串原样落 error 并清空树（文案单点在后端）', async () => {
+    invokeMock.mockImplementation(() =>
+      Promise.reject(new Error('模型结构错（共 1 条）：\nduplicatePath @ 01-core.toml:4')),
+    );
+    const { result } = renderHook(() => useArchiFileTree('C:\\demo\\alpha'));
+
+    await waitFor(() => expect(result.current.error).not.toBeNull());
+    expect(result.current.error).toContain('duplicatePath');
+    expect(result.current.tree).toBeNull();
+    expect(result.current.loading).toBe(false);
   });
 });
 

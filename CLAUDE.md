@@ -17,7 +17,7 @@ This repository is the **WPS AI desktop application** — a Tauri 2 + React app.
 
 - Backend crates are layered: `src-tauri/crates/core/` holds domain crates, `infra/` holds adapters, `tools/` holds generation tooling. Dependency direction is one-way (infra → core, never core → infra). The crate inventory and per-crate responsibilities are owned by the architecture model and the `desktop-*` specs, not here.
 - `src-tauri/src/` is the Tauri app shell: IPC commands, error mapping, bindings export. It wires core/infra ports and owns no domain rules.
-- Generated artifacts are never hand-edited: architecture `.i.*` / `.schema.json` / `INDEX.toml` and frontend `src/types/generated/` (refresh via `bindings:export`, then review the git diff before commit). Frontend tooling is vite-plus (`vp`) — no bare vite/vitest.
+- Generated artifacts are never hand-edited: architecture `.i.*` / `.schema.json` and frontend `src/types/generated/` (refresh via `bindings:export`, then review the git diff before commit). Frontend tooling is vite-plus (`vp`) — no bare vite/vitest.
 
 ## Coding Guidelines
 

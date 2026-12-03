@@ -352,15 +352,19 @@ describe('ContractPanel：状态矩阵', () => {
     );
   });
 
-  it('应在冷启动态（仅 INDEX 缺失）仍列出 missing 一条（不渲成空面板）', async () => {
-    serve(apiCheck({ missing: ['INDEX.toml'] }));
+  it('应在冷启动态（应生成集为空 ⇒ 三列全空）读成「生成物最新」而非漏报', async () => {
+    // 冷启动：零模型 / 零 schema ⇒ 应生成集为空，三列全空是正确读数（不是漏报）；
+    // 旧索引形态（`INDEX.toml`）已不在应生成集内，故该串在页面上零命中。
+    serve(apiCheck());
     renderPanel();
-    await waitFor(() => expect(itemsIn('artifacts')).toHaveLength(1));
+    await waitFor(() =>
+      expect(screen.getByTestId('archi-contract-status').textContent).toContain('生成物最新'),
+    );
 
-    // 有欠账时状态行不出现（状态词只在「全绿 / 解析中 / 无根」三态给结论）
-    expect(screen.queryByTestId('archi-contract-status')).toBeNull();
-    expect(itemsIn('artifacts')[0]?.getAttribute('data-kind')).toBe('missing');
-    expect(itemsIn('artifacts')[0]?.textContent ?? '').toContain('INDEX.toml');
+    expect(itemsIn('artifacts')).toHaveLength(0);
+    expect(itemsIn('findings')).toHaveLength(0);
+    expect(document.body.textContent ?? '').not.toContain('INDEX.toml');
+    expect(document.body.textContent ?? '').not.toContain('未启用');
   });
 
   it('应在四键 DTO（无 enabled）下照常渲三列且全文零「未启用」旧态', async () => {

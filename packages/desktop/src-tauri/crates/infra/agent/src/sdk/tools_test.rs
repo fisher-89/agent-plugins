@@ -2681,3 +2681,35 @@ fn 生成物写工具再导出名单与doc同源() {
         assert!(block.contains(name), "再导出名单含 `{name}`：{block}");
     }
 }
+
+// ---------------------------------------------------------------------------
+// 射程陈述随动（C13 / AC-7）：`INDEX.toml` 从射程句离场
+// ---------------------------------------------------------------------------
+
+/// 正常（源码锚）：`validate_interface` 的射程说明零 `INDEX.toml` 一词，且五类路径
+/// （源码 / 文档 / 模型 TOML / `.i.rs` / `.i.ts`）逐类在场——索引退役后射程句仍封闭。
+#[test]
+fn 射程说明零索引字面且五类在场() {
+    let source = source_of("src/sdk/tools.rs");
+    assert!(
+        !source.contains("INDEX"),
+        "索引生成物整批退役：`tools.rs` 全文零 `INDEX` 字面"
+    );
+
+    let start = source.find("/// 接口定义写闸").expect("射程说明段在场");
+    let doc = source[start..]
+        .split("\nfn validate_interface(")
+        .next()
+        .expect("射程说明段收口");
+    assert!(doc.contains("射程封闭"), "射程封闭承诺逐字保留：{doc}");
+    for needle in ["源码", "文档", "模型 TOML", "`.i.rs`", "`.i.ts`"] {
+        assert!(
+            doc.contains(needle),
+            "射程句点名五类路径之一 `{needle}`：{doc}"
+        );
+    }
+    assert!(
+        doc.contains("校验单点") && doc.contains("archi::validate_schema"),
+        "校验单点承诺逐字保留：{doc}"
+    );
+}

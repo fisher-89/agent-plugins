@@ -8,5 +8,6 @@ gate = "off"
 
 [element."App.Billing"]
 kind = "module"
+entry = "src/billing/x.ts"
 gate = "strict"
 path = ["./src/billing/"]

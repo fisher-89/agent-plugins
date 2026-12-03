@@ -1,10 +1,12 @@
 # 无变更语料：增量模式 changed = [] → noChanges（MUST NOT 为 clean）。
 [element."App"]
 kind = "package"
+entry = "none"
 gate = "off"
 path = ["./src/"]
 
 [element."App.Billing"]
 kind = "module"
+entry = "src/billing/x.ts"
 gate = "strict"
 path = ["./src/billing/"]

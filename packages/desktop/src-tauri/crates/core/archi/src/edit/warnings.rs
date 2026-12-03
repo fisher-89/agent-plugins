@@ -1,20 +1,23 @@
 //! 写面反馈判据：把既有判据面的六个词在写面重述为「已落盘、未阻断」的事实。
 //!
 //! 这组事实**不引入新判据、新词汇或新档位**：`kind` 取自 [`ArchiDriftKind::as_str`] /
-//! [`ArchiApiFindingKind::as_str`]，`severity` 取自 [`crate::drift::report::severity`]
-//! （契约侧）与本地 [`drift_severity`]（路径类三条恒 `warn`），路径取自
-//! [`crate::api::paths::contract_path`]（文档）与 [`crate::api::paths::schema_path`]
-//! （接口）。
+//! [`ArchiApiFindingKind::as_str`] / [`DiagnosticKind::as_str`]，`severity` 取自
+//! [`crate::drift::report::severity`]（契约侧）与本地 [`drift_severity`]（路径类三条恒
+//! `warn`），路径取自 [`crate::api::paths::contract_path`]（文档）与
+//! [`crate::api::paths::schema_path`]（接口）。
 //!
 //! **零 `drift::check`、零 scan、零第二套模型**：推导只用「写工具已持有的字段值 +
 //! `Path::is_file` / `exists`」两类零成本事实（写是高频动作）；第 6 条另消费调用方**已
 //! 装载**的 `&Model`（跨元素这件事只有模型能回答），零额外读盘。
 //!
 //! **降噪不变式**：`action = upsert` 时 `kind` 集合 ⊆ 由 `changed` 诱发的集合
-//! （`created` 视为全字段）——`noPath` / `pathNotFound` / `ambiguousOwner` 只由 `path`
-//! （或 `kind`）诱发；`apiUnexpected` 只由 `api` 诱发；`docMissing` 只由 `created` 诱发
-//! （派生 md 的存在性与字段值无关）；**只改 `summary` / `gate` / `metadata` / `doc` ⇒ 恒
-//! 空**。删除动作只允许孤儿接口文件一条（由动作本身解释）。
+//! （`created` 视为全字段）——`noPath` / `pathNotFound` / `duplicatePath` 只由 `path`
+//! （或 `kind` / `entry`）诱发；`apiUnexpected` 只由 `api` 诱发；`docMissing` 只由
+//! `created` 诱发（派生 md 的存在性与字段值无关）；**只改 `summary` / `gate` /
+//! `metadata` / `doc` ⇒ 恒空**。删除动作只允许孤儿接口文件一条（由动作本身解释）。
+//!
+//! **第 6 条与装载期共用同一个诊断词**（`duplicatePath`）：写面 `warn` 只提示，下一次
+//! 装载 / 生成 / 门禁会因同一条判据停摆——两侧独立产出、互不引用。
 //!
 //! **`doc` 字段零读者**：它的任何取值都不产 warning（三条建在 `doc` 上的旧事实随
 //! `DocNotFound` 判据值一并删除）。
@@ -23,9 +26,11 @@ use std::path::Path;
 
 use serde::Serialize;
 
-use crate::api::paths::{checked_root, contract_path, duplicate_root, schema_path};
+use crate::api::paths::{
+    checked_root, contract_path, duplicate_entry, duplicate_root, schema_path,
+};
 use crate::drift::report::{ApiFindingSeverity, ArchiApiFindingKind, ArchiDriftKind};
-use crate::dto::{ApiStatus, ElementKind};
+use crate::dto::{ApiStatus, DiagnosticKind, ElementKind};
 use crate::model::{Element, Model};
 
 /// 一条写面 warning：判据词 + 档位词 + 判据句与下一步。
@@ -58,7 +63,7 @@ pub fn upsert_warnings(
     let path_induced = created
         || changed
             .iter()
-            .any(|field| field == "path" || field == "kind");
+            .any(|field| field == "path" || field == "kind" || field == "entry");
     let api_induced = created || changed.iter().any(|field| field == "api");
     let mut warnings: Vec<EditWarning> = Vec::new();
     if path_induced {
@@ -116,48 +121,72 @@ fn path_warnings(root: &Path, element: &Element, warnings: &mut Vec<EditWarning>
     }
 }
 
-/// 第 6 条（本变更新增）：本元素的某条 `path` 与**另一元素**的某条 `path` 归一后同根。
+/// 第 6 条：本元素的某条 `path` 与**另一元素**的某条 `path` 归一后同根，**或**本元素的
+/// `entry` 与另一元素的 `entry` 同值（一次写回既可能制造重复的根，也可能制造重复的入口）。
 ///
 /// **事实源是「写后视图」**，不是任一份单份快照：`recount` 产出的 `element` 是**写后**的
 /// 本元素（跨文件冲突看不见），`model` 是**写前**的全模型（刚写进去的 `path` 看不见）。
 /// 故投影 = 「`model` 里除本元素外的全部元素」∪「`element`」——零额外读盘、零元素表副本。
 ///
-/// 判据与归组全部复用 [`duplicate_root`]（MUST NOT 在写面另写归一或前缀比较）；**每个
-/// 冲突根一条**（不按对端 FQN 展开，否则三方冲突会产三条同义提示）。目录型根与同主干
-/// 文件型根的重合不在此列（那不是模型错误，只由门禁的 `ambiguousOwner` 表达）。
+/// 判据与归组全部复用 [`duplicate_root`] / [`duplicate_entry`]（MUST NOT 在写面另写归一或
+/// 前缀比较）；**每个冲突值一条**（不按对端 FQN 展开，否则三方冲突会产三条同义提示）。
+///
+/// `kind` 取 [`DiagnosticKind::DuplicatePath`]——同一条判据在写面与装载期共用一个诊断词
+/// （装载期那份让模型整体停摆，写面这份只是即时提示；两侧独立产出、互不引用）。
 fn root_warnings(model: &Model, element: &Element, warnings: &mut Vec<EditWarning>) {
-    let projection: Vec<(&str, &[String])> = model
+    let mut candidates: Vec<&Element> = model
         .elements
         .iter()
         .filter(|candidate| candidate.fqn != element.fqn)
-        .map(|candidate| (candidate.fqn.as_str(), candidate.path.as_slice()))
-        .chain(std::iter::once((
-            element.fqn.as_str(),
-            element.path.as_slice(),
-        )))
         .collect();
-    for conflict in duplicate_root(projection) {
+    candidates.push(element);
+    let roots = duplicate_root(
+        candidates
+            .iter()
+            .map(|candidate| (candidate.fqn.as_str(), candidate.path.as_slice())),
+    );
+    for conflict in roots {
         if !conflict.fqns.contains(&element.fqn) {
             continue;
         }
-        let others: Vec<&str> = conflict
-            .fqns
-            .iter()
-            .filter(|fqn| **fqn != element.fqn)
-            .map(String::as_str)
-            .collect();
+        let others = others_of(&conflict.fqns, &element.fqn);
         warnings.push(warning(
-            ArchiDriftKind::AmbiguousOwner.as_str(),
+            DiagnosticKind::DuplicatePath.as_str(),
             drift_severity(),
             format!(
-                "{} 与 {} 的 path 归一后同根：`{}`——两个元素不得声明同一条 path；\
-                 重复的根会让双方都拿不到生成物；改模型，不要改实现",
-                element.fqn,
-                others.join(" / "),
-                conflict.path
+                "{} 与 {} 的 path 归一后同根：`{}`——两个元素不得声明同一条 path；重复的根会让双方都拿不到生成物；改模型，不要改实现",
+                element.fqn, others, conflict.path
             ),
         ));
     }
+    let entries = duplicate_entry(
+        candidates
+            .iter()
+            .map(|candidate| (candidate.fqn.as_str(), candidate.entry.as_deref())),
+    );
+    for conflict in entries {
+        if !conflict.fqns.contains(&element.fqn) {
+            continue;
+        }
+        let others = others_of(&conflict.fqns, &element.fqn);
+        warnings.push(warning(
+            DiagnosticKind::DuplicatePath.as_str(),
+            drift_severity(),
+            format!(
+                "{} 与 {} 的 entry 同值：`{}`——一个入口只能属于一个模块；两方会写同一个 `.i` 生成物；改模型，不要改实现",
+                element.fqn, others, conflict.entry
+            ),
+        ));
+    }
+}
+
+/// 冲突组里除本元素外的 FQN 串（`/` 分隔；三方冲突时点名全部对端）。
+fn others_of(fqns: &[String], mine: &str) -> String {
+    fqns.iter()
+        .filter(|fqn| fqn.as_str() != mine)
+        .map(String::as_str)
+        .collect::<Vec<&str>>()
+        .join(" / ")
 }
 
 /// 第 3 条：`created` 且派生 `<叶段>.md` 不在盘（**只由 `created` 诱发**，与 `api` 无关）。
@@ -204,12 +233,12 @@ fn warning(kind: &'static str, severity: &'static str, message: String) -> EditW
     }
 }
 
-/// 路径类三条（`noPath` / `pathNotFound` / `ambiguousOwner`）在写面恒 `warn`。
+/// 路径类三条（`noPath` / `pathNotFound` / `duplicatePath`）在写面恒 `warn`。
 ///
-/// **这是设计选择，不是报告档位的投影**：同一个 `kind` 在两个面可以不同档——`ambiguousOwner`
-/// 在报告面是 `error`（P1，阻断门禁），在写面是 `warn`（只提示）。理由按「此刻能不能改
-/// 模型」：写面正是能改的那一刻，提示即够；报告面是结论面，告警会让人以为它还能被忽略。
-/// 档位词仍复用 [`ApiFindingSeverity`] 一处，不另立档位表。
+/// **这是设计选择，不是报告档位的投影**：`duplicatePath` 在报告面是模型结构错
+/// （`model.structuralErrors`，整图停摆），在写面是 `warn`（只提示）。理由按「此刻能不能
+/// 改模型」：写面正是能改的那一刻，提示即够；报告面是结论面，它必须停摆。档位词仍复用
+/// [`ApiFindingSeverity`] 一处，不另立档位表。
 fn drift_severity() -> &'static str {
     ApiFindingSeverity::Warn.as_str()
 }

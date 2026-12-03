@@ -1,0 +1,62 @@
+$ pnpm run server:check && pnpm run bindings:export && pnpm run client:check
+$ cargo fmt --all --manifest-path src-tauri/Cargo.toml && cargo clippy --fix --allow-dirty --workspace --all-targets --manifest-path src-tauri/Cargo.toml
+    Checking agent v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-model-path-entry\packages\desktop\src-tauri\crates\core\agent)
+    Checking watch v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-model-path-entry\packages\desktop\src-tauri\crates\infra\watch)
+    Checking specta-zod v0.0.4 (D:\Projects\.worktrees\wps-claude-plugin\archi-model-path-entry\packages\desktop\src-tauri\crates\tools\specta-zod-patched)
+    Checking checks v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-model-path-entry\packages\desktop\src-tauri\crates\core\checks)
+    Checking archi v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-model-path-entry\packages\desktop\src-tauri\crates\core\archi)
+    Checking exec v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-model-path-entry\packages\desktop\src-tauri\crates\infra\exec)
+    Checking config v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-model-path-entry\packages\desktop\src-tauri\crates\core\config)
+    Checking foundation v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-model-path-entry\packages\desktop\src-tauri\crates\core\foundation)
+    Checking notification v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-model-path-entry\packages\desktop\src-tauri\crates\core\notification)
+    Checking workflow v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-model-path-entry\packages\desktop\src-tauri\crates\core\workflow)
+       Fixed crates\core\archi\src\drift\config_test.rs (1 fix)
+    Checking orchestration v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-model-path-entry\packages\desktop\src-tauri\crates\core\orchestration)
+    Checking store v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-model-path-entry\packages\desktop\src-tauri\crates\infra\store)
+    Checking checks-runtime v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-model-path-entry\packages\desktop\src-tauri\crates\infra\checks)
+    Checking archi-runtime v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-model-path-entry\packages\desktop\src-tauri\crates\infra\archi)
+    Checking agent-runtime v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-model-path-entry\packages\desktop\src-tauri\crates\infra\agent)
+    Checking vcs-runtime v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-model-path-entry\packages\desktop\src-tauri\crates\infra\vcs)
+warning: function `末行pathNotFound只出登记段` should have a snake case name
+    --> crates\infra\archi\src\runner_test.rs:2858:4
+     |
+2858 | fn 末行pathNotFound只出登记段() {
+     |    ^^^^^^^^^^^^^^^^^^^^^^^^^^ help: convert the identifier to snake case: `末行path_not_found只出登记段`
+     |
+     = note: `#[warn(non_snake_case)]` (part of `#[warn(nonstandard_style)]`) on by default
+
+warning: function `末行undeclaredDependency只出拓扑段` should have a snake case name
+    --> crates\infra\archi\src\runner_test.rs:2904:4
+     |
+2904 | fn 末行undeclaredDependency只出拓扑段() {
+     |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ help: convert the identifier to snake case: `末行undeclared_dependency只出拓扑段`
+
+warning: function `末行siblingOverlap只出登记段` should have a snake case name
+    --> crates\infra\archi\src\runner_test.rs:2950:4
+     |
+2950 | fn 末行siblingOverlap只出登记段() {
+     |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ help: convert the identifier to snake case: `末行sibling_overlap只出登记段`
+
+warning: function `末行apiNestedCrossCrate只出拓扑段` should have a snake case name
+    --> crates\infra\archi\src\runner_test.rs:3059:4
+     |
+3059 | fn 末行apiNestedCrossCrate只出拓扑段() {
+     |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ help: convert the identifier to snake case: `末行api_nested_cross_crate只出拓扑段`
+
+warning: `archi-runtime` (lib test) generated 4 warnings
+    Checking dev-team v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-model-path-entry\packages\desktop\src-tauri)
+    Checking export-bindings v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-model-path-entry\packages\desktop\src-tauri\crates\tools\export-bindings)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1m 06s
+$ cargo run --quiet -p export-bindings --manifest-path src-tauri/Cargo.toml && pnpm run bindings:zod-check
+[zod-bindings] degraded: agentStart.onEvent — channel: 非 JSON 可表达，跳过值校验
+[zod-bindings] degraded: agentSessionWatch.onEvent — channel: 非 JSON 可表达，跳过值校验
+[zod-bindings] degraded: changeFlowStart.onEvent — channel: 非 JSON 可表达，跳过值校验
+[zod-bindings] degraded: changeFlowWatch.onEvent — channel: 非 JSON 可表达，跳过值校验
+[zod-bindings] degraded: watchSubscribe.onEvent — channel: 非 JSON 可表达，跳过值校验
+[zod-bindings] degraded: notificationSubscribe.onEvent — channel: 非 JSON 可表达，跳过值校验
+$ tsc --noEmit -p tsconfig.zod.json
+$ vp check --fix && knip
+[1m[94mpass:[39m[0m Formatting completed for checked files [2m(4.6s)[0m
+[1m[94mpass:[39m[0m Found no warnings, lint errors, or type errors in 281 files [2m(2.1s, 16 threads)[0m
+Configuration hints (1)
+src/**/*.i.ts    knip.json  Remove from ignore

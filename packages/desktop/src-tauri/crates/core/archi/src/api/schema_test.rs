@@ -1,7 +1,7 @@
 //! `api::schema` 的单元测试：`validate_schema` 的九道闸（identity / 键空间 / 形态 /
 //! 镜像 / `$ref` 前缀 / 顶层键封闭 / 复用三闸 + `$defs` 规则）、`verify_defs` 的五条
-//! 规则 + 透传纯 `$ref` 校验 + `x-class` 字段合法 / `required` 只列字段、`build_index` 的说明段 / 七字段 /
-//! 字典序 / `[entry.categories]` 形状分布与整段省略。
+//! 规则 + 透传纯 `$ref` 校验 + `x-class` 字段合法 / `required` 只列字段，以及降级词表
+//! 四值封闭与 `x-common.degraded` 的 pointer 文案。
 //!
 //! 键集封闭四子闸（同落 ⑨、闸数仍九道）也在此：G1 条目层键集 / E 条目层 `type` 值域 /
 //! G2 值位键集与 `type` 值域 / G3 透传条目谓词与本地 alias 判死（B1）/ G4 两层 `oneOf` 与
@@ -9,35 +9,26 @@
 //! 存量 14 份语料零回归与渲染器零字面量自证。
 //!
 //! 零 mock：接口定义文本手写（`json!` / 原始 `&str`），真实 `serde_json` 解析与真实
-//! `paths::ref_relative`；`toml` 反解析真实执行（INDEX 可解析性即被测语义）；`ApiMeta`
-//! 以字面量构造真实值（零替身类型）。写闸与装载期共用同一入口，故本文件的判据面即
-//! AC-4 / AC-5 的窄面。
+//! `paths::ref_relative`；`ApiMeta` 以字面量构造真实值（零替身类型）。写闸与装载期共用
+//! 同一入口，故本文件的判据面即 AC-4 / AC-5 的窄面。
 
-use std::collections::BTreeMap;
 use std::path::Path;
 
-use serde_json::{json, Map, Value};
-use toml_edit::DocumentMut;
-
 use crate::api::contract::Contract;
+use serde_json::{json, Map, Value};
 
 use super::paths;
 use super::schema::{
-    build_index, degraded_marks, validate_schema, verify_defs, verify_identity, verify_keyspace,
-    verify_mirror, verify_ref_prefix, verify_shape, verify_top_level_keys, DEGRADED_KINDS,
+    validate_schema, verify_defs, verify_identity, verify_keyspace, verify_mirror,
+    verify_ref_prefix, verify_shape, verify_top_level_keys, DEGRADED_KINDS,
 };
-use super::{ApiError, ApiFormStatus, ApiMeta, IndexEntry};
+use super::ApiError;
 
 /// `$id` 的期望值（= `<FQN>.schema.json`；文件名只取叶段，`$id` 仍写全 FQN）。
 const FILE: &str = "App.Backend.Infra.ArchiRuntime.schema.json";
 
 /// 元素 FQN（= `title`；落点由分层目录 + 叶段文件名反查）。
 const FQN: &str = "App.Backend.Infra.ArchiRuntime";
-
-/// 装配用载元（`tool_version` 取编译期常量、摘要取真实值）。
-fn meta() -> ApiMeta {
-    super::meta()
-}
 
 /// 断言 `Err(ApiError::Contract(..))` 并返回文案。
 fn contract_error(result: Result<(), ApiError>) -> String {
@@ -67,34 +58,6 @@ fn schema_text(defs: &str, properties: &str) -> String {
          \"{FQN}.schema.json\",\n  \"title\": \"{FQN}\",\n  \"$comment\": \"手写接口真相\",\n  \
          \"$defs\": {{{defs}}},\n  \"properties\": {{{properties}}}\n}}\n"
     )
-}
-
-/// 单条 INDEX 条目（`Declared` 形态的缺省值）。
-fn entry(fqn: &str) -> IndexEntry {
-    IndexEntry {
-        fqn: fqn.to_owned(),
-        status: ApiFormStatus::Declared,
-        types: 0,
-        ops: 0,
-        degraded: 0,
-        categories: BTreeMap::new(),
-        schema_rel: String::new(),
-        generated_rel: None,
-    }
-}
-
-/// INDEX 文本 → TOML 文档（解析失败即断言失败：可解析性是被测语义）。
-fn index_document(text: &str) -> DocumentMut {
-    text.parse::<DocumentMut>()
-        .unwrap_or_else(|error| panic!("INDEX.toml 应可解析：{error}\n{text}"))
-}
-
-/// 说明段行数（以 `#` 开头的行）。
-fn comment_lines(text: &str) -> Vec<String> {
-    text.lines()
-        .take_while(|line| line.starts_with('#'))
-        .map(str::to_owned)
-        .collect()
 }
 
 // ---------------------------------------------------------------------------
@@ -953,494 +916,6 @@ fn verify_defs判错只出contract变体() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// build_index：说明段 / 七字段 / 字典序
-// ---------------------------------------------------------------------------
-
-/// 正向（AC-17 / D13）：说明段首三行——生成警示 / review 口径 / 生成器标识；语言词
-/// 禁令（文本零 `crate` / `Cargo.toml` / `Rust` / `TypeScript`）。
-#[test]
-fn build_index说明段三行与语言词禁令() {
-    let text = build_index(&[entry("App.Backend.Infra.ArchiRuntime")], &meta());
-    let lines = comment_lines(&text);
-    assert_eq!(lines.len(), 3, "说明段恰三行：{lines:?}");
-
-    assert!(lines[0].contains("勿手改"), "首行生成警示：{}", lines[0]);
-    assert!(
-        lines[0].contains("由 archi-api 生成"),
-        "首行生成器为产品名（不是 CLI 裸名）：{}",
-        lines[0]
-    );
-    for command in ["archi-api-gen", "api:check", "api:export", "pnpm"] {
-        assert!(
-            !lines[0].contains(command),
-            "首行零本仓入口名 `{command}`：{}",
-            lines[0]
-        );
-    }
-    assert!(
-        lines[1].contains("review") && lines[1].contains("<叶段>.md"),
-        "次行 review 口径（只读同目录的叶段 md）：{}",
-        lines[1]
-    );
-    assert!(
-        lines[1].contains("<叶段>.schema.json"),
-        "次行把接口定义文件（手写真相）与文档并列：{}",
-        lines[1]
-    );
-    assert!(
-        lines[1].contains("手写真相"),
-        "次行点明 schema 是手写真相、生成物才是机械噪声：{}",
-        lines[1]
-    );
-    assert!(
-        lines[1].contains("declared") && lines[1].contains("接口文件在案"),
-        "次行说明 status 的 declared = 接口文件在案（值域命名债的注解）：{}",
-        lines[1]
-    );
-    assert!(
-        lines[1].contains("机械噪声"),
-        "次行点明 diff 是机械噪声：{}",
-        lines[1]
-    );
-
-    let generator_line = &lines[2];
-    assert!(
-        generator_line.contains(&format!("archi-api {}", env!("CARGO_PKG_VERSION"))),
-        "生成器标识含工具版本：{generator_line}"
-    );
-    let digest = &meta().common_digest;
-    let short = digest
-        .split_once(':')
-        .map(|(algorithm, hex)| format!("{algorithm}:{}", &hex[..12]))
-        .expect("摘要含算法前缀");
-    assert!(
-        generator_line.contains(&short),
-        "生成器标识含 common.json 摘要前 12 位（{short}）：{generator_line}"
-    );
-    assert!(
-        generator_line.contains("映射规则"),
-        "点名映射规则资产：{generator_line}"
-    );
-
-    for forbidden in ["crate", "Cargo.toml", "Rust", "TypeScript"] {
-        assert!(
-            !text.contains(forbidden),
-            "INDEX.toml MUST NOT 含语言词 `{forbidden}`"
-        );
-    }
-}
-
-/// 正向：七字段可被 `toml` 解析回等价结构；`status = Absent` → 线词 `absent` 且
-/// `schema` / `generated` 为空串。
-#[test]
-fn build_index条目七字段() {
-    let declared = IndexEntry {
-        fqn: FQN.to_owned(),
-        status: ApiFormStatus::Declared,
-        types: 1,
-        ops: 1,
-        degraded: 0,
-        categories: BTreeMap::new(),
-        schema_rel: "Infra/ArchiRuntime.schema.json".to_owned(),
-        generated_rel: Some("packages/desktop/src-tauri/crates/infra/archi.i.rs".to_owned()),
-    };
-    let absent = IndexEntry {
-        fqn: "App.Backend.Core.Agent".to_owned(),
-        status: ApiFormStatus::Absent,
-        ..entry("App.Backend.Core.Agent")
-    };
-
-    let text = build_index(&[declared.clone(), absent], &meta());
-    let document = index_document(&text);
-    let entries = document["entry"]
-        .as_array_of_tables()
-        .expect("[[entry]] 是表数组");
-    assert_eq!(entries.len(), 2, "两条 entry");
-
-    // 表数组按 FQN 字典序（`App.Backend.Core.Agent` < `App.Backend.Infra.ArchiRuntime`）
-    let declared_table = entries
-        .iter()
-        .find(|table| table["fqn"].as_str() == Some(declared.fqn.as_str()))
-        .expect("declared 条目在案");
-    let first = declared_table;
-    assert_eq!(first["status"].as_str(), Some("declared"));
-    assert_eq!(first["types"].as_integer(), Some(1));
-    assert_eq!(first["ops"].as_integer(), Some(1));
-    assert_eq!(first["degraded"].as_integer(), Some(0));
-    assert_eq!(first["schema"].as_str(), Some(declared.schema_rel.as_str()));
-    assert_eq!(
-        first["generated"].as_str(),
-        declared.generated_rel.as_deref()
-    );
-
-    assert_eq!(entries.len(), 2, "两条 entry（按 FQN 字典序）");
-    let absent_table = entries
-        .iter()
-        .find(|table| table["fqn"].as_str() == Some("App.Backend.Core.Agent"))
-        .expect("absent 条目在案");
-    let second = absent_table;
-    assert_eq!(second["status"].as_str(), Some("absent"), "线词 absent");
-    assert_eq!(second["schema"].as_str(), Some(""), "absent 时 schema 空串");
-    assert_eq!(
-        second["generated"].as_str(),
-        Some(""),
-        "absent 时 generated 空串"
-    );
-}
-
-/// 正向（AC-2 / D26）：`categories` 非空 → 文本含 `[entry.categories]` 子表且可反解析；
-/// `sum(categories) == types` 对每个 `Declared` 条目成立。
-#[test]
-fn build_index的categories子表() {
-    let single = IndexEntry {
-        fqn: FQN.to_owned(),
-        types: 1,
-        ops: 1,
-        categories: BTreeMap::from([("object".to_owned(), 1)]),
-        ..entry(FQN)
-    };
-    let multi = IndexEntry {
-        fqn: "App.Frontend.Views.AgentDebug".to_owned(),
-        types: 3,
-        categories: BTreeMap::from([("object".to_owned(), 2), ("reexport".to_owned(), 1)]),
-        ..entry("App.Frontend.Views.AgentDebug")
-    };
-
-    let text = build_index(&[single.clone(), multi.clone()], &meta());
-    assert!(
-        text.contains("[entry.categories]"),
-        "非空 categories 输出子表：\n{text}"
-    );
-
-    let document = index_document(&text);
-    let entries = document["entry"]
-        .as_array_of_tables()
-        .expect("[[entry]] 是表数组");
-    for (index, expected) in [single, multi].iter().enumerate() {
-        let table = entries.get(index).expect("逐条 entry");
-        let categories = table["categories"].as_table().expect("categories 是子表");
-        assert_eq!(
-            categories.len(),
-            expected.categories.len(),
-            "子表键数逐项相等"
-        );
-        let mut total = 0;
-        for (key, value) in &expected.categories {
-            assert_eq!(
-                table["categories"][key.as_str()]
-                    .as_integer()
-                    .map(|n| n as usize),
-                Some(*value),
-                "categories.{key} 逐项相等"
-            );
-            total += value;
-        }
-        assert_eq!(
-            total,
-            table["types"].as_integer().map(|n| n as usize).unwrap_or(0),
-            "sum(categories) == types"
-        );
-    }
-}
-
-/// 边界（D26）：`categories` 为空表 → 文本零 `categories` 段（MUST NOT 输出空表）；
-/// `entries = []` → 全文零 `categories`。
-#[test]
-fn build_index的categories空表整段省略() {
-    let absent = entry("App.Backend.Core.Agent");
-    let empty_contract = IndexEntry {
-        fqn: "App.Backend.Core.Archi".to_owned(),
-        types: 0,
-        ..entry("App.Backend.Core.Archi")
-    };
-
-    for entries in [
-        vec![absent.clone()],
-        vec![empty_contract.clone()],
-        Vec::new(),
-    ] {
-        let text = build_index(&entries, &meta());
-        assert!(
-            !text.contains("categories"),
-            "空 categories MUST NOT 输出段：\n{text}"
-        );
-    }
-}
-
-/// 边界（D26）：六形状各一条 → `types = 6`、六键各 1、键序为 `BTreeMap` 字典序；
-/// 全部同形状（5 条 `object`）→ `types = 5`。
-#[test]
-fn build_index的categories与types同源() {
-    let six = IndexEntry {
-        fqn: FQN.to_owned(),
-        types: 6,
-        categories: BTreeMap::from([
-            ("object".to_owned(), 1),
-            ("enum".to_owned(), 1),
-            ("variant".to_owned(), 1),
-            ("class".to_owned(), 1),
-            ("scalar".to_owned(), 1),
-            ("reexport".to_owned(), 1),
-        ]),
-        ..entry(FQN)
-    };
-    let text = build_index(&[six], &meta());
-    let document = index_document(&text);
-    let categories = document["entry"]
-        .as_array_of_tables()
-        .expect("表数组")
-        .get(0)
-        .expect("首条")["categories"]
-        .as_table()
-        .expect("子表")
-        .clone();
-    let keys: Vec<String> = categories.iter().map(|(key, _)| key.to_owned()).collect();
-    assert_eq!(
-        keys,
-        vec![
-            "class".to_owned(),
-            "enum".to_owned(),
-            "object".to_owned(),
-            "reexport".to_owned(),
-            "scalar".to_owned(),
-            "variant".to_owned(),
-        ],
-        "键序 = BTreeMap 字典序"
-    );
-
-    let same_shape = IndexEntry {
-        fqn: FQN.to_owned(),
-        types: 5,
-        categories: BTreeMap::from([("object".to_owned(), 5)]),
-        ..entry(FQN)
-    };
-    let document = index_document(&build_index(&[same_shape], &meta()));
-    let first = document["entry"]
-        .as_array_of_tables()
-        .expect("表数组")
-        .get(0)
-        .expect("首条")
-        .clone();
-    assert_eq!(first["types"].as_integer(), Some(5));
-    assert_eq!(first["categories"]["object"].as_integer(), Some(5));
-}
-
-/// 边界（D26）：`categories` 键空间开放——六值外的字符串、含 `-` 与 emoji 的键名
-/// 经 TOML 转义后仍可反解析回原键。
-#[test]
-fn build_index的categories键空间开放() {
-    let open = IndexEntry {
-        fqn: FQN.to_owned(),
-        types: 3,
-        categories: BTreeMap::from([
-            ("未来新形状".to_owned(), 1),
-            ("kebab-case".to_owned(), 1),
-            ("🎯".to_owned(), 1),
-        ]),
-        ..entry(FQN)
-    };
-    let text = build_index(std::slice::from_ref(&open), &meta());
-    let document = index_document(&text);
-    let categories = document["entry"]
-        .as_array_of_tables()
-        .expect("表数组")
-        .get(0)
-        .expect("首条")["categories"]
-        .as_table()
-        .expect("子表")
-        .clone();
-    for (key, value) in &open.categories {
-        assert_eq!(
-            categories.get(key).and_then(|item| item.as_integer()),
-            Some(*value as i64),
-            "开放的键名往返：{key}"
-        );
-    }
-}
-
-/// 异常（D26 反例）：形状键集与判据分类六值**无交集**（`reexport` 是同名者，但是纯
-/// `$ref` alias 计数而非判据条数）；`build_index` 入参无 finding，故文本不随债数变化。
-#[test]
-fn build_index的categories不取判据分类() {
-    let shape_keys = ["object", "enum", "variant", "class", "scalar", "reexport"];
-    let judge_categories = [
-        "entry",
-        "contract",
-        "signature",
-        "reexport",
-        "nesting",
-        "constructor",
-    ];
-    let shared: Vec<&&str> = shape_keys
-        .iter()
-        .filter(|key| judge_categories.contains(key))
-        .collect();
-    assert_eq!(shared.len(), 1, "唯一同名键是 reexport");
-    assert_eq!(*shared[0], "reexport", "同名者是纯 $ref alias 计数");
-
-    // 结构保证：同 entries 输入两次输出逐字相等（finding 不参与入参）
-    let entry = IndexEntry {
-        fqn: FQN.to_owned(),
-        types: 2,
-        categories: BTreeMap::from([("object".to_owned(), 1), ("reexport".to_owned(), 1)]),
-        ..entry(FQN)
-    };
-    let first = build_index(std::slice::from_ref(&entry), &meta());
-    let second = build_index(&[entry], &meta());
-    assert_eq!(first, second, "INDEX 文本不随外部状态变化");
-}
-
-/// 边界：入参乱序 → 输出按 FQN 字典序；同输入两次逐字相等。
-#[test]
-fn build_index字典序与幂等() {
-    let entries = vec![entry("C"), entry("A"), entry("B")];
-    let text = build_index(&entries, &meta());
-    let document = index_document(&text);
-    let order: Vec<String> = document["entry"]
-        .as_array_of_tables()
-        .expect("表数组")
-        .iter()
-        .map(|table| table["fqn"].as_str().expect("fqn 是字符串").to_owned())
-        .collect();
-    assert_eq!(order, vec!["A".to_owned(), "B".to_owned(), "C".to_owned()]);
-
-    let again = build_index(&entries, &meta());
-    assert_eq!(text, again, "同输入两次逐字相等");
-}
-
-/// 边界：`entries = []` → 说明段三行在场、零 `[[entry]]`、`toml` 解析为空表；
-/// 1000 条 → 全部在场、序稳定。
-#[test]
-fn build_index空条目与规模() {
-    let empty = build_index(&[], &meta());
-    assert_eq!(comment_lines(&empty).len(), 3, "说明段仍在场");
-    assert!(!empty.contains("[[entry]]"), "零条目时无表数组段");
-    let document = index_document(&empty);
-    assert!(document.get("entry").is_none(), "空条目不产出 entry 键");
-
-    let many: Vec<IndexEntry> = (0..1000)
-        .map(|index| entry(&format!("App.E{index:04}")))
-        .collect();
-    let text = build_index(&many, &meta());
-    let document = index_document(&text);
-    assert_eq!(
-        document["entry"]
-            .as_array_of_tables()
-            .expect("表数组")
-            .len(),
-        1000,
-        "1000 条全部在场"
-    );
-}
-
-/// 边界：`types = 0` / `ops = 0` / `degraded = 0` 输出 `0` 而非省略；极大计数不饱和。
-#[test]
-fn build_index计数边界() {
-    let zero = IndexEntry {
-        fqn: "App.Backend.Core.Agent".to_owned(),
-        types: 0,
-        ops: 0,
-        degraded: 0,
-        ..entry("App.Backend.Core.Agent")
-    };
-    let document = index_document(&build_index(&[zero], &meta()));
-    let table = document["entry"]
-        .as_array_of_tables()
-        .expect("表数组")
-        .get(0)
-        .expect("首条")
-        .clone();
-    for key in ["types", "ops", "degraded"] {
-        assert_eq!(
-            table[key].as_integer(),
-            Some(0),
-            "计数为 0 时仍输出键 `{key}`"
-        );
-    }
-
-    // usize::MAX 经 as i64 转换后无饱和（本仓 64 位平台下 i64 可容纳 usize 上界以下的计数）
-    let large = IndexEntry {
-        fqn: FQN.to_owned(),
-        types: u32::MAX as usize,
-        ops: u32::MAX as usize,
-        degraded: 2,
-        ..entry(FQN)
-    };
-    let text = build_index(&[large], &meta());
-    assert!(
-        text.contains(&u32::MAX.to_string()),
-        "大计数原样输出（无饱和）：\n{text}"
-    );
-    let document = index_document(&text);
-    assert_eq!(
-        document["entry"]
-            .as_array_of_tables()
-            .expect("表数组")
-            .get(0)
-            .expect("首条")["degraded"]
-            .as_integer(),
-        Some(2),
-        "degraded 计数原样"
-    );
-}
-
-/// 边界：FQN 含 emoji / 值含 `\n` 与 `"` → TOML 转义后可反解析回原值；超长 FQN 不
-/// panic。
-#[test]
-fn build_index特殊字符转义() {
-    let emoji = IndexEntry {
-        fqn: "App.🎯.Target".to_owned(),
-        schema_rel: "Infra/含 \"引号\" 与\n换行.json".to_owned(),
-        ..entry("App.🎯.Target")
-    };
-    let document = index_document(&build_index(std::slice::from_ref(&emoji), &meta()));
-    let table = document["entry"]
-        .as_array_of_tables()
-        .expect("表数组")
-        .get(0)
-        .expect("首条")
-        .clone();
-    assert_eq!(table["fqn"].as_str(), Some(emoji.fqn.as_str()));
-    assert_eq!(table["schema"].as_str(), Some(emoji.schema_rel.as_str()));
-
-    let long = format!("App.{}", "x".repeat(1200));
-    let text = build_index(&[entry(&long)], &meta());
-    assert!(
-        text.contains(&long),
-        "超长 FQN 原样落盘（不 panic、不截断）"
-    );
-}
-
-/// 边界：`degraded` 计数只反映入参（`x-common.degraded` 条目的派生物由 `render_all`
-/// 侧给出——本函数不重算）。
-#[test]
-fn build_index的degraded取入参() {
-    let degraded = IndexEntry {
-        fqn: FQN.to_owned(),
-        degraded: 2,
-        ..entry(FQN)
-    };
-    let document = index_document(&build_index(&[degraded], &meta()));
-    assert_eq!(
-        document["entry"]
-            .as_array_of_tables()
-            .expect("表数组")
-            .get(0)
-            .expect("首条")["degraded"]
-            .as_integer(),
-        Some(2),
-        "2 条降级留痕原样输出"
-    );
-}
-
-/// 边界：`ApiFormStatus::as_str` 两值线词（索引的唯一写出面）。
-#[test]
-fn api_form_status线词二值() {
-    assert_eq!(ApiFormStatus::Declared.as_str(), "declared");
-    assert_eq!(ApiFormStatus::Absent.as_str(), "absent");
-}
-
 /// 边界：`paths::schema_path` 与 INDEX 的 `schema_rel` 同源（目录单点）。
 #[test]
 fn index_schema_rel与paths同源() {
@@ -1494,185 +969,6 @@ fn degraded_kinds形态与长度() {
             "`{kind}` 首字母小写（驼峰词形态）"
         );
     }
-}
-
-/// 正向（AC-5）：`$defs` 条目自身标记 → pointer 指到标记本身、值取原文 `&Value`；
-/// 属性位标记 → pointer 到属性值（旧口径看不见的落点）。
-#[test]
-fn degraded_marks条目自身与属性位pointer() {
-    let own = json!({"$defs": {"Widget": {"x-common": {"degraded": "noElement"}}}});
-    let marks = degraded_marks(&own);
-    assert_eq!(marks.len(), 1, "条目自身一处标记：{marks:?}");
-    assert_eq!(
-        marks[0].0, "$.$defs.Widget.x-common.degraded",
-        "pointer 指到标记本身"
-    );
-    assert_eq!(
-        marks[0].1,
-        &json!("noElement"),
-        "值取原文 `&Value`（不转写、不猜语义）"
-    );
-
-    let property = json!({"$defs": {"Widget": {
-        "type": "object",
-        "properties": {"session": {"x-common": {"degraded": "foreignElement"}}}
-    }}});
-    let marks = degraded_marks(&property);
-    assert_eq!(marks.len(), 1, "属性位一处标记：{marks:?}");
-    assert_eq!(
-        marks[0].0, "$.$defs.Widget.properties.session.x-common.degraded",
-        "pointer 到属性值（旧条目级口径看不见的落点）"
-    );
-}
-
-/// 正向（表驱动）：深层标记——`properties.x.items`、`x-function.params[0].schema`、
-/// `additionalProperties` 三处各扫出，pointer 含 `.items` 段与数组段 `[0]`。
-#[test]
-fn degraded_marks深层标记() {
-    let cases = [
-        (
-            "items",
-            json!({"$defs": {"W": {"type": "array", "items": {"x-common": {"degraded": "noElement"}}}}}),
-            "$.$defs.W.items.x-common.degraded",
-        ),
-        (
-            "params[0].schema",
-            json!({"$defs": {"W": {"type": "object", "properties": {"send": {"x-function": {
-                "params": [{"name": "input", "schema": {"x-common": {"degraded": "crossLanguage"}}}],
-                "returns": {"type": "boolean"}
-            }}}}}}),
-            "$.$defs.W.properties.send.x-function.params[0].schema.x-common.degraded",
-        ),
-        (
-            "additionalProperties",
-            json!({"$defs": {"W": {"type": "object", "additionalProperties": {"x-common": {"degraded": "unrepresentable"}}}}}),
-            "$.$defs.W.additionalProperties.x-common.degraded",
-        ),
-    ];
-    for (label, schema, expected) in cases {
-        let marks = degraded_marks(&schema);
-        assert_eq!(marks.len(), 1, "{label}：一处标记：{marks:?}");
-        assert_eq!(marks[0].0, expected, "{label}：pointer 逐段可读");
-    }
-}
-
-/// 异常（表驱动）：根节点自身标记 → pointer `$.x-common.degraded`；标量 / 数组根 →
-/// 空 `Vec`（零 panic）。
-#[test]
-fn degraded_marks根节点与标量根() {
-    let root = json!({"x-common": {"degraded": "noElement"}, "$defs": {}});
-    let marks = degraded_marks(&root);
-    assert_eq!(marks.len(), 1, "根节点自身一处标记：{marks:?}");
-    assert_eq!(marks[0].0, "$.x-common.degraded", "根节点段的 pointer");
-
-    for schema in [json!(null), json!(42), json!("text"), json!([1, 2])] {
-        assert!(
-            degraded_marks(&schema).is_empty(),
-            "标量 / 标量数组根 → 空 `Vec`（零 panic）：{schema}"
-        );
-    }
-}
-
-/// 异常（表驱动）：`x-common` 非对象（字符串 / 数组 / null）或对象但无 `degraded` 键
-/// → 不计入（锚点是对象自身的 `x-common.degraded`）。
-#[test]
-fn degraded_marks的x_common非对象() {
-    for schema in [
-        json!({"$defs": {"W": {"x-common": "noElement"}}}),
-        json!({"$defs": {"W": {"x-common": ["degraded"]}}}),
-        json!({"$defs": {"W": {"x-common": null}}}),
-        json!({"$defs": {"W": {"x-common": {"note": "待剪枝：自由注记"}}}}),
-        json!({"$defs": {"W": {"x-common": {}}}}),
-    ] {
-        assert!(
-            degraded_marks(&schema).is_empty(),
-            "非 `x-common.degraded` 形态不计入：{schema}"
-        );
-    }
-}
-
-/// 边界（AC-5 关键反例）：数据字段名恰为 `degraded`（`properties.degraded`）→ 不计入
-/// （锚点判据；松锚点会把数据字段计成债）。
-#[test]
-fn degraded_marks数据字段名degraded不计入() {
-    let schema = json!({"$defs": {"W": {
-        "type": "object",
-        "properties": {"degraded": {"type": "string"}}
-    }}});
-    assert!(
-        degraded_marks(&schema).is_empty(),
-        "数据字段名 `degraded` 不是标记（锚点是 `x-common.degraded`）：{schema}"
-    );
-}
-
-/// 边界（表驱动）：标记值为 `true` / 数字 / `null` → 仍被扫出（扫描不看取值类型；
-/// 合法性归 `verify_defs`）；`x-common.note` 永不计入。
-#[test]
-fn degraded_marks非字符串取值仍扫出() {
-    for value in [json!(true), json!(42), json!(null)] {
-        let schema = json!({"$defs": {"W": {"x-common": {"degraded": value}}}});
-        let marks = degraded_marks(&schema);
-        assert_eq!(marks.len(), 1, "取值 {value} 仍被扫出：{marks:?}");
-        assert_eq!(marks[0].1, &value, "值原样带出");
-    }
-
-    let note_only =
-        json!({"$defs": {"W": {"x-common": {"note": "待剪枝：AgentSessionSendInput"}}}});
-    assert!(
-        degraded_marks(&note_only).is_empty(),
-        "`x-common.note` 永不计入：{note_only}"
-    );
-}
-
-/// 边界（表驱动）：同一 schema 多处标记 → 逐处各一条，pointer 集合与出现点逐一对应；
-/// 同一数组内按索引序（`[0]` 先于 `[1]`）；零标记 → 空 `Vec`。
-#[test]
-fn degraded_marks多处标记与索引序() {
-    let schema = json!({"$defs": {"W": {
-        "x-common": {"degraded": "noElement"},
-        "type": "object",
-        "properties": {
-            "a": {"x-common": {"degraded": "foreignElement"}},
-            "b": {"type": "array", "items": {"x-common": {"degraded": "unrepresentable"}}}
-        }
-    }}});
-    let mut pointers: Vec<String> = degraded_marks(&schema)
-        .into_iter()
-        .map(|(pointer, _)| pointer)
-        .collect();
-    assert_eq!(pointers.len(), 3, "三处标记逐处各一条：{pointers:?}");
-    pointers.sort();
-    assert_eq!(
-        pointers,
-        vec![
-            "$.$defs.W.properties.a.x-common.degraded".to_owned(),
-            "$.$defs.W.properties.b.items.x-common.degraded".to_owned(),
-            "$.$defs.W.x-common.degraded".to_owned(),
-        ],
-        "pointer 集合与出现点逐一对应"
-    );
-
-    let array = json!({"$defs": {"W": {"oneOf": [
-        {"x-common": {"degraded": "noElement"}},
-        {"x-common": {"degraded": "crossLanguage"}}
-    ]}}});
-    let ordered: Vec<String> = degraded_marks(&array)
-        .into_iter()
-        .map(|(pointer, _)| pointer)
-        .collect();
-    assert_eq!(
-        ordered,
-        vec![
-            "$.$defs.W.oneOf[0].x-common.degraded".to_owned(),
-            "$.$defs.W.oneOf[1].x-common.degraded".to_owned(),
-        ],
-        "同一数组内按索引序"
-    );
-
-    assert!(
-        degraded_marks(&json!({"$defs": {"W": {"type": "object"}}})).is_empty(),
-        "零标记 → 空 `Vec`"
-    );
 }
 
 // ---------------------------------------------------------------------------
@@ -1865,51 +1161,6 @@ fn verify_defs取值校验排在既有规则之后() {
         Ok(()),
         "空 `$defs` 仍合法（零标记可校验）"
     );
-}
-
-/// 正向（AC-2）：说明段第三行以「契约面：目录」起句并含
-/// `foundation::layout::archi_models_rel_dir()` 的逐字结果；索引目录（`graph`）与旧方位
-/// 串（`architecture/api`）零命中——索引与契约分家后的方向判据。
-#[test]
-fn build_index说明段取契约资产目录() {
-    let text = build_index(&[entry(FQN)], &meta());
-    let lines = comment_lines(&text);
-    assert_eq!(lines.len(), 3, "说明段恰三行：{lines:?}");
-
-    let contracts = foundation::layout::archi_models_rel_dir();
-    let index_dir = foundation::layout::archi_graph_rel_dir();
-    let generator_line = &lines[2];
-    assert!(
-        generator_line.contains("契约面：目录"),
-        "第三行以「契约面：目录」起句：{generator_line}"
-    );
-    assert!(
-        generator_line.contains(&contracts),
-        "含 `archi_models_rel_dir()` 逐字结果（{contracts}）：{generator_line}"
-    );
-    assert!(
-        !generator_line.contains(&index_dir),
-        "说明段 MUST NOT 取索引自身目录（{index_dir}）：{generator_line}"
-    );
-    assert!(
-        !text.contains("architecture/api"),
-        "旧方位串 `architecture/api` 零残留"
-    );
-}
-
-/// 边界（AC-2）：说明段与条目规模无关——单条目与 41 条两规模下说明段逐字相同（确定性 /
-/// 零状态依赖）。
-#[test]
-fn build_index说明段与条目规模无关() {
-    let single = comment_lines(&build_index(&[entry("App.Core.Alpha")], &meta()));
-    let many: Vec<IndexEntry> = (0..41)
-        .map(|index| entry(&format!("App.E{index:02}")))
-        .collect();
-    let wide = comment_lines(&build_index(&many, &meta()));
-
-    assert_eq!(single.len(), 3, "单条目说明段三行：{single:?}");
-    assert_eq!(wide.len(), 3, "41 条说明段三行：{wide:?}");
-    assert_eq!(single, wide, "说明段不随条目数变化（同输入同输出）");
 }
 
 // ---------------------------------------------------------------------------
@@ -3875,4 +3126,71 @@ fn validate_schema存量语料零回归() {
     let text = std::fs::read_to_string(&corpus).expect("读 corpus 语料");
     validate_schema(&fqn, &text).expect("corpus 语料 MUST 过九闸");
     assert_eq!(fqn, "App.Mod", "corpus 的 FQN 由路径反查（零手抄）");
+}
+
+// ---------------------------------------------------------------------------
+// 索引面退役（AC-7 / D-9）：六符号零命中 + `toml_edit` 零 use
+// ---------------------------------------------------------------------------
+
+/// 词形出现次数（前后不接标识符字符）：`verify_degraded_marks` 不算 `degraded_marks` 的
+/// 命中——退役符号与在役项共享后缀时，裸 `matches` 会把在役项误判成残留。
+fn count_symbol(source: &str, symbol: &str) -> usize {
+    source
+        .match_indices(symbol)
+        .filter(|(index, _)| {
+            let index = *index;
+            let before = source[..index].chars().next_back();
+            let after = source[index + symbol.len()..].chars().next();
+            !before.is_some_and(|character| character.is_alphanumeric() || character == '_')
+                && !after.is_some_and(|character| character.is_alphanumeric() || character == '_')
+        })
+        .count()
+}
+
+/// 异常（AC-7 / D-9）：索引面整段删除——`build_index` / `IndexEntry` / `ApiFormStatus` /
+/// `comment_block` / `degraded_marks` / `collect_degraded` 六符号在 `api/schema.rs` 零命中
+/// （定义 / 调用 / 注释三处），本文件的导入条款亦不引名；`toml_edit` 的 `use` 随索引删除，
+/// 但 crate 依赖零改动（`edit/**` 的渲染器仍在用）。
+#[test]
+fn 索引面六符号零命中且toml_edit零use() {
+    let retired = [
+        "build_index",
+        "IndexEntry",
+        "ApiFormStatus",
+        "comment_block",
+        "degraded_marks",
+        "collect_degraded",
+    ];
+    let source = include_str!("schema.rs");
+    for symbol in retired {
+        assert_eq!(
+            count_symbol(source, symbol),
+            0,
+            "索引面符号 `{symbol}` 在 `api/schema.rs` 零命中（定义 / 调用 / 注释三处）"
+        );
+    }
+    assert!(
+        !source.contains("toml_edit"),
+        "`toml_edit` 在 `api/schema.rs` 零 use（索引删除后无消费者）"
+    );
+
+    // 依赖面零改动：`toml_edit` 仍是 crate 依赖（`edit/mod.rs` / `edit/layout.rs` 消费），
+    // 故「零 use」是文件面事实、不是依赖删除
+    let manifest = include_str!("../../Cargo.toml");
+    assert!(
+        manifest.contains("toml_edit = { workspace = true }"),
+        "`toml_edit` 依赖逐字保留（crate 依赖零改动）：{manifest}"
+    );
+
+    // 测试面：本文件的导入条款不引退役名（本函数里的锚清单字面量不算调用）
+    let own = include_str!("schema_test.rs");
+    let start = own.find("use super::schema::{").expect("导入条款在案");
+    let end = own[start..].find("};").expect("导入条款闭合");
+    let imports = &own[start..start + end];
+    for symbol in retired {
+        assert!(
+            !imports.contains(symbol),
+            "本文件零导入退役名 `{symbol}`：{imports}"
+        );
+    }
 }

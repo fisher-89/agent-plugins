@@ -21,7 +21,7 @@ function detailOf(fqn: string): ArchiModuleDetail {
   return {
     element: {
       fqn,
-      kind: 'domain',
+      kind: 'composite',
       gate: 'strict',
       api: 'declared',
       path: ['./src/auth/'],
@@ -38,7 +38,7 @@ function detailOf(fqn: string): ArchiModuleDetail {
     children: [`${fqn}.Token`],
     doc: null,
     api: { status: 'declared', contractPath: null, schemaPath: null, generatedPath: null },
-    resolvedEntry: { path: null, via: null, problem: null },
+    resolvedEntry: { path: null, absence: 'undeclared', problem: '未声明 `entry`' },
     fileHash: 'sha256:0f'.padEnd(71, '0'),
     assets: {
       topology: {
@@ -54,6 +54,7 @@ function detailOf(fqn: string): ArchiModuleDetail {
         ops: [],
         types: [],
         reexports: [],
+        categories: {},
         abstract: '',
       },
       doc: {
@@ -82,6 +83,88 @@ beforeEach(() => {
       return Promise.resolve(detailOf(element));
     }
     return Promise.reject(new Error(`未预期命令: ${command}`));
+  });
+});
+
+/** 按命令名分发 `archi_module`，响应体在 `detailOf` 基础上打补丁（其余命令一律拒绝）。 */
+function serveDetail(patch: Partial<ArchiModuleDetail>): void {
+  invokeMock.mockImplementation((command: string, params?: Record<string, unknown>) => {
+    if (command !== 'archi_module') return Promise.reject(new Error(`未预期命令: ${command}`));
+    const element = typeof params?.element === 'string' ? params.element : '';
+    return Promise.resolve({ ...detailOf(element), ...patch });
+  });
+}
+
+/** `resolvedEntry` 三态投影（`absence` 两值 + `null`）：hook 只搬运，零词表判定。 */
+const RESOLVED_ENTRY_STATES: [string, ArchiModuleDetail['resolvedEntry']][] = [
+  [
+    '未声明 ⇒ undeclared + problem 非空',
+    {
+      path: null,
+      absence: 'undeclared',
+      problem: '未声明 `entry`（设计阶段；写 `entry = "none"` 可明说无入口）',
+    },
+  ],
+  [
+    'entry = "none" ⇒ disabled 且 problem 为 null',
+    { path: null, absence: 'disabled', problem: null },
+  ],
+  [
+    '有值 ⇒ path 非空且 absence 为 null',
+    { path: 'crates/x/src/lib.rs', absence: null, problem: null },
+  ],
+];
+
+describe('useArchiModule 入口投影透传', () => {
+  it.each(RESOLVED_ENTRY_STATES)('应原样透传（%s）', async (_label, resolvedEntry) => {
+    serveDetail({ resolvedEntry });
+    const { result } = renderHook(() => useArchiModule('C:\\demo\\alpha', 'App.Auth'));
+
+    await waitFor(() => expect(result.current.detail).not.toBeNull());
+    expect(result.current.detail?.resolvedEntry).toEqual(resolvedEntry);
+    // 三字段恒在场（`null` 不省键）；`via` 已退役，键面零残留
+    expect(Object.keys(result.current.detail!.resolvedEntry)).toEqual([
+      'path',
+      'absence',
+      'problem',
+    ]);
+    expect(JSON.stringify(result.current.detail)).not.toContain('"via"');
+  });
+
+  it('边界：interface.categories 六键随响应透传（hook 不裁剪字段）', async () => {
+    const categories: Record<string, number> = {
+      class: 2,
+      enum: 1,
+      object: 3,
+      reexport: 4,
+      scalar: 1,
+      variant: 2,
+    };
+    const base = detailOf('App.Auth');
+    serveDetail({
+      assets: {
+        ...base.assets,
+        interface: {
+          ...base.assets.interface,
+          path: '.dev-team/architecture/models/App.Auth.schema.json',
+          present: true,
+          bytes: 1819,
+          ops: ['is_fqn'],
+          types: ['App.Auth.Token'],
+          reexports: ['archi::ElementKind'],
+          categories,
+          abstract: '认证域契约',
+        },
+      },
+    });
+
+    const { result } = renderHook(() => useArchiModule('C:\\demo\\alpha', 'App.Auth'));
+    await waitFor(() => expect(result.current.detail).not.toBeNull());
+    expect(result.current.detail?.assets.interface.categories).toEqual(categories);
+    expect(Object.keys(result.current.detail!.assets.interface.categories)).toHaveLength(6);
+    // 同趟遍历的三列互不吞并（`types` / `reexports` / `categories` 各自在场）
+    expect(result.current.detail?.assets.interface.types).toEqual(['App.Auth.Token']);
+    expect(result.current.detail?.assets.interface.reexports).toEqual(['archi::ElementKind']);
   });
 });
 

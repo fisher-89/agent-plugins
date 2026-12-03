@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use petgraph::algo::tarjan_scc;
 use petgraph::graph::{DiGraph, NodeIndex};
 
+use crate::api::paths;
 use crate::dto::DiagnosticKind;
 use crate::model::{Diagnostic, Model, Relation};
 
@@ -132,14 +133,20 @@ impl ModelGraph {
         }
     }
 
-    /// 四类自实现结构诊断（一次列全、顺序固定：孤儿层级 → 成环 → 依赖祖先 →
-    /// 未定义引用；各带 `file` + `line`）。
+    /// 六类自实现结构诊断（一次列全、顺序固定：孤儿层级 → 成环 → 依赖祖先 →
+    /// 未定义引用 → 入口越界 → 重复的根 / 入口；各带 `file` + `line`）。
+    ///
+    /// 末两组是本图唯一的**归属无定义**判据（I4 / I7 / I8）：归属函数在那里没有唯一答案，
+    /// 故模型整体停摆（`graph_view` 清空 `elements` / `relations`），检查期再也见不到那样
+    /// 的图。归一与前缀比较一律经 [`paths`] 的单点原语，MUST NOT 在此自写 trim。
     pub fn diagnostics(&self) -> Vec<Diagnostic> {
         let mut diagnostics: Vec<Diagnostic> = Vec::new();
         diagnostics.extend(self.orphan_hierarchy());
         diagnostics.extend(self.cycles());
         diagnostics.extend(self.depends_on_ancestor());
         diagnostics.extend(self.unknown_reference());
+        diagnostics.extend(self.entry_outside_path());
+        diagnostics.extend(self.duplicate_path());
         diagnostics
     }
 
@@ -219,6 +226,108 @@ impl ModelGraph {
             }
         }
         diagnostics
+    }
+    /// 入口越界（I4）：`entry` 有值且未落在该元素 `path` 的覆盖范围内。
+    ///
+    /// 三态各一条跳过口径：未声明（`None`）与原文 `"none"` 都不是「有入口」；形态非法
+    /// （[`paths::checked_root`] 为 `None`）归检查期的 `apiEntryMissing`——装载期只为
+    /// 「落位无定义」停摆，不为「值写错了」停摆（两者的处置出口不同）。
+    fn entry_outside_path(&self) -> Vec<Diagnostic> {
+        let mut diagnostics: Vec<Diagnostic> = Vec::new();
+        for element in &self.model.elements {
+            let Some(declared) = element.entry.as_deref() else {
+                continue;
+            };
+            if declared == paths::ENTRY_NONE {
+                continue;
+            }
+            let Some(entry) = paths::checked_root(declared) else {
+                continue;
+            };
+            if paths::within_path(&element.path, &entry) {
+                continue;
+            }
+            let ranges = if element.path.is_empty() {
+                "`path` 为空".to_owned()
+            } else {
+                element
+                    .path
+                    .iter()
+                    .map(|path| format!("`{path}`"))
+                    .collect::<Vec<String>>()
+                    .join(" / ")
+            };
+            diagnostics.push(Diagnostic {
+                kind: DiagnosticKind::EntryOutsidePath,
+                message: format!(
+                    "入口越界：{} 的 entry `{entry}` 不在其 path 覆盖范围内（{ranges}）——入口 MUST 等于某条文件型 path，或落在某条目录型 path 之内",
+                    element.fqn
+                ),
+                file: element.file.clone(),
+                line: element.line,
+                column: None,
+            });
+        }
+        diagnostics
+    }
+
+    /// 重复的根与重复的入口（I7 + I8，同一个 `duplicatePath` 词、message 分指对象）。
+    ///
+    /// `file` / `line` 取冲突组内**字典序首个** FQN 的声明位置（组内已字典序去重，故确定
+    /// 序）；出线序按归一值字典序（[`paths::duplicate_root`] / [`paths::duplicate_entry`]
+    /// 的 `BTreeMap` 键序）。
+    fn duplicate_path(&self) -> Vec<Diagnostic> {
+        let mut diagnostics: Vec<Diagnostic> = Vec::new();
+        let roots = paths::duplicate_root(
+            self.model
+                .elements
+                .iter()
+                .map(|element| (element.fqn.as_str(), element.path.as_slice())),
+        );
+        for conflict in roots {
+            let Some(element) = self.first_declared(&conflict.fqns) else {
+                continue;
+            };
+            diagnostics.push(Diagnostic {
+                kind: DiagnosticKind::DuplicatePath,
+                message: format!(
+                    "重复的根：`{}` 由 {} 同时声明——两个元素不得声明同一条 path；重复的根会让双方都拿不到生成物",
+                    conflict.path,
+                    conflict.fqns.join(" / ")
+                ),
+                file: element.file.clone(),
+                line: element.line,
+                column: None,
+            });
+        }
+        let entries = paths::duplicate_entry(
+            self.model
+                .elements
+                .iter()
+                .map(|element| (element.fqn.as_str(), element.entry.as_deref())),
+        );
+        for conflict in entries {
+            let Some(element) = self.first_declared(&conflict.fqns) else {
+                continue;
+            };
+            diagnostics.push(Diagnostic {
+                kind: DiagnosticKind::DuplicatePath,
+                message: format!(
+                    "重复的入口：`{}` 由 {} 同时声明——一个入口只能属于一个模块；两方会写同一个 `.i` 生成物",
+                    conflict.entry,
+                    conflict.fqns.join(" / ")
+                ),
+                file: element.file.clone(),
+                line: element.line,
+                column: None,
+            });
+        }
+        diagnostics
+    }
+
+    /// 冲突组内字典序首个 FQN 的声明位置来源（组内 FQN 已字典序去重）。
+    fn first_declared<'a>(&'a self, fqns: &'a [String]) -> Option<&'a crate::model::Element> {
+        self.model.element(fqns.first()?)
     }
 
     /// 关系引用不存在的元素（指明引用方与缺失 FQN）。

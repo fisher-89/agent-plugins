@@ -1,0 +1,3390 @@
+$ pnpm run server:check && pnpm run bindings:export && pnpm run client:check
+$ cargo fmt --all --manifest-path src-tauri/Cargo.toml && cargo clippy --fix --allow-dirty --workspace --all-targets --manifest-path src-tauri/Cargo.toml
+    Checking foundation v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-model-path-entry\packages\desktop\src-tauri\crates\core\foundation)
+    Checking agent v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-model-path-entry\packages\desktop\src-tauri\crates\core\agent)
+    Checking watch v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-model-path-entry\packages\desktop\src-tauri\crates\infra\watch)
+    Checking specta-zod v0.0.4 (D:\Projects\.worktrees\wps-claude-plugin\archi-model-path-entry\packages\desktop\src-tauri\crates\tools\specta-zod-patched)
+    Checking notification v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-model-path-entry\packages\desktop\src-tauri\crates\core\notification)
+    Checking config v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-model-path-entry\packages\desktop\src-tauri\crates\core\config)
+    Checking archi v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-model-path-entry\packages\desktop\src-tauri\crates\core\archi)
+    Checking exec v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-model-path-entry\packages\desktop\src-tauri\crates\infra\exec)
+    Checking workflow v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-model-path-entry\packages\desktop\src-tauri\crates\core\workflow)
+    Checking checks v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-model-path-entry\packages\desktop\src-tauri\crates\core\checks)
+error[E0432]: unresolved imports `super::schema::build_index`, `super::schema::degraded_marks`
+  --> crates\core\archi\src\api\schema_test.rs:26:5
+   |
+26 |     build_index, degraded_marks, validate_schema, verify_defs, verify_identity, verify_keyspace,
+   |     ^^^^^^^^^^^  ^^^^^^^^^^^^^^ no `degraded_marks` in `api::schema`
+   |     |
+   |     no `build_index` in `api::schema`
+
+error[E0432]: unresolved imports `super::paths::entry_candidates`, `super::paths::index_path`
+  --> crates\core\archi\src\api\paths_test.rs:24:75
+   |
+24 |     checked_root, contract_path, dir_segments, directory, duplicate_root, entry_candidates,
+   |                                                                           ^^^^^^^^^^^^^^^^ no `entry_candidates` in `api::paths`
+25 |     entry_state, generated_kind, generated_path, generation_entry, index_path, is_fqn,
+   |                                                                    ^^^^^^^^^^ no `index_path` in `api::paths`
+
+error[E0432]: unresolved imports `super::ApiFormStatus`, `super::IndexEntry`
+  --> crates\core\archi\src\api\schema_test.rs:29:23
+   |
+29 | use super::{ApiError, ApiFormStatus, ApiMeta, IndexEntry};
+   |                       ^^^^^^^^^^^^^           ^^^^^^^^^^ no `IndexEntry` in `api`
+   |                       |
+   |                       no `ApiFormStatus` in `api`
+   |
+help: a similar name exists in the module
+   |
+29 - use super::{ApiError, ApiFormStatus, ApiMeta, IndexEntry};
+29 + use super::{ApiError, ApiStatus, ApiMeta, IndexEntry};
+   |
+
+error[E0433]: cannot find `EntryVia` in `dto`
+    --> crates\core\archi\src\dto_test.rs:3241:26
+     |
+3241 |         Some(crate::dto::EntryVia::Explicit),
+     |                          ^^^^^^^^ could not find `EntryVia` in `dto`
+
+error[E0433]: cannot find `EntryVia` in `dto`
+    --> crates\core\archi\src\dto_test.rs:3291:30
+     |
+3291 |             Some(crate::dto::EntryVia::Convention),
+     |                              ^^^^^^^^ could not find `EntryVia` in `dto`
+
+error[E0433]: cannot find `EntryVia` in `dto`
+    --> crates\core\archi\src\dto_test.rs:3467:22
+     |
+3467 |         (crate::dto::EntryVia::Explicit, "explicit"),
+     |                      ^^^^^^^^ could not find `EntryVia` in `dto`
+
+error[E0433]: cannot find `EntryVia` in `dto`
+    --> crates\core\archi\src\dto_test.rs:3468:22
+     |
+3468 |         (crate::dto::EntryVia::Convention, "convention"),
+     |                      ^^^^^^^^ could not find `EntryVia` in `dto`
+
+error[E0425]: cannot find function `index_path` in module `paths`
+   --> crates\core\archi\src\api\diff_test.rs:259:28
+    |
+259 |     fs::remove_file(paths::index_path(temp.root())).expect("索引缺失侧");
+    |                            ^^^^^^^^^^ not found in `paths`
+
+error[E0425]: cannot find function `index_path` in module `paths`
+   --> crates\core\archi\src\api\diff_test.rs:277:33
+    |
+277 |         vec![rel(&temp, &paths::index_path(temp.root()))],
+    |                                 ^^^^^^^^^^ not found in `paths`
+
+error[E0425]: cannot find function `index_path` in module `paths`
+   --> crates\core\archi\src\api\diff_test.rs:439:24
+    |
+439 |     let index = paths::index_path(temp.root());
+    |                        ^^^^^^^^^^ not found in `paths`
+
+error[E0425]: cannot find value `INDEX_FILE_NAME` in module `paths`
+   --> crates\core\archi\src\api\diff_test.rs:467:41
+    |
+467 |     let shallow = graph_dir.join(paths::INDEX_FILE_NAME);
+    |                                         ^^^^^^^^^^^^^^^ not found in `paths`
+
+error[E0425]: cannot find value `MAX_API_WALK_DEPTH` in module `super`
+   --> crates\core\archi\src\api\diff_test.rs:468:46
+    |
+468 |     let at_limit = nested(&graph_dir, super::MAX_API_WALK_DEPTH).join(paths::INDEX_FILE_NAME);
+    |                                              ^^^^^^^^^^^^^^^^^^ not found in `super`
+
+error[E0425]: cannot find value `INDEX_FILE_NAME` in module `paths`
+   --> crates\core\archi\src\api\diff_test.rs:468:78
+    |
+468 |     let at_limit = nested(&graph_dir, super::MAX_API_WALK_DEPTH).join(paths::INDEX_FILE_NAME);
+    |                                                                              ^^^^^^^^^^^^^^^ not found in `paths`
+
+error[E0425]: cannot find value `MAX_API_WALK_DEPTH` in module `super`
+   --> crates\core\archi\src\api\diff_test.rs:469:44
+    |
+469 |     let beyond = nested(&graph_dir, super::MAX_API_WALK_DEPTH + 2).join(paths::INDEX_FILE_NAME);
+    |                                            ^^^^^^^^^^^^^^^^^^ not found in `super`
+
+error[E0425]: cannot find value `INDEX_FILE_NAME` in module `paths`
+   --> crates\core\archi\src\api\diff_test.rs:469:80
+    |
+469 |     let beyond = nested(&graph_dir, super::MAX_API_WALK_DEPTH + 2).join(paths::INDEX_FILE_NAME);
+    |                                                                                ^^^^^^^^^^^^^^^ not found in `paths`
+
+error[E0425]: cannot find value `MAX_API_WALK_DEPTH` in module `super`
+   --> crates\core\archi\src\api\diff_test.rs:479:16
+    |
+479 |         super::MAX_API_WALK_DEPTH
+    |                ^^^^^^^^^^^^^^^^^^ not found in `super`
+
+error[E0425]: cannot find value `MAX_API_WALK_DEPTH` in module `super`
+   --> crates\core\archi\src\api\diff_test.rs:484:16
+    |
+484 |         super::MAX_API_WALK_DEPTH + 2
+    |                ^^^^^^^^^^^^^^^^^^ not found in `super`
+
+error[E0425]: cannot find function `index_path` in module `paths`
+   --> crates\core\archi\src\api\diff_test.rs:594:28
+    |
+594 |     fs::remove_file(paths::index_path(temp.root())).expect("删索引制造缺口");
+    |                            ^^^^^^^^^^ not found in `paths`
+
+error[E0425]: cannot find value `MAX_API_WALK_DEPTH` in module `super`
+   --> crates\core\archi\src\api\diff_test.rs:809:46
+    |
+809 |     let at_limit = nested(&graph_dir, super::MAX_API_WALK_DEPTH).join("INDEX.toml");
+    |                                              ^^^^^^^^^^^^^^^^^^ not found in `super`
+
+error[E0425]: cannot find value `MAX_API_WALK_DEPTH` in module `super`
+   --> crates\core\archi\src\api\diff_test.rs:810:44
+    |
+810 |     let beyond = nested(&graph_dir, super::MAX_API_WALK_DEPTH + 2).join("INDEX.toml");
+    |                                            ^^^^^^^^^^^^^^^^^^ not found in `super`
+
+error[E0425]: cannot find value `MAX_API_WALK_DEPTH` in module `super`
+   --> crates\core\archi\src\api\diff_test.rs:820:16
+    |
+820 |         super::MAX_API_WALK_DEPTH,
+    |                ^^^^^^^^^^^^^^^^^^ not found in `super`
+
+error[E0425]: cannot find value `MAX_API_WALK_DEPTH` in module `super`
+   --> crates\core\archi\src\api\diff_test.rs:826:16
+    |
+826 |         super::MAX_API_WALK_DEPTH + 2,
+    |                ^^^^^^^^^^^^^^^^^^ not found in `super`
+
+error[E0425]: cannot find function `index_path` in module `paths`
+   --> crates\core\archi\src\api\mod_test.rs:928:36
+    |
+928 |         paths_set.contains(&paths::index_path(temp.root()).as_path()),
+    |                                    ^^^^^^^^^^ not found in `paths`
+
+error[E0425]: cannot find function `index_path` in module `paths`
+    --> crates\core\archi\src\api\mod_test.rs:1167:42
+     |
+1167 |         .find(|file| file.path == paths::index_path(temp.root()))
+     |                                          ^^^^^^^^^^ not found in `paths`
+
+error[E0425]: cannot find function `index_path` in module `paths`
+    --> crates\core\archi\src\api\mod_test.rs:1210:42
+     |
+1210 |         .find(|file| file.path == paths::index_path(temp.root()))
+     |                                          ^^^^^^^^^^ not found in `paths`
+
+error[E0425]: cannot find function `index_path` in module `paths`
+    --> crates\core\archi\src\api\mod_test.rs:1271:42
+     |
+1271 |         .find(|file| file.path == paths::index_path(temp.root()))
+     |                                          ^^^^^^^^^^ not found in `paths`
+
+error[E0425]: cannot find function `index_path` in module `paths`
+    --> crates\core\archi\src\api\mod_test.rs:1433:42
+     |
+1433 |         .find(|file| file.path == paths::index_path(temp.root()))
+     |                                          ^^^^^^^^^^ not found in `paths`
+
+error[E0425]: cannot find function `index_path` in module `paths`
+    --> crates\core\archi\src\api\mod_test.rs:1547:42
+     |
+1547 |         .find(|file| file.path == paths::index_path(temp.root()))
+     |                                          ^^^^^^^^^^ not found in `paths`
+
+error[E0425]: cannot find function `index_path` in module `paths`
+    --> crates\core\archi\src\api\mod_test.rs:1618:42
+     |
+1618 |         .find(|file| file.path == paths::index_path(temp.root()))
+     |                                          ^^^^^^^^^^ not found in `paths`
+
+error[E0425]: cannot find function `index_path` in module `paths`
+    --> crates\core\archi\src\api\mod_test.rs:1656:42
+     |
+1656 |         .find(|file| file.path == paths::index_path(temp.root()))
+     |                                          ^^^^^^^^^^ not found in `paths`
+
+error[E0425]: cannot find function `index_path` in module `paths`
+    --> crates\core\archi\src\api\mod_test.rs:1751:42
+     |
+1751 |         .find(|file| file.path == paths::index_path(temp.root()))
+     |                                          ^^^^^^^^^^ not found in `paths`
+
+error[E0425]: cannot find function `index_path` in module `paths`
+    --> crates\core\archi\src\api\mod_test.rs:1807:42
+     |
+1807 |         .find(|file| file.path == paths::index_path(temp.root()))
+     |                                          ^^^^^^^^^^ not found in `paths`
+
+error[E0425]: cannot find function `index_path` in module `paths`
+    --> crates\core\archi\src\api\mod_test.rs:1829:42
+     |
+1829 |         .find(|file| file.path == paths::index_path(temp.root()))
+     |                                          ^^^^^^^^^^ not found in `paths`
+
+error[E0425]: cannot find function `index_path` in module `paths`
+    --> crates\core\archi\src\api\mod_test.rs:1861:42
+     |
+1861 |         .find(|file| file.path == paths::index_path(temp.root()))
+     |                                          ^^^^^^^^^^ not found in `paths`
+
+error[E0425]: cannot find function `index_path` in module `paths`
+    --> crates\core\archi\src\api\mod_test.rs:1882:42
+     |
+1882 |         .find(|file| file.path == paths::index_path(temp.root()))
+     |                                          ^^^^^^^^^^ not found in `paths`
+
+error[E0425]: cannot find function `index_path` in module `paths`
+    --> crates\core\archi\src\api\mod_test.rs:1905:38
+     |
+1905 |     assert_eq!(files[0].path, paths::index_path(temp.root()));
+     |                                      ^^^^^^^^^^ not found in `paths`
+
+error[E0425]: cannot find function `index_path` in module `paths`
+    --> crates\core\archi\src\api\mod_test.rs:2992:42
+     |
+2992 |         .find(|file| file.path == paths::index_path(temp.root()))
+     |                                          ^^^^^^^^^^ not found in `paths`
+
+error[E0425]: cannot find function `index_path` in module `paths`
+    --> crates\core\archi\src\api\mod_test.rs:3925:24
+     |
+3925 |     let index = paths::index_path(temp.root());
+     |                        ^^^^^^^^^^ not found in `paths`
+
+error[E0425]: cannot find function `index_path` in module `paths`
+    --> crates\core\archi\src\api\mod_test.rs:4315:42
+     |
+4315 |         .find(|file| file.path == paths::index_path(root))
+     |                                          ^^^^^^^^^^ not found in `paths`
+
+error[E0425]: cannot find function `index_path` in module `paths`
+    --> crates\core\archi\src\api\mod_test.rs:4378:21
+     |
+4378 |             !paths::index_path(temp.root()).exists(),
+     |                     ^^^^^^^^^^ not found in `paths`
+
+error[E0425]: cannot find function `index_path` in module `paths`
+    --> crates\core\archi\src\api\mod_test.rs:4488:42
+     |
+4488 |         .find(|file| file.path == paths::index_path(temp.root()))
+     |                                          ^^^^^^^^^^ not found in `paths`
+
+error[E0425]: cannot find function `index_path` in module `paths`
+    --> crates\core\archi\src\api\mod_test.rs:5843:42
+     |
+5843 |         .find(|file| file.path == paths::index_path(temp.root()))
+     |                                          ^^^^^^^^^^ not found in `paths`
+
+error[E0425]: cannot find function `index_path` in module `paths`
+    --> crates\core\archi\src\api\mod_test.rs:5889:42
+     |
+5889 |         .find(|file| file.path == paths::index_path(blank.root()))
+     |                                          ^^^^^^^^^^ not found in `paths`
+
+error[E0425]: cannot find function `index_path` in module `paths`
+    --> crates\core\archi\src\api\mod_test.rs:6015:42
+     |
+6015 |         .find(|file| file.path == paths::index_path(temp.root()))
+     |                                          ^^^^^^^^^^ not found in `paths`
+
+error[E0425]: cannot find function `index_path` in module `paths`
+    --> crates\core\archi\src\api\mod_test.rs:6176:45
+     |
+6176 |             .any(|file| file.path == paths::index_path(temp.root()) && file.content.contains(fqn)),
+     |                                             ^^^^^^^^^^ not found in `paths`
+
+error[E0425]: cannot find function `index_path` in module `paths`
+   --> crates\core\archi\src\api\render_test.rs:175:24
+    |
+175 |     let index = paths::index_path(temp.root());
+    |                        ^^^^^^^^^^ not found in `paths`
+
+error[E0425]: cannot find function `index_path` in module `paths`
+   --> crates\core\archi\src\api\render_test.rs:230:20
+    |
+230 |             paths::index_path(temp.root()),
+    |                    ^^^^^^^^^^ not found in `paths`
+
+error[E0425]: cannot find function `index_path` in module `paths`
+   --> crates\core\archi\src\api\render_test.rs:341:20
+    |
+341 |             paths::index_path(temp.root()),
+    |                    ^^^^^^^^^^ not found in `paths`
+
+error[E0425]: cannot find function `index_path` in module `paths`
+   --> crates\core\archi\src\api\render_test.rs:439:21
+    |
+439 |         Some(paths::index_path(temp.root())),
+    |                     ^^^^^^^^^^ not found in `paths`
+
+error[E0425]: cannot find function `index_path` in module `paths`
+   --> crates\core\archi\src\api\render_test.rs:793:20
+    |
+793 |             paths::index_path(temp.root()),
+    |                    ^^^^^^^^^^ not found in `paths`
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+    --> crates\core\archi\src\api\mod_test.rs:1050:15
+     |
+1050 |         match paths::entry_state(temp.root(), &elements, &elements[0]) {
+     |               ^^^^^^^^^^^^^^^^^^              --------- unexpected argument #2 of type `&[dto::ArchiElement; 3]`
+     |
+note: function defined here
+    --> crates\core\archi\src\api\paths.rs:416:8
+     |
+ 416 | pub fn entry_state(root: &Path, element: &ArchiElement) -> EntryState {
+     |        ^^^^^^^^^^^
+help: remove the extra argument
+     |
+1050 -         match paths::entry_state(temp.root(), &elements, &elements[0]) {
+1050 +         match paths::entry_state(temp.root(), &elements[0]) {
+     |
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+    --> crates\core\archi\src\api\mod_test.rs:1295:11
+     |
+1295 |     match paths::entry_state(temp.root(), &elements, &declared) {
+     |           ^^^^^^^^^^^^^^^^^^              --------- unexpected argument #2 of type `&[dto::ArchiElement; 2]`
+     |
+note: function defined here
+    --> crates\core\archi\src\api\paths.rs:416:8
+     |
+ 416 | pub fn entry_state(root: &Path, element: &ArchiElement) -> EntryState {
+     |        ^^^^^^^^^^^
+help: remove the extra argument
+     |
+1295 -     match paths::entry_state(temp.root(), &elements, &declared) {
+1295 +     match paths::entry_state(temp.root(), &declared) {
+     |
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+    --> crates\core\archi\src\api\mod_test.rs:1359:9
+     |
+1359 |         paths::entry_state(temp.root(), &elements, &elements[0]),
+     |         ^^^^^^^^^^^^^^^^^^              --------- unexpected argument #2 of type `&[dto::ArchiElement; 1]`
+     |
+note: function defined here
+    --> crates\core\archi\src\api\paths.rs:416:8
+     |
+ 416 | pub fn entry_state(root: &Path, element: &ArchiElement) -> EntryState {
+     |        ^^^^^^^^^^^
+help: remove the extra argument
+     |
+1359 -         paths::entry_state(temp.root(), &elements, &elements[0]),
+1359 +         paths::entry_state(temp.root(), &elements[0]),
+     |
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+    --> crates\core\archi\src\api\mod_test.rs:1404:9
+     |
+1404 |         paths::entry_state(temp.root(), &elements, &elements[0]),
+     |         ^^^^^^^^^^^^^^^^^^              --------- unexpected argument #2 of type `&[dto::ArchiElement; 1]`
+     |
+note: function defined here
+    --> crates\core\archi\src\api\paths.rs:416:8
+     |
+ 416 | pub fn entry_state(root: &Path, element: &ArchiElement) -> EntryState {
+     |        ^^^^^^^^^^^
+help: remove the extra argument
+     |
+1404 -         paths::entry_state(temp.root(), &elements, &elements[0]),
+1404 +         paths::entry_state(temp.root(), &elements[0]),
+     |
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+    --> crates\core\archi\src\api\mod_test.rs:2544:18
+     |
+2544 |     let direct = super::api_ref_of(temp.root(), std::slice::from_ref(&caller), &caller);
+     |                  ^^^^^^^^^^^^^^^^^              ----------------------------- unexpected argument #2 of type `&[dto::ArchiElement]`
+     |
+note: function defined here
+    --> crates\core\archi\src\api\mod.rs:726:8
+     |
+ 726 | pub fn api_ref_of(root: &Path, element: &ArchiElement) -> ArchiApiRef {
+     |        ^^^^^^^^^^
+help: remove the extra argument
+     |
+2544 -     let direct = super::api_ref_of(temp.root(), std::slice::from_ref(&caller), &caller);
+2544 +     let direct = super::api_ref_of(temp.root(), &caller);
+     |
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+    --> crates\core\archi\src\api\mod_test.rs:2551:21
+     |
+2551 |     let container = super::api_ref_of(
+     |                     ^^^^^^^^^^^^^^^^^
+2552 |         temp.root(),
+2553 |         std::slice::from_ref(&container_element),
+     |         ---------------------------------------- unexpected argument #2 of type `&[dto::ArchiElement]`
+     |
+note: function defined here
+    --> crates\core\archi\src\api\mod.rs:726:8
+     |
+ 726 | pub fn api_ref_of(root: &Path, element: &ArchiElement) -> ArchiApiRef {
+     |        ^^^^^^^^^^
+help: remove the extra argument
+     |
+2552 -         temp.root(),
+2553 -         std::slice::from_ref(&container_element),
+2552 +         temp.root(),
+     |
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+    --> crates\core\archi\src\api\mod_test.rs:2654:21
+     |
+2654 |     let reference = super::api_ref_of(temp.root(), std::slice::from_ref(&app), &app);
+     |                     ^^^^^^^^^^^^^^^^^              -------------------------- unexpected argument #2 of type `&[dto::ArchiElement]`
+     |
+note: function defined here
+    --> crates\core\archi\src\api\mod.rs:726:8
+     |
+ 726 | pub fn api_ref_of(root: &Path, element: &ArchiElement) -> ArchiApiRef {
+     |        ^^^^^^^^^^
+help: remove the extra argument
+     |
+2654 -     let reference = super::api_ref_of(temp.root(), std::slice::from_ref(&app), &app);
+2654 +     let reference = super::api_ref_of(temp.root(), &app);
+     |
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+    --> crates\core\archi\src\api\mod_test.rs:2670:18
+     |
+2670 |     let single = super::api_ref_of(
+     |                  ^^^^^^^^^^^^^^^^^
+2671 |         temp.root(),
+2672 |         std::slice::from_ref(&single_element),
+     |         ------------------------------------- unexpected argument #2 of type `&[dto::ArchiElement]`
+     |
+note: function defined here
+    --> crates\core\archi\src\api\mod.rs:726:8
+     |
+ 726 | pub fn api_ref_of(root: &Path, element: &ArchiElement) -> ArchiApiRef {
+     |        ^^^^^^^^^^
+help: remove the extra argument
+     |
+2671 -         temp.root(),
+2672 -         std::slice::from_ref(&single_element),
+2671 +         temp.root(),
+     |
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+    --> crates\core\archi\src\api\mod_test.rs:2676:17
+     |
+2676 |     let multi = super::api_ref_of(
+     |                 ^^^^^^^^^^^^^^^^^
+2677 |         temp.root(),
+2678 |         std::slice::from_ref(&multi_element),
+     |         ------------------------------------ unexpected argument #2 of type `&[dto::ArchiElement]`
+     |
+note: function defined here
+    --> crates\core\archi\src\api\mod.rs:726:8
+     |
+ 726 | pub fn api_ref_of(root: &Path, element: &ArchiElement) -> ArchiApiRef {
+     |        ^^^^^^^^^^
+help: remove the extra argument
+     |
+2677 -         temp.root(),
+2678 -         std::slice::from_ref(&multi_element),
+2677 +         temp.root(),
+     |
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+    --> crates\core\archi\src\api\mod_test.rs:2685:23
+     |
+2685 |     let conflicting = super::api_ref_of(
+     |                       ^^^^^^^^^^^^^^^^^
+2686 |         temp.root(),
+2687 |         std::slice::from_ref(&conflicting_element),
+     |         ------------------------------------------ unexpected argument #2 of type `&[dto::ArchiElement]`
+     |
+note: function defined here
+    --> crates\core\archi\src\api\mod.rs:726:8
+     |
+ 726 | pub fn api_ref_of(root: &Path, element: &ArchiElement) -> ArchiApiRef {
+     |        ^^^^^^^^^^
+help: remove the extra argument
+     |
+2686 -         temp.root(),
+2687 -         std::slice::from_ref(&conflicting_element),
+2686 +         temp.root(),
+     |
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+    --> crates\core\archi\src\api\mod_test.rs:2734:21
+     |
+2734 |     let reference = super::api_ref_of(temp.root(), std::slice::from_ref(&absent), &absent);
+     |                     ^^^^^^^^^^^^^^^^^              ----------------------------- unexpected argument #2 of type `&[dto::ArchiElement]`
+     |
+note: function defined here
+    --> crates\core\archi\src\api\mod.rs:726:8
+     |
+ 726 | pub fn api_ref_of(root: &Path, element: &ArchiElement) -> ArchiApiRef {
+     |        ^^^^^^^^^^
+help: remove the extra argument
+     |
+2734 -     let reference = super::api_ref_of(temp.root(), std::slice::from_ref(&absent), &absent);
+2734 +     let reference = super::api_ref_of(temp.root(), &absent);
+     |
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+    --> crates\core\archi\src\api\mod_test.rs:2749:21
+     |
+2749 |     let reference = super::api_ref_of(temp.root(), std::slice::from_ref(&malformed), &malformed);
+     |                     ^^^^^^^^^^^^^^^^^              -------------------------------- unexpected argument #2 of type `&[dto::ArchiElement]`
+     |
+note: function defined here
+    --> crates\core\archi\src\api\mod.rs:726:8
+     |
+ 726 | pub fn api_ref_of(root: &Path, element: &ArchiElement) -> ArchiApiRef {
+     |        ^^^^^^^^^^
+help: remove the extra argument
+     |
+2749 -     let reference = super::api_ref_of(temp.root(), std::slice::from_ref(&malformed), &malformed);
+2749 +     let reference = super::api_ref_of(temp.root(), &malformed);
+     |
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+    --> crates\core\archi\src\api\mod_test.rs:2762:21
+     |
+2762 |     let reference = super::api_ref_of(
+     |                     ^^^^^^^^^^^^^^^^^
+2763 |         temp.root(),
+2764 |         std::slice::from_ref(&not_on_disk),
+     |         ---------------------------------- unexpected argument #2 of type `&[dto::ArchiElement]`
+     |
+note: function defined here
+    --> crates\core\archi\src\api\mod.rs:726:8
+     |
+ 726 | pub fn api_ref_of(root: &Path, element: &ArchiElement) -> ArchiApiRef {
+     |        ^^^^^^^^^^
+help: remove the extra argument
+     |
+2763 -         temp.root(),
+2764 -         std::slice::from_ref(&not_on_disk),
+2763 +         temp.root(),
+     |
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+    --> crates\core\archi\src\api\mod_test.rs:2805:21
+     |
+2805 |     let reference = super::api_ref_of(temp.root(), std::slice::from_ref(&neighbour), &ghost);
+     |                     ^^^^^^^^^^^^^^^^^              -------------------------------- unexpected argument #2 of type `&[dto::ArchiElement]`
+     |
+note: function defined here
+    --> crates\core\archi\src\api\mod.rs:726:8
+     |
+ 726 | pub fn api_ref_of(root: &Path, element: &ArchiElement) -> ArchiApiRef {
+     |        ^^^^^^^^^^
+help: remove the extra argument
+     |
+2805 -     let reference = super::api_ref_of(temp.root(), std::slice::from_ref(&neighbour), &ghost);
+2805 +     let reference = super::api_ref_of(temp.root(), &ghost);
+     |
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+    --> crates\core\archi\src\api\mod_test.rs:2833:21
+     |
+2833 |     let reference = super::api_ref_of(temp.root(), std::slice::from_ref(&table_twin), &passed);
+     |                     ^^^^^^^^^^^^^^^^^              --------------------------------- unexpected argument #2 of type `&[dto::ArchiElement]`
+     |
+note: function defined here
+    --> crates\core\archi\src\api\mod.rs:726:8
+     |
+ 726 | pub fn api_ref_of(root: &Path, element: &ArchiElement) -> ArchiApiRef {
+     |        ^^^^^^^^^^
+help: remove the extra argument
+     |
+2833 -     let reference = super::api_ref_of(temp.root(), std::slice::from_ref(&table_twin), &passed);
+2833 +     let reference = super::api_ref_of(temp.root(), &passed);
+     |
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+    --> crates\core\archi\src\api\mod_test.rs:3599:22
+     |
+3599 |     let form = match paths::entry_state(temp.root(), &with_target, &with_target[0]) {
+     |                      ^^^^^^^^^^^^^^^^^^              ------------ unexpected argument #2 of type `&[dto::ArchiElement; 2]`
+     |
+note: function defined here
+    --> crates\core\archi\src\api\paths.rs:416:8
+     |
+ 416 | pub fn entry_state(root: &Path, element: &ArchiElement) -> EntryState {
+     |        ^^^^^^^^^^^
+help: remove the extra argument
+     |
+3599 -     let form = match paths::entry_state(temp.root(), &with_target, &with_target[0]) {
+3599 +     let form = match paths::entry_state(temp.root(), &with_target[0]) {
+     |
+
+error[E0599]: no variant named `OutsidePath` found for enum `api::paths::EntryProblem`
+    --> crates\core\archi\src\api\mod_test.rs:5175:27
+     |
+5175 |             EntryProblem::OutsidePath {
+     |                           ^^^^^^^^^^^ variant not found in `api::paths::EntryProblem`
+     |
+    ::: crates\core\archi\src\api\paths.rs:66:1
+     |
+  66 | pub enum EntryProblem {
+     | --------------------- variant `OutsidePath` not found here
+
+error[E0599]: no variant named `Duplicated` found for enum `api::paths::EntryProblem`
+    --> crates\core\archi\src\api\mod_test.rs:5187:27
+     |
+5187 |             EntryProblem::Duplicated {
+     |                           ^^^^^^^^^^ variant not found in `api::paths::EntryProblem`
+     |
+    ::: crates\core\archi\src\api\paths.rs:66:1
+     |
+  66 | pub enum EntryProblem {
+     | --------------------- variant `Duplicated` not found here
+
+error[E0599]: no variant named `Duplicated` found for enum `api::paths::EntryProblem`
+    --> crates\core\archi\src\api\mod_test.rs:5198:27
+     |
+5198 |             EntryProblem::Duplicated {
+     |                           ^^^^^^^^^^ variant not found in `api::paths::EntryProblem`
+     |
+    ::: crates\core\archi\src\api\paths.rs:66:1
+     |
+  66 | pub enum EntryProblem {
+     | --------------------- variant `Duplicated` not found here
+
+error[E0599]: no variant named `OutsidePath` found for enum `api::paths::EntryProblem`
+    --> crates\core\archi\src\api\mod_test.rs:5205:29
+     |
+5205 |             | EntryProblem::OutsidePath { entry }
+     |                             ^^^^^^^^^^^ variant not found in `api::paths::EntryProblem`
+     |
+    ::: crates\core\archi\src\api\paths.rs:66:1
+     |
+  66 | pub enum EntryProblem {
+     | --------------------- variant `OutsidePath` not found here
+
+error[E0599]: no variant named `OutsidePath` found for enum `api::paths::EntryProblem`
+    --> crates\core\archi\src\api\mod_test.rs:5250:61
+     |
+5250 |     let reason = super::entry_problem_reason(&EntryProblem::OutsidePath {
+     |                                                             ^^^^^^^^^^^ variant not found in `api::paths::EntryProblem`
+     |
+    ::: crates\core\archi\src\api\paths.rs:66:1
+     |
+  66 | pub enum EntryProblem {
+     | --------------------- variant `OutsidePath` not found here
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+    --> crates\core\archi\src\api\mod_test.rs:6029:42
+     |
+6029 |     let entry_of_generation_face = match paths::generation_entry(temp.root(), &elements, &declared)
+     |                                          ^^^^^^^^^^^^^^^^^^^^^^^              --------- unexpected argument #2 of type `&[dto::ArchiElement; 1]`
+     |
+note: function defined here
+    --> crates\core\archi\src\api\paths.rs:424:8
+     |
+ 424 | pub fn generation_entry(root: &Path, element: &ArchiElement) -> EntryState {
+     |        ^^^^^^^^^^^^^^^^
+help: remove the extra argument
+     |
+6029 -     let entry_of_generation_face = match paths::generation_entry(temp.root(), &elements, &declared)
+6029 +     let entry_of_generation_face = match paths::generation_entry(temp.root(), &declared)
+     |
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+   --> crates\core\archi\src\api\paths_test.rs:452:13
+    |
+452 |             entry_state(root, std::slice::from_ref(&candidate), &candidate),
+    |             ^^^^^^^^^^^       -------------------------------- unexpected argument #2 of type `&[dto::ArchiElement]`
+    |
+note: function defined here
+   --> crates\core\archi\src\api\paths.rs:416:8
+    |
+416 | pub fn entry_state(root: &Path, element: &ArchiElement) -> EntryState {
+    |        ^^^^^^^^^^^
+help: remove the extra argument
+    |
+452 -             entry_state(root, std::slice::from_ref(&candidate), &candidate),
+452 +             entry_state(root, &candidate),
+    |
+
+error[E0308]: mismatched types
+   --> crates\core\archi\src\api\paths_test.rs:453:13
+    |
+453 |             EntryState::Absent,
+    |             ^^^^^^^^^^^^^^^^^^ expected `EntryState`, found enum constructor
+    |
+   ::: crates\core\archi\src\api\paths.rs:96:5
+    |
+ 96 |     Absent(EntryAbsence),
+    |     ------ `Absent` defines an enum variant constructor here, which should be called
+    |
+    = note:          expected enum `api::paths::EntryState`
+            found enum constructor `fn(dto::EntryAbsence) -> api::paths::EntryState {api::paths::EntryState::Absent}`
+help: use parentheses to construct this tuple variant
+    |
+453 |             EntryState::Absent(/* dto::EntryAbsence */),
+    |                               +++++++++++++++++++++++++
+
+error[E0277]: `fn(dto::EntryAbsence) -> api::paths::EntryState {api::paths::EntryState::Absent}` doesn't implement `std::fmt::Debug`
+   --> crates\core\archi\src\api\paths_test.rs:451:9
+    |
+451 | /         assert_eq!(
+452 | |             entry_state(root, std::slice::from_ref(&candidate), &candidate),
+453 | |             EntryState::Absent,
+454 | |             "入口解析拒收：{raw:?}"
+455 | |         );
+    | |_________^ unsatisfied trait bound
+    |
+   ::: crates\core\archi\src\api\paths.rs:96:5
+    |
+ 96 |       Absent(EntryAbsence),
+    |       ------ consider calling the constructor for `api::paths::EntryState::Absent`
+    |
+    = help: the trait `std::fmt::Debug` is not implemented for fn item `fn(dto::EntryAbsence) -> api::paths::EntryState {api::paths::EntryState::Absent}`
+    = help: use parentheses to construct this tuple variant: `api::paths::EntryState::Absent(/* dto::EntryAbsence */)`
+
+error[E0308]: mismatched types
+   --> crates\core\archi\src\api\paths_test.rs:550:48
+    |
+550 |     assert_eq!(generated_kind(Language::Rust), GeneratedKind::Rust);
+    |                                                ^^^^^^^^^^^^^^^^^^^ expected `Option<GeneratedKind>`, found `GeneratedKind`
+    |
+    = note: expected enum `std::option::Option<api::paths::GeneratedKind>`
+               found enum `api::paths::GeneratedKind`
+help: try wrapping the expression in `Some`
+    |
+550 |     assert_eq!(generated_kind(Language::Rust), Some(GeneratedKind::Rust));
+    |                                                +++++                   +
+
+error[E0308]: mismatched types
+   --> crates\core\archi\src\api\paths_test.rs:554:13
+    |
+554 |             GeneratedKind::TypeScript,
+    |             ^^^^^^^^^^^^^^^^^^^^^^^^^ expected `Option<GeneratedKind>`, found `GeneratedKind`
+    |
+    = note: expected enum `std::option::Option<api::paths::GeneratedKind>`
+               found enum `api::paths::GeneratedKind`
+help: try wrapping the expression in `Some`
+    |
+554 |             Some(GeneratedKind::TypeScript),
+    |             +++++                         +
+
+error[E0308]: mismatched types
+   --> crates\core\archi\src\api\paths_test.rs:560:9
+    |
+560 |         GeneratedKind::Rust,
+    |         ^^^^^^^^^^^^^^^^^^^ expected `Option<GeneratedKind>`, found `GeneratedKind`
+    |
+    = note: expected enum `std::option::Option<api::paths::GeneratedKind>`
+               found enum `api::paths::GeneratedKind`
+help: try wrapping the expression in `Some`
+    |
+560 |         Some(GeneratedKind::Rust),
+    |         +++++                   +
+
+error[E0308]: mismatched types
+   --> crates\core\archi\src\api\paths_test.rs:563:53
+    |
+563 |     assert_eq!(generated_kind(language_of("a.py")), GeneratedKind::Rust);
+    |                                                     ^^^^^^^^^^^^^^^^^^^ expected `Option<GeneratedKind>`, found `GeneratedKind`
+    |
+    = note: expected enum `std::option::Option<api::paths::GeneratedKind>`
+               found enum `api::paths::GeneratedKind`
+help: try wrapping the expression in `Some`
+    |
+563 |     assert_eq!(generated_kind(language_of("a.py")), Some(GeneratedKind::Rust));
+    |                                                     +++++                   +
+
+error[E0308]: mismatched types
+   --> crates\core\archi\src\api\paths_test.rs:564:54
+    |
+564 |     assert_eq!(generated_kind(language_of("noext")), GeneratedKind::Rust);
+    |                                                      ^^^^^^^^^^^^^^^^^^^ expected `Option<GeneratedKind>`, found `GeneratedKind`
+    |
+    = note: expected enum `std::option::Option<api::paths::GeneratedKind>`
+               found enum `api::paths::GeneratedKind`
+help: try wrapping the expression in `Some`
+    |
+564 |     assert_eq!(generated_kind(language_of("noext")), Some(GeneratedKind::Rust));
+    |                                                      +++++                   +
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+   --> crates\core\archi\src\api\paths_test.rs:582:9
+    |
+582 |         entry_state(temp.root(), std::slice::from_ref(&shell), &shell),
+    |         ^^^^^^^^^^^              ---------------------------- unexpected argument #2 of type `&[dto::ArchiElement]`
+    |
+note: function defined here
+   --> crates\core\archi\src\api\paths.rs:416:8
+    |
+416 | pub fn entry_state(root: &Path, element: &ArchiElement) -> EntryState {
+    |        ^^^^^^^^^^^
+help: remove the extra argument
+    |
+582 -         entry_state(temp.root(), std::slice::from_ref(&shell), &shell),
+582 +         entry_state(temp.root(), &shell),
+    |
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+   --> crates\core\archi\src\api\paths_test.rs:597:9
+    |
+597 |         entry_state(temp.root(), std::slice::from_ref(&single), &single),
+    |         ^^^^^^^^^^^              ----------------------------- unexpected argument #2 of type `&[dto::ArchiElement]`
+    |
+note: function defined here
+   --> crates\core\archi\src\api\paths.rs:416:8
+    |
+416 | pub fn entry_state(root: &Path, element: &ArchiElement) -> EntryState {
+    |        ^^^^^^^^^^^
+help: remove the extra argument
+    |
+597 -         entry_state(temp.root(), std::slice::from_ref(&single), &single),
+597 +         entry_state(temp.root(), &single),
+    |
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+   --> crates\core\archi\src\api\paths_test.rs:610:9
+    |
+610 |         entry_state(
+    |         ^^^^^^^^^^^
+611 |             temp.root(),
+612 |             std::slice::from_ref(&crate_element),
+    |             ------------------------------------ unexpected argument #2 of type `&[dto::ArchiElement]`
+    |
+note: function defined here
+   --> crates\core\archi\src\api\paths.rs:416:8
+    |
+416 | pub fn entry_state(root: &Path, element: &ArchiElement) -> EntryState {
+    |        ^^^^^^^^^^^
+help: remove the extra argument
+    |
+611 -             temp.root(),
+612 -             std::slice::from_ref(&crate_element),
+611 +             temp.root(),
+    |
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+   --> crates\core\archi\src\api\paths_test.rs:623:9
+    |
+623 |         entry_state(
+    |         ^^^^^^^^^^^
+624 |             temp.root(),
+625 |             std::slice::from_ref(&crate_element),
+    |             ------------------------------------ unexpected argument #2 of type `&[dto::ArchiElement]`
+    |
+note: function defined here
+   --> crates\core\archi\src\api\paths.rs:416:8
+    |
+416 | pub fn entry_state(root: &Path, element: &ArchiElement) -> EntryState {
+    |        ^^^^^^^^^^^
+help: remove the extra argument
+    |
+624 -             temp.root(),
+625 -             std::slice::from_ref(&crate_element),
+624 +             temp.root(),
+    |
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+   --> crates\core\archi\src\api\paths_test.rs:639:9
+    |
+639 |         entry_state(temp.root(), std::slice::from_ref(&view), &view),
+    |         ^^^^^^^^^^^              --------------------------- unexpected argument #2 of type `&[dto::ArchiElement]`
+    |
+note: function defined here
+   --> crates\core\archi\src\api\paths.rs:416:8
+    |
+416 | pub fn entry_state(root: &Path, element: &ArchiElement) -> EntryState {
+    |        ^^^^^^^^^^^
+help: remove the extra argument
+    |
+639 -         entry_state(temp.root(), std::slice::from_ref(&view), &view),
+639 +         entry_state(temp.root(), &view),
+    |
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+   --> crates\core\archi\src\api\paths_test.rs:650:9
+    |
+650 |         entry_state(temp.root(), std::slice::from_ref(&container), &container),
+    |         ^^^^^^^^^^^              -------------------------------- unexpected argument #2 of type `&[dto::ArchiElement]`
+    |
+note: function defined here
+   --> crates\core\archi\src\api\paths.rs:416:8
+    |
+416 | pub fn entry_state(root: &Path, element: &ArchiElement) -> EntryState {
+    |        ^^^^^^^^^^^
+help: remove the extra argument
+    |
+650 -         entry_state(temp.root(), std::slice::from_ref(&container), &container),
+650 +         entry_state(temp.root(), &container),
+    |
+
+error[E0308]: mismatched types
+   --> crates\core\archi\src\api\paths_test.rs:651:9
+    |
+651 |         EntryState::Absent,
+    |         ^^^^^^^^^^^^^^^^^^ expected `EntryState`, found enum constructor
+    |
+   ::: crates\core\archi\src\api\paths.rs:96:5
+    |
+ 96 |     Absent(EntryAbsence),
+    |     ------ `Absent` defines an enum variant constructor here, which should be called
+    |
+    = note:          expected enum `api::paths::EntryState`
+            found enum constructor `fn(dto::EntryAbsence) -> api::paths::EntryState {api::paths::EntryState::Absent}`
+help: use parentheses to construct this tuple variant
+    |
+651 |         EntryState::Absent(/* dto::EntryAbsence */),
+    |                           +++++++++++++++++++++++++
+
+error[E0277]: `fn(dto::EntryAbsence) -> api::paths::EntryState {api::paths::EntryState::Absent}` doesn't implement `std::fmt::Debug`
+   --> crates\core\archi\src\api\paths_test.rs:649:5
+    |
+649 | /     assert_eq!(
+650 | |         entry_state(temp.root(), std::slice::from_ref(&container), &container),
+651 | |         EntryState::Absent,
+652 | |         "容器元素（path 空）无入口"
+653 | |     );
+    | |_____^ unsatisfied trait bound
+    |
+   ::: crates\core\archi\src\api\paths.rs:96:5
+    |
+ 96 |       Absent(EntryAbsence),
+    |       ------ consider calling the constructor for `api::paths::EntryState::Absent`
+    |
+    = help: the trait `std::fmt::Debug` is not implemented for fn item `fn(dto::EntryAbsence) -> api::paths::EntryState {api::paths::EntryState::Absent}`
+    = help: use parentheses to construct this tuple variant: `api::paths::EntryState::Absent(/* dto::EntryAbsence */)`
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+   --> crates\core\archi\src\api\paths_test.rs:656:9
+    |
+656 |         entry_state(temp.root(), std::slice::from_ref(&missing), &missing),
+    |         ^^^^^^^^^^^              ------------------------------ unexpected argument #2 of type `&[dto::ArchiElement]`
+    |
+note: function defined here
+   --> crates\core\archi\src\api\paths.rs:416:8
+    |
+416 | pub fn entry_state(root: &Path, element: &ArchiElement) -> EntryState {
+    |        ^^^^^^^^^^^
+help: remove the extra argument
+    |
+656 -         entry_state(temp.root(), std::slice::from_ref(&missing), &missing),
+656 +         entry_state(temp.root(), &missing),
+    |
+
+error[E0308]: mismatched types
+   --> crates\core\archi\src\api\paths_test.rs:657:9
+    |
+657 |         EntryState::Absent,
+    |         ^^^^^^^^^^^^^^^^^^ expected `EntryState`, found enum constructor
+    |
+   ::: crates\core\archi\src\api\paths.rs:96:5
+    |
+ 96 |     Absent(EntryAbsence),
+    |     ------ `Absent` defines an enum variant constructor here, which should be called
+    |
+    = note:          expected enum `api::paths::EntryState`
+            found enum constructor `fn(dto::EntryAbsence) -> api::paths::EntryState {api::paths::EntryState::Absent}`
+help: use parentheses to construct this tuple variant
+    |
+657 |         EntryState::Absent(/* dto::EntryAbsence */),
+    |                           +++++++++++++++++++++++++
+
+error[E0277]: `fn(dto::EntryAbsence) -> api::paths::EntryState {api::paths::EntryState::Absent}` doesn't implement `std::fmt::Debug`
+   --> crates\core\archi\src\api\paths_test.rs:655:5
+    |
+655 | /     assert_eq!(
+656 | |         entry_state(temp.root(), std::slice::from_ref(&missing), &missing),
+657 | |         EntryState::Absent,
+658 | |         "目录不存在 → 无入口"
+659 | |     );
+    | |_____^ unsatisfied trait bound
+    |
+   ::: crates\core\archi\src\api\paths.rs:96:5
+    |
+ 96 |       Absent(EntryAbsence),
+    |       ------ consider calling the constructor for `api::paths::EntryState::Absent`
+    |
+    = help: the trait `std::fmt::Debug` is not implemented for fn item `fn(dto::EntryAbsence) -> api::paths::EntryState {api::paths::EntryState::Absent}`
+    = help: use parentheses to construct this tuple variant: `api::paths::EntryState::Absent(/* dto::EntryAbsence */)`
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+   --> crates\core\archi\src\api\paths_test.rs:712:9
+    |
+712 |         entry_state(temp.root(), std::slice::from_ref(&malformed), &malformed),
+    |         ^^^^^^^^^^^              -------------------------------- unexpected argument #2 of type `&[dto::ArchiElement]`
+    |
+note: function defined here
+   --> crates\core\archi\src\api\paths.rs:416:8
+    |
+416 | pub fn entry_state(root: &Path, element: &ArchiElement) -> EntryState {
+    |        ^^^^^^^^^^^
+help: remove the extra argument
+    |
+712 -         entry_state(temp.root(), std::slice::from_ref(&malformed), &malformed),
+712 +         entry_state(temp.root(), &malformed),
+    |
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+   --> crates\core\archi\src\api\paths_test.rs:722:9
+    |
+722 |         entry_state(temp.root(), std::slice::from_ref(&outside), &outside),
+    |         ^^^^^^^^^^^              ------------------------------ unexpected argument #2 of type `&[dto::ArchiElement]`
+    |
+note: function defined here
+   --> crates\core\archi\src\api\paths.rs:416:8
+    |
+416 | pub fn entry_state(root: &Path, element: &ArchiElement) -> EntryState {
+    |        ^^^^^^^^^^^
+help: remove the extra argument
+    |
+722 -         entry_state(temp.root(), std::slice::from_ref(&outside), &outside),
+722 +         entry_state(temp.root(), &outside),
+    |
+
+error[E0599]: no variant named `OutsidePath` found for enum `api::paths::EntryProblem`
+   --> crates\core\archi\src\api\paths_test.rs:723:43
+    |
+723 |         EntryState::Invalid(EntryProblem::OutsidePath {
+    |                                           ^^^^^^^^^^^ variant not found in `api::paths::EntryProblem`
+    |
+   ::: crates\core\archi\src\api\paths.rs:66:1
+    |
+ 66 | pub enum EntryProblem {
+    | --------------------- variant `OutsidePath` not found here
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+   --> crates\core\archi\src\api\paths_test.rs:734:9
+    |
+734 |         entry_state(
+    |         ^^^^^^^^^^^
+735 |             temp.root(),
+736 |             std::slice::from_ref(&not_on_disk),
+    |             ---------------------------------- unexpected argument #2 of type `&[dto::ArchiElement]`
+    |
+note: function defined here
+   --> crates\core\archi\src\api\paths.rs:416:8
+    |
+416 | pub fn entry_state(root: &Path, element: &ArchiElement) -> EntryState {
+    |        ^^^^^^^^^^^
+help: remove the extra argument
+    |
+735 -             temp.root(),
+736 -             std::slice::from_ref(&not_on_disk),
+735 +             temp.root(),
+    |
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+   --> crates\core\archi\src\api\paths_test.rs:757:15
+    |
+757 |         match entry_state(temp.root(), &both, element) {
+    |               ^^^^^^^^^^^              ----- unexpected argument #2 of type `&std::vec::Vec<dto::ArchiElement>`
+    |
+note: function defined here
+   --> crates\core\archi\src\api\paths.rs:416:8
+    |
+416 | pub fn entry_state(root: &Path, element: &ArchiElement) -> EntryState {
+    |        ^^^^^^^^^^^
+help: remove the extra argument
+    |
+757 -         match entry_state(temp.root(), &both, element) {
+757 +         match entry_state(temp.root(), element) {
+    |
+
+error[E0599]: no variant named `Duplicated` found for enum `api::paths::EntryProblem`
+   --> crates\core\archi\src\api\paths_test.rs:758:47
+    |
+758 |             EntryState::Invalid(EntryProblem::Duplicated { other_fqn, .. }) => {
+    |                                               ^^^^^^^^^^ variant not found in `api::paths::EntryProblem`
+    |
+   ::: crates\core\archi\src\api\paths.rs:66:1
+    |
+ 66 | pub enum EntryProblem {
+    | --------------------- variant `Duplicated` not found here
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+   --> crates\core\archi\src\api\paths_test.rs:771:9
+    |
+771 |         entry_state(temp.root(), std::slice::from_ref(&file_root), &file_root),
+    |         ^^^^^^^^^^^              -------------------------------- unexpected argument #2 of type `&[dto::ArchiElement]`
+    |
+note: function defined here
+   --> crates\core\archi\src\api\paths.rs:416:8
+    |
+416 | pub fn entry_state(root: &Path, element: &ArchiElement) -> EntryState {
+    |        ^^^^^^^^^^^
+help: remove the extra argument
+    |
+771 -         entry_state(temp.root(), std::slice::from_ref(&file_root), &file_root),
+771 +         entry_state(temp.root(), &file_root),
+    |
+
+error[E0599]: no variant named `OutsidePath` found for enum `api::paths::EntryProblem`
+   --> crates\core\archi\src\api\paths_test.rs:772:43
+    |
+772 |         EntryState::Invalid(EntryProblem::OutsidePath {
+    |                                           ^^^^^^^^^^^ variant not found in `api::paths::EntryProblem`
+    |
+   ::: crates\core\archi\src\api\paths.rs:66:1
+    |
+ 66 | pub enum EntryProblem {
+    | --------------------- variant `OutsidePath` not found here
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+   --> crates\core\archi\src\api\paths_test.rs:797:13
+    |
+797 |             entry_state(temp.root(), std::slice::from_ref(&element), &element),
+    |             ^^^^^^^^^^^              ------------------------------ unexpected argument #2 of type `&[dto::ArchiElement]`
+    |
+note: function defined here
+   --> crates\core\archi\src\api\paths.rs:416:8
+    |
+416 | pub fn entry_state(root: &Path, element: &ArchiElement) -> EntryState {
+    |        ^^^^^^^^^^^
+help: remove the extra argument
+    |
+797 -             entry_state(temp.root(), std::slice::from_ref(&element), &element),
+797 +             entry_state(temp.root(), &element),
+    |
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+   --> crates\core\archi\src\api\paths_test.rs:824:9
+    |
+824 |         entry_state(temp.root(), &others, &same_as_other_path),
+    |         ^^^^^^^^^^^              ------- unexpected argument #2 of type `&[dto::ArchiElement; 2]`
+    |
+note: function defined here
+   --> crates\core\archi\src\api\paths.rs:416:8
+    |
+416 | pub fn entry_state(root: &Path, element: &ArchiElement) -> EntryState {
+    |        ^^^^^^^^^^^
+help: remove the extra argument
+    |
+824 -         entry_state(temp.root(), &others, &same_as_other_path),
+824 +         entry_state(temp.root(), &same_as_other_path),
+    |
+
+error[E0599]: no variant named `OutsidePath` found for enum `api::paths::EntryProblem`
+   --> crates\core\archi\src\api\paths_test.rs:825:43
+    |
+825 |         EntryState::Invalid(EntryProblem::OutsidePath {
+    |                                           ^^^^^^^^^^^ variant not found in `api::paths::EntryProblem`
+    |
+   ::: crates\core\archi\src\api\paths.rs:66:1
+    |
+ 66 | pub enum EntryProblem {
+    | --------------------- variant `OutsidePath` not found here
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+   --> crates\core\archi\src\api\paths_test.rs:835:9
+    |
+835 |         entry_state(temp.root(), &others, &inside_other_dir),
+    |         ^^^^^^^^^^^              ------- unexpected argument #2 of type `&[dto::ArchiElement; 2]`
+    |
+note: function defined here
+   --> crates\core\archi\src\api\paths.rs:416:8
+    |
+416 | pub fn entry_state(root: &Path, element: &ArchiElement) -> EntryState {
+    |        ^^^^^^^^^^^
+help: remove the extra argument
+    |
+835 -         entry_state(temp.root(), &others, &inside_other_dir),
+835 +         entry_state(temp.root(), &inside_other_dir),
+    |
+
+error[E0599]: no variant named `OutsidePath` found for enum `api::paths::EntryProblem`
+   --> crates\core\archi\src\api\paths_test.rs:836:43
+    |
+836 |         EntryState::Invalid(EntryProblem::OutsidePath {
+    |                                           ^^^^^^^^^^^ variant not found in `api::paths::EntryProblem`
+    |
+   ::: crates\core\archi\src\api\paths.rs:66:1
+    |
+ 66 | pub enum EntryProblem {
+    | --------------------- variant `OutsidePath` not found here
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+   --> crates\core\archi\src\api\paths_test.rs:850:9
+    |
+850 |         entry_state(temp.root(), std::slice::from_ref(&element), &element),
+    |         ^^^^^^^^^^^              ------------------------------ unexpected argument #2 of type `&[dto::ArchiElement]`
+    |
+note: function defined here
+   --> crates\core\archi\src\api\paths.rs:416:8
+    |
+416 | pub fn entry_state(root: &Path, element: &ArchiElement) -> EntryState {
+    |        ^^^^^^^^^^^
+help: remove the extra argument
+    |
+850 -         entry_state(temp.root(), std::slice::from_ref(&element), &element),
+850 +         entry_state(temp.root(), &element),
+    |
+
+error[E0308]: mismatched types
+   --> crates\core\archi\src\api\paths_test.rs:851:9
+    |
+851 |         EntryState::Absent,
+    |         ^^^^^^^^^^^^^^^^^^ expected `EntryState`, found enum constructor
+    |
+   ::: crates\core\archi\src\api\paths.rs:96:5
+    |
+ 96 |     Absent(EntryAbsence),
+    |     ------ `Absent` defines an enum variant constructor here, which should be called
+    |
+    = note:          expected enum `api::paths::EntryState`
+            found enum constructor `fn(dto::EntryAbsence) -> api::paths::EntryState {api::paths::EntryState::Absent}`
+help: use parentheses to construct this tuple variant
+    |
+851 |         EntryState::Absent(/* dto::EntryAbsence */),
+    |                           +++++++++++++++++++++++++
+
+error[E0277]: `fn(dto::EntryAbsence) -> api::paths::EntryState {api::paths::EntryState::Absent}` doesn't implement `std::fmt::Debug`
+   --> crates\core\archi\src\api\paths_test.rs:849:5
+    |
+849 | /     assert_eq!(
+850 | |         entry_state(temp.root(), std::slice::from_ref(&element), &element),
+851 | |         EntryState::Absent,
+852 | |         "crate 的 lib.rs 恒在 src/ 下；<dir>/lib.rs 不是入口"
+853 | |     );
+    | |_____^ unsatisfied trait bound
+    |
+   ::: crates\core\archi\src\api\paths.rs:96:5
+    |
+ 96 |       Absent(EntryAbsence),
+    |       ------ consider calling the constructor for `api::paths::EntryState::Absent`
+    |
+    = help: the trait `std::fmt::Debug` is not implemented for fn item `fn(dto::EntryAbsence) -> api::paths::EntryState {api::paths::EntryState::Absent}`
+    = help: use parentheses to construct this tuple variant: `api::paths::EntryState::Absent(/* dto::EntryAbsence */)`
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+   --> crates\core\archi\src\api\paths_test.rs:863:9
+    |
+863 |         entry_state(temp.root(), std::slice::from_ref(&element), &element),
+    |         ^^^^^^^^^^^              ------------------------------ unexpected argument #2 of type `&[dto::ArchiElement]`
+    |
+note: function defined here
+   --> crates\core\archi\src\api\paths.rs:416:8
+    |
+416 | pub fn entry_state(root: &Path, element: &ArchiElement) -> EntryState {
+    |        ^^^^^^^^^^^
+help: remove the extra argument
+    |
+863 -         entry_state(temp.root(), std::slice::from_ref(&element), &element),
+863 +         entry_state(temp.root(), &element),
+    |
+
+error[E0308]: mismatched types
+   --> crates\core\archi\src\api\paths_test.rs:864:9
+    |
+864 |         EntryState::Absent,
+    |         ^^^^^^^^^^^^^^^^^^ expected `EntryState`, found enum constructor
+    |
+   ::: crates\core\archi\src\api\paths.rs:96:5
+    |
+ 96 |     Absent(EntryAbsence),
+    |     ------ `Absent` defines an enum variant constructor here, which should be called
+    |
+    = note:          expected enum `api::paths::EntryState`
+            found enum constructor `fn(dto::EntryAbsence) -> api::paths::EntryState {api::paths::EntryState::Absent}`
+help: use parentheses to construct this tuple variant
+    |
+864 |         EntryState::Absent(/* dto::EntryAbsence */),
+    |                           +++++++++++++++++++++++++
+
+error[E0277]: `fn(dto::EntryAbsence) -> api::paths::EntryState {api::paths::EntryState::Absent}` doesn't implement `std::fmt::Debug`
+   --> crates\core\archi\src\api\paths_test.rs:862:5
+    |
+862 | /     assert_eq!(
+863 | |         entry_state(temp.root(), std::slice::from_ref(&element), &element),
+864 | |         EntryState::Absent,
+865 | |         "目录内只有 views/x.ts，四条约定候选皆不落盘"
+866 | |     );
+    | |_____^ unsatisfied trait bound
+    |
+   ::: crates\core\archi\src\api\paths.rs:96:5
+    |
+ 96 |       Absent(EntryAbsence),
+    |       ------ consider calling the constructor for `api::paths::EntryState::Absent`
+    |
+    = help: the trait `std::fmt::Debug` is not implemented for fn item `fn(dto::EntryAbsence) -> api::paths::EntryState {api::paths::EntryState::Absent}`
+    = help: use parentheses to construct this tuple variant: `api::paths::EntryState::Absent(/* dto::EntryAbsence */)`
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+   --> crates\core\archi\src\api\paths_test.rs:886:9
+    |
+886 |         entry_state(temp.root(), std::slice::from_ref(&no_default), &no_default),
+    |         ^^^^^^^^^^^              --------------------------------- unexpected argument #2 of type `&[dto::ArchiElement]`
+    |
+note: function defined here
+   --> crates\core\archi\src\api\paths.rs:416:8
+    |
+416 | pub fn entry_state(root: &Path, element: &ArchiElement) -> EntryState {
+    |        ^^^^^^^^^^^
+help: remove the extra argument
+    |
+886 -         entry_state(temp.root(), std::slice::from_ref(&no_default), &no_default),
+886 +         entry_state(temp.root(), &no_default),
+    |
+
+error[E0308]: mismatched types
+   --> crates\core\archi\src\api\paths_test.rs:887:9
+    |
+887 |         EntryState::Absent,
+    |         ^^^^^^^^^^^^^^^^^^ expected `EntryState`, found enum constructor
+    |
+   ::: crates\core\archi\src\api\paths.rs:96:5
+    |
+ 96 |     Absent(EntryAbsence),
+    |     ------ `Absent` defines an enum variant constructor here, which should be called
+    |
+    = note:          expected enum `api::paths::EntryState`
+            found enum constructor `fn(dto::EntryAbsence) -> api::paths::EntryState {api::paths::EntryState::Absent}`
+help: use parentheses to construct this tuple variant
+    |
+887 |         EntryState::Absent(/* dto::EntryAbsence */),
+    |                           +++++++++++++++++++++++++
+
+error[E0277]: `fn(dto::EntryAbsence) -> api::paths::EntryState {api::paths::EntryState::Absent}` doesn't implement `std::fmt::Debug`
+   --> crates\core\archi\src\api\paths_test.rs:885:5
+    |
+885 | /     assert_eq!(
+886 | |         entry_state(temp.root(), std::slice::from_ref(&no_default), &no_default),
+887 | |         EntryState::Absent,
+888 | |         "四候选全不落盘 → Absent"
+889 | |     );
+    | |_____^ unsatisfied trait bound
+    |
+   ::: crates\core\archi\src\api\paths.rs:96:5
+    |
+ 96 |       Absent(EntryAbsence),
+    |       ------ consider calling the constructor for `api::paths::EntryState::Absent`
+    |
+    = help: the trait `std::fmt::Debug` is not implemented for fn item `fn(dto::EntryAbsence) -> api::paths::EntryState {api::paths::EntryState::Absent}`
+    = help: use parentheses to construct this tuple variant: `api::paths::EntryState::Absent(/* dto::EntryAbsence */)`
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+   --> crates\core\archi\src\api\paths_test.rs:903:13
+    |
+903 |             entry_state(temp.root(), std::slice::from_ref(&target), &target),
+    |             ^^^^^^^^^^^              ----------------------------- unexpected argument #2 of type `&[dto::ArchiElement]`
+    |
+note: function defined here
+   --> crates\core\archi\src\api\paths.rs:416:8
+    |
+416 | pub fn entry_state(root: &Path, element: &ArchiElement) -> EntryState {
+    |        ^^^^^^^^^^^
+help: remove the extra argument
+    |
+903 -             entry_state(temp.root(), std::slice::from_ref(&target), &target),
+903 +             entry_state(temp.root(), &target),
+    |
+
+error[E0308]: mismatched types
+   --> crates\core\archi\src\api\paths_test.rs:904:13
+    |
+904 |             EntryState::Absent,
+    |             ^^^^^^^^^^^^^^^^^^ expected `EntryState`, found enum constructor
+    |
+   ::: crates\core\archi\src\api\paths.rs:96:5
+    |
+ 96 |     Absent(EntryAbsence),
+    |     ------ `Absent` defines an enum variant constructor here, which should be called
+    |
+    = note:          expected enum `api::paths::EntryState`
+            found enum constructor `fn(dto::EntryAbsence) -> api::paths::EntryState {api::paths::EntryState::Absent}`
+help: use parentheses to construct this tuple variant
+    |
+904 |             EntryState::Absent(/* dto::EntryAbsence */),
+    |                               +++++++++++++++++++++++++
+
+error[E0277]: `fn(dto::EntryAbsence) -> api::paths::EntryState {api::paths::EntryState::Absent}` doesn't implement `std::fmt::Debug`
+   --> crates\core\archi\src\api\paths_test.rs:902:9
+    |
+902 | /         assert_eq!(
+903 | |             entry_state(temp.root(), std::slice::from_ref(&target), &target),
+904 | |             EntryState::Absent,
+905 | |             "{tag} ⇒ Absent（无声明即无 Malformed，不进 Invalid）"
+906 | |         );
+    | |_________^ unsatisfied trait bound
+    |
+   ::: crates\core\archi\src\api\paths.rs:96:5
+    |
+ 96 |       Absent(EntryAbsence),
+    |       ------ consider calling the constructor for `api::paths::EntryState::Absent`
+    |
+    = help: the trait `std::fmt::Debug` is not implemented for fn item `fn(dto::EntryAbsence) -> api::paths::EntryState {api::paths::EntryState::Absent}`
+    = help: use parentheses to construct this tuple variant: `api::paths::EntryState::Absent(/* dto::EntryAbsence */)`
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+    --> crates\core\archi\src\api\paths_test.rs:1070:9
+     |
+1070 |         entry_state(temp.root(), std::slice::from_ref(&single), &single),
+     |         ^^^^^^^^^^^              ----------------------------- unexpected argument #2 of type `&[dto::ArchiElement]`
+     |
+note: function defined here
+    --> crates\core\archi\src\api\paths.rs:416:8
+     |
+ 416 | pub fn entry_state(root: &Path, element: &ArchiElement) -> EntryState {
+     |        ^^^^^^^^^^^
+help: remove the extra argument
+     |
+1070 -         entry_state(temp.root(), std::slice::from_ref(&single), &single),
+1070 +         entry_state(temp.root(), &single),
+     |
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+    --> crates\core\archi\src\api\paths_test.rs:1082:9
+     |
+1082 |         entry_state(
+     |         ^^^^^^^^^^^
+1083 |             temp.root(),
+1084 |             std::slice::from_ref(&crate_file_root),
+     |             -------------------------------------- unexpected argument #2 of type `&[dto::ArchiElement]`
+     |
+note: function defined here
+    --> crates\core\archi\src\api\paths.rs:416:8
+     |
+ 416 | pub fn entry_state(root: &Path, element: &ArchiElement) -> EntryState {
+     |        ^^^^^^^^^^^
+help: remove the extra argument
+     |
+1083 -             temp.root(),
+1084 -             std::slice::from_ref(&crate_file_root),
+1083 +             temp.root(),
+     |
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+    --> crates\core\archi\src\api\paths_test.rs:1106:9
+     |
+1106 |         entry_state(temp.root(), std::slice::from_ref(&multi), &multi),
+     |         ^^^^^^^^^^^              ---------------------------- unexpected argument #2 of type `&[dto::ArchiElement]`
+     |
+note: function defined here
+    --> crates\core\archi\src\api\paths.rs:416:8
+     |
+ 416 | pub fn entry_state(root: &Path, element: &ArchiElement) -> EntryState {
+     |        ^^^^^^^^^^^
+help: remove the extra argument
+     |
+1106 -         entry_state(temp.root(), std::slice::from_ref(&multi), &multi),
+1106 +         entry_state(temp.root(), &multi),
+     |
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+    --> crates\core\archi\src\api\paths_test.rs:1119:9
+     |
+1119 |         entry_state(temp.root(), std::slice::from_ref(&declared), &declared),
+     |         ^^^^^^^^^^^              ------------------------------- unexpected argument #2 of type `&[dto::ArchiElement]`
+     |
+note: function defined here
+    --> crates\core\archi\src\api\paths.rs:416:8
+     |
+ 416 | pub fn entry_state(root: &Path, element: &ArchiElement) -> EntryState {
+     |        ^^^^^^^^^^^
+help: remove the extra argument
+     |
+1119 -         entry_state(temp.root(), std::slice::from_ref(&declared), &declared),
+1119 +         entry_state(temp.root(), &declared),
+     |
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+    --> crates\core\archi\src\api\paths_test.rs:1143:13
+     |
+1143 |             entry_state(temp.root(), std::slice::from_ref(&element), &element),
+     |             ^^^^^^^^^^^              ------------------------------ unexpected argument #2 of type `&[dto::ArchiElement]`
+     |
+note: function defined here
+    --> crates\core\archi\src\api\paths.rs:416:8
+     |
+ 416 | pub fn entry_state(root: &Path, element: &ArchiElement) -> EntryState {
+     |        ^^^^^^^^^^^
+help: remove the extra argument
+     |
+1143 -             entry_state(temp.root(), std::slice::from_ref(&element), &element),
+1143 +             entry_state(temp.root(), &element),
+     |
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+    --> crates\core\archi\src\api\paths_test.rs:1163:9
+     |
+1163 |         entry_state(temp.root(), std::slice::from_ref(&solo), &solo),
+     |         ^^^^^^^^^^^              --------------------------- unexpected argument #2 of type `&[dto::ArchiElement]`
+     |
+note: function defined here
+    --> crates\core\archi\src\api\paths.rs:416:8
+     |
+ 416 | pub fn entry_state(root: &Path, element: &ArchiElement) -> EntryState {
+     |        ^^^^^^^^^^^
+help: remove the extra argument
+     |
+1163 -         entry_state(temp.root(), std::slice::from_ref(&solo), &solo),
+1163 +         entry_state(temp.root(), &solo),
+     |
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+    --> crates\core\archi\src\api\paths_test.rs:1178:9
+     |
+1178 |         entry_state(temp.root(), &pair, &declared),
+     |         ^^^^^^^^^^^              ----- unexpected argument #2 of type `&[dto::ArchiElement; 2]`
+     |
+note: function defined here
+    --> crates\core\archi\src\api\paths.rs:416:8
+     |
+ 416 | pub fn entry_state(root: &Path, element: &ArchiElement) -> EntryState {
+     |        ^^^^^^^^^^^
+help: remove the extra argument
+     |
+1178 -         entry_state(temp.root(), &pair, &declared),
+1178 +         entry_state(temp.root(), &declared),
+     |
+
+error[E0599]: no variant named `Duplicated` found for enum `api::paths::EntryProblem`
+    --> crates\core\archi\src\api\paths_test.rs:1179:43
+     |
+1179 |         EntryState::Invalid(EntryProblem::Duplicated {
+     |                                           ^^^^^^^^^^ variant not found in `api::paths::EntryProblem`
+     |
+    ::: crates\core\archi\src\api\paths.rs:66:1
+     |
+  66 | pub enum EntryProblem {
+     | --------------------- variant `Duplicated` not found here
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+    --> crates\core\archi\src\api\paths_test.rs:1186:9
+     |
+1186 |         entry_state(temp.root(), &pair, &dir_root),
+     |         ^^^^^^^^^^^              ----- unexpected argument #2 of type `&[dto::ArchiElement; 2]`
+     |
+note: function defined here
+    --> crates\core\archi\src\api\paths.rs:416:8
+     |
+ 416 | pub fn entry_state(root: &Path, element: &ArchiElement) -> EntryState {
+     |        ^^^^^^^^^^^
+help: remove the extra argument
+     |
+1186 -         entry_state(temp.root(), &pair, &dir_root),
+1186 +         entry_state(temp.root(), &dir_root),
+     |
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+    --> crates\core\archi\src\api\paths_test.rs:1201:15
+     |
+1201 |         match entry_state(temp.root(), &ghosts, element) {
+     |               ^^^^^^^^^^^              ------- unexpected argument #2 of type `&[dto::ArchiElement; 2]`
+     |
+note: function defined here
+    --> crates\core\archi\src\api\paths.rs:416:8
+     |
+ 416 | pub fn entry_state(root: &Path, element: &ArchiElement) -> EntryState {
+     |        ^^^^^^^^^^^
+help: remove the extra argument
+     |
+1201 -         match entry_state(temp.root(), &ghosts, element) {
+1201 +         match entry_state(temp.root(), element) {
+     |
+
+error[E0599]: no variant named `Duplicated` found for enum `api::paths::EntryProblem`
+    --> crates\core\archi\src\api\paths_test.rs:1202:47
+     |
+1202 |             EntryState::Invalid(EntryProblem::Duplicated { entry, other_fqn }) => {
+     |                                               ^^^^^^^^^^ variant not found in `api::paths::EntryProblem`
+     |
+    ::: crates\core\archi\src\api\paths.rs:66:1
+     |
+  66 | pub enum EntryProblem {
+     | --------------------- variant `Duplicated` not found here
+
+error[E0599]: no variant named `OutsidePath` found for enum `api::paths::EntryProblem`
+    --> crates\core\archi\src\api\paths_test.rs:1229:23
+     |
+1229 |         EntryProblem::OutsidePath {
+     |                       ^^^^^^^^^^^ variant not found in `api::paths::EntryProblem`
+     |
+    ::: crates\core\archi\src\api\paths.rs:66:1
+     |
+  66 | pub enum EntryProblem {
+     | --------------------- variant `OutsidePath` not found here
+
+error[E0599]: no variant named `Duplicated` found for enum `api::paths::EntryProblem`
+    --> crates\core\archi\src\api\paths_test.rs:1235:23
+     |
+1235 |         EntryProblem::Duplicated {
+     |                       ^^^^^^^^^^ variant not found in `api::paths::EntryProblem`
+     |
+    ::: crates\core\archi\src\api\paths.rs:66:1
+     |
+  66 | pub enum EntryProblem {
+     | --------------------- variant `Duplicated` not found here
+
+error[E0308]: mismatched types
+    --> crates\core\archi\src\api\paths_test.rs:1241:5
+     |
+1241 |     assert_ne!(resolved, EntryState::Absent, "三态互不相等");
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |     |
+     |     expected `EntryState`, found enum constructor
+     |     expected because this is `api::paths::EntryState`
+     |
+    ::: crates\core\archi\src\api\paths.rs:96:5
+     |
+  96 |     Absent(EntryAbsence),
+     |     ------ `Absent` defines an enum variant constructor here, which should be called
+     |
+     = note:          expected enum `api::paths::EntryState`
+             found enum constructor `fn(dto::EntryAbsence) -> api::paths::EntryState {api::paths::EntryState::Absent}`
+help: use parentheses to construct this tuple variant
+    -->  C:\Users\wps\.rustup\toolchains\stable-x86_64-pc-windows-msvc\lib/rustlib/src/rust\library\core\src\macros\mod.rs:115:33
+     |
+ 115 |                 if *left_val == (*right_val)(/* dto::EntryAbsence */) {
+     |                                 +          ++++++++++++++++++++++++++
+
+error[E0277]: `fn(dto::EntryAbsence) -> api::paths::EntryState {api::paths::EntryState::Absent}` doesn't implement `std::fmt::Debug`
+    --> crates\core\archi\src\api\paths_test.rs:1241:5
+     |
+1241 |     assert_ne!(resolved, EntryState::Absent, "三态互不相等");
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+     |
+    ::: crates\core\archi\src\api\paths.rs:96:5
+     |
+  96 |     Absent(EntryAbsence),
+     |     ------ consider calling the constructor for `api::paths::EntryState::Absent`
+     |
+     = help: the trait `std::fmt::Debug` is not implemented for fn item `fn(dto::EntryAbsence) -> api::paths::EntryState {api::paths::EntryState::Absent}`
+     = help: use parentheses to construct this tuple variant: `api::paths::EntryState::Absent(/* dto::EntryAbsence */)`
+
+error[E0369]: binary operation `==` cannot be applied to type `fn(dto::EntryAbsence) -> api::paths::EntryState {api::paths::EntryState::Absent}`
+    --> crates\core\archi\src\api\paths_test.rs:1245:9
+     |
+1245 | /         assert_ne!(
+1246 | |             EntryState::Absent,
+1247 | |             invalid,
+1248 | |             "Absent ≠ Invalid（{problem:?}）"
+1249 | |         );
+     | |         ^
+     | |         |
+     | |_________fn(dto::EntryAbsence) -> api::paths::EntryState {api::paths::EntryState::Absent}
+     |           api::paths::EntryState
+
+error[E0277]: `fn(dto::EntryAbsence) -> api::paths::EntryState {api::paths::EntryState::Absent}` doesn't implement `std::fmt::Debug`
+    --> crates\core\archi\src\api\paths_test.rs:1245:9
+     |
+1245 | /         assert_ne!(
+1246 | |             EntryState::Absent,
+1247 | |             invalid,
+1248 | |             "Absent ≠ Invalid（{problem:?}）"
+1249 | |         );
+     | |_________^ unsatisfied trait bound
+     |
+    ::: crates\core\archi\src\api\paths.rs:96:5
+     |
+  96 |       Absent(EntryAbsence),
+     |       ------ consider calling the constructor for `api::paths::EntryState::Absent`
+     |
+     = help: the trait `std::fmt::Debug` is not implemented for fn item `fn(dto::EntryAbsence) -> api::paths::EntryState {api::paths::EntryState::Absent}`
+     = help: use parentheses to construct this tuple variant: `api::paths::EntryState::Absent(/* dto::EntryAbsence */)`
+
+error[E0599]: no variant named `Duplicated` found for enum `api::paths::EntryProblem`
+    --> crates\core\archi\src\api\paths_test.rs:1259:23
+     |
+1259 |         EntryProblem::Duplicated {
+     |                       ^^^^^^^^^^ variant not found in `api::paths::EntryProblem`
+     |
+    ::: crates\core\archi\src\api\paths.rs:66:1
+     |
+  66 | pub enum EntryProblem {
+     | --------------------- variant `Duplicated` not found here
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+    --> crates\core\archi\src\api\paths_test.rs:2985:9
+     |
+2985 |         generation_entry(
+     |         ^^^^^^^^^^^^^^^^
+2986 |             temp.root(),
+2987 |             std::slice::from_ref(&crate_element),
+     |             ------------------------------------ unexpected argument #2 of type `&[dto::ArchiElement]`
+     |
+note: function defined here
+    --> crates\core\archi\src\api\paths.rs:424:8
+     |
+ 424 | pub fn generation_entry(root: &Path, element: &ArchiElement) -> EntryState {
+     |        ^^^^^^^^^^^^^^^^
+help: remove the extra argument
+     |
+2986 -             temp.root(),
+2987 -             std::slice::from_ref(&crate_element),
+2986 +             temp.root(),
+     |
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+    --> crates\core\archi\src\api\paths_test.rs:2997:9
+     |
+2997 |         entry_state(
+     |         ^^^^^^^^^^^
+2998 |             temp.root(),
+2999 |             std::slice::from_ref(&crate_element),
+     |             ------------------------------------ unexpected argument #2 of type `&[dto::ArchiElement]`
+     |
+note: function defined here
+    --> crates\core\archi\src\api\paths.rs:416:8
+     |
+ 416 | pub fn entry_state(root: &Path, element: &ArchiElement) -> EntryState {
+     |        ^^^^^^^^^^^
+help: remove the extra argument
+     |
+2998 -             temp.root(),
+2999 -             std::slice::from_ref(&crate_element),
+2998 +             temp.root(),
+     |
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+    --> crates\core\archi\src\api\paths_test.rs:3011:9
+     |
+3011 |         generation_entry(temp.root(), std::slice::from_ref(&subdir), &subdir),
+     |         ^^^^^^^^^^^^^^^^              ----------------------------- unexpected argument #2 of type `&[dto::ArchiElement]`
+     |
+note: function defined here
+    --> crates\core\archi\src\api\paths.rs:424:8
+     |
+ 424 | pub fn generation_entry(root: &Path, element: &ArchiElement) -> EntryState {
+     |        ^^^^^^^^^^^^^^^^
+help: remove the extra argument
+     |
+3011 -         generation_entry(temp.root(), std::slice::from_ref(&subdir), &subdir),
+3011 +         generation_entry(temp.root(), &subdir),
+     |
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+    --> crates\core\archi\src\api\paths_test.rs:3026:9
+     |
+3026 |         generation_entry(temp.root(), std::slice::from_ref(&single), &single),
+     |         ^^^^^^^^^^^^^^^^              ----------------------------- unexpected argument #2 of type `&[dto::ArchiElement]`
+     |
+note: function defined here
+    --> crates\core\archi\src\api\paths.rs:424:8
+     |
+ 424 | pub fn generation_entry(root: &Path, element: &ArchiElement) -> EntryState {
+     |        ^^^^^^^^^^^^^^^^
+help: remove the extra argument
+     |
+3026 -         generation_entry(temp.root(), std::slice::from_ref(&single), &single),
+3026 +         generation_entry(temp.root(), &single),
+     |
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+    --> crates\core\archi\src\api\paths_test.rs:3041:9
+     |
+3041 |         generation_entry(temp.root(), std::slice::from_ref(&messy), &messy),
+     |         ^^^^^^^^^^^^^^^^              ---------------------------- unexpected argument #2 of type `&[dto::ArchiElement]`
+     |
+note: function defined here
+    --> crates\core\archi\src\api\paths.rs:424:8
+     |
+ 424 | pub fn generation_entry(root: &Path, element: &ArchiElement) -> EntryState {
+     |        ^^^^^^^^^^^^^^^^
+help: remove the extra argument
+     |
+3041 -         generation_entry(temp.root(), std::slice::from_ref(&messy), &messy),
+3041 +         generation_entry(temp.root(), &messy),
+     |
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+    --> crates\core\archi\src\api\paths_test.rs:3060:21
+     |
+3060 |     let generated = generation_entry(temp.root(), std::slice::from_ref(&malformed), &malformed);
+     |                     ^^^^^^^^^^^^^^^^              -------------------------------- unexpected argument #2 of type `&[dto::ArchiElement]`
+     |
+note: function defined here
+    --> crates\core\archi\src\api\paths.rs:424:8
+     |
+ 424 | pub fn generation_entry(root: &Path, element: &ArchiElement) -> EntryState {
+     |        ^^^^^^^^^^^^^^^^
+help: remove the extra argument
+     |
+3060 -     let generated = generation_entry(temp.root(), std::slice::from_ref(&malformed), &malformed);
+3060 +     let generated = generation_entry(temp.root(), &malformed);
+     |
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+    --> crates\core\archi\src\api\paths_test.rs:3063:9
+     |
+3063 |         entry_state(temp.root(), std::slice::from_ref(&malformed), &malformed),
+     |         ^^^^^^^^^^^              -------------------------------- unexpected argument #2 of type `&[dto::ArchiElement]`
+     |
+note: function defined here
+    --> crates\core\archi\src\api\paths.rs:416:8
+     |
+ 416 | pub fn entry_state(root: &Path, element: &ArchiElement) -> EntryState {
+     |        ^^^^^^^^^^^
+help: remove the extra argument
+     |
+3063 -         entry_state(temp.root(), std::slice::from_ref(&malformed), &malformed),
+3063 +         entry_state(temp.root(), &malformed),
+     |
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+    --> crates\core\archi\src\api\paths_test.rs:3077:9
+     |
+3077 |         generation_entry(temp.root(), std::slice::from_ref(&outside), &outside),
+     |         ^^^^^^^^^^^^^^^^              ------------------------------ unexpected argument #2 of type `&[dto::ArchiElement]`
+     |
+note: function defined here
+    --> crates\core\archi\src\api\paths.rs:424:8
+     |
+ 424 | pub fn generation_entry(root: &Path, element: &ArchiElement) -> EntryState {
+     |        ^^^^^^^^^^^^^^^^
+help: remove the extra argument
+     |
+3077 -         generation_entry(temp.root(), std::slice::from_ref(&outside), &outside),
+3077 +         generation_entry(temp.root(), &outside),
+     |
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+    --> crates\core\archi\src\api\paths_test.rs:3078:9
+     |
+3078 |         entry_state(temp.root(), std::slice::from_ref(&outside), &outside),
+     |         ^^^^^^^^^^^              ------------------------------ unexpected argument #2 of type `&[dto::ArchiElement]`
+     |
+note: function defined here
+    --> crates\core\archi\src\api\paths.rs:416:8
+     |
+ 416 | pub fn entry_state(root: &Path, element: &ArchiElement) -> EntryState {
+     |        ^^^^^^^^^^^
+help: remove the extra argument
+     |
+3078 -         entry_state(temp.root(), std::slice::from_ref(&outside), &outside),
+3078 +         entry_state(temp.root(), &outside),
+     |
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+    --> crates\core\archi\src\api\paths_test.rs:3087:25
+     |
+3087 |         let generated = generation_entry(temp.root(), &both, element);
+     |                         ^^^^^^^^^^^^^^^^              ----- unexpected argument #2 of type `&std::vec::Vec<dto::ArchiElement>`
+     |
+note: function defined here
+    --> crates\core\archi\src\api\paths.rs:424:8
+     |
+ 424 | pub fn generation_entry(root: &Path, element: &ArchiElement) -> EntryState {
+     |        ^^^^^^^^^^^^^^^^
+help: remove the extra argument
+     |
+3087 -         let generated = generation_entry(temp.root(), &both, element);
+3087 +         let generated = generation_entry(temp.root(), element);
+     |
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+    --> crates\core\archi\src\api\paths_test.rs:3090:13
+     |
+3090 |             entry_state(temp.root(), &both, element),
+     |             ^^^^^^^^^^^              ----- unexpected argument #2 of type `&std::vec::Vec<dto::ArchiElement>`
+     |
+note: function defined here
+    --> crates\core\archi\src\api\paths.rs:416:8
+     |
+ 416 | pub fn entry_state(root: &Path, element: &ArchiElement) -> EntryState {
+     |        ^^^^^^^^^^^
+help: remove the extra argument
+     |
+3090 -             entry_state(temp.root(), &both, element),
+3090 +             entry_state(temp.root(), element),
+     |
+
+error[E0599]: no variant named `Duplicated` found for enum `api::paths::EntryProblem`
+    --> crates\core\archi\src\api\paths_test.rs:3095:47
+     |
+3095 |             EntryState::Invalid(EntryProblem::Duplicated { other_fqn, .. }) => {
+     |                                               ^^^^^^^^^^ variant not found in `api::paths::EntryProblem`
+     |
+    ::: crates\core\archi\src\api\paths.rs:66:1
+     |
+  66 | pub enum EntryProblem {
+     | --------------------- variant `Duplicated` not found here
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+    --> crates\core\archi\src\api\paths_test.rs:3128:25
+     |
+3128 |         let generated = generation_entry(temp.root(), std::slice::from_ref(&target), &target);
+     |                         ^^^^^^^^^^^^^^^^              ----------------------------- unexpected argument #2 of type `&[dto::ArchiElement]`
+     |
+note: function defined here
+    --> crates\core\archi\src\api\paths.rs:424:8
+     |
+ 424 | pub fn generation_entry(root: &Path, element: &ArchiElement) -> EntryState {
+     |        ^^^^^^^^^^^^^^^^
+help: remove the extra argument
+     |
+3128 -         let generated = generation_entry(temp.root(), std::slice::from_ref(&target), &target);
+3128 +         let generated = generation_entry(temp.root(), &target);
+     |
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+    --> crates\core\archi\src\api\paths_test.rs:3138:13
+     |
+3138 |             entry_state(temp.root(), std::slice::from_ref(&target), &target),
+     |             ^^^^^^^^^^^              ----------------------------- unexpected argument #2 of type `&[dto::ArchiElement]`
+     |
+note: function defined here
+    --> crates\core\archi\src\api\paths.rs:416:8
+     |
+ 416 | pub fn entry_state(root: &Path, element: &ArchiElement) -> EntryState {
+     |        ^^^^^^^^^^^
+help: remove the extra argument
+     |
+3138 -             entry_state(temp.root(), std::slice::from_ref(&target), &target),
+3138 +             entry_state(temp.root(), &target),
+     |
+
+error[E0599]: no variant named `OutsidePath` found for enum `api::paths::EntryProblem`
+    --> crates\core\archi\src\api\paths_test.rs:3146:62
+     |
+3146 |     let expected_outside = EntryState::Invalid(EntryProblem::OutsidePath {
+     |                                                              ^^^^^^^^^^^ variant not found in `api::paths::EntryProblem`
+     |
+    ::: crates\core\archi\src\api\paths.rs:66:1
+     |
+  66 | pub enum EntryProblem {
+     | --------------------- variant `OutsidePath` not found here
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+    --> crates\core\archi\src\api\paths_test.rs:3150:9
+     |
+3150 |         generation_entry(
+     |         ^^^^^^^^^^^^^^^^
+3151 |             temp.root(),
+3152 |             std::slice::from_ref(&emoji_outside),
+     |             ------------------------------------ unexpected argument #2 of type `&[dto::ArchiElement]`
+     |
+note: function defined here
+    --> crates\core\archi\src\api\paths.rs:424:8
+     |
+ 424 | pub fn generation_entry(root: &Path, element: &ArchiElement) -> EntryState {
+     |        ^^^^^^^^^^^^^^^^
+help: remove the extra argument
+     |
+3151 -             temp.root(),
+3152 -             std::slice::from_ref(&emoji_outside),
+3151 +             temp.root(),
+     |
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+    --> crates\core\archi\src\api\paths_test.rs:3159:9
+     |
+3159 |         entry_state(
+     |         ^^^^^^^^^^^
+3160 |             temp.root(),
+3161 |             std::slice::from_ref(&emoji_outside),
+     |             ------------------------------------ unexpected argument #2 of type `&[dto::ArchiElement]`
+     |
+note: function defined here
+    --> crates\core\archi\src\api\paths.rs:416:8
+     |
+ 416 | pub fn entry_state(root: &Path, element: &ArchiElement) -> EntryState {
+     |        ^^^^^^^^^^^
+help: remove the extra argument
+     |
+3160 -             temp.root(),
+3161 -             std::slice::from_ref(&emoji_outside),
+3160 +             temp.root(),
+     |
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+    --> crates\core\archi\src\api\paths_test.rs:3171:25
+     |
+3171 |         let generated = generation_entry(temp.root(), std::slice::from_ref(&target), &target);
+     |                         ^^^^^^^^^^^^^^^^              ----------------------------- unexpected argument #2 of type `&[dto::ArchiElement]`
+     |
+note: function defined here
+    --> crates\core\archi\src\api\paths.rs:424:8
+     |
+ 424 | pub fn generation_entry(root: &Path, element: &ArchiElement) -> EntryState {
+     |        ^^^^^^^^^^^^^^^^
+help: remove the extra argument
+     |
+3171 -         let generated = generation_entry(temp.root(), std::slice::from_ref(&target), &target);
+3171 +         let generated = generation_entry(temp.root(), &target);
+     |
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+    --> crates\core\archi\src\api\paths_test.rs:3181:13
+     |
+3181 |             entry_state(temp.root(), std::slice::from_ref(&target), &target),
+     |             ^^^^^^^^^^^              ----------------------------- unexpected argument #2 of type `&[dto::ArchiElement]`
+     |
+note: function defined here
+    --> crates\core\archi\src\api\paths.rs:416:8
+     |
+ 416 | pub fn entry_state(root: &Path, element: &ArchiElement) -> EntryState {
+     |        ^^^^^^^^^^^
+help: remove the extra argument
+     |
+3181 -             entry_state(temp.root(), std::slice::from_ref(&target), &target),
+3181 +             entry_state(temp.root(), &target),
+     |
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+    --> crates\core\archi\src\api\paths_test.rs:3193:9
+     |
+3193 |         generation_entry(
+     |         ^^^^^^^^^^^^^^^^
+3194 |             temp.root(),
+3195 |             std::slice::from_ref(&long_target),
+     |             ---------------------------------- unexpected argument #2 of type `&[dto::ArchiElement]`
+     |
+note: function defined here
+    --> crates\core\archi\src\api\paths.rs:424:8
+     |
+ 424 | pub fn generation_entry(root: &Path, element: &ArchiElement) -> EntryState {
+     |        ^^^^^^^^^^^^^^^^
+help: remove the extra argument
+     |
+3194 -             temp.root(),
+3195 -             std::slice::from_ref(&long_target),
+3194 +             temp.root(),
+     |
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+    --> crates\core\archi\src\api\paths_test.rs:3205:9
+     |
+3205 |         entry_state(
+     |         ^^^^^^^^^^^
+3206 |             temp.root(),
+3207 |             std::slice::from_ref(&long_target),
+     |             ---------------------------------- unexpected argument #2 of type `&[dto::ArchiElement]`
+     |
+note: function defined here
+    --> crates\core\archi\src\api\paths.rs:416:8
+     |
+ 416 | pub fn entry_state(root: &Path, element: &ArchiElement) -> EntryState {
+     |        ^^^^^^^^^^^
+help: remove the extra argument
+     |
+3206 -             temp.root(),
+3207 -             std::slice::from_ref(&long_target),
+3206 +             temp.root(),
+     |
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+    --> crates\core\archi\src\api\paths_test.rs:3229:13
+     |
+3229 |             generation_entry(temp.root(), std::slice::from_ref(&file_root), &file_root),
+     |             ^^^^^^^^^^^^^^^^              -------------------------------- unexpected argument #2 of type `&[dto::ArchiElement]`
+     |
+note: function defined here
+    --> crates\core\archi\src\api\paths.rs:424:8
+     |
+ 424 | pub fn generation_entry(root: &Path, element: &ArchiElement) -> EntryState {
+     |        ^^^^^^^^^^^^^^^^
+help: remove the extra argument
+     |
+3229 -             generation_entry(temp.root(), std::slice::from_ref(&file_root), &file_root),
+3229 +             generation_entry(temp.root(), &file_root),
+     |
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+    --> crates\core\archi\src\api\paths_test.rs:3237:13
+     |
+3237 |             entry_state(temp.root(), std::slice::from_ref(&file_root), &file_root),
+     |             ^^^^^^^^^^^              -------------------------------- unexpected argument #2 of type `&[dto::ArchiElement]`
+     |
+note: function defined here
+    --> crates\core\archi\src\api\paths.rs:416:8
+     |
+ 416 | pub fn entry_state(root: &Path, element: &ArchiElement) -> EntryState {
+     |        ^^^^^^^^^^^
+help: remove the extra argument
+     |
+3237 -             entry_state(temp.root(), std::slice::from_ref(&file_root), &file_root),
+3237 +             entry_state(temp.root(), &file_root),
+     |
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+    --> crates\core\archi\src\api\paths_test.rs:3254:9
+     |
+3254 |         entry_state(temp.root(), std::slice::from_ref(&file_root), &file_root),
+     |         ^^^^^^^^^^^              -------------------------------- unexpected argument #2 of type `&[dto::ArchiElement]`
+     |
+note: function defined here
+    --> crates\core\archi\src\api\paths.rs:416:8
+     |
+ 416 | pub fn entry_state(root: &Path, element: &ArchiElement) -> EntryState {
+     |        ^^^^^^^^^^^
+help: remove the extra argument
+     |
+3254 -         entry_state(temp.root(), std::slice::from_ref(&file_root), &file_root),
+3254 +         entry_state(temp.root(), &file_root),
+     |
+
+error[E0308]: mismatched types
+    --> crates\core\archi\src\api\paths_test.rs:3255:9
+     |
+3255 |         EntryState::Absent,
+     |         ^^^^^^^^^^^^^^^^^^ expected `EntryState`, found enum constructor
+     |
+    ::: crates\core\archi\src\api\paths.rs:96:5
+     |
+  96 |     Absent(EntryAbsence),
+     |     ------ `Absent` defines an enum variant constructor here, which should be called
+     |
+     = note:          expected enum `api::paths::EntryState`
+             found enum constructor `fn(dto::EntryAbsence) -> api::paths::EntryState {api::paths::EntryState::Absent}`
+help: use parentheses to construct this tuple variant
+     |
+3255 |         EntryState::Absent(/* dto::EntryAbsence */),
+     |                           +++++++++++++++++++++++++
+
+error[E0277]: `fn(dto::EntryAbsence) -> api::paths::EntryState {api::paths::EntryState::Absent}` doesn't implement `std::fmt::Debug`
+    --> crates\core\archi\src\api\paths_test.rs:3253:5
+     |
+3253 | /     assert_eq!(
+3254 | |         entry_state(temp.root(), std::slice::from_ref(&file_root), &file_root),
+3255 | |         EntryState::Absent,
+3256 | |         "检查面：约定默认全不落盘 ⇒ Absent"
+3257 | |     );
+     | |_____^ unsatisfied trait bound
+     |
+    ::: crates\core\archi\src\api\paths.rs:96:5
+     |
+  96 |       Absent(EntryAbsence),
+     |       ------ consider calling the constructor for `api::paths::EntryState::Absent`
+     |
+     = help: the trait `std::fmt::Debug` is not implemented for fn item `fn(dto::EntryAbsence) -> api::paths::EntryState {api::paths::EntryState::Absent}`
+     = help: use parentheses to construct this tuple variant: `api::paths::EntryState::Absent(/* dto::EntryAbsence */)`
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+    --> crates\core\archi\src\api\paths_test.rs:3259:9
+     |
+3259 |         generation_entry(temp.root(), std::slice::from_ref(&file_root), &file_root),
+     |         ^^^^^^^^^^^^^^^^              -------------------------------- unexpected argument #2 of type `&[dto::ArchiElement]`
+     |
+note: function defined here
+    --> crates\core\archi\src\api\paths.rs:424:8
+     |
+ 424 | pub fn generation_entry(root: &Path, element: &ArchiElement) -> EntryState {
+     |        ^^^^^^^^^^^^^^^^
+help: remove the extra argument
+     |
+3259 -         generation_entry(temp.root(), std::slice::from_ref(&file_root), &file_root),
+3259 +         generation_entry(temp.root(), &file_root),
+     |
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+    --> crates\core\archi\src\api\paths_test.rs:3281:13
+     |
+3281 |             generation_entry(temp.root(), std::slice::from_ref(&target), &target),
+     |             ^^^^^^^^^^^^^^^^              ----------------------------- unexpected argument #2 of type `&[dto::ArchiElement]`
+     |
+note: function defined here
+    --> crates\core\archi\src\api\paths.rs:424:8
+     |
+ 424 | pub fn generation_entry(root: &Path, element: &ArchiElement) -> EntryState {
+     |        ^^^^^^^^^^^^^^^^
+help: remove the extra argument
+     |
+3281 -             generation_entry(temp.root(), std::slice::from_ref(&target), &target),
+3281 +             generation_entry(temp.root(), &target),
+     |
+
+error[E0308]: mismatched types
+    --> crates\core\archi\src\api\paths_test.rs:3282:13
+     |
+3282 |             EntryState::Absent,
+     |             ^^^^^^^^^^^^^^^^^^ expected `EntryState`, found enum constructor
+     |
+    ::: crates\core\archi\src\api\paths.rs:96:5
+     |
+  96 |     Absent(EntryAbsence),
+     |     ------ `Absent` defines an enum variant constructor here, which should be called
+     |
+     = note:          expected enum `api::paths::EntryState`
+             found enum constructor `fn(dto::EntryAbsence) -> api::paths::EntryState {api::paths::EntryState::Absent}`
+help: use parentheses to construct this tuple variant
+     |
+3282 |             EntryState::Absent(/* dto::EntryAbsence */),
+     |                               +++++++++++++++++++++++++
+
+error[E0277]: `fn(dto::EntryAbsence) -> api::paths::EntryState {api::paths::EntryState::Absent}` doesn't implement `std::fmt::Debug`
+    --> crates\core\archi\src\api\paths_test.rs:3280:9
+     |
+3280 | /         assert_eq!(
+3281 | |             generation_entry(temp.root(), std::slice::from_ref(&target), &target),
+3282 | |             EntryState::Absent,
+3283 | |             "{root_path}：四候选全不落盘 ⇒ 生成面也 Absent（不为目录型根造启发式）"
+3284 | |         );
+     | |_________^ unsatisfied trait bound
+     |
+    ::: crates\core\archi\src\api\paths.rs:96:5
+     |
+  96 |       Absent(EntryAbsence),
+     |       ------ consider calling the constructor for `api::paths::EntryState::Absent`
+     |
+     = help: the trait `std::fmt::Debug` is not implemented for fn item `fn(dto::EntryAbsence) -> api::paths::EntryState {api::paths::EntryState::Absent}`
+     = help: use parentheses to construct this tuple variant: `api::paths::EntryState::Absent(/* dto::EntryAbsence */)`
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+    --> crates\core\archi\src\api\paths_test.rs:3286:13
+     |
+3286 |             entry_state(temp.root(), std::slice::from_ref(&target), &target),
+     |             ^^^^^^^^^^^              ----------------------------- unexpected argument #2 of type `&[dto::ArchiElement]`
+     |
+note: function defined here
+    --> crates\core\archi\src\api\paths.rs:416:8
+     |
+ 416 | pub fn entry_state(root: &Path, element: &ArchiElement) -> EntryState {
+     |        ^^^^^^^^^^^
+help: remove the extra argument
+     |
+3286 -             entry_state(temp.root(), std::slice::from_ref(&target), &target),
+3286 +             entry_state(temp.root(), &target),
+     |
+
+error[E0308]: mismatched types
+    --> crates\core\archi\src\api\paths_test.rs:3287:13
+     |
+3287 |             EntryState::Absent,
+     |             ^^^^^^^^^^^^^^^^^^ expected `EntryState`, found enum constructor
+     |
+    ::: crates\core\archi\src\api\paths.rs:96:5
+     |
+  96 |     Absent(EntryAbsence),
+     |     ------ `Absent` defines an enum variant constructor here, which should be called
+     |
+     = note:          expected enum `api::paths::EntryState`
+             found enum constructor `fn(dto::EntryAbsence) -> api::paths::EntryState {api::paths::EntryState::Absent}`
+help: use parentheses to construct this tuple variant
+     |
+3287 |             EntryState::Absent(/* dto::EntryAbsence */),
+     |                               +++++++++++++++++++++++++
+
+error[E0277]: `fn(dto::EntryAbsence) -> api::paths::EntryState {api::paths::EntryState::Absent}` doesn't implement `std::fmt::Debug`
+    --> crates\core\archi\src\api\paths_test.rs:3285:9
+     |
+3285 | /         assert_eq!(
+3286 | |             entry_state(temp.root(), std::slice::from_ref(&target), &target),
+3287 | |             EntryState::Absent,
+3288 | |             "{root_path}：检查面同判 Absent"
+3289 | |         );
+     | |_________^ unsatisfied trait bound
+     |
+    ::: crates\core\archi\src\api\paths.rs:96:5
+     |
+  96 |       Absent(EntryAbsence),
+     |       ------ consider calling the constructor for `api::paths::EntryState::Absent`
+     |
+     = help: the trait `std::fmt::Debug` is not implemented for fn item `fn(dto::EntryAbsence) -> api::paths::EntryState {api::paths::EntryState::Absent}`
+     = help: use parentheses to construct this tuple variant: `api::paths::EntryState::Absent(/* dto::EntryAbsence */)`
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+    --> crates\core\archi\src\api\paths_test.rs:3301:9
+     |
+3301 |         generation_entry(temp.root(), std::slice::from_ref(&target), &target),
+     |         ^^^^^^^^^^^^^^^^              ----------------------------- unexpected argument #2 of type `&[dto::ArchiElement]`
+     |
+note: function defined here
+    --> crates\core\archi\src\api\paths.rs:424:8
+     |
+ 424 | pub fn generation_entry(root: &Path, element: &ArchiElement) -> EntryState {
+     |        ^^^^^^^^^^^^^^^^
+help: remove the extra argument
+     |
+3301 -         generation_entry(temp.root(), std::slice::from_ref(&target), &target),
+3301 +         generation_entry(temp.root(), &target),
+     |
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+    --> crates\core\archi\src\api\paths_test.rs:3309:9
+     |
+3309 |         entry_state(temp.root(), std::slice::from_ref(&target), &target),
+     |         ^^^^^^^^^^^              ----------------------------- unexpected argument #2 of type `&[dto::ArchiElement]`
+     |
+note: function defined here
+    --> crates\core\archi\src\api\paths.rs:416:8
+     |
+ 416 | pub fn entry_state(root: &Path, element: &ArchiElement) -> EntryState {
+     |        ^^^^^^^^^^^
+help: remove the extra argument
+     |
+3309 -         entry_state(temp.root(), std::slice::from_ref(&target), &target),
+3309 +         entry_state(temp.root(), &target),
+     |
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+    --> crates\core\archi\src\api\paths_test.rs:3325:9
+     |
+3325 |         generation_entry(temp.root(), std::slice::from_ref(&target), &target),
+     |         ^^^^^^^^^^^^^^^^              ----------------------------- unexpected argument #2 of type `&[dto::ArchiElement]`
+     |
+note: function defined here
+    --> crates\core\archi\src\api\paths.rs:424:8
+     |
+ 424 | pub fn generation_entry(root: &Path, element: &ArchiElement) -> EntryState {
+     |        ^^^^^^^^^^^^^^^^
+help: remove the extra argument
+     |
+3325 -         generation_entry(temp.root(), std::slice::from_ref(&target), &target),
+3325 +         generation_entry(temp.root(), &target),
+     |
+
+error[E0308]: mismatched types
+    --> crates\core\archi\src\api\paths_test.rs:3326:9
+     |
+3326 |         EntryState::Absent,
+     |         ^^^^^^^^^^^^^^^^^^ expected `EntryState`, found enum constructor
+     |
+    ::: crates\core\archi\src\api\paths.rs:96:5
+     |
+  96 |     Absent(EntryAbsence),
+     |     ------ `Absent` defines an enum variant constructor here, which should be called
+     |
+     = note:          expected enum `api::paths::EntryState`
+             found enum constructor `fn(dto::EntryAbsence) -> api::paths::EntryState {api::paths::EntryState::Absent}`
+help: use parentheses to construct this tuple variant
+     |
+3326 |         EntryState::Absent(/* dto::EntryAbsence */),
+     |                           +++++++++++++++++++++++++
+
+error[E0277]: `fn(dto::EntryAbsence) -> api::paths::EntryState {api::paths::EntryState::Absent}` doesn't implement `std::fmt::Debug`
+    --> crates\core\archi\src\api\paths_test.rs:3324:5
+     |
+3324 | /     assert_eq!(
+3325 | |         generation_entry(temp.root(), std::slice::from_ref(&target), &target),
+3326 | |         EntryState::Absent,
+3327 | |         "目录型根四候选全不落盘 ⇒ 生成面 Absent（零产出）"
+3328 | |     );
+     | |_____^ unsatisfied trait bound
+     |
+    ::: crates\core\archi\src\api\paths.rs:96:5
+     |
+  96 |       Absent(EntryAbsence),
+     |       ------ consider calling the constructor for `api::paths::EntryState::Absent`
+     |
+     = help: the trait `std::fmt::Debug` is not implemented for fn item `fn(dto::EntryAbsence) -> api::paths::EntryState {api::paths::EntryState::Absent}`
+     = help: use parentheses to construct this tuple variant: `api::paths::EntryState::Absent(/* dto::EntryAbsence */)`
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+    --> crates\core\archi\src\api\paths_test.rs:3330:9
+     |
+3330 |         entry_state(temp.root(), std::slice::from_ref(&target), &target),
+     |         ^^^^^^^^^^^              ----------------------------- unexpected argument #2 of type `&[dto::ArchiElement]`
+     |
+note: function defined here
+    --> crates\core\archi\src\api\paths.rs:416:8
+     |
+ 416 | pub fn entry_state(root: &Path, element: &ArchiElement) -> EntryState {
+     |        ^^^^^^^^^^^
+help: remove the extra argument
+     |
+3330 -         entry_state(temp.root(), std::slice::from_ref(&target), &target),
+3330 +         entry_state(temp.root(), &target),
+     |
+
+error[E0308]: mismatched types
+    --> crates\core\archi\src\api\paths_test.rs:3331:9
+     |
+3331 |         EntryState::Absent,
+     |         ^^^^^^^^^^^^^^^^^^ expected `EntryState`, found enum constructor
+     |
+    ::: crates\core\archi\src\api\paths.rs:96:5
+     |
+  96 |     Absent(EntryAbsence),
+     |     ------ `Absent` defines an enum variant constructor here, which should be called
+     |
+     = note:          expected enum `api::paths::EntryState`
+             found enum constructor `fn(dto::EntryAbsence) -> api::paths::EntryState {api::paths::EntryState::Absent}`
+help: use parentheses to construct this tuple variant
+     |
+3331 |         EntryState::Absent(/* dto::EntryAbsence */),
+     |                           +++++++++++++++++++++++++
+
+error[E0277]: `fn(dto::EntryAbsence) -> api::paths::EntryState {api::paths::EntryState::Absent}` doesn't implement `std::fmt::Debug`
+    --> crates\core\archi\src\api\paths_test.rs:3329:5
+     |
+3329 | /     assert_eq!(
+3330 | |         entry_state(temp.root(), std::slice::from_ref(&target), &target),
+3331 | |         EntryState::Absent,
+3332 | |         "检查面同判 Absent"
+3333 | |     );
+     | |_____^ unsatisfied trait bound
+     |
+    ::: crates\core\archi\src\api\paths.rs:96:5
+     |
+  96 |       Absent(EntryAbsence),
+     |       ------ consider calling the constructor for `api::paths::EntryState::Absent`
+     |
+     = help: the trait `std::fmt::Debug` is not implemented for fn item `fn(dto::EntryAbsence) -> api::paths::EntryState {api::paths::EntryState::Absent}`
+     = help: use parentheses to construct this tuple variant: `api::paths::EntryState::Absent(/* dto::EntryAbsence */)`
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+    --> crates\core\archi\src\api\paths_test.rs:3351:9
+     |
+3351 |         generation_entry(temp.root(), std::slice::from_ref(&target), &target),
+     |         ^^^^^^^^^^^^^^^^              ----------------------------- unexpected argument #2 of type `&[dto::ArchiElement]`
+     |
+note: function defined here
+    --> crates\core\archi\src\api\paths.rs:424:8
+     |
+ 424 | pub fn generation_entry(root: &Path, element: &ArchiElement) -> EntryState {
+     |        ^^^^^^^^^^^^^^^^
+help: remove the extra argument
+     |
+3351 -         generation_entry(temp.root(), std::slice::from_ref(&target), &target),
+3351 +         generation_entry(temp.root(), &target),
+     |
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+    --> crates\core\archi\src\api\paths_test.rs:3359:9
+     |
+3359 |         entry_state(temp.root(), std::slice::from_ref(&target), &target),
+     |         ^^^^^^^^^^^              ----------------------------- unexpected argument #2 of type `&[dto::ArchiElement]`
+     |
+note: function defined here
+    --> crates\core\archi\src\api\paths.rs:416:8
+     |
+ 416 | pub fn entry_state(root: &Path, element: &ArchiElement) -> EntryState {
+     |        ^^^^^^^^^^^
+help: remove the extra argument
+     |
+3359 -         entry_state(temp.root(), std::slice::from_ref(&target), &target),
+3359 +         entry_state(temp.root(), &target),
+     |
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+    --> crates\core\archi\src\api\paths_test.rs:3579:17
+     |
+3579 |     let state = entry_state(declared.root(), std::slice::from_ref(&trusted), &trusted);
+     |                 ^^^^^^^^^^^                  ------------------------------ unexpected argument #2 of type `&[dto::ArchiElement]`
+     |
+note: function defined here
+    --> crates\core\archi\src\api\paths.rs:416:8
+     |
+ 416 | pub fn entry_state(root: &Path, element: &ArchiElement) -> EntryState {
+     |        ^^^^^^^^^^^
+help: remove the extra argument
+     |
+3579 -     let state = entry_state(declared.root(), std::slice::from_ref(&trusted), &trusted);
+3579 +     let state = entry_state(declared.root(), &trusted);
+     |
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+    --> crates\core\archi\src\api\paths_test.rs:3593:9
+     |
+3593 |         entry_state(plain.root(), std::slice::from_ref(&bare), &bare),
+     |         ^^^^^^^^^^^               --------------------------- unexpected argument #2 of type `&[dto::ArchiElement]`
+     |
+note: function defined here
+    --> crates\core\archi\src\api\paths.rs:416:8
+     |
+ 416 | pub fn entry_state(root: &Path, element: &ArchiElement) -> EntryState {
+     |        ^^^^^^^^^^^
+help: remove the extra argument
+     |
+3593 -         entry_state(plain.root(), std::slice::from_ref(&bare), &bare),
+3593 +         entry_state(plain.root(), &bare),
+     |
+
+error[E0308]: mismatched types
+    --> crates\core\archi\src\api\paths_test.rs:3594:9
+     |
+3594 |         EntryState::Absent,
+     |         ^^^^^^^^^^^^^^^^^^ expected `EntryState`, found enum constructor
+     |
+    ::: crates\core\archi\src\api\paths.rs:96:5
+     |
+  96 |     Absent(EntryAbsence),
+     |     ------ `Absent` defines an enum variant constructor here, which should be called
+     |
+     = note:          expected enum `api::paths::EntryState`
+             found enum constructor `fn(dto::EntryAbsence) -> api::paths::EntryState {api::paths::EntryState::Absent}`
+help: use parentheses to construct this tuple variant
+     |
+3594 |         EntryState::Absent(/* dto::EntryAbsence */),
+     |                           +++++++++++++++++++++++++
+
+error[E0277]: `fn(dto::EntryAbsence) -> api::paths::EntryState {api::paths::EntryState::Absent}` doesn't implement `std::fmt::Debug`
+    --> crates\core\archi\src\api\paths_test.rs:3592:5
+     |
+3592 | /     assert_eq!(
+3593 | |         entry_state(plain.root(), std::slice::from_ref(&bare), &bare),
+3594 | |         EntryState::Absent,
+3595 | |         "目录型根未声明 entry 且约定候选全不落盘 ⇒ Absent"
+3596 | |     );
+     | |_____^ unsatisfied trait bound
+     |
+    ::: crates\core\archi\src\api\paths.rs:96:5
+     |
+  96 |       Absent(EntryAbsence),
+     |       ------ consider calling the constructor for `api::paths::EntryState::Absent`
+     |
+     = help: the trait `std::fmt::Debug` is not implemented for fn item `fn(dto::EntryAbsence) -> api::paths::EntryState {api::paths::EntryState::Absent}`
+     = help: use parentheses to construct this tuple variant: `api::paths::EntryState::Absent(/* dto::EntryAbsence */)`
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+    --> crates\core\archi\src\api\paths_test.rs:3617:9
+     |
+3617 |         entry_state(temp.root(), std::slice::from_ref(&malformed), &malformed),
+     |         ^^^^^^^^^^^              -------------------------------- unexpected argument #2 of type `&[dto::ArchiElement]`
+     |
+note: function defined here
+    --> crates\core\archi\src\api\paths.rs:416:8
+     |
+ 416 | pub fn entry_state(root: &Path, element: &ArchiElement) -> EntryState {
+     |        ^^^^^^^^^^^
+help: remove the extra argument
+     |
+3617 -         entry_state(temp.root(), std::slice::from_ref(&malformed), &malformed),
+3617 +         entry_state(temp.root(), &malformed),
+     |
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+    --> crates\core\archi\src\api\paths_test.rs:3628:9
+     |
+3628 |         entry_state(temp.root(), std::slice::from_ref(&outside), &outside),
+     |         ^^^^^^^^^^^              ------------------------------ unexpected argument #2 of type `&[dto::ArchiElement]`
+     |
+note: function defined here
+    --> crates\core\archi\src\api\paths.rs:416:8
+     |
+ 416 | pub fn entry_state(root: &Path, element: &ArchiElement) -> EntryState {
+     |        ^^^^^^^^^^^
+help: remove the extra argument
+     |
+3628 -         entry_state(temp.root(), std::slice::from_ref(&outside), &outside),
+3628 +         entry_state(temp.root(), &outside),
+     |
+
+error[E0599]: no variant named `OutsidePath` found for enum `api::paths::EntryProblem`
+    --> crates\core\archi\src\api\paths_test.rs:3629:43
+     |
+3629 |         EntryState::Invalid(EntryProblem::OutsidePath {
+     |                                           ^^^^^^^^^^^ variant not found in `api::paths::EntryProblem`
+     |
+    ::: crates\core\archi\src\api\paths.rs:66:1
+     |
+  66 | pub enum EntryProblem {
+     | --------------------- variant `OutsidePath` not found here
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+    --> crates\core\archi\src\api\paths_test.rs:3639:9
+     |
+3639 |         entry_state(
+     |         ^^^^^^^^^^^
+3640 |             temp.root(),
+3641 |             std::slice::from_ref(&not_on_disk),
+     |             ---------------------------------- unexpected argument #2 of type `&[dto::ArchiElement]`
+     |
+note: function defined here
+    --> crates\core\archi\src\api\paths.rs:416:8
+     |
+ 416 | pub fn entry_state(root: &Path, element: &ArchiElement) -> EntryState {
+     |        ^^^^^^^^^^^
+help: remove the extra argument
+     |
+3640 -             temp.root(),
+3641 -             std::slice::from_ref(&not_on_disk),
+3640 +             temp.root(),
+     |
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+    --> crates\core\archi\src\api\paths_test.rs:3657:15
+     |
+3657 |         match entry_state(temp.root(), &both, element) {
+     |               ^^^^^^^^^^^              ----- unexpected argument #2 of type `&std::vec::Vec<dto::ArchiElement>`
+     |
+note: function defined here
+    --> crates\core\archi\src\api\paths.rs:416:8
+     |
+ 416 | pub fn entry_state(root: &Path, element: &ArchiElement) -> EntryState {
+     |        ^^^^^^^^^^^
+help: remove the extra argument
+     |
+3657 -         match entry_state(temp.root(), &both, element) {
+3657 +         match entry_state(temp.root(), element) {
+     |
+
+error[E0599]: no variant named `Duplicated` found for enum `api::paths::EntryProblem`
+    --> crates\core\archi\src\api\paths_test.rs:3658:47
+     |
+3658 |             EntryState::Invalid(EntryProblem::Duplicated { entry, other_fqn }) => {
+     |                                               ^^^^^^^^^^ variant not found in `api::paths::EntryProblem`
+     |
+    ::: crates\core\archi\src\api\paths.rs:66:1
+     |
+  66 | pub enum EntryProblem {
+     | --------------------- variant `Duplicated` not found here
+
+error[E0599]: no variant named `OutsidePath` found for enum `api::paths::EntryProblem`
+    --> crates\core\archi\src\api\paths_test.rs:3677:27
+     |
+3677 |             EntryProblem::OutsidePath {
+     |                           ^^^^^^^^^^^ variant not found in `api::paths::EntryProblem`
+     |
+    ::: crates\core\archi\src\api\paths.rs:66:1
+     |
+  66 | pub enum EntryProblem {
+     | --------------------- variant `OutsidePath` not found here
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+    --> crates\core\archi\src\api\paths_test.rs:3683:13
+     |
+3683 |             entry_state(temp.root(), std::slice::from_ref(element), element),
+     |             ^^^^^^^^^^^              ----------------------------- unexpected argument #2 of type `&[dto::ArchiElement]`
+     |
+note: function defined here
+    --> crates\core\archi\src\api\paths.rs:416:8
+     |
+ 416 | pub fn entry_state(root: &Path, element: &ArchiElement) -> EntryState {
+     |        ^^^^^^^^^^^
+help: remove the extra argument
+     |
+3683 -             entry_state(temp.root(), std::slice::from_ref(element), element),
+3683 +             entry_state(temp.root(), element),
+     |
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+    --> crates\core\archi\src\api\paths_test.rs:3688:13
+     |
+3688 |             generation_entry(temp.root(), std::slice::from_ref(element), element),
+     |             ^^^^^^^^^^^^^^^^              ----------------------------- unexpected argument #2 of type `&[dto::ArchiElement]`
+     |
+note: function defined here
+    --> crates\core\archi\src\api\paths.rs:424:8
+     |
+ 424 | pub fn generation_entry(root: &Path, element: &ArchiElement) -> EntryState {
+     |        ^^^^^^^^^^^^^^^^
+help: remove the extra argument
+     |
+3688 -             generation_entry(temp.root(), std::slice::from_ref(element), element),
+3688 +             generation_entry(temp.root(), element),
+     |
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+    --> crates\core\archi\src\api\paths_test.rs:3694:9
+     |
+3694 |         generation_entry(
+     |         ^^^^^^^^^^^^^^^^
+3695 |             temp.root(),
+3696 |             std::slice::from_ref(&not_on_disk),
+     |             ---------------------------------- unexpected argument #2 of type `&[dto::ArchiElement]`
+     |
+note: function defined here
+    --> crates\core\archi\src\api\paths.rs:424:8
+     |
+ 424 | pub fn generation_entry(root: &Path, element: &ArchiElement) -> EntryState {
+     |        ^^^^^^^^^^^^^^^^
+help: remove the extra argument
+     |
+3695 -             temp.root(),
+3696 -             std::slice::from_ref(&not_on_disk),
+3695 +             temp.root(),
+     |
+
+error[E0599]: no variant or associated item named `AmbiguousOwner` found for enum `drift::report::ArchiDriftKind` in the current scope
+    --> crates\core\archi\src\drift\mod_test.rs:4559:25
+     |
+4559 |         ArchiDriftKind::AmbiguousOwner,
+     |                         ^^^^^^^^^^^^^^ variant or associated item not found in `drift::report::ArchiDriftKind`
+     |
+    ::: crates\core\archi\src\drift\report.rs:94:1
+     |
+  94 | pub enum ArchiDriftKind {
+     | ----------------------- variant or associated item `AmbiguousOwner` not found for this enum
+
+error[E0599]: no variant or associated item named `AmbiguousOwner` found for enum `drift::report::ArchiDriftKind` in the current scope
+    --> crates\core\archi\src\drift\mod_test.rs:4566:56
+     |
+4566 |             .any(|entry| entry.kind == ArchiDriftKind::AmbiguousOwner),
+     |                                                        ^^^^^^^^^^^^^^ variant or associated item not found in `drift::report::ArchiDriftKind`
+     |
+    ::: crates\core\archi\src\drift\report.rs:94:1
+     |
+  94 | pub enum ArchiDriftKind {
+     | ----------------------- variant or associated item `AmbiguousOwner` not found for this enum
+
+error[E0599]: no variant or associated item named `AmbiguousOwner` found for enum `drift::report::ArchiDriftKind` in the current scope
+    --> crates\core\archi\src\drift\mod_test.rs:4597:55
+     |
+4597 |         .filter(|entry| entry.kind == ArchiDriftKind::AmbiguousOwner)
+     |                                                       ^^^^^^^^^^^^^^ variant or associated item not found in `drift::report::ArchiDriftKind`
+     |
+    ::: crates\core\archi\src\drift\report.rs:94:1
+     |
+  94 | pub enum ArchiDriftKind {
+     | ----------------------- variant or associated item `AmbiguousOwner` not found for this enum
+
+error[E0599]: no variant or associated item named `AmbiguousOwner` found for enum `drift::report::ArchiDriftKind` in the current scope
+    --> crates\core\archi\src\drift\mod_test.rs:4625:29
+     |
+4625 |             ArchiDriftKind::AmbiguousOwner,
+     |                             ^^^^^^^^^^^^^^ variant or associated item not found in `drift::report::ArchiDriftKind`
+     |
+    ::: crates\core\archi\src\drift\report.rs:94:1
+     |
+  94 | pub enum ArchiDriftKind {
+     | ----------------------- variant or associated item `AmbiguousOwner` not found for this enum
+
+error[E0599]: no variant or associated item named `AmbiguousOwner` found for enum `drift::report::ArchiDriftKind` in the current scope
+    --> crates\core\archi\src\drift\mod_test.rs:4661:55
+     |
+4661 |         .filter(|entry| entry.kind == ArchiDriftKind::AmbiguousOwner)
+     |                                                       ^^^^^^^^^^^^^^ variant or associated item not found in `drift::report::ArchiDriftKind`
+     |
+    ::: crates\core\archi\src\drift\report.rs:94:1
+     |
+  94 | pub enum ArchiDriftKind {
+     | ----------------------- variant or associated item `AmbiguousOwner` not found for this enum
+
+error[E0599]: no variant or associated item named `AmbiguousOwner` found for enum `drift::report::ArchiDriftKind` in the current scope
+   --> crates\core\archi\src\drift\report_test.rs:105:35
+    |
+105 |             kind: ArchiDriftKind::AmbiguousOwner,
+    |                                   ^^^^^^^^^^^^^^ variant or associated item not found in `drift::report::ArchiDriftKind`
+    |
+   ::: crates\core\archi\src\drift\report.rs:94:1
+    |
+ 94 | pub enum ArchiDriftKind {
+    | ----------------------- variant or associated item `AmbiguousOwner` not found for this enum
+
+error[E0599]: no variant or associated item named `AmbiguousOwner` found for enum `drift::report::ArchiDriftKind` in the current scope
+   --> crates\core\archi\src\drift\report_test.rs:191:26
+    |
+191 |         (ArchiDriftKind::AmbiguousOwner, "ambiguousOwner"),
+    |                          ^^^^^^^^^^^^^^ variant or associated item not found in `drift::report::ArchiDriftKind`
+    |
+   ::: crates\core\archi\src\drift\report.rs:94:1
+    |
+ 94 | pub enum ArchiDriftKind {
+    | ----------------------- variant or associated item `AmbiguousOwner` not found for this enum
+
+error[E0599]: no variant or associated item named `AmbiguousOwner` found for enum `drift::report::ArchiDriftKind` in the current scope
+   --> crates\core\archi\src\drift\report_test.rs:738:44
+    |
+738 |             drift_severity(ArchiDriftKind::AmbiguousOwner, has_code),
+    |                                            ^^^^^^^^^^^^^^ variant or associated item not found in `drift::report::ArchiDriftKind`
+    |
+   ::: crates\core\archi\src\drift\report.rs:94:1
+    |
+ 94 | pub enum ArchiDriftKind {
+    | ----------------------- variant or associated item `AmbiguousOwner` not found for this enum
+
+error[E0599]: no variant or associated item named `AmbiguousOwner` found for enum `drift::report::ArchiDriftKind` in the current scope
+   --> crates\core\archi\src\drift\report_test.rs:743:44
+    |
+743 |             drift_severity(ArchiDriftKind::AmbiguousOwner, has_code).as_str(),
+    |                                            ^^^^^^^^^^^^^^ variant or associated item not found in `drift::report::ArchiDriftKind`
+    |
+   ::: crates\core\archi\src\drift\report.rs:94:1
+    |
+ 94 | pub enum ArchiDriftKind {
+    | ----------------------- variant or associated item `AmbiguousOwner` not found for this enum
+
+error[E0599]: no variant or associated item named `AmbiguousOwner` found for enum `drift::report::ArchiDriftKind` in the current scope
+   --> crates\core\archi\src\drift\report_test.rs:843:29
+    |
+843 |             ArchiDriftKind::AmbiguousOwner,
+    |                             ^^^^^^^^^^^^^^ variant or associated item not found in `drift::report::ArchiDriftKind`
+    |
+   ::: crates\core\archi\src\drift\report.rs:94:1
+    |
+ 94 | pub enum ArchiDriftKind {
+    | ----------------------- variant or associated item `AmbiguousOwner` not found for this enum
+
+error[E0599]: no variant or associated item named `AmbiguousOwner` found for enum `drift::report::ArchiDriftKind` in the current scope
+    --> crates\core\archi\src\drift\report_test.rs:2138:26
+     |
+2138 |         (ArchiDriftKind::AmbiguousOwner, FixScope::Path),
+     |                          ^^^^^^^^^^^^^^ variant or associated item not found in `drift::report::ArchiDriftKind`
+     |
+    ::: crates\core\archi\src\drift\report.rs:94:1
+     |
+  94 | pub enum ArchiDriftKind {
+     | ----------------------- variant or associated item `AmbiguousOwner` not found for this enum
+
+error[E0599]: no variant or associated item named `AmbiguousOwner` found for enum `drift::report::ArchiDriftKind` in the current scope
+    --> crates\core\archi\src\drift\report_test.rs:2202:41
+     |
+2202 |         drift_fix_scope(ArchiDriftKind::AmbiguousOwner).layer(),
+     |                                         ^^^^^^^^^^^^^^ variant or associated item not found in `drift::report::ArchiDriftKind`
+     |
+    ::: crates\core\archi\src\drift\report.rs:94:1
+     |
+  94 | pub enum ArchiDriftKind {
+     | ----------------------- variant or associated item `AmbiguousOwner` not found for this enum
+
+error[E0599]: no variant or associated item named `AmbiguousOwner` found for enum `drift::report::ArchiDriftKind` in the current scope
+    --> crates\core\archi\src\drift\report_test.rs:2207:41
+     |
+2207 |         drift_fix_scope(ArchiDriftKind::AmbiguousOwner),
+     |                                         ^^^^^^^^^^^^^^ variant or associated item not found in `drift::report::ArchiDriftKind`
+     |
+    ::: crates\core\archi\src\drift\report.rs:94:1
+     |
+  94 | pub enum ArchiDriftKind {
+     | ----------------------- variant or associated item `AmbiguousOwner` not found for this enum
+
+error[E0599]: no variant or associated item named `Domain` found for enum `dto::ElementKind` in the current scope
+   --> crates\core\archi\src\edit\mod_test.rs:862:33
+    |
+862 |         kind: Some(ElementKind::Domain),
+    |                                 ^^^^^^ variant or associated item not found in `dto::ElementKind`
+    |
+   ::: crates\core\archi\src\dto.rs:19:1
+    |
+ 19 | pub enum ElementKind {
+    | -------------------- variant or associated item `Domain` not found for this enum
+
+error[E0599]: no variant or associated item named `Domain` found for enum `dto::ElementKind` in the current scope
+    --> crates\core\archi\src\edit\mod_test.rs:1990:33
+     |
+1990 |         kind: Some(ElementKind::Domain),
+     |                                 ^^^^^^ variant or associated item not found in `dto::ElementKind`
+     |
+    ::: crates\core\archi\src\dto.rs:19:1
+     |
+  19 | pub enum ElementKind {
+     | -------------------- variant or associated item `Domain` not found for this enum
+
+error[E0599]: no variant or associated item named `AmbiguousOwner` found for enum `drift::report::ArchiDriftKind` in the current scope
+    --> crates\core\archi\src\edit\warnings_test.rs:1178:25
+     |
+1178 |         ArchiDriftKind::AmbiguousOwner.as_str(),
+     |                         ^^^^^^^^^^^^^^ variant or associated item not found in `drift::report::ArchiDriftKind`
+     |
+    ::: crates\core\archi\src\drift\report.rs:94:1
+     |
+  94 | pub enum ArchiDriftKind {
+     | ----------------------- variant or associated item `AmbiguousOwner` not found for this enum
+
+error[E0599]: no variant or associated item named `AmbiguousOwner` found for enum `drift::report::ArchiDriftKind` in the current scope
+    --> crates\core\archi\src\edit\warnings_test.rs:1483:25
+     |
+1483 |         ArchiDriftKind::AmbiguousOwner.as_str(),
+     |                         ^^^^^^^^^^^^^^ variant or associated item not found in `drift::report::ArchiDriftKind`
+     |
+    ::: crates\core\archi\src\drift\report.rs:94:1
+     |
+  94 | pub enum ArchiDriftKind {
+     | ----------------------- variant or associated item `AmbiguousOwner` not found for this enum
+
+error[E0599]: no variant or associated item named `Domain` found for enum `dto::ElementKind` in the current scope
+   --> crates\core\archi\src\parse\toml_test.rs:112:40
+    |
+112 |     assert_eq!(auth.kind, ElementKind::Domain);
+    |                                        ^^^^^^ variant or associated item not found in `dto::ElementKind`
+    |
+   ::: crates\core\archi\src\dto.rs:19:1
+    |
+ 19 | pub enum ElementKind {
+    | -------------------- variant or associated item `Domain` not found for this enum
+
+error[E0599]: no variant or associated item named `Domain` found for enum `dto::ElementKind` in the current scope
+   --> crates\core\archi\src\parse\toml_test.rs:542:31
+    |
+542 |     for kind in [ElementKind::Domain, ElementKind::Composite] {
+    |                               ^^^^^^ variant or associated item not found in `dto::ElementKind`
+    |
+   ::: crates\core\archi\src\dto.rs:19:1
+    |
+ 19 | pub enum ElementKind {
+    | -------------------- variant or associated item `Domain` not found for this enum
+
+error[E0599]: no variant or associated item named `Domain` found for enum `dto::ElementKind` in the current scope
+    --> crates\core\archi\src\parse\toml_test.rs:1719:43
+     |
+1719 |     assert_eq!(element.kind, ElementKind::Domain, "kind 零变化");
+     |                                           ^^^^^^ variant or associated item not found in `dto::ElementKind`
+     |
+    ::: crates\core\archi\src\dto.rs:19:1
+     |
+  19 | pub enum ElementKind {
+     | -------------------- variant or associated item `Domain` not found for this enum
+
+error[E0609]: no field `findings` on type `scan::ScanOutcome`
+   --> crates\core\archi\src\scan\mod_test.rs:626:24
+    |
+626 |     assert_eq!(outcome.findings.len(), 1, "一条 ambiguousOwner 事实留痕");
+    |                        ^^^^^^^^ unknown field
+    |
+    = note: available fields are: `report`, `edges`
+
+error[E0609]: no field `findings` on type `scan::ScanOutcome`
+   --> crates\core\archi\src\scan\mod_test.rs:628:17
+    |
+628 |         outcome.findings[0].kind,
+    |                 ^^^^^^^^ unknown field
+    |
+    = note: available fields are: `report`, `edges`
+
+error[E0599]: no variant or associated item named `AmbiguousOwner` found for enum `drift::report::ArchiDriftKind` in the current scope
+   --> crates\core\archi\src\scan\mod_test.rs:629:39
+    |
+629 |         crate::drift::ArchiDriftKind::AmbiguousOwner,
+    |                                       ^^^^^^^^^^^^^^ variant or associated item not found in `drift::report::ArchiDriftKind`
+    |
+   ::: crates\core\archi\src\drift\report.rs:94:1
+    |
+ 94 | pub enum ArchiDriftKind {
+    | ----------------------- variant or associated item `AmbiguousOwner` not found for this enum
+
+error[E0609]: no field `findings` on type `scan::ScanOutcome`
+    --> crates\core\archi\src\scan\mod_test.rs:1550:17
+     |
+1550 |         outcome.findings.len(),
+     |                 ^^^^^^^^ unknown field
+     |
+     = note: available fields are: `report`, `edges`
+
+error[E0609]: no field `findings` on type `scan::ScanOutcome`
+    --> crates\core\archi\src\scan\mod_test.rs:1553:17
+     |
+1553 |         outcome.findings
+     |                 ^^^^^^^^ unknown field
+     |
+     = note: available fields are: `report`, `edges`
+
+error[E0609]: no field `findings` on type `scan::ScanOutcome`
+    --> crates\core\archi\src\scan\mod_test.rs:1556:17
+     |
+1556 |         outcome.findings[0].kind,
+     |                 ^^^^^^^^ unknown field
+     |
+     = note: available fields are: `report`, `edges`
+
+error[E0599]: no variant or associated item named `AmbiguousOwner` found for enum `drift::report::ArchiDriftKind` in the current scope
+    --> crates\core\archi\src\scan\mod_test.rs:1557:39
+     |
+1557 |         crate::drift::ArchiDriftKind::AmbiguousOwner,
+     |                                       ^^^^^^^^^^^^^^ variant or associated item not found in `drift::report::ArchiDriftKind`
+     |
+    ::: crates\core\archi\src\drift\report.rs:94:1
+     |
+  94 | pub enum ArchiDriftKind {
+     | ----------------------- variant or associated item `AmbiguousOwner` not found for this enum
+
+error[E0609]: no field `findings` on type `scan::ScanOutcome`
+    --> crates\core\archi\src\scan\mod_test.rs:1561:17
+     |
+1561 |         outcome.findings[0].occurrences.len(),
+     |                 ^^^^^^^^ unknown field
+     |
+     = note: available fields are: `report`, `edges`
+
+error[E0609]: no field `findings` on type `scan::ScanOutcome`
+    --> crates\core\archi\src\scan\mod_test.rs:1593:17
+     |
+1593 |         outcome.findings.len(),
+     |                 ^^^^^^^^ unknown field
+     |
+     = note: available fields are: `report`, `edges`
+
+error[E0609]: no field `findings` on type `scan::ScanOutcome`
+    --> crates\core\archi\src\scan\mod_test.rs:1596:17
+     |
+1596 |         outcome.findings
+     |                 ^^^^^^^^ unknown field
+     |
+     = note: available fields are: `report`, `edges`
+
+error[E0609]: no field `findings` on type `scan::ScanOutcome`
+    --> crates\core\archi\src\scan\mod_test.rs:1598:29
+     |
+1598 |     for finding in &outcome.findings {
+     |                             ^^^^^^^^ unknown field
+     |
+     = note: available fields are: `report`, `edges`
+
+error[E0599]: no variant or associated item named `AmbiguousOwner` found for enum `drift::report::ArchiDriftKind` in the current scope
+    --> crates\core\archi\src\scan\mod_test.rs:1601:43
+     |
+1601 |             crate::drift::ArchiDriftKind::AmbiguousOwner,
+     |                                           ^^^^^^^^^^^^^^ variant or associated item not found in `drift::report::ArchiDriftKind`
+     |
+    ::: crates\core\archi\src\drift\report.rs:94:1
+     |
+  94 | pub enum ArchiDriftKind {
+     | ----------------------- variant or associated item `AmbiguousOwner` not found for this enum
+
+error[E0609]: no field `findings` on type `scan::ScanOutcome`
+    --> crates\core\archi\src\scan\mod_test.rs:1606:44
+     |
+1606 |     let first_group: Vec<String> = outcome.findings[0]
+     |                                            ^^^^^^^^ unknown field
+     |
+     = note: available fields are: `report`, `edges`
+
+error[E0609]: no field `findings` on type `scan::ScanOutcome`
+    --> crates\core\archi\src\scan\mod_test.rs:1618:24
+     |
+1618 |     assert_eq!(outcome.findings, again.findings, "同一输入两次扫描逐值相等");
+     |                        ^^^^^^^^ unknown field
+     |
+     = note: available fields are: `report`, `edges`
+
+error[E0609]: no field `findings` on type `scan::ScanOutcome`
+    --> crates\core\archi\src\scan\mod_test.rs:1618:40
+     |
+1618 |     assert_eq!(outcome.findings, again.findings, "同一输入两次扫描逐值相等");
+     |                                        ^^^^^^^^ unknown field
+     |
+     = note: available fields are: `report`, `edges`
+
+error[E0609]: no field `findings` on type `scan::ScanOutcome`
+    --> crates\core\archi\src\scan\mod_test.rs:1631:24
+     |
+1631 |     assert_eq!(outcome.findings.len(), 1, "仍是一条");
+     |                        ^^^^^^^^ unknown field
+     |
+     = note: available fields are: `report`, `edges`
+
+error[E0609]: no field `findings` on type `scan::ScanOutcome`
+    --> crates\core\archi\src\scan\mod_test.rs:1632:24
+     |
+1632 |     assert_eq!(outcome.findings[0].occurrences.len(), 50, "零截断");
+     |                        ^^^^^^^^ unknown field
+     |
+     = note: available fields are: `report`, `edges`
+
+error[E0609]: no field `findings` on type `scan::ScanOutcome`
+    --> crates\core\archi\src\scan\mod_test.rs:1646:24
+     |
+1646 |     assert_eq!(outcome.findings.len(), 1, "三方同长仍是同一条冲突");
+     |                        ^^^^^^^^ unknown field
+     |
+     = note: available fields are: `report`, `edges`
+
+error[E0609]: no field `findings` on type `scan::ScanOutcome`
+    --> crates\core\archi\src\scan\mod_test.rs:1647:28
+     |
+1647 |     let finding = &outcome.findings[0];
+     |                            ^^^^^^^^ unknown field
+     |
+     = note: available fields are: `report`, `edges`
+
+error[E0609]: no field `findings` on type `scan::ScanOutcome`
+    --> crates\core\archi\src\scan\mod_test.rs:1681:24
+     |
+1681 |     assert_eq!(outcome.findings.len(), 1, "只有归属不确定那一条");
+     |                        ^^^^^^^^ unknown field
+     |
+     = note: available fields are: `report`, `edges`
+
+error[E0609]: no field `findings` on type `scan::ScanOutcome`
+    --> crates\core\archi\src\scan\mod_test.rs:1691:18
+     |
+1691 |         !outcome.findings.iter().any(|finding| finding
+     |                  ^^^^^^^^ unknown field
+     |
+     = note: available fields are: `report`, `edges`
+
+error[E0609]: no field `findings` on type `scan::ScanOutcome`
+    --> crates\core\archi\src\scan\mod_test.rs:1707:21
+     |
+1707 |     assert!(outcome.findings.is_empty(), "零 findings");
+     |                     ^^^^^^^^ unknown field
+     |
+     = note: available fields are: `report`, `edges`
+
+error[E0609]: no field `findings` on type `scan::ScanOutcome`
+    --> crates\core\archi\src\scan\mod_test.rs:1713:22
+     |
+1713 |     assert!(excluded.findings.is_empty(), "全排除 ⇒ 零 findings");
+     |                      ^^^^^^^^ unknown field
+     |
+     = note: available fields are: `report`, `edges`
+
+error[E0599]: no variant or associated item named `Ambiguous` found for enum `scan::owner::Owner` in the current scope
+   --> crates\core\archi\src\scan\owner_test.rs:114:16
+    |
+114 |         Owner::Ambiguous(candidates) => {
+    |                ^^^^^^^^^ variant or associated item not found in `scan::owner::Owner`
+    |
+   ::: crates\core\archi\src\scan\owner.rs:27:1
+    |
+ 27 | pub enum Owner {
+    | -------------- variant or associated item `Ambiguous` not found for this enum
+
+error[E0599]: no variant or associated item named `Ambiguous` found for enum `scan::owner::Owner` in the current scope
+   --> crates\core\archi\src\scan\owner_test.rs:134:16
+    |
+134 |         Owner::Ambiguous(candidates) => {
+    |                ^^^^^^^^^ variant or associated item not found in `scan::owner::Owner`
+    |
+   ::: crates\core\archi\src\scan\owner.rs:27:1
+    |
+ 27 | pub enum Owner {
+    | -------------- variant or associated item `Ambiguous` not found for this enum
+
+error[E0599]: no variant or associated item named `Ambiguous` found for enum `scan::owner::Owner` in the current scope
+   --> crates\core\archi\src\scan\owner_test.rs:177:20
+    |
+177 |             Owner::Ambiguous(_) => results.push(Some("<ambiguous>".to_owned())),
+    |                    ^^^^^^^^^ variant or associated item not found in `scan::owner::Owner`
+    |
+   ::: crates\core\archi\src\scan\owner.rs:27:1
+    |
+ 27 | pub enum Owner {
+    | -------------- variant or associated item `Ambiguous` not found for this enum
+
+error[E0599]: no variant or associated item named `Ambiguous` found for enum `scan::owner::Owner` in the current scope
+   --> crates\core\archi\src\scan\owner_test.rs:280:16
+    |
+280 |         Owner::Ambiguous(candidates) => {
+    |                ^^^^^^^^^ variant or associated item not found in `scan::owner::Owner`
+    |
+   ::: crates\core\archi\src\scan\owner.rs:27:1
+    |
+ 27 | pub enum Owner {
+    | -------------- variant or associated item `Ambiguous` not found for this enum
+
+error[E0599]: no variant or associated item named `Ambiguous` found for enum `scan::owner::Owner` in the current scope
+   --> crates\core\archi\src\scan\owner_test.rs:502:16
+    |
+502 |         Owner::Ambiguous(candidates) => {
+    |                ^^^^^^^^^ variant or associated item not found in `scan::owner::Owner`
+    |
+   ::: crates\core\archi\src\scan\owner.rs:27:1
+    |
+ 27 | pub enum Owner {
+    | -------------- variant or associated item `Ambiguous` not found for this enum
+
+error[E0599]: no variant or associated item named `Ambiguous` found for enum `scan::owner::Owner` in the current scope
+   --> crates\core\archi\src\scan\owner_test.rs:606:48
+    |
+606 |                 Owner::Element { .. } | Owner::Ambiguous(_) | Owner::None
+    |                                                ^^^^^^^^^ variant or associated item not found in `scan::owner::Owner`
+    |
+   ::: crates\core\archi\src\scan\owner.rs:27:1
+    |
+ 27 | pub enum Owner {
+    | -------------- variant or associated item `Ambiguous` not found for this enum
+
+error[E0599]: no variant or associated item named `Ambiguous` found for enum `scan::owner::Owner` in the current scope
+   --> crates\core\archi\src\scan\owner_test.rs:631:16
+    |
+631 |         Owner::Ambiguous(candidates) => {
+    |                ^^^^^^^^^ variant or associated item not found in `scan::owner::Owner`
+    |
+   ::: crates\core\archi\src\scan\owner.rs:27:1
+    |
+ 27 | pub enum Owner {
+    | -------------- variant or associated item `Ambiguous` not found for this enum
+
+error[E0599]: no variant or associated item named `Domain` found for enum `dto::ElementKind` in the current scope
+   --> crates\core\archi\src\dto_test.rs:181:40
+    |
+181 |     assert_eq!(auth.kind, ElementKind::Domain);
+    |                                        ^^^^^^ variant or associated item not found in `dto::ElementKind`
+    |
+   ::: crates\core\archi\src\dto.rs:19:1
+    |
+ 19 | pub enum ElementKind {
+    | -------------------- variant or associated item `Domain` not found for this enum
+
+error[E0599]: no variant or associated item named `Domain` found for enum `dto::ElementKind` in the current scope
+   --> crates\core\archi\src\dto_test.rs:809:23
+    |
+809 |         (ElementKind::Domain, "domain"),
+    |                       ^^^^^^ variant or associated item not found in `dto::ElementKind`
+    |
+   ::: crates\core\archi\src\dto.rs:19:1
+    |
+ 19 | pub enum ElementKind {
+    | -------------------- variant or associated item `Domain` not found for this enum
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+    --> crates\core\archi\src\dto_test.rs:1118:21
+     |
+1118 |     let reference = crate::api::api_ref_of(root, std::slice::from_ref(&element), &element);
+     |                     ^^^^^^^^^^^^^^^^^^^^^^       ------------------------------ unexpected argument #2 of type `&[dto::ArchiElement]`
+     |
+note: function defined here
+    --> crates\core\archi\src\api\mod.rs:726:8
+     |
+ 726 | pub fn api_ref_of(root: &Path, element: &ArchiElement) -> ArchiApiRef {
+     |        ^^^^^^^^^^
+help: remove the extra argument
+     |
+1118 -     let reference = crate::api::api_ref_of(root, std::slice::from_ref(&element), &element);
+1118 +     let reference = crate::api::api_ref_of(root, &element);
+     |
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+    --> crates\core\archi\src\dto_test.rs:1628:18
+     |
+1628 |     let direct = crate::api::api_ref_of(
+     |                  ^^^^^^^^^^^^^^^^^^^^^^
+1629 |         temp.root(),
+1630 |         std::slice::from_ref(&detail.element),
+     |         ------------------------------------- unexpected argument #2 of type `&[dto::ArchiElement]`
+     |
+note: function defined here
+    --> crates\core\archi\src\api\mod.rs:726:8
+     |
+ 726 | pub fn api_ref_of(root: &Path, element: &ArchiElement) -> ArchiApiRef {
+     |        ^^^^^^^^^^
+help: remove the extra argument
+     |
+1629 -         temp.root(),
+1630 -         std::slice::from_ref(&detail.element),
+1629 +         temp.root(),
+     |
+
+error[E0061]: this function takes 2 arguments but 3 arguments were supplied
+    --> crates\core\archi\src\dto_test.rs:1652:18
+     |
+1652 |     let direct = crate::api::api_ref_of(
+     |                  ^^^^^^^^^^^^^^^^^^^^^^
+1653 |         temp.root(),
+1654 |         std::slice::from_ref(&detail.element),
+     |         ------------------------------------- unexpected argument #2 of type `&[dto::ArchiElement]`
+     |
+note: function defined here
+    --> crates\core\archi\src\api\mod.rs:726:8
+     |
+ 726 | pub fn api_ref_of(root: &Path, element: &ArchiElement) -> ArchiApiRef {
+     |        ^^^^^^^^^^
+help: remove the extra argument
+     |
+1653 -         temp.root(),
+1654 -         std::slice::from_ref(&detail.element),
+1653 +         temp.root(),
+     |
+
+error[E0599]: no variant or associated item named `Ambiguous` found for enum `dto::FileTreeMark` in the current scope
+    --> crates\core\archi\src\dto_test.rs:1762:24
+     |
+1762 |         (FileTreeMark::Ambiguous, "ambiguous"),
+     |                        ^^^^^^^^^ variant or associated item not found in `dto::FileTreeMark`
+     |
+    ::: crates\core\archi\src\dto.rs:235:1
+     |
+ 235 | pub enum FileTreeMark {
+     | --------------------- variant or associated item `Ambiguous` not found for this enum
+
+error[E0609]: no field `via` on type `dto::ArchiResolvedEntry`
+    --> crates\core\archi\src\dto_test.rs:3240:31
+     |
+3240 |         detail.resolved_entry.via,
+     |                               ^^^ unknown field
+     |
+     = note: available fields are: `path`, `absence`, `problem`
+
+error[E0609]: no field `via` on type `dto::ArchiResolvedEntry`
+    --> crates\core\archi\src\dto_test.rs:3290:35
+     |
+3290 |             detail.resolved_entry.via,
+     |                                   ^^^ unknown field
+     |
+     = note: available fields are: `path`, `absence`, `problem`
+
+error[E0609]: no field `via` on type `dto::ArchiResolvedEntry`
+    --> crates\core\archi\src\dto_test.rs:3378:35
+     |
+3378 |             detail.resolved_entry.via.is_none(),
+     |                                   ^^^ unknown field
+     |
+     = note: available fields are: `path`, `absence`, `problem`
+
+error[E0609]: no field `via` on type `dto::ArchiResolvedEntry`
+    --> crates\core\archi\src\dto_test.rs:3418:35
+     |
+3418 |     assert!(detail.resolved_entry.via.is_none());
+     |                                   ^^^ unknown field
+     |
+     = note: available fields are: `path`, `absence`, `problem`
+
+error[E0560]: struct `dto::ArchiResolvedEntry` has no field named `via`
+    --> crates\core\archi\src\dto_test.rs:3472:13
+     |
+3472 |             via: Some(via),
+     |             ^^^ `dto::ArchiResolvedEntry` does not have this field
+     |
+     = note: available fields are: `absence`
+
+error[E0609]: no field `via` on type `dto::ArchiResolvedEntry`
+    --> crates\core\archi\src\dto_test.rs:3497:49
+     |
+3497 |     assert!(all_null.path.is_none() && all_null.via.is_none() && all_null.problem.is_none());
+     |                                                 ^^^ unknown field
+     |
+     = note: available fields are: `path`, `absence`, `problem`
+
+error[E0599]: no variant or associated item named `Domain` found for enum `dto::ElementKind` in the current scope
+  --> crates\core\archi\src\model_test.rs:39:30
+   |
+39 |     auth.kind = ElementKind::Domain;
+   |                              ^^^^^^ variant or associated item not found in `dto::ElementKind`
+   |
+  ::: crates\core\archi\src\dto.rs:19:1
+   |
+19 | pub enum ElementKind {
+   | -------------------- variant or associated item `Domain` not found for this enum
+
+error[E0599]: no variant or associated item named `Domain` found for enum `dto::ElementKind` in the current scope
+  --> crates\core\archi\src\model_test.rs:65:41
+   |
+65 |     assert_eq!(found.kind, ElementKind::Domain);
+   |                                         ^^^^^^ variant or associated item not found in `dto::ElementKind`
+   |
+  ::: crates\core\archi\src\dto.rs:19:1
+   |
+19 | pub enum ElementKind {
+   | -------------------- variant or associated item `Domain` not found for this enum
+
+error[E0599]: no variant or associated item named `Domain` found for enum `dto::ElementKind` in the current scope
+   --> crates\core\archi\src\model_test.rs:606:45
+    |
+606 |         assert_eq!(found.kind, ElementKind::Domain, "kind 逐值相等");
+    |                                             ^^^^^^ variant or associated item not found in `dto::ElementKind`
+    |
+   ::: crates\core\archi\src\dto.rs:19:1
+    |
+ 19 | pub enum ElementKind {
+    | -------------------- variant or associated item `Domain` not found for this enum
+
+error[E0599]: no variant or associated item named `Ambiguous` found for enum `dto::FileTreeMark` in the current scope
+   --> crates\core\archi\src\tree_test.rs:424:23
+    |
+424 |         FileTreeMark::Ambiguous,
+    |                       ^^^^^^^^^ variant or associated item not found in `dto::FileTreeMark`
+    |
+   ::: crates\core\archi\src\dto.rs:235:1
+    |
+235 | pub enum FileTreeMark {
+    | --------------------- variant or associated item `Ambiguous` not found for this enum
+
+error[E0599]: no variant or associated item named `Ambiguous` found for enum `dto::FileTreeMark` in the current scope
+   --> crates\core\archi\src\tree_test.rs:451:23
+    |
+451 |         FileTreeMark::Ambiguous,
+    |                       ^^^^^^^^^ variant or associated item not found in `dto::FileTreeMark`
+    |
+   ::: crates\core\archi\src\dto.rs:235:1
+    |
+235 | pub enum FileTreeMark {
+    | --------------------- variant or associated item `Ambiguous` not found for this enum
+
+error[E0599]: no variant or associated item named `Ambiguous` found for enum `dto::FileTreeMark` in the current scope
+    --> crates\core\archi\src\tree_test.rs:1209:38
+     |
+1209 |         ("src/shared", FileTreeMark::Ambiguous, 2),
+     |                                      ^^^^^^^^^ variant or associated item not found in `dto::FileTreeMark`
+     |
+    ::: crates\core\archi\src\dto.rs:235:1
+     |
+ 235 | pub enum FileTreeMark {
+     | --------------------- variant or associated item `Ambiguous` not found for this enum
+
+Some errors have detailed explanations: E0061, E0277, E0308, E0369, E0425, E0432, E0433, E0560, E0599...
+For more information about an error, try `rustc --explain E0061`.
+error: could not compile `archi` (lib test) due to 259 previous errors
+warning: build failed, waiting for other jobs to finish...
+error[E0599]: no variant or associated item named `Domain` found for enum `archi::ElementKind` in the current scope
+   --> crates\core\archi\tests\vocabulary_test.rs:249:22
+    |
+249 |         ElementKind::Domain,
+    |                      ^^^^^^ variant or associated item not found in `archi::ElementKind`
+
+error[E0599]: no variant or associated item named `AmbiguousOwner` found for enum `archi::ArchiDriftKind` in the current scope
+   --> crates\core\archi\tests\vocabulary_test.rs:797:26
+    |
+797 |         (ArchiDriftKind::AmbiguousOwner, "ambiguousOwner"),
+    |                          ^^^^^^^^^^^^^^ variant or associated item not found in `archi::ArchiDriftKind`
+
+For more information about this error, try `rustc --explain E0599`.
+error: could not compile `archi` (test "vocabulary_test") due to 2 previous errors
+[ELIFECYCLE] Command failed with exit code 101.
+[ELIFECYCLE] Command failed with exit code 101.

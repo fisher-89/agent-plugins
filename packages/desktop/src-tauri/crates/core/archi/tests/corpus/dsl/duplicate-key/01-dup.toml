@@ -1,5 +1,5 @@
 [element."App.Auth"]
-kind = "domain"
+kind = "composite"
 
 [element."App.Auth"]
 kind = "module"

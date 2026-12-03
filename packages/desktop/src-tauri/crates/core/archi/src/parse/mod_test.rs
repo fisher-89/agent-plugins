@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use foundation::layout::archi_graph_model_dir;
 
-use crate::dto::DiagnosticKind;
+use crate::dto::{DiagnosticKind, ElementKind};
 
 use super::{parse_dir, SourceParser, TomlParser};
 
@@ -77,7 +77,7 @@ const CORE_SOURCE: &str = concat!(
     "kind = \"package\"\n",
     "\n",
     "[element.\"App.Auth\"]\n",
-    "kind = \"domain\"\n",
+    "kind = \"composite\"\n",
     "gate = \"warn\"\n",
 );
 
@@ -261,7 +261,7 @@ fn 跨文件三处重复fqn产两条诊断() {
         write_model(
             temp.root(),
             name,
-            "[element.\"App.Auth\"]\nkind = \"domain\"\n",
+            "[element.\"App.Auth\"]\nkind = \"composite\"\n",
         );
     }
     let outcome = parse_dir(temp.root());
@@ -609,7 +609,7 @@ fn 聚合面entry不参与聚合键且零诊断() {
             "kind = \"package\"\n",
             "\n",
             "[element.\"App.Auth\"]\n",
-            "kind = \"domain\"\n",
+            "kind = \"composite\"\n",
             "gate = \"warn\"\n",
             "entry = \"packages/desktop/src/auth/token.ts\"\n",
             "path = [\"packages/desktop/src/auth\"]\n",
@@ -679,5 +679,65 @@ fn 聚合面entry不参与聚合键且零诊断() {
         broken.diagnostics[0].kind,
         DiagnosticKind::UnknownField,
         "拼错键归 unknownField"
+    );
+}
+
+// ===========================================================================
+// 词汇夹具随动：`kind` 三值化后 `domain` 即词外值
+// ===========================================================================
+
+/// 边界（词汇夹具双向）：`kind = "composite"` 的容器夹具有装配模型且零 `invalidValue`
+/// （`domain` 退役后的标准形态）；`kind = "domain"` 反例（`ElementKind` 4 → 3 后的词外值）
+/// ⇒ 恰一条 `invalidValue` 且文案并列 `package` / `module` / `composite` 三值。
+#[test]
+fn 词汇夹具composite零诊断而domain归invalid_value() {
+    // 正例：`composite` 是容器标准形态（`CORE_SOURCE` 的 `App.Auth`）
+    let healthy = TempDir::new("kind-composite");
+    write_model(healthy.root(), "01-core.toml", CORE_SOURCE);
+    let outcome = parse_dir(healthy.root());
+    assert!(
+        outcome.diagnostics.is_empty(),
+        "`kind = \"composite\"` 夹具零诊断：{:?}",
+        outcome.diagnostics
+    );
+    let reused = outcome.model.element("App.Auth").expect("`App.Auth` 在案");
+    assert_eq!(
+        reused.kind,
+        ElementKind::Composite,
+        "夹具的容器元素按 `composite` 入模型"
+    );
+
+    // 反例：`domain` 已随 `ElementKind` 三值化退役 ⇒ 词外值即 `invalidValue`
+    let retired = TempDir::new("kind-domain");
+    write_model(
+        retired.root(),
+        "01-app.toml",
+        "[element.\"App.Standard\"]\nkind = \"domain\"\n",
+    );
+    let broken = parse_dir(retired.root());
+    assert_eq!(
+        broken.diagnostics.len(),
+        1,
+        "词外 `kind` 恰一条诊断：{:?}",
+        broken.diagnostics
+    );
+    let diagnostic = &broken.diagnostics[0];
+    assert_eq!(
+        diagnostic.kind,
+        DiagnosticKind::InvalidValue,
+        "词外 `kind` 归 invalidValue：{diagnostic:?}"
+    );
+    for legal in ElementKind::ALL {
+        assert!(
+            diagnostic.message.contains(legal.as_str()),
+            "错误文案并列合法值 {}（三值）：{}",
+            legal.as_str(),
+            diagnostic.message
+        );
+    }
+    assert!(
+        broken.model.elements.is_empty(),
+        "值域违例零元素产出（fail-closed）：{:?}",
+        broken.model.elements
     );
 }

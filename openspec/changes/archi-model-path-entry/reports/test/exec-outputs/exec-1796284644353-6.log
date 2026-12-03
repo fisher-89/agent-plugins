@@ -1,0 +1,81 @@
+$ pnpm run server:check && pnpm run bindings:export && pnpm run client:check
+$ cargo fmt --all --manifest-path src-tauri/Cargo.toml && cargo clippy --fix --allow-dirty --workspace --all-targets --manifest-path src-tauri/Cargo.toml
+    Checking agent v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-model-path-entry\packages\desktop\src-tauri\crates\core\agent)
+    Checking watch v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-model-path-entry\packages\desktop\src-tauri\crates\infra\watch)
+    Checking specta-zod v0.0.4 (D:\Projects\.worktrees\wps-claude-plugin\archi-model-path-entry\packages\desktop\src-tauri\crates\tools\specta-zod-patched)
+    Checking checks v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-model-path-entry\packages\desktop\src-tauri\crates\core\checks)
+    Checking archi v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-model-path-entry\packages\desktop\src-tauri\crates\core\archi)
+    Checking exec v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-model-path-entry\packages\desktop\src-tauri\crates\infra\exec)
+    Checking config v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-model-path-entry\packages\desktop\src-tauri\crates\core\config)
+    Checking foundation v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-model-path-entry\packages\desktop\src-tauri\crates\core\foundation)
+    Checking notification v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-model-path-entry\packages\desktop\src-tauri\crates\core\notification)
+    Checking workflow v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-model-path-entry\packages\desktop\src-tauri\crates\core\workflow)
+error[E0618]: expected function, found `&model::Element`
+   --> crates\core\archi\src\api\extract\mod_test.rs:32:1
+    |
+ 32 | fn element(fqn: &str, paths: &[&str]) -> ArchiElement {
+    | ----------------------------------------------------- this function of the same name is available here, but it's shadowed by the local binding
+    |
+   ::: crates\core\archi\src\api\check_test.rs:89:1
+    |
+ 89 | fn element(fqn: &str, paths: &[&str]) -> ArchiElement {
+    | ----------------------------------------------------- this function of the same name is available here, but it's shadowed by the local binding
+    |
+   ::: crates\core\archi\src\api\mod_test.rs:335:1
+    |
+335 | fn element(fqn: &str, paths: &[&str]) -> ArchiElement {
+    | ----------------------------------------------------- this function of the same name is available here, but it's shadowed by the local binding
+    |
+   ::: crates\core\archi\src\api\paths_test.rs:107:1
+    |
+107 | fn element(fqn: &str, paths: &[&str]) -> ArchiElement {
+    | ----------------------------------------------------- this function of the same name is available here, but it's shadowed by the local binding
+    |
+   ::: crates\core\archi\src\drift\fact_test.rs:72:1
+    |
+ 72 | fn element(fqn: &str, paths: &[&str]) -> ArchiElement {
+    | ----------------------------------------------------- this function of the same name is available here, but it's shadowed by the local binding
+    |
+   ::: crates\core\archi\src\scan\mod_test.rs:93:1
+    |
+ 93 | fn element(fqn: &str, gate: GateTier, paths: &[&str]) -> ArchiElement {
+    | --------------------------------------------------------------------- this function of the same name is available here, but it's shadowed by the local binding
+    |
+   ::: crates\core\archi\src\scan\owner_test.rs:15:1
+    |
+ 15 | fn element(fqn: &str, gate: GateTier, paths: &[&str]) -> ArchiElement {
+    | --------------------------------------------------------------------- this function of the same name is available here, but it's shadowed by the local binding
+    |
+   ::: crates\core\archi\src\diff_test.rs:13:1
+    |
+ 13 | fn element(fqn: &str) -> Element {
+    | -------------------------------- this function of the same name is available here, but it's shadowed by the local binding
+    |
+   ::: crates\core\archi\src\graph_test.rs:16:1
+    |
+ 16 | fn element(fqn: &str) -> Element {
+    | -------------------------------- this function of the same name is available here, but it's shadowed by the local binding
+...
+631 |     for element in &elements {
+    |         ------- `element` has type `&model::Element`
+...
+638 |             declared.push(element(&ancestor));
+    |                           ^^^^^^^-----------
+    |                           |
+    |                           call expression requires function
+    |
+   ::: crates\core\archi\src\model_test.rs:20:1
+    |
+ 20 | fn element(fqn: &str) -> Element {
+    | -------------------------------- this function of the same name is available here, but it's shadowed by the local binding
+    |
+   ::: crates\core\archi\src\search_test.rs:61:1
+    |
+ 61 | fn element(fqn: &str) -> Element {
+    | -------------------------------- this function of the same name is available here, but it's shadowed by the local binding
+
+For more information about this error, try `rustc --explain E0618`.
+error: could not compile `archi` (lib test) due to 1 previous error
+warning: build failed, waiting for other jobs to finish...
+[ELIFECYCLE] Command failed with exit code 101.
+[ELIFECYCLE] Command failed with exit code 101.

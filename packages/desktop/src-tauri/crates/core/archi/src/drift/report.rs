@@ -3,10 +3,10 @@
 //! 纯数据（零 IO、零判定）：词汇与字段面在这里单点定义，判定与装配在
 //! [`super::check`]，报告落盘在 `crates/infra/archi`。
 //!
-//! **词汇封闭且单点**：`status`（五值）、漂移条目 `kind`（**七值**）、**接口判据
+//! **词汇封闭且单点**：`status`（五值）、漂移条目 `kind`（**八值**）、**接口判据
 //! `kind`（十一值）** 各持一份 `ALL` 常量——新增变体必须同补 `ALL`（长度即红灯），
 //! 语料对拍覆盖全部取值。三组词汇 MUST NOT 复用既有 DTO 词汇（`DiagnosticKind` 结构
-//! 诊断九类 / `EdgeMark` / `NodeMark` 画布标记）——混用会让「结构错」「漂移违例」两类
+//! 诊断十一类 / `EdgeMark` / `NodeMark` 画布标记）——混用会让「结构错」「漂移违例」两类
 //! 在类型上不可辨。（观察项那一组词汇已退役：`unfulfilledDeclaration` /
 //! `unusedDeclaration` 两值并入漂移组。）
 //!
@@ -79,15 +79,16 @@ impl ArchiCheckStatus {
     ];
 }
 
-/// 漂移条目种类（封闭七值；线格式 camelCase）：`undeclaredDependency`（未声明
+/// 漂移条目种类（封闭八值；线格式 camelCase）：`undeclaredDependency`（未声明
 /// 依赖）、`undeclaredApi`（关系写了 `apis` 而代码用了清单外的名字）、`pathNotFound`
-/// （元素 path 失效）、`ambiguousOwner`（归属不确定）、`noPath`（`package` / `module`
-/// 未声明 `path`；`domain` / `composite` 空 `path` 是合法形态）、
+/// （元素 path 失效）、`noPath`（`package` / `module`
+/// 未声明 `path`；`composite` 空 `path` 是合法形态）、
 /// `unfulfilledDeclaration`（声明未兑现）、`unusedDeclaration`（关系 `apis` 里的名字
-/// 未在扫描事实里出现）。
+/// 未在扫描事实里出现）、`siblingOverlap`（同级 `path` 范围互相包含，I5）、
+/// `ancestorContainment`（子范围未严格落在最近持 `path` 祖先之内，I6）。
 ///
-/// **后两值本是观察项**（本变更并入：观察桶退役后「声明了必须兑现」由 P3 家族承担
-/// ——元素有代码 ⇒ `errors[]`，无代码 / 不可判 / 依赖事实取不到 ⇒ `warnings[]`）。
+/// **末两值是范围不变式**（`pathRules.disabled[]` 可按规则名关闭报告）：它们与归属面
+/// 正交——归属仍按最长前缀裁决，`matched[]` / `unmatchedFiles[]` 零变化。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum ArchiDriftKind {
@@ -95,8 +96,6 @@ pub enum ArchiDriftKind {
     UndeclaredDependency,
     /// 元素 `path` 指向不存在的目录 / 文件
     PathNotFound,
-    /// 同一最长前缀命中多个元素（归属不确定）
-    AmbiguousOwner,
     /// `package` / `module` 未声明 `path`（不参与归属；容器空 `path` 是合法形态）
     NoPath,
     /// 关系写了 `apis` 而代码对该元素对用了 `apis` 之外的名字（符号级对偶）
@@ -105,6 +104,10 @@ pub enum ArchiDriftKind {
     UnfulfilledDeclaration,
     /// 关系 `apis` 里的名字未在扫描事实里出现（P3 同族）
     UnusedDeclaration,
+    /// 同级 `path` 范围互相包含（含相等；I5）
+    SiblingOverlap,
+    /// 子范围未严格落在最近持 `path` 祖先之内（I6）
+    AncestorContainment,
 }
 
 impl ArchiDriftKind {
@@ -113,23 +116,25 @@ impl ArchiDriftKind {
         match self {
             ArchiDriftKind::UndeclaredDependency => "undeclaredDependency",
             ArchiDriftKind::PathNotFound => "pathNotFound",
-            ArchiDriftKind::AmbiguousOwner => "ambiguousOwner",
             ArchiDriftKind::NoPath => "noPath",
             ArchiDriftKind::UndeclaredApi => "undeclaredApi",
             ArchiDriftKind::UnfulfilledDeclaration => "unfulfilledDeclaration",
             ArchiDriftKind::UnusedDeclaration => "unusedDeclaration",
+            ArchiDriftKind::SiblingOverlap => "siblingOverlap",
+            ArchiDriftKind::AncestorContainment => "ancestorContainment",
         }
     }
 
-    /// 全部合法值（新值置末：既有五值的位置不因扩充而变）。
-    pub const ALL: [ArchiDriftKind; 7] = [
+    /// 全部合法值（新值置末：既有值的位置不因扩充而变）。
+    pub const ALL: [ArchiDriftKind; 8] = [
         ArchiDriftKind::UndeclaredDependency,
         ArchiDriftKind::PathNotFound,
-        ArchiDriftKind::AmbiguousOwner,
         ArchiDriftKind::NoPath,
         ArchiDriftKind::UndeclaredApi,
         ArchiDriftKind::UnfulfilledDeclaration,
         ArchiDriftKind::UnusedDeclaration,
+        ArchiDriftKind::SiblingOverlap,
+        ArchiDriftKind::AncestorContainment,
     ];
 }
 
@@ -215,23 +220,17 @@ pub fn severity(kind: ArchiApiFindingKind, element_has_code: bool) -> ApiFinding
 
 /// 漂移判据的档位（**唯一来源**）：同一张 [`tier`] 规则，另一张类别映射。
 ///
-/// `AmbiguousOwner` 归 **P1 结构 / 自相矛盾**：重复 `path` 是两个元素对同一条根**各自声称
-/// 真值**——模型自相矛盾，与代码无关（P2「有实现无声明」的成立条件是「代码有、声明无」，
-/// 而重复根里两个元素都声明了）。故它与元素事实无关（`element_has_code` 不参与）、没有
-/// 降级档，也没有假阳防线。
-///
-/// **两条成因同档、判据不识别成因**：① 两个元素归一后同一条 `path`（模型自相矛盾）；② 目录
-/// 型根与同主干文件型元素共存（模型合法，只在 `.i.<ext>` 生成物的归属上可达）。识别成因会在
-/// 归属面或定级面新增第二份判定，而两条的处置出口本就一致（改一侧根，或给元素显式声明
-/// `entry`）——故档位只由 `kind` 决定。**理由落在这里而不是 `ArchiDriftKind` 的变体 doc**：
-/// 该枚举派生 `specta::Type`，变体 doc 是绑定文本（`bindings.ts` 的 JSDoc 源），一句注释
-/// 会把一次措辞编辑变成一次生成物再生。
+/// 两条范围判据（`siblingOverlap` / `ancestorContainment`）归 **P2 有实现无声明**：范围
+/// 本身能算出唯一答案（归属不受影响），只是声明写得不够严——恒 `warn`，与元素是否有代码
+/// 无关（不设降级档，也没有假阳防线）。**理由落在这里而不是 `ArchiDriftKind` 的变体
+/// doc**：该枚举派生 `specta::Type`，变体 doc 是绑定文本（`bindings.ts` 的 JSDoc 源），
+/// 一句注释会把一次措辞编辑变成一次生成物再生。
 pub fn drift_severity(kind: ArchiDriftKind, element_has_code: bool) -> ApiFindingSeverity {
     let principle = match kind {
-        ArchiDriftKind::UndeclaredDependency | ArchiDriftKind::UndeclaredApi => {
-            Principle::ImplementationUndeclared
-        }
-        ArchiDriftKind::AmbiguousOwner => Principle::Contradiction,
+        ArchiDriftKind::UndeclaredDependency
+        | ArchiDriftKind::UndeclaredApi
+        | ArchiDriftKind::SiblingOverlap
+        | ArchiDriftKind::AncestorContainment => Principle::ImplementationUndeclared,
         ArchiDriftKind::UnfulfilledDeclaration | ArchiDriftKind::UnusedDeclaration => {
             Principle::DeclaredUnbuilt
         }
@@ -345,7 +344,7 @@ impl FixTarget {
     pub const ALL: [FixTarget; 2] = [FixTarget::Topology, FixTarget::Registry];
 }
 
-/// 漂移判据 → 处置对象（七行，`match` 穷尽 ⇒ 新增 `kind` 编译期红）。
+/// 漂移判据 → 处置对象（八行，`match` 穷尽 ⇒ 新增 `kind` 编译期红）。
 ///
 /// 与 [`severity`] / [`drift_severity`] 同形：是**函数**不是 `kind` 的方法（方法会让读者
 /// 以为每条 `kind` 有固定档位）。两处按字段归属定档、不按桶：`unfulfilledDeclaration`
@@ -356,9 +355,10 @@ pub fn drift_fix_scope(kind: ArchiDriftKind) -> FixScope {
             FixScope::Relation
         }
         ArchiDriftKind::UnusedDeclaration | ArchiDriftKind::UndeclaredApi => FixScope::RelationApis,
-        ArchiDriftKind::PathNotFound | ArchiDriftKind::NoPath | ArchiDriftKind::AmbiguousOwner => {
-            FixScope::Path
-        }
+        ArchiDriftKind::PathNotFound
+        | ArchiDriftKind::NoPath
+        | ArchiDriftKind::SiblingOverlap
+        | ArchiDriftKind::AncestorContainment => FixScope::Path,
     }
 }
 

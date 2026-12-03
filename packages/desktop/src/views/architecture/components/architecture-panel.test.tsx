@@ -14,6 +14,7 @@ import type {
   ArchiGraph,
   ArchiRelation,
   ArchiRelationDetail,
+  ArchiResolvedEntry,
 } from '../../../types/generated/bindings';
 import { ArchitecturePanel } from './architecture-panel';
 
@@ -245,7 +246,7 @@ function detailOf(fqn: string) {
     // （`none` 走一行空态）；三路径各自独立出线，取 `null` 即该行不渲
     api: { status: 'declared', contractPath: null, schemaPath: null, generatedPath: null },
     // 入口解析结果（三态之一；本例恒「不可用」成因）
-    resolvedEntry: { state: 'absent', entry: null, problem: null },
+    resolvedEntry: { path: null, absence: 'undeclared' as const, problem: '未声明 `entry`' },
     // 元素声明文件的当前内容哈希（形态即契约）
     fileHash: `sha256:${'b'.repeat(64)}`,
     // 三资产一次给全：拓扑 / 接口 / 文档三段各自 `present`（此处三段皆缺）
@@ -263,6 +264,7 @@ function detailOf(fqn: string) {
         ops: [],
         types: [],
         reexports: [],
+        categories: {},
         abstract: '接口未写（`.schema.json` 不在盘）',
       },
       doc: {
@@ -2575,5 +2577,50 @@ describe('源码自证（缺省值单点 / 声明序单点）', () => {
       'utf8',
     );
     expect(dashboardSource.includes('缺省文件树')).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// `resolvedEntry` 投影三态（`absence` 两值 + `null`）：字段换面后照常渲染
+// ---------------------------------------------------------------------------
+
+describe('ArchitecturePanel：入口投影三态', () => {
+  const states: Array<{ label: string; resolved: ArchiResolvedEntry }> = [
+    {
+      label: '未声明（undeclared）',
+      resolved: { path: null, absence: 'undeclared', problem: '未声明 `entry`' },
+    },
+    {
+      label: '明说无入口（disabled）',
+      resolved: { path: null, absence: 'disabled', problem: null },
+    },
+    {
+      label: '有值（resolved）',
+      resolved: { path: 'src/lib.rs', absence: null, problem: null },
+    },
+  ];
+
+  it.each(states)('应在入口投影为 $label 时照常渲染画布与抽屉', async ({ resolved }) => {
+    invokeMock.mockImplementation((command: string) => {
+      if (command === 'archi_graph') return Promise.resolve(healthyGraph());
+      if (command === 'archi_drift') return Promise.resolve(driftReport());
+      if (command === 'archi_module')
+        return Promise.resolve({ ...detailOf('App.Auth'), resolvedEntry: resolved });
+      return Promise.resolve(null);
+    });
+    render(<ArchitecturePanel root={'C:demoalpha'} mode="full" />);
+    await openGraph();
+    await waitFor(() => expect(screen.getByTestId('rf__node-App.Auth')).toBeTruthy());
+    fireEvent.click(screen.getByTestId('rf__node-App.Auth'));
+    await waitFor(() =>
+      expect(screen.getByTestId('archi-drawer-fqn').textContent).toBe('App.Auth'),
+    );
+    expect(screen.queryByTestId('archi-canvas-error')).toBeNull();
+  });
+
+  it('应在夹具面零 `via` 旧键（字段恰 path / absence / problem）', () => {
+    const detail = detailOf('App');
+    expect(Object.keys(detail.resolvedEntry)).toEqual(['path', 'absence', 'problem']);
+    expect(JSON.stringify(detail)).not.toContain('"via"');
   });
 });

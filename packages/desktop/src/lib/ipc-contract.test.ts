@@ -9,12 +9,16 @@ import {
   type AgentEngineKind,
   type AgentEvent,
   type ArchiElement,
+  type ArchiInterfaceAsset,
+  type ArchiResolvedEntry,
   type AgentPermissionMode,
   type AgentProviderProtocol,
   type AgentRunMessage,
   type ChangeList,
   type CodeStatsReport,
   type DirNode,
+  type ElementKind,
+  type EntryAbsence,
   type ExecOutputChunk,
   type FileSlice,
   type FileWatchEvent,
@@ -27,7 +31,10 @@ import {
 import {
   ArchiElementSchema,
   ArchiGraphSchema,
+  ArchiInterfaceAssetSchema,
   ArchiModuleDetailSchema,
+  ArchiResolvedEntrySchema,
+  ElementKindSchema,
   type DirNodeSchema,
   TreeEntrySchema,
   argsSchemas,
@@ -753,7 +760,7 @@ describe('通用读命令：readFile 类型面与空态可分辨', () => {
 function archiElement(overrides: Partial<ArchiElement> = {}): ArchiElement {
   return {
     fqn: 'App.Auth',
-    kind: 'domain',
+    kind: 'composite',
     gate: 'warn',
     path: ['packages/desktop/src/auth'],
     summary: null,
@@ -817,5 +824,152 @@ describe('doc 单值面的产物词面', () => {
     const source = readFileSync(resolve('src/types/generated/bindings.zod.ts'), 'utf8');
     expect(source).not.toContain('docs:');
     expect(source).not.toContain('warnings:');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 词汇三值化与入口投影的 schema 面（`bindings.zod.ts` 与 `bindings.ts` 同源）
+//
+// 三组断言各守一面：`ElementKind` 封闭三值（`domain` 退役）、`ArchiResolvedEntry`
+// 三字段投影（`absence` 两值 + `null`，`via` 退役）、`ArchiInterfaceAsset.categories`
+// 的 `Record<string, number>` 面。类型主权仍在 `bindings.ts`。
+// ---------------------------------------------------------------------------
+
+/** 一份最小的合法 `ArchiResolvedEntry`（三字段恒在场，`null` 不省键）。 */
+function resolvedEntry(
+  overrides: Partial<z.infer<typeof ArchiResolvedEntrySchema>> = {},
+): z.infer<typeof ArchiResolvedEntrySchema> {
+  return { path: null, absence: null, problem: null, ...overrides };
+}
+
+/** 一份最小的合法 `ArchiInterfaceAsset`（`present = false` 的三数组空形态）。 */
+function interfaceAsset(
+  overrides: Partial<z.infer<typeof ArchiInterfaceAssetSchema>> = {},
+): z.infer<typeof ArchiInterfaceAssetSchema> {
+  return {
+    path: null,
+    present: false,
+    bytes: 0,
+    ops: [],
+    types: [],
+    reexports: [],
+    categories: {},
+    abstract: '',
+    ...overrides,
+  };
+}
+
+describe('ElementKind 封闭三值', () => {
+  it('类型面：schema 推导与 bindings.ts 的 union 同源', () => {
+    expectTypeOf<z.infer<typeof ElementKindSchema>>().toEqualTypeOf<ElementKind>();
+  });
+
+  it.each(['package', 'module', 'composite'] as const)('schema 面：接受合法词 %s', (kind) => {
+    expect(ElementKindSchema.parse(kind)).toBe(kind);
+    expect(ElementKindSchema.safeParse(kind).success).toBe(true);
+  });
+
+  it('异常：拒绝 `domain`，合法值清单仍只在生成 schema 一份', () => {
+    expect(ElementKindSchema.safeParse('domain').success).toBe(false);
+    expect(ElementKindSchema.safeParse('Domain').success).toBe(false);
+    expect(ElementKindSchema.safeParse('').success).toBe(false);
+
+    // zod 的错误措辞随版本漂移，故合法值清单的判据取生成 schema 文本本身
+    const source = readFileSync(resolve('src/types/generated/bindings.zod.ts'), 'utf8');
+    const fromDeclaration = source.slice(source.indexOf('export const ElementKindSchema'));
+    const declaration = fromDeclaration.slice(0, fromDeclaration.indexOf('\n'));
+    for (const kind of ['package', 'module', 'composite']) {
+      expect(declaration, `合法值清单含 ${kind}`).toContain(`z.literal("${kind}")`);
+    }
+    expect(declaration).not.toContain('domain');
+  });
+});
+
+describe('ArchiResolvedEntry 三字段投影', () => {
+  it('应三字段恒在场且键序为定义序（`null` 不省键）', () => {
+    expectTypeOf<
+      MutualAssignable<z.infer<typeof ArchiResolvedEntrySchema>, ArchiResolvedEntry>
+    >().toEqualTypeOf<true>();
+    expectTypeOf<
+      MutualAssignable<z.infer<typeof ArchiResolvedEntrySchema>['absence'], EntryAbsence | null>
+    >().toEqualTypeOf<true>();
+    expect(Object.keys(ArchiResolvedEntrySchema.shape)).toEqual(['path', 'absence', 'problem']);
+    const entry = resolvedEntry({ path: 'crates/x/src/lib.rs' });
+    expect(ArchiResolvedEntrySchema.parse(entry)).toEqual(entry);
+  });
+
+  it.each([
+    ['undeclared', 'undeclared'],
+    ['disabled', 'disabled'],
+    ['null', null],
+  ] as const)('边界：absence 接受 %s', (_label, absence) => {
+    expect(ArchiResolvedEntrySchema.parse(resolvedEntry({ absence })).absence).toBe(absence);
+  });
+
+  it('异常：absence 词外值逐个拒绝（含 `via` 退役词与大小写变体）', () => {
+    for (const bad of ['via', 'explicit', 'convention', 'UNDECLARED', 'none', '']) {
+      expect(
+        ArchiResolvedEntrySchema.safeParse({ ...resolvedEntry(), absence: bad }).success,
+        `absence = ${JSON.stringify(bad)} 应被拒`,
+      ).toBe(false);
+    }
+  });
+
+  it('异常：缺任一字段与多余 `via` 键都被 strictObject 拒', () => {
+    const entry = { path: 'crates/x/src/lib.rs', absence: null, problem: null };
+    for (const key of ['path', 'absence', 'problem'] as const) {
+      const without: Record<string, unknown> = { ...entry };
+      delete without[key];
+      expect(ArchiResolvedEntrySchema.safeParse(without).success, `缺 ${key} 应被拒`).toBe(false);
+    }
+    expect(ArchiResolvedEntrySchema.safeParse({ ...entry, via: 'explicit' }).success).toBe(false);
+  });
+});
+
+describe('ArchiInterfaceAsset.categories', () => {
+  it('正常：字段位在 reexports 与 abstract 之间（线序即 dto 定义序）', () => {
+    expectTypeOf<
+      MutualAssignable<z.infer<typeof ArchiInterfaceAssetSchema>, ArchiInterfaceAsset>
+    >().toEqualTypeOf<true>();
+    expectTypeOf<
+      MutualAssignable<
+        z.infer<typeof ArchiInterfaceAssetSchema>['categories'],
+        Record<string, number>
+      >
+    >().toEqualTypeOf<true>();
+    expect(Object.keys(ArchiInterfaceAssetSchema.shape)).toEqual([
+      'path',
+      'present',
+      'bytes',
+      'ops',
+      'types',
+      'reexports',
+      'categories',
+      'abstract',
+    ]);
+  });
+
+  it('边界：空对象合法、六键分布可解析、非数被拒', () => {
+    expect(ArchiInterfaceAssetSchema.parse(interfaceAsset()).categories).toEqual({});
+    const categories: Record<string, number> = {
+      class: 2,
+      enum: 1,
+      object: 3,
+      reexport: 4,
+      scalar: 1,
+      variant: 2,
+    };
+    expect(ArchiInterfaceAssetSchema.parse(interfaceAsset({ categories })).categories).toEqual(
+      categories,
+    );
+    for (const bad of [{ class: '2' }, { class: null }, { class: true }, 3, 'x']) {
+      expect(
+        ArchiInterfaceAssetSchema.safeParse({ ...interfaceAsset(), categories: bad }).success,
+        `categories = ${JSON.stringify(bad)} 应被拒`,
+      ).toBe(false);
+    }
+    // 数型闸只判 `number`：非负由 `def_shape` 的计数口径保证，schema 不设第二份非负判据
+    const negative = interfaceAsset({ categories: { class: -1 } });
+    expect(ArchiInterfaceAssetSchema.safeParse(negative).success).toBe(true);
   });
 });

@@ -445,7 +445,7 @@ const INTERFACE_VERIFIED_NOTE: &str = "\n接口已校验";
 /// 用 [`archi::validate_schema`] 校验候选正文。
 ///
 /// 返回「是否校验过」（回执据此加一行）。**射程封闭**：只有接口文件进校验面，其余一切
-/// 路径（源码 / 文档 / 模型 TOML / `INDEX.toml` / `.i.rs` / `.i.ts`）写前零校验的既有
+/// 路径（源码 / 文档 / 模型 TOML / `.i.rs` / `.i.ts`）写前零校验的既有
 /// 承诺逐字不变。**校验单点**：与装载期（`load_contracts`）调用的是同一个函数，本层
 /// MUST NOT 另写一份 JSON / JSON Schema 校验。
 fn validate_interface(root: &Path, path: &str, content: &str) -> Result<bool, String> {

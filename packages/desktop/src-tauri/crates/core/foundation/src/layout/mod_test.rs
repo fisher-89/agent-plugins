@@ -2282,3 +2282,47 @@ fn report_slot映射分支数不变() {
         assert!(body.contains(word), "映射臂消费常量 {word}");
     }
 }
+
+// ===========================================================================
+// 目录树读数（`graph/` 一级只住 `model/`）：仓内实测
+// ===========================================================================
+
+/// 边界（仓内实测）：本仓 `.dev-team/architecture/graph/` 一级子项集合恰为 `{model}`——
+/// 契约索引文件（`INDEX.toml`）已删除，`graph/` 不再住索引；`archi_graph_dir` 的返回值
+/// 与派生（`archi_graph_rel_dir` / `archi_graph_model_rel_dir`）逐字不变。
+#[test]
+fn 仓内graph目录一级只住model() {
+    use super::{archi_graph_dir, archi_graph_model_rel_dir, archi_graph_rel_dir};
+
+    let repo_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .nth(6)
+        .expect("crate 位于 <repo>/packages/desktop/src-tauri/crates/core/foundation")
+        .to_path_buf();
+    let graph_dir = archi_graph_dir(&repo_root);
+    if !graph_dir.is_dir() {
+        // 仓内目录缺席时只锁派生形态（读数用例不因稀疏检出而误红）
+        assert_eq!(archi_graph_rel_dir(), ".dev-team/architecture/graph");
+        assert_eq!(
+            archi_graph_model_rel_dir(),
+            ".dev-team/architecture/graph/model"
+        );
+        return;
+    }
+    let mut children: Vec<String> = std::fs::read_dir(&graph_dir)
+        .expect("读 graph 目录失败")
+        .filter_map(Result::ok)
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .collect();
+    children.sort();
+    assert_eq!(
+        children,
+        vec!["model".to_owned()],
+        "`graph/` 一级只住 `model/`（索引文件已删）"
+    );
+    assert_eq!(archi_graph_rel_dir(), ".dev-team/architecture/graph");
+    assert_eq!(
+        archi_graph_model_rel_dir(),
+        ".dev-team/architecture/graph/model"
+    );
+}

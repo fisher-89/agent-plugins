@@ -3,7 +3,7 @@
   "timestamp": "<timestamp>",
   "root": "<root>",
   "change": "undeclared-three-gates",
-  "modelHash": "sha256:8a7b1fea90ceb46dabf7a0bd7476791a69a64c4522def7633a9aa9afd48857db",
+  "modelHash": "sha256:cb12cd856428e36c2fa5a885903841a1c4bce22240fb07219e23e849bcd4bbc9",
   "model": {
     "elements": 5,
     "relations": 0,

@@ -9,10 +9,11 @@
 //! **档位是「判据类别 × 元素事实」的派生量**（唯一来源 `report::drift_severity`，与契约
 //! 判据面的 `report::severity` 共用同一张档位规则）：
 //!
-//! - P1（结构 / 自相矛盾）恒 `error`——结构诊断走 `model.structuralErrors`，不占 `errors[]`；
-//!   漂移侧只有 `ambiguousOwner` 属此列（两个元素对同一条根各自声称真值，与代码无关），
-//!   故它进 `errors[]` 且与元素事实无关；
-//! - P2（有实现无声明）恒 `warn`：② `undeclaredDependency`、②ᵃ `undeclaredApi`；
+//! - P1（结构 / 自相矛盾）恒 `error`——结构诊断走 `model.structuralErrors`，不占 `errors[]`
+//!   （同根 / 同入口 / 入口越界都是结构化诊断，漂移侧零条目）；
+//! - P2（有实现无声明）恒 `warn`：② `undeclaredDependency`、②ᵃ `undeclaredApi`，
+//!   以及两条范围判据 `siblingOverlap` / `ancestorContainment`（范围能算出唯一归属，只是
+//!   声明不够严，故 `warn` 而非停摆）；
 //! - P3（声明有、实现无）两档：① `unfulfilledDeclaration` / ①ᵃ `unusedDeclaration` ——
 //!   元素**有代码** ⇒ `errors[]`；无代码 ⇒ `warnings[]`「未激活」；
 //! - P4（声明有、资产无）恒 `warn`：④ `pathNotFound`；`noPath` 恒 `warn`（声明不完整）。
@@ -22,8 +23,8 @@
 //! 到」（由清单派生边的元素在这条判据上天然零事实——缺证据 MUST NOT 被读成缺实现）。
 //!
 //! ④ 段的 `noPath` 按 `kind` 分档：`package` / `module` 空 `path` 记一条警告，
-//! `domain` / `composite` 空 `path` 是其标准形态、零告警——但所有空 `path` 元素都
-//! 不进 path 存在性循环。
+//! `composite` 空 `path` 是其标准形态、零告警——但所有空 `path` 元素都不进 path 存在性
+//! 循环。
 //!
 //! 边界：纯读盘、**零写盘**、**零 spawn**、**零 vcs**（报告落盘在 `crates/infra/archi`，
 //! 本 crate 只出结构）。`status` 推导序见 [`derive_status`]——报告恒全仓口径，
@@ -114,7 +115,7 @@ pub fn check(input: CheckInput<'_>) -> Result<Report, CheckError> {
     let config = config::load_config(input.root, &known).map_err(CheckError::Config)?;
 
     // ④ 模型警告（`noPath` / `pathNotFound`）与 path 失效条目（P4，恒 warn）；
-    //    `noPath` 按 `kind` 分档（`domain` / `composite` 豁免）
+    //    `noPath` 按 `kind` 分档（`composite` 豁免——容器空 `path` 是标准形态）
     let mut model_warnings: Vec<ArchiDriftEntry> = Vec::new();
     let mut path_entries: Vec<ArchiDriftEntry> = Vec::new();
     for element in &graph.elements {
@@ -176,17 +177,6 @@ pub fn check(input: CheckInput<'_>) -> Result<Report, CheckError> {
     //    P2「有实现无声明」恒 `warn`——不读元素档位、零短路
     let mut errors: Vec<ArchiDriftEntry> = Vec::new();
     let mut warnings: Vec<ArchiDriftEntry> = Vec::new();
-    // 扫描侧 findings 的落桶交给档位表单点：**通用式**，MUST NOT 写 `match entry.kind` 的
-    // 临时分支（那会成为档位表的第二份副本）。元素事实位传 `false` 是显式表达「本类判据
-    // 与元素事实无关」（`ambiguousOwner` 属类别定档的 P1），不是假定元素无代码
-    for entry in outcome.findings {
-        push_by_tier(
-            &mut errors,
-            &mut warnings,
-            report::drift_severity(entry.kind, false),
-            entry,
-        );
-    }
     let mut suppressed: Vec<ArchiDriftSuppressedEntry> = Vec::new();
     let declared: BTreeSet<(String, String)> = graph
         .relations
@@ -257,6 +247,10 @@ pub fn check(input: CheckInput<'_>) -> Result<Report, CheckError> {
 
     // ④ P4「声明有、资产无」恒 warn
     warnings.extend(path_entries);
+
+    // ④ᵃ 范围判据（I5 同级互不包含 / I6 子范围严格落在最近持 `path` 祖先内）：纯字符串、
+    //     零读盘；`pathRules.disabled[]` 命中即不产出（归属与 `matched[]` 零变化）
+    warnings.extend(path_range_entries(&graph.elements, &config.path_rules));
 
     // ⑦ ① 声明未兑现（P3 家族的**唯一实现点**）：元素有代码 ⇒ `errors[]`；三条降级
     //    （无代码 / 不可判 / 依赖事实取不到）⇒ `warnings[]`，`message` 逐条点名成因
@@ -397,6 +391,123 @@ pub fn check(input: CheckInput<'_>) -> Result<Report, CheckError> {
         api_findings,
         status,
     })
+}
+
+/// 两条范围判据（I5 / I6）的**唯一实现**：纯字符串、零读盘、按 `pathRules.disabled[]` 过滤。
+///
+/// - **I5 同级交叉**：同父段（FQN 前缀相同）的每对元素两两判 [`paths::ranges_overlap`]，
+///   任一方向包含即一条（含相等——「挖洞」从相等开始）。
+/// - **I6 祖先包含**：沿 FQN 段链上溯第一个 `path` 非空的祖先，`[`paths::ranges_strictly_held`]`
+///   不成立即一条（子范围须被某条祖先范围**严格**包含，相等不算）。
+///
+/// 结果按 `(from, to)` 字典序（同序是「CLI / IPC 两驱动面逐条相等」的可验形态）。归属不进
+/// 本判据：范围违规仍能算出唯一归属，故这里是 warn 而非停摆——两者的处置出口不同。
+fn path_range_entries(
+    elements: &[dto::ArchiElement],
+    rules: &config::PathRules,
+) -> Vec<ArchiDriftEntry> {
+    let closed = |kind: ArchiDriftKind| rules.disabled.iter().any(|rule| rule.rule == kind);
+    let mut entries: Vec<ArchiDriftEntry> = Vec::new();
+    let ranged: Vec<&dto::ArchiElement> = elements
+        .iter()
+        .filter(|element| !element.path.is_empty())
+        .collect();
+    if !closed(ArchiDriftKind::SiblingOverlap) {
+        let mut siblings: BTreeMap<&str, Vec<&dto::ArchiElement>> = BTreeMap::new();
+        for element in &ranged {
+            let parent = element.fqn.rsplit_once('.').map_or("", |(head, _)| head);
+            siblings.entry(parent).or_default().push(element);
+        }
+        for group in siblings.values() {
+            for (index, left) in group.iter().enumerate() {
+                for right in &group[index + 1..] {
+                    if !crate::api::paths::ranges_overlap(&left.path, &right.path) {
+                        continue;
+                    }
+                    entries.push(ArchiDriftEntry {
+                        kind: ArchiDriftKind::SiblingOverlap,
+                        from: Some(left.fqn.clone()),
+                        to: Some(right.fqn.clone()),
+                        gate: Some(left.gate),
+                        message: format!(
+                            "同级范围交叉：{} 与 {} 的 path 互相包含（{} vs {}）——同级 path 范围 MUST 互不包含（含相等），否则「哪一块归谁」只能靠最长前缀裁决",
+                            left.fqn,
+                            right.fqn,
+                            left.path.join(" / "),
+                            right.path.join(" / ")
+                        ),
+                        occurrences: range_occurrences(&[left, right]),
+                    });
+                }
+            }
+        }
+    }
+    if !closed(ArchiDriftKind::AncestorContainment) {
+        let by_fqn: BTreeMap<&str, &dto::ArchiElement> = elements
+            .iter()
+            .map(|element| (element.fqn.as_str(), element))
+            .collect();
+        for element in &ranged {
+            let Some(ancestor) = path_ancestor(element, &by_fqn) else {
+                continue;
+            };
+            if crate::api::paths::ranges_strictly_held(&ancestor.path, &element.path) {
+                continue;
+            }
+            entries.push(ArchiDriftEntry {
+                kind: ArchiDriftKind::AncestorContainment,
+                from: Some(element.fqn.clone()),
+                to: Some(ancestor.fqn.clone()),
+                gate: Some(element.gate),
+                message: format!(
+                    "子范围越界：{} 的 path 未严格落在最近持 path 祖先 {} 之内（{} ⊄ {}）——子范围 MUST 被祖先范围严格包含（相等不算）",
+                    element.fqn,
+                    ancestor.fqn,
+                    element.path.join(" / "),
+                    ancestor.path.join(" / ")
+                ),
+                occurrences: range_occurrences(&[element, ancestor]),
+            });
+        }
+    }
+    entries.sort_by(|left, right| {
+        left.from
+            .cmp(&right.from)
+            .then_with(|| left.to.cmp(&right.to))
+    });
+    entries
+}
+
+/// 范围判据的命中痕迹：两侧各自声明的范围串（`line = 0`——范围不是某一行的事实）。
+fn range_occurrences(elements: &[&dto::ArchiElement]) -> Vec<ArchiDriftOccurrence> {
+    elements
+        .iter()
+        .flat_map(|element| element.path.iter())
+        .map(|path| ArchiDriftOccurrence {
+            file: path.clone(),
+            line: 0,
+            specifier: None,
+            type_only: false,
+        })
+        .collect()
+}
+
+/// 最近持 `path` 的祖先（沿 FQN 段链上溯，首个 `path` 非空者）。
+fn path_ancestor<'a>(
+    element: &dto::ArchiElement,
+    by_fqn: &BTreeMap<&str, &'a dto::ArchiElement>,
+) -> Option<&'a dto::ArchiElement> {
+    let mut segments: Vec<&str> = element.fqn.split('.').collect();
+    while segments.len() > 1 {
+        segments.pop();
+        let Some(ancestor) = by_fqn.get(segments.join(".").as_str()).copied() else {
+            continue;
+        };
+        if !ancestor.path.is_empty() {
+            return Some(ancestor);
+        }
+    }
+    None
 }
 
 /// ①/①ᵃ 的档位与三条降级（**P3 家族的唯一定级点**，`api/check.rs` MUST NOT 复制）：
@@ -705,8 +816,8 @@ pub fn file_hash_of(path: &Path, content: &str) -> String {
     })
 }
 
-/// 架构资产聚合哈希（四类覆盖面：`graph/model/*.toml`、`models/**/*.md`、
-/// `models/**/*.schema.json`、`graph/INDEX.toml`）。
+/// 架构资产聚合哈希（三类覆盖面：`graph/model/*.toml`、`models/**/*.md`、
+/// `models/**/*.schema.json`）。
 ///
 /// 用途单一是收口自检的「本轮是否动过架构资产」判据：MUST NOT 写进报告、MUST NOT
 /// 取代报告的 `modelHash`、MUST NOT 当作任何缓存的失效依据。同一份盘面必得同一值
@@ -716,7 +827,10 @@ pub fn assets_hash(root: &Path) -> String {
     hash_files(&collect_assets(root), root, &read_bytes)
 }
 
-/// 四类资产的盘面清单（相对 `root` 的路径字典序——稳定序是哈希确定性的前提）。
+/// 三类资产的盘面清单（相对 `root` 的路径字典序——稳定序是哈希确定性的前提）。
+///
+/// 覆盖面只有模型、文档、接口三类：模型声明目录与契约资产目录按目录分家，`graph/` 一级
+/// 不再住任何生成物（索引已退役），故本清单零「`graph/` 一级文件」分支。
 fn collect_assets(root: &Path) -> Vec<PathBuf> {
     let mut files: Vec<PathBuf> = Vec::new();
     collect_by_extension(
@@ -729,10 +843,6 @@ fn collect_assets(root: &Path) -> Vec<PathBuf> {
         &|name| name.ends_with(".md") || name.ends_with(".schema.json"),
         &mut files,
     );
-    let index = foundation::layout::archi_graph_dir(root).join(crate::api::paths::INDEX_FILE_NAME);
-    if index.is_file() {
-        files.push(index);
-    }
     files.sort_by_key(|file| {
         file.strip_prefix(root)
             .unwrap_or(file)

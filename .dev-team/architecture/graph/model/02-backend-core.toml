@@ -9,6 +9,7 @@ summary = "与基础设施无关的领域与流程引擎层"
 [element."Backend.Core.Foundation"]
 kind = "package"
 gate = "off"
+entry = "./packages/desktop/src-tauri/crates/core/foundation/src/lib.rs"
 path = ["./packages/desktop/src-tauri/crates/core/foundation/"]
 summary = "工作区路径与目录布局派生的唯一来源"
 
@@ -27,6 +28,7 @@ summary = "相位表、角色提示词与流程写面"
 [element."Backend.Core.Archi"]
 kind = "package"
 gate = "off"
+entry = "./packages/desktop/src-tauri/crates/core/archi/src/lib.rs"
 path = ["./packages/desktop/src-tauri/crates/core/archi/"]
 summary = "架构模型的解析、图投影与检索语料"
 
@@ -51,6 +53,7 @@ summary = "测试报告语义与检查结论的领域规则"
 [element."Backend.Core.Notification"]
 kind = "package"
 gate = "off"
+entry = "./packages/desktop/src-tauri/crates/core/notification/src/lib.rs"
 path = ["./packages/desktop/src-tauri/crates/core/notification/"]
 summary = "通知词表与扇出点（渠道中立，零基础设施依赖）"
 

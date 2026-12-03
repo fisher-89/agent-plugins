@@ -1,15 +1,17 @@
 //! `archi_knowledge` / `archi-knowledge.md` 的单元测试：知识面收窄后的六段结构（三资产
 //! 分工 / 拓扑与登记两层 / 设计顺序（跨相位）/ 三条不可越界 / 工具面（读四件 + 写两件 +
 //! 两格例外）/ 留给判断）、零语法教学（零示例
-//! 围栏 / 零键形示例 / 零字段值域行 / 零 `metadata` 示例）、零结构诊断可执行词、双门限
-//! 体量冻结（骨架 ≤ 2029 B / 全文 ≤ 2229 B）、两处派生目录仍在行程、指路只指向真实工具、
+//! 围栏 / 零键形示例 / 零字段值域行 / 零 `metadata` 示例）、零结构诊断可执行词、`kind` 三值
+//! bullet 与 `ElementKind::ALL` 同序、`path` 覆盖范围 / `entry` 三态两纪律句、`config.json`
+//! 三键同句、双门限
+//! 体量冻结（骨架 ≤ 2881 B / 全文 ≤ 3081 B）、两处派生目录仍在行程、指路只指向真实工具、
 //! 旧立场零残留，以及拼装 / 降级语义零回归。
 //!
 //! 零 mock：`include_str!("archi-knowledge.md")` 取编译期内嵌的同一份字节（禁测试内
 //! 复制副本）；`knowledge()` 走真实 `build` + 真实 `foundation::layout` 派生；
 //! `mount::registry()` 是工具名真值（指路不指向不存在工具）。
 
-use archi::dto::DiagnosticKind;
+use archi::dto::{DiagnosticKind, ElementKind};
 
 const SKELETON: &str = include_str!("archi-knowledge.md");
 
@@ -163,30 +165,30 @@ fn 零结构诊断可执行词() {
 // 体量门限
 // ---------------------------------------------------------------------------
 
-/// 边界（矩阵 2 数）：骨架 2022 B ≤ 2029 B、全文 2211 B ≤ 2229 B，两值同批重冻
+/// 边界（矩阵 2 数）：骨架 2874 B ≤ 2881 B、全文 3063 B ≤ 3081 B，两值同批重冻
 /// （抬锚须显式豁免并同批更新四数）。
 #[test]
 fn 骨架与全文双门限冻结() {
     let skeleton_bytes = lf_bytes(skeleton().trim_end());
     assert_eq!(
-        skeleton_bytes, 2022,
-        "骨架体量实测 2022 B（LF 归一，换指后重冻）已冻结；抬锚须显式豁免并同批\
+        skeleton_bytes, 2874,
+        "骨架体量实测 2874 B（LF 归一，换面后重冻）已冻结；抬锚须显式豁免并同批\
          更新本值与全文锚"
     );
     assert!(
-        skeleton_bytes <= 2029,
-        "骨架体量 {skeleton_bytes} B 超过门限 2029 B"
+        skeleton_bytes <= 2881,
+        "骨架体量 {skeleton_bytes} B 超过门限 2881 B"
     );
 
     let full_bytes = lf_bytes(&text());
     assert_eq!(
-        full_bytes, 2211,
-        "全文体量实测 2211 B（LF 归一，骨架 2022 + 派生段 189）已冻结；抬锚须显式豁免并同批\
+        full_bytes, 3063,
+        "全文体量实测 3063 B（LF 归一，骨架 2874 + 派生段 189）已冻结；抬锚须显式豁免并同批\
          更新本值与骨架锚"
     );
     assert!(
-        full_bytes <= 2229,
-        "全文体量 {full_bytes} B 超过门限 2229 B"
+        full_bytes <= 3081,
+        "全文体量 {full_bytes} B 超过门限 3081 B"
     );
 }
 
@@ -282,6 +284,103 @@ fn 指令表收窄且新行集可判() {
             !source.contains(retired),
             "旧指令行离场（`{retired}` 归工具面字段清单，骨架不列）"
         );
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 词汇三值化与两条纪律句（C11 / AC-6）
+// ---------------------------------------------------------------------------
+
+/// 正向（AC-6）：`kind` 三值 bullet 逐条在场且顺序与 `ElementKind::ALL` 相同
+/// （`package` / `module` / `composite`）；`domain` 在骨架零命中。
+#[test]
+#[allow(non_snake_case)]
+fn 知识kind三值bullet与ALL同序() {
+    let judge = section("留给判断");
+    let expected: Vec<&str> = ElementKind::ALL.iter().map(|kind| kind.as_str()).collect();
+    assert_eq!(
+        expected,
+        vec!["package", "module", "composite"],
+        "三值清单（词表单点在 `ElementKind::ALL`）"
+    );
+
+    let bullets: Vec<&str> = judge
+        .lines()
+        .filter_map(|line| line.strip_prefix("- "))
+        .collect();
+    assert_eq!(
+        bullets.len(),
+        ElementKind::ALL.len(),
+        "bullet 数 == 词表长度：{bullets:?}"
+    );
+    for (index, word) in expected.iter().enumerate() {
+        let prefix = format!("`{word}`：");
+        assert!(
+            bullets[index].starts_with(&prefix),
+            "第 {} 条 bullet 应为 `{word}`（与 `ElementKind::ALL` 同序），实际：{}",
+            index + 1,
+            bullets[index]
+        );
+    }
+    assert!(
+        !skeleton().contains("domain"),
+        "`domain` 在骨架零命中（四值收成三值）"
+    );
+}
+
+/// 正向（AC-2 / AC-6）：两条纪律句在场——`path` 是覆盖范围（MUST NOT 被当作入口）、
+/// `entry` 三态（省略 / `"none"` / 单值 repo 相对路径，且 MUST 落在 `path` 覆盖范围内）；
+/// 生成物纪律句仍由工具面的两格例外句承载（旧「三类 / 四类生成物」零命中）。
+#[test]
+fn 知识覆盖范围与入口三态纪律句在场() {
+    let topology = section("拓扑与登记两层");
+    for needle in ["`path` 是元素的**覆盖范围**", "MUST NOT 被当作入口"] {
+        assert!(
+            topology.contains(needle),
+            "`path` 覆盖范围句含 `{needle}`：{topology}"
+        );
+    }
+    for needle in [
+        "`entry` 是元素的**唯一出入口**（三态）",
+        "省略 = 未声明",
+        "`\"none\"` = 明说无入口",
+        "单值 repo 相对路径 = 有入口",
+        "MUST 落在 `path` 覆盖范围内",
+    ] {
+        assert!(
+            topology.contains(needle),
+            "`entry` 三态句含 `{needle}`：{topology}"
+        );
+    }
+
+    let tools = section("工具面");
+    for needle in ["`archi_generate`", "生成物重生成", "MUST NOT 手改生成物"] {
+        assert!(tools.contains(needle), "生成物句含 `{needle}`：{tools}");
+    }
+    for retired in ["三类生成物", "四类生成物"] {
+        assert!(!skeleton().contains(retired), "旧口径 `{retired}` 零命中");
+    }
+}
+
+/// 边界（AC-10 / C11）：`config.json` 三键句在场（`ignore` / `exclude` / `pathRules` 同
+/// 一句）；`INDEX.toml` 与「入口三态解析链」在知识文本（骨架 + 派生段）零命中。
+#[test]
+fn 知识config三键且索引与入口三态链零命中() {
+    let sentence = sentence_starting_with("工具表达不了的才手改");
+    for needle in ["`config.json`", "`ignore` / `exclude` / `pathRules`"] {
+        assert!(
+            sentence.contains(needle),
+            "`config.json` 三键句含 `{needle}`：{sentence}"
+        );
+    }
+    let tools = section("工具面");
+    for key in ["`ignore`", "`exclude`", "`pathRules`"] {
+        assert!(tools.contains(key), "工具面段逐键在场：{key}");
+    }
+
+    let full = text();
+    for retired in ["INDEX.toml", "入口三态解析链"] {
+        assert!(!full.contains(retired), "知识全文零 `{retired}`");
     }
 }
 
@@ -526,14 +625,14 @@ fn 判据面事实不进骨架() {
     assert!(!source.contains("<>"), "零占位符形态");
 }
 
-/// 回归（体量与文案随动）：测试模块头写「骨架 ≤ 2029 B / 全文 ≤ 2229 B」，测试 doc 写
-/// 「抬锚须显式豁免并同批更新四数」；两处 `assert_eq!` 失败文案写死重冻后的实测值（2022 /
-/// 2211）；退役阈值与旧实测值零残留（产品模块零旧门限）。
+/// 回归（体量与文案随动）：测试模块头写「骨架 ≤ 2881 B / 全文 ≤ 3081 B」，测试 doc 写
+/// 「抬锚须显式豁免并同批更新四数」；两处 `assert_eq!` 失败文案写死重冻后的实测值（2874 /
+/// 3063）；退役阈值与旧实测值零残留（产品模块零旧门限）。
 #[test]
 fn 体量门限文案随动() {
     let tests = include_str!("archi_knowledge_test.rs");
     assert!(
-        tests.contains("≤ 2029 B") && tests.contains("≤ 2229 B"),
+        tests.contains("≤ 2881 B") && tests.contains("≤ 3081 B"),
         "测试模块头写新门限"
     );
     assert!(
@@ -541,7 +640,7 @@ fn 体量门限文案随动() {
         "测试 doc 写抬锚纪律"
     );
     assert!(
-        tests.contains("2022") && tests.contains("2211"),
+        tests.contains("2874") && tests.contains("3063"),
         "两条 assert_eq! 失败文案写死重冻后的实测值"
     );
 
@@ -562,8 +661,8 @@ fn 体量门限文案随动() {
     for phrase in [
         ["1800", " B"].concat(),
         ["2000", " B"].concat(),
-        ["18", "31"].concat(),
-        ["20", "31"].concat(),
+        ["28", "81"].concat(),
+        ["30", "81"].concat(),
     ] {
         assert!(!product.contains(&phrase), "产品模块零旧门限：`{phrase}`");
     }
@@ -660,21 +759,21 @@ fn 生成物指路零死指代且契约不被说成生成物() {
 // 本变更：体量冻结重冻（门限不抬，实测值随句改写）
 // ---------------------------------------------------------------------------
 
-/// 正向：骨架字节数按 LF 归一后 `<= 2029`、全文 `<= 2229`；两处**精确断言**按实测值重冻
-/// （门限**不抬**）：实测 2022 / 2211 与 `design.md 附录 D` 的字节账一致。
+/// 正向：骨架字节数按 LF 归一后 `<= 2881`、全文 `<= 3081`；两处**精确断言**按实测值重冻
+/// （门限**不抬**）：实测 2874 / 3063（骨架净增 852 B，派生段恒 189 B）。
 #[test]
 fn 体量冻结重冻实测值与门限一致() {
     let skeleton_bytes = lf_bytes(skeleton().trim_end());
     let full_bytes = lf_bytes(&text());
-    assert_eq!(skeleton_bytes, 2022, "骨架实测值重冻为 2022 B");
-    assert_eq!(full_bytes, 2211, "全文实测值重冻为 2211 B");
+    assert_eq!(skeleton_bytes, 2874, "骨架实测值重冻为 2874 B");
+    assert_eq!(full_bytes, 3063, "全文实测值重冻为 3063 B");
     assert_eq!(
         full_bytes - skeleton_bytes,
         189,
         "增量全在骨架之外（派生段体量固定 189 B）"
     );
-    assert!(skeleton_bytes <= 2029, "骨架仍在门限内（不抬门限）");
-    assert!(full_bytes <= 2229, "全文仍在门限内（不抬门限）");
+    assert!(skeleton_bytes <= 2881, "骨架仍在门限内（不抬门限）");
+    assert!(full_bytes <= 3081, "全文仍在门限内（不抬门限）");
 }
 
 /// 边界：派生段仍为追加（`full[..head.len()] == head.trim_end()` 且 `full.len() > head.len()`）；
@@ -685,7 +784,7 @@ fn 体量冻结派生段追加且行尾归一() {
     let head = skeleton().trim_end();
     assert!(full.starts_with(head), "全文以骨架 trim_end 起手");
     assert!(full.len() > head.len(), "派生段确为追加");
-    assert_eq!(lf_bytes(&full), 2211, "全文按 LF 归一的体量与冻结值一致");
+    assert_eq!(lf_bytes(&full), 3063, "全文按 LF 归一的体量与冻结值一致");
 
     // CRLF 检出等价：同一文本的 CRLF 形态归一后与 LF 形态同值
     let crlf = skeleton().replace('\n', "\r\n");
@@ -696,17 +795,17 @@ fn 体量冻结派生段追加且行尾归一() {
     );
 }
 
-/// 异常：超限时断言文案如实报「超过门限 2029 B / 2229 B」（重冻失败即红，不静默放宽）；零
+/// 异常：超限时断言文案如实报「超过门限 2881 B / 3081 B」（重冻失败即红，不静默放宽）；零
 /// 其它字节改动的可观测面：五段小节标题与三资产分工三句逐字仍在。
 #[test]
 fn 体量冻结超限文案如实且结构未动() {
     let tests = include_str!("archi_knowledge_test.rs");
     assert!(
-        tests.contains("超过门限 2029 B") && tests.contains("超过门限 2229 B"),
+        tests.contains("超过门限 2881 B") && tests.contains("超过门限 3081 B"),
         "超限断言文案如实报门限值"
     );
     assert!(
-        tests.contains("骨架体量实测 2022 B") && tests.contains("全文体量实测 2211 B"),
+        tests.contains("骨架体量实测 2874 B") && tests.contains("全文体量实测 3063 B"),
         "重冻实测值写进失败文案"
     );
 
@@ -809,14 +908,14 @@ fn 模块doc面改口且段清单与骨架一致() {
     }
 }
 
-/// 边界（D-16）：该文件内零数字门限（门限只冻结在测试侧）——`2029` / `2229` 与旧门限
+/// 边界（D-16）：该文件内零数字门限（门限只冻结在测试侧）——`2881` / `3081` 与旧门限
 /// 字面在本文件零命中。
 #[test]
 fn 模块头零数字门限() {
     let source = include_str!("archi_knowledge.rs");
     for threshold in [
-        ["18", "31"].concat(),
-        ["20", "31"].concat(),
+        ["28", "81"].concat(),
+        ["30", "81"].concat(),
         ["18", "00 B"].concat(),
         ["20", "00 B"].concat(),
     ] {

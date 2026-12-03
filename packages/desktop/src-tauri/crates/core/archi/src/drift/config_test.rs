@@ -1,6 +1,7 @@
 //! `drift::config` 的单元测试：`<archi_dir>/config.json` 缺失即空配置、未知键
 //! 拒绝、`reason` 必填非空白、豁免粒度封闭为元素对（禁 glob / 禁不存在的 FQN）、
-//! `exclude` 条目形态，以及「经 `archi_config_path` 唯一合法定位」的证伪面。
+//! `exclude` 条目形态、`pathRules.disabled` 的开关键（只收两值 + 缺省全开），以及
+//! 「经 `archi_config_path` 唯一合法定位」的证伪面。
 //!
 //! 零 mock：真实临时目录 + 真实 `foundation::layout::archi_config_path` + 真实
 //! `serde_json`（定位与解析即被测对象）。
@@ -12,7 +13,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use foundation::layout::archi_config_path;
 
-use super::config::{load_config, CheckConfig};
+use crate::drift::report::ArchiDriftKind;
+
+use super::config::{load_config, CheckConfig, PathRule, PathRules};
 
 // ---------------------------------------------------------------------------
 // 真实临时目录（本 crate 无 dev-dependency，故用 std 自建）
@@ -462,5 +465,207 @@ fn 根路径边界() {
         load(&missing).expect("不存在的 root 视为文件缺失"),
         CheckConfig::default(),
         "不存在的 root ⇒ 空配置（零报错）"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// `pathRules`：范围判据开关（减项——只关报告，不改归属）
+// ---------------------------------------------------------------------------
+
+/// 把一条 `pathRules.disabled` 条目写成配置 JSON（线面键名 `pathRules`）。
+fn path_rules_config(entries: &str) -> String {
+    format!("{{ \"pathRules\": {{ \"disabled\": [{entries}] }} }}\n")
+}
+
+/// 正向：第三键解析——`siblingOverlap` + 非空 reason ⇒ `Ok`，`path_rules.disabled` 逐值
+/// 相等（`reason` 已 trim）。
+#[test]
+fn 范围开关一条合法逐值解析() {
+    let temp = TempDir::new("path-rules-one");
+    temp.write_config(&path_rules_config(
+        "{ \"rule\": \"siblingOverlap\", \"reason\": \"  迁移期  \" }",
+    ));
+    let config = load(temp.root()).expect("一条合法开关");
+    assert_eq!(
+        config.path_rules.disabled,
+        vec![PathRule {
+            rule: ArchiDriftKind::SiblingOverlap,
+            reason: "迁移期".to_owned(),
+        }],
+        "rule 逐值可读、reason 已 trim"
+    );
+    assert!(
+        config.ignore.is_empty() && config.exclude.is_empty(),
+        "另两键仍空"
+    );
+}
+
+/// 正向：两条范围判据同时配置 ⇒ 顺序保留、两条皆可读；`ignore` / `exclude` 两键共存
+/// 时既有断言逐条不变。
+#[test]
+fn 范围开关两条保序且与另两键共存() {
+    let temp = TempDir::new("path-rules-two");
+    temp.write_config(
+        "{ \"ignore\": [{ \"from\": \"App\", \"to\": \"App.Auth\", \"reason\": \"迁移期\" }],\
+         \"exclude\": [\"src/legacy/**\"],\
+         \"pathRules\": { \"disabled\": [\
+         { \"rule\": \"siblingOverlap\", \"reason\": \"A\" },\
+         { \"rule\": \"ancestorContainment\", \"reason\": \"B\" }] } }\n",
+    );
+    let config = load(temp.root()).expect("两规则 + 两键共存");
+    assert_eq!(
+        config.path_rules.disabled,
+        vec![
+            PathRule {
+                rule: ArchiDriftKind::SiblingOverlap,
+                reason: "A".to_owned(),
+            },
+            PathRule {
+                rule: ArchiDriftKind::AncestorContainment,
+                reason: "B".to_owned(),
+            },
+        ],
+        "写入序即读出序"
+    );
+    assert_eq!(config.ignore.len(), 1, "`ignore` 既有断言不变");
+    assert_eq!(config.exclude, vec!["src/legacy/**".to_owned()]);
+}
+
+/// 边界（缺省全开）：文件缺失 / `pathRules` 键省略 / `disabled = []` 三形态 ⇒ `disabled`
+/// 空表、`Ok`（减项语义：缺省即全开）。
+#[test]
+fn 范围开关缺省全开三形态() {
+    let missing = TempDir::new("path-rules-missing");
+    assert!(
+        load(missing.root())
+            .expect("缺失即空配置")
+            .path_rules
+            .disabled
+            .is_empty(),
+        "文件缺失 ⇒ 全开"
+    );
+
+    let omitted = TempDir::new("path-rules-omitted");
+    omitted.write_config("{ \"exclude\": [\"src/legacy/**\"] }\n");
+    assert!(
+        load(omitted.root())
+            .expect("键省略合法")
+            .path_rules
+            .disabled
+            .is_empty(),
+        "`pathRules` 省略 ⇒ 全开"
+    );
+
+    let empty = TempDir::new("path-rules-empty");
+    empty.write_config("{ \"pathRules\": { \"disabled\": [] } }\n");
+    assert!(
+        load(empty.root())
+            .expect("空数组合法")
+            .path_rules
+            .disabled
+            .is_empty(),
+        "`disabled = []` ⇒ 全开"
+    );
+}
+
+/// 异常（非法 `rule` 四值）：`noPath` / `ambiguousOwner` / 空串 / 大小写变体 ⇒ `Err`，
+/// 文案并列两个合法值。
+#[test]
+fn 范围开关非法rule四值显式报错() {
+    for invalid in ["noPath", "ambiguousOwner", "", "SiblingOverlap"] {
+        let temp = TempDir::new("path-rules-invalid-rule");
+        temp.write_config(&path_rules_config(&format!(
+            "{{ \"rule\": \"{invalid}\", \"reason\": \"r\" }}"
+        )));
+        let error = load(temp.root()).expect_err("非法 rule 应 Err");
+        assert!(
+            error.contains("siblingOverlap") && error.contains("ancestorContainment"),
+            "文案并列两个合法值（{invalid:?}）：{error}"
+        );
+        assert!(
+            error.contains("第 1 条"),
+            "文案指明第 N 条（{invalid:?}）：{error}"
+        );
+    }
+}
+
+/// 异常（`reason` 缺失 / 空白）：缺键、空串、纯空白三形态 ⇒ `Err`，文案指明第 N 条。
+#[test]
+fn 范围开关reason缺失或空白显式报错() {
+    for entry in [
+        "{ \"rule\": \"siblingOverlap\" }".to_owned(),
+        "{ \"rule\": \"siblingOverlap\", \"reason\": \"\" }".to_owned(),
+        "{ \"rule\": \"siblingOverlap\", \"reason\": \"   \" }".to_owned(),
+    ] {
+        let temp = TempDir::new("path-rules-reason");
+        temp.write_config(&path_rules_config(&entry));
+        let error = load(temp.root()).expect_err("缺 reason 应 Err");
+        assert!(
+            error.contains("第 1 条") && error.contains("reason"),
+            "文案指明第 N 条与 `reason`：{error}"
+        );
+    }
+}
+
+/// 异常（未知键三形态）：`pathRule` 拼错 / `rules` 换名 / 第三键条目内多余字段 ⇒ `Err`
+/// （`deny_unknown_fields` 保留，MUST NOT 静默忽略）。
+#[test]
+fn 范围开关未知键显式报错() {
+    let typo = TempDir::new("path-rules-typo");
+    typo.write_config("{ \"pathRule\": { \"disabled\": [] } }\n");
+    assert!(load(typo.root()).is_err(), "拼错键应 Err");
+
+    let renamed = TempDir::new("path-rules-renamed");
+    renamed.write_config("{ \"rules\": { \"disabled\": [] } }\n");
+    assert!(load(renamed.root()).is_err(), "换名键应 Err");
+
+    let extra = TempDir::new("path-rules-extra");
+    extra.write_config("{ \"pathRules\": { \"disabled\": [], \"rule\": [] } }\n");
+    assert!(load(extra.root()).is_err(), "第三键内多余字段应 Err");
+}
+
+/// 边界（形状锚）：`RawConfig` 三键（`ignore` / `exclude` / `path_rules`）且
+/// `deny_unknown_fields` 在案；`PathRules` 派生 `Debug / Clone / Default / PartialEq / Eq`
+/// 且 `Default` 为空 `disabled`；`PathRule` 恰两字段 `rule` / `reason`。
+#[test]
+fn 范围开关类型形状锚() {
+    assert!(
+        PathRules::default().disabled.is_empty(),
+        "`PathRules::default()` 即全开"
+    );
+    let rule = PathRule {
+        rule: ArchiDriftKind::AncestorContainment,
+        reason: "迁移期".to_owned(),
+    };
+    assert_eq!(rule.clone(), rule, "`Clone` + `PartialEq` 可用");
+    assert!(!format!("{rule:?}").is_empty(), "`Debug` 可用");
+
+    let source = include_str!("config.rs");
+    for field in [
+        "ignore: Vec<RawIgnoreRule>",
+        "exclude: Vec<String>",
+        "path_rules: RawPathRules",
+    ] {
+        assert!(source.contains(field), "`RawConfig` 三键之一：{field}");
+    }
+    assert!(
+        source.contains("#[serde(deny_unknown_fields)]"),
+        "严格字段面保留"
+    );
+    assert!(
+        source.contains("pub struct PathRules") && source.contains("pub struct PathRule"),
+        "两个公开类型在场"
+    );
+    assert_eq!(
+        source.matches("ArchiDriftKind::SiblingOverlap").count(),
+        1,
+        "可关闭集只在 `parse_path_rules` 列一次（不造第二份词表）"
+    );
+    assert_eq!(
+        source
+            .matches("ArchiDriftKind::AncestorContainment")
+            .count(),
+        1,
+        "两个可关闭判据各一处"
     );
 }

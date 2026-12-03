@@ -156,7 +156,7 @@ impl ArchiContext {
         })
     }
 
-    /// `archi_scaffold`：`kind` 可选（缺省 `domain`；值集外 `Err` 点名四值）→ 新元素
+    /// `archi_scaffold`：`kind` 可选（缺省 `composite`；值集外 `Err` 点名三值）→ 新元素
     /// TOML 草稿。落盘走 `archi_element` / `archi_relation`（工具表达不了的才手改
     /// `write` / `edit`），本工具只出模板、不触盘。
     fn scaffold_payload(&self, input: &Value) -> Result<Value, String> {
@@ -164,7 +164,7 @@ impl ArchiContext {
             Some(raw) if !raw.is_empty() => {
                 domain_value(raw, "kind", &ElementKind::ALL, ElementKind::as_str)?
             }
-            _ => ElementKind::Domain,
+            _ => ElementKind::Composite,
         };
         Ok(serde_json::json!({ "draft": scaffold_draft(kind) }))
     }
@@ -319,7 +319,7 @@ impl ArchiContext {
         }
         if self.generate {
             return Some(
-                "生成物有差异：调 `archi_generate` 重生成（幂等、只写三类生成物）；MUST NOT 手改生成物",
+                "生成物有差异：调 `archi_generate` 重生成（幂等、只写两类生成物）；MUST NOT 手改生成物",
             );
         }
         Some("生成物有差异：本相位无 `archi_generate`——请用户在架构页会话生成；MUST NOT 手改生成物")
@@ -1004,7 +1004,7 @@ const SCAFFOLD_TEMPLATE: &str = r#"# 新元素模板（只读草稿：写盘用 
 [element."NewElement"]
 
 kind = "__KIND__"
-# kind：package = 包（至多一条包根 path，纯容器可留空）/ domain = 领域容器（path 选填）/ module = crate、目录型模块、视图或单文件组件（path 必填、可多条）/ composite = 纯分组（无层级，可嵌套任意类型之上；纯分层容器是标准形态）
+# kind：package = 包（至多一条包根 path，纯容器可留空）/ module = crate、目录型模块、视图或单文件组件（path 必填、可多条）/ composite = 纯分组（无层级，可嵌套任意类型之上；纯分层容器是标准形态）
 
 # gate：缺省 off（ratchet 逐块收紧），值 off / warn / strict
 # gate = "off"
@@ -1012,10 +1012,12 @@ kind = "__KIND__"
 # api：缺省 declared（承诺有接口定义文件）；显式无接口面写 none（schema 在盘即违约）
 # api = "none"
 
-# entry：单值，只在约定默认指不到时写（repo 相对 POSIX；单文件根 = 根文件自身 / 目录型根 = index.ts(x) / crate = src/lib.rs）
+# entry：三态——省略 = 未声明（设计阶段）/ "none" = 明说无入口 / 单值路径 = 有入口（repo 相对 POSIX，扩展名 rs / ts / tsx / js / jsx）
+#       有入口时 MUST 落在 path 覆盖范围内（等于某条文件型 path，或落在某条目录型 path 之下）；单文件根 = 根文件自身
+# entry = "none"
 # entry = "./src-tauri/crates/core/example/src/lib.rs"
 
-# path：module 必填（可多条 = 若干根的清单）；package 至多一条包根（纯容器可留空；≥2 条即模型停摆）；domain / composite 选填；`./` 前缀、repo 相对；目录以 `/` 结尾、文件精确到扩展名
+# path：元素的**覆盖范围**（不承载入口推导，入口只由 entry 给出）；module 必填（可多条 = 若干根的清单）；package 至多一条包根（纯容器可留空；≥2 条即模型停摆）；composite 选填；`./` 前缀、repo 相对；目录以 `/` 结尾、文件精确到扩展名
 # path = ["./src-tauri/crates/core/example/src/"]
 # path = ["./src-tauri/crates/core/example/src/lib.rs"]
 

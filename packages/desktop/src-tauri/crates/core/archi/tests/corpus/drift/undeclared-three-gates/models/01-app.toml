@@ -2,25 +2,30 @@
 # 分别产 errors / warnings / 零记录（定级只看引入方，AC-4）。
 [element."App"]
 kind = "package"
+entry = "none"
 gate = "off"
 path = ["./src/"]
 
 [element."App.Strict"]
 kind = "module"
+entry = "src/strict/a.ts"
 gate = "strict"
 path = ["./src/strict/"]
 
 [element."App.Warn"]
 kind = "module"
+entry = "src/warn/a.ts"
 gate = "warn"
 path = ["./src/warn/"]
 
 [element."App.Off"]
 kind = "module"
+entry = "src/off/a.ts"
 gate = "off"
 path = ["./src/off/"]
 
 [element."App.Shared"]
 kind = "module"
+entry = "src/shared/token.ts"
 gate = "warn"
 path = ["./src/shared/"]

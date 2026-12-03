@@ -53,9 +53,23 @@ impl TempDir {
 
     /// 落模型（单文件）：每项为 `(FQN, kind, path 列表)`。
     fn write_model(&self, elements: &[(&str, &str, &[&str])]) {
+        self.write_model_text(&model_toml(elements));
+    }
+
+    /// 落模型并给指定元素补显式 `entry`（`(FQN, entry)` 表）——约定候选已删，`.i` 归属
+    /// 因此只由显式入口派生。
+    fn write_model_with_entries(
+        &self,
+        elements: &[(&str, &str, &[&str])],
+        entries: &[(&str, &str)],
+    ) {
+        self.write_model_text(&model_toml_with_entries(elements, entries));
+    }
+
+    fn write_model_text(&self, source: &str) {
         let dir = archi_graph_model_dir(&self.0);
         fs::create_dir_all(&dir).expect("创建模型声明目录失败");
-        fs::write(dir.join("01-test.toml"), model_toml(elements)).expect("写模型文件失败");
+        fs::write(dir.join("01-test.toml"), source).expect("写模型文件失败");
     }
 
     fn write_config(&self, json: &str) {
@@ -113,6 +127,24 @@ fn model_toml(elements: &[(&str, &str, &[&str])]) -> String {
     elements
         .iter()
         .map(|(fqn, kind, paths)| element_toml(fqn, kind, paths))
+        .collect()
+}
+
+/// 与 [`model_toml`] 同形，但给 `entries` 表里的元素补一行显式 `entry`。
+fn model_toml_with_entries(elements: &[(&str, &str, &[&str])], entries: &[(&str, &str)]) -> String {
+    elements
+        .iter()
+        .map(|(fqn, kind, paths)| {
+            let source = element_toml(fqn, kind, paths);
+            match entries.iter().find(|(name, _)| name == fqn) {
+                Some((_, entry)) => source.replacen(
+                    &format!("kind = \"{kind}\"\n"),
+                    &format!("kind = \"{kind}\"\nentry = \"{entry}\"\n"),
+                    1,
+                ),
+                None => source,
+            }
+        })
         .collect()
 }
 
@@ -177,7 +209,7 @@ fn 目录型元素根与其内部文件的归属分层() {
     let temp = TempDir::new("dir-root");
     temp.write_model(&[
         ("App", "package", &[]),
-        ("App.Core", "domain", &[]),
+        ("App.Core", "composite", &[]),
         ("App.Core.Archi", "module", &["./crates/core/archi/"]),
     ]);
     temp.write("crates/core/archi/src/lib.rs", "pub fn a() {}\n");
@@ -229,7 +261,7 @@ fn 单文件型元素根归该文件条目() {
     let temp = TempDir::new("file-root");
     temp.write_model(&[
         ("App", "package", &[]),
-        ("App.Frontend", "domain", &[]),
+        ("App.Frontend", "composite", &[]),
         ("App.Frontend.Views", "module", &[]),
         (
             "App.Frontend.Views.Welcome",
@@ -295,7 +327,7 @@ fn 后代计数与归属标记正交并存() {
     let temp = TempDir::new("orthogonal");
     temp.write_model(&[
         ("App", "package", &[]),
-        ("App.Core", "domain", &[]),
+        ("App.Core", "composite", &[]),
         ("App.Core.Archi", "module", &["./crates/core/archi/"]),
         (
             "App.Core.Archi.Scan",
@@ -323,7 +355,7 @@ fn 多路径元素的条目与后代计数按元素去重() {
     let temp = TempDir::new("multi-path");
     temp.write_model(&[
         ("App", "package", &[]),
-        ("App.Frontend", "domain", &[]),
+        ("App.Frontend", "composite", &[]),
         (
             "App.Frontend.Shell",
             "module",
@@ -364,7 +396,7 @@ fn 嵌套父子各出元素根且内层文件归最深() {
     let temp = TempDir::new("nested");
     temp.write_model(&[
         ("App", "package", &[]),
-        ("App.Core", "domain", &[]),
+        ("App.Core", "composite", &[]),
         ("App.Core.Archi", "module", &["./crates/core/archi/"]),
         (
             "App.Core.Archi.Scan",
@@ -403,62 +435,6 @@ fn 嵌套父子各出元素根且内层文件归最深() {
     );
 }
 
-/// 异常（AC-5 / spec Scenario 同路径多元素声明）：两个元素归一后声明同一路径 →
-/// 该目录条目 `ambiguous`、`owners` 字典序全量、绝不判 `elementRoot`。
-#[test]
-fn 同一归一路径被多元素声明时目录条目歧义() {
-    let temp = TempDir::new("ambiguous-root");
-    temp.write_model(&[
-        ("App", "package", &[]),
-        ("App.Shared", "domain", &[]),
-        ("App.Shared.A", "module", &["./src/shared/"]),
-        ("App.Shared.B", "module", &["src/shared"]),
-    ]);
-    temp.write("src/shared/f.ts", "export const f = 1;\n");
-
-    let tree = file_tree(temp.root()).expect("应 Ok");
-    let entry = assert_entry(
-        &tree,
-        "src/shared",
-        FileEntryKind::Dir,
-        FileTreeMark::Ambiguous,
-        &["App.Shared.A", "App.Shared.B"],
-    );
-    assert!(
-        entry.owners.len() >= 2,
-        "歧义条目给出全量候选（不任选其一）"
-    );
-}
-
-/// 异常（AC-5 / R-10）：歧义目录**内部**文件不经模块根表，走 `owner_of` 的等长
-/// 多命中分支——同样 `ambiguous` 且候选全量字典序。
-#[test]
-fn 歧义目录内部文件同样走最长前缀歧义分支() {
-    let temp = TempDir::new("ambiguous-inner");
-    temp.write_model(&[
-        ("App", "package", &[]),
-        ("App.Shared", "domain", &[]),
-        ("App.Shared.A", "module", &["./src/shared/"]),
-        ("App.Shared.B", "module", &["src/shared"]),
-    ]);
-    temp.write("src/shared/f.ts", "export const f = 1;\n");
-
-    let tree = file_tree(temp.root()).expect("应 Ok");
-    let inner = assert_entry(
-        &tree,
-        "src/shared/f.ts",
-        FileEntryKind::File,
-        FileTreeMark::Ambiguous,
-        &["App.Shared.A", "App.Shared.B"],
-    );
-    // 与目录条目同一分支：两条来源（模块根表 / 最长前缀）给出同一词
-    assert_eq!(
-        entry_of(&tree, "src/shared").mark,
-        inner.mark,
-        "两条 ambiguous 来源共用同一标记词"
-    );
-}
-
 /// 异常（AC-5 / spec Scenario 容器元素零节点）：`path` 为空的容器元素在任何条目
 /// 的 `owners` 中零出现（只在元素树上可见）。
 #[test]
@@ -466,7 +442,7 @@ fn 容器元素不产任何节点() {
     let temp = TempDir::new("container");
     temp.write_model(&[
         ("App", "package", &[]),
-        ("App.DomainA", "domain", &[]),
+        ("App.DomainA", "composite", &[]),
         ("App.DomainA.Module", "module", &[]),
         ("App.DomainA.Module.Component", "module", &[]),
     ]);
@@ -505,10 +481,10 @@ fn 元素根判据是路径非空而非元素种类() {
     let temp = TempDir::new("kind-irrelevant");
     temp.write_model(&[
         ("App", "package", &[]),
-        ("App.Components", "domain", &[]),
+        ("App.Components", "composite", &[]),
         (
             "App.Components.Agent",
-            "domain",
+            "composite",
             &["./src/components/agent/index.tsx"],
         ),
     ]);
@@ -534,23 +510,35 @@ fn 元素根判据是路径非空而非元素种类() {
 #[test]
 fn 生成物按入口同级落点归元素() {
     let temp = TempDir::new("generated-entry-level");
-    temp.write_model(&[
-        ("App", "package", &[]),
-        ("App.Backend", "domain", &[]),
-        ("App.Backend.Infra", "module", &[]),
-        (
-            "App.Backend.Infra.ArchiRuntime",
-            "module",
-            &["./crates/infra/archi/"],
-        ),
-        ("App.Frontend", "domain", &[]),
-        ("App.Frontend.Views", "package", &[]),
-        (
-            "App.Frontend.Views.Welcome",
-            "module",
-            &["./packages/desktop/src/views/welcome-view.tsx"],
-        ),
-    ]);
+    temp.write_model_with_entries(
+        &[
+            ("App", "package", &[]),
+            ("App.Backend", "composite", &[]),
+            ("App.Backend.Infra", "module", &[]),
+            (
+                "App.Backend.Infra.ArchiRuntime",
+                "module",
+                &["./crates/infra/archi/"],
+            ),
+            ("App.Frontend", "composite", &[]),
+            ("App.Frontend.Views", "package", &[]),
+            (
+                "App.Frontend.Views.Welcome",
+                "module",
+                &["./packages/desktop/src/views/welcome-view.tsx"],
+            ),
+        ],
+        &[
+            (
+                "App.Backend.Infra.ArchiRuntime",
+                "crates/infra/archi/src/lib.rs",
+            ),
+            (
+                "App.Frontend.Views.Welcome",
+                "packages/desktop/src/views/welcome-view.tsx",
+            ),
+        ],
+    );
     temp.write("crates/infra/archi/src/lib.i.rs", "pub struct Session;\n");
     temp.write("crates/infra/archi/src/lib.rs", "pub struct Session;\n");
     temp.write(
@@ -597,7 +585,7 @@ fn 生成物白名单外后缀树侧零剥离() {
     let temp = TempDir::new("generated-whitelist-outside");
     temp.write_model(&[
         ("App", "package", &[]),
-        ("App.Core", "domain", &[]),
+        ("App.Core", "composite", &[]),
         ("App.Core.Mod", "module", &["./src/mod/"]),
         ("App.Core.SoloFile", "module", &["./src/solo_file.rs"]),
     ]);
@@ -735,7 +723,7 @@ fn 在盘条目存在性恒真() {
     let temp = TempDir::new("exists-true");
     temp.write_model(&[
         ("App", "package", &[]),
-        ("App.Core", "domain", &[]),
+        ("App.Core", "composite", &[]),
         ("App.Core.Archi", "module", &["./crates/core/archi/"]),
     ]);
     temp.write("crates/core/archi/src/lib.rs", "pub fn a() {}\n");
@@ -757,7 +745,7 @@ fn 路径形态与末段名派生() {
     let temp = TempDir::new("path-shape");
     temp.write_model(&[
         ("App", "package", &[]),
-        ("App.Core", "domain", &[]),
+        ("App.Core", "composite", &[]),
         ("App.Core.Archi", "module", &["./crates/core/archi/"]),
     ]);
     temp.write("crates/core/archi/src/lib.rs", "pub fn a() {}\n");
@@ -1126,7 +1114,7 @@ fn 取数只读零写盘且零子进程() {
     let temp = TempDir::new("read-only");
     temp.write_model(&[
         ("App", "package", &[]),
-        ("App.Core", "domain", &[]),
+        ("App.Core", "composite", &[]),
         ("App.Core.Archi", "module", &["./crates/core/archi/"]),
     ]);
     temp.write_config("{ \"exclude\": [\"openspec/**\"] }");
@@ -1178,55 +1166,6 @@ fn 归属与枚举判据单源() {
         source.contains("crate::scan::owner::Owner") && source.contains("module_roots"),
         "归属一律经 `OwnerIndex`（含模块根表）"
     );
-}
-
-// ===========================================================================
-// 词表可达性与优先级（AC-4）
-// ===========================================================================
-
-/// 正向（AC-4 / spec Scenario 五值各渲其标记）：一份语料同时给出五种标记，
-/// 每值各取其条目并核对 `owners` 维度。
-#[test]
-fn 五种标记在树上逐值可达() {
-    let temp = TempDir::new("five-marks");
-    temp.write_model(&[
-        ("App", "package", &[]),
-        ("App.Mods", "domain", &[]),
-        ("App.Mods.A", "module", &["./src/mods/a/"]),
-        ("App.Shared", "domain", &[]),
-        ("App.Shared.A", "module", &["./src/shared/"]),
-        ("App.Shared.B", "module", &["src/shared"]),
-    ]);
-    temp.write("src/mods/a/x.ts", "export const x = 1;\n");
-    temp.write("src/shared/y.ts", "export const y = 1;\n");
-    temp.write("other/loose.ts", "export const loose = 1;\n");
-
-    let tree = file_tree(temp.root()).expect("应 Ok");
-    let cases: [(&str, FileTreeMark, usize); 5] = [
-        // 元素根目录
-        ("src/mods/a", FileTreeMark::ElementRoot, 1),
-        // 同路径多元素声明
-        ("src/shared", FileTreeMark::Ambiguous, 2),
-        // 元素根内部文件
-        ("src/mods/a/x.ts", FileTreeMark::Member, 1),
-        // 含元素根的祖先目录
-        ("src", FileTreeMark::ContainsElements, 0),
-        // 无主文件
-        ("other/loose.ts", FileTreeMark::None, 0),
-    ];
-    for (path, mark, owner_count) in cases {
-        let entry = entry_of(&tree, path);
-        assert_eq!(entry.mark, mark, "{path:?} 的标记");
-        assert_eq!(entry.owners.len(), owner_count, "{path:?} 的 owners 维度");
-    }
-    // 五个标记词逐一出现在本次语料（不是只覆盖部分分支）
-    let marks: Vec<FileTreeMark> = tree.entries.iter().map(|entry| entry.mark).collect();
-    for mark in FileTreeMark::ALL {
-        assert!(
-            marks.contains(&mark),
-            "标记 {mark:?} 在本语料中不可达（分支未覆盖）"
-        );
-    }
 }
 
 /// 边界（AC-4 / spec Scenario 优先级单值）：节点既是元素根又在父元素路径内部 →
@@ -1395,7 +1334,7 @@ fn 超大语料的规模与确定性() {
 #[test]
 fn 契约资产与契约索引不进树() {
     let temp = TempDir::new("contract-assets-out");
-    temp.write_model(&[("App", "package", &[]), ("App.Core", "domain", &[])]);
+    temp.write_model(&[("App", "package", &[]), ("App.Core", "composite", &[])]);
     temp.write(
         ".dev-team/architecture/models/Backend/Infra/App.Backend.Infra.ArchiRuntime.md",
         "# App.Backend.Infra.ArchiRuntime\n",
@@ -1503,5 +1442,142 @@ fn 树条目扩展名限于收面与模型文件不入树() {
         FileEntryKind::File,
         FileTreeMark::None,
         &[],
+    );
+}
+
+// ===========================================================================
+// 词汇面四值（`FileTreeMark` 5 → 4）与装载期停摆两判据
+// ===========================================================================
+
+/// 正向（四值同场）：一棵树里 `elementRoot` / `member` / `containsElements` / `none` 四值
+/// 各一——`elementRoot` 由模块根表、`member` 由归属、`containsElements` 由后代计数、
+/// `none` 由「既无主又无后代」派生。
+#[test]
+fn 标记四值在同一棵树中各就其位() {
+    let temp = TempDir::new("marks-four");
+    temp.write_model(&[
+        ("App", "package", &["src/"]),
+        ("App.Auth", "module", &["src/auth/"]),
+        ("App.Legacy", "module", &["legacy/x/"]),
+    ]);
+    temp.write("src/auth/token.ts", "export const token = 1;\n");
+    temp.write("src/other.ts", "export const other = 1;\n");
+    temp.write("legacy/x/y.ts", "export const y = 1;\n");
+    temp.write("misc/z.ts", "export const z = 1;\n");
+
+    let tree = file_tree(temp.root()).expect("健康模型 Ok");
+    assert_entry(
+        &tree,
+        "src",
+        FileEntryKind::Dir,
+        FileTreeMark::ElementRoot,
+        &["App"],
+    );
+    assert_entry(
+        &tree,
+        "src/auth",
+        FileEntryKind::Dir,
+        FileTreeMark::ElementRoot,
+        &["App.Auth"],
+    );
+    assert_entry(
+        &tree,
+        "src/auth/token.ts",
+        FileEntryKind::File,
+        FileTreeMark::Member,
+        &["App.Auth"],
+    );
+    assert_entry(
+        &tree,
+        "src/other.ts",
+        FileEntryKind::File,
+        FileTreeMark::Member,
+        &["App"],
+    );
+    assert_entry(
+        &tree,
+        "legacy",
+        FileEntryKind::Dir,
+        FileTreeMark::ContainsElements,
+        &[],
+    );
+    assert_entry(
+        &tree,
+        "misc/z.ts",
+        FileEntryKind::File,
+        FileTreeMark::None,
+        &[],
+    );
+}
+
+/// 异常（AC-3 装载期停摆两判据）：同根模型（两元素同归一 `path`）与同入口模型（两元素同
+/// 归一 `entry`）⇒ 各返回 `Err`，错误面沿用「模型结构错（共 1 条）」+ `duplicatePath`
+/// 投影形，零部分树输出（MUST NOT 任选其一）。
+#[test]
+fn 重复根与重复入口均停摆() {
+    let cases: [(&str, &str, &str); 2] = [
+        (
+            "dup-root",
+            concat!(
+                "[element.\"App\"]\nkind = \"package\"\n\n",
+                "[element.\"App.A\"]\nkind = \"module\"\npath = [\"src/a/\"]\n\n",
+                "[element.\"App.B\"]\nkind = \"module\"\npath = [\"./src/a/\"]\n",
+            ),
+            "重复的根",
+        ),
+        (
+            "dup-entry",
+            concat!(
+                "[element.\"App\"]\nkind = \"package\"\n\n",
+                "[element.\"App.A\"]\nkind = \"module\"\npath = [\"shared/\"]\n",
+                "entry = \"shared/src/lib.rs\"\n\n",
+                "[element.\"App.B\"]\nkind = \"module\"\npath = [\"shared/src/\"]\n",
+                "entry = \"./shared/src/lib.rs\"\n",
+            ),
+            "重复的入口",
+        ),
+    ];
+
+    for (tag, source, phrase) in cases {
+        let temp = TempDir::new(tag);
+        let dir = archi_graph_model_dir(temp.root());
+        fs::create_dir_all(&dir).expect("建模型声明目录");
+        fs::write(dir.join("01-test.toml"), source).expect("写模型");
+        temp.write("shared/src/lib.rs", "pub fn f() {}\n");
+
+        let error = file_tree(temp.root()).expect_err(&format!("{phrase} 应停摆"));
+        assert!(
+            error.contains("模型结构错（共 1 条）"),
+            "{phrase}：一条停摆诊断 ⇒ 错误面沿用既有形态：{error}"
+        );
+        assert!(
+            error.contains("duplicatePath"),
+            "{phrase}：诊断词为 `duplicatePath`（同根 / 同入口共用一词）：{error}"
+        );
+    }
+}
+
+/// 异常（源码锚）：`mark_of` 零 `Ambiguous` 分支；模块根表命中 ≥ 2 FQN 改不可达守卫
+/// （`debug_assert_eq!` + 退化 `None`，MUST NOT 任选其一）；`FileTreeMark::ALL` 四值。
+#[test]
+fn 标记面零ambiguous且守卫退化() {
+    let source = include_str!("tree.rs");
+    assert_eq!(
+        source.matches("Ambiguous").count(),
+        0,
+        "两处 `Ambiguous` 分支已删"
+    );
+    assert!(
+        source.matches("debug_assert_eq!").count() >= 1,
+        "模块根表 ≥ 2 FQN 走不可达守卫"
+    );
+    assert!(
+        source.contains("return (FileTreeMark::None, Vec::new());"),
+        "守卫退化 `None` 而非任选其一"
+    );
+    assert_eq!(
+        crate::dto::FileTreeMark::ALL.len(),
+        4,
+        "词表四值（`ALL` 单点在 `dto.rs`）"
     );
 }

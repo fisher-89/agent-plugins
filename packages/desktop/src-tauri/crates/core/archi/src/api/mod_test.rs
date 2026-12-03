@@ -1,8 +1,7 @@
-//! `api`（装配层）的单元测试：接口面启用判定（`declared` ∧ `path` 非空 ∧
-//! `<叶段>.schema.json` 在盘）、`load_contracts` 全链（schema 校验 → `Contract` 投影 →
-//! 三表装配）、`render_all` 三类生成物 / 幂等 / `INDEX` 覆盖与 `categories` 形状分布、
-//! `check` 的未启用短路与稳定排序、`bootstrap` 的双草稿形态与零写盘、`api_ref` 的三路径
-//! 独立投影、`ApiError` 三值文案。
+//! `api`（装配层）的单元测试：入口三态（未声明 / `"none"` / 有值）与接口面判据、
+//! `load_contracts` 全链（schema 校验 → `Contract` 投影 → 三表装配）、`render_all` 两类
+//! 生成物 / 幂等 / `categories` 形状分布、`check` 的三步并列段与稳定排序、`bootstrap` 的
+//! 双草稿形态与零写盘、`api_ref` 的三路径独立投影、`ApiError` 三值文案。
 //!
 //! 零 mock：自建 `TempDir` RAII + `AtomicU64`（本 crate 无 dev-dependency）、真实
 //! `foundation::layout` 派生、真实校验 / 投影 / 装配 / 判据 / 渲染 / 取数组合——编排语义即被测
@@ -187,11 +186,8 @@ pub(crate) fn declare_ancestors(model: &str) -> String {
     let mut ordered: Vec<String> = missing.into_iter().collect();
     ordered.sort_by_key(|fqn| (fqn.matches('.').count(), fqn.clone()));
     for fqn in ordered {
-        let kind = if fqn.contains('.') {
-            "domain"
-        } else {
-            "package"
-        };
+        // 祖先一律补成纯分组容器：`composite` 的空 `path` 是标准形态（不产 `noPath`）。
+        let kind = "composite";
         output = format!(
             "{output}\n[element.\"{fqn}\"]\nkind = \"{kind}\"\ngate = \"off\"\npath = []\n"
         );
@@ -349,6 +345,14 @@ fn element(fqn: &str, paths: &[&str]) -> ArchiElement {
     }
 }
 
+/// 带**声明入口**的元素（入口三态由 `entry` 值表达：`"none"` = 明说无入口，其余走形态与
+/// 在盘判据；`path` 原文直传）。
+fn with_entry(fqn: &str, paths: &[&str], entry: &str) -> ArchiElement {
+    let mut built = element(fqn, paths);
+    built.entry = Some(entry.to_owned());
+    built
+}
+
 /// 派生 `<叶段>.md`（理由面）：只为「文档在盘」这一独立事实，零 fence（历史 `api-*`
 /// 形态已退场——读面不读文档正文）。
 pub(crate) fn doc_of(fqn: &str) -> String {
@@ -412,7 +416,11 @@ fn load_contracts全链() {
         "pub struct LocalArchiCheck;\nimpl LocalArchiCheck {\n    pub fn file_stem(timestamp: &str) -> String { String::new() }\n}\n",
     );
 
-    let elements = [element(fqn, &["crates/infra/archi/"])];
+    let elements = [with_entry(
+        fqn,
+        &["crates/infra/archi/"],
+        "crates/infra/archi/src/lib.rs",
+    )];
     let snapshot = load_contracts(temp.root(), &elements).expect("全链应成功");
 
     assert_eq!(snapshot.contracts.len(), 1, "一份契约");
@@ -623,8 +631,13 @@ fn load_contracts坏契约即报错() {
             .is_err(),
             "{label}：`findings` MUST 同源停摆"
         );
+        // 停摆面补齐：模型换成可读形态后 `artifact_check` 同样停摆
         temp.write_model(&format!(
-            "[element.\"{fqn}\"]\nkind = \"module\"\ngate = \"warn\"\npath = [\"crates/infra/archi/\"]\n"
+            "[element.\"{fqn}\"]
+kind = \"module\"
+gate = \"warn\"
+path = [\"crates/infra/archi/\"]
+"
         ));
         assert!(
             super::artifact_check(temp.root()).is_err(),
@@ -888,30 +901,33 @@ fn load_contracts规模边界() {
 }
 
 // ---------------------------------------------------------------------------
-// render_all：三类生成物 / 幂等 / INDEX 覆盖 / categories
+// render_all：两类生成物 / 幂等 / categories 形状分布
 // ---------------------------------------------------------------------------
 
-/// 正向（AC-12 / D-13）：试点形态 → 文件集含 `INDEX.toml` 与 `<root>.i.rs`，且**不含**
-/// `<叶段>.schema.json`（手写真相不进应生成集）；`.i.ts` 按元素语言缺席；每份 `path` 与
-/// `paths` 单点产出值逐字相等。
+/// 正向（两类生成物）：`entry` 显式且语言可判 ⇒ 文件集恰一份 `<入口主干>.i.rs`，且
+/// **不含** `INDEX.toml`（索引生成物已全删）、**不含** `<叶段>.schema.json`（手写真相不进
+/// 应生成集）；落点与 `paths::generated_path` 单点产出逐字相等。
 #[test]
-fn render_all三类生成物齐备() {
+fn render_all只出两类生成物() {
     let temp = TempDir::new("render-all");
     temp.write_model(
-        "[element.\"App.Backend.Infra.ArchiRuntime\"]
-kind = \"module\"
-gate = \"warn\"
-path = [\"crates/infra/archi/\"]
-",
+        "[element.\"App.Backend.Infra.ArchiRuntime\"]\n\
+         kind = \"module\"\n\
+         gate = \"warn\"\n\
+         entry = \"crates/infra/archi/src/lib.rs\"\n\
+         path = [\"crates/infra/archi/\"]\n",
     );
     let fqn = "App.Backend.Infra.ArchiRuntime";
     temp.write_pair(fqn);
     temp.write(
         "crates/infra/archi/src/lib.rs",
-        "pub fn file_stem(timestamp: &str) -> String { String::new() }\n",
+        "pub fn file_stem(timestamp: &str) -> String { String::new() }
+",
     );
 
-    let elements = [element(fqn, &["crates/infra/archi/"])];
+    let mut declared = element(fqn, &["crates/infra/archi/"]);
+    declared.entry = Some("crates/infra/archi/src/lib.rs".to_owned());
+    let elements = [declared];
     let snapshot = load_contracts(temp.root(), &elements).expect("装载应成功");
     let files = render_all(temp.root(), &snapshot).expect("渲染应成功");
 
@@ -924,10 +940,6 @@ path = [\"crates/infra/archi/\"]
         ),
         "`<叶段>.schema.json` 是手写真相，MUST NOT 出现在应生成集"
     );
-    assert!(
-        paths_set.contains(&paths::index_path(temp.root()).as_path()),
-        "INDEX 落点 = paths::index_path"
-    );
     let generated = paths::generated_path(
         temp.root(),
         "crates/infra/archi/src/lib.rs",
@@ -938,23 +950,42 @@ path = [\"crates/infra/archi/\"]
         paths_set.contains(&generated.as_path()),
         "元素生成物落点 = paths::generated_path（Rust）"
     );
-    assert!(
-        !paths_set
-            .iter()
-            .any(|path| path.extension().is_some_and(|ext| ext == "ts")),
-        "试点为 Rust 元素，无 .i.ts"
-    );
-
     for file in &files {
         assert!(!file.content.is_empty(), "生成物内容非空：{:?}", file.path);
+        let name = file.path.to_string_lossy();
+        assert!(
+            !name.contains("INDEX"),
+            "索引生成物已全删（零 `INDEX.toml`）：{name}"
+        );
     }
-    assert_eq!(files.len(), 2, "一份 `.i.rs` + 一份 `INDEX.toml`");
+    assert_eq!(files.len(), 1, "恰一份 `.i.rs`（两类生成物，零 `.i.ts`）");
 }
 
-/// 正向（D40 / D41）：`render_all` 建 `EmitTarget` 的两次求值——A（crate 形态，入口命中
-/// `<dir>/src/lib.rs`）与 B（前端目录形态，入口命中 `<root>/index.ts`，`<root>` 带 `.tsx`
-/// 故语言面为 TypeScript）。B 的 specifier 经 `paths::ts_import_specifier` 产出（零手算
-/// 层数）；入口全不命中的元素**不产 `.i.*`**（D41：拿不到形态即不生成）。
+/// 边界（两类空产出形态）：`entry = "none"` / 未声明 `entry` ⇒ 该元素零产出且不报错
+/// （入口缺席是合法终态，`generated_kind` 拿不到入口即零产物）。
+#[test]
+fn render_all空产出两形态() {
+    for (tag, entry_line) in [
+        ("entry-none", "entry = \"none\"\n"),
+        ("entry-undeclared", ""),
+    ] {
+        let temp = TempDir::new(&format!("render-all-empty-{tag}"));
+        temp.write_model(&format!(
+            "[element.\"App.Core.Probe\"]\nkind = \"module\"\n{entry_line}path = [\"crates/probe/\"]\n"
+        ));
+        temp.write_pair("App.Core.Probe");
+        let declared = element("App.Core.Probe", &["crates/probe/"]);
+        let elements = [declared];
+        let snapshot = load_contracts(temp.root(), &elements).expect("装载应成功");
+        let files = render_all(temp.root(), &snapshot).expect("空产出不是错误");
+        assert!(files.is_empty(), "{tag}：该元素零产出，实际 {files:?}");
+    }
+}
+
+/// 正向（D40 / D41）：`render_all` 建 `EmitTarget` 的两次求值——A（crate 形态入口
+/// `crates/infra/archi/src/lib.rs` ⇒ `Crate`）与 B（前端文件型入口 `views/welcome-view.tsx`
+/// ⇒ `SingleFile`，语言面为 TypeScript）。B 的 specifier 经 `paths::ts_import_specifier`
+/// 产出（零手算层数）；未声明 `entry` 的元素**不产 `.i.*`**（无入口即无落点）。
 ///
 /// **A 的透传目标形态是反例面（路径安全边界）**：A 的 `api-reexport` 指向的 B 的元素根是
 /// `views/welcome-view.tsx`，末段 `welcome-view.tsx` 不是合法模块段 ⇒ 该目标不进 A 的透传
@@ -968,21 +999,14 @@ fn render_all建emit_target的两次求值() {
     let frontend = "App.Frontend.Views.Welcome";
     let no_entry = "App.Core.NoEntry";
     temp.write_model(&format!(
-        "[element.\"{backend}\"]
-kind = \"module\"
-gate = \"warn\"
-path = [\"crates/infra/archi/\"]
-
-         [element.\"{frontend}\"]
-kind = \"module\"
-gate = \"warn\"
-path = [\"views/welcome-view.tsx\"]
-
-         [element.\"{no_entry}\"]
-kind = \"module\"
-gate = \"warn\"
-path = [\"crates/core/no-entry/\"]
-"
+        "[element.\"{backend}\"]\nkind = \"module\"\ngate = \"warn\"\n\
+         entry = \"crates/infra/archi/src/lib.rs\"\n\
+         path = [\"crates/infra/archi/\"]\n\n\
+         [element.\"{frontend}\"]\nkind = \"module\"\ngate = \"warn\"\n\
+         entry = \"views/welcome-view.tsx\"\n\
+         path = [\"views/welcome-view.tsx\"]\n\n\
+         [element.\"{no_entry}\"]\nkind = \"module\"\ngate = \"warn\"\n\
+         path = [\"crates/core/no-entry/\"]\n"
     ));
 
     // A：crate 形态入口（`<dir>/src/lib.rs`），透传目标为 B
@@ -992,8 +1016,7 @@ path = [\"crates/core/no-entry/\"]
     );
     temp.write(
         "crates/infra/archi/src/lib.rs",
-        "pub fn file_stem(timestamp: &str) -> String { String::new() }
-",
+        "pub fn file_stem(timestamp: &str) -> String { String::new() }\n",
     );
 
     // B：文件型根（根文件自身即入口 ⇒ SingleFile），透传目标为 A
@@ -1011,11 +1034,10 @@ path = [\"crates/core/no-entry/\"]
     );
     temp.write(
         "views/welcome-view.tsx",
-        "export function view(): string { return ''; }
-",
+        "export function view(): string { return ''; }\n",
     );
 
-    // 无入口元素：`path` 非空但四条约定候选全不落盘（D41：无可用入口 ⇒ 不产 `.i.*`）
+    // 无入口元素：`entry` 未声明 ⇒ 生成面拿不到落点（D41：无入口即无 `.i.*`）
     temp.write_pair_schema(
         no_entry,
         &mirrored_schema_text(
@@ -1026,8 +1048,16 @@ path = [\"crates/core/no-entry/\"]
     );
 
     let elements = [
-        element(backend, &["crates/infra/archi/"]),
-        element(frontend, &["views/welcome-view.tsx"]),
+        with_entry(
+            backend,
+            &["crates/infra/archi/"],
+            "crates/infra/archi/src/lib.rs",
+        ),
+        with_entry(
+            frontend,
+            &["views/welcome-view.tsx"],
+            "views/welcome-view.tsx",
+        ),
         element(no_entry, &["crates/core/no-entry/"]),
     ];
     let snapshot = load_contracts(temp.root(), &elements).expect("装载应成功");
@@ -1035,7 +1065,6 @@ path = [\"crates/core/no-entry/\"]
 
     // A 的 `.i.rs`：B 的末段（`welcome-view.tsx`）不是合法模块段 ⇒ 不入 A 的透传查表 ⇒ 只留
     // 透传注释、不产 `pub use`（路径安全边界的行为面；`crate::welcome-view.tsx` 不可编译）。
-    // D40 的意图仍在：注释里是**目标 FQN**，不是由它派生的模块路径。
     let backend_generated = paths::generated_path(
         temp.root(),
         "crates/infra/archi/src/lib.rs",
@@ -1047,7 +1076,7 @@ path = [\"crates/core/no-entry/\"]
         .find(|file| file.path == backend_generated)
         .expect("A 的 .i.rs 在案");
     assert_eq!(
-        match paths::entry_state(temp.root(), &elements, &elements[0]) {
+        match paths::entry_state(temp.root(), &elements[0]) {
             paths::EntryState::Resolved { form, .. } => Some(form),
             _ => None,
         },
@@ -1063,14 +1092,12 @@ path = [\"crates/core/no-entry/\"]
         backend_file
             .content
             .contains(&format!("// 透传自 {frontend}")),
-        "非法末段的目标只留透传注释（FQN 原文，非派生路径）：
-{}",
+        "非法末段的目标只留透传注释（FQN 原文，非派生路径）：\n{}",
         backend_file.content
     );
     assert!(
         !backend_file.content.contains("pub use "),
-        "MUST NOT 产出不可编译的 `pub use crate::welcome-view.tsx::…`：
-{}",
+        "MUST NOT 产出不可编译的 `pub use crate::welcome-view.tsx::…`：\n{}",
         backend_file.content
     );
 
@@ -1093,16 +1120,14 @@ path = [\"crates/core/no-entry/\"]
     assert_eq!(expected_specifier, "./archi.i");
     assert!(
         frontend_file.content.contains("export interface Item"),
-        "B 的类型段在案：
-{}",
+        "B 的类型段在案：\n{}",
         frontend_file.content
     );
     assert!(
         frontend_file
             .content
             .contains(&format!("from '{expected_specifier}'")),
-        "B 的 specifier 逐字取自 paths::ts_import_specifier：
-{}",
+        "B 的 specifier 逐字取自 paths::ts_import_specifier：\n{}",
         frontend_file.content
     );
 
@@ -1111,7 +1136,7 @@ path = [\"crates/core/no-entry/\"]
             .path
             .strip_prefix(temp.root())
             .is_ok_and(|rel| rel.starts_with("crates/core/no-entry"))),
-        "无可用入口的元素不产 `.i.*`（D41 / D12：无入口即无生成物路径）"
+        "无入口元素不产 `.i.*`（无入口即无生成物路径）"
     );
 }
 
@@ -1162,20 +1187,9 @@ path = []
         "容器元素不产 `.i.*`：{:?}",
         files.iter().map(|file| &file.path).collect::<Vec<_>>()
     );
-    let index = files
-        .iter()
-        .find(|file| file.path == paths::index_path(temp.root()))
-        .expect("INDEX 恒产出");
-    assert!(
-        !index.content.contains(container),
-        "容器元素不进 INDEX（零参与，D17）：
-{}",
-        index.content
-    );
 }
 
-/// 边界（事实校准 6）：契约零 op 零类型 → 无 `.i.rs` / `.i.ts` 条目；`INDEX.toml` 仍产出
-/// 且该元素 `ops = 0` / `types = 0`。
+/// 边界（事实校准 6）：契约零 op 零类型 → 无 `.i.rs` / `.i.ts` 条目（零生成物）。
 #[test]
 fn render_all零内容不生成i() {
     let temp = TempDir::new("render-all-empty");
@@ -1204,21 +1218,13 @@ path = [\"crates/core/agent/\"]
         "零内容不生成 .i.*：{:?}",
         files.iter().map(|file| &file.path).collect::<Vec<_>>()
     );
-
-    let index = files
-        .iter()
-        .find(|file| file.path == paths::index_path(temp.root()))
-        .expect("INDEX 仍产出");
-    assert!(index.content.contains("ops = 0"), "ops = 0 仍输出键");
-    assert!(index.content.contains("types = 0"), "types = 0 仍输出键");
 }
 
-/// 异常（AC-3 双消费面的两态）：**生成面无可用入口**（`Absent`）→ 零 `.i.*`、
-/// `INDEX` 的 `generated` 留空串；而**显式声明 `entry` 但文件未落盘**的元素由生成面
-/// 信任声明 ⇒ 产出入口同级 `.i.rs` 且 `generated` 有值（检查面同元素仍
-/// `Invalid(NotOnDisk)`——盘上既有 `.i` 不构成入口证据）。
+/// 异常（AC-3 双消费面的两态）：**生成面无可用入口**（`Absent`）→ 零 `.i.*`；而**显式
+/// 声明 `entry` 但文件未落盘**的元素由生成面信任声明 ⇒ 产出入口同级 `.i.rs`（检查面同元素
+/// 仍 `Invalid(NotOnDisk)`——盘上既有 `.i` 不构成入口证据）。
 #[test]
-fn render_all无可用入口不产生成物且index留空() {
+fn render_all无可用入口不产生成物() {
     let temp = TempDir::new("render-all-no-entry");
     let absent = "App.Core.NoEntry";
     let not_on_disk = "App.Core.Gone";
@@ -1266,33 +1272,10 @@ path = [\"crates/core/gone/\"]
         "生成面：`Absent` 零产出、声明即信任产出入口同级 `.i.rs`"
     );
 
-    let index = files
-        .iter()
-        .find(|file| file.path == paths::index_path(temp.root()))
-        .expect("INDEX 仍产出");
-    assert_eq!(
-        index.content.matches("generated = \"\"").count(),
-        1,
-        "仅 `Absent` 元素的 `generated` 留空串（声明即信任者有值）：\n{}",
-        index.content
-    );
-    assert!(
-        index
-            .content
-            .contains("generated = \"crates/core/gone/src/lib.i.rs\""),
-        "声明 `entry` 的元素的 `generated` 列有值（与 `render_all` 同批换面）：\n{}",
-        index.content
-    );
-    assert!(
-        index.content.contains(absent) && index.content.contains(not_on_disk),
-        "两元素仍进 INDEX（缺的是落点，不是条目）：\n{}",
-        index.content
-    );
-
     // 检查面零漂移：盘上既有 `.i` 文件不构成入口证据，同一元素仍判 `Invalid`
     let mut declared = element(not_on_disk, &["crates/core/gone/"]);
     declared.entry = Some("crates/core/gone/src/lib.rs".to_owned());
-    match paths::entry_state(temp.root(), &elements, &declared) {
+    match paths::entry_state(temp.root(), &declared) {
         paths::EntryState::Invalid(paths::EntryProblem::NotOnDisk { entry }) => {
             assert_eq!(entry, "crates/core/gone/src/lib.rs", "检查面点名缺失入口")
         }
@@ -1300,50 +1283,16 @@ path = [\"crates/core/gone/\"]
     }
 }
 
-/// 边界（AC-3 落点迁移的正向面）：`INDEX` 的 `generated` 列给出**入口同级**的落点串，
-/// 与 `paths::generated_path` 逐字相等。
-#[test]
-fn render_all的index落点逐字等于入口同级派生() {
-    let temp = TempDir::new("render-all-index-generated");
-    let fqn = "App.Backend.Infra.ArchiRuntime";
-    temp.write_model(&format!(
-        "[element.\"{fqn}\"]\nkind = \"module\"\ngate = \"warn\"\npath = [\"crates/infra/archi/\"]\n"
-    ));
-    temp.write_pair(fqn);
-    temp.write(
-        "crates/infra/archi/src/lib.rs",
-        "pub fn file_stem(timestamp: &str) -> String { String::new() }\n",
-    );
-
-    let elements = [element(fqn, &["crates/infra/archi/"])];
-    let snapshot = load_contracts(temp.root(), &elements).expect("装载应成功");
-    let content = index_text(temp.root(), &snapshot);
-    let generated = paths::generated_path(
-        temp.root(),
-        "crates/infra/archi/src/lib.rs",
-        paths::GeneratedKind::Rust,
-    )
-    .expect("入口形态合法");
-    let expected = super::display(temp.root(), &generated);
-    assert_eq!(
-        expected, "crates/infra/archi/src/lib.i.rs",
-        "落点串是入口同级的 repo 相对形态"
-    );
-    assert!(
-        content.contains(&format!("generated = \"{expected}\"")),
-        "INDEX 的 generated 列 = 入口同级派生：\n{content}"
-    );
-}
-
-/// 正向（AC-3 / D41）：目录型根的第二候选 `<root>/mod.rs` 命中 → `form = SubdirModule`、
-/// 落点 `<root>/mod.i.rs`（入口同级）。落点入参是**入口全串**——元素根 `src/mod/` 既拼
-/// 不出 `mod.i.rs`，也拼不出同级层数。
+/// 正向（AC-1 ② / AC-3）：入口声明为目录型根的模块文件（`src/mod/mod.rs`）⇒
+/// `form = SubdirModule`、落点 `<入口目录>/<入口主干>.i.rs`（入口同级）。落点入参是
+/// **入口全串**——元素根 `src/mod/` 既拼不出 `mod.i.rs`，也拼不出同级层数。
 #[test]
 fn render_all的目录型根落点() {
     let temp = TempDir::new("render-all-subdir-module");
     let fqn = "App.Backend.Core.Agent";
     temp.write_model(&format!(
-        "[element.\"{fqn}\"]\nkind = \"module\"\ngate = \"warn\"\npath = [\"src/mod/\"]\n"
+        "[element.\"{fqn}\"]\nkind = \"module\"\ngate = \"warn\"\n\
+         entry = \"src/mod/mod.rs\"\npath = [\"src/mod/\"]\n"
     ));
     temp.write_pair(fqn);
     temp.write(
@@ -1351,17 +1300,17 @@ fn render_all的目录型根落点() {
         "pub fn run() -> String { String::new() }\n",
     );
 
-    let elements = [element(fqn, &["src/mod/"])];
+    let elements = [with_entry(fqn, &["src/mod/"], "src/mod/mod.rs")];
     let snapshot = load_contracts(temp.root(), &elements).expect("装载应成功");
     let files = render_all(temp.root(), &snapshot).expect("渲染应成功");
 
     assert_eq!(
-        paths::entry_state(temp.root(), &elements, &elements[0]),
+        paths::entry_state(temp.root(), &elements[0]),
         paths::EntryState::Resolved {
             form: paths::EntryForm::SubdirModule,
             entry: "src/mod/mod.rs".to_owned(),
         },
-        "`src/lib.rs` 不在盘 ⇒ 第二候选 `<root>/mod.rs` 命中（形态位 SubdirModule）"
+        "声明 `mod.rs` ⇒ 形态位 SubdirModule"
     );
     let expected = paths::generated_path(temp.root(), "src/mod/mod.rs", paths::GeneratedKind::Rust)
         .expect("入口形态合法");
@@ -1376,37 +1325,36 @@ fn render_all的目录型根落点() {
         .expect("目录型根的 `.i.rs` 在案");
     assert!(
         generated.content.contains("LocalArchiCheck"),
-        "生成物内容非空（类型段在案）：
-{}",
+        "生成物内容非空（类型段在案）：\n{}",
         generated.content
     );
 }
 
-/// 正向（AC-1 ② / AC-3）：多文件根的 `path` 首条即元素根（`app.tsx`），文件型根命中
-/// 「根文件自身」→ 落点 `app.i.ts`。`path` 其余条目 MUST NOT 参与落点派生。
+/// 正向（AC-2）：多根元素的落点只由声明的 `entry` 派生——元素根的其余条目
+/// （`app.css` / `main.ts`）MUST NOT 参与落点。
 #[test]
-fn render_all多文件根取首条为入口() {
+fn render_all多根元素由声明入口派生落点() {
     let temp = TempDir::new("render-all-multi-root");
     let fqn = "App.Frontend.App";
     let paths_declared = ["app.tsx", "app.css", "main.ts"];
     temp.write_model(&format!(
         "[element.\"{fqn}\"]\nkind = \"module\"\ngate = \"warn\"\n\
-         path = [\"app.tsx\", \"app.css\", \"main.ts\"]\n"
+         entry = \"app.tsx\"\npath = [\"app.tsx\", \"app.css\", \"main.ts\"]\n"
     ));
     temp.write_pair(fqn);
     temp.write("app.tsx", "export function view(): string { return ''; }\n");
 
-    let elements = [element(fqn, &paths_declared)];
+    let elements = [with_entry(fqn, &paths_declared, "app.tsx")];
     let snapshot = load_contracts(temp.root(), &elements).expect("装载应成功");
     let files = render_all(temp.root(), &snapshot).expect("渲染应成功");
 
     assert_eq!(
-        paths::entry_state(temp.root(), &elements, &elements[0]),
+        paths::entry_state(temp.root(), &elements[0]),
         paths::EntryState::Resolved {
             form: paths::EntryForm::SingleFile,
             entry: "app.tsx".to_owned(),
         },
-        "多文件根只取 `path.first()` 作根（文件型根 ⇒ 根文件自身）"
+        "文件型入口 ⇒ SingleFile（形态不取 `path` 条目）"
     );
     let expected = paths::generated_path(temp.root(), "app.tsx", paths::GeneratedKind::TypeScript)
         .expect("入口形态合法");
@@ -1418,25 +1366,19 @@ fn render_all多文件根取首条为入口() {
     let generated = files
         .iter()
         .find(|file| file.path == expected)
-        .expect("多文件根的 `.i.ts` 在案");
+        .expect("多根元素的 `.i.ts` 在案");
     assert!(
         generated
             .content
             .contains("export interface LocalArchiCheck"),
-        "生成物内容非空（类型段在案）：
-{}",
+        "生成物内容非空（类型段在案）：\n{}",
         generated.content
     );
-
-    let index = files
-        .iter()
-        .find(|file| file.path == paths::index_path(temp.root()))
-        .expect("INDEX 仍产出");
-    assert!(
-        index.content.contains("generated = \"app.i.ts\""),
-        "INDEX 的 generated 列同为新落点：
-{}",
-        index.content
+    assert_eq!(
+        files.len(),
+        1,
+        "其余 `path` 条目不参与落点派生（恰一份生成物）：{:?}",
+        files.iter().map(|file| &file.path).collect::<Vec<_>>()
     );
 }
 
@@ -1465,8 +1407,14 @@ fn render_all落点入参唯一来源为入口() {
     );
     assert!(
         code.iter()
-            .any(|line| line.contains("paths::generation_entry(root, &elements, element)")),
-        "入口经 `paths::generation_entry` 单点（形态与落点同源，双消费面的生成侧）"
+            .any(|line| line.contains("paths::generation_entry(root, element)")),
+        "入口经 `paths::generation_entry` 单点（形参无元素表：签名 `(root, element)`）"
+    );
+    assert!(
+        !code
+            .iter()
+            .any(|line| line.contains("generation_entry(root, &elements")),
+        "旧三参形态（带元素表）零命中"
     );
     assert!(
         code.iter()
@@ -1480,11 +1428,10 @@ fn render_all落点入参唯一来源为入口() {
 fn render_all幂等() {
     let temp = TempDir::new("render-all-idempotent");
     temp.write_model(
-        "[element.\"App.Backend.Infra.ArchiRuntime\"]
-kind = \"module\"
-gate = \"warn\"
-path = [\"crates/infra/archi/\"]
-",
+        "[element.\"App.Backend.Infra.ArchiRuntime\"]\n\
+         kind = \"module\"\ngate = \"warn\"\n\
+         entry = \"crates/infra/archi/src/lib.rs\"\n\
+         path = [\"crates/infra/archi/\"]\n",
     );
     let fqn = "App.Backend.Infra.ArchiRuntime";
     temp.write_pair(fqn);
@@ -1493,425 +1440,28 @@ path = [\"crates/infra/archi/\"]
         "pub fn file_stem(timestamp: &str) -> String { String::new() }\n",
     );
 
-    let elements = [element(fqn, &["crates/infra/archi/"])];
+    let elements = [with_entry(
+        fqn,
+        &["crates/infra/archi/"],
+        "crates/infra/archi/src/lib.rs",
+    )];
     let snapshot = load_contracts(temp.root(), &elements).expect("装载应成功");
     let first = render_all(temp.root(), &snapshot).expect("首次渲染");
     let second = render_all(temp.root(), &snapshot).expect("二次渲染");
-    assert_eq!(first, second, "两次渲染逐字段相等（含 INDEX 文本与头注释）");
+    assert_eq!(first.len(), 1, "一份 `.i.rs`：{first:?}");
+    assert_eq!(first, second, "两次渲染逐字段相等（含载元头注释）");
 }
 
-/// 边界（D17）：3 个 `path` 非空元素（1 有契约 / 2 缺）→ INDEX 三条 entry，`status`
-/// 分别 `declared` / `absent` / `absent`，按 FQN 字典序；`path` 空元素不出现。
-#[test]
-fn render_all的index覆盖面() {
-    let temp = TempDir::new("render-all-index");
-    temp.write_model(
-        "[element.\"App.Core.Present\"]
-kind = \"module\"
-gate = \"warn\"
-path = [\"src/alpha/\"]
-
-         [element.\"App.Core.Missing\"]
-kind = \"module\"
-gate = \"warn\"
-path = [\"src/missing/\"]
-
-         [element.\"App.Core.Absent\"]
-kind = \"module\"
-gate = \"warn\"
-path = [\"src/absent/\"]
-
-         [element.\"App.Core.Container\"]
-kind = \"package\"
-gate = \"off\"
-",
-    );
-    // 契约文件名必须与 FQN 逐字一致，故契约落在 Present 元素上
-    temp.write_pair("App.Core.Present");
-    temp.write(
-        "src/alpha/lib.rs",
-        "pub fn file_stem(timestamp: &str) -> String { String::new() }\n",
-    );
-
-    let elements = [
-        element("App.Core.Present", &["src/alpha/"]),
-        element("App.Core.Missing", &["src/missing/"]),
-        element("App.Core.Absent", &["src/absent/"]),
-        element("App.Core.Container", &[]),
-    ];
-
-    let snapshot = load_contracts(temp.root(), &elements).expect("装载应成功");
-    let files = render_all(temp.root(), &snapshot).expect("渲染应成功");
-    let index = files
-        .iter()
-        .find(|file| file.path == paths::index_path(temp.root()))
-        .expect("INDEX 在案");
-
-    assert!(
-        !index.content.contains("App.Core.Container"),
-        "path 空元素不出现：\n{}",
-        index.content
-    );
-    let present = index
-        .content
-        .find("fqn = \"App.Core.Present\"")
-        .expect("有契约元素在案");
-    assert!(
-        index.content[present..].starts_with("fqn = \"App.Core.Present\"\nstatus = \"declared\""),
-        "有契约元素 status = declared：\n{}",
-        &index.content[present..]
-    );
-    for absent in ["App.Core.Absent", "App.Core.Missing"] {
-        let at = index
-            .content
-            .find(&format!("fqn = \"{absent}\""))
-            .unwrap_or_else(|| panic!("缺契约元素 {absent} 应在案"));
-        assert!(
-            index.content[at..].starts_with(&format!("fqn = \"{absent}\"\nstatus = \"absent\"")),
-            "{absent} 的 status = absent：\n{}",
-            &index.content[at..]
-        );
-    }
-
-    let order: Vec<&str> = index
-        .content
-        .lines()
-        .filter(|line| line.starts_with("fqn = "))
-        .collect();
-    let mut sorted = order.clone();
-    sorted.sort_unstable();
-    assert_eq!(order, sorted, "条目按 FQN 字典序");
-}
-
-/// 正向（AC-2 / D26）：`$defs` 一 object + 一个 `api-reexport` 别名 → entry 的
-/// `categories` 为 `object = 1` / `reexport = 1`（`sum == types == 2`）；`absent` 元素无
-/// `categories` 段；单形状（多 object）计数正确。
-#[test]
-fn render_all的index_categories() {
-    let temp = TempDir::new("render-all-categories");
-    temp.write_model(
-        "[element.\"App.Core.Alpha\"]\nkind = \"module\"\ngate = \"warn\"\npath = [\"src/alpha/\"]\n\n         [element.\"App.Core.Missing\"]\nkind = \"module\"\ngate = \"warn\"\npath = [\"src/missing/\"]\n",
-    );
-    let fqn = "App.Core.Alpha";
-    temp.write_pair_schema(
-        fqn,
-        &mirrored_schema_text(
-            fqn,
-            format!(
-                "{}, {}",
-                r#""Alpha": {"type": "object", "properties": {}}"#,
-                reexport_def(fqn, "AgentInput", "App.Core.Beta")
-            ),
-            "",
-        ),
-    );
-    temp.write("src/alpha/lib.rs", "pub fn f() {}\n");
-
-    let elements = [
-        element(fqn, &["src/alpha/"]),
-        element("App.Core.Missing", &["src/missing/"]),
-    ];
-    let snapshot = load_contracts(temp.root(), &elements).expect("装载应成功");
-    let files = render_all(temp.root(), &snapshot).expect("渲染应成功");
-    let index = files
-        .iter()
-        .find(|file| file.path == paths::index_path(temp.root()))
-        .expect("INDEX 在案");
-
-    assert!(
-        index.content.contains("[entry.categories]"),
-        "有形状分布的 entry 输出 categories 子表：\n{}",
-        index.content
-    );
-    assert!(
-        index.content.contains("object = 1"),
-        "object 形状计数：\n{}",
-        index.content
-    );
-    assert!(
-        index.content.contains("reexport = 1"),
-        "reexport 形状计数：\n{}",
-        index.content
-    );
-    assert!(
-        index.content.contains("types = 2"),
-        "types = 2（object + reexport）：\n{}",
-        index.content
-    );
-    assert_eq!(
-        index.content.matches("[entry.categories]").count(),
-        1,
-        "absent 元素不输出 categories 段：\n{}",
-        index.content
-    );
-    // 单形状（五个 object）→ `object = 5` 且 `types = 5`（同一推导路径的第二形态）
-    temp.write_pair_schema(
-        fqn,
-        &mirrored_schema_text(fqn, r#""A": {"type": "object"}, "B": {"type": "object"}, "C": {"type": "object"}, "D": {"type": "object"}, "E": {"type": "object"}"#, ""),
-    );
-    let snapshot = load_contracts(temp.root(), &elements).expect("装载应成功");
-    let files = render_all(temp.root(), &snapshot).expect("渲染应成功");
-    let index = files
-        .iter()
-        .find(|file| file.path == paths::index_path(temp.root()))
-        .expect("INDEX 在案");
-    assert!(
-        index.content.contains("object = 5"),
-        "五条 object → object = 5：\n{}",
-        index.content
-    );
-    assert!(
-        index.content.contains("types = 5"),
-        "types 与形状计数之和同源（均为 5）：\n{}",
-        index.content
-    );
-}
-
-/// 边界（D26 / 阶段九判序）：六形状经 `render_all` → `categories_of` 驱动（不直接调私有
-/// 函数）；并存形态按判序取先者；非 object 值退 `object` 不 panic。
-///
-/// 透传臂是**真透传**（跨元素外部 `$ref`，且带 `description` 注记）：本地别名
-/// （`#/$defs/<名>`）由装载期 B1 判死，注记不改变归类（`reexport = 1` 逐字不变）。
-#[test]
-fn render_all的def_shape六形状() {
-    let temp = TempDir::new("render-all-shapes");
-    temp.write_model(
-        "[element.\"App.Core.Shapes\"]
-kind = \"module\"
-gate = \"warn\"
-path = [\"src/shapes/\"]
-
-[element.\"App.Core.Side\"]
-kind = \"module\"
-gate = \"warn\"
-path = [\"src/side/\"]
-",
-    );
-    let fqn = "App.Core.Shapes";
-    let target = "App.Core.Side";
-    let reference = format!(
-        "{}{}.schema.json#/$defs/Reexport",
-        paths::ref_relative(fqn, target),
-        paths::leaf_name(target)
-    );
-    let mut defs = serde_json::Map::new();
-    defs.insert(
-        "Reexport".to_owned(),
-        serde_json::json!({ "$ref": reference, "description": "跨元素透传（注记不改变归类）" }),
-    );
-    defs.insert(
-        "Class".to_owned(),
-        serde_json::json!({"type": "object", "x-class": true}),
-    );
-    defs.insert(
-        "Variant".to_owned(),
-        serde_json::json!({"oneOf": [{"$ref": "#/$defs/Alpha"}]}),
-    );
-    defs.insert(
-        "Choice".to_owned(),
-        serde_json::json!({"oneOf": [{"const": "a"}, {"const": "b"}]}),
-    );
-    defs.insert("Scalar".to_owned(), serde_json::json!({"type": "integer"}));
-    defs.insert(
-        "Object".to_owned(),
-        serde_json::json!({"type": "object", "properties": {}}),
-    );
-    defs.insert(
-        "Both".to_owned(),
-        serde_json::json!({
-            "type": "object",
-            "x-class": true,
-            "oneOf": [{"$ref": "#/$defs/Alpha"}]
-        }),
-    );
-    defs.insert(
-        "Alpha".to_owned(),
-        serde_json::json!({"type": "object", "properties": {}}),
-    );
-    temp.write_pair_schema(
-        fqn,
-        &mirrored_schema_text(
-            fqn,
-            serde_json::to_string(&Value::Object(defs)).expect("夹具 $defs 可序列化"),
-            "",
-        ),
-    );
-    temp.write_pair_schema(target, &mirrored_schema_text(target, "", ""));
-    temp.write("src/shapes/lib.rs", "pub fn f() {}\n");
-    temp.write("src/side/lib.rs", "pub fn f() {}\n");
-
-    let elements = [
-        element(fqn, &["src/shapes/"]),
-        element(target, &["src/side/"]),
-    ];
-    let snapshot = load_contracts(temp.root(), &elements).expect("装载应成功");
-    let files = render_all(temp.root(), &snapshot).expect("渲染应成功");
-    let index = files
-        .iter()
-        .find(|file| file.path == paths::index_path(temp.root()))
-        .expect("INDEX 在案");
-
-    // 逐形状断言（判序：$ref → x-class → oneOf/anyOf → enum（全 `const`）/ variant → 标量 → object）
-    let expected_counts = [
-        ("class", 2),    // Class + Both（x-class 先于 oneOf）
-        ("enum", 1),     // Choice（全 `const` 分支 ⇒ 封闭枚举）
-        ("object", 2),   // Object + Alpha
-        ("reexport", 1), // Reexport（纯 $ref alias）
-        ("scalar", 1),   // Scalar
-        ("variant", 1),  // Variant
-    ];
-    for (shape, expected) in expected_counts {
-        assert!(
-            index.content.contains(&format!("{shape} = {expected}")),
-            "形状 {shape} 计数应为 {expected}：\n{}",
-            index.content
-        );
-    }
-    assert!(
-        index.content.contains("types = 8"),
-        "types 为 $defs 键数（8）：\n{}",
-        index.content
-    );
-    // sum(categories) == types（形状分布与类型数同源）
-    let sum: usize = expected_counts.iter().map(|(_, count)| count).sum();
-    assert_eq!(sum, 8, "六形状计数之和 == types");
-}
-
-/// 正向（AC-5 / D13）：`INDEX.toml` 的 `degraded` 计数口径是**标记出现次数**（全深度，
-/// `index_entries` 单点经 `schema::degraded_marks`，零第二套算法）——两条条目自身带词表
-/// 标记的定义 → `degraded = 2`；同一契约去掉这两条标记（只留仅 `note` 的草稿同形） →
-/// `degraded = 0`（键仍输出「0」而非省略，见 `build_index` 章节）。
-#[test]
-fn render_all的index_degraded派生() {
-    let temp = TempDir::new("render-all-degraded");
-    temp.write_model(
-        "[element.\"App.Core.Marked\"]
-kind = \"module\"
-gate = \"warn\"
-path = [\"src/marked/\"]
-",
-    );
-    let fqn = "App.Core.Marked";
-    // 两条带词表取值 `x-common.degraded` 的定义 + 一条不带（计数只数带标记者）
-    temp.write_pair_schema(
-        fqn,
-        &mirrored_schema_text(fqn, r#""Degraded": {"type": "object", "x-common": {"degraded": "noElement"}}, "Rejected": {"type": "object", "x-common": {"degraded": "crossLanguage"}}, "Plain": {"type": "object"}"#, ""),
-    );
-    temp.write("src/marked/lib.rs", "pub fn f() {}\n");
-
-    let elements = [element(fqn, &["src/marked/"])];
-    let snapshot = load_contracts(temp.root(), &elements).expect("装载应成功");
-    let files = render_all(temp.root(), &snapshot).expect("渲染应成功");
-    let index = files
-        .iter()
-        .find(|file| file.path == paths::index_path(temp.root()))
-        .expect("INDEX 在案");
-    assert!(
-        index.content.contains("types = 3"),
-        "三条定义（含标记的两条）：\n{}",
-        index.content
-    );
-    assert!(
-        index.content.contains("degraded = 2"),
-        "两处标记 → degraded = 2（派生单点在 `index_entries`）：\n{}",
-        index.content
-    );
-
-    // 第二形态：同一契约去掉两条标记 → degraded = 0（键仍输出 0，不省略）
-    temp.write_pair_schema(
-        fqn,
-        &mirrored_schema_text(fqn, r#""Degraded": {"type": "object"}, "Rejected": {"type": "object"}, "Plain": {"type": "object"}"#, ""),
-    );
-    let snapshot = load_contracts(temp.root(), &elements).expect("装载应成功");
-    let files = render_all(temp.root(), &snapshot).expect("渲染应成功");
-    let index = files
-        .iter()
-        .find(|file| file.path == paths::index_path(temp.root()))
-        .expect("INDEX 在案");
-    assert!(
-        index.content.contains("degraded = 0"),
-        "无标记 → degraded 输出 0（不省略键）：\n{}",
-        index.content
-    );
-}
-/// 异常（D26 反例）：判定面人为多报不影响 `render_all` 产出的 INDEX（INDEX 是纯投影，
-/// 只随契约改动变化）；`api/mod.rs` 内零 `category_of` 引用。
-#[test]
-fn render_all的categories不借判据分类() {
-    let temp = TempDir::new("render-all-no-judge");
-    temp.write_model(
-        "[element.\"App.Core.Alpha\"]
-kind = \"module\"
-gate = \"warn\"
-path = [\"src/alpha/\"]
-",
-    );
-    let fqn = "App.Core.Alpha";
-    temp.write_pair(fqn);
-    temp.write(
-        "src/alpha/lib.rs",
-        "pub fn file_stem(timestamp: &str) -> String { String::new() }\n",
-    );
-
-    let elements = [element(fqn, &["src/alpha/"])];
-    let snapshot = load_contracts(temp.root(), &elements).expect("装载应成功");
-    let baseline = render_all(temp.root(), &snapshot).expect("首次渲染");
-    let baseline_index = baseline
-        .iter()
-        .find(|file| file.path == paths::index_path(temp.root()))
-        .expect("INDEX 在案")
-        .content
-        .clone();
-
-    // 判定面多报（不同的 input 只影响 findings，不影响 INDEX）
-    let facts = no_code_facts();
-    let extra = ApiCheckInput {
-        root: temp.root(),
-        elements: &elements,
-        contracts: &snapshot.contracts,
-        schemas: &snapshot.schemas,
-        symbols: &snapshot.symbols,
-        doc_present: &snapshot.doc_present,
-        facts: &facts,
-    };
-    let _ = check(extra);
-
-    let again = render_all(temp.root(), &snapshot).expect("二次渲染");
-    let again_index = again
-        .iter()
-        .find(|file| file.path == paths::index_path(temp.root()))
-        .expect("INDEX 在案")
-        .content
-        .clone();
-    assert_eq!(baseline_index, again_index, "INDEX 文本不随判定面变化");
-
-    let source = include_str!("mod.rs");
-    assert!(
-        !source.contains("category_of("),
-        "形状分布不借判据分类（mod.rs 零 category_of 调用）"
-    );
-    assert!(
-        source.contains("fn def_shape"),
-        "打标单点是本文件的私有 def_shape"
-    );
-}
-
-/// 边界：空快照 → 只含 `INDEX.toml`（零 entry）；`root` 指向不存在路径 → 纯推导不 panic。
+/// 边界：空快照 → 零生成物；`root` 指向不存在路径 → 纯推导不 panic。
 #[test]
 fn render_all空快照() {
     let temp = TempDir::new("render-all-empty-snapshot");
     let files = render_all(temp.root(), &empty_snapshot()).expect("空快照应成功");
-    assert_eq!(files.len(), 1, "只有 INDEX：{:?}", files);
-    assert_eq!(files[0].path, paths::index_path(temp.root()));
-    assert!(
-        !files[0].content.contains("[[entry]]"),
-        "零 entry：\n{}",
-        files[0].content
-    );
+    assert!(files.is_empty(), "空快照零生成物：{files:?}");
 
     let missing = Path::new("/definitely/not/exists");
     let files = render_all(missing, &empty_snapshot()).expect("纯推导不 panic");
-    assert_eq!(files.len(), 1, "不存在 root 仍只出 INDEX");
+    assert!(files.is_empty(), "不存在 root 仍零生成物");
 }
 
 /// 异常（单点取数 / fail-closed）：模型含结构诊断（祖先未声明）⇒ `render_all` /
@@ -1919,8 +1469,8 @@ fn render_all空快照() {
 ///
 /// 这是「坏模型不得被固化成入库生成物」的端到端判据：元素表取自 `dto::graph_view`
 /// （与画布 / 漂移门禁同一入口），该入口在结构错时给空表 + 诊断——若契约面自行
-/// `parse_dir` 抄一份投影，就会在停摆模型上照出元素，把 `INDEX.toml` 静默改写成
-/// 全体 `absent`。夹具故意绕过 `declare_ancestors` 直接落盘坏模型。
+/// `parse_dir` 抄一份投影，就会在停摆模型上照出元素，把应生成集静默拼成半真。
+/// 夹具故意绕过 `declare_ancestors` 直接落盘坏模型。
 #[test]
 fn 结构诊断下render_all与bootstrap拒绝生成() {
     let temp = TempDir::new("render-all-broken-model");
@@ -1962,10 +1512,11 @@ fn 结构诊断下render_all与bootstrap拒绝生成() {
 // check：短路 / 稳定排序 / 委托单点
 // ---------------------------------------------------------------------------
 
-/// 正向（D18）：构造多元素多 kind 命中（`docMissing` ×2 + `apiEntryMissing` ×1 +
-/// `apiMissing` ×1 + `apiConstructorDeclared` ×1）→ 返回序按 `(kind, element, target)`
-/// 升序；**两次运行逐字段相等**（可逐字 diff 的报告）。元素输入序故意与期望序相反
-/// （乱序注入）。
+/// 正向（D18）：构造多元素多 kind 命中（`docMissing` ×3 + `schemaMissing` ×3 +
+/// `apiEntryMissing` ×1 + `apiMissing` ×2 + `apiConstructorDeclared` ×1）→ 返回序按
+/// `(kind, element, target)` 升序；**两次运行逐字段相等**（可逐字 diff 的报告）。元素输入序
+/// 故意与期望序相反（乱序注入）。入口债与实现债并列——入口不可用的元素导出集为空，
+/// 实现段照判（互不遮蔽）。
 #[test]
 fn check稳定排序() {
     let temp = TempDir::new("check-sorted");
@@ -1981,8 +1532,7 @@ fn check稳定排序() {
     );
     temp.write(
         "src/constructor/src/lib.rs",
-        "pub fn new() -> Self { Self }
-",
+        "pub fn new() -> Self { Self }\n",
     );
     // ② 有约定无兑现：契约声明 `ghost`，代码里没有
     let missing_fqn = "App.Core.Missing";
@@ -1994,28 +1544,34 @@ fn check稳定排序() {
             r#"{"params": [], "returns":              {"type": "string"}}"#,
         ),
     );
-    temp.write(
-        "src/missing/src/lib.rs",
-        "pub fn present() {}
-",
-    );
-    // ③ 载体在盘但入口不可解析
+    temp.write("src/missing/src/lib.rs", "pub fn present() {}\n");
+    // ③ 载体在盘但 `entry` 未声明（唯一的 `apiEntryMissing`）
     let entry_fqn = "App.Core.NoEntry";
     temp.write_pair(entry_fqn);
-    // ④ 留白之外的两份无载体元素（`docMissing`）
-    temp.write(
-        "src/plain/src/lib.rs",
-        "pub fn plain() {}
-",
-    );
+    // ④ 留白之外的三份无载体元素（`docMissing` + `schemaMissing`），入口在盘
+    temp.write("src/plain/src/lib.rs", "pub fn plain() {}\n");
+    temp.write("src/missing-a/src/lib.rs", "pub fn missing_a() {}\n");
+    temp.write("src/missing-b/src/lib.rs", "pub fn missing_b() {}\n");
 
     let elements = [
-        element("App.Core.Plain", &["src/plain/"]),
-        element("App.Core.NoEntryB", &["src/missing-b/"]),
-        element(constructor_fqn, &["src/constructor/"]),
-        element(missing_fqn, &["src/missing/"]),
+        with_entry("App.Core.Plain", &["src/plain/"], "src/plain/src/lib.rs"),
+        with_entry(
+            "App.Core.NoEntryB",
+            &["src/missing-b/"],
+            "src/missing-b/src/lib.rs",
+        ),
+        with_entry(
+            constructor_fqn,
+            &["src/constructor/"],
+            "src/constructor/src/lib.rs",
+        ),
+        with_entry(missing_fqn, &["src/missing/"], "src/missing/src/lib.rs"),
         element(entry_fqn, &["src/no-entry/"]),
-        element("App.Core.NoEntryA", &["src/missing-a/"]),
+        with_entry(
+            "App.Core.NoEntryA",
+            &["src/missing-a/"],
+            "src/missing-a/src/lib.rs",
+        ),
     ];
 
     let snapshot = load_contracts(temp.root(), &elements).expect("装载应成功");
@@ -2047,11 +1603,15 @@ fn check稳定排序() {
 
     let kinds: Vec<&str> = first.iter().map(|finding| finding.kind.as_str()).collect();
     let count = |kind: &str| kinds.iter().filter(|value| **value == kind).count();
-    assert_eq!(count("apiEntryMissing"), 1, "一个无入口元素：{kinds:?}");
+    assert_eq!(
+        count("apiEntryMissing"),
+        1,
+        "一个未声明入口的元素：{kinds:?}"
+    );
     assert_eq!(
         count("apiMissing"),
-        1,
-        "一个「有约定无兑现」元素：{kinds:?}"
+        2,
+        "两条实现债：一个「有约定无兑现」+ 一个入口不可用（导出集空、实现段照判）：{kinds:?}"
     );
     assert_eq!(
         count("apiConstructorDeclared"),
@@ -2070,8 +1630,8 @@ fn check稳定排序() {
     );
     assert_eq!(
         first.len(),
-        9,
-        "共九条命中（原六条 + 三份 schema 缺口）：{kinds:?}"
+        10,
+        "共十条命中（三 schema 缺口 + 三文档缺口 + 一条入口债 + 两条实现债 + 一条构造器）：{kinds:?}"
     );
 
     let keys: Vec<(String, Option<String>, Option<String>)> = first
@@ -2143,14 +1703,15 @@ fn check委托单点() {
 // bootstrap：草稿形态 / 零写盘 / 异常面
 // ---------------------------------------------------------------------------
 
-/// 边界（AC-12）：调用前后 tempdir 全量字节快照相等（零写盘）；入口解析链全不命中 →
+/// 边界（AC-12）：调用前后 tempdir 全量字节快照相等（零写盘）；入口不可用 →
 /// `Err(ApiError::Element(..))` 且文案含 FQN。
 #[test]
 fn bootstrap只出字符串() {
     let temp = TempDir::new("bootstrap-no-write");
     let fqn = "App.Core.Alpha";
     temp.write_model(&format!(
-        "[element.\"{fqn}\"]\nkind = \"module\"\ngate = \"warn\"\npath = [\"src/alpha/\"]\n"
+        "[element.\"{fqn}\"]\nkind = \"module\"\ngate = \"warn\"\n\
+         entry = \"src/alpha/src/lib.rs\"\npath = [\"src/alpha/\"]\n"
     ));
     temp.write(
         "src/alpha/src/lib.rs",
@@ -2185,7 +1746,8 @@ fn 双草稿可直接落盘() {
     let temp = TempDir::new("bootstrap-drafts");
     let fqn = "App.Core.Alpha";
     temp.write_model(&format!(
-        "[element.\"{fqn}\"]\nkind = \"module\"\ngate = \"warn\"\npath = [\"src/alpha/\"]\n"
+        "[element.\"{fqn}\"]\nkind = \"module\"\ngate = \"warn\"\n\
+         entry = \"src/alpha/src/lib.rs\"\npath = [\"src/alpha/\"]\n"
     ));
     temp.write(
         "src/alpha/src/lib.rs",
@@ -2255,7 +1817,8 @@ fn 留白写空schema() {
     let temp = TempDir::new("bootstrap-empty");
     let fqn = "App.Core.Empty";
     temp.write_model(&format!(
-        "[element.\"{fqn}\"]\nkind = \"module\"\ngate = \"warn\"\npath = [\"src/empty/\"]\n"
+        "[element.\"{fqn}\"]\nkind = \"module\"\ngate = \"warn\"\n\
+         entry = \"src/empty/src/lib.rs\"\npath = [\"src/empty/\"]\n"
     ));
     temp.write("src/empty/src/lib.rs", "fn private() {}\n");
 
@@ -2336,94 +1899,63 @@ fn bootstrap元素面异常() {
     }
 }
 
-/// 异常（R-3 / D41）：`Absent` → `ApiError::Element`，文案列出四条约定候选（目录型根）；
-/// `path` 空 → 明写「无候选可派生」（不是同一句话的含糊版本）。
+/// 异常（AC-5 / AC-2）：模型可表达的两态失败文案各一句且互不混同——未声明 ⇒
+/// 「未声明 `entry`」+ `entry = "none"` 出口；`"none"` ⇒ 「明说无入口」。零「约定候选」
+/// 措辞（候选派生整批退役）。形态非法一态在**解析期**即被 `invalidValue` 拦下，故模型面
+/// 不可达（见 `entry_state` 的元素面用例）。
 #[test]
-fn bootstrap无入口文案列候选() {
-    let temp = TempDir::new("bootstrap-absent-candidates");
-    let dir_root = "App.Core.AbsentDir";
-    let container = "App.Core.AbsentContainer";
+fn bootstrap两态失败文案() {
+    let temp = TempDir::new("bootstrap-entry-states");
+    let absent = "App.Core.AbsentDir";
+    let disabled = "App.Core.DisabledDir";
     temp.write_model(&format!(
-        "[element.\"{dir_root}\"]
+        "[element.\"{absent}\"]
 kind = \"module\"
 gate = \"warn\"
-path = [\"crates/core/absent/\"]
+         path = [\"crates/core/absent/\"]
 
-         [element.\"{container}\"]
+         [element.\"{disabled}\"]
 kind = \"module\"
 gate = \"warn\"
-path = []
+         entry = \"none\"
+path = [\"crates/core/disabled/\"]
 "
     ));
 
-    match bootstrap(temp.root(), dir_root) {
-        Err(ApiError::Element(message)) => {
-            for candidate in [
-                "crates/core/absent/src/lib.rs",
-                "crates/core/absent/mod.rs",
-                "crates/core/absent/index.ts",
-                "crates/core/absent/index.tsx",
-            ] {
+    let cases = [(absent, "未声明 `entry`"), (disabled, "明说无入口")];
+    for (fqn, needle) in cases {
+        match bootstrap(temp.root(), fqn) {
+            Err(ApiError::Element(message)) => {
                 assert!(
-                    message.contains(candidate),
-                    "Absent 文案列出约定候选 {candidate}：{message}"
+                    message.contains(needle),
+                    "{fqn} 的文案含三态理由 {needle}：{message}"
+                );
+                assert!(
+                    message.contains("无可用入口") && message.contains("无法起草接口定义"),
+                    "{fqn}：文案点名「无可用入口」并收口到起草面：{message}"
+                );
+                assert!(
+                    !message.contains("约定候选") && !message.contains("补约定入口"),
+                    "{fqn}：MUST NOT 再列约定候选：{message}"
                 );
             }
-            assert!(
-                message.contains("未声明 `entry`"),
-                "Absent 文案点明未声明：{message}"
-            );
-            assert!(
-                message.contains("无法起草接口定义"),
-                "文案收口到「无法起草接口定义」：{message}"
-            );
+            other => panic!("{fqn} 应报 Element 错误，实际：{other:?}"),
         }
-        other => panic!("{dir_root} 应报 Element 错误，实际：{other:?}"),
-    }
-
-    match bootstrap(temp.root(), container) {
-        Err(ApiError::Element(message)) => assert!(
-            message.contains("无候选可派生"),
-            "`path` 空 → 明写无候选：{message}"
-        ),
-        other => panic!("{container} 应报 Element 错误，实际：{other:?}"),
     }
 }
 
-/// 异常（R-3）：`Invalid` 四理由各带理由措辞——形态非法值 / 越界目标 / 缺失文件 /
-/// 冲突方（与 `check` 的文案同源，同一 `EntryProblem`）。
+/// 异常（AC-2）：`EntryProblem` 恰两值——模型面只能表达 `NotOnDisk`（形态非法在解析期即
+/// 被拦下），故这里两侧分工：模型面校验「不在盘上」措辞；元素面（`entry_state`）校验
+/// `Malformed` 措辞。越界 / 重复两成因已搬装载期停摆，本面零分支。
 #[test]
-fn bootstrap入口四理由文案可判() {
+fn bootstrap入口不在盘与元素面形态非法文案可判() {
     let temp = TempDir::new("bootstrap-entry-problems");
     temp.write_model(
-        "[element.\"App.Core.Malformed\"]
-kind = \"module\"
-gate = \"warn\"
-         entry = \"/abs/x.rs\"
-path = [\"src/alpha/\"]
-
-         [element.\"App.Core.Outside\"]
-kind = \"module\"
-gate = \"warn\"
-         entry = \"src/beta/src/lib.rs\"
-path = [\"src/alpha/\"]
-
-         [element.\"App.Core.NotOnDisk\"]
+        "[element.\"App.Core.NotOnDisk\"]
 kind = \"module\"
 gate = \"warn\"
          entry = \"src/alpha/missing.rs\"
 path = [\"src/alpha/\"]
-
-         [element.\"App.Core.GammaOwner\"]
-kind = \"module\"
-gate = \"warn\"
-         path = [\"src/gamma/\"]
-
-         [element.\"App.Core.Duplicated\"]
-kind = \"module\"
-gate = \"warn\"
-         entry = \"src/gamma/mod.rs\"
-path = [\"src/gamma/\"]
 ",
     );
     temp.write(
@@ -2431,42 +1963,36 @@ path = [\"src/gamma/\"]
         "pub fn a() {}
 ",
     );
-    temp.write(
-        "src/beta/src/lib.rs",
-        "pub fn b() {}
-",
-    );
-    temp.write(
-        "src/gamma/src/lib.rs",
-        "pub fn g() {}
-",
-    );
-    temp.write(
-        "src/gamma/mod.rs",
-        "pub fn gm() {}
-",
-    );
 
-    for (fqn, phrase) in [
-        ("App.Core.Malformed", "形态非法"),
-        ("App.Core.Outside", "path` 之外"),
-        ("App.Core.NotOnDisk", "不在盘上"),
-        ("App.Core.Duplicated", "同一个文件"),
-    ] {
-        match bootstrap(temp.root(), fqn) {
-            Err(ApiError::Element(message)) => {
-                assert!(
-                    message.contains(phrase),
-                    "{fqn} 的文案带理由措辞 {phrase}：{message}"
-                );
-                assert!(
-                    message.contains("无可用入口"),
-                    "{fqn} 的文案点名「无可用入口」：{message}"
-                );
-            }
-            other => panic!("{fqn} 应报 Element 错误，实际：{other:?}"),
+    match bootstrap(temp.root(), "App.Core.NotOnDisk") {
+        Err(ApiError::Element(message)) => {
+            assert!(
+                message.contains("不在盘上"),
+                "文案带 NotOnDisk 理由措辞：{message}"
+            );
+            assert!(
+                message.contains("无可用入口"),
+                "文案点名「无可用入口」：{message}"
+            );
         }
+        other => panic!("App.Core.NotOnDisk 应报 Element 错误，实际：{other:?}"),
     }
+
+    // 元素面：形态非法（解析期拦下的那一态）由 `entry_state` 判 `Malformed`
+    let malformed = with_entry("App.Core.Malformed", &["src/alpha/"], "/abs/x.rs");
+    match paths::entry_state(temp.root(), &malformed) {
+        paths::EntryState::Invalid(paths::EntryProblem::Malformed { entry }) => {
+            assert_eq!(entry, "/abs/x.rs", "原样入载荷（契约先行合法）");
+        }
+        other => panic!("形态非法应判 Malformed，实际：{other:?}"),
+    }
+    assert!(
+        super::entry_problem_reason(&paths::EntryProblem::Malformed {
+            entry: "/abs/x.rs".to_owned()
+        })
+        .contains("形态非法"),
+        "`entry_problem_reason` 对 Malformed 给形态理由"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -2481,7 +2007,9 @@ fn api_ref_declared三路径() {
     let fqn = "App.Backend.Infra.ArchiRuntime";
     temp.write_pair(fqn);
     temp.write_model(&format!(
-        "[element.\"{fqn}\"]\nkind = \"module\"\ngate = \"warn\"\npath = [\"crates/infra/archi/\"]\n"
+        "[element.\"{fqn}\"]\nkind = \"module\"\ngate = \"warn\"\n\
+         entry = \"crates/infra/archi/src/lib.rs\"\n\
+         path = [\"crates/infra/archi/\"]\n"
     ));
     // 生成物路径是**入口**的函数：入口落盘后投影才给 `generatedPath`
     temp.write("crates/infra/archi/src/lib.rs", "pub fn f() {}\n");
@@ -2526,33 +2054,34 @@ fn api_ref_declared三路径() {
     );
 }
 
-/// 边界（AC-10 / D22）：同一 root + fqn 下「按 FQN 自取 path」与「调用方直接给 path」
-/// 两分支逐字段相等；`path` 空且 md 在案 → `generated_path = None` 而契约 / schema 路径
-/// 仍 `Some`。
+/// 边界（AC-10 / D22）：同一 root + fqn 下「按模型自取元素」与「调用方直接给元素」两分支
+/// 逐字段相等；`path` 空且 md 在案 → `generated_path = None` 而契约 / schema 路径仍 `Some`。
 #[test]
 fn api_ref两形态同源() {
     let temp = TempDir::new("api-ref-two-forms");
     let fqn = "App.Backend.Infra.ArchiRuntime";
     temp.write_pair(fqn);
     temp.write_model(&format!(
-        "[element.\"{fqn}\"]\nkind = \"module\"\ngate = \"warn\"\npath = [\"./crates/infra/archi/\"]\n"
+        "[element.\"{fqn}\"]\nkind = \"module\"\ngate = \"warn\"\n\
+         entry = \"crates/infra/archi/src/lib.rs\"\n\
+         path = [\"crates/infra/archi/\"]\n"
     ));
     temp.write("crates/infra/archi/src/lib.rs", "pub fn f() {}\n");
 
     let from_model = api_ref(temp.root(), fqn);
-    let caller = element(fqn, &["crates/infra/archi/"]);
-    let direct = super::api_ref_of(temp.root(), std::slice::from_ref(&caller), &caller);
+    let caller = with_entry(
+        fqn,
+        &["crates/infra/archi/"],
+        "crates/infra/archi/src/lib.rs",
+    );
+    let direct = super::api_ref_of(temp.root(), &caller);
     assert_eq!(from_model, direct, "两形态同源（投影语义不得变形）");
 
     // 容器元素（`path` 空）但 md 在案
     let container_fqn = "App.Backend.Infra";
     temp.write_pair(container_fqn);
     let container_element = element(container_fqn, &[]);
-    let container = super::api_ref_of(
-        temp.root(),
-        std::slice::from_ref(&container_element),
-        &container_element,
-    );
+    let container = super::api_ref_of(temp.root(), &container_element);
     assert_eq!(container.status, ApiStatus::Declared);
     assert!(container.generated_path.is_none(), "容器元素无生成物路径");
     assert!(container.contract_path.is_some(), "md 存在即可枚举契约");
@@ -2570,7 +2099,8 @@ fn api_ref元素缺席仍报契约事实() {
     // ① 元素缺席：模型只声明另一元素（其入口落盘 ⇒ 模型可读、正常面不受影响）
     let temp = TempDir::new("api-ref-element-absent");
     temp.write_model(&format!(
-        "[element.\"{declared_fqn}\"]\nkind = \"module\"\ngate = \"warn\"\npath = [\"src/alpha/\"]\n"
+        "[element.\"{declared_fqn}\"]\nkind = \"module\"\ngate = \"warn\"\n\
+         entry = \"src/alpha/src/lib.rs\"\npath = [\"src/alpha/\"]\n"
     ));
     temp.write(
         "src/alpha/src/lib.rs",
@@ -2605,7 +2135,7 @@ fn api_ref元素缺席仍报契约事实() {
         ".dev-team/architecture/graph/model/01-test.toml",
         &format!(
             "[element.\"{absent_fqn}\"]\nkind = \"module\"\ngate = \"warn\"\n\
-             path = [\"src/ghost/\"]\n"
+             entry = \"src/ghost/src/lib.rs\"\npath = [\"src/ghost/\"]\n"
         ),
     );
     broken.write(
@@ -2651,42 +2181,41 @@ fn api_ref为none时三路径全空() {
         "单段 FQN 落契约目录根：{single:?}"
     );
     let app = element("App", &[]);
-    let reference = super::api_ref_of(temp.root(), std::slice::from_ref(&app), &app);
+    let reference = super::api_ref_of(temp.root(), &app);
     assert_eq!(reference.status, ApiStatus::None);
 }
 
-/// 边界（AC-10 / D22）：`api_ref_of` 的元素形态边界——多段 `path` 只取 `path[0]`
-/// （D2：入口解析同样只看首条），结果与单段形态逐字相等；`fqn` 与 `path` 冲突时文档路径
-/// 按 FQN 派生、生成物路径按入口派生（各自单点，不互相污染）。
+/// 边界（AC-10 / D22）：`api_ref_of` 的元素形态边界——生成物路径只由 **`entry`** 派生，
+/// 与 `path` 条目数无关：多段 `path` 与单段结果逐字相等；`path` 与 `entry` 指向不同目录时，
+/// 契约 / schema 仍按 FQN 派生、生成物仍跟入口走（各自单点，不互相污染）。
 #[test]
 fn api_ref_of元素形态边界() {
     let temp = TempDir::new("api-ref-of-edges");
     let fqn = "App.Backend.Infra.ArchiRuntime";
     temp.write_pair(fqn);
     temp.write("crates/infra/archi/src/lib.rs", "pub fn f() {}\n");
-    temp.write("crates/core/other/src/lib.rs", "pub fn g() {}\n");
 
-    let single_element = element(fqn, &["crates/infra/archi/"]);
-    let single = super::api_ref_of(
-        temp.root(),
-        std::slice::from_ref(&single_element),
-        &single_element,
+    let single_element = with_entry(
+        fqn,
+        &["crates/infra/archi/"],
+        "crates/infra/archi/src/lib.rs",
     );
-    let multi_element = element(fqn, &["crates/infra/archi/", "crates/infra/archi/src/"]);
-    let multi = super::api_ref_of(
-        temp.root(),
-        std::slice::from_ref(&multi_element),
-        &multi_element,
+    let single = super::api_ref_of(temp.root(), &single_element);
+    let multi_element = with_entry(
+        fqn,
+        &["crates/infra/archi/", "crates/infra/archi/src/"],
+        "crates/infra/archi/src/lib.rs",
     );
-    assert_eq!(single, multi, "多段只取 path[0]（D2），结果逐字相等");
+    let multi = super::api_ref_of(temp.root(), &multi_element);
+    assert_eq!(single, multi, "多段 `path` 不改变投影，结果逐字相等");
 
-    // fqn 与 path 冲突：文档路径按 FQN、生成物路径按入口
-    let conflicting_element = element(fqn, &["crates/core/other/"]);
-    let conflicting = super::api_ref_of(
-        temp.root(),
-        std::slice::from_ref(&conflicting_element),
-        &conflicting_element,
+    // `path` 与 `entry` 不重合：文档 / 接口按 FQN，生成物按入口
+    let conflicting_element = with_entry(
+        fqn,
+        &["crates/core/other/"],
+        "crates/infra/archi/src/lib.rs",
     );
+    let conflicting = super::api_ref_of(temp.root(), &conflicting_element);
     assert_eq!(
         conflicting.status, single.status,
         "文档在案判定只看 FQN 派生的契约路径"
@@ -2699,14 +2228,14 @@ fn api_ref_of元素形态边界() {
         conflicting.schema_path, single.schema_path,
         "schema 路径按 FQN 派生"
     );
-    assert_ne!(
+    assert_eq!(
         conflicting.generated_path, single.generated_path,
-        "生成物路径按入口派生（两者各自单点，互不污染）"
+        "生成物路径按入口派生（`path` 不参与）"
     );
     assert_eq!(
-        conflicting.generated_path.as_deref(),
-        Some("crates/core/other/src/lib.i.rs"),
-        "生成物路径跟着入口走（入口同级形态）"
+        single.generated_path.as_deref(),
+        Some("crates/infra/archi/src/lib.i.rs"),
+        "生成物路径是入口的单值函数"
     );
 }
 
@@ -2723,15 +2252,15 @@ fn api_ref_of入口缺席与非法均无生成物路径() {
     for fqn in [absent_fqn, malformed_fqn, not_on_disk_fqn] {
         temp.write_pair(fqn);
     }
-    // `Absent` 侧：`src/absent/` 下四个约定候选全不落盘；`Invalid` 侧：同目录 `src/lib.rs`
-    // 在盘，但两条 `Invalid` 都不受它影响
+    // `Absent` 侧：未声明 `entry` ⇒ 无落点；`Invalid` 侧：同目录 `src/lib.rs` 在盘，
+    // 但两条 `Invalid`（形态非法 / 声明值不在盘）都不受它影响
     temp.write(
         "src/missing/src/lib.rs",
         "pub fn m() -> String { String::new() }\n",
     );
 
     let absent = element(absent_fqn, &["src/absent/"]);
-    let reference = super::api_ref_of(temp.root(), std::slice::from_ref(&absent), &absent);
+    let reference = super::api_ref_of(temp.root(), &absent);
     assert_eq!(
         reference.generated_path, None,
         "入口 Absent ⇒ 生成物路径 None（不构造占位元素）"
@@ -2746,7 +2275,7 @@ fn api_ref_of入口缺席与非法均无生成物路径() {
 
     let mut malformed = element(malformed_fqn, &["src/malformed/"]);
     malformed.entry = Some("/abs/x.rs".to_owned());
-    let reference = super::api_ref_of(temp.root(), std::slice::from_ref(&malformed), &malformed);
+    let reference = super::api_ref_of(temp.root(), &malformed);
     assert_eq!(
         reference.generated_path, None,
         "入口形态非法（Malformed）⇒ 生成物路径 None"
@@ -2759,11 +2288,7 @@ fn api_ref_of入口缺席与非法均无生成物路径() {
 
     let mut not_on_disk = element(not_on_disk_fqn, &["src/missing/"]);
     not_on_disk.entry = Some("src/missing/ghost.rs".to_owned());
-    let reference = super::api_ref_of(
-        temp.root(),
-        std::slice::from_ref(&not_on_disk),
-        &not_on_disk,
-    );
+    let reference = super::api_ref_of(temp.root(), &not_on_disk);
     assert_eq!(
         reference.generated_path, None,
         "声明值不在盘（NotOnDisk）⇒ 生成物路径 None（同目录 src/lib.rs 在盘也不回落）"
@@ -2775,10 +2300,8 @@ fn api_ref_of入口缺席与非法均无生成物路径() {
     );
 }
 
-/// 异常（test-design:183 逐值）：传入元素与元素表不同源时互不污染——① 元素**不在元素表
-/// 内**（表里只有别的元素）：契约与 schema 按 `element.fqn` 派生、生成物按该元素自己的
-/// 入口派生；② 表内有**同 FQN 的另一元素**：唯一判据按 FQN 排除同 FQN 者（不假阳成
-/// `Duplicated`），生成物仍取传入元素的入口。两例都 MUST NOT 静默改判。
+/// 异常（AC-10）：投影只读**传入元素自身**——传入元素的 `entry` 是落点的唯一来源，别的
+/// 元素的入口不参与；元素不在模型里时契约 / schema 仍按该元素 FQN 派生。
 #[test]
 fn api_ref_of元素与表不同源互不污染() {
     let temp = TempDir::new("api-ref-of-foreign-element");
@@ -2799,19 +2322,18 @@ fn api_ref_of元素与表不同源互不污染() {
         "pub fn o() -> String { String::new() }\n",
     );
 
-    // ① 元素不在元素表内：表里只有另一个元素
-    let neighbour = element("App.Core.Neighbour", &["crates/core/other/"]);
-    let ghost = element(ghost_fqn, &["src/ghost/"]);
-    let reference = super::api_ref_of(temp.root(), std::slice::from_ref(&neighbour), &ghost);
+    // ① 传入元素不在模型里：契约与 schema 按 `element.fqn` 派生、生成物按它自己的入口
+    let ghost = with_entry(ghost_fqn, &["src/ghost/"], "src/ghost/src/lib.rs");
+    let reference = super::api_ref_of(temp.root(), &ghost);
     assert_eq!(
         reference.generated_path.as_deref(),
         Some("src/ghost/src/lib.i.rs"),
-        "生成物按传入元素的入口派生（表内元素不参与）"
+        "生成物按传入元素的入口派生"
     );
     assert_ne!(
         reference.generated_path.as_deref(),
         Some("crates/core/other/src/lib.i.rs"),
-        "表内元素的入口 MUST NOT 泄漏到传入元素的投影"
+        "别的元素的入口 MUST NOT 泄漏到传入元素的投影"
     );
     assert_eq!(
         reference.status,
@@ -2827,19 +2349,22 @@ fn api_ref_of元素与表不同源互不污染() {
         reference.contract_path
     );
 
-    // ② 表内有同 FQN 的另一元素：唯一判据按 FQN 排除同 FQN 者，生成物取传入元素的入口
-    let table_twin = element(shared_fqn, &["crates/core/other/"]);
-    let passed = element(shared_fqn, &["crates/infra/archi/"]);
-    let reference = super::api_ref_of(temp.root(), std::slice::from_ref(&table_twin), &passed);
+    // ② 落点只由本元素入口派生（零跨元素裁决）
+    let passed = with_entry(
+        shared_fqn,
+        &["crates/infra/archi/"],
+        "crates/infra/archi/src/lib.rs",
+    );
+    let reference = super::api_ref_of(temp.root(), &passed);
     assert_eq!(
         reference.generated_path.as_deref(),
         Some("crates/infra/archi/src/lib.i.rs"),
-        "生成物按传入元素入口派生（同 FQN 的另一元素不把它判成 Duplicated）"
+        "生成物按传入元素入口派生"
     );
     assert_ne!(
         reference.generated_path.as_deref(),
         Some("crates/core/other/src/lib.i.rs"),
-        "表内同 FQN 元素的入口不参与本元素的落点派生"
+        "别的入口不参与本元素的落点派生"
     );
     let by_fqn = api_ref(temp.root(), shared_fqn);
     assert_eq!(
@@ -2862,11 +2387,10 @@ fn api_ref_of元素与表不同源互不污染() {
 fn render_all生成物为格式化器形态() {
     let temp = TempDir::new("render-all-format");
     temp.write_model(
-        "[element.\"App.Backend.Infra.ArchiRuntime\"]
-kind = \"module\"
-gate = \"warn\"
-path = [\"crates/infra/archi/\"]
-",
+        "[element.\"App.Backend.Infra.ArchiRuntime\"]\n\
+         kind = \"module\"\ngate = \"warn\"\n\
+         entry = \"crates/infra/archi/src/lib.rs\"\n\
+         path = [\"crates/infra/archi/\"]\n",
     );
     let fqn = "App.Backend.Infra.ArchiRuntime";
     temp.write_pair(fqn);
@@ -2875,9 +2399,14 @@ path = [\"crates/infra/archi/\"]
         "pub fn file_stem(timestamp: &str) -> String { String::new() }\n",
     );
 
-    let elements = [element(fqn, &["crates/infra/archi/"])];
+    let elements = [with_entry(
+        fqn,
+        &["crates/infra/archi/"],
+        "crates/infra/archi/src/lib.rs",
+    )];
     let snapshot = load_contracts(temp.root(), &elements).expect("装载应成功");
     let files = render_all(temp.root(), &snapshot).expect("渲染应成功");
+    assert_eq!(files.len(), 1, "夹具恰一份 `.i.rs`：{files:?}");
 
     for file in &files {
         for line in file.content.lines() {
@@ -2961,7 +2490,10 @@ fn meta幂等且三处产出物载元一致() {
 
     let temp = TempDir::new("meta-shares");
     temp.write_model(
-        "[element.\"App.Backend.Infra.ArchiRuntime\"]\nkind = \"module\"\ngate = \"warn\"\npath = [\"crates/infra/archi/\"]\n",
+        "[element.\"App.Backend.Infra.ArchiRuntime\"]\n\
+         kind = \"module\"\ngate = \"warn\"\n\
+         entry = \"crates/infra/archi/src/lib.rs\"\n\
+         path = [\"crates/infra/archi/\"]\n",
     );
     let fqn = "App.Backend.Infra.ArchiRuntime";
     temp.write_pair(fqn);
@@ -2970,7 +2502,11 @@ fn meta幂等且三处产出物载元一致() {
         "pub fn file_stem(timestamp: &str) -> String { String::new() }\n",
     );
 
-    let elements = [element(fqn, &["crates/infra/archi/"])];
+    let elements = [with_entry(
+        fqn,
+        &["crates/infra/archi/"],
+        "crates/infra/archi/src/lib.rs",
+    )];
     let snapshot = load_contracts(temp.root(), &elements).expect("装载应成功");
     let files = render_all(temp.root(), &snapshot).expect("渲染应成功");
 
@@ -2984,13 +2520,9 @@ fn meta幂等且三处产出物载元一致() {
         !files
             .iter()
             .any(|file| file.path == paths::schema_path(temp.root(), fqn).expect("合法 FQN")),
-        "`.schema.json` 零生成（三类产物之外）"
+        "`.schema.json` 零生成（两类生成物之外）"
     );
 
-    let index_file = files
-        .iter()
-        .find(|file| file.path == paths::index_path(temp.root()))
-        .expect("INDEX 在案");
     let generated = paths::generated_path(
         temp.root(),
         "crates/infra/archi/src/lib.rs",
@@ -3002,10 +2534,8 @@ fn meta幂等且三处产出物载元一致() {
         .find(|file| file.path == generated)
         .expect(".i.rs 在案");
 
-    for (label, text) in [
-        ("INDEX", &index_file.content),
-        (".i.rs", &module_file.content),
-    ] {
+    {
+        let (label, text) = (".i.rs", &module_file.content);
         assert!(
             text.contains(&version_line),
             "{label} 含同一工具版本行：\n{text}"
@@ -3027,7 +2557,7 @@ fn meta零io零spawn() {
         ".dev-team/architecture/graph/model/01-test.toml",
         "# 模型占位\n",
     );
-    temp.write(".dev-team/architecture/graph/INDEX.toml", "# 索引占位\n");
+    temp.write(".dev-team/architecture/graph/02-extra.toml", "# 模型占位\n");
     temp.write_pair("App.Core.Alpha");
 
     let before = temp.snapshot();
@@ -3409,6 +2939,7 @@ fn render_all拒绝关键字末段的rust透传目标() {
     let valid_target = "App.Backend.Core.Foundation";
     temp.write_model(&format!(
         "[element.\"{consumer}\"]\nkind = \"module\"\ngate = \"warn\"\n\
+         entry = \"crates/infra/archi/src/lib.rs\"\n\
          path = [\"crates/infra/archi/\"]\n\n\
          [element.\"{keyword_target}\"]\nkind = \"module\"\ngate = \"warn\"\n\
          path = [\"crates/core/loop/\"]\n\n\
@@ -3434,7 +2965,11 @@ fn render_all拒绝关键字末段的rust透传目标() {
     );
 
     let elements = [
-        element(consumer, &["crates/infra/archi/"]),
+        with_entry(
+            consumer,
+            &["crates/infra/archi/"],
+            "crates/infra/archi/src/lib.rs",
+        ),
         element(keyword_target, &["crates/core/loop/"]),
         element(valid_target, &["crates/core/foundation/"]),
     ];
@@ -3482,7 +3017,7 @@ fn render_all拒绝关键字末段的rust透传目标() {
 }
 
 /// 正向（**D58 / AC-34 ①**）：`render_all` 内 `EmitTarget {` 字面量恰 1 处且实参为**三值**
-/// `kind` / `form` / `modules`（`path` / `element_root` 零命中）；`path` 与 `scope` 保留为
+/// `kind` / `form` / `modules`（`path` / `element_root` 零命中）；`path` 与 `entry` 保留为
 /// **局部变量**并直接进 `GeneratedFile`；行为面：同一快照两次调用逐字段相等（删两字段零
 /// 可观测影响）。
 #[test]
@@ -3503,7 +3038,7 @@ fn render_all的emit_target三值构造() {
     for field in ["kind,", "form,", "modules: module_refs("] {
         assert!(body.contains(field), "三值构造的 `{field}` 在案：\n{body}");
     }
-    // `EmitTarget` 字面量本身只三值（`INDEX` 的 `path:` 属 `GeneratedFile`，不在此列）
+    // `EmitTarget` 字面量本身只三值（落点 `path` 属 `GeneratedFile`，不在此列）
     let literal = body
         .split_once("let target = EmitTarget {")
         .expect("三值构造字面量在案")
@@ -3514,13 +3049,12 @@ fn render_all的emit_target三值构造() {
     for removed in ["path:", "element_root"] {
         assert!(
             !literal.contains(removed),
-            "`EmitTarget` 的 `{removed}` 已删（D58）：
-{literal}"
+            "`EmitTarget` 的 `{removed}` 已删（D58）：\n{literal}"
         );
     }
     // `entry` / `path` 仍是局部变量（入口解析结果与落点，不成为渲染器入参）
     assert!(
-        body.contains("paths::generation_entry(root, &elements, element)"),
+        body.contains("paths::generation_entry(root, element)"),
         "入口由局部变量承接（生成面 `Resolved` 的 `form` / `entry`）：\n{body}"
     );
     assert!(
@@ -3537,6 +3071,7 @@ fn render_all的emit_target三值构造() {
     let fqn = "App.Backend.Infra.ArchiRuntime";
     temp.write_model(&format!(
         "[element.\"{fqn}\"]\nkind = \"module\"\ngate = \"warn\"\n\
+         entry = \"crates/infra/archi/src/lib.rs\"\n\
          path = [\"crates/infra/archi/\"]\n"
     ));
     temp.write_pair(fqn);
@@ -3544,10 +3079,15 @@ fn render_all的emit_target三值构造() {
         "crates/infra/archi/src/lib.rs",
         "pub fn file_stem(timestamp: &str) -> String { String::new() }\n",
     );
-    let elements = [element(fqn, &["crates/infra/archi/"])];
+    let elements = [with_entry(
+        fqn,
+        &["crates/infra/archi/"],
+        "crates/infra/archi/src/lib.rs",
+    )];
     let snapshot = load_contracts(temp.root(), &elements).expect("装载应成功");
     let first = render_all(temp.root(), &snapshot).expect("首次渲染");
     let second = render_all(temp.root(), &snapshot).expect("二次渲染");
+    assert_eq!(first.len(), 1, "一份 `.i.rs`：{first:?}");
     assert_eq!(first, second, "同一快照两次渲染逐字段相等");
 }
 
@@ -3561,16 +3101,11 @@ fn render_all与emit_target三字段协同() {
     let consumer = "App.Frontend.Views.Consumer";
     let target = "App.Frontend.Components.Agent.Input";
     let model = format!(
-        "[element.\"{consumer}\"]
-kind = \"module\"
-gate = \"warn\"
-         path = [\"views/consumer.tsx\"]
-
-         [element.\"{target}\"]
-kind = \"module\"
-gate = \"warn\"
-         path = [\"views/agent/Input/\"]
-"
+        "[element.\"{consumer}\"]\nkind = \"module\"\ngate = \"warn\"\n\
+         entry = \"views/consumer.tsx\"\n\
+         path = [\"views/consumer.tsx\"]\n\n\
+         [element.\"{target}\"]\nkind = \"module\"\ngate = \"warn\"\n\
+         path = [\"views/agent/Input/\"]\n"
     );
     temp.write_model(&model);
     temp.write_pair_schema(
@@ -3587,23 +3122,22 @@ gate = \"warn\"
     );
     temp.write(
         "views/consumer.tsx",
-        "export function view(): string { return ''; }
-",
+        "export function view(): string { return ''; }\n",
     );
 
-    // 变量一：`form`（由盘上入口求出，渲染器零推导）——文件型根 ⇒ `SingleFile`
+    // 变量一：`form`（由声明的入口求出，渲染器零推导）——文件型入口 ⇒ `SingleFile`
     let with_target = [
-        element(consumer, &["views/consumer.tsx"]),
+        with_entry(consumer, &["views/consumer.tsx"], "views/consumer.tsx"),
         element(target, &["views/agent/Input/"]),
     ];
-    let form = match paths::entry_state(temp.root(), &with_target, &with_target[0]) {
+    let form = match paths::entry_state(temp.root(), &with_target[0]) {
         paths::EntryState::Resolved { form, .. } => form,
         other => panic!("入口应在案（Resolved），实际：{other:?}"),
     };
     assert_eq!(
         form,
         paths::EntryForm::SingleFile,
-        "`form` 来自 `paths::entry_state` 的 `Resolved`（D41）"
+        "`form` 来自 `paths::entry_state` 的 `Resolved`"
     );
     let name = paths::module_name("views/agent/Input/");
     let expected = paths::ts_import_specifier(form, &name);
@@ -3615,8 +3149,7 @@ gate = \"warn\"
         .expect("TS 生成物在案");
     assert!(
         generated.content.contains(&format!("from '{expected}'")),
-        "specifier 只由 `form` + `ModuleRef.name` 决定：
-{}",
+        "specifier 只由 `form` + `ModuleRef.name` 决定：\n{}",
         generated.content
     );
     assert_ne!(
@@ -3628,8 +3161,7 @@ gate = \"warn\"
         generated
             .content
             .contains("export type { AgentInput } from"),
-        "`modules` 非空 ⇒ 透传行出现：
-{}",
+        "`modules` 非空 ⇒ 透传行出现：\n{}",
         generated.content
     );
 
@@ -3639,11 +3171,9 @@ gate = \"warn\"
     // 棵只声明消费方的树——同一契约、零目标元素。
     let bare_temp = TempDir::new("render-all-three-fields-coop-bare");
     bare_temp.write_model(&format!(
-        "[element.\"{consumer}\"]
-kind = \"module\"
-gate = \"warn\"
-         path = [\"views/consumer.tsx\"]
-"
+        "[element.\"{consumer}\"]\nkind = \"module\"\ngate = \"warn\"\n\
+         entry = \"views/consumer.tsx\"\n\
+         path = [\"views/consumer.tsx\"]\n"
     ));
     bare_temp.write_pair_schema(
         consumer,
@@ -3659,10 +3189,13 @@ gate = \"warn\"
     );
     bare_temp.write(
         "views/consumer.tsx",
-        "export function view(): string { return ''; }
-",
+        "export function view(): string { return ''; }\n",
     );
-    let bare_elements = [element(consumer, &["views/consumer.tsx"])];
+    let bare_elements = [with_entry(
+        consumer,
+        &["views/consumer.tsx"],
+        "views/consumer.tsx",
+    )];
     let bare = load_contracts(bare_temp.root(), &bare_elements).expect("装载应成功");
     let bare_files = render_all(bare_temp.root(), &bare).expect("渲染应成功");
     let bare_generated = bare_files
@@ -3673,14 +3206,12 @@ gate = \"warn\"
         bare_generated
             .content
             .contains(&format!("// 透传自 {target}")),
-        "查表为空 ⇒ 只出注释（不退化到 FQN 末段）：
-{}",
+        "查表为空 ⇒ 只出注释（不退化到 FQN 末段）：\n{}",
         bare_generated.content
     );
     assert!(
         !bare_generated.content.contains(" from '"),
-        "查表为空 ⇒ 零 specifier：
-{}",
+        "查表为空 ⇒ 零 specifier：\n{}",
         bare_generated.content
     );
 }
@@ -3900,21 +3431,32 @@ const MISMATCH_SOURCE: &str =
 #[test]
 fn artifact_check三列与compare逐列相等() {
     let temp = TempDir::new("artifact-check-eq");
-    let fqn = "App.Backend.Infra.ArchiRuntime";
+    let touched = "App.Backend.Infra.ArchiRuntime";
+    let vanished_fqn = "App.Frontend.Welcome";
     temp.write_model(&format!(
-        "[element.\"{fqn}\"]\nkind = \"module\"\ngate = \"warn\"\n\
-         path = [\"crates/infra/archi/\"]\n"
+        "[element.\"{touched}\"]\nkind = \"module\"\ngate = \"warn\"\n\
+         entry = \"crates/infra/archi/src/lib.rs\"\n\
+         path = [\"crates/infra/archi/\"]\n\n\
+         [element.\"{vanished_fqn}\"]\nkind = \"module\"\ngate = \"warn\"\n\
+         entry = \"views/welcome-view.tsx\"\n\
+         path = [\"views/welcome-view.tsx\"]\n"
     ));
-    temp.write_pair(fqn);
+    temp.write_pair(touched);
+    temp.write_pair(vanished_fqn);
     temp.write(
         "crates/infra/archi/src/lib.rs",
         "pub fn file_stem(timestamp: &str) -> String { String::new() }\n",
     );
+    temp.write(
+        "views/welcome-view.tsx",
+        "export function view(): string { return ''; }\n",
+    );
     let expected = super::render::workspace_render(temp.root()).expect("渲染应成功");
+    assert_eq!(expected.len(), 2, "两个入口各一份生成物：{expected:?}");
     for file in &expected {
         temp.write_absolute(&file.path, &file.content);
     }
-    // 制造三列：改一份 `.i.rs`（不符）/ 删索引（缺失）/ 散落一份孤儿 `.i.rs`
+    // 制造三列：改一份 `.i.rs`（不符）/ 删另一份应生成物（缺失）/ 散落一份孤儿 `.i.rs`
     let generated = paths::generated_path(
         temp.root(),
         "crates/infra/archi/src/lib.rs",
@@ -3922,8 +3464,13 @@ fn artifact_check三列与compare逐列相等() {
     )
     .expect("Rust 生成物路径");
     temp.write_absolute(&generated, "// 被手改的生成物\n");
-    let index = paths::index_path(temp.root());
-    std::fs::remove_file(&index).expect("删索引制造缺失");
+    let vanished = paths::generated_path(
+        temp.root(),
+        "views/welcome-view.tsx",
+        paths::GeneratedKind::TypeScript,
+    )
+    .expect("TS 生成物路径");
+    std::fs::remove_file(&vanished).expect("删应生成物制造缺失");
     temp.write("src/loose.i.rs", "// 孤儿\n");
 
     let dto = super::artifact_check(temp.root()).expect("检查即生成预览应成功");
@@ -3935,7 +3482,7 @@ fn artifact_check三列与compare逐列相等() {
     // 手写接口文件不在孤儿枚举面（进枚举即「全红」）
     let schema_rel = super::display(
         temp.root(),
-        &paths::schema_path(temp.root(), fqn).expect("合法 FQN"),
+        &paths::schema_path(temp.root(), touched).expect("合法 FQN"),
     );
     assert!(
         !dto.orphaned.contains(&schema_rel) && !dto.mismatched.contains(&schema_rel),
@@ -3945,6 +3492,11 @@ fn artifact_check三列与compare逐列相等() {
         dto.mismatched,
         vec![super::display(temp.root(), &generated)],
         "mismatched 恰是被手改的生成物"
+    );
+    assert_eq!(
+        dto.missing,
+        vec![super::display(temp.root(), &vanished)],
+        "missing 恰是被删的应生成物"
     );
 }
 
@@ -4005,8 +3557,9 @@ fn artifact_check的meta投影() {
     }
 }
 
-/// 边界：冷启动态（① 契约目录缺席 ② 目录存在但零资产）→ `Ok`、`missing` 恰
-/// `INDEX.toml` 一条；MUST NOT `Err`、MUST NOT 三列全空。
+/// 边界（AC-7）：冷启动态（① 契约目录缺席 ② 目录存在但零资产）→ `Ok`、三列**全空**
+/// ——应生成集为空（零模型 ⇒ 零入口 ⇒ 零生成物），`missing` 空集是正确读数而非缺口；
+/// MUST NOT `Err`、MUST NOT 报索引类缺口（索引已整批退役）。
 #[test]
 fn artifact_check冷启动仍ok() {
     let absent = TempDir::new("artifact-check-absent");
@@ -4014,13 +3567,8 @@ fn artifact_check冷启动仍ok() {
     fs::create_dir_all(archi_models_dir(empty_dir.root())).expect("建空契约目录");
 
     for (tag, temp) in [("目录缺席", &absent), ("零 md", &empty_dir)] {
-        let dto = super::artifact_check(temp.root()).expect("未启用仍 Ok");
-        assert_eq!(dto.missing.len(), 1, "{tag}：missing 恰一条");
-        assert!(
-            dto.missing[0].ends_with("INDEX.toml"),
-            "{tag}：缺口是索引：{:?}",
-            dto.missing
-        );
+        let dto = super::artifact_check(temp.root()).expect("冷启动仍 Ok");
+        assert!(dto.missing.is_empty(), "{tag}：应生成集为空 ⇒ 零缺失");
         assert!(dto.mismatched.is_empty(), "{tag}：零不符");
         assert!(dto.orphaned.is_empty(), "{tag}：零孤儿");
     }
@@ -4052,6 +3600,7 @@ fn artifact_check零差异的成功态() {
     let fqn = "App.Backend.Infra.ArchiRuntime";
     temp.write_model(&format!(
         "[element.\"{fqn}\"]\nkind = \"module\"\ngate = \"warn\"\n\
+         entry = \"crates/infra/archi/src/lib.rs\"\n\
          path = [\"crates/infra/archi/\"]\n"
     ));
     temp.write_pair(fqn);
@@ -4059,7 +3608,9 @@ fn artifact_check零差异的成功态() {
         "crates/infra/archi/src/lib.rs",
         "pub fn file_stem(timestamp: &str) -> String { String::new() }\n",
     );
-    for file in super::render::workspace_render(temp.root()).expect("渲染应成功") {
+    let expected = super::render::workspace_render(temp.root()).expect("渲染应成功");
+    assert_eq!(expected.len(), 1, "一份 `.i.rs`：{expected:?}");
+    for file in expected {
         temp.write_absolute(&file.path, &file.content);
     }
 
@@ -4076,14 +3627,15 @@ fn findings正常装配产出判据() {
     let temp = TempDir::new("findings-assembly");
     let fqn = "App.Core.Alpha";
     temp.write_model(&format!(
-        "[element.\"{fqn}\"]\nkind = \"module\"\ngate = \"warn\"\npath = [\"src/alpha/\"]\n"
+        "[element.\"{fqn}\"]\nkind = \"module\"\ngate = \"warn\"\n\
+         entry = \"src/alpha/src/lib.rs\"\npath = [\"src/alpha/\"]\n"
     ));
     temp.write_pair_schema(fqn, &mismatch_schema(fqn));
     // 入口形态取 `<element_root>/src/lib.rs`（`entry_form` 的 crate 分支）：缺入口会被
     // ① 结构前提抢先判成 `apiEntryMissing`，签名判据就无从产出
     temp.write("src/alpha/src/lib.rs", MISMATCH_SOURCE);
 
-    let elements = [element(fqn, &["src/alpha/"])];
+    let elements = [with_entry(fqn, &["src/alpha/"], "src/alpha/src/lib.rs")];
     let findings =
         super::findings(temp.root(), &elements, &ElementFacts::default()).expect("装配应成功");
     assert!(!findings.is_empty(), "非空判据：{findings:?}");
@@ -4108,17 +3660,23 @@ fn findings正常装配产出判据() {
     assert_eq!(findings, direct, "与判据单点逐字段相等");
 }
 
-/// 边界（AC-6 / D7）：契约面未启用（① 缺席 ② 零载体）→ `Ok(vec![])`；源码面自证
-/// `findings` 体内零独立启用判定（启用由快照的载体事实派生，同一 `load_contracts` 装配）。
+/// 边界（AC-6 / D7）：契约面未启用（① 缺席 ② 零载体）→ `Ok` 且恒两条资产段 P4 提示；
+/// 源码面自证 `findings` 体内零独立启用判定（启用由快照的载体事实派生，同一
+/// `load_contracts` 装配）。
 #[test]
 #[allow(non_snake_case)]
 fn findings资产缺席恒两条P4() {
     let absent = TempDir::new("findings-absent");
     let empty_dir = TempDir::new("findings-empty-dir");
     fs::create_dir_all(archi_models_dir(empty_dir.root())).expect("建空契约目录");
-    let elements = [element("App.Core.Alpha", &["src/alpha/"])];
+    let elements = [with_entry(
+        "App.Core.Alpha",
+        &["src/alpha/"],
+        "src/alpha/src/lib.rs",
+    )];
 
     for (tag, temp) in [("目录缺席", &absent), ("零 md", &empty_dir)] {
+        temp.write("src/alpha/src/lib.rs", "pub fn alpha() {}\n");
         let produced = super::findings(temp.root(), &elements, &ElementFacts::default())
             .expect("零资产不报错");
         assert_eq!(
@@ -4130,7 +3688,7 @@ fn findings资产缺席恒两条P4() {
                 ArchiApiFindingKind::DocMissing,
                 ArchiApiFindingKind::SchemaMissing
             ],
-            "{tag}：资产段并列两条 P4 提示（零启用开关可读）"
+            "{tag}：资产段并列两条 P4 提示（入口在盘 ⇒ 零入口债）"
         );
         assert!(
             produced
@@ -4218,83 +3776,6 @@ fn findings装配单点与子模块声明序() {
         "`pub mod render;` 置 paths 与 schema 之间（字母序）"
     );
 }
-
-// ---------------------------------------------------------------------------
-// INDEX 的 degraded 口径：全深度标记出现次数（AC-5 / D13）
-// ---------------------------------------------------------------------------
-
-/// 演练草案形态的 `api-types` 原文（explore D.1 改写为降级词表形态）：三处标记分别落在
-/// `send` 参数位、`session` 属性位、`sessions.items` 元素位，`$defs` 条目自身零标记。
-fn rehearsal_types() -> &'static str {
-    r##"{
-  "AskAnswerActions": {
-    "type": "object",
-    "properties": {
-      "onAnswer": {
-        "x-function": {
-          "params": [{ "name": "text", "schema": { "type": "string" } }],
-          "returns": { "type": "boolean" }
-        }
-      },
-      "pendingToolCallId": { "$ref": "#/$defs/SessionSummary" }
-    },
-    "required": ["onAnswer"]
-  },
-  "AgentSessionActions": {
-    "type": "object",
-    "properties": {
-      "running": { "type": "boolean" },
-      "send": {
-        "x-function": {
-          "params": [
-            {
-              "name": "input",
-              "schema": { "type": ["string", "null"], "x-common": { "degraded": "crossLanguage" } }
-            }
-          ],
-          "returns": { "type": "boolean" }
-        }
-      }
-    },
-    "required": ["running", "send"]
-  },
-  "AgentSessionViewProps": {
-    "type": "object",
-    "properties": {
-      "root": { "type": "string" },
-      "session": {
-        "anyOf": [{ "$ref": "#/$defs/SessionSummary" }, { "type": "null" }],
-        "x-common": { "degraded": "noElement" }
-      }
-    }
-  },
-  "SessionPanelState": {
-    "type": "object",
-    "properties": {
-      "sessions": {
-        "type": "array",
-        "items": {
-          "anyOf": [{ "$ref": "#/$defs/SessionSummary" }, { "type": "null" }],
-          "x-common": { "degraded": "noElement" }
-        }
-      },
-      "total": { "type": "integer" }
-    },
-    "required": ["sessions"]
-  },
-  "SessionSummary": {
-    "type": "object",
-    "properties": { "id": { "type": "string" } },
-    "required": ["id"]
-  }
-}"##
-}
-
-/// 演练草案形态的接口定义（`$defs` 取 [`rehearsal_types`]，零 op）。
-fn rehearsal_schema(fqn: &str) -> String {
-    mirrored_schema_text(fqn, rehearsal_types(), "")
-}
-
 /// 落一个 Rust 元素（模型 + 实现入口 + 可选契约），返回其元素投影。
 fn write_element(temp: &TempDir, fqn: &str, root: &str, contract: Option<&str>) -> ArchiElement {
     temp.write_model(&format!(
@@ -4305,46 +3786,6 @@ fn write_element(temp: &TempDir, fqn: &str, root: &str, contract: Option<&str>) 
     }
     temp.write(&format!("{root}src/lib.rs"), "pub fn f() {}\n");
     element(fqn, &[root])
-}
-
-/// 取 `render_all` 产出里的 INDEX 文本。
-fn index_text(root: &Path, snapshot: &ApiSnapshot) -> String {
-    let files = render_all(root, snapshot).expect("渲染应成功");
-    files
-        .iter()
-        .find(|file| file.path == paths::index_path(root))
-        .expect("INDEX 在案")
-        .content
-        .clone()
-}
-
-/// 正向（AC-5 关键 / D13）：演练草案形态 fixture（三处标记全在属性 / 参数位、条目自身零
-/// 标记）→ `degraded = 3`——旧条目级口径会给出 0，故本用例钉住「全深度标记出现次数」。
-#[test]
-fn index_degraded计全深度标记出现次数() {
-    let temp = TempDir::new("index-degraded-depth");
-    let fqn = "App.Frontend.Components.Agent";
-    let elements = [write_element(
-        &temp,
-        fqn,
-        "src/agent/",
-        Some(&rehearsal_schema(fqn)),
-    )];
-
-    let snapshot = load_contracts(temp.root(), &elements).expect("装载应成功");
-    let index = index_text(temp.root(), &snapshot);
-    assert!(
-        index.contains("degraded = 3"),
-        "三处标记（send 参数位 / session 属性位 / sessions.items）→ degraded = 3：\n{index}"
-    );
-    assert!(
-        index.contains("types = 5"),
-        "`$defs` 键数五项（计数口径不改变 `types`）：\n{index}"
-    );
-    assert!(
-        index.contains("status = \"declared\""),
-        "契约在案：\n{index}"
-    );
 }
 
 /// 异常（表驱动，AC-5）：词表外值（`"typo"`）与非字符串值（`true`）→ `load_contracts`
@@ -4375,163 +3816,10 @@ fn load_contracts拒收非法degraded取值() {
             other => panic!("{label}：期望 ApiError::Contract，实际：{other:?}"),
         }
         assert!(
-            !paths::index_path(temp.root()).exists(),
+            super::render_all(temp.root(), &empty_snapshot())
+                .map(|files| files.is_empty())
+                .unwrap_or(true),
             "{label}：装载失败即零生成物（本 crate 零写盘）"
-        );
-    }
-}
-
-/// 边界（表驱动）：零标记 → `degraded = 0` 且键仍输出（不省略）；仅 `x-common.note` 的
-/// bootstrap 草稿 → `0` 且契约装载成功（`note` 是自由注记，不进债表）。
-#[test]
-fn index_degraded零标记与仅note() {
-    let cases = [
-        ("零标记", r#"{"W": {"type": "object"}}"#),
-        (
-            "仅 note 的草稿",
-            r#"{"W": {"type": "object", "x-common": {"note": "待剪枝：AgentSessionSendInput"}}}"#,
-        ),
-    ];
-    for (label, types) in cases {
-        let temp = TempDir::new("index-degraded-zero");
-        let fqn = "App.Core.Plain";
-        let contract = mirrored_schema_text(fqn, types, "");
-        let elements = [write_element(&temp, fqn, "src/plain/", Some(&contract))];
-
-        let snapshot = load_contracts(temp.root(), &elements)
-            .unwrap_or_else(|error| panic!("{label}：契约应装载成功，实际 Err：{error:?}"));
-        let index = index_text(temp.root(), &snapshot);
-        assert!(
-            index.contains("degraded = 0"),
-            "{label}：`degraded` 键仍输出 0（不省略）：\n{index}"
-        );
-    }
-}
-
-/// 边界（AC-5）：同一元素多处标记（条目自身 + 属性位 + `params[].schema` 深层）→ 计数
-/// 等于出现次数（累加，不是条目数）；同一快照两次 `render_all` 逐字相等。
-#[test]
-fn index_degraded累加且渲染幂等() {
-    let temp = TempDir::new("index-degraded-sum");
-    let fqn = "App.Core.Deep";
-    let contract = mirrored_schema_text(
-        fqn,
-        r#""W": {"type": "object", "x-common": {"degraded": "noElement"}, "properties": {"deep": {"type": "object", "x-common": {"degraded": "foreignElement"}}, "send": {"x-function": {"params": [{"name": "input", "schema": {"x-common": {"degraded": "crossLanguage"}}}], "returns": {"type": "boolean"}}}}}"#,
-        "",
-    );
-    let elements = [write_element(&temp, fqn, "src/deep/", Some(&contract))];
-
-    let snapshot = load_contracts(temp.root(), &elements).expect("装载应成功");
-    let first = index_text(temp.root(), &snapshot);
-    let second = index_text(temp.root(), &snapshot);
-    assert_eq!(first, second, "同一快照两次 `render_all` 逐字相等");
-    assert!(
-        first.contains("degraded = 3"),
-        "三处标记累加为 3（不是条目数 1）：\n{first}"
-    );
-    assert!(
-        first.contains("types = 1"),
-        "条目数仍为 1（计数口径与 `types` 互不混用）：\n{first}"
-    );
-
-    // 计数与校验同源（零第二套遍历）：`index_entries` 只经 `schema::degraded_marks` 取数
-    let source = include_str!("mod.rs");
-    assert_eq!(
-        source.matches("degraded_marks(").count(),
-        1,
-        "`mod.rs` 内 `degraded_marks(` 恰 1 处（零第二套扫描）"
-    );
-    assert!(
-        !source.contains("\"x-common\""),
-        "`mod.rs` 内零 `x-common` 键字面量（锚点只在 `schema::degraded_marks`）"
-    );
-}
-
-/// 边界（AC-5）：`absent`（契约文件缺失）元素 → `degraded = 0`，键仍输出（口径改动不
-/// 引入缺键形态）。
-#[test]
-fn index_degraded对absent元素仍输出() {
-    let temp = TempDir::new("index-degraded-absent");
-    let fqn = "App.Core.Absent";
-    let elements = [write_element(&temp, fqn, "src/absent/", None)];
-
-    let snapshot = load_contracts(temp.root(), &elements).expect("装载应成功（缺契约不算错）");
-    let index = index_text(temp.root(), &snapshot);
-    assert!(
-        index.contains("status = \"absent\""),
-        "契约缺失即 `absent`：\n{index}"
-    );
-    assert!(
-        index.contains("degraded = 0"),
-        "`absent` 元素仍输出 `degraded = 0`：\n{index}"
-    );
-}
-
-/// 正向（AC-6 零回归）：现网契约形态（`properties` 空对象、零 `required`、零
-/// `degraded`）→ `types` / `ops` / `degraded` 与改动前逐字相同；该元素的 `.i.rs` /
-/// `.schema.json` 渲染文本零 nullable 相关变化。
-#[test]
-fn index与生成物对现网契约零回归() {
-    let temp = TempDir::new("index-degraded-current");
-    let fqn = "App.Backend.Infra.ArchiRuntime";
-    let elements = [write_element(
-        &temp,
-        fqn,
-        "crates/infra/archi/",
-        Some(&pilot_schema(fqn)),
-    )];
-
-    let snapshot = load_contracts(temp.root(), &elements).expect("装载应成功");
-    let files = render_all(temp.root(), &snapshot).expect("渲染应成功");
-    let index = files
-        .iter()
-        .find(|file| file.path == paths::index_path(temp.root()))
-        .expect("INDEX 在案");
-    for expected in ["types = 1", "ops = 1", "degraded = 0"] {
-        assert!(
-            index.content.contains(expected),
-            "现网契约的索引三项逐字不变（缺 `{expected}`）：\n{}",
-            index.content
-        );
-    }
-
-    // 手写接口文件不进应生成集：三类生成物之外零 `.schema.json`
-    assert!(
-        !files.iter().any(|file| {
-            file.path
-                .file_name()
-                .and_then(|name| name.to_str())
-                .is_some_and(|name| name.ends_with(".schema.json"))
-        }),
-        "运行期零 `.schema.json` 产出：{:?}",
-        files.iter().map(|file| &file.path).collect::<Vec<_>>()
-    );
-
-    let generated = files
-        .iter()
-        .find(|file| {
-            file.path
-                == paths::generated_path(
-                    temp.root(),
-                    "crates/infra/archi/src/lib.rs",
-                    paths::GeneratedKind::Rust,
-                )
-                .expect("Rust 生成物路径")
-        })
-        .unwrap_or_else(|| {
-            panic!(
-                ".i.rs 生成物在案：{:?}",
-                files
-                    .iter()
-                    .map(|file| file.path.clone())
-                    .collect::<Vec<_>>()
-            )
-        });
-    for forbidden in ["Option<", "serde_json::Value", "unknown"] {
-        assert!(
-            !generated.content.contains(forbidden),
-            "现网 `.i.rs` 零 nullable 相关变化（`{forbidden}` 零命中）：\n{}",
-            generated.content
         );
     }
 }
@@ -4572,6 +3860,10 @@ fn write_closure_barrel(temp: &TempDir) {
          export type MessageList = string[];\n",
     );
     temp.write(
+        "views/agent/panel/panel.ts",
+        "export function Panel(): boolean { return true; }\n",
+    );
+    temp.write(
         "views/other/other.ts",
         "export function Other(): string { return ''; }\n",
     );
@@ -4598,24 +3890,32 @@ const CLOSURE_AGENT: &str = "App.Frontend.Components.Agent";
 /// `findings` / `extract_element` 直接入参）。
 fn closure_elements() -> Vec<ArchiElement> {
     vec![
-        element(CLOSURE_AGENT, &["views/agent/"]),
-        element(
+        with_entry(CLOSURE_AGENT, &["views/agent/"], "views/agent/index.ts"),
+        with_entry(
             "App.Frontend.Components.Agent.Input",
             &["views/agent/input/"],
+            "views/agent/input/agent-input.ts",
         ),
-        element(
+        with_entry(
             "App.Frontend.Components.Agent.Session",
             &["views/agent/session/"],
+            "views/agent/session/session-panel.ts",
         ),
-        element(
+        with_entry(
             "App.Frontend.Components.Agent.Messages",
             &["views/agent/messages/"],
+            "views/agent/messages/agent-messages.ts",
         ),
-        element(
+        with_entry(
             "App.Frontend.Components.Agent.Panel",
             &["views/agent/panel/"],
+            "views/agent/panel/panel.ts",
         ),
-        element("App.Frontend.Components.Other", &["views/other/"]),
+        with_entry(
+            "App.Frontend.Components.Other",
+            &["views/other/"],
+            "views/other/other.ts",
+        ),
     ]
 }
 
@@ -4782,7 +4082,11 @@ fn load_contracts双身份混居仍出三表() {
     );
     temp.write_pair(fqn);
 
-    let elements = [element(fqn, &["crates/infra/archi/"])];
+    let elements = [with_entry(
+        fqn,
+        &["crates/infra/archi/"],
+        "crates/infra/archi/src/lib.rs",
+    )];
     let snapshot = load_contracts(temp.root(), &elements).expect("混居不产出结构诊断");
     assert_eq!(snapshot.contracts.len(), 1, "contracts 就位");
     assert_eq!(snapshot.schemas.len(), 1, "schemas 就位");
@@ -4793,8 +4097,8 @@ fn load_contracts双身份混居仍出三表() {
 }
 
 /// 边界（AC-4 读数守恒）：`apiFindings` 的计数只由契约判据决定——有契约元素零判据
-/// （`apiEntryMissing 0`）、有入口无契约者各一条 `apiMissing`，模型 toml 与契约子树
-/// 混居同一目录不产生附加判据（fixture 级等价于真实仓库的 `0 + N` 分桶）。
+/// （`apiEntryMissing 0`）、有入口无契约者各一条资产段缺口，模型 toml 与契约子树混居同一
+/// 目录不产生附加判据（fixture 级等价于真实仓库的 `0 + N` 分桶）。
 #[test]
 fn findings计数与模型文件混居无关() {
     let temp = TempDir::new("findings-counts-stable");
@@ -4802,14 +4106,13 @@ fn findings计数与模型文件混居无关() {
     let without = "App.Core.Beta";
     temp.write_model(&format!(
         "[element.\"{with_contract}\"]\nkind = \"module\"\ngate = \"warn\"\n\
-         path = [\"src/alpha/\"]\n\n\
+         entry = \"src/alpha/src/lib.rs\"\npath = [\"src/alpha/\"]\n\n\
          [element.\"{without}\"]\nkind = \"module\"\ngate = \"warn\"\n\
-         path = [\"src/beta/\"]\n"
+         entry = \"src/beta/src/lib.rs\"\npath = [\"src/beta/\"]\n"
     ));
     temp.write("src/alpha/src/lib.rs", "pub fn alpha() {}\n");
     temp.write("src/beta/src/lib.rs", "pub fn beta() {}\n");
-    // 含 `api-types` fence 且类型在代码在案：声明集已兑现 ⇒ 该元素零判据，同时把契约面
-    // 置为启用（否则 `enabled == false` 一律空集）。
+    // 含 `api-types` fence 且类型在代码在案：声明集已兑现 ⇒ 该元素零判据
     temp.write("src/alpha/src/lib.rs", "pub struct LocalCheck;\n");
     temp.write_pair_schema(
         with_contract,
@@ -4821,8 +4124,8 @@ fn findings计数与模型文件混居无关() {
     );
 
     let elements = [
-        element(with_contract, &["src/alpha/"]),
-        element(without, &["src/beta/"]),
+        with_entry(with_contract, &["src/alpha/"], "src/alpha/src/lib.rs"),
+        with_entry(without, &["src/beta/"], "src/beta/src/lib.rs"),
     ];
     let found = findings(temp.root(), &elements, &ElementFacts::default()).expect("判据应成功");
     let count = |kind: &str| -> usize {
@@ -4881,9 +4184,10 @@ fn findings计数与模型文件混居无关() {
 
 /// 边界（AC-5 · 离线可推读数）：真实仓库的 `path` 非空元素 44 个，其中 `api = none`
 /// 2 个（留白未声明 `doc`）、契约在案且已兑现 1 个（零判据），其余 41 个入口文档未就位
-/// ⇒ `docMissing 43`（`41` 份改名 + `2` 个新入面）、`apiMissing 0`、分母 44。换根只改
-/// 契约落点，该算术不变，故把它写成 fixture 级机械事实：判据计数只由「元素声明 + 载体
-/// 事实」决定，与契约目录叫什么名字无关。
+/// ⇒ `docMissing 43`（`41` 份改名 + `2` 个留白未声明 doc）、`schemaMissing 41`、
+/// `apiEntryMissing 0`（44 个入口全在盘）、分母 44。换根只改契约落点，该算术不变，故把它
+/// 写成 fixture 级机械事实：判据计数只由「元素声明 + 载体事实」决定，与契约目录叫什么名字
+/// 无关。
 #[test]
 fn findings离线可推读数四十四减二减一() {
     let temp = TempDir::new("findings-offline-counts");
@@ -4891,8 +4195,9 @@ fn findings离线可推读数四十四减二减一() {
     for index in 0..44 {
         let fqn = format!("App.Core.E{index:02}");
         let path = format!("src/e{index:02}/");
-        temp.write(&format!("{path}src/lib.rs"), "pub fn body() {}\n");
-        let mut declared = element(&fqn, &[path.as_str()]);
+        let entry = format!("{path}src/lib.rs");
+        temp.write(&entry, "pub fn body() {}\n");
+        let mut declared = with_entry(&fqn, &[path.as_str()], &entry);
         if index >= 42 {
             declared.api = ApiStatus::None;
         }
@@ -4991,29 +4296,25 @@ fn findings离线可推读数四十四减二减一() {
     );
 }
 
-/// 边界：启用后缺派生 `<叶段>.md` 的 declared 元素 ⇒ 恰一条 `docMissing`（warn 档，不是
+/// 边界：缺派生 `<叶段>.md` 的 declared 元素 ⇒ 恰一条 `docMissing`（warn 档，不是
 /// `Err`；单因单义，与接口文件在盘与否无关）；空元素表 → 空 `Vec`；两次调用逐条相等。
 #[test]
 fn findings边界_单条docmissing与去重稳定() {
     let temp = TempDir::new("findings-docmissing");
-    // 启用证据：declared 元素的接口文件在盘
+    // live 的入口、代码面与两资产齐备 ⇒ 零判据
     let live = "App.Core.Live";
     temp.write_pair(live);
-    // live 的入口与代码面齐备（文档在盘 ⇒ 零判据）
     temp.write(
         "src/live/src/lib.rs",
-        "pub struct LocalArchiCheck;
-impl LocalArchiCheck {
-    pub fn file_stem(timestamp: &str) -> String { String::new() }
-}
-",
+        "pub struct LocalArchiCheck;\nimpl LocalArchiCheck {\n    pub fn file_stem(timestamp: &str) -> String { String::new() }\n}\n",
     );
     // 未写文档的 declared 元素：派生 `<叶段>.md` 不在盘 ⇒ 恰一条 `docMissing`
     let no_doc = "App.Core.NoDoc";
     let elements = [
-        element(live, &["src/live/"]),
-        element(no_doc, &["src/nodoc/"]),
+        with_entry(live, &["src/live/"], "src/live/src/lib.rs"),
+        with_entry(no_doc, &["src/nodoc/"], "src/nodoc/src/lib.rs"),
     ];
+    temp.write("src/nodoc/src/lib.rs", "pub fn f() {}\n");
 
     let first = findings(temp.root(), &elements, &ElementFacts::default()).expect("缺文档不是错误");
     assert_eq!(
@@ -5099,7 +4400,13 @@ fn findings不可读载体走未启用而非io错误() {
     fs::create_dir_all(carrier.parent().expect("指南目录")).expect("建指南目录");
     fs::write(&carrier, [0xff_u8, 0x00, 0x1f]).expect("写非法 UTF-8");
 
-    let mut blank = element(fqn, &["src/bin/"]);
+    // 入口在盘（`entry` 三态的第三态）⇒ 入口债不参与，只剩资产缺口判据
+    temp.write(
+        "src/bin/src/lib.rs",
+        "pub fn b() {}
+",
+    );
+    let mut blank = with_entry(fqn, &["src/bin/"], "src/bin/src/lib.rs");
     blank.api = ApiStatus::None;
     blank.doc = Some("guides/binary.md".to_owned());
 
@@ -5119,7 +4426,8 @@ fn findings不可读载体走未启用而非io错误() {
     );
 }
 
-/// 异常：无模型（`.dev-team` 缺席）→ `artifact_check` 仍 `Ok`（冷启动态），不产出半真结果。
+/// 异常（AC-7）：无模型（`.dev-team` 缺席）→ `artifact_check` 仍 `Ok`（冷启动态），不产出
+/// 半真结果；应生成集为空 ⇒ `missing` 空集（索引已退役，零「恒含一份」的口径）。
 #[test]
 fn artifact_check冷启动ok() {
     let temp = TempDir::new("artifact-cold-start");
@@ -5127,8 +4435,9 @@ fn artifact_check冷启动ok() {
     assert!(dto.mismatched.is_empty(), "零不符");
     assert!(dto.orphaned.is_empty(), "零孤儿");
     assert!(
-        !dto.missing.is_empty(),
-        "索引生成物仍照实报缺失（应生成集恒含 INDEX.toml）"
+        dto.missing.is_empty(),
+        "应生成集为空 ⇒ missing 空集是正确读数：{:?}",
+        dto.missing
     );
 }
 
@@ -5151,63 +4460,6 @@ fn artifact_check元素表取数单点() {
         body.contains("diff::compare(root)?"),
         "比对照经 `diff::compare` 单点：{body}"
     );
-}
-
-// ===========================================================================
-// `entry_problem_reason`：四值成因措辞单点（`resolvedEntry.problem` 与
-// `bootstrap` 失败文案同源）
-// ===========================================================================
-
-/// 正向（表驱动）：四变体逐值 → 文案含对应关键片段（入口串 / 另一 FQN / 「形态非法」
-/// /「不在盘」/「之外」）。
-#[test]
-fn entry_problem_reason四变体关键片段() {
-    use crate::api::paths::EntryProblem;
-
-    let cases: [(EntryProblem, &str); 4] = [
-        (
-            EntryProblem::Malformed {
-                entry: "C:/abs/lib.rs".to_owned(),
-            },
-            "形态非法",
-        ),
-        (
-            EntryProblem::OutsidePath {
-                entry: "src/other/lib.rs".to_owned(),
-            },
-            "之外",
-        ),
-        (
-            EntryProblem::NotOnDisk {
-                entry: "src/auth/lib.rs".to_owned(),
-            },
-            "不在盘",
-        ),
-        (
-            EntryProblem::Duplicated {
-                entry: "src/auth/lib.rs".to_owned(),
-                other_fqn: "App.AuthCopy".to_owned(),
-            },
-            "同一个文件",
-        ),
-    ];
-    for (problem, needle) in cases {
-        let reason = super::entry_problem_reason(&problem);
-        assert!(reason.contains(needle), "成因含「{needle}」：{reason}");
-        match &problem {
-            EntryProblem::Duplicated {
-                other_fqn, entry, ..
-            } => {
-                assert!(reason.contains(other_fqn), "冒泡另一元素 FQN：{reason}");
-                assert!(reason.contains(entry), "含入口串：{reason}");
-            }
-            EntryProblem::Malformed { entry }
-            | EntryProblem::OutsidePath { entry }
-            | EntryProblem::NotOnDisk { entry } => {
-                assert!(reason.contains(entry), "含入口串：{reason}");
-            }
-        }
-    }
 }
 
 /// 边界：同值两次调用文案逐字相等（纯函数确定性）。
@@ -5242,30 +4494,17 @@ fn entry_problem_reason特殊字符原样插入() {
     }
 }
 
-/// 异常：入口串为空串 → 文案仍完整（`` `` `` 包裹形态），零 panic。
-#[test]
-fn entry_problem_reason空入口串仍完整() {
-    use crate::api::paths::EntryProblem;
-
-    let reason = super::entry_problem_reason(&EntryProblem::OutsidePath {
-        entry: String::new(),
-    });
-    assert!(reason.contains("``"), "空串以反引号包裹：{reason}");
-    assert!(reason.contains("之外"), "结构完整：{reason}");
-}
-
-/// 组合：四值措辞的两侧覆盖——`NotOnDisk` 的两处文案**有意分叉**（finding 侧是给读到
-/// 判据的人 / agent 的中间态引导，`resolvedEntry` / `bootstrap` 侧是事实陈述），故
-/// needle 逐侧取各自的措辞；其余三变体两侧同词（既有措辞面零漂移）。
+/// 组合：两值措辞的两侧覆盖——`NotOnDisk` 的两处文案**有意分叉**（finding 侧是给读到
+/// 判据的人 / agent 的中间态引导，`resolvedEntry` / `bootstrap` 侧是事实陈述），故 needle
+/// 逐侧取各自的措辞；`Malformed` 两侧同词（零措辞漂移）。`EntryProblem` 恰两值：越界 /
+/// 重复两成因已搬装载期，本断言面因此只有两条。
 #[test]
 fn entry_problem_reason与check文案关键片段一致() {
     let check_source = include_str!("check.rs");
     let reason_source = include_str!("mod.rs");
     for (variant, check_needle, reason_needle) in [
         ("Malformed", "形态非法", "形态非法"),
-        ("OutsidePath", "之外", "之外"),
         ("NotOnDisk", "尚未落地", "不在盘"),
-        ("Duplicated", "同一个文件", "同一个文件"),
     ] {
         assert!(
             check_source.contains(&format!("EntryProblem::{variant}")),
@@ -5282,6 +4521,12 @@ fn entry_problem_reason与check文案关键片段一致() {
         assert!(
             reason_source.contains(reason_needle),
             "reason 侧文案含「{reason_needle}」"
+        );
+    }
+    for retired in ["EntryProblem::OutsidePath", "EntryProblem::Duplicated"] {
+        assert!(
+            !check_source.contains(retired) && !reason_source.contains(retired),
+            "`{retired}` 已搬装载期停摆：两侧零匹配臂"
         );
     }
     assert!(
@@ -5452,7 +4697,10 @@ fn schema不再由生成器产出() {
     let fqn = "App.Backend.Infra.ArchiRuntime";
     let temp = TempDir::new("render-no-schema");
     temp.write_model(&format!(
-        "[element.\"App\"]\nkind = \"package\"\n\n[element.\"{fqn}\"]\nkind = \"module\"\ngate = \"warn\"\npath = [\"crates/infra/archi/\"]\n"
+        "[element.\"App\"]\nkind = \"package\"\n\n\
+         [element.\"{fqn}\"]\nkind = \"module\"\ngate = \"warn\"\n\
+         entry = \"crates/infra/archi/src/lib.rs\"\n\
+         path = [\"crates/infra/archi/\"]\n"
     ));
     temp.write_pair(fqn);
     temp.write(
@@ -5460,14 +4708,18 @@ fn schema不再由生成器产出() {
         "pub fn file_stem(timestamp: &str) -> String { String::new() }\n",
     );
 
-    let elements = [element(fqn, &["crates/infra/archi/"])];
+    let elements = [with_entry(
+        fqn,
+        &["crates/infra/archi/"],
+        "crates/infra/archi/src/lib.rs",
+    )];
     let snapshot = load_contracts(temp.root(), &elements).expect("装载应成功");
     assert!(
         !snapshot.schemas.is_empty(),
         "夹具的 schema 已装配在案（生成器仍不读它）"
     );
     let files = render_all(temp.root(), &snapshot).expect("渲染应成功");
-    assert!(!files.is_empty(), "三类生成物仍产出");
+    assert!(!files.is_empty(), "两类生成物仍产出");
     for file in &files {
         let path = file.path.to_string_lossy().replace('\\', "/");
         assert!(
@@ -5559,7 +4811,7 @@ fn generated(path: &str, content: &str) -> GeneratedFile {
 fn outcome_fixture() -> ArchiApiWriteOutcome {
     ArchiApiWriteOutcome {
         written: vec!["crates/api/src/lib.i.rs".to_owned()],
-        unchanged: vec!["INDEX.toml".to_owned()],
+        unchanged: vec!["crates/api/src/widget.i.rs".to_owned()],
     }
 }
 
@@ -5572,7 +4824,7 @@ fn 端口桩实现收到root原值与files逐项且回传值原样() {
     let root = Path::new("/repo/fixture");
     let files = [
         generated("crates/api/src/lib.i.rs", "// 生成物\n"),
-        generated("INDEX.toml", "version = 1\n"),
+        generated("crates/api/lib.i.rs", "// 批量产物\n"),
     ];
 
     let outcome = writer.write(root, &files).expect("桩恒 Ok");
@@ -5619,7 +4871,10 @@ fn 端口err原文透传零panic() {
     let stub = StubWriter::failing(message);
 
     let error = stub
-        .write(Path::new("/repo"), &[generated("INDEX.toml", "x\n")])
+        .write(
+            Path::new("/repo"),
+            &[generated("crates/api/lib.i.rs", "x\n")],
+        )
         .expect_err("桩的 Err 必须透出");
 
     assert_eq!(error, message, "错误串原文（零包装、零默认值）");
@@ -5728,7 +4983,10 @@ fn 出口面_crate根端口可作dyn使用() {
     let stub = StubWriter::returning(outcome_fixture());
     let writer: Arc<dyn crate::ArtifactWriter> = Arc::new(stub);
     let outcome = writer
-        .write(Path::new("/repo"), &[generated("INDEX.toml", "x\n")])
+        .write(
+            Path::new("/repo"),
+            &[generated("crates/api/lib.i.rs", "x\n")],
+        )
         .expect("经 crate 根的同一 trait 可调用");
     assert_eq!(
         outcome,
@@ -5807,116 +5065,8 @@ fn 出口面零别名与既有名单逐字不变() {
         );
     }
 }
-
-// ---------------------------------------------------------------------------
-// `def_shape` 的封闭枚举触发点：非空且全 `const`（AC-11）
-// ---------------------------------------------------------------------------
-
-/// 边界（AC-11）：`oneOf: []`（空 union）⇒ `variant`（「非空且全 `const`」的边界）；单
-/// `const` 分支 ⇒ `enum`；`$defs` 缺省（仅留白空表）⇒ `categories` 空表且不 panic。
-#[test]
-fn render_all的def_shape空union与单分支() {
-    let temp = TempDir::new("render-all-shape-edges");
-    temp.write_model(
-        "[element.\"App.Core.Edges\"]
-kind = \"module\"
-gate = \"warn\"
-path = [\"src/edges/\"]
-",
-    );
-    let fqn = "App.Core.Edges";
-    temp.write_pair_schema(
-        fqn,
-        &mirrored_schema_text(
-            fqn,
-            r##""Empty": {"oneOf": []}, "Single": {"oneOf": [{"const": "a"}]}, "AnySingle": {"anyOf": [{"const": "b"}]}, "Alpha": {"type": "object", "properties": {}}"##,
-            "",
-        ),
-    );
-    temp.write("src/edges/lib.rs", "pub fn f() {}\n");
-
-    let elements = [element(fqn, &["src/edges/"])];
-    let snapshot = load_contracts(temp.root(), &elements).expect("装载应成功");
-    let files = render_all(temp.root(), &snapshot).expect("渲染应成功");
-    let index = files
-        .iter()
-        .find(|file| file.path == paths::index_path(temp.root()))
-        .expect("INDEX 在案");
-
-    with_entry_categories(&index.content, fqn, |categories| {
-        let counts: BTreeMap<&str, u64> = categories
-            .iter()
-            .map(|(shape, count)| (shape.as_str(), *count))
-            .collect();
-        assert_eq!(
-            counts.get("variant").copied(),
-            Some(1),
-            "空 union ⇒ `variant`（「非空且全 `const`」的边界）：\n{}",
-            index.content
-        );
-        assert_eq!(
-            counts.get("enum").copied(),
-            Some(2),
-            "单 `const` 分支（`oneOf` / `anyOf` 各一）⇒ `enum`：\n{}",
-            index.content
-        );
-        assert_eq!(
-            counts.get("object").copied(),
-            Some(1),
-            "零字段 object 归 `object`：\n{}",
-            index.content
-        );
-    });
-
-    let blank = TempDir::new("render-all-shape-blank");
-    blank.write_model(
-        "[element.\"App.Core.Blank\"]
-kind = \"module\"
-gate = \"warn\"
-path = [\"src/blank/\"]
-",
-    );
-    blank.write_pair_schema(
-        "App.Core.Blank",
-        &mirrored_schema_text("App.Core.Blank", "", ""),
-    );
-    blank.write("src/blank/lib.rs", "pub fn f() {}\n");
-    let elements = [element("App.Core.Blank", &["src/blank/"])];
-    let snapshot = load_contracts(blank.root(), &elements).expect("装载应成功");
-    let files = render_all(blank.root(), &snapshot).expect("留白元素渲染应成功");
-    let index = files
-        .iter()
-        .find(|file| file.path == paths::index_path(blank.root()))
-        .expect("INDEX 在案");
-    assert!(
-        !index.content.contains("[entry.categories]"),
-        "`$defs` 缺省 ⇒ `categories` 空表（整段省略）：\n{}",
-        index.content
-    );
-}
-
-/// `INDEX.toml` 文本内某 entry 的 `categories` 子表（键 → 计数）；缺席即断言失败。
-fn with_entry_categories(index: &str, fqn: &str, check: impl FnOnce(&BTreeMap<String, u64>)) {
-    let document = index
-        .parse::<toml_edit::DocumentMut>()
-        .unwrap_or_else(|error| panic!("INDEX.toml 应可解析：{error}\n{index}"));
-    let entry = document["entry"]
-        .as_array_of_tables()
-        .expect("`[[entry]]` 在案")
-        .iter()
-        .find(|table| table["fqn"].as_str() == Some(fqn))
-        .unwrap_or_else(|| panic!("entry `{fqn}` 在案：\n{index}"));
-    let mut counts: BTreeMap<String, u64> = BTreeMap::new();
-    if let Some(categories) = entry["categories"].as_table() {
-        for (shape, item) in categories.iter() {
-            counts.insert(shape.to_owned(), item.as_integer().unwrap_or(0) as u64);
-        }
-    }
-    check(&counts);
-}
-
 /// 异常（AC-11）：`enum` 数组条目在装载期已被写闸拒收（`render_all` 结构上收不到）⇒
-/// `def_shape` 内 `"enum"` 数组触发支源码自证零命中；`INDEX` 零新类目键。
+/// `def_shape` 内 `"enum"` 数组触发支源码自证零命中；索引类目键已随索引退役（零新增键）。
 #[test]
 fn render_all的def_shape零enum数组支() {
     let source = include_str!("mod.rs");
@@ -5963,8 +5113,8 @@ path = [\"src/legacy/\"]
 }
 
 // ---------------------------------------------------------------------------
-// 生成面换面（AC-1 / AC-7）：`render_all` 与 `generated_path_of` 同批改取
-// `paths::generation_entry`——声明即信任，但只有一条解析链
+// 生成面换面（AC-1 / AC-7）：`render_all` 取 `paths::generation_entry`——声明即信任，
+// 但只有一条解析链
 // ---------------------------------------------------------------------------
 
 /// 单元素模型 + 两资产 + 声明式入口的夹具（生成面用例的公共形态）。
@@ -5993,53 +5143,6 @@ fn generated_rel(root: &Path, files: &[crate::api::GeneratedFile]) -> Vec<String
         })
         .map(|file| super::display(root, &file.path))
         .collect()
-}
-
-/// 组合（AC-1 双消费面同批）：`INDEX` 的 `generated` 列与 `paths::generated_path`
-/// **同源**——只换 `render_all` 或只换 `generated_path_of` 即红（R-2）。
-#[test]
-fn render_all的generated列与generated_path同源() {
-    let temp = TempDir::new("render-all-generated-same-source");
-    let fqn = "App.Core.Widget";
-    let entry = "crates/core/widget/src/lib.rs";
-    trust_model(&temp, fqn, entry);
-
-    let elements = [element(fqn, &["crates/core/widget/"])];
-    let snapshot = load_contracts(temp.root(), &elements).expect("装载应成功");
-    let files = render_all(temp.root(), &snapshot).expect("渲染应成功");
-
-    let expected = paths::generated_path(temp.root(), entry, paths::GeneratedKind::Rust)
-        .expect("合法入口应可派生生成物路径");
-    let index = files
-        .iter()
-        .find(|file| file.path == paths::index_path(temp.root()))
-        .expect("INDEX 仍产出");
-    assert!(
-        index.content.contains(&format!(
-            "generated = \"{}\"",
-            super::display(temp.root(), &expected)
-        )),
-        "`generated` 列逐字等于 `paths::generated_path(root, 声明入口, Rust)`：\n{}",
-        index.content
-    );
-
-    // 生成面入口 → 落点与 `generated` 列同一个派生函数（第二份派生即漂移）
-    let mut declared = element(fqn, &["crates/core/widget/"]);
-    declared.entry = Some(entry.to_owned());
-    let entry_of_generation_face = match paths::generation_entry(temp.root(), &elements, &declared)
-    {
-        paths::EntryState::Resolved { entry, .. } => entry,
-        other => panic!("生成面应为 Resolved，实际 {other:?}"),
-    };
-    assert_eq!(
-        paths::generated_path(
-            temp.root(),
-            &entry_of_generation_face,
-            paths::GeneratedKind::Rust
-        ),
-        Some(expected),
-        "生成面入口 → 落点与 `generated` 列同一个派生函数"
-    );
 }
 
 /// 正向（AC-1）：声明 `entry` 而入口**未落盘**与入口**真实在盘**两态渲染结果逐字相等
@@ -6138,7 +5241,10 @@ fn 零产出五成因逐条且声明即信任不在其中() {
         generated_rel(temp.root(), &files).is_empty(),
         "成因① `path` 空 ⇒ 零 `.i.*`"
     );
-    assert_eq!(files.len(), 1, "INDEX 仍产出（生成物清单恒含索引一份）");
+    assert!(
+        files.is_empty(),
+        "索引已退役 ⇒ 零生成物（成因① 只剩空清单）"
+    );
 
     // ② 未写 `.schema.json`（接口面不存在）
     let temp = TempDir::new("zero-output-no-schema");
@@ -6171,13 +5277,11 @@ fn 零产出五成因逐条且声明即信任不在其中() {
         "成因③ 接口面留白 ⇒ 零 `.i.*`（零 pub 项的生成物会触发 `unused_imports`）"
     );
     assert!(
-        files
-            .iter()
-            .any(|file| file.path == paths::index_path(temp.root()) && file.content.contains(fqn)),
-        "成因③ 仍产出 `INDEX.toml` 该元素条目（缺的是 `.i.*`，不是索引行）"
+        files.is_empty(),
+        "成因③ 零 `.i.*` 即零生成物（缺的是实现，不是归属）"
     );
 
-    // ④ 目录型根未声明 `entry` 且四候选全不落盘
+    // ④ 目录型根未声明 `entry`（旧「约定候选」派生已整批退役 ⇒ 零落点）
     let temp = TempDir::new("zero-output-dir-root");
     let fqn = "App.Backend.GeneratedBindings";
     temp.write_model(&format!(
@@ -6191,11 +5295,11 @@ fn 零产出五成因逐条且声明即信任不在其中() {
         "成因④ 目录型根零落盘 ⇒ 零 `.i.*`（不造语言 / 位置启发式）"
     );
 
-    // ⑤ 入口形态非法（`Malformed`）
-    let temp = TempDir::new("zero-output-malformed");
+    // ⑤ `entry = "none"`（明说无入口）
+    let temp = TempDir::new("zero-output-disabled");
     let fqn = "App.Core.Malformed";
     temp.write_model(&format!(
-        "[element.\"{fqn}\"]\nkind = \"module\"\ngate = \"warn\"\napi = \"declared\"\nentry = \"/abs/x.rs\"\npath = [\"crates/core/widget/\"]\n"
+        "[element.\"{fqn}\"]\nkind = \"module\"\ngate = \"warn\"\napi = \"declared\"\nentry = \"none\"\npath = [\"crates/core/widget/\"]\n"
     ));
     temp.write_pair(fqn);
     let elements = [element(fqn, &["crates/core/widget/"])];
@@ -6203,7 +5307,7 @@ fn 零产出五成因逐条且声明即信任不在其中() {
     let files = render_all(temp.root(), &snapshot).expect("渲染应成功");
     assert!(
         generated_rel(temp.root(), &files).is_empty(),
-        "成因⑤ 入口形态非法 ⇒ 零 `.i.*`"
+        "成因⑤ `entry = \"none\"` ⇒ 零 `.i.*`"
     );
 
     // 非成因（异常面）：已声明 `entry` 的新模块产出 `.i.rs`
@@ -6232,7 +5336,12 @@ fn bootstrap的outcome草稿原样过写闸() {
     let temp = TempDir::new("bootstrap-outcome");
     let fqn = "App.Core.Outcomes";
     temp.write_model(&format!(
-        "[element.\"{fqn}\"]\nkind = \"module\"\ngate = \"warn\"\npath = [\"src/outcomes/\"]\n"
+        "[element.\"{fqn}\"]
+kind = \"module\"
+gate = \"warn\"
+entry = \"src/outcomes/src/lib.rs\"
+path = [\"src/outcomes/\"]
+"
     ));
     temp.write(
         "src/outcomes/src/lib.rs",
@@ -6282,7 +5391,12 @@ fn bootstrap草稿值位三种形态() {
     let temp = TempDir::new("bootstrap-shapes");
     let fqn = "App.Core.Drafts";
     temp.write_model(&format!(
-        "[element.\"{fqn}\"]\nkind = \"module\"\ngate = \"warn\"\npath = [\"src/drafts/\"]\n"
+        "[element.\"{fqn}\"]
+kind = \"module\"
+gate = \"warn\"
+entry = \"src/drafts/src/lib.rs\"
+path = [\"src/drafts/\"]
+"
     ));
     temp.write(
         "src/drafts/src/lib.rs",
@@ -6458,4 +5572,134 @@ fn crate根再导出面退役名零命中() {
         !facts.unresolved("App.Core.Absent"),
         "空事实集合 ⇒ 零不可判元素（零 panic）"
     );
+}
+
+// ---------------------------------------------------------------------------
+// 索引面退役（AC-7 / D-9）：四符号零命中 + 模块 doc 换面 + `def_shape` 可见性
+// ---------------------------------------------------------------------------
+
+/// 异常（AC-7 / D-9）：索引装配面整段删除——`index_entries` / `categories_of` /
+/// `generated_path_of` / `MAX_API_WALK_DEPTH` 四符号在 `api/mod.rs` 零命中（定义 / 调用 /
+/// 注释三处），`api/paths.rs` 的索引落点两符号（`index_path` / `INDEX_FILE_NAME`）同批
+/// 零命中，`INDEX.toml` 字面量在两文件均零命中。
+#[test]
+fn 索引装配四符号零命中() {
+    let source = include_str!("mod.rs");
+    for retired in [
+        "index_entries",
+        "categories_of",
+        "generated_path_of",
+        "MAX_API_WALK_DEPTH",
+        "INDEX.toml",
+    ] {
+        assert_eq!(
+            source.matches(retired).count(),
+            0,
+            "索引面符号 `{retired}` 在 `api/mod.rs` 零命中（含注释）"
+        );
+    }
+
+    let paths_source = include_str!("paths.rs");
+    for retired in ["index_path", "INDEX_FILE_NAME", "INDEX.toml"] {
+        assert_eq!(
+            paths_source.matches(retired).count(),
+            0,
+            "索引落点符号 `{retired}` 在 `api/paths.rs` 零命中（含注释）"
+        );
+    }
+}
+
+/// 边界（AC-8 / D-9）：`def_shape` 可见性由 `private` 收为 `pub(crate)`（消费者移到
+/// `dto::interface_asset`，同一遍历内产出 `ArchiInterfaceAsset.categories`），内容不动
+/// ——六形态逐值仍与改造前逐字相同（开放字符串集，新增形状只改本函数）。
+#[test]
+fn def_shape可见性与六形态() {
+    let source = include_str!("mod.rs");
+    assert_eq!(
+        source.matches("pub(crate) fn def_shape(").count(),
+        1,
+        "`def_shape` 定义恰一处且可见性 `pub(crate)`（消费者在同 crate 的 `dto`）"
+    );
+    assert_eq!(
+        source.matches("fn def_shape(").count(),
+        1,
+        "全文件仅此一处定义（零第二份形状判据）"
+    );
+    assert!(
+        !source.contains("pub fn def_shape("),
+        "`def_shape` MUST NOT 升为 crate 外出口（接口面零 delta）"
+    );
+
+    let cases = [
+        (
+            "透传",
+            serde_json::json!({"$ref": "../App.Core.Other/App.Core.Other.schema.json#/$defs/Alpha"}),
+            "reexport",
+        ),
+        (
+            "类",
+            serde_json::json!({"x-class": true, "type": "object", "properties": {}}),
+            "class",
+        ),
+        (
+            "封闭枚举",
+            serde_json::json!({"oneOf": [{"const": "a"}, {"const": "b"}]}),
+            "enum",
+        ),
+        (
+            "带负载 union",
+            serde_json::json!({"oneOf": [{"$ref": "#/$defs/Alpha"}, {"type": "string"}]}),
+            "variant",
+        ),
+        ("标量", serde_json::json!({"type": "string"}), "scalar"),
+        (
+            "对象",
+            serde_json::json!({"type": "object", "properties": {}}),
+            "object",
+        ),
+    ];
+    for (label, definition, expected) in cases {
+        assert_eq!(
+            super::def_shape(&definition),
+            expected,
+            "{label}形态逐值不变：{definition}"
+        );
+    }
+
+    // 判序细节：空 union 没有词 ⇒ 与带负载分支同归 `variant`，不是封闭枚举
+    assert_eq!(
+        super::def_shape(&serde_json::json!({"oneOf": []})),
+        "variant",
+        "空 union 不是封闭词表"
+    );
+    assert_eq!(
+        super::def_shape(&serde_json::json!({"anyOf": [{"const": 1}, {"const": 2}]})),
+        "enum",
+        "`anyOf` 与 `oneOf` 同一判据（标量 `const` 分支）"
+    );
+}
+
+/// 边界（AC-7 模块 doc 换面）：`api/mod.rs` 的模块 doc 只述两类生成物（`.i.rs` / `.i.ts`），
+/// 索引装配与三类生成物的口径零命中。
+///
+/// 只切 `//!` 段：`///` 是函数 doc（`kind_of` 的词表共用句仍可提索引），不属模块口径。
+#[test]
+fn 模块doc只述两类生成物() {
+    let source = include_str!("mod.rs");
+    let module_doc: String = source
+        .lines()
+        .take_while(|line| line.starts_with("//!"))
+        .collect::<Vec<&str>>()
+        .join("\n");
+    assert!(!module_doc.is_empty(), "`api/mod.rs` 的模块 doc 在案");
+    assert!(
+        module_doc.contains("两类生成物"),
+        "模块 doc 只述两类生成物（`.i.rs` / `.i.ts`）：{module_doc}"
+    );
+    for retired in ["索引装配", "三类生成物", "INDEX.toml"] {
+        assert!(
+            !module_doc.contains(retired),
+            "模块 doc 零 `{retired}`（索引面已退役）：{module_doc}"
+        );
+    }
 }

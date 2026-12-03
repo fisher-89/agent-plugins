@@ -12,5 +12,6 @@ gate = "off"
 
 [element."App.Mod"]
 kind = "module"
+entry = "src/mod/mod.rs"
 gate = "warn"
 path = ["./src/mod/"]

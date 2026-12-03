@@ -61,9 +61,9 @@ impl Drop for TempDir {
 }
 
 /// 封闭词汇全值清单（测试内字面量镜像：多一值或少一值即红）。
-const ELEMENT_KINDS: [&str; 4] = ["package", "domain", "module", "composite"];
+const ELEMENT_KINDS: [&str; 3] = ["package", "module", "composite"];
 const GATE_TIERS: [&str; 3] = ["off", "warn", "strict"];
-const DIAGNOSTIC_KINDS: [&str; 9] = [
+const DIAGNOSTIC_KINDS: [&str; 11] = [
     "syntaxError",
     "missingField",
     "invalidValue",
@@ -73,6 +73,8 @@ const DIAGNOSTIC_KINDS: [&str; 9] = [
     "dependsOnAncestor",
     "unknownReference",
     "orphanHierarchy",
+    "entryOutsidePath",
+    "duplicatePath",
 ];
 const EDGE_MARKS: [&str; 4] = ["none", "unfulfilled", "crossKind", "exempt"];
 const NODE_MARKS: [&str; 2] = ["none", "unfulfilled"];
@@ -87,7 +89,7 @@ fn line_of<T: serde::Serialize>(value: T) -> String {
         .to_owned()
 }
 
-/// 全词汇语料：九类结构诊断各一坏点（解析面五 + 图面四）。
+/// 全词汇语料：十一类结构诊断各一坏点（解析面五 + 图面四 + 装载期停摆二）。
 fn all_vocabulary_corpus(tag: &str) -> TempDir {
     let temp = TempDir::new(tag);
     temp.write_model("01-syntax.toml", "[element.\"App]\nkind = \"package\"\n");
@@ -104,14 +106,27 @@ fn all_vocabulary_corpus(tag: &str) -> TempDir {
         "[element.\"App.Unknown\"]\nkind = \"module\"\ngatte = \"x\"\n",
     );
     temp.write_model("05-dup.toml", "[element.\"App.Dup\"]\nkind = \"module\"\n");
-    temp.write_model("06-dup.toml", "[element.\"App.Dup\"]\nkind = \"domain\"\n");
+    temp.write_model(
+        "06-dup.toml",
+        "[element.\"App.Dup\"]\nkind = \"composite\"\n",
+    );
+    // 装载期停摆两判据：入口越界（I4）与重复的根 / 入口（I7 / I8）
+    temp.write_model(
+        "08-entry.toml",
+        concat!(
+            "[element.\"App.Ranged\"]\nkind = \"module\"\n",
+            "entry = \"crates/y/src/lib.rs\"\npath = [\"crates/x/\"]\n\n",
+            "[element.\"App.DupA\"]\nkind = \"module\"\npath = [\"dup/\"]\n\n",
+            "[element.\"App.DupB\"]\nkind = \"module\"\npath = [\"dup/\"]\n",
+        ),
+    );
     temp.write_model(
         "07-graph.toml",
         concat!(
             "[element.\"App\"]\nkind = \"package\"\n\n",
             "[element.\"App.Cycle1\"]\nkind = \"module\"\n\n",
             "[element.\"App.Cycle2\"]\nkind = \"module\"\n\n",
-            "[element.\"App.Ancestor\"]\nkind = \"domain\"\n\n",
+            "[element.\"App.Ancestor\"]\nkind = \"composite\"\n\n",
             "[element.\"App.Ref\"]\nkind = \"module\"\n\n",
             "[element.\"App.Orphan.Child\"]\nkind = \"module\"\n\n",
             "[[relation]]\nfrom = \"App.Cycle1\"\nto = \"App.Cycle2\"\n\n",
@@ -130,11 +145,11 @@ fn healthy_vocabulary_corpus(tag: &str) -> TempDir {
         "01-core.toml",
         concat!(
             "[element.\"App\"]\nkind = \"package\"\ngate = \"off\"\n\n",
-            "[element.\"App.Domain\"]\nkind = \"domain\"\ngate = \"warn\"\n\n",
+            "[element.\"App.Domain\"]\nkind = \"composite\"\ngate = \"warn\"\n\n",
             "[element.\"App.Domain.Module\"]\nkind = \"module\"\ngate = \"strict\"\n\n",
             "[element.\"App.Domain.Module.Component\"]\nkind = \"module\"\n\n",
             "[element.\"App.Group\"]\nkind = \"composite\"\n\n",
-            "[element.\"App.Billing\"]\nkind = \"domain\"\n\n",
+            "[element.\"App.Billing\"]\nkind = \"composite\"\n\n",
             "[[relation]]\nfrom = \"App.Domain.Module\"\nto = \"App.Billing\"\n",
         ),
     );
@@ -225,6 +240,8 @@ fn 三面词汇集相等且缺失即点名() {
         DiagnosticKind::DependsOnAncestor,
         DiagnosticKind::UnknownReference,
         DiagnosticKind::OrphanHierarchy,
+        DiagnosticKind::EntryOutsidePath,
+        DiagnosticKind::DuplicatePath,
     ] {
         vocabulary_face.insert(kind.as_str().to_owned());
     }
@@ -239,16 +256,15 @@ fn 三面词汇集相等且缺失即点名() {
     assert_eq!(
         missing_vocabulary(&process_face, &DIAGNOSTIC_KINDS),
         Ok(()),
-        "全词汇语料覆盖九值"
+        "全词汇语料覆盖十一值"
     );
 }
 
 /// 边界：封闭词汇值域逐组断言（多一值 / 少一值即红；`NodeMark` 不含结构错值）。
 #[test]
-fn 封闭词汇值域九组() {
+fn 封闭词汇值域十一组() {
     let element_kinds: Vec<&str> = [
         ElementKind::Package,
-        ElementKind::Domain,
         ElementKind::Module,
         ElementKind::Composite,
     ]
@@ -274,6 +290,8 @@ fn 封闭词汇值域九组() {
         DiagnosticKind::DependsOnAncestor,
         DiagnosticKind::UnknownReference,
         DiagnosticKind::OrphanHierarchy,
+        DiagnosticKind::EntryOutsidePath,
+        DiagnosticKind::DuplicatePath,
     ]
     .into_iter()
     .map(DiagnosticKind::as_str)
@@ -308,7 +326,7 @@ fn 封闭词汇值域九组() {
     );
 }
 
-/// 异常：语料只含 8 类诊断而词表有 9 值 → 集合不等即红，错误消息列出缺失词汇。
+/// 异常：语料少一类诊断而词表有 11 值 → 集合不等即红，错误消息列出缺失词汇。
 #[test]
 fn 新增词汇未同步即点名缺失() {
     let temp = all_vocabulary_corpus("missing-vocab");
@@ -441,7 +459,7 @@ fn 空模型与停摆态可区分() {
     assert!(graph.diagnostics.is_empty(), "空模型零诊断");
 
     let halted = TempDir::new("halted-model");
-    halted.write_model("01.toml", "[element.\"App.Auth\"]\nkind = \"domain\"\n");
+    halted.write_model("01.toml", "[element.\"App.Auth\"]\nkind = \"composite\"\n");
     let graph = dto::graph_view(halted.root()).expect("Ok");
     assert!(graph.elements.is_empty() && graph.relations.is_empty());
     assert!(!graph.diagnostics.is_empty(), "停摆判据 = diagnostics 非空");
@@ -471,13 +489,17 @@ fn 空模型与停摆态可区分() {
 
 use archi::dto::{ApiStatus, ArchiElement};
 
-/// 正向（AC-8）：`DiagnosticKind` 9 / `GateTier` 3 / `ElementKind` 4 /
+/// 正向（AC-8）：`DiagnosticKind` 11 / `GateTier` 3 / `ElementKind` 3 /
 /// `ApiStatus` 2 全部在场；四面各自去重后长度不变。
 #[test]
 fn 四面词汇集新增api面() {
-    assert_eq!(DiagnosticKind::ALL.len(), 9, "结构诊断九值不变");
+    assert_eq!(
+        DiagnosticKind::ALL.len(),
+        11,
+        "结构诊断十一值（+两停摆判据）"
+    );
     assert_eq!(GateTier::ALL.len(), 3, "gate 三值不变");
-    assert_eq!(ElementKind::ALL.len(), 4, "元素 kind 四值（+composite）");
+    assert_eq!(ElementKind::ALL.len(), 3, "元素 kind 三值（`domain` 退役）");
     assert_eq!(ApiStatus::ALL.len(), 2, "api 状态二值（第四面）");
 
     let faces: [(&str, Vec<&str>); 4] = [
@@ -612,16 +634,21 @@ fn 既有三面词序零变化() {
         .collect();
     assert_eq!(
         diagnostics.len(),
-        9,
-        "结构诊断九词逐值（追加 api 面零重排）：{diagnostics:?}"
+        11,
+        "结构诊断十一值（前九值零重排，末两位 `entryOutsidePath` / `duplicatePath`）：{diagnostics:?}"
+    );
+    assert_eq!(
+        diagnostics[9..].to_vec(),
+        vec!["entryOutsidePath", "duplicatePath"],
+        "两新诊断末位追加（既有九词零重排）：{diagnostics:?}"
     );
     let gates: Vec<&str> = GateTier::ALL.iter().map(|gate| gate.as_str()).collect();
     assert_eq!(gates, vec!["off", "warn", "strict"], "gate 三值词序不变");
     let kinds: Vec<&str> = ElementKind::ALL.iter().map(|kind| kind.as_str()).collect();
     assert_eq!(
         kinds,
-        vec!["package", "domain", "module", "composite"],
-        "元素 kind 四值词序（并列追加 composite）"
+        vec!["package", "module", "composite"],
+        "元素 kind 三值词序（`domain` 退役）"
     );
     let api: Vec<&str> = ApiStatus::ALL
         .iter()
@@ -658,22 +685,22 @@ fn api_status缺省与线形封闭() {
     }
 }
 
-/// 异常（封闭性 / `entry` 的开放值域）：`entry` 的值域是**开放集**（任意 repo 相对
-/// 路径），故它不派生任何词表——四面 `ALL` 的线词集合里零 `entry` 字样，且
-/// `DiagnosticKind` 仍九值、`ArchiApiFindingKind` 为十一值（入口四条判据同报一个 kind；
-/// 第十一值 `schemaMissing` 属资产段，与入口开放值域无关）。
+/// 异常（封闭性 / `entry` 的开放值域）：`entry` 的值域是单值三态（省略 / `"none"` /
+/// 单个 repo 相对路径），故它不派生任何词表——四面 `ALL` 的线词集合里零 `entry` 字样，
+/// 且 `DiagnosticKind` 为十一值、`ArchiApiFindingKind` 为十一值（入口不可用的两条理由
+/// 同报 `apiEntryMissing`，落位 / 重复两条在装载期停摆）。
 #[test]
 fn entry不派生词表且四面封闭() {
     assert_eq!(
         archi::dto::ElementKind::ALL.len(),
-        4,
-        "元素 kind 四面之一封闭四值"
+        3,
+        "元素 kind 四面之一封闭三值"
     );
     assert_eq!(archi::dto::GateTier::ALL.len(), 3, "gate 封闭三值");
     assert_eq!(
         archi::dto::DiagnosticKind::ALL.len(),
-        9,
-        "结构诊断仍九值（`entry` 违反判据 MUST NOT 扩成第十类诊断）"
+        11,
+        "结构诊断十一值（两停摆判据末位追加，入口值面 MUST NOT 再扩一类）"
     );
     assert_eq!(
         archi::drift::report::ArchiApiFindingKind::ALL.len(),
@@ -707,7 +734,7 @@ fn entry不派生词表且四面封闭() {
 // ===========================================================================
 // `doc` 面词汇三面（枚举 / `ALL` / 线格式词）与退役词汇组
 //
-// `ArchiApiFindingKind` 十一值、`ApiFindingSeverity` 二值、`ArchiDriftKind` 七值：线格式词
+// `ArchiApiFindingKind` 十一值、`ApiFindingSeverity` 二值、`ArchiDriftKind` 八值：线格式词
 // 与 `ALL` 逐值对拍（金样与 IPC 面都只认这一份词表）；文档种类 / 文档来源 / 警告种类三组
 // 词汇随文档关联能力退役，观察项词汇（`ArchiObservationKind` 一族）随观察桶退役，
 // 零引用零定义。
@@ -786,17 +813,16 @@ fn 档位二值封闭且severity落在其上() {
     }
 }
 
-/// 正向：`ArchiDriftKind` 七值——长度、序与逐词逐字不变（前五值零漂移，两新值末位
-/// 追加），线格式词与 `serde_json` 线形逐值对拍且往返相等。crate 外视角：经 crate 根
-/// 再导出面读同一份词表（长度即红灯）。
+/// 正向：`ArchiDriftKind` 八值——长度、序与逐词逐字不变（既有值零漂移，两条范围判据
+/// 末位追加、`ambiguousOwner` 净删除），线格式词与 `serde_json` 线形逐值对拍且往返相等。
+/// crate 外视角：经 crate 根再导出面读同一份词表（长度即红灯）。
 #[test]
-fn 漂移判据七值序与词零漂移() {
+fn 漂移判据八值序与词零漂移() {
     use archi::drift::report::ArchiDriftKind;
 
     let expected = [
         (ArchiDriftKind::UndeclaredDependency, "undeclaredDependency"),
         (ArchiDriftKind::PathNotFound, "pathNotFound"),
-        (ArchiDriftKind::AmbiguousOwner, "ambiguousOwner"),
         (ArchiDriftKind::NoPath, "noPath"),
         (ArchiDriftKind::UndeclaredApi, "undeclaredApi"),
         (
@@ -804,11 +830,13 @@ fn 漂移判据七值序与词零漂移() {
             "unfulfilledDeclaration",
         ),
         (ArchiDriftKind::UnusedDeclaration, "unusedDeclaration"),
+        (ArchiDriftKind::SiblingOverlap, "siblingOverlap"),
+        (ArchiDriftKind::AncestorContainment, "ancestorContainment"),
     ];
     assert_eq!(
         ArchiDriftKind::ALL.len(),
-        7,
-        "七值清单（观察桶退役后并入的两值置末）"
+        8,
+        "八值清单（两条范围判据末位追加）"
     );
     assert_eq!(
         ArchiDriftKind::ALL.to_vec(),
@@ -833,7 +861,7 @@ fn 漂移判据七值序与词零漂移() {
     let mut unique = words.clone();
     unique.sort_unstable();
     unique.dedup();
-    assert_eq!(unique.len(), 7, "七词两两不等：{words:?}");
+    assert_eq!(unique.len(), 8, "八词两两不等：{words:?}");
     for word in &words {
         assert!(
             word.chars()
@@ -845,14 +873,14 @@ fn 漂移判据七值序与词零漂移() {
     }
     assert_eq!(
         archi::ArchiDriftKind::ALL.len(),
-        7,
+        8,
         "crate 根再导出面同源（词表只有一份）"
     );
 }
 
 /// 异常（观察项退役）：`ArchiObservationKind` 与观察项条目类型在 crate 内零定义、crate
 /// 根 `pub use` 面零命中——「编译期不可达」在测试里写不出来（写出来即编译失败），故以
-/// 源码锚双向断言（定义面 + 再导出面）；并以漂移七值仍可达反证是**净删除**而非改名。
+/// 源码锚双向断言（定义面 + 再导出面）；并以漂移八值仍可达反证是**净删除**而非改名。
 #[test]
 fn 观察项词汇零定义且再导出面零命中() {
     // 标识符由片段拼出：避免断言面自身命中造成的假阴性
@@ -874,11 +902,11 @@ fn 观察项词汇零定义且再导出面零命中() {
         }
     }
 
-    // 反证：收缩是净删除——漂移七值仍从 crate 根可达
+    // 反证：收缩是净删除——漂移八值仍从 crate 根可达
     assert_eq!(
         archi::ArchiDriftKind::ALL.len(),
-        7,
-        "漂移判据七值仍可达（观察项不是改名迁入）"
+        8,
+        "漂移判据八值仍可达（观察项不是改名迁入）"
     );
 }
 
@@ -908,5 +936,197 @@ fn 退役词汇组零引用() {
     assert!(
         !dto_source.contains("pub warnings:"),
         "`ArchiModuleDetail` 无 `warnings` 字段"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// 五组封闭词表的长度与序（`ALL` 是知识文本与投影的单一派生源）
+// ---------------------------------------------------------------------------
+
+/// 正向（五组词表）：`ElementKind::ALL` 3 / `DiagnosticKind::ALL` 11 /
+/// `ArchiDriftKind::ALL` 8 / `FileTreeMark::ALL` 4 / `EntryAbsence::ALL` 2——长度与
+/// `as_str` 词集长度、serde 线形词集长度三面对拍。
+#[test]
+fn 五组封闭词表长度与三面对拍() {
+    use archi::drift::report::ArchiDriftKind;
+    use archi::dto::{EntryAbsence, FileTreeMark};
+
+    fn three_faces<T>(all: &[T], words: &[&str], tag: &str)
+    where
+        T: Copy + serde::Serialize + std::fmt::Debug,
+    {
+        assert_eq!(all.len(), words.len(), "{tag}：ALL 长度 == 词表长度");
+        let from_serde: Vec<String> = all
+            .iter()
+            .map(|value| {
+                serde_json::to_value(value)
+                    .expect("序列化成功")
+                    .as_str()
+                    .expect("线值为字符串")
+                    .to_owned()
+            })
+            .collect();
+        let expected: Vec<String> = words.iter().map(|word| (*word).to_owned()).collect();
+        assert_eq!(from_serde, expected, "{tag}：serde 线形逐位相等");
+        let dedup: BTreeSet<String> = from_serde.iter().cloned().collect();
+        assert_eq!(dedup.len(), all.len(), "{tag}：去重后长度不变（零重复）");
+    }
+
+    three_faces(&ElementKind::ALL, &ELEMENT_KINDS, "ElementKind");
+    three_faces(&DiagnosticKind::ALL, &DIAGNOSTIC_KINDS, "DiagnosticKind");
+    three_faces(
+        &ArchiDriftKind::ALL,
+        &[
+            "undeclaredDependency",
+            "pathNotFound",
+            "noPath",
+            "undeclaredApi",
+            "unfulfilledDeclaration",
+            "unusedDeclaration",
+            "siblingOverlap",
+            "ancestorContainment",
+        ],
+        "ArchiDriftKind",
+    );
+    three_faces(
+        &FileTreeMark::ALL,
+        &["elementRoot", "member", "containsElements", "none"],
+        "FileTreeMark",
+    );
+    three_faces(
+        &EntryAbsence::ALL,
+        &["undeclared", "disabled"],
+        "EntryAbsence",
+    );
+
+    assert_eq!(ElementKind::ALL.len(), 3, "`domain` 退役后三值");
+    assert_eq!(DiagnosticKind::ALL.len(), 11, "两停摆诊断末位追加");
+    assert_eq!(ArchiDriftKind::ALL.len(), 8, "两范围判据末位追加");
+    assert_eq!(FileTreeMark::ALL.len(), 4, "`ambiguous` 退役后四值");
+    assert_eq!(EntryAbsence::ALL.len(), 2, "缺席两态");
+}
+
+/// 异常（退役词汇零命中）：`domain` / `ambiguousOwner` / `ambiguous` / `convention` /
+/// `explicit` 五词在五组词表中零命中；`EntryVia` 在 `dto.rs` 与投影类型零命中。
+#[test]
+fn 退役词汇五词零命中() {
+    use archi::drift::report::ArchiDriftKind;
+    use archi::dto::{EntryAbsence, FileTreeMark};
+
+    let mut words: BTreeSet<String> = BTreeSet::new();
+    for kind in ElementKind::ALL {
+        words.insert(kind.as_str().to_owned());
+    }
+    for kind in DiagnosticKind::ALL {
+        words.insert(kind.as_str().to_owned());
+    }
+    for kind in ArchiDriftKind::ALL {
+        words.insert(kind.as_str().to_owned());
+    }
+    for mark in FileTreeMark::ALL {
+        words.insert(mark.as_str().to_owned());
+    }
+    for absence in EntryAbsence::ALL {
+        words.insert(absence.as_str().to_owned());
+    }
+    for retired in [
+        "domain",
+        "ambiguousOwner",
+        "ambiguous",
+        "convention",
+        "explicit",
+    ] {
+        assert!(
+            !words.contains(retired),
+            "退役词 {retired:?} 仍在词表内：{words:?}"
+        );
+    }
+    let dto_source = include_str!("../src/dto.rs");
+    assert_eq!(
+        dto_source.matches("EntryVia").count(),
+        0,
+        "`EntryVia` 已退役（投影改 `absence`）"
+    );
+}
+
+/// 异常（`domain` 零命中）：产品源码（本 crate 非测试文件）与知识文本逐文件零 `"domain"`
+/// 词形——词汇三值化的自证面。
+#[test]
+fn 产品源码与知识文本零domain() {
+    let sources = [
+        (include_str!("../src/dto.rs"), "dto.rs"),
+        (include_str!("../src/graph.rs"), "graph.rs"),
+        (include_str!("../src/model.rs"), "model.rs"),
+        (include_str!("../src/tree.rs"), "tree.rs"),
+        (include_str!("../src/api/paths.rs"), "api/paths.rs"),
+        (include_str!("../src/api/check.rs"), "api/check.rs"),
+        (include_str!("../src/drift/report.rs"), "drift/report.rs"),
+        (include_str!("../src/scan/owner.rs"), "scan/owner.rs"),
+        (include_str!("../src/edit/warnings.rs"), "edit/warnings.rs"),
+        (
+            include_str!("../../../infra/agent/src/archi-knowledge.md"),
+            "archi-knowledge.md",
+        ),
+    ];
+    for (source, name) in sources {
+        assert_eq!(
+            source.matches("domain").count(),
+            0,
+            "{name} 零 `domain` 词形（三值化已收口）"
+        );
+    }
+}
+
+/// 边界（可命名）：`PathRule` / `PathRules` 经 `drift::config` 模块可命名（crate 根面不再导出），
+/// 且与 `archi::drift::config::{PathRule, PathRules}` 同型（`CheckConfig` 的公开字段类型因此
+/// 可在 crate 外命名）。
+#[test]
+fn 范围开关类型可从config模块命名() {
+    let rule: archi::drift::config::PathRule = archi::drift::config::PathRule {
+        rule: archi::ArchiDriftKind::SiblingOverlap,
+        reason: "迁移期".to_owned(),
+    };
+    let rules: archi::drift::config::PathRules = archi::drift::config::PathRules {
+        disabled: vec![rule.clone()],
+    };
+    assert_eq!(rules.disabled.len(), 1);
+    let same: archi::drift::config::PathRule = rule;
+    assert_eq!(same.rule, archi::ArchiDriftKind::SiblingOverlap);
+    let check: archi::drift::config::CheckConfig = archi::drift::config::CheckConfig {
+        path_rules: rules,
+        ..Default::default()
+    };
+    assert_eq!(check.path_rules.disabled.len(), 1, "公开字段类型可命名");
+}
+
+/// 边界（命名面 / AC-14 表外零 diff）：`PathRule` / `PathRules` / `EntryAbsence` 三类型
+/// **不经 crate 根再导出**——`lib.rs` 的公面只保留 `pub mod` 通道（`drift::config` /
+/// `dto` 已可命名），根面出现任一名字即表外扩面。
+#[test]
+fn 根面零再导出范围开关与入口缺席类型() {
+    let source = include_str!("../src/lib.rs");
+    for name in ["PathRule", "PathRules", "EntryAbsence"] {
+        assert!(
+            !source.contains(name),
+            "`lib.rs` 根面零再导出 `{name}`（调用方经 `drift::config` / `dto` 命名）"
+        );
+    }
+    // 反证：三类型的模块路径可用（撤回根面再导出后仍可命名）
+    let rule = archi::drift::config::PathRule {
+        rule: archi::ArchiDriftKind::AncestorContainment,
+        reason: "迁移期".to_owned(),
+    };
+    let rules = archi::drift::config::PathRules {
+        disabled: vec![rule],
+    };
+    assert_eq!(
+        rules.disabled.len(),
+        1,
+        "`PathRules` 经 `drift::config` 可命名"
+    );
+    assert_eq!(
+        archi::dto::EntryAbsence::ALL.len(),
+        2,
+        "`EntryAbsence` 经 `dto` 可命名且两值封闭"
     );
 }

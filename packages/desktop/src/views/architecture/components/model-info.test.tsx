@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
+import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'vite-plus/test';
 
 import type { ArchiElement, ArchiRelation } from '../../../types/generated/bindings';
 import { ModelInfo } from './model-info';
@@ -20,7 +20,7 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
 function element(overrides: Partial<ArchiElement> = {}): ArchiElement {
   return {
     fqn: 'App.Auth',
-    kind: 'domain',
+    kind: 'composite',
     gate: 'strict',
     api: 'declared',
     path: ['./src/auth/', './src/token/'],
@@ -116,7 +116,7 @@ describe('抽屉概览', () => {
     await waitFor(() => expect(callsOf('archi_module')).toHaveLength(1));
     const drawer = screen.getByTestId('archi-drawer');
     expect(drawer.textContent).toContain('App.Auth');
-    expect(drawer.textContent).toContain('kind domain · gate strict');
+    expect(drawer.textContent).toContain('kind composite · gate strict');
     expect(drawer.textContent).toContain('认证域');
     expect(drawer.textContent).toContain('源码');
     expect(drawer.textContent).toContain('./src/auth/');
@@ -155,6 +155,54 @@ describe('抽屉概览', () => {
     );
     await waitFor(() => expect(callsOf('archi_module')).toHaveLength(1));
     expect(screen.getByTestId('archi-drawer').textContent).toContain('源码（未配置）');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// `kind` 词面三值（`ElementKind` 4 → 3 的呈现面）：概览行直渲 `element.kind`
+// （`model-info.tsx` 的 `kind <Badge>{element.kind}</Badge> · gate …`），词面取
+// 生成绑定单点，本文件零第二份词表、零语义解释。
+// ---------------------------------------------------------------------------
+
+describe('抽屉 kind 词面（三值）', () => {
+  it.each(['package', 'module', 'composite'] as const)(
+    '应在 kind = %s 时渲「kind <词> · gate <档>」逐字文案',
+    async (kind) => {
+      render(
+        <ModelInfo
+          root={'C:\\demo\\alpha'}
+          mode="full"
+          element={element({ kind })}
+          relations={[]}
+          findings={[]}
+          onChanged={vi.fn()}
+        />,
+      );
+      await waitFor(() => expect(callsOf('archi_module')).toHaveLength(1));
+      const text = screen.getByTestId('archi-drawer').textContent ?? '';
+      expect(text).toContain(`kind ${kind} · gate strict`);
+    },
+  );
+
+  it('异常：`domain` 词在类型面零命中，且文案不解释 kind 语义', async () => {
+    // 类型层拒绝：`ElementKind` 三值 union，`'domain'` 取出即 `never`（编译期红即证）
+    expectTypeOf<Extract<ArchiElement['kind'], 'domain'>>().toBeNever();
+
+    render(
+      <ModelInfo
+        root={'C:\\demo\\alpha'}
+        mode="full"
+        element={element({ kind: 'composite' })}
+        relations={[]}
+        findings={[]}
+        onChanged={vi.fn()}
+      />,
+    );
+    await waitFor(() => expect(callsOf('archi_module')).toHaveLength(1));
+    const text = screen.getByTestId('archi-drawer').textContent ?? '';
+    expect(text).not.toContain('domain');
+    // `composite` 只出词面，不与「纯分组容器」语义句绑定（语义归模型文档）
+    expect(text).not.toContain('纯分组容器');
   });
 });
 

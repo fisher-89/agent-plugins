@@ -2,15 +2,18 @@
 # occurrences 3 项（不按行铺开，AC-5）。
 [element."App"]
 kind = "package"
+entry = "none"
 gate = "off"
 path = ["./src/"]
 
 [element."App.Auth"]
 kind = "module"
+entry = "src/auth/token.ts"
 gate = "warn"
 path = ["./src/auth/"]
 
 [element."App.Billing"]
 kind = "module"
+entry = "src/billing/f0.ts"
 gate = "strict"
 path = ["./src/billing/"]

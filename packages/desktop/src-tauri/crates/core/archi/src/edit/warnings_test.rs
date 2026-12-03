@@ -1,5 +1,5 @@
 //! `edit::warnings` 的单元测试：写面反馈面六条判据（`noPath` / `pathNotFound` /
-//! `ambiguousOwner` / `docMissing` / `apiUnexpected` / 删除后孤儿接口）逐条红绿、
+//! `duplicatePath` / `docMissing` / `apiUnexpected` / 删除后孤儿接口）逐条红绿、
 //! `kind` 与 `severity` 逐值取自既有两个单点、降噪不变式（非诱发字段零 warning、
 //! `created` 视为全字段、两类归因互不串门）、跨元素根冲突的写后视图双向取事实、
 //! `message` 形态，以及「零 `drift::check` 零写盘」的源码锚。
@@ -55,14 +55,14 @@ const PATH_MISSING: &str = concat!(
 /// `api = declared` 且派生契约 md 缺席（第 3 条形态）。
 const DECLARED_NO_CONTRACT: &str = concat!(
     "[element.\"App.Core\"]\n",
-    "kind = \"domain\"\n",
+    "kind = \"composite\"\n",
     "api = \"declared\"\n",
 );
 
 /// `api = none` 且 `doc` 未声明（第 4 条形态）。
 const NONE_WITHOUT_DOC: &str = concat!(
     "[element.\"App.Core\"]\n",
-    "kind = \"domain\"\n",
+    "kind = \"composite\"\n",
     "api = \"none\"\n",
 );
 
@@ -726,7 +726,7 @@ fn warnings零drift调用零写盘() {
 /// `api = none` + `doc` 写值（第 4 条 `apiUnexpected` 的正向形态的前提夹具）。
 const NONE_WITH_DOC: &str = concat!(
     "[element.\"App.Core\"]\n",
-    "kind = \"domain\"\n",
+    "kind = \"composite\"\n",
     "api = \"none\"\n",
     "doc = \"guides/alpha.md\"\n",
 );
@@ -1145,10 +1145,13 @@ fn model_of(source: &str) -> Model {
 }
 
 /// 正向（AC-3）：本元素 `path` 与模型里另一元素归一后同根（且 `changed` 含 `path`）⇒ 恰一条
-/// `ambiguousOwner` / `warn`，`message` 点名两侧 FQN 与归一根 + 处置出口。
+/// `duplicatePath` / `warn`，`message` 点名两侧 FQN 与归一根 + 处置出口。
+///
+/// 词取 `DiagnosticKind::DuplicatePath`：同一条判据在写面与装载期共用同一个诊断词（装载期
+/// 那份让整图停摆，写面这份只是即时提示）。
 #[test]
 #[allow(non_snake_case)]
-fn 跨元素同根报一条ambiguousOwner() {
+fn 跨元素同根报一条duplicatePath() {
     let temp = TempDir::new("root-ambiguous");
     temp.contract("App.Core");
     temp.dir_entry("crates/shared");
@@ -1159,7 +1162,7 @@ fn 跨元素同根报一条ambiguousOwner() {
     assert_eq!(warnings.len(), 1, "恰一条（其余判据不触发）：{warnings:?}");
     assert_eq!(
         pair(&warnings[0]),
-        ("ambiguousOwner", "warn"),
+        ("duplicatePath", "warn"),
         "判据词与档位"
     );
     let message = &warnings[0].message;
@@ -1175,8 +1178,63 @@ fn 跨元素同根报一条ambiguousOwner() {
     );
     assert_eq!(
         warnings[0].kind,
-        ArchiDriftKind::AmbiguousOwner.as_str(),
-        "`kind` 取自既有单点词表（零新词）"
+        crate::dto::DiagnosticKind::DuplicatePath.as_str(),
+        "`kind` 取自既有诊断词表（与装载期同一个词）"
+    );
+}
+
+/// 正向（同入口）：本元素写后 `entry` 与模型里另一元素同值（`changed` 含 `entry`）⇒ 恰一条
+/// `duplicatePath`，`message` 为「重复的入口」口径（与「重复的根」句可分）。
+#[test]
+#[allow(non_snake_case)]
+fn 跨元素同入口报一条duplicatePath() {
+    let temp = TempDir::new("entry-duplicated");
+    temp.contract("App.Core");
+    temp.dir_entry("shared/src");
+    let element = element_of(
+        concat!(
+            "[element.\"App.Core\"]\n",
+            "kind = \"module\"\n",
+            "entry = \"shared/src/lib.rs\"\n",
+            "path = [\"shared/\"]\n",
+        ),
+        "App.Core",
+    );
+    let model = model_of(concat!(
+        "[element.\"App.Core\"]\nkind = \"module\"\npath = [\"shared/\"]\n\n",
+        "[element.\"App.Other\"]\n",
+        "kind = \"module\"\n",
+        "entry = \"./shared/src/lib.rs\"\n",
+        "path = [\"shared/src/\"]\n",
+    ));
+
+    let warnings = upsert_warnings(temp.root(), &model, &element, &changed(&["entry"]), false);
+    let duplicated: Vec<&EditWarning> = warnings
+        .iter()
+        .filter(|warning| warning.kind == "duplicatePath")
+        .collect();
+    assert_eq!(duplicated.len(), 1, "同入口恰一条：{warnings:?}");
+    assert_eq!(duplicated[0].severity, "warn", "写面只提示不阻断");
+    let message = &duplicated[0].message;
+    assert!(
+        message.contains("entry 同值"),
+        "message 走「entry 同值」口径（与同根句可分）：{message}"
+    );
+    assert!(
+        !message.contains("重复的根"),
+        "入口冲突不借用同根措辞：{message}"
+    );
+    assert!(
+        message.contains("一个入口只能属于一个模块"),
+        "给出处置理由：{message}"
+    );
+    assert!(
+        message.contains("App.Core") && message.contains("App.Other"),
+        "点名双方 FQN：{message}"
+    );
+    assert!(
+        message.contains("shared/src/lib.rs"),
+        "给出归一后入口值：{message}"
     );
 }
 
@@ -1197,7 +1255,7 @@ fn 三方共根仍一条() {
     let warnings = upsert_warnings(temp.root(), &model, &element, &changed(&["path"]), false);
     assert_eq!(
         kinds(&warnings),
-        vec!["ambiguousOwner"],
+        vec!["duplicatePath"],
         "按根一条（不按对端展开）：{warnings:?}"
     );
     let message = &warnings[0].message;
@@ -1210,7 +1268,7 @@ fn 三方共根仍一条() {
 /// 边界（零冲突）：模型里另一元素的根不同 ⇒ 零条（其余既有判据亦不触发）。
 #[test]
 #[allow(non_snake_case)]
-fn 零冲突模型零ambiguousOwner() {
+fn 零冲突模型零duplicatePath() {
     let temp = TempDir::new("root-ambiguous-none");
     temp.contract("App.Core");
     temp.dir_entry("crates/shared");
@@ -1222,16 +1280,16 @@ fn 零冲突模型零ambiguousOwner() {
 
     let warnings = upsert_warnings(temp.root(), &model, &element, &changed(&["path"]), false);
     assert!(
-        !kinds(&warnings).contains(&"ambiguousOwner"),
+        !kinds(&warnings).contains(&"duplicatePath"),
         "不同根不报：{warnings:?}"
     );
 }
 
 /// 边界（降噪不变式）：只改 `summary` / `metadata` / `doc` / `api`（`changed` 不含 `path` /
-/// `kind`、`created = false`）⇒ 零条——`ambiguousOwner` 只由 `path`（或 `kind`）诱发。
+/// `kind`、`created = false`）⇒ 零条——`duplicatePath` 只由 `path`（或 `kind`）诱发。
 #[test]
 #[allow(non_snake_case)]
-fn 非path字段不诱发ambiguousOwner() {
+fn 非path字段不诱发duplicatePath() {
     let temp = TempDir::new("root-ambiguous-induced");
     temp.contract("App.Core");
     temp.dir_entry("crates/shared");
@@ -1246,8 +1304,8 @@ fn 非path字段不诱发ambiguousOwner() {
     ] {
         let warnings = upsert_warnings(temp.root(), &model, &element, &changed(fields), false);
         assert!(
-            !kinds(&warnings).contains(&"ambiguousOwner"),
-            "{fields:?} 不诱发 ambiguousOwner：{warnings:?}"
+            !kinds(&warnings).contains(&"duplicatePath"),
+            "{fields:?} 不诱发 duplicatePath：{warnings:?}"
         );
     }
 }
@@ -1279,7 +1337,7 @@ fn 同元素重复声明不误报() {
         false,
     );
     assert!(
-        !kinds(&warnings).contains(&"ambiguousOwner"),
+        !kinds(&warnings).contains(&"duplicatePath"),
         "同元素重复声明不误报：{warnings:?}"
     );
 }
@@ -1300,7 +1358,7 @@ fn created视为全字段仍报() {
         true,
     );
     assert!(
-        kinds(&warnings).contains(&"ambiguousOwner"),
+        kinds(&warnings).contains(&"duplicatePath"),
         "`created = true` 视为 `path` 变化 ⇒ 仍报：{warnings:?}"
     );
 }
@@ -1324,7 +1382,7 @@ fn 写后视图双向取事实() {
         false,
     );
     assert!(
-        kinds(&reported).contains(&"ambiguousOwner"),
+        kinds(&reported).contains(&"duplicatePath"),
         "①写后新 path 与对端同根 ⇒ 报：{reported:?}"
     );
 
@@ -1347,7 +1405,7 @@ fn 写后视图双向取事实() {
         false,
     );
     assert!(
-        !kinds(&resolved).contains(&"ambiguousOwner"),
+        !kinds(&resolved).contains(&"duplicatePath"),
         "②写后已改开 ⇒ 不报（读的是写后视图）：{resolved:?}"
     );
 }
@@ -1370,7 +1428,7 @@ fn 空模型与非法形态零panic() {
         false,
     );
     assert!(
-        !kinds(&solo).contains(&"ambiguousOwner"),
+        !kinds(&solo).contains(&"duplicatePath"),
         "空模型零冲突：{solo:?}"
     );
 
@@ -1385,7 +1443,7 @@ fn 空模型与非法形态零panic() {
         false,
     );
     assert!(
-        !kinds(&illegal).contains(&"ambiguousOwner"),
+        !kinds(&illegal).contains(&"duplicatePath"),
         "非法形态跳过（派生不出根即不产歧义）：{illegal:?}"
     );
 }
@@ -1407,7 +1465,7 @@ fn 超长与特殊字符根可装配() {
     let warnings = upsert_warnings(temp.root(), &model, &element, &changed(&["path"]), false);
     let ambiguous: Vec<&EditWarning> = warnings
         .iter()
-        .filter(|warning| warning.kind == "ambiguousOwner")
+        .filter(|warning| warning.kind == "duplicatePath")
         .collect();
     assert_eq!(ambiguous.len(), 1, "超长根仍可配对：{warnings:?}");
     assert!(!ambiguous[0].message.is_empty(), "message 非空（可装配）");
@@ -1425,17 +1483,17 @@ fn 超长与特殊字符根可装配() {
         ));
         let warnings = upsert_warnings(temp.root(), &model, &element, &changed(&["path"]), false);
         assert!(
-            kinds(&warnings).contains(&"ambiguousOwner"),
+            kinds(&warnings).contains(&"duplicatePath"),
             "特殊字符根（{toml_path:?}）可配对且不 panic：{warnings:?}"
         );
     }
 }
 
 /// 回归锚（删除面）：第 6 条不覆盖 `delete` 动作——删掉一侧根即解法，`delete_warnings` 的
-/// 签名与判据逐字不变；只有孤儿接口一条，三形态各零 `ambiguousOwner`。
+/// 签名与判据逐字不变；只有孤儿接口一条，三形态各零 `duplicatePath`。
 #[test]
 #[allow(non_snake_case)]
-fn 删除面零ambiguousOwner() {
+fn 删除面零duplicatePath() {
     let temp = TempDir::new("root-ambiguous-delete");
     let schema = schema_path(temp.root(), "App.Core").expect("接口路径可派生");
     fs::create_dir_all(schema.parent().expect("接口有父目录")).expect("建接口目录失败");
@@ -1469,8 +1527,8 @@ fn 第6条不追加字段() {
     );
     let warning = warnings
         .iter()
-        .find(|warning| warning.kind == "ambiguousOwner")
-        .unwrap_or_else(|| panic!("应有 ambiguousOwner 条目：{warnings:?}"));
+        .find(|warning| warning.kind == "duplicatePath")
+        .unwrap_or_else(|| panic!("应有 duplicatePath 条目：{warnings:?}"));
     let EditWarning {
         kind,
         severity,
@@ -1480,8 +1538,8 @@ fn 第6条不追加字段() {
     let severity: &'static str = severity;
     assert_eq!(
         kind,
-        ArchiDriftKind::AmbiguousOwner.as_str(),
-        "`kind` 取自枚举单点"
+        crate::dto::DiagnosticKind::DuplicatePath.as_str(),
+        "`kind` 取自枚举单点（与装载期同一个诊断词）"
     );
     assert_eq!(
         severity,

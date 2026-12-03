@@ -756,7 +756,7 @@ export type ArchiApiCheck = {
 	mismatched: string[],
 	/**  应删未删（盘上存在、命名符合生成物判据、不在应生成集） */
 	orphaned: string[],
-	/**  应生成未生成（冷启动态通常只 `INDEX.toml` 一条） */
+	/**  应生成未生成（盘上缺失；应生成集为空 ⇒ 三列全空是正确读数） */
 	missing: string[],
 };
 
@@ -969,7 +969,7 @@ export type ArchiDiagnostic = {
 };
 
 /**
- *  结构诊断种类（封闭九值：parser 免费五 + 自实现四；线格式 camelCase）。
+ *  结构诊断种类（封闭十一值：parser 免费五 + 自实现六；线格式 camelCase）。
  * 
  *  类型名带 `Archi` 前缀是**线面约束**：specta 的类型注册表按裸类型名唯一，工作区
  *  配置侧已有同名的 `DiagnosticKind`（两侧同名为注册冲突），故本枚举的导出名带
@@ -993,7 +993,11 @@ export type ArchiDiagnosticKind =
 /**  关系引用不存在的元素 */
 "unknownReference" | 
 /**  子元素已声明而祖先未声明 */
-"orphanHierarchy";
+"orphanHierarchy" | 
+/**  `entry` 不在该元素 `path` 的覆盖范围内（I4） */
+"entryOutsidePath" | 
+/**  同一归一路径 / 同一入口被两个元素声明（I7 + I8） */
+"duplicatePath";
 
 /**
  *  文档资产：`<叶段>.md` 的段名与体量（**零正文**）。
@@ -1036,23 +1040,22 @@ export type ArchiDriftEntry = {
 };
 
 /**
- *  漂移条目种类（封闭七值；线格式 camelCase）：`undeclaredDependency`（未声明
+ *  漂移条目种类（封闭八值；线格式 camelCase）：`undeclaredDependency`（未声明
  *  依赖）、`undeclaredApi`（关系写了 `apis` 而代码用了清单外的名字）、`pathNotFound`
- *  （元素 path 失效）、`ambiguousOwner`（归属不确定）、`noPath`（`package` / `module`
- *  未声明 `path`；`domain` / `composite` 空 `path` 是合法形态）、
+ *  （元素 path 失效）、`noPath`（`package` / `module`
+ *  未声明 `path`；`composite` 空 `path` 是合法形态）、
  *  `unfulfilledDeclaration`（声明未兑现）、`unusedDeclaration`（关系 `apis` 里的名字
- *  未在扫描事实里出现）。
+ *  未在扫描事实里出现）、`siblingOverlap`（同级 `path` 范围互相包含，I5）、
+ *  `ancestorContainment`（子范围未严格落在最近持 `path` 祖先之内，I6）。
  * 
- *  **后两值本是观察项**（本变更并入：观察桶退役后「声明了必须兑现」由 P3 家族承担
- *  ——元素有代码 ⇒ `errors[]`，无代码 / 不可判 / 依赖事实取不到 ⇒ `warnings[]`）。
+ *  **末两值是范围不变式**（`pathRules.disabled[]` 可按规则名关闭报告）：它们与归属面
+ *  正交——归属仍按最长前缀裁决，`matched[]` / `unmatchedFiles[]` 零变化。
  */
 export type ArchiDriftKind = 
 /**  代码存在跨元素 import 而模型未声明该关系 */
 "undeclaredDependency" | 
 /**  元素 `path` 指向不存在的目录 / 文件 */
 "pathNotFound" | 
-/**  同一最长前缀命中多个元素（归属不确定） */
-"ambiguousOwner" | 
 /**  `package` / `module` 未声明 `path`（不参与归属；容器空 `path` 是合法形态） */
 "noPath" | 
 /**  关系写了 `apis` 而代码对该元素对用了 `apis` 之外的名字（符号级对偶） */
@@ -1060,7 +1063,11 @@ export type ArchiDriftKind =
 /**  模型声明 `A -> B` 而代码无该 import（P3：三档——兑现 / 未激活 / 不可判） */
 "unfulfilledDeclaration" | 
 /**  关系 `apis` 里的名字未在扫描事实里出现（P3 同族） */
-"unusedDeclaration";
+"unusedDeclaration" | 
+/**  同级 `path` 范围互相包含（含相等；I5） */
+"siblingOverlap" | 
+/**  子范围未严格落在最近持 `path` 祖先之内（I6） */
+"ancestorContainment";
 
 /**  模型面事实（元素 / 关系计数 + 结构错 + 模型警告）。 */
 export type ArchiDriftModel = {
@@ -1191,9 +1198,9 @@ export type ArchiFileEntry = {
 	name: string,
 	/**  形态（目录 / 文件） */
 	kind: FileEntryKind,
-	/**  归属标记（五值单值） */
+	/**  归属标记（四值单值） */
 	mark: FileTreeMark,
-	/**  归属 FQN（字典序去重）：`elementRoot` 恰 1 / `ambiguous` ≥ 2 / 其余空数组 */
+	/**  归属 FQN（字典序去重）：`elementRoot` / `member` 恰 1，其余空数组 */
 	owners: string[],
 	/**  后代模块数（严格前缀、按 FQN 去重、不含自身）；`kind = File` 恒 0 */
 	contains: number,
@@ -1238,11 +1245,12 @@ export type ArchiGraph = {
 };
 
 /**
- *  接口资产：`<叶段>.schema.json` 的键名摘要与一句话判读（**零 content**）。
+ *  接口资产：`<叶段>.schema.json` 的键名摘要、形状分布与一句话判读（**零 content**）。
  * 
  *  三个数组即定义：`ops` = 带 `x-function` 的 `properties` 键、`types` = `$defs` 本地定义
  *  键、`reexports` = 透传条目键（含 `$ref` 且其余键 ⊆ 注记集）。整读接口文件会灌爆上下文，
- *  且键名已够定位。
+ *  且键名已够定位。`categories` 是同一次 `$defs` 遍历内的形状分布（`reexport` / `class` /
+ *  `enum` / `variant` / `scalar` / `object`，零值键可省）。
  */
 export type ArchiInterfaceAsset = {
 	/**  接口定义文件的 repo 相对路径（派生不出路径时为 `null`） */
@@ -1257,6 +1265,8 @@ export type ArchiInterfaceAsset = {
 	types: string[],
 	/**  透传键（`$defs` 里的**透传条目**者） */
 	reexports: string[],
+	/**  `$defs` 形状分布（形状名 → 条数；字典序，零条目的形状不出现） */
+	categories: { [key in string]: number },
 	/**  一句话判读（`abstract` 是 Rust 保留字，故字段名带后缀、线格式由 `rename` 出线） */
 	abstract: string,
 };
@@ -1287,7 +1297,7 @@ export type ArchiModuleDetail = {
 	doc: string | null,
 	/**  接口状态与三条路径的并列字段（文档 / 接口 / 生成物各自独立） */
 	api: ArchiApiRef,
-	/**  入口解析结果（显式命中 / 约定默认命中 / 不可用成因） */
+	/**  入口解析结果（三态：有值 `path` / `absence` 两值 / 不可用成因 `problem`） */
 	resolvedEntry: ArchiResolvedEntry,
 	/**
 	 *  元素声明文件的**当前内容哈希**（`sha256:<hex>`；写面 `expect` 的读侧闭环）
@@ -1362,14 +1372,14 @@ export type ArchiRelationDetail = {
  *  入口解析结果（`resolvedEntry`；三字段皆不省略）。
  * 
  *  判据单点在 `api::paths::entry_state`；`EntryForm`（crate / subdir / single-file）
- *  不出线——本类型只回答「入口在哪、凭什么判定」，形态位无消费方。
+ *  不出线——本类型只回答「入口在哪、缺席是哪种、为什么不可用」，形态位无消费方。
  */
 export type ArchiResolvedEntry = {
-	/**  repo 相对 POSIX 入口路径（不可用 / 不存在时 `null`） */
+	/**  repo 相对 POSIX 入口路径（不可用 / 缺席时 `null`） */
 	path: string | null,
-	/**  解析来源（`explicit` / `convention`；不可用 / 不存在时 `null`） */
-	via: EntryVia | null,
-	/**  不可用或缺席的人读成因（可用时 `null`） */
+	/**  合法缺席的两态（未声明 / 明说无入口；有值或不可用时 `null`） */
+	absence: EntryAbsence | null,
+	/**  不可用的人读成因（可用 / 缺席时 `null`） */
 	problem: string | null,
 };
 
@@ -2009,27 +2019,27 @@ export type EdgeMark =
 /**  豁免（灰实线） */
 "exempt";
 
-/**  元素种类（封闭四值；线格式小写词）。 */
+/**  元素种类（封闭三值；线格式小写词）。 */
 export type ElementKind = 
 /**  包级（最小编译单元 / 独立依赖管理） */
 "package" | 
-/**  域级（按业务实体边界聚合的代码） */
-"domain" | 
 /**  模块级（目录型模块 / 视图 / 单文件组件） */
 "module" | 
 /**  组合（无实际层级，仅将过多的同级元素分类；可嵌套在任意类型之上） */
 "composite";
 
 /**
- *  入口解析的来源（封闭二值）。
+ *  入口解析缺席的两态（封闭二值；线格式小写词）：`undeclared` = 未声明（设计阶段，
+ *  由 `apiEntryMissing` 报）、`disabled` = 模型写了 `entry = "none"`（明说无入口，零判据）。
  * 
- *  约定默认与显式命中之外无第三来源，MUST NOT 增设第三值。
+ *  它是**合法缺席**的语义携带者：`ArchiResolvedEntry.absence` 只在入口不可用时非空，
+ *  MUST NOT 与 `problem`（不可用成因）混用——「没有门」与「门坏了」是两个事实。
  */
-export type EntryVia = 
-/**  模型显式声明的 `entry` */
-"explicit" | 
-/**  约定默认候选命中 */
-"convention";
+export type EntryAbsence = 
+/**  未声明 `entry`（设计阶段；`apiEntryMissing` 一条 warn） */
+"undeclared" | 
+/**  模型写了 `entry = "none"`（明说无入口，合法的终态） */
+"disabled";
 
 /**
  *  运行中增量读的出线载荷（`exec::ExecOutputDelta` 的 1:1 映射）。
@@ -2138,18 +2148,19 @@ export type FileStat = {
 };
 
 /**
- *  文件树节点的归属标记（封闭五值；优先级单值
- *  `elementRoot > ambiguous > member > containsElements > none`）。
+ *  文件树节点的归属标记（封闭四值；优先级单值
+ *  `elementRoot > member > containsElements > none`）。
  * 
  *  与画布节点标记 [`NodeMark`] **同名不同义、MUST NOT 复用**：后者归画布节点、生命
  *  周期在漂移报告；本词表只表达归属，MUST NOT 承载漂移违例 / 门禁 / 契约状态，且
  *  MUST NOT 进「模型面词汇对拍」（三面锚定模型词汇，另一条生命周期）。
+ * 
+ *  「多归属」值已退役：同根 / 同入口的模型在装载期停摆（`duplicatePath`），归属面因此
+ *  只剩单值，第三个值没有生产者。
  */
 export type FileTreeMark = 
 /**  本节点恰是一个元素的 `path` 根（`owners` 恰 1） */
 "elementRoot" | 
-/**  同长多命中 ≥ 2 个元素（含同一归一路径被多元素声明、以及同长不同前缀两种来源） */
-"ambiguous" | 
 /**  位于某元素 `path` 的严格内部 */
 "member" | 
 /**  自身无归属，但后代含元素根 */

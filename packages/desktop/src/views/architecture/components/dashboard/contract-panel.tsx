@@ -265,8 +265,9 @@ function FindingsAxis({
 /**
  * 面板状态词（五态里「呈文字」的四个；`check` 失败不渲状态词，成因只由错误块承载）。
  *
- * 冷启动态（应生成集只含 `INDEX.toml`）不再有专门的「未启用」文案：它由判据轴的读数
- * （`schemaMissing` / `docMissing`）表达，本函数零二次判据、零额外 invoke。
+ * 冷启动态（应生成集为空 ⇒ 三类差异三列全空是正确读数）不再有专门的「未启用」文案：它
+ * 由判据轴的读数（`schemaMissing` / `docMissing` / `apiEntryMissing`）表达，本函数零二次
+ * 判据、零额外 invoke。
  */
 function statusText(
   root: string | null,

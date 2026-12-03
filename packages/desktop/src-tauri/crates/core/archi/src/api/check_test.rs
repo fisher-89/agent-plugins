@@ -7,6 +7,7 @@
 //! tempdir 落盘；替身会让「判定单源」不可见。文件系统只用于驱动 `entry_state` /
 //! `contract_path` / `schema_path` 的存在性判定。
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -255,6 +256,9 @@ struct Fixture {
     doc_overrides: BTreeMap<String, bool>,
     /// 扫描面 `unresolved[]` 记录（`ElementFacts` 的「不可判」降级入参；缺省空）。
     unresolved: Vec<ArchiUnresolvedFile>,
+    /// `touch_entry` / `touch_mod` 记下的**显式入口**（FQN → 入口串）。约定候选已删，
+    /// 「有入口」只能由声明给出；两 helper 以 `&self` 记在表里，求值时并进元素克隆。
+    entry_overrides: RefCell<BTreeMap<String, String>>,
 }
 
 impl Fixture {
@@ -267,6 +271,7 @@ impl Fixture {
             symbols: BTreeMap::new(),
             doc_overrides: BTreeMap::new(),
             unresolved: Vec::new(),
+            entry_overrides: RefCell::new(BTreeMap::new()),
         }
     }
 
@@ -320,7 +325,11 @@ impl Fixture {
     /// `unresolved` 两集合由真实 `path` 下的源文件与真实 `unresolved[]` 记录决定，
     /// MUST NOT 手搓集合，否则与判据口径分叉）。
     fn facts(&self) -> ElementFacts {
-        ElementFacts::build(self.temp.root(), &self.elements, &self.unresolved)
+        ElementFacts::build(
+            self.temp.root(),
+            &self.effective_elements(),
+            &self.unresolved,
+        )
     }
 
     fn run(&self) -> Vec<ArchiApiFinding> {
@@ -330,9 +339,10 @@ impl Fixture {
     /// 以给定元素事实求值（档位用例只切事实、其余入参逐字相同）。
     fn run_with_facts(&self, facts: &ElementFacts) -> Vec<ArchiApiFinding> {
         let doc_present = self.doc_present();
+        let elements = self.effective_elements();
         check(ApiCheckInput {
             root: self.temp.root(),
-            elements: &self.elements,
+            elements: &elements,
             contracts: &self.contracts,
             schemas: &self.schemas,
             symbols: &self.symbols,
@@ -356,10 +366,11 @@ impl Fixture {
     /// 以真实装载产出的文档事实求值（不经 [`Fixture::with_doc_fact`] 折算）：钉「派生 md
     /// 在不在盘」在装载与判据面之间不分叉——事实只有 `api::load_contracts` 一处装配。
     fn run_with_real_doc_presence(&self) -> Vec<ArchiApiFinding> {
-        let snapshot = super::load_contracts(self.temp.root(), &self.elements).expect("装载应成功");
+        let elements = self.effective_elements();
+        let snapshot = super::load_contracts(self.temp.root(), &elements).expect("装载应成功");
         check(ApiCheckInput {
             root: self.temp.root(),
-            elements: &self.elements,
+            elements: &elements,
             contracts: &snapshot.contracts,
             schemas: &snapshot.schemas,
             symbols: &snapshot.symbols,
@@ -368,14 +379,71 @@ impl Fixture {
         })
     }
 
-    /// 落一份可被 `entry_state` 判 `Resolved(Crate)` 的 `src/lib.rs` 元素目录。
+    /// 落一份 `{element_root}/src/lib.rs` 并给**覆盖该根**的元素记上显式入口（crate 形态）。
+    ///
+    /// 约定候选已删：`entry_state` 只看声明，故「落盘」与「声明」必须成对——本 helper 是
+    /// 两件事的单一装配点，用例只表达「这个元素有入口」。
     fn touch_entry(&self, element_root: &str) {
-        self.temp.write(&format!("{element_root}/src/lib.rs"), "");
+        self.declare_entry(element_root, &format!("{element_root}/src/lib.rs"));
     }
 
-    /// 落一份可被 `entry_state` 判 `Resolved(SubdirModule)` 的 `mod.rs` 元素目录。
+    /// 同上，`mod.rs` 形态（`Resolved(SubdirModule)`）。
     fn touch_mod(&self, element_root: &str) {
-        self.temp.write(&format!("{element_root}/mod.rs"), "");
+        self.declare_entry(element_root, &format!("{element_root}/mod.rs"));
+    }
+
+    /// 落入口占位源文 + 给覆盖 `element_root` 的元素记显式入口。
+    fn declare_entry(&self, element_root: &str, entry: &str) {
+        self.temp.write(entry, "");
+        let root = element_root.trim_end_matches('/');
+        let mut overrides = self.entry_overrides.borrow_mut();
+        for element in &self.elements {
+            if element.entry.is_some() {
+                continue;
+            }
+            if element
+                .path
+                .iter()
+                .any(|path| path.trim_end_matches('/') == root)
+            {
+                overrides.insert(element.fqn.clone(), entry.to_owned());
+            }
+        }
+    }
+
+    /// 应用显式入口覆写后的元素快照（`entry` 已是三态第三态；未覆写者原样）。
+    fn effective_elements(&self) -> Vec<ArchiElement> {
+        let overrides = self.entry_overrides.borrow();
+        self.elements
+            .iter()
+            .map(|element| {
+                let mut snapshot = element.clone();
+                if snapshot.entry.is_none() {
+                    snapshot.entry = overrides.get(&element.fqn).cloned();
+                }
+                snapshot
+            })
+            .collect()
+    }
+
+    /// 给元素**显式声明入口**（`entry` 三态：第三态直传 / 第二态 `"none"`），并落一份入口
+    /// 占位源文件——约定候选已删，目录型根不再有「未声明也能解析出入口」的兜底，故需要
+    /// `Resolved` 的夹具必须在此声明。
+    fn with_entry(mut self, fqn: &str, entry: &str) -> Self {
+        for element in self.elements.iter_mut() {
+            if element.fqn == fqn {
+                element.entry = Some(entry.to_owned());
+            }
+        }
+        if entry != paths::ENTRY_NONE {
+            self.temp.write(entry, "");
+        }
+        self
+    }
+
+    /// [`Fixture::with_entry`] 的 crate 形态便捷入口：声明 `<element_root>/src/lib.rs`。
+    fn with_crate_entry(self, fqn: &str, element_root: &str) -> Self {
+        self.with_entry(fqn, &format!("{element_root}/src/lib.rs"))
     }
 }
 
@@ -419,15 +487,15 @@ fn 判据一入口缺失命中() {
     );
 }
 
-/// 正向（AC-4 收益面 / test-design:123）：**单文件根**元素（`path` 只有文件本身、该文件
-/// 自身落盘）在新解析链下是 `Resolved`（候选 ②「根文件自身」命中）⇒ ① 零条，②③④ 照常
-/// 求值且全零。旧口径按目录形态探测入口，这类元素恒被判「无入口」——即 AC-4 里 12 个
-/// 前端单文件元素的**假报**来源。
+/// 正向（AC-2）：显式 `entry` 指向**单文件根自身**且该文件在盘 ⇒ `Resolved`
+/// （`SingleFile`）⇒ ① 零条，②③④ 照常求值且全零。旧口径按目录形态探测入口、靠约定候选
+/// 兜底——显式声明后入口与 `path` 彻底解耦。
 #[test]
 fn 判据一单文件根解析成功零判据() {
     let fqn = "App.Frontend.Views.Welcome";
     let fixture = Fixture::new("entry-single-file-resolved")
         .with_element(element(fqn, &["views/welcome-view.tsx"]))
+        .with_entry(fqn, "views/welcome-view.tsx")
         .with_contract(contract(fqn, &[], &["WelcomeProps"], &[]))
         .with_symbols(fqn, vec![type_symbol("WelcomeProps", ApiSymbolKind::Type)]);
     fixture.temp.write(
@@ -439,7 +507,7 @@ fn 判据一单文件根解析成功零判据() {
     assert_eq!(
         count(&findings, ArchiApiFindingKind::ApiEntryMissing),
         0,
-        "单文件根的根文件即入口 ⇒ ① 零条：{:?}",
+        "显式入口在盘 ⇒ ① 零条：{:?}",
         findings.iter().map(|f| &f.message).collect::<Vec<_>>()
     );
     assert!(
@@ -449,13 +517,14 @@ fn 判据一单文件根解析成功零判据() {
     );
 }
 
-/// 正向（AC-2 / AC-4 可见收益）：单文件根 + `api = declared` + **载体不在盘** → ① 零条、
-/// ④ 恰一条 `docMissing`（原 `apiMissing` 形态① 改名不改事实）。
+/// 正向（AC-2 可见收益）：单文件形态的显式入口 + `api = declared` + **载体不在盘** → ①
+/// 零条、④ 恰一条 `docMissing`（原 `apiMissing` 形态① 改名不改事实）。
 #[test]
 fn 判据一单文件根缺载体转真话() {
     let fqn = "App.Frontend.Views.Welcome";
     let fixture = Fixture::new("entry-single-file-declared")
         .with_element(element(fqn, &["views/welcome-view.tsx"]))
+        .with_entry(fqn, "views/welcome-view.tsx")
         .with_doc_fact(fqn, false);
     fixture.temp.write(
         "views/welcome-view.tsx",
@@ -466,7 +535,7 @@ fn 判据一单文件根缺载体转真话() {
     assert_eq!(
         count(&findings, ArchiApiFindingKind::ApiEntryMissing),
         0,
-        "① 已 `Resolved`（根文件自身即入口），不报无入口：{:?}",
+        "① 已 `Resolved`（显式入口在盘），不报无入口：{:?}",
         findings.iter().map(|f| &f.message).collect::<Vec<_>>()
     );
     assert_eq!(
@@ -502,10 +571,11 @@ fn 判据一单文件根缺载体转真话() {
     );
 }
 
-/// 边界（AC-3 两支互斥）：`api = none` 的元素**零** `apiEntryMissing`（入口判据只在
-/// `declared` 支求值），契约在案 ⇒ 只报 1 条 `apiUnexpected`，其余判据全不可达。
+/// 边界（`api = none` 不豁免入口判据）：`api = none` 的元素在 schema 在盘时报 1 条
+/// `apiUnexpected`，且 `entry` 未声明时**同时**报 1 条 `apiEntryMissing`——`api` 与
+/// `entry` 正交（「无入口」只有 `entry = "none"` 一条表达路径）；实现段仍不可达。
 #[test]
-fn 入口缺失与二三四互斥() {
+fn 留白元素入口债不被豁免() {
     let mut entry_missing = element("App.Core.NoEntry", &["src/missing/"]);
     entry_missing.api = ApiStatus::None;
     let fixture = Fixture::new("entry-mutex")
@@ -523,13 +593,13 @@ fn 入口缺失与二三四互斥() {
     let findings = fixture.run();
     assert_eq!(
         count(&findings, ArchiApiFindingKind::ApiEntryMissing),
-        0,
-        "留白支零 `apiEntryMissing`（R-4 语义变化）"
+        1,
+        "留白元素同样产入口债：{findings:?}"
     );
     assert_eq!(
         count(&findings, ArchiApiFindingKind::ApiMissing),
         0,
-        "② 不可达"
+        "② 不可达（`api = none` 无契约意图）"
     );
     assert_eq!(
         count(&findings, ArchiApiFindingKind::ApiUndeclared),
@@ -546,7 +616,11 @@ fn 入口缺失与二三四互斥() {
         1,
         "① 命中：api = none 而派生契约在盘"
     );
-    assert_eq!(findings.len(), 1, "首错短路：只此一条");
+    assert_eq!(
+        findings.len(),
+        2,
+        "并列段两条（apiUnexpected + apiEntryMissing），非首错短路：{findings:?}"
+    );
 }
 
 /// 边界（test-design:136 规模面）：12 个无入口元素 → `ApiEntryMissing` 恰 12 条，且
@@ -581,14 +655,12 @@ fn 判据一规模面十二条构造() {
 // ① 的四条理由文案（R-3：同报一个 finding kind，理由只能落在文案里）
 // ---------------------------------------------------------------------------
 
-/// 异常（AC-2 四条判据各一反例的文案面）：`Malformed` / `OutsidePath` / `NotOnDisk` /
-/// `Duplicated` 各报 1 条 `ApiEntryMissing`，文案点名具体对象（形态非法的声明值 / 越界
-/// 目标 / 缺失文件 / 冲突方 FQN），且四条理由同档同分类（MUST NOT 新增第 11 个 kind）。
+/// 异常（入口不可用两理由的文案面）：`Malformed` / `NotOnDisk` 各报 1 条
+/// `ApiEntryMissing`，文案点名具体对象（形态非法的声明值 / 未落地的入口串），两理由同档
+/// 同分类（MUST NOT 新增第 12 个 kind——越界与重复在装载期停摆，检查期不可达）。
 #[test]
-fn 判据一四理由文案各点名对象() {
-    // 每条理由一个独立夹具（四理由的载荷互不相同；混在一次求值里会引入跨元素冲突的
-    // 额外命中）。
-    let cases: [(&str, Fixture, &str, &str); 4] = [
+fn 判据一两理由文案各点名对象() {
+    let cases: [(&str, Fixture, &str, &str); 2] = [
         (
             "Malformed",
             {
@@ -602,19 +674,6 @@ fn 判据一四理由文案各点名对象() {
             "形态非法",
         ),
         (
-            "OutsidePath",
-            {
-                let fixture =
-                    Fixture::new("entry-problem-outside").with_empty_schema("App.Core.Outside");
-                fixture.temp.write("src/beta/src/lib.rs", "");
-                let mut target = element("App.Core.Outside", &["src/alpha/"]);
-                target.entry = Some("src/beta/src/lib.rs".to_owned());
-                fixture.with_element(target)
-            },
-            "src/beta/src/lib.rs",
-            "path` 之外",
-        ),
-        (
             "NotOnDisk",
             {
                 let fixture = Fixture::new("entry-problem-not-on-disk")
@@ -626,26 +685,6 @@ fn 判据一四理由文案各点名对象() {
             },
             "src/alpha/missing.rs",
             "尚未落地",
-        ),
-        (
-            // 冲突对：目录型根两侧约定形态同时在盘时按序取 `src/lib.rs`（不与自己冲突），
-            // 显式声明 `mod.rs` 的一侧被判 `Duplicated` ⇒ 恰一条
-            "Duplicated",
-            {
-                let fixture = Fixture::new("entry-problem-duplicated");
-                fixture.temp.write("src/gamma/src/lib.rs", "");
-                fixture.temp.write("src/gamma/mod.rs", "");
-                // 冲突源取 `api = none`（无契约意图）⇒ 自身零判据，本夹具只留一条
-                let owner = blank_element("App.Core.GammaOwner", &["src/gamma/"]);
-                let mut target = element("App.Core.Duplicated", &["src/gamma/"]);
-                target.entry = Some("src/gamma/mod.rs".to_owned());
-                fixture
-                    .with_element(owner)
-                    .with_element(target)
-                    .with_empty_schema("App.Core.Duplicated")
-            },
-            "src/gamma/mod.rs",
-            "同一个文件",
         ),
     ];
 
@@ -664,7 +703,7 @@ fn 判据一四理由文案各点名对象() {
         );
         let finding = &findings[0];
         assert_eq!(finding.kind, ArchiApiFindingKind::ApiEntryMissing);
-        assert_eq!(finding.category, "entry", "四理由同分类（{label}）");
+        assert_eq!(finding.category, "entry", "两理由同分类（{label}）");
         assert_eq!(finding.target, None, "元素级命中 target 为 None");
         assert!(finding.occurrences.is_empty(), "无命中点");
         assert!(
@@ -735,8 +774,9 @@ fn 判据一容器零参与与非法根参与() {
     );
 }
 
-/// 异常（AC-5 源码自证）：① 段零 `paths::generated_path(` 调用（落点不在判据面），且
-/// 判定不出现 `element.path.first()`——入口与路径都由 `paths` 单点给出。
+/// 异常（AC-1 / AC-2 源码自证）：① 段零 `paths::generated_path(` 调用（落点不在判据面），
+/// 且全文件零 `element.path.first()` 字面点——入口解析在 `paths::entry_state`、取根在
+/// `paths::main_root`，两处各只有一份实现。
 #[test]
 fn 判据一零落点派生与零根自取() {
     let source = include_str!("check.rs");
@@ -750,13 +790,16 @@ fn 判据一零落点派生与零根自取() {
             .any(|line| line.contains("paths::generated_path(")),
         "判据面零落点派生（`.i` 的存在不充当入口证据）"
     );
-    let root_takes = code
-        .iter()
-        .filter(|line| line.contains("element.path.first()"))
-        .count();
+    assert!(
+        !code.iter().any(|line| line.contains("path.first()")),
+        "本文件零 `path.first()` 字面点（唯一访问器是 `api::paths::main_root`）"
+    );
     assert_eq!(
-        root_takes, 1,
-        "`element.path.first()` 只剩 ⑧ 的包根判据一处消费（① 的入口解析单点在 `paths::entry_state`）"
+        code.iter()
+            .filter(|line| line.contains("paths::main_root("))
+            .count(),
+        1,
+        "取根单点：`crate_root` 唯一消费 `paths::main_root`"
     );
     assert!(
         code.iter()
@@ -780,10 +823,10 @@ fn 契约文件缺失命中() {
     let mut fixture = Fixture::new("missing-contract");
     for index in 0..13 {
         let fqn = format!("App.Core.Deferred{index:02}");
-        let root = format!("src/deferred{index:02}/");
-        fixture.temp.write(&format!("{root}src/lib.rs"), "");
+        let root = format!("src/deferred{index:02}");
         fixture = fixture
-            .with_element(element(&fqn, &[&root]))
+            .with_element(element(&fqn, &[&format!("{root}/")]))
+            .with_crate_entry(&fqn, &root)
             .with_doc_fact(&fqn, false);
     }
     let findings = fixture.run();
@@ -1043,7 +1086,8 @@ fn 签名归一后比对() {
 fn p3_fixture(tag: &str) -> Fixture {
     let missing_fqn = "App.Core.Alpha";
     let mismatch_fqn = "App.Core.Beta";
-    let fixture = Fixture::new(tag)
+
+    Fixture::new(tag)
         .with_element(element(missing_fqn, &["src/alpha/"]))
         .with_element(element(mismatch_fqn, &["src/beta/"]))
         .with_contract(contract(
@@ -1078,10 +1122,10 @@ fn p3_fixture(tag: &str) -> Fixture {
                 vec![param("input", ApiType::Str)],
                 ApiType::OwnedString,
             )],
-        );
-    fixture.touch_entry("src/alpha");
-    fixture.touch_entry("src/beta");
-    fixture
+        )
+        // 显式入口（约定候选已删）：②③ 只在 `Resolved` 上求值，入口债另行申报
+        .with_crate_entry(missing_fqn, "src/alpha")
+        .with_crate_entry(mismatch_fqn, "src/beta")
 }
 
 /// 某元素某 kind 的唯一一条（多一条 / 零条都判失败）。
@@ -1885,14 +1929,18 @@ fn occurrences聚合() {
     );
 }
 
-/// 边界（D18 / AC-8）：乱序命中 → 输出按 `(kind, element, target)` 升序；两次运行逐字段
-/// 相等（`api::check` 对外入口的排序）。
+/// 边界（AC-8）：乱序命中 → 输出按 `(kind, element, target)` 升序；两次运行逐字段
+/// 相等（`api::check` 对外入口的排序）。三元素各写 `entry = "none"`（明说无入口）⇒ 每个
+/// 元素只剩一条 `schemaMissing`，排序面因此逐条可读。
 #[test]
 fn 稳定排序由对外入口保证() {
     let fixture = Fixture::new("stable-order")
         .with_element(element("App.Core.Zeta", &["src/missing/"]))
+        .with_entry("App.Core.Zeta", "none")
         .with_element(element("App.Core.Alpha", &["src/missing2/"]))
-        .with_element(element("App.Core.Beta", &["src/missing3/"]));
+        .with_entry("App.Core.Alpha", "none")
+        .with_element(element("App.Core.Beta", &["src/missing3/"]))
+        .with_entry("App.Core.Beta", "none");
     let doc_present = fixture.doc_present();
     let facts = fixture.facts();
     let first = crate::api::check(ApiCheckInput {
@@ -2081,9 +2129,9 @@ fn x_class不进判据面() {
     let parsed = Contract::from_schema(fqn, &format!("{fqn}.schema.json"), &source);
     let fixture = Fixture::new("x-class-not-a-finding")
         .with_element(element(fqn, &["src/alpha/"]))
+        .with_crate_entry(fqn, "src/alpha")
         .with_contract(parsed)
         .with_symbols(fqn, vec![type_symbol("Hooks", ApiSymbolKind::Type)]);
-    fixture.touch_entry("src/alpha");
 
     let findings = fixture.run();
     assert!(
@@ -2610,6 +2658,7 @@ fn 两类缺口各一条且不拆第二kind() {
     let fqn = "App.Core.Beta";
     let fixture = Fixture::new("two-gaps")
         .with_element(element(fqn, &["src/beta/"]))
+        .with_crate_entry(fqn, "src/beta")
         .with_contract(contract(
             fqn,
             &[(
@@ -2620,7 +2669,6 @@ fn 两类缺口各一条且不拆第二kind() {
             &[],
         ))
         .with_symbols(fqn, vec![]);
-    fixture.touch_entry("src/beta");
 
     let findings = fixture.run();
     let kinds: Vec<ArchiApiFindingKind> = findings.iter().map(|finding| finding.kind).collect();
@@ -2658,10 +2706,10 @@ fn 两类缺口各一条且不拆第二kind() {
 }
 
 // ===========================================================================
-// 十判据：`api` 两支首错短路 + 三条 pair 锚点
+// 十判据：并列段三步 + 实现段首错 + 三条 pair 锚点
 //
-// 元素锚点两支：`none` 支 2 步（`apiUnexpected → docMissing`）；`declared` 支 4 步
-// （`docMissing → apiEntryMissing → apiMissing → 一致性首条即停`）。三条 pair 锚点在
+// 元素锚点：并列段三步（`ⓐ apiUnexpected / schemaMissing → ⓑ docMissing → ⓒ apiEntryMissing`）
+// 各报一条、互不短路；实现段首错（`apiMissing → 一致性首条即停`）。三条 pair 锚点在
 // 元素循环之外，序恒 `nested → ref → shadowing`。
 // ===========================================================================
 
@@ -2677,6 +2725,7 @@ fn 留白支正向_载体在盘零判据() {
         }
         let fixture = Fixture::new(&format!("blank-doc-present-{index}"))
             .with_element(blank)
+            .with_entry(fqn, "none")
             .with_doc_fact(fqn, true);
         assert!(
             fixture.run().is_empty(),
@@ -2692,11 +2741,12 @@ fn 判据二留白未声明doc产出docmissing() {
     let fqn = "App.Core.Blank";
     let fixture = Fixture::new("doc-missing-none")
         .with_element(blank_element(fqn, &["src/blank/"]))
+        .with_entry(fqn, "none")
         .with_doc_fact(fqn, false);
 
     let findings = fixture.run();
     assert_eq!(count(&findings, ArchiApiFindingKind::DocMissing), 1);
-    assert_eq!(findings.len(), 1, "首错短路：只此一条");
+    assert_eq!(findings.len(), 1, "并列段只此一条：{findings:?}");
     assert_eq!(findings[0].category, "doc", "分类 = doc");
     assert_eq!(findings[0].element.as_deref(), Some(fqn));
     assert!(
@@ -2717,12 +2767,15 @@ fn 判据二留白未声明doc产出docmissing() {
     );
 }
 
-/// 边界（① 先于 ②）：`api = none` 的派生契约路径上冒出契约、且 `doc` 未声明 → 只一条
-/// `apiUnexpected`（`category == "entry"`），`docMissing` 零条（同元素首错即停）。
+/// 边界（并列段 ⓐ 与 ⓑ 互不短路）：`api = none` 的派生契约路径上冒出契约、且派生 md
+/// **不在盘** → 两条并列（`apiUnexpected` + `docMissing`）；此处两资产都在盘的形态（本用例
+/// 经 [`TempDir::write_contract`] 成对落盘）故只余 `apiUnexpected` 一条。
 #[test]
 fn 判据一留白契约在盘时不叠加docmissing() {
     let fqn = "App.Core.Blank";
-    let fixture = Fixture::new("doc-priority").with_element(blank_element(fqn, &["src/blank/"]));
+    let fixture = Fixture::new("doc-priority")
+        .with_element(blank_element(fqn, &["src/blank/"]))
+        .with_entry(fqn, "none");
     fixture
         .temp
         .write_contract(fqn, &crate::api::mod_test::empty_schema(fqn));
@@ -2731,14 +2784,14 @@ fn 判据一留白契约在盘时不叠加docmissing() {
     assert_eq!(
         count(&findings, ArchiApiFindingKind::ApiUnexpected),
         1,
-        "留白 + 派生契约在盘 ⇒ ① 命中：{findings:?}"
+        "留白 + 派生契约在盘 ⇒ 并列段 ⓐ 命中：{findings:?}"
     );
     assert_eq!(
         count(&findings, ArchiApiFindingKind::DocMissing),
         0,
-        "① 命中即短路，② MUST NOT 叠加"
+        "派生 md 在盘 ⇒ `docMissing` 不成立（并列段各判各的，不是被短路）"
     );
-    assert_eq!(findings.len(), 1, "首错短路：只此一条");
+    assert_eq!(findings.len(), 1, "本例只此一条：{findings:?}");
     assert_eq!(findings[0].category, "entry", "分类 = entry");
 }
 
@@ -2751,9 +2804,9 @@ fn 判据六声明支写doc零判据() {
     subject.doc = Some("guides/alpha.md".to_owned());
     let fixture = Fixture::new("declared-doc-no-finding")
         .with_element(subject)
+        .with_crate_entry(fqn, "src/alpha")
         .with_empty_schema(fqn)
         .with_doc_fact(fqn, true);
-    fixture.touch_entry("src/alpha");
 
     let findings = fixture.run();
     assert!(
@@ -2763,16 +2816,17 @@ fn 判据六声明支写doc零判据() {
     );
 }
 
-/// 边界（首错短路 · 声明支）：载体事实缺省 + 入口不可解析 + 一致性三个问题同场 → 各档
-/// 只留首个命中，MUST NOT 叠加。
+/// 边界（并列段 vs 实现段）：载体事实缺省 + 入口不可解析 + 实现段缺口同场 → 并列段三步
+/// 各报一条（互不短路），实现段只留首个命中（入口债 MUST NOT 遮蔽实现债）。
 #[test]
 fn 声明支首错短路逐档一条() {
-    // ④ 先于 ⑦：载体不在盘 + 入口不可解析 + 写了 doc
+    // ⓐ + ⓑ 并列：载体不在盘 + 写了 doc（入口写 `"none"`，故 ⓒ 零条）
     let fqn = "App.Core.Alpha";
     let mut subject = element(fqn, &["src/missing/"]);
     subject.doc = Some("guides/alpha.md".to_owned());
     let fixture = Fixture::new("short-circuit-doc-missing")
         .with_element(subject)
+        .with_entry(fqn, "none")
         .with_doc_fact(fqn, false);
     let findings = fixture.run();
     assert_eq!(
@@ -2787,7 +2841,8 @@ fn 声明支首错短路逐档一条() {
         "资产段并列两条（排序按 `kind` 的 ALL 序：`schemaMissing` 在 `docMissing` 之前）"
     );
 
-    // ⑦ 先于 ⑧：载体带 fence + 入口不可解析
+    // ⓒ 与实现段并列：载体带 fence + 入口不可解析 ⇒ 入口债与实现债各一条
+    // （入口不可用时导出集为空，实现段照判——入口债 MUST NOT 遮蔽实现债）
     let fqn = "App.Core.Gamma";
     let fixture = Fixture::new("short-circuit-entry-missing")
         .with_element(element(fqn, &["src/missing-gamma/"]))
@@ -2801,8 +2856,17 @@ fn 声明支首错短路逐档一条() {
             &[],
         ));
     let findings = fixture.run();
-    assert_eq!(findings.len(), 1, "只一条：{findings:?}");
-    assert_eq!(findings[0].kind, ArchiApiFindingKind::ApiEntryMissing);
+    assert_eq!(
+        findings
+            .iter()
+            .map(|finding| finding.kind)
+            .collect::<Vec<_>>(),
+        vec![
+            ArchiApiFindingKind::ApiEntryMissing,
+            ArchiApiFindingKind::ApiMissing
+        ],
+        "入口债（并列段 ⓒ）+ 实现债（实现段 ①）各一条：{findings:?}"
+    );
 }
 
 /// 边界（首错短路 · 一致性序）：`apiMissing` + `apiSignatureMismatch` +
@@ -2825,9 +2889,9 @@ fn 一致性三档首错即停() {
             &[("Pass", "App.Core.Other")],
         ))
         .with_element(element("App.Core.Other", &["src/other/"]))
+        .with_crate_entry(fqn, "src/alpha")
+        .with_crate_entry("App.Core.Other", "src/other")
         .with_symbols(fqn, vec![type_symbol("T", ApiSymbolKind::Type)]);
-    fixture.touch_entry("src/alpha");
-    fixture.touch_entry("src/other");
 
     let findings = fixture.run();
     let element_anchor: Vec<&ArchiApiFinding> = findings
@@ -2854,8 +2918,8 @@ fn 一致性三档首错即停() {
     );
 }
 
-/// 边界（两支互斥）：同一元素表里 `none` 元素与 `declared` 元素各报本支判据，互不串档；
-/// `none` 元素零 `apiEntryMissing`；`path` 空元素零判据。
+/// 边界（并列段与容器）：同一元素表里 `none` 元素与 `declared` 元素各报本支资产判据、
+/// 互不串档，**两者各自的入口债各一条**（入口判据与 `api` 状态正交）；`path` 空元素零判据。
 #[test]
 fn 两支互斥且容器零参与() {
     let blank = "App.Core.Blank";
@@ -2870,8 +2934,8 @@ fn 两支互斥且容器零参与() {
     let findings = fixture.run();
     assert_eq!(
         count(&findings, ArchiApiFindingKind::ApiEntryMissing),
-        0,
-        "`none` 支零 `apiEntryMissing`：{findings:?}"
+        2,
+        "两支各一条入口债（`api` 与 `entry` 正交）：{findings:?}"
     );
     let doc_missing: Vec<&ArchiApiFinding> = findings
         .iter()
@@ -3271,6 +3335,7 @@ fn 接口未写不产判据() {
     let fqn = "App.Core.Alpha";
     let fixture = Fixture::new("contract-not-written")
         .with_element(element(fqn, &["src/alpha/"]))
+        .with_crate_entry(fqn, "src/alpha")
         .with_symbols(
             fqn,
             vec![
@@ -3278,7 +3343,6 @@ fn 接口未写不产判据() {
                 type_symbol("T", ApiSymbolKind::Type),
             ],
         );
-    fixture.touch_entry("src/alpha");
     write_doc(
         &fixture.temp,
         fqn,
@@ -3324,8 +3388,9 @@ fn 补空schema即消且写坏装载期停摆() {
 
     let fqn = "App.Core.Alpha";
     // 代码零导出：空 schema 与代码事实一致 ⇒ 消失后不再有别条目（反证「零新增」）
-    let absent = Fixture::new("empty-schema-absent").with_element(element(fqn, &["src/alpha/"]));
-    absent.touch_entry("src/alpha");
+    let absent = Fixture::new("empty-schema-absent")
+        .with_element(element(fqn, &["src/alpha/"]))
+        .with_crate_entry(fqn, "src/alpha");
     let before = absent.run();
     assert_eq!(
         before
@@ -3339,8 +3404,8 @@ fn 补空schema即消且写坏装载期停摆() {
 
     let filled = Fixture::new("empty-schema-present")
         .with_element(element(fqn, &["src/alpha/"]))
+        .with_crate_entry(fqn, "src/alpha")
         .with_empty_schema(fqn);
-    filled.touch_entry("src/alpha");
     let after = filled.run();
     assert!(
         after.is_empty(),
@@ -3349,8 +3414,9 @@ fn 补空schema即消且写坏装载期停摆() {
     );
 
     // 同一份写坏：装载期停摆（MUST NOT 产半真报告）
-    let broken = Fixture::new("empty-schema-broken").with_element(element(fqn, &["src/alpha/"]));
-    broken.touch_entry("src/alpha");
+    let broken = Fixture::new("empty-schema-broken")
+        .with_element(element(fqn, &["src/alpha/"]))
+        .with_crate_entry(fqn, "src/alpha");
     broken.temp.write_contract(fqn, "{ \"$defs\": ");
     let error = super::load_contracts(broken.temp.root(), &broken.elements)
         .expect_err("非法 JSON 的接口定义 MUST 在装载期被拒");
@@ -3543,8 +3609,8 @@ fn 无构造通路零判据零警告() {
             r#""Store": {"type": "object", "x-class": true, "properties": {}}"#,
             "",
         ))
+        .with_crate_entry(fqn, "src/alpha")
         .with_symbols(fqn, vec![type_symbol("Store", ApiSymbolKind::Trait)]);
-    fixture.touch_entry("src/alpha");
 
     let findings = fixture.run();
     assert!(
@@ -3757,8 +3823,8 @@ fn 首错短路只留实现缺失() {
             &[],
             &[],
         ))
+        .with_crate_entry(fqn, "src/alpha")
         .with_symbols(fqn, vec![function("mismatched", vec![], ApiType::Bool)]);
-    fixture.touch_entry("src/alpha");
 
     let findings = fixture.run();
     assert_eq!(findings.len(), 1, "元素锚点每元素一条：{findings:?}");
@@ -3881,7 +3947,8 @@ fn not_on_disk命中形态与档位不变() {
 /// `Contract::from_schema` 投影，`doc_present` 显式为真（`docMissing` 不该抢镜）。
 fn judge(fqn: &str, definition: Option<Value>, symbols: Vec<ApiSymbol>) -> Vec<ArchiApiFinding> {
     let temp = TempDir::new("judge-definition");
-    // 入口在盘（否则 ① `apiEntryMissing` 会短路 ②③④，判据面测不到 `apiMissing`）
+    // 入口在盘且**显式声明**（未声明会恒产一条 `apiEntryMissing`，把判据读数染噪；
+    // 本 helper 的被测面是实现段，入口面在别处单测）
     temp.write("crates/core/archi/src/lib.rs", "");
     let mut defs = serde_json::Map::new();
     if let Some(definition) = definition {
@@ -3897,7 +3964,9 @@ fn judge(fqn: &str, definition: Option<Value>, symbols: Vec<ApiSymbol>) -> Vec<A
     symbol_map.insert(fqn.to_owned(), symbols);
     let mut doc_present = BTreeMap::new();
     doc_present.insert(fqn.to_owned(), true);
-    let elements = [element(fqn, &["crates/core/archi/"])];
+    let mut subject = element(fqn, &["crates/core/archi/"]);
+    subject.entry = Some("crates/core/archi/src/lib.rs".to_owned());
+    let elements = [subject];
     let contracts = [contract];
     let facts = ElementFacts::build(temp.root(), &elements, &[]);
 
@@ -4163,5 +4232,211 @@ fn 判据词汇十值三档七分类零变化() {
         category_of(ArchiApiFindingKind::ApiMissing),
         "contract",
         "`apiMissing` 的分组逐字不变"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// 并列段三步（ⓐ 资产 × api → ⓑ docMissing → ⓒ apiEntryMissing）：各报一条、互不短路
+// ---------------------------------------------------------------------------
+
+/// 取某 kind 的唯一一条 finding（先断言恰一条）。
+fn only(findings: &[ArchiApiFinding], kind: ArchiApiFindingKind) -> &ArchiApiFinding {
+    let matched: Vec<&ArchiApiFinding> = findings
+        .iter()
+        .filter(|finding| finding.kind == kind)
+        .collect();
+    assert_eq!(matched.len(), 1, "{kind:?} 应恰一条：{findings:?}");
+    matched[0]
+}
+
+/// 正向（并列段三步全报）：`api = declared` + schema 不在盘 + 文档不在盘 + `entry` 未声明
+/// ⇒ 恰 3 条（`schemaMissing` / `docMissing` / `apiEntryMissing`）——入口债不被资产段短路。
+#[test]
+fn 并列段三步各报一条互不短路() {
+    let fixture = Fixture::new("parallel-three-steps")
+        .with_element(element("App.Auth", &["src/auth/"]))
+        .with_doc_fact("App.Auth", false);
+    let findings = fixture.run();
+    assert_eq!(count(&findings, ArchiApiFindingKind::SchemaMissing), 1);
+    assert_eq!(count(&findings, ArchiApiFindingKind::DocMissing), 1);
+    assert_eq!(count(&findings, ArchiApiFindingKind::ApiEntryMissing), 1);
+    assert_eq!(findings.len(), 3, "三步恰三条：{findings:?}");
+    assert_eq!(
+        only(&findings, ArchiApiFindingKind::ApiEntryMissing)
+            .category
+            .as_str(),
+        "entry",
+        "入口债的分组是 `entry`"
+    );
+}
+
+/// 正向（入口债与实现债同报）：`api = declared` + schema 在盘且声明一条 op + `entry` 未
+/// 声明 ⇒ `apiEntryMissing` 一条 + `apiMissing` 一条——两条不同对象，MUST NOT 互斥。
+#[test]
+fn 入口债与实现债可同报() {
+    let fixture = Fixture::new("entry-and-contract-debt")
+        .with_element(element("App.Auth", &["src/auth/"]))
+        .with_contract(contract(
+            "App.Auth",
+            &[("run", json!({"params": [], "returns": {"type": "string"}}))],
+            &[],
+            &[],
+        ));
+    let findings = fixture.run();
+    assert_eq!(
+        count(&findings, ArchiApiFindingKind::ApiEntryMissing),
+        1,
+        "{findings:?}"
+    );
+    let missing = only(&findings, ArchiApiFindingKind::ApiMissing);
+    assert_eq!(
+        missing.target.as_deref(),
+        Some("run"),
+        "实现段照判，点名全部声明 op"
+    );
+    assert_eq!(
+        count(&findings, ArchiApiFindingKind::ApiUndeclared),
+        0,
+        "导出集为空 ⇒ `apiUndeclared` 自然归零（非特判）"
+    );
+}
+
+/// 正向（`api = none` 不豁免入口判据）：`api = none` + schema 不在盘 + 文档不在盘 +
+/// `entry` 未声明 ⇒ 恰 2 条（`docMissing` + `apiEntryMissing`）——`continue` 已删。
+#[test]
+fn 留白元素仍产入口债() {
+    let fixture = Fixture::new("blank-element-entry-debt")
+        .with_element(blank_element("App.Auth", &["src/auth/"]))
+        .with_doc_fact("App.Auth", false);
+    let findings = fixture.run();
+    assert_eq!(count(&findings, ArchiApiFindingKind::ApiEntryMissing), 1);
+    assert_eq!(count(&findings, ArchiApiFindingKind::DocMissing), 1);
+    assert_eq!(count(&findings, ArchiApiFindingKind::ApiUnexpected), 0);
+    assert_eq!(findings.len(), 2, "恰两条：{findings:?}");
+}
+
+/// 正向（`entry = "none"` 出口）：同元素写 `entry = "none"` ⇒ 零 finding（合法终态，
+/// 不产 `apiEntryMissing`）。
+#[test]
+fn 明说无入口零finding() {
+    let mut declared = blank_element("App.Auth", &["src/auth/"]);
+    declared.entry = Some("none".to_owned());
+    let fixture = Fixture::new("entry-none-disabled").with_element(declared);
+    let findings = fixture.run();
+    assert!(
+        findings.is_empty(),
+        "`entry = \"none\"` 是合法终态：{findings:?}"
+    );
+}
+
+/// 正向（三态读数）：`Resolved` ⇒ 零条；`Invalid(Malformed)` / `Invalid(NotOnDisk)` ⇒ 各一
+/// 条且文案为两值理由；`Absent(Undeclared)` ⇒ 一条且文案含「设计阶段」与 `entry = "none"`
+/// 出口。
+#[test]
+fn 入口债三态读数逐态() {
+    // ① Resolved：显式入口在盘
+    let resolved = Fixture::new("entry-state-resolved");
+    resolved.temp.write("src/auth/lib.rs", "");
+    let mut declared = element("App.Auth", &["src/auth/"]);
+    declared.entry = Some("src/auth/lib.rs".to_owned());
+    let findings = resolved.with_element(declared).run();
+    assert_eq!(
+        count(&findings, ArchiApiFindingKind::ApiEntryMissing),
+        0,
+        "可用入口零条：{findings:?}"
+    );
+
+    // ② Malformed：形态非法
+    let malformed = Fixture::new("entry-state-malformed");
+    let mut declared = element("App.Auth", &["src/auth/"]);
+    declared.entry = Some("../x.rs".to_owned());
+    let findings = malformed.with_element(declared).run();
+    let finding = only(&findings, ArchiApiFindingKind::ApiEntryMissing);
+    assert!(
+        finding.message.contains("形态非法") && finding.message.contains("../x.rs"),
+        "形态理由点名声明值：{}",
+        finding.message
+    );
+
+    // ③ NotOnDisk：形态合法但不在盘
+    let not_on_disk = Fixture::new("entry-state-not-on-disk");
+    let mut declared = element("App.Auth", &["src/auth/"]);
+    declared.entry = Some("src/auth/lib.rs".to_owned());
+    let findings = not_on_disk.with_element(declared).run();
+    let finding = only(&findings, ArchiApiFindingKind::ApiEntryMissing);
+    assert!(
+        finding.message.contains("尚未落地") && finding.message.contains("src/auth/lib.rs"),
+        "存在理由点名声明值：{}",
+        finding.message
+    );
+
+    // ④ Undeclared：未声明
+    let undeclared =
+        Fixture::new("entry-state-undeclared").with_element(element("App.Auth", &["src/auth/"]));
+    let findings = undeclared.run();
+    let finding = only(&findings, ArchiApiFindingKind::ApiEntryMissing);
+    assert!(
+        finding.message.contains("设计阶段"),
+        "未声明措辞点明设计阶段：{}",
+        finding.message
+    );
+    assert!(
+        finding.message.contains("entry = \"none\""),
+        "给出 `entry = \"none\"` 出口：{}",
+        finding.message
+    );
+    for retired in ["约定候选", "补约定入口"] {
+        assert!(
+            !finding.message.contains(retired),
+            "候选措辞已删（{retired}）：{}",
+            finding.message
+        );
+    }
+}
+
+/// 边界（实现段前置不读 `entry_state`）：入口不可用 + schema 在盘 + 接口声明 2 op ⇒ 仍产
+/// `apiMissing`（不是入口债一枝独大）；`apiUndeclared` 因导出集为空而零条。
+#[test]
+fn 实现段前置不读入口状态() {
+    let fixture = Fixture::new("impl-stage-independent-of-entry")
+        .with_element(element("App.Auth", &["src/auth/"]))
+        .with_contract(contract(
+            "App.Auth",
+            &[
+                ("run", json!({"params": [], "returns": {"type": "string"}})),
+                ("stop", json!({"params": [], "returns": {"type": "unit"}})),
+            ],
+            &[],
+            &[],
+        ));
+    let findings = fixture.run();
+    assert_eq!(count(&findings, ArchiApiFindingKind::ApiEntryMissing), 1);
+    assert!(
+        count(&findings, ArchiApiFindingKind::ApiMissing) >= 1,
+        "实现段照判：{findings:?}"
+    );
+    assert_eq!(count(&findings, ArchiApiFindingKind::ApiUndeclared), 0);
+}
+
+/// 异常（越界 / 重复在检查期不可达）：`EntryProblem` 恰两值——`OutsidePath` / `Duplicated`
+/// 在 `check.rs` 零匹配臂、零文案（入口越界 / 重复模型的停摆由装载期断言）。
+#[test]
+fn 检查期不见越界与重复两成因() {
+    let source = include_str!("check.rs");
+    for retired in [
+        "OutsidePath",
+        "Duplicated",
+        "entry_outside_path",
+        "duplicate_path",
+    ] {
+        assert_eq!(
+            source.matches(retired).count(),
+            0,
+            "`{retired}` 归装载期，检查期零命中"
+        );
+    }
+    assert!(
+        source.contains("EntryProblem::Malformed") && source.contains("EntryProblem::NotOnDisk"),
+        "两值理由各一臂"
     );
 }

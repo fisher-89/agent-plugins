@@ -5,7 +5,10 @@
 //! 扫文本反推行列——span 由反序列化同时产出。
 //!
 //! `path` 的基数随 `kind`（[`validate_path`]）：`package` 至多一条包根，
-//! `module` / `domain` / `composite` 不设上界。
+//! `module` / `composite` 不设上界。
+//!
+//! `entry` 的值面（[`validate_entry`]）：三态之一是唯一合法形态——省略（未声明）/
+//! `"none"`（明说无入口）/ 单个 repo 相对 POSIX 且以源文件扩展名结尾的路径。
 
 use std::collections::BTreeMap;
 
@@ -122,6 +125,16 @@ fn to_model(raw: RawDocument, source: &str) -> (Model, Vec<Diagnostic>) {
             raw_element.kind,
             &raw_element.path,
         ));
+        // `entry` 值面：解析期一道（非法形态让整份源停摆，MUST NOT 留给检查期分流）
+        if let Some(message) = validate_entry(&fqn, raw_element.entry.as_deref()) {
+            diagnostics.push(Diagnostic {
+                kind: DiagnosticKind::InvalidValue,
+                message,
+                file: String::new(),
+                line: line_of(source, span.start),
+                column: Some(column_of(source, span.start)),
+            });
+        }
         elements.push(Element {
             fqn,
             kind: raw_element.kind,
@@ -240,6 +253,33 @@ fn validate_apis(
         }
     }
     diagnostics
+}
+
+/// `entry` 的值面判据：三态里的「有入口」一支 MUST 是 repo 相对 POSIX 且以源文件
+/// 扩展名结尾的路径。
+///
+/// 判序固定（MUST NOT 交换）：**先比原文 `"none"` 再归一**——`"./none"` 归一后也是
+/// `"none"`，先归一等于给「明说无入口」开出第二种写法。其余情形一律按路径判：归一后
+/// 形态非法（绝对前缀 / 盘符 / `..` / 空段 / 空串）或末段不在源文件扩展名白名单内即
+/// `invalidValue`，文案并列三态与五个扩展名。
+///
+/// 归一与形态判据全部经既有单点（[`crate::api::paths::checked_root`] 与
+/// [`crate::scan::is_source_file`]），MUST NOT 在本层另写 `./` 剥离或第二份扩展名清单。
+fn validate_entry(fqn: &str, entry: Option<&str>) -> Option<String> {
+    let entry = entry?;
+    if entry == crate::api::paths::ENTRY_NONE {
+        return None;
+    }
+    let valid = crate::api::paths::checked_root(entry)
+        .is_some_and(|normalized| crate::scan::is_source_file(&normalized));
+    if valid {
+        return None;
+    }
+    Some(format!(
+        "元素 {fqn} 的 entry 值非法：`{entry}`——三态只有三种写法：省略（未声明，设计阶段）/ \
+         \"none\"（明说无入口）/ 单个 repo 相对路径且以源文件扩展名结尾\
+         （rs / ts / tsx / js / jsx）"
+    ))
 }
 
 /// `path` 的基数判据：`package` 至多一条包根（0 条 = 纯容器合法，1 条 = 包根

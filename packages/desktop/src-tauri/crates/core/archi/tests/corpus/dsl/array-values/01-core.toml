@@ -2,6 +2,6 @@
 kind = "package"
 
 [element."App.Auth"]
-kind = "domain"
+kind = "composite"
 path = ["./src/auth/", "./src/token/"]
 doc = "./src/auth/README.md"

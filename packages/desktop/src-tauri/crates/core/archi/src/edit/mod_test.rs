@@ -272,7 +272,7 @@ const CORE_SOURCE: &str = concat!(
     "gate = \"off\"\n",
     "\n",
     "[element.\"App.Auth\"]\n",
-    "kind = \"domain\"\n",
+    "kind = \"composite\"\n",
     "gate = \"warn\"\n",
 );
 
@@ -283,7 +283,7 @@ const HEADER_SOURCE: &str = concat!(
     "kind = \"package\"\n",
     "\n",
     "[element.\"App.Auth\"]\n",
-    "kind = \"domain\"\n",
+    "kind = \"composite\"\n",
     "gate = \"off\"\n",
     "\n",
     "[element.\"App.Billing\"]\n",
@@ -298,7 +298,7 @@ const HEADER_SOURCE: &str = concat!(
 /// 六个可清空位齐备（`entry` / `doc` / `summary`）。
 const FIELDS_SOURCE: &str = concat!(
     "[element.\"App.Auth\"]\n",
-    "kind = \"domain\"\n",
+    "kind = \"composite\"\n",
     "gate = \"warn\"\n",
     "entry = \"src/auth/token.ts\"\n",
     "doc = \"docs/auth.md\"\n",
@@ -308,7 +308,7 @@ const FIELDS_SOURCE: &str = concat!(
 /// 集合位齐备（`path` / `metadata`）。
 const COLLECTION_SOURCE: &str = concat!(
     "[element.\"App.Auth\"]\n",
-    "kind = \"domain\"\n",
+    "kind = \"composite\"\n",
     "path = [\"src/auth\"]\n",
     "metadata = { owner = \"core\" }\n",
 );
@@ -320,7 +320,7 @@ const DELETE_SOURCE: &str = concat!(
     "kind = \"package\"\n",
     "\n",
     "[element.\"App.Auth\"]\n",
-    "kind = \"domain\"\n",
+    "kind = \"composite\"\n",
     "\n",
     "[element.\"App.Billing\"]\n",
     "kind = \"module\"\n",
@@ -552,22 +552,26 @@ fn gate改成当前值产出零字节差异() {
     }
 }
 
-/// 可清空位的一臂：键名 + 「构造带该位三态的 spec」+ 「回读该位」。
+/// 可清空位的一臂：键名 + 「构造带该位三态的 spec」+ 「回读该位」+ 该位的合法写法样例。
 type ClearableArm = (
     &'static str,
     fn(&str, Option<Option<&str>>) -> ElementSpec,
     fn(&Element) -> Option<String>,
+    &'static str,
 );
 
 /// 正向（矩阵：3 位 × 3 态）：`entry` / `doc` / `summary` 的三态逐位可辨。
+///
+/// 设值样例按位分列：`entry` 的值面受解析期校验（repo 相对 + 源扩展名），写 "新值" 一类
+/// 非路径文本会在自证重解析时得到 `invalidValue`，故只有 `doc` / `summary` 用自由文本。
 #[test]
 fn 三态逐位可辨() {
     let cases: [ClearableArm; 3] = [
-        ("entry", spec_entry, read_entry),
-        ("doc", spec_doc, read_doc),
-        ("summary", spec_summary, read_summary),
+        ("entry", spec_entry, read_entry, "src/auth/token.ts"),
+        ("doc", spec_doc, read_doc, "新文档"),
+        ("summary", spec_summary, read_summary, "新摘要"),
     ];
-    for (key, build, read) in cases {
+    for (key, build, read, sample) in cases {
         const FQN: &str = "App.Auth";
 
         let untouched = apply_element_spec(FIELDS_SOURCE, &build(FQN, None)).expect("不动臂应成功");
@@ -582,11 +586,11 @@ fn 三态逐位可辨() {
         );
         assert_eq!(read(&element_of(&cleared, FQN)), None, "{key} 回读 None");
 
-        let written = apply_element_spec(FIELDS_SOURCE, &build(FQN, Some(Some("新值"))))
+        let written = apply_element_spec(FIELDS_SOURCE, &build(FQN, Some(Some(sample))))
             .expect("设值臂应成功");
         assert_eq!(
             read(&element_of(&written, FQN)),
-            Some("新值".to_owned()),
+            Some(sample.to_owned()),
             "{key} 回读新值"
         );
     }
@@ -658,7 +662,7 @@ fn 集合位清空即删键不写空集合() {
 /// 正向（矩阵：`gate` / `api` 两值）：封闭枚举位显式化缺省不是清空——插入键、无删键路径。
 #[test]
 fn 封闭枚举位显式化缺省不是清空() {
-    let source = concat!("[element.\"App.Auth\"]\n", "kind = \"domain\"\n");
+    let source = concat!("[element.\"App.Auth\"]\n", "kind = \"composite\"\n");
 
     let inserted = apply_element_spec(source, &gate_spec("App.Auth", GateTier::Off))
         .expect("显式化缺省应成功");
@@ -763,7 +767,7 @@ fn 新建元素按规范字段序整表写出() {
 fn 写面零重排且沿用原decor() {
     let decorated = concat!(
         "[element.\"App.Auth\"]\n",
-        "kind = \"domain\"\n",
+        "kind = \"composite\"\n",
         "  gate   =   \"warn\"   # 档位说明\n",
     );
     let rendered = apply_element_spec(decorated, &gate_spec("App.Auth", GateTier::Strict))
@@ -776,7 +780,7 @@ fn 写面零重排且沿用原decor() {
 
     let appendable = concat!(
         "[element.\"App.Auth\"]\n",
-        "kind = \"domain\"\n",
+        "kind = \"composite\"\n",
         "gate = \"warn\"\n",
         "path = [\"src/auth\"]\n",
     );
@@ -797,14 +801,14 @@ fn 写面零重排且沿用原decor() {
 
     let before_api = concat!(
         "[element.\"App.Auth\"]\n",
-        "kind = \"domain\"\n",
+        "kind = \"composite\"\n",
         "gate = \"warn\"\n",
         "entry = \"./packages/desktop/src/auth/token.ts\"\n",
         "api = \"declared\"\n",
     );
     let after_api = concat!(
         "[element.\"App.Auth\"]\n",
-        "kind = \"domain\"\n",
+        "kind = \"composite\"\n",
         "gate = \"warn\"\n",
         "api = \"declared\"\n",
         "entry = \"./packages/desktop/src/auth/token.ts\"\n",
@@ -838,7 +842,7 @@ fn 写面零重排且沿用原decor() {
 
     let plain = concat!(
         "[element.\"App.Auth\"]\n",
-        "kind = \"domain\"\n",
+        "kind = \"composite\"\n",
         "gate = \"warn\"\n",
         "path = [\"src/auth\"]\n",
     );
@@ -859,7 +863,7 @@ fn 写面零重排且沿用原decor() {
 fn 在案元素给kind即拒() {
     let spec = ElementSpec {
         fqn: "App.Auth".to_owned(),
-        kind: Some(ElementKind::Domain),
+        kind: Some(ElementKind::Composite),
         ..Default::default()
     };
     let failure = apply_element_spec(CORE_SOURCE, &spec).expect_err("在案 + kind 应拒");
@@ -1595,7 +1599,7 @@ fn 定位目标文件并零写盘() {
     temp.write_model("01-core.toml", "[element.\"App\"]\nkind = \"package\"\n");
     let auth_path = temp.write_model(
         "02-auth.toml",
-        "[element.\"App.Auth\"]\nkind = \"domain\"\ngate = \"off\"\n",
+        "[element.\"App.Auth\"]\nkind = \"composite\"\ngate = \"off\"\n",
     );
     let before = temp.snapshot();
 
@@ -1987,7 +1991,7 @@ fn 两入口共用同一判据措辞() {
 
     let declared = ElementSpec {
         fqn: "App.Auth".to_owned(),
-        kind: Some(ElementKind::Domain),
+        kind: Some(ElementKind::Composite),
         ..Default::default()
     };
     let from_plan = plan_element_upsert(temp.root(), &declared).expect_err("plan 应拒");
@@ -2127,7 +2131,7 @@ fn 有子元素拒绝删除() {
             "kind = \"package\"\n",
             "\n",
             "[element.\"App.Auth\"]\n",
-            "kind = \"domain\"\n",
+            "kind = \"composite\"\n",
             "\n",
             "[element.\"App.Auth.Token\"]\n",
             "kind = \"module\"\n",
@@ -2212,7 +2216,7 @@ fn 删除判据次序固定() {
             "path = [\"a\", \"b\"]\n",
             "\n",
             "[element.\"App.Auth\"]\n",
-            "kind = \"domain\"\n",
+            "kind = \"composite\"\n",
         ),
     );
     let failure =
@@ -2227,7 +2231,7 @@ fn 删除判据次序固定() {
             "kind = \"package\"\n",
             "\n",
             "[element.\"App.Auth\"]\n",
-            "kind = \"domain\"\n",
+            "kind = \"composite\"\n",
             "\n",
             "[element.\"Other\"]\n",
             "kind = \"module\"\n",
@@ -2275,7 +2279,7 @@ fn 新关系落from元素所在文件() {
         "02-auth.toml",
         concat!(
             "[element.\"App.Auth\"]\n",
-            "kind = \"domain\"\n",
+            "kind = \"composite\"\n",
             "\n",
             "[element.\"App.Token\"]\n",
             "kind = \"module\"\n",
@@ -3004,7 +3008,7 @@ fn 回填后计数等于回读计数() {
         "kind = \"package\"\n",
         "\n",
         "[element.\"App.Auth\"]\n",
-        "kind = \"domain\"\n",
+        "kind = \"composite\"\n",
         "\n",
         "[[relation]]\n",
         "from = \"App.Auth\"\n",
@@ -3714,7 +3718,7 @@ fn 集合删除一把落净且计数随动() {
         "kind = \"module\"\n",
         "\n",
         "[element.\"A.X\"]\n",
-        "kind = \"domain\"\n",
+        "kind = \"composite\"\n",
         "\n",
         "[element.\"A.X.Y\"]\n",
         "kind = \"module\"\n",
@@ -4199,13 +4203,13 @@ fn 单文件闭包删净() {
             "kind = \"package\"\n",
             "\n",
             "[element.\"App.Core\"]\n",
-            "kind = \"domain\"\n",
+            "kind = \"composite\"\n",
             "\n",
             "[element.\"App.Core.Store\"]\n",
             "kind = \"module\"\n",
             "\n",
             "[element.\"App.Other\"]\n",
-            "kind = \"domain\"\n",
+            "kind = \"composite\"\n",
             "\n",
             "[[relation]]\n",
             "from = \"App.Core.Store\"\n",
@@ -4250,7 +4254,7 @@ fn 跨文件闭包拒并点名() {
     let temp = TempDir::new("cascade-cross-file");
     temp.write_model(
         "01-core.toml",
-        "[element.\"App\"]\nkind = \"package\"\n\n[element.\"App.Core\"]\nkind = \"domain\"\n",
+        "[element.\"App\"]\nkind = \"package\"\n\n[element.\"App.Core\"]\nkind = \"composite\"\n",
     );
     temp.write_model(
         "02-more.toml",
@@ -5465,8 +5469,8 @@ const ROOT_PLAN_SOURCE: &str = concat!(
     "path = [\"src/billing\"]\n",
 );
 
-/// 正向：模型含跨元素同根、写回该元素 ⇒ `WriteOutcome.warnings` 含一条 `ambiguousOwner`
-/// （写面走通用例的 `warnings` 集合按新判据复核）。
+/// 正向：模型含跨元素同根、写回该元素 ⇒ `WriteOutcome.warnings` 含一条 `duplicatePath`
+/// （写面走通用例的 `warnings` 集合按新判据复核；装订期同一个诊断词让整图停摆）。
 #[test]
 #[allow(non_snake_case)]
 fn plan_element_upsert写回后报根冲突() {
@@ -5488,15 +5492,15 @@ fn plan_element_upsert写回后报根冲突() {
     let ambiguous = plan
         .warnings
         .iter()
-        .filter(|warning| warning.kind == "ambiguousOwner")
+        .filter(|warning| warning.kind == "duplicatePath")
         .count();
     assert_eq!(ambiguous, 1, "写面复核第 6 条判据：{:?}", plan.warnings);
     let severity = plan
         .warnings
         .iter()
-        .find(|warning| warning.kind == "ambiguousOwner")
+        .find(|warning| warning.kind == "duplicatePath")
         .map(|warning| warning.severity)
-        .expect("歧义条目在案");
+        .expect("重复根条目在案");
     assert_eq!(severity, "warn", "写面只提示不阻断");
 }
 
@@ -5545,4 +5549,11 @@ fn plan_element_upsert零第二次读盘() {
         1,
         "调用实参含 `model`（机械补参的唯一调用点）"
     );
+    for retired in ["ambiguousOwner", "DuplicatePath"] {
+        assert_eq!(
+            source.matches(retired).count(),
+            0,
+            "`edit/mod.rs` 零 `{retired}` 字面量（第 6 条的判据与词表在 `warnings.rs` 单点）"
+        );
+    }
 }

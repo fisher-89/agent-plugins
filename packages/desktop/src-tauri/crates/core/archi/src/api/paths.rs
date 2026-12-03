@@ -1,17 +1,25 @@
 //! 模块资产与生成物路径单点：`<root>` 归一、资产落点（`<叶段>.md` 文档 /
-//! `<叶段>.schema.json` 接口，文件名只取 FQN 叶段）、生成物落点、入口解析链与形态判定、
-//! TS import specifier、跨域 `$ref` 相对前缀。
+//! `<叶段>.schema.json` 接口，文件名只取 FQN 叶段）、生成物落点、入口三态与形态判定、
+//! 范围判据原语、TS import specifier、跨域 `$ref` 相对前缀。
 //!
-//! **几乎全是路径运算，零 IO**：[`entry_state`] / [`generation_entry`] 的存在性探测是
-//! 唯一例外——它们必须看盘才能回答「入口在哪」；[`entry_candidates`] 的候选派生
-//! **纯文本、零 IO**。资产目录
-//! 经 [`foundation::layout::archi_models_dir`]、契约索引经
-//! [`foundation::layout::archi_graph_dir`] 派生：本文件 MUST NOT 行内拼 `models` /
-//! `graph` 段，MUST NOT 手算 `../` 层数（值形态由本文件单点产出，消费方零字面量）。
+//! **几乎全是路径运算，零 IO**：[`entry_state`] 的存在性探测是唯一例外——它必须看盘
+//! 才能回答「入口在不在」；[`generation_entry`]（声明即信任）零读盘。资产目录经
+//! [`foundation::layout::archi_models_dir`] 派生：本文件 MUST NOT 行内拼 `models` 段，
+//! MUST NOT 手算 `../` 层数（值形态由本文件单点产出，消费方零字面量）。
 //!
-//! **生成物落点 = 实现入口同级**（`<入口目录>/<入口主干>.i.<ext>`）：元素根路径
-//! （`path.first()`）只回答「根在哪」，MUST NOT 参与落点派生；`#[path]` 的值因此恒为
-//! 文件名（零 `../`）。
+//! **`entry` = 元素的唯一出入口（三态）**：未声明（设计阶段）/ [`ENTRY_NONE`]（明说无入口）
+//! / 单个 repo 相对路径（有入口）。入口派生**只读显式 `entry`**——约定候选（目录内
+//! `index.ts(x)` / `src/lib.rs`）已不存在，`path` MUST NOT 参与入口推导。
+//!
+//! **`path` = 元素的覆盖范围**：多值、目录型或文件型；首条只经 [`main_root`] 作「根在哪」
+//! 的取值（透传命名与 crate 名诊断），MUST NOT 参与入口或落点派生。
+//!
+//! **生成物落点 = 实现入口同级**（`<入口目录>/<入口主干>.i.<ext>`）：元素根路径只回答
+//! 「根在哪」；`#[path]` 的值因此恒为文件名（零 `../`）。
+//!
+//! **范围判据单一实现**（[`range_covers`] / [`ranges_overlap`] / [`ranges_strictly_held`] /
+//! [`within_path`]）：落位（I4）、同级互不包含（I5）、子范围严格包含（I6）共用同一份归一
+//! 与前缀比较，MUST NOT 在 `graph` / `drift` / 写面各写一份 trim 或前缀比较。
 //!
 //! **路径形态校验是四类派生的共同前置**：[`contract_path`] / [`schema_path`] /
 //! [`generated_path`] / [`entry_state`] 一律**可失败**（非法形态 → `None` /
@@ -24,33 +32,36 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};
 
-use foundation::layout::{archi_graph_dir, archi_models_dir};
+use foundation::layout::archi_models_dir;
 
 use super::SCHEMA_FILE_SUFFIX;
-use crate::dto::ArchiElement;
+use crate::dto::{ArchiElement, EntryAbsence};
 
-/// 索引文件名（`<archi_graph_dir>/INDEX.toml`，全局唯一一份；写盘目标与孤儿扫描
-/// 收面共用同一持有者）。
-pub(crate) const INDEX_FILE_NAME: &str = "INDEX.toml";
+/// `entry` 的第二态字面量（「明说无入口」）——**唯一持有者**：解析期值面、入口三态
+/// 判定与跨元素唯一判据都读它，MUST NOT 在别处手写该字面量。
+///
+/// 判序纪律：**先比原文再归一**——`"./none"` 归一后也是 `"none"`，若先归一会给「明说
+/// 无入口」开出第二种写法。
+pub(crate) const ENTRY_NONE: &str = "none";
 
-/// 入口形态（封闭三值）：由「入口与元素根的关系」派生（[`form_of`]），供
-/// `EmitTarget.form`（TS 侧形态位；`ts_import_specifier` 待接线）。
+/// 入口形态（封闭三值）：只由**入口自身**派生（[`form_of`]），供 `EmitTarget.form`
+/// （TS 侧形态位；`ts_import_specifier` 待接线）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EntryForm {
     /// `<dir>/src/lib.rs`（crate 形态）
     Crate,
     /// `<dir>/mod.rs` / `<dir>/index.ts(x)`（目录形态）
     SubdirModule,
-    /// 单文件形态（元素根本身即模块文件）
+    /// 其余（单文件模块 / 未接线的形态）
     SingleFile,
 }
 
-/// 入口不可用的理由（封闭四值）：与 `apiEntryMissing` 的四条理由一一对应（形态 /
-/// 落位 / 存在 / 跨元素唯一）。
+/// 入口不可用的理由（封闭二值）：与 `apiEntryMissing` 的两条理由一一对应（形态 /
+/// 存在）。落位（I4）与跨元素唯一（I8）在装载期停摆，检查期根本看不到那样的图，故
+/// 不在本枚举内。
 ///
-/// 每个变体自带载荷（`entry` 是归一后的声明值、`other_fqn` 是冲突方），判据结论因此
-/// 自带措辞素材——`check` 不再回读模型字段拼文案，也不必为拿冲突方再跑一遍比对。
-/// **MUST NOT 进结构化诊断**（九类诊断会让整图停摆），只经 `apiFindings` 出线。
+/// 每个变体自带载荷（`entry` 是归一后的声明值），判据结论因此自带措辞素材——`check`
+/// 不再回读模型字段拼文案。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EntryProblem {
     /// 声明的 `entry` 不是 repo 相对 POSIX 形态（基准判据）
@@ -58,43 +69,31 @@ pub enum EntryProblem {
         /// 归一后的声明值
         entry: String,
     },
-    /// 声明的 `entry` 落在本元素全部 `path` 之外（落位判据）
-    OutsidePath {
-        /// 归一后的声明值
-        entry: String,
-    },
-    /// 声明或默认命中的入口不在盘上（存在判据）
+    /// 声明的入口不在盘上（存在判据；契约先行合法）
     NotOnDisk {
         /// 归一后的声明值
         entry: String,
     },
-    /// 与另一元素解析到同一入口文件（跨元素唯一判据）
-    Duplicated {
-        /// 归一后的声明值
-        entry: String,
-        /// 冲突方元素 FQN
-        other_fqn: String,
-    },
 }
 
-/// 入口解析链的结论（封闭三态）。
+/// 入口解析的结论（封闭三态：有值 / 不可用 / 缺席）。
 ///
 /// `Resolved` 的 `form` 只供 `EmitTarget.form`（TS 侧形态位，本期零 `.i.ts` 实例），
 /// `entry` 是落点派生与取数的唯一输入；`Absent` 是**合法终态**（该元素不参与契约面），
-/// MUST NOT 用 `api = none` 冒充——「没有门」与「明说无公共 API」是两个事实。
+/// 且两值可分（未声明 = 设计阶段；`none` = 明说无入口）——MUST NOT 用 `api = none` 冒充。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EntryState {
     /// 可用入口：形态位 + repo 相对入口路径
     Resolved {
-        /// 入口形态（由入口与根的关系派生）
+        /// 入口形态（只由入口自身派生）
         form: EntryForm,
         /// 入口的 repo 相对 POSIX 路径
         entry: String,
     },
-    /// 有入口事实但被判不可用（四理由各带载荷）
+    /// 有入口事实但被判不可用（两理由各带载荷）
     Invalid(EntryProblem),
-    /// 无入口事实（未声明且无约定默认，或约定默认全不落盘）
-    Absent,
+    /// 无入口事实（未声明 / 明说无入口）
+    Absent(EntryAbsence),
 }
 
 /// 生成物种类（封闭二值）。
@@ -120,22 +119,21 @@ impl GeneratedKind {
 ///
 /// 两个消费面对 `Unknown` 的处置不同，且都由本文件的单点函数回答：
 /// - **取数面**（[`crate::api::extract`]）：`Unknown` → 零符号（不猜测语法）；
-/// - **生成物面**（[`generated_kind`]）：`Unknown` → [`GeneratedKind::Rust`]（入口不带
-///   前端扩展名即 Rust 形态，判据见该函数 doc）。
+/// - **生成物面**（[`generated_kind`]）：`Unknown` → `None`（无生成物种类可派生）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Language {
     /// `.rs`
     Rust,
     /// `.ts` / `.tsx` / `.js` / `.jsx`
     TypeScript,
-    /// 其余（取数面按「零符号」处置；生成物面按 [`generated_kind`] 的判据）
+    /// 其余（取数面按「零符号」处置；生成物面见 [`generated_kind`] 的 `None`）
     Unknown,
 }
 
-/// 元素根路径归一：`\` → `/`、循环剥前导 `./`、去尾 `/`。
+/// 元素范围条目归一：`\` → `/`、循环剥前导 `./`、去尾 `/`。
 ///
-/// **MUST NOT 去文件扩展名**——`<root>` 是模块身份，文件型根的扩展名正是「根即入口」
-/// 的判据（[`entry_candidates`] 的 ②），剥掉它就会把单文件根降级成目录型根。
+/// **MUST NOT 去文件扩展名**——扩展名是**型态判据**（[`range_covers`] 与
+/// [`within_path`] 据此区分文件型 / 目录型范围），剥掉它就会把单文件范围降级成目录型。
 pub fn normalize_root(raw: &str) -> String {
     let unified = raw.replace('\\', "/");
     let mut trimmed = unified.as_str();
@@ -268,27 +266,57 @@ pub fn directory(root: &Path) -> PathBuf {
     archi_models_dir(root)
 }
 
-/// 索引文件路径（`<archi_graph_dir>/INDEX.toml`，全局唯一一份）。
-///
-/// 索引与契约目录首次分家：本函数 MUST NOT 由 `directory(root).join(…)` 派生。
-pub fn index_path(root: &Path) -> PathBuf {
-    archi_graph_dir(root).join(INDEX_FILE_NAME)
-}
-
 /// 语言 → 生成物种类（分派单点；MUST NOT 让调用方各自 match 语言再拼
 /// [`GeneratedKind`]）。
 ///
-/// **输入是入口的扩展名**（入口恒带扩展名：目录型根的四个约定候选全是 `*.rs` /
-/// `*.ts(x)`）。`Unknown` 归 `Rust` **不是猜测**：显式 `entry` 若指向 `.md` 一类非源
-/// 文件，取数面本就零符号，生成物面按 Rust 形态渲染是唯一能承接的分支；真正不可判的
-/// 语言（`.py` / `.go` 等）不存在于入口里，即便出现也只有 Rust 一侧的渲染器能承接——
-/// 把它静默丢弃会让 `render_all` 少出一份生成物，那是比「按 Rust 形态渲染」更坏的静默
-/// 失败。
-pub fn generated_kind(language: Language) -> GeneratedKind {
+/// **输入是入口的扩展名**。`Unknown` → `None`（该入口派生不出生成物种类）：显式 `entry`
+/// 若指向 `.md` 一类非源文件，取数面本就零符号、渲染侧也无形态可承接——静默按 Rust 渲染
+/// 会让「入口写错了」变成「生成物看着正常」，那是比少一份生成物更坏的静默失败。
+pub fn generated_kind(language: Language) -> Option<GeneratedKind> {
     match language {
-        Language::TypeScript => GeneratedKind::TypeScript,
-        Language::Rust | Language::Unknown => GeneratedKind::Rust,
+        Language::TypeScript => Some(GeneratedKind::TypeScript),
+        Language::Rust => Some(GeneratedKind::Rust),
+        Language::Unknown => None,
     }
+}
+
+/// 生成物的 repo 相对落点（`<入口目录>/<入口主干>.i.<ext>`）——落点派生的**唯一实现**。
+///
+/// 入参是**入口**而非元素根：落点是入口的单值函数（无入口即无路径可派生）。`<入口主干>`
+/// = 文件名最后一次 `.` 之前的部分（无 `.` 或主干为空 → 整个文件名，MUST NOT 丢文件名）。
+/// 形态非法 → `None`（同 [`checked_root`] 的判据，见模块 doc 的安全边界）。
+pub(crate) fn generated_rel(entry: &str, kind: GeneratedKind) -> Option<String> {
+    let entry = checked_root(entry)?;
+    let (directory, file) = match entry.rsplit_once('/') {
+        Some((directory, file)) => (Some(directory), file),
+        None => (None, entry.as_str()),
+    };
+    let stem = match file.rsplit_once('.') {
+        Some((stem, _)) if !stem.is_empty() => stem,
+        _ => file,
+    };
+    let name = format!("{stem}.i.{}", kind.extension());
+    Some(match directory {
+        Some(directory) => format!("{directory}/{name}"),
+        None => name,
+    })
+}
+
+/// 文件名是否**形如生成物**（末段 `<主干>.i.<ext>`、`ext ∈ {rs, ts, tsx, js, jsx}`、
+/// 主干非空）——孤儿扫描的命名判据单点。
+///
+/// **刻意比 [`generated_rel`] 宽**：落点只产 `.rs` / `.ts`（[`GeneratedKind`] 二值），本
+/// 判据要**发现**历史遗留的 `.i.tsx` / `.i.js`——它们是应当清理的旧生成物，漏掉会让孤儿
+/// 扫描永远看不见它们。
+pub(crate) fn is_generated_file_name(name: &str) -> bool {
+    if !crate::scan::is_source_file(name) {
+        return false;
+    }
+    let Some((stem, _)) = name.rsplit_once('.') else {
+        return false;
+    };
+    stem.rsplit_once('.')
+        .is_some_and(|(module, marker)| marker == "i" && !module.is_empty())
 }
 
 /// FQN 叶段（最后一个点分段）——契约资产文件名的主干。
@@ -372,212 +400,142 @@ pub fn schema_fqn(relative: &Path) -> Option<String> {
     is_fqn(&fqn).then_some(fqn)
 }
 
-/// 元素生成物路径：`<入口目录>/<入口主干>.i.rs` / `.i.ts`（与**入口**同级）。
+/// 元素生成物路径（绝对）：[`generated_rel`] 的 `root` 锚定形态。
 ///
-/// 入参是**入口**而非元素根：落点是入口的单值函数（无入口即无路径可派生），元素根
-/// 只回答「根在哪」。`<入口主干>` = 文件名最后一次 `.` 之前的部分（无 `.` 或主干为空
-/// → 整个文件名，MUST NOT 丢文件名）。`#[path]` 的值即本函数结果的文件名（零 `../`）。
-///
+/// 落点派生只在 [`generated_rel`] 一处（`#[path]` 的值即该结果的文件名，零 `../`）；
 /// 形态非法 → `None`（同 [`checked_root`] 的判据，见模块 doc 的安全边界）。
 pub fn generated_path(root: &Path, entry: &str, kind: GeneratedKind) -> Option<PathBuf> {
-    let entry = checked_root(entry)?;
-    let (directory, file) = match entry.rsplit_once('/') {
-        Some((directory, file)) => (Some(directory), file),
-        None => (None, entry.as_str()),
-    };
-    let stem = match file.rsplit_once('.') {
-        Some((stem, _)) if !stem.is_empty() => stem,
-        _ => file,
-    };
-    let name = format!("{stem}.i.{}", kind.extension());
-    Some(match directory {
-        Some(directory) => root.join(directory).join(name),
-        None => root.join(name),
-    })
+    Some(root.join(generated_rel(entry, kind)?))
 }
 
-/// 入口候选（**纯文本、零 IO、按优先序**）：三态解析链的唯一产出点。
+/// 入口解析的**检查面**：判据 / 投影 / `bootstrap` / `element_symbols` 的唯一入口——
+/// 要求入口**在盘**。
 ///
-/// ```text
-/// ① 显式 entry（归一后）                        → [entry]        唯一候选
-/// ② 文件型根（末段扩展名 ∈ {rs,ts,tsx,js,jsx}） → [<root>]       根文件自身即模块
-/// ③ 目录型根（语言无关，按序取首个落盘者）
-///    → [<root>/src/lib.rs, <root>/mod.rs, <root>/index.ts, <root>/index.tsx]
-/// ④ 其余（`path` 空 / `<root>` 形态非法）        → []
-/// ```
+/// 与 [`generation_entry`]（生成面）共用 [`resolve`] 的同一条链（三态判定与形态派生零
+/// 副本），唯一差别是存在判据。MUST NOT 在此新增第二份判定。
+pub fn entry_state(root: &Path, element: &ArchiElement) -> EntryState {
+    resolve(root, element, true)
+}
+
+/// 入口解析的**生成面**：生成物渲染的唯一入口——**声明即信任**（声明的入口跳过在盘
+/// 判据，契约先行的新模块因此获得生成物）。
 ///
-/// **不做校验**：形态非法的声明原样返回，由 [`entry_state`] 判
-/// [`EntryProblem::Malformed`]——这里滤空就分不清「声明非法」与「没有声明」。
+/// 与检查面的差别只有 `require_present`：MUST NOT 在此新增第二条派生规则。
+pub fn generation_entry(root: &Path, element: &ArchiElement) -> EntryState {
+    resolve(root, element, false)
+}
+
+/// 入口三态判定的**唯一判定点**：**读盘只在此**（`is_file`）。
 ///
-/// ③ **MUST NOT 做语言判定**：目录型根没有扩展名（`language_of` 对它是 `Unknown`），
-/// 按语言分派会让前端目录根的 `index.ts(x)` 候选失效。四种形态互不相交，按序取首个
-/// 落盘者即够。`<dir>/lib.rs` 不在列（crate 的 `lib.rs` 恒在 `src/` 下），
-/// `<dir>.rs` / `<dir>.ts` / `<dir>.tsx` 也不在列（对目录型根只能指到 `path` 之外的
-/// 兄弟文件，必违落位判据）。
-pub fn entry_candidates(element: &ArchiElement) -> Vec<String> {
-    if let Some(declared) = &element.entry {
-        return vec![normalize_root(declared)];
-    }
-    let Some(root) = element.path.first().and_then(|raw| checked_root(raw)) else {
-        return Vec::new();
+/// 判序固定（MUST NOT 增分支）：原文 `"none"` → 第二态；否则归一（形态非法 ⇒
+/// [`EntryProblem::Malformed`]）→ 检查面的在盘判据（缺 ⇒ [`EntryProblem::NotOnDisk`]）
+/// → `Resolved`。
+///
+/// 落位（I4）与跨元素唯一（I8）**不在这里**：两者是装载期停摆判据
+/// （[`crate::graph::ModelGraph::diagnostics`]），检查期根本看不到那样的图。
+fn resolve(root: &Path, element: &ArchiElement, require_present: bool) -> EntryState {
+    let Some(declared) = element.entry.as_deref() else {
+        return EntryState::Absent(EntryAbsence::Undeclared);
     };
-    if crate::scan::is_source_file(&root) {
-        return vec![root];
+    if declared == ENTRY_NONE {
+        return EntryState::Absent(EntryAbsence::Disabled);
     }
-    vec![
-        format!("{root}/src/lib.rs"),
-        format!("{root}/mod.rs"),
-        format!("{root}/index.ts"),
-        format!("{root}/index.tsx"),
-    ]
-}
-
-/// 入口解析链的**检查面**：判据 / 投影 / `bootstrap` / `element_symbols` 的唯一
-/// 入口——要求入口**在盘**（三态与四条判据逐字不变）。
-///
-/// 与 [`generation_entry`]（生成面）共用 [`resolve`] 的同一条解析链：候选派生、
-/// 归一、判序与形态派生零副本，唯一差别是存在判据。MUST NOT 在此复制第二份候选
-/// 派生。
-pub fn entry_state(root: &Path, elements: &[ArchiElement], element: &ArchiElement) -> EntryState {
-    resolve(root, elements, element, true)
-}
-
-/// 入口解析链的**生成面**：生成物渲染与 `INDEX.toml` 的 `generated` 列的唯一入口
-/// ——**声明即信任**（显式声明了 `entry` 的元素跳过在盘判据，契约先行的新模块因此
-/// 获得生成物）。
-///
-/// 三条信任规则：① 声明了 `entry` ⇒ 信任声明并跳过在盘判据；② 文件型根 ⇒ 取根自身
-/// （根文件是否在盘不改变「根即入口」）；③ 目录型根且未声明 `entry` ⇒ 仍 `Absent`、
-/// 零产出（四个约定候选靠「首个落盘者」定序，全不在盘时无从选择——MUST NOT 用语言 /
-/// 位置启发式替代）。MUST NOT 在此复制第二份候选派生，MUST NOT 新增第四条规则。
-pub fn generation_entry(
-    root: &Path,
-    elements: &[ArchiElement],
-    element: &ArchiElement,
-) -> EntryState {
-    resolve(root, elements, element, false)
-}
-
-/// 入口解析链的判定（三态）与四条判据的唯一判定点：**读盘只在此**（`is_file`）。
-///
-/// 显式声明走 ①（基准 → 落位 → 存在 → 唯一，判序固定、MUST NOT 增分支）；否则由
-/// [`entry_candidates`] 按序取**首个**落盘者，再对命中者补跑落位与唯一两条判据
-/// （约定默认不会「越界」之外还有别的形态问题：候选由本文件拼出，形态必然合法）。
-///
-/// `require_present` 是**两面唯一的差别**：`true` = 检查面（[`entry_state`]）、
-/// `false` = 生成面（[`generation_entry`]，声明即信任）。生成面在约定默认分支多一条
-/// 兜底——候选恰一条且是源文件形态（即 `entry_candidates` 的 ② 文件型根）时取根
-/// 自身；目录型根的四候选全不落盘仍 `Absent`。
-fn resolve(
-    root: &Path,
-    elements: &[ArchiElement],
-    element: &ArchiElement,
-    require_present: bool,
-) -> EntryState {
-    if let Some(declared) = &element.entry {
-        let declared = normalize_root(declared);
-        if !is_repo_relative(&declared) {
-            return EntryState::Invalid(EntryProblem::Malformed { entry: declared });
-        }
-        if !within_path(element, &declared) {
-            return EntryState::Invalid(EntryProblem::OutsidePath { entry: declared });
-        }
-        if require_present && !root.join(&declared).is_file() {
-            return EntryState::Invalid(EntryProblem::NotOnDisk { entry: declared });
-        }
-        if let Some(other_fqn) = duplicate_of(elements, element, &declared) {
-            return EntryState::Invalid(EntryProblem::Duplicated {
-                entry: declared,
-                other_fqn: other_fqn.to_owned(),
-            });
-        }
-        return EntryState::Resolved {
-            form: form_of(&declared, element),
-            entry: declared,
-        };
+    let normalized = normalize_root(declared);
+    let malformed = checked_root(declared).is_none() || !crate::scan::is_source_file(&normalized);
+    if malformed {
+        return EntryState::Invalid(EntryProblem::Malformed { entry: normalized });
     }
-    let candidates = entry_candidates(element);
-    let found = candidates
-        .iter()
-        .find(|candidate| root.join(candidate).is_file())
-        .cloned()
-        // 生成面兜底：候选恰一条即文件型根（① 已在函数首部返回、④ 产出空表），
-        // 根文件自身即模块——MUST NOT 按扩展名 / 目录存在性猜目录型根的入口
-        .or_else(|| {
-            let file_root = candidates.len() == 1 && crate::scan::is_source_file(&candidates[0]);
-            (!require_present && file_root).then(|| candidates[0].clone())
-        });
-    let Some(found) = found else {
-        return EntryState::Absent;
-    };
-    if !within_path(element, &found) {
-        return EntryState::Invalid(EntryProblem::OutsidePath { entry: found });
-    }
-    if let Some(other_fqn) = duplicate_of(elements, element, &found) {
-        return EntryState::Invalid(EntryProblem::Duplicated {
-            entry: found,
-            other_fqn: other_fqn.to_owned(),
-        });
+    if require_present && !root.join(&normalized).is_file() {
+        return EntryState::Invalid(EntryProblem::NotOnDisk { entry: normalized });
     }
     EntryState::Resolved {
-        form: form_of(&found, element),
-        entry: found,
+        form: form_of(&normalized),
+        entry: normalized,
     }
 }
 
-/// 落位判据：入口 MUST 等于某条 `path` 条目，或落在某条**目录型** `path` 之内。
+/// 落位判据（I4）：入参是**路径条目列表**（不是元素），供 `graph` 的装载期停摆与检查期
+/// 共用同一口径。
 ///
 /// 目录分支只对非源文件形态的 `path` 条目生效（判据 = [`crate::scan::is_source_file`]
-/// 的扩展名白名单，与枚举面同源），故「文件型根声明同目录的另一个文件」自然落
-/// `OutsidePath`，也不会出现「`views/welcome-view.tsx/xx.rs` 被前缀匹配放行」的形态。
-/// `path` 条目形态非法时该条不成立。
-fn within_path(element: &ArchiElement, entry: &str) -> bool {
-    element.path.iter().any(|path| {
-        let normalized = normalize_root(path);
-        if !is_repo_relative(&normalized) {
-            return false;
-        }
-        if entry == normalized {
-            return true;
-        }
-        !crate::scan::is_source_file(&normalized) && entry.starts_with(&format!("{normalized}/"))
+/// 的扩展名白名单，与枚举面同源），故「文件型根声明同目录的另一个文件」自然不成立，
+/// 也不会出现「`views/welcome-view.tsx/xx.rs` 被前缀匹配放行」的形态。`path` 条目形态
+/// 非法时该条不成立。
+pub(crate) fn within_path(paths: &[String], entry: &str) -> bool {
+    let normalized = normalize_root(entry);
+    if normalized.is_empty() {
+        return false;
+    }
+    paths.iter().any(|path| {
+        let candidate = normalize_root(path);
+        is_repo_relative(&candidate) && range_covers(&candidate, &normalized)
     })
 }
 
-/// 跨元素唯一判据 = **候选交集**：其它元素（`fqn` 不同）中首个「候选表含同一入口文本」
-/// 者即冲突方。
+/// 范围包含判据（I4 / I6 同源）：目录型 `outer` 覆盖自身与后代，文件型只覆盖自身。
 ///
-/// 候选派生零 IO，故不必为另一个元素跑完整解析（那要递归 + 读盘）。代价是一处保守
-/// 近似：同一目录型根下 `src/lib.rs` 与 `mod.rs` **同时**在盘时，另一元素显式声明后者
-/// 会被判冲突（其实前者优先命中）——只多报不瞒报。
-fn duplicate_of<'a>(
-    elements: &'a [ArchiElement],
-    element: &ArchiElement,
-    entry: &str,
-) -> Option<&'a str> {
-    elements
-        .iter()
-        .filter(|candidate| candidate.fqn != element.fqn)
-        .find(|candidate| {
-            entry_candidates(candidate)
-                .iter()
-                .any(|candidate_entry| candidate_entry == entry)
-        })
-        .map(|candidate| candidate.fqn.as_str())
+/// 「目录型 / 文件型」由扩展名白名单判定（[`crate::scan::is_source_file`]），与归属面
+/// 同一条判据，MUST NOT 另写清单。
+pub(crate) fn range_covers(outer: &str, inner: &str) -> bool {
+    let outer = normalize_root(outer);
+    let inner = normalize_root(inner);
+    if outer.is_empty() || inner.is_empty() {
+        return false;
+    }
+    if outer == inner {
+        return true;
+    }
+    !crate::scan::is_source_file(&outer) && inner.starts_with(&format!("{outer}/"))
 }
 
-/// 形态位派生：由**入口与根的关系**回答，MUST NOT 反推入口。
+/// 范围交叉判据（I5）：任一对任一向包含即交叉（含相等）。
+pub(crate) fn ranges_overlap(left: &[String], right: &[String]) -> bool {
+    left.iter().any(|outer| {
+        right
+            .iter()
+            .any(|inner| range_covers(outer, inner) || range_covers(inner, outer))
+    })
+}
+
+/// 范围**严格**被持有判据（I6）：`inner` 的每一条都被 `outer` 的某一条严格包含（相等
+/// 不算——父子范围相等是「挖洞」，由本判据抓）。
 ///
-/// 入口 == 根 → `SingleFile`；入口以 `src/lib.rs` 收尾 → `Crate`；其余 → `SubdirModule`。
-fn form_of(entry: &str, element: &ArchiElement) -> EntryForm {
-    let root = element.path.first().and_then(|raw| checked_root(raw));
-    if root.as_deref() == Some(entry) {
-        return EntryForm::SingleFile;
-    }
+/// `inner` 为空时恒真（无可违例的对象）。
+pub(crate) fn ranges_strictly_held(outer: &[String], inner: &[String]) -> bool {
+    inner.iter().all(|inner| {
+        let inner = normalize_root(inner);
+        outer.iter().any(|outer| {
+            let outer = normalize_root(outer);
+            outer != inner && range_covers(&outer, &inner)
+        })
+    })
+}
+
+/// 元素 `path` 首条（`path.first()` 的**唯一字面点**）：元素「根在哪」的取值入口。
+///
+/// 只服务**透传命名**（`module_name`）与 **crate 名诊断**（`crate_root`）：`path` 已退出
+/// 入口推导与落点派生，故 MUST NOT 新增第三个消费者。
+pub(crate) fn main_root(paths: &[String]) -> Option<String> {
+    checked_root(paths.first()?)
+}
+
+/// 形态位派生：只由**入口自身**回答，MUST NOT 反推元素根。
+///
+/// `<…>/src/lib.rs` → `Crate`；末段 `mod.rs` / `index.ts(x)` / `index.js(x)` →
+/// `SubdirModule`；其余 → `SingleFile`。`path` 已退出入口派生，故「入口 == 根」不再是
+/// 判据（`main.rs` 一类入口因此从 `SubdirModule` 变 `SingleFile`）。
+fn form_of(entry: &str) -> EntryForm {
     if entry == "src/lib.rs" || entry.ends_with("/src/lib.rs") {
         return EntryForm::Crate;
     }
-    EntryForm::SubdirModule
+    let file = entry.rsplit('/').next().unwrap_or(entry);
+    if matches!(
+        file,
+        "mod.rs" | "index.ts" | "index.tsx" | "index.js" | "index.jsx"
+    ) {
+        return EntryForm::SubdirModule;
+    }
+    EntryForm::SingleFile
 }
 
 /// TS 侧 `import type` 路径的单点产出（目录形态 `../<name>.i`、单文件形态
@@ -669,8 +627,7 @@ fn dir_of(root: &Path, fqn: &str) -> PathBuf {
     dir
 }
 
-/// 路径形态判据 + 归一（[`entry_candidates`] / [`generated_path`] / [`entry_state`]
-/// 的共同前置）：
+/// 路径形态判据 + 归一（[`generated_rel`] / [`main_root`] / [`entry_state`] 的共同前置）：
 /// [`normalize_root`] 后为空或形态非法 → `None`。
 pub(crate) fn checked_root(raw: &str) -> Option<String> {
     let root = normalize_root(raw);
@@ -682,13 +639,25 @@ pub(crate) fn checked_root(raw: &str) -> Option<String> {
 
 /// 一处元素根冲突：归一后的根 + 声明它的元素 FQN 集（字典序去重，长度 ≥ 2）。
 ///
-/// 进程内类型（零 serde / 零 specta / 零线面）：它只在两个消费面（生成前置闸 / 写面
+/// 进程内类型（零 serde / 零 specta / 零线面）：它只在两个消费面（装载期停摆判定 / 写面
 /// 提示）的栈上活一次，不进 IPC、不进报告、不进绑定。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct RootConflict {
     /// 归一后的根（[`checked_root`] 的产物）
     pub path: String,
     /// 声明该根的元素 FQN（字典序去重）
+    pub fqns: Vec<String>,
+}
+
+/// 一处元素入口冲突：归一后的入口 + 声明它的元素 FQN 集（字典序去重，长度 ≥ 2）。
+///
+/// 与 [`RootConflict`] 同为进程内类型（零线面）：两个元素要写同一个 `.i` 是模型自相矛盾，
+/// 归属函数因此无唯一答案。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct EntryConflict {
+    /// 归一后的入口（[`checked_root`] 的产物）
+    pub entry: String,
+    /// 声明该入口的元素 FQN（字典序去重）
     pub fqns: Vec<String>,
 }
 
@@ -704,8 +673,7 @@ pub(crate) struct RootConflict {
 /// - 前缀嵌套（`a` 与 `a/b`）不报——只判全等，零前缀比较（合法父子形态由最长前缀裁决）；
 /// - 同根但两侧声明不同 `entry` 仍报——判据**不读** `entry`（归属坏了下游判不出模块）；
 /// - 三种写法（`./x/` / `x\` / `x`）归一后同根即报——只此一条归一链；
-/// - 目录型根与文件型根主干重合不报——归一去尾 `/` 但**不去扩展名**，两条根不相等
-///   （那属归属面的 `Ambiguous`，不在根唯一面）。
+/// - 目录型根与文件型根主干重合不报——归一去尾 `/` 但**不去扩展名**，两条根不相等。
 ///
 /// 出线按归一根字典序（`BTreeMap` 的键序），`fqns` 字典序去重。
 pub(crate) fn duplicate_root<'a, I>(elements: I) -> Vec<RootConflict>
@@ -726,6 +694,49 @@ where
         .filter(|(_, fqns)| fqns.len() >= 2)
         .map(|(path, fqns)| RootConflict {
             path,
+            fqns: fqns.into_iter().collect(),
+        })
+        .collect()
+}
+
+/// 跨元素入口唯一判据（**唯一实现**，I8）：两个元素声明同一个归一入口即一处冲突。
+///
+/// 入参同样泛化到「FQN + `entry`」的迭代器（装载期持 DTO 元素表、写面持写后视图），归一
+/// 与形态判据全部经 [`checked_root`]，MUST NOT 出现第二份 trim。
+///
+/// 三条跳过口径各对应一个合法形态：
+/// - 未声明 `Option::None` 与原文 [`ENTRY_NONE`] 跳过——两者都不是「有入口」；
+/// - 非法形态（[`checked_root`] 为 `None`，或归一后不是源文件）跳过——形态面归
+///   `apiEntryMissing`，不在唯一面出线；
+/// - `"./x.rs"` 与 `"x.rs"` 归一后同值即报——只此一条归一链。
+pub(crate) fn duplicate_entry<'a, I>(entries: I) -> Vec<EntryConflict>
+where
+    I: IntoIterator<Item = (&'a str, Option<&'a str>)>,
+{
+    let mut grouped: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for (fqn, entry) in entries {
+        let Some(entry) = entry else {
+            continue;
+        };
+        if entry == ENTRY_NONE {
+            continue;
+        }
+        let Some(normalized) = checked_root(entry) else {
+            continue;
+        };
+        if !crate::scan::is_source_file(&normalized) {
+            continue;
+        }
+        grouped
+            .entry(normalized)
+            .or_default()
+            .insert(fqn.to_owned());
+    }
+    grouped
+        .into_iter()
+        .filter(|(_, fqns)| fqns.len() >= 2)
+        .map(|(entry, fqns)| EntryConflict {
+            entry,
             fqns: fqns.into_iter().collect(),
         })
         .collect()

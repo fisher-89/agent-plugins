@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::task::{Context, Poll, RawWaker, RawWakerVTable, Waker};
 
-use archi::drift::{ArchiCheckStatus, ArchiDriftReport};
+use archi::drift::{ArchiCheckStatus, ArchiDriftKind, ArchiDriftReport};
 use foundation::cancel::CancelFlag;
 use foundation::layout::{change_reports, ReportSlot};
 use orchestration::port::{
@@ -77,6 +77,15 @@ fn write(root: &Path, relative: &str, content: &str) {
     fs::write(&path, content).expect("写文件失败");
 }
 
+/// 架构域配置文件相对 `root` 的路径（落盘用；文件名只在 `foundation::layout` 一处持有）。
+fn config_relative(root: &Path) -> String {
+    foundation::layout::archi_config_path(root)
+        .strip_prefix(root)
+        .expect("repo 相对")
+        .to_string_lossy()
+        .replace('\\', "/")
+}
+
 /// 落模型。
 fn write_model(root: &Path, content: &str) {
     write(
@@ -118,7 +127,10 @@ fn element_fqns(model: &str) -> Vec<String> {
         .collect()
 }
 
-/// 把每个元素块的 `api` 键改写成 `api = "none"`（缺省时补一行）。
+/// 把每个元素块的契约面静音（`api = "none"` + `entry = "none"`，缺省时各补一行）。
+///
+/// 两道声明缺一不可：`api` 与 `entry` 正交，**留白不再豁免入口判据**（`apiEntryMissing`
+/// 只看 `entry_state`）——只补 `api` 的夹具会把入口债混进被测的反馈文本。
 fn quiet_api(model: &str) -> String {
     let mut out = String::new();
     let mut in_element = false;
@@ -130,12 +142,14 @@ fn quiet_api(model: &str) -> String {
             out.push('\n');
             out.push_str("api = \"none\"");
             out.push('\n');
+            out.push_str("entry = \"none\"");
+            out.push('\n');
             continue;
         }
         if trimmed.starts_with('[') || trimmed.is_empty() {
             in_element = false;
         }
-        if in_element && trimmed.starts_with("api =") {
+        if in_element && (trimmed.starts_with("api =") || trimmed.starts_with("entry =")) {
             continue;
         }
         out.push_str(line);
@@ -144,8 +158,9 @@ fn quiet_api(model: &str) -> String {
     out
 }
 
-/// 落模型并把每个元素置为**留空接口面**（`api = "none"`）+ 落派生 md：契约判据面静音，
-/// `status` 只由漂移侧决定（本文件的被测面是判定编排与反馈文本，不是资产债）。
+/// 落模型并把每个元素置为**契约面静音**（`api = "none"` + `entry = "none"`）+ 落派生 md：
+/// 契约判据面零命中，`status` 只由漂移侧决定（本文件的被测面是判定编排与反馈文本，
+/// 不是资产债——入口债同样属资产债，故 `entry` 必须显式 `"none"`）。
 fn write_model_quiet(root: &Path, content: &str) {
     write_model(root, &quiet_api(content));
     for fqn in element_fqns(content) {
@@ -1268,27 +1283,41 @@ fn write_mismatched_schema(root: &Path, fqn: &str) {
     );
 }
 
-/// 单元素模型（含祖先链声明，避免 `orphanHierarchy` 结构错）。
+/// 单元素模型（含祖先链声明，避免 `orphanHierarchy` 结构错；叶元素同时显式声明入口
+/// `{element_root}src/lib.rs`——候选兜底已退役，调用方须在盘落该文件）。
 fn declared_chain_model(fqn: &str, element_root: &str, api: &str) -> String {
     let segments: Vec<&str> = fqn.split('.').collect();
     let mut model = String::new();
     for (index, _segment) in segments.iter().enumerate() {
         let prefix = segments[..=index].join(".");
         let last = index + 1 == segments.len();
-        let (kind, gate, path, api_line) = if last {
+        let (kind, gate, path, api_line, entry_line) = if last {
             (
                 "module",
                 "warn",
                 format!("[\"{element_root}\"]"),
                 format!("api = \"{api}\"\n"),
+                format!("entry = \"{element_root}src/lib.rs\"\n"),
             )
         } else if index == 0 {
-            ("package", "off", "[]".to_owned(), String::new())
+            (
+                "package",
+                "off",
+                "[]".to_owned(),
+                String::new(),
+                String::new(),
+            )
         } else {
-            ("domain", "off", "[]".to_owned(), String::new())
+            (
+                "composite",
+                "off",
+                "[]".to_owned(),
+                String::new(),
+                String::new(),
+            )
         };
         model.push_str(&format!(
-            "[element.\"{prefix}\"]\nkind = \"{kind}\"\ngate = \"{gate}\"\n{api_line}path = {path}\n\n"
+            "[element.\"{prefix}\"]\nkind = \"{kind}\"\ngate = \"{gate}\"\n{api_line}{entry_line}path = {path}\n\n"
         ));
     }
     model
@@ -1869,7 +1898,7 @@ fn warn档判据不阻断门禁() {
     write_model(
         temp.path(),
         &format!(
-            "{}\n[element.\"{pending}\"]\nkind = \"module\"\ngate = \"warn\"\npath = [\"crates/infra/pending/\"]\n",
+            "{}\n[element.\"{pending}\"]\nkind = \"module\"\ngate = \"warn\"\nentry = \"none\"\npath = [\"crates/infra/pending/\"]\n",
             declared_chain_model(pilot, "crates/infra/archi/", "declared"),
         ),
     );
@@ -1925,7 +1954,7 @@ kind = \"package\"
 path = []
 
 [element.\"App.Core\"]
-kind = \"domain\"
+kind = \"composite\"
 path = []
 
 ",
@@ -1940,7 +1969,10 @@ path = []
             "pub struct LocalArchiCheck;\nimpl LocalArchiCheck {\n    pub fn file_stem(timestamp: &str) -> String { String::new() }\n}\n",
         );
     }
-    model.push_str("[element.\"App.Core.Pilot\"]\nkind = \"module\"\ngate = \"warn\"\npath = [\"src/pilot/\"]\n\n");
+    model.push_str(
+        "[element.\"App.Core.Pilot\"]\nkind = \"module\"\ngate = \"warn\"\n\
+         entry = \"src/pilot/src/lib.rs\"\npath = [\"src/pilot/\"]\n\n",
+    );
     write_model(temp.path(), &model);
     write(
         temp.path(),
@@ -2237,13 +2269,15 @@ fn run_generate(root: &Path, cancel: CancelFlag) -> Result<ArtifactGenerateOutco
     })
 }
 
-/// 最小可渲染工作区（`App` 包 + 单模块 + 在盘入口；`api = declared` 但无接口定义 ⇒
-/// 零 `.i.*`，渲染仍产 `INDEX.toml` 一份——委托面因此有确定的非空产出可对拍）。
+/// 入口声明即在盘、但**接口面留白**的工作区（`App` 包 + 单模块 + 显式 `entry`，无
+/// `.schema.json` ⇒ 应生成集为空）：零产出源自接口面而非入口缺失——委托面的「零产出成功」
+/// 形态因此有确定依据（`entry` 缺省也零产出，断言会恒真而失去意义）。
 fn renderable_fixture(root: &Path) {
     write_model(
         root,
         "[element.\"App\"]\nkind = \"package\"\ngate = \"off\"\npath = []\n\n\
-[element.\"App.Widget\"]\nkind = \"module\"\ngate = \"warn\"\npath = [\"src/widget/\"]\n",
+[element.\"App.Widget\"]\nkind = \"module\"\ngate = \"warn\"\napi = \"declared\"\n\
+entry = \"src/widget/src/lib.rs\"\npath = [\"src/widget/\"]\n",
     );
     write(root, "src/widget/src/lib.rs", "pub fn run() {}\n");
 }
@@ -2284,14 +2318,14 @@ fn write_typed_schema(root: &Path, fqn: &str) {
     write(root, &relative, &typed_schema(fqn));
 }
 
-/// 可产出 `.i.*` 的最小工作区（`App` 包 + 单模块 + 在盘入口 + 有内容的接口定义 ⇒
-/// `render_all` 产 `src/widget/src/lib.i.rs` 与 `INDEX.toml` 两份）。
+/// 可产出 `.i.*` 的最小工作区（`App` 包 + 单模块 + 显式在盘 `entry` + 有内容的接口定义 ⇒
+/// `render_all` 产 `src/widget/src/lib.i.rs` 一份，即两类生成物（`.i.rs` / `.i.ts`）之一）。
 fn generated_fixture(root: &Path) {
     write_model(
         root,
         "[element.\"App\"]\nkind = \"package\"\ngate = \"off\"\npath = []\n\n\
 [element.\"App.Widget\"]\nkind = \"module\"\ngate = \"warn\"\napi = \"declared\"\n\
-path = [\"src/widget/\"]\n",
+entry = \"src/widget/src/lib.rs\"\npath = [\"src/widget/\"]\n",
     );
     write(root, "src/widget/src/lib.rs", "pub fn run() {}\n");
     write_typed_schema(root, "App.Widget");
@@ -2322,7 +2356,7 @@ fn bulk_fixture(root: &Path) {
         let fqn = format!("App.M{index:03}");
         model.push_str(&format!(
             "[element.\"{fqn}\"]\nkind = \"module\"\ngate = \"off\"\napi = \"declared\"\n\
-path = [\"src/m{index:03}/\"]\n\n"
+entry = \"src/m{index:03}/src/lib.rs\"\npath = [\"src/m{index:03}/\"]\n\n"
         ));
         write(
             root,
@@ -2407,7 +2441,7 @@ fn local_artifact_generate_send_sync且不出线() {
     );
 }
 
-/// 正向（AC-6 委托面）：成功委托 ⇒ `written` 含该元素的 `.i.rs` 与 `INDEX.toml`，且与
+/// 正向（AC-6 委托面）：成功委托 ⇒ `written` 含该元素的 `.i.rs`（两类生成物之一），且与
 /// `archi::workspace_render` 直调产物的路径集合逐字相等；`unchanged` 空、`diagnostics`
 /// 空、`fault = None`。
 #[test]
@@ -2429,8 +2463,10 @@ fn local_artifact_generate委托workspace_render与写盘() {
         "入口同级的 `<入口主干>.i.rs` 在写入清单：{written:?}"
     );
     assert!(
-        written.iter().any(|path| path.ends_with("INDEX.toml")),
-        "`INDEX.toml` 恒写入：{written:?}"
+        written
+            .iter()
+            .all(|path| path.ends_with(".i.rs") || path.ends_with(".i.ts")),
+        "应生成集只含两类生成物（`.i.rs` / `.i.ts`）：{written:?}"
     );
     assert!(outcome.unchanged.is_empty(), "首轮零未变");
     assert!(outcome.diagnostics.is_empty(), "成功轮零诊断");
@@ -2443,7 +2479,7 @@ fn local_artifact_generate委托workspace_render与写盘() {
 }
 
 /// 组合（AC-6 链路）：`run → archi::workspace_render → api_artifacts::write_artifacts`——
-/// `.i.rs` 与 `INDEX.toml` 的落盘内容与 `workspace_render` 直调产物的
+/// 两类生成物（本夹具为一份 `.i.rs`）的落盘内容与 `workspace_render` 直调产物的
 /// `GeneratedFile.content` 逐字相等。
 #[test]
 fn local_artifact_generate落盘内容与直调产物逐字相等() {
@@ -2451,7 +2487,7 @@ fn local_artifact_generate落盘内容与直调产物逐字相等() {
     let root = temp.path();
     generated_fixture(root);
     let expected = archi::workspace_render(root).expect("渲染应成功");
-    assert_eq!(expected.len(), 2, "一份 `.i.rs` + 一份 `INDEX.toml`");
+    assert_eq!(expected.len(), 1, "一份 `.i.rs`（两类生成物之一）");
 
     let _ = run_generate(root, CancelFlag::never()).expect("runner 恒 Ok");
     for file in expected {
@@ -2484,25 +2520,24 @@ fn local_artifact_generate坏模型折叠成一条诊断() {
     assert!(outcome.unchanged.is_empty(), "失败轮零未变");
     assert_eq!(outcome.fault, None, "内容失败不落 fault（走反馈边）");
     assert!(
-        !root
-            .join(".dev-team/architecture/graph/INDEX.toml")
-            .exists(),
+        !root.join("src/widget/src/lib.i.rs").exists(),
         "失败轮零写盘（渲染在写盘之前）"
     );
 }
 
-/// 边界（AC-6）：零产出（空接口面）⇒ 三空 + `fault = None`；两跑幂等：第二次全
-/// `unchanged`、`written` 空、目标文件字节不变。
+/// 边界（AC-6）：有非空产出的两跑幂等——首跑 `written` 非空，第二次全 `unchanged`、
+/// `written` 空、`unchanged == 首跑 written`、目标文件字节不变；接口面留白 ⇒ 三空 +
+/// `fault = None`（零产出是成功，不是失败）。
 #[test]
 fn local_artifact_generate两跑幂等且零产出成功() {
     let temp = TempDir::new().expect("建临时目录失败");
     let root = temp.path();
-    renderable_fixture(root);
+    generated_fixture(root);
 
     let first = run_generate(root, CancelFlag::never()).expect("首跑应 Ok");
     assert!(!first.written.is_empty(), "首跑有写入");
-    let index = root.join(".dev-team/architecture/graph/INDEX.toml");
-    let bytes_first = fs::read(&index).expect("读回 INDEX 失败");
+    let target = root.join("src/widget/src/lib.i.rs");
+    let bytes_first = fs::read(&target).expect("读回首轮生成物失败");
 
     let second = run_generate(root, CancelFlag::never()).expect("次跑应 Ok");
     assert!(
@@ -2517,9 +2552,23 @@ fn local_artifact_generate两跑幂等且零产出成功() {
     assert!(second.diagnostics.is_empty(), "幂等轮零诊断");
     assert_eq!(second.fault, None, "幂等轮不造 Stopped");
     assert_eq!(
-        fs::read(&index).expect("读回 INDEX 失败"),
+        fs::read(&target).expect("读回次轮生成物失败"),
         bytes_first,
         "目标文件字节不变（幂等）"
+    );
+
+    // 零产出成功形态（接口面留白 ⇒ 应生成集为空）：三空 + 不造 Stopped
+    let empty = TempDir::new().expect("建临时目录失败");
+    renderable_fixture(empty.path());
+    assert_eq!(
+        run_generate(empty.path(), CancelFlag::never()).expect("零产出轮应 Ok"),
+        ArtifactGenerateOutcome {
+            written: Vec::new(),
+            unchanged: Vec::new(),
+            diagnostics: Vec::new(),
+            fault: None,
+        },
+        "零产出是成功（零写入 / 零诊断 / 不造 Stopped）"
     );
 }
 
@@ -2528,7 +2577,7 @@ fn local_artifact_generate两跑幂等且零产出成功() {
 fn local_artifact_generate渲染前取消落stopped且零写盘() {
     let temp = TempDir::new().expect("建临时目录失败");
     let root = temp.path();
-    renderable_fixture(root);
+    generated_fixture(root);
     let cancel = CancelFlag::never();
     cancel.handle().set();
 
@@ -2544,10 +2593,8 @@ fn local_artifact_generate渲染前取消落stopped且零写盘() {
         "取消置位 ⇒ 零产出 + Stopped（MUST NOT 返回 Err）"
     );
     assert!(
-        !root
-            .join(".dev-team/architecture/graph/INDEX.toml")
-            .exists(),
-        "渲染前取消 ⇒ 零写盘、零生成物"
+        !root.join("src/widget/src/lib.i.rs").exists(),
+        "渲染前取消 ⇒ 零写盘、零生成物（`.i.rs` 未落盘）"
     );
 }
 
@@ -2557,10 +2604,14 @@ fn local_artifact_generate渲染前取消落stopped且零写盘() {
 fn local_artifact_generate未取消不造stopped且停止轮零诊断() {
     let temp = TempDir::new().expect("建临时目录失败");
     let root = temp.path();
-    renderable_fixture(root);
+    generated_fixture(root);
 
     let outcome = run_generate(root, CancelFlag::never()).expect("应 Ok");
     assert_eq!(outcome.fault, None, "未取消 ⇒ fault 恒 None");
+    assert!(
+        !outcome.written.is_empty(),
+        "成功轮有产出（`.i.rs` 已落盘）"
+    );
     assert!(
         outcome.diagnostics.is_empty(),
         "未取消的成功轮零诊断（fault 与 diagnostics 正交）"
@@ -2717,10 +2768,9 @@ fn local_artifact_generate写盘失败折叠成一条诊断() {
     assert_eq!(outcome.fault, None, "IO 失败不落 fault（走反馈边）");
     assert!(blocked.is_dir(), "目标位仍是占位目录（零半批写盘）");
     assert!(
-        !root
-            .join(".dev-team/architecture/graph/INDEX.toml")
-            .exists(),
-        "首个目标失败即短路 ⇒ INDEX 未写（不写半批文件）"
+        outcome.diagnostics[0].contains("此前已写入 0 份"),
+        "首个目标失败即短路 ⇒ 零半批写盘：{:?}",
+        outcome.diagnostics
     );
 }
 
@@ -2767,14 +2817,12 @@ fn local_artifact_generate渲染后写盘前取消落stopped且零写盘() {
         outcome.diagnostics
     );
     assert!(
-        !root
-            .join(".dev-team/architecture/graph/INDEX.toml")
-            .exists(),
-        "取消后零写盘：INDEX 未落盘"
-    );
-    assert!(
         !root.join("src/m000/src/lib.i.rs").exists(),
         "取消后零写盘：元素 `.i.rs` 未落盘"
+    );
+    assert!(
+        !root.join("src/m199/src/lib.i.rs").exists(),
+        "取消后零写盘：末个元素 `.i.rs` 亦未落盘（零半批）"
     );
 }
 
@@ -2855,6 +2903,7 @@ const REGISTRY_SEGMENT: &str = "登记类（entry / path / apis / schema / doc�
 /// 正向（AC-6 ①，改前会红即缺陷证据）：报告只含 `pathNotFound`（`warn`、`Path` → 登记层）
 /// ⇒ **只出登记段**，拓扑段零命中。
 #[test]
+#[allow(non_snake_case)]
 fn 末行pathNotFound只出登记段() {
     let temp = TempDir::new().expect("建临时目录失败");
     write_model_quiet(
@@ -2901,6 +2950,7 @@ fn 末行pathNotFound只出登记段() {
 
 /// 正向（AC-6 ②）：报告只含 `undeclaredDependency`（`Relation` → 拓扑层）⇒ 只出拓扑段。
 #[test]
+#[allow(non_snake_case)]
 fn 末行undeclaredDependency只出拓扑段() {
     let temp = TempDir::new().expect("建临时目录失败");
     write_model_quiet(
@@ -2944,30 +2994,41 @@ fn 末行undeclaredDependency只出拓扑段() {
     );
 }
 
-/// 正向（AC-6 ③ + ⑧）：只有 `ambiguousOwner`（升档后落 `errors[]`、`Path` → 登记层）⇒
-/// 只出登记段——不因在 `errors` 桶而被判成拓扑；`apiFindings` 空时拓扑段仍缺席。
+/// 正向（AC-6 ③ + ⑧）：只有 `siblingOverlap`（`Path` → 登记层、恒 `warn`）⇒ 只出登记段；
+/// `apiFindings` 空时拓扑段仍缺席。
 #[test]
-fn 末行ambiguousOwner只出登记段() {
+#[allow(non_snake_case)]
+fn 末行siblingOverlap只出登记段() {
     let temp = TempDir::new().expect("建临时目录失败");
     write_model_quiet(
         temp.path(),
-        "[element.\"Zeta\"]\nkind = \"module\"\npath = [\"./src/aa/\"]\n\n\
-         [element.\"Alpha\"]\nkind = \"module\"\npath = [\"./src/aa/\"]\n",
+        "[element.\"Group\"]\nkind = \"composite\"\n\n\
+         [element.\"Group.Zeta\"]\nkind = \"module\"\npath = [\"./src/aa/\"]\n\n\
+         [element.\"Group.Alpha\"]\nkind = \"module\"\npath = [\"./src/aa/inner/\"]\n",
     );
-    write(temp.path(), "src/aa/x.ts", "export const token = 1;\n");
+    write(
+        temp.path(),
+        "src/aa/inner/x.ts",
+        "export const token = 1;\n",
+    );
 
     let outcome = run(temp.path(), "demo", CancelFlag::never()).expect("runner 不 Err");
     let report = read_report(&outcome.report_ref.clone().expect("报告应落盘"));
-    assert_eq!(report.status, ArchiCheckStatus::Errors, "夹具应为 errors");
+    assert_eq!(
+        report.status,
+        ArchiCheckStatus::Warnings,
+        "夹具应为 warnings"
+    );
     assert_eq!(
         report
-            .errors
+            .warnings
             .iter()
             .map(|entry| entry.kind.as_str())
             .collect::<Vec<&str>>(),
-        vec!["ambiguousOwner"],
-        "`errors[]` 只含 ambiguousOwner（`warnings[]` 空）"
+        vec!["siblingOverlap"],
+        "`warnings[]` 只含 siblingOverlap（`errors[]` 空）"
     );
+    assert!(report.errors.is_empty(), "范围判据恒 warn");
     assert!(report.api_findings.is_empty(), "夹具契约面零判据");
     assert_eq!(
         outcome.diagnostics.matches(REGISTRY_SEGMENT).count(),
@@ -2981,7 +3042,7 @@ fn 末行ambiguousOwner只出登记段() {
         "拓扑段缺席（桶不是取段判据）：{}",
         outcome.diagnostics
     );
-    assert!(!outcome.passed, "升档后门禁失败");
+    assert!(outcome.passed, "warn 档不打假门禁");
 }
 
 /// 正向（AC-6 ④ 混合）：`pathNotFound`（登记）+ `undeclaredDependency`（拓扑）+
@@ -3043,13 +3104,21 @@ fn 末行混合两段各一次() {
 /// （`Hierarchy` → 拓扑层、P1 恒 `error`）而漂移两桶皆空 ⇒ 只出拓扑段、登记段零命中。
 ///
 /// 该判据是唯一落在**拓扑层**的 `apiFindings`：漂移两桶为空时桶推断会把「非空
-/// `apiFindings`」读成登记类，故本条与 `ambiguousOwner`（同为 `errors` 桶却是登记层）
+/// `apiFindings`」读成登记类，故本条与 `siblingOverlap`（漂移 `warnings` 桶却是登记层）
 /// 互为反证——取段只看判据的落点层，不看它落在哪个桶。
 #[test]
+#[allow(non_snake_case)]
 fn 末行apiNestedCrossCrate只出拓扑段() {
     let temp = TempDir::new().expect("建临时目录失败");
     // 父 `App` 与子 `App.Inner` 的根分属两个 crate（`crates/infra/archi` vs
-    // `crates/core/archi`）⇒ 跨包嵌套；两侧皆有源文件、零 import ⇒ 漂移侧零条目
+    // `crates/core/archi`）⇒ 跨包嵌套；两侧皆有源文件、零 import ⇒ 漂移侧零条目。
+    // 跨 crate 的父子范围天然不可能被祖先严格持有，故本夹具用开关把 I6 关掉
+    // （`pathRules.disabled` 只关报告、不改归属）
+    write(
+        temp.path(),
+        &config_relative(temp.path()),
+        "{\"pathRules\": {\"disabled\": [{\"rule\": \"ancestorContainment\", \"reason\": \"跨 crate 嵌套语料\"}] }}\n",
+    );
     write_model_quiet(
         temp.path(),
         "[element.\"App\"]\nkind = \"package\"\npath = [\"crates/infra/archi/\"]\n\n\
@@ -3193,8 +3262,8 @@ fn 生成runner重复根折叠一条诊断() {
         outcome.diagnostics
     );
     assert!(
-        outcome.diagnostics[0].contains("元素根重复"),
-        "诊断点名元素根重复：{}",
+        outcome.diagnostics[0].contains("duplicatePath"),
+        "诊断点名 `duplicatePath`（重复的根，产品源码 → 线值 + 位置）：{}",
         outcome.diagnostics[0]
     );
     assert!(outcome.written.is_empty(), "零写出：{:?}", outcome.written);
@@ -3248,5 +3317,133 @@ fn file_stem过滤后为空即退化() {
         LocalArchiCheck::file_stem(&long).len(),
         1200,
         "超长串不 panic 且不截断"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// 取段异常面（`errors` 桶即拓扑段的推断在此互斥）
+// ---------------------------------------------------------------------------
+
+/// 异常（AC-6 取段只按落点层、不按桶）：报告只含 `apiUnexpected`（`Schema` → 登记层）——
+/// `errors` / `warnings` 两桶皆空，故「`errors` 桶即拓扑段」的推断在此互斥；登记段恰一次、
+/// 拓扑段零命中。
+#[test]
+#[allow(non_snake_case)]
+fn 末行apiUnexpected只出登记段() {
+    let temp = TempDir::new().expect("建临时目录失败");
+    // `api = "none"`（`write_model_quiet` 补齐；`entry = "none"` 免入口债）+ 派生 md 在盘
+    write_model_quiet(
+        temp.path(),
+        "[element.\"App\"]\nkind = \"module\"\nentry = \"none\"\npath = [\"./src/app/\"]\n",
+    );
+    write(temp.path(), "src/app/index.ts", "export const app = 1;\n");
+    // 留白被违反：`api = "none"` 而派生 `.schema.json` 在盘 ⇒ 唯一一条 `apiUnexpected`
+    write_schema(temp.path(), "App");
+
+    let outcome = run(temp.path(), "demo", CancelFlag::never()).expect("runner 不 Err");
+    let report = read_report(&outcome.report_ref.clone().expect("报告应落盘"));
+    assert!(
+        report.errors.is_empty(),
+        "漂移 `errors` 桶空（取段不得按桶推断）：{:?}",
+        report.errors
+    );
+    assert!(
+        report.warnings.is_empty(),
+        "漂移 `warnings` 桶空：{:?}",
+        report.warnings
+    );
+    let kinds: Vec<&str> = report
+        .api_findings
+        .iter()
+        .map(|finding| finding.kind.as_str())
+        .collect();
+    assert_eq!(
+        kinds,
+        vec!["apiUnexpected"],
+        "夹具契约面只含一条 `apiUnexpected`：{:?}",
+        report.api_findings
+    );
+    assert_eq!(
+        outcome.diagnostics.matches(REGISTRY_SEGMENT).count(),
+        1,
+        "登记段恰一次：{}",
+        outcome.diagnostics
+    );
+    assert_eq!(
+        outcome.diagnostics.matches(TOPOLOGY_SEGMENT).count(),
+        0,
+        "拓扑段零命中（按桶推断会错出）：{}",
+        outcome.diagnostics
+    );
+}
+
+// ---------------------------------------------------------------------------
+// 零代码 diff 锚（AC-6 / D-8）：`runner.rs` 三词零命中
+// ---------------------------------------------------------------------------
+
+/// 边界（AC-6 / D-8）：`runner.rs` 的 `ambiguousOwner` / `INDEX` / `domain` 三词零命中
+/// （本变更零代码 diff）；`FIX_HINT` 仍是**单源常量**、按换行切段只此一处（行序 =
+/// `FixTarget::ALL` 的固定序）。
+#[test]
+#[allow(non_snake_case)]
+fn runner三词零命中且FIX_HINT单源() {
+    let source = include_str!("runner.rs");
+    for word in ["ambiguousOwner", "INDEX", "domain"] {
+        assert_eq!(
+            source.matches(word).count(),
+            0,
+            "`runner.rs` 内 `{word}` 零命中（本变更零代码 diff）"
+        );
+    }
+    assert_eq!(
+        source.matches("const FIX_HINT").count(),
+        1,
+        "`FIX_HINT` 单源常量（零第二份提示常量）"
+    );
+    assert_eq!(
+        source.matches("FIX_HINT.split").count(),
+        1,
+        "切段只此一处（`fix_hint` 内按换行切、按 `FixTarget::ALL` 序取段）"
+    );
+}
+
+/// 正向（AC-18 ② 换面）：只有 `siblingOverlap`（漂移 `warnings[]`、`drift_fix_scope` 落
+/// `Path` ⇒ 登记层）⇒ 末行只出登记段、拓扑段零命中；判据条数与报告同源。
+#[test]
+fn 末行同级范围越界只出登记段() {
+    let temp = TempDir::new().expect("建临时目录失败");
+    // 同级两元素（父级同为 `App`）的 `path` 互相包含；`App` 自身范围严格持有两侧，
+    // 故 I6 零命中——本语料只产一条 `siblingOverlap`。
+    write_model_quiet(
+        temp.path(),
+        "[element.\"App\"]\nkind = \"composite\"\npath = [\"./src/\"]\n\n\
+         [element.\"App.A\"]\nkind = \"module\"\npath = [\"./src/a/\"]\n\n\
+         [element.\"App.B\"]\nkind = \"module\"\npath = [\"./src/a/b/\"]\n",
+    );
+    write(temp.path(), "src/a/x.ts", "export const x = 1;\n");
+    write(temp.path(), "src/a/b/y.ts", "export const y = 1;\n");
+
+    let outcome = run(temp.path(), "demo", CancelFlag::never()).expect("runner 不 Err");
+    assert!(outcome.passed, "warn 档 ⇒ 门禁通过");
+    let reference = outcome.report_ref.clone().expect("warnings 应回填报告路径");
+    let report = read_report(&reference);
+    let kinds: Vec<ArchiDriftKind> = report.warnings.iter().map(|entry| entry.kind).collect();
+    assert_eq!(
+        kinds,
+        vec![ArchiDriftKind::SiblingOverlap],
+        "语料只产一条 `siblingOverlap`（I6 零命中、无依赖事实）"
+    );
+
+    let text = &outcome.diagnostics;
+    assert_eq!(
+        text.matches("登记类（entry / path / apis / schema / doc）")
+            .count(),
+        1,
+        "`Path` 落点 ⇒ 登记段恰一次：{text}"
+    );
+    assert_eq!(
+        text.matches("拓扑类（缺元素 / 缺边 / kind 错）").count(),
+        0,
+        "桶位不决定取段（`warnings[]` 非空但落点在登记层）：{text}"
     );
 }

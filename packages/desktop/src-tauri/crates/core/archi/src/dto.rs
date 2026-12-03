@@ -10,17 +10,15 @@ use crate::parse;
 use crate::{diff, search};
 
 // ---------------------------------------------------------------------------
-// 封闭词汇（九枚举，词汇单点）
+// 封闭词汇（十枚举，词汇单点）
 // ---------------------------------------------------------------------------
 
-/// 元素种类（封闭四值；线格式小写词）。
+/// 元素种类（封闭三值；线格式小写词）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "lowercase")]
 pub enum ElementKind {
     /// 包级（最小编译单元 / 独立依赖管理）
     Package,
-    /// 域级（按业务实体边界聚合的代码）
-    Domain,
     /// 模块级（目录型模块 / 视图 / 单文件组件）
     Module,
     /// 组合（无实际层级，仅将过多的同级元素分类；可嵌套在任意类型之上）
@@ -32,16 +30,14 @@ impl ElementKind {
     pub fn as_str(self) -> &'static str {
         match self {
             ElementKind::Package => "package",
-            ElementKind::Domain => "domain",
             ElementKind::Module => "module",
             ElementKind::Composite => "composite",
         }
     }
 
     /// 全部合法值（清单单点：工具描述从同一份词表派生，不另抄一份字面量）。
-    pub const ALL: [ElementKind; 4] = [
+    pub const ALL: [ElementKind; 3] = [
         ElementKind::Package,
-        ElementKind::Domain,
         ElementKind::Module,
         ElementKind::Composite,
     ];
@@ -107,7 +103,7 @@ impl ApiStatus {
     pub const ALL: [ApiStatus; 2] = [ApiStatus::Declared, ApiStatus::None];
 }
 
-/// 结构诊断种类（封闭九值：parser 免费五 + 自实现四；线格式 camelCase）。
+/// 结构诊断种类（封闭十一值：parser 免费五 + 自实现六；线格式 camelCase）。
 ///
 /// 类型名带 `Archi` 前缀是**线面约束**：specta 的类型注册表按裸类型名唯一，工作区
 /// 配置侧已有同名的 `DiagnosticKind`（两侧同名为注册冲突），故本枚举的导出名带
@@ -133,6 +129,10 @@ pub enum ArchiDiagnosticKind {
     UnknownReference,
     /// 子元素已声明而祖先未声明
     OrphanHierarchy,
+    /// `entry` 不在该元素 `path` 的覆盖范围内（I4）
+    EntryOutsidePath,
+    /// 同一归一路径 / 同一入口被两个元素声明（I7 + I8）
+    DuplicatePath,
 }
 
 /// 进程内词汇名（线面导出名为 `ArchiDiagnosticKind`，见其 doc）。
@@ -151,13 +151,15 @@ impl ArchiDiagnosticKind {
             DiagnosticKind::DependsOnAncestor => "dependsOnAncestor",
             DiagnosticKind::UnknownReference => "unknownReference",
             DiagnosticKind::OrphanHierarchy => "orphanHierarchy",
+            DiagnosticKind::EntryOutsidePath => "entryOutsidePath",
+            DiagnosticKind::DuplicatePath => "duplicatePath",
         }
     }
 
     /// 全部合法值（清单单点：全量常量 = 语料对拍的唯一派生源；知识文本不列
     /// 诊断全量词）。新增
     /// 变体必须同补本常量（长度即红灯），MUST NOT 在消费侧手抄一份词表字面量。
-    pub const ALL: [DiagnosticKind; 9] = [
+    pub const ALL: [DiagnosticKind; 11] = [
         DiagnosticKind::SyntaxError,
         DiagnosticKind::MissingField,
         DiagnosticKind::InvalidValue,
@@ -167,6 +169,8 @@ impl ArchiDiagnosticKind {
         DiagnosticKind::DependsOnAncestor,
         DiagnosticKind::UnknownReference,
         DiagnosticKind::OrphanHierarchy,
+        DiagnosticKind::EntryOutsidePath,
+        DiagnosticKind::DuplicatePath,
     ];
 }
 
@@ -217,19 +221,20 @@ impl FileEntryKind {
     pub const ALL: [FileEntryKind; 2] = [FileEntryKind::Dir, FileEntryKind::File];
 }
 
-/// 文件树节点的归属标记（封闭五值；优先级单值
-/// `elementRoot > ambiguous > member > containsElements > none`）。
+/// 文件树节点的归属标记（封闭四值；优先级单值
+/// `elementRoot > member > containsElements > none`）。
 ///
 /// 与画布节点标记 [`NodeMark`] **同名不同义、MUST NOT 复用**：后者归画布节点、生命
 /// 周期在漂移报告；本词表只表达归属，MUST NOT 承载漂移违例 / 门禁 / 契约状态，且
 /// MUST NOT 进「模型面词汇对拍」（三面锚定模型词汇，另一条生命周期）。
+///
+/// 「多归属」值已退役：同根 / 同入口的模型在装载期停摆（`duplicatePath`），归属面因此
+/// 只剩单值，第三个值没有生产者。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum FileTreeMark {
     /// 本节点恰是一个元素的 `path` 根（`owners` 恰 1）
     ElementRoot,
-    /// 同长多命中 ≥ 2 个元素（含同一归一路径被多元素声明、以及同长不同前缀两种来源）
-    Ambiguous,
     /// 位于某元素 `path` 的严格内部
     Member,
     /// 自身无归属，但后代含元素根
@@ -243,7 +248,6 @@ impl FileTreeMark {
     pub fn as_str(self) -> &'static str {
         match self {
             FileTreeMark::ElementRoot => "elementRoot",
-            FileTreeMark::Ambiguous => "ambiguous",
             FileTreeMark::Member => "member",
             FileTreeMark::ContainsElements => "containsElements",
             FileTreeMark::None => "none",
@@ -251,9 +255,8 @@ impl FileTreeMark {
     }
 
     /// 全部合法值（清单单点：新增变体必须同补本常量，长度即红灯）。
-    pub const ALL: [FileTreeMark; 5] = [
+    pub const ALL: [FileTreeMark; 4] = [
         FileTreeMark::ElementRoot,
-        FileTreeMark::Ambiguous,
         FileTreeMark::Member,
         FileTreeMark::ContainsElements,
         FileTreeMark::None,
@@ -337,9 +340,9 @@ pub struct ArchiFileEntry {
     pub name: String,
     /// 形态（目录 / 文件）
     pub kind: FileEntryKind,
-    /// 归属标记（五值单值）
+    /// 归属标记（四值单值）
     pub mark: FileTreeMark,
-    /// 归属 FQN（字典序去重）：`elementRoot` 恰 1 / `ambiguous` ≥ 2 / 其余空数组
+    /// 归属 FQN（字典序去重）：`elementRoot` / `member` 恰 1，其余空数组
     pub owners: Vec<String>,
     /// 后代模块数（严格前缀、按 FQN 去重、不含自身）；`kind = File` 恒 0
     pub contains: u32,
@@ -382,7 +385,7 @@ pub struct ArchiApiCheck {
     pub mismatched: Vec<String>,
     /// 应删未删（盘上存在、命名符合生成物判据、不在应生成集）
     pub orphaned: Vec<String>,
-    /// 应生成未生成（冷启动态通常只 `INDEX.toml` 一条）
+    /// 应生成未生成（盘上缺失；应生成集为空 ⇒ 三列全空是正确读数）
     pub missing: Vec<String>,
 }
 
@@ -521,30 +524,45 @@ pub struct ArchiElementBrief {
     pub has_path: bool,
 }
 
-/// 入口解析的来源（封闭二值）。
+/// 入口解析缺席的两态（封闭二值；线格式小写词）：`undeclared` = 未声明（设计阶段，
+/// 由 `apiEntryMissing` 报）、`disabled` = 模型写了 `entry = "none"`（明说无入口，零判据）。
 ///
-/// 约定默认与显式命中之外无第三来源，MUST NOT 增设第三值。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub enum EntryVia {
-    /// 模型显式声明的 `entry`
-    Explicit,
-    /// 约定默认候选命中
-    Convention,
+/// 它是**合法缺席**的语义携带者：`ArchiResolvedEntry.absence` 只在入口不可用时非空，
+/// MUST NOT 与 `problem`（不可用成因）混用——「没有门」与「门坏了」是两个事实。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "lowercase")]
+pub enum EntryAbsence {
+    /// 未声明 `entry`（设计阶段；`apiEntryMissing` 一条 warn）
+    Undeclared,
+    /// 模型写了 `entry = "none"`（明说无入口，合法的终态）
+    Disabled,
+}
+
+impl EntryAbsence {
+    /// 线格式小写词。
+    pub fn as_str(self) -> &'static str {
+        match self {
+            EntryAbsence::Undeclared => "undeclared",
+            EntryAbsence::Disabled => "disabled",
+        }
+    }
+
+    /// 全部合法值（清单单点：新增变体必须同补本常量，长度即红灯）。
+    pub const ALL: [EntryAbsence; 2] = [EntryAbsence::Undeclared, EntryAbsence::Disabled];
 }
 
 /// 入口解析结果（`resolvedEntry`；三字段皆不省略）。
 ///
 /// 判据单点在 `api::paths::entry_state`；`EntryForm`（crate / subdir / single-file）
-/// 不出线——本类型只回答「入口在哪、凭什么判定」，形态位无消费方。
+/// 不出线——本类型只回答「入口在哪、缺席是哪种、为什么不可用」，形态位无消费方。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ArchiResolvedEntry {
-    /// repo 相对 POSIX 入口路径（不可用 / 不存在时 `null`）
+    /// repo 相对 POSIX 入口路径（不可用 / 缺席时 `null`）
     pub path: Option<String>,
-    /// 解析来源（`explicit` / `convention`；不可用 / 不存在时 `null`）
-    pub via: Option<EntryVia>,
-    /// 不可用或缺席的人读成因（可用时 `null`）
+    /// 合法缺席的两态（未声明 / 明说无入口；有值或不可用时 `null`）
+    pub absence: Option<EntryAbsence>,
+    /// 不可用的人读成因（可用 / 缺席时 `null`）
     pub problem: Option<String>,
 }
 
@@ -599,11 +617,12 @@ pub struct ArchiTopologyAsset {
     pub in_degree: usize,
 }
 
-/// 接口资产：`<叶段>.schema.json` 的键名摘要与一句话判读（**零 content**）。
+/// 接口资产：`<叶段>.schema.json` 的键名摘要、形状分布与一句话判读（**零 content**）。
 ///
 /// 三个数组即定义：`ops` = 带 `x-function` 的 `properties` 键、`types` = `$defs` 本地定义
 /// 键、`reexports` = 透传条目键（含 `$ref` 且其余键 ⊆ 注记集）。整读接口文件会灌爆上下文，
-/// 且键名已够定位。
+/// 且键名已够定位。`categories` 是同一次 `$defs` 遍历内的形状分布（`reexport` / `class` /
+/// `enum` / `variant` / `scalar` / `object`，零值键可省）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ArchiInterfaceAsset {
@@ -619,6 +638,8 @@ pub struct ArchiInterfaceAsset {
     pub types: Vec<String>,
     /// 透传键（`$defs` 里的**透传条目**者）
     pub reexports: Vec<String>,
+    /// `$defs` 形状分布（形状名 → 条数；字典序，零条目的形状不出现）
+    pub categories: BTreeMap<String, usize>,
     /// 一句话判读（`abstract` 是 Rust 保留字，故字段名带后缀、线格式由 `rename` 出线）
     #[serde(rename = "abstract")]
     pub abstract_note: String,
@@ -689,6 +710,7 @@ fn interface_asset(root: &Path, fqn: &str) -> ArchiInterfaceAsset {
             ops: Vec::new(),
             types: Vec::new(),
             reexports: Vec::new(),
+            categories: BTreeMap::new(),
             abstract_note: INTERFACE_ABSENT.to_owned(),
         };
     }
@@ -704,6 +726,7 @@ fn interface_asset(root: &Path, fqn: &str) -> ArchiInterfaceAsset {
             ops: Vec::new(),
             types: Vec::new(),
             reexports: Vec::new(),
+            categories: BTreeMap::new(),
             abstract_note: INTERFACE_UNREADABLE.to_owned(),
         };
     };
@@ -715,6 +738,7 @@ fn interface_asset(root: &Path, fqn: &str) -> ArchiInterfaceAsset {
             ops: Vec::new(),
             types: Vec::new(),
             reexports: Vec::new(),
+            categories: BTreeMap::new(),
             abstract_note: INTERFACE_UNREADABLE.to_owned(),
         };
     };
@@ -731,6 +755,7 @@ fn interface_asset(root: &Path, fqn: &str) -> ArchiInterfaceAsset {
         .unwrap_or_default();
     let mut types: Vec<String> = Vec::new();
     let mut reexports: Vec<String> = Vec::new();
+    let mut categories: BTreeMap<String, usize> = BTreeMap::new();
     for (name, definition) in schema
         .get("$defs")
         .and_then(serde_json::Value::as_object)
@@ -742,6 +767,10 @@ fn interface_asset(root: &Path, fqn: &str) -> ArchiInterfaceAsset {
         } else {
             types.push(name.clone());
         }
+        // 形状分布与键名摘要共用同一次 `$defs` 遍历（`def_shape` 单点，零额外读盘）
+        *categories
+            .entry(crate::api::def_shape(definition).to_owned())
+            .or_insert(0) += 1;
     }
     let abstract_note = interface_abstract(&ops, &types, &reexports);
     ArchiInterfaceAsset {
@@ -751,6 +780,7 @@ fn interface_asset(root: &Path, fqn: &str) -> ArchiInterfaceAsset {
         ops,
         types,
         reexports,
+        categories,
         abstract_note,
     }
 }
@@ -819,7 +849,7 @@ pub struct ArchiModuleDetail {
     pub doc: Option<String>,
     /// 接口状态与三条路径的并列字段（文档 / 接口 / 生成物各自独立）
     pub api: ArchiApiRef,
-    /// 入口解析结果（显式命中 / 约定默认命中 / 不可用成因）
+    /// 入口解析结果（三态：有值 `path` / `absence` 两值 / 不可用成因 `problem`）
     pub resolved_entry: ArchiResolvedEntry,
     /// 元素声明文件的**当前内容哈希**（`sha256:<hex>`；写面 `expect` 的读侧闭环）
     ///
@@ -1033,20 +1063,10 @@ pub fn module_detail(root: &Path, fqn: &str) -> Result<ArchiModuleDetail, String
         )
     })?;
     let neighborhood = loaded.graph.neighborhood(fqn);
-    // 入口解析需全表（跨元素唯一判据），故投影一次元素表；投影只裁剪、零重算
-    let projected: Vec<ArchiElement> = loaded
-        .graph
-        .model()
-        .elements
-        .iter()
-        .map(to_element)
-        .collect();
-    let current = projected
-        .iter()
-        .find(|candidate| candidate.fqn == fqn)
-        .expect("元素已在上面查得");
+    // 投影一次即够：接口状态与入口解析都吃同一份投影（跨元素唯一判据在装载期已断，不需全表）
+    let current = to_element(element);
     Ok(ArchiModuleDetail {
-        element: to_element(element),
+        element: current.clone(),
         depends_on: neighborhood
             .depends_on
             .iter()
@@ -1072,8 +1092,8 @@ pub fn module_detail(root: &Path, fqn: &str) -> Result<ArchiModuleDetail, String
         // 仍只在 `api = none` 渲染，预期呈现规则不进投影层
         doc: element.doc.clone(),
         // 接口状态的定位与投影单点在 `crate::api`（本层零路径拼接、零二次读模型）
-        api: crate::api::api_ref_of(root, &projected, current),
-        resolved_entry: resolve_entry(root, &projected, current),
+        api: crate::api::api_ref_of(root, &current),
+        resolved_entry: resolve_entry(root, &current),
         // 单文件哈希与 `drift::file_hash` 同一函数（读侧闭环；`modelFile` 已在手 ⇒ 零额外定位）
         file_hash: crate::drift::file_hash(&root.join(&element.file)),
         // 三资产一次给全：拓扑取模型事实、接口读键名、文档读段名（各自 present 独立）
@@ -1087,30 +1107,29 @@ pub fn module_detail(root: &Path, fqn: &str) -> Result<ArchiModuleDetail, String
 }
 
 /// 入口解析结果的投影（判据单点在 `api::paths::entry_state`；本函数只做三态映射）。
-fn resolve_entry(
-    root: &Path,
-    elements: &[ArchiElement],
-    element: &ArchiElement,
-) -> ArchiResolvedEntry {
-    match crate::api::paths::entry_state(root, elements, element) {
+fn resolve_entry(root: &Path, element: &ArchiElement) -> ArchiResolvedEntry {
+    match crate::api::paths::entry_state(root, element) {
         crate::api::paths::EntryState::Resolved { entry, .. } => ArchiResolvedEntry {
             path: Some(entry),
-            via: Some(if element.entry.is_some() {
-                EntryVia::Explicit
-            } else {
-                EntryVia::Convention
-            }),
+            absence: None,
             problem: None,
         },
         crate::api::paths::EntryState::Invalid(problem) => ArchiResolvedEntry {
             path: None,
-            via: None,
+            absence: None,
             problem: Some(crate::api::entry_problem_reason(&problem)),
         },
-        crate::api::paths::EntryState::Absent => ArchiResolvedEntry {
+        crate::api::paths::EntryState::Absent(absence) => ArchiResolvedEntry {
             path: None,
-            via: None,
-            problem: Some("未声明 entry，且约定默认候选皆不在盘".to_owned()),
+            absence: Some(absence),
+            // 未声明是**设计阶段**（入口判据是 warn，不是坏值）；`"none"` 是合法终态，
+            // 零成因可报（两态可辨即这个字段存在的理由）
+            problem: match absence {
+                crate::dto::EntryAbsence::Undeclared => {
+                    Some("未声明 `entry`（设计阶段）：入口判据只是一条 warn——补显式 `entry`，或写 `entry = \"none\"` 明说无入口".to_owned())
+                }
+                crate::dto::EntryAbsence::Disabled => None,
+            },
         },
     }
 }

@@ -84,17 +84,6 @@ function MarkBadge({
           </Button>
         </TextTooltip>
       );
-    case 'ambiguous':
-      return (
-        <Badge
-          variant="destructive"
-          data-mark={entry.mark}
-          data-testid="archi-file-mark"
-          title={`多归属：${entry.owners.join('、')}`}
-        >
-          多归属
-        </Badge>
-      );
     case 'containsElements':
       return (
         <Badge
@@ -121,13 +110,11 @@ interface RowContext {
   refOf: (path: string) => (element: HTMLDivElement | null) => void;
 }
 
-/** 行名样式（按词表五值：`elementRoot` / `ambiguous` 加粗、`member` 弱化、其余常规）。 */
+/** 行名样式（按词表四值：`elementRoot` 加粗、`member` 弱化、其余常规）。 */
 function nameClass(mark: ArchiFileEntry['mark']): string {
   switch (mark) {
     case 'elementRoot':
       return 'font-medium text-primary';
-    case 'ambiguous':
-      return 'font-medium text-warn';
     case 'member':
       return 'text-muted-foreground';
     default:

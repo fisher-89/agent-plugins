@@ -13,6 +13,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use foundation::cancel::CancelFlag;
 
+use crate::drift::report::ArchiScanReport;
 use crate::drift::CheckError;
 use crate::dto::{ApiStatus, ArchiElement, ElementKind, GateTier, NodeMark};
 
@@ -590,44 +591,6 @@ fn off元素覆盖源文件仍抽取依赖() {
             None,
         ),
         "off 源文件的边事实完整（定级由 drift 只看引入方决定）"
-    );
-}
-
-/// 异常（AC-2 交汇）：同长多命中的文件 → 进 `unmatched_files`、不进 `matched[]`、
-/// 零边，并产一条 `ambiguousOwner` 事实留痕（不任选）。
-#[test]
-fn 归属不确定留痕() {
-    let temp = TempDir::new("ambiguous");
-    temp.write("src/aa/x.ts", "import { token } from '../auth/token';\n");
-    temp.write("src/auth/token.ts", "export const token = 1;\n");
-    let elements = vec![
-        element("App.Zeta", GateTier::Warn, &["src/aa/"]),
-        element("App.Alpha", GateTier::Warn, &["src/aa/"]),
-        element("App.Auth", GateTier::Warn, &["src/auth/"]),
-    ];
-    let outcome = scan_full(temp.root(), &elements, &[]).expect("扫描应成功");
-    assert!(
-        outcome
-            .report
-            .unmatched_files
-            .contains(&"src/aa/x.ts".to_owned()),
-        "归属不确定的文件计入 unmatched：{:?}",
-        outcome.report.unmatched_files
-    );
-    assert!(
-        !outcome
-            .report
-            .matched
-            .iter()
-            .any(|entry| entry.files.contains(&"src/aa/x.ts".to_owned())),
-        "不任选 ⇒ 不进 matched[]"
-    );
-    assert!(outcome.edges.is_empty(), "归属不确定不产边");
-    assert_eq!(outcome.findings.len(), 1, "一条 ambiguousOwner 事实留痕");
-    assert_eq!(
-        outcome.findings[0].kind,
-        crate::drift::ArchiDriftKind::AmbiguousOwner,
-        "留痕 kind 为 ambiguousOwner"
     );
 }
 
@@ -1387,8 +1350,10 @@ fn 边名字无名字形态为空() {
     }
 }
 
-/// 异常：目标不可归属的边（`Owner::None` / `Owner::Ambiguous`）→ 仍丢弃、零边产出
-/// （names 不改变丢弃语义）。
+/// 异常：目标不可归属的边（`Owner::None`）→ 仍丢弃、零边产出（names 不改变丢弃语义）。
+///
+/// 「两元素等长前缀 ⇒ 归属不确定」一态随该变体退役（词面不再出现）：同根由装载期
+/// 停摆拦下，扫描面只剩「有主 / 无主」两态。
 #[test]
 fn 边名字不改不可归属丢弃() {
     // Owner::None：目标文件无元素覆盖
@@ -1400,22 +1365,6 @@ fn 边名字不改不可归属丢弃() {
     );
     let outcome = scan_full(none_case.root(), &two_element_model(), &[]).expect("扫描应成功");
     assert!(outcome.edges.is_empty(), "目标无主 ⇒ 零边");
-
-    // Owner::Ambiguous：两个同长 path 前缀元素同时覆盖目标
-    let ambiguous_case = TempDir::new("names-owner-ambiguous");
-    ambiguous_case.write("src/shared/util.ts", "export const util = 1;\n");
-    ambiguous_case.write(
-        "src/billing/x.ts",
-        "import { util } from '../shared/util';\n",
-    );
-    let mut elements = two_element_model();
-    elements.push(element("App.X", GateTier::Warn, &["./src/shared/"]));
-    elements.push(element("App.Y", GateTier::Warn, &["./src/shared/"]));
-    let outcome = scan_full(ambiguous_case.root(), &elements, &[]).expect("扫描应成功");
-    assert!(
-        outcome.edges.is_empty(),
-        "目标归属不确定 ⇒ 零边（names 不改变丢弃语义）"
-    );
 }
 
 /// 边界：`gate = off` 引入方的边 → 照常带 names（定级不在扫描面）。
@@ -1519,240 +1468,137 @@ fn 白名单重复项去重() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// `ambiguousOwner` 按候选集聚合成一条（AC-4 聚合 + AC-14 反向锚）
-// ---------------------------------------------------------------------------
-
-/// 同候选集夹具：`pairs`（每个候选集两个 FQN）各认领同一组 `path`，`files` 全部落在首个
-/// 候选集的目录下。
-fn ambiguous_elements(pairs: &[(&str, &str, &str)]) -> Vec<ArchiElement> {
-    let mut elements: Vec<ArchiElement> = Vec::new();
-    for &(left, right, path) in pairs {
-        elements.push(element(left, GateTier::Warn, &[path]));
-        elements.push(element(right, GateTier::Warn, &[path]));
-    }
-    elements
-}
-
-/// 正向（AC-4）：同一候选集命中 3 个文件 ⇒ `findings` 里 `ambiguousOwner` 恰 **1 条**、
-/// `occurrences.len() == 3`；`unmatched_files[]` 仍逐文件 3 条。
+/// 边界（D-8）：`ScanOutcome` 形状锚——两字段**穷尽解构**（`findings` 通道已删，
+/// 多一个字段即编译期红），`report` 五列与 `edges` 八列同样穷尽解构；源码面
+/// `scan/mod.rs` 零 `findings` 词。
 #[test]
-#[allow(non_snake_case)]
-fn 归属不确定按候选集聚合成一条() {
-    let temp = TempDir::new("ambiguous-aggregate");
-    for name in ["x", "y", "z"] {
-        temp.write(&format!("src/aa/{name}.ts"), "export const a = 1;\n");
-    }
-    let elements = ambiguous_elements(&[("App.Zeta", "App.Alpha", "src/aa/")]);
-    let outcome = scan_full(temp.root(), &elements, &[]).expect("扫描应成功");
+fn 扫描产出形状锚() {
+    let temp = TempDir::new("outcome-shape");
+    temp.write("src/auth/token.ts", "export const token = 1;\n");
+    temp.write(
+        "src/billing/x.ts",
+        "import { token } from '../auth/token';\n",
+    );
+    let ScanOutcome { report, edges } =
+        scan_full(temp.root(), &two_element_model(), &[]).expect("扫描应成功");
 
-    assert_eq!(
-        outcome.findings.len(),
-        1,
-        "按候选集聚合成一条（不按文件铺开）：{:?}",
-        outcome.findings
-    );
-    assert_eq!(
-        outcome.findings[0].kind,
-        crate::drift::ArchiDriftKind::AmbiguousOwner,
-        "留痕 kind 为 ambiguousOwner"
-    );
-    assert_eq!(
-        outcome.findings[0].occurrences.len(),
-        3,
-        "`occurrences` 承载全部命中文件（不截断）"
-    );
-    assert_eq!(
-        outcome.report.unmatched_files.len(),
-        3,
-        "事实投影不聚合（逐文件留痕）：{:?}",
-        outcome.report.unmatched_files
-    );
-    assert!(
-        outcome.edges.is_empty(),
-        "归属不确定的文件一律不参与抽取（零边）"
-    );
-}
+    let ArchiScanReport {
+        scanned_files,
+        excluded,
+        unmatched_files,
+        matched,
+        unresolved,
+    } = report;
+    assert_eq!(scanned_files, 2, "两文件皆可判");
+    assert!(excluded.is_empty(), "零排除：{:?}", excluded);
+    assert!(unmatched_files.is_empty(), "零无主：{:?}", unmatched_files);
+    assert_eq!(matched.len(), 2, "按元素聚合两列");
+    assert!(unresolved.is_empty(), "零未解析：{:?}", unresolved);
 
-/// 正向：两个不同候选集各命中 2 文件 ⇒ 恰 2 条，每条 `occurrences` 长度 2；组间序 = 候选集
-/// 字典序（两次扫描逐值相等）。
-#[test]
-#[allow(non_snake_case)]
-fn 归属不确定两组各聚一条() {
-    let temp = TempDir::new("ambiguous-two-groups");
-    for name in ["x", "y"] {
-        temp.write(&format!("src/aa/{name}.ts"), "export const a = 1;\n");
-        temp.write(&format!("src/bb/{name}.ts"), "export const b = 1;\n");
-    }
-    let elements = ambiguous_elements(&[
-        ("App.Zeta", "App.Alpha", "src/aa/"),
-        ("App.Delta", "App.Charlie", "src/bb/"),
-    ]);
-    let outcome = scan_full(temp.root(), &elements, &[]).expect("扫描应成功");
-    assert_eq!(
-        outcome.findings.len(),
-        2,
-        "两组各一条：{:?}",
-        outcome.findings
-    );
-    for finding in &outcome.findings {
-        assert_eq!(
-            finding.kind,
-            crate::drift::ArchiDriftKind::AmbiguousOwner,
-            "两条同 kind"
-        );
-        assert_eq!(finding.occurrences.len(), 2, "每组两个文件");
-    }
-    let first_group: Vec<String> = outcome.findings[0]
-        .occurrences
-        .iter()
-        .map(|occurrence| occurrence.file.clone())
-        .collect();
-    assert_eq!(
-        first_group,
-        vec!["src/aa/x.ts".to_owned(), "src/aa/y.ts".to_owned()],
-        "组内序 = 命中文件字典序"
-    );
+    assert_eq!(edges.len(), 1, "一条跨元素边");
+    let DependencyEdge {
+        from,
+        to,
+        file,
+        line,
+        specifier,
+        type_only,
+        inline_ignore,
+        names,
+    } = &edges[0];
+    assert_eq!(from, "App.Billing");
+    assert_eq!(to, "App.Auth");
+    assert_eq!(file, "src/billing/x.ts");
+    assert!(*line > 0, "行号 1 起始");
+    assert_eq!(specifier, "../auth/token");
+    assert!(!*type_only, "普通 import 非 type-only");
+    assert!(inline_ignore.is_none(), "零内联豁免标记");
+    assert_eq!(names, &strings(&["token"]));
 
-    let again = scan_full(temp.root(), &elements, &[]).expect("扫描应成功");
-    assert_eq!(outcome.findings, again.findings, "同一输入两次扫描逐值相等");
-}
-
-/// 边界（超大列表）：50 个文件命中同一候选集 ⇒ 1 条 + 50 个 `occurrences`（不截断）。
-#[test]
-#[allow(non_snake_case)]
-fn 归属不确定五十文件不截断() {
-    let temp = TempDir::new("ambiguous-fifty");
-    for index in 0..50 {
-        temp.write(&format!("src/aa/f{index:02}.ts"), "export const a = 1;\n");
-    }
-    let elements = ambiguous_elements(&[("App.Zeta", "App.Alpha", "src/aa/")]);
-    let outcome = scan_full(temp.root(), &elements, &[]).expect("扫描应成功");
-    assert_eq!(outcome.findings.len(), 1, "仍是一条");
-    assert_eq!(outcome.findings[0].occurrences.len(), 50, "零截断");
-    assert_eq!(outcome.report.unmatched_files.len(), 50, "事实面同样 50 条");
-}
-
-/// 异常（字段面）：候选集 3 个 FQN ⇒ `message` 点名全部三个；`from` / `to` / `gate` 恒
-/// `None`；`line = 0`、`specifier = None`、`type_only = false`。
-#[test]
-#[allow(non_snake_case)]
-fn 归属不确定message点名全部候选() {
-    let temp = TempDir::new("ambiguous-message");
-    temp.write("src/aa/x.ts", "export const a = 1;\n");
-    let mut elements = ambiguous_elements(&[("App.Zeta", "App.Alpha", "src/aa/")]);
-    elements.push(element("App.Middle", GateTier::Warn, &["src/aa"]));
-    let outcome = scan_full(temp.root(), &elements, &[]).expect("扫描应成功");
-    assert_eq!(outcome.findings.len(), 1, "三方同长仍是同一条冲突");
-    let finding = &outcome.findings[0];
-    for fqn in ["App.Alpha", "App.Middle", "App.Zeta"] {
-        assert!(
-            finding.message.contains(fqn),
-            "message 点名候选元素 {fqn}：{}",
-            finding.message
-        );
-    }
-    assert!(
-        finding.message.contains("1 个文件") && finding.message.contains("3 个元素"),
-        "message 给出文件计数与候选计数：{}",
-        finding.message
-    );
-    assert!(finding.from.is_none(), "无 `from`（不是关系条目）");
-    assert!(finding.to.is_none(), "无 `to`");
-    assert!(finding.gate.is_none(), "无 `gate`（归属不读档位）");
-    for occurrence in &finding.occurrences {
-        assert_eq!(occurrence.line, 0, "`line = 0`（文件级事实）");
-        assert!(occurrence.specifier.is_none(), "无 specifier");
-        assert!(!occurrence.type_only, "`type_only = false`");
-    }
-}
-
-/// 边界（真无主 vs 归属不确定）：`Owner::None` 的文件 ⇒ 零 `findings`、仍进
-/// `unmatchedFiles[]`（不进聚合）。
-#[test]
-#[allow(non_snake_case)]
-fn 真无主文件零findings() {
-    let temp = TempDir::new("unowned-no-findings");
-    temp.write("src/orphan/x.ts", "export const a = 1;\n");
-    temp.write("src/aa/x.ts", "export const b = 1;\n");
-    let elements = ambiguous_elements(&[("App.Zeta", "App.Alpha", "src/aa/")]);
-    let outcome = scan_full(temp.root(), &elements, &[]).expect("扫描应成功");
-
-    assert_eq!(outcome.findings.len(), 1, "只有归属不确定那一条");
-    assert!(
-        outcome
-            .report
-            .unmatched_files
-            .contains(&"src/orphan/x.ts".to_owned()),
-        "真无主文件仍逐文件留痕：{:?}",
-        outcome.report.unmatched_files
-    );
-    assert!(
-        !outcome.findings.iter().any(|finding| finding
-            .occurrences
-            .iter()
-            .any(|occurrence| occurrence.file == "src/orphan/x.ts")),
-        "真无主不进聚合条目"
-    );
-}
-
-/// 边界（空容器）：零源文件 / 全排除 ⇒ 零 `findings`、零 `unmatchedFiles`。
-#[test]
-#[allow(non_snake_case)]
-fn 零源文件零findings() {
-    let temp = TempDir::new("ambiguous-empty");
-    let elements = ambiguous_elements(&[("App.Zeta", "App.Alpha", "src/aa/")]);
-    let outcome = scan_full(temp.root(), &elements, &[]).expect("扫描应成功");
-    assert_eq!(outcome.report.scanned_files, 0, "零源文件");
-    assert!(outcome.findings.is_empty(), "零 findings");
-    assert!(outcome.report.unmatched_files.is_empty(), "零 unmatched");
-
-    temp.write("src/aa/x.ts", "export const a = 1;\n");
-    let excluded = scan_full(temp.root(), &elements, &["**/*.ts".to_owned()]).expect("扫描应成功");
-    assert_eq!(excluded.report.scanned_files, 0, "全排除 ⇒ 零可判文件");
-    assert!(excluded.findings.is_empty(), "全排除 ⇒ 零 findings");
-    assert!(
-        excluded.report.unmatched_files.is_empty(),
-        "全排除 ⇒ 零 unmatched"
-    );
-    assert_eq!(
-        excluded.report.excluded.len(),
-        1,
-        "被排除文件逐条留痕（与聚合无关）"
-    );
-}
-
-/// 异常（AC-14 反向锚）：`scan/mod.rs` 零「按成因分档」的第二份判据——`ambiguous` 的候选集
-/// 来源不做特判，`Owner::Ambiguous` 只在一处被消费；`FileTreeMark::ambiguous` 词面逐字保留。
-#[test]
-#[allow(non_snake_case)]
-fn 归属不确定零成因特判() {
+    // 源码锚：`ScanOutcome.findings` 字段与 `drift::check` 的逐条分桶循环同批删除
     let source = include_str!("mod.rs");
-    assert_eq!(
-        source
-            .matches("kind: ArchiDriftKind::AmbiguousOwner")
-            .count(),
-        1,
-        "`ambiguousOwner` 条目只有一处生产点"
+    assert!(
+        !source.contains("findings"),
+        "scan/mod.rs 零 findings 通道（事实面只留 report / edges）"
     );
     assert_eq!(
-        source.matches("ambiguous.entry(candidates)").count(),
+        source.matches("pub struct ScanOutcome").count(),
         1,
-        "聚合键直接取 `owner_of` 给出的候选集（零二次归一 / 零成因特判）"
+        "产出类型定义恰一处"
     );
-    for forbidden in ["disambiguate", "cause_of", "resolve_ambiguous"] {
-        assert!(
-            !source.contains(forbidden),
-            "零「按成因分档」的第二份判据：{forbidden}"
-        );
+}
+
+/// 正常：零命中模型 + 3 个无主文件 ⇒ `unmatched_files` 逐文件留痕（字典序、不聚合），
+/// `matched[]` / `edges` 空；`findings` 通道已删故无第二条留痕通道。
+#[test]
+fn 零命中模型三无主文件逐条留痕() {
+    let temp = TempDir::new("unmatched-three");
+    temp.write("src/loose/c.ts", "export const c = 1;\n");
+    temp.write("src/loose/a.ts", "export const a = 1;\n");
+    temp.write("src/loose/b.ts", "export const b = 1;\n");
+    let ScanOutcome { report, edges } = scan_full(temp.root(), &[], &[]).expect("扫描应成功");
+
+    assert_eq!(
+        report.unmatched_files,
+        strings(&["src/loose/a.ts", "src/loose/b.ts", "src/loose/c.ts"]),
+        "三文件逐条留痕且字典序（书写序不参与）"
+    );
+    assert_eq!(report.scanned_files, 3, "可判源文件 3 份");
+    assert!(report.matched.is_empty(), "零元素即零归属");
+    assert!(report.excluded.is_empty(), "零排除");
+    assert!(edges.is_empty(), "无主文件不成边");
+    assert!(
+        !include_str!("mod.rs").contains("findings"),
+        "留痕只有 unmatched_files 一条通道"
+    );
+}
+
+/// 异常（源码锚）：退役词面在本文件零命中——归属只剩 `Element` / `None` 两臂，
+/// `FileTreeMark` 四值词表不再带「归属不确定」那一值。
+#[test]
+fn 归属词面两态源码锚() {
+    // 针由 `concat!` 拼装：本文件自身零该词（否则断言会读到自己的字面量）
+    let needles = [
+        concat!("ambi", "guous"),
+        concat!("Ambi", "guous"),
+        concat!("Ambi", "guousOwner"),
+    ];
+    let source = include_str!("mod_test.rs");
+    for retired in needles {
+        assert!(!source.contains(retired), "退役词面零命中：{retired}");
     }
-    let dto = include_str!("../dto.rs");
+
+    let scan_source = include_str!("mod.rs");
     assert!(
-        dto.contains("FileTreeMark::Ambiguous => \"ambiguous\""),
-        "`FileTreeMark::ambiguous` 词面逐字保留"
+        !scan_source.contains(concat!("Owner::Ambi", "guous")),
+        "`Owner` 匹配只剩 `Element` / `None` 两臂"
     );
     assert!(
-        include_str!("owner.rs").contains("Ambiguous(Vec<String>)"),
-        "`Owner::Ambiguous` 载荷形态逐字保留"
+        scan_source.contains("Owner::Element { fqn }"),
+        "`Element` 臂在场"
     );
+    assert!(scan_source.contains("Owner::None"), "`None` 臂在场");
+}
+
+/// 边界：空仓（零源文件）与全排除两形态 ⇒ `report` 各列空、`edges` 空、零 panic。
+#[test]
+fn 空仓与全排除产出空报告() {
+    let empty = TempDir::new("scan-empty-repo");
+    let outcome = scan_full(empty.root(), &[], &[]).expect("空仓扫描应成功");
+    assert_eq!(outcome.report.scanned_files, 0, "零可判源文件");
+    assert!(outcome.report.unmatched_files.is_empty());
+    assert!(outcome.report.matched.is_empty());
+    assert!(outcome.report.excluded.is_empty());
+    assert!(outcome.edges.is_empty());
+
+    // 全排除：唯一源文件落在配置排除项内 ⇒ 可判 0、排除账目 1、无主清单空
+    let excluded = TempDir::new("scan-all-excluded");
+    excluded.write("src/legacy/a.ts", "export const a = 1;\n");
+    let exclude = strings(&["src/legacy/**"]);
+    let outcome = scan_full(excluded.root(), &two_element_model(), &exclude).expect("扫描应成功");
+    assert_eq!(outcome.report.scanned_files, 0, "全排除即可判 0");
+    assert_eq!(outcome.report.excluded.len(), 1, "排除账目逐条留痕");
+    assert!(outcome.report.unmatched_files.is_empty());
+    assert!(outcome.report.matched.is_empty());
+    assert!(outcome.edges.is_empty());
 }

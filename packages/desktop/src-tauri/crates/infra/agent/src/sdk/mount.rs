@@ -70,9 +70,9 @@ pub(crate) const ARCHI_ELEMENT_TOOL: &str = "archi_element";
 /// `archi_relation` 专用**写**工具名（单条关系 upsert / delete）。执行体同上。
 pub(crate) const ARCHI_RELATION_TOOL: &str = "archi_relation";
 
-/// `archi_generate` 专用**写**工具名：只写三类生成物（`INDEX.toml` / `.i.rs` /
-/// `.i.ts`），不写模型、不写契约。执行体在 [`crate::sdk::archi_tool`]（渲染 → 逐份写入
-/// 保护 → 写盘端口委托），下发面单源在注入矩阵。
+/// `archi_generate` 专用**写**工具名：只写两类生成物（`.i.rs` / `.i.ts`），不写模型、
+/// 不写契约。执行体在 [`crate::sdk::archi_tool`]（渲染 → 逐份写入保护 → 写盘端口委托），
+/// 下发面单源在注入矩阵。
 pub(crate) const ARCHI_GENERATE_TOOL: &str = "archi_generate";
 
 /// 两写工具的入参上限（**数字单点**：schema 键值与执行体 E1 硬闸取自同一组常量，
@@ -328,8 +328,8 @@ fn vocabulary(words: impl IntoIterator<Item = &'static str>) -> String {
 /// `archi_module` 定义（定位：邻接 / 直接子元素 / **三份资产一次给全** / 声明位置）。
 ///
 /// 五句描述各自针对一类误用：① 三资产一次给全（三个 `present` 各自独立）；② 接口文件是
-/// 唯一凭据、键名即定义；③ 文档无结构 ⇒ 正文用 `read` 整读；④ `resolvedEntry` +
-/// `fileHash` 是写工具的 `expect` 闭环；⑤ 三条路径各指什么（`contractPath` 是文档、
+/// 唯一凭据、键名与形状分布即定义；③ 文档无结构 ⇒ 正文用 `read` 整读；④ `resolvedEntry`
+/// 三态 + `fileHash` 是写工具的 `expect` 闭环；⑤ 三条路径各指什么（`contractPath` 是文档、
 /// `schemaPath` 是接口、`generatedPath` 是生成物），各自独立出线。
 fn archi_module_definition() -> ToolDefinition {
     ToolDefinition {
@@ -339,9 +339,9 @@ fn archi_module_definition() -> ToolDefinition {
              kind（{}）/ gate（{}）/ path / metadata、声明位置（modelFile + modelLine，可直接 edit 到该行）、\
              出边与入边（对端 FQN + 说明）、直接子元素与入口文档单值 doc（仅 api = none 元素有值；declared 走 api.contractPath，正文用 read 自取）；\
              省略 element 返回全部元素的薄概览，每条含 hasPath（缺 path 的元素一次判出）；\
-             单元素响应另给 assets 三份资产（拓扑 file/line 与出入度数、接口的键名摘要与一句话判读、文档的段名与体量），三段各自 present——缺一份不影响另两份；\
+             单元素响应另给 assets 三份资产（拓扑 file/line 与出入度数、接口的键名摘要 + categories 形状分布 + 一句话判读、文档的段名与体量），三段各自 present——缺一份不影响另两份；\
              接口定义文件（.schema.json）是接口的唯一凭据：键名即定义，不必整读，细节按需 read 相关片段；文档（.md）无结构，正文 MUST 用 read 整读、MUST NOT 用 grep / offset 拼凑；\
-             单元素响应另给 resolvedEntry（入口解析结果：显式命中 / 约定默认命中 / 不可用成因）；\
+             单元素响应另给 resolvedEntry（入口三态：path 有值 = 可用入口 / absence = undeclared（未声明，设计阶段）或 disabled（entry = \"none\"）/ problem = 不可用成因）；\
              单元素响应另给 fileHash（该元素声明文件的当前内容哈希）——可直接作 archi_element / archi_relation 的 expect；\
              新元素的字段形态用 archi_scaffold 取模板；\
              三条路径各自独立出线：api.contractPath = 文档（.md，理由，产品面内容）、api.schemaPath = 接口（.schema.json，手写真相，不是生成物）、api.generatedPath = 生成物（.i.rs / .i.ts）。\
@@ -383,7 +383,7 @@ fn archi_search_definition() -> ToolDefinition {
 /// 零写盘）。
 ///
 /// 四句描述：① `bootstrap` 是新建 / 补接口的第一步（给两份草稿）；② `link` 算 `$ref` 串
-/// （勿手拼 `../` 层数）；③ **三类**生成物的点名 + 「MUST NOT 手改」；④ 判据摘要全量、无
+/// （勿手拼 `../` 层数）；③ **两类**生成物的点名 + 「MUST NOT 手改」；④ 判据摘要全量、无
 /// 「接口面是否启用」这一层（没有 schema 时 `api = declared` 元素各一条 `schemaMissing`，
 /// `warn` 档不阻断）。`.schema.json` MUST NOT 被说成生成物。
 fn archi_api_definition() -> ToolDefinition {
@@ -391,16 +391,17 @@ fn archi_api_definition() -> ToolDefinition {
         name: ARCHI_API_TOOL.to_owned(),
         description: concat!(
             "查询接口面的两轴事实，并给起草与引用所需的两件算数。`check` 返回生成物新鲜度（三类差异：",
-            "内容不符 / 应删未删 / 应生成未生成——应生成集只有 INDEX.toml / .i.rs / .i.ts 三类，",
+            "内容不符 / 应删未删 / 应生成未生成——应生成集只有入口同级 .i.rs / .i.ts 两类，",
             "手写的 `.schema.json` 与 `.md` 永不在其中）与接口判据摘要（按 category 计数 + 逐条 ",
             "kind / element / message）；`bootstrap` 按元素 FQN 输出两份草稿——schema 骨架（可直接 ",
             "write 落盘并过写闸）与文档骨架（只有 H1 与一句指引），新建 / 补接口的第一步就取它；",
             "`link` 算一条 `$ref` 串（跨元素给 from + to + name、本文件给 element + name），",
             "MUST NOT 手拼 `../` 层数。三个动作都零写盘。",
-            "生成物三类：架构域 `INDEX.toml`、入口同级 `.i.rs` / `.i.ts`——过期调 `archi_generate` 重生成，",
+            "生成物两类：入口同级 `.i.rs` / `.i.ts`——过期调 `archi_generate` 重生成，",
             "MUST NOT 手改生成物（`.schema.json` 是手写真相，不是生成物）。",
             "`check` 的判据摘要全量、无「接口面是否启用」这一层：没有 schema 时每个 ",
             "`api = declared` 元素各一条 `schemaMissing`（`warn` 档不阻断）。",
+            "冷启动（零 `.schema.json`、零可用入口）时应生成集为空 ⇒ 三类差异三列全空是正确读数，不是判据失效。",
             "模型结构错时返回诊断清单（先修模型）"
         )
         .to_owned(),
@@ -455,7 +456,7 @@ fn archi_scaffold_definition() -> ToolDefinition {
         description: concat!(
             "取新元素 TOML 草稿，同时是字段词典：模型元素字段面逐字段一行纪律与值域 + 关系四键模板，",
             "只读零写盘——模型写面是两个写工具 archi_element / archi_relation，本工具只出模板。",
-            "kind 省略取 domain，值集见 enum。",
+            "kind 省略取 composite，值集见 enum。",
             "草稿可直接抄改（单段占位 FQN，多段时先声明祖先），改完用 archi_drift 自查；",
             "接口面的草稿（契约骨架 + 文档骨架）用 archi_api 的 bootstrap 取——该工具只在已下发它",
             "的会话（登记与接触面的写权会话）可用",
@@ -464,7 +465,7 @@ fn archi_scaffold_definition() -> ToolDefinition {
         parameters: serde_json::json!({
             "type": "object",
             "properties": {
-                "kind": { "type": "string", "enum": ElementKind::ALL.map(ElementKind::as_str), "description": "元素 kind 四值之一（省略取 domain）" }
+                "kind": { "type": "string", "enum": ElementKind::ALL.map(ElementKind::as_str), "description": "元素 kind 三值之一（省略取 composite）" }
             },
             "required": []
         }),
@@ -508,7 +509,7 @@ fn archi_element_definition() -> ToolDefinition {
                 "kind": {
                     "type": "string",
                     "enum": ElementKind::ALL.map(ElementKind::as_str),
-                    "description": "元素种类（四值语义见 archi_scaffold 词典）：新建必填；在案元素给了即 Err"
+                    "description": "元素种类（三值语义见 archi_scaffold 词典）：新建必填；在案元素给了即 Err"
                 },
                 "gate": {
                     "type": "string",
@@ -523,13 +524,13 @@ fn archi_element_definition() -> ToolDefinition {
                 "entry": {
                     "type": ["string", "null"],
                     "maxLength": WRITE_LIMITS.pointer,
-                    "description": "实现入口指针（repo 相对 POSIX）：省略 = 不动，null = 清键；只在约定默认指不到时写"
+                    "description": "实现入口指针（三态）：省略 = 不动，null = 清键；有入口写 repo 相对 POSIX 源文件路径（MUST 落在 path 覆盖范围内），明说无入口写 \"none\""
                 },
                 "path": {
                     "type": ["array", "null"],
                     "maxItems": WRITE_LIMITS.path_items,
                     "items": { "type": "string", "maxLength": WRITE_LIMITS.path_item },
-                    "description": "覆盖路径（`./` 前缀、目录尾 `/`、文件到扩展名）：省略 = 不动，[] = 清键；基数随 kind——package 至多一条包根（纯容器可留空）、module 必填、domain / composite 选填"
+                    "description": "覆盖范围（`./` 前缀、目录尾 `/`、文件到扩展名；不承载入口推导）：省略 = 不动，[] = 清键；基数随 kind——package 至多一条包根（纯容器可留空）、module 必填、composite 选填"
                 },
                 "doc": {
                     "type": ["string", "null"],
@@ -668,7 +669,7 @@ fn archi_generate_definition() -> ToolDefinition {
     ToolDefinition {
         name: ARCHI_GENERATE_TOOL.to_owned(),
         description: concat!(
-            "按当前模型的契约渲染并写入三类生成物（架构域 `INDEX.toml`、入口同级 `.i.rs` / `.i.ts`）：",
+            "按当前模型的契约渲染并写入两类生成物（入口同级 `.i.rs` / `.i.ts`）：",
             "幂等（字节相同即不重写、`mtime` 不动），无参数（root 取本会话 cwd），",
             "返回 `{ written, unchanged, conflicts }`。",
             "入口未解析 / 接口面留白（`$defs` 与 `properties` 皆空）/ 未写 `.schema.json` 的元素",

@@ -49,12 +49,20 @@ pub struct Element {
     /// `<models>/<分层目录…>/<叶段>.md`，与 `api` 无关。协议正文 MUST NOT 进模型——签名 /
     /// 导出符号 / 接口定义写在架构域 `models/` 目录的接口定义文件里（与文档同目录）。
     pub api: ApiStatus,
-    /// 实现入口指针（缺省 `None`）：单值、repo 相对 POSIX，与 `path` 同口径
-    /// （`./` 前缀由归一剥除、不参与身份）。四条判据（基准 / 落位 / 存在 /
-    /// 跨元素唯一）与三态解析链归 [`crate::api::paths`]——本字段只承载「入口在
-    /// 哪一扇门」，MUST NOT 承载协议正文。
+    /// 实现入口指针（**三态**）：`None` = 未声明（设计阶段）；`"none"` = 明说无入口
+    /// （合法终态）；有值 = 单个 repo 相对 POSIX 路径（与 `path` 同口径，`./` 前缀由
+    /// 归一剥除、不参与身份）。
+    ///
+    /// 判据分工归 [`crate::api::paths`]：值面与存在判据是检查期 warn
+    /// （`EntryProblem::Malformed` / `NotOnDisk`），落位（I4）与跨元素唯一（I8）是装载期
+    /// 停摆（[`crate::graph::ModelGraph::diagnostics`]）。本字段只承载「入口在哪一扇门」，
+    /// MUST NOT 承载协议正文。
     pub entry: Option<String>,
-    /// 覆盖路径（原文，不归一）
+    /// 覆盖范围（原文，不归一）：这个元素持有 / 覆盖哪些代码，多值、目录型或文件型。
+    ///
+    /// MUST NOT 参与入口推导（入口只由 `entry` 给出）；首条只经
+    /// [`crate::api::paths::main_root`] 作「根在哪」的取值（透传命名与 crate 名诊断）。
+    /// 范围关系（包含 / 交叉 / 严格包含）归 [`crate::api::paths`] 的字符串原语。
     pub path: Vec<String>,
     /// 文档指针（**约定，非机械判据**）：单值、repo 相对 POSIX；约定只有 `api = none`
     /// 的元素会写（`declared` 元素的文档在派生落点）。

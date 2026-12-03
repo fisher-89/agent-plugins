@@ -1,10 +1,4 @@
-import {
-  ArchiveIcon,
-  ChevronRightIcon,
-  FolderCodeIcon,
-  LayersIcon,
-  NetworkIcon,
-} from 'lucide-react';
+import { ArchiveIcon, ChevronRightIcon, FolderCodeIcon, LayersIcon } from 'lucide-react';
 import { useMemo } from 'react';
 
 import {
@@ -114,7 +108,6 @@ function TreeNodes({
                   onClick={() => onFocus(fqn)}
                 >
                   {kind === 'package' && <ArchiveIcon className="mr-1" />}
-                  {kind === 'domain' && <NetworkIcon className="mr-1" />}
                   {kind === 'module' && <FolderCodeIcon className="mr-1" />}
                   {kind === 'composite' && <LayersIcon className="mr-1" />}
                   {shortName(fqn)}

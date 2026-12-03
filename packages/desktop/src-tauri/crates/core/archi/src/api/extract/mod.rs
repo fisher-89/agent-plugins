@@ -208,9 +208,9 @@ pub struct ApiSymbol {
 /// **接口正确性**，不是接线状态。退出条件 = 首个「按文件而非按元素起草」的 bootstrap 需求
 /// 落地时接线（届时同批补判据与 spec 措辞）。MUST NOT 新增产品调用者，MUST NOT 删除接口。
 pub fn extract(element: &ArchiElement, file: &str, source: &str) -> Vec<ApiSymbol> {
-    let element_root = element.path.first().map(String::as_str).unwrap_or("");
+    let element_root = paths::main_root(&element.path).unwrap_or_default();
     match paths::language_of(file) {
-        Language::Rust => rust::extract_file(file, source, &paths::module_name(element_root)),
+        Language::Rust => rust::extract_file(file, source, &paths::module_name(&element_root)),
         Language::TypeScript => ts::extract_file(file, source),
         Language::Unknown => Vec::new(),
     }
@@ -325,14 +325,14 @@ impl<'a> Closure<'a> {
 /// 同元素约束（**唯一判据**）：re-export 目标 SHALL 归属本元素或其子元素。
 ///
 /// FQN 按 `.` 分段比较（`"{fqn}."` 前缀），MUST NOT 裸 `starts_with(element.fqn)`——否则
-/// `…Components.Agent` 会误认 `…Components.AgentFoo`。`Owner::Ambiguous` 与 `Owner::None`
-/// 一律拒绝（不任选、不放行）：无元素认领的文件不是本元素的公共面。
+/// `…Components.Agent` 会误认 `…Components.AgentFoo`。`Owner::None` 一律拒绝（不放行）：
+/// 无元素认领的文件不是本元素的公共面。
 fn reexport_ok(owners: &OwnerIndex, element: &ArchiElement, target: &str) -> bool {
     match owners.owner_of(target) {
         Owner::Element { fqn, .. } => {
             fqn == element.fqn || fqn.starts_with(&format!("{}.", element.fqn))
         }
-        Owner::Ambiguous(_) | Owner::None => false,
+        Owner::None => false,
     }
 }
 

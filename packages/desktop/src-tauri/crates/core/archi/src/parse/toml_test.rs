@@ -51,7 +51,7 @@ const FULL_SOURCE: &str = concat!(
     "kind = \"package\"\n",
     "\n",
     "[element.\"App.Auth\"]\n",
-    "kind = \"domain\"\n",
+    "kind = \"composite\"\n",
     "gate = \"strict\"\n",
     "path = [\"./src/auth/\", \"./src/token/\"]\n",
     "doc = \"./src/auth/README.md\"\n",
@@ -109,7 +109,7 @@ fn 解析全字段源_元素关系逐字段相等且缺省取零值() {
         .model
         .element("App.Auth")
         .expect("App.Auth 在模型内");
-    assert_eq!(auth.kind, ElementKind::Domain);
+    assert_eq!(auth.kind, ElementKind::Composite);
     assert_eq!(auth.gate, GateTier::Strict);
     assert_eq!(
         auth.path,
@@ -415,7 +415,7 @@ fn metadata子表成为唯一声明即缺kind() {
 /// `RawElement` 字段面接受），且不与 `[element."App.Auth"]` 合并。
 #[test]
 fn 未引号点分表头被拒且不与合法形态合并() {
-    let diagnostic = single_diagnostic("[element.App.Auth]\nkind = \"domain\"\n");
+    let diagnostic = single_diagnostic("[element.App.Auth]\nkind = \"composite\"\n");
     assert_eq!(diagnostic.kind, DiagnosticKind::UnknownField);
     assert!(
         diagnostic.message.contains("Auth"),
@@ -426,10 +426,10 @@ fn 未引号点分表头被拒且不与合法形态合并() {
     // 两形态并存：非法形态使整份源解析失败（全或无），不产生合并后的模型
     let source = concat!(
         "[element.\"App.Auth\"]\n",
-        "kind = \"domain\"\n",
+        "kind = \"composite\"\n",
         "\n",
         "[element.App.Auth]\n",
-        "kind = \"domain\"\n",
+        "kind = \"composite\"\n",
     );
     let outcome = parse(source);
     assert_eq!(outcome.diagnostics.len(), 1, "恰一条 unknownField");
@@ -442,7 +442,7 @@ fn 未引号点分表头被拒且不与合法形态合并() {
 fn 同文件重复表头归_duplicate_element() {
     let source = concat!(
         "[element.\"App.Auth\"]\n",
-        "kind = \"domain\"\n",
+        "kind = \"composite\"\n",
         "\n",
         "[element.\"App.Auth\"]\n",
         "kind = \"module\"\n",
@@ -535,11 +535,12 @@ fn module多条path合法() {
     }
 }
 
-/// 正向：`domain` 与 `composite` 各 2 条 `path` → 两形态各自零诊断（选填容器不设
+/// 正向：`composite` 2 条 `path` → 零诊断（选填容器不设
 /// 上界），`path` 逐字保留。
 #[test]
-fn domain与composite多条path合法() {
-    for kind in [ElementKind::Domain, ElementKind::Composite] {
+fn composite多条path合法() {
+    {
+        let kind = ElementKind::Composite;
         let source = format!(
             "[element.\"App.Group\"]\nkind = \"{}\"\npath = [\"./src/a/\", \"./src/b/\"]\n",
             kind.as_str()
@@ -644,7 +645,7 @@ fn package越界诊断不跳过任何元素() {
         "path = [\"./src/mod/\"]\n",
         "\n",
         "[element.\"App.Domain\"]\n",
-        "kind = \"domain\"\n",
+        "kind = \"composite\"\n",
     );
     let diagnostic = single_diagnostic(source);
     assert_eq!(diagnostic.kind, DiagnosticKind::InvalidValue);
@@ -1031,7 +1032,7 @@ fn 解析非法api值归invalid_value并列出合法值() {
 #[test]
 fn 解析api与其余字段正交() {
     let source = "[element.\"App.Auth\"]\n\
-                  kind = \"domain\"\n\
+                  kind = \"composite\"\n\
                   api = \"none\"\n\
                   path = [\"./src/auth/\"]\n\
                   doc = \"src/auth/README.md\"\n\
@@ -1090,7 +1091,7 @@ fn 解析api规模面三百元素() {
     for index in 0..300 {
         let word = if index % 2 == 0 { "declared" } else { "none" };
         source.push_str(&format!(
-            "[element.\"App.E{index:03}\"]\nkind = \"domain\"\napi = \"{word}\"\n\n"
+            "[element.\"App.E{index:03}\"]\nkind = \"composite\"\napi = \"{word}\"\n\n"
         ));
     }
     let outcome = parse(&source);
@@ -1351,7 +1352,7 @@ fn 三百元素混合api形态逐元素可判() {
     let mut source = String::with_capacity(32 * 1024);
     for index in 0..300 {
         source.push_str(&format!(
-            "[element.\"App.E{index:03}\"]\nkind = \"domain\"\n"
+            "[element.\"App.E{index:03}\"]\nkind = \"composite\"\n"
         ));
         match index % 3 {
             0 => source.push_str("api = \"declared\"\n"),
@@ -1414,7 +1415,7 @@ fn 三百元素混合api形态逐元素可判() {
 /// 解析层零归一）。
 #[test]
 fn 解析entry键缺省与显式逐字保留() {
-    let omitted = parse("[element.\"App.Auth\"]\nkind = \"domain\"\npath = [\"src/auth/\"]\n");
+    let omitted = parse("[element.\"App.Auth\"]\nkind = \"composite\"\npath = [\"src/auth/\"]\n");
     assert!(omitted.diagnostics.is_empty(), "健康源零诊断");
     assert_eq!(
         omitted.model.element("App.Auth").expect("元素在案").entry,
@@ -1427,7 +1428,7 @@ fn 解析entry键缺省与显式逐字保留() {
         "./packages/desktop/src-tauri/src/lib.rs",
     ] {
         let source = format!(
-            "[element.\"App.Auth\"]\nkind = \"domain\"\nentry = \"{raw}\"\npath = [\"src/auth/\"]\n"
+            "[element.\"App.Auth\"]\nkind = \"composite\"\nentry = \"{raw}\"\npath = [\"src/auth/\"]\n"
         );
         let outcome = parse(&source);
         assert!(
@@ -1494,16 +1495,18 @@ fn 解析拼错entry键归unknown_field() {
     );
 }
 
-/// 边界（str 四边）：空串 / 超长（>1000 chars）/ 换行与 emoji / `\0` 转义 → 逐字保留、
-/// 零诊断、不 panic（形态判据归 `api::paths`，解析层不筛）。
+/// 边界（str 特殊字符两路皆不 panic）：`entry` 含换行 / NUL / emoji 时，要么被判合法
+/// 并逐字保留，要么归 `invalidValue`——两路都不得 panic，且诊断至多一条。
 #[test]
-fn 解析entry特殊字符逐字保留零诊断() {
-    let long = "a".repeat(1200);
+fn 解析entry特殊字符两路皆不panic() {
+    let long_segment = format!("src/{}.rs", "a".repeat(1200));
     for raw in [
-        String::new(),
-        long.clone(),
-        "src/\n模块🎯.tsx".to_owned(),
-        "src/\u{0}.rs".to_owned(),
+        "src/\n模块🎯.tsx",
+        "src/\u{0}.rs",
+        "\n",
+        "\u{0}",
+        "🎯",
+        long_segment.as_str(),
     ] {
         let source = format!(
             "[element.\"App.X\"]\nkind = \"module\"\nentry = \"{}\"\n",
@@ -1513,15 +1516,23 @@ fn 解析entry特殊字符逐字保留零诊断() {
         );
         let outcome = parse(&source);
         assert!(
-            outcome.diagnostics.is_empty(),
-            "特殊字符零诊断（{raw:?}）：{:?}",
+            outcome.diagnostics.len() <= 1,
+            "特殊字符至多一条诊断（{raw:?}）：{:?}",
             outcome.diagnostics
         );
-        assert_eq!(
-            outcome.model.element("App.X").expect("元素在案").entry,
-            Some(raw.clone()),
-            "逐字保留：{raw:?}"
-        );
+        if outcome.diagnostics.is_empty() {
+            assert_eq!(
+                outcome.model.element("App.X").expect("元素在案").entry,
+                Some(raw.to_owned()),
+                "合法判定逐字保留：{raw:?}"
+            );
+        } else {
+            assert_eq!(
+                outcome.diagnostics[0].kind,
+                DiagnosticKind::InvalidValue,
+                "非法判定归 invalidValue：{raw:?}"
+            );
+        }
     }
 }
 
@@ -1613,8 +1624,9 @@ fn 解析doc单值逐字进模型() {
         ("src/auth/README.md", "src/auth/README.md"),
         ("./src/auth/README.md", "./src/auth/README.md"),
     ] {
-        let source =
-            format!("[element.\"App.Auth\"]\nkind = \"domain\"\napi = \"none\"\ndoc = \"{raw}\"\n");
+        let source = format!(
+            "[element.\"App.Auth\"]\nkind = \"composite\"\napi = \"none\"\ndoc = \"{raw}\"\n"
+        );
         let outcome = parse(&source);
         assert!(
             outcome.diagnostics.is_empty(),
@@ -1706,7 +1718,7 @@ fn 解析doc边界面() {
 fn 解析doc键在白名单内() {
     let outcome = parse(
         "[element.\"App.Auth\"]\n\
-         kind = \"domain\"\ngate = \"strict\"\napi = \"none\"\n\
+         kind = \"composite\"\ngate = \"strict\"\napi = \"none\"\n\
          summary = \"认证域\"\npath = [\"./src/auth/\"]\n\
          doc = \"guides/auth.md\"\nmetadata = { owner = \"core\" }\n",
     );
@@ -1716,7 +1728,7 @@ fn 解析doc键在白名单内() {
         outcome.diagnostics
     );
     let element = outcome.model.element("App.Auth").expect("元素在案");
-    assert_eq!(element.kind, ElementKind::Domain, "kind 零变化");
+    assert_eq!(element.kind, ElementKind::Composite, "kind 零变化");
     assert_eq!(element.gate, GateTier::Strict, "gate 零变化");
     assert_eq!(element.summary.as_deref(), Some("认证域"), "summary 零变化");
     assert_eq!(element.path, vec!["./src/auth/".to_owned()], "path 零变化");
@@ -2116,7 +2128,7 @@ fn 解析apis不改必填面() {
 #[test]
 fn 解析含apis健康源诊断空且关系齐备() {
     let source = concat!(
-        "[element.\"App.Auth\"]\nkind = \"domain\"\n\n",
+        "[element.\"App.Auth\"]\nkind = \"composite\"\n\n",
         "[element.\"App.Billing\"]\nkind = \"module\"\n\n",
         "[[relation]]\nfrom = \"App.Auth\"\nto = \"App.Billing\"\napis = [\"A\", \"B\"]\n",
     );
@@ -2575,4 +2587,245 @@ fn 字段面清单不参与解析且既有值面判据不变() {
     let scaled = parse(&source);
     assert!(scaled.diagnostics.is_empty(), "500 元素规模源零诊断");
     assert_eq!(scaled.model.elements.len(), 500, "元素全量入模型");
+}
+
+// ===========================================================================
+// `entry` 值面（`validate_entry`）：三态只有三种写法——省略 / `"none"` /
+// 单个 repo 相对 POSIX 且以源文件扩展名结尾的路径
+// ===========================================================================
+
+/// 正向（三态第二态的解析期入口）：`entry = "none"` ⇒ 零诊断，`Element.entry` 逐字为
+/// `Some("none")`（解析层只判值面，不解释「明说无入口」的语义）。
+#[test]
+fn 解析entry第二态none零诊断() {
+    let source =
+        "[element.\"Desktop.GeneratedBindings\"]\nkind = \"composite\"\nentry = \"none\"\n";
+    let outcome = parse(source);
+    assert!(
+        outcome.diagnostics.is_empty(),
+        "`\"none\"` 合法：{:?}",
+        outcome.diagnostics
+    );
+    assert_eq!(
+        outcome
+            .model
+            .element("Desktop.GeneratedBindings")
+            .expect("元素在案")
+            .entry,
+        Some("none".to_owned()),
+        "值原样入模型（语义归检查面）"
+    );
+}
+
+/// 正向（五扩展名枚举迭代）：`.rs` / `.ts` / `.tsx` / `.js` / `.jsx` 各一条合法入口 ⇒
+/// 零诊断、值逐字保留。
+#[test]
+fn 解析entry五源文件扩展名逐值合法() {
+    for file in [
+        "crates/core/archi/src/lib.rs",
+        "src/views/architecture/index.ts",
+        "src/views/architecture/index.tsx",
+        "src/legacy/panel.js",
+        "src/legacy/panel.jsx",
+    ] {
+        let source = format!("[element.\"App.Probe\"]\nkind = \"module\"\nentry = \"{file}\"\n");
+        let outcome = parse(&source);
+        assert!(
+            outcome.diagnostics.is_empty(),
+            "{file} 应合法：{:?}",
+            outcome.diagnostics
+        );
+        assert_eq!(
+            outcome.model.element("App.Probe").expect("元素在案").entry,
+            Some(file.to_owned()),
+            "逐字保留：{file}"
+        );
+    }
+}
+
+/// 正向（写法归一三形态）：`./` 前缀 / 反斜杠分隔 / 无前缀三写法都判合法——归一单点在
+/// `api::paths::normalize_root`，解析层只问「归一后是否 repo 相对源文件」。
+#[test]
+fn 解析entry三写法归一后同判合法() {
+    for written in [
+        "./crates/core/archi/src/lib.rs",
+        "crates\\core\\archi\\src\\lib.rs",
+        "crates/core/archi/src/lib.rs",
+    ] {
+        let source = format!(
+            "[element.\"App.Probe\"]\nkind = \"module\"\nentry = \"{}\"\n",
+            written.replace('\\', "\\\\")
+        );
+        let outcome = parse(&source);
+        assert!(
+            outcome.diagnostics.is_empty(),
+            "{written} 归一后合法：{:?}",
+            outcome.diagnostics
+        );
+        assert_eq!(
+            outcome.model.element("App.Probe").expect("元素在案").entry,
+            Some(written.to_owned()),
+            "解析层不做第二次归一（原样保留）：{written}"
+        );
+    }
+}
+
+/// 异常（单值判据）：`entry = ["x.rs"]` 数组形态与 `entry = 1` 非字符串标量 ⇒ 各
+/// `invalidValue`（`entry` 是单值 `Option<String>`，两形态都由 serde 归 `invalid type`），
+/// 零元素产出。
+#[test]
+fn 解析entry非单值两形态归invalid_value() {
+    for literal in ["[\"./x.rs\"]", "1"] {
+        let source = format!("[element.\"App.Probe\"]\nkind = \"package\"\nentry = {literal}\n");
+        let diagnostic = single_diagnostic(&source);
+        assert_eq!(
+            diagnostic.kind,
+            DiagnosticKind::InvalidValue,
+            "非单值形态 {literal} 归 invalidValue：{diagnostic:?}"
+        );
+    }
+
+    let source = "[element.\"App\"]\nkind = \"package\"\nentry = [\"./x.rs\"]\n";
+    let outcome = parse(source);
+    assert!(
+        outcome.model.elements.is_empty(),
+        "非单值形态零元素产出（fail-closed）"
+    );
+}
+
+/// 异常（无扩展名）：`entry = "a"` ⇒ 恰 1 条 `invalidValue`，message 并列三态与五扩展名，
+/// 位置取元素表头键行。
+#[test]
+fn 解析entry无扩展名归invalid_value并列三态() {
+    let source = "[element.\"App.Core.X\"]\nkind = \"module\"\nentry = \"a\"\n";
+    let diagnostic = single_diagnostic(source);
+    assert_eq!(diagnostic.kind, DiagnosticKind::InvalidValue);
+    assert!(
+        diagnostic.message.contains("App.Core.X"),
+        "文案点名元素：{}",
+        diagnostic.message
+    );
+    assert!(
+        diagnostic.message.contains("三态"),
+        "文案并列三态：{}",
+        diagnostic.message
+    );
+    for extension in ["rs", "ts", "tsx", "js", "jsx"] {
+        assert!(
+            diagnostic.message.contains(extension),
+            "文案列出扩展名 {extension}：{}",
+            diagnostic.message
+        );
+    }
+    assert_eq!(
+        diagnostic.line,
+        line_at(source, "[element."),
+        "位置取元素表头键的 span"
+    );
+}
+
+/// 异常（非 repo 相对四形态）：`../x.rs` / `/abs/x.rs` / `C:/x.rs` / `~/x.rs` 各一条
+/// `invalidValue`（上溯段 / 绝对前缀 / 盘符前缀 / home 前缀四类都在 `is_repo_relative` 外）。
+#[test]
+fn 解析entry非repo相对四形态归invalid_value() {
+    for written in ["../x.rs", "/abs/x.rs", "C:/x.rs", "~/x.rs"] {
+        let source = format!("[element.\"App\"]\nkind = \"package\"\nentry = \"{written}\"\n");
+        let diagnostic = single_diagnostic(&source);
+        assert_eq!(
+            diagnostic.kind,
+            DiagnosticKind::InvalidValue,
+            "{written} 应被拒：{diagnostic:?}"
+        );
+        assert!(
+            diagnostic.message.contains(written),
+            "文案点名声明的原值：{}",
+            diagnostic.message
+        );
+    }
+}
+
+/// 异常（空值两形态）：`entry = ""` 与 `entry = "./"` 每形态各一条 `invalidValue`——空值
+/// 不被读作「未声明」（`Option` 的 `Some("")` 不是省略）。
+#[test]
+fn 解析entry空值两形态归invalid_value() {
+    for written in ["", "./"] {
+        let source = format!("[element.\"App\"]\nkind = \"package\"\nentry = \"{written}\"\n");
+        let diagnostic = single_diagnostic(&source);
+        assert_eq!(
+            diagnostic.kind,
+            DiagnosticKind::InvalidValue,
+            "空值形态 {written:?} 应被拒：{diagnostic:?}"
+        );
+    }
+}
+
+/// 异常（判序纪律）：`entry = "./none"` ⇒ `invalidValue`——原文比较先于归一，`"./none"`
+/// 归一后虽是 `"none"`，但它是非法路径形态，MUST NOT 被当成三态第二态。
+#[test]
+fn 解析entry点斜杠none归invalid_value() {
+    let source = "[element.\"App\"]\nkind = \"package\"\nentry = \"./none\"\n";
+    let diagnostic = single_diagnostic(source);
+    assert_eq!(
+        diagnostic.kind,
+        DiagnosticKind::InvalidValue,
+        "原文比较先于归一（`./none` 不是第二态）：{diagnostic:?}"
+    );
+    assert!(
+        !diagnostic.message.contains("`none`") || diagnostic.message.contains("./none"),
+        "文案点名原值而非归一后的 `none`：{}",
+        diagnostic.message
+    );
+}
+
+/// 边界（超长合法入口）：>1000 字符且形态合法（单段超长）⇒ 零诊断且不 panic。
+#[test]
+fn 解析entry超长合法形态零诊断() {
+    let long = format!("src/{}.rs", "a".repeat(1200));
+    let source = format!("[element.\"App\"]\nkind = \"module\"\nentry = \"{long}\"\n");
+    let outcome = parse(&source);
+    assert!(
+        outcome.diagnostics.is_empty(),
+        "超长但形态合法 ⇒ 零诊断：{:?}",
+        outcome.diagnostics
+    );
+    assert_eq!(
+        outcome.model.element("App").expect("元素在案").entry,
+        Some(long),
+        "逐字保留"
+    );
+}
+
+/// 边界（源码锚）：字段面与归一面零变化——`RawElement.entry` 仍 `Option<String>`、
+/// `ELEMENT_FIELD_NAMES` 仍八项；解析期零自写归一（`replace('\\', "/")` 与
+/// `strip_prefix("./")` 在 `toml.rs` 零命中）。
+#[test]
+fn 解析entry字段面与归一面零变化() {
+    let source = include_str!("toml.rs");
+    assert!(
+        source.contains("entry: Option<String>"),
+        "`RawElement.entry` 仍是单值可选字段"
+    );
+    assert!(
+        source.contains("pub const ELEMENT_FIELD_NAMES: [&str; 8]"),
+        "字段名单仍八项"
+    );
+    for field in [
+        "kind", "gate", "api", "entry", "path", "doc", "summary", "metadata",
+    ] {
+        assert!(
+            source.contains(&format!("\"{field}\"")),
+            "字段名单含 {field}"
+        );
+    }
+    for forbidden in ["replace('\\\\', \"/\")", "strip_prefix(\"./\")"] {
+        assert_eq!(
+            source.matches(forbidden).count(),
+            0,
+            "解析期零自写归一（归一单点在 api::paths）：{forbidden:?}"
+        );
+    }
+    assert!(
+        source.contains("crate::api::paths::checked_root("),
+        "值面判据经 `checked_root` 单点"
+    );
 }

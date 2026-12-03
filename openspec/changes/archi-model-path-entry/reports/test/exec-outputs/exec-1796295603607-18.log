@@ -1,0 +1,50 @@
+$ pnpm run server:check && pnpm run bindings:export && pnpm run client:check
+$ cargo fmt --all --manifest-path src-tauri/Cargo.toml && cargo clippy --fix --allow-dirty --workspace --all-targets --manifest-path src-tauri/Cargo.toml
+    Checking agent v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-model-path-entry\packages\desktop\src-tauri\crates\core\agent)
+    Checking watch v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-model-path-entry\packages\desktop\src-tauri\crates\infra\watch)
+    Checking specta-zod v0.0.4 (D:\Projects\.worktrees\wps-claude-plugin\archi-model-path-entry\packages\desktop\src-tauri\crates\tools\specta-zod-patched)
+    Checking checks v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-model-path-entry\packages\desktop\src-tauri\crates\core\checks)
+    Checking archi v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-model-path-entry\packages\desktop\src-tauri\crates\core\archi)
+    Checking exec v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-model-path-entry\packages\desktop\src-tauri\crates\infra\exec)
+    Checking config v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-model-path-entry\packages\desktop\src-tauri\crates\core\config)
+    Checking foundation v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-model-path-entry\packages\desktop\src-tauri\crates\core\foundation)
+    Checking notification v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-model-path-entry\packages\desktop\src-tauri\crates\core\notification)
+    Checking archi-runtime v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-model-path-entry\packages\desktop\src-tauri\crates\infra\archi)
+    Checking agent-runtime v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-model-path-entry\packages\desktop\src-tauri\crates\infra\agent)
+    Checking checks-runtime v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-model-path-entry\packages\desktop\src-tauri\crates\infra\checks)
+    Checking workflow v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-model-path-entry\packages\desktop\src-tauri\crates\core\workflow)
+    Checking orchestration v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-model-path-entry\packages\desktop\src-tauri\crates\core\orchestration)
+    Checking vcs-runtime v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-model-path-entry\packages\desktop\src-tauri\crates\infra\vcs)
+    Checking store v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-model-path-entry\packages\desktop\src-tauri\crates\infra\store)
+       Fixed crates\core\archi\src\model_test.rs (1 fix)
+    Checking dev-team v0.1.0 (D:\Projects\.worktrees\wps-claude-plugin\archi-model-path-entry\packages\desktop\src-tauri)
+warning: function `知识kind三值bullet与ALL同序` should have a snake case name
+   --> crates\infra\agent\src\archi_knowledge_test.rs:297:4
+    |
+297 | fn 知识kind三值bullet与ALL同序() {
+    |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^ help: convert the identifier to snake case: `知识kind三值bullet与_all同序`
+    |
+    = note: `#[warn(non_snake_case)]` (part of `#[warn(nonstandard_style)]`) on by default
+
+warning: `agent-runtime` (lib test) generated 1 warning
+error: second test attribute is supplied, consider removing or changing the order of your test attributes
+    --> src\commands\archi\mod_test.rs:2307:1
+     |
+2307 | #[tokio::test]
+     | ^^^^^^^^^^^^^^
+     |
+     = note: this error originates in the attribute macro `tokio::test` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: duplicated attribute
+    --> src\commands\archi\mod_test.rs:2351:1
+     |
+2351 | #[test]
+     | ^^^^^^^
+     |
+     = note: `#[warn(duplicate_macro_attributes)]` on by default
+
+warning: `dev-team` (lib test) generated 1 warning
+error: could not compile `dev-team` (lib test) due to 1 previous error; 1 warning emitted
+warning: build failed, waiting for other jobs to finish...
+[ELIFECYCLE] Command failed with exit code 101.
+[ELIFECYCLE] Command failed with exit code 101.

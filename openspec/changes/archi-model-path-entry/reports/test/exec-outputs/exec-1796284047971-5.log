@@ -1,0 +1,11 @@
+$ pnpm run server:check && pnpm run bindings:export && pnpm run client:check
+$ cargo fmt --all --manifest-path src-tauri/Cargo.toml && cargo clippy --fix --allow-dirty --workspace --all-targets --manifest-path src-tauri/Cargo.toml
+error: invalid character in numeric character escape: `.`
+   --> \\?\D:\Projects\.worktrees\wps-claude-plugin\archi-model-path-entry\packages\desktop\src-tauri\crates\core\archi\src\api\paths_test.rs:618:15
+    |
+618 |         ("C:\x.rs", "C:/x.rs"),
+    |               ^ invalid character in numeric character escape
+
+Error writing files: failed to resolve mod `paths_test`: cannot parse \\?\D:\Projects\.worktrees\wps-claude-plugin\archi-model-path-entry\packages\desktop\src-tauri\crates\core\archi\src\api\paths_test.rs
+[ELIFECYCLE] Command failed with exit code 1.
+[ELIFECYCLE] Command failed with exit code 1.

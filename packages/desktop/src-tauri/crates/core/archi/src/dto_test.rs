@@ -87,7 +87,7 @@ const CORE: &str = concat!(
     "kind = \"package\"\n",
     "\n",
     "[element.\"App.Auth\"]\n",
-    "kind = \"domain\"\n",
+    "kind = \"composite\"\n",
     "gate = \"strict\"\n",
     "path = [\"./src/auth/\"]\n",
     "summary = \"认证域\"\n",
@@ -178,7 +178,7 @@ fn graph_view健康模型稳定序与显式空值() {
         .iter()
         .find(|element| element.fqn == "App.Auth")
         .expect("App.Auth 在场");
-    assert_eq!(auth.kind, ElementKind::Domain);
+    assert_eq!(auth.kind, ElementKind::Composite);
     assert_eq!(auth.gate, GateTier::Strict);
     assert_eq!(auth.path, vec!["./src/auth/".to_owned()]);
     assert_eq!(auth.summary.as_deref(), Some("认证域"));
@@ -257,7 +257,7 @@ fn graph_view九类结构错一律停摆() {
         "01.toml",
         concat!(
             "[element.\"App\"]\nkind = \"package\"\n\n",
-            "[element.\"App.Auth\"]\nkind = \"domain\"\n\n",
+            "[element.\"App.Auth\"]\nkind = \"composite\"\n\n",
             "[[relation]]\nfrom = \"App.Auth\"\nto = \"App\"\n",
         ),
     );
@@ -267,7 +267,7 @@ fn graph_view九类结构错一律停摆() {
         "01.toml",
         concat!(
             "[element.\"App\"]\nkind = \"package\"\n\n",
-            "[element.\"App.Auth\"]\nkind = \"domain\"\n\n",
+            "[element.\"App.Auth\"]\nkind = \"composite\"\n\n",
             "[[relation]]\nfrom = \"App.Auth\"\nto = \"App.Shared\"\n",
         ),
     );
@@ -344,7 +344,7 @@ fn graph_view包根越界不与健康元素共存() {
             "kind = \"module\"\n",
             "\n",
             "[element.\"Backend.Views\"]\n",
-            "kind = \"domain\"\n",
+            "kind = \"composite\"\n",
         ),
     );
     let graph = dto::graph_view(temp.root()).expect("停摆态应 Ok");
@@ -371,6 +371,88 @@ fn graph_view包根越界诊断file回填到出错文件() {
     );
 }
 
+/// 正向（两新诊断进停摆面）：模型含同根 `duplicatePath` / `entryOutsidePath` 各一例 →
+/// `Ok`（不 `Err`）、`elements` / `relations` 清空、`diagnostics` 原样带出，message 点名
+/// 双方 FQN（同根）与入口值 / 覆盖范围（越界）。
+#[test]
+fn graph_view重复的根与入口越界同样停摆() {
+    // ① 重复的根：两元素声明同一条 `path`（`entry` 只有一方声明 ⇒ 不叠「重复的入口」）
+    let duplicated = TempDir::new("halt-duplicate-path");
+    duplicated.write_model(
+        "01.toml",
+        concat!(
+            "[element.\"App\"]\n",
+            "kind = \"package\"\n",
+            "\n",
+            "[element.\"App.Auth\"]\n",
+            "kind = \"module\"\n",
+            "path = [\"./crates/x/\"]\n",
+            "entry = \"./crates/x/src/lib.rs\"\n",
+            "\n",
+            "[element.\"App.AuthCopy\"]\n",
+            "kind = \"module\"\n",
+            "path = [\"./crates/x/\"]\n",
+        ),
+    );
+    duplicated.write("crates/x/src/lib.rs", "pub fn login() {}\n");
+
+    // ② 入口越界：形态合法的 `entry` 落在 `path` 覆盖范围之外（落位无定义 ⇒ 停摆）
+    let outside = TempDir::new("halt-entry-outside");
+    outside.write_model(
+        "01.toml",
+        concat!(
+            "[element.\"App\"]\n",
+            "kind = \"package\"\n",
+            "\n",
+            "[element.\"App.Auth\"]\n",
+            "kind = \"module\"\n",
+            "path = [\"./src/auth/\"]\n",
+            "entry = \"./src/other/lib.rs\"\n",
+        ),
+    );
+    outside.write("src/other/lib.rs", "pub fn x() {}\n");
+
+    let cases: [(&TempDir, DiagnosticKind, &[&str], &str); 2] = [
+        (
+            &duplicated,
+            DiagnosticKind::DuplicatePath,
+            &["重复的根", "App.Auth / App.AuthCopy", "crates/x"],
+            "重复的根",
+        ),
+        (
+            &outside,
+            DiagnosticKind::EntryOutsidePath,
+            &["入口越界", "App.Auth", "src/other/lib.rs", "src/auth/"],
+            "入口越界",
+        ),
+    ];
+    for (temp, kind, needles, context) in cases {
+        let graph = dto::graph_view(temp.root())
+            .unwrap_or_else(|error| panic!("{context}：停摆态应 Ok 返回（不 Err）: {error}"));
+        assert_halted(&graph, context);
+        assert_eq!(graph.diagnostics.len(), 1, "{context}：恰一条结构诊断");
+        let diagnostic = &graph.diagnostics[0];
+        assert_eq!(
+            diagnostic.kind,
+            kind,
+            "{context}：诊断种类为 {}",
+            kind.as_str()
+        );
+        assert_eq!(
+            diagnostic.file, ".dev-team/architecture/graph/model/01.toml",
+            "{context}：位置回填为声明文件"
+        );
+        assert!(diagnostic.line > 0, "{context}：行号取自声明处");
+        for needle in needles {
+            assert!(
+                diagnostic.message.contains(*needle),
+                "{context}：message 应点名 {needle:?}: {}",
+                diagnostic.message
+            );
+        }
+    }
+}
+
 /// 边界：空态与停摆态可区分——`models/` 缺席 / 空目录 → 三数组皆空且
 /// `diagnostics` 空；`docNotFound` 场景 → 不进 `diagnostics`（`ArchiGraph` 无
 /// `warnings` 字段）。
@@ -391,7 +473,7 @@ fn graph_view空态与文档警告不混入诊断() {
         "01.toml",
         concat!(
             "[element.\"App\"]\nkind = \"package\"\n\n",
-            "[element.\"App.Auth\"]\nkind = \"domain\"\n",
+            "[element.\"App.Auth\"]\nkind = \"composite\"\n",
             "doc = \"./src/auth/MISSING.md\"\n",
         ),
     );
@@ -492,7 +574,7 @@ fn module_detail缺席与结构错两臂() {
     assert!(absent.contains('4'), "文案含元素总数提示: {absent}");
 
     let broken = TempDir::new("detail-broken");
-    broken.write_model("01.toml", "[element.\"App.Auth\"]\nkind = \"domain\"\n");
+    broken.write_model("01.toml", "[element.\"App.Auth\"]\nkind = \"composite\"\n");
     let error = dto::module_detail(broken.root(), "App.Auth").expect_err("结构错应 Err");
     assert!(
         error.contains("orphanHierarchy"),
@@ -688,7 +770,7 @@ fn change_summary零占位与单侧形态() {
     for temp in [&left, &right] {
         temp.write_model(
             "01.toml",
-            "[element.\"App\"]\nkind = \"package\"\n\n[element.\"App.Auth\"]\nkind = \"domain\"\n",
+            "[element.\"App\"]\nkind = \"package\"\n\n[element.\"App.Auth\"]\nkind = \"composite\"\n",
         );
     }
     assert!(
@@ -726,7 +808,7 @@ fn change_summary结构错两臂() {
     let healthy = TempDir::new("summary-healthy");
     healthy.write_model("01.toml", "[element.\"App\"]\nkind = \"package\"\n");
     let broken = TempDir::new("summary-broken");
-    broken.write_model("01.toml", "[element.\"App.Auth\"]\nkind = \"domain\"\n");
+    broken.write_model("01.toml", "[element.\"App.Auth\"]\nkind = \"composite\"\n");
 
     let summary = dto::change_summary(healthy.root(), broken.root())
         .expect("Ok")
@@ -803,10 +885,9 @@ fn search_scope_parse非法值列出合法值() {
 /// 边界：逐枚举线值（lowercase / camelCase）与非法值反序列化 `Err`（每枚举 N+1）。
 #[test]
 fn 词汇serde线形逐值() {
-    // ElementKind（4）
+    // ElementKind（3）
     for (value, line) in [
         (ElementKind::Package, "package"),
-        (ElementKind::Domain, "domain"),
         (ElementKind::Module, "module"),
         (ElementKind::Composite, "composite"),
     ] {
@@ -836,7 +917,7 @@ fn 词汇serde线形逐值() {
     }
     assert!(serde_json::from_value::<GateTier>(json!("Off")).is_err());
 
-    // DiagnosticKind（9，camelCase）
+    // DiagnosticKind（11，camelCase）
     let diagnostic_kinds = [
         (DiagnosticKind::SyntaxError, "syntaxError"),
         (DiagnosticKind::MissingField, "missingField"),
@@ -847,8 +928,14 @@ fn 词汇serde线形逐值() {
         (DiagnosticKind::DependsOnAncestor, "dependsOnAncestor"),
         (DiagnosticKind::UnknownReference, "unknownReference"),
         (DiagnosticKind::OrphanHierarchy, "orphanHierarchy"),
+        (DiagnosticKind::EntryOutsidePath, "entryOutsidePath"),
+        (DiagnosticKind::DuplicatePath, "duplicatePath"),
     ];
-    assert_eq!(diagnostic_kinds.len(), 9, "封闭九值");
+    assert_eq!(
+        diagnostic_kinds.len(),
+        11,
+        "封闭十一值（末两位为装载期停摆诊断）"
+    );
     for (value, line) in diagnostic_kinds {
         assert_eq!(value.as_str(), line);
         assert_eq!(
@@ -954,8 +1041,8 @@ fn 缺省与可选字段显式线形() {
 // 返回注解与修复手段），故本组不涉及 `archi_knowledge_test.rs`。
 // ---------------------------------------------------------------------------
 
-/// 结构诊断九词的期望线格式（`as_str` 分支序 = `ALL` 声明序，D6）。
-const DIAGNOSTIC_LINES: [&str; 9] = [
+/// 结构诊断十一词的期望线格式（`as_str` 分支序 = `ALL` 声明序）。
+const DIAGNOSTIC_LINES: [&str; 11] = [
     "syntaxError",
     "missingField",
     "invalidValue",
@@ -965,9 +1052,11 @@ const DIAGNOSTIC_LINES: [&str; 9] = [
     "dependsOnAncestor",
     "unknownReference",
     "orphanHierarchy",
+    "entryOutsidePath",
+    "duplicatePath",
 ];
 
-/// 正向：`ALL` 九值逐项 `as_str()` 依次为线格式 camelCase 词（序即分支序）。
+/// 正向：`ALL` 十一值逐项 `as_str()` 依次为线格式 camelCase 词（序即分支序）。
 #[test]
 fn 诊断all与as_str逐值对拍() {
     for (index, kind) in DiagnosticKind::ALL.iter().enumerate() {
@@ -979,14 +1068,14 @@ fn 诊断all与as_str逐值对拍() {
     }
 }
 
-/// 边界：`ALL` 长度锚——九值（`[Self; 9]` 长度不符即编译期红；加变体忘补
+/// 边界：`ALL` 长度锚——十一值（`[Self; 11]` 长度不符即编译期红；加变体忘补
 /// `ALL` 时本断言与编译面双红）。
 #[test]
-fn 诊断all长度锚九值() {
+fn 诊断all长度锚十一值() {
     assert_eq!(
         DiagnosticKind::ALL.len(),
-        9,
-        "结构诊断封闭九值（parser 免费五 + 自实现四）"
+        11,
+        "结构诊断封闭十一值（parser 免费五 + 自实现四 + 装载期停摆二）"
     );
     assert_eq!(
         DiagnosticKind::ALL.len(),
@@ -995,7 +1084,7 @@ fn 诊断all长度锚九值() {
     );
 }
 
-/// 异常：`ALL` 无重复 / 全覆盖——去重后长度仍为 9；以「逐变体构造的九项清单」
+/// 异常：`ALL` 无重复 / 全覆盖——去重后长度仍为 11；以「逐变体构造的十一项清单」
 /// 与 `ALL` 做集合相等比较（缺失值点名报出）。
 #[test]
 fn 诊断all无重复且全覆盖() {
@@ -1003,7 +1092,7 @@ fn 诊断all无重复且全覆盖() {
         .iter()
         .map(|kind| kind.as_str())
         .collect();
-    assert_eq!(from_all.len(), 9, "ALL 去重后仍为九项（无重复值）");
+    assert_eq!(from_all.len(), 11, "ALL 去重后仍为十一项（无重复值）");
 
     let explicit = [
         DiagnosticKind::SyntaxError,
@@ -1015,6 +1104,8 @@ fn 诊断all无重复且全覆盖() {
         DiagnosticKind::DependsOnAncestor,
         DiagnosticKind::UnknownReference,
         DiagnosticKind::OrphanHierarchy,
+        DiagnosticKind::EntryOutsidePath,
+        DiagnosticKind::DuplicatePath,
     ];
     let from_explicit: std::collections::BTreeSet<&str> =
         explicit.iter().map(|kind| kind.as_str()).collect();
@@ -1052,15 +1143,16 @@ fn 诊断all序与as_str同源逐位() {
     }
 }
 
-/// 回归：全量常量复用面——`ElementKind::ALL` 四值 / `GateTier::ALL` 三值逐值
+/// 回归：全量常量复用面——`ElementKind::ALL` 三值 / `GateTier::ALL` 三值逐值
 /// `as_str`；`GateTier::default() == Off`（知识文本 `gate` 段与缺省锚依赖此面）。
 #[test]
 fn 既有全量常量复用面零回归() {
-    assert_eq!(ElementKind::ALL.len(), 4, "元素 kind 封闭四值");
-    for (index, word) in ["package", "domain", "module", "composite"]
-        .iter()
-        .enumerate()
-    {
+    assert_eq!(
+        ElementKind::ALL.len(),
+        3,
+        "元素 kind 封闭三值（+composite，`domain` 退役）"
+    );
+    for (index, word) in ["package", "module", "composite"].iter().enumerate() {
         assert_eq!(
             ElementKind::ALL[index].as_str(),
             *word,
@@ -1103,7 +1195,7 @@ fn declared_ref(root: &Path, fqn: &str) -> serde_json::Value {
         kind: ElementKind::Module,
         gate: GateTier::Warn,
         api: ApiStatus::Declared,
-        entry: None,
+        entry: Some("src/mod/src/lib.rs".to_owned()),
         path: vec!["src/mod/".to_owned()],
         summary: None,
         metadata: std::collections::BTreeMap::new(),
@@ -1115,7 +1207,7 @@ fn declared_ref(root: &Path, fqn: &str) -> serde_json::Value {
     // 入口同级后生成物路径是入口的函数：先落一个入口文件，投影才给 `generatedPath`
     std::fs::create_dir_all(root.join("src/mod/src")).expect("建入口目录");
     std::fs::write(root.join("src/mod/src/lib.rs"), "pub fn f() {}\n").expect("落入入口");
-    let reference = crate::api::api_ref_of(root, std::slice::from_ref(&element), &element);
+    let reference = crate::api::api_ref_of(root, &element);
     serde_json::to_value(&reference).expect("序列化成功")
 }
 
@@ -1174,7 +1266,7 @@ fn archi_api_ref四字段线形() {
 /// 边界（D-11）：`status = none`（接口文件缺席）时两条资产路径全 `null`，但生成物路径仍
 /// 由入口派生给出——四条独立可空字段，投影不出「部分路径」组合。
 #[test]
-fn archi_api_ref为none时三路径全空() {
+fn archi_api_ref资产路径空而生成物路径由入口派生() {
     let temp = TempDir::new("api-ref-none");
     let value = declared_ref(temp.root(), "App.Core.MissingMod");
     assert_eq!(
@@ -1619,17 +1711,21 @@ fn archi_api_ref超长与特殊字符路径() {
 fn module_detail的api与投影单点逐字段相等() {
     let temp = healthy_dir("detail-api-same-source");
     let fqn = "App.Auth";
+    // `App.Auth` 显式声明入口（约定候选已删）：生成物路径只由入口派生
+    temp.write_model(
+        "01-core.toml",
+        &CORE.replace(
+            "path = [\"./src/auth/\"]\n",
+            "entry = \"src/auth/src/lib.rs\"\npath = [\"./src/auth/\"]\n",
+        ),
+    );
 
     // 入口文件落盘：生成物路径是入口的函数（无入口即无路径）
     temp.write("src/auth/src/lib.rs", "pub fn f() {}\n");
 
     // 形态一：无 md → 两路都是 none 且三路径全 None
     let detail = dto::module_detail(temp.root(), fqn).expect("Ok");
-    let direct = crate::api::api_ref_of(
-        temp.root(),
-        std::slice::from_ref(&detail.element),
-        &detail.element,
-    );
+    let direct = crate::api::api_ref_of(temp.root(), &detail.element);
     assert_eq!(detail.api, direct, "无 md 时两路逐字段相等");
     assert_eq!(detail.api.status, ApiStatus::None);
     assert_eq!(detail.element.api, ApiStatus::Declared, "模型字段零回写");
@@ -1649,11 +1745,7 @@ fn module_detail的api与投影单点逐字段相等() {
     );
 
     let detail = dto::module_detail(temp.root(), fqn).expect("Ok");
-    let direct = crate::api::api_ref_of(
-        temp.root(),
-        std::slice::from_ref(&detail.element),
-        &detail.element,
-    );
+    let direct = crate::api::api_ref_of(temp.root(), &detail.element);
     assert_eq!(
         detail.api, direct,
         "接口文件在案时两路逐字段相等（投影纯单点）"
@@ -1710,7 +1802,7 @@ fn module_detail的api与投影单点逐字段相等() {
 
 // ===========================================================================
 // 文件树出线面（`FileEntryKind` / `FileTreeMark` / `ArchiFileEntry` /
-// `ArchiFileTree`）：两值 / 五值封闭、线形、字段声明序、单字段扁平
+// `ArchiFileTree`）：两值 / 四值封闭、线形、字段声明序、单字段扁平
 // ===========================================================================
 
 /// 全字段条目构造器（七字段按声明序）。
@@ -1752,14 +1844,15 @@ fn 文件条目形态二值封闭与线形一致() {
     assert_eq!(words.len(), 2, "ALL 内无重复词");
 }
 
-/// 正向（AC-4 / spec Scenario ALL 与 as_str 逐值对拍）：`FileTreeMark` 五值封闭，
+/// 正向（AC-4 / spec Scenario ALL 与 as_str 逐值对拍）：`FileTreeMark` 四值封闭，
 /// 词形 camelCase，`ALL` 序与 `as_str` 分支序一致，往返恒等。
+///
+/// 「多归属」值已退役：同根 / 同入口在装载期停摆，归属面只剩单值。
 #[test]
-fn 文件树标记五值封闭与线形一致() {
-    assert_eq!(FileTreeMark::ALL.len(), 5, "五值封闭（长度即红灯）");
+fn 文件树标记四值封闭与线形一致() {
+    assert_eq!(FileTreeMark::ALL.len(), 4, "四值封闭（长度即红灯）");
     let expected = [
         (FileTreeMark::ElementRoot, "elementRoot"),
-        (FileTreeMark::Ambiguous, "ambiguous"),
         (FileTreeMark::Member, "member"),
         (FileTreeMark::ContainsElements, "containsElements"),
         (FileTreeMark::None, "none"),
@@ -1782,7 +1875,7 @@ fn 文件树标记五值封闭与线形一致() {
     let mut deduped = words.clone();
     deduped.sort_unstable();
     deduped.dedup();
-    assert_eq!(deduped.len(), 5, "ALL 内无重复词");
+    assert_eq!(deduped.len(), 4, "ALL 内无重复词");
     assert_eq!(
         words,
         expected
@@ -2034,9 +2127,13 @@ fn line_words<T: serde::Serialize + Copy>(values: Vec<T>) -> Vec<String> {
 #[test]
 fn 既有词汇与出线类型零变化() {
     // 九组既有封闭词汇：有 `ALL` 常量的取长度，其余取 serde 线值——两份都钉死尺寸
-    assert_eq!(ElementKind::ALL.len(), 4, "ElementKind 四值（+composite）");
+    assert_eq!(
+        ElementKind::ALL.len(),
+        3,
+        "ElementKind 三值（`domain` 退役）"
+    );
     assert_eq!(GateTier::ALL.len(), 3, "GateTier 仍三档");
-    assert_eq!(DiagnosticKind::ALL.len(), 9, "DiagnosticKind 仍九值");
+    assert_eq!(DiagnosticKind::ALL.len(), 11, "DiagnosticKind 十一值");
     assert_eq!(ApiStatus::ALL.len(), 2, "ApiStatus 仍二值");
     assert_eq!(
         line_words([NodeMark::None, NodeMark::Unfulfilled].to_vec()),
@@ -2464,7 +2561,7 @@ fn graph_view的entry逐字投影且缺省为null() {
             "kind = \"package\"\n",
             "\n",
             "[element.\"App.Auth\"]\n",
-            "kind = \"domain\"\n",
+            "kind = \"composite\"\n",
             "gate = \"warn\"\n",
             "entry = \"./src/auth/token.ts\"\n",
             "path = [\"./src/auth/\"]\n",
@@ -2527,7 +2624,7 @@ fn module_detail的entry投影与入口同级落点() {
             "kind = \"package\"\n",
             "\n",
             "[element.\"App.Core\"]\n",
-            "kind = \"domain\"\n",
+            "kind = \"composite\"\n",
             "\n",
             "[element.\"App.Core.Archi\"]\n",
             "kind = \"module\"\n",
@@ -2574,7 +2671,7 @@ fn module_detail的entry投影与入口同级落点() {
             "kind = \"package\"\n",
             "\n",
             "[element.\"App.Core\"]\n",
-            "kind = \"domain\"\n",
+            "kind = \"composite\"\n",
             "\n",
             "[[relation]]\n",
             "from = \"App.Core\"\n",
@@ -3129,7 +3226,7 @@ fn module_overview的has_path逐条投影() {
             "kind = \"package\"\n",
             "\n",
             "[element.\"App.Auth\"]\n",
-            "kind = \"domain\"\n",
+            "kind = \"composite\"\n",
             "path = [\"./src/auth/\"]\n",
             "\n",
             "[element.\"App.Billing\"]\n",
@@ -3190,7 +3287,7 @@ fn module_overview与search的has_path逐条相等() {
             "kind = \"package\"\n",
             "\n",
             "[element.\"App.Auth\"]\n",
-            "kind = \"domain\"\n",
+            "kind = \"composite\"\n",
             "path = [\"./src/auth/\"]\n",
             "\n",
             "[element.\"App.Authen\"]\n",
@@ -3213,7 +3310,7 @@ fn module_overview与search的has_path逐条相等() {
     }
 }
 
-/// 正向：显式 `entry` 声明且在盘 → `path` 有值、`via = explicit`、`problem = null`。
+/// 正向：显式 `entry` 声明且在盘 → `path` 有值、`absence = null`、`problem = null`。
 #[test]
 fn module_detail的resolved_entry显式命中() {
     let temp = TempDir::new("entry-explicit");
@@ -3236,18 +3333,14 @@ fn module_detail的resolved_entry显式命中() {
         Some("src/auth/lib.rs"),
         "入口路径为 repo 相对 POSIX 形态"
     );
-    assert_eq!(
-        detail.resolved_entry.via,
-        Some(crate::dto::EntryVia::Explicit),
-        "来源为显式 declared"
-    );
+    assert!(detail.resolved_entry.absence.is_none(), "有入口即无缺席态");
     assert!(detail.resolved_entry.problem.is_none(), "命中即无成因");
 }
 
-/// 正向（表驱动）：无 `entry` 声明、约定默认候选在盘 → `via = convention`
-/// （crate 根 `src/lib.rs` / 目录型根 `index.ts`）。
+/// 正向（表驱动）：无 `entry` 声明时，**盘上有 `src/lib.rs` / `index.ts` 也不推导入口**
+/// ——`absence = undeclared`、`path = null`，成因文案在场。
 #[test]
-fn module_detail的resolved_entry约定默认命中() {
+fn module_detail的resolved_entry未声明不推导() {
     let crates = TempDir::new("entry-convention-crate");
     crates.write_model(
         "01.toml",
@@ -3276,29 +3369,29 @@ fn module_detail的resolved_entry约定默认命中() {
     );
     dirs.write("src/views/index.ts", "export const view = 1;\n");
 
-    for (temp, fqn, expected) in [
-        (&crates, "App.Core", "crates/core/auth/src/lib.rs"),
-        (&dirs, "App.Views", "src/views/index.ts"),
-    ] {
+    for (temp, fqn) in [(&crates, "App.Core"), (&dirs, "App.Views")] {
         let detail = dto::module_detail(temp.root(), fqn).expect("详情应 Ok");
-        assert_eq!(
-            detail.resolved_entry.path.as_deref(),
-            Some(expected),
-            "{fqn} 约定默认候选命中"
+        assert!(
+            detail.resolved_entry.path.is_none(),
+            "{fqn} 未声明 entry ⇒ 无路径（盘上有约定候选也不推导）"
         );
         assert_eq!(
-            detail.resolved_entry.via,
-            Some(crate::dto::EntryVia::Convention),
-            "{fqn} 来源为约定默认"
+            detail.resolved_entry.absence,
+            Some(crate::dto::EntryAbsence::Undeclared),
+            "{fqn} 缺席态为 undeclared"
         );
-        assert!(detail.resolved_entry.problem.is_none());
+        assert!(
+            detail.resolved_entry.problem.is_some(),
+            "{fqn} 成因文案在场"
+        );
     }
 }
 
-/// 异常（表驱动）：四类 `EntryProblem` 各一例 → `path` / `via` 皆 `null`、`problem`
-/// 为对应成因文案（含入口串 / 冲突方 FQN）。
+/// 异常（表驱动）：检查期两类 `EntryProblem` 各一例 → `path` / `absence` 皆 `null`、
+/// `problem` 为对应成因文案（含入口串）；越界 / 重复两类已搬**装载期**（整图停摆），
+/// 走 `Err` 而不是 `resolvedEntry`。
 #[test]
-fn module_detail的resolved_entry四类不可用() {
+fn module_detail的resolved_entry两类不可用与装载期停摆() {
     let missing = TempDir::new("entry-not-on-disk");
     missing.write_model(
         "01.toml",
@@ -3362,12 +3455,8 @@ fn module_detail的resolved_entry四类不可用() {
     );
     duplicated.write("src/auth/lib.rs", "pub fn login() {}\n");
 
-    for (temp, fqn, needle) in [
-        (&missing, "App.Auth", "不在盘"),
-        (&outside, "App.Auth", "之外"),
-        (&malformed, "App.Auth", "形态非法"),
-        (&duplicated, "App.Auth", "同一个文件"),
-    ] {
+    {
+        let (temp, fqn, needle) = (&missing, "App.Auth", "不在盘");
         let detail = dto::module_detail(temp.root(), fqn)
             .unwrap_or_else(|error| panic!("详情应 Ok（成因走 resolvedEntry）：{error}"));
         assert!(
@@ -3375,8 +3464,8 @@ fn module_detail的resolved_entry四类不可用() {
             "{needle}：路径位为 null"
         );
         assert!(
-            detail.resolved_entry.via.is_none(),
-            "{needle}：来源位为 null"
+            detail.resolved_entry.absence.is_none(),
+            "{needle}：缺席位为 null"
         );
         let problem = detail
             .resolved_entry
@@ -3385,16 +3474,17 @@ fn module_detail的resolved_entry四类不可用() {
         assert!(problem.contains(needle), "成因文案含 {needle}：{problem}");
     }
 
-    let detail = dto::module_detail(duplicated.root(), "App.Auth").expect("详情 Ok");
-    assert!(
-        detail
-            .resolved_entry
-            .problem
-            .as_deref()
-            .is_some_and(|problem| problem.contains("App.AuthCopy")),
-        "重复成因含另一元素 FQN：{:?}",
-        detail.resolved_entry.problem
-    );
+    // 形态非法（解析期）、越界（I4）与重复（I7 + I8）都在装载期停摆：图根本装不进来，
+    // 详情面报结构诊断，`resolvedEntry` 不承载这三类
+    for (label, temp) in [
+        ("invalidValue", &malformed),
+        ("entryOutsidePath", &outside),
+        ("duplicatePath", &duplicated),
+    ] {
+        let error =
+            dto::module_detail(temp.root(), "App.Auth").expect_err("装载期停摆 ⇒ 详情面 Err");
+        assert!(error.contains(label), "{label}：结构诊断文案在场：{error}");
+    }
 }
 
 /// 边界：`Absent`（未声明且约定候选皆不在盘）→ 两空 + 固定文案；元素不存在 → `Err`
@@ -3415,11 +3505,19 @@ fn module_detail的resolved_entry缺席与两臂错误() {
     );
     let detail = dto::module_detail(absent.root(), "App.Auth").expect("详情应 Ok");
     assert!(detail.resolved_entry.path.is_none());
-    assert!(detail.resolved_entry.via.is_none());
     assert_eq!(
-        detail.resolved_entry.problem.as_deref(),
-        Some("未声明 entry，且约定默认候选皆不在盘"),
-        "Absent 为固定文案"
+        detail.resolved_entry.absence,
+        Some(crate::dto::EntryAbsence::Undeclared),
+        "未声明 ⇒ undeclared 缺席态"
+    );
+    assert!(
+        detail
+            .resolved_entry
+            .problem
+            .as_deref()
+            .is_some_and(|problem| problem.contains("未声明")),
+        "成因文案点名未声明：{:?}",
+        detail.resolved_entry.problem
     );
 
     let error = dto::module_detail(absent.root(), "App.Nope").expect_err("元素不存在应 Err");
@@ -3430,6 +3528,67 @@ fn module_detail的resolved_entry缺席与两臂错误() {
     broken.write_model("01.toml", "[element.\"App]\nkind = \"package\"\n");
     let error = dto::module_detail(broken.root(), "App").expect_err("坏模型应 Err");
     assert!(error.contains("模型结构错"), "坏模型给诊断清单：{error}");
+}
+
+/// 正向（投影三态第二态）：`entry = "none"` ⇒ `{ path: null, absence: "disabled",
+/// problem: null }`——「明说无入口」是合法终态，成因位为零（与未声明的 `undeclared`
+/// 可辨即该字段存在的理由）；同一模型里未声明侧仍给「`entry = "none"` 出口」措辞。
+#[test]
+fn module_detail的resolved_entry明说无入口取disabled() {
+    let temp = TempDir::new("entry-none-disabled");
+    temp.write_model(
+        "01.toml",
+        concat!(
+            "[element.\"App\"]\n",
+            "kind = \"package\"\n",
+            "\n",
+            "[element.\"App.Generated\"]\n",
+            "kind = \"module\"\n",
+            "path = [\"./src/generated/\"]\n",
+            "entry = \"none\"\n",
+            "\n",
+            "[element.\"App.Undeclared\"]\n",
+            "kind = \"module\"\n",
+            "path = [\"./src/undeclared/\"]\n",
+        ),
+    );
+
+    let disabled = dto::module_detail(temp.root(), "App.Generated").expect("详情应 Ok");
+    assert!(
+        disabled.resolved_entry.path.is_none(),
+        "`entry = \"none\"` ⇒ 路径位为 null"
+    );
+    assert_eq!(
+        disabled.resolved_entry.absence,
+        Some(crate::dto::EntryAbsence::Disabled),
+        "第二态 ⇒ disabled 缺席态"
+    );
+    assert!(
+        disabled.resolved_entry.problem.is_none(),
+        "合法终态零成因：{:?}",
+        disabled.resolved_entry.problem
+    );
+    assert_eq!(
+        serde_json::to_value(&disabled.resolved_entry).expect("序列化成功"),
+        json!({ "path": null, "absence": "disabled", "problem": null }),
+        "三字段线形逐值（`null` 不省键）"
+    );
+
+    let undeclared = dto::module_detail(temp.root(), "App.Undeclared").expect("详情应 Ok");
+    assert_eq!(
+        undeclared.resolved_entry.absence,
+        Some(crate::dto::EntryAbsence::Undeclared),
+        "省略键 ⇒ undeclared 缺席态"
+    );
+    let problem = undeclared
+        .resolved_entry
+        .problem
+        .as_deref()
+        .expect("未声明给成因");
+    assert!(
+        problem.contains("未声明 `entry`") && problem.contains("entry = \"none\""),
+        "未声明文案点名对象并给出第二态出口：{problem}"
+    );
 }
 
 /// 组合：`problem` 与 `crate::api::entry_problem_reason` 直调输出逐字相等（同一四值
@@ -3459,23 +3618,27 @@ fn module_detail的problem与entry_problem_reason逐字相等() {
     assert_eq!(problem, expected, "成因文案与单点函数逐字相等");
 }
 
-/// 正向（表驱动）：`ArchiResolvedEntry` 线形三字段皆在场（`null` 显式出现），`via`
-/// 取 `explicit` / `convention` 两端。
+/// 正向（表驱动）：`ArchiResolvedEntry` 线形三字段皆在场（`null` 显式出现），`absence`
+/// 取 `undeclared` / `disabled` 两端。
 #[test]
-fn resolved_entry线形三字段与via两端() {
-    for (via, wire) in [
-        (crate::dto::EntryVia::Explicit, "explicit"),
-        (crate::dto::EntryVia::Convention, "convention"),
+fn resolved_entry线形三字段与absence两端() {
+    for (absence, wire) in [
+        (crate::dto::EntryAbsence::Undeclared, "undeclared"),
+        (crate::dto::EntryAbsence::Disabled, "disabled"),
     ] {
         let entry = crate::dto::ArchiResolvedEntry {
-            path: Some("src/auth/lib.rs".to_owned()),
-            via: Some(via),
+            path: None,
+            absence: Some(absence),
             problem: None,
         };
         let value = serde_json::to_value(&entry).expect("序列化成功");
-        assert_eq!(value["path"], json!("src/auth/lib.rs"));
-        assert_eq!(value["via"], json!(wire), "via 线词逐值");
-        assert_eq!(value["problem"], json!(null), "problem 缺席显式 null");
+        assert_eq!(value["path"], json!(null), "无入口路径显式 null");
+        assert_eq!(value["absence"], json!(wire), "absence 线词逐值");
+        assert_eq!(
+            value["problem"],
+            json!(null),
+            "disabled 的成因缺席显式 null"
+        );
         assert_eq!(
             value.as_object().map(serde_json::Map::len),
             Some(3),
@@ -3484,28 +3647,28 @@ fn resolved_entry线形三字段与via两端() {
     }
 }
 
-/// 边界：反序列化穷举——全 `null` 形态可读回；`via` 非法串 → `Err`（枚举封闭，零
+/// 边界：反序列化穷举——全 `null` 形态可读回；`absence` 非法串 → `Err`（枚举封闭，零
 /// 第三值）；未知字段忽略（additive 演进不破旧线）。
 #[test]
-fn resolved_entry反序列化穷举与非法via() {
+fn resolved_entry反序列化穷举与非法absence() {
     let all_null: crate::dto::ArchiResolvedEntry = serde_json::from_value(json!({
         "path": null,
-        "via": null,
+        "absence": null,
         "problem": null,
     }))
     .expect("全 null 形态可读回");
-    assert!(all_null.path.is_none() && all_null.via.is_none() && all_null.problem.is_none());
+    assert!(all_null.path.is_none() && all_null.absence.is_none() && all_null.problem.is_none());
 
     let invalid = serde_json::from_value::<crate::dto::ArchiResolvedEntry>(json!({
         "path": "src/lib.rs",
-        "via": "inferred",
+        "absence": "inferred",
         "problem": null,
     }));
-    assert!(invalid.is_err(), "via 非法串应 Err（零第三值）");
+    assert!(invalid.is_err(), "absence 非法串应 Err（零第三值）");
 
     let with_unknown = serde_json::from_value::<crate::dto::ArchiResolvedEntry>(json!({
         "path": "src/lib.rs",
-        "via": "convention",
+        "absence": "disabled",
         "problem": null,
         "futureField": 42,
     }));
@@ -3567,7 +3730,7 @@ fn relation投影apis三态原文序() {
             "01-apis.toml",
             &format!(
                 concat!(
-                    "[element.\"Auth\"]\nkind = \"domain\"\n\n",
+                    "[element.\"Auth\"]\nkind = \"composite\"\n\n",
                     "[element.\"Billing\"]\nkind = \"module\"\n\n",
                     "[[relation]]\nfrom = \"Auth\"\nto = \"Billing\"\n{}",
                 ),
@@ -3590,7 +3753,7 @@ fn relation投影apis字段不省略() {
     temp.write_model(
         "01-apis.toml",
         concat!(
-            "[element.\"Auth\"]\nkind = \"domain\"\n\n",
+            "[element.\"Auth\"]\nkind = \"composite\"\n\n",
             "[element.\"Billing\"]\nkind = \"module\"\n\n",
             "[[relation]]\nfrom = \"Auth\"\nto = \"Billing\"\n",
         ),
@@ -3619,7 +3782,7 @@ fn relation投影停摆态零关系() {
     temp.write_model(
         "01-broken.toml",
         concat!(
-            "[element.\"Auth\"]\nkind = \"domain\"\n\n",
+            "[element.\"Auth\"]\nkind = \"composite\"\n\n",
             "[[relation]]\nfrom = \"Auth\"\nto = \"Legacy\"\napis = [\"A\"]\n",
         ),
     );
@@ -3635,7 +3798,7 @@ fn relation投影拷贝语义零归一() {
     temp.write_model(
         "01-apis.toml",
         concat!(
-            "[element.\"Auth\"]\nkind = \"domain\"\n\n",
+            "[element.\"Auth\"]\nkind = \"composite\"\n\n",
             "[element.\"Billing\"]\nkind = \"module\"\n\n",
             "[[relation]]\nfrom = \"Auth\"\nto = \"Billing\"\napis = [\"B\", \"A\"]\n",
         ),
@@ -3686,7 +3849,7 @@ fn load两源诊断合并全量() {
     let temp = TempDir::new("load-merged-diagnostics");
     temp.write_model(
         "01-broken.toml",
-        "[element.\"Auth\"]\nkind = \"domain\"\ngatte = \"strict\"\n",
+        "[element.\"Auth\"]\nkind = \"composite\"\ngatte = \"strict\"\n",
     );
     temp.write_model(
         "02-dangling.toml",
@@ -3725,7 +3888,7 @@ fn load坏模型诊断非空图仍可读() {
     temp.write_model(
         "01-broken.toml",
         concat!(
-            "[element.\"Auth\"]\nkind = \"domain\"\n\n",
+            "[element.\"Auth\"]\nkind = \"composite\"\n\n",
             "[[relation]]\nfrom = \"Auth\"\nto = \"Legacy\"\napis = [\"A\"]\n",
         ),
     );
@@ -4077,7 +4240,7 @@ fn 异常面零响应体() {
     assert!(absent.contains('4'), "文案含元素总数：{absent}");
 
     let broken = TempDir::new("detail-file-hash-broken");
-    broken.write_model("01.toml", "[element.\"App.Auth\"]\nkind = \"domain\"\n");
+    broken.write_model("01.toml", "[element.\"App.Auth\"]\nkind = \"composite\"\n");
     let error = dto::module_detail(broken.root(), "App.Auth").expect_err("结构错应 Err");
     assert!(
         error.contains("orphanHierarchy") && error.contains("01.toml"),
@@ -4547,4 +4710,295 @@ fn 接口资产空面与退化() {
         "缺 `$defs` 的判读：{}",
         detail.assets.interface.abstract_note
     );
+}
+
+// ---------------------------------------------------------------------------
+// `EntryAbsence`（投影三态的 absence 面）与 `EntryVia` 退役
+// ---------------------------------------------------------------------------
+
+/// 正向：`ALL` 恰 2 值、序为 `[Undeclared, Disabled]`；`as_str` 为 `undeclared` / `disabled`
+/// 且与 serde 线形逐值一致（双向对拍）。
+#[test]
+fn 入口缺席两值序与线形一致() {
+    assert_eq!(dto::EntryAbsence::ALL.len(), 2, "`EntryAbsence` 恰两值");
+    let expected = [
+        (dto::EntryAbsence::Undeclared, "undeclared"),
+        (dto::EntryAbsence::Disabled, "disabled"),
+    ];
+    for (index, (absence, wire)) in expected.iter().enumerate() {
+        assert_eq!(
+            dto::EntryAbsence::ALL[index],
+            *absence,
+            "第 {index} 位的序固定（知识文本与投影依赖此序）"
+        );
+        assert_eq!(absence.as_str(), *wire, "`as_str` 与线词同源");
+        assert_eq!(
+            serde_json::to_value(absence).expect("序列化成功"),
+            json!(*wire),
+            "serde 线形与 `as_str` 逐值相等"
+        );
+        let back: dto::EntryAbsence = serde_json::from_value(json!(*wire)).expect("线值可读回");
+        assert_eq!(back, *absence, "反序列化往返一致");
+    }
+}
+
+/// 异常（值域封闭）：第三值与词外形态（`"none"` / `"NONE"` / `"absent"` / `""`）反序列化
+/// 即 `Err`；`ALL` 去重后长度不变（2）。
+#[test]
+fn 入口缺席词外形态一律失败() {
+    for invalid in ["none", "NONE", "absent", "", "Undeclared", "undeclared "] {
+        let parsed = serde_json::from_value::<dto::EntryAbsence>(json!(invalid));
+        assert!(parsed.is_err(), "{invalid:?} 不在两值词表内，应拒绝");
+    }
+    let words: std::collections::BTreeSet<&str> = dto::EntryAbsence::ALL
+        .iter()
+        .map(|absence| absence.as_str())
+        .collect();
+    assert_eq!(words.len(), 2, "两词互异");
+    assert_eq!(words.len(), dto::EntryAbsence::ALL.len(), "ALL 零重复");
+}
+
+/// 异常（退役类型零残留）：`EntryVia` 在 `dto.rs` 的类型定义、`ALL`、`as_str` 与
+/// `ArchiResolvedEntry` 字段四处零命中——投影改用 `absence`。
+#[test]
+fn 入口来源枚举已退役() {
+    let source = include_str!("dto.rs");
+    assert_eq!(
+        source.matches("EntryVia").count(),
+        0,
+        "`EntryVia` 在 dto.rs 零命中（类型 / ALL / as_str / 字段四处）"
+    );
+    let text = serde_json::to_string(&dto::ArchiResolvedEntry {
+        path: Some("a/src/lib.rs".to_owned()),
+        absence: None,
+        problem: None,
+    })
+    .expect("序列化成功");
+    assert_eq!(
+        text, r#"{"path":"a/src/lib.rs","absence":null,"problem":null}"#,
+        "三字段皆在场且序为定义序（`via` 零残留）"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// `ElementKind` / `FileTreeMark` / `DiagnosticKind` 三值化与追加
+// ---------------------------------------------------------------------------
+
+/// 正向：`ElementKind::ALL` 恰 3 值 `[Package, Module, Composite]`，`as_str` 逐值小写，
+/// serde 线形与 `ALL` 同序。
+#[test]
+fn 元素种类三值序与线形一致() {
+    assert_eq!(ElementKind::ALL.len(), 3, "`domain` 退役后恰三值");
+    for (index, (kind, word)) in [
+        (ElementKind::Package, "package"),
+        (ElementKind::Module, "module"),
+        (ElementKind::Composite, "composite"),
+    ]
+    .iter()
+    .enumerate()
+    {
+        assert_eq!(ElementKind::ALL[index], *kind, "第 {index} 位的序");
+        assert_eq!(kind.as_str(), *word);
+        assert_eq!(
+            serde_json::to_value(kind).expect("序列化成功"),
+            json!(*word),
+            "线形与 as_str 同源"
+        );
+    }
+}
+
+/// 异常：`domain` 零命中——变体 / `ALL` 条目 / `as_str` 臂三处；词外输入 `"domain"`
+/// 反序列化即 `Err`，且错误文案列出三个合法值。
+#[test]
+fn 元素种类domain零命中() {
+    let source = include_str!("dto.rs");
+    assert_eq!(
+        source.matches("Domain").count(),
+        0,
+        "`ElementKind::Domain` 变体 / as_str 臂 / ALL 条目三处零命中"
+    );
+    let parsed = serde_json::from_value::<ElementKind>(json!("domain"));
+    assert!(parsed.is_err(), "`\"domain\"` 不在三值词表内");
+    let message = format!("{}", parsed.expect_err("已断言 Err"));
+    for legal in ["package", "module", "composite"] {
+        assert!(
+            message.contains(legal),
+            "错误文案应列合法值 {legal}：{message}"
+        );
+    }
+}
+
+/// 异常：`FileTreeMark::Ambiguous` 零命中（变体 / `ALL` / `as_str`），词外输入
+/// `"ambiguous"` 反序列化即 `Err`；四值序为 `elementRoot > member > containsElements >
+/// none`。
+#[test]
+fn 文件树标记ambiguous零命中() {
+    assert_eq!(FileTreeMark::ALL.len(), 4, "五值收为四值");
+    for (index, (mark, word)) in [
+        (FileTreeMark::ElementRoot, "elementRoot"),
+        (FileTreeMark::Member, "member"),
+        (FileTreeMark::ContainsElements, "containsElements"),
+        (FileTreeMark::None, "none"),
+    ]
+    .iter()
+    .enumerate()
+    {
+        assert_eq!(FileTreeMark::ALL[index], *mark, "第 {index} 位的序");
+        assert_eq!(mark.as_str(), *word);
+    }
+    let source = include_str!("dto.rs");
+    assert_eq!(
+        source.matches("Ambiguous").count(),
+        0,
+        "`FileTreeMark::Ambiguous` 三处零命中（同根 / 同入口改由装载期停摆拦下）"
+    );
+    assert!(
+        serde_json::from_value::<FileTreeMark>(json!("ambiguous")).is_err(),
+        "`\"ambiguous\"` 已退役"
+    );
+}
+
+/// 异常（三面对拍）：`DiagnosticKind::ALL` 长度 == `as_str` 词集长度 == serde 线形词集
+/// 长度（11）；末两位恰 `entryOutsidePath` / `duplicatePath`。
+#[test]
+fn 诊断词表三面对拍十一值() {
+    let from_all: Vec<&str> = DiagnosticKind::ALL
+        .iter()
+        .map(|kind| kind.as_str())
+        .collect();
+    let from_serde: Vec<String> = DiagnosticKind::ALL
+        .iter()
+        .map(|kind| {
+            serde_json::to_value(kind)
+                .expect("序列化成功")
+                .as_str()
+                .expect("线值为字符串")
+                .to_owned()
+        })
+        .collect();
+    assert_eq!(from_all.len(), 11);
+    assert_eq!(from_all, from_serde, "as_str 与 serde 线形逐位相等");
+    let dedup: std::collections::BTreeSet<&str> = from_all.iter().copied().collect();
+    assert_eq!(dedup.len(), 11, "十一词互异（去重后长度不变）");
+    assert_eq!(
+        from_all[9..].to_vec(),
+        vec!["entryOutsidePath", "duplicatePath"],
+        "末两位为装载期停摆两诊断（前九值序不变）"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// `ArchiInterfaceAsset.categories`（能力搬位后的形状分布）
+// ---------------------------------------------------------------------------
+
+/// 正向（六键分布与 `def_shape` 同源）：一份 `$defs` 含透传 / 类 / 封闭枚举 / 变体 /
+/// 标量 / 对象六形态各一 ⇒ `categories` 逐键计 1，键序字典序。
+#[test]
+fn 接口形状分布六键同源() {
+    let temp = asset_dir("assets-categories");
+    let defs = concat!(
+        "\"Reexport\": {\"$ref\": \"../App/App.Other.schema.json#/$defs/Up\"},",
+        "\"Klass\": {\"type\": \"object\", \"x-class\": true},",
+        "\"Color\": {\"oneOf\": [{\"type\": \"string\", \"const\": \"red\"}, {\"type\": \"string\", \"const\": \"blue\"}]},",
+        "\"Either\": {\"oneOf\": [{\"type\": \"object\", \"properties\": {}}, {\"type\": \"string\", \"const\": \"x\"}]},",
+        "\"Count\": {\"type\": \"integer\"},",
+        "\"Plain\": {\"type\": \"object\", \"properties\": {}}"
+    );
+    write_interface(&temp, "App.Auth", defs, "");
+    let detail = dto::module_detail(temp.root(), "App.Auth").expect("Ok");
+    let categories = &detail.assets.interface.categories;
+    let expected: std::collections::BTreeMap<String, usize> = [
+        ("class", 1usize),
+        ("enum", 1),
+        ("object", 1),
+        ("reexport", 1),
+        ("scalar", 1),
+        ("variant", 1),
+    ]
+    .into_iter()
+    .map(|(key, count)| (key.to_owned(), count))
+    .collect();
+    assert_eq!(
+        categories, &expected,
+        "六键各一（键序字典序，与 `def_shape` 同源）"
+    );
+    assert_eq!(
+        detail.assets.interface.reexports,
+        vec!["Reexport".to_owned()],
+        "同一趟遍历的 `reexports` 列不因新列而变"
+    );
+    assert_eq!(
+        detail.assets.interface.types.len(),
+        5,
+        "`types` 列仍记其余五条（三列各自记账、互不吞并）"
+    );
+}
+
+/// 边界（缺省形态四路）：`present = false` / 读失败不可判 / JSON 坏 / 无 `$defs` ⇒
+/// `categories` 空表，其余列逐条不变。
+#[test]
+fn 接口形状分布缺省为空表() {
+    let absent = asset_dir("assets-categories-absent");
+    let detail = dto::module_detail(absent.root(), "App.Auth").expect("Ok");
+    assert!(!detail.assets.interface.present);
+    assert!(
+        detail.assets.interface.categories.is_empty(),
+        "接口不在盘 ⇒ 空表"
+    );
+
+    let empty_defs = asset_dir("assets-categories-empty-defs");
+    write_interface(&empty_defs, "App.Auth", "", "");
+    let detail = dto::module_detail(empty_defs.root(), "App.Auth").expect("Ok");
+    assert!(detail.assets.interface.present);
+    assert!(
+        detail.assets.interface.categories.is_empty(),
+        "无 `$defs` ⇒ 空表"
+    );
+
+    let broken = asset_dir("assets-categories-broken");
+    write_interface(&broken, "App.Auth", "not-an-object", "");
+    let detail = dto::module_detail(broken.root(), "App.Auth").expect("坏 JSON 不致 Err");
+    assert!(
+        detail.assets.interface.categories.is_empty(),
+        "坏 JSON ⇒ 空表（导航面不停摆）"
+    );
+}
+
+/// 异常（反向锚）：计数只经 `def_shape` 一次——`dto.rs` 的 `interface_asset` 体内零第二份
+/// 形状判定（`x-class` / `oneOf` 一类判据不在该函数体内）。
+#[test]
+fn 形状分布只经def_shape一次() {
+    let source = include_str!("dto.rs");
+    let start = source
+        .find("fn interface_asset(")
+        .expect("接口资产装配函数在场");
+    let rest = &source[start..];
+    let end = rest.find("\n}\n").map_or(rest.len(), |index| index + 1);
+    let body = &rest[..end];
+    for forbidden in ["x-class", "oneOf", "anyOf", "is_closed_enum"] {
+        assert!(
+            !body.contains(forbidden),
+            "`interface_asset` 不得自写形状判据 {forbidden:?}"
+        );
+    }
+    assert!(
+        body.contains("crate::api::def_shape("),
+        "形状分布经 `def_shape` 单点"
+    );
+}
+
+/// 边界（源码锚）：`dto.rs` 封闭词汇段的口径句为「十枚举」（`EntryAbsence` 计入清单），
+/// 旧口径「九枚举」零命中——新增枚举忘改口径即红。
+#[test]
+fn 封闭词汇段口径为十枚举() {
+    let source = include_str!("dto.rs");
+    let doc_line = source
+        .lines()
+        .find(|line| line.contains("封闭词汇"))
+        .expect("封闭词汇段的口径句在场");
+    assert!(
+        doc_line.contains("十枚举"),
+        "口径句换面为十枚举（`EntryAbsence` 进场）：{doc_line}"
+    );
+    assert!(!source.contains("九枚举"), "旧口径「九枚举」零命中");
 }
