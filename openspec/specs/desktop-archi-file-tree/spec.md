@@ -22,7 +22,7 @@
   | `path` | `String` | repo 相对 POSIX 路径（无前导 `./`、无尾 `/`）；顶层条目的 `path` 即其单段名（不单独产出 `""` 根节点条目） |
   | `name` | `String` | 末段名 |
   | `kind` | `FileEntryKind` | `Dir` \| `File`（封闭二值 + `ALL` + `as_str`） |
-  | `mark` | `FileTreeMark` | 归属标记五值（见「归属标记封闭五值词表」） |
+  | `mark` | `FileTreeMark` | 归属标记四值（见「归属标记封闭四值词表」） |
   | `owners` | `Vec<String>` | 归属 FQN（字典序去重）：`elementRoot` **恰 1**（同一归一路径被 ≥ 2 个元素声明时按 `ambiguous` 处置，见「归属判定」）、`ambiguous` ≥ 2、其余空数组 |
   | `contains` | `u32` | 后代模块数（按 FQN 去重，不含自身）；`kind = File` 恒 `0` |
   | `exists` | `bool` | `Dir` 且为模块根时该目录是否在盘（其余恒 `true`） |
@@ -56,45 +56,44 @@
 - **WHEN** 审查 `bindings.ts` 中 `ArchiFileEntry` 与 `ArchiFileTree` 的类型段
 - **THEN** 前者恰七字段 `path` / `name` / `kind` / `mark` / `owners` / `contains` / `exists`（camelCase、声明序），后者恰一字段 `entries`；`FileEntryKind` 为 `"dir" | "file"` 判别
 
-### Requirement: 归属标记封闭五值词表
+### Requirement: 归属标记封闭四值词表
 
-文件树节点的归属标记 SHALL 由**新封闭词表** `FileTreeMark` 承载，恰五值：
+文件树节点的归属标记 SHALL 由**封闭词表** `FileTreeMark` 承载，恰四值：
 
 ```
 elementRoot        本节点恰是一个元素的 path 根（owners 恰 1）
-ambiguous          归属不确定（≥ 2 个元素；两条来源：① 同一归一 `path` 被多元素声明；② 跨候选不同量纲等长——目录型根的归一形态与文件型根的去扩展名形态重合，只在 `.i.<ext>` 生成物上可达）
 member             位于某元素 path 的严格内部
 containsElements   自身无归属，但后代含元素根
 none               以上都不成立
 ```
 
-- **优先级单值**：判据 SHALL 按 `elementRoot > ambiguous > member > containsElements > none` 次序取首个成立者，`mark` MUST NOT 同时取多值。
-- **`contains` 正交**：`contains`（后代模块数）SHALL 是与 `mark` 正交的计数，故「`member` 且含 N 个模块」（嵌套元素的父目录）可同时携带；树上仅 `containsElements` 渲计数徽章（呈现面归「左栏文件树呈现」）。
-- **不复用 `NodeMark`**：`FileTreeMark` MUST NOT 复用画布节点标记 `NodeMark`（后者归画布节点、生命周期在漂移报告）——同名不同义会让两处语义相互污染；两者各自带 `ALL` 与 `as_str`。
-- **封闭性机械可验**：`FileTreeMark::ALL` SHALL 为五值常量并与 `as_str` 逐值对拍（长度断言防新增变体漏登）；`FileEntryKind::ALL` 同。
-- **不进四面词汇对拍**：`FileTreeMark` MUST NOT 纳入 `desktop-archi-model`「消费面词汇集一致性对拍」的四面（那四面锚定模型 / 报告词汇，另一条生命周期）；本词表只由本能力自己的 `ALL` 对拍守护。
-- **不承载漂移违例**：标记 SHALL 只表达归属，MUST NOT 表达违例 / 门禁 / 契约状态；违例仍只经画布边与元素信息面板呈现。
+- **优先级单值**：判据 SHALL 按 `elementRoot > member > containsElements > none` 次序取首个成立者，`mark` MUST NOT 同时取多值。
+- **`contains` 正交**：`contains`（后代模块数）SHALL 是与 `mark` 正交的计数，故「`member` 且含 N 个模块」（嵌套元素的父目录）可同时携带；树上仅 `containsElements` 渲计数徽章。
+- **`ambiguous` 已退役（本变更）**：MUST NOT 以「保留一个不可达分支」为由保留该值——`Owner` 两态（见下条）与装载期 `duplicatePath` 使「归属不确定」在树侧无对象。新增第五值 MUST 改本 requirement。
+- **不复用 `NodeMark`**：`FileTreeMark` MUST NOT 复用画布节点标记 `NodeMark`——两者各自带 `ALL` 与 `as_str`。
+- **封闭性机械可验**：`FileTreeMark::ALL` SHALL 为四值常量并与 `as_str` 逐值对拍（长度断言防新增变体漏登）；`FileEntryKind::ALL` 同。
+- **不进四面词汇对拍**：`FileTreeMark` MUST NOT 纳入 `desktop-archi-model`「消费面词汇集一致性对拍」的四面；本词表只由本能力自己的 `ALL` 对拍守护。
+- **不承载漂移违例**：标记 SHALL 只表达归属，MUST NOT 表达违例 / 门禁 / 契约状态。
 
-#### Scenario: 五值各渲其标记
+#### Scenario: 四值各渲其标记
 
-- **WHEN** 树条目依次为某元素根、跨候选不同量纲等长项（`.i.<ext>` 生成物）、元素内文件、含模块的祖先目录、无主文件
-- **THEN** 五条分别取 `elementRoot` / `ambiguous` / `member` / `containsElements` / `none`；`owners` 依次为 1 条 / ≥ 2 条 / 1 条 / 空 / 空
+- **WHEN** 树条目依次为某元素根、元素内文件、含模块的祖先目录、无主文件
+- **THEN** 四条分别取 `elementRoot` / `member` / `containsElements` / `none`；`owners` 依次为 1 条 / 1 条 / 空 / 空；`ambiguous` 零出现
 
 #### Scenario: 优先级单值
 
 - **WHEN** 某节点既是元素根（`path` 命中）又位于父元素 `path` 内部
-- **THEN** 其 `mark` 取 `elementRoot`（不取 `member`），`owners` 为该元素 FQN；父元素不因此多出 `contains` 计数外的任何表达
+- **THEN** 其 `mark` 取 `elementRoot`（不取 `member`），`owners` 为该元素 FQN
 
 #### Scenario: 正交计数与标记并存
 
 - **WHEN** 某目录位于父元素 `path` 内部，且其后代含 1 个嵌套元素根
-- **THEN** 该目录 `mark = member`、`owners = [父元素]`、`contains = 1`；文件树对 `member` 只做名称弱化（不渲标记节点、不渲计数徽章），计数徽章只归 `containsElements`
+- **THEN** 该目录 `mark = member`、`owners = [父元素]`、`contains = 1`；文件树对 `member` 只做名称弱化，计数徽章只归 `containsElements`
 
 #### Scenario: ALL 与 as_str 逐值对拍
 
 - **WHEN** 遍历 `FileTreeMark::ALL` 与 `FileEntryKind::ALL`
-- **THEN** 每项 `as_str` 产出唯一且与语料词一致（`elementRoot` / `ambiguous` / `member` / `containsElements` / `none`、`dir` / `file`）；新增变体未补入 `ALL` 时长度断言失败
-
+- **THEN** 每项 `as_str` 产出唯一且与语料词一致（`elementRoot` / `member` / `containsElements` / `none`、`dir` / `file`）；新增变体未补入 `ALL` 时长度断言失败；`FileTreeMark::ALL` 长度恰 4
 ### Requirement: 归属判定与判定单源
 
 文件树的每个节点 SHALL 按**与架构漂移同一实现**的归属判据定档，树侧 MUST NOT 自建第二套归属 / 前缀匹配 / 生成物剥离：
@@ -104,30 +103,30 @@ none               以上都不成立
   ```
   ① 节点 path ∈ 模块根表：
        该表项恰 1 个 FQN              → elementRoot，owners = [该 FQN]
-       该表项 ≥ 2 个 FQN（同路径多元素声明）→ ambiguous， owners = 全部 FQN（字典序）
+       该表项 ≥ 2 个 FQN              → 装载期已停摆（duplicatePath），树不启动
   ② 否则 OwnerIndex::owner_of(path)：
        Element { fqn }                → member，      owners = [fqn]
-       Ambiguous(fqns)                → ambiguous，   owners = fqns
        None                           → contains > 0 ? containsElements : none
-  ③ contains(p) = 模块根表中 path 严格以 "p/" 开头的元素数（按 FQN 去重，不含自身——自身 path 恰为 p，不满足严格前缀）
+  ③ contains(p) = 模块根表中 path 严格以 "p/" 开头的元素数（按 FQN 去重，不含自身）
   ```
-- **元素根判据是 `path` 非空而非 `kind`**：定档只读 `path`，`kind` 不参与（`domain` / `package` 元素只要 `path` 非空即照常判 `elementRoot`）。本仓现基线**无「`domain` 但 `path` 非空」实例**——原 `Desktop.Components.Agent`（持 barrel 文件型 `path`）已随 `frontend-barrel-entry-migration` 翻转为目录型 `module`，其目录 `path` 与 12 个目录模块入口同形。
-- **多 `path` 元素**：一个元素的每条 `path` 条目 SHALL 各出 `elementRoot` 节点（每个节点 `owners` 恰一条该 FQN）；`contains` 按 FQN 去重，同一元素 MUST NOT 被重复计数。
-- **`elementRoot` 的 owners 恰 1**：同一归一 `path` 被 ≥ 2 个元素声明时该节点 SHALL 判 `ambiguous`（`owners` ≥ 2），MUST NOT 从中任选一个给出 `elementRoot`——该形态与「跨候选不同量纲等长」（目录型根与文件型根的去扩展名形态重合）同为归属不确定，两者都不得任选。前者在漂移侧是 P1（模型自相矛盾）、后者是合法模型的形态差异，但**树侧口径相同**：都不任选、都列全量 `owners`（树只表达归属，不表达档位，见「不承载漂移违例」）。
-- **嵌套最长前缀**：父子 `path` 前缀重叠时，内层文件 SHALL 归最深前缀者（既有最长前缀语义），父子各出各自 `elementRoot`。
-- **容器元素零节点（按 `path` 判）**：`path` 为空的容器元素 MUST NOT 出现在文件树上（判据是 `path` 非空而非 `kind`——`domain` / `composite` 的 `path` 选填，填了即照常作为 `elementRoot` 出现）；本基线六个容器均未填 `path`，故只在元素树（FQN 前缀派生）上可见。
-- **`ambiguous` 必须实现**：归属不确定（两条来源任一命中）SHALL 记 `ambiguous` 并保留全量候选于 `owners`，MUST NOT 任选其一；本仓预期恒 0，但分支 MUST 实现并由合成用例覆盖（不实现即退化成「任选其一」，与判定单源纪律冲突）。
-- **生成物归属沿用三候选并集判据**：`.i.<ext>` 生成物的归属 SHALL 由 `OwnerIndex` 的「整组剥离 ∪ 替换扩展名 ∪ **主干对齐**（与文件型 `path` 的去扩展名形态全等）」三候选并集判据给出（定义与断言面见 `desktop-archi-api`「生成物落点与入口查找」与 `desktop-archi-drift`「文件归属」），树侧 MUST NOT 另加剥离规则（否则树与漂移对同一文件给出不同归属）。生成物落点已改为**入口同级**：目录型根下仍在元素根之内（`crates/infra/archi/src/lib.i.rs`、目录模块入口 `components/agent/index.i.ts`），文件型根下是根的兄弟文件（`views/welcome-view.i.ts`），后者只有主干对齐候选能命中。
+- **`Owner` 两态（本变更）**：`OwnerIndex::owner_of` SHALL 只回 `Element { fqn }` / `None`；`Ambiguous(fqns)` 分支删除（同根 / 同入口在装载期停摆，树拿不到那样的图）。MUST NOT 保留「不任选其一」的第三态。
+- **元素根判据是 `path` 非空而非 `kind`**：定档只读 `path`，`kind` 不参与（`composite` / `package` 元素只要 `path` 非空即照常判 `elementRoot`）。本仓六个容器 `path` 皆空。
+- **多 `path` 元素**：一个元素的每条 `path` 条目 SHALL 各出 `elementRoot` 节点（每个节点 `owners` 恰一条该 FQN）；`contains` 按 FQN 去重。
+- **`elementRoot` 的 owners 恰 1**：同一归一 `path` 被 ≥ 2 个元素声明时**模型在装载期停摆**（`duplicatePath`）——树命令返回结构诊断而非「ambiguous 节点」；MUST NOT 从中任选一个给出 `elementRoot`。
+- **嵌套最长前缀**：父子 `path` 前缀重叠时，内层文件 SHALL 归最深前缀者，父子各出各自 `elementRoot`。
+- **容器元素零节点（按 `path` 判）**：`path` 为空的容器元素 MUST NOT 出现在文件树上（`composite` 的 `path` 选填，填了即照常作为 `elementRoot` 出现）。
+- **生成物归属沿用入口索引（本变更）**：`.i.<ext>` 生成物的归属 SHALL 由 `OwnerIndex` 的**入口索引**直接命中（生成物路径恒为「某元素 `entry` 的同目录、同主干、后缀 `.i.<ext>`」；定义与断言面见 `desktop-archi-api`「生成物落点与入口查找」），树侧 MUST NOT 另加剥离规则。原「三候选并集（整组剥离 ∪ 替换扩展名 ∪ 主干对齐）」整段删除：生成物落点与归属现在是同一纯字符串映射的两个方向，MUST NOT 出现跨候选比较。
+- **入口未声明的元素不产生成物节点**：`entry` 未声明（治理账）或 `entry = "none"` 的元素没有 `.i.*` 文件可归属——树侧无需特判（盘上没有该文件即无节点）。
 
 #### Scenario: 目录型元素根与其内部文件
 
-- **WHEN** 元素 `Backend.Core.Archi` 的 `path = ["./crates/core/archi/"]`，盘上该目录含 `src/lib.rs` 与 `src/dto.rs`
+- **WHEN** 元素 `Backend.Core.Archi` 的 `path = ["./crates/core/archi/"]` 且 `entry = "./crates/core/archi/src/lib.rs"`，盘上该目录含 `src/lib.rs` 与 `src/dto.rs`
 - **THEN** `crates/core/archi` 节点 `mark = elementRoot`、`owners = ["Backend.Core.Archi"]`；`crates/core/archi/src` 与两个 `.rs` 文件 `mark = member`、`owners = ["Backend.Core.Archi"]`
 
 #### Scenario: 目录模块根与其子元素的文件根并存
 
 - **WHEN** 目录模块 `Desktop.Components.Agent` 的 `path = ["./packages/desktop/src/components/agent/"]`，同目录下 7 个组件文件各是一个子元素的文件型 `path`，另有入口 `index.tsx`
-- **THEN** `packages/desktop/src/components/agent` 目录节点 `mark = elementRoot`、`owners = ["Desktop.Components.Agent"]`（`contains` 计 7 个子元素）；7 个组件文件各判 `elementRoot`、`owners` 为其子元素；`index.tsx` 判 `member`、`owners = ["Desktop.Components.Agent"]`（无子元素认领它，最长前缀归目录模块）——该分工与 `desktop-frontend-module-entry` 的 7 条 barrel 端点边归属同源
+- **THEN** 目录节点 `mark = elementRoot`、`owners = ["Desktop.Components.Agent"]`（`contains` 计 7）；7 个组件文件各判 `elementRoot`；`index.tsx` 判 `member`（最长前缀归目录模块）
 
 #### Scenario: 单文件型元素根
 
@@ -136,55 +135,50 @@ none               以上都不成立
 
 #### Scenario: 多 path 元素与 contains 去重
 
-- **WHEN** 元素 `Desktop.Shell` 声明四条文件形 `path`，且其中一条位于某祖先目录下
-- **THEN** 四条各出 `elementRoot` 节点（`owners` 均为该 FQN）；该祖先目录的 `contains` 只计 1（按 FQN 去重），MUST NOT 计 4
+- **WHEN** 元素 `Desktop.Shell` 声明多条文件形 `path`，且其中一条位于某祖先目录下
+- **THEN** 每条各出 `elementRoot` 节点（`owners` 均为该 FQN）；该祖先目录的 `contains` 只计 1（按 FQN 去重）
 
 #### Scenario: 嵌套父子各出根且内层文件归最深
 
 - **WHEN** 父元素 `path = ["./crates/core/archi/"]`、子元素 `path = ["./crates/core/archi/src/scan/"]`，盘上 `crates/core/archi/src/scan/owner.rs` 在场
-- **THEN** 两个目录节点各为 `elementRoot`（各有其 `owners`）；`owner.rs` 归子元素（最深前缀），父元素目录的 `contains = 1`
+- **THEN** 两个目录节点各为 `elementRoot`；`owner.rs` 归子元素（最深前缀），父元素目录的 `contains = 1`
 
 #### Scenario: 容器元素零节点
 
-- **WHEN** 树构建输入含 `path` 为空数组的容器元素（`domain` / `package`）
-- **THEN** 该元素在文件树上零节点、不产生任何 `owners` 引用；它只在元素树上以 FQN 节点呈现（本仓 `06` 段的 3 个容器 `Views` / `Components` / `Standard` 即此形态，`Components.Agent` 已翻转为目录模块、有节点）
+- **WHEN** 树构建输入含 `path` 为空数组的容器元素（`composite` / `package`）
+- **THEN** 该元素在文件树上零节点；它只在元素树上以 FQN 节点呈现（本仓 `06` 段的 3 个容器 `Views` / `Components` / `Standard` 即此形态）
 
-#### Scenario: 跨候选不同量纲等长判 ambiguous 不任选
+#### Scenario: 同根多元素在树命令即停摆
 
-- **WHEN** 目录型元素 `App.Views.WelcomeRoot` 声明 `path = ["./packages/desktop/src/views/welcome-view"]`、文件型元素 `App.Views.Welcome` 声明 `path = ["./packages/desktop/src/views/welcome-view.tsx"]`，盘上存在入口同级生成物 `packages/desktop/src/views/welcome-view.i.ts`（合成语料）
-- **THEN** 该生成物 `mark = ambiguous`、`owners = ["App.Views.Welcome", "App.Views.WelcomeRoot"]`（字典序），MUST NOT 只给其一——整组剥离候选命中目录型根、主干对齐候选（文件型根的去扩展名形态）命中文件型根，两者等长但量纲不同；对照：同目录的 `.tsx` 源文件自身仍判 `elementRoot`（归 `App.Views.Welcome`），歧义只在生成物的三候选并集上出现
+- **WHEN** 两个元素声明同一个 `path`（`./src/shared/` 与 `src/shared`）
+- **THEN** `archi_file_tree` 返回模型结构诊断（`duplicatePath`）而非任何 `ambiguous` 标记；MUST NOT 判 `elementRoot`、MUST NOT 任选其一
 
-#### Scenario: 同一归一路径被多元素声明判 ambiguous
+#### Scenario: 生成物按入口索引归元素
 
-- **WHEN** 两个元素声明同一个 `path`（如均写 `./src/shared/`，含 `./` 前缀与尾 `/` 两种拼法归一后相同）
-- **THEN** 该路径节点 `mark = ambiguous`、`owners` 为两个 FQN；MUST NOT 判 `elementRoot`（`owners` 恰 1 才是 `elementRoot`）
-
-#### Scenario: 生成物按三候选并集归元素
-
-- **WHEN** 盘上分别存在入口同级生成物 `crates/infra/archi/src/lib.i.rs`（元素根目录形 `path = ["./crates/infra/archi/"]`）与 `packages/desktop/src/views/welcome-view.i.ts`（元素根文件形 `path = ["./packages/desktop/src/views/welcome-view.tsx"]`）
-- **THEN** 两者各自 `mark = member`、`owners` 为对应元素（不落 `none`）；文件型根一例只有「主干对齐」候选能命中；树侧源码零第二份剥离 / 归一 / 前缀匹配实现
+- **WHEN** 盘上分别存在入口同级生成物 `crates/infra/archi/src/lib.i.rs`（元素 `entry = .../src/lib.rs`）与 `views/welcome-view.i.ts`（元素 `entry = .../welcome-view.tsx`）
+- **THEN** 两者各自 `mark = member`、`owners` 为对应元素（不落 `none`）；树侧源码零第二份剥离 / 归一 / 前缀匹配实现
 
 ### Requirement: 枚举面与漂移判定面逐条一致
 
 文件树的源文件枚举面 SHALL 与架构漂移的扫描面**逐条相同**——树上可见的 = 漂移实际判定的那批文件：
 
 - **遍历**：SHALL 复用扫描单点的 gitignore 感知遍历（`scan::walk_source_files`，提为 `pub(crate)` 供本能力调用）与扩展名判据（`scan::is_source_file`，五种 `.rs` / `.ts` / `.tsx` / `.js` / `.jsx`）；MUST NOT 自建 `read_dir` 遍历、MUST NOT 另写扩展名清单。
-- **剪枝**：隐藏项、gitignore 命中项、`target` / `node_modules` / `dist` / `build` / `.git` MUST NOT 进树（沿既有遍历器的 `filter_entry` 语义）。
-- **排除矩阵**：SHALL 复用 `scan::exclude::ExcludeSet::build(archi_config.exclude)` 的完整矩阵（默认 13 条测试面约定 + 架构域配置追加），逐文件以 `matched(rel).is_some()` 丢弃；MUST NOT 新增「只配置不默认」的第二入口（`ExcludeSet` 语义即「默认在前、配置追加、最小下标优先」，正是所需）。
-- **测试面不在树中**：`**/*.test.{ts,tsx,js,jsx}` / `**/*.spec.{ts,tsx,js,jsx}` / `**/__tests__/**` / `**/*_test.rs` / `**/tests/**` / `**/fixtures/**` / `**/__mocks__/**` 命中项 MUST NOT 出现（本仓实测源文件 667 → 进树 358，其中 306 个测试文件被排除）。
-- **契约资产与契约索引不在树中（本变更后的显式事实）**：`<archi_dir>/models/<分层目录…>/**`（契约 `<叶段>.md` 与 `<叶段>.schema.json`）与 `<archi_dir>/graph/INDEX.toml` MUST NOT 出现在树里——它们不是五种源扩展名之一，故被**扩展名判据**排除，与 `ExcludeSet` 的排除矩阵无关。本能力 MUST NOT 为此新增目录白名单、MUST NOT 为契约文件新增条目类型或标记值；`graph/model/` 一级的六个 `NN-<域>.toml` 同样不进树（`.toml` 非源扩展名）——「模型声明目录里只有源文件才进树」与「archi 树整棵对文档面不可见」两条既有口径同时成立。
-- **配置 `exclude` 生效**：架构域配置 `exclude` 命中项 MUST NOT 出现；非法配置（空白条目 / 无通配符 / glob 编译失败）SHALL 使命令 `Err`（文案沿用 `drift/config.rs` 与 `ExcludeSet::build` 的既有显式文案），树进错误态、MUST NOT 阻断画布。
-- **目录合成**：每个进树文件与其所属模块根 SHALL 逐级上溯合成目录节点（去重）；**合成目录不需要在盘存在**（元素根可能声明了不存在或已被排除的目录）。
+- **剪枝**：隐藏项、gitignore 命中项、`target` / `node_modules` / `dist` / `build` / `.git` MUST NOT 进树。
+- **排除矩阵**：SHALL 复用 `scan::exclude::ExcludeSet::build(archi_config.exclude)` 的完整矩阵，逐文件以 `matched(rel).is_some()` 丢弃。
+- **测试面不在树中**：`**/*.test.{ts,tsx,js,jsx}` / `**/*.spec.{ts,tsx,js,jsx}` / `**/__tests__/**` / `**/*_test.rs` / `**/tests/**` / `**/fixtures/**` / `**/__mocks__/**` 命中项 MUST NOT 出现。
+- **契约资产不在树中（本变更去索引）**：`<archi_dir>/models/<分层目录…>/**`（契约 `<叶段>.md` 与 `<叶段>.schema.json`）MUST NOT 出现在树里——它们不是五种源扩展名之一，故被**扩展名判据**排除，与 `ExcludeSet` 的排除矩阵无关。**`<archi_dir>/graph/INDEX.toml` 已删除**，无需再列；`graph/model/` 一级的六个 `NN-<域>.toml` 同样不进树。本能力 MUST NOT 为此新增目录白名单、MUST NOT 为契约文件新增条目类型或标记值。
+- **配置 `exclude` 生效**：架构域配置 `exclude` 命中项 MUST NOT 出现；非法配置 SHALL 使命令 `Err`，树进错误态、MUST NOT 阻断画布。
+- **目录合成**：每个进树文件与其所属模块根 SHALL 逐级上溯合成目录节点（去重）；**合成目录不需要在盘存在**。
 
 #### Scenario: 测试面不出现
 
 - **WHEN** 盘上存在 `src/views/architecture/components/dashboard/file-tree.test.tsx` 与 `crates/core/archi/src/tree_test.rs`
-- **THEN** 两条均不在树中；同目录下的非测试源文件（`file-tree.tsx` / `tree.rs`）照常出现
+- **THEN** 两条均不在树中；同目录下的非测试源文件照常出现
 
 #### Scenario: 配置 exclude 命中项不出现
 
 - **WHEN** 架构域配置 `exclude = ["openspec/**"]` 且仓内 `openspec/changes/archive/**/prototypes/index.tsx` 未被 gitignore
-- **THEN** 该文件与其各级目录均不在树中（若某目录其余源文件全被排除，则目录也不出现）
+- **THEN** 该文件与其各级目录均不在树中
 
 #### Scenario: 构建 / 依赖产物树不出现
 
@@ -194,12 +188,12 @@ none               以上都不成立
 #### Scenario: 非法配置使树进错误态而不阻断画布
 
 - **WHEN** 架构域配置 `exclude` 写一条无通配符的条目（如 `src/legacy`）
-- **THEN** `archi_file_tree` 返回 `Err`（文案含非法条目并提示 `/ **` 形态）；前端只渲 `archi-file-tree-error` 行内提示，画布与元素信息面板照常渲染
+- **THEN** `archi_file_tree` 返回 `Err`（文案含非法条目并提示 `/**` 形态）；前端只渲 `archi-file-tree-error` 行内提示，画布与元素信息面板照常渲染
 
 #### Scenario: 契约资产与模型文件都不进树
 
-- **WHEN** 盘上 `<archi_dir>/graph/model/` 一级有六个 `NN-<域>.toml`、`<archi_dir>/models/Infra/` 有 `<叶段>.md` 与 `<叶段>.schema.json`、`<archi_dir>/graph/INDEX.toml` 存在，跑一次 `archi_file_tree`
-- **THEN** 上述文件与其合成目录节点均不出现在树里（三者的扩展名都不是五种源扩展名，判据是扩展名而非目录名）；树节点集合与迁移前逐字相同——反向判据：若把某契约 md 改名为 `.ts` 形态放进元素 `path` 内，它会立刻作为普通源文件进树（说明排除面不是「archi 目录豁免」而是「非源文件不收」）
+- **WHEN** 盘上 `<archi_dir>/graph/model/` 一级有六个 `NN-<域>.toml`、`<archi_dir>/models/Infra/` 有 `<叶段>.md` 与 `<叶段>.schema.json`，跑一次 `archi_file_tree`
+- **THEN** 上述文件与其合成目录节点均不出现在树里（三者的扩展名都不是五种源扩展名）；`INDEX.toml` 文件不存在（已删）；反向判据：若把某契约 md 改名为 `.ts` 形态放进元素 `path` 内，它会立刻作为普通源文件进树
 
 ### Requirement: 元素根缺失不静默
 
@@ -473,3 +467,30 @@ none               以上都不成立
 | `.../archi/src/tree_test.rs` | 零改动 | 「同一归一路径被多元素声明」两例既有语料（目录条目 / 目录内部文件）逐字保留；本 delta 不改判据，故不新增用例 |
 | `packages/desktop/src/views/architecture/components/dashboard/file-tree.tsx` | 零改动 | 徽章文案、`data-testid`、点击两义与交互纪律逐字不变 |
 | `desktop-archi-canvas` / `desktop-archi-drift` 的文件树侧口径 | 零改动 | 树只表达归属、不表达档位与违例（`ambiguousOwner` 升档对本面零影响） |
+
+### 模块增量：四值词表与 entry-keyed 归属（archi-model-path-entry）
+
+| 模块 | 职责 | 关键契约 |
+|------|------|----------|
+| `crates/core/archi/src/dto.rs` | 出线词表 | `FileTreeMark` 5 → 4（删 `Ambiguous`）；`ALL` 与 `as_str` 双向对拍；零 serde 面变化以外不动 |
+| `crates/core/archi/src/tree.rs` | 树构建 | `owner_of` 只余 `Element` / `None`；模块根表命中 ≥ 2 FQN 时**不产节点**（模型装载期已停摆，命令先返回诊断）；生成物归属改入口索引命中；`contains` 去重口径逐字保留 |
+| `crates/core/archi/src/tree_test.rs` | 测试面 | `ambiguous` 语料三处（`:424` / `:451` / `:1209`）改为「同根 / 同入口 ⇒ 命令返回结构诊断（`duplicatePath`）」；`FileTreeMark::ALL` 四值、`Owner` 两态；删变体不改即编译红 |
+| `packages/desktop/src/views/architecture/lib/marks.ts` 与文件树组件 | 呈现面 | 文件树渲染的 `ambiguous` 徽章分支删除（**`marks.ts` 已核实零该分支**——它只承载 `EdgeMark` 视觉映射 ⇒ 零 diff，实现期须说明）；四值映射与优先级逐字保留；零新增 invoke |
+| `packages/desktop/src/views/architecture/**/*.test.tsx` | 夹具 | `ambiguous` 语料删除；`domain` 夹具改 `composite` |
+
+### API: 出线面（一处收缩）
+
+| 项 | 变化 | 描述 |
+|---|---|---|
+| `FileTreeMark` | 5 → 4 | 联合成员删 `"ambiguous"`；`bindings:export` 重导 |
+| `ArchiFileTree` / `ArchiFileEntry` | 零改动 | 字段名 / 顺序 / 语义不变 |
+| `owners` 语义 | 零改动 | 仍为 FQN 数组；`elementRoot` 恰 1 |
+
+### CLI / Component: 零改动面
+
+| 项 | 描述 |
+|---|---|
+| 命令面 | `archi_file_tree(root)` 签名与错误面不变 |
+| 画布 / 元素树 | 呈现与 testid 零改动；元素树图标 `domain` 分支改 `composite`（见 proposal 实现文件表） |
+| 排除矩阵 / 遍历 | 逐字不动 |
+

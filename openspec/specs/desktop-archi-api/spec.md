@@ -2,7 +2,7 @@
 
 ## Purpose
 
-定义模块资产的三份分工与生成链：`<archi_models_dir>/<分层目录…>/<叶段>.md` 写理由（无结构文档）、同目录 `<叶段>.schema.json` 写接口（**唯一凭据、手写真相**，装载与写闸共用 `validate_schema` 九道闸），`INDEX.toml` / `.i.rs` / `.i.ts` 为三类生成物；加上引用与命名规则、关键字集与类型映射、生成物落点与入口查找、零 diff 门挂载、语言无关纪律、`verify` 闭环与 `bootstrap` 双草稿、模块嵌套与选择性透传、TS 导出闭包取数面。
+定义模块资产的三份分工与生成链：`<archi_models_dir>/<分层目录…>/<叶段>.md` 写理由（无结构文档）、同目录 `<叶段>.schema.json` 写接口（**唯一凭据、手写真相**，装载与写闸共用 `validate_schema` 九道闸），`.i.rs` / `.i.ts` 为两类生成物；加上引用与命名规则、关键字集与类型映射、生成物落点与入口查找、零 diff 门挂载、语言无关纪律、`verify` 闭环与 `bootstrap` 双草稿、模块嵌套与选择性透传、TS 导出闭包取数面。
 
 ## Requirements
 
@@ -18,19 +18,19 @@
 
 `<archi_dir>` 经 `foundation::layout::archi_dir`、资产目录取既有 `foundation::layout::archi_models_dir`（MUST NOT 行内字面量、MUST NOT 新增第二个目录派生函数）。`<分层目录…>` SHALL 是元素 FQN 的**祖先链镜像**（取 FQN 段链去掉叶段后的逐段路径：`Backend.Infra.ArchiRuntime` → `Backend/Infra/`），**文件名 SHALL 只取叶段**（`ArchiRuntime.md` / `ArchiRuntime.schema.json`——祖先链已由目录承载，再写进文件名会让同一段前缀在路径里累计两次并顶到 Windows `MAX_PATH`），元素身份仍是 FQN（目录 + 叶段拼回），目录只是布局。
 
-- **接口的唯一凭据是 `<叶段>.schema.json`，零 md 回落**：读面（装载 / 判据 / 生成物投影）SHALL 只从 schema 取接口事实，MUST NOT 解析 md 的 fenced json；schema 不在盘 ⇒ 该元素「接口未写」（`present = false`）；schema 在盘但装载校验失败 ⇒ `ApiError` **停摆**（与模型结构错同族，MUST NOT 产出半真报告）。**「接口未写」不再是零判据**（本变更）：`api = declared` 而 schema 不在盘 ⇒ 判据面报一条 `schemaMissing`（`warn`、`category = schema`，P4「声明有、资产无」）；**「留白」的正规形态仍是空 schema（`$defs {}` + `properties {}`）**，它与「还没写（文件缺）」严格可分——前者零判据、后者一条 `schemaMissing`。
+- **接口的唯一凭据是 `<叶段>.schema.json`，零 md 回落**：读面（装载 / 判据 / 生成物投影）SHALL 只从 schema 取接口事实，MUST NOT 解析 md 的 fenced json；schema 不在盘 ⇒ 该元素「接口未写」（`present = false`）；schema 在盘但装载校验失败 ⇒ `ApiError` **停摆**（与模型结构错同族，MUST NOT 产出半真报告）。**「接口未写」不再是零判据**：`api = declared` 而 schema 不在盘 ⇒ 判据面报一条 `schemaMissing`（`warn`、`category = schema`，P4「声明有、资产无」）；**「留白」的正规形态仍是空 schema（`$defs {}` + `properties {}`）**，它与「还没写（文件缺）」严格可分——前者零判据、后者一条 `schemaMissing`。
 - **文档无结构**：`<叶段>.md` MUST NOT 被任何解析器赋予段语义——零 `##` 段名白名单、零段数约束、零 fence 义务、零 H1 校验。`bootstrap` 的 doc 草稿给出 H1，但它不被任何闸校验。文档是**产品面**：架构页右栏「文档」段直接把路径交给 `FileViewerBlock` 渲染给用户读（人 + AI 共读），故它 MUST 可读、MUST 只留语义（职能 / 边界 / 不变量 / 承载理由 / 坑）。
 - **名字清单的唯一持有者是 schema**：导出名 / 签名 / 类型形状的唯一持有者为 `properties` 与 `$defs` 的键。文档 MUST NOT 枚举导出名（含表格、列表、裸正文三种形态）——该纪律**只有 prompt 与知识文本承载，零机械闸**（闸随 md 解析器一起退役）。历史 `api-op` / `api-types` / `api-reexport` fence SHALL 被当作**普通文档内容**：读面零解析、`archi_api check` 零新增计数、MUST NOT 设 `legacyFenceFiles` 一类读数；其清理归专门一轮，MUST NOT 为「fence 是否残留」新增判据。
-- **`api` 字段只表达资产②的存在意图，二值**：`declared`（承诺有接口）/ `none`（显式无接口面）。MUST NOT 新增第三值（如 `deferred`）。**本变更不动该字段**（其退役归 `archi-model-field-shrink`），但它的作用面收窄为「是否期望资产②」一条：
+- **`api` 字段只表达资产②的存在意图，二值**：`declared`（承诺有接口）/ `none`（显式无接口面）。MUST NOT 新增第三值（如 `deferred`），作用面收窄为「是否期望资产②」一条：
   - `api = none` 而 `<叶段>.schema.json` 在盘 ⇒ `apiUnexpected`（P1，自相矛盾）。
   - `api = none` 而 schema 缺 ⇒ **零** `schemaMissing`（无接口面期望）。
   - `api = declared` 而模型写了 `doc` ⇒ **不检查**（`doc` 字段零判据读者，见下）。
 - **`doc` 字段保留但零判据读者**：判据面 / 纳管面 / 路径派生面 / 检索语料面都不读它（指不到盘不报、写了不报、`api = declared` 元素写了也不报）；保留是为了外部工作区写了 `doc` 不突然变成 `unknownField` 结构错。`api = none` 元素的入口文档仍可由它声明，`archi_module` 会照原样投影、画布「入口文档」段照旧渲染——那是呈现事实，不是判据。**文档债的判据是派生路径**（`docMissing` 只看 `<archi_models_dir>/<分层目录…>/<叶段>.md` 在不在盘），与 `doc` 字段无关。
-- **接口面启用判据退役（本变更）**：`api::enabled` 删除——判据面 MUST NOT 有「接口面是否启用」这一层，全部 `path` 非空元素恒参与判据。三条后果必须说准：① 冷启动态（没有任何元素的 schema 在盘）不再是「零判据」，而是「每个 `api = declared` 元素各一条 `schemaMissing`」；② 散落文件（`models/notes.md`、反查不中任何元素的 `*.schema.json`）MUST NOT 构成任何启用证据——该概念已不存在；③ `archi_api check` 的出参不再有 `enabled` 字段（见 `desktop-archi-contract-panel`「检查命令契约」）。
+- **接口面启用判据已退役**：`api::enabled` 删除——判据面 MUST NOT 有「接口面是否启用」这一层，全部 `path` 非空元素恒参与判据。三条后果必须说准：① 冷启动态（没有任何元素的 schema 在盘）不再是「零判据」，而是「每个 `api = declared` 元素各一条 `schemaMissing`」；② 散落文件（`models/notes.md`、反查不中任何元素的 `*.schema.json`）MUST NOT 构成任何启用证据——该概念已不存在；③ `archi_api check` 的出参不再有 `enabled` 字段（见 `desktop-archi-contract-panel`「检查命令契约」）。
 - **不接入文档关联面**：资产 MUST NOT 成为任何「文档关联来源」（`explicit` / `adjacent` / `text` 三源已退役，MUST NOT 复活为第四种），MUST NOT 新增 `kind = api` 一类形态标记。正文抵达路径只有三条：`api.contractPath`（doc 路径）/ `api.schemaPath` / 通用 `read_file` 按路径自取；检索面只收路径串、零正文。
 - **与模型分目录**：`<archi_models_dir>` SHALL 只容纳文档与接口两份资产；模型声明在 `<archi_graph_model_dir>`。两面的分离判据是**目录**（模型收面只扫 `graph/model/` 一级 + `.toml`），MUST NOT 引入目录级豁免清单。
-- **不依赖语言概念**：资产形态、目录布局、索引中 MUST NOT 出现 `crate` / `Cargo.toml` / `Rust` 一类语言专有概念——语言特定部分只落取数器（`api/extract/**`）与渲染器（`api/emit/**`）。
-- **`INDEX.toml` 的 form status 值域不动**：`declared` / `absent` 两词保留，`present`（`declared` 的判定）改判「schema 在盘」；命名债并入清理轮，MUST NOT 在本变更改值域（改值域会让 `INDEX.toml` 全条目 diff，破坏「生成物逐字节不变」的验收锚）。
+- **不依赖语言概念**：资产形态与目录布局 MUST NOT 出现 `crate` / `Cargo.toml` / `Rust` 一类语言专有概念——语言特定部分只落取数器（`api/extract/**`）与渲染器（`api/emit/**`）。
+- **不再有契约索引（本变更删除）**：`<archi_dir>/graph/INDEX.toml` MUST NOT 存在、MUST NOT 被生成或读取；`<archi_dir>/graph/` 只住模型声明子目录（`model/`）。`INDEX.toml` 的原列各有内存等价物：form status → `ArchiApiRef.status`；`types` / `ops` → `ArchiInterfaceAsset` 的键名摘要；`degraded` → 契约内的 `x-common.degraded` 标记；`schema` / `generated` → `ArchiApiRef` 两路径；`categories` → `ArchiInterfaceAsset.categories`（本变更搬位）。MUST NOT 以「冷启动要有东西可报」或「孤儿扫描需要根」为由复活索引（两者都已由 `schemaMissing` / `.i.*` 命名判据覆盖）。
 - **统一目录（不跟代码走）**：契约 MUST NOT 落元素主目录。审计型问题（「这批改动动了哪些模块的契约」）只有统一目录能答（`git diff --stat <archi>/models/<分层目录…>/` 即列出），且无替代物；伴随型问题（「我改的这行契约同步了吗」）由门禁机械回答，不需要文件相邻。代价 SHALL 显式留痕：在 crate 里读代码时看不到契约，只能经画布 / `archi_module` / 门禁失败提示 / 全局搜索四条路之一。
 - **派生前置（消费方约束）**：读 `schema.json` 的工具 SHALL 以 **draft 2020-12 校验器**配合 `strict: "log"` 或 `false`（`x-function` / `x-common` / `x-class` 是未知关键字，strict 模式必然报错），并 SHALL 先按 `$id` 逐个注册被引用 schema（跨文件 `$ref` 是结构性的，`schema.json` 不自包含）。
 
@@ -49,7 +49,7 @@
 - **WHEN** 某 `api = declared` 元素写了 `doc = "./README.md"`，同时其 schema 在盘；另一 `api = none` 元素的 `doc` 指向不存在的文件
 - **THEN** 两者均零判据、零路径派生影响、零装载影响（`doc` 不被判据 / 派生 / 检索消费）；`archi_module` 仍原样投影该值
 
-#### Scenario: 留白与缺失两分（本变更改写）
+#### Scenario: 留白与缺失两分
 
 - **WHEN** 某 `api = declared` 元素的 schema 为 `{"$defs": {}, "properties": {}}`，另一同类元素无 schema 文件
 - **THEN** 前者 `present = true` 且零判据（「已看过、无对外约定」：空清单是**已声明**的空）；后者 `present = false` 且恰一条 `schemaMissing`（`warn`）——两者 MUST NOT 被压成同一读数；`docMissing` 只判派生 md，与 schema 无关
@@ -63,6 +63,11 @@
 
 - **WHEN** 在「没有任何元素 schema 在盘」的冷启动根上跑一次全量检查；随后给任一 `api = declared` 元素补一份合法 schema 后重跑
 - **THEN** 前者的 `apiFindings` **非空**（每个 `api = declared` 元素一条 `schemaMissing`），MUST NOT 出现「接口面未启用 ⇒ 零判据」的旧形态；后者的 `schemaMissing` 条数减一，其余读数与 `status` / `passed` 语义不变；`archi_api check` 的出参无 `enabled` 键
+
+#### Scenario: 契约索引零命中
+
+- **WHEN** 审查 `<archi_dir>/graph/` 的目录树与生成物检查的应生成集
+- **THEN** 一级只有 `model/` 子目录；`INDEX.toml` 在全仓零命中（文件名 / 常量 / 生成物路径三个射程）；应生成集只含 `.i.rs` / `.i.ts`；`ArchiInterfaceAsset.categories` 六键在场（`reexport` / `class` / `enum` / `variant` / `scalar` / `object`）
 
 ### Requirement: 引用与命名规则
 
@@ -178,112 +183,87 @@
 
 ### Requirement: 生成物落点与入口查找
 
-生成物 SHALL 落**实现入口文件同级**（`<入口主干>.i.rs` / `<入口主干>.i.ts`），其中 `<入口主干>` SHALL 为入口文件名的**去扩展名形态**（`crates/infra/archi/src/lib.rs` → `lib`、`views/welcome-view.tsx` → `welcome-view`、`packages/desktop/src-tauri/src/lib.rs` → `lib`）。入口 SHALL 由本节的三态解析链给出，生成物路径因此是**入口的单值函数**；元素根路径（`path.first()`）MUST NOT 再参与落点派生（它只回答「根在哪」）。
+生成物 SHALL 落**实现入口文件同级**（`<入口主干>.i.rs` / `<入口主干>.i.ts`），其中 `<入口主干>` SHALL 为入口文件名的**去扩展名形态**（`crates/infra/archi/src/lib.rs` → `lib`、`views/welcome-view.tsx` → `welcome-view`、`packages/desktop/src-tauri/src/lib.rs` → `lib`）。入口 SHALL **只由模型显式 `entry` 给出**——MUST NOT 有语言约定候选、MUST NOT 有生成面兜底；生成物路径因此是**入口的单值函数**，元素根路径（`path`）MUST NOT 参与落点派生（`path` 只回答「覆盖哪些代码」）。
 
-- **`<root>` 归一在模型解析层完成**：`<root>` SHALL 为 `path.first()` 经 `normalize_root` 归一后的形态（`OwnerIndex::normalize` 已处理 `./` 前缀与尾 `/`），MUST NOT 批量改写存量 models——实测存量 46 条 `path` 全部带 `./` 前缀（目录型根另带尾 `/`）、一律需要归一（文件型根的扩展名是「根即入口」的判据，故归一 MUST NOT 去扩展名）。
-- **入口解析链封闭三态，MUST NOT 增分支**（候选派生**零 IO**，只做字符串运算）：
-
-  ```
-  entry_candidates(element) -> Vec<String>      纯文本、按优先序
-    ① 显式 entry（归一后）                      → [entry]                          唯一候选
-    ② 文件型根（末段扩展名 ∈ {rs, ts, tsx, js, jsx}）→ [<root>]                   根文件自身即模块
-    ③ 目录型根（语言无关，按序取首个落盘者）
-       → [<root>/src/lib.rs, <root>/mod.rs, <root>/index.ts, <root>/index.tsx]
-    ④ 其余（`path` 空 / `<root>` 形态非法）      → []
-
-  entry_state(root, elements, element) -> EntryState        读盘 + 模型集
-    Resolved(<EntryForm>, <入口>)  首个落盘的候选，且落位 / 跨元素唯一两条判据通过（形态位由
-                                    「入口与根的关系」派生，供 `EmitTarget.form`）
-    Invalid(<problem>) 显式候选不在盘（`NotOnDisk`）/ 候选落在 `path` 之外（`OutsidePath`）
-                       / 与另一元素声明的入口同一文件（`Duplicated`）/ 形态非法（`Malformed`）
-    Absent             候选为空（未声明且无约定默认），或目录型根的默认候选全不落盘
-  ```
-
-  `<root>` SHALL 为 `path.first()` 经 `normalize_root` 归一的形态（`\` → `/`、剥 `./`、去尾 `/`，**MUST NOT 去扩展名**——文件型根的扩展名正是「根即入口」的判据）。**③ 不做语言判定**：目录型根没有扩展名（`language_of` 对它是 `Unknown`），故四种约定形态一律列出、按序取首个落盘者——四种形态互不相交（同一目录不可能既是 crate 又是视图），因此「按序」不构成语言猜测，也**不**退化成 R2 的列目录规则（R2 已明确否决：新增一个源文件就换默认入口，正是本变更要消灭的漂移源）。`<dir>/lib.rs` MUST NOT 在候选列内（crate 的 `lib.rs` 恒在 `src/` 下）；`<dir>.rs` / `<dir>.ts` / `<dir>.tsx` 三条 MUST NOT 在列（对目录型根它们只能指到 `path` 之外的兄弟文件，必违落位判据）。
-- **`entry` 的四条判据**（字段定义见 `desktop-archi-model`「架构模型文件格式与字段封闭」）：**基准** repo 相对 POSIX 路径（与 `path` 同口径，`./` 前缀不参与身份）；**落位** MUST 等于某条 `path` 条目或落在某条**目录型** `path` 之内（单文件根元素声明「同目录的另一个文件」也判 `OutsidePath`）；**存在** 声明或默认命中的文件 MUST 在盘上（**检查面**判据——同一判据的两个消费面见下条，MUST NOT 读成两套判据）；**跨元素** 任何两个元素 MUST NOT 解析到同一入口文件。四条违反一律走 `EntryState::Invalid`，由 `apiEntryMissing` 报出（语义见 `desktop-archi-api-check`），MUST NOT 进结构化诊断（九类诊断会让整图停摆，过重）。
-- **入口解析 SHALL 提供同一解析链的两个消费面**：`entry_state`（**检查面**，含在盘判据，三态语义逐字不变）与 `generation_entry`（**生成面**，声明即信任）。两面的候选派生、归一、判序与形态派生共用同一实现，唯一差别是存在判据。生成面的消费者 SHALL 恰为两处——**生成物渲染**（`render_all`）与 **`INDEX.toml` 的 `generated` 列派生**（`index_entries` 经 `generated_path_of`）；两处 MUST 同批换面（只换一处的后果是文件已落盘而索引说「无生成物」）。判据面（`apiMissing` 等十判据的门控）、投影面（`entry` 的投影读数）与 `bootstrap` MUST NOT 换用生成面：换用会让契约先行中间态误报 `apiMissing`（`error` 档、进 `passed`），且 `bootstrap` 本需读源码抽符号。
-- **生成面的信任规则 SHALL 为三条**：① **声明了 `entry`** ⇒ 信任并跳过在盘判据（契约先行的新模块由此获得生成物）；② **文件型根** ⇒ 取根自身（根文件是否在盘不改变「根即入口」）；③ **目录型根且未声明 `entry`** ⇒ 仍 `Absent`、零产出（四个约定候选靠「首个落盘者」定序，全不在盘时无从选择——MUST NOT 用语言 / 位置启发式替代，那是第二份判定）。⇒ 由此得一条纪律：**新模块要提前生成 MUST 显式声明 `entry`**；生成面 MUST NOT 新增第四条规则。
-- **「无入口」是合法终态**：`Absent` 即该元素不参与契约面（`apiEntryMissing` 的语义：**未声明且无约定默认**）。本仓现基线**恰一例**（本变更新增的生成物中继元素 `Desktop.GeneratedBindings`：`path` 指向生成目录，目录内是三个叶子文件、没有 `index.ts(x)`，且它 `api = none` 已退出入口判据 ⇒ **零 `apiEntryMissing`**）；其余元素由 ①②③ 命中。该状态仍然合法（新加目录元素在其入口落地前就会落此态），MUST NOT 用 `api = none` 冒充——两者是不同的事实（「没有门」vs「明说无公共 API」）；反向也 MUST NOT 为消一个 `Absent` 而给生成目录造 `index.ts`（生成目录不是模块入口，造了即造假入口）。
-- **`<name>` 的旧口径只剩透传命名面**：`module_name(<root>)`（路径末段）SHALL 继续只服务 Rust / TS 透传命名（D40），MUST NOT 参与生成物文件名——两者的判据不同（`Backend.Infra.ArchiRuntime` 的 FQN 末段是 `ArchiRuntime`、路径末段是 `archi`、入口主干是 `lib`）。
-- **不强制模块成目录，也不禁止目录成模块**：前端 14 个单文件根元素零模型改动——② 让「根文件自身」成为入口；目录型根的门由约定默认（③）或显式 `entry` 给出。反向同理：目录型根补一个 `index.ts(x)` 即由 ③ 命中，**无需**声明 `entry`（本仓 12 个目录模块入口即此形态，见 `repo-archi-model`「基线落位与模型文件划分」）；本能力 MUST NOT 因「目录型根没有入口」要求新增字段或解析分支。
-- **入口编排 SHALL 固定为**：入口文件顶部 `#[path = "<文件名>"] mod api_gen; pub use api_gen::*;`，既有 `pub mod` 声明原样不动。生成类型经 `pub use` 对外可引用；与既有同名类型冲突时编译器直接报 E0255，**不会静默覆盖**。
-- `#[path]` 的值 SHALL 为**字面量**，且 SHALL 恒为**入口同级的生成物文件名**——生成物与入口同目录，故值里零 `../`、零目录段：
-
-  | 入口 | `#[path]` 基准 | `#[path]` 值 |
-  |---|---|---|
-  | `<dir>/src/lib.rs` | 同目录 | `"lib.i.rs"` |
-  | `<dir>/index.ts` | 同目录 | `"index.i.rs"` / `"index.i.ts"` |
-  | `<root>.tsx`（文件型根） | 同目录 | `"<主干>.i.ts"` |
-
-  等值判据 SHALL 由 `paths_test` 直接断言「入口行的字面量 == `generated_path(entry).file_name()` == `<入口主干>.i.<后缀>`」——**已删**的 `paths::mod_path_attr` 不再是真值源（入口同级后属性值恒为文件名，再留一层函数只是间接：与 D40/D41「零二次派生」同一条纪律）。MUST NOT 手写与入口主干不等值的形态。**`<dir>/index.ts` 这一行在本仓仍零实例**（12 个目录模块的入口都是 TS 侧、无 `#[path]` 行），它描述的是规则而非现状。
-- **`#[path]` 的读盘面 SHALL 与写盘面同一条限根纪律**：取数器定位 `#[path = "…"] mod` 时 MUST 满足三条——① **反斜杠归一在折叠之前**（否则反斜杠形态被当作单段名，`Path::join` 的纯拼接会把 `..` 原样带到 Windows 的路径解析里、逐级上溯到观察根之外）；② 分段折叠（`""` / `.` 跳过、`..` 弹栈、栈空即拒）；③ **`join` 后复核**目标仍在观察根之下（`starts_with(root)`）。任一条不成立即**不命中该子树**（与「模块定位失败即跳过」同口径，MUST NOT 新增错误变体、MUST NOT panic）。理由是 `#[path]` 的值经**手写入口行**落地（属性的值只能是字面量，等值性由机械断言守），属可被写错的入参；放行即让「模块树被带出观察根」，与 `paths` 侧的「任意文件读」是同一件事。判据与 `scan` 的 `normalize_rel` / `docs` 的 `resolved_within` 同一条纪律。
-- **TS 侧 `import type` 路径 SHALL 遵循同一「入口同级」规则**：同目录目标为 `./<目标入口主干>.i`；跨目录 SHALL 由**入口到入口**的相对路径派生（与 `ref_relative` 同族的单点函数，MUST NOT 手算 `../` 层数）。**本期显式留白**：`.i.ts` 生成物在当前仓库为零件（12 个目录模块入口**不产生** `.i.ts`——它们零契约文件）⇒ 该规则仍无实例可验；`paths::ts_import_specifier` 与 `EntryForm` 三值保留为**待接线形态**，其当前输出（`../<name>.i` 形态）MUST NOT 被当作「入口同级」口径的真值，接线与跨目录派生归前端契约变更。留白 MUST NOT 被写成已实现。
-- **MUST NOT 生成 `_ext.rs`**：生成物只含类型定义（`struct` / `trait` / `enum` / newtype）与自动构造器；`impl` 块写在模块内任意手写文件（Rust 允许同 crate 内 `impl` 分散）。生成 / 手写分离靠**文件命名**（`.i.rs` / `.i.ts` 后缀）而非目录分离。
-- **归属规则 SHALL 为「三候选并集」**：`.i.<ext>` 生成物（`ext ∈ {rs, ts, tsx, js, jsx}`，标记段恰为 `i` 且模块名非空）的归属 SHALL 由**三个剥离去向取并集**判定——
+- **`entry` 三态（字段定义见 `desktop-archi-model`「架构模型文件格式与字段封闭」）**：
 
   ```
-  候选 1  整组剥离    <name>.i.<ext>  →  <name>         archi.i.rs → archi
-  候选 2  替换扩展名  <stem>.i.<ext>  →  <stem>.<ext>    archi.i.rs → archi.rs
-  候选 3  主干对齐    <name>.i.<ext>  →  <name> 与**文件型 `path` 的去扩展名形态**全等
-                                                       views/welcome-view.i.ts ↔ views/welcome-view.tsx
-  命中判据 = 任一候选满足 rel == prefix 或 rel.startsWith(prefix + "/")
+  entry 未声明        → EntryState::Absent(EntryAbsence::Undeclared)   // apiEntryMissing（warn），零实体
+  entry = "none"      → EntryState::Absent(EntryAbsence::Disabled)     // 零判据、零实体（合法终态）
+  entry 有值 + 形态非法 → EntryState::Invalid(EntryProblem::Malformed)   // warn
+  entry 有值 + 不在盘   → EntryState::Invalid(EntryProblem::NotOnDisk)   // warn（契约先行合法）
+  entry 有值 + 越界/重复 → 装载期停摆（不做 EntryState——图根本装不进来）
+  entry 有值 + 全通过   → EntryState::Resolved { form, entry }
   ```
 
-  理由（三种落点形态互不相交，单条规则覆盖不了）：生成器产出**入口同级**——目录型根下它仍在元素根之内（候选 1 命中，如 `crates/infra/archi/src/lib.i.rs`；`<dir>/<name>.i.<ext>` 的目录内形态由候选 1 一并覆盖）；**文件型根**下它是根的兄弟文件（`views/welcome-view.i.ts`），与 `path` 全名（`views/welcome-view.tsx`）既不相等也不互为前缀，只有候选 3 能命中；候选 2 保留为既有形态（`src/dir.ts` 根对 `src/dir.i.ts`）不做删除。目录型 `path` 的目录模块入口（本仓 12 个 `index.ts(x)`）其生成物为 `<dir>/index.i.ts`，由候选 1 命中（`<dir>` 前缀之内）——**该形态在本仓仍零实例**（无契约即无生成物）。判据改造 SHALL 只此一处（`OwnerIndex` 的剥离函数与其调用点），`normalize` / `prefix_matches` / `OwnerIndex::build` 语义逐字不动，既有非 `.i` 路径的归属语义零变化。
-- **并集 MUST NOT 实现为候选短路**：命中集 SHALL 为「对每个候选各跑一遍最长前缀后合并去重」，再按前缀长度定档（同长仍归 `Ambiguous`）；MUST NOT 写成「候选 1 命中即返回」——那会让 `src/dir.i.ts`（候选 1 全等 `src/dir`、候选 2 得 `src/dir.ts`）只走一条路径，与并集语义不符。定档用例：元素根 `src/dir/` 与 `src/dir.ts` 同时在场、探针 `src/dir.i.ts` ⇒ 归更具体的单文件根（前缀更长者胜出）；`src/a.ts` 与 `src/a.tsx` 同时在场、探针 `src/a.i.ts` ⇒ 两文件型根的主干同长，归 `Ambiguous`（MUST NOT 任选）。
-- **白名单外后缀零误剥**：`.i.py` / `.d.rs` / 大写 `.I.rs` / 无扩展名 `.i` SHALL 原样返回单个候选（不剥），归属与改动前逐值相同。
-- **父子路径重叠不缩窄父契约**：子元素根路径是父元素根路径的前缀，最长前缀匹配已正确处理（`.../src/scan/x.rs` 归 `Scan`、`.../src/dto.rs` 归 `Archi`；`components/agent/` 与 7 个 `components/agent/*.tsx` 子元素的文件型根同理——子元素优先，`index.tsx` 归目录模块）。
-- **无可用入口即 `apiEntryMissing`**：`EntryState` 为 `Absent` 或 `Invalid(_)`（**检查面**，口径见上条）⇒ 该元素不是可用模块 → 报一条 `apiEntryMissing`（定义与档位见 `desktop-archi-api-check`）。它比 `apiMissing` 更基础——**在契约生成之前就失效**，防止给不存在的模块写契约。`.i` 生成物的存在 MUST NOT 再当作入口的替代证据：生成物路径是入口（声明或约定默认）的函数，且生成面按**声明**产出 ⇒ 生成物在盘不构成检查面的入口证据（契约先行中间态里，生成物先于入口落地是常态）。**例外恒定**：`api = none` 元素退出入口判据（见 `desktop-archi-api-check`「`api = none` 元素退出入口判据」），故本仓唯一那例 `Absent`（生成物中继元素）零 `apiEntryMissing`——它在生成面同样 `Absent`（目录型根、未声明 `entry`、候选全不落盘）。
+  `EntryProblem` SHALL 恰两值（`Malformed` / `NotOnDisk`）——`OutsidePath` / `Duplicated` 已搬装载期（`DiagnosticKind::entryOutsidePath` / `duplicatePath`），检查期不可达，MUST NOT 以任何理由复活为第三值。
+- **入口派生只有一条链、两消费面**：`entry_state`（**检查面**，含在盘判据）与 `generation_entry`（**生成面**，声明即信任）；两者共用同一「只读显式 `entry` + 归一 + 形态派生」，唯一差别是存在判据。生成面的消费者 SHALL 恰为**一处**——生成物渲染（`render_all`）；原第二处（`INDEX.toml` 的 `generated` 列派生）随索引删除。判据面（`apiMissing` 等十判据的门控）、投影面与 `bootstrap` MUST NOT 换用生成面（契约先行中间态会误报 `apiMissing`）。
+- **入口推导的四个负断言（MUST NOT，逐条可 grep）**：① MUST NOT 由 `path` 类型推入口（文件型根 = 根文件自身、目录型根 = `<root>/src/lib.rs` / `mod.rs` / `index.ts(x)` 四候选、空 `path` = 无入口）——`entry_candidates` 函数删除；② MUST NOT 由「首个落盘者」定序；③ MUST NOT 有生成面兜底（原「文件型根未声明 `entry` 也产出」整支删除）；④ MUST NOT 由 `Language` 猜测后缀（`generated_kind(Language::Unknown) → Rust` 分支不可达即删除；`language_of` 本体保留，`$ref` 目标过滤仍在用）。
+- **`<root>` 的残留语义（正名）**：`path.first()` 经 `normalize_root` 归一后的形态**只服务 Rust 透传命名**（`module_name(path.first())` → `crate::<末段>` 的末段与 crate 名诊断）；MUST NOT 参与入口派生、MUST NOT 参与生成物落点、MUST NOT 参与 `.i` 归属。`path` 条目仍以源扩展名结尾判文件型（型态判据），但该型态**不再影响入口**。
+- **`.i` 归属 = entry-keyed（恒等映射）**：`.i.<ext>` 生成物（`ext ∈ {rs, ts, tsx, js, jsx}`，标记段恰为 `i` 且模块名非空）的归属 SHALL 由 `OwnerIndex` 的**入口索引**直接命中——生成物路径恒为「某元素 `entry` 的同目录、同主干、后缀 `.i.<ext>`」，故 `entry → generated_path` 是纯字符串函数，归属与生成是同一映射的两个方向。MUST NOT 保留「整组剥离 ∪ 替换扩展名 ∪ 主干对齐」三候选并集（`strip_candidates` / `OwnerEntry.stem` 删除）；MUST NOT 有 `Owner::Ambiguous` 分支（I7 停摆后不可达）。
+- **`Owner` 两值**：`Owner::Element { fqn }` / `Owner::None`。同名入口 / 同名根在装载期已停摆，归属面不再需要「不任选」的第三态；`scan.unmatchedFiles[]` 因此只承载真正无主的文件。
+- **「无入口」是合法终态，两种成因可辨**：`Absent(Undeclared)`（设计阶段，warn）与 `Absent(Disabled)`（明说无入口，零判据）在实体产出上相同（零 `.i`、零入口级测试、跳过架构-代码检查），在判据上相反。MUST NOT 用 `api = none` 冒充 `entry = "none"`——`api = none` 不再豁免入口判据（见 `desktop-archi-api-check`）。
+- **`apiEntryMissing` 的语义**：`Absent(Undeclared)` 或 `Invalid(_)` ⇒ 该元素不是可用模块 ⇒ 报一条 `apiEntryMissing`（warn，定义见 `desktop-archi-api-check`）。`Absent(Disabled)` 零 finding。`.i` 生成物在盘 MUST NOT 当作入口的替代证据（生成物是入口的函数，且生成面信任声明）。
+- **生成物与入口同目录**：`#[path]` 的值 SHALL 为字面量且恒为入口同级的生成物文件名（零 `../`、零目录段）：
 
-#### Scenario: 入口解析链三态各命中一条
+  | 入口 | `#[path]` 值 |
+  |---|---|
+  | `<dir>/src/lib.rs` | `"lib.i.rs"` |
+  | `<dir>/index.ts` | `"index.i.rs"` / `"index.i.ts"` |
+  | `<root>.tsx`（文件型根） | `"<主干>.i.ts"` |
 
-- **WHEN** 分别对「显式声明 `entry = "packages/desktop/src-tauri/src/lib.rs"` 的壳元素」、「根为文件型 `views/welcome-view.tsx` 的元素」、「根为目录型 `crates/infra/archi/` 且盘上有 `src/lib.rs` 的元素」、「根为目录型 `packages/desktop/src/views/changes/` 且盘上有 `index.ts` 的元素」取 `entry_state`
-- **THEN** 四者均为 `Resolved`，入口分别为声明的路径、根文件自身、`crates/infra/archi/src/lib.rs`、`packages/desktop/src/views/changes/index.ts`（③ 的第三候选）；再对根为目录型而 `index.ts` / `index.tsx` 皆不在盘的元素取同一函数 → `Absent`；五例均不 panic、`Absent` 一例不产生成物路径
+  等值判据 SHALL 由测试直接断言「入口行的字面量 == `generated_path(entry).file_name()` == `<入口主干>.i.<后缀>`」；MUST NOT 手写与入口主干不等值的形态。
+- **`#[path]` 的读盘面 SHALL 与写盘面同一条限根纪律**：取数器定位 `#[path = "…"] mod` 时 MUST 满足三条——① **反斜杠归一在折叠之前**；② 分段折叠（`""` / `.` 跳过、`..` 弹栈、栈空即拒）；③ **`join` 后复核**目标仍在观察根之下（`starts_with(root)`）。任一条不成立即**不命中该子树**（MUST NOT 新增错误变体、MUST NOT panic）。
+- **TS 侧 `import type` 路径 SHALL 遵循同一「入口同级」规则**：同目录目标为 `./<目标入口主干>.i`；跨目录 SHALL 由**入口到入口**的相对路径派生。**本期显式留白**：`.i.ts` 生成物在当前仓库为零件（12 个目录模块入口不产生 `.i.ts`）⇒ 该规则仍无实例可验；`paths::ts_import_specifier` 与 `EntryForm` 三值保留为**待接线形态**，其当前输出 MUST NOT 被当作「入口同级」口径的真值；留白 MUST NOT 被写成已实现。
+- **MUST NOT 生成 `_ext.rs`**：生成物只含类型定义与自动构造器；`impl` 块写在模块内任意手写文件。生成 / 手写分离靠**文件命名**（`.i.rs` / `.i.ts`）而非目录分离。
+- **不强制模块成目录，也不禁止目录成模块**：单文件根元素 MUST 声明 `entry = <根文件自身>`；目录型根 MUST 显式声明入口（约定默认已不存在）。MUST NOT 因「目录型根没有入口」要求新增字段或解析分支——`entry` 就是那个字段。
+- **入口编排 SHALL 固定为**：入口文件顶部 `#[path = "<文件名>"] mod api_gen; pub use api_gen::*;`，既有 `pub mod` 声明原样不动；同名类型冲突由编译器报 E0255，不会静默覆盖。
+- **父子路径重叠不缩窄父契约**：最长前缀匹配已正确处理（`.../src/scan/x.rs` 归 `Scan`、`.../src/dto.rs` 归 `Archi`）；该条属归属面，与入口无关。
 
-#### Scenario: 四条判据各一反例
+#### Scenario: 入口三态各一条
 
-- **WHEN** 分别构造四个反例：`entry = "/abs/x.rs"`（绝对路径）、`entry` 指向另一个元素的 `path` 内的文件、`entry` 指向不存在的文件、两个元素声明同一入口文件；再补一例「文件型根元素声明同目录的另一个文件」
-- **THEN** 依次为 `Invalid(Malformed)` / `Invalid(OutsidePath)` / `Invalid(NotOnDisk)` / 双方各 `Invalid(Duplicated)` / `Invalid(OutsidePath)`；五例各自的 `apiEntryMissing` 文案点名具体理由（越界目标 / 缺失文件 / 冲突方 FQN），MUST NOT 只写通用「无入口」；其中「指向不存在的文件」一例**只对检查面成立**——同一元素在生成面为 `Resolved`（见下条）
+- **WHEN** 分别对「未声明 `entry` 的 `path` 非空元素」「`entry = "none"` 的元素」「显式 `entry = "packages/desktop/src-tauri/src/lib.rs"` 的元素」取 `entry_state`
+- **THEN** 依次为 `Absent(Undeclared)` / `Absent(Disabled)` / `Resolved { form: …, entry: … }`；第一例产一条 `apiEntryMissing`（warn）、第二例零 finding；三例的生成集分别为「零」「零」「含 `<入口主干>.i.rs`」；五例均不 panic，MUST NOT 出现任何约定候选
 
-#### Scenario: 双解析面各一条正反例
+#### Scenario: 形态非法与不在盘各一条
 
-- **WHEN** 对同一元素（同一进程、同一模型集）分别取检查面与生成面：① 元素显式声明 `entry` 而该文件**不在盘**，且接口面非空；② 目录型根元素未声明 `entry` 且四个约定候选全不落盘；③ 文件型根元素（根文件即入口）
-- **THEN** ① `entry_state = Invalid(NotOnDisk)` 而 `generation_entry = Resolved`——前者产一条 `apiEntryMissing`（`warn`），后者使生成物渲染产出 `<入口主干>.i.rs` 且 `INDEX.toml` 的 `generated` 列有值（两处同批）；② 两面皆 `Absent`、零生成物（MUST NOT 用语言 / 位置启发式挑一个候选）；③ 两面皆 `Resolved` 且入口为根文件自身。三例均不 panic、不读源码抽符号、不新增解析分支
+- **WHEN** 分别构造 `entry` 形态非法（无扩展名 / 绝对路径）与 `entry` 指向不存在文件；再补一例 `entry` 指向另一个元素 `path` 内的文件
+- **THEN** 前两者依次为 `Invalid(Malformed)` / `Invalid(NotOnDisk)`（各一条 `apiEntryMissing` warn，文案点名具体理由）；第三例由**装载期**报 `entryOutsidePath`（整图停摆，`entry_state` 根本不被调用）；MUST NOT 有第四种 `EntryProblem`
+
+#### Scenario: 双解析面只差存在判据
+
+- **WHEN** 对同一元素（同一进程、同一模型集）分别取检查面与生成面：① 显式 `entry` 而文件**不在盘**；② `entry = "none"`；③ 显式 `entry` 且文件在盘
+- **THEN** ① `entry_state = Invalid(NotOnDisk)` 而 `generation_entry = Resolved`（前者产一条 `apiEntryMissing`，后者使渲染产出 `<入口主干>.i.rs`）；② 两面皆 `Absent(Disabled)`、零生成物、零判据；③ 两面皆 `Resolved`。三例均不 panic、不读源码抽符号、不新增解析分支
 
 #### Scenario: 生成物落入口同级且 #[path] 无目录段
 
 - **WHEN** 对 crate 形态（入口 `crates/infra/archi/src/lib.rs`）、子目录模块形态（入口 `crates/core/archi/src/scan/mod.rs`）、文件型根（入口 `views/welcome-view.tsx`）分别取 `paths::generated_path` 与入口行字面量
-- **THEN** 三者落点为 `crates/infra/archi/src/lib.i.rs`、`crates/core/archi/src/scan/mod.i.rs`、`views/welcome-view.i.ts`（= 各自 `<入口主干>.i.<后缀>`，与入口同目录）；`#[path]` 字面量逐字等于 `generated_path(...).file_name()`（`"lib.i.rs"` / `"mod.i.rs"`），含 `../` 或目录段的形态即判红；`paths::mod_path_attr` 在产品源码内零命中（函数已删）
+- **THEN** 三者落点为 `crates/infra/archi/src/lib.i.rs`、`crates/core/archi/src/scan/mod.i.rs`、`views/welcome-view.i.ts`（= 各自 `<入口主干>.i.<后缀>`，与入口同目录）；`#[path]` 字面量逐字等于 `generated_path(...).file_name()`；含 `../` 或目录段的形态即判红
 
-#### Scenario: 三种落点形态各归其元素
+#### Scenario: .i 归属由入口直接命中
 
-- **WHEN** 分三组求归属：① 入口同级的目录型根落点（`crates/infra/archi/src/lib.i.rs` 对目录形前缀 `crates/infra/archi/`）；② 目录内形态（`views/architecture/architecture.i.ts`、`crates/core/archi/src/scan/scan.i.rs`）；③ 入口同级的文件型根落点（`views/welcome-view.i.ts` 对文件形前缀 `views/welcome-view.tsx`；目录模块入口 `components/agent/index.i.ts` 对目录形前缀 `components/agent/`，候选 1 命中）
-- **THEN** 三组用例各归其元素（①③ 由整组剥离 + 主干对齐命中、② 由整组剥离 / 替换扩展名命中，三者并集）；非 `.i` 路径（如 `crates/core/archi/src/dto.rs`）归属结果与改造前逐字相同
+- **WHEN** 分别求归属：① `crates/infra/archi/src/lib.i.rs`（元素 `entry = crates/infra/archi/src/lib.rs`）；② `views/welcome-view.i.ts`（元素 `entry = views/welcome-view.tsx`）；③ `components/agent/index.i.ts`（元素 `entry = components/agent/index.tsx`）
+- **THEN** 三者各归其元素（入口索引恒等命中，不经 `path`、不经三候选）；`strip_candidates` / `OwnerEntry.stem` / `Owner::Ambiguous` 三符号在产品源码内零命中；非 `.i` 路径归属与改造前逐字相同
 
-#### Scenario: 并集定档不短路
+#### Scenario: 入口推导零约定候选
 
-- **WHEN** 元素根 `src/dir/` 与 `src/dir.ts` 同时在场，探针为 `src/dir.i.ts`；另一组为 `src/a.ts` 与 `src/a.tsx` 同时在场、探针 `src/a.i.ts`
-- **THEN** 前者归更具体的单文件根（`src/dir.ts` 所在元素，前缀更长）；后者两文件型根主干同长 ⇒ `Ambiguous`（MUST NOT 任选）；若实现成「候选 1 命中即短路」，前者会误归目录形根——该差异即本 Scenario 的判红面
+- **WHEN** 对「目录型根 `crates/infra/archi/` 且盘上有 `src/lib.rs` 但未声明 `entry`」的元素取检查面与生成面
+- **THEN** 两面皆 `Absent(Undeclared)`、零生成物、一条 `apiEntryMissing` warn；`entry_candidates` 在源码内零命中；MUST NOT 因盘上有 `src/lib.rs` / `index.ts` 而自行推出入口
 
-#### Scenario: 白名单外后缀不误剥
+#### Scenario: 本仓入口面读数（本变更后）
 
-- **WHEN** 对 `src/mod/mod.i.py`、`src/mod/mod.d.rs`、`src/mod/mod.I.rs`、`src/mod/mod.i` 求归属（元素根 `src/mod/`）
-- **THEN** 四者按原路径判定归属（不剥），结果与改动前逐值相同；`.i.<白名单外后缀>` 不产生第二 / 第三个候选
+- **WHEN** 对本仓 48 个 `path` 非空元素跑 `entry_state`
+- **THEN** 显式 `entry` **6 处**（`Backend.Shell` / `Backend.Tools.ExportBindings` / `Backend.Core.Archi` / `Backend.Core.Foundation` / `Backend.Core.Notification` / `Backend.Infra.ArchiRuntime`）+ `"none"` **1 处**（`Desktop.GeneratedBindings`）；其余 **41** 条 `Absent(Undeclared)` 各一条 `apiEntryMissing`（warn，不阻断）；`Invalid` **0** 条；MUST NOT 为目录模块补 `entry`（约定默认已不存在，补 `entry` 是数据治理，不在本 change）
 
-#### Scenario: 本仓入口面实测 46 / 45 / 1 / 0
+#### Scenario: 生成物中继元素的 none 不是债
 
-- **WHEN** 对本仓 46 个 `path` 非空元素跑 `entry_state`
-- **THEN** `Resolved` **45** 条：14 个自研 crate 由 ③ 命中 `src/lib.rs` + 多文件根 `Desktop.Shell` 由 ② 命中 `app.tsx` + **14** 个前端单文件根由 ② 命中自身（7 个 `components/agent/*.tsx` + 6 个 `standard/*.tsx`（含 `combobox.tsx`）+ `views/welcome-view.tsx`）——其中目录模块 `Desktop.Components.Agent` 改由 ③ 命中 `components/agent/index.tsx` + **12** 个目录模块根由 ③ 命中 `index.ts(x)` + 壳 `Backend.Shell` 与两个工具 crate 由 ① 命中显式 `entry` = **45**；`Absent` **1** 条（`Desktop.GeneratedBindings`：`path` 为生成目录、目录内无 `index.ts(x)`，且它 `api = none` ⇒ **零 `apiEntryMissing`**）、`Invalid` **0** 条。三处显式 `entry` 仍是本节 ① 在本仓的**唯一实例**（12 个目录模块入口走 ③，MUST NOT 为其补 `entry` 行；生成物中继元素也 MUST NOT 为它补 `entry`——生成目录的叶子文件不是模块入口）；反向判据：删掉任一目录的 `index.ts` 即该元素回落 `Absent` 并产一条 `apiEntryMissing`，说明「入口面清零」是**文件在盘**的结果而不是判据放宽
-
-#### Scenario: 生成物中继元素的 Absent 不是债
-
-- **WHEN** 对生成物中继元素（`kind = module` / `api = none` / `path = ./packages/desktop/src/types/generated/`）跑一次全量检查
-- **THEN** 它零 `apiEntryMissing`（`api = none` 退出入口判据）、恰一条 `docMissing`（`doc` 未声明）；给它造一个 `index.ts` 会让 `entry_state` 转 `Resolved` 但**不减少任何判据条目**（`docMissing` 仍在）——故「造入口」不是可接受的处置，MUST NOT 在本变更或后续变更里为消 `Absent` 而造生成目录的 `index.ts`
+- **WHEN** 对生成物中继元素（`kind = module` / `api = none` / `entry = "none"` / `path = ./packages/desktop/src/types/generated/`）跑一次全量检查
+- **THEN** 它零 `apiEntryMissing`、零 `.i`、恰一条 `docMissing`（派生 md 不在盘）；把它改成未声明会立刻多一条 `apiEntryMissing`（warn）——两态可辨即三态第二态的存在理由
 
 #### Scenario: 生成物与手写 impl 共存编译
 
 - **WHEN** 入口文件 `crates/infra/archi/src/lib.rs` 写 `#[path = "lib.i.rs"] mod api_gen; pub use api_gen::LocalArchiCheck;`，同级生成物 `crates/infra/archi/src/lib.i.rs` 含 `pub struct LocalArchiCheck;` + `impl` 内 `new()`，手写文件另有 `impl Default for LocalArchiCheck`
-- **THEN** 编译通过（`rustc --edition 2021`），外部可经入口路径引用 `LocalArchiCheck::new()` 且签名受生成物约束
+- **THEN** 编译通过，外部可经入口路径引用 `LocalArchiCheck::new()` 且签名受生成物约束
 
 #### Scenario: 同名冲突不静默覆盖
 
@@ -292,47 +272,47 @@
 
 #### Scenario: 路径形态非法即拒收（安全边界）
 
-- **WHEN** 元素 `<root>`、入口候选或契约 FQN 取绝对路径 / 含盘符 / 含 `..` 段 / 含空段 / 为空串（如 `path = ["/abs/elsewhere"]`、`path = ["crates/../../outside"]`、`entry = "../x.rs"`、`fqn = "App..X"`）
-- **THEN** `contract_path` / `schema_path` / `generated_path` / `entry_state` 一律返回空或 `Absent`（`Malformed` 形态归 `Absent` / `Invalid`），不 panic、不落到仓外；`root.join(绝对路径)` 的「替换 base」与 `..` 的「上溯」因此结构上不可达——「证据在盘」的探测不会变成任意文件读，工具 crate 的写盘不会变成任意文件写。**第二层**：写盘单点（`infra/archi` 的 `write_artifacts`）SHALL 另以目标须落在观察根之下（`starts_with(root)`）复核，越界即拒绝并零副作用（两层判据交叉验证，任一层失效另一层仍拦得住）
+- **WHEN** 元素入口或契约 FQN 取绝对路径 / 含盘符 / 含 `..` 段 / 含空段 / 为空串（如 `entry = "../x.rs"`、`fqn = "App..X"`）
+- **THEN** `contract_path` / `schema_path` / `generated_path` / `entry_state` 一律返回空或 `Absent`（`Malformed` 归 `Invalid`），不 panic、不落到仓外；`root.join(绝对路径)` 的「替换 base」与 `..` 的「上溯」因此结构上不可达。**第二层**：写盘单点（`infra/archi` 的 `write_artifacts`）SHALL 另以目标须落在观察根之下（`starts_with(root)`）复核，越界即拒绝并零副作用
 
 ### Requirement: 生成物入仓与零 diff 门挂载
 
-**三类**生成物 SHALL 全部入仓并进零 diff 门，形态沿既有 `bindings.ts` 先例（MUST NOT 另造第二套守卫机制）：
+**两类**生成物 SHALL 全部入仓并进零 diff 门，形态沿既有 `bindings.ts` 先例（MUST NOT 另造第二套守卫机制）：
 
 | 生成物 | 落点 | 入库 | 门禁 |
 |---|---|---|---|
-| `INDEX.toml` | `<archi_graph_dir>/`（全局唯一一份） | 是 | 生成物检查零差异 |
 | `<入口主干>.i.rs` | **元素实现入口同级**（`crates/infra/archi/src/lib.i.rs`） | 是 | 生成物检查零差异 + `cargo check` |
 | `<入口主干>.i.ts` | **元素实现入口同级**（`views/welcome-view.i.ts`） | 是 | 生成物检查零差异 + `tsc --noEmit` |
 
-- **`<叶段>.schema.json` 不再是生成物**：它是手写真相（第二份资产），MUST NOT 进生成物检查的应生成集、MUST NOT 进 `orphaned` 列、MUST NOT 由任何生成器写出。它同样入库（git 基线是人工 review 与审计的入口）。
-- **`INDEX.toml` 的 `generated` 列取入口同级路径**：无入口（`Absent` / `Invalid`）的元素该列留空——生成物路径是入口的函数，无入口即无路径可写。
-- **孤儿扫描 SHALL 只剩一个根**：`<archi_graph_dir>/INDEX.toml`（全局唯一）。`*.schema.json` MUST NOT 进孤儿枚举——不去掉就是「11 份手写文件全进 `orphaned`」，症状是「全红」而不是「少一条」。深度上限防环、符号链接不跟随、`read_dir` 只出现在有界枚举里、repo 相对路径串由同一 `display` 单点产出，四条纪律逐字沿用。
-- **驱动入口（脚本入口已下线）**：本仓 MUST NOT 提供该能力的 CLI / pnpm 脚本入口——`api:export` / `api:check` 与 `archi-api-gen` CLI 均已下线，生成与检查经下述三条驱动面按需调用。`check` 链 SHALL 为三段：`server:check && bindings:export && client:check`——`bindings:export` 与 `client:check` 两段命令形态逐字不变。
-- **单一实现、多驱动面**：渲染与三类差异比对各有唯一实现（`core/archi` 纯函数），写盘有唯一实现（`infra/archi` 的 `write_artifacts`）；消费路径 SHALL 恰为**三条**——两 IPC（检查 / 生成）与 **agent 工具 `archi_generate`**（见 `desktop-archi-agent`「archi_generate 生成物工具」）。三者 MUST NOT 各写一份渲染、比对或写盘；agent 工具 SHALL 经 `core/archi` 的 `ArtifactWriter` 端口把写盘委托给同一 `write_artifacts`（端口与实现落位见 `desktop-crate-layout`「core/archi crate 落地登记」）。MUST NOT 为 agent 面新增任何写盘实现、MUST NOT 让 `core/archi` 出现写盘。
+- **`INDEX.toml` 已删除（本变更）**：三类 → **两类**。原索引的每一列都有内存等价物且已出线（见「契约资产形态与唯一手写真相」末段）；MUST NOT 以「跨元素聚合快照」为由复活它。
+- **「索引是生成物」的陈述零命中（本轮回溯补）**：索引删除后，产品源码与知识文本 MUST NOT 再有把它当作生成物的措辞——三处注释属登记面的机械随动：`crates/infra/agent/src/compose.rs`（`model_write_lock` 的「生成物（索引 `INDEX.toml` / `.i.rs` / `.i.ts`）」）、`crates/infra/agent/src/sdk/tools.rs`（`validate_interface` 的射程清单）、`src-tauri/src/commands/archi/mod.rs`（`archi_api_check_inner` 的冷启动说明——改动前是**假陈述**：应生成集已不含索引）。改的只是措辞与事实：锁面两条 glob、写闸射程与命令行为（`Ok` / `Err` 面、出参四键）MUST NOT 随动。同批澄清：`三类差异` 一词指 `mismatched` / `orphaned` / `missing` **三列**，与本变更「三类生成物 → 两类」不是同一件事，MUST NOT 被一并改写。
+- **`<叶段>.schema.json` 不是生成物**：它是手写真相（第二份资产），MUST NOT 进生成物检查的应生成集、MUST NOT 进 `orphaned` 列、MUST NOT 由任何生成器写出。它同样入库（git 基线是人工 review 与审计的入口）。
+- **孤儿扫描 = 「`.i.rs` / `.i.ts` 命名判据 + 全仓源文件遍历」**：应删未删的判定面 SHALL 是「盘上文件名的 `.i.<ext>` 判据（`ext ∈ {rs, ts, tsx, js, jsx}`，标记段恰为 `i` 且模块名非空）」×「全仓源文件遍历（沿用 `scan::walk_source_files` 的 gitignore 感知与既有剪枝）」；MUST NOT 有「索引根」这一枚举根（原 `api_dir_artifacts` 删除）。深度上限防环、符号链接不跟随、`read_dir` 只出现在有界枚举里、repo 相对路径串由同一 `display` 单点产出，四条纪律逐字沿用。**时序纪律**：索引文件与「枚举索引」的代码 MUST 同批删除——删掉枚举面后，遗留的旧索引文件既不在应生成集也不在枚举集，再没有判据能发现它。
+- **驱动入口（脚本入口已下线）**：本仓 MUST NOT 提供该能力的 CLI / pnpm 脚本入口——生成与检查经下述三条驱动面按需调用。`check` 链 SHALL 为三段：`server:check && bindings:export && client:check`。
+- **单一实现、多驱动面**：渲染与两类差异比对各有唯一实现（`core/archi` 纯函数），写盘有唯一实现（`infra/archi` 的 `write_artifacts`）；消费路径 SHALL 恰为**三条**——两 IPC（检查 / 生成）与 **agent 工具 `archi_generate`**。三者 MUST NOT 各写一份渲染、比对或写盘；agent 工具 SHALL 经 `core/archi` 的 `ArtifactWriter` 端口把写盘委托给同一 `write_artifacts`。
 - **`knip` 边界**：`knip.json` 的 `ignore` SHALL 含 `src/**/*.i.ts`；MUST NOT 新增 `ignoreExportsUsedInFile` 或 `ignoreDependencies`。
-- **类型绑定再生成**：`ArchiApiFindingKind`（十值）/ `ArchiApiFinding` / 报告字段 `apiFindings` / `ArchiModuleDetail` 的新字段 SHALL 经 `bindings:export` 进 `bindings.ts` 与 `bindings.zod.ts`（再生成后入库，过期由提交前人工核对）；本能力 MUST NOT 手写前端类型镜像。**工具响应层的字段不走该面**：`archi_generate` 的 `{ written, unchanged, conflicts }` 与 `archi_api(check)` 的 `remedy` 是字符串响应，MUST NOT 进 DTO 或 bindings。
+- **类型绑定再生成**：`ArchiApiFindingKind`（十一值）/ `ArchiApiFinding` / 报告字段 `apiFindings` / `ArchiModuleDetail` 的新字段 SHALL 经 `bindings:export` 进 `bindings.ts` 与 `bindings.zod.ts`；本能力 MUST NOT 手写前端类型镜像。**工具响应层的字段不走该面**：`archi_generate` 的 `{ written, unchanged, conflicts }` 与 `archi_api(check)` 的 `remedy` 是字符串响应，MUST NOT 进 DTO 或 bindings。
 - **TS 侧形状校验的机制前提**：实现侧 SHALL `import type` 引用生成的 `.i.ts` 并标注返回类型；`isolatedModules` 下重导出须写 `export type { … }`。
-- **版本纪律**：本变更改 `packages/desktop` 源码 ⇒ `package.json` 的 `version` SHALL 相对**落地时 `HEAD` 的现值 +1 patch**（规范内 MUST NOT 写死具体版本号）；`tauri.conf.json` 经 `"version": "../package.json"` 跟随，`src-tauri/Cargo.toml` 的 crate 版本行 MUST NOT 随动。
+- **版本纪律**：本变更改 `packages/desktop` 源码 ⇒ `package.json` 的 `version` SHALL 相对**落地时 `HEAD` 的现值 +1 patch**；`tauri.conf.json` 经 `"version": "../package.json"` 跟随，`src-tauri/Cargo.toml` 的 crate 版本行 MUST NOT 随动。
 
-#### Scenario: 三类生成物齐入仓且零 diff
+#### Scenario: 两类生成物齐入仓且零 diff
 
 - **WHEN** 调 `archi_api_generate` 后再调生成物检查（`archi_api` 的 `check` 或 IPC `archi_api_check`）
-- **THEN** 三类生成物均在盘且已在 git 内，第二次检查零差异；`git status` 干净
+- **THEN** 两类生成物均在盘且已在 git 内，第二次检查零差异；`git status` 干净；`INDEX.toml` 零命中——文件不在盘、符号零命中、且三处登记注释（`compose.rs` / `sdk/tools.rs` / `commands/archi/mod.rs`）零「索引是生成物」措辞；`mismatched` / `orphaned` / `missing` 三列名与语义逐字不变
 
 #### Scenario: 手改 `.schema.json` 不被生成物检查判红
 
 - **WHEN** 手改一份已提交的 `<叶段>.schema.json`（合法改动）后调生成物检查
-- **THEN** 差异面只报 `.i.rs` / `.i.ts` / `INDEX.toml` 的应随动项（若有），**不报该 schema 为 `orphaned` / `mismatched`**——它不是生成物；回退 .i.* 后检查恢复通过
+- **THEN** 差异面只报 `.i.rs` / `.i.ts` 的应随动项（若有），**不报该 schema 为 `orphaned` / `mismatched`**——它不是生成物；回退 `.i.*` 后检查恢复通过
 
 #### Scenario: 手改真生成物即被拦
 
-- **WHEN** 手改已提交的 `INDEX.toml`、`.i.rs` 或 `.i.ts` 任一后调生成物检查
+- **WHEN** 手改已提交的 `.i.rs` 或 `.i.ts` 任一后调生成物检查
 - **THEN** 检查列出被改文件（`archi_api` 的 `check` 与 IPC `archi_api_check` 均零写盘）；回退后恢复通过
 
 #### Scenario: 孤儿生成物在任意深度均被检出
 
-- **WHEN** 删除元素或改其根路径后，在任意深度留下 `*.i.rs` / `*.i.ts` 残留，随后调生成物检查
+- **WHEN** 删除元素或改其入口后，在任意深度留下 `*.i.rs` / `*.i.ts` 残留，随后调生成物检查
 - **THEN** 「应删未删」逐条列出这些文件；`target` / `node_modules` / `dist` / `build` / `.git` 里的同名文件不参与；普通源文件（`*.ts` / `*.rs` / `*.md` / `*.schema.json`）零误伤
 
 #### Scenario: check 链三段且 fmt 段为校验模式
@@ -343,7 +323,7 @@
 #### Scenario: 三条驱动面同源可对拍
 
 - **WHEN** 在同一临时根上分别经 IPC `archi_api_generate` 与 agent 工具 `archi_generate` 各生成一次，再分别经 IPC `archi_api_check` 与 agent 工具 `archi_api(check)` 各检查一次
-- **THEN** 两个生成面写出的文件集与字节内容逐字相同、`written` / `unchanged` 的划分相同；两个检查面报出的三类差异逐条相等；`grep` 对「第二份 `write_artifacts` 等价实现」零命中；`core/archi` 仍零 `fs::write`（写盘只在 `infra/archi` 一处）
+- **THEN** 两个生成面写出的文件集与字节内容逐字相同、`written` / `unchanged` 的划分相同；两个检查面报出的两类差异逐条相等；`grep` 对「第二份 `write_artifacts` 等价实现」零命中；`core/archi` 仍零 `fs::write`
 
 ### Requirement: 语言无关纪律与语言特定落点
 
@@ -356,34 +336,32 @@
 ```
 
 - `crate` 是 Rust 工具链概念，架构层 MUST NOT 依赖：`dto::ElementKind` 无语言字段的原则已被遵守，契约格式 MUST NOT 重复 models 注释里的历史错误（`02-backend-core.toml:2` 写「Cargo `[dependencies]`」、`06-frontend.toml:3` 写「import 证据」）。
-- `<叶段>.md` / `<叶段>.schema.json` / `INDEX.toml` 内 MUST NOT 出现 `crate` / `Cargo.toml` / `Rust` / `TypeScript` 一类语言专有词（`x-common.note` 里说明具体语言的实现细节除外，且须显式标注为注记）。
+- `<叶段>.md` / `<叶段>.schema.json` 内 MUST NOT 出现 `crate` / `Cargo.toml` / `Rust` / `TypeScript` 一类语言专有词（`x-common.note` 里说明具体语言的实现细节除外，且须显式标注为注记）。
 - **生成物按模块落盘，MUST NOT 按 crate 聚合**：按 crate 聚合会让架构层依赖语言概念，且 diff 粒度串味。
-- **跨语言语义标注**：语言能力缺失 SHALL 经 `x-common.degraded` 显式留痕，取值 MUST 来自**封闭四值词表**（`foreignElement` / `noElement` / `unrepresentable` / `crossLanguage`，见「降级词表与真实债表」）；旧口径的两类（错误通道走 `Promise` reject、TS 结构化类型无法强制实现）分别是该词表里的 `unrepresentable` 与 `crossLanguage` 两值，MUST NOT 作为并列的第二套分类并存。降级是机制属性，MUST NOT 靠散文掩盖。
+- **跨语言语义标注**：语言能力缺失 SHALL 经 `x-common.degraded` 显式留痕，取值 MUST 来自**封闭四值词表**（`foreignElement` / `noElement` / `unrepresentable` / `crossLanguage`，见「降级词表与取值校验（债表随索引退役）」）；旧口径的两类（错误通道走 `Promise` reject、TS 结构化类型无法强制实现）分别是该词表里的 `unrepresentable` 与 `crossLanguage` 两值，MUST NOT 作为并列的第二套分类并存。降级是机制属性，MUST NOT 靠散文掩盖。
 
 #### Scenario: 资产面零语言词
 
-- **WHEN** 审查三份手写 / 生成资产（`.md` / `.schema.json` / `INDEX.toml`）的全部文本
+- **WHEN** 审查两份资产（`.md` / `.schema.json`）的全部文本
 - **THEN** 零 `crate` / `Cargo.toml` / `Rust` / `TypeScript` 词（注记内标注为注记的语言说明除外）；语言词只出现在 `api/extract/**` 与 `api/emit/**` 的源码注释里
 
 #### Scenario: 降级词表封闭且可枚举
 
-- **WHEN** 取 `INDEX.toml` 的 `degraded` 计数与各契约内全部 `x-common.degraded` 出现点
-- **THEN** 取值只来自四值词表（逐值可枚举）；词表外值与非字符串值在装载期即契约错误（文案并列四值）；新增第五值 MUST 改本 requirement 与「降级词表与真实债表」，MUST NOT 自由发挥
+- **WHEN** 取各契约内全部 `x-common.degraded` 出现点
+- **THEN** 取值只来自四值词表（逐值可枚举）；词表外值与非字符串值在装载期即契约错误（文案并列四值）；新增第五值 MUST 改本 requirement 与「降级词表与取值校验（债表随索引退役）」，MUST NOT 自由发挥
 
 ### Requirement: 生成器、verify 闭环与 bootstrap 剪枝
 
 `verify` SHALL 定义为机械判定而非独立模式：**生成 + 生成物检查（零写入，比对在单一实现内完成）+ 语言编译器**，另加**写闸**（接口文件上盘即合法）。MUST NOT 引入归一函数、双层锁或语义 diff 比对器。
 
 - **判定在 core，写盘在 infra/archi**：接口文件的装载校验、生成物渲染、判据求值 SHALL 全部落 `crates/core/archi/src/api/**`（纯读、零写盘、零 spawn）；唯一写盘面 SHALL 为 `crates/infra/archi` 的 `write_artifacts` 单点。
-- **生成 / 检查 / 草稿三出口封闭**：生成（写**三类**生成物：`INDEX.toml` / `<入口主干>.i.rs` / `<入口主干>.i.ts`）、检查（生成到内存后与磁盘比对，零写入）、草稿（`bootstrap` 输出**双草稿**，不写盘）。生成 SHALL 幂等。MUST NOT 让生成写 `.schema.json`（它是手写真相）。
+- **生成 / 检查 / 草稿三出口封闭**：生成（写**两类**生成物：`<入口主干>.i.rs` / `<入口主干>.i.ts`）、检查（生成到内存后与磁盘比对，零写入）、草稿（`bootstrap` 输出**双草稿**，不写盘）。生成 SHALL 幂等。MUST NOT 让生成写 `.schema.json`（它是手写真相），MUST NOT 写 `INDEX.toml`（已删除）。
 - **`bootstrap` 的出口形状**：`api::bootstrap(root, element)` SHALL 返回两段文本（schema 骨架 + doc 骨架）；agent 工具 `archi_api(bootstrap)` 回 `{ "schema": "…", "doc": "…" }` 两键，内容与该函数逐字相同。
 - **`verify` 覆盖不到的三件事 SHALL 显式列出**：bootstrap 方向（代码 → 接口草稿，一次性迁移工具，非常态门禁）、跨模块语义不变量（散文 + 专项测试）、生成器自身正确性（生成器自己的单测）。
-- **bootstrap SHALL 走 AST，MUST NOT 正则抽签名**（Rust 多行签名占 30–62%，`grep` 单行抽取会截半）；TS 侧只判 `export function`（实测 `export const` 里零箭头函数）。
-- **`visibility` 封闭四值**（`external` / `crateOnly` / `unused` / `testOnly`）与其本期值域留白（TS 生产面只产 `external`，`unused` 降级接口零调用者）逐字沿用；MUST NOT 为 TS 造第二套死代码扫描。
-- **试点先行与近似误差留痕**逐字沿用。
-
-- **试点先行**：bootstrap 的首次落地 SHALL 只做**一个**元素（`Backend.Infra.ArchiRuntime`，14 个 crate 元素里公开面最小的 2 项），由人工或 agent 删除伪公共面形成初版接口定义。
-- **bootstrap 的近似误差 SHALL 如实留痕**：glob 导入（`use a::*`）、同名符号、宏生成引用都会让「有引用者」判定偏宽——这些是 bootstrap 的已知近似，MUST NOT 被伪装成精确判定；契约侧以「调用方要知道的语义」与 `x-function.description` 补足，不得以取数近似为由放宽判据。
+- **bootstrap SHALL 走 AST，MUST NOT 正则抽签名**（Rust 多行签名占 30–62%，`grep` 单行抽取会截半）；TS 侧只判 `export function`。
+- **`visibility` 封闭四值**（`external` / `crateOnly` / `unused` / `testOnly`）与其本期值域留白逐字沿用；MUST NOT 为 TS 造第二套死代码扫描。
+- **试点先行**：bootstrap 的首次落地 SHALL 只做**一个**元素（`Backend.Infra.ArchiRuntime`），由人工或 agent 删除伪公共面形成初版接口定义。
+- **bootstrap 的近似误差 SHALL 如实留痕**：glob 导入（`use a::*`）、同名符号、宏生成引用都会让「有引用者」判定偏宽——这些是 bootstrap 的已知近似，MUST NOT 被伪装成精确判定。
 
 #### Scenario: verify 三件套闭环
 
@@ -393,12 +371,12 @@
 #### Scenario: 检查零写盘
 
 - **WHEN** 对有过期生成物的仓库调用生成物检查（`archi_api` 的 `check` 或 IPC `archi_api_check`）
-- **THEN** 磁盘字节零变化（含生成物、`INDEX.toml`），差异逐文件列出
+- **THEN** 磁盘字节零变化（含两类的全部生成物），差异逐文件列出
 
 #### Scenario: generate 不产接口文件
 
 - **WHEN** 删除一份 `<叶段>.schema.json` 后执行生成（`archi_api_generate`）
-- **THEN** 该文件**不被重建**（生成器无该产物）；`INDEX.toml` 的 `declared` 列对该元素转为 `absent`（schema 不在盘）
+- **THEN** 该文件**不被重建**（生成器无该产物）；该元素在 `ArchiApiRef.status` 转为 `none`（schema 不在盘），且不产 `.i.*`
 
 #### Scenario: bootstrap 双草稿单出口
 
@@ -407,8 +385,8 @@
 
 #### Scenario: visibility 四值判定
 
-- **WHEN** 对同一 crate 的 `pub fn`（`pub mod` 链可达）/ `pub(crate) fn` / 私有 `mod` 内的 `pub fn` / `#[cfg(test)]` 树内被引用的 `pub fn` 跑 bootstrap
-- **THEN** 依次判为 `external` / `crateOnly` / `crateOnly` / `testOnly`；TS 侧本期只产 `external` 一档（显式留白，MUST NOT 在 Scenario 里给出更宽的承诺）
+- **WHEN** 对同一 crate 的 `pub fn` / `pub(crate) fn` / 私有 `mod` 内的 `pub fn` / `#[cfg(test)]` 树内被引用的 `pub fn` 跑 bootstrap
+- **THEN** 依次判为 `external` / `crateOnly` / `crateOnly` / `testOnly`；TS 侧本期只产 `external` 一档
 
 ### Requirement: 模块嵌套与选择性透传
 
@@ -445,7 +423,7 @@
 #### Scenario: 透传条目可带注记
 
 - **WHEN** 父 `$defs` 的透传条目写 `{"$ref": "<子元素>.schema.json#/$defs/Y", "description": "透传 Y"}`（无结构关键字）
-- **THEN** 写闸通过、`.i.ts` 仍出 `export { Y } from …`、`INDEX.toml` 的 `categories.reexport` 仍计 1（注记不改变透传归类）
+- **THEN** 写闸通过、`.i.ts` 仍出 `export { Y } from …`、`ArchiInterfaceAsset.categories.reexport` 仍计 1（注记不改变透传归类）
 
 #### Scenario: 散文不再承担透传键集
 
@@ -487,9 +465,9 @@
 - **WHEN** 对现网唯一契约（`Backend.Infra.ArchiRuntime`，`properties` 为空对象且零 `required`）与任意 `required ⊆ properties` 的契约执行装载
 - **THEN** 两者均通过；装载产物与改动前逐字相同
 
-### Requirement: 降级词表与真实债表
+### Requirement: 降级词表与取值校验（债表随索引退役）
 
-`x-common.degraded` 的取值 SHALL 封闭为**四值词表**，且该标记 SHALL 成为 `INDEX.toml` 的真实债表来源：
+`x-common.degraded` 的取值 SHALL 封闭为**四值词表**：
 
 | 值 | 语义 |
 |---|---|
@@ -498,30 +476,27 @@
 | `unrepresentable` | 目标语言类型系统表达不了（如 JSX 形态、错误通道走 `Promise` reject） |
 | `crossLanguage` | 规则表降级（`common.json` 的换算在目标语言侧的表达损失） |
 
-- **词表封闭**：新增第五值 MUST 改本 requirement（与既有「判据词表封闭」同一条纪律）；`x-common.degraded` 的值 MUST 是上表四值之一的**字符串**——非字符串（如 `true`）与词表外值一律 `ApiError::Contract`，文案并列四值并点名 JSON pointer。`true` 不携带原因信息，债表不可读，故不收。
-- **词表落点**：词表 SHALL 为 `api::schema` 内的单个常量（与校验判据同处），MUST NOT 进 `common.json`——该资产的语义封闭为**映射规则**（见「关键字集、类型映射与错误面」的 `common.json` 边界条款），且其摘要进全部生成物头注释，加词表会无谓改动所有生成物头。
-- **与 IPC 面的降级哨兵不是一套东西**：本词表只管**契约资产**内的 `x-common.degraded`；`bindings.zod.ts` 里的 `degraded("原因")`（见 `desktop-ipc-runtime-guard` / `desktop-ipc-type-bindings`）是**生成物 schema 面**的另一机制，两者的取值词表 MUST NOT 合并、MUST NOT 互相校验。
-- **必须写的纪律**：凡「引用不可达 / 不可表达」的类型位置 MUST 写 `x-common.degraded = <词>`；`x-common.note` 只作**自由注记**（人读），MUST NOT 承担判据、MUST NOT 计入债表。bootstrap 草稿的 `待剪枝：…` note 因此零计入——「草稿未剪枝」与「结构性不可表达」是两件事，混为一谈会让债表被草稿噪音淹没。
-- **计数口径 = 标记出现次数**：`INDEX.toml` 每元素的 `degraded` SHALL 等于该元素 `schema.json` 内 `x-common.degraded` 标记的**出现次数**，扫描面为**全深度**（`$defs` 条目自身、条目第一层 `properties` 的值、`properties` 里的 `x-function.params[].schema`，以及更深层的对象 / 数组）。口径由「`$defs` 条目数」改为「标记数」：真实降级落点在属性位（演练草案的 `session` / `sessions.items` / `send.input` 三处都在 `properties` 值上），条目级计数看不见它们。
-- **单点扫描**：计数与取值校验 SHALL 共用同一个全深度扫描函数（`degraded_marks(schema) -> Vec<(pointer, value)>`），MUST NOT 存在第二套遍历——`verify_defs`（校验）与 `index_entries`（计数）各调一次，一处改口径两处随动。
-- **显式留白**：把「必须写 `degraded`」**机械强制**（判「不可达却未写标记」）不在本期——它需要跨元素可达性知识（`$ref` 目标是否直接子元素 / 契约是否在案），属 `check` 面（见 `desktop-archi-api-check`）；本 requirement 只给词表、取值校验与计数。留白 MUST NOT 被伪装成已实现。
-- **零影响**：现网唯一契约（`Backend.Infra.ArchiRuntime`）零 `degraded` 标记 ⇒ 现网计数仍为 `0`、`INDEX.toml` 逐字不变。
+- **词表封闭**：新增第五值 MUST 改本 requirement；`x-common.degraded` 的值 MUST 是上表四值之一的**字符串**——非字符串（如 `true`）与词表外值一律 `ApiError::Contract`，文案并列四值并点名 JSON pointer。`true` 不携带原因信息，故不收。
+- **词表落点**：词表 SHALL 为 `api::schema` 内的单个常量（与校验判据同处），MUST NOT 进 `common.json`——该资产的语义封闭为**映射规则**。
+- **与 IPC 面的降级哨兵不是一套东西**：本词表只管**契约资产**内的 `x-common.degraded`；`bindings.zod.ts` 里的 `degraded("原因")` 是**生成物 schema 面**的另一机制，两者的取值词表 MUST NOT 合并、MUST NOT 互相校验。
+- **必须写的纪律（零机械闸）**：凡「引用不可达 / 不可表达」的类型位置 MUST 写 `x-common.degraded = <词>`；`x-common.note` 只作**自由注记**（人读），MUST NOT 承担判据。把「必须写」机械强制（判「不可达却未写标记」）不在本期——它需要跨元素可达性知识，属 `check` 面。
+- **计数面已退役（本变更）**：MUST NOT 存在「每元素降级计数」的聚合读数（`INDEX.toml` 的 `degraded` 列已删除，`degraded_marks` 删除）；标记本身仍留在契约正文内、仍被装载期校验。MUST NOT 以「债不可见」为由复活索引；需要计数时按 `ArchiInterfaceAsset.categories` 的同一路径补进接口资产。
+- **零影响**：现网唯一契约（`Backend.Infra.ArchiRuntime`）零 `degraded` 标记 ⇒ 本变更前后读数同为 0。
 
 #### Scenario: 词表外值与非字符串值在装载期被拒
 
 - **WHEN** 分别构造 `x-common.degraded = "typo"` 与 `x-common.degraded = true`
 - **THEN** 两次均 `ApiError::Contract`，文案点名该标记的 JSON pointer 并列出四值；改为 `"noElement"` 后装载通过
 
-#### Scenario: 债表按标记出现次数计
+#### Scenario: 计数列随索引退役
 
-- **WHEN** 对演练草案形态的契约（`AgentSessionActions.send` 的参数、`AgentSessionViewProps.session`、`SessionPanelState.sessions.items` 三处标 `x-common.degraded`，其外层 `$defs` 条目自身无标记）执行 `render_all`
-- **THEN** `INDEX.toml` 该元素的 `degraded = 3`；`note` 形态（`待剪枝：…`）出现任意次都零计入；同一份 `schema.json` 里三处标记也同时通过了词表校验（校验与计数同源）
+- **WHEN** 对一份含三处 `x-common.degraded` 的契约执行生成与检查
+- **THEN** 生成物只有 `.i.rs` / `.i.ts` 两类；`INDEX.toml` 与 `degraded_marks` 在产品源码内零命中；`bindings` 与 `archi_module` 响应内不出现「每元素 degraded 计数」字段
 
 #### Scenario: bootstrap 草稿零计入
 
-- **WHEN** 对一个含 `x-common.note = "待剪枝：…"` 草稿条目的契约执行 `render_all`
-- **THEN** `degraded` 计数为 `0`（草稿的 `note` 不升级为债）；该契约仍能装载（`note` 是自由注记，不加校验）
-
+- **WHEN** 对一个含 `x-common.note = "待剪枝：…"` 草稿条目的契约执行生成
+- **THEN** 装载通过（`note` 是自由注记，不加校验）；任何「degraded 计数」读数零出现
 ### Requirement: TS 导出闭包的取数面
 
 `api::extract::extract_element` SHALL 对 TypeScript / JavaScript 元素产出**入口导出闭包**：从实现入口出发，沿 `export … from` 一跳或多跳并入目标文件的导出。闭包 SHALL 是该元素「代码导出集」的唯一来源（判据的导出集一侧与 `bootstrap` 草稿同源），MUST NOT 存在第二份 TS 导出集口径。
@@ -532,7 +507,7 @@
 - **环防键 =（目标文件, 名字集）**：visited SHALL 以「目标文件 + 本次请求的名字集」为键，键命中即返回空集。MUST NOT 只用文件作键——同一目标文件的两条具名语句（本仓 `components/agent/index.tsx` 的 `export { AgentSessionView } from './agent-session-view'` 与 `export type { AgentSessionActions, AgentSessionViewProps } from './agent-session-view'`）会被互相吞掉，静默丢名字且无任何报警。
 - **终止性与确定性**：`a → b → a` 环与菱形（同一类型经两条路径到达）SHALL 由 visited 收敛，MUST NOT panic、MUST NOT 重复、MUST NOT 无限递归；终止性 MUST 由 visited 保证，MUST NOT 依赖深度上限（若实现另设上限作第二道保险，触顶 MUST NOT panic、MUST NOT 把部分面冒充完整面）。同一输入两次调用 SHALL 产出逐字相等的结果（稳定序 = 入口语句序 + 目标文件声明序，MUST NOT 依赖哈希序）。
 - **去重键 =（name, kind）**：同一符号经多条路径到达 SHALL 只保留首次出现；去重 MUST NOT 按结构（两个同名字不同类型不得合并，与「禁按结构去重」同一条纪律）。
-- **同元素约束 = owner 子树**：re-export 目标文件 SHALL 经 `scan::OwnerIndex::owner_of` 归属，仅当结果为 `Owner::Element { fqn }` 且 `fqn == element.fqn` 或以 `"{element.fqn}."` 为前缀时并入；`Owner::Ambiguous(_)` 与 `Owner::None` SHALL 一律跳过（MUST NOT 任选、MUST NOT 放行）。FQN SHALL 按 `.` 分段比较，MUST NOT 裸 `starts_with(element.fqn)`（否则 `…Components.Agent` 会误认 `…Components.AgentFoo` 为子树）。**理由**：父元素的公共面 ⊇ 可达子元素面正是 barrel 的语义，与目录型 `path` 前缀在结论上一致（不产生第二条规则分叉），MUST NOT 被读成虚增——虚增由具名名单纪律守、完备性由 `apiUndeclared` 守。故**目录型 `path` 的 barrel 元素**（本仓 12 个目录模块入口，例如 `Views.Changes` 的 `views/changes/index.ts` 聚合两个直属文件）不需要任何例外分支：入口在 `path` 之内、目标在本元素子树内，`within_path` 与 owner 子树同时成立。
+- **同元素约束 = owner 子树**：re-export 目标文件 SHALL 经 `scan::OwnerIndex::owner_of` 归属，仅当结果为 `Owner::Element { fqn }` 且 `fqn == element.fqn` 或以 `"{element.fqn}."` 为前缀时并入；`Owner::None` SHALL 一律跳过（MUST NOT 放行）。FQN SHALL 按 `.` 分段比较，MUST NOT 裸 `starts_with(element.fqn)`（否则 `…Components.Agent` 会误认 `…Components.AgentFoo` 为子树）。**理由**：父元素的公共面 ⊇ 可达子元素面正是 barrel 的语义，与目录型 `path` 前缀在结论上一致（不产生第二条规则分叉），MUST NOT 被读成虚增——虚增由具名名单纪律守、完备性由 `apiUndeclared` 守。故**目录型 `path` 的 barrel 元素**（本仓 12 个目录模块入口，例如 `Views.Changes` 的 `views/changes/index.ts` 聚合两个直属文件）不需要任何例外分支：入口在 `path` 之内、目标在本元素子树内，`within_path` 与 owner 子树同时成立。
 - **specifier 解析单点复用**：目标文件解析 SHALL 复用 `scan::ts::TsResolver::resolve`（就近 tsconfig 的 `baseUrl` / `paths` / 别名 / 扩展名 / index 折叠），MUST NOT 造第二份 specifier 解析。解析失败（目标在仓外 / 不在盘 / 不可解析）SHALL 静默跳过该条 re-export：MUST NOT panic、MUST NOT 记 `unresolved`（`unresolved` 只属依赖边抽取的账）。`api::extract → scan::{ts, owner}` 的内部依赖为本能力新增，与 `api/diff.rs` / `api/paths.rs` 已有的 `scan` 依赖同族——理由是「specifier 解析与文件归属各只有一个实现」。
 - **visibility 一律 `External`**：闭包内符号 SHALL 全部为 `External`（可达即公开），与 Rust 侧 `pub use` 升格的语义对齐；本能力 MUST NOT 新增 `crateOnly` / `testOnly` / `unused` 的产出路径（三值留白逐字不变）。
 - **签名带元素与元素表**：`extract_element(root: &Path, elements: &[ArchiElement], element: &ArchiElement, entry: &str) -> Vec<ApiSymbol>`——同元素约束的唯一依据；与 `paths::entry_state(root, elements, element)` 同形。Rust 分支语义 SHALL 逐字不变（`mod` 树自锚，元素参数不参与，MUST NOT 因此改 `rust::extract_crate` 的抽取面）。
@@ -562,8 +537,8 @@
 
 #### Scenario: 同元素约束按 owner 子树裁
 
-- **WHEN** 夹具含四条 re-export：①目标归属本元素子元素（`Owner::Element`，FQN 以 `"{本元素}."` 为前缀）、②目标归属另一个元素、③目标无元素认领（`Owner::None`，如 `@/lib/**` 形态）、④目标同长多命中（`Owner::Ambiguous`）
-- **THEN** 只有 ① 入集；②③④ 全部跳过且零 finding、零 panic；把 ① 的 FQN 改成 `"{本元素}Foo"`（裸前缀相同但不分段相等）⇒ 不入集
+- **WHEN** 夹具含三条 re-export：①目标归属本元素子元素（`Owner::Element`，FQN 以 `"{本元素}."` 为前缀）、②目标归属另一个元素、③目标无元素认领（`Owner::None`，如 `@/lib/**` 形态）
+- **THEN** 只有 ① 入集；②③ 全部跳过且零 finding、零 panic；把 ① 的 FQN 改成 `"{本元素}Foo"`（裸前缀相同但不分段相等）⇒ 不入集
 
 #### Scenario: 本仓 Components.Agent 取数面恰七名
 
@@ -711,13 +686,13 @@ if x-class == true:
 - **生成面（生成器决策，不是协议判据）**：Rust 侧 `x-class` 条目的 `properties` 成员按迭代序渲染：带 `x-function` 出 `fn <名>(签名);`，数据字段出 `fn <名>(&self) -> T;`（非 `required` 包 `Option<T>`；名字经 `field_ident` 派生，关键字出 `r#`）；构造器与静态写进 trait body（`fn new(params) -> Self;` / `fn <名>(params) -> R;`，复用既有 `method_signature`）；trait 不可实例化 ⇒ 不产 `T::new` 见证行，绑定发生在 **impl 处**（实现该 trait 的具体类型必须补齐 `fn new` 且签名逐项相符，编译器强制）。TS 侧保留 `export interface T { … }`（形状承诺）并在 `x-constructor` / `x-static` 至少一项在场时追加同名值声明 `export declare const T: { new (params): T; <名>(…): R };`（类型 / 值同名共存，`isolatedModules` 下成立；两者皆无时零值声明，产物与今天逐字节相同）。协议文本 MUST NOT 出现任何目标语言语法字面。object 条目的产物零变化（零字段 object 仍自动产零参 `new()` 与见证行）。
 - **`x-class` 条目 MUST NOT 被自动构造器命中**：自动零参 `new()` 与其见证行的判据 SHALL 显式排除 `x-class`（trait 不是类型本体，`impl <trait>` 与 `fn() -> super::<trait>` 都不可编译）。该排除与本 requirement 的 `type: "object"` 断言**同批**落地——否则空 trait 必然被命中。
 - **至少一条构造通路（类的存在条件）**：每个 `x-class` MUST 至少有一条——① `x-constructor`；② `x-static` 中返回本类型 `$ref` 的方法（工厂；多个取声明序首个）；③ 任一 `x-function.returns` 指向它（父 / 兄弟元素的工厂 op 也算——**跨元素**事实）。**判定面本期缺席**：`validate_schema` 的纪律是「文件级自洽、零跨元素」，通路判定与成员比对一并归后续 change；本期写闸放行、零判据、零警告，规则文本 MUST NOT 因此下沉到写闸，也 MUST NOT 因此被读成「已在已知静默清单之外」。
-- **`INDEX.toml` 口径不变**：`$defs` 形状判定的判序 MUST NOT 变（`x-class` 先于 `scalar` / `object`）⇒ `categories` 仍记 `class`，`types` / `ops` / `degraded` 三项计数口径逐字不变。
+- **`ArchiInterfaceAsset.categories` 口径不变**：`$defs` 形状判定的判序 MUST NOT 变（`x-class` 先于 `scalar` / `object`）⇒ `categories` 仍记 `class`，`types` / `ops` / `degraded` 三项计数口径逐字不变。
 - **零第二份判据**：上述全部规则落装载期 `validate_schema` 的同一实现（`verify_defs` 与 `contract::verify` 同趟），MUST NOT 在渲染期重复判定，MUST NOT 在写工具侧另写一份。
 
 #### Scenario: 构造入口与静态方法的生成形态
 
 - **WHEN** 某 `api = declared` 元素的 `$defs.Store` 为 `{"type":"object","x-class":true,"properties":{"count":{"x-function":{}}},"x-constructor":{"x-function":{"params":[{"name":"path","schema":{"type":"string"}}]}},"x-static":{"open":{"x-function":{"params":[{"name":"path","schema":{"type":"string"}}],"returns":{"$ref":"#/$defs/Store"}},"default_path":{"x-function":{"returns":{"type":"string"}}}}}}`
-- **THEN** `.i.rs` 的 trait body 内（按声明序）出 `fn new(path: &str) -> Self;` 与 `fn open(path: &str) -> Store;` / `fn default_path() -> String;`；`.i.ts` 出 `export interface Store { … }` 加 `export declare const Store: { new (path: string): Store; open (path: string): Store; default_path (): string; };`；`INDEX.toml` 的该元素 `categories.class` 仍为 1、`types` 不因新键变化
+- **THEN** `.i.rs` 的 trait body 内（按声明序）出 `fn new(path: &str) -> Self;` 与 `fn open(path: &str) -> Store;` / `fn default_path() -> String;`；`.i.ts` 出 `export interface Store { … }` 加 `export declare const Store: { new (path: string): Store; open (path: string): Store; default_path (): string; };`；`ArchiInterfaceAsset.categories.class` 仍为 1、`types` 不因新键变化
 
 #### Scenario: 新键落点在非类条目即错
 
@@ -830,7 +805,7 @@ if x-class == true:
 - TS → 字面量联合（`export type X = 'off' | 'warn';`，成员经 `ts_string_literal` 转义 / 数字与布尔原样），MUST NOT 出 `enum` 关键字，MUST NOT 出值对象。
 - `oneOf` 带负载的分支其 wire 面不出（见上表）。
 
-**索引形状分类**：`def_shape` 的 `enum` 类目 SHALL 改由「`oneOf` / `anyOf` **全 `const` 分支**」触发，其余 union 记 `variant`；`enum` 数组不再产生任何类目（装载期已拒）。`categories` 的键集合 MUST NOT 变（`INDEX.toml` 与面板零改动）。
+**索引形状分类**：`def_shape` 的 `enum` 类目 SHALL 改由「`oneOf` / `anyOf` **全 `const` 分支**」触发，其余 union 记 `variant`；`enum` 数组不再产生任何类目（装载期已拒）。`categories` 的键集合 MUST NOT 变（`ArchiInterfaceAsset.categories` 与面板零改动）。
 
 **明确不做（本变更）**：wire 面的元素级声明位、负载 union 的线形态、`usize`、元组与别名词汇、`$ref` 可解析 ⇒ `Named`（判据侧，归独立变更）、`async` 短形与见证分叉（同上）、TS 值对象、`$defs` 字段形状判据。
 
@@ -876,8 +851,8 @@ if x-class == true:
 
 #### Scenario: 索引类目按触发点分流
 
-- **WHEN** 对「`oneOf` 全 `const`」与「`oneOf` 带一个负载分支」两个 `$defs` 条目取形状分类并渲染 `INDEX.toml`
-- **THEN** 前者记 `enum`、后者记 `variant`；`categories` 的键集合与改动前相同；在案 `INDEX.toml` 逐字节不变
+- **WHEN** 对「`oneOf` 全 `const`」与「`oneOf` 带一个负载分支」两个 `$defs` 条目取形状分类并渲染生成物
+- **THEN** 前者记 `enum`、后者记 `variant`；`categories` 的键集合与改动前相同；在案生成物逐字节不变
 
 #### Scenario: 生成物是格式化器固定点
 
@@ -999,63 +974,7 @@ visit_value 的递归下行口（四个，不是三个）：properties.<f> / ite
 #### Scenario: 存量零回归
 
 - **WHEN** 对在盘的 13 份 `<叶段>.schema.json` 与 `archi/tests/corpus/**` 的 schema 逐份跑 `validate_schema`
-- **THEN** 全 `Ok`（条目层键集六种、值位键集六种、条目层 `type` 全 `object`，逐项 ⊆ 允许集）；`INDEX.toml` / `.i.rs` / `.i.ts` 逐字节不变
-
-### Requirement: 元素根唯一（生成前置闸）
-
-两个元素 MUST NOT 声明同一条归一根。判据 SHALL 由 `api::paths::duplicate_root` 单点给出（`pub(crate)`，不计入公共 API），签名 SHALL 泛化到「元素 FQN + `path` 列表」的迭代器，使两个调用方（元素表投影 / 写面已装载的模型）各投影一行即可复用，MUST NOT 为其中一方另建元素表：
-
-```rust
-pub(crate) struct RootConflict { pub path: String, pub fqns: Vec<String> }
-pub(crate) fn duplicate_root<'a, I>(elements: I) -> Vec<RootConflict>
-where I: IntoIterator<Item = (&'a str, &'a [String])>
-```
-
-归一 SHALL 复用既有单点（`paths::normalize_root`，经 `checked_root` 取用）：`\` → `/`、剥前导 `./`、去尾 `/`，**MUST NOT 去扩展名**；MUST NOT 出现第二份 trim / 前缀判定。归组与排序：`root → FQN 集`（去重），收集 `len ≥ 2` 的项，按归一 `path` 字典序输出，两侧 FQN 字典序。
-
-六条口径 SHALL 逐条成立：
-
-| 口径 | 决定 | 理据 |
-|---|---|---|
-| 非法形态（`checked_root` 为 `None`） | **跳过** | 派生不出入口 ⇒ 既不产生成物也不产歧义，报它超射程 |
-| 同元素重复声明同一条 `path` | **不报** | 归属索引按 FQN 去重 ⇒ 不产 `Ambiguous`，报它零收益 |
-| 前缀嵌套（`a/` 与 `a/b/`） | **不报** | 合法父子形态，最长前缀本就能裁决 |
-| 同 `path` 但两元素声明不同 `entry` | **仍报** | 归属坏了 design / test-design 就判不出模块；生成面侥幸能跑不是理由 |
-| 三写法（`./x/` / `x\` / `x`） | **归一后同根即报** | 与归属面 / 文件树同源归一 |
-| 目录型根与文件型根主干重合 | **不报** | 不同量纲，属归属面的 `Ambiguous`，不在根唯一面 |
-
-闸位与错误面：
-
-- 闸 SHALL 位于 `workspace_render` 的既有装配序——`elements_of`（模型结构诊断 fail-closed）**之后**、`load_contracts`（读接口定义）**之前**；冲突非空 ⇒ `Err(ApiError::Element(文案))`，MUST NOT 新增 `ApiError` 变体（封闭三值不动），MUST NOT 产出半真结果。
-- 文案 SHALL 三行可读：首行「元素根重复（共 N 处）：」、逐处「`<path>` 由 `A` / `B` 同时声明」、末行给处置出口（「两个元素不得声明同一条 `path`——重复的根会让双方都拿不到生成物；改模型，不要改实现」）；MUST NOT 截断（重复根罕见，且口径已保证「同元素多 `path`」不误报）。
-- 闸 SHALL 覆盖 `workspace_render` 的全部消费路径（agent 工具 `archi_generate`、`ApiGenerate` 步、`api::artifact_check` 的调用方、命令层生成）——因为它是全仓唯一的渲染批入口；MUST NOT 在任一消费面另判一次。
-- 三处**故意不进闸**：`bootstrap`（起草契约不需要生成物，起草不能被模型错误阻断）、`api_ref` / `api_ref_of`（投影面不 `Err`）。MUST NOT 把闸下沉到 `elements_of`（那会让 `bootstrap` 与投影一并 `Err`）。
-- `render_all` SHALL 保持纯函数（输入快照、输出应生成集），闸 MUST NOT 落在它内部；也 MUST NOT 落在 `load_contracts` 之后（白读一遍 schema 才发现模型坏）。
-
-#### Scenario: 重复根即 Err 且零写盘
-
-- **WHEN** 模型内两元素各声明同一归一根（`src/aa/` 与 `src/aa`），盘上有该模型、无任何 `.schema.json`，调用 `workspace_render`
-- **THEN** 返回 `Err(ApiError::Element)`，文案含「元素根重复（共 1 处）」、两个 FQN 与归一 `path`；磁盘字节与所有目标 `mtime` 与调用前逐项相等（零生成物落盘），且接口定义的读盘次数为 0（闸在 `load_contracts` 之前）
-
-#### Scenario: 单元素多 path 不 Err
-
-- **WHEN** 模型内恰一个元素声明五条 `path`（同目录五文件，本仓 `Desktop.Shell` 形态），其余元素各一条互不相同
-- **THEN** `workspace_render` 返回 `Ok`，本轮生成结果与不声明这五条 `path` 时逐项一致（闸只判跨元素）
-
-#### Scenario: 三写法归一后同根
-
-- **WHEN** `A` 声明 `./src/aa/`、`B` 声明 `src\aa`、`C` 声明 `src/aa/`（三者归一后同根）
-- **THEN** 恰一处冲突，`fqns` 为三个 FQN 的字典序、`path` 为归一后的 `src/aa`；把 `C` 改成 `src/bb/` 后该冲突变为 `[A, B]` 两项
-
-#### Scenario: 前缀嵌套与成因 2 不报
-
-- **WHEN** 模型内 `A` 声明 `src/aa/`、`B` 声明 `src/aa/b/`（父子嵌套），另有一例目录型根 `views/welcome-view` 与文件型根 `views/welcome-view.tsx` 并存
-- **THEN** `duplicate_root` 两处皆空、`workspace_render` 返回 `Ok`；目录 / 文件主干重合的归属不确定性仍由归属面的 `Ambiguous` 单点表达（MUST NOT 在根唯一面重复判定）
-
-#### Scenario: bootstrap 不受闸影响
-
-- **WHEN** 在同一个含重复根的模型上调用 `api::bootstrap`（或经 `archi_api` 的 `bootstrap` 动作）
-- **THEN** 仍返回该元素的 schema / doc 双草稿，零 `Err`；同一 root 的 `workspace_render` 仍 `Err`——两者口径分叉是刻意的（起草不许被模型错误阻断）
+- **THEN** 全 `Ok`（条目层键集六种、值位键集六种、条目层 `type` 全 `object`，逐项 ⊆ 允许集）；`.i.rs` / `.i.ts` 逐字节不变
 
 ## Module Contract
 
@@ -1471,3 +1390,40 @@ where I: IntoIterator<Item = (&'a str, &'a [String])>
 | `packages/desktop/package.json` 的三条命令串 | 零改动 | `api:export` / `api:check` / `check` 逐字不变（`version` +1 patch 归 proposal 的版本纪律） |
 | `.dev-team/architecture/models/**` 的两份 `.schema.json` | 零改动 | `duplicate_root` / `RootConflict` 是 `pub(crate)`，不跨元素边界、不进 `$defs`、不进任何操作签名 |
 | 生成物（`.i.rs` / `.i.ts` / `INDEX.toml`） | 零改动 | 零导出变化 ⇒ 逐字节不变 |
+
+### 模块增量：入口链塌缩与索引删除（archi-model-path-entry）
+
+主基线既有行逐字沿用；本变更受影响模块如下：
+
+| 模块 | 职责 | 关键契约 |
+|------|------|----------|
+| `crates/core/archi/src/api/paths.rs` | 入口解析链（删候选派生） | `entry_candidates` / 四支候选 / `resolve` 的约定分支删除；`entry_state` / `generation_entry` 只读显式 `entry`；`EntryState::Absent(EntryAbsence)`；`EntryProblem` 两值；`duplicate_of` 直接比对 `entry` 值；`generated_kind(Language::Unknown) → Rust` 分支删除；`duplicate_root` / `RootConflict` 保留（`pub(crate)`，写面与图诊断共用）；`module_name` / `normalize_root` / `within_path` / `is_repo_relative` 保留；`INDEX_FILE_NAME` / `index_path` 删除 |
+| `crates/core/archi/src/scan/owner.rs` | 归属（entry-keyed） | `strip_candidates` / `OwnerEntry.stem` / `Owner::Ambiguous` 删除；`Owner` 两值（`Element` / `None`）；新增 entry 索引 `BTreeMap<生成物路径, FQN>`（生成物路径由 `generated_path(entry)` 派生）；`.i` 归属恒等命中；`normalize` / `prefix_matches` / `build` 语义不动 |
+| `crates/core/archi/src/api/render.rs` | 渲染（删闸） | 根唯一闸删除；`workspace_render` 仍经 `elements_of` 的 `graph.diagnostics` 前置 fail-closed；`render_all` 只产两类生成物 |
+| `crates/core/archi/src/api/schema.rs` | 装配与校验（删索引面） | `ApiFormStatus` / `IndexEntry` / `build_index` / `comment_block` / `degraded_marks` 删除；保留 `is_closed_enum` / `union_choices` / `short_digest` / `ApiMeta` / `meta()`；`DEGRADED_KINDS` 与取值校验保留 |
+| `crates/core/archi/src/api/mod.rs` | 契约面出口（删索引面） | `index_entries` / `categories_of` / `generated_path_of` / `MAX_API_WALK_DEPTH` 删除；`def_shape` → `pub(crate)`（消费者 `dto::interface_asset`）；`render_all` 的 INDEX 分支删除；既有两个索引相关出口从清单移除 |
+| `crates/core/archi/src/api/diff.rs` | 生成物检查（孤儿面换根） | `api_dir_artifacts` / `collect_artifacts` 删除；`generated_files_on_disk` 改为「`.i.<ext>` 命名判据 + 全仓源文件遍历」；`orphaned` / `mismatched` / `missing` 列语义不变 |
+| `crates/core/archi/src/api/extract/mod.rs` | 取数器（`Owner` 两态随动） | `reexport_ok` 的 `Owner::Ambiguous(_)` 臂随 `Owner` 两值删除（`Owner::None` 仍拒绝，同元素约束判据不变）；取数规则零改动，`4 份 .i.rs` 不受影响 |
+| `crates/core/archi/src/api/extract/mod_test.rs` | 取数器测试面 | `extract_element闭包同元素约束四值` 第四臂（`Owner::Ambiguous`）删除——四值收三值；注释面去 `Owner::Ambiguous` |
+| `crates/core/archi/src/dto.rs` | 投影（三态与 categories） | `resolve_entry` 三态映射：`Resolved` → `path` 非空；`Absent(Undeclared)` → `absence = undeclared` + `problem`；`Absent(Disabled)` → `absence = disabled` + `problem = null`；`Invalid` → `problem`；`EntryVia` 删；`interface_asset` 增 `categories`（同一次 `$defs` 遍历内 `def_shape` 分类） |
+| `crates/core/archi/src/drift/mod.rs`（连带） | 资产哈希 | `collect_assets` / `assets_hash` 四类 → 三类（见 `desktop-archi-drift`） |
+| `.dev-team/architecture/graph/INDEX.toml` | 删除 | 与全部索引符号同批 `git rm`；零生成物重建 |
+
+### API: 对外面（进程内变化，线面只两处）
+
+| 项 | 变化 | 描述 |
+|---|---|---|
+| `ArchiResolvedEntry` | `via` → `absence` | `{ path: Option<String>, absence: Option<EntryAbsence>, problem: Option<String> }`；三字段均不省略 |
+| `EntryAbsence` | 新增 | `undeclared` / `disabled`，`ALL` + `as_str` + `specta::Type` |
+| `EntryVia` | 删除 | `Convention` 无产出者、`Explicit` 退化为 `path.is_some()` |
+| `ArchiInterfaceAsset.categories` | 新增 | `BTreeMap<String, usize>`（`reexport` / `class` / `enum` / `variant` / `scalar` / `object`），与 `def_shape` 同源 |
+| `api::duplicate_root` / `RootConflict` | 保留 | `pub(crate)`；消费者：写面第 6 条与 `graph.rs` 的 `duplicatePath` |
+
+### CLI / Component: 零改动面
+
+| 项 | 描述 |
+|---|---|
+| 前端契约面板 | `INDEX.toml` 的冷启动呈现换空集（见 `desktop-archi-contract-panel`）；`categories` 暂不渲染 |
+| `crates/infra/archi` 写盘单点 | `write_artifacts` 的签名 / 限根纪律 / 逐份保护零改动；射程由三类改两类 |
+| 生成物 | 4 份 `.i.rs` 逐字节不变；本相位 MUST NOT 调 `archi_generate` |
+
