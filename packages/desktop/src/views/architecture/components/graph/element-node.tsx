@@ -1,6 +1,8 @@
 import { Handle, type Node, type NodeProps, Position } from '@xyflow/react';
 import { CircleIcon } from 'lucide-react';
 
+import { TextTooltip } from '@/components/standard/tooltip';
+
 export type ArchiNodeData = { label: string };
 
 /** 隐形把手（连线锚点：入边左 / 出边右）；xyflow 无把手即不求边位置，边不入 DOM。 */
@@ -48,11 +50,13 @@ export function CircleNode({ data }: NodeProps<Node<ArchiNodeData>>): React.JSX.
 export function BadgeNode({ data }: NodeProps<Node<ArchiNodeData>>): React.JSX.Element {
   return (
     <div
-      className="h-full w-full p-1 bg-stone-800 rounded-full text-center text-card-foreground/80 truncate font-bold border-stone-700 border-2 border-solid"
+      className="h-full w-full px-3 py-1 bg-stone-800 rounded-full text-center text-card-foreground/80 truncate font-bold border-stone-700 border-2 border-solid"
       data-testid="archi-canvas-node"
     >
       <NodeHandles />
-      {data.label}
+      <TextTooltip text={data.label}>
+        <span>{data.label}</span>
+      </TextTooltip>
     </div>
   );
 }

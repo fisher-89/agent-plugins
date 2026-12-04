@@ -344,7 +344,7 @@ function decisionSummary(record: Record<string, unknown>): string | null {
   const reason = textOf(record.reason) ?? '';
   switch (textOf(record.action)) {
     case 'backtrack':
-      return `backtrack → ${textOf(record.to) ?? ''}：${reason}`;
+      return `backtrack → ${textOf(record.to) ?? ''}`;
     case 'stop':
       return `stop：${reason}`;
     default:
@@ -433,6 +433,7 @@ function FinishStepCardBase({
   }
   const record = asRecord(input);
   const summary = decisionSummary(record);
+  const reason = textOf(record.reason) ?? '';
   return (
     <TraceCollapsible data-testid="block-tool-use" data-tool-id={toolCallId}>
       <TraceCollapsibleTrigger>
@@ -446,18 +447,11 @@ function FinishStepCardBase({
         </TraceLine>
       </TraceCollapsibleTrigger>
       <TraceCollapsibleContent>
-        <div className="flex flex-col gap-1 text-xs">
-          {output !== null && (
-            <div className="text-muted-foreground" data-testid="block-tool-result">
-              {output.content}
-            </div>
-          )}
-          {summary === null ? (
-            <pre className="m-0 overflow-x-auto rounded bg-background px-2 py-1.5">
-              {JSON.stringify(input, null, 2)}
-            </pre>
-          ) : null}
-        </div>
+        {reason || (
+          <CodeBlock>
+            <CodeBlockContent>{JSON.stringify(record, null, 2)}</CodeBlockContent>
+          </CodeBlock>
+        )}
       </TraceCollapsibleContent>
     </TraceCollapsible>
   );

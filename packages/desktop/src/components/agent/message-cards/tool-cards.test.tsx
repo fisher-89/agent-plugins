@@ -324,7 +324,7 @@ describe('BUILD_IN_TOOL_CARDS：finish_step 命中渲染（经注册表）', () 
     expect(screen.queryByTestId('block-tool-result')).toBeNull();
   });
 
-  it('decision 形态经注册表取卡渲染 → 动作摘要行（backtrack 目标 + reason）', () => {
+  it('decision 形态经注册表取卡渲染 → 动作摘要行（backtrack 目标）', () => {
     const Card = BUILD_IN_TOOL_CARDS['finish_step'];
     render(
       <Card
@@ -337,7 +337,6 @@ describe('BUILD_IN_TOOL_CARDS：finish_step 命中渲染（经注册表）', () 
     );
     const summary = screen.getByTestId('block-finish-step-summary').textContent ?? '';
     expect(summary).toContain('backtrack → dev-design');
-    expect(summary).toContain('设计返工');
   });
 
   it('载荷形态异常不炸卡（input 非对象 / items 非数组 / action 非字符串）', () => {

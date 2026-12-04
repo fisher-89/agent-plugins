@@ -6,9 +6,8 @@ import { type ArchiGraph } from '@/types/generated/bindings';
 import { shortName } from '../../lib/fqn';
 import { edgeVisual } from '../../lib/marks';
 import { type RelationEdge } from '../dashboard/use-archi-relation';
-import { CurveEdge } from './curve-edge';
 import { BadgeNode, CardNode, CircleNode, type ArchiNodeData, ZoneNode } from './element-node';
-import { StraightEdge } from './straight-edge';
+import { type ArchiEdgeData, CurveEdge, StraightEdge } from './relation-edge';
 import { type RelationGraphContext, useRelationGraph } from './use-relation-graph';
 
 /** 初视口适配全图：留边距，单节点不过度放大。 */
@@ -16,7 +15,7 @@ const FIT_VIEW_OPTIONS = { padding: 0.2, minZoom: 0.5, maxZoom: 1 };
 
 type ArchiFlowNode = Node<ArchiNodeData, 'focus' | 'child' | 'sibling' | 'zone'>;
 
-type ArchiFlowEdge = Edge<Record<string, unknown>, 'straight' | 'curve'>;
+type ArchiFlowEdge = Edge<ArchiEdgeData, 'straight' | 'curve'>;
 
 const nodeTypes = {
   focus: CardNode,
@@ -67,7 +66,7 @@ function toNodes(focus: string, zones: RelationGraphContext['zones']): { nodes: 
         position: { x: incoming.x, y: incoming.y },
         width: incoming.width,
         height: incoming.height,
-        data: { label: shortName(incoming.id) },
+        data: { label: shortName(incoming.id, focus) },
       });
     }
   }
@@ -90,7 +89,7 @@ function toNodes(focus: string, zones: RelationGraphContext['zones']): { nodes: 
         position: { x: outgoing.x, y: outgoing.y },
         width: outgoing.width,
         height: outgoing.height,
-        data: { label: shortName(outgoing.id) },
+        data: { label: shortName(outgoing.id, focus) },
       });
     }
   }
@@ -116,6 +115,7 @@ function toEdges(
         strokeDasharray: visual.dasharray ?? undefined,
         ...(id === selectedKey ? { strokeWidth: 2 } : {}),
       },
+      data: { apis: relation.apis },
     });
   }
   for (const relation of relations.inside) {
@@ -131,6 +131,7 @@ function toEdges(
         strokeDasharray: visual.dasharray ?? undefined,
         ...(id === selectedKey ? { strokeWidth: 2 } : {}),
       },
+      data: { apis: relation.apis },
     });
   }
   return edges;

@@ -894,6 +894,29 @@ describe('正常态：缺省 1-hop 渲染面', () => {
     expect(props.nodes).toHaveLength(10);
     expect(props.edges).toHaveLength(6);
   });
+
+  it('应只在声明了 API 的边中点落标记点（清单经 aria-label 全量可读）', async () => {
+    const graph = hubGraph();
+    graph.relations[0] = { ...graph.relations[0], apis: ['Token', 'Session'] };
+    graph.relations.push({ ...relation('Svc.A', 'Svc.B', '子模块依赖'), apis: ['Cache'] });
+    serveGraph(graph);
+    render(<ArchitecturePanel root={'C:\\demo\\alpha'} mode="full" />);
+    await openGraph();
+    await waitFor(() => expect(screen.getByTestId('rf__node-Svc')).toBeTruthy());
+    await measureNodes();
+
+    // 7 条关系里仅两条声明了 API（曲线边 / 直线边各一），未声明的边不落标记
+    await waitFor(() => expect(screen.getAllByTestId('archi-edge-label')).toHaveLength(2));
+    const labels = screen
+      .getAllByTestId('archi-edge-label')
+      .map((marker) => marker.getAttribute('aria-label'));
+    expect(labels).toContain('声明 API（2）：Token、Session');
+    expect(labels).toContain('声明 API（1）：Cache');
+    for (const marker of screen.getAllByTestId('archi-edge-label')) {
+      expect(marker.style.left).not.toBe('');
+      expect(marker.style.top).not.toBe('');
+    }
+  });
 });
 
 describe('缺省聚焦与 1-hop 边界', () => {

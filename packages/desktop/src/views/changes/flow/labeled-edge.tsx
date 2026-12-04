@@ -39,7 +39,7 @@ export function LabeledEdge({
                   type="button"
                   // overlay 容器默认 pointer-events: none（不拦画布平移）——标记点
                   // 自带 pointer-events-auto 才可悬停；nodrag / nopan 防拖拽与滚轮平移
-                  className="nodrag nopan pointer-events-auto absolute flex size-4 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border bg-background"
+                  className="nodrag nopan pointer-events-auto absolute flex size-4 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border bg-background z-10"
                   style={{ left: labelX, top: labelY, color: accent, borderColor: accent }}
                   aria-label={`边标签：${text}`}
                   data-testid="edge-label-marker"

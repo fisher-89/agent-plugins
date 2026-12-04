@@ -511,7 +511,7 @@ describe('FinishStepCard：evaluator 形态渲染', () => {
 });
 
 describe('FinishStepCard：decision 两动作渲染与历史动作回退', () => {
-  it('backtrack 呈目标相位与 reason', () => {
+  it('backtrack 摘要呈目标相位，reason 在展开区', () => {
     render(
       <FinishStepCard
         toolCallId="tu_back"
@@ -520,10 +520,13 @@ describe('FinishStepCard：decision 两动作渲染与历史动作回退', () =>
         output={null}
       />,
     );
+    const card = screen.getByTestId('block-tool-use');
     const summary = screen.getByTestId('block-finish-step-summary').textContent ?? '';
     expect(summary).toContain('backtrack');
     expect(summary).toContain('test-gen');
-    expect(summary).toContain('覆盖不足');
+    expect(summary).not.toContain('覆盖不足');
+    fireEvent.click(within(card).getByRole('button'));
+    expect(card.textContent).toContain('覆盖不足');
   });
 
   it('stop 呈 stop 与 reason；历史 ask / 未知 action 回退 JSON 原样', () => {
@@ -626,7 +629,7 @@ describe('FinishStepCard：items 与文本边界', () => {
 });
 
 describe('FinishStepCard：结果与错误形态', () => {
-  it('decision 形态正常结果呈「已收口」、错误结果呈 trace-line error、output null 时结果区缺席', async () => {
+  it('decision 形态不呈工具结果区、错误结果呈 trace-line error、output null 时结果区缺席', () => {
     const { unmount } = render(
       <FinishStepCard
         toolCallId="tu_ok"
@@ -637,7 +640,8 @@ describe('FinishStepCard：结果与错误形态', () => {
     );
     const card = screen.getByTestId('block-tool-use');
     fireEvent.click(within(card).getByRole('button'));
-    expect((await screen.findByTestId('block-tool-result')).textContent).toBe('已收口');
+    expect(screen.queryByTestId('block-tool-result')).toBeNull();
+    expect(card.textContent).toContain('受控终止');
     expect(card.querySelector('[data-status="error"]')).toBeNull();
     unmount();
 
@@ -714,7 +718,7 @@ function renderFinish(input: unknown, output: AgentToolOutput | null = null) {
 
 describe('FinishStepCard：decision 摘要逐字形态', () => {
   it.each([
-    [{ action: 'backtrack', to: 'test-gen', reason: '覆盖不足' }, 'backtrack → test-gen：覆盖不足'],
+    [{ action: 'backtrack', to: 'test-gen', reason: '覆盖不足' }, 'backtrack → test-gen'],
     [{ action: 'stop', reason: '受控终止' }, 'stop：受控终止'],
   ])('input 为 %j → 摘要逐字为 %s 且不抛错', (input, expected) => {
     const { unmount } = renderFinish(input);
@@ -725,7 +729,7 @@ describe('FinishStepCard：decision 摘要逐字形态', () => {
 
 describe('FinishStepCard：decision 摘要缺字段（dict 边界）', () => {
   it.each([
-    [{ action: 'backtrack' }, 'backtrack → ：'],
+    [{ action: 'backtrack' }, 'backtrack → '],
     [{ action: 'stop' }, 'stop：'],
   ])('input 为 %j → 摘要逐字为 %s（空位不落假串）', (input, expected) => {
     const { unmount } = renderFinish(input);
@@ -734,23 +738,33 @@ describe('FinishStepCard：decision 摘要缺字段（dict 边界）', () => {
   });
 });
 
-describe('FinishStepCard：input 非预期形态回退 JSON 原样', () => {
+describe('FinishStepCard：input 非预期形态回退记录化 JSON', () => {
   it.each([
-    [null],
-    ['裸字符串'],
-    [[]],
-    [{}],
-    [{ items: 'str' }],
-    [{ action: 42 }],
-    [{ action: 'retry' }],
-    [{ action: 'ask', question: '选哪个？', options: ['甲方案', '乙方案'] }],
-  ])('input 为 %j → 摘要逐字为 finish_step、折叠区为 JSON 原样、render 不抛错', (input) => {
-    const { unmount } = renderFinish(input);
-    expect(finishSummary()).toBe('finish_step');
-    expandFinishCard();
-    expect(finishCard().querySelector('pre')?.textContent).toBe(JSON.stringify(input, null, 2));
-    unmount();
-  });
+    [null, '{}'],
+    ['裸字符串', '{}'],
+    [[], '{}'],
+    [{}, '{}'],
+    [{ items: 'str' }, JSON.stringify({ items: 'str' }, null, 2)],
+    [{ action: 42 }, JSON.stringify({ action: 42 }, null, 2)],
+    [{ action: 'retry' }, JSON.stringify({ action: 'retry' }, null, 2)],
+    [
+      { action: 'ask', question: '选哪个？', options: ['甲方案', '乙方案'] },
+      JSON.stringify(
+        { action: 'ask', question: '选哪个？', options: ['甲方案', '乙方案'] },
+        null,
+        2,
+      ),
+    ],
+  ])(
+    'input 为 %j → 摘要逐字为 finish_step、折叠区为记录化 JSON、render 不抛错',
+    (input, expected) => {
+      const { unmount } = renderFinish(input);
+      expect(finishSummary()).toBe('finish_step');
+      expandFinishCard();
+      expect(finishCard().querySelector('pre')?.textContent).toBe(expected);
+      unmount();
+    },
+  );
 
   it('对照：decision 分支命中时不落 JSON 回退面板', () => {
     renderFinish({ action: 'stop', reason: '受控终止' });
