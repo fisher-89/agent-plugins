@@ -104,13 +104,14 @@
 - **对象清单同一份（本变更新增约束）**：矩阵两列中**作为判据对象出现的名字** MUST ⊆ `FixScope` 的九值名字集（`elementExists` / `kind` / `hierarchy` / `relation` / `relationApis` / `path` / `entry` / `schema` / `doc`），且两列的**并集恰为该九值**（零遗漏、零多余）；矩阵是 prose、MUST NOT 被代码化（它带工具面，代码化会牵动相位表与 prompt 生成）——约束只落在「判据对象名不许出现枚举外的对象，三个自由文本字段必须带零判据括注」。
 - **矩阵 MUST NOT 表达相位（本变更新增约束）**：两列零相位名（`proposal` / `dev-design` / `code-analyze` / `implement` 逐一零命中）；`FixScope` / `FixTarget` 只有两层。写权「谁在哪个相位能写」与回退目标知识仍只由三份 planner md 与决策 prompt 承载——给枚举加相位维度即等于把相位表复制进判据面。
 - **三层锚点环闭合（本变更新增）**：矩阵（本能力）→ 三份 planner md 与知识骨架的措辞（判据同一句）→ `FixScope` 的九值 → `FIX_HINT` 的两段。任一环改动都必须让其余环的机械断言同批更新：矩阵的判据对象名由本 requirement 的 scenario 对拍，骨架与枚举的对应由 `archi_knowledge_test.rs` 的可指对应断言守护（映射表单源同上）。
-- **`proposal-planner`（拓扑相位）** SHALL 指示五件事：
+- **`proposal-planner`（拓扑相位）** SHALL 指示七件事：
   1. **拓扑定稿**——元素与边经 `archi_element` / `archi_relation` 维护（参数面即字段清单、坏文本零落盘；工具表达不了的才用 `write` / `edit` 手改——**口径**：「表达不了」= 批量整理与同层手排序）；只为**已确定**的元素与关系落笔，设计未定的拓扑写入「风险」或待决问题，MUST NOT 静默留空。
   2. **登记预测**——`path` / `entry` / `apis` 按当前认识写（登记的真值在 dev-design 定稿，本相位写的是预测值，可被下游纠正）。
   3. **文档初稿**——本 change 涉及元素的模块文档（理由）写初稿，路径经 `archi_module` 取（勿手拼目录），且 MUST NOT 在文档里列接口（导出名归接口定义）。
   4. **两条禁令**——MUST NOT 写接口定义（`.schema.json` 归 dev-design / code-analyze）、MUST NOT 调 `archi_generate`（生成物的渲染输入只有接口定义，本相位没有可渲染的东西）。
   5. **契约资产清单（本变更新增，T11 的锚）**——`proposal.md` 的「变更范围 - 实现文件」MUST 列出本 change 的**架构契约资产**条目（模块文档 / 接口定义 / 模型声明变更），使 `test-design-evaluator` 的 T11 与 `code-analyze-evaluator` 的 CA9 有可核对的对象；MUST NOT 只写源码文件。
-  6. **自查**——写完用 `archi_drift`（本相位起命中矩阵）与 `archi_module`（结构诊断）自查；**撤权后的自查边界**：`archi_drift` 报出的 `entry` / `apis` / schema / doc 类问题属下游相位职责，本相位只处理拓扑类（缺元素 / 缺边 / `kind`）。
+  6. **测试范围的计量单位（本变更新增）**——「变更范围 - 测试文件」SHALL 以**模块**为计量单位、以该模块的**接口协议**为表述口：一个模块计一处测试范围（其下源文件按 `模块 -> 文件` 二级从属），MUST NOT 按源文件的公开导出逐条铺开；模块无接口定义时才退回按文件计。proposal 只定范围粒度，MUST NOT 展开到操作 / 类型级（接口面的键名归契约写权相位与测试设计）。
+  7. **自查**——写完用 `archi_drift`（本相位起命中矩阵）与 `archi_module`（结构诊断）自查；**撤权后的自查边界**：`archi_drift` 报出的 `entry` / `apis` / schema / doc 类问题属下游相位职责，本相位只处理拓扑类（缺元素 / 缺边 / `kind`）。
 - **`dev-design-planner` / `code-analyze-planner`（登记与接触面相位）** SHALL 指示五件事：
   1. **登记定稿**——`path` / `entry` / `relation.apis` 按代码与磁盘事实定稿（`entry` 决定生成物落点、FQN 是接口定义的路径根、`apis` 的取值域是代码导出名）。
   2. **接口定义与理由**——`archi_api` 起草（`bootstrap` 取双草稿 / `link` 算引用）→ 接口写 `.schema.json`（坏文本零落盘）、理由写模块文档（定稿）；**接口面留白（无对外约定）就写空 schema（`$defs {}` + `properties {}`），MUST NOT 编造导出**。
@@ -207,6 +208,12 @@
 
 - **WHEN** 读取 `proposal-planner.md` 的输出节与 `test-design-evaluator.md` 的 T11
 - **THEN** 前者含「『变更范围 - 实现文件』MUST 列出架构契约资产（模块文档 / 接口定义 / 模型声明）」一句；后者 T11 以该清单为核对对象并明写「『由桌面端检查工具承接』不构成落地证据」；两处的资产类别名逐字一致
+
+#### Scenario: 测试范围按模块计量
+
+- **WHEN** 读取 `proposal-planner.md` 的约束节与某 test-only change 的「变更范围 - 测试文件」
+- **THEN** 约束节含五串：`以**模块**为计量单位` / `接口协议` / `模块 -> 文件` 二级从属 / `不按源文件的公开导出逐条铺开` / `退回按文件计`；另含一句边界「本相位只定范围粒度，不展开到操作 / 类型级」
+- **AND** 该表按模块列范围（一个模块一处，其下源文件按二级从属），且零操作 / 类型级枚举要求——计量单位与表述口在场即为满足；proposal MUST NOT 因此产出模块分组或测试文件落点（落点由 `test-design` 按入口派生，见「测试单元粒度与测试文件落点由契约面与入口共同决定」）
 
 #### Scenario: code-analyze 的执行前提
 
