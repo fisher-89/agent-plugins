@@ -1,5 +1,5 @@
-//! Rust 依赖提取：workspace 清单 → crate 清单 → 逐 crate 模块树 → `use` 树最长
-//! 前缀匹配落到文件。
+//! Rust 依赖提取：观察根下发现 workspace / crate 清单 → crate 清单 → 逐 crate
+//! 模块树 → `use` 树最长前缀匹配落到文件。
 //!
 //! **零子进程**（MUST NOT 调 `cargo metadata`）：只读 `Cargo.toml`（workspace
 //! `members` 含 glob，经 `globset` 展开）+ `syn` 解析源文件的 `mod` / `use` /
@@ -20,7 +20,8 @@ use crate::drift::report::ArchiUnresolvedFile;
 
 use super::ImportFact;
 
-/// 目录递归扫描深度上限（workspace member 目录发现；`crates/a/b/c` 级足够）。
+/// 目录递归扫描深度上限（workspace member 目录发现；相对**清单所在目录**，
+/// `crates/a/b/c` 级足够）。
 const MEMBER_WALK_DEPTH: usize = 4;
 
 /// Rust specifier 解析器（crate 清单 + 模块路径 → 文件表 + 建树期 `unresolved`）。
@@ -48,11 +49,13 @@ struct TreeBuilder<'a> {
 }
 
 impl RustResolver {
-    /// 解析 workspace 清单 + member glob → crate 清单 → 逐 crate 模块树。
+    /// 解析观察根下的清单 + workspace member glob → crate 清单 → 逐 crate 模块树。
     ///
-    /// 观察根无 `Cargo.toml` → 零 crate（纯 TS 工程合法）；member glob 命中的目录
-    /// 无 `Cargo.toml` → 跳过（glob 过近似的常态）；清单 / member 存在但不可解析、
-    /// 缺 crate 名或无入口 → `Err`（配置面坏了不该静默变成「零命中」）。
+    /// workspace 清单不要求落在观察根（可在任意嵌套目录，本仓即
+    /// `packages/desktop/src-tauri/Cargo.toml`）；`members` glob 相对清单所在目录
+    /// 展开。观察根下无任何 `Cargo.toml` → 零 crate（纯 TS 工程合法）；member glob
+    /// 命中的目录无 `Cargo.toml` → 跳过（glob 过近似的常态）；清单 / member 存在
+    /// 但不可解析、缺 crate 名或无入口 → `Err`（配置面坏了不该静默变成「零命中」）。
     ///
     /// crate 表按**源码标识符形态**登记（清单名 `archi-runtime` → 键 `archi_runtime`）：
     /// `use` 路径里写的是标识符，用连字符名查表必然全部落空（声明边会被误报成
@@ -125,13 +128,25 @@ impl RustResolver {
     }
 
     /// 模块路径最长前缀匹配落到文件；首段是外部 crate → `None`（静默丢弃）。
+    ///
+    /// 首段是**已知 crate 名**时先查 crate 表、不依赖当前文件的模块归属——bin 根 /
+    /// `build.rs` 等不在任何模块树内的文件照常解析跨 crate 引用；`crate::` /
+    /// `self::` / `super::` 要当前文件模块路径，文件不在 crate 内 → `None`。
     pub fn resolve(&self, file_rel: &str, specifier: &str) -> Option<String> {
-        let (crate_name, module_segments) = self.locate(file_rel)?;
         let segments: Vec<&str> = specifier
             .split("::")
             .filter(|segment| !segment.is_empty())
             .collect();
-        let (target_crate, tail) = match *segments.first()? {
+        let first = *segments.first()?;
+        if let Some(modules) = self.crates.get(first) {
+            let tail: Vec<String> = segments[1..]
+                .iter()
+                .map(|segment| (*segment).to_owned())
+                .collect();
+            return longest_prefix(modules, &tail);
+        }
+        let (crate_name, module_segments) = self.locate(file_rel)?;
+        let (target_crate, tail) = match first {
             "crate" => (
                 crate_name.clone(),
                 segments[1..]
@@ -154,42 +169,24 @@ impl RustResolver {
                 base.extend(rest.into_iter().map(str::to_owned));
                 (crate_name.clone(), base)
             }
-            first => {
-                if self.crates.contains_key(first) {
-                    (
-                        first.to_owned(),
-                        segments[1..]
-                            .iter()
-                            .map(|segment| (*segment).to_owned())
-                            .collect(),
-                    )
-                } else if self
-                    .crates
-                    .get(&crate_name)
-                    .is_some_and(|modules| modules.modules.contains_key(first))
-                {
-                    // 当前 crate 根下的模块（`use foo::Bar` 的 2015 形态）
-                    (
-                        crate_name.clone(),
-                        segments
-                            .iter()
-                            .map(|segment| (*segment).to_owned())
-                            .collect(),
-                    )
-                } else {
+            _ => {
+                // 当前 crate 根下的模块（`use foo::Bar` 的 2015 形态）
+                let modules = self.crates.get(&crate_name)?;
+                if !modules.modules.contains_key(first) {
                     // 外部 crate（std / 第三方）：无元素覆盖，静默丢弃
                     return None;
                 }
+                (
+                    crate_name.clone(),
+                    segments
+                        .iter()
+                        .map(|segment| (*segment).to_owned())
+                        .collect(),
+                )
             }
         };
         let modules = self.crates.get(&target_crate)?;
-        for length in (0..=tail.len()).rev() {
-            let key = tail[..length].join("::");
-            if let Some(file) = modules.modules.get(&key) {
-                return Some(file.clone());
-            }
-        }
-        None
+        longest_prefix(modules, &tail)
     }
 
     /// 文件 → (所属 crate, 模块路径段)。
@@ -206,6 +203,19 @@ impl RustResolver {
         }
         None
     }
+}
+
+/// 模块路径最长前缀 → 文件（`""` 条目恒在案：未知尾段降级到 crate 根）。
+///
+/// `resolve` 之外无第二份模块前缀匹配。
+fn longest_prefix(modules: &CrateModules, tail: &[String]) -> Option<String> {
+    for length in (0..=tail.len()).rev() {
+        let key = tail[..length].join("::");
+        if let Some(file) = modules.modules.get(&key) {
+            return Some(file.clone());
+        }
+    }
+    None
 }
 
 impl TreeBuilder<'_> {
@@ -226,13 +236,6 @@ impl TreeBuilder<'_> {
                 return;
             }
         };
-        if source.contains("include!") {
-            self.unresolved.push(ArchiUnresolvedFile {
-                file: file_rel.to_owned(),
-                specifier: None,
-                message: "文件含 include!，模块树不完整".to_owned(),
-            });
-        }
         let parsed = match syn::parse_file(&source) {
             Ok(parsed) => parsed,
             Err(error) => {
@@ -250,16 +253,29 @@ impl TreeBuilder<'_> {
         self.modules
             .files
             .insert(file_rel.to_owned(), module_path.to_owned());
-        self.walk_items(&parsed.items, file_rel, module_path, dir);
+        self.walk_items(&parsed.items, file_rel, module_path, dir, false);
     }
 
     /// 项级遍历：`mod` 四种形态（外部文件 / 内联 / `#[path]` / `cfg` 两臂同路径）
     /// 与宏 / `include!` 留痕。
-    fn walk_items(&mut self, items: &[syn::Item], file_rel: &str, module_path: &str, dir: &str) {
+    ///
+    /// `inline` = 当前项是否位于内联模块块内：`#[path]` 的基准目录在两种位置下
+    /// 不同（见 [`Self::locate_mod`]）。
+    fn walk_items(
+        &mut self,
+        items: &[syn::Item],
+        file_rel: &str,
+        module_path: &str,
+        dir: &str,
+        inline: bool,
+    ) {
         for item in items {
             match item {
                 syn::Item::Mod(item_mod) => {
+                    // 模块路径保留 raw 形态（`r#loop`）：`use` 路径里写的就是它；
+                    // 文件名 / 目录名用剥掉 `r#` 的标识符（盘上无 `r#` 字样）。
                     let name = item_mod.ident.to_string();
+                    let file_name = name.strip_prefix("r#").unwrap_or(&name);
                     let child = join_module(module_path, &name);
                     match &item_mod.content {
                         // 内联 `mod x { … }`：登记路径（映射到本文件），子项在
@@ -268,11 +284,12 @@ impl TreeBuilder<'_> {
                             self.modules
                                 .modules
                                 .insert(child.clone(), file_rel.to_owned());
-                            let inner_dir = format!("{dir}/{name}");
-                            self.walk_items(inner_items, file_rel, &child, &inner_dir);
+                            let inner_dir = format!("{dir}/{file_name}");
+                            self.walk_items(inner_items, file_rel, &child, &inner_dir, true);
                         }
                         None => {
-                            let target = self.locate_mod(item_mod, dir, &name);
+                            let target =
+                                self.locate_mod(item_mod, file_rel, dir, file_name, inline);
                             match target {
                                 Some(target) => {
                                     let target_dir = module_dir_of(&target);
@@ -282,8 +299,8 @@ impl TreeBuilder<'_> {
                                     file: file_rel.to_owned(),
                                     specifier: None,
                                     message: format!(
-                                        "mod {name} 定位不到文件（{} 下既无 {name}/mod.rs 也无 \
-                                         {name}.rs，且无 #[path]）",
+                                        "mod {name} 定位不到文件（{} 下既无 {file_name}/mod.rs 也无 \
+                                         {file_name}.rs，且无 #[path]）",
                                         if dir.is_empty() { "." } else { dir }
                                     ),
                                 }),
@@ -320,12 +337,28 @@ impl TreeBuilder<'_> {
     /// `mod x;` 的文件定位：`#[path = "…"]` 优先，其次目录形态 `x/mod.rs` 优先、
     /// 再退 `x.rs`（两形态同存时按目录形态取用，MUST NOT 报错）。
     ///
-    /// `#[path]` 取值先归一（`\` → `/`、折叠 `.` / `..`）并**限根**：绝对路径或
-    /// 上溯越过观察根的形态一律不采信（模块树 MUST NOT 被带出仓外），留痕走
-    /// 「`mod` 定位不到文件」。
-    fn locate_mod(&self, item_mod: &syn::ItemMod, dir: &str, name: &str) -> Option<String> {
+    /// `#[path]` 的基准目录分两态（rustc 规则）：顶层声明的路径相对**源文件所在
+    /// 目录**（`src/foo.rs` + `#[path = "foo_test.rs"]` → `src/foo_test.rs`，不是
+    /// `src/foo/foo_test.rs`）；内联模块块内的声明相对当前模块目录（`dir`）。
+    /// 取值先归一（`\` → `/`、折叠 `.` / `..`）并**限根**：绝对路径或上溯越过观察根
+    /// 的形态一律不采信（模块树 MUST NOT 被带出仓外），留痕走「`mod` 定位不到文件」。
+    fn locate_mod(
+        &self,
+        item_mod: &syn::ItemMod,
+        file_rel: &str,
+        dir: &str,
+        name: &str,
+        inline: bool,
+    ) -> Option<String> {
         if let Some(path) = path_attribute(&item_mod.attrs) {
-            let candidate = normalize_rel(&join_rel(dir, &path))?;
+            let parent;
+            let base = if inline {
+                dir
+            } else {
+                parent = parent_dir(file_rel);
+                parent.as_str()
+            };
+            let candidate = normalize_rel(&join_rel(base, &path))?;
             return self.exists(&candidate).then_some(candidate);
         }
         let directory_form = format!("{dir}/{name}/mod.rs");
@@ -338,6 +371,9 @@ impl TreeBuilder<'_> {
 
     /// 孤儿 `.rs` 检出：crate `src/` 下既不在模块树、又非入口的文件（无 `mod`
     /// 声明纳入）→ `unresolved`。
+    ///
+    /// 与入口同级的 `lib.rs` / `main.rs` 是同一包的**另一个 crate 根**（模块树只建
+    /// 入口那一棵；另一棵的跨 crate `use` 走 crate 名解析），MUST NOT 记孤儿。
     fn collect_orphans(&mut self, entry: &str) {
         let src_dir = match entry.rsplit_once('/') {
             Some((dir, _)) => dir.to_owned(),
@@ -354,6 +390,10 @@ impl TreeBuilder<'_> {
                 Err(_) => continue,
             };
             if rel == entry || self.modules.files.contains_key(&rel) {
+                continue;
+            }
+            let base = rel.rsplit('/').next().unwrap_or(&rel);
+            if (base == "lib.rs" || base == "main.rs") && parent_dir(&rel) == src_dir {
                 continue;
             }
             self.unresolved.push(ArchiUnresolvedFile {
@@ -376,66 +416,42 @@ struct CrateSpec {
     entry: String,
 }
 
-/// workspace 清单 → crate 清单（member glob 展开 + 逐 member 读 `[package] name`
+/// 清单文件名（workspace 清单与 member 清单同名）。
+const MANIFEST_FILE_NAME: &str = "Cargo.toml";
+
+/// 观察根下的清单 → crate 清单（member glob 展开 + 逐 member 读 `[package] name`
 /// 与入口；**零子进程**）。
+///
+/// 观察根下任意深度带 `Cargo.toml` 的目录都参与发现：workspace 清单 MUST NOT 假定
+/// 落在观察根（本仓即 `packages/desktop/src-tauri/Cargo.toml`）。
+///
+/// - `[workspace]` 清单：`members` glob 相对**清单所在目录**展开；清单自身带
+///   `[package]` 时按 crate 登记（workspace 根包 = 隐式 member）；
+/// - 其余清单：按单 crate 登记（观察根单包 / 嵌套单包同形）。
+///
+/// 零 crate 只在观察根下没有任何清单时出现（纯 TS 工程合法）；清单存在但不可解析 /
+/// 缺 crate 名 / 无入口 → 显式 `Err`（配置面坏了 MUST NOT 静默变成「零 crate = 零
+/// 命中」）。
 fn discover_crates(root: &Path) -> Result<Vec<CrateSpec>, String> {
-    let manifest = root.join("Cargo.toml");
-    if !manifest.is_file() {
-        // 纯 TS 工程（无 Rust crate）：零 crate 是合法形态，不报错
-        return Ok(Vec::new());
-    }
-    let text = std::fs::read_to_string(&manifest)
-        .map_err(|error| format!("workspace 清单读取失败（{}）：{error}", manifest.display()))?;
-    let value: toml::Value = toml::from_str(&text)
-        .map_err(|error| format!("workspace 清单解析失败（{}）：{error}", manifest.display()))?;
-    let members: Vec<String> = value
-        .get("workspace")
-        .and_then(|workspace| workspace.get("members"))
-        .and_then(toml::Value::as_array)
-        .map(|entries| {
-            entries
-                .iter()
-                .filter_map(|entry| entry.as_str().map(str::to_owned))
-                .collect()
-        })
-        .unwrap_or_default();
-
-    let mut spec_dirs: Vec<String> = Vec::new();
-    if members.is_empty() {
-        spec_dirs.push(String::new());
-    } else {
-        let mut builder = GlobSetBuilder::new();
-        for pattern in &members {
-            let glob = Glob::new(pattern)
-                .map_err(|error| format!("workspace members 条目非法：\"{pattern}\"（{error}）"))?;
-            builder.add(glob);
-        }
-        let set = builder
-            .build()
-            .map_err(|error| format!("workspace members 编译失败：{error}"))?;
-        let mut candidates: BTreeSet<String> = BTreeSet::new();
-        for dir in walk_dirs(root) {
-            let rel = super::posix(&dir.to_string_lossy());
-            if set.is_match(&rel) {
-                candidates.insert(rel);
-            }
-        }
-        spec_dirs.extend(candidates);
-    }
-
     let mut specs: Vec<CrateSpec> = Vec::new();
-    for dir in spec_dirs {
-        let crate_dir = if dir.is_empty() {
-            root.to_path_buf()
-        } else {
-            root.join(&dir)
+    for dir in discover_manifest_dirs(root) {
+        let Some(value) = read_manifest(root, &dir)? else {
+            continue;
         };
-        // member glob 过近似命中的非 crate 目录 → 跳过；清单存在但不可解析 / 缺
-        // `[package] name` / 无入口 → 显式 `Err`（配置面坏了 MUST NOT 静默变成
-        // 「零 crate = 零命中」）
-        match read_crate_spec(&crate_dir, &dir)? {
-            Some(spec) => specs.push(spec),
-            None => continue,
+        if value.get("workspace").is_some() {
+            for member in expand_members(root, &dir, &value)? {
+                // member glob 过近似命中的非 crate 目录 → 跳过
+                if let Some(spec) = read_crate_spec(&root.join(&member), &member)? {
+                    specs.push(spec);
+                }
+            }
+            if value.get("package").is_some() {
+                if let Some(spec) = read_crate_spec(&root.join(&dir), &dir)? {
+                    specs.push(spec);
+                }
+            }
+        } else if let Some(spec) = read_crate_spec(&root.join(&dir), &dir)? {
+            specs.push(spec);
         }
     }
     specs.sort_by(|left, right| left.name.cmp(&right.name));
@@ -443,7 +459,124 @@ fn discover_crates(root: &Path) -> Result<Vec<CrateSpec>, String> {
     Ok(specs)
 }
 
-/// 单 member 的 crate 名与入口（`[lib].path` → `src/lib.rs` → `src/main.rs`）。
+/// 观察根下所有 `Cargo.toml` 的所在目录（repo 相对 POSIX；观察根目录为空串）。
+///
+/// 观察根自身的清单无条件参选；其余经扫描面同一遍历器（gitignore 感知、跳过隐藏与
+/// 产物树）枚举——扫描面看不见的清单也不进 crate 表。
+fn discover_manifest_dirs(root: &Path) -> Vec<String> {
+    let mut dirs: BTreeSet<String> = BTreeSet::new();
+    if root.join(MANIFEST_FILE_NAME).is_file() {
+        dirs.insert(String::new());
+    }
+    for file in super::walk_source_files(root) {
+        if !file.ends_with(MANIFEST_FILE_NAME) {
+            continue;
+        }
+        let Ok(rel) = file.strip_prefix(root) else {
+            continue;
+        };
+        let rel = super::posix(&rel.to_string_lossy());
+        dirs.insert(
+            rel.rsplit_once('/')
+                .map_or(String::new(), |(dir, _)| dir.to_owned()),
+        );
+    }
+    dirs.into_iter().collect()
+}
+
+/// 单清单读取与解析（`Ok(None)` = 清单在枚举后被删除）。
+fn read_manifest(root: &Path, dir: &str) -> Result<Option<toml::Value>, String> {
+    let manifest = manifest_path(root, dir);
+    let text = match std::fs::read_to_string(&manifest) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(format!("清单读取失败（{}）：{error}", manifest.display())),
+    };
+    toml::from_str(&text)
+        .map(Some)
+        .map_err(|error| format!("清单解析失败（{}）：{error}", manifest.display()))
+}
+
+/// workspace `members` glob → 成员目录（repo 相对 POSIX；零匹配合法）。
+///
+/// 匹配面是**清单所在目录**的相对路径（Cargo 语义），不是观察根锚的绝对路径—
+/// 成员条目在本仓形如 `crates/core/agent`，绝对路径永不命中。条目先归一（`\` →
+/// `/`、剥 `./`）。
+fn expand_members(
+    root: &Path,
+    workspace_dir: &str,
+    manifest: &toml::Value,
+) -> Result<Vec<String>, String> {
+    let Some(members) = manifest
+        .get("workspace")
+        .and_then(|workspace| workspace.get("members"))
+    else {
+        return Ok(Vec::new());
+    };
+    let members = members.as_array().ok_or_else(|| {
+        format!(
+            "workspace members 不是数组（{}）",
+            manifest_path(root, workspace_dir).display()
+        )
+    })?;
+    let mut builder = GlobSetBuilder::new();
+    let mut any = false;
+    for entry in members {
+        let Some(pattern) = entry.as_str() else {
+            continue;
+        };
+        let pattern = super::posix(pattern);
+        let glob = Glob::new(&pattern).map_err(|error| {
+            format!(
+                "workspace members 条目非法：\"{pattern}\"（{error}；{}）",
+                manifest_path(root, workspace_dir).display()
+            )
+        })?;
+        builder.add(glob);
+        any = true;
+    }
+    if !any {
+        return Ok(Vec::new());
+    }
+    let set = builder.build().map_err(|error| {
+        format!(
+            "workspace members 编译失败（{}）：{error}",
+            manifest_path(root, workspace_dir).display()
+        )
+    })?;
+    let base = if workspace_dir.is_empty() {
+        root.to_path_buf()
+    } else {
+        root.join(workspace_dir)
+    };
+    let prefix = format!("{workspace_dir}/");
+    let mut found: BTreeSet<String> = BTreeSet::new();
+    for dir in walk_dirs(&base) {
+        let Ok(rel) = dir.strip_prefix(root) else {
+            continue;
+        };
+        let rel = super::posix(&rel.to_string_lossy());
+        let relative_to_workspace = if workspace_dir.is_empty() {
+            rel.clone()
+        } else {
+            match rel.strip_prefix(&prefix) {
+                Some(rest) => rest.to_owned(),
+                None => continue,
+            }
+        };
+        if set.is_match(&relative_to_workspace) {
+            found.insert(rel);
+        }
+    }
+    Ok(found.into_iter().collect())
+}
+
+/// 清单绝对路径（`root` 锚；`dir` 为空即观察根）。
+fn manifest_path(root: &Path, dir: &str) -> std::path::PathBuf {
+    root.join(dir).join(MANIFEST_FILE_NAME)
+}
+
+/// 单清单目录的 crate 名与入口（`[lib].path` → `src/lib.rs` → `src/main.rs`）。
 ///
 /// `Ok(None)` = 该目录无 `Cargo.toml`（member glob 过近似命中，不是 crate）；
 /// 有清单但读 / 解析失败、缺 `[package] name`、无入口文件 → `Err`（MUST NOT 静默

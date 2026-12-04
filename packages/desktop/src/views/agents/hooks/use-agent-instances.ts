@@ -20,39 +20,52 @@ interface AgentInstanceSaveInput {
 }
 
 export interface AgentInstancesState {
+  /** agent 定义清单（全局库，user 维度） */
   instances: AgentInstanceRecord[];
+  /** 当前 workspace 默认 agent id（无默认 / 悬空 id 不在清单内时表现为无徽标） */
+  defaultId: number | null;
   loading: boolean;
   /**
    * 仅承载 list_agent_instances 加载失败（双轨语义：save/remove/setDefault
    * 动作失败在 hook 内经 `lib/notify.ts` 门面呈现，不置本字段）。
    */
   error: string | null;
+  /**
+   * 仅承载 get_default_agent_instance 读取失败（降级面：无徽标、清单仍可
+   * 操作；不升级为清单 error）。
+   */
+  defaultError: string | null;
   save: (input: AgentInstanceSaveInput) => Promise<AgentInstanceRecord | null>;
   remove: (id: number) => Promise<boolean>;
-  /** 标记即切换（旧默认自动清除），成功刷新清单 */
-  setDefault: (id: number) => Promise<AgentInstanceRecord | null>;
+  /** 标记即切换（当前工作区单行覆盖），成功刷新清单与默认 */
+  setDefault: (id: number) => Promise<boolean>;
 }
 
 /**
- * agent 清单取数收口 hook：挂载自动 invoke("list_agent_instances") 一次，
- * 此后由动作轨道刷新（显式动作刷新，无轮询）。错误呈现双轨（沿
- * use-agent-providers 同口径）：查询轨道加载失败置 error 态 inline 持久；
- * 动作轨道失败 hook 内经 `lib/notify.ts` 门面呈现（固定前缀 + String(err)），不置
- * error 态。remove 返回 false（store miss）为幂等非错误。
+ * agent 管理取数收口 hook：定义清单（全局）与当前工作区默认选择（workspace）
+ * 并行取数——挂载 / root 变化 / 显式动作刷新时各 invoke 一次，无轮询。错误
+ * 呈现双轨（沿 use-agent-providers 同口径）：查询轨道加载失败置 error 态
+ * inline 持久，默认选择读取失败单独置 defaultError 降级；动作轨道失败 hook
+ * 内经 `lib/notify.ts` 门面呈现（固定前缀 + String(err)），不置 error 态。
+ * remove 返回 false（store miss）为幂等非错误。
  */
-export function useAgentInstances(): AgentInstancesState {
+export function useAgentInstances(root: string): AgentInstancesState {
   const [instances, setInstances] = useState<AgentInstanceRecord[]>([]);
+  const [defaultId, setDefaultId] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [defaultError, setDefaultError] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
 
   const refresh = useCallback(() => setTick((t) => t + 1), []);
-  const { save, remove, setDefault } = useAgentInstancesActions(refresh);
+  const { save, remove, setDefault } = useAgentInstancesActions(root, refresh);
 
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
     setError(null);
+    setDefaultError(null);
+    setDefaultId(null);
     ipc
       .listAgentInstances()
       .then((result) => {
@@ -65,16 +78,26 @@ export function useAgentInstances(): AgentInstancesState {
         setError(String(err));
         setLoading(false);
       });
+    ipc
+      .getDefaultAgentInstance(root)
+      .then((result) => {
+        if (cancelled) return;
+        setDefaultId(result);
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        setDefaultError(String(err));
+      });
     return () => {
       cancelled = true;
     };
-  }, [tick]);
+  }, [tick, root]);
 
-  return { instances, loading, error, save, remove, setDefault };
+  return { instances, defaultId, loading, error, defaultError, save, remove, setDefault };
 }
 
 /** 动作轨道：失败经 `lib/notify.ts` 门面呈现（不置 error 态），返回值仅供流程控制 */
-function useAgentInstancesActions(refresh: () => void) {
+function useAgentInstancesActions(root: string, refresh: () => void) {
   const save = useCallback(
     async (input: AgentInstanceSaveInput): Promise<AgentInstanceRecord | null> => {
       try {
@@ -109,17 +132,17 @@ function useAgentInstancesActions(refresh: () => void) {
   );
 
   const setDefault = useCallback(
-    async (id: number): Promise<AgentInstanceRecord | null> => {
+    async (id: number): Promise<boolean> => {
       try {
-        const record = await ipc.setDefaultAgentInstance(id);
+        await ipc.setDefaultAgentInstance(root, id);
         refresh();
-        return record;
+        return true;
       } catch (err: unknown) {
         notify('error', `${ACTION_ERROR_PREFIX.setDefault}${String(err)}`);
-        return null;
+        return false;
       }
     },
-    [refresh],
+    [refresh, root],
   );
 
   return { save, remove, setDefault };

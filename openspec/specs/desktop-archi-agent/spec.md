@@ -355,7 +355,7 @@ SDK 引擎 SHALL 提供专用**只读**工具 `archi_drift`（不在七通用工
 
 #### Scenario: 归属面全量与描述面同向
 
-- **WHEN** 在本仓（54 元素全 `off`）以缺省 scope 调用
+- **WHEN** 在本仓（全部元素 `gate` 为 `off`）以缺省 scope 调用
 - **THEN** `counts.scan.unmatched` 只剩真无主文件的计数（本仓为个位数），`matched` 非空；`summary` 零 `unmatchedFiles` 路径串（明细只在 `scope = "files"` 并经 `cap_result` 截断留痕）；工具描述含「归属面覆盖全部 `path` 非空元素」与「`errors` / `warnings` / `apiFindings` 非空即逐条修」，零「`gate` 全 `off` 时 `unmatchedFiles`」句
 
 #### Scenario: 描述面旧口径零残留

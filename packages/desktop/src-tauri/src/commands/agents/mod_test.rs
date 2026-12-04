@@ -1,5 +1,6 @@
-//! `commands::agents` 七管理命令的单元测试 + 「命令面 → 全局库持久化」组合
-//! 关系（AC-2 / AC-3 承载；AC-4 / AC-5 / AC-9 命令面半边回溯）。
+//! `commands::agents` 八管理命令的单元测试 + 「命令面 → 全局库持久化」组合
+//! 关系（AC-2 / AC-3 承载；AC-4 / AC-5 / AC-9 命令面半边回溯）。默认选择
+//! 命令按当前 workspace 库（root 寻址）另行覆盖。
 //!
 //! 装置沿 workspaces/mod_test.rs 既有先例：`#[tauri::command]` 保留原函数可
 //! 直调，以 `tauri::test::mock_app()`（MockRuntime，无窗口无事件循环）manage
@@ -17,17 +18,19 @@ use store::{
 };
 
 use super::{
-    delete_agent_instance, delete_agent_provider, list_agent_instances, list_agent_providers,
-    save_agent_instance, save_agent_provider, set_default_agent_instance, AgentProviderTuning,
+    delete_agent_instance, delete_agent_provider, get_default_agent_instance, list_agent_instances,
+    list_agent_providers, save_agent_instance, save_agent_provider, set_default_agent_instance,
+    AgentProviderTuning,
 };
 
 // ---------------------------------------------------------------------------
-// 装置：tempdir 数据根 + mock app 托管真实 WorkspaceStores
+// 装置：tempdir 数据根 + workspace 根 + mock app 托管真实 WorkspaceStores
 // ---------------------------------------------------------------------------
 
-/// 数据根临时环境：tempfile RAII，测试结束自动清理。
+/// 数据根 / workspace 根临时环境：tempfile RAII，测试结束自动清理。
 struct Env {
     data_dir: tempfile::TempDir,
+    ws_root: tempfile::TempDir,
 }
 
 impl Env {
@@ -36,7 +39,16 @@ impl Env {
             .prefix(&format!("agents-cmd-test-{tag}-data-"))
             .tempdir()
             .expect("创建数据根临时目录失败");
-        Self { data_dir }
+        let ws_root = tempfile::Builder::new()
+            .prefix(&format!("agents-cmd-test-{tag}-root-"))
+            .tempdir()
+            .expect("创建 workspace 根临时目录失败");
+        Self { data_dir, ws_root }
+    }
+
+    /// 当前 workspace root（默认选择命令的寻址入参）。
+    fn root(&self) -> String {
+        self.ws_root.path().to_string_lossy().into_owned()
     }
 }
 
@@ -331,7 +343,6 @@ fn agent命令_sdk新建携provider_ok_薄包装透传store落库记录() {
     )
     .expect("sdk 新建应成功");
     assert_eq!(sdk.provider_id, Some(provider.id));
-    assert!(!sdk.is_default, "新建恒非默认（默认标记唯一写口）");
     assert_eq!(
         list_agent_instances(state.clone()).unwrap(),
         vec![sdk],
@@ -341,7 +352,7 @@ fn agent命令_sdk新建携provider_ok_薄包装透传store落库记录() {
 
 /// 预置存量 cli 实例行（native_db 裸构造绕过 store 写入口拒面——命令面「存量
 /// 行更新拒」透传链的被测前提数据形态；须在 `app_with_stores` 之前落盘）。
-fn preset_cli_row(env: &Env, id: i64, name: &str, is_default: bool) {
+fn preset_cli_row(env: &Env, id: i64, name: &str) {
     let path = env.data_dir.path().join("desktop-global.redb");
     let mut models = native_db::Models::new();
     models
@@ -353,7 +364,6 @@ fn preset_cli_row(env: &Env, id: i64, name: &str, is_default: bool) {
     let rw = db.rw_transaction().expect("开启写事务失败");
     let mut instance = AgentInstanceRecord::new(name.to_owned(), AgentEngineKind::Cli, None);
     instance.id = id;
-    instance.is_default = is_default;
     rw.insert(instance).expect("写入存量 cli 行失败");
     rw.commit().expect("提交预置事务失败");
 }
@@ -409,7 +419,7 @@ fn save_agent_instance拒cli透传_新建与更新均逐字退役文案() {
 #[test]
 fn save_agent_instance存量cli行更新拒_含改engine整行透传store单点() {
     let env = Env::new("agent-cmd-reject-stored");
-    preset_cli_row(&env, 7, "存量cli", false);
+    preset_cli_row(&env, 7, "存量cli");
     let app = app_with_stores(&env);
     let state = app.state::<WorkspaceStores>();
     let provider = save_new_provider(&state, "整行端点", "sk-live-1234567890").expect("新建应成功");
@@ -443,24 +453,39 @@ fn save_agent_instance存量cli行更新拒_含改engine整行透传store单点(
 #[test]
 fn set_default_agent_instance拒cli目标_逐字透传且零写入() {
     let env = Env::new("agent-cmd-reject-default");
-    preset_cli_row(&env, 9, "默认cli", true);
+    preset_cli_row(&env, 9, "默认cli");
+    let app = app_with_stores(&env);
+    let state = app.state::<WorkspaceStores>();
+    let root = env.root();
+
+    // Cli 目标 id → Err（`validate_default_agent_instance` 单点校验透传），除
+    // StoreError::Db 通用前缀外逐字 CLI_TENANT_RETIRED（DD3）
+    let err = err_of(set_default_agent_instance(state.clone(), root.clone(), 9));
+    assert_eq!(err, format!("db: {CLI_TENANT_RETIRED}"), "实际: {err}");
+
+    // 零数据写入：workspace 默认选择未落
+    assert_eq!(
+        get_default_agent_instance(state.clone(), root).unwrap(),
+        None,
+        "Cli 目标拒收不写默认选择"
+    );
+}
+
+#[test]
+fn get_default_agent_instance_blank_root空读_非法root写err() {
+    let env = Env::new("agent-cmd-default-root");
     let app = app_with_stores(&env);
     let state = app.state::<WorkspaceStores>();
 
-    // Cli 目标 id → Err（store 单点校验透传），除 StoreError::Db 通用前缀外
-    // 逐字 CLI_TENANT_RETIRED（DD3）
-    let err = err_of(set_default_agent_instance(state.clone(), 9));
-    assert_eq!(err, format!("db: {CLI_TENANT_RETIRED}"), "实际: {err}");
-
-    // 零数据写入：存量默认 cli 不被顺手清（is_default 仍 true）
-    let default = state
-        .inner()
-        .global()
-        .default_agent_instance()
-        .unwrap()
-        .expect("默认解析应命中存量行");
-    assert_eq!(default.id, 9, "存量默认 cli 实例原样");
-    assert!(default.is_default, "不清 is_default（零数据写入）");
+    // 读语义：blank root 空结果
+    assert_eq!(
+        get_default_agent_instance(state.clone(), "  ".to_owned()).unwrap(),
+        None,
+        "blank root 读命令空结果"
+    );
+    // 写语义：blank root 非法入参 Err
+    let err = err_of(set_default_agent_instance(state.clone(), String::new(), 1));
+    assert!(err.contains("非法 root"), "写命令 blank root 应 Err: {err}");
 }
 
 #[test]
@@ -537,8 +562,9 @@ fn agent命令_sdk缺provider与悬空引用reject_store校验单点透传() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn agent命令_删默认agent后default解析none_set_default标记即切换返回更新后记录_list恰一默认() {
+fn agent命令_删默认agent后workspace默认清none_set_default标记即切换() {
     let env = Env::new("agent-default-cmd");
+    let root = env.root();
     let app = app_with_stores(&env);
     let state = app.state::<WorkspaceStores>();
     let provider = save_new_provider(&state, "默认端点", "sk-live-1234567890").expect("新建应成功");
@@ -560,32 +586,32 @@ fn agent命令_删默认agent后default解析none_set_default标记即切换返�
     .expect("第二实例新建应成功");
     assert_ne!(first.id, second.id);
 
-    // 标记默认 → 删除默认 agent → default 解析 None（store 同事务清标记）
-    set_default_agent_instance(state.clone(), first.id).expect("标记默认应成功");
-    assert!(delete_agent_instance(state.clone(), first.id).unwrap());
-    let stores = state.inner();
+    // 标记默认 → 删除默认 agent → 当前 workspace 默认清空（删除编排先行清理）
+    set_default_agent_instance(state.clone(), root.clone(), first.id).expect("标记默认应成功");
     assert_eq!(
-        stores.global().default_agent_instance().unwrap(),
+        get_default_agent_instance(state.clone(), root.clone()).unwrap(),
+        Some(first.id)
+    );
+    assert!(delete_agent_instance(state.clone(), first.id).unwrap());
+    assert_eq!(
+        get_default_agent_instance(state.clone(), root.clone()).unwrap(),
         None,
-        "删默认 agent 后 default_agent_instance 返回 None"
+        "删默认 agent 后当前 workspace 默认清空"
     );
 
-    // set_default 标记即切换：返回更新后记录，list 复核全局恰一默认
-    let switched = set_default_agent_instance(state.clone(), second.id).expect("标记即切换应成功");
-    assert_eq!(switched.id, second.id);
-    assert!(switched.is_default, "返回更新后记录");
-    let listed = list_agent_instances(state.clone()).unwrap();
-    let defaults: Vec<i64> = listed
-        .iter()
-        .filter(|record| record.is_default)
-        .map(|record| record.id)
-        .collect();
-    assert_eq!(defaults, vec![second.id], "list 复核全局恰一默认");
+    // set_default 标记即切换（单行覆盖）
+    set_default_agent_instance(state.clone(), root.clone(), second.id).expect("标记即切换应成功");
+    assert_eq!(
+        get_default_agent_instance(state.clone(), root).unwrap(),
+        Some(second.id),
+        "切换后默认为乙"
+    );
 }
 
 #[test]
 fn agent命令_set_default_miss与拒cli透传_删除miss幂等okfalse() {
     let env = Env::new("agent-cmd-miss");
+    let root = env.root();
     let app = app_with_stores(&env);
     let state = app.state::<WorkspaceStores>();
     let provider = save_new_provider(&state, "miss端点", "sk-live-1234567890").expect("新建应成功");
@@ -600,7 +626,8 @@ fn agent命令_set_default_miss与拒cli透传_删除miss幂等okfalse() {
 
     // set_default miss id（0 / -1 / i64::MAX）：既有「agent 不存在」Err 透传
     for id in [0_i64, -1, i64::MAX] {
-        let err = set_default_agent_instance(state.clone(), id).expect_err("miss id 应 Err");
+        let err = set_default_agent_instance(state.clone(), root.clone(), id)
+            .expect_err("miss id 应 Err");
         assert!(err.contains(&id.to_string()), "Err 携 id 语境，实际: {err}");
     }
 
@@ -610,19 +637,14 @@ fn agent命令_set_default_miss与拒cli透传_删除miss幂等okfalse() {
         "删除 miss 幂等返回 false"
     );
 
-    // 既有默认标记不受 miss 影响（miss 前 set_default 一次复核）+ 已默认幂等透传
-    set_default_agent_instance(state.clone(), agent.id).expect("标记应成功");
-    let again = set_default_agent_instance(state.clone(), agent.id).expect("已默认幂等透传");
-    assert!(again.is_default, "重复标记幂等仍为默认");
-    let _ = set_default_agent_instance(state.clone(), 999);
-    assert!(
-        state
-            .inner()
-            .global()
-            .default_agent_instance()
-            .unwrap()
-            .is_some(),
-        "miss Err 后既有默认标记不变"
+    // 既有默认选择不受 miss 影响（miss 前 set_default 一次复核）+ 已默认幂等
+    set_default_agent_instance(state.clone(), root.clone(), agent.id).expect("标记应成功");
+    set_default_agent_instance(state.clone(), root.clone(), agent.id).expect("重复标记幂等");
+    let _ = set_default_agent_instance(state.clone(), root.clone(), 999);
+    assert_eq!(
+        get_default_agent_instance(state.clone(), root).unwrap(),
+        Some(agent.id),
+        "miss Err 后既有默认选择不变"
     );
 }
 
@@ -666,7 +688,7 @@ fn 全部命令面err错误串不含api_key明文_错误只含name与id语境() 
             AgentEngineKind::Sdk,
             Some(999),
         )),
-        err_of(set_default_agent_instance(state.clone(), 999)),
+        err_of(set_default_agent_instance(state.clone(), env.root(), 999)),
     ];
     assert_eq!(errors.len(), 6, "六类 Err 场景全部在收集面");
 

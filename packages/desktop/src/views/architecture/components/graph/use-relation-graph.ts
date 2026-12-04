@@ -12,7 +12,8 @@ import { useMemo } from 'react';
 import { type ArchiElement, type ArchiGraph, type ArchiRelation } from '@/types/dto';
 
 const CHILD_NODE_SIZE = 20;
-const CHILD_NODE_GAP = 60;
+const CHILD_NODE_GAP = 80;
+const CHILD_LAYER_GAP = CHILD_NODE_GAP * 2;
 
 const OUTER_NODE_WIDTH = 160;
 const OUTER_NODE_HEIGHT = 36;
@@ -102,6 +103,37 @@ function toNeighborhood(graph: ArchiGraph, focus: string): Neighborhood {
   };
 }
 
+/**
+ * 依赖深度分层：依赖方（from）在第 0 层，沿 from → to 递增，
+ * 让箭头整体呈从左向右的阅读方向；环内节点无法定层，留在初始层。
+ */
+function dependencyLayers(relations: ArchiRelation[]): Map<string, number> {
+  const layers = new Map<string, number>();
+  const indegrees = new Map<string, number>();
+  const outgoing = new Map<string, string[]>();
+  for (const { from, to } of relations) {
+    if (!layers.has(from)) layers.set(from, 0);
+    if (!layers.has(to)) layers.set(to, 0);
+    indegrees.set(to, (indegrees.get(to) ?? 0) + 1);
+    const targets = outgoing.get(from);
+    if (targets) targets.push(to);
+    else outgoing.set(from, [to]);
+  }
+
+  const queue = [...layers.keys()].filter((fqn) => (indegrees.get(fqn) ?? 0) === 0);
+  for (let i = 0; i < queue.length; ++i) {
+    const from = queue[i];
+    const fromLayer = layers.get(from) ?? 0;
+    for (const to of outgoing.get(from) ?? []) {
+      layers.set(to, Math.max(layers.get(to) ?? 0, fromLayer + 1));
+      const remaining = (indegrees.get(to) ?? 0) - 1;
+      indegrees.set(to, remaining);
+      if (remaining === 0) queue.push(to);
+    }
+  }
+  return layers;
+}
+
 function runForceSimulation(elements: ArchiElement[], relations: ArchiRelation[]): PositionNode[] {
   const nodes: PositionNode[] = elements.map((element) => ({
     id: element.fqn,
@@ -116,18 +148,32 @@ function runForceSimulation(elements: ArchiElement[], relations: ArchiRelation[]
     target: to,
     weight: apis.length + 1,
   }));
+  const centerX = ((CHILD_NODE_SIZE + CHILD_NODE_GAP) * elements.length) / 2;
+  const layers = dependencyLayers(relations);
+  const maxLayer = Math.max(0, ...layers.values());
+  const layerX = (node: PositionNode): number => {
+    const layer = layers.get(node.id);
+    return layer === undefined ? centerX : centerX + (layer - maxLayer / 2) * CHILD_LAYER_GAP;
+  };
   const simulation = forceSimulation<PositionNode>(nodes)
     .force(
       'link',
       forceLink<PositionNode, SimulationLinkDatum<PositionNode>>(links)
         .id((d) => d.id)
-        .distance(CHILD_NODE_GAP)
-        .strength(0.6),
+        .distance(CHILD_NODE_GAP * 2)
+        .strength(0.9)
+        .iterations(5),
     )
     .force('charge', forceManyBody().strength(-300))
-    .force('collide', forceCollide().radius(CHILD_NODE_GAP).iterations(2))
-    .force('x', forceX(((CHILD_NODE_SIZE + CHILD_NODE_GAP) * elements.length) / 2).strength(0.12))
-    .force('y', forceY(((CHILD_NODE_SIZE + CHILD_NODE_GAP) * elements.length) / 2).strength(0.12))
+    .force(
+      'collide',
+      forceCollide()
+        .radius(CHILD_NODE_GAP * 0.6)
+        .strength(0.8)
+        .iterations(2),
+    )
+    .force('x', forceX(layerX).strength(0.2))
+    .force('y', forceY(((CHILD_NODE_SIZE + CHILD_NODE_GAP) * elements.length) / 2).strength(0.05))
     .stop();
 
   const ticks = Math.ceil(Math.log(simulation.alphaMin()) / Math.log(1 - simulation.alphaDecay()));

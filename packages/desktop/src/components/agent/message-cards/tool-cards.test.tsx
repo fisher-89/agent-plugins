@@ -157,7 +157,12 @@ describe('BUILD_IN_TOOL_CARDS：回退与错误结果', () => {
     expect(cardNode.querySelector('[data-status="error"]')).toBeTruthy();
 
     fireEvent.click(within(cardNode).getByRole('button'));
-    expect((await screen.findByTestId('block-tool-result')).textContent).toBe('命令失败');
+    // 高亮替身逐行产 `<h|原文>`：按行取文本，不依赖 textContent 的行间拼接
+    const result = await screen.findByTestId('block-tool-result');
+    const lines = Array.from(result.querySelectorAll('[data-slot="code-block-line"]')).map(
+      (line) => line.textContent ?? '',
+    );
+    expect(lines).toEqual(['<h|命令失败>']);
   });
 
   it('正常结果不以错误形态呈现（对照）', async () => {
@@ -175,7 +180,11 @@ describe('BUILD_IN_TOOL_CARDS：回退与错误结果', () => {
     expect(cardNode.querySelector('[data-status="error"]')).toBeNull();
 
     fireEvent.click(within(cardNode).getByRole('button'));
-    expect((await screen.findByTestId('block-tool-result')).textContent).toBe('ok');
+    const result = await screen.findByTestId('block-tool-result');
+    const lines = Array.from(result.querySelectorAll('[data-slot="code-block-line"]')).map(
+      (line) => line.textContent ?? '',
+    );
+    expect(lines).toEqual(['<h|ok>']);
   });
 });
 

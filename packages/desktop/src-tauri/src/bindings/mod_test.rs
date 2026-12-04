@@ -187,6 +187,7 @@ const COMMAND_WRAPPERS: &[&str] = &[
     "notificationMarkRead",
     "notificationMarkAllRead",
     "notificationRecord",
+    "getDefaultAgentInstance",
 ];
 
 /// 38 条命令的 IPC 命令名（snake_case，invoke 目标；补录口径同上）。
@@ -253,6 +254,7 @@ const COMMAND_NAMES: &[&str] = &[
     "notification_mark_read",
     "notification_mark_all_read",
     "notification_record",
+    "get_default_agent_instance",
 ];
 
 /// 全部出线 DTO 类型名（产物 Types 段的 `export type` 全集）。
@@ -1240,17 +1242,18 @@ fn command清单补录_app_environment后38条且既有锚点与在册命令保�
     // 本变更范围）：条目数 37 → 38（app_environment，登记序即 all_commands!
     // 末尾），首锚不变、尾锚随新命令后移
     // 合并侧两变更各补录一条（架构页文件树 + agent_answer）：条目数 48 → 50；
-    // 其后补 agent_steer（50 → 51）；archi_relation（56 → 57）；本变更再补五条
-    // 通知域命令（57 → 62，登记序即 all_commands! 末尾）
+    // 其后补 agent_steer（50 → 51）；archi_relation（56 → 57）；通知域五条
+    // （57 → 62）；本变更再补 get_default_agent_instance（62 → 63，登记序即
+    // all_commands! 末尾，既有前缀零位移）
     assert_eq!(
         COMMAND_NAMES.len(),
-        62,
-        "命令清单本变更补录五条（通知域，57 → 62）"
+        63,
+        "命令清单本变更补录一条（workspace 默认读取，62 → 63）"
     );
     assert_eq!(
         COMMAND_WRAPPERS.len(),
-        62,
-        "包装清单本变更补录五条（通知域，57 → 62）"
+        63,
+        "包装清单本变更补录一条（workspace 默认读取，62 → 63）"
     );
     assert!(
         COMMAND_NAMES.contains(&"agent_steer"),
@@ -1263,12 +1266,12 @@ fn command清单补录_app_environment后38条且既有锚点与在册命令保�
     assert_eq!(COMMAND_NAMES.first(), Some(&"list_changes"));
     assert_eq!(
         COMMAND_NAMES.last(),
-        Some(&"notification_record"),
-        "尾锚随通知域五命令后移（登记序末尾）"
+        Some(&"get_default_agent_instance"),
+        "尾锚随默认读取命令后移（登记序末尾）"
     );
     assert_eq!(
         COMMAND_WRAPPERS.last(),
-        Some(&"notificationRecord"),
+        Some(&"getDefaultAgentInstance"),
         "包装尾锚同式随动"
     );
     assert!(
@@ -1935,15 +1938,15 @@ fn 登记面_新命令为清单末条且既有清单零遗漏() {
         "invoke 目标在产物中恰一次"
     );
 
-    // 清单末条随尾部追加随动：通知域五条登记在 `readFile` 之后，
-    // `notificationRecord` 因而是末条（既有条目零位移——`appEnvironment` /
+    // 清单末条随尾部追加随动：默认读取命令登记在通知域五条之后，
+    // `getDefaultAgentInstance` 因而是末条（既有条目零位移——`appEnvironment` /
     // `archiDrift` / `readFile` 仍在册且各恰一次，见上）
-    let index = content.find("notificationRecord:").expect("包装在场");
+    let index = content.find("getDefaultAgentInstance:").expect("包装在场");
     let tail = &content[index..];
     let line_end = tail.find('\n').expect("包装行有换行");
     assert!(
         tail[line_end + 1..].starts_with("};"),
-        "notificationRecord 为清单末条（生成物中其后即对象收尾）"
+        "getDefaultAgentInstance 为清单末条（生成物中其后即对象收尾）"
     );
 
     // 清单是产物的子集：逐条命中（历史缺录的滞后债不在本变更范围）
@@ -2034,8 +2037,8 @@ fn archi命令族在册且既有条目零位移() {
         );
     }
 
-    // 尾部追加：新命令位于 `app_environment` 之后且序固定（通知域五条在本族
-    // 之后按登记序追加，故尾部清单含 16 条）
+    // 尾部追加：新命令位于 `app_environment` 之后且序固定（通知域五条与默认
+    // 读取命令在本族之后按登记序追加，故尾部清单含 17 条）
     let tail_start = COMMAND_NAMES
         .iter()
         .position(|name| *name == "app_environment")
@@ -2060,6 +2063,7 @@ fn archi命令族在册且既有条目零位移() {
             "notification_mark_read",
             "notification_mark_all_read",
             "notification_record",
+            "get_default_agent_instance",
         ],
         "archi 命令尾部追加（既有条目零位移）"
     );
@@ -2509,14 +2513,14 @@ fn 登记面_架构页会话清单命令在册() {
     );
 }
 
-/// 边界：命令总数 51 → 62（累计补录含本变更通知域五条），两份清单条目数持衡
-///（漏登记或重复登记即红）。
+/// 边界：命令总数 51 → 63（累计补录含本变更默认读取一条），两份清单条目数
+/// 持衡（漏登记或重复登记即红）。
 #[test]
 fn 登记面_命令总数加三且两清单持衡() {
-    assert_eq!(COMMAND_NAMES.len(), 62, "累计补录后的命令总数（51 → 62）");
+    assert_eq!(COMMAND_NAMES.len(), 63, "累计补录后的命令总数（51 → 63）");
     assert_eq!(
         COMMAND_WRAPPERS.len(),
-        62,
+        63,
         "包装清单条目数与 invoke 清单持衡（一一对应）"
     );
 }
@@ -2651,8 +2655,8 @@ const ARCHI_DRIFT_DTO_TYPES: [&str; 13] = [
     "ArchiUnresolvedFile",
 ];
 
-/// 正向（AC-20）：`archi_drift` 在册（`read_file` 之后为通用读命令，本变更再追加
-/// 通知域五条，尾锚随动）。
+/// 正向（AC-20）：`archi_drift` 在册（`read_file` 之后为通用读命令，其后追加通知
+/// 域五条与默认读取命令，尾锚随动）。
 #[test]
 fn archi_drift登记面加一且尾锚随动() {
     assert!(
@@ -2665,12 +2669,12 @@ fn archi_drift登记面加一且尾锚随动() {
     );
     assert_eq!(
         COMMAND_NAMES.last(),
-        Some(&"notification_record"),
-        "尾锚为通知域落库命令（通知域五条最后登记）"
+        Some(&"get_default_agent_instance"),
+        "尾锚为 workspace 默认读取命令（登记末尾）"
     );
     assert_eq!(
         COMMAND_WRAPPERS.last(),
-        Some(&"notificationRecord"),
+        Some(&"getDefaultAgentInstance"),
         "包装清单同序尾锚"
     );
     // 既有前缀零位移：前 57 条的尾锚仍是通用读命令
@@ -2980,24 +2984,24 @@ fn 登记面_三新命令在两清单与生成物各在册() {
     }
 }
 
-/// 正向：总数锚 51 → 62（逐变更叠加，两份清单持衡、一一对应）；
-/// 尾锚随通知域五条追加落到 `notification_record`，既有 57 条前缀零位移。
+/// 正向：总数锚 51 → 63（逐变更叠加，两份清单持衡、一一对应）；
+/// 尾锚随默认读取命令追加落到 `get_default_agent_instance`，既有 57 条前缀零位移。
 #[test]
 fn 登记面_总数五十且尾锚零位移() {
-    assert_eq!(COMMAND_NAMES.len(), 62, "命令清单总数 51 → 62");
+    assert_eq!(COMMAND_NAMES.len(), 63, "命令清单总数 51 → 63");
     assert_eq!(
         COMMAND_WRAPPERS.len(),
-        62,
+        63,
         "包装清单条目数与 invoke 清单持衡（一一对应）"
     );
     assert_eq!(
         COMMAND_NAMES.last(),
-        Some(&"notification_record"),
-        "尾锚为通知域落库命令（通知域五条最后登记）"
+        Some(&"get_default_agent_instance"),
+        "尾锚为 workspace 默认读取命令（登记末尾）"
     );
     assert_eq!(
         COMMAND_WRAPPERS.last(),
-        Some(&"notificationRecord"),
+        Some(&"getDefaultAgentInstance"),
         "包装清单同序尾锚"
     );
     assert_eq!(
@@ -3710,8 +3714,8 @@ fn 文件树四类型与命令在双产物在册() {
 }
 
 /// 边界（AC-14 / 尾锚判据）：既有清单条目零位移——新增项只插在 archi 段尾部，
-/// `read_file` / `readFile` 仍是既有 57 条前缀的末条（本变更的通知域五条在其后
-/// 追加，全量尾锚随动到 `notification_record`）。
+/// `read_file` / `readFile` 仍是既有 57 条前缀的末条（通知域五条与默认读取命令
+/// 在其后追加，全量尾锚随动到 `get_default_agent_instance`）。
 #[test]
 fn 文件树登记面尾锚零位移() {
     let _lock = lock();
@@ -3729,12 +3733,12 @@ fn 文件树登记面尾锚零位移() {
     );
     assert_eq!(
         COMMAND_NAMES.last(),
-        Some(&"notification_record"),
-        "全量尾锚随通知域五条追加"
+        Some(&"get_default_agent_instance"),
+        "全量尾锚随默认读取命令追加"
     );
     assert_eq!(
         COMMAND_WRAPPERS.last(),
-        Some(&"notificationRecord"),
+        Some(&"getDefaultAgentInstance"),
         "包装清单全量尾锚同序"
     );
     // archi 段在清单中的相邻序：archi_file_tree 紧跟 archi_drift
@@ -4610,12 +4614,13 @@ fn 生成物_关系面清单与产物双向自洽() {
 // zod 三表项齐备、`all_commands!` 登记面锚
 // ---------------------------------------------------------------------------
 
-/// 正向：五命令 / 五包装按登记序落在清单末尾，既有前缀零位移（首锚与 57 条
-/// 前缀逐条不变）。
+/// 正向：五命令 / 五包装按登记序连续追加（其后默认读取命令为末条），既有前缀
+/// 零位移（首锚与 57 条前缀逐条不变）。
 #[test]
 fn 通知五命令按登记序追加且既有前缀零位移() {
+    let end = COMMAND_NAMES.len() - 1;
     assert_eq!(
-        &COMMAND_NAMES[COMMAND_NAMES.len() - 5..],
+        &COMMAND_NAMES[end - 5..end],
         &[
             "notification_subscribe",
             "notification_list",
@@ -4626,7 +4631,7 @@ fn 通知五命令按登记序追加且既有前缀零位移() {
         "invoke 名按 all_commands! 登记序追加"
     );
     assert_eq!(
-        &COMMAND_WRAPPERS[COMMAND_WRAPPERS.len() - 5..],
+        &COMMAND_WRAPPERS[end - 5..end],
         &[
             "notificationSubscribe",
             "notificationList",
@@ -4635,6 +4640,16 @@ fn 通知五命令按登记序追加且既有前缀零位移() {
             "notificationRecord",
         ],
         "包装名与 invoke 名同序"
+    );
+    assert_eq!(
+        COMMAND_NAMES.last(),
+        Some(&"get_default_agent_instance"),
+        "默认读取命令为末条"
+    );
+    assert_eq!(
+        COMMAND_WRAPPERS.last(),
+        Some(&"getDefaultAgentInstance"),
+        "包装尾锚同序"
     );
     assert_eq!(
         COMMAND_NAMES.len(),

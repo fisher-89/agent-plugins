@@ -1,5 +1,7 @@
 import { BaseEdge, type EdgeProps, useInternalNode } from '@xyflow/react';
 
+import { EdgeArrowMarker } from './edge-arrow';
+
 export function StraightEdge({ id, source, target, markerEnd, style, data }: EdgeProps) {
   const sourceNode = useInternalNode(source);
   const targetNode = useInternalNode(target);
@@ -64,19 +66,7 @@ export function StraightEdge({ id, source, target, markerEnd, style, data }: Edg
 
   return (
     <>
-      <defs>
-        <marker
-          id={customMarkerId}
-          viewBox="0 0 10 10"
-          refX="8" // 8 让箭头尖端刚好贴合 endX, endY（即节点边缘）
-          refY="5"
-          markerWidth="12"
-          markerHeight="12"
-          orient="auto-start-reverse"
-        >
-          <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill={strokeColor} />
-        </marker>
-      </defs>
+      <EdgeArrowMarker id={customMarkerId} color={strokeColor} />
 
       <BaseEdge
         id={id}

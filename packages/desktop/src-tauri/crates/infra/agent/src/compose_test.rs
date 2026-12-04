@@ -127,8 +127,10 @@ fn seed_provider_at(stores: &WorkspaceStores, name: &str, base_url: &str) -> i64
         .id
 }
 
-/// sdk 实例 fixture（可指定 provider_id 与默认标记）。
-fn seed_sdk_instance(stores: &WorkspaceStores, name: &str, provider_id: Option<i64>) -> i64 {
+/// sdk 实例 fixture（可指定 provider_id；同时置当前 workspace 默认——缺省
+/// 解析路径的前提数据形态）。
+fn seed_sdk_instance(env: &DualEnv, name: &str, provider_id: Option<i64>) -> i64 {
+    let stores = env.stores();
     let id = stores
         .global()
         .upsert_agent_instance(AgentInstanceRecord::new(
@@ -138,16 +140,16 @@ fn seed_sdk_instance(stores: &WorkspaceStores, name: &str, provider_id: Option<i
         ))
         .expect("落 sdk 实例 fixture")
         .id;
-    stores
-        .global()
-        .set_default_agent_instance(id)
-        .expect("置默认实例 fixture");
+    env.store()
+        .set_default_agent_instance_id(id)
+        .expect("置 workspace 默认实例 fixture");
     id
 }
 
 /// 预置存量全局库并写入 cli 实例行（native_db 裸构造绕过 store 写入口拒面
 /// ——「存量 cli 行」为 AC-4 / AC-5 拒收行为的被测前提数据形态；须在
-/// `WorkspaceStores::open` 之前落盘，返回记录 id）。
+/// `WorkspaceStores::open` 之前落盘，返回记录 id）。`is_default` 为真时在
+/// 打开两级库后写入当前 workspace 默认选择。
 fn preset_cli_instance(env: &DualEnv, id: i64, name: &str, is_default: bool) -> i64 {
     let path = env.data_root.path().join("desktop-global.redb");
     let mut models = Models::new();
@@ -160,9 +162,15 @@ fn preset_cli_instance(env: &DualEnv, id: i64, name: &str, is_default: bool) -> 
     let rw = db.rw_transaction().expect("开启写事务失败");
     let mut instance = store::AgentInstanceRecord::new(name.to_owned(), AgentEngineKind::Cli, None);
     instance.id = id;
-    instance.is_default = is_default;
     rw.insert(instance).expect("写入存量 cli 实例失败");
     rw.commit().expect("提交预置事务失败");
+    // 释放预置库句柄后方可经 WorkspaceStores 二次打开同一文件
+    drop(db);
+    if is_default {
+        env.store()
+            .set_default_agent_instance_id(id)
+            .expect("置 workspace 默认 cli 实例 fixture");
+    }
     id
 }
 
@@ -243,7 +251,7 @@ async fn 缺省解析默认sdk实例_快照承接provider组装与high档模型(
     let env = DualEnv::new("default-sdk");
     let stores = env.stores();
     let provider_id = seed_provider(stores, "解析供应");
-    seed_sdk_instance(stores, "解析实例", Some(provider_id));
+    seed_sdk_instance(&env, "解析实例", Some(provider_id));
 
     let composed = compose_turn(
         stores,
@@ -292,7 +300,7 @@ async fn 快照模型按轮级档位定型_low轮取低档high轮取高档() {
     let env = DualEnv::new("model-level");
     let stores = env.stores();
     let provider_id = seed_provider(stores, "双档供应");
-    seed_sdk_instance(stores, "双档实例", Some(provider_id));
+    seed_sdk_instance(&env, "双档实例", Some(provider_id));
     let composed = compose_turn(
         stores,
         Arc::new(StopRegistry::new()),
@@ -405,15 +413,13 @@ fn 缺省发起默认实例为存量cli_同臂同文案拒且不清默认标记�
         error, CLI_TENANT_RETIRED,
         "缺省路径同臂同文案（AC-5 缺省发起半边），实际: {error}"
     );
-    // 不清 is_default、零数据写入（拒收先于任何写面）
-    let default = stores
-        .global()
-        .default_agent_instance()
-        .expect("default 解析应成功")
-        .expect("默认实例仍在库");
-    assert_eq!(default.id, cli_id, "存量默认 cli 实例原样在库");
-    assert!(default.is_default, "拒收不清 is_default");
+    // 不清 workspace 默认选择、零数据写入（拒收先于任何写面）
     let store = stores.for_root(&env.root()).expect("for_root 应成功");
+    assert_eq!(
+        store.default_agent_instance_id().expect("默认解析应成功"),
+        Some(cli_id),
+        "存量默认 cli 选择原样在库（拒收不清）"
+    );
     assert!(
         store
             .list_sessions(None, None,)
@@ -484,7 +490,7 @@ async fn provider引用完整性守卫使悬空成因不可达_解析照常成�
     // resolve 单点的「引用 provider 不存在」分支为存量数据兜底：store 写入口
     // 以引用完整性守卫（provider 被引用禁止删除）使悬空状态经真库 API 不可达
     let provider_id = seed_provider(stores, "被引用供应");
-    seed_sdk_instance(stores, "引用实例", Some(provider_id));
+    seed_sdk_instance(&env, "引用实例", Some(provider_id));
 
     let removed = stores.global().remove_agent_provider(provider_id);
     let error = match removed {
@@ -539,7 +545,7 @@ async fn continue快照校验通过时begin成功且会话行不重复建() {
     let env = DualEnv::new("continue-ok");
     let stores = env.stores();
     let provider_id = seed_provider(stores, "续话供应");
-    seed_sdk_instance(stores, "续话实例", Some(provider_id));
+    seed_sdk_instance(&env, "续话实例", Some(provider_id));
     let store = stores.for_root(&env.root()).expect("for_root 应成功");
     seed_sdk_session(&store, "ses-continue-ok", Some("sdk-11-1727000000001"));
     seed_transcript(&store, "ses-continue-ok");
@@ -586,7 +592,7 @@ fn continue会话不存在时显式失败() {
     let env = DualEnv::new("continue-404");
     let stores = env.stores();
     let provider_id = seed_provider(stores, "续话404供应");
-    seed_sdk_instance(stores, "续话404实例", Some(provider_id));
+    seed_sdk_instance(&env, "续话404实例", Some(provider_id));
 
     let composed = compose_turn(
         stores,
@@ -620,7 +626,7 @@ fn continue跨引擎续会话被快照比对拒绝() {
     let env = DualEnv::new("cross-engine");
     let stores = env.stores();
     let provider_id = seed_provider(stores, "跨引擎供应");
-    seed_sdk_instance(stores, "跨引擎实例", Some(provider_id));
+    seed_sdk_instance(&env, "跨引擎实例", Some(provider_id));
     let store = stores.for_root(&env.root()).expect("for_root 应成功");
     // cli 产出的会话以 sdk 解析 Continue：快照 engine ≠ 解析 kind
     let cli_session = SessionRecord {
@@ -673,7 +679,7 @@ async fn continue未开轮会话首轮放行并定型快照() {
     let env = DualEnv::new("unstarted-first-turn");
     let stores = env.stores();
     let provider_id = seed_provider(stores, "首轮供应");
-    seed_sdk_instance(stores, "首轮实例", Some(provider_id));
+    seed_sdk_instance(&env, "首轮实例", Some(provider_id));
     let store = stores.for_root(&env.root()).expect("for_root 应成功");
     // 未开轮：无引擎句柄（建档预建空会话形态）
     seed_sdk_session(&store, "ses-fresh", None);
@@ -723,7 +729,7 @@ async fn continue已开轮但句柄未上报仍走续会话治理() {
     let env = DualEnv::new("ran-no-handle");
     let stores = env.stores();
     let provider_id = seed_provider(stores, "缺柄供应");
-    seed_sdk_instance(stores, "缺柄实例", Some(provider_id));
+    seed_sdk_instance(&env, "缺柄实例", Some(provider_id));
     let store = stores.for_root(&env.root()).expect("for_root 应成功");
     // 无引擎句柄，但已有轮行（开过轮）
     seed_sdk_session(&store, "ses-ran", None);
@@ -781,7 +787,7 @@ async fn 续会话缺引擎句柄不再硬拒_prior_handle透传none照常续接
     let env = DualEnv::new("remote-missing");
     let stores = env.stores();
     let provider_id = seed_provider(stores, "句柄缺失供应");
-    seed_sdk_instance(stores, "句柄缺失实例", Some(provider_id));
+    seed_sdk_instance(&env, "句柄缺失实例", Some(provider_id));
     let store = stores.for_root(&env.root()).expect("for_root 应成功");
     seed_sdk_session(&store, "ses-no-remote", None);
     seed_transcript(&store, "ses-no-remote");
@@ -834,7 +840,7 @@ async fn 装配产物真实驱动_sdk轮失败收敛且会话行轮行转录齐�
     let env = DualEnv::new("drive-real");
     let stores = env.stores();
     let provider_id = seed_provider(stores, "驱动供应");
-    seed_sdk_instance(stores, "驱动实例", Some(provider_id));
+    seed_sdk_instance(&env, "驱动实例", Some(provider_id));
 
     let composed = compose_turn(
         stores,
@@ -898,7 +904,7 @@ async fn 装配产物含查询面_continue校验经真实库行成立() {
     let env = DualEnv::new("query-assemble");
     let stores = env.stores();
     let provider_id = seed_provider(stores, "查询面供应");
-    seed_sdk_instance(stores, "查询面实例", Some(provider_id));
+    seed_sdk_instance(&env, "查询面实例", Some(provider_id));
     let store = stores.for_root(&env.root()).expect("for_root 应成功");
     seed_sdk_session(&store, "ses-query", Some("sdk-77"));
     seed_transcript(&store, "ses-query");
@@ -941,8 +947,7 @@ fn preset_global_with_providerless_sdk_instance(path: &Path, name: &str) {
         .create(&models, path)
         .expect("预置存量全局库失败");
     let rw = db.rw_transaction().expect("开启写事务失败");
-    let mut instance = store::AgentInstanceRecord::new(name.to_owned(), AgentEngineKind::Sdk, None);
-    instance.is_default = true;
+    let instance = store::AgentInstanceRecord::new(name.to_owned(), AgentEngineKind::Sdk, None);
     rw.insert(instance)
         .expect("写入缺 provider 的 sdk 实例失败");
     rw.commit().expect("提交预置事务失败");
@@ -957,6 +962,10 @@ fn sdk实例缺provider_id的存量形态解析err引导管理页() {
         "存量实例",
     );
     let stores = env.stores();
+    // 该存量实例（id=0）即当前 workspace 默认
+    env.store()
+        .set_default_agent_instance_id(0)
+        .expect("置默认实例 fixture");
 
     let error = err_of(compose_turn(
         stores,
@@ -995,14 +1004,15 @@ fn resolve_sdk臂透传provider的context_length() {
     let env = DualEnv::new("ctx-window");
     let stores = env.stores();
     let provider_id = seed_provider_with_context_length(stores, "窗长供应", Some(200_000));
-    let instance_id = seed_sdk_instance(stores, "窗长实例", Some(provider_id));
+    let instance_id = seed_sdk_instance(&env, "窗长实例", Some(provider_id));
 
     // 解析单点产物（compose_test 为 compose 子模块，可考私有解析产物）：
     // context_window == Some(200_000)，其余装配面不变
-    let resolved = match super::resolve_agent_engine(stores, Some(instance_id)) {
-        Ok(resolved) => resolved,
-        Err(error) => panic!("解析应成功: {error}"),
-    };
+    let resolved =
+        match super::resolve_agent_engine(stores, env.store().as_ref(), Some(instance_id)) {
+            Ok(resolved) => resolved,
+            Err(error) => panic!("解析应成功: {error}"),
+        };
     assert_eq!(
         resolved.context_window,
         Some(200_000),
@@ -1024,12 +1034,13 @@ fn resolve_provider缺列时透传none不落128k字面() {
     let stores = env.stores();
     // seed_provider 固定 context_length = None（含 V1 升级读入的旧记录形态）
     let provider_id = seed_provider(stores, "缺列供应");
-    let instance_id = seed_sdk_instance(stores, "缺列实例", Some(provider_id));
+    let instance_id = seed_sdk_instance(&env, "缺列实例", Some(provider_id));
 
-    let resolved = match super::resolve_agent_engine(stores, Some(instance_id)) {
-        Ok(resolved) => resolved,
-        Err(error) => panic!("解析应成功: {error}"),
-    };
+    let resolved =
+        match super::resolve_agent_engine(stores, env.store().as_ref(), Some(instance_id)) {
+            Ok(resolved) => resolved,
+            Err(error) => panic!("解析应成功: {error}"),
+        };
     assert_eq!(
         resolved.context_window, None,
         "缺列透传 None（缺省启发式归 ContextDefense::resolve，组合根不落 128_000 字面）"
@@ -1042,7 +1053,11 @@ fn resolve_cli臂逐字拒收退役文案() {
     let cli_id = preset_cli_instance(&env, 43, "cli窗长实例", false);
     let stores = env.stores();
 
-    let error = err_of(super::resolve_agent_engine(stores, Some(cli_id)));
+    let error = err_of(super::resolve_agent_engine(
+        stores,
+        env.store().as_ref(),
+        Some(cli_id),
+    ));
 
     assert_eq!(
         error, CLI_TENANT_RETIRED,
@@ -1063,7 +1078,7 @@ async fn 注入实例消费_会话行轮行落注入库且异根库零行() {
     let env = DualEnv::new("inject-isolation");
     let stores = env.stores();
     let provider_id = seed_provider(stores, "注入消费供应");
-    let sdk_id = seed_sdk_instance(stores, "注入消费实例", Some(provider_id));
+    let sdk_id = seed_sdk_instance(&env, "注入消费实例", Some(provider_id));
     let root_b = tempfile::Builder::new()
         .prefix("compose-test-inject-other-root-")
         .tempdir()
@@ -1594,7 +1609,7 @@ fn 续会话id边界空串与超长与特殊字符均走会话不存在分支不
     let env = DualEnv::new("session-id-edge");
     let stores = env.stores();
     let provider_id = seed_provider(stores, "边界供应");
-    seed_sdk_instance(stores, "边界实例", Some(provider_id));
+    seed_sdk_instance(&env, "边界实例", Some(provider_id));
     let composed = compose_turn(
         stores,
         Arc::new(StopRegistry::new()),
@@ -1631,7 +1646,7 @@ async fn 新会话快照携实例id_缺省与显式路径同填some() {
     let env = DualEnv::new("snapshot-instance");
     let stores = env.stores();
     let provider_id = seed_provider(stores, "快照供应");
-    let sdk_id = seed_sdk_instance(stores, "快照实例", Some(provider_id));
+    let sdk_id = seed_sdk_instance(&env, "快照实例", Some(provider_id));
     let store = stores.for_root(&env.root()).expect("for_root 应成功");
 
     // 显式路径：快照携实例 id（DD8）
@@ -1964,7 +1979,7 @@ async fn 装配产物真实驱动_explore来源runstarted报六工具加专用�
     let env = DualEnv::new("drive-explore");
     let stores = env.stores();
     let provider_id = seed_provider(stores, "驱动供应explore");
-    seed_sdk_instance(stores, "驱动实例explore", Some(provider_id));
+    seed_sdk_instance(&env, "驱动实例explore", Some(provider_id));
     let store = stores.for_root(&env.root()).expect("for_root 应成功");
 
     // 预建空会话（占位建档同事务回写）→ Continue 首轮
@@ -2034,7 +2049,7 @@ async fn 装配产物真实驱动_debug来源runstarted报七名() {
     let env = DualEnv::new("drive-debug");
     let stores = env.stores();
     let provider_id = seed_provider(stores, "驱动供应debug");
-    seed_sdk_instance(stores, "驱动实例debug", Some(provider_id));
+    seed_sdk_instance(&env, "驱动实例debug", Some(provider_id));
     let store = stores.for_root(&env.root()).expect("for_root 应成功");
 
     let composed = compose_turn(
@@ -2081,7 +2096,7 @@ async fn explore装配不破坏失败收敛语义() {
     let env = DualEnv::new("explore-failure");
     let stores = env.stores();
     let provider_id = seed_provider(stores, "驱动供应失败面");
-    seed_sdk_instance(stores, "驱动实例失败面", Some(provider_id));
+    seed_sdk_instance(&env, "驱动实例失败面", Some(provider_id));
     let store = stores.for_root(&env.root()).expect("for_root 应成功");
 
     let record = store
@@ -2255,7 +2270,7 @@ async fn compose_turn注入缝生效_begin后会话在传入streams中可订阅(
     let env = DualEnv::new("streams-inject");
     let stores = env.stores();
     let provider_id = seed_provider(stores, "注入缝供应");
-    seed_sdk_instance(stores, "注入缝实例", Some(provider_id));
+    seed_sdk_instance(&env, "注入缝实例", Some(provider_id));
     let streams = Arc::new(SessionStreamRegistry::new());
 
     let composed = compose_turn(
@@ -2293,7 +2308,7 @@ async fn exec轨真实驱动_注册表订阅端收failed终态且started_at与�
     let env = DualEnv::new("streams-exec-drive");
     let stores = env.stores();
     let provider_id = seed_provider(stores, "exec 轨供应");
-    seed_sdk_instance(stores, "exec 轨实例", Some(provider_id));
+    seed_sdk_instance(&env, "exec 轨实例", Some(provider_id));
     let streams = Arc::new(SessionStreamRegistry::new());
 
     let composed = compose_turn(
@@ -2357,7 +2372,7 @@ async fn change轨真实驱动_同一streams收终态且run_update出口照常()
     let env = DualEnv::new("streams-change-drive");
     let stores = env.stores();
     let provider_id = seed_provider(stores, "change 轨供应");
-    seed_sdk_instance(stores, "change 轨实例", Some(provider_id));
+    seed_sdk_instance(&env, "change 轨实例", Some(provider_id));
     let streams = Arc::new(SessionStreamRegistry::new());
 
     let composed = compose_turn(
@@ -2597,7 +2612,7 @@ async fn stop与streams两表互不串台_收口后两表同时除名() {
     let env = DualEnv::new("streams-vs-stop");
     let stores = env.stores();
     let provider_id = seed_provider(stores, "两表供应");
-    seed_sdk_instance(stores, "两表实例", Some(provider_id));
+    seed_sdk_instance(&env, "两表实例", Some(provider_id));
     let registry = Arc::new(StopRegistry::new());
     let streams = Arc::new(SessionStreamRegistry::new());
 
@@ -2649,7 +2664,7 @@ async fn 两次compose_turn共享同一streams_条目并存互不覆盖() {
     let env = DualEnv::new("streams-shared");
     let stores = env.stores();
     let provider_id = seed_provider(stores, "共享供应");
-    seed_sdk_instance(stores, "共享实例", Some(provider_id));
+    seed_sdk_instance(&env, "共享实例", Some(provider_id));
     let streams = Arc::new(SessionStreamRegistry::new());
 
     let exec_track = compose_turn(
@@ -2782,12 +2797,13 @@ fn resolve_sdk臂透传provider协议且其余字段逐字段保真() {
             Some(200_000),
             None,
         );
-        let instance_id = seed_sdk_instance(stores, "协议实例", Some(provider_id));
+        let instance_id = seed_sdk_instance(&env, "协议实例", Some(provider_id));
 
-        let resolved = match super::resolve_agent_engine(stores, Some(instance_id)) {
-            Ok(resolved) => resolved,
-            Err(error) => panic!("解析应成功: {error}"),
-        };
+        let resolved =
+            match super::resolve_agent_engine(stores, env.store().as_ref(), Some(instance_id)) {
+                Ok(resolved) => resolved,
+                Err(error) => panic!("解析应成功: {error}"),
+            };
         assert_eq!(
             resolved.config.protocol, expected,
             "provider 协议 {protocol:?} 经 map_protocol 一对一抵达连接配置"
@@ -2818,12 +2834,13 @@ fn resolve_sdk臂透传provider的max_tokens旁路() {
         Some(200_000),
         Some(8192),
     );
-    let instance_id = seed_sdk_instance(stores, "上限实例", Some(provider_id));
+    let instance_id = seed_sdk_instance(&env, "上限实例", Some(provider_id));
 
-    let resolved = match super::resolve_agent_engine(stores, Some(instance_id)) {
-        Ok(resolved) => resolved,
-        Err(error) => panic!("解析应成功: {error}"),
-    };
+    let resolved =
+        match super::resolve_agent_engine(stores, env.store().as_ref(), Some(instance_id)) {
+            Ok(resolved) => resolved,
+            Err(error) => panic!("解析应成功: {error}"),
+        };
     assert_eq!(
         resolved.max_tokens,
         Some(8192),
@@ -2852,12 +2869,13 @@ fn resolve_sdk臂双可空列四组合独立携带且不落缺省字面() {
             context_length,
             max_tokens,
         );
-        let instance_id = seed_sdk_instance(stores, "双空列实例", Some(provider_id));
+        let instance_id = seed_sdk_instance(&env, "双空列实例", Some(provider_id));
 
-        let resolved = match super::resolve_agent_engine(stores, Some(instance_id)) {
-            Ok(resolved) => resolved,
-            Err(error) => panic!("解析应成功: {error}"),
-        };
+        let resolved =
+            match super::resolve_agent_engine(stores, env.store().as_ref(), Some(instance_id)) {
+                Ok(resolved) => resolved,
+                Err(error) => panic!("解析应成功: {error}"),
+            };
         assert_eq!(
             resolved.context_window, context_length,
             "窗长列原样携带（组合 {context_length:?} / {max_tokens:?}）"
@@ -2880,11 +2898,12 @@ fn resolve_sdk臂双可空列四组合独立携带且不落缺省字面() {
         None,
         Some(0),
     );
-    let instance_id = seed_sdk_instance(stores, "零上限实例", Some(provider_id));
-    let resolved = match super::resolve_agent_engine(stores, Some(instance_id)) {
-        Ok(resolved) => resolved,
-        Err(error) => panic!("解析应成功: {error}"),
-    };
+    let instance_id = seed_sdk_instance(&env, "零上限实例", Some(provider_id));
+    let resolved =
+        match super::resolve_agent_engine(stores, env.store().as_ref(), Some(instance_id)) {
+            Ok(resolved) => resolved,
+            Err(error) => panic!("解析应成功: {error}"),
+        };
     assert_eq!(
         resolved.max_tokens,
         Some(0),
@@ -2908,12 +2927,13 @@ async fn 组合根全链_provider协议与上限与后缀抵达引擎且裸名�
         Some(64),
         Some(8192),
     );
-    let instance_id = seed_sdk_instance(stores, "全链实例", Some(provider_id));
+    let instance_id = seed_sdk_instance(&env, "全链实例", Some(provider_id));
 
-    let resolved = match super::resolve_agent_engine(stores, Some(instance_id)) {
-        Ok(resolved) => resolved,
-        Err(error) => panic!("解析应成功: {error}"),
-    };
+    let resolved =
+        match super::resolve_agent_engine(stores, env.store().as_ref(), Some(instance_id)) {
+            Ok(resolved) => resolved,
+            Err(error) => panic!("解析应成功: {error}"),
+        };
     // 协议与上限抵达解析产物（组合根半边）
     assert_eq!(resolved.config.protocol, Protocol::Anthropic);
     assert_eq!(resolved.max_tokens, Some(8192));
@@ -2973,7 +2993,7 @@ async fn compose_turn尾参在场装配照常_引擎快照与既有口径一致(
     let env = DualEnv::new("tail-arg");
     let stores = env.stores();
     let provider_id = seed_provider(stores, "尾参供应");
-    seed_sdk_instance(stores, "尾参实例", Some(provider_id));
+    seed_sdk_instance(&env, "尾参实例", Some(provider_id));
 
     let composed = compose_turn(
         stores,
@@ -3022,7 +3042,7 @@ async fn compose_turn尾参root形态不校验() {
     let env = DualEnv::new("tail-root-shape");
     let stores = env.stores();
     let provider_id = seed_provider(stores, "根形态供应");
-    seed_sdk_instance(stores, "根形态实例", Some(provider_id));
+    seed_sdk_instance(&env, "根形态实例", Some(provider_id));
 
     let emoji = tempfile::Builder::new()
         .prefix("compose-test-根-🚀-")
@@ -3056,7 +3076,7 @@ async fn compose_turn尾参与store的root不同源_双root不变量成立() {
     let env = DualEnv::new("dual-root");
     let stores = env.stores();
     let provider_id = seed_provider(stores, "双根供应");
-    seed_sdk_instance(stores, "双根实例", Some(provider_id));
+    seed_sdk_instance(&env, "双根实例", Some(provider_id));
     // 尾参 = 主仓 root（worktree 形态下与执行根不同源）
     let main_root = tempfile::Builder::new()
         .prefix("compose-test-main-root-")
@@ -3154,12 +3174,13 @@ fn web_search门控四格映射_仅anthropic且开为真() {
         let env = DualEnv::new("ws-gate");
         let stores = env.stores();
         let provider_id = seed_provider_with_switch(stores, "门控供应", protocol, provider_switch);
-        let instance_id = seed_sdk_instance(stores, "门控实例", Some(provider_id));
+        let instance_id = seed_sdk_instance(&env, "门控实例", Some(provider_id));
 
-        let resolved = match super::resolve_agent_engine(stores, Some(instance_id)) {
-            Ok(resolved) => resolved,
-            Err(error) => panic!("解析应成功: {error}"),
-        };
+        let resolved =
+            match super::resolve_agent_engine(stores, env.store().as_ref(), Some(instance_id)) {
+                Ok(resolved) => resolved,
+                Err(error) => panic!("解析应成功: {error}"),
+            };
 
         assert_eq!(
             resolved.web_search, expected,
@@ -3185,12 +3206,13 @@ fn 先开开关后改协议_解析为假但记录值保留且改回后恢复为�
     // 「先开开关」：记录 web_search = true（openai 下保存期无条件接受）
     let provider_id =
         seed_provider_with_switch(stores, "切换供应", AgentProviderProtocol::Openai, true);
-    let instance_id = seed_sdk_instance(stores, "切换实例", Some(provider_id));
+    let instance_id = seed_sdk_instance(&env, "切换实例", Some(provider_id));
 
-    let resolved = match super::resolve_agent_engine(stores, Some(instance_id)) {
-        Ok(resolved) => resolved,
-        Err(error) => panic!("解析应成功: {error}"),
-    };
+    let resolved =
+        match super::resolve_agent_engine(stores, env.store().as_ref(), Some(instance_id)) {
+            Ok(resolved) => resolved,
+            Err(error) => panic!("解析应成功: {error}"),
+        };
     assert!(!resolved.web_search, "openai 协议下不生效（门控单点）");
     let stored = stores
         .global()
@@ -3206,10 +3228,11 @@ fn 先开开关后改协议_解析为假但记录值保留且改回后恢复为�
         .global()
         .upsert_agent_provider(updated)
         .expect("改协议落库成功");
-    let resolved = match super::resolve_agent_engine(stores, Some(instance_id)) {
-        Ok(resolved) => resolved,
-        Err(error) => panic!("改协议后解析应成功: {error}"),
-    };
+    let resolved =
+        match super::resolve_agent_engine(stores, env.store().as_ref(), Some(instance_id)) {
+            Ok(resolved) => resolved,
+            Err(error) => panic!("改协议后解析应成功: {error}"),
+        };
     assert!(resolved.web_search, "改回 anthropic → 解析为真");
 }
 
@@ -3226,7 +3249,11 @@ fn 解析失败面不被开关改写_agent缺失与cli两形态同一err且不�
             AgentProviderProtocol::Anthropic,
             web_search,
         );
-        let error = err_of(super::resolve_agent_engine(stores, Some(999)));
+        let error = err_of(super::resolve_agent_engine(
+            stores,
+            env.store().as_ref(),
+            Some(999),
+        ));
         assert!(
             error.contains("agent 不存在: id=999"),
             "开关 {web_search}：agent 缺失错误面不变，实际: {error}"
@@ -3239,7 +3266,11 @@ fn 解析失败面不被开关改写_agent缺失与cli两形态同一err且不�
         let cli_id = preset_cli_instance(&env, 71, "cli开关实例", false);
         let stores = env.stores();
         assert_eq!(
-            err_of(super::resolve_agent_engine(stores, Some(cli_id))),
+            err_of(super::resolve_agent_engine(
+                stores,
+                env.store().as_ref(),
+                Some(cli_id)
+            )),
             CLI_TENANT_RETIRED,
             "开关 {web_search}：cli 臂逐字拒收文案不变"
         );
@@ -3270,12 +3301,13 @@ fn 解析失败面不被开关改写_agent缺失与cli两形态同一err且不�
             )
             .expect("落残缺 fixture")
             .id;
-        let instance_id = seed_sdk_instance(stores, "残缺实例", Some(provider_id));
+        let instance_id = seed_sdk_instance(&env, "残缺实例", Some(provider_id));
 
-        let resolved = match super::resolve_agent_engine(stores, Some(instance_id)) {
-            Ok(resolved) => resolved,
-            Err(error) => panic!("解析层不做完整性判定（失败面在 runner 启动期）: {error}"),
-        };
+        let resolved =
+            match super::resolve_agent_engine(stores, env.store().as_ref(), Some(instance_id)) {
+                Ok(resolved) => resolved,
+                Err(error) => panic!("解析层不做完整性判定（失败面在 runner 启动期）: {error}"),
+            };
         assert_eq!(
             resolved.web_search, web_search,
             "残缺配置不改变开关产物（开关不参与完整性判定）"
@@ -3322,12 +3354,13 @@ fn 门面链传递可考_解析产物经门面装配后与直构runner同值等�
     let stores = env.stores();
     let provider_id =
         seed_provider_with_switch(stores, "门面供应", AgentProviderProtocol::Anthropic, true);
-    let instance_id = seed_sdk_instance(stores, "门面实例", Some(provider_id));
+    let instance_id = seed_sdk_instance(&env, "门面实例", Some(provider_id));
 
-    let resolved = match super::resolve_agent_engine(stores, Some(instance_id)) {
-        Ok(resolved) => resolved,
-        Err(error) => panic!("解析应成功: {error}"),
-    };
+    let resolved =
+        match super::resolve_agent_engine(stores, env.store().as_ref(), Some(instance_id)) {
+            Ok(resolved) => resolved,
+            Err(error) => panic!("解析应成功: {error}"),
+        };
     assert!(
         resolved.web_search,
         "门控产物为真（bool 全链非 Option<bool>）"
@@ -4254,7 +4287,7 @@ async fn compose_turn的注册表经双通道注入为同一张表() {
     let env = DualEnv::new("ask-shared-registry");
     let stores = env.stores();
     let provider_id = seed_provider(stores, "ask 供应");
-    seed_sdk_instance(stores, "ask 实例", Some(provider_id));
+    seed_sdk_instance(&env, "ask 实例", Some(provider_id));
     let registry = Arc::new(agent::AskRegistry::default());
 
     let composed = compose_turn(
@@ -4322,7 +4355,7 @@ async fn compose_turn的ask_port两形态均贯通执行体() {
         &["甲", "乙"],
     );
     let provider_id = seed_provider_at(stores, "ask port 供应", &stub.base_url);
-    seed_sdk_instance(stores, "ask port 实例", Some(provider_id));
+    seed_sdk_instance(&env, "ask port 实例", Some(provider_id));
     let registry = Arc::new(agent::AskRegistry::default());
     let port = Arc::new(RecordingAskPort::default());
     let composed = compose_turn(
@@ -4387,7 +4420,7 @@ async fn compose_turn的ask_port两形态均贯通执行体() {
         &["x"],
     );
     let provider_none = seed_provider_at(stores_none, "ask 无 port 供应", &stub_none.base_url);
-    seed_sdk_instance(stores_none, "ask 无 port 实例", Some(provider_none));
+    seed_sdk_instance(&env_none, "ask 无 port 实例", Some(provider_none));
     let composed_none = compose_turn(
         stores_none,
         Arc::new(StopRegistry::new()),
@@ -4443,7 +4476,7 @@ async fn 装配产物真实驱动_change来源runstarted含ask工具() {
     let env = DualEnv::new("drive-change-ask");
     let stores = env.stores();
     let provider_id = seed_provider(stores, "驱动供应change");
-    seed_sdk_instance(stores, "驱动实例change", Some(provider_id));
+    seed_sdk_instance(&env, "驱动实例change", Some(provider_id));
     let store = stores.for_root(&env.root()).expect("for_root 应成功");
 
     let composed = compose_turn(
@@ -4552,7 +4585,7 @@ async fn compose_turn透传steer实例_begin后同一实例可请求() {
     let env = DualEnv::new("steer-inject");
     let stores = env.stores();
     let provider_id = seed_provider(stores, "steer 注入供应");
-    seed_sdk_instance(stores, "steer 注入实例", Some(provider_id));
+    seed_sdk_instance(&env, "steer 注入实例", Some(provider_id));
     let steers = Arc::new(agent::SteerRegistry::default());
 
     let composed = compose_turn(
@@ -4596,7 +4629,7 @@ async fn compose_turn注入实例随轮收口除名() {
     let env = DualEnv::new("steer-lifecycle");
     let stores = env.stores();
     let provider_id = seed_provider(stores, "steer 生命周期供应");
-    seed_sdk_instance(stores, "steer 生命周期实例", Some(provider_id));
+    seed_sdk_instance(&env, "steer 生命周期实例", Some(provider_id));
     let steers = Arc::new(agent::SteerRegistry::default());
 
     let composed = compose_turn(
@@ -4650,7 +4683,7 @@ async fn 两次compose_turn各自的steer实例互不串表() {
     let env = DualEnv::new("steer-isolated");
     let stores = env.stores();
     let provider_id = seed_provider(stores, "steer 隔离供应");
-    seed_sdk_instance(stores, "steer 隔离实例", Some(provider_id));
+    seed_sdk_instance(&env, "steer 隔离实例", Some(provider_id));
     let left = Arc::new(agent::SteerRegistry::default());
     let right = Arc::new(agent::SteerRegistry::default());
 
@@ -4904,7 +4937,7 @@ async fn compose_turn双库原料齐备后begin成功且会话行落workspace库
     let env = DualEnv::new("db-stores");
     let stores = env.stores();
     let provider_id = seed_provider(stores, "双库原料供应");
-    seed_sdk_instance(stores, "双库原料实例", Some(provider_id));
+    seed_sdk_instance(&env, "双库原料实例", Some(provider_id));
 
     let composed = compose_turn(
         stores,
@@ -5013,7 +5046,7 @@ async fn compose_turn身份锚恒主仓root不随会话cwd的worktree派生() {
     let env = DualEnv::new("db-anchor");
     let stores = env.stores();
     let provider_id = seed_provider(stores, "身份锚供应");
-    seed_sdk_instance(stores, "身份锚实例", Some(provider_id));
+    seed_sdk_instance(&env, "身份锚实例", Some(provider_id));
 
     let worktree = tempfile::Builder::new()
         .prefix("compose-test-db-anchor-worktree-")
@@ -5126,8 +5159,8 @@ fn seed_provider_with_efforts(
 }
 
 /// 解析产物摘取（`ResolvedEngine` 不实现 Debug，`expect` 不可用）。
-fn resolve_of(stores: &WorkspaceStores, instance_id: i64) -> super::ResolvedEngine {
-    match super::resolve_agent_engine(stores, Some(instance_id)) {
+fn resolve_of(env: &DualEnv, instance_id: i64) -> super::ResolvedEngine {
+    match super::resolve_agent_engine(env.stores(), env.store().as_ref(), Some(instance_id)) {
         Ok(resolved) => resolved,
         Err(error) => panic!("解析应成功: {error}"),
     }
@@ -5150,9 +5183,9 @@ fn resolve_sdk臂原样带出efforts且两协议同形零门控() {
             None,
             None,
         );
-        let instance_id = seed_sdk_instance(stores, "协议实例", Some(provider_id));
+        let instance_id = seed_sdk_instance(&env, "协议实例", Some(provider_id));
 
-        let resolved = resolve_of(stores, instance_id);
+        let resolved = resolve_of(&env, instance_id);
 
         assert_eq!(
             resolved.efforts,
@@ -5175,9 +5208,9 @@ fn resolve_sdk臂两档皆空时带出空串不落缺省字面() {
         None,
         None,
     );
-    let instance_id = seed_sdk_instance(stores, "空档实例", Some(provider_id));
+    let instance_id = seed_sdk_instance(&env, "空档实例", Some(provider_id));
 
-    let resolved = resolve_of(stores, instance_id);
+    let resolved = resolve_of(&env, instance_id);
 
     assert_eq!(
         resolved.efforts.high, "",
@@ -5200,9 +5233,9 @@ fn resolve_sdk臂目录外自定义值原样带出组合根零校验() {
             None,
             None,
         );
-        let instance_id = seed_sdk_instance(stores, "自定义实例", Some(provider_id));
+        let instance_id = seed_sdk_instance(&env, "自定义实例", Some(provider_id));
 
-        let resolved = resolve_of(stores, instance_id);
+        let resolved = resolve_of(&env, instance_id);
 
         assert_eq!(
             resolved.efforts,
@@ -5234,9 +5267,9 @@ fn efforts三态不改变解析期取值链与连接配置() {
             Some(200_000),
             Some(8_192),
         );
-        let instance_id = seed_sdk_instance(stores, "取值链实例", Some(provider_id));
+        let instance_id = seed_sdk_instance(&env, "取值链实例", Some(provider_id));
 
-        let resolved = resolve_of(stores, instance_id);
+        let resolved = resolve_of(&env, instance_id);
         let observed = (
             resolved.context_window,
             resolved.max_tokens,
@@ -5275,9 +5308,9 @@ fn efforts非空不影响web_search协议门控单点() {
             None,
             None,
         );
-        let instance_id = seed_sdk_instance(stores, "门控实例", Some(provider_id));
+        let instance_id = seed_sdk_instance(&env, "门控实例", Some(provider_id));
 
-        let resolved = resolve_of(stores, instance_id);
+        let resolved = resolve_of(&env, instance_id);
 
         let expected = web_search && matches!(protocol, AgentProviderProtocol::Anthropic);
         assert_eq!(
@@ -5305,7 +5338,7 @@ async fn compose_turn门面链接入efforts后_new会话open照常成功() {
         None,
         None,
     );
-    seed_sdk_instance(stores, "装配实例", Some(provider_id));
+    seed_sdk_instance(&env, "装配实例", Some(provider_id));
 
     let composed = compose_turn(
         stores,
@@ -6911,7 +6944,7 @@ fn compose_env(tag: &str) -> DualEnv {
         None,
         None,
     );
-    seed_sdk_instance(stores, "端口装配实例", Some(provider_id));
+    seed_sdk_instance(&env, "端口装配实例", Some(provider_id));
     env
 }
 

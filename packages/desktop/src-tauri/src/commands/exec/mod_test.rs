@@ -225,8 +225,8 @@ fn seed_provider(
         .id
 }
 
-/// sdk 默认实例 fixture（返回实例 id）。
-fn seed_sdk_default(stores: &WorkspaceStores, name: &str, provider_id: i64) -> i64 {
+/// sdk 默认实例 fixture（返回实例 id；同时置 root 对应 workspace 默认）。
+fn seed_sdk_default(stores: &WorkspaceStores, root: &str, name: &str, provider_id: i64) -> i64 {
     let id = stores
         .global()
         .upsert_agent_instance(AgentInstanceRecord::new(
@@ -237,9 +237,8 @@ fn seed_sdk_default(stores: &WorkspaceStores, name: &str, provider_id: i64) -> i
         .expect("落 sdk 实例 fixture")
         .id;
     stores
-        .global()
-        .set_default_agent_instance(id)
-        .expect("置默认实例 fixture");
+        .set_default_agent_instance_for_root(root, id)
+        .expect("置 workspace 默认实例 fixture");
     id
 }
 
@@ -669,7 +668,7 @@ async fn agent_start_blank_root守卫err且零落库() {
         "https://api.example.com/v1",
         "m-high",
     );
-    seed_sdk_default(stores.inner(), "守卫实例", provider);
+    seed_sdk_default(stores.inner(), &env.root_of("seed"), "守卫实例", provider);
 
     let result = agent_start_with(
         app.handle().clone(),
@@ -747,7 +746,7 @@ async fn agent_start_sdk空配置时config_missing映射err直抵前端() {
     let root = env.root_of("alpha");
     // 空配置 provider（解析通过、open 段校验失败：错误映射半边的 SDK 臂）
     let provider = seed_provider(stores.inner(), "空配置供应", "", "", "");
-    seed_sdk_default(stores.inner(), "空配置实例", provider);
+    seed_sdk_default(stores.inner(), &root, "空配置实例", provider);
 
     let result = agent_start_with(
         app.handle().clone(),
@@ -794,7 +793,7 @@ async fn agent_start成功链路提前resolve返回running轮行且会话行轮�
         "http://bad host/v1",
         "m-high",
     );
-    seed_sdk_default(stores.inner(), "提前resolve实例", provider);
+    seed_sdk_default(stores.inner(), &root, "提前resolve实例", provider);
 
     let (channel, captured) = capturing_channel();
     let result = agent_start_with(
@@ -873,7 +872,7 @@ async fn agent_start参数转换_session引用与来源与agent透传() {
         "https://api.example.com/v1",
         "m-high",
     );
-    let sdk_id = seed_sdk_default(stores.inner(), "参数转换实例", provider);
+    let sdk_id = seed_sdk_default(stores.inner(), &root, "参数转换实例", provider);
     let store = stores.inner().for_root(&root).expect("for_root 应成功");
     store
         .create_session(&SessionRecord {
@@ -931,7 +930,7 @@ async fn agent_start_kernelscoped_stopregistry托管的命中链经channel流出
         "http://bad host/v1",
         "m-high",
     );
-    seed_sdk_default(stores.inner(), "停止链实例", provider);
+    seed_sdk_default(stores.inner(), &root, "停止链实例", provider);
 
     let (channel, captured) = capturing_channel();
 
@@ -1554,7 +1553,7 @@ async fn watch与agent_start终态同源_started_at逐字承接() {
         "http://bad host/v1",
         "m-high",
     );
-    seed_sdk_default(stores.inner(), "同源实例", provider);
+    seed_sdk_default(stores.inner(), &root, "同源实例", provider);
 
     let (start_channel, start_captured) = capturing_channel();
     let summary = agent_start_with(
@@ -1647,7 +1646,7 @@ fn workspace_db_count(env: &Env) -> usize {
 }
 
 /// sdk 默认实例 fixture（非法 base_url：泵即时收敛，不落网络不进重试退避）。
-fn seed_fast_failing_default(stores: &WorkspaceStores, tag: &str) {
+fn seed_fast_failing_default(stores: &WorkspaceStores, root: &str, tag: &str) {
     let provider = seed_provider(
         stores,
         &format!("{tag}供应"),
@@ -1655,7 +1654,7 @@ fn seed_fast_failing_default(stores: &WorkspaceStores, tag: &str) {
         "http://bad host/v1",
         "m-high",
     );
-    seed_sdk_default(stores, &format!("{tag}实例"), provider);
+    seed_sdk_default(stores, root, &format!("{tag}实例"), provider);
 }
 
 /// 发起后 root 库内会话清单（断言落库半边的统一读取面）。
@@ -1703,7 +1702,7 @@ async fn agent_start_with_cwd真目录作执行根而会话行落root库() {
     let app = app_with_stores(&env);
     let stores = app.state::<WorkspaceStores>();
     let root = env.root_of("alpha");
-    seed_fast_failing_default(stores.inner(), "执行根");
+    seed_fast_failing_default(stores.inner(), &root, "执行根");
     let worktree = env.ws("wt").to_string_lossy().into_owned();
 
     let (channel, captured) = capturing_channel();
@@ -1757,7 +1756,7 @@ async fn agent_start_with_cwd不派生第二份workspace库() {
     let app = app_with_stores(&env);
     let stores = app.state::<WorkspaceStores>();
     let root = env.root_of("alpha");
-    seed_fast_failing_default(stores.inner(), "双根");
+    seed_fast_failing_default(stores.inner(), &root, "双根");
     // 基线：先经 root 铸一次库，再计数（此后 cwd 不得再派生文件）
     stores.inner().for_root(&root).expect("for_root 应成功");
     let before = workspace_db_count(&env);
@@ -1799,7 +1798,7 @@ async fn agent_start_with_cwd缺省回落root行为逐字不变() {
     let app = app_with_stores(&env);
     let stores = app.state::<WorkspaceStores>();
     let root = env.root_of("alpha");
-    seed_fast_failing_default(stores.inner(), "缺省根");
+    seed_fast_failing_default(stores.inner(), &root, "缺省根");
 
     let (channel, captured) = capturing_channel();
     let summary = agent_start_with(
@@ -1836,7 +1835,7 @@ async fn agent_start_with_空白cwd回落root不当不存在目录() {
         let app = app_with_stores(&env);
         let stores = app.state::<WorkspaceStores>();
         let root = env.root_of("alpha");
-        seed_fast_failing_default(stores.inner(), "空白根");
+        seed_fast_failing_default(stores.inner(), &root, "空白根");
 
         let summary = agent_start_with(
             app.handle().clone(),
@@ -1865,7 +1864,7 @@ async fn agent_start_with归属写侧source与source_ref原样落库() {
     let app = app_with_stores(&env);
     let stores = app.state::<WorkspaceStores>();
     let root = env.root_of("alpha");
-    seed_fast_failing_default(stores.inner(), "归属");
+    seed_fast_failing_default(stores.inner(), &root, "归属");
 
     let summary = agent_start_with(
         app.handle().clone(),
@@ -2096,7 +2095,7 @@ async fn agent_start_with_cwd特殊字符各自err不panic() {
     assert!(sessions_in_root(stores.inner(), &root).is_empty(), "零落库");
 
     // 含 emoji 的串若为真目录则接受（UTF-8 路径不作转义改写）
-    seed_fast_failing_default(stores.inner(), "emoji");
+    seed_fast_failing_default(stores.inner(), &root, "emoji");
     let unicode_dir = env.ws("工作树-🚀").to_string_lossy().into_owned();
     let summary = agent_start_with(
         app.handle().clone(),
@@ -2124,7 +2123,7 @@ async fn agent_start_with_cwd等于root时与缺省等价() {
     let app = app_with_stores(&env);
     let stores = app.state::<WorkspaceStores>();
     let root = env.root_of("alpha");
-    seed_fast_failing_default(stores.inner(), "同根");
+    seed_fast_failing_default(stores.inner(), &root, "同根");
 
     let summary = agent_start_with(
         app.handle().clone(),
@@ -2201,7 +2200,7 @@ async fn agent_start_with_相对路径cwd按is_dir实际结果执行() {
     let app = app_with_stores(&env);
     let stores = app.state::<WorkspaceStores>();
     let root = env.root_of("alpha");
-    seed_fast_failing_default(stores.inner(), "相对路径");
+    seed_fast_failing_default(stores.inner(), &root, "相对路径");
 
     for relative in [".", ".."] {
         let before = sessions_in_root(stores.inner(), &root).len();
@@ -2983,7 +2982,7 @@ async fn agent_start_with_archi归属cwd_null回落root且单库() {
     let app = app_with_stores(&env);
     let stores = app.state::<WorkspaceStores>();
     let root = env.root_of("alpha");
-    seed_fast_failing_default(stores.inner(), "架构");
+    seed_fast_failing_default(stores.inner(), &root, "架构");
     // 基线：先经 root 铸一次库再计数（此后执行根回落不得再派生文件）
     stores.inner().for_root(&root).expect("for_root 应成功");
     let before = workspace_db_count(&env);
@@ -3297,7 +3296,7 @@ async fn explore轮ask阻塞经agent_answer回灌并同turn收口completed() {
         &provider.base_url,
         "m-high",
     );
-    seed_sdk_default(stores.inner(), "ask 链实例", provider_id);
+    seed_sdk_default(stores.inner(), &root, "ask 链实例", provider_id);
 
     let (channel, captured) = capturing_channel();
     let summary = agent_start_with(
@@ -3391,7 +3390,7 @@ async fn change_chat轮ask经chat空port不误判且可应答() {
         &provider.base_url,
         "m-high",
     );
-    seed_sdk_default(stores.inner(), "chat 空 port 实例", provider_id);
+    seed_sdk_default(stores.inner(), &root, "chat 空 port 实例", provider_id);
 
     let (channel, captured) = capturing_channel();
     let summary = agent_start_with(
@@ -3467,6 +3466,7 @@ fn ask注册表未托管时发起即失败且零落库() {
     );
     seed_sdk_default(
         app.state::<WorkspaceStores>().inner(),
+        &root,
         "未托管实例",
         provider,
     );

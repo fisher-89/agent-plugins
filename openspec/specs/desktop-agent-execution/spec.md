@@ -249,7 +249,7 @@ run 状态机 SHALL 位于 `core/agent`（治理面）：running → completed |
 
 ### Requirement: 引擎门面与 EngineKind 参数选择
 
-`agent-runtime` SHALL 作为 agent 引擎门面：对外一套应用协议（invoke 面 + 事件流 + 会话记录 + Timeline 渲染），经 `EngineKind`（`cli` | `sdk`）参数选择引擎（值域保留为多租户协议预留，`Cli` 为退役态）；协议统一 SHALL 落在内核协议层而非各引擎私有形态。门面 SHALL 提供 `runner_for(kind, engine_cfg)` 形状的构造入口——`EngineConfig` 结构体形态为**连接配置字段面**（`protocol` + api_key / base_url / model_high / model_low：协议决定 wire 语义故在此面内，可空调参 `context_length` / `max_tokens` / **`web_search`** / **`efforts`** MUST NOT 进本结构、一律走门面旁路 builder）由组合根注入，SDK 引擎用以组装 rig client；`EngineKind::Cli` 臂 SHALL 退役为显式 `Err("CLI 租户已下线")` 形态（runner 构造失败面，具体形态——`Result` 包装或等价——由 design 定稿），**唯一 match 点结构与 `EngineKind` 双值 MUST NOT 塌**（多租户机制保留，未来本机 CLI / 远程 API 租户仍落协议预留；模型协议 MUST NOT 编码进 `EngineKind`）。**解析单点自命令层下沉至内核组合根**（desktop-agent-management「默认 agent 与运行发起解析」的落点平移，解析语义不变）：缺省路径解析默认 agent、显式路径按所选 agent 解析、产物为 `EngineKind` + `EngineConfig`（sdk 时由引用 provider 组装、model 取 provider 三档 high 档、协议取 provider `protocol`）；解析遇 `engine: Cli` 实例（缺省与显式路径同）SHALL 显式 `Err("CLI 租户已下线")`，MUST NOT 静默回退。换解析落点时 `EngineConfig` 消费面 MUST NOT 变化。启动失败抹平：`AgentStartError` 的中性变体 `ConfigMissing` 承接 SDK 侧连接配置不齐等启动失败——core 唯一触碰点，变体集 MUST NOT 再增。
+`agent-runtime` SHALL 作为 agent 引擎门面：对外一套应用协议（invoke 面 + 事件流 + 会话记录 + Timeline 渲染），经 `EngineKind`（`cli` | `sdk`）参数选择引擎（值域保留为多租户协议预留，`Cli` 为退役态）；协议统一 SHALL 落在内核协议层而非各引擎私有形态。门面 SHALL 提供 `runner_for(kind, engine_cfg)` 形状的构造入口——`EngineConfig` 结构体形态为**连接配置字段面**（`protocol` + api_key / base_url / model_high / model_low：协议决定 wire 语义故在此面内，可空调参 `context_length` / `max_tokens` / **`web_search`** / **`efforts`** MUST NOT 进本结构、一律走门面旁路 builder）由组合根注入，SDK 引擎用以组装 rig client；`EngineKind::Cli` 臂 SHALL 退役为显式 `Err("CLI 租户已下线")` 形态（runner 构造失败面，具体形态——`Result` 包装或等价——由 design 定稿），**唯一 match 点结构与 `EngineKind` 双值 MUST NOT 塌**（多租户机制保留，未来本机 CLI / 远程 API 租户仍落协议预留；模型协议 MUST NOT 编码进 `EngineKind`）。**解析单点自命令层下沉至内核组合根**（desktop-agent-management「默认 agent 与运行发起解析」的落点平移，解析语义不变）：缺省路径解析**当前 workspace** 默认 agent、显式路径按所选 agent 解析、产物为 `EngineKind` + `EngineConfig`（sdk 时由引用 provider 组装、model 取 provider 三档 high 档、协议取 provider `protocol`）；解析遇 `engine: Cli` 实例（缺省与显式路径同）SHALL 显式 `Err("CLI 租户已下线")`，MUST NOT 静默回退。换解析落点时 `EngineConfig` 消费面 MUST NOT 变化。启动失败抹平：`AgentStartError` 的中性变体 `ConfigMissing` 承接 SDK 侧连接配置不齐等启动失败——core 唯一触碰点，变体集 MUST NOT 再增。
 
 门面旁路载荷 SHALL 为四项且同型（`with_context_window` / `with_max_tokens` / `with_web_search` / `with_efforts` 四个 builder）：`web_search` 的语义为「**已按协议门控**的最终开关」（门控判定在组合根解析期完成，`provider.web_search && protocol == Anthropic`；门面与 runner MUST NOT 二次判定协议）；`efforts` 的语义为「**未 shaping 的 provider 原值对**」（两协议原样带出，协议 shaping 收在 runner 的 `sdk/effort.rs` 单点——门面 MUST NOT 做协议分支）。
 
@@ -261,11 +261,11 @@ run 状态机 SHALL 位于 `core/agent`（治理面）：running → completed |
 #### Scenario: 解析点下沉零改动
 
 - **WHEN** 审查下沉后的组合根解析实现与门面签名
-- **THEN** 解析语义（默认 agent / 显式 agent / sdk provider 组装 / high 档 / 无默认 `Err` / cli 实例 `Err`）与设计一致，`runner_for` 唯一 match 点结构与连接配置字段面零塌，命令层无引擎解析残留
+- **THEN** 解析语义（当前 workspace 默认 agent / 显式 agent / sdk provider 组装 / high 档 / 无默认 `Err` / 悬空默认 `Err` / cli 实例 `Err`）与设计一致，`runner_for` 唯一 match 点结构与连接配置字段面零塌，命令层无引擎解析残留
 
 #### Scenario: cli 解析显式失败
 
-- **WHEN** 解析目标实例 `engine` 为 `cli`（缺省默认实例或显式选择的存量 cli 实例）
+- **WHEN** 解析目标实例 `engine` 为 `cli`（当前工作区默认实例或显式选择的存量 cli 实例）
 - **THEN** 返回 `Err("CLI 租户已下线")`（文案引导管理页），不构造任何引擎、不落库不推流
 
 #### Scenario: 旁路与配置面的分工
@@ -809,7 +809,7 @@ agent 会话持久化 SHALL 以 **workspace 维度**落盘于所属 workspace �
 - 订阅命令（新 `agent_session_watch`）：见「会话级实时流订阅面」；参数 `(root, session_id, since_seq)` + `Channel<AgentRunMessage>`，命令体为薄包装（登记订阅 → Channel 前向 → 结束释放），MUST NOT 编排会话生命周期；blank root / 无运行轮幂等结束（与 `agent_stop` miss 幂等同口径）
 - 发起命令 SHALL 保持 `Channel<AgentRunMessage>` 实时出口与提前 resolve 契约（发送方流零空洞：Channel 先于 invoke 建立）；MUST NOT 因新增订阅命令而收窄或移除该出口（两出口同源，非二选一）
 
-错误约定沿用既有模板 `Result<T, String>`：spawn 失败、SDK 引擎配置缺失（经 `AgentStartError` 中性变体）、无默认 agent 可解析、存量 cli 实例解析（CLI 租户已下线）、workspace 库打开失败等 SHALL 以 `Err` 抵达前端，MUST NOT 静默吞掉。
+错误约定沿用既有模板 `Result<T, String>`：spawn 失败、SDK 引擎配置缺失（经 `AgentStartError` 中性变体）、未设置 / 悬空（已删除）workspace 默认 agent、存量 cli 实例解析（CLI 租户已下线）、workspace 库打开失败等 SHALL 以 `Err` 抵达前端，MUST NOT 静默吞掉。
 
 #### Scenario: 命令体薄包装
 
@@ -824,7 +824,7 @@ agent 会话持久化 SHALL 以 **workspace 维度**落盘于所属 workspace �
 #### Scenario: agent 缺省与解析
 
 - **WHEN** invoke 不带 `agent` 参数（正式场景如 explore 链恒不传）
-- **THEN** 内核组合根缺省解析默认 agent 并经门面构造对应引擎（无默认 agent 时显式 `Err`，不落库不推流、不静默回退）；调试页显式传 agent 时按所选解析；协议参数面全程无 agent / engine 概念（core 零污染）
+- **THEN** 内核组合根缺省解析**当前 workspace** 默认 agent 并经门面构造对应引擎（未设置或悬空时显式 `Err`，不落库不推流、不静默回退）；调试页显式传 agent 时按所选解析；协议参数面全程无 agent / engine 概念（core 零污染）
 
 #### Scenario: 查询与停止 root 寻址
 
@@ -858,7 +858,7 @@ agent 会话持久化 SHALL 以 **workspace 维度**落盘于所属 workspace �
 
 #### Scenario: 错误 reject 传达
 
-- **WHEN** SDK 引擎配置缺失、解析目标为存量 cli 实例（CLI 租户已下线）、无默认 agent 可解析或所属 workspace 库打开失败时发起运行
+- **WHEN** SDK 引擎配置缺失、解析目标为存量 cli 实例（CLI 租户已下线）、未设置 / 悬空 workspace 默认 agent 或所属 workspace 库打开失败时发起运行
 - **THEN** 前端收到 `Err(String)` 并可呈现，无静默成功
 
 #### Scenario: cwd 与 store 身份双 root 不变量
@@ -885,7 +885,7 @@ agent 会话持久化 SHALL 以 **workspace 维度**落盘于所属 workspace �
 
 前端 SHALL 提供 Agent 调试页（`AgentDebugView`），经侧栏「系统工具」组进入；视图切换 SHALL 沿用本地 state，MUST NOT 引入路由。页面 SHALL 包含：
 
-- **参数面（最小集）**：prompt（必填）、permission-mode 三档下拉（默认 bypassPermissions）、agent 选择器（管理页 agent 实例清单，默认选中默认 agent——与组合根缺省解析一致；**仅调试页暴露**，正式场景无 agent 选择入口）；cwd 不设参数（隐含当前 workspace root）、model 不设参数、env 不设参数
+- **参数面（最小集）**：prompt（必填）、permission-mode 三档下拉（默认 bypassPermissions）、agent 选择器（管理页 agent 实例清单，默认选中**当前 workspace** 默认 agent——`get_default_agent_instance(root)`，与组合根缺省解析一致；悬空默认 id 不在清单内时不预选；**仅调试页暴露**，正式场景无 agent 选择入口）；cwd 不设参数（隐含当前 workspace root）、model 不设参数、env 不设参数
 - **事件时间线**：SHALL 经会话级统一组件 `AgentSessionView`（desktop-agent-chat-infra，对话透镜 `AgentMessages`）呈现——**运行中 token 级流式**（delta 累积进**该轮唯一 assistant 消息**的当前 step 部件，思考/回复可辨，密封到达追加整块而非另起消息，无碎行、无第二条气泡）、气泡序（按行到达序）、tool_use / tool_result 成对卡；run-started / system-notice / result / raw 等辅助载体逐事件各为独立 system 消息且不进对话呈现（保真原文经下方「原始转录切换」与部件元数据可考）；两引擎共用同一会话组件
 - **运行中停止**：运行中 SHALL 呈现停止入口，触发终止命令（见「agent_stop 终止与提前 resolve」）
 - **原始转录切换**：落库密封转录（含 Raw）原文可见（与 store 一致）；delta 仅实时面可见，不进入原始转录视图
@@ -897,7 +897,7 @@ agent 会话持久化 SHALL 以 **workspace 维度**落盘于所属 workspace �
 #### Scenario: 参数面默认值
 
 - **WHEN** 打开调试页
-- **THEN** permission-mode 默认 bypassPermissions、agent 选择器默认选中默认 agent（与组合根缺省解析一致）、prompt 为空且必填；无 model / cwd / env / 引擎直选输入
+- **THEN** permission-mode 默认 bypassPermissions、agent 选择器默认选中当前 workspace 默认 agent（与组合根缺省解析一致；无默认 / 悬空时不预选）、prompt 为空且必填；无 model / cwd / env / 引擎直选输入
 
 #### Scenario: agent 切换
 
@@ -1050,7 +1050,7 @@ headless 交互面（本变更修订）：**ask 为阻塞工具，不消耗整�
 3. **无交互审批**：静态三档起步，无审批反向通道（协议留独立 change）
 4. **bash 无沙箱（sdk-engine-gap-closure 偿还「bash 缺席」后的知情边界；desktop-write-protection 偿还「受保护文件写入面」半边）**：bash 已进工具面（Default 档拒绝、AcceptEdits / Bypass 放行）；受保护文件（内置工作区配置 + 用户 `write_protection` 规则）的写入经命令文本提取拦截，**但任意命令执行仍无沙箱**——BypassPermissions 默认档下 bash 可执行任意命令、可改动任何未受保护文件；命令级白/黑名单、真沙箱、交互审批留后续 change；已承认的静态判别漏面（`xargs` / `sh -c` 递归拆解 / 生成脚本再执行 / `-m` 模块 / 变量中转 / base64 编码）留痕于 desktop-write-protection
 5. **cost 恒缺**：`RunResult.cost_usd` 恒 `None`（无价格表），汇总卡如实呈现
-6. **engine_cfg 硬编码位（已偿还，desktop-agent-management）**：api_key / base_url / model 手填真机验证的限制已由全局 agent 管理偿还——engine_cfg 构造源换为管理数据解析（默认 agent / 显式 agent），连接配置经管理页维护，明文边界与遮蔽治理见 desktop-agent-management「api_key 机密边界」
+6. **engine_cfg 硬编码位（已偿还，desktop-agent-management）**：api_key / base_url / model 手填真机验证的限制已由全局 agent 管理偿还——engine_cfg 构造源换为管理数据解析（当前 workspace 默认 agent / 显式 agent），连接配置经管理页维护，明文边界与遮蔽治理见 desktop-agent-management「api_key 机密边界」
 7. **resume 保真度缺口**：Raw 丢弃 / 子代理压平 / 仅顶层重建（L2 请求前剪裁只缓解请求侧成本随历史增长，重建源仍为 store 全量转录）；**服务端块（`WebSearch`）自本条起不再属该缺口**——其 raw 原文经 `raw_use` / `raw_result` 原样保全并原样回放；**`Thinking` 块按凭证回放**：一条 provider 推理载荷一块（`thinking` 展示、`signature` / `redacted` 凭证，互斥；**逐块配对，MUST NOT 拼接**）。带凭证的块按 `reasoning::replay` 还原为 reasoning（issuer `anthropic`），空 `thinking` + 有签名仍是合法可回放形态（显示省略不等于无思考）。回放范围 = **当前 tool loop 一轮**：`loop` 把每轮 choice 原值入史 ⇒ 本轮内续接请求整段重发该史即完成回放；重建史（跨轮）在入口经 `reasoning::strip_all` 整段剔除——跨轮重发的思考块凭证无意义且占体积。剔除先于防线剪裁 ⇒ 水位估算只计实际发出的块
 8. **引擎归属留痕未裁**：run 记录暂不区分引擎（座位 design 裁定后偿还）
 9. **无模型元数据表（协议与后缀的知情边界）**：不知道任意模型的 `default/upper` 输出上限，也无法判定 `supports_1m_suffix` / `supports_1m_beta`——故 `[1m]` 后缀一律接受（不做模型白名单校验）、`anthropic-beta` 一律发（第三方网关可能拒 → `api_error` 显式暴露，非静默）；名单外模型输出上限**按标称窗长分段推导**（128K 缺省档 `32_000`，与既往兜底逐字相同；封顶 `64_000`），老代模型（8K/16K 上限）与第三方网关仍需用户在 provider 显式填 `max_tokens` 才可跑通
@@ -1772,10 +1772,10 @@ SDK 引擎 SHALL 消费 provider 记录的 `efforts{high, low}`，把「同一�
 | `crates/core/agent/**`（注入面除外）、`crates/infra/agent/src/cli/**` | 零 diff 面 | CLI 引擎不动；core 仅注入面词汇增位（`toolset`），其余契约不变 |
 | `crates/infra/store` | 会话转录唯一家 + 查询面实现 | `SessionRecord` + 转录单表（session 键）+ 轮统计行；write-through 原子操作面；会话查询/对账 API；详见 desktop-workspace-store |
 | `src/commands/exec/agent.rs` | 内核薄包装命令面 | 三件事纪律；编排退役下沉；会话域查询/终止命令；`Result<T, String>` 模板；命名与参数面 design 定稿 |
-| 引擎门面 + 内核组合根 | 解析单点（自命令层下沉） | `runner_for` 签名零 diff、`EngineConfig` 连接配置字段面（含协议）零塌；默认 agent 解析语义不变（desktop-agent-management） |
+| 引擎门面 + 内核组合根 | 解析单点（自命令层下沉） | `runner_for` 签名零 diff、`EngineConfig` 连接配置字段面（含协议）零塌；缺省路径解析**当前 workspace** 默认 agent（无全局兜底；悬空 id 显式 Err）（desktop-agent-management） |
 | `packages/desktop/src/lib/agent-adapter.ts` | 事件适配双层 | delta → 本轮唯一 assistant 消息的 step 部件、密封整块追加；`foldSessionMessages` 按轮分组（轮行挂 `metadata.record`）且仅消费密封转录；详见 desktop-agent-chat-infra |
 | `packages/desktop/src/lib/agent-transport.ts` + `src/hooks/use-agent-session.ts` | 会话域传输与状态基建 | 会话域 invoke/流参数（发送期发起流 / 旁观期订阅流双起点）；重放装载走会话转录；详见 desktop-agent-chat-infra |
-| `packages/desktop/src/views/agent/agent-debug-view.tsx` | 调试页参数面 | agent 选择器（默认选中默认 agent，仅调试页暴露）；对话视图 / 落库 / 重放组件零改动复用 |
+| `packages/desktop/src/views/agent/agent-debug-view.tsx` | 调试页参数面 | agent 选择器（默认选中当前 workspace 默认 agent，经 `get_default_agent_instance(root)`；悬空不预选；仅调试页暴露）；对话视图 / 落库 / 重放组件零改动复用 |
 | `packages/desktop/src/views/agent/components/agent-run-form.tsx` | run 表单 | agent 选择 state（选中 id 随会话发起 invoke 传参；`engine` state 与下拉退役） |
 | `packages/desktop/src/components/app-sidebar.tsx` | 页面导航组 | [变更] [Agent 调试]；本地 state 切视图，无路由 |
 | agent 会话域前端 hooks | 流订阅 + 查询 | Tauri Channel 实时订阅（执行流通道例外）+ invoke 会话查询重放；查询仍显式触发 |

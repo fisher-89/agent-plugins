@@ -1,13 +1,15 @@
 //! agents 管理命令轨道：agent 管理两类实例（provider / agent）的 CRUD 与
-//! 默认标记七命令薄包装（desktop-agent-management）。
+//! 工作区默认选择八命令薄包装（desktop-agent-management）。
 //!
-//! 数据面落**全局库**（user 维度，desktop-data-dimensions）——命令体恒经
-//! `WorkspaceStores::global()` 路由，MUST NOT 误路由 workspace 库（`for_root`
-//! 是 per-root 归属语义，管理数据全局共享、无归属键）。命令 body 三件事：
-//! 参数转换（IPC 入参 → 记录 / store 入参，含 save_provider 的留空 key 回填
-//! 原值一段）、调用（store 管理操作面）、错误映射（`StoreError` 以
-//! `.to_string()` 转 `Err(String)`，本类型不进命令签名）。错误约定沿全轨道
-//! 模板：`Err` 由 Tauri 转为前端 reject，MUST NOT 静默吞掉失败。
+//! 数据面分两维：provider / agent **定义**落全局库（user 维度，
+//! desktop-data-dimensions）——命令体恒经 `WorkspaceStores::global()` 路由；
+//! **默认 agent 选择**落当前 workspace 库（workspace 维度，带 root 寻址）——
+//! 经 `WorkspaceStores` 的 per-root 编排面读写，MUST NOT 误把选择写进全局库
+//! 或把定义写进 workspace 库。命令 body 三件事：参数转换（IPC 入参 → 记录 /
+//! store 入参，含 save_provider 的留空 key 回填原值一段）、调用（store 管理
+//! 操作面）、错误映射（`StoreError` 以 `.to_string()` 转 `Err(String)`，本类型
+//! 不进命令签名）。错误约定沿全轨道模板：`Err` 由 Tauri 转为前端 reject，
+//! MUST NOT 静默吞掉失败。
 
 use agent_runtime::{catalog, parse_model_spec, ModelCatalog, MIN_OUTPUT_TOKENS};
 use tauri::State;
@@ -168,9 +170,8 @@ pub fn list_agent_instances(
 }
 
 /// 保存 agent 实例（新建 / 更新合一）：sdk 缺 provider / 悬空引用校验在
-/// store 单点；默认标记不由入参写（新建恒非默认、更新保留存量标记）。携
-/// `engine: Cli` 拒绝（存量行可读可删不可改）——拒面经 store 校验
-/// `Err(String)` 透传，命令体零校验逻辑、签名与参数类型不收窄。
+/// store 单点。携 `engine: Cli` 拒绝（存量行可读可删不可改）——拒面经
+/// store 校验 `Err(String)` 透传，命令体零校验逻辑、签名与参数类型不收窄。
 #[tauri::command]
 #[specta::specta]
 pub fn save_agent_instance(
@@ -188,28 +189,49 @@ pub fn save_agent_instance(
         .map_err(|e| e.to_string())
 }
 
-/// 删除 agent 实例：默认 agent 删除时同事务清标记（删后全局无默认，无顺延）；
-/// miss 幂等 `Ok(false)`。
+/// 删除 agent 实例：先清所有可访问 workspace 库中指向该实例的默认选择，再删
+/// 全局记录（定义与默认选择跨两维，编排在 `WorkspaceStores` 单点）；miss
+/// 幂等 `Ok(false)`。
 #[tauri::command]
 #[specta::specta]
 pub fn delete_agent_instance(stores: State<'_, WorkspaceStores>, id: i64) -> Result<bool, String> {
+    stores.remove_agent_instance(id).map_err(|e| e.to_string())
+}
+
+/// 读取当前 workspace 的默认 agent id（读语义：blank root / 未设置 / 库文件
+/// 尚未创建均 `Ok(None)`，不建库文件）。
+#[tauri::command]
+#[specta::specta]
+pub fn get_default_agent_instance(
+    stores: State<'_, WorkspaceStores>,
+    root: String,
+) -> Result<Option<i64>, String> {
+    if root.trim().is_empty() {
+        return Ok(None);
+    }
     stores
-        .global()
-        .remove_agent_instance(id)
+        .default_agent_instance_for_root(&root)
         .map_err(|e| e.to_string())
 }
 
-/// 标记默认 agent（标记即切换，旧默认自动清除）：返回更新后记录。Cli 实例
-/// 拒绝（默认标记仅可落 sdk 实例）——拒面经 store 校验 `Err(String)` 透传，
-/// 命令体零校验逻辑。
+/// 设置当前 workspace 的默认 agent（标记即切换，单行覆盖）：全局实例存在且
+/// 非 Cli 校验先行（`validate_default_agent_instance` 单点拒面），再写
+/// workspace 库。blank root 为写语义非法入参 → `Err`。
 #[tauri::command]
 #[specta::specta]
 pub fn set_default_agent_instance(
     stores: State<'_, WorkspaceStores>,
+    root: String,
     id: i64,
-) -> Result<AgentInstanceRecord, String> {
+) -> Result<(), String> {
+    if root.trim().is_empty() {
+        return Err("非法 root: 不得为空白（无从设置 workspace 默认 agent）".to_owned());
+    }
     stores
         .global()
-        .set_default_agent_instance(id)
+        .validate_default_agent_instance(id)
+        .map_err(|e| e.to_string())?;
+    stores
+        .set_default_agent_instance_for_root(&root, id)
         .map_err(|e| e.to_string())
 }

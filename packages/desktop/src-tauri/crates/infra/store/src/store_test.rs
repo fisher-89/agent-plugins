@@ -102,8 +102,11 @@ impl StoresEnv {
         self.ws(name).to_string_lossy().into_owned()
     }
 
-    /// `workspaces/` 子树内的 db 文件名清单（排序稳定）。
+    /// `workspaces/` 子树内的 db 文件名清单（排序稳定；子树未创建 = 空清单）。
     fn workspace_db_files(&self) -> Vec<String> {
+        if !self.workspaces_dir().exists() {
+            return Vec::new();
+        }
         let mut names: Vec<String> = fs::read_dir(self.workspaces_dir())
             .expect("读取 workspaces 子树失败")
             .map(|entry| {
@@ -138,7 +141,7 @@ fn add_ok(store: &Store, dir: &Path) -> WorkspaceRecord {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn open_global列user维度四模型_open_workspace仅列workspace维度十二行() {
+fn open_global列user维度四模型_open_workspace仅列workspace维度十三行() {
     let env = Env::new("registry-split");
 
     let global = open_global_ok(&env.db_path("global"));
@@ -168,9 +171,10 @@ fn open_global列user维度四模型_open_workspace仅列workspace维度十二�
             .collect::<Vec<_>>(),
         vec![
             "agent_run", "session", "session_event", "explore", "change", "phase",
-            "checklist_item", "step", "run", "run_node", "run_edge", "session_preamble"
+            "checklist_item", "step", "run", "run_node", "run_edge", "session_preamble",
+            "workspace_default_agent"
         ],
-        "workspace 组静态注册 8→12：轮统计行 / 会话 / 转录 / explore 四既有模型 + change 流程状态四模型 + run 执行图三模型 + 会话系统提示词快照（agent_event 退役出注册），两组无交叉"
+        "workspace 组静态注册 8→13：轮统计行 / 会话 / 转录 / explore 四既有模型 + change 流程状态四模型 + run 执行图三模型 + 会话系统提示词快照 + workspace 默认 agent 选择（agent_event 退役出注册），两组无交叉"
     );
     assert!(ws_models.iter().all(|model| model.count == 0));
 }
@@ -614,9 +618,10 @@ fn 组合链open注册后for_root落库会话与explore且全局库无混入() {
             ("run", 0),
             ("run_node", 0),
             ("run_edge", 0),
-            ("session_preamble", 0)
+            ("session_preamble", 0),
+            ("workspace_default_agent", 0)
         ],
-        "workspace 库十二模型组：按会话域布局写入 session / explore（建档预建空会话 +1），change 流程状态四模型 / run 执行图三模型 / 会话系统提示词快照计数 0 也列出，无注册表混入"
+        "workspace 库十三模型组：按会话域布局写入 session / explore（建档预建空会话 +1），change 流程状态四模型 / run 执行图三模型 / 会话系统提示词快照 / workspace 默认 agent 选择计数 0 也列出，无注册表混入"
     );
     assert_eq!(
         stores.global().list_workspaces().unwrap(),
@@ -4093,32 +4098,30 @@ fn provider空库list空向量_find对不存在与0与负数与i64max均none() {
 }
 
 // ---------------------------------------------------------------------------
-// agent 实例操作面：engine 约束、name 查重、默认标记唯一写口、删除清标记、
-// set_default 标记即切换
+// agent 实例操作面：engine 约束、name 查重、workspace 默认选择（单行写读切
+// 换 / per-root 隔离 / 删除跨库清引用）、默认候选校验
 // ---------------------------------------------------------------------------
 
 #[test]
-fn agent_upsert_sdk新建与更新照常ok_恒非默认且更新臂保留存量标记() {
+fn agent_upsert_sdk新建与更新照常ok_更新整行替换不改id() {
     let env = Env::new("mgmt-agent-engine");
     let store = open_global_ok(&env.db_path("global"));
     let provider = upsert_provider_ok(&store, fixture_provider("端点"));
 
-    // sdk 引擎选存量 provider 新建保存成功（表尾 max+1 分配、恒非默认）
+    // sdk 引擎选存量 provider 新建保存成功（表尾 max+1 分配）
     let sdk = upsert_agent_ok(
         &store,
         fixture_agent("sdk实例", AgentEngineKind::Sdk, Some(provider.id)),
     );
     assert_eq!(sdk.provider_id, Some(provider.id));
     assert_eq!(sdk.id, 1, "表尾 max+1 分配（id 自 1 起）");
-    assert!(!sdk.is_default, "新建臂恒非默认（默认标记唯一写口）");
 
-    // 更新臂（id>0）照常整行替换且保留存量默认标记
-    store.set_default_agent_instance(sdk.id).unwrap();
+    // 更新臂（id>0）照常整行替换
     let mut renamed = fixture_agent("改名后", AgentEngineKind::Sdk, Some(provider.id));
     renamed.id = sdk.id;
     let updated = upsert_agent_ok(&store, renamed);
     assert_eq!(updated.id, sdk.id, "更新 id 不变");
-    assert!(updated.is_default, "更新臂保留存量默认标记");
+    assert_eq!(updated.name, "改名后");
     assert_eq!(
         store.list_agent_instances().unwrap(),
         vec![updated],
@@ -4210,226 +4213,201 @@ fn agent_upsert_name查重_同name重复新建与更新撞名err_name空白err()
 }
 
 #[test]
-fn agent_upsert默认标记写口_新建臂入参true被强制false_更新臂保留存量标记() {
-    let env = Env::new("mgmt-agent-default-write");
-    let store = open_global_ok(&env.db_path("global"));
-    let provider = upsert_provider_ok(&store, fixture_provider("端点"));
-
-    // 新建臂：入参 is_default=true 被强制落 false（入参标记不参与写）
-    let mut requested = fixture_agent("新建臂", AgentEngineKind::Sdk, Some(provider.id));
-    requested.is_default = true;
-    let created = upsert_agent_ok(&store, requested);
-    assert!(
-        !created.is_default,
-        "新建臂入参 is_default=true 强制落 false（默认标记唯一写口为 set_default）"
-    );
-    assert!(
-        store.default_agent_instance().unwrap().is_none(),
-        "新建后全局无默认"
-    );
-
-    // 更新臂：保留存量标记（默认 agent 改名 / 换 provider 后仍为默认）
-    assert!(store.set_default_agent_instance(created.id).is_ok());
-    let mut renamed = fixture_agent("改名后", AgentEngineKind::Sdk, Some(provider.id));
-    renamed.id = created.id;
-    renamed.is_default = false; // 入参标记 false 同样不参与写
-    let updated = upsert_agent_ok(&store, renamed);
-    assert!(
-        updated.is_default,
-        "更新臂保留存量默认标记（入参标记不参与写）"
-    );
-    assert_eq!(
-        store
-            .default_agent_instance()
-            .unwrap()
-            .map(|record| record.id),
-        Some(created.id),
-        "默认 agent 改名后仍为默认"
-    );
-}
-
-#[test]
-fn remove_agent_instance删默认agent_ok后default解析none且清单少一行() {
-    let env = Env::new("mgmt-agent-remove-default");
-    let store = open_global_ok(&env.db_path("global"));
-    let provider = upsert_provider_ok(&store, fixture_provider("端点"));
-    let agent = upsert_agent_ok(
-        &store,
-        fixture_agent("默认实例", AgentEngineKind::Sdk, Some(provider.id)),
-    );
-    store.set_default_agent_instance(agent.id).unwrap();
-    let _survivor = upsert_agent_ok(
-        &store,
-        fixture_agent("幸存实例", AgentEngineKind::Sdk, Some(provider.id)),
-    );
-
-    let hit = store.remove_agent_instance(agent.id).unwrap();
-
-    assert!(hit, "命中删除返回 true");
-    assert_eq!(
-        store.default_agent_instance().unwrap(),
-        None,
-        "删默认 agent 后 default_agent_instance 返回 None（同事务清标记，无顺延）"
-    );
-    assert_eq!(store.list_agent_instances().unwrap().len(), 1, "清单少一行");
-}
-
-#[test]
-fn remove_agent_instance_miss幂等okfalse_删非默认不影响既有默认() {
+fn remove_agent_instance_miss幂等okfalse_删非默认行不影响清单其余记录() {
     let env = Env::new("mgmt-agent-remove-miss");
     let store = open_global_ok(&env.db_path("global"));
     let provider = upsert_provider_ok(&store, fixture_provider("端点"));
-    let default_agent = upsert_agent_ok(
+    let kept = upsert_agent_ok(
         &store,
-        fixture_agent("默认", AgentEngineKind::Sdk, Some(provider.id)),
+        fixture_agent("保留", AgentEngineKind::Sdk, Some(provider.id)),
     );
-    store.set_default_agent_instance(default_agent.id).unwrap();
     let other = upsert_agent_ok(
         &store,
-        fixture_agent("非默认", AgentEngineKind::Sdk, Some(provider.id)),
+        fixture_agent("待删", AgentEngineKind::Sdk, Some(provider.id)),
     );
 
     assert!(
         !store.remove_agent_instance(999).unwrap(),
         "miss 幂等返回 false"
     );
-
-    // 删非默认 agent：既有默认不受影响
     assert!(store.remove_agent_instance(other.id).unwrap());
-    let remaining_default = store
-        .default_agent_instance()
-        .unwrap()
-        .expect("默认 agent 不受删非默认影响");
-    assert_eq!(remaining_default.id, default_agent.id);
+    assert_eq!(
+        store.list_agent_instances().unwrap(),
+        vec![kept],
+        "删除仅移除目标行"
+    );
 }
 
 #[test]
-fn default_agent_instance有默认some无默认none() {
-    let env = Env::new("mgmt-agent-default-resolve");
-    let store = open_global_ok(&env.db_path("global"));
+fn workspace默认agent_无行none_写读切换_clear幂等() {
+    let env = Env::new("ws-default-roundtrip");
+    let ws = open_workspace_ok(&env.db_path("ws"));
 
     assert_eq!(
-        store.default_agent_instance().unwrap(),
+        ws.default_agent_instance_id().unwrap(),
         None,
-        "无默认返回 None（清单扫 is_default，恒零或一）"
+        "无行 = 未设置"
     );
-
-    let provider = upsert_provider_ok(&store, fixture_provider("端点"));
-    let agent = upsert_agent_ok(
-        &store,
-        fixture_agent("默认实例", AgentEngineKind::Sdk, Some(provider.id)),
-    );
-    store.set_default_agent_instance(agent.id).unwrap();
-    let resolved = store
-        .default_agent_instance()
-        .unwrap()
-        .expect("有默认返回 Some");
-    assert_eq!(resolved.id, agent.id);
-    assert!(resolved.is_default);
-}
-
-#[test]
-fn set_default标记即切换_甲到乙全局恰一默认为乙_返回更新后记录() {
-    let env = Env::new("mgmt-agent-default-switch");
-    let store = open_global_ok(&env.db_path("global"));
-    let provider = upsert_provider_ok(&store, fixture_provider("端点"));
-    let agent_a = upsert_agent_ok(
-        &store,
-        fixture_agent("甲", AgentEngineKind::Sdk, Some(provider.id)),
-    );
-    let agent_b = upsert_agent_ok(
-        &store,
-        fixture_agent("乙", AgentEngineKind::Sdk, Some(provider.id)),
-    );
-    store.set_default_agent_instance(agent_a.id).unwrap();
-
-    let switched = store.set_default_agent_instance(agent_b.id).unwrap();
-
-    // 返回更新后记录（is_default=true）
-    assert_eq!(switched.id, agent_b.id);
-    assert!(switched.is_default, "返回更新后记录");
-    // 甲→乙切换后全局恰一默认为乙、甲标记自动清除
-    let listed = store.list_agent_instances().unwrap();
-    let defaults: Vec<i64> = listed
-        .iter()
-        .filter(|record| record.is_default)
-        .map(|record| record.id)
-        .collect();
+    ws.set_default_agent_instance_id(3).unwrap();
+    assert_eq!(ws.default_agent_instance_id().unwrap(), Some(3));
+    ws.set_default_agent_instance_id(7).unwrap();
     assert_eq!(
-        defaults,
-        vec![agent_b.id],
-        "全局恰一默认为乙，甲标记自动清除"
+        ws.default_agent_instance_id().unwrap(),
+        Some(7),
+        "切换即单行覆盖（旧值不留）"
     );
-    assert_eq!(
-        store
-            .default_agent_instance()
-            .unwrap()
-            .map(|record| record.id),
-        Some(agent_b.id)
+
+    assert!(
+        !ws.clear_default_agent_instance(3).unwrap(),
+        "指向他人：不清"
+    );
+    assert_eq!(ws.default_agent_instance_id().unwrap(), Some(7));
+    assert!(ws.clear_default_agent_instance(7).unwrap(), "命中：清除");
+    assert_eq!(ws.default_agent_instance_id().unwrap(), None);
+    assert!(
+        !ws.clear_default_agent_instance(7).unwrap(),
+        "无行：幂等 false"
     );
 }
 
 #[test]
-fn set_default重复标记同一agent幂等_切换后全清单is_default恰一true() {
-    let env = Env::new("mgmt-agent-default-idempotent");
-    let store = open_global_ok(&env.db_path("global"));
-    let provider = upsert_provider_ok(&store, fixture_provider("端点"));
+fn workspace默认agent_per_root隔离_读不建库文件_写可建库() {
+    let env = StoresEnv::new("ws-default-isolation");
+    let stores = env.open();
+    let root_a = env.root_of("a");
+    let root_b = env.root_of("b");
+
+    assert_eq!(
+        stores.default_agent_instance_for_root(&root_a).unwrap(),
+        None,
+        "未设置读回 None"
+    );
+    assert!(
+        env.workspace_db_files().is_empty(),
+        "读语义不创建 workspace 库文件"
+    );
+
+    stores
+        .set_default_agent_instance_for_root(&root_a, 5)
+        .unwrap();
+    assert_eq!(
+        stores.default_agent_instance_for_root(&root_a).unwrap(),
+        Some(5)
+    );
+    assert_eq!(
+        stores.default_agent_instance_for_root(&root_b).unwrap(),
+        None,
+        "异 root 默认隔离（A 的设置不影响 B）"
+    );
+    assert_eq!(
+        env.workspace_db_files().len(),
+        1,
+        "写语义可创建对应 workspace 库文件"
+    );
+}
+
+#[test]
+fn workspacestores删除agent_清已落盘workspace引用且不新建库文件_miss幂等() {
+    let env = StoresEnv::new("ws-default-cleanup");
+    let stores = env.open();
+    let provider = upsert_provider_ok(stores.global(), fixture_provider("端点"));
     let agent = upsert_agent_ok(
-        &store,
-        fixture_agent("甲", AgentEngineKind::Sdk, Some(provider.id)),
+        stores.global(),
+        fixture_agent("甲默认", AgentEngineKind::Sdk, Some(provider.id)),
     );
     let other = upsert_agent_ok(
-        &store,
-        fixture_agent("乙", AgentEngineKind::Sdk, Some(provider.id)),
+        stores.global(),
+        fixture_agent("乙默认", AgentEngineKind::Sdk, Some(provider.id)),
     );
-    store.set_default_agent_instance(agent.id).unwrap();
+    let dir_a = env.ws("a");
+    let dir_b = env.ws("b");
+    add_ok(stores.global(), &dir_a);
+    add_ok(stores.global(), &dir_b);
+    let root_a = dir_a.to_string_lossy().into_owned();
+    let root_b = dir_b.to_string_lossy().into_owned();
+    stores
+        .set_default_agent_instance_for_root(&root_a, agent.id)
+        .unwrap();
+    stores
+        .set_default_agent_instance_for_root(&root_b, other.id)
+        .unwrap();
+    let files_before = env.workspace_db_files();
 
-    let again = store.set_default_agent_instance(agent.id).unwrap();
+    assert!(
+        !stores.remove_agent_instance(999).unwrap(),
+        "global miss 幂等 false"
+    );
+    assert!(stores.remove_agent_instance(agent.id).unwrap());
 
-    assert!(again.is_default, "重复标记同一 agent 幂等（仍恰一默认）");
-    let default_count = store
-        .list_agent_instances()
-        .unwrap()
-        .iter()
-        .filter(|record| record.is_default)
-        .count();
-    assert_eq!(default_count, 1, "切换后全清单 is_default 恰一为 true");
     assert_eq!(
-        store
-            .default_agent_instance()
-            .unwrap()
-            .map(|record| record.id),
-        Some(agent.id),
-        "默认未漂移到 {other:?}"
+        stores.default_agent_instance_for_root(&root_a).unwrap(),
+        None,
+        "A 的默认引用被清除"
+    );
+    assert_eq!(
+        stores.default_agent_instance_for_root(&root_b).unwrap(),
+        Some(other.id),
+        "B 的默认不受影响"
+    );
+    assert_eq!(
+        env.workspace_db_files(),
+        files_before,
+        "清理不新建 workspace 库文件"
     );
 }
 
 #[test]
-fn set_default_miss_id_err且既有默认标记不变() {
-    let env = Env::new("mgmt-agent-default-miss");
-    let store = open_global_ok(&env.db_path("global"));
-    let provider = upsert_provider_ok(&store, fixture_provider("端点"));
+fn 删除全局agent不为已注册未打开的workspace新建库文件() {
+    let env = StoresEnv::new("ws-default-no-create");
+    let stores = env.open();
+    let dir = env.ws("registered-only");
+    add_ok(stores.global(), &dir);
+    let provider = upsert_provider_ok(stores.global(), fixture_provider("端点"));
     let agent = upsert_agent_ok(
-        &store,
-        fixture_agent("甲", AgentEngineKind::Sdk, Some(provider.id)),
+        stores.global(),
+        fixture_agent("待删", AgentEngineKind::Sdk, Some(provider.id)),
     );
-    store.set_default_agent_instance(agent.id).unwrap();
 
-    let result = store.set_default_agent_instance(999);
+    assert!(stores.remove_agent_instance(agent.id).unwrap());
 
-    let err = result.expect_err("miss id 应 Err");
     assert!(
-        err.to_string().contains("999"),
-        "错误串含 id 语境，实际: {err}"
+        env.workspace_db_files().is_empty(),
+        "已注册但未打开的工作区不因删除新建库文件"
     );
-    assert_eq!(
-        store
-            .default_agent_instance()
-            .unwrap()
-            .map(|record| record.id),
-        Some(agent.id),
-        "既有默认标记不变"
+}
+
+#[test]
+fn validate_default_agent_instance_存在非cli_ok_miss与cli_err() {
+    let env = Env::new("mgmt-agent-default-validate");
+    let global_path = env.db_path("global");
+    preset_cli_row(&global_path, 9, "默认cli");
+    let store = open_global_ok(&global_path);
+    let provider = upsert_provider_ok(&store, fixture_provider("端点"));
+    let sdk = upsert_agent_ok(
+        &store,
+        fixture_agent("sdk实例", AgentEngineKind::Sdk, Some(provider.id)),
     );
+
+    assert!(
+        store.validate_default_agent_instance(sdk.id).is_ok(),
+        "sdk 实例通过候选校验"
+    );
+    let err = store
+        .validate_default_agent_instance(9)
+        .expect_err("cli 目标应拒");
+    assert!(
+        matches!(&err, StoreError::Db(message) if message == CLI_TENANT_RETIRED),
+        "Cli 拒面载荷逐字 CLI_TENANT_RETIRED，实际: {err:?}"
+    );
+    for id in [0_i64, -1, i64::MAX] {
+        let err = store
+            .validate_default_agent_instance(id)
+            .expect_err("miss id 应 Err");
+        assert!(
+            err.to_string().contains(&id.to_string()),
+            "Err 携 id 语境，实际: {err}"
+        );
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -4438,7 +4416,7 @@ fn set_default_miss_id_err且既有默认标记不变() {
 
 /// 预置存量 cli 实例行（native_db 裸构造绕过 store 写入口拒面——存量 cli 行
 /// 「可读可删不可改」语义的被测前提数据形态；须在 `open_global_ok` 之前落盘）。
-fn preset_cli_row(path: &Path, id: i64, name: &str, is_default: bool) {
+fn preset_cli_row(path: &Path, id: i64, name: &str) {
     let mut models = Models::new();
     models
         .define::<AgentInstanceRecord>()
@@ -4449,7 +4427,6 @@ fn preset_cli_row(path: &Path, id: i64, name: &str, is_default: bool) {
     let rw = db.rw_transaction().expect("开启写事务失败");
     let mut instance = AgentInstanceRecord::new(name.to_owned(), AgentEngineKind::Cli, None);
     instance.id = id;
-    instance.is_default = is_default;
     rw.insert(instance).expect("写入存量 cli 行失败");
     rw.commit().expect("提交预置事务失败");
 }
@@ -4458,7 +4435,7 @@ fn preset_cli_row(path: &Path, id: i64, name: &str, is_default: bool) {
 fn upsert拒cli双口_入参cli新建更新均err且存量cli行整行不可改() {
     let env = Env::new("mgmt-reject-cli-upsert");
     let global_path = env.db_path("global");
-    preset_cli_row(&global_path, 7, "存量cli", false);
+    preset_cli_row(&global_path, 7, "存量cli");
     let store = open_global_ok(&global_path);
     let provider = upsert_provider_ok(&store, fixture_provider("端点"));
 
@@ -4505,54 +4482,6 @@ fn upsert拒cli双口_入参cli新建更新均err且存量cli行整行不可改(
 }
 
 #[test]
-fn set_default拒cli目标_err逐字且零写入不清任何默认标记() {
-    let env = Env::new("mgmt-reject-cli-default");
-    let global_path = env.db_path("global");
-    // 存量默认 cli 实例（AC-5 主锚：存量默认 cli 不被顺手清）
-    preset_cli_row(&global_path, 9, "默认cli", true);
-    let store = open_global_ok(&global_path);
-    let provider = upsert_provider_ok(&store, fixture_provider("端点"));
-    let sdk = upsert_agent_ok(
-        &store,
-        fixture_agent("sdk实例", AgentEngineKind::Sdk, Some(provider.id)),
-    );
-
-    // 目标实例 engine == Cli → Err 载荷逐字（默认标记仅可落 sdk 实例）
-    let err = store
-        .set_default_agent_instance(9)
-        .expect_err("cli 目标设默认应拒");
-    assert!(
-        matches!(&err, StoreError::Db(message) if message == CLI_TENANT_RETIRED),
-        "Err 载荷逐字 CLI_TENANT_RETIRED，实际: {err:?}"
-    );
-
-    // 零数据写入：存量默认 cli 不被清（is_default 仍 true）、sdk 未被误置
-    let default = store
-        .default_agent_instance()
-        .unwrap()
-        .expect("默认解析应命中存量行");
-    assert_eq!(default.id, 9, "存量默认 cli 实例不被顺手清");
-    assert!(default.is_default, "is_default 原样");
-    let listed = store.list_agent_instances().unwrap();
-    assert!(
-        listed
-            .iter()
-            .all(|record| record.id == sdk.id || !record.is_default || record.id == 9),
-        "零数据写入（除存量默认外无新默认落位）"
-    );
-    assert!(
-        listed.iter().filter(|record| record.is_default).count() == 1,
-        "全局恰一默认（存量 cli 默认原样在位）"
-    );
-
-    // sdk 目标不受影响（拒面精确只挡 cli 臂）
-    let switched = store
-        .set_default_agent_instance(sdk.id)
-        .expect("sdk 目标应成功");
-    assert!(switched.is_default, "sdk 目标设默认照常");
-}
-
-#[test]
 fn upsert边界_name超长与特殊字符照常落库_id负数与i64max_miss记因() {
     let env = Env::new("mgmt-upsert-edge");
     let store = open_global_ok(&env.db_path("global"));
@@ -4583,45 +4512,6 @@ fn upsert边界_name超长与特殊字符照常落库_id负数与i64max_miss记�
             "Err 携 id 语境，实际: {err}"
         );
     }
-}
-
-#[test]
-fn set_default边界_miss零与负与i64max均err_已默认幂等ok() {
-    let env = Env::new("mgmt-default-edge");
-    let store = open_global_ok(&env.db_path("global"));
-    let provider = upsert_provider_ok(&store, fixture_provider("端点"));
-    let agent = upsert_agent_ok(
-        &store,
-        fixture_agent("甲", AgentEngineKind::Sdk, Some(provider.id)),
-    );
-    store.set_default_agent_instance(agent.id).unwrap();
-
-    // miss id（0 / -1 / i64::MAX）既有「agent 不存在」Err
-    for id in [0_i64, -1, i64::MAX] {
-        let err = store
-            .set_default_agent_instance(id)
-            .expect_err("miss id 应 Err");
-        assert!(
-            err.to_string().contains(&id.to_string()),
-            "Err 携 id 语境，实际: {err}"
-        );
-    }
-
-    // 目标已默认幂等 Ok（仍恰一默认）
-    let again = store
-        .set_default_agent_instance(agent.id)
-        .expect("已默认幂等 Ok");
-    assert!(again.is_default, "重复标记幂等");
-    let defaults = store
-        .list_agent_instances()
-        .unwrap()
-        .iter()
-        .filter(|record| record.is_default)
-        .count();
-    assert_eq!(
-        defaults, 1,
-        "幂等后全局仍恰一默认（upsert 臂恒非默认写口纪律保持）"
-    );
 }
 
 #[test]
@@ -4720,37 +4610,87 @@ fn 存量库仅workspace注册时新代码additive打开成功_原记录可读_�
     assert_eq!(reopened.list_agent_instances().unwrap().len(), 1);
 }
 
+#[test]
+fn agent_instance_v1存量行_打开全局库一次性迁移到v2_定义保留默认标记丢弃_重开幂等() {
+    let env = Env::new("mgmt-agent-v1-migrate");
+    let global_path = env.db_path("global");
+    {
+        let mut models = Models::new();
+        models
+            .define::<crate::model::AgentInstanceRecordV1>()
+            .expect("定义 AgentInstanceRecordV1 失败");
+        let db = Builder::new()
+            .create(&models, &global_path)
+            .expect("预置 v1 全局库失败");
+        let rw = db.rw_transaction().expect("开启写事务失败");
+        rw.insert(crate::model::AgentInstanceRecordV1 {
+            id: 7,
+            name: "存量实例".to_owned(),
+            engine: AgentEngineKind::Sdk,
+            provider_id: None,
+            is_default: true,
+        })
+        .expect("写入 v1 行失败");
+        rw.commit().expect("提交预置事务失败");
+    }
+
+    // 打开即一次性迁移：v1 行迁入 v2 表（其余字段原样；默认标记列退役丢弃）
+    let store = open_global_ok(&global_path);
+    let listed = store.list_agent_instances().unwrap();
+    assert_eq!(listed.len(), 1, "v1 存量行迁移后在 v2 清单可见");
+    assert_eq!(listed[0].id, 7);
+    assert_eq!(listed[0].name, "存量实例");
+    assert_eq!(listed[0].engine, AgentEngineKind::Sdk);
+    assert_eq!(listed[0].provider_id, None);
+    drop(store);
+
+    // 重开幂等：不重复迁移、不 panic
+    let reopened = open_global_ok(&global_path);
+    assert_eq!(
+        reopened.list_agent_instances().unwrap().len(),
+        1,
+        "迁移幂等（重开不产生重复行）"
+    );
+}
+
 // ---------------------------------------------------------------------------
-// 全局库单库贯通（组合）：三模型同库共存互不干扰，drop 重开状态一致
+// 两级库贯通（组合）：全局定义与 workspace 默认选择各归其库，drop 重开状态一致
 // ---------------------------------------------------------------------------
 
 #[test]
-fn 组合链provider新建_sdkagent新建引用_set_default_解析命中_重开同一库文件状态一致() {
-    let env = Env::new("mgmt-combined-chain");
-    let global_path = env.db_path("global");
+fn 组合链provider新建_sdkagent新建引用_workspace默认写入解析命中_重开两级库状态一致() {
+    let env = StoresEnv::new("mgmt-combined-chain");
+    let dir = env.ws("ws");
+    let root = dir.to_string_lossy().into_owned();
 
     let snapshot = {
-        let store = open_global_ok(&global_path);
-        // 组合链：provider 新建 → sdk agent 新建（引用）→ set_default → 解析命中
-        let provider = upsert_provider_ok(&store, fixture_provider("贯通端点"));
+        let stores = env.open();
+        add_ok(stores.global(), &dir);
+        // 组合链：provider 新建 → sdk agent 新建（引用）→ workspace 默认写入 →
+        // 解析命中
+        let provider = upsert_provider_ok(stores.global(), fixture_provider("贯通端点"));
         let agent = upsert_agent_ok(
-            &store,
+            stores.global(),
             fixture_agent("贯通实例", AgentEngineKind::Sdk, Some(provider.id)),
         );
-        store.set_default_agent_instance(agent.id).unwrap();
-        let resolved = store.default_agent_instance().unwrap().expect("解析命中");
-        assert_eq!(resolved.id, agent.id);
-        assert!(resolved.is_default);
+        stores
+            .set_default_agent_instance_for_root(&root, agent.id)
+            .unwrap();
+        let resolved = stores
+            .default_agent_instance_for_root(&root)
+            .unwrap()
+            .expect("解析命中");
+        assert_eq!(resolved, agent.id);
 
-        // 三模型同库共存：注册表与管理数据互不干扰（workspace 维度模型不在本库）
-        let models = store.list_models().unwrap();
+        // 全局库四模型行共存：定义面计数与实有记录一致（workspace 维度模型不在本库）
+        let models = stores.global().list_models().unwrap();
         assert_eq!(
             models
                 .iter()
                 .map(|model| (model.name.as_str(), model.count))
                 .collect::<Vec<_>>(),
             vec![
-                ("workspace", 0),
+                ("workspace", 1),
                 ("agent_provider", 1),
                 ("agent_instance", 1),
                 ("notification", 0)
@@ -4759,27 +4699,27 @@ fn 组合链provider新建_sdkagent新建引用_set_default_解析命中_重开�
         );
         (
             provider,
-            store.list_agent_instances().unwrap(),
-            store.default_agent_instance().unwrap(),
+            stores.global().list_agent_instances().unwrap(),
+            resolved,
         )
     };
 
-    // drop 重开同一库文件后全部状态一致
-    let reopened = open_global_ok(&global_path);
+    // drop 重开两级库后全部状态一致
+    let reopened = env.open();
     assert_eq!(
-        reopened.list_agent_providers().unwrap(),
+        reopened.global().list_agent_providers().unwrap(),
         vec![snapshot.0],
         "provider 状态跨重开一致"
     );
     assert_eq!(
-        reopened.list_agent_instances().unwrap(),
+        reopened.global().list_agent_instances().unwrap(),
         snapshot.1,
         "agent 清单跨重开一致"
     );
     assert_eq!(
-        reopened.default_agent_instance().unwrap(),
-        snapshot.2,
-        "默认标记跨重开一致"
+        reopened.default_agent_instance_for_root(&root).unwrap(),
+        Some(snapshot.2),
+        "workspace 默认选择跨重开一致"
     );
 }
 
@@ -6721,9 +6661,10 @@ fn 信封零改动覆盖四新模型_list_models计数与scan信封可读() {
             ("run", 0),
             ("run_node", 0),
             ("run_edge", 0),
-            ("session_preamble", 0)
+            ("session_preamble", 0),
+            ("workspace_default_agent", 0)
         ],
-        "change 流程状态四模型经既有 list_models 覆盖（run 三模型与会话系统提示词快照计数 0 也列出）"
+        "change 流程状态四模型经既有 list_models 覆盖（run 三模型 / 会话系统提示词快照 / workspace 默认 agent 选择计数 0 也列出）"
     );
 
     // scan 零改动可读四新模型记录信封（change 信封 key = 记录 id 主键投影）
@@ -9315,8 +9256,8 @@ fn store_describe两库行集与list_models逐名一致() {
     }
     assert_eq!(
         ws.describe().expect("workspace describe").len(),
-        12,
-        "workspace 十二行"
+        13,
+        "workspace 十三行"
     );
     assert_eq!(
         global.describe().expect("global describe").len(),

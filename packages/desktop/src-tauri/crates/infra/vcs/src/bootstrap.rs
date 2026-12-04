@@ -3,6 +3,7 @@ use std::path::Path;
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 
+use exec::SystemCommand;
 use workflow::write::InstallRun;
 
 /// 安装命令超时上限（秒）：bootstrap 是分钟级 spawn（依赖全量重建可观），
@@ -17,7 +18,7 @@ const POLL_INTERVAL_MS: u64 = 200;
 
 /// 一次安装命令执行
 pub(crate) fn run_install(cwd: &Path, command: &str) -> Result<InstallRun, String> {
-    let mut child = exec::SystemCommand::script(command)
+    let mut child = SystemCommand::script(command)
         .with_node_version(cwd)
         .into_std()
         .current_dir(cwd)

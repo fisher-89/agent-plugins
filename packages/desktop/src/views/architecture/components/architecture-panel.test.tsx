@@ -714,7 +714,7 @@ describe('正常态：缺省 1-hop 渲染面', () => {
     expect(screen.getByTestId('rf__node-outgoing')).toBeTruthy();
   });
 
-  it('应把子元素之间的依赖画成直线边（insideDependency），不进入邻域分区', async () => {
+  it('应把子元素之间的依赖画成直线边（straight），不进入邻域分区', async () => {
     serveGraph({
       elements: [element('Mod'), element('Mod.A'), element('Mod.B')],
       relations: [relation('Mod.A', 'Mod.B', '子模块依赖')],
@@ -724,7 +724,7 @@ describe('正常态：缺省 1-hop 渲染面', () => {
     await openGraph();
     await waitFor(() => expect(screen.getByTestId('rf__node-Mod')).toBeTruthy());
 
-    // 两端皆为直接子元素 ⇒ insideDependency 边；不产生入 / 出边分区
+    // 两端皆为直接子元素 ⇒ straight 边；不产生入 / 出边分区
     expect(flow().nodes.map((node) => `${node.id}:${node.type}`)).toEqual([
       'Mod:focus',
       'Mod.A:child',
@@ -732,7 +732,7 @@ describe('正常态：缺省 1-hop 渲染面', () => {
     ]);
     const inside = flow().edges.find((edge) => edge.id === 'Mod.A->Mod.B');
     expect(inside).toMatchObject({
-      type: 'insideDependency',
+      type: 'straight',
       source: 'Mod.A',
       target: 'Mod.B',
     });
@@ -744,6 +744,39 @@ describe('正常态：缺省 1-hop 渲染面', () => {
       .querySelector('.react-flow__edge-path');
     // 自定义直线边：圆心连线路径（M 起点 L 终点）
     expect(path?.getAttribute('d')).toMatch(/^M [\d.eE+-]+,[\d.eE+-]+ L [\d.eE+-]+,[\d.eE+-]+$/);
+  });
+
+  it('应把依赖方（from）按依赖深度排在左侧（箭头呈从左向右）', async () => {
+    serveGraph({
+      elements: [element('Mod'), element('Mod.A'), element('Mod.B'), element('Mod.C')],
+      relations: [relation('Mod.A', 'Mod.B', 'A 依赖 B'), relation('Mod.B', 'Mod.C', 'B 依赖 C')],
+      diagnostics: [],
+    });
+    render(<ArchitecturePanel root={'C:\\demo\\alpha'} mode="full" />);
+    await openGraph();
+    await waitFor(() => expect(screen.getByTestId('rf__node-Mod')).toBeTruthy());
+
+    const byId = new Map(flow().nodes.map((node) => [node.id, node]));
+    const xOf = (id: string) => byId.get(id)?.position.x ?? NaN;
+    expect(xOf('Mod.A')).toBeLessThan(xOf('Mod.B'));
+    expect(xOf('Mod.B')).toBeLessThan(xOf('Mod.C'));
+  });
+
+  it('应把邻域关系画成曲线边（普通贝塞尔路径 + 与直线边同款自绘箭头）', async () => {
+    serveGraph(hubGraph());
+    render(<ArchitecturePanel root={'C:\\demo\\alpha'} mode="full" />);
+    await openGraph();
+    await waitFor(() => expect(screen.getByTestId('rf__node-Svc')).toBeTruthy());
+
+    // 邻域入 / 出边一律走 curve 类型（自定义曲线边）
+    expect(flow().edges.every((edge) => edge.type === 'curve')).toBe(true);
+
+    await measureNodes();
+    const edge = screen.getByTestId('rf__edge-Src1->Svc').querySelector('.react-flow__edge-path');
+    // 普通曲线：三次贝塞尔（M 起点 C 两控制点 终点）
+    expect(edge?.getAttribute('d')).toMatch(/^M[\d.eE+-]+,[\d.eE+-]+ C/);
+    // 与直线边同款自绘箭头（同一 marker）
+    expect(edge?.getAttribute('marker-end')).toBe('url(#center-arrow-Src1->Svc)');
   });
 
   it('应按短名渲染节点文案（末段短名，节点不呈标记点）', async () => {

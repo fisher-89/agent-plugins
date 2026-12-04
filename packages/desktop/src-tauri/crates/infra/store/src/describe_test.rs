@@ -118,7 +118,7 @@ fn raw_event(seq: u64) -> AgentEvent {
     }
 }
 
-/// 16 张表各一条真实记录（ratchet 的真 serde 键集来源）。表名与记录一一对应，
+/// 17 张表各一条真实记录（ratchet 的真 serde 键集来源）。表名与记录一一对应，
 /// 顺序即注册表登记序。
 fn sample_records() -> Vec<(&'static str, serde_json::Value)> {
     let node_entry = RunNodeEntry {
@@ -272,8 +272,15 @@ fn sample_records() -> Vec<(&'static str, serde_json::Value)> {
                 saved_at: 1000,
             }),
         ),
+        (
+            "workspace_default_agent",
+            value_of(crate::model::WorkspaceDefaultAgentRecord {
+                key: crate::model::WORKSPACE_DEFAULT_AGENT_KEY.to_owned(),
+                agent_instance_id: 1,
+            }),
+        ),
     ];
-    assert_eq!(records.len(), entries().len(), "16 张表逐表一条样本");
+    assert_eq!(records.len(), entries().len(), "17 张表逐表一条样本");
     records
 }
 
@@ -300,7 +307,7 @@ fn field_names(table_doc: &crate::TableDoc) -> Vec<&str> {
         .collect()
 }
 
-const WORKSPACE_TABLES: [&str; 12] = [
+const WORKSPACE_TABLES: [&str; 13] = [
     "agent_run",
     "session",
     "session_event",
@@ -313,6 +320,7 @@ const WORKSPACE_TABLES: [&str; 12] = [
     "run_node",
     "run_edge",
     "session_preamble",
+    "workspace_default_agent",
 ];
 
 const USER_TABLES: [&str; 4] = [
@@ -465,7 +473,7 @@ fn 空库两维度仍全列且计数全零() {
             .iter()
             .map(|name| (*name, 0u64))
             .collect::<Vec<_>>(),
-        "空库仍列 12 行且计数全 0（与 list_models 的「计数 0 也列出」同口径）"
+        "空库仍列 13 行且计数全 0（与 list_models 的「计数 0 也列出」同口径）"
     );
     assert_eq!(
         tables(&global_db(), DbDimension::User)
@@ -856,7 +864,7 @@ fn session_event字段索引三字段与手写schema同源() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn ratchet十六表每字段说明非空且线名集与serde键集双向一致() {
+fn ratchet十七表每字段说明非空且线名集与serde键集双向一致() {
     for (table_name, value) in sample_records() {
         let dimension = crate::dimension_of(table_name).expect("样本表名在注册表内");
         let doc = table(dimension, table_name).expect("下钻应成功");
@@ -962,10 +970,10 @@ fn 候选与维度名为自纠文案单点() {
     assert_eq!(
         all_candidates().matches(" / ").count(),
         entries().len() - 1,
-        "全量候选 16 名（15 个分隔符）"
+        "全量候选 17 名（16 个分隔符）"
     );
     assert!(all_candidates().starts_with("workspace"));
-    assert!(all_candidates().ends_with("session_preamble"));
+    assert!(all_candidates().ends_with("workspace_default_agent"));
 }
 
 #[test]

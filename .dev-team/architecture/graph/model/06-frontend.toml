@@ -1,4 +1,4 @@
-# 06 · 前端（32 元素 / 77 关系）
+# 06 · 前端（32 元素 / 92 关系）
 # 元素 = 页壳 1 + 视图 9 + 视图内子域 3 + 共享组件文件 13 + 原语层 1 + 目录模块 1 + 生成物中继 1，另有 3 个容器。
 # 关系只取 import 证据，目标按「最具体已声明元素」归属；未被叶元素认领的文件归属包根 Desktop。
 
@@ -259,6 +259,11 @@ to = "Desktop.Views.Welcome"
 desc = "入口按工作区状态渲染引导页"
 
 [[relation]]
+from = "Desktop.Shell"
+to = "Desktop.GeneratedBindings"
+desc = "经生成的 IPC 绑定取通知类型"
+
+[[relation]]
 from = "Desktop.Components.Agent"
 to = "Desktop.Components.Agent.AgentInput"
 desc = "统一出口重导出会话输入框"
@@ -272,6 +277,21 @@ desc = "统一出口重导出整段会话视图"
 from = "Desktop.Components.Agent"
 to = "Desktop.Components.Agent.SessionPanel"
 desc = "barrel 重导出面板组件与其状态类型"
+
+[[relation]]
+from = "Desktop.Components.Agent"
+to = "Desktop.Components.Agent.AgentMessages"
+desc = "统一出口重导出消息列表"
+
+[[relation]]
+from = "Desktop.Components.Agent"
+to = "Desktop.Components.Agent.AgentBlocks"
+desc = "user 提问折叠复用文本块呈现"
+
+[[relation]]
+from = "Desktop.Components.Agent"
+to = "Desktop.Components.Ui"
+desc = "消息卡直接使用气泡与折叠原语"
 
 [[relation]]
 from = "Desktop.Components.Agent.AgentBlocks"
@@ -314,6 +334,11 @@ to = "Desktop.Components.Ui"
 desc = "使用徽标等原语呈现会话状态"
 
 [[relation]]
+from = "Desktop.Components.Agent.AgentSessionView"
+to = "Desktop.Components.Standard.Drawer"
+desc = "会话前言以标准抽屉展开"
+
+[[relation]]
 from = "Desktop.Components.Agent.SessionPanel"
 to = "Desktop.GeneratedBindings"
 desc = "经生成的 IPC 绑定取会话清单"
@@ -329,9 +354,19 @@ to = "Desktop.Components.Ui"
 desc = "头区按钮与可拖拽分栏使用原语层"
 
 [[relation]]
+from = "Desktop.Components.Agent.SessionPanel"
+to = "Desktop.Components.Standard.Tooltip"
+desc = "头区图标按钮以气泡给出提示"
+
+[[relation]]
 from = "Desktop.Components.Agent.ToolCards"
 to = "Desktop.Components.Agent.AgentBlocks"
 desc = "卡片正文复用块呈现"
+
+[[relation]]
+from = "Desktop.Components.Agent.ToolCards"
+to = "Desktop.Components.Ui"
+desc = "卡片以告警、代码块与问卷原语呈现"
 
 [[relation]]
 from = "Desktop.Components.Standard.Dailog"
@@ -424,6 +459,21 @@ to = "Desktop.Components.Ui"
 desc = "使用按钮与面板原语呈现"
 
 [[relation]]
+from = "Desktop.Views.Architecture"
+to = "Desktop.Components.Agent"
+desc = "架构页的对话面板复用会话视图与输入框"
+
+[[relation]]
+from = "Desktop.Views.Architecture"
+to = "Desktop.Components.Standard.Dailog"
+desc = "生成契约生成物以对话框二次确认"
+
+[[relation]]
+from = "Desktop.Views.Architecture"
+to = "Desktop.Components.Standard.Tooltip"
+desc = "文件树归属切换以气泡给出提示"
+
+[[relation]]
 from = "Desktop.Views.Changes"
 to = "Desktop.GeneratedBindings"
 desc = "经生成的 IPC 绑定取数与调用"
@@ -457,6 +507,11 @@ desc = "详情页右栏挂载对话面板"
 from = "Desktop.Views.Changes"
 to = "Desktop.Views.Changes.Flow"
 desc = "详情页组装流程画布"
+
+[[relation]]
+from = "Desktop.Views.Changes"
+to = "Desktop.Components.Agent"
+desc = "详情页取问答交互的动作类型"
 
 [[relation]]
 from = "Desktop.Views.Changes.Agent"
@@ -502,6 +557,11 @@ desc = "运行控制复用架构画布呈现"
 from = "Desktop.Views.Changes.Flow"
 to = "Desktop.Views.Changes.Renderers"
 desc = "抽屉按产物类型选用渲染器"
+
+[[relation]]
+from = "Desktop.Views.Changes.Flow"
+to = "Desktop.Components.Standard.Tooltip"
+desc = "步骤 token 用量以气泡展开"
 
 [[relation]]
 from = "Desktop.Views.Changes.Renderers"
@@ -564,6 +624,11 @@ to = "Desktop.Views.Changes.Renderers"
 desc = "复用 markdown 产物渲染"
 
 [[relation]]
+from = "Desktop.Views.Explores"
+to = "Desktop.Components.Standard.Dailog"
+desc = "新建探索以对话框收集输入"
+
+[[relation]]
 from = "Desktop.Views.Info"
 to = "Desktop.GeneratedBindings"
 desc = "经生成的 IPC 绑定取数与调用"
@@ -577,3 +642,13 @@ desc = "使用表格与进度原语呈现"
 from = "Desktop.Views.Welcome"
 to = "Desktop.Components.Ui"
 desc = "使用按钮原语引导创建工作区"
+
+[[relation]]
+from = "Desktop.Components.Agent.AgentInput"
+to = "Desktop.Components.Standard.Select"
+desc = "档位下拉复用标准选择控件"
+
+[[relation]]
+from = "Desktop.Components.Agent.AgentInput"
+to = "Desktop.Components.Ui"
+desc = "输入框使用文本域与按键提示原语"

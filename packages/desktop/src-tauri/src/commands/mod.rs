@@ -117,6 +117,7 @@ macro_rules! all_commands {
             $crate::commands::notifications::notification_mark_read,
             $crate::commands::notifications::notification_mark_all_read,
             $crate::commands::notifications::notification_record,
+            $crate::commands::agents::get_default_agent_instance,
         ]
     };
 }

@@ -127,9 +127,9 @@ fn 注册表按维度分组列出模型且list_models计数与写入量一致() 
     );
     drop(global);
 
-    // workspace 库：十二行按登记序，计数与各模型写入量一致（轮统计行 / explore
-    // 与 change 流程状态四模型 / run 执行图三模型 / 会话系统提示词快照计数 0 也
-    // 列出；agent_event 退役出注册）
+    // workspace 库：十三行按登记序，计数与各模型写入量一致（轮统计行 / explore
+    // 与 change 流程状态四模型 / run 执行图三模型 / 会话系统提示词快照 /
+    // workspace 默认 agent 选择计数 0 也列出；agent_event 退役出注册）
     let ws = open_ws_ok(&env.db_path("ws"));
     let session_id = seed_session(&ws, "ses-registry");
     append_raw(&ws, &session_id, 0);
@@ -152,14 +152,15 @@ fn 注册表按维度分组列出模型且list_models计数与写入量一致() 
             "run",
             "run_node",
             "run_edge",
-            "session_preamble"
+            "session_preamble",
+            "workspace_default_agent"
         ],
-        "workspace 库静态注册表 8→12 恰十二行，顺序即登记序"
+        "workspace 库静态注册表 8→13 恰十三行，顺序即登记序"
     );
     let counts: Vec<u64> = models.iter().map(|model| model.count).collect();
     assert_eq!(
         counts,
-        vec![0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        vec![0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
         "计数与各模型写入量一致"
     );
 }
@@ -317,7 +318,10 @@ fn scan两新模型分页主键自然序翻页不重不漏_key数值id信封valu
     let agent_value = &agent_page.records[0].value;
     assert_eq!(agent_value["name"], serde_json::json!("扫描实例"));
     assert_eq!(agent_value["engine"], serde_json::json!("sdk"));
-    assert_eq!(agent_value["isDefault"], serde_json::json!(false));
+    assert!(
+        agent_value.get("isDefault").is_none(),
+        "默认选择不在 agent 记录信封面（workspace 维度独立模型）"
+    );
 
     // 空页边界：offset 恰等于总数返回空页不报错，total 恒全量（快照自洽 R2）
     let beyond = global.scan("agent_provider", 3, 10).unwrap();
@@ -400,7 +404,7 @@ fn scan_change信封key投影为记录id_value内name仍为属性在场() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn 注册表新增三run模型_workspace维度恰十二行_format模型不可见且scan_err() {
+fn 注册表新增三run模型_workspace维度恰十三行_format模型不可见且scan_err() {
     let env = Env::new("envelope-registry-zero-new");
     let ws = open_ws_ok(&env.db_path("ws"));
     // 库级格式版本标记已随打开就位（15_1_key 单键 format 行），但零呈现
@@ -422,9 +426,10 @@ fn 注册表新增三run模型_workspace维度恰十二行_format模型不可见
             "run",
             "run_node",
             "run_edge",
-            "session_preamble"
+            "session_preamble",
+            "workspace_default_agent"
         ],
-        "workspace 维度 list_models 行集合与计数（12 行：登记面 additive）"
+        "workspace 维度 list_models 行集合与计数（13 行：登记面 additive）"
     );
     assert!(
         models.iter().all(|model| model.count == 0),
@@ -851,7 +856,7 @@ fn records_page_total为u64大值序列化为合法json_number不溢出不乱码
 }
 
 #[test]
-fn 全部注册模型空库扫描均回空分页信封_十六个per_model包装零新分支() {
+fn 全部注册模型空库扫描均回空分页信封_十七个per_model包装零新分支() {
     let env = Env::new("all-models-scan");
 
     // 全局库四模型：ScanFn 返回类型随动后空库均恰空分页信封（登记一行接入
@@ -877,7 +882,7 @@ fn 全部注册模型空库扫描均回空分页信封_十六个per_model包装�
     }
     drop(global);
 
-    // workspace 库十二模型同口径（MODEL_ENTRIES 登记面 additive）
+    // workspace 库十三模型同口径（MODEL_ENTRIES 登记面 additive）
     let ws = open_ws_ok(&env.db_path("ws"));
     for model in [
         "agent_run",
@@ -892,6 +897,7 @@ fn 全部注册模型空库扫描均回空分页信封_十六个per_model包装�
         "run_node",
         "run_edge",
         "session_preamble",
+        "workspace_default_agent",
     ] {
         let page = ws
             .scan(model, 0, 10)
@@ -969,15 +975,15 @@ fn seed_run(store: &Store, run_id: &str) -> (String, u64, u64) {
     (run_id.to_owned(), nodes.len() as u64, edges.len() as u64)
 }
 
-/// 正向（AC-2）：`entries()` 长度恰 16、名字唯一、序 = 登记序（user 四行在前 /
-/// workspace 十二行在后），维度分组与名字集一致。
+/// 正向（AC-2）：`entries()` 长度恰 17、名字唯一、序 = 登记序（user 四行在前 /
+/// workspace 十三行在后），维度分组与名字集一致。
 #[test]
 fn entries长度与登记序与维度分组() {
     let entries = crate::envelope::entries();
     assert_eq!(
         entries.len(),
-        16,
-        "注册表恰十六行（本变更补 session_preamble 一行）"
+        17,
+        "注册表恰十七行（本变更补 workspace_default_agent 一行）"
     );
     let names: Vec<&str> = entries.iter().map(|entry| entry.name).collect();
     assert_eq!(
@@ -999,13 +1005,14 @@ fn entries长度与登记序与维度分组() {
             "run_node",
             "run_edge",
             "session_preamble",
+            "workspace_default_agent",
         ],
-        "名字逐值有序（user 四行在前 / workspace 十二行在后）"
+        "名字逐值有序（user 四行在前 / workspace 十三行在后）"
     );
     let mut unique = names.clone();
     unique.sort();
     unique.dedup();
-    assert_eq!(unique.len(), 16, "名字唯一");
+    assert_eq!(unique.len(), 17, "名字唯一");
 
     let user: Vec<&str> = entries
         .iter()
@@ -1027,7 +1034,7 @@ fn entries长度与登记序与维度分组() {
         .filter(|entry| entry.dimension == DbDimension::Workspace)
         .map(|entry| entry.name)
         .collect();
-    assert_eq!(workspace.len(), 12, "workspace 维度十二行");
+    assert_eq!(workspace.len(), 13, "workspace 维度十三行");
     assert_eq!(
         workspace.first(),
         Some(&"agent_run"),
@@ -1035,13 +1042,13 @@ fn entries长度与登记序与维度分组() {
     );
     assert_eq!(
         workspace.last(),
-        Some(&"session_preamble"),
+        Some(&"workspace_default_agent"),
         "workspace 段末项（登记序锚）"
     );
 }
 
 /// 边界（AC-2）：`entries()` 与 `list_models` 两个维度清单并集逐名相等（同一
-/// 真源），首项 `workspace`、末项 `session_preamble`。
+/// 真源），首项 `workspace`、末项 `workspace_default_agent`。
 #[test]
 fn entries与list_models同源且首尾锚定() {
     let env = Env::new("envelope-entries");
@@ -1066,7 +1073,10 @@ fn entries与list_models同源且首尾锚定() {
         .collect();
     assert_eq!(union, entries, "两读面并集逐名相等（同一注册表真源）");
     assert_eq!(entries.first().map(String::as_str), Some("workspace"));
-    assert_eq!(entries.last().map(String::as_str), Some("session_preamble"));
+    assert_eq!(
+        entries.last().map(String::as_str),
+        Some("workspace_default_agent")
+    );
 }
 
 /// 正向（AC-3）：`dimension_of` 六表逐表派库；异常面 `store_meta` / 拼写 /

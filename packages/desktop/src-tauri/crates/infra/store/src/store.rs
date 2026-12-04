@@ -9,6 +9,7 @@ use agent::{
     sum_usage_tokens, AgentEvent, AgentEventKind, AgentPermissionMode, SessionPage,
     SessionPreambleInfo, SessionProvenance, SessionRow, SessionStats, SessionSummary, TurnSummary,
 };
+use foundation::identity::workspace_identity_segment;
 use native_db::{Builder, Database, Models};
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -17,12 +18,13 @@ use crate::canonical;
 use crate::describe::{self, ModelDoc, TableDoc};
 use crate::envelope::{self, ModelInfo, RecordsPage};
 use crate::model::{
-    now_millis, pack_session_event_key, AgentEngineKind, AgentInstanceRecord, AgentProviderRecord,
-    AgentRunRecord, ChangeActivePhase, ChangeRecord, ChecklistItemRecord, ExploreRecord,
-    NotificationRecord, PhaseRecord, RunEdgeRecord, RunNodeRecord, RunRecord,
-    SessionConfigSnapshot, SessionEventRecord, SessionEventRecordKey, SessionPreambleRecord,
-    SessionRecord, StepRecord, StoreMetaRecord, WorkspaceRecord, CLI_TENANT_RETIRED,
-    WORKSPACE_STORE_FORMAT_KEY, WORKSPACE_STORE_FORMAT_VERSION,
+    now_millis, pack_session_event_key, AgentEngineKind, AgentInstanceRecord,
+    AgentInstanceRecordV1, AgentProviderRecord, AgentRunRecord, ChangeActivePhase, ChangeRecord,
+    ChecklistItemRecord, ExploreRecord, NotificationRecord, PhaseRecord, RunEdgeRecord,
+    RunNodeRecord, RunRecord, SessionConfigSnapshot, SessionEventRecord, SessionEventRecordKey,
+    SessionPreambleRecord, SessionRecord, StepRecord, StoreMetaRecord, WorkspaceDefaultAgentRecord,
+    WorkspaceRecord, CLI_TENANT_RETIRED, WORKSPACE_DEFAULT_AGENT_KEY, WORKSPACE_STORE_FORMAT_KEY,
+    WORKSPACE_STORE_FORMAT_VERSION,
 };
 use crate::query::{self, QueryError, QueryPage, QuerySpec};
 use workflow::model::{ChecklistItem, Verdict};
@@ -327,7 +329,8 @@ pub enum DbDimension {
     /// 已落地代表，desktop-data-dimensions 留痕）
     User,
     /// workspace 维度（per-workspace 库，轮统计行 / 会话 / 转录 / explore /
-    /// 会话系统提示词快照 / change 流程状态 + run 运行史十二模型）
+    /// 会话系统提示词快照 / change 流程状态 / run 运行史 / 默认 agent 选择
+    /// 十三模型）
     Workspace,
 }
 
@@ -342,6 +345,11 @@ pub(crate) fn global_models() -> &'static Models {
         models
             .define::<AgentProviderRecord>()
             .expect("定义 AgentProviderRecord 失败");
+        // v1 旧形态仅作迁移源注册（低版本由 native_db 自动标 legacy；打开全局
+        // 库时 `migrate_agent_instances` 将其行迁入 v2 表）
+        models
+            .define::<AgentInstanceRecordV1>()
+            .expect("定义 AgentInstanceRecordV1 失败");
         models
             .define::<AgentInstanceRecord>()
             .expect("定义 AgentInstanceRecord 失败");
@@ -352,10 +360,10 @@ pub(crate) fn global_models() -> &'static Models {
     })
 }
 
-/// workspace 库模型组（十三模型：轮统计行 / 会话 / 转录 / explore / 会话系统
+/// workspace 库模型组（十四模型：轮统计行 / 会话 / 转录 / explore / 会话系统
 /// 提示词快照五既有模型，change 流程状态四模型，run 执行图三模型（run 主行 +
-/// 节点 + 边），库级格式版本标记一模型——注册面 additive；run 执行图模型重设计
-/// 经格式版本 bump 整体重建）
+/// 节点 + 边），库级格式版本标记与 workspace 默认 agent 选择两治理模型——
+/// 注册面 additive；run 执行图模型重设计经格式版本 bump 整体重建）
 pub(crate) fn workspace_models() -> &'static Models {
     static MODELS: OnceLock<Models> = OnceLock::new();
     MODELS.get_or_init(|| {
@@ -393,6 +401,9 @@ pub(crate) fn workspace_models() -> &'static Models {
             .define::<SessionPreambleRecord>()
             .expect("定义 SessionPreambleRecord 失败");
         models
+            .define::<WorkspaceDefaultAgentRecord>()
+            .expect("定义 WorkspaceDefaultAgentRecord 失败");
+        models
             .define::<StoreMetaRecord>()
             .expect("定义 StoreMetaRecord 失败");
         models
@@ -413,10 +424,7 @@ pub const WORKSPACES_DIR_NAME: &str = "workspaces";
 
 /// workspace 库文件名派生
 pub(crate) fn workspace_db_file_name(canonical_root: &str) -> String {
-    format!(
-        "{}.redb",
-        foundation::identity::workspace_identity_segment(canonical_root)
-    )
+    format!("{}.redb", workspace_identity_segment(canonical_root))
 }
 
 /// workspace 库文件路径派生（收口单点）：`workspaces/` 子树 + 文件名单点。
@@ -428,7 +436,8 @@ pub(crate) fn workspace_db_path(workspaces_dir: &Path, canonical_root: &str) -> 
 /// 锁定），私有持有 [`Database`] 与实例维度，可安全挂 Tauri State，同步调用
 /// 无需 async。全局库经 [`Store::open_global`]（workspace 注册表 + agent
 /// 管理两模型）、workspace 库经 [`Store::open_workspace`]（轮统计行 / 会话 /
-/// 转录 / explore / 会话系统提示词快照 / change 流程状态 / run 运行史十二模型）。
+/// 转录 / explore / 会话系统提示词快照 / change 流程状态 / run 运行史 /
+/// 默认 agent 选择十三模型）。
 ///
 /// 单进程约束：双开（如 dev 与正式版指向同一 db 文件）不保证安全，见 crate 文档。
 pub struct Store {
@@ -462,8 +471,24 @@ impl Store {
     }
 
     /// 打开全局库（user 维度模型组：workspace 注册表 + agent 管理两模型）。
+    /// 打开后执行 agent 实例 v1 → v2 一次性迁移（幂等；无旧行直接通过）。
     pub fn open_global(path: &Path) -> Result<Self, StoreError> {
-        Self::open_with(path, global_models(), DbDimension::User)
+        let store = Self::open_with(path, global_models(), DbDimension::User)?;
+        store.migrate_agent_instances()?;
+        Ok(store)
+    }
+
+    /// agent 实例 v1 表 → v2 表迁移（默认标记列退役；其余字段原样）。
+    /// native_db `migrate` 自扫描同 id 旧版本表，无旧表/空表即 Ok；事务内完成。
+    fn migrate_agent_instances(&self) -> Result<(), StoreError> {
+        let db = self.db()?;
+        let rw = db
+            .rw_transaction()
+            .map_err(db_err("开启 agent 实例迁移事务"))?;
+        rw.migrate::<AgentInstanceRecord>()
+            .map_err(db_err("迁移 agent 实例记录"))?;
+        rw.commit().map_err(db_err("提交 agent 实例迁移事务"))?;
+        Ok(())
     }
 
     /// 打开 workspace 库；打开点并列两族启动标定：change run（含
@@ -1465,19 +1490,69 @@ impl Store {
         Ok(hit)
     }
 
-    /// 默认 agent 实例（缺省运行解析入口）：清单扫 `is_default`，恒零或一
-    /// （标记唯一写口保证）。
-    pub fn default_agent_instance(&self) -> Result<Option<AgentInstanceRecord>, StoreError> {
-        Ok(self
-            .read_all::<AgentInstanceRecord>("遍历 agent 实例清单")?
-            .into_iter()
-            .find(|record| record.is_default))
+    /// 默认 agent 候选校验（workspace 默认写入口前置）：实例存在且 engine
+    /// 非 Cli（默认仅可落 sdk 实例，防造出必失败的缺省发起路径）。
+    pub fn validate_default_agent_instance(&self, id: i64) -> Result<(), StoreError> {
+        let instance = self
+            .find_agent_instance(id)?
+            .ok_or_else(|| StoreError::Db(format!("agent 不存在: id={id}")))?;
+        if instance.engine == AgentEngineKind::Cli {
+            return Err(StoreError::Db(CLI_TENANT_RETIRED.to_owned()));
+        }
+        Ok(())
     }
 
-    /// agent 实例 upsert：id=0 新建（单写事务内 name 查重 + max+1 分配，
-    /// **强制 `is_default = false`**——默认标记唯一写口为
-    /// [`Store::set_default_agent_instance`]）/ id>0 整行替换（查重排除自身、
-    /// **保留存量默认标记**——入参标记不参与写，不变式免受前端入参影响）。
+    /// 当前 workspace 默认 agent id（workspace 库单行记录；无行 = 未设置）。
+    pub fn default_agent_instance_id(&self) -> Result<Option<i64>, StoreError> {
+        let db = self.db()?;
+        let r = db.r_transaction().map_err(db_err("开启读事务"))?;
+        let hit: Option<WorkspaceDefaultAgentRecord> = r
+            .get()
+            .primary(WORKSPACE_DEFAULT_AGENT_KEY)
+            .map_err(db_err("读取 workspace 默认 agent"))?;
+        Ok(hit.map(|record| record.agent_instance_id))
+    }
+
+    /// 写入 / 切换当前 workspace 默认 agent（固定单键 upsert，原子覆盖；
+    /// 候选存在性与 sdk 校验归命令层前置的
+    /// [`Store::validate_default_agent_instance`]）。
+    pub fn set_default_agent_instance_id(&self, agent_instance_id: i64) -> Result<(), StoreError> {
+        let db = self.db()?;
+        let rw = db.rw_transaction().map_err(db_err("开启写事务"))?;
+        rw.upsert(WorkspaceDefaultAgentRecord {
+            key: WORKSPACE_DEFAULT_AGENT_KEY.to_owned(),
+            agent_instance_id,
+        })
+        .map_err(db_err("写入 workspace 默认 agent"))?;
+        rw.commit()
+            .map_err(db_err("提交 workspace 默认 agent 事务"))?;
+        Ok(())
+    }
+
+    /// 若当前 workspace 默认指向 `agent_instance_id` 则清除该行（删除 agent
+    /// 的跨库清理入口；幂等，返回是否实际清除）。
+    pub fn clear_default_agent_instance(&self, agent_instance_id: i64) -> Result<bool, StoreError> {
+        let db = self.db()?;
+        let rw = db.rw_transaction().map_err(db_err("开启写事务"))?;
+        let hit: Option<WorkspaceDefaultAgentRecord> = rw
+            .get()
+            .primary(WORKSPACE_DEFAULT_AGENT_KEY)
+            .map_err(db_err("读取 workspace 默认 agent"))?;
+        let Some(record) = hit else {
+            return Ok(false); // 未设置：幂等
+        };
+        if record.agent_instance_id != agent_instance_id {
+            return Ok(false); // 指向他人：不动
+        }
+        rw.remove(record)
+            .map_err(db_err("清除 workspace 默认 agent"))?;
+        rw.commit()
+            .map_err(db_err("提交 workspace 默认 agent 事务"))?;
+        Ok(true)
+    }
+
+    /// agent 实例 upsert：id=0 新建（单写事务内 name 查重 + max+1 分配）/
+    /// id>0 整行替换（查重排除自身）。
     /// 拒 Cli 双口（design DD5）：① 入参 `engine == Cli` 新建与更新均拒
     /// （[`CLI_TENANT_RETIRED`] 文案）；② 存量行 `engine == Cli` 整行拒
     /// （可读可删不可改，含「改 engine 为 sdk 的整行更新」）。
@@ -1530,14 +1605,13 @@ impl Store {
         let mut record = agent;
         match record.id {
             0 => {
-                // 新建臂：表尾 max+1 分配 + 恒非默认
+                // 新建臂：表尾 max+1 分配
                 record.id = all.last().map_or(1, |last| last.id + 1);
-                record.is_default = false;
             }
             id => {
-                // 更新臂：整行替换保留存量默认标记；存量行 engine == Cli 拒
-                // （整行不可改，含「改 engine 为 sdk 的整行更新」——入口口
-                // 已拒入参 Cli，此处兜存量行口）
+                // 更新臂：整行替换；存量行 engine == Cli 拒（整行不可改，含
+                // 「改 engine 为 sdk 的整行更新」——入口已拒入参 Cli，此处兜
+                // 存量行口）
                 let stored = all
                     .iter()
                     .find(|record| record.id == id)
@@ -1545,7 +1619,6 @@ impl Store {
                 if stored.engine == AgentEngineKind::Cli {
                     return Err(StoreError::Db(CLI_TENANT_RETIRED.to_owned()));
                 }
-                record.is_default = stored.is_default;
             }
         }
         rw.upsert(record.clone())
@@ -1555,60 +1628,21 @@ impl Store {
         Ok(record)
     }
 
-    /// 删除 agent 实例：默认 agent 同事务先清标记再删（标记唯一写口纪律；
-    /// 删除后全局无默认，无顺延）；miss 幂等 `Ok(false)`。
+    /// 删除 agent 实例（全局库单行）：miss 幂等 `Ok(false)`。跨 workspace 的
+    /// 默认选择清理由 [`WorkspaceStores::remove_agent_instance`] 编排（先清
+    /// 引用再删本行），本方法只管本库。
     pub fn remove_agent_instance(&self, id: i64) -> Result<bool, StoreError> {
         let db = self.db()?;
         let rw = db.rw_transaction().map_err(db_err("开启写事务"))?;
         let stored: Option<AgentInstanceRecord> =
             rw.get().primary(id).map_err(db_err("读取 agent 记录"))?;
-        let Some(mut record) = stored else {
+        let Some(record) = stored else {
             return Ok(false); // miss 幂等
         };
-        if record.is_default {
-            record.is_default = false;
-            rw.upsert(record.clone()).map_err(db_err("清除默认标记"))?;
-        }
         rw.remove(record).map_err(db_err("删除 agent 记录"))?;
         rw.commit()
             .map_err(db_err("提交 remove_agent_instance 事务"))?;
         Ok(true)
-    }
-
-    /// 标记即切换（默认标记唯一写口）：单写事务内清全部既有默认 → 置目标
-    /// （全局恒至多一）；miss `Err`；目标实例 `engine == Cli` 拒
-    /// （[`CLI_TENANT_RETIRED`]——默认标记仅可落 sdk 实例，防造出必失败的
-    /// 缺省发起路径）；返回更新后记录。
-    pub fn set_default_agent_instance(&self, id: i64) -> Result<AgentInstanceRecord, StoreError> {
-        let db = self.db()?;
-        let rw = db.rw_transaction().map_err(db_err("开启写事务"))?;
-        let all: Vec<AgentInstanceRecord> = rw
-            .scan()
-            .primary::<AgentInstanceRecord>()
-            .map_err(db_err("扫描 agent 实例"))?
-            .all()
-            .map_err(db_err("扫描 agent 实例"))?
-            .collect::<native_db::db_type::Result<Vec<_>>>()
-            .map_err(db_err("扫描 agent 实例"))?;
-        let mut target = all
-            .iter()
-            .find(|record| record.id == id)
-            .cloned()
-            .ok_or_else(|| StoreError::Db(format!("agent 不存在: id={id}")))?;
-        if target.engine == AgentEngineKind::Cli {
-            return Err(StoreError::Db(CLI_TENANT_RETIRED.to_owned()));
-        }
-        for mut record in all {
-            if record.is_default && record.id != id {
-                record.is_default = false;
-                rw.upsert(record).map_err(db_err("清除旧默认标记"))?;
-            }
-        }
-        target.is_default = true;
-        rw.upsert(target.clone()).map_err(db_err("写入默认标记"))?;
-        rw.commit()
-            .map_err(db_err("提交 set_default_agent_instance 事务"))?;
-        Ok(target)
     }
 
     // --- change 流程状态域（desktop-change-state-store：建档 / 相位落账 /
@@ -2713,6 +2747,38 @@ impl WorkspaceStores {
     /// 文件锁冲突），异根各自独立实例。不校验全局注册表归属：root 恒来自前端
     /// 清单（canonical root），与 cwd 同一信任级别（blank root 在命令层已拦）。
     pub fn for_root(&self, root: &str) -> Result<Arc<Store>, StoreError> {
+        let key = canonical::canonical_key(Path::new(root))
+            .map_err(StoreError::Canonicalize)?
+            .to_string_lossy()
+            .into_owned();
+        self.open_cached_workspace(&key)
+    }
+
+    /// 缓存命中即复用；否则按 canonical key 开 workspace 库并落缓存。
+    /// 双检：`close_all` 先置闸再抢同一把 cache 锁——持锁后复核保证关库后
+    /// 不会再有新实例落缓存（否则关库会漏掉并发开出来的库）。
+    fn open_cached_workspace(&self, key: &str) -> Result<Arc<Store>, StoreError> {
+        if self.closed.load(Ordering::Acquire) {
+            return Err(StoreError::Closed);
+        }
+        let mut cache = self.cache.lock().expect("workspace 库缓存锁不可中毒");
+        if self.closed.load(Ordering::Acquire) {
+            return Err(StoreError::Closed);
+        }
+        if let Some(store) = cache.get(key) {
+            return Ok(store.clone());
+        }
+        let store = Arc::new(Store::open_workspace(&workspace_db_path(
+            &self.workspaces_dir,
+            key,
+        ))?);
+        cache.insert(key.to_owned(), store.clone());
+        Ok(store)
+    }
+
+    /// 读取 root 对应 workspace 的默认 agent（读语义：库文件缺席即 `None`，
+    /// **不新建库文件**）。
+    pub fn default_agent_instance_for_root(&self, root: &str) -> Result<Option<i64>, StoreError> {
         if self.closed.load(Ordering::Acquire) {
             return Err(StoreError::Closed);
         }
@@ -2720,21 +2786,76 @@ impl WorkspaceStores {
             .map_err(StoreError::Canonicalize)?
             .to_string_lossy()
             .into_owned();
-        let mut cache = self.cache.lock().expect("workspace 库缓存锁不可中毒");
-        // 双检：close_all 先置闸再抢同一把 cache 锁——持锁后复核保证关库后
-        // 不会再有新实例落缓存（否则关库会漏掉并发开出来的库）。
-        if self.closed.load(Ordering::Acquire) {
-            return Err(StoreError::Closed);
+        let cached = {
+            let cache = self.cache.lock().expect("workspace 库缓存锁不可中毒");
+            cache.get(&key).cloned()
+        };
+        if let Some(store) = cached {
+            return store.default_agent_instance_id();
         }
-        if let Some(store) = cache.get(&key) {
-            return Ok(store.clone());
+        if !workspace_db_path(&self.workspaces_dir, &key).exists() {
+            return Ok(None);
         }
-        let store = Arc::new(Store::open_workspace(&workspace_db_path(
-            &self.workspaces_dir,
-            &key,
-        ))?);
-        cache.insert(key, store.clone());
-        Ok(store)
+        self.open_cached_workspace(&key)?
+            .default_agent_instance_id()
+    }
+
+    /// 设置 root 对应 workspace 的默认 agent（写语义：可创建库文件）。
+    pub fn set_default_agent_instance_for_root(
+        &self,
+        root: &str,
+        agent_instance_id: i64,
+    ) -> Result<(), StoreError> {
+        self.for_root(root)?
+            .set_default_agent_instance_id(agent_instance_id)
+    }
+
+    /// 删除全局 agent：miss 幂等 `Ok(false)`；命中则先清所有可访问 workspace
+    /// 库中的默认引用（已注册 + 已缓存；只开已存在库文件、不新建），再删全局
+    /// 行——防 agent id 复用后旧默认静默错挂。清理失败中止删除（幂等可重试）。
+    pub fn remove_agent_instance(&self, id: i64) -> Result<bool, StoreError> {
+        if self.global.find_agent_instance(id)?.is_none() {
+            return Ok(false);
+        }
+        self.clear_default_agent_refs(id)?;
+        self.global.remove_agent_instance(id)
+    }
+
+    /// 清默认引用：先扫已缓存实例（含已从注册表移除但仍在缓存的工作区），
+    /// 再补扫已注册但未打开且库文件存在的工作区；清理面不建库文件。
+    fn clear_default_agent_refs(&self, id: i64) -> Result<(), StoreError> {
+        let cached: Vec<(String, Arc<Store>)> = {
+            let cache = self.cache.lock().expect("workspace 库缓存锁不可中毒");
+            cache
+                .iter()
+                .map(|(key, store)| (key.clone(), Arc::clone(store)))
+                .collect()
+        };
+        for (key, store) in &cached {
+            store.clear_default_agent_instance(id).map_err(|error| {
+                StoreError::Db(format!(
+                    "清理 workspace 默认 agent 引用失败（{key}）: {error}"
+                ))
+            })?;
+        }
+        let cached_keys: HashSet<&str> = cached.iter().map(|(key, _)| key.as_str()).collect();
+        for record in self.global.list_workspaces()? {
+            let key = record.root;
+            if cached_keys.contains(key.as_str()) {
+                continue;
+            }
+            if !workspace_db_path(&self.workspaces_dir, &key).exists() {
+                continue;
+            }
+            self.open_cached_workspace(&key)?
+                .clear_default_agent_instance(id)
+                .map_err(|error| {
+                    StoreError::Db(format!(
+                        "清理 workspace 默认 agent 引用失败（{key}）: {error}"
+                    ))
+                })?;
+        }
+        Ok(())
     }
 
     /// 退出关库：置闸阻断新开 → 关全部已缓存 workspace 库 → 关全局库。

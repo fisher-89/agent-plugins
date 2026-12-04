@@ -144,13 +144,18 @@ fn seed_change_full(
 /// provider 三件套留空：executor 轮在 `begin()` open 段以 `ConfigMissing`
 /// 显式收敛 failed（CLI 租户退役后原 CliMissing 合成收敛的归位口径——不
 /// spawn 进程不落网络）。
-fn seed_sdk_default_instance(app: &App<tauri::test::MockRuntime>) {
+fn seed_sdk_default_instance(app: &App<tauri::test::MockRuntime>, root: &str) {
+    seed_sdk_default_instance_named(app, root, "组合根");
+}
+
+/// 名称可区分的 sdk 默认实例 fixture（异 root 同用例需两套定义时防 name 撞名）。
+fn seed_sdk_default_instance_named(app: &App<tauri::test::MockRuntime>, root: &str, tag: &str) {
     let stores = app.state::<WorkspaceStores>();
     let provider = stores
         .inner()
         .global()
         .upsert_agent_provider(AgentProviderRecord::new(
-            "组合根供应".to_owned(),
+            format!("{tag}供应"),
             AgentProviderProtocol::Openai,
             String::new(),
             String::new(),
@@ -168,7 +173,7 @@ fn seed_sdk_default_instance(app: &App<tauri::test::MockRuntime>) {
         .inner()
         .global()
         .upsert_agent_instance(AgentInstanceRecord::new(
-            "组合根实例".to_owned(),
+            format!("{tag}实例"),
             AgentEngineKind::Sdk,
             Some(provider),
         ))
@@ -176,9 +181,8 @@ fn seed_sdk_default_instance(app: &App<tauri::test::MockRuntime>) {
         .id;
     stores
         .inner()
-        .global()
-        .set_default_agent_instance(id)
-        .expect("置默认实例 fixture");
+        .set_default_agent_instance_for_root(root, id)
+        .expect("置 workspace 默认实例 fixture");
 }
 
 /// PATH 隔离窗口关闭（先恢复原值再放锁——供 [`prefix_path`] 前置窗口收尾）。
@@ -399,7 +403,7 @@ async fn start提前resolve返回running摘要且channel首事件到达后台驱
     seed_change(&app, &root, CHANGE, "requirement");
 
     // sdk 默认实例 fixture（组合根缺省解析可走通）
-    seed_sdk_default_instance(&app);
+    seed_sdk_default_instance(&app, &root);
     seed_initialize_passed(&app, &root, CHANGE);
 
     let (channel, captured) = capturing_channel();
@@ -571,7 +575,7 @@ async fn auto_next_phase_true透传受理零confirmwait照常后台收敛() {
     let app = app_with(&env);
     let root = env.root();
     seed_change(&app, &root, CHANGE, "requirement");
-    seed_sdk_default_instance(&app);
+    seed_sdk_default_instance(&app, &root);
 
     let (channel, captured) = capturing_channel();
     let result = change_flow_start_with(
@@ -660,7 +664,7 @@ async fn auto_next_phase_false默认档受理面回归() {
     let app = app_with(&env);
     let root = env.root();
     seed_change(&app, &root, CHANGE, "requirement");
-    seed_sdk_default_instance(&app);
+    seed_sdk_default_instance(&app, &root);
     seed_initialize_passed(&app, &root, CHANGE);
     spawn_command_confirmer(
         app.handle().clone(),
@@ -1229,7 +1233,7 @@ async fn worktree目录缺失拒绝_显式err且零run登记() {
     seed_change(&app, &root, CHANGE, "requirement");
     // 组合根缺省解析可走通（发起链路半边）；legacy 发起不因本分支 Err
     //（后台 walker 真实驱动收敛 failed 即证可达）
-    seed_sdk_default_instance(&app);
+    seed_sdk_default_instance(&app, &root);
     let result = change_flow_start_with(
         app.handle().clone(),
         discarding_channel(),
@@ -1265,7 +1269,7 @@ async fn exec_root解析成功_相位落workspace库且无第二库文件() {
     fs::create_dir_all(worktree.join("openspec/changes").join(CHANGE))
         .expect("预置 worktree openspec 树失败");
     seed_change_with_worktree(&app, &root, CHANGE, &worktree);
-    seed_sdk_default_instance(&app); // 组合根缺省解析可走通（发起链路半边）
+    seed_sdk_default_instance(&app, &root); // 组合根缺省解析可走通（发起链路半边）
 
     let summary = change_flow_start_with(
         app.handle().clone(),
@@ -1371,7 +1375,7 @@ async fn exec_root解析_子目录workspace发起成功且库身份不污染() {
     fs::create_dir_all(exec_root.join("openspec/changes").join(CHANGE))
         .expect("预置执行根 openspec 树失败");
     seed_change_with_roots(&app, &root, CHANGE, &host, Some(&exec_root));
-    seed_sdk_default_instance(&app);
+    seed_sdk_default_instance(&app, &root);
 
     let summary = change_flow_start_with(
         app.handle().clone(),
@@ -1440,7 +1444,7 @@ async fn exec_root解析_执行根缺席拒绝且零run登记() {
     fs::create_dir_all(&host).expect("预置 host 目录失败");
     let missing_exec_root = host.join("packages").join("desktop");
     seed_change_with_roots(&app, &root, CHANGE, &host, Some(&missing_exec_root));
-    seed_sdk_default_instance(&app);
+    seed_sdk_default_instance(&app, &root);
 
     let err = change_flow_start_with(
         app.handle().clone(),
@@ -1497,7 +1501,7 @@ async fn exec_root解析_越界与空串均回落host() {
             Some(blank) => Some(std::path::Path::new(blank)),
         };
         seed_change_with_roots(&app, &root, CHANGE, &host, exec_root);
-        seed_sdk_default_instance(&app);
+        seed_sdk_default_instance(&app, &root);
 
         let result = change_flow_start_with(
             app.handle().clone(),
@@ -1610,7 +1614,7 @@ async fn run_request装配_root为执行根且worktree为host() {
     fs::write(host.join("outside-junk.txt"), "域外残留\n").expect("写域外残留失败");
 
     seed_change_with_roots(&app, &root, CHANGE, &host, Some(&exec_root));
-    seed_sdk_default_instance(&app);
+    seed_sdk_default_instance(&app, &root);
 
     let (guard, original) = prefix_path(&exec_root);
     change_flow_start_with(
@@ -1690,7 +1694,9 @@ async fn 并行冲突键id_同名异id各自受理且异root同id互不误拒() 
     seed_change_full(&app, &root_a, "id-a1", CHANGE, "requirement");
     seed_change_full(&app, &root_a, "id-a2", CHANGE, "requirement");
     seed_change(&app, &root_b, CHANGE, "requirement");
-    seed_sdk_default_instance(&app);
+    seed_sdk_default_instance(&app, &root_a);
+    // 异 root 各自解析本工作区默认（跨工作区不再共享全局默认）
+    seed_sdk_default_instance_named(&app, &root_b, "B组合根");
     {
         let control = Arc::clone(app.state::<Arc<ChangeFlowControl>>().inner());
         spawn_command_confirmer(app.handle().clone(), control, root_a.clone(), "id-a2");
@@ -1912,7 +1918,7 @@ async fn start归档互斥面摘除_无归档注册表照常受理() {
     let app = app_with(&env);
     let root = env.root();
     seed_change(&app, &root, CHANGE, "requirement");
-    seed_sdk_default_instance(&app);
+    seed_sdk_default_instance(&app, &root);
     seed_initialize_passed(&app, &root, CHANGE);
 
     let (channel, captured) = capturing_channel();
@@ -1961,7 +1967,7 @@ async fn start走完路由相位停在archive前且confirm拒绝收敛stopped() 
     let app = app_with(&env);
     let root = env.root();
     seed_change(&app, &root, CHANGE, "requirement");
-    seed_sdk_default_instance(&app);
+    seed_sdk_default_instance(&app, &root);
     let store = app
         .state::<WorkspaceStores>()
         .for_root(&root)
@@ -2398,7 +2404,7 @@ async fn start_test_only记录放行且提前resolve返回running摘要() {
     let app = app_with(&env);
     let root = env.root();
     seed_change(&app, &root, CHANGE, "test-only");
-    seed_sdk_default_instance(&app);
+    seed_sdk_default_instance(&app, &root);
     seed_initialize_passed(&app, &root, CHANGE);
     spawn_command_confirmer(
         app.handle().clone(),
@@ -2585,7 +2591,7 @@ async fn 基线绿走_initialize先于proposal_报告落baseline树() {
         format!("{{ \"static_analysis\": \"{shim}\" }}"),
     )
     .expect("写 config 失败");
-    seed_sdk_default_instance(&app);
+    seed_sdk_default_instance(&app, &root);
 
     // commands 级 PATH 锁串行化 + PATH 前置 worktree（guard 持有至后台收敛）
     let (guard, original) = prefix_path(&worktree);
@@ -2837,7 +2843,7 @@ async fn 基线红停_terminal收敛文案引导且转绿后干净重试() {
         format!("{{ \"static_analysis\": \"{static_analysis}\" }}"),
     )
     .expect("写 config 失败");
-    seed_sdk_default_instance(&app);
+    seed_sdk_default_instance(&app, &root);
 
     // 首 run：基线红 → Terminal failed
     let (guard, original) = prefix_path(&worktree);
@@ -4770,7 +4776,12 @@ fn sink的ask_started载荷四形态逐字保真() {
 // ---------------------------------------------------------------------------
 
 /// sdk 默认实例 fixture（provider 指向脚本化桩端点）。
-fn seed_sdk_instance_at(app: &App<tauri::test::MockRuntime>, base_url: &str, tag: &str) {
+fn seed_sdk_instance_at(
+    app: &App<tauri::test::MockRuntime>,
+    root: &str,
+    base_url: &str,
+    tag: &str,
+) {
     let stores = app.state::<WorkspaceStores>();
     let provider = stores
         .inner()
@@ -4802,9 +4813,8 @@ fn seed_sdk_instance_at(app: &App<tauri::test::MockRuntime>, base_url: &str, tag
         .id;
     stores
         .inner()
-        .global()
-        .set_default_agent_instance(id)
-        .expect("置默认实例 fixture");
+        .set_default_agent_instance_for_root(root, id)
+        .expect("置 workspace 默认实例 fixture");
 }
 
 /// 轮询至谓词成立（异步版：current-thread 运行时下不得同步阻塞睡，否则后台
@@ -4868,7 +4878,7 @@ async fn 装配序端到端_流程档ask_started真的抵达快照且应答可�
         "回溯到哪个相位？",
         &["proposal", "dev-design"],
     );
-    seed_sdk_instance_at(&app, &provider.base_url, "流程应答");
+    seed_sdk_instance_at(&app, &root, &provider.base_url, "流程应答");
 
     let (channel, captured) = capturing_channel();
     change_flow_start_with(
@@ -5453,7 +5463,7 @@ async fn start_sink携带记录四值且通知经托管bus抵达订阅端() {
     env.change_dir(ID);
     let app = app_with(&env);
     seed_change_full(&app, &root, ID, NAME, "requirement");
-    seed_sdk_default_instance(&app);
+    seed_sdk_default_instance(&app, &root);
     // 路由相位（表头 initialize 与末位 archive 之外）全 pass：起跑经 initialize
     // 短路落 pass 后即撞 archive 停止门，确定性地产一条 ConfirmWait
     let table = phase_ids("requirement");
@@ -5583,7 +5593,7 @@ async fn start到finished全链路一条通知且命令面返回值逐字不变(
     let app = app_with(&env);
     // test-only 表全 pass：首拍 phase_next 即 done，零相位执行即收敛 Completed
     seed_change_full(&app, &root, ID, NAME, "test-only");
-    seed_sdk_default_instance(&app);
+    seed_sdk_default_instance(&app, &root);
     seed_phases_passed(&app, &root, ID, &phase_ids("test-only"));
 
     // 通知在位不改命令面错误约定：两处空白守卫文案逐字不变
@@ -6084,7 +6094,7 @@ async fn initialize的terminal一臂_门禁红即停且报告照落盘() {
     }
     // 模型与源码必须先提交：`Clean` 步的 `clean -fd` 会清掉 `src/` 下的未跟踪文件
     commit_worktree_fixture(&worktree);
-    seed_sdk_default_instance(&app);
+    seed_sdk_default_instance(&app, &root);
 
     let (guard, original) = prefix_path(&worktree);
     let (diag_channel, _diag_captured) = capturing_channel();

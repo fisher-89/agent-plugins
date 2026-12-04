@@ -19,7 +19,7 @@ desktop 前端壳态页面导航 SHALL 以 react-router（v7 declarative 模式�
 - `/explores` → 探索清单页
 - `/explores/:name` → 探索详情页（`name` 为路由参数）
 - `/db` → 数据库检查页（desktop-db-inspector，现状补记）
-- `/agents` → 全局 Agent 管理页（desktop-agent-management，不依赖当前 workspace root）
+- `/agents` → Agent 管理页（desktop-agent-management；provider / agent 定义为全局，默认选择按当前 workspace root 读写）
 - `/architecture` → 架构页（当前工作根的模型图与模块文档关联，desktop-archi-canvas「单一画布组件与两处挂载点」；根不来自 URL 参数）
 - 其余未知路径 → 重定向 `/changes` 兜底
 
@@ -55,10 +55,10 @@ Router 类型 SHALL 为 HashRouter：Tauri 生产构建经自定义协议以静�
 - **WHEN** URL 为 `/config` 且壳态存在当前工作区根
 - **THEN** 渲染配置页，`workspace_config` 以当前根发起解析；根不来自 URL 参数（路由不新增根段），呈现与写回语义随 desktop-workspace-config 承载
 
-#### Scenario: 管理页不依赖当前根
+#### Scenario: 管理页定义全局、默认按当前根
 
 - **WHEN** URL 为 `/agents`
-- **THEN** 渲染全局 Agent 管理页（Providers / Agents 两栏），页面取数不携带 workspace root 参数（全局语义）；导航至该页 MUST NOT 触发任何 workspace 命令
+- **THEN** 渲染 Agent 管理页（Providers / Agents 两栏）：清单与 CRUD 取数为全局语义（不携带 root）；默认徽标与设默认按当前工作区 root 读写（`get_default_agent_instance(root)` / `set_default_agent_instance(root, id)`，挂载时恰一次读取，无轮询）
 
 #### Scenario: 架构页按当前根渲染
 
@@ -155,7 +155,7 @@ Router SHALL 仅在壳态（`root` 非 null）挂载：欢迎态（`root === nul
 路由化 MUST NOT 改变既有可观察行为：
 
 - `list_workspaces` 数据驻留 App 层，切页往返 MUST NOT 重发；change 清单改为清单页自取数（`useChangeList` 挂清单页、目录就近 `views/changes/hooks/`），落回 `/changes` 清单页重挂即重取 `list_changes`（挂载 / 显式刷新触发，无轮询）
-- 导航点击 MUST NOT 触发任何 workspace 命令（`add_workspace` / `remove_workspace` 等）
+- 导航点击本身 MUST NOT 触发 workspace 写命令（`add_workspace` / `remove_workspace` 等）；各页面挂载取数按自身语义（`/agents` 挂载时读一次当前工作区默认选择，见 desktop-agent-management）
 - 进入详情 → 切 Agent 页 → 切回：选中随 URL 消失，显示清单，`get_change_detail` MUST NOT 以旧选中重发（现行 D10 语义）
 - 刷新取数模型不变：取数收口 hooks、无定时轮询；文件 watch 为 desktop-file-watch 认可的唯一推送例外（失效信号通道，非数据通道），既有页面的取数语义不变
 - `desktop-app-shell` 的错误呈现双轨、header 终态、折叠交互、workspace 选择契约不受影响

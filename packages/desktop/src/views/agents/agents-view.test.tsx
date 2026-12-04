@@ -10,11 +10,11 @@ import { AgentsView } from './agents-view';
 
 // ---------------------------------------------------------------------------
 // IPC 进程边界 mock：invoke 按命令名分发替身（list_agent_providers /
-// list_agent_instances / list_model_catalog 固定 fixture；数组形态防 null
-// 崩溃），记录调用序列断言命令面。AgentsView 为无 props 组合根：三取数 hook
-// 与两 panel 真实组合（hook 内部协作者不 mock，经 invoke 面驱动）；sonner 以
-// vi.fn 替身注入 toast.error（hook 动作轨依赖，页面级用例不触发）。页面为全局
-// 语义，不依赖 root、不触发任何 workspace 命令。
+// list_agent_instances / get_default_agent_instance / list_model_catalog 固定
+// fixture；数组形态防 null 崩溃），记录调用序列断言命令面。AgentsView 接收壳态
+// 当前 root：三取数 hook 与两 panel 真实组合（hook 内部协作者不 mock，经
+// invoke 面驱动）；默认选择按当前工作区读取，定义清单仍为全局。sonner 以
+// vi.fn 替身注入 toast.error（hook 动作轨依赖，页面级用例不触发）。
 // ---------------------------------------------------------------------------
 
 const { invokeMock, toastErrorMock } = vi.hoisted(() => ({
@@ -30,8 +30,11 @@ vi.mock('sonner', () => ({
   toast: { error: toastErrorMock },
 }));
 
+const ROOT = 'C:\\ws\\甲';
+
 let providersFixture: AgentProviderRecord[];
 let instancesFixture: AgentInstanceRecord[];
+let defaultFixture: number | null;
 
 /** 目录取数三态：成功 / 因进程边界失败降级 / 仍在途（loading 不阻断表单） */
 type CatalogMode = 'ok' | 'reject' | 'pending';
@@ -70,6 +73,7 @@ function mockIpc() {
   invokeMock.mockImplementation((command: string) => {
     if (command === 'list_agent_providers') return Promise.resolve(providersFixture);
     if (command === 'list_agent_instances') return Promise.resolve(instancesFixture);
+    if (command === 'get_default_agent_instance') return Promise.resolve(defaultFixture);
     if (command === 'list_model_catalog') {
       if (catalogMode === 'reject') return Promise.reject(new Error('目录不可用'));
       // 在途：永不 settle（loading 态保持）
@@ -98,6 +102,7 @@ function mockIpc() {
 beforeEach(() => {
   providersFixture = [];
   instancesFixture = [];
+  defaultFixture = null;
   catalogMode = 'ok';
   mockIpc();
 });
@@ -116,9 +121,10 @@ describe('AgentsView 两栏骨架（AC-1）', () => {
         webSearch: false,
       },
     ];
-    instancesFixture = [{ id: 2, name: '实例乙', engine: 'sdk', providerId: 1, isDefault: true }];
+    instancesFixture = [{ id: 2, name: '实例乙', engine: 'sdk', providerId: 1 }];
+    defaultFixture = 2;
 
-    render(<AgentsView />);
+    render(<AgentsView root={ROOT} />);
 
     // 两栏 panel 真实组合呈现
     expect(screen.getByTestId('agents-view') !== null).toBe(true);
@@ -135,7 +141,7 @@ describe('AgentsView 两栏骨架（AC-1）', () => {
   });
 
   it('两清单均空 → 两栏空态渲染不崩', async () => {
-    render(<AgentsView />);
+    render(<AgentsView root={ROOT} />);
 
     expect(screen.getByTestId('provider-panel') !== null).toBe(true);
     expect(screen.getByTestId('agent-panel') !== null).toBe(true);
@@ -144,19 +150,26 @@ describe('AgentsView 两栏骨架（AC-1）', () => {
     expect(screen.getByTestId('agent-empty').textContent).toContain('暂无 agent');
   });
 
-  it('页面不触发任何 workspace 命令：invoke 面仅三条清单取数各恰一次', async () => {
-    render(<AgentsView />);
+  it('默认选择按当前工作区读取：get_default_agent_instance 恰一次且携 root；定义与目录取数各一次', async () => {
+    render(<AgentsView root={ROOT} />);
     await waitFor(() => expect(screen.getByTestId('provider-empty') !== null).toBe(true));
 
     const commandNames = invokeMock.mock.calls.map(([name]) => name);
     expect([...commandNames].sort((a, b) => a.localeCompare(b))).toEqual([
+      'get_default_agent_instance',
       'list_agent_instances',
       'list_agent_providers',
       'list_model_catalog',
     ]);
-    // 全局语义：无 workspace 域命令（list_workspaces / agent_runs 等零触发）
+    expect(invokeMock).toHaveBeenCalledWith('get_default_agent_instance', { root: ROOT });
+    // 页面不触发其余 workspace 域命令（list_workspaces / agent_runs 等零触发）
     expect(commandNames).not.toContain('list_workspaces');
     expect(commandNames).not.toContain('agent_runs');
+  });
+
+  it('工作区范围提示在场（标签随当前 root）', async () => {
+    render(<AgentsView root={ROOT} />);
+    expect(screen.getByTestId('agents-default-scope').textContent).toContain(ROOT);
   });
 });
 
@@ -167,7 +180,7 @@ describe('AgentsView 两栏骨架（AC-1）', () => {
 
 describe('AgentsView：模型目录装配与降级（AC-12）', () => {
   it('目录成功 ⇒ 打开 provider 表单后模型组合框建议项在场（目录已从视图下传）', async () => {
-    render(<AgentsView />);
+    render(<AgentsView root={ROOT} />);
     await waitFor(() => expect(screen.getByTestId('provider-empty') !== null).toBe(true));
 
     fireEvent.click(screen.getByTestId('provider-new'));
@@ -197,7 +210,7 @@ describe('AgentsView：模型目录装配与降级（AC-12）', () => {
       },
     ];
 
-    render(<AgentsView />);
+    render(<AgentsView root={ROOT} />);
     await waitFor(() => expect(screen.getAllByTestId('provider-item')).toHaveLength(1));
     expect(screen.getByTestId('agents-view') !== null).toBe(true);
     expect(screen.queryByTestId('provider-error')).toBeNull();
@@ -225,7 +238,7 @@ describe('AgentsView：模型目录装配与降级（AC-12）', () => {
     catalogMode = 'pending';
     mockIpc();
 
-    render(<AgentsView />);
+    render(<AgentsView root={ROOT} />);
     await waitFor(() => expect(screen.getByTestId('provider-empty') !== null).toBe(true));
 
     fireEvent.click(screen.getByTestId('provider-new'));

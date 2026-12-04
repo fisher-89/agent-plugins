@@ -1216,7 +1216,7 @@ visit_value 的递归下行口（四个，不是三个）：properties.<f> / ite
 | `api/emit/mod.rs`（`render_target` / `warn_missing_x_class` / `local_defs` / `reexport_defs`） | 零改动 | 条目分类与「全为函数却未标 `x-class`」的警告面逐字不变 |
 | `api/extract/**` / `api/paths.rs` / `api/diff.rs` / `api/render.rs` | 零改动 | 取数面、路径面、差异面与本变更零交集 |
 | DTO / IPC / 前端生成物 / `crates/tools/archi-api-gen` / `package.json` 三条命令串 | 零改动 | 零字段新增、零命令变化、零新判据值；`api:export` 重生成后 `INDEX.toml` / `.i.rs` / `.i.ts` 在案 11 份逐字节不变 |
-| `.dev-team/architecture/**` | 零改动 | 零数据变化（55 元素 / 129 关系 / 六份表头计数逐字不变） |
+| `.dev-team/architecture/**` | 零改动 | 零数据变化（`modelHash` 与前后两次 `archi_graph` 读数逐字相同；具体数值由工具现算，本 spec 不冻结） |
 
 ### 模块增量：生成物驱动面由四改五（archi-generator-access-gap）
 

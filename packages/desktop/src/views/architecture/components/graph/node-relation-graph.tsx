@@ -6,6 +6,7 @@ import { type ArchiGraph } from '@/types/generated/bindings';
 import { shortName } from '../../lib/fqn';
 import { edgeVisual } from '../../lib/marks';
 import { type RelationEdge } from '../dashboard/use-archi-relation';
+import { CurveEdge } from './curve-edge';
 import { BadgeNode, CardNode, CircleNode, type ArchiNodeData, ZoneNode } from './element-node';
 import { StraightEdge } from './straight-edge';
 import { type RelationGraphContext, useRelationGraph } from './use-relation-graph';
@@ -15,7 +16,7 @@ const FIT_VIEW_OPTIONS = { padding: 0.2, minZoom: 0.5, maxZoom: 1 };
 
 type ArchiFlowNode = Node<ArchiNodeData, 'focus' | 'child' | 'sibling' | 'zone'>;
 
-type ArchiFlowEdge = Edge<Record<string, unknown>, 'insideDependency'>;
+type ArchiFlowEdge = Edge<Record<string, unknown>, 'straight' | 'curve'>;
 
 const nodeTypes = {
   focus: CardNode,
@@ -23,7 +24,7 @@ const nodeTypes = {
   sibling: BadgeNode,
   zone: ZoneNode,
 };
-const edgeTypes = { insideDependency: StraightEdge };
+const edgeTypes = { straight: StraightEdge, curve: CurveEdge };
 
 function toNodes(focus: string, zones: RelationGraphContext['zones']): { nodes: ArchiFlowNode[] } {
   const nodes: ArchiFlowNode[] = [];
@@ -107,13 +108,9 @@ function toEdges(
     const id = `${relation.from}->${relation.to}`;
     edges.push({
       id,
+      type: 'curve',
       source: relation.from,
       target: relation.to,
-      markerEnd: {
-        type: 'arrowclosed',
-        width: 20,
-        height: 20,
-      },
       style: {
         stroke: visual.stroke,
         strokeDasharray: visual.dasharray ?? undefined,
@@ -126,7 +123,7 @@ function toEdges(
     const id = `${relation.from}->${relation.to}`;
     edges.push({
       id,
-      type: 'insideDependency',
+      type: 'straight',
       source: relation.from,
       target: relation.to,
       style: {

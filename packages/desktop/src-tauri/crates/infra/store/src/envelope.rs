@@ -17,7 +17,8 @@ use crate::describe;
 use crate::model::{
     AgentInstanceRecord, AgentProviderRecord, AgentRunRecord, ChangeRecord, ChecklistItemRecord,
     ExploreRecord, NotificationRecord, PhaseRecord, RunEdgeRecord, RunNodeRecord, RunRecord,
-    SessionEventRecord, SessionPreambleRecord, SessionRecord, StepRecord, WorkspaceRecord,
+    SessionEventRecord, SessionPreambleRecord, SessionRecord, StepRecord,
+    WorkspaceDefaultAgentRecord, WorkspaceRecord,
 };
 use crate::query::{db_err as query_db_err, QueryError};
 use crate::store::{db_err, DbDimension, StoreError};
@@ -239,6 +240,15 @@ const MODEL_ENTRIES: &[ModelEntry] = &[
         key_of: session_preamble_key,
         schema: describe::schema_of::<SessionPreambleRecord>,
         walk: walk_session_preambles,
+    },
+    ModelEntry {
+        name: "workspace_default_agent",
+        dimension: DbDimension::Workspace,
+        count: count_model::<WorkspaceDefaultAgentRecord>,
+        scan: scan_workspace_default_agents,
+        key_of: workspace_default_agent_key,
+        schema: describe::schema_of::<WorkspaceDefaultAgentRecord>,
+        walk: walk_workspace_default_agents,
     },
 ];
 
@@ -508,6 +518,15 @@ fn scan_session_preambles(
     scan_model::<SessionPreambleRecord>(db, offset, limit, key_of)
 }
 
+fn scan_workspace_default_agents(
+    db: &Database<'static>,
+    offset: u32,
+    limit: u32,
+    key_of: KeyOfFn,
+) -> Result<RecordsPage, StoreError> {
+    scan_model::<WorkspaceDefaultAgentRecord>(db, offset, limit, key_of)
+}
+
 /// workspace 主键 = canonical root。
 fn workspace_key(value: &Value) -> Value {
     value["root"].clone()
@@ -590,6 +609,11 @@ fn run_edge_key(value: &Value) -> Value {
 /// session preamble 主键 = core 铸会话 id。
 fn session_preamble_key(value: &Value) -> Value {
     value["sessionId"].clone()
+}
+
+/// workspace 默认 agent 主键 = 固定单键。
+fn workspace_default_agent_key(value: &Value) -> Value {
+    value["key"].clone()
 }
 
 // --- per-model 遍历包装：注册表 `walk` 行 = 通用实现 + 本模型类型 ---
@@ -720,4 +744,12 @@ fn walk_session_preambles(
     visit: &mut dyn FnMut(&Value, &Value) -> Result<bool, QueryError>,
 ) -> Result<u64, QueryError> {
     walk_model::<SessionPreambleRecord>(db, key_of, visit)
+}
+
+fn walk_workspace_default_agents(
+    db: &Database<'static>,
+    key_of: KeyOfFn,
+    visit: &mut dyn FnMut(&Value, &Value) -> Result<bool, QueryError>,
+) -> Result<u64, QueryError> {
+    walk_model::<WorkspaceDefaultAgentRecord>(db, key_of, visit)
 }

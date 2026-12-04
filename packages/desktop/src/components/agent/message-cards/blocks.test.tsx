@@ -371,6 +371,26 @@ describe('既有块回归', () => {
     expect((await screen.findByTestId('block-tool-result')).textContent).toBe('目录内容');
   });
 
+  it('ToolPairCard：output 为 JSON 对象时按 2 空格缩进呈现', async () => {
+    render(
+      <ToolPairCard
+        name="Bash"
+        toolCallId="tu_1"
+        state="output-available"
+        input={{}}
+        output={{ content: '{"files":["a"],"ok":true}', isError: false }}
+      />,
+    );
+
+    fireEvent.click(within(screen.getByTestId('block-tool-use')).getByRole('button'));
+    // 高亮后每行各自成 `code-block-line`（行间无文本换行符），逐行取文本比缩进
+    const result = await screen.findByTestId('block-tool-result');
+    const lines = Array.from(result.querySelectorAll('[data-slot="code-block-line"]')).map(
+      (line) => line.textContent ?? '',
+    );
+    expect(lines).toEqual(['{', '  "files": [', '    "a"', '  ],', '  "ok": true', '}']);
+  });
+
   // 图标选择分支的判据面（同 ThinkingBlock：借 Spinner 的产品锚点判两态互斥，
   // 不许断言 lucide 内部 class）。`output` 恒为 null 使 isError 面不介入。
   it.each([

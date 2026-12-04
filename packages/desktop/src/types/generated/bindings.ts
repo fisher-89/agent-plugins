@@ -108,22 +108,22 @@ export const commands = {
 	listAgentInstances: () => __TAURI_INVOKE<AgentInstanceRecord[]>("list_agent_instances"),
 	/**
 	 *  保存 agent 实例（新建 / 更新合一）：sdk 缺 provider / 悬空引用校验在
-	 *  store 单点；默认标记不由入参写（新建恒非默认、更新保留存量标记）。携
-	 *  `engine: Cli` 拒绝（存量行可读可删不可改）——拒面经 store 校验
-	 *  `Err(String)` 透传，命令体零校验逻辑、签名与参数类型不收窄。
+	 *  store 单点。携 `engine: Cli` 拒绝（存量行可读可删不可改）——拒面经
+	 *  store 校验 `Err(String)` 透传，命令体零校验逻辑、签名与参数类型不收窄。
 	 */
 	saveAgentInstance: (id: number | null, name: string, engine: AgentEngineKind, providerId: number | null) => __TAURI_INVOKE<AgentInstanceRecord>("save_agent_instance", { id, name, engine, providerId }),
 	/**
-	 *  删除 agent 实例：默认 agent 删除时同事务清标记（删后全局无默认，无顺延）；
-	 *  miss 幂等 `Ok(false)`。
+	 *  删除 agent 实例：先清所有可访问 workspace 库中指向该实例的默认选择，再删
+	 *  全局记录（定义与默认选择跨两维，编排在 `WorkspaceStores` 单点）；miss
+	 *  幂等 `Ok(false)`。
 	 */
 	deleteAgentInstance: (id: number) => __TAURI_INVOKE<boolean>("delete_agent_instance", { id }),
 	/**
-	 *  标记默认 agent（标记即切换，旧默认自动清除）：返回更新后记录。Cli 实例
-	 *  拒绝（默认标记仅可落 sdk 实例）——拒面经 store 校验 `Err(String)` 透传，
-	 *  命令体零校验逻辑。
+	 *  设置当前 workspace 的默认 agent（标记即切换，单行覆盖）：全局实例存在且
+	 *  非 Cli 校验先行（`validate_default_agent_instance` 单点拒面），再写
+	 *  workspace 库。blank root 为写语义非法入参 → `Err`。
 	 */
-	setDefaultAgentInstance: (id: number) => __TAURI_INVOKE<AgentInstanceRecord>("set_default_agent_instance", { id }),
+	setDefaultAgentInstance: (root: string, id: number) => __TAURI_INVOKE<null>("set_default_agent_instance", { root, id }),
 	/**
 	 *  模型目录（静态建议表）：零参数、零 IO、零状态薄包装（`Result` 仅为与同轨
 	 *  模板一致，恒 `Ok`）。目录**不参与保存期校验、不参与运行期解析**——它只为
@@ -345,6 +345,11 @@ export const commands = {
 	 *  **不广播**（本窗口的交互反馈不是跨窗口事件）。
 	 */
 	notificationRecord: (record: NotificationFeedbackInput) => __TAURI_INVOKE<null>("notification_record", { record }),
+	/**
+	 *  读取当前 workspace 的默认 agent id（读语义：blank root / 未设置 / 库文件
+	 *  尚未创建均 `Ok(None)`，不建库文件）。
+	 */
+	getDefaultAgentInstance: (root: string) => __TAURI_INVOKE<number | null>("get_default_agent_instance", { root }),
 };
 
 /* Types */
@@ -543,12 +548,13 @@ export type AgentEventKind =
  *  agent 实例记录（agent 管理域，user 维度落全局库）：引擎选择（线值
  *  `cli` | `sdk` 双值保留，写入面仅收 `sdk`——存量 cli 行可读可删不可改）
  *  与 provider 引用（`sdk` 必填且引用存在；「cli 可空」语义随 CLI 租户退役，
- *  存量 cli 行 provider 可空只读保留）+ 默认标记（全局恒至多一；写入只发生
- *  在 store 的 `set_default_agent_instance` 与删除清标记两处，upsert 不参与
- *  写；默认标记仅可落 sdk 实例）。
+ *  存量 cli 行 provider 可空只读保留）。
+ * 
+ *  默认 agent 选择自 v2 起不再落在本记录上（见 [`WorkspaceDefaultAgentRecord`]，
+ *  workspace 维度每库至多一个）；本模型 v1 行升级时丢弃 `is_default`。
  */
 export type AgentInstanceRecord = {
-	/**  记录 id（主键，写事务内 max+1 分配；后续 workspace 关联引用锚点） */
+	/**  记录 id（主键，写事务内 max+1 分配；workspace 默认选择引用锚点） */
 	id: number,
 	/**  展示名（唯一 = 写事务内查重） */
 	name: string,
@@ -559,8 +565,6 @@ export type AgentInstanceRecord = {
 	 *  存在——`sdk` 唯一活档，存量 `cli` 行可空只读保留）
 	 */
 	providerId: number | null,
-	/**  默认标记（缺省运行解析入口；全局恒至多一） */
-	isDefault: boolean,
 };
 
 export type AgentMessageRole = 
@@ -1952,7 +1956,8 @@ export type DbDimension =
 "user" | 
 /**
  *  workspace 维度（per-workspace 库，轮统计行 / 会话 / 转录 / explore /
- *  会话系统提示词快照 / change 流程状态 + run 运行史十二模型）
+ *  会话系统提示词快照 / change 流程状态 / run 运行史 / 默认 agent 选择
+ *  十三模型）
  */
 "workspace";
 

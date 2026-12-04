@@ -144,12 +144,13 @@ impl Captured {
 // ---------------------------------------------------------------------------
 
 /// sdk 默认实例 fixture（provider 齐备——缺省解析可走通的唯一活档臂）。
-fn seed_sdk_default(stores: &WorkspaceStores, name: &str) -> i64 {
-    seed_sdk_at(stores, name, "http://127.0.0.1:9/v1")
+fn seed_sdk_default(env: &DualEnv, name: &str) -> i64 {
+    seed_sdk_at(env, name, "http://127.0.0.1:9/v1")
 }
 
 /// 端点可指定的 sdk 默认实例 fixture（脚本化桩端点注入面）。
-fn seed_sdk_at(stores: &WorkspaceStores, name: &str, base_url: &str) -> i64 {
+fn seed_sdk_at(env: &DualEnv, name: &str, base_url: &str) -> i64 {
+    let stores = env.stores();
     let provider = stores
         .global()
         .upsert_agent_provider(AgentProviderRecord::new(
@@ -176,15 +177,15 @@ fn seed_sdk_at(stores: &WorkspaceStores, name: &str, base_url: &str) -> i64 {
         ))
         .expect("落 sdk 实例 fixture")
         .id;
-    stores
-        .global()
-        .set_default_agent_instance(id)
-        .expect("置默认实例 fixture");
+    env.store()
+        .set_default_agent_instance_id(id)
+        .expect("置 workspace 默认实例 fixture");
     id
 }
 
 /// 空配置 sdk 默认实例 fixture（open 阶段 ConfigMissing 的唯一可达面）。
-fn seed_sdk_default_with_blank_provider(stores: &WorkspaceStores) {
+fn seed_sdk_default_with_blank_provider(env: &DualEnv) {
+    let stores = env.stores();
     let provider = stores
         .global()
         .upsert_agent_provider(AgentProviderRecord::new(
@@ -211,10 +212,9 @@ fn seed_sdk_default_with_blank_provider(stores: &WorkspaceStores) {
         ))
         .expect("落 sdk 实例 fixture")
         .id;
-    stores
-        .global()
-        .set_default_agent_instance(id)
-        .expect("置默认实例 fixture");
+    env.store()
+        .set_default_agent_instance_id(id)
+        .expect("置 workspace 默认实例 fixture");
 }
 
 /// sdk 快照会话行 fixture（Continue 引用底座）。
@@ -359,7 +359,7 @@ fn transcript_tool_result(
 async fn change来源与permission装配入会话行_engine恒sdk携实例id() {
     let env = DualEnv::new("provenance");
     let stores = env.stores();
-    let default_id = seed_sdk_default(stores, "装配实例");
+    let default_id = seed_sdk_default(&env, "装配实例");
     let registry = Arc::new(StopRegistry::new());
     let (sink, mut captured) = CapturingSink::capturing();
     let composed: ComposedTurn = compose_turn(
@@ -437,7 +437,7 @@ async fn change来源与permission装配入会话行_engine恒sdk携实例id() {
 async fn continue会话复用既有行不重复建() {
     let env = DualEnv::new("continue");
     let stores = env.stores();
-    seed_sdk_default(stores, "续话实例");
+    seed_sdk_default(&env, "续话实例");
     let registry = Arc::new(StopRegistry::new());
     let store = stores.for_root(&env.root()).expect("for_root 应成功");
     seed_sdk_session(
@@ -533,7 +533,7 @@ async fn open段配置缺失显式err传播且零半成品记录() {
     // 缺失归 begin() open 段显式 Err——错误面不移位、不静默、零半成品记录
     let env = DualEnv::new("open-fail");
     let stores = env.stores();
-    seed_sdk_default_with_blank_provider(stores);
+    seed_sdk_default_with_blank_provider(&env);
     let (sink, _captured) = CapturingSink::capturing();
     let composed: ComposedTurn = compose_turn(
         stores,
@@ -586,7 +586,7 @@ async fn open段配置缺失显式err传播且零半成品记录() {
 async fn 泵收集密封转录并透传会话事件_拒连一轮一命收敛() {
     let env = DualEnv::new("pump");
     let stores = env.stores();
-    seed_sdk_default(stores, "泵收集实例");
+    seed_sdk_default(&env, "泵收集实例");
     let (sink, captured) = CapturingSink::capturing();
     let registry = Arc::new(StopRegistry::new());
     let composed: ComposedTurn = compose_turn(
@@ -892,7 +892,7 @@ async fn finalized载荷损坏两形态返回none且不err() {
 async fn finalized恒等于转录提取单点结果() {
     let env = DualEnv::new("finalized-single-point");
     let stores = env.stores();
-    seed_sdk_default(stores, "收口实例");
+    seed_sdk_default(&env, "收口实例");
     let registry = Arc::new(StopRegistry::new());
     let (sink, _captured) = CapturingSink::capturing();
     let composed: ComposedTurn = compose_turn(
@@ -975,7 +975,7 @@ fn 提取实现单点_worker零第二份实现() {
 async fn 中途停止收敛stopped并保留已收集事件() {
     let env = DualEnv::new("stop");
     let stores = env.stores();
-    seed_sdk_default(stores, "停止实例");
+    seed_sdk_default(&env, "停止实例");
     let registry = Arc::new(StopRegistry::new());
     let (sink, mut captured) = CapturingSink::capturing();
     let composed: ComposedTurn = compose_turn(
@@ -1044,7 +1044,7 @@ async fn 中途停止收敛stopped并保留已收集事件() {
 async fn 三角色provenance定式逐段落库且精确反查命中() {
     let env = DualEnv::new("roles");
     let stores = env.stores();
-    seed_sdk_default(stores, "角色实例");
+    seed_sdk_default(&env, "角色实例");
     let registry = Arc::new(StopRegistry::new());
     let (sink, mut captured) = CapturingSink::capturing();
     let composed: ComposedTurn = compose_turn(
@@ -1237,14 +1237,13 @@ fn worker_with_ask_port(
 #[tokio::test]
 async fn change来源的flow档ask经组合根广播两拍并可应答() {
     let env = DualEnv::new("ask-port-change");
-    let stores = env.stores();
     let stub = crate::ask_scripted_provider::AskScriptedProvider::new(
         "worker-flow",
         "tu_w_ask",
         "选哪个？",
         &["甲", "乙"],
     );
-    seed_sdk_at(stores, "ask 广播实例", &stub.base_url);
+    seed_sdk_at(&env, "ask 广播实例", &stub.base_url);
     let ask_registry = Arc::new(agent::AskRegistry::default());
     let sink = Arc::new(DualFaceSink::new());
     let (ask_calls, ask_payloads) = sink.ask_handle();
@@ -1404,7 +1403,7 @@ async fn 非change来源的泛用档不吃ask_port() {
         "怎么答？",
         &["甲", "乙"],
     );
-    seed_sdk_at(env.stores(), "ask 泛用实例", &stub.base_url);
+    seed_sdk_at(&env, "ask 泛用实例", &stub.base_url);
     let ask_registry = Arc::new(agent::AskRegistry::default());
     let sink = Arc::new(DualFaceSink::new());
     let (ask_calls, ask_payloads) = sink.ask_handle();
@@ -1469,7 +1468,7 @@ async fn 流程档无port时调用以is_error回灌且轮正常收口() {
         "无编排面",
         &["x"],
     );
-    seed_sdk_at(env.stores(), "ask 无 port 实例", &stub.base_url);
+    seed_sdk_at(&env, "ask 无 port 实例", &stub.base_url);
     let ask_registry = Arc::new(agent::AskRegistry::default());
     let sink = Arc::new(DualFaceSink::new());
     let (ask_calls, _ask_payloads) = sink.ask_handle();

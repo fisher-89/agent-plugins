@@ -8008,8 +8008,8 @@ async fn db分派两工具到执行体且结果非错误() {
         Case {
             tool: DB_TABLES_TOOL,
             input: serde_json::json!({}),
-            check: |payload| payload.as_array().is_some_and(|rows| rows.len() == 16),
-            tag: "表清单为 16 行数组（user 4 + workspace 12）",
+            check: |payload| payload.as_array().is_some_and(|rows| rows.len() == 17),
+            tag: "表清单为 17 行数组（user 4 + workspace 13）",
         },
         Case {
             tool: DB_QUERY_TOOL,

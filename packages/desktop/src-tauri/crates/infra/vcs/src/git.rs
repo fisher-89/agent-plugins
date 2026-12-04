@@ -3,6 +3,9 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
+use exec::SystemCommand;
+#[cfg(windows)]
+use exec::{resolve_shell, ShellBase};
 use foundation::windows_name;
 use orchestration::port::{IndexEntry, RebaseOutcome, StatusEntry, WorktreeSnapshot};
 use workflow::write::RepoProbe;
@@ -132,17 +135,17 @@ fn git_missing_message() -> String {
 /// 见 desktop-crate-layout「vcs git 子进程的 Windows 壳执行基座」）。
 fn git_command(main_root: &Path, args: &[&str], node_root: Option<&Path>) -> std::process::Command {
     #[cfg(windows)]
-    let command = match exec::resolve_shell() {
-        shell @ exec::ShellBase::GitBash(_) => {
-            exec::SystemCommand::script_with(&shell, &bash_git_script(main_root, args))
+    let command = match resolve_shell() {
+        shell @ ShellBase::GitBash(_) => {
+            SystemCommand::script_with(&shell, &bash_git_script(main_root, args))
         }
-        _ => exec::SystemCommand::script_with(
-            &exec::ShellBase::PowerShell,
+        _ => SystemCommand::script_with(
+            &ShellBase::PowerShell,
             &powershell_git_script(main_root, args),
         ),
     };
     #[cfg(not(windows))]
-    let command = exec::SystemCommand::bare("git")
+    let command = SystemCommand::bare("git")
         .arg("-C")
         .arg(main_root)
         .args(args);

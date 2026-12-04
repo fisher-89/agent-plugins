@@ -25,6 +25,7 @@
 | 分区与布局 | `components/graph/use-relation-graph.ts` | 邻域三桶、d3-force 子元素布局、三分区横排 |
 | 节点视图 | `components/graph/element-node.tsx` | 卡片 / 圆 / 徽章 / 分区四种节点 |
 | 直线边 | `components/graph/straight-edge.tsx` | 子元素依赖的圆心连线（半径缩进 + 自绘箭头） |
+| 曲线边 | `components/graph/curve-edge.tsx` | 邻域关系的普通贝塞尔曲线（与直线边同款自绘箭头） |
 | 元素态面板 | `components/model-info.tsx` | 概览 / 契约 / 入口文档 / 豁免 / 改档 |
 | 关系态面板 | `components/dashboard/relation-info.tsx` | 七段固定序 + 四空态 |
 | 架构会话面 | `agent/archi-chat-panel.tsx` | 判据单源 + 复用会话骨架 |
@@ -107,6 +108,8 @@
   （link / charge / collide / x / y）`stop()` 后同步迭代定位；卡片尺寸随子元素包围盒撑开。
 - **子元素依赖直线边**：`inside` 关系渲成 `insideDependency` 类型（`StraightEdge`）——取两端
   节点圆心连线、按半径（圆节点取 `min(w,h)/2`）缩进首尾，目标端自绘箭头；不进入邻域分区。
+- **邻域关系曲线边**：入 / 出边渲成 `curve` 类型（`CurveEdge`）——按两端把手位置走普通贝塞尔
+  路径；目标端自绘箭头，与直线边共用 `edge-arrow.tsx` 的 `EdgeArrowMarker`（颜色随边描边）。
 - **交互面刻意收窄**：节点不可拖、不可连；滚轮不缩放、双击不缩放，滚动即平移。点节点 = 清选中
   边 + 切聚焦；点边 = 选中该边。分区容器也是节点（入节点集），点击它按「聚焦覆盖失效即回落
   缺省聚焦」处理。

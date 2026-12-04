@@ -13,7 +13,7 @@ import type {
 } from '../../../types/generated/bindings';
 import type { AgentInstancesState } from '../hooks/use-agent-instances';
 
-/** 表单态（默认标记不由表单写：新建恒非默认、更新保留存量标记，见 store） */
+/** 表单态（默认选择不属定义面：设置经工作区默认标记动作，不走保存） */
 interface AgentFormState {
   id: number | null;
   name: string;
@@ -210,10 +210,9 @@ function providerName(providers: AgentProviderRecord[], providerId: number | nul
   return providers.find((provider) => provider.id === providerId)?.name ?? `#${providerId}`;
 }
 
-/** 默认标记单元：已默认呈徽标，未默认呈「设为默认」切换入口（标记即切换，
- * 旧默认自动清除） */
-function DefaultMark({ record }: { record: AgentInstanceRecord }): React.JSX.Element | null {
-  if (record.isDefault) {
+/** 默认标记单元：当前工作区默认呈徽标 */
+function DefaultMark({ isDefault }: { isDefault: boolean }): React.JSX.Element | null {
+  if (isDefault) {
     return (
       <Badge variant="default" data-testid="agent-default-badge">
         默认
@@ -223,17 +222,19 @@ function DefaultMark({ record }: { record: AgentInstanceRecord }): React.JSX.Ele
   return null;
 }
 
-/** 清单行（name / engine / 引用 provider 名 / 默认标记 + 行内编辑 / 删除）。
- * 存量 cli 行只读可删：「编辑」「设为默认」禁用（title 提示退役事实），
- * 「删除」保留（design DD4） */
+/** 清单行（name / engine / 引用 provider 名 / 当前工作区默认标记 + 行内
+ * 编辑 / 删除）。存量 cli 行只读可删：「编辑」「设为默认」禁用（title 提示
+ * 退役事实），「删除」保留（design DD4） */
 function AgentListItem({
   record,
+  isDefault,
   providers,
   onEdit,
   onSetDefault,
   onRemove,
 }: {
   record: AgentInstanceRecord;
+  isDefault: boolean;
   providers: AgentProviderRecord[];
   onEdit: (record: AgentInstanceRecord) => void;
   onSetDefault: (id: number) => void;
@@ -252,13 +253,13 @@ function AgentListItem({
       <span className="text-xs text-muted-foreground">
         provider: {providerName(providers, record.providerId)}
       </span>
-      <DefaultMark record={record} />
+      <DefaultMark isDefault={isDefault} />
       <span className="flex-1" />
       <Button
         size="sm"
         variant="secondary"
         data-testid="agent-set-default"
-        disabled={record.isDefault || retired}
+        disabled={isDefault || retired}
         title={retired ? retiredTitle : undefined}
         onClick={() => onSetDefault(record.id)}
       >
@@ -286,7 +287,8 @@ function AgentListItem({
   );
 }
 
-/** 清单（默认 agent 删除后全局无默认——无顺延；删除失败 toast 呈现清单不变） */
+/** 清单（默认选择按当前工作区隔离；删除默认 agent 后本工作区无默认——
+ * 无顺延；删除失败 toast 呈现清单不变） */
 function AgentList({
   state,
   providers,
@@ -301,6 +303,7 @@ function AgentList({
       {state.instances.map((record) => (
         <AgentListItem
           key={record.id}
+          isDefault={record.id === state.defaultId}
           onEdit={onEdit}
           onRemove={(id) => void state.remove(id)}
           onSetDefault={(id) => void state.setDefault(id)}
@@ -339,12 +342,13 @@ function AgentStatusFaces({ state }: { state: AgentInstancesState }): React.JSX.
 }
 
 /**
- * Agents 栏：清单（name / engine / 引用 provider 名 / 默认标记；存量 cli 行
- * 只读可删——「编辑」「设为默认」禁用）+ 新建 / 编辑表单（engine 单值下拉
- * sdk + provider 选择，恒必选）+ 默认标记切换（标记即切换，旧默认自动清除）
- * + 删除（默认 agent 删除后全局无默认）。
+ * Agents 栏：清单（name / engine / 引用 provider 名 / 当前工作区默认标记；
+ * 存量 cli 行只读可删——「编辑」「设为默认」禁用）+ 新建 / 编辑表单（engine
+ * 单值下拉 sdk + provider 选择，恒必选）+ 默认标记切换（标记即切换，本工作区
+ * 单行覆盖）+ 删除（删除后本工作区无默认，跨库引用由后端清理）。
  * 保存 / 删除 / 设默认失败经 hook 动作轨道 toast 呈现（含 sdk 缺 provider /
- * 悬空引用 / 重名 / 拒 Cli `Err`），清单不变；清单加载失败 inline error 态。
+ * 悬空引用 / 重名 / 拒 Cli `Err`），清单不变；清单加载失败 inline error 态；
+ * 默认选择读取失败单独降级提示（清单仍可操作）。
  */
 export function AgentPanel({
   state,
@@ -377,6 +381,14 @@ export function AgentPanel({
         </Button>
       </div>
       {faces}
+      {state.defaultError !== null && (
+        <div
+          className="mb-2 break-all rounded-md bg-warn-bg px-3 py-2 text-warn"
+          data-testid="agent-default-error"
+        >
+          当前工作区默认 agent 读取失败：{state.defaultError}（清单仍可操作）
+        </div>
+      )}
       {state.loading ? null : <AgentList onEdit={startEdit} providers={providers} state={state} />}
       {formOpen && (
         <AgentForm

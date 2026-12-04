@@ -1,4 +1,4 @@
-# 01 · 两个包根（2 元素 / 0 关系）
+# 01 · 两个包根（2 元素 / 1 关系）
 # Backend / Desktop 是全部 FQN 的祖先，各持根路径，兜底未被更具体元素认领的文件。
 
 [element."Backend"]
@@ -12,3 +12,8 @@ kind = "package"
 gate = "off"
 path = ["./packages/desktop/src/"]
 summary = "React 前端：页壳、视图与共享组件"
+
+[[relation]]
+from = "Desktop"
+to = "Desktop.Components.Standard.Drawer"
+desc = "未归入子元素的共享文件（components/file 的文件预览）直接使用标准抽屉"

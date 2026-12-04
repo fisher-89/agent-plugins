@@ -28,26 +28,28 @@ function providerRecord(id: number, name: string): AgentProviderRecord {
   };
 }
 
-/** agent 实例 fixture（providerId 缺省 null，对齐存量 cli 行直呼）。 */
+/** agent 实例 fixture（providerId 缺省 null，对齐存量 cli 行直呼；默认选择
+ * 不在记录上，由 state.defaultId 独立承载）。 */
 function instance(
   id: number,
   name: string,
   engine: AgentInstanceRecord['engine'],
   providerId: number | null = null,
-  isDefault = false,
 ): AgentInstanceRecord {
-  return { id, name, engine, providerId, isDefault };
+  return { id, name, engine, providerId };
 }
 
 /** AgentInstancesState fixture（动作轨道 vi.fn，可按需覆写实现）。 */
 function fakeState(overrides: Partial<AgentInstancesState> = {}): AgentInstancesState {
   return {
     instances: [],
+    defaultId: null,
+    defaultError: null,
     loading: false,
     error: null,
     save: vi.fn().mockResolvedValue(null),
     remove: vi.fn().mockResolvedValue(false),
-    setDefault: vi.fn().mockResolvedValue(null),
+    setDefault: vi.fn().mockResolvedValue(true),
     ...overrides,
   };
 }
@@ -107,7 +109,8 @@ describe('AgentPanel：清单呈现（存量 cli 行历史可读）', () => {
   it('清单渲染 name / engine 文本 / 引用 provider 名（经 providers 清单按 id 解析）/ 默认标记', () => {
     mount(
       fakeState({
-        instances: [instance(1, 'cli实例', 'cli', null, true), instance(2, 'sdk实例', 'sdk', 22)],
+        instances: [instance(1, 'cli实例', 'cli'), instance(2, 'sdk实例', 'sdk', 22)],
+        defaultId: 1,
       }),
     );
 
@@ -349,7 +352,8 @@ describe('AgentPanel：默认标记切换', () => {
   it('切换默认 → state.setDefault 以目标 id 恰调用一次', async () => {
     const state = mount(
       fakeState({
-        instances: [instance(1, '甲', 'sdk', 11, true), instance(2, '乙', 'sdk', 11)],
+        instances: [instance(1, '甲', 'sdk', 11), instance(2, '乙', 'sdk', 11)],
+        defaultId: 1,
       }),
     );
 
@@ -359,17 +363,9 @@ describe('AgentPanel：默认标记切换', () => {
     expect(state.setDefault).toHaveBeenCalledWith(2);
   });
 
-  it('成功后清单刷新呈现唯一默认标记（hook 刷新 → props 更新的呈现面）', async () => {
-    const instances = [instance(1, '甲', 'sdk', 11, true), instance(2, '乙', 'sdk', 11)];
-    const state = fakeState({
-      instances,
-      setDefault: vi.fn().mockImplementation(async (id: number) => {
-        // 模拟 hook 动作轨：标记即切换（替换清单内 is_default 布局）
-        const next = instances.map((row) => ({ ...row, isDefault: row.id === id }));
-        instances.splice(0, instances.length, ...next);
-        return next.find((row) => row.id === id) ?? null;
-      }),
-    });
+  it('成功后切换默认态（hook 刷新 → props 更新的呈现面）', async () => {
+    const instances = [instance(1, '甲', 'sdk', 11), instance(2, '乙', 'sdk', 11)];
+    const state = fakeState({ instances, defaultId: 1 });
     const view = render(<AgentPanel providers={PROVIDERS} state={state} />);
     expect(screen.getAllByTestId('agent-item')[0].textContent).toContain('默认');
 
@@ -377,16 +373,29 @@ describe('AgentPanel：默认标记切换', () => {
     fireEvent.click(screen.getAllByTestId('agent-set-default')[1]);
     await waitFor(() => expect(state.setDefault).toHaveBeenCalledTimes(1));
 
-    // 父级以刷新后的清单重渲染（真实链路为 hook setState → props 更新）
+    // 父级以刷新后的默认 id 重渲染（真实链路为 hook setState → props 更新）
     await act(async () => {
-      view.rerender(
-        <AgentPanel providers={PROVIDERS} state={{ ...state, instances: [...instances] }} />,
-      );
+      view.rerender(<AgentPanel providers={PROVIDERS} state={{ ...state, defaultId: 2 }} />);
     });
     const items = screen.getAllByTestId('agent-item');
     expect(within(items[0]).queryByTestId('agent-default-badge')).toBeNull();
     expect(within(items[1]).getByTestId('agent-default-badge') !== null).toBe(true);
     expect(screen.getAllByTestId('agent-default-badge')).toHaveLength(1);
+  });
+
+  it('默认读取失败（defaultError）→ 非阻断降级提示在场、清单照常可操作、无默认徽标', () => {
+    mount(
+      fakeState({
+        instances: [instance(1, '甲', 'sdk', 11)],
+        defaultError: 'db: 打开失败',
+      }),
+    );
+
+    expect(screen.getByTestId('agent-default-error').textContent).toContain(
+      '当前工作区默认 agent 读取失败',
+    );
+    expect(screen.queryByTestId('agent-default-badge')).toBeNull();
+    expect(screen.getByTestId('agent-item').textContent).toContain('甲');
   });
 });
 
@@ -403,12 +412,13 @@ describe('AgentPanel：删除（边界）', () => {
     expect(state.remove).toHaveBeenCalledWith(1);
   });
 
-  it('默认 agent 删除后清单刷新无默认标记（fixture 驱动，无顺延）', async () => {
-    const instances = [instance(1, '甲', 'sdk', 11, true), instance(2, '乙', 'sdk', 11)];
+  it('默认 agent 删除后无默认标记（fixture 驱动，无顺延）', async () => {
+    const instances = [instance(1, '甲', 'sdk', 11), instance(2, '乙', 'sdk', 11)];
     const state = fakeState({
       instances,
+      defaultId: 1,
       remove: vi.fn().mockImplementation(async (id: number) => {
-        // 模拟 hook 动作轨刷新：清单移除该行（默认标记不顺延，与 store 语义对齐）
+        // 模拟 hook 动作轨刷新：清单移除该行（默认选择不顺延，与 store 语义对齐）
         instances.splice(0, instances.length, ...instances.filter((row) => row.id !== id));
         return true;
       }),
@@ -421,7 +431,10 @@ describe('AgentPanel：删除（边界）', () => {
 
     await act(async () => {
       view.rerender(
-        <AgentPanel providers={PROVIDERS} state={{ ...state, instances: [...instances] }} />,
+        <AgentPanel
+          providers={PROVIDERS}
+          state={{ ...state, instances: [...instances], defaultId: null }}
+        />,
       );
     });
     expect(screen.getAllByTestId('agent-item')).toHaveLength(1);

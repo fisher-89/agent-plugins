@@ -1228,7 +1228,6 @@ name = "checks"
 version = "0.1.0"
 dependencies = [
  "config",
- "foundation",
  "glob",
  "quick-xml",
  "serde",

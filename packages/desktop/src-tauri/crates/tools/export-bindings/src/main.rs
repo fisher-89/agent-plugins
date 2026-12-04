@@ -4,8 +4,10 @@
 //! `src/bin` 目标：app 包须保持单 bin，多 bin 会被 tauri build 拖带进 release
 //! 产物并干扰 bundler 主二进制选择。
 
+use dev_team::bindings::export_bindings;
+
 fn main() {
-    if let Err(err) = dev_team::bindings::export_bindings() {
+    if let Err(err) = export_bindings() {
         eprintln!("{err}");
         std::process::exit(1);
     }

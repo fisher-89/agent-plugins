@@ -1240,9 +1240,10 @@ pub struct AgentEffortTiers {
 
 /// 「CLI 租户已下线」共享拒收文案（design DD3）：`runner_for` /
 /// `resolve_agent_engine` / `upsert_agent_instance` /
-/// `set_default_agent_instance` 四拒点逐字复用、不加前后缀——同一产品事实
-/// 同一文案，防多处措辞漂移；常量落 store（依赖方向 agent-runtime → store，
-/// store 不反向取词）。文案含退役事实 + 管理页引导 + 改默认引导。
+/// `validate_default_agent_instance` 四拒点逐字复用、不加前后缀——同一
+/// 产品事实同一文案，防多处措辞漂移；常量落 store（依赖方向
+/// agent-runtime → store，store 不反向取词）。文案含退役事实 + 管理页引导
+/// + 改默认引导。
 pub const CLI_TENANT_RETIRED: &str = "CLI 租户已下线：请前往 Agent 管理页（/agents）新建或改用 sdk agent，并将其设为默认（存量 cli 实例可读可删不可改）";
 
 /// agent 实例引擎二值（agent 管理域，store 本地枚举）：serde camelCase 线值
@@ -1657,18 +1658,42 @@ impl std::fmt::Debug for AgentProviderRecord {
     }
 }
 
-/// agent 实例记录（agent 管理域，user 维度落全局库）：引擎选择（线值
-/// `cli` | `sdk` 双值保留，写入面仅收 `sdk`——存量 cli 行可读可删不可改）
-/// 与 provider 引用（`sdk` 必填且引用存在；「cli 可空」语义随 CLI 租户退役，
-/// 存量 cli 行 provider 可空只读保留）+ 默认标记（全局恒至多一；写入只发生
-/// 在 store 的 `set_default_agent_instance` 与删除清标记两处，upsert 不参与
-/// 写；默认标记仅可落 sdk 实例）。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+/// `AgentInstanceRecord` 的 version 1 历史形态（仅作 native_model 升级链的
+/// 解码 / 迁移目标）：含已退役的全局默认标记 `is_default`。v1 行在全局库
+/// 打开时经 [`crate::store::Store::open_global`] 的 `rw.migrate` 一次性迁入
+/// v2 表（默认标记丢弃，默认选择改存 workspace 库
+/// [`WorkspaceDefaultAgentRecord`]）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[native_model(id = 6, version = 1)]
 #[native_db]
+pub(crate) struct AgentInstanceRecordV1 {
+    /// 记录 id（主键）
+    #[primary_key]
+    pub id: i64,
+    /// 展示名（唯一 = 写事务内查重）
+    pub name: String,
+    /// 引擎二值（cli / sdk）
+    pub engine: AgentEngineKind,
+    /// 引用 provider id
+    pub provider_id: Option<i64>,
+    /// 默认标记（退役列；升级丢弃）
+    pub is_default: bool,
+}
+
+/// agent 实例记录（agent 管理域，user 维度落全局库）：引擎选择（线值
+/// `cli` | `sdk` 双值保留，写入面仅收 `sdk`——存量 cli 行可读可删不可改）
+/// 与 provider 引用（`sdk` 必填且引用存在；「cli 可空」语义随 CLI 租户退役，
+/// 存量 cli 行 provider 可空只读保留）。
+///
+/// 默认 agent 选择自 v2 起不再落在本记录上（见 [`WorkspaceDefaultAgentRecord`]，
+/// workspace 维度每库至多一个）；本模型 v1 行升级时丢弃 `is_default`。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+#[native_model(id = 6, version = 2, from = AgentInstanceRecordV1)]
+#[native_db]
 pub struct AgentInstanceRecord {
-    /// 记录 id（主键，写事务内 max+1 分配；后续 workspace 关联引用锚点）
+    /// 记录 id（主键，写事务内 max+1 分配；workspace 默认选择引用锚点）
     #[primary_key]
     pub id: i64,
     /// 展示名（唯一 = 写事务内查重）
@@ -1678,23 +1703,67 @@ pub struct AgentInstanceRecord {
     /// 引用 provider id（同库 [`AgentProviderRecord`] 主键；`sdk` 必填且引用
     /// 存在——`sdk` 唯一活档，存量 `cli` 行可空只读保留）
     pub provider_id: Option<i64>,
-    /// 默认标记（缺省运行解析入口；全局恒至多一）
-    pub is_default: bool,
+}
+
+impl From<AgentInstanceRecordV1> for AgentInstanceRecord {
+    fn from(previous: AgentInstanceRecordV1) -> Self {
+        Self {
+            id: previous.id,
+            name: previous.name,
+            engine: previous.engine,
+            provider_id: previous.provider_id,
+        }
+    }
+}
+
+/// 降级半边（native_model `from` 属性要求双向 `From`；运行时无降级读取路径，
+/// 退役字段以缺省占位——只保升级语义真实性，降级形态不作数据承诺）。
+impl From<AgentInstanceRecord> for AgentInstanceRecordV1 {
+    fn from(record: AgentInstanceRecord) -> Self {
+        Self {
+            id: record.id,
+            name: record.name,
+            engine: record.engine,
+            provider_id: record.provider_id,
+            is_default: false,
+        }
+    }
 }
 
 impl AgentInstanceRecord {
-    /// 由实例档案构造新记录：`id` 置 0（写事务内 max+1 分配覆盖）、
-    /// `is_default = false`（默认标记唯一写口为 `set_default_agent_instance`，
-    /// 新建恒非默认）。
+    /// 由实例档案构造新记录：`id` 置 0（写事务内 max+1 分配覆盖）。
     pub fn new(name: String, engine: AgentEngineKind, provider_id: Option<i64>) -> Self {
         Self {
             id: 0,
             name,
             engine,
             provider_id,
-            is_default: false,
         }
     }
+}
+
+pub(crate) const WORKSPACE_DEFAULT_AGENT_KEY: &str = "default";
+
+/// 当前 workspace 默认 agent 选择（workspace 维度，落所属 workspace 库）：
+/// 固定单键单行治理记录，值 = 全局库 [`AgentInstanceRecord::id`] 的复制引用
+/// （非外键、不引申存在性约束；id 悬空时解析期显式报错引导重设）。
+///
+/// 删除全局 agent 时经 `WorkspaceStores::remove_agent_instance` 先清各已落盘
+/// workspace 库中的匹配行，防 agent id 复用后旧默认静默错挂。
+///
+/// `native_model` id 取现役最大值 + 1（= 20）而非补历史空洞 3 / 14：空洞无法
+/// 证明从未被占用，上界之外必不冲突。本模型为新增模型而非既有模型字段演进 ⇒
+/// 无版本链、零 `from` 链、零迁移代码路径。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+#[native_model(id = 20, version = 1)]
+#[native_db]
+pub struct WorkspaceDefaultAgentRecord {
+    /// 固定单键（恒 [`WORKSPACE_DEFAULT_AGENT_KEY`]）
+    #[primary_key]
+    pub key: String,
+    /// 全局库 agent 实例 id（复制引用；非外键约束）
+    pub agent_instance_id: i64,
 }
 
 /// 通知收件箱记录（通知域，**user 维度**落全局库）：一条通知的载荷面 + 读

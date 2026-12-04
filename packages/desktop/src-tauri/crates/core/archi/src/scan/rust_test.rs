@@ -47,11 +47,6 @@ impl TempDir {
         }
         fs::write(&path, content).expect("写文件失败");
     }
-
-    /// 观察根的 POSIX 形态（member glob 条目按枚举到的目录路径匹配，见下）。
-    fn posix_root(&self) -> String {
-        self.0.to_string_lossy().replace('\\', "/")
-    }
 }
 
 impl Drop for TempDir {
@@ -72,16 +67,11 @@ fn single_crate(tag: &str, lib_rs: &str) -> (TempDir, String) {
     (temp, "src/lib.rs".to_owned())
 }
 
-/// 双 crate workspace：成员条目的匹配面是**枚举到的目录路径**（与观察根同锚），
-/// 逐个 member 的入口登记同在该面上——故夹具按该面给出具体 glob，用例亦以同一
-/// 形态的入口路径查询（`member_glob` 展开语义在案）。
+/// 双 crate workspace：`members` glob 相对**清单所在目录**（Cargo 语义），入口按
+/// repo 相对 POSIX 登记（与扫描面 `file_rel` 同形）。
 fn double_crate(tag: &str, alpha_lib: &str, beta_lib: &str) -> (TempDir, String, String) {
     let temp = TempDir::new(tag);
-    let root = temp.posix_root();
-    temp.write(
-        "Cargo.toml",
-        &format!("[workspace]\nmembers = [\"{root}/crates/*\"]\n"),
-    );
+    temp.write("Cargo.toml", "[workspace]\nmembers = [\"crates/*\"]\n");
     temp.write(
         "crates/alpha/Cargo.toml",
         "[package]\nname = \"alpha\"\nversion = \"0.1.0\"\n",
@@ -92,8 +82,8 @@ fn double_crate(tag: &str, alpha_lib: &str, beta_lib: &str) -> (TempDir, String,
     );
     temp.write("crates/alpha/src/lib.rs", alpha_lib);
     temp.write("crates/beta/src/lib.rs", beta_lib);
-    let alpha_entry = format!("{root}/crates/alpha/src/lib.rs");
-    let beta_entry = format!("{root}/crates/beta/src/lib.rs");
+    let alpha_entry = "crates/alpha/src/lib.rs".to_owned();
+    let beta_entry = "crates/beta/src/lib.rs".to_owned();
     (temp, alpha_entry, beta_entry)
 }
 
@@ -110,25 +100,130 @@ fn messages(resolver: &RustResolver) -> Vec<String> {
 // 正向：清单解析与模块树四形态
 // ---------------------------------------------------------------------------
 
-/// 正向：workspace `members` glob 展开生效——两 member 的 crate 均可被 `resolve`
-/// 命中（零子进程）。
+/// 正向：workspace `members` glob 展开生效（相对清单目录）——两 member 的 crate 均可
+/// 被 `resolve` 命中（零子进程）。
 #[test]
 fn new清单解析与member_glob展开() {
     let (temp, alpha_entry, beta_entry) = double_crate("members", "mod foo;\n", "mod bar;\n");
-    let root = temp.posix_root();
     temp.write("crates/alpha/src/foo.rs", "pub struct Bar;\n");
     temp.write("crates/beta/src/bar.rs", "pub struct Baz;\n");
 
     let resolver = RustResolver::new(temp.root()).expect("合法 workspace 清单应可解析");
     assert_eq!(
         resolver.resolve(&alpha_entry, "crate::foo::Bar"),
-        Some(format!("{root}/crates/alpha/src/foo.rs")),
+        Some("crates/alpha/src/foo.rs".to_owned()),
         "第一个 member 可命中（glob 展开生效）"
     );
     assert_eq!(
         resolver.resolve(&beta_entry, "crate::bar::Baz"),
-        Some(format!("{root}/crates/beta/src/bar.rs")),
+        Some("crates/beta/src/bar.rs".to_owned()),
         "第二个 member 可命中"
+    );
+}
+
+/// 正向：workspace 清单不在观察根（嵌套目录）→ 仍被发现，member glob 相对清单目录
+/// 展开、模块树照常建立（本仓 `packages/desktop/src-tauri/Cargo.toml` 的形态）。
+#[test]
+fn 嵌套workspace清单被发现() {
+    let temp = TempDir::new("nested-workspace");
+    temp.write(
+        "apps/desktop/src-tauri/Cargo.toml",
+        "[workspace]\nmembers = [\"crates/*\"]\n",
+    );
+    temp.write(
+        "apps/desktop/src-tauri/crates/alpha/Cargo.toml",
+        "[package]\nname = \"alpha\"\nversion = \"0.1.0\"\n",
+    );
+    temp.write("apps/desktop/src-tauri/crates/alpha/src/lib.rs", "mod a;\n");
+    temp.write(
+        "apps/desktop/src-tauri/crates/alpha/src/a.rs",
+        "pub struct A;\n",
+    );
+    let resolver = RustResolver::new(temp.root()).expect("嵌套清单应可解析");
+    assert_eq!(
+        resolver.resolve(
+            "apps/desktop/src-tauri/crates/alpha/src/lib.rs",
+            "crate::a::A"
+        ),
+        Some("apps/desktop/src-tauri/crates/alpha/src/a.rs".to_owned()),
+        "观察根无 Cargo.toml 时嵌套 workspace 的 crate 仍进表"
+    );
+}
+
+/// 正向：workspace 清单自身带 `[package]`（根包 = 隐式 member）→ 按 crate 登记，
+/// `crate::` 从根包入口解析。
+#[test]
+fn workspace根包随清单登记() {
+    let temp = TempDir::new("root-package");
+    temp.write(
+        "Cargo.toml",
+        "[package]\nname = \"shell\"\nversion = \"0.1.0\"\n\n[workspace]\nmembers = [\"crates/*\"]\n",
+    );
+    temp.write("src/lib.rs", "mod x;\n");
+    temp.write("src/x.rs", "pub struct X;\n");
+    // 同包 bin 根：不是孤儿（模块树只建 lib 根，bin 根的 use 走 crate 名解析）
+    temp.write("src/main.rs", "fn main() {}\n");
+    temp.write(
+        "crates/a/Cargo.toml",
+        "[package]\nname = \"a\"\nversion = \"0.1.0\"\n",
+    );
+    temp.write("crates/a/src/lib.rs", "pub struct A;\n");
+    let resolver = RustResolver::new(temp.root()).expect("清单可解析");
+    assert_eq!(
+        resolver.resolve("src/lib.rs", "crate::x::X"),
+        Some("src/x.rs".to_owned()),
+        "workspace 根包不是 member glob 产物，仍须进 crate 表"
+    );
+    assert!(
+        messages(&resolver)
+            .iter()
+            .all(|message| !message.contains("孤儿")),
+        "bin 根与 lib 根同存 ⇒ 零孤儿：{:?}",
+        messages(&resolver)
+    );
+}
+
+/// 正向：嵌套单包清单（无 `[workspace]`）→ 按 crate 登记（观察根不是清单所在目录
+/// 时同样可解析）。
+#[test]
+fn 嵌套单包清单被发现() {
+    let temp = TempDir::new("nested-single");
+    temp.write(
+        "tool/Cargo.toml",
+        "[package]\nname = \"tool\"\nversion = \"0.1.0\"\n",
+    );
+    temp.write("tool/src/lib.rs", "mod x;\n");
+    temp.write("tool/src/x.rs", "pub struct X;\n");
+    let resolver = RustResolver::new(temp.root()).expect("嵌套单包清单可解析");
+    assert_eq!(
+        resolver.resolve("tool/src/lib.rs", "crate::x::X"),
+        Some("tool/src/x.rs".to_owned()),
+        "嵌套单包不依赖 workspace 成员面"
+    );
+}
+
+/// 边界：不在任何模块树内的文件（bin 根 / `build.rs`）对已知 crate 的引用照常解析；
+/// `crate::` 一类上下文路径因无模块路径而不可解析，外部 crate 仍静默丢弃。
+#[test]
+fn 模块树外文件按crate名解析() {
+    let (temp, _entry, beta_entry) =
+        double_crate("outside-tree", "pub struct A;\n", "pub struct P;\n");
+    temp.write("crates/alpha/build.rs", "use beta::P;\n");
+    let resolver = RustResolver::new(temp.root()).expect("清单可解析");
+    assert_eq!(
+        resolver.resolve("crates/alpha/build.rs", "beta::P"),
+        Some(beta_entry),
+        "已知 crate 名不依赖当前文件的模块归属"
+    );
+    assert_eq!(
+        resolver.resolve("crates/alpha/build.rs", "crate::x::X"),
+        None,
+        "上下文路径（crate::）缺模块路径 ⇒ 不落盘"
+    );
+    assert_eq!(
+        resolver.resolve("crates/alpha/build.rs", "std::fmt"),
+        None,
+        "外部 crate 仍静默丢弃"
     );
 }
 
@@ -215,11 +310,7 @@ fn 模块树形态四cfg两臂同路径() {
 #[test]
 fn 清单名连字符登记为标识符() {
     let temp = TempDir::new("hyphen-crate");
-    let root = temp.posix_root();
-    temp.write(
-        "Cargo.toml",
-        &format!("[workspace]\nmembers = [\"{root}/crates/*\"]\n"),
-    );
+    temp.write("Cargo.toml", "[workspace]\nmembers = [\"crates/*\"]\n");
     temp.write(
         "crates/alpha/Cargo.toml",
         "[package]\nname = \"alpha\"\nversion = \"0.1.0\"\n",
@@ -231,20 +322,20 @@ fn 清单名连字符登记为标识符() {
     );
     temp.write("crates/runtime/src/lib.rs", "pub struct Runner;\n");
     let resolver = RustResolver::new(temp.root()).expect("清单可解析");
-    let entry = format!("{root}/crates/alpha/src/lib.rs");
-    let runtime_entry = format!("{root}/crates/runtime/src/lib.rs");
+    let entry = "crates/alpha/src/lib.rs";
+    let runtime_entry = "crates/runtime/src/lib.rs";
     assert_eq!(
-        resolver.resolve(&entry, "archi_runtime::Runner"),
-        Some(runtime_entry.clone()),
+        resolver.resolve(entry, "archi_runtime::Runner"),
+        Some(runtime_entry.to_owned()),
         "连字符清单名按标识符形态命中"
     );
     assert_eq!(
-        resolver.resolve(&entry, "archi_runtime::unknown::X"),
-        Some(runtime_entry),
+        resolver.resolve(entry, "archi_runtime::unknown::X"),
+        Some(runtime_entry.to_owned()),
         "未命中模块降级到该 crate 根（不是 None）"
     );
     assert_eq!(
-        resolver.resolve(&entry, "archi-runtime::Runner"),
+        resolver.resolve(entry, "archi-runtime::Runner"),
         None,
         "连字符形态不是源码标识符 ⇒ 按外部 crate 静默丢弃"
     );
@@ -319,7 +410,6 @@ fn use前缀四形态() {
         "mod a;\nmod x;\nmod z;\n",
         "pub struct P;\n",
     );
-    let root = temp.posix_root();
     temp.write("crates/alpha/src/a.rs", "pub struct B;\n");
     temp.write("crates/alpha/src/x.rs", "pub struct Y;\n");
     temp.write("crates/alpha/src/z.rs", "pub struct W;\n");
@@ -339,17 +429,17 @@ fn use前缀四形态() {
 
     assert_eq!(
         resolver.resolve(&entry, "crate::a::B"),
-        Some(format!("{root}/crates/alpha/src/a.rs")),
+        Some("crates/alpha/src/a.rs".to_owned()),
         "crate:: 从 crate 根拼"
     );
     assert_eq!(
         resolver.resolve(&entry, "self::x::Y"),
-        Some(format!("{root}/crates/alpha/src/x.rs")),
+        Some("crates/alpha/src/x.rs".to_owned()),
         "self:: 按当前模块路径"
     );
     assert_eq!(
         resolver.resolve(&entry, "super::z::W"),
-        Some(format!("{root}/crates/alpha/src/z.rs")),
+        Some("crates/alpha/src/z.rs".to_owned()),
         "super:: 按模块路径栈上溯"
     );
     assert_eq!(
@@ -375,6 +465,61 @@ fn 最长前缀匹配() {
         resolver.resolve(&entry, "crate::a::A"),
         Some("src/a.rs".to_owned()),
         "较浅的 use 仍落 a.rs"
+    );
+}
+
+/// 边界（AC-3 形态 3）：`#[path]` 的基准目录随声明位置——顶层声明相对**源文件所在
+/// 目录**（`src/foo.rs` + `#[path = "foo_test.rs"]` → `src/foo_test.rs`），内联模块块
+/// 内声明相对当前模块目录。
+#[test]
+fn path属性基址随声明位置() {
+    let (temp, entry) = single_crate(
+        "path-base",
+        "mod foo;\nmod outer {\n    #[path = \"inner.rs\"]\n    mod inner;\n}\n",
+    );
+    temp.write("src/foo.rs", "#[path = \"foo_test.rs\"]\nmod foo_test;\n");
+    temp.write("src/foo_test.rs", "pub struct T;\n");
+    temp.write("src/outer/inner.rs", "pub struct I;\n");
+    let resolver = RustResolver::new(temp.root()).expect("清单可解析");
+    assert_eq!(
+        resolver.resolve(&entry, "crate::foo::foo_test::T"),
+        Some("src/foo_test.rs".to_owned()),
+        "顶层 #[path] 相对源文件目录（不是 foo/ 模块目录）"
+    );
+    assert_eq!(
+        resolver.resolve(&entry, "crate::outer::inner::I"),
+        Some("src/outer/inner.rs".to_owned()),
+        "内联模块块内的 #[path] 相对当前模块目录"
+    );
+    assert!(
+        messages(&resolver)
+            .iter()
+            .all(|message| !message.contains("孤儿")),
+        "两条 #[path] 声明的文件均进模块树：{:?}",
+        messages(&resolver)
+    );
+}
+
+/// 边界：raw 标识符模块（`mod r#loop;`）——模块路径保留 `r#` 形态（`use` 路径即此
+/// 形态），盘上文件名 / 目录名剥掉 `r#`。
+#[test]
+fn raw标识符模块文件不去r前缀() {
+    let (temp, entry) = single_crate(
+        "raw-ident",
+        "mod r#loop;\nmod outer {\n    mod r#loop;\n}\n",
+    );
+    temp.write("src/loop.rs", "pub struct L;\n");
+    temp.write("src/outer/loop.rs", "pub struct O;\n");
+    let resolver = RustResolver::new(temp.root()).expect("清单可解析");
+    assert_eq!(
+        resolver.resolve(&entry, "crate::r#loop::L"),
+        Some("src/loop.rs".to_owned()),
+        "顶层 raw 模块落 loop.rs"
+    );
+    assert_eq!(
+        resolver.resolve(&entry, "crate::outer::r#loop::O"),
+        Some("src/outer/loop.rs".to_owned()),
+        "内联模块下的 raw 子模块落 <外层>/loop.rs"
     );
 }
 
@@ -430,6 +575,24 @@ fn 建树长尾留痕四形态() {
             .iter()
             .all(|entry| !entry.file.is_empty() && !entry.message.is_empty()),
         "留痕条目 file / message 均非空"
+    );
+}
+
+/// 边界：注释 / 字符串里出现 `include!` 字样不冒充留痕（判定只看 AST 里的宏项，
+/// 不做源码文本匹配）。
+#[test]
+fn include字样不产生留痕() {
+    let (temp, _entry) = single_crate(
+        "include-text",
+        "// 说明：include! 展开的文件不在模块树内\nconst NOTE: &str = \"include!(\\\"x.rs\\\")\";\n",
+    );
+    let resolver = RustResolver::new(temp.root()).expect("清单可解析");
+    assert!(
+        messages(&resolver)
+            .iter()
+            .all(|message| !message.contains("include!")),
+        "文本提及不等于宏调用：{:?}",
+        messages(&resolver)
     );
 }
 
@@ -520,19 +683,28 @@ fn 清单不可解析形态() {
     }
 }
 
+/// 异常：嵌套清单不可解析 → `Err`（发现面扩大到任意深度后，坏清单 MUST NOT 静默
+/// 退回「零 crate」）。
+#[test]
+fn 嵌套清单不可解析即报错() {
+    let temp = TempDir::new("nested-broken");
+    temp.write("apps/Cargo.toml", "[workspace\nmembers = []\n");
+    let error = RustResolver::new(temp.root())
+        .err()
+        .expect("嵌套坏清单必须 Err");
+    assert!(
+        error.contains("apps") && (error.contains("清单") || error.contains("Cargo.toml")),
+        "错误文案指明嵌套清单：{error}"
+    );
+}
+
 /// 异常 / 边界：member 缺 `[package] name`、crate 无入口文件 → `Err`（文案指明
-/// 缺项）；观察根无 `Cargo.toml` 的纯 TS 工程 → `Ok` 且零 crate（无清单不冒充配置
-/// 错误，D23）。
+/// 缺项）；观察根下无任何 `Cargo.toml` 的纯 TS 工程 → `Ok` 且零 crate（无清单不冒充
+/// 配置错误，D23）。
 #[test]
 fn 清单缺名与缺入口() {
     let nameless = TempDir::new("nameless-member");
-    nameless.write(
-        "Cargo.toml",
-        &format!(
-            "[workspace]\nmembers = [\"{}/crates/a\"]\n",
-            nameless.posix_root()
-        ),
-    );
+    nameless.write("Cargo.toml", "[workspace]\nmembers = [\"crates/a\"]\n");
     nameless.write("crates/a/Cargo.toml", "[package]\nversion = \"0.1.0\"\n");
     nameless.write("crates/a/src/lib.rs", "pub struct A;\n");
     let error = RustResolver::new(nameless.root())
@@ -568,13 +740,7 @@ fn 清单缺名与缺入口() {
 #[test]
 fn member_glob无匹配() {
     let temp = TempDir::new("no-member");
-    temp.write(
-        "Cargo.toml",
-        &format!(
-            "[workspace]\nmembers = [\"{}/crates/*\"]\n",
-            temp.posix_root()
-        ),
-    );
+    temp.write("Cargo.toml", "[workspace]\nmembers = [\"crates/*\"]\n");
     let resolver = RustResolver::new(temp.root()).expect("零匹配合法");
     assert_eq!(
         resolver.resolve("src/lib.rs", "crate::a::B"),

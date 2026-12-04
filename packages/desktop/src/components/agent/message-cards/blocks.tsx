@@ -13,9 +13,15 @@ import {
   FieldDescription,
   FieldGroup,
   FieldLabel,
+  useHighlightedCode,
 } from '@/components/ui';
 import { Checkbox } from '@/components/ui/checkbox';
-import { CodeBlock, CodeBlockContent, CodeBlockHeader } from '@/components/ui/code-block';
+import {
+  CodeBlock,
+  CodeBlockContent,
+  CodeBlockHeader,
+  CodeBlockLine,
+} from '@/components/ui/code-block';
 import { Spinner } from '@/components/ui/spinner';
 import {
   Trace,
@@ -179,6 +185,18 @@ function ThinkingBlockBase({
 
 export const ThinkingBlock = memo(ThinkingBlockBase);
 
+/** 工具结果正文为 JSON 对象 / 数组时按 2 空格缩进重排；标量与非 JSON 原样
+ * （标量重排无收益，反而会改写数字字面量）。 */
+function formatToolContent(content: string): string {
+  try {
+    const parsed: unknown = JSON.parse(content);
+    if (typeof parsed !== 'object' || parsed === null) return content;
+    return JSON.stringify(parsed, null, 2);
+  } catch {
+    return content;
+  }
+}
+
 /** 工具对卡片：input 与同 id output 成对呈现（默认折叠，isError 高亮） */
 function ToolPairCardBase({
   name,
@@ -193,6 +211,8 @@ function ToolPairCardBase({
   input: unknown;
   output: AgentToolOutput | null;
 }): React.JSX.Element {
+  const inputLines = useHighlightedCode(JSON.stringify(input, null, 2), 'json');
+  const outputLines = useHighlightedCode(formatToolContent(output?.content ?? ''), 'json');
   return (
     <TraceCollapsible data-testid="block-tool-use" data-tool-id={toolCallId}>
       <TraceCollapsibleTrigger>
@@ -204,11 +224,17 @@ function ToolPairCardBase({
       <TraceCollapsibleContent>
         <CodeBlock>
           <CodeBlockHeader>输入</CodeBlockHeader>
-          <CodeBlockContent className="max-h-48">{JSON.stringify(input, null, 2)}</CodeBlockContent>
+          <CodeBlockContent className="max-h-48">
+            {inputLines.map((line, index) => (
+              <CodeBlockLine key={index}>{line}</CodeBlockLine>
+            ))}
+          </CodeBlockContent>
           <CodeBlockHeader>输出</CodeBlockHeader>
           {output !== null && (
             <CodeBlockContent className="max-h-48" data-testid="block-tool-result">
-              {output.content}
+              {outputLines.map((line, index) => (
+                <CodeBlockLine key={index}>{line}</CodeBlockLine>
+              ))}
             </CodeBlockContent>
           )}
         </CodeBlock>

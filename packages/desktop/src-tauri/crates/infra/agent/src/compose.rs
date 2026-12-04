@@ -411,9 +411,9 @@ pub fn compose_turn(
     ask_port: Option<Arc<dyn orchestration::port::AskPort>>,
     artifact_writer: Option<Arc<dyn archi::ArtifactWriter>>,
 ) -> Result<ComposedTurn, String> {
-    // 解析语义自命令层原样平移（缺省 / 显式 / sdk provider 组装 / high 档 /
-    // 无默认 Err 引导管理页）
-    let resolved = resolve_agent_engine(stores, agent)?;
+    // 解析语义自命令层原样平移（缺省读当前 workspace 默认 / 显式 / sdk
+    // provider 组装 / high 档 / 无默认 Err 引导管理页）
+    let resolved = resolve_agent_engine(stores, store.as_ref(), agent)?;
     let query = Arc::new(StoreQuery::new(Arc::clone(&store)));
     // explore 专用工具执行上下文的句柄半边（组合根铸造、`tools::execute` 纯
     // 函数不动——句柄经门面 builder 下行至 pump per-turn 铸造）
@@ -620,20 +620,34 @@ fn map_protocol(protocol: AgentProviderProtocol) -> Protocol {
 }
 
 /// 运行发起解析单点（语义自命令层原样平移；解析产物含快照定型双面 + 实例
-/// 外键）。缺省与显式路径同臂：`engine: Cli` 实例一律显式 `Err`
-/// （[`CLI_TENANT_RETIRED`] 逐字文案，不构造引擎、不静默回退）。
+/// 外键）。缺省路径读**当前 workspace 库**的默认选择（`workspace_store` 即
+/// `compose_turn` 已注入的会话归属库），显式路径按 id 直查全局定义。缺省与
+/// 显式路径同臂：`engine: Cli` 实例一律显式 `Err`（[`CLI_TENANT_RETIRED`]
+/// 逐字文案，不构造引擎、不静默回退）。
 fn resolve_agent_engine(
     stores: &WorkspaceStores,
+    workspace_store: &Store,
     agent: Option<i64>,
 ) -> Result<ResolvedEngine, String> {
     let global = stores.global();
     let instance = match agent {
-        None => global
-            .default_agent_instance()
-            .map_err(|e| e.to_string())?
-            .ok_or_else(|| {
-                "未设置默认 agent：请前往 Agent 管理页（/agents）配置后再发起".to_owned()
-            })?,
+        None => {
+            let id = workspace_store
+                .default_agent_instance_id()
+                .map_err(|e| e.to_string())?
+                .ok_or_else(|| {
+                    "未设置默认 agent（当前工作区）：请前往 Agent 管理页（/agents）为该工作区设置默认后再发起"
+                        .to_owned()
+                })?;
+            global
+                .find_agent_instance(id)
+                .map_err(|e| e.to_string())?
+                .ok_or_else(|| {
+                    format!(
+                        "默认 agent 已不存在（id={id}）：请前往 Agent 管理页（/agents）重新设置默认 agent"
+                    )
+                })?
+        }
         Some(id) => global
             .find_agent_instance(id)
             .map_err(|e| e.to_string())?

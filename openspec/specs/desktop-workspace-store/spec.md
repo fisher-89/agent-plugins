@@ -359,12 +359,12 @@ serde camelCase 线格式 SHALL 与枚举化前逐字不变（unit variant + `re
 
 ### Requirement: 全局库与 workspace 库双库布局
 
-store SHALL 按数据维度拆分落盘载体为两组 db 文件：**全局库**注册 user 维度模型组（`WorkspaceRecord` 与 agent 管理两记录 `AgentProviderRecord` / `AgentInstanceRecord`，见「AgentProviderRecord 与 AgentInstanceRecord 模型与管理操作面」；通知收件箱 `NotificationRecord`，见 desktop-notification-hub「收件箱持久化与命令面」）；**workspace 库**按 workspace 分立、每 workspace 恰一个独立 db 文件，注册 `AgentRunRecord`（轮统计行）/ 事件记录（会话转录）/ `ExploreRecord` / `SessionRecord` / `ChangeRecord` / `PhaseRecord` / `ChecklistItemRecord` / `StepRecord` 八个 workspace 维度模型（change 流程状态四模型见「ChangeRecord 状态模型组与 change 域操作面」与 desktop-change-state-store）。全局库 SHALL 位于**数据根**（prod 构建 `<home>/.dev-team`；dev 构建 `<home>/.dev-team/dev`——判别与解析见 desktop-build-modes「数据根三分优先级与路径校验」与「构建模式判别源单点」）并启用与旧单库不同的新文件名；workspace 库 SHALL 位于数据根下 `workspaces/` 子树。store 侧对本分裂零改动：根一分裂，全局库、`workspaces/` 子树与引擎日志 `logs/` 三者自动随根分裂。任一库的模型归属 MUST NOT 混注：workspace 域模型 MUST NOT 出现在全局库注册清单，user 维度模型 MUST NOT 出现在 workspace 库注册清单（维度语义由 db 文件归属承载，见 desktop-data-dimensions）。数据根 SHALL 由 desktop-app 注入，store 内零环境解析（既有 `Store::open` 注入式打开约束不变，MUST NOT 因本分裂新增环境变量读取 / 模式判断 / 第二份根解析）；静态模型注册 SHALL 拆为与两库一一对应的两组 `Models`。
+store SHALL 按数据维度拆分落盘载体为两组 db 文件：**全局库**注册 user 维度模型组（`WorkspaceRecord` 与 agent 管理两记录 `AgentProviderRecord` / `AgentInstanceRecord`，见「AgentProviderRecord 与 AgentInstanceRecord 模型与管理操作面」；通知收件箱 `NotificationRecord`，见 desktop-notification-hub「收件箱持久化与命令面」；另有 `AgentInstanceRecordV1` 仅作 v1 → v2 迁移源注册，不是查询面模型）；**workspace 库**按 workspace 分立、每 workspace 恰一个独立 db 文件，注册 `AgentRunRecord`（轮统计行）/ 事件记录（会话转录）/ `ExploreRecord` / `SessionRecord` / `ChangeRecord` / `PhaseRecord` / `ChecklistItemRecord` / `StepRecord` 八个既有 workspace 维度模型（change 流程状态四模型见「ChangeRecord 状态模型组与 change 域操作面」与 desktop-change-state-store）+ `WorkspaceDefaultAgentRecord`（工作区默认 agent 选择，见「workspace 默认 agent 选择记录与操作面」）。全局库 SHALL 位于**数据根**（prod 构建 `<home>/.dev-team`；dev 构建 `<home>/.dev-team/dev`——判别与解析见 desktop-build-modes「数据根三分优先级与路径校验」与「构建模式判别源单点」）并启用与旧单库不同的新文件名；workspace 库 SHALL 位于数据根下 `workspaces/` 子树。store 侧对本分裂零改动：根一分裂，全局库、`workspaces/` 子树与引擎日志 `logs/` 三者自动随根分裂。任一库的模型归属 MUST NOT 混注：workspace 域模型 MUST NOT 出现在全局库注册清单，user 维度模型 MUST NOT 出现在 workspace 库注册清单（维度语义由 db 文件归属承载，见 desktop-data-dimensions）。数据根 SHALL 由 desktop-app 注入，store 内零环境解析（既有 `Store::open` 注入式打开约束不变，MUST NOT 因本分裂新增环境变量读取 / 模式判断 / 第二份根解析）；静态模型注册 SHALL 拆为与两库一一对应的两组 `Models`。
 
 #### Scenario: 模型注册分组
 
 - **WHEN** 审查 store 的静态模型注册与两组 `Models` 的消费方
-- **THEN** 全局库组定义 `WorkspaceRecord` / `AgentProviderRecord` / `AgentInstanceRecord` / `NotificationRecord`，workspace 库组仅定义 `AgentRunRecord` / 会话转录事件记录 / `ExploreRecord` / `SessionRecord` / `ChangeRecord` / `PhaseRecord` / `ChecklistItemRecord` / `StepRecord`，无交叉注册
+- **THEN** 全局库组定义 `WorkspaceRecord` / `AgentProviderRecord` / `AgentInstanceRecord`（v2）/ `NotificationRecord` 与迁移源 `AgentInstanceRecordV1`，workspace 库组仅定义 `AgentRunRecord` / 会话转录事件记录 / `ExploreRecord` / `SessionRecord` / `ChangeRecord` / `PhaseRecord` / `ChecklistItemRecord` / `StepRecord` / `WorkspaceDefaultAgentRecord`，无交叉注册
 
 #### Scenario: 数据分流写入
 
@@ -415,36 +415,33 @@ store SHALL 注册 `ChangeRecord` / `PhaseRecord` / `ChecklistItemRecord` / `Ste
 store SHALL 以两个新模型承载全局 agent 管理数据（user 维度，desktop-agent-management），落全局库，native_model 分配新 id（既有 1–4 已占用，分配由 design 定稿）：
 
 - `AgentProviderRecord`：稳定 id 主键（写事务内 max+1 分配，与 `AgentRunRecord` / `ExploreRecord` 同语义）、name（全局唯一）、base_url、api_key、`models { high, medium, low }` 三档。SHALL 破例不 derive `Debug`，手写遮蔽 Debug impl（api_key 位输出 `sk-***abc` 形态，机密边界与统一注释标记见 desktop-agent-management「api_key 机密边界」）；测试比较走 `PartialEq`；
-- `AgentInstanceRecord`：稳定 id 主键（同上）、name（全局唯一）、engine（`cli` | `sdk`）、provider_id、默认标记（全局至多一个）。**engine 值域语义（retire-cli-engine 修订）**：线值 `cli` | `sdk` 双值 SHALL 永久保留——`AgentEngineKind` 变体集与 bincode 变体序号（`Cli`=0 / `Sdk`=1）MUST NOT 增删重排（`Cli` 变体为历史数据的**解码锚**，注释标「解码兼容，不再可选」；删/重排即 `AgentInstanceRecord` + `SessionRecord` 两表报废含 sdk 数据）；写入面 SHALL 仅接受 `engine: sdk`，`upsert_agent_instance` 对 `engine: Cli` 的新建与更新（整行）SHALL 拒绝，`set_default_agent_instance` 对 `engine: Cli` 实例 SHALL 拒绝——存量 Cli 行可读、可删、不可改；provider_id（`sdk` 必填、引用存在——`sdk` 唯一活档；存量 `cli` 行 provider 可空只读保留）。
+- `AgentInstanceRecord`：稳定 id 主键（同上）、name（全局唯一）、engine（`cli` | `sdk`）、provider_id（**v2 起无默认标记列**——默认选择改落 workspace 库 `WorkspaceDefaultAgentRecord`，见「workspace 默认 agent 选择记录与操作面」）。**engine 值域语义（retire-cli-engine 修订）**：线值 `cli` | `sdk` 双值 SHALL 永久保留——`AgentEngineKind` 变体集与 bincode 变体序号（`Cli`=0 / `Sdk`=1）MUST NOT 增删重排（`Cli` 变体为历史数据的**解码锚**，注释标「解码兼容，不再可选」；删/重排即 `AgentInstanceRecord` + `SessionRecord` 两表报废含 sdk 数据）；写入面 SHALL 仅接受 `engine: sdk`，`upsert_agent_instance` 对 `engine: Cli` 的新建与更新（整行）SHALL 拒绝，`validate_default_agent_instance` 对 `engine: Cli` 实例 SHALL 拒绝——存量 Cli 行可读、可删、不可改；provider_id（`sdk` 必填、引用存在——`sdk` 唯一活档；存量 `cli` 行 provider 可空只读保留）。
 
-两记录的 name SHALL 走唯一二级索引（或口径一致的等效约束，实现形态由 design spike 定稿）；重名写入 SHALL 返回 `StoreError`。store SHALL 经全局库实例提供管理操作面：provider / agent 的增、改、删、清单与默认标记设置——标记新默认 SHALL 在写事务内原子清除旧默认（全局恒至多一个）；删被 agent 引用的 provider SHALL 返回 `StoreError` 阻止（MUST NOT 级联删除引用方）；删默认 agent SHALL 在同一事务内清空默认标记后删除。
+`AgentInstanceRecord` SHALL 由 v1 演进到 v2：v1 形态改名 `AgentInstanceRecordV1`（含 `is_default`，注册进全局库模型组作迁移源），当前记录 `#[native_model(id = 6, version = 2, from = AgentInstanceRecordV1)]`，双向 `From`（升级丢 `is_default`，降级补 `false`）。全局库打开时 SHALL 执行一次性 `rw.migrate::<AgentInstanceRecord>()`（写事务内、幂等；无旧表/空表直接通过），存量 agent 定义行迁入 v2 表；该迁移是 native_model 版本升级，不属于旧格式库迁移层。
 
-存量全局库 SHALL additive 兼容：已存在的 `desktop-global.redb` 打开后两新模型即可读写，存量 `WorkspaceRecord` 原样可读，MUST NOT 要求手工迁移或引入迁移层（与「全新文件组冷启动与旧库惰性废弃」的零迁移纪律同轨——本处为打开既有新格式库的加法语义，非旧格式迁移）。新模型 SHALL 随记录信封 API（`list_models` / `scan`）零改动可浏览。
+两记录的 name SHALL 走唯一二级索引（或口径一致的等效约束，实现形态由 design spike 定稿）；重名写入 SHALL 返回 `StoreError`。store SHALL 经全局库实例提供管理操作面：provider / agent 的增、改、删、清单与默认候选校验（`validate_default_agent_instance`：存在且非 Cli）；删被 agent 引用的 provider SHALL 返回 `StoreError` 阻止（MUST NOT 级联删除引用方）；agent 删除的跨 workspace 默认清理由 `WorkspaceStores` 编排（见下一要求）。
+
+存量全局库 SHALL additive 兼容：已存在的 `desktop-global.redb` 打开后两新模型即可读写，存量 `WorkspaceRecord` 原样可读；v1 agent 行经上述一次性迁移保留定义，MUST NOT 要求手工迁移（与「全新文件组冷启动与旧库惰性废弃」的零迁移纪律同轨——本处为打开既有新格式库的加法语义 + 单模型版本迁移，非旧格式迁移层）。新模型 SHALL 随记录信封 API（`list_models` / `scan`）零改动可浏览。
 
 #### Scenario: 回环读写
 
 - **WHEN** 在全局库依次新建 provider（含三档 models）与引用它的 sdk agent，重开同一 db 文件后清单查询
-- **THEN** 两记录字段与写入一致（含 id 稳定、默认标记如实），id 经写事务内 max+1 分配
+- **THEN** 两记录字段与写入一致（含 id 稳定），id 经写事务内 max+1 分配；agent 记录不含默认选择列
 
 #### Scenario: 重名报错
 
 - **WHEN** 以已有 provider（或 agent）的 name 再次写入同类型记录
 - **THEN** 写入返回 `StoreError`（重名），记录数量不变；agent 与 provider 两类的 name 空间相互独立不互斥
 
-#### Scenario: 默认标记至多一个
+#### Scenario: agent v1 存量行迁移
 
-- **WHEN** agent A 已标记默认后，将 agent B 标记为默认
-- **THEN** 同一事务内 B 成为唯一默认、A 的标记被清除；任意时刻清单查询恰有零或一个默认 agent
+- **WHEN** 以仅含 v1 `AgentInstanceRecordV1` 行的全局库启动新版本（`open_global`）
+- **THEN** 一次性 `migrate` 将行迁入 v2 表：id / name / engine / provider_id 原样保留，`is_default` 丢弃；重开幂等（不重复迁移、不 panic）
 
 #### Scenario: 引用删除阻止
 
 - **WHEN** 删除仍被 agent 引用的 provider
 - **THEN** 返回 `StoreError`，provider 与引用它的 agent 均原样保留；解除引用（改指他者或删 agent）后删除成功
-
-#### Scenario: 删默认清标记
-
-- **WHEN** 删除被标记默认的 agent
-- **THEN** 删除成功且默认标记同事务消失（无顺延）；后续清单查询零默认
 
 #### Scenario: 变体序号锚定
 
@@ -453,8 +450,8 @@ store SHALL 以两个新模型承载全局 agent 管理数据（user 维度，de
 
 #### Scenario: cli 写面拒收
 
-- **WHEN** 新建或更新 `engine: Cli` 的 agent 实例，或对 Cli 实例设默认
-- **THEN** 写入返回 `StoreError`（CLI 租户已下线口径），存量行不变；对存量 Cli 行的读取与删除照常可用
+- **WHEN** 新建或更新 `engine: Cli` 的 agent 实例，或对 Cli 实例调用 `validate_default_agent_instance`
+- **THEN** 返回 `StoreError`（CLI 租户已下线口径），存量行不变；对存量 Cli 行的读取与删除照常可用
 
 #### Scenario: 存量库 additive 打开
 
@@ -465,6 +462,35 @@ store SHALL 以两个新模型承载全局 agent 管理数据（user 维度，de
 
 - **WHEN** 两新模型注册后调用全局库实例的 `list_models` / `scan`
 - **THEN** 新模型出现在清单（含计数）且可分页扫描，信封 API 与 DB 查看器代码无改动
+
+### Requirement: workspace 默认 agent 选择记录与操作面
+
+默认 agent 选择 SHALL 为 workspace 维度数据，落所属 workspace 库：
+
+- **模型**：`WorkspaceDefaultAgentRecord { key: String, agent_instance_id: i64 }`，`#[native_model(id = 20, version = 1)]`（id 取现役最大值 + 1，不补历史空洞），固定单键 `"default"`、单行；`agent_instance_id` 为全局库 `AgentInstanceRecord.id` 的**复制引用**（非外键，不引申存在性约束）；登记进 `MODEL_ENTRIES`（表名 `workspace_default_agent`，五件套与既有行同型）。
+- **操作面**（workspace 库实例）：`default_agent_instance_id()`（无行 = 未设置）、`set_default_agent_instance_id(id)`（固定单键 upsert，覆盖即切换）、`clear_default_agent_instance(id)`（单写事务内读单行，匹配才删，幂等返回是否清除）。
+- **`WorkspaceStores` 编排**：`default_agent_instance_for_root(root)`（读语义：库文件缺席返回 `None`，MUST NOT 新建库文件）、`set_default_agent_instance_for_root(root, id)`（写语义，可创建库文件）、`remove_agent_instance(id)`（global miss 幂等 `Ok(false)`；命中则先清所有可访问 workspace 库中匹配的默认行——已注册 + 已缓存、只打开已存在库文件、MUST NOT 新建库文件——再删全局行；清理失败中止删除并返回 `Err`，可重试）。
+- **id 复用防线**：agent id 由全局库 max+1 分配、删除后可能复用；删除时跨库清引用使残留默认不静默错挂后续同 id 新实例。未注册的孤儿库文件不在清理面（与「移除工作区保留 db 文件」语义一致）。
+
+#### Scenario: 单行写读与切换
+
+- **WHEN** 对同一 workspace 库依次 `set_default_agent_instance_id(3)`、`set_default_agent_instance_id(7)`，再 `clear_default_agent_instance(3)` 与 `clear_default_agent_instance(7)`
+- **THEN** 读回依次为 `Some(3)` / `Some(7)`（切换即覆盖）；对 3 的清除返回 `false` 且 7 保留；对 7 的清除返回 `true` 后读回 `None`，再次清除幂等 `false`
+
+#### Scenario: per-root 隔离与读不建库
+
+- **WHEN** 仅对工作区 A 设置默认后读取 A / B 的默认
+- **THEN** A 返回所设 id、B 返回 `None`；对从未落盘的已注册工作区读取默认不创建 `workspaces/*.redb`，设置默认时才创建对应库文件
+
+#### Scenario: 删除 agent 跨库清引用
+
+- **WHEN** 工作区 A 默认 agent1、工作区 B 默认 agent2，删除全局 agent1，以及删除不存在的 agent 999
+- **THEN** A 的默认行被清除、B 保留 agent2；999 miss 幂等 `Ok(false)` 且不产生库文件 / 不改任何默认；清理前后 `workspaces/` 文件清单不变（不新建库文件）
+
+#### Scenario: 信封与说明自动出表
+
+- **WHEN** 在 workspace 库上调用 `list_models` / `scan("workspace_default_agent", …)` / `describe` / `describe_table("workspace_default_agent")`
+- **THEN** 表清单含该行且维度为 `workspace`；`scan` 返回记录信封（key = `key`）；字段说明含 `key` / `agentInstanceId` 与各自 doc 文本（零模型特定代码）
 
 ### Requirement: workspace 库文件确定性寻址
 
@@ -693,11 +719,13 @@ store SHALL 以**独立模型** `SessionPreambleRecord` 承载 agent 会话的�
 
 | 模块 | 职责 | 关键契约 |
 |------|------|----------|
-| `crates/infra/store`（crate 名 `store`） | native_db 本地库，db 边界第一成员 | 双库布局：全局库（`WorkspaceRecord` / `AgentProviderRecord` / `AgentInstanceRecord`）+ `workspaces/` 子树 per-workspace 库（`AgentRunRecord` / 会话转录事件记录 / `ExploreRecord` / `SessionRecord` / `ChangeRecord` / `PhaseRecord` / `ChecklistItemRecord` / `StepRecord`）；`Store::open(path)` 注入式打开不变；数据目录根注入、零环境解析；零迁移（旧单库惰性废弃） |
-| 静态模型注册（两组 `Models`） | 两库模型清单 | 全局组 `WorkspaceRecord` + `AgentProviderRecord` + `AgentInstanceRecord`；workspace 组八模型（run / 会话转录事件 / explore / session + change 状态四模型）；无交叉注册 |
+| `crates/infra/store`（crate 名 `store`） | native_db 本地库，db 边界第一成员 | 双库布局：全局库（`WorkspaceRecord` / `AgentProviderRecord` / `AgentInstanceRecord` v2 / `NotificationRecord`；`AgentInstanceRecordV1` 仅迁移源）+ `workspaces/` 子树 per-workspace 库（`AgentRunRecord` / 会话转录事件记录 / `ExploreRecord` / `SessionRecord` / `ChangeRecord` / `PhaseRecord` / `ChecklistItemRecord` / `StepRecord` / `WorkspaceDefaultAgentRecord`）；`Store::open(path)` 注入式打开不变；数据目录根注入、零环境解析；零旧格式迁移（旧单库惰性废弃），agent v1 → v2 一次性版本迁移 |
+| 静态模型注册（两组 `Models`） | 两库模型清单 | 全局组 `WorkspaceRecord` + `AgentProviderRecord` + `AgentInstanceRecordV1`（legacy 迁移源）+ `AgentInstanceRecord`；workspace 组九逻辑模型（run / 会话转录事件 / explore / session + change 状态四模型 + workspace 默认 agent 选择）；无交叉注册 |
 | `AgentProviderRecord`（模型，新） | provider 实例（user 维度） | id 主键（max+1）/ name 唯一 / base_url / api_key / models 三档；不 derive `Debug`，手写遮蔽 impl；落全局库 |
-| `AgentInstanceRecord`（模型，新） | agent 实例（user 维度） | id 主键 / name 唯一 / engine `cli\|sdk` / provider_id（sdk 必填 cli 可空）/ 默认标记至多一；落全局库 |
-| 管理操作面（新，全局库实例） | provider / agent CRUD + 默认标记 | 唯一约束报 `StoreError`；标记新默认原子清旧；引用删除阻止；删默认清标记；信封 API 零改动覆盖 |
+| `AgentInstanceRecord`（模型） | agent 实例（user 维度） | id 主键 / name 唯一 / engine `cli\|sdk` / provider_id（sdk 必填 cli 可空）；**v2 无默认标记**；落全局库 |
+| `WorkspaceDefaultAgentRecord`（模型，新） | 当前工作区默认 agent 选择（workspace 维度） | 固定单键 `"default"` / `agent_instance_id`；落 workspace 库；`MODEL_ENTRIES` 登记一行 |
+| 管理操作面（全局库实例） | provider / agent CRUD + 默认候选校验 | 唯一约束报 `StoreError`；引用删除阻止；`validate_default_agent_instance` 拒 Cli；信封 API 零改动覆盖 |
+| 默认选择操作面（workspace 库 + `WorkspaceStores`） | 单行读写 / 切换 / 跨库清理 | `default_agent_instance_id` / `set_default_agent_instance_id` / `clear_default_agent_instance`；`*_for_root` 编排（读不建库）；`remove_agent_instance` 先清引用再删全局行 |
 | `crates/infra/store/src/model.rs` | 模型面 | `SessionRecord`（新，workspace 维度：core 铸 id / engine_session_id / config_snapshot / source / source_ref / 时间戳）；`AgentRunRecord` 轮统计行化（native_model 版本演进）；事件记录 session 键化（spike 定形态）；core 类型 derive-free 不变 |
 | `crates/infra/store/src/store.rs` | 操作面 | 会话域 write-through 原子操作（会话建立/密封追加/轮收尾）；旧 begin/append/finish 平移退役；静态模型注册 workspace 组增 `SessionRecord` |
 | 会话查询与对账面（新） | core 查询契约的 infra 实现 | 会话清单（来源过滤 + 分页信封 + 聚合现算 + 缺省合法）；转录重放（全史 seq 序）；对账重导（显式入口、误差校正、不动转录） |

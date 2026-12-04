@@ -136,6 +136,9 @@ let startBehavior: { mode: 'resolve' | 'reject'; value: TurnSummary | string } |
 /** agent 实例清单 fixture（list_agent_instances 应答；默认空清单 = 缺省语义）。 */
 let instancesFixture: AgentInstanceRecord[] = [];
 
+/** 当前工作区默认 agent fixture（get_default_agent_instance 应答；默认 null）。 */
+let defaultAgentFixture: number | null = null;
+
 /** 会话清单 fixture（agent_sessions 应答 `SessionPage` 信封；默认空清单，来源筛选用例按需注入）。 */
 let historySessionsFixture: SessionSummary[] = [];
 
@@ -154,6 +157,7 @@ function mockIpc() {
   ChannelMock.instances.length = 0;
   startBehavior = { mode: 'resolve', value: run(1, 'running') };
   instancesFixture = [];
+  defaultAgentFixture = null;
   historySessionsFixture = [];
   sessionDetailFixture = null;
   sessionTranscriptFixture = [];
@@ -170,6 +174,7 @@ function mockIpc() {
     if (command === 'session_detail') return Promise.resolve(sessionDetailFixture);
     if (command === 'agent_session_transcript') return Promise.resolve(sessionTranscriptFixture);
     if (command === 'list_agent_instances') return Promise.resolve(instancesFixture);
+    if (command === 'get_default_agent_instance') return Promise.resolve(defaultAgentFixture);
     return Promise.resolve(null);
   });
 }
@@ -225,12 +230,15 @@ describe('AgentDebugView → AgentMessages 接线', () => {
     expect(screen.getByTestId('agent-run-history') !== null).toBe(true);
   });
 
-  it('root=null 时启动入口缺席：页面自呈现提示、不崩', () => {
+  it('root=null 时启动入口缺席：页面自呈现提示、不崩、不发起默认读取', () => {
     render(<AgentDebugView root={null} />);
 
     expect(screen.getByTestId('agent-no-root') !== null).toBe(true);
     expect(screen.queryByTestId('agent-run-form')).toBeNull();
     expect(screen.queryByTestId('agent-start')).toBeNull();
+    expect(invokeMock.mock.calls.some(([name]) => name === 'get_default_agent_instance')).toBe(
+      false,
+    );
   });
 
   it('运行后事件与终态 record 经 AgentMessages 呈现：对话气泡可读、running 收口复位（辅助载体不进对话）', async () => {
@@ -396,14 +404,13 @@ function toolResultEvent(seq: number, turnId: number | null = 1): AgentEvent {
   };
 }
 
-/** agent 实例 fixture（serde camelCase 线格式；providerId 对选择器面无关可空）。 */
+/** agent 实例 fixture（serde camelCase 线格式；默认选择不在记录上）。 */
 function agentInstance(
   id: number,
   name: string,
   engine: AgentInstanceRecord['engine'],
-  isDefault = false,
 ): AgentInstanceRecord {
-  return { id, name, engine, providerId: null, isDefault };
+  return { id, name, engine, providerId: null };
 }
 
 /** agent-select 为 StandardSelect（base-ui Select）：testid 落在 SelectValue
@@ -453,8 +460,9 @@ describe('AgentDebugView：调试页 agent 选择（缺省 / 显式）', () => {
     expect(startCallAgent()).toBeNull();
   });
 
-  it('清单含默认 agent：初始即选中默认 agent；不动发起 → invoke 入参 agent 为默认 id', async () => {
-    instancesFixture = [agentInstance(3, 'cli-a', 'cli'), agentInstance(7, 'sdk-b', 'sdk', true)];
+  it('清单含当前工作区默认：初始即选中默认 agent；不动发起 → invoke 入参 agent 为默认 id', async () => {
+    instancesFixture = [agentInstance(3, 'cli-a', 'cli'), agentInstance(7, 'sdk-b', 'sdk')];
+    defaultAgentFixture = 7;
     render(<AgentDebugView root={ROOT} />);
 
     await waitFor(() => expect(agentValue().getAttribute('data-value')).toBe('7'));
@@ -468,7 +476,8 @@ describe('AgentDebugView：调试页 agent 选择（缺省 / 显式）', () => {
   });
 
   it('切至显式 agent 后发起 → start 透传 input.agent 至 sendMessage，invoke 入参 agent 为显式 id', async () => {
-    instancesFixture = [agentInstance(3, 'cli-a', 'cli'), agentInstance(7, 'sdk-b', 'sdk', true)];
+    instancesFixture = [agentInstance(3, 'cli-a', 'cli'), agentInstance(7, 'sdk-b', 'sdk')];
+    defaultAgentFixture = 7;
     render(<AgentDebugView root={ROOT} />);
     await waitFor(() => expect(agentValue().getAttribute('data-value')).toBe('7'));
 

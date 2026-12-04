@@ -10,8 +10,8 @@
 
 Desktop 后端持久化数据 SHALL 划分为两个维度，且所有落盘设计（db 文件归属、模型归属声明、文件布局）MUST 显式携带维度语义，MUST NOT 隐式混用：
 
-- **user 维度**：跨 workspace 的 app 状态，生命周期跟随用户，落盘于全局数据目录的全局库（native_db 单库，仅注册 user 维度模型）。代表：workspace 注册表（已落地，模型 `WorkspaceRecord`）；agent 管理配置（已落地，模型 `AgentProviderRecord` / `AgentInstanceRecord`，desktop-agent-management——全局 provider / agent 实例与默认标记，不关联 workspace）；通知收件箱（已落地，模型 `NotificationRecord`，desktop-notification-hub——跨工作区单一收件箱，切换工作区不丢未读，记录自带 `root` 归属字符串）；未来租户：设置、窗口状态。
-- **workspace 维度**：单 workspace 域内数据（活动历史、绑定元数据、未来的派生缓存与索引等），生命周期跟随 workspace，落盘于全局数据目录 `workspaces/` 子树下按 workspace 分立的独立 db 文件（见「workspace 维度落盘于全局目录 per-workspace db」）。代表：agent 运行历史（已落地，模型 `AgentRunRecord` / `AgentEventRecord`——每条 run 的 cwd 恒为当前 workspace root，运行事件转录随所属 workspace 归档治理）；explore 清单（已落地，模型 `ExploreRecord`——记录自带 root 归属）；change 流程状态（已裁定 2026-10-06，模型 `ChangeRecord` / `PhaseRecord` / `ChecklistItemRecord` / `StepRecord`，见「change 流程状态归 workspace 维度」，落所属 workspace 库）；未来租户：change 缓存、change 索引、关系图谱。
+- **user 维度**：跨 workspace 的 app 状态，生命周期跟随用户，落盘于全局数据目录的全局库（native_db 单库，仅注册 user 维度模型）。代表：workspace 注册表（已落地，模型 `WorkspaceRecord`）；agent 管理配置（已落地，模型 `AgentProviderRecord` / `AgentInstanceRecord`，desktop-agent-management——全局 provider / agent **定义**，不关联 workspace；默认 agent **选择**已改归 workspace 维度，见下行）；通知收件箱（已落地，模型 `NotificationRecord`，desktop-notification-hub——跨工作区单一收件箱，切换工作区不丢未读，记录自带 `root` 归属字符串）；未来租户：设置、窗口状态。
+- **workspace 维度**：单 workspace 域内数据（活动历史、绑定元数据、未来的派生缓存与索引等），生命周期跟随 workspace，落盘于全局数据目录 `workspaces/` 子树下按 workspace 分立的独立 db 文件（见「workspace 维度落盘于全局目录 per-workspace db」）。代表：agent 运行历史（已落地，模型 `AgentRunRecord` / `AgentEventRecord`——每条 run 的 cwd 恒为当前 workspace root，运行事件转录随所属 workspace 归档治理）；explore 清单（已落地，模型 `ExploreRecord`——记录自带 root 归属）；change 流程状态（已裁定 2026-10-06，模型 `ChangeRecord` / `PhaseRecord` / `ChecklistItemRecord` / `StepRecord`，见「change 流程状态归 workspace 维度」，落所属 workspace 库）；**workspace 默认 agent 选择**（已落地，模型 `WorkspaceDefaultAgentRecord`——每个工作区独立一个默认 agent id 引用，全局 agent 定义仍为 user 维度）；未来租户：change 缓存、change 索引、关系图谱。
 
 维度语义的载体 SHALL 为 db 文件归属（全局库 vs per-workspace 库）与模型注册分组（两组 `Models` 与库一一对应，见 desktop-workspace-store「全局库与 workspace 库双库布局」）；redb 手写表的 `user_` 前缀表命名随引擎升级（native-db-store-upgrade）退役的留痕不变。新增任何持久化数据 SHALL 在设计时声明所属维度，MUST NOT 混入非本维度库。
 
@@ -30,10 +30,10 @@ Desktop 后端持久化数据 SHALL 划分为两个维度，且所有落盘设�
 - **WHEN** 审查 `ChangeRecord` / `PhaseRecord` / `ChecklistItemRecord` / `StepRecord` 四模型的落盘位置
 - **THEN** 位于所属 workspace 的独立 db 文件，与该 change 名下会话转录同库（槽位 join 同库收敛），未落全局库、未落 workspace repo
 
-#### Scenario: agent 管理配置归 user 维度
+#### Scenario: agent 定义归 user 维度、默认选择归 workspace 维度
 
-- **WHEN** 审查 `AgentProviderRecord` / `AgentInstanceRecord` 两模型的落盘位置与消费方
-- **THEN** 位于全局库（不关联 workspace，任一壳态可用），未落任何 workspace 库与 workspace repo；未来 workspace 关联 agent 引用的是其稳定 id，记录本体不随 workspace 迁移
+- **WHEN** 审查 `AgentProviderRecord` / `AgentInstanceRecord` 定义模型与 `WorkspaceDefaultAgentRecord` 选择模型的落盘位置与消费方
+- **THEN** 定义两模型位于全局库（不关联 workspace，任一壳态可用），未落任何 workspace 库与 workspace repo；默认选择模型位于所属 workspace 库、每个工作区恰一行，引用全局 agent 的稳定 id（定义记录本体不随 workspace 迁移）
 
 #### Scenario: 通知收件箱归 user 维度
 
@@ -97,8 +97,8 @@ workspace 维度数据 SHALL 落盘于**数据根下按 workspace 分立的 db �
 
 | 模块/概念 | 维度 | 关键契约 |
 |------|------|----------|
-| 全局库（全局数据目录，native_db） | user | user 维度落盘载体（单库）；`WorkspaceRecord` / `AgentProviderRecord` / `AgentInstanceRecord`；change 流程状态 MUST NOT 落此（原 user 维度裁定 2026-10-06 反转留痕） |
-| workspace 库（`workspaces/` 子树，每 root 一文件） | workspace | `AgentRunRecord` / `AgentEventRecord` / `ExploreRecord` / `SessionRecord` + change 状态四模型；路径派生单点、确定性、不进 repo；remove 保留文件；零迁移冷启动 |
+| 全局库（全局数据目录，native_db） | user | user 维度落盘载体（单库）；`WorkspaceRecord` / `AgentProviderRecord` / `AgentInstanceRecord`（定义面；v2 无默认标记）；change 流程状态 MUST NOT 落此（原 user 维度裁定 2026-10-06 反转留痕） |
+| workspace 库（`workspaces/` 子树，每 root 一文件） | workspace | `AgentRunRecord` / `AgentEventRecord` / `ExploreRecord` / `SessionRecord` + change 状态四模型 + `WorkspaceDefaultAgentRecord`（默认选择）；路径派生单点、确定性、不进 repo；remove 保留文件；零迁移冷启动 |
 | `ChangeRecord` 系四模型 | workspace | change 流程状态租户；槽位 join 与级联治理同库收敛；双向墙下 workflow.json 退出载体面 |
 | 未来租户归位 | 以维度声明为准 | change 缓存、change 索引、关系图谱等按维度声明落位；跨 workspace 知识网（若出现）须单独声明维度，不默认归入任一维度 |
 | workspace 维度落盘面（`crates/infra/store` 的 `workspaces/` 子树寻址） | workspace | 父目录 = 注入的数据根，子树名 `workspaces` 为唯一路径成分；MUST NOT 出现第二处根拼接、MUST NOT 感知构建模式 |

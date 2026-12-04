@@ -46,6 +46,7 @@ use std::path::Path;
 use serde_json::Value;
 
 use agent::SessionProtectRule;
+use checks::globmatch::match_glob;
 
 use crate::sdk::protect::rules::Rule;
 
@@ -176,9 +177,7 @@ impl ProtectRules {
     /// 逐条匹配（内置在前 → 首个命中即定）：匹配一律经
     /// `checks::globmatch::match_glob`（glob 方言单点，禁第二份实现）。
     fn match_path(&self, path: &str) -> Option<&Rule> {
-        self.rules
-            .iter()
-            .find(|rule| checks::globmatch::match_glob(path, &rule.glob))
+        self.rules.iter().find(|rule| match_glob(path, &rule.glob))
     }
 
     /// 子树相交判定（`find` 搜索根 / `git clean` 目录参数）：按本规则前缀复算，

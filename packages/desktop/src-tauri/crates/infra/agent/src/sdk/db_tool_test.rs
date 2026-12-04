@@ -177,7 +177,7 @@ fn rows(body: &Value) -> &Vec<Value> {
 // ---------------------------------------------------------------------------
 
 #[tokio::test]
-async fn db_tables无参返回十六行清单且不展开字段() {
+async fn db_tables无参返回十七行清单且不展开字段() {
     let env = Env::new("tables-list");
     env.seed_providers();
     env.seed_session("ses-db");
@@ -188,7 +188,7 @@ async fn db_tables无参返回十六行清单且不展开字段() {
     let list = body
         .as_array()
         .unwrap_or_else(|| panic!("无参形态为 JSON 数组: {body}"));
-    assert_eq!(list.len(), 16, "两库全列恰 16 行");
+    assert_eq!(list.len(), 17, "两库全列恰 17 行");
     for row in list {
         assert!(row.get("dimension").is_some(), "每行含 dimension: {row}");
         assert!(row.get("table").is_some(), "每行含 table: {row}");
@@ -271,7 +271,7 @@ async fn db_tables_scope三态收窄且下钻按维度派库() {
 
     let workspace = tables_of(&context, json!({"scope": "workspace"})).await;
     let workspace_rows = workspace.as_array().expect("数组");
-    assert_eq!(workspace_rows.len(), 12, "scope workspace → 12 行");
+    assert_eq!(workspace_rows.len(), 13, "scope workspace → 13 行");
     assert!(
         workspace_rows
             .iter()
@@ -282,7 +282,7 @@ async fn db_tables_scope三态收窄且下钻按维度派库() {
     let both = tables_of(&context, json!({"scope": Value::Null})).await;
     assert_eq!(
         both.as_array().expect("数组").len(),
-        16,
+        17,
         "无 scope → 两库全列"
     );
 
@@ -819,8 +819,8 @@ async fn 同一上下文两工具连续调用互不污染() {
     assert_eq!(first_query, second_query, "查询无跨调用状态");
     assert_eq!(
         first_tables.as_array().expect("数组").len(),
-        16,
-        "两库句柄皆在场（16 行）"
+        17,
+        "两库句柄皆在场（17 行）"
     );
     assert_eq!(first_query["matched"], json!(1), "workspace 句柄可读");
     assert!(
@@ -831,7 +831,7 @@ async fn 同一上下文两工具连续调用互不污染() {
 
 // ---------------------------------------------------------------------------
 // session-preamble-snapshot：`db_tables` 随注册表 +1（workspace 11 → 12 /
-// 合计 15 → 16）与下钻三字段面
+// 合计 15 → 16）与下钻三字段面（workspace_default_agent 另占 workspace 第 13 行）
 // ---------------------------------------------------------------------------
 
 #[tokio::test]
@@ -939,13 +939,13 @@ async fn db_tables_session_preamble拼写错误与维度不符均err() {
         "维度自纠文案: {wrong_dimension}"
     );
 
-    // scope 收窄面：workspace 侧末行为 session_preamble（登记序锚）
+    // scope 收窄面：workspace 侧末行为 workspace_default_agent（登记序锚）
     let workspace = tables_of(&context, json!({"scope": "workspace"})).await;
     let workspace_rows = workspace.as_array().expect("数组");
     assert_eq!(
         workspace_rows.last().map(|row| row["table"].clone()),
-        Some(json!("session_preamble")),
-        "workspace 清单末项为快照表（登记序）"
+        Some(json!("workspace_default_agent")),
+        "workspace 清单末项为默认 agent 选择表（登记序）"
     );
     let user = tables_of(&context, json!({"scope": "user"})).await;
     assert_eq!(user.as_array().expect("数组").len(), 4, "user 侧仍 4 行");

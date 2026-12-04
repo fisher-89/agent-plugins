@@ -1,4 +1,4 @@
-# 02 · core 分层（9 元素 / 10 关系）
+# 02 · core 分层（9 元素 / 9 关系）
 # 与基础设施无关的领域与流程引擎；出边只沿本层内部的依赖方向，全部边 = Cargo [dependencies] 的 workspace 内声明。
 
 [element."Backend.Core"]
@@ -66,11 +66,6 @@ desc = "模型目录与架构域相对路径派生"
 from = "Backend.Core.Checks"
 to = "Backend.Core.Config"
 desc = "按工作区测试配置取阈值与框架口径"
-
-[[relation]]
-from = "Backend.Core.Checks"
-to = "Backend.Core.Foundation"
-desc = "报告槽位与工作区目录派生"
 
 [[relation]]
 from = "Backend.Core.Config"

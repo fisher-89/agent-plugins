@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use exec::{exec_output_log_path_in, read_exec_command_in, read_exec_output_delta_in};
 use orchestration::control::ChangeFlowControl;
 use tauri::{AppHandle, Manager, State};
 
@@ -328,7 +329,7 @@ fn exec_output_path_inner(
     }
     change_dirs(stores, root, change_name)
         .into_iter()
-        .find_map(|dir| exec::exec_output_log_path_in(&dir, exec_id))
+        .find_map(|dir| exec_output_log_path_in(&dir, exec_id))
         .map(|path| path.to_string_lossy().into_owned())
 }
 
@@ -379,7 +380,7 @@ fn read_exec_command_inner(
     }
     change_dirs(stores, root, change_name)
         .into_iter()
-        .find_map(|dir| exec::read_exec_command_in(&dir, exec_id))
+        .find_map(|dir| read_exec_command_in(&dir, exec_id))
 }
 
 /// 增量读输出记录：`from_offset = 0` 即全量；游标唯一产出方在后端（前端零字节
@@ -434,7 +435,7 @@ fn read_exec_output_delta_inner(
     }
     change_dirs(stores, root, change_name)
         .into_iter()
-        .find_map(|dir| exec::read_exec_output_delta_in(&dir, exec_id, from_offset))
+        .find_map(|dir| read_exec_output_delta_in(&dir, exec_id, from_offset))
         .map(|delta| ExecOutputChunk {
             text: delta.text,
             next_offset: delta.next_offset,

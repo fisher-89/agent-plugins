@@ -19,6 +19,8 @@ export interface AgentRunFormProps {
   disabled: boolean;
   /** agent 实例清单（选择器选项数据面，来自 useAgentOptions） */
   agents: AgentInstanceRecord[];
+  /** 当前 workspace 默认 agent id（仅当仍在清单内时自动选中） */
+  defaultAgentId: number | null;
   onStart: (input: AgentStartInput) => void;
 }
 
@@ -119,18 +121,29 @@ function StartToolbar({
   );
 }
 
-export function AgentRunForm({ disabled, agents, onStart }: AgentRunFormProps): React.JSX.Element {
+export function AgentRunForm({
+  disabled,
+  agents,
+  defaultAgentId,
+  onStart,
+}: AgentRunFormProps): React.JSX.Element {
   const [prompt, setPrompt] = useState('');
   const [agentId, setAgentId] = useState<number | null>(null);
   const [permissionMode, setPermissionMode] = useState<AgentPermissionMode | null>(
     'bypassPermissions',
   );
 
-  // 默认选中默认 agent（清单装载后自动落位；用户显式改动不被回写）
-  const defaultId = agents.find((record) => record.isDefault)?.id ?? null;
+  // 默认选中当前 workspace 默认 agent（清单装载后自动落位；用户显式改动不被
+  // 回写；悬空默认 id 不在清单内时不选中，交由后端缺省解析报错引导重设）
   useEffect(() => {
-    setAgentId((current) => (current === null && defaultId !== null ? defaultId : current));
-  }, [defaultId]);
+    setAgentId((current) =>
+      current === null &&
+      defaultAgentId !== null &&
+      agents.some((record) => record.id === defaultAgentId)
+        ? defaultAgentId
+        : current,
+    );
+  }, [defaultAgentId, agents]);
 
   return (
     <section

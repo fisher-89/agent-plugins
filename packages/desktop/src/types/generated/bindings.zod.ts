@@ -82,6 +82,7 @@ export const argsSchemas = {
 			"id": z.number(),
 		}); },
 	get "setDefaultAgentInstance"() { return z.strictObject({
+			"root": z.string(),
 			"id": z.number(),
 		}); },
 	get "listModelCatalog"() { return z.strictObject({
@@ -306,6 +307,9 @@ export const argsSchemas = {
 	get "notificationRecord"() { return z.strictObject({
 			"record": z.lazy(() => NotificationFeedbackInputSchema),
 		}); },
+	get "getDefaultAgentInstance"() { return z.strictObject({
+			"root": z.string(),
+		}); },
 } as const;
 
 /** 逐命令结果 schema（`Result` 取 Ok 臂；`Option` 出 nullable） */
@@ -327,7 +331,7 @@ export const resultSchemas = {
 	get "listAgentInstances"() { return z.array(z.lazy(() => AgentInstanceRecordSchema)); },
 	get "saveAgentInstance"() { return z.lazy(() => AgentInstanceRecordSchema); },
 	get "deleteAgentInstance"() { return z.boolean(); },
-	get "setDefaultAgentInstance"() { return z.lazy(() => AgentInstanceRecordSchema); },
+	get "setDefaultAgentInstance"() { return z.null(); },
 	get "listModelCatalog"() { return z.lazy(() => ModelCatalogSchema); },
 	get "agentStart"() { return z.lazy(() => TurnSummarySchema); },
 	get "agentStop"() { return z.null(); },
@@ -379,6 +383,7 @@ export const resultSchemas = {
 	get "notificationMarkRead"() { return z.int().min(0).max(4294967295); },
 	get "notificationMarkAllRead"() { return z.int().min(0).max(4294967295); },
 	get "notificationRecord"() { return z.null(); },
+	get "getDefaultAgentInstance"() { return z.number().nullable(); },
 } as const;
 
 /** 逐命令 `Channel<T>` 形参的信封 schema（键 = 形参名；无 Channel 的命令为空对象） */
@@ -526,6 +531,8 @@ export const channelArgs = {
 	get "notificationMarkAllRead"() { return {
 		}; },
 	get "notificationRecord"() { return {
+		}; },
+	get "getDefaultAgentInstance"() { return {
 		}; },
 } as const;
 export const ActivePhaseSchema = z.strictObject({
@@ -692,7 +699,6 @@ export const AgentInstanceRecordSchema = z.strictObject({
 	get name() { return z.string(); },
 	get engine() { return AgentEngineKindSchema; },
 	get providerId() { return z.number().nullable(); },
-	get isDefault() { return z.boolean(); },
 });
 
 export const AgentMessageRoleSchema = z.union([z.literal("user"), z.literal("assistant"), z.literal("tool")]);

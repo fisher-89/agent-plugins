@@ -919,7 +919,7 @@ fn instance记录往返engine两变体与provider_id两态option语义经编解�
             let bytes = native_model::encode(&record).expect("native_model encode 应成功");
             let (decoded, version) = native_model::decode::<AgentInstanceRecord>(bytes)
                 .expect("native_model decode 应成功");
-            assert_eq!(version, 1, "native_model 版本封装为 version 1");
+            assert_eq!(version, 2, "native_model 版本封装为 version 2");
             assert_eq!(decoded, record, "instance 记录往返保真");
             assert_eq!(
                 decoded.provider_id, provider_id,
@@ -930,24 +930,48 @@ fn instance记录往返engine两变体与provider_id两态option语义经编解�
 }
 
 #[test]
-fn instance构造new恒id0与is_defaultfalse且engine两变体与provider_id两态逐字段保真() {
-    // 构造器不产默认标记：is_default 恒 false（默认标记唯一写口为 set_default）
+fn instance构造new恒id0且engine两变体与provider_id两态逐字段保真() {
     let cli_agent = AgentInstanceRecord::new("cli-甲".to_owned(), AgentEngineKind::Cli, None);
     assert_eq!(cli_agent.id, 0, "new 构造 id 恒置 0");
-    assert!(!cli_agent.is_default, "new 构造恒非默认");
     assert_eq!(cli_agent.name, "cli-甲");
     assert_eq!(cli_agent.engine, AgentEngineKind::Cli);
     assert_eq!(cli_agent.provider_id, None, "cli 臂 provider 可空透传");
 
     let sdk_agent = AgentInstanceRecord::new("sdk-乙".to_owned(), AgentEngineKind::Sdk, Some(7));
     assert_eq!(sdk_agent.id, 0);
-    assert!(!sdk_agent.is_default);
     assert_eq!(sdk_agent.engine, AgentEngineKind::Sdk);
     assert_eq!(sdk_agent.provider_id, Some(7), "provider_id Some 两态透传");
 
     // Clone / PartialEq 保真
     assert_eq!(sdk_agent.clone(), sdk_agent);
     assert_ne!(cli_agent, sdk_agent, "两形态记录不等");
+}
+
+#[test]
+fn instance_v1升级v2丢弃默认标记且其余字段原样() {
+    let legacy = crate::model::AgentInstanceRecordV1 {
+        id: 9,
+        name: "存量实例".to_owned(),
+        engine: AgentEngineKind::Sdk,
+        provider_id: Some(42),
+        is_default: true,
+    };
+    let upgraded: AgentInstanceRecord = legacy.clone().into();
+    assert_eq!(
+        upgraded,
+        AgentInstanceRecord {
+            id: 9,
+            name: "存量实例".to_owned(),
+            engine: AgentEngineKind::Sdk,
+            provider_id: Some(42),
+        },
+        "升级丢 is_default、其余字段逐字段原样"
+    );
+
+    let downgraded: crate::model::AgentInstanceRecordV1 = upgraded.into();
+    assert!(!downgraded.is_default, "降级半边默认标记以 false 占位");
+    assert_eq!(downgraded.id, 9);
+    assert_eq!(downgraded.name, "存量实例");
 }
 
 #[test]
@@ -985,7 +1009,10 @@ fn 管理记录serde线格式键名为小驼峰且engine出线cli与sdk串值() 
     let instance_value = serde_json::to_value(&instance).expect("serde 序列化应成功");
     assert_eq!(instance_value["engine"], serde_json::json!("sdk"));
     assert_eq!(instance_value["providerId"], serde_json::json!(7));
-    assert_eq!(instance_value["isDefault"], serde_json::json!(false));
+    assert!(
+        instance_value.get("isDefault").is_none(),
+        "默认选择不在 agent 记录出线面（workspace 维度独立命令）"
+    );
 
     let cli = AgentInstanceRecord::new("线格式cli".to_owned(), AgentEngineKind::Cli, None);
     let cli_value = serde_json::to_value(&cli).expect("serde 序列化应成功");
@@ -1112,7 +1139,7 @@ fn checklist_item_record_item_key十六进制串serde出线与反向解码往返
 }
 
 #[test]
-fn 十三模型注册workspace组全覆盖_新id与既有id无冲突_list_models覆盖持衡() {
+fn 十四模型注册workspace组全覆盖_新id与既有id无冲突_list_models覆盖持衡() {
     let db_dir = tempfile::Builder::new()
         .prefix("store-test-model-registry-")
         .tempdir()
@@ -1122,9 +1149,9 @@ fn 十三模型注册workspace组全覆盖_新id与既有id无冲突_list_models
     // （1/2/4/5/6/7/8）无一冲突即打开点注册成功（Models::define 对同
     // id+版本 panic，打开成功即注册面无撞号）；id=3 历史退役空缺不复用（D3）
     let store = Store::open_workspace(&db_dir.path().join("ws.redb"))
-        .unwrap_or_else(|e| panic!("open_workspace 应成功（十三模型注册无 id 冲突）: {e}"));
+        .unwrap_or_else(|e| panic!("open_workspace 应成功（十四模型注册无 id 冲突）: {e}"));
 
-    // 注册面 = 十三模型（workspace 组）：逐类型 id / 版本与本组既有模型、全局组
+    // 注册面 = 十四模型（workspace 组）：逐类型 id / 版本与本组既有模型、全局组
     // 模型（1 / 5 / 6）全表无重复
     let workspace_group = [
         (
@@ -1176,14 +1203,18 @@ fn 十三模型注册workspace组全覆盖_新id与既有id无冲突_list_models
             <crate::model::SessionPreambleRecord as native_model::Model>::native_model_version(),
         ),
         (
+            <crate::model::WorkspaceDefaultAgentRecord as native_model::Model>::native_model_id(),
+            <crate::model::WorkspaceDefaultAgentRecord as native_model::Model>::native_model_version(),
+        ),
+        (
             <crate::model::StoreMetaRecord as native_model::Model>::native_model_id(),
             <crate::model::StoreMetaRecord as native_model::Model>::native_model_version(),
         ),
     ];
     assert_eq!(
         workspace_group.map(|(id, _)| id),
-        [2, 7, 8, 4, 9, 10, 11, 12, 13, 16, 17, 19, 15],
-        "workspace 组注册：run 执行图节点 / 边两模型入册（id 14 RunStepRecord 退役，\n         id 16/17 增补；本变更 19 = 会话系统提示词快照，注册在 store_meta 之前）"
+        [2, 7, 8, 4, 9, 10, 11, 12, 13, 16, 17, 19, 20, 15],
+        "workspace 组注册：run 执行图节点 / 边两模型入册（id 14 RunStepRecord 退役，\n         id 16/17 增补；本变更 20 = workspace 默认 agent 选择，注册在 store_meta 之前）"
     );
     assert!(
         !workspace_group.iter().any(|(id, _)| *id == 14),
@@ -1235,9 +1266,10 @@ fn 十三模型注册workspace组全覆盖_新id与既有id无冲突_list_models
             "run",
             "run_node",
             "run_edge",
-            "session_preamble"
+            "session_preamble",
+            "workspace_default_agent"
         ],
-        "workspace 组信封注册面恰十二行（登记面 additive：快照表为末项）"
+        "workspace 组信封注册面恰十三行（登记面 additive：默认 agent 选择表为末项）"
     );
     assert!(
         models.iter().all(|model| model.count == 0),
@@ -2875,12 +2907,11 @@ fn agent_engine_kind两表载荷roundtrip逐字段一致() {
             name: "存量行".to_owned(),
             engine,
             provider_id: None,
-            is_default: true,
         };
         let bytes = native_model::encode(&instance).expect("encode instance");
         let (decoded, version) =
             native_model::decode::<AgentInstanceRecord>(bytes).expect("decode instance");
-        assert_eq!(version, 1, "实例行 v1 封装零改动");
+        assert_eq!(version, 2, "实例行 v2 封装（默认标记退役）");
         assert_eq!(decoded, instance, "实例行 engine roundtrip 逐字段一致");
 
         let record = SessionRecord {

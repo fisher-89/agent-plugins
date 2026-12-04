@@ -5,7 +5,6 @@ edition = "2021"
 
 [dependencies]
 config = { workspace = true }
-foundation = { workspace = true }
 glob = { workspace = true }
 quick-xml = { workspace = true }
 serde = { workspace = true }

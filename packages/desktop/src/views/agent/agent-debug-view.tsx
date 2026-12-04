@@ -73,7 +73,7 @@ function RunErrorBanner({ error }: { error: string }): React.JSX.Element {
 export function AgentDebugView({ root }: AgentDebugViewProps): React.JSX.Element {
   const [source, setSource] = useState<AgentHistorySource>('debug');
   const history = useAgentRunHistory(root, source);
-  const agentOptions = useAgentOptions();
+  const agentOptions = useAgentOptions(root);
   const [showRaw, setShowRaw] = useState(false);
   // 交互形态：会话状态面由页面持有（原始转录切换 / 表单禁发 / 停止共用），
   // 渲染经组件注入形态（不另建第二条流）
@@ -96,7 +96,12 @@ export function AgentDebugView({ root }: AgentDebugViewProps): React.JSX.Element
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <AgentRunForm agents={agentOptions.instances} disabled={session.running} onStart={start} />
+      <AgentRunForm
+        agents={agentOptions.instances}
+        defaultAgentId={agentOptions.defaultId}
+        disabled={session.running}
+        onStart={start}
+      />
       {session.error !== null && <RunErrorBanner error={session.error} />}
       <StreamToggle
         showRaw={showRaw}

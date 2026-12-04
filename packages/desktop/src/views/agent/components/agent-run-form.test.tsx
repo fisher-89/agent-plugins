@@ -9,19 +9,29 @@ import { AgentRunForm } from './agent-run-form';
 
 type AgentStartInput = Parameters<React.ComponentProps<typeof AgentRunForm>['onStart']>[0];
 
-/** agent 实例 fixture（serde camelCase 线格式；providerId 对表单面无关可空） */
+/** agent 实例 fixture（serde camelCase 线格式；默认选择不在记录上） */
 function agentInstance(
   id: number,
   name: string,
   engine: AgentInstanceRecord['engine'],
-  isDefault = false,
 ): AgentInstanceRecord {
-  return { id, name, engine, providerId: null, isDefault };
+  return { id, name, engine, providerId: null };
 }
 
-function mount(disabled = false, agents: AgentInstanceRecord[] = []) {
+function mount(
+  disabled = false,
+  agents: AgentInstanceRecord[] = [],
+  defaultAgentId: number | null = null,
+) {
   const onStart = vi.fn();
-  render(<AgentRunForm agents={agents} disabled={disabled} onStart={onStart} />);
+  render(
+    <AgentRunForm
+      agents={agents}
+      defaultAgentId={defaultAgentId}
+      disabled={disabled}
+      onStart={onStart}
+    />,
+  );
   return { onStart };
 }
 
@@ -138,8 +148,8 @@ describe('AgentRunForm：agent 选择器（调试页 agent 选择，默认选中
     expect(within(screen.getByRole('listbox')).queryAllByRole('option')).toHaveLength(0);
   });
 
-  it('清单含默认 agent：初始即选中默认 agent（isDefault 记录 id，trigger 呈其 label）', async () => {
-    mount(false, [agentInstance(3, 'cli-a', 'cli'), agentInstance(7, 'sdk-b', 'sdk', true)]);
+  it('清单含当前工作区默认：初始即选中默认 agent（defaultAgentId，trigger 呈其 label）', async () => {
+    mount(false, [agentInstance(3, 'cli-a', 'cli'), agentInstance(7, 'sdk-b', 'sdk')], 7);
 
     expect(selectValue('agent-select').getAttribute('data-value')).toBe('7');
     expect(selectValue('agent-select').textContent).toBe('sdk-b（sdk）');
@@ -150,10 +160,11 @@ describe('AgentRunForm：agent 选择器（调试页 agent 选择，默认选中
   });
 
   it('切至显式 agent 后启动 → onStart 以 { prompt, permissionMode, agent: 3 } 恰调用一次', async () => {
-    const { onStart } = mount(false, [
-      agentInstance(3, 'cli-a', 'cli'),
-      agentInstance(7, 'sdk-b', 'sdk', true),
-    ]);
+    const { onStart } = mount(
+      false,
+      [agentInstance(3, 'cli-a', 'cli'), agentInstance(7, 'sdk-b', 'sdk')],
+      7,
+    );
 
     await pickOption('agent-select', 'cli-a（cli）');
     expect(selectValue('agent-select').getAttribute('data-value')).toBe('3');
@@ -168,8 +179,8 @@ describe('AgentRunForm：agent 选择器（调试页 agent 选择，默认选中
     } satisfies AgentStartInput);
   });
 
-  it('不显式选择直接发起 → onStart 携带默认 agent（7）（自定义选择器无清单外注入面，默认落位即兜底）', () => {
-    const { onStart } = mount(false, [agentInstance(7, 'sdk-b', 'sdk', true)]);
+  it('不显式选择直接发起 → onStart 携带当前工作区默认 agent（7）', () => {
+    const { onStart } = mount(false, [agentInstance(7, 'sdk-b', 'sdk')], 7);
 
     typePrompt('清单外 agent 轮');
     fireEvent.click(startButton());
@@ -177,6 +188,19 @@ describe('AgentRunForm：agent 选择器（调试页 agent 选择，默认选中
       prompt: '清单外 agent 轮',
       permissionMode: 'bypassPermissions',
       agent: 7,
+    } satisfies AgentStartInput);
+  });
+
+  it('悬空默认 id（不在清单内）→ 不自动选中，发起携 null 交后端报错引导重设', () => {
+    const { onStart } = mount(false, [agentInstance(3, 'cli-a', 'cli')], 999);
+
+    expect(selectValue('agent-select').getAttribute('data-value')).toBeNull();
+    typePrompt('悬空默认轮');
+    fireEvent.click(startButton());
+    expect(onStart).toHaveBeenCalledWith({
+      prompt: '悬空默认轮',
+      permissionMode: 'bypassPermissions',
+      agent: null,
     } satisfies AgentStartInput);
   });
 });

@@ -21,7 +21,7 @@ export function AppRoutes({ root }: { root: string }) {
       <Route path="/info" element={<InfoView root={root} />} />
       <Route path="/config" element={<ConfigView root={root} />} />
       <Route path="/architecture" element={<ArchitectureView root={root} />} />
-      <Route path="/agents" element={<AgentsView />} />
+      <Route path="/agents" element={<AgentsView root={root} />} />
       <Route path="/agent" element={<AgentDebugView root={root} />} />
       <Route path="/explores" element={<ExploreLayout root={root} />}>
         <Route index element={<ExploreListView root={root} />} />
