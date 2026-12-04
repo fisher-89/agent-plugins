@@ -1,0 +1,6 @@
+[profile.wps-desktop-gate]
+inherits = "default"
+
+[profile.wps-desktop-gate.junit]
+path = "D:/Projects/.worktrees/wps-claude-plugin/proposal-test-file-granularity/openspec/changes/proposal-test-file-granularity/reports/baseline/packages_desktop_src-tauri_rust/junit.xml"
+report-skipped = "ignored"

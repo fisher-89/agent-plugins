@@ -24,6 +24,7 @@ kind = "package"
 gate = "off"
 path = ["./packages/desktop/src-tauri/crates/core/workflow/"]
 summary = "相位表、角色提示词与流程写面"
+entry = "./packages/desktop/src-tauri/crates/core/workflow/src/lib.rs"
 
 [element."Backend.Core.Archi"]
 kind = "package"
