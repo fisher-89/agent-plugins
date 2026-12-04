@@ -3424,9 +3424,9 @@ fn evaluator语料逐份项数与id序列守卫() {
         ),
         (
             "test-design",
-            11,
+            13,
             &[
-                "T1", "T2", "T3", "T4", "T5", "T6", "T7", "T8", "T9", "T10", "T11",
+                "T1", "T2", "T3", "T4", "T5", "T6", "T7", "T8", "T9", "T10", "T11", "T12", "T13",
             ],
         ),
         ("implement", 7, &["I1", "I2", "I3", "I4", "I5", "I6", "I7"]),
@@ -3471,7 +3471,10 @@ fn evaluator语料逐份项数与id序列守卫() {
         );
         total += entries.len();
     }
-    assert_eq!(total, 69, "8 份合计 69 项（+T10 / +T11 / +C11 / +CA9）");
+    assert_eq!(
+        total, 71,
+        "8 份合计 71 项（test-design 随 T12 / T13 由 11 增到 13）"
+    );
 }
 
 #[test]
@@ -4812,15 +4815,15 @@ fn prompt_matrix_bits(name: &str) -> [bool; 5] {
         .unwrap_or_else(|| panic!("`{name}` 应在 ARCHI_PROMPT_MATRIX 内"))
 }
 
-/// 正向（AC-9 planner 侧）：4a 含「有契约面 ⇒ 模块根」与「无契约面 ⇒ 源文件（降级）」；
-/// 4b 含「每个操作与每个具名类型（纯引用除外）」派生句；4c 含契约声明场景 + 场景
-/// 异常 + 边界；不复述接口字段名。
+/// 正向（AC-3 planner 侧）：4a 含「有契约面 ⇒ 左侧写模块 FQN」与「无契约面 / 入口
+/// 未声明 ⇒ 降级写源文件路径」；4b 含「每个操作与每个具名类型（纯引用除外）」派生句；
+/// 4c 含契约声明场景 + 场景异常 + 边界；不复述接口字段名。
 #[test]
 fn 测试设计规划者契约面优先与派生来源() {
     let text = prompt_text("test-design-planner");
     for needle in [
-        "有契约面 ⇒ 左侧写模块根路径",
-        "无契约面（该模块没有接口定义）⇒ 降级写源文件路径",
+        "有契约面 ⇒ 左侧写模块 FQN",
+        "无契约面（该模块没有接口定义）或入口未声明 ⇒ 降级写源文件路径",
         "每个操作与每个具名类型",
         "纯引用除外",
         "接口定义是手写真相",
@@ -4839,7 +4842,7 @@ fn 测试设计规划者契约面优先与派生来源() {
     assert_eq!(
         text.matches("### <左侧> -> <测试文件>").count(),
         1,
-        "标题形态句恰一处（模块根 / 源文件两形态同判）"
+        "标题形态句恰一处（模块 FQN / 源文件两形态）"
     );
 }
 
@@ -4891,20 +4894,27 @@ fn 测试设计规划者纪律句保留且工具位不变() {
     );
 }
 
-/// 正向（AC-9 evaluator 侧）：T8-U1 含「模块根路径」放宽句；T2 含「被测文件或模块」列
-/// 与 heading 左侧双向一致（模块根同判）。
+/// 正向（AC-5 evaluator 侧）：T8-U1 改**按粒度判**（模块级 = 模块 FQN / 文件级 = 文件
+/// 路径）；T2 含「被测文件或模块」列与 heading 左侧双向一致，两分支措辞同源括注。
 #[test]
-fn 测试设计评估者模块根放宽与双向一致() {
+fn 测试设计评估者按粒度判与双向一致() {
     let text = prompt_text("test-design-evaluator");
     for needle in [
-        "左侧为文件路径或模块根路径",
-        "有契约面的模块写模块根，两者同判",
+        "左侧按粒度判（模块级 = 模块 FQN / 文件级 = 文件路径）",
         "`被测文件或模块`",
         "双向没有缺失",
+        "**左侧按粒度判**",
     ] {
         assert!(text.contains(needle), "T8-U1 / T2 条款缺「{needle}」");
     }
-    assert!(text.contains("T1–T11"), "清单项数口径随 T11 扩位：{text}");
+    assert!(
+        !text.contains("两者同判"),
+        "「两者同判」旧口径零残留（粒度判据取消了同判）"
+    );
+    assert!(
+        text.contains("T1–T13"),
+        "清单项数口径随 T12 / T13 扩位：{text}"
+    );
 }
 
 /// 异常（AC-9 evaluator 侧）：T10 在场且判据锚 schema 字面词汇——`x-function` 键与
@@ -5015,18 +5025,25 @@ fn 角色md零跨相位落地指路() {
     }
 }
 
-/// 边界（AC-9 evaluator 侧）：旧 T8-U1「左右两侧为文件路径」的强约束措辞零残留；
-/// `test-design-evaluator` 仍是矩阵外 md（整篇零 archi 工具名，工具面由注入矩阵外置）。
+/// 边界（AC-5 evaluator 侧）：旧 T8-U1 的强约束措辞全零残留（`左右两侧为文件路径` /
+/// `左侧为文件路径或模块根路径` / `有契约面的模块写模块根，两者同判`）；按粒度判的
+/// 措辞逐字在案；`test-design-evaluator` 仍是矩阵外 md（整篇零 archi 工具名）。
 #[test]
 fn 测试设计评估者旧强约束零残留且工具位不变() {
     let text = prompt_text("test-design-evaluator");
+    for retired in [
+        "左右两侧为文件路径",
+        "左侧为文件路径或模块根路径",
+        "有契约面的模块写模块根，两者同判",
+    ] {
+        assert!(
+            !text.contains(retired),
+            "旧 T8-U1 强约束措辞零残留：{retired}"
+        );
+    }
     assert!(
-        !text.contains("左右两侧为文件路径"),
-        "旧 T8-U1 强约束措辞零残留"
-    );
-    assert!(
-        text.contains("**左侧为文件路径或模块根路径**"),
-        "放宽后的措辞逐字在案"
+        text.contains("左侧按粒度判（模块级 = 模块 FQN / 文件级 = 文件路径）"),
+        "按粒度判的措辞逐字在案"
     );
     // `test-design-evaluator` 不在 `ARCHI_PROMPT_MATRIX` 内（矩阵外的「零 archi 工具」行）
     // ⇒ 逐名对拍退化为「整篇零 archi 工具名」。
@@ -5305,5 +5322,944 @@ fn 代码分析规划者P3边界与写面同口径() {
     assert!(text.contains("MUST NOT 改拓扑"), "拓扑禁令在场");
     for piece in ["缺元素", "缺边", "回 `proposal`"] {
         assert!(text.contains(piece), "回退对象「{piece}」在场");
+    }
+}
+
+// ---------------------------------------------------------------------------
+// module-definition-test-unit-alignment：模块分组 / 粒度映射 / 落点派生的 prompt
+// 静态断言（design.md 的 needle 表：正文 needle 在场 / 旧 needle 零命中 / 行数与
+// ID 序列对拍；六份 md 的判据在内存里对拍，零 mock）。
+// ---------------------------------------------------------------------------
+
+/// 模块分组共享块（自 `### 模块 <FQN>` 起至 `### 无归属` 段末行）：`code-analyze-planner`
+/// 以 `dev-design-planner` 为逐字抄写源，AC-2 的「同形」判据即两块的字节比较。缺任一端
+/// 即 panic——避免两头切空后「两空串相等」的假绿。
+fn module_group_block(name: &str) -> String {
+    let text = prompt_text(name);
+    let lines: Vec<&str> = text.lines().collect();
+    let start = lines
+        .iter()
+        .position(|line| line.contains("### 模块 <FQN>"))
+        .unwrap_or_else(|| panic!("{name} 缺共享块起点 `### 模块 <FQN>`"));
+    let end = lines
+        .iter()
+        .position(|line| line.trim_start().starts_with("- **无归属**"))
+        .unwrap_or_else(|| panic!("{name} 缺共享块终点 `- **无归属**`"));
+    assert!(
+        start < end,
+        "{name} 共享块起止序单调（起点 {start} 应在终点 {end} 之前）"
+    );
+    lines[start..=end].join("\n")
+}
+
+/// 模块分组归属的四条判据：`dev-design-evaluator` 的 D10 与 `code-analyze-evaluator` 的
+/// CA2 共用同一组字面（同源断言按它逐串对拍）。
+const OWNERSHIP_CRITERIA: [&str; 4] = [
+    "每个变更文件恰在一个模块分组或无归属",
+    "分组与归属读数一致",
+    "无归属逐条写原因",
+    "模型已声明入口的模块必须写出该入口",
+];
+
+/// 判据二的读写双向两句（只写单向即红）。
+const OWNERSHIP_DIRECTIONS: [&str; 2] = [
+    "覆盖内的文件 MUST NOT 进无归属",
+    "覆盖外的文件 MUST NOT 挂进模块",
+];
+
+/// 边界（AC-1）：`dev-design-planner` 的模块分组标题与三字段在场，且 `入口` → `覆盖` →
+/// `修改意图` 的首次出现索引严格单调（字段顺序被换即红）。
+#[test]
+fn 设计规划者模块分组三字段在场且顺序单调() {
+    let text = prompt_text("dev-design-planner");
+    for needle in [
+        "### 模块 <FQN>",
+        "模块 FQN",
+        "`入口`",
+        "`覆盖`",
+        "`修改意图`",
+    ] {
+        assert!(text.contains(needle), "模块分组条款缺「{needle}」");
+    }
+    let entry = text.find("`入口`").expect("`入口` 在场");
+    let coverage = text.find("`覆盖`").expect("`覆盖` 在场");
+    let intent = text.find("`修改意图`").expect("`修改意图` 在场");
+    assert!(entry < coverage, "字段序：`入口` 应在 `覆盖` 之前");
+    assert!(coverage < intent, "字段序：`覆盖` 应在 `修改意图` 之前");
+}
+
+/// 正向 + 异常（AC-1）：修改意图四值封闭——四值按封闭枚举形态列出、各值只在该行出现
+/// （别的章节不得再列一份取值表），行内零「待确定」类开放取值。
+#[test]
+fn 设计规划者修改意图四值封闭且零第五值() {
+    let line = line_with("dev-design-planner", "`修改意图`");
+    assert!(
+        line.contains("`新增行为` / `修改行为` / `纯重构` / `内部实现`"),
+        "四值按封闭枚举形态列出：{line}"
+    );
+    assert!(line.contains("四值封闭"), "同句声明四值封闭：{line}");
+    assert!(
+        line.contains("公开面不变"),
+        "后两值的语义（公开面不变）同句点明：{line}"
+    );
+    for open_value in ["待确定", "待定", "补测试", "其他"] {
+        assert!(
+            !line.contains(open_value),
+            "修改意图零开放取值「{open_value}」：{line}"
+        );
+    }
+    let text = prompt_text("dev-design-planner");
+    for value in ["`新增行为`", "`修改行为`", "`纯重构`", "`内部实现`"] {
+        assert_eq!(
+            text.matches(value).count(),
+            line.matches(value).count(),
+            "取值「{value}」只在意图行内出现（复用 / 追加即成第五值来源）"
+        );
+    }
+}
+
+/// 正向 + 异常（AC-1）：无归属段两类允许（覆盖范围外 / 范围重叠）与两类禁止（覆盖范围
+/// 内的实现文件 / 为图省事拆出）齐备，且逐条写原因的硬线在段内——零放行句。
+#[test]
+fn 设计规划者无归属两类允许与两类禁止() {
+    let text = prompt_text("dev-design-planner");
+    for needle in ["### 无归属", "不在任何模块的覆盖范围内", "范围重叠"] {
+        assert!(text.contains(needle), "无归属允许面缺「{needle}」");
+    }
+    for needle in ["模块覆盖范围之内的实现文件", "为图省事"] {
+        assert!(text.contains(needle), "无归属禁止面缺「{needle}」");
+    }
+    let line = line_with("dev-design-planner", "### 无归属");
+    for piece in [
+        "每条 MUST 写原因",
+        "允许两类",
+        "禁止两类",
+        "应留在模块分组内",
+    ] {
+        assert!(line.contains(piece), "无归属段缺「{piece}」：{line}");
+    }
+    for lenient in ["可以省略原因", "不必写原因", "无需写原因", "原因可省"] {
+        assert!(!text.contains(lenient), "无归属段零放行句「{lenient}」");
+    }
+}
+
+/// 正向 + 异常（AC-1）：子表禁「测试单元」列整串在位，且 `测试单元` 全文只在禁令句内
+/// 出现一次（把粒度判据写进 design 条款即红）。
+#[test]
+fn 设计规划者子表禁测试单元列且全文唯一() {
+    let text = prompt_text("dev-design-planner");
+    assert!(
+        text.contains("子表 MUST NOT 新增「测试单元」列"),
+        "子表禁「测试单元」列的整串在位"
+    );
+    assert_eq!(
+        text.matches("测试单元").count(),
+        1,
+        "`测试单元` 全文只在禁令句内出现一次（粒度由测试设计判）"
+    );
+    assert!(
+        text.contains("粒度由测试设计判"),
+        "禁令给出归处（粒度由测试设计判）"
+    );
+}
+
+/// 异常 + 边界（AC-1）：入口不编造的硬线整串在位、同句点名禁止的补法；零 `entry = `
+/// 形态行与零 `- ` 起首的 `键 = 值` 行（读数不进 prompt 长表）。
+#[test]
+fn 设计规划者入口不编造且零字段形态行() {
+    let text = prompt_text("dev-design-planner");
+    assert!(
+        text.contains("已声明入口的模块必须写出该字段，未声明 MUST NOT 编造"),
+        "入口不编造的硬线整串在位"
+    );
+    assert!(
+        text.contains("按语言约定推定默认入口"),
+        "同句点名被禁的补法（按语言约定推定默认入口）"
+    );
+    let line = line_with("dev-design-planner", "`入口`");
+    assert!(line.contains("模型声明的入口"), "入口取自模型声明：{line}");
+    assert!(
+        !text.contains("entry = "),
+        "零 `entry = ` 形态行（读数不是形态长表的素材）"
+    );
+    for raw_line in text.lines() {
+        let trimmed = raw_line.trim_start();
+        let is_field_row = trimmed.starts_with("- ")
+            && [
+                "kind = ",
+                "gate = ",
+                "api = ",
+                "path = ",
+                "entry = ",
+                "doc = ",
+                "summary = ",
+            ]
+            .iter()
+            .any(|field| trimmed.contains(field));
+        assert!(!is_field_row, "零 `- ` 起首的 `键 = 值` 行：{raw_line}");
+    }
+}
+
+/// 回归（AC-1 / AC-6）：既有文件子表语义（新增文件 / 修改文件 / 覆盖 proposal 实现文件）
+/// 与拓扑禁令三回退对象逐字保留。
+#[test]
+fn 设计规划者既有文件子表语义保留() {
+    let text = prompt_text("dev-design-planner");
+    for needle in [
+        "**新增文件**",
+        "**修改文件**",
+        "变更清单必须覆盖 proposal「变更范围 - 实现文件」中的所有文件",
+    ] {
+        assert!(
+            text.contains(needle),
+            "既有文件子表语义保留：缺「{needle}」"
+        );
+    }
+    let line = line_with("dev-design-planner", "MUST NOT 改拓扑");
+    for piece in ["缺元素", "缺边", "`kind` 错", "回 `proposal`", "由用户裁决"] {
+        assert!(
+            line.contains(piece),
+            "拓扑禁令回退对象缺「{piece}」：{line}"
+        );
+    }
+}
+
+/// 边界（AC-1 / AC-2）：共享块零路径模板、零写 / 生成工具名，只读面只点名
+/// `archi_module`；工具行独立于共享块（`line_with(..., "archi_generate")` 的首行定位不被
+/// 共享块抢占）。
+#[test]
+fn 设计规划者共享块零路径模板与零生成工具名() {
+    let block = module_group_block("dev-design-planner");
+    assert!(
+        block.lines().count() >= 5,
+        "共享块至少五行（分组首行 + 三字段 + 文件子表 + 无归属）：{block}"
+    );
+    for template in [".dev-team", "architecture/models", "graph/model"] {
+        assert!(!block.contains(template), "共享块零路径模板「{template}」");
+    }
+    assert!(
+        !block.contains("archi_generate"),
+        "共享块零生成工具名（工具行首行定位不被抢占）"
+    );
+    for write_tool in ["archi_element", "archi_relation"] {
+        assert!(
+            !block.contains(write_tool),
+            "共享块零写工具名「{write_tool}」"
+        );
+    }
+    assert_eq!(
+        block.matches("archi_module").count(),
+        2,
+        "共享块只读面只点名 `archi_module`（入口读数 + 覆盖读数）"
+    );
+    assert!(!block.contains("额外可用 archi 工具"), "工具行独立于共享块");
+}
+
+/// 正向 + 边界（AC-2）：两份写权 planner 的模块分组共享块逐字相等；相等失败时给出首个
+/// 差异行（缺端 marker 由 helper panic 兜住），且两块行数非零下界防「两空串相等」。
+#[test]
+fn 两份写权规划者模块分组共享块逐字一致() {
+    let design = module_group_block("dev-design-planner");
+    let analyze = module_group_block("code-analyze-planner");
+    assert!(
+        !design.is_empty() && !analyze.is_empty(),
+        "共享块非空（缺端 marker 已在 helper 内 panic）"
+    );
+    assert!(
+        design.lines().count() >= 5 && analyze.lines().count() >= 5,
+        "共享块行数下界：dev-design {} 行 / code-analyze {} 行",
+        design.lines().count(),
+        analyze.lines().count()
+    );
+    if design != analyze {
+        let difference = design
+            .lines()
+            .zip(analyze.lines())
+            .find(|(left, right)| left != right)
+            .map(|(left, right)| {
+                format!("首个差异行：\n  dev-design   : {left}\n  code-analyze : {right}")
+            })
+            .unwrap_or_else(|| {
+                format!(
+                    "行数不同：{} vs {}",
+                    design.lines().count(),
+                    analyze.lines().count()
+                )
+            });
+        panic!("两份 planner 的模块分组共享块应逐字一致\n{difference}");
+    }
+}
+
+/// 异常（AC-2）：共享块内零文件子表语义——`新增文件` / `修改文件` / `被测文件` 三串
+/// 零命中（子表语义留在各自文件，抄进共享块即破坏「同形」的可审计性）。
+#[test]
+fn 共享块零文件子表语义() {
+    for name in ["dev-design-planner", "code-analyze-planner"] {
+        let block = module_group_block(name);
+        for semantics in ["新增文件", "修改文件", "被测文件"] {
+            assert!(
+                !block.contains(semantics),
+                "{name} 共享块零子表语义「{semantics}」"
+            );
+        }
+    }
+}
+
+/// 正向（AC-2）：`code-analyze-planner` 保留「被测文件」子表语义，`新增文件` / `修改文件`
+/// 零命中（与 `dev-design-planner` 的差异面单向成立）。
+#[test]
+fn 代码分析规划者被测文件子表语义() {
+    let text = prompt_text("code-analyze-planner");
+    assert!(text.contains("被测文件"), "本文件保留「被测文件」子表语义");
+    for absent in ["新增文件", "修改文件"] {
+        assert!(
+            !text.contains(absent),
+            "差异面：`{absent}` 零命中（新增 / 修改文件子表属 dev-design）"
+        );
+    }
+}
+
+/// 正向（AC-2）：共享块的三字段与四值在本文件同形兜底，两条禁令逐字同源，`测试单元`
+/// 仍只在禁令句内出现一次。
+#[test]
+fn 代码分析规划者三字段四值与两条禁令兜底() {
+    let text = prompt_text("code-analyze-planner");
+    for needle in [
+        "### 模块 <FQN>",
+        "模块 FQN",
+        "`入口`",
+        "`覆盖`",
+        "`修改意图`",
+        "`新增行为`",
+        "`修改行为`",
+        "`纯重构`",
+        "`内部实现`",
+    ] {
+        assert!(text.contains(needle), "共享块兜底 needle 缺「{needle}」");
+    }
+    for ban in [
+        "子表 MUST NOT 新增「测试单元」列",
+        "已声明入口的模块必须写出该字段，未声明 MUST NOT 编造",
+    ] {
+        assert!(text.contains(ban), "两条禁令同源在位：缺「{ban}」");
+    }
+    assert_eq!(
+        text.matches("测试单元").count(),
+        1,
+        "`测试单元` 全文只在禁令句内出现一次"
+    );
+}
+
+/// 回归（AC-2）：执行前提句（实现已就位）、拓扑禁令与生成物纪律逐字保留。
+#[test]
+fn 代码分析规划者执行前提与拓扑禁令与生成物纪律保留() {
+    let text = prompt_text("code-analyze-planner");
+    let line = line_with("code-analyze-planner", "实现已就位");
+    for piece in [
+        "逆向测绘已实现的代码",
+        "停在本相位之前",
+        "待决问题",
+        "MUST NOT 顺手把它写出来",
+    ] {
+        assert!(line.contains(piece), "执行前提句缺「{piece}」：{line}");
+    }
+    for needle in [
+        "MUST NOT 改拓扑",
+        "登记定稿 + 接口定义 + 模块文档 + 生成物",
+        "生成物刷新",
+        "MUST NOT 手改生成物",
+    ] {
+        assert!(text.contains(needle), "回归面缺「{needle}」");
+    }
+}
+
+/// 边界（AC-2）：工具行（`额外可用 archi 工具` 行）点明生成物写一件，且不在共享块内
+/// ——`archi_generate` 的首行定位不落在共享块。
+#[test]
+fn 代码分析规划者工具行不被共享块抢占() {
+    let tool_line = line_with("code-analyze-planner", "额外可用 archi 工具");
+    assert!(
+        tool_line.contains("archi_generate"),
+        "工具行仍承载生成物写一件：{tool_line}"
+    );
+    let block = module_group_block("code-analyze-planner");
+    assert!(
+        !block.contains("额外可用 archi 工具") && !block.contains("archi_generate"),
+        "工具行不在共享块内"
+    );
+}
+
+/// 正向 + 边界 + 回归（AC-1 / AC-2）：`dev-design-evaluator` 的 D10 行内追加四条归属判据
+/// 与双向读写面，D10 既有语义（变更范围-实现文件 / tasks.md）保留；D1–D9 逐行在位。
+#[test]
+fn 设计评估者第十项四条归属判据与既有语义保留() {
+    let prompt = evaluator_prompt_of("dev-design");
+    let line = line_with("dev-design-evaluator", "| D10 |");
+    for needle in OWNERSHIP_CRITERIA {
+        assert!(line.contains(needle), "D10 行内缺判据「{needle}」：{line}");
+    }
+    for needle in OWNERSHIP_DIRECTIONS {
+        assert!(
+            line.contains(needle),
+            "判据二的读写双向面缺「{needle}」（只写单向即红）：{line}"
+        );
+    }
+    for needle in [
+        "变更清单文件表（新增文件+修改文件）覆盖 proposal「变更范围-实现文件」所有条目",
+        "tasks.md",
+    ] {
+        assert!(line.contains(needle), "D10 既有语义保留：缺「{needle}」");
+    }
+    for id in ["D1", "D2", "D3", "D4", "D5", "D6", "D7", "D8", "D9"] {
+        assert!(
+            prompt.contains(&format!("| {id} |")),
+            "D1–D9 逐行保留：缺 {id}"
+        );
+    }
+}
+
+/// 边界 + 回归（AC-1 / AC-6）：四条判据落在 D10 行内而不新增表行——`checklist_entries`
+/// 对 dev-design 仍取 10 项、ID 序列 D1…D10；清单表结构与工具面不变。
+#[test]
+fn 设计评估者清单十项与工具面不变() {
+    let prompt = evaluator_prompt_of("dev-design");
+    let entries = crate::model::checklist_entries(prompt);
+    assert_eq!(
+        entries.len(),
+        10,
+        "四条判据写在 D10 行内（新增表行会让 dev-design 的 10 项失守）"
+    );
+    assert_eq!(
+        entries
+            .iter()
+            .map(|entry| entry.id.as_str())
+            .collect::<Vec<_>>(),
+        vec!["D1", "D2", "D3", "D4", "D5", "D6", "D7", "D8", "D9", "D10"],
+        "ID 序列逐值且有序（D1…D10）"
+    );
+    assert_eq!(
+        prompt
+            .lines()
+            .filter(|line| line.trim_end() == "## Check List")
+            .count(),
+        1,
+        "`## Check List` 段标题在场恰 1 行"
+    );
+    assert!(
+        prompt.contains("| ID | 检查项 | 判断依据 |"),
+        "三列表头逐字在场"
+    );
+    for tool in ARCHI_TOOLS {
+        let expected = matches!(tool, "archi_module" | "archi_search");
+        assert_eq!(
+            prompt.contains(tool),
+            expected,
+            "`{tool}` 的引用状态应与矩阵行 `[true, true, false, false, false]` 一致"
+        );
+    }
+    for write_tool in ["archi_element", "archi_relation", "archi_generate"] {
+        assert!(
+            !prompt.contains(write_tool),
+            "评估者零写工具越权「{write_tool}」"
+        );
+    }
+}
+
+/// 异常 + 边界（AC-1）：`dev-design-evaluator` 零 ASCII 字段名复述（`entry` /
+/// `resolvedEntry` / `path`）与零路径模板——语义由中文「入口」「覆盖」承载。
+#[test]
+fn 设计评估者字段名零复述与零路径模板() {
+    let text = prompt_text("dev-design-evaluator");
+    for repeated in ["entry", "resolvedEntry", "path"] {
+        assert!(
+            !text.contains(repeated),
+            "零 ASCII 字段名复述「{repeated}」（模型字段名不进评估语料）"
+        );
+    }
+    for template in [".dev-team", "architecture/models", "graph/model"] {
+        assert!(!text.contains(template), "零路径模板「{template}」");
+    }
+    for chinese in ["入口", "覆盖"] {
+        assert!(text.contains(chinese), "中文「{chinese}」承载归属判据语义");
+    }
+}
+
+/// 正向 + 边界（AC-2）：`code-analyze-evaluator` 的 CA2 行内是与 D10 **同一组**四条判据
+/// （逐串相同）与双向读写面，CA2 既有语义（被测文件 / 签名 / 类型与配置）保留。
+#[test]
+fn 代码分析评估者第二项四条判据与设计评估者同源() {
+    let text = prompt_text("code-analyze-evaluator");
+    let line = line_with("code-analyze-evaluator", "| CA2 |");
+    let design_line = line_with("dev-design-evaluator", "| D10 |");
+    for needle in OWNERSHIP_CRITERIA {
+        assert!(line.contains(needle), "CA2 行内缺判据「{needle}」：{line}");
+        assert!(
+            design_line.contains(needle),
+            "同源判据在 D10 行内亦在位：{needle}"
+        );
+    }
+    for needle in OWNERSHIP_DIRECTIONS {
+        assert!(
+            line.contains(needle),
+            "CA2 双向读写面缺「{needle}」：{line}"
+        );
+    }
+    for piece in ["被测文件", "签名", "类型 / 配置"] {
+        assert!(line.contains(piece), "CA2 既有语义保留：缺「{piece}」");
+    }
+    assert!(
+        text.contains("每个变更文件恰在一个模块分组或无归属") && !text.contains("| CA10 |"),
+        "判据追加在 CA2 行内，不新增第十行"
+    );
+}
+
+/// 回归 + 边界（AC-2 / AC-6）：CA1 / CA3–CA9 逐行保留，`checklist_entries` 对
+/// code-analyze 仍取 9 项（CA1…CA9），CA9 的接口协议落盘判据逐字不变。
+#[test]
+fn 代码分析评估者清单九项与前项逐行保留() {
+    let prompt = evaluator_prompt_of("code-analyze");
+    for id in [
+        "CA1", "CA2", "CA3", "CA4", "CA5", "CA6", "CA7", "CA8", "CA9",
+    ] {
+        assert!(
+            prompt.contains(&format!("| {id} |")),
+            "CA1 / CA3–CA9 逐行保留：缺 {id}"
+        );
+    }
+    let entries = crate::model::checklist_entries(prompt);
+    assert_eq!(
+        entries.len(),
+        9,
+        "CA2 行内追加判据不产新行（code-analyze 仍 9 项）"
+    );
+    assert_eq!(
+        entries
+            .iter()
+            .map(|entry| entry.id.as_str())
+            .collect::<Vec<_>>(),
+        vec!["CA1", "CA2", "CA3", "CA4", "CA5", "CA6", "CA7", "CA8", "CA9"],
+        "ID 序列逐值且有序（CA1…CA9）"
+    );
+    for needle in ["接口定义在盘", "模型已声明接口面"] {
+        assert!(prompt.contains(needle), "CA9 既有判据保留：缺「{needle}」");
+    }
+}
+
+/// 异常 + 边界（AC-2）：`code-analyze-evaluator` 零字段名复述、零路径模板，工具面仍只
+/// 点名两只只读工具（矩阵行不动）。
+#[test]
+fn 代码分析评估者字段名零复述与工具面零越权() {
+    let text = prompt_text("code-analyze-evaluator");
+    for repeated in ["entry", "resolvedEntry", "path"] {
+        assert!(!text.contains(repeated), "零字段名复述「{repeated}」");
+    }
+    for template in [".dev-team", "architecture/models", "graph/model"] {
+        assert!(!text.contains(template), "零路径模板「{template}」");
+    }
+    for tool in ARCHI_TOOLS {
+        let expected = matches!(tool, "archi_module" | "archi_search");
+        assert_eq!(text.contains(tool), expected, "工具面仍只两名：{tool}");
+    }
+    for write_tool in ["archi_element", "archi_relation", "archi_generate"] {
+        assert!(!text.contains(write_tool), "零写工具越权「{write_tool}」");
+    }
+    assert_eq!(
+        prompt_matrix_bits("code-analyze-evaluator"),
+        [true, true, false, false, false],
+        "矩阵行不变"
+    );
+}
+
+/// 正向（AC-3）：两句正交判据与「只看其一」否定句在场，七行映射的五条语义锚逐句在位。
+#[test]
+fn 测试设计规划者两正交判据与七行映射() {
+    let text = prompt_text("test-design-planner");
+    for needle in [
+        "契约面决定「测什么」",
+        "入口决定「测试文件放哪、能不能做模块级」",
+        "只看其一 MUST NOT 判出完整的模块级测试",
+    ] {
+        assert!(text.contains(needle), "两正交判据缺「{needle}」");
+    }
+    for anchor in [
+        "有效契约",
+        "模块级",
+        "文件级",
+        "无测试变更",
+        "入口已声明",
+        "入口未声明",
+    ] {
+        assert!(text.contains(anchor), "七行映射语义锚缺「{anchor}」");
+    }
+    for summary in [
+        "有效契约 + 入口已声明 ⇒ 模块级",
+        "有效契约 + 入口未声明 ⇒ 文件级（被迫降级）",
+        "有公共 API 表 + 入口已声明 ⇒ 模块级",
+        "其余 ⇒ 文件级",
+        "纯重构 / 内部实现 ⇒ 无测试变更",
+    ] {
+        assert!(text.contains(summary), "摘要句缺「{summary}」");
+    }
+}
+
+/// 边界（AC-3）：映射表五列表头与七行数据在场，测试单元列三值齐备、落点格含「入口同级」。
+#[test]
+fn 测试设计规划者映射表结构五列七行() {
+    let text = prompt_text("test-design-planner");
+    let lines: Vec<&str> = text.lines().collect();
+    let header = lines
+        .iter()
+        .position(|line| line.trim_start().starts_with("| `design.md` 分组 |"))
+        .unwrap_or_else(|| panic!("映射表表头应在位：{text}"));
+    for column in ["契约面 / 意图", "测试单元", "测试面", "测试文件落点"] {
+        assert!(
+            lines[header].contains(column),
+            "映射表表头缺列「{column}」：{}",
+            lines[header]
+        );
+    }
+    let rows: Vec<&str> = lines[header + 2..]
+        .iter()
+        .copied()
+        .take_while(|line| line.trim_start().starts_with('|'))
+        .collect();
+    assert_eq!(
+        rows.len(),
+        7,
+        "映射表七行数据（模块 × 契约 / 意图 + 无归属）：{rows:?}"
+    );
+    assert!(
+        rows.iter().any(|row| row.contains("入口同级")),
+        "落点格含「入口同级」"
+    );
+    for unit in ["模块级", "文件级", "无测试变更"] {
+        assert!(
+            rows.iter().any(|row| row.contains(unit)),
+            "测试单元列含「{unit}」"
+        );
+    }
+}
+
+/// 异常（AC-3）：有效契约的定义与不可测试项出口在位——`unreadable` 或 AC 要求接口协议
+/// 而契约缺失时记 `## 不可测试项`，MUST NOT 静默降级。
+#[test]
+fn 测试设计规划者有效契约定义与不可测试项() {
+    let text = prompt_text("test-design-planner");
+    for needle in [
+        "接口定义可解析且有 op 或具名类型",
+        "`unreadable`",
+        "## 不可测试项",
+        "MUST NOT 静默降级",
+    ] {
+        assert!(
+            text.contains(needle),
+            "有效契约定义 / 不可测试项缺「{needle}」"
+        );
+    }
+}
+
+/// 正向 + 边界（AC-4）：入口取数句只认模型已声明的入口（未声明不推定），且两份
+/// test-design prompt 零 `entry` / `resolvedEntry` 字段名复述。
+#[test]
+fn 测试设计规划者入口取数句不推定() {
+    let text = prompt_text("test-design-planner");
+    let line = line_with("test-design-planner", "入口从入口读数取");
+    for piece in [
+        "覆盖从覆盖读数取",
+        "`archi_module`",
+        "只认模型已声明的值",
+        "未声明不推定",
+        "按语言约定补默认入口",
+    ] {
+        assert!(line.contains(piece), "入口取数句缺「{piece}」：{line}");
+    }
+    for repeated in ["entry", "resolvedEntry"] {
+        assert!(
+            !text.contains(repeated),
+            "零字段名复述「{repeated}」（读数经中文「入口」承载）"
+        );
+    }
+}
+
+/// 正向（AC-3 / AC-4）：左侧按粒度判三串在位（旧「模块根路径」措辞已由零残留用例承接），
+/// 落点派生含「测试文件与入口同级」与三例。
+#[test]
+fn 测试设计规划者左侧按粒度与落点派生() {
+    let text = prompt_text("test-design-planner");
+    for needle in [
+        "有契约面 ⇒ 左侧写模块 FQN",
+        "无契约面（该模块没有接口定义）",
+        "或入口未声明 ⇒ 降级写源文件路径",
+    ] {
+        assert!(text.contains(needle), "左侧按粒度缺「{needle}」");
+    }
+    for needle in [
+        "测试文件与入口同级",
+        "lib.rs → lib_test.rs",
+        "index.ts → index.test.ts",
+        "app.tsx → app.test.tsx",
+    ] {
+        assert!(text.contains(needle), "落点派生缺「{needle}」");
+    }
+}
+
+/// 正向 + 边界（AC-4）：`main.rs` 例外二选一（内联 `#[cfg(test)]` 或 `## 不可测试项`）且
+/// 不新建库目标；被迫降级三句与显式「无入口」同判表述在位。
+#[test]
+fn 测试设计规划者main例外与被迫降级建议补入口() {
+    let text = prompt_text("test-design-planner");
+    let line = line_with("test-design-planner", "main.rs");
+    assert!(
+        line.contains("#[cfg(test)]") || line.contains("## 不可测试项"),
+        "main.rs 例外给出内联或不可测试项二选一：{line}"
+    );
+    assert!(
+        line.contains("MUST NOT 为凑落点新建库目标"),
+        "main.rs 例外零新建库目标：{line}"
+    );
+    for needle in [
+        "入口未声明 ⇒ 文件级",
+        "MUST NOT 出模块级章节",
+        "建议上游补入口",
+        "显式声明「无入口」",
+    ] {
+        assert!(text.contains(needle), "被迫降级三句缺「{needle}」");
+    }
+}
+
+/// 正向（AC-3）：模块级章节唯一——有效契约且入口已声明的模块恰一个模块级章节，
+/// MUST NOT 按源文件拆章。
+#[test]
+fn 测试设计规划者模块级章节唯一() {
+    let text = prompt_text("test-design-planner");
+    for needle in [
+        "有效契约且入口已声明的模块恰一个模块级章节",
+        "MUST NOT 按源文件拆章",
+    ] {
+        assert!(text.contains(needle), "模块级章节唯一缺「{needle}」");
+    }
+}
+
+/// 边界（AC-3）：无测试变更三件套（修改意图 / 公开面未变的证据 / 保留的既有测试）在位，
+/// 公开面实际变化时仍 MUST 更新测试；取数面只到接口定义与源公开导出。
+#[test]
+fn 测试设计规划者无测试变更三件套与取数面边界() {
+    let text = prompt_text("test-design-planner");
+    for needle in [
+        "无测试变更",
+        "公开面不变",
+        "`design.md` 的修改意图",
+        "公开面未变的证据",
+        "保留的既有测试",
+        "公开面实际变化时仍 MUST 更新测试",
+    ] {
+        assert!(text.contains(needle), "无测试变更三件套缺「{needle}」");
+    }
+    let line = line_with("test-design-planner", "取数面只到接口定义");
+    assert!(
+        line.contains("生成物") && line.contains("MUST NOT 进入本相位的取数面"),
+        "取数面边界句在位：{line}"
+    );
+    assert!(
+        !text.contains("archi_generate"),
+        "零生成工具承诺（生成物归测试生成相位）"
+    );
+}
+
+/// 异常（AC-3 / AC-4）：旧「模块根」形态三串零残留；标题形态句恰一处（模块 FQN / 源文件
+/// 两形态，只改口径不拆标题）。
+#[test]
+fn 测试设计规划者旧形态零残留与标题唯一() {
+    let text = prompt_text("test-design-planner");
+    for retired in ["同一模块根可出现多次", "左侧写模块根路径", "模块根"] {
+        assert!(!text.contains(retired), "旧形态零残留「{retired}」");
+    }
+    assert_eq!(
+        text.matches("### <左侧> -> <测试文件>").count(),
+        1,
+        "标题形态句恰一处（模块 FQN / 源文件两形态）"
+    );
+}
+
+/// 边界（AC-4）：工具行按词保留两句只读工具句，矩阵位不变，字段名零复述。
+#[test]
+fn 测试设计规划者工具行与字段名纪律() {
+    let text = prompt_text("test-design-planner");
+    for piece in [
+        "额外可用只读工具 `archi_search`（发现）",
+        "`archi_module`（定位）",
+    ] {
+        assert!(text.contains(piece), "工具行按词保留：「{piece}」");
+    }
+    assert_eq!(
+        prompt_matrix_bits("test-design-planner"),
+        [true, true, false, false, false],
+        "矩阵位不变（`archi_module` + `archi_search`）"
+    );
+    for repeated in ["entry", "resolvedEntry"] {
+        assert!(!text.contains(repeated), "零字段名复述「{repeated}」");
+    }
+}
+
+/// 正向（AC-5）：T2 与 T8-U1 同源改按粒度判——T2 两分支措辞、T8-U1 括注逐字在位，
+/// 「两者同判」旧口径零残留。
+#[test]
+fn 测试设计评估者按粒度判同源() {
+    let text = prompt_text("test-design-evaluator");
+    let t2 = line_with("test-design-evaluator", "| T2 |");
+    for needle in ["`被测文件或模块`", "双向没有缺失", "**左侧按粒度判**"] {
+        assert!(t2.contains(needle), "T2 判据缺「{needle}」：{t2}");
+    }
+    for branch in ["模块级章节的左侧为模块 FQN", "文件级章节的左侧为文件路径"]
+    {
+        assert!(t2.contains(branch), "T2 两分支缺「{branch}」：{t2}");
+    }
+    let t8 = line_with("test-design-evaluator", "| T8-U1 |");
+    for needle in [
+        "左侧按粒度判（模块级 = 模块 FQN / 文件级 = 文件路径）",
+        "模块级 = 模块 FQN",
+        "文件级 = 文件路径",
+    ] {
+        assert!(t8.contains(needle), "T8-U1 判据缺「{needle}」：{t8}");
+    }
+    assert!(!t8.contains("两者同判"), "T8-U1 零「两者同判」旧口径");
+    assert!(
+        text.contains("**左侧按粒度判**")
+            && text.contains("左侧按粒度判（模块级 = 模块 FQN / 文件级 = 文件路径）"),
+        "T2 与 T8-U1 的按粒度判同源"
+    );
+}
+
+/// 正向 + 异常（AC-5）：T12 / T13 两行与判据在场，且各恰一行、都落在 `## Check List` 段内
+/// （写进 `### T8 格式检查详细项` 子表会让段落集合与全文边界集合的相等失守）。
+#[test]
+fn 测试设计评估者新增两项在场且只落清单段() {
+    let text = prompt_text("test-design-evaluator");
+    let t12 = line_with("test-design-evaluator", "| T12 |");
+    for needle in [
+        "模块级章节唯一",
+        "有效契约且入口已声明的模块恰一个模块级章节",
+        "MUST NOT 按源文件拆章",
+        "无测试变更",
+    ] {
+        assert!(t12.contains(needle), "T12 判据缺「{needle}」：{t12}");
+    }
+    let t13 = line_with("test-design-evaluator", "| T13 |");
+    for needle in [
+        "测试文件与入口同级",
+        "lib.rs → lib_test.rs",
+        "入口未声明",
+        "MUST NOT 出模块级章节",
+        "main.rs",
+    ] {
+        assert!(t13.contains(needle), "T13 判据缺「{needle}」：{t13}");
+    }
+    let check_list = text
+        .split("## Check List")
+        .nth(1)
+        .unwrap_or_else(|| panic!("`## Check List` 段应在位"));
+    for id in ["| T12 |", "| T13 |"] {
+        assert_eq!(
+            text.lines()
+                .filter(|line| line.trim_start().starts_with(id))
+                .count(),
+            1,
+            "{id} 起首的行恰 1 行"
+        );
+        assert!(
+            check_list
+                .lines()
+                .any(|line| line.trim_start().starts_with(id)),
+            "{id} 落在 `## Check List` 段内"
+        );
+    }
+}
+
+/// 修改 + 回归（AC-5）：清单口径换为 `T1–T13`、旧口径 `T1–T11` 零命中；T1 / T3–T11 逐行
+/// 保留、T10 / T11 既有判据在位，`checklist_entries` 随之取 13 项、ID 序列 T1…T13。
+#[test]
+fn 测试设计评估者清单口径换面与项数随动() {
+    let prompt = evaluator_prompt_of("test-design");
+    assert!(
+        prompt.matches("T1–T13").count() >= 1,
+        "过程 4 的清单项数口径随 T12 / T13 扩位"
+    );
+    assert!(!prompt.contains("T1–T11"), "旧口径 T1–T11 零残留");
+    for id in ["T1", "T3", "T4", "T5", "T6", "T7", "T8", "T9", "T10", "T11"] {
+        assert!(
+            prompt.contains(&format!("| {id} |")),
+            "T1 / T3–T11 逐行保留：缺 {id}"
+        );
+    }
+    for needle in [
+        "schema 的每个 `x-function` 键",
+        "每个非纯 `$ref` 的 `$defs` 类型",
+        "判据取引擎的接口面读数",
+    ] {
+        assert!(prompt.contains(needle), "T10 既有判据保留：缺「{needle}」");
+    }
+    for needle in [
+        "变更范围 - 实现文件",
+        "由桌面端检查工具承接",
+        "不构成落地证据",
+    ] {
+        assert!(prompt.contains(needle), "T11 既有判据保留：缺「{needle}」");
+    }
+    let entries = crate::model::checklist_entries(prompt);
+    assert_eq!(
+        entries.len(),
+        13,
+        "语料取数从 11 项变 13 项（T12 / T13 进入 Check List 的必然连带）"
+    );
+    assert_eq!(
+        entries
+            .iter()
+            .map(|entry| entry.id.as_str())
+            .collect::<Vec<_>>(),
+        vec!["T1", "T2", "T3", "T4", "T5", "T6", "T7", "T8", "T9", "T10", "T11", "T12", "T13",],
+        "ID 序列逐值且有序（T1…T13）"
+    );
+}
+
+/// 异常（AC-5）：旧强约束四串零残留——`模块根` 一词已从 test-design evaluator 语料退场。
+#[test]
+fn 测试设计评估者旧强约束四串零残留() {
+    let text = prompt_text("test-design-evaluator");
+    for retired in [
+        "左侧为文件路径或模块根路径",
+        "有契约面的模块写模块根，两者同判",
+        "左右两侧为文件路径",
+        "模块根",
+    ] {
+        assert!(!text.contains(retired), "旧强约束零残留「{retired}」");
+    }
+}
+
+/// 边界 + 回归（AC-5 / AC-6）：`test-design-evaluator` 仍是矩阵外 md（整篇零 archi 工具
+/// 名）、零字段名复述，收口与旧输出面纪律不变。
+#[test]
+fn 测试设计评估者工具面零archi与收口纪律() {
+    let text = prompt_text("test-design-evaluator");
+    assert!(!text.contains("archi"), "矩阵外 md 整篇零 archi 字样");
+    for tool in ARCHI_TOOLS {
+        assert!(!text.contains(tool), "零 archi 工具名 {tool}");
+    }
+    assert!(
+        !ARCHI_PROMPT_MATRIX
+            .iter()
+            .any(|(name, _)| *name == "test-design-evaluator"),
+        "`test-design-evaluator` 在矩阵外（工具面由注入矩阵外置）"
+    );
+    assert_eq!(
+        text.matches("finish_step").count(),
+        1,
+        "finish_step 收口指引恰一处"
+    );
+    assert!(
+        !text.contains("最终消息输出一个 checklist JSON"),
+        "旧输出面句子零命中"
+    );
+    for repeated in ["entry", "resolvedEntry"] {
+        assert!(!text.contains(repeated), "零字段名复述「{repeated}」");
     }
 }

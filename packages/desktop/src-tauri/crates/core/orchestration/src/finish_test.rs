@@ -202,7 +202,7 @@ fn parameters的evaluator臂enum逐值对拍八份语料() {
         (
             "test-design",
             &[
-                "T1", "T2", "T3", "T4", "T5", "T6", "T7", "T8", "T9", "T10", "T11",
+                "T1", "T2", "T3", "T4", "T5", "T6", "T7", "T8", "T9", "T10", "T11", "T12", "T13",
             ],
         ),
         ("implement", &["I1", "I2", "I3", "I4", "I5", "I6", "I7"]),
@@ -254,6 +254,50 @@ fn parameters的evaluator臂enum逐值对拍八份语料() {
             "enum 逐值有序等于 prompt 静态清单 ID 序"
         );
     }
+}
+
+// ---------------------------------------------------------------------------
+// 边界（源码自证）：清单 ID 序随动面的回归锚——test-design 语料由 T11 扩到 T13 后，
+// 期望数据只随动、断言语义不变，派生仍单源（module-definition-test-unit-alignment）
+// ---------------------------------------------------------------------------
+
+/// 边界：派生单源——`finish.rs` 代码行零清单 ID 字面量（`T12` / `T13` 不得被硬编码进
+/// 派生逻辑，否则期待值随动就会变成改第二份清单副本），`id.enum` 仍走
+/// `checklist_entries` 单源派生。
+#[test]
+fn finish_rs零第二份清单副本_派生仍走checklist_entries() {
+    let own = code_lines(&source_of("src/finish.rs"));
+    for id in ["T12", "T13"] {
+        let literal = format!("{}{}{}", QUOTE, id, QUOTE);
+        assert!(
+            !own.contains(literal.as_str()),
+            "finish.rs 代码行零清单 ID 字面量 {literal}（ID 序由 checklist_entries 派生）"
+        );
+    }
+    assert!(
+        own.contains("checklist_entries"),
+        "ID 序仍由 workflow::model::checklist_entries 单源派生（零第二份清单副本）"
+    );
+}
+
+/// 边界：用例名与断言形态不变——`finish_test.rs` 代码行内用例名恰 1 处、八相位期望表
+/// 声明恰 1 处（改名或用例内结构改写即红；本轮只许改 `test-design` 一臂的期望数据）。
+/// needle 按片段拼接，避免断言自身成为第二处字面。
+#[test]
+fn finish_test用例名与八相位期望表结构不变() {
+    let own = code_lines(&source_of("src/finish_test.rs"));
+    let case_name = ["fn ", "parameters的evaluator臂enum逐值对拍八份语料", "() {"].concat();
+    assert_eq!(
+        own.matches(case_name.as_str()).count(),
+        1,
+        "用例名单点（随动只改期望数据，不改用例名）"
+    );
+    let structure = ["expected_ids: ", "[(&str, &[&str]); ", "8]"].concat();
+    assert_eq!(
+        own.matches(structure.as_str()).count(),
+        1,
+        "八相位期望表声明逐字不变（结构被改即红）"
+    );
 }
 
 // ---------------------------------------------------------------------------
