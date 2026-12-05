@@ -572,3 +572,42 @@
 | 相位步序列（`*_STEPS`） | 零改动 | 不加前置检查步、不改 `FeedbackLoop` 上限 |
 | 写权矩阵 / 决策 prompt | 零改动 | 写权归属与回退目标知识逐字不变 |
 | archi 工具命令面 | 零改动 | 不新增工具、不改任何工具的入参 / 出参 |
+
+### 模块增量：测试范围按模块计量（proposal-test-file-granularity）
+
+#### Function: 角色 prompt 文本（`packages/desktop/src-tauri/crates/core/workflow/src/prompts/proposal-planner.md`）
+
+| 文件 | 变化 | 描述 |
+|---|---|---|
+| `proposal-planner.md` | 改（+1 行） | 约束节新增一条 bullet，落在「理由文档的落点」（`:39`）与「叙事内容用简体中文」（`:40`）之间：`- 「变更范围 - 测试文件」以**模块**为计量单位、以**该模块的接口协议**为表述口——一个模块计一处测试范围（其下源文件按 `模块 -> 文件` 二级从属），不按源文件的公开导出逐条铺开；模块没有接口定义时，才退回按文件计。本相位只定范围粒度，不展开到操作 / 类型级。` |
+| 同上 · 零改动面 | 零 diff | 过程 4（`:20`，实测 686 字符）的契约资产清单句逐字不变——新条款 MUST NOT 追加到该行（追加后超 800 字符，且该行已有四条断言依赖）；工具行六名（`:34`）/ 拓扑与登记三件套（`:35`）/ 两条禁令（`:36`）/ 写面与边界（`:37`）/ 自查边界（`:38`）/ md 落点（`:39`）/ 语言纪律（`:40`）逐字不变 |
+| 其余 13 份 md | 零 diff | `proposal-evaluator.md` 与其余 12 份一字不动（含 `test-gen-*` 的 G1–G3、`test-design-*` 的 T1–T13） |
+
+#### Component: `packages/desktop/src-tauri/crates/core/workflow/src/write/phase_table_test.rs`（静态断言面）
+
+| 位置（0.7.42 实测行） | 现断言 | 本 delta |
+|---|---|---|
+| `:4986`（`提案规划者只写拓扑且两条禁令在场`） | 四串拓扑纪律 needle + 四条 retired + `!contains("dev-design")` | 零改动——新 bullet 不含 `dev-design` / `契约落盘责任` / `本相位 MUST 完成落盘` / `` `archi_api` 起草 `` / `` `archi_generate` 刷新生成物 `` |
+| `:5204`（`提案规划者契约资产清单责任`） | 定位含「架构契约资产清单」的行并断言 7 个 piece | 零改动——新 bullet 不含该串，`lines().find` 仍唯一命中过程 4 行 |
+| `:5229`（`提案规划者自查边界只到拓扑类`） | 定位含「自查边界」的行并断言 7 个 piece | 零改动——新 bullet 不含该串 |
+| `:4644`（`起草相位工具行零死指代与路径模板`） | `line_with` 取含 `archi_generate` 的**首个**命中行 | 零改动——`archi_generate` 仍只在「两条禁令」行（`:36`）出现 |
+| `:4725`（`起草相位md责任句零手拼路径`） | `split('。')` 后含「理由文档的落点」的句段零路径模板 | 零改动——新 bullet 插在该句段之后、自成一段，该句段仍止于「（导出名归接口定义）」 |
+| `:5016`（`角色md零跨相位落地指路`） | 14 份 md 零 `相位落地` / `后续相位` / `测试向工作流没有` / `backtrack` | 零改动——新 bullet 四串零命中 |
+| 新增（`提案规划者自查边界只到拓扑类` 之后） | — | 用例 `提案规划者测试范围按模块计量`：五串 needle 在场（`以**模块**为计量单位` / `接口协议` / `模块 -> 文件` 二级从属 / `不按源文件的公开导出逐条铺开` / `退回按文件计`）+ 边界句 `不展开到操作 / 类型级` 在场；**零 retired 断言**（新规则无旧形态，且「不按源文件的公开导出逐条铺开」自身含旧形态子串——照「旧表述零命中」惯例写 retired 会自打） |
+| 零改动面 | — | `ARCHI_PROMPT_MATRIX`（`:3023`，5 维）、`archi工具引用与注入矩阵逐文件一致`（`:3045`）、`起草相位工具行名字集合逐份一致`（`:4599`）、`起草相位零失效绝对表述`（`:4705`）、`compose_test.rs` / `archi_knowledge_test.rs`（跨 crate 骨架断言）/ `finish_test.rs` / `prompt_test.rs` |
+
+#### API: 零变化
+
+| 项 | 变化 | 描述 |
+|---|---|---|
+| `PhaseAgentSpec.prompt` 装配面 | 零改动 | 14 条 `include_str!` 字面路径与角色表逐字不变；本 delta 只改被装配的文本内容（字节随动，装配式不变） |
+| 注入矩阵 / 工具面 | 零改动 | `(phase, role)` 白名单五维不变；`proposal-planner` 仍 `[module, search, api=false, drift, scaffold]`，零 `archi_api` |
+| DTO / IPC 绑定 | 零改动 | 零 DTO 变化 ⇒ 不需要 `bindings:export` |
+
+#### CLI: 零变化
+
+| 项 | 变化 | 描述 |
+|---|---|---|
+| 相位步序列（`*_STEPS`） | 零改动 | 不加前置步、不改 `FeedbackLoop` 上限 |
+| 写权矩阵 / 决策 prompt | 零改动 | 写权归属与回退目标知识逐字不变；`proposal-evaluator` 的 Check List（R1–R11）零增删 |
+| archi 工具命令面 | 零改动 | 不新增工具、不改任何工具的入参 / 出参 |
