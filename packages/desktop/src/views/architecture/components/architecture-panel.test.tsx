@@ -151,10 +151,16 @@ class ResizeObserverStub {
 const nativeOffsetWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth');
 const nativeOffsetHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight');
 
-/** 边视觉常量（`marks.ts` 四值；本期图数据含 none / unfulfilled / crossKind 三值）。 */
+/**
+ * 边样式常量拆两维：颜色来自 `edgeVisual(mark)`（四值状态色），线形来自
+ * `granularityDash(relation)`（纯 `types` 边虚线，其余实线）。两条通道互不读取。
+ */
+const GRANULARITY_DASH = '6 4';
 const NEUTRAL = { stroke: 'var(--chart-2)', strokeDasharray: undefined };
-const UNFULFILLED = { stroke: 'var(--muted-foreground)', strokeDasharray: '6 4' };
-const CROSS_KIND = { stroke: 'var(--warn)', strokeDasharray: '4 3' };
+const UNFULFILLED = { stroke: 'var(--fail)', strokeDasharray: undefined };
+const CROSS_KIND = { stroke: 'var(--warn)', strokeDasharray: undefined };
+const EXEMPT = { stroke: 'var(--muted-foreground)', strokeDasharray: undefined };
+const TYPES_ONLY = { stroke: 'var(--chart-2)', strokeDasharray: GRANULARITY_DASH };
 
 function element(fqn: string, overrides: Partial<ArchiElement> = {}): ArchiElement {
   return {
@@ -180,7 +186,7 @@ function relation(
   description: string | null,
   mark: ArchiRelation['mark'] = 'none',
 ): ArchiRelation {
-  return { from, to, description, mark, reason: null, apis: [] };
+  return { from, to, description, mark, reason: null, apis: [], types: [] };
 }
 
 /** 健康图：四元素 / 三条关系（`App` 为唯一顶层）。 */
@@ -830,7 +836,8 @@ describe('正常态：缺省 1-hop 渲染面', () => {
       'Svc->Dst2',
       'Svc->Ghost',
     ]);
-    // style 由 marks.ts 四值确定性给出（none 实线 / unfulfilled 灰虚线 / crossKind 橙虚线）
+    // style 由两通道确定性给出：颜色 = 边标记（none 主色 / unfulfilled 失败色 /
+    // crossKind 橙），线形 = 声明形态（三条边两张清单皆空 ⇒ 全实线）
     expect(edges.map((edge) => edge.style)).toStrictEqual([
       NEUTRAL,
       NEUTRAL,
@@ -862,18 +869,16 @@ describe('正常态：缺省 1-hop 渲染面', () => {
     }
     expect(screen.queryByTestId('rf__edge-Svc->Ghost')).toBeNull();
 
-    // 样式同 props 面：none 实线 ×3 / unfulfilled 灰虚线 / crossKind 橙虚线
+    // 样式同 props 面：none 主色 ×3 / unfulfilled 失败色 / crossKind 橙；三条边两张
+    // 清单皆空 ⇒ 全实线（`strokeDasharray` 零命中）
     const styles = [...document.querySelectorAll<SVGPathElement>('.react-flow__edge-path')].map(
       (path) => path.getAttribute('style') ?? '',
     );
     expect(styles).toHaveLength(5);
     expect(styles.filter((style) => style.includes('var(--chart-2)'))).toHaveLength(3);
-    expect(
-      styles.filter((style) => style.includes('var(--muted-foreground)') && style.includes('6 4')),
-    ).toHaveLength(1);
-    expect(
-      styles.filter((style) => style.includes('var(--warn)') && style.includes('4 3')),
-    ).toHaveLength(1);
+    expect(styles.filter((style) => style.includes('var(--fail)'))).toHaveLength(1);
+    expect(styles.filter((style) => style.includes('var(--warn)'))).toHaveLength(1);
+    expect(styles.filter((style) => style.includes(GRANULARITY_DASH))).toHaveLength(0);
   });
 
   it('应以只读交互选项装配 ReactFlow（禁拖 / 禁连 / 禁缩放 / 初视口适配全图）', async () => {
@@ -916,6 +921,149 @@ describe('正常态：缺省 1-hop 渲染面', () => {
       expect(marker.style.left).not.toBe('');
       expect(marker.style.top).not.toBe('');
     }
+  });
+});
+
+describe('边两通道（颜色 × 线形正交）', () => {
+  /** 两通道混合语料：聚焦 `Svc`，曲线边（入边）与直线边（子元素之间）各两种形态。 */
+  function channelGraph(): ArchiGraph {
+    return {
+      elements: [
+        element('Svc', { kind: 'package' }),
+        element('Src1'),
+        element('Src2'),
+        element('Svc.A'),
+        element('Svc.B'),
+        element('Svc.C'),
+      ],
+      relations: [
+        { ...relation('Src1', 'Svc', '入边一'), types: ['TypeOnCurve'] },
+        { ...relation('Src2', 'Svc', '入边二'), apis: ['Token'] },
+        { ...relation('Svc.A', 'Svc.B', '子边一'), types: ['TypeOnStraight'] },
+        { ...relation('Svc.A', 'Svc.C', '子边二'), apis: ['Name'], types: ['TypeMixed'] },
+      ],
+      diagnostics: [],
+    };
+  }
+
+  /** 某条边的样式（缺席即测试自身缺陷）。 */
+  function styleOf(id: string): Record<string, unknown> {
+    const edge = flow().edges.find((candidate) => candidate.id === id);
+    if (edge === undefined) throw new Error(`图里应含边 ${id}`);
+    return edge.style;
+  }
+
+  it('应让纯 types 边虚线、apis 非空边实线（curve / straight 两分支同批）', async () => {
+    serveGraph(channelGraph());
+    render(<ArchitecturePanel root={'C:demoalpha'} mode="full" />);
+    await openGraph();
+    await waitFor(() => expect(screen.getByTestId('rf__node-Svc')).toBeTruthy());
+
+    // 入边（curve）+ 子边（straight）两分支都同时应用两通道
+    expect(flow().edges.map((edge) => edge.id)).toEqual([
+      'Src1->Svc',
+      'Src2->Svc',
+      'Svc.A->Svc.B',
+      'Svc.A->Svc.C',
+    ]);
+    expect(styleOf('Src1->Svc')).toStrictEqual(TYPES_ONLY);
+    expect(styleOf('Src2->Svc')).toStrictEqual(NEUTRAL);
+    expect(styleOf('Svc.A->Svc.B')).toStrictEqual(TYPES_ONLY);
+    expect(styleOf('Svc.A->Svc.C')).toStrictEqual(NEUTRAL);
+    expect(flow().edges.map((edge) => edge.type)).toEqual([
+      'curve',
+      'curve',
+      'straight',
+      'straight',
+    ]);
+  });
+
+  it('应在两张清单皆空时给状态色实线（不隐形、不删除）', async () => {
+    serveGraph({
+      elements: [element('Svc', { kind: 'package' }), element('Src1')],
+      relations: [relation('Src1', 'Svc', '入边')],
+      diagnostics: [],
+    });
+    render(<ArchitecturePanel root={'C:demoalpha'} mode="full" />);
+    await openGraph();
+    await waitFor(() => expect(screen.getByTestId('rf__node-Svc')).toBeTruthy());
+
+    expect(styleOf('Src1->Svc')).toStrictEqual(NEUTRAL);
+    await measureNodes();
+    const styles = [...document.querySelectorAll<SVGPathElement>('.react-flow__edge-path')].map(
+      (path) => path.getAttribute('style') ?? '',
+    );
+    expect(styles).toHaveLength(1);
+    expect(styles[0]).toContain('var(--chart-2)');
+    expect(styles[0]).not.toContain(GRANULARITY_DASH);
+  });
+
+  it('应让颜色与线形互不读取（同一 unfulfilled 标记下两形态各取一条通道）', async () => {
+    serveGraph({
+      elements: [element('Svc', { kind: 'package' }), element('Src1'), element('Src2')],
+      relations: [
+        { ...relation('Src1', 'Svc', '入边一', 'unfulfilled'), apis: ['Token'] },
+        { ...relation('Src2', 'Svc', '入边二', 'unfulfilled'), types: ['TypeA'] },
+      ],
+      diagnostics: [],
+    });
+    render(<ArchitecturePanel root={'C:demoalpha'} mode="full" />);
+    await openGraph();
+    await waitFor(() => expect(screen.getByTestId('rf__node-Svc')).toBeTruthy());
+
+    // 线形不随状态变、颜色不随清单变
+    expect(styleOf('Src1->Svc')).toStrictEqual(UNFULFILLED);
+    expect(styleOf('Src2->Svc')).toStrictEqual({
+      stroke: 'var(--fail)',
+      strokeDasharray: GRANULARITY_DASH,
+    });
+  });
+
+  it('应让中点标记仍只列 apis（纯 types 边零标记点）', async () => {
+    serveGraph({
+      elements: [element('Svc', { kind: 'package' }), element('Src1'), element('Src2')],
+      relations: [
+        { ...relation('Src1', 'Svc', '入边一'), apis: ['Token', 'Session'] },
+        { ...relation('Src2', 'Svc', '入边二'), types: ['TypeA', 'TypeB'] },
+      ],
+      diagnostics: [],
+    });
+    render(<ArchitecturePanel root={'C:demoalpha'} mode="full" />);
+    await openGraph();
+    await waitFor(() => expect(screen.getByTestId('rf__node-Svc')).toBeTruthy());
+    await measureNodes();
+
+    await waitFor(() => expect(screen.getAllByTestId('archi-edge-label')).toHaveLength(1));
+    expect(screen.getByTestId('archi-edge-label').getAttribute('aria-label')).toBe(
+      '声明 API（2）：Token、Session',
+    );
+    expect(flow().edges.filter((edge) => edge.id === 'Src2->Svc')).toHaveLength(1);
+  });
+
+  it('应在选中边上加粗两分支一致（curve / straight 同判）', async () => {
+    serveSelectable({
+      elements: [
+        element('Svc', { kind: 'package' }),
+        element('Src1'),
+        element('Svc.A'),
+        element('Svc.B'),
+      ],
+      relations: [relation('Src1', 'Svc', '入边'), relation('Svc.A', 'Svc.B', '子边')],
+      diagnostics: [],
+    });
+    render(<ArchitecturePanel root={'C:demoalpha'} mode="full" />);
+    await openGraph();
+
+    await clickEdge('Src1->Svc');
+    await waitFor(() => expect(screen.getByTestId('archi-relation-info')).toBeTruthy());
+    expect(styleOf('Src1->Svc')).toMatchObject({ strokeWidth: 2 });
+    expect(styleOf('Svc.A->Svc.B').strokeWidth).toBeUndefined();
+
+    await clickEdge('Svc.A->Svc.B');
+    await waitFor(() =>
+      expect(styleOf('Svc.A->Svc.B')).toMatchObject({ stroke: 'var(--chart-2)', strokeWidth: 2 }),
+    );
+    expect(styleOf('Src1->Svc').strokeWidth).toBeUndefined();
   });
 });
 
@@ -1034,15 +1182,14 @@ describe('漂移面接线（AC-19）', () => {
     // 节点：不呈标记点，只呈短名（节点标记不呈现）
     expect(screen.queryAllByTestId('archi-node-mark')).toHaveLength(0);
 
-    // 边：命中项转灰虚线（unfulfilled），未命中项保持实线
+    // 边：命中项转失败色（unfulfilled），线形仍由声明形态给（两张清单皆空 ⇒ 实线）
     await measureNodes();
     const styles = [...document.querySelectorAll<SVGPathElement>('.react-flow__edge-path')].map(
       (path) => path.getAttribute('style') ?? '',
     );
     expect(styles).toHaveLength(1);
-    expect(
-      styles.filter((style) => style.includes('var(--muted-foreground)') && style.includes('6 4')),
-    ).toHaveLength(1);
+    expect(styles.filter((style) => style.includes('var(--fail)'))).toHaveLength(1);
+    expect(styles.filter((style) => style.includes(GRANULARITY_DASH))).toHaveLength(0);
     expect(styles.filter((style) => style.includes('var(--chart-2)'))).toHaveLength(0);
   });
 
@@ -1071,10 +1218,13 @@ describe('漂移面接线（AC-19）', () => {
     const styles = [...document.querySelectorAll<SVGPathElement>('.react-flow__edge-path')].map(
       (path) => path.getAttribute('style') ?? '',
     );
-    // exempt = 灰实线（无 dasharray）
+    // exempt = 灰实线（状态不改线形，两张清单皆空 ⇒ 无 strokeDasharray）
+    expect(flow().edges[0]?.style).toStrictEqual(EXEMPT);
     expect(styles).toHaveLength(1);
     expect(
-      styles.filter((style) => style.includes('var(--muted-foreground)') && !style.includes('6 4')),
+      styles.filter(
+        (style) => style.includes('var(--muted-foreground)') && !style.includes(GRANULARITY_DASH),
+      ),
     ).toHaveLength(1);
   });
 
@@ -2086,6 +2236,7 @@ function selectableGraph(): ArchiGraph {
         mark: 'none',
         reason: null,
         apis: ['Token', 'Session'],
+        types: [],
       },
       {
         from: 'App',
@@ -2094,6 +2245,7 @@ function selectableGraph(): ArchiGraph {
         mark: 'none',
         reason: null,
         apis: [],
+        types: [],
       },
     ],
     diagnostics: [],
@@ -2238,7 +2390,7 @@ describe('边点击 → 关系态面板（两态同槽互斥）', () => {
     await clickEdge('App->Billing');
 
     await waitFor(() => expect(screen.getByTestId('archi-relation-info')).toBeTruthy());
-    expect(screen.getByTestId('archi-relation-undeclared').textContent).toContain('未声明依赖 API');
+    expect(screen.getByTestId('archi-relation-undeclared').textContent).toContain('未声明依赖粒度');
     expect(callsOf('archi_relation')).toHaveLength(0);
   });
 

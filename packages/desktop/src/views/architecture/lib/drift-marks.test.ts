@@ -60,6 +60,7 @@ function graph(): ArchiGraph {
         mark: 'none',
         reason: null,
         apis: [],
+        types: [],
       },
     ],
     diagnostics: [],
@@ -188,7 +189,7 @@ describe('driftMarks 未兑现声明', () => {
     expect(result.elements.every((element) => element.mark === 'none')).toBe(true);
   });
 
-  it('应在仅 warnings[] 命中（errors 空）时仍标灰虚线——取数层不区分三条降级档', () => {
+  it('应在仅 warnings[] 命中（errors 空）时仍标 unfulfilled——取数层不区分三条降级档', () => {
     const payload = report({
       status: 'warnings',
       errors: [],
@@ -225,6 +226,7 @@ describe('driftMarks 未兑现声明', () => {
       mark: 'none',
       reason: null,
       apis: [],
+      types: [],
     });
 
     // 两段各命中一条不同元素对
@@ -292,6 +294,7 @@ describe('driftMarks 未兑现声明', () => {
         mark: 'none',
         reason: null,
         apis: [],
+        types: [],
       },
       {
         from: 'App.Auth',
@@ -300,6 +303,7 @@ describe('driftMarks 未兑现声明', () => {
         mark: 'none',
         reason: null,
         apis: [],
+        types: [],
       },
     );
     const result = driftMarks(
@@ -416,6 +420,12 @@ describe('driftMarks 取数面源码自证', () => {
       expect(source.includes('ambiguous'), `${relative} 零 ambiguous`).toBe(false);
     }
   });
+
+  it('应把 unfulfilled 的 doc 措辞换成状态色（旧「灰虚线」叙述零残留）', () => {
+    const source = sourceOf('src/views/architecture/lib/drift-marks.ts');
+    expect(source.includes('灰虚线'), 'drift-marks.ts 零「灰虚线」叙述').toBe(false);
+    expect(source).toContain('状态色');
+  });
 });
 
 describe('driftMarks 纯函数性', () => {
@@ -456,6 +466,7 @@ describe('driftMarks 纯函数性', () => {
         mark: 'none',
         reason: null,
         apis: [],
+        types: [],
       });
     }
     const observations: ArchiDriftEntry[] = [];

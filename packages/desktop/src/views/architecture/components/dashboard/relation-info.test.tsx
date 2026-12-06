@@ -9,9 +9,10 @@ import { RelationInfo } from './relation-info';
 import type { ArchiRelationState, RelationEdge } from './use-archi-relation';
 
 /**
- * `RelationInfo` 单测（`relation-api-dependency-check` / AC-7 / D13 / D14 / D19）：七段
- * 固定序 + 四空态优先级（失败 > 豁免 > 未声明 > 无 import）+ 行内错误与重试；数据全由
- * 调用方注入——组件不自行求差、不读漂移报告、不发 `archi_relation`。
+ * `RelationInfo` 单测：八段固定序（关系 / 说明 / 声明 API / 声明类型 / 实际使用 / 两桶 /
+ * 命中点 / 模型）+ 五空态优先级（失败 > 豁免 > 两清单皆空 > 仅类型依赖 > 取数中）+ 行内
+ * 错误与重试；两张声明清单各读自己那张图侧清单（零取数、互不充抵）。数据全由调用方
+ * 注入——组件不自行求差、不读漂移报告、不发 `archi_relation`。
  *
  * 进程边界 mock：`@tauri-apps/api/core` 的 `invoke`，只为「模型段查看」与「零报告
  * invoke」判据记录调用（`FileViewer` 复用真实组件）。
@@ -32,6 +33,7 @@ function relation(overrides: Partial<ArchiRelation> = {}): ArchiRelation {
     mark: 'none',
     reason: null,
     apis: ['AgentInput', 'SessionPanel'],
+    types: [],
     ...overrides,
   };
 }
@@ -126,8 +128,8 @@ afterEach(() => {
   cleanup();
 });
 
-describe('七段固定序', () => {
-  it('应在健康详情下逐段在场（关系 / 标记 / 说明 / 声明 / 实际使用 / 两桶 / 命中点 / 模型）', () => {
+describe('八段固定序', () => {
+  it('应在健康详情下逐段在场（关系 / 标记 / 说明 / 声明 API / 声明类型 / 实际使用 / 两桶 / 命中点 / 模型）', () => {
     renderPanel();
     const panel = screen.getByTestId('archi-relation-info');
     expect(panel.getAttribute('data-from')).toBe(EDGE.from);
@@ -140,6 +142,7 @@ describe('七段固定序', () => {
     expect(within(panel).getByTestId('archi-relation-declared').textContent).toBe(
       'AgentInput · SessionPanel',
     );
+    expect(within(panel).getByTestId('archi-relation-declared-types').textContent).toBe('—');
     expect(within(panel).getByTestId('archi-relation-used').textContent).toBe('AgentInput');
     expect(within(panel).getByTestId('archi-relation-used-not-declared').textContent).toContain(
       '—',
@@ -155,11 +158,21 @@ describe('七段固定序', () => {
     );
   });
 
-  it('应在 state.detail 为 null 时仍按图载荷渲染声明段（声明零取数）', () => {
-    renderPanel({ state: state({ detail: null }) });
+  it('应按固定序渲染八段（声明 API → 声明类型 → 实际使用 → 两桶 → 命中点 → 模型）', () => {
+    renderPanel();
+    const text = screen.getByTestId('archi-relation-info').textContent ?? '';
+    const labels = ['声明 API', '声明类型', '实际使用', '两桶', '命中点 (1)', '模型'];
+    const positions = labels.map((label) => text.indexOf(label));
+    expect(positions.every((position) => position >= 0)).toBe(true);
+    expect([...positions].sort((left, right) => left - right)).toEqual(positions);
+  });
+
+  it('应在 state.detail 为 null 时仍按图载荷渲染声明两段（声明零取数）', () => {
+    renderPanel({ state: state({ detail: null }), relation: relation({ types: ['TypeA'] }) });
     expect(screen.getByTestId('archi-relation-declared').textContent).toBe(
       'AgentInput · SessionPanel',
     );
+    expect(screen.getByTestId('archi-relation-declared-types').textContent).toBe('TypeA');
     expect(screen.getByTestId('archi-relation-used').textContent).toBe('—');
     expect(screen.queryByTestId('archi-relation-model')).toBeNull();
     expect(callsOf('archi_relation')).toHaveLength(0);
@@ -209,11 +222,18 @@ describe('七段固定序', () => {
   it('应在超长名字与特殊字符时原样渲染且不解析为 HTML', () => {
     const long = 'N'.repeat(1100);
     renderPanel({
-      relation: relation({ description: '<b>不是标签</b>', apis: [long, 'Agent🙂'] }),
+      relation: relation({
+        description: '<b>不是标签</b>',
+        apis: [long, 'Agent🙂'],
+        types: ['<b>TypeName</b>', '类型🎉'],
+      }),
     });
     const declared = screen.getByTestId('archi-relation-declared');
     expect(declared.textContent).toContain(long);
     expect(declared.textContent).toContain('Agent🙂');
+    const types = screen.getByTestId('archi-relation-declared-types');
+    expect(types.textContent).toContain('<b>TypeName</b>');
+    expect(types.textContent).toContain('类型🎉');
     expect(screen.getByTestId('archi-relation-info').querySelector('b')).toBeNull();
   });
 
@@ -249,15 +269,62 @@ describe('七段固定序', () => {
   });
 });
 
-describe('四空态与优先级', () => {
-  it('应在关系未声明 apis 时只渲空态①（不渲染事实四段）', () => {
+describe('两组声明清单（图侧数据源，零取数）', () => {
+  it('应各读自己那张清单并原样呈现', () => {
+    renderPanel({ relation: relation({ apis: ['A', 'B'], types: ['TypeA'] }) });
+    expect(screen.getByTestId('archi-relation-declared').textContent).toBe('A · B');
+    expect(screen.getByTestId('archi-relation-declared-types').textContent).toBe('TypeA');
+    expect(invokeMock.mock.calls).toHaveLength(0);
+  });
+
+  it('应在空清单处显「—」且不塌段（一非一空时两段都在）', () => {
+    renderPanel({ relation: relation({ apis: [], types: ['TypeA'] }) });
+    expect(screen.getByTestId('archi-relation-declared').textContent).toBe('—');
+    expect(screen.getByTestId('archi-relation-declared-types').textContent).toBe('TypeA');
+
+    cleanup();
+    renderPanel({ relation: relation({ apis: ['Token'], types: [] }) });
+    expect(screen.getByTestId('archi-relation-declared').textContent).toBe('Token');
+    expect(screen.getByTestId('archi-relation-declared-types').textContent).toBe('—');
+  });
+
+  it('应在段标题里给出各自的清单长度（与内容同源）', () => {
+    renderPanel({ relation: relation({ apis: ['A', 'B'], types: ['T1', 'T2', 'T3'] }) });
+    const text = screen.getByTestId('archi-relation-info').textContent ?? '';
+    expect(text).toContain('声明 API (2)');
+    expect(text).toContain('声明类型 (3)');
+  });
+});
+
+describe('五空态与优先级', () => {
+  it('应在两清单皆空时只渲空态①（不渲染事实四段）', () => {
     renderPanel({ relation: relation({ apis: [] }) });
-    expect(screen.getByTestId('archi-relation-undeclared').textContent).toContain('未声明依赖 API');
+    expect(screen.getByTestId('archi-relation-undeclared').textContent).toContain(
+      '未声明依赖粒度（选填）',
+    );
     expect(screen.queryByTestId('archi-relation-used')).toBeNull();
     expect(screen.queryByTestId('archi-relation-used-not-declared')).toBeNull();
     expect(screen.queryByTestId('archi-relation-occurrence')).toBeNull();
     expect(screen.queryByTestId('archi-relation-model')).toBeNull();
     expect(screen.queryByTestId('archi-relation-no-import')).toBeNull();
+  });
+
+  it('应在仅声明类型依赖时渲空态（两态互斥、事实四段缺席、零 invoke）', () => {
+    renderPanel({
+      relation: relation({ apis: [], types: ['TypeA'] }),
+      state: state({ detail: null }),
+    });
+    expect(screen.getByTestId('archi-relation-types-only').textContent).toContain('本期不取事实面');
+    expect(screen.queryByTestId('archi-relation-undeclared')).toBeNull();
+    expect(screen.queryByTestId('archi-relation-used')).toBeNull();
+    expect(screen.queryByTestId('archi-relation-used-not-declared')).toBeNull();
+    expect(screen.queryByTestId('archi-relation-occurrence')).toBeNull();
+    expect(screen.queryByTestId('archi-relation-model')).toBeNull();
+    // 声明两段仍按图载荷渲染
+    expect(screen.getByTestId('archi-relation-declared').textContent).toBe('—');
+    expect(screen.getByTestId('archi-relation-declared-types').textContent).toBe('TypeA');
+    // 纯 types 边不取事实面 ⇒ 渲染期零 invoke（零 archi_relation）
+    expect(invokeMock.mock.calls).toHaveLength(0);
   });
 
   it('应在扫描面无命中时渲空态②（声明段照常）', () => {
@@ -342,7 +409,7 @@ describe('四空态与优先级', () => {
     expect(screen.queryByTestId('archi-relation-undeclared')).toBeNull();
   });
 
-  it('应在取数中独立呈现加载态（不占四空态槽位）', () => {
+  it('应在取数中独立呈现加载态（不占五空态槽位）', () => {
     renderPanel({ state: state({ detail: null, loading: true }) });
     expect(screen.getByTestId('archi-relation-loading').textContent).toContain('取数中');
     expect(screen.queryByTestId('archi-relation-error')).toBeNull();
@@ -351,7 +418,7 @@ describe('四空态与优先级', () => {
     expect(screen.queryByTestId('archi-relation-no-import')).toBeNull();
   });
 
-  it('应在错误清除后恢复七段（四空态 testid 全缺席）', () => {
+  it('应在错误清除后恢复八段（五空态 testid 全缺席）', () => {
     const { rerender } = render(
       <RelationInfo
         root={'C:\\demo\\alpha'}

@@ -1776,7 +1776,7 @@ fn decision_prompt写权分工两行恒在场() {
         );
         for needle in [
             "拓扑类（缺元素 / 缺边 / kind 错）⇒ 回 proposal 补拓扑声明",
-            "登记类（entry / path / apis / schema / doc）⇒ 回 dev-design / code-analyze",
+            "登记类（entry / path / apis / types / schema / doc）⇒ 回 dev-design / code-analyze",
         ] {
             assert_eq!(
                 block_count(&prompt, needle),
@@ -1802,7 +1802,7 @@ fn decision_prompt写权分工两行恒在场() {
     );
     for needle in [
         "拓扑类（缺元素 / 缺边 / kind 错）⇒ 回 proposal 补拓扑声明",
-        "登记类（entry / path / apis / schema / doc）⇒ 回 dev-design / code-analyze",
+        "登记类（entry / path / apis / types / schema / doc）⇒ 回 dev-design / code-analyze",
     ] {
         assert_eq!(
             block_count(&bare, needle),
@@ -1860,7 +1860,7 @@ fn decision_prompt零tera源码自证() {
 /// `write_scope_attribution_section` 的同一份措辞对齐）。
 const TOPOLOGY_LINE: &str = "拓扑类（缺元素 / 缺边 / kind 错）⇒ 回 proposal 补拓扑声明";
 const REGISTRATION_LINE: &str =
-    "登记类（entry / path / apis / schema / doc）⇒ 回 dev-design / code-analyze";
+    "登记类（entry / path / apis / types / schema / doc）⇒ 回 dev-design / code-analyze";
 
 /// 段切片：`from`（含）到 `to`（不含）之间的字节（段序断言与逐字节比对用）。
 fn section_slice(text: &str, from: &str, to: &str) -> String {
@@ -2052,5 +2052,57 @@ fn decision_prompt字段面零增删() {
         input.allowed.len(),
         1,
         "白名单仍只由 `allowed_backtrack_phases` 决定（对照段不扩集）"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// 本变更：登记类清单补 `types`（六项）；拓扑类行与其余段面逐字不变
+// ---------------------------------------------------------------------------
+
+/// 旧清单串（五项）：本变更后必须零命中——漏改一处即红（R9 的同族风险）。
+const STALE_REGISTRATION_LIST: &str = "登记类（entry / path / apis / schema / doc）";
+
+/// 正向：写权分工的登记类清单为六项（`entry / path / apis / types / schema / doc`），
+/// 旧五项串零命中。
+#[test]
+fn decision_prompt登记类清单补types() {
+    let prompt = decision_prompt(&base_input());
+    assert_eq!(
+        block_count(
+            &prompt,
+            "登记类（entry / path / apis / types / schema / doc）"
+        ),
+        1,
+        "六项清单全串恰一次：{prompt}"
+    );
+    assert!(
+        !prompt.contains(STALE_REGISTRATION_LIST),
+        "旧五项清单串零命中：{prompt}"
+    );
+    // `types` 只作登记字段全集的一项出现，MUST NOT 被读成已有判据
+    assert!(
+        !prompt.to_lowercase().contains("types finding") && !prompt.contains("types 判据"),
+        "清单只是登记字段全集，零 types 判据措辞：{prompt}"
+    );
+}
+
+/// 边界（同批三处）：`prompt.rs` 内登记类清单字面量恰一处，且拓扑类行仍逐字保留
+/// ——两行仍是一个零入参纯函数产出的静态措辞。
+#[test]
+fn decision_prompt六项清单单源锚() {
+    let source = include_str!("prompt.rs");
+    assert_eq!(
+        source.matches(REGISTRATION_LINE).count(),
+        1,
+        "六项清单在 `prompt.rs` 内恰一处（零第二份副本）"
+    );
+    assert_eq!(
+        source.matches(TOPOLOGY_LINE).count(),
+        1,
+        "拓扑类行逐字保留且恰一处"
+    );
+    assert!(
+        !source.contains(STALE_REGISTRATION_LIST),
+        "`prompt.rs` 内旧五项清单串零命中"
     );
 }

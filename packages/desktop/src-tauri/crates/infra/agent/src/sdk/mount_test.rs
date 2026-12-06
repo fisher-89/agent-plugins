@@ -1777,7 +1777,7 @@ fn archi_drift定义scope词表单点且零多余参数() {
 }
 
 /// 正向：`archi_scaffold` 描述改词典措辞——含「字段词典 / 逐字段一行纪律 / 值域 /
-/// 关系四键 / `kind` 省略取 `composite` / 只读零写盘 / 本工具只出模板」；旧标签（字段序枚举 /
+/// 关系五键 / `kind` 省略取 `composite` / 只读零写盘 / 本工具只出模板」；旧标签（字段序枚举 /
 /// 内联 `metadata` / `path` 必填提示 / 关系模板）**零命中**（正反两向同批落地，R-4），
 /// 写面指路为两个写工具（AC-12a 的 scaffold doc 面）。
 #[test]
@@ -1789,7 +1789,7 @@ fn archi_scaffold定义描述要素() {
         "字段词典",
         "逐字段一行纪律",
         "值域",
-        "关系四键",
+        "关系五键",
         "kind 省略取 composite",
         "只读零写盘",
         "本工具只出模板",
@@ -2356,7 +2356,7 @@ fn 两写工具写档archi执行体() {
 }
 
 /// 正向（穷举）：两份定义 schema 的 `maxLength` / `maxItems` / `maxProperties` 逐字段
-/// 等于 `WRITE_LIMITS`（12 项上限）；`enum` 逐字段等于四份封闭词表的 `as_str` 序。
+/// 等于 `WRITE_LIMITS`（13 项上限）；`enum` 逐字段等于四份封闭词表的 `as_str` 序。
 #[test]
 fn schema上限与enum全由常量派生() {
     let element = lookup(ARCHI_ELEMENT_TOOL)
@@ -2370,7 +2370,7 @@ fn schema上限与enum全由常量派生() {
     let element_properties = &element["properties"];
     let relation_properties = &relation["properties"];
 
-    // 上限 12 项：元素面 9 + 关系面 3（`relation_apis` / `relation_api` / `text` 两面共值）。
+    // 上限 13 项：元素面 9 + 关系面 4（`relation_apis` / `relation_api` / `relation_types` / `text` 两面共值）。
     assert_eq!(element_properties["element"]["maxLength"], WRITE_LIMITS.fqn);
     assert_eq!(
         element_properties["path"]["maxItems"],
@@ -2421,6 +2421,22 @@ fn schema上限与enum全由常量派生() {
         relation_properties["apis"]["maxItems"],
         WRITE_LIMITS.relation_apis
     );
+    assert_eq!(
+        element_properties["relations"]["items"]["properties"]["types"]["maxItems"],
+        WRITE_LIMITS.relation_types
+    );
+    assert_eq!(
+        element_properties["relations"]["items"]["properties"]["types"]["items"]["maxLength"],
+        WRITE_LIMITS.relation_api
+    );
+    assert_eq!(
+        relation_properties["types"]["maxItems"],
+        WRITE_LIMITS.relation_types
+    );
+    assert_eq!(
+        relation_properties["types"]["items"]["maxLength"],
+        WRITE_LIMITS.relation_api
+    );
 
     // enum 四面：`action`（两处）/ `kind` / `gate` / `api` 逐值等于 `as_str` 序。
     let expected = |values: Vec<&'static str>| serde_json::json!(values);
@@ -2466,7 +2482,7 @@ fn schema上限与enum全由常量派生() {
     );
 }
 
-/// 边界：数字单点——十二个限额数字各只在 `WRITE_LIMITS` 构造处出现；schema 的限位键
+/// 边界：数字单点——十三个限额数字各只在 `WRITE_LIMITS` 构造处出现；schema 的限位键
 /// 零裸数字（全由 `WRITE_LIMITS.<字段>` 引用）。
 #[test]
 fn 限额数字单点() {
@@ -2488,6 +2504,7 @@ fn 限额数字单点() {
         ("relations", 64),
         ("relation_apis", 32),
         ("relation_api", 128),
+        ("relation_types", 32),
         ("text", 512),
         ("pointer", 1024),
         ("file", 256),
@@ -3493,6 +3510,113 @@ fn 旧口径整面离场且兄弟描述零波及() {
         assert_eq!(
             mounts[0].definition.description, by_lookup.description,
             "{name} 描述单源（清单与 `lookup` 零第二份）"
+        );
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 本变更：两处参数面的 `types`（上限单点 + 描述三态 + 只写名字）
+// ---------------------------------------------------------------------------
+
+/// 正向：两处参数面的 `types` 形状与描述——`array` + `maxItems` 取
+/// `WRITE_LIMITS.relation_types` + `items.maxLength` 取 `WRITE_LIMITS.relation_api`，
+/// 描述写明「只写名字」与「省略 = 不动，[] = 清键」。
+#[test]
+fn schema两处types形状与描述同源() {
+    let element = lookup(ARCHI_ELEMENT_TOOL)
+        .expect("元素写在案")
+        .parameters
+        .clone();
+    let relation = lookup(ARCHI_RELATION_TOOL)
+        .expect("关系写在案")
+        .parameters
+        .clone();
+
+    let inline = element["properties"]["relations"]["items"]["properties"]["types"].clone();
+    let top = relation["properties"]["types"].clone();
+    for (label, property) in [("relations[].types", &inline), ("types", &top)] {
+        assert_eq!(
+            property["type"],
+            serde_json::json!("array"),
+            "{label} 是数组"
+        );
+        assert_eq!(
+            property["maxItems"],
+            serde_json::json!(WRITE_LIMITS.relation_types),
+            "{label} 的条数上限取 `relation_types`"
+        );
+        assert_eq!(
+            property["items"]["maxLength"],
+            serde_json::json!(WRITE_LIMITS.relation_api),
+            "{label} 的单项长度复用 `relation_api`"
+        );
+        let description = property["description"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{label} 描述为字符串"));
+        for piece in ["只写名字", "省略 = 不动，[] = 清键"] {
+            assert!(
+                description.contains(piece),
+                "{label} 描述含 `{piece}`：{description}"
+            );
+        }
+    }
+
+    // 属性位置：`types` 落在 `apis` 之后（同一份 schema 字面量的书写序）
+    let source = source_of("src/sdk/mount.rs");
+    let apis_at = source.find("\"apis\": {").expect("`apis` 属性在案");
+    let types_at = source.find("\"types\": {").expect("`types` 属性在案");
+    assert!(apis_at < types_at, "`types` 书写在 `apis` 之后");
+}
+
+/// 正向：`relations` 描述的三态与三句纪律——「action = delete 项不得带 desc / apis /
+/// types」+「省略 / [] = 出边不动」+「同批 to 唯一」+「只作用于目标文件」逐字保留。
+#[test]
+fn relations描述扩到三字段且既有三句逐字保留() {
+    let element = lookup(ARCHI_ELEMENT_TOOL)
+        .expect("元素写在案")
+        .parameters
+        .clone();
+    let description = element["properties"]["relations"]["description"]
+        .as_str()
+        .expect("relations 描述为字符串")
+        .to_owned();
+    for piece in [
+        "不得带 desc / apis / types",
+        "省略 / [] = 出边不动",
+        "同批 to 唯一",
+        "只作用于目标文件",
+    ] {
+        assert!(
+            description.contains(piece),
+            "描述含 `{piece}`：{description}"
+        );
+    }
+}
+
+/// 正向：`archi_scaffold` 描述由「关系四键模板」改「关系五键模板」，其余语义逐字不变。
+#[test]
+fn archi_scaffold描述改关系五键() {
+    let description = lookup(ARCHI_SCAFFOLD_TOOL)
+        .expect("定义在案")
+        .description
+        .clone();
+    assert!(
+        description.contains("关系五键"),
+        "描述改五键：{description}"
+    );
+    assert!(
+        !description.contains("关系四键"),
+        "旧四键措辞零命中：{description}"
+    );
+    for piece in [
+        "字段词典",
+        "只读零写盘",
+        "本工具只出模板",
+        "kind 省略取 composite",
+    ] {
+        assert!(
+            description.contains(piece),
+            "既有词典要素保留 `{piece}`：{description}"
         );
     }
 }

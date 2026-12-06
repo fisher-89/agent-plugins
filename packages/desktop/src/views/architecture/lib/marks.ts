@@ -1,21 +1,24 @@
+import type { ArchiRelation } from '../../../types/generated/bindings';
+
 /**
- * 漂移标记 → 视觉映射（封闭词汇，纯函数）。
+ * 边的两条视觉通道（封闭词汇 / 声明形态，两个纯函数各管一条）。
  *
- * 边四值：`none` 实线（本期恒此值）/ `unfulfilled` 灰虚线 / `crossKind` 橙虚线 /
- * `exempt` 灰实线。词汇**外**的值退化为中性
- * 样式且不抛错（标记扩展走「改能力 spec + 同步对拍语料」两处，不得静默新增）。
+ * **颜色 = 边标记**（`edgeVisual`）：`none` 主色 / `unfulfilled` 红 / `crossKind` 橙 /
+ * `exempt` 灰实线。词汇**外**的值退化为中性且不抛错（标记扩展走「改能力 spec + 同步
+ * 对拍语料」两处，不得静默新增）。
+ *
+ * **线形 = 声明形态**（`granularityDash`）：只声明了类型依赖（`types` 非空、`apis`
+ * 空）走虚线，其余实线。两条通道互不读取——形状不因状态变、颜色不因清单变。
  *
  * 标记的**产生**（何时算漂移）不在本模块——本期生产者恒空，渲染契约先立。
  */
 export interface EdgeVisual {
   /** 描边色（CSS 变量，随主题） */
   stroke: string;
-  /** 虚线模式（null = 实线） */
-  dasharray: string | null;
 }
 
 /**
- * 边标记 → 描边视觉；词汇外与 `none` 同款中性。
+ * 边标记 → 描边色；词汇外与 `none` 同款中性。
  *
  * 入参按 `string` 收面（`EdgeMark` 是其子集）：词汇封闭由退化分支承载——运行时
  * 拿到的词汇外值不崩溃、不空白，扩展词汇仍须「改能力 spec + 同步对拍语料」两处。
@@ -23,12 +26,23 @@ export interface EdgeVisual {
 export function edgeVisual(mark: string): EdgeVisual {
   switch (mark) {
     case 'unfulfilled':
-      return { stroke: 'var(--muted-foreground)', dasharray: '6 4' };
+      return { stroke: 'var(--fail)' };
     case 'crossKind':
-      return { stroke: 'var(--warn)', dasharray: '4 3' };
+      return { stroke: 'var(--warn)' };
     case 'exempt':
-      return { stroke: 'var(--muted-foreground)', dasharray: null };
+      return { stroke: 'var(--muted-foreground)' };
     default:
-      return { stroke: 'var(--chart-2)', dasharray: null };
+      return { stroke: 'var(--chart-2)' };
   }
+}
+
+/**
+ * 关系声明形态 → 虚线模式（`null` = 实线）。
+ *
+ * 只读两张清单、**不读 `mark`**：线形的唯一生产者是声明形态。纯 `types` 边（值面
+ * 无声明、类型面有声明）走虚线，`apis` 非空与两者皆空都走实线——`apis` 优先是刻意
+ * 的，一条边同时借值与借类型时中线标记仍按 `apis` 落点。
+ */
+export function granularityDash(relation: Pick<ArchiRelation, 'apis' | 'types'>): string | null {
+  return relation.apis.length === 0 && relation.types.length > 0 ? '6 4' : null;
 }

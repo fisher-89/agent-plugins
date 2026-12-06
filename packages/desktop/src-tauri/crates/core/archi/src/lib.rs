@@ -93,6 +93,8 @@ mod dto_test;
 #[cfg(test)]
 mod graph_test;
 #[cfg(test)]
+mod lib_test;
+#[cfg(test)]
 mod model_test;
 #[cfg(test)]
 mod relation_test;

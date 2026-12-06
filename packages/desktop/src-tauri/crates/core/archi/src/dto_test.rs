@@ -1027,6 +1027,7 @@ fn 缺省与可选字段显式线形() {
         mark: EdgeMark::None,
         reason: None,
         apis: Vec::new(),
+        types: Vec::new(),
     };
     let value = serde_json::to_value(&relation).expect("序列化成功");
     assert_eq!(value["reason"], json!(null), "reason 恒 null 显式在场");
@@ -3746,7 +3747,7 @@ fn relation投影apis三态原文序() {
     }
 }
 
-/// 边界：省略 `apis` → 投影 `apis: []` 仍**在场**（字段不省略，线格式出现 `"apis": []`）。
+/// 边界：省略 `apis` / `types` → 投影两字段仍**在场**（字段不省略，线格式出现空数组）。
 #[test]
 fn relation投影apis字段不省略() {
     let temp = TempDir::new("relation-apis-absent");
@@ -3761,6 +3762,11 @@ fn relation投影apis字段不省略() {
     let graph = dto::graph_view(temp.root()).expect("健康模型应 Ok");
     let value = serde_json::to_value(&graph.relations[0]).expect("序列化成功");
     assert_eq!(value["apis"], json!([]), "空数组仍出线（不省略字段）");
+    assert_eq!(
+        value["types"],
+        json!([]),
+        "`types` 空数组同样出线（零归一的投影拷贝）"
+    );
     let keys: Vec<&str> = value
         .as_object()
         .expect("关系为对象")
@@ -3769,8 +3775,16 @@ fn relation投影apis字段不省略() {
         .collect();
     assert_eq!(
         keys,
-        vec!["from", "to", "description", "mark", "reason", "apis"],
-        "`apis` 为末尾第六字段（前五字段零位移）"
+        vec![
+            "from",
+            "to",
+            "description",
+            "mark",
+            "reason",
+            "apis",
+            "types"
+        ],
+        "`types` 为末尾第七字段（前六字段零位移）"
     );
 }
 

@@ -29,7 +29,7 @@ use crate::LocalArchiCheck;
 /// （`elementExists` / `kind` / `hierarchy` / `relation`）只有 `proposal` 能补；登记层
 /// （`relationApis` / `path` / `entry` / `schema` / `doc`）改登记字段或补资产。MUST NOT
 /// 拆成两个常量、MUST NOT 在 `prompts/` 静态角色 md 里另存第二份副本。
-const FIX_HINT: &str = "拓扑类（缺元素 / 缺边 / kind 错）：先按模型改代码；若真实设计如此，应回 proposal 补拓扑声明，MUST NOT 在此处硬改代码消违例\n登记类（entry / path / apis / schema / doc）：改登记字段或补资产（本相位可写）；MUST NOT 改拓扑来迁就实现";
+const FIX_HINT: &str = "拓扑类（缺元素 / 缺边 / kind 错）：先按模型改代码；若真实设计如此，应回 proposal 补拓扑声明，MUST NOT 在此处硬改代码消违例\n登记类（entry / path / apis / types / schema / doc）：改登记字段或补资产（本相位可写）；MUST NOT 改拓扑来迁就实现";
 
 /// 截断留痕尾注。
 const TRUNCATED: &str = "…（已截断，全量见报告文件）";

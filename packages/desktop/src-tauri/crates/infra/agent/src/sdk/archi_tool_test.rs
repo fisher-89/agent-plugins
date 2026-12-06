@@ -1377,8 +1377,9 @@ async fn archi_scaffold草稿零结构诊断() {
     }
 }
 
-/// 边界：关系部分全为注释行（零裸 `[[relation]]` 表，避免 `missingField`），四键齐备
-/// ——`apis` 行与其选填纪律在场（形态教学单源：模型语料里零 `apis`，模板是唯一教学点）。
+/// 边界：关系部分全为注释行（零裸 `[[relation]]` 表，避免 `missingField`），五键齐备
+/// ——`apis` / `types` 两行与其选填纪律在场（形态教学单源：模型语料里零两张清单，模板
+/// 是唯一教学点）。
 #[tokio::test]
 async fn archi_scaffold关系块全注释() {
     let dir = healthy("scaffold-relation");
@@ -1386,10 +1387,16 @@ async fn archi_scaffold关系块全注释() {
     let value = execute_json(&context, crate::sdk::tools::ARCHI_SCAFFOLD_TOOL, json!({})).await;
     let draft = value["draft"].as_str().expect("草稿为字符串");
     assert!(draft.contains("# [[relation]]"), "关系模板以注释给出");
-    for key in ["# from = ", "# to = ", "# desc = ", "# apis = "] {
+    for key in [
+        "# from = ",
+        "# to = ",
+        "# desc = ",
+        "# apis = ",
+        "# types = ",
+    ] {
         assert!(
             draft.contains(key),
-            "关系四键之一以注释在场 `{key}`：{draft}"
+            "关系五键之一以注释在场 `{key}`：{draft}"
         );
     }
     for needle in ["只写名字", "可留空", "生成物面留空", "archi_drift"] {
@@ -1851,9 +1858,9 @@ async fn archi_scaffold模板值域逐值且零诊断词() {
     }
 }
 
-/// 正向（AC-1）：`entry` 单值纪律、`metadata` 块三 needle、`apis` 块八 needle——块一律按
-/// 「`# {f}：` 行到下一空行」取（续行扩写免疫，单行断法必假）；末行块取到文末零截断；
-/// `entry` 行内限定反例。
+/// 正向：`entry` 单值纪律、`metadata` 块三 needle、`apis` 块八 needle——块一律按
+/// 「`# {f}：` 行到下一空行」取（续行扩写免疫，单行断法必假）；`apis` 块由空行收边、
+/// `# types` 为末块（取到文末）；`entry` 行内限定反例。
 #[tokio::test]
 async fn archi_scaffold模板值面纪律四条() {
     let dir = healthy("scaffold-value-face");
@@ -1920,7 +1927,11 @@ async fn archi_scaffold模板值面纪律四条() {
             .last()
             .unwrap_or_default()
             .contains("archi_drift"),
-        "`apis` 块取到文末（无后继空行、零截断）：{apis_block}"
+        "`apis` 块由空行自然收边（`# types` 成末块，`apis` 块零截断）：{apis_block}"
+    );
+    assert!(
+        apis_block.lines().count() >= 2,
+        "`apis` 块含首行 + 续行：{apis_block}"
     );
     let tail = block_starting_with("# apis：末行块\n# 续行无空行收尾", "# apis：");
     assert_eq!(tail.lines().count(), 2, "无后继空行即取到文末");
@@ -2488,7 +2499,7 @@ async fn 关系写薄形无计数() {
     assert_eq!(
         payload["changed"],
         json!(["desc"]),
-        "changed ⊆ {{desc, apis}}"
+        "changed ⊆ {{desc, apis, types}}"
     );
     assert!(
         payload["file"]
@@ -4299,7 +4310,7 @@ async fn 组合链路盘上文本等于计划文本且重放零搬迁() {
     let file = core_model_path(dir.path());
     let source_before = fs::read_to_string(&file).expect("读模型失败");
 
-    let planned = archi::edit::plan_relation_upsert(dir.path(), "A", "Z", None, None, None)
+    let planned = archi::edit::plan_relation_upsert(dir.path(), "A", "Z", None, None, None, None)
         .expect("同一计划应成功");
     assert!(planned.reordered.moved >= 1, "计划面已报搬迁");
 
@@ -5673,5 +5684,472 @@ async fn archi_element非法形态与写闸拒收() {
         fs::read(&model_file).expect("读模型失败"),
         before,
         "写没发生 ⇒ 模型字节零变化（无第 6 条可报）"
+    );
+}
+
+// ===========================================================================
+// 本变更：两处参数面的 `types`（三态 / E1 上限 / 幂等重放）与草稿载体
+// ===========================================================================
+
+/// 正向 / 边界：`archi_relation` 的 `types` 三态——给值设值（原文序）、省略不动、
+/// `[]` 与 `null` 同义清键（磁盘零 `types` 行，MUST NOT 渲染空数组）。
+#[tokio::test]
+async fn 关系写types三态与省略不动() {
+    let dir = healthy("relation-types-three-state");
+    let context = with_protect(dir.path());
+    let file = core_model_path(dir.path());
+
+    let written = execute_json(
+        &context,
+        ARCHI_RELATION_TOOL,
+        json!({
+            "action": "upsert",
+            "from": "App.Auth",
+            "to": "App.Billing",
+            "types": ["TypeB", "TypeA"],
+        }),
+    )
+    .await;
+    assert_eq!(written["changed"], json!(["types"]), "只改 types");
+    let text = fs::read_to_string(&file).expect("读模型失败");
+    let line = text
+        .lines()
+        .find(|line| line.trim_start().starts_with("types = "))
+        .unwrap_or_else(|| panic!("`types` 行应在案：\n{text}"))
+        .to_owned();
+    let first = line.find("\"TypeB\"").expect("首项在案");
+    let second = line.find("\"TypeA\"").expect("次项在案");
+    assert!(first < second, "原文序落盘（零归一）：{line}");
+
+    let omitted = execute_json(
+        &context,
+        ARCHI_RELATION_TOOL,
+        json!({
+            "action": "upsert",
+            "from": "App.Auth",
+            "to": "App.Billing",
+            "desc": "认证调用计费",
+        }),
+    )
+    .await;
+    assert_eq!(
+        omitted["changed"],
+        json!([]),
+        "省略 types 且 desc 同值 ⇒ changed 空"
+    );
+    let kept = fs::read_to_string(&file).expect("读模型失败");
+    assert!(
+        kept.contains("TypeB") && kept.contains("TypeA"),
+        "省略 ⇒ 磁盘 types 不变"
+    );
+
+    let cleared = execute_json(
+        &context,
+        ARCHI_RELATION_TOOL,
+        json!({
+            "action": "upsert",
+            "from": "App.Auth",
+            "to": "App.Billing",
+            "types": [],
+        }),
+    )
+    .await;
+    assert_eq!(cleared["changed"], json!(["types"]), "清键算变化");
+    let text = fs::read_to_string(&file).expect("读模型失败");
+    assert!(!text.contains("types"), "零 types 行：\n{text}");
+
+    let nulled = execute_json(
+        &context,
+        ARCHI_RELATION_TOOL,
+        json!({
+            "action": "upsert",
+            "from": "App.Auth",
+            "to": "App.Billing",
+            "types": null,
+        }),
+    )
+    .await;
+    assert_eq!(nulled["changed"], json!([]), "null 与 [] 同义（已是空态）");
+    assert_eq!(
+        nulled["hash"], cleared["hash"],
+        "两态响应面逐字一致（同文本同哈希）"
+    );
+}
+
+/// 边界：`changed` 是 `desc` / `apis` / `types` 的完整子集面——只改 `apis` ⇒ `["apis"]`、
+/// 三字段同改 ⇒ 恰三项（序 `desc` / `apis` / `types`）、同值重放 ⇒ 空数组。
+#[tokio::test]
+async fn 关系写changed子集三态() {
+    let dir = healthy("relation-changed-subset");
+    let context = with_protect(dir.path());
+
+    let only_apis = execute_json(
+        &context,
+        ARCHI_RELATION_TOOL,
+        json!({
+            "action": "upsert",
+            "from": "App.Auth",
+            "to": "App.Billing",
+            "apis": ["Token"],
+        }),
+    )
+    .await;
+    assert_eq!(only_apis["changed"], json!(["apis"]), "只改 apis ⇒ 恰一项");
+
+    let all_three = json!({
+        "action": "upsert",
+        "from": "App.Auth",
+        "to": "App.Billing",
+        "desc": "新的说明",
+        "apis": ["Token", "Session"],
+        "types": ["TypeA"],
+    });
+    let all = execute_json(&context, ARCHI_RELATION_TOOL, all_three.clone()).await;
+    assert_eq!(
+        all["changed"],
+        json!(["desc", "apis", "types"]),
+        "三字段同改 ⇒ 恰三项且零越界项"
+    );
+
+    let same = execute_json(&context, ARCHI_RELATION_TOOL, all_three).await;
+    assert_eq!(same["changed"], json!([]), "同值重放 ⇒ changed 空");
+}
+
+/// 异常（E1 上限）：`types` 33 项 / 单项 129 字符 / 元素非字符串各 `Err`，文案点名字段
+/// 与上限（数字取自 `WRITE_LIMITS`），磁盘零改动。
+#[tokio::test]
+async fn 关系写types超限与类型面拒且零落盘() {
+    let dir = healthy("relation-types-limits");
+    let context = with_protect(dir.path());
+    let file = core_model_path(dir.path());
+    let before = fs::read_to_string(&file).expect("读模型失败");
+
+    let too_many: Vec<String> = (0..=WRITE_LIMITS.relation_types)
+        .map(|index| format!("T{index}"))
+        .collect();
+    let error = context
+        .execute(
+            ARCHI_RELATION_TOOL,
+            &json!({
+                "action": "upsert",
+                "from": "App.Auth",
+                "to": "App.Billing",
+                "types": too_many,
+            }),
+        )
+        .await
+        .expect_err("项数超限必须 Err");
+    assert!(error.contains("types 超上限"), "点名字段与上限：{error}");
+    assert!(
+        error.contains(&format!(
+            "{} 项 > {}",
+            WRITE_LIMITS.relation_types + 1,
+            WRITE_LIMITS.relation_types
+        )),
+        "上限数字取自 `relation_types`：{error}"
+    );
+
+    let long = "x".repeat(WRITE_LIMITS.relation_api + 1);
+    let error = context
+        .execute(
+            ARCHI_RELATION_TOOL,
+            &json!({
+                "action": "upsert",
+                "from": "App.Auth",
+                "to": "App.Billing",
+                "types": [long],
+            }),
+        )
+        .await
+        .expect_err("单项超长必须 Err");
+    assert!(
+        error.contains("types[0] 超上限"),
+        "单项长度复用 `relation_api`：{error}"
+    );
+    assert!(
+        error.contains(&format!(
+            "{} > {}",
+            WRITE_LIMITS.relation_api + 1,
+            WRITE_LIMITS.relation_api
+        )),
+        "单一阈值来源：{error}"
+    );
+
+    for element in [json!(1), json!({}), json!(null)] {
+        let error = context
+            .execute(
+                ARCHI_RELATION_TOOL,
+                &json!({
+                    "action": "upsert",
+                    "from": "App.Auth",
+                    "to": "App.Billing",
+                    "types": [element.clone()],
+                }),
+            )
+            .await
+            .expect_err("元素非字符串必须 Err");
+        assert!(
+            error.contains("types[0] 必须是字符串"),
+            "类型面违例点名到项（{element}）：{error}"
+        );
+    }
+
+    assert_eq!(
+        fs::read_to_string(&file).expect("读模型失败"),
+        before,
+        "失败面零落盘"
+    );
+}
+
+/// 正向：内联出边两键并存（`apis` + `types`）——落盘两键同在，四计数记 `updated`；
+/// `changed` 面只列元素字段（关系改值经 `relations` 四计数报出，零越界项）。
+#[tokio::test]
+async fn 内联出边types与apis并存() {
+    let dir = healthy("element-inline-types");
+    let context = with_protect(dir.path());
+    let payload = element_write(
+        &context,
+        json!({
+            "action": "upsert",
+            "element": "App.Auth",
+            "relations": [{ "to": "App.Billing", "apis": ["Token"], "types": ["TypeA"] }],
+        }),
+    )
+    .await;
+
+    let changed: Vec<&str> = payload["changed"]
+        .as_array()
+        .expect("changed 为数组")
+        .iter()
+        .map(|field| field.as_str().expect("字段名为串"))
+        .collect();
+    assert!(
+        changed
+            .iter()
+            .all(|field| !["apis", "types"].contains(field)),
+        "`changed` 只列元素字段：{changed:?}"
+    );
+    assert_eq!(
+        payload["relations"],
+        json!({ "created": 0, "updated": 1, "deleted": 0, "unchanged": 0 }),
+        "既有边改值 ⇒ updated 一条"
+    );
+    let text = fs::read_to_string(core_model_path(dir.path())).expect("读模型失败");
+    assert!(
+        text.contains("apis = [\"Token\"]") && text.contains("types = [\"TypeA\"]"),
+        "两键并存落盘：\n{text}"
+    );
+}
+
+/// 异常：内联 `action = delete` 带 `types` ⇒ `Err`，文案含三字段（互斥判据仍在
+/// `archi::edit`，工具面零复写）。
+#[tokio::test]
+async fn 内联删边带types被拒() {
+    let dir = healthy("element-inline-types-delete");
+    let context = with_protect(dir.path());
+    let error = context
+        .execute(
+            ARCHI_ELEMENT_TOOL,
+            &json!({
+                "action": "upsert",
+                "element": "App.Auth",
+                "relations": [{ "to": "App.Billing", "action": "delete", "types": ["TypeA"] }],
+            }),
+        )
+        .await
+        .expect_err("删边带字段必须 Err");
+    assert!(
+        error.contains("desc / apis / types"),
+        "文案互斥扩到三字段：{error}"
+    );
+}
+
+/// 边界：两处参数面同限——`relations[].types` 与 `archi_relation` 的 `types` 同文案
+/// 同阈值（上限单点，零第二份数字）。
+#[tokio::test]
+async fn 两处types参数面同限() {
+    let dir = healthy("relation-types-same-limit");
+    let context = with_protect(dir.path());
+    let too_many: Vec<String> = (0..=WRITE_LIMITS.relation_types)
+        .map(|index| format!("T{index}"))
+        .collect();
+
+    let from_element = context
+        .execute(
+            ARCHI_ELEMENT_TOOL,
+            &json!({
+                "action": "upsert",
+                "element": "App.Auth",
+                "relations": [{ "to": "App.Billing", "types": too_many }],
+            }),
+        )
+        .await
+        .expect_err("内联参数面超限必须 Err");
+    assert!(
+        from_element.contains("relations[1].types 超上限"),
+        "内联面点名字段：{from_element}"
+    );
+    // 项数阈值串逐字同源（同一份 `WRITE_LIMITS`，零第二份数字）
+    let count_threshold = format!(
+        "{} 项 > {}",
+        WRITE_LIMITS.relation_types + 1,
+        WRITE_LIMITS.relation_types
+    );
+    assert!(
+        from_element.contains(&count_threshold),
+        "内联面与顶层 `types` 同项数阈值串 `{count_threshold}`：{from_element}"
+    );
+
+    let long = "x".repeat(WRITE_LIMITS.relation_api + 1);
+    let from_element = context
+        .execute(
+            ARCHI_ELEMENT_TOOL,
+            &json!({
+                "action": "upsert",
+                "element": "App.Auth",
+                "relations": [{ "to": "App.Billing", "types": [long] }],
+            }),
+        )
+        .await
+        .expect_err("内联单项超长必须 Err");
+    assert!(
+        from_element.contains("relations[1].types[0] 超上限"),
+        "内联面单项点名：{from_element}"
+    );
+    // 单项长度阈值复用 `relation_api`（与 `apis` 同阈值，零第二份数字）
+    let length_threshold = format!(
+        "{} > {} 字符",
+        WRITE_LIMITS.relation_api + 1,
+        WRITE_LIMITS.relation_api
+    );
+    assert!(
+        from_element.contains(&length_threshold),
+        "内联面与顶层 `types` 同字符阈值串 `{length_threshold}`：{from_element}"
+    );
+}
+
+/// 异常：形态越界只由 parser 自证——`types` 含空白与跨清单同名都是「写后重解析」出的
+/// `invalidValue`，工具面零形态判据。
+#[tokio::test]
+async fn 关系写types形态越界由重解析自证() {
+    let dir = healthy("relation-types-self-check");
+    let context = with_protect(dir.path());
+    let file = core_model_path(dir.path());
+    let before = fs::read_to_string(&file).expect("读模型失败");
+
+    let error = context
+        .execute(
+            ARCHI_RELATION_TOOL,
+            &json!({
+                "action": "upsert",
+                "from": "App.Auth",
+                "to": "App.Billing",
+                "types": ["a b"],
+            }),
+        )
+        .await
+        .expect_err("含空白应被写后重解析拒收");
+    assert!(
+        error.contains("invalidValue"),
+        "自证文案列出诊断种类：{error}"
+    );
+
+    let error = context
+        .execute(
+            ARCHI_RELATION_TOOL,
+            &json!({
+                "action": "upsert",
+                "from": "App.Auth",
+                "to": "App.Billing",
+                "apis": ["Token"],
+                "types": ["Token"],
+            }),
+        )
+        .await
+        .expect_err("跨清单同名应被写后重解析拒收");
+    assert!(
+        error.contains("invalidValue"),
+        "同类自证（第六拒只在 parser）：{error}"
+    );
+
+    assert_eq!(
+        fs::read_to_string(&file).expect("读模型失败"),
+        before,
+        "自证失败零落盘"
+    );
+}
+
+/// 边界：`types` 连写两次即幂等——第二轮 `changed` 空、`created` false、
+/// `reordered` 零值形态、盘上字节与首轮逐字节相等。
+#[tokio::test]
+async fn 关系写types连写两次即幂等() {
+    let dir = healthy("relation-types-idempotent");
+    let context = with_protect(dir.path());
+    let file = core_model_path(dir.path());
+    let input = json!({
+        "action": "upsert",
+        "from": "App.Auth",
+        "to": "App.Billing",
+        "types": ["TypeA"],
+    });
+
+    let first = execute_json(&context, ARCHI_RELATION_TOOL, input.clone()).await;
+    assert_eq!(first["changed"], json!(["types"]), "首轮改值");
+    assert_eq!(first["created"], json!(false), "既有边不是新建");
+    let after_first = fs::read_to_string(&file).expect("读模型失败");
+
+    let second = execute_json(&context, ARCHI_RELATION_TOOL, input).await;
+    assert_eq!(second["changed"], json!([]), "重放 ⇒ changed 空");
+    assert_eq!(second["created"], json!(false), "重放仍非新建");
+    assert_eq!(
+        second["reordered"],
+        json!({ "moved": 0, "blocks": [] }),
+        "重放零搬迁"
+    );
+    assert_eq!(second["hash"], first["hash"], "同文本同哈希");
+    assert_eq!(
+        fs::read_to_string(&file).expect("读模型失败"),
+        after_first,
+        "重放零字节变化"
+    );
+}
+
+/// 正向：草稿的 `# types` 行首载体 + 六条纪律 + 块序（`# types` 为末块），三条行首
+/// 匹配互不顶替。
+#[tokio::test]
+async fn 草稿types块载体与六条纪律() {
+    let dir = healthy("scaffold-types");
+    let context = ArchiContext::new(dir.path().to_path_buf());
+    let value = execute_json(&context, ARCHI_SCAFFOLD_TOOL, json!({})).await;
+    let draft = value["draft"].as_str().expect("草稿为字符串");
+
+    for key in ["# api = ", "# apis = ", "# types = "] {
+        assert_eq!(
+            draft
+                .lines()
+                .filter(|line| line.trim_start().starts_with(key))
+                .count(),
+            1,
+            "三条行首匹配各自唯一命中（互不顶替）`{key}`：{draft}"
+        );
+    }
+    for piece in [
+        "只写名字",
+        "逐项非空",
+        "同名不重复",
+        "`types = []` 与省略同义",
+        "与 apis 撞名被拒",
+        "生成物面留空",
+        "archi_drift",
+    ] {
+        assert!(draft.contains(piece), "types 纪律 `{piece}` 在场：{draft}");
+    }
+
+    let apis_at = draft.find("# apis = ").expect("`# apis` 在案");
+    let types_at = draft.find("# types = ").expect("`# types` 在案");
+    assert!(apis_at < types_at, "`# types` 排在 `# apis` 之后");
+    assert!(
+        draft.trim_end().ends_with("archi_drift"),
+        "`# types` 为末块（取到文末）：{draft}"
     );
 }

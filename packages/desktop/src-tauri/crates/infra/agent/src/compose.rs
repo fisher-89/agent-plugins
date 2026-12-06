@@ -226,7 +226,7 @@ fn change_phase_role(source_ref: &str) -> Option<(&str, &str)> {
 /// evaluator 发读数工具的充分理由）。
 ///
 /// **`api` / `generate` 的可下发格收为两处登记相位**（`dev-design` / `code-analyze`）：
-/// 登记字段（`entry` / `path` / `apis`）与接口定义的真值来自代码与磁盘事实，只有掌握事实的
+/// 登记字段（`entry` / `path` / `apis` / `types`）与接口定义的真值来自代码与磁盘事实，只有掌握事实的
 /// 相位才该写它们；`proposal` 因而撤掉这两个工具（`bootstrap` / `link` / 生成物刷新在
 /// 「预测」阶段没有真值可对）。`api` 是**只读**档，撤面不撤写权——两模型写工具的矩阵集与
 /// [`model_write_lock`] 的同集纪律逐字不变（`generate` 不在该对拍集，见下）。

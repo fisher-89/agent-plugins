@@ -969,6 +969,7 @@ export const ArchiRelationSchema = z.strictObject({
 	get mark() { return EdgeMarkSchema; },
 	get reason() { return z.string().nullable(); },
 	get apis() { return z.array(z.string()); },
+	get types() { return z.array(z.string()); },
 });
 
 export const ArchiRelationDetailSchema = z.strictObject({

@@ -1,0 +1,3837 @@
+diff --git a/crates/core/archi/src/diff_test.rs b/crates/core/archi/src/diff_test.rs
+index 0c4b1ccb4176..07b56973983c 100644
+--- a/crates/core/archi/src/diff_test.rs
++++ b/crates/core/archi/src/diff_test.rs
+@@ -41,6 +41,7 @@ fn relation(from: &str, to: &str) -> Relation {
+         to: to.to_owned(),
+         description: None,
+         apis: Vec::new(),
++        types: Vec::new(),
+         file: ".dev-team/architecture/graph/model/01-core.toml".to_owned(),
+         line: 2,
+         span: None,
+diff --git a/crates/core/archi/src/dto.rs b/crates/core/archi/src/dto.rs
+index 055274c2efcc..1db8e3d20c5b 100644
+--- a/crates/core/archi/src/dto.rs
++++ b/crates/core/archi/src/dto.rs
+@@ -451,6 +451,10 @@ pub struct ArchiRelation {
+     /// 依赖 API 名清单（模型字段的投影拷贝、**字段不省略**、顺序按模型原文；空数组
+     /// = 未声明 API 粒度）。画布据此在点开前呈现声明清单，零额外取数
+     pub apis: Vec<String>,
++    /// 依赖类型 / 定义名清单（模型字段的投影拷贝、**字段不省略**、顺序按模型原文；
++    /// 空数组 = 未声明类型粒度）。与 [`Self::apis`] 互不充抵：画布的线形只看这两张
++    /// 清单，面板的「声明类型」段也直接从这里读，零额外取数
++    pub types: Vec<String>,
+ }
+ 
+ /// 单条关系的详情投影（`archi_relation` 的出参）。
+@@ -460,6 +464,10 @@ pub struct ArchiRelation {
+ /// `declaredNotUsed`）+ 命中点（`occurrences`，复用 [`ArchiDriftOccurrence`]）。
+ /// 两桶由 `drift::api_buckets` 求差（**同一纯函数**，命令层零领域规则）；
+ /// **不是一次检查**：不出 `status` / `passed`、不组装报告、零缓存、零写盘。
++///
++/// `types` **不进 detail**（本字段面无 `types`）：类型粒度本期无事实面可取，塞进来只会
++/// 得到永远为空的两桶与命中点。面板的声明清单从 `archi_graph` 的图载荷读，纯 `types`
++/// 边因此零 invoke——这条边界是刻意的，不是遗漏。
+ #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+ #[serde(rename_all = "camelCase")]
+ pub struct ArchiRelationDetail {
+@@ -953,6 +961,7 @@ fn to_relation(relation: &Relation) -> ArchiRelation {
+         mark: EdgeMark::None,
+         reason: None,
+         apis: relation.apis.clone(),
++        types: relation.types.clone(),
+     }
+ }
+ 
+diff --git a/crates/core/archi/src/dto_test.rs b/crates/core/archi/src/dto_test.rs
+index 8e2748aaf16e..f744560e2616 100644
+--- a/crates/core/archi/src/dto_test.rs
++++ b/crates/core/archi/src/dto_test.rs
+@@ -1027,6 +1027,7 @@ fn 缺省与可选字段显式线形() {
+         mark: EdgeMark::None,
+         reason: None,
+         apis: Vec::new(),
++        types: Vec::new(),
+     };
+     let value = serde_json::to_value(&relation).expect("序列化成功");
+     assert_eq!(value["reason"], json!(null), "reason 恒 null 显式在场");
+@@ -3746,7 +3747,7 @@ fn relation投影apis三态原文序() {
+     }
+ }
+ 
+-/// 边界：省略 `apis` → 投影 `apis: []` 仍**在场**（字段不省略，线格式出现 `"apis": []`）。
++/// 边界：省略 `apis` / `types` → 投影两字段仍**在场**（字段不省略，线格式出现空数组）。
+ #[test]
+ fn relation投影apis字段不省略() {
+     let temp = TempDir::new("relation-apis-absent");
+@@ -3761,6 +3762,11 @@ fn relation投影apis字段不省略() {
+     let graph = dto::graph_view(temp.root()).expect("健康模型应 Ok");
+     let value = serde_json::to_value(&graph.relations[0]).expect("序列化成功");
+     assert_eq!(value["apis"], json!([]), "空数组仍出线（不省略字段）");
++    assert_eq!(
++        value["types"],
++        json!([]),
++        "`types` 空数组同样出线（零归一的投影拷贝）"
++    );
+     let keys: Vec<&str> = value
+         .as_object()
+         .expect("关系为对象")
+@@ -3769,8 +3775,16 @@ fn relation投影apis字段不省略() {
+         .collect();
+     assert_eq!(
+         keys,
+-        vec!["from", "to", "description", "mark", "reason", "apis"],
+-        "`apis` 为末尾第六字段（前五字段零位移）"
++        vec![
++            "from",
++            "to",
++            "description",
++            "mark",
++            "reason",
++            "apis",
++            "types"
++        ],
++        "`types` 为末尾第七字段（前六字段零位移）"
+     );
+ }
+ 
+diff --git a/crates/core/archi/src/edit/mod.rs b/crates/core/archi/src/edit/mod.rs
+index c753235ad993..c0d22a0097bc 100644
+--- a/crates/core/archi/src/edit/mod.rs
++++ b/crates/core/archi/src/edit/mod.rs
+@@ -38,10 +38,10 @@
+ //! fail-closed——改哪条、删哪条都是静默裁决。
+ //!
+ //! 三态语义：可清空位以 `Option<Option<T>>`（或「`Some` 空集合」同构）表达——`None`
+-//! 不动、`Some(None)` 删键（`path` / `metadata` / `apis` 以 `Some(空集合)` 表同一意图）、
+-//! `Some(Some(v))` 设值；封闭枚举位（`kind` / `gate` / `api`）无清空臂。写面 MUST NOT
+-//! 产出被 parser 判 `invalidValue` 的形态（渲染空数组即一例）——值面 / 形态判据全归
+-//! parser，越界值经自证链变成 `RenderSelfCheck`。
++//! 不动、`Some(None)` 删键（`path` / `metadata` / `apis` / `types` 以 `Some(空集合)` 表
++//! 同一意图）、`Some(Some(v))` 设值；封闭枚举位（`kind` / `gate` / `api`）无清空臂。写面
++//! MUST NOT 产出被 parser 判 `invalidValue` 的形态（渲染空数组即一例）——值面 / 形态判据
++//! 全归 parser，越界值经自证链变成 `RenderSelfCheck`。
+ 
+ mod layout;
+ mod messages;
+@@ -138,7 +138,7 @@ impl WriteAction {
+     }
+ }
+ 
+-/// 内联出边的唯一入参形态：`to` + 三态字段（`desc` / `apis`）+ 动作。
++/// 内联出边的唯一入参形态：`to` + 三态字段（`desc` / `apis` / `types`）+ 动作。
+ #[derive(Debug, Clone, PartialEq, Eq)]
+ pub struct RelationSpec {
+     /// 目标元素 FQN
+@@ -147,6 +147,8 @@ pub struct RelationSpec {
+     pub desc: Option<Option<String>>,
+     /// 关系的 apis：`None` 不动、`Some(空集合)` 删键
+     pub apis: Option<Vec<String>>,
++    /// 关系的 types：`None` 不动、`Some(空集合)` 删键
++    pub types: Option<Vec<String>>,
+     /// 本条边的动作（缺省 `Upsert`）
+     pub action: WriteAction,
+ }
+@@ -345,7 +347,7 @@ pub fn apply_element_delete(source: &str, set: &DeleteSet) -> Result<(String, Re
+ 
+ /// 单文件关系 upsert：命中 `(from, to)` 走原地三态改写（条数不变），缺席则追加一条
+ /// `[[relation]]`（键缺席 ⇒ 新建条目数组，不报缺表）。同一源内该对多处声明 ⇒
+-/// `RelationDuplicated`（改哪条都是静默裁决）。`apis` 的 `Some(&[])` 翻成删键
++/// `RelationDuplicated`（改哪条都是静默裁决）。`apis` / `types` 的 `Some(&[])` 翻成删键
+ /// （MUST NOT 渲染空数组——空数组与省略同义，parser 判 `invalidValue`）。
+ ///
+ /// 新条目先 append 到条目数组尾，规范化随后并回其 `from` 组组尾（R1）。产出 = 交付文本
+@@ -356,6 +358,7 @@ pub fn apply_relation_upsert(
+     to: &str,
+     desc: Option<Option<&str>>,
+     apis: Option<&[String]>,
++    types: Option<&[String]>,
+ ) -> Result<(String, Reorder), EditError> {
+     let mut document = parse_source(source)?;
+     let entries = relation_entries_mut(&mut document)?;
+@@ -367,18 +370,18 @@ pub fn apply_relation_upsert(
+     let expected = match hits.first() {
+         Some(&index) => {
+             if let Some(table) = entries.get_mut(index) {
+-                write_relation_fields(table, desc, apis);
++                write_relation_fields(table, desc, apis, types);
+             }
+             before
+         }
+         None => {
+-            entries.push(new_relation_table(from, to, desc, apis));
++            entries.push(new_relation_table(from, to, desc, apis, types));
+             before + 1
+         }
+     };
+     let reorder = layout::normalize(&mut document);
+     finish(document, |model| {
+-        verify_relation_upsert(model, from, to, desc, apis)?;
++        verify_relation_upsert(model, from, to, desc, apis, types)?;
+         verify_relation_count(model, expected)
+     })
+     .map(|content| (content, reorder))
+@@ -549,13 +552,15 @@ pub fn plan_element_delete(
+ /// 关系 upsert 的计划：两端点须在案；落点 = 既有 `(from, to)` 的**声明文件**（可以
+ /// 不是 `from` 元素文件）、新增关系落 `from` 元素声明文件；模型面多处声明 fail-closed。
+ ///
+-/// 反馈面薄形：`warnings` 恒空、`relations` 计一条、`changed` 为 `desc` / `apis` 的子集。
++/// 反馈面薄形：`warnings` 恒空、`relations` 计一条、`changed` 为 `desc` / `apis` / `types`
++/// 的子集。
+ pub fn plan_relation_upsert(
+     root: &Path,
+     from: &str,
+     to: &str,
+     desc: Option<Option<&str>>,
+     apis: Option<&[String]>,
++    types: Option<&[String]>,
+     expect: Option<&str>,
+ ) -> Result<WriteOutcome, EditError> {
+     let graph = load_model(root)?;
+@@ -568,10 +573,10 @@ pub fn plan_relation_upsert(
+         None => root.join(&from_element.file),
+     };
+     let created = hits.is_empty();
+-    let changed = relation_changed(hits.first().copied(), desc, apis);
++    let changed = relation_changed(hits.first().copied(), desc, apis, types);
+     let source = read_source(&file, false)?;
+     check_expect(&file, &source, expect)?;
+-    let (content, reorder) = apply_relation_upsert(&source, from, to, desc, apis)?;
++    let (content, reorder) = apply_relation_upsert(&source, from, to, desc, apis, types)?;
+     let write = write_of(file, &content);
+     let written = recount(&write.content)?;
+     Ok(WriteOutcome {
+@@ -830,11 +835,12 @@ fn write_element_fields(table: &mut dyn TableLike, spec: &ElementSpec) {
+     }
+ }
+ 
+-/// 关系条目逐字段三态改写（`apis = Some(&[])` 翻成删键）。
++/// 关系条目逐字段三态改写（`apis` / `types` 的 `Some(&[])` 翻成删键）。
+ fn write_relation_fields(
+     table: &mut dyn TableLike,
+     desc: Option<Option<&str>>,
+     apis: Option<&[String]>,
++    types: Option<&[String]>,
+ ) {
+     match desc {
+         None => {}
+@@ -850,6 +856,13 @@ fn write_relation_fields(
+         }
+         Some(names) => write_value(table, "apis", string_array(names)),
+     }
++    match types {
++        None => {}
++        Some([]) => {
++            table.remove("types");
++        }
++        Some(names) => write_value(table, "types", string_array(names)),
++    }
+ }
+ 
+ /// 可清空字符串键的三态改写。
+@@ -899,12 +912,13 @@ fn inline_table(values: &BTreeMap<String, String>) -> Value {
+     Value::InlineTable(table)
+ }
+ 
+-/// 新关系条目（键序 `from` / `to` / `desc` / `apis`，表头前缀与既有条目同形）。
++/// 新关系条目（键序 `from` / `to` / `desc` / `apis` / `types`，表头前缀与既有条目同形）。
+ fn new_relation_table(
+     from: &str,
+     to: &str,
+     desc: Option<Option<&str>>,
+     apis: Option<&[String]>,
++    types: Option<&[String]>,
+ ) -> Table {
+     let mut table = Table::new();
+     table.insert("from", toml_edit::value(from));
+@@ -915,6 +929,9 @@ fn new_relation_table(
+     if let Some(names) = apis.filter(|names| !names.is_empty()) {
+         table.insert("apis", Item::Value(string_array(names)));
+     }
++    if let Some(names) = types.filter(|names| !names.is_empty()) {
++        table.insert("types", Item::Value(string_array(names)));
++    }
+     table.decor_mut().set_prefix("\n");
+     table
+ }
+@@ -1112,13 +1129,14 @@ fn verify_element(model: &Model, spec: &ElementSpec) -> Result<(), EditError> {
+     Ok(())
+ }
+ 
+-/// 关系回读：`(from, to)` 必须在案，`desc` / `apis` 按指定值比对。
++/// 关系回读：`(from, to)` 必须在案，`desc` / `apis` / `types` 按指定值比对。
+ fn verify_relation_upsert(
+     model: &Model,
+     from: &str,
+     to: &str,
+     desc: Option<Option<&str>>,
+     apis: Option<&[String]>,
++    types: Option<&[String]>,
+ ) -> Result<(), EditError> {
+     let Some(relation) = find_relation(model, from, to) else {
+         return Err(error(
+@@ -1145,6 +1163,15 @@ fn verify_relation_upsert(
+             ));
+         }
+     }
++    if let Some(types) = types {
++        if relation.types.as_slice() != types {
++            return Err(read_back(
++                "关系的 types",
++                show_list(&relation.types),
++                show_list(types),
++            ));
++        }
++    }
+     Ok(())
+ }
+ 
+@@ -1294,7 +1321,11 @@ fn relation_tally(model: &Model, from: &str, relations: &[RelationSpec]) -> Rela
+                         None => true,
+                         Some(names) => &relation.apis == names,
+                     };
+-                    if desc_same && apis_same {
++                    let types_same = match &spec.types {
++                        None => true,
++                        Some(names) => &relation.types == names,
++                    };
++                    if desc_same && apis_same && types_same {
+                         tally.unchanged += 1;
+                     } else {
+                         tally.updated += 1;
+@@ -1306,11 +1337,12 @@ fn relation_tally(model: &Model, from: &str, relations: &[RelationSpec]) -> Rela
+     tally
+ }
+ 
+-/// 关系 upsert 的 `changed`（`desc` / `apis` 的子集）。
++/// 关系 upsert 的 `changed`（`desc` / `apis` / `types` 的子集）。
+ fn relation_changed(
+     existing: Option<&Relation>,
+     desc: Option<Option<&str>>,
+     apis: Option<&[String]>,
++    types: Option<&[String]>,
+ ) -> Vec<String> {
+     let mut changed: Vec<String> = Vec::new();
+     if let Some(change) = desc {
+@@ -1324,6 +1356,11 @@ fn relation_changed(
+             changed.push("apis".to_owned());
+         }
+     }
++    if let Some(names) = types {
++        if existing.map(|relation| relation.types.as_slice()) != Some(names) {
++            changed.push("types".to_owned());
++        }
++    }
+     changed
+ }
+ 
+@@ -1345,11 +1382,13 @@ fn check_relation_batch(relations: &[RelationSpec]) -> Result<(), EditError> {
+             ));
+         }
+         seen.push(&spec.to);
+-        if spec.action == WriteAction::Delete && (spec.desc.is_some() || spec.apis.is_some()) {
++        if spec.action == WriteAction::Delete
++            && (spec.desc.is_some() || spec.apis.is_some() || spec.types.is_some())
++        {
+             return Err(error(
+                 EditErrorKind::RelationDeleteHasFields,
+                 format!(
+-                    "relations[{}]（action = delete，to = {:?}）不得带 desc / apis——删除动作与字段赋值互斥",
++                    "relations[{}]（action = delete，to = {:?}）不得带 desc / apis / types——删除动作与字段赋值互斥",
+                     index + 1,
+                     spec.to
+                 ),
+@@ -1425,14 +1464,15 @@ fn apply_inline_relations(
+             WriteAction::Upsert => {
+                 let desc = spec.desc.as_ref().map(Option::as_deref);
+                 let apis = spec.apis.as_deref();
++                let types = spec.types.as_deref();
+                 match hits.first().copied() {
+                     Some(index) => {
+                         if let Some(table) = entries.get_mut(index) {
+-                            write_relation_fields(table, desc, apis);
++                            write_relation_fields(table, desc, apis, types);
+                         }
+                     }
+                     None => {
+-                        entries.push(new_relation_table(from, &spec.to, desc, apis));
++                        entries.push(new_relation_table(from, &spec.to, desc, apis, types));
+                         count += 1;
+                     }
+                 }
+@@ -1452,7 +1492,7 @@ fn apply_inline_relations(
+     Ok(count)
+ }
+ 
+-/// 内联出边的回读：upsert 逐对校验 `desc` / `apis`，delete 校验缺席（同一自证链）。
++/// 内联出边的回读：upsert 逐对校验 `desc` / `apis` / `types`，delete 校验缺席（同一自证链）。
+ fn verify_inline_relations(
+     model: &Model,
+     from: &str,
+@@ -1466,6 +1506,7 @@ fn verify_inline_relations(
+                 &spec.to,
+                 spec.desc.as_ref().map(Option::as_deref),
+                 spec.apis.as_deref(),
++                spec.types.as_deref(),
+             )?,
+             WriteAction::Delete => verify_relation_absent(model, from, &spec.to)?,
+         }
+diff --git a/crates/core/archi/src/edit/mod_test.rs b/crates/core/archi/src/edit/mod_test.rs
+index 19f763bb3b60..3a05e2373d1e 100644
+--- a/crates/core/archi/src/edit/mod_test.rs
++++ b/crates/core/archi/src/edit/mod_test.rs
+@@ -56,8 +56,9 @@ fn apply_relation_upsert(
+     to: &str,
+     desc: Option<Option<&str>>,
+     apis: Option<&[String]>,
++    types: Option<&[String]>,
+ ) -> Result<String, EditError> {
+-    super::apply_relation_upsert(source, from, to, desc, apis).map(|(content, _)| content)
++    super::apply_relation_upsert(source, from, to, desc, apis, types).map(|(content, _)| content)
+ }
+ 
+ fn apply_relation_delete(source: &str, from: &str, to: &str) -> Result<String, EditError> {
+@@ -1224,8 +1225,9 @@ fn 删净唯一元素仍可解析() {
+ /// 正向：既有 `(from, to)` 改 `desc` ⇒ 条数不变，其余条目（含空行与注释）逐字保留。
+ #[test]
+ fn 关系命中走更新条数不变() {
+-    let rendered = apply_relation_upsert(RELATIONS_SOURCE, "A", "B", Some(Some("新说明")), None)
+-        .expect("更新应成功");
++    let rendered =
++        apply_relation_upsert(RELATIONS_SOURCE, "A", "B", Some(Some("新说明")), None, None)
++            .expect("更新应成功");
+     let model = model_of(&rendered);
+     assert_eq!(model.relations.len(), 3, "条数不变");
+     assert_eq!(
+@@ -1247,11 +1249,11 @@ fn 关系命中走更新条数不变() {
+ #[test]
+ fn 关系desc三态逐位可辨() {
+     let untouched =
+-        apply_relation_upsert(RELATIONS_SOURCE, "A", "B", None, None).expect("不动臂应成功");
++        apply_relation_upsert(RELATIONS_SOURCE, "A", "B", None, None, None).expect("不动臂应成功");
+     assert_eq!(untouched, RELATIONS_SOURCE, "desc None 即整份零差异");
+ 
+-    let cleared =
+-        apply_relation_upsert(RELATIONS_SOURCE, "A", "B", Some(None), None).expect("清空臂应成功");
++    let cleared = apply_relation_upsert(RELATIONS_SOURCE, "A", "B", Some(None), None, None)
++        .expect("清空臂应成功");
+     assert!(
+         key_line(&cleared, "desc").is_none(),
+         "desc 键消失：\n{cleared}"
+@@ -1262,7 +1264,7 @@ fn 关系desc三态逐位可辨() {
+         "回读 None"
+     );
+ 
+-    let written = apply_relation_upsert(RELATIONS_SOURCE, "A", "B", Some(Some("说明")), None)
++    let written = apply_relation_upsert(RELATIONS_SOURCE, "A", "B", Some(Some("说明")), None, None)
+         .expect("设值臂应成功");
+     assert_eq!(
+         relation_of(&model_of(&written), "A", "B")
+@@ -1271,7 +1273,7 @@ fn 关系desc三态逐位可辨() {
+         Some("说明")
+     );
+ 
+-    let empty = apply_relation_upsert(RELATIONS_SOURCE, "A", "B", Some(Some("")), None)
++    let empty = apply_relation_upsert(RELATIONS_SOURCE, "A", "B", Some(Some("")), None, None)
+         .expect("空串应可写回");
+     assert_eq!(
+         relation_of(&model_of(&empty), "A", "B")
+@@ -1284,11 +1286,12 @@ fn 关系desc三态逐位可辨() {
+ /// 正向（矩阵：3 态）：`apis` 清空即删键（MUST NOT 写空数组），设值逐项回读。
+ #[test]
+ fn 关系apis清空即删键() {
+-    let untouched = apply_relation_upsert(APIS_SOURCE, "A", "B", None, None).expect("不动臂应成功");
++    let untouched =
++        apply_relation_upsert(APIS_SOURCE, "A", "B", None, None, None).expect("不动臂应成功");
+     assert_eq!(untouched, APIS_SOURCE, "apis None 即整份零差异");
+ 
+     let empty: Vec<String> = Vec::new();
+-    let cleared = apply_relation_upsert(APIS_SOURCE, "A", "B", None, Some(empty.as_slice()))
++    let cleared = apply_relation_upsert(APIS_SOURCE, "A", "B", None, Some(empty.as_slice()), None)
+         .expect("清空臂应成功");
+     assert!(!cleared.contains("apis"), "apis 键消失：\n{cleared}");
+     assert!(
+@@ -1297,7 +1300,7 @@ fn 关系apis清空即删键() {
+     );
+ 
+     let names = vec!["open".to_owned(), "close".to_owned()];
+-    let written = apply_relation_upsert(APIS_SOURCE, "A", "B", None, Some(names.as_slice()))
++    let written = apply_relation_upsert(APIS_SOURCE, "A", "B", None, Some(names.as_slice()), None)
+         .expect("设值臂应成功");
+     assert_eq!(
+         relation_of(&model_of(&written), "A", "B").apis,
+@@ -1310,8 +1313,9 @@ fn 关系apis清空即删键() {
+ /// 尾——组后还有别人的条目）；`relation` 键缺席即新建条目数组。
+ #[test]
+ fn 关系缺席追加且缺键即建数组() {
+-    let rendered = apply_relation_upsert(RELATIONS_SOURCE, "A", "A", Some(Some("自述")), None)
+-        .expect("追加应成功");
++    let rendered =
++        apply_relation_upsert(RELATIONS_SOURCE, "A", "A", Some(Some("自述")), None, None)
++            .expect("追加应成功");
+     let model = model_of(&rendered);
+     assert_eq!(model.relations.len(), 4, "追加一条");
+     assert_eq!(
+@@ -1348,8 +1352,8 @@ fn 关系缺席追加且缺键即建数组() {
+         "[element.\"B\"]\n",
+         "kind = \"module\"\n",
+     );
+-    let rendered =
+-        apply_relation_upsert(zero_relation, "A", "B", None, None).expect("缺 relation 键即建数组");
++    let rendered = apply_relation_upsert(zero_relation, "A", "B", None, None, None)
++        .expect("缺 relation 键即建数组");
+     assert!(
+         rendered.contains("[[relation]]"),
+         "新建条目数组：\n{rendered}"
+@@ -1366,8 +1370,9 @@ fn apis越界值只由自证拒绝() {
+         vec!["a::b".to_owned()],
+     ];
+     for names in cases {
+-        let failure = apply_relation_upsert(APIS_SOURCE, "A", "B", None, Some(names.as_slice()))
+-            .expect_err("越界 apis 应被自证拒绝");
++        let failure =
++            apply_relation_upsert(APIS_SOURCE, "A", "B", None, Some(names.as_slice()), None)
++                .expect_err("越界 apis 应被自证拒绝");
+         assert_eq!(failure.kind, EditErrorKind::RenderSelfCheck);
+         assert!(
+             failure.facts.contains("invalidValue"),
+@@ -1380,17 +1385,24 @@ fn apis越界值只由自证拒绝() {
+ /// 异常：源不可解析 ⇒ `SourceParseFailed`（零文本）。
+ #[test]
+ fn 关系写入坏源零文本() {
+-    let failure =
+-        apply_relation_upsert("[element.\"A\"\nkind = \"module\"\n", "A", "B", None, None)
+-            .expect_err("坏源应 Err");
++    let failure = apply_relation_upsert(
++        "[element.\"A\"\nkind = \"module\"\n",
++        "A",
++        "B",
++        None,
++        None,
++        None,
++    )
++    .expect_err("坏源应 Err");
+     assert_eq!(failure.kind, EditErrorKind::SourceParseFailed);
+ }
+ 
+ /// 边界（矩阵：多条中间条 / 特殊字符端点）：更新只动命中条。
+ #[test]
+ fn 多条目更新只动命中条() {
+-    let rendered = apply_relation_upsert(RELATIONS_SOURCE, "A", "C", Some(Some("中间条")), None)
+-        .expect("更新中间条应成功");
++    let rendered =
++        apply_relation_upsert(RELATIONS_SOURCE, "A", "C", Some(Some("中间条")), None, None)
++            .expect("更新中间条应成功");
+     let model = model_of(&rendered);
+     assert_eq!(model.relations.len(), 3);
+     assert_eq!(
+@@ -1410,7 +1422,7 @@ fn 多条目更新只动命中条() {
+          [element.\"{long}\"]\nkind = \"module\"\n\n\
+          [[relation]]\nfrom = \"{emoji}\"\nto = \"{long}\"\n"
+     );
+-    let rendered = apply_relation_upsert(&source, emoji, &long, Some(Some("跨语言")), None)
++    let rendered = apply_relation_upsert(&source, emoji, &long, Some(Some("跨语言")), None, None)
+         .expect("特殊端点应可写回");
+     assert_eq!(
+         relation_of(&model_of(&rendered), emoji, &long)
+@@ -1508,7 +1520,7 @@ fn 关系删除双等匹配与删净() {
+ #[test]
+ fn 同源重复声明fail_closed() {
+     let upsert_failure =
+-        apply_relation_upsert(DUPLICATED_IN_SOURCE, "A", "B", Some(Some("改")), None)
++        apply_relation_upsert(DUPLICATED_IN_SOURCE, "A", "B", Some(Some("改")), None, None)
+             .expect_err("同源两处 upsert 应拒");
+     let delete_failure =
+         apply_relation_delete(DUPLICATED_IN_SOURCE, "A", "B").expect_err("同源两处 delete 应拒");
+@@ -1565,14 +1577,14 @@ fn 关系回读条数三臂各成立() {
+     assert_eq!(before, 2);
+ 
+     let updated =
+-        apply_relation_upsert(base, "A", "B", Some(Some("改")), None).expect("更新应成功");
++        apply_relation_upsert(base, "A", "B", Some(Some("改")), None, None).expect("更新应成功");
+     assert_eq!(
+         model_of(&updated).relations.len(),
+         before,
+         "既有 ⇒ 条数不变（更新而非追加副本）"
+     );
+ 
+-    let appended = apply_relation_upsert(base, "B", "C", None, None).expect("追加应成功");
++    let appended = apply_relation_upsert(base, "B", "C", None, None, None).expect("追加应成功");
+     assert_eq!(
+         model_of(&appended).relations.len(),
+         before + 1,
+@@ -1587,6 +1599,54 @@ fn 关系回读条数三臂各成立() {
+     );
+ }
+ 
++/// 异常（回读面逐字段比对）：磁盘 `types` 与请求不等 ⇒ `ReadBackMismatch`，事实段并列
++/// 两侧清单（零静默通过）；顺序不同也算不等（比对不做归一），同值才通过。
++#[test]
++fn 关系回读types不等即mismatch() {
++    let source = concat!(
++        "[element.\"A\"]\n",
++        "kind = \"module\"\n",
++        "\n",
++        "[element.\"B\"]\n",
++        "kind = \"module\"\n",
++        "\n",
++        "[[relation]]\n",
++        "from = \"A\"\n",
++        "to = \"B\"\n",
++        "types = [\"TypeA\", \"TypeB\"]\n",
++    );
++    let model = model_of(source);
++
++    let reordered = vec!["TypeB".to_owned(), "TypeA".to_owned()];
++    let failure = super::verify_relation_upsert(&model, "A", "B", None, None, Some(&reordered))
++        .expect_err("顺序不同即不等（回读零归一）");
++    assert_eq!(failure.kind, EditErrorKind::ReadBackMismatch);
++    assert!(
++        failure.facts.contains("关系的 types"),
++        "事实段点名字段：{}",
++        failure.facts
++    );
++    assert!(
++        failure.facts.contains("[\"TypeA\", \"TypeB\"]")
++            && failure.facts.contains("[\"TypeB\", \"TypeA\"]"),
++        "事实段并列实际与目标两张清单：{}",
++        failure.facts
++    );
++
++    let same = vec!["TypeA".to_owned(), "TypeB".to_owned()];
++    super::verify_relation_upsert(&model, "A", "B", None, None, Some(&same)).expect("同值即通过");
++
++    let without = model_of(&source.replacen("types = [\"TypeA\", \"TypeB\"]\n", "", 1));
++    let failure = super::verify_relation_upsert(&without, "A", "B", None, None, Some(&same))
++        .expect_err("磁盘空而请求非空同样是不等");
++    assert_eq!(failure.kind, EditErrorKind::ReadBackMismatch);
++    assert!(
++        failure.facts.contains("[]"),
++        "实际侧清单为空数组：{}",
++        failure.facts
++    );
++}
++
+ // ---------------------------------------------------------------------------
+ // `plan_element_upsert`
+ // ---------------------------------------------------------------------------
+@@ -2063,7 +2123,7 @@ fn 结构错模型四拒() {
+         plan_element_upsert(temp.root(), &gate_spec("App", GateTier::Strict))
+             .expect_err("元素 upsert 应拒"),
+         plan_element_delete(temp.root(), "App", false, None).expect_err("元素删除应拒"),
+-        plan_relation_upsert(temp.root(), "App", "App", None, None, None)
++        plan_relation_upsert(temp.root(), "App", "App", None, None, None, None)
+             .expect_err("关系 upsert 应拒"),
+         plan_relation_delete(temp.root(), "App", "App", None).expect_err("关系删除应拒"),
+     ];
+@@ -2294,6 +2354,7 @@ fn 新关系落from元素所在文件() {
+         Some(Some("入口")),
+         None,
+         None,
++        None,
+     )
+     .expect("新增关系应 Ok");
+     assert_eq!(plan.write.file, auth, "落点 = from 元素声明文件");
+@@ -2327,7 +2388,7 @@ fn 新关系落from元素所在文件() {
+ fn 既有关系对走更新() {
+     let temp = TempDir::new("plan-relation-update");
+     temp.write_model("01-core.toml", RELATION_PLAN_SOURCE);
+-    let plan = plan_relation_upsert(temp.root(), "A", "B", Some(Some("新")), None, None)
++    let plan = plan_relation_upsert(temp.root(), "A", "B", Some(Some("新")), None, None, None)
+         .expect("更新应 Ok");
+     let model = model_of(&plan.write.content);
+     assert_eq!(model.relations.len(), 2, "条数不变");
+@@ -2354,6 +2415,7 @@ fn 既有关系声明于非from文件时原地更新() {
+         Some(Some("新说明")),
+         None,
+         None,
++        None,
+     )
+     .expect("既有关系更新应 Ok");
+ 
+@@ -2407,7 +2469,7 @@ fn 端点缺席点名缺失端() {
+     temp.write_model("01-core.toml", TWO_ELEMENTS_SOURCE);
+ 
+     for (from, to) in [("A", "Missing"), ("Missing", "B")] {
+-        let failure = plan_relation_upsert(temp.root(), from, to, None, None, None)
++        let failure = plan_relation_upsert(temp.root(), from, to, None, None, None, None)
+             .expect_err("端点缺席应拒");
+         assert_eq!(failure.kind, EditErrorKind::RelationEndpointMissing);
+         assert!(
+@@ -2422,7 +2484,7 @@ fn 端点缺席点名缺失端() {
+         );
+     }
+ 
+-    let failure = plan_relation_upsert(temp.root(), "Missing", "Also", None, None, None)
++    let failure = plan_relation_upsert(temp.root(), "Missing", "Also", None, None, None, None)
+         .expect_err("双端点缺席应拒");
+     assert!(
+         failure.facts.contains("Missing") && failure.facts.contains("Also"),
+@@ -2436,13 +2498,14 @@ fn 端点缺席点名缺失端() {
+ fn 关系upsert两前置均err() {
+     let temp = TempDir::new("plan-relation-expect");
+     temp.write_model("01-core.toml", TWO_ELEMENTS_SOURCE);
+-    let failure = plan_relation_upsert(temp.root(), "A", "B", None, None, Some("sha256:错值"))
+-        .expect_err("expect 不匹配应拒");
++    let failure =
++        plan_relation_upsert(temp.root(), "A", "B", None, None, None, Some("sha256:错值"))
++            .expect_err("expect 不匹配应拒");
+     assert_eq!(failure.kind, EditErrorKind::ExpectMismatch);
+ 
+     let diagnostic = TempDir::new("plan-relation-diagnostic");
+     diagnostic.write_model("01-bad.toml", DIAGNOSTIC_SOURCE);
+-    let failure = plan_relation_upsert(diagnostic.root(), "A", "B", None, None, None)
++    let failure = plan_relation_upsert(diagnostic.root(), "A", "B", None, None, None, None)
+         .expect_err("结构诊断应拒");
+     assert_eq!(failure.kind, EditErrorKind::ModelHasDiagnostics);
+ }
+@@ -2453,7 +2516,7 @@ fn 零关系文件新建数组与apis清空() {
+     let temp = TempDir::new("plan-relation-zero");
+     temp.write_model("01-core.toml", TWO_ELEMENTS_SOURCE);
+ 
+-    let plan = plan_relation_upsert(temp.root(), "B", "A", None, None, None)
++    let plan = plan_relation_upsert(temp.root(), "B", "A", None, None, None, None)
+         .expect("零关系文件新建数组应 Ok");
+     assert!(
+         plan.write.content.contains("[[relation]]"),
+@@ -2462,8 +2525,16 @@ fn 零关系文件新建数组与apis清空() {
+     );
+ 
+     let empty: Vec<String> = Vec::new();
+-    let plan = plan_relation_upsert(temp.root(), "B", "A", None, Some(empty.as_slice()), None)
+-        .expect("apis 清空臂应 Ok");
++    let plan = plan_relation_upsert(
++        temp.root(),
++        "B",
++        "A",
++        None,
++        Some(empty.as_slice()),
++        None,
++        None,
++    )
++    .expect("apis 清空臂应 Ok");
+     assert!(
+         !plan.write.content.contains("apis"),
+         "apis 键不落盘（零空数组）：\n{}",
+@@ -2527,8 +2598,9 @@ fn 模型面重复声明fail_closed() {
+     temp.write_model("06-frontend.toml", DUPLICATED_FRONTEND_SOURCE);
+     let before = temp.snapshot();
+ 
+-    let upsert_failure = plan_relation_upsert(temp.root(), "A", "B", Some(Some("改")), None, None)
+-        .expect_err("模型面两处 upsert 应拒");
++    let upsert_failure =
++        plan_relation_upsert(temp.root(), "A", "B", Some(Some("改")), None, None, None)
++            .expect_err("模型面两处 upsert 应拒");
+     let delete_failure =
+         plan_relation_delete(temp.root(), "A", "B", None).expect_err("模型面两处 delete 应拒");
+ 
+@@ -2561,8 +2633,16 @@ fn 模型面重复声明fail_closed() {
+ 
+     let single = TempDir::new("plan-relation-single");
+     let app = single.write_model("01-app.toml", DUPLICATED_APP_SOURCE);
+-    let plan = plan_relation_upsert(single.root(), "A", "B", Some(Some("唯一")), None, None)
+-        .expect("单处声明应 Ok");
++    let plan = plan_relation_upsert(
++        single.root(),
++        "A",
++        "B",
++        Some(Some("唯一")),
++        None,
++        None,
++        None,
++    )
++    .expect("单处声明应 Ok");
+     assert_eq!(plan.write.file, app, "走落点规则（= 关系声明文件）");
+     assert_eq!(
+         relation_of(&model_of(&plan.write.content), "A", "B")
+@@ -2676,8 +2756,8 @@ fn 模型面唯一性两臂() {
+         duplicated.facts
+     );
+ 
+-    let file_face =
+-        apply_relation_upsert(DUPLICATED_IN_SOURCE, "A", "B", None, None).expect_err("同源两处");
++    let file_face = apply_relation_upsert(DUPLICATED_IN_SOURCE, "A", "B", None, None, None)
++        .expect_err("同源两处");
+     assert_eq!(
+         file_face.kind, duplicated.kind,
+         "模型面与文件面同一判据（不引第三处）"
+@@ -3426,7 +3506,7 @@ fn 十二名经crate根可达() {
+         "apply_element_delete 经 crate 根可达"
+     );
+     for failure in [
+-        apply_relation_upsert("坏源 = [", "A", "B", None, None).expect_err("坏源"),
++        apply_relation_upsert("坏源 = [", "A", "B", None, None, None).expect_err("坏源"),
+         apply_relation_delete("坏源 = [", "A", "B").expect_err("坏源"),
+     ] {
+         assert_eq!(
+@@ -3446,7 +3526,7 @@ fn 十二名经crate根可达() {
+         "plan_element_delete 经 crate 根可达"
+     );
+     assert!(
+-        plan_relation_upsert(blank, "A", "B", None, None, None).is_err(),
++        plan_relation_upsert(blank, "A", "B", None, None, None, None).is_err(),
+         "plan_relation_upsert 经 crate 根可达"
+     );
+     assert!(
+@@ -3493,6 +3573,7 @@ fn edge(to: &str) -> RelationSpec {
+         to: to.to_owned(),
+         desc: None,
+         apis: None,
++        types: None,
+         action: WriteAction::Upsert,
+     }
+ }
+@@ -3511,6 +3592,7 @@ fn 内联边命中走更新() {
+             to: "B".to_owned(),
+             desc: Some(Some("新说明".to_owned())),
+             apis: None,
++            types: None,
+             action: WriteAction::Upsert,
+         }],
+         ..Default::default()
+@@ -4306,7 +4388,8 @@ fn 关系写薄形四计数取一() {
+         "[element.\"A\"]\nkind = \"module\"\n\n[element.\"B\"]\nkind = \"module\"\n",
+     );
+ 
+-    let created = plan_relation_upsert(temp.root(), "A", "B", None, None, None).expect("新建关系");
++    let created =
++        plan_relation_upsert(temp.root(), "A", "B", None, None, None, None).expect("新建关系");
+     assert!(created.warnings.is_empty(), "warnings 恒空");
+     assert_eq!(
+         created.relations,
+@@ -4320,7 +4403,7 @@ fn 关系写薄形四计数取一() {
+     fs::write(&created.write.file, &created.write.content).expect("落盘新关系");
+ 
+     let unchanged =
+-        plan_relation_upsert(temp.root(), "A", "B", None, None, None).expect("同值重放");
++        plan_relation_upsert(temp.root(), "A", "B", None, None, None, None).expect("同值重放");
+     assert_eq!(
+         unchanged.relations,
+         RelationTally {
+@@ -4330,8 +4413,8 @@ fn 关系写薄形四计数取一() {
+         "同值 ⇒ unchanged = 1"
+     );
+ 
+-    let updated =
+-        plan_relation_upsert(temp.root(), "A", "B", Some(Some("改")), None, None).expect("改值");
++    let updated = plan_relation_upsert(temp.root(), "A", "B", Some(Some("改")), None, None, None)
++        .expect("改值");
+     assert_eq!(
+         updated.relations,
+         RelationTally {
+@@ -4404,6 +4487,7 @@ fn 新增类型形状齐备() {
+             to: "B".to_owned(),
+             desc: desc.clone(),
+             apis: None,
++            types: None,
+             action: WriteAction::Upsert,
+         };
+         assert_eq!(spec.desc, desc, "三态可构造");
+@@ -4937,7 +5021,8 @@ fn apply_element_delete删除后剩余序合规零搬迁() {
+ #[test]
+ fn apply_relation_upsert并回组尾与组分裂两臂() {
+     let (content, reorder) =
+-        super::apply_relation_upsert(RELATIONS_SOURCE, "A", "A", None, None).expect("追加应成功");
++        super::apply_relation_upsert(RELATIONS_SOURCE, "A", "A", None, None, None)
++            .expect("追加应成功");
+     assert_eq!(reorder.moved, 1, "新边并回即一块");
+     assert_eq!(reorder.blocks, vec!["A".to_owned()]);
+     assert_eq!(
+@@ -4952,9 +5037,15 @@ fn apply_relation_upsert并回组尾与组分裂两臂() {
+     );
+     assert!(content.contains("desc = \"旧说明\""), "命中条字节逐字保留");
+ 
+-    let (content, reorder) =
+-        super::apply_relation_upsert(SPLIT_GROUP_SOURCE, "A", "X", Some(Some("新说明")), None)
+-            .expect("改值应成功");
++    let (content, reorder) = super::apply_relation_upsert(
++        SPLIT_GROUP_SOURCE,
++        "A",
++        "X",
++        Some(Some("新说明")),
++        None,
++        None,
++    )
++    .expect("改值应成功");
+     assert_eq!(reorder.moved, 1);
+     assert_eq!(reorder.blocks, vec!["A".to_owned()]);
+     assert_eq!(
+@@ -4999,8 +5090,9 @@ fn 关系写后文本序与回读序同源() {
+         (SPLIT_GROUP_SOURCE, "A", "X"),
+         (SPLIT_BOTH_GROUPS_SOURCE, "W", "X"),
+     ] {
+-        let (content, _) = super::apply_relation_upsert(source, from, to, Some(Some("同源")), None)
+-            .expect("写应成功");
++        let (content, _) =
++            super::apply_relation_upsert(source, from, to, Some(Some("同源")), None, None)
++                .expect("写应成功");
+         let textual = relation_order(&content);
+         let parsed: Vec<(String, String)> = model_of(&content)
+             .relations
+@@ -5058,19 +5150,27 @@ fn plan_四函数reordered直供对拍() {
+     let relation = TempDir::new("reorder-supply-relation");
+     relation.write_model("01-core.toml", RELATIONS_SOURCE);
+     let (_, expected) =
+-        super::apply_relation_upsert(RELATIONS_SOURCE, "A", "B", Some(Some("改")), None)
++        super::apply_relation_upsert(RELATIONS_SOURCE, "A", "B", Some(Some("改")), None, None)
+             .expect("改值应成功");
+-    let outcome = plan_relation_upsert(relation.root(), "A", "B", Some(Some("改")), None, None)
+-        .expect("计划应成功");
++    let outcome = plan_relation_upsert(
++        relation.root(),
++        "A",
++        "B",
++        Some(Some("改")),
++        None,
++        None,
++        None,
++    )
++    .expect("计划应成功");
+     assert_eq!(outcome.reordered, expected, "健康臂逐字段相等");
+     assert_eq!(outcome.reordered, Reorder::default());
+ 
+     let split = TempDir::new("reorder-supply-relation-dirty");
+     split.write_model("01-core.toml", SPLIT_GROUP_SOURCE);
+     let (_, expected) =
+-        super::apply_relation_upsert(SPLIT_GROUP_SOURCE, "A", "X", Some(Some("改")), None)
++        super::apply_relation_upsert(SPLIT_GROUP_SOURCE, "A", "X", Some(Some("改")), None, None)
+             .expect("改值应成功");
+-    let outcome = plan_relation_upsert(split.root(), "A", "X", Some(Some("改")), None, None)
++    let outcome = plan_relation_upsert(split.root(), "A", "X", Some(Some("改")), None, None, None)
+         .expect("计划应成功");
+     assert_eq!(outcome.reordered, expected, "脏臂逐字段相等");
+     assert!(outcome.reordered.moved >= 1);
+diff --git a/crates/core/archi/src/graph_test.rs b/crates/core/archi/src/graph_test.rs
+index 6e7d8632ffbf..ef16f0ecf603 100644
+--- a/crates/core/archi/src/graph_test.rs
++++ b/crates/core/archi/src/graph_test.rs
+@@ -36,6 +36,7 @@ fn relation(from: &str, to: &str) -> Relation {
+         to: to.to_owned(),
+         description: None,
+         apis: Vec::new(),
++        types: Vec::new(),
+         file: ".dev-team/architecture/graph/model/01-core.toml".to_owned(),
+         line: 20,
+         span: None,
+diff --git a/crates/core/archi/src/lib.rs b/crates/core/archi/src/lib.rs
+index 6edda7b167e2..5239cb5520ab 100644
+--- a/crates/core/archi/src/lib.rs
++++ b/crates/core/archi/src/lib.rs
+@@ -93,6 +93,8 @@ mod dto_test;
+ #[cfg(test)]
+ mod graph_test;
+ #[cfg(test)]
++mod lib_test;
++#[cfg(test)]
+ mod model_test;
+ #[cfg(test)]
+ mod relation_test;
+diff --git a/crates/core/archi/src/lib_test.rs b/crates/core/archi/src/lib_test.rs
+new file mode 100644
+index 000000000000..eeb72e6caa73
+--- /dev/null
++++ b/crates/core/archi/src/lib_test.rs
+@@ -0,0 +1,1095 @@
++//! crate 根模块级测试（`Backend.Core.Archi`）：本变更把 `types` 从 TOML 一路送到出线
++//! 投影与写面——解析期值面六拒（含跨清单同名）、AST / DTO 各加一个开放值集字段、写面
++//! 三态与键序、解析 → AST → DTO 三段同源，以及两条零改动回归锚（契约 op
++//! `is_identifier` / `is_fqn` 与封闭词汇 / `ELEMENT_FIELD_NAMES` 八项）。
++//!
++//! 零 mock：`TomlParser::parse` 只吃 `&str`；`apply_relation_upsert` 是纯函数；
++//! `plan_relation_upsert` 与 `graph_view` 走 std 自建的 `TempDir` RAII 夹具落真实临时
++//! 工作区（写后重解析与盘上零残留断言都依赖真实 fs）。形态判据不注入替身——替身会抹掉
++//! `toml::Spanned` 的逐项 span，而「报到列」正是六拒的判据。
++
++use std::fs;
++use std::path::{Path, PathBuf};
++use std::sync::atomic::{AtomicU64, Ordering};
++
++use foundation::layout::archi_graph_model_dir;
++use serde_json::json;
++
++use crate::dto::{self, DiagnosticKind};
++use crate::edit::{EditErrorKind, ElementSpec, RelationSpec, WriteAction};
++use crate::model::{Model, ParseOutcome, Relation};
++use crate::parse::{SourceParser, TomlParser, ELEMENT_FIELD_NAMES};
++use crate::{
++    apply_element_spec, apply_relation_upsert, is_fqn, is_identifier, plan_relation_upsert, Reorder,
++};
++
++// ---------------------------------------------------------------------------
++// 解析 / 断言 helper
++// ---------------------------------------------------------------------------
++
++/// 解析入口（`SourceParser` 关联函数，无接收者）。
++fn parse(source: &str) -> ParseOutcome {
++    TomlParser::parse(source)
++}
++
++/// 单条关系源（`from` / `to` 固定，尾巴由 `tail` 给出）。
++fn relation_source(tail: &str) -> String {
++    format!("[[relation]]\nfrom = \"App.Auth\"\nto = \"App.Billing\"\n{tail}")
++}
++
++/// 子串所在行号（1 起始）。
++fn line_at(source: &str, needle: &str) -> u32 {
++    let index = source
++        .lines()
++        .position(|line| line.contains(needle))
++        .unwrap_or_else(|| panic!("源文本中找不到 {needle:?}"));
++    index as u32 + 1
++}
++
++/// 仅断言坏点只产出一条诊断并取回它。
++fn single_diagnostic(source: &str) -> crate::model::Diagnostic {
++    let outcome = parse(source);
++    assert_eq!(
++        outcome.diagnostics.len(),
++        1,
++        "单坏点源应只产出一条诊断：{:?}",
++        outcome.diagnostics
++    );
++    outcome
++        .diagnostics
++        .into_iter()
++        .next()
++        .expect("已断言恰一条")
++}
++
++/// 解析并断言零诊断。
++fn model_of(source: &str) -> Model {
++    let outcome = parse(source);
++    assert!(
++        outcome.diagnostics.is_empty(),
++        "源应可解析：{:?}",
++        outcome.diagnostics
++    );
++    outcome.model
++}
++
++/// 回读某条关系（缺席即测试自身缺陷）。
++fn relation_of<'a>(model: &'a Model, from: &str, to: &str) -> &'a Relation {
++    model
++        .relations
++        .iter()
++        .find(|relation| relation.from == from && relation.to == to)
++        .unwrap_or_else(|| panic!("回读应含关系 {from} → {to}"))
++}
++
++/// 首个 `[[relation]]` 表头之后连续 `key = …` 行的键序。
++fn relation_key_order(content: &str) -> Vec<String> {
++    let mut lines = content
++        .lines()
++        .skip_while(|line| !line.trim_start().starts_with("[[relation]]"));
++    lines.next();
++    lines
++        .take_while(|line| line.trim().contains(" = "))
++        .filter_map(|line| {
++            line.trim()
++                .split_once('=')
++                .map(|(key, _)| key.trim().to_owned())
++        })
++        .collect()
++}
++
++// ---------------------------------------------------------------------------
++// 真实临时目录（本 crate 零 dev-dependency，故用 std 自建）
++// ---------------------------------------------------------------------------
++
++static COUNTER: AtomicU64 = AtomicU64::new(0);
++
++struct TempDir(PathBuf);
++
++impl TempDir {
++    fn new(tag: &str) -> Self {
++        let unique = COUNTER.fetch_add(1, Ordering::Relaxed);
++        let dir = std::env::temp_dir().join(format!(
++            "archi-lib-test-{}-{}-{}",
++            std::process::id(),
++            unique,
++            tag
++        ));
++        let _ = fs::remove_dir_all(&dir);
++        fs::create_dir_all(&dir).expect("创建临时目录失败");
++        TempDir(dir)
++    }
++
++    fn root(&self) -> &Path {
++        &self.0
++    }
++
++    /// 落一个模型文件并返回其绝对路径。
++    fn write_model(&self, name: &str, content: &str) -> PathBuf {
++        let dir = archi_graph_model_dir(&self.0);
++        fs::create_dir_all(&dir).expect("创建模型声明目录失败");
++        let path = dir.join(name);
++        fs::write(&path, content).expect("写模型文件失败");
++        path
++    }
++}
++
++impl Drop for TempDir {
++    fn drop(&mut self) {
++        let _ = fs::remove_dir_all(&self.0);
++    }
++}
++
++/// 一条既有关系的单文件模型（`apis` / `types` 皆已声明）。
++const RELATION_MODEL: &str = concat!(
++    "[element.\"App.Auth\"]\nkind = \"module\"\npath = [\"./src/auth/\"]\n\n",
++    "[element.\"App.Billing\"]\nkind = \"module\"\npath = [\"./src/billing/\"]\n\n",
++    "[[relation]]\nfrom = \"App.Auth\"\nto = \"App.Billing\"\ndesc = \"认证调用计费\"\n",
++    "apis = [\"Token\"]\ntypes = [\"TypeA\"]\n",
++);
++
++// ---------------------------------------------------------------------------
++// 解析面：`types` 三态（省略 / 单名 / 多名；原文序；缺省空）
++// ---------------------------------------------------------------------------
++
++/// 正向：三种源分别得到 `[]` / 单名 / 多名，零诊断且**原文序**（不去重、不排序）。
++#[test]
++fn 解析types三态原文序零诊断() {
++    for (tail, expected) in [
++        ("", Vec::<String>::new()),
++        ("types = [\"ArchiGraph\"]\n", vec!["ArchiGraph".to_owned()]),
++        (
++            "types = [\"TypeB\", \"TypeA\"]\n",
++            vec!["TypeB".to_owned(), "TypeA".to_owned()],
++        ),
++    ] {
++        let outcome = parse(&relation_source(tail));
++        assert!(
++            outcome.diagnostics.is_empty(),
++            "{tail:?} 应零诊断：{:?}",
++            outcome.diagnostics
++        );
++        assert_eq!(
++            outcome.model.relations[0].types, expected,
++            "{tail:?} 逐项入模型且保原文序"
++        );
++    }
++}
++
++/// 边界（`Option` 边界：省略 vs 显式 `[]`）：显式空数组 ⇒ 恰一条 `invalidValue`，
++/// 位置取该关系 `from` 键行；删掉该行 ⇒ 零诊断。
++#[test]
++fn 解析types显式空数组判invalid_value取关系键行() {
++    let source = relation_source("types = []\n");
++    let diagnostic = single_diagnostic(&source);
++    assert_eq!(
++        diagnostic.kind,
++        DiagnosticKind::InvalidValue,
++        "空数组是值面违例"
++    );
++    assert!(
++        diagnostic.message.contains("空数组与省略同义"),
++        "文案点名纪律：{}",
++        diagnostic.message
++    );
++    assert!(
++        diagnostic.message.contains("粒度：类型"),
++        "第五拒的粒度词按清单名给出：{}",
++        diagnostic.message
++    );
++    assert_eq!(
++        diagnostic.line,
++        line_at(&source, "from ="),
++        "位置落在该关系声明的键行"
++    );
++    assert!(diagnostic.column.is_some(), "键 span 换算列");
++
++    let omitted = relation_source("");
++    assert!(
++        parse(&omitted).diagnostics.is_empty(),
++        "省略不是违例（与显式空数组可辨）"
++    );
++}
++
++/// 边界：单元素清单 ⇒ 一项（无折叠、无默认补值）。
++#[test]
++fn 解析types单元素一项() {
++    let outcome = parse(&relation_source("types = [\"ArchiGraph\"]\n"));
++    assert!(outcome.diagnostics.is_empty());
++    assert_eq!(
++        outcome.model.relations[0].types,
++        vec!["ArchiGraph".to_owned()],
++        "单元素是一名"
++    );
++}
++
++/// 边界：超大清单（400 项，远超工具面 32 上限）⇒ 解析零诊断——项数上限只属工具面。
++#[test]
++fn 解析types超大清单不设上限() {
++    let names: Vec<String> = (0..400).map(|index| format!("Type{index}")).collect();
++    let body: Vec<String> = names.iter().map(|name| format!("\"{name}\"")).collect();
++    let outcome = parse(&relation_source(&format!(
++        "types = [{}]\n",
++        body.join(", ")
++    )));
++    assert!(
++        outcome.diagnostics.is_empty(),
++        "解析期不设项数上限：{:?}",
++        outcome.diagnostics
++    );
++    assert_eq!(outcome.model.relations[0].types.len(), 400, "逐项入模型");
++}
++
++/// 边界：超长字符串项（1001 字符，无空白无 `::`）⇒ 零诊断（128 字符上限只属工具面）。
++#[test]
++fn 解析types超长项零诊断() {
++    let long = "N".repeat(1001);
++    let outcome = parse(&relation_source(&format!("types = [\"{long}\"]\n")));
++    assert!(
++        outcome.diagnostics.is_empty(),
++        "长度不是值面判据：{:?}",
++        outcome.diagnostics
++    );
++    assert_eq!(outcome.model.relations[0].types, vec![long]);
++}
++
++// ---------------------------------------------------------------------------
++// 解析面：值面六拒（逐项位置）
++// ---------------------------------------------------------------------------
++
++/// 异常：空串项 ⇒ 一条 `invalidValue`，位置取该项 span。
++#[test]
++fn 解析types空串项判invalid_value带位置() {
++    let source = relation_source("types = [\"\"]\n");
++    let diagnostic = single_diagnostic(&source);
++    assert_eq!(diagnostic.kind, DiagnosticKind::InvalidValue);
++    assert!(
++        diagnostic.message.contains("只写名字") && diagnostic.message.contains("的 types"),
++        "文案点名清单与纪律：{}",
++        diagnostic.message
++    );
++    assert_eq!(diagnostic.line, line_at(&source, "types ="));
++    assert!(diagnostic.column.is_some(), "逐项 span 换算列");
++}
++
++/// 异常：含空白三形态（空格 / 制表 / 换行）各一条 `invalidValue`。
++#[test]
++fn 解析types含空白三形态各一条() {
++    for (probe, tuple) in [
++        ("a b", "\"a b\""),
++        ("a\tb", "\"a\\tb\""),
++        ("A\\nB", "\"A\\nB\""),
++    ] {
++        let diagnostic = single_diagnostic(&relation_source(&format!("types = [{tuple}]\n")));
++        assert_eq!(
++            diagnostic.kind,
++            DiagnosticKind::InvalidValue,
++            "{probe:?} 是值面违例"
++        );
++        assert!(
++            diagnostic.message.contains("含空白"),
++            "{probe:?} 的文案点名空白纪律：{}",
++            diagnostic.message
++        );
++    }
++}
++
++/// 边界：判据是「禁空白 + 禁 `::`」这一封闭两条，MUST NOT 收窄为名字形状白名单 ⇒
++/// `Fn(x)` 这类无空白的裸名解析期零诊断（签名 / 形状的收窄不属值面判据）。
++#[test]
++fn 解析types含括号无名形状零诊断() {
++    let outcome = parse(&relation_source("types = [\"Fn(x)\"]\n"));
++    assert!(
++        outcome.diagnostics.is_empty(),
++        "无空白无 `::` 即合法（判据只有两条）：{:?}",
++        outcome.diagnostics
++    );
++    assert_eq!(outcome.model.relations[0].types, vec!["Fn(x)".to_owned()]);
++}
++
++/// 边界：判据只禁空白与 `::`，MUST NOT 收窄为白名单——NUL / 中文 / emoji 名零诊断。
++#[test]
++fn 解析types非法定字符面零诊断() {
++    for literal in ["A\\u0000B", "类型A", "🎉"] {
++        let outcome = parse(&relation_source(&format!("types = [\"{literal}\"]\n")));
++        assert!(
++            outcome.diagnostics.is_empty(),
++            "{literal:?} 不该被拒：{:?}",
++            outcome.diagnostics
++        );
++        assert_eq!(
++            outcome.model.relations[0].types.len(),
++            1,
++            "{literal:?} 入模型"
++        );
++    }
++}
++
++/// 异常：含 `::` 的限定路径 ⇒ `invalidValue`（取值域是导出名空间，不是路径空间）。
++#[test]
++fn 解析types含双冒号两形态各一条() {
++    for name in ["std::fmt::Debug", "crate::model::Relation"] {
++        let diagnostic = single_diagnostic(&relation_source(&format!("types = [\"{name}\"]\n")));
++        assert_eq!(diagnostic.kind, DiagnosticKind::InvalidValue);
++        assert!(
++            diagnostic.message.contains("`::`"),
++            "{name:?} 的文案点名 `::` 纪律：{}",
++            diagnostic.message
++        );
++    }
++}
++
++/// 异常：同名重复 ⇒ 恰一条 `invalidValue`，模型侧两名原样保留（不静默去重）。
++#[test]
++fn 解析types同名重复恰一条() {
++    let source = relation_source("types = [\"A\", \"A\"]\n");
++    let diagnostic = single_diagnostic(&source);
++    assert_eq!(diagnostic.kind, DiagnosticKind::InvalidValue);
++    assert!(
++        diagnostic.message.contains("重复"),
++        "文案点名重复纪律：{}",
++        diagnostic.message
++    );
++    assert_eq!(
++        parse(&source).model.relations[0].types,
++        vec!["A".to_owned(), "A".to_owned()],
++        "值面不静默去重（模型原文保留）"
++    );
++}
++
++/// 异常（第六拒）：`apis` 与 `types` 同名 ⇒ 一条 `invalidValue`，位置取 `types` 侧该项
++/// span，文案点名两张清单互斥。
++#[test]
++fn 解析types跨清单同名判invalid_value() {
++    let source = relation_source("apis = [\"A\"]\ntypes = [\"A\"]\n");
++    let diagnostic = single_diagnostic(&source);
++    assert_eq!(diagnostic.kind, DiagnosticKind::InvalidValue);
++    for piece in [
++        "同一个名字不能同时出现在 apis 与 types",
++        "同名只能留在其中一张清单",
++    ] {
++        assert!(
++            diagnostic.message.contains(piece),
++            "文案含 `{piece}`：{}",
++            diagnostic.message
++        );
++    }
++    assert_eq!(
++        diagnostic.line,
++        line_at(&source, "types ="),
++        "位置取 types 侧该项 span"
++    );
++    assert!(
++        diagnostic.column.is_some_and(|column| column > 1),
++        "列指向名字面（不是行首）：{:?}",
++        diagnostic.column
++    );
++}
++
++/// 边界：两张清单各写不同名字 ⇒ 零诊断，两清单各自入模型且原文序（允许同时非空）。
++#[test]
++fn 解析types跨清单不越界() {
++    let outcome = parse(&relation_source("apis = [\"ApiA\"]\ntypes = [\"TypeB\"]\n"));
++    assert!(
++        outcome.diagnostics.is_empty(),
++        "不同名不违例：{:?}",
++        outcome.diagnostics
++    );
++    let relation = &outcome.model.relations[0];
++    assert_eq!(relation.apis, vec!["ApiA".to_owned()]);
++    assert_eq!(relation.types, vec!["TypeB".to_owned()]);
++}
++
++/// 异常：一次报全不短路——空串 + 跨清单同名 + `::` 三条同批出。
++#[test]
++fn 解析types一次报全不短路() {
++    let source = relation_source("apis = [\"A\"]\ntypes = [\"\", \"A\", \"x::y\"]\n");
++    let outcome = parse(&source);
++    assert_eq!(
++        outcome.diagnostics.len(),
++        3,
++        "三条违例同批出（零短路）：{:?}",
++        outcome.diagnostics
++    );
++    assert!(
++        outcome
++            .diagnostics
++            .iter()
++            .all(|diagnostic| diagnostic.kind == DiagnosticKind::InvalidValue),
++        "三条都是值面违例"
++    );
++    let messages = outcome
++        .diagnostics
++        .iter()
++        .map(|diagnostic| diagnostic.message.as_str())
++        .collect::<Vec<&str>>()
++        .join("\n");
++    for piece in ["含空串", "同名", "`::`"] {
++        assert!(
++            messages.contains(piece),
++            "三条纪律各被点名 `{piece}`：{messages}"
++        );
++    }
++}
++
++// ---------------------------------------------------------------------------
++// 解析面：`apis` 与元素字段面零改动（回归锚）
++// ---------------------------------------------------------------------------
++
++/// 回归：`apis` 五拒判据逐字保留，文案的清单名由 `field` 形参给出（说「apis」）。
++#[test]
++fn 解析apis五拒回归() {
++    for tail in [
++        "apis = [\"\"]\n",
++        "apis = [\"a b\"]\n",
++        "apis = [\"a::b\"]\n",
++        "apis = [\"A\", \"A\"]\n",
++        "apis = []\n",
++    ] {
++        let diagnostic = single_diagnostic(&relation_source(tail));
++        assert_eq!(
++            diagnostic.kind,
++            DiagnosticKind::InvalidValue,
++            "{tail:?} 是值面违例"
++        );
++        assert!(
++            diagnostic.message.contains("的 apis"),
++            "{tail:?} 的清单名取 `field` 形参：{}",
++            diagnostic.message
++        );
++    }
++    let diagnostic = single_diagnostic(&relation_source("apis = []\n"));
++    assert!(
++        diagnostic.message.contains("粒度：API"),
++        "apis 侧粒度词说「API」：{}",
++        diagnostic.message
++    );
++}
++
++/// 回归：关系表内 `api = ["X"]`（单数拼错）仍 `unknownField`（`deny_unknown_fields`）。
++#[test]
++fn 解析关系拼错键api仍unknown_field() {
++    let diagnostic = single_diagnostic(&relation_source("api = [\"X\"]\n"));
++    assert_eq!(diagnostic.kind, DiagnosticKind::UnknownField);
++    assert!(
++        diagnostic.message.contains("unknown field"),
++        "serde 原文在案：{}",
++        diagnostic.message
++    );
++}
++
++/// 回归：`ELEMENT_FIELD_NAMES` 仍八项且 `types` 不在其中（`types` 只属 `[[relation]]`）。
++#[test]
++fn 元素字段面仍八项且types不在其中() {
++    assert_eq!(ELEMENT_FIELD_NAMES.len(), 8, "元素字段面仍八项");
++    assert!(
++        !ELEMENT_FIELD_NAMES.contains(&"types"),
++        "`types` 不进元素字段面：{ELEMENT_FIELD_NAMES:?}"
++    );
++    let source = "[element.\"App\"]\nkind = \"package\"\ntypes = [\"A\"]\n";
++    let diagnostic = single_diagnostic(source);
++    assert_eq!(
++        diagnostic.kind,
++        DiagnosticKind::UnknownField,
++        "元素表内写 types 即未知键"
++    );
++}
++
++// ---------------------------------------------------------------------------
++// AST：`Relation.types`（缺省空 / 原文序 / 参与结构比较）
++// ---------------------------------------------------------------------------
++
++/// 正向：缺省 `Vec::new()`、参与结构比较（仅 `types` 不同即不相等）。
++#[test]
++fn relation缺省types为空且参与结构比较() {
++    let base = Relation {
++        from: "App.Auth".to_owned(),
++        to: "App.Billing".to_owned(),
++        description: None,
++        apis: Vec::new(),
++        types: Vec::new(),
++        file: String::new(),
++        line: 0,
++        span: None,
++    };
++    assert!(base.types.is_empty(), "缺省即空 = 不声明类型粒度");
++    let declared = Relation {
++        types: vec!["TypeA".to_owned()],
++        ..base.clone()
++    };
++    assert_ne!(base, declared, "`types` 参与结构比较");
++
++    let parsed = parse(&relation_source("")).model.relations[0].clone();
++    assert!(parsed.types.is_empty(), "解析侧缺省同样为空");
++    assert!(parsed.apis.is_empty(), "两张清单皆空 = 未声明任何粒度");
++}
++
++// ---------------------------------------------------------------------------
++// 出线投影：`ArchiRelation.types` 末位第七字段、不省略、原文序零归一
++// ---------------------------------------------------------------------------
++
++/// 正向：键序 == 七字段（`types` 末位、其余六字段零位移）。
++#[test]
++fn 投影types末位第七字段() {
++    let temp = TempDir::new("projection-order");
++    temp.write_model(
++        "01-core.toml",
++        concat!(
++            "[element.\"Auth\"]\nkind = \"composite\"\n\n",
++            "[element.\"Billing\"]\nkind = \"module\"\n\n",
++            "[[relation]]\nfrom = \"Auth\"\nto = \"Billing\"\ntypes = [\"TypeZ\", \"TypeA\"]\n",
++        ),
++    );
++    let graph = dto::graph_view(temp.root()).expect("健康模型应 Ok");
++    assert!(
++        graph.diagnostics.is_empty(),
++        "零结构诊断：{:?}",
++        graph.diagnostics
++    );
++    assert_eq!(
++        graph.relations[0].types,
++        vec!["TypeZ".to_owned(), "TypeA".to_owned()],
++        "零归一（不乱序、不去重）"
++    );
++
++    let value = serde_json::to_value(&graph.relations[0]).expect("序列化成功");
++    let keys: Vec<&str> = value
++        .as_object()
++        .expect("关系为对象")
++        .keys()
++        .map(String::as_str)
++        .collect();
++    assert_eq!(
++        keys,
++        vec![
++            "from",
++            "to",
++            "description",
++            "mark",
++            "reason",
++            "apis",
++            "types"
++        ],
++        "`types` 为末尾第七字段"
++    );
++}
++
++/// 正向：模型侧省略 `types` ⇒ 出线仍出 `"types": []`（字段不省略）。
++#[test]
++fn 投影types空数组仍出线() {
++    let temp = TempDir::new("projection-absent");
++    temp.write_model(
++        "01-core.toml",
++        concat!(
++            "[element.\"Auth\"]\nkind = \"composite\"\n\n",
++            "[element.\"Billing\"]\nkind = \"module\"\n\n",
++            "[[relation]]\nfrom = \"Auth\"\nto = \"Billing\"\n",
++        ),
++    );
++    let graph = dto::graph_view(temp.root()).expect("健康模型应 Ok");
++    let value = serde_json::to_value(&graph.relations[0]).expect("序列化成功");
++    assert_eq!(value["types"], json!([]), "空数组仍出线（不省略字段）");
++    assert_eq!(value["apis"], json!([]), "`apis` 既有行为零改动");
++}
++
++/// 回归：`ArchiRelationDetail` 字段集 / 字段数零变化，`declared` 仍只列 `apis`，
++/// 线格式零 `types` 键（`relation.rs` 零 diff 的可判形态）。
++#[test]
++fn 详情投影零types键且字段数不变() {
++    let detail = dto::ArchiRelationDetail {
++        from: "Auth".to_owned(),
++        to: "Billing".to_owned(),
++        description: None,
++        mark: dto::EdgeMark::None,
++        reason: None,
++        model_file: ".dev-team/architecture/graph/model/01-core.toml".to_owned(),
++        model_line: 12,
++        declared: vec!["ApiA".to_owned()],
++        used: vec!["ApiA".to_owned()],
++        used_not_declared: Vec::new(),
++        declared_not_used: Vec::new(),
++        occurrences: Vec::new(),
++    };
++    let value = serde_json::to_value(&detail).expect("序列化成功");
++    let keys: Vec<&str> = value
++        .as_object()
++        .expect("详情为对象")
++        .keys()
++        .map(String::as_str)
++        .collect();
++    assert_eq!(keys.len(), 12, "十二字段零变化：{keys:?}");
++    assert!(!keys.contains(&"types"), "`types` 不进 detail：{keys:?}");
++    assert_eq!(value["declared"], json!(["ApiA"]), "`declared` 仍只列 apis");
++    assert!(
++        !include_str!("relation.rs").contains("types"),
++        "`relation.rs` 零 `types` 命中（零 diff 的源码锚）"
++    );
++}
++
++/// 正向：解析 → AST → DTO 三段同源（纯 `types` 边与 `apis`+`types` 混合边各一条）。
++#[test]
++fn graph_view三段同源() {
++    let temp = TempDir::new("graph-end-to-end");
++    temp.write_model(
++        "01-core.toml",
++        concat!(
++            "[element.\"A\"]\nkind = \"composite\"\n\n",
++            "[element.\"B\"]\nkind = \"module\"\n\n",
++            "[element.\"C\"]\nkind = \"module\"\n\n",
++            "[[relation]]\nfrom = \"A\"\nto = \"B\"\ntypes = [\"T2\", \"T1\"]\n\n",
++            "[[relation]]\nfrom = \"A\"\nto = \"C\"\napis = [\"ApiX\"]\ntypes = [\"T3\"]\n",
++        ),
++    );
++    let graph = dto::graph_view(temp.root()).expect("健康模型应 Ok");
++    assert!(
++        graph.diagnostics.is_empty(),
++        "零结构诊断：{:?}",
++        graph.diagnostics
++    );
++    assert_eq!(graph.relations.len(), 2, "两条关系在案");
++    assert_eq!(
++        graph.relations[0].types,
++        vec!["T2".to_owned(), "T1".to_owned()],
++        "纯 types 边原文序"
++    );
++    assert!(graph.relations[0].apis.is_empty(), "纯 types 边 apis 空");
++    assert_eq!(graph.relations[1].apis, vec!["ApiX".to_owned()]);
++    assert_eq!(
++        graph.relations[1].types,
++        vec!["T3".to_owned()],
++        "混合边两清单并存"
++    );
++}
++
++// ---------------------------------------------------------------------------
++// 写面：`RelationSpec.types` 三态、键序、`changed` 子集与幂等
++// ---------------------------------------------------------------------------
++
++const WRITE_SOURCE: &str = concat!(
++    "[element.\"App.Auth\"]\nkind = \"module\"\n\n",
++    "[element.\"App.Billing\"]\nkind = \"module\"\n\n",
++    "[[relation]]\nfrom = \"App.Auth\"\nto = \"App.Billing\"\napis = [\"Token\"]\n",
++    "types = [\"TypeA\"]\n",
++);
++
++/// 正向：`types = None` ⇒ 既有键与值原地不动。
++#[test]
++fn 写面types为None时原地不动() {
++    let (content, _) =
++        apply_relation_upsert(WRITE_SOURCE, "App.Auth", "App.Billing", None, None, None)
++            .expect("只读三态写应成功");
++    assert!(
++        content.contains("types = [\"TypeA\"]"),
++        "None 不动该键：\n{content}"
++    );
++    let model = model_of(&content);
++    assert_eq!(
++        relation_of(&model, "App.Auth", "App.Billing").types,
++        vec!["TypeA".to_owned()],
++        "重解析逐项相等"
++    );
++}
++
++/// 边界：`types = Some(vec![])` ⇒ 删键（MUST NOT 渲染 `types = []`）。
++#[test]
++fn 写面types空集合删键() {
++    let empty: Vec<String> = Vec::new();
++    let (content, _) = apply_relation_upsert(
++        WRITE_SOURCE,
++        "App.Auth",
++        "App.Billing",
++        None,
++        None,
++        Some(&empty),
++    )
++    .expect("删键应成功");
++    assert!(!content.contains("types ="), "零 `types =` 行：\n{content}");
++    assert!(
++        !content.contains("types = []"),
++        "MUST NOT 渲染空数组（那是 invalidValue 形态）：\n{content}"
++    );
++    let model = model_of(&content);
++    assert!(
++        relation_of(&model, "App.Auth", "App.Billing")
++            .types
++            .is_empty(),
++        "重解析为空"
++    );
++    assert_eq!(
++        relation_of(&model, "App.Auth", "App.Billing").apis,
++        vec!["Token".to_owned()],
++        "同批未触及的 `apis` 原地不动"
++    );
++}
++
++/// 正向：`types = Some([...])` ⇒ 写入 / 覆盖该键，回读逐项相等且既有键序不重排。
++#[test]
++fn 写面types设值回读逐项相等() {
++    let types = vec!["TypeB".to_owned(), "TypeC".to_owned()];
++    let (content, _) = apply_relation_upsert(
++        WRITE_SOURCE,
++        "App.Auth",
++        "App.Billing",
++        None,
++        None,
++        Some(&types),
++    )
++    .expect("改值应成功");
++    let model = model_of(&content);
++    assert_eq!(
++        relation_of(&model, "App.Auth", "App.Billing").types,
++        types,
++        "回读逐项相等（原文序）"
++    );
++    assert_eq!(
++        relation_key_order(&content),
++        vec!["from", "to", "apis", "types"],
++        "既有键序不重排"
++    );
++}
++
++/// 正向：新建关系的键序 == `from` / `to` / `desc` / `apis` / `types`。
++#[test]
++fn 写面新建关系键序五键() {
++    let source = concat!(
++        "[element.\"App.Auth\"]\nkind = \"module\"\n\n",
++        "[element.\"App.Billing\"]\nkind = \"module\"\n",
++    );
++    let apis = vec!["ApiX".to_owned()];
++    let types = vec!["TypeA".to_owned()];
++    let (content, _) = apply_relation_upsert(
++        source,
++        "App.Auth",
++        "App.Billing",
++        Some(Some("为什么依赖")),
++        Some(&apis),
++        Some(&types),
++    )
++    .expect("新建应成功");
++    assert_eq!(
++        relation_key_order(&content),
++        vec!["from", "to", "desc", "apis", "types"],
++        "新建关系键序：\n{content}"
++    );
++    let model = model_of(&content);
++    let relation = relation_of(&model, "App.Auth", "App.Billing");
++    assert_eq!(relation.types, types, "types 落盘原文序");
++    assert_eq!(relation.apis, apis);
++    assert_eq!(relation.description.as_deref(), Some("为什么依赖"));
++}
++
++/// 异常：`action = delete` 带 `desc` / `apis` / `types` 三路皆拒（互斥扩到三字段）。
++#[test]
++fn 写面删边带字段三路皆拒() {
++    let source = concat!(
++        "[element.\"App.Auth\"]\nkind = \"module\"\n\n",
++        "[element.\"App.Billing\"]\nkind = \"module\"\n\n",
++        "[[relation]]\nfrom = \"App.Auth\"\nto = \"App.Billing\"\n",
++    );
++    let variants = [
++        RelationSpec {
++            to: "App.Billing".to_owned(),
++            desc: Some(Some("说明".to_owned())),
++            apis: None,
++            types: None,
++            action: WriteAction::Delete,
++        },
++        RelationSpec {
++            to: "App.Billing".to_owned(),
++            desc: None,
++            apis: Some(vec!["ApiX".to_owned()]),
++            types: None,
++            action: WriteAction::Delete,
++        },
++        RelationSpec {
++            to: "App.Billing".to_owned(),
++            desc: None,
++            apis: None,
++            types: Some(vec!["TypeA".to_owned()]),
++            action: WriteAction::Delete,
++        },
++    ];
++    for spec in variants {
++        let error = apply_element_spec(
++            source,
++            &ElementSpec {
++                fqn: "App.Auth".to_owned(),
++                relations: vec![spec],
++                ..Default::default()
++            },
++        )
++        .expect_err("删边带字段必须 Err");
++        assert_eq!(
++            error.kind,
++            EditErrorKind::RelationDeleteHasFields,
++            "判据不变：{}",
++            error.message()
++        );
++        assert!(
++            error.facts.contains("不得带 desc / apis / types"),
++            "文案含三字段：{}",
++            error.facts
++        );
++    }
++}
++
++/// 边界：`changed` 是 `desc` / `apis` / `types` 的子集——仅 types / 三字段同改 / 零变化。
++#[test]
++fn 写面changed子集只含三字段() {
++    let temp = TempDir::new("relation-changed");
++    temp.write_model("01-core.toml", RELATION_MODEL);
++    let same_types = vec!["TypeA".to_owned()];
++    let new_types = vec!["TypeB".to_owned()];
++    let new_apis = vec!["ApiX".to_owned()];
++
++    let only_types = plan_relation_upsert(
++        temp.root(),
++        "App.Auth",
++        "App.Billing",
++        None,
++        None,
++        Some(&new_types),
++        None,
++    )
++    .expect("计划应成功");
++    assert_eq!(
++        only_types.changed,
++        vec!["types".to_owned()],
++        "仅 types 变化"
++    );
++
++    let all = plan_relation_upsert(
++        temp.root(),
++        "App.Auth",
++        "App.Billing",
++        Some(Some("新说明")),
++        Some(&new_apis),
++        Some(&new_types),
++        None,
++    )
++    .expect("计划应成功");
++    assert_eq!(
++        all.changed,
++        vec!["desc".to_owned(), "apis".to_owned(), "types".to_owned()],
++        "三字段同改 ⇒ 恰三项"
++    );
++
++    let same_apis = vec!["Token".to_owned()];
++    let unchanged = plan_relation_upsert(
++        temp.root(),
++        "App.Auth",
++        "App.Billing",
++        Some(Some("认证调用计费")),
++        Some(&same_apis),
++        Some(&same_types),
++        None,
++    )
++    .expect("计划应成功");
++    assert!(
++        unchanged.changed.is_empty(),
++        "零变化 ⇒ changed 空：{:?}",
++        unchanged.changed
++    );
++    for field in &all.changed {
++        assert!(
++            ["desc", "apis", "types"].contains(&field.as_str()),
++            "零越界项：{field}"
++        );
++    }
++}
++
++/// 边界：`types` 连写两次即幂等——第二轮 `changed` 空、盘上字节不变、键序不重排。
++#[test]
++fn 写面types同值重放即幂等() {
++    let temp = TempDir::new("relation-idempotent");
++    let path = temp.write_model("01-core.toml", RELATION_MODEL);
++    let types = vec!["TypeA".to_owned()];
++
++    let first = plan_relation_upsert(
++        temp.root(),
++        "App.Auth",
++        "App.Billing",
++        None,
++        None,
++        Some(&types),
++        None,
++    )
++    .expect("首轮应成功");
++    assert!(first.changed.is_empty(), "同值 ⇒ changed 空");
++    assert!(!first.created, "既有边不新建");
++    assert_eq!(first.relations.unchanged, 1, "unchanged 计一条");
++    assert_eq!(first.reordered, Reorder::default(), "零搬迁");
++    fs::write(&path, &first.write.content).expect("落盘首轮结果");
++
++    let second = plan_relation_upsert(
++        temp.root(),
++        "App.Auth",
++        "App.Billing",
++        None,
++        None,
++        Some(&types),
++        None,
++    )
++    .expect("重放应成功");
++    assert!(second.changed.is_empty(), "重放 ⇒ changed 仍空");
++    assert_eq!(second.relations.unchanged, 1, "unchanged 仍一条");
++    assert_eq!(second.reordered, Reorder::default(), "重放零搬迁");
++    assert_eq!(
++        second.write.content, first.write.content,
++        "文本逐字节相等（键序不重排）"
++    );
++    assert_eq!(
++        fs::read_to_string(&path).expect("读盘失败"),
++        first.write.content,
++        "盘上字节与首轮一致"
++    );
++    assert!(
++        relation_key_order(&second.write.content)
++            .iter()
++            .position(|key| key == "types")
++            .is_some_and(|index| index > 0),
++        "`types` 仍在原键位：{:?}",
++        relation_key_order(&second.write.content)
++    );
++
++    // 纯函数面同判：对首轮产出再喂同参 ⇒ 文本逐字节相等
++    let (again, _) = apply_relation_upsert(
++        &first.write.content,
++        "App.Auth",
++        "App.Billing",
++        None,
++        None,
++        Some(&types),
++    )
++    .expect("同值纯函数面应成功");
++    assert_eq!(again, first.write.content, "纯函数面幂等");
++}
++
++/// 异常：形态越界只由写后重解析自证（写面零第二份形态判据）。
++#[test]
++fn 写面形态越界由重解析自证() {
++    let blank = vec!["a b".to_owned()];
++    let error = apply_relation_upsert(
++        WRITE_SOURCE,
++        "App.Auth",
++        "App.Billing",
++        None,
++        None,
++        Some(&blank),
++    )
++    .expect_err("含空白应被写后重解析拒收");
++    assert_eq!(
++        error.kind,
++        EditErrorKind::RenderSelfCheck,
++        "自证判据：{}",
++        error.message()
++    );
++    assert!(
++        error.facts.contains("invalidValue"),
++        "事实段列出诊断种类：{}",
++        error.facts
++    );
++
++    // 跨清单同名同样只在重解析面被拒（写面不做跨字段判据）
++    let duplicated = vec!["Token".to_owned()];
++    let apis = vec!["Token".to_owned()];
++    let error = apply_relation_upsert(
++        WRITE_SOURCE,
++        "App.Auth",
++        "App.Billing",
++        None,
++        Some(&apis),
++        Some(&duplicated),
++    )
++    .expect_err("跨清单同名应被写后重解析拒收");
++    assert_eq!(error.kind, EditErrorKind::RenderSelfCheck);
++    assert!(
++        error.facts.contains("invalidValue"),
++        "同类自证：{}",
++        error.facts
++    );
++}
++
++/// 回归：回读面逐字段比对（含 `types`）——单源锚，零第二份回读实现。
++#[test]
++fn 写面回读比对含types() {
++    let source = include_str!("edit/mod.rs");
++    assert!(
++        source.contains("\"关系的 types\""),
++        "回读事实段点名 types（单源锚）"
++    );
++    assert_eq!(
++        source.matches("\"关系的 apis\"").count(),
++        1,
++        "两清单各自一条回读事实句"
++    );
++    assert_eq!(
++        source.matches("\"关系的 types\"").count(),
++        1,
++        "两清单各自一条回读事实句"
++    );
++}
++
++// ---------------------------------------------------------------------------
++// 零改动回归锚：契约 op 与封闭词汇
++// ---------------------------------------------------------------------------
++
++/// 回归：`is_identifier` / `is_fqn` 判据逐字不变（`types` 不进两个 op 的签名）。
++#[test]
++fn 契约op回归() {
++    for (token, expected) in [
++        ("App", true),
++        ("_a1", true),
++        ("", false),
++        ("1a", false),
++        ("a-b", false),
++        ("App.Auth", false),
++        ("类型", false),
++    ] {
++        assert_eq!(is_identifier(token), expected, "is_identifier({token:?})");
++    }
++    for (fqn, expected) in [
++        ("App", true),
++        ("App.Auth", true),
++        ("", false),
++        ("App..Auth", false),
++        ("src/auth", false),
++        ("C:x", false),
++        ("C:\\x", false),
++    ] {
++        assert_eq!(is_fqn(fqn), expected, "is_fqn({fqn:?})");
++    }
++}
++
++/// 回归：封闭词汇与漂移闸门零改动——`ArchiDriftKind::ALL` 仍 8、`FixScope::ALL` 仍 9。
++#[test]
++fn 封闭词汇计数零改动() {
++    assert_eq!(crate::ArchiDriftKind::ALL.len(), 8, "漂移判据仍八值");
++    assert_eq!(
++        crate::drift::report::FixScope::ALL.len(),
++        9,
++        "处置落点仍九值"
++    );
++    let marks = serde_json::to_value([
++        dto::EdgeMark::None,
++        dto::EdgeMark::Unfulfilled,
++        dto::EdgeMark::CrossKind,
++        dto::EdgeMark::Exempt,
++    ])
++    .expect("序列化成功");
++    assert_eq!(
++        marks,
++        json!(["none", "unfulfilled", "crossKind", "exempt"]),
++        "边标记仍封闭四值（`types` 不进任何派生词表）"
++    );
++
++    let drift = include_str!("drift/mod.rs");
++    assert!(
++        drift.contains("if relation.apis.is_empty()"),
++        "⑦ᵃ 闸门仍只看 `apis`（纯 `types` 边不进未兑现判据）"
++    );
++    assert!(
++        !drift.contains("types"),
++        "`types` 不进任何漂移判据（本变更零判据新增）"
++    );
++}
+diff --git a/crates/core/archi/src/model.rs b/crates/core/archi/src/model.rs
+index 4219c07713a5..8b2e59633ba8 100644
+--- a/crates/core/archi/src/model.rs
++++ b/crates/core/archi/src/model.rs
+@@ -94,6 +94,13 @@ pub struct Relation {
+     /// 依赖 API 名清单（模型原文序；缺省空 = 不声明 API 粒度；去重 / 排序只在
+     /// 判定侧的 `drift::api_buckets` 内做）
+     pub apis: Vec<String>,
++    /// 依赖类型 / 定义名清单（与 [`Self::apis`] 同纪律的**开放值集**：值域是任意代码
++    /// 标识符，原文序、缺省空 = 不声明类型粒度；去重 / 排序只在判定侧做，本期无判定侧
++    /// 读者）。
++    ///
++    /// 不进任何派生 `ALL` 常量、不进封闭词汇对拍、不进 drift 对账——「登记与呈现」是它
++    /// 本期的全部射程。
++    pub types: Vec<String>,
+     /// 声明所在文件（repo 相对、`/` 分隔）
+     pub file: String,
+     /// 声明所在行（`from` 键行，1 起始；0 = 位置未知）
+diff --git a/crates/core/archi/src/model_test.rs b/crates/core/archi/src/model_test.rs
+index 1735d1b4f85e..008b78edaa82 100644
+--- a/crates/core/archi/src/model_test.rs
++++ b/crates/core/archi/src/model_test.rs
+@@ -235,6 +235,7 @@ fn 派生相等语义_文件行参与比较与空表同值() {
+         to: "App".to_owned(),
+         description: None,
+         apis: Vec::new(),
++        types: Vec::new(),
+         file: ".dev-team/architecture/graph/model/01-core.toml".to_owned(),
+         line: 12,
+         span: None,
+@@ -246,6 +247,7 @@ fn 派生相等语义_文件行参与比较与空表同值() {
+             to: "App".to_owned(),
+             description: None,
+             apis: Vec::new(),
++            types: Vec::new(),
+             file: ".dev-team/architecture/graph/model/01-core.toml".to_owned(),
+             line: 12,
+             span: None,
+@@ -259,6 +261,7 @@ fn 派生相等语义_文件行参与比较与空表同值() {
+             to: "App".to_owned(),
+             description: None,
+             apis: Vec::new(),
++            types: Vec::new(),
+             file: ".dev-team/architecture/graph/model/01-core.toml".to_owned(),
+             line: 12,
+             span: Some(SourceSpan { start: 10, end: 20 }),
+@@ -889,6 +892,7 @@ fn relation(from: &str, to: &str, apis: &[&str]) -> Relation {
+         to: to.to_owned(),
+         description: None,
+         apis: apis.iter().map(|name| (*name).to_owned()).collect(),
++        types: Vec::new(),
+         file: ".dev-team/architecture/graph/model/01-core.toml".to_owned(),
+         line: 12,
+         span: Some(SourceSpan { start: 10, end: 20 }),
+diff --git a/crates/core/archi/src/parse/toml.rs b/crates/core/archi/src/parse/toml.rs
+index 2a8e6770b580..b41ef8a93c09 100644
+--- a/crates/core/archi/src/parse/toml.rs
++++ b/crates/core/archi/src/parse/toml.rs
+@@ -9,6 +9,11 @@
+ //!
+ //! `entry` 的值面（[`validate_entry`]）：三态之一是唯一合法形态——省略（未声明）/
+ //! `"none"`（明说无入口）/ 单个 repo 相对 POSIX 且以源文件扩展名结尾的路径。
++//!
++//! 关系的两张名字清单（`apis` / `types`）：同一份值面五拒（[`validate_apis`]）按清单名出
++//! 文案，外加第六拒「跨清单同名」（[`cross_list_duplicates`]）。两层都用
++//! `Option<Vec<Spanned<String>>>` 承载——`Option` 让「省略该键」与「显式 `[]`」可辨，
++//! 逐项 `span` 让每个拒收报到列。
+ 
+ use std::collections::BTreeMap;
+ 
+@@ -67,7 +72,7 @@ pub const ELEMENT_FIELD_NAMES: [&str; 8] = [
+     "kind", "gate", "api", "entry", "path", "doc", "summary", "metadata",
+ ];
+ 
+-/// 关系条目字段面（`from` / `to` 必填，`desc` / `apis` 可选）。
++/// 关系条目字段面（`from` / `to` 必填，`desc` / `apis` / `types` 可选）。
+ #[derive(Deserialize)]
+ #[serde(deny_unknown_fields)]
+ struct RawRelation {
+@@ -79,6 +84,12 @@ struct RawRelation {
+     /// 只有在落模型期才拿得到逐项的 `span`）
+     #[serde(default)]
+     apis: Option<Vec<::toml::Spanned<String>>>,
++    /// 依赖类型 / 定义名清单（选填；与 `apis` 同一份值面判据 + 跨清单同名）。
++    ///
++    /// `Option` 而非 `Vec`：省略（不声明类型粒度）与显式 `types = []`（值面违例）必须可辨，
++    /// `#[serde(default)] Vec<_>` 会把两者折成同一形态。
++    #[serde(default)]
++    types: Option<Vec<::toml::Spanned<String>>>,
+ }
+ 
+ /// TOML 源解析器（[`SourceParser`] 的唯一实现）。
+@@ -111,8 +122,8 @@ impl SourceParser for TomlParser {
+ 
+ /// 反序列化产物 → 格式无关 AST（`file` 留空由聚合层回填；行号取自 span）。
+ ///
+-/// 关系 `apis` 的值面校验（[`validate_apis`]）在此产出带位置的 `invalidValue`——
+-/// serde 层只能给类型错的位置，拿不到逐项 `span`。
++/// 关系 `apis` / `types` 的值面校验（[`validate_apis`]）与跨清单同名（[`cross_list_duplicates`]）
++/// 在此产出带位置的 `invalidValue`——serde 层只能给类型错的位置，拿不到逐项 `span`。
+ fn to_model(raw: RawDocument, source: &str) -> (Model, Vec<Diagnostic>) {
+     let mut diagnostics: Vec<Diagnostic> = Vec::new();
+     let mut elements: Vec<Element> = Vec::with_capacity(raw.element.len());
+@@ -159,10 +170,31 @@ fn to_model(raw: RawDocument, source: &str) -> (Model, Vec<Diagnostic>) {
+         let from = raw_relation.from.into_inner();
+         let to = raw_relation.to.into_inner();
+         let apis = raw_relation.apis;
+-        // 缺省（未写该键）与显式空数组必须可辨：前者是「不声明 API 粒度」，后者是
+-        // 值面违例（`invalidValue`）
++        let types = raw_relation.types;
++        // 缺省（未写该键）与显式空数组必须可辨：前者是「不声明该种粒度」，后者是
++        // 值面违例（`invalidValue`）。两张清单共用同一份判据，逐项拒与跨清单同名同批出
+         if let Some(items) = &apis {
+-            diagnostics.extend(validate_apis(source, &from, &to, span.clone(), items));
++            diagnostics.extend(validate_apis(
++                source,
++                &from,
++                &to,
++                span.clone(),
++                "apis",
++                items,
++            ));
++        }
++        if let Some(items) = &types {
++            diagnostics.extend(validate_apis(
++                source,
++                &from,
++                &to,
++                span.clone(),
++                "types",
++                items,
++            ));
++        }
++        if let (Some(apis), Some(types)) = (&apis, &types) {
++            diagnostics.extend(cross_list_duplicates(source, &from, &to, apis, types));
+         }
+         relations.push(Relation {
+             from,
+@@ -173,6 +205,11 @@ fn to_model(raw: RawDocument, source: &str) -> (Model, Vec<Diagnostic>) {
+                 .into_iter()
+                 .map(::toml::Spanned::into_inner)
+                 .collect(),
++            types: types
++                .unwrap_or_default()
++                .into_iter()
++                .map(::toml::Spanned::into_inner)
++                .collect(),
+             file: String::new(),
+             line: line_of(source, span.start),
+             span: Some(SourceSpan::from(span)),
+@@ -187,9 +224,12 @@ fn to_model(raw: RawDocument, source: &str) -> (Model, Vec<Diagnostic>) {
+     )
+ }
+ 
+-/// `apis` 值面五拒（空串 / 含空白 / 含 `::` / 同名重复 / 显式空数组），逐条出带位置
++/// 关系名清单的值面五拒（空串 / 含空白 / 含 `::` / 同名重复 / 显式空数组），逐条出带位置
+ /// 的 `invalidValue`。
+ ///
++/// `field` 取清单名（`"apis"` / `"types"`）：两张清单共用这一份判据，MUST NOT 为 `types`
++/// 复制第二份——文案里的清单名取 `field`，粒度词取 [`granularity_word`]。
++///
+ /// 纪律：MUST NOT 静默去重、MUST NOT 静默截断、MUST NOT 把空数组当省略——「写重了」
+ /// 与「写对了」、「声明了零项」与「没声明」必须可辨。
+ fn validate_apis(
+@@ -197,7 +237,8 @@ fn validate_apis(
+     from: &str,
+     to: &str,
+     relation_span: std::ops::Range<usize>,
+-    apis: &[::toml::Spanned<String>],
++    field: &str,
++    items: &[::toml::Spanned<String>],
+ ) -> Vec<Diagnostic> {
+     let diagnostic = |message: String, span: Option<std::ops::Range<usize>>| Diagnostic {
+         kind: DiagnosticKind::InvalidValue,
+@@ -206,23 +247,24 @@ fn validate_apis(
+         line: span.as_ref().map_or(0, |span| line_of(source, span.start)),
+         column: span.map(|span| column_of(source, span.start)),
+     };
+-    if apis.is_empty() {
++    if items.is_empty() {
+         return vec![diagnostic(
+             format!(
+-                "关系 {from} → {to} 的 apis 是空数组：空数组与省略同义（不声明 API 粒度）——\
+-                 删掉该键，或写入至少一个名字"
++                "关系 {from} → {to} 的 {field} 是空数组：空数组与省略同义（不声明该种依赖粒度：\
++                 {}）——删掉该键，或写入至少一个名字",
++                granularity_word(field)
+             ),
+             Some(relation_span),
+         )];
+     }
+     let mut diagnostics: Vec<Diagnostic> = Vec::new();
+     let mut seen: std::collections::BTreeSet<&str> = std::collections::BTreeSet::new();
+-    for item in apis {
++    for item in items {
+         let span = item.span();
+         let name = item.get_ref();
+         if name.is_empty() {
+             diagnostics.push(diagnostic(
+-                format!("关系 {from} → {to} 的 apis 含空串：只写名字（不得为空）"),
++                format!("关系 {from} → {to} 的 {field} 含空串：只写名字（不得为空）"),
+                 Some(span),
+             ));
+             continue;
+@@ -230,7 +272,7 @@ fn validate_apis(
+         if name.chars().any(char::is_whitespace) {
+             diagnostics.push(diagnostic(
+                 format!(
+-                    "关系 {from} → {to} 的 apis 项 \"{name}\" 含空白：只写名字——不写签名 / \
++                    "关系 {from} → {to} 的 {field} 项 \"{name}\" 含空白：只写名字——不写签名 / \
+                      参数 / 类型形状"
+                 ),
+                 Some(span),
+@@ -239,14 +281,16 @@ fn validate_apis(
+         }
+         if name.contains("::") {
+             diagnostics.push(diagnostic(
+-                format!("关系 {from} → {to} 的 apis 项 \"{name}\" 含 `::`：只写名字，不写限定路径"),
++                format!(
++                    "关系 {from} → {to} 的 {field} 项 \"{name}\" 含 `::`：只写名字，不写限定路径"
++                ),
+                 Some(span),
+             ));
+             continue;
+         }
+         if !seen.insert(name) {
+             diagnostics.push(diagnostic(
+-                format!("关系 {from} → {to} 的 apis 项 \"{name}\" 重复：不重复（不做静默去重）"),
++                format!("关系 {from} → {to} 的 {field} 项 \"{name}\" 重复：不重复（不做静默去重）"),
+                 Some(span),
+             ));
+             continue;
+@@ -255,6 +299,49 @@ fn validate_apis(
+     diagnostics
+ }
+ 
++/// 粒度词（`apis` 借值 / `types` 借类型）：只用于第五拒（显式空数组）的文案。
++fn granularity_word(field: &str) -> &'static str {
++    match field {
++        "types" => "类型",
++        _ => "API",
++    }
++}
++
++/// 第六拒：同一条关系内 `types` 与 `apis` 的同名项即拒收（位置取 `types` 侧该项的
++/// `span`）。
++///
++/// 拒绝而不是静默去重：同一个名字同时出现在两张清单，会让「这条边借了什么粒度」不可判；
++/// MUST NOT 从任一张清单删掉同名项（那是对调用方的静默裁决）。
++fn cross_list_duplicates(
++    source: &str,
++    from: &str,
++    to: &str,
++    apis: &[::toml::Spanned<String>],
++    types: &[::toml::Spanned<String>],
++) -> Vec<Diagnostic> {
++    let declared: std::collections::BTreeSet<&str> =
++        apis.iter().map(|item| item.get_ref().as_str()).collect();
++    let mut diagnostics: Vec<Diagnostic> = Vec::new();
++    for item in types {
++        let name = item.get_ref().as_str();
++        if !declared.contains(name) {
++            continue;
++        }
++        let span = item.span();
++        diagnostics.push(Diagnostic {
++            kind: DiagnosticKind::InvalidValue,
++            message: format!(
++                "关系 {from} → {to} 的 types 项 \"{name}\" 与 apis 同名：同一个名字不能同时\
++                 出现在 apis 与 types——同名只能留在其中一张清单"
++            ),
++            file: String::new(),
++            line: line_of(source, span.start),
++            column: Some(column_of(source, span.start)),
++        });
++    }
++    diagnostics
++}
++
+ /// `entry` 的值面判据：三态里的「有入口」一支 MUST 是 repo 相对 POSIX 且以源文件
+ /// 扩展名结尾的路径。
+ ///
+diff --git a/crates/core/orchestration/src/prompt.rs b/crates/core/orchestration/src/prompt.rs
+index 5159bcf465e0..dfc4b94a48e6 100644
+--- a/crates/core/orchestration/src/prompt.rs
++++ b/crates/core/orchestration/src/prompt.rs
+@@ -125,7 +125,7 @@ fn contract_attribution_section(phase: &str) -> &'static str {
+ fn write_scope_attribution_section() -> &'static str {
+     "\n\n## 写权分工（缺陷类型 → 回哪个相位）\n\n\
+      拓扑类（缺元素 / 缺边 / kind 错）⇒ 回 proposal 补拓扑声明；\n\
+-     登记类（entry / path / apis / schema / doc）⇒ 回 dev-design / code-analyze（测试向\
++     登记类（entry / path / apis / types / schema / doc）⇒ 回 dev-design / code-analyze（测试向\
+      工作流没有 dev-design，由 code-analyze 承接）。"
+ }
+ 
+diff --git a/crates/core/orchestration/src/prompt_test.rs b/crates/core/orchestration/src/prompt_test.rs
+index fef2a656e03b..1089137b13c8 100644
+--- a/crates/core/orchestration/src/prompt_test.rs
++++ b/crates/core/orchestration/src/prompt_test.rs
+@@ -1776,7 +1776,7 @@ fn decision_prompt写权分工两行恒在场() {
+         );
+         for needle in [
+             "拓扑类（缺元素 / 缺边 / kind 错）⇒ 回 proposal 补拓扑声明",
+-            "登记类（entry / path / apis / schema / doc）⇒ 回 dev-design / code-analyze",
++            "登记类（entry / path / apis / types / schema / doc）⇒ 回 dev-design / code-analyze",
+         ] {
+             assert_eq!(
+                 block_count(&prompt, needle),
+@@ -1802,7 +1802,7 @@ fn decision_prompt写权分工两行恒在场() {
+     );
+     for needle in [
+         "拓扑类（缺元素 / 缺边 / kind 错）⇒ 回 proposal 补拓扑声明",
+-        "登记类（entry / path / apis / schema / doc）⇒ 回 dev-design / code-analyze",
++        "登记类（entry / path / apis / types / schema / doc）⇒ 回 dev-design / code-analyze",
+     ] {
+         assert_eq!(
+             block_count(&bare, needle),
+@@ -1860,7 +1860,7 @@ fn decision_prompt零tera源码自证() {
+ /// `write_scope_attribution_section` 的同一份措辞对齐）。
+ const TOPOLOGY_LINE: &str = "拓扑类（缺元素 / 缺边 / kind 错）⇒ 回 proposal 补拓扑声明";
+ const REGISTRATION_LINE: &str =
+-    "登记类（entry / path / apis / schema / doc）⇒ 回 dev-design / code-analyze";
++    "登记类（entry / path / apis / types / schema / doc）⇒ 回 dev-design / code-analyze";
+ 
+ /// 段切片：`from`（含）到 `to`（不含）之间的字节（段序断言与逐字节比对用）。
+ fn section_slice(text: &str, from: &str, to: &str) -> String {
+@@ -2054,3 +2054,55 @@ fn decision_prompt字段面零增删() {
+         "白名单仍只由 `allowed_backtrack_phases` 决定（对照段不扩集）"
+     );
+ }
++
++// ---------------------------------------------------------------------------
++// 本变更：登记类清单补 `types`（六项）；拓扑类行与其余段面逐字不变
++// ---------------------------------------------------------------------------
++
++/// 旧清单串（五项）：本变更后必须零命中——漏改一处即红（R9 的同族风险）。
++const STALE_REGISTRATION_LIST: &str = "登记类（entry / path / apis / schema / doc）";
++
++/// 正向：写权分工的登记类清单为六项（`entry / path / apis / types / schema / doc`），
++/// 旧五项串零命中。
++#[test]
++fn decision_prompt登记类清单补types() {
++    let prompt = decision_prompt(&base_input());
++    assert_eq!(
++        block_count(
++            &prompt,
++            "登记类（entry / path / apis / types / schema / doc）"
++        ),
++        1,
++        "六项清单全串恰一次：{prompt}"
++    );
++    assert!(
++        !prompt.contains(STALE_REGISTRATION_LIST),
++        "旧五项清单串零命中：{prompt}"
++    );
++    // `types` 只作登记字段全集的一项出现，MUST NOT 被读成已有判据
++    assert!(
++        !prompt.to_lowercase().contains("types finding") && !prompt.contains("types 判据"),
++        "清单只是登记字段全集，零 types 判据措辞：{prompt}"
++    );
++}
++
++/// 边界（同批三处）：`prompt.rs` 内登记类清单字面量恰一处，且拓扑类行仍逐字保留
++/// ——两行仍是一个零入参纯函数产出的静态措辞。
++#[test]
++fn decision_prompt六项清单单源锚() {
++    let source = include_str!("prompt.rs");
++    assert_eq!(
++        source.matches(REGISTRATION_LINE).count(),
++        1,
++        "六项清单在 `prompt.rs` 内恰一处（零第二份副本）"
++    );
++    assert_eq!(
++        source.matches(TOPOLOGY_LINE).count(),
++        1,
++        "拓扑类行逐字保留且恰一处"
++    );
++    assert!(
++        !source.contains(STALE_REGISTRATION_LIST),
++        "`prompt.rs` 内旧五项清单串零命中"
++    );
++}
+diff --git a/crates/infra/agent/src/compose.rs b/crates/infra/agent/src/compose.rs
+index b864c4fac6a0..17af993e284d 100644
+--- a/crates/infra/agent/src/compose.rs
++++ b/crates/infra/agent/src/compose.rs
+@@ -226,7 +226,7 @@ fn change_phase_role(source_ref: &str) -> Option<(&str, &str)> {
+ /// evaluator 发读数工具的充分理由）。
+ ///
+ /// **`api` / `generate` 的可下发格收为两处登记相位**（`dev-design` / `code-analyze`）：
+-/// 登记字段（`entry` / `path` / `apis`）与接口定义的真值来自代码与磁盘事实，只有掌握事实的
++/// 登记字段（`entry` / `path` / `apis` / `types`）与接口定义的真值来自代码与磁盘事实，只有掌握事实的
+ /// 相位才该写它们；`proposal` 因而撤掉这两个工具（`bootstrap` / `link` / 生成物刷新在
+ /// 「预测」阶段没有真值可对）。`api` 是**只读**档，撤面不撤写权——两模型写工具的矩阵集与
+ /// [`model_write_lock`] 的同集纪律逐字不变（`generate` 不在该对拍集，见下）。
+diff --git a/crates/infra/agent/src/compose_test.rs b/crates/infra/agent/src/compose_test.rs
+index fa561a1c8d37..c702f58fd9a4 100644
+--- a/crates/infra/agent/src/compose_test.rs
++++ b/crates/infra/agent/src/compose_test.rs
+@@ -7677,3 +7677,28 @@ fn 锁面陈述只述两类生成物且零索引字面() {
+         "旧「索引 `INDEX.toml` / `.i.rs` / `.i.ts`」陈述零命中：{doc}"
+     );
+ }
++
++// ---------------------------------------------------------------------------
++// 本变更：`archi_matrix` 的登记字段 doc 注释补 `types`（零行为）
++// ---------------------------------------------------------------------------
++
++/// 正向（源码自证）：`archi_matrix` 的登记字段 doc 注释为四项
++/// （`entry` / `path` / `apis` / `types`），旧三项形态零残留。
++///
++/// 零行为：doc 注释不进任何运行时值 ⇒ 本用例只锚源码文本，行为面由既有矩阵 / 档位 /
++/// `model_write_lock` 对拍断言原样复跑承接。
++#[test]
++fn archi_matrix登记字段doc注释补types() {
++    let source = include_str!("compose.rs");
++    let line = source
++        .lines()
++        .find(|line| line.contains("登记字段（"))
++        .unwrap_or_else(|| panic!("登记字段 doc 行在案"));
++    for field in ["entry", "path", "apis", "types"] {
++        assert!(line.contains(field), "doc 行含 `{field}`：{line}");
++    }
++    assert!(
++        !source.contains("登记字段（`entry` / `path` / `apis`）"),
++        "旧三项形态零残留（同批换面）"
++    );
++}
+diff --git a/crates/infra/agent/src/sdk/archi_tool.rs b/crates/infra/agent/src/sdk/archi_tool.rs
+index fd118382c7a4..348520fb03ac 100644
+--- a/crates/infra/agent/src/sdk/archi_tool.rs
++++ b/crates/infra/agent/src/sdk/archi_tool.rs
+@@ -8,7 +8,7 @@
+ //! upsert / delete）。落盘链固定为「E1 入参解析与硬闸 → E2 结构诊断前置 → `plan_*`
+ //! （零写盘）→ 目标文件过 `ProtectRules` → `write_atomic` 落盘 → 三通道响应装配」，
+ //! 任一前置失败即零落盘。写面 MUST NOT 自拼 TOML、MUST NOT 重实现任一判据（`path` 形态 /
+-//! `kind × path` 基数 / `apis` 值面全归 parser 与 `archi::edit` 的自证链）。
++//! `kind × path` 基数 / `apis` / `types` 值面全归 parser 与 `archi::edit` 的自证链）。
+ //!
+ //! 生成物写面：`archi_generate` 串接三个既有单点——`archi::workspace_render`（渲染，纯读）→
+ //! 逐份 `ProtectRules::evaluate_target`（同一规则集，任一份命中即整批零写盘）→
+@@ -409,6 +409,7 @@ impl ArchiContext {
+                 &parsed.to,
+                 parsed.desc.as_ref().map(|change| change.as_deref()),
+                 parsed.apis.as_deref(),
++                parsed.types.as_deref(),
+                 parsed.expect.as_deref(),
+             ),
+         }
+@@ -606,6 +607,7 @@ struct RelationWriteInput {
+     to: String,
+     desc: Option<Option<String>>,
+     apis: Option<Vec<String>>,
++    types: Option<Vec<String>>,
+     expect: Option<String>,
+ }
+ 
+@@ -630,6 +632,13 @@ impl RelationWriteInput {
+             WRITE_LIMITS.relation_apis,
+             &mut problems,
+         );
++        let types = optional_text_list(
++            object.get("types"),
++            "types",
++            WRITE_LIMITS.relation_api,
++            WRITE_LIMITS.relation_types,
++            &mut problems,
++        );
+         let expect = expect_of(object.get("expect"), &mut problems);
+         if !problems.is_empty() {
+             return Err(problems.join("；"));
+@@ -640,6 +649,7 @@ impl RelationWriteInput {
+             to: to.unwrap_or_default(),
+             desc,
+             apis,
++            types,
+             expect,
+         })
+     }
+@@ -842,6 +852,13 @@ fn parse_relations(value: Option<&Value>, problems: &mut Vec<String>) -> Vec<Rel
+             WRITE_LIMITS.relation_apis,
+             problems,
+         );
++        let types = optional_text_list(
++            entry.get("types"),
++            &format!("{name}.types"),
++            WRITE_LIMITS.relation_api,
++            WRITE_LIMITS.relation_types,
++            problems,
++        );
+         let action = match entry.get("action") {
+             None | Some(Value::Null) => WriteAction::Upsert,
+             Some(Value::String(raw)) => WriteAction::parse(raw).unwrap_or_else(|| {
+@@ -863,6 +880,7 @@ fn parse_relations(value: Option<&Value>, problems: &mut Vec<String>) -> Vec<Rel
+             to,
+             desc,
+             apis,
++            types,
+             action,
+         });
+     }
+@@ -1039,6 +1057,11 @@ kind = "__KIND__"
+ # apis = ["ExportedName"]
+ # apis：选填名字清单（可留空 = 不声明 API 粒度）——只写名字（禁签名 / 类型形状 / `::` 限定路径 / 空白）；
+ #       逐项非空、同名不重复；`apis = []` 与省略同义（显式空数组被拒）；生成物面留空，差额看 archi_drift
++
++# types = ["TypeName"]
++# types：选填名字清单（可留空 = 不声明类型粒度；与 apis 可同时非空）——只写名字，禁签名 / 类型形状 / `::` / 空白；
++#        逐项非空、同名不重复；`types = []` 与省略同义（显式空数组被拒）；
++#        与 apis 撞名被拒（同名只能留在其中一张清单）；生成物面留空，差额看 archi_drift
+ "#;
+ 
+ /// 按 kind 出草稿（占位替换单点；草稿含注释行与一行实值 `kind`）。
+diff --git a/crates/infra/agent/src/sdk/archi_tool_test.rs b/crates/infra/agent/src/sdk/archi_tool_test.rs
+index 7fb627d27571..e1eecbc9f7c6 100644
+--- a/crates/infra/agent/src/sdk/archi_tool_test.rs
++++ b/crates/infra/agent/src/sdk/archi_tool_test.rs
+@@ -1377,8 +1377,9 @@ async fn archi_scaffold草稿零结构诊断() {
+     }
+ }
+ 
+-/// 边界：关系部分全为注释行（零裸 `[[relation]]` 表，避免 `missingField`），四键齐备
+-/// ——`apis` 行与其选填纪律在场（形态教学单源：模型语料里零 `apis`，模板是唯一教学点）。
++/// 边界：关系部分全为注释行（零裸 `[[relation]]` 表，避免 `missingField`），五键齐备
++/// ——`apis` / `types` 两行与其选填纪律在场（形态教学单源：模型语料里零两张清单，模板
++/// 是唯一教学点）。
+ #[tokio::test]
+ async fn archi_scaffold关系块全注释() {
+     let dir = healthy("scaffold-relation");
+@@ -1386,10 +1387,16 @@ async fn archi_scaffold关系块全注释() {
+     let value = execute_json(&context, crate::sdk::tools::ARCHI_SCAFFOLD_TOOL, json!({})).await;
+     let draft = value["draft"].as_str().expect("草稿为字符串");
+     assert!(draft.contains("# [[relation]]"), "关系模板以注释给出");
+-    for key in ["# from = ", "# to = ", "# desc = ", "# apis = "] {
++    for key in [
++        "# from = ",
++        "# to = ",
++        "# desc = ",
++        "# apis = ",
++        "# types = ",
++    ] {
+         assert!(
+             draft.contains(key),
+-            "关系四键之一以注释在场 `{key}`：{draft}"
++            "关系五键之一以注释在场 `{key}`：{draft}"
+         );
+     }
+     for needle in ["只写名字", "可留空", "生成物面留空", "archi_drift"] {
+@@ -1851,9 +1858,9 @@ async fn archi_scaffold模板值域逐值且零诊断词() {
+     }
+ }
+ 
+-/// 正向（AC-1）：`entry` 单值纪律、`metadata` 块三 needle、`apis` 块八 needle——块一律按
+-/// 「`# {f}：` 行到下一空行」取（续行扩写免疫，单行断法必假）；末行块取到文末零截断；
+-/// `entry` 行内限定反例。
++/// 正向：`entry` 单值纪律、`metadata` 块三 needle、`apis` 块八 needle——块一律按
++/// 「`# {f}：` 行到下一空行」取（续行扩写免疫，单行断法必假）；`apis` 块由空行收边、
++/// `# types` 为末块（取到文末）；`entry` 行内限定反例。
+ #[tokio::test]
+ async fn archi_scaffold模板值面纪律四条() {
+     let dir = healthy("scaffold-value-face");
+@@ -1920,7 +1927,11 @@ async fn archi_scaffold模板值面纪律四条() {
+             .last()
+             .unwrap_or_default()
+             .contains("archi_drift"),
+-        "`apis` 块取到文末（无后继空行、零截断）：{apis_block}"
++        "`apis` 块由空行自然收边（`# types` 成末块，`apis` 块零截断）：{apis_block}"
++    );
++    assert!(
++        apis_block.lines().count() >= 2,
++        "`apis` 块含首行 + 续行：{apis_block}"
+     );
+     let tail = block_starting_with("# apis：末行块\n# 续行无空行收尾", "# apis：");
+     assert_eq!(tail.lines().count(), 2, "无后继空行即取到文末");
+@@ -2488,7 +2499,7 @@ async fn 关系写薄形无计数() {
+     assert_eq!(
+         payload["changed"],
+         json!(["desc"]),
+-        "changed ⊆ {{desc, apis}}"
++        "changed ⊆ {{desc, apis, types}}"
+     );
+     assert!(
+         payload["file"]
+@@ -4299,7 +4310,7 @@ async fn 组合链路盘上文本等于计划文本且重放零搬迁() {
+     let file = core_model_path(dir.path());
+     let source_before = fs::read_to_string(&file).expect("读模型失败");
+ 
+-    let planned = archi::edit::plan_relation_upsert(dir.path(), "A", "Z", None, None, None)
++    let planned = archi::edit::plan_relation_upsert(dir.path(), "A", "Z", None, None, None, None)
+         .expect("同一计划应成功");
+     assert!(planned.reordered.moved >= 1, "计划面已报搬迁");
+ 
+@@ -5675,3 +5686,470 @@ async fn archi_element非法形态与写闸拒收() {
+         "写没发生 ⇒ 模型字节零变化（无第 6 条可报）"
+     );
+ }
++
++// ===========================================================================
++// 本变更：两处参数面的 `types`（三态 / E1 上限 / 幂等重放）与草稿载体
++// ===========================================================================
++
++/// 正向 / 边界：`archi_relation` 的 `types` 三态——给值设值（原文序）、省略不动、
++/// `[]` 与 `null` 同义清键（磁盘零 `types` 行，MUST NOT 渲染空数组）。
++#[tokio::test]
++async fn 关系写types三态与省略不动() {
++    let dir = healthy("relation-types-three-state");
++    let context = with_protect(dir.path());
++    let file = core_model_path(dir.path());
++
++    let written = execute_json(
++        &context,
++        ARCHI_RELATION_TOOL,
++        json!({
++            "action": "upsert",
++            "from": "App.Auth",
++            "to": "App.Billing",
++            "types": ["TypeB", "TypeA"],
++        }),
++    )
++    .await;
++    assert_eq!(written["changed"], json!(["types"]), "只改 types");
++    let text = fs::read_to_string(&file).expect("读模型失败");
++    let line = text
++        .lines()
++        .find(|line| line.trim_start().starts_with("types = "))
++        .unwrap_or_else(|| panic!("`types` 行应在案：\n{text}"))
++        .to_owned();
++    let first = line.find("\"TypeB\"").expect("首项在案");
++    let second = line.find("\"TypeA\"").expect("次项在案");
++    assert!(first < second, "原文序落盘（零归一）：{line}");
++
++    let omitted = execute_json(
++        &context,
++        ARCHI_RELATION_TOOL,
++        json!({
++            "action": "upsert",
++            "from": "App.Auth",
++            "to": "App.Billing",
++            "desc": "认证调用计费",
++        }),
++    )
++    .await;
++    assert_eq!(
++        omitted["changed"],
++        json!([]),
++        "省略 types 且 desc 同值 ⇒ changed 空"
++    );
++    let kept = fs::read_to_string(&file).expect("读模型失败");
++    assert!(
++        kept.contains("TypeB") && kept.contains("TypeA"),
++        "省略 ⇒ 磁盘 types 不变"
++    );
++
++    let cleared = execute_json(
++        &context,
++        ARCHI_RELATION_TOOL,
++        json!({
++            "action": "upsert",
++            "from": "App.Auth",
++            "to": "App.Billing",
++            "types": [],
++        }),
++    )
++    .await;
++    assert_eq!(cleared["changed"], json!(["types"]), "清键算变化");
++    let text = fs::read_to_string(&file).expect("读模型失败");
++    assert!(!text.contains("types"), "零 types 行：\n{text}");
++
++    let nulled = execute_json(
++        &context,
++        ARCHI_RELATION_TOOL,
++        json!({
++            "action": "upsert",
++            "from": "App.Auth",
++            "to": "App.Billing",
++            "types": null,
++        }),
++    )
++    .await;
++    assert_eq!(nulled["changed"], json!([]), "null 与 [] 同义（已是空态）");
++    assert_eq!(
++        nulled["hash"], cleared["hash"],
++        "两态响应面逐字一致（同文本同哈希）"
++    );
++}
++
++/// 边界：`changed` 是 `desc` / `apis` / `types` 的完整子集面——只改 `apis` ⇒ `["apis"]`、
++/// 三字段同改 ⇒ 恰三项（序 `desc` / `apis` / `types`）、同值重放 ⇒ 空数组。
++#[tokio::test]
++async fn 关系写changed子集三态() {
++    let dir = healthy("relation-changed-subset");
++    let context = with_protect(dir.path());
++
++    let only_apis = execute_json(
++        &context,
++        ARCHI_RELATION_TOOL,
++        json!({
++            "action": "upsert",
++            "from": "App.Auth",
++            "to": "App.Billing",
++            "apis": ["Token"],
++        }),
++    )
++    .await;
++    assert_eq!(only_apis["changed"], json!(["apis"]), "只改 apis ⇒ 恰一项");
++
++    let all_three = json!({
++        "action": "upsert",
++        "from": "App.Auth",
++        "to": "App.Billing",
++        "desc": "新的说明",
++        "apis": ["Token", "Session"],
++        "types": ["TypeA"],
++    });
++    let all = execute_json(&context, ARCHI_RELATION_TOOL, all_three.clone()).await;
++    assert_eq!(
++        all["changed"],
++        json!(["desc", "apis", "types"]),
++        "三字段同改 ⇒ 恰三项且零越界项"
++    );
++
++    let same = execute_json(&context, ARCHI_RELATION_TOOL, all_three).await;
++    assert_eq!(same["changed"], json!([]), "同值重放 ⇒ changed 空");
++}
++
++/// 异常（E1 上限）：`types` 33 项 / 单项 129 字符 / 元素非字符串各 `Err`，文案点名字段
++/// 与上限（数字取自 `WRITE_LIMITS`），磁盘零改动。
++#[tokio::test]
++async fn 关系写types超限与类型面拒且零落盘() {
++    let dir = healthy("relation-types-limits");
++    let context = with_protect(dir.path());
++    let file = core_model_path(dir.path());
++    let before = fs::read_to_string(&file).expect("读模型失败");
++
++    let too_many: Vec<String> = (0..=WRITE_LIMITS.relation_types)
++        .map(|index| format!("T{index}"))
++        .collect();
++    let error = context
++        .execute(
++            ARCHI_RELATION_TOOL,
++            &json!({
++                "action": "upsert",
++                "from": "App.Auth",
++                "to": "App.Billing",
++                "types": too_many,
++            }),
++        )
++        .await
++        .expect_err("项数超限必须 Err");
++    assert!(error.contains("types 超上限"), "点名字段与上限：{error}");
++    assert!(
++        error.contains(&format!(
++            "{} 项 > {}",
++            WRITE_LIMITS.relation_types + 1,
++            WRITE_LIMITS.relation_types
++        )),
++        "上限数字取自 `relation_types`：{error}"
++    );
++
++    let long = "x".repeat(WRITE_LIMITS.relation_api + 1);
++    let error = context
++        .execute(
++            ARCHI_RELATION_TOOL,
++            &json!({
++                "action": "upsert",
++                "from": "App.Auth",
++                "to": "App.Billing",
++                "types": [long],
++            }),
++        )
++        .await
++        .expect_err("单项超长必须 Err");
++    assert!(
++        error.contains("types[0] 超上限"),
++        "单项长度复用 `relation_api`：{error}"
++    );
++    assert!(
++        error.contains(&format!(
++            "{} > {}",
++            WRITE_LIMITS.relation_api + 1,
++            WRITE_LIMITS.relation_api
++        )),
++        "单一阈值来源：{error}"
++    );
++
++    for element in [json!(1), json!({}), json!(null)] {
++        let error = context
++            .execute(
++                ARCHI_RELATION_TOOL,
++                &json!({
++                    "action": "upsert",
++                    "from": "App.Auth",
++                    "to": "App.Billing",
++                    "types": [element.clone()],
++                }),
++            )
++            .await
++            .expect_err("元素非字符串必须 Err");
++        assert!(
++            error.contains("types[0] 必须是字符串"),
++            "类型面违例点名到项（{element}）：{error}"
++        );
++    }
++
++    assert_eq!(
++        fs::read_to_string(&file).expect("读模型失败"),
++        before,
++        "失败面零落盘"
++    );
++}
++
++/// 正向：内联出边两键并存（`apis` + `types`）——落盘两键同在，四计数记 `updated`；
++/// `changed` 面只列元素字段（关系改值经 `relations` 四计数报出，零越界项）。
++#[tokio::test]
++async fn 内联出边types与apis并存() {
++    let dir = healthy("element-inline-types");
++    let context = with_protect(dir.path());
++    let payload = element_write(
++        &context,
++        json!({
++            "action": "upsert",
++            "element": "App.Auth",
++            "relations": [{ "to": "App.Billing", "apis": ["Token"], "types": ["TypeA"] }],
++        }),
++    )
++    .await;
++
++    let changed: Vec<&str> = payload["changed"]
++        .as_array()
++        .expect("changed 为数组")
++        .iter()
++        .map(|field| field.as_str().expect("字段名为串"))
++        .collect();
++    assert!(
++        changed
++            .iter()
++            .all(|field| !["apis", "types"].contains(field)),
++        "`changed` 只列元素字段：{changed:?}"
++    );
++    assert_eq!(
++        payload["relations"],
++        json!({ "created": 0, "updated": 1, "deleted": 0, "unchanged": 0 }),
++        "既有边改值 ⇒ updated 一条"
++    );
++    let text = fs::read_to_string(core_model_path(dir.path())).expect("读模型失败");
++    assert!(
++        text.contains("apis = [\"Token\"]") && text.contains("types = [\"TypeA\"]"),
++        "两键并存落盘：\n{text}"
++    );
++}
++
++/// 异常：内联 `action = delete` 带 `types` ⇒ `Err`，文案含三字段（互斥判据仍在
++/// `archi::edit`，工具面零复写）。
++#[tokio::test]
++async fn 内联删边带types被拒() {
++    let dir = healthy("element-inline-types-delete");
++    let context = with_protect(dir.path());
++    let error = context
++        .execute(
++            ARCHI_ELEMENT_TOOL,
++            &json!({
++                "action": "upsert",
++                "element": "App.Auth",
++                "relations": [{ "to": "App.Billing", "action": "delete", "types": ["TypeA"] }],
++            }),
++        )
++        .await
++        .expect_err("删边带字段必须 Err");
++    assert!(
++        error.contains("desc / apis / types"),
++        "文案互斥扩到三字段：{error}"
++    );
++}
++
++/// 边界：两处参数面同限——`relations[].types` 与 `archi_relation` 的 `types` 同文案
++/// 同阈值（上限单点，零第二份数字）。
++#[tokio::test]
++async fn 两处types参数面同限() {
++    let dir = healthy("relation-types-same-limit");
++    let context = with_protect(dir.path());
++    let too_many: Vec<String> = (0..=WRITE_LIMITS.relation_types)
++        .map(|index| format!("T{index}"))
++        .collect();
++
++    let from_element = context
++        .execute(
++            ARCHI_ELEMENT_TOOL,
++            &json!({
++                "action": "upsert",
++                "element": "App.Auth",
++                "relations": [{ "to": "App.Billing", "types": too_many }],
++            }),
++        )
++        .await
++        .expect_err("内联参数面超限必须 Err");
++    assert!(
++        from_element.contains("relations[1].types 超上限"),
++        "内联面点名字段：{from_element}"
++    );
++    // 项数阈值串逐字同源（同一份 `WRITE_LIMITS`，零第二份数字）
++    let count_threshold = format!(
++        "{} 项 > {}",
++        WRITE_LIMITS.relation_types + 1,
++        WRITE_LIMITS.relation_types
++    );
++    assert!(
++        from_element.contains(&count_threshold),
++        "内联面与顶层 `types` 同项数阈值串 `{count_threshold}`：{from_element}"
++    );
++
++    let long = "x".repeat(WRITE_LIMITS.relation_api + 1);
++    let from_element = context
++        .execute(
++            ARCHI_ELEMENT_TOOL,
++            &json!({
++                "action": "upsert",
++                "element": "App.Auth",
++                "relations": [{ "to": "App.Billing", "types": [long] }],
++            }),
++        )
++        .await
++        .expect_err("内联单项超长必须 Err");
++    assert!(
++        from_element.contains("relations[1].types[0] 超上限"),
++        "内联面单项点名：{from_element}"
++    );
++    // 单项长度阈值复用 `relation_api`（与 `apis` 同阈值，零第二份数字）
++    let length_threshold = format!(
++        "{} > {} 字符",
++        WRITE_LIMITS.relation_api + 1,
++        WRITE_LIMITS.relation_api
++    );
++    assert!(
++        from_element.contains(&length_threshold),
++        "内联面与顶层 `types` 同字符阈值串 `{length_threshold}`：{from_element}"
++    );
++}
++
++/// 异常：形态越界只由 parser 自证——`types` 含空白与跨清单同名都是「写后重解析」出的
++/// `invalidValue`，工具面零形态判据。
++#[tokio::test]
++async fn 关系写types形态越界由重解析自证() {
++    let dir = healthy("relation-types-self-check");
++    let context = with_protect(dir.path());
++    let file = core_model_path(dir.path());
++    let before = fs::read_to_string(&file).expect("读模型失败");
++
++    let error = context
++        .execute(
++            ARCHI_RELATION_TOOL,
++            &json!({
++                "action": "upsert",
++                "from": "App.Auth",
++                "to": "App.Billing",
++                "types": ["a b"],
++            }),
++        )
++        .await
++        .expect_err("含空白应被写后重解析拒收");
++    assert!(
++        error.contains("invalidValue"),
++        "自证文案列出诊断种类：{error}"
++    );
++
++    let error = context
++        .execute(
++            ARCHI_RELATION_TOOL,
++            &json!({
++                "action": "upsert",
++                "from": "App.Auth",
++                "to": "App.Billing",
++                "apis": ["Token"],
++                "types": ["Token"],
++            }),
++        )
++        .await
++        .expect_err("跨清单同名应被写后重解析拒收");
++    assert!(
++        error.contains("invalidValue"),
++        "同类自证（第六拒只在 parser）：{error}"
++    );
++
++    assert_eq!(
++        fs::read_to_string(&file).expect("读模型失败"),
++        before,
++        "自证失败零落盘"
++    );
++}
++
++/// 边界：`types` 连写两次即幂等——第二轮 `changed` 空、`created` false、
++/// `reordered` 零值形态、盘上字节与首轮逐字节相等。
++#[tokio::test]
++async fn 关系写types连写两次即幂等() {
++    let dir = healthy("relation-types-idempotent");
++    let context = with_protect(dir.path());
++    let file = core_model_path(dir.path());
++    let input = json!({
++        "action": "upsert",
++        "from": "App.Auth",
++        "to": "App.Billing",
++        "types": ["TypeA"],
++    });
++
++    let first = execute_json(&context, ARCHI_RELATION_TOOL, input.clone()).await;
++    assert_eq!(first["changed"], json!(["types"]), "首轮改值");
++    assert_eq!(first["created"], json!(false), "既有边不是新建");
++    let after_first = fs::read_to_string(&file).expect("读模型失败");
++
++    let second = execute_json(&context, ARCHI_RELATION_TOOL, input).await;
++    assert_eq!(second["changed"], json!([]), "重放 ⇒ changed 空");
++    assert_eq!(second["created"], json!(false), "重放仍非新建");
++    assert_eq!(
++        second["reordered"],
++        json!({ "moved": 0, "blocks": [] }),
++        "重放零搬迁"
++    );
++    assert_eq!(second["hash"], first["hash"], "同文本同哈希");
++    assert_eq!(
++        fs::read_to_string(&file).expect("读模型失败"),
++        after_first,
++        "重放零字节变化"
++    );
++}
++
++/// 正向：草稿的 `# types` 行首载体 + 六条纪律 + 块序（`# types` 为末块），三条行首
++/// 匹配互不顶替。
++#[tokio::test]
++async fn 草稿types块载体与六条纪律() {
++    let dir = healthy("scaffold-types");
++    let context = ArchiContext::new(dir.path().to_path_buf());
++    let value = execute_json(&context, ARCHI_SCAFFOLD_TOOL, json!({})).await;
++    let draft = value["draft"].as_str().expect("草稿为字符串");
++
++    for key in ["# api = ", "# apis = ", "# types = "] {
++        assert_eq!(
++            draft
++                .lines()
++                .filter(|line| line.trim_start().starts_with(key))
++                .count(),
++            1,
++            "三条行首匹配各自唯一命中（互不顶替）`{key}`：{draft}"
++        );
++    }
++    for piece in [
++        "只写名字",
++        "逐项非空",
++        "同名不重复",
++        "`types = []` 与省略同义",
++        "与 apis 撞名被拒",
++        "生成物面留空",
++        "archi_drift",
++    ] {
++        assert!(draft.contains(piece), "types 纪律 `{piece}` 在场：{draft}");
++    }
++
++    let apis_at = draft.find("# apis = ").expect("`# apis` 在案");
++    let types_at = draft.find("# types = ").expect("`# types` 在案");
++    assert!(apis_at < types_at, "`# types` 排在 `# apis` 之后");
++    assert!(
++        draft.trim_end().ends_with("archi_drift"),
++        "`# types` 为末块（取到文末）：{draft}"
++    );
++}
+diff --git a/crates/infra/agent/src/sdk/mount.rs b/crates/infra/agent/src/sdk/mount.rs
+index 48658481e45d..167329da95f0 100644
+--- a/crates/infra/agent/src/sdk/mount.rs
++++ b/crates/infra/agent/src/sdk/mount.rs
+@@ -59,7 +59,7 @@ pub(crate) const ARCHI_API_TOOL: &str = "archi_api";
+ pub(crate) const ARCHI_DRIFT_TOOL: &str = "archi_drift";
+ 
+ /// `archi_scaffold` 专用只读工具名（新元素 TOML 草稿 = 字段词典：逐字段一行纪律与值域、
+-/// 关系四键模板）。执行体同上**只读零写盘**——模型写面是两个写工具
++/// 关系五键模板）。执行体同上**只读零写盘**——模型写面是两个写工具
+ /// `archi_element` / `archi_relation`（见同名常量），本工具只出模板。
+ pub(crate) const ARCHI_SCAFFOLD_TOOL: &str = "archi_scaffold";
+ 
+@@ -96,6 +96,9 @@ pub(crate) struct WriteLimits {
+     pub(crate) relation_apis: usize,
+     /// 单条 `relations[].apis`
+     pub(crate) relation_api: usize,
++    /// `relations[].types` 条数（`archi_relation` 的 `types` 同值；单项长度复用
++    /// [`Self::relation_api`]——两张清单的形态约束同源）
++    pub(crate) relation_types: usize,
+     /// `summary` / 关系 `desc`
+     pub(crate) text: usize,
+     /// `entry` / `doc` 指针
+@@ -104,8 +107,8 @@ pub(crate) struct WriteLimits {
+     pub(crate) file: usize,
+ }
+ 
+-/// 两写工具入参上限的唯一定义（256 / 32 / 1024 / 32 / 64 / 512 / 64 / 32 / 128 / 512 /
+-/// 1024 / 256）。
++/// 两写工具入参上限的唯一定义（256 / 32 / 1024 / 32 / 64 / 512 / 64 / 32 / 128 / 32 /
++/// 512 / 1024 / 256）。
+ pub(crate) const WRITE_LIMITS: WriteLimits = WriteLimits {
+     fqn: 256,
+     path_items: 32,
+@@ -116,6 +119,7 @@ pub(crate) const WRITE_LIMITS: WriteLimits = WriteLimits {
+     relations: 64,
+     relation_apis: 32,
+     relation_api: 128,
++    relation_types: 32,
+     text: 512,
+     pointer: 1024,
+     file: 256,
+@@ -445,7 +449,7 @@ fn archi_drift_definition() -> ToolDefinition {
+     }
+ }
+ 
+-/// `archi_scaffold` 定义（字段词典：新元素 TOML 草稿，逐字段一行纪律与值域 + 关系四键
++/// `archi_scaffold` 定义（字段词典：新元素 TOML 草稿，逐字段一行纪律与值域 + 关系五键
+ /// 模板；零写盘）。
+ ///
+ /// `kind` 的 enum 由元素种类词表派生（词汇单点，零第二份字面量）；草稿本身
+@@ -454,7 +458,7 @@ fn archi_scaffold_definition() -> ToolDefinition {
+     ToolDefinition {
+         name: ARCHI_SCAFFOLD_TOOL.to_owned(),
+         description: concat!(
+-            "取新元素 TOML 草稿，同时是字段词典：模型元素字段面逐字段一行纪律与值域 + 关系四键模板，",
++            "取新元素 TOML 草稿，同时是字段词典：模型元素字段面逐字段一行纪律与值域 + 关系五键模板，",
+             "只读零写盘——模型写面是两个写工具 archi_element / archi_relation，本工具只出模板。",
+             "kind 省略取 composite，值集见 enum。",
+             "草稿可直接抄改（单段占位 FQN，多段时先声明祖先），改完用 archi_drift 自查；",
+@@ -551,7 +555,7 @@ fn archi_element_definition() -> ToolDefinition {
+                 "relations": {
+                     "type": "array",
+                     "maxItems": WRITE_LIMITS.relations,
+-                    "description": "内联出边：省略 / [] = 出边不动，未列出的既有边零改动；同批 to 唯一；action = delete 项不得带 desc / apis；只作用于目标文件（已声明在他处即 Err 并指向 archi_relation）",
++                    "description": "内联出边：省略 / [] = 出边不动，未列出的既有边零改动；同批 to 唯一；action = delete 项不得带 desc / apis / types；只作用于目标文件（已声明在他处即 Err 并指向 archi_relation）",
+                     "items": {
+                         "type": "object",
+                         "properties": {
+@@ -571,6 +575,12 @@ fn archi_element_definition() -> ToolDefinition {
+                                 "items": { "type": "string", "maxLength": WRITE_LIMITS.relation_api },
+                                 "description": "关系的 apis（只写名字）：省略 = 不动，[] = 清键"
+                             },
++                            "types": {
++                                "type": "array",
++                                "maxItems": WRITE_LIMITS.relation_types,
++                                "items": { "type": "string", "maxLength": WRITE_LIMITS.relation_api },
++                                "description": "关系的 types（只写名字，类型 / 定义符号）：省略 = 不动，[] = 清键"
++                            },
+                             "action": {
+                                 "type": "string",
+                                 "enum": WriteAction::ALL.map(WriteAction::as_str),
+@@ -649,6 +659,12 @@ fn archi_relation_definition() -> ToolDefinition {
+                     "items": { "type": "string", "maxLength": WRITE_LIMITS.relation_api },
+                     "description": "关系的 apis（只写名字）：省略 = 不动，[] = 清键"
+                 },
++                "types": {
++                    "type": "array",
++                    "maxItems": WRITE_LIMITS.relation_types,
++                    "items": { "type": "string", "maxLength": WRITE_LIMITS.relation_api },
++                    "description": "关系的 types（只写名字，类型 / 定义符号）：省略 = 不动，[] = 清键"
++                },
+                 "expect": {
+                     "type": "string",
+                     "description": "目标文件当前内容哈希（sha256:<hex>）：省略 = 不校验；取上一轮响应的 hash 或 archi_module 的 fileHash"
+diff --git a/crates/infra/agent/src/sdk/mount_test.rs b/crates/infra/agent/src/sdk/mount_test.rs
+index 77004398e727..f371121a2266 100644
+--- a/crates/infra/agent/src/sdk/mount_test.rs
++++ b/crates/infra/agent/src/sdk/mount_test.rs
+@@ -1777,7 +1777,7 @@ fn archi_drift定义scope词表单点且零多余参数() {
+ }
+ 
+ /// 正向：`archi_scaffold` 描述改词典措辞——含「字段词典 / 逐字段一行纪律 / 值域 /
+-/// 关系四键 / `kind` 省略取 `composite` / 只读零写盘 / 本工具只出模板」；旧标签（字段序枚举 /
++/// 关系五键 / `kind` 省略取 `composite` / 只读零写盘 / 本工具只出模板」；旧标签（字段序枚举 /
+ /// 内联 `metadata` / `path` 必填提示 / 关系模板）**零命中**（正反两向同批落地，R-4），
+ /// 写面指路为两个写工具（AC-12a 的 scaffold doc 面）。
+ #[test]
+@@ -1789,7 +1789,7 @@ fn archi_scaffold定义描述要素() {
+         "字段词典",
+         "逐字段一行纪律",
+         "值域",
+-        "关系四键",
++        "关系五键",
+         "kind 省略取 composite",
+         "只读零写盘",
+         "本工具只出模板",
+@@ -2356,7 +2356,7 @@ fn 两写工具写档archi执行体() {
+ }
+ 
+ /// 正向（穷举）：两份定义 schema 的 `maxLength` / `maxItems` / `maxProperties` 逐字段
+-/// 等于 `WRITE_LIMITS`（12 项上限）；`enum` 逐字段等于四份封闭词表的 `as_str` 序。
++/// 等于 `WRITE_LIMITS`（13 项上限）；`enum` 逐字段等于四份封闭词表的 `as_str` 序。
+ #[test]
+ fn schema上限与enum全由常量派生() {
+     let element = lookup(ARCHI_ELEMENT_TOOL)
+@@ -2370,7 +2370,7 @@ fn schema上限与enum全由常量派生() {
+     let element_properties = &element["properties"];
+     let relation_properties = &relation["properties"];
+ 
+-    // 上限 12 项：元素面 9 + 关系面 3（`relation_apis` / `relation_api` / `text` 两面共值）。
++    // 上限 13 项：元素面 9 + 关系面 4（`relation_apis` / `relation_api` / `relation_types` / `text` 两面共值）。
+     assert_eq!(element_properties["element"]["maxLength"], WRITE_LIMITS.fqn);
+     assert_eq!(
+         element_properties["path"]["maxItems"],
+@@ -2421,6 +2421,22 @@ fn schema上限与enum全由常量派生() {
+         relation_properties["apis"]["maxItems"],
+         WRITE_LIMITS.relation_apis
+     );
++    assert_eq!(
++        element_properties["relations"]["items"]["properties"]["types"]["maxItems"],
++        WRITE_LIMITS.relation_types
++    );
++    assert_eq!(
++        element_properties["relations"]["items"]["properties"]["types"]["items"]["maxLength"],
++        WRITE_LIMITS.relation_api
++    );
++    assert_eq!(
++        relation_properties["types"]["maxItems"],
++        WRITE_LIMITS.relation_types
++    );
++    assert_eq!(
++        relation_properties["types"]["items"]["maxLength"],
++        WRITE_LIMITS.relation_api
++    );
+ 
+     // enum 四面：`action`（两处）/ `kind` / `gate` / `api` 逐值等于 `as_str` 序。
+     let expected = |values: Vec<&'static str>| serde_json::json!(values);
+@@ -2466,7 +2482,7 @@ fn schema上限与enum全由常量派生() {
+     );
+ }
+ 
+-/// 边界：数字单点——十二个限额数字各只在 `WRITE_LIMITS` 构造处出现；schema 的限位键
++/// 边界：数字单点——十三个限额数字各只在 `WRITE_LIMITS` 构造处出现；schema 的限位键
+ /// 零裸数字（全由 `WRITE_LIMITS.<字段>` 引用）。
+ #[test]
+ fn 限额数字单点() {
+@@ -2488,6 +2504,7 @@ fn 限额数字单点() {
+         ("relations", 64),
+         ("relation_apis", 32),
+         ("relation_api", 128),
++        ("relation_types", 32),
+         ("text", 512),
+         ("pointer", 1024),
+         ("file", 256),
+@@ -3496,3 +3513,110 @@ fn 旧口径整面离场且兄弟描述零波及() {
+         );
+     }
+ }
++
++// ---------------------------------------------------------------------------
++// 本变更：两处参数面的 `types`（上限单点 + 描述三态 + 只写名字）
++// ---------------------------------------------------------------------------
++
++/// 正向：两处参数面的 `types` 形状与描述——`array` + `maxItems` 取
++/// `WRITE_LIMITS.relation_types` + `items.maxLength` 取 `WRITE_LIMITS.relation_api`，
++/// 描述写明「只写名字」与「省略 = 不动，[] = 清键」。
++#[test]
++fn schema两处types形状与描述同源() {
++    let element = lookup(ARCHI_ELEMENT_TOOL)
++        .expect("元素写在案")
++        .parameters
++        .clone();
++    let relation = lookup(ARCHI_RELATION_TOOL)
++        .expect("关系写在案")
++        .parameters
++        .clone();
++
++    let inline = element["properties"]["relations"]["items"]["properties"]["types"].clone();
++    let top = relation["properties"]["types"].clone();
++    for (label, property) in [("relations[].types", &inline), ("types", &top)] {
++        assert_eq!(
++            property["type"],
++            serde_json::json!("array"),
++            "{label} 是数组"
++        );
++        assert_eq!(
++            property["maxItems"],
++            serde_json::json!(WRITE_LIMITS.relation_types),
++            "{label} 的条数上限取 `relation_types`"
++        );
++        assert_eq!(
++            property["items"]["maxLength"],
++            serde_json::json!(WRITE_LIMITS.relation_api),
++            "{label} 的单项长度复用 `relation_api`"
++        );
++        let description = property["description"]
++            .as_str()
++            .unwrap_or_else(|| panic!("{label} 描述为字符串"));
++        for piece in ["只写名字", "省略 = 不动，[] = 清键"] {
++            assert!(
++                description.contains(piece),
++                "{label} 描述含 `{piece}`：{description}"
++            );
++        }
++    }
++
++    // 属性位置：`types` 落在 `apis` 之后（同一份 schema 字面量的书写序）
++    let source = source_of("src/sdk/mount.rs");
++    let apis_at = source.find("\"apis\": {").expect("`apis` 属性在案");
++    let types_at = source.find("\"types\": {").expect("`types` 属性在案");
++    assert!(apis_at < types_at, "`types` 书写在 `apis` 之后");
++}
++
++/// 正向：`relations` 描述的三态与三句纪律——「action = delete 项不得带 desc / apis /
++/// types」+「省略 / [] = 出边不动」+「同批 to 唯一」+「只作用于目标文件」逐字保留。
++#[test]
++fn relations描述扩到三字段且既有三句逐字保留() {
++    let element = lookup(ARCHI_ELEMENT_TOOL)
++        .expect("元素写在案")
++        .parameters
++        .clone();
++    let description = element["properties"]["relations"]["description"]
++        .as_str()
++        .expect("relations 描述为字符串")
++        .to_owned();
++    for piece in [
++        "不得带 desc / apis / types",
++        "省略 / [] = 出边不动",
++        "同批 to 唯一",
++        "只作用于目标文件",
++    ] {
++        assert!(
++            description.contains(piece),
++            "描述含 `{piece}`：{description}"
++        );
++    }
++}
++
++/// 正向：`archi_scaffold` 描述由「关系四键模板」改「关系五键模板」，其余语义逐字不变。
++#[test]
++fn archi_scaffold描述改关系五键() {
++    let description = lookup(ARCHI_SCAFFOLD_TOOL)
++        .expect("定义在案")
++        .description
++        .clone();
++    assert!(
++        description.contains("关系五键"),
++        "描述改五键：{description}"
++    );
++    assert!(
++        !description.contains("关系四键"),
++        "旧四键措辞零命中：{description}"
++    );
++    for piece in [
++        "字段词典",
++        "只读零写盘",
++        "本工具只出模板",
++        "kind 省略取 composite",
++    ] {
++        assert!(
++            description.contains(piece),
++            "既有词典要素保留 `{piece}`：{description}"
++        );
++    }
++}
+diff --git a/crates/infra/archi/src/lib.rs b/crates/infra/archi/src/lib.rs
+index 73b532a5a3bc..d91621d97f5a 100644
+--- a/crates/infra/archi/src/lib.rs
++++ b/crates/infra/archi/src/lib.rs
+@@ -29,6 +29,9 @@ pub mod api_artifacts;
+ #[cfg(test)]
+ mod api_artifacts_test;
+ 
++#[cfg(test)]
++mod lib_test;
++
+ #[cfg(test)]
+ mod report_test;
+ #[cfg(test)]
+diff --git a/crates/infra/archi/src/lib_test.rs b/crates/infra/archi/src/lib_test.rs
+new file mode 100644
+index 000000000000..fc7e61e4d440
+--- /dev/null
++++ b/crates/infra/archi/src/lib_test.rs
+@@ -0,0 +1,271 @@
++//! crate 根模块级测试（`Backend.Infra.ArchiRuntime`）：契约 op `file_stem` 与零字段
++//! 类型 `LocalArchiCheck` 的形态锚、执行体反馈文本的登记类清单（六项 `types`）、
++//! `FIX_HINT` 的单源两段锚，以及零改动回归（`ArchiDriftKind::ALL` 8 /
++//! `FixScope::ALL` 9 / 本 crate 零判据分支）。
++//!
++//! 零 mock：`run` 走真实 `TempDir` 工作区（模型 + 报告槽位），取消信号用真实
++//! `CancelFlag`，报告落盘真实 fs；单源锚经 `include_str!` 读真实源文件。
++
++use std::fs;
++use std::future::Future;
++use std::path::{Path, PathBuf};
++use std::sync::Arc;
++use std::task::{Context, Poll, RawWaker, RawWakerVTable, Waker};
++
++use archi::drift::report::FixScope;
++use archi::ArchiDriftKind;
++use foundation::cancel::CancelFlag;
++use orchestration::port::{ArchiCheckOutcome, ArchiCheckRunner, ToolStepOutput};
++use tempfile::TempDir;
++
++use crate::LocalArchiCheck;
++
++// ---------------------------------------------------------------------------
++// 最小执行器（本 crate 零 tokio 依赖，故手写 noop-waker block_on）
++// ---------------------------------------------------------------------------
++
++fn block_on<F: Future>(future: F) -> F::Output {
++    fn noop(_: *const ()) {}
++    fn clone(_: *const ()) -> RawWaker {
++        RawWaker::new(std::ptr::null(), &VTABLE)
++    }
++    static VTABLE: RawWakerVTable = RawWakerVTable::new(clone, noop, noop, noop);
++    let waker = unsafe { Waker::from_raw(RawWaker::new(std::ptr::null(), &VTABLE)) };
++    let mut context = Context::from_waker(&waker);
++    let mut future = Box::pin(future);
++    loop {
++        match future.as_mut().poll(&mut context) {
++            Poll::Ready(value) => return value,
++            Poll::Pending => std::thread::yield_now(),
++        }
++    }
++}
++
++// ---------------------------------------------------------------------------
++// 工作区夹具
++// ---------------------------------------------------------------------------
++
++/// 落一个 repo 相对文件（自动建父目录）。
++fn write(root: &Path, relative: &str, content: &str) {
++    let path = root.join(relative);
++    if let Some(parent) = path.parent() {
++        fs::create_dir_all(parent).expect("创建父目录失败");
++    }
++    fs::write(&path, content).expect("写文件失败");
++}
++
++/// 模型文本里的元素 FQN（`[element."FQN"]` 头逐行抽取）。
++fn element_fqns(model: &str) -> Vec<String> {
++    model
++        .lines()
++        .filter_map(|line| {
++            line.trim()
++                .strip_prefix("[element.\"")
++                .and_then(|rest| rest.strip_suffix("\"]"))
++                .map(str::to_owned)
++        })
++        .collect()
++}
++
++/// 落模型 + 每个元素的契约文档骨架（契约判据面静音：`api` / `entry` 皆显式 `none`）。
++fn write_quiet_workspace(root: &Path, model: &str) {
++    write(
++        root,
++        ".dev-team/architecture/graph/model/01-test.toml",
++        model,
++    );
++    for fqn in element_fqns(model) {
++        let path = archi::api::paths::contract_path(root, &fqn).expect("测试 FQN 恒合法");
++        let relative = path
++            .strip_prefix(root)
++            .expect("repo 相对")
++            .to_string_lossy()
++            .replace('\\', "/");
++        write(root, &relative, "# 模块文档（占位）\n");
++    }
++}
++
++/// 跑一次门禁执行体（产出类型漂移即断言失败）。
++fn run(root: &Path, name: &str) -> ArchiCheckOutcome {
++    let runner = LocalArchiCheck::new();
++    let output = block_on(runner.run(&root.to_string_lossy(), name, CancelFlag::never()))
++        .expect("runner 不 Err");
++    match output {
++        ToolStepOutput::ArchiCheck(outcome) => outcome,
++        other => panic!("产出类型漂移（期望 ArchiCheck）：{other:?}"),
++    }
++}
++
++/// 只含登记层判据的语料：`Auth` 有代码、`Ghost` 的 `path` 不在盘 ⇒ 一条 `pathNotFound`。
++const GHOST_MODEL: &str = concat!(
++    "[element.\"Auth\"]\nkind = \"module\"\napi = \"none\"\nentry = \"none\"\n",
++    "path = [\"./src/auth/\"]\n\n",
++    "[element.\"Ghost\"]\nkind = \"module\"\napi = \"none\"\nentry = \"none\"\n",
++    "path = [\"./src/ghost/\"]\n",
++);
++
++/// 反馈文本的登记段（与 `FIX_HINT` 逐字对齐：六项登记字段清单）。
++const REGISTRY_SEGMENT: &str = "登记类（entry / path / apis / types / schema / doc）";
++/// 反馈文本的拓扑段（本期零改动）。
++const TOPOLOGY_SEGMENT: &str = "拓扑类（缺元素 / 缺边 / kind 错）";
++
++// ---------------------------------------------------------------------------
++// 契约 op：`file_stem`
++// ---------------------------------------------------------------------------
++
++/// 回归（契约 op）：时间戳 → 报告文件名主干，只留 ASCII 数字与 `T` / `Z`。
++#[test]
++fn file_stem时间戳只留数字与tz() {
++    assert_eq!(
++        LocalArchiCheck::file_stem("2026-10-20T08:31:12Z"),
++        "20261020T083112Z",
++        "冒号被剔、`T` / `Z` 保留"
++    );
++}
++
++/// 边界：空输入退化为 `report`（调用方 MUST NOT 另设分支）。
++#[test]
++fn file_stem空输入退化report() {
++    assert_eq!(LocalArchiCheck::file_stem(""), "report", "空时间戳退化");
++    assert_eq!(
++        LocalArchiCheck::file_stem("---"),
++        "report",
++        "剔除后为空同样退化"
++    );
++}
++
++/// 边界：含 `:` / `-` / `/` / 中文 / emoji 的输入 ⇒ 输出字符集 ⊆ `[0-9TZ]`。
++#[test]
++fn file_stem特殊字符字符集受限() {
++    for input in [
++        "2026:10:20T08/31/12Z",
++        "2026-10-20",
++        "2026/10/20",
++        "中文2026",
++        "🎉2026Z",
++    ] {
++        let stem = LocalArchiCheck::file_stem(input);
++        assert!(!stem.is_empty(), "{input:?} 不应退化为空");
++        assert!(
++            stem.chars().all(|character| character.is_ascii_digit()
++                || character == 'T'
++                || character == 'Z'),
++            "{input:?} → {stem}"
++        );
++        assert!(!stem.contains(':'), "冒号在 Windows 文件名非法：{stem}");
++    }
++}
++
++// ---------------------------------------------------------------------------
++// 契约 type：`LocalArchiCheck`（零字段）
++// ---------------------------------------------------------------------------
++
++/// 回归：零字段构造可用、`Default` 与装箱为端口实现均可编译（形态锚）。
++#[test]
++fn 局部执行体零字段可装箱为端口() {
++    let check = LocalArchiCheck::new();
++    assert_eq!(std::mem::size_of_val(&check), 0, "零字段（ZST）");
++    assert_eq!(LocalArchiCheck, check, "`Default` 与 `new` 等价");
++    let boxed: Arc<dyn ArchiCheckRunner> = Arc::new(check);
++    assert_eq!(std::mem::size_of_val(&*boxed), 0, "装箱为端口后仍零字段");
++}
++
++// ---------------------------------------------------------------------------
++// 执行体反馈文本：登记段六项清单
++// ---------------------------------------------------------------------------
++
++/// 正向：只命中登记层（`pathNotFound`）⇒ 反馈文本含六项清单的登记段全串，拓扑段零命中。
++#[test]
++fn 反馈文本登记段为六项清单() {
++    let temp = TempDir::new().expect("建临时目录失败");
++    write_quiet_workspace(temp.path(), GHOST_MODEL);
++    write(
++        temp.path(),
++        "src/auth/token.ts",
++        "export const token = 1;\n",
++    );
++
++    let outcome = run(temp.path(), "demo");
++    assert_eq!(
++        outcome.diagnostics.matches(REGISTRY_SEGMENT).count(),
++        1,
++        "登记段恰一次且为六项清单：{}",
++        outcome.diagnostics
++    );
++    assert_eq!(
++        outcome.diagnostics.matches(TOPOLOGY_SEGMENT).count(),
++        0,
++        "只命中登记层 ⇒ 拓扑段零命中：{}",
++        outcome.diagnostics
++    );
++    assert!(
++        outcome.report_ref.is_some(),
++        "报告应落盘（审计面不阻断结论）"
++    );
++    let report: PathBuf = outcome.report_ref.clone().expect("报告在案").into();
++    let text = fs::read_to_string(&report).expect("读报告失败");
++    assert!(
++        text.contains("pathNotFound"),
++        "报告正文含登记层判据：{}",
++        text.chars().take(120).collect::<String>()
++    );
++}
++
++// ---------------------------------------------------------------------------
++// `FIX_HINT` 单源锚（一个常量、两段以 `\n` 分隔的可选句）
++// ---------------------------------------------------------------------------
++
++/// 边界：源码自证——`const FIX_HINT` 恰一处、按 `\n` 切段恰两段、拓扑段逐字不变、
++/// 登记段为六项清单；零第二份提示常量。
++#[test]
++fn 处置提示单源两段锚() {
++    let source = include_str!("runner.rs");
++    assert_eq!(
++        source.matches("const FIX_HINT").count(),
++        1,
++        "`FIX_HINT` 常量单点定义"
++    );
++    assert_eq!(
++        source.matches("FIX_HINT.split('\\n')").count(),
++        1,
++        "切段只此一处"
++    );
++    assert!(
++        !source.contains("const FIX_HINT_TOPOLOGY") && !source.contains("const FIX_HINT_REGISTRY"),
++        "MUST NOT 拆成两个常量"
++    );
++
++    let start = source.find("const FIX_HINT").expect("常量在案");
++    let end = start + source[start..].find(';').expect("常量声明以 `;` 收尾");
++    let constant = &source[start..end];
++    let segments: Vec<&str> = constant.split("\\n").collect();
++    assert_eq!(segments.len(), 2, "常量恰两段（`\\n` 分隔）");
++    assert!(
++        segments[0].contains(TOPOLOGY_SEGMENT),
++        "首段为拓扑段：{}",
++        segments[0]
++    );
++    assert!(
++        segments[1].contains(REGISTRY_SEGMENT),
++        "次段为六项清单的登记段：{}",
++        segments[1]
++    );
++}
++
++// ---------------------------------------------------------------------------
++// 零改动回归：判据词汇与「本 crate 零判定」
++// ---------------------------------------------------------------------------
++
++/// 回归：`ArchiDriftKind::ALL` 仍 8、`FixScope::ALL` 仍 9；本 crate 零判据分支
++/// （`types` 不进任何漂移判据）。
++#[test]
++fn 零漂移判据新增() {
++    assert_eq!(ArchiDriftKind::ALL.len(), 8, "漂移判据仍八值");
++    assert_eq!(FixScope::ALL.len(), 9, "处置落点仍九值");
++    let source = include_str!("runner.rs");
++    assert_eq!(
++        source.matches("ArchiDriftKind::").count(),
++        0,
++        "本 crate 零判据分支（判定单源在 core/archi）"
++    );
++}
+diff --git a/crates/infra/archi/src/runner.rs b/crates/infra/archi/src/runner.rs
+index 8d2cda73620c..313d3d63c5c2 100644
+--- a/crates/infra/archi/src/runner.rs
++++ b/crates/infra/archi/src/runner.rs
+@@ -29,7 +29,7 @@ use crate::LocalArchiCheck;
+ /// （`elementExists` / `kind` / `hierarchy` / `relation`）只有 `proposal` 能补；登记层
+ /// （`relationApis` / `path` / `entry` / `schema` / `doc`）改登记字段或补资产。MUST NOT
+ /// 拆成两个常量、MUST NOT 在 `prompts/` 静态角色 md 里另存第二份副本。
+-const FIX_HINT: &str = "拓扑类（缺元素 / 缺边 / kind 错）：先按模型改代码；若真实设计如此，应回 proposal 补拓扑声明，MUST NOT 在此处硬改代码消违例\n登记类（entry / path / apis / schema / doc）：改登记字段或补资产（本相位可写）；MUST NOT 改拓扑来迁就实现";
++const FIX_HINT: &str = "拓扑类（缺元素 / 缺边 / kind 错）：先按模型改代码；若真实设计如此，应回 proposal 补拓扑声明，MUST NOT 在此处硬改代码消违例\n登记类（entry / path / apis / types / schema / doc）：改登记字段或补资产（本相位可写）；MUST NOT 改拓扑来迁就实现";
+ 
+ /// 截断留痕尾注。
+ const TRUNCATED: &str = "…（已截断，全量见报告文件）";
+diff --git a/crates/infra/archi/src/runner_test.rs b/crates/infra/archi/src/runner_test.rs
+index 0ac1b159827a..1ae80c0cc195 100644
+--- a/crates/infra/archi/src/runner_test.rs
++++ b/crates/infra/archi/src/runner_test.rs
+@@ -280,7 +280,7 @@ fn clean全字段() {
+     assert_eq!(
+         outcome
+             .diagnostics
+-            .matches("登记类（entry / path / apis / schema / doc）")
++            .matches("登记类（entry / path / apis / types / schema / doc）")
+             .count(),
+         0,
+         "clean ⇒ 登记段零命中：{}",
+@@ -334,7 +334,7 @@ fn warnings档通过() {
+     assert_eq!(
+         outcome
+             .diagnostics
+-            .matches("登记类（entry / path / apis / schema / doc）")
++            .matches("登记类（entry / path / apis / types / schema / doc）")
+             .count(),
+         0,
+         "判据条目为空 ⇒ 登记段零命中：{}",
+@@ -651,7 +651,7 @@ to = \"Auth\"
+         "拓扑段恰一次：{text}"
+     );
+     assert_eq!(
+-        text.matches("登记类（entry / path / apis / schema / doc）")
++        text.matches("登记类（entry / path / apis / types / schema / doc）")
+             .count(),
+         1,
+         "登记段恰一次：{text}"
+@@ -696,7 +696,7 @@ path = [\"./src/pilot/\"]
+     let outcome = run(temp.path(), "demo", CancelFlag::never()).expect("runner 不 Err");
+     let text = &outcome.diagnostics;
+     assert!(
+-        text.contains("登记类（entry / path / apis / schema / doc）"),
++        text.contains("登记类（entry / path / apis / types / schema / doc）"),
+         "登记段在案：{text}"
+     );
+     assert!(
+@@ -737,7 +737,7 @@ path = [\"./src/auth/\"]
+     assert_eq!(report.api_findings.len(), 0, "零契约判据");
+     assert!(
+         !text.contains("拓扑类（缺元素 / 缺边 / kind 错）")
+-            && !text.contains("登记类（entry / path / apis / schema / doc）"),
++            && !text.contains("登记类（entry / path / apis / types / schema / doc）"),
+         "两句皆不出现：{text}"
+     );
+     assert!(text.contains("模型结构错"), "结构错仍单列呈现：{text}");
+@@ -750,7 +750,7 @@ path = [\"./src/auth/\"]
+ #[test]
+ fn 末行四臂取舍与截断两态() {
+     let topology = "拓扑类（缺元素 / 缺边 / kind 错）";
+-    let registry = "登记类（entry / path / apis / schema / doc）";
++    let registry = "登记类（entry / path / apis / types / schema / doc）";
+     let truncated = "已截断，全量见报告文件";
+ 
+     // ① clean 臂：零违例 ⇒ 两句皆无
+@@ -908,7 +908,7 @@ fn 两句提示单源锚() {
+     );
+     for needle in [
+         "拓扑类（缺元素 / 缺边 / kind 错）",
+-        "登记类（entry / path / apis / schema / doc）",
++        "登记类（entry / path / apis / types / schema / doc）",
+     ] {
+         assert_eq!(
+             source.matches(needle).count(),
+@@ -2898,7 +2898,7 @@ fn lib导出面mod_runner私有且pub_use只增一名() {
+ 
+ /// 段名常量（与 `FIX_HINT` 逐字对齐；若常量改口，此处三处断言同时红）。
+ const TOPOLOGY_SEGMENT: &str = "拓扑类（缺元素 / 缺边 / kind 错）";
+-const REGISTRY_SEGMENT: &str = "登记类（entry / path / apis / schema / doc）";
++const REGISTRY_SEGMENT: &str = "登记类（entry / path / apis / types / schema / doc）";
+ 
+ /// 正向（AC-6 ①，改前会红即缺陷证据）：报告只含 `pathNotFound`（`warn`、`Path` → 登记层）
+ /// ⇒ **只出登记段**，拓扑段零命中。
+@@ -3436,7 +3436,7 @@ fn 末行同级范围越界只出登记段() {
+ 
+     let text = &outcome.diagnostics;
+     assert_eq!(
+-        text.matches("登记类（entry / path / apis / schema / doc）")
++        text.matches("登记类（entry / path / apis / types / schema / doc）")
+             .count(),
+         1,
+         "`Path` 落点 ⇒ 登记段恰一次：{text}"
+diff --git a/src/bindings/mod_test.rs b/src/bindings/mod_test.rs
+index 2011e5aeed4f..815b5c565493 100644
+--- a/src/bindings/mod_test.rs
++++ b/src/bindings/mod_test.rs
+@@ -4545,8 +4545,8 @@ fn 生成物_关系详情类型紧随关系类型在册() {
+     );
+ }
+ 
+-/// 边界：`ArchiRelation` 的 `apis` 为末尾第六字段（前五字段零位移），`ArchiRelationDetail`
+-/// 十二字段按声明序出线（两桶 camelCase）。
++/// 边界：`ArchiRelation` 的 `types` 为末尾第七字段（前六字段零位移），`ArchiRelationDetail`
++/// 十二字段按声明序出线（两桶 camelCase；`types` 不进 detail）。
+ #[test]
+ fn 生成物_关系与详情字段面() {
+     let _lock = lock();
+@@ -4555,8 +4555,20 @@ fn 生成物_关系与详情字段面() {
+     let relation = type_section(&content, "ArchiRelation");
+     assert_eq!(
+         field_names(&relation),
+-        vec!["from", "to", "description", "mark", "reason", "apis"],
+-        "关系投影六字段（`apis` 末位追加）"
++        vec![
++            "from",
++            "to",
++            "description",
++            "mark",
++            "reason",
++            "apis",
++            "types"
++        ],
++        "关系投影七字段（`types` 末位追加：前六字段零位移）"
++    );
++    assert!(
++        relation.contains("types: string[]"),
++        "`types` 出线为非可选字符串数组（空数组 = 未声明类型粒度）：\n{relation}"
+     );
+     assert!(
+         relation.contains("apis: string[]"),
+@@ -4588,6 +4600,30 @@ fn 生成物_关系与详情字段面() {
+     );
+ }
+ 
++/// 正向：zod 侧同向（DTO 驱动的另一类生成物）——`ArchiRelationSchema` 含 `types`
++/// 字符串数组项，`ArchiRelationDetailSchema` 零 `types` 键（`types` 不进详情面）。
++#[test]
++fn 生成物_zod关系schema含types且详情零types键() {
++    let _lock = lock();
++    let content = authoritative_zod_snapshot();
++
++    let relation = zod_section(&content, "ArchiRelationSchema");
++    assert!(
++        relation.contains("get types() { return z.array(z.string()); },"),
++        "zod 侧 `types` 为字符串数组：\n{relation}"
++    );
++    assert!(
++        relation.contains("get apis() { return z.array(z.string()); },"),
++        "既有 `apis` 数组项零改动：\n{relation}"
++    );
++
++    let detail = zod_section(&content, "ArchiRelationDetailSchema");
++    assert!(
++        !detail.contains("types"),
++        "`types` 不进详情 schema：\n{detail}"
++    );
++}
++
+ /// 组合：清单与产物双向自洽——清单每条都在产物命中，产物里的 `ArchiRelation*` 类型
+ /// 也都已在清单登记（不做单侧信任）。
+ #[test]

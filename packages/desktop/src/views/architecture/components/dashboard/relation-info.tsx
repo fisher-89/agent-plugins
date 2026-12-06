@@ -76,7 +76,7 @@ function BucketSection({ state }: { state: ArchiRelationState }): React.JSX.Elem
   );
 }
 
-/** ⑥ 命中点段（空即空态②：扫描面无该关系的 import）。 */
+/** ⑦ 命中点段（空即空态③：扫描面无该关系的 import）。 */
 function OccurrenceSection({ state }: { state: ArchiRelationState }): React.JSX.Element {
   const occurrences = state.detail?.occurrences ?? [];
   return (
@@ -102,7 +102,7 @@ function OccurrenceSection({ state }: { state: ArchiRelationState }): React.JSX.
   );
 }
 
-/** ⑦ 模型段：`modelFile:modelLine` + 「查看」（经通用 `read_file`，零专用命令）。 */
+/** ⑧ 模型段：`modelFile:modelLine` + 「查看」（经通用 `read_file`，零专用命令）。 */
 function ModelSection({
   root,
   state,
@@ -141,7 +141,7 @@ function ModelSection({
   );
 }
 
-/** 取数面：四空态优先级（失败 > 豁免 > 未声明 > 无 import）+ 四个事实段。 */
+/** 取数面：五空态优先级（失败 > 豁免 > 未声明粒度 > 仅类型依赖 > 无 import）+ 四个事实段。 */
 function RelationFacts({
   root,
   relation,
@@ -171,10 +171,19 @@ function RelationFacts({
       </div>
     );
   }
+  // 两张清单皆空与「只声明了类型依赖」不是一件事：前者是「这条边没写粒度」，后者是
+  // 「写了类型粒度但本期不取事实面」——合成一句会让后者的声明被读成无
+  if (relation.apis.length === 0 && relation.types.length > 0) {
+    return (
+      <div className="text-[13px] text-muted-foreground" data-testid="archi-relation-types-only">
+        仅声明类型依赖（本期不取事实面）
+      </div>
+    );
+  }
   if (relation.apis.length === 0) {
     return (
       <div className="text-[13px] text-muted-foreground" data-testid="archi-relation-undeclared">
-        未声明依赖 API（选填）
+        未声明依赖粒度（选填）
       </div>
     );
   }
@@ -196,11 +205,12 @@ function RelationFacts({
 }
 
 /**
- * 关系信息面板（右栏 `CardHeader` 的关系态）：七段固定序 + 四空态 + 行内错误与重试。
+ * 关系信息面板（右栏 `CardHeader` 的关系态）：八段固定序 + 五空态 + 行内错误与重试。
  *
- * 两段取数分工：声明清单取图里的 `relation.apis`（零 invoke）；实际使用 / 两桶 /
- * 命中点 / 模型行号取 `archi_relation`（由父级 hook 发起）。**不自行求差**、不读漂移
- * 报告重算——两桶是命令返回值。
+ * 段序：① 关系 + 徽标 → ② 说明 → ③ 声明 API → ④ 声明类型 → ⑤ 实际使用 → ⑥ 两桶 →
+ * ⑦ 命中点 → ⑧ 模型。③④ 两段各读图里的 `relation.apis` / `relation.types`（零 invoke、
+ * 互不充抵、空清单显「—」）；⑤–⑧ 的事实面取 `archi_relation`（由父级 hook 发起，只在
+ * `apis` 非空时发起）。**不自行求差**、不读漂移报告重算——两桶是命令返回值。
  */
 export function RelationInfo({
   root,
@@ -229,9 +239,10 @@ export function RelationInfo({
           <FieldDescription className="wrap-break-word">{relation.description}</FieldDescription>
         )}
       </FieldSet>
-      {/* ③ 声明 API（图里的模型拷贝，零取数） */}
+      {/* ③ 声明 API / ④ 声明类型（图里的模型拷贝，零取数；两段独立、空清单显「—」） */}
       <NameSection label="声明 API" names={relation.apis} testId="archi-relation-declared" />
-      {/* ④–⑦ 事实面 + 四空态 */}
+      <NameSection label="声明类型" names={relation.types} testId="archi-relation-declared-types" />
+      {/* ⑤–⑧ 事实面 + 五空态 */}
       <RelationFacts
         root={root}
         relation={relation}

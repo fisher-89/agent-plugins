@@ -451,6 +451,10 @@ pub struct ArchiRelation {
     /// 依赖 API 名清单（模型字段的投影拷贝、**字段不省略**、顺序按模型原文；空数组
     /// = 未声明 API 粒度）。画布据此在点开前呈现声明清单，零额外取数
     pub apis: Vec<String>,
+    /// 依赖类型 / 定义名清单（模型字段的投影拷贝、**字段不省略**、顺序按模型原文；
+    /// 空数组 = 未声明类型粒度）。与 [`Self::apis`] 互不充抵：画布的线形只看这两张
+    /// 清单，面板的「声明类型」段也直接从这里读，零额外取数
+    pub types: Vec<String>,
 }
 
 /// 单条关系的详情投影（`archi_relation` 的出参）。
@@ -460,6 +464,10 @@ pub struct ArchiRelation {
 /// `declaredNotUsed`）+ 命中点（`occurrences`，复用 [`ArchiDriftOccurrence`]）。
 /// 两桶由 `drift::api_buckets` 求差（**同一纯函数**，命令层零领域规则）；
 /// **不是一次检查**：不出 `status` / `passed`、不组装报告、零缓存、零写盘。
+///
+/// `types` **不进 detail**（本字段面无 `types`）：类型粒度本期无事实面可取，塞进来只会
+/// 得到永远为空的两桶与命中点。面板的声明清单从 `archi_graph` 的图载荷读，纯 `types`
+/// 边因此零 invoke——这条边界是刻意的，不是遗漏。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ArchiRelationDetail {
@@ -953,6 +961,7 @@ fn to_relation(relation: &Relation) -> ArchiRelation {
         mark: EdgeMark::None,
         reason: None,
         apis: relation.apis.clone(),
+        types: relation.types.clone(),
     }
 }
 

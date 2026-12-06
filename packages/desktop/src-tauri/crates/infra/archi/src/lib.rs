@@ -30,6 +30,9 @@ pub mod api_artifacts;
 mod api_artifacts_test;
 
 #[cfg(test)]
+mod lib_test;
+
+#[cfg(test)]
 mod report_test;
 #[cfg(test)]
 mod runner_test;

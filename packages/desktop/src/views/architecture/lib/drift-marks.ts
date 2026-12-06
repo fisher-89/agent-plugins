@@ -6,16 +6,17 @@ import type { ArchiDriftReport, ArchiGraph } from '../../../types/generated/bind
  * 只消费报告的三段（判定在 `desktop-archi-drift` 的判定纯函数里，本函数 MUST NOT
  * 重算归属或违例）：
  * - `errors[]` ∪ `warnings[]` 的 `kind === 'unfulfilledDeclaration'` → 该
- *   `(from, to)` 边 `unfulfilled`（灰虚线）。**两段同读**：同一判据的两档分居两桶
- *   （元素有代码 ⇒ `errors[]`；未激活 / 不可判 / 依赖事实取不到 ⇒ `warnings[]`），
- *   只读 `errors[]` 会把三条降级档的灰虚线全部漏掉；
+ *   `(from, to)` 边 `unfulfilled`（状态色 `var(--fail)`，线形由声明形态另给）。**两段
+ *   同读**：同一判据的两档分居两桶（元素有代码 ⇒ `errors[]`；未激活 / 不可判 / 依赖
+ *   事实取不到 ⇒ `warnings[]`），只读 `errors[]` 会把三条降级档全部漏掉；
  * - `suppressed[]` → 该 `(from, to)` 边 `exempt`（`reason` 随抽屉呈现）。
  *
  * 取数层 MUST NOT 区分「未激活 / 不可判 / 依赖事实取不到」——那是判定面的事，这里只按
  * `kind` 取数。两段命中同一元素对时取 `unfulfilled`（冲突只可能来自拼接了不同时点的
  * 报告；「未兑现」是更值得提示的偏差）。**只产边标记**：画布与元素树不呈现节点标记
  * （见 desktop-archi-canvas「节点标记不呈现」），本函数 MUST NOT 改写元素 `mark`
- * ——否则等于维护一份永不渲染的数据。`marks.ts` 的边四值样式契约**零改动**。
+ * ——否则等于维护一份永不渲染的数据。`marks.ts` 的两条通道（颜色 = 标记、线形 =
+ * 声明形态）契约**零改动**：本函数只产标记，不碰形状。
  */
 export function driftMarks(report: ArchiDriftReport | null, graph: ArchiGraph): ArchiGraph {
   if (report === null) return graph;

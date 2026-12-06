@@ -57,6 +57,7 @@ function healthyGraph(): ArchiGraph {
         mark: 'none',
         reason: null,
         apis: [],
+        types: [],
       },
     ],
     diagnostics: [],

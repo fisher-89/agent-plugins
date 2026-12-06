@@ -59,7 +59,7 @@ pub(crate) const ARCHI_API_TOOL: &str = "archi_api";
 pub(crate) const ARCHI_DRIFT_TOOL: &str = "archi_drift";
 
 /// `archi_scaffold` 专用只读工具名（新元素 TOML 草稿 = 字段词典：逐字段一行纪律与值域、
-/// 关系四键模板）。执行体同上**只读零写盘**——模型写面是两个写工具
+/// 关系五键模板）。执行体同上**只读零写盘**——模型写面是两个写工具
 /// `archi_element` / `archi_relation`（见同名常量），本工具只出模板。
 pub(crate) const ARCHI_SCAFFOLD_TOOL: &str = "archi_scaffold";
 
@@ -96,6 +96,9 @@ pub(crate) struct WriteLimits {
     pub(crate) relation_apis: usize,
     /// 单条 `relations[].apis`
     pub(crate) relation_api: usize,
+    /// `relations[].types` 条数（`archi_relation` 的 `types` 同值；单项长度复用
+    /// [`Self::relation_api`]——两张清单的形态约束同源）
+    pub(crate) relation_types: usize,
     /// `summary` / 关系 `desc`
     pub(crate) text: usize,
     /// `entry` / `doc` 指针
@@ -104,8 +107,8 @@ pub(crate) struct WriteLimits {
     pub(crate) file: usize,
 }
 
-/// 两写工具入参上限的唯一定义（256 / 32 / 1024 / 32 / 64 / 512 / 64 / 32 / 128 / 512 /
-/// 1024 / 256）。
+/// 两写工具入参上限的唯一定义（256 / 32 / 1024 / 32 / 64 / 512 / 64 / 32 / 128 / 32 /
+/// 512 / 1024 / 256）。
 pub(crate) const WRITE_LIMITS: WriteLimits = WriteLimits {
     fqn: 256,
     path_items: 32,
@@ -116,6 +119,7 @@ pub(crate) const WRITE_LIMITS: WriteLimits = WriteLimits {
     relations: 64,
     relation_apis: 32,
     relation_api: 128,
+    relation_types: 32,
     text: 512,
     pointer: 1024,
     file: 256,
@@ -445,7 +449,7 @@ fn archi_drift_definition() -> ToolDefinition {
     }
 }
 
-/// `archi_scaffold` 定义（字段词典：新元素 TOML 草稿，逐字段一行纪律与值域 + 关系四键
+/// `archi_scaffold` 定义（字段词典：新元素 TOML 草稿，逐字段一行纪律与值域 + 关系五键
 /// 模板；零写盘）。
 ///
 /// `kind` 的 enum 由元素种类词表派生（词汇单点，零第二份字面量）；草稿本身
@@ -454,7 +458,7 @@ fn archi_scaffold_definition() -> ToolDefinition {
     ToolDefinition {
         name: ARCHI_SCAFFOLD_TOOL.to_owned(),
         description: concat!(
-            "取新元素 TOML 草稿，同时是字段词典：模型元素字段面逐字段一行纪律与值域 + 关系四键模板，",
+            "取新元素 TOML 草稿，同时是字段词典：模型元素字段面逐字段一行纪律与值域 + 关系五键模板，",
             "只读零写盘——模型写面是两个写工具 archi_element / archi_relation，本工具只出模板。",
             "kind 省略取 composite，值集见 enum。",
             "草稿可直接抄改（单段占位 FQN，多段时先声明祖先），改完用 archi_drift 自查；",
@@ -551,7 +555,7 @@ fn archi_element_definition() -> ToolDefinition {
                 "relations": {
                     "type": "array",
                     "maxItems": WRITE_LIMITS.relations,
-                    "description": "内联出边：省略 / [] = 出边不动，未列出的既有边零改动；同批 to 唯一；action = delete 项不得带 desc / apis；只作用于目标文件（已声明在他处即 Err 并指向 archi_relation）",
+                    "description": "内联出边：省略 / [] = 出边不动，未列出的既有边零改动；同批 to 唯一；action = delete 项不得带 desc / apis / types；只作用于目标文件（已声明在他处即 Err 并指向 archi_relation）",
                     "items": {
                         "type": "object",
                         "properties": {
@@ -570,6 +574,12 @@ fn archi_element_definition() -> ToolDefinition {
                                 "maxItems": WRITE_LIMITS.relation_apis,
                                 "items": { "type": "string", "maxLength": WRITE_LIMITS.relation_api },
                                 "description": "关系的 apis（只写名字）：省略 = 不动，[] = 清键"
+                            },
+                            "types": {
+                                "type": "array",
+                                "maxItems": WRITE_LIMITS.relation_types,
+                                "items": { "type": "string", "maxLength": WRITE_LIMITS.relation_api },
+                                "description": "关系的 types（只写名字，类型 / 定义符号）：省略 = 不动，[] = 清键"
                             },
                             "action": {
                                 "type": "string",
@@ -648,6 +658,12 @@ fn archi_relation_definition() -> ToolDefinition {
                     "maxItems": WRITE_LIMITS.relation_apis,
                     "items": { "type": "string", "maxLength": WRITE_LIMITS.relation_api },
                     "description": "关系的 apis（只写名字）：省略 = 不动，[] = 清键"
+                },
+                "types": {
+                    "type": "array",
+                    "maxItems": WRITE_LIMITS.relation_types,
+                    "items": { "type": "string", "maxLength": WRITE_LIMITS.relation_api },
+                    "description": "关系的 types（只写名字，类型 / 定义符号）：省略 = 不动，[] = 清键"
                 },
                 "expect": {
                     "type": "string",

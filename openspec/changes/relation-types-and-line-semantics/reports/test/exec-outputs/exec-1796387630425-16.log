@@ -1,0 +1,22 @@
+[32m20:33:51 (22692) INFO ProjectReader[39m Found 5 of 345 file(s) to be mutated.
+[32m20:33:52 (22692) INFO Instrumenter[39m Instrumented 5 source file(s) with 463 mutant(s)
+[32m20:33:52 (22692) INFO ConcurrencyTokenProvider[39m Creating 8 test runner process(es).
+[32m20:33:54 (22692) INFO DryRunExecutor[39m Starting initial test run (vitest test runner with "perTest" coverage analysis). This may take a while.
+[91m20:34:26 (22692) ERROR DryRunExecutor[39m One or more tests failed in the initial test run:
+	力导几何与作用域回归 应保持 distance 与其余力逐字不变（源码自证）
+		源码应含 weight: apis.length + types.length * TYPES_WEIGHT + 1: expected false to be true // Object.is equality
+[91m20:34:26 (22692) ERROR Stryker[39m There were failed tests in the initial test run.
+file:///D:/Projects/.worktrees/wps-claude-plugin/relation-types-and-line-semantics/packages/desktop/node_modules/@stryker-mutator/core/dist/src/process/3-dry-run-executor.js:65
+                    throw new ConfigError('There were failed tests in the initial test run.');
+                          ^
+
+ConfigError: There were failed tests in the initial test run.
+    at DryRunExecutor.validateResultCompleted (file:///D:/Projects/.worktrees/wps-claude-plugin/relation-types-and-line-semantics/packages/desktop/node_modules/@stryker-mutator/core/dist/src/process/3-dry-run-executor.js:65:27)
+    at DryRunExecutor.executeDryRun (file:///D:/Projects/.worktrees/wps-claude-plugin/relation-types-and-line-semantics/packages/desktop/node_modules/@stryker-mutator/core/dist/src/process/3-dry-run-executor.js:100:14)
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at async WorkItem.execute (file:///D:/Projects/.worktrees/wps-claude-plugin/relation-types-and-line-semantics/packages/desktop/node_modules/@stryker-mutator/core/dist/src/concurrent/pool.js:32:28)
+    at async file:///D:/Projects/.worktrees/wps-claude-plugin/relation-types-and-line-semantics/packages/desktop/node_modules/@stryker-mutator/core/dist/src/concurrent/pool.js:69:13 {
+  innerError: undefined
+}
+
+Node.js v26.14.0

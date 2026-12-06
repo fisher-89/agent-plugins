@@ -1,0 +1,271 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+import { cleanup, renderHook } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vite-plus/test';
+
+import type { ArchiElement, ArchiGraph, ArchiRelation } from '../../../../types/generated/bindings';
+import { useRelationGraph } from './use-relation-graph';
+
+/**
+ * `useRelationGraph` 单测：聚焦卡片内部力导布局的**权重接线**——`apis` 记满权、
+ * `types` 记半权（`weight = apis.length + types.length * 0.5 + 1`），归一化后接
+ * `forceLink.strength`（最高权重才 0.9），`distance` 与其余力不动；零清单 / 单节点 /
+ * 超大清单不抛错。
+ *
+ * 零 mock：真实 `d3-force`（`forceSimulation` 的默认随机源是确定性 LCG，固定 tick 数
+ * ⇒ 坐标可复现）；断言收在「相对距离」而非绝对像素基线。不替身 `forceLink`——替身会
+ * 让「权重进了 accessor」不可判。
+ */
+
+/** 子元素的最小合法投影（本用例只读 `fqn`）。 */
+function element(fqn: string): ArchiElement {
+  return {
+    fqn,
+    kind: 'module',
+    gate: 'off',
+    api: 'declared',
+    path: [],
+    summary: null,
+    metadata: {},
+    modelFile: '.dev-team/architecture/graph/model/06-frontend.toml',
+    modelLine: 2,
+    entry: null,
+    doc: null,
+    mark: 'none',
+  };
+}
+
+/** 关系投影（缺省两张清单皆空）。 */
+function relation(from: string, to: string, overrides: Partial<ArchiRelation> = {}): ArchiRelation {
+  return {
+    from,
+    to,
+    description: null,
+    mark: 'none',
+    reason: null,
+    apis: [],
+    types: [],
+    ...overrides,
+  };
+}
+
+/** 图（元素序 = 力导节点序）。 */
+function graph(fqns: string[], relations: ArchiRelation[]): ArchiGraph {
+  return { elements: fqns.map(element), relations, diagnostics: [] };
+}
+
+type Context = ReturnType<typeof useRelationGraph>;
+
+/** 子节点坐标（缺席即测试自身缺陷）。 */
+function positionOf(context: Context, id: string): { x: number; y: number } {
+  const node = context.zones.inside.nodes.find((candidate) => candidate.id === id);
+  if (node === undefined) throw new Error(`聚焦卡片内应含子节点 ${id}`);
+  return { x: node.x, y: node.y };
+}
+
+/** 两子节点的像素距离。 */
+function distance(context: Context, from: string, to: string): number {
+  const left = positionOf(context, from);
+  const right = positionOf(context, to);
+  return Math.hypot(left.x - right.x, left.y - right.y);
+}
+
+afterEach(() => {
+  cleanup();
+});
+
+/** 渲染 hook 并取一次布局结果。 */
+function layout(input: ArchiGraph, focus = 'App'): Context {
+  const { result } = renderHook(() => useRelationGraph(input, focus));
+  return result.current;
+}
+
+describe('力导权重：类型依赖记半权', () => {
+  it('应让两个类型名与一个 API 名的拉力等价（权重皆 2）', () => {
+    const input = graph(
+      ['App', 'App.A', 'App.B', 'App.C'],
+      [
+        relation('App.A', 'App.B', { apis: ['Token'] }),
+        relation('App.A', 'App.C', { types: ['TypeA', 'TypeB'] }),
+      ],
+    );
+    const context = layout(input);
+    expect(context.relations.inside).toHaveLength(2);
+    // 同权重 ⇒ 同 strength ⇒ 两条边的平衡距离相同（差异只剩确定性抖动的量级）
+    const spread = Math.abs(
+      distance(context, 'App.A', 'App.C') - distance(context, 'App.A', 'App.B'),
+    );
+    expect(spread).toBeLessThan(0.1);
+  });
+
+  it('应让单个类型名的拉力弱于一个 API 名（半权 ⇒ 距离更远）', () => {
+    const input = graph(
+      ['App', 'App.A', 'App.B', 'App.C'],
+      [
+        relation('App.A', 'App.B', { apis: ['Token'] }),
+        relation('App.A', 'App.C', { types: ['TypeA'] }),
+      ],
+    );
+    const context = layout(input);
+    const full = distance(context, 'App.A', 'App.B');
+    const half = distance(context, 'App.A', 'App.C');
+    expect(half - full).toBeGreaterThan(0.15);
+  });
+
+  it('应逐链接给强度而非恒定 0.9（权重不同的两条边距离不相等）', () => {
+    const input = graph(
+      ['App', 'App.A', 'App.B', 'App.C'],
+      [
+        relation('App.A', 'App.B', { apis: ['Token'] }),
+        relation('App.A', 'App.C', { types: ['TypeA'] }),
+      ],
+    );
+    const context = layout(input);
+    // `strength` 若是常量 0.9，两条边的平衡距离必须相等
+    const spread = Math.abs(
+      distance(context, 'App.A', 'App.C') - distance(context, 'App.A', 'App.B'),
+    );
+    expect(spread).toBeGreaterThan(0.15);
+    // 力导连线零丢边：出参仍带两条邻域关系
+    expect(context.relations.inside.map((edge) => `${edge.from}->${edge.to}`)).toEqual([
+      'App.A->App.B',
+      'App.A->App.C',
+    ]);
+  });
+
+  it('应在唯一一条边时自归一化（apis 1 项加到 3 项 ⇒ 坐标逐值不变）', () => {
+    const small = layout(
+      graph(['App', 'App.A', 'App.B'], [relation('App.A', 'App.B', { apis: ['X'] })]),
+    );
+    const large = layout(
+      graph(['App', 'App.A', 'App.B'], [relation('App.A', 'App.B', { apis: ['X', 'Y', 'Z'] })]),
+    );
+    // 权重与 maxWeight 同倍变化 ⇒ 强度恒 0.9 ⇒ 坐标逐值相等
+    expect(positionOf(large, 'App.A')).toEqual(positionOf(small, 'App.A'));
+    expect(positionOf(large, 'App.B')).toEqual(positionOf(small, 'App.B'));
+  });
+});
+
+describe('力导权重：边界形态', () => {
+  it('应在两张清单皆空时取权重 1 且坐标有限（不抛错）', () => {
+    const context = layout(graph(['App', 'App.A', 'App.B'], [relation('App.A', 'App.B')]));
+    const edge = context.relations.inside[0];
+    expect(edge?.apis).toEqual([]);
+    expect(edge?.types).toEqual([]);
+    const position = positionOf(context, 'App.B');
+    expect(Number.isFinite(position.x)).toBe(true);
+    expect(Number.isFinite(position.y)).toBe(true);
+    expect(distance(context, 'App.A', 'App.B')).toBeGreaterThan(0);
+  });
+
+  it('应在零关系 / 单元素时返回单节点零边且不抛错', () => {
+    const empty = layout(graph(['App'], []));
+    expect(empty.zones.inside.nodes).toEqual([]);
+    expect(empty.relations.inside).toEqual([]);
+    expect(Number.isFinite(empty.zones.inside.width)).toBe(true);
+    expect(Number.isFinite(empty.zones.inside.height)).toBe(true);
+
+    const isolated = layout(graph(['App', 'App.A'], []));
+    expect(isolated.zones.inside.nodes.map((node) => node.id)).toEqual(['App.A']);
+    expect(isolated.relations.inside).toEqual([]);
+    expect(Number.isFinite(positionOf(isolated, 'App.A').x)).toBe(true);
+  });
+
+  it('应在超大清单时把强度压在 (0, 0.9] 且坐标有限（长边不把子元素拽散）', () => {
+    const apis = Array.from({ length: 100 }, (_, index) => `Name${index}`);
+    const context = layout(
+      graph(['App', 'App.A', 'App.B'], [relation('App.A', 'App.B', { apis })]),
+    );
+    const edge = context.relations.inside[0];
+    expect(edge?.apis).toHaveLength(100);
+    const position = positionOf(context, 'App.B');
+    expect(Number.isFinite(position.x)).toBe(true);
+    expect(Number.isFinite(position.y)).toBe(true);
+    expect(distance(context, 'App.A', 'App.B')).toBeGreaterThan(0);
+  });
+});
+
+describe('力导几何与作用域回归', () => {
+  /** 源文件全文（vitest 以包根为 cwd，`src/**` 为稳定相对面）。 */
+  function sourceOf(): string {
+    return readFileSync(
+      resolve(process.cwd(), 'src/views/architecture/components/graph/use-relation-graph.ts'),
+      'utf8',
+    );
+  }
+
+  /** 子串出现次数（标识符 / 调用前缀不被插桩改写）。 */
+  function occurrences(source: string, needle: string): number {
+    return source.split(needle).length - 1;
+  }
+
+  it('应把层间距与类型半权折算各自单点持有（静态声明锚）', () => {
+    const source = sourceOf();
+    // 插桩不敏感形态：`ignoreStatic` 下只含字面量的静态声明逐字留在沙箱内；含标识符的
+    // 初始化式（`CHILD_LAYER_GAP = CHILD_NODE_GAP * 2`）会被包成变异三元（`stryMutAct_*`）并且
+    // perTest 覆盖包裹（`stryCov_*(...)`）会打断整表达式的逐字邻接，故只锚能存活的子串与次数
+    // ——接线不变性由坐标面（同权重等距 / 自归一化上界）承接。
+    for (const declaration of [
+      'const CHILD_NODE_SIZE = 20;',
+      'const CHILD_NODE_GAP = 80;',
+      'const TYPES_WEIGHT = 0.5;',
+    ]) {
+      expect(source.includes(declaration), `源码应含 ${declaration}`).toBe(true);
+    }
+    // 单点持有：`CHILD_NODE_GAP * 2` 恰两处（层间距初值 + `distance`）；变异分支只改算符，
+    // 该子串仍在未变异分支里留下一次，故次数在沙箱内稳定
+    expect(occurrences(source, 'CHILD_NODE_GAP * 2')).toBe(2);
+  });
+
+  it('应保持五条力与单点 distance 的接线面（调用前缀计数）', () => {
+    const source = sourceOf();
+    // 力的条数不增不减：link / charge / collide / x / y 恰五处 `.force(`
+    expect(occurrences(source, '.force(')).toBe(5);
+    // `strength` 恰五处：link accessor + charge / collide / x / y 各一
+    expect(occurrences(source, '.strength(')).toBe(5);
+    // `distance` 单点一处：改它会二次影响 collide 的相对关系，必须唯一
+    expect(occurrences(source, '.distance(')).toBe(1);
+    expect(occurrences(source, '.iterations(')).toBe(2);
+    expect(occurrences(source, '.tick()')).toBe(1);
+    // 力工厂按裸名锚：插桩器剥类型参数后 `forceLink<…>(` 与 `forceLink(` 两种形态都命中
+    for (const force of ['forceLink', 'forceManyBody', 'forceCollide', 'forceX', 'forceY']) {
+      expect(source.includes(force), `源码应含 ${force}`).toBe(true);
+    }
+    expect(source).toMatch(/forceSimulation/);
+  });
+
+  it('应让 strength 读归一化权重而非常量（读取面下界 + 否定臂）', () => {
+    const source = sourceOf();
+    // 变异分支只会复制标识符（2 → 4/5）、从不减少，故断言下界而非等值：任何一项掉回 1 就是
+    // 「死字段 / 常量强度」形态回潮（maxWeight = 声明 + accessor；TYPES_WEIGHT = 声明 + 权重式；
+    // link.weight = maxWeight 归约 + accessor）；单点性由坐标面（同权重等距 / 自归一化上界）承接
+    expect(occurrences(source, 'maxWeight')).toBeGreaterThanOrEqual(2);
+    expect(occurrences(source, 'TYPES_WEIGHT')).toBeGreaterThanOrEqual(2);
+    expect(occurrences(source, 'link.weight')).toBeGreaterThanOrEqual(2);
+    // 否定臂：旧的常量强度形态与随机源零残留
+    expect(source.includes('.strength(0.9')).toBe(false);
+    expect(source.includes('Math.random')).toBe(false);
+  });
+
+  it('应只让聚焦卡片内部的布局受权重影响（入 / 出边分区仍竖直排布）', () => {
+    const input = graph(
+      ['App', 'App.A', 'App.B', 'Src'],
+      [
+        relation('App.A', 'App.B', { apis: ['Token'] }),
+        relation('Src', 'App', { apis: ['Outer'] }),
+      ],
+    );
+    const context = layout(input);
+    expect(context.relations.incoming.map((edge) => `${edge.from}->${edge.to}`)).toEqual([
+      'Src->App',
+    ]);
+    const incoming = context.zones.incoming;
+    expect(incoming).not.toBeNull();
+    const nodes = incoming?.nodes ?? [];
+    expect(nodes.map((node) => node.id)).toEqual(['Src']);
+    // 竖直排布的第一个成员落在固定 padding 上（与权重无关）
+    expect(nodes[0]?.x).toBe(30);
+    expect(context.zones.outgoing).toBeNull();
+  });
+});

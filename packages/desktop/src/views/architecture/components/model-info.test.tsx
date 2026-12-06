@@ -43,6 +43,7 @@ function relation(overrides: Partial<ArchiRelation> = {}): ArchiRelation {
     mark: 'none',
     reason: null,
     apis: [],
+    types: [],
     ...overrides,
   };
 }

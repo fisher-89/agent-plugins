@@ -125,7 +125,7 @@ fn contract_attribution_section(phase: &str) -> &'static str {
 fn write_scope_attribution_section() -> &'static str {
     "\n\n## 写权分工（缺陷类型 → 回哪个相位）\n\n\
      拓扑类（缺元素 / 缺边 / kind 错）⇒ 回 proposal 补拓扑声明；\n\
-     登记类（entry / path / apis / schema / doc）⇒ 回 dev-design / code-analyze（测试向\
+     登记类（entry / path / apis / types / schema / doc）⇒ 回 dev-design / code-analyze（测试向\
      工作流没有 dev-design，由 code-analyze 承接）。"
 }
 

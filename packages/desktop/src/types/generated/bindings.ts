@@ -1334,6 +1334,12 @@ export type ArchiRelation = {
 	 *  = 未声明 API 粒度）。画布据此在点开前呈现声明清单，零额外取数
 	 */
 	apis: string[],
+	/**
+	 *  依赖类型 / 定义名清单（模型字段的投影拷贝、**字段不省略**、顺序按模型原文；
+	 *  空数组 = 未声明类型粒度）。与 [`Self::apis`] 互不充抵：画布的线形只看这两张
+	 *  清单，面板的「声明类型」段也直接从这里读，零额外取数
+	 */
+	types: string[],
 };
 
 /**
@@ -1344,6 +1350,10 @@ export type ArchiRelation = {
  *  `declaredNotUsed`）+ 命中点（`occurrences`，复用 [`ArchiDriftOccurrence`]）。
  *  两桶由 `drift::api_buckets` 求差（**同一纯函数**，命令层零领域规则）；
  *  **不是一次检查**：不出 `status` / `passed`、不组装报告、零缓存、零写盘。
+ * 
+ *  `types` **不进 detail**（本字段面无 `types`）：类型粒度本期无事实面可取，塞进来只会
+ *  得到永远为空的两桶与命中点。面板的声明清单从 `archi_graph` 的图载荷读，纯 `types`
+ *  边因此零 invoke——这条边界是刻意的，不是遗漏。
  */
 export type ArchiRelationDetail = {
 	/**  起点元素 FQN */

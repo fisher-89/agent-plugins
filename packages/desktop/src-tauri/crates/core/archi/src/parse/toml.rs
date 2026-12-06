@@ -9,6 +9,11 @@
 //!
 //! `entry` 的值面（[`validate_entry`]）：三态之一是唯一合法形态——省略（未声明）/
 //! `"none"`（明说无入口）/ 单个 repo 相对 POSIX 且以源文件扩展名结尾的路径。
+//!
+//! 关系的两张名字清单（`apis` / `types`）：同一份值面五拒（[`validate_apis`]）按清单名出
+//! 文案，外加第六拒「跨清单同名」（[`cross_list_duplicates`]）。两层都用
+//! `Option<Vec<Spanned<String>>>` 承载——`Option` 让「省略该键」与「显式 `[]`」可辨，
+//! 逐项 `span` 让每个拒收报到列。
 
 use std::collections::BTreeMap;
 
@@ -67,7 +72,7 @@ pub const ELEMENT_FIELD_NAMES: [&str; 8] = [
     "kind", "gate", "api", "entry", "path", "doc", "summary", "metadata",
 ];
 
-/// 关系条目字段面（`from` / `to` 必填，`desc` / `apis` 可选）。
+/// 关系条目字段面（`from` / `to` 必填，`desc` / `apis` / `types` 可选）。
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawRelation {
@@ -79,6 +84,12 @@ struct RawRelation {
     /// 只有在落模型期才拿得到逐项的 `span`）
     #[serde(default)]
     apis: Option<Vec<::toml::Spanned<String>>>,
+    /// 依赖类型 / 定义名清单（选填；与 `apis` 同一份值面判据 + 跨清单同名）。
+    ///
+    /// `Option` 而非 `Vec`：省略（不声明类型粒度）与显式 `types = []`（值面违例）必须可辨，
+    /// `#[serde(default)] Vec<_>` 会把两者折成同一形态。
+    #[serde(default)]
+    types: Option<Vec<::toml::Spanned<String>>>,
 }
 
 /// TOML 源解析器（[`SourceParser`] 的唯一实现）。
@@ -111,8 +122,8 @@ impl SourceParser for TomlParser {
 
 /// 反序列化产物 → 格式无关 AST（`file` 留空由聚合层回填；行号取自 span）。
 ///
-/// 关系 `apis` 的值面校验（[`validate_apis`]）在此产出带位置的 `invalidValue`——
-/// serde 层只能给类型错的位置，拿不到逐项 `span`。
+/// 关系 `apis` / `types` 的值面校验（[`validate_apis`]）与跨清单同名（[`cross_list_duplicates`]）
+/// 在此产出带位置的 `invalidValue`——serde 层只能给类型错的位置，拿不到逐项 `span`。
 fn to_model(raw: RawDocument, source: &str) -> (Model, Vec<Diagnostic>) {
     let mut diagnostics: Vec<Diagnostic> = Vec::new();
     let mut elements: Vec<Element> = Vec::with_capacity(raw.element.len());
@@ -159,16 +170,42 @@ fn to_model(raw: RawDocument, source: &str) -> (Model, Vec<Diagnostic>) {
         let from = raw_relation.from.into_inner();
         let to = raw_relation.to.into_inner();
         let apis = raw_relation.apis;
-        // 缺省（未写该键）与显式空数组必须可辨：前者是「不声明 API 粒度」，后者是
-        // 值面违例（`invalidValue`）
+        let types = raw_relation.types;
+        // 缺省（未写该键）与显式空数组必须可辨：前者是「不声明该种粒度」，后者是
+        // 值面违例（`invalidValue`）。两张清单共用同一份判据，逐项拒与跨清单同名同批出
         if let Some(items) = &apis {
-            diagnostics.extend(validate_apis(source, &from, &to, span.clone(), items));
+            diagnostics.extend(validate_apis(
+                source,
+                &from,
+                &to,
+                span.clone(),
+                "apis",
+                items,
+            ));
+        }
+        if let Some(items) = &types {
+            diagnostics.extend(validate_apis(
+                source,
+                &from,
+                &to,
+                span.clone(),
+                "types",
+                items,
+            ));
+        }
+        if let (Some(apis), Some(types)) = (&apis, &types) {
+            diagnostics.extend(cross_list_duplicates(source, &from, &to, apis, types));
         }
         relations.push(Relation {
             from,
             to,
             description: raw_relation.desc,
             apis: apis
+                .unwrap_or_default()
+                .into_iter()
+                .map(::toml::Spanned::into_inner)
+                .collect(),
+            types: types
                 .unwrap_or_default()
                 .into_iter()
                 .map(::toml::Spanned::into_inner)
@@ -187,8 +224,11 @@ fn to_model(raw: RawDocument, source: &str) -> (Model, Vec<Diagnostic>) {
     )
 }
 
-/// `apis` 值面五拒（空串 / 含空白 / 含 `::` / 同名重复 / 显式空数组），逐条出带位置
+/// 关系名清单的值面五拒（空串 / 含空白 / 含 `::` / 同名重复 / 显式空数组），逐条出带位置
 /// 的 `invalidValue`。
+///
+/// `field` 取清单名（`"apis"` / `"types"`）：两张清单共用这一份判据，MUST NOT 为 `types`
+/// 复制第二份——文案里的清单名取 `field`，粒度词取 [`granularity_word`]。
 ///
 /// 纪律：MUST NOT 静默去重、MUST NOT 静默截断、MUST NOT 把空数组当省略——「写重了」
 /// 与「写对了」、「声明了零项」与「没声明」必须可辨。
@@ -197,7 +237,8 @@ fn validate_apis(
     from: &str,
     to: &str,
     relation_span: std::ops::Range<usize>,
-    apis: &[::toml::Spanned<String>],
+    field: &str,
+    items: &[::toml::Spanned<String>],
 ) -> Vec<Diagnostic> {
     let diagnostic = |message: String, span: Option<std::ops::Range<usize>>| Diagnostic {
         kind: DiagnosticKind::InvalidValue,
@@ -206,23 +247,24 @@ fn validate_apis(
         line: span.as_ref().map_or(0, |span| line_of(source, span.start)),
         column: span.map(|span| column_of(source, span.start)),
     };
-    if apis.is_empty() {
+    if items.is_empty() {
         return vec![diagnostic(
             format!(
-                "关系 {from} → {to} 的 apis 是空数组：空数组与省略同义（不声明 API 粒度）——\
-                 删掉该键，或写入至少一个名字"
+                "关系 {from} → {to} 的 {field} 是空数组：空数组与省略同义（不声明该种依赖粒度：\
+                 {}）——删掉该键，或写入至少一个名字",
+                granularity_word(field)
             ),
             Some(relation_span),
         )];
     }
     let mut diagnostics: Vec<Diagnostic> = Vec::new();
     let mut seen: std::collections::BTreeSet<&str> = std::collections::BTreeSet::new();
-    for item in apis {
+    for item in items {
         let span = item.span();
         let name = item.get_ref();
         if name.is_empty() {
             diagnostics.push(diagnostic(
-                format!("关系 {from} → {to} 的 apis 含空串：只写名字（不得为空）"),
+                format!("关系 {from} → {to} 的 {field} 含空串：只写名字（不得为空）"),
                 Some(span),
             ));
             continue;
@@ -230,7 +272,7 @@ fn validate_apis(
         if name.chars().any(char::is_whitespace) {
             diagnostics.push(diagnostic(
                 format!(
-                    "关系 {from} → {to} 的 apis 项 \"{name}\" 含空白：只写名字——不写签名 / \
+                    "关系 {from} → {to} 的 {field} 项 \"{name}\" 含空白：只写名字——不写签名 / \
                      参数 / 类型形状"
                 ),
                 Some(span),
@@ -239,18 +281,63 @@ fn validate_apis(
         }
         if name.contains("::") {
             diagnostics.push(diagnostic(
-                format!("关系 {from} → {to} 的 apis 项 \"{name}\" 含 `::`：只写名字，不写限定路径"),
+                format!(
+                    "关系 {from} → {to} 的 {field} 项 \"{name}\" 含 `::`：只写名字，不写限定路径"
+                ),
                 Some(span),
             ));
             continue;
         }
         if !seen.insert(name) {
             diagnostics.push(diagnostic(
-                format!("关系 {from} → {to} 的 apis 项 \"{name}\" 重复：不重复（不做静默去重）"),
+                format!("关系 {from} → {to} 的 {field} 项 \"{name}\" 重复：不重复（不做静默去重）"),
                 Some(span),
             ));
             continue;
         }
+    }
+    diagnostics
+}
+
+/// 粒度词（`apis` 借值 / `types` 借类型）：只用于第五拒（显式空数组）的文案。
+fn granularity_word(field: &str) -> &'static str {
+    match field {
+        "types" => "类型",
+        _ => "API",
+    }
+}
+
+/// 第六拒：同一条关系内 `types` 与 `apis` 的同名项即拒收（位置取 `types` 侧该项的
+/// `span`）。
+///
+/// 拒绝而不是静默去重：同一个名字同时出现在两张清单，会让「这条边借了什么粒度」不可判；
+/// MUST NOT 从任一张清单删掉同名项（那是对调用方的静默裁决）。
+fn cross_list_duplicates(
+    source: &str,
+    from: &str,
+    to: &str,
+    apis: &[::toml::Spanned<String>],
+    types: &[::toml::Spanned<String>],
+) -> Vec<Diagnostic> {
+    let declared: std::collections::BTreeSet<&str> =
+        apis.iter().map(|item| item.get_ref().as_str()).collect();
+    let mut diagnostics: Vec<Diagnostic> = Vec::new();
+    for item in types {
+        let name = item.get_ref().as_str();
+        if !declared.contains(name) {
+            continue;
+        }
+        let span = item.span();
+        diagnostics.push(Diagnostic {
+            kind: DiagnosticKind::InvalidValue,
+            message: format!(
+                "关系 {from} → {to} 的 types 项 \"{name}\" 与 apis 同名：同一个名字不能同时\
+                 出现在 apis 与 types——同名只能留在其中一张清单"
+            ),
+            file: String::new(),
+            line: line_of(source, span.start),
+            column: Some(column_of(source, span.start)),
+        });
     }
     diagnostics
 }

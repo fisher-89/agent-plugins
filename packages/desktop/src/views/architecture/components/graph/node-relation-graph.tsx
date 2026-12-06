@@ -4,7 +4,7 @@ import { useMemo } from 'react';
 import { type ArchiGraph } from '@/types/generated/bindings';
 
 import { shortName } from '../../lib/fqn';
-import { edgeVisual } from '../../lib/marks';
+import { edgeVisual, granularityDash } from '../../lib/marks';
 import { type RelationEdge } from '../dashboard/use-archi-relation';
 import { BadgeNode, CardNode, CircleNode, type ArchiNodeData, ZoneNode } from './element-node';
 import { type ArchiEdgeData, CurveEdge, StraightEdge } from './relation-edge';
@@ -103,7 +103,6 @@ function toEdges(
 ): ArchiFlowEdge[] {
   const edges: ArchiFlowEdge[] = [];
   for (const relation of [...relations.incoming, ...relations.outgoing]) {
-    const visual = edgeVisual(relation.mark);
     const id = `${relation.from}->${relation.to}`;
     edges.push({
       id,
@@ -111,15 +110,14 @@ function toEdges(
       source: relation.from,
       target: relation.to,
       style: {
-        stroke: visual.stroke,
-        strokeDasharray: visual.dasharray ?? undefined,
+        stroke: edgeVisual(relation.mark).stroke,
+        strokeDasharray: granularityDash(relation) ?? undefined,
         ...(id === selectedKey ? { strokeWidth: 2 } : {}),
       },
       data: { apis: relation.apis },
     });
   }
   for (const relation of relations.inside) {
-    const visual = edgeVisual(relation.mark);
     const id = `${relation.from}->${relation.to}`;
     edges.push({
       id,
@@ -127,8 +125,8 @@ function toEdges(
       source: relation.from,
       target: relation.to,
       style: {
-        stroke: visual.stroke,
-        strokeDasharray: visual.dasharray ?? undefined,
+        stroke: edgeVisual(relation.mark).stroke,
+        strokeDasharray: granularityDash(relation) ?? undefined,
         ...(id === selectedKey ? { strokeWidth: 2 } : {}),
       },
       data: { apis: relation.apis },

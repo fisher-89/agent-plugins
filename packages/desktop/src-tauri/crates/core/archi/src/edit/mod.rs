@@ -38,10 +38,10 @@
 //! fail-closed——改哪条、删哪条都是静默裁决。
 //!
 //! 三态语义：可清空位以 `Option<Option<T>>`（或「`Some` 空集合」同构）表达——`None`
-//! 不动、`Some(None)` 删键（`path` / `metadata` / `apis` 以 `Some(空集合)` 表同一意图）、
-//! `Some(Some(v))` 设值；封闭枚举位（`kind` / `gate` / `api`）无清空臂。写面 MUST NOT
-//! 产出被 parser 判 `invalidValue` 的形态（渲染空数组即一例）——值面 / 形态判据全归
-//! parser，越界值经自证链变成 `RenderSelfCheck`。
+//! 不动、`Some(None)` 删键（`path` / `metadata` / `apis` / `types` 以 `Some(空集合)` 表
+//! 同一意图）、`Some(Some(v))` 设值；封闭枚举位（`kind` / `gate` / `api`）无清空臂。写面
+//! MUST NOT 产出被 parser 判 `invalidValue` 的形态（渲染空数组即一例）——值面 / 形态判据
+//! 全归 parser，越界值经自证链变成 `RenderSelfCheck`。
 
 mod layout;
 mod messages;
@@ -138,7 +138,7 @@ impl WriteAction {
     }
 }
 
-/// 内联出边的唯一入参形态：`to` + 三态字段（`desc` / `apis`）+ 动作。
+/// 内联出边的唯一入参形态：`to` + 三态字段（`desc` / `apis` / `types`）+ 动作。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RelationSpec {
     /// 目标元素 FQN
@@ -147,6 +147,8 @@ pub struct RelationSpec {
     pub desc: Option<Option<String>>,
     /// 关系的 apis：`None` 不动、`Some(空集合)` 删键
     pub apis: Option<Vec<String>>,
+    /// 关系的 types：`None` 不动、`Some(空集合)` 删键
+    pub types: Option<Vec<String>>,
     /// 本条边的动作（缺省 `Upsert`）
     pub action: WriteAction,
 }
@@ -345,7 +347,7 @@ pub fn apply_element_delete(source: &str, set: &DeleteSet) -> Result<(String, Re
 
 /// 单文件关系 upsert：命中 `(from, to)` 走原地三态改写（条数不变），缺席则追加一条
 /// `[[relation]]`（键缺席 ⇒ 新建条目数组，不报缺表）。同一源内该对多处声明 ⇒
-/// `RelationDuplicated`（改哪条都是静默裁决）。`apis` 的 `Some(&[])` 翻成删键
+/// `RelationDuplicated`（改哪条都是静默裁决）。`apis` / `types` 的 `Some(&[])` 翻成删键
 /// （MUST NOT 渲染空数组——空数组与省略同义，parser 判 `invalidValue`）。
 ///
 /// 新条目先 append 到条目数组尾，规范化随后并回其 `from` 组组尾（R1）。产出 = 交付文本
@@ -356,6 +358,7 @@ pub fn apply_relation_upsert(
     to: &str,
     desc: Option<Option<&str>>,
     apis: Option<&[String]>,
+    types: Option<&[String]>,
 ) -> Result<(String, Reorder), EditError> {
     let mut document = parse_source(source)?;
     let entries = relation_entries_mut(&mut document)?;
@@ -367,18 +370,18 @@ pub fn apply_relation_upsert(
     let expected = match hits.first() {
         Some(&index) => {
             if let Some(table) = entries.get_mut(index) {
-                write_relation_fields(table, desc, apis);
+                write_relation_fields(table, desc, apis, types);
             }
             before
         }
         None => {
-            entries.push(new_relation_table(from, to, desc, apis));
+            entries.push(new_relation_table(from, to, desc, apis, types));
             before + 1
         }
     };
     let reorder = layout::normalize(&mut document);
     finish(document, |model| {
-        verify_relation_upsert(model, from, to, desc, apis)?;
+        verify_relation_upsert(model, from, to, desc, apis, types)?;
         verify_relation_count(model, expected)
     })
     .map(|content| (content, reorder))
@@ -549,13 +552,15 @@ pub fn plan_element_delete(
 /// 关系 upsert 的计划：两端点须在案；落点 = 既有 `(from, to)` 的**声明文件**（可以
 /// 不是 `from` 元素文件）、新增关系落 `from` 元素声明文件；模型面多处声明 fail-closed。
 ///
-/// 反馈面薄形：`warnings` 恒空、`relations` 计一条、`changed` 为 `desc` / `apis` 的子集。
+/// 反馈面薄形：`warnings` 恒空、`relations` 计一条、`changed` 为 `desc` / `apis` / `types`
+/// 的子集。
 pub fn plan_relation_upsert(
     root: &Path,
     from: &str,
     to: &str,
     desc: Option<Option<&str>>,
     apis: Option<&[String]>,
+    types: Option<&[String]>,
     expect: Option<&str>,
 ) -> Result<WriteOutcome, EditError> {
     let graph = load_model(root)?;
@@ -568,10 +573,10 @@ pub fn plan_relation_upsert(
         None => root.join(&from_element.file),
     };
     let created = hits.is_empty();
-    let changed = relation_changed(hits.first().copied(), desc, apis);
+    let changed = relation_changed(hits.first().copied(), desc, apis, types);
     let source = read_source(&file, false)?;
     check_expect(&file, &source, expect)?;
-    let (content, reorder) = apply_relation_upsert(&source, from, to, desc, apis)?;
+    let (content, reorder) = apply_relation_upsert(&source, from, to, desc, apis, types)?;
     let write = write_of(file, &content);
     let written = recount(&write.content)?;
     Ok(WriteOutcome {
@@ -830,11 +835,12 @@ fn write_element_fields(table: &mut dyn TableLike, spec: &ElementSpec) {
     }
 }
 
-/// 关系条目逐字段三态改写（`apis = Some(&[])` 翻成删键）。
+/// 关系条目逐字段三态改写（`apis` / `types` 的 `Some(&[])` 翻成删键）。
 fn write_relation_fields(
     table: &mut dyn TableLike,
     desc: Option<Option<&str>>,
     apis: Option<&[String]>,
+    types: Option<&[String]>,
 ) {
     match desc {
         None => {}
@@ -849,6 +855,13 @@ fn write_relation_fields(
             table.remove("apis");
         }
         Some(names) => write_value(table, "apis", string_array(names)),
+    }
+    match types {
+        None => {}
+        Some([]) => {
+            table.remove("types");
+        }
+        Some(names) => write_value(table, "types", string_array(names)),
     }
 }
 
@@ -899,12 +912,13 @@ fn inline_table(values: &BTreeMap<String, String>) -> Value {
     Value::InlineTable(table)
 }
 
-/// 新关系条目（键序 `from` / `to` / `desc` / `apis`，表头前缀与既有条目同形）。
+/// 新关系条目（键序 `from` / `to` / `desc` / `apis` / `types`，表头前缀与既有条目同形）。
 fn new_relation_table(
     from: &str,
     to: &str,
     desc: Option<Option<&str>>,
     apis: Option<&[String]>,
+    types: Option<&[String]>,
 ) -> Table {
     let mut table = Table::new();
     table.insert("from", toml_edit::value(from));
@@ -914,6 +928,9 @@ fn new_relation_table(
     }
     if let Some(names) = apis.filter(|names| !names.is_empty()) {
         table.insert("apis", Item::Value(string_array(names)));
+    }
+    if let Some(names) = types.filter(|names| !names.is_empty()) {
+        table.insert("types", Item::Value(string_array(names)));
     }
     table.decor_mut().set_prefix("\n");
     table
@@ -1112,13 +1129,14 @@ fn verify_element(model: &Model, spec: &ElementSpec) -> Result<(), EditError> {
     Ok(())
 }
 
-/// 关系回读：`(from, to)` 必须在案，`desc` / `apis` 按指定值比对。
+/// 关系回读：`(from, to)` 必须在案，`desc` / `apis` / `types` 按指定值比对。
 fn verify_relation_upsert(
     model: &Model,
     from: &str,
     to: &str,
     desc: Option<Option<&str>>,
     apis: Option<&[String]>,
+    types: Option<&[String]>,
 ) -> Result<(), EditError> {
     let Some(relation) = find_relation(model, from, to) else {
         return Err(error(
@@ -1142,6 +1160,15 @@ fn verify_relation_upsert(
                 "关系的 apis",
                 show_list(&relation.apis),
                 show_list(apis),
+            ));
+        }
+    }
+    if let Some(types) = types {
+        if relation.types.as_slice() != types {
+            return Err(read_back(
+                "关系的 types",
+                show_list(&relation.types),
+                show_list(types),
             ));
         }
     }
@@ -1294,7 +1321,11 @@ fn relation_tally(model: &Model, from: &str, relations: &[RelationSpec]) -> Rela
                         None => true,
                         Some(names) => &relation.apis == names,
                     };
-                    if desc_same && apis_same {
+                    let types_same = match &spec.types {
+                        None => true,
+                        Some(names) => &relation.types == names,
+                    };
+                    if desc_same && apis_same && types_same {
                         tally.unchanged += 1;
                     } else {
                         tally.updated += 1;
@@ -1306,11 +1337,12 @@ fn relation_tally(model: &Model, from: &str, relations: &[RelationSpec]) -> Rela
     tally
 }
 
-/// 关系 upsert 的 `changed`（`desc` / `apis` 的子集）。
+/// 关系 upsert 的 `changed`（`desc` / `apis` / `types` 的子集）。
 fn relation_changed(
     existing: Option<&Relation>,
     desc: Option<Option<&str>>,
     apis: Option<&[String]>,
+    types: Option<&[String]>,
 ) -> Vec<String> {
     let mut changed: Vec<String> = Vec::new();
     if let Some(change) = desc {
@@ -1322,6 +1354,11 @@ fn relation_changed(
     if let Some(names) = apis {
         if existing.map(|relation| relation.apis.as_slice()) != Some(names) {
             changed.push("apis".to_owned());
+        }
+    }
+    if let Some(names) = types {
+        if existing.map(|relation| relation.types.as_slice()) != Some(names) {
+            changed.push("types".to_owned());
         }
     }
     changed
@@ -1345,11 +1382,13 @@ fn check_relation_batch(relations: &[RelationSpec]) -> Result<(), EditError> {
             ));
         }
         seen.push(&spec.to);
-        if spec.action == WriteAction::Delete && (spec.desc.is_some() || spec.apis.is_some()) {
+        if spec.action == WriteAction::Delete
+            && (spec.desc.is_some() || spec.apis.is_some() || spec.types.is_some())
+        {
             return Err(error(
                 EditErrorKind::RelationDeleteHasFields,
                 format!(
-                    "relations[{}]（action = delete，to = {:?}）不得带 desc / apis——删除动作与字段赋值互斥",
+                    "relations[{}]（action = delete，to = {:?}）不得带 desc / apis / types——删除动作与字段赋值互斥",
                     index + 1,
                     spec.to
                 ),
@@ -1425,14 +1464,15 @@ fn apply_inline_relations(
             WriteAction::Upsert => {
                 let desc = spec.desc.as_ref().map(Option::as_deref);
                 let apis = spec.apis.as_deref();
+                let types = spec.types.as_deref();
                 match hits.first().copied() {
                     Some(index) => {
                         if let Some(table) = entries.get_mut(index) {
-                            write_relation_fields(table, desc, apis);
+                            write_relation_fields(table, desc, apis, types);
                         }
                     }
                     None => {
-                        entries.push(new_relation_table(from, &spec.to, desc, apis));
+                        entries.push(new_relation_table(from, &spec.to, desc, apis, types));
                         count += 1;
                     }
                 }
@@ -1452,7 +1492,7 @@ fn apply_inline_relations(
     Ok(count)
 }
 
-/// 内联出边的回读：upsert 逐对校验 `desc` / `apis`，delete 校验缺席（同一自证链）。
+/// 内联出边的回读：upsert 逐对校验 `desc` / `apis` / `types`，delete 校验缺席（同一自证链）。
 fn verify_inline_relations(
     model: &Model,
     from: &str,
@@ -1466,6 +1506,7 @@ fn verify_inline_relations(
                 &spec.to,
                 spec.desc.as_ref().map(Option::as_deref),
                 spec.apis.as_deref(),
+                spec.types.as_deref(),
             )?,
             WriteAction::Delete => verify_relation_absent(model, from, &spec.to)?,
         }

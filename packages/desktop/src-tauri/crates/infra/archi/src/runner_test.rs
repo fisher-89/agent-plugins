@@ -280,7 +280,7 @@ fn clean全字段() {
     assert_eq!(
         outcome
             .diagnostics
-            .matches("登记类（entry / path / apis / schema / doc）")
+            .matches("登记类（entry / path / apis / types / schema / doc）")
             .count(),
         0,
         "clean ⇒ 登记段零命中：{}",
@@ -334,7 +334,7 @@ fn warnings档通过() {
     assert_eq!(
         outcome
             .diagnostics
-            .matches("登记类（entry / path / apis / schema / doc）")
+            .matches("登记类（entry / path / apis / types / schema / doc）")
             .count(),
         0,
         "判据条目为空 ⇒ 登记段零命中：{}",
@@ -651,7 +651,7 @@ to = \"Auth\"
         "拓扑段恰一次：{text}"
     );
     assert_eq!(
-        text.matches("登记类（entry / path / apis / schema / doc）")
+        text.matches("登记类（entry / path / apis / types / schema / doc）")
             .count(),
         1,
         "登记段恰一次：{text}"
@@ -696,7 +696,7 @@ path = [\"./src/pilot/\"]
     let outcome = run(temp.path(), "demo", CancelFlag::never()).expect("runner 不 Err");
     let text = &outcome.diagnostics;
     assert!(
-        text.contains("登记类（entry / path / apis / schema / doc）"),
+        text.contains("登记类（entry / path / apis / types / schema / doc）"),
         "登记段在案：{text}"
     );
     assert!(
@@ -737,7 +737,7 @@ path = [\"./src/auth/\"]
     assert_eq!(report.api_findings.len(), 0, "零契约判据");
     assert!(
         !text.contains("拓扑类（缺元素 / 缺边 / kind 错）")
-            && !text.contains("登记类（entry / path / apis / schema / doc）"),
+            && !text.contains("登记类（entry / path / apis / types / schema / doc）"),
         "两句皆不出现：{text}"
     );
     assert!(text.contains("模型结构错"), "结构错仍单列呈现：{text}");
@@ -750,7 +750,7 @@ path = [\"./src/auth/\"]
 #[test]
 fn 末行四臂取舍与截断两态() {
     let topology = "拓扑类（缺元素 / 缺边 / kind 错）";
-    let registry = "登记类（entry / path / apis / schema / doc）";
+    let registry = "登记类（entry / path / apis / types / schema / doc）";
     let truncated = "已截断，全量见报告文件";
 
     // ① clean 臂：零违例 ⇒ 两句皆无
@@ -908,7 +908,7 @@ fn 两句提示单源锚() {
     );
     for needle in [
         "拓扑类（缺元素 / 缺边 / kind 错）",
-        "登记类（entry / path / apis / schema / doc）",
+        "登记类（entry / path / apis / types / schema / doc）",
     ] {
         assert_eq!(
             source.matches(needle).count(),
@@ -2898,7 +2898,7 @@ fn lib导出面mod_runner私有且pub_use只增一名() {
 
 /// 段名常量（与 `FIX_HINT` 逐字对齐；若常量改口，此处三处断言同时红）。
 const TOPOLOGY_SEGMENT: &str = "拓扑类（缺元素 / 缺边 / kind 错）";
-const REGISTRY_SEGMENT: &str = "登记类（entry / path / apis / schema / doc）";
+const REGISTRY_SEGMENT: &str = "登记类（entry / path / apis / types / schema / doc）";
 
 /// 正向（AC-6 ①，改前会红即缺陷证据）：报告只含 `pathNotFound`（`warn`、`Path` → 登记层）
 /// ⇒ **只出登记段**，拓扑段零命中。
@@ -3436,7 +3436,7 @@ fn 末行同级范围越界只出登记段() {
 
     let text = &outcome.diagnostics;
     assert_eq!(
-        text.matches("登记类（entry / path / apis / schema / doc）")
+        text.matches("登记类（entry / path / apis / types / schema / doc）")
             .count(),
         1,
         "`Path` 落点 ⇒ 登记段恰一次：{text}"

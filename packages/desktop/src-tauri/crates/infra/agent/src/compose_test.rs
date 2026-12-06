@@ -7677,3 +7677,28 @@ fn 锁面陈述只述两类生成物且零索引字面() {
         "旧「索引 `INDEX.toml` / `.i.rs` / `.i.ts`」陈述零命中：{doc}"
     );
 }
+
+// ---------------------------------------------------------------------------
+// 本变更：`archi_matrix` 的登记字段 doc 注释补 `types`（零行为）
+// ---------------------------------------------------------------------------
+
+/// 正向（源码自证）：`archi_matrix` 的登记字段 doc 注释为四项
+/// （`entry` / `path` / `apis` / `types`），旧三项形态零残留。
+///
+/// 零行为：doc 注释不进任何运行时值 ⇒ 本用例只锚源码文本，行为面由既有矩阵 / 档位 /
+/// `model_write_lock` 对拍断言原样复跑承接。
+#[test]
+fn archi_matrix登记字段doc注释补types() {
+    let source = include_str!("compose.rs");
+    let line = source
+        .lines()
+        .find(|line| line.contains("登记字段（"))
+        .unwrap_or_else(|| panic!("登记字段 doc 行在案"));
+    for field in ["entry", "path", "apis", "types"] {
+        assert!(line.contains(field), "doc 行含 `{field}`：{line}");
+    }
+    assert!(
+        !source.contains("登记字段（`entry` / `path` / `apis`）"),
+        "旧三项形态零残留（同批换面）"
+    );
+}

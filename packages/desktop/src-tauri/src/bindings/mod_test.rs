@@ -4545,8 +4545,8 @@ fn 生成物_关系详情类型紧随关系类型在册() {
     );
 }
 
-/// 边界：`ArchiRelation` 的 `apis` 为末尾第六字段（前五字段零位移），`ArchiRelationDetail`
-/// 十二字段按声明序出线（两桶 camelCase）。
+/// 边界：`ArchiRelation` 的 `types` 为末尾第七字段（前六字段零位移），`ArchiRelationDetail`
+/// 十二字段按声明序出线（两桶 camelCase；`types` 不进 detail）。
 #[test]
 fn 生成物_关系与详情字段面() {
     let _lock = lock();
@@ -4555,8 +4555,20 @@ fn 生成物_关系与详情字段面() {
     let relation = type_section(&content, "ArchiRelation");
     assert_eq!(
         field_names(&relation),
-        vec!["from", "to", "description", "mark", "reason", "apis"],
-        "关系投影六字段（`apis` 末位追加）"
+        vec![
+            "from",
+            "to",
+            "description",
+            "mark",
+            "reason",
+            "apis",
+            "types"
+        ],
+        "关系投影七字段（`types` 末位追加：前六字段零位移）"
+    );
+    assert!(
+        relation.contains("types: string[]"),
+        "`types` 出线为非可选字符串数组（空数组 = 未声明类型粒度）：\n{relation}"
     );
     assert!(
         relation.contains("apis: string[]"),
@@ -4585,6 +4597,30 @@ fn 生成物_关系与详情字段面() {
     assert!(
         detail.contains("occurrences: ArchiDriftOccurrence[]"),
         "命中点复用既有聚集类型（零新嵌套类型）"
+    );
+}
+
+/// 正向：zod 侧同向（DTO 驱动的另一类生成物）——`ArchiRelationSchema` 含 `types`
+/// 字符串数组项，`ArchiRelationDetailSchema` 零 `types` 键（`types` 不进详情面）。
+#[test]
+fn 生成物_zod关系schema含types且详情零types键() {
+    let _lock = lock();
+    let content = authoritative_zod_snapshot();
+
+    let relation = zod_section(&content, "ArchiRelationSchema");
+    assert!(
+        relation.contains("get types() { return z.array(z.string()); },"),
+        "zod 侧 `types` 为字符串数组：\n{relation}"
+    );
+    assert!(
+        relation.contains("get apis() { return z.array(z.string()); },"),
+        "既有 `apis` 数组项零改动：\n{relation}"
+    );
+
+    let detail = zod_section(&content, "ArchiRelationDetailSchema");
+    assert!(
+        !detail.contains("types"),
+        "`types` 不进详情 schema：\n{detail}"
     );
 }
 

@@ -22,6 +22,9 @@ const OUTER_NODE_GAP = 40;
 const ZONE_PADDING = 30;
 const ZONE_GAP = 120;
 
+/** 类型依赖对拉力的折算比例：值依赖记满权、类型依赖记半权（依赖越重、拉力越强）。 */
+const TYPES_WEIGHT = 0.5;
+
 interface PositionNode {
   id: string;
   x: number;
@@ -29,6 +32,14 @@ interface PositionNode {
   width: number;
   height: number;
   element: ArchiElement;
+}
+
+/**
+ * 力导链路的局部形态：`weight` 是本模块的算术结果，`d3-force` 只读 `strength` /
+ * `distance` 两个 accessor，故 `strength` 必须由本接口承载权重才读得到。
+ */
+interface ChildLink extends SimulationLinkDatum<PositionNode> {
+  weight: number;
 }
 
 interface GraphZone {
@@ -143,11 +154,15 @@ function runForceSimulation(elements: ArchiElement[], relations: ArchiRelation[]
     height: CHILD_NODE_SIZE,
     element,
   }));
-  const links = relations.map(({ from, to, apis }) => ({
+  const links: ChildLink[] = relations.map(({ from, to, apis, types }) => ({
     source: from,
     target: to,
-    weight: apis.length + 1,
+    weight: apis.length + types.length * TYPES_WEIGHT + 1,
   }));
+  // 归一化后才接 `strength`：不归一化时「declared 名多」的边强度可差数倍，长边会把
+  // 子元素布局拽散。值域压在 (0, 0.9]——最高权重才拿到 0.9；`distance` 不动（改它会
+  // 二次影响 `collide` 的相对关系）。
+  const maxWeight = Math.max(1, ...links.map((link) => link.weight));
   const centerX = ((CHILD_NODE_SIZE + CHILD_NODE_GAP) * elements.length) / 2;
   const layers = dependencyLayers(relations);
   const maxLayer = Math.max(0, ...layers.values());
@@ -158,10 +173,10 @@ function runForceSimulation(elements: ArchiElement[], relations: ArchiRelation[]
   const simulation = forceSimulation<PositionNode>(nodes)
     .force(
       'link',
-      forceLink<PositionNode, SimulationLinkDatum<PositionNode>>(links)
+      forceLink<PositionNode, ChildLink>(links)
         .id((d) => d.id)
         .distance(CHILD_NODE_GAP * 2)
-        .strength(0.9)
+        .strength((link) => 0.9 * (link.weight / maxWeight))
         .iterations(5),
     )
     .force('charge', forceManyBody().strength(-300))

@@ -8,7 +8,7 @@
 //! upsert / delete）。落盘链固定为「E1 入参解析与硬闸 → E2 结构诊断前置 → `plan_*`
 //! （零写盘）→ 目标文件过 `ProtectRules` → `write_atomic` 落盘 → 三通道响应装配」，
 //! 任一前置失败即零落盘。写面 MUST NOT 自拼 TOML、MUST NOT 重实现任一判据（`path` 形态 /
-//! `kind × path` 基数 / `apis` 值面全归 parser 与 `archi::edit` 的自证链）。
+//! `kind × path` 基数 / `apis` / `types` 值面全归 parser 与 `archi::edit` 的自证链）。
 //!
 //! 生成物写面：`archi_generate` 串接三个既有单点——`archi::workspace_render`（渲染，纯读）→
 //! 逐份 `ProtectRules::evaluate_target`（同一规则集，任一份命中即整批零写盘）→
@@ -409,6 +409,7 @@ impl ArchiContext {
                 &parsed.to,
                 parsed.desc.as_ref().map(|change| change.as_deref()),
                 parsed.apis.as_deref(),
+                parsed.types.as_deref(),
                 parsed.expect.as_deref(),
             ),
         }
@@ -606,6 +607,7 @@ struct RelationWriteInput {
     to: String,
     desc: Option<Option<String>>,
     apis: Option<Vec<String>>,
+    types: Option<Vec<String>>,
     expect: Option<String>,
 }
 
@@ -630,6 +632,13 @@ impl RelationWriteInput {
             WRITE_LIMITS.relation_apis,
             &mut problems,
         );
+        let types = optional_text_list(
+            object.get("types"),
+            "types",
+            WRITE_LIMITS.relation_api,
+            WRITE_LIMITS.relation_types,
+            &mut problems,
+        );
         let expect = expect_of(object.get("expect"), &mut problems);
         if !problems.is_empty() {
             return Err(problems.join("；"));
@@ -640,6 +649,7 @@ impl RelationWriteInput {
             to: to.unwrap_or_default(),
             desc,
             apis,
+            types,
             expect,
         })
     }
@@ -842,6 +852,13 @@ fn parse_relations(value: Option<&Value>, problems: &mut Vec<String>) -> Vec<Rel
             WRITE_LIMITS.relation_apis,
             problems,
         );
+        let types = optional_text_list(
+            entry.get("types"),
+            &format!("{name}.types"),
+            WRITE_LIMITS.relation_api,
+            WRITE_LIMITS.relation_types,
+            problems,
+        );
         let action = match entry.get("action") {
             None | Some(Value::Null) => WriteAction::Upsert,
             Some(Value::String(raw)) => WriteAction::parse(raw).unwrap_or_else(|| {
@@ -863,6 +880,7 @@ fn parse_relations(value: Option<&Value>, problems: &mut Vec<String>) -> Vec<Rel
             to,
             desc,
             apis,
+            types,
             action,
         });
     }
@@ -1039,6 +1057,11 @@ kind = "__KIND__"
 # apis = ["ExportedName"]
 # apis：选填名字清单（可留空 = 不声明 API 粒度）——只写名字（禁签名 / 类型形状 / `::` 限定路径 / 空白）；
 #       逐项非空、同名不重复；`apis = []` 与省略同义（显式空数组被拒）；生成物面留空，差额看 archi_drift
+
+# types = ["TypeName"]
+# types：选填名字清单（可留空 = 不声明类型粒度；与 apis 可同时非空）——只写名字，禁签名 / 类型形状 / `::` / 空白；
+#        逐项非空、同名不重复；`types = []` 与省略同义（显式空数组被拒）；
+#        与 apis 撞名被拒（同名只能留在其中一张清单）；生成物面留空，差额看 archi_drift
 "#;
 
 /// 按 kind 出草稿（占位替换单点；草稿含注释行与一行实值 `kind`）。

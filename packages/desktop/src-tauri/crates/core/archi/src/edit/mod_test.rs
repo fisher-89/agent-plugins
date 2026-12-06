@@ -56,8 +56,9 @@ fn apply_relation_upsert(
     to: &str,
     desc: Option<Option<&str>>,
     apis: Option<&[String]>,
+    types: Option<&[String]>,
 ) -> Result<String, EditError> {
-    super::apply_relation_upsert(source, from, to, desc, apis).map(|(content, _)| content)
+    super::apply_relation_upsert(source, from, to, desc, apis, types).map(|(content, _)| content)
 }
 
 fn apply_relation_delete(source: &str, from: &str, to: &str) -> Result<String, EditError> {
@@ -1224,8 +1225,9 @@ fn 删净唯一元素仍可解析() {
 /// 正向：既有 `(from, to)` 改 `desc` ⇒ 条数不变，其余条目（含空行与注释）逐字保留。
 #[test]
 fn 关系命中走更新条数不变() {
-    let rendered = apply_relation_upsert(RELATIONS_SOURCE, "A", "B", Some(Some("新说明")), None)
-        .expect("更新应成功");
+    let rendered =
+        apply_relation_upsert(RELATIONS_SOURCE, "A", "B", Some(Some("新说明")), None, None)
+            .expect("更新应成功");
     let model = model_of(&rendered);
     assert_eq!(model.relations.len(), 3, "条数不变");
     assert_eq!(
@@ -1247,11 +1249,11 @@ fn 关系命中走更新条数不变() {
 #[test]
 fn 关系desc三态逐位可辨() {
     let untouched =
-        apply_relation_upsert(RELATIONS_SOURCE, "A", "B", None, None).expect("不动臂应成功");
+        apply_relation_upsert(RELATIONS_SOURCE, "A", "B", None, None, None).expect("不动臂应成功");
     assert_eq!(untouched, RELATIONS_SOURCE, "desc None 即整份零差异");
 
-    let cleared =
-        apply_relation_upsert(RELATIONS_SOURCE, "A", "B", Some(None), None).expect("清空臂应成功");
+    let cleared = apply_relation_upsert(RELATIONS_SOURCE, "A", "B", Some(None), None, None)
+        .expect("清空臂应成功");
     assert!(
         key_line(&cleared, "desc").is_none(),
         "desc 键消失：\n{cleared}"
@@ -1262,7 +1264,7 @@ fn 关系desc三态逐位可辨() {
         "回读 None"
     );
 
-    let written = apply_relation_upsert(RELATIONS_SOURCE, "A", "B", Some(Some("说明")), None)
+    let written = apply_relation_upsert(RELATIONS_SOURCE, "A", "B", Some(Some("说明")), None, None)
         .expect("设值臂应成功");
     assert_eq!(
         relation_of(&model_of(&written), "A", "B")
@@ -1271,7 +1273,7 @@ fn 关系desc三态逐位可辨() {
         Some("说明")
     );
 
-    let empty = apply_relation_upsert(RELATIONS_SOURCE, "A", "B", Some(Some("")), None)
+    let empty = apply_relation_upsert(RELATIONS_SOURCE, "A", "B", Some(Some("")), None, None)
         .expect("空串应可写回");
     assert_eq!(
         relation_of(&model_of(&empty), "A", "B")
@@ -1284,11 +1286,12 @@ fn 关系desc三态逐位可辨() {
 /// 正向（矩阵：3 态）：`apis` 清空即删键（MUST NOT 写空数组），设值逐项回读。
 #[test]
 fn 关系apis清空即删键() {
-    let untouched = apply_relation_upsert(APIS_SOURCE, "A", "B", None, None).expect("不动臂应成功");
+    let untouched =
+        apply_relation_upsert(APIS_SOURCE, "A", "B", None, None, None).expect("不动臂应成功");
     assert_eq!(untouched, APIS_SOURCE, "apis None 即整份零差异");
 
     let empty: Vec<String> = Vec::new();
-    let cleared = apply_relation_upsert(APIS_SOURCE, "A", "B", None, Some(empty.as_slice()))
+    let cleared = apply_relation_upsert(APIS_SOURCE, "A", "B", None, Some(empty.as_slice()), None)
         .expect("清空臂应成功");
     assert!(!cleared.contains("apis"), "apis 键消失：\n{cleared}");
     assert!(
@@ -1297,7 +1300,7 @@ fn 关系apis清空即删键() {
     );
 
     let names = vec!["open".to_owned(), "close".to_owned()];
-    let written = apply_relation_upsert(APIS_SOURCE, "A", "B", None, Some(names.as_slice()))
+    let written = apply_relation_upsert(APIS_SOURCE, "A", "B", None, Some(names.as_slice()), None)
         .expect("设值臂应成功");
     assert_eq!(
         relation_of(&model_of(&written), "A", "B").apis,
@@ -1310,8 +1313,9 @@ fn 关系apis清空即删键() {
 /// 尾——组后还有别人的条目）；`relation` 键缺席即新建条目数组。
 #[test]
 fn 关系缺席追加且缺键即建数组() {
-    let rendered = apply_relation_upsert(RELATIONS_SOURCE, "A", "A", Some(Some("自述")), None)
-        .expect("追加应成功");
+    let rendered =
+        apply_relation_upsert(RELATIONS_SOURCE, "A", "A", Some(Some("自述")), None, None)
+            .expect("追加应成功");
     let model = model_of(&rendered);
     assert_eq!(model.relations.len(), 4, "追加一条");
     assert_eq!(
@@ -1348,8 +1352,8 @@ fn 关系缺席追加且缺键即建数组() {
         "[element.\"B\"]\n",
         "kind = \"module\"\n",
     );
-    let rendered =
-        apply_relation_upsert(zero_relation, "A", "B", None, None).expect("缺 relation 键即建数组");
+    let rendered = apply_relation_upsert(zero_relation, "A", "B", None, None, None)
+        .expect("缺 relation 键即建数组");
     assert!(
         rendered.contains("[[relation]]"),
         "新建条目数组：\n{rendered}"
@@ -1366,8 +1370,9 @@ fn apis越界值只由自证拒绝() {
         vec!["a::b".to_owned()],
     ];
     for names in cases {
-        let failure = apply_relation_upsert(APIS_SOURCE, "A", "B", None, Some(names.as_slice()))
-            .expect_err("越界 apis 应被自证拒绝");
+        let failure =
+            apply_relation_upsert(APIS_SOURCE, "A", "B", None, Some(names.as_slice()), None)
+                .expect_err("越界 apis 应被自证拒绝");
         assert_eq!(failure.kind, EditErrorKind::RenderSelfCheck);
         assert!(
             failure.facts.contains("invalidValue"),
@@ -1380,17 +1385,24 @@ fn apis越界值只由自证拒绝() {
 /// 异常：源不可解析 ⇒ `SourceParseFailed`（零文本）。
 #[test]
 fn 关系写入坏源零文本() {
-    let failure =
-        apply_relation_upsert("[element.\"A\"\nkind = \"module\"\n", "A", "B", None, None)
-            .expect_err("坏源应 Err");
+    let failure = apply_relation_upsert(
+        "[element.\"A\"\nkind = \"module\"\n",
+        "A",
+        "B",
+        None,
+        None,
+        None,
+    )
+    .expect_err("坏源应 Err");
     assert_eq!(failure.kind, EditErrorKind::SourceParseFailed);
 }
 
 /// 边界（矩阵：多条中间条 / 特殊字符端点）：更新只动命中条。
 #[test]
 fn 多条目更新只动命中条() {
-    let rendered = apply_relation_upsert(RELATIONS_SOURCE, "A", "C", Some(Some("中间条")), None)
-        .expect("更新中间条应成功");
+    let rendered =
+        apply_relation_upsert(RELATIONS_SOURCE, "A", "C", Some(Some("中间条")), None, None)
+            .expect("更新中间条应成功");
     let model = model_of(&rendered);
     assert_eq!(model.relations.len(), 3);
     assert_eq!(
@@ -1410,7 +1422,7 @@ fn 多条目更新只动命中条() {
          [element.\"{long}\"]\nkind = \"module\"\n\n\
          [[relation]]\nfrom = \"{emoji}\"\nto = \"{long}\"\n"
     );
-    let rendered = apply_relation_upsert(&source, emoji, &long, Some(Some("跨语言")), None)
+    let rendered = apply_relation_upsert(&source, emoji, &long, Some(Some("跨语言")), None, None)
         .expect("特殊端点应可写回");
     assert_eq!(
         relation_of(&model_of(&rendered), emoji, &long)
@@ -1508,7 +1520,7 @@ fn 关系删除双等匹配与删净() {
 #[test]
 fn 同源重复声明fail_closed() {
     let upsert_failure =
-        apply_relation_upsert(DUPLICATED_IN_SOURCE, "A", "B", Some(Some("改")), None)
+        apply_relation_upsert(DUPLICATED_IN_SOURCE, "A", "B", Some(Some("改")), None, None)
             .expect_err("同源两处 upsert 应拒");
     let delete_failure =
         apply_relation_delete(DUPLICATED_IN_SOURCE, "A", "B").expect_err("同源两处 delete 应拒");
@@ -1565,14 +1577,14 @@ fn 关系回读条数三臂各成立() {
     assert_eq!(before, 2);
 
     let updated =
-        apply_relation_upsert(base, "A", "B", Some(Some("改")), None).expect("更新应成功");
+        apply_relation_upsert(base, "A", "B", Some(Some("改")), None, None).expect("更新应成功");
     assert_eq!(
         model_of(&updated).relations.len(),
         before,
         "既有 ⇒ 条数不变（更新而非追加副本）"
     );
 
-    let appended = apply_relation_upsert(base, "B", "C", None, None).expect("追加应成功");
+    let appended = apply_relation_upsert(base, "B", "C", None, None, None).expect("追加应成功");
     assert_eq!(
         model_of(&appended).relations.len(),
         before + 1,
@@ -1584,6 +1596,54 @@ fn 关系回读条数三臂各成立() {
         model_of(&deleted).relations.len(),
         before - 1,
         "删除 ⇒ 条数 −1"
+    );
+}
+
+/// 异常（回读面逐字段比对）：磁盘 `types` 与请求不等 ⇒ `ReadBackMismatch`，事实段并列
+/// 两侧清单（零静默通过）；顺序不同也算不等（比对不做归一），同值才通过。
+#[test]
+fn 关系回读types不等即mismatch() {
+    let source = concat!(
+        "[element.\"A\"]\n",
+        "kind = \"module\"\n",
+        "\n",
+        "[element.\"B\"]\n",
+        "kind = \"module\"\n",
+        "\n",
+        "[[relation]]\n",
+        "from = \"A\"\n",
+        "to = \"B\"\n",
+        "types = [\"TypeA\", \"TypeB\"]\n",
+    );
+    let model = model_of(source);
+
+    let reordered = vec!["TypeB".to_owned(), "TypeA".to_owned()];
+    let failure = super::verify_relation_upsert(&model, "A", "B", None, None, Some(&reordered))
+        .expect_err("顺序不同即不等（回读零归一）");
+    assert_eq!(failure.kind, EditErrorKind::ReadBackMismatch);
+    assert!(
+        failure.facts.contains("关系的 types"),
+        "事实段点名字段：{}",
+        failure.facts
+    );
+    assert!(
+        failure.facts.contains("[\"TypeA\", \"TypeB\"]")
+            && failure.facts.contains("[\"TypeB\", \"TypeA\"]"),
+        "事实段并列实际与目标两张清单：{}",
+        failure.facts
+    );
+
+    let same = vec!["TypeA".to_owned(), "TypeB".to_owned()];
+    super::verify_relation_upsert(&model, "A", "B", None, None, Some(&same)).expect("同值即通过");
+
+    let without = model_of(&source.replacen("types = [\"TypeA\", \"TypeB\"]\n", "", 1));
+    let failure = super::verify_relation_upsert(&without, "A", "B", None, None, Some(&same))
+        .expect_err("磁盘空而请求非空同样是不等");
+    assert_eq!(failure.kind, EditErrorKind::ReadBackMismatch);
+    assert!(
+        failure.facts.contains("[]"),
+        "实际侧清单为空数组：{}",
+        failure.facts
     );
 }
 
@@ -2063,7 +2123,7 @@ fn 结构错模型四拒() {
         plan_element_upsert(temp.root(), &gate_spec("App", GateTier::Strict))
             .expect_err("元素 upsert 应拒"),
         plan_element_delete(temp.root(), "App", false, None).expect_err("元素删除应拒"),
-        plan_relation_upsert(temp.root(), "App", "App", None, None, None)
+        plan_relation_upsert(temp.root(), "App", "App", None, None, None, None)
             .expect_err("关系 upsert 应拒"),
         plan_relation_delete(temp.root(), "App", "App", None).expect_err("关系删除应拒"),
     ];
@@ -2294,6 +2354,7 @@ fn 新关系落from元素所在文件() {
         Some(Some("入口")),
         None,
         None,
+        None,
     )
     .expect("新增关系应 Ok");
     assert_eq!(plan.write.file, auth, "落点 = from 元素声明文件");
@@ -2327,7 +2388,7 @@ fn 新关系落from元素所在文件() {
 fn 既有关系对走更新() {
     let temp = TempDir::new("plan-relation-update");
     temp.write_model("01-core.toml", RELATION_PLAN_SOURCE);
-    let plan = plan_relation_upsert(temp.root(), "A", "B", Some(Some("新")), None, None)
+    let plan = plan_relation_upsert(temp.root(), "A", "B", Some(Some("新")), None, None, None)
         .expect("更新应 Ok");
     let model = model_of(&plan.write.content);
     assert_eq!(model.relations.len(), 2, "条数不变");
@@ -2352,6 +2413,7 @@ fn 既有关系声明于非from文件时原地更新() {
         "Desktop",
         "Desktop.Components.Ui",
         Some(Some("新说明")),
+        None,
         None,
         None,
     )
@@ -2407,7 +2469,7 @@ fn 端点缺席点名缺失端() {
     temp.write_model("01-core.toml", TWO_ELEMENTS_SOURCE);
 
     for (from, to) in [("A", "Missing"), ("Missing", "B")] {
-        let failure = plan_relation_upsert(temp.root(), from, to, None, None, None)
+        let failure = plan_relation_upsert(temp.root(), from, to, None, None, None, None)
             .expect_err("端点缺席应拒");
         assert_eq!(failure.kind, EditErrorKind::RelationEndpointMissing);
         assert!(
@@ -2422,7 +2484,7 @@ fn 端点缺席点名缺失端() {
         );
     }
 
-    let failure = plan_relation_upsert(temp.root(), "Missing", "Also", None, None, None)
+    let failure = plan_relation_upsert(temp.root(), "Missing", "Also", None, None, None, None)
         .expect_err("双端点缺席应拒");
     assert!(
         failure.facts.contains("Missing") && failure.facts.contains("Also"),
@@ -2436,13 +2498,14 @@ fn 端点缺席点名缺失端() {
 fn 关系upsert两前置均err() {
     let temp = TempDir::new("plan-relation-expect");
     temp.write_model("01-core.toml", TWO_ELEMENTS_SOURCE);
-    let failure = plan_relation_upsert(temp.root(), "A", "B", None, None, Some("sha256:错值"))
-        .expect_err("expect 不匹配应拒");
+    let failure =
+        plan_relation_upsert(temp.root(), "A", "B", None, None, None, Some("sha256:错值"))
+            .expect_err("expect 不匹配应拒");
     assert_eq!(failure.kind, EditErrorKind::ExpectMismatch);
 
     let diagnostic = TempDir::new("plan-relation-diagnostic");
     diagnostic.write_model("01-bad.toml", DIAGNOSTIC_SOURCE);
-    let failure = plan_relation_upsert(diagnostic.root(), "A", "B", None, None, None)
+    let failure = plan_relation_upsert(diagnostic.root(), "A", "B", None, None, None, None)
         .expect_err("结构诊断应拒");
     assert_eq!(failure.kind, EditErrorKind::ModelHasDiagnostics);
 }
@@ -2453,7 +2516,7 @@ fn 零关系文件新建数组与apis清空() {
     let temp = TempDir::new("plan-relation-zero");
     temp.write_model("01-core.toml", TWO_ELEMENTS_SOURCE);
 
-    let plan = plan_relation_upsert(temp.root(), "B", "A", None, None, None)
+    let plan = plan_relation_upsert(temp.root(), "B", "A", None, None, None, None)
         .expect("零关系文件新建数组应 Ok");
     assert!(
         plan.write.content.contains("[[relation]]"),
@@ -2462,8 +2525,16 @@ fn 零关系文件新建数组与apis清空() {
     );
 
     let empty: Vec<String> = Vec::new();
-    let plan = plan_relation_upsert(temp.root(), "B", "A", None, Some(empty.as_slice()), None)
-        .expect("apis 清空臂应 Ok");
+    let plan = plan_relation_upsert(
+        temp.root(),
+        "B",
+        "A",
+        None,
+        Some(empty.as_slice()),
+        None,
+        None,
+    )
+    .expect("apis 清空臂应 Ok");
     assert!(
         !plan.write.content.contains("apis"),
         "apis 键不落盘（零空数组）：\n{}",
@@ -2527,8 +2598,9 @@ fn 模型面重复声明fail_closed() {
     temp.write_model("06-frontend.toml", DUPLICATED_FRONTEND_SOURCE);
     let before = temp.snapshot();
 
-    let upsert_failure = plan_relation_upsert(temp.root(), "A", "B", Some(Some("改")), None, None)
-        .expect_err("模型面两处 upsert 应拒");
+    let upsert_failure =
+        plan_relation_upsert(temp.root(), "A", "B", Some(Some("改")), None, None, None)
+            .expect_err("模型面两处 upsert 应拒");
     let delete_failure =
         plan_relation_delete(temp.root(), "A", "B", None).expect_err("模型面两处 delete 应拒");
 
@@ -2561,8 +2633,16 @@ fn 模型面重复声明fail_closed() {
 
     let single = TempDir::new("plan-relation-single");
     let app = single.write_model("01-app.toml", DUPLICATED_APP_SOURCE);
-    let plan = plan_relation_upsert(single.root(), "A", "B", Some(Some("唯一")), None, None)
-        .expect("单处声明应 Ok");
+    let plan = plan_relation_upsert(
+        single.root(),
+        "A",
+        "B",
+        Some(Some("唯一")),
+        None,
+        None,
+        None,
+    )
+    .expect("单处声明应 Ok");
     assert_eq!(plan.write.file, app, "走落点规则（= 关系声明文件）");
     assert_eq!(
         relation_of(&model_of(&plan.write.content), "A", "B")
@@ -2676,8 +2756,8 @@ fn 模型面唯一性两臂() {
         duplicated.facts
     );
 
-    let file_face =
-        apply_relation_upsert(DUPLICATED_IN_SOURCE, "A", "B", None, None).expect_err("同源两处");
+    let file_face = apply_relation_upsert(DUPLICATED_IN_SOURCE, "A", "B", None, None, None)
+        .expect_err("同源两处");
     assert_eq!(
         file_face.kind, duplicated.kind,
         "模型面与文件面同一判据（不引第三处）"
@@ -3426,7 +3506,7 @@ fn 十二名经crate根可达() {
         "apply_element_delete 经 crate 根可达"
     );
     for failure in [
-        apply_relation_upsert("坏源 = [", "A", "B", None, None).expect_err("坏源"),
+        apply_relation_upsert("坏源 = [", "A", "B", None, None, None).expect_err("坏源"),
         apply_relation_delete("坏源 = [", "A", "B").expect_err("坏源"),
     ] {
         assert_eq!(
@@ -3446,7 +3526,7 @@ fn 十二名经crate根可达() {
         "plan_element_delete 经 crate 根可达"
     );
     assert!(
-        plan_relation_upsert(blank, "A", "B", None, None, None).is_err(),
+        plan_relation_upsert(blank, "A", "B", None, None, None, None).is_err(),
         "plan_relation_upsert 经 crate 根可达"
     );
     assert!(
@@ -3493,6 +3573,7 @@ fn edge(to: &str) -> RelationSpec {
         to: to.to_owned(),
         desc: None,
         apis: None,
+        types: None,
         action: WriteAction::Upsert,
     }
 }
@@ -3511,6 +3592,7 @@ fn 内联边命中走更新() {
             to: "B".to_owned(),
             desc: Some(Some("新说明".to_owned())),
             apis: None,
+            types: None,
             action: WriteAction::Upsert,
         }],
         ..Default::default()
@@ -4306,7 +4388,8 @@ fn 关系写薄形四计数取一() {
         "[element.\"A\"]\nkind = \"module\"\n\n[element.\"B\"]\nkind = \"module\"\n",
     );
 
-    let created = plan_relation_upsert(temp.root(), "A", "B", None, None, None).expect("新建关系");
+    let created =
+        plan_relation_upsert(temp.root(), "A", "B", None, None, None, None).expect("新建关系");
     assert!(created.warnings.is_empty(), "warnings 恒空");
     assert_eq!(
         created.relations,
@@ -4320,7 +4403,7 @@ fn 关系写薄形四计数取一() {
     fs::write(&created.write.file, &created.write.content).expect("落盘新关系");
 
     let unchanged =
-        plan_relation_upsert(temp.root(), "A", "B", None, None, None).expect("同值重放");
+        plan_relation_upsert(temp.root(), "A", "B", None, None, None, None).expect("同值重放");
     assert_eq!(
         unchanged.relations,
         RelationTally {
@@ -4330,8 +4413,8 @@ fn 关系写薄形四计数取一() {
         "同值 ⇒ unchanged = 1"
     );
 
-    let updated =
-        plan_relation_upsert(temp.root(), "A", "B", Some(Some("改")), None, None).expect("改值");
+    let updated = plan_relation_upsert(temp.root(), "A", "B", Some(Some("改")), None, None, None)
+        .expect("改值");
     assert_eq!(
         updated.relations,
         RelationTally {
@@ -4404,6 +4487,7 @@ fn 新增类型形状齐备() {
             to: "B".to_owned(),
             desc: desc.clone(),
             apis: None,
+            types: None,
             action: WriteAction::Upsert,
         };
         assert_eq!(spec.desc, desc, "三态可构造");
@@ -4937,7 +5021,8 @@ fn apply_element_delete删除后剩余序合规零搬迁() {
 #[test]
 fn apply_relation_upsert并回组尾与组分裂两臂() {
     let (content, reorder) =
-        super::apply_relation_upsert(RELATIONS_SOURCE, "A", "A", None, None).expect("追加应成功");
+        super::apply_relation_upsert(RELATIONS_SOURCE, "A", "A", None, None, None)
+            .expect("追加应成功");
     assert_eq!(reorder.moved, 1, "新边并回即一块");
     assert_eq!(reorder.blocks, vec!["A".to_owned()]);
     assert_eq!(
@@ -4952,9 +5037,15 @@ fn apply_relation_upsert并回组尾与组分裂两臂() {
     );
     assert!(content.contains("desc = \"旧说明\""), "命中条字节逐字保留");
 
-    let (content, reorder) =
-        super::apply_relation_upsert(SPLIT_GROUP_SOURCE, "A", "X", Some(Some("新说明")), None)
-            .expect("改值应成功");
+    let (content, reorder) = super::apply_relation_upsert(
+        SPLIT_GROUP_SOURCE,
+        "A",
+        "X",
+        Some(Some("新说明")),
+        None,
+        None,
+    )
+    .expect("改值应成功");
     assert_eq!(reorder.moved, 1);
     assert_eq!(reorder.blocks, vec!["A".to_owned()]);
     assert_eq!(
@@ -4999,8 +5090,9 @@ fn 关系写后文本序与回读序同源() {
         (SPLIT_GROUP_SOURCE, "A", "X"),
         (SPLIT_BOTH_GROUPS_SOURCE, "W", "X"),
     ] {
-        let (content, _) = super::apply_relation_upsert(source, from, to, Some(Some("同源")), None)
-            .expect("写应成功");
+        let (content, _) =
+            super::apply_relation_upsert(source, from, to, Some(Some("同源")), None, None)
+                .expect("写应成功");
         let textual = relation_order(&content);
         let parsed: Vec<(String, String)> = model_of(&content)
             .relations
@@ -5058,19 +5150,27 @@ fn plan_四函数reordered直供对拍() {
     let relation = TempDir::new("reorder-supply-relation");
     relation.write_model("01-core.toml", RELATIONS_SOURCE);
     let (_, expected) =
-        super::apply_relation_upsert(RELATIONS_SOURCE, "A", "B", Some(Some("改")), None)
+        super::apply_relation_upsert(RELATIONS_SOURCE, "A", "B", Some(Some("改")), None, None)
             .expect("改值应成功");
-    let outcome = plan_relation_upsert(relation.root(), "A", "B", Some(Some("改")), None, None)
-        .expect("计划应成功");
+    let outcome = plan_relation_upsert(
+        relation.root(),
+        "A",
+        "B",
+        Some(Some("改")),
+        None,
+        None,
+        None,
+    )
+    .expect("计划应成功");
     assert_eq!(outcome.reordered, expected, "健康臂逐字段相等");
     assert_eq!(outcome.reordered, Reorder::default());
 
     let split = TempDir::new("reorder-supply-relation-dirty");
     split.write_model("01-core.toml", SPLIT_GROUP_SOURCE);
     let (_, expected) =
-        super::apply_relation_upsert(SPLIT_GROUP_SOURCE, "A", "X", Some(Some("改")), None)
+        super::apply_relation_upsert(SPLIT_GROUP_SOURCE, "A", "X", Some(Some("改")), None, None)
             .expect("改值应成功");
-    let outcome = plan_relation_upsert(split.root(), "A", "X", Some(Some("改")), None, None)
+    let outcome = plan_relation_upsert(split.root(), "A", "X", Some(Some("改")), None, None, None)
         .expect("计划应成功");
     assert_eq!(outcome.reordered, expected, "脏臂逐字段相等");
     assert!(outcome.reordered.moved >= 1);

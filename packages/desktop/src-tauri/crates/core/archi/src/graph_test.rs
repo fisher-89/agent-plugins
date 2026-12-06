@@ -36,6 +36,7 @@ fn relation(from: &str, to: &str) -> Relation {
         to: to.to_owned(),
         description: None,
         apis: Vec::new(),
+        types: Vec::new(),
         file: ".dev-team/architecture/graph/model/01-core.toml".to_owned(),
         line: 20,
         span: None,
