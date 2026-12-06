@@ -267,8 +267,8 @@ SDK 引擎 SHALL 提供专用只读工具 `archi_scaffold`（不在七通用工�
 - **值集封闭且派生**：`kind` 的合法值 SHALL 由 `ElementKind::ALL` 派生（MUST NOT 手抄三值）；词汇外值 SHALL 以 `is_error` 回灌并**点名**合法值（MUST NOT 静默退化为缺省）。
 - **缺省档随 `domain` 退役换面（本变更）**：缺省值 SHALL 为 `composite`——`domain` 退役后它是唯一的纯分层容器（P6 之后 `composite` 亦可持 `path`），也是「只给字段词典、不预设这是编译单元」的最中性取值；参数 `description`、工具描述、执行体的 kind 解析缺省与草稿 `__KIND__` 替换 SHALL 同批换，MUST NOT 残留「省略取 domain」。
 - **响应形状**：`{ "draft": "<TOML 片段>" }`——**一段**元素表模板，字段按模型字段面顺序列出（`kind` 实值；`gate` / `api` / `entry` / `path` / `doc` / `summary` / `metadata` 以注释行给出并各附一行纪律），另附一条 `[[relation]]` 模板注释。字段顺序 SHALL 与 `archi::parse::ELEMENT_FIELD_NAMES` 同序（= `RawElement` 声明序，见 `desktop-archi-model`「元素字段面的机器可读清单」）。
-- **描述面不枚举字段名**：工具定义（`mount.rs` 的 `archi_scaffold_definition()`）的描述 SHALL 以词典措辞表述（「字段词典 / 逐字段一行纪律 / 值域 / 关系四键」），MUST NOT 内联枚举具体字段名（如「字段序 / 内联 `metadata` / `path` 必填提示 / 关系模板」）——枚举会随字段面扩容静默陈旧，与 `archi_module` 描述「MUST NOT 复制字段语法长表」同一条纪律。
-- **字段词典语义（每个字段一行纪律）**：草稿 SHALL 对八个字段面字段逐一到场并各给一行纪律，覆盖四类事实（字段各取其一或多项）——① 值域（`kind` 三值语义 / `gate` 三值 / `api` 二值）；② 缺省档与三态（`gate` 缺省 `off` / `api` 缺省 `declared` / **`entry` 三态：省略 = 设计阶段、`"none"` = 明说无入口、有值 = repo 相对 POSIX + 源扩展名且 MUST 落在 `path` 范围内** / `doc` 选填）；③ 基数与形状（`path` 随 `kind` 的基数与**覆盖范围**语义、`./` 前缀、目录尾 `/`、文件到扩展名）；④ 单值性（`entry` / `doc` 是单值）。纪律 MUST 与模型侧判据同源：`metadata` SHALL 写明值 MUST 是字符串（数字 / 布尔等非字符串值被拒）；关系 `apis` SHALL 写明四条——只写名字（禁签名 / 类型形状 / `::` 限定路径 / 空白）、逐项非空、同名不重复、`apis = []` 与省略同义（显式空数组被拒）。
+- **描述面不枚举字段名**：工具定义（`mount.rs` 的 `archi_scaffold_definition()`）的描述 SHALL 以词典措辞表述（「字段词典 / 逐字段一行纪律 / 值域 / 关系五键」），MUST NOT 内联枚举具体字段名（如「字段序 / 内联 `metadata` / `path` 必填提示 / 关系模板」）——枚举会随字段面扩容静默陈旧，与 `archi_module` 描述「MUST NOT 复制字段语法长表」同一条纪律。
+- **字段词典语义（每个字段一行纪律）**：草稿 SHALL 对八个字段面字段逐一到场并各给一行纪律，覆盖四类事实（字段各取其一或多项）——① 值域（`kind` 三值语义 / `gate` 三值 / `api` 二值）；② 缺省档与三态（`gate` 缺省 `off` / `api` 缺省 `declared` / **`entry` 三态：省略 = 设计阶段、`"none"` = 明说无入口、有值 = repo 相对 POSIX + 源扩展名且 MUST 落在 `path` 范围内** / `doc` 选填）；③ 基数与形状（`path` 随 `kind` 的基数与**覆盖范围**语义、`./` 前缀、目录尾 `/`、文件到扩展名）；④ 单值性（`entry` / `doc` 是单值）。纪律 MUST 与模型侧判据同源：`metadata` SHALL 写明值 MUST 是字符串（数字 / 布尔等非字符串值被拒）；关系 `apis` SHALL 写明四条——只写名字（禁签名 / 类型形状 / `::` 限定路径 / 空白）、逐项非空、同名不重复、`apis = []` 与省略同义（显式空数组被拒）；关系 `types` SHALL 写明同款四条并追加第五条——**与 `apis` 同名即被拒（跨清单同名）**，且 `apis` 与 `types` 允许同时非空；「生成物面留空」与「差额看 `archi_drift`」两句在两张清单的纪律里各出现（同一句，不写第二份判据）。
 - **字段面全集对拍**：草稿 SHALL 含字段面全集的逐字段行——断言 SHALL 遍历 `archi::parse::ELEMENT_FIELD_NAMES` 做**行首匹配**（`{field} = ` / `# {field}：` / `# {field} = `），MUST NOT 退化为整串 `contains(field)`（`apis` 会让 `api` 假命中，`doc` 一类行内复述会掩盖整行缺失）。消费侧 MUST NOT 手抄八个字段名字面量。
 - **值域派生对拍**：草稿的门 / 状态纪律行 SHALL 逐值覆盖 `GateTier::ALL`（`off` / `warn` / `strict`）与 `ApiStatus::ALL`（`declared` / `none`），且缺省档（`off` / `declared`）以「缺省」字样在场；`kind` 三值语义由 `ElementKind::ALL` 逐值覆盖。三组枚举新增变体而未补词典即红。
 - **模板自证可解析且零结构诊断词**：草稿 SHALL 为合法 TOML 且经 `archi::parse` 的 `TomlParser` 解析后**零结构诊断**（机械锚：字段名 / 键形 / `metadata` 形态 / `kind` 三值语义任一漂移即红）。纪律性提示 SHALL 只出现在注释行——MUST NOT 以注释外的非法行（如 `path = "<待填>"`）破坏可解析性。草稿 MUST NOT 含结构诊断词（`invalidValue` / `unknownField` / `missingField` / `syntaxError` 零命中）：值面规则只写行为（「被拒」），诊断词表不进词典（与「结构诊断全量词表 MUST NOT 进知识文本」同源）。
@@ -311,10 +311,10 @@ SDK 引擎 SHALL 提供专用只读工具 `archi_scaffold`（不在七通用工�
 - **WHEN** 审查草稿的 `entry` 与 `path` 两段注释
 - **THEN** `entry` 行以 `# entry：` 起首，含「单值」与三态（省略 = 设计阶段 / `"none"` = 明说无入口 / 有值 = repo 相对 + 源扩展名且 MUST 在 `path` 范围内）；`path` 行写「覆盖范围」语义（模块必填可多条 / 包至多一条包根 / `composite` 选填），不再出现「约定默认入口」一类措辞；两行均不点名诊断词
 
-#### Scenario: metadata 与 apis 的值面纪律在场
+#### Scenario: metadata 与 apis / types 的值面纪律在场
 
-- **WHEN** 审查草稿的 `metadata` 与关系 `apis` 两段注释
-- **THEN** `metadata` 段含「值 MUST 是字符串」与「非字符串值被拒」，且「子表与内联表等价」仍在场；`apis` 段含「只写名字」「逐项非空」「同名不重复」「`apis = []` 与省略同义」「显式空数组被拒」「生成物面留空」「`archi_drift`」；`entry` 的注释行以 `# entry：` 起首且含「单值」（`doc` 行的「单值」MUST NOT 顶替它）；三段均不点名诊断词
+- **WHEN** 审查草稿的 `metadata`、关系 `apis` 与关系 `types` 三段注释
+- **THEN** `metadata` 段含「值 MUST 是字符串」与「非字符串值被拒」，且「子表与内联表等价」仍在场；`apis` 段含「只写名字」「逐项非空」「同名不重复」「`apis = []` 与省略同义」「显式空数组被拒」「生成物面留空」「`archi_drift`」；`types` 段含同款四条 + 「与 `apis` 撞名被拒」+「生成物面留空」+「`archi_drift`」；`entry` 的注释行以 `# entry：` 起首且含「单值」（`doc` 行的「单值」MUST NOT 顶替它）；四段均不点名诊断词
 
 ### Requirement: archi_drift 只读工具的漂移读数契约
 
@@ -838,7 +838,7 @@ SDK 引擎 SHALL 提供两个专用**写**工具（不在七通用工具 `TOOL_N
   "path":     "string[]（不传 = 不动；空数组 = 清键）",
   "entry":    "string | null（null = 清键）", "doc": "string | null",
   "summary":  "string | null", "metadata": "object<string,string>（空对象 = 清键）",
-  "relations": "[{ to（必填）, desc?, apis?, action? }]（缺省 action = upsert，另一值 delete）",
+  "relations": "[{ to（必填）, desc?, apis?, types?, action? }]（缺省 action = upsert，另一值 delete）",
   "expect":   "sha256:<hex>（可选：目标文件当前内容哈希；省略 = 不校验）",
   "file":     "模型声明目录一级 *.toml（新建落点覆盖；既有元素只允许同值）",
   "create":   "bool（新建文件需显式许可；缺省 false）",
@@ -846,14 +846,14 @@ SDK 引擎 SHALL 提供两个专用**写**工具（不在七通用工具 `TOOL_N
 
 { "name": "archi_relation",
   "action": "必填，upsert / delete", "from": "必填", "to": "必填",
-  "desc":   "string | null", "apis": "string[]", "expect": "sha256:<hex>（可选）" }
+  "desc":   "string | null", "apis": "string[]", "types": "string[]", "expect": "sha256:<hex>（可选）" }
 ```
 
-- **平铺 schema、逐字段 `description`**：两工具的 `parameters` SHALL 为平铺对象（MUST NOT 用 `oneOf`，MUST NOT 把元素面与关系面合成一个工具——两面字段完全不相交，合一只能靠大量互斥可选位）；每个字段的 `description` SHALL 写明缺省与陷阱（`path` 的基数随 `kind`、`metadata` 值须为字符串、`relations[].action` 缺省 `upsert`、`cascade` 仅 delete、`doc` 仅 `api = none` 可写、`file` 缺省落父元素文件）。
+- **平铺 schema、逐字段 `description`**：两工具的 `parameters` SHALL 为平铺对象（MUST NOT 用 `oneOf`，MUST NOT 把元素面与关系面合成一个工具——两面字段完全不相交，合一只能靠大量互斥可选位）；每个字段的 `description` SHALL 写明缺省与陷阱（`path` 的基数随 `kind`、`metadata` 值须为字符串、`relations[].action` 缺省 `upsert`、`cascade` 仅 delete、`doc` 仅 `api = none` 可写、`file` 缺省落父元素文件、`apis` / `types` 均为「省略 = 不动，`[]` = 清键」且 delete 项不得携带）。
 - **值集派生**：`action`（二值）/ `kind` / `gate` / `api` / `relations[].action` 的合法值 SHALL 由封闭词表派生（`ElementKind::ALL` / `GateTier::ALL` / `ApiStatus::ALL` / 两处二值词表），MUST NOT 手抄字面量。
 - **下发面**：两工具 SHALL 只在 `(proposal, executor)` / `(dev-design, executor)` / `(code-analyze, executor)` 与 `source = "archi"` 臂下发（矩阵见「archi 工具面注入与 (phase, role) 矩阵」）；其余相位与来源 MUST NOT 下发，调用由成员校验拒绝。
 - **档位**：两者 SHALL 归 `ToolTier::Write`（`default` 档拒绝、`acceptEdits` / `bypassPermissions` 放行）——与 `write` / `edit` 同档；MUST NOT 为两者单开档位。
-- **写面语义全在 `desktop-archi-model`**：三态（省略 = 不动 / `null` = 清空 / 值 = 设值）、内联出边的四条约束、落点四情形、`cascade` 的**单文件闭包**、`expect` 乐观锁与 `hash` 回传、**写入序不变量（子树连续 / 关系组连续 / 新边落组尾）**，SHALL 由 `archi::edit` 的写回原语族承载；本工具 MUST NOT 自拼 TOML、MUST NOT 重实现任一判据（含 `path` 形态、`kind × path` 基数、`apis` 值面），MUST NOT 自行计算搬迁块。执行体 SHALL 只做「入参 → `ElementSpec` / 关系三态 → `plan_*` → 落盘 → 响应装配」。
+- **写面语义全在 `desktop-archi-model`**：三态（省略 = 不动 / `null` = 清空 / 值 = 设值）、内联出边的四条约束、落点四情形、`cascade` 的**单文件闭包**、`expect` 乐观锁与 `hash` 回传、**写入序不变量（子树连续 / 关系组连续 / 新边落组尾）**，SHALL 由 `archi::edit` 的写回原语族承载；本工具 MUST NOT 自拼 TOML、MUST NOT 重实现任一判据（含 `path` 形态、`kind × path` 基数、`apis` / `types` 值面与跨清单同名），MUST NOT 自行计算搬迁块。执行体 SHALL 只做「入参 → `ElementSpec` / 关系三态 → `plan_*` → 落盘 → 响应装配」。
 - **落盘单点**：执行体 SHALL 以 `write_atomic` 单点落盘（临时文件 + 重命名，与壳层命令面共用同一实现），MUST NOT 复制第二份「临时文件 + rename」逻辑，MUST NOT 在 `archi` crate 内出现写盘调用。
 - **写保护射程**：解析出的目标文件 SHALL 过**同一** `ProtectRules`（内置 → 会话 → 用户三段序、首命中即拒、拒串沿用既有族），判定细则归 `desktop-write-protection`「会话级写入禁区（相位锁）」；MUST NOT 另立规则集或第二份文案。
 - **成员校验与上下文**：两工具 SHALL 走既有成员校验（调用名 ∉ 本轮 definitions ⇒ `tool_unavailable` + `is_error` 回灌，run 不中断）；archi 上下文铸造判据 SHALL 由「名字清单含任一 archi 工具名」表达（七名逐一在场，MUST NOT 漏掉新增两名）。
@@ -872,7 +872,7 @@ SDK 引擎 SHALL 提供两个专用**写**工具（不在七通用工具 `TOOL_N
 
 #### Scenario: 内联出边与独立关系工具等价
 
-- **WHEN** 对同一 `(from, to)` 分别用 `archi_element { relations: [{ to: X, desc: "…" }] }` 与 `archi_relation { action: "upsert", from, to, desc: "…" }`
+- **WHEN** 对同一 `(from, to)` 分别用 `archi_element { relations: [{ to: X, desc: "…", apis: ["A"], types: ["T"] }] }` 与 `archi_relation { action: "upsert", from, to, desc: "…", apis: ["A"], types: ["T"] }`
 - **THEN** 两者产出的模型文本**逐字节相同**（同一 `apply_*`），两响应的 `reordered` 也逐字段相同（元素面首元素 FQN 与关系面 `from` FQN 各自口径）；`relations` 四计数与入参数组长度守恒；内联边已声明在**别的**模型文件时前者 `Err` 点名该文件并指向 `archi_relation`，后者照常改写
 
 #### Scenario: 级联只作用于同一模型文件
@@ -882,7 +882,7 @@ SDK 引擎 SHALL 提供两个专用**写**工具（不在七通用工具 `TOOL_N
 
 #### Scenario: 值域与上限在入参面即拒
 
-- **WHEN** 分别以 `action: "patch"` / `kind: "service"` / `gate: "high"` / `relations: [{ to: X, action: "keep" }]` / `cascade: true` 配 `action: "upsert"` / 超过八行上限的任一字段调用两工具
+- **WHEN** 分别以 `action: "patch"` / `kind: "service"` / `gate: "high"` / `relations: [{ to: X, action: "keep" }]` / `cascade: true` 配 `action: "upsert"` / 超过八行上限的任一字段（含 `relations[].types` 33 项、单名 129 字符）调用两工具
 - **THEN** 一律 `Err` 且**零落盘**；值域错误点名该参数的合法值（由 `ALL` 派生），上限错误点名字段与上限值；`default` 档下更早由档位拒绝
 
 #### Scenario: 描述面四件事齐备且不教算法
@@ -908,7 +908,7 @@ SDK 引擎 SHALL 提供两个专用**写**工具（不在七通用工具 `TOOL_N
 ```
 
 - **`warnings` 恒在场**：`archi_element` 的判据与降噪不变式归 `desktop-archi-model`「写面反馈判据（六条 warnings 与降噪不变式）」；本工具只负责把它序列化进响应（`kind` / `severity` / `message` 三字段，`kind` 与 `severity` MUST NOT 在此另作裁剪或重定档）。**判据集是六条，第 6 条的 `kind` 由 `ambiguousOwner` 换为 `duplicatePath`（本变更）**——同一判据在写面与装载期共用一个诊断词，条件是「同根 ∨ 同入口」两条；工具面 MUST NOT 硬编码 kind 白名单，`warnings[].kind` 的取值面因此横跨三套封闭词汇（`DiagnosticKind` / `ArchiDriftKind` / `ArchiApiFindingKind`）。**档位分叉显式在此登记**：同一个 `duplicatePath` 在写面是 `warn`（只提示）、在装载期是**结构化诊断**（整图停摆、读面 `is_error`；报告面落在 `model.structuralErrors`）——这是「此刻能不能改模型」的设计选择，不是本工具的缺陷；工具 MUST NOT 为对齐装载期而把写面档位改成 `error`。`archi_relation` 的 `warnings` SHALL 恒为空数组。**写入序规范化 MUST NOT 新增 warning 条目**（它不是判据）。
-- **`changed`**：`action = upsert` 时 SHALL 为**参数面字段名的子集**（实际变化的字段；空数组 = 字段零变化）；`action = delete` 时为空数组。`archi_relation` 的 `changed` SHALL 为 `desc` / `apis` 的子集。**`changed` 空而盘上字节变化是正当形态**（首次把含历史错位的文件规范化），判据取 `changed` 空 **且** `reordered.moved = 0`。
+- **`changed`**：`action = upsert` 时 SHALL 为**参数面字段名的子集**（实际变化的字段；空数组 = 字段零变化）；`action = delete` 时为空数组。`archi_relation` 的 `changed` SHALL 为 `desc` / `apis` / `types` 的子集。**`changed` 空而盘上字节变化是正当形态**（首次把含历史错位的文件规范化），判据取 `changed` 空 **且** `reordered.moved = 0`。
 - **`reordered` 恒在场**：`{ moved, blocks }`——`moved` 为本次搬迁的**块数真值**（永不截断），`blocks` 为各块首元素 FQN（元素面）/ `from` FQN（关系面），按文件序、**cap 8 项**（超出即截断，MUST NOT 附「…等 N 项」文本）；零值时也写 `{"moved":0,"blocks":[]}`（MUST NOT 省略字段）。语义与 cap 归 `desktop-archi-model`「模型写回原语族」的产出形状条，本工具 MUST NOT 在执行体内另算。
 - **`archi_relation` 的响应是薄形**：`{ warnings（恒空数组）, action, from, to, file, hash, created, changed, reordered }`——**键面恰九项**；MUST NOT 携带 `relations` 四计数与 `counts` / `model`（一次写只动一条边，计数另经 `archi_drift` 取，不为一行数据付全量重解析）。`reordered` 照带（规范化已在 `apply_*` 内完成，零额外解析）。
 - **`relations` 四计数**：`created + updated + deleted + unchanged` SHALL 恒等于入参 `relations` 数组长度（可直接断言的守恒式）；未给 `relations` 时四项皆 `0`（字段不省略）。
@@ -930,7 +930,7 @@ SDK 引擎 SHALL 提供两个专用**写**工具（不在七通用工具 `TOOL_N
 | E7 并发 | `expect` 与当前文件哈希不等 | `EditError`（expect / 当前双值 + 两条出路） |
 
 - **四条硬纪律**：① 第一行自足（`Err` 含 `重试：` / `下一步：` / `改用 <工具名>` 之一，或含可复制 JSON 参数片段）；② 字面与词表同源（`gate` 不写「档位」、诊断词不译中文）；③ 不猜（给候选不代选）；④ 一次报全（MUST NOT 首错短路）。**序违例不在任何一层**——规范化没有 `Err` 臂，E1–E7 七层与 `EditErrorKind` 的 23 值面逐字不变。
-- **入参上限是软提示 + 硬闸两段**：八行上限 SHALL 同时进 schema（模型侧提示：FQN ≤256 / `path` ≤32 项 × ≤1024 / `metadata` ≤32 项（键 ≤64、值 ≤512）/ `relations` ≤64 / `relations[].apis` ≤32 × ≤128 / `summary`·`desc` ≤512 / `entry`·`doc` ≤1024 / `file` ≤256）与执行体 E1 检查；两处数字 SHALL 取自**同一组常量**（MUST NOT 各写一份）。
+- **入参上限是软提示 + 硬闸两段**：八行上限 SHALL 同时进 schema（模型侧提示：FQN ≤256 / `path` ≤32 项 × ≤1024 / `metadata` ≤32 项（键 ≤64、值 ≤512）/ `relations` ≤64 / `relations[].apis` ≤32 × ≤128 / `relations[].types` ≤32 × ≤128（两处参数面的 `types` 共用同一上限）/ `summary`·`desc` ≤512 / `entry`·`doc` ≤1024 / `file` ≤256）与执行体 E1 检查；两处数字 SHALL 取自**同一组常量**（MUST NOT 各写一份）。
 
 #### Scenario: 三通道可辨
 
@@ -1437,3 +1437,38 @@ SDK 引擎 SHALL 提供两个专用**写**工具（不在七通用工具 `TOOL_N
 | `archi_search` / `archi_drift` | 零改动（`archi_drift` 的响应面换面属 `desktop-archi-drift`） |
 | `archi_element` 的 `warnings` 判据本体 | 零改动（第 6 条换词属 `desktop-archi-model`，本能力只序列化） |
 
+### 模块增量：关系 types 参数面与草稿词典（relation-types-and-line-semantics）
+
+主基线既有行逐字沿用；本变更受影响模块如下：
+
+#### Function: `packages/desktop/src-tauri/crates/infra/agent/src/sdk/archi_tool.rs`
+
+| 项 | 变化 | 描述 |
+|---|---|---|
+| `RelationWriteInput` | 改 | 增 `types: Option<Vec<String>>`；`parse` 用 `optional_text_list` 走与 `apis` 同一套 E1 上限 |
+| 内联 `relations` 解析 | 改 | 每条内联边增 `types`（三态）；`action = delete` 项带 `types` 即 `Err`，文案「不得带 desc / apis / types」 |
+| `SCAFFOLD_TEMPLATE` | 改 | 在 `# apis` 后增 `# types = ["TypeName"]` 与两行纪律；关系模板文案「关系四键」→「关系五键」 |
+| 工具描述与知识骨架 | 零改动 | `archi-knowledge.md` 的「关系上选用的名字」已概括两清单；体量锚（骨架 2874 B / 全文 3063 B）与五段结构逐字保留 |
+
+#### API: `packages/desktop/src-tauri/crates/infra/agent/src/sdk/mount.rs`
+
+| 项 | 变化 | 描述 |
+|---|---|---|
+| `WRITE_LIMITS` | 改 | 新增 `relation_types`（32 项）；单项长度复用 `relation_api`（128） |
+| `archi_element` 的 `relations` schema | 改 | 增 `types` 属性（`maxItems` 取 `relation_types`、`maxLength` 复用 `relation_api`）；`relations` 描述「不得带 desc / apis」→「desc / apis / types」 |
+| `archi_relation` 的 parameters | 改 | 增 `types` 属性（三态描述：省略 = 不动，`[]` = 清键） |
+
+#### 测试增量
+
+| 文件 | 断言 |
+|---|---|
+| `.../sdk/archi_tool_test.rs` | 两处参数面 `types` 的 E1 上限；delete 带 `types` 即 `Err`；`changed` ⊆ `{desc, apis, types}`；`SCAFFOLD_TEMPLATE` 的 `# types` 行首载体与纪律块（块取法扩张免疫、不与 `# apis` / `# api` 互顶替） |
+| `.../sdk/mount_test.rs` | `WRITE_LIMITS` 13 项（`relation_types`；`限额数字单点` 与「schema 限位键零裸数字」同批）；两处参数面 `types` 的上限派生（`maxItems` 取 `relation_types`、`items.maxLength` 复用 `relation_api`）与描述（「只写名字」/「省略 = 不动，[] = 清键」）；`relations` 描述「desc / apis / types」三句纪律逐字保留；`archi_scaffold` 描述「关系四键」→「关系五键」正反两向 |
+
+#### 零改动面
+
+| 项 | 描述 |
+|---|---|
+| `archi` 工具注入与 `(phase, role)` 矩阵 | 工具名集合与下发格逐字不变（`types` 是既有写工具的参数扩充，不新增工具） |
+| `archi` 工具档位归属与成员校验 | `ToolTier::Write` / 成员校验 / 上下文铸造判据零改动 |
+| `架构会话的系统知识注入` | 骨架五段、`entry` / `doc` / `apis` 的开放集纪律、体量锚逐字不变 |

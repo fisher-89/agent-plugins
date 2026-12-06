@@ -869,7 +869,7 @@ Walker SHALL 执行架构漂移门禁步（`StepNode::ArchiCheck` / `ToolCommand
 - **不通过 · 反馈边臂（三处 `FeedbackLoop` 挂载）**：`passed = false` → 步节点 `failed`（detail 为诊断摘要）→ 独立计数 `feedback`（上限取步声明，与 static-check 的 5 次互不占用）→ 未超限时把违例诊断注入**同一 executor 会话**（`continue_session`，`WorkerRole::Executor`，`EdgeKind::Feedback`，修复节点为 `instance_no` 递增的新节点）后重跑本步；已超限时 SHALL 升格相位 fail：经相位收口 `settle_phase(PhaseSettle::Fail(..))` 代写 fail checklist（不跑 evaluator、仅携 executor 槽位），置 `cursor.failed` 并回 `phase_next` 进决策分叉。
 - **不通过 · 终态臂（initialize）**：`passed = false` → 步节点 `failed` → `Terminal::failed`，文案取 initialize 族专用常量（携 `outcome.report_dir`）；MUST NOT 注入任何会话、MUST NOT 递增反馈计数、MUST NOT 代写 fail checklist。
 - **反馈文案有界**：注入 executor 的文本 SHALL 由 runner 侧装配（按元素对聚合、每条附档位与出现次数与至多两处 `file:line`，结构性错误单列），整体 MUST 不超过 `MAX_REPORT_CHARS` 量级——MUST NOT 逐行铺开全部出现点。
-- **反馈的处置提示按缺陷类别分两句（本变更新增第二句）**：文本 SHALL 含一条固定提示模板，按报告里出现的判据类别各出现一次——① **拓扑类**（缺元素 / 缺边 / `kind` 错）：「先按模型改代码；若真实设计如此，应回 proposal 补拓扑声明，MUST NOT 在此处硬改代码消违例」；② **登记类**（`entry` / `path` / `apis` / schema / doc）：「改登记字段或补资产（本相位可写）；MUST NOT 改拓扑来迁就实现」。两句来自**同一常量**（不是两份文案常量，装配在 `infra/archi` 的 `compose_text`，本层只透传 `outcome.diagnostics`），且 MUST NOT 依赖 `prompts/` 静态角色 md 的措辞（其余 **11 份**字节零变化；三份 planner md 由本变更按写权分工改写，口径见 proposal 的 AC-11）；缺任一类判据时该句不出现。
+- **反馈的处置提示按缺陷类别分两句（本变更新增第二句）**：文本 SHALL 含一条固定提示模板，按报告里出现的判据类别各出现一次——① **拓扑类**（缺元素 / 缺边 / `kind` 错）：「先按模型改代码；若真实设计如此，应回 proposal 补拓扑声明，MUST NOT 在此处硬改代码消违例」；② **登记类**（`entry` / `path` / `apis` / `types` / schema / doc）：「改登记字段或补资产（本相位可写）；MUST NOT 改拓扑来迁就实现」。**`types` 只是登记字段全集的措辞**——本期没有 `types` 判据（`ArchiDriftKind` 仍 8 值、`FixScope` 仍 9 值），该清单 MUST NOT 被读成「已有 types finding」，也 MUST NOT 为它新增 `FixScope` 变体。两句来自**同一常量**（不是两份文案常量，装配在 `infra/archi` 的 `compose_text`，本层只透传 `outcome.diagnostics`），且 MUST NOT 依赖 `prompts/` 静态角色 md 的措辞（其余 **11 份**字节零变化；三份 planner md 由历史轮 `archi-assets-phase-responsibility` 按写权分工改写——本轮 `relation-types-and-line-semantics` 对 14 份角色 prompt 零改动）；缺任一类判据时该句不出现。
 - **零 vcs 取数（本变更撤线）**：`steps.rs` 的 `ArchiCheck` 臂 MUST NOT 调用 `change_edit_set`、MUST NOT 触碰 `ArchiveVcsPort`；port 不再收 `mode` / `changed`（见 desktop-archi-gate「ArchiCheck runner port 与报告落盘」）。「变更集取数失败即步失败」这一失败面随之消失，MUST NOT 在本步保留该分支。
 
 步节点 SHALL 以 `ChangeStepKind::ArchiCheck` 上图与落库（`RunStepKind::ArchiCheck`，见 desktop-change-state-store「run 执行图落库」），报告路径随步 detail 呈现（有界截断下可能不全，权威指针在 initialize 的终态文案与 `reports/archi` 目录），MUST NOT 走节点 `output_ref`（该字段是 exec-outputs 回查通道，架构报告是 JSON 文件、非 exec 输出）。
@@ -914,7 +914,7 @@ Walker SHALL 执行架构漂移门禁步（`StepNode::ArchiCheck` / `ToolCommand
 #### Scenario: 零 vcs 取数与两类提示
 
 - **WHEN** 审查 `steps.rs` 的 `ArchiCheck` 臂与反馈文本模板
-- **THEN** `change_edit_set` 零调用、`ArchiveVcsPort` 零引用；报告同时含「缺边」与 `apiMissing` 时注入文本含两句处置提示（回 proposal / 在本相位修），只含一类时只出对应一句；`prompts/` 其余 **11 份** md 字节零变化，三份 planner md 由本变更按写权分工改写（口径见 proposal 的 AC-11）——本步对 md 措辞零依赖
+- **THEN** `change_edit_set` 零调用、`ArchiveVcsPort` 零引用；报告同时含「缺边」与 `apiMissing` 时注入文本含两句处置提示（回 proposal / 在本相位修），只含一类时只出对应一句；`prompts/` 其余 **11 份** md 字节零变化，三份 planner md 由历史轮 `archi-assets-phase-responsibility` 按写权分工改写——本轮 `relation-types-and-line-semantics` 对 14 份角色 prompt 零改动（零改动面见 proposal 的 AC-10）——本步对 md 措辞零依赖
 - **AND** 本层只断言**透传**（`fix_prompt` 逐字含 `outcome.diagnostics`、零新增文案、零类别判断）；两句的装配与取舍归 `infra/archi` 的 `compose_text`，语料 `runner_test.rs`（见 `desktop-archi-gate`「ArchiCheck 步结论语义与反馈边」）
 
 ### Requirement: 脚本步运行中输出引用前置上抛
@@ -1485,3 +1485,32 @@ Walker SHALL 执行契约生成步（`StepNode::ApiGenerate` / `ToolCommand::Api
 | `.../infra/archi/src/*_test.rs`（生成步侧） | 语料（新增） | 重复根模型下该步 `diagnostics` 非空、注入同一会话、磁盘零变化；既有「写闸拒收三次后升格」「零产出记成功」「fault 两臂」逐字保留 |
 | `.../crates/core/orchestration/src/walker_test.rs` | 零改动 | 生成步的分派与透传断言逐字不变（本层零文案） |
 | `desktop-workflow-write-face` 的步序列语料 | 零改动 | 步数、`on_fail` 与 `StepNode` 词汇零变化 |
+
+### 模块增量：登记类清单补 types（relation-types-and-line-semantics）
+
+主基线既有行逐字沿用；本变更受影响模块如下：
+
+#### Function: 登记类字段清单的三处载体（零判据改动）
+
+| 模块 | 变化 | 描述 |
+|---|---|---|
+| `packages/desktop/src-tauri/crates/infra/archi/src/runner.rs` | 改 | `FIX_HINT` 的登记类清单补 `types`；仍为**一个常量两段可选句**、按 `fix_scope(kind).layer()` 取段；拓扑类句逐字不变 |
+| `packages/desktop/src-tauri/crates/core/orchestration/src/prompt.rs` | 改 | 决策 prompt 的写权分工对照登记类清单补 `types`；拓扑类行逐字不变、`allowed_backtrack_phases` 零变化 |
+| `packages/desktop/src-tauri/crates/infra/agent/src/compose.rs` | 改 | doc 注释里的「登记字段（`entry` / `path` / `apis`）」补 `types`（零行为） |
+
+#### 测试增量
+
+| 文件 | 断言 |
+|---|---|
+| `.../infra/archi/src/runner_test.rs` | 登记类新字面量（全部硬编码处与 `REGISTRY_SEGMENT` 常量同批）；`FIX_HINT` 单源锚与取段四态逐字保留 |
+| `.../infra/archi/src/lib_test.rs`（新增；`lib.rs` 尾部追加 `#[cfg(test)] mod lib_test;`） | 模块级章节：`FIX_HINT` 登记段六项清单与拓扑段逐字（单源锚、两句各恰一次）；反馈文本登记段恰一次与「只含登记类判据 ⇒ 只出登记段」；`ArchiDriftKind::ALL` 仍 8 / `FixScope::ALL` 仍 9 的零漂移判据回归；`file_stem` 与 `LocalArchiCheck` 的契约 op 回归 |
+| `.../core/orchestration/src/prompt_test.rs` | 写权分工两行对照的新字面量（常量与断言同批） |
+| `.../infra/agent/src/compose_test.rs` | `archi_matrix` 的登记字段 doc 注释四项（含 `types`）、旧三项形态零残留（`include_str!` 源码文本锚，零行为）；既有工具集合 / 注入矩阵 / `model_write_lock` 断言原样复跑 |
+
+#### 零改动面
+
+| 项 | 描述 |
+|---|---|
+| `FixScope` / `ArchiDriftKind` | 九值 / 八值不变；本期无 `types` 判据，`drift_fix_scope` 的两张 `match` 零改动 |
+| 反馈边分派与有界性 | 三处 `FeedbackLoop` + 一处 `Terminal`、`ARCHI_FEEDBACK_LIMIT`、`MAX_REPORT_CHARS` 逐字不变 |
+| `crates/core/workflow/src/prompts/**` | 14 份角色 prompt 零字节变化 |
