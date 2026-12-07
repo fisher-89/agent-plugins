@@ -72,6 +72,15 @@ impl Drop for TempDir {
     }
 }
 
+/// 代码行（剔 `//` / `///` / `//!` 起首行）：单点与可见性断言只看代码面——
+/// 注释里出现的同形字样不算实现落点。
+fn code_lines(source: &str) -> Vec<&str> {
+    source
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("//"))
+        .collect()
+}
+
 /// 子串所在行号（1 起始）。
 fn line_at(source: &str, needle: &str) -> u32 {
     let index = source
@@ -5015,4 +5024,280 @@ fn 封闭词汇段口径为十枚举() {
         "口径句换面为十枚举（`EntryAbsence` 进场）：{doc_line}"
     );
     assert!(!source.contains("九枚举"), "旧口径「九枚举」零命中");
+}
+
+// ---------------------------------------------------------------------------
+// `module_detail` 的元素缺席两形态（候选兜底接入失败面）
+// ---------------------------------------------------------------------------
+
+/// 正向：有候选 ⇒ 四段多行（首行回显入参原文 + 总数、`近似候选：`、候选行、末句），
+/// 全文逐字比对（`\n` 真换行、两空格缩进、`——` 两侧各一空格）。
+#[test]
+fn module_detail有候选四段多行逐字() {
+    let temp = healthy_dir("detail-candidates");
+    let error = dto::module_detail(temp.root(), "app.auth").expect_err("元素缺席应 Err");
+    assert_eq!(
+        error,
+        concat!(
+            "元素不存在：app.auth（模型共 4 个元素）\n",
+            "近似候选：\n",
+            "  App.Auth —— 认证域\n",
+            "省略 element 参数可看全部元素薄概览",
+        ),
+        "四段多行逐字（候选行取模型摘要原文）"
+    );
+}
+
+/// 边界：候选元素无 `summary` ⇒ 候选行只出 FQN，四段结构不变。
+#[test]
+fn module_detail候选行摘要缺席只出FQN() {
+    let temp = healthy_dir("detail-candidates-nosummary");
+    let error = dto::module_detail(temp.root(), "App.Billing.Invoic").expect_err("元素缺席应 Err");
+    assert_eq!(
+        error,
+        concat!(
+            "元素不存在：App.Billing.Invoic（模型共 4 个元素）\n",
+            "近似候选：\n",
+            "  App.Billing.Invoice\n",
+            "省略 element 参数可看全部元素薄概览",
+        ),
+        "摘要缺席 ⇒ 只出 FQN（零 `——`、零占位符）"
+    );
+}
+
+/// 边界：零候选 ⇒ 单行逐字等于加候选前的文案（既有 `contains` 断言一并复跑）。
+#[test]
+fn module_detail零候选单行逐字() {
+    let temp = healthy_dir("detail-baseline");
+    let error = dto::module_detail(temp.root(), "App.Missing").expect_err("元素缺席应 Err");
+    assert_eq!(
+        error, "元素不存在：App.Missing（模型共 4 个元素；省略 element 参数可看全部元素薄概览）",
+        "零候选 ⇒ 单行，逐字等于加候选前的文案"
+    );
+    assert!(error.contains("元素不存在"), "文案点名缺席：{error}");
+    assert!(error.contains('4'), "文案含元素总数提示：{error}");
+    assert!(!error.contains("近似候选"), "零候选零标题行：{error}");
+}
+
+/// 边界：退化入参（空串 / 纯分隔符）⇒ 零候选 ⇒ 单行基线形（退化守卫在 `near` 入口
+/// 收口，`dto` 零第二份判据；MUST NOT 命中全表、MUST NOT panic）。
+#[test]
+fn module_detail退化入参零候选单行() {
+    let temp = healthy_dir("detail-degenerate");
+    for query in ["", ".", "/", "   "] {
+        let error = dto::module_detail(temp.root(), query).expect_err("元素缺席应 Err");
+        assert_eq!(
+            error,
+            format!("元素不存在：{query}（模型共 4 个元素；省略 element 参数可看全部元素薄概览）"),
+            "{query:?}：退化入参 ⇒ 单行基线形"
+        );
+    }
+}
+
+/// 边界：首行回显入参原文（不 `to_lowercase`、不剥尾分隔符、不 `trim`），首条候选是
+/// 只差写法的对应元素。
+#[test]
+fn module_detail首行回显入参原文() {
+    let temp = healthy_dir("detail-echo");
+    for query in ["App.Auth.", "APP.AUTH", "App/Auth"] {
+        let error = dto::module_detail(temp.root(), query).expect_err("只差写法也仍 Err");
+        let first = error.lines().next().expect("首行在场");
+        assert_eq!(
+            first,
+            format!("元素不存在：{query}（模型共 4 个元素）").as_str(),
+            "{query:?}：首行逐字回显原文"
+        );
+        let candidate_line = error.lines().nth(2).expect("候选行在场");
+        assert_eq!(
+            candidate_line, "  App.Auth —— 认证域",
+            "{query:?}：首条候选是只差写法的对应元素"
+        );
+    }
+}
+
+/// 异常：零隐式解析——三例只差写法（大小写 / 分隔符 / 尾分隔符）均 `Err`，文案零
+/// 「已纠正 / 已解析为 / 已替换为」，入参零改写。
+#[test]
+fn module_detail零隐式解析() {
+    let temp = healthy_dir("detail-no-rewrite");
+    for query in ["App.Auth.", "APP.AUTH", "App/Auth"] {
+        let error = dto::module_detail(temp.root(), query).expect_err("只差写法必须仍 Err");
+        for needle in ["已纠正", "已解析为", "已替换为"] {
+            assert!(!error.contains(needle), "{query:?}：文案零「{needle}」");
+        }
+        let first = error.lines().next().expect("首行在场");
+        assert_eq!(
+            first,
+            format!("元素不存在：{query}（模型共 4 个元素）").as_str(),
+            "{query:?}：入参零改写（首行与入参逐字相等）"
+        );
+        assert!(
+            error.contains("省略 element 参数可看全部元素薄概览"),
+            "{query:?}：候选只作重调线索（末句仍在）：{error}"
+        );
+    }
+}
+
+/// 正向：元素总数取 `model.elements.len()`（四元素 / 两元素两个夹具各逐字命中）。
+#[test]
+fn module_detail元素总数取模型长度() {
+    let four = healthy_dir("detail-total-four");
+    let error = dto::module_detail(four.root(), "App.Missing").expect_err("元素缺席应 Err");
+    assert!(error.contains("共 4 个元素"), "四元素模型：{error}");
+
+    let two = TempDir::new("detail-total-two");
+    two.write_model(
+        "01.toml",
+        concat!(
+            "[element.\"App\"]\n",
+            "kind = \"package\"\n",
+            "\n",
+            "[element.\"App.Auth\"]\n",
+            "kind = \"module\"\n",
+            "path = [\"./src/auth/\"]\n",
+        ),
+    );
+    let error = dto::module_detail(two.root(), "App.Missing").expect_err("元素缺席应 Err");
+    assert!(error.contains("共 2 个元素"), "两元素模型：{error}");
+}
+
+/// 回归：结构诊断分支（`orphanHierarchy` / 语法错 / `duplicatePath`）⇒ `Err` 含诊断
+/// `kind` 与 `file:line`，且零 `近似候选：` 行（该分支逐字不动）。
+#[test]
+fn module_detail结构诊断分支零候选行() {
+    let orphan = TempDir::new("detail-diag-orphan");
+    orphan.write_model("01.toml", "[element.\"App.Auth\"]\nkind = \"composite\"\n");
+
+    let syntax = TempDir::new("detail-diag-syntax");
+    syntax.write_model("01.toml", "[element.\"App]\nkind = \"package\"\n");
+
+    let duplicated = TempDir::new("detail-diag-duplicate");
+    duplicated.write_model(
+        "01.toml",
+        concat!(
+            "[element.\"App.Auth\"]\n",
+            "kind = \"module\"\n",
+            "path = [\"./src/auth/\"]\n",
+            "entry = \"./src/auth/lib.rs\"\n",
+            "\n",
+            "[element.\"App.AuthCopy\"]\n",
+            "kind = \"module\"\n",
+            "path = [\"./src/auth/\"]\n",
+            "entry = \"./src/auth/lib.rs\"\n",
+        ),
+    );
+    duplicated.write("src/auth/lib.rs", "pub fn login() {}\n");
+
+    for (label, temp) in [
+        ("orphanHierarchy", &orphan),
+        ("syntaxError", &syntax),
+        ("duplicatePath", &duplicated),
+    ] {
+        let error = dto::module_detail(temp.root(), "App.Auth").expect_err("装载期停摆 ⇒ Err");
+        assert!(error.contains(label), "{label}：文案含诊断 kind：{error}");
+        assert!(
+            error.contains(" @ "),
+            "{label}：诊断行形为 `kind @ file:line`：{error}"
+        );
+        assert!(error.contains("01.toml"), "{label}：诊断行含文件：{error}");
+        assert!(
+            !error.contains("近似候选"),
+            "{label}：诊断分支零候选行：{error}"
+        );
+    }
+}
+
+/// 边界：文案单点（行为等价）——同一次装载下 `suggest::block(&suggest::near(..))`
+/// 逐字等于 `Err` 文本里的候选块（`dto` 不自算距离、不自拼候选行）。
+#[test]
+fn module_detail候选块与suggest逐字等价() {
+    let temp = healthy_dir("detail-single-point");
+    for query in ["app.auth", "App.Billing.Invoic", "App.Missing", "App.Auth."] {
+        let loaded = dto::load(temp.root());
+        let expected_block =
+            crate::suggest::block(&crate::suggest::near(loaded.graph.model(), query));
+        let error = dto::module_detail(temp.root(), query).expect_err("元素缺席应 Err");
+        if expected_block.is_empty() {
+            assert!(
+                !error.contains("近似候选"),
+                "{query:?}：零候选 ⇒ 无标题行：{error}"
+            );
+            continue;
+        }
+        assert!(
+            error.contains(&format!("\n近似候选：\n{expected_block}\n")),
+            "{query:?}：候选块逐字等于 suggest 的产出：{error}"
+        );
+    }
+}
+
+/// 边界：文案单点（源码自证）——候选判据与候选行渲染零落 `dto`，标题归 `dto` 且恰一处。
+/// 一律在**代码面**计数：两文件的注释里含同形字样（`dto.rs` 全文三处 `近似候选`、
+/// `suggest.rs` 全文两处 ` —— `），未过滤注释即计数会恒红。
+#[test]
+fn module_detail文案单点源码自证() {
+    let dto_code = code_lines(include_str!("dto.rs")).join("\n");
+    assert_eq!(
+        dto_code.matches(" —— ").count(),
+        0,
+        "候选行分隔符归 `suggest`（`dto` 代码面零 ` —— `）"
+    );
+    assert_eq!(
+        dto_code.matches("MAX_CANDIDATES").count(),
+        0,
+        "条数预算不落 `dto`"
+    );
+    assert_eq!(
+        dto_code.matches("SUMMARY_BUDGET").count(),
+        0,
+        "摘要预算不落 `dto`"
+    );
+    assert_eq!(
+        dto_code.matches("suggest::near(").count(),
+        1,
+        "距离计算单点（`dto` 零自算）"
+    );
+    assert_eq!(
+        dto_code.matches("suggest::block(").count(),
+        1,
+        "候选行拼接单点（`dto` 零自拼）"
+    );
+    assert_eq!(
+        dto_code.matches("近似候选").count(),
+        1,
+        "标题行单点（归 `dto`，代码面恰一处）"
+    );
+
+    let suggest_code = code_lines(include_str!("suggest.rs")).join("\n");
+    assert_eq!(
+        suggest_code.matches(" —— ").count(),
+        1,
+        "候选行分隔符单点（`suggest` 代码面恰一处）"
+    );
+    assert_eq!(
+        suggest_code.matches("近似候选").count(),
+        0,
+        "标题归 `dto`（判据面零文案）"
+    );
+}
+
+/// 边界：候选只进 `Err: String`——命中路径的 DTO 键集零候选面键（`Candidate` 零 serde、
+/// 零 `specta::Type`，故无字段可出线）。
+#[test]
+fn module_detail命中路径键集零候选面() {
+    let temp = healthy_dir("detail-no-candidate-keys");
+    let detail = dto::module_detail(temp.root(), "App.Auth").expect("元素在场应 Ok");
+    let value = serde_json::to_value(&detail).expect("序列化成功");
+    let keys: Vec<&str> = value
+        .as_object()
+        .expect("详情为对象")
+        .keys()
+        .map(String::as_str)
+        .collect();
+    for forbidden in ["candidates", "similar", "suggestions"] {
+        assert!(
+            !keys.contains(&forbidden),
+            "键集零候选面键 `{forbidden}`：{keys:?}"
+        );
+    }
 }

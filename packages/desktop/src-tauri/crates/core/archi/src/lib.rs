@@ -1,4 +1,4 @@
-//! 架构模型纯读域：解析 / 内存图 / 结构诊断 / 入口文档 / 检索 / 结构 diff /
+//! 架构模型纯读域：解析 / 内存图 / 结构诊断 / 入口文档 / 检索 / 候选兜底 / 结构 diff /
 //! 写回原语族（元素与关系的 upsert / delete）/ 三面共用投影 / 关系详情 / 架构漂移
 //! 判定（scan + drift）。
 //!
@@ -47,6 +47,7 @@ pub mod parse;
 pub mod relation;
 pub mod scan;
 pub mod search;
+pub mod suggest;
 pub mod tree;
 
 pub use api::contract::is_identifier;
@@ -100,5 +101,7 @@ mod model_test;
 mod relation_test;
 #[cfg(test)]
 mod search_test;
+#[cfg(test)]
+mod suggest_test;
 #[cfg(test)]
 mod tree_test;

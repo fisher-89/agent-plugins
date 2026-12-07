@@ -1,0 +1,4 @@
+
+=== packages_desktop_src-tauri_rust (rust) · files=7 ===
+Found 72 mutants to test
+72 mutants tested in 14m: 70 caught, 2 unviable

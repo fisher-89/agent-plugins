@@ -1099,3 +1099,178 @@ fn 封闭词汇计数零改动() {
         "求差入参是 `apis ∪ types`（单张清单求差会制造假阳）"
     );
 }
+
+// ---------------------------------------------------------------------------
+// 候选兜底接线与零随动：两契约 op 的形态越界、`lib.rs` 两行声明、其余三处文案
+// ---------------------------------------------------------------------------
+
+/// 边界（形态越界）：`is_identifier` 的判据只有「首字符 ASCII 字母或下划线 + 其余 ASCII
+/// 字母数字或下划线」——无长度上限、零特征面校验，故越界形态一律不 panic，且按这条判据
+/// 给值（1001 字符的合法形态仍为真，这不是长度闸）。
+#[test]
+fn is_identifier形态越界() {
+    let long = "a".repeat(1001);
+    for (token, expected) in [
+        ("", false),
+        ("\n", false),
+        ("a\nb", false),
+        ("\0", false),
+        ("a\0b", false),
+        ("🚀", false),
+        ("全角Ａ", false),
+        ("a-b", false),
+        (long.as_str(), true),
+    ] {
+        assert_eq!(
+            is_identifier(token),
+            expected,
+            "is_identifier({token:?})：判据是字符集而非长度"
+        );
+    }
+}
+
+/// 边界：`is_fqn` 的判据只有三条（非空 / 无路径分隔符与盘符前缀 / 无空段）——它不问
+/// 「段内字符长什么样」也不设长度闸，故尾分隔符与空段一律为假，其余越界形态零 panic。
+#[test]
+fn is_fqn形态越界() {
+    let long = "X".repeat(1200);
+    for (fqn, expected) in [
+        ("App.Auth.", false),
+        (".", false),
+        (" ", true),
+        (long.as_str(), true),
+        ("App.🚀", true),
+    ] {
+        assert_eq!(
+            is_fqn(fqn),
+            expected,
+            "is_fqn({fqn:?})：三条判据（空串 / 路径分隔符与盘符 / 空段）"
+        );
+    }
+}
+
+/// 回归：其余三处「元素不存在」文案逐字在位，四文件零 `近似候选`（本轮零接线、零外溢）。
+#[test]
+fn 其余三处元素不存在文案零随动() {
+    let relation = include_str!("relation.rs");
+    assert!(
+        relation.contains("元素不存在：{from}（模型共 {} 个元素）"),
+        "`relation_detail` 文案逐字在位"
+    );
+    let api = include_str!("api/mod.rs");
+    assert!(
+        api.contains("元素不存在：{element}（模型共 {} 个元素）"),
+        "`api::bootstrap` 文案逐字在位"
+    );
+    let messages = include_str!("edit/messages.rs");
+    assert!(
+        messages.contains("ElementNotFound => \"元素不存在\""),
+        "写面反馈词条逐字在位"
+    );
+    let edit = include_str!("edit/mod.rs");
+    assert!(
+        edit.contains("（模型共 {} 个元素）"),
+        "写面反馈的总数措辞逐字在位"
+    );
+
+    for (name, source) in [
+        ("relation.rs", relation),
+        ("api/mod.rs", api),
+        ("edit/messages.rs", messages),
+        ("edit/mod.rs", edit),
+    ] {
+        assert!(!source.contains("近似候选"), "{name}：候选面零外溢");
+    }
+}
+
+/// 边界：候选面全 `pub(crate)`——`suggest.rs` 代码面零 `pub fn` / `pub struct` / `pub const`
+/// / `pub use`，五个符号各恰一处 `pub(crate)` 声明（导出面零变化 ⇒ 接口定义无条目可写）。
+#[test]
+fn 候选面可见性全crate内() {
+    let source = include_str!("suggest.rs");
+    let code: Vec<&str> = source
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("//"))
+        .collect();
+    for needle in ["pub fn ", "pub struct ", "pub const ", "pub use "] {
+        assert!(
+            code.iter()
+                .all(|line| !line.trim_start().starts_with(needle)),
+            "`suggest.rs` 代码面零 `{needle}`"
+        );
+    }
+    for needle in [
+        "pub(crate) fn near",
+        "pub(crate) fn block",
+        "pub(crate) struct Candidate",
+        "pub(crate) const MAX_CANDIDATES",
+        "pub(crate) const SUMMARY_BUDGET",
+    ] {
+        assert_eq!(
+            source.matches(needle).count(),
+            1,
+            "`{needle}` 恰一处声明（可见性未放宽）"
+        );
+    }
+    // 候选面零借用契约 op 与检索分词：段序列归一在 `suggest` 自持（D-9）
+    for needle in ["is_identifier", "is_fqn", "search::", "tokenize"] {
+        assert!(
+            code.iter().all(|line| !line.contains(needle)),
+            "`suggest.rs` 代码面零借用 `{needle}`（归一函数自持）"
+        );
+    }
+}
+
+/// 边界：`lib.rs` 两行声明在位——`pub mod suggest;` 落在 `search` 与 `tree` 之间、
+/// `#[cfg(test)] mod suggest_test;` 落在 `search_test` 与 `tree_test` 之间；零
+/// `pub use suggest`、模块头 doc 清单含「候选兜底」。
+#[test]
+fn lib接线两行声明在位() {
+    let source = include_str!("lib.rs");
+    let search = source
+        .find("pub mod search;")
+        .expect("`pub mod search;` 在位");
+    let suggest = source
+        .find("pub mod suggest;")
+        .expect("`pub mod suggest;` 在位");
+    let tree = source.find("pub mod tree;").expect("`pub mod tree;` 在位");
+    assert!(
+        search < suggest && suggest < tree,
+        "`pub mod suggest;` 落在 `search` 与 `tree` 之间"
+    );
+    assert_eq!(
+        source.matches("pub mod suggest;").count(),
+        1,
+        "模块声明恰一处"
+    );
+
+    let search_test = source
+        .find("mod search_test;")
+        .expect("`mod search_test;` 在位");
+    let suggest_test = source
+        .find("mod suggest_test;")
+        .expect("`mod suggest_test;` 在位");
+    let tree_test = source
+        .find("mod tree_test;")
+        .expect("`mod tree_test;` 在位");
+    assert!(
+        search_test < suggest_test && suggest_test < tree_test,
+        "测试挂载行落在 `search_test` 与 `tree_test` 之间"
+    );
+    assert_eq!(
+        source.matches("mod suggest_test;").count(),
+        1,
+        "挂载行恰一处"
+    );
+    assert!(
+        source.contains("#[cfg(test)]\nmod suggest_test;"),
+        "挂载行带 `#[cfg(test)]`（不参与生产编译）"
+    );
+
+    assert_eq!(
+        source.matches("pub use suggest").count(),
+        0,
+        "零新增 `pub use`（导出面零变化）"
+    );
+    assert!(source.contains("候选兜底"), "模块头 doc 清单含「候选兜底」");
+}

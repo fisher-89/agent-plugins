@@ -5,9 +5,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::drift::report::ArchiDriftOccurrence;
 use crate::graph::{ModelGraph, Neighborhood};
-use crate::model::{Diagnostic, Element, Relation};
+use crate::model::{Diagnostic, Element, Model, Relation};
 use crate::parse;
-use crate::{diff, search};
+use crate::{diff, search, suggest};
 
 // ---------------------------------------------------------------------------
 // 封闭词汇（十枚举，词汇单点）
@@ -1059,19 +1059,33 @@ pub fn graph_view(root: &Path) -> Result<ArchiGraph, String> {
     })
 }
 
+/// 元素缺席的 `Err` 两形态：有近似候选 → 四段多行；零候选 → 单行（逐字为加候选前的
+/// 文案）。本函数只拼首行 / 标题 / 末句——候选判据与候选行渲染都在 [`crate::suggest`]。
+fn missing_element_error(model: &Model, query: &str) -> String {
+    let total = model.elements.len();
+    let candidates = suggest::near(model, query);
+    if candidates.is_empty() {
+        return format!(
+            "元素不存在：{query}（模型共 {total} 个元素；省略 element 参数可看全部元素薄概览）"
+        );
+    }
+    format!(
+        "元素不存在：{query}（模型共 {total} 个元素）\n近似候选：\n{}\n省略 element 参数可看全部元素薄概览",
+        suggest::block(&candidates)
+    )
+}
+
 /// 单元素投影：元素 + 邻域（出边 / 入边 / 直接子元素）+ `doc` 单值 + 接口面 + 三份资产。
-/// 结构错 → `Err`（附诊断清单）；元素缺席 → `Err`（附元素总数提示）。
+/// 结构错 → `Err`（附诊断清单）；元素缺席 → `Err`（附近似候选，零候选时附元素总数提示）。
 pub fn module_detail(root: &Path, fqn: &str) -> Result<ArchiModuleDetail, String> {
     let loaded = load(root);
     if !loaded.diagnostics.is_empty() {
         return Err(diagnostics_error(&loaded.diagnostics));
     }
-    let element = loaded.graph.model().element(fqn).ok_or_else(|| {
-        format!(
-            "元素不存在：{fqn}（模型共 {} 个元素；省略 element 参数可看全部元素薄概览）",
-            loaded.graph.model().elements.len()
-        )
-    })?;
+    let model = loaded.graph.model();
+    let element = model
+        .element(fqn)
+        .ok_or_else(|| missing_element_error(model, fqn))?;
     let neighborhood = loaded.graph.neighborhood(fqn);
     // 投影一次即够：接口状态与入口解析都吃同一份投影（跨元素唯一判据在装载期已断，不需全表）
     let current = to_element(element);
