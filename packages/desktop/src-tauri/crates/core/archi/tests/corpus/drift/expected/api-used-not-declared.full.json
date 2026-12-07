@@ -42,7 +42,7 @@
       "from": "App.Consumer",
       "to": "App.Api",
       "gate": "strict",
-      "message": "用了没声明：App.Consumer → App.Api 的 import 用了 apis 之外的名字（SessionPanel）；1 处命中",
+      "message": "用了没声明：App.Consumer → App.Api 的 import 用了 apis / types 之外的名字（SessionPanel）；1 处命中",
       "occurrences": [
         {
           "file": "src/consumer/x.ts",

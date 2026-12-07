@@ -3,8 +3,8 @@
 //! 唯一入口（命令面 `archi_drift`、门禁 runner `LocalArchiCheck` 与 agent 工具都调本
 //! 函数）：模型读取（[`crate::dto::graph_view`]，图单点构建）→ 看护配置 → 扫描
 //! （[`crate::scan`]）→ **元素事实**（[`fact::ElementFacts`]）→ ① / ② / ④ 对账 → 豁免
-//! 裁决（声明 > 配置 > 内联）→ 名字级两桶（仅 `apis` 非空的关系）→ `occurrences` 聚合
-//! → 契约判据装配 → `status` 推导 → 报告装配。
+//! 裁决（声明 > 配置 > 内联）→ 名字级两桶（`apis` / `types` 至少一张非空的关系，
+//! 对账清单为两者并集）→ `occurrences` 聚合 → 契约判据装配 → `status` 推导 → 报告装配。
 //!
 //! **档位是「判据类别 × 元素事实」的派生量**（唯一来源 `report::drift_severity`，与契约
 //! 判据面的 `report::severity` 共用同一张档位规则）：
@@ -295,18 +295,21 @@ pub fn check(input: CheckInput<'_>) -> Result<Report, CheckError> {
         );
     }
 
-    // ⑦ᵃ 名字级两桶（前置：关系在模型内且写了 `apis`）：`used ∖ declared` 有证据
-    //     （import 是硬事实）⇒ P2 恒 `warn`；`declared ∖ used` 无证据（≠ 反证）⇒
-    //     P3 同族（元素有代码 ⇒ `errors`，三条降级 ⇒ `warnings`）。`apis` 为空即跳过
-    //     （缺省语义是「不声明 API 粒度」，不是「零依赖」）。
+    // ⑦ᵃ 名字级两桶（前置：关系在模型内且写了 `apis` 或 `types`）：对账清单是
+    //     `apis ∪ types`——事实面是 kind-blind 的名字集合（Rust `use` 无值 / 类型区分），
+    //     按单张清单求差会把另一张清单的名字全报成「用了没声明」。`used ∖ declared`
+    //     有证据（import 是硬事实）⇒ P2 恒 `warn`；`declared ∖ used` 无证据（≠ 反证）⇒
+    //     P3 同族（元素有代码 ⇒ `errors`，三条降级 ⇒ `warnings`），文案按来源清单分组。
+    //     两张清单皆空即跳过（缺省语义是「不声明粒度」，不是「零依赖」）。
     for relation in &graph.relations {
-        if relation.apis.is_empty() {
+        if relation.apis.is_empty() && relation.types.is_empty() {
             continue;
         }
         let key = (relation.from.clone(), relation.to.clone());
         let edges: &[&DependencyEdge] = buckets.get(&key).map_or(&[], Vec::as_slice);
-        let (used_not_declared, declared_not_used) =
-            api_buckets(&relation.apis, &edge_names(edges));
+        let used = edge_names(edges);
+        let declared = declared_names(&relation.apis, &relation.types);
+        let (used_not_declared, declared_not_used) = api_buckets(&declared, &used);
         let gate = gates.get(relation.from.as_str()).copied();
         if !used_not_declared.is_empty() {
             warnings.push(ArchiDriftEntry {
@@ -315,7 +318,7 @@ pub fn check(input: CheckInput<'_>) -> Result<Report, CheckError> {
                 to: Some(relation.to.clone()),
                 gate,
                 message: format!(
-                    "用了没声明：{} → {} 的 import 用了 apis 之外的名字（{}）；{} 处命中",
+                    "用了没声明：{} → {} 的 import 用了 apis / types 之外的名字（{}）；{} 处命中",
                     relation.from,
                     relation.to,
                     used_not_declared.join(" / "),
@@ -335,14 +338,14 @@ pub fn check(input: CheckInput<'_>) -> Result<Report, CheckError> {
                 &facts,
                 &outcome.edges,
             );
-            let names = declared_not_used.join(" / ");
+            let names = unused_by_source(&relation.apis, &declared_not_used);
             let message = match &cause {
                 Some(cause) => format!(
-                    "声明没用（提示档）：{} → {} 的 apis 中 {names} 未出现在扫描事实里——{cause}",
+                    "声明没用（提示档）：{} → {} 的 {names} 未出现在扫描事实里——{cause}",
                     relation.from, relation.to
                 ),
                 None => format!(
-                    "声明没用：{} → {} 的 apis 中 {names} 未出现在扫描事实里——可能已不再依赖，\
+                    "声明没用：{} → {} 的 {names} 未出现在扫描事实里——可能已不再依赖，\
                      也可能名字写错或该依赖以方法调用 / 内联限定路径 / glob 形态存在而扫描看不见\
                      （本对无 import 时另有 unfulfilledDeclaration 一条）",
                     relation.from, relation.to
@@ -666,6 +669,38 @@ fn skipped_report(input: &CheckInput<'_>, timestamp: String, model_hash: String)
         api_findings: Vec::new(),
         status: ArchiCheckStatus::Skipped,
     }
+}
+
+/// 关系对账的声明清单 = `apis ∪ types`（`apis` 在前、`types` 在后，各自原文序）。
+///
+/// 两消费面（drift 对账与 `relation::relation_detail`）共用本函数；跨清单同名在解析期
+/// 已拒收。事实面 kind-blind（Rust `use` 不区分值 / 类型），两桶只能按并集求差——
+/// 种类错位（类型名写进 `apis` 等）需要逐名种类事实，属后续轮。
+pub(crate) fn declared_names(apis: &[String], types: &[String]) -> Vec<String> {
+    apis.iter().chain(types).cloned().collect()
+}
+
+/// `declared ∖ used` 按来源清单分组（`apis` / `types` 在解析期已互斥），形如
+/// `apis 中 A / B；types 中 T`——只出非空组，供 `unusedDeclaration` 的文案点名来源。
+fn unused_by_source(apis: &[String], declared_not_used: &[String]) -> String {
+    let api_names: BTreeSet<&str> = apis.iter().map(String::as_str).collect();
+    let mut api_unused: Vec<&str> = Vec::new();
+    let mut type_unused: Vec<&str> = Vec::new();
+    for name in declared_not_used {
+        if api_names.contains(name.as_str()) {
+            api_unused.push(name);
+        } else {
+            type_unused.push(name);
+        }
+    }
+    let mut groups: Vec<String> = Vec::new();
+    if !api_unused.is_empty() {
+        groups.push(format!("apis 中 {}", api_unused.join(" / ")));
+    }
+    if !type_unused.is_empty() {
+        groups.push(format!("types 中 {}", type_unused.join(" / ")));
+    }
+    groups.join("；")
 }
 
 /// 依赖 API 两桶求差（**唯一实现**：drift 对账与 `relation::relation_detail` 都只调

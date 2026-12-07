@@ -500,7 +500,7 @@ struct DriftExpectation {
     api_findings: u32,
 }
 
-/// 判定语料登记面（18 个 case 目录 / 20 行驱动；两个 case 各以两个 `variant` 标签驱动
+/// 判定语料登记面（19 个 case 目录 / 21 行驱动；两个 case 各以两个 `variant` 标签驱动
 /// 同一目录——标签只决定快照文件名，判定恒全仓、没有模式轴）。
 const DRIFT_CASES: &[DriftExpectation] = &[
     DriftExpectation {
@@ -754,6 +754,22 @@ const DRIFT_CASES: &[DriftExpectation] = &[
         structural_errors: 0,
         errors: &[],
         warnings: &[("App.Billing", "App.Auth")],
+        suppressed: &[],
+        observations: &[],
+        type_only_occurrences: 0,
+        api_findings: 6,
+    },
+    DriftExpectation {
+        case: "types-reconciliation",
+        variant: "full",
+        status: "warnings",
+        scanned_files: 2,
+        excluded: &[],
+        unmatched: &[],
+        unresolved: 0,
+        structural_errors: 0,
+        errors: &[],
+        warnings: &[("App.Consumer", "App.Api")],
         suppressed: &[],
         observations: &[],
         type_only_occurrences: 0,
@@ -1198,7 +1214,7 @@ fn 判定语料目录与登记面互为镜像() {
     );
     let dangling: Vec<&String> = registered.difference(&on_disk).collect();
     assert!(dangling.is_empty(), "登记了不存在的 case：{dangling:?}");
-    assert_eq!(registered.len(), 18, "判定语料 18 个 case（语料维度封闭）");
+    assert_eq!(registered.len(), 19, "判定语料 19 个 case（语料维度封闭）");
 }
 
 /// 边界（快照对拍 + 显式重写闸）：未置位 `DESKTOP_GOLDEN_REWRITE=1` 时只读比对
@@ -1416,7 +1432,7 @@ fn 既有金样重写面键集一致() {
         .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
         .collect();
     files.sort();
-    assert_eq!(files.len(), 20, "快照总数 20（18 个 case，两 case 各双行）");
+    assert_eq!(files.len(), 21, "快照总数 21（19 个 case，两 case 各双行）");
 
     for path in files {
         let label = path.file_name().unwrap_or_default().to_string_lossy();

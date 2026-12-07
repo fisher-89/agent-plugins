@@ -17,7 +17,7 @@
 
 - **观察根就是当前工作根**：命令签名 SHALL 一律显式带 `root`，MUST NOT 引入「当前选中 change」一类隐式上下文。change 侧的 `root` 派生口径 SHALL 与既有会话 `cwd` 口径同源（`detail.worktree`；归档 change 恒回落主仓根）。
 - **显式取数**：画布取数 SHALL 只在三种触发下发起——组件挂载、`root` 变化、用户显式刷新；MUST NOT 引入目录监听（watch）或轮询（沿 `desktop-file-watch` 既有红线，本变更不得以任何形式偷加自动刷新）。
-- **按需查询不计入三触发（本变更显式开窗）**：边点击取关系详情（`archi_relation`，见「关系信息面板（RelationInfo）与边点击」）由**显式用户动作**发起，既非 watch 也非轮询，**不计入上述三触发**；其触发面 SHALL 恰为「选中边变化（且该元素对有 `apis`）」与「用户点重试」。除此之外 MUST NOT 有任何自动重取（含选中态保持期间的任何重取、`root` 未变时的后台刷新）。本条是本 requirement 三触发纪律的唯一开窗，MUST NOT 被援引为引入 watch / 轮询 / 定时刷新的先例。
+- **按需查询不计入三触发（本变更显式开窗）**：边点击取关系详情（`archi_relation`，见「关系信息面板（RelationInfo）与边点击」）由**显式用户动作**发起，既非 watch 也非轮询，**不计入上述三触发**；其触发面 SHALL 恰为「选中边变化（且该元素对至少一张声明清单非空）」与「用户点重试」。除此之外 MUST NOT 有任何自动重取（含选中态保持期间的任何重取、`root` 未变时的后台刷新）。本条是本 requirement 三触发纪律的唯一开窗，MUST NOT 被援引为引入 watch / 轮询 / 定时刷新的先例。
 - 画布区块 SHALL 为**两栏横向可调宽布局**（`ResizablePanelGroup`）：**左栏**为 `ResizablePanel`（`defaultSize={300}` / `minSize={200}`；面板内 base-ui `Tabs` 在**一个栏位内三种视图**间切换——缺省**元素树**（层级由 FQN 前缀派生）/ **文件树**（磁盘枚举 + 元素根归属标记）/ **契约视图**（生成物差异 + 契约判据两轴，见 `desktop-archi-contract-panel`）；三视图共用同一面板，栏宽可拖拽、MUST NOT 随视图切换变化）；**右栏**为 `ResizablePanel` 内的 `Card`——`CardHeader` 承载**两态面板**（元素态 `ModelInfo`，测试挂钩沿用 `archi-drawer`；关系态 `RelationInfo`，见「关系信息面板（RelationInfo）与边点击」），`CardContent` 承载**三个分段视图**（base-ui `Tabs`，声明序 **文档 / 接口 / 关系图**，缺省「文档」；画布区挂 `data-testid="archi-canvas"`）：「文档」段按本元素 `api` 三路径（`contractPath` / `schemaPath` / `generatedPath`，仅非空项）逐条出文件页签并挂载 `FileViewerBlock`（正文经通用 `read_file` 自取）；「接口」段为本期占位（「敬请期待」）；「关系图」段承载 xyflow 画布（节点 = 邻域成员与分区容器，边 = relation）。xyflow 只在切到「关系图」分段时挂载（首屏零 ReactFlow 渲染）。左栏三种视图的完整契约分别归 `desktop-archi-file-tree`（文件 / 元素两视图、分段切换语义与缺省视图）与 `desktop-archi-contract-panel`（契约视图）；本能力只登记「左栏是画布区第一栏、其缺省视图为元素树且文件树不参与首屏」。
 - 右栏「关系图」分段的画布缺省渲染 SHALL 只呈现**聚焦元素的 1-hop 邻域**（入边 + 出边 + 直接子元素），聚焦切换 SHALL 由图内交互完成；全量铺开 MUST NOT 作为缺省形态（防大模型过载）。
 - 直接子元素 SHALL 渲染在聚焦节点**区域内**：聚焦元素呈**卡片容器节点**（`type: 'focus'`，标题栏 + 内容区），子节点呈**圆节点**（`type: 'child'`，20×20），以 xyflow `parentId` + `extent: 'parent'` 挂在卡片下，在内容区内由力导向布局（d3-force）定位；卡片尺寸随子元素包围盒撑开；邻域入 / 出边成员分布在卡片左右两侧之外，MUST NOT 落进卡片区域。
@@ -238,10 +238,10 @@ apis 非空          实线
 - **边身份 = `(from, to)`**：选中态 SHALL 以元素对为身份（与 `ArchiRelation` / 报告聚合同一身份，沿用既有 edge `id = '<from>-><to>'`），MUST NOT 以像素 / 边序号为身份。
 - **两段取数分工（零重复 invoke）**：**声明清单**取图数据里已有的 `ArchiRelation.apis` 与 `ArchiRelation.types`（模型拷贝，点开即有，**零取数**）；**实际使用 / 两桶 / 命中点 / 模型行号**取自按需查询 `archi_relation(root, from, to)`（见 `desktop-archi-model`「IPC 命令面契约（九命令）」）。面板 MUST NOT 自行求差、MUST NOT 读 `archi_drift` 报告重算——两桶是命令返回值。
 - **面板八段（顺序固定）**：① 关系（`from` → `to` + 标记徽标，取 `ArchiRelation.mark` / `reason`）；② 说明（`description`，`null` 时不占文案）；③ 声明 API（`apis` 逐名，空则显「—」）；④ 声明类型（`types` 逐名，空则显「—」）；⑤ 实际使用（`used` 逐名）；⑥ 两桶（`usedNotDeclared` / `declaredNotUsed` 两行，空则显「—」）；⑦ 命中点（`occurrences` 逐条 `file:line` + `specifier`）；⑧ 模型（`modelFile:modelLine` + 「查看」，经通用 `read_file` 打开该模型文件——与入口文档同一通路，MUST NOT 新增专用读取命令）。**声明两段是模型面**：`apis` 与 `types` 各自独立、互不充抵，空清单也必须占段（显「—」），MUST NOT 因「另一张非空」把本段整段隐藏。
-- **五种空态必须彼此可辨（各自的文案与 testid 不同）**：① **未声明依赖粒度**（两清单皆空，文案「未声明依赖粒度（选填）」）——此态 **MUST NOT 发起 `archi_relation` 取数**；② **仅声明类型依赖**（`apis` 空、`types` 非空，文案「仅声明类型依赖（本期不取事实面）」）——此态同样 **MUST NOT 发起 `archi_relation` 取数**，只呈两段声明清单；③ **扫描面无该关系的 import**（「扫描面无该关系的 import」= `unfulfilledDeclaration` 的事实面）；④ **边被豁免**（「已豁免」+ `via`（`config` / `inline`）+ `reason`）；⑤ **取数失败**（行内错误 + 「重试」）。五态 MUST NOT 合并成一句「无数据」。
+- **四种空态必须彼此可辨（各自的文案与 testid 不同）**：① **未声明依赖粒度**（两清单皆空，文案「未声明依赖粒度（选填）」）——此态 **MUST NOT 发起 `archi_relation` 取数**；② **扫描面无该关系的 import**（「扫描面无该关系的 import」= `unfulfilledDeclaration` 的事实面）；③ **边被豁免**（「已豁免」+ `via`（`config` / `inline`）+ `reason`）；④ **取数失败**（行内错误 + 「重试」）。四态 MUST NOT 合并成一句「无数据」。**纯 `types` 边不是空态**：与 `apis` 边同权发起取数并渲染事实四段。
 - **`declaredNotUsed` 的文案 MUST 并列两种成因**：可能已不再依赖 / 也可能名字写错或该依赖以方法调用、内联限定路径、glob 形态存在而扫描看不见（与 `desktop-archi-drift`「依赖 API 两桶对账与求差单点」同一措辞口径）。面板 MUST NOT 把它呈现为「已失效」一类断言。
 - **失败隔离**：`archi_relation` 失败只落本面板行内错误 + 重试入口——画布图、左栏三视图与元素态面板照常渲染，MUST NOT 空白、MUST NOT 触发重取图。
-- **取数纪律（三触发的显式开窗）**：边点击的按需查询由**显式用户动作**发起，不计入「挂载 / `root` 变化 / 显式刷新」三触发；其触发面 SHALL 恰为「选中边变化（且该元素对有 `apis`）」与「用户点重试」。MUST NOT 引入目录监听、定时轮询或选中态自动重取（同一元素对重复选中不重复 invoke）。
+- **取数纪律（三触发的显式开窗）**：边点击的按需查询由**显式用户动作**发起，不计入「挂载 / `root` 变化 / 显式刷新」三触发；其触发面 SHALL 恰为「选中边变化（且该元素对至少一张声明清单非空）」与「用户点重试」。MUST NOT 引入目录监听、定时轮询或选中态自动重取（同一元素对重复选中不重复 invoke）。
 - **词汇零扩张**：本面板 MUST NOT 引入新的边标记值 / 节点标记值（`EdgeMark` 四值、节点标记仍不呈现），MUST NOT 在边上渲染色块徽标——标记只经既有 `mark` / `reason` 以文本徽标呈现。
 - **面板不承载报告统计**：MUST NOT 呈现全仓 `errors` / `warnings` 计数或门禁结论；呈现的只是**当前这一条边**的声明、事实与两桶（与元素面板「本期无相邻报告区块」同口径）。
 
@@ -255,10 +255,10 @@ apis 非空          实线
 - **WHEN** 点击一条 `apis` 与 `types` 均为空的边
 - **THEN** 面板呈空态①「未声明依赖粒度（选填）」，实际使用 / 两桶 / 命中点 / 模型四段整段不渲染；`archi_relation` **零 invoke**（断言命令调用计数为 0）
 
-#### Scenario: 仅声明类型依赖不发起取数
+#### Scenario: 纯声明类型依赖照常发起取数
 
 - **WHEN** 点击一条 `apis = []`、`types = ["ArchiGraph", "ArchiRelation"]` 的边
-- **THEN** 面板呈两段声明清单（声明 API 显「—」、声明类型逐名两项）与空态②「仅声明类型依赖（本期不取事实面）」；实际使用 / 两桶 / 命中点 / 模型四段整段不渲染；`archi_relation` **零 invoke**；边在画布上是虚线（纯 `types`）
+- **THEN** 面板呈两段声明清单（声明 API 显「—」、声明类型逐名两项）与事实四段；`archi_relation` **恰 invoke 一次**（与 `apis` 非空边同权）；两桶按 `apis ∪ types` 求差——已声明的类型名不落「用了没声明」；边在画布上仍是虚线（纯 `types`）
 
 #### Scenario: 声明与实际一致
 
@@ -273,17 +273,17 @@ apis 非空          实线
 #### Scenario: 扫描面无 import 的空态
 
 - **WHEN** 点击一条 `apis` 非空、但扫描面零命中的边（该元素对为 `unfulfilledDeclaration`）
-- **THEN** 「实际使用」段为空、两桶段「用了没声明」为空、命中点段呈空态③「扫描面无该关系的 import」；边在画布上取 `var(--fail)` 色（`apis` 非空 ⇒ 实线）——标记只改颜色、不改线形
+- **THEN** 「实际使用」段为空、两桶段「用了没声明」为空、命中点段呈空态②「扫描面无该关系的 import」；边在画布上取 `var(--fail)` 色（`apis` 非空 ⇒ 实线）——标记只改颜色、不改线形
 
 #### Scenario: 豁免边的空态
 
 - **WHEN** 点击一条报告里 `suppressed[]` 命中的边（`via = config`，reason 在位）
-- **THEN** 面板呈空态④「已豁免」+ `via` + `reason` 原文；徽标沿用既有 `exempt` 呈现，MUST NOT 新增标记值
+- **THEN** 面板呈空态③「已豁免」+ `via` + `reason` 原文；徽标沿用既有 `exempt` 呈现，MUST NOT 新增标记值
 
 #### Scenario: 取数失败只落行内错误
 
 - **WHEN** `archi_relation` 返回 `Err`（如模型在两次调用之间被改坏）
-- **THEN** 面板呈空态⑤（行内错误 + 「重试」），画布图与左栏三视图照常渲染、元素态面板零影响；点「重试」才发起第二次 invoke
+- **THEN** 面板呈空态④（行内错误 + 「重试」），画布图与左栏三视图照常渲染、元素态面板零影响；点「重试」才发起第二次 invoke
 
 #### Scenario: 模型行号可定位
 
@@ -300,7 +300,7 @@ apis 非空          实线
 | 模块 | 职责 | 关键契约 |
 |------|------|----------|
 | `src/views/architecture/components/architecture-panel.tsx` | 共享画布薄壳（两挂载点共用） | 入参 `{ root, mode: 'full' \| 'incremental' }`；`useArchiGraph` / `useArchiDrift` 取数 + `driftMarks` 合并；加载 / 无根 / 取数失败 / 结构错停摆 / 空模型五个早退分支（testid `archi-canvas-loading` / `archi-canvas-error` / `archi-canvas-empty` / `archi-error-panel`）；正常态把标记后图、`apiFindings`、`exemptVias` 与 `refresh` 交 `ArchitectureDashboard`；`mode` 直接决定 `archi_drift` 的调用模式 |
-| `src/views/architecture/components/dashboard/architecture-dashboard.tsx` | 两栏布局与交互态 | `ResizablePanelGroup`：左栏 `ResizablePanel`（`defaultSize={300}` / `minSize={200}`）内 `TreeColumn`，右栏 `ArchitectureNode`；持有聚焦（缺省首个顶层元素，显式覆盖失效即回落）、`treeMode`（初值 `'element'`）与选中边（派生态：元素对不在图内即按无选中渲染）；`root` 变化清选中；边选中且 `apis` 非空才发起 `archi_relation` |
+| `src/views/architecture/components/dashboard/architecture-dashboard.tsx` | 两栏布局与交互态 | `ResizablePanelGroup`：左栏 `ResizablePanel`（`defaultSize={300}` / `minSize={200}`）内 `TreeColumn`，右栏 `ArchitectureNode`；持有聚焦（缺省首个顶层元素，显式覆盖失效即回落）、`treeMode`（初值 `'element'`）与选中边（派生态：元素对不在图内即按无选中渲染）；`root` 变化清选中；边选中且 `apis` / `types` 至少一张非空才发起 `archi_relation` |
 | `src/views/architecture/components/dashboard/tree-column.tsx` | 左栏三视图 | base-ui `Tabs`（`TabsList` 携 `data-testid="archi-tree-mode"` 与 `role="group"`，三枚 `TabsTrigger` 声明序**元素 / 文件 / 契约**，`options` 与 `TabsTrigger` 同源）切换 `ElementTree` / `FileTree`（`desktop-archi-file-tree`）/ `ContractPanel`（`desktop-archi-contract-panel`）；三视图共用同一栏位，切换 MUST NOT 改变栏宽或触发图 / 面板重取数；缺省渲元素树 ⇒ `FileTree` 不挂载、`archi_file_tree` 零调用 |
 | `src/views/architecture/components/dashboard/architecture-node.tsx` | 右栏面板 + 分段视图 | `Card`：`CardHeader` 两态互斥（`ModelInfo` ⇄ `RelationInfo`）；`CardContent`（`data-testid="archi-canvas"`）为 base-ui `Tabs` 三段（文档 / 接口 / 关系图）：文档段按本元素 `api` 三路径（仅非空项）挂 `FileViewerBlock`；接口段占位；关系图段挂 `NodeRelationGraph`。右栏另取一次 `useArchiModule` 供文档段路径（与面板同 hook / 同载荷） |
 | `src/views/architecture/components/graph/node-relation-graph.tsx` | xyflow 画布 | `useRelationGraph` 给出分区 / 关系三桶后装配 `toNodes` / `toEdges`：节点类型 `focus` / `child` / `sibling` / `zone`，邻域边为 `curve` 类型（普通贝塞尔曲线 + 自绘箭头）、子元素依赖边为 `insideDependency` 类型；只读交互选项（禁拖 / 禁连 / 禁滚轮缩放 / 初视口适配全图，`minZoom = 0.5`）；漂移取数失败行内提示（`archi-drift-error`）且 MUST NOT 阻断图渲染 |
@@ -440,8 +440,8 @@ apis 非空          实线
 | 项 | 变化 | 描述 |
 |---|---|---|
 | 声明清单 | 改 | 两组：声明 API（`relation.apis`）与声明类型（`relation.types`），均零取数、空清单显「—」 |
-| 空态 | 改 | ① 两清单皆空「未声明依赖粒度（选填）」；② 仅 `types`「仅声明类型依赖（本期不取事实面）」；③ 扫描面无 import；④ 已豁免；⑤ 取数失败。各自独立 testid |
-| 事实四段 | 零改动 | 仍只在 `apis` 非空且取数成功时渲染；两桶仍只对 `apis` |
+| 空态 | 改 | ① 两清单皆空「未声明依赖粒度（选填）」；② 扫描面无 import；③ 已豁免；④ 取数失败。各自独立 testid；纯 `types` 边不是空态，与 `apis` 边同权取数 |
+| 事实四段 | 改 | 两张清单至少一张非空且取数成功时渲染；两桶按 `apis ∪ types` |
 
 #### Component: `packages/desktop/src/views/architecture/components/graph/relation-edge.tsx`
 
@@ -454,8 +454,8 @@ apis 非空          实线
 | 项 | 描述 |
 |---|---|
 | `lib/drift-marks.ts` | 派生逻辑零改动（仍产 `unfulfilled` / `exempt` 边标记；注释里的「灰虚线」措辞随动） |
-| `components/dashboard/architecture-dashboard.tsx` | 取数前置仍 `apis.length > 0`；两态切换、选中边清空、`toEdges` 调用面零改动 |
-| `components/dashboard/use-archi-relation.ts` | 触发面与缓存零改动（纯 `types` 边由调用方传 `null`） |
+| `components/dashboard/architecture-dashboard.tsx` | 取数前置为 `apis` / `types` 至少一张非空；两态切换、选中边清空、`toEdges` 调用面零改动 |
+| `components/dashboard/use-archi-relation.ts` | 缓存零改动；触发面由调用方按「至少一张清单非空」传边（纯 `types` 边不再传 `null`） |
 
 #### 测试增量
 
@@ -465,5 +465,5 @@ apis 非空          实线
 | `components/architecture-panel.test.tsx` | 边样式拆两维；纯 `types` 虚线 / `apis` 实线 / 皆空实线；`unfulfilled` 与 `exempt` 颜色可分；中点标记仍只列 `apis`；`relation()` 夹具补 `types` |
 | `components/model-info.test.tsx` | `relation()` 夹具补 `types: []`（`ArchiRelation` 字段面随动，零断言语义变化） |
 | `lib/drift-marks.test.ts` / `hooks/use-archi-graph.test.ts` | 图夹具的 `relations[]` 补 `types: []`（字段面随动，派生行为零断言变化） |
-| `components/dashboard/relation-info.test.tsx` | 两组声明清单；两清单皆空 vs 仅 `types` 两种空态；纯 `types` 零 invoke；事实四段仅在 `apis` 非空时渲染；`relation()` 夹具补 `types` |
+| `components/dashboard/relation-info.test.tsx` | 两组声明清单；两清单皆空空态；纯 `types` 与 `apis` 同权渲染事实四段；`relation()` 夹具补 `types` |
 | `components/graph/use-relation-graph.test.ts`（新） | 权重接线确定性用例（半权与全权的坐标差异可复现；零权重不抛错） |

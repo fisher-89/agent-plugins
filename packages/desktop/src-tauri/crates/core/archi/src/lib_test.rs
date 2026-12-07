@@ -592,8 +592,8 @@ fn 投影types空数组仍出线() {
     assert_eq!(value["apis"], json!([]), "`apis` 既有行为零改动");
 }
 
-/// 回归：`ArchiRelationDetail` 字段集 / 字段数零变化，`declared` 仍只列 `apis`，
-/// 线格式零 `types` 键（`relation.rs` 零 diff 的可判形态）。
+/// 回归：`ArchiRelationDetail` 字段集 / 字段数零变化，`declared` 为 `apis ∪ types`，
+/// 线格式零 `types` 键（并集展平后不再有独立字段）。
 #[test]
 fn 详情投影零types键且字段数不变() {
     let detail = dto::ArchiRelationDetail {
@@ -604,10 +604,10 @@ fn 详情投影零types键且字段数不变() {
         reason: None,
         model_file: ".dev-team/architecture/graph/model/01-core.toml".to_owned(),
         model_line: 12,
-        declared: vec!["ApiA".to_owned()],
+        declared: vec!["ApiA".to_owned(), "TypeA".to_owned()],
         used: vec!["ApiA".to_owned()],
         used_not_declared: Vec::new(),
-        declared_not_used: Vec::new(),
+        declared_not_used: vec!["TypeA".to_owned()],
         occurrences: Vec::new(),
     };
     let value = serde_json::to_value(&detail).expect("序列化成功");
@@ -619,10 +619,15 @@ fn 详情投影零types键且字段数不变() {
         .collect();
     assert_eq!(keys.len(), 12, "十二字段零变化：{keys:?}");
     assert!(!keys.contains(&"types"), "`types` 不进 detail：{keys:?}");
-    assert_eq!(value["declared"], json!(["ApiA"]), "`declared` 仍只列 apis");
+    assert_eq!(
+        value["declared"],
+        json!(["ApiA", "TypeA"]),
+        "`declared` 是 apis ∪ types"
+    );
+    let relation_source = include_str!("relation.rs");
     assert!(
-        !include_str!("relation.rs").contains("types"),
-        "`relation.rs` 零 `types` 命中（零 diff 的源码锚）"
+        relation_source.contains("declared_names(&relation.apis, &relation.types)"),
+        "`relation.rs` 的两桶走同一并集口径（源码锚）"
     );
 }
 
@@ -1061,7 +1066,8 @@ fn 契约op回归() {
     }
 }
 
-/// 回归：封闭词汇与漂移闸门零改动——`ArchiDriftKind::ALL` 仍 8、`FixScope::ALL` 仍 9。
+/// 回归：封闭词汇计数零改动（`ArchiDriftKind::ALL` 仍 8、`FixScope::ALL` 仍 9），两桶
+/// 闸门与求差入参是 `apis ∪ types`。
 #[test]
 fn 封闭词汇计数零改动() {
     assert_eq!(crate::ArchiDriftKind::ALL.len(), 8, "漂移判据仍八值");
@@ -1085,11 +1091,11 @@ fn 封闭词汇计数零改动() {
 
     let drift = include_str!("drift/mod.rs");
     assert!(
-        drift.contains("if relation.apis.is_empty()"),
-        "⑦ᵃ 闸门仍只看 `apis`（纯 `types` 边不进未兑现判据）"
+        drift.contains("if relation.apis.is_empty() && relation.types.is_empty()"),
+        "⑦ᵃ 闸门在两清单皆空时跳过（纯 `types` 边照常对账）"
     );
     assert!(
-        !drift.contains("types"),
-        "`types` 不进任何漂移判据（本变更零判据新增）"
+        drift.contains("declared_names(&relation.apis, &relation.types)"),
+        "求差入参是 `apis ∪ types`（单张清单求差会制造假阳）"
     );
 }

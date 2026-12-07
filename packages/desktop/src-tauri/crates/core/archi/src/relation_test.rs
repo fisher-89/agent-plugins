@@ -298,6 +298,86 @@ fn 声明清单原文序() {
     assert!(detail.declared_not_used.is_empty(), "同一集合 ⇒ 空桶");
 }
 
+/// 正向：对账清单是 `apis ∪ types`（`apis` 在前、`types` 在后，各自原文序）——类型名
+/// 不再落 `used ∖ declared`，只有两张清单都没写的名字才进「用了没声明」。
+#[test]
+fn types并入对账清单() {
+    let temp = TempDir::new("types-union");
+    temp.write_model(&model("apis = [\"alpha\"]\ntypes = [\"Token\"]\n"));
+    temp.write(
+        "src/auth/token.ts",
+        "export const alpha = 1;\nexport const Token = 2;\nexport const gamma = 3;\n",
+    );
+    temp.write(
+        "src/billing/x.ts",
+        "import { alpha, Token, gamma } from '../auth/token';\n",
+    );
+    let detail = relation_detail(temp.root(), "App.Billing", "App.Auth").expect("应成功");
+    assert_eq!(
+        detail.declared,
+        vec!["alpha".to_owned(), "Token".to_owned()],
+        "declared = apis ∪ types（各自原文序）"
+    );
+    assert_eq!(
+        detail.used,
+        vec!["Token".to_owned(), "alpha".to_owned(), "gamma".to_owned()],
+        "used 恒字典序"
+    );
+    assert_eq!(
+        detail.used_not_declared,
+        vec!["gamma".to_owned()],
+        "types 中的名字不再被误报为用了没声明"
+    );
+    assert!(detail.declared_not_used.is_empty(), "声明全部出现");
+}
+
+/// 正向：纯 `types` 边同样取事实面（面板的取数前置不再是 `apis` 非空）。
+#[test]
+fn 纯types边照出事实面() {
+    let temp = TempDir::new("types-only");
+    temp.write_model(&model("types = [\"Token\"]\n"));
+    temp.write(
+        "src/auth/token.ts",
+        "export const Token = 1;\nexport const gamma = 2;\n",
+    );
+    temp.write(
+        "src/billing/x.ts",
+        "import { Token, gamma } from '../auth/token';\n",
+    );
+    let detail = relation_detail(temp.root(), "App.Billing", "App.Auth").expect("应成功");
+    assert_eq!(
+        detail.declared,
+        vec!["Token".to_owned()],
+        "纯 types 的声明清单"
+    );
+    assert_eq!(
+        detail.used,
+        vec!["Token".to_owned(), "gamma".to_owned()],
+        "事实面照出"
+    );
+    assert_eq!(
+        detail.used_not_declared,
+        vec!["gamma".to_owned()],
+        "清单外名字仍进桶"
+    );
+    assert!(detail.declared_not_used.is_empty(), "同一集合 ⇒ 空桶");
+}
+
+/// 边界：纯 `types` 边零源文件 → `declaredNotUsed` = 全部类型名（与 `apis` 同权）。
+#[test]
+fn 纯types声明没用照出() {
+    let temp = TempDir::new("types-unused");
+    temp.write_model(&model("types = [\"Token\", \"Session\"]\n"));
+    temp.write("src/billing/.keep", "占位\n");
+    let detail = relation_detail(temp.root(), "App.Billing", "App.Auth").expect("应成功");
+    assert!(detail.used.is_empty(), "零源文件 ⇒ 零事实名");
+    assert_eq!(
+        detail.declared_not_used,
+        vec!["Session".to_owned(), "Token".to_owned()],
+        "类型声明未出现（字典序）"
+    );
+}
+
 /// 边界：模型值面违例（`apis = [""]` / 重复名）→ `Err`（`invalidValue` 文案，模型整体
 /// 停摆）。
 #[test]
@@ -521,16 +601,27 @@ fn from侧白名单只含归属from的源文件() {
 // 单点纪律
 // ---------------------------------------------------------------------------
 
-/// 组合（源码复核）：`api_buckets(` 在产品代码（非 `*_test.rs`）恰两处调用（`drift/mod.rs`
-/// 与 `relation.rs`），`relation.rs` 零第二套集合差。
+/// 组合（源码复核）：`declared_names(` 与 `api_buckets(` 在 `drift/mod.rs` 各恰两处
+/// （定义 + 装配），在 `relation.rs` 各恰一处（转调）；`relation.rs` 零第二套集合差。
 #[test]
 fn 求差单点源码复核() {
+    let drift_source = include_str!("drift/mod.rs");
     assert_eq!(
-        include_str!("drift/mod.rs").matches("api_buckets(").count(),
+        drift_source.matches("declared_names(").count(),
+        2,
+        "drift 侧并集定义 + 装配各一处"
+    );
+    assert_eq!(
+        drift_source.matches("api_buckets(").count(),
         2,
         "drift 侧定义 + 装配各一处"
     );
     let relation_source = include_str!("relation.rs");
+    assert_eq!(
+        relation_source.matches("declared_names(").count(),
+        1,
+        "relation 只转调同一并集函数"
+    );
     assert_eq!(
         relation_source.matches("api_buckets(").count(),
         1,
@@ -615,18 +706,22 @@ fn 不组装报告() {
         "命中点复用 ArchiDriftOccurrence 四字段：{occurrence:?}"
     );
 }
-/// 组合：与 `drift::check` 对同一 `(from, to)`（`apis` 非空）→ `usedNotDeclared` /
-/// `declaredNotUsed` 逐字相等（同一 `api_buckets`；AC-5）。
+/// 组合：与 `drift::check` 对同一 `(from, to)`（至少一张清单非空）→ `usedNotDeclared` /
+/// `declaredNotUsed` 逐字相等（同一并集口径 + 同一 `api_buckets`；AC-5）。
 #[test]
 fn 与drift判定逐字相等() {
-    // 三形态：全匹配 / 漏项（声明多一个） / 多项（事实多一个）
-    for (apis, import) in [
+    // 四形态：全匹配 / 漏项（声明多一个） / 多项（事实多一个） / 类型并集
+    for (declared, import) in [
         ("apis = [\"alpha\", \"beta\"]\n", "alpha, beta"),
         ("apis = [\"alpha\", \"beta\"]\n", "alpha"),
         ("apis = [\"alpha\"]\n", "alpha, gamma"),
+        (
+            "apis = [\"alpha\"]\ntypes = [\"Token\"]\n",
+            "alpha, Token, gamma",
+        ),
     ] {
         let temp = healthy("cross-check");
-        temp.write_model(&model(apis));
+        temp.write_model(&model(declared));
         temp.write(
             "src/billing/x.ts",
             &format!("import {{ {import} }} from '../auth/token';\n"),

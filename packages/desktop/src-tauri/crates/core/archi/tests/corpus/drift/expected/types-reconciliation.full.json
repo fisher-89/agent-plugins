@@ -1,0 +1,108 @@
+{
+  "version": 4,
+  "timestamp": "<timestamp>",
+  "root": "<root>",
+  "change": "types-reconciliation",
+  "modelHash": "sha256:91e9b99dd341792854694c3b6d8a5274088ef929a905da81034d5fefa0d4c327",
+  "model": {
+    "elements": 3,
+    "relations": 1,
+    "byGate": {
+      "strict": 2,
+      "warn": 0,
+      "off": 1
+    },
+    "structuralErrors": [],
+    "warnings": []
+  },
+  "scan": {
+    "scannedFiles": 2,
+    "excluded": [],
+    "unmatchedFiles": [],
+    "matched": [
+      {
+        "element": "App.Api",
+        "files": [
+          "src/api/index.ts"
+        ]
+      },
+      {
+        "element": "App.Consumer",
+        "files": [
+          "src/consumer/x.ts"
+        ]
+      }
+    ],
+    "unresolved": []
+  },
+  "errors": [],
+  "warnings": [
+    {
+      "kind": "undeclaredApi",
+      "from": "App.Consumer",
+      "to": "App.Api",
+      "gate": "strict",
+      "message": "用了没声明：App.Consumer → App.Api 的 import 用了 apis / types 之外的名字（LegacyExtra）；1 处命中",
+      "occurrences": [
+        {
+          "file": "src/consumer/x.ts",
+          "line": 1,
+          "specifier": "../api",
+          "typeOnly": false
+        }
+      ]
+    }
+  ],
+  "suppressed": [],
+  "apiFindings": [
+    {
+      "kind": "docMissing",
+      "category": "doc",
+      "element": "App",
+      "target": null,
+      "message": "元素 App 的派生文档不在盘：.dev-team/architecture/models/App.md——文档写理由（为什么这样切 / 有什么坑 / 什么不归它管），接口写同目录的 `.schema.json`",
+      "occurrences": []
+    },
+    {
+      "kind": "docMissing",
+      "category": "doc",
+      "element": "App.Api",
+      "target": null,
+      "message": "元素 App.Api 的派生文档不在盘：.dev-team/architecture/models/App/Api.md——文档写理由（为什么这样切 / 有什么坑 / 什么不归它管），接口写同目录的 `.schema.json`",
+      "occurrences": []
+    },
+    {
+      "kind": "docMissing",
+      "category": "doc",
+      "element": "App.Consumer",
+      "target": null,
+      "message": "元素 App.Consumer 的派生文档不在盘：.dev-team/architecture/models/App/Consumer.md——文档写理由（为什么这样切 / 有什么坑 / 什么不归它管），接口写同目录的 `.schema.json`",
+      "occurrences": []
+    },
+    {
+      "kind": "schemaMissing",
+      "category": "schema",
+      "element": "App",
+      "target": null,
+      "message": "元素 App 声明 `api = declared` 但接口定义不在盘：.dev-team/architecture/models/App.schema.json——接口写跨过这条边时\n的接触面（导出名 / 签名 / 类型）；本模块确实没有接口面就改成 `api = none`，\n有面但暂时没有导出就写空 schema（`$defs {}` + `properties {}`）",
+      "occurrences": []
+    },
+    {
+      "kind": "schemaMissing",
+      "category": "schema",
+      "element": "App.Api",
+      "target": null,
+      "message": "元素 App.Api 声明 `api = declared` 但接口定义不在盘：.dev-team/architecture/models/App/Api.schema.json——接口写跨过这条边时\n的接触面（导出名 / 签名 / 类型）；本模块确实没有接口面就改成 `api = none`，\n有面但暂时没有导出就写空 schema（`$defs {}` + `properties {}`）",
+      "occurrences": []
+    },
+    {
+      "kind": "schemaMissing",
+      "category": "schema",
+      "element": "App.Consumer",
+      "target": null,
+      "message": "元素 App.Consumer 声明 `api = declared` 但接口定义不在盘：.dev-team/architecture/models/App/Consumer.schema.json——接口写跨过这条边时\n的接触面（导出名 / 签名 / 类型）；本模块确实没有接口面就改成 `api = none`，\n有面但暂时没有导出就写空 schema（`$defs {}` + `properties {}`）",
+      "occurrences": []
+    }
+  ],
+  "status": "warnings"
+}

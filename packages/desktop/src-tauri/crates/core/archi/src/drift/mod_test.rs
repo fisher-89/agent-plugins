@@ -4012,9 +4012,9 @@ fn 两桶装配声明多出无代码落warnings() {
     assert!(report.passed(), "降级档不阻断门禁");
 }
 
-/// 边界：关系省略 `apis`（冷启动）→ 零新增条目（两桶段整体跳过）。
+/// 边界：关系省略 `apis` 与 `types`（冷启动）→ 零新增条目（两桶段整体跳过）。
 #[test]
-fn 两桶装配省略apis零条目() {
+fn 两桶装配两清单皆省略零条目() {
     let temp = TempDir::new("api-absent");
     api_model_quiet(&temp, "strict", "");
     temp.write(
@@ -4022,16 +4022,84 @@ fn 两桶装配省略apis零条目() {
         "import { alpha, gamma } from '../auth/token';\n",
     );
     let report = run_full(temp.root()).expect("判定应成功");
-    assert!(report.errors.is_empty(), "省略 apis ⇒ 零 errors");
-    assert!(report.warnings.is_empty(), "省略 apis ⇒ 零 warnings");
+    assert!(report.errors.is_empty(), "两清单皆省略 ⇒ 零 errors");
+    assert!(report.warnings.is_empty(), "两清单皆省略 ⇒ 零 warnings");
     assert!(
         !declarations(&report)
             .iter()
             .any(|entry| entry.kind == ArchiDriftKind::UnusedDeclaration),
-        "省略 apis ⇒ 零 unusedDeclaration：{:?}",
+        "两清单皆省略 ⇒ 零 unusedDeclaration：{:?}",
         declarations(&report)
     );
     assert_eq!(report.status, ArchiCheckStatus::Clean);
+}
+
+/// 正向：纯 `types` 边照常对账——类型名不再被误报为「用了没声明」，清单外的名字仍进
+/// `undeclaredApi`（并集口径）。
+#[test]
+fn 两桶装配纯types不误报() {
+    let temp = TempDir::new("api-types-only");
+    api_model(&temp, "strict", "types = [\"alpha\"]\n");
+    temp.write(
+        "src/billing/x.ts",
+        "import { alpha, gamma } from '../auth/token';\n",
+    );
+    let report = run_full(temp.root()).expect("判定应成功");
+    assert_eq!(
+        entry_kinds(&report.warnings),
+        vec![(
+            "Billing".to_owned(),
+            "Auth".to_owned(),
+            ArchiDriftKind::UndeclaredApi
+        )],
+        "纯 types 边同样对账，且 alpha 不落未声明桶"
+    );
+    let message = report.warnings[0].message.clone();
+    assert!(message.contains("gamma"), "文案点名清单外名字：{message}");
+    assert!(
+        !message.contains("alpha"),
+        "types 中的名字不落用了没声明：{message}"
+    );
+    assert!(
+        message.contains("apis / types 之外"),
+        "文案点名两张清单：{message}"
+    );
+    assert!(report.errors.is_empty(), "无声明没用项");
+    assert_eq!(report.status, ArchiCheckStatus::Warnings);
+    assert!(report.passed(), "warnings 不阻断门禁");
+}
+
+/// 正向：`declared ∖ used` 按来源清单分组（`apis` 与 `types` 各点各的名），档位仍按
+/// 元素是否有代码派生。
+#[test]
+fn 两桶装配声明没用按来源分组() {
+    let temp = TempDir::new("api-types-unused");
+    api_model(
+        &temp,
+        "strict",
+        "apis = [\"alpha\", \"beta\"]\ntypes = [\"Session\", \"Token\"]\n",
+    );
+    temp.write(
+        "src/billing/x.ts",
+        "import { alpha } from '../auth/token';\n",
+    );
+    let report = run_full(temp.root()).expect("判定应成功");
+    assert_eq!(
+        entry_kinds(&report.errors),
+        vec![(
+            "Billing".to_owned(),
+            "Auth".to_owned(),
+            ArchiDriftKind::UnusedDeclaration
+        )],
+        "有代码 + 有事实 ⇒ 声明没用落 errors"
+    );
+    let message = report.errors[0].message.clone();
+    assert!(
+        message.contains("apis 中 beta；types 中 Session / Token"),
+        "文案按来源清单分组（字典序）：{message}"
+    );
+    assert_eq!(report.status, ArchiCheckStatus::Errors);
+    assert!(!report.passed(), "errors ⇒ passed = false");
 }
 
 /// 边界：declared 与 used 完全相同 → 两桶皆空、零条目。
@@ -4253,8 +4321,8 @@ fn 装配单点源码锚() {
     );
 }
 
-/// 组合（AC-1 零噪声）：既有 16 份语料金样逐字节不变（`apis` 省略的语料零产，不出现
-/// 新词面）；新增四 case 的金样则**只多取值**——两桶命中时出现新词面，冷启动两 case
+/// 组合（AC-1 零噪声）：既有 16 份语料金样逐字节不变（两清单皆省略的语料零产，不出现
+/// 新词面）；新增五 case 的金样则**只多取值**——两桶命中时出现新词面，冷启动 case
 /// 与基线同色。
 #[test]
 fn 语料金样零新词面() {
@@ -4278,6 +4346,7 @@ fn 语料金样零新词面() {
                 | "api-absent.full.json"
                 | "api-used-not-declared.full.json"
                 | "api-declared-not-used.full.json"
+                | "types-reconciliation.full.json"
         );
         if added_case {
             added += 1;
@@ -4285,7 +4354,9 @@ fn 语料金样零新词面() {
             baseline += 1;
         }
         let expected_word = match name.as_str() {
-            "api-used-not-declared.full.json" => Some("undeclaredApi"),
+            "api-used-not-declared.full.json" | "types-reconciliation.full.json" => {
+                Some("undeclaredApi")
+            }
             "api-declared-not-used.full.json" => Some("unusedDeclaration"),
             _ => None,
         };
@@ -4307,7 +4378,7 @@ fn 语料金样零新词面() {
         }
     }
     assert_eq!(baseline, 16, "既有语料金样 16 份零噪声");
-    assert_eq!(added, 4, "新增两桶语料 4 份");
+    assert_eq!(added, 5, "新增两桶语料 5 份");
 }
 
 // ---------------------------------------------------------------------------

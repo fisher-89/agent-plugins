@@ -2,8 +2,8 @@
 //!
 //! 三件事：**模型面**（在 [`crate::dto::load`] 的同一份装载里找关系与声明行）→
 //! **事实面**（只扫 `from` 元素 `path` 下的源文件，目标归属走既有
-//! [`OwnerIndex`]）→ **两桶**（求差调 [`crate::drift::api_buckets`]，与漂移对账共用
-//! 同一纯函数）。
+//! [`OwnerIndex`]）→ **两桶**（对账清单取 [`crate::drift::declared_names`] 的
+//! `apis ∪ types`，求差调 [`crate::drift::api_buckets`]，与漂移对账共用同一纯函数）。
 //!
 //! 边界：纯读盘、**零写盘**、**零缓存**、**零 `Report` 组装**——这是一次按需事实
 //! 取样，不是一次检查（不产出 `status` / `passed`，`findings` / `unmatchedFiles` /
@@ -69,7 +69,8 @@ pub fn relation_detail(root: &Path, from: &str, to: &str) -> Result<ArchiRelatio
         .filter(|edge| edge.from == from && edge.to == to)
         .collect();
     let used = drift::edge_names(&edges);
-    let (used_not_declared, declared_not_used) = drift::api_buckets(&relation.apis, &used);
+    let declared = drift::declared_names(&relation.apis, &relation.types);
+    let (used_not_declared, declared_not_used) = drift::api_buckets(&declared, &used);
     let occurrences: Vec<ArchiDriftOccurrence> = drift::occurrences_of(&edges);
 
     Ok(ArchiRelationDetail {
@@ -80,7 +81,7 @@ pub fn relation_detail(root: &Path, from: &str, to: &str) -> Result<ArchiRelatio
         reason: None,
         model_file: relation.file.clone(),
         model_line: relation.line,
-        declared: relation.apis.clone(),
+        declared,
         used,
         used_not_declared,
         declared_not_used,

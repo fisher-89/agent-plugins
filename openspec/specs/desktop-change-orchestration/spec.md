@@ -869,7 +869,7 @@ Walker SHALL 执行架构漂移门禁步（`StepNode::ArchiCheck` / `ToolCommand
 - **不通过 · 反馈边臂（三处 `FeedbackLoop` 挂载）**：`passed = false` → 步节点 `failed`（detail 为诊断摘要）→ 独立计数 `feedback`（上限取步声明，与 static-check 的 5 次互不占用）→ 未超限时把违例诊断注入**同一 executor 会话**（`continue_session`，`WorkerRole::Executor`，`EdgeKind::Feedback`，修复节点为 `instance_no` 递增的新节点）后重跑本步；已超限时 SHALL 升格相位 fail：经相位收口 `settle_phase(PhaseSettle::Fail(..))` 代写 fail checklist（不跑 evaluator、仅携 executor 槽位），置 `cursor.failed` 并回 `phase_next` 进决策分叉。
 - **不通过 · 终态臂（initialize）**：`passed = false` → 步节点 `failed` → `Terminal::failed`，文案取 initialize 族专用常量（携 `outcome.report_dir`）；MUST NOT 注入任何会话、MUST NOT 递增反馈计数、MUST NOT 代写 fail checklist。
 - **反馈文案有界**：注入 executor 的文本 SHALL 由 runner 侧装配（按元素对聚合、每条附档位与出现次数与至多两处 `file:line`，结构性错误单列），整体 MUST 不超过 `MAX_REPORT_CHARS` 量级——MUST NOT 逐行铺开全部出现点。
-- **反馈的处置提示按缺陷类别分两句（本变更新增第二句）**：文本 SHALL 含一条固定提示模板，按报告里出现的判据类别各出现一次——① **拓扑类**（缺元素 / 缺边 / `kind` 错）：「先按模型改代码；若真实设计如此，应回 proposal 补拓扑声明，MUST NOT 在此处硬改代码消违例」；② **登记类**（`entry` / `path` / `apis` / `types` / schema / doc）：「改登记字段或补资产（本相位可写）；MUST NOT 改拓扑来迁就实现」。**`types` 只是登记字段全集的措辞**——本期没有 `types` 判据（`ArchiDriftKind` 仍 8 值、`FixScope` 仍 9 值），该清单 MUST NOT 被读成「已有 types finding」，也 MUST NOT 为它新增 `FixScope` 变体。两句来自**同一常量**（不是两份文案常量，装配在 `infra/archi` 的 `compose_text`，本层只透传 `outcome.diagnostics`），且 MUST NOT 依赖 `prompts/` 静态角色 md 的措辞（其余 **11 份**字节零变化；三份 planner md 由历史轮 `archi-assets-phase-responsibility` 按写权分工改写——本轮 `relation-types-and-line-semantics` 对 14 份角色 prompt 零改动）；缺任一类判据时该句不出现。
+- **反馈的处置提示按缺陷类别分两句（本变更新增第二句）**：文本 SHALL 含一条固定提示模板，按报告里出现的判据类别各出现一次——① **拓扑类**（缺元素 / 缺边 / `kind` 错）：「先按模型改代码；若真实设计如此，应回 proposal 补拓扑声明，MUST NOT 在此处硬改代码消违例」；② **登记类**（`entry` / `path` / `apis` / `types` / schema / doc）：「改登记字段或补资产（本相位可写）；MUST NOT 改拓扑来迁就实现」。**`types` 只是登记字段全集的措辞**——没有 `types` 专属 kind（`ArchiDriftKind` 仍 8 值、`FixScope` 仍 9 值）；`types` 名字参与既有 `undeclaredApi` / `unusedDeclaration` 的并集对账，该清单 MUST NOT 被读成「已有 types 专属 finding」，也 MUST NOT 为它新增 `FixScope` 变体。两句来自**同一常量**（不是两份文案常量，装配在 `infra/archi` 的 `compose_text`，本层只透传 `outcome.diagnostics`），且 MUST NOT 依赖 `prompts/` 静态角色 md 的措辞（其余 **11 份**字节零变化；三份 planner md 由历史轮 `archi-assets-phase-responsibility` 按写权分工改写——本轮 `relation-types-and-line-semantics` 对 14 份角色 prompt 零改动）；缺任一类判据时该句不出现。
 - **零 vcs 取数（本变更撤线）**：`steps.rs` 的 `ArchiCheck` 臂 MUST NOT 调用 `change_edit_set`、MUST NOT 触碰 `ArchiveVcsPort`；port 不再收 `mode` / `changed`（见 desktop-archi-gate「ArchiCheck runner port 与报告落盘」）。「变更集取数失败即步失败」这一失败面随之消失，MUST NOT 在本步保留该分支。
 
 步节点 SHALL 以 `ChangeStepKind::ArchiCheck` 上图与落库（`RunStepKind::ArchiCheck`，见 desktop-change-state-store「run 执行图落库」），报告路径随步 detail 呈现（有界截断下可能不全，权威指针在 initialize 的终态文案与 `reports/archi` 目录），MUST NOT 走节点 `output_ref`（该字段是 exec-outputs 回查通道，架构报告是 JSON 文件、非 exec 输出）。
@@ -1511,6 +1511,6 @@ Walker SHALL 执行契约生成步（`StepNode::ApiGenerate` / `ToolCommand::Api
 
 | 项 | 描述 |
 |---|---|
-| `FixScope` / `ArchiDriftKind` | 九值 / 八值不变；本期无 `types` 判据，`drift_fix_scope` 的两张 `match` 零改动 |
+| `FixScope` / `ArchiDriftKind` | 九值 / 八值不变；无 `types` 专属 kind（名字参与既有两桶对账），`drift_fix_scope` 的两张 `match` 零改动 |
 | 反馈边分派与有界性 | 三处 `FeedbackLoop` + 一处 `Terminal`、`ARCHI_FEEDBACK_LIMIT`、`MAX_REPORT_CHARS` 逐字不变 |
 | `crates/core/workflow/src/prompts/**` | 14 份角色 prompt 零字节变化 |

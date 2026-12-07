@@ -85,10 +85,13 @@ export function ArchitectureDashboard({
   const relations: ArchiRelation[] = graph.relations;
   // 选中边是派生态：元素对已不在图内即按「无选中」渲染（不用副作用清，免得抖动）
   const selectedRelation = relationOf(relations, selectedEdge);
-  // 关系详情按需取数：`apis` 为空的边不取（没有可比对的清单，取数只是空转）
+  // 关系详情按需取数：两张清单皆空的边不取（没有可比对的清单，取数只是空转）
   const relationState = useArchiRelation(
     root,
-    selectedRelation !== null && selectedRelation.apis.length > 0 ? selectedEdge : null,
+    selectedRelation !== null &&
+      (selectedRelation.apis.length > 0 || selectedRelation.types.length > 0)
+      ? selectedEdge
+      : null,
   );
   const selection = selectionOf(selectedEdge, selectedRelation, relationState, exemptVias);
   // `root` 变化即清选中（回到元素态；显式刷新经 `key` 重挂载自然复位）

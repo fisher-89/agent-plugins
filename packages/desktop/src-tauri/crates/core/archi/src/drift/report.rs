@@ -98,11 +98,11 @@ pub enum ArchiDriftKind {
     PathNotFound,
     /// `package` / `module` 未声明 `path`（不参与归属；容器空 `path` 是合法形态）
     NoPath,
-    /// 关系写了 `apis` 而代码对该元素对用了 `apis` 之外的名字（符号级对偶）
+    /// 关系写了 `apis` / `types` 而代码对该元素对用了两张清单之外的名字（符号级对偶）
     UndeclaredApi,
     /// 模型声明 `A -> B` 而代码无该 import（P3：三档——兑现 / 未激活 / 不可判）
     UnfulfilledDeclaration,
-    /// 关系 `apis` 里的名字未在扫描事实里出现（P3 同族）
+    /// 关系 `apis` / `types` 里的名字未在扫描事实里出现（P3 同族）
     UnusedDeclaration,
     /// 同级 `path` 范围互相包含（含相等；I5）
     SiblingOverlap,
@@ -261,7 +261,7 @@ pub enum FixScope {
     Hierarchy,
     /// 关系 `from -> to`（拓扑边本身）
     Relation,
-    /// 关系的 `apis` 名字集（登记簿字段）
+    /// 关系的 `apis` / `types` 名字集（登记簿字段）
     RelationApis,
     /// 元素的 `path` 条目
     Path,

@@ -465,9 +465,10 @@ pub struct ArchiRelation {
 /// 两桶由 `drift::api_buckets` 求差（**同一纯函数**，命令层零领域规则）；
 /// **不是一次检查**：不出 `status` / `passed`、不组装报告、零缓存、零写盘。
 ///
-/// `types` **不进 detail**（本字段面无 `types`）：类型粒度本期无事实面可取，塞进来只会
-/// 得到永远为空的两桶与命中点。面板的声明清单从 `archi_graph` 的图载荷读，纯 `types`
-/// 边因此零 invoke——这条边界是刻意的，不是遗漏。
+/// 对账清单是 `apis ∪ types`（与 `drift` 共用 `declared_names` 的同一并集口径）：事实
+/// 面是 kind-blind 的名字集合，按单张清单求差会把另一张清单的名字全报成「用了没
+/// 声明」。`types` **不进 detail 字段面**——声明清单从 `archi_graph` 的图载荷读，
+/// 详情只承载对账输入（`declared` 已经并集展平）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ArchiRelationDetail {
@@ -485,13 +486,13 @@ pub struct ArchiRelationDetail {
     pub model_file: String,
     /// 声明所在行（`from` 键行，1 起始）
     pub model_line: u32,
-    /// 模型 `apis`（空 = 未声明 API 粒度）
+    /// 对账清单 `apis ∪ types`（`apis` 在前、`types` 在后，各自原文序；空 = 未声明粒度）
     pub declared: Vec<String>,
     /// 扫描事实名（该元素对命中边的名字并集，去重 + 字典序）
     pub used: Vec<String>,
-    /// 用了没声明（`used ∖ declared`）
+    /// 用了没声明（`used ∖ declared`，`declared = apis ∪ types`）
     pub used_not_declared: Vec<String>,
-    /// 声明没用（`declared ∖ used`；两种成因不可机械分辨，呈现时须并列）
+    /// 声明没用（`declared ∖ used`，`declared = apis ∪ types`；两种成因不可机械分辨，呈现时须并列）
     pub declared_not_used: Vec<String>,
     /// 命中点（同一批边，按文件 / 行排序）
     pub occurrences: Vec<ArchiDriftOccurrence>,

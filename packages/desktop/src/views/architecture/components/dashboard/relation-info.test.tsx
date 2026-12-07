@@ -10,9 +10,9 @@ import type { ArchiRelationState, RelationEdge } from './use-archi-relation';
 
 /**
  * `RelationInfo` 单测：八段固定序（关系 / 说明 / 声明 API / 声明类型 / 实际使用 / 两桶 /
- * 命中点 / 模型）+ 五空态优先级（失败 > 豁免 > 两清单皆空 > 仅类型依赖 > 取数中）+ 行内
- * 错误与重试；两张声明清单各读自己那张图侧清单（零取数、互不充抵）。数据全由调用方
- * 注入——组件不自行求差、不读漂移报告、不发 `archi_relation`。
+ * 命中点 / 模型）+ 空态优先级（失败 > 豁免 > 两清单皆空 > 取数中）+ 行内错误与重试；
+ * 两张声明清单各读自己那张图侧清单（零取数、互不充抵）。数据全由调用方注入——组件
+ * 不自行求差、不读漂移报告、不发 `archi_relation`。
  *
  * 进程边界 mock：`@tauri-apps/api/core` 的 `invoke`，只为「模型段查看」与「零报告
  * invoke」判据记录调用（`FileViewer` 复用真实组件）。
@@ -296,7 +296,7 @@ describe('两组声明清单（图侧数据源，零取数）', () => {
   });
 });
 
-describe('五空态与优先级', () => {
+describe('空态与优先级', () => {
   it('应在两清单皆空时只渲空态①（不渲染事实四段）', () => {
     renderPanel({ relation: relation({ apis: [] }) });
     expect(screen.getByTestId('archi-relation-undeclared').textContent).toContain(
@@ -309,22 +309,18 @@ describe('五空态与优先级', () => {
     expect(screen.queryByTestId('archi-relation-no-import')).toBeNull();
   });
 
-  it('应在仅声明类型依赖时渲空态（两态互斥、事实四段缺席、零 invoke）', () => {
+  it('应在仅声明类型依赖时照常渲染事实面（不再有「本期不取事实面」空态）', () => {
     renderPanel({
       relation: relation({ apis: [], types: ['TypeA'] }),
       state: state({ detail: null }),
     });
-    expect(screen.getByTestId('archi-relation-types-only').textContent).toContain('本期不取事实面');
+    expect(screen.queryByTestId('archi-relation-types-only')).toBeNull();
     expect(screen.queryByTestId('archi-relation-undeclared')).toBeNull();
-    expect(screen.queryByTestId('archi-relation-used')).toBeNull();
-    expect(screen.queryByTestId('archi-relation-used-not-declared')).toBeNull();
-    expect(screen.queryByTestId('archi-relation-occurrence')).toBeNull();
-    expect(screen.queryByTestId('archi-relation-model')).toBeNull();
+    expect(screen.getByTestId('archi-relation-used').textContent).toBe('—');
+    expect(screen.getByTestId('archi-relation-no-import')).toBeTruthy();
     // 声明两段仍按图载荷渲染
     expect(screen.getByTestId('archi-relation-declared').textContent).toBe('—');
     expect(screen.getByTestId('archi-relation-declared-types').textContent).toBe('TypeA');
-    // 纯 types 边不取事实面 ⇒ 渲染期零 invoke（零 archi_relation）
-    expect(invokeMock.mock.calls).toHaveLength(0);
   });
 
   it('应在扫描面无命中时渲空态②（声明段照常）', () => {
@@ -409,7 +405,7 @@ describe('五空态与优先级', () => {
     expect(screen.queryByTestId('archi-relation-undeclared')).toBeNull();
   });
 
-  it('应在取数中独立呈现加载态（不占五空态槽位）', () => {
+  it('应在取数中独立呈现加载态（不占空态槽位）', () => {
     renderPanel({ state: state({ detail: null, loading: true }) });
     expect(screen.getByTestId('archi-relation-loading').textContent).toContain('取数中');
     expect(screen.queryByTestId('archi-relation-error')).toBeNull();
@@ -418,7 +414,7 @@ describe('五空态与优先级', () => {
     expect(screen.queryByTestId('archi-relation-no-import')).toBeNull();
   });
 
-  it('应在错误清除后恢复八段（五空态 testid 全缺席）', () => {
+  it('应在错误清除后恢复八段（空态 testid 全缺席）', () => {
     const { rerender } = render(
       <RelationInfo
         root={'C:\\demo\\alpha'}

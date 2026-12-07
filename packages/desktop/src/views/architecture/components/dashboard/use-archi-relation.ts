@@ -3,11 +3,11 @@
  * invoke、失败保留 `error` 供重试。
  *
  * 取数纪律：本 hook 是画布「三触发」纪律的**显式开窗**——触发面恰为「选中边变化
- * （且该元素对有 `apis`）」与「用户点重试」，由显式用户动作发起；MUST NOT 引入
- * watch、定时轮询或选中态保持期间的自动重取（零 `setInterval`、零订阅）。
+ * （且该元素对至少一张声明清单非空）」与「用户点重试」，由显式用户动作发起；MUST NOT
+ * 引入 watch、定时轮询或选中态保持期间的自动重取（零 `setInterval`、零订阅）。
  *
- * `edge === null`（无选中 / 该边 `apis` 为空由调用方传 `null`）即零 invoke——没有
- * 可比对的声明清单，取数只是空转。
+ * `edge === null`（无选中 / 该边 `apis` 与 `types` 皆为空由调用方传 `null`）即零
+ * invoke——没有可比对的声明清单，取数只是空转。
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 

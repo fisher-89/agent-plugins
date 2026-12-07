@@ -2220,7 +2220,8 @@ describe('停摆 / 空模型 / 报告缺席三态的左栏', () => {
 //
 // 两态同槽互斥：点边 → `RelationInfo`，点节点 → `ModelInfo`。取数纪律是「显式动作
 // 开窗」：挂载 / `root` 变化 / 重挂载零 `archi_relation`，点边恰一次，同一元素对
-// 重复点开命中 hook 缓存。未声明 `apis` 的边零取数（面板仍开、空态① 渲染）。
+// 重复点开命中 hook 缓存。两张声明清单皆空的边零取数（面板仍开、空态① 渲染）；
+// 纯 `types` 边与 `apis` 边同权取数。
 // ===========================================================================
 
 /** 可选边的图：聚焦 `App`（缺省顶层），两条出边（扁平元素，非直接子元素）一有
@@ -2382,7 +2383,7 @@ describe('边点击 → 关系态面板（两态同槽互斥）', () => {
     expect(callsOf('archi_relation')).toHaveLength(relationCalls);
   });
 
-  it('应在未声明 apis 的边上照常开面板但零取数（空态①）', async () => {
+  it('应在两清单皆空的边上照常开面板但零取数（空态①）', async () => {
     serveSelectable(selectableGraph());
     render(<ArchitecturePanel root={'C:\\demo\\alpha'} mode="full" />);
     await openGraph();
@@ -2392,6 +2393,29 @@ describe('边点击 → 关系态面板（两态同槽互斥）', () => {
     await waitFor(() => expect(screen.getByTestId('archi-relation-info')).toBeTruthy());
     expect(screen.getByTestId('archi-relation-undeclared').textContent).toContain('未声明依赖粒度');
     expect(callsOf('archi_relation')).toHaveLength(0);
+  });
+
+  it('应在纯 types 边上同样取数并渲染事实面', async () => {
+    const graph = selectableGraph();
+    graph.relations[1] = { ...graph.relations[1], types: ['BillingType'] };
+    serveSelectable(graph);
+    render(<ArchitecturePanel root={'C:\\demo\\alpha'} mode="full" />);
+    await openGraph();
+
+    await clickEdge('App->Billing');
+
+    await waitFor(() => expect(screen.getByTestId('archi-relation-info')).toBeTruthy());
+    await waitFor(() => expect(callsOf('archi_relation')).toHaveLength(1));
+    expect(callsOf('archi_relation')[0]).toEqual({
+      root: 'C:\\demo\\alpha',
+      from: 'App',
+      to: 'Billing',
+    });
+    await waitFor(() =>
+      expect(screen.getByTestId('archi-relation-used').textContent).toBe('Token'),
+    );
+    expect(screen.getByTestId('archi-relation-declared-types').textContent).toBe('BillingType');
+    expect(screen.queryByTestId('archi-relation-types-only')).toBeNull();
   });
 
   it('应在同一元素对重复点开时 invoke 计数恒 1（缓存跨面板两态切换）', async () => {

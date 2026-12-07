@@ -114,14 +114,14 @@
 
 - **`ambiguousOwner` 退役（本变更）**：原 ⑤ 的两条成因（重复 `path` / 目录型根与同主干文件型根共存）分别改由装载期 `duplicatePath` 与「entry-keyed 归属的恒等映射」处置——前者模型错误、后者不再产生歧义（生成物由入口直接命中）。`ArchiDriftKind` 因此 **−1 +2**，底座五值不动、三新值末位追加（`siblingOverlap` / `ancestorContainment` 在当前 8 值中的位置按 `as_str` 字典序无关的声明序排列，`ALL` 与 `as_str` 双向对拍）。
 - **两条新判据是纯字符串运算**：范围关系由 `desktop-archi-model`「`path` 范围判定」的同一口径给出（`normalize_root` / 文件型 / 目录型 / 包含 / 交叉），漂移侧 MUST NOT 另写 trim / 前缀比较，MUST NOT 读盘（`pathNotFound` 才是读盘判据）。
-- ① 与 ② 各有一个**名字级对偶**（粒度更细、前置条件是关系已声明且写了 `apis`）：
+- ① 与 ② 各有一个**名字级对偶**（粒度更细、前提是关系已声明且写了 `apis` 或 `types`）：
 
 | # | 名字级对偶 | 定义 | 类别 / 档位 |
 |---|---|---|---|
-| ②ᵃ | 用了没声明（`undeclaredApi`） | 关系写了 `apis`，而代码对该元素对用了 `apis` 之外的名字 | **P2**：恒 `warnings[]` |
-| ①ᵃ | 声明没用（`unusedDeclaration`） | 关系写的名字在扫描事实里没出现 | **P3**：同 ①（有代码 → `errors[]`；无代码 / 不可判 → `warnings[]`） |
+| ②ᵃ | 用了没声明（`undeclaredApi`） | 关系写了 `apis` / `types`，而代码对该元素对用了两张清单之外的名字 | **P2**：恒 `warnings[]` |
+| ①ᵃ | 声明没用（`unusedDeclaration`） | 关系写的名字（`apis` 与 `types` 并集）在扫描事实里没出现 | **P3**：同 ①（有代码 → `errors[]`；无代码 / 不可判 → `warnings[]`） |
 
-- **①/①ᵃ 升格（逐字保留）**：「声明了必须兑现」——假阳防线四条：① 元素无代码 ⇒ `warn`「未激活」；② 引用方文件命中 `scan.unresolved[]` ⇒ `warn`「不可判」；③ 引入方元素零跨元素 import 事实 ⇒ `warn`「依赖事实取不到」；④ `apis` 省略 ⇒ ①ᵃ / ②ᵃ 两桶皆空。
+- **①/①ᵃ 升格（逐字保留）**：「声明了必须兑现」——假阳防线四条：① 元素无代码 ⇒ `warn`「未激活」；② 引用方文件命中 `scan.unresolved[]` ⇒ `warn`「不可判」；③ 引入方元素零跨元素 import 事实 ⇒ `warn`「依赖事实取不到」；④ `apis` 与 `types` 皆省略 ⇒ ①ᵃ / ②ᵃ 两桶皆空。
 - **第三条降级必须是机械判据**：判「引入方零跨元素 import 事实」SHALL 只读本次扫描的 import 事实集，MUST NOT 按语言 / 目录 / 元素 `kind` / 模型来源做启发式。
 - **②/②ᵃ 永不进 `errors`（逐字保留）**：「有实现无声明」是读数而非欠债。
 - **两条新判据同属 P2（读数）**：范围交叉是「半成品 / 存量」，归属仍能给出唯一答案（最长前缀）⇒ 不进 `passed`；`pathRules` 的 `off` 只关报告、不改判定（归属仍按最长前缀）。
@@ -131,7 +131,7 @@
 - **前置机制：归属面覆盖全部 `path` 非空元素**（逐字保留）：命中唯一最长前缀即归属该元素，与元素档位无关；`scan.matched[]` 因此非空、`unmatchedFiles[]` 只剩真正无元素认领的文件。
 - **`gate` 字段退出定级（逐字保留）**：报告条目里的 `gate` 与 `model.byGate` 保留为事实投影，MUST NOT 参与任何档位判定。
 - **层级逆向并入 ②**：「声明了就合法」是唯一自洽规则；`A -> anc(A)` 由结构校验判。
-- **type-only 算架构依赖**：`import type` 与普通 import 同权；`apis` 的取数同理。
+- **type-only 算架构依赖**：`import type` 与普通 import 同权；`apis` / `types` 的取数同理。
 - **目标未建模**：跨元素 import 的 `to` 元素名不在模型内时 SHALL 记 `warnings[]`（P2），MUST NOT 记 `errors[]`。
 - **结构错**：模型 `structuralErrors` 非空时检查结论 SHALL 为不通过；三类策略分工不变——读取照常（返回结构化错误、绝不 panic）、渲染停摆（画布）、门禁判 fail。
 
@@ -497,12 +497,14 @@ api_buckets(declared: &[String], used: &[String]) -> (Vec<String>, Vec<String>)
   → (used ∖ declared, declared ∖ used)        两侧各自去重 + 字典序
 ```
 
-- **输入口径**：`declared` = 某条 `[[relation]]` 的模型 `apis`（空 = 未声明）；`used` = 该元素对的扫描事实名（`DependencyEdge.names` 按元素对聚合、去重后的并集）。比对 SHALL **逐字符**（MUST NOT 大小写折叠、MUST NOT 驼峰归一——否则判定侧常驻第二处映射规则）。
+- **输入口径**：`declared` = 某条 `[[relation]]` 的模型 `apis ∪ types`（两张清单皆空 = 未声明；并集由 `declared_names` 单点装配，`apis` 在前、`types` 在后、各自原文序）；`used` = 该元素对的扫描事实名（`DependencyEdge.names` 按元素对聚合、去重后的并集）。比对 SHALL **逐字符**（MUST NOT 大小写折叠、MUST NOT 驼峰归一——否则判定侧常驻第二处映射规则）。
 - **两侧对称去重**：同一名字在多文件命中只算一项；输出 SHALL 为稳定字典序，使两消费面对同一元素对输出逐字相同、报告可逐字 diff。
 - **`used` 是 under-approx（已知上限三条，显式登记）**：① Rust 方法调用不可见（`use ... CancelFlag` + `flag.is_set()` 只产 `CancelFlag`）；② 内联限定路径（`exec::SystemCommand::bare(..)` 未写 `use`）不产名；③ **观察根无 workspace 清单时 Rust 事实为零**（本仓现状：清单在 `packages/desktop/src-tauri/Cargo.toml`，crate 发现只读 `root/Cargo.toml` ⇒ 49 条后端关系零事实）。三条都只影响「看得见多少」，MUST NOT 被读成「依赖不存在」。
 - **`declared ∖ used` 的两种成因不可机械分辨（显式豁免「一个值一种成因」）**：(a) 真没用；(b) 写错或看不见。本能力在既有纪律「同一个值 MUST NOT 承载两种缺口」上**显式豁免这一处**——理由是取数面是 under-approx、下限不得靠猜（把 (b) 判红就是假阳）。补偿三条：① 该桶**只落 `observations[]`**，永不进 `status` / `passed`；② 条目 `message` SHALL **并列**两种可能（「可能已不再依赖，也可能名字写错或该依赖以方法调用 / 内联限定路径 / glob 形态存在而扫描看不见」），MUST NOT 只写「没用」；③ 呈现面（`desktop-archi-canvas` 的关系面板）同款并列。
-- **`used ∖ declared` 才是有证据的一侧**：import 是硬事实——模型写了 `apis` 却用了清单外的名字，即可按引入方档位报出（语义与定级见「三类漂移与定级只看引入方」）。
-- **零噪声边界**：关系省略 `apis`（或空数组不被接受）⇒ 两桶皆空、报告零新增条目；`apis` 非空但该元素对零事实 ⇒ 只有 `declared ∖ used` 一桶（另一侧本就为空）。
+- **`used ∖ declared` 才是有证据的一侧**：import 是硬事实——模型写了 `apis` / `types` 却用了两张清单外的名字，即可按引入方档位报出（语义与定级见「三类漂移与定级只看引入方」）。
+- **零噪声边界**：关系省略 `apis` 与 `types`（或空数组不被接受）⇒ 两桶皆空、报告零新增条目；至少一张清单非空但该元素对零事实 ⇒ 只有 `declared ∖ used` 一桶（另一侧本就为空）。
+- **事实面 kind-blind，故只按并集求差**：Rust `use` 不区分值 / 类型，TS 的 `typeOnly` 也只是语句级信号——逐名种类错位（类型名写进 `apis` 等）不在本口径的可见范围内，MUST NOT 用单张清单求差制造「另一张清单全未声明」的假阳。
+- **`declared ∖ used` 的文案按来源清单分组**：`apis` 与 `types` 在解析期已互斥（跨清单同名拒收），故每个未用名可唯一归属；`message` SHALL 形如「apis 中 A / B；types 中 T」，只出非空组。
 - **不缓存、不落盘、不进报告字段**：本函数是纯计算；`used` 的取样成本由消费面自负（命令面按需、drift 面复用既有一次扫描），MUST NOT 引入跨调用缓存。
 
 #### Scenario: 求差逐例
@@ -513,11 +515,16 @@ api_buckets(declared: &[String], used: &[String]) -> (Vec<String>, Vec<String>)
 #### Scenario: 两消费面同源
 
 - **WHEN** 对同一 `(root, from, to)` 分别经 `drift::check` 的对账与 `archi_relation` 命令取两桶
-- **THEN** 两侧的 `used ∖ declared` / `declared ∖ used` 逐名相同；源码审查显示两处都只调 `api_buckets`，无第二份 `contains` / 集合差实现
+- **THEN** 两侧的 `used ∖ declared` / `declared ∖ used` 逐名相同；源码审查显示两处都只调 `declared_names`（并集）与 `api_buckets`，无第二份 `contains` / 集合差实现
 
-#### Scenario: 未填 apis 零噪声
+#### Scenario: types 参与并集对账
 
-- **WHEN** 模型所有关系的 `apis` 均省略，跑一次全量检查
+- **WHEN** 某关系写 `apis = ["A"]`、`types = ["T"]`，代码对该元素对用了 `A`、`T` 与 `B`
+- **THEN** 产出恰一条 `warnings[]`（`kind = undeclaredApi`），`message` 只点名 `B`（`A` / `T` 均不落未声明桶）且写「apis / types 之外的名字」；`declared ∖ used` 为空。另一形态（`types` 的名字未出现）在 `unusedDeclaration` 的 `message` 里按来源清单点名（「types 中 …」）
+
+#### Scenario: 两清单皆省略零噪声
+
+- **WHEN** 模型所有关系的 `apis` 与 `types` 均省略，跑一次全量检查
 - **THEN** `errors` / `warnings` / `observations` 与不加本能力时逐字段相同（零 `undeclaredApi`、零 `unusedDeclaration`）
 
 #### Scenario: 事实面为零时只留观察项且文案并列两种成因
@@ -671,10 +678,10 @@ api_buckets(declared: &[String], used: &[String]) -> (Vec<String>, Vec<String>)
 | `crates/core/archi/src/scan/mod.rs` | 扫描事实面（名字通道） | `ImportFact` / `DependencyEdge` 各增 `names: Vec<String>`（去重 + 字典序单点；空 = 取不到名字）；既有字段与归属 / 排除 / 定级语义逐字不变；`gate = off` 分支零改动 |
 | `crates/core/archi/src/scan/rust.rs` | Rust 取数 | `use` 树同时产出「路径」（供前缀匹配）与「尾段」（供名字）；`Rename` 取被引入名、`Glob` / `self` 不产名；`resolve` 签名与语义零改动（名字不走前缀匹配） |
 | `crates/core/archi/src/scan/ts.rs` | TS / JS 取数 | `ImportDeclaration` 的具名 specifier 与 `ExportFromDeclaration` 的具名清单产名（`type` 前缀剥除）；default / namespace / `export *` 不产名；specifier 解析与 `unresolved` 面零改动 |
-| `crates/core/archi/src/drift/mod.rs` | 两桶对账 + 求差单点 | `pub fn api_buckets(declared: &[String], used: &[String]) -> (Vec<String>, Vec<String>)`；对账后按关系 `apis` 非空产出两桶（`used ∖ declared` 按 `from.gate` 落 `errors` / `warnings`，`declared ∖ used` 落 `observations`），`message` 并列两种成因；既有三类漂移与豁免 / `status` 推导零改动 |
+| `crates/core/archi/src/drift/mod.rs` | 两桶对账 + 求差单点 | `pub fn api_buckets(declared: &[String], used: &[String]) -> (Vec<String>, Vec<String>)`；对账后按关系 `apis` / `types` 至少一张非空产出两桶（对账清单为并集；`used ∖ declared` 按 `from.gate` 落 `errors` / `warnings`，`declared ∖ used` 落 `observations`），`message` 并列两种成因；既有三类漂移与豁免 / `status` 推导零改动 |
 | `crates/core/archi/src/drift/report.rs` | 报告结构与词汇 | `ArchiDriftKind` 增 `UndeclaredApi`（`ALL: [Self; 5]` + `as_str` 线格式 `undeclaredApi`）；`ArchiObservationKind::UnusedDeclaration` 注释由「本期不产出」改为「`declared ∖ used` 时产出」（`ALL` 仍二值）；`ArchiDriftReport` 字段集与 `REPORT_VERSION = 3` 逐字不变 |
 | `crates/core/archi/src/drift/report_test.rs` | 报告面测试 | `ArchiDriftKind::ALL.len()` 4 → 5、`as_str` 逐值对拍随动；新增「`unusedDeclaration` 不进 `status` / `passed`」与「条目键集不变」用例 |
-| `crates/core/archi/tests/corpus/drift/**` | 报告面语料 | 16 份既有金样零变化；**新增 case**（`api-declared-exact` 双桶皆空 / `api-used-not-declared` 缺一项 / `api-declared-not-used` 多一项 / `api-absent` 未填 `apis` 零噪声），各自登记进 `DRIFT_CASES`；golden 只经 `DESKTOP_GOLDEN_REWRITE=1` 显式重写 |
+| `crates/core/archi/tests/corpus/drift/**` | 报告面语料 | 16 份既有金样零变化；**新增 case**（`api-declared-exact` 双桶皆空 / `api-used-not-declared` 缺一项 / `api-declared-not-used` 多一项 / `api-absent` 两清单皆省略零噪声；`types-reconciliation` 并集对账），各自登记进 `DRIFT_CASES`；golden 只经 `DESKTOP_GOLDEN_REWRITE=1` 显式重写 |
 | `crates/core/archi/src/relation.rs`（新，消费面） | 求差第二消费面 | `relation_detail` 调 `api_buckets`（MUST NOT 自写集合差）；本能力只出「求差口径与不缓存」这两条约束，DTO / 命令形状归 `desktop-archi-model` |
 
 ### Function: `crates/core/archi/src/drift/mod.rs`
@@ -682,7 +689,7 @@ api_buckets(declared: &[String], used: &[String]) -> (Vec<String>, Vec<String>)
 | 项 | 变化 | 描述 |
 |---|---|---|
 | `api_buckets` | 新增 | 纯函数求差，两侧去重 + 字典序；`used ∖ declared` / `declared ∖ used` |
-| `check` | 改 | 对账后追加两桶装配（仅对 `apis` 非空的关系）；其余判定 / 豁免 / `status` 推导逐字不变 |
+| `check` | 改 | 对账后追加两桶装配（两清单至少一张非空的关系；对账清单为 `apis ∪ types`）；其余判定 / 豁免 / `status` 推导逐字不变 |
 | `derive_status` / `Report` / `passed` | 零改动 | 结论面不吃 `unusedDeclaration`；`undeclaredApi` 只经 `errors` / `warnings` 既有通道 |
 
 ### API: 词汇与报告
