@@ -227,6 +227,7 @@ desc = "路由表挂载 agent 配置视图"
 from = "Desktop.Shell"
 to = "Desktop.Views.Architecture"
 desc = "路由表挂载架构视图"
+apis = ["ArchitectureView"]
 
 [[relation]]
 from = "Desktop.Shell"
@@ -267,26 +268,33 @@ desc = "经生成的 IPC 绑定取通知类型"
 from = "Desktop.Components.Agent"
 to = "Desktop.Components.Agent.AgentInput"
 desc = "统一出口重导出会话输入框"
+apis = ["AgentInput"]
 
 [[relation]]
 from = "Desktop.Components.Agent"
 to = "Desktop.Components.Agent.AgentSessionView"
 desc = "统一出口重导出整段会话视图"
+apis = ["AgentSessionView"]
+types = ["AgentSessionActions", "AgentSessionViewProps"]
 
 [[relation]]
 from = "Desktop.Components.Agent"
 to = "Desktop.Components.Agent.SessionPanel"
 desc = "barrel 重导出面板组件与其状态类型"
+apis = ["SessionPanel"]
+types = ["SessionPanelState"]
 
 [[relation]]
 from = "Desktop.Components.Agent"
 to = "Desktop.Components.Agent.AgentMessages"
 desc = "统一出口重导出消息列表"
+types = ["AskAnswerActions"]
 
 [[relation]]
 from = "Desktop.Components.Agent"
 to = "Desktop.Components.Agent.AgentBlocks"
 desc = "user 提问折叠复用文本块呈现"
+apis = ["TextBlock"]
 
 [[relation]]
 from = "Desktop.Components.Agent"
@@ -302,11 +310,13 @@ desc = "使用滚动容器原语承载消息块"
 from = "Desktop.Components.Agent.AgentMessages"
 to = "Desktop.Components.Agent.AgentBlocks"
 desc = "逐条消息复用块呈现"
+apis = ["TextBlock", "ThinkingBlock", "ToolPairCard", "isToolPart"]
 
 [[relation]]
 from = "Desktop.Components.Agent.AgentMessages"
 to = "Desktop.Components.Agent.ToolCards"
 desc = "工具调用消息交给卡片呈现"
+apis = ["BUILD_IN_TOOL_CARDS"]
 
 [[relation]]
 from = "Desktop.Components.Agent.AgentMessages"
@@ -322,11 +332,15 @@ desc = "经生成的 IPC 绑定取数与调用"
 from = "Desktop.Components.Agent.AgentSessionView"
 to = "Desktop.Components.Agent.AgentError"
 desc = "错误行交由专门组件呈现"
+apis = ["latestAgentFailure"]
+types = ["AgentFailure"]
 
 [[relation]]
 from = "Desktop.Components.Agent.AgentSessionView"
 to = "Desktop.Components.Agent.AgentMessages"
 desc = "消息列表由独立组件组装"
+apis = ["AgentMessages"]
+types = ["AskAnswerActions"]
 
 [[relation]]
 from = "Desktop.Components.Agent.AgentSessionView"
@@ -347,6 +361,8 @@ desc = "经生成的 IPC 绑定取会话清单"
 from = "Desktop.Components.Agent.SessionPanel"
 to = "Desktop.Components.Agent.AgentSessionView"
 desc = "面板正文复用整段会话视图"
+apis = ["AgentSessionView"]
+types = ["AgentSessionActions"]
 
 [[relation]]
 from = "Desktop.Components.Agent.SessionPanel"
@@ -362,6 +378,7 @@ desc = "头区图标按钮以气泡给出提示"
 from = "Desktop.Components.Agent.ToolCards"
 to = "Desktop.Components.Agent.AgentBlocks"
 desc = "卡片正文复用块呈现"
+apis = ["FinishStepCard", "WebSearchCard"]
 
 [[relation]]
 from = "Desktop.Components.Agent.ToolCards"
@@ -407,6 +424,7 @@ desc = "经生成的 IPC 绑定取数与调用"
 from = "Desktop.Views.AgentDebug"
 to = "Desktop.Components.Agent"
 desc = "复用会话视图与输入框呈现运行记录"
+apis = ["AgentSessionView"]
 
 [[relation]]
 from = "Desktop.Views.AgentDebug"
@@ -462,6 +480,8 @@ desc = "使用按钮与面板原语呈现"
 from = "Desktop.Views.Architecture"
 to = "Desktop.Components.Agent"
 desc = "架构页的对话面板复用会话视图与输入框"
+apis = ["AgentInput", "SessionPanel"]
+types = ["SessionPanelState"]
 
 [[relation]]
 from = "Desktop.Views.Architecture"
@@ -497,6 +517,7 @@ desc = "使用标签页与按钮原语呈现"
 from = "Desktop.Views.Changes"
 to = "Desktop.Views.Architecture"
 desc = "详情页复用架构画布呈现变更影响"
+apis = ["ArchitecturePanel"]
 
 [[relation]]
 from = "Desktop.Views.Changes"
@@ -512,6 +533,7 @@ desc = "详情页组装流程画布"
 from = "Desktop.Views.Changes"
 to = "Desktop.Components.Agent"
 desc = "详情页取问答交互的动作类型"
+types = ["AskAnswerActions"]
 
 [[relation]]
 from = "Desktop.Views.Changes.Agent"
@@ -522,6 +544,8 @@ desc = "经生成的 IPC 绑定取数与调用"
 from = "Desktop.Views.Changes.Agent"
 to = "Desktop.Components.Agent"
 desc = "面板复用会话视图与输入框"
+apis = ["AgentInput", "SessionPanel"]
+types = ["SessionPanelState"]
 
 [[relation]]
 from = "Desktop.Views.Changes.Agent"
@@ -537,6 +561,8 @@ desc = "经生成的 IPC 绑定取数与调用"
 from = "Desktop.Views.Changes.Flow"
 to = "Desktop.Components.Agent"
 desc = "运行记录复用会话视图呈现"
+apis = ["AgentInput", "AgentSessionView"]
+types = ["AgentSessionViewProps", "AskAnswerActions"]
 
 [[relation]]
 from = "Desktop.Views.Changes.Flow"
@@ -552,6 +578,7 @@ desc = "使用节点卡片与按钮原语呈现"
 from = "Desktop.Views.Changes.Flow"
 to = "Desktop.Views.Architecture"
 desc = "运行控制复用架构画布呈现"
+apis = ["ArchitecturePanel"]
 
 [[relation]]
 from = "Desktop.Views.Changes.Flow"
@@ -582,6 +609,8 @@ desc = "使用按钮与表单原语呈现"
 from = "Desktop.Views.Config"
 to = "Desktop.Components.Agent"
 desc = "经共享面板骨架渲染常驻 config 会话面板"
+apis = ["AgentInput", "ConfigApplyScope", "SessionPanel"]
+types = ["SessionPanelState"]
 
 [[relation]]
 from = "Desktop.Views.DbInspector"
@@ -607,6 +636,8 @@ desc = "经生成的 IPC 绑定取数与调用"
 from = "Desktop.Views.Explores"
 to = "Desktop.Components.Agent"
 desc = "对话面板复用会话视图与输入框"
+apis = ["AgentInput", "AgentSessionView"]
+types = ["AgentSessionActions"]
 
 [[relation]]
 from = "Desktop.Views.Explores"

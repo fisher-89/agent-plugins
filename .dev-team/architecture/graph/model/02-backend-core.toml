@@ -67,6 +67,8 @@ summary = "通知词表与扇出点（渠道中立，零基础设施依赖）"
 from = "Backend.Core.Archi"
 to = "Backend.Core.Foundation"
 desc = "模型目录与架构域相对路径派生"
+apis = ["archi_graph_model_dir", "archi_models_dir"]
+types = ["CancelFlag"]
 
 [[relation]]
 from = "Backend.Core.Checks"
@@ -91,16 +93,21 @@ types = ["AgentBlock", "AgentEvent", "AgentEventKind", "AgentMessageRole", "Agen
 from = "Backend.Core.Orchestration"
 to = "Backend.Core.Foundation"
 desc = "变更目录与归档路径派生"
+apis = ["domain_dir_name", "layout", "resolve"]
+types = ["CancelFlag", "Layout", "ReportSlot"]
 
 [[relation]]
 from = "Backend.Core.Orchestration"
 to = "Backend.Core.Notification"
 desc = "终态与停等更新投影为通知词表"
+types = ["Notification", "NotificationKind", "NotificationLevel"]
 
 [[relation]]
 from = "Backend.Core.Orchestration"
 to = "Backend.Core.Workflow"
 desc = "按相位表推进变更并读写流程产物"
+apis = ["INITIALIZE_PHASE_ID", "backtrack_window_section", "change_detail", "checklist_entries", "derive_verdict", "locate_change", "phase_table", "run_finish", "run_start"]
+types = ["ArchiveOutcome", "ArchiveStageOutcome", "BacktrackInput", "BacktrackOption", "BacktrackOutcome", "BacktrackWindowEntry", "ChangeDetail", "ChangeStateRecord", "ChangeStateStore", "ChangeStatus", "ChecklistItem", "DecisionLogOutcome", "OnFail", "PhaseLogInput", "PhaseLogOutcome", "PhaseNextError", "PhaseNextOutcome", "PhaseStartOutcome", "PhaseStateRecord", "RunEdgeEntry", "RunEdgeKind", "RunFinishCommand", "RunNodeEntry", "RunStartCommand", "RunStatus", "RunStepKind", "RunStepStatus", "SessionAnchors", "StepCommand", "StepDefinition", "StepKind", "StepNode", "Verdict"]
 
 [[relation]]
 from = "Backend.Core.Workflow"
@@ -112,3 +119,5 @@ types = ["ModelLevel"]
 from = "Backend.Core.Workflow"
 to = "Backend.Core.Foundation"
 desc = "流程产物与变更目录派生"
+apis = ["is_reserved_path", "resolve"]
+types = ["Layout"]

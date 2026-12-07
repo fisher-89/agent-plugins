@@ -18,6 +18,8 @@ types = ["AskRegistry", "KernelOutput", "ModelLevel", "RunningTurn", "SessionCtx
 from = "Backend.Shell"
 to = "Backend.Core.Archi"
 desc = "架构命令面投影图、模块详情与文档条目"
+apis = ["plan_element_upsert"]
+types = ["ArchiApiCheck", "ArchiApiWriteOutcome", "ArchiChangeSummary", "ArchiDriftReport", "ArchiFileTree", "ArchiGraph", "ArchiModuleDetail", "ArchiRelationDetail", "CheckInput", "ElementSpec", "GateTier"]
 
 [[relation]]
 from = "Backend.Shell"
@@ -29,11 +31,14 @@ types = ["ConfigDiagnostic", "WorkspaceConfig"]
 from = "Backend.Shell"
 to = "Backend.Core.Foundation"
 desc = "命令面的工作区解析与目录定位"
+apis = ["domain_dir_name", "resolve"]
+types = ["CancelFlag"]
 
 [[relation]]
 from = "Backend.Shell"
 to = "Backend.Core.Notification"
 desc = "通知命令面装配扇出点与事件投影"
+types = ["Hub", "Notification", "NotificationFeedbackInput", "NotificationPage", "Sink"]
 
 [[relation]]
 from = "Backend.Shell"
@@ -44,6 +49,8 @@ desc = "变更流程的运行控制会话与事件通知"
 from = "Backend.Shell"
 to = "Backend.Core.Workflow"
 desc = "变更读写、查询与相位表装配"
+apis = ["iso_from_millis", "locate_change", "phase_table", "read_artifact"]
+types = ["ArchiveOutcome", "ArtifactEnvelope", "ChangeDetail", "ChangeList", "ChangeRunEdgeRecord", "ChangeStateStore", "ChangeStatus", "CreateOutcome", "DeleteOutcome", "ExploreScanEntry", "PromoteOutcome", "SessionAnchors"]
 
 [[relation]]
 from = "Backend.Shell"
@@ -54,11 +61,13 @@ desc = "agent 回合组装与会话运行端口"
 from = "Backend.Shell"
 to = "Backend.Infra.ArchiRuntime"
 desc = "架构门禁 runner 的构造与注入"
+types = ["LocalArchiCheck", "LocalArtifactGenerate"]
 
 [[relation]]
 from = "Backend.Shell"
 to = "Backend.Infra.ChecksRuntime"
 desc = "三类检查门禁执行体的端口装配"
+types = ["ProcessMutation", "ProcessStaticCheck", "ProcessTestExecution"]
 
 [[relation]]
 from = "Backend.Shell"
