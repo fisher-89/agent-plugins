@@ -253,7 +253,7 @@ Evaluator 会话 SHALL 以 `finish_step` 工具收口（协议定义见 desktop-
 
 决策 prompt SHALL 渲染**变更目录**一行（紧随开头一句、不改变既有段序与段内容）：`openspec/changes/<change>/`（`<change>` 取 `DecisionInput.change`，即 change **目录名**；MUST NOT 用 `change_id`——它是 UUID，拼出的路径不存在），并注明提案与变更范围见该目录的 `proposal.md`。该行**只补路径、不预抽内容**：agent 自行决定读不读、读哪一段（把内容塞进 prompt 会多一处文件解析与一处文本裁剪，且 `proposal.md` 形态可能漂移）。
 
-决策 prompt SHALL 增「覆盖率不足的归因框架」段，且注入口径 SHALL 为**粗门控**：`input.phase == "test-execution"` 时恒注入（纯测试失败也会看到该段，属噪声但无害；MUST NOT 为区分「测试失败」与「覆盖率不达标」给 `DecisionInput` 增失败类别字段——那要多一字段 + 一处填充 + 一处测试，收益不足）。段内容 SHALL 给出三类根因与各自的责任相位：
+决策 prompt SHALL 增「覆盖率不足的归因框架」段，且注入口径 SHALL 为**粗门控**：`input.phase == "test-execution"` 时恒注入（纯测试失败也会看到该段，属噪声但无害；MUST NOT 为区分「测试失败」与「覆盖率不达标」给 `DecisionInput` 增失败类别字段——那要多一字段 + 一处填充 + 一处测试，收益不足）。段首 SHALL 给出判定单位：覆盖率与突变结论按 `test-design.md` 的模块级章节聚合，不按单文件归因——同一模块的多个文件失败 / 覆盖不足按一个模块单元决定回退；内部文件不在直接测试单元内，其覆盖缺口不单独触发回退（test-only 补测按 proposal 范围）。段内容 SHALL 给出三类根因与各自的责任相位：
 
 - **① 用例设计遗漏**（契约 / 文档已描述的场景、场景异常、边界没有对应用例）⇒ 回溯 `test-design`，重做测试设计；
 - **② 文档落后于代码**（契约没跟上实现）⇒ 回溯契约写权相位（requirement 的 `dev-design` / test-only 的 `code-analyze`；`proposal` 亦可承接），修订接口定义并重走生成；
@@ -261,7 +261,7 @@ Evaluator 会话 SHALL 以 `finish_step` 工具收口（协议定义见 desktop-
 
 **③ 的止损 SHALL 写进同一段**：此类问题往往是存量债务，修复可能牵动本次变更范围之外的模块 ⇒ agent 动手前 SHALL 对比 `proposal.md` 的「变更范围」：改动落在范围内 ⇒ `backtrack` 到契约写权相位；需要范围外重构 ⇒ `stop`（`reason` MUST 写清**根因**（哪个模块的哪条依赖 / 接口设计不合理）、**影响面**（需要动哪些范围外的文件 / 模块）、**建议**（是否值得单开变更））或先经 `ask_user_question` 征询用户后再决定——MUST NOT 擅自动范围外的代码。段位置 SHALL 在「失败清单」之后、「可回溯白名单」之前（先给判断依据，再给可选动作）；非 `test-execution` 相位的决策 prompt MUST NOT 含该段。
 
-决策 prompt SHALL 另增「架构契约资产缺失的归因」段，注入口径同样为**粗门控**：`input.phase ∈ {"code-analyze", "test-design"}` 时恒注入，两相位文案分述。code-analyze 段 SHALL 说明本相位是 test-only 的契约写权相位（回溯本相位重做即可补落盘；白名单含 proposal 时也可回溯 proposal；其它非写权相位不能补）；test-design 段 SHALL 说明 T11 类失败的责任相位是白名单内的契约写权相位（`proposal` / `dev-design` / `code-analyze`——测试向工作流没有 `dev-design`，由 `code-analyze` 承接），重做 `test-design` 不能补落盘（该相位没有模型写权）。两段均 SHALL 要求回溯目标从白名单内选择，白名单不含写权相位时 `stop` 并说明缺口；段位置 SHALL 与覆盖率归因段同位（失败清单之后、可回溯白名单之前）；其它相位的决策 prompt MUST NOT 含该段。
+决策 prompt SHALL 另增「架构契约资产缺失的归因」段，注入口径同样为**粗门控**：`input.phase ∈ {"code-analyze", "test-design"}` 时恒注入，两相位文案分述。code-analyze 段 SHALL 说明本相位是 test-only 的契约写权相位（回溯本相位重做即可补落盘；白名单含 proposal 时也可回溯 proposal；其它非写权相位不能补）；test-design 段 SHALL 说明 T11 / T14 类失败的责任相位是白名单内的契约写权相位（`proposal` / `dev-design` / `code-analyze`——测试向工作流没有 `dev-design`，由 `code-analyze` 承接）：T11 重做 `test-design` 不能补落盘（该相位没有模型写权）；T14 由同一契约写权相位对齐 `design.md` 与接口定义（同名 / 同签名 / 同类型），或由设计决定在 `design.md` 明写「接口面留白 / 无可用契约」及原因。两段均 SHALL 要求回溯目标从白名单内选择，白名单不含写权相位时 `stop` 并说明缺口；段位置 SHALL 与覆盖率归因段同位（失败清单之后、可回溯白名单之前）；其它相位的决策 prompt MUST NOT 含该段。
 
 决策决议的兑现 SHALL 依赖「每个 fail 条目只触发一次决策」语义：决策会话挂账（decision_session_id）后的同一条目 MUST NOT 重复触发决策分叉（该条目已进入过决策，不再重复分叉）。唯一合法重入路径 SHALL 为决策 backtrack——写面改写最新条目 `backtrack_to` → 下一轮 `phase_next` 的回溯分支先手接管路由（走不到两道分叉判断）→ 目标相位真执行 → 新落账 fail 条目无决策标记，触发点对新条目照常生效。MUST NOT 以「放行同相位重跑」作为兑现面：删掉该幂等闸后，fail 过的相位在重做 pass 后仍会因最新 fail 条目再次分叉、相位永不执行，直烧到 `MAX_ROUNDS=20` 硬失败。
 
@@ -331,12 +331,12 @@ Evaluator 会话 SHALL 以 `finish_step` 工具收口（协议定义见 desktop-
 #### Scenario: 覆盖率归因段按相位注入且段序固定
 
 - **WHEN** 分别以 `phase = "test-execution"` 与 `phase = "implement"` 组装决策 prompt
-- **THEN** 前者含三类根因（① 用例设计遗漏 → test-design、② 文档落后于代码 → 契约写权相位（dev-design / code-analyze / proposal）、③ 依赖 / 接口设计不合理 → 同一写权相位）与 ③ 的止损（范围外 ⇒ `stop`，`reason` 含根因 / 影响面 / 建议；或先经 `ask_user_question`）；后者零该段、零残留标题。前者段索引起点 SHALL 大于「失败清单」段末、小于「可回溯白名单」段起点（先判断依据、后可选动作）；粗门控如实成立（纯测试失败也会注入，属已接受的噪声）
+- **THEN** 前者含判定单位（按 `test-design.md` 模块级章节聚合，不按单文件归因；内部文件覆盖缺口不单独触发回退）与三类根因（① 用例设计遗漏 → test-design、② 文档落后于代码 → 契约写权相位（dev-design / code-analyze / proposal）、③ 依赖 / 接口设计不合理 → 同一写权相位）与 ③ 的止损（范围外 ⇒ `stop`，`reason` 含根因 / 影响面 / 建议；或先经 `ask_user_question`）；后者零该段、零残留标题。前者段索引起点 SHALL 大于「失败清单」段末、小于「可回溯白名单」段起点（先判断依据、后可选动作）；粗门控如实成立（纯测试失败也会注入，属已接受的噪声）
 
 #### Scenario: 契约资产归因段仅 code-analyze / test-design 注入
 
 - **WHEN** 分别以 `phase = "code-analyze"` / `phase = "test-design"` 与 `phase = "test-execution"` / `phase = "implement"` 组装决策 prompt
-- **THEN** 前两者各含「架构契约资产缺失的归因」段（各恰一处）：code-analyze 段指出本相位即 test-only 写权相位（重做可补落盘，白名单含 proposal 时也可回溯 proposal）；test-design 段指出责任相位是白名单内的契约写权相位（`proposal` / `dev-design` / `code-analyze`；测试向工作流没有 `dev-design`，由 `code-analyze` 承接），重做 test-design 不能补落盘；后两者零该段、零残留标题；该段与覆盖率归因段同位（失败清单之后、可回溯白名单之前）
+- **THEN** 前两者各含「架构契约资产缺失的归因」段（各恰一处）：code-analyze 段指出本相位即 test-only 写权相位（重做可补落盘，白名单含 proposal 时也可回溯 proposal）；test-design 段指出 T11 / T14 的责任相位是白名单内的契约写权相位（`proposal` / `dev-design` / `code-analyze`；测试向工作流没有 `dev-design`，由 `code-analyze` 承接），T11 重做 test-design 不能补落盘，T14 由同一写权相位对齐两侧；后两者零该段、零残留标题；该段与覆盖率归因段同位（失败清单之后、可回溯白名单之前）
 
 #### Scenario: 变更目录渲染为目录名而非 id
 

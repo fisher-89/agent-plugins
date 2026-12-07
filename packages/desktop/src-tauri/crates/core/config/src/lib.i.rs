@@ -31,25 +31,25 @@ pub enum TestFramework {
     Pytest,
 }
 
-/// 覆盖率三阈值（百分点 0–100，恒有值）：文件显式设值原样保留，未设 / 非法一律吃默认（80 / 70 / 75）。消费方拿到的永远是可用数值，故 MUST NOT 再为「未设」留分支——「这个数是默认值还是用户设的」只由诊断承载。
+/// 覆盖率三阈值（百分点 0–100，恒有值）：文件显式设值原样保留，未设 / 非法一律吃默认（70 / 60 / 65）。消费方拿到的永远是可用数值，故 MUST NOT 再为「未设」留分支——「这个数是默认值还是用户设的」只由诊断承载。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct CoverageThresholds {
-    /// 行覆盖率阈值（默认 80）
+    /// 行覆盖率阈值（默认 70）
     pub lines: f64,
-    /// 分支覆盖率阈值（默认 70）
+    /// 分支覆盖率阈值（默认 60）
     pub branches: f64,
-    /// 函数覆盖率阈值（默认 75）
+    /// 函数覆盖率阈值（默认 65）
     pub functions: f64,
 }
 
-/// 变异测试配置（`score` 恒有值，另两项无默认）：三档的区别是**缺省语义不同**——阈值缺省吃 70，执行目录与排除面缺省即「不注入」，故后者是可空而非带默认值。
+/// 变异测试配置（`score` 恒有值，另两项无默认）：三档的区别是**缺省语义不同**——阈值缺省吃 60，执行目录与排除面缺省即「不注入」，故后者是可空而非带默认值。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct MutationConfig {
     /// 突变执行目录（相对该 suite 的 `root`）；null = 未设，由执行侧自行推算并夹回 workspace 根。
     pub cwd: Option<String>,
-    /// 变异测试得分阈值（百分点，默认 70）
+    /// 变异测试得分阈值（百分点，默认 60）
     pub score: f64,
     /// 突变工具 sandbox 的复制排除 glob（相对突变执行目录，原样注入、不 trim 不去重）；null = 不注入，即默认零排除面。
     pub ignore_patterns: Option<Vec<String>>,

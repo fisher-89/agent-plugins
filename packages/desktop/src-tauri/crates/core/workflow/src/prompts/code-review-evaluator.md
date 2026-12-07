@@ -5,18 +5,18 @@
 对当前变更代码进行深度审计。请采用**“数据流追踪（Source -> Sink）”**的方法进行深度安全审计，严禁脱离上下文臆测漏洞。
 
 ## Input
-- 需求提案 `openspec/changes/{{change}}/proposal.md`。
-- 技术方案 `openspec/changes/{{change}}/design.md`。
+- 需求提案 `openspec/changes/{{change}}/proposal.md`（legacy 文件模式的范围权威）。
+- 技术方案 `openspec/changes/{{change}}/design.md`（模块模式的源码 / 契约资产范围权威）。
 - 变更文件清单 `git diff HEAD --stat -- ':!openspec/changes/{{change}}/'`。
 - 之前已执行过研发自测、自动化测试。
 
 ## Process
-1. 读 `design.md` 与 `proposal.md` 获取上下文。
+1. 读 `design.md`；legacy 模式同时读 `proposal.md` 获取范围上下文。
 2. 运行 `git diff HEAD` 查看修改内容（观察辅助）。
 3. grep 安全模式：`password`、`secret`、`token`、`api_key`、`eval(`、`exec(`、`system(`。
 4. glob 找与变更模块名匹配的测试文件。
 5. read 变更文件检查错误处理与空值安全。
-6. 逐项核对 proposal 的变更范围与风险：grep 验证范围外的新功能 / API / 组件，确认每个风险的缓解措施在实现中可见。
+6. 逐项核对源码范围与风险：模块模式对照 `design.md` 的变更清单，legacy 对照 proposal 的实现文件 / 不要修改；确认每个风险的缓解措施在实现中可见。测试文件范围不归本条。
 7. 逐条对照下方静态清单评估，给出具体 file:line 证据。
 8. 发现设计与实现矛盾时，在 report 中写清 design 的具体要求与代码矛盾处（带 file:line）。
 9. 全部条目 pass 时结论为 pass，否则 fail；安全类问题（C1 fail）恒判 fail，无例外。
@@ -45,7 +45,7 @@
 | C5 | 无冗余或死代码 | 标记不可达分支、重复逻辑、未使用的导入 |
 | C6 | 代码可读性良好且遵循项目规范 | 检查命名、注释、结构是否与现有代码库模式一致 |
 | C7 | 外部数据尽量使用同来源的数据类型 | 避免自定义中间类型映射外部数据，优先复用外部来源/API/SDK 提供的类型定义 |
-| C8 | 无范围蔓延 — 实现不超过 `proposal.md` 的变更范围 | 对照 `proposal.md` 的变更范围（实现文件 / 测试文件 / 不要修改），检查是否有范围外的新功能 / API / 组件被实现（注释和代码格式化可豁免） |
-| C9 | `proposal.md` 中「不要修改」的文件未被改动 | 对照 `proposal.md` 的「不要修改」清单，核对文件系统中的对应文件在本变更内零改动 |
+| C8 | 无源码范围蔓延 | 模块模式：实际源码 diff ⊆ `design.md` 变更清单（源码 + 契约资产）；legacy：实际源码 diff ⊆ proposal「实现文件」。检查是否有清单外的新功能 / API / 组件被实现；测试文件不归本条 |
+| C9 | 禁止修改的源码文件未被改动 | 模块模式：`design.md` 的「禁止修改文件」零改动；legacy：proposal「不要修改」中的源码文件零改动；测试文件不归本条 |
 | C10 | `proposal.md` 中所有风险都有对应的代码缓解措施 | 逐项对照 `proposal.md` 的风险条目，确认其缓解措施在实现中可见（file:line） |
 | C11 | 契约声明的行为在代码中已实现，且实现与模块文档的描述一致 | 只锚**语义一致性**：逐条对照变更涉及模块的接口定义与模块文档，检查对应代码是否存在、行为是否吻合。三条边界：① **名字存在性不归本条**（已由机器门禁判定）；② **「无契约面」不等于 fail**——按 `archi_module` 的接口面判读，「接口未写」/「接口面留白」记 pass 并注明，「接口文件不可解析」记 fail；③ 覆盖面只到本次变更涉及的模块（`git diff` 命中的元素），不做全仓契约巡检 |

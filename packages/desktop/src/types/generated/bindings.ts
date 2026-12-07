@@ -1913,14 +1913,14 @@ export type ConfigExtraField = {
 
 /**
  *  覆盖率阈值（百分点 0–100）：三阈值恒有值——文件显式设值原样保留，
- *  未设 / 非法吃默认（80 / 70 / 75）。
+ *  未设 / 非法吃默认（70 / 60 / 65）。
  */
 export type CoverageThresholds = {
-	/**  行覆盖率阈值（默认 80） */
+	/**  行覆盖率阈值（默认 70） */
 	lines: number | null,
-	/**  分支覆盖率阈值（默认 70） */
+	/**  分支覆盖率阈值（默认 60） */
 	branches: number | null,
-	/**  函数覆盖率阈值（默认 75） */
+	/**  函数覆盖率阈值（默认 65） */
 	functions: number | null,
 };
 
@@ -2232,7 +2232,7 @@ export type ModelInfo = {
 };
 
 /**
- *  变异测试配置：`score` 恒有值（未设 / 非法吃默认 70）；`cwd` 无默认；
+ *  变异测试配置：`score` 恒有值（未设 / 非法吃默认 60）；`cwd` 无默认；
  *  `ignore_patterns` 无默认（未设时执行侧不注入）。
  */
 export type MutationConfig = {
@@ -2241,7 +2241,7 @@ export type MutationConfig = {
 	 *  LCA(suite root, 测试执行目录, config 文件目录) 计算并夹回 workspace root）
 	 */
 	cwd: string | null,
-	/**  变异测试得分阈值（默认 70） */
+	/**  变异测试得分阈值（默认 60） */
 	score: number | null,
 	/**
 	 *  sandbox 复制排除 glob（相对 mutation 执行目录；`Some` 原样注入

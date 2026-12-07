@@ -203,12 +203,13 @@ fn parameters的evaluator臂enum逐值对拍八份语料() {
             "test-design",
             &[
                 "T1", "T2", "T3", "T4", "T5", "T6", "T7", "T8", "T9", "T10", "T11", "T12", "T13",
+                "T14",
             ],
         ),
         ("implement", &["I1", "I2", "I3", "I4", "I5", "I6", "I7"]),
         (
             "test-gen",
-            &["G1", "G2", "G3", "G4", "G5", "G6", "G7", "G8"],
+            &["G1", "G2", "G3", "G4", "G5", "G6", "G7", "G8", "G9"],
         ),
         (
             "code-review",
@@ -257,17 +258,17 @@ fn parameters的evaluator臂enum逐值对拍八份语料() {
 }
 
 // ---------------------------------------------------------------------------
-// 边界（源码自证）：清单 ID 序随动面的回归锚——test-design 语料由 T11 扩到 T13 后，
-// 期望数据只随动、断言语义不变，派生仍单源（module-definition-test-unit-alignment）
+// 边界（源码自证）：清单 ID 序随动面的回归锚——test-design 语料由 T11 扩到 T14、
+// test-gen 由 G8 扩到 G9 后，期望数据只随动、断言语义不变，派生仍单源（module-definition-test-unit-alignment）
 // ---------------------------------------------------------------------------
 
-/// 边界：派生单源——`finish.rs` 代码行零清单 ID 字面量（`T12` / `T13` 不得被硬编码进
+/// 边界：派生单源——`finish.rs` 代码行零清单 ID 字面量（`T12` / `T13` / `T14` 不得被硬编码进
 /// 派生逻辑，否则期待值随动就会变成改第二份清单副本），`id.enum` 仍走
 /// `checklist_entries` 单源派生。
 #[test]
 fn finish_rs零第二份清单副本_派生仍走checklist_entries() {
     let own = code_lines(&source_of("src/finish.rs"));
-    for id in ["T12", "T13"] {
+    for id in ["T12", "T13", "T14"] {
         let literal = format!("{}{}{}", QUOTE, id, QUOTE);
         assert!(
             !own.contains(literal.as_str()),

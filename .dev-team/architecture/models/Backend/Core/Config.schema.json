@@ -43,32 +43,32 @@
     },
     "CoverageThresholds": {
       "type": "object",
-      "description": "覆盖率三阈值（百分点 0–100，恒有值）：文件显式设值原样保留，未设 / 非法一律吃默认（80 / 70 / 75）。消费方拿到的永远是可用数值，故 MUST NOT 再为「未设」留分支——「这个数是默认值还是用户设的」只由诊断承载。",
+      "description": "覆盖率三阈值（百分点 0–100，恒有值）：文件显式设值原样保留，未设 / 非法一律吃默认（70 / 60 / 65）。消费方拿到的永远是可用数值，故 MUST NOT 再为「未设」留分支——「这个数是默认值还是用户设的」只由诊断承载。",
       "properties": {
         "lines": {
           "type": "number",
           "minimum": 0,
           "maximum": 100,
-          "description": "行覆盖率阈值（默认 80）"
+          "description": "行覆盖率阈值（默认 70）"
         },
         "branches": {
           "type": "number",
           "minimum": 0,
           "maximum": 100,
-          "description": "分支覆盖率阈值（默认 70）"
+          "description": "分支覆盖率阈值（默认 60）"
         },
         "functions": {
           "type": "number",
           "minimum": 0,
           "maximum": 100,
-          "description": "函数覆盖率阈值（默认 75）"
+          "description": "函数覆盖率阈值（默认 65）"
         }
       },
       "required": ["lines", "branches", "functions"]
     },
     "MutationConfig": {
       "type": "object",
-      "description": "变异测试配置（`score` 恒有值，另两项无默认）：三档的区别是**缺省语义不同**——阈值缺省吃 70，执行目录与排除面缺省即「不注入」，故后者是可空而非带默认值。",
+      "description": "变异测试配置（`score` 恒有值，另两项无默认）：三档的区别是**缺省语义不同**——阈值缺省吃 60，执行目录与排除面缺省即「不注入」，故后者是可空而非带默认值。",
       "properties": {
         "cwd": {
           "type": ["string", "null"],
@@ -78,7 +78,7 @@
           "type": "number",
           "minimum": 0,
           "maximum": 100,
-          "description": "变异测试得分阈值（百分点，默认 70）"
+          "description": "变异测试得分阈值（百分点，默认 60）"
         },
         "ignorePatterns": {
           "type": ["array", "null"],

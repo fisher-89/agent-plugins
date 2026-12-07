@@ -1521,7 +1521,7 @@ fn suite_includes_excludes类型违例none加诊断_空数组与缺失合法() {
 }
 
 // ---------------------------------------------------------------------------
-// load：coverage 阈值（0–100 值域、prefault 80/70/75）
+// load：coverage 阈值（0–100 值域、prefault 70/60/65）
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -1533,9 +1533,9 @@ fn coverage缺失三阈值吃默认并逐字段记default_applied() {
     let report = load(ws.root());
 
     let coverage = &report.config.tests[0].coverage;
-    assert_eq!(coverage.lines, 80.0);
-    assert_eq!(coverage.branches, 70.0);
-    assert_eq!(coverage.functions, 75.0);
+    assert_eq!(coverage.lines, 70.0);
+    assert_eq!(coverage.branches, 60.0);
+    assert_eq!(coverage.functions, 65.0);
     for key in ["lines", "branches", "functions"] {
         assert!(
             has_diag(
@@ -1560,9 +1560,9 @@ fn coverage非对象与null三阈值全默认并记invalid_value() {
         let report = load(ws.root());
 
         let coverage = &report.config.tests[0].coverage;
-        assert_eq!(coverage.lines, 80.0);
-        assert_eq!(coverage.branches, 70.0);
-        assert_eq!(coverage.functions, 75.0);
+        assert_eq!(coverage.lines, 70.0);
+        assert_eq!(coverage.branches, 60.0);
+        assert_eq!(coverage.functions, 65.0);
         assert!(
             has_diag(&report, &DiagnosticKind::InvalidValue, "tests[0].coverage"),
             "coverage={value} 应记 InvalidValue"
@@ -1594,11 +1594,11 @@ fn coverage阈值越界该字段吃默认记invalid_value_合法同侪不受波�
     // （coverage 对象 JSON 片段, 越界字段, 该字段默认值）——lines / branches /
     // functions 三字段各覆盖，值域外侧逐点
     let cases: [(&str, &str, f64); 5] = [
-        (r#"{"lines": -1}"#, "lines", 80.0),
-        (r#"{"lines": -0.5}"#, "lines", 80.0),
-        (r#"{"branches": 100.1}"#, "branches", 70.0),
-        (r#"{"functions": 101}"#, "functions", 75.0),
-        (r#"{"lines": 200}"#, "lines", 80.0),
+        (r#"{"lines": -1}"#, "lines", 70.0),
+        (r#"{"lines": -0.5}"#, "lines", 70.0),
+        (r#"{"branches": 100.1}"#, "branches", 60.0),
+        (r#"{"functions": 101}"#, "functions", 65.0),
+        (r#"{"lines": 200}"#, "lines", 70.0),
     ];
     for (coverage, key, default) in cases {
         let ws = TempWs::new("coverage-out-of-range");
@@ -1633,7 +1633,7 @@ fn coverage阈值越界该字段吃默认记invalid_value_合法同侪不受波�
     ));
     let report = load(ws.root());
     let coverage = &report.config.tests[0].coverage;
-    assert_eq!(coverage.lines, 80.0);
+    assert_eq!(coverage.lines, 70.0);
     assert_eq!(coverage.branches, 88.0, "合法同侪原样保留");
     assert_eq!(coverage.functions, 0.0, "端点 0 合法保留");
     assert_eq!(report.diagnostics.len(), 1, "仅 lines 一条违例");
@@ -1655,9 +1655,9 @@ fn coverage阈值非数值吃默认并逐字段记invalid_value() {
     let report = load(ws.root());
 
     let coverage = &report.config.tests[0].coverage;
-    assert_eq!(coverage.lines, 80.0);
-    assert_eq!(coverage.branches, 70.0);
-    assert_eq!(coverage.functions, 75.0);
+    assert_eq!(coverage.lines, 70.0);
+    assert_eq!(coverage.branches, 60.0);
+    assert_eq!(coverage.functions, 65.0);
     for key in ["lines", "branches", "functions"] {
         assert!(
             has_diag(
@@ -1684,7 +1684,7 @@ fn mutation缺失_score吃默认记default_applied_cwd为none无诊断() {
 
     let mutation = &report.config.tests[0].mutation;
     assert_eq!(mutation.cwd, None, "cwd 无默认：缺失为 None");
-    assert_eq!(mutation.score, 70.0);
+    assert_eq!(mutation.score, 60.0);
     assert!(
         has_diag(
             &report,
@@ -1716,7 +1716,7 @@ fn mutation非对象与null同走默认处置加invalid_value() {
 
         let mutation = &report.config.tests[0].mutation;
         assert_eq!(mutation.cwd, None);
-        assert_eq!(mutation.score, 70.0);
+        assert_eq!(mutation.score, 60.0);
         assert!(
             has_diag(&report, &DiagnosticKind::InvalidValue, "tests[0].mutation"),
             "mutation={value} 应记 InvalidValue"
@@ -1743,7 +1743,7 @@ fn mutation_score越界或非数值吃默认记invalid_value_cwd非法none加诊
 
         let report = load(ws.root());
 
-        assert_eq!(report.config.tests[0].mutation.score, 70.0);
+        assert_eq!(report.config.tests[0].mutation.score, 60.0);
         assert!(
             has_diag(
                 &report,
@@ -1760,7 +1760,7 @@ fn mutation_score越界或非数值吃默认记invalid_value_cwd非法none加诊
     ws.write_config(r#"{"tests": [{"root": "a", "framework": "bun", "mutation": {"cwd": 5}}]}"#);
     let report = load(ws.root());
     assert_eq!(report.config.tests[0].mutation.cwd, None);
-    assert_eq!(report.config.tests[0].mutation.score, 70.0);
+    assert_eq!(report.config.tests[0].mutation.score, 60.0);
     assert!(has_diag(
         &report,
         &DiagnosticKind::InvalidValue,
@@ -3533,9 +3533,9 @@ fn validate数值边界_合法越界与缺省各自处置() {
     assert_eq!(lines_of(&suite(json!(0))), 0.0, "下界 0 合法");
     assert_eq!(lines_of(&suite(json!(90.0))), 90.0, "整数写法的浮点原样");
     assert_eq!(lines_of(&suite(json!(-0.0))), 0.0, "-0.0 落在 [0,100]");
-    assert_eq!(lines_of(&suite(json!(-1))), 80.0, "负值越界吃默认");
-    assert_eq!(lines_of(&suite(json!(101))), 80.0, "上界外吃默认");
-    assert_eq!(lines_of(&suite(json!(null))), 80.0, "显式 null 吃默认");
+    assert_eq!(lines_of(&suite(json!(-1))), 70.0, "负值越界吃默认");
+    assert_eq!(lines_of(&suite(json!(101))), 70.0, "上界外吃默认");
+    assert_eq!(lines_of(&suite(json!(null))), 70.0, "显式 null 吃默认");
 
     for (tag, candidate) in [
         ("negative", suite(json!(-1))),

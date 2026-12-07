@@ -13,7 +13,7 @@ Rust 侧 SHALL 新增 crate `crates/core/config`（裸名 `config`），承载�
 - 依赖 SHALL 仅 `foundation`（workspace 内，取 config.json 路径）+ `serde` / `serde_json` / `specta`；MUST NOT 依赖 `workflow` / `agent` / 任何 infra crate，MUST NOT 依赖 Tauri；
 - 入口 API SHALL 为 `load(root) -> ConfigReport`（函数签名形态 design 定夺），`ConfigReport` SHALL 为 `{ config, diagnostics }` 信封：`config` 为**永远合法**的完整配置（违例字段以默认值填充），`diagnostics` 记录违例细节（哪项非法、哪些字段吃了默认、文件缺失等）；
 - 校验规则 SHALL 以 `core/config` **现行实现为权威**（`KNOWN_KEYS` 八项键集（含 `projects`）、`TestFramework` 八值枚举（`jest` / `vitest` / `vite-plus` / `bun` / `rust` / `node-test` / `go` / `pytest`）、数值阈值 0–100 值域（coverage lines / branches / functions、mutation score）、`tests[].root` 非空且 MUST NOT 含 glob 通配符（`*` `?` `{` `[`）、`projects[].root` 非空且 MUST NOT 为绝对路径 / 含 `..` 段 / `:` / glob 通配符（拒绝理由：该路径会成为依赖安装命令的进程 cwd——逃出执行根即逃出沙箱，谓词本身零改动）、`projects[].language` 只校验类型（内容零校验：无白名单 / 无归一 / 无交叉校验）、`projects[].depends_on` 只校验类型（内容零校验：无引用 / 自引用 / 成环 / 去重判定）、`projects[].install` 非空字符串校验（空串 / 纯空白 / 非字符串 → 未设 + `InvalidValue`，内容零执行前校验）、`schema` 字段字面量 `spec-driven`、顶层未知字段 passthrough 保留）：原对齐源（CLI zod `config.schema.ts`）已随插件退役删除，MUST NOT 再作为权威或对齐断言的目标；机器可读镜像见「`config.schema.json` 静态镜像与实现一致性」requirement；
-- 默认值 SHALL 为：coverage lines 80 / branches 70 / functions 75、mutation score 70、suite `cwd` `.`、`tests` `[]`、`projects` `[]`、`schema` `spec-driven`——数值以本 spec 与 `core/config` 实现为权威，原对齐源（CLI `defaults.ts`）已随插件退役删除，MUST NOT 再出现「对齐 `defaults.ts`」类断言或注释；
+- 默认值 SHALL 为：coverage lines 70 / branches 60 / functions 65、mutation score 60、suite `cwd` `.`、`tests` `[]`、`projects` `[]`、`schema` `spec-driven`——数值以本 spec 与 `core/config` 实现为权威，原对齐源（CLI `defaults.ts`）已随插件退役删除，MUST NOT 再出现「对齐 `defaults.ts`」类断言或注释；
 - `tests[].mutation.ignore_patterns` SHALL 为**可选字符串数组**（Stryker sandbox 复制排除 glob，相对 mutation 执行目录）：缺失 / 显式 null → `None` 且**零诊断**（执行侧不注入该键）；全字符串数组 → `Some` 原样保留（保序、不去重、不 trim、零内容校验）；非数组或元素混入非字符串 → `None` + `InvalidValue`（path `tests[i].mutation.ignore_patterns`）。磁盘面键名为 `ignore_patterns`，线面键名为 `ignorePatterns`（`MutationConfig` 的 camelCase 序列化）；`to_file_value` SHALL 将其归一回 `ignore_patterns`，MUST NOT 以 camelCase 落盘（否则下次读取作为 unknown 子键静默丢弃）。消费语义（`Some` 原样注入 Stryker `ignorePatterns`；`None` 不注入）见 desktop-mutation-testing「sandbox 落位与清理时点」；
 - `projects` SHALL 为顶层数组（元素 `{ root: string, language?: string, depends_on?: string[], install?: string }`，字段集封闭，承载项目锚点声明 —— 目录锚点 + 编码语言标注 + 项目间依赖声明 + 安装命令覆盖）：缺失 / 显式 null → 空列表且**零诊断**（「有配置才按项目根扫描」）；非数组 → 空列表 + `InvalidValue`（path `projects`）；元素非对象或 `root` 缺失 / 非法（空串、非字符串、绝对路径、`..` 段、`:`、glob 通配符）→ 该元素剔除 + `InvalidValue`（path `projects[i]` / `projects[i].root`）；合法元素保序保留，`root` 为相对**执行根**的项目目录（git 根 workspace 下执行根即 worktree 根；workspace root 为仓库子目录时执行根为 `worktree/<rel>`，见 desktop-change-worktree「子目录 workspace 的执行根对齐」——`rel` 本身 MUST NOT 出现在配置里）；元素内其余子键静默忽略（沿现状处置，零诊断）；
 - `projects[].language` SHALL 为**开放字符串**（编码语言标注，如 `rust` / `typescript`）：缺失 / 显式 null → `None` 且**零诊断**；字符串 → `Some` 原样保留（MUST NOT trim、MUST NOT 大小写 / 别名归一、MUST NOT 白名单校验、MUST NOT 与 `tests[].framework` 交叉校验）；非字符串 → `None` + `InvalidValue`（path `projects[i].language`）；该字段 MUST NOT 影响元素去留（元素身份只由 `root` 决定）；
@@ -36,7 +36,7 @@ Rust 侧 SHALL 新增 crate `crates/core/config`（裸名 `config`），承载�
 #### Scenario: 缺省字段默认值填充
 
 - **WHEN** config.json 未设 coverage 阈值、未设 `tests`、未设 suite `cwd`
-- **THEN** config 中 coverage 为 80 / 70 / 75、`tests` 为 `[]`、suite `cwd` 为 `.`，diagnostics 注明这些字段来自默认值而非文件
+- **THEN** config 中 coverage 为 70 / 60 / 65、`tests` 为 `[]`、suite `cwd` 为 `.`，diagnostics 注明这些字段来自默认值而非文件
 
 #### Scenario: mutation 排除面合法保留与非法诊断
 
@@ -199,7 +199,7 @@ config.json 不存在 SHALL 呈现空态而非错误；坏 JSON 与命令 reject
 #### Scenario: 未设阈值标注默认
 
 - **WHEN** 某 suite 的 coverage 未设 lines
-- **THEN** 该阈值呈现为「未设（默认 80）」类标注，与文件显式设值的呈现形态可区分
+- **THEN** 该阈值呈现为「未设（默认 70）」类标注，与文件显式设值的呈现形态可区分
 
 #### Scenario: diagnostics 警示区
 

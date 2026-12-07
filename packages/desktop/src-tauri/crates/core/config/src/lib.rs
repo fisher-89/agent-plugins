@@ -33,17 +33,17 @@ const SCHEMA_LITERAL: &str = "spec-driven";
 /// suite 执行目录默认值（缺省为仓库根 `.`）
 const SUITE_CWD_DEFAULT: &str = ".";
 
-/// 行覆盖率阈值默认值（80）
-const COVERAGE_LINES_DEFAULT: f64 = 80.0;
+/// 行覆盖率阈值默认值（70）
+const COVERAGE_LINES_DEFAULT: f64 = 70.0;
 
-/// 分支覆盖率阈值默认值（70）
-const COVERAGE_BRANCHES_DEFAULT: f64 = 70.0;
+/// 分支覆盖率阈值默认值（60）
+const COVERAGE_BRANCHES_DEFAULT: f64 = 60.0;
 
-/// 函数覆盖率阈值默认值（75）
-const COVERAGE_FUNCTIONS_DEFAULT: f64 = 75.0;
+/// 函数覆盖率阈值默认值（65）
+const COVERAGE_FUNCTIONS_DEFAULT: f64 = 65.0;
 
-/// 变异测试得分阈值默认值（70）
-const MUTATION_SCORE_DEFAULT: f64 = 70.0;
+/// 变异测试得分阈值默认值（60）
+const MUTATION_SCORE_DEFAULT: f64 = 60.0;
 
 /// 顶层已知字段集合：其余键全部 passthrough 进 [`WorkspaceConfig::extra`]。
 const KNOWN_KEYS: [&str; 8] = [
@@ -112,20 +112,20 @@ impl TestFramework {
 }
 
 /// 覆盖率阈值（百分点 0–100）：三阈值恒有值——文件显式设值原样保留，
-/// 未设 / 非法吃默认（80 / 70 / 75）。
+/// 未设 / 非法吃默认（70 / 60 / 65）。
 #[derive(Debug, Clone, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct CoverageThresholds {
-    /// 行覆盖率阈值（默认 80）
+    /// 行覆盖率阈值（默认 70）
     pub lines: f64,
-    /// 分支覆盖率阈值（默认 70）
+    /// 分支覆盖率阈值（默认 60）
     pub branches: f64,
-    /// 函数覆盖率阈值（默认 75）
+    /// 函数覆盖率阈值（默认 65）
     pub functions: f64,
 }
 
 impl Default for CoverageThresholds {
-    /// 全默认基线：80 / 70 / 75。
+    /// 全默认基线：70 / 60 / 65。
     fn default() -> Self {
         Self {
             lines: COVERAGE_LINES_DEFAULT,
@@ -135,7 +135,7 @@ impl Default for CoverageThresholds {
     }
 }
 
-/// 变异测试配置：`score` 恒有值（未设 / 非法吃默认 70）；`cwd` 无默认；
+/// 变异测试配置：`score` 恒有值（未设 / 非法吃默认 60）；`cwd` 无默认；
 /// `ignore_patterns` 无默认（未设时执行侧不注入）。
 #[derive(Debug, Clone, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -143,7 +143,7 @@ pub struct MutationConfig {
     /// 突变执行目录（相对 `tests[].root`；未设为 `None`，Stryker 由消费者按
     /// LCA(suite root, 测试执行目录, config 文件目录) 计算并夹回 workspace root）
     pub cwd: Option<String>,
-    /// 变异测试得分阈值（默认 70）
+    /// 变异测试得分阈值（默认 60）
     pub score: f64,
     /// sandbox 复制排除 glob（相对 mutation 执行目录；`Some` 原样注入
     /// Stryker，`None` 不注入——默认空排除面）
@@ -151,7 +151,7 @@ pub struct MutationConfig {
 }
 
 impl Default for MutationConfig {
-    /// 全默认基线：`cwd` 未设、score 70、排除面无（不注入）。
+    /// 全默认基线：`cwd` 未设、score 60、排除面无（不注入）。
     fn default() -> Self {
         Self {
             cwd: None,

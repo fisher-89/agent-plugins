@@ -29,7 +29,7 @@
 
 即 6 executor + 8 evaluator。`code-analyze` 为 test-only 工作流相位，executor / evaluator 双档俱在（`code-analyze-planner` / `code-analyze-evaluator`，装配见 `CODE_ANALYZE_STEPS` 相位表的 `include_str!` 字面路径）；其中 `code-analyze-planner` 是该工作流的契约作者（写权与工具面同 `dev-design-planner`）。code-review / acceptance 为 evaluator-only 相位，SHALL NOT 存在对应 executor md（`executor: None` 不变）。test-execution 为确定性相位，executor / evaluator 双档俱缺（`executor: None` / `evaluator: None`，与 archive 同形）——其「首败即交决策」语义由门禁步声明 `OnFail::Escalate` 承载（见 desktop-workflow-write-face「相位定义有序 step 序列与 artifact 清单」与 desktop-change-orchestration「verdict fail 直接决策分叉」），MUST NOT 以角色 spec 存在性表达。每文件 SHALL 含角色定位（`## Role` 段：身份 / 职责自述）与阶段要求（输入 / 过程 / 输出 / 约束的桌面化表述；章节标题可按文件采用 Role / Task / Input / Output / Rules 等英文短标题，不要求逐文件同构）；8 个 evaluator 文件另 SHALL 含 `## Check List` 静态清单表（检查项 ID + 检查项 + 判断依据）。
 
-**acceptance 与 code-review 的判据分工**：acceptance-evaluator SHALL 只按 `proposal.md` 的目标（验收标准）判断目标是否达成，并 SHALL 可自行构建 / 运行 / 执行测试做真实验收；其验收动作 MUST NOT 影响生产数据（数据库 / 应用启动类验证在临时副本或独立数据根进行）。文档 / 契约 / 配置类 AC 的达成证据 SHALL 为被点名产物在盘（或真实执行输出），MUST NOT 以「由前置检查 / 工具承接」代替。代码级验收（范围蔓延、`不要修改` 清单、风险缓解措施可见性）SHALL 归 code-review-evaluator 的静态清单（C8 / C9 / C10），MUST NOT 在 acceptance 重复。
+**acceptance 与 code-review 的判据分工**：acceptance-evaluator SHALL 只按 `proposal.md` 的目标（验收标准）判断目标是否达成，并 SHALL 可自行构建 / 运行 / 执行测试做真实验收；其验收动作 MUST NOT 影响生产数据（数据库 / 应用启动类验证在临时副本或独立数据根进行）。文档 / 契约 / 配置类 AC 的达成证据 SHALL 为被点名产物在盘（或真实执行输出），MUST NOT 以「由前置检查 / 工具承接」代替。代码级验收（**源码**范围蔓延、禁止修改源码、风险缓解措施可见性）SHALL 归 code-review-evaluator 的静态清单（C8 / C9 / C10），MUST NOT 在 acceptance 重复；C8 / C9 的源码范围权威：模块模式为 `design.md` 变更清单，legacy 为 `proposal.md`「实现文件」；测试文件范围不在 code-review，也不按模块检查。
 
 #### Scenario: 清单齐全与确定性相位无角色文件
 
@@ -107,21 +107,23 @@
 - **`proposal-planner`（拓扑相位）** SHALL 指示七件事：
   1. **拓扑定稿**——元素与边经 `archi_element` / `archi_relation` 维护（参数面即字段清单、坏文本零落盘；工具表达不了的才用 `write` / `edit` 手改——**口径**：「表达不了」= 批量整理与同层手排序）；只为**已确定**的元素与关系落笔，设计未定的拓扑写入「风险」或待决问题，MUST NOT 静默留空。
   2. **登记预测**——`path` / `entry` / `apis` 按当前认识写（登记的真值在 dev-design 定稿，本相位写的是预测值，可被下游纠正）。
-  3. **文档初稿**——本 change 涉及元素的模块文档（理由）写初稿，路径经 `archi_module` 取（勿手拼目录），且 MUST NOT 在文档里列接口（导出名归接口定义）。
+  3. **文档初稿**——仅对模型已声明的元素写模块文档（理由）初稿，路径经 `archi_module` 取（勿手拼目录）；元素未声明 / 无架构资产时记「待设计相位登记后补」，MUST NOT 手拼路径；文档 MUST NOT 列接口（导出名归接口定义）。
   4. **两条禁令**——MUST NOT 写接口定义（`.schema.json` 归 dev-design / code-analyze）、MUST NOT 调 `archi_generate`（生成物的渲染输入只有接口定义，本相位没有可渲染的东西）。
-  5. **契约资产清单（本变更新增，T11 的锚）**——`proposal.md` 的「变更范围 - 实现文件」MUST 列出本 change 的**架构契约资产**条目（模块文档 / 接口定义 / 模型声明变更），使 `test-design-evaluator` 的 T11 与 `code-analyze-evaluator` 的 CA9 有可核对的对象；MUST NOT 只写源码文件。
-  6. **测试范围的计量单位（本变更新增）**——「变更范围 - 测试文件」SHALL 以**模块**为计量单位、以该模块的**接口协议**为表述口：一个模块计一处测试范围（其下源文件按 `模块 -> 文件` 二级从属），MUST NOT 按源文件的公开导出逐条铺开；模块无接口定义时才退回按文件计。proposal 只定范围粒度，MUST NOT 展开到操作 / 类型级（接口面的键名归契约写权相位与测试设计）。
+  5. **范围双模式与契约资产清单（T11 / CA9 的锚）**——二选一且 MUST NOT 混写：**模块模式（有架构资产）**写 `### 涉及模块` + 可选 `### 禁止修改模块`，不写实现 / 测试文件表；架构契约资产清单归 `design.md`。**legacy 文件模式（无架构资产）**保留 `### 实现文件` / `### 测试文件` / `### 不要修改`，`### 实现文件` 仍列出架构契约资产（模块文档 / 接口定义 / 模型声明）。
+  6. **测试范围不在 proposal**——模块模式不在本相位列测试文件；legacy 模式的 `### 测试文件` 按文件计，不展开到操作 / 类型级。
   7. **自查**——写完用 `archi_drift`（本相位起命中矩阵）与 `archi_module`（结构诊断）自查；**撤权后的自查边界**：`archi_drift` 报出的 `entry` / `apis` / schema / doc 类问题属下游相位职责，本相位只处理拓扑类（缺元素 / 缺边 / `kind`）。
 - **`dev-design-planner` / `code-analyze-planner`（登记与接触面相位）** SHALL 指示五件事：
-  1. **登记定稿**——`path` / `entry` / `relation.apis` 按代码与磁盘事实定稿（`entry` 决定生成物落点、FQN 是接口定义的路径根、`apis` 的取值域是代码导出名）。
-  2. **接口定义与理由**——`archi_api` 起草（`bootstrap` 取双草稿 / `link` 算引用）→ 接口写 `.schema.json`（坏文本零落盘）、理由写模块文档（定稿）；**接口面留白（无对外约定）就写空 schema（`$defs {}` + `properties {}`），MUST NOT 编造导出**。
+  1. **登记定稿与源码文件范围**——`path` / `entry` / `relation.apis` 按代码与磁盘事实定稿（`entry` 决定生成物落点、FQN 是接口定义的路径根、`apis` 的取值域是代码导出名）；**变更清单是源码文件范围的唯一权威**（implement / code-review 以它为准）。模块模式：覆盖 proposal `### 涉及模块` 与 AC，契约资产入清单，`### 禁止修改模块` 经模型覆盖翻译为文件、记录在 `### 禁止修改文件` 且 MUST NOT 入清单；proposal 模块与模型归属不一致时以模型归属重分组并说明。legacy 模式：覆盖 proposal「变更范围 - 实现文件」，`### 不要修改` 的源码文件同样记录在 `### 禁止修改文件`。
+  2. **接口定义与理由**——`archi_api` 起草（`bootstrap` 取双草稿 / `link` 算引用）→ 接口写 `.schema.json`（坏文本零落盘）、理由写模块文档（定稿）；**接口面留白（无对外约定）就写空 schema（`$defs {}` + `properties {}`），MUST NOT 编造导出**。模型在盘时，本次新建 / 补登记的元素先 `archi_element` 登记，再写模块文档与接口定义；无架构资产（legacy）不登记，按文件级范围执行；proposal 只写已声明元素初稿。
   3. **生成物**——`archi_generate` 刷新生成物，MUST NOT 手改生成物；零产出是正常形态。
   4. **MUST NOT 改拓扑**——缺元素 / 缺边 / `kind` 错不是本相位可修的东西：停下并说明，由用户裁决 `backtrack` 回 proposal（或改用架构页会话）；MUST NOT 在本相位「顺手补个元素 / 连条边」。
   5. **自查**——`archi_drift` 与 `archi_module` 双查；`code-analyze` 另加**执行前提**（见下条）。
 - **`code-analyze-planner` 的执行前提（本变更新增）**：该相位是 test-only 的契约作者，但**只做逆测绘与契约维护，不改实现**。故 SHALL 明写前提——「待分析模块的实现已就位（`path` 下有源文件、能通过既有测试）」；**前提不成立即停**：按缺陷类型 `backtrack` 或 `stop` 告知用户，MUST NOT 在前提不成立时扩大写权去补实现。门禁的 P3 家族（声明有、实现无）在该相位报 `error` 时，指向的正是「**实现还没到位**」而非相位内缺陷——该表述 MUST NOT 被写成「本相位可以改实现」。
 - **设计顺序（本变更改为跨相位）**：`proposal` 先边界与依赖（拓扑）；`dev-design` / `code-analyze` 再定接触面（接口键）、最后写理由（文档散文）。三段的先后 MUST NOT 倒置（先写理由再改接口会让文档反复重写）；单相位内部仍守「先接触面、后理由」。
-- **`test-design-planner` 的契约资产核对**：该 md SHALL 说明 `archi_module` 返回的**接口面**是**用例派生的唯一来源**——有契约面时把每个操作与每个具名类型（纯引用除外）作为 `#### 待测功能` 的派生输入，`### <左侧> -> <测试文件>` 的左侧写**模块 FQN**；并 SHALL 明写四件事：① **接口定义是手写真相，MUST NOT 用 grep 源码导出的方式替代它**；② 设计期只判**契约面覆盖**这一个静态事实，**覆盖率归因 MUST NOT 写进 `test-design.md`**；③ **章节粒度**——有效契约且入口已声明的模块恰一个模块级章节（MUST NOT 按源文件拆章），其余按源文件出章节（判据与映射见「测试单元粒度与测试文件落点由契约面与入口共同决定」）；④ **契约资产核对**——`proposal.md`「变更范围 - 实现文件」列出的架构契约资产（模块文档 / 接口定义 / 模型声明）必须先在盘，缺失时在 `## 不可测试项` 如实记录，MUST NOT 以「由桌面端检查工具承接」一类措辞转交。该 md MUST NOT 复述 `$defs` / `x-function` / `$ref` 等接口字段名。
-- **`test-design-evaluator` 的 T11（语义随本变更收紧）**：T11「架构契约资产已落盘」的对象 SHALL 为 `proposal.md`「变更范围 - 实现文件」中属于架构契约资产的条目（模块文档 / 接口定义 / 架构模型声明）——proposal 侧现已**被要求**列出该清单（见上），故 T11 不再是空转判据；「由桌面端检查工具承接」不构成落地证据。T1–T10 既有判据逐字保留。
+- **`test-design-planner` 的契约资产核对**：该 md SHALL 说明 `archi_module` 返回的**接口面**是**测试面的唯一来源**——有效契约时把每个操作与每个具名类型（纯引用除外）作为 `#### 待测功能` 的派生输入，`### <左侧> -> <测试文件>` 的左侧写**模块 FQN**；测试范围 SHALL 以 proposal 的范围模式为上限（模块模式 = `### 涉及模块`；legacy = proposal 文件范围 / design 文件清单）。并 SHALL 明写七件事：① **接口定义是手写真相，MUST NOT 用 grep 源码导出的方式替代它**；② 设计期只判**契约面覆盖**这一个静态事实，**覆盖率归因 MUST NOT 写进 `test-design.md`**；③ **章节粒度**——入口已声明的模块恰一个模块级章节（MUST NOT 按源文件拆章，模块内文件不得另立文件级章节），入口未声明或明说无入口才按源文件出章节（判据与映射见「测试单元粒度与测试文件落点由契约面与入口共同决定」）；④ **契约资产核对**——模块模式读 `design.md` 变更清单中的架构契约资产（模块文档 / 接口定义 / 模型声明），legacy 读 `proposal.md`「变更范围 - 实现文件」；必须先在盘，缺失时在 `## 不可测试项` 如实记录，MUST NOT 以「由桌面端检查工具承接」一类措辞转交；⑤ **契约与 `design.md` 一致性核对**——`design.md` 的公共 API / 类型新增或修改条目必须能在接口定义找到对应 op / 具名类型，否则在 `## 不可测试项` 点名登记（评估 T14 判 fail）；接口定义留白时 `design.md` 明写留白与原因，用例条件取 `design.md` 与 spec；⑥ **`## 间接覆盖`**——内部文件不生成直接用例，登记到映射表；⑦ **测试文件清单唯一表达**——章节标题右侧就是测试文件清单，修改既有测试文件也必须出现在章节右侧，MUST NOT 另立 `## 测试文件` 表。该 md MUST NOT 复述 `$defs` / `x-function` / `$ref` 等接口字段名。
+- **清单 ID 序的消费面（本变更新增）**：`test-design-evaluator` 的 Check List 由 T1–T11 扩为 T1–T14（三条新判据见「测试单元粒度与测试文件落点由契约面与入口共同决定」），而 `finish_step` evaluator 形态的 `id.enum` SHALL 仍由 `checklist_entries(prompt)` 派生（单源，见 `desktop-change-orchestration`「checklist 项标题的搬运与权威校验」）——故测试面中硬编码清单 ID 序的既有守卫 SHALL **同批随动**为 `T1`…`T14`；**断言语义 MUST NOT 改变**（仍逐值且有序；用例名、八相位结构、其余七个相位的期望序、语料份数断言与同用例的 `id.enum` 对拍段逐字不变）。MUST NOT 为清单在 orchestration 或测试面另立副本，MUST NOT 把 T12 / T13 / T14 硬编码进 `finish.rs` 的派生逻辑；漏登任何一处守卫即测试红。
+- **test-gen 清单 ID 序**：`test-gen-evaluator` 的 Check List 由 G1–G8 扩为 G1–G9（G9 见「测试生成按 test-design 章节落点执行」）；`phase_table_test.rs` 的项数与 ID 序守卫与 `finish_test.rs` 的期望 ID 序 SHALL 同批随动为 `G1`…`G9`，断言语义与其余相位不变；MUST NOT 把 G9 硬编码进 `finish.rs` 的派生逻辑。
+- **`test-design-evaluator` 的 T11**：T11「架构契约资产已落盘」的对象 SHALL 为模块模式的 `design.md` 变更清单中的架构契约资产（模块文档 / 接口定义 / 架构模型声明），或 legacy 模式的 `proposal.md`「变更范围 - 实现文件」中的对应条目；「由桌面端检查工具承接」不构成落地证据。T1–T10 既有判据逐字保留。
 - **清单 ID 序的消费面（本变更新增）**：`test-design-evaluator` 的 Check List 由 T1–T11 扩为 T1–T13（两条新判据见「测试单元粒度与测试文件落点由契约面与入口共同决定」），而 `finish_step` evaluator 形态的 `id.enum` SHALL 仍由 `checklist_entries(prompt)` 派生（单源，见 `desktop-change-orchestration`「checklist 项标题的搬运与权威校验」）——故测试面中硬编码清单 ID 序的既有守卫 SHALL **同批随动**为 `T1`…`T13`；**断言语义 MUST NOT 改变**（仍逐值且有序；用例名、八相位结构、其余七个相位的期望序、语料份数断言与同用例的 `id.enum` 对拍段逐字不变）。MUST NOT 为清单在 orchestration 或测试面另立副本，MUST NOT 把 T12 / T13 硬编码进 `finish.rs` 的派生逻辑；漏登任何一处守卫即测试红。
 - **`implementation-generator` 的契约纪律句**（逐字沿用）：① **不改契约**（接口定义与模块文档受相位锁保护，改了会被拒，校验失败时守住「坏文本零落盘」）；② **生成物新鲜度自查**（改完代码用 `archi_api` 自查，本相位无 `archi_generate`，据响应指路转告用户）；③ **两条出路**（契约对就**改代码追上它**；契约确实不可实现或写错，就停下来说明冲突，由用户裁决）；④ **继承生成物类型**（先整读 `.i.*`，类型以它为准，MUST NOT 重复声明同名类型）。
 - **`code-analyze-evaluator` 的 CA9 与 `code-review-evaluator` 的 C11**（逐字沿用）：CA9 核对接口定义在盘（留白空 schema 也算在盘）与模型已声明接口面；C11 判「契约声明的行为在代码中已实现」，名字存在性不归本条、无契约面记 pass 并注明、覆盖面只到本次变更涉及的模块。
@@ -153,24 +155,24 @@
 #### Scenario: test-design-planner 读接口定义而非 grep 源码
 
 - **WHEN** 读取 `test-design-planner.md`
-- **THEN** 含 `archi_module` 的两句用法：**用例派生的唯一来源**（每个操作与每个具名类型（纯引用除外）⇒ `#### 待测功能`；模块级章节左侧写模块 FQN）与「接口定义是手写真相、MUST NOT 用 grep 源码导出替代它」的边界句；另含「设计期只判契约面覆盖」「覆盖率归因 MUST NOT 进 `test-design.md`」两句；「不得 grep 源文件导出声明或虚构条目」的既有禁令逐字仍在场；`$defs` / `x-function` / `$ref` 等接口字段名零命中
+- **THEN** 含 `archi_module` 的两句用法：**测试面的唯一来源**（每个操作与每个具名类型（纯引用除外）⇒ `#### 待测功能`；入口已声明的模块级章节左侧写模块 FQN）与「接口定义是手写真相、MUST NOT 用 grep 源码导出替代它」的边界句；另含「设计期只判契约面覆盖」「覆盖率归因 MUST NOT 进 `test-design.md`」「用例条件取 `design.md` 与 spec」三句；「不得 grep 源文件导出声明或虚构条目」的既有禁令逐字仍在场；`$defs` / `x-function` / `$ref` 等接口字段名零命中
 
 #### Scenario: 有契约面时按模块根分章并派生待测功能
 
 - **WHEN** 读取 `test-design-planner.md` 与 `test-design-evaluator.md`，对照某有契约面模块的 `test-design.md`
-- **THEN** 三级标题形如 `[模块 FQN] -> [测试文件路径]`（有效契约且入口已声明的模块恰一个章节，MUST NOT 按源文件拆章；入口未声明者按源文件出章节）、`#### 待测功能` 的条目与接口面的每个操作 / 每个具名类型（纯引用除外；evaluator T10 以 schema 词汇表达为 `x-function` 键与非纯 `$ref` 的 `$defs` 类型）**一一对应**；evaluator 的 Check List 含 T8-U1（左侧按粒度判：模块级 = 模块 FQN / 文件级 = 文件路径）、T2（双向一致）、T10（契约面覆盖）、T11（架构契约资产已落盘）、T12（模块级章节唯一）与 T13（落点由入口派生）；`test-design.md` 全文零覆盖率归因字样（该归因归 test-execution 的决策步）
+- **THEN** 三级标题形如 `[模块 FQN] -> [测试文件路径]`（入口已声明的模块恰一个章节，MUST NOT 按源文件拆章，模块内文件不得另立文件级章节；入口未声明或明说无入口者按源文件出章节）、`#### 待测功能` 的条目与接口面的每个操作 / 每个具名类型（纯引用除外；evaluator T10 以 schema 词汇表达为 `x-function` 键与非纯 `$ref` 的 `$defs` 类型）**一一对应**；evaluator 的 Check List 含 T8-U1（左侧按粒度判：模块级 = 模块 FQN / 文件级 = 文件路径）、T2（双向一致）、T10（契约面覆盖）、T11（架构契约资产已落盘）、T12（入口已声明模块恰一个模块级章节）、T13（落点由入口派生）与 T14（`design.md` 与接口协议一致）；`test-design.md` 全文零覆盖率归因字样（该归因归 test-execution 的决策步）
 
 #### Scenario: 测试设计前架构契约资产已落盘
 
-- **WHEN** 读取 `proposal.md`「变更范围 - 实现文件」、`test-design.md` 的 `## 不可测试项` 与 `test-design-evaluator.md` 的 T11
-- **THEN** proposal 列出的架构契约资产（模块文档 / 接口定义 / 模型声明）逐条有落盘判据：路径在盘、模型声明已是 proposal 明示的目标状态（T11 以 `api = none → declared` 为示例）、AC 要求接口协议的模块接口定义在盘且模型已声明接口面；T11 明确生成物（索引与 `.i.*`）与源码文件不归本条
+- **WHEN** 读取 `design.md` 变更清单（模块模式）或 `proposal.md`「变更范围 - 实现文件」（legacy）、`test-design.md` 的 `## 不可测试项` 与 `test-design-evaluator.md` 的 T11
+- **THEN** 对应契约资产（模块文档 / 接口定义 / 模型声明）逐条有落盘判据：路径在盘、模型声明已是目标状态（T11 以 `api = none → declared` 为示例）、AC 要求接口协议的模块接口定义在盘且模型已声明接口面；T11 明确生成物（索引与 `.i.*`）与源码文件不归本条
 - **AND** `test-design.md` 以「由桌面端检查工具承接」转交契约资产不构成落地证据（T11 fail），planner 在资产缺失时如实记录于 `## 不可测试项`
 
 #### Scenario: 清单 ID 序的两处守卫同批随动
 
 - **WHEN** 读取 `test-design-evaluator.md` 的 `## Check List`、`finish_step` evaluator 形态参数面的 `id.enum`，以及测试面两处清单守卫
-- **THEN** 清单为 T1–T13；`id.enum` 逐值有序等于 `checklist_entries` 的 ID 序（`finish.rs` 零 diff、零第二份清单副本）
-- **AND** `.../workflow/src/write/phase_table_test.rs` 的 `evaluator语料逐份项数与id序列守卫`（`test-design` 13 项）与 `.../core/orchestration/src/finish_test.rs` 的 `parameters的evaluator臂enum逐值对拍八份语料`（期望 ID 序 `T1`…`T13`）**同批**随动；两处的断言语义（逐值且有序）、用例名、其余七个相位的期望序与语料份数断言逐字不变；`prompt_test.rs` 的 `T11` needle 零改动（T11 语义不变、与清单项数无关）
+- **THEN** 清单为 T1–T14；`id.enum` 逐值有序等于 `checklist_entries` 的 ID 序（`finish.rs` 零 diff、零第二份清单副本）
+- **AND** `.../workflow/src/write/phase_table_test.rs` 的 `evaluator语料逐份项数与id序列守卫`（`test-design` 14 项）与 `.../core/orchestration/src/finish_test.rs` 的 `parameters的evaluator臂enum逐值对拍八份语料`（期望 ID 序 `T1`…`T14`）**同批**随动；两处的断言语义（逐值且有序）、用例名、其余七个相位的期望序与语料份数断言逐字不变；`prompt_test.rs` 的 `T11` needle 零改动（T11 语义不变、与清单项数无关）
 
 #### Scenario: code-review C11 只判语义一致性
 
@@ -204,16 +206,15 @@
 - **WHEN** 读取 `proposal-planner.md` / `dev-design-planner.md` / `code-analyze-planner.md`
 - **THEN** 三份都含「拓扑 / 登记」的分层表述与判据句（该字段的值能否从代码或磁盘事实读出）；`proposal-planner` 含「拓扑定稿 + 登记预测 + 文档初稿」与两条禁令（MUST NOT 写接口定义 / MUST NOT 调 `archi_generate`）与自查边界（只处理拓扑类问题）；`dev-design-planner` / `code-analyze-planner` 含「登记定稿 + 接口定义 + 模块文档 + 生成物」与「MUST NOT 改拓扑（缺元素 / 缺边 / `kind` 错 ⇒ 回 proposal）」；三份均零字段形态长表、零架构域路径模板、零工具响应字段复述
 
-#### Scenario: proposal 列出契约资产清单
+#### Scenario: proposal 范围双模式与契约资产归属
 
-- **WHEN** 读取 `proposal-planner.md` 的输出节与 `test-design-evaluator.md` 的 T11
-- **THEN** 前者含「『变更范围 - 实现文件』MUST 列出架构契约资产（模块文档 / 接口定义 / 模型声明）」一句；后者 T11 以该清单为核对对象并明写「『由桌面端检查工具承接』不构成落地证据」；两处的资产类别名逐字一致
+- **WHEN** 读取 `proposal-planner.md`、`proposal-evaluator.md`、`test-design-evaluator.md` 与 `dev-design-evaluator.md`
+- **THEN** proposal 的范围二选一且 MUST NOT 混写：模块模式写 `### 涉及模块` + 可选 `### 禁止修改模块`，不写实现 / 测试文件表，契约资产清单归 `design.md`；legacy 文件模式（无架构资产）保留 `### 实现文件` / `### 测试文件` / `### 不要修改`，`### 实现文件` 仍列契约资产。proposal-evaluator R2 按模式判；T11 / CA9 模块模式读 `design.md` 变更清单、legacy 读 proposal
 
-#### Scenario: 测试范围按模块计量
+#### Scenario: 测试文件由 test-design 章节定义
 
-- **WHEN** 读取 `proposal-planner.md` 的约束节与某 test-only change 的「变更范围 - 测试文件」
-- **THEN** 约束节含五串：`以**模块**为计量单位` / `接口协议` / `模块 -> 文件` 二级从属 / `不按源文件的公开导出逐条铺开` / `退回按文件计`；另含一句边界「本相位只定范围粒度，不展开到操作 / 类型级」
-- **AND** 该表按模块列范围（一个模块一处，其下源文件按二级从属），且零操作 / 类型级枚举要求——计量单位与表述口在场即为满足；proposal MUST NOT 因此产出模块分组或测试文件落点（落点由 `test-design` 按入口派生，见「测试单元粒度与测试文件落点由契约面与入口共同决定」）
+- **WHEN** 读取 `test-design-planner.md` / `test-design-evaluator.md` / `test-gen-generator.md` / `test-gen-evaluator.md`
+- **THEN** `### <左侧> -> <测试文件>` 章节标题右侧是测试文件清单的唯一表达；修改既有测试文件也必须出现在章节右侧。test-gen 按章节右侧落点生成 / 核对，G1–G9 不变；code-review 不检查测试文件范围
 
 #### Scenario: code-analyze 的执行前提
 
@@ -260,7 +261,7 @@
 - `dev-design-planner` SHALL 保留「新增文件 / 修改文件」子表、`code-analyze-planner` SHALL 保留「被测文件」子表，两者**同形**（同一组字段名与顺序；差异只在子表语义）；子表 MUST NOT 新增「测试单元」列——粒度由 `test-design` 判，`design.md` 只登记归属与意图。
 - **无归属**：不属于任何模块分组的文件 SHALL 单列 `### 无归属` 段，每条 MUST 写原因；允许两类（不在任何模块的覆盖范围内 / 落在两个元素范围重叠处——范围重叠只到 `warn`，重叠形态的模型能存在，这类文件确实可能有两解），禁止两类（模块覆盖范围之内的实现文件——应留在模块分组内做补充测试；为图省事而拆出的文件）。
 - 模型已声明入口的模块 MUST 写出该入口；未声明 MUST NOT 编造（含「按语言约定推定默认入口」一类补法）——未声明的后果（测试降级为文件级）交由「测试单元粒度与测试文件落点由契约面与入口共同决定」承接。
-- 判据：`dev-design-evaluator` 的 D10 与 `code-analyze-evaluator` 的 CA2 SHALL 各增补四条归属判据——① 每个变更文件恰在一个模块分组或无归属；② 分组与归属读数一致（MUST NOT 把覆盖内的文件塞进无归属，也 MUST NOT 把覆盖外的文件挂进模块）；③ 无归属逐条写原因；④ 模型已声明入口的模块必须写出该字段。两份 evaluator 的既有判据（D1–D9 / CA1、CA3–CA9）逐字保留。
+- 判据：`dev-design-evaluator` 的 D10 与 `code-analyze-evaluator` 的 CA2 SHALL 各增补四条归属判据——① 每个变更文件恰在一个模块分组或无归属；② 分组与归属读数一致（MUST NOT 把覆盖内的文件塞进无归属，也 MUST NOT 把覆盖外的文件挂进模块）；③ 无归属逐条写原因；④ 模型已声明入口的模块必须写出该字段。两条另 SHALL 含契约一致性判据：本次修改意图为行为变化的模块，`design.md` 的公共 API / 类型新增或修改条目必须与接口定义一致（同名 / 同签名 / 同类型）；接口定义留白时 `design.md` 必须明写留白与原因。两条的变更清单覆盖判据 SHALL 按 proposal 范围模式分支：模块模式覆盖 `### 涉及模块` 与 AC，契约资产入清单，禁止修改模块翻译文件记录在 `### 禁止修改文件` 且不入清单；legacy 模式覆盖 proposal 实现文件。两份 evaluator 的既有判据（D1–D9 / CA1、CA3–CA9）逐字保留。
 
 #### Scenario: 模块分组的三要素与「无测试单元列」禁令
 
@@ -285,48 +286,84 @@
 
 - **WHEN** 读取 `dev-design-evaluator.md` 的 D10 与 `code-analyze-evaluator.md` 的 CA2
 - **THEN** 两条各含四条归属判据（每文件恰一模块或无归属 / 分组与归属读数一致 / 无归属写原因 / 已声明入口必须写出）
+- **AND** 两条另含契约一致性判据（`design.md` 的公共 API / 类型新增或修改条目与接口定义一致；留白时 `design.md` 明写留白与原因）
+- **AND** 两条的覆盖判据按 proposal 范围模式分支：模块模式覆盖 `### 涉及模块` 与 AC，契约资产入清单，禁止修改模块翻译文件记录且不入清单；legacy 覆盖 proposal 实现文件
 - **AND** D1–D9 与 CA1、CA3–CA9 逐字保留；两份 evaluator 零字段形态长表、零架构域路径模板
 
 ### Requirement: 测试单元粒度与测试文件落点由契约面与入口共同决定
 
-`test-design-planner.md` SHALL 以**两个正交判据**确定每个分组的测试单元：**契约面决定「测什么」，入口决定「测试文件放哪、能不能做模块级」**；只看其一 MUST NOT 判出完整的模块级测试。映射 SHALL 为：
+`test-design-planner.md` SHALL 以**两个正交判据**确定每个分组的测试单元：**入口决定「测试单元、测试文件放哪、能不能做模块级」**，**契约面决定「测什么」**；只看其一 MUST NOT 判出完整的模块级测试。测试面 SHALL 按「有效契约 > `design.md` 公共 API 表 > 空章节框架」递降；**用例条件（行为 / 场景 / 异常 / 边界）取 `design.md` 与 spec**，MUST NOT 用接口定义替代行为来源。映射 SHALL 为：
 
 | `design.md` 分组 | 契约面 / 意图 | 测试单元 | 测试面 | 测试文件落点 |
 |---|---|---|---|---|
 | 模块（入口已声明） | 有效契约 | 模块级 | 接口定义的 op / 具名类型 | 入口同级 |
-| 模块（入口已声明） | 无契约但有公共 API 表 | 模块级 | `design.md` 的公共 API / 源公开导出 | 入口同级 |
-| 模块（入口已声明） | 无契约也无 API 表 | 文件级（降级） | 文件公开导出 | 按文件约定 |
-| 模块（入口声明为「无入口」） | 任意 | 文件级 | 文件公开导出 | 按文件约定 |
-| 模块（**入口未声明**） | 有效契约 | 文件级（被迫降级） | 接口定义的 op / 具名类型 | 按文件约定 |
+| 模块（入口已声明） | 无有效契约但有公共 API 表 | 模块级 | `design.md` 的公共 API | 入口同级 |
+| 模块（入口已声明） | 无有效契约也无公共 API 表 | 模块级（空章节框架） | — | 入口同级 |
+| 模块（入口声明为「无入口」） | 任意 | 文件级（降级） | 契约面 / `design.md` API / 文件公开导出 | 按文件约定 |
+| 模块（**入口未声明**） | 任意 | 文件级（被迫降级） | 契约面 / `design.md` API / 文件公开导出 | 按文件约定 |
 | 模块 | 纯重构 / 内部实现（公开面不变） | 无测试变更 | 既有测试 | — |
-| 无归属 | — | 文件级 | 文件公开导出 | 按文件约定 |
+| 无归属 | — | 文件级（降级） | 文件公开导出 | 按文件约定 |
 
+- **入口已声明的模块恰一个模块级章节**：MUST NOT 按源文件拆章；模块内文件（含元素内文件、无独立入口的文件）MUST NOT 另立文件级章节。内部文件的行为由模块级用例经入口间接覆盖，或保留既有测试；本次修改 / 新增的内部文件 SHALL 登记到 `## 间接覆盖` 表（列：`模块 FQN | 内部文件 | 覆盖它的模块级用例 | 依据`），不生成直接用例。该表是设计期映射，不是覆盖率归因。
+- **测试范围输入**：proposal 的模块范围（legacy 文件范围）、`design.md` 的接口改动、`design.md` 的独立文件设计；章节标题 `### <左侧> -> <测试文件>` 是测试文件清单的唯一表达，修改既有测试文件也必须出现在章节右侧，MUST NOT 另立 `## 测试文件` 表。
 - **有效契约** SHALL 指接口定义可解析且有 op 或具名类型；`unreadable`（不可解析）或 AC 要求接口协议而接口定义缺失 ⇒ 记 `## 不可测试项`，MUST NOT 静默降级（T11 仍判 fail）。
-- **落点**：模块级测试文件 SHALL 由入口派生——`<入口目录>/<入口主干><测试后缀>`；命名 SHALL 至少覆盖 `lib.rs → lib_test.rs`、`index.ts → index.test.ts`、`app.tsx → app.test.tsx` 三例；`main.rs` 例外（无库目标 ⇒ 内联 `#[cfg(test)]` 或记 `## 不可测试项`）。
-- **入口未声明（含显式「无入口」）** ⇒ MUST NOT 出模块级章节；有效契约时接口定义仍作测试面（`#### 待测功能` 仍从接口面派生），落点按文件约定。planner SHALL 记「建议上游补入口」——降级是合法状态、不是终态；本相位 MUST NOT 自行补模型声明（写权不在本相位）。
+- **契约与 `design.md` 一致性**：有效契约时，`design.md` 的「公共函数 / API」与「类型定义」中标记为新增 / 修改的条目必须都能在接口定义里找到对应 op / 具名类型；接口定义里本次新增 / 修改的条目必须在 `design.md` 有说明。不一致 ⇒ 在 `## 不可测试项` 点名两侧条目与出处，测试面以 `design.md` 的现行设计为准（协议待同步），T14 fail；MUST NOT 用落后的一方静默生成用例。接口定义为空 / 缺失 ⇒ 测试面退回 `design.md` 公共 API 表，`## 不可测试项` 登记契约缺口，T14 pass（降级）。
+- **落点**：模块级测试文件 SHALL 由入口派生——`<入口目录>/<入口主干><测试后缀>`；命名 SHALL 至少覆盖 `lib.rs → lib_test.rs`、`index.ts → index.test.ts`、`app.tsx → app.test.tsx` 三例；`main.rs` 例外（无库目标 ⇒ 内联 `#[cfg(test)]` 或记 `## 不可测试项`）。入口已声明但尚未落盘（契约先行）仍按声明路径派生落点。
+- **入口未声明（含显式「无入口」）** ⇒ MUST NOT 出模块级章节；测试面按有效契约 > `design.md` 公共 API 表 > 文件公开导出递降，落点按文件约定。planner SHALL 记「建议补入口」——降级是合法状态、不是终态；本相位 MUST NOT 自行补模型声明（写权不在本相位）。
 - **「无测试变更」不能是空白产物**：SHALL 写清 `design.md` 的意图、公开面未变的证据、保留的既有测试；判据是**公开面是否变化**，不是意图字段的字面或 commit 措辞——公开面变化时仍 MUST 更新测试。
+- **test-only 补测例外**：proposal 的「变更范围 - 测试文件」（legacy）或验收标准明确要求为既有公开面补测时，不适用「无测试变更」；按入口已声明的模块级补测（测试面取有效契约 > `design.md` 公共 API 表），内部文件仍不另立章节。
 - **取数面只到接口定义**：测试面 SHALL 取接口定义（与该模块的源公开导出）；生成物（`.i.*`）与任何生成物读数 MUST NOT 进入 `test-design` 的取数面（生成物归 `test-gen` 相位，那时入口已落盘）。
 - **字段名纪律**：两份 `test-design` md SHALL 用「入口」表述，MUST NOT 出现 `entry` / `resolvedEntry` 等字段名（不复述工具响应字段）。
-- **判据增量**：`test-design-evaluator` 的 Check List SHALL 为 T1–T13——T2 的「被测文件或模块」列与 `###` 左侧双向一致且**左侧按粒度判**；T8-U1 的左侧按粒度判（模块级 = 模块 FQN / 文件级 = 文件路径），**取消「两者同判」**；新增 T12（有效契约且入口已声明的模块恰一个模块级章节，不得按源文件拆章）与 T13（落点由入口派生；入口未声明时 MUST NOT 出模块级章节）；T1–T11 逐字保留，T11 的语义（契约资产落盘）不变。
+- **判据增量**：`test-design-evaluator` 的 Check List SHALL 为 T1–T14——T2 的「被测文件或模块」列与 `###` 左侧双向一致且**左侧按粒度判**，内部文件不在 heading 中是预期（由 `## 间接覆盖` 核对）；T8-U1 的左侧按粒度判（模块级 = 模块 FQN / 文件级 = 文件路径）；T12 改为「本次有测试变更、入口已声明的模块恰一个模块级章节，模块内文件不得另立文件级章节」；T13 落点由入口派生、入口未声明时 MUST NOT 出模块级章节；T14 为 `design.md` 与接口协议一致性；T1–T11 逐字保留，T11 的语义（契约资产落盘）不变；T5 / T6 / T8-U6 承接 `## 间接覆盖` 与内部文件不要求直接单元。
 
-#### Scenario: 有效契约且入口已声明 ⇒ 模块级单章节
+#### Scenario: 入口已声明且有效契约 ⇒ 模块级单章节
 
 - **WHEN** 某模块有可解析且含 op / 具名类型的接口定义，且模型已声明入口
 - **THEN** `test-design.md` 恰有一个 `[模块 FQN] -> [入口同级的测试文件]` 章节，`#### 待测功能` 与该接口定义的每个操作 / 每个具名类型（纯引用除外）一一对应
 - **AND** T12 与 T13 均 pass；T8-U1 判该章节左侧为模块 FQN
 
-#### Scenario: 入口未声明 ⇒ 被迫降级为文件级
+#### Scenario: 入口已声明但契约留白 ⇒ 仍单章节，不拆文件级
 
-- **WHEN** 某模块有有效契约但模型未声明入口（或显式「无入口」）
-- **THEN** 章节按源文件出（文件级），`#### 待测功能` 仍从接口定义派生，落点按文件约定
-- **AND** MUST NOT 出模块级章节（T13 判据），产物记「建议上游补入口」
+- **WHEN** 某模块入口已声明，但接口定义为空（0 op / 0 具名类型）或缺失，`design.md` 有公共 API 表
+- **THEN** `test-design.md` 仍恰一个模块级章节，测试面取 `design.md` 公共 API 表；模块内文件 MUST NOT 另立文件级章节或生成直接用例
+- **AND** `## 不可测试项` 登记契约缺口；T14 pass（降级）；T12 pass
+
+#### Scenario: 入口未声明 / 明说无入口 ⇒ 被迫降级为文件级
+
+- **WHEN** 某模块未声明入口，或显式 `无入口`
+- **THEN** 章节按源文件出（文件级），测试面按有效契约 > `design.md` 公共 API 表 > 文件公开导出递降，落点按文件约定
+- **AND** MUST NOT 出模块级章节（T13 判据），产物记「建议补入口」
 - **AND** evaluator MUST NOT 因降级判 fail（降级是合法读数，不是缺陷）
+
+#### Scenario: 内部文件只做间接覆盖
+
+- **WHEN** 某入口已声明模块本次修改 / 新增了内部文件（导出不在测试面内、无独立入口）
+- **THEN** 该文件不出 `###` 章节、不出 `#### 待测功能` / `#### 用例`；它登记在 `## 间接覆盖` 表并映射到覆盖它的模块级用例与依据（模块文档 / `design.md` / 入口实现调用链）
+- **AND** 本次未修改 / 未新增的既有内部文件不登记；既有测试文件保留即可
+
+#### Scenario: 契约与 design.md 不一致 ⇒ T14 fail
+
+- **WHEN** 接口协议非空，但 `design.md` 的公共 API / 类型新增或修改条目在接口协议里找不到对应项（或反之）
+- **THEN** planner 在 `## 不可测试项` 点名两侧条目与出处，测试面按 `design.md` 现行设计；T14 判 fail
+- **AND** 决策步按「架构契约资产缺失 / 不一致的归因」回溯契约写权相位，MUST NOT 用落后协议继续生成测试
+
+#### Scenario: 契约留白 ⇒ 降级而非 fail
+
+- **WHEN** 接口定义为空 / 缺失，`design.md` 有公共 API 表
+- **THEN** 测试面退回 `design.md` 公共 API 表，`## 不可测试项` 登记缺口；T14 pass
+- **AND** T11 仍按契约资产是否在盘判；缺资产且 AC 要求接口协议时仍 fail
 
 #### Scenario: 纯重构的「无测试变更」需要证据
 
 - **WHEN** `design.md` 把某模块标为 `纯重构` 或 `内部实现`
 - **THEN** `test-design.md` 写清 design 意图、公开面未变的证据、保留的既有测试三件事，MUST NOT 只留空白或一句「无测试变更」
 - **AND** 公开面实际变化时仍 MUST 更新测试（判据是公开面，不是意图字段的字面）
+
+#### Scenario: test-only 补测不按「无测试变更」跳过
+
+- **WHEN** proposal 的测试范围 / 验收标准明确要求为既有公开面补测，且 `design.md` 的修改意图为 `内部实现`
+- **THEN** `test-design.md` 仍按入口已声明的模块级补测（测试面取有效契约 > `design.md` 公共 API 表），MUST NOT 以「无测试变更」跳过
+- **AND** 模块内内部文件仍不另立文件级章节
 
 #### Scenario: Rust 二进制入口的例外
 
@@ -342,10 +379,33 @@
 #### Scenario: 判据与断言面
 
 - **WHEN** 读取 `test-design-evaluator.md` 的 Check List 与两处测试面守卫（`phase_table_test.rs` 的断言面 / `orchestration/src/finish_test.rs` 的清单 ID 序守卫）
-- **THEN** 清单含 `T1–T13` 口径、`| T12 |` 与 `| T13 |` 两行；T8-U1 含「左侧按粒度判（模块级 = 模块 FQN / 文件级 = 文件路径）」，`左侧为文件路径或模块根路径`、`有契约面的模块写模块根，两者同判`、`左右两侧为文件路径` 三串零命中
-- **AND** 清单口径的**两处**测试面守卫同批随动：`phase_table_test.rs` 的 `evaluator语料逐份项数与id序列守卫`（13 项）与 `.../core/orchestration/src/finish_test.rs` 的 `parameters的evaluator臂enum逐值对拍八份语料`（期望 ID 序 `T1`…`T13`）；两处断言语义（逐值且有序）与其余七个相位的期望序不变，`finish.rs` 零 diff
-- **AND** planner 侧断言含 `有契约面 ⇒ 左侧写模块 FQN`、「或入口未声明 ⇒ 降级写源文件路径」、「测试文件与入口同级」、`lib.rs → lib_test.rs` 与 `MUST NOT 出模块级章节`；`同一模块根可出现多次` 与 `左侧写模块根路径` 零命中
+- **THEN** 清单含 `T1–T14` 口径、`| T12 |` / `| T13 |` / `| T14 |` 三行；T8-U1 含「左侧按粒度判（模块级 = 模块 FQN / 文件级 = 文件路径）」，`左侧为文件路径或模块根路径`、`有契约面的模块写模块根，两者同判`、`左右两侧为文件路径` 三串零命中
+- **AND** 清单口径的**两处**测试面守卫同批随动：`phase_table_test.rs` 的 `evaluator语料逐份项数与id序列守卫`（14 项）与 `.../core/orchestration/src/finish_test.rs` 的 `parameters的evaluator臂enum逐值对拍八份语料`（期望 ID 序 `T1`…`T14`）；两处断言语义（逐值且有序）与其余七个相位的期望序不变，`finish.rs` 零 diff
+- **AND** planner 侧断言含 `入口已声明的模块恰一个模块级章节`、「入口未声明或明说无入口 ⇒ 降级写源文件路径」、「测试文件与入口同级」、`lib.rs → lib_test.rs` 与 `MUST NOT 另立文件级章节`；旧串 `有契约面 ⇒ 左侧写模块 FQN` / `有效契约且入口已声明` 零命中
 - **AND** 两份 test-design md 的 `entry` / `resolvedEntry` 零命中，`test-design-evaluator` 仍整篇零 archi 工具名（矩阵外）
+
+### Requirement: 测试生成按 test-design 章节落点执行
+
+`test-gen-generator.md` SHALL 以 `test-design.md` 的章节标题 `### <左侧> -> <测试文件>` 的**右侧为唯一测试文件落点**：模块级章节的测试文件与入口同级；章节标题是落点，也是测试文件清单的唯一表达，MUST NOT 按源文件自行拆文件。生成器 SHALL 只生成 `#### 用例` 表列出的用例（按 `测试对象 | 路径类型 | 测试条件 | 迭代类型` 四列解析，无 `测试文件` 列），读源码只用于实现 / 校验用例，MUST NOT 按源码公开导出枚举或新增用例；模块级测试只 import 入口公开面，MUST NOT 直接 import 模块内文件；`## 间接覆盖` 表列出的内部文件不生成测试文件。
+
+`test-gen-evaluator.md` 的 Check List SHALL 为 G1–G9：G1 由「源码每个公开方法覆盖」改为「test-design `待测功能` / `用例` 全覆盖」；G2 由「与源码共存同目录」改为「落点等于章节标题右侧，模块级与入口同级，文件级仅降级」；G3 由「`测试文件` 列」改为「章节右侧文件 + 用例行有对应 describe / it」；G9 新增「内部文件零直接测试（不生成测试文件、不被本次新增 / 修改测试文件直接 import）」。G4–G8 逐字保留。
+
+#### Scenario: 模块级章节只生成入口级测试文件
+
+- **WHEN** `test-design.md` 含 `[模块 FQN] -> [入口同级的测试文件]` 章节
+- **THEN** generator 只写该右侧文件，不生成模块内源文件旁的测试文件；evaluator G2 判 pass
+- **AND** 测试文件只 import 入口公开面；G9 对模块内文件零直接 import 判 pass
+
+#### Scenario: 内部文件不生成测试
+
+- **WHEN** `test-design.md` 的 `## 间接覆盖` 表列出某内部文件
+- **THEN** generator 不生成该文件的测试文件，也不把该文件加入 `用例` 表；evaluator G9 判 pass
+- **AND** 既有测试文件保留，不因本条被删改
+
+#### Scenario: 用例表四列与章节右值
+
+- **WHEN** 读取 `test-gen-generator.md` / `test-gen-evaluator.md`
+- **THEN** 两者均按四列 `测试对象 | 路径类型 | 测试条件 | 迭代类型` 解析 `用例` 表，`测试文件` 列零命中；generator 的落点句含 `章节标题` 与 `唯一落点`，evaluator 的 G2 含 `章节标题右侧` 与 `入口同级`
 
 ### Requirement: evaluator 知识不含落账 / 路由指令
 

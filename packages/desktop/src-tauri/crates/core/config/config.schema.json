@@ -129,22 +129,22 @@
             "type": "object",
             "properties": {
               "lines": {
-                "description": "行覆盖率阈值（百分比，默认 80）",
-                "default": 80,
-                "type": "number",
-                "minimum": 0,
-                "maximum": 100
-              },
-              "branches": {
-                "description": "分支覆盖率阈值（百分比，默认 70）",
+                "description": "行覆盖率阈值（百分比，默认 70）",
                 "default": 70,
                 "type": "number",
                 "minimum": 0,
                 "maximum": 100
               },
+              "branches": {
+                "description": "分支覆盖率阈值（百分比，默认 60）",
+                "default": 60,
+                "type": "number",
+                "minimum": 0,
+                "maximum": 100
+              },
               "functions": {
-                "description": "函数覆盖率阈值（百分比，默认 75）",
-                "default": 75,
+                "description": "函数覆盖率阈值（百分比，默认 65）",
+                "default": 65,
                 "type": "number",
                 "minimum": 0,
                 "maximum": 100
@@ -161,8 +161,8 @@
                 "type": "string"
               },
               "score": {
-                "description": "变异测试得分阈值（百分比，默认 70）",
-                "default": 70,
+                "description": "变异测试得分阈值（百分比，默认 60）",
+                "default": 60,
                 "type": "number",
                 "minimum": 0,
                 "maximum": 100

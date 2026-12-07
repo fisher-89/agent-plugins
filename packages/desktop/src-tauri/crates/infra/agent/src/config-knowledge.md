@@ -21,7 +21,7 @@
 
 ## 值域与阈值
 
-- 覆盖率阈值 `coverage.lines` / `coverage.branches` / `coverage.functions` 与变异测试得分 `mutation.score` 都是 0–100 的数值（百分点）。越界或非数值会吃默认值（80 / 70 / 75 / 70）并记一条 `invalidValue`。
+- 覆盖率阈值 `coverage.lines` / `coverage.branches` / `coverage.functions` 与变异测试得分 `mutation.score` 都是 0–100 的数值（百分点）。越界或非数值会吃默认值（70 / 60 / 65 / 60）并记一条 `invalidValue`。
 - 数值写整数就写整数（`80` 而不是 `80.0`），写小数按真实意图写。
 - `tests[].cwd` 缺省为 `.`（相对 suite root）。
 

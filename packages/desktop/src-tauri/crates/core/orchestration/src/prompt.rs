@@ -71,6 +71,7 @@ fn coverage_attribution_section(phase: &str) -> &'static str {
         return "";
     }
     "\n\n## 覆盖率不足的归因框架\n\n\
+**判定单位**：覆盖率与突变结论按 `test-design.md` 的模块级章节聚合，不按单文件归因——同一模块的多个文件失败 / 覆盖不足按一个模块单元决定回退；内部文件不在直接测试单元内，其覆盖缺口不单独触发回退（test-only 补测按 proposal 范围）。\n\n\
 覆盖率不达标不是「补几个测试」的债，先归因到三个根因之一：\n\n\
 ① **用例设计遗漏** —— 契约 / 文档已描述的场景、场景异常、边界没有对应用例\n\
    ⇒ 回溯 `test-design`，重做测试设计\n\
@@ -106,12 +107,14 @@ fn contract_attribution_section(phase: &str) -> &'static str {
         }
         "test-design" => {
             "\n\n## 架构契约资产缺失的归因\n\n\
-失败清单若含「架构契约资产已落盘」（T11）类条目，责任相位是具备契约写权的设计相位，\
-不是 `test-design`：\n\n\
-- 补写接口定义、把 `api` 改为 `declared` 并重走生成 ⇒ 回溯白名单内的契约写权相位：\
+失败清单若含「架构契约资产已落盘」（T11）或「`design.md` 与接口协议一致」（T14）类条目，\
+责任相位是具备契约写权的设计相位，不是 `test-design`：\n\n\
+- T11：补写接口定义、把 `api` 改为 `declared` 并重走生成 ⇒ 回溯白名单内的契约写权相位：\
 `proposal` / `dev-design` / `code-analyze`（测试向工作流没有 `dev-design`，由 \
 `code-analyze` 承接；`proposal` 两工作流均在场）；\n\
-- 重做 `test-design` 不能补落盘：该相位没有模型写权，重试同一相位只会重复同一个缺口。\n\n\
+- T14：接口协议与 `design.md` 不一致 ⇒ 同一契约写权相位对齐两侧（同名 / 同签名 / 同类型），\
+或按设计决定在 `design.md` 明写「接口面留白 / 无可用契约」及原因；\n\
+- 重做 `test-design` 不能补落盘 / 不能对齐契约：该相位没有模型写权，重试同一相位只会重复同一个缺口。\n\n\
 回溯目标 MUST 从白名单内选择；白名单不含写权相位时 `stop` 并说明缺口。"
         }
         _ => "",
