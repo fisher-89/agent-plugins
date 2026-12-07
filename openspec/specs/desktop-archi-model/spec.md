@@ -323,8 +323,8 @@ api 状态       declared / none
 对拍 SHALL 以一份**含全部词汇**的模型语料驱动三面投影，断言三面的词汇集相等；新增或删除任一词汇而语料 / 投影未同步时对拍 MUST 变红（防「新增一个诊断类型、UI 静默不显示」）。对拍 SHALL 为机械测试（形态沿用 `src/views/changes/flow/run-state.test.ts` 的全词汇出图先例）。
 
 - **词汇组数与历史删除**：「文档诊断 `docNotFound`」一行已随 `docs` 三源退役删除——词汇组数由七组减为六组。谓词不同源：契约判据面另有 `ArchiApiFindingKind`（**十一值**）与 `ArchiApiFinding.category`（开放值集），其词汇对拍归 `desktop-archi-api-check`，MUST NOT 与模型面五组混装进本对拍。
-- **`ALL` 全量常量为唯一派生源**：`element kind` / `gate` 档 / **`api` 状态** / 结构诊断四类封闭词汇 SHALL 各自提供全量常量（`ElementKind::ALL`（**三值**，本变更删 `Domain`）/ `GateTier::ALL` / **`ApiStatus::ALL`** / `DiagnosticKind::ALL`（**十一值**，本变更 +`entryOutsidePath` / `duplicatePath`）），且 SHALL 与各自的线格式词函数（`as_str`）逐值对拍。上述常量是**对拍源**：架构会话知识文本（见 `desktop-archi-agent`「架构会话的系统知识注入」）的呈现源是 `archi-knowledge.md`——`kind` 由「元素类型」语义 bullet 承载（**三值**），`gate` / `api` 由「字段纪律」各一行承载，测试遍历 `ALL` / `default()` 与 md **同序相等**对拍；结构诊断全量词表不进知识文本。产品源码 MUST NOT 另手抄词表。
-- **知识文本的收窄射程**：架构会话知识文本只对 `kind` / `gate` / `api` 承担呈现（值 + 语义 + 缺省档），**不是**结构诊断词的词汇消费面；新增 `gate` / `api` 值而 md 未同步、或 md 多出 `ALL` 之外的值 / 改序时，md ↔ `ALL` 对拍 MUST 变红。
+- **`ALL` 全量常量为唯一派生源**：`element kind` / `gate` 档 / **`api` 状态** / 结构诊断四类封闭词汇 SHALL 各自提供全量常量（`ElementKind::ALL`（**三值**，本变更删 `Domain`）/ `GateTier::ALL` / **`ApiStatus::ALL`** / `DiagnosticKind::ALL`（**十一值**，本变更 +`entryOutsidePath` / `duplicatePath`）），且 SHALL 与各自的线格式词函数（`as_str`）逐值对拍。上述常量是**对拍源**：架构会话知识文本（见 `desktop-archi-agent`「架构会话的系统知识注入」）的呈现源是 `archi-knowledge.md`——`kind` 由 `留给判断` 的 bullet 承载（**三值**），`api` 两态语义由散文句承载（`declared` / `none`）；`gate` 值域与缺省档由工具面承载，不进知识文本；结构诊断全量词表不进知识文本。产品源码 MUST NOT 另手抄词表。
+- **知识文本的收窄射程**：架构会话知识文本只对 `kind` 与 `api` 承担语义呈现（`kind` 三值 / `api` 两态），`gate` 值域与缺省档不进知识文本；它**不是**结构诊断词的词汇消费面；新增 `kind` 值而 md 未同步、或 md 多出 `ALL` 之外的值 / 改序时，`kind` 的 md ↔ `ALL` 对拍 MUST 变红；`api` 两态句随知识语料同批维护，三面词汇对拍（`ApiStatus::ALL` ↔ DTO）不读 md。
 - **`doc` / `entry` 不进词汇对拍**：两者的值域是任意 repo 相对路径（开放集），不是封闭词汇；知识文本只给纪律句，不给词表。`entry` 的三态是**语义**（未声明 / `"none"` / 有值），不是三个封闭词——MUST NOT 把它做成第四个 `ALL` 常量。
 
 可选字段的**线形态**（缺字段 vs `null`）不在本对拍射程内；本对拍只锚定词汇集。
@@ -344,10 +344,10 @@ api 状态       declared / none
 - **WHEN** 代码新增一个诊断类型或标记值而语料 / 对拍未同步
 - **THEN** 对拍失败（词汇集不等），MUST NOT 静默通过
 
-#### Scenario: 知识文本只承载字段值域与可执行词
+#### Scenario: 知识文本只承载 kind 与 api 语义
 
 - **WHEN** 取架构会话知识文本（`source = "archi"` 的 `preamble` 内容）并检查其中的封闭词汇
-- **THEN** 含 `kind` **三值**语义（bullet 逐值）、`gate` 三值与缺省档、`api` 两值与缺省档；结构诊断全量词表**不得出现**（`syntaxError` / `missingField` / `invalidValue` / `unknownField` / `duplicateElement` / `cycle` / `unknownReference` 零命中），只允许 `orphanHierarchy` / `dependsOnAncestor` 两个可执行词在散文里；`domain` / `INDEX.toml` 零命中
+- **THEN** 含 `kind` **三值**语义（bullet 逐值）与 `api` 两态语义（`declared` / `none`）；`gate` 三值与缺省档不出现（由工具面承载）；结构诊断全量词表**不得出现**（`syntaxError` / `missingField` / `invalidValue` / `unknownField` / `duplicateElement` / `cycle` / `unknownReference` / `orphanHierarchy` / `dependsOnAncestor` / `entryOutsidePath` / `duplicatePath` 零命中）；`domain` / `INDEX.toml` 零命中
 
 #### Scenario: ALL 与线格式词逐值对拍
 
@@ -357,7 +357,7 @@ api 状态       declared / none
 #### Scenario: api 状态词汇三面在场
 
 - **WHEN** 检查对拍语料与三面投影（进程内诊断集 / `archi_module` 响应 / IPC DTO）
-- **THEN** 三面均含 `declared` 与 `none` 两词；删掉 `ApiStatus::ALL` 的一项而 md 仍写该词时，md ↔ `ALL` 对拍红
+- **THEN** 三面均含 `declared` 与 `none` 两词；知识文本含 `api` 两态语义句（`declared` / `none`）；删掉 `ApiStatus::ALL` 的一项时三面对拍变红
 
 #### Scenario: 五组词汇与契约判据词汇互不混装
 

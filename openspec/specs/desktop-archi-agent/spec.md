@@ -28,7 +28,7 @@ SDK 引擎 SHALL 提供专用只读工具 `archi_module`（不在七通用工具
       "abstract": "接口面留白（schema 在盘且无 op / 无类型）" },
     "doc": {
       "path": "<models>/…/<叶段>.md", "present": true, "bytes": 3680, "lines": 62,
-      "headings": ["职能", "公共面", "不变量", "承载理由"] }
+      "headings": ["定位与功能", "环境背景", "模块内共识", "关键状态", "特殊场景"] }
   }
   ```
 
@@ -440,7 +440,7 @@ archi 专用工具的**下发面** SHALL 由 `agent-runtime` 组合根以**工�
 - **`archi_generate` 的可下发格收为两处**（`dev-design/executor`、`code-analyze/executor`）与 archi 来源臂：理由同 `archi_api` 的收面——生成物的渲染输入只有 schema，而 schema 只在这两个相位写；`implement/executor` MUST NOT 下发（它仍持 `archi_api`，据 `remedy` 的第三态指向架构页会话）。
 - **`test-design/executor` 的 `archi_module`**：契约在登记相位定死之后，「对着接口协议设计测试」需要 `assets.interface` 的 `ops` / `types` 键名；该格 SHALL 恰为 `[archi_search, archi_module]`，MUST NOT 追加其它 archi 工具（逐字沿用）。
 - **矩阵单源**：`(phase, role)` → archi 工具名清单的映射 SHALL 只在 `archi_matrix` 一处（未命中即零 archi 工具），MUST NOT 在别处再写一份同名映射。`dev-design` 与 `code-analyze` 的 executor / evaluator **各分两行**，MUST NOT 合并成一行后按 role 分支。
-- **写权不变量**：矩阵下发**模型写工具**（`archi_element` / `archi_relation`）的 `(phase, role)` 集合 SHALL 与 `compose::model_write_lock` 判定为 `None`（不挂会话锁）的集合**逐格相等**（两条方向都设断言）。**`archi_generate` 不在该对拍集**：它是写工具但不写模型（只写三类生成物）；它在矩阵里的两个格（两处登记相位）与「不挂锁」的集合**不再逐格相等**（`implement/executor` 挂锁且无该工具，两处登记相位不挂锁且有该工具——前者按旧口径也不相等，本变更把这一不等扩大为「两处登记相位有、proposal 与 implement 都无」）。
+- **写权不变量**：矩阵下发**模型写工具**（`archi_element` / `archi_relation`）的 `(phase, role)` 集合 SHALL 与 `compose::model_write_lock` 判定为 `None`（不挂会话锁）的集合**逐格相等**（两条方向都设断言）。**`archi_generate` 不在该对拍集**：它是写工具但不写模型（只写两类生成物：入口同级 `.i.rs` / `.i.ts`）；它在矩阵里的两个格（两处登记相位）与「不挂锁」的集合**不再逐格相等**（`implement/executor` 挂锁且无该工具，两处登记相位不挂锁且有该工具——前者按旧口径也不相等，本变更把这一不等扩大为「两处登记相位有、proposal 与 implement 都无」）。
 - **`archi_drift` 的四格**：`proposal/executor`（声明元素与边）、`dev-design/executor`（写登记与契约）、`code-analyze/executor`（同 dev-design）、`implement/executor`（改代码 ⇒ 未声明依赖）。`code-review` / `acceptance` MUST NOT 下发。
 - **`archi_scaffold` 只给三处写权相位**（`proposal/executor`、`dev-design/executor`、`code-analyze/executor`）与 archi 来源臂——模型写权之外的下发等于许诺一个不会被允许落地的模板。
 - **archi 来源臂**：`source = "archi"` 的会话 SHALL 装配为七内建全量 + **八个** archi 工具名 + `preamble = Some(<架构会话知识文本>)` + `before_done = Some(ArchiPreclose)`。该臂 SHALL 以 `source` 短路命中，MUST NOT 进入 `source_ref` 相位解析。该臂是「full 模式页内会话清理过期生成物」的**唯一通路**。
@@ -619,7 +619,7 @@ archi 专用工具的**下发面** SHALL 由 `agent-runtime` 组合根以**工�
 #### Scenario: 两入口并存且无第三条通路
 
 - **WHEN** 审查执行面工具清单与写模型入口
-- **THEN** 写模型恰有两个入口（专用写工具 canonical / `write`+`edit` second path），工具面在写权相位下发两个模型写工具且在非写权相位零下发；MUST NOT 存在第三条通路（如独立 IPC 写命令或画布写入口，含任何 `archi_sort` 一类手动排序入口）；`archi_set_gate` 与写工具共用同一 `plan_element_upsert`（同实现 ⇒ 同文本）；`archi_generate` MUST NOT 被计为写模型入口（它只写三类生成物）
+- **THEN** 写模型恰有两个入口（专用写工具 canonical / `write`+`edit` second path），工具面在写权相位下发两个模型写工具且在非写权相位零下发；MUST NOT 存在第三条通路（如独立 IPC 写命令或画布写入口，含任何 `archi_sort` 一类手动排序入口）；`archi_set_gate` 与写工具共用同一 `plan_element_upsert`（同实现 ⇒ 同文本）；`archi_generate` MUST NOT 被计为写模型入口（它只写两类生成物：入口同级 `.i.rs` / `.i.ts`）
 
 #### Scenario: 手改与写面对文件序的分工可辨
 
@@ -628,28 +628,30 @@ archi 专用工具的**下发面** SHALL 由 `agent-runtime` 组合根以**工�
 
 ### Requirement: 架构会话的系统知识注入
 
-`source = "archi"` 会话与 **change 臂的两写权相位** SHALL 注入同一段架构会话知识到 `SessionInjections.preamble`，内容 SHALL 覆盖以下**五段**（骨架的又一次改写：三资产分工 + 拓扑 / 登记两层 + 三条不可越界 + 工具面 + 留给判断；本变更把 `kind` 收为三值、补 `path` / `entry` 纪律句、把看护配置改三键）：
+`source = "archi"` 会话与 **change 臂的三写权相位**（proposal / dev-design / code-analyze 的 executor）SHALL 注入同一段架构会话知识到 `SessionInjections.preamble`，内容 SHALL 覆盖以下**七段**：三资产分工 + 模块文档要点 + 拓扑 / 登记两层 + 设计顺序 + 三条不可越界 + 工具面 + 留给判断：
 
-- **三资产分工（C）**：模型 TOML 答「谁在谁的里面、谁依赖谁」（拓扑）；`<叶段>.schema.json`（与文档同目录）答「跨过这条边时接触面长什么样」（接口，**唯一凭据**）；`<叶段>.md`（同目录）答「为什么这样切、有什么坑、什么不归它管」（理由）。**过度设计 = 回答自己不该回答的那个问题**：文档不列接口、schema 不写理由、TOML 不造空元素。**文档是产品面**——架构页「文档」段直接渲染给用户读，人 + AI 共读；接口由写闸校验、人经 UI 阅读。
-- **拓扑 / 登记两层**：同一个模型文件里两种身份——**拓扑**（真值来自人的决策：元素存在 / `kind` / 父子层级 / 关系存在 + 方向 + `desc` / `summary` / `metadata`）与**登记簿**（真值来自代码与磁盘事实：`path` / `entry` / 关系上选用的名字）。**判据一句话：该字段的值能不能从代码或磁盘事实里读出来？能 ⇒ 登记簿；不能 ⇒ 拓扑。** 落笔顺序跨相位：先拓扑（边界与依赖）→ 再接触面（接口键）→ 最后理由（文档散文）；三者 MUST NOT 倒置（先写理由再改接口会让文档反复重写）。
-- **三条不可越界（C）**：① **文档不列接口**——导出名 / 签名 / 类型的唯一持有者是 schema；历史 `api-*` fence 是遗留内容（读面不读、清理中），MUST NOT 新增；② **schema 不写理由**——`x-function.description` 只写调用方要知道的语义（做什么 / 边界 / 为什么），MUST NOT 写实现细节、MUST NOT 复述签名；`x-` 面封闭为 `x-function` / `x-class` / `x-common` / `x-constructor` / `x-static` **五项**（逐名列出，MUST NOT 写成「见 spec」），MUST NOT 自造新前缀键；③ **TOML 不造空元素**——每个元素至少一条接触面（`path` / 边 / 导出）。
-- **工具面（A/B，指路；按可用面分层）**：字段面、键形、缺省、值域、祖先与计数全部由工具承担——MUST NOT 凭记忆手拼 TOML。**全相位读四件**各一句「何时用」（`archi_search` 发现 / `archi_module` 定位与三资产 / `archi_drift` 漂移读数 / `archi_scaffold` 字段词典）；写两件（`archi_element` / `archi_relation`，参数面即字段清单、坏文本零落盘）；**两格例外**：`archi_api`（接口三动作：`bootstrap` / `link` / `check`）与 `archi_generate`（生成物重生成）只在**登记与接触面的写权会话**（dev-design / code-analyze 的 executor 与 archi 来源臂）下发，骨架 SHALL 以「本会话未下发者即不属本相位，MUST NOT 调用」的自我定位句表述，MUST NOT 把两者与四件并列成「读五件」、MUST NOT 用相位名 / 检查点排布教学；**手改出口（永久内容）**：工具表达不了的才手改 TOML（**适用边界** = 批量整理 / 同层手排序——子树连续与关系组连续由写面自动维持，手改拆开的子树会在下一次工具写时被合回，故「重排文件」不在边界内），改完必须 `archi_module` 自查——坏模型由读取面报错（结构诊断带 `file:line`）；**生成物过期调 `archi_generate` 重生成、MUST NOT 手改——该句限定在已下发该工具的会话**。自检纪律：改完 `archi_drift` 非空即逐条修；`archi_api`（`check`）查两轴仅在已下发该工具的会话。契约资产 `config.json` 管 `ignore` / `exclude` / `pathRules`，非法由 `archi_drift` 点名。生成物只有两类（入口同级 `.i.rs` / `.i.ts`）——架构域索引 MUST NOT 再被提及。
-- **留给判断 + 兼容（C）**：`kind` 选哪个、`path` 覆盖到哪、`entry` 取哪个入口、`api` 是否 `declared`、元素之间是否真有依赖——没有机械答案；**纯分组容器用 `composite`**；**接口面留白（无对外约定）就写一个空 schema（`$defs {}` + `properties {}`），不要编造导出**；旧元素可能仍把接口写在 `.md` 的 `api-*` fence 里——读面不读，接口一律写 `.schema.json`，MUST NOT 往 `.md` 新增 fence。
+- **三资产分工（C）**：模型 TOML 答「谁在谁的里面、谁依赖谁」（拓扑）；`<叶段>.schema.json`（与文档同目录）答「跨过这条边时接触面长什么样」（接口，**唯一凭据**）；`<叶段>.md`（同目录）答「跨 api 的模块知识：定位与功能 / 环境背景 / 模块内共识 / 关键状态、枚举与配置 / 特殊场景」（理由）。文档以跨 api 视角写、不按单个接口叙事；单个 api 的语义与约束归 schema 描述位。**过度设计 = 回答自己不该回答的那个问题**：文档不列接口、schema 不写理由、TOML 不造空元素。**文档是产品面**——架构页「文档」段直接渲染给用户读，人 + AI 共读；接口由写闸校验、人经 UI 阅读。
+- **模块文档要点（C）**：文档五类内容——定位与功能 / 环境背景（`apis` / `types` 依赖之外的边界，含不归它管的事项）/ 模块内共识（错误处理、并发、生命周期、命名）/ 关键状态、枚举与配置 / 特殊场景（条件 → 反应，按 Q&A 记）；段名与段数自定、有则写无则省，不为凑类造内容。单个 api 的语义与约束写进 schema 描述位（如 `x-function.description`），类型与签名形状由 schema 承载，文档只写跨 api 的取值语义、默认值与迁移条件。
+- **拓扑 / 登记两层**：同一个模型文件里两种身份——**拓扑**（真值来自人的决策：元素存在 / `kind` / 父子层级 / 关系存在 + 方向 + `desc` / `summary` / `metadata`）与**登记簿**（真值来自代码与磁盘事实：`path` / `entry` / 关系上选用的名字，分 `apis`（跨边使用的导出名）与 `types`（跨边引用的类型名）两类；关系方向 = `from` 依赖 `to`）。**判据一句话：该字段的值能不能从代码或磁盘事实里读出来？能 ⇒ 登记簿；不能 ⇒ 拓扑。** 元素身份是 FQN、目录只是布局；`summary` 写一句话定位、`desc` 写关系原因，展开的理由与场景归模块文档。
+- **设计顺序（C）**：跨相位先拓扑（边界与依赖）→ 再接触面（接口键）→ 最后理由（模块文档）；三者 MUST NOT 倒置（先写理由再改接口会让文档反复重写）。
+- **三条不可越界（C）**：① **文档不列接口**——导出名 / 签名 / 类型形状的唯一持有者是 schema；历史 `api-*` fence 是遗留内容（读面不读、清理中），MUST NOT 新增；② **schema 不写理由（模块级）**——`x-function.description` 写单个 api 的调用语义、边界与失败条件，MUST NOT 写实现细节、MUST NOT 复述签名；`x-` 面封闭为 `x-function` / `x-class` / `x-common` / `x-constructor` / `x-static` **五项**（逐名列出，MUST NOT 写成「见 spec」），MUST NOT 自造新前缀键；③ **TOML 不造空元素**——每个元素至少一条接触面（`path` / 边 / 导出）。
+- **工具面（A/B，指路；按可用面分层）**：字段面、键形、缺省、值域、祖先与计数全部由工具承担——MUST NOT 凭记忆手拼 TOML。**全相位读四件**各一句「何时用」（`archi_search` 发现 / `archi_module` 定位与三资产 / `archi_drift` 漂移读数 / `archi_scaffold` 字段词典）；写两件（`archi_element` / `archi_relation`，参数面即字段清单、坏文本零落盘）；**读法**：接口看键名即定义、不必整读；文档正文必须整读，MUST NOT 用 grep / offset 拼凑；**两格例外**：`archi_api`（接口三动作：`bootstrap` / `link` / `check`）与 `archi_generate`（生成物重生成）只在**登记与接触面的写权会话**（dev-design / code-analyze 的 executor 与 archi 来源臂）下发，骨架 SHALL 以「本会话未下发者即不属本相位，MUST NOT 调用」的自我定位句表述，MUST NOT 把两者与四件并列成「读五件」、MUST NOT 用相位名 / 检查点排布教学；**可用性**：工具面以本会话实际下发为准——未下发的工具不属本会话；**手改出口（永久内容）**：工具表达不了的才手改 TOML（**适用边界** = 批量整理 / 同层手排序——子树连续与关系组连续由写面自动维持，手改拆开的子树会在下一次工具写时被合回，故「重排文件」不在边界内），改完必须 `archi_module` 自查——坏模型由读取面报错（结构诊断带 `file:line`）；**生成物过期调 `archi_generate` 重生成、MUST NOT 手改——该句限定在已下发该工具的会话**。自检纪律：改完 `archi_drift` 非空即逐条修；`archi_api`（`check`）查两轴仅在已下发该工具的会话。契约资产 `config.json` 管 `ignore` / `exclude` / `pathRules`，非法由 `archi_drift` 点名。生成物只有两类（入口同级 `.i.rs` / `.i.ts`），由接口定义渲染——架构域索引 MUST NOT 再被提及。
+- **留给判断 + 兼容（C）**：`kind` 选哪个、`path` 覆盖到哪、`entry` 取哪个入口、`api` 是否 `declared`、元素之间是否真有依赖——没有机械答案；**纯分层容器用 `composite`**；**接口面留白（无对外约定）就写一个空 schema（`$defs {}` + `properties {}`），不要编造导出**；**`api` 两态：`declared` 承诺接口面、`none` 显式无接口面；留白 = 空 schema 在盘，schema 文件不在盘 = 缺失，两者不同**；旧元素可能仍把接口写在 `.md` 的 `api-*` fence 里——读面不读，接口一律写 `.schema.json`，MUST NOT 往 `.md` 新增 fence。
 
-两条工程约束与下列「值域不进知识文本」纪律逐字沿用：
+两条工程约束与下列纪律仍适用：
 
-- `gate` / `api` / `kind` 的值域与缺省档 SHALL 由工具面承载（参数 `description` 与 `archi_scaffold` 词典），骨架 MUST NOT 再写值域行；键形与字段形态 MUST NOT 进骨架；结构诊断全量词表 MUST NOT 进知识文本。**文件序不进骨架**。
+- `gate` / `kind` 的值域与缺省档 SHALL 由工具面承载（参数 `description` 与 `archi_scaffold` 词典）；`api` 两态语义以散文句进骨架（`declared` / `none`），骨架 MUST NOT 写值域行；键形与字段形态 MUST NOT 进骨架；结构诊断全量词表 MUST NOT 进知识文本。**文件序不进骨架**。
 - `entry` / `doc` / `apis` MUST NOT 进任何值域词表（开放集）——`entry` 的 `"none"` 字面量与「repo 相对 + 源扩展名」要求属**工具面纪律句**（`archi_scaffold` / 写工具参数 `description`），不是值域行；判据长表 MUST NOT 复制进知识文本。
 - **`path` / `entry` 的语义句 MUST 在骨架内（本变更新增）**：骨架 SHALL 含「`path` = 元素覆盖哪些代码（目录或文件，模块必填、可多条）」与「`entry` = 元素的唯一出入口，三态：省略 = 设计阶段 / `"none"` = 明说无入口 / 有值 = repo 相对 + 源扩展名且 MUST 在 `path` 范围内」两句；MUST NOT 出现 `domain`、`INDEX.toml`、「入口三态解析链（约定默认）」三类词——`kind` 只剩三值，入口不再由盘面约定推导。
 - **协议词汇的枚举 MUST 逐名进骨架，判据面的事实 MUST NOT 进骨架**：`x-` 面五项是**协议词汇**（写 `.schema.json` 时要用到的名字），枚举本身 SHALL 在骨架内逐名列出；而「每个 `x-class` 至少一条构造通路」是跨元素判据面的事实，MUST NOT 进骨架。**判据档位与检查点知识 MUST NOT 进骨架**（四原则 / 元素事实 / 哪几个相位跑检查，都是「写完才判得出的事」，且相位名与检查点排布会漂）。
-- **体量锚（本变更重测，MUST NOT 抬锚恢复语法教学）**：骨架与全文的字节门限 SHALL 按改写后的**重测值**同批冻结（测量口径沿用 `lf_bytes(trim_end)`——LF 归一、去尾随换行）；两处精确 `assert_eq!` 与三处门限文案（模块头表述 / 测试 doc 的抬锚口径 / 两条失败文案）同批更新。**净增来源是 `path` / `entry` 两句与三值换面**：其余段落逐字保留；超限 SHALL 压缩同段冗余表述，MUST NOT 删除三资产分工 / 拓扑登记 / 手改出口 / 留给判断四段任一。
+- **体量锚（本变更重测，MUST NOT 抬锚恢复语法教学）**：骨架与全文的字节门限 SHALL 按改写后的**重测值**同批冻结（测量口径沿用 `lf_bytes(trim_end)`——LF 归一、去尾随换行）；两处精确 `assert_eq!` 与三处门限文案（模块头表述 / 测试 doc 的抬锚口径 / 两条失败文案）同批更新。**净增来源是本轮模块文档要点 / 拓扑登记 / 工具面扩写**：超限 SHALL 压缩同段冗余表述，MUST NOT 删除三资产分工 / 模块文档要点 / 拓扑登记 / 设计顺序 / 手改出口 / 留给判断任一。
 - **尽力增强、不炸 run**：知识拼装失败 SHALL 降级为 `preamble = None`，MUST NOT 让发起点 `Err`、MUST NOT 中断 run；知识文本 MUST NOT 含 `<>` 一类占位符。
 - **单条 System**：该知识 MUST NOT 以独立第二条 System 消息下发。
 
-#### Scenario: 五段结构在骨架内可指认
+#### Scenario: 七段结构在骨架内可指认
 
 - **WHEN** 审查骨架 md 的分段
-- **THEN** 恰含五段语义：三资产分工（含「文档是产品面」）、拓扑 / 登记两层（含可读出判据与跨相位落笔顺序）、三条不可越界（文档不列接口 / schema 不写理由 / TOML 不造空元素）、工具面（**全相位读四件**的「何时用」+ **两格例外**（`archi_api` / `archi_generate`）+ 写两件的「参数面即字段清单」+ 手改出口一句 + 自检纪律）、留给判断 + 兼容；MUST NOT 出现语法教学段
+- **THEN** 恰含七段语义：三资产分工（含「文档是产品面」）、模块文档要点（五类内容 / 跨 api 视角 / 段名自定）、拓扑 / 登记两层（含可读出判据、关系方向与 `apis` / `types`、身份是 FQN）、设计顺序（跨相位）、三条不可越界（文档不列接口 / schema 不写理由 / TOML 不造空元素）、工具面（**全相位读四件**的「何时用」+ **两格例外**（`archi_api` / `archi_generate`）+ 写两件的「参数面即字段清单」+ 读法 + 可用性 + 手改出口一句 + 自检纪律）、留给判断 + 兼容（`api` 两态与留白 ≠ 缺失）；MUST NOT 出现语法教学段
 
 #### Scenario: 语法知识零残留
 
@@ -659,7 +661,7 @@ archi 专用工具的**下发面** SHALL 由 `agent-runtime` 组合根以**工�
 #### Scenario: 三条不可越界逐条在场
 
 - **WHEN** 对骨架做关键词断言
-- **THEN** 「文档不列接口」/「MUST NOT 复述签名」/「TOML 不造空元素」三条各至少一处；`x-` 面封闭**五项逐名**在场；「空 schema」与「不要编造导出」在场；「历史 fence 读面不读、MUST NOT 新增」在场
+- **THEN** 「文档不列接口」/「MUST NOT 复述签名」/「TOML 不造空元素」三条各至少一处；「文档不列接口」句含「导出名 / 签名 / 类型形状」，schema 句含「模块级」与「失败条件」，TOML 句含「`path` / 边 / 导出」；`x-` 面封闭**五项逐名**在场；「空 schema」与「不要编造导出」在场；「历史 fence 读面不读、MUST NOT 新增」在场
 
 #### Scenario: 五项枚举有机械守卫
 
@@ -684,7 +686,7 @@ archi 专用工具的**下发面** SHALL 由 `agent-runtime` 组合根以**工�
 #### Scenario: 自检纪律与可见性在知识中可指认
 
 - **WHEN** 检查知识文本内容
-- **THEN** 同时含「改完可调 `archi_drift` 取读数并按条修」「写工具坏了 / 手改写坏 → 结构诊断经 `archi_module` 带 `file:line`」「契约面可调 `archi_api` 查两轴（**仅已下发该工具的会话**）」「生成物过期调 `archi_generate` 重生成、MUST NOT 手改生成物（**仅已下发该工具的会话**）」「写盘后画布不自动更新、提示用户刷新」「续接历史会话先取当下模型」六条；零「既有命令」死指代、零 `<>` 占位符
+- **THEN** 同时含「改完可调 `archi_drift` 取读数并按条修」「写工具坏了 / 手改写坏 → 结构诊断经 `archi_module` 带 `file:line`」「契约面可调 `archi_api`（`check` / `link` / `bootstrap`，**仅已下发该工具的会话**）」「生成物过期调 `archi_generate` 重生成、MUST NOT 手改生成物（**仅已下发该工具的会话**）」「接口看键名即定义、文档正文必须整读」「工具面以本会话实际下发为准」六条；零「既有命令」死指代、零 `<>` 占位符
 
 #### Scenario: 体量与目录方位实测
 
@@ -699,7 +701,7 @@ archi 专用工具的**下发面** SHALL 由 `agent-runtime` 组合根以**工�
 #### Scenario: 拓扑 / 登记的可读出判据在场
 
 - **WHEN** 对骨架做关键词断言
-- **THEN** 含「该字段的值能不能从代码或磁盘事实里读出来」的同义句，且逐项点名两类归属（拓扑：元素 / `kind` / 层级 / 关系方向与 `desc` / `summary` / `metadata`；登记：`path` / `entry` / 关系上选用的名字）；含「先拓扑 → 再接触面 → 最后理由」的跨相位顺序句
+- **THEN** 含「该字段的值能不能从代码或磁盘事实里读出来」的同义句，且逐项点名两类归属（拓扑：元素 / `kind` / 层级 / 关系方向与 `desc` / `summary` / `metadata`；登记：`path` / `entry` / 关系上选用的名字）；含「关系方向 = `from` 依赖 `to`」「`apis` = 跨边使用的导出名 / `types` = 跨边引用的类型名」「元素身份是 FQN」「`summary` 一句话定位 / `desc` 关系原因」；含「先拓扑 → 再接触面 → 最后理由」的跨相位顺序句
 
 #### Scenario: 判据与相位知识不进骨架
 
@@ -709,12 +711,12 @@ archi 专用工具的**下发面** SHALL 由 `agent-runtime` 组合根以**工�
 #### Scenario: 工具面按可用面分层（两格例外）
 
 - **WHEN** 审查骨架「工具面」段的工具名与归属表述
-- **THEN** 全相位只读四件（`archi_search` / `archi_module` / `archi_drift` / `archi_scaffold`）与两件写工具（`archi_element` / `archi_relation`）逐名在场；`archi_api` / `archi_generate` 只以「两格例外」措辞出现（限定在登记与接触面的写权会话），MUST NOT 出现「读五件」式并列、MUST NOT 写成无条件可用；含「本会话未下发者即不属本相位，MUST NOT 调用」的自我定位句；骨架零相位名 / 零步名 / 零 `enabled` / 零 `observations`
+- **THEN** 全相位只读四件（`archi_search` / `archi_module` / `archi_drift` / `archi_scaffold`）与两件写工具（`archi_element` / `archi_relation`）逐名在场；`archi_api` / `archi_generate` 只以「两格例外」措辞出现（限定在登记与接触面的写权会话），MUST NOT 出现「读五件」式并列、MUST NOT 写成无条件可用；含「本会话未下发者即不属本相位，MUST NOT 调用」的自我定位句；含「工具面以本会话实际下发为准」「接口看键名即定义、文档正文必须整读」「生成物两类由接口定义渲染」；骨架零相位名 / 零步名 / 零 `enabled` / 零 `observations`
 
 #### Scenario: 知识文本三值且无索引
 
 - **WHEN** 取架构会话知识文本（`source = "archi"` 的 `preamble`）并检查封闭词汇
-- **THEN** `kind` 三值与 `ElementKind::ALL` 同序相等；`domain` / `INDEX.toml` / 「入口三态解析链」零命中；`entry` 三态句与 `path` 覆盖范围句在场；`gate` / `api` 两组逐字保留；看护配置句为 `ignore` / `exclude` / `pathRules` 三键
+- **THEN** `kind` 三值与 `ElementKind::ALL` 同序相等；`domain` / `INDEX.toml` / 「入口三态解析链」零命中；`entry` 三态句与 `path` 覆盖范围句在场；`api` 两态句（`declared` / `none`）在场，`gate` 值域不在骨架（由工具面承载）；看护配置句为 `ignore` / `exclude` / `pathRules` 三键
 
 ### Requirement: 检索面纪律与迁移边界
 
