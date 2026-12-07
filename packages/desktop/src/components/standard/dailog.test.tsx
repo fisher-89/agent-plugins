@@ -183,6 +183,56 @@ describe('StandardDialog：开合链路（StandardDialog → useOpen）', () => 
   });
 });
 
+describe('StandardDialog：busy 在飞面收敛', () => {
+  it('正向：busy=true → X 关闭入口缺席、footer 双按钮禁用；点击提交 / 取消零动作、Esc 不关窗', async () => {
+    const onSubmit = vi.fn<(close: () => void) => void>();
+    render(
+      <StandardDialog
+        title={TITLE}
+        content={body()}
+        trigger={triggerButton()}
+        onSubmit={onSubmit}
+        busy
+      />,
+    );
+    openByTrigger();
+
+    await waitFor(() => expect(screen.getByText(CONTENT) !== null).toBe(true));
+    const submit = screen.getByRole<HTMLButtonElement>('button', { name: '提交' });
+    const cancel = screen.getByRole<HTMLButtonElement>('button', { name: '取消' });
+    expect(submit.disabled).toBe(true);
+    expect(cancel.disabled).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Close' })).toBeNull();
+
+    fireEvent.click(submit);
+    expect(onSubmit).not.toHaveBeenCalled();
+    fireEvent.click(cancel);
+    expect(screen.getByText(CONTENT) !== null).toBe(true);
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.getByText(CONTENT) !== null).toBe(true);
+  });
+
+  it('边界：busy 缺省（false）→ 取消仍可关窗、提交回调照旧', async () => {
+    const onSubmit = vi.fn<(close: () => void) => void>();
+    render(
+      <StandardDialog
+        title={TITLE}
+        content={body()}
+        trigger={triggerButton()}
+        onSubmit={onSubmit}
+      />,
+    );
+    openByTrigger();
+
+    fireEvent.click(await screen.findByRole('button', { name: '提交' }));
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: '取消' }));
+    await waitFor(() => expect(screen.queryByText(CONTENT)).toBeNull());
+  });
+});
+
 describe('StandardDialog：title 边界（空串 / 特殊字符 / 超长串）', () => {
   it('边界：title 逐档（空串 / "\\n\\0🚀" 特殊字符 / >1000 字符）渲染 title heading 元素在场且文本无损', () => {
     const titles = ['', '第一行\n第二行\0🚀', `长${'标'.repeat(1001)}`];

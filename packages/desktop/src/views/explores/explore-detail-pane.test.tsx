@@ -1017,6 +1017,15 @@ describe('ExploreDetailPane：promote 在飞标记（防重复提交态）', () 
       expect(screen.getByTestId<HTMLButtonElement>('explore-promote-trigger').disabled).toBe(true),
     );
     expect(list.promote).toHaveBeenCalledTimes(1);
+    // 在飞期间：桌面级阻塞进度层 + 进度条在场，类型选择器一并禁用
+    const overlay = await screen.findByTestId('progress-overlay');
+    expect(overlay.textContent).toContain('正在启动变更「api-retry」…');
+    // 场景文案由调用方传入（overlay 缺省为中立提示）
+    expect(overlay.textContent).toContain('创建 worktree');
+    expect(screen.getByTestId('progress-overlay-bar').getAttribute('role')).toBe('progressbar');
+    expect(screen.getByTestId<HTMLSelectElement>('explore-workflow-type-select').disabled).toBe(
+      true,
+    );
 
     await act(async () => {
       resolvePromote();
@@ -1024,15 +1033,17 @@ describe('ExploreDetailPane：promote 在飞标记（防重复提交态）', () 
     await waitFor(() =>
       expect(screen.getByTestId<HTMLButtonElement>('explore-promote-trigger').disabled).toBe(false),
     );
+    await waitFor(() => expect(screen.queryByTestId('progress-overlay')).toBeNull());
   });
 
-  it('异常：promote reject 后亦复位启用（在飞标记不与错误态粘连）', async () => {
+  it('异常：promote reject 后进度层退场（在飞标记不与错误态粘连）', async () => {
     const list = makeList({ promote: vi.fn().mockRejectedValue(new Error('门禁未过')) });
     renderDetail(record(), list);
 
     fireEvent.click(await screen.findByTestId('explore-promote-trigger'));
 
     await screen.findByTestId('explore-promote-error');
+    expect(screen.queryByTestId('progress-overlay')).toBeNull();
     expect(screen.getByTestId<HTMLButtonElement>('explore-promote-trigger').disabled).toBe(false);
   });
 });

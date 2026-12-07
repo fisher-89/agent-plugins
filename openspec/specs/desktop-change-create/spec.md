@@ -147,7 +147,7 @@ desktop-app 命令层 SHALL 提供 `create_change` 命令（落位 `commands/cha
 
 ### Requirement: 清单页新建入口
 
-变更清单页 SHALL 提供新建变更入口：toggle 展开新建对话框（沿 explore-create-dialog 先例），对话框含名称输入（kebab-case 提示）与 goal 多行输入，均必填；提交调用 `create_change`，成功后回调父层刷新清单并导航 `/changes/<id>`（以返回 DTO 的 id 为路由参数）；`CreateOutcome.warnings` 非空 SHALL 以 warning toast 呈现（warning-only：不阻断导航，弹窗关闭后仍可见），为空则静默；后端错误 SHALL 行内呈现（break-all 错误块）。测试挂钩 SHALL 使用 data-testid（沿用既有命名风格），MUST NOT 以样式类名作查询挂钩。
+变更清单页 SHALL 提供新建变更入口：toggle 展开新建对话框（沿 explore-create-dialog 先例），对话框含名称输入（kebab-case 提示）与 goal 多行输入，均必填；提交调用 `create_change`，成功后回调父层刷新清单并导航 `/changes/<id>`（以返回 DTO 的 id 为路由参数）；`CreateOutcome.warnings` 非空 SHALL 以 warning toast 呈现（warning-only：不阻断导航，弹窗关闭后仍可见），为空则静默；后端错误 SHALL 行内呈现（break-all 错误块）。提交在飞期间 SHALL 呈现桌面级阻塞进度层（固定遮罩 + 无确定进度条 + 含变更名的文案），弹窗输入与页脚按钮 SHALL 禁用，X / 取消 / 遮罩 / Esc SHALL 均不可关窗，全桌面不可操作；成功或失败后进度层 SHALL 退场（失败仍留窗行内呈现错误）。测试挂钩 SHALL 使用 data-testid（沿用既有命名风格），MUST NOT 以样式类名作查询挂钩。
 
 #### Scenario: 创建成功流转
 
@@ -158,6 +158,11 @@ desktop-app 命令层 SHALL 提供 `create_change` 命令（落位 `commands/cha
 
 - **WHEN** 提交因名称冲突等原因失败
 - **THEN** 对话框行内呈现后端错误信息，清单与路由不变化，用户可修改后重试
+
+#### Scenario: 提交在飞不可操作
+
+- **WHEN** 用户提交合法表单且 `create_change` 尚未返回
+- **THEN** 桌面级进度层与无确定进度条在场，名称 / goal / 类型与页脚按钮禁用，X / 取消 / 遮罩 / Esc 均不关窗；成功或失败后进度层退场（失败留窗行内呈现错误，成功关窗导航 `/changes/<id>`）
 
 ### Requirement: V1 范围与边界留痕
 

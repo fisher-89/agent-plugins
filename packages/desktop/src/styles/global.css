@@ -177,6 +177,21 @@
   display: none !important;
 }
 
+/* 无确定进度（Progress value=null）：指示条在轨道内往复扫动（轨道裁切溢出） */
+@keyframes progress-indeterminate {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(250%);
+  }
+}
+
+[data-slot='progress-indicator'][data-indeterminate] {
+  width: 40%;
+  animation: progress-indeterminate 1.2s ease-in-out infinite;
+}
+
 .prose-sm {
   :where(table):not(:where([class~='not-prose'], [class~='not-prose'] *)) {
     font-size: inherit;

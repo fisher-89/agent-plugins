@@ -2,6 +2,7 @@ import { type DialogTriggerProps, type UseRenderRenderProp } from '@base-ui/reac
 import { useCallback, useState } from 'react';
 
 import { StandardDialog } from '@/components/standard/dailog';
+import { ProgressOverlay } from '@/components/standard/progress-overlay';
 import { Field, FieldGroup, FieldLabel, FieldDescription } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -22,6 +23,9 @@ const KEBAB_CASE_PATTERN = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
 
 /** 名称长度上限（与写面同宽） */
 const MAX_NAME_LENGTH = 128;
+
+/** 创建情景的进度说明（overlay 缺省为中立提示，场景文案由此传入） */
+const CREATE_PROGRESS_DESCRIPTION = '创建 worktree 与安装依赖可能需要较长时间，请稍候';
 
 /** Windows 保留设备名（与写面 foundation::windows_name 同口径；桌面目标
  * Windows，按可移植性无条件拦截——worktree 目录无法以这些名字创建） */
@@ -78,9 +82,11 @@ function canSubmit(name: string, goal: string): boolean {
 function NameField({
   value,
   onChange,
+  disabled,
 }: {
   value: string;
   onChange: (value: string) => void;
+  disabled: boolean;
 }): React.JSX.Element {
   return (
     <Field>
@@ -95,6 +101,7 @@ function NameField({
         placeholder="例如 fix-login-retry"
         autoComplete="false"
         required
+        disabled={disabled}
         value={value}
         onChange={(e) => onChange(e.target.value)}
       />
@@ -106,9 +113,11 @@ function NameField({
 function GoalField({
   value,
   onChange,
+  disabled,
 }: {
   value: string;
   onChange: (value: string) => void;
+  disabled: boolean;
 }): React.JSX.Element {
   return (
     <Field>
@@ -118,6 +127,7 @@ function GoalField({
         id="change-create-goal-input"
         data-testid="change-create-goal"
         rows={4}
+        disabled={disabled}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder="描述这次变更要解决的问题与预期结果"
@@ -135,9 +145,11 @@ const DEFAULT_WORKFLOW_TYPE = 'requirement';
 function WorkflowTypeField({
   value,
   onChange,
+  disabled,
 }: {
   value: string;
   onChange: (value: string) => void;
+  disabled: boolean;
 }): React.JSX.Element {
   return (
     <Field>
@@ -147,8 +159,9 @@ function WorkflowTypeField({
       </FieldDescription>
       <select
         id="change-create-workflow-type"
-        className="h-9 rounded-md border border-border bg-transparent px-2 text-sm"
+        className="h-9 rounded-md border border-border bg-transparent px-2 text-sm disabled:pointer-events-none disabled:opacity-50"
         data-testid="change-create-workflow-type"
+        disabled={disabled}
         value={value}
         onChange={(e) => onChange(e.target.value)}
       >
@@ -169,10 +182,12 @@ function CreateForm({
   data,
   onChange,
   error,
+  busy,
 }: {
   data: CreateFormData;
   onChange: (data: CreateFormData) => void;
   error: string | null;
+  busy: boolean;
 }): React.JSX.Element {
   const setProp = <T extends keyof CreateFormData>(key: T) => {
     return (value: CreateFormData[T]) => onChange({ ...data, [key]: value });
@@ -180,9 +195,13 @@ function CreateForm({
 
   return (
     <FieldGroup>
-      <NameField onChange={setProp('name')} value={data.name} />
-      <GoalField onChange={setProp('goal')} value={data.goal} />
-      <WorkflowTypeField onChange={setProp('workflowType')} value={data.workflowType} />
+      <NameField disabled={busy} onChange={setProp('name')} value={data.name} />
+      <GoalField disabled={busy} onChange={setProp('goal')} value={data.goal} />
+      <WorkflowTypeField
+        disabled={busy}
+        onChange={setProp('workflowType')}
+        value={data.workflowType}
+      />
       {error !== null && (
         <div
           className="mb-2 break-all rounded-md bg-fail-bg px-2 py-1.5 text-xs text-fail"
@@ -206,9 +225,11 @@ export function ChangeCreateDialog({
     workflowType: DEFAULT_WORKFLOW_TYPE,
   });
   const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
 
   const onSubmit = useCallback(
     (close: () => void) => {
+      if (submitting) return;
       const { name, goal, workflowType } = formData;
       if (!canSubmit(name, goal)) {
         setError('校验不通过');
@@ -217,6 +238,7 @@ export function ChangeCreateDialog({
       const trimmedName = name.trim();
       const trimmedGoal = goal.trim();
       setError(null);
+      setSubmitting(true);
       ipc
         .createChange(root, trimmedName, trimmedGoal, workflowType)
         .then((result) => {
@@ -226,18 +248,33 @@ export function ChangeCreateDialog({
           }
           onCreated(result.id);
           setFormData({ name: '', goal: '', workflowType: DEFAULT_WORKFLOW_TYPE });
+          setSubmitting(false);
           close();
         })
-        .catch((err: unknown) => setError(String(err)));
+        .catch((err: unknown) => {
+          setSubmitting(false);
+          setError(String(err));
+        });
     },
-    [formData, onCreated, root],
+    [formData, onCreated, root, submitting],
   );
   return (
-    <StandardDialog
-      title="新建变更"
-      trigger={trigger}
-      content={<CreateForm data={formData} onChange={setFormData} error={error} />}
-      onSubmit={onSubmit}
-    ></StandardDialog>
+    <>
+      <StandardDialog
+        title="新建变更"
+        trigger={trigger}
+        busy={submitting}
+        content={
+          <CreateForm busy={submitting} data={formData} onChange={setFormData} error={error} />
+        }
+        onSubmit={onSubmit}
+      ></StandardDialog>
+      {submitting && (
+        <ProgressOverlay
+          description={CREATE_PROGRESS_DESCRIPTION}
+          label={`正在创建变更「${formData.name.trim()}」…`}
+        />
+      )}
+    </>
   );
 }

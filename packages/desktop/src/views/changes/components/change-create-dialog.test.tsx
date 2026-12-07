@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 
 import { driftCount, resetDrift } from '../../../lib/ipc-drift';
@@ -127,6 +127,73 @@ describe('ChangeCreateDialog：弹窗开合与成功提交流转', () => {
     expect(name_input.value).toBe('');
     expect(goal_input.value).toBe('');
     expect(screen.queryByTestId('change-create-error')).toBeNull();
+  });
+});
+
+describe('ChangeCreateDialog：创建在飞进度覆盖层（期间不可操作）', () => {
+  it('正向：提交在飞 → 桌面级进度层与进度条在场、输入与页脚禁用；成功后退场并关窗导航', async () => {
+    let resolveCreate: (value: unknown) => void = () => {};
+    invokeMock.mockReset();
+    invokeMock.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveCreate = resolve;
+        }),
+    );
+    const onCreated = vi.fn();
+    renderDialog(onCreated);
+    openForm();
+
+    submit('fix-bug', '在飞目标');
+
+    const overlay = await screen.findByTestId('progress-overlay');
+    expect(overlay.textContent).toContain('正在创建变更「fix-bug」…');
+    // 场景文案由调用方传入（overlay 缺省为中立提示）
+    expect(overlay.textContent).toContain('创建 worktree');
+    expect(screen.getByTestId('progress-overlay-bar').getAttribute('role')).toBe('progressbar');
+    expect(screen.getByTestId<HTMLInputElement>('change-create-name').disabled).toBe(true);
+    expect(screen.getByTestId<HTMLTextAreaElement>('change-create-goal').disabled).toBe(true);
+    expect(screen.getByTestId<HTMLSelectElement>('change-create-workflow-type').disabled).toBe(
+      true,
+    );
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: '提交' }).disabled).toBe(true);
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: '取消' }).disabled).toBe(true);
+    expect(createCalls()).toHaveLength(1);
+
+    await act(async () => {
+      resolveCreate(OUTCOME);
+    });
+    await waitFor(() => expect(onCreated).toHaveBeenCalledWith(OUTCOME.id));
+    await waitFor(() => expect(screen.queryByTestId('progress-overlay')).toBeNull());
+    await waitFor(() => expect(screen.queryByTestId('change-create-name')).toBeNull());
+  });
+
+  it('异常：提交在飞 → 失败后退场、留窗行内呈现错误且输入恢复可编辑', async () => {
+    let rejectCreate: (reason: unknown) => void = () => {};
+    invokeMock.mockReset();
+    invokeMock.mockImplementation(
+      () =>
+        new Promise((_, reject) => {
+          rejectCreate = reject;
+        }),
+    );
+    const onCreated = vi.fn();
+    renderDialog(onCreated);
+    openForm();
+
+    submit('fix-bug', '失败目标');
+    await screen.findByTestId('progress-overlay');
+
+    await act(async () => {
+      rejectCreate('change "fix-bug" 已存在');
+    });
+    await waitFor(() => expect(screen.queryByTestId('progress-overlay')).toBeNull());
+    expect((await screen.findByTestId('change-create-error')).textContent).toBe(
+      'change "fix-bug" 已存在',
+    );
+    expect(screen.getByTestId<HTMLInputElement>('change-create-name').disabled).toBe(false);
+    expect(screen.getByTestId<HTMLTextAreaElement>('change-create-goal').disabled).toBe(false);
+    expect(onCreated).not.toHaveBeenCalled();
   });
 });
 

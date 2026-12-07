@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Desktop 前端标准组件层（`packages/desktop/src/components/standard/`）契约：`useOpen` 受控 / 非受控开合归一 hook，`StandardDialog` / `StandardDrawer` / `StandardSelect` / `StandardCombobox` 标准组件契约（trigger / footer / 值透出 / 透传双态 / 可选可填），`StandardPagination` 标准分页器契约（页码 / 上下页 / 摘要行），以及本层 colocated 单元测试纪律（role / 可及名 / 文本 / data-* 查询挂钩、零样式类名查询、产品源码零因测改动）。
+Desktop 前端标准组件层（`packages/desktop/src/components/standard/`）契约：`useOpen` 受控 / 非受控开合归一 hook，`StandardDialog` / `StandardDrawer` / `StandardSelect` / `StandardCombobox` 标准组件契约（trigger / footer / 值透出 / 透传双态 / 可选可填），`ProgressOverlay` 桌面级阻塞进度层契约（固定遮罩 + 无确定进度条 + `#root` inert），`StandardPagination` 标准分页器契约（页码 / 上下页 / 摘要行），以及本层 colocated 单元测试纪律（role / 可及名 / 文本 / data-* 查询挂钩、零样式类名查询、产品源码零因测改动）。
 
 ## Requirements
 
@@ -27,7 +27,7 @@ Desktop 前端标准组件层（`packages/desktop/src/components/standard/`）�
 
 ### Requirement: StandardDialog 标准对话框契约
 
-`StandardDialog` SHALL 以 `title` / `content` 呈现对话框主体，并按入参双态收敛 trigger 与 footer：`trigger` 为 `undefined` 时 MUST NOT 渲染触发器节点（开合由 `open` / `onOpenChange` 受控承载），非 undefined 时以 `render={trigger}` 渲染 `DialogTrigger`；footer SHALL 双态——`onSubmit` 为函数时呈「取消」（DialogClose）与「提交」两按钮，否则仅呈「关闭」（DialogClose）。「提交」SHALL 以 `onSubmit(close)` 回调（`close` 为关窗函数），点击提交 MUST NOT 自动关窗，关窗时机由回调内显式调用 `close` 决定；`close` SHALL 关窗并经 `onOpenChange`（若在场）回报 `false`。开合态 SHALL 经 `useOpen` 归一。
+`StandardDialog` SHALL 以 `title` / `content` 呈现对话框主体，并按入参双态收敛 trigger 与 footer：`trigger` 为 `undefined` 时 MUST NOT 渲染触发器节点（开合由 `open` / `onOpenChange` 受控承载），非 undefined 时以 `render={trigger}` 渲染 `DialogTrigger`；footer SHALL 双态——`onSubmit` 为函数时呈「取消」（DialogClose）与「提交」两按钮，否则仅呈「关闭」（DialogClose）。「提交」SHALL 以 `onSubmit(close)` 回调（`close` 为关窗函数），点击提交 MUST NOT 自动关窗，关窗时机由回调内显式调用 `close` 决定；`close` SHALL 关窗并经 `onOpenChange`（若在场）回报 `false`。开合态 SHALL 经 `useOpen` 归一。可选 `busy` 为 true 时（缺省 false）：footer 按钮 SHALL 禁用、X 关闭入口 SHALL 缺席，且取消 / 遮罩 / Esc 的关窗请求 MUST NOT 生效（开不受限）；进度呈现由调用方负责。
 
 #### Scenario: trigger 可选双态
 
@@ -48,6 +48,11 @@ Desktop 前端标准组件层（`packages/desktop/src/components/standard/`）�
 
 - **WHEN** 带 `onSubmit` 打开对话框并点击「取消」
 - **THEN** 对话框关闭且 `onSubmit` 零调用
+
+#### Scenario: busy 在飞面收敛
+
+- **WHEN** 以 `busy=true` 打开对话框并点击提交 / 取消 / 按 Esc
+- **THEN** footer 双按钮禁用且 X 关闭入口缺席，点击与 Esc 均不关窗、`onSubmit` 零调用（`busy` 复位后既有开合语义恢复）
 
 ### Requirement: StandardDrawer 标准抽屉契约
 
@@ -154,7 +159,7 @@ Desktop 前端标准组件层（`packages/desktop/src/components/standard/`）�
 
 | 组件 | Props | 描述 |
 |------|-------|------|
-| `StandardDialog` | `title: string`；`content: React.JSX.Element`；`trigger?: React.JSX.Element`；`onSubmit?: (close: () => void) => void`；`open?: boolean`；`onOpenChange?: (open: boolean) => void` | trigger 可选（`trigger !== undefined` 才渲染 `DialogTrigger`，`render={trigger}` 透传）；footer 双态（onSubmit 为函数 →「取消」+「提交」，否则「关闭」）；「提交」→ `onSubmit(close)` 显式关窗（点击本身不关窗）；开合经 `useOpen` |
+| `StandardDialog` | `title: string`；`content: React.JSX.Element`；`trigger?: React.JSX.Element`；`onSubmit?: (close: () => void) => void`；`open?: boolean`；`onOpenChange?: (open: boolean) => void`；`busy?: boolean` | trigger 可选（`trigger !== undefined` 才渲染 `DialogTrigger`，`render={trigger}` 透传）；footer 双态（onSubmit 为函数 →「取消」+「提交」，否则「关闭」）；「提交」→ `onSubmit(close)` 显式关窗（点击本身不关窗）；开合经 `useOpen`；`busy` 在飞态：footer 禁用、X 缺席、取消 / 遮罩 / Esc 关闭请求不生效 |
 
 ### Component: `packages/desktop/src/components/standard/drawer.tsx`
 
@@ -174,15 +179,22 @@ Desktop 前端标准组件层（`packages/desktop/src/components/standard/`）�
 |------|-------|------|
 | `StandardPagination` | `page: number`（1 起）；`totalPages: number`（≥1，调用方由 total 推导）；`total?: number`（在场才呈摘要行）；`onPageChange: (page: number) => void`；`disabled?: boolean`；`data-testid?` / `className?` | 通用分页器：「上一页」/ 页码按钮 /「下一页」，当前页 `aria-current="page"`；`total` 在场时中间插摘要「第 {page} / {totalPages} 页（共 {total} 条）」，缺省不呈；页数 >7 时窗口缩为 `1 … p±1 … N`（省略号以 `PaginationEllipsis` 承载）；零取数零状态，页界与计数全由调用方推导传入 |
 
+### Component: `packages/desktop/src/components/standard/progress-overlay.tsx`
+
+| 组件 | Props | 描述 |
+|------|-------|------|
+| `ProgressOverlay` | `label: string`；`description?: string` | 经 portal 挂 body 的桌面级阻塞进度层：固定满屏遮罩 + 无确定进度条（`Progress value=null`）；在场期间 `#root` 置 inert（覆盖层自身在 `#root` 外）收敛全桌面键盘 / 指针面，卸载还原；缺省说明为中立提示，场景文案经 `description` 传入；完成 / 失败后由调用方卸载 |
+
 ### Component: `packages/desktop/src/components/standard/` 测试面
 
 | 文件 | 职责 | 关键契约 |
 |------|------|----------|
-| `dailog.test.tsx` | StandardDialog 契约单测 | trigger 双态 / footer 双态 / `onSubmit(close)` 显式关窗 / 取消与关闭零 onSubmit；role + 文本挂钩 |
+| `dailog.test.tsx` | StandardDialog 契约单测 | trigger 双态 / footer 双态 / `onSubmit(close)` 显式关窗 / 取消与关闭零 onSubmit / `busy` 在飞面（双按钮禁用、X 缺席、点击与 Esc 不关窗、缺省复位）；role + 文本挂钩 |
 | `drawer.test.tsx` | StandardDrawer 契约单测 | trigger 开合 / 恒「关闭」footer / `containerClassName` 透传（类名作被检属性）/ 受控 `open` / `onOpenChange` |
 | `select.test.tsx` | StandardSelect 契约单测 | 选项渲染 / 选择回调 / `data-value` 与 placeholder 双态 / disabled 禁开；`findByRole('listbox')` 异步收敛 |
 | `combobox.test.tsx` | StandardCombobox 契约单测 | 任意键入逐键回调（零拦截）/ 选中条目回填 / 清空回调空串 / `items` 空退化纯输入框（无 `listbox`）/ disabled 全量禁用 / `data-testid` 与 `data-value` 落输入框；`findByRole('listbox')` 异步收敛 |
 | `pagination.test.tsx` | StandardPagination 契约单测 | 上一页 / 页码 / 下一页渲染与回调携目标页；`aria-current` 当前页；首页 / 末页越界回调不发；`disabled` 全量拦点击；`total` 在场呈摘要行、缺席不呈；`totalPages=1` 仍渲染；页多时窗口缩为 `1 … p±1 … N` |
+| `progress-overlay.test.tsx` | ProgressOverlay 契约单测 | portal 挂 body / 文案与中立缺省说明 / 无确定进度条 role / `#root` inert 置位与卸载还原 / description 可覆写 |
 | `hooks/use-open.test.ts` | useOpen 契约单测 | 非受控初始态 / 开合回调 / 受控 prop 同步 / 回调缺省安全（`renderHook` 承载） |
 
 ### Component: `packages/desktop/src/components/standard/combobox.tsx`（新）

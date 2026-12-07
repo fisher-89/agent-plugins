@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable';
 
 import { AgentSessionView, type AgentSessionActions } from '../../components/agent';
+import { ProgressOverlay } from '../../components/standard/progress-overlay';
 import type { AgentUIMessage } from '../../lib/agent-adapter';
 import { extractMarkdownTitle } from '../../lib/explore-title';
 import { extractWorkflowType } from '../../lib/explore-workflow-type';
@@ -168,6 +169,9 @@ function useRecordBackfill(
  * stance 文案三处同字面量，改动需同步） */
 const NOTE_TOOL_PART = 'tool-create_explore_note';
 
+/** promote 情景的进度说明（overlay 缺省为中立提示，场景文案由此传入） */
+const PROMOTE_PROGRESS_DESCRIPTION = '创建 worktree 与安装依赖可能需要较长时间，请稍候';
+
 /** 占位名前缀（与 store `EXPLORE_PLACEHOLDER_PREFIX`、`lib/explore-stance.ts`
  * 双源互链——前端不引后端常量，改动需同步） */
 const DRAFT_NAME_PREFIX = 'draft-';
@@ -253,8 +257,9 @@ function DraftActions({
   return (
     <>
       <select
-        className="cursor-pointer rounded-md border border-border bg-transparent px-1.5 py-0.5 text-sm"
+        className="cursor-pointer rounded-md border border-border bg-transparent px-1.5 py-0.5 text-sm disabled:pointer-events-none disabled:opacity-50"
         data-testid="explore-workflow-type-select"
+        disabled={promoting}
         value={workflowType}
         onChange={(event) => onWorkflowTypeChange(event.target.value)}
       >
@@ -472,6 +477,12 @@ export function ExploreDetailPane({
           <PreviewPane doc={doc} onRefresh={refreshNoteAndList} promoted={promotedTo !== null} />
         </ResizablePanel>
       </ResizablePanelGroup>
+      {promoting && (
+        <ProgressOverlay
+          description={PROMOTE_PROGRESS_DESCRIPTION}
+          label={`正在启动变更「${record.name}」…`}
+        />
+      )}
     </div>
   );
 }

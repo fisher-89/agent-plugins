@@ -21,6 +21,9 @@ type StandardDialogProps = {
   onSubmit?: (close: () => void) => void;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
+  /** 在飞态：footer 按钮禁用、关闭入口（X / 取消 / 遮罩 / Esc）全收敛。
+   * 进度呈现由调用方负责（如桌面级 ProgressOverlay）。 */
+  busy?: boolean;
 };
 
 export function StandardDialog({
@@ -30,6 +33,7 @@ export function StandardDialog({
   onSubmit,
   open: outerOpen,
   onOpenChange: onOuterOpenChange,
+  busy = false,
   ...rest
 }: StandardDialogProps) {
   const hasTrigger = trigger !== undefined;
@@ -37,21 +41,29 @@ export function StandardDialog({
 
   const [open, setOpen] = useOpen(outerOpen, onOuterOpenChange);
   const close = useCallback(() => setOpen(false), []);
+  // 在飞态只放行开、不收关闭请求（Esc / 遮罩 / 取消按钮同路经过此处）
+  const handleOpenChange = useCallback(
+    (next: boolean) => {
+      if (busy && !next) return;
+      setOpen(next);
+    },
+    [busy, setOpen],
+  );
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog disablePointerDismissal={busy} open={open} onOpenChange={handleOpenChange}>
       {hasTrigger && <DialogTrigger render={trigger} />}
-      <DialogContent {...rest}>
+      <DialogContent {...rest} showCloseButton={!busy}>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
         </DialogHeader>
         {content}
         <DialogFooter>
-          <DialogClose render={<Button variant="outline" />}>
+          <DialogClose disabled={busy} render={<Button variant="outline" />}>
             {hasSubmit ? '取消' : '关闭'}
           </DialogClose>
           {hasSubmit && (
-            <Button variant="default" onClick={() => onSubmit?.(close)}>
+            <Button variant="default" disabled={busy} onClick={() => onSubmit?.(close)}>
               提交
             </Button>
           )}

@@ -183,7 +183,7 @@ agent 会话中**经专用工具 `create_explore_note` 定名落盘**的笔记 S
 
 ### Requirement: promote 启动变更入口
 
-探索详情页 SHALL 在记录 `promoted_to` 为空时提供「启动变更」入口，并在入口旁提供工作流类型选择器（普通 select，内联实现，MUST NOT 抽共享组件）：默认值 = `record.workflow_type`（推算值），可改 `requirement` / `test-only`。点击后 SHALL 调 `promote_explore(root, name, workflow_type)`，成功后刷新清单并停留在详情页（promoted 态随即呈现「已转变更」+ 跳转，MUST NOT 自动导航离开）；返回的 `warnings` 非空 SHALL 以 warning toast 呈现（title 含变更名、body 为警告逐条换行拼接，与新建变更同口径），MUST NOT 静默丢弃。`promoted_to` 非空时 SHALL 不呈现「启动变更」入口。后端错误 SHALL 行内呈现（break-all 错误块），用户可改后重试。测试挂钩 SHALL 使用 data-testid，MUST NOT 以样式类名作查询挂钩。
+探索详情页 SHALL 在记录 `promoted_to` 为空时提供「启动变更」入口，并在入口旁提供工作流类型选择器（普通 select，内联实现，MUST NOT 抽共享组件）：默认值 = `record.workflow_type`（推算值），可改 `requirement` / `test-only`。点击后 SHALL 调 `promote_explore(root, name, workflow_type)`，成功后刷新清单并停留在详情页（promoted 态随即呈现「已转变更」+ 跳转，MUST NOT 自动导航离开）；返回的 `warnings` 非空 SHALL 以 warning toast 呈现（title 含变更名、body 为警告逐条换行拼接，与新建变更同口径），MUST NOT 静默丢弃。`promoted_to` 非空时 SHALL 不呈现「启动变更」入口。promote 在飞期间 SHALL 呈现与新建变更同口径的桌面级阻塞进度层（固定遮罩 + 无确定进度条 + 含探索名文案），类型选择器与入口一并禁用、全桌面不可操作；成功或失败后进度层退场（失败仍行内呈现错误）。后端错误 SHALL 行内呈现（break-all 错误块），用户可改后重试。测试挂钩 SHALL 使用 data-testid，MUST NOT 以样式类名作查询挂钩。
 
 #### Scenario: promote 成功流转
 
@@ -204,6 +204,11 @@ agent 会话中**经专用工具 `create_explore_note` 定名落盘**的笔记 S
 
 - **WHEN** promote 因笔记未落盘 / 非 kebab name / change 冲突等原因失败
 - **THEN** 详情页行内呈现后端错误，记录与笔记零改动，用户可改后重试
+
+#### Scenario: promote 在飞不可操作
+
+- **WHEN** 用户点击「启动变更」且 `promote_explore` 尚未返回
+- **THEN** 桌面级进度层与无确定进度条在场，类型选择器与入口禁用、全桌面不可操作；成功或失败后进度层退场（失败行内呈现错误）
 
 ### Requirement: workflow_type 回填与类型推算解析
 
