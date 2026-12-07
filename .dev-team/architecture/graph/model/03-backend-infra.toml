@@ -90,6 +90,8 @@ apis = ["layout", "resolve"]
 from = "Backend.Infra.AgentRuntime"
 to = "Backend.Core.Orchestration"
 desc = "worker 会话实现步骤循环的运行端口"
+apis = ["ask", "final_assistant_text", "finish"]
+types = ["AskPayload", "BoxTurnFuture", "RunEventSink", "RunUpdate", "WorkerAgentPort", "WorkerTurnOutcome", "WorkerTurnRequest"]
 
 [[relation]]
 from = "Backend.Infra.AgentRuntime"
@@ -119,6 +121,8 @@ types = ["CancelFlag", "ReportSlot"]
 from = "Backend.Infra.ArchiRuntime"
 to = "Backend.Core.Orchestration"
 desc = "门禁 runner 实现编排的步骤端口"
+apis = ["MAX_REPORT_CHARS"]
+types = ["ArchiCheckOutcome", "ArchiCheckRunner", "ArtifactGenerateOutcome", "ArtifactGenerateRunner", "BoxToolFuture", "RunFault", "ToolStepOutput"]
 
 [[relation]]
 from = "Backend.Infra.ChecksRuntime"
@@ -143,6 +147,7 @@ types = ["CancelFlag", "ReportSlot"]
 from = "Backend.Infra.ChecksRuntime"
 to = "Backend.Core.Orchestration"
 desc = "检查步骤实现步骤循环的本地工具端口"
+types = ["BoxToolFuture", "MutationCounts", "MutationRunner", "MutationSkipReason", "MutationTestConclusion", "MutationTestOutcome", "OutputRefSink", "RunFault", "StaticCheckOutcome", "StaticCheckRunner", "TestExecutionConclusion", "TestExecutionOutcome", "TestExecutionRunner", "ToolStepOutput"]
 
 [[relation]]
 from = "Backend.Infra.ChecksRuntime"
@@ -190,6 +195,7 @@ apis = ["windows_name"]
 from = "Backend.Infra.VcsRuntime"
 to = "Backend.Core.Orchestration"
 desc = "工作树与归档操作实现编排端口"
+types = ["ArchiveVcsPort", "IndexEntry", "RebaseOutcome", "StatusEntry", "WorktreeSnapshot"]
 
 [[relation]]
 from = "Backend.Infra.VcsRuntime"

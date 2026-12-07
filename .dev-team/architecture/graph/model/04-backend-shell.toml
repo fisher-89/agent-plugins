@@ -44,6 +44,8 @@ types = ["Hub", "Notification", "NotificationFeedbackInput", "NotificationPage",
 from = "Backend.Shell"
 to = "Backend.Core.Orchestration"
 desc = "变更流程的运行控制会话与事件通知"
+apis = ["new_run_id", "walk_run"]
+types = ["ArchiveVcsPort", "ArtifactGenerateRunner", "AskPayload", "AskPort", "ChangeFlowControl", "ChangeRunStatus", "ChangeRunSummary", "LocalToolSteps", "NotifyContext", "RunEventSink", "RunHistoryPort", "RunNotice", "RunNotifier", "RunRequest", "RunUpdate", "StoreRunHistory", "StoreSnapshot", "ToolStepPort", "WorkerAgentPort", "WorkflowSnapshotPort"]
 
 [[relation]]
 from = "Backend.Shell"
