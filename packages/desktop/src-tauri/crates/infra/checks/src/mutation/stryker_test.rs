@@ -30,6 +30,7 @@ fn segment<'a>(
 ) -> StrykerSegment<'a> {
     StrykerSegment {
         suite_cwd,
+        entry_cwd: suite_cwd,
         mutation_dir,
         index,
         files,
@@ -393,6 +394,7 @@ impl SpawnWs {
     fn segment<'a>(&'a self, files: &'a [String]) -> StrykerSegment<'a> {
         StrykerSegment {
             suite_cwd: &self.suite_cwd,
+            entry_cwd: &self.suite_cwd,
             mutation_dir: &self.mutation_dir,
             index: 0,
             files,
@@ -464,6 +466,66 @@ async fn spawn模板展开_argv逐参等值与cwd捕获() {
         config["mutate"],
         serde_json::json!(["src/a.test.ts", "src/b.test.ts"])
     );
+}
+
+/// 正向：**入口解析基准与沙箱 cwd 分离**——测试执行目录（依赖所在处）与
+/// mutation 沙箱根（LCA，可能高于测试目录）不同时，入口仍从测试目录向上命中，
+/// spawn 落在沙箱根（CLI `npx --prefix <suite cwd>` 的两层分工）。
+#[tokio::test]
+async fn 入口解析用测试cwd_spawn用沙箱cwd() {
+    let tmp = tempfile::Builder::new()
+        .prefix("checks-mutation-stryker-split-")
+        .tempdir()
+        .expect("创建临时 workspace 失败");
+    let root = tmp.path().to_path_buf();
+    let sandbox = root.join("app");
+    let test_cwd = sandbox.join("jest");
+    fs::create_dir_all(&test_cwd).expect("建测试执行目录");
+    let mutation_dir = root.join("reports").join("mutation");
+    fs::create_dir_all(&mutation_dir).expect("建突变报告目录");
+
+    let window = SpawnWindow::enter("stryker-split");
+    window.install_stryker(&test_cwd);
+    window.set_out(STRYKER_SEG_CANNED);
+    let report_path = mutation_dir.join("mutation-seg-0.json");
+    window.set_report(&report_path);
+
+    let files: Vec<String> = Vec::new();
+    let segment = StrykerSegment {
+        suite_cwd: &sandbox,
+        entry_cwd: &test_cwd,
+        mutation_dir: &mutation_dir,
+        index: 0,
+        files: &files,
+        project_root: &root,
+        framework: "jest",
+        suite_config: None,
+        ignore_patterns: None,
+    };
+    run_suite(
+        &segment,
+        None,
+        foundation::cancel::CancelFlag::never(),
+        None,
+        None,
+    )
+    .await
+    .expect("假 spawn 段执行应 Ok");
+
+    let records = window.records();
+    assert_eq!(records.len(), 1, "恰一次假 spawn");
+    let entry = test_cwd.join("node_modules/@stryker-mutator/core/bin/stryker.js");
+    assert_eq!(
+        records[0].argv[1],
+        to_posix(&entry),
+        "入口从测试 cwd 解析（依赖所在处）"
+    );
+    let cwd = records[0]
+        .cwd
+        .clone()
+        .expect("spawn cwd 捕获")
+        .replace('\\', "/");
+    assert_eq!(cwd, to_posix(&sandbox), "spawn cwd = 沙箱根（非测试 cwd）");
 }
 
 /// 异常：**非零退出 → 输出捕获 + 中断**——假 spawn 可编程非零退出（退出码 3）
@@ -544,6 +606,7 @@ async fn 超时中断_强制终止且pid消失不挂死() {
         let task_files = vec!["app/src/a.test.ts".to_owned()];
         let segment = StrykerSegment {
             suite_cwd: &suite_cwd,
+            entry_cwd: &suite_cwd,
             mutation_dir: &mutation_dir,
             index: 0,
             files: &task_files,
@@ -619,6 +682,7 @@ async fn 运行中cancel_段取消变体且临时config保留() {
     let runner = tokio::spawn(async move {
         let segment = StrykerSegment {
             suite_cwd: &suite_cwd,
+            entry_cwd: &suite_cwd,
             mutation_dir: &task_mutation_dir,
             index: 0,
             files: &files,

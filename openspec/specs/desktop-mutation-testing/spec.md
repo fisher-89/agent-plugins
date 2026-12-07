@@ -32,7 +32,7 @@
 
 ### Requirement: 突变执行框架矩阵与映射表
 
-突变执行 SHALL 按框架分派执行器（每 suite 桶一次执行，不拆段）：js 族（jest / vitest / vite-plus）经 Stryker（无 in-diff，`mutate` 面 = `change_edit_set` 清单经消费面过滤后的子集：`suite.excludes` 全桶消费——任何 suite 的排除 glob 命中即不入任何桶；Stryker 桶专属且 tool-scoped 的两规则——可插桩扩展名 allowlist（镜像 `@stryker-mutator/instrumenter` `getFormat` 注册表：`.js/.jsx/.mjs/.cjs/.ts/.mts/.cts/.tsx/.vue/.html/.htm/.svelte`）与测试文件剔除（路径含 `__tests__/` 或 basename 含 `.test.` / `.spec.`——测试文件是判定 oracle 非突变对象，CLI `deriveSourceFiles` 反向口径）；rust 桶不受扩展名 / 测试文件约束（cargo-mutants `--in-diff` 切片自滤））。过滤落点为归桶时刻（`bucket_suites`）：全桶滤空 SHALL 走 `EmptyDiff` skip 面（Pass、mutation 位 null、零 spawn——「mutate 清单非空但匹配 0 文件 → dry-run 0 mutant → score 100.0 静默假 Pass」路径 MUST NOT 可达）；单桶滤空 SHALL 掉出 runnable（该 suite 不执行）。rust 经 cargo-mutants（`--in-diff` 行级精度优先，untracked 面经 `git add -N` 或 `--file` 补充，形态 design 定稿；`--json` 输出；`--baseline skip`——TestExecution 绿跑已保证基线）。突变并发 SHALL 分执行器折算并配 per-mutant timeout 护栏（防单突变体挂死，与执行超时编排正交）：rust 桶 cargo-mutants `--jobs = max(1, 可用并行度 / 4)`（16 线程 → 4），且每 worker 内测试线程数 SHALL 钉为 4（经 `--cargo-test-arg` 透传给 nextest 的 `-j`，该参数只进 Test 阶段、不污染 `--check`）——worker 数即「各持副本并冷编整包」的份数（实测单份 ~110 s），两层乘积须钉在核数附近；编译侧并发由 cargo-mutants 的 GNU jobserver 在所有子进程间全局封顶（默认 NCPUS），不随 worker 数叠乘。worker 副本（scratch）目录 SHALL 经 `TEMP` / `TMP` / `TMPDIR` 三键重定向到 `<suite 执行目录>/target/mutants-scratch`：系统盘临时区的进程启动成本是同源盘的 2~3 倍，nextest 逐用例起进程会把该差距放大成整包测试的数倍墙钟（实测同一份 archi 测试：系统临时目录 78 s、同源盘 29 s）；落在 `target/` 内是因为顶层 `target` 已被 cargo-mutants 排除复制（放别处会把 scratch 自身复制进每个 worker 副本）。目录建不成时 SHALL 静默不注入（回退系统临时目录，行为与未加重定向一致）。spawn 前 SHALL 连同 `mutants.out` 一并清场 `mutants.out.old`（cargo-mutants 起跑时若发现 `mutants.out` 已在位，会把整个旧目录改名到此而非删除，逐次运行无限堆积）。worker 副本 SHALL 经 `--gitignore true` 按 `.gitignore` 剪枝（cargo-mutants 默认不看 gitignore，会把未跟踪的构建产物一并复制：本仓库 `crates/target` 不剪枝时单份副本 246 MB / 962 文件，剪枝后 9 MB / 493 文件）；剪掉的内容是未跟踪 / 已忽略文件，构建所需全部在跟踪集内。任一层放开都会让测试进程互相饿死（实测纯函数突变体撞满 per-mutant 超时 → 假 timeout）。Stryker 桶 `concurrency` SHALL 独立取半 CPU——它只有一个进程、一份 sandbox，`concurrency` 是进程内运行器槽位，不存在副本冷编的乘法放大。cargo-mutants outcome 映射 SHALL 定案为：`caught→killed / missed→survived / timeout→timeout / unviable→compileError / not-mutated→ignored`。无突变执行器的框架（node-test 等）SHALL 跳过该 suite 突变并记 evidence，MUST NOT Err、MUST NOT 静默无痕（NoExecutor 跳过面不受过滤规则约束——tool-scoped）。
+突变执行 SHALL 按框架分派执行器（每 suite 桶一次执行，不拆段）：js 族（jest / vitest / vite-plus）经 Stryker（无 in-diff，`mutate` 面 = `change_edit_set` 清单经消费面过滤后的子集：`suite.excludes` 全桶消费——任何 suite 的排除 glob 命中即不入任何桶；Stryker 桶专属且 tool-scoped 的三规则——可插桩扩展名 allowlist（镜像 `@stryker-mutator/instrumenter` `getFormat` 注册表：`.js/.jsx/.mjs/.cjs/.ts/.mts/.cts/.tsx/.vue/.html/.htm/.svelte`）；`.i.*` 生成物过滤（basename 形如 `<主干>.i.<扩展名>`，如 `dbUtil.i.ts`——archi-api 纯类型产物与手写 `.i.*` 一律不过突变面）；测试文件剔除并反推同目录源码（路径含 `__tests__/` 或 basename 含 `.test.` / `.spec.` 的测试文件是判定 oracle，自身不入 mutate 面；去掉 `.test` / `.spec` 标记段得到同目录源码，该源码在盘且通过同一过滤（excludes / `.i.*` / 可插桩 / 测试标记）才入面——删除面与无对应源码的测试文件不驱动源码突变）；rust 桶不受扩展名 / 测试文件约束（cargo-mutants `--in-diff` 切片自滤））。过滤落点为归桶时刻（`bucket_suites`）：全桶滤空（含反推后仍为空）SHALL 走 `EmptyDiff` skip 面（Pass、mutation 位 null、零 spawn——「mutate 清单非空但匹配 0 文件 → dry-run 0 mutant → score 100.0 静默假 Pass」路径 MUST NOT 可达）；单桶滤空 SHALL 掉出 runnable（该 suite 不执行）。rust 经 cargo-mutants（`--in-diff` 行级精度优先，untracked 面经 `git add -N` 或 `--file` 补充，形态 design 定稿；`--json` 输出；`--baseline skip`——TestExecution 绿跑已保证基线）。突变并发 SHALL 分执行器折算并配 per-mutant timeout 护栏（防单突变体挂死，与执行超时编排正交）：rust 桶 cargo-mutants `--jobs = max(1, 可用并行度 / 4)`（16 线程 → 4），且每 worker 内测试线程数 SHALL 钉为 4（经 `--cargo-test-arg` 透传给 nextest 的 `-j`，该参数只进 Test 阶段、不污染 `--check`）——worker 数即「各持副本并冷编整包」的份数（实测单份 ~110 s），两层乘积须钉在核数附近；编译侧并发由 cargo-mutants 的 GNU jobserver 在所有子进程间全局封顶（默认 NCPUS），不随 worker 数叠乘。worker 副本（scratch）目录 SHALL 经 `TEMP` / `TMP` / `TMPDIR` 三键重定向到 `<suite 执行目录>/target/mutants-scratch`：系统盘临时区的进程启动成本是同源盘的 2~3 倍，nextest 逐用例起进程会把该差距放大成整包测试的数倍墙钟（实测同一份 archi 测试：系统临时目录 78 s、同源盘 29 s）；落在 `target/` 内是因为顶层 `target` 已被 cargo-mutants 排除复制（放别处会把 scratch 自身复制进每个 worker 副本）。目录建不成时 SHALL 静默不注入（回退系统临时目录，行为与未加重定向一致）。spawn 前 SHALL 连同 `mutants.out` 一并清场 `mutants.out.old`（cargo-mutants 起跑时若发现 `mutants.out` 已在位，会把整个旧目录改名到此而非删除，逐次运行无限堆积）。worker 副本 SHALL 经 `--gitignore true` 按 `.gitignore` 剪枝（cargo-mutants 默认不看 gitignore，会把未跟踪的构建产物一并复制：本仓库 `crates/target` 不剪枝时单份副本 246 MB / 962 文件，剪枝后 9 MB / 493 文件）；剪掉的内容是未跟踪 / 已忽略文件，构建所需全部在跟踪集内。任一层放开都会让测试进程互相饿死（实测纯函数突变体撞满 per-mutant 超时 → 假 timeout）。Stryker 桶 `concurrency` SHALL 独立取半 CPU——它只有一个进程、一份 sandbox，`concurrency` 是进程内运行器槽位，不存在副本冷编的乘法放大。cargo-mutants outcome 映射 SHALL 定案为：`caught→killed / missed→survived / timeout→timeout / unviable→compileError / not-mutated→ignored`。无突变执行器的框架（node-test 等）SHALL 跳过该 suite 突变并记 evidence，MUST NOT Err、MUST NOT 静默无痕（NoExecutor 跳过面不受过滤规则约束——tool-scoped）。
 
 #### Scenario: cargo-mutants 映射表口径
 
@@ -44,10 +44,15 @@
 - **WHEN** change 编辑集含 js suite 根下的 `package.json` / `*.md` / `*.css` / `*.yaml` / `*.png` 等白名单外扩展名文件
 - **THEN** 该文件被归桶过滤剔除，Stryker 桶 `mutate` 清单不含（插桩器 `Unable to parse … No parser registered` 崩溃路径不可达）
 
-#### Scenario: 测试文件仅 Stryker 桶剔除
+#### Scenario: 测试文件反推源码且自身剔除
 
-- **WHEN** 编辑集含 `a.test.ts` / `b.spec.tsx` / `__tests__/helper.ts` 落 vitest 桶，及 `tests/x.rs` 落 rust 桶
-- **THEN** 前三者不入 mutate 面（判定 oracle 非突变对象）；rust 桶不受约束（`--in-diff` 自滤）
+- **WHEN** 编辑集含 `a.test.ts` / `b.spec.tsx` / `__tests__/helper.ts` 落 vitest 桶（同目录 `a.ts` / `b.tsx` 在盘），及 `tests/x.rs` 落 rust 桶
+- **THEN** `a.test.ts` / `b.spec.tsx` 自身不入 mutate 面，反推出的 `a.ts` / `b.tsx` 入面；`__tests__/helper.ts` 无同目录源码可反推，仅自身剔除；rust 桶不受约束（`--in-diff` 自滤）
+
+#### Scenario: `.i.*` 生成物不入 mutate 面
+
+- **WHEN** 编辑集含 `dbUtil.i.ts` / `foo.i.tsx` 等 `.i.*` 文件（无论是否由 archi-api 生成）
+- **THEN** 归桶过滤剔除，Stryker 桶 `mutate` 清单不含；由 `.i.*` 测试文件反推出的同名 `.i.*` 源码同规则剔除
 
 #### Scenario: excludes 全桶消费
 
@@ -56,7 +61,7 @@
 
 #### Scenario: 全桶滤空假绿防线
 
-- **WHEN** 某 js suite 的编辑集文件全被过滤（只碰了文档 / 配置 / 测试文件）
+- **WHEN** 某 js suite 的编辑集文件全被过滤（只碰了文档 / 配置 / `.i.*` 生成物 / 盘上无对应源码的测试文件）
 - **THEN** EmptyDiff skip（conclusion Pass、mutation 位 null、零 spawn）；MUST NOT 进入执行（dry-run 0 mutant → score 100.0 假 Pass 路径不可达）
 
 #### Scenario: 无执行器框架跳过留痕
@@ -93,7 +98,7 @@ MutationTest 对每个 suite 桶 SHALL 以**单次 spawn 整体执行**该桶的
 
 Stryker 桶的突变数 SHALL 按「文件总行数 × `MUTANTS_PER_LINE`」估算（Stryker 无 `--list` 等价物）；其超时 SHALL 按「单轮测试耗时 × (1 + 突变体数 × `PER_MUTANT_TEST_RATIO`) × 2」折算，单轮测试耗时取同 plan 的 test-execution 报告 `duration_ms`，取不到时退回下限。Stryker **没有编译阶段**，故不存在「每突变体撞满 per-mutant 超时」那种可折算的最坏上界。
 
-Stryker 段 SHALL 以本地 `@stryker-mutator/core` CLI 入口经 `node <entry> run <config>` 直启：入口按 Node 模块解析语义从 suite cwd 向上逐级查找 `node_modules/@stryker-mutator/core/package.json` 的 `bin` 声明；MUST NOT 经 npx / npm exec（npx 11 对 pnpm sh shim 的裸名解析会把 basedir 定位到 cwd，拼出错误的祖先路径）；缺包 → `Fatal` + 安装引导，零 spawn、零报告。
+Stryker 段 SHALL 以本地 `@stryker-mutator/core` CLI 入口经 `node <entry> run <config>` 直启：入口按 Node 模块解析语义从**测试执行目录**（`tests[].root` / `tests[].cwd` 解析出的目录，依赖所在处）向上逐级查找 `node_modules/@stryker-mutator/core/package.json` 的 `bin` 声明；spawn cwd 与 config 相对基准另取 mutation 执行目录（sandbox 根，见「sandbox 落位与清理时点」），二者 MUST NOT 塌成一个值（对应 CLI `npx --prefix <suite cwd>` 的两层分工）；MUST NOT 经 npx / npm exec（npx 11 对 pnpm sh shim 的裸名解析会把 basedir 定位到 cwd，拼出错误的祖先路径）；缺包 → `Fatal` + 安装引导，零 spawn、零报告。
 
 rust 桶 SHALL 以 `--profile mutants` 构建（根 `Cargo.toml` 的 `[profile.mutants]`：`inherits = "test"` + `debug = "none"`——突变体预期「编译通过、测试失败」，符号价值远不及编译速度；cargo 不会因定义 profile 就自动采用，必须显式选中；实测全 workspace 冷编 -25%、target -36%，且测试提速后原先被 per-mutant 超时误伤的长用例回归正常判定）。
 
@@ -131,7 +136,7 @@ rust 桶 SHALL 以 `--profile mutants` 构建（根 `Cargo.toml` 的 `[profile.m
 
 ### Requirement: sandbox 落位与清理时点
 
-Stryker 桶 SHALL 为一次执行建一份 sandbox（`tempDirName`），执行结束后统一清理；cargo-mutants 桶 SHALL 以**相对路径** `target` 注入 `CARGO_TARGET_DIR`——相对值按各子进程自己的 cwd 解析，而 `--jobs > 1` 时各 worker 各持一份独立临时副本，故天然各写各的 target；相对值同时覆盖父进程可能全局导出的绝对值。共享同一绝对 target dir 是错误的：rustc 的 `-C metadata` 不含源码路径与内容，各副本会撞同一 fingerprint / 产物名，实测表现为 `Fresh` 复用别的副本的二进制（源码已变却不重编 → 假 caught / 假 missed）与并发链接争用（`LNK1104` → 假 unviable）。
+Stryker 桶 SHALL 为一次执行建一份 sandbox（`tempDirName`），执行结束后统一清理。Stryker 沙箱根（spawn cwd，`mutate` / `configFile` 的相对基准）SHALL 取 mutation 执行目录：`tests[].mutation.cwd` 设置时按**相对 `tests[].root`** 解析并原样覆盖；未设时取 `LCA(suite root, 测试执行目录, config 文件目录)` 并夹回 workspace root——`tests[].root` 与 `tests[].cwd` 不在一条包含链上（兄弟目录）或 jest `rootDir` 在两者之上时，沙箱只有落在共同祖先才不会把 `rootDir` 解析出沙箱。测试执行目录 MUST NOT 直接充当沙箱根；它只服务入口解析与 node 版本锚定（见「整体执行与耗时估算」）。rust 桶执行目录保持测试执行目录（`--in-diff` 以执行目录相对匹配补丁），本轮零改动。cargo-mutants 桶 SHALL 以**相对路径** `target` 注入 `CARGO_TARGET_DIR`——相对值按各子进程自己的 cwd 解析，而 `--jobs > 1` 时各 worker 各持一份独立临时副本，故天然各写各的 target；相对值同时覆盖父进程可能全局导出的绝对值。共享同一绝对 target dir 是错误的：rustc 的 `-C metadata` 不含源码路径与内容，各副本会撞同一 fingerprint / 产物名，实测表现为 `Fresh` 复用别的副本的二进制（源码已变却不重编 → 假 caught / 假 missed）与并发链接争用（`LNK1104` → 假 unviable）。
 
 Stryker 临时 config 的 `ignorePatterns` SHALL 仅由 workspace `mutation.ignore_patterns` 决定：设置时**原样注入**（MUST NOT 追加 / 合并 / 改写），未设时**不注入该键**（Stryker 默认空排除面，桌面 MUST NOT 施加任何默认排除模式）；显式空数组合法。Stryker **不读 `.gitignore`**、内置 `ALWAYS_IGNORE` 只含 `node_modules` / `.git` 等——需要剪枝的构建产物目录（如 `src-tauri/target` / `dist`）SHALL 由 workspace 显式配置；未配置时 sandbox 会整份复制这些目录（实测 541,743 文件 / ~119GB）。
 
@@ -161,6 +166,16 @@ Stryker 临时 config 的 `ignorePatterns` SHALL 仅由 workspace `mutation.igno
 
 - **WHEN** suite 未设 `mutation.ignore_patterns`
 - **THEN** Stryker 临时 config 不含 `ignorePatterns` 键（Stryker 默认空排除面）；桌面 MUST NOT 代为提供默认剪枝
+
+#### Scenario: 沙箱根取共同祖先
+
+- **WHEN** suite `root=app/dbsheet`、`cwd=../../jest`、config 在 `jest/projects/...` 下（root 与 cwd 为兄弟目录）
+- **THEN** Stryker spawn cwd = LCA（workspace root），入口从 `jest` 目录向上解析；临时 config 的 `mutate` 相对 LCA 出线、`configFile` 为 `jest/.../jest.config.js`
+
+#### Scenario: mutation.cwd 相对 suite root 覆盖
+
+- **WHEN** suite 设 `mutation.cwd: "../.."`（suite root 为 `app/dbsheet`）
+- **THEN** Stryker spawn cwd = suite root 的 `../..`（即 workspace root），MUST NOT 以 workspace root 为基准再解析一次
 
 #### Scenario: 成功清理不触报告工件
 
@@ -303,10 +318,10 @@ Stryker 无相应的增量成果文件（报告只在正常退出时由 jsonRepo
 | `crates/infra/vcs/src/git.rs` | 清单取数与合入排除面 | `ensure_mutation_artifact_exclude(root)`（两 pattern 幂等写 `.git/info/exclude`）+ `reset_staged_mutation_artifacts`（索引残留撤出）、`MUTATION_EXCLUDE_PATTERNS` |
 | `crates/infra/checks/src/mutation/mod.rs` | 整体执行与失败面 | `enum SegmentFailure { Fatal(String), Interrupted(String), Cancelled(String) }`（`Display` 同型）；`execute(root, change, files, patch, cancel)` / `run_suite(..., cancel)` / `execute_suite(..., cancel)` 贯穿 cancel；`execute_suite` 返回 `(MutationSegReport, bool)`，布尔位标记「中断回读的部分成果」；`Cancelled` → `fault = Some(Stopped)`（不产 `conclusion = Error` 升格面）、`Interrupted` → `conclusion = Error` + `fault = None`、`Fatal` → `Err` |
 | `crates/infra/checks/src/mutation/segments.rs` | 耗时估算单点 | `SEC_PER_MUTANT`（需按仓库校准）/ `TIMEOUT_SAFETY_FACTOR`（2.0）/ `EST_MUTANTS_PER_FILE`（兜底密度）；`estimate_duration_sec(mutants) = mutants × SEC_PER_MUTANT`（**不含固定开销项**）、`estimate_mutants(file_count)`、`run_spawn_timeout_ms(mutants)` |
-| `crates/infra/checks/src/mutation/mod.rs`（归桶） | mutate 面过滤 | `bucket_suites`：`is_file_excluded` 全桶 + `is_stryker_instrumentable` / `is_test_file`（tool-scoped）；全桶滤空 → `skip_outcome(MutationSkipReason::EmptyDiff)` |
+| `crates/infra/checks/src/mutation/mod.rs`（归桶） | mutate 面过滤与路径派生 | `bucket_suites`：`is_file_excluded` 全桶 + `is_stryker_instrumentable` / `is_interface_file`（`.i.*`）/ `is_test_file`（tool-scoped）；测试文件经 `derive_source_file` 反推同目录源码（在盘 + 同一过滤后入面）；`suite_test_cwd` / `suite_mutation_cwd`（LCA 或 `mutation.cwd` 相对 suite root）+ `normalize_lexical` / `common_ancestor`；全桶滤空 → `skip_outcome(MutationSkipReason::EmptyDiff)` |
 | `crates/infra/checks/src/mutation/mod.rs`（保留面） | 失败桶临时面保留 | `retain` 只对 `MutationTool::Stryker` 失败桶置位；`retained_artifacts_section(&retained)` 拼入 `feedback_text` / `Err` |
 | `crates/infra/checks/src/mutation/cargo_mutants.rs` | 整体执行（rust） | `run_suite(patch_path, exec_dir, mutant_count, cancel) -> (String, bool)` 经 `run_shell`（`CARGO_TARGET_DIR=target` 相对注入 + `TEMP`/`TMP`/`TMPDIR` 重定向到 `target/mutants-scratch` + `--profile mutants` + `--gitignore true` + `TAURI_CONFIG` 版本覆盖、超时按 `segments::run_spawn_timeout_ms`、`RetryPolicy::none()`）；`recover_partial(exec_dir)` 从 `caught.txt`/`missed.txt`/`timeout.txt`/`unviable.txt` 行数合成计数面（全空 → `None`）；`TimedOut` / `Cancelled` / 崩溃臂先试回读，回读不到才映射 `Interrupted` / `Cancelled` |
-| `crates/infra/checks/src/mutation/stryker.rs` | 整体执行（js 族） | `run_suite(segment, round_duration_ms, cancel) -> (String, bool)`：`resolve_stryker_entry` 从 suite cwd 向上解析本地 `@stryker-mutator/core` 入口 → 命令串 `node "<entry>" run "<config>"` 经 `SystemCommand::script` + `run_shell`（`cwd = suite_cwd`、超时按 `estimate_timeout_ms(突变数, 单轮测试耗时)`、`RetryPolicy::none()`）；`build_config` 的 `ignorePatterns` = workspace `mutation.ignore_patterns` 原样注入（未设不注入、桌面零默认）；突变数 = 文件总行数 × `MUTANTS_PER_LINE`（业界通用值）；`PER_MUTANT_TEST_RATIO` = 0.1（业界通用值）；无增量成果文件，终止面只有中断一条路径（布尔位恒 `false`） |
+| `crates/infra/checks/src/mutation/stryker.rs` | 整体执行（js 族） | `run_suite(segment, round_duration_ms, cancel) -> (String, bool)`：`resolve_stryker_entry(entry_cwd)` 从**测试执行目录**向上解析本地 `@stryker-mutator/core` 入口 → 命令串 `node "<entry>" run "<config>"` 经 `SystemCommand::script` + `run_shell`（`cwd = suite_cwd`（mutation 沙箱根）、`with_node_version(entry_cwd)`、超时按 `estimate_timeout_ms(突变数, 单轮测试耗时)`、`RetryPolicy::none()`）；`build_config` 的 `ignorePatterns` = workspace `mutation.ignore_patterns` 原样注入（未设不注入、桌面零默认）；突变数 = 文件总行数 × `MUTANTS_PER_LINE`（业界通用值）；`PER_MUTANT_TEST_RATIO` = 0.1（业界通用值）；无增量成果文件，终止面只有中断一条路径（布尔位恒 `false`） |
 | `crates/core/orchestration/src/port.rs` | 载荷 | `MutationTestOutcome { conclusion, skip, score, threshold, counts, report_paths, feedback_text, fault: Option<RunFault> }`（仍零 Serialize，不出线） |
 | `crates/core/orchestration/src/walker.rs`（`step_mutation_test_escalate`） | 升格落账入口改调用 | 改调 `settle_phase(PhaseSettle::Fail(PhaseFail { item: "突变测试", report, evidence, executor_session: None }))`（原 `step_mutation_test_upgraded_phase_log` 退役）；`feedback_text` / 报告路径清单装配逐字不变；三会话槽位 None；随后 `StepFlow::Upgraded` |
 | `crates/core/orchestration/src/port.rs` | port 契约 | `MutationRunner::run(&self, root: &str, name: &str, files: &[String], patch: &str, cancel: CancelFlag, on_output_ref: Option<OutputRefSink>) -> BoxToolFuture`（末位与 `StaticCheckRunner` / `TestExecutionRunner` 同形） |

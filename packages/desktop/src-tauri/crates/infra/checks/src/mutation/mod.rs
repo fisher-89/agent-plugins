@@ -6,7 +6,7 @@ mod stryker;
 #[cfg(test)]
 mod mod_test;
 
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use checks::aggregate::{build_mutation_block, derive_plan_id, merge_mutation_blocks};
 use checks::model::{MutationBlock, MutationMeasured, MutationSegReport, MutationTool};
@@ -132,13 +132,52 @@ fn is_stryker_instrumentable(file: &str) -> bool {
 
 /// 文件是否测试文件（CLI `deriveSourceFiles` 反向口径）：路径含 `__tests__/`
 /// 目录或 basename 含 `.test.` / `.spec.` 标记。测试文件是判定 oracle，不作
-/// 突变对象（CLI 注释声称的 `_test.` / `test_` 标记代码未实现，不移植）。
+/// 突变对象；Stryker 桶按 [`derive_source_file`] 反推同目录源码入突变面
+/// （CLI 注释声称的 `_test.` / `test_` 标记代码未实现，不移植）。
 fn is_test_file(file: &str) -> bool {
     if file.contains("__tests__/") {
         return true;
     }
     let name = file.rsplit('/').next().unwrap_or(file);
     name.contains(".test.") || name.contains(".spec.")
+}
+
+/// 测试文件 → 同目录源码：去掉 basename 的 `.test` / `.spec` 标记段。
+///
+/// 仅服务 Stryker 桶（js 族）：测试文件的变更应驱动其被测源码进入突变面。
+/// `__tests__/` 目录形态无可判定的同目录源码，返回 `None`（测试文件照常剔除）。
+fn derive_source_file(test_file: &str) -> Option<String> {
+    let (directory, name) = match test_file.rsplit_once('/') {
+        Some((directory, name)) => (Some(directory), name),
+        None => (None, test_file),
+    };
+    let source_name = if name.contains(".test.") {
+        name.replacen(".test.", ".", 1)
+    } else if name.contains(".spec.") {
+        name.replacen(".spec.", ".", 1)
+    } else {
+        return None;
+    };
+    Some(match directory {
+        Some(directory) => format!("{directory}/{source_name}"),
+        None => source_name,
+    })
+}
+
+/// 文件名是否形如 `.i.*` 生成物（`<主干>.i.<扩展名>`，如 `dbUtil.i.ts`）。
+///
+/// `.i.*` 是 archi-api 生成的纯类型 / 接口产物（0 运行时语句），按产品约定
+/// 一律不过突变面；手写 `.i.ts` 同规则排除（workspace 级口径，非 archi 专用）。
+fn is_interface_file(file: &str) -> bool {
+    let name = file.rsplit('/').next().unwrap_or(file);
+    let Some((stem, extension)) = name.rsplit_once('.') else {
+        return false;
+    };
+    if extension.is_empty() {
+        return false;
+    }
+    stem.rsplit_once('.')
+        .is_some_and(|(module, marker)| marker == "i" && !module.is_empty())
 }
 
 /// mutation-test 进程执行器（无状态，组合根按需构造）。
@@ -405,7 +444,12 @@ struct SuiteBucket {
     files: Vec<String>,
     /// suite 绝对根（复用门扫描根——覆盖段内文件与 suite 测试文件）
     suite_root: PathBuf,
-    /// 突变执行目录（`suite.mutation.cwd` 覆盖 → root/suite.root/suite.cwd）
+    /// 测试执行目录（`root/suite.root/suite.cwd`；Stryker 入口解析与 node 版本
+    /// 锚定基准——沙箱根不一定是它）
+    test_cwd: PathBuf,
+    /// 突变执行目录（Stryker sandbox 根；`suite.mutation.cwd`（相对 suite root）
+    /// 覆盖，缺省取 LCA(suite root, test cwd, config 目录) 并夹回 workspace root；
+    /// rust 桶保持 test cwd——`--in-diff` 以执行目录相对匹配补丁）
     exec_dir: PathBuf,
     /// 框架配置文件绝对路径（suite `tests[].config`；未设为 `None`）
     suite_config: Option<PathBuf>,
@@ -416,20 +460,35 @@ struct SuiteBucket {
 fn bucket_suites(root_path: &Path, suites: &[TestSuite], files: &[String]) -> Vec<SuiteBucket> {
     let mut buckets: Vec<SuiteBucket> = suites
         .iter()
-        .map(|suite| SuiteBucket {
-            plan_id: derive_plan_id(&suite.root, framework_name(&suite.framework)),
-            framework: framework_name(&suite.framework),
-            tool: mutation_tool(&suite.framework),
-            threshold: suite.mutation.score,
-            mutation_ignore: suite.mutation.ignore_patterns.clone(),
-            root: normalize_root(&suite.root),
-            files: Vec::new(),
-            suite_root: root_path.join(&suite.root),
-            exec_dir: suite_exec_dir(root_path, suite),
-            suite_config: suite
+        .map(|suite| {
+            let tool = mutation_tool(&suite.framework);
+            let suite_root = normalize_lexical(&root_path.join(&suite.root));
+            let test_cwd = suite_test_cwd(&suite_root, suite);
+            let suite_config = suite
                 .config
                 .as_ref()
-                .map(|config| root_path.join(&suite.root).join(config)),
+                .map(|config| normalize_lexical(&suite_root.join(config)));
+            let exec_dir = suite_mutation_cwd(
+                root_path,
+                &suite_root,
+                &test_cwd,
+                suite_config.as_deref(),
+                suite,
+                tool,
+            );
+            SuiteBucket {
+                plan_id: derive_plan_id(&suite.root, framework_name(&suite.framework)),
+                framework: framework_name(&suite.framework),
+                tool,
+                threshold: suite.mutation.score,
+                mutation_ignore: suite.mutation.ignore_patterns.clone(),
+                root: normalize_root(&suite.root),
+                files: Vec::new(),
+                suite_root,
+                test_cwd,
+                exec_dir,
+                suite_config,
+            }
         })
         .collect();
     for file in files {
@@ -439,27 +498,28 @@ fn bucket_suites(root_path: &Path, suites: &[TestSuite], files: &[String]) -> Ve
         if checks::aggregate::is_file_excluded(&normalized, suites) {
             continue;
         }
-        let mut best: Option<usize> = None;
-        let mut best_len = 0usize;
-        for (index, bucket) in buckets.iter().enumerate() {
-            let matched = bucket.root == "."
-                || normalized == bucket.root
-                || normalized.starts_with(&format!("{}/", bucket.root));
-            if matched && bucket.root.len() > best_len {
-                best = Some(index);
-                best_len = bucket.root.len();
-            }
-        }
-        if let Some(index) = best {
+        let Some(index) = best_bucket_index(&normalized, &buckets) else {
+            continue;
+        };
+        if buckets[index].tool == Some(MutationTool::Stryker) {
             // Stryker 桶专属过滤（tool-scoped——node-test 等无执行器桶不受
-            // 约束，NoExecutor 跳过面口径不变）：不可插桩扩展名 / 测试文件不
-            // 进 mutate 面（不可插桩文件让插桩器整 run 崩溃；测试文件是判定
-            // oracle 非突变对象）
-            if buckets[index].tool == Some(MutationTool::Stryker)
-                && (!is_stryker_instrumentable(&normalized) || is_test_file(&normalized))
-            {
+            // 约束，NoExecutor 跳过面口径不变）：不可插桩扩展名 / `.i.*` 生成物
+            // 不进 mutate 面（不可插桩文件让插桩器整 run 崩溃）
+            if is_interface_file(&normalized) || !is_stryker_instrumentable(&normalized) {
                 continue;
             }
+            // 测试文件是判定 oracle，不作突变对象；其同目录源码反推入面
+            // （仅删除面不入——测试文件已不在盘时不驱动源码突变）
+            if is_test_file(&normalized) {
+                if root_path.join(&normalized).is_file() {
+                    if let Some(source) = derive_source_file(&normalized) {
+                        push_inferred_source(root_path, suites, &mut buckets, &source);
+                    }
+                }
+                continue;
+            }
+            buckets[index].files.push(normalized);
+        } else {
             buckets[index].files.push(normalized);
         }
     }
@@ -468,6 +528,47 @@ fn bucket_suites(root_path: &Path, suites: &[TestSuite], files: &[String]) -> Ve
         bucket.files.dedup();
     }
     buckets
+}
+
+/// 编辑集文件 → 最长前缀匹配桶（嵌套 suite root 取最具体桶）。
+fn best_bucket_index(file: &str, buckets: &[SuiteBucket]) -> Option<usize> {
+    let mut best: Option<usize> = None;
+    let mut best_len = 0usize;
+    for (index, bucket) in buckets.iter().enumerate() {
+        let matched = bucket.root == "."
+            || file == bucket.root
+            || file.starts_with(&format!("{}/", bucket.root));
+        if matched && bucket.root.len() > best_len {
+            best = Some(index);
+            best_len = bucket.root.len();
+        }
+    }
+    best
+}
+
+/// 反推源码入 Stryker 桶（同桶过滤复用：excludes / `.i.*` / 可插桩 / 测试标记
+/// 全套；不存在于盘的推断路径不入面——否则空 mutate 清单会走 dry-run 0 mutant
+/// 的假 Pass 路径）。
+fn push_inferred_source(
+    root_path: &Path,
+    suites: &[TestSuite],
+    buckets: &mut [SuiteBucket],
+    source: &str,
+) {
+    if checks::aggregate::is_file_excluded(source, suites) || !root_path.join(source).is_file() {
+        return;
+    }
+    let Some(index) = best_bucket_index(source, buckets) else {
+        return;
+    };
+    if buckets[index].tool != Some(MutationTool::Stryker)
+        || is_interface_file(source)
+        || !is_stryker_instrumentable(source)
+        || is_test_file(source)
+    {
+        return;
+    }
+    buckets[index].files.push(source.to_owned());
 }
 
 /// suite 锚点归一（POSIX、去尾斜杠；空 / `.` = 全匹配锚）。
@@ -480,19 +581,94 @@ fn normalize_root(root: &str) -> String {
     }
 }
 
-/// 突变执行目录：`suite.mutation.cwd`（相对项目根，LCA 语义只服务执行目录）>
-/// `root/suite.root/suite.cwd`（与 test-execution spawn cwd 同式）；`suite.cwd`
-/// 为 `.`（默认值）时不再拼接——避免尾部 `/.` 伪段混入 `--prefix` 字符串面。
-fn suite_exec_dir(root_path: &Path, suite: &TestSuite) -> PathBuf {
-    let base = match &suite.mutation.cwd {
-        Some(cwd) => root_path.join(cwd),
-        None => root_path.join(&suite.root),
-    };
-    if suite.cwd.is_empty() || suite.cwd == "." {
-        base
+/// 测试执行目录：`suite root / suite.cwd`（`suite.cwd` 为 `.` 默认值时不再拼接
+/// 尾段）；归一 `..` 段，便于与 config / 沙箱根做词法前缀比较。
+fn suite_test_cwd(suite_root: &Path, suite: &TestSuite) -> PathBuf {
+    let cwd = if suite.cwd.is_empty() || suite.cwd == "." {
+        suite_root.to_path_buf()
     } else {
-        base.join(&suite.cwd)
+        suite_root.join(&suite.cwd)
+    };
+    normalize_lexical(&cwd)
+}
+
+/// 突变执行目录（Stryker sandbox 根）。
+///
+/// - `suite.mutation.cwd` 设置时相对 **suite root**（`tests[].root`）解析，原样
+///   覆盖（schema / 旧 CLI 同口径）。
+/// - 未设时只看 Stryker：取 `LCA(suite root, test cwd, config 目录)`——测试目录
+///   与待测目录不在一条包含链上时（root 与 cwd 兄弟、或 jest rootDir 在两者
+///   之上），沙箱必须落在共同祖先；结果夹回 workspace root（配置目录越界时
+///   不把 sandbox 建到 workspace 外）。
+/// - rust 桶保持 test cwd：cargo-mutants `--in-diff` 以执行目录为相对匹配基准，
+///   本轮不改其语义。
+fn suite_mutation_cwd(
+    root_path: &Path,
+    suite_root: &Path,
+    test_cwd: &Path,
+    suite_config: Option<&Path>,
+    suite: &TestSuite,
+    tool: Option<MutationTool>,
+) -> PathBuf {
+    if let Some(cwd) = &suite.mutation.cwd {
+        return normalize_lexical(&suite_root.join(cwd));
     }
+    if tool != Some(MutationTool::Stryker) {
+        return test_cwd.to_path_buf();
+    }
+    let workspace_root = normalize_lexical(root_path);
+    let mut dirs = vec![suite_root.to_path_buf(), test_cwd.to_path_buf()];
+    if let Some(parent) = suite_config.and_then(Path::parent) {
+        dirs.push(parent.to_path_buf());
+    }
+    let lca = common_ancestor(&dirs).unwrap_or_else(|| workspace_root.clone());
+    if lca.strip_prefix(&workspace_root).is_ok() {
+        lca
+    } else {
+        workspace_root
+    }
+}
+
+/// 多路径目录 LCA（各路径须已归一；无公共前缀 / 跨盘 → `None`）。
+fn common_ancestor(dirs: &[PathBuf]) -> Option<PathBuf> {
+    let mut iter = dirs.iter();
+    let mut ancestor = iter.next()?.clone();
+    for dir in iter {
+        ancestor = common_prefix(&ancestor, dir)?;
+    }
+    Some(ancestor)
+}
+
+/// 两路径的逐组件公共前缀；无公共组件 → `None`。
+fn common_prefix(left: &Path, right: &Path) -> Option<PathBuf> {
+    let mut prefix = PathBuf::new();
+    for (left_component, right_component) in left.components().zip(right.components()) {
+        if left_component != right_component {
+            break;
+        }
+        prefix.push(left_component.as_os_str());
+    }
+    if prefix.components().next().is_some() {
+        Some(prefix)
+    } else {
+        None
+    }
+}
+
+/// 词法归一（不触盘）：消去 `.` / `..` 段；`..` 在根上不退化（绝对路径输入）。
+fn normalize_lexical(path: &Path) -> PathBuf {
+    let mut normalized = PathBuf::new();
+    for component in path.components() {
+        match component {
+            Component::Prefix(_) | Component::RootDir => normalized.push(component.as_os_str()),
+            Component::CurDir => {}
+            Component::ParentDir => {
+                normalized.pop();
+            }
+            Component::Normal(segment) => normalized.push(segment),
+        }
+    }
+    normalized
 }
 
 /// 框架枚举 → 线格式名（CLI 注册表键同串）。
@@ -736,6 +912,7 @@ async fn execute_suite(
             let (raw, recovered, output) = stryker::run_suite(
                 &stryker::StrykerSegment {
                     suite_cwd: &bucket.exec_dir,
+                    entry_cwd: &bucket.test_cwd,
                     mutation_dir,
                     index: 0,
                     files: &bucket.files,

@@ -140,7 +140,8 @@ impl Default for CoverageThresholds {
 #[derive(Debug, Clone, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct MutationConfig {
-    /// 突变执行目录（相对 root；未设为 `None`，由消费者按 LCA 计算）
+    /// 突变执行目录（相对 `tests[].root`；未设为 `None`，Stryker 由消费者按
+    /// LCA(suite root, 测试执行目录, config 文件目录) 计算并夹回 workspace root）
     pub cwd: Option<String>,
     /// 变异测试得分阈值（默认 70）
     pub score: f64,

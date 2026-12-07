@@ -2052,6 +2052,155 @@ fn 归桶过滤_可插桩扩展名与测试文件仅stryker桶剔除() {
     );
 }
 
+/// 纯层：测试文件按 `.test` / `.spec` 标记反推同目录源码入 Stryker 桶；测试
+/// 文件自身 / `.i.*` 生成物 / 盘上无对应源码的测试文件不入面。
+#[test]
+fn 归桶反推_测试文件映射源码与i文件过滤() {
+    let tmp = tempfile::Builder::new()
+        .prefix("checks-mutation-infer-")
+        .tempdir()
+        .expect("创建临时 workspace 失败");
+    let root = tmp.path();
+    for relative in [
+        "app/src/a.ts",
+        "app/src/a.test.ts",
+        "app/src/b.tsx",
+        "app/src/b.spec.tsx",
+        "app/src/c.ts",
+        "app/src/gen.i.ts",
+        "app/src/gen.i.test.ts",
+    ] {
+        let path = root.join(relative);
+        fs::create_dir_all(path.parent().expect("父目录")).expect("建源码目录");
+        fs::write(&path, "").expect("写源文件");
+    }
+
+    let suites = vec![filter_suite("app", TestFramework::Vitest, Vec::new())];
+    let files = vec![
+        "app/src/a.test.ts".to_owned(),
+        "app/src/b.spec.tsx".to_owned(),
+        "app/src/c.ts".to_owned(),
+        "app/src/gen.i.ts".to_owned(),
+        "app/src/gen.i.test.ts".to_owned(),
+        "app/src/missing.test.ts".to_owned(),
+    ];
+    let buckets = bucket_suites(root, &suites, &files);
+    assert_eq!(
+        buckets[0].files,
+        vec![
+            "app/src/a.ts".to_owned(),
+            "app/src/b.tsx".to_owned(),
+            "app/src/c.ts".to_owned(),
+        ],
+        "测试文件反推同目录源码入面；测试文件自身 / `.i.*` / 无源码的反推不入"
+    );
+}
+
+/// 纯层：Stryker 沙箱根取 LCA(suite root, test cwd, config 目录) 并夹回
+/// workspace root；`mutation.cwd` 覆盖相对 suite root；rust 桶保持 test cwd。
+#[test]
+fn 归桶_lca沙箱根与测试cwd分离() {
+    let root = Path::new("/ws");
+    let mut suite = filter_suite("app/dbsheet", TestFramework::Jest, Vec::new());
+    suite.cwd = "../../jest".to_owned();
+    suite.config = Some("../../jest/projects/core/jest.config.js".to_owned());
+
+    let buckets = bucket_suites(root, &[suite.clone()], &[]);
+    assert_eq!(
+        buckets[0].test_cwd,
+        Path::new("/ws/jest"),
+        "test cwd = suite root / suite.cwd"
+    );
+    assert_eq!(
+        buckets[0].exec_dir,
+        Path::new("/ws"),
+        "沙箱根 = root / test cwd / config 目录的 LCA"
+    );
+
+    // 显式覆盖相对 suite root（tests[].root）：`../..` → /ws
+    let mut overridden = suite.clone();
+    overridden.mutation.cwd = Some("../..".to_owned());
+    let buckets = bucket_suites(root, &[overridden], &[]);
+    assert_eq!(
+        buckets[0].exec_dir,
+        Path::new("/ws"),
+        "mutation.cwd 相对 suite root 解析"
+    );
+
+    // config 目录越出 workspace → LCA 夹回 workspace root
+    let mut escaped = suite.clone();
+    escaped.config = Some("../../../outside/jest.config.js".to_owned());
+    let buckets = bucket_suites(root, &[escaped], &[]);
+    assert_eq!(
+        buckets[0].exec_dir,
+        Path::new("/ws"),
+        "LCA 越出 workspace → 夹回 root"
+    );
+
+    // rust 桶保持 test cwd（LCA 只服务 Stryker 沙箱）
+    let mut rust = filter_suite("src-tauri", TestFramework::Rust, Vec::new());
+    rust.cwd = "../jest".to_owned();
+    let buckets = bucket_suites(root, &[rust], &[]);
+    assert_eq!(
+        buckets[0].exec_dir,
+        Path::new("/ws/jest"),
+        "rust 桶执行目录 = test cwd（--in-diff 相对匹配基准不变）"
+    );
+}
+
+/// 现场同形（wpsweb dbsheet）：suite root 在 `applications/...` 深层，cwd 上溯
+/// 五级到 workspace 根的 `jest/`——沙箱根 = 共同祖先（workspace root）；测试
+/// 反推同目录源码入面、`.i.*` 与测试文件自身剔除。
+#[test]
+fn 归桶_wpsweb同形_沙箱根共同祖先与反推源码() {
+    let tmp = tempfile::Builder::new()
+        .prefix("checks-mutation-wpsweb-")
+        .tempdir()
+        .expect("创建临时 workspace 失败");
+    let root = tmp.path();
+    let suite_root = "applications/spreadsheet/core/app/dbsheet";
+    for relative in [
+        "applications/spreadsheet/core/app/dbsheet/dbUtil.ts",
+        "applications/spreadsheet/core/app/dbsheet/dbUtil.test.ts",
+        "applications/spreadsheet/core/app/dbsheet/dbUtil.i.ts",
+        "applications/spreadsheet/core/app/dbsheet/utils/db_active_sheet.ts",
+        "applications/spreadsheet/core/app/dbsheet/utils/db_active_sheet.test.ts",
+    ] {
+        let path = root.join(relative);
+        fs::create_dir_all(path.parent().expect("父目录")).expect("建源码目录");
+        fs::write(&path, "").expect("写源文件");
+    }
+
+    let mut suite = filter_suite(suite_root, TestFramework::Jest, Vec::new());
+    suite.cwd = "../../../../../jest".to_owned();
+    suite.config = Some("../../../../../jest/projects/spreadsheet/core/jest.config.js".to_owned());
+
+    let files = vec![
+        "applications/spreadsheet/core/app/dbsheet/dbUtil.i.ts".to_owned(),
+        "applications/spreadsheet/core/app/dbsheet/dbUtil.test.ts".to_owned(),
+        "applications/spreadsheet/core/app/dbsheet/utils/db_active_sheet.test.ts".to_owned(),
+    ];
+    let buckets = bucket_suites(root, &[suite], &files);
+
+    assert_eq!(
+        buckets[0].test_cwd,
+        root.join("jest"),
+        "测试目录 = workspace root/jest（五级上溯）"
+    );
+    assert_eq!(
+        buckets[0].exec_dir, root,
+        "沙箱根 = 共同祖先（workspace root）"
+    );
+    assert_eq!(
+        buckets[0].files,
+        vec![
+            "applications/spreadsheet/core/app/dbsheet/dbUtil.ts".to_owned(),
+            "applications/spreadsheet/core/app/dbsheet/utils/db_active_sheet.ts".to_owned(),
+        ],
+        "测试文件反推源码入面；.i.* 与测试文件自身剔除"
+    );
+}
+
 /// 纯层：`suite.excludes` 全桶消费（CLI `isFileExcluded` 口径）——vitest 与
 /// rust 桶各自的 excludes 命中即不入桶。
 #[test]
@@ -2080,9 +2229,9 @@ fn 归桶过滤_excludes全桶消费() {
     );
 }
 
-/// 全链：Stryker 桶全滤空（只喂不可插桩 / 测试文件）→ `EmptyDiff` skip（Pass、
-/// mutation 位 null、**零 spawn**——dry-run 0 mutant → score 100.0 假绿路径
-/// 不可达）。
+/// 全链：Stryker 桶全滤空（只喂不可插桩文件 / 盘上无对应源码的测试文件——fixture
+/// 不建 `app/src/a.ts`，反推源不存在）→ `EmptyDiff` skip（Pass、mutation 位
+/// null、**零 spawn**——dry-run 0 mutant → score 100.0 假绿路径不可达）。
 #[tokio::test]
 async fn 全桶滤空_emptydiff零spawn假绿防线() {
     let window = SpawnWindow::enter("filter-empty");

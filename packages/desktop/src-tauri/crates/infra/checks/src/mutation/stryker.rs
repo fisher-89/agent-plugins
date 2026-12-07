@@ -55,8 +55,10 @@ const WINDOWS_EXE_EXTS: [&str; 4] = [".com", ".exe", ".bat", ".cmd"];
 /// Stryker 段执行入参（sandbox 共享面与段标识全显式——各段仅 `index` / `files`
 /// / 报告落位不同，其余恒同）。
 pub(crate) struct StrykerSegment<'a> {
-    /// spawn cwd（suite 执行目录；同时为 `--prefix` 与 config 相对基准）
+    /// spawn cwd（mutation 沙箱根；`mutate` / `configFile` 的相对基准）
     pub suite_cwd: &'a Path,
+    /// 入口 / 工具链解析基准（测试执行目录；与沙箱根分离——LCA 可能高于它）
+    pub entry_cwd: &'a Path,
     /// 突变报告子树（临时 config / 共享 sandbox / 段报告落位）
     pub mutation_dir: &'a Path,
     /// 段序号
@@ -81,6 +83,11 @@ pub(crate) struct StrykerSegment<'a> {
 /// `exec::run_shell` 执行（超时 / 双管道 / 进程树击杀 / 取消单点驻 exec）→ 读回
 /// 段原始报告（jsonReporter 直写段报告路径）。sandbox 清理归调用方（全段后一次
 /// ——段间零清理）。
+///
+/// **入口解析基准与 spawn cwd 分离**：入口从测试执行目录（`entry_cwd`，依赖
+/// 所在处）向上解析，spawn 却落在 `suite_cwd`（sandbox 根，可能高于测试目录）——
+/// 对应 CLI `npx --prefix <suite cwd>` 的两层分工。node 版本锚定同用测试目录
+/// （工具链版本文件在测试侧祖先链上）。
 pub(crate) async fn run_suite(
     segment: &StrykerSegment<'_>,
     round_duration_ms: Option<f64>,
@@ -91,7 +98,7 @@ pub(crate) async fn run_suite(
     // 程序解析前置（E5：node / 本地 Stryker 入口不可达显式 Err——壳会吞缺失
     // 程序，先查 PATH / node_modules）
     ensure_on_path("node").map_err(SegmentFailure::Fatal)?;
-    let stryker_entry = resolve_stryker_entry(segment.suite_cwd).map_err(SegmentFailure::Fatal)?;
+    let stryker_entry = resolve_stryker_entry(segment.entry_cwd).map_err(SegmentFailure::Fatal)?;
 
     // 突变数估算：文件总行数 × 密度（Stryker 无 `--list` 等价物，只能靠密度）。
     let total_lines: usize = segment
@@ -129,7 +136,7 @@ pub(crate) async fn run_suite(
         on_command(&command);
     }
     let run = exec::run_shell(
-        SystemCommand::script(&command).with_node_version(segment.suite_cwd),
+        SystemCommand::script(&command).with_node_version(segment.entry_cwd),
         exec::RunOptions {
             cwd: Some(segment.suite_cwd.to_path_buf()),
             env: Vec::new(),
@@ -193,13 +200,13 @@ fn segment_failure_message(exit_code: i32, output: &[u8]) -> String {
     exec::ProcessOutput::new(exit_code, output.to_vec()).failure_message(&head)
 }
 
-/// 本地 Stryker CLI 入口解析（Node 模块解析语义：从 suite cwd 向上逐级查找
+/// 本地 Stryker CLI 入口解析（Node 模块解析语义：从测试执行目录向上逐级查找
 /// `node_modules/@stryker-mutator/core/package.json`，再按 `bin` 声明定位入口）。
 /// 不经 npx / package manager shim：pnpm 的 sh shim 在裸名调用下会把 basedir
 /// 定位到 cwd，拼出错误的祖先路径。找不到 → 显式 `Err`（E5：依赖未安装是可修
 /// 环境问题，停给用户）。
-fn resolve_stryker_entry(suite_cwd: &Path) -> Result<PathBuf, String> {
-    let mut current = Some(suite_cwd);
+fn resolve_stryker_entry(entry_cwd: &Path) -> Result<PathBuf, String> {
+    let mut current = Some(entry_cwd);
     while let Some(dir) = current {
         let package_dir = dir
             .join("node_modules")
@@ -244,7 +251,7 @@ fn resolve_stryker_entry(suite_cwd: &Path) -> Result<PathBuf, String> {
     }
     Err(format!(
         "突变执行器不可达：未在 {} 及祖先 node_modules 中找到 @stryker-mutator/core，请先安装依赖（pnpm install / npm install）后重试",
-        to_posix(suite_cwd)
+        to_posix(entry_cwd)
     ))
 }
 
