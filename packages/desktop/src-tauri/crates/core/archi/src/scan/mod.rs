@@ -39,7 +39,8 @@ const CANCEL_POLL_INTERVAL: usize = 16;
 /// 两套解析器的共同产出形状（单条 import 事实）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ImportFact {
-    /// import 声明原文 specifier（Rust 为规范化后的 use 路径）
+    /// import 声明原文 specifier（Rust 为规范化后的 use 路径；显式 crate 引用保留
+    /// 前导 `::`）
     pub specifier: String,
     /// 声明起始行（1 起始）
     pub line: u32,

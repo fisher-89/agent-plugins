@@ -6,9 +6,10 @@ use foundation::layout::{domain_dir_name, ReportSlot};
 use workflow::model::{ChecklistItem, Verdict};
 use workflow::queries::ChangeDetail;
 use workflow::write::{
-    ArchiveOutcome, BacktrackInput, BacktrackOption, BacktrackOutcome, BacktrackWindowEntry,
-    DecisionLogOutcome, OnFail, PhaseLogInput, PhaseLogOutcome, PhaseNextError, PhaseNextOutcome,
-    PhaseStartOutcome, StepDefinition, StepNode, INITIALIZE_PHASE_ID,
+    ArchiveOutcome, ArchiveStageOutcome, BacktrackInput, BacktrackOption, BacktrackOutcome,
+    BacktrackWindowEntry, DecisionLogOutcome, OnFail, PhaseLogInput, PhaseLogOutcome,
+    PhaseNextError, PhaseNextOutcome, PhaseStartOutcome, StepDefinition, StepNode,
+    INITIALIZE_PHASE_ID,
 };
 
 use crate::control::{emit_node, now_millis, ChangeFlowControl, RunGuard, StepSettle};
@@ -2967,10 +2968,39 @@ async fn step_spec_sync(
     cursor: &mut PhaseCursor,
 ) -> Result<(), Terminal> {
     let kind = ChangeStepKind::SpecSync;
-    let (name, _) = match archive_context(cursor) {
+    let (name, worktree) = match archive_context(cursor) {
         Ok(context) => context,
         Err(terminal) => return Err(terminal),
     };
+    // 忽略面搬运：`openspec/changes/*` 由 gitignore 排除时，change 目录不随
+    // Commit / Merge 进入主仓——在同步会话与两条短路分支之前经写面自执行根
+    // 复制 active 目录（Seal 的目录改名同样消费该副本；复制面无需提交）。
+    if worktree.is_some() {
+        match run_tool::<ArchiveStageOutcome>(
+            ctx.tools,
+            ctx.guard,
+            &ctx.request.main_root,
+            ToolCommand::ArchiveStage {
+                change_id: ctx.request.change_id.clone(),
+            },
+            "archive-stage",
+            None,
+        )
+        .await
+        {
+            Ok(stage) => {
+                if stage.copied {
+                    eprintln!("[archive] {}", stage.detail);
+                }
+            }
+            Err(terminal) => {
+                let reason = terminal
+                    .reason
+                    .unwrap_or_else(|| "归档产物搬运失败".to_owned());
+                return Err(fail_archive_step(ctx, trace, cursor, kind, reason));
+            }
+        }
+    }
     let delta_specs = cursor
         .preflight
         .as_ref()
@@ -3168,8 +3198,17 @@ async fn step_finalize(
             pathspecs.push(spec_path);
         }
     }
+    // 逐路径脏探测：忽略面（gitignore 覆盖的 change 树）`status` 恒空——若仍
+    // 留在圈内，`git add -A -- <path>` 会以 "paths are ignored" 失败；只提交
+    // 实际可感知的路径（归档改名两路径 / delta capability 主 specs 子树）。
+    let pathspecs: Vec<String> = pathspecs
+        .into_iter()
+        .filter(|path| ctx.vcs.dirty(main_root, &[path.as_str()]))
+        .collect();
     let pathspec_refs: Vec<&str> = pathspecs.iter().map(String::as_str).collect();
-    let settle = if ctx.vcs.dirty(main_root, &pathspec_refs) {
+    let settle = if pathspec_refs.is_empty() {
+        StepSettle::passed(Some(TXT_SKIP_FINALIZED.to_owned()))
+    } else {
         let message = format!("archive: move {name} to archive");
         match ctx.vcs.commit_paths(main_root, &pathspec_refs, &message) {
             Ok(()) => StepSettle::passed(Some(archived_pathspec)),
@@ -3177,8 +3216,6 @@ async fn step_finalize(
                 return Err(fail_archive_node(ctx, cursor, kind, instance_no, error));
             }
         }
-    } else {
-        StepSettle::passed(Some(TXT_SKIP_FINALIZED.to_owned()))
     };
     close_step(ctx, cursor, kind, instance_no, settle);
     Ok(())
@@ -3190,6 +3227,17 @@ impl TryFrom<ToolStepOutput> for ArchivePreflight {
     fn try_from(value: ToolStepOutput) -> Result<Self, Self::Error> {
         match value {
             ToolStepOutput::ArchivePreflight(payload) => Ok(payload),
+            _ => Err(()),
+        }
+    }
+}
+
+/// `ToolStepOutput → ArchiveStageOutcome` 窄化（SpecSync 步前置搬运消费）。
+impl TryFrom<ToolStepOutput> for ArchiveStageOutcome {
+    type Error = ();
+    fn try_from(value: ToolStepOutput) -> Result<Self, Self::Error> {
+        match value {
+            ToolStepOutput::ArchiveStage(outcome) => Ok(outcome),
             _ => Err(()),
         }
     }

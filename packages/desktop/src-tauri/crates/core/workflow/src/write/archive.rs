@@ -5,15 +5,19 @@
 //! 仅补 db 翻转（不重复改名）。磁盘面目录名恒由 `record.name` 供给（id →
 //! 记录 → name 分辨率单点）——`ChangeRecord.id` 与 `name` 均不随目录改名变。
 //! sync 零 Tauri；磁盘路径全部经 [`Layout`](foundation::layout::Layout) 取得。
+//! 另含归档忽略面搬运（[`stage_change_dir`]）：`openspec/changes/*` 被
+//! gitignore 排除时 change 目录不随合入进入主仓，自执行根复制进 active 树，
+//! 复制面无需提交。
 
 use std::fs;
+use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
-use foundation::layout::Layout;
+use foundation::layout::{resolve, Layout};
 
-use crate::queries::is_single_component_name;
+use crate::queries::{is_single_component_name, locate_change};
 use crate::state::{ChangeStateStore, ChangeStatus};
 use crate::write::now_millis;
 
@@ -101,6 +105,92 @@ pub fn archive(
             "change \"{name}\" 目录未找到（active 与 archive 两棵树均未命中），不可归档"
         )),
     }
+}
+
+/// 归档忽略面搬运产出（进程内，不出线）：`copied` = 是否发生复制，`detail` =
+/// 步 detail 摘要（跳过因 / 复制结果）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArchiveStageOutcome {
+    pub copied: bool,
+    pub detail: String,
+}
+
+/// 归档忽略面 change 目录搬运：`openspec/changes/*` 被 `.gitignore` 排除时，
+/// change 目录（产物与 delta specs）不随 Commit / Merge 进入主仓——git 对忽略
+/// 文件零感知，而 SpecSync 与 Seal 的主仓读面都要求 active 目录在 main root
+/// 在场。主仓 active / archive 两树均未命中、且执行根（worktree 的 workspace
+/// 根）目录在场时，原样复制进主仓 active 树（归档树父级一并建出）；复制面仍
+/// 由排除面覆盖，无需也 MUST NOT 追加提交。legacy（无 worktree）、主仓已命中、
+/// 执行根目录缺席三态幂等跳过（`detail` 记跳过因）。
+pub fn stage_change_dir(
+    layout: &Layout,
+    store: &dyn ChangeStateStore,
+    id: &str,
+) -> Result<ArchiveStageOutcome, String> {
+    let record = store
+        .get_change(id)
+        .map_err(|error| error.to_string())?
+        .ok_or_else(|| format!("change \"{id}\" 未建档（无 ChangeRecord），无从搬运归档产物"))?;
+    let name = record.name.as_str();
+    if !is_single_component_name(name) {
+        return Err(format!("非法 change 名: {name:?}（须为单分量名）"));
+    }
+    let Some(exec_root) = record.exec_root() else {
+        return Ok(ArchiveStageOutcome {
+            copied: false,
+            detail: "legacy 记录无执行根，产物本在主仓".to_owned(),
+        });
+    };
+    if locate_change(layout, None, name).is_some() {
+        return Ok(ArchiveStageOutcome {
+            copied: false,
+            detail: "change 目录已在主仓（active / archive 树命中）".to_owned(),
+        });
+    }
+    let source = resolve(Path::new(exec_root)).changes_root.join(name);
+    if !source.is_dir() {
+        return Ok(ArchiveStageOutcome {
+            copied: false,
+            detail: "执行根无 change 目录（无产物可搬运）".to_owned(),
+        });
+    }
+    let target = layout.changes_root.join(name);
+    // 归档树是 Seal 改名的目标父级（`fs::rename` 不建父链）；忽略面工作区
+    // 可能从未落过 archive 目录，随搬运一并建出。
+    fs::create_dir_all(&layout.archive_root).map_err(|error| {
+        format!(
+            "归档树目录创建失败（{}）: {error}",
+            layout.archive_root.display()
+        )
+    })?;
+    copy_dir_all(&source, &target).map_err(|error| {
+        let _ = fs::remove_dir_all(&target);
+        format!(
+            "change 目录自执行根复制失败（{} → {}）: {error}",
+            source.display(),
+            target.display()
+        )
+    })?;
+    Ok(ArchiveStageOutcome {
+        copied: true,
+        detail: format!("已自执行根复制 change 目录（{}）", source.display()),
+    })
+}
+
+/// 整棵目录复制（目标父链按需创建；失败由调用方清理半成品）。
+fn copy_dir_all(source: &Path, target: &Path) -> std::io::Result<()> {
+    fs::create_dir_all(target)?;
+    for entry in fs::read_dir(source)? {
+        let entry = entry?;
+        let path = entry.path();
+        let destination = target.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            copy_dir_all(&path, &destination)?;
+        } else {
+            fs::copy(&path, &destination)?;
+        }
+    }
+    Ok(())
 }
 
 /// archive 树定位：精确名优先，其次 `YYYY-MM-DD-<name>` 前缀后缀匹配；返回

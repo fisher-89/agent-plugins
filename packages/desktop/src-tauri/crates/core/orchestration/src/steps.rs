@@ -304,7 +304,7 @@ async fn execute(
             );
             output
         }
-        // ── 归档内联两步（不写 StepRecord 审计行：归档步为执行图节点，非相位机
+        // ── 归档内联三步（不写 StepRecord 审计行：归档步为执行图节点，非相位机
         //    步骤——图节点由 walker 经 RunUpdate 单点落库）──
         ToolCommand::ArchivePreflight { change_id } => {
             let payload = run_archive_preflight(
@@ -317,6 +317,11 @@ async fn execute(
                 format!("change \"{change_id}\" 不可归档（未建档 / 已归档），无从核对归档前置")
             })?;
             Ok(ToolStepOutput::ArchivePreflight(payload))
+        }
+        ToolCommand::ArchiveStage { change_id } => {
+            let layout = resolve(Path::new(&step.root));
+            let outcome = workflow::write::stage_change_dir(&layout, store.as_ref(), &change_id)?;
+            Ok(ToolStepOutput::ArchiveStage(outcome))
         }
         ToolCommand::ArchiveSeal { change_id } => {
             let layout = resolve(Path::new(&step.root));

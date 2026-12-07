@@ -217,7 +217,7 @@ impl RunEventSink for RecordingSink {
 /// StaticCheck / TestExecution 两变体携 `slot: ReportSlot` 报告槽位载荷（
 /// slot=Test / Baseline 两值原样承载——check-before-flow-start）。
 #[tokio::test]
-async fn tool_command十一变体封闭集且match穷尽分发() {
+async fn tool_command十二变体封闭集且match穷尽分发() {
     // match 穷尽：缺任一变体即编译失败（封闭集收缩形态的编译期锚）
     fn describe(command: &ToolCommand) -> &'static str {
         match command {
@@ -231,12 +231,13 @@ async fn tool_command十一变体封闭集且match穷尽分发() {
             ToolCommand::MutationTest { .. } => "mutation-test",
             ToolCommand::ArchiCheck { .. } => "archi-check",
             ToolCommand::ArchivePreflight { .. } => "archive-preflight",
+            ToolCommand::ArchiveStage { .. } => "archive-stage",
             ToolCommand::ArchiveSeal { .. } => "archive-seal",
             ToolCommand::ApiGenerate { .. } => "api-generate",
         }
     }
 
-    // 定位载荷提取（match 穷尽第二锚）：十变体齐载 change_id（含 StaticCheck
+    // 定位载荷提取（match 穷尽第二锚）：十二变体齐载 change_id（含 StaticCheck
     // 新字段——D12 归键，空串占位退役）
     fn change_id_of(command: &ToolCommand) -> &str {
         match command {
@@ -250,6 +251,7 @@ async fn tool_command十一变体封闭集且match穷尽分发() {
             | ToolCommand::MutationTest { change_id }
             | ToolCommand::ArchiCheck { change_id, .. }
             | ToolCommand::ArchivePreflight { change_id }
+            | ToolCommand::ArchiveStage { change_id }
             | ToolCommand::ArchiveSeal { change_id }
             | ToolCommand::ApiGenerate { change_id } => change_id,
         }
@@ -314,6 +316,12 @@ async fn tool_command十一变体封闭集且match穷尽分发() {
             "archive-preflight",
         ),
         (
+            ToolCommand::ArchiveStage {
+                change_id: CHANGE_ID.to_owned(),
+            },
+            "archive-stage",
+        ),
+        (
             ToolCommand::ArchiveSeal {
                 change_id: CHANGE_ID.to_owned(),
             },
@@ -322,8 +330,8 @@ async fn tool_command十一变体封闭集且match穷尽分发() {
     ];
     assert_eq!(
         commands.len(),
-        9,
-        "封闭集九变体在场枚举（另 TestExecution 单测专行）"
+        10,
+        "封闭集十变体在场枚举（另 TestExecution / ArchiCheck / ApiGenerate 专行）"
     );
 
     for (command, label) in &commands {
@@ -398,6 +406,7 @@ fn static_check命令change_id归键构造面() {
     fn describe_archive(command: &ToolCommand) -> &'static str {
         match command {
             ToolCommand::ArchivePreflight { .. } => "archive-preflight",
+            ToolCommand::ArchiveStage { .. } => "archive-stage",
             ToolCommand::ArchiveSeal { .. } => "archive-seal",
             other => panic!("非归档命令: {other:?}"),
         }
@@ -1044,6 +1053,7 @@ async fn test_execution命令第七变体封闭集且change载荷透传() {
             ToolCommand::MutationTest { .. } => "mutation-test",
             ToolCommand::ArchiCheck { .. } => "archi-check",
             ToolCommand::ArchivePreflight { .. } => "archive-preflight",
+            ToolCommand::ArchiveStage { .. } => "archive-stage",
             ToolCommand::ArchiveSeal { .. } => "archive-seal",
             ToolCommand::ApiGenerate { .. } => "api-generate",
         }
@@ -3093,10 +3103,10 @@ fn mutation_test_outcome_fault三态与f64字段() {
     assert_eq!(nan_outcome(1.5), nan_outcome(1.5), "普通 f64 相等");
 }
 
-/// 边界（封闭集穷尽）：`ToolStepOutput` 十一变体穷尽 `match`（无 `_` 臂）编译期
+/// 边界（封闭集穷尽）：`ToolStepOutput` 十二变体穷尽 `match`（无 `_` 臂）编译期
 /// 即证无新变体；门禁变体携带 `fault` 后 `PartialEq` 语义不变。
 #[test]
-fn tool_step_output十一变体穷尽零扩展() {
+fn tool_step_output十二变体穷尽零扩展() {
     fn variant_name(output: &ToolStepOutput) -> &'static str {
         match output {
             ToolStepOutput::PhaseNext(_) => "phase-next",
@@ -3109,6 +3119,7 @@ fn tool_step_output十一变体穷尽零扩展() {
             ToolStepOutput::MutationTest(_) => "mutation-test",
             ToolStepOutput::ArchiCheck(_) => "archi-check",
             ToolStepOutput::ArchivePreflight(_) => "archive-preflight",
+            ToolStepOutput::ArchiveStage(_) => "archive-stage",
             ToolStepOutput::ArchiveSeal(_) => "archive-seal",
             ToolStepOutput::ApiGenerate(_) => "api-generate",
         }
@@ -4509,6 +4520,7 @@ fn tool_command十二变体含api_generate且change载荷归键() {
             ToolCommand::MutationTest { .. } => "mutation-test",
             ToolCommand::ArchiCheck { .. } => "archi-check",
             ToolCommand::ArchivePreflight { .. } => "archive-preflight",
+            ToolCommand::ArchiveStage { .. } => "archive-stage",
             ToolCommand::ArchiveSeal { .. } => "archive-seal",
             ToolCommand::ApiGenerate { .. } => "api-generate",
         }
@@ -4526,6 +4538,7 @@ fn tool_command十二变体含api_generate且change载荷归键() {
             | ToolCommand::MutationTest { change_id }
             | ToolCommand::ArchiCheck { change_id, .. }
             | ToolCommand::ArchivePreflight { change_id }
+            | ToolCommand::ArchiveStage { change_id }
             | ToolCommand::ArchiveSeal { change_id }
             | ToolCommand::ApiGenerate { change_id } => change_id,
         }

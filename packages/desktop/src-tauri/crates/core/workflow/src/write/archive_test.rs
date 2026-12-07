@@ -20,7 +20,7 @@ use std::sync::Mutex;
 
 use foundation::layout::{resolve, Layout};
 
-use super::archive::{archive, ArchiveOutcome};
+use super::archive::{archive, stage_change_dir, ArchiveOutcome};
 use crate::state::{
     BacktrackCommand, ChangeStateRecord, ChangeStateStore, ChangeStatus, PhaseLogCommand,
     PhaseStateRecord, RunEdgeStateRecord, RunFinishCommand, RunNodeStateRecord, RunStartCommand,
@@ -176,6 +176,20 @@ impl ArchiveStore {
             set_calls: Mutex::new(Vec::new()),
             set_fault: Mutex::new(None),
         }
+    }
+
+    /// 带 worktree + 执行根双列的建档形态（子目录 workspace：执行根为 host
+    /// 内的一段子目录；`None` = 与 worktree 同值）。
+    fn active_with_roots(worktree: &Path, exec_root: Option<&Path>) -> Self {
+        let store = Self::active_with_worktree(worktree);
+        store
+            .record
+            .lock()
+            .expect("记录锁不可中毒")
+            .as_mut()
+            .expect("建档记录应在场")
+            .exec_root = exec_root.map(|path| path.to_string_lossy().into_owned());
+        store
     }
 
     /// 无建档形态（get_change → None）。
@@ -781,5 +795,153 @@ fn 归档成功行_worktree目录原样未动() {
         store.record().worktree.as_deref(),
         Some(worktree.path().to_string_lossy().as_ref()),
         "记录的 worktree 执行锚不因归档清除"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// 忽略面搬运（stage_change_dir）：`openspec/changes/*` 被 gitignore 排除时
+// change 树不随合入进入主仓——自执行根整树复制进主仓 active 树，复制面无需
+// 提交（SpecSync 的 delta 读取与 Seal 的目录改名消费该副本）
+// ---------------------------------------------------------------------------
+
+/// 忽略面搬运（正向）：主仓 active / archive 两树均未命中、执行根 change 目录
+/// 在场 → 整树复制进主仓 active 树（产物与嵌套 specs 一并复制），源目录原样
+/// 保留；worktree / exec_root 双列各司其职（执行根 = host 内子目录）。
+#[test]
+fn 忽略面搬运_主仓缺席时自执行根整树复制() {
+    let env = Env::new("stage-copy");
+    let host = env.root.join(".worktrees").join("repo").join(CHANGE_NAME);
+    let exec_root = host.join("packages").join("desktop");
+    let source = resolve(&exec_root).changes_root.join(CHANGE_NAME);
+    fs::create_dir_all(source.join("specs").join("cap-a")).expect("预置执行根 specs 失败");
+    fs::write(source.join("proposal.md"), "# 提案").expect("预置产物失败");
+    fs::write(
+        source.join("specs").join("cap-a").join("spec.md"),
+        "# delta",
+    )
+    .expect("预置 delta 失败");
+    let store = ArchiveStore::active_with_roots(&host, Some(&exec_root));
+    // 归档树父级缺席形态（忽略面工作区从未落过 archive 目录）
+    fs::remove_dir_all(&env.layout.archive_root).expect("移除预置归档树失败");
+
+    let outcome = stage_change_dir(&env.layout, &store, CHANGE_ID).expect("搬运应成功");
+
+    assert!(outcome.copied, "主仓缺席 → 实际复制: {}", outcome.detail);
+    assert!(
+        env.layout.archive_root.is_dir(),
+        "归档树父级随搬运建出（Seal 改名目标父级）"
+    );
+    let target = env.layout.changes_root.join(CHANGE_NAME);
+    assert_eq!(
+        fs::read_to_string(target.join("proposal.md")).expect("读主仓产物失败"),
+        "# 提案",
+        "产物整树复制"
+    );
+    assert_eq!(
+        fs::read_to_string(target.join("specs").join("cap-a").join("spec.md"))
+            .expect("读主仓 delta 失败"),
+        "# delta",
+        "嵌套 delta specs 一并复制（SpecSync 主仓读面）"
+    );
+    assert!(source.is_dir(), "执行根源目录原样保留");
+}
+
+/// 忽略面搬运（幂等）：主仓 active 树已命中 → 跳过复制，既有内容不被覆盖
+/// （重跑归档 / 用户手工副本优先）。
+#[test]
+fn 忽略面搬运_主仓已命中跳过且不覆盖() {
+    let env = Env::new("stage-present");
+    env.make_active_dir(CHANGE_NAME);
+    fs::write(
+        env.layout
+            .changes_root
+            .join(CHANGE_NAME)
+            .join("proposal.md"),
+        "# 主仓版本",
+    )
+    .expect("预置主仓产物失败");
+    let host = env.root.join(".worktrees").join("repo").join(CHANGE_NAME);
+    let source = resolve(&host).changes_root.join(CHANGE_NAME);
+    fs::create_dir_all(&source).expect("预置执行根目录失败");
+    fs::write(source.join("proposal.md"), "# worktree 版本").expect("预置执行根产物失败");
+    let store = ArchiveStore::active_with_roots(&host, None);
+
+    let outcome = stage_change_dir(&env.layout, &store, CHANGE_ID).expect("搬运应可用");
+
+    assert!(!outcome.copied, "主仓已命中 → 跳过: {}", outcome.detail);
+    assert_eq!(
+        fs::read_to_string(
+            env.layout
+                .changes_root
+                .join(CHANGE_NAME)
+                .join("proposal.md")
+        )
+        .expect("读主仓产物失败"),
+        "# 主仓版本",
+        "既有主仓内容不被执行根覆盖"
+    );
+}
+
+/// 忽略面搬运（边界）：legacy（worktree=None）与执行根目录缺席两态均跳过
+/// （零复制；detail 记跳过因）。
+#[test]
+fn 忽略面搬运_legacy与源缺席均跳过() {
+    let env = Env::new("stage-skip");
+    let legacy = ArchiveStore::active();
+    let outcome = stage_change_dir(&env.layout, &legacy, CHANGE_ID).expect("legacy 跳过应成功");
+    assert!(
+        !outcome.copied && outcome.detail.contains("legacy"),
+        "{}",
+        outcome.detail
+    );
+
+    let host = env.root.join(".worktrees").join("repo").join(CHANGE_NAME);
+    let store = ArchiveStore::active_with_roots(&host, None);
+    let outcome = stage_change_dir(&env.layout, &store, CHANGE_ID).expect("源缺席跳过应成功");
+    assert!(
+        !outcome.copied && outcome.detail.contains("执行根无 change 目录"),
+        "{}",
+        outcome.detail
+    );
+    assert!(
+        !env.layout.changes_root.join(CHANGE_NAME).exists(),
+        "跳过面零目录创建"
+    );
+}
+
+/// 忽略面搬运（边界）：archive 树已命中（Seal 半完成 / 已归档）→ 不复活
+/// active 目录（半完成重试走 Seal 续半边）。
+#[test]
+fn 忽略面搬运_archive树命中不复活active目录() {
+    let env = Env::new("stage-archived");
+    env.make_archive_dir(&format!("2026-01-01-{CHANGE_NAME}"));
+    let host = env.root.join(".worktrees").join("repo").join(CHANGE_NAME);
+    let source = resolve(&host).changes_root.join(CHANGE_NAME);
+    fs::create_dir_all(&source).expect("预置执行根目录失败");
+    let store = ArchiveStore::active_with_roots(&host, None);
+
+    let outcome = stage_change_dir(&env.layout, &store, CHANGE_ID).expect("跳过应成功");
+
+    assert!(
+        !outcome.copied,
+        "archive 树已命中 → 跳过: {}",
+        outcome.detail
+    );
+    assert!(
+        !env.layout.changes_root.join(CHANGE_NAME).exists(),
+        "不复活 active 目录"
+    );
+}
+
+/// 忽略面搬运（异常）：未建档 id 显式拒绝（零 fs 改动）。
+#[test]
+fn 忽略面搬运_未建档显式拒绝() {
+    let env = Env::new("stage-missing");
+    let error = stage_change_dir(&env.layout, &ArchiveStore::missing(), UNKNOWN_ID)
+        .expect_err("未建档应拒绝");
+    assert!(error.contains("未建档"), "记因: {error}");
+    assert!(
+        !env.layout.changes_root.join(CHANGE_NAME).exists(),
+        "零目录创建"
     );
 }

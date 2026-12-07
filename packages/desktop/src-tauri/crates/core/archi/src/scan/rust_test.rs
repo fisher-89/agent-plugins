@@ -449,6 +449,84 @@ fn use前缀四形态() {
     );
 }
 
+/// 边界：本地 `mod` 与外部 crate 同名时，uniform path 解析到本地模块；显式
+/// `::crate::` 形态绕过本地作用域直查 crate 表。
+#[test]
+fn 本地同名模块优先于外部crate() {
+    let (temp, entry, beta_entry) =
+        double_crate("shadow-local", "mod beta;\n", "pub struct External;\n");
+    temp.write("crates/alpha/src/beta.rs", "pub struct Local;\n");
+    let resolver = RustResolver::new(temp.root()).expect("清单可解析");
+
+    let (facts, unresolved) = resolver.extract(&entry, "use beta::Local;\nuse ::beta::External;\n");
+    assert!(unresolved.is_empty(), "两条 use 均可解析");
+    assert_eq!(
+        facts
+            .iter()
+            .map(|fact| fact.specifier.as_str())
+            .collect::<Vec<&str>>(),
+        vec!["beta::Local", "::beta::External"],
+        "显式 crate 形态保留前导 `::`（消歧信息不丢）"
+    );
+
+    assert_eq!(
+        resolver.resolve(&entry, "beta::Local"),
+        Some("crates/alpha/src/beta.rs".to_owned()),
+        "本地 `mod beta;` 阴影优先于同名外部 crate"
+    );
+    assert_eq!(
+        resolver.resolve(&entry, "::beta::External"),
+        Some(beta_entry),
+        "`::beta::` 显式消歧走 crate 表"
+    );
+    assert_eq!(
+        resolver.resolve(&entry, "beta::External"),
+        Some("crates/alpha/src/beta.rs".to_owned()),
+        "无 `::` 时首段按本地模块解释（未知尾段降级到模块文件）"
+    );
+}
+
+/// 边界：嵌套模块里的本地同名模块阴影——本仓 `commands::exec` 的形态（`locate`
+/// 给出的模块路径参与本地作用域判定）。
+#[test]
+fn 嵌套模块的本地同名模块阴影() {
+    let (temp, _entry, beta_entry) =
+        double_crate("shadow-nested", "mod exec;\n", "pub struct External;\n");
+    temp.write(
+        "crates/alpha/src/exec/mod.rs",
+        "mod beta;\nuse beta::Local;\nuse ::beta::External;\n",
+    );
+    temp.write("crates/alpha/src/exec/beta.rs", "pub struct Local;\n");
+    let resolver = RustResolver::new(temp.root()).expect("清单可解析");
+    let exec = "crates/alpha/src/exec/mod.rs";
+
+    assert_eq!(
+        resolver.resolve(exec, "beta::Local"),
+        Some("crates/alpha/src/exec/beta.rs".to_owned()),
+        "本地作用域是当前模块（`exec::beta`），不是 crate 根"
+    );
+    assert_eq!(
+        resolver.resolve(exec, "::beta::External"),
+        Some(beta_entry),
+        "显式 crate 引用不受本地同名模块影响"
+    );
+}
+
+/// 边界：嵌套模块里 `use 兄弟模块::…` 按当前模块作用域解析（Rust 2018 uniform
+/// path；旧口径只认 crate 根的 2015 形态，导致漏边）。
+#[test]
+fn 嵌套模块的兄弟模块use() {
+    let (temp, _entry) = single_crate("sibling-scope", "mod exec;\n");
+    temp.write("src/exec/mod.rs", "mod helper;\n");
+    temp.write("src/exec/helper.rs", "pub struct Thing;\n");
+    let resolver = RustResolver::new(temp.root()).expect("清单可解析");
+    assert_eq!(
+        resolver.resolve("src/exec/mod.rs", "helper::Thing"),
+        Some("src/exec/helper.rs".to_owned()),
+        "兄弟模块相对当前模块解析，不按 crate 根找"
+    );
+}
+
 /// 边界：`crate::a` 与 `crate::a::b` 均建树 → 取最长前缀（落 `b` 的文件）。
 #[test]
 fn 最长前缀匹配() {

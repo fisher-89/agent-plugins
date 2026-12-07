@@ -808,6 +808,7 @@ fn command_label(command: &ToolCommand) -> &'static str {
         ToolCommand::MutationTest { .. } => "mutation-test",
         ToolCommand::ArchiCheck { .. } => "archi-check",
         ToolCommand::ArchivePreflight { .. } => "archive-preflight",
+        ToolCommand::ArchiveStage { .. } => "archive-stage",
         ToolCommand::ArchiveSeal { .. } => "archive-seal",
         ToolCommand::ApiGenerate { .. } => "api-generate",
     }
@@ -1008,6 +1009,16 @@ impl ToolStepPort for FakeTools {
                     });
                 Box::pin(async move { Ok(ToolStepOutput::ArchivePreflight(payload)) })
             }
+            // 归档忽略面搬运臂：复制面归真实写面用例覆盖；本节默认跳过，只保证
+            // 链路不被装配缺席打断
+            ToolCommand::ArchiveStage { .. } => Box::pin(async move {
+                Ok(ToolStepOutput::ArchiveStage(
+                    workflow::write::ArchiveStageOutcome {
+                        copied: false,
+                        detail: "测试假面：跳过搬运".to_owned(),
+                    },
+                ))
+            }),
             // 归档双写收口臂：预录产出逐次弹出（耗尽回落定值形态）
             ToolCommand::ArchiveSeal { .. } => {
                 let outcome = self
@@ -8243,6 +8254,19 @@ async fn 归档spec同步条件执行与用户跳过选择() {
         Some(format!("{CHANGE_ID}/archive/spec_sync/1").as_str()),
         "provenance 角色段 = spec_sync（同 phase 同 attempt 唯一）"
     );
+    let entries = timeline.lock().expect("时间线锁").clone();
+    let stage_at = entries
+        .iter()
+        .position(|entry| entry == "archive-stage")
+        .unwrap_or_else(|| panic!("worktree 场景 → 忽略面搬运命令在案: {entries:?}"));
+    let sync_at = entries
+        .iter()
+        .position(|entry| entry == "spec_sync")
+        .expect("同步会话应入时间线");
+    assert!(
+        stage_at < sync_at,
+        "忽略面搬运先于同步会话（Seal 亦消费副本）: {entries:?}"
+    );
     let command = history.finish().expect("收口落包应在案");
     let spec_node = command
         .nodes
@@ -8282,6 +8306,14 @@ async fn 归档spec同步条件执行与用户跳过选择() {
         requests_b.lock().expect("请求锁").is_empty(),
         "用户跳过 → 零 spec 同步会话"
     );
+    assert!(
+        timeline_b
+            .lock()
+            .expect("时间线锁")
+            .iter()
+            .any(|entry| entry == "archive-stage"),
+        "用户跳过同步仍先搬运（Seal 的 active 改名消费副本）"
+    );
     let command_b = history_b.finish().expect("收口落包应在案");
     assert_eq!(
         node_detail(&command_b, workflow::state::RunStepKind::SpecSync).as_deref(),
@@ -8315,6 +8347,77 @@ async fn 归档spec同步条件执行与用户跳过选择() {
     assert_eq!(
         node_detail(&command_c, workflow::state::RunStepKind::SpecSync).as_deref(),
         Some("无 delta specs")
+    );
+    assert!(
+        !timeline_c
+            .lock()
+            .expect("时间线锁")
+            .iter()
+            .any(|entry| entry == "archive-stage"),
+        "legacy（无 worktree）零搬运命令"
+    );
+}
+
+/// 忽略面搬运失败即停链（异常）：worktree 场景 `archive-stage` 命令 Err →
+/// SpecSync 步 failed 节点 + run Failed（零同步会话、零 agent 会话，可重试）。
+#[tokio::test]
+async fn 归档忽略面搬运失败即停链() {
+    let root = TempRoot::new("archive-stage-fail");
+    root.change(NAME);
+    let worktree = worktree_dir(&root);
+    let timeline = Arc::new(Mutex::new(Vec::new()));
+    let (worker, requests, sessions) = FakeWorker::new(&timeline).assemble();
+    let (tools, _commands) = FakeTools::new(&timeline)
+        .with_phase_next(vec![archive_route_outcome()])
+        .with_archive_preflight(archive_preflight_twice(
+            &worktree,
+            vec!["desktop-flow".to_owned()],
+        ))
+        .fail_on("archive-stage")
+        .assemble();
+    let snapshot: Arc<dyn WorkflowSnapshotPort> = Arc::new(StubSnapshot);
+    let control = Arc::new(ChangeFlowControl::new(Arc::new(AskRegistry::default())));
+    let (task, _rx, history) = spawn_run_with_vcs(
+        worker,
+        tools,
+        Arc::new(FakeVcs::clean().with_dirty(true)),
+        snapshot,
+        &control,
+        true,
+        &root.root_str(),
+        &root.root_str(),
+        Some("archive"),
+    );
+    let _confirmer = spawn_confirmer_with_specs(&control, true, true);
+    assert_eq!(
+        task.await.expect("run 任务正常结束"),
+        ChangeRunStatus::Failed,
+        "搬运失败 → run Failed"
+    );
+    assert!(
+        requests.lock().expect("请求锁").is_empty(),
+        "搬运失败零同步会话"
+    );
+    assert!(
+        sessions.lock().expect("会话锁").is_empty(),
+        "零 agent 会话（不唤决策）"
+    );
+    let command = history.finish().expect("收口落包应在案");
+    let stage_node = command
+        .nodes
+        .iter()
+        .find(|node| {
+            node.step == workflow::state::RunStepKind::SpecSync
+                && node.status == RunStepStatus::Failed
+        })
+        .expect("SpecSync 步 failed 节点在场");
+    assert!(
+        stage_node
+            .detail
+            .as_deref()
+            .is_some_and(|detail| detail.contains("archive-stage")),
+        "失败节点 detail 携搬运命令归因: {:?}",
+        stage_node.detail
     );
 }
 
@@ -8442,8 +8545,8 @@ async fn 归档步内短路形态与幂等跳过() {
     assert_eq!(vcs_c.call_count("commit_paths:"), 0, "已落盘 → 不落盘提交");
     assert_eq!(
         legacy_calls,
-        vec!["dirty:2".to_owned()],
-        "legacy 形态仅 Finalize pathspec 脏探测一次"
+        vec!["dirty:1".to_owned(), "dirty:1".to_owned()],
+        "legacy 形态仅 Finalize 两路径逐路径脏探测"
     );
     let command_c = history_c.finish().expect("收口落包应在案");
     for step in [
@@ -16103,6 +16206,14 @@ impl ToolStepPort for ScriptedTools {
                 };
                 Box::pin(async move { Ok(ToolStepOutput::ArchivePreflight(payload)) })
             }
+            ToolCommand::ArchiveStage { .. } => Box::pin(async move {
+                Ok(ToolStepOutput::ArchiveStage(
+                    workflow::write::ArchiveStageOutcome {
+                        copied: false,
+                        detail: "测试假面：跳过搬运".to_owned(),
+                    },
+                ))
+            }),
             ToolCommand::ArchiveSeal { .. } => {
                 let outcome = workflow::write::ArchiveOutcome {
                     name: NAME.to_owned(),

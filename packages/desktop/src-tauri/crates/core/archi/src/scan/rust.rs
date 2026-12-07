@@ -90,6 +90,10 @@ impl RustResolver {
     /// 单文件 `use` 树抽取：产出规范化后的 use 路径字符串（`crate::a::b` /
     /// `self::a` / `super::a` / `<首段>::a::b` 形态）与行号。
     ///
+    /// **显式 crate 引用保留前导 `::`**（`::agent::X`）：`agent::X` 与 `::agent::X`
+    /// 在 Rust 名解析里起点不同（本地同名模块 vs 外部 crate），抽取期丢掉前导 `::`
+    /// 会让解析侧无从消歧。
+    ///
     /// 解析失败（`syn` 报错）→ `unresolved`（MUST NOT 冒充违例）。
     pub fn extract(
         &self,
@@ -114,11 +118,13 @@ impl RustResolver {
                 continue;
             };
             let line = item_use.span().start().line.max(1) as u32;
+            let absolute = item_use.leading_colon.is_some();
             let mut paths: Vec<(String, Option<String>)> = Vec::new();
             flatten_use_tree(&item_use.tree, &mut Vec::new(), &mut paths);
             for (path, name) in paths {
+                let specifier = if absolute { format!("::{path}") } else { path };
                 facts.push(ImportFact::new(
-                    path, line,
+                    specifier, line,
                     // `use` 声明本身无 type-only 面（Rust 的 `use` 不区分值 / 类型）
                     false, name,
                 ));
@@ -129,61 +135,64 @@ impl RustResolver {
 
     /// 模块路径最长前缀匹配落到文件；首段是外部 crate → `None`（静默丢弃）。
     ///
-    /// 首段是**已知 crate 名**时先查 crate 表、不依赖当前文件的模块归属——bin 根 /
-    /// `build.rs` 等不在任何模块树内的文件照常解析跨 crate 引用；`crate::` /
-    /// `self::` / `super::` 要当前文件模块路径，文件不在 crate 内 → `None`。
+    /// **uniform path 先查当前模块作用域**：本地 `mod agent;` 与同名外部 `agent` crate
+    /// 并存时 Rust 解析到本地模块，只有当前模块下没有该子模块时才查 crate 表。
+    /// `::agent::` 显式 crate 形态（[`Self::extract`] 保留前导 `::`）不参与本地匹配。
+    /// bin 根 / `build.rs` 等不在任何模块树内的文件没有本地作用域，照旧只按 crate
+    /// 表解析。
     pub fn resolve(&self, file_rel: &str, specifier: &str) -> Option<String> {
+        // `::` 前缀 = 显式 crate 引用：首段只按 crate 表解释
+        let explicit_crate = specifier.starts_with("::");
         let segments: Vec<&str> = specifier
             .split("::")
             .filter(|segment| !segment.is_empty())
             .collect();
         let first = *segments.first()?;
-        if let Some(modules) = self.crates.get(first) {
-            let tail: Vec<String> = segments[1..]
-                .iter()
-                .map(|segment| (*segment).to_owned())
-                .collect();
-            return longest_prefix(modules, &tail);
+        let tail: Vec<String> = segments[1..]
+            .iter()
+            .map(|segment| (*segment).to_owned())
+            .collect();
+        let located = self.locate(file_rel);
+
+        if explicit_crate {
+            return longest_prefix(self.crates.get(first)?, &tail);
         }
-        let (crate_name, module_segments) = self.locate(file_rel)?;
+
+        // uniform path 首段先在**当前模块**的子模块里找：本地模块阴影同名外部 crate
+        if let Some((crate_name, module_segments)) = &located {
+            let mut local: Vec<String> = module_segments.clone();
+            local.push(first.to_owned());
+            let modules = self.crates.get(crate_name)?;
+            if modules.modules.contains_key(&local.join("::")) {
+                local.extend(tail.iter().cloned());
+                return longest_prefix(modules, &local);
+            }
+        }
+
+        let Some((crate_name, module_segments)) = located else {
+            // bin 根 / build.rs 等不在模块树内：上下文路径（crate:: / self:: /
+            // super::）没有模块路径可用，只有 workspace crate 名照旧查表。
+            return longest_prefix(self.crates.get(first)?, &tail);
+        };
         let (target_crate, tail) = match first {
-            "crate" => (
-                crate_name.clone(),
-                segments[1..]
-                    .iter()
-                    .map(|segment| (*segment).to_owned())
-                    .collect(),
-            ),
+            "crate" => (crate_name, tail),
             "self" => {
-                let mut full = module_segments.clone();
-                full.extend(segments[1..].iter().map(|segment| (*segment).to_owned()));
-                (crate_name.clone(), full)
+                let mut full = module_segments;
+                full.extend(tail);
+                (crate_name, full)
             }
             "super" => {
-                let mut rest = segments.clone();
-                let mut base = module_segments.clone();
+                let mut rest = segments;
+                let mut base = module_segments;
                 while rest.first() == Some(&"super") {
                     base.pop();
                     rest.remove(0);
                 }
                 base.extend(rest.into_iter().map(str::to_owned));
-                (crate_name.clone(), base)
+                (crate_name, base)
             }
-            _ => {
-                // 当前 crate 根下的模块（`use foo::Bar` 的 2015 形态）
-                let modules = self.crates.get(&crate_name)?;
-                if !modules.modules.contains_key(first) {
-                    // 外部 crate（std / 第三方）：无元素覆盖，静默丢弃
-                    return None;
-                }
-                (
-                    crate_name.clone(),
-                    segments
-                        .iter()
-                        .map(|segment| (*segment).to_owned())
-                        .collect(),
-                )
-            }
+            // 已知 crate 名（外部 crate）：本地作用域已在上面查过
+            _ => (first.to_owned(), tail),
         };
         let modules = self.crates.get(&target_crate)?;
         longest_prefix(modules, &tail)

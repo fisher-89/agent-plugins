@@ -432,7 +432,7 @@ step 复用 SHALL 为：initialize 复用 requirement 表头 `INITIALIZE_STEPS`�
 
 | 模块 | 职责 | 关键契约 |
 |------|------|----------|
-| `crates/core/workflow/src/write/` 写面模块 | change 流程状态域权威写面（db 载体） | `phase_next`（路由 + prompt 插值 + 白名单 + sessionAnchors 进程内锚点）/ `phase_start` / `phase_log`（checklist 信封 + skipped + 会话槽位，单事务原子）/ `backtrack`（stale + 传播 + 白名单二次校验 + reason ≤1000；合法性判据单源，本 spec）/ `archive`（双写）；落库经 port 缝；sync 无 tokio；`persist.rs` raw Value 保形改写退役 |
+| `crates/core/workflow/src/write/` 写面模块 | change 流程状态域权威写面（db 载体） | `phase_next`（路由 + prompt 插值 + 白名单 + sessionAnchors 进程内锚点）/ `phase_start` / `phase_log`（checklist 信封 + skipped + 会话槽位，单事务原子）/ `backtrack`（stale + 传播 + 白名单二次校验 + reason ≤1000；合法性判据单源，本 spec）/ `archive`（双写）/ `stage_change_dir`（归档忽略面 change 目录自执行根搬运，见 desktop-change-archive）；落库经 port 缝；sync 无 tokio；`persist.rs` raw Value 保形改写退役 |
 | 落库 port 缝（新） | core/workflow → store 的进程内缝 | trait 定义落位 design 定稿；desktop-app 装配 store 实现；core/workflow 零 infra 依赖 |
 | core/workflow 相位表（含 prompt 模板，不改） | requirement 工作流相位序单源 | executor / evaluator prompt 模板驻此；TS 侧 `lib/workflow.ts` 冻结；`PIPELINE_PHASES` 保持布局身份 |
 | `crates/core/orchestration/src/prompt.rs`（不改） | prompt 组装 | 模板取自 core/workflow 相位表单源 |

@@ -88,7 +88,7 @@ pub trait WorkerAgentPort: Send + Sync {
     fn run(&self, turn: WorkerTurnRequest) -> BoxTurnFuture;
 }
 
-/// 工具步命令封闭集（相位机四步 + 四检查门禁 + 归档内联两步；写通道唯一——
+/// 工具步命令封闭集（相位机四步 + 四检查门禁 + 归档内联三步；写通道唯一——
 /// 相位机载荷直载写面输入类型，进程内直调 `workflow::write`）。各变体定位载荷
 /// 为 change **id**（一切寻址以 id 为准；磁盘面 name 由消费点经记录解析）。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -132,6 +132,11 @@ pub enum ToolCommand {
     /// 归档前置只读载荷（store 读 + vcs 探测；请求 root 恒主 workspace root
     /// ——layout 解析与主仓分支探测锚）
     ArchivePreflight { change_id: String },
+    /// 归档忽略面搬运（`openspec/changes/*` 由 gitignore 排除时，change 目录
+    /// 不随合入进入主仓——自执行根复制 active 目录，供 SpecSync 的 delta 读取
+    /// 与 Seal 的目录改名消费；请求 root 恒主 workspace root，执行根自记录
+    /// 解析；复制面仍被排除面覆盖，零提交动作）
+    ArchiveStage { change_id: String },
     /// 归档双写收口（写面 `archive` 单点复用：目录改名 + db 翻转；请求 root
     /// 恒主 workspace root）
     ArchiveSeal { change_id: String },
@@ -216,6 +221,7 @@ pub enum ToolStepOutput {
     MutationTest(MutationTestOutcome),
     ArchiCheck(ArchiCheckOutcome),
     ArchivePreflight(ArchivePreflight),
+    ArchiveStage(workflow::write::ArchiveStageOutcome),
     ArchiveSeal(workflow::write::ArchiveOutcome),
     ApiGenerate(ArtifactGenerateOutcome),
 }

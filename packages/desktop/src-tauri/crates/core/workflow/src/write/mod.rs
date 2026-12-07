@@ -11,7 +11,7 @@ mod promote;
 mod run;
 mod worktree;
 
-pub use archive::{archive, ArchiveOutcome};
+pub use archive::{archive, stage_change_dir, ArchiveOutcome, ArchiveStageOutcome};
 pub use backtrack::{backtrack, BacktrackInput, BacktrackOutcome};
 pub(crate) use create::utc_date;
 pub use create::{create, BootstrapProject, CreateOutcome};

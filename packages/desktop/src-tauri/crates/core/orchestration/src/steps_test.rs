@@ -2653,8 +2653,9 @@ async fn test_execution_runner_err原样上抛() {
 }
 
 // ---------------------------------------------------------------------------
-// 归档内联两步（AC-3 / AC-8）：ArchivePreflight 只读载荷与 ArchiveSeal 双写
-// ——两臂均不写 StepRecord 审计行（归档步为执行图节点，非相位机步骤）
+// 归档内联三步（AC-3 / AC-8）：ArchivePreflight 只读载荷、ArchiveStage 忽略面
+// 搬运与 ArchiveSeal 双写——三臂均不写 StepRecord 审计行（归档步为执行图节点，
+// 非相位机步骤）
 // ---------------------------------------------------------------------------
 
 /// 归档 workspace 夹具：真实 tempdir 根 + active change 目录（可选 specs/
@@ -3154,11 +3155,11 @@ async fn archive_seal写面失败显式err透传() {
     assert!(error.contains("未建档"), "记因: {error}");
 }
 
-/// 审计行零触点（正向）：ArchivePreflight / ArchiveSeal 两分支均不写
-/// `StepRecord` 审计行（归档步为执行图节点，非相位机步骤——`list_steps` 恒空），
-/// 相位机臂照常落行（对照面，AC-3 / 数据模型）。
+/// 审计行零触点（正向）：ArchivePreflight / ArchiveStage / ArchiveSeal 三
+/// 分支均不写 `StepRecord` 审计行（归档步为执行图节点，非相位机步骤——
+/// `list_steps` 恒空），相位机臂照常落行（对照面，AC-3 / 数据模型）。
 #[tokio::test]
-async fn 归档两臂不写审计行_相位机臂照常落行() {
+async fn 归档三臂不写审计行_相位机臂照常落行() {
     let env = ArchiveEnv::new("audit-zero", &[], &[]);
     let assembled = assemble(
         env.db.store_arc(),
@@ -3210,6 +3211,24 @@ async fn 归档两臂不写审计行_相位机臂照常落行() {
             .len(),
         1,
         "ArchivePreflight 臂写零 StepRecord 审计行"
+    );
+    let _ = env
+        .run_at(
+            &assembled.steps,
+            ToolCommand::ArchiveStage {
+                change_id: CHANGE_ID.to_owned(),
+            },
+        )
+        .await
+        .expect("归档忽略面搬运应可用");
+    assert_eq!(
+        env.db
+            .store
+            .list_steps(CHANGE_ID, Some("run-audit-archive"))
+            .expect("读试应成功")
+            .len(),
+        1,
+        "ArchiveStage 臂写零 StepRecord 审计行"
     );
     let _ = env
         .run_at(
@@ -6088,6 +6107,24 @@ impl SubdirArchiveEnv {
             other => panic!("产出应为 ArchivePreflight，实际: {other:?}"),
         }
     }
+
+    async fn run_stage(&self, steps: &LocalToolSteps) -> workflow::write::ArchiveStageOutcome {
+        let output = steps
+            .run(ToolStepRequest {
+                root: self.root.path().to_string_lossy().into_owned(),
+                cancel: CancelFlag::never(),
+                command: ToolCommand::ArchiveStage {
+                    change_id: CHANGE_ID.to_owned(),
+                },
+                on_output_ref: None,
+            })
+            .await
+            .expect("归档忽略面搬运应可用");
+        match output {
+            ToolStepOutput::ArchiveStage(outcome) => outcome,
+            other => panic!("产出应为 ArchiveStage，实际: {other:?}"),
+        }
+    }
 }
 
 /// `run_archive_preflight`（正向）：子目录 workspace 夹具 → `preflight.worktree
@@ -6238,6 +6275,43 @@ async fn archive_preflight_delta_specs主仓优先执行根回退() {
         vec!["main-cap".to_owned()],
         "主仓优先（第一级命中即收口）"
     );
+}
+
+/// `ArchiveStage`（正向）：主仓 active / archive 两树缺席、执行根 change 目录
+/// 在场 → 写面整树复制进主仓 active 树（嵌套 delta specs 一并到位）；再调
+/// 幂等跳过（主仓已命中）。layout 锚恒主 workspace root，源锚执行根。
+#[tokio::test]
+async fn archive_stage_执行根change目录整树复制进主仓active树() {
+    let env = SubdirArchiveEnv::new("stage-subdir", "packages/desktop");
+    env.write_artifacts(&["proposal.md", "design.md", "tasks.md"]);
+    env.write_specs(&["cap-a".to_owned()]);
+    let assembled = assemble_with_vcs(
+        env.db.store_arc(),
+        "run-subdir-stage",
+        FakeRunner::passing(),
+        FakeTestExecutionRunner::passing(),
+        Arc::new(FakeVcs::clean()),
+    );
+
+    let outcome = env.run_stage(&assembled.steps).await;
+
+    assert!(outcome.copied, "主仓缺席 → 实际复制: {}", outcome.detail);
+    let target = env.main_change_dir();
+    assert_eq!(
+        std::fs::read_to_string(target.join("proposal.md")).expect("读主仓产物失败"),
+        "内容",
+        "产物整树复制"
+    );
+    assert_eq!(
+        std::fs::read_to_string(target.join("specs").join("cap-a").join("spec.md"))
+            .expect("读主仓 delta 失败"),
+        "# spec",
+        "嵌套 delta specs 一并复制（SpecSync 主仓读面）"
+    );
+    assert!(env.change_dir().is_dir(), "执行根源目录原样保留");
+
+    let again = env.run_stage(&assembled.steps).await;
+    assert!(!again.copied, "主仓已命中 → 幂等跳过: {}", again.detail);
 }
 
 /// `run_archive_preflight`（边界）：根 workspace（记录 `exec_root = None`）→

@@ -54,7 +54,7 @@ change 详情页 SHALL 以 run 流程的 archive 相位为归档入口：db `Cha
 
 ### Requirement: 归档编排链与阶段幂等
 
-归档 SHALL 为 walker 的第 11 个路由相位（`archive`，确定性相位：`PhaseDefinition.executor=None` / `evaluator=None`——initialize 表头相位之后的末相位），9 步有序 step 序列 SHALL 为：`Preflight`（store 读 + vcs 探测的只读校验，detail 携完成度警告 / delta specs 清单 / merge 目标）→ `Commit`（vcs.commit_all，step 内「干净」跳过）→ `Rebase`（vcs.rebase_branch 重放至主仓当前分支，产出冲突清单入 `PhaseCursor.rebase_conflicts`）→ `ResolveConflicts`（条件执行：无冲突 `passed` + `detail` 记「无冲突」；有冲突经解冲突 agent 会话解算）→ `Merge`（vcs.ff_merge 主仓 ff-only 快进）→ `SpecSync`（delta specs 在场且未跳过时 agent 会话，否则 `passed` + `detail` 记跳过）→ `Cleanup`（vcs worktree 移除尽力步——语义见「Cleanup 步与 worktree 自动清理」）→ `Seal`（经写面 `archive` 双写收口：目录改名 + db status 翻转）→ `Finalize`（vcs.commit_paths 落盘提交，step 内「已落盘」跳过）。相位的开相与落账 SHALL 由相位机固定动作承载（`enter_phase` / `settle_phase`，见 desktop-change-orchestration「相位入口与收口内化（计划图仅含真实步）」）：attempt 分配在 `enter_phase`（含 `start_at` 写 active_phase），落账由 `settle_phase` 以空 report + 空 checklist 落 `verdict=pass` 的 PhaseRecord——二者 MUST NOT 是计划步、MUST NOT 出图节点、MUST NOT 产 `StepRecord` 审计行。Cleanup 与 Finalize 的相对座位由 design 定稿（Finalize 语义不变：主仓归档两路径 + delta capability 主 specs 的脏探测落盘）。每步 SHALL 幂等可重入：**worktree 干净（`status --porcelain` 非空为假）是 Commit 步唯一跳过依据——分支可达性 MUST NOT 构成 Commit 步的跳过分支**；分支已合入则 Rebase / Merge 步幂等跳过（重放已在目标中的提交显式丢弃、ff-only 快进零 merge commit）；Cleanup 幂等面见其单点 requirement（worktree 已不在场即跳过）；双写半完成重试走写面既有续半边（仅补 db 翻转）。delta specs 缺席或用户选择跳过时 SpecSync SHALL 零会话（`passed` + 跳过因）。除 Cleanup（尽力步，步恒 `passed`）外任一步失败 SHALL 以 `Terminal` 收口（`on_fail=None` 的步失败即 run 失败），MUST NOT 静默跳过或降级；重试靠 step 内判断短路（干净 / 已合入 / 已落盘 / worktree 已不在场 / 双写续半边），已成功步不重复执行。相位收口落账失败 SHALL 以「相位 `archive` 全部步通过但落账失败」为 reason 前缀收 `Terminal::failed`（节点保持全绿，见 desktop-change-orchestration「相位收口失败可辨与相位内系统异常仍标 failed」）。
+归档 SHALL 为 walker 的第 11 个路由相位（`archive`，确定性相位：`PhaseDefinition.executor=None` / `evaluator=None`——initialize 表头相位之后的末相位），9 步有序 step 序列 SHALL 为：`Preflight`（store 读 + vcs 探测的只读校验，detail 携完成度警告 / delta specs 清单 / merge 目标）→ `Commit`（vcs.commit_all，step 内「干净」跳过）→ `Rebase`（vcs.rebase_branch 重放至主仓当前分支，产出冲突清单入 `PhaseCursor.rebase_conflicts`）→ `ResolveConflicts`（条件执行：无冲突 `passed` + `detail` 记「无冲突」；有冲突经解冲突 agent 会话解算）→ `Merge`（vcs.ff_merge 主仓 ff-only 快进）→ `SpecSync`（Worktree 场景先经写面 `stage_change_dir` 搬运 gitignore 排除的 change 目录；delta specs 在场且未跳过时 agent 会话，否则 `passed` + `detail` 记跳过）→ `Cleanup`（vcs worktree 移除尽力步——语义见「Cleanup 步与 worktree 自动清理」）→ `Seal`（经写面 `archive` 双写收口：目录改名 + db status 翻转）→ `Finalize`（vcs.commit_paths 落盘提交，step 内「已落盘」跳过）。相位的开相与落账 SHALL 由相位机固定动作承载（`enter_phase` / `settle_phase`，见 desktop-change-orchestration「相位入口与收口内化（计划图仅含真实步）」）：attempt 分配在 `enter_phase`（含 `start_at` 写 active_phase），落账由 `settle_phase` 以空 report + 空 checklist 落 `verdict=pass` 的 PhaseRecord——二者 MUST NOT 是计划步、MUST NOT 出图节点、MUST NOT 产 `StepRecord` 审计行。Cleanup 与 Finalize 的相对座位由 design 定稿（Finalize 语义不变：主仓归档两路径 + delta capability 主 specs 的脏探测落盘）。每步 SHALL 幂等可重入：**worktree 干净（`status --porcelain` 非空为假）是 Commit 步唯一跳过依据——分支可达性 MUST NOT 构成 Commit 步的跳过分支**；分支已合入则 Rebase / Merge 步幂等跳过（重放已在目标中的提交显式丢弃、ff-only 快进零 merge commit）；Cleanup 幂等面见其单点 requirement（worktree 已不在场即跳过）；双写半完成重试走写面既有续半边（仅补 db 翻转）。delta specs 缺席或用户选择跳过时 SpecSync SHALL 零会话（`passed` + 跳过因）。除 Cleanup（尽力步，步恒 `passed`）外任一步失败 SHALL 以 `Terminal` 收口（`on_fail=None` 的步失败即 run 失败），MUST NOT 静默跳过或降级；重试靠 step 内判断短路（干净 / 已合入 / 已落盘 / worktree 已不在场 / 双写续半边），已成功步不重复执行。相位收口落账失败 SHALL 以「相位 `archive` 全部步通过但落账失败」为 reason 前缀收 `Terminal::failed`（节点保持全绿，见 desktop-change-orchestration「相位收口失败可辨与相位内系统异常仍标 failed」）。
 
 **Preflight 的 rebase 半程挡回（本期增补）**：`Preflight` SHALL 在任何写动作之前（`Commit` 之前）以既有 `worktree_snapshot()` 的 `rebase_head` 在场性检出「上一次归档失败后留下的 rebase 半程」，命中即以 `Terminal` 收口挡回重跑，MUST NOT 继续走 `Commit`：
 
@@ -174,7 +174,14 @@ pending = cursor.rebase_conflicts
 
 ### Requirement: spec 同步 agent 与归档链语义自持
 
-delta specs 在场且用户未选择跳过时，SpecSync 步 SHALL 在 Merge 步之后发起一个 spec 同步 agent 会话：会话 cwd = 主 workspace root（worktree change 与 legacy 同锚——worktree change 的 delta specs 已随合入进入主仓 active 树，legacy 本就在主仓），同步编辑直接落在主仓主基线。prompt SHALL 逐 capability 将 delta spec 增量合并进 `openspec/specs/<capability>/spec.md` 主基线：`ADDED` 追加（requirement 已存在则更新为与 delta 一致）/ `MODIFIED` 增量应用（新增 scenario、修改列中 scenario、修订描述，不复制既有 scenario）/ `REMOVED` 整块移除 / `RENAMED` 改名，保留 delta 未提及的主 spec 内容，合并幂等（对已同步基线重跑零变化）；capability 主 spec 缺席时创建（简 Purpose + ADDED requirements）。以上增量合并语义 SHALL 以本 requirement 为单源定义（归档相位为唯一定义源），spec 与 prompt MUST NOT 引用 CLI skill 文档作为语义或护栏溯源；prompt MUST NOT 依赖 `workflow.json` 或插件时代工具面（MCP 工具 / `__TOOL_ASK_USER__`——桌面端均不存在，点名只会诱发幻觉调用），change 名与路径上下文 SHALL 由桌面插值。会话 SHALL 走既有 WorkerAgent 通道（compose_turn 新会话、SDK 引擎（组合根解析当前 workspace 默认 agent——CLI 租户已随 retire-cli-engine 退役，SpecSync 会话由 SDK 租户承载）、bypassPermissions、provenance `source="change"` 且 source_ref 携 change id 与归档步语义段——定式由 design 定稿，创建时写入并持久化于 `SessionProvenance`）、转录可观测（实时 + 重放一致）且可停止（StopRegistry 既有终止面）；路径沙箱前缀校验以主仓 root 为锚，同步编辑囚于主仓内。前端转录联动 SHALL 经该归档步节点 `session_id` 直查（`source_ref` 定式不再作前端反向寻址依据，见 desktop-change-flow-view「节点会话转录联动」）。agent 失败或被停止时该步 SHALL `Terminal`（零归档变更：db 零变化、归档树零改名；已完成的提交与合入不回滚），可重试（同步幂等，重试自 SpecSync 步续走）。无 delta specs 或用户选择跳过时 SpecSync SHALL 零会话、`passed` + `detail` 记跳过因。
+delta specs 在场且用户未选择跳过时，SpecSync 步 SHALL 在 Merge 步之后发起一个 spec 同步 agent 会话：会话 cwd = 主 workspace root（worktree change 与 legacy 同锚——worktree change 的 delta specs 随合入进入主仓 active 树（`openspec/changes/*` 被 gitignore 排除时由 SpecSync 前置搬运补齐，见下），legacy 本就在主仓），同步编辑直接落在主仓主基线。prompt SHALL 逐 capability 将 delta spec 增量合并进 `openspec/specs/<capability>/spec.md` 主基线：`ADDED` 追加（requirement 已存在则更新为与 delta 一致）/ `MODIFIED` 增量应用（新增 scenario、修改列中 scenario、修订描述，不复制既有 scenario）/ `REMOVED` 整块移除 / `RENAMED` 改名，保留 delta 未提及的主 spec 内容，合并幂等（对已同步基线重跑零变化）；capability 主 spec 缺席时创建（简 Purpose + ADDED requirements）。以上增量合并语义 SHALL 以本 requirement 为单源定义（归档相位为唯一定义源），spec 与 prompt MUST NOT 引用 CLI skill 文档作为语义或护栏溯源；prompt MUST NOT 依赖 `workflow.json` 或插件时代工具面（MCP 工具 / `__TOOL_ASK_USER__`——桌面端均不存在，点名只会诱发幻觉调用），change 名与路径上下文 SHALL 由桌面插值。会话 SHALL 走既有 WorkerAgent 通道（compose_turn 新会话、SDK 引擎（组合根解析当前 workspace 默认 agent——CLI 租户已随 retire-cli-engine 退役，SpecSync 会话由 SDK 租户承载）、bypassPermissions、provenance `source="change"` 且 source_ref 携 change id 与归档步语义段——定式由 design 定稿，创建时写入并持久化于 `SessionProvenance`）、转录可观测（实时 + 重放一致）且可停止（StopRegistry 既有终止面）；路径沙箱前缀校验以主仓 root 为锚，同步编辑囚于主仓内。前端转录联动 SHALL 经该归档步节点 `session_id` 直查（`source_ref` 定式不再作前端反向寻址依据，见 desktop-change-flow-view「节点会话转录联动」）。agent 失败或被停止时该步 SHALL `Terminal`（零归档变更：db 零变化、归档树零改名；已完成的提交与合入不回滚），可重试（同步幂等，重试自 SpecSync 步续走）。无 delta specs 或用户选择跳过时 SpecSync SHALL 零会话、`passed` + `detail` 记跳过因。
+
+**忽略面 change 目录搬运（本期增补）**：`openspec/changes/*` 落在 `.gitignore` 时，change 目录（产物 / 报告 / delta specs）不随 Commit / Merge 进入主仓——git 对忽略文件零感知，而 SpecSync 的 delta 读取与 Seal 的 active 目录改名都要求目录在主仓在场。SpecSync 步 SHALL 在发起同步会话**以及**两条短路分支（无 delta specs / 用户选择跳过）之前，经写面 `stage_change_dir` 单点自执行根（worktree 的 workspace 根）把 change 目录原样复制进主仓 active 树（归档树父级一并建出，Seal 改名目标父级不缺席）：主仓 active / archive 两树已命中、legacy 记录（`worktree=None`）或执行根目录缺席时幂等跳过（零复制、零失败）；复制失败即步 `Terminal`（零归档变更，重试自本步续走）。复制面仍由 gitignore 覆盖，MUST NOT 追加任何 `git add` / 提交动作；Finalize 的提交圈经逐路径脏探测自动剔除该目录（见「Seal 与 Finalize 收口」）。
+
+#### Scenario: 忽略面 change 目录先搬运后同步
+
+- **WHEN** 工作区 `.gitignore` 排除 `openspec/changes/*` 的 worktree change 走 archive 相位至收口
+- **THEN** SpecSync 步在发起同步会话（或走无 delta / 用户跳过短路）之前，change 目录已自执行根整树复制进主仓 active 树——delta specs 对同步会话可读、Seal 的目录改名有源；复制面零 `git add` / 零提交；重跑归档时主仓已命中即幂等跳过
 
 #### Scenario: 同步基线为主仓当前 specs
 
@@ -203,7 +210,7 @@ delta specs 在场且用户未选择跳过时，SpecSync 步 SHALL 在 Merge 步
 
 ### Requirement: 双写收口与结果摘要
 
-archive 相位 SHALL 经 Seal 步复用写面 `archive` 单点收口（desktop-change-state-store「归档双写」零改动复用：主仓 active→archive 目录改名带 `YYYY-MM-DD-<name>` 前缀 + db status 翻转与 archived_at；改名成功翻转失败的重试走续半边），随后 Finalize 步 SHALL 以 pathspec 圈定自动提交主仓落盘产物：归档改名两路径（active 残迹 + archive 新目录，glob 形态覆盖已删除路径）**与 spec 同步产物路径（本 change delta specs 涉及的 `openspec/specs/<capability>` 子树——全树通配为禁区，无关 specs 的用户未提交编辑 MUST NOT 被吞并）**；脏探测为零则跳过（幂等面）。归档完成后详情页 SHALL 回到已归档形态（`phase_next` 路由 done，归档列全史常驻上图）。
+archive 相位 SHALL 经 Seal 步复用写面 `archive` 单点收口（desktop-change-state-store「归档双写」零改动复用：主仓 active→archive 目录改名带 `YYYY-MM-DD-<name>` 前缀 + db status 翻转与 archived_at；改名成功翻转失败的重试走续半边），随后 Finalize 步 SHALL 以 pathspec 圈定自动提交主仓落盘产物：归档改名两路径（active 残迹 + archive 新目录，glob 形态覆盖已删除路径）**与 spec 同步产物路径（本 change delta specs 涉及的 `openspec/specs/<capability>` 子树——全树通配为禁区，无关 specs 的用户未提交编辑 MUST NOT 被吞并）**；脏探测 SHALL **逐路径**进行——只有实际脏的路径入提交圈，圈空则跳过（幂等面）；忽略面路径（如 gitignore 覆盖的 change 树）`status` 恒空因而自动出圈，避免 `git add -A -- <忽略路径>` 以 `paths are ignored` 失败。归档完成后详情页 SHALL 回到已归档形态（`phase_next` 路由 done，归档列全史常驻上图）。
 
 #### Scenario: 收口走通
 
@@ -214,6 +221,11 @@ archive 相位 SHALL 经 Seal 步复用写面 `archive` 单点收口（desktop-c
 
 - **WHEN** 带 delta specs 的 change archive 相位 Finalize 步执行（主仓 specs 路径脏探测为真）
 - **THEN** 归档改名与主 spec 更新同在落盘提交内（pathspec = 归档两路径 + delta capability 主 specs 路径）；用户对无关 specs 文件的未提交编辑与主仓无关改动原样保留（未被吞并）
+
+#### Scenario: 忽略面归档目录不入落盘提交
+
+- **WHEN** `openspec/changes/*` 被 .gitignore 排除的 change 完成 SpecSync / Seal / Finalize（主 specs 有同步产物）
+- **THEN** Finalize 的提交圈仅含逐路径脏探测命中的主 specs 子树；归档改名两路径（active 残迹 / archive 新目录）因忽略而不入圈，提交不报 `paths are ignored`；归档目录仍在 archive 树磁盘在位
 
 #### Scenario: 半完成重试仅补翻转
 
@@ -359,3 +371,16 @@ archive 相位 SHALL 在 SpecSync 步之后、Seal 步之前执行 `Cleanup` 步
 | `crates/core/orchestration/src/walker.rs`（`step_preflight`） | 半程检出 | 逐字不变（`worktree_snapshot` 吃 host——快照含 `ls-files` 索引，锚执行根会缩域） |
 | `packages/desktop/src/views/changes/flow/run-control-panel.tsx` | 归档确认面 | 「新图预览」根取 `preflight.execRoot ?? preflight.worktree ?? root`；合入 / 清理告知文案按 `worktree`（host）呈现，不改文案结构 |
 | `crates/core/orchestration/src/{steps,walker}_test.rs` | 测试 | 双列装配断言、子目录 workspace 的提交全域 / 探测执行根断言、Cleanup 锚 host 断言 |
+
+### 模块增量：归档忽略面 change 目录搬运（archive-ignored-change-stage）
+
+主基线既有行逐字沿用；本变更受影响模块如下：
+
+| 模块 | 职责 | 关键契约（Function / API / CLI / Component） |
+|------|------|------|
+| `crates/core/workflow/src/write/archive.rs`（`stage_change_dir`，新） | 忽略面搬运写面单点 | 按 id 读记录 → legacy / 主仓 active 或 archive 树命中 / 执行根目录缺席三态幂等跳过 → 否则自 `resolve(exec_root).changes_root/<name>` 整树复制进 `layout.changes_root/<name>`（归档树父级一并建出）；失败清理半成品并 `Err`；零 git 触点、零提交 |
+| `crates/core/orchestration/src/port.rs` | 命令 / 产出封闭集 | `ToolCommand::ArchiveStage { change_id }`；`ToolStepOutput::ArchiveStage(ArchiveStageOutcome)`（进程内，不出线） |
+| `crates/core/orchestration/src/steps.rs`（`ArchiveStage` 臂） | 命令消费点 | `resolve(step.root)`（恒主 workspace root）→ `workflow::write::stage_change_dir`；零 `StepRecord` 审计行 |
+| `crates/core/orchestration/src/walker.rs`（`step_spec_sync`） | 搬运时机 | `worktree` 记录在场时，在同步会话与两条短路分支之前经 `ArchiveStage` 搬运；失败即步 `Terminal` |
+| `crates/core/orchestration/src/walker.rs`（`step_finalize`） | 逐路径脏探测 | 提交圈按路径逐个 `dirty` 过滤（忽略面自动出圈，规避 `git add` 的 `paths are ignored`）；圈空即跳过 |
+| `packages/desktop/package.json` | 版本交付 | 落地时 `HEAD` 现值 + 1 patch（现值 0.7.46 → 0.7.47）；`src-tauri/Cargo.toml` 不随动 |
