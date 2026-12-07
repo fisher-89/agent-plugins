@@ -5,6 +5,7 @@
 kind = "composite"
 gate = "off"
 summary = "构建期工具 crate 容器"
+entry = "none"
 
 [element."Backend.Tools.ExportBindings"]
 kind = "package"

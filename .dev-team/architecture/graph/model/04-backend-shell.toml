@@ -56,7 +56,7 @@ desc = "架构门禁 runner 的构造与注入"
 [[relation]]
 from = "Backend.Shell"
 to = "Backend.Infra.ChecksRuntime"
-desc = "静态检查与测试执行的端口装配"
+desc = "三类检查门禁执行体的端口装配"
 
 [[relation]]
 from = "Backend.Shell"

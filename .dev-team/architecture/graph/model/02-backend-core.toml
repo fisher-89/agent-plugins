@@ -5,6 +5,7 @@
 kind = "composite"
 gate = "off"
 summary = "与基础设施无关的领域与流程引擎层"
+entry = "none"
 
 [element."Backend.Core.Foundation"]
 kind = "package"
@@ -18,6 +19,7 @@ kind = "package"
 gate = "off"
 path = ["./packages/desktop/src-tauri/crates/core/config/"]
 summary = "工作区配置的读取与校验边界"
+entry = "./packages/desktop/src-tauri/crates/core/config/src/lib.rs"
 
 [element."Backend.Core.Workflow"]
 kind = "package"
@@ -38,18 +40,21 @@ kind = "package"
 gate = "off"
 path = ["./packages/desktop/src-tauri/crates/core/orchestration/"]
 summary = "变更流程推进器：步骤循环、路由与归档"
+entry = "./packages/desktop/src-tauri/crates/core/orchestration/src/lib.rs"
 
 [element."Backend.Core.Agent"]
 kind = "package"
 gate = "off"
 path = ["./packages/desktop/src-tauri/crates/core/agent/"]
 summary = "agent 会话的领域契约与词表"
+entry = "./packages/desktop/src-tauri/crates/core/agent/src/lib.rs"
 
 [element."Backend.Core.Checks"]
 kind = "package"
 gate = "off"
 path = ["./packages/desktop/src-tauri/crates/core/checks/"]
 summary = "测试报告语义与检查结论的领域规则"
+entry = "./packages/desktop/src-tauri/crates/core/checks/src/lib.rs"
 
 [element."Backend.Core.Notification"]
 kind = "package"
