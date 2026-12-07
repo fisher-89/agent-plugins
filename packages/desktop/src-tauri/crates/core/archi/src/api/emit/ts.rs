@@ -246,9 +246,6 @@ fn interface_block(
         }
     }
     let mut out = String::new();
-    if class {
-        out.push_str("// x-common.degraded：结构化类型无法强制实现（本 interface 是形状承诺，不是实现约束）\n");
-    }
     if body.is_empty() {
         out.push_str(&format!("export interface {name} {{}}\n"));
     } else {

@@ -314,10 +314,6 @@ fn render的x_class为interface并记degraded() {
         "x-class → interface：\n{text}"
     );
     assert!(
-        text.contains("x-common.degraded"),
-        "降级留痕注释在案：\n{text}"
-    );
-    assert!(
         text.lines()
             .any(|line| line.trim() == "run: (input: string) => boolean;"),
         "方法成员逐项：\n{text}"
