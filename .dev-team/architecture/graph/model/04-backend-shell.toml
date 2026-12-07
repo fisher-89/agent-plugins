@@ -12,6 +12,7 @@ summary = "Tauri 壳：IPC 命令面、端口装配与绑定导出"
 from = "Backend.Shell"
 to = "Backend.Core.Agent"
 desc = "会话命令面取运行态与消息类型"
+types = ["AskRegistry", "KernelOutput", "ModelLevel", "RunningTurn", "SessionCtx", "SessionPage", "SessionProvenance", "SessionRef", "SessionStreamItem", "SessionStreamRecvError", "SessionStreamRegistry", "SessionSummary", "SteerMessage", "SteerRegistry", "StopRegistry", "TurnOutcome", "TurnSummary"]
 
 [[relation]]
 from = "Backend.Shell"
@@ -22,6 +23,7 @@ desc = "架构命令面投影图、模块详情与文档条目"
 from = "Backend.Shell"
 to = "Backend.Core.Config"
 desc = "配置命令面读取与校验工作区配置"
+types = ["ConfigDiagnostic", "WorkspaceConfig"]
 
 [[relation]]
 from = "Backend.Shell"

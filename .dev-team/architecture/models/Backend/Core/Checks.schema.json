@@ -1,0 +1,735 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "Backend.Core.Checks.schema.json",
+  "title": "Backend.Core.Checks",
+  "$comment": "本文件是手写接口真相（不是生成物）：导出名 / 签名 / 类型的唯一持有者；`x-function.description` 只写调用方要知道的语义、MUST NOT 复述签名；改完用 `archi_api` 的 `check` 自查。`$defs` 收报告树的两份 JSON 工件形态（子报告 / 汇总）与它们的组成块；字段线格式 snake_case（个别键是上游工具的原样驼峰名）。可调用面只声明入参出参全为标量的那几个——其余判定 / 聚合 / 解析函数的入参与返回都是具名类型，契约签名的 `$ref` 位对不上代码侧的名字（详见同目录 `Checks.md`）。",
+  "$defs": {
+    "Conclusion": {
+      "description": "汇总结论三值：`error` 优先于 `fail`，`fail` 优先于 `pass`——三值不是等价的枚举成员而是**优先级序**，判定只在一处收敛，消费方 MUST NOT 按计数自行重算结论。",
+      "oneOf": [
+        {
+          "const": "pass",
+          "description": "全部通过（含覆盖率达标）"
+        },
+        {
+          "const": "fail",
+          "description": "有失败用例或覆盖未达标"
+        },
+        {
+          "const": "error",
+          "description": "执行面本身出了问题（框架拉不起来 / 工件不可解析）"
+        }
+      ]
+    },
+    "TestCaseStatus": {
+      "description": "单条用例状态三值：判定只区分「跑过且通过」「跑过且失败」「没跑」三类，跳过不算失败也不算通过——故它不从属于计数字段。",
+      "oneOf": [
+        {
+          "const": "passed",
+          "description": "通过"
+        },
+        {
+          "const": "failed",
+          "description": "失败"
+        },
+        {
+          "const": "skipped",
+          "description": "跳过（未执行）"
+        }
+      ]
+    },
+    "ProblemType": {
+      "description": "问题类别三值：分类只看「问题出在哪一类面」，不看严重程度——执行错误与测试失败的处置完全不同（一个要修环境、一个要修代码），故 MUST NOT 合并成一类。",
+      "oneOf": [
+        {
+          "const": "test_failure",
+          "description": "用例失败"
+        },
+        {
+          "const": "coverage_failure",
+          "description": "覆盖率未达标或采集缺失"
+        },
+        {
+          "const": "execution_error",
+          "description": "执行面错误（进程 / 工件层面）"
+        }
+      ]
+    },
+    "TestCaseResult": {
+      "type": "object",
+      "description": "单条用例结果：`name` 与 `status` 是身份与判定，其余是可缺省的诊断面（失败三件套只在失败态填充）。诊断面字段名沿上游工件原样驼峰——它们是消费方直接展示的键，MUST NOT 归一成本模块的命名风格。",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "用例全名（层级形态，如 `describe > it`）——它是用例的唯一标识，MUST NOT 截断成末段。"
+        },
+        "file": {
+          "type": ["string", "null"],
+          "description": "测试文件路径（相对项目根）；null = 工件未给。"
+        },
+        "duration_ms": {
+          "type": ["number", "null"],
+          "description": "执行耗时（毫秒）；null = 未给（不读作 0——0 是「快到测不出」）。"
+        },
+        "status": {
+          "$ref": "#/$defs/TestCaseStatus",
+          "description": "用例状态"
+        },
+        "line": {
+          "type": ["number", "null"],
+          "description": "失败用例行号；null = 工件未给。"
+        },
+        "errorType": {
+          "type": ["string", "null"],
+          "description": "错误类型（仅失败态）"
+        },
+        "errorMessage": {
+          "type": ["string", "null"],
+          "description": "错误消息（仅失败态）——问题清单的人读文案从这里取，故缺省时由归并处补兜底措辞。"
+        },
+        "stackTrace": {
+          "type": ["string", "null"],
+          "description": "堆栈（仅失败态）"
+        }
+      },
+      "required": ["name", "status"]
+    },
+    "Problem": {
+      "type": "object",
+      "description": "一条问题：框架 + 类别 + 已成形的文案。`framework` 是**归因归属**（哪个 suite 出的问题），故覆盖问题也带具体框架、不存在「全局」归因；文案在本层定稿，消费方 MUST NOT 重写。",
+      "properties": {
+        "framework": {
+          "type": "string",
+          "description": "出问题的测试框架（即该 suite 的框架标识）"
+        },
+        "type": {
+          "$ref": "#/$defs/ProblemType",
+          "description": "问题类别（处置分流依据）"
+        },
+        "message": {
+          "type": "string",
+          "description": "人读问题描述（已成形，含必要数值与原值）"
+        }
+      },
+      "required": ["framework", "type", "message"]
+    },
+    "CoverageMeasured": {
+      "type": "object",
+      "description": "覆盖率实测三维度：每一维都可缺席（框架不支持 / 无数据），缺席**不参与判定**——把 null 读成 0 会让不支持的维度恒判失败，读成 100 会让它静默放行。",
+      "properties": {
+        "lines": {
+          "type": ["number", "null"],
+          "description": "行覆盖百分点；null = 该维度不受支持或无数据。"
+        },
+        "branches": {
+          "type": ["number", "null"],
+          "description": "分支覆盖百分点；null = 同上。"
+        },
+        "functions": {
+          "type": ["number", "null"],
+          "description": "函数覆盖百分点；null = 同上。"
+        }
+      }
+    },
+    "CoverageThresholds": {
+      "type": "object",
+      "description": "覆盖率阈值三维度（恒有值）：与实测三维度同序同义，判定按维度逐项配对——阈值侧不留 null，未设阈值早在上游配置层吃默认。",
+      "properties": {
+        "lines": {
+          "type": "number",
+          "description": "行覆盖率阈值（百分点）"
+        },
+        "branches": {
+          "type": "number",
+          "description": "分支覆盖率阈值（百分点）"
+        },
+        "functions": {
+          "type": "number",
+          "description": "函数覆盖率阈值（百分点）"
+        }
+      },
+      "required": ["lines", "branches", "functions"]
+    },
+    "CoverageOverride": {
+      "type": "object",
+      "description": "一个 per-suite 覆盖率分组的判定结果：它的存在只为**解析保真**（上游工具按组产出），汇总层 MUST NOT 再生产这一层——跨 suite 数值加权属被禁面，逐组结论才是判定单位。",
+      "properties": {
+        "glob": {
+          "type": "string",
+          "description": "本组适用的 glob（即该 suite 的根）"
+        },
+        "thresholds": {
+          "$ref": "#/$defs/CoverageThresholds",
+          "description": "本组阈值"
+        },
+        "measured": {
+          "$ref": "#/$defs/CoverageMeasured",
+          "description": "本组实测"
+        },
+        "pass": {
+          "type": "boolean",
+          "description": "本组是否达阈（判定由产出方给出，消费方 MUST NOT 用 measured / thresholds 自行重算）。"
+        },
+        "file_count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615,
+          "description": "命中文件数"
+        },
+        "passed_count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615,
+          "description": "逐文件达阈数"
+        }
+      },
+      "required": ["glob", "thresholds", "measured", "pass", "file_count", "passed_count"]
+    },
+    "CoverageBlock": {
+      "type": "object",
+      "description": "覆盖率结论块（子报告与汇总共用）：`pass` 是**唯一判定位**，数值只用于呈现与归因——下游 MUST NOT 用 measured 与 thresholds 再算一遍通过与否，否则同一事实两个判定点必然分叉。",
+      "properties": {
+        "pass": {
+          "type": "boolean",
+          "description": "是否达阈（null 维度感知跳过：缺席的维度不参与判定）。"
+        },
+        "measured": {
+          "$ref": "#/$defs/CoverageMeasured",
+          "description": "实测三维度"
+        },
+        "thresholds": {
+          "$ref": "#/$defs/CoverageThresholds",
+          "description": "阈值三维度"
+        },
+        "overrides": {
+          "type": ["array", "null"],
+          "items": {
+            "$ref": "#/$defs/CoverageOverride"
+          },
+          "description": "per-suite 分组的解析保真面；null = 上游工具未产组（不是「零组」）。"
+        }
+      },
+      "required": ["pass", "measured", "thresholds"]
+    },
+    "MutationMeasured": {
+      "type": "object",
+      "description": "突变测量计数十项：分类计数与两组合计并列，全部恒有值（缺面即 0，不区分「没有」与「没数到」——突变面没有 null 语义）。分数的分母口径由计数导出，故计数 MUST NOT 在别处再被改写或归并成新口径。",
+      "properties": {
+        "killed": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615,
+          "description": "被测试杀死的突变体数"
+        },
+        "survived": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615,
+          "description": "存活突变体数（测试没发现）"
+        },
+        "timeout": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615,
+          "description": "超时突变体数（按被杀死计）"
+        },
+        "noCoverage": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615,
+          "description": "未被任何用例覆盖到的突变体数"
+        },
+        "compileError": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615,
+          "description": "突变体本身编译失败数（不计入分数分母）"
+        },
+        "runtimeError": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615,
+          "description": "突变体运行期错误数（不计入分数分母；未知分类也落这里，宽进不丢数）"
+        },
+        "ignored": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615,
+          "description": "被忽略的突变体数（不计入分数分母）"
+        },
+        "total": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615,
+          "description": "突变体总数"
+        },
+        "detected": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615,
+          "description": "被检出合计（kill + timeout 口径）"
+        },
+        "undetected": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615,
+          "description": "未被检出合计（survived + noCoverage 口径）"
+        }
+      },
+      "required": ["killed", "survived", "timeout", "noCoverage", "compileError", "runtimeError", "ignored", "total", "detected", "undetected"]
+    },
+    "MutationOverride": {
+      "type": "object",
+      "description": "一个 per-suite 突变分组的结果（解析保真面，同覆盖率分组）：分组的 score 与 threshold 由产出方给出，汇总层不再按组加权。",
+      "properties": {
+        "glob": {
+          "type": "string",
+          "description": "本组适用的 glob（即该 suite 的根）"
+        },
+        "score": {
+          "type": "number",
+          "description": "本组得分（百分点）"
+        },
+        "threshold": {
+          "type": "number",
+          "description": "本组阈值（百分点）"
+        },
+        "pass": {
+          "type": "boolean",
+          "description": "本组是否达阈"
+        },
+        "file_count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615,
+          "description": "命中文件数"
+        },
+        "passed_count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615,
+          "description": "逐文件达阈数"
+        }
+      },
+      "required": ["glob", "score", "threshold", "pass", "file_count", "passed_count"]
+    },
+    "MutationBlock": {
+      "type": "object",
+      "description": "突变结论块：**不落汇总报告**——它的权威面是逐 suite 子报告与对应的执行步载荷，汇总面只做布尔归并。`score` 与 `threshold` 是判定结果的两个分量，`pass` 由它们导出且只由一处计算（分数公式是单点的，MUST NOT 引入百分比平均等新口径）。",
+      "properties": {
+        "pass": {
+          "type": "boolean",
+          "description": "是否达阈（由 score 与 threshold 导出）"
+        },
+        "score": {
+          "type": "number",
+          "description": "得分（百分点，两位舍入；分母排除 ignored / 编译失败 / 运行期错误，分母为零时按满分）"
+        },
+        "threshold": {
+          "type": "number",
+          "description": "阈值（百分点）"
+        },
+        "measured": {
+          "$ref": "#/$defs/MutationMeasured",
+          "description": "计数面（分数与判定的唯一输入）"
+        },
+        "overrides": {
+          "type": ["array", "null"],
+          "items": {
+            "$ref": "#/$defs/MutationOverride"
+          },
+          "description": "per-suite 分组保真面；null = 未产组。"
+        }
+      },
+      "required": ["pass", "score", "threshold", "measured"]
+    },
+    "FileCoverageEntry": {
+      "type": "object",
+      "description": "单文件的覆盖结果：百分点与原始计数并列（一个给判定与呈现、一个给核对）。`lines` 恒有值——行覆盖是最低共识面；其余维度可缺席，缺席即该维度不受支持。",
+      "properties": {
+        "lines": {
+          "type": "number",
+          "description": "行覆盖百分点"
+        },
+        "branches": {
+          "type": ["number", "null"],
+          "description": "分支覆盖百分点；null = 不受支持。"
+        },
+        "functions": {
+          "type": ["number", "null"],
+          "description": "函数覆盖百分点；null = 不受支持。"
+        },
+        "total_lines": {
+          "type": ["integer", "null"],
+          "minimum": 0,
+          "maximum": 18446744073709551615,
+          "description": "可执行行总数；null = 未采集。"
+        },
+        "covered_lines": {
+          "type": ["integer", "null"],
+          "minimum": 0,
+          "maximum": 18446744073709551615,
+          "description": "覆盖行数；null = 未采集。"
+        },
+        "total_branches": {
+          "type": ["integer", "null"],
+          "minimum": 0,
+          "maximum": 18446744073709551615,
+          "description": "分支总数；null = 未采集。"
+        },
+        "covered_branches": {
+          "type": ["integer", "null"],
+          "minimum": 0,
+          "maximum": 18446744073709551615,
+          "description": "覆盖分支数；null = 未采集。"
+        },
+        "total_functions": {
+          "type": ["integer", "null"],
+          "minimum": 0,
+          "maximum": 18446744073709551615,
+          "description": "函数总数；null = 未采集。"
+        },
+        "covered_functions": {
+          "type": ["integer", "null"],
+          "minimum": 0,
+          "maximum": 18446744073709551615,
+          "description": "覆盖函数数；null = 未采集。"
+        }
+      },
+      "required": ["lines"]
+    },
+    "SourceFileEntry": {
+      "type": "object",
+      "description": "逐文件覆盖的条目（子报告的保真面）：汇总层不消费它——文件级明细只服务呈现与核对，故它是可缺省块而非必带块。",
+      "properties": {
+        "file": {
+          "type": "string",
+          "description": "源文件路径"
+        },
+        "coverage": {
+          "$ref": "#/$defs/FileCoverageEntry",
+          "description": "该文件覆盖计数；缺席 = 未采集。"
+        }
+      },
+      "required": ["file"]
+    },
+    "CaseSummary": {
+      "type": "object",
+      "description": "用例计数四元：判定的输入之一。四计数与明细各自独立（明细可以更少——`error_cases` 只是失败集的呈现面），故对账以本形状为准。",
+      "properties": {
+        "total": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615,
+          "description": "用例总数"
+        },
+        "passed": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615,
+          "description": "通过数"
+        },
+        "failed": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615,
+          "description": "失败数"
+        },
+        "skipped": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615,
+          "description": "跳过数"
+        }
+      },
+      "required": ["total", "passed", "failed", "skipped"]
+    },
+    "SubReport": {
+      "type": "object",
+      "description": "单个 suite 的子报告（报告树里每 plan 一份）：执行面事实 + 覆盖 / 突变的**权威**结论。它是覆盖率与突变数值的唯一权威载体——汇总报告 MUST NOT 携带这两类数值块，故想取数值只能读它。`root` 与 `framework` 共同决定 plan 目录名（两者的组合即 plan 身份）。",
+      "properties": {
+        "framework": {
+          "type": "string",
+          "description": "测试框架标识（与工作区配置的框架词同串）"
+        },
+        "root": {
+          "type": "string",
+          "description": "suite 锚点（即该 plan 的根；plan 身份的一半）"
+        },
+        "timestamp": {
+          "type": "string",
+          "description": "报告生成时刻（ISO 8601）——复用的新鲜度判据比较它，故格式不可换。"
+        },
+        "exit_code": {
+          "type": "integer",
+          "minimum": -2147483648,
+          "maximum": 2147483647,
+          "description": "测试命令退出码（零为正常）"
+        },
+        "duration_ms": {
+          "type": "number",
+          "description": "执行耗时（毫秒）"
+        },
+        "summary": {
+          "$ref": "#/$defs/CaseSummary",
+          "description": "用例计数四元"
+        },
+        "error_cases": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TestCaseResult"
+          },
+          "description": "失败 / 超时用例集（问题清单的明细来源，非全量用例集）。"
+        },
+        "test_files": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "涉及的测试文件清单"
+        },
+        "source_files": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SourceFileEntry"
+          },
+          "description": "逐文件覆盖原始计数（保真面，汇总层不消费）"
+        },
+        "coverage": {
+          "$ref": "#/$defs/CoverageBlock",
+          "description": "覆盖率结论；缺席 = 采集失败或未采集（**不可测不等于达标**：缺席会被归因为覆盖问题，故调用方 MUST NOT 把缺席当通过）。"
+        },
+        "mutation": {
+          "$ref": "#/$defs/MutationBlock",
+          "description": "突变结论；缺席 = 跳过或不支持（跳过按通过处置）。"
+        },
+        "findings": {
+          "type": ["array", "null"],
+          "items": {
+            "type": "string"
+          },
+          "description": "执行期诊断行（人读）；null = 无。"
+        }
+      },
+      "required": ["framework", "root", "timestamp", "exit_code", "duration_ms", "summary", "error_cases", "test_files", "source_files"]
+    },
+    "PlanIndexEntry": {
+      "type": "object",
+      "description": "汇总报告里的 plan 路径索引条目：无成败字段——成败在子报告里，索引只回答「报告树里有哪些 plan、各在哪」。`id` 由根与框架导出，故它是索引与子报告的唯一对账键。",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "plan 目录 id（报告树子目录名；由根与框架导出）"
+        },
+        "framework": {
+          "type": "string",
+          "description": "测试框架标识"
+        },
+        "root": {
+          "type": "string",
+          "description": "suite 锚点（与 id 同基准）"
+        },
+        "path": {
+          "type": "string",
+          "description": "工件目录路径（相对 change 目录的 POSIX 串；磁盘写盘路径仍由布局单点推导，本字段只做索引展示）。"
+        }
+      },
+      "required": ["id", "framework", "root", "path"]
+    },
+    "SummaryReport": {
+      "type": "object",
+      "description": "汇总报告（报告树根的那份 JSON）：计数求和 + problems 归并 + plans 索引 + 结论布尔归并。它**只做布尔面**——MUST NOT 携带覆盖率 / 突变的数值块（那是子报告与本模块判定函数的领地），也 MUST NOT 为诊断再存一份明细。",
+      "properties": {
+        "phase": {
+          "type": "string",
+          "description": "产出本报告的流程相位（固定串，消费方按它认报告类型）。"
+        },
+        "command": {
+          "type": "string",
+          "description": "产出本报告的命令描述（留痕用，不参与判定）"
+        },
+        "timestamp": {
+          "type": "string",
+          "description": "报告生成时刻（ISO 8601）：复用门与新鲜度判据比较它。"
+        },
+        "duration_seconds": {
+          "type": "number",
+          "description": "总耗时（整秒；墙钟差取整，负差收敛为 0）"
+        },
+        "total": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615,
+          "description": "聚合用例总数（子报告求和）"
+        },
+        "passed": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615,
+          "description": "聚合通过数"
+        },
+        "failed": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615,
+          "description": "聚合失败数"
+        },
+        "skipped": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615,
+          "description": "聚合跳过数"
+        },
+        "conclusion": {
+          "$ref": "#/$defs/Conclusion",
+          "description": "聚合结论（计数 + 逐 suite 覆盖判定布尔 + 执行错误问题的归并结果；重算必须走同一判定函数，MUST NOT 就地另写一套）。"
+        },
+        "problems": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Problem"
+          },
+          "description": "问题清单（失败用例逐条 + 逐 suite 覆盖归因 + 执行错误；每 suite 至多一条覆盖条目）。"
+        },
+        "plans": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PlanIndexEntry"
+          },
+          "description": "尝试过的 plan 索引（与子报告双向一一对应——缺一侧即报告完整性问题）。"
+        },
+        "findings": {
+          "type": ["array", "null"],
+          "items": {
+            "type": "string"
+          },
+          "description": "执行期诊断行（人读）；null = 无。"
+        }
+      },
+      "required": ["phase", "command", "timestamp", "duration_seconds", "total", "passed", "failed", "skipped", "conclusion", "problems", "plans"]
+    }
+  },
+  "properties": {
+    "derive_plan_id": {
+      "x-function": {
+        "description": "由 suite 根与框架导出 plan 目录 id：分隔符归一为下划线、根为 `.` 时退化为空、再接框架名。它是**唯一实现**——产出侧（写目录）、对账侧（索引与子报告一一对应）、诊断侧三处共用，MUST NOT 各算一份：两处算法分叉会让「报告缺失」变成恒真的误报。",
+        "params": [
+          {
+            "name": "root",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "framework",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "returns": {
+          "type": "string"
+        }
+      }
+    },
+    "match_glob": {
+      "x-function": {
+        "owner": "globmatch",
+        "description": "路径是否命中 glob（判据面，按不命中收敛）：无通配符的模式按**目录前缀**语义（相等或以 `模式/` 起手），带通配符的模式按通配符全匹配；`{}` 交替与 `*` 不跨分隔符、dot 文件可匹配沿同一份方言。展开超限或模式非法一律判不命中——抛错会让一个坏 pattern 连累整批判定。",
+        "params": [
+          {
+            "name": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "pattern",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "returns": {
+          "type": "boolean"
+        }
+      }
+    },
+    "try_expand_braces": {
+      "x-function": {
+        "owner": "globmatch",
+        "description": "把带 `{}` 交替的模式展开成无括号变体（嵌套组随之生效；无逗号的组与未闭合花括号按字面保留）。枚举面（列出某 suite 的文件）用它、匹配面则内部调用并**吞掉超限错误**：同一方言两个面，一个要报错一个要收敛。",
+        "params": [
+          {
+            "name": "pattern",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "returns": {
+          "outcome": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "Conclusion": {
+      "$ref": "#/$defs/Conclusion"
+    },
+    "TestCaseStatus": {
+      "$ref": "#/$defs/TestCaseStatus"
+    },
+    "ProblemType": {
+      "$ref": "#/$defs/ProblemType"
+    },
+    "TestCaseResult": {
+      "$ref": "#/$defs/TestCaseResult"
+    },
+    "Problem": {
+      "$ref": "#/$defs/Problem"
+    },
+    "CoverageMeasured": {
+      "$ref": "#/$defs/CoverageMeasured"
+    },
+    "CoverageThresholds": {
+      "$ref": "#/$defs/CoverageThresholds"
+    },
+    "CoverageOverride": {
+      "$ref": "#/$defs/CoverageOverride"
+    },
+    "CoverageBlock": {
+      "$ref": "#/$defs/CoverageBlock"
+    },
+    "MutationMeasured": {
+      "$ref": "#/$defs/MutationMeasured"
+    },
+    "MutationOverride": {
+      "$ref": "#/$defs/MutationOverride"
+    },
+    "MutationBlock": {
+      "$ref": "#/$defs/MutationBlock"
+    },
+    "FileCoverageEntry": {
+      "$ref": "#/$defs/FileCoverageEntry"
+    },
+    "SourceFileEntry": {
+      "$ref": "#/$defs/SourceFileEntry"
+    },
+    "CaseSummary": {
+      "$ref": "#/$defs/CaseSummary"
+    },
+    "SubReport": {
+      "$ref": "#/$defs/SubReport"
+    },
+    "PlanIndexEntry": {
+      "$ref": "#/$defs/PlanIndexEntry"
+    },
+    "SummaryReport": {
+      "$ref": "#/$defs/SummaryReport"
+    }
+  }
+}

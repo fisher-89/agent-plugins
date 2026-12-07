@@ -72,16 +72,20 @@ desc = "模型目录与架构域相对路径派生"
 from = "Backend.Core.Checks"
 to = "Backend.Core.Config"
 desc = "按工作区测试配置取阈值与框架口径"
+types = ["TestSuite"]
 
 [[relation]]
 from = "Backend.Core.Config"
 to = "Backend.Core.Foundation"
 desc = "配置文件定位依赖布局派生"
+apis = ["config_path"]
 
 [[relation]]
 from = "Backend.Core.Orchestration"
 to = "Backend.Core.Agent"
 desc = "步骤执行经由会话契约投递与回收"
+apis = ["sum_usage_tokens"]
+types = ["AgentBlock", "AgentEvent", "AgentEventKind", "AgentMessageRole", "AgentPermissionMode", "AgentRunStatus", "AskRegistry", "FinishSpec", "ModelLevel", "SessionProvenance"]
 
 [[relation]]
 from = "Backend.Core.Orchestration"
@@ -102,6 +106,7 @@ desc = "按相位表推进变更并读写流程产物"
 from = "Backend.Core.Workflow"
 to = "Backend.Core.Agent"
 desc = "相位表的模型档位取自会话词表"
+types = ["ModelLevel"]
 
 [[relation]]
 from = "Backend.Core.Workflow"

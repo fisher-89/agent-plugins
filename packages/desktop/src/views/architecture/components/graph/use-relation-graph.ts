@@ -246,7 +246,7 @@ function drawZoneByVerticalLine(elements: ArchiElement[]): GraphZone {
       (OUTER_NODE_HEIGHT + OUTER_NODE_GAP) * elements.length -
       OUTER_NODE_GAP +
       ZONE_PADDING * 2 +
-      OUTER_NODE_HEIGHT,
+      OUTER_NODE_HEIGHT, // 头部高度
     nodes: elements.map((element, index) => ({
       id: element.fqn,
       x: ZONE_PADDING,
@@ -275,7 +275,7 @@ function setZonePositions(
     leftPadding += incoming.width + ZONE_GAP;
   }
   inside.x = leftPadding;
-  inside.y = totalHeight / 2 - inside.height / 2;
+  inside.y = totalHeight / 2 - inside.height / 2 + OUTER_NODE_HEIGHT / 2;
   leftPadding += inside.width + ZONE_GAP;
   if (outgoing) {
     outgoing.x = leftPadding;

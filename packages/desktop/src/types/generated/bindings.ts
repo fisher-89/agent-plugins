@@ -2236,7 +2236,10 @@ export type ModelInfo = {
  *  `ignore_patterns` 无默认（未设时执行侧不注入）。
  */
 export type MutationConfig = {
-	/**  突变执行目录（相对 root；未设为 `None`，由消费者按 LCA 计算） */
+	/**
+	 *  突变执行目录（相对 `tests[].root`；未设为 `None`，Stryker 由消费者按
+	 *  LCA(suite root, 测试执行目录, config 文件目录) 计算并夹回 workspace root）
+	 */
 	cwd: string | null,
 	/**  变异测试得分阈值（默认 70） */
 	score: number | null,

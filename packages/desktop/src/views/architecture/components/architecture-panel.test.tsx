@@ -603,7 +603,7 @@ describe('正常态：缺省 1-hop 渲染面', () => {
     expect(incoming).toMatchObject({ width: 220, height: 284 });
     expect(outgoing).toMatchObject({ width: 220, height: 208 });
     // 较矮的分区 / 卡片按最高分区（284）垂直居中
-    expect(focus.position.y).toBe((284 - (focus.height ?? 0)) / 2);
+    expect(focus.position.y).toBe((284 - (focus.height ?? 0)) / 2 + 18);
     expect(outgoing.position.y).toBe((284 - 208) / 2);
 
     // 分区成员以父容器相对坐标自顶向下排（徽章 x = 30，行距 76）；
@@ -1082,7 +1082,7 @@ describe('缺省聚焦与 1-hop 边界', () => {
       expect(screen.getByTestId('archi-drawer-fqn').textContent).toBe('A');
       expect(renderedNodeIds().sort()).toEqual(['A', 'A.B', 'A.C']);
     });
-    expect(nodeTransform('A')).toBe('translate(0px,0px)');
+    expect(nodeTransform('A')).toBe('translate(0px,18px)');
     // 直接子元素：圆节点挂聚焦卡片下，落在卡片内容区内（力布局坐标，不逐像素断言）
     const byId = new Map(flow().nodes.map((node) => [node.id, node]));
     expect(byId.get('A.B')).toMatchObject({ type: 'child', parentId: 'A', width: 20, height: 20 });
@@ -1130,7 +1130,7 @@ describe('缺省聚焦与 1-hop 边界', () => {
     expect(flow().edges.map((edge) => edge.id)).toEqual(['Src1->Svc', 'Src1->Dst1']);
     // 聚焦卡片（160×36）与两条徽章的出边分区（220×208）垂直居中：
     // 卡片 (0,86)，分区 (280,0)，徽章相对 (30,66) / (30,142)
-    expect(nodeTransform('Src1')).toBe('translate(0px,86px)');
+    expect(nodeTransform('Src1')).toBe('translate(0px,104px)');
     expect(nodeTransform('outgoing')).toBe('translate(280px,0px)');
     // 成员坐标是绝对坐标（父容器 280,0 + 相对 30,66 / 30,142）
     expect(nodeTransform('Svc')).toBe('translate(310px,66px)');

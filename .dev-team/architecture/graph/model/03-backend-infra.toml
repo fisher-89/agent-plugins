@@ -60,6 +60,7 @@ entry = "./packages/desktop/src-tauri/crates/infra/watch/src/lib.rs"
 from = "Backend.Infra.AgentRuntime"
 to = "Backend.Core.Agent"
 desc = "会话事件与运行状态的领域词表复用"
+types = ["AgentBlock", "AgentCitation", "AgentDelta", "AgentEvent", "AgentEventKind", "AgentMessageRole", "AgentPermissionMode", "AgentRunner", "AgentSession", "AgentStartError", "KernelOutput", "ModelLevel", "NewSessionRow", "RunHandle", "RunningTurn", "SessionCtx", "SessionKernel", "SessionOpen", "SessionPage", "SessionProtectRule", "SessionProvenance", "SessionQuery", "SessionRef", "SessionSink", "SessionStats", "SessionStreamRegistry", "SessionSummary", "SteerMessage", "StopRegistry", "TurnOutcome", "TurnQuestion", "TurnRequest", "WebSearchSource"]
 
 [[relation]]
 from = "Backend.Infra.AgentRuntime"
@@ -70,11 +71,13 @@ desc = "架构检索工具读取模型图与文档关联"
 from = "Backend.Infra.AgentRuntime"
 to = "Backend.Core.Checks"
 desc = "检查结论语义驱动报告类工具"
+apis = ["match_glob"]
 
 [[relation]]
 from = "Backend.Infra.AgentRuntime"
 to = "Backend.Core.Config"
 desc = "供应商与测试配置读取"
+types = ["ConfigDiagnostic", "DiagnosticKind"]
 
 [[relation]]
 from = "Backend.Infra.AgentRuntime"
@@ -115,11 +118,14 @@ desc = "门禁 runner 实现编排的步骤端口"
 from = "Backend.Infra.ChecksRuntime"
 to = "Backend.Core.Checks"
 desc = "结论聚合复用报告语义"
+apis = ["build_mutation_block", "build_summary_report", "check_integrity", "coverage_meets_thresholds", "derive_plan_id", "diagnose_findings", "is_reusable", "match_glob", "merge_mutation_blocks", "parse_coverage", "parse_coverage_measured", "parse_istanbul_results", "parse_junit", "parse_spec_report", "try_expand_braces"]
+types = ["CaseSummary", "Conclusion", "CoverageBlock", "CoverageFormat", "CoverageMeasured", "CoverageThresholds", "FileCoverageEntry", "MutationBlock", "MutationMeasured", "MutationSegReport", "MutationTool", "SourceFileEntry", "SubReport", "SummaryReport", "TestCaseResult", "TestCaseStatus"]
 
 [[relation]]
 from = "Backend.Infra.ChecksRuntime"
 to = "Backend.Core.Config"
 desc = "测试命令、框架与突变阈值按工作区配置执行"
+types = ["TestFramework", "TestSuite"]
 
 [[relation]]
 from = "Backend.Infra.ChecksRuntime"
@@ -145,6 +151,8 @@ desc = "报告槽位与取消信号取自基础件"
 from = "Backend.Infra.Store"
 to = "Backend.Core.Agent"
 desc = "会话事件与运行状态的记录类型"
+apis = ["sum_usage_tokens"]
+types = ["AgentEvent", "AgentEventKind", "AgentPermissionMode", "AgentRunStatus", "SessionPage", "SessionPreambleInfo", "SessionProvenance", "SessionRow", "SessionStats", "SessionSummary", "TurnSummary"]
 
 [[relation]]
 from = "Backend.Infra.Store"
