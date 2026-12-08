@@ -26,6 +26,11 @@ const PER_MUTANT_TEST_RATIO: f64 = 0.1;
 /// Stryker 无 `--list` 等价物，本密度是突变数的唯一可用来源。
 const MUTANTS_PER_LINE: f64 = 0.6;
 
+/// 桌面内置 sandbox 排除面（恒注入，先于 workspace 定制项）：变更语料
+/// （`openspec/`，archive 报告树可达数万文件）与架构域（`.dev-team/`）不属于
+/// 被测代码树，复制进 sandbox 只增建置成本。
+const DEFAULT_IGNORE_PATTERNS: [&str; 2] = ["openspec", ".dev-team"];
+
 /// Stryker 单次执行的 spawn 硬超时。
 ///
 /// 与 cargo-mutants 不同，Stryker **没有编译阶段**，单突变体的成本只由「覆盖它的
@@ -72,7 +77,8 @@ pub(crate) struct StrykerSegment<'a> {
     /// 框架配置文件（suite `tests[].config` 绝对路径；未设为 `None`）
     pub suite_config: Option<&'a Path>,
     /// workspace 定制 sandbox 排除面（`tests[].mutation.ignore_patterns`；
-    /// `Some` 原样注入，`None` 不注入——Stryker 默认空排除面）
+    /// 追加在内置 `openspec` / `.dev-team` 排除项之后——Stryker 规则按序生效、
+    /// 后到者优先，workspace 可覆盖内置项；`None` 时仅内置项）
     pub ignore_patterns: Option<&'a [String]>,
 }
 
@@ -257,7 +263,8 @@ fn resolve_stryker_entry(entry_cwd: &Path) -> Result<PathBuf, String> {
 
 /// 临时 config 组装（CLI `generateTempConfig` 口径的桌面段化形态：`mutate` = 段
 /// 清单、`tempDirName` = 共享 sandbox（全段共用同一路径——sandbox 建置只发生一
-/// 次）、`jsonReporter` 直写段报告路径、`concurrency` = 半 CPU）。
+/// 次）、`jsonReporter` 直写段报告路径、`concurrency` = 半 CPU、
+/// `ignorePatterns` = 内置排除项 + workspace 定制项）。
 fn build_config(segment: &StrykerSegment<'_>, report_path: &Path) -> serde_json::Value {
     let runner = test_runner(segment.framework);
     let mutate: Vec<String> = segment
@@ -279,11 +286,16 @@ fn build_config(segment: &StrykerSegment<'_>, report_path: &Path) -> serde_json:
         "timeoutFactor": 1.5,
         "timeoutMS": 10000,
     });
-    // workspace 定制排除面：设置时原样注入；未设不注入该键（Stryker 默认空
-    // 排除面，桌面不施加任何默认模式）。
-    if let Some(ignore_patterns) = segment.ignore_patterns {
-        config["ignorePatterns"] = serde_json::json!(ignore_patterns);
+    // sandbox 排除面：内置项恒在，workspace 定制项随后原样追加（Stryker 规则
+    // 按序生效、后到者优先——workspace 可用否定模式覆盖内置项）。
+    let mut ignore_patterns: Vec<String> = DEFAULT_IGNORE_PATTERNS
+        .iter()
+        .map(|pattern| (*pattern).to_owned())
+        .collect();
+    if let Some(workspace_patterns) = segment.ignore_patterns {
+        ignore_patterns.extend(workspace_patterns.iter().cloned());
     }
+    config["ignorePatterns"] = serde_json::json!(ignore_patterns);
     if let Some(suite_config) = segment.suite_config {
         let config_file = suite_config
             .strip_prefix(segment.suite_cwd)

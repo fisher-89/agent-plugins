@@ -2234,7 +2234,7 @@ export type ModelInfo = {
 
 /**
  *  变异测试配置：`score` 恒有值（未设 / 非法吃默认 60）；`cwd` 无默认；
- *  `ignore_patterns` 无默认（未设时执行侧不注入）。
+ *  `ignore_patterns` 无默认（执行侧恒注入内置排除项，未设时仅内置项）。
  */
 export type MutationConfig = {
 	/**
@@ -2245,8 +2245,8 @@ export type MutationConfig = {
 	/**  变异测试得分阈值（默认 60） */
 	score: number | null,
 	/**
-	 *  sandbox 复制排除 glob（相对 mutation 执行目录；`Some` 原样注入
-	 *  Stryker，`None` 不注入——默认空排除面）
+	 *  sandbox 复制排除 glob（相对 mutation 执行目录；`Some` 原样追加在
+	 *  执行侧内置 `openspec` / `.dev-team` 排除项之后，`None` 时仅内置项）
 	 */
 	ignorePatterns: string[] | null,
 };

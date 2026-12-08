@@ -435,8 +435,8 @@ struct SuiteBucket {
     tool: Option<MutationTool>,
     /// 逐 suite 阈值（`suite.mutation.score` 既有字段原样消费）
     threshold: f64,
-    /// workspace 定制 sandbox 排除面（`suite.mutation.ignore_patterns`；`None` =
-    /// 不注入——Stryker 默认空排除面）
+    /// workspace 定制 sandbox 排除面（`suite.mutation.ignore_patterns`；追加在
+    /// 内置 `openspec` / `.dev-team` 排除项之后，`None` 时仅内置项）
     mutation_ignore: Option<Vec<String>>,
     /// suite 锚点（POSIX 归一；`.` = 全匹配）
     root: String,

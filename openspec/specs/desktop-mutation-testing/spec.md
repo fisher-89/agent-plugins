@@ -138,7 +138,7 @@ rust 桶 SHALL 以 `--profile mutants` 构建（根 `Cargo.toml` 的 `[profile.m
 
 Stryker 桶 SHALL 为一次执行建一份 sandbox（`tempDirName`），执行结束后统一清理。Stryker 沙箱根（spawn cwd，`mutate` / `configFile` 的相对基准）SHALL 取 mutation 执行目录：`tests[].mutation.cwd` 设置时按**相对 `tests[].root`** 解析并原样覆盖；未设时取 `LCA(suite root, 测试执行目录, config 文件目录)` 并夹回 workspace root——`tests[].root` 与 `tests[].cwd` 不在一条包含链上（兄弟目录）或 jest `rootDir` 在两者之上时，沙箱只有落在共同祖先才不会把 `rootDir` 解析出沙箱。测试执行目录 MUST NOT 直接充当沙箱根；它只服务入口解析与 node 版本锚定（见「整体执行与耗时估算」）。rust 桶执行目录保持测试执行目录（`--in-diff` 以执行目录相对匹配补丁），本轮零改动。cargo-mutants 桶 SHALL 以**相对路径** `target` 注入 `CARGO_TARGET_DIR`——相对值按各子进程自己的 cwd 解析，而 `--jobs > 1` 时各 worker 各持一份独立临时副本，故天然各写各的 target；相对值同时覆盖父进程可能全局导出的绝对值。共享同一绝对 target dir 是错误的：rustc 的 `-C metadata` 不含源码路径与内容，各副本会撞同一 fingerprint / 产物名，实测表现为 `Fresh` 复用别的副本的二进制（源码已变却不重编 → 假 caught / 假 missed）与并发链接争用（`LNK1104` → 假 unviable）。
 
-Stryker 临时 config 的 `ignorePatterns` SHALL 仅由 workspace `mutation.ignore_patterns` 决定：设置时**原样注入**（MUST NOT 追加 / 合并 / 改写），未设时**不注入该键**（Stryker 默认空排除面，桌面 MUST NOT 施加任何默认排除模式）；显式空数组合法。Stryker **不读 `.gitignore`**、内置 `ALWAYS_IGNORE` 只含 `node_modules` / `.git` 等——需要剪枝的构建产物目录（如 `src-tauri/target` / `dist`）SHALL 由 workspace 显式配置；未配置时 sandbox 会整份复制这些目录（实测 541,743 文件 / ~119GB）。
+Stryker 临时 config 的 `ignorePatterns` SHALL 恒先注入桌面内置排除项 `["openspec", ".dev-team"]`（变更语料与架构域不属于被测代码树，复制进 sandbox 只增建置成本），其后**原样追加** workspace `mutation.ignore_patterns`：设置时保序追加（MUST NOT trim / 去重 / 改写），未设时仅内置项，显式空数组合法。内置项在前是因为 Stryker 规则按序匹配、后到者优先——workspace 可用否定模式覆盖内置项。Stryker **不读 `.gitignore`**、内置 `ALWAYS_IGNORE` 只含 `node_modules` / `.git` 等——需要剪枝的构建产物目录（如 `src-tauri/target` / `dist`）SHALL 由 workspace 显式配置；未配置时 sandbox 会整份复制这些目录（实测 541,743 文件 / ~119GB）。
 
 每次 spawn 前 SHALL 清场 `mutants.out` 与 `mutants.out.old` 两个目录（陈旧报告不得被误读；轮换目录不堆积）。清理 SHALL 在执行完成后一次执行，且只清 `_stryker-tmp` 与临时 config 文件——原始报告与归并报告等报告工件 MUST NOT 被清理。**失败（Interrupted / Fatal / Cancelled）的 Stryker 桶临时面 SHALL 保留不清理**，失败面（升格 report / Err）附保留产物路径供复现；rust 桶失败零保留（无临时面）；保留产物由 workspace `.git/info/exclude` 保证 MUST NOT 进归档提交（见清单封装 Requirement 的 ensure 语义）。
 
@@ -157,15 +157,15 @@ Stryker 临时 config 的 `ignorePatterns` SHALL 仅由 workspace `mutation.igno
 - **WHEN** suite 根为 `src-tauri` 且 `tauri.conf.json` 的 `version` 为相对路径（`../package.json`），cargo-mutants 把源码复制到临时目录后构建 `dev-team` 包
 - **THEN** 执行经 `TAURI_CONFIG` 注入从源树解析出的字面版本，`tauri_build` 不再因副本缺上级 `package.json` 而 panic；该包的突变体正常进入分母（不因整包 unviable 变成 score 恒 100 假绿）
 
-#### Scenario: sandbox 排除面 workspace 原样注入
+#### Scenario: workspace 排除面追加在内置项之后
 
 - **WHEN** suite 设 `mutation.ignore_patterns: ["legacy/**"]`
-- **THEN** Stryker 临时 config 的 `ignorePatterns` 恰为 `["legacy/**"]`（MUST NOT 追加任何默认项）
+- **THEN** Stryker 临时 config 的 `ignorePatterns` 恰为 `["openspec", ".dev-team", "legacy/**"]`（内置项在前，workspace 值原样、保序追加）
 
-#### Scenario: 未设排除面不注入
+#### Scenario: 未设排除面仅内置项
 
 - **WHEN** suite 未设 `mutation.ignore_patterns`
-- **THEN** Stryker 临时 config 不含 `ignorePatterns` 键（Stryker 默认空排除面）；桌面 MUST NOT 代为提供默认剪枝
+- **THEN** Stryker 临时 config 的 `ignorePatterns` 恰为 `["openspec", ".dev-team"]`（工作区语料与架构域不复制进 sandbox）
 
 #### Scenario: 沙箱根取共同祖先
 
@@ -321,7 +321,7 @@ Stryker 无相应的增量成果文件（报告只在正常退出时由 jsonRepo
 | `crates/infra/checks/src/mutation/mod.rs`（归桶） | mutate 面过滤与路径派生 | `bucket_suites`：`is_file_excluded` 全桶 + `is_stryker_instrumentable` / `is_interface_file`（`.i.*`）/ `is_test_file`（tool-scoped）；测试文件经 `derive_source_file` 反推同目录源码（在盘 + 同一过滤后入面）；`suite_test_cwd` / `suite_mutation_cwd`（LCA 或 `mutation.cwd` 相对 suite root）+ `normalize_lexical` / `common_ancestor`；全桶滤空 → `skip_outcome(MutationSkipReason::EmptyDiff)` |
 | `crates/infra/checks/src/mutation/mod.rs`（保留面） | 失败桶临时面保留 | `retain` 只对 `MutationTool::Stryker` 失败桶置位；`retained_artifacts_section(&retained)` 拼入 `feedback_text` / `Err` |
 | `crates/infra/checks/src/mutation/cargo_mutants.rs` | 整体执行（rust） | `run_suite(patch_path, exec_dir, mutant_count, cancel) -> (String, bool)` 经 `run_shell`（`CARGO_TARGET_DIR=target` 相对注入 + `TEMP`/`TMP`/`TMPDIR` 重定向到 `target/mutants-scratch` + `--profile mutants` + `--gitignore true` + `TAURI_CONFIG` 版本覆盖、超时按 `segments::run_spawn_timeout_ms`、`RetryPolicy::none()`）；`recover_partial(exec_dir)` 从 `caught.txt`/`missed.txt`/`timeout.txt`/`unviable.txt` 行数合成计数面（全空 → `None`）；`TimedOut` / `Cancelled` / 崩溃臂先试回读，回读不到才映射 `Interrupted` / `Cancelled` |
-| `crates/infra/checks/src/mutation/stryker.rs` | 整体执行（js 族） | `run_suite(segment, round_duration_ms, cancel) -> (String, bool)`：`resolve_stryker_entry(entry_cwd)` 从**测试执行目录**向上解析本地 `@stryker-mutator/core` 入口 → 命令串 `node "<entry>" run "<config>"` 经 `SystemCommand::script` + `run_shell`（`cwd = suite_cwd`（mutation 沙箱根）、`with_node_version(entry_cwd)`、超时按 `estimate_timeout_ms(突变数, 单轮测试耗时)`、`RetryPolicy::none()`）；`build_config` 的 `ignorePatterns` = workspace `mutation.ignore_patterns` 原样注入（未设不注入、桌面零默认）；突变数 = 文件总行数 × `MUTANTS_PER_LINE`（业界通用值）；`PER_MUTANT_TEST_RATIO` = 0.1（业界通用值）；无增量成果文件，终止面只有中断一条路径（布尔位恒 `false`） |
+| `crates/infra/checks/src/mutation/stryker.rs` | 整体执行（js 族） | `run_suite(segment, round_duration_ms, cancel) -> (String, bool)`：`resolve_stryker_entry(entry_cwd)` 从**测试执行目录**向上解析本地 `@stryker-mutator/core` 入口 → 命令串 `node "<entry>" run "<config>"` 经 `SystemCommand::script` + `run_shell`（`cwd = suite_cwd`（mutation 沙箱根）、`with_node_version(entry_cwd)`、超时按 `estimate_timeout_ms(突变数, 单轮测试耗时)`、`RetryPolicy::none()`）；`build_config` 的 `ignorePatterns` = 内置 `["openspec", ".dev-team"]` + workspace `mutation.ignore_patterns` 原样追加（未设仅内置项）；突变数 = 文件总行数 × `MUTANTS_PER_LINE`（业界通用值）；`PER_MUTANT_TEST_RATIO` = 0.1（业界通用值）；无增量成果文件，终止面只有中断一条路径（布尔位恒 `false`） |
 | `crates/core/orchestration/src/port.rs` | 载荷 | `MutationTestOutcome { conclusion, skip, score, threshold, counts, report_paths, feedback_text, fault: Option<RunFault> }`（仍零 Serialize，不出线） |
 | `crates/core/orchestration/src/walker.rs`（`step_mutation_test_escalate`） | 升格落账入口改调用 | 改调 `settle_phase(PhaseSettle::Fail(PhaseFail { item: "突变测试", report, evidence, executor_session: None }))`（原 `step_mutation_test_upgraded_phase_log` 退役）；`feedback_text` / 报告路径清单装配逐字不变；三会话槽位 None；随后 `StepFlow::Upgraded` |
 | `crates/core/orchestration/src/port.rs` | port 契约 | `MutationRunner::run(&self, root: &str, name: &str, files: &[String], patch: &str, cancel: CancelFlag, on_output_ref: Option<OutputRefSink>) -> BoxToolFuture`（末位与 `StaticCheckRunner` / `TestExecutionRunner` 同形） |

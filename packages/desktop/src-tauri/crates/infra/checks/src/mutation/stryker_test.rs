@@ -86,9 +86,10 @@ fn 临时config组装_共享sandbox与半cpu与json直写() {
     assert_eq!(config["disableTypeChecks"], serde_json::json!(true));
     assert_eq!(config["ignoreStatic"], serde_json::json!(true));
     assert_eq!(config["timeoutFactor"], serde_json::json!(1.5));
-    assert!(
-        config.get("ignorePatterns").is_none(),
-        "未设 workspace 排除面 → 不注入 ignorePatterns（桌面零默认）"
+    assert_eq!(
+        config["ignorePatterns"],
+        serde_json::json!(["openspec", ".dev-team"]),
+        "内置排除面恒注入（openspec / .dev-team 不复制进 sandbox）"
     );
 
     // 多段共享面：不同 index 的 tempDirName 逐字相同（sandbox 跨段复用锚）
@@ -108,9 +109,10 @@ fn 临时config组装_共享sandbox与半cpu与json直写() {
     );
 }
 
-/// 边界：workspace `mutation.ignore_patterns` 原样注入；未设不注入（零默认）。
+/// 边界：内置排除面恒在；workspace `mutation.ignore_patterns` 原样追加其后
+/// （保序、不 trim 不去重）。
 #[test]
-fn ignore_patterns_workspace原样注入与未设省略() {
+fn ignore_patterns_内置项恒在与workspace追加() {
     let project = Path::new("/ws/root");
     let suite_cwd = Path::new("/ws/root/app");
     let mutation_dir = Path::new("/ws/reports/mutation");
@@ -126,11 +128,11 @@ fn ignore_patterns_workspace原样注入与未设省略() {
 
     assert_eq!(
         config["ignorePatterns"],
-        serde_json::json!(["legacy/**", "generated/**"]),
-        "workspace 值原样注入（保序、零追加）"
+        serde_json::json!(["openspec", ".dev-team", "legacy/**", "generated/**"]),
+        "workspace 值原样追加在内置项之后（保序）"
     );
 
-    // 显式空数组 → 原样空数组（Stryker 只保留自身 ALWAYS_IGNORE）
+    // 显式空数组 → 仅内置项
     let empty: Vec<String> = Vec::new();
     let empty_segment = StrykerSegment {
         ignore_patterns: Some(&empty),
@@ -138,17 +140,16 @@ fn ignore_patterns_workspace原样注入与未设省略() {
     };
     assert_eq!(
         build_config(&empty_segment, &report_path)["ignorePatterns"],
-        serde_json::json!([]),
-        "显式空数组原样注入"
+        serde_json::json!(["openspec", ".dev-team"]),
+        "显式空数组 → 仅内置项"
     );
 
-    // 未设 → 键缺席（桌面零默认）
+    // 未设 → 仅内置项
     let default_segment = segment(suite_cwd, mutation_dir, 0, &files, project, "vitest");
-    assert!(
-        build_config(&default_segment, &report_path)
-            .get("ignorePatterns")
-            .is_none(),
-        "未设 → 不注入 ignorePatterns"
+    assert_eq!(
+        build_config(&default_segment, &report_path)["ignorePatterns"],
+        serde_json::json!(["openspec", ".dev-team"]),
+        "未设 → 仅内置项"
     );
 }
 

@@ -43,7 +43,7 @@ pub struct CoverageThresholds {
     pub functions: f64,
 }
 
-/// 变异测试配置（`score` 恒有值，另两项无默认）：三档的区别是**缺省语义不同**——阈值缺省吃 60，执行目录与排除面缺省即「不注入」，故后者是可空而非带默认值。
+/// 变异测试配置（`score` 恒有值，另两项无默认）：三档的区别是**缺省语义不同**——阈值缺省吃 60，执行目录缺省即「不注入」、排除面缺省时执行侧仍注入内置项，故后者是可空而非带默认值。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct MutationConfig {
@@ -51,7 +51,7 @@ pub struct MutationConfig {
     pub cwd: Option<String>,
     /// 变异测试得分阈值（百分点，默认 60）
     pub score: f64,
-    /// 突变工具 sandbox 的复制排除 glob（相对突变执行目录，原样注入、不 trim 不去重）；null = 不注入，即默认零排除面。
+    /// 突变工具 sandbox 的复制排除 glob（相对突变执行目录，原样追加、不 trim 不去重）；执行侧恒注入内置排除项 `openspec` / `.dev-team`，本字段值追加其后；null = 无 workspace 定制项（仅内置项）。
     pub ignore_patterns: Option<Vec<String>>,
 }
 

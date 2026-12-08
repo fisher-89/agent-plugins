@@ -2349,8 +2349,8 @@ async fn 中断保留失败段产物_反馈附路径() {
             .expect("失败段临时 config 可解析");
     assert_eq!(
         written["ignorePatterns"],
-        serde_json::json!(["workspace-skip/**"]),
-        "workspace ignore_patterns 经 bucket → segment → build_config 原样注入"
+        serde_json::json!(["openspec", ".dev-team", "workspace-skip/**"]),
+        "内置排除项在前，workspace ignore_patterns 经 bucket → segment → build_config 追加"
     );
     assert!(
         mutation_dir.join("_stryker-tmp").is_dir(),

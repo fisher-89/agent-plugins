@@ -136,7 +136,7 @@ impl Default for CoverageThresholds {
 }
 
 /// 变异测试配置：`score` 恒有值（未设 / 非法吃默认 60）；`cwd` 无默认；
-/// `ignore_patterns` 无默认（未设时执行侧不注入）。
+/// `ignore_patterns` 无默认（执行侧恒注入内置排除项，未设时仅内置项）。
 #[derive(Debug, Clone, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct MutationConfig {
@@ -145,13 +145,13 @@ pub struct MutationConfig {
     pub cwd: Option<String>,
     /// 变异测试得分阈值（默认 60）
     pub score: f64,
-    /// sandbox 复制排除 glob（相对 mutation 执行目录；`Some` 原样注入
-    /// Stryker，`None` 不注入——默认空排除面）
+    /// sandbox 复制排除 glob（相对 mutation 执行目录；`Some` 原样追加在
+    /// 执行侧内置 `openspec` / `.dev-team` 排除项之后，`None` 时仅内置项）
     pub ignore_patterns: Option<Vec<String>>,
 }
 
 impl Default for MutationConfig {
-    /// 全默认基线：`cwd` 未设、score 60、排除面无（不注入）。
+    /// 全默认基线：`cwd` 未设、score 60、排除面无（仅执行侧内置项）。
     fn default() -> Self {
         Self {
             cwd: None,
