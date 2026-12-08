@@ -810,7 +810,7 @@ fn 归档成功行_worktree目录原样未动() {
 #[test]
 fn 忽略面搬运_主仓缺席时自执行根整树复制() {
     let env = Env::new("stage-copy");
-    let host = env.root.join(".worktrees").join("repo").join(CHANGE_NAME);
+    let host = env.root.join("_worktrees").join("repo").join(CHANGE_NAME);
     let exec_root = host.join("packages").join("desktop");
     let source = resolve(&exec_root).changes_root.join(CHANGE_NAME);
     fs::create_dir_all(source.join("specs").join("cap-a")).expect("预置执行根 specs 失败");
@@ -860,7 +860,7 @@ fn 忽略面搬运_主仓已命中跳过且不覆盖() {
         "# 主仓版本",
     )
     .expect("预置主仓产物失败");
-    let host = env.root.join(".worktrees").join("repo").join(CHANGE_NAME);
+    let host = env.root.join("_worktrees").join("repo").join(CHANGE_NAME);
     let source = resolve(&host).changes_root.join(CHANGE_NAME);
     fs::create_dir_all(&source).expect("预置执行根目录失败");
     fs::write(source.join("proposal.md"), "# worktree 版本").expect("预置执行根产物失败");
@@ -895,7 +895,7 @@ fn 忽略面搬运_legacy与源缺席均跳过() {
         outcome.detail
     );
 
-    let host = env.root.join(".worktrees").join("repo").join(CHANGE_NAME);
+    let host = env.root.join("_worktrees").join("repo").join(CHANGE_NAME);
     let store = ArchiveStore::active_with_roots(&host, None);
     let outcome = stage_change_dir(&env.layout, &store, CHANGE_ID).expect("源缺席跳过应成功");
     assert!(
@@ -915,7 +915,7 @@ fn 忽略面搬运_legacy与源缺席均跳过() {
 fn 忽略面搬运_archive树命中不复活active目录() {
     let env = Env::new("stage-archived");
     env.make_archive_dir(&format!("2026-01-01-{CHANGE_NAME}"));
-    let host = env.root.join(".worktrees").join("repo").join(CHANGE_NAME);
+    let host = env.root.join("_worktrees").join("repo").join(CHANGE_NAME);
     let source = resolve(&host).changes_root.join(CHANGE_NAME);
     fs::create_dir_all(&source).expect("预置执行根目录失败");
     let store = ArchiveStore::active_with_roots(&host, None);

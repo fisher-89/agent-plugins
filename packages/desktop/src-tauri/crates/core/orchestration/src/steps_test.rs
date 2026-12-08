@@ -6037,7 +6037,7 @@ impl SubdirArchiveEnv {
             .prefix(&format!("orchestration-steps-subdir-{tag}-"))
             .tempdir()
             .expect("创建 workspace 临时目录失败");
-        let host = root.path().join(".worktrees").join("repo").join(NAME);
+        let host = root.path().join("_worktrees").join("repo").join(NAME);
         let exec_root = host.join(rel.replace('/', std::path::MAIN_SEPARATOR_STR));
         std::fs::create_dir_all(&exec_root).expect("创建执行根目录失败");
         let db = TestDb::open(tag);
@@ -6320,7 +6320,7 @@ async fn archive_stage_执行根change目录整树复制进主仓active树() {
 async fn archive_preflight根workspace_exec_root空且探测回落host() {
     let env = ArchiveEnv::new("preflight-root-ws", &["desktop-flow"], &["proposal.md"]);
     let db = TestDb::open("preflight-root-ws-record");
-    let host = env.root.path().join(".worktrees").join("repo").join(NAME);
+    let host = env.root.path().join("_worktrees").join("repo").join(NAME);
     std::fs::create_dir_all(host.join("openspec").join("changes").join(NAME))
         .expect("创建 host change 目录失败");
     for artifact in ["proposal.md", "design.md", "tasks.md"] {

@@ -478,7 +478,7 @@ pub(crate) async fn promote_explore_with<R: tauri::Runtime>(
 
     // ④ 写面：复用 create 建 change（goal = 笔记全文、title = explore.title）
     // 成功后删主仓笔记（move 半边）。worktree 落位父锚由写面经 vcs port 单点
-    // 派生（git 根同级 `.worktrees/<仓库目录名>/`）。
+    // 派生（git 根同级 `_worktrees/<仓库目录名>/`）。
     let main_root = PathBuf::from(root.clone());
     let vcs = ProcessWorktree::new();
     let promote_name = name.clone();

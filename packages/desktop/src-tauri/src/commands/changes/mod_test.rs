@@ -188,7 +188,7 @@ impl Drop for Env {
     }
 }
 
-/// 新落位父锚（git 根同级 `.worktrees/<仓库目录名>`）：夹具中 git 根即
+/// 新落位父锚（git 根同级 `_worktrees/<仓库目录名>`）：夹具中 git 根即
 /// ws_root，纯路径派生——非 git 场景同样可断言「零落位」。
 fn worktree_anchor(env: &Env) -> PathBuf {
     let ws_root = env.ws_root.path();
@@ -745,7 +745,7 @@ async fn create接线_建域落位_返回dto增id且按id立即可见可发起()
     assert_eq!(
         outcome.worktree,
         worktree.to_string_lossy(),
-        "worktree 落位 = git 根同级 .worktrees/<仓库目录名>/<name>（vcs 单点派生）"
+        "worktree 落位 = git 根同级 _worktrees/<仓库目录名>/<name>（vcs 单点派生）"
     );
 
     // 建域磁盘半边：worktree 内目录 + explore.md（goal 原文）；主仓 active 树

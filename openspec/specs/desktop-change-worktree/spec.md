@@ -2,28 +2,28 @@
 
 ## Purpose
 
-定义 change worktree 双 root 执行能力：写面 create 以主仓 HEAD 为基线为每次创建分配 per-change git worktree（workspace git 根同级 `.worktrees/<仓库目录名>/<name>` + branch `change/<name>`），change run 以 workspace root 为唯一 store 身份锚、worktree 为执行根的双 root 组合执行；配套确定性依赖 bootstrap、脏仓警告不阻止、merge-first 归档引导与 worktree 路径 UI 可见性。
+定义 change worktree 双 root 执行能力：写面 create 以主仓 HEAD 为基线为每次创建分配 per-change git worktree（workspace git 根同级 `_worktrees/<仓库目录名>/<name>` + branch `change/<name>`），change run 以 workspace root 为唯一 store 身份锚、worktree 为执行根的双 root 组合执行；配套确定性依赖 bootstrap、脏仓警告不阻止、merge-first 归档引导与 worktree 路径 UI 可见性。
 
 ## Requirements
 
 ### Requirement: worktree 落位单点（git 根同级）
 
-change worktree SHALL 落位于 **workspace git 根的同级**：`<git 根父目录>/.worktrees/<git 根目录名>/<change-name>`。git 根 SHALL 经 `git rev-parse --show-toplevel` 解析——workspace root 可为仓库子目录（workspace 在 `client/app` 时 worktree 仍落仓库根同级 `.worktrees/<仓库目录名>/`），落位恒锚定 git 根，MUST NOT 以 workspace root 自身为锚。落位派生 SHALL 收口 vcs 边界单点（`vcs-runtime::worktree_root`），并经 `WorktreePort::worktree_root` 缝在写面前置校验时序内消费。worktree 落位与 workspace db 文件名的身份段派生（foundation 单点）SHALL 解耦：worktree 路径 MUST NOT 叠加数据根 / 身份段 hash 段（避免 worktree 路径逼近 Windows MAX_PATH），git 树 MUST NOT 感知 db 文件。worktree 落位与数据目录 SHALL 零耦合（desktop-data-dimensions 零改动）；跨盘（data 目录与 repo 异盘）的 git worktree 合法，SHALL 接受。存量 change 的 worktree 路径以 `ChangeRecord.worktree` 落库为唯一执行锚，本落位变更 MUST NOT 迁移或重算存量地址。
+change worktree SHALL 落位于 **workspace git 根的同级**：`<git 根父目录>/_worktrees/<git 根目录名>/<change-name>`。git 根 SHALL 经 `git rev-parse --show-toplevel` 解析——workspace root 可为仓库子目录（workspace 在 `client/app` 时 worktree 仍落仓库根同级 `_worktrees/<仓库目录名>/`），落位恒锚定 git 根，MUST NOT 以 workspace root 自身为锚。落位派生 SHALL 收口 vcs 边界单点（`vcs-runtime::worktree_root`），并经 `WorktreePort::worktree_root` 缝在写面前置校验时序内消费。worktree 落位与 workspace db 文件名的身份段派生（foundation 单点）SHALL 解耦：worktree 路径 MUST NOT 叠加数据根 / 身份段 hash 段（避免 worktree 路径逼近 Windows MAX_PATH），git 树 MUST NOT 感知 db 文件。worktree 落位与数据目录 SHALL 零耦合（desktop-data-dimensions 零改动）；跨盘（data 目录与 repo 异盘）的 git worktree 合法，SHALL 接受。存量 change 的 worktree 路径以 `ChangeRecord.worktree` 落库为唯一执行锚，本落位变更 MUST NOT 迁移或重算存量地址。
 
 #### Scenario: git 根同级可复现
 
 - **WHEN** 对同一 workspace root 跨进程重启两次派生 worktree 落位
-- **THEN** 两次派生结果逐字一致，均为 `<git 根父目录>/.worktrees/<git 根目录名>/<change>`
+- **THEN** 两次派生结果逐字一致，均为 `<git 根父目录>/_worktrees/<git 根目录名>/<change>`
 
 #### Scenario: workspace 为仓库子目录仍锚定 git 根
 
 - **WHEN** workspace root 为 git 仓库的子目录（如 `<repo>/client/app`）
-- **THEN** worktree 落位于 `<repo 父目录>/.worktrees/<repo 目录名>/<change>`，MUST NOT 落在子目录内或其同级
+- **THEN** worktree 落位于 `<repo 父目录>/_worktrees/<repo 目录名>/<change>`，MUST NOT 落在子目录内或其同级
 
 #### Scenario: 异仓库互不冲突
 
 - **WHEN** 两个不同 git 仓库各自创建同名 change 的 worktree
-- **THEN** 两个 worktree 落位于各自的 `.worktrees/<仓库目录名>/` 子树下，互不冲突、互不可见
+- **THEN** 两个 worktree 落位于各自的 `_worktrees/<仓库目录名>/` 子树下，互不冲突、互不可见
 
 #### Scenario: 子树零耦合
 
@@ -39,7 +39,7 @@ change worktree SHALL 落位于 **workspace git 根的同级**：`<git 根父目
 
 change 的执行根 SHALL 由 `ChangeRecord` 两列派生：`worktree`（git 落位目录 host）+ `exec_root`（执行根绝对路径；`None` = 与 `worktree` 同值，字段语义见 desktop-change-state-store）。workspace root 为 git 仓库子目录时，`rel` SHALL 为该子目录相对 git 根的偏移（`/` 分隔、根 workspace 为 `""`），且：
 
-- **落位不纳入 `rel`**：worktree 落位 SHALL 仍恒为 `<git 根父目录>/.worktrees/<仓库目录名>/<name>`——MUST NOT 叠加 `rel`、MUST NOT 以 workspace root 为锚、MUST NOT 进入 branch 名。
+- **落位不纳入 `rel`**：worktree 落位 SHALL 仍恒为 `<git 根父目录>/_worktrees/<仓库目录名>/<name>`——MUST NOT 叠加 `rel`、MUST NOT 以 workspace root 为锚、MUST NOT 进入 branch 名。
 - **执行根 = `host/<rel>`**：`rel` 非空时执行根 SHALL 为落位目录下的对应子目录（`worktree.join(rel)`）。
 - **`rel` 的射程**：`rel` SHALL 只参与 ① 执行根派生；② 准入判据（见下）。MUST NOT 进入 store 身份派生（`for_root` 恒 workspace root）。
 - **偏移来源**：`rel` SHALL 经 `git rev-parse --show-prefix` 原样取得（根 workspace 为空串、尾带 `/`），MUST NOT 由 canonicalize 路径 `strip_prefix` 重建（`\\?\` 前缀 / 真实大小写 / 分隔符三个坑一次绕开）。
@@ -63,7 +63,7 @@ change 的执行根 SHALL 由 `ChangeRecord` 两列派生：`worktree`（git 落
 #### Scenario: 子目录 workspace 建域四件套
 
 - **WHEN** workspace root 为 git 仓库子目录（如 `<repo>/packages/desktop`）时调用写面 `create`
-- **THEN** `ChangeRecord.worktree` = `<repo 父>/.worktrees/<repo>/<name>`、`ChangeRecord.exec_root` = `<repo 父>/.worktrees/<repo>/<name>/packages/desktop`；`git worktree add` 的目标仍是 host；`openspec/changes/<name>/explore.md` 落在执行根下（`host/openspec/` 与主仓 `<repo>/openspec/` 两侧均无该目录）
+- **THEN** `ChangeRecord.worktree` = `<repo 父>/_worktrees/<repo>/<name>`、`ChangeRecord.exec_root` = `<repo 父>/_worktrees/<repo>/<name>/packages/desktop`；`git worktree add` 的目标仍是 host；`openspec/changes/<name>/explore.md` 落在执行根下（`host/openspec/` 与主仓 `<repo>/openspec/` 两侧均无该目录）
 
 #### Scenario: 未跟踪与失效子目录前置拒绝
 
@@ -92,12 +92,12 @@ change 的执行根 SHALL 由 `ChangeRecord` 两列派生：`worktree`（git 落
 
 ### Requirement: create 分配 worktree 与分支基线
 
-写面 `create` 对每次成功创建 SHALL 分配同名 worktree：以主仓 HEAD 为基线 `git worktree add` 落位于 git 根同级 `.worktrees/<仓库目录名>/`，并建 branch `change/<name>`——主仓未提交与 staged 改动 MUST NOT 进入 worktree（基线恒 HEAD）。`openspec/changes/<name>/` 目录树与 `explore.md` SHALL 建于**执行根**内（`rel = ""` 时即 worktree 根；主仓 active 树在 merge 前 MUST NOT 含该目录）。建档 SHALL 记录 worktree 绝对路径（host）、执行根（`ChangeRecord.exec_root`——`rel` 非空时 = `host/<rel>`，根 workspace MUST NOT 写该列）与创建基线（`base_commit`，字段语义见 desktop-change-state-store）。前置校验 SHALL 在任何写 IO 之前覆盖：git 可用性（git 不可发现或主仓非 git 仓 → 显式 `Err` 引导，MUST NOT 静默回退主 root 创建）、branch `change/<name>` 已存在、worktree 目标目录已存在、子目录 workspace 的相对偏移在 `HEAD` 中在案（`rel = ""` 恒命中且零新增 spawn，见「子目录 workspace 的执行根对齐」）——拒绝面零 worktree、零建档、零目录。`git worktree add` 成功后 SHALL 断言执行根目录在场，缺席即走既有补偿链并 `Err`（后置断言，理由同上）。进程 spawn（git / bootstrap）SHALL 经 core/workflow 定义、vcs 边界（`crates/infra/vcs`，裸名 `vcs-runtime`）实现的 port 缝承载，core/workflow 零 infra 依赖、零进程 spawn 红线不变。
+写面 `create` 对每次成功创建 SHALL 分配同名 worktree：以主仓 HEAD 为基线 `git worktree add` 落位于 git 根同级 `_worktrees/<仓库目录名>/`，并建 branch `change/<name>`——主仓未提交与 staged 改动 MUST NOT 进入 worktree（基线恒 HEAD）。`openspec/changes/<name>/` 目录树与 `explore.md` SHALL 建于**执行根**内（`rel = ""` 时即 worktree 根；主仓 active 树在 merge 前 MUST NOT 含该目录）。建档 SHALL 记录 worktree 绝对路径（host）、执行根（`ChangeRecord.exec_root`——`rel` 非空时 = `host/<rel>`，根 workspace MUST NOT 写该列）与创建基线（`base_commit`，字段语义见 desktop-change-state-store）。前置校验 SHALL 在任何写 IO 之前覆盖：git 可用性（git 不可发现或主仓非 git 仓 → 显式 `Err` 引导，MUST NOT 静默回退主 root 创建）、branch `change/<name>` 已存在、worktree 目标目录已存在、子目录 workspace 的相对偏移在 `HEAD` 中在案（`rel = ""` 恒命中且零新增 spawn，见「子目录 workspace 的执行根对齐」）——拒绝面零 worktree、零建档、零目录。`git worktree add` 成功后 SHALL 断言执行根目录在场，缺席即走既有补偿链并 `Err`（后置断言，理由同上）。进程 spawn（git / bootstrap）SHALL 经 core/workflow 定义、vcs 边界（`crates/infra/vcs`，裸名 `vcs-runtime`）实现的 port 缝承载，core/workflow 零 infra 依赖、零进程 spawn 红线不变。
 
 #### Scenario: 成功建域四件套
 
 - **WHEN** 对干净 git 仓 workspace 以合法名称与 goal 调用写面 `create`
-- **THEN** worktree 目录存在于 `<git 根父目录>/.worktrees/<git 根目录名>/<name>`、branch `change/<name>` 在案且指向主仓 HEAD、执行根内（根 workspace 下即 worktree 根）`openspec/changes/<name>/explore.md` 为 goal 原文、db `ChangeRecord` 携 worktree 路径（host）与 base_commit；主仓 active 树无该目录
+- **THEN** worktree 目录存在于 `<git 根父目录>/_worktrees/<git 根目录名>/<name>`、branch `change/<name>` 在案且指向主仓 HEAD、执行根内（根 workspace 下即 worktree 根）`openspec/changes/<name>/explore.md` 为 goal 原文、db `ChangeRecord` 携 worktree 路径（host）与 base_commit；主仓 active 树无该目录
 
 #### Scenario: git 不可用拒绝
 
@@ -297,7 +297,7 @@ create 产出与 change 详情 SHALL 暴露 worktree 绝对路径（记录带 wo
 3. **`agent_start` 与探索笔记留主仓 root**：exec 轨道手动会话与 `.dev-team/explores/` 笔记不混入 change worktree。
 4. **未跟踪资产不随 worktree 复制（含 config / AGENT.md 冻结）**：worktree 内配置停在创建时刻（base commit 检出），主仓中途改动不传导，文档化；子目录 workspace 的前置判据（`HEAD:<rel>`）只保证该子目录被跟踪——其内被 gitignore 的资产（`config.json` / `AGENT.md` / `.dev-team/` 架构资产 / `openspec/` 语料树）MUST NOT 出现在 worktree 内（本仓 `.dev-team/` 已跟踪，不受影响）。唯一例外是 create 在创建时读取**主 workspace root** 的当前配置以选择 `projects[].root`（依赖引导锚点），worktree 内配置副本仍冻结。
 5. **构建成本接受**：fresh worktree 依赖 / 构建产物全量重建；共享 target 目录类逃生口（`CARGO_TARGET_DIR` 等）仅文档化，不内建机制。
-6. **孤儿 worktree 对账（两源）**：create 中途崩溃遗留的 worktree / branch、以及删除失败留下的已注销孤儿，SHALL 以**两源**对账——① `git worktree list`；② 直接检查 worktree 落位根 `<git 根父目录>/.worktrees/<仓库目录名>/` 下的子目录。已注销孤儿不在 git 登记面（`list` 不显示、`prune` 无输出、`remove` 报 `not a working tree`），单靠 git 对账无法定位，故面向用户的残留指引 MUST NOT 只给 git 一侧。有建档记录的残留经清单删除入口勾选「同时清空 worktree」清理（desktop-change-delete——删除面按记录定位，故只覆盖有建档记录的残留），且回收单点自带 OS 层兜底、一次失败不再等于终态（见「worktree 回收两段式」）；无记录的孤儿仍须手动删除其目录。create 前置校验保证下次创建显式报错而非误用；create 前置 worktree 磁盘保底门槛为失控防线（见 desktop-change-create）。
+6. **孤儿 worktree 对账（两源）**：create 中途崩溃遗留的 worktree / branch、以及删除失败留下的已注销孤儿，SHALL 以**两源**对账——① `git worktree list`；② 直接检查 worktree 落位根 `<git 根父目录>/_worktrees/<仓库目录名>/` 下的子目录。已注销孤儿不在 git 登记面（`list` 不显示、`prune` 无输出、`remove` 报 `not a working tree`），单靠 git 对账无法定位，故面向用户的残留指引 MUST NOT 只给 git 一侧。有建档记录的残留经清单删除入口勾选「同时清空 worktree」清理（desktop-change-delete——删除面按记录定位，故只覆盖有建档记录的残留），且回收单点自带 OS 层兜底、一次失败不再等于终态（见「worktree 回收两段式」）；无记录的孤儿仍须手动删除其目录。create 前置校验保证下次创建显式报错而非误用；create 前置 worktree 磁盘保底门槛为失控防线（见 desktop-change-create）。
 7. **report_dir 绝对路径接受失效**：phase_log 报告文本内嵌的 worktree 绝对路径在 worktree 删除后失效（转录历史，仅展示面），不做相对化；归档 Cleanup 步使删除成为缺省路径，本边界维持。
 8. **并行 merge 冲突处置分层**：两 change 改同一文件各自绿、merge 撞时——经 archive 相位自动合入的冲突由 Rebase / ResolveConflicts 步的解冲突 agent 裁决（agent 无法裁决时 lean 档停链转人工，见 desktop-change-archive）；链外用户手动 merge 的冲突走 git 原生冲突处理。
 9. **上游锁面不可表达**：`projects[].root` 的校验拒绝 `..` 段与绝对路径（该路径会成为安装命令的 cwd，逃逸即拆 cwd 逃逸护栏）⇒ 子目录 workspace 无法声明仓库根的 lockfile（monorepo 根 `pnpm-lock.yaml` 一类）；legacy 扫描也只看执行根 ⇒ 恒落「未识别依赖管理器，跳过依赖引导」。逃生口是 `projects: [{ root: "." }]`（仅当依赖清单就在执行根时有效）与 `projects[].install` 命令覆盖（cwd 仍囚于项目根），MUST NOT 为「看到仓库根」放开路径逃逸。
@@ -310,7 +310,7 @@ create 产出与 change 详情 SHALL 暴露 worktree 绝对路径（记录带 wo
 #### Scenario: 残留指引双源
 
 - **WHEN** 审查三处面向用户的 worktree 残留指引（`remove_worktree` 的 `Err`、create 前置⑨ 门槛文案、create 补偿残留文案）
-- **THEN** 三者均同时给出「`git worktree list` 对账」与「直接检查 `.worktrees/<仓库目录名>/` 下的子目录」两源，且均不含「执行 `git worktree remove --force <path>` 清理」单源指引
+- **THEN** 三者均同时给出「`git worktree list` 对账」与「直接检查 `_worktrees/<仓库目录名>/` 下的子目录」两源，且均不含「执行 `git worktree remove --force <path>` 清理」单源指引
 
 ### Requirement: 版本交付
 
@@ -339,7 +339,7 @@ create 产出与 change 详情 SHALL 暴露 worktree 绝对路径（记录带 wo
 - **零重试零退避**：兜底失败即 `Err`，MUST NOT 引入重试、退避或「优雅握手」（实测强杀后立即释放句柄，不存在需要等待的窗口；退避只会把持久占用伪装成偶发失败）。
 - **降级留痕**：兜底成功而 git 段失败时，原 git 错误 SHALL 以 `[vcs]` 前缀的 stderr 日志留痕（沿 `commit_all` 既有先例），MUST NOT 借此扩 port 签名、`Result` 形状或 wire DTO。
 - **失败面**：`Err` SHALL 携 worktree 绝对路径、原 git 错误、OS 错误与成因清单（终端 cwd / 编辑器打开的文件 / 常驻子进程 / 杀毒实时扫描 / 云同步客户端），MUST NOT 指引用户执行 `git worktree remove --force <path>`（对已注销孤儿恒报 `not a working tree`），MUST NOT 以 `git worktree list` 单源对账收尾。
-- **双源对账**：本单点 `Err`、create 前置⑨ 保底门槛文案、create 两处补偿残留文案 SHALL 采用同一双源形态——「① `git worktree list` 对账；② 直接检查 worktree 落位根 `<git 根父目录>/.worktrees/<仓库目录名>/` 下的子目录（删除失败留下的残留不在 git 登记面，直接删除该子目录即可）」。MUST NOT 出现「以磁盘计数引导、以 git 对账收尾」的错配（计数源与对账源须为同一真相源）。branch 侧指引仍为 `git branch -D <branch>`（分支不受本缺陷影响）。
+- **双源对账**：本单点 `Err`、create 前置⑨ 保底门槛文案、create 两处补偿残留文案 SHALL 采用同一双源形态——「① `git worktree list` 对账；② 直接检查 worktree 落位根 `<git 根父目录>/_worktrees/<仓库目录名>/` 下的子目录（删除失败留下的残留不在 git 登记面，直接删除该子目录即可）」。MUST NOT 出现「以磁盘计数引导、以 git 对账收尾」的错配（计数源与对账源须为同一真相源）。branch 侧指引仍为 `git branch -D <branch>`（分支不受本缺陷影响）。
 - **平台**：两段式对 Windows 与 POSIX 同构（除扩展路径前缀仅 Windows 生效外零 `cfg` 分叉）；POSIX 允许删除被打开的文件，兜底只会更容易成功。
 
 #### Scenario: 已注销孤儿自愈回收
@@ -383,7 +383,7 @@ create 产出与 change 详情 SHALL 暴露 worktree 绝对路径（记录带 wo
 |------|------|----------|
 | `packages/desktop/package.json` | 版本交付 | 0.4.13 → 0.4.14；`src-tauri/Cargo.toml` 不随动 |
 | `crates/core/foundation`（身份段派生单点，新） | workspace 身份段纯函数 | `{可读段}-{sha256 前 16 字节 32 位 hex}`；仅 workspace db 文件名消费（worktree 落位已解耦）；纯函数可密集测试 |
-| `crates/infra/vcs`（新，裸名 `vcs-runtime`，vcs 边界首成员） | git 工作面进程执行 | `git rev-parse --show-toplevel` 落位派生（git 根同级 `.worktrees/<仓库目录名>/`）/ `git worktree add` / `git status --porcelain` / bootstrap 安装 spawn；PATH 探测前置（沿 bash.rs / static_check 先例）；零 Tauri；→ workflow（port 类型）；foundation 仅测试依赖 |
+| `crates/infra/vcs`（新，裸名 `vcs-runtime`，vcs 边界首成员） | git 工作面进程执行 | `git rev-parse --show-toplevel` 落位派生（git 根同级 `_worktrees/<仓库目录名>/`）/ `git worktree add` / `git status --porcelain` / bootstrap 安装 spawn；PATH 探测前置（沿 bash.rs / static_check 先例）；零 Tauri；→ workflow（port 类型）；foundation 仅测试依赖 |
 | `crates/core/workflow/src/write/`（WorktreePort，新） | 写面 → vcs 执行的进程内缝 | port 定义留消费者（core/workflow）；spawn 不进 core；sync 签名 |
 | `crates/core/workflow/src/write/create.rs` | create 建域组合 | 建档（worktree / base_commit）→ worktree add（HEAD 基线）→ worktree 内目录树 + explore.md → bootstrap；扩展校验全 IO 前置；脏仓警告；bootstrap 按 `projects` 分派（空 → worktree 根单扫描；非空 → 逐项目根扫描安装），失败不回滚 |
 | `crates/infra/agent/src/compose.rs` | compose_turn 拆参 | store 半边 = 命令层注入的 workspace root 库实例；cwd 半边经既有 turn 通道；worktree 路径不进 `for_root` |
@@ -392,7 +392,7 @@ create 产出与 change 详情 SHALL 暴露 worktree 绝对路径（记录带 wo
 | `src/commands/changes/mod.rs` | create / detail / artifact 命令面 | `CreateOutcome` 增 `worktree` / `warnings`；`locate_change` worktree 回退供 detail / read_artifact 消费 |
 | `crates/core/workflow/src/queries/` | 读面 worktree 感知 | db status 权威归组；detail 出线 worktree 路径（None → null）；产物发现经 exec root |
 | `packages/desktop/src/views/changes/` | 前端可见性 | create 对话框路径与警告呈现；详情 worktree 信息行（legacy 不渲染） |
-| （零实现触点——本能力清理条款由 desktop-change-archive Cleanup 步承载） | 边界改写 | worktree 清理自动化偿还归属 archive 相位；branch 生命周期仍手动；git 根同级 `.worktrees/<仓库目录名>/` 落位单点零改动（目录数扫描由 desktop-change-create 前置⑨消费） |
+| （零实现触点——本能力清理条款由 desktop-change-archive Cleanup 步承载） | 边界改写 | worktree 清理自动化偿还归属 archive 相位；branch 生命周期仍手动；git 根同级 `_worktrees/<仓库目录名>/` 落位单点零改动（目录数扫描由 desktop-change-create 前置⑨消费） |
 | `crates/core/workflow/src/write/create.rs`（零改动面） | worktree 建域 | 基线恒 HEAD、目录树语义零改动；bootstrap 走 `projects` 分派（见前条）；initialize 的 clean 步在既有 worktree 面上恢复基线（不新增建域语义） |
 | `crates/infra/vcs`（restore_baseline，新） | 基线恢复 | 经 `ArchiveVcsPort::restore_baseline` 缝执行 `reset --hard` + `clean -fd` 排除面（foundation 名单 + `openspec/`）；仅 worktree 在场时被调用（walker 保证），主仓零重置 |
 
@@ -431,7 +431,7 @@ create 产出与 change 详情 SHALL 暴露 worktree 绝对路径（记录带 wo
 
 | 模块 | 职责 | 关键契约（Function / API / CLI / Component） |
 |------|------|------|
-| `crates/core/workflow/src/write/worktree.rs` | 写面 → vcs 缝（端口形态改） | `fn placement(&self, main_root: &Path) -> Result<WorktreePlacement, String>` 取代 `worktree_root`；`fn tracked_at_head(&self, main_root: &Path, rel: &str) -> Result<bool, String>`（新增；`rel = ""` 直返 `true`）；`pub struct WorktreePlacement { pub root: PathBuf, pub rel: String }`（`root` = `<.worktrees>/<repo>`，`rel` = `/` 分隔、根为 `""`） |
+| `crates/core/workflow/src/write/worktree.rs` | 写面 → vcs 缝（端口形态改） | `fn placement(&self, main_root: &Path) -> Result<WorktreePlacement, String>` 取代 `worktree_root`；`fn tracked_at_head(&self, main_root: &Path, rel: &str) -> Result<bool, String>`（新增；`rel = ""` 直返 `true`）；`pub struct WorktreePlacement { pub root: PathBuf, pub rel: String }`（`root` = `<_worktrees>/<repo>`，`rel` = `/` 分隔、根为 `""`） |
 | `crates/infra/vcs/src/lib.rs`（`ProcessWorktree`） | 缝实现 | `placement` / `tracked_at_head` 委托 `git::placement` / `git::tracked_at_head`；`worktree_root(workspace_root)` 公共单点退役（`worktree_root_from_toplevel` 纯派生保留供单测） |
 | `crates/infra/vcs/src/git.rs` | git 工作面进程执行 | `placement(root)`：一次 `rev-parse --show-toplevel --show-prefix` 解析两行（根 workspace 第二行为空）；`tracked_at_head(root, rel)`：`rev-parse --verify --quiet HEAD:<rel>`（空 `rel` 零 spawn）；`restore_baseline` / `worktree_snapshot` / `remove_worktree` / `commit_all` / `dirty` / `rebase` / `ff_merge` 命令体逐字不变 |
 | `crates/core/workflow/src/write/create.rs` | create 建域组合 | 用 `placement` 取 host 与 `rel`；前置新增 `tracked_at_head` 判据（先于建档与 `add_worktree`）；建档双写 `worktree` / `exec_root`；`add_worktree` 目标恒 host；后置 `exec_root.is_dir()` 断言（miss ⇒ 既有 `compensate_tree_failure` + `Err`）；`resolve(&exec_root)` 与 `bootstrap(&exec_root, …)`；`bootstrap_worktree_root` → `bootstrap_exec_root`；`BootstrapProject.root` 文档与警告文案改「相对执行根」；`CreateOutcome` 增 `execRoot: Option<String>` |

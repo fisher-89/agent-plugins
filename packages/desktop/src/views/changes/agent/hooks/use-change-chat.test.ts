@@ -304,7 +304,7 @@ describe('useChangeChat：归属与执行根注入', () => {
   });
 
   it('入参 worktree 已是解析后的执行根（host/rel）→ 空态首发 cwd 逐字为该值（值语义改口径、形态不变）', async () => {
-    const execRoot = 'C:\\demo\\alpha\\.worktrees\\repo\\add-feature\\packages\\desktop';
+    const execRoot = 'C:\\demo\\alpha\\_worktrees\\repo\\add-feature\\packages\\desktop';
     const { result } = await mounted({ worktree: execRoot });
     expect(result.current.cwd).toBe(execRoot);
 

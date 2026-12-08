@@ -30,12 +30,12 @@ pub(crate) fn test_path_lock() -> std::sync::MutexGuard<'static, ()> {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-/// worktrees 子树目录名（git 根同级：`<git 根父目录>/.worktrees/<仓库目录名>/`）。
-pub const WORKTREES_DIR_NAME: &str = ".worktrees";
+/// worktrees 子树目录名（git 根同级：`<git 根父目录>/_worktrees/<仓库目录名>/`）。
+pub const WORKTREES_DIR_NAME: &str = "_worktrees";
 
 /// worktree 落位 + 偏移派生单点：`git::placement`（一次 `rev-parse
 /// --show-toplevel --show-prefix`）+ 纯派生 [`worktree_root_from_toplevel`]。
-/// `root` = `<git 根父目录>/.worktrees/<仓库目录名>`（与 workspace 在仓库内的
+/// `root` = `<git 根父目录>/_worktrees/<仓库目录名>`（与 workspace 在仓库内的
 /// 位置无关），`rel` = workspace root 相对 git 根的偏移（`""` = git 根）。
 pub fn placement(workspace_root: &Path) -> Result<WorktreePlacement, String> {
     let (toplevel, rel) = git::placement(workspace_root)?;

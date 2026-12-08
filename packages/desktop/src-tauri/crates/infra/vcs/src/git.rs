@@ -273,7 +273,7 @@ fn git_raw(main_root: &Path, args: &[&str]) -> Result<(i32, String, String), Str
 /// 为空行）。偏移取 git 自身的路径表示（`trim_end_matches('/')` 归一尾分隔符），
 /// MUST NOT 由 canonicalize 路径 `strip_prefix` 重建（`\\?\` 前缀 / 真实大小写 /
 /// `\` vs `/` 三坑）。toplevel 转本机分隔符（git 恒输出 `/`，Windows 亦然）——
-/// 它直接进入落位目录拼装与记录持久化，不转会留下 `D:/x\.worktrees\…` 混式；
+/// 它直接进入落位目录拼装与记录持久化，不转会留下 `D:/x\_worktrees\…` 混式；
 /// `rel` 保持 `/`（`HEAD:<rel>` 判据与 `WorktreePlacement` 契约要求 POSIX
 /// 形式）。非 git 仓 / 裸仓 / 空输出映射显式引导（与 [`probe`] 同口径）。
 pub(crate) fn placement(main_root: &Path) -> Result<(PathBuf, String), String> {
@@ -470,7 +470,7 @@ const WT_HOLDERS_HINT: &str = "终端 cwd（终端或子进程在 worktree 内�
 
 /// 兜底护栏：拒绝回收主仓自身、其祖先、其子目录与文件系统根（空路径同拒）。
 /// 「子目录」判据不会误伤合法 worktree——落位根 `<git 根父目录>/` 与 git 根
-/// 同级，主仓（git 根或其子目录）不包含 `.worktrees` 子树。
+/// 同级，主仓（git 根或其子目录）不包含 `_worktrees` 子树。
 fn is_protected_path(main_root: &Path, worktree: &Path) -> bool {
     if worktree.as_os_str().is_empty() {
         return true;

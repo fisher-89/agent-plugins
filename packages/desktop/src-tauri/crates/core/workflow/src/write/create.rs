@@ -214,7 +214,7 @@ pub fn create(
     let placement = vcs.placement(main_root)?;
     let worktree_root = placement.root.as_path();
     // 前置⑨：worktree 磁盘保底门槛（db 与磁盘漂移防线：孤儿 worktree / 手动
-    // 残留不占 active 额度但占磁盘。`placement.root` 即 `.worktrees/<仓库目
+    // 残留不占 active 额度但占磁盘。`placement.root` 即 `_worktrees/<仓库目
     // 录名>/` 父锚，直属子目录逐目录计数；目录不存在（尚无 worktree 面）计
     // 0，其余读错误显式 Err——误扫成 0 会绕过门槛）
     let worktree_dirs = match fs::read_dir(worktree_root) {

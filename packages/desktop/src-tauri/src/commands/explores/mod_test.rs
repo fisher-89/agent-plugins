@@ -159,7 +159,7 @@ impl Drop for Env {
     }
 }
 
-/// 新落位父锚（git 根同级 `.worktrees/<仓库目录名>`）：夹具中 git 根即
+/// 新落位父锚（git 根同级 `_worktrees/<仓库目录名>`）：夹具中 git 根即
 /// ws_root，纯路径派生（promote 测试的 ws_root 恒为 git 仓）。
 fn worktree_anchor(env: &Env) -> PathBuf {
     let ws_root = env.ws_root.path();

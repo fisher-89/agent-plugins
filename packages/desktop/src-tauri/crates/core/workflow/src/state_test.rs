@@ -2373,13 +2373,13 @@ fn record_with_roots(worktree: Option<&str>, exec_root: Option<&str>) -> ChangeS
 #[test]
 fn exec_root真后代_返回exec_root原值() {
     let record = record_with_roots(
-        Some("/data/.worktrees/repo/fix-bug"),
-        Some("/data/.worktrees/repo/fix-bug/packages/desktop"),
+        Some("/data/_worktrees/repo/fix-bug"),
+        Some("/data/_worktrees/repo/fix-bug/packages/desktop"),
     );
 
     assert_eq!(
         record.exec_root(),
-        Some("/data/.worktrees/repo/fix-bug/packages/desktop"),
+        Some("/data/_worktrees/repo/fix-bug/packages/desktop"),
         "真后代 → exec_root 原值"
     );
 }
@@ -2388,11 +2388,11 @@ fn exec_root真后代_返回exec_root原值() {
 /// workspace 同形）。
 #[test]
 fn exec_root列缺省_回落worktree() {
-    let record = record_with_roots(Some("/data/.worktrees/repo/fix-bug"), None);
+    let record = record_with_roots(Some("/data/_worktrees/repo/fix-bug"), None);
 
     assert_eq!(
         record.exec_root(),
-        Some("/data/.worktrees/repo/fix-bug"),
+        Some("/data/_worktrees/repo/fix-bug"),
         "exec_root = None → 回落 worktree"
     );
 }
@@ -2416,13 +2416,13 @@ fn exec_root_worktree缺省_返回none() {
 #[test]
 fn exec_root等于worktree_回落worktree() {
     let record = record_with_roots(
-        Some("/data/.worktrees/repo/fix-bug"),
-        Some("/data/.worktrees/repo/fix-bug"),
+        Some("/data/_worktrees/repo/fix-bug"),
+        Some("/data/_worktrees/repo/fix-bug"),
     );
 
     assert_eq!(
         record.exec_root(),
-        Some("/data/.worktrees/repo/fix-bug"),
+        Some("/data/_worktrees/repo/fix-bug"),
         "等于 host 非真后代 → 回落"
     );
 }
@@ -2432,13 +2432,13 @@ fn exec_root等于worktree_回落worktree() {
 #[test]
 fn exec_root为worktree祖先_回落worktree() {
     let record = record_with_roots(
-        Some("/data/.worktrees/repo/fix-bug"),
-        Some("/data/.worktrees/repo"),
+        Some("/data/_worktrees/repo/fix-bug"),
+        Some("/data/_worktrees/repo"),
     );
 
     assert_eq!(
         record.exec_root(),
-        Some("/data/.worktrees/repo/fix-bug"),
+        Some("/data/_worktrees/repo/fix-bug"),
         "祖先越界 → 回落"
     );
 }
@@ -2447,10 +2447,10 @@ fn exec_root为worktree祖先_回落worktree() {
 /// 一目录 / `/` / 相对路径）→ 全部回落 `Some(worktree)`。
 #[test]
 fn exec_root无关路径四形态_全部回落worktree() {
-    let worktree = "/data/.worktrees/repo/fix-bug";
+    let worktree = "/data/_worktrees/repo/fix-bug";
     for exec_root in [
         "/other/repo/fix-bug",
-        "/data/.worktrees/repo/fix-bug-2",
+        "/data/_worktrees/repo/fix-bug-2",
         "/",
         "relative/dir",
     ] {
@@ -2467,11 +2467,11 @@ fn exec_root无关路径四形态_全部回落worktree() {
 /// （留痕文案以源码字面量对账）。
 #[test]
 fn exec_root空串_回落worktree且留痕字面量在场() {
-    let record = record_with_roots(Some("/data/.worktrees/repo/fix-bug"), Some(""));
+    let record = record_with_roots(Some("/data/_worktrees/repo/fix-bug"), Some(""));
 
     assert_eq!(
         record.exec_root(),
-        Some("/data/.worktrees/repo/fix-bug"),
+        Some("/data/_worktrees/repo/fix-bug"),
         "空串非真后代 → 回落"
     );
 
@@ -2504,13 +2504,13 @@ fn exec_root分隔符混用_仍判真后代() {
 #[test]
 fn exec_root尾分隔符_仍判真后代() {
     let record = record_with_roots(
-        Some("/data/.worktrees/repo/fix-bug"),
-        Some("/data/.worktrees/repo/fix-bug/rel/"),
+        Some("/data/_worktrees/repo/fix-bug"),
+        Some("/data/_worktrees/repo/fix-bug/rel/"),
     );
 
     assert_eq!(
         record.exec_root(),
-        Some("/data/.worktrees/repo/fix-bug/rel/"),
+        Some("/data/_worktrees/repo/fix-bug/rel/"),
         "尾分隔符不误判（组件级比较）"
     );
 }
@@ -2519,10 +2519,10 @@ fn exec_root尾分隔符_仍判真后代() {
 /// （`host/a`）→ 均命中。
 #[test]
 fn exec_root单段与深层真后代_均命中() {
-    let host = "/data/.worktrees/repo/fix-bug";
+    let host = "/data/_worktrees/repo/fix-bug";
     for exec_root in [
-        "/data/.worktrees/repo/fix-bug/a",
-        "/data/.worktrees/repo/fix-bug/a/b/c",
+        "/data/_worktrees/repo/fix-bug/a",
+        "/data/_worktrees/repo/fix-bug/a/b/c",
     ] {
         let record = record_with_roots(Some(host), Some(exec_root));
         assert_eq!(

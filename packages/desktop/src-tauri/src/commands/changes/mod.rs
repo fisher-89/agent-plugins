@@ -464,7 +464,7 @@ pub async fn create_change(
 
 /// [`create_change`] 的泛型测试缝（生产注入 Wry 句柄、测试注入 MockRuntime
 /// 句柄，沿 `archive_change_with` 先例）：装配 vcs 落位派生（git 根同级
-/// `.worktrees/<仓库目录名>/`）与 `ProcessWorktree`，经 `spawn_blocking` 调写面。
+/// `_worktrees/<仓库目录名>/`）与 `ProcessWorktree`，经 `spawn_blocking` 调写面。
 /// `title` 显式传入（空白回退 `name` 单点在写面）——promote 路径据此继承
 /// `explore.title`；`workflow_type` 原样透传写面（合法值校验亦在写面）。
 pub(crate) async fn create_change_with<R: tauri::Runtime>(
@@ -497,7 +497,7 @@ pub(crate) async fn create_change_with<R: tauri::Runtime>(
             })
             .collect();
         // worktree 落位父锚由写面经 vcs port 单点派生（git 根同级
-        // `.worktrees/<仓库目录名>/`），派生时序与前置校验对齐。
+        // `_worktrees/<仓库目录名>/`），派生时序与前置校验对齐。
         write::create(
             &main_root,
             store.as_ref(),

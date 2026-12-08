@@ -23207,7 +23207,7 @@ async fn run_initialize_chain(
 async fn step_clean_restore实参恒host非执行根() {
     let root = TempRoot::new("clean-host-anchor");
     root.change(NAME);
-    let host = root.root_str() + "/.worktrees/repo/" + NAME;
+    let host = root.root_str() + "/_worktrees/repo/" + NAME;
     let exec_root = format!("{host}/packages/desktop");
 
     let (status, history, vcs) = run_initialize_chain(
@@ -23243,7 +23243,7 @@ async fn step_clean_restore实参恒host非执行根() {
 async fn step_clean_restore失败_节点failed且err原样() {
     let root = TempRoot::new("clean-host-err");
     root.change(NAME);
-    let host = root.root_str() + "/.worktrees/repo/" + NAME;
+    let host = root.root_str() + "/_worktrees/repo/" + NAME;
     let exec_root = format!("{host}/packages/desktop");
     let vcs = Arc::new(
         FakeVcs::clean()
@@ -23370,7 +23370,7 @@ async fn run_request_worktree空串仍视作在场() {
 async fn 归档git步五锚点_实参均锚host与主仓非执行根() {
     let root = TempRoot::new("archive-host-anchor");
     root.change(NAME);
-    let host = root.root_str() + "/.worktrees/repo/" + NAME;
+    let host = root.root_str() + "/_worktrees/repo/" + NAME;
     std::fs::create_dir_all(&host).expect("建 host 目录失败");
     let exec_root = worktree_dir(&root);
 

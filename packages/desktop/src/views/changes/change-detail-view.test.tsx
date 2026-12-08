@@ -575,7 +575,7 @@ describe('ChangeDetailView：页面组装（图区 / 抽屉）', () => {
   });
 
   it('执行根信息行：execRoot 非 null → 头部两行（worktree + 执行根），执行根文案逐字', async () => {
-    const hostPath = 'C:\\host\\.worktrees\\repo\\add-feature';
+    const hostPath = 'C:\\host\\_worktrees\\repo\\add-feature';
     const execRootPath = `${hostPath}\\packages\\desktop`;
     renderDetail({ detail: detail({ worktree: hostPath, execRoot: execRootPath }) });
     await screen.findByTestId('flow-graph');
@@ -2848,7 +2848,7 @@ describe('ChangeDetailView：面板传参与判据组合面', () => {
   });
 
   it('组合：active + execRoot 非空 → 面板 cwd = 执行根（非 worktree）', async () => {
-    const hostPath = 'C:\\host\\.worktrees\\repo\\add-feature';
+    const hostPath = 'C:\\host\\_worktrees\\repo\\add-feature';
     const execRootPath = `${hostPath}\\packages\\desktop`;
     renderDetail({
       detail: detail({ worktree: hostPath, execRoot: execRootPath }),
@@ -2997,7 +2997,7 @@ describe('ChangeDetailView：架构页签（挂载点 B）', () => {
   });
 
   it('应以 detail.worktree 为画布 root（archi_graph 参数逐字相等）', async () => {
-    renderDetail({ detail: detail({ worktree: 'C:demoalpha.worktreesadd-feature' }) });
+    renderDetail({ detail: detail({ worktree: 'C:demoalpha_worktreesadd-feature' }) });
     await waitFor(() => expect(screen.getByTestId('detail-tab-architecture')).toBeTruthy());
     fireEvent.click(screen.getByTestId('detail-tab-architecture'));
 
@@ -3006,7 +3006,7 @@ describe('ChangeDetailView：架构页签（挂载点 B）', () => {
         invokeMock.mock.calls.some(
           ([name, args]) =>
             name === 'archi_graph' &&
-            (args as { root?: string }).root === 'C:demoalpha.worktreesadd-feature',
+            (args as { root?: string }).root === 'C:demoalpha_worktreesadd-feature',
         ),
       ).toBe(true),
     );
@@ -3134,7 +3134,7 @@ describe('ChangeDetailView：archiRoot 派生边界（挂载点 B 回落口径�
   it('归档 change（source = archive 且 worktree 残留）仍以页面主仓根取数（不碰已清理 worktree）', async () => {
     renderDetail(
       {
-        detail: detail({ source: 'archive', worktree: 'C:\\demo\\alpha\\.worktrees\\add-feature' }),
+        detail: detail({ source: 'archive', worktree: 'C:\\demo\\alpha\\_worktrees\\add-feature' }),
         artifacts: PROPOSAL_ENVELOPES,
       },
       ROOT,
@@ -3143,11 +3143,11 @@ describe('ChangeDetailView：archiRoot 派生边界（挂载点 B 回落口径�
     fireEvent.click(screen.getByTestId('detail-tab-architecture'));
 
     await waitFor(() => expect(archiGraphRoots()).toEqual([ROOT]));
-    expect(archiGraphRoots()).not.toContain('C:\\demo\\alpha\\.worktrees\\add-feature');
+    expect(archiGraphRoots()).not.toContain('C:\\demo\\alpha\\_worktrees\\add-feature');
   });
 
   it('active + execRoot 非空 → 架构页以执行根取数（非 worktree）', async () => {
-    const hostPath = 'C:\\demo\\alpha\\.worktrees\\add-feature';
+    const hostPath = 'C:\\demo\\alpha\\_worktrees\\add-feature';
     const execRootPath = `${hostPath}\\packages\\desktop`;
     renderDetail(
       {
@@ -3166,7 +3166,7 @@ describe('ChangeDetailView：archiRoot 派生边界（挂载点 B 回落口径�
   it('active + execRoot = null + worktree 非空 → 架构页回落 worktree 取数', async () => {
     renderDetail(
       {
-        detail: detail({ worktree: 'C:\\demo\\alpha\\.worktrees\\add-feature', execRoot: null }),
+        detail: detail({ worktree: 'C:\\demo\\alpha\\_worktrees\\add-feature', execRoot: null }),
         artifacts: PROPOSAL_ENVELOPES,
       },
       ROOT,
@@ -3175,13 +3175,13 @@ describe('ChangeDetailView：archiRoot 派生边界（挂载点 B 回落口径�
     fireEvent.click(screen.getByTestId('detail-tab-architecture'));
 
     await waitFor(() =>
-      expect(archiGraphRoots()).toEqual(['C:\\demo\\alpha\\.worktrees\\add-feature']),
+      expect(archiGraphRoots()).toEqual(['C:\\demo\\alpha\\_worktrees\\add-feature']),
     );
   });
 
   it('旧形状应答（execRoot 为 undefined）→ 派生回落 worktree 取数（不传 undefined 根）', async () => {
     const legacyShape = detail({
-      worktree: 'C:\\demo\\alpha\\.worktrees\\add-feature',
+      worktree: 'C:\\demo\\alpha\\_worktrees\\add-feature',
     }) as unknown as Record<string, unknown>;
     delete legacyShape.execRoot;
     renderDetail(
@@ -3192,7 +3192,7 @@ describe('ChangeDetailView：archiRoot 派生边界（挂载点 B 回落口径�
     fireEvent.click(screen.getByTestId('detail-tab-architecture'));
 
     await waitFor(() =>
-      expect(archiGraphRoots()).toEqual(['C:\\demo\\alpha\\.worktrees\\add-feature']),
+      expect(archiGraphRoots()).toEqual(['C:\\demo\\alpha\\_worktrees\\add-feature']),
     );
     expect(archiGraphRoots()).not.toContain('undefined');
   });
@@ -3202,8 +3202,8 @@ describe('ChangeDetailView：archiRoot 派生边界（挂载点 B 回落口径�
       {
         detail: detail({
           source: 'archive',
-          worktree: 'C:\\demo\\alpha\\.worktrees\\add-feature',
-          execRoot: 'C:\\demo\\alpha\\.worktrees\\add-feature\\packages\\desktop',
+          worktree: 'C:\\demo\\alpha\\_worktrees\\add-feature',
+          execRoot: 'C:\\demo\\alpha\\_worktrees\\add-feature\\packages\\desktop',
         }),
         artifacts: PROPOSAL_ENVELOPES,
       },
@@ -3214,7 +3214,7 @@ describe('ChangeDetailView：archiRoot 派生边界（挂载点 B 回落口径�
 
     await waitFor(() => expect(archiGraphRoots()).toEqual([ROOT]));
     expect(archiGraphRoots()).not.toContain(
-      'C:\\demo\\alpha\\.worktrees\\add-feature\\packages\\desktop',
+      'C:\\demo\\alpha\\_worktrees\\add-feature\\packages\\desktop',
     );
   });
 });

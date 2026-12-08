@@ -28,7 +28,7 @@ pub struct PromoteOutcome {
 /// promote（move）：调 [`create`](crate::write::create) 建 change（goal = 笔记
 /// 全文、title 显式继承、workflow_type 透传入参），成功后删主仓笔记文件（移走
 /// 半边）。主仓根注入（`main_root`）；worktree 落位父锚由 create 经 vcs port
-/// 单点派生（git 根同级 `.worktrees/<仓库目录名>/`）。目标 change 目录 / 记录 /
+/// 单点派生（git 根同级 `_worktrees/<仓库目录名>/`）。目标 change 目录 / 记录 /
 /// branch / worktree 冲突面与 workflow_type 合法值校验均由 create 前置校验承担
 /// （拒绝面零副作用）。
 #[allow(clippy::too_many_arguments)]

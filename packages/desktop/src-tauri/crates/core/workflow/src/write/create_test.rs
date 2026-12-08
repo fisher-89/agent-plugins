@@ -3183,7 +3183,7 @@ fn long_rel() -> String {
     segments.join("/")
 }
 
-/// placement（正向）：假件返 `root = <tmp>/.worktrees/repo`、`rel =
+/// placement（正向）：假件返 `root = <tmp>/_worktrees/repo`、`rel =
 /// "packages/desktop"` → host = `root.join(name)`、exec root =
 /// `host.join(rel)`，两处取值与假件值逐字一致。
 #[test]
@@ -3458,11 +3458,11 @@ fn 旧落位方法名零调用_迁移后只走placement() {
 #[test]
 fn worktree_placement_两字段公开可构造且rel以斜杠分隔() {
     let placement = WorktreePlacement {
-        root: PathBuf::from("C:\\data\\.worktrees\\repo"),
+        root: PathBuf::from("C:\\data\\_worktrees\\repo"),
         rel: "client/app/pkg".to_owned(),
     };
 
-    assert_eq!(placement.root, PathBuf::from("C:\\data\\.worktrees\\repo"));
+    assert_eq!(placement.root, PathBuf::from("C:\\data\\_worktrees\\repo"));
     assert_eq!(placement.rel, "client/app/pkg", "rel 字段公开可读且逐字");
     assert!(
         !placement.rel.contains('\\'),
@@ -3546,11 +3546,11 @@ fn write出口再导出_取型构造placement并驱动create() {
 #[test]
 fn write出口再导出_零新增字段且rel空串语义可辨() {
     let placement: super::WorktreePlacement = super::WorktreePlacement {
-        root: PathBuf::from("/tmp/.worktrees/repo"),
+        root: PathBuf::from("/tmp/_worktrees/repo"),
         rel: String::new(),
     };
 
-    assert_eq!(placement.root, PathBuf::from("/tmp/.worktrees/repo"));
+    assert_eq!(placement.root, PathBuf::from("/tmp/_worktrees/repo"));
     assert!(placement.rel.is_empty(), "空串 = workspace root 即 git 根");
     let cloned = placement.clone();
     assert_eq!(cloned, placement, "门面再导出保留 Clone / PartialEq 面");
@@ -3570,7 +3570,7 @@ fn write出口再导出_placement错误原样透传不改写文案() {
 
     assert_eq!(error, original, "门面零包装：Err 文案逐字透传");
     let _: super::WorktreePlacement = WorktreePlacement {
-        root: PathBuf::from("/tmp/.worktrees/repo"),
+        root: PathBuf::from("/tmp/_worktrees/repo"),
         rel: String::new(),
     };
 }
@@ -3702,7 +3702,7 @@ fn create子目录workspace_出线两串可辨互不替代() {
 
 /// 分隔符一致性（回归）：`worktree` 与 `execRoot` 两串仅含本机分隔符——git
 /// 的 `--show-toplevel` / `--show-prefix` 恒 `/` 分隔，落位拼装与执行根拼装
-/// 曾产出 `D:/x\.worktrees\…\client/app` 混式（用户可见路径）。
+/// 曾产出 `D:/x\_worktrees\…\client/app` 混式（用户可见路径）。
 #[test]
 fn create子目录workspace_两串仅含本机分隔符() {
     let env = Env::new("create-native-separator");

@@ -360,7 +360,7 @@ impl Env {
 
     /// worktree 目录（主仓同级临时子树，真实目录）。
     fn make_worktree(&self) -> PathBuf {
-        let dir = self.root.path().join(".worktrees").join(CHANGE_NAME);
+        let dir = self.root.path().join("_worktrees").join(CHANGE_NAME);
         fs::create_dir_all(dir.join("openspec/changes").join(CHANGE_NAME))
             .expect("建 worktree 目录失败");
         dir
@@ -547,7 +547,7 @@ fn 删除归档记录_按archived_at前缀命中自身目录并删除() {
 fn 删除worktree已缺席_目录跳过但分支照删_幂等重试() {
     let env = Env::new();
     let active = env.make_active_dir();
-    let absent = env.root.path().join(".worktrees").join("absent");
+    let absent = env.root.path().join("_worktrees").join("absent");
     let store = DeleteStore::with_record(record(
         ChangeStatus::Active,
         Some(&absent.to_string_lossy()),

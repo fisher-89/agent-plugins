@@ -22,7 +22,7 @@ pub struct InstallRun {
 /// 一次给出（落位恒与 workspace 位置无关，`rel` 只参与执行根派生与准入判据）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WorktreePlacement {
-    /// worktree 落位父锚：`<git 根父目录>/.worktrees/<git 根目录名>`（本机
+    /// worktree 落位父锚：`<git 根父目录>/_worktrees/<git 根目录名>`（本机
     /// 分隔符——该串直接持久化并出线给用户，混式分隔符不可接受）
     pub root: PathBuf,
     /// workspace root 相对 git 根的偏移（`/` 分隔、无尾分隔符；git 根
@@ -33,7 +33,7 @@ pub struct WorktreePlacement {
 /// git 工作面 port
 pub trait WorktreePort: Send + Sync {
     /// 一次 git 派生「落位父锚 + workspace 相对偏移」：`root` 恒
-    /// `<git 根父目录>/.worktrees/<git 根目录名>`（与 workspace 在仓库内的位置
+    /// `<git 根父目录>/_worktrees/<git 根目录名>`（与 workspace 在仓库内的位置
     /// 无关），`rel` 为执行根的挂尾段（`""` = workspace root 即 git 根）。非
     /// git 仓 / 裸仓 / git 不可用均显式 `Err` 引导。
     fn placement(&self, main_root: &Path) -> Result<WorktreePlacement, String>;

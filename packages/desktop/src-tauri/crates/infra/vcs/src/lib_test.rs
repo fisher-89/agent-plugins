@@ -2,12 +2,12 @@ use std::path::{Path, PathBuf};
 
 use super::{placement, worktree_root_from_toplevel, ProcessWorktree, WORKTREES_DIR_NAME};
 
-/// 落位形态：`<git 根父目录>/.worktrees/<git 根目录名>`——与数据根 / 身份段
-/// 解耦（不再叠加 hash 段）；`WORKTREES_DIR_NAME == ".worktrees"`。
+/// 落位形态：`<git 根父目录>/_worktrees/<git 根目录名>`——与数据根 / 身份段
+/// 解耦（不再叠加 hash 段）；`WORKTREES_DIR_NAME == "_worktrees"`。
 #[test]
-fn 落位形态_git根同级点worktrees子目录() {
+fn 落位形态_git根同级下划线worktrees子目录() {
     assert_eq!(
-        WORKTREES_DIR_NAME, ".worktrees",
+        WORKTREES_DIR_NAME, "_worktrees",
         "git 根同级子树目录名单点常量"
     );
 
@@ -24,7 +24,7 @@ fn 落位形态_git根同级点worktrees子目录() {
         assert_eq!(
             worktree_root_from_toplevel(toplevel).expect("落位派生应成功"),
             expected,
-            "落位 = <git 根父目录>/.worktrees/<git 根目录名>（{}）",
+            "落位 = <git 根父目录>/_worktrees/<git 根目录名>（{}）",
             toplevel.display()
         );
     }
@@ -76,13 +76,13 @@ fn change名原样挂尾_零清洗零截断() {
 fn worktree_root_from_toplevel_无父目录err() {
     let error = worktree_root_from_toplevel(Path::new("demo")).expect_err("无父目录应 Err");
     assert!(
-        error.contains("无父目录") && error.contains(".worktrees"),
+        error.contains("无父目录") && error.contains("_worktrees"),
         "Err 携派生语境，实际: {error}"
     );
 }
 
 /// 真实 git（正向）：workspace root = git 根 → 落位在 git 根同级的
-/// `.worktrees/<仓库目录名>` 且偏移为空串；workspace root 为仓库子目录时仍锚
+/// `_worktrees/<仓库目录名>` 且偏移为空串；workspace root 为仓库子目录时仍锚
 /// 定 git 根，偏移为（`/` 分隔、无尾分隔符的）相对路径。
 #[test]
 fn placement_真实git_子目录workspace仍锚定git根() {
@@ -92,7 +92,7 @@ fn placement_真实git_子目录workspace仍锚定git根() {
     let root_workspace = placement(&repo).expect("git 根 workspace 派生应成功");
     assert_eq!(
         root_workspace.root, expected,
-        "落位 = <git 根父目录>/.worktrees/<仓库目录名>"
+        "落位 = <git 根父目录>/_worktrees/<仓库目录名>"
     );
     assert_eq!(root_workspace.rel, "", "git 根 workspace 偏移为空串");
 
@@ -108,7 +108,7 @@ fn placement_真实git_子目录workspace仍锚定git根() {
         "偏移 = workspace root 相对 git 根（`/` 分隔、无尾分隔符）"
     );
     // 分隔符一致性（回归）：git 恒以 `/` 输出 toplevel；落位串须转本机分隔符，
-    // 否则 Windows 上出现 `C:/x\.worktrees\…` 混式（用户可见路径）
+    // 否则 Windows 上出现 `C:/x\_worktrees\…` 混式（用户可见路径）
     let foreign = if std::path::MAIN_SEPARATOR == '/' {
         '\\'
     } else {
@@ -178,7 +178,7 @@ fn init_repo(tag: &str) -> (tempfile::TempDir, PathBuf) {
         .tempdir()
         .expect("创建仓临时目录失败");
     // 仓落父 tempdir 的 `repo` 子目录：worktree 新落位在 git 根同级
-    // （`.worktrees/repo`），随父 tempdir 一并回收。
+    // （`_worktrees/repo`），随父 tempdir 一并回收。
     let root = dir.path().join("repo");
     std::fs::create_dir_all(&root).expect("创建仓目录失败");
     git(&root, &["init", "-q"]);
