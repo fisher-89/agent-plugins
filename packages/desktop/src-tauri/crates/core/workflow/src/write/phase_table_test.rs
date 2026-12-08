@@ -5269,6 +5269,53 @@ fn 提案规划者范围双模式与测试文件归属() {
     }
 }
 
+/// 正向（本变更）：`proposal-planner` 的模块模式先做架构盘点——锚点收敛 + 一跳切片 +
+/// graph / doc / api 三面表；无归属锚点与未定拓扑进风险；全局视角不展开全模型。
+#[test]
+fn 提案规划者架构盘点与三面表() {
+    let text = prompt_text("proposal-planner");
+    for needle in [
+        "架构盘点（模块模式",
+        "薄概览无元素或没有任何元素的 `path` 非空即 legacy",
+        "从 explore 提代码锚点",
+        "`archi_search` 找候选",
+        "`archi_module` 核对覆盖",
+        "一跳邻域",
+        "graph / doc / api 关联",
+        "`graph`：元素 / 边的新增、沿用、移动、删除与方向",
+        "`doc`：初稿 / 无",
+        "`api`：受影响的操作或类型键名 / 接口面留白 / 无",
+        "无归属锚点、未定拓扑写入「风险」",
+        "全局视角 = 薄概览 + 锚点收敛的一跳切片 + 切片内模块的三资产摘要",
+        "MUST NOT 全量读取或逐元素取详情",
+        "模块集合 MUST 与各能力 spec 的 `## Module Contract` 模块集合一致",
+    ] {
+        assert!(text.contains(needle), "架构盘点 / 三面表缺「{needle}」");
+    }
+}
+
+/// 正向（本变更）：三份写权 planner 的登记字段同时点名关系名字的两张清单
+/// （`relation.apis` / `relation.types`）；proposal 的 graph 图例说明名字清单只预测。
+#[test]
+fn 三份写权planner登记关系名字含apis与types() {
+    for name in [
+        "proposal-planner",
+        "dev-design-planner",
+        "code-analyze-planner",
+    ] {
+        let text = prompt_text(name);
+        assert!(
+            text.contains("`relation.apis` / `relation.types`"),
+            "{name} 的登记字段应同时点名 apis / types：{text}"
+        );
+    }
+    let proposal = prompt_text("proposal-planner");
+    assert!(
+        proposal.contains("名字清单（`apis` / `types`）本相位只做预测"),
+        "proposal 的 graph 图例应说明名字清单只预测：{proposal}"
+    );
+}
+
 /// 异常（AC-11）：`dev-design-planner` 的拓扑禁令——「MUST NOT 改拓扑」+ 三类回退对象
 /// （缺元素 / 缺边 / `kind` 错）逐字点名回 `proposal`（由用户裁决），零「本相位是拓扑
 /// 作者」旧表述残留。

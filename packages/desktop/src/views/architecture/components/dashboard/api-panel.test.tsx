@@ -78,7 +78,7 @@ function renderPanel(overrides: Partial<ApiPanelProps> = {}, onFocus = vi.fn()) 
   const view = render(<ApiPanel {...base} />);
   return {
     onFocus,
-    rerender(next: Partial<ApiPanelProps> = {}): void {
+    rerender: (next: Partial<ApiPanelProps> = {}): void => {
       view.rerender(<ApiPanel {...base} {...next} />);
     },
   };

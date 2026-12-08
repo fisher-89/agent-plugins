@@ -97,23 +97,24 @@
 
   | 拓扑（判据对象四项） | 登记簿（判据对象五项） |
   |---|---|
-  | 元素存在 → `elementExists` · `kind` → `kind` · 父子层级 → `hierarchy` · 关系存在 + 方向 → `relation` | `path` → `path` · `entry` → `entry` · 关系名 `relation.apis` → `relationApis` · 接口定义 → `schema` · 模块文档 → `doc` |
+  | 元素存在 → `elementExists` · `kind` → `kind` · 父子层级 → `hierarchy` · 关系存在 + 方向 → `relation` | `path` → `path` · `entry` → `entry` · 关系名（`relation.apis` / `relation.types`）→ `relationApis` · 接口定义 → `schema` · 模块文档 → `doc` |
   | `desc` / `summary` / `metadata`——**零判据对象、不入 `FixScope`**（自由文本；当前没有任何判据因它们产出报告条目，计入矩阵但**不计入判据对象名**） | —（登记面不出产自由文本字段） |
 
-  - **两处口径**：① **两份契约资产在登记列**——接口定义（`.schema.json`）与模块文档（`.md`）不是模型字段，但真值与 `path` / `entry` / `apis` 同源（代码导出名与磁盘事实）、处置同段（登记相位可写、MUST NOT 改拓扑来迁就实现），故随登记列入表，`FixScope` 的 `Schema` / `Doc` 两值即它们（旧矩阵的登记列只写 `path` / `entry` / `relation.apis`，漏了这两份资产）。② **三个自由文本字段不入枚举**——`desc` / `summary` / `metadata` 是真拓扑字段，但**零判据**：矩阵 SHALL 就地为它们写明「零判据对象、不入 `FixScope`」，MUST NOT 为「凑齐矩阵」把它们塞进枚举；将来某条判据点名它们时，与「新增 `kind` ⇒ `match` 编译期红」同批扩。
+  - **两处口径**：① **两份契约资产在登记列**——接口定义（`.schema.json`）与模块文档（`.md`）不是模型字段，但真值与 `path` / `entry` / `apis` / `types` 同源（代码导出名与磁盘事实）、处置同段（登记相位可写、MUST NOT 改拓扑来迁就实现），故随登记列入表，`FixScope` 的 `Schema` / `Doc` 两值即它们（旧矩阵的登记列只写 `path` / `entry` / `relation.apis`，漏了这两份资产）。② **三个自由文本字段不入枚举**——`desc` / `summary` / `metadata` 是真拓扑字段，但**零判据**：矩阵 SHALL 就地为它们写明「零判据对象、不入 `FixScope`」，MUST NOT 为「凑齐矩阵」把它们塞进枚举；将来某条判据点名它们时，与「新增 `kind` ⇒ `match` 编译期红」同批扩。
 - **对象清单同一份（本变更新增约束）**：矩阵两列中**作为判据对象出现的名字** MUST ⊆ `FixScope` 的九值名字集（`elementExists` / `kind` / `hierarchy` / `relation` / `relationApis` / `path` / `entry` / `schema` / `doc`），且两列的**并集恰为该九值**（零遗漏、零多余）；矩阵是 prose、MUST NOT 被代码化（它带工具面，代码化会牵动相位表与 prompt 生成）——约束只落在「判据对象名不许出现枚举外的对象，三个自由文本字段必须带零判据括注」。
 - **矩阵 MUST NOT 表达相位（本变更新增约束）**：两列零相位名（`proposal` / `dev-design` / `code-analyze` / `implement` 逐一零命中）；`FixScope` / `FixTarget` 只有两层。写权「谁在哪个相位能写」与回退目标知识仍只由三份 planner md 与决策 prompt 承载——给枚举加相位维度即等于把相位表复制进判据面。
 - **三层锚点环闭合（本变更新增）**：矩阵（本能力）→ 三份 planner md 与知识骨架的措辞（判据同一句）→ `FixScope` 的九值 → `FIX_HINT` 的两段。任一环改动都必须让其余环的机械断言同批更新：矩阵的判据对象名由本 requirement 的 scenario 对拍，骨架与枚举的对应由 `archi_knowledge_test.rs` 的可指对应断言守护（映射表单源同上）。
-- **`proposal-planner`（拓扑相位）** SHALL 指示七件事：
+- **`proposal-planner`（拓扑相位）** SHALL 指示八件事：
   1. **拓扑定稿**——元素与边经 `archi_element` / `archi_relation` 维护（参数面即字段清单、坏文本零落盘；工具表达不了的才用 `write` / `edit` 手改——**口径**：「表达不了」= 批量整理与同层手排序）；只为**已确定**的元素与关系落笔，设计未定的拓扑写入「风险」或待决问题，MUST NOT 静默留空。
-  2. **登记预测**——`path` / `entry` / `apis` 按当前认识写（登记的真值在 dev-design 定稿，本相位写的是预测值，可被下游纠正）。
-  3. **文档初稿**——仅对模型已声明的元素写模块文档（理由）初稿，路径经 `archi_module` 取（勿手拼目录）；元素未声明 / 无架构资产时记「待设计相位登记后补」，MUST NOT 手拼路径；文档 MUST NOT 列接口（导出名归接口定义）。
+  2. **登记预测**——`path` / `entry` / `apis` / `types` 按当前认识写（登记的真值在 dev-design 定稿，本相位写的是预测值，可被下游纠正）。
+  3. **文档初稿**——仅对模型已声明的元素写模块文档（理由）初稿，路径经 `archi_module` 取（勿手拼目录）；本次新建元素先 `archi_element` 登记再写初稿；元素未声明 / 无架构资产时记「待补登记」/「无架构资产，模块文档待后续治理」，MUST NOT 手拼路径；文档 MUST NOT 列接口（导出名归接口定义）。
   4. **两条禁令**——MUST NOT 写接口定义（`.schema.json` 归 dev-design / code-analyze）、MUST NOT 调 `archi_generate`（生成物的渲染输入只有接口定义，本相位没有可渲染的东西）。
-  5. **范围双模式与契约资产清单（T11 / CA9 的锚）**——二选一且 MUST NOT 混写：**模块模式（有架构资产）**写 `### 涉及模块` + 可选 `### 禁止修改模块`，不写实现 / 测试文件表；架构契约资产清单归 `design.md`。**legacy 文件模式（无架构资产）**保留 `### 实现文件` / `### 测试文件` / `### 不要修改`，`### 实现文件` 仍列出架构契约资产（模块文档 / 接口定义 / 模型声明）。
+  5. **范围双模式与契约资产清单（T11 / CA9 的锚）**——二选一且 MUST NOT 混写：**模块模式（有架构资产）**写 `### 涉及模块`（模块 FQN / 处理 / 预期 path / graph / doc / api 关联）+ 可选 `### 禁止修改模块`（模块 FQN + 原因），不写实现 / 测试文件表；架构契约资产清单归 `design.md`。**legacy 文件模式（无架构资产）**保留 `### 实现文件` / `### 测试文件` / `### 不要修改`，`### 实现文件` 仍列出架构契约资产（模块文档 / 接口定义 / 模型声明）。
   6. **测试范围不在 proposal**——模块模式不在本相位列测试文件；legacy 模式的 `### 测试文件` 按文件计，不展开到操作 / 类型级。
   7. **自查**——写完用 `archi_drift`（本相位起命中矩阵）与 `archi_module`（结构诊断）自查；**撤权后的自查边界**：`archi_drift` 报出的 `entry` / `apis` / schema / doc 类问题属下游相位职责，本相位只处理拓扑类（缺元素 / 缺边 / `kind`）。
+  8. **架构盘点与三面表**——模块模式先以 explore 代码锚点收敛架构切片（薄概览判模式 → `archi_search` 找候选 → `archi_module` 核对覆盖 → 一跳邻域）；`### 涉及模块` 按「模块 FQN / 处理 / 预期 path / graph / doc / api」列表；graph 与 doc 只对已确定部分落笔，api 只到键名级影响（不写接口定义）；无归属锚点与未定拓扑写入风险。全局视角 = 薄概览 + 锚点切片 + 切片内模块的三资产摘要，MUST NOT 全量读取或逐元素取详情。
 - **`dev-design-planner` / `code-analyze-planner`（登记与接触面相位）** SHALL 指示五件事：
-  1. **登记定稿与源码文件范围**——`path` / `entry` / `relation.apis` 按代码与磁盘事实定稿（`entry` 决定生成物落点、FQN 是接口定义的路径根、`apis` 的取值域是代码导出名）；**变更清单是源码文件范围的唯一权威**（implement / code-review 以它为准）。模块模式：覆盖 proposal `### 涉及模块` 与 AC，契约资产入清单，`### 禁止修改模块` 经模型覆盖翻译为文件、记录在 `### 禁止修改文件` 且 MUST NOT 入清单；proposal 模块与模型归属不一致时以模型归属重分组并说明。legacy 模式：覆盖 proposal「变更范围 - 实现文件」，`### 不要修改` 的源码文件同样记录在 `### 禁止修改文件`。
+  1. **登记定稿与源码文件范围**——`path` / `entry` / `relation.apis` / `relation.types` 按代码与磁盘事实定稿（`entry` 决定生成物落点、FQN 是接口定义的路径根、`apis` / `types` 的取值域是代码导出名与类型名）；**变更清单是源码文件范围的唯一权威**（implement / code-review 以它为准）。模块模式：覆盖 proposal `### 涉及模块` 与 AC，契约资产入清单，`### 禁止修改模块` 经模型覆盖翻译为文件、记录在 `### 禁止修改文件` 且 MUST NOT 入清单；proposal 模块与模型归属不一致时以模型归属重分组并说明。legacy 模式：覆盖 proposal「变更范围 - 实现文件」，`### 不要修改` 的源码文件同样记录在 `### 禁止修改文件`。
   2. **接口定义与理由**——`archi_api` 起草（`bootstrap` 取双草稿 / `link` 算引用）→ 接口写 `.schema.json`（坏文本零落盘）、理由写模块文档（定稿）；**接口面留白（无对外约定）就写空 schema（`$defs {}` + `properties {}`），MUST NOT 编造导出**。模型在盘时，本次新建 / 补登记的元素先 `archi_element` 登记，再写模块文档与接口定义；无架构资产（legacy）不登记，按文件级范围执行；proposal 只写已声明元素初稿。
   3. **生成物**——`archi_generate` 刷新生成物，MUST NOT 手改生成物；零产出是正常形态。
   4. **MUST NOT 改拓扑**——缺元素 / 缺边 / `kind` 错不是本相位可修的东西：停下并说明，由用户裁决 `backtrack` 回 proposal（或改用架构页会话）；MUST NOT 在本相位「顺手补个元素 / 连条边」。
@@ -209,7 +210,12 @@
 #### Scenario: proposal 范围双模式与契约资产归属
 
 - **WHEN** 读取 `proposal-planner.md`、`proposal-evaluator.md`、`test-design-evaluator.md` 与 `dev-design-evaluator.md`
-- **THEN** proposal 的范围二选一且 MUST NOT 混写：模块模式写 `### 涉及模块` + 可选 `### 禁止修改模块`，不写实现 / 测试文件表，契约资产清单归 `design.md`；legacy 文件模式（无架构资产）保留 `### 实现文件` / `### 测试文件` / `### 不要修改`，`### 实现文件` 仍列契约资产。proposal-evaluator R2 按模式判；T11 / CA9 模块模式读 `design.md` 变更清单、legacy 读 proposal
+- **THEN** proposal 的范围二选一且 MUST NOT 混写：模块模式写 `### 涉及模块`（模块 FQN / 处理 / 预期 path / graph / doc / api 关联）+ 可选 `### 禁止修改模块`，不写实现 / 测试文件表，契约资产清单归 `design.md`；legacy 文件模式（无架构资产）保留 `### 实现文件` / `### 测试文件` / `### 不要修改`，`### 实现文件` 仍列契约资产。proposal-evaluator R2 按模式判；T11 / CA9 模块模式读 `design.md` 变更清单、legacy 读 proposal
+
+#### Scenario: proposal 架构盘点与三面表
+
+- **WHEN** 读取 `proposal-planner.md`
+- **THEN** 含模块模式的架构盘点流程（薄概览判模式 → explore 锚点 → `archi_search` / `archi_module` → 一跳邻域）与 `### 涉及模块` 的 graph / doc / api 三面列；graph 与 doc 只对已确定部分落笔、api 只到键名级影响（不写接口定义）；含「无归属锚点 / 未定拓扑写入风险」与「全局视角…MUST NOT 全量读取或逐元素取详情」；零架构域路径模板、零工具响应字段复述
 
 #### Scenario: 测试文件由 test-design 章节定义
 
@@ -229,7 +235,7 @@
 #### Scenario: 矩阵判据对象名 ⊆ FixScope 名字集
 
 - **WHEN** 取本 requirement 的写权矩阵两列中**作为判据对象出现**的名字，与 `drift/report.rs` 的 `FixScope::ALL` 的 `as_str` 集合逐名比对
-- **THEN** 每个判据对象名都能在九个名字里指到同一个（元素存在 / `kind` / 父子层级 / 关系存在 + 方向 → `elementExists` / `kind` / `hierarchy` / `relation`；`path` / `entry` / 关系名 `relation.apis` / 接口定义 / 模块文档 → `path` / `entry` / `relationApis` / `schema` / `doc`）；矩阵里不出现九个名字之外的判据对象名（`desc` / `summary` / `metadata` 按下一 scenario 标为零判据对象、不计入）
+- **THEN** 每个判据对象名都能在九个名字里指到同一个（元素存在 / `kind` / 父子层级 / 关系存在 + 方向 → `elementExists` / `kind` / `hierarchy` / `relation`；`path` / `entry` / 关系名（`relation.apis` / `relation.types`） / 接口定义 / 模块文档 → `path` / `entry` / `relationApis` / `schema` / `doc`）；矩阵里不出现九个名字之外的判据对象名（`desc` / `summary` / `metadata` 按下一 scenario 标为零判据对象、不计入）
 - **AND** 两列判据对象名的**并集恰等于九值**（零遗漏、零多余）——旧矩阵只有七项（拓扑列把 `desc` / `summary` / `metadata` 当判据对象、登记列缺 schema / doc），故本 scenario 对旧文本**必然判红**，这是换面的验收锚
 
 #### Scenario: 三个自由文本字段标明零判据
@@ -640,7 +646,7 @@
 | 文件 | 变化 | 描述 |
 |---|---|---|
 | `proposal-planner.md` | 改（+1 行） | 约束节新增一条 bullet，落在「理由文档的落点」（`:39`）与「叙事内容用简体中文」（`:40`）之间：`- 「变更范围 - 测试文件」以**模块**为计量单位、以**该模块的接口协议**为表述口——一个模块计一处测试范围（其下源文件按 `模块 -> 文件` 二级从属），不按源文件的公开导出逐条铺开；模块没有接口定义时，才退回按文件计。本相位只定范围粒度，不展开到操作 / 类型级。` |
-| 同上 · 零改动面 | 零 diff | 过程 4（`:20`，实测 686 字符）的契约资产清单句逐字不变——新条款 MUST NOT 追加到该行（追加后超 800 字符，且该行已有四条断言依赖）；工具行六名（`:34`）/ 拓扑与登记三件套（`:35`）/ 两条禁令（`:36`）/ 写面与边界（`:37`）/ 自查边界（`:38`）/ md 落点（`:39`）/ 语言纪律（`:40`）逐字不变 |
+| 同上 · 零改动面（本 delta 时点） | 零 diff | 过程 4（`:20`，实测 686 字符）的契约资产清单句逐字不变——新条款 MUST NOT 追加到该行（追加后超 800 字符，且该行已有四条断言依赖）；工具行六名（`:34`）/ 拓扑与登记三件套（`:35`）/ 两条禁令（`:36`）/ 写面与边界（`:37`）/ 自查边界（`:38`）/ md 落点（`:39`）/ 语言纪律（`:40`）逐字不变。后续「架构盘点与三面表」变更已改写过程 4 与 Rules，以当前 requirement 为准 |
 | 其余 13 份 md | 零 diff | `proposal-evaluator.md` 与其余 12 份一字不动（含 `test-gen-*` 的 G1–G3、`test-design-*` 的 T1–T13） |
 
 #### Component: `packages/desktop/src-tauri/crates/core/workflow/src/write/phase_table_test.rs`（静态断言面）

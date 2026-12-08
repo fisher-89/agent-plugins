@@ -140,7 +140,9 @@ Stryker 桶 SHALL 为一次执行建一份 sandbox（`tempDirName`），执行�
 
 Stryker 临时 config 的 `ignorePatterns` SHALL 恒先注入桌面内置排除项 `["openspec", ".dev-team"]`（变更语料与架构域不属于被测代码树，复制进 sandbox 只增建置成本），其后**原样追加** workspace `mutation.ignore_patterns`：设置时保序追加（MUST NOT trim / 去重 / 改写），未设时仅内置项，显式空数组合法。内置项在前是因为 Stryker 规则按序匹配、后到者优先——workspace 可用否定模式覆盖内置项。Stryker **不读 `.gitignore`**、内置 `ALWAYS_IGNORE` 只含 `node_modules` / `.git` 等——需要剪枝的构建产物目录（如 `src-tauri/target` / `dist`）SHALL 由 workspace 显式配置；未配置时 sandbox 会整份复制这些目录（实测 541,743 文件 / ~119GB）。
 
-每次 spawn 前 SHALL 清场 `mutants.out` 与 `mutants.out.old` 两个目录（陈旧报告不得被误读；轮换目录不堆积）。清理 SHALL 在执行完成后一次执行，且只清 `_stryker-tmp` 与临时 config 文件——原始报告与归并报告等报告工件 MUST NOT 被清理。**失败（Interrupted / Fatal / Cancelled）的 Stryker 桶临时面 SHALL 保留不清理**，失败面（升格 report / Err）附保留产物路径供复现；rust 桶失败零保留（无临时面）；保留产物由 workspace `.git/info/exclude` 保证 MUST NOT 进归档提交（见清单封装 Requirement 的 ensure 语义）。
+突变执行的过程产物清理 SHALL 由各框架自持的清理函数完成，且只在两个时点执行：①**复用门未命中、本轮将真实执行**时，spawn 前清上一轮过程产物；②**完整收束**（非 Fatal / Interrupted / Cancelled，且非中断回读的部分成果）后，立即清本轮过程产物。过程产物面 = Stryker 的 `_stryker-tmp/` 与 `mutation-stryker-seg-*.conf.json`、cargo-mutants 的 `mutants.out/` / `mutants.out.old/` / `<suite 执行目录>/target/mutants-scratch/`。**复用命中零 spawn SHALL NOT 执行任何清理**：盘上残留原样保留，报告工件复用。清理为 best-effort——删除失败 MUST NOT 阻断执行。
+
+报告工件（报告树内 `mutation-seg-*.json`、`mutation.json`、`.patch` 与 live 记录）MUST NOT 被清理；`mutants.out/outcomes.json` 是工具工作目录，其权威副本已转写为 `mutation-seg-0.json`。**失败（Fatal / Interrupted / Cancelled）与中断回读的部分成果 SHALL 保留不清理**，失败面（升格 report / Err）附保留产物路径供复现，保留至该 suite 下一次真实执行开始前；rust 桶失败零保留（无临时面）；保留产物由 workspace `.git/info/exclude` 保证 MUST NOT 进归档提交（见清单封装 Requirement 的 ensure 语义）。
 
 #### Scenario: rust 桶 scratch 落同源盘
 
@@ -186,6 +188,21 @@ Stryker 临时 config 的 `ignorePatterns` SHALL 恒先注入桌面内置排除�
 
 - **WHEN** 某 Stryker 桶执行中断（非零退出 / 无报告 / 超时）或 Fatal 收束
 - **THEN** 该桶 `mutation-stryker-seg-0.conf.json` 与 `_stryker-tmp/` 在盘不清理，失败面（升格 report / Err）附保留产物路径清单；其余已跑 Stryker 桶照常清理
+
+#### Scenario: 复用命中零清理
+
+- **WHEN** 复用门命中（段报告在位且新鲜、完整、按本次阈值达标），本轮零 spawn
+- **THEN** 盘上 `_stryker-tmp/`、临时 config、`mutants.out/`、`mutants.out.old/`、`target/mutants-scratch/` 原样保留，MUST NOT 被清理；段报告与归并报告照常复用
+
+#### Scenario: 完整成功后即时清理
+
+- **WHEN** 某桶本轮真实执行并完整收束（含 score 未达阈值的 Fail 结论），报告工件已落盘
+- **THEN** 该框架的过程产物即时清理（Stryker：`_stryker-tmp/` 与临时 config；cargo-mutants：`mutants.out/`、`mutants.out.old/`、`target/mutants-scratch/`）；`mutation-seg-0.json` 与归并报告原样在位
+
+#### Scenario: 部分回读保留证据
+
+- **WHEN** cargo-mutants 超时 / 取消后从增量成果文件回读出部分成果（`recovered = true`）
+- **THEN** `mutants.out/` 保留不清理（部分成果报告照常落盘、`partial: true` 不进复用门），保留至该 suite 下一次真实执行开始前
 
 ### Requirement: 失败升格交决策（报告指引式信息面）
 

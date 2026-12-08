@@ -271,14 +271,12 @@ async fn execute(
     // 失败桶临时面保留：失败（Interrupted / Cancelled）与 Fatal 的 Stryker 桶临时
     // config 与 sandbox 不清理，反馈面附路径供单段复现（保留粒度 = 失败桶全临时
     // 面——段 index 不上抛（`SegmentFailure` 只携 String）、sandbox 本跨段共享、
-    // 清单有界且失败段 config 必在其中（段串行））；成功面照清，rust 桶无临时面
+    // 清单有界且失败段 config 必在其中（段串行））；成功面在 run_suite 收束后即时
+    // 清理；复用命中零 spawn 不清任何产物。保留物在下一轮真实执行开始前清掉。
     let mut retain: Option<PathBuf> = None;
     for bucket in &runnable {
         let bucket = *bucket;
         let mutation_dir = reports_dir.join(&bucket.plan_id).join("mutation");
-        if bucket.tool == Some(MutationTool::Stryker) {
-            stryker_dirs.push(mutation_dir.clone());
-        }
         // 命令 sidecar：spawn 之前追加一段「桶分隔头 + 展开后的命令」（纯文本，
         // 与 `.log` 同目录同 id 前缀）。段格式单点在本处——runner 只回吐命令
         // 文本，零格式化、零记录职责；写入失败静默降级（面板呈「命令未记录」）
@@ -308,13 +306,20 @@ async fn execute(
         .await
         {
             // 记录正文按桶序累积（头在前、正文在后——与 `.cmd` 段头同序）
-            Ok((block, output)) => {
+            Ok(run) => {
+                // 只收本轮真实 spawn 的桶：复用命中零 spawn 不进入收口清理列表
+                if run.executed && bucket.tool == Some(MutationTool::Stryker) {
+                    stryker_dirs.push(mutation_dir);
+                }
                 push_bucket_head(&mut merged_output, bucket);
-                merged_output.extend_from_slice(&output);
-                suite_results.push((bucket.plan_id.clone(), block));
+                merged_output.extend_from_slice(&run.output);
+                suite_results.push((bucket.plan_id.clone(), run.block));
             }
             Err(SegmentFailure::Fatal(error)) => {
                 if bucket.tool == Some(MutationTool::Stryker) {
+                    // 失败只可能来自复用未命中（本轮真实执行）：入列表供收口
+                    // 保留面收集，MUST NOT 被清理。
+                    stryker_dirs.push(mutation_dir.clone());
                     retain = Some(mutation_dir);
                 }
                 let retained = cleanup_stryker_dirs(&stryker_dirs, retain.as_ref());
@@ -325,6 +330,7 @@ async fn execute(
             // 中断 / 取消同走「保留失败桶临时面 + 收束」，文案与终态面按变体分
             Err(failure @ (SegmentFailure::Interrupted(_) | SegmentFailure::Cancelled(_))) => {
                 if bucket.tool == Some(MutationTool::Stryker) {
+                    stryker_dirs.push(mutation_dir.clone());
                     retain = Some(mutation_dir);
                 }
                 interruption = Some(failure);
@@ -332,8 +338,9 @@ async fn execute(
             }
         }
     }
-    // sandbox 跨段复用后的全段一次清理（只清 `_stryker-tmp` 与临时 config，报告
-    // 工件不触碰；keep 面 = 失败桶临时面保留）
+    // 收口兜底清理：列表只含本轮真实 spawn 的桶（复用命中零 spawn 不在列表——
+    // 其盘上过程产物 MUST NOT 被触碰）；成功桶已在 run_suite 收束后即时清理，
+    // 此处幂等兜底，失败桶按 keep 面保留。
     let retained = cleanup_stryker_dirs(&stryker_dirs, retain.as_ref());
     // 中断 / 取消面不 commit（同上：保留 live 已落盘的部分输出）
     let exec_id = if interruption.is_some() {
@@ -746,6 +753,14 @@ struct RecordFace<'a> {
     on_command: Option<&'a (dyn Fn(&str) + Sync)>,
 }
 
+/// 单 suite 执行产出（复用命中 / 真实执行两态；失败路径不产出本结构）。
+struct SuiteRun {
+    block: MutationBlock,
+    output: Vec<u8>,
+    /// 本轮真实 spawn 了新执行（复用命中 = `false`）
+    executed: bool,
+}
+
 /// 单 suite 整体执行：一次 spawn 跑完该桶的突变面（不切段）→ 段报告解析 → 块
 /// 落盘；已产报告路径随 `report_paths` 外传（中断时「已产报告路径清单」不随 Err
 /// 丢失——双时点②即时反馈面）。
@@ -762,7 +777,7 @@ async fn run_suite(
     report_paths: &mut Vec<String>,
     cancel: CancelFlag,
     record: &RecordFace<'_>,
-) -> Result<(MutationBlock, Vec<u8>), SegmentFailure> {
+) -> Result<SuiteRun, SegmentFailure> {
     let mutation_dir = reports_dir.join(&bucket.plan_id).join("mutation");
     std::fs::create_dir_all(&mutation_dir).map_err(|error| {
         SegmentFailure::Fatal(format!(
@@ -783,14 +798,16 @@ async fn run_suite(
         bucket.tool.expect("可执行桶恒有执行器"),
         bucket.threshold,
     );
-    let (report, recovered, output) = match report {
-        // 复用门命中：零 spawn ⇒ 本次零输出（`.log` 正文只有段头——与
-        // test-execution 复用分支「落空记录」同口径）
-        Some(parsed) => (parsed, false, Vec::new()),
+    let (report, executed, recovered, output) = match report {
+        // 复用门命中：零 spawn ⇒ 本次零输出、零清理（盘上过程产物原样保留）——
+        // `.log` 正文只有段头（与 test-execution 复用分支「落空记录」同口径）
+        Some(parsed) => (parsed, false, false, Vec::new()),
         None => {
+            // 复用未命中 → 本轮将真实执行：先清上一轮过程产物，再跑
+            cleanup_stale_artifacts(bucket, &mutation_dir);
             // 旧段报告清除——段报告是本次执行的权威信号（防旧报告被误判）
             let _ = std::fs::remove_file(&report_path);
-            execute_suite(
+            let (report, recovered, output) = execute_suite(
                 root_path,
                 reports_dir,
                 &mutation_dir,
@@ -799,7 +816,8 @@ async fn run_suite(
                 cancel.clone(),
                 record,
             )
-            .await?
+            .await?;
+            (report, true, recovered, output)
         }
     };
 
@@ -831,7 +849,16 @@ async fn run_suite(
     let merged_path =
         report::write_merged_block(&mutation_dir, &block).map_err(SegmentFailure::Fatal)?;
     report_paths.push(report::to_posix(&merged_path));
-    Ok((block, output))
+    // 完整收束（非部分回读）→ 本轮过程产物即时清理；复用命中零清理。
+    // 报告工件已落盘，工具工作目录与 sandbox 无需保留。
+    if executed && !recovered {
+        cleanup_stale_artifacts(bucket, &mutation_dir);
+    }
+    Ok(SuiteRun {
+        block,
+        output,
+        executed,
+    })
 }
 
 /// 复用候选判定（**仅成功结果可复用**）：段报告在位且新鲜（[`report::segment_reusable`]）
@@ -1016,7 +1043,7 @@ fn retained_artifacts_section(retained: &[String]) -> String {
         return String::new();
     }
     format!(
-        "\n保留的失败段调试产物（供单段复现；已由 .git/info/exclude 排除在归档外）：\n{}",
+        "\n保留的失败段调试产物（供单段复现；该 suite 下一次真实执行开始前自动清理；已由 .git/info/exclude 排除在归档外）：\n{}",
         bullet_paths(retained)
     )
 }
@@ -1034,8 +1061,25 @@ fn counts_of(measured: &MutationMeasured) -> MutationCounts {
     }
 }
 
-/// Stryker sandbox 清单清理（全段后一次 / Fatal 收束时 best-effort；`keep` 面
+/// 突变过程产物清场分派（各框架自持清理口径；best-effort，不阻断执行）。
+///
+/// 调用点只有两处：复用门未命中、本轮将真实执行时清上一轮；完整收束后清本轮。
+/// 复用命中零 spawn MUST NOT 调用。
+fn cleanup_stale_artifacts(bucket: &SuiteBucket, mutation_dir: &Path) {
+    match bucket.tool {
+        Some(MutationTool::Stryker) => stryker::cleanup_stale_artifacts(mutation_dir),
+        Some(MutationTool::CargoMutants) => {
+            cargo_mutants::cleanup_stale_artifacts(&bucket.exec_dir);
+        }
+        None => {}
+    }
+}
+
+/// Stryker sandbox 清单清理（收口兜底 / Fatal 收束时 best-effort；`keep` 面
 /// = 失败桶临时面保留——收集在盘保留产物路径返回，供反馈面引用）。
+///
+/// 列表只含本轮真实 spawn 的桶：复用命中零 spawn 不进入列表，其盘上残留
+/// MUST NOT 被本函数触碰；成功桶已在 `run_suite` 收束后即时清理，此处幂等。
 fn cleanup_stryker_dirs(dirs: &[PathBuf], keep: Option<&PathBuf>) -> Vec<String> {
     let mut retained = Vec::new();
     for dir in dirs {
@@ -1043,7 +1087,7 @@ fn cleanup_stryker_dirs(dirs: &[PathBuf], keep: Option<&PathBuf>) -> Vec<String>
             retained.extend(report::stryker_retained_artifacts(dir));
             continue;
         }
-        report::cleanup_stryker_artifacts(dir);
+        stryker::cleanup_stale_artifacts(dir);
     }
     retained
 }

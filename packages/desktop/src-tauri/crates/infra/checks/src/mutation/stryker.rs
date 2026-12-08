@@ -87,8 +87,8 @@ pub(crate) struct StrykerSegment<'a> {
 /// `node <entry> run <config>` 直启（不经 npx——npx 对 pnpm sh shim 的裸名解析
 /// 会把基于 cwd 的 `../@stryker-mutator/core` 指到错误的祖先目录）→
 /// `exec::run_shell` 执行（超时 / 双管道 / 进程树击杀 / 取消单点驻 exec）→ 读回
-/// 段原始报告（jsonReporter 直写段报告路径）。sandbox 清理归调用方（全段后一次
-/// ——段间零清理）。
+/// 段原始报告（jsonReporter 直写段报告路径）。sandbox 清理归编排面（复用未命中
+/// 时清上一轮、完整收束后清本轮；段间零清理）。
 ///
 /// **入口解析基准与 spawn cwd 分离**：入口从测试执行目录（`entry_cwd`，依赖
 /// 所在处）向上解析，spawn 却落在 `suite_cwd`（sandbox 根，可能高于测试目录）——
@@ -197,6 +197,14 @@ pub(crate) async fn run_suite(
             exit_code, &output,
         ))),
     }
+}
+
+/// 上一轮过程产物清场（sandbox `_stryker-tmp/` + 临时 config；报告工件不触碰）。
+///
+/// 调用点由编排面收窄——复用命中零 spawn MUST NOT 调用；完整收束后同一函数
+/// 再清本轮产物，失败 / 中断 / 取消面保留证据。
+pub(crate) fn cleanup_stale_artifacts(mutation_dir: &Path) {
+    report::cleanup_stryker_artifacts(mutation_dir);
 }
 
 /// 执行失败面（非零退出 / 无报告；错误信息 + 输出末尾双段——exec

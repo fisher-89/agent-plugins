@@ -86,6 +86,19 @@ fn read_tauri_version(exec_dir: &Path) -> Option<String> {
         .map(str::to_owned)
 }
 
+/// 上一轮过程产物清场：工具报告目录（`mutants.out` / 轮换残留
+/// `mutants.out.old`）与 worker 临时副本（`target/mutants-scratch`）。
+///
+/// 报告工件（报告树内的 `mutation-seg-*.json` / `mutation.json`）不在此列：
+/// `mutants.out/outcomes.json` 已由调用方转写为 `mutation-seg-0.json`。
+/// 调用点由编排面收窄——复用命中零 spawn MUST NOT 调用；完整收束后同一函数
+/// 再清本轮产物。
+pub(crate) fn cleanup_stale_artifacts(exec_dir: &Path) {
+    let _ = std::fs::remove_dir_all(exec_dir.join(CARGO_MUTANTS_OUT_DIR));
+    let _ = std::fs::remove_dir_all(exec_dir.join(CARGO_MUTANTS_OUT_OLD_DIR));
+    let _ = std::fs::remove_dir_all(exec_dir.join("target").join(MUTANTS_SCRATCH_DIR));
+}
+
 /// 整体执行（不切段）
 ///
 /// `mutant_count` = 本次突变的**估算**突变体数（`--list` 精确值不可得时的兜底
@@ -107,6 +120,9 @@ pub(crate) async fn run_suite(
     live: Option<exec::LiveSink>,
     on_command: Option<&(dyn Fn(&str) + Sync)>,
 ) -> Result<(String, bool, Vec<u8>), SegmentFailure> {
+    // spawn 前最后一道清场：编排面已在复用门未命中后清过上一轮，这里兜底
+    // 保证直接调用 / 竞态下也不会把陈旧报告误读为本次结果。
+    cleanup_stale_artifacts(exec_dir);
     let spawn_timeout_ms = segments::run_spawn_timeout_ms(mutant_count);
     // 目标目录用**相对路径** `target`：cargo 按各子进程自己的 cwd 解析，而
     // cargo-mutants 的每个 worker 各持一份独立临时副本——于是每个 worker 天然
@@ -143,14 +159,6 @@ pub(crate) async fn run_suite(
         }
     }
 
-    // 段报告落位清场：上一段 / 上次运行的陈旧 outcomes.json MUST NOT 被本段误读
-    // （best-effort——目录缺席等失败不阻断，spawn 后报告在位即权威）
-    let _ = std::fs::remove_dir_all(exec_dir.join(CARGO_MUTANTS_OUT_DIR));
-    // cargo-mutants 起跑时若发现 `mutants.out` 已在位，会把**整个旧目录**改名为
-    // `mutants.out.old`（无限堆积、且是 `.gitignore` 只覆盖 `mutants.out` 时的
-    // 漏网目录）。上一行的清场已消掉这条路径；这里再兜底清一次历史残留
-    // （早前手工运行留下的），best-effort。
-    let _ = std::fs::remove_dir_all(exec_dir.join(CARGO_MUTANTS_OUT_OLD_DIR));
     // argv 先收成显式清单：同一份清单既喂 `SystemCommand`，也用于 `.cmd` sidecar
     // 的命令文本（面板「最上方显示执行的命令」面）——两处不可能漂移。
     let argv: Vec<String> = vec![

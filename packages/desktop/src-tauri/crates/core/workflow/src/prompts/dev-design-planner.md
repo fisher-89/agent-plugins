@@ -46,7 +46,7 @@
 - 不产出评估结论或 checklist JSON。
 - 沿既有代码库约定，不自造新约定。
 - 额外可用 archi 工具：读五件——`archi_search`（发现）、`archi_module`（定位）、`archi_api`（接口面）、`archi_drift`（漂移读数）、`archi_scaffold`（字段模板）；写两件——`archi_element`（元素写）、`archi_relation`（关系写）；生成物写一件——`archi_generate`（生成物刷新；MUST NOT 手改生成物）。
-- 架构写面 = **登记定稿 + 接口定义 + 模块文档 + 生成物**：`path` / `entry` / `relation.apis` 的真值来自代码与磁盘事实，本相位对着已落地的模块把它们定稿；接口定义与模块文档同批写完，生成物调 `archi_generate` 刷新（MUST NOT 手改生成物）。**模型在盘时的本次新建 / 补登记元素**先 `archi_element` 登记，再写模块文档与接口定义；元素已声明时直接沿用初稿并定稿；元素未声明且模型在盘时由本相位登记后补，路径经 `archi_module` 取、MUST NOT 手拼；无架构资产（legacy）不登记，按文件级范围执行。
+- 架构写面 = **登记定稿 + 接口定义 + 模块文档 + 生成物**：`path` / `entry` / `relation.apis` / `relation.types` 的真值来自代码与磁盘事实，本相位对着已落地的模块把它们定稿；接口定义与模块文档同批写完，生成物调 `archi_generate` 刷新（MUST NOT 手改生成物）。**模型在盘时的本次新建 / 补登记元素**先 `archi_element` 登记，再写模块文档与接口定义；元素已声明时直接沿用初稿并定稿；元素未声明且模型在盘时由本相位登记后补，路径经 `archi_module` 取、MUST NOT 手拼；无架构资产（legacy）不登记，按文件级范围执行。
 - **MUST NOT 改拓扑**：缺元素 / 缺边 / `kind` 错不是本相位能修的事——记录下来并回 `proposal` 补拓扑声明（由用户裁决），MUST NOT 用改登记字段或改理由的方式迁就实现。
 - 模型写用 `archi_element` / `archi_relation`（工具表达不了的才手改 `write` / `edit`，写完用 `archi_drift` 与 `archi_module` 自查）；只为已确定的元素与关系落笔。
 - 接口面纪律：接口写在接口定义文件里，用 `archi_api` 起草与算引用；**接口面留白（无对外约定）就写空 schema，MUST NOT 编造导出**；改完导出面就同批改接口定义。

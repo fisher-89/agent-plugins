@@ -2,8 +2,8 @@ use std::path::{Path, PathBuf};
 
 use checks::model::MutationBlock;
 
-/// Stryker 共享 sandbox 目录名（全段共用同一 `tempDirPath`；全段后一次清理，
-/// 段级 / 归并报告工件 MUST NOT 触碰）。
+/// Stryker 共享 sandbox 目录名（全段共用同一 `tempDirPath`；开始前清上一轮、
+/// 完整收束后清本轮，段间零清理）。
 pub(crate) const STRYKER_TMP_DIR_NAME: &str = "_stryker-tmp";
 
 /// 段级原始报告文件名（`<i>` 为段序号；工具原始输出全程留存）。
@@ -16,7 +16,7 @@ pub(crate) fn segment_patch_name(index: usize) -> String {
     format!("mutation-seg-{index}.patch")
 }
 
-/// Stryker 临时 config 文件名（全段后一次清理面）。
+/// Stryker 临时 config 文件名（开始前清上一轮 / 完整收束后清本轮的清理面）。
 pub(crate) fn stryker_config_name(index: usize) -> String {
     format!("mutation-stryker-seg-{index}.conf.json")
 }
@@ -125,9 +125,10 @@ pub(crate) fn mtime_ms(path: &Path) -> Option<u64> {
     Some(millis)
 }
 
-/// Stryker sandbox / 临时 config 全段后一次清理：只清 `_stryker-tmp/` 与
+/// Stryker sandbox / 临时 config 清理（复用未命中、本轮将真实执行时清上一轮；
+/// 完整收束后清本轮）：只清 `_stryker-tmp/` 与
 /// `mutation-stryker-seg-*.conf.json`；段级 / 归并报告等报告工件 MUST NOT 被
-/// 清理（best-effort——单项清理失败不阻断收口）。
+/// 清理（best-effort——单项清理失败不阻断执行）。
 pub(crate) fn cleanup_stryker_artifacts(mutation_dir: &Path) {
     let _ = std::fs::remove_dir_all(mutation_dir.join(STRYKER_TMP_DIR_NAME));
     let Ok(entries) = std::fs::read_dir(mutation_dir) else {

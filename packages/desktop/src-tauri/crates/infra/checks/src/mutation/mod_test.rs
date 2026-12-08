@@ -25,6 +25,7 @@ use super::SegmentFailure;
 use super::{
     bucket_suites, framework_name, mutation_tool, normalize_root, skip_outcome, ProcessMutation,
     EST_MUTANTS_PER_FILE, MUTATION_JOBS_DIVISOR, MUTATION_TEST_THREADS, PER_MUTANT_TIMEOUT_SECS,
+    SEGMENT_SPAWN_TIMEOUT_MS,
 };
 
 // ---------------------------------------------------------------------------
@@ -191,6 +192,12 @@ impl SpawnWindow {
         std::env::set_var("FAKE_SPAWN_PIDFILE", path);
     }
 
+    /// 可编程 sandbox 创建路径（假 Stryker 在 spawn 期间建目录——区分「开始前
+    /// 清场」与「本轮保留」的原料）。
+    pub(super) fn set_sandbox(&self, path: &Path) {
+        std::env::set_var("FAKE_SPAWN_SANDBOX", path);
+    }
+
     /// 可编程段报告写出路径（Stryker jsonReporter 直写段报告面模拟）。
     pub(super) fn set_report(&self, path: &Path) {
         std::env::set_var("FAKE_SPAWN_REPORT", path);
@@ -271,6 +278,7 @@ impl Drop for SpawnWindow {
             "FAKE_SPAWN_EXIT_ALT",
             "FAKE_SPAWN_SLEEP",
             "FAKE_SPAWN_PIDFILE",
+            "FAKE_SPAWN_SANDBOX",
             "FAKE_SPAWN_REPORT",
             "FAKE_SPAWN_CARGO_OUTCOMES",
             "FAKE_SPAWN_CARGO_OUTCOMES_ALT",
@@ -492,6 +500,9 @@ const UNIX_NODE_SHIM: &str = r#"#!/bin/sh
     printf 'cwd|%s\n' "$(pwd)"
   fi
 } >> "${FAKE_SPAWN_LOG:?}"
+if [ -n "${FAKE_SPAWN_SANDBOX:-}" ]; then
+  mkdir -p "$FAKE_SPAWN_SANDBOX"
+fi
 if [ -n "${FAKE_SPAWN_PIDFILE:-}" ]; then
   fake_winpid=$(cat "/proc/$$/winpid" 2>/dev/null || printf '%s' "$$")
   printf '%s' "$fake_winpid" > "$FAKE_SPAWN_PIDFILE"
@@ -2322,11 +2333,13 @@ async fn 中断保留失败段产物_反馈附路径() {
     // 假 node 非零退出 + 无段报告（run_segment 写盘 config 后 spawn 崩面）
     window.set_out(SEG_INTERRUPT_GARBAGE);
     window.set_exit(101);
-    // 预置 sandbox 目录（真 Stryker 建置面模拟）
+    // 预置上一轮残留 + 本轮 spawn 期间新建 sandbox（区分开始前清场与失败保留）
     let mutation_dir = foundation::layout::change_test_reports(&ws.root, ws.change)
         .join("app_vitest")
         .join("mutation");
-    fs::create_dir_all(mutation_dir.join("_stryker-tmp").join("sandbox-x")).expect("预置 sandbox");
+    let sandbox = mutation_dir.join("_stryker-tmp");
+    fs::create_dir_all(sandbox.join("stale-marker")).expect("预置上一轮 sandbox");
+    window.set_sandbox(&sandbox.join("current-run"));
 
     let files = vec!["app/src/a.ts".to_owned()];
     let output = run(&ws, &files).await.expect("中断面产 Ok 载荷");
@@ -2337,7 +2350,8 @@ async fn 中断保留失败段产物_反馈附路径() {
         "段中断收束"
     );
 
-    // 临时面在盘（config 由 run_segment 写盘、sandbox 预置——cleanup 跳过保留）
+    // 临时面在盘（config 由 run_segment 写盘、sandbox 由本轮 spawn 新建——cleanup
+    // 跳过保留）；上一轮残留已在开始前清掉
     let config_path = mutation_dir.join("mutation-stryker-seg-0.conf.json");
     assert!(
         config_path.is_file(),
@@ -2353,9 +2367,13 @@ async fn 中断保留失败段产物_反馈附路径() {
         "内置排除项在前，workspace ignore_patterns 经 bucket → segment → build_config 追加"
     );
     assert!(
-        mutation_dir.join("_stryker-tmp").is_dir(),
-        "失败桶 sandbox 在盘: {}",
-        to_posix(&mutation_dir)
+        sandbox.join("current-run").is_dir(),
+        "失败桶本轮 sandbox 在盘: {}",
+        to_posix(&sandbox)
+    );
+    assert!(
+        !sandbox.join("stale-marker").exists(),
+        "上一轮 sandbox 残留已在开始前清场"
     );
     // 反馈面：保留段 + 两条路径（sandbox 在前 + config）
     let feedback = &outcome.feedback_text;
@@ -2386,18 +2404,17 @@ async fn 成功全段_临时产物照清() {
         .join("mutation");
     let report_path = mutation_dir.join("mutation-seg-0.json");
     window.set_report(&report_path);
-    // 预置 sandbox 目录（成功后应被清理）
-    fs::create_dir_all(mutation_dir.join("_stryker-tmp").join("sandbox-x")).expect("预置 sandbox");
+    // 上一轮残留 + 本轮 spawn 期间新建 sandbox（成功后两者都应被清理）
+    let sandbox = mutation_dir.join("_stryker-tmp");
+    fs::create_dir_all(sandbox.join("stale-marker")).expect("预置上一轮 sandbox");
+    window.set_sandbox(&sandbox.join("current-run"));
 
     let files = vec!["app/src/a.ts".to_owned()];
     let output = run(&ws, &files).await.expect("成功面应成功");
     let outcome = outcome_of(output);
     assert_eq!(outcome.conclusion, MutationTestConclusion::Pass);
 
-    assert!(
-        !mutation_dir.join("_stryker-tmp").exists(),
-        "成功收束 sandbox 照清"
-    );
+    assert!(!sandbox.exists(), "成功收束 sandbox 照清（含本轮新建）");
     let leftover: Vec<_> = std::fs::read_dir(&mutation_dir)
         .into_iter()
         .flatten()
@@ -2412,6 +2429,214 @@ async fn 成功全段_临时产物照清() {
     assert!(
         mutation_dir.join("mutation.json").is_file(),
         "归并报告工件原样在位"
+    );
+}
+
+/// 全链：**复用命中零清理**——上一轮残留的 sandbox / 临时 config 原样保留，
+/// 报告工件复用、零 spawn。
+#[tokio::test]
+async fn 复用命中_不清理上一轮产物() {
+    let window = SpawnWindow::enter("reuse-no-cleanup");
+    let ws = ChainWs::with_config("reuse-no-cleanup", VITEST_CONFIG).with_summary();
+    let mutation_dir = foundation::layout::change_test_reports(&ws.root, ws.change)
+        .join("app_vitest")
+        .join("mutation");
+    fs::create_dir_all(&mutation_dir).expect("建突变报告目录");
+    let report_path = mutation_dir.join("mutation-seg-0.json");
+    fs::write(&report_path, STRYKER_SEG_PASS).expect("写新鲜段报告");
+    let sandbox = mutation_dir.join("_stryker-tmp");
+    fs::create_dir_all(sandbox.join("stale")).expect("预置上一轮 sandbox");
+    let config_path = mutation_dir.join("mutation-stryker-seg-0.conf.json");
+    fs::write(&config_path, "{}").expect("预置上一轮临时 config");
+
+    let files = vec!["app/src/a.ts".to_owned()];
+    let output = run(&ws, &files).await.expect("复用命中应成功");
+    let outcome = outcome_of(output);
+    assert_eq!(outcome.conclusion, MutationTestConclusion::Pass);
+
+    assert!(window.records().is_empty(), "复用命中零 spawn");
+    assert!(
+        sandbox.join("stale").is_dir(),
+        "复用命中 MUST NOT 清理上一轮 sandbox"
+    );
+    assert!(
+        config_path.is_file(),
+        "复用命中 MUST NOT 清理上一轮临时 config"
+    );
+    assert!(report_path.is_file(), "段报告在位");
+    assert!(mutation_dir.join("mutation.json").is_file(), "归并报告在位");
+}
+
+/// 全链：**完整成功后即时清理过程产物**——`mutants.out` 与 scratch 不在盘，
+/// 报告工件在位；最后一轮成功后不会再有下一次运行，故不能依赖下一轮清场。
+#[tokio::test]
+async fn 完整成功_过程产物即时清理() {
+    let window = SpawnWindow::enter("success-cleanup");
+    let ws = ChainWs::with_config("success-cleanup", RUST_APP_CONFIG);
+    window.install_fake_cargo(&ws.root.join("app"));
+    window.set_cargo_outcomes(CARGO_SEG_PASS);
+    let exec_dir = ws.root.join("app");
+    let scratch = exec_dir.join("target").join("mutants-scratch");
+    fs::create_dir_all(scratch.join("stale")).expect("预置 scratch");
+    fs::write(exec_dir.join("target").join("keep.txt"), "keep").expect("预置 target 哨兵");
+
+    let files = vec!["app/src/lib.rs".to_owned()];
+    let output = run(&ws, &files).await.expect("成功面应成功");
+    let outcome = outcome_of(output);
+    assert_eq!(outcome.conclusion, MutationTestConclusion::Pass);
+
+    assert!(
+        !exec_dir.join("mutants.out").exists(),
+        "成功后 mutants.out 即时清理"
+    );
+    assert!(!scratch.join("stale").exists(), "成功后 scratch 即时清理");
+    assert!(
+        exec_dir.join("target").join("keep.txt").is_file(),
+        "target 其他内容不触碰"
+    );
+    let mutation_dir = foundation::layout::change_test_reports(&ws.root, ws.change)
+        .join("app_rust")
+        .join("mutation");
+    assert!(
+        mutation_dir.join("mutation-seg-0.json").is_file(),
+        "段报告在位"
+    );
+    assert!(mutation_dir.join("mutation.json").is_file(), "归并报告在位");
+}
+
+/// 全链：**未达阈值的完整执行同样清理过程产物**——「成功」按执行完整性判定，
+/// 不按门禁 pass/fail。
+#[tokio::test]
+async fn 完整执行未达阈值_过程产物照清() {
+    let window = SpawnWindow::enter("threshold-fail-cleanup");
+    let ws = ChainWs::with_config("threshold-fail-cleanup", RUST_APP_CONFIG);
+    window.install_fake_cargo(&ws.root.join("app"));
+    window.set_cargo_outcomes(CARGO_SEG_FAIL);
+    let exec_dir = ws.root.join("app");
+
+    let files = vec!["app/src/lib.rs".to_owned()];
+    let output = run(&ws, &files).await.expect("完整执行应产 Ok 载荷");
+    let outcome = outcome_of(output);
+    assert_eq!(
+        outcome.conclusion,
+        MutationTestConclusion::Fail,
+        "score 未达阈值"
+    );
+
+    assert!(
+        !exec_dir.join("mutants.out").exists(),
+        "完整执行（Fail 结论）也清理 mutants.out"
+    );
+}
+
+/// 全链：**cargo-mutants 复用命中零清理**——`mutants.out` / scratch 原样保留，
+/// 报告工件复用、零 spawn。
+#[tokio::test]
+async fn cargo复用命中_不清理过程产物() {
+    let window = SpawnWindow::enter("cargo-reuse-no-cleanup");
+    let ws = ChainWs::with_config("cargo-reuse-no-cleanup", RUST_APP_CONFIG);
+    window.install_fake_cargo(&ws.root.join("app"));
+    let exec_dir = ws.root.join("app");
+    let stale_out = exec_dir.join("mutants.out");
+    fs::create_dir_all(&stale_out).expect("预置 mutants.out");
+    fs::write(stale_out.join("outcomes.json"), CARGO_SEG_FAIL).expect("写上一轮 outcomes");
+    let scratch = exec_dir.join("target").join("mutants-scratch");
+    fs::create_dir_all(scratch.join("stale")).expect("预置 scratch");
+
+    // 复用门口径是 mtime：段报告必须比预置过程产物新
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    let mutation_dir = foundation::layout::change_test_reports(&ws.root, ws.change)
+        .join("app_rust")
+        .join("mutation");
+    fs::create_dir_all(&mutation_dir).expect("建突变报告目录");
+    let report_path = mutation_dir.join("mutation-seg-0.json");
+    fs::write(&report_path, CARGO_SEG_PASS).expect("写新鲜段报告");
+
+    let files = vec!["app/src/lib.rs".to_owned()];
+    let output = run(&ws, &files).await.expect("复用命中应成功");
+    let outcome = outcome_of(output);
+    assert_eq!(outcome.conclusion, MutationTestConclusion::Pass);
+
+    assert!(window.records().is_empty(), "复用命中零 spawn");
+    assert!(
+        stale_out.join("outcomes.json").is_file(),
+        "复用命中 MUST NOT 清理 mutants.out"
+    );
+    assert!(
+        scratch.join("stale").is_dir(),
+        "复用命中 MUST NOT 清理 scratch"
+    );
+    assert!(report_path.is_file(), "段报告在位");
+}
+
+/// 全链：**中断回读的部分成果保留证据**——超时后从增量成果回读（`recovered`），
+/// 过程产物 MUST NOT 清理；部分成果报告照常落盘并携 `partial` 标记。
+#[tokio::test(start_paused = true)]
+async fn 部分回读_过程产物保留() {
+    let window = SpawnWindow::enter("partial-recovery");
+    let ws = ChainWs::with_config("partial-recovery", RUST_APP_CONFIG);
+    window.install_fake_cargo(&ws.root.join("app"));
+    window.set_sleep(1);
+    let pid_file = ws.root.join("cargo-partial-recovery-pid.txt");
+    window.set_pidfile(&pid_file);
+    let exec_dir = ws.root.join("app");
+
+    let files = vec!["app/src/lib.rs".to_owned()];
+    let ws_root = ws.root_str();
+    let ws_change = ws.change;
+    let runner = tokio::spawn(async move {
+        ProcessMutation::new()
+            .run(
+                &ws_root,
+                ws_change,
+                &files,
+                "diff --git a/app/src/lib.rs b/app/src/lib.rs\n",
+                foundation::cancel::CancelFlag::never(),
+                None,
+            )
+            .await
+    });
+
+    let pid = wait_pid(&pid_file, std::time::Duration::from_secs(60)).await;
+    // 增量成果在执行过程中产生（spawn 已过开始前清场，不会误删）
+    let out = exec_dir.join("mutants.out");
+    fs::create_dir_all(&out).expect("建 mutants.out");
+    fs::write(
+        out.join("caught.txt"),
+        "src/a.rs:1:1: replace x with 0\nsrc/a.rs:2:1: replace y with 1\n",
+    )
+    .expect("写 caught");
+    fs::write(out.join("missed.txt"), "src/b.rs:3:1: replace z with 2\n").expect("写 missed");
+    tokio::time::advance(std::time::Duration::from_millis(
+        SEGMENT_SPAWN_TIMEOUT_MS + 60_000,
+    ))
+    .await;
+    let _ = pid;
+
+    let output = runner
+        .await
+        .expect("运行任务应正常结束")
+        .expect("回读成功应产 Ok 载荷");
+    let outcome = outcome_of(output);
+    assert_eq!(
+        outcome.conclusion,
+        MutationTestConclusion::Fail,
+        "2 caught / 1 missed 未达 80 阈值"
+    );
+    assert!(
+        out.join("caught.txt").is_file() && out.join("missed.txt").is_file(),
+        "部分回读的过程产物 MUST NOT 清理（证据保留）"
+    );
+    let mutation_dir = foundation::layout::change_test_reports(&ws.root, ws.change)
+        .join("app_rust")
+        .join("mutation");
+    let raw =
+        fs::read_to_string(mutation_dir.join("mutation-seg-0.json")).expect("部分成果段报告在盘");
+    let value: serde_json::Value = serde_json::from_str(&raw).expect("部分成果报告可解析");
+    assert_eq!(
+        value["partial"],
+        serde_json::json!(true),
+        "部分成果报告携 partial 标记: {raw}"
     );
 }
 
@@ -2812,11 +3037,13 @@ async fn 取消后stryker临时面保留_保留段与路径在案() {
     window.set_sleep(1); // 记录后自旋挂起（段执行体恒活，运行中窗口可置位）
     let pid_file = ws.root.join("node-cancel-retain-pid.txt");
     window.set_pidfile(&pid_file);
-    // 预置 sandbox 目录（真 Stryker 建置面模拟——保留断言原料在盘）
+    // 预置上一轮残留 + 本轮 spawn 期间新建 sandbox（区分开始前清场与失败保留）
     let mutation_dir = foundation::layout::change_test_reports(&ws.root, ws.change)
         .join("app_vitest")
         .join("mutation");
-    fs::create_dir_all(mutation_dir.join("_stryker-tmp").join("sandbox-x")).expect("预置 sandbox");
+    let sandbox = mutation_dir.join("_stryker-tmp");
+    fs::create_dir_all(sandbox.join("stale-marker")).expect("预置上一轮 sandbox");
+    window.set_sandbox(&sandbox.join("current-run"));
 
     let files = vec!["app/src/a.ts".to_owned()];
     let cancel = foundation::cancel::CancelFlag::never();
@@ -2870,9 +3097,13 @@ async fn 取消后stryker临时面保留_保留段与路径在案() {
         to_posix(&config_path)
     );
     assert!(
-        mutation_dir.join("_stryker-tmp").is_dir(),
-        "取消桶 sandbox `_stryker-tmp` 在盘: {}",
-        to_posix(&mutation_dir)
+        sandbox.join("current-run").is_dir(),
+        "取消桶本轮 sandbox 在盘: {}",
+        to_posix(&sandbox)
+    );
+    assert!(
+        !sandbox.join("stale-marker").exists(),
+        "上一轮 sandbox 残留已在开始前清场"
     );
 
     // 保留纪律与 `Interrupted` 同型：临时面在盘（供单段复现），stopped 面不写
