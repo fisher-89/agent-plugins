@@ -1,3 +1,4 @@
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -86,9 +87,10 @@ pub(crate) struct StrykerSegment<'a> {
 /// 全段共用、`concurrency` = 半 CPU）→ 本地 `@stryker-mutator/core` 入口经
 /// `node <entry> run <config>` 直启（不经 npx——npx 对 pnpm sh shim 的裸名解析
 /// 会把基于 cwd 的 `../@stryker-mutator/core` 指到错误的祖先目录）→
-/// `exec::run_shell` 执行（超时 / 双管道 / 进程树击杀 / 取消单点驻 exec）→ 读回
-/// 段原始报告（jsonReporter 直写段报告路径）。sandbox 清理归编排面（复用未命中
-/// 时清上一轮、完整收束后清本轮；段间零清理）。
+/// `exec::run_shell` 执行（超时 / 双管道 / 进程树击杀 / 取消单点驻 exec；spawn
+/// 环境补 pnpm hoist 点的 `NODE_PATH` 兜底，见 [`node_path_env`]）→ 读回段原始
+/// 报告（jsonReporter 直写段报告路径）。sandbox 清理归编排面（复用未命中时清上
+/// 一轮、完整收束后清本轮；段间零清理）。
 ///
 /// **入口解析基准与 spawn cwd 分离**：入口从测试执行目录（`entry_cwd`，依赖
 /// 所在处）向上解析，spawn 却落在 `suite_cwd`（sandbox 根，可能高于测试目录）——
@@ -105,6 +107,7 @@ pub(crate) async fn run_suite(
     // 程序，先查 PATH / node_modules）
     ensure_on_path("node").map_err(SegmentFailure::Fatal)?;
     let stryker_entry = resolve_stryker_entry(segment.entry_cwd).map_err(SegmentFailure::Fatal)?;
+    let node_path = node_path_env(segment.entry_cwd);
 
     // 突变数估算：文件总行数 × 密度（Stryker 无 `--list` 等价物，只能靠密度）。
     let total_lines: usize = segment
@@ -145,7 +148,7 @@ pub(crate) async fn run_suite(
         SystemCommand::script(&command).with_node_version(segment.entry_cwd),
         exec::RunOptions {
             cwd: Some(segment.suite_cwd.to_path_buf()),
-            env: Vec::new(),
+            env: node_path,
             timeout: Duration::from_millis(spawn_timeout_ms),
             cancel,
             // 突变面零重试（同 cargo-mutants 口径）
@@ -267,6 +270,53 @@ fn resolve_stryker_entry(entry_cwd: &Path) -> Result<PathBuf, String> {
         "突变执行器不可达：未在 {} 及祖先 node_modules 中找到 @stryker-mutator/core，请先安装依赖（pnpm install / npm install）后重试",
         to_posix(entry_cwd)
     ))
+}
+
+/// spawn 依赖解析环境（`NODE_PATH`）：Stryker 的测试运行器以 `process.cwd()`
+/// 为基准做裸名解析（jest-runner 的 `require.resolve(<testEnvironment>,
+/// { paths: [cwd] })`；vitest-runner 的 `createRequire(cwd/package.json)` 同型），
+/// 而 spawn cwd 是 sandbox 根、不一定是依赖安装处。pnpm 隔离布局把项目未直接
+/// 声明的包只挂在虚拟仓 hoist 目录 `node_modules/.pnpm/node_modules`——它不在
+/// cwd 的 `node_modules` 祖先链上，裸名解析得 `MODULE_NOT_FOUND`
+/// （`jest-environment-jsdom` 实测）。包管理器生成的 `.bin` 垫片正是靠注入同款
+/// `NODE_PATH` 兜底（`npx --prefix <测试目录>` 可跑通即此因）；本函数按安装目录
+/// 祖先链重建该兜底面。`NODE_PATH` 只参与常规查找失败后的全局兜底序（深者在前），
+/// 不改变 `node <entry>` 直启形态。
+fn node_path_env(entry_cwd: &Path) -> Vec<(OsString, OsString)> {
+    joined_node_path(&node_path_entries(entry_cwd))
+}
+
+/// 兜底目录 → spawn 环境：拼接既有 `NODE_PATH`（保序在前——`.bin` 垫片同式：先
+/// 环境值、后补目录）；零目录不注入。
+fn joined_node_path(entries: &[PathBuf]) -> Vec<(OsString, OsString)> {
+    if entries.is_empty() {
+        return Vec::new();
+    }
+    let mut paths: Vec<PathBuf> = std::env::var_os("NODE_PATH")
+        .map(|value| std::env::split_paths(&value).collect())
+        .unwrap_or_default();
+    paths.extend(entries.iter().cloned());
+    std::env::join_paths(paths)
+        .map(|value| vec![(OsString::from("NODE_PATH"), value)])
+        .unwrap_or_default()
+}
+
+/// 安装目录祖先链上的解析兜底目录（深者在前）：每层 `node_modules` 及其 pnpm
+/// 虚拟仓 hoist 目录 `node_modules/.pnpm/node_modules`（仅取在盘项）。
+fn node_path_entries(entry_cwd: &Path) -> Vec<PathBuf> {
+    let mut entries: Vec<PathBuf> = Vec::new();
+    for dir in entry_cwd.ancestors() {
+        let node_modules = dir.join("node_modules");
+        if !node_modules.is_dir() {
+            continue;
+        }
+        let hoisted = node_modules.join(".pnpm").join("node_modules");
+        if hoisted.is_dir() {
+            entries.push(hoisted);
+        }
+        entries.push(node_modules);
+    }
+    entries
 }
 
 /// 临时 config 组装（CLI `generateTempConfig` 口径的桌面段化形态：`mutate` = 段

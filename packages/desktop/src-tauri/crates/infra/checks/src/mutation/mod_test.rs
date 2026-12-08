@@ -499,6 +499,7 @@ const UNIX_NODE_SHIM: &str = r#"#!/bin/sh
   else
     printf 'cwd|%s\n' "$(pwd)"
   fi
+  printf 'env|NODE_PATH=%s\n' "${NODE_PATH:-<unset>}"
 } >> "${FAKE_SPAWN_LOG:?}"
 if [ -n "${FAKE_SPAWN_SANDBOX:-}" ]; then
   mkdir -p "$FAKE_SPAWN_SANDBOX"

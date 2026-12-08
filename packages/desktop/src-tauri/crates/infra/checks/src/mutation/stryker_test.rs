@@ -9,8 +9,8 @@ use super::super::report::to_posix;
 use super::super::stryker_concurrency;
 use super::super::{SegmentFailure, SEGMENT_SPAWN_TIMEOUT_MS};
 use super::{
-    build_config, ensure_on_path, plugin_package, relative_to_cwd, resolve_stryker_entry,
-    run_suite, test_runner, StrykerSegment,
+    build_config, ensure_on_path, joined_node_path, node_path_entries, plugin_package,
+    relative_to_cwd, resolve_stryker_entry, run_suite, test_runner, StrykerSegment,
 };
 
 /// Stryker 段报告 canned（metrics 面：9 killed + 1 survived / total 10——
@@ -204,6 +204,49 @@ fn 入口解析_本包祖先与缺失() {
         "Err 记因可修面: {error}"
     );
     assert!(error.contains("请先安装依赖"), "携修复引导: {error}");
+}
+
+/// 正向：**依赖解析兜底目录**——安装目录祖先链的 `node_modules` 与 pnpm hoist
+/// 目录按「深者在前」收集；无 `.pnpm` 的祖先只出 `node_modules`；零目录不注入
+/// 环境变量。
+#[test]
+fn node_path兜底目录_祖先链深者在前与hoist优先() {
+    let tmp = tempfile::Builder::new()
+        .prefix("checks-mutation-stryker-node-path-")
+        .tempdir()
+        .expect("创建临时目录失败");
+    let root = tmp.path();
+    let entry_cwd = root.join("app").join("jest");
+    let hoisted = entry_cwd
+        .join("node_modules")
+        .join(".pnpm")
+        .join("node_modules");
+    fs::create_dir_all(&hoisted).expect("建 pnpm hoist 目录");
+    fs::create_dir_all(root.join("node_modules")).expect("建 workspace node_modules");
+
+    // 只断言 fixture 树内条目（系统临时目录的祖先不在本用例断言面）
+    let entries: Vec<PathBuf> = node_path_entries(&entry_cwd)
+        .into_iter()
+        .filter(|path| path.starts_with(root))
+        .collect();
+    assert_eq!(
+        entries,
+        vec![
+            hoisted.clone(),
+            entry_cwd.join("node_modules"),
+            root.join("node_modules"),
+        ],
+        "hoist 目录先于本层 node_modules；无 .pnpm 的祖先只出 node_modules"
+    );
+
+    assert!(joined_node_path(&[]).is_empty(), "零目录 → 零注入");
+    let injected = joined_node_path(std::slice::from_ref(&hoisted));
+    let value = &injected[0].1;
+    assert_eq!(injected[0].0, std::ffi::OsString::from("NODE_PATH"));
+    assert!(
+        std::env::split_paths(value).any(|path| path == hoisted),
+        "兜底目录进 NODE_PATH: {value:?}"
+    );
 }
 
 /// 正向：runner / 插件包映射（CLI `resolveTestRunner` / `resolvePluginPackage`
@@ -484,6 +527,13 @@ async fn 入口解析用测试cwd_spawn用沙箱cwd() {
     fs::create_dir_all(&test_cwd).expect("建测试执行目录");
     let mutation_dir = root.join("reports").join("mutation");
     fs::create_dir_all(&mutation_dir).expect("建突变报告目录");
+    // pnpm 虚拟仓 hoist 目录：测试环境包（如 jest-environment-jsdom）只挂这里，
+    // 不在 sandbox cwd 的 node_modules 祖先链上
+    let hoisted = test_cwd
+        .join("node_modules")
+        .join(".pnpm")
+        .join("node_modules");
+    fs::create_dir_all(&hoisted).expect("建 pnpm hoist 目录");
 
     let window = SpawnWindow::enter("stryker-split");
     window.install_stryker(&test_cwd);
@@ -527,6 +577,28 @@ async fn 入口解析用测试cwd_spawn用沙箱cwd() {
         .expect("spawn cwd 捕获")
         .replace('\\', "/");
     assert_eq!(cwd, to_posix(&sandbox), "spawn cwd = 沙箱根（非测试 cwd）");
+
+    // 依赖解析兜底：安装目录祖先链的 node_modules 与 pnpm hoist 目录进 NODE_PATH
+    let node_path = records[0]
+        .env
+        .iter()
+        .find(|(key, _)| key == "NODE_PATH")
+        .map(|(_, value)| value.clone())
+        .expect("spawn 环境携 NODE_PATH");
+    let normalized = |path: &Path| path.to_string_lossy().replace('\\', "/");
+    let entries: Vec<String> = std::env::split_paths(std::ffi::OsStr::new(&node_path))
+        .map(|path| normalized(&path))
+        .collect();
+    assert!(
+        entries.iter().any(|entry| entry == &normalized(&hoisted)),
+        "hoist 目录进 NODE_PATH（测试环境包兜底解析）: {entries:?}"
+    );
+    assert!(
+        entries
+            .iter()
+            .any(|entry| entry == &normalized(&test_cwd.join("node_modules"))),
+        "安装处 node_modules 进 NODE_PATH: {entries:?}"
+    );
 }
 
 /// 异常：**非零退出 → 输出捕获 + 中断**——假 spawn 可编程非零退出（退出码 3）
