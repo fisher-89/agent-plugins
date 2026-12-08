@@ -16,7 +16,11 @@ import type {
   SessionPage,
   SessionSummary,
 } from '../../types/dto';
-import type { ArchiElement } from '../../types/generated/bindings';
+import type {
+  ArchiElement,
+  ArchiInterfaceAsset,
+  ArchiModuleDetail,
+} from '../../types/generated/bindings';
 import { ChangeDetailView } from './change-detail-view';
 import { mountMaterials } from './flow/attachments';
 
@@ -98,6 +102,7 @@ const ARCHI_ELEMENTS = [
     fqn: 'App',
     kind: 'package' as const,
     gate: 'off' as const,
+    api: 'declared' as const,
     path: [],
     summary: null,
     metadata: {},
@@ -111,6 +116,7 @@ const ARCHI_ELEMENTS = [
     fqn: 'App.Auth',
     kind: 'composite' as const,
     gate: 'strict' as const,
+    api: 'declared' as const,
     path: [],
     summary: null,
     metadata: {},
@@ -121,6 +127,58 @@ const ARCHI_ELEMENTS = [
     mark: 'none' as const,
   },
 ];
+
+/** 接口资产的「不在盘」八字段（本套件不切公共面，取空态）。 */
+function interfaceAsset(): ArchiInterfaceAsset {
+  return {
+    path: '.dev-team/architecture/models/App.schema.json',
+    present: false,
+    bytes: 0,
+    ops: [],
+    types: [],
+    reexports: [],
+    categories: {},
+    abstract: '接口未写（`.schema.json` 不在盘）',
+  };
+}
+
+/**
+ * `archi_module` 应答：`ArchiModuleDetail` 十字段全给。
+ *
+ * 返回类型标注是**防漂移手段**：`assets` 是必填字段，而 `architecture-node.tsx` 在
+ * `ArchitectureNodeViews` 渲染期即求值 `module.detail?.assets.interface`，缺它抛
+ * `TypeError` 使详情页整树卸载。
+ */
+function moduleDetailOf(fqn: string): ArchiModuleDetail {
+  return {
+    element: { ...ARCHI_ELEMENTS[0], fqn },
+    dependsOn: [],
+    dependedBy: [],
+    children: [],
+    doc: null,
+    api: { status: 'none', contractPath: null, schemaPath: null, generatedPath: null },
+    resolvedEntry: { path: null, absence: 'undeclared', problem: '未声明 `entry`' },
+    fileHash: `sha256:${'b'.repeat(64)}`,
+    assets: {
+      topology: {
+        file: '.dev-team/architecture/graph/model/01-core.toml',
+        line: 2,
+        out: 0,
+        in: 0,
+      },
+      interface: interfaceAsset(),
+      doc: {
+        path: '.dev-team/architecture/models/App.md',
+        present: false,
+        bytes: 0,
+        lines: 0,
+        headings: [],
+      },
+    },
+    reading: '拓扑看 file/line 与出入边、接口看 `assets.interface` 的键名。',
+  };
+}
+
 let releaseDetail: (() => void) | null = null;
 
 interface DetailFixture {
@@ -178,15 +236,7 @@ function detailIpc(command: string, args: Record<string, unknown> = {}): Promise
     });
   }
   if (command === 'archi_module') {
-    return Promise.resolve({
-      element: { ...ARCHI_ELEMENTS[0] },
-      dependsOn: [],
-      dependedBy: [],
-      children: [],
-      docs: [],
-      warnings: [],
-      api: { status: 'none', contractPath: null, schemaPath: null, generatedPath: null },
-    });
+    return Promise.resolve(moduleDetailOf(ARCHI_ELEMENTS[0].fqn));
   }
   if (command === 'archi_set_gate') return Promise.resolve(null);
   // 通用 Agent 面板面（desktop-change-chat）：发起提前 resolve 的 running 轮行、

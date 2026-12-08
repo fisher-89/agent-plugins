@@ -1,0 +1,44 @@
+$ pnpm run server:check && pnpm run bindings:export && pnpm run client:check
+$ cargo fmt --all --manifest-path src-tauri/Cargo.toml && cargo clippy --fix --allow-dirty --workspace --all-targets --manifest-path src-tauri/Cargo.toml
+    Checking agent v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-api-tab-schema-tree\packages\desktop\src-tauri\crates\core\agent)
+    Checking watch v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-api-tab-schema-tree\packages\desktop\src-tauri\crates\infra\watch)
+    Checking specta-zod v0.0.4 (D:\Projects\_worktrees\wps-claude-plugin\archi-api-tab-schema-tree\packages\desktop\src-tauri\crates\tools\specta-zod-patched)
+    Checking checks v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-api-tab-schema-tree\packages\desktop\src-tauri\crates\core\checks)
+    Checking archi v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-api-tab-schema-tree\packages\desktop\src-tauri\crates\core\archi)
+    Checking exec v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-api-tab-schema-tree\packages\desktop\src-tauri\crates\infra\exec)
+    Checking config v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-api-tab-schema-tree\packages\desktop\src-tauri\crates\core\config)
+    Checking foundation v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-api-tab-schema-tree\packages\desktop\src-tauri\crates\core\foundation)
+    Checking notification v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-api-tab-schema-tree\packages\desktop\src-tauri\crates\core\notification)
+    Checking agent-runtime v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-api-tab-schema-tree\packages\desktop\src-tauri\crates\infra\agent)
+    Checking checks-runtime v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-api-tab-schema-tree\packages\desktop\src-tauri\crates\infra\checks)
+    Checking archi-runtime v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-api-tab-schema-tree\packages\desktop\src-tauri\crates\infra\archi)
+    Checking vcs-runtime v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-api-tab-schema-tree\packages\desktop\src-tauri\crates\infra\vcs)
+    Checking orchestration v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-api-tab-schema-tree\packages\desktop\src-tauri\crates\core\orchestration)
+    Checking workflow v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-api-tab-schema-tree\packages\desktop\src-tauri\crates\core\workflow)
+    Checking store v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-api-tab-schema-tree\packages\desktop\src-tauri\crates\infra\store)
+    Checking dev-team v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-api-tab-schema-tree\packages\desktop\src-tauri)
+    Checking export-bindings v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-api-tab-schema-tree\packages\desktop\src-tauri\crates\tools\export-bindings)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 42.81s
+$ cargo run --quiet -p export-bindings --manifest-path src-tauri/Cargo.toml && pnpm run bindings:zod-check
+[zod-bindings] degraded: agentStart.onEvent — channel: 非 JSON 可表达，跳过值校验
+[zod-bindings] degraded: agentSessionWatch.onEvent — channel: 非 JSON 可表达，跳过值校验
+[zod-bindings] degraded: changeFlowStart.onEvent — channel: 非 JSON 可表达，跳过值校验
+[zod-bindings] degraded: changeFlowWatch.onEvent — channel: 非 JSON 可表达，跳过值校验
+[zod-bindings] degraded: watchSubscribe.onEvent — channel: 非 JSON 可表达，跳过值校验
+[zod-bindings] degraded: notificationSubscribe.onEvent — channel: 非 JSON 可表达，跳过值校验
+$ tsc --noEmit -p tsconfig.zod.json
+$ vp check --fix && knip
+[1m[33mwarn:[39m[0m Lint or type warnings found
+! typescript(unbound-method): Avoid referencing unbound methods which may cause unintentional scoping of `this`.
+     ,-[src/views/architecture/components/dashboard/api-panel.test.tsx:641:13]
+ 640 |   it('应在四态切换与三级展开的全流程中零 invoke', () => {
+ 641 |     const { rerender } = renderPanel({ asset: null, loading: true });
+     :             ^^^^^^^^
+ 642 |     expect(screen.getByTestId('archi-api-loading')).toBeTruthy();
+     `----
+  help: If your function does not access `this`, you can annotate it with `this: void`, or consider using an arrow function instead.
+
+Found 0 errors and 1 warning in 290 files (1.7s, 16 threads)
+[1m[94mpass:[39m[0m Formatting completed for checked files [2m(3.5s)[0m
+Configuration hints (1)
+src/**/*.i.ts    knip.json  Remove from ignore

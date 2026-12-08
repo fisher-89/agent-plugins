@@ -1,0 +1,62 @@
+import type { ArchiRelation } from '@/types/generated/bindings';
+
+/**
+ * 入向反查的索引形态：名字 → 声明使用它的元素 FQN。
+ *
+ * 两张表**互不充抵**：操作名只查 `apis`，类型名与透传名只查 `types`（模型侧只有这两张清单，
+ * 透传键在模型侧也只能声明成「类型 / 定义名」）。并成一张「名字 → 声明者」的表会把「透传查
+ * 哪张」这条判据藏进实现，调用点也就失去了显式选表的机会——同名同时出现在两张清单里时，两表
+ * 各自记该声明者，但不跨表串。
+ */
+export interface SurfaceUsage {
+  /** 操作名 → 声明使用它的元素 FQN（去重、字典序） */
+  apis: Map<string, string[]>;
+  /** 类型 / 定义名 → 声明使用它的元素 FQN（去重、字典序） */
+  types: Map<string, string[]>;
+}
+
+/** 把一条关系的名字清单摊进表（同一 `from` 对同名只记一次）。 */
+function collect(into: Map<string, Set<string>>, names: string[], from: string): void {
+  for (const name of names) {
+    const callers = into.get(name);
+    if (callers === undefined) {
+      into.set(name, new Set([from]));
+    } else {
+      callers.add(from);
+    }
+  }
+}
+
+/** Set 表 → 字典序数组表（键序取首次出现序）。 */
+function freeze(into: Map<string, Set<string>>): Map<string, string[]> {
+  const frozen = new Map<string, string[]>();
+  for (const [name, callers] of into) {
+    frozen.set(
+      name,
+      [...callers].sort((left, right) => left.localeCompare(right)),
+    );
+  }
+  return frozen;
+}
+
+/**
+ * 关系清单 → 名字 → 声明者：入向反查的**单点**（角标与模块清单同一取法，分头各算会让计数与
+ * 清单漂移）。
+ *
+ * 只看 `to === fqn` 的声明（入向：别人依赖我，不是我依赖别人），按 `apis` / `types` 两张清单
+ * 摊平；声明者按**元素**去重（同一 `from` 重复写同名只记一次），值按 `localeCompare` 字典序。
+ * 零 IO、零命令、确定性。
+ *
+ * MUST NOT 读 schema 的 `$ref`：`$ref` 是接口内部的引用关系，任何 `$ref` 都不等同于模块依赖
+ * 声明。
+ */
+export function surfaceUsage(relations: ArchiRelation[], fqn: string): SurfaceUsage {
+  const apis = new Map<string, Set<string>>();
+  const types = new Map<string, Set<string>>();
+  for (const relation of relations) {
+    if (relation.to !== fqn) continue;
+    collect(apis, relation.apis, relation.from);
+    collect(types, relation.types, relation.from);
+  }
+  return { apis: freeze(apis), types: freeze(types) };
+}

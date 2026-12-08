@@ -13,6 +13,8 @@ import type {
 } from './types/dto';
 import type {
   ArchiElement,
+  ArchiInterfaceAsset,
+  ArchiModuleDetail,
   CodeStatsReport,
   Notification,
   WorkspaceConfigReport,
@@ -211,6 +213,7 @@ const ARCHI_ELEMENTS = [
     fqn: 'App',
     kind: 'package' as const,
     gate: 'off' as const,
+    api: 'declared' as const,
     path: [],
     summary: null,
     metadata: {},
@@ -224,6 +227,7 @@ const ARCHI_ELEMENTS = [
     fqn: 'App.Auth',
     kind: 'composite' as const,
     gate: 'strict' as const,
+    api: 'declared' as const,
     path: ['./src/auth/'],
     summary: '认证域',
     metadata: {},
@@ -234,6 +238,57 @@ const ARCHI_ELEMENTS = [
     mark: 'none' as const,
   },
 ];
+
+/** 接口资产的「不在盘」八字段（本套件不切公共面，取空态）。 */
+function interfaceAsset(): ArchiInterfaceAsset {
+  return {
+    path: '.dev-team/architecture/models/App.schema.json',
+    present: false,
+    bytes: 0,
+    ops: [],
+    types: [],
+    reexports: [],
+    categories: {},
+    abstract: '接口未写（`.schema.json` 不在盘）',
+  };
+}
+
+/**
+ * `archi_module` 应答：`ArchiModuleDetail` 十字段全给。
+ *
+ * 返回类型标注是**防漂移手段**：`assets` 是必填字段，而 `architecture-node.tsx` 在
+ * `ArchitectureNodeViews` 渲染期即求值 `module.detail?.assets.interface`，缺它抛
+ * `TypeError` 使整树卸载（`body` 空 `<div />`）。
+ */
+function moduleDetailOf(fqn: string): ArchiModuleDetail {
+  return {
+    element: { ...ARCHI_ELEMENTS[0], fqn },
+    dependsOn: [],
+    dependedBy: [],
+    children: [],
+    doc: null,
+    api: { status: 'none', contractPath: null, schemaPath: null, generatedPath: null },
+    resolvedEntry: { path: null, absence: 'undeclared', problem: '未声明 `entry`' },
+    fileHash: `sha256:${'b'.repeat(64)}`,
+    assets: {
+      topology: {
+        file: '.dev-team/architecture/graph/model/01-core.toml',
+        line: 2,
+        out: 0,
+        in: 0,
+      },
+      interface: interfaceAsset(),
+      doc: {
+        path: '.dev-team/architecture/models/App.md',
+        present: false,
+        bytes: 0,
+        lines: 0,
+        headings: [],
+      },
+    },
+    reading: '拓扑看 file/line 与出入边、接口看 `assets.interface` 的键名。',
+  };
+}
 
 // 构建模式单源（IPC `app_environment`）：默认 dev fixture（徽标在场、更新检查
 // 不发起）；需检查路径的用例切 'prod'；另备 reject / pending / null / 非法载荷
@@ -358,15 +413,7 @@ function mockIpc() {
         return Promise.resolve(0);
       }
       if (command === 'archi_module') {
-        return Promise.resolve({
-          element: ARCHI_ELEMENTS[0],
-          dependsOn: [],
-          dependedBy: [],
-          children: [],
-          docs: [],
-          warnings: [],
-          api: { status: 'none', contractPath: null, schemaPath: null, generatedPath: null },
-        });
+        return Promise.resolve(moduleDetailOf(ARCHI_ELEMENTS[0].fqn));
       }
       return Promise.resolve(null);
     },

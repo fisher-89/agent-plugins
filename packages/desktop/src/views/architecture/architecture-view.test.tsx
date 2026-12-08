@@ -1,7 +1,13 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 
-import type { ArchiElement, SessionPage, TurnSummary } from '../../types/dto';
+import type {
+  ArchiElement,
+  ArchiInterfaceAsset,
+  ArchiModuleDetail,
+  SessionPage,
+  TurnSummary,
+} from '../../types/dto';
 import { ArchitectureView } from './architecture-view';
 
 /**
@@ -104,6 +110,57 @@ function element(fqn: string): ArchiElement {
   };
 }
 
+/** 接口资产的「不在盘」八字段（本套件不切公共面，取空态且不改变既有断言）。 */
+function interfaceAsset(): ArchiInterfaceAsset {
+  return {
+    path: '.dev-team/architecture/models/App.schema.json',
+    present: false,
+    bytes: 0,
+    ops: [],
+    types: [],
+    reexports: [],
+    categories: {},
+    abstract: '接口未写（`.schema.json` 不在盘）',
+  };
+}
+
+/**
+ * `archi_module` 应答：`ArchiModuleDetail` 十字段全给。
+ *
+ * 返回类型标注是**防漂移手段**：`assets` 是必填字段，而 `architecture-node.tsx` 在
+ * `ArchitectureNodeViews` 渲染期即求值 `module.detail?.assets.interface`（JSX children
+ * 表达式，不是切到分段才求值），缺它抛 `TypeError` 并卸载整树。
+ */
+function moduleDetailOf(fqn: string): ArchiModuleDetail {
+  return {
+    element: element(fqn),
+    dependsOn: [],
+    dependedBy: [],
+    children: [],
+    doc: null,
+    api: { status: 'none', contractPath: null, schemaPath: null, generatedPath: null },
+    resolvedEntry: { path: null, absence: 'undeclared', problem: '未声明 `entry`' },
+    fileHash: `sha256:${'b'.repeat(64)}`,
+    assets: {
+      topology: {
+        file: '.dev-team/architecture/graph/model/01-core.toml',
+        line: 2,
+        out: 0,
+        in: 0,
+      },
+      interface: interfaceAsset(),
+      doc: {
+        path: '.dev-team/architecture/models/App.md',
+        present: false,
+        bytes: 0,
+        lines: 0,
+        headings: [],
+      },
+    },
+    reading: '拓扑看 file/line 与出入边、接口看 `assets.interface` 的键名。',
+  };
+}
+
 function turn(turnId: number, status: TurnSummary['status'], sessionId: string): TurnSummary {
   return {
     turnId,
@@ -155,21 +212,23 @@ beforeEach(() => {
     if (command === 'archi_graph') {
       return Promise.resolve({
         elements: [element('App'), element('App.Auth')],
-        relations: [{ from: 'App.Auth', to: 'App', description: null, mark: 'none', reason: null }],
+        relations: [
+          {
+            from: 'App.Auth',
+            to: 'App',
+            description: null,
+            mark: 'none',
+            reason: null,
+            apis: [],
+            types: [],
+          },
+        ],
         diagnostics: graphDiagnostics,
       });
     }
     if (command === 'archi_module') {
       const fqn = typeof params?.element === 'string' ? params.element : '';
-      return Promise.resolve({
-        element: element(fqn),
-        dependsOn: [],
-        dependedBy: [],
-        children: [],
-        docs: [],
-        warnings: [],
-        api: { status: 'none', contractPath: null, schemaPath: null, generatedPath: null },
-      });
+      return Promise.resolve(moduleDetailOf(fqn));
     }
     if (command === 'session_detail') return Promise.resolve(sessionDetail);
     if (command === 'agent_session_transcript') return Promise.resolve([]);

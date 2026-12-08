@@ -24,6 +24,7 @@ import {
 import { useArchiModule } from '../../hooks/use-archi-module';
 import { NodeRelationGraph } from '../graph/node-relation-graph';
 import { type CanvasMode, ModelInfo } from '../model-info';
+import { ApiPanel } from './api-panel';
 import { RelationInfo } from './relation-info';
 import { type ArchiRelationState, type RelationEdge } from './use-archi-relation';
 
@@ -92,7 +93,7 @@ function ArchitectureNodeViews({
   driftError,
   selectedEdge,
   onSelectEdge,
-  inspector: { root, focused },
+  inspector: { root, focused, relations },
 }: ArchitectureNodeProps): React.JSX.Element {
   const module = useArchiModule(root, focused === null ? null : focused.fqn);
   const files: FileViewerProps['files'] = [];
@@ -111,12 +112,21 @@ function ArchitectureNodeViews({
     <Tabs className="h-full">
       <TabsList variant="line" className="mb-2">
         <TabsTrigger value="doc">文档</TabsTrigger>
-        <TabsTrigger value="api">接口</TabsTrigger>
+        <TabsTrigger value="api">公共面</TabsTrigger>
         <TabsTrigger value="relations">关系图</TabsTrigger>
       </TabsList>
       <TabsContent value="doc">{root && <FileViewerBlock root={root} files={files} />}</TabsContent>
       <TabsContent value="api">
-        <div className="p-5">敬请期待</div>
+        {focused !== null && (
+          <ApiPanel
+            asset={module.detail?.assets.interface ?? null}
+            error={module.error}
+            fqn={focused.fqn}
+            loading={module.loading}
+            onFocus={setFocusOverride}
+            relations={relations}
+          />
+        )}
       </TabsContent>
       <TabsContent value="relations">
         <NodeRelationGraph

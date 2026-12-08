@@ -12,11 +12,15 @@ import type {
   ArchiFileEntry,
   ArchiFileTree,
   ArchiGraph,
+  ArchiInterfaceAsset,
+  ArchiModuleDetail,
   ArchiRelation,
   ArchiRelationDetail,
   ArchiResolvedEntry,
 } from '../../../types/generated/bindings';
+import * as architectureEntry from '../index';
 import { ArchitecturePanel } from './architecture-panel';
+import { ArchitectureNode } from './dashboard/architecture-node';
 
 /**
  * `ArchitecturePanel` 单测（AC-4 / AC-18 / D9 / D21）：全或无停摆、正常态两栏
@@ -185,8 +189,17 @@ function relation(
   to: string,
   description: string | null,
   mark: ArchiRelation['mark'] = 'none',
+  lists: { apis?: string[]; types?: string[] } = {},
 ): ArchiRelation {
-  return { from, to, description, mark, reason: null, apis: [], types: [] };
+  return {
+    from,
+    to,
+    description,
+    mark,
+    reason: null,
+    apis: lists.apis ?? [],
+    types: lists.types ?? [],
+  };
 }
 
 /** 健康图：四元素 / 三条关系（`App` 为唯一顶层）。 */
@@ -240,7 +253,22 @@ function hubGraph(): ArchiGraph {
   };
 }
 
-function detailOf(fqn: string) {
+/** 八字段接口资产夹具（`path` 可 `null`、`categories` 可 `{}`）；缺省即「不在盘」。 */
+function interfaceOf(overrides: Partial<ArchiInterfaceAsset> = {}): ArchiInterfaceAsset {
+  return {
+    path: '.dev-team/architecture/models/App.schema.json',
+    present: false,
+    bytes: 0,
+    ops: [],
+    types: [],
+    reexports: [],
+    categories: {},
+    abstract: '接口未写（`.schema.json` 不在盘）',
+    ...overrides,
+  };
+}
+
+function detailOf(fqn: string, overrides: { asset?: Partial<ArchiInterfaceAsset> } = {}) {
   return {
     element: element(fqn),
     dependsOn: [],
@@ -255,7 +283,7 @@ function detailOf(fqn: string) {
     resolvedEntry: { path: null, absence: 'undeclared' as const, problem: '未声明 `entry`' },
     // 元素声明文件的当前内容哈希（形态即契约）
     fileHash: `sha256:${'b'.repeat(64)}`,
-    // 三资产一次给全：拓扑 / 接口 / 文档三段各自 `present`（此处三段皆缺）
+    // 三资产一次给全：拓扑 / 接口 / 文档三段各自 `present`（接口段可覆写成「在盘」形态）
     assets: {
       topology: {
         file: '.dev-team/architecture/graph/model/01-core.toml',
@@ -263,16 +291,7 @@ function detailOf(fqn: string) {
         out: 0,
         in: 0,
       },
-      interface: {
-        path: '.dev-team/architecture/models/App.schema.json',
-        present: false,
-        bytes: 0,
-        ops: [],
-        types: [],
-        reexports: [],
-        categories: {},
-        abstract: '接口未写（`.schema.json` 不在盘）',
-      },
+      interface: interfaceOf(overrides.asset),
       doc: {
         path: '.dev-team/architecture/models/App.md',
         present: false,
@@ -2854,5 +2873,445 @@ describe('ArchitecturePanel：入口投影三态', () => {
     const detail = detailOf('App');
     expect(Object.keys(detail.resolvedEntry)).toEqual(['path', 'absence', 'problem']);
     expect(JSON.stringify(detail)).not.toContain('"via"');
+  });
+});
+
+// ===========================================================================
+// 右栏「公共面」分段（`architecture-node.tsx` 三处接线：AC-1 / AC-2 / AC-5 /
+// AC-6 / AC-7 / AC-8）。挂载面沿用整棵 `ArchitecturePanel`——只有它能同时观察
+// 「分段名 / 文档段页签 / 画布 / 左栏三视图」。
+// ===========================================================================
+
+/** 文件切片的最小书面形状（文档段读面用）。 */
+function fileSlice(content: string) {
+  return {
+    content,
+    stat: { size: content.length, modifiedMs: null, isFile: true, isDir: false },
+    offset: 0,
+    nextOffset: content.length,
+    truncated: false,
+    encoding: 'utf8',
+  };
+}
+
+/**
+ * 公共面分段的取数装置：`archi_module` 的载荷由 `payload(fqn)` 直出（可挂起、可
+ * reject、可按元素分叉），其余命令按既有形制回稳定值。
+ */
+function serveApiSection(graph: ArchiGraph, payload: (fqn: string) => unknown): void {
+  invokeMock.mockImplementation((command: string, params?: Record<string, unknown>) => {
+    if (command === 'archi_graph') return Promise.resolve(graph);
+    if (command === 'archi_drift') return Promise.resolve(driftReport());
+    if (command === 'archi_module') {
+      const fqn = typeof params?.element === 'string' ? params.element : '';
+      return Promise.resolve(payload(fqn));
+    }
+    if (command === 'archi_file_tree') return Promise.resolve(fileTree());
+    if (command === 'archi_set_gate') return Promise.resolve(null);
+    if (command === 'read_file') return Promise.resolve(fileSlice('# 接口\n'));
+    return Promise.reject(new Error(`未预期命令: ${command}`));
+  });
+}
+
+/** 「在盘且三组各一项」的接口资产。 */
+const API_ASSET: Partial<ArchiInterfaceAsset> = {
+  present: true,
+  path: '.dev-team/architecture/models/App.schema.json',
+  bytes: 2048,
+  ops: ['load'],
+  types: ['Session'],
+  reexports: ['AgentInput'],
+  categories: { class: 2, enum: 1 },
+  abstract: '接口面：一个操作、一个类型、一个透传',
+};
+
+/** 健康图 + 一条对 `App` 的入向声明（`apis` / `types` 各一项）。 */
+function declaredGraph(): ArchiGraph {
+  const base = healthyGraph();
+  return {
+    ...base,
+    elements: [...base.elements, element('App.Core')],
+    relations: [
+      ...base.relations,
+      relation('App.Core', 'App', '公共面依赖', 'none', { apis: ['load'], types: ['Session'] }),
+    ],
+  };
+}
+
+/** 渲染面板并等右栏就绪（模块详情未必已落定）。 */
+async function renderPanelReady(root = '/ws'): Promise<void> {
+  render(<ArchitecturePanel root={root} mode="full" />);
+  await waitFor(() => expect(screen.getByTestId('archi-tree-mode')).toBeTruthy());
+  await waitFor(() => expect(screen.getByTestId('archi-drawer')).toBeTruthy());
+}
+
+/** 等模块详情落定（抽屉契约段挂载即 `detail !== null`）。 */
+async function awaitModuleDetail(): Promise<void> {
+  await waitFor(() => expect(screen.getByTestId('archi-contract-drawer-empty')).toBeTruthy());
+}
+
+/** 右栏三段名（按「公共面」所在 `TabsList` 的声明序）。 */
+function rightPanelTabs(): string[] {
+  const trigger = screen.getByRole('tab', { name: '公共面' });
+  const list = trigger.closest('[data-slot="tabs-list"]');
+  if (list === null) return [];
+  return within(list as HTMLElement)
+    .queryAllByRole('tab')
+    .map((tab) => tab.textContent ?? '');
+}
+
+/** 切到右栏「公共面」分段并等分段外壳挂载。 */
+async function openApiSection(): Promise<HTMLElement> {
+  fireEvent.click(screen.getByRole('tab', { name: '公共面' }));
+  return screen.findByTestId('archi-api-panel');
+}
+
+function apiGroupOf(group: 'ops' | 'types' | 'reexports'): HTMLElement | undefined {
+  return screen
+    .queryAllByTestId('archi-api-group')
+    .find((candidate) => candidate.getAttribute('data-group') === group);
+}
+
+function apiGroupTrigger(group: 'ops' | 'types' | 'reexports'): HTMLElement {
+  return within(apiGroupOf(group)!).getByTestId('archi-api-group-trigger');
+}
+
+function apiNameRow(name: string): HTMLElement | undefined {
+  return screen
+    .queryAllByTestId('archi-api-name')
+    .find((row) => row.getAttribute('data-name') === name);
+}
+
+/** 四条既有取数命令 + 文档读面的调用计数快照。 */
+function callTotals(): Record<string, number> {
+  return {
+    module: callsOf('archi_module').length,
+    graph: callsOf('archi_graph').length,
+    drift: callsOf('archi_drift').length,
+    relation: callsOf('archi_relation').length,
+    read: callsOf('read_file').length,
+  };
+}
+
+describe('右栏公共面分段：分段名与内部键（AC-1）', () => {
+  it('应把三段名换成「文档 / 公共面 / 关系图」且旧「接口」名零命中', async () => {
+    serveGraphAndDrift(healthyGraph(), driftReport());
+    await renderPanelReady();
+
+    expect(rightPanelTabs()).toEqual(['文档', '公共面', '关系图']);
+    expect(screen.getByRole('tab', { name: '公共面' })).toBeTruthy();
+    expect(screen.queryByRole('tab', { name: '接口' })).toBeNull();
+  });
+
+  it('应在源码内保留 Tabs 内部键 value="api"（文案换面不动内部键）', () => {
+    const source = readFileSync(
+      resolve(process.cwd(), 'src/views/architecture/components/dashboard/architecture-node.tsx'),
+      'utf8',
+    );
+
+    expect(source.match(/<TabsTrigger value="api">/g) ?? []).toHaveLength(1);
+    expect(source.match(/<TabsContent value="api">/g) ?? []).toHaveLength(1);
+    expect(source).toContain('<TabsTrigger value="api">公共面</TabsTrigger>');
+    expect(source.includes('>接口<')).toBe(false);
+  });
+
+  it('应在三条 / 单条 / 零条路径下保持文档段三页签原样（换名不触文档段）', async () => {
+    await renderDocSection({
+      status: 'declared',
+      contractPath: '.dev-team/architecture/models/App.Auth.md',
+      schemaPath: '.dev-team/architecture/models/App.Auth.schema.json',
+      generatedPath: 'src/auth.i.ts',
+    });
+    expect(docTabs()).toEqual(['文档', '接口契约', '接口代码']);
+
+    cleanup();
+    await renderDocSection({
+      status: 'declared',
+      contractPath: null,
+      schemaPath: '.dev-team/architecture/models/App.Auth.schema.json',
+      generatedPath: null,
+    });
+    expect(docTabs()).toEqual(['接口契约']);
+
+    cleanup();
+    await renderDocSection({
+      status: 'declared',
+      contractPath: null,
+      schemaPath: null,
+      generatedPath: null,
+    });
+    expect(docTabs()).toEqual([]);
+  });
+});
+
+describe('右栏公共面分段：挂载与取数纪律（AC-2 / AC-5）', () => {
+  it('应在切到公共面后按 archi_module 载荷渲摘要与三组计数', async () => {
+    serveApiSection(healthyGraph(), (fqn) => detailOf(fqn, { asset: API_ASSET }));
+    await renderPanelReady();
+    await awaitModuleDetail();
+
+    const panel = await openApiSection();
+    expect(within(panel).getByTestId('archi-api-summary').textContent).toContain(
+      API_ASSET.abstract ?? '',
+    );
+    expect(
+      within(panel)
+        .queryAllByTestId('archi-api-group')
+        .map((group) => group.textContent),
+    ).toEqual(['操作 (1)', '类型 (1)', '透传 (1)']);
+  });
+
+  it('应在三段往返切换后保持四条取数命令与文档读面的计数不变', async () => {
+    const payload = (fqn: string) => ({
+      ...detailOf(fqn, { asset: API_ASSET }),
+      api: {
+        status: 'declared' as const,
+        contractPath: '.dev-team/architecture/models/App.md',
+        schemaPath: '.dev-team/architecture/models/App.schema.json',
+        generatedPath: 'src/app.i.ts',
+      },
+    });
+    serveApiSection(healthyGraph(), payload);
+    await renderPanelReady();
+    await awaitModuleDetail();
+    // 文档段挂载即读一次正文（唯一读面），待其落定后取基线
+    await waitFor(() => expect(callsOf('read_file').length).toBeGreaterThan(0));
+    const baseline = callTotals();
+
+    await openApiSection();
+    expect(callTotals()).toEqual(baseline);
+
+    fireEvent.click(screen.getByRole('tab', { name: '关系图' }));
+    await waitFor(() => expect(screen.queryByTestId('archi-api-panel')).toBeNull());
+    expect(callTotals()).toEqual(baseline);
+
+    await openApiSection();
+    expect(callTotals()).toEqual(baseline);
+  });
+
+  it('应在公共面内展开组与名字行后仍零新取数', async () => {
+    serveApiSection(declaredGraph(), (fqn) => detailOf(fqn, { asset: API_ASSET }));
+    await renderPanelReady();
+    await awaitModuleDetail();
+    await openApiSection();
+    const baseline = callTotals();
+
+    fireEvent.click(apiGroupTrigger('ops'));
+    fireEvent.click(apiNameRow('load')!);
+
+    expect(apiNameRow('load')).toBeTruthy();
+    expect(callTotals()).toEqual(baseline);
+  });
+});
+
+describe('右栏公共面分段：四态接线（AC-6）', () => {
+  it('应在 archi_module 挂起时于公共面渲「读取中」且画布与左栏照常', async () => {
+    serveApiSection(healthyGraph(), () => new Promise(() => {}));
+    await renderPanelReady();
+
+    const panel = await openApiSection();
+    expect(within(panel).getByTestId('archi-api-loading').textContent).toContain('读取中');
+    expect(screen.getByTestId('archi-canvas')).toBeTruthy();
+    expect(screen.getByTestId('archi-element-tree')).toBeTruthy();
+  });
+
+  it('应在 archi_module reject 时只让本分段落错误块（画布与左栏三视图照常）', async () => {
+    serveApiSection(healthyGraph(), () =>
+      Promise.reject(new Error('archi_module 失败：C:\\x 不存在')),
+    );
+    await renderPanelReady();
+
+    const panel = await openApiSection();
+    expect(within(panel).getByTestId('archi-api-error').textContent).toContain(
+      'archi_module 失败：C:\\x 不存在',
+    );
+    expect(within(panel).queryAllByTestId('archi-api-group')).toHaveLength(0);
+    // 失败只落本分段：抽屉（CardHeader 两态）与左栏、画布都在
+    expect(screen.getByTestId('archi-drawer')).toBeTruthy();
+    expect(screen.getByTestId('archi-element-tree')).toBeTruthy();
+    expect(screen.getByTestId('archi-canvas')).toBeTruthy();
+  });
+
+  it('应在 present = false 时让公共面落空态且文本逐字等于 assets.interface.abstract', async () => {
+    serveApiSection(healthyGraph(), (fqn) => detailOf(fqn));
+    await renderPanelReady();
+    await awaitModuleDetail();
+
+    const panel = await openApiSection();
+    expect(within(panel).getByTestId('archi-api-empty').textContent).toBe(
+      '接口未写（`.schema.json` 不在盘）',
+    );
+  });
+
+  it('应在 assets.interface 为 null 时收 asset = null 并落空态（零 panic、零组）', async () => {
+    const base = detailOf('App');
+    const broken = {
+      ...base,
+      assets: { ...base.assets, interface: null },
+    } as unknown as ArchiModuleDetail;
+    serveApiSection(healthyGraph(), () => broken);
+    await renderPanelReady();
+    await awaitModuleDetail();
+
+    const panel = await openApiSection();
+    expect(within(panel).getByTestId('archi-api-empty').textContent).toBe('');
+    expect(within(panel).queryAllByTestId('archi-api-group')).toHaveLength(0);
+  });
+});
+
+describe('右栏公共面分段：关系清单接线与聚焦链路（AC-5 / AC-7）', () => {
+  it('应把父级 relations 透传进公共面（两条入向声明各出「依赖 1」）', async () => {
+    serveApiSection(declaredGraph(), (fqn) => detailOf(fqn, { asset: API_ASSET }));
+    await renderPanelReady();
+    await awaitModuleDetail();
+    await openApiSection();
+
+    fireEvent.click(apiGroupTrigger('ops'));
+    expect(apiNameRow('load')?.textContent ?? '').toContain('依赖 1');
+
+    fireEvent.click(apiGroupTrigger('types'));
+    expect(apiNameRow('Session')?.textContent ?? '').toContain('依赖 1');
+  });
+
+  it('应在点模块行后切聚焦到声明者（graph / drift / relation 计数不变）', async () => {
+    serveApiSection(declaredGraph(), (fqn) => detailOf(fqn, { asset: API_ASSET }));
+    await renderPanelReady();
+    await awaitModuleDetail();
+    await openApiSection();
+    fireEvent.click(apiGroupTrigger('ops'));
+    fireEvent.click(apiNameRow('load')!);
+    const baseline = callTotals();
+
+    fireEvent.click(screen.getByTestId('archi-api-dependency'));
+
+    await waitFor(() =>
+      expect(screen.getByTestId('archi-drawer-fqn').textContent).toBe('App.Core'),
+    );
+    expect(callsOf('archi_graph')).toHaveLength(baseline.graph);
+    expect(callsOf('archi_drift')).toHaveLength(baseline.drift);
+    expect(callsOf('archi_relation')).toHaveLength(baseline.relation);
+    // 详情只按既有 hook 对新元素重取（增量 = 既有两个消费点各一次），不新增按分段取数
+    await waitFor(() =>
+      expect(callsOf('archi_module').at(-1)).toEqual({ root: '/ws', element: 'App.Core' }),
+    );
+    expect(callsOf('archi_module')).toHaveLength(baseline.module + 2);
+    // 左栏元素树同步取得聚焦态
+    const focusedRow = screen
+      .getAllByTestId('archi-tree-node')
+      .find((row) => row.getAttribute('data-fqn') === 'App.Core');
+    expect(focusedRow?.className ?? '').toContain('bg-muted');
+    expect(screen.getByTestId('archi-api-panel')).toBeTruthy();
+  });
+
+  it('应在聚焦切到「无接口资产」的元素后仍保留分段并落空态', async () => {
+    serveApiSection(declaredGraph(), (fqn) =>
+      detailOf(fqn, { asset: fqn === 'App' ? API_ASSET : {} }),
+    );
+    await renderPanelReady();
+    await awaitModuleDetail();
+    await openApiSection();
+    fireEvent.click(apiGroupTrigger('ops'));
+    fireEvent.click(apiNameRow('load')!);
+
+    fireEvent.click(screen.getByTestId('archi-api-dependency'));
+
+    await waitFor(() => expect(screen.getByTestId('archi-api-empty')).toBeTruthy());
+    expect(screen.getByTestId('archi-api-panel')).toBeTruthy();
+    expect(screen.getByTestId('archi-drawer-fqn').textContent).toBe('App.Core');
+  });
+
+  it('应在 api.status = none 而接口在盘时照渲摘要与三组（零红字、零「入口」组）', async () => {
+    serveApiSection(healthyGraph(), (fqn) => ({
+      ...detailOf(fqn, { asset: API_ASSET }),
+      api: {
+        status: 'none' as const,
+        contractPath: null,
+        schemaPath: '.dev-team/architecture/models/App.schema.json',
+        generatedPath: null,
+      },
+    }));
+    await renderPanelReady();
+    await awaitModuleDetail();
+
+    const panel = await openApiSection();
+    expect(within(panel).getByTestId('archi-api-summary')).toBeTruthy();
+    expect(within(panel).queryAllByTestId('archi-api-group')).toHaveLength(3);
+    expect(panel.textContent ?? '').not.toContain('无接口面');
+    expect(panel.textContent ?? '').not.toContain('入口');
+    expect(panel.querySelectorAll('.text-fail')).toHaveLength(0);
+    expect(document.body.textContent ?? '').not.toContain('无接口面');
+  });
+});
+
+describe('右栏公共面分段：早退与零外溢（AC-8）', () => {
+  it('应在 focus 为 null 时只渲「未选中任何元素」（公共面不挂载、零 archi_module）', () => {
+    render(
+      <ArchitectureNode
+        graph={healthyGraph()}
+        focus={null}
+        setFocusOverride={vi.fn()}
+        driftError={null}
+        selectedEdge={null}
+        onSelectEdge={vi.fn()}
+        inspector={{
+          root: '/ws',
+          mode: 'full',
+          focused: null,
+          relations: [],
+          findings: [],
+          onChanged: vi.fn(),
+          selection: null,
+          onRetry: vi.fn(),
+        }}
+      />,
+    );
+
+    expect(document.body.textContent ?? '').toContain('未选中任何元素');
+    expect(screen.queryByTestId('archi-api-panel')).toBeNull();
+    expect(callsOf('archi_module')).toHaveLength(0);
+  });
+
+  it('应保持 architecture-node.tsx 的既有结构面与调用面（零外溢）', () => {
+    const node = readFileSync(
+      resolve(process.cwd(), 'src/views/architecture/components/dashboard/architecture-node.tsx'),
+      'utf8',
+    );
+
+    // CardHeader 两态与画布锚逐字在位
+    expect(node).toContain('<CardHeader>');
+    expect(node).toContain('<InspectorPanels {...inspector} />');
+    expect(node.includes('data-testid="archi-canvas"')).toBe(true);
+    // 关系图段入参与调用面不变
+    for (const prop of [
+      'graph={graph}',
+      'focus={focus}',
+      'setFocusOverride={setFocusOverride}',
+      'driftError={driftError}',
+      'selectedEdge={selectedEdge}',
+      'onSelectEdge={onSelectEdge}',
+    ]) {
+      expect(node.includes(prop), `NodeRelationGraph 入参 ${prop} 在位`).toBe(true);
+    }
+    // 三处 TabsTrigger 声明序：文档 → 公共面 → 关系图
+    const triggerOrder = [
+      '<TabsTrigger value="doc">',
+      '<TabsTrigger value="api">',
+      '<TabsTrigger value="relations">',
+    ].map((marker) => node.indexOf(marker));
+    for (const index of triggerOrder) expect(index).toBeGreaterThan(-1);
+    expect(triggerOrder).toEqual([...triggerOrder].sort((left, right) => left - right));
+  });
+
+  it('应让元素目录入口只导出 ArchitectureView（命名空间键集合为主、字面量面为辅）', () => {
+    // 语义面（主判据）：插桩只改模块体、不动导出名 ⇒ 新增 ApiPanel / surfaceUsage 等导出即判红
+    expect(Object.keys(architectureEntry)).toEqual(['ArchitectureView']);
+    expect(typeof architectureEntry.ArchitectureView).toBe('function');
+
+    // 字面量面（辅判据）：只依赖插桩不动的字面量，不依赖行号 / 相邻行 / 空白与缩进
+    const entry = readFileSync(resolve(process.cwd(), 'src/views/architecture/index.ts'), 'utf8');
+    expect(entry.match(/^export /gm) ?? []).toHaveLength(1);
+    expect(entry).toContain("from './architecture-view';");
+    expect(entry.includes('ApiPanel')).toBe(false);
+    expect(entry.includes('surfaceUsage')).toBe(false);
   });
 });

@@ -1,0 +1,9 @@
+
+=== packages_desktop_vite-plus (vite-plus) · files=7 ===
+[32m13:58:49 (28940) INFO ProjectReader[39m Found 7 of 351 file(s) to be mutated.
+[32m13:58:49 (28940) INFO Instrumenter[39m Instrumented 7 source file(s) with 396 mutant(s)
+[32m13:58:50 (28940) INFO ConcurrencyTokenProvider[39m Creating 8 test runner process(es).
+[32m13:58:51 (28940) INFO DryRunExecutor[39m Starting initial test run (vitest test runner with "perTest" coverage analysis). This may take a while.
+[32m13:59:25 (28940) INFO DryRunExecutor[39m Initial test run succeeded. Ran 417 tests in 33 seconds (net 18765.967600000018 ms, overhead 14726.032399999982 ms).
+[32m14:04:41 (28940) INFO JsonReporter[39m Your report can be found at: file:///D:/Projects/_worktrees/wps-claude-plugin/archi-api-tab-schema-tree/openspec/changes/archi-api-tab-schema-tree/reports/test/packages_desktop_vite-plus/mutation/mutation-seg-0.json
+[32m14:04:41 (28940) INFO MutationTestExecutor[39m Done in 5 minutes and 52 seconds.
