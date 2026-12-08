@@ -2148,6 +2148,40 @@ fn change_edit_set_仅tracked与仅untracked两源口径分立() {
     );
 }
 
+/// 正向：**workspace 为仓库子目录**——清单与补丁以 workspace 根为相对基准
+/// （`git diff` 默认仓库根相对；`client/app/` 前缀会让归桶零命中、静默
+/// EmptyDiff 零突变）。
+#[test]
+fn change_edit_set_子目录workspace路径以workspace根为基准() {
+    let vcs = archive_vcs();
+    let (_dir, repo) = init_repo("edit-set-subdir");
+    let ws = repo.join("client").join("app");
+    std::fs::create_dir_all(ws.join("src")).expect("建子目录 workspace");
+    fs_write(&repo, "client/app/src/tracked.txt", "initial\n");
+    git(&repo, &["add", "client/app/src/tracked.txt"]);
+    commit_all_fixture(&repo, "subdir initial");
+
+    fs_write(&ws, "src/tracked.txt", "changed\n");
+    fs_write(&ws, "src/untracked.txt", "new\n");
+
+    let files = vcs.change_edit_set(&ws, "HEAD").expect("子目录清单应成功");
+    assert_eq!(
+        files,
+        vec!["src/tracked.txt".to_owned(), "src/untracked.txt".to_owned()],
+        "路径以 workspace 根为基准（无 client/app/ 前缀）"
+    );
+
+    let patch = vcs.change_edit_patch(&ws, "HEAD").expect("子目录补丁应成功");
+    assert!(
+        patch.contains("a/src/tracked.txt") && patch.contains("b/src/untracked.txt"),
+        "补丁路径以 workspace 根为基准: {patch}"
+    );
+    assert!(
+        !patch.contains("client/app/"),
+        "补丁路径不携仓库根前缀: {patch}"
+    );
+}
+
 /// 正向：`base = "HEAD"` 语义——清单恰为本 change 编辑集（worktree 语义：工作
 /// 区对 HEAD 的全部未提交面）；其它合法 base（sha / 分支名）透传生效。
 #[test]

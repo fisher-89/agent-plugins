@@ -8,12 +8,17 @@
 
 ### Requirement: 突变范围清单封装（change_edit_set 单点）
 
-桌面突变范围 SHALL 以 change 编辑集为唯一权威：vcs 边界 SHALL 单点封装 `change_edit_set(root, base) -> Vec<String>`——跟踪改动取 `git diff <base> --name-only -z`（worktree 语义下 base=HEAD，恰为本 change 编辑集）、untracked 面经 `git ls-files --others --exclude-standard -z` 并入（新建源文件不 add 也入清单）、排序去重并 POSIX 归一后返回。该封装是**突变范围与文件清单的唯一入口**：`MutationRunner::run(root, name, files)` 收清单入参，清单获取经 vcs 缝注入（实现落 `crates/infra/vcs`，port 归消费者），checks-runtime 依赖面 MUST NOT 扩 vcs；全仓 MUST NOT 存在第二处取 diff / 反推突变文件的触点（CLI 侧清单反推逻辑不移植、不动）。清单取数链路内 SHALL 幂等确保 mutation 调试产物忽略规则（`_stryker-tmp/` 与 `mutation-stryker-seg-*.conf.json` 两 pattern）写入 workspace `.git/info/exclude`（经 `git rev-parse --git-path` 解析——linked worktree 与主仓共享 common-dir 一份；行终止符跟随既有内容、目录缺失补建），并 SHALL 撤出索引面残留（`git ls-files --cached` 探测——intent-to-add 条目不出 `diff --cached` 但 `add -A` / commit 会真正收录；`git reset -q --` 只撤索引、文件留盘）。ensure 失败显式 `Err`（保证优先：排除写不进就别让 mutation 继续跑）。
+桌面突变范围 SHALL 以 change 编辑集为唯一权威：vcs 边界 SHALL 单点封装 `change_edit_set(root, base) -> Vec<String>`——跟踪改动取 `git diff <base> --name-only -z --relative`（worktree 语义下 base=HEAD，恰为本 change 编辑集；`--relative` 以 workspace 根为路径基准——workspace 为仓库子目录时 git 默认出仓库根相对前缀，与 `tests[].root` 的坐标系错位会让归桶零命中、静默走 EmptyDiff 零突变）、untracked 面经 `git ls-files --others --exclude-standard -z`（默认 cwd 相对，同 workspace 根基准）并入（新建源文件不 add 也入清单）、排序去重并 POSIX 归一后返回；`change_edit_patch(root, base)` SHALL 以同式 `git diff <base> --relative` 产出补丁（a/ b/ 路径与清单同基准，`--in-diff` 切片与贴补丁才在 workspace 根同一坐标系）。该封装是**突变范围与文件清单的唯一入口**：`MutationRunner::run(root, name, files)` 收清单入参，清单获取经 vcs 缝注入（实现落 `crates/infra/vcs`，port 归消费者），checks-runtime 依赖面 MUST NOT 扩 vcs；全仓 MUST NOT 存在第二处取 diff / 反推突变文件的触点（CLI 侧清单反推逻辑不移植、不动）。清单取数链路内 SHALL 幂等确保 mutation 调试产物忽略规则（`_stryker-tmp/` 与 `mutation-stryker-seg-*.conf.json` 两 pattern）写入 workspace `.git/info/exclude`（经 `git rev-parse --git-path` 解析——linked worktree 与主仓共享 common-dir 一份；行终止符跟随既有内容、目录缺失补建），并 SHALL 撤出索引面残留（`git ls-files --cached` 探测——intent-to-add 条目不出 `diff --cached` 但 `add -A` / commit 会真正收录；`git reset -q --` 只撤索引、文件留盘）。ensure 失败显式 `Err`（保证优先：排除写不进就别让 mutation 继续跑）。
 
 #### Scenario: 清单恰为编辑集含 untracked
 
 - **WHEN** worktree 内一 change 编辑了 3 个已跟踪文件并新建 1 个未 add 的源文件，调用 `change_edit_set(root, HEAD)`
 - **THEN** 返回恰为 4 个文件路径（跟踪 3 + untracked 1），字典序去重、POSIX 分隔符归一；无 net-zero 去噪、无 change 清单反推
+
+#### Scenario: workspace 为仓库子目录时路径以 workspace 根为基准
+
+- **WHEN** workspace 根是 git 仓库的子目录（worktree 落位 `host/<rel>`），编辑集含已跟踪改动
+- **THEN** `change_edit_set` / `change_edit_patch` 的路径均以 workspace 根为基准（无 `host/<rel>/` 前缀）；MUST NOT 因 git 默认的仓库根相对前缀使归桶零命中而静默走 EmptyDiff 零突变
 
 #### Scenario: 唯一入口多消费者同源
 

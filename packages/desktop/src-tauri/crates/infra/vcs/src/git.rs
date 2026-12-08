@@ -875,11 +875,16 @@ pub(crate) fn restore_baseline(worktree: &Path, exclusions: &[&str]) -> Result<S
 // ---------------------------------------------------------------------------
 
 /// 变更文件清单唯一入口
+///
+/// `git diff` 默认以**仓库根**为路径基准；workspace 为仓库子目录时（worktree
+/// 落位 `host/<rel>`）会出 `client/app/...` 前缀，与 `tests[].root` 的 workspace
+/// 相对坐标系错位——归桶零命中会静默走 EmptyDiff 零突变。`--relative` 把 diff
+/// 面收敛到 cwd（= workspace 根）并以它为基准；根 workspace 下零变化。
 pub(crate) fn change_edit_set(root: &Path, base: &str) -> Result<Vec<String>, String> {
     validate_base(base)?;
     ensure_mutation_artifact_exclude(root)?;
     ensure_windows_reserved_exclude(root)?;
-    let tracked = git(root, &["diff", base, "--name-only", "-z"])?;
+    let tracked = git(root, &["diff", base, "--name-only", "-z", "--relative"])?;
     let (untracked, _) = partition_windows_reserved(untracked_paths(root)?, "change_edit_set");
     let mut files = std::collections::BTreeSet::new();
     for entry in tracked.split('\0').filter(|entry| !entry.is_empty()) {
@@ -1074,7 +1079,10 @@ pub(crate) fn change_edit_patch(root: &Path, base: &str) -> Result<String, Strin
             &payload,
         )?;
     }
-    git(root, &["diff", base])
+    // 与 change_edit_set 同坐标系：`--relative` 让补丁的 a/ b/ 路径以 workspace
+    // 根为基准（workspace 为仓库子目录时补丁才与 `tests[].root` 相对清单对得上，
+    // cargo-mutants `--in-diff` 切片与贴补丁都在 workspace 根）
+    git(root, &["diff", base, "--relative"])
 }
 
 /// base 入参前置校验（空白 base 显式 Err——`git diff ""` 的歧义语境不可辨，
