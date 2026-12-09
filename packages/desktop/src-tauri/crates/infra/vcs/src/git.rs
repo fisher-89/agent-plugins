@@ -897,13 +897,18 @@ pub(crate) fn change_edit_set(root: &Path, base: &str) -> Result<Vec<String>, St
 }
 
 /// mutation 调试产物忽略规则（`.git/info/exclude` 追加面；basename 语义任意
-/// 深度命中——`_stryker-tmp/` 目录段 / `mutation-stryker-seg-*.conf.json`
-/// 文件名）。一次 ensure 三覆盖：`commit_all` 的 `add -A`、`dirty` 的
-/// `status --porcelain`、本清单的 `ls-files --others --exclude-standard`
-/// 全自动剔除——失败段调试产物留盘复现但 MUST NOT 进归档提交。Windows 保留
-/// 设备名走同文件、独立 ensure（[`ensure_windows_reserved_exclude`]）；两者
-/// 共用 [`ensure_exclude_patterns`] 的幂等写盘语义。
-const MUTATION_EXCLUDE_PATTERNS: [&str; 2] = ["_stryker-tmp/", "mutation-stryker-seg-*.conf.json"];
+/// 深度命中——`_stryker-tmp/` 目录段 / `mutation-stryker-seg-*.conf.json` /
+/// `mutation-stryker-seg-*.pin.cjs` 文件名）。一次 ensure 三覆盖：`commit_all`
+/// 的 `add -A`、`dirty` 的 `status --porcelain`、本清单的
+/// `ls-files --others --exclude-standard` 全自动剔除——失败段调试产物留盘复现但
+/// MUST NOT 进归档提交。Windows 保留设备名走同文件、独立 ensure
+/// （[`ensure_windows_reserved_exclude`]）；两者共用
+/// [`ensure_exclude_patterns`] 的幂等写盘语义。
+const MUTATION_EXCLUDE_PATTERNS: [&str; 3] = [
+    "_stryker-tmp/",
+    "mutation-stryker-seg-*.conf.json",
+    "mutation-stryker-seg-*.pin.cjs",
+];
 
 /// Windows 保留设备名忽略规则（`.git/info/exclude` 追加面；任意深度命中）。
 /// Git for Windows 的路径校验拒绝这些名字入索引——untracked 面混入一条即令
@@ -1014,7 +1019,7 @@ fn exclude_line_present(content: &str, pattern: &str) -> bool {
 }
 
 /// staged 条目是否 mutation 调试产物（路径含 `_stryker-tmp` 段，或 basename
-/// 匹配临时 config 命名前缀 + `.conf.json` 后缀）。
+/// 匹配临时 config / jest 实例钉命名前缀与后缀）。
 fn is_mutation_artifact_entry(entry: &str) -> bool {
     let segments: Vec<&str> = entry.split('/').collect();
     if segments
@@ -1029,7 +1034,7 @@ fn is_mutation_artifact_entry(entry: &str) -> bool {
         .copied()
         .unwrap_or(entry)
         .starts_with("mutation-stryker-seg-")
-        && entry.ends_with(".conf.json")
+        && (entry.ends_with(".conf.json") || entry.ends_with(".pin.cjs"))
 }
 
 /// 撤出索引面的 mutation 调试产物（`git reset -q --` 只撤索引、文件留盘——

@@ -63,7 +63,8 @@ const WINDOWS_EXE_EXTS: [&str; 4] = [".com", ".exe", ".bat", ".cmd"];
 pub(crate) struct StrykerSegment<'a> {
     /// spawn cwd（mutation 沙箱根；`mutate` / `configFile` 的相对基准）
     pub suite_cwd: &'a Path,
-    /// 入口 / 工具链解析基准（测试执行目录；与沙箱根分离——LCA 可能高于它）
+    /// 入口 / 工具链 / jest 实例钉解析基准（测试执行目录；与沙箱根分离——
+    /// LCA 可能高于它）
     pub entry_cwd: &'a Path,
     /// 突变报告子树（临时 config / 共享 sandbox / 段报告落位）
     pub mutation_dir: &'a Path,
@@ -83,10 +84,12 @@ pub(crate) struct StrykerSegment<'a> {
     pub ignore_patterns: Option<&'a [String]>,
 }
 
-/// 段执行：临时 config 写盘（`mutate` = 段清单、`tempDirName` = 共享 sandbox
-/// 全段共用、`concurrency` = 半 CPU）→ 本地 `@stryker-mutator/core` 入口经
-/// `node <entry> run <config>` 直启（不经 npx——npx 对 pnpm sh shim 的裸名解析
-/// 会把基于 cwd 的 `../@stryker-mutator/core` 指到错误的祖先目录）→
+/// 段执行：jest 实例钉文件写盘（仅 jest runner；见 [`jest_pin_hook_source`]）→
+/// 临时 config 写盘（`mutate` = 段清单、`tempDirName` = 共享 sandbox 全段共用、
+/// `testRunnerNodeArgs` = 钉文件预载、`concurrency` = 半 CPU）→ 本地
+/// `@stryker-mutator/core` 入口经 `node <entry> run <config>` 直启（不经 npx——
+/// npx 对 pnpm sh shim 的裸名解析会把基于 cwd 的 `../@stryker-mutator/core` 指到
+/// 错误的祖先目录）→
 /// `exec::run_shell` 执行（超时 / 双管道 / 进程树击杀 / 取消单点驻 exec；spawn
 /// 环境补 pnpm hoist 点的 `NODE_PATH` 兜底，见 [`node_path_env`]）→ 读回段原始
 /// 报告（jsonReporter 直写段报告路径）。sandbox 清理归编排面（复用未命中时清上
@@ -108,6 +111,19 @@ pub(crate) async fn run_suite(
     ensure_on_path("node").map_err(SegmentFailure::Fatal)?;
     let stryker_entry = resolve_stryker_entry(segment.entry_cwd).map_err(SegmentFailure::Fatal)?;
     let node_path = node_path_env(segment.entry_cwd);
+
+    // jest 实例钉：worker 内把裸 `jest` 的解析结果钉到测试执行目录那份（与
+    // config 钉定的 testEnvironment 汇合）；解析不到时钩子零操作。
+    if test_runner(segment.framework) == "jest" {
+        let pin_path = report::stryker_jest_pin_path(segment.mutation_dir, segment.index);
+        let pin_source = jest_pin_hook_source(segment.entry_cwd);
+        std::fs::write(&pin_path, &pin_source).map_err(|error| {
+            SegmentFailure::Fatal(format!(
+                "Stryker jest 解析钉文件写盘失败 {}: {error}",
+                to_posix(&pin_path)
+            ))
+        })?;
+    }
 
     // 突变数估算：文件总行数 × 密度（Stryker 无 `--list` 等价物，只能靠密度）。
     let total_lines: usize = segment
@@ -202,7 +218,8 @@ pub(crate) async fn run_suite(
     }
 }
 
-/// 上一轮过程产物清场（sandbox `_stryker-tmp/` + 临时 config；报告工件不触碰）。
+/// 上一轮过程产物清场（sandbox `_stryker-tmp/` + 临时 config + jest 实例钉；
+/// 报告工件不触碰）。
 ///
 /// 调用点由编排面收窄——复用命中零 spawn MUST NOT 调用；完整收束后同一函数
 /// 再清本轮产物，失败 / 中断 / 取消面保留证据。
@@ -319,10 +336,53 @@ fn node_path_entries(entry_cwd: &Path) -> Vec<PathBuf> {
     entries
 }
 
+/// jest 实例钉文件源（test-runner worker 的 `--require` 预载；仅 jest runner）。
+///
+/// **为什么需要**：Stryker 的 jest-runner 在 worker 内以 `process.cwd()`（sandbox
+/// 根 = spawn cwd 的镜像）为基准 `require.resolve('jest', { paths: [cwd] })`，而
+/// 测试配置里的 `testEnvironment: require.resolve(...)` 相对**配置文件**解析。
+/// 二者不在同一 node_modules 树时（monorepo 把 jest 工具链独立成一个商店目录、
+/// 工作区根另有自己的 `jest`），runtime 取工作区根那份、environment 取配置侧
+/// 那份——两份 `@jest/fake-timers` 会让 `jest.setSystemTime` 的 instanceof 判定
+/// 失效。spawn cwd 同时是 sandbox 复制根（Stryker 无独立复制根配置），无法靠
+/// cwd 对齐；故在 worker 进程内把裸 `jest` 的解析结果钉到**测试执行目录**那份
+/// ——即 testexec 选择测试实例的同一基准，其依赖链随之整体来自该商店。
+///
+/// 钩子只拦截 `request === 'jest'`（jest-runner 的唯一入口请求），其余解析
+/// 原样；解析不到 jest 时零操作（回退默认行为）。经 `testRunnerNodeArgs` 以
+/// `--require` 传给 test-runner worker（`process.execArgv` 会继续传给 jest 的
+/// 测试子进程），MUST NOT 用 `NODE_OPTIONS`（会波及主进程与无关子进程）。
+fn jest_pin_hook_source(entry_cwd: &Path) -> String {
+    let base = serde_json::Value::String(to_posix(entry_cwd)).to_string();
+    format!(
+        r#"'use strict';
+const path = require('node:path');
+const Module = require('node:module');
+const {{ createRequire }} = require('node:module');
+
+let pinned = null;
+try {{
+  pinned = createRequire(path.join({base}, 'noop.cjs')).resolve('jest');
+}} catch {{}}
+
+if (pinned) {{
+  const resolveFilename = Module._resolveFilename;
+  Module._resolveFilename = function (request, parent, isMain, options) {{
+    if (request === 'jest') {{
+      return resolveFilename.call(this, pinned, parent, isMain, options);
+    }}
+    return resolveFilename.call(this, request, parent, isMain, options);
+  }};
+}}
+"#
+    )
+}
+
 /// 临时 config 组装（CLI `generateTempConfig` 口径的桌面段化形态：`mutate` = 段
 /// 清单、`tempDirName` = 共享 sandbox（全段共用同一路径——sandbox 建置只发生一
 /// 次）、`jsonReporter` 直写段报告路径、`concurrency` = 半 CPU、
-/// `ignorePatterns` = 内置排除项 + workspace 定制项）。
+/// `ignorePatterns` = 内置排除项 + workspace 定制项、jest runner 另携
+/// `testRunnerNodeArgs` 预载实例钉文件，见 [`jest_pin_hook_source`]）。
 fn build_config(segment: &StrykerSegment<'_>, report_path: &Path) -> serde_json::Value {
     let runner = test_runner(segment.framework);
     let mutate: Vec<String> = segment
@@ -354,6 +414,11 @@ fn build_config(segment: &StrykerSegment<'_>, report_path: &Path) -> serde_json:
         ignore_patterns.extend(workspace_patterns.iter().cloned());
     }
     config["ignorePatterns"] = serde_json::json!(ignore_patterns);
+    // jest 实例钉：worker fork 的 execArgv 预载钩子（只进 test-runner 子进程）。
+    if runner == "jest" {
+        let pin_path = report::stryker_jest_pin_path(segment.mutation_dir, segment.index);
+        config["testRunnerNodeArgs"] = serde_json::json!(["--require", to_posix(&pin_path)]);
+    }
     if let Some(suite_config) = segment.suite_config {
         let config_file = suite_config
             .strip_prefix(segment.suite_cwd)

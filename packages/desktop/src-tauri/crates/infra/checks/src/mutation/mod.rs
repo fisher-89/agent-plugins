@@ -269,10 +269,11 @@ async fn execute(
     let mut stryker_dirs: Vec<PathBuf> = Vec::new();
     let mut interruption: Option<SegmentFailure> = None;
     // 失败桶临时面保留：失败（Interrupted / Cancelled）与 Fatal 的 Stryker 桶临时
-    // config 与 sandbox 不清理，反馈面附路径供单段复现（保留粒度 = 失败桶全临时
-    // 面——段 index 不上抛（`SegmentFailure` 只携 String）、sandbox 本跨段共享、
-    // 清单有界且失败段 config 必在其中（段串行））；成功面在 run_suite 收束后即时
-    // 清理；复用命中零 spawn 不清任何产物。保留物在下一轮真实执行开始前清掉。
+    // config / jest 实例钉与 sandbox 不清理，反馈面附路径供单段复现（保留粒度 =
+    // 失败桶全临时面——段 index 不上抛（`SegmentFailure` 只携 String）、sandbox
+    // 本跨段共享、清单有界且失败段 config 必在其中（段串行））；成功面在
+    // run_suite 收束后即时清理；复用命中零 spawn 不清任何产物。保留物在下一轮
+    // 真实执行开始前清掉。
     let mut retain: Option<PathBuf> = None;
     for bucket in &runnable {
         let bucket = *bucket;

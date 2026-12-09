@@ -5,12 +5,12 @@ use std::time::{Duration, Instant};
 use tempfile::TempDir;
 
 use super::super::mod_test::{wait_pid, wait_pid_gone, SpawnWindow};
-use super::super::report::to_posix;
+use super::super::report::{stryker_jest_pin_path, to_posix};
 use super::super::stryker_concurrency;
 use super::super::{SegmentFailure, SEGMENT_SPAWN_TIMEOUT_MS};
 use super::{
-    build_config, ensure_on_path, joined_node_path, node_path_entries, plugin_package,
-    relative_to_cwd, resolve_stryker_entry, run_suite, test_runner, StrykerSegment,
+    build_config, ensure_on_path, jest_pin_hook_source, joined_node_path, node_path_entries,
+    plugin_package, relative_to_cwd, resolve_stryker_entry, run_suite, test_runner, StrykerSegment,
 };
 
 /// Stryker 段报告 canned（metrics 面：9 killed + 1 survived / total 10——
@@ -509,6 +509,130 @@ async fn spawn模板展开_argv逐参等值与cwd捕获() {
     assert_eq!(
         config["mutate"],
         serde_json::json!(["src/a.test.ts", "src/b.test.ts"])
+    );
+}
+
+/// 正向：jest 实例钉——`testRunnerNodeArgs` 仅 jest runner 携 `--require` 钩子
+/// 路径；vitest runner 零该键。钩子源把测试执行目录以 JSON 字符串嵌入
+/// （反斜杠归一 POSIX、空格 / 中文不破坏），只重定向裸 `jest` 请求。
+#[test]
+fn jest实例钉_仅jest携钩子与源转义() {
+    let project = Path::new("/ws/root");
+    let suite_cwd = Path::new("/ws/root");
+    let mutation_dir = Path::new("/ws/reports/mutation");
+    let report_path = mutation_dir.join("mutation-seg-0.json");
+    let files = vec!["src/a.ts".to_owned()];
+
+    let jest_config = build_config(
+        &segment(suite_cwd, mutation_dir, 0, &files, project, "jest"),
+        &report_path,
+    );
+    let pin_path = stryker_jest_pin_path(mutation_dir, 0);
+    assert_eq!(
+        jest_config["testRunnerNodeArgs"],
+        serde_json::json!(["--require", to_posix(&pin_path)]),
+        "jest runner 以 worker execArgv 预载钩子"
+    );
+
+    for framework in ["vitest", "vite-plus"] {
+        assert!(
+            build_config(
+                &segment(suite_cwd, mutation_dir, 0, &files, project, framework),
+                &report_path
+            )
+            .get("testRunnerNodeArgs")
+            .is_none(),
+            "{framework} runner 不注入钩子"
+        );
+    }
+
+    // 钩子源：基准路径 JSON 化（Windows 反斜杠归一 + 空格 / 中文原样）；只拦
+    // 裸 `jest`，其余请求走原解析器。
+    let source = jest_pin_hook_source(Path::new("C:\\ws\\工作 区\\jest"));
+    let base_marker = "path.join(";
+    let start = source.find(base_marker).expect("含 path.join") + base_marker.len();
+    let rest = &source[start..];
+    let end = rest.find(", 'noop.cjs')").expect("含 noop.cjs 调用");
+    let base: String = serde_json::from_str(rest[..end].trim()).expect("基准为合法 JSON 字符串");
+    assert_eq!(base, "C:/ws/工作 区/jest", "反斜杠归一 POSIX、空格中文原样");
+    assert!(
+        source.contains("resolve('jest')"),
+        "从测试执行目录解析 jest 实例"
+    );
+    assert!(
+        source.contains("request === 'jest'"),
+        "只重定向裸 jest 请求"
+    );
+    assert!(
+        source.contains("Module._resolveFilename"),
+        "经 CJS 解析器补丁生效"
+    );
+    assert!(
+        source.contains("catch {}"),
+        "解析不到 jest 时零操作（回退默认行为）"
+    );
+}
+
+/// 正向：jest 桶段执行写钉文件——spawn 前落盘于 mutation 目录、config 携
+/// `testRunnerNodeArgs` 指向该文件；钩子以测试执行目录（非沙箱根）为解析基准。
+#[tokio::test]
+async fn jest桶_pin钩子写盘且config引用() {
+    let tmp = tempfile::Builder::new()
+        .prefix("checks-mutation-stryker-jest-pin-")
+        .tempdir()
+        .expect("创建临时 workspace 失败");
+    let root = tmp.path().to_path_buf();
+    let sandbox = root.join("app");
+    let test_cwd = sandbox.join("jest");
+    fs::create_dir_all(&test_cwd).expect("建测试执行目录");
+    let mutation_dir = root.join("reports").join("mutation");
+    fs::create_dir_all(&mutation_dir).expect("建突变报告目录");
+
+    let window = SpawnWindow::enter("stryker-jest-pin");
+    window.install_stryker(&test_cwd);
+    window.set_out(STRYKER_SEG_CANNED);
+    let report_path = mutation_dir.join("mutation-seg-0.json");
+    window.set_report(&report_path);
+
+    let files: Vec<String> = Vec::new();
+    let segment = StrykerSegment {
+        suite_cwd: &sandbox,
+        entry_cwd: &test_cwd,
+        mutation_dir: &mutation_dir,
+        index: 0,
+        files: &files,
+        project_root: &root,
+        framework: "jest",
+        suite_config: None,
+        ignore_patterns: None,
+    };
+    run_suite(
+        &segment,
+        None,
+        foundation::cancel::CancelFlag::never(),
+        None,
+        None,
+    )
+    .await
+    .expect("假 spawn 段执行应 Ok");
+
+    // 钉文件在盘，基准 = 测试执行目录（与沙箱根分离）
+    let pin_path = stryker_jest_pin_path(&mutation_dir, 0);
+    let source = fs::read_to_string(&pin_path).expect("jest 钉文件在盘");
+    assert!(
+        source.contains(&format!("\"{}\"", to_posix(&test_cwd))),
+        "钩子以测试执行目录为解析基准: {source}"
+    );
+
+    // 临时 config 引用钉文件（worker fork execArgv 预载）
+    let config_path = mutation_dir.join("mutation-stryker-seg-0.conf.json");
+    let config: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&config_path).expect("config 在盘"))
+            .expect("config 可解析");
+    assert_eq!(
+        config["testRunnerNodeArgs"],
+        serde_json::json!(["--require", to_posix(&pin_path)]),
+        "config 的 testRunnerNodeArgs 指向钉文件"
     );
 }
 

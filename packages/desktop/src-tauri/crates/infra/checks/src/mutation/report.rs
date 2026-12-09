@@ -21,6 +21,23 @@ pub(crate) fn stryker_config_name(index: usize) -> String {
     format!("mutation-stryker-seg-{index}.conf.json")
 }
 
+/// Stryker jest 实例钉文件名（test-runner worker 的 `--require` 预载；与临时
+/// config 同属过程产物，清理 / 失败保留同口径）。
+pub(crate) fn stryker_jest_pin_name(index: usize) -> String {
+    format!("mutation-stryker-seg-{index}.pin.cjs")
+}
+
+/// Stryker jest 实例钉路径（`<plan>/mutation/mutation-stryker-seg-<i>.pin.cjs`）。
+pub(crate) fn stryker_jest_pin_path(mutation_dir: &Path, index: usize) -> PathBuf {
+    mutation_dir.join(stryker_jest_pin_name(index))
+}
+
+/// Stryker 过程产物文件名判定（临时 config / jest 实例钉文件；报告工件不在内）。
+fn is_stryker_process_artifact(name: &str) -> bool {
+    name.starts_with("mutation-stryker-seg-")
+        && (name.ends_with(".conf.json") || name.ends_with(".pin.cjs"))
+}
+
 /// 段级原始报告路径（`<plan>/mutation/mutation-seg-<i>.json`）。
 pub(crate) fn segment_report_path(mutation_dir: &Path, index: usize) -> PathBuf {
     mutation_dir.join(segment_report_name(index))
@@ -125,10 +142,10 @@ pub(crate) fn mtime_ms(path: &Path) -> Option<u64> {
     Some(millis)
 }
 
-/// Stryker sandbox / 临时 config 清理（复用未命中、本轮将真实执行时清上一轮；
-/// 完整收束后清本轮）：只清 `_stryker-tmp/` 与
-/// `mutation-stryker-seg-*.conf.json`；段级 / 归并报告等报告工件 MUST NOT 被
-/// 清理（best-effort——单项清理失败不阻断执行）。
+/// Stryker sandbox / 临时 config / jest 实例钉文件清理（复用未命中、本轮将真实
+/// 执行时清上一轮；完整收束后清本轮）：只清 `_stryker-tmp/` 与
+/// `mutation-stryker-seg-*.conf.json` / `mutation-stryker-seg-*.pin.cjs`；段级 /
+/// 归并报告等报告工件 MUST NOT 被清理（best-effort——单项清理失败不阻断执行）。
 pub(crate) fn cleanup_stryker_artifacts(mutation_dir: &Path) {
     let _ = std::fs::remove_dir_all(mutation_dir.join(STRYKER_TMP_DIR_NAME));
     let Ok(entries) = std::fs::read_dir(mutation_dir) else {
@@ -136,14 +153,15 @@ pub(crate) fn cleanup_stryker_artifacts(mutation_dir: &Path) {
     };
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
-        if name.starts_with("mutation-stryker-seg-") && name.ends_with(".conf.json") {
+        if is_stryker_process_artifact(&name) {
             let _ = std::fs::remove_file(entry.path());
         }
     }
 }
 
-/// 失败桶保留的调试产物清单（POSIX；sandbox 目录在前 + 临时 config 字典序，
-/// 仅列在盘项——Fatal 可能发生在段 config 写盘前，此时清单为空）。
+/// 失败桶保留的调试产物清单（POSIX；sandbox 目录在前 + 过程产物文件（临时
+/// config / jest 实例钉）字典序，仅列在盘项——Fatal 可能发生在段 config 写盘
+/// 前，此时清单为空）。
 pub(crate) fn stryker_retained_artifacts(mutation_dir: &Path) -> Vec<String> {
     let mut paths = Vec::new();
     let sandbox = mutation_dir.join(STRYKER_TMP_DIR_NAME);
@@ -153,18 +171,16 @@ pub(crate) fn stryker_retained_artifacts(mutation_dir: &Path) -> Vec<String> {
     let Ok(entries) = std::fs::read_dir(mutation_dir) else {
         return paths;
     };
-    let mut configs: Vec<PathBuf> = entries
+    let mut artifacts: Vec<PathBuf> = entries
         .flatten()
         .map(|entry| entry.path())
         .filter(|path| {
-            path.file_name().is_some_and(|name| {
-                let name = name.to_string_lossy();
-                name.starts_with("mutation-stryker-seg-") && name.ends_with(".conf.json")
-            })
+            path.file_name()
+                .is_some_and(|name| is_stryker_process_artifact(&name.to_string_lossy()))
         })
         .collect();
-    configs.sort();
-    paths.extend(configs.iter().map(|path| to_posix(path)));
+    artifacts.sort();
+    paths.extend(artifacts.iter().map(|path| to_posix(path)));
     paths
 }
 

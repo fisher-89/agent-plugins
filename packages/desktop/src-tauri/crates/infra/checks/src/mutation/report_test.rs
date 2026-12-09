@@ -17,8 +17,8 @@ use tempfile::TempDir;
 use super::{
     cleanup_stryker_artifacts, is_complete_report, merged_block_path, mtime_ms, segment_patch_name,
     segment_patch_path, segment_report_name, segment_report_path, segment_reusable,
-    stryker_config_name, to_posix, write_merged_block, write_segment_patch, write_segment_report,
-    STRYKER_TMP_DIR_NAME,
+    stryker_config_name, stryker_jest_pin_name, stryker_retained_artifacts, to_posix,
+    write_merged_block, write_segment_patch, write_segment_report, STRYKER_TMP_DIR_NAME,
 };
 
 /// 段报告 fixture（工具原始输出原样——含未知键与特殊字符，写盘不重排不丢）。
@@ -218,9 +218,10 @@ fn 完整性判据_partial部分成果不复用() {
     );
 }
 
-/// 清理边界（AC-5）：`cleanup_stryker_artifacts` 只删 `_stryker-tmp/` 与
-/// `mutation-stryker-seg-*.conf.json`；段级 / 归并报告等报告工件 MUST NOT 被
-/// 清理；不存在目录 → best-effort 静默（不 panic）。
+/// 清理边界（AC-5）：`cleanup_stryker_artifacts` 只删 `_stryker-tmp/`、
+/// `mutation-stryker-seg-*.conf.json` 与 `mutation-stryker-seg-*.pin.cjs`；
+/// 段级 / 归并报告等报告工件 MUST NOT 被清理；不存在目录 → best-effort 静默
+/// （不 panic）。
 #[test]
 fn stryker清理边界_报告工件不触碰() {
     let (_dir, mutation) = mutation_dir();
@@ -231,9 +232,11 @@ fn stryker清理边界_报告工件不触碰() {
     fs::create_dir_all(sandbox.join("nested")).expect("建 sandbox");
     fs::write(sandbox.join("nested").join("work.js"), "x").expect("写 sandbox 文件");
 
-    // 两份临时 config
+    // 两份临时 config + 两份 jest 实例钉
     fs::write(mutation.join(stryker_config_name(0)), "{}").expect("写 config 0");
     fs::write(mutation.join(stryker_config_name(3)), "{}").expect("写 config 3");
+    fs::write(mutation.join(stryker_jest_pin_name(0)), "").expect("写 pin 0");
+    fs::write(mutation.join(stryker_jest_pin_name(3)), "").expect("写 pin 3");
 
     // 报告工件（段级 × 2 + 归并块 + 段补丁）
     write_segment_report(&mutation, 0, SEG_RAW).expect("段报告 0");
@@ -250,7 +253,7 @@ fn stryker清理边界_报告工件不触碰() {
 
     cleanup_stryker_artifacts(&mutation);
 
-    // sandbox 与两份 config 已清
+    // sandbox 与两份 config / 两份 pin 已清
     assert!(!sandbox.exists(), "_stryker-tmp 已清理");
     assert!(
         !mutation.join(stryker_config_name(0)).exists(),
@@ -259,6 +262,14 @@ fn stryker清理边界_报告工件不触碰() {
     assert!(
         !mutation.join(stryker_config_name(3)).exists(),
         "config 3 已清理"
+    );
+    assert!(
+        !mutation.join(stryker_jest_pin_name(0)).exists(),
+        "pin 0 已清理"
+    );
+    assert!(
+        !mutation.join(stryker_jest_pin_name(3)).exists(),
+        "pin 3 已清理"
     );
 
     // 报告工件不触碰
@@ -278,13 +289,46 @@ fn stryker清理边界_报告工件不触碰() {
     cleanup_stryker_artifacts(&mutation.join("no-such-dir"));
 }
 
-/// 命名与路径面：段报告 / 段补丁 / 归并块 / 临时 config 名逐字；`to_posix`
-/// 反斜杠归一（Windows 面报告路径清单反斜杠不出线）。
+/// 保留清单：sandbox 目录在前 + 过程产物（临时 config / jest 实例钉）字典序，
+/// 报告工件不入清单；全缺失 → 空清单。
+#[test]
+fn stryker保留清单_sandbox与过程产物字典序() {
+    let (_dir, mutation) = mutation_dir();
+    fs::create_dir_all(&mutation).expect("建目录");
+
+    // 无任何产物 → 空清单
+    assert!(
+        stryker_retained_artifacts(&mutation).is_empty(),
+        "零产物 → 零保留项"
+    );
+
+    let sandbox = mutation.join(STRYKER_TMP_DIR_NAME);
+    fs::create_dir_all(&sandbox).expect("建 sandbox");
+    fs::write(mutation.join(stryker_config_name(3)), "{}").expect("写 config 3");
+    fs::write(mutation.join(stryker_jest_pin_name(0)), "").expect("写 pin 0");
+    // 报告工件不列
+    write_segment_report(&mutation, 0, SEG_RAW).expect("段报告 0");
+    write_segment_patch(&mutation, 0, "patch").expect("段补丁 0");
+
+    assert_eq!(
+        stryker_retained_artifacts(&mutation),
+        vec![
+            to_posix(&sandbox),
+            to_posix(&mutation.join(stryker_jest_pin_name(0))),
+            to_posix(&mutation.join(stryker_config_name(3))),
+        ],
+        "sandbox 在前 + pin / config 字典序（报告工件不入清单）"
+    );
+}
+
+/// 命名与路径面：段报告 / 段补丁 / 归并块 / 临时 config / jest 实例钉名逐字；
+/// `to_posix` 反斜杠归一（Windows 面报告路径清单反斜杠不出线）。
 #[test]
 fn 命名与路径面_逐字与posix归一() {
     assert_eq!(segment_report_name(7), "mutation-seg-7.json");
     assert_eq!(segment_patch_name(7), "mutation-seg-7.patch");
     assert_eq!(stryker_config_name(7), "mutation-stryker-seg-7.conf.json");
+    assert_eq!(stryker_jest_pin_name(7), "mutation-stryker-seg-7.pin.cjs");
     assert_eq!(STRYKER_TMP_DIR_NAME, "_stryker-tmp");
 
     let dir = Path::new("C:\\ws\\reports\\app_rust\\mutation");

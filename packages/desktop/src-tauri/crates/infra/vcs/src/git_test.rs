@@ -2611,6 +2611,11 @@ fn ensure幂等_重复调用不重复追加() {
         1,
         "临时 config 规则恰一行: {content}"
     );
+    assert_eq!(
+        content.matches("mutation-stryker-seg-*.pin.cjs").count(),
+        1,
+        "jest 实例钉规则恰一行: {content}"
+    );
 }
 
 /// CRLF 兼容 + `.git/info` 目录补建：CRLF 仓追加用 CRLF、目录缺失重建。
@@ -2667,6 +2672,11 @@ fn ensure后_调试产物三面全剔() {
         "openspec/changes/demo/reports/test/app_vite-plus/mutation/mutation-stryker-seg-0.conf.json",
         "{}\n",
     );
+    fs_write(
+        &root,
+        "openspec/changes/demo/reports/test/app_vite-plus/mutation/mutation-stryker-seg-0.pin.cjs",
+        "",
+    );
     // 对照组：普通编辑照常入清单
     fs_write(&root, "a.txt", "edited\n");
 
@@ -2696,6 +2706,7 @@ fn ensure撤出intent_to_add残留() {
     // `diff --cached`，但确在索引、add -A / commit 会真正收录）
     std::fs::create_dir_all(root.join("reports")).expect("建 reports 目录");
     fs_write(&root, "reports/mutation-stryker-seg-0.conf.json", "{}\n");
+    fs_write(&root, "reports/mutation-stryker-seg-0.pin.cjs", "");
     git(
         &root,
         &[
@@ -2703,11 +2714,13 @@ fn ensure撤出intent_to_add残留() {
             "-N",
             "--",
             "reports/mutation-stryker-seg-0.conf.json",
+            "reports/mutation-stryker-seg-0.pin.cjs",
         ],
     );
     let cached = git(&root, &["ls-files", "--cached"]);
     assert!(
-        cached.contains("mutation-stryker-seg-0.conf.json"),
+        cached.contains("mutation-stryker-seg-0.conf.json")
+            && cached.contains("mutation-stryker-seg-0.pin.cjs"),
         "前置：残留确在索引（{cached}）"
     );
 
@@ -2715,7 +2728,8 @@ fn ensure撤出intent_to_add残留() {
     // 撤出索引、文件留盘
     let cached = git(&root, &["ls-files", "--cached"]);
     assert!(
-        !cached.contains("mutation-stryker-seg-0.conf.json"),
+        !cached.contains("mutation-stryker-seg-0.conf.json")
+            && !cached.contains("mutation-stryker-seg-0.pin.cjs"),
         "残留撤出索引: {cached}"
     );
     assert!(
@@ -2727,7 +2741,8 @@ fn ensure撤出intent_to_add残留() {
     git(&root, &["add", "-A"]);
     let staged = git(&root, &["diff", "--cached", "--name-only"]);
     assert!(
-        !staged.contains("mutation-stryker-seg-0.conf.json"),
+        !staged.contains("mutation-stryker-seg-0.conf.json")
+            && !staged.contains("mutation-stryker-seg-0.pin.cjs"),
         "add -A 不收录残留: {staged}"
     );
 }
