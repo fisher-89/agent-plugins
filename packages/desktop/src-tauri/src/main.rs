@@ -25,8 +25,19 @@ fn main() {
         std::process::exit(2);
     }
 
-    let mut builder =
-        tauri::Builder::default().plugin(tauri_plugin_updater::Builder::new().build());
+    let mut builder = tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        // 窗口位置/尺寸持久化：窗口就绪时恢复上次状态，移动/缩放实时缓存，
+        // 退出时落盘。dev 构建与安装版并存（同一 identifier），分文件避免互相覆盖
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_filename(if cfg!(debug_assertions) {
+                    ".window-state.dev.json"
+                } else {
+                    ".window-state.json"
+                })
+                .build(),
+        );
     // 单实例仅在 prod 构建注册：dev 构建与已安装的生产版并存（Windows 下该插件
     // 以 identifier 派生具名 mutex，两模式互相唤起 / 退出会让验收被运行中的
     // 生产版阻塞）。identifier 零改动。

@@ -477,6 +477,25 @@ desktop 前端样式 SHALL 以 Tailwind v4 为唯一样式体系:
 - **WHEN** 目标 url 因 scope 拒绝或系统无默认浏览器而打开失败
 - **THEN** 消息面板照常渲染（搜索卡与引用列表在场），失败不升级为会话错误态、不改用其他打开通道
 
+### Requirement: 窗口几何持久化
+
+壳层 SHALL 在启动时恢复上次退出时的窗口位置与尺寸，而非每次重置为 `tauri.conf.json` 默认值。持久化 SHALL 经官方 `tauri-plugin-window-state` 插件承载（app builder 链注册，默认状态旗标：尺寸 / 位置 / 最大化 / 可见性 / 装饰 / 全屏）：窗口就绪时从 app config 目录的状态文件恢复，移动 / 缩放事件更新内存缓存，`RunEvent::Exit` 时落盘。首次启动无状态文件时 SHALL 以 `tauri.conf.json` 的 1200×800 默认尺寸打开。dev 构建与安装版共用同一 identifier 且可并存，状态文件 SHALL 按构建模式分名（dev `.window-state.dev.json` / prod `.window-state.json`），MUST NOT 互相覆盖。恢复与保存均在 Rust 侧插件内完成，MUST NOT 新增前端调用面或 capabilities 权限项。
+
+#### Scenario: 首次启动用默认几何
+
+- **WHEN** app config 目录无窗口状态文件（首次启动，或状态文件损坏被插件忽略）
+- **THEN** 窗口以 `tauri.conf.json` 的 1200×800 默认尺寸打开，位置由系统决定，启动不报错
+
+#### Scenario: 再次启动恢复上次几何
+
+- **WHEN** 用户移动 / 缩放窗口后正常退出，再次启动应用
+- **THEN** 窗口恢复上次退出时的位置与尺寸（含最大化态）；已保存位置不在任何可用显示器内时位置交由系统决定，尺寸仍恢复
+
+#### Scenario: dev 与安装版状态隔离
+
+- **WHEN** dev 构建与安装版先后退出（两者同一 identifier、可并存）
+- **THEN** 各自读写 `.window-state.dev.json` / `.window-state.json`，一方退出不改变另一方下次启动的窗口几何
+
 ## Module Contract
 
 | 模块 | 职责 | 关键契约 |
@@ -503,7 +522,7 @@ desktop 前端样式 SHALL 以 Tailwind v4 为唯一样式体系:
 | `cn`（npm 依赖，shadcn 官方包） | 类名合并 | `cn()` 收口于依赖包（原 `src/lib/utils.ts` 自实现撤编） |
 | `packages/desktop/src/components/ui/**` | shadcn 内部化控件 | Button / Badge / Table / Progress 及 sidebar 系生成件(sidebar / separator / tooltip / context-menu / sonner 按需);过 fmt/lint/knip 全管线无豁免;无 Next 语境残留 |
 | `packages/desktop/components.json` | shadcn 生成配置 | alias `@/*`;内部化纪律适用 |
-| `packages/desktop/src-tauri/tauri.conf.json` | 窗口与打包配置 | 默认窗口 1200×800、最小 900×600（PC-only 兜底：极小分辨率不适配,由窗口最小尺寸约束保证）;窗口固定 dark 主题与 `backgroundColor`（同 `--background`,消启动白闪）;updater endpoint 与 pubkey |
+| `packages/desktop/src-tauri/tauri.conf.json` | 窗口与打包配置 | 首次启动默认窗口 1200×800、最小 900×600（PC-only 兜底：极小分辨率不适配,由窗口最小尺寸约束保证;后续启动恢复上次几何,见「窗口几何持久化」）;窗口固定 dark 主题与 `backgroundColor`（同 `--background`,消启动白闪）;updater endpoint 与 pubkey |
 | `@/*` 路径别名(tsconfig + vite 双处) | ui/** import 解析 | 双处同步配置 |
 | `src/views/changes/renderers/markdown-doc-renderer.tsx` | markdown 渲染 | `prose` 接管后代样式;无自定义类后代选择器 |
 | `src/views/changes/renderers/tasks-progress-renderer.tsx` | 任务进度渲染 | Progress 组件 value 承载百分比;无内联 `style={{ width }}` |
