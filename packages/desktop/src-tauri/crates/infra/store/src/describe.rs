@@ -48,6 +48,8 @@ pub struct TableDoc {
     pub dimension: DbDimension,
     /// 表介绍（句读截断后）
     pub summary: String,
+    /// 记录主键字段路径（`records[].key` 的投影来源；仅标识记录，不是过滤白名单）
+    pub key_fields: Vec<String>,
     /// 字段清单（源码顺序）
     pub fields: Vec<FieldDoc>,
 }
@@ -274,6 +276,11 @@ pub(crate) fn table(dimension: DbDimension, name: &str) -> Result<TableDoc, Quer
         table: name.to_owned(),
         dimension: entry.dimension,
         summary: truncate_doc(&named.docs),
+        key_fields: entry
+            .key_fields
+            .iter()
+            .map(|path| (*path).to_owned())
+            .collect(),
         fields,
     })
 }

@@ -524,6 +524,7 @@ fn phase表十五字段线名序与渲染类型与说明() {
     assert_eq!(doc.table, "phase");
     assert_eq!(doc.dimension, DbDimension::Workspace);
     assert!(!doc.summary.is_empty(), "表介绍非空");
+    assert_eq!(doc.key_fields, vec!["id"], "phase 主键路径");
     assert_eq!(
         field_names(&doc),
         vec![
@@ -592,6 +593,31 @@ fn session_event三字段手写schema线名与类型与说明() {
         assert!(!field.doc.trim().is_empty(), "字段 {} 说明非空", field.name);
     }
     assert_eq!(doc.fields.len(), 3, "恰三字段");
+    assert_eq!(
+        doc.key_fields,
+        vec!["sessionId", "event.seq"],
+        "复合主键路径含嵌套段（records[].key 的投影来源）"
+    );
+}
+
+/// 主键披露 ratchet：每张注册表的 `keyFields` 非空，且每条路径的首段必须是
+/// 已披露的顶层字段（`event.seq` 一类嵌套段只校验首段——与查询校验同口径），
+/// 否则 `db_tables` 会把模型指向一个查不到的线名。
+#[test]
+fn 各表keyFields非空且首段为已披露顶层字段() {
+    for entry in entries() {
+        let doc = table(entry.dimension, entry.name).expect("注册表行在册");
+        assert!(!doc.key_fields.is_empty(), "{}: keyFields 非空", entry.name);
+        let names: Vec<&str> = doc.fields.iter().map(|field| field.name.as_str()).collect();
+        for path in &doc.key_fields {
+            let top = path.split('.').next().unwrap_or(path);
+            assert!(
+                names.contains(&top),
+                "{}: key 路径 {path} 的首段 `{top}` 须是已披露顶层字段",
+                entry.name
+            );
+        }
+    }
 }
 
 #[test]

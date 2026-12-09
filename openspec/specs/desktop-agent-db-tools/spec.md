@@ -11,7 +11,8 @@
 agent 工具面 SHALL 增只读发现工具 `db_tables`，使模型在取数前先知道「有哪些表、每张表是什么、每个字段叫什么、什么意思」：
 
 - **无参形态**：返回表清单，每行 SHALL 含 `dimension`（`user` / `workspace`）、`table`（`db_query` 的 `table` 入参取值）、`count`（记录计数）、`summary`（表介绍）。清单 SHALL 覆盖记录信封注册表的**全部**已注册模型——`user` 维度 4 张（`workspace` / `agent_provider` / `agent_instance` / `notification`）与 `workspace` 维度 12 张（`agent_run` / `session` / `session_event` / `explore` / `change` / `phase` / `checklist_item` / `step` / `run` / `run_node` / `run_edge` / `session_preamble`），`store_meta`（库级格式标记，内部治理记录）MUST NOT 出现。无参形态 MUST NOT 展开字段说明（清单约 1.4 KB，字段全量约 11 KB——每轮白烧）。
-- **下钻形态**：给定 `table` 时返回该表字段清单，每字段 SHALL 含 `name`（**落库线名**，可直接喂 `db_query` 的 `field`）、`type`（渲染文本：`string` / `number` / `boolean` / `string | null` / 命名枚举名如 `ChangeStatus` / 嵌入对象名）、`doc`（字段说明）。
+- **下钻形态**：给定 `table` 时返回该表字段清单，每字段 SHALL 含 `name`（**落库线名**，可直接喂 `db_query` 的 `field`）、`type`（渲染文本：`string` / `number` / `boolean` / `string | null` / 命名枚举名如 `ChangeStatus` / 嵌入对象名）、`doc`（字段说明）；同一响应 SHALL 含 `keyFields`（记录主键字段路径数组，`db_query` 结果 `records[].key` 的投影来源；单键一元素、复合键多元素，嵌套段用点号路径如 `event.seq`）。
+- **主键语义**：`keyFields` 仅标识记录主键，MUST NOT 被披露为过滤白名单——`where` / `order` / `select` 可用**任意**字段（含非主键字段与点号路径）；查询过滤不受主键限制。
 - **`scope` 入参**：可选 `"user" | "workspace"`，缺省两库全列（下钻形态缺省按表所属维度解析；`table` 名跨维度唯一由注册表保证）。
 - 两形态的输出 SHALL 只由注册表 + 代码 doc 派生（见「说明来源与文档防腐」），`MUST NOT` 出现 per-table 手写清单或第二份字段表。
 - 工具定义（`name` / `description` / `parameters`）SHALL 是 infra 挂载清单里的一项（定义与档位唯一真源），`MUST NOT` 在 core 词汇或相位提示词里另立一份。
@@ -24,7 +25,12 @@ agent 工具面 SHALL 增只读发现工具 `db_tables`，使模型在取数前�
 #### Scenario: 下钻单表字段说明
 
 - **WHEN** 调用 `db_tables { "table": "phase" }`
-- **THEN** 返回 `PhaseRecord` 全部字段（含 `id` / `changeId` / `verdict` / `timestamp` 等），每字段含落库线名、渲染类型文本与 doc 文本；字段名是 camelCase 线名（不是 snake_case 源码名）
+- **THEN** 返回 `PhaseRecord` 全部字段（含 `id` / `changeId` / `verdict` / `timestamp` 等），每字段含落库线名、渲染类型文本与 doc 文本；字段名是 camelCase 线名（不是 snake_case 源码名）；`keyFields` 为 `["id"]`
+
+#### Scenario: 复合主键披露不限制过滤
+
+- **WHEN** 调用 `db_tables { "table": "session_event" }`，再以 `where: [{ "field": "event.kind", "op": "=", "value": "message" }]`（非主键字段）查询
+- **THEN** 下钻响应 `keyFields` 为 `["sessionId", "event.seq"]`（嵌套段点号路径）；`where` 对非主键字段照常生效，不因不在 `keyFields` 中而拒绝
 
 #### Scenario: scope 收窄
 
@@ -48,7 +54,7 @@ agent 工具面 SHALL 增只读取数工具 `db_query`，以声明式结构表�
   "offset": 0, "limit": 20 }
 ```
 
-- **条件**：`where` 为条件数组，多项按 **AND** 组合（无 OR）；`op` SHALL 为封闭词表 `=` / `!=` / `>` / `>=` / `<` / `<=` / `LIKE` / `IN` / `IS NULL` / `IS NOT NULL`（词表由单点导出，工具描述据其拼接）。`field` SHALL 支持点号下钻（`event.kind`、`configSnapshot.model`），**数组下标 MUST NOT 支持**（`event.blocks.0.name` 报错并提示改看整条记录）。
+- **条件**：`where` 为条件数组，多项按 **AND** 组合（无 OR）；`op` SHALL 为封闭词表 `=` / `!=` / `>` / `>=` / `<` / `<=` / `LIKE` / `IN` / `IS NULL` / `IS NOT NULL`（词表由单点导出，工具描述据其拼接）。`field` SHALL 支持点号下钻（`event.kind`、`configSnapshot.model`），**数组下标 MUST NOT 支持**（`event.blocks.0.name` 报错并提示改看整条记录）；`field` 可用任意字段，不限于 `db_tables` 披露的 `keyFields` 主键。
 - **LIKE**：`%` 匹配任意长度（含空串），支持前缀（`x%`）/ 后缀（`%x`）/ 包含（`%x%`）三形；无 `%` 时退化为等值（与 SQL 同）；`\%` / `\_` 表示字面 `%` 与 `_`；区分大小写；`_` 单字符通配、`ESCAPE` 子句、正则 MUST NOT 支持（标识符类数据里 `_` 通配极易误伤）。`null` 不匹配任何 `LIKE`。
 - **比较**：`=` / `!=` 同类型比较，`null` 与任何值比较时 `=` 为 false、`!=` 为 true；`>` / `>=` / `<` / `<=` 按 `number` 数值序、`string` Unicode 码点序、`bool`（false < true），任一侧 `null` 不匹配；`IN` 的 `value` 必须是数组，逐元素按 `=` 语义；`IS NULL` / `IS NOT NULL` 不接 `value`。`null` 在排序中恒排末位。
 - **排序**：`order` 缺省即主键自然序；给出 `order` 时 SHALL 在全量匹配集上排序后切页（不早停）。
@@ -118,7 +124,7 @@ agent 工具面 SHALL 增只读取数工具 `db_query`，以声明式结构表�
 - 行数档：`limit` 缺省 20、上限 1000（见「`db_query` 条件取数原语」）。
 - 字节档：工具内 SHALL 有 40 KB 量级的字节预算，累加至「加入该条将超预算」时停止，返回已收部分。
 - 两档任一触发 SHALL 置 `truncated: true` 并以 `truncatedBy: "limit" | "bytes"` 指明触发者；未触发时 `truncated: false`。
-- 截断时 SHALL 明示收缩方式（用 `select` 收窄字段 / 加 `where` 条件 / 翻 `offset` 并提示深翻在大表上较慢），且必须如实回报 `returned < matched`（或 `returned < limit` 的行数档）。
+- 截断时 SHALL 明示收缩方式（用 `select` 收窄字段 / 加 `where` 条件 / 翻 `offset` 并提示深翻在大表上较慢），且必须如实回报 `returned < matched`（或 `returned < limit` 的行数档）；`select` 指引 SHALL 同时给出现成线名来源（`db_tables` 带 `table` 下钻该表，提示中带表名）——「用 select 收窄」脱离字段发现路径即不可执行。
 - 返回体 SHALL 恒为**合法完整 JSON**：单条记录要么整条在结果里，要么不在——MUST NOT 出现被字节切开的半截 JSON。
 - 出参体量 SHALL 恒低于 L1 单结果上限（`MAX_RESULT_BYTES` 50 KB），使 `tools::cap_result` 对 `db_query` 结果永不实际触发。
 - 工具描述 SHALL 声明「上限是名义值、预算是实际生效值」这一事实，避免模型把「只回 22 行」误读为「库里只有 22 行」。
@@ -126,7 +132,7 @@ agent 工具面 SHALL 增只读取数工具 `db_query`，以声明式结构表�
 #### Scenario: 字节预算先到者止
 
 - **WHEN** 对 `session_event`（行均约 1.8 KB）以 `limit: 50`、不投影查询
-- **THEN** 返回体停在 40 KB 预算处（约 20 余条整条记录），`truncated: true`、`truncatedBy: "bytes"`、`returned < matched`，并带「用 select 收窄 / 加 where / 翻 offset」提示；无半截 JSON
+- **THEN** 返回体停在 40 KB 预算处（约 20 余条整条记录），`truncated: true`、`truncatedBy: "bytes"`、`returned < matched`，并带「先 db_tables 下钻该表取线名，再用 select 收窄 / 加 where / 翻 offset」提示；无半截 JSON
 
 #### Scenario: 行数档截断
 
@@ -153,12 +159,18 @@ agent 工具面 SHALL 增只读取数工具 `db_query`，以声明式结构表�
 - 值类型与字段类型不符（如以字符串查 `attempt`）→ `Err` + 该字段的渲染类型（静默 false 会让模型误以为查无数据）。
 - 数组下标路径（`event.blocks.0.name`）→ `Err` + 「不支持下标，改看整条记录或用点号取对象字段」指引。
 - `IN` 的 `value` 非数组 / `IS NULL` 带 `value` / `select` 非数组等形状错误 → `Err` + 期望形状。
+- `db_query` 的入参校验失败（`QueryError::Invalid`：未知表 / 字段 / op / 类型不符 / 越界）SHALL 在 store 自纠文案之后追加字段线名发现指针（`db_tables` 带 `table` 下钻该表，含表名）；库层失败（`QueryError::Db`）MUST NOT 附该指针。指针属 agent 面文案，MUST NOT 下沉到 store 错误文本里。
 - 上述错误 MUST NOT 退化为「返回空结果集」（空结果与拼错字段对模型不可区分，是本节存在的全部理由）。
 
 #### Scenario: 未知字段列候选
 
 - **WHEN** 以 `where: [{ "field": "change_id", "op": "=", "value": "x" }]` 查询 `phase`
 - **THEN** 显式 `Err`，文案含 `change_id` 与候选线名（至少含 `changeId`），MUST NOT 返回空结果集
+
+#### Scenario: 错误面串联字段发现
+
+- **WHEN** 以 `select: ["change_id"]` 查询 `phase`
+- **THEN** 显式 `Err`，文案含候选线名（至少含 `changeId`）并指明用 `db_tables` 下钻 `phase` 查看字段线名（`{ "table": "phase" }`），MUST NOT 返回空结果集
 
 #### Scenario: 类型不符指名类型
 
@@ -245,13 +257,13 @@ agent 工具面 SHALL 增只读取数工具 `db_query`，以声明式结构表�
 
 | 模块 | 职责 | 关键契约（Function / API） |
 |------|------|------|
-| `crates/infra/store/src/envelope.rs`（扩） | 记录信封注册表 | `MODEL_ENTRIES` 11 → 14 行（补 `run` / `run_node` / `run_edge` + 三个 `key_of`）；`ModelEntry` 增 `schema` / `walk` 两字段与 `entries()` / `entry()` / `dimension_of` 读出口；`list_models` / `scan` / `MAX_SCAN_LIMIT = 500` 逐字不动 |
-| `crates/infra/store/src/describe.rs`（新） | 表 / 字段说明派生 | `tables(db, dimension) -> Vec<ModelDoc>` / `table(dimension, name) -> Result<TableDoc, QueryError>`（未知表 `Err` 携本维度候选）：`Types` + `specta_serde::Format` 派生表介绍与字段说明（线名 / 渲染类型 / doc），按注册表过滤内嵌命名类型；`SessionEventRecord` 三字段单独供给；doc 按句读截断 |
+| `crates/infra/store/src/envelope.rs`（扩） | 记录信封注册表 | `MODEL_ENTRIES` 11 → 14 行（补 `run` / `run_node` / `run_edge` + 三个 `key_fields` 声明）；`ModelEntry` 的 `key_fields`（主键字段路径，单键 / 复合键点号路径）同时喂主键投影与 `db_tables` 的 `keyFields` 披露（同一份登记，MUST NOT 出现第二份主键清单）；`ModelEntry` 增 `schema` / `walk` 两字段与 `entries()` / `entry()` / `dimension_of` 读出口；`list_models` / `scan` / `MAX_SCAN_LIMIT = 500` 逐字不动 |
+| `crates/infra/store/src/describe.rs`（新） | 表 / 字段说明派生 | `tables(db, dimension) -> Vec<ModelDoc>` / `table(dimension, name) -> Result<TableDoc, QueryError>`（未知表 `Err` 携本维度候选）：`Types` + `specta_serde::Format` 派生表介绍与字段说明（线名 / 渲染类型 / doc），按注册表过滤内嵌命名类型；`TableDoc.key_fields`（主键路径）取自注册表；`SessionEventRecord` 三字段单独供给；doc 按句读截断 |
 | `crates/infra/store/src/query.rs`（新） | 只读查询原语 | `query(spec: &QuerySpec) -> Result<QueryPage, QueryError>`：字段校验（未知表 / 字段 / op 与类型不符显式 `Err` 携候选）→ 过滤 → 排序 → 投影 → 分页（`limit` 上限 1000，`MUST NOT` 复用 `MAX_SCAN_LIMIT`）；`QUERY_OPS` 十词单点导出（工具 description 拼接同源） |
 | `crates/infra/store/src/store.rs`（扩） | 实例级薄包装 + 双库共享 | `Store::describe()` / `Store::describe_table(&str)` / `Store::query(&QuerySpec)` 三行委托；`WorkspaceStores.global: Arc<Store>` + `global_shared() -> Arc<Store>`（`global()` 语义不变）；`for_root` 缓存与单开纪律零改动 |
 | `crates/infra/store/src/model.rs`（doc 补齐） | schema 文档来源 | 12 条字段 `///` 补齐（`PhaseRecord` ×7 / `ChecklistItemRecord` ×3 / `RunNodeRecord` ×2）；4 个 `event_key_serde` 字段 `#[specta(type = String)]`；模型版本头与字段面零改动 |
 | `crates/infra/store/src/lib.rs`（导出） | 公共读面词汇 | `mod describe;` / `mod query;` 声明；`pub use` 增 `ModelDoc` / `FieldDoc` / `TableDoc` / `QuerySpec` / `QueryCond` / `QueryOrder` / `QueryPage` / `QueryError` / `DEFAULT_QUERY_LIMIT` / `MAX_QUERY_LIMIT` / `QUERY_OPS`（**不 derive `Type`**，零 IPC）；补导出 `RunRecord` / `RunNodeRecord` / `RunEdgeRecord` |
-| `crates/infra/agent/src/sdk/db_tool.rs`（新） | 两工具执行体 | `pub(crate) struct DbContext { global: Arc<Store>, workspace: Arc<Store> }`；`async fn execute(&self, name: &str, input: &Value) -> Result<String, String>`：scope 解析 / 40 KB 字节预算 / 截断提示 / `api_key` 打码 / 错误文案装配；`MUST NOT` 实现第二份过滤排序语义 |
+| `crates/infra/agent/src/sdk/db_tool.rs`（新） | 两工具执行体 | `pub(crate) struct DbContext { global: Arc<Store>, workspace: Arc<Store> }`；`async fn execute(&self, name: &str, input: &Value) -> Result<String, String>`：scope 解析 / 40 KB 字节预算 / 截断提示（含字段线名来源指针）/ `api_key` 打码 / 错误文案装配（`Invalid` 附 `db_tables` 下钻指针）；下钻输出含 `keyFields`；`MUST NOT` 实现第二份过滤排序语义 |
 | `crates/infra/agent/src/sdk/mount.rs`（扩） | 挂载单源 | `DB_TABLES_TOOL` / `DB_QUERY_TOOL` 常量；两个 `ToolDefinition`（description 覆盖 op 词表 / scope / 预算 / 自读警示）；`ToolExec::Db` 变体；tier `ToolTier::Read`；`TOOL_NAMES` 七件不动（挂载清单 11 → 13 项） |
 | `crates/infra/agent/src/sdk/{loop,runner}.rs`（扩） | 分派与 per-turn 铸造 | `LoopTurn.db: Option<DbContext>`；`ToolExec::Db` 分派臂（上下文缺席 `is_error` 回灌）；`PumpPayload` 双库句柄 + 泵起播按 `contains_tool` 判据铸造 |
 | `crates/infra/agent/src/{compose,lib}.rs`（扩） | 装配缝与两臂名单 | `EngineFacade::with_db_stores(...)`（与 `with_explore_note_store` 同型）；explore 臂名字清单 +2；change 臂矩阵之后恒 push 两名 |

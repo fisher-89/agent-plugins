@@ -711,8 +711,10 @@ fn db_tables_definition() -> ToolDefinition {
         description: "查询本机数据的表结构（**先 db_tables 后 db_query**）。省略 table 返回表清单，\
              每行含 dimension（user / workspace）/ table（db_query 的 table 入参取值）/ count（记录数）/ \
              summary（表介绍）；给定 table 返回该表字段清单，每字段含 name（**落库线名**，可直接喂 \
-             db_query 的 field）/ type（类型文本）/ doc（字段说明），不吐清单字段。可选 scope 收窄维度\
-             （\"user\" = 全局库，\"workspace\" = 当前工作区库），缺省两库全列；带 table 时按表所属维度解析"
+             db_query 的 field）/ type（类型文本）/ doc（字段说明），不吐清单字段；另含 keyFields\
+             （记录主键路径，db_query 结果的 records[].key 即其投影——**仅标识记录**，where / order / \
+             select 可用任意字段，不限于 keyFields）。可选 scope 收窄维度（\"user\" = 全局库，\"workspace\" = \
+             当前工作区库），缺省两库全列；带 table 时按表所属维度解析"
             .to_owned(),
         parameters: serde_json::json!({
             "type": "object",
@@ -733,7 +735,8 @@ fn db_query_definition() -> ToolDefinition {
             "按条件取本机数据（只读）。scope 指定取哪一库：\"user\" = 全局库（跨工作区共享的表）、\
              \"workspace\" = 当前工作区库（**缺省**）；表不属所选维度时按报错提示补 scope。\
              字段名用**落库线名**（camelCase，如 changeId 而非 change_id；\
-             写错会报错并列出候选线名，拿不准先 db_tables 下钻）。where 为条件数组、**多项 AND**（无 OR）；\
+             写错会报错并列出候选线名，拿不准先 db_tables 下钻；任意字段均可用于 where / order / \
+             select，不限于主键）。where 为条件数组、**多项 AND**（无 OR）；\
              op 词表：{}；点号下钻支持（event.kind、configSnapshot.model），**数组下标不支持**\
              （event.blocks.0.name 报错）；LIKE 只用 %（前缀 / 后缀 / 包含，无 % 即等值，\\% \\_ 为字面）。\
              order 缺省主键自然序（给出即全量排序后切页，null 恒排末位）；select 为投影路径\

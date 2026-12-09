@@ -212,7 +212,7 @@ pub(crate) fn run(
     let select = validate_select(&index, spec.select.as_deref())?;
     if conds.is_empty() && order.is_none() {
         let page =
-            (entry.scan)(db, spec.offset, limit, entry.key_of).map_err(describe::store_err)?;
+            (entry.scan)(db, spec.offset, limit, entry.key_fields).map_err(describe::store_err)?;
         let total = page.total;
         let records = page
             .records
@@ -270,7 +270,7 @@ fn scan(
     let capacity = offset as usize + limit as usize;
     let mut matched = 0u64;
     let mut rows: Vec<Row> = Vec::new();
-    let all = (entry.walk)(db, entry.key_of, &mut |key, value| {
+    let all = (entry.walk)(db, entry.key_fields, &mut |key, value| {
         if !conds_match(value, conds)? {
             return Ok(true);
         }

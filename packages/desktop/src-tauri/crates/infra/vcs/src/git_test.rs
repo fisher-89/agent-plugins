@@ -2171,7 +2171,9 @@ fn change_edit_set_子目录workspace路径以workspace根为基准() {
         "路径以 workspace 根为基准（无 client/app/ 前缀）"
     );
 
-    let patch = vcs.change_edit_patch(&ws, "HEAD").expect("子目录补丁应成功");
+    let patch = vcs
+        .change_edit_patch(&ws, "HEAD")
+        .expect("子目录补丁应成功");
     assert!(
         patch.contains("a/src/tracked.txt") && patch.contains("b/src/untracked.txt"),
         "补丁路径以 workspace 根为基准: {patch}"

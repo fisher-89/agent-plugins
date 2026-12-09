@@ -661,7 +661,7 @@ store SHALL 以**独立模型** `SessionPreambleRecord` 承载 agent 会话的�
 - **无版本链**：本模型为**新增**模型而非既有模型的字段演进，`SessionRecord`（现 `version = 2`）与全部既有行零改动、零 `from` 链、零迁移代码路径；「未快照」由**行缺席**表达，MUST NOT 以 nullable 列或哨兵值表达。
 - **写一次语义**：`stamp_session_preamble(session_id, content) -> Result<bool, StoreError>` SHALL 在单写事务内先查主键——行已存在 → 不写入并返回 `Ok(false)`（快照不可变）；不存在 → 写入并返回 `Ok(true)`。`saved_at` 由 store 侧取时钟（`now_millis` 口径，与 `create_session` / `bind_session_remote` 同源）。MUST NOT 提供「更新 / 覆盖 / 重置」语义的快照写函数。
 - **读面**：`find_session_preamble(session_id) -> Result<Option<SessionPreambleRecord>, StoreError>` 按主键直查（miss → `Ok(None)`）。会话清单读面（`query_sessions` 系）MUST NOT 读取本模型（清单载荷与全表扫描成本纪律见 `desktop-agent-execution`「session_detail 单查面」）；`find_session_summary` SHALL 读本模型并把 `saved_at` / `content` 映射为出线 DTO。
-- **信封与说明**：`MODEL_ENTRIES` SHALL 增 `session_preamble` 一行（`count` / `scan` / `key_of` / `schema` / `walk` 五件与既有行同型），使 `list_models` / `scan` / `describe` / `describe_table` / `db_query` 自动覆盖；`store_meta` 之外的模型清单计数随之 +1（workspace 维度）。MUST NOT 出现 per-table 手写清单或第二份字段说明。
+- **信封与说明**：`MODEL_ENTRIES` SHALL 增 `session_preamble` 一行（`count` / `scan` / `key_fields` / `schema` / `walk` 五件与既有行同型），使 `list_models` / `scan` / `describe` / `describe_table` / `db_query` 自动覆盖；`store_meta` 之外的模型清单计数随之 +1（workspace 维度）。MUST NOT 出现 per-table 手写清单或第二份字段说明。
 - **不可变与保留**：本模型 MUST NOT 提供删除 / 修改操作面；会话与其快照同生命周期（同落一个 workspace 库文件，随库整体作废口径，见「workspace 库格式版本与旧库作废重建」），MUST NOT 新增级联删除代码路径。
 
 #### Scenario: 写一次不改写
@@ -807,7 +807,7 @@ store SHALL 以**独立模型** `SessionPreambleRecord` 承载 agent 会话的�
 |------|------|----------|
 | `crates/infra/store/src/model.rs` | 模型定义 | `SessionPreambleRecord`（`id = 19, version = 1`，workspace 维度；主键 `session_id`；`content` / `saved_at`；`///` doc 供 `describe` 派生） |
 | `crates/infra/store/src/store.rs` | 模型注册与操作面 | `workspace_models()` 注册（doc 模型计数同步）；`stamp_session_preamble`（写一次，行存在即 `Ok(false)`）/ `find_session_preamble`（主键直查）/ `find_session_summary` 读快照并填 DTO；清单读面零读 |
-| `crates/infra/store/src/envelope.rs` | 信封注册 | `MODEL_ENTRIES` 增 `session_preamble`（count / scan / key_of / schema / walk） |
+| `crates/infra/store/src/envelope.rs` | 信封注册 | `MODEL_ENTRIES` 增 `session_preamble`（count / scan / key_fields / schema / walk） |
 | `crates/core/agent/src/session.rs` | 出线 DTO（消费方） | `SessionPreambleInfo { saved_at, content }` 与 `SessionSummary.preamble`（见 `desktop-agent-execution`）；本能力不定义 DTO、只提供持久形态 |
 
 ### 模块增量：退出显式关库（desktop-startup-store-close）

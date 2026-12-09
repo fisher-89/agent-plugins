@@ -196,6 +196,10 @@ async fn db_tables无参返回十七行清单且不展开字段() {
         assert!(row.get("summary").is_some(), "每行含 summary: {row}");
         assert!(row.get("fields").is_none(), "清单形态不展开字段: {row}");
         assert!(
+            row.get("keyFields").is_none(),
+            "清单形态不含主键披露（两形态字段集互不重叠）: {row}"
+        );
+        assert!(
             row["summary"]
                 .as_str()
                 .is_some_and(|text| !text.trim().is_empty()),
@@ -237,6 +241,13 @@ async fn db_tables带table下钻返回字段对象且线名为驼峰() {
             .as_str()
             .is_some_and(|text| !text.is_empty()),
         "下钻含表介绍"
+    );
+    assert_eq!(body["keyFields"], json!(["id"]), "下钻披露记录主键路径");
+    let session_event = tables_of(&context, json!({"table": "session_event"})).await;
+    assert_eq!(
+        session_event["keyFields"],
+        json!(["sessionId", "event.seq"]),
+        "复合主键含嵌套段"
     );
     let fields = body["fields"].as_array().expect("fields 为数组");
     assert_eq!(fields.len(), 15, "phase 全字段");
@@ -524,6 +535,10 @@ async fn 预算闸按字节先到者止且无半截json() {
             "hint 含收缩指引 `{guidance}`: {hint}"
         );
     }
+    assert!(
+        hint.contains("db_tables") && hint.contains("session_event"),
+        "select 收缩指引带字段线名来源（db_tables 下钻该表）: {hint}"
+    );
     // 结果串可完整解析（上面 `query_ok` 已反序列化）→ records 条条完整
     assert_eq!(
         rows(&big).len() as u64,
@@ -693,6 +708,10 @@ async fn 错误文案自纠六形态() {
     assert!(
         unknown_field.contains("session_id") && unknown_field.contains("sessionId"),
         "未知字段携候选线名: {unknown_field}"
+    );
+    assert!(
+        unknown_field.contains("db_tables") && unknown_field.contains("session_event"),
+        "未知字段（select/where 同源）另给字段线名发现路径: {unknown_field}"
     );
 
     let unknown_op = query_err(

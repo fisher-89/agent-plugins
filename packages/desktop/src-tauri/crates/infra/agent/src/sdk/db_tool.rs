@@ -70,8 +70,8 @@ impl DbContext {
     }
 
     /// `db_tables`：无 `table` → 表清单数组（`dimension` / `table` / `count` /
-    /// `summary`）；有 `table` → 该表字段对象（`name` / `type` / `doc`）。两形态
-    /// 字段集互不重叠（数组 / 对象本身即形态判别信号）。
+    /// `summary`）；有 `table` → 该表字段对象（`name` / `type` / `doc` +
+    /// `keyFields` 主键路径）。两形态字段集互不重叠（数组 / 对象本身即形态判别信号）。
     fn tables(&self, input: &Value) -> Result<String, String> {
         let scope = scope_of(input)?;
         let Some(table) = table_of(input)? else {
@@ -127,6 +127,7 @@ impl DbContext {
             "table": doc.table,
             "dimension": dimension_scope(doc.dimension),
             "summary": doc.summary,
+            "keyFields": doc.key_fields,
             "fields": fields,
         });
         serde_json::to_string(&body).map_err(|error| format!("字段说明序列化失败: {error}"))
@@ -164,7 +165,7 @@ impl DbContext {
         let page = self
             .store_of(dimension)
             .query(&spec)
-            .map_err(|error| error.to_string())?;
+            .map_err(|error| query_error_text(&spec, error))?;
         let budget = RESULT_BUDGET_BYTES.saturating_sub(ENVELOPE_RESERVE_BYTES);
         let mut used = 0usize;
         let mut bytes_stopped = false;
@@ -202,7 +203,7 @@ impl DbContext {
                     None
                 }
             },
-            |by| Some(truncation_hint(by, returned, page.matched)),
+            |by| Some(truncation_hint(by, returned, page.matched, &spec.table)),
         );
         let mut body = serde_json::json!({
             "table": spec.table,
@@ -236,7 +237,12 @@ impl DbContext {
                 object.insert("truncatedBy".to_owned(), Value::String("bytes".to_owned()));
                 object.insert(
                     "hint".to_owned(),
-                    Value::String(truncation_hint("bytes", returned, page.matched)),
+                    Value::String(truncation_hint(
+                        "bytes",
+                        returned,
+                        page.matched,
+                        &spec.table,
+                    )),
                 );
             }
             text = serde_json::to_string(&body)
@@ -373,16 +379,30 @@ fn mask_api_key(value: &mut Value) {
     }
 }
 
+/// store 校验失败 → 模型面文案：`Invalid`（入参可自纠）统一补字段线名发现指针
+/// ——`select` / `where` / `order` 的线名来源都是 `db_tables` 带 `table` 下钻，
+/// 错误面正是这条链的断点；`Db` 是库层故障、无自纠内容，原样透出。
+fn query_error_text(spec: &QuerySpec, error: store::QueryError) -> String {
+    match error {
+        store::QueryError::Invalid(message) => format!(
+            "{message}（字段线名见 db_tables 下钻该表：{{ \"table\": \"{}\" }}）",
+            spec.table
+        ),
+        other => other.to_string(),
+    }
+}
+
 /// 截断提示（两档同文案，如实回报三元口径——「本页 N 行 / 命中 M 行」是模型
-/// 判断「要不要翻页 / 收窄」的唯一信号）。
-fn truncation_hint(truncated_by: &str, returned: usize, matched: u64) -> String {
+/// 判断「要不要翻页 / 收窄」的唯一信号）：`select` 收缩指引必须带上线名来源
+/// （`db_tables` 带 `table` 下钻该表），否则「用 select 收窄」是一条走不通的指令。
+fn truncation_hint(truncated_by: &str, returned: usize, matched: u64, table: &str) -> String {
     let cause = if truncated_by == "bytes" {
         "字节预算 40 KB 先到"
     } else {
         "到达行数上限"
     };
     format!(
-        "已截断（{cause}）：本页返回 {returned} 行 / 命中 {matched} 行。收缩方式：用 select 收窄字段 / 加 where 条件 / 翻 offset（深翻在大表上较慢）"
+        "已截断（{cause}）：本页返回 {returned} 行 / 命中 {matched} 行。收缩方式：用 select 收窄字段（线名先用 db_tables 下钻该表：{{ \"table\": \"{table}\" }}）/ 加 where 条件 / 翻 offset（深翻在大表上较慢）"
     )
 }
 

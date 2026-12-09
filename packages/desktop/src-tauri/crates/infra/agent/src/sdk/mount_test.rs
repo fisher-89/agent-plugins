@@ -1462,6 +1462,8 @@ fn db_tables定义描述与参数形状() {
         "workspace",
         "db_query",
         "落库线名",
+        "keyFields",
+        "任意字段",
     ] {
         assert!(
             definition.description.contains(piece),
@@ -1532,6 +1534,7 @@ fn db_query定义描述与参数形状() {
         "实际生效值",
         "db_tables",
         "select",
+        "任意字段",
         "offset",
         "session_event",
         "本会话自身转录",
