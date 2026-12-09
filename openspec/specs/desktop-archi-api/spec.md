@@ -807,7 +807,7 @@ if x-class == true:
 
 **索引形状分类**：`def_shape` 的 `enum` 类目 SHALL 改由「`oneOf` / `anyOf` **全 `const` 分支**」触发，其余 union 记 `variant`；`enum` 数组不再产生任何类目（装载期已拒）。`categories` 的键集合 MUST NOT 变（`ArchiInterfaceAsset.categories` 与面板零改动）。
 
-**明确不做（本变更）**：wire 面的元素级声明位、负载 union 的线形态、`usize`、元组与别名词汇、`$ref` 可解析 ⇒ `Named`（判据侧，归独立变更）、`async` 短形与见证分叉（同上）、TS 值对象、`$defs` 字段形状判据。
+**明确不做（本变更）**：wire 面的元素级声明位、负载 union 的线形态、`usize`、元组与别名词汇、`async` 短形与见证分叉（归独立变更）、TS 值对象、`$defs` 字段形状判据。
 
 #### Scenario: 三个代表类型与手写逐字等价
 

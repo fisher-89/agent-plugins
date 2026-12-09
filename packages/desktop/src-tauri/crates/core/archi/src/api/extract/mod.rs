@@ -506,8 +506,9 @@ pub(crate) fn nullable_breakdown(schema: &Value) -> Option<NullableBreakdown<'_>
 /// 语言无关：产出 [`ApiType`]，**零语言文本形**（`&str` / `Vec<T>` / `Record<…>` 一类是
 /// `emit` 的射程）。判据与两侧渲染器一律经本函数取逻辑类型，MUST NOT 各写一份映射。
 ///
-/// 判序固定：`$ref` → [`ApiType::Unknown`]（`ref_name` 剥 `#/$defs/` 取末段，与代码侧
-/// 同名体系同形）；`outcome` 关键字 → [`ApiType::Outcome`]；nullable 三分支 → [`ApiType::Optional`]；
+/// 判序固定：`$ref` → [`ApiType::Named`]（`ref_name` 剥 `#/$defs/` 取末段，与代码侧
+/// 具名类型同口径——契约「引用」与代码「裸名」归一成同一短形）；`outcome` 关键字 →
+/// [`ApiType::Outcome`]；nullable 三分支 → [`ApiType::Optional`]；
 /// 其余按 `type` 分派（`string` 按位置分流 `Str` / `OwnedString`，`array` 与对象型
 /// `additionalProperties` 的内容位固定 [`Position::Field`]）。
 ///
@@ -515,7 +516,7 @@ pub(crate) fn nullable_breakdown(schema: &Value) -> Option<NullableBreakdown<'_>
 /// 同源取数，MUST NOT 保留「判据认得、渲染不认得」的不对称。
 pub fn schema_type(schema: &Value, position: Position) -> ApiType {
     if let Some(reference) = schema.get("$ref").and_then(Value::as_str) {
-        return ApiType::Unknown(super::ref_name(reference));
+        return ApiType::Named(super::ref_name(reference));
     }
     if let Some(outcome) = schema.get("outcome") {
         return ApiType::Outcome(Box::new(schema_type(outcome, position)));

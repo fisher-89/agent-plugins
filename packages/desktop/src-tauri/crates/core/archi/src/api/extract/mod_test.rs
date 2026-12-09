@@ -1044,24 +1044,24 @@ fn schema_type的nullable三分支() {
     );
 }
 
-/// 边界（AC-21 / D43）：`$ref` → `Unknown(ref_name(..))`（**不归 `Named`**）；未知
-/// 关键字 → `Unknown`、零 panic；同文件引用同形。
+/// 边界（AC-21 / D43）：`$ref` → `Named(ref_name(..))`（与 `value_type` 同口径——
+/// 生成侧本就按具名类型渲染）；未知关键字 → `Unknown`、零 panic；同文件引用同形。
 #[test]
-fn schema_type的ref与unknown留痕() {
+fn schema_type的ref与unknown分派() {
     let external = json!({"$ref": "../Mod/Summary.schema.json#/$defs/SummaryReport"});
     assert_eq!(
         schema_type(&external, Position::Param),
-        ApiType::Unknown("SummaryReport".to_owned()),
-        "`$ref` → Unknown（剥 `#/$defs/` 取末段）"
+        ApiType::Named("SummaryReport".to_owned()),
+        "`$ref` → Named（剥 `#/$defs/` 取末段）"
     );
     assert!(
-        !matches!(schema_type(&external, Position::Param), ApiType::Named(_)),
-        "MUST NOT 把 `$ref` 归成 Named（第二套命名规则会让留痕失效）"
+        matches!(schema_type(&external, Position::Param), ApiType::Named(_)),
+        "`$ref` 归 Named（与 value_type 同口径，生成物本就按具名类型渲染）"
     );
 
     assert_eq!(
         schema_type(&json!({"$ref": "#/$defs/X"}), Position::Field),
-        ApiType::Unknown("X".to_owned()),
+        ApiType::Named("X".to_owned()),
         "同文件引用同形"
     );
     assert_eq!(
@@ -1080,11 +1080,11 @@ fn schema_type的ref与unknown留痕() {
         "无对象型 additionalProperties 的 object → Unknown(\"object\")"
     );
 
-    // 经公开函数观测：`$ref` 的短形是 `?<末段>`（`Unknown` 的显式留痕），不是裸名
+    // 经公开函数观测：`$ref` 的短形是裸名（与代码侧 `Named` 同形），无 `?` 前缀
     assert_eq!(
         signature_of(&json!({"returns": external})),
-        "fn() -> ?SummaryReport",
-        "`$ref` 短形带 `?` 前缀（Unknown 留痕，非 Named 裸名）"
+        "fn() -> SummaryReport",
+        "`$ref` 短形为裸名（与 `value_type` 同口径）"
     );
 }
 
@@ -1201,7 +1201,7 @@ fn render保持私有() {
             json!({"type": "object", "additionalProperties": {"type": "integer"}}),
             "fn() -> dict<int>",
         ),
-        (json!({"$ref": "#/$defs/Raw"}), "fn() -> ?Raw"),
+        (json!({"$ref": "#/$defs/Raw"}), "fn() -> Raw"),
     ];
     for (schema, expected) in returns_cases {
         assert_eq!(
@@ -1820,7 +1820,7 @@ fn schema_type的nullable三分支保位置语义() {
     }
 }
 
-/// 异常（表驱动）：判序不变——`$ref` 先于 nullable（→ `Unknown(ref)`）、`outcome` 先于
+/// 异常（表驱动）：判序不变——`$ref` 先于 nullable（→ `Named(ref)`）、`outcome` 先于
 /// nullable（→ `Outcome`）。
 #[test]
 fn schema_type判序ref与outcome先于nullable() {
@@ -1829,8 +1829,8 @@ fn schema_type判序ref与outcome先于nullable() {
             &json!({"$ref": "#/$defs/T", "type": ["string", "null"]}),
             Position::Param
         ),
-        ApiType::Unknown("T".to_owned()),
-        "`$ref` 判在 nullable 之前（末段名留痕，不包 Optional）"
+        ApiType::Named("T".to_owned()),
+        "`$ref` 判在 nullable 之前（具名类型，不包 Optional）"
     );
     assert_eq!(
         schema_type(
