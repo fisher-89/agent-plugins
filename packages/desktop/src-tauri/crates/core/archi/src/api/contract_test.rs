@@ -537,14 +537,14 @@ fn verify自洽闸的required非数组维持静默() {
 fn verify自洽闸的方法名闭合() {
     assert_eq!(
         verify_definition(
-            r#"{"type": "object", "properties": {"onAnswer": {"x-function": {"params": [], "returns": {"type": "boolean"}}}}, "required": ["onAnswer"]}"#
+            r#"{"type": "object", "properties": {"on_answer": {"x-function": {"params": [], "returns": {"type": "boolean"}}}}, "required": ["on_answer"]}"#
         ),
         Ok(()),
         "函数指针字段名在 `properties` 全集内即闭合"
     );
 
     let missing = verify_definition_error(
-        r#"{"type": "object", "properties": {"onAnswer": {"x-function": {"params": [], "returns": {"type": "boolean"}}}}, "required": ["onAnswr"]}"#,
+        r#"{"type": "object", "properties": {"on_answer": {"x-function": {"params": [], "returns": {"type": "boolean"}}}}, "required": ["onAnswr"]}"#,
     );
     assert!(
         missing.contains("$defs.Widget.required[0]") && missing.contains("onAnswr"),

@@ -3709,6 +3709,57 @@ fn 伴生名映射只覆盖公共class() {
     );
 }
 
+/// 正向（§13 映射）：`<F>` / TS camelCase / `<C>Constructor` 与 `<C>Protocol` 一样归到
+/// 规范名；内部 class 与未声明名原样。
+#[test]
+fn 语言标识符映射() {
+    let schema = serde_json::json!({
+        "$defs": {
+            "Widget": {
+                "type": "object",
+                "x-class": true,
+                "properties": {
+                    "set_kind": {"x-function": {"params": []}}
+                }
+            },
+            "Hidden": {"type": "object", "x-class": true, "properties": {}},
+            "Payload": {"type": "object", "properties": {}}
+        },
+        "properties": {
+            "Widget": {"$ref": "#/$defs/Widget"},
+            "element_to_string": {"x-function": {"params": []}},
+            "Payload": {"$ref": "#/$defs/Payload"}
+        }
+    });
+    let contract = Contract::from_schema("App.B", "App.B.schema.json", &schema);
+    let used = edge(
+        "App.A",
+        "App.B",
+        "src/a/x.ts",
+        1,
+        &[
+            "ElementToString",
+            "elementToString",
+            "WidgetProtocol",
+            "WidgetConstructor",
+            "setKind",
+            "HiddenProtocol",
+            "keep",
+        ],
+    );
+    assert_eq!(
+        edge_names_for(&[&used], Some(&contract)),
+        strings(&[
+            "HiddenProtocol",
+            "Widget",
+            "element_to_string",
+            "keep",
+            "set_kind",
+        ]),
+        "`<F>` / TS camel / `<C>Constructor` 归到规范名；内部 class 与未声明名原样"
+    );
+}
+
 /// 异常（直构）：边名字含重复与空串元素 → 仍每次去重 + 排序、零 panic（本函数零值面
 /// 校验，空串是一个普通名字）。
 #[test]

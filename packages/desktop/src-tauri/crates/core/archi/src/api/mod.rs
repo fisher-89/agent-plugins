@@ -28,6 +28,7 @@ pub mod contract;
 pub mod diff;
 pub mod emit;
 pub mod extract;
+pub mod naming;
 pub mod paths;
 pub mod render;
 pub mod schema;
@@ -927,6 +928,8 @@ mod contract_test;
 mod diff_test;
 #[cfg(test)]
 pub(crate) mod mod_test;
+#[cfg(test)]
+mod naming_test;
 #[cfg(test)]
 mod paths_test;
 #[cfg(test)]

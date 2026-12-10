@@ -3945,8 +3945,8 @@ fn closure_contract(fqn: &str) -> String {
         r#""AgentInputProps": {"type": "object", "properties": {}},"MessageList": {"type": "object", "properties": {}}"#,
         format!(
             "{}, {}",
-            r#""useAgentInput": { "x-function": {"params": [], "returns": {"type": "boolean"}} }"#,
-            r#""useSession": { "x-function": {"params": [], "returns": {"type": "boolean"}} }"#
+            r#""use_agent_input": { "x-function": {"params": [], "returns": {"type": "boolean"}} }"#,
+            r#""use_session": { "x-function": {"params": [], "returns": {"type": "boolean"}} }"#
         ),
     )
 }
@@ -5369,7 +5369,7 @@ path = [\"src/outcomes/\"]
         concat!(
             "pub fn fetch() -> Result<String, String> { Ok(String::new()) }\n",
             "pub struct Config;\n",
-            "pub fn config() -> Result<Config, String> { Ok(Config) }\n"
+            "pub fn load_config() -> Result<Config, String> { Ok(Config) }\n"
         ),
     );
 
@@ -5424,7 +5424,7 @@ path = [\"src/drafts/\"]
         concat!(
             "pub struct Config;\n",
             "pub fn bytes() -> Result<Vec<u8>, String> { Ok(Vec::new()) }\n",
-            "pub fn config() -> Result<Config, String> { Ok(Config) }\n",
+            "pub fn load_config() -> Result<Config, String> { Ok(Config) }\n",
             "pub fn names() -> Option<Vec<String>> { None }\n"
         ),
     );
@@ -5440,7 +5440,7 @@ path = [\"src/drafts/\"]
         "`Outcome<Vec<u8>>` 的内容位是 `array` + `items`：{bytes}"
     );
 
-    let config = &value["properties"]["config"]["x-function"]["returns"]["outcome"];
+    let config = &value["properties"]["load_config"]["x-function"]["returns"]["outcome"];
     assert_eq!(
         config,
         &serde_json::json!({"$ref": "#/$defs/Config"}),

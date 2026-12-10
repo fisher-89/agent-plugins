@@ -3,8 +3,9 @@
 //!
 //! **封闭枚举 → 字面量联合**：`oneOf` / `anyOf` 的标量 `const` 分支产出标量字面量
 //! （字符串经 [`ts_string_literal`] 转义、数字 / 布尔原样），与其余分支拼成 union。
-//! TS 侧**不派生字段名**（契约键即 wire 名原样出现），也不出 `enum` 关键字与值对象；
-//! 逐值 JSDoc 归后续变更。
+//! **两类名字面**：数据字段键是 wire 名、原样出现；值符号（方法 / `x-static` / 参数）按
+//! 规范名派生 camelCase，函数类型别名 `<F>` 是 PascalCase（§13）。不出 `enum` 关键字与
+//! 值对象；逐值 JSDoc 归后续变更。
 //!
 //! **`x-class` 条目统一走 class 段**（[`class_blocks`]）：实例 interface（数据字段 + 方法）
 //! 与构造器 interface（`new` + `x-static`）共用同一渲染器；顶层内联与 `$defs` x-class
@@ -36,6 +37,7 @@ use serde_json::{Map, Value};
 use super::{declared_ops, local_defs, notice_lines, reexport_defs, EmitTarget, ModuleRef};
 use crate::api::contract::{is_constructor, Contract, X_CONSTRUCTOR, X_STATIC};
 use crate::api::extract::{nullable_breakdown, Position};
+use crate::api::naming;
 use crate::api::paths::{self, EntryForm};
 use crate::api::{protocol_key, reexport_target, ref_name, union_choices, ApiMeta, CommonRule};
 
@@ -128,7 +130,7 @@ const USAGE_LINES: [&str; 4] = [
     "实现文件用 `import type { … } from '<本模块>'` 引入类型",
     "class（有构造 / 静态）手写 `const <C>: <C>Constructor = class { … }`",
     "class（无构造 / 静态）手写 `const <C> = class implements <C> { … }`",
-    "function 手写 `const <f>: <f> = …`",
+    "function 手写 `const <f>: <F> = …`",
 ];
 
 /// 渲染主体（本文件 [`render`] 的唯一实现）：形态与透传查表由调用方给。
@@ -185,7 +187,7 @@ fn render_scope(
         let function = function_of(&op.signature);
         out.push_str(&format!(
             "export type {} = {};\n\n",
-            op.id,
+            naming::function_alias(&op.id),
             function_type(function, common)
         ));
     }
@@ -261,7 +263,8 @@ fn interface_block(
             if let Some(function) = schema.get("x-function") {
                 // 函数指针字段不参与可选轴（`x-class` 方法面 MUST NOT 变可选）
                 body.push_str(&format!(
-                    "  {field}: {};\n",
+                    "  {}: {};\n",
+                    naming::ts_value_ident(field),
                     function_type(function, common)
                 ));
                 continue;
@@ -288,8 +291,8 @@ fn interface_block(
 /// 构造器 interface（仅当有 `new` 或 `x-static` 时产出）。值由手写 `.ts` 提供，故不产同名
 /// `declare const`。
 ///
-/// 字段 / 方法键沿用契约原文（与既有 TS 侧「不派生字段名」同一条纪律）；Rust 侧的
-/// snake_case 由 `field_ident` 派生，两侧各自忠于自己的命名面。
+/// 数据字段键恒为 wire 名、原样出现；方法 / `x-static` 名按规范名（§13）派生 camelCase。
+/// Rust 侧数据字段由 `field_ident` 派生本地名，两侧各自忠于自己的命名面。
 fn class_blocks(
     name: &str,
     object: &Map<String, Value>,
@@ -311,7 +314,8 @@ fn class_blocks(
     {
         let function = function_of(value);
         constructor.push_str(&format!(
-            "  {member} ({}): {};\n",
+            "  {} ({}): {};\n",
+            naming::ts_value_ident(member),
             parameter_list(function, common),
             return_text(function, common)
         ));
@@ -321,7 +325,10 @@ fn class_blocks(
     if constructor.is_empty() {
         return instance_block;
     }
-    format!("{instance_block}\nexport interface {name}Constructor {{\n{constructor}}}\n")
+    format!(
+        "{instance_block}\nexport interface {} {{\n{constructor}}}\n",
+        naming::constructor_interface(name)
+    )
 }
 
 /// union 单分支 → TS 成员：标量 `const` ⇒ 字面量（字符串经 [`ts_string_literal`] 转义，
@@ -371,7 +378,9 @@ fn parameter_list(function: &Value, common: &BTreeMap<String, CommonRule>) -> St
             params
                 .iter()
                 .map(|param| {
-                    let name = param.get("name").and_then(Value::as_str).unwrap_or("arg");
+                    let name = naming::ts_value_ident(
+                        param.get("name").and_then(Value::as_str).unwrap_or("arg"),
+                    );
                     let schema = param.get("schema").unwrap_or(param);
                     let mut ty = value_type(schema, Position::Param, common);
                     if param.get("optional").and_then(Value::as_bool) == Some(true) {

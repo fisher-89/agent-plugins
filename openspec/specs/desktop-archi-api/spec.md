@@ -797,12 +797,16 @@ class 实例方法的接收器 SHALL 由 `x-function.mutates` 选择，MUST NOT 
 
 - **消费方约束（编译前置）**：生成物与元素入口同 crate 编译，故声明**有数据位**类型的元素 crate MUST 具备 `serde`（`derive` 特性）与 `specta`（`derive` 特性）依赖。缺依赖的表现是 `cargo build` 失败（fail-closed），MUST NOT 由渲染期探测 crate 依赖来回避。本仓 `core/archi` 已具备两者（它的线面类型即该面），其余 crate 首次声明有数据位类型时同批补依赖。
 
-**命名策略（本地标识符 = 契约键的纯函数）**：
+**命名策略（符号面按 kind 规范名，数据键 = wire 名）**：
 
-- 契约 `properties` 的键即 **wire 名**；本地标识符 SHALL 由其机械派生（`camelCase` → `snake_case`；已是合法小写标识符则原样）。MUST NOT 出现「声明位」形态的改名（`x-key` 一类仍被「属性键与 `required` 的自洽闸」否决）：被否决的是**第二套命名的持有者**，机械派生不持有第二份真值。
+- **两类键**：符号键（顶层 `properties` 导出名、`$defs` 键、class 方法 / `x-static` / 参数）按 kind 定语言中性的规范名——类型符号（class / pure type / `$defs`）SHALL 是 PascalCase（`[A-Z][A-Za-z0-9]*`，且不得为 `Self`）；值符号（function / 方法 / `x-static` / 参数）SHALL 是 snake_case（`[a-z][a-z0-9]*(_[a-z0-9]+)*`；`self` / `super` / `crate` 不可 raw，结构上拒收）。严格形态保证 snake ↔ camel 双射。
+- **数据键 = wire 名**：class / pure type 的无 `x-function` 属性键即线名；Rust 本地标识符 SHALL 由其机械派生（`camelCase` → `snake_case`；已是合法小写标识符则原样），经 serde `rename_all` / `rename` 回写线名；TS 侧原样出现。MUST NOT 出现「声明位」形态的改名（`x-key` 一类仍被「属性键与 `required` 的自洽闸」否决）：被否决的是**第二套命名的持有者**，机械派生不持有第二份真值。
+- **语言派生**：Rust 符号名恒等（关键字 `r#`）；TS 类型符号恒等、值符号 SHALL 派生 camelCase；函数类型别名 `<F>` 两侧都是 PascalCase（Rust 本轮仍 witness-only）；`<C>Protocol`（Rust）与 `<C>Constructor`（TS）是派生伴生名，不占导出名、不进模型。
+- **伴生名碰撞**：`<F>` / `<C>Protocol` / `<C>Constructor` MUST NOT 与同元素已声明的类型 / class 名重名，也 MUST NOT 彼此重名；TS 实例 interface 内派生 camel 的方法 / `x-static` 名 MUST NOT 与数据字段 wire 名重名。命中即写闸 `ApiError`。
+- **TS 值位保留字**：function const 名 / 参数名命中 ES 严格模式保留字 ⇒ `_` 后缀（属性位关键字合法，不转义）；Rust 值位关键字经 `r#`。
 - **serde 形态自动选**：先试容器级 `#[serde(rename_all = "<候选>")]`（候选集 `camelCase` / `lowercase` / `PascalCase` / `snake_case`），任一候选能把全部本地名映射回全部契约名即采用；全不命中才逐项 `#[serde(rename = "<wire>")]`。选择是输入的函数，MUST NOT 需要作者声明。
 - **关键字位用目标语言的原生转义**：本地名命中目标语言关键字表 ⇒ Rust 侧出 `r#in` / `r#abstract`（serde 剥 `r#` 后恰为 wire 名 ⇒ 零 `rename`）。该表 MUST 是仓库唯一那张 `RUST_KEYWORDS`（`api/paths.rs`，经 `pub(crate) fn is_rust_keyword` 读取）——`emit` MUST NOT 自抄第二份关键字清单。四个不可 raw 的词（`self` / `Self` / `super` / `crate`）无法表达 ⇒ 写闸 `ApiError` 并给出路「改名」（见「接口定义文件的装载校验与写闸」）。
-- **TS 侧字段名不派生**：契约键即 wire 名，TS 结构里原样出现。
+- **TS 侧数据字段名不派生**：契约键即 wire 名，TS 结构里原样出现；值符号（方法 / `x-static` / 参数）按上条派生 camelCase。
 
 **整数宽度（严格完整值域）**：`type: "integer"` 的本地类型 SHALL 由值域关键字推导，且**只认完整值域**：
 
@@ -855,6 +859,16 @@ class 实例方法的接收器 SHALL 由 `x-function.mutates` 选择，MUST NOT 
 
 - **WHEN** 写 `{"$defs": {"T": {"type": "object", "properties": {"in": {"type": "integer"}, "typeOnly": {"type": "boolean"}}, "required": ["in", "typeOnly"]}}}`
 - **THEN** 生成为 `#[serde(rename_all = "camelCase")] pub struct T { pub r#in: i64, pub type_only: bool }`；把两个本地名经该 serde 形态映射回去恰得 `in` / `typeOnly`（round-trip 成立）；源码零 `#[serde(rename = "in")]`（`r#` 已足够）
+
+#### Scenario: 符号面规范名与伴生名碰撞
+
+- **WHEN** 写一个合法 class `Widget`（方法 `set_kind`）+ function `element_to_string`，以及反例：方法 `setKind`、`$defs` 键 `element_to_string`、function `element_to_string` 与 class `ElementToString` 同名
+- **THEN** 正例写闸通过；反例各 `ApiError` 点名族别（方法名 / `$defs` 键名 / 伴生名）与可执行改名建议，盘上字节零变化
+
+#### Scenario: TS 值符号派生与保留字
+
+- **WHEN** 渲染 `requires_path` 方法与 `element_to_string` 函数，以及参数名 `new` / `default`
+- **THEN** `.i.ts` 出 `requiresPath` / `ElementToString`；数据字段键保持 wire 名；`new` / `default` 一类值位参数派生后加 `_` 后缀
 
 #### Scenario: 值域只认完整区间
 

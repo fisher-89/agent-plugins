@@ -1861,7 +1861,7 @@ fn rust_keywords单点持有() {
 }
 
 /// 异常（**D50** 源码自证 / 逐产品文件枚举——MUST NOT 目录级 `grep`：`*_test.rs` 的
-/// 字面量会把判据变噪声）：`paths.rs`（模块段不得出 `r#`）与 `emit/rust.rs`
+/// 字面量会把判据变噪声）：`paths.rs`（模块段不得出 `r#`）与 `naming.rs`
 /// 的 `r#`（字段位的关键字转义，出在 [`field_ident`] 单点）两面分判；
 /// `paths.rs` 内零 `replace('-', '_')`（零清洗 = 零第二套命名的直接证据）。
 #[test]
@@ -1878,18 +1878,24 @@ fn 零第二形态与零清洗() {
         "`paths.rs` 内零 `r#{{`（`format!` 侧同样不产原始标识符）"
     );
 
-    // `emit/rust.rs` 的 `r#` 只能出在字段名派生单点（关键字转义是本变更的正式词汇，而非清洗）：
+    // `naming.rs` 的 `r#` 只能出在字段名派生单点（关键字转义是本变更的正式词汇，而非清洗）：
     // 字面量恰 1 处（`RAW_PREFIX` 常量）、产出恰 1 处（`format!("r#{{name}}")`）。
+    let naming = include_str!("naming.rs");
+    assert_eq!(
+        naming.matches("\"r#\"").count(),
+        1,
+        "`naming.rs` 的 `\"r#\"` 字面量恰 1 处（`RAW_PREFIX` 常量）"
+    );
+    assert_eq!(
+        naming.matches("r#{name}").count(),
+        1,
+        "`naming.rs` 的 `r#{{name}}` 恰 1 处（`field_ident` 的关键字转义单点）"
+    );
     let rust = include_str!("emit/rust.rs");
     assert_eq!(
         rust.matches("\"r#\"").count(),
-        1,
-        "`emit/rust.rs` 的 `\"r#\"` 字面量恰 1 处（`RAW_PREFIX` 常量）"
-    );
-    assert_eq!(
-        rust.matches("r#{name}").count(),
-        1,
-        "`emit/rust.rs` 的 `r#{{name}}` 恰 1 处（`field_ident` 的关键字转义单点）"
+        0,
+        "字段名派生已迁 `naming.rs`：`emit/rust.rs` 零 `\"r#\"` 字面量"
     );
 
     let source = include_str!("paths.rs");

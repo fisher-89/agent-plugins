@@ -49,7 +49,7 @@
 //!
 //! 边界：纯读 `input`（零读盘、零写盘、零 spawn）。
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::Value;
 
@@ -62,8 +62,8 @@ use crate::dto::{ApiStatus, ArchiElement, EntryAbsence};
 use super::contract::{
     is_constructor, is_reexport_entry, Contract, ExportKind, X_CONSTRUCTOR, X_STATIC,
 };
-use super::emit::rust::field_ident;
 use super::extract::{self, ApiSymbol, ApiSymbolKind};
+use super::naming;
 use super::paths::{self, EntryProblem, EntryState};
 use super::ApiCheckInput;
 
@@ -293,6 +293,7 @@ fn missing_contracts(
     facts: &ElementFacts,
 ) -> Option<ArchiApiFinding> {
     let contract = contract?;
+    let identifiers = naming::identifier_map(contract);
     let exports: Vec<&ApiSymbol> = symbols
         .iter()
         .filter(|symbol| symbol.kind == ApiSymbolKind::Function)
@@ -315,7 +316,10 @@ fn missing_contracts(
         // 生成的见证行据此写 `super::<owner>::<op>`），不是符号身份键——真实契约大量使用
         // 模块名作 owner（自由函数），代码侧符号的 `owner` 只记 impl 接收类型。签名与归属
         // 由见证 / 编译器判，脚本只验「代码导出集里有这个名字」。
-        if exports.iter().any(|symbol| symbol.name == op.id) {
+        if exports
+            .iter()
+            .any(|symbol| canonical_name(&identifiers, &symbol.name) == op.id)
+        {
             continue;
         }
         missing_functions = true;
@@ -336,7 +340,10 @@ fn missing_contracts(
         if is_constructor(&name) {
             continue;
         }
-        if types.iter().any(|symbol| symbol.name == name) {
+        if types
+            .iter()
+            .any(|symbol| canonical_name(&identifiers, &symbol.name) == name)
+        {
             continue;
         }
         missing.push(name.clone());
@@ -359,7 +366,7 @@ fn missing_contracts(
             symbols.iter().any(|symbol| {
                 symbol.kind == ApiSymbolKind::Function
                     && symbol.owner.as_deref() == Some(name.as_str())
-                    && symbol.name == *member
+                    && canonical_name(&identifiers, &symbol.name) == member.as_str()
             })
         });
         if implemented {
@@ -417,15 +424,17 @@ fn missing_contracts(
     ))
 }
 
-/// class 条目的实现成员（Rust 标识符，经 [`field_ident`]）：`properties` 方法 +
-/// `x-constructor` 的 `new` + `x-static` 成员。数据字段不出现在这里（状态由 struct 承担，
-/// 访问器由生成器产出）。
+/// class 条目的实现成员（**规范名**）：`properties` 方法 + `x-constructor` 的 `new` +
+/// `x-static` 成员。数据字段不出现在这里（状态由 struct 承担）。
+///
+/// 存在性比对经 [`naming::identifier_map`] 把代码侧标识符（Rust `r#` / TS camelCase）
+/// 归到规范名；本函数只持规范名，不做第二份语言派生。
 fn class_members(definition: &Value) -> Vec<String> {
     let mut members: Vec<String> = Vec::new();
     if let Some(properties) = definition.get("properties").and_then(Value::as_object) {
         for (member, schema) in properties {
             if schema.get("x-function").is_some() {
-                members.push(field_ident(member));
+                members.push(member.clone());
             }
         }
     }
@@ -433,7 +442,7 @@ fn class_members(definition: &Value) -> Vec<String> {
         members.push("new".to_owned());
     }
     if let Some(statics) = definition.get(X_STATIC).and_then(Value::as_object) {
-        members.extend(statics.keys().map(|member| field_ident(member)));
+        members.extend(statics.keys().cloned());
     }
     members
 }
@@ -444,6 +453,11 @@ fn is_type_symbol(kind: ApiSymbolKind) -> bool {
         kind,
         ApiSymbolKind::Type | ApiSymbolKind::Trait | ApiSymbolKind::Enum
     )
+}
+
+/// 代码标识符 → 规范名（映射表未命中 ⇒ 原样；借用实现 / 未声明符号不猜）。
+fn canonical_name<'a>(identifiers: &'a BTreeMap<String, String>, name: &'a str) -> &'a str {
+    identifiers.get(name).map_or(name, String::as_str)
 }
 
 /// 接口声明的类型名清单（`$defs` 键集，**透传条目排除**，D44）。
@@ -488,11 +502,18 @@ fn undeclared(
     {
         declared.extend(defs.keys().cloned());
     }
-    // 顶层 class 的 struct / `<C>Protocol` 是生成物，属于声明面；不进 `$defs`，故在此补入。
+    // 顶层 class 的 struct / `<C>Protocol` / `<C>Constructor` 与函数类型别名 `<F>` 是
+    // 生成物，属于声明面；不进 `$defs`，故在此补入（伴生名单点在 `naming`）。
     if let Some(contract) = contract {
         for name in contract.classes.keys() {
             declared.insert(name.clone());
-            declared.insert(format!("{name}Protocol"));
+            declared.insert(naming::protocol_trait(name));
+            declared.insert(naming::constructor_interface(name));
+        }
+        for op in &contract.ops {
+            if !is_constructor(&op.id) {
+                declared.insert(naming::function_alias(&op.id));
+            }
         }
     }
     let mut undeclared: Vec<&str> = symbols

@@ -44,7 +44,7 @@ use super::{
 };
 use crate::api::contract::{is_constructor, Contract, ContractOp, X_CONSTRUCTOR, X_STATIC};
 use crate::api::extract::{nullable_breakdown, Position};
-use crate::api::paths::is_rust_keyword;
+use crate::api::naming::{field_ident, serde_name};
 use crate::api::{
     is_closed_enum, protocol_key, reexport_target, ref_name, union_choices, ApiMeta, CommonRule,
 };
@@ -441,65 +441,6 @@ fn lowercase_first(name: &str) -> String {
         None => String::new(),
     }
 }
-
-/// 契约键 → 本地字段名的**唯一派生点**：按词边界（小写/数字 → 大写、连续大写 → 小写）
-/// 切词后 `snake_case`；命中 [`is_rust_keyword`]（仓库唯一那张 51 词表）⇒ 原始标识符形态。
-///
-/// 词表只有一份（经 [`is_rust_keyword`] 读取）：`emit` 侧
-/// 自抄一份会让模块段与字段位的判定分叉。四个**不可 raw** 的词（`self` / `Self` /
-/// `super` / `crate`）由装载期写闸拒收，故本函数结构上收不到它们。
-pub(crate) fn field_ident(wire: &str) -> String {
-    let characters: Vec<char> = wire.chars().collect();
-    let mut name = String::new();
-    for (index, character) in characters.iter().copied().enumerate() {
-        if !character.is_ascii_alphanumeric() && character != '_' {
-            if !name.is_empty() && !name.ends_with('_') {
-                name.push('_');
-            }
-            continue;
-        }
-        if character.is_ascii_uppercase() {
-            let previous = index.checked_sub(1).map(|at| characters[at]);
-            let boundary = match previous {
-                Some(previous) if previous.is_ascii_lowercase() || previous.is_ascii_digit() => {
-                    true
-                }
-                Some(previous) if previous.is_ascii_uppercase() => characters
-                    .get(index + 1)
-                    .is_some_and(|next| next.is_ascii_lowercase()),
-                _ => false,
-            };
-            if boundary && !name.is_empty() && !name.ends_with('_') {
-                name.push('_');
-            }
-            name.push(character.to_ascii_lowercase());
-            continue;
-        }
-        name.push(character.to_ascii_lowercase());
-    }
-    let name = name.trim_end_matches('_');
-    if name.is_empty() {
-        // 装载期已把契约名约束成 ASCII 标识符；本兜底只为直连渲染保住合法语法
-        return "field".to_owned();
-    }
-    if is_rust_keyword(name) {
-        return format!("r#{name}");
-    }
-    name.to_owned()
-}
-
-/// 本地字段名剥 `r#` 前缀后的串：serde 先剥 `r#` 再套 `rename_all`，故 round-trip 的
-/// 比对必须用剥前缀后的名字（`r#type` 在 `camelCase` 下仍是 `type`）。
-fn serde_name(wire: &str) -> String {
-    let local = field_ident(wire);
-    match local.strip_prefix(RAW_PREFIX) {
-        Some(stripped) => stripped.to_owned(),
-        None => local,
-    }
-}
-
-/// 原始标识符前缀（`r#` 字面量的唯一持有者：产出与剥前缀两处共用同一常量）。
-const RAW_PREFIX: &str = "r#";
 
 /// 属性推导的**唯一入口**（纯函数：`shape + definition + 解析表 → 属性`）。
 fn facets(shape: Shape, definition: &Value, view: &DefsView<'_>) -> Facets {
@@ -1027,8 +968,8 @@ fn op_witness(op: &ContractOp, common: &BTreeMap<String, CommonRule>) -> String 
         None => "()".to_owned(),
     };
     let reference = match op.signature.get("owner").and_then(Value::as_str) {
-        Some(owner) => format!("super::{owner}::{}", op.id),
-        None => format!("super::{}", op.id),
+        Some(owner) => format!("super::{owner}::{}", field_ident(&op.id)),
+        None => format!("super::{}", field_ident(&op.id)),
     };
     format!("const _: fn({params}) -> {returns} = {reference};")
 }
@@ -1044,7 +985,8 @@ fn param_list(function: &Value, common: &BTreeMap<String, CommonRule>) -> String
             params
                 .iter()
                 .map(|param| {
-                    let name = param.get("name").and_then(Value::as_str).unwrap_or("arg");
+                    let name =
+                        field_ident(param.get("name").and_then(Value::as_str).unwrap_or("arg"));
                     let schema = param.get("schema").unwrap_or(param);
                     format!("{name}: {}", value_type(schema, Position::Param, common))
                 })

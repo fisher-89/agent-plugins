@@ -2,7 +2,7 @@
 // 实现文件用 `import type { … } from '<本模块>'` 引入类型
 // class（有构造 / 静态）手写 `const <C>: <C>Constructor = class { … }`
 // class（无构造 / 静态）手写 `const <C> = class implements <C> { … }`
-// function 手写 `const <f>: <f> = …`
+// function 手写 `const <f>: <F> = …`
 
 export interface Payload {
   id: string;
@@ -12,7 +12,7 @@ export interface Payload {
 export interface Widget {
   kind: string;
   label: () => string;
-  set_kind: (kind: string) => void;
+  setKind: (kind: string) => void;
 }
 
 export interface WidgetConstructor {
@@ -20,5 +20,5 @@ export interface WidgetConstructor {
   build (): string;
 }
 
-export type element_to_string = (payload: Payload) => string;
+export type ElementToString = (payload: Payload) => string;
 

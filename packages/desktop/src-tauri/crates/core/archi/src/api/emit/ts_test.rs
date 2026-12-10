@@ -405,7 +405,7 @@ fn render的x_function同步与异步() {
         r#"{"params": [{"name": "a", "schema": {"type": "string"}}], "returns": {"type": "string"}}"#,
     ));
     assert!(
-        sync_op.contains("export type load = (a: string) => string;"),
+        sync_op.contains("export type Load = (a: string) => string;"),
         "同步函数别名：\n{sync_op}"
     );
 
@@ -415,7 +415,7 @@ fn render的x_function同步与异步() {
         r#"{"params": [], "returns": {"type": "string"}, "async": true}"#,
     ));
     assert!(
-        asynchronous.contains("export type load = () => Promise<string>;"),
+        asynchronous.contains("export type Load = () => Promise<string>;"),
         "异步函数 → Promise<R>：\n{asynchronous}"
     );
 
@@ -432,6 +432,20 @@ fn render的x_function同步与异步() {
             .lines()
             .any(|line| line.trim() == "call: (a: string) => string;"),
         "`properties` 值的 `x-function` → 函数类型成员（合法落点②）：\n{field_function}"
+    );
+}
+
+/// 正向（§13）：TS 值位保留字参数加 `_` 后缀（方法 / 数据字段是属性位，不受影响）。
+#[test]
+fn render的TS保留字参数加后缀() {
+    let text = render_source(&op_schema(
+        FQN,
+        "op",
+        r#"{"params": [{"name": "new", "schema": {"type": "string"}}, {"name": "default", "schema": {"type": "integer"}}], "returns": {"type": "string"}}"#,
+    ));
+    assert!(
+        text.contains("export type Op = (new_: string, default_: number) => string;"),
+        "TS 保留字参数加 `_` 后缀：\n{text}"
     );
 }
 
@@ -649,7 +663,7 @@ fn render的容器类型映射() {
         r#"{"params": [{"name": "items", "schema": {"type": "array", "items": {"type": "string"}}}], "returns": {"type": "array", "items": {"type": "number"}}}"#,
     ));
     assert!(
-        array.contains("export type load = (items: string[]) => number[];"),
+        array.contains("export type Load = (items: string[]) => number[];"),
         "array → T[]（两侧同位）：\n{array}"
     );
 
@@ -659,7 +673,7 @@ fn render的容器类型映射() {
         r#"{"params": [{"name": "m", "schema": {"type": "object", "additionalProperties": {"type": "integer"}}}], "returns": {"type": "object"}}"#,
     ));
     assert!(
-        map.contains("export type load = (m: Record<string, number>) => Record<string, unknown>;"),
+        map.contains("export type Load = (m: Record<string, number>) => Record<string, unknown>;"),
         "map → Record<string, V>、无 additionalProperties → Record<string, unknown>：\n{map}"
     );
 
@@ -681,7 +695,7 @@ fn render的可选参数与outcome信封() {
         r#"{"params": [{"name": "a", "schema": {"type": "string"}, "optional": true}], "returns": {"type": "string"}}"#,
     ));
     assert!(
-        optional.contains("export type load = (a: string | null) => string;"),
+        optional.contains("export type Load = (a: string | null) => string;"),
         "可选参数标 `| null`：\n{optional}"
     );
 
@@ -691,7 +705,7 @@ fn render的可选参数与outcome信封() {
         r#"{"params": [], "returns": {"outcome": {"type": "string"}}}"#,
     ));
     assert!(
-        outcome.contains("export type load = () => { ok: string } | { err: string };"),
+        outcome.contains("export type Load = () => { ok: string } | { err: string };"),
         "Outcome 信封展开：\n{outcome}"
     );
 }
@@ -940,7 +954,7 @@ fn render的可选参数幂等() {
         r#"{"type": "string"}"#,
     ));
     assert!(
-        optional.contains("export type load = (a: string | null) => string;"),
+        optional.contains("export type Load = (a: string | null) => string;"),
         "可选参数只标一次 `| null`：\n{optional}"
     );
 
@@ -954,7 +968,7 @@ fn render的可选参数幂等() {
         "可选 + 显式 null 叠加 → `| null` 恰一次（零 `| null | null`）：\n{overlay}"
     );
     assert!(
-        overlay.contains("export type load = (a: string | null) => string;"),
+        overlay.contains("export type Load = (a: string | null) => string;"),
         "叠加后仍是单层 `T | null`：\n{overlay}"
     );
 
@@ -969,7 +983,7 @@ fn render的可选参数幂等() {
 
     let no_return = render_source(&op_schema(FQN, "load", r#"{"params": []}"#));
     assert!(
-        no_return.contains("export type load = () => void;"),
+        no_return.contains("export type Load = () => void;"),
         "无 `returns` → `void`（既有形态零回归）：\n{no_return}"
     );
 }
@@ -1037,7 +1051,7 @@ fn render的头注释() {
         "import type",
         "<C>Constructor",
         "implements <C>",
-        "const <f>: <f>",
+        "const <f>: <F>",
     ] {
         assert!(
             joined.contains(guidance),
@@ -2351,7 +2365,7 @@ fn render构造器interface正例() {
     assert!(
         text.contains(
             "export interface Store {\n  count: () => void;\n}\n\nexport interface StoreConstructor {\n  \
-             new (path: string): Store;\n  open (path: string): Store;\n  default_path (): string;\n}\n"
+             new (path: string): Store;\n  open (path: string): Store;\n  defaultPath (): string;\n}\n"
         ),
         "实例 interface 与构造器 interface 逐字（一空行、2 空格缩进、new 在前）：\n{text}"
     );
@@ -2376,7 +2390,7 @@ fn render构造器interface单项产出() {
     );
     assert!(
         statics_only.contains(
-            "export interface StoreConstructor {\n  open (): Store;\n  default_path (): string;\n}\n"
+            "export interface StoreConstructor {\n  open (): Store;\n  defaultPath (): string;\n}\n"
         ),
         "仅 static ⇒ 构造器 interface 无 new：\n{statics_only}"
     );
@@ -3100,7 +3114,7 @@ fn 顶层class渲染实例与构造器interface() {
     for needle in [
         "export interface ElementKind {",
         "kind: string;",
-        "requires_path: () => boolean;",
+        "requiresPath: () => boolean;",
         "export interface ElementKindConstructor {",
         "new (kind: string): ElementKind;",
         "match (): boolean;",
@@ -3127,7 +3141,7 @@ fn defs的xclass与顶层class同一渲染器() {
     for needle in [
         "export interface ElementKind {",
         "kind: string;",
-        "requires_path: () => boolean;",
+        "requiresPath: () => boolean;",
         "export interface ElementKindConstructor {",
         "new (kind: string): ElementKind;",
     ] {

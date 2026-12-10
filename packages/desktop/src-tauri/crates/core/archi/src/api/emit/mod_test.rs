@@ -188,9 +188,13 @@ fn render_target两侧键集一致() {
     )
     .expect("TS 渲染应成功");
 
-    for name in ["Alpha", "Beta", "file_stem"] {
+    for (name, ts_name) in [
+        ("Alpha", "Alpha"),
+        ("Beta", "Beta"),
+        ("file_stem", "FileStem"),
+    ] {
         assert!(rust.contains(name), "Rust 侧含 `{name}`");
-        assert!(ts.contains(name), "TS 侧含 `{name}`");
+        assert!(ts.contains(ts_name), "TS 侧含 `{ts_name}`");
     }
     let types = ["Alpha", "Beta"];
     for name in types {
@@ -208,7 +212,7 @@ fn render_target两侧键集一致() {
             || rust.contains("super::file_stem"),
         "Rust 侧 op 见证在案"
     );
-    assert!(ts.contains("export type file_stem"), "TS 侧 op 别名在案");
+    assert!(ts.contains("export type FileStem"), "TS 侧 op 别名在案");
 }
 
 /// 边界：单契约粒度——一个 `EmitTarget` 只出该类生成物文本，不产 `INDEX` / schema；
