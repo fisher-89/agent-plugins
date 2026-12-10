@@ -17,7 +17,9 @@ use serde_json::Value;
 
 use crate::api::contract::Contract;
 
-use crate::api::mod_test::{empty_schema, mirrored_schema_text, op_schema, prepare, reexport_def};
+use crate::api::mod_test::{
+    empty_schema, generated_body, mirrored_schema_text, op_schema, prepare, reexport_def,
+};
 
 use super::ts::{render, ts_comment_text, ts_string_literal};
 use super::{EmitTarget, ModuleRef};
@@ -491,7 +493,7 @@ fn render的空scope由入参表达() {
         "查不到目标只留注释：\n{by_empty_table}"
     );
     assert!(
-        !by_empty_table.contains(" from '"),
+        !generated_body(&by_empty_table).contains(" from '"),
         "查表为空即不产 specifier：\n{by_empty_table}"
     );
 
@@ -524,15 +526,15 @@ fn render的空scope由入参表达() {
         ),
         "无透传条目时查表不参与（空 scope 由入参表达、同一实现）"
     );
+    let plain_rendered = render(
+        &plain_contract,
+        &plain_schema,
+        &meta(),
+        &filled,
+        &no_schemas(),
+    );
     assert!(
-        !render(
-            &plain_contract,
-            &plain_schema,
-            &meta(),
-            &filled,
-            &no_schemas()
-        )
-        .contains(" from '"),
+        !generated_body(&plain_rendered).contains(" from '"),
         "无透传条目零 import 语句"
     );
 }
@@ -1007,9 +1009,9 @@ fn render的透传export_type() {
     );
 }
 
-/// 正向（D13）：文本首部为单行 `//` 注释「生成于 archi-api … —— 勿手改」，
-/// 含工具版本 + `common.json` 摘要前 12 位；
-/// 注释块之外是可编译的 TS 语句形态。
+/// 正向（D13）：文本首部是注释块——首行「生成于 archi-api … —— 勿手改」，其后是实现方
+/// 使用说明（`import type` 引入类型、值与构造器 interface 的手写形态），含工具版本 +
+/// `common.json` 摘要前 12 位；注释块之外是可编译的 TS 语句形态。
 #[test]
 fn render的头注释() {
     let text = render_source(&mirrored_schema_text(
@@ -1021,8 +1023,18 @@ fn render的头注释() {
         .lines()
         .take_while(|line| line.starts_with("//"))
         .collect();
-    assert_eq!(header.len(), 1, "头注释恰一行：{header:?}");
+    assert!(
+        header.len() >= 2,
+        "头注释 = 生成标识 + 使用说明：{header:?}"
+    );
+    assert!(header[0].contains("勿手改"), "首行是生成标识：{header:?}");
     let joined = header.join("\n");
+    for guidance in ["import type", "<C>Constructor", "const <f>: <f>"] {
+        assert!(
+            joined.contains(guidance),
+            "使用说明含实现指引 `{guidance}`：\n{joined}"
+        );
+    }
     {
         let phrase = "勿手改";
         assert!(joined.contains(phrase), "头注释含 `{phrase}`：\n{joined}");
@@ -1059,10 +1071,9 @@ fn render的头注释() {
 // 反例：ambient-free / 无品牌类型 / 零 eprintln!
 // ---------------------------------------------------------------------------
 
-/// 异常（AC-6 反例在案 + AC-3 收窄）：非类条目产物零 ambient 声明（零 `declare` /
-/// `declare module` / `.d.ts` 形态）；`x-class` 值声明的 `export declare const` 是**类型 /
-/// 值同名共存**的唯一合法形式（`isolatedModules` 下成立），不属于 ambient 面——模块级
-/// ambient 声明仍零命中。
+/// 异常（AC-6 反例在案 + AC-3 收窄）：产物全文零 ambient 声明（零 `declare` /
+/// `declare module` / `.d.ts` 形态）；class 的构造器 interface 是类型级可调用成员的载体，
+/// 不属于 ambient 面——模块级 ambient 声明仍零命中。
 #[test]
 fn render的ambient_free() {
     let text = render_source(&mirrored_schema_text(
@@ -1087,13 +1098,13 @@ fn render的ambient_free() {
         "",
     ));
     assert!(
-        class_text.contains("export declare const Store: {"),
-        "类条目的值声明是 `export declare const`（类型 / 值同名共存）：
+        !class_text.contains("declare"),
+        "class 值由手写 `.ts` 提供，本文件零 `declare` 值声明：
 {class_text}"
     );
     assert!(
-        !class_text.contains("declare module"),
-        "值声明 MUST NOT 退化成模块级 ambient：
+        class_text.contains("export interface StoreConstructor {"),
+        "构造器 interface 是类型级可调用成员的载体：
 {class_text}"
     );
 
@@ -1154,8 +1165,8 @@ fn render零eprintln且x_class字段与方法并存() {
 }"#,
     );
     assert!(
-        text.contains("  count: number;\n"),
-        "数据字段按 required 出必填属性：\n{text}"
+        text.contains("  readonly count: number;\n"),
+        "数据字段按 required 出必填 `readonly` 属性：\n{text}"
     );
     assert!(
         text.contains("  run: () => boolean;\n"),
@@ -1327,7 +1338,7 @@ fn render的name取路径末段而非fqn末段() {
         "查不到目标即只出注释：\n{degraded}"
     );
     assert!(
-        !degraded.contains("from '"),
+        !generated_body(&degraded).contains("from '"),
         "不产 specifier（不退化到 FQN 末段）：\n{degraded}"
     );
 }
@@ -1773,10 +1784,10 @@ fn value_type零x_function分支() {
         "`value_type` 体内零 `\"x-function\"` 分支（D47 ②；删前 1）"
     );
     // 两处合法读取点仍在：`properties` 值（interface）与 `api-op` 包裹形态（function_of）
-    let interface_body = function_body(source, "fn interface_block(");
+    let interface_body = function_body(source, "fn interface_block_with(");
     assert!(
         interface_body.contains("\"x-function\""),
-        "`interface_block` 的 `x-function` 读取点在案（properties 值分流）"
+        "`interface_block_with` 的 `x-function` 读取点在案（properties 值分流）"
     );
     let function_of_body = function_body(source, "fn function_of(");
     assert!(
@@ -1926,8 +1937,8 @@ fn 同一schema两侧形态收敛() {
     let rust_text =
         crate::api::emit::rust::render(&contract, &schema, &meta(), &rust_target, &no_schemas());
     assert!(
-        rust_text.contains("fn run(input: &str) -> bool"),
-        "Rust 侧同一 schema 出函数签名（`x-class` 内为 trait 方法，零「一侧出函数、另一侧出 Value」）：\n{rust_text}"
+        rust_text.contains("fn run(&self, input: &str) -> bool;"),
+        "Rust 侧同一 schema 出函数签名（class 内为 Protocol trait 方法，零「一侧出函数、另一侧出 Value」）：\n{rust_text}"
     );
 
     // 越界位置在装载期即中止：本渲染器无位置判据（结构上收不到该输入）
@@ -2294,14 +2305,14 @@ fn ts渲染器doc改述为entry_state且specifier留白() {
 }
 
 // ---------------------------------------------------------------------------
-// x-class 的同名值声明（AC-3 / AC-7 / AC-8）
+// class 的实例 interface 与构造器 interface（统一导出模型）
 // ---------------------------------------------------------------------------
 
-/// 正向（AC-3 值声明正例）：`Store` 条目（`count` 方法 + `x-constructor` + 两 static）⇒
-/// interface 之后紧跟 `export declare const Store: {`，成员行序 `new` → static 声明序，
-/// interface `}` 与值声明之间零空行；整块逐字。
+/// 正向（class 渲染正例）：`Store` 条目（`count` 方法 + `x-constructor` + 两 static）⇒
+/// 实例 interface 之后紧跟构造器 interface，成员行序 `new` → static 声明序；两块之间恰
+/// 一空行；整块逐字。
 #[test]
-fn render值声明正例() {
+fn render构造器interface正例() {
     let text = render_types(
         r##"{
   "Store": {
@@ -2318,26 +2329,25 @@ fn render值声明正例() {
     );
     assert!(
         text.contains(
-            "export interface Store {\n  count: () => void;\n}\nexport declare const Store: {\n  \
-             new (path: string): Store;\n  open (path: string): Store;\n  default_path (): string;\n};\n"
+            "export interface Store {\n  count: () => void;\n}\n\nexport interface StoreConstructor {\n  \
+             new (path: string): Store;\n  open (path: string): Store;\n  default_path (): string;\n}\n"
         ),
-        "interface 与值声明逐字（零空行、2 空格缩进、new 在前）：\n{text}"
+        "实例 interface 与构造器 interface 逐字（一空行、2 空格缩进、new 在前）：\n{text}"
     );
 }
 
-/// 正向（AC-3 单项产出）：仅 `x-constructor` ⇒ 值声明只有 `new` 一行；仅 `x-static` ⇒
-/// 值声明无 `new`、逐成员一行；类型 / 值同名共存形态（`export interface T` +
-/// `export declare const T`）。
+/// 正向（class 渲染单项产出）：仅 `x-constructor` ⇒ 构造器 interface 只有 `new` 一行；
+/// 仅 `x-static` ⇒ 无 `new`、逐成员一行；实例 interface 始终先出（空面为 `{}`）。
 #[test]
-fn render值声明单项产出() {
+fn render构造器interface单项产出() {
     let constructor_only = render_types(
         r#"{"Store": {"type": "object", "x-class": true, "x-constructor": {"x-function": {"params": [{"name": "path", "schema": {"type": "string"}}]}}}}"#,
     );
     assert!(
         constructor_only.contains(
-            "export interface Store {}\nexport declare const Store: {\n  new (path: string): Store;\n};\n"
+            "export interface Store {}\n\nexport interface StoreConstructor {\n  new (path: string): Store;\n}\n"
         ),
-        "仅 ctor ⇒ 值声明只有 new：\n{constructor_only}"
+        "仅 ctor ⇒ 构造器 interface 只有 new：\n{constructor_only}"
     );
 
     let statics_only = render_types(
@@ -2345,48 +2355,39 @@ fn render值声明单项产出() {
     );
     assert!(
         statics_only.contains(
-            "export declare const Store: {\n  open (): Store;\n  default_path (): string;\n};\n"
+            "export interface StoreConstructor {\n  open (): Store;\n  default_path (): string;\n}\n"
         ),
-        "仅 static ⇒ 值声明无 new：\n{statics_only}"
+        "仅 static ⇒ 构造器 interface 无 new：\n{statics_only}"
     );
     assert!(
-        statics_only.contains("export interface Store {}"),
-        "类型 / 值同名共存：\n{statics_only}"
+        statics_only.contains("export interface Store {}\n"),
+        "实例 interface 始终在先：\n{statics_only}"
     );
 }
 
-/// 边界（AC-3 零值声明三臂）：无 ctor / static 的 `x-class` ⇒ 零 `export declare const`；
-/// 任何 object 条目（有字段 / 零字段 / 带 `additionalProperties`）⇒ 零值声明；
-/// `x-static: {}` + 无 ctor ⇒ 零值声明（「非空」判定而非「键在场」）。
+/// 边界（class 渲染的零成员面）：无 ctor / static 的 `x-class` ⇒ 空构造器 interface；
+/// 非 class 的 object 条目 ⇒ 零 `<名>Constructor` interface（class 段只覆盖 x-class）。
 #[test]
-fn render零值声明三臂() {
-    let cases = [
-        (
-            "无 ctor / static 的 x-class",
-            r#"{"Marker": {"type": "object", "x-class": true, "properties": {}}}"#,
-        ),
-        (
-            "有字段 object",
-            r#"{"Item": {"type": "object", "properties": {"a": {"type": "string"}}}}"#,
-        ),
-        (
-            "零字段 object",
-            r#"{"Unit": {"type": "object", "properties": {}}}"#,
-        ),
-        (
-            "带 additionalProperties 的 object",
-            r#"{"Dict": {"type": "object", "additionalProperties": {"type": "string"}}}"#,
-        ),
-        (
-            "空 x-static 表",
-            r#"{"Marker": {"type": "object", "x-class": true, "properties": {}, "x-static": {}}}"#,
-        ),
-    ];
-    for (label, definition) in cases {
+fn render零成员class仍产构造器interface() {
+    for definition in [
+        r#"{"Marker": {"type": "object", "x-class": true, "properties": {}}}"#,
+        r#"{"Marker": {"type": "object", "x-class": true, "properties": {}, "x-static": {}}}"#,
+    ] {
         let text = render_types(definition);
         assert!(
-            !text.contains("export declare const"),
-            "{label} ⇒ 零值声明：\n{text}"
+            text.contains("export interface Marker {}\n\nexport interface MarkerConstructor {}"),
+            "零成员 class ⇒ 空实例 + 空构造器 interface：\n{text}"
+        );
+    }
+    for definition in [
+        r#"{"Item": {"type": "object", "properties": {"a": {"type": "string"}}}}"#,
+        r#"{"Unit": {"type": "object", "properties": {}}}"#,
+        r#"{"Dict": {"type": "object", "additionalProperties": {"type": "string"}}}"#,
+    ] {
+        let text = render_types(definition);
+        assert!(
+            !generated_body(&text).contains("Constructor"),
+            "非 class 条目零构造器 interface（{definition}）：\n{text}"
         );
     }
 }
@@ -2633,15 +2634,17 @@ fn render方法成员兜底() {
     }
 }
 
-/// 正向（方案 A）：`x-class` 条目的数据字段按字段面渲染（`required` → `{field}: T`，
-/// 否则 `{field}?: T`）；`x-constructor` 带 `returns` / `async: true` 仍不被值声明读取。
+/// 正向（统一导出模型）：`x-class` 条目的数据字段按字段面渲染（`readonly` + `required` →
+/// `{field}: T`，否则 `{field}?: T`）；`x-constructor` 带 `returns` / `async: true` 仍不被
+/// 构造器 interface 读取。
 #[test]
 fn render界面块字段与方法并存() {
     let optional = render_types(
         r#"{"Gate": {"type": "object", "x-class": true, "properties": {"count": {"type": "integer"}, "run": {"x-function": {}}}}}"#,
     );
     assert!(
-        optional.contains("  count?: number;\n") && optional.contains("  run: () => void;\n"),
+        optional.contains("  readonly count?: number;\n")
+            && optional.contains("  run: () => void;\n"),
         "非 required 字段按可选字段面渲染：\n{optional}"
     );
 
@@ -2649,7 +2652,7 @@ fn render界面块字段与方法并存() {
         r#"{"Gate": {"type": "object", "x-class": true, "properties": {"count": {"type": "integer"}}, "required": ["count"]}}"#,
     );
     assert!(
-        required.contains("  count: number;\n"),
+        required.contains("  readonly count: number;\n"),
         "required 字段出必填属性：\n{required}"
     );
 
@@ -2662,8 +2665,8 @@ fn render界面块字段与方法并存() {
     );
 }
 
-/// 边界（`interface_block` 超大 body）：100 成员 ⇒ 逐行 2 空格缩进、interface 的 `}` 与值声明
-/// 之间零空行；零字段类 ⇒ `export interface T {}` 单行形态。
+/// 边界（`interface_block` 超大 body）：100 成员 ⇒ 逐行 2 空格缩进；实例 interface 的 `}`
+/// 与构造器 interface 之间恰一空行；零字段类 ⇒ `export interface T {}` 单行形态。
 #[test]
 fn render界面块百成员body() {
     let mut properties = serde_json::Map::new();
@@ -2683,13 +2686,14 @@ fn render界面块百成员body() {
         .find("export interface Wide {")
         .unwrap_or_else(|| panic!("应产 interface 头：\n{text}"));
     let end = text
-        .find("export declare const Wide:")
-        .unwrap_or_else(|| panic!("应产值声明头：\n{text}"));
+        .find("export interface WideConstructor {")
+        .unwrap_or_else(|| panic!("应产构造器 interface 头：\n{text}"));
     let body = &text[start..end];
     assert!(
-        body.ends_with("}\n"),
-        "interface 的 `}}` 与值声明之间零空行：\n{body}"
+        body.ends_with("}\n\n"),
+        "实例 interface 与构造器 interface 之间恰一空行：\n{body}"
     );
+    let body = body.trim_end();
 
     let lines: Vec<&str> = body.lines().collect();
     assert_eq!(
@@ -3058,4 +3062,64 @@ fn type_block组合关键字零分支() {
             "ts.rs MUST NOT 含渲染分支字面量 {needle}"
         );
     }
+}
+
+/// 正向（统一导出模型）：顶层 class ⇒ 实例 interface（`readonly` 数据字段 + 方法）+
+/// 构造器 interface（`new` + 静态）；不产同名 `declare const`。
+#[test]
+fn 顶层class渲染实例与构造器interface() {
+    let properties = concat!(
+        r#""ElementKind": {"type": "object", "x-class": true, "#,
+        r#""x-constructor": {"x-function": {"params": [{"name": "kind", "schema": {"type": "string"}}]}}, "#,
+        r#""x-static": {"match": {"x-function": {"params": [], "returns": {"type": "boolean"}}}}, "#,
+        r#""properties": {"kind": {"type": "string"}, "requires_path": {"x-function": {"params": [], "returns": {"type": "boolean"}}}}, "#,
+        r#""required": ["kind"]}, "#,
+        r#""element_to_string": {"x-function": {"params": [], "returns": {"type": "string"}}}"#,
+    );
+    let rendered = render_source(&mirrored_schema_text(FQN, "", properties));
+    for needle in [
+        "export interface ElementKind {",
+        "readonly kind: string;",
+        "requires_path: () => boolean;",
+        "export interface ElementKindConstructor {",
+        "new (kind: string): ElementKind;",
+        "match (): boolean;",
+    ] {
+        assert!(rendered.contains(needle), "缺少 `{needle}`：\n{rendered}");
+    }
+    assert!(
+        !rendered.contains("export declare const ElementKind"),
+        "class 值由手写 .ts 提供，不得产 declare const：\n{rendered}"
+    );
+}
+
+/// 正向（路线 1）：`$defs` x-class + `properties.<k>` 的 `$ref` 导出 ⇒ 与顶层 class
+/// 同一渲染器（实例 interface + 构造器 interface）；class 只渲染一次、零值声明。
+#[test]
+fn defs的xclass与顶层class同一渲染器() {
+    let defs = concat!(
+        r#""ElementKind": {"type": "object", "x-class": true, "#,
+        r#""x-constructor": {"x-function": {"params": [{"name": "kind", "schema": {"type": "string"}}]}}, "#,
+        r#""properties": {"kind": {"type": "string"}, "requires_path": {"x-function": {"params": [], "returns": {"type": "boolean"}}}}, "#,
+        r#""required": ["kind"]}"#,
+    );
+    let rendered = render_source(&mirrored_schema_text(FQN, defs, ""));
+    for needle in [
+        "export interface ElementKind {",
+        "readonly kind: string;",
+        "requires_path: () => boolean;",
+        "export interface ElementKindConstructor {",
+        "new (kind: string): ElementKind;",
+    ] {
+        assert!(rendered.contains(needle), "缺少 `{needle}`：\n{rendered}");
+    }
+    assert_eq!(
+        rendered.matches("export interface ElementKind {").count(),
+        1,
+        "class 只渲染一次（类型段已跳过）：\n{rendered}"
+    );
+    assert!(
+        !rendered.contains("export declare const"),
+        "零值声明（值由手写 .ts 提供）：\n{rendered}"
+    );
 }

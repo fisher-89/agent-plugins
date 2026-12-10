@@ -7,6 +7,8 @@
 //! **注记集切片 + 两个谓词是接口面分类的唯一真值来源**（[`ANNOTATION_KEYS`] / [`is_annotation_key`] /
 //! [`is_reexport_entry`]）：条目是「透传」还是「本地定义」只有一个判据，六个消费面共用，MUST NOT 另写。
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use serde_json::{Map, Value};
 
 use super::{kind_of, ApiError};
@@ -54,10 +56,31 @@ pub struct Contract {
     pub file: String,
     /// 操作清单（`properties` 声明序）
     pub ops: Vec<ContractOp>,
-    /// 本模块自有 `$defs` 定义（**非透传条目**，声明序）
+    /// **全部** x-class（顶层内联 + `$defs` x-class；键空间闸保证名字互斥）
+    pub classes: Map<String, Value>,
+    /// 公共导出面（`properties` 键 → 类别；`$ref` 已按目标是否 x-class 归类）
+    pub public_surface: BTreeMap<String, ExportKind>,
+    /// 公共 class 名（`public_surface` 中类别为 `Class` 的键）
+    pub public_classes: BTreeSet<String>,
+    /// 本模块自有 `$defs` 定义（**非透传条目**，声明序；含 `$defs` x-class）
     pub types: Map<String, Value>,
     /// 透传清单（**透传条目**且目标可反查：键 = 导出名、值 = 直接子元素 FQN）
     pub reexports: Map<String, Value>,
+}
+
+/// 导出面的类别（统一导出模型：`properties` 的键只有三种落点）。
+///
+/// `$ref` 的类别由目标决定——目标 `$defs` 条目是 `x-class` ⇒ [`ExportKind::Class`]，
+/// 否则 ⇒ [`ExportKind::Type`]；公共 / 内部只由导出面决定（未导出的 `$defs` 不在
+/// `public_surface`）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExportKind {
+    /// class（顶层内联 x-class，或 `$ref` 指向 `$defs` x-class）
+    Class,
+    /// function（`properties.<k>` 的 `x-function`）
+    Function,
+    /// pure type（`$ref` 指向非 x-class 的 `$defs` 条目）
+    Type,
 }
 
 /// 一个操作 + 其签名（`properties.<op>.x-function` 解包后的值）。
@@ -75,24 +98,51 @@ impl Contract {
     /// schema → `Contract` 投影（零失败面：调用方已跑过 ③–⑧ 闸）：`types` = **非透传条目**；
     /// `reexports` = 透传条目（[`is_reexport_entry`]）且主干可经 [`super::reexport_target`] 反查出
     /// 目标 FQN 的那些（**本地 `$ref` 不入 `reexports`**——它不是透传）。`description` 不进投影。
+    ///
+    /// `classes` 收**全部** x-class（顶层内联 + `$defs`）；`public_surface` 以 `properties` 键
+    /// 为导出名，`$ref` 按目标是否 x-class 归类——公共 / 内部只由导出面决定。
     pub fn from_schema(fqn: &str, file: &str, schema: &Value) -> Contract {
         let title_text = schema.get("title").and_then(Value::as_str);
         let title = title_text.unwrap_or(fqn).to_owned();
         let mut ops: Vec<ContractOp> = Vec::new();
+        let mut classes: Map<String, Value> = Map::new();
+        let mut public_surface: BTreeMap<String, ExportKind> = BTreeMap::new();
+        let defs_table = schema.get("$defs").and_then(Value::as_object);
         let declared = schema.get("properties").and_then(Value::as_object);
         for (id, property) in declared.into_iter().flatten() {
-            let Some(function) = property.get(X_FUNCTION) else {
+            if let Some(function) = property.get(X_FUNCTION) {
+                let mut signature = function.clone();
+                if let Some(object) = signature.as_object_mut() {
+                    object.remove("description");
+                }
+                ops.push(ContractOp {
+                    id: id.clone(),
+                    line: 0,
+                    signature,
+                });
+                public_surface.insert(id.clone(), ExportKind::Function);
+                continue;
+            }
+            if is_class_definition(property) {
+                classes.insert(id.clone(), property.clone());
+                public_surface.insert(id.clone(), ExportKind::Class);
+                continue;
+            }
+            // `$ref` 导出：类别由 `$defs` 目标决定（形态闸 ⑤ 已保证本地引用且目标存在）
+            let Some(target) = property
+                .get("$ref")
+                .and_then(Value::as_str)
+                .and_then(|reference| reference.strip_prefix(super::DEFS_FRAGMENT))
+                .and_then(|name| defs_table.and_then(|defs| defs.get(name)))
+            else {
                 continue;
             };
-            let mut signature = function.clone();
-            if let Some(object) = signature.as_object_mut() {
-                object.remove("description");
-            }
-            ops.push(ContractOp {
-                id: id.clone(),
-                line: 0,
-                signature,
-            });
+            let kind = if is_class_definition(target) {
+                ExportKind::Class
+            } else {
+                ExportKind::Type
+            };
+            public_surface.insert(id.clone(), kind);
         }
         let mut types: Map<String, Value> = Map::new();
         let mut reexports: Map<String, Value> = Map::new();
@@ -107,23 +157,49 @@ impl Contract {
                 }
                 continue;
             }
+            if is_class_definition(definition) {
+                classes.insert(name.clone(), definition.clone());
+            }
             types.insert(name.clone(), definition.clone());
         }
+        let public_classes: BTreeSet<String> = public_surface
+            .iter()
+            .filter(|(_, kind)| **kind == ExportKind::Class)
+            .map(|(name, _)| name.clone())
+            .collect();
         Contract {
             fqn: fqn.to_owned(),
             title,
             file: file.to_owned(),
             ops,
+            classes,
+            public_surface,
+            public_classes,
             types,
             reexports,
         }
     }
 }
 
+/// `x-class: true` 条目判据（`classes` 投影的唯一入口）。
+fn is_class_definition(definition: &Value) -> bool {
+    definition.get("x-class").and_then(Value::as_bool) == Some(true)
+}
+
 /// `schema` 的 `$defs` 表（缺省 / 非对象 ⇒ 空迭代）。
 fn defs(schema: &Value) -> impl Iterator<Item = (&String, &Value)> {
     let defs = schema.get("$defs").and_then(Value::as_object);
     defs.into_iter().flatten()
+}
+
+/// 顶层 class 导出（`properties.<k>` 的内联 `x-class` 条目，声明序）。
+pub(crate) fn top_classes(schema: &Value) -> impl Iterator<Item = (&String, &Value)> {
+    schema
+        .get("properties")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+        .filter(|(_, property)| is_class_definition(property))
 }
 
 /// 校验的复用面（写闸与装载期同趟调用，见 [`super::schema::validate_schema`]）。
@@ -217,6 +293,63 @@ pub fn verify(contract: &Contract, schema: &Value) -> Result<(), ApiError> {
         if !is_identifier(name) {
             return Err(identifier_error(contract, "透传导出名", name, None));
         }
+    }
+    // 顶层 class 导出（`properties.<k>` 的 x-class 条目）：名字族与 `$defs` 条目同判；
+    // 错误文案暂沿用 `$defs.<名>` 的 pointer 前缀（同一套类闸的产物）。
+    for (name, definition) in top_classes(schema) {
+        if !is_identifier(name) {
+            return Err(identifier_error(contract, "class 导出名", name, None));
+        }
+        let Some(object) = definition.as_object() else {
+            continue;
+        };
+        let fields: Vec<(&String, &Value)> = definition
+            .get("properties")
+            .and_then(Value::as_object)
+            .into_iter()
+            .flatten()
+            .collect();
+        for (field, property) in &fields {
+            if property.get(X_FUNCTION).is_none() && !is_identifier(field) {
+                let pointer = format!("properties.{name}.properties.{field}");
+                return Err(identifier_error(
+                    contract,
+                    "properties 数据字段键",
+                    field,
+                    Some(&pointer),
+                ));
+            }
+        }
+        let required = definition.get("required").and_then(Value::as_array);
+        for (index, element) in required.into_iter().flatten().enumerate() {
+            let present = element
+                .as_str()
+                .is_some_and(|key| fields.iter().any(|(field, _)| field.as_str() == key));
+            if !present {
+                return Err(required_dangling_error(contract, name, index, element));
+            }
+        }
+        for (method, function) in methods_of(definition) {
+            if !is_identifier(&method) {
+                return Err(identifier_error(contract, "方法名", &method, None));
+            }
+            for name in function_param_names(function) {
+                if !is_identifier(&name) {
+                    return Err(identifier_error(contract, "参数名", &name, None));
+                }
+            }
+            if let Some(owner) = function.get("owner").and_then(Value::as_str) {
+                if !is_identifier(owner) {
+                    return Err(identifier_error(contract, "owner 键", owner, None));
+                }
+            }
+        }
+        for name in reference_names(definition) {
+            if !is_identifier(&name) {
+                return Err(identifier_error(contract, "$ref 末段名", &name, None));
+            }
+        }
+        verify_class_reserved_names(contract, name, object)?;
     }
     verify_x_function_positions(contract, schema)
 }
@@ -327,6 +460,45 @@ fn verify_x_function_positions(contract: &Contract, schema: &Value) -> Result<()
         // 已不合法（函数值内部不得再有函数作为值）。
         let pointer = format!("properties.{}", op.id);
         scan_x_function(&op.signature, &pointer, false, contract)?;
+    }
+    // 顶层 class 导出：其 `properties` 方法、`x-constructor`、`x-static` 是合法的
+    // `x-function` 落点，与 `$defs` 类条目同判。
+    for (name, definition) in top_classes(schema) {
+        let pointer = format!("properties.{name}");
+        let Some(object) = definition.as_object() else {
+            continue;
+        };
+        for (key, value) in object {
+            if key == "properties" {
+                if let Some(fields) = value.as_object() {
+                    for (field, property) in fields {
+                        let pointer = format!("{pointer}.properties.{field}");
+                        scan_x_function(property, &pointer, true, contract)?;
+                    }
+                    continue;
+                }
+            }
+            if key == X_CONSTRUCTOR {
+                if value.is_object() {
+                    scan_x_function(value, &format!("{pointer}.{key}"), true, contract)?;
+                }
+                continue;
+            }
+            if key == X_STATIC {
+                if let Some(members) = value.as_object() {
+                    for (member, member_value) in members {
+                        scan_x_function(
+                            member_value,
+                            &format!("{pointer}.{X_STATIC}.{member}"),
+                            true,
+                            contract,
+                        )?;
+                    }
+                }
+                continue;
+            }
+            scan_x_function(value, &format!("{pointer}.{key}"), false, contract)?;
+        }
     }
     for (name, definition) in defs(schema) {
         let pointer = format!("$defs.{name}");

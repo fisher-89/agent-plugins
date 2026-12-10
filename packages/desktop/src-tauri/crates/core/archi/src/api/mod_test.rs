@@ -254,6 +254,15 @@ pub(crate) fn mirrored_schema_text(
     .to_string()
 }
 
+/// 生成物正文：跳过头部注释块（生成标识 + 使用说明）与分隔空行。
+///
+/// 头注释块恒以 `//` 行起手、以首个空行收尾，故 `split_once("\n\n")` 的第一处即头/身
+/// 边界；对正文的负向断言 MUST 用它，避免把使用说明里的 `pub use` / `from '` 一类示例
+/// 词误判成产物。
+pub(crate) fn generated_body(text: &str) -> &str {
+    text.split_once("\n\n").map_or("", |(_, body)| body)
+}
+
 /// 零 op / 零类型的空接口定义（`api = none` 留白元素的合法形态）。
 pub(crate) fn empty_schema(fqn: &str) -> String {
     mirrored_schema_text(fqn, "", "")
@@ -1096,7 +1105,7 @@ fn render_all建emit_target的两次求值() {
         backend_file.content
     );
     assert!(
-        !backend_file.content.contains("pub use "),
+        !generated_body(&backend_file.content).contains("pub use "),
         "MUST NOT 产出不可编译的 `pub use crate::welcome-view.tsx::…`：\n{}",
         backend_file.content
     );
@@ -3210,7 +3219,7 @@ fn render_all与emit_target三字段协同() {
         bare_generated.content
     );
     assert!(
-        !bare_generated.content.contains(" from '"),
+        !generated_body(&bare_generated.content).contains(" from '"),
         "查表为空 ⇒ 零 specifier：\n{}",
         bare_generated.content
     );

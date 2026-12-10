@@ -1,4 +1,6 @@
 // 生成于 archi-api 0.1.0 · common.json@sha256:1f8f0ec14abb —— 勿手改
+// 实现文件用 `#[path = "<入口主干>.i.rs"] mod api_gen; pub use api_gen::{...};` 引入类型
+// class 手写 `impl <C>Protocol for <C>`，function 手写 `pub fn <f>`（成员与签名由编译器检查）
 
 /// 静态检查门禁的执行体：零字段、无状态，按工作区配置的静态分析命令起一次子进程，把交错输出原样作为诊断交回，结论只取退出码为零。无配置 / 空命令即直过且不起进程——这是正常路径，调用方 MUST NOT 为它另设分支。超时 / 取消 / 瞬态耗尽记在执行面归因里而非错误，`Err` 只表示进程拉不起这类基础设施失败。`archi` 报告槽位归架构门禁，本执行体拒收。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

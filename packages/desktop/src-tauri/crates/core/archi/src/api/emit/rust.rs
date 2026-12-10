@@ -96,6 +96,15 @@ struct DefsView<'a> {
     common: &'a BTreeMap<String, CommonRule>,
 }
 
+/// 生成物的使用说明（头注释的后半段）：实现归手写文件、入口接线模板。
+///
+/// 只写实现方无法从产物或编译器推出的两条；成员签名与命名由 trait 本身与编译错误给出，
+/// MUST NOT 在这里复述。
+const USAGE_LINES: [&str; 2] = [
+    "实现文件用 `#[path = \"<入口主干>.i.rs\"] mod api_gen; pub use api_gen::{...};` 引入类型",
+    "class 手写 `impl <C>Protocol for <C>`，function 手写 `pub fn <f>`（成员与签名由编译器检查）",
+];
+
 /// 渲染主体（本文件 [`render`] 的唯一实现）：透传查表与解析表由调用方给。
 fn render_scope(
     contract: &Contract,
@@ -112,9 +121,21 @@ fn render_scope(
     };
     let mut body = String::new();
 
-    // 类型段（`$defs` 声明序；零排序、零按结构合并）
-    let locals = local_defs(schema);
+    // class 导出（全部 x-class：顶层内联 + `$defs`）：struct（状态）+ inherent 访问器 +
+    // `<C>Protocol` trait（构造 / 静态 / 方法）；impl 手写。两种写法同一渲染器。
     let mut wire_face = false;
+    for (name, definition) in &contract.classes {
+        let (block, wire) = class_block(name, definition, &view);
+        wire_face |= wire;
+        body.push_str(&block);
+        body.push('\n');
+    }
+
+    // 类型段（`$defs` 声明序；零排序、零按结构合并；x-class 已由 class 段渲染）
+    let locals: Vec<(String, Value)> = local_defs(schema)
+        .into_iter()
+        .filter(|(_, definition)| !is_class_definition(definition))
+        .collect();
     for (name, definition) in &locals {
         let (block, wire) = type_block(name, definition, &view);
         if block.is_empty() {
@@ -190,6 +211,11 @@ fn render_scope(
         out.push_str(&rust_comment_text(&line));
         out.push('\n');
     }
+    for line in USAGE_LINES {
+        out.push_str("// ");
+        out.push_str(&rust_comment_text(line));
+        out.push('\n');
+    }
     out.push('\n');
     if wire_face {
         out.push_str("use serde::{Deserialize, Serialize};\n");
@@ -213,11 +239,10 @@ fn needs_map_import(body: &str) -> bool {
     })
 }
 
-/// 单个 `$defs` 条目的形态（六种协议映射的**唯一判定**）。
+/// 单个 `$defs` 条目的形态（六种协议映射的**唯一判定**；`x-class` 条目由
+/// [`class_block`] 单独渲染，结构上不进本函数）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Shape {
-    /// `x-class` 条目（trait；方法 + 字段访问器）
-    Trait,
     /// 零字段 `object`（名义类型）
     Unit,
     /// 有字段 `object`
@@ -230,15 +255,13 @@ enum Shape {
     PayloadUnion,
 }
 
-/// 形态判定（判序与既有 `type_block` 一致）：`x-class` → union → 标量 → 零字段 `object`
-/// → 有字段 struct。纯 `$ref` alias 由 `type_block` 先行返回空块，不入本函数。
+/// 形态判定（判序与既有 `type_block` 一致）：union → 标量 → 零字段 `object`
+/// → 有字段 struct。纯 `$ref` alias 由 `type_block` 先行返回空块，不入本函数；
+/// `x-class` 条目由 [`class_block`] 接管，同样不入本函数。
 fn shape_of(definition: &Value) -> Shape {
     let Some(object) = definition.as_object() else {
         return Shape::Unit;
     };
-    if object.get("x-class").and_then(Value::as_bool) == Some(true) {
-        return Shape::Trait;
-    }
     if let Some(choices) = union_choices(definition) {
         return if is_closed_enum(choices) {
             Shape::ClosedEnum
@@ -397,7 +420,7 @@ fn lowercase_first(name: &str) -> String {
 /// 词表只有一份（经 [`is_rust_keyword`] 读取）：`emit` 侧
 /// 自抄一份会让模块段与字段位的判定分叉。四个**不可 raw** 的词（`self` / `Self` /
 /// `super` / `crate`）由装载期写闸拒收，故本函数结构上收不到它们。
-fn field_ident(wire: &str) -> String {
+pub(crate) fn field_ident(wire: &str) -> String {
     let characters: Vec<char> = wire.chars().collect();
     let mut name = String::new();
     for (index, character) in characters.iter().copied().enumerate() {
@@ -453,7 +476,6 @@ const RAW_PREFIX: &str = "r#";
 /// 属性推导的**唯一入口**（纯函数：`shape + definition + 解析表 → 属性`）。
 fn facets(shape: Shape, definition: &Value, view: &DefsView<'_>) -> Facets {
     let mut items: Vec<&'static str> = match shape {
-        Shape::Trait => Vec::new(),
         Shape::Unit => vec!["Debug", "Clone", "Copy", "PartialEq", "Eq"],
         Shape::Struct => {
             let mut items = vec!["Debug", "Clone", "PartialEq"];
@@ -475,7 +497,7 @@ fn facets(shape: Shape, definition: &Value, view: &DefsView<'_>) -> Facets {
     // wire 面判据：契约是否已定义线形态（零数据位 / 带负载 union / 含 `x-function` 字段
     // 的 struct 都没有线形态可承诺）——三项同进同出。
     let wire = match shape {
-        Shape::Trait | Shape::Unit | Shape::PayloadUnion => false,
+        Shape::Unit | Shape::PayloadUnion => false,
         Shape::Struct => definition.as_object().is_some_and(|object| {
             property_schemas(object).all(|(_, schema)| schema.get("x-function").is_none())
         }),
@@ -695,7 +717,6 @@ fn type_block(name: &str, definition: &Value, view: &DefsView<'_>) -> (String, b
     block.push_str(&derive_line(&facets.derives));
     block.push_str(&container_serde(&facets));
     let body = match shape {
-        Shape::Trait => trait_block(name, object, view.common),
         Shape::Unit => format!("pub struct {name};\n"),
         Shape::Newtype => format!(
             "pub struct {name}(pub {});\n",
@@ -758,48 +779,149 @@ fn struct_block(
     format!("pub struct {name} {{\n{body}}}\n")
 }
 
-/// `x-class` → `pub trait`：`properties` 成员按形状二分——带 `x-function` 出方法签名，
-/// 其余出字段访问器 `fn <名>(&self) -> T;`（非 `required` 包 `Option<T>`；名字经
-/// [`field_ident`] 派生）。骨架与 `required` 判据由
-/// [`super::super::schema::verify_defs`] 在装载期拦住；反方向「`properties` 全为函数却未标
-/// `x-class`」是警告，由 [`super::render_target`] 在语言分派处提示。两侧都不在本渲染器内。
+/// class 导出（顶层内联与 `$defs` x-class 共用，公共 / 内部不影响产物形状）：状态 →
+/// `pub(crate)` struct 字段 + inherent 只读访问器；行为 → `<C>Protocol` trait
+/// （构造 / 静态 / 方法，无数据访问器）。
 ///
-/// body 三段按序：`properties` 成员（方法 / 字段访问器）→ 构造器（`fn new(<params>) -> Self;`）
-/// → `x-static` 成员（`fn <名><method_signature>;`），各按 `serde_json::Map` 迭代序。
-/// 构造器与静态方法的读写面来自装载期的形态判据（`returns` / `async` 已在那里禁掉），
-/// 本函数不重复判错。
-fn trait_block(
+/// 状态字段的 derive 集与数据类型同源（[`facets`]），故 wire 面在场判据只读数据字段；
+/// trait 不进 derive。返回（文本, wire 面）。
+fn class_block(name: &str, definition: &Value, view: &DefsView<'_>) -> (String, bool) {
+    let Some(object) = definition.as_object() else {
+        return (String::new(), false);
+    };
+    let data = class_data_definition(object);
+    let facets = facets(Shape::Struct, &data, view);
+    let wire = facets.wire();
+    let mut block = String::new();
+    if let Some(line) = doc_line(object.get("description")) {
+        block.push_str(&line);
+        block.push('\n');
+    }
+    block.push_str(&derive_line(&facets.derives));
+    block.push_str(&container_serde(&facets));
+    block.push_str(&class_struct_block(name, object, &facets, view));
+    block.push('\n');
+    block.push_str(&class_accessors(name, object, view));
+    block.push('\n');
+    block.push_str(&class_trait_block(name, object, view.common));
+    (block, wire)
+}
+
+/// class 的数据投影（只保留非 `x-function` 成员）：供 [`facets`] / serde 形态 / `Eq` 判定
+/// 复用数据类型同一份推导线。
+fn class_data_definition(object: &Map<String, Value>) -> Value {
+    let mut data = Map::new();
+    data.insert("type".to_owned(), Value::String("object".to_owned()));
+    let mut properties = Map::new();
+    if let Some(fields) = object.get("properties").and_then(Value::as_object) {
+        for (field, schema) in fields {
+            if schema.get("x-function").is_none() {
+                properties.insert(field.clone(), schema.clone());
+            }
+        }
+    }
+    data.insert("properties".to_owned(), Value::Object(properties));
+    if let Some(required) = object.get("required") {
+        data.insert("required".to_owned(), required.clone());
+    }
+    Value::Object(data)
+}
+
+/// class 的状态字段（`pub(crate)`；手写 impl 与同 crate 模块可读写，外部只经访问器读）。
+fn class_struct_block(
+    name: &str,
+    object: &Map<String, Value>,
+    facets: &Facets,
+    view: &DefsView<'_>,
+) -> String {
+    let required = required_of(object);
+    let mut body = String::new();
+    for (wire, schema) in property_schemas(object) {
+        if schema.get("x-function").is_some() {
+            continue;
+        }
+        if let Some(line) = doc_line(schema.get("description")) {
+            body.push_str("    ");
+            body.push_str(&line);
+            body.push('\n');
+        }
+        if facets.wire() && facets.per_item_rename {
+            body.push_str(&format!(
+                "    #[serde(rename = {})]\n",
+                string_literal(wire)
+            ));
+        }
+        let local = field_ident(wire);
+        let base = value_type(schema, Position::Field, view.common);
+        let ty = if required.iter().any(|item| item == wire) {
+            base
+        } else {
+            optional_of(base)
+        };
+        body.push_str(&format!("    pub(crate) {local}: {ty},\n"));
+    }
+    if body.is_empty() {
+        format!("pub struct {name} {{}}\n")
+    } else {
+        format!("pub struct {name} {{\n{body}}}\n")
+    }
+}
+
+/// class 状态的 inherent 只读访问器（外部读面）；字段本身 `pub(crate)`。
+fn class_accessors(name: &str, object: &Map<String, Value>, view: &DefsView<'_>) -> String {
+    let required = required_of(object);
+    let mut body = String::new();
+    for (wire, schema) in property_schemas(object) {
+        if schema.get("x-function").is_some() {
+            continue;
+        }
+        let local = field_ident(wire);
+        let base = value_type(schema, Position::Field, view.common);
+        let ty = if required.iter().any(|item| item == wire) {
+            base
+        } else {
+            optional_of(base)
+        };
+        body.push_str(&format!(
+            "    pub fn {local}(&self) -> &{ty} {{\n        &self.{local}\n    }}\n"
+        ));
+    }
+    if body.is_empty() {
+        String::new()
+    } else {
+        format!("impl {name} {{\n{body}}}\n")
+    }
+}
+
+/// class 的行为面：`<C>Protocol` trait（`x-constructor` → `fn new(…) -> <C>;`、`x-static`、
+/// `properties` 的 `x-function` 方法）；数据字段不在这里出访问器。
+fn class_trait_block(
     name: &str,
     object: &Map<String, Value>,
     common: &BTreeMap<String, CommonRule>,
 ) -> String {
     let mut body = String::new();
-    let required = required_of(object);
     if let Some(properties) = object.get("properties").and_then(Value::as_object) {
         for (member, schema) in properties {
-            if let Some(function) = schema.get("x-function") {
-                body.push_str(&format!(
-                    "    fn {member}{};\n",
-                    method_signature(function, common)
-                ));
+            let Some(function) = schema.get("x-function") else {
                 continue;
-            }
-            let ty = value_type(schema, Position::Return, common);
-            let ty = if required.iter().any(|item| item == member) {
-                ty
-            } else {
-                optional_of(ty)
             };
-            body.push_str(&format!("    fn {}(&self) -> {ty};\n", field_ident(member)));
+            // class 的方法面登记实例接收器 `&self`（x-static / x-constructor 是关联函数）。
+            let signature = method_signature(function, common);
+            let signature = if signature.starts_with("()") {
+                signature.replacen("()", "(&self)", 1)
+            } else {
+                signature.replacen('(', "(&self, ", 1)
+            };
+            body.push_str(&format!("    fn {}{};\n", field_ident(member), signature));
         }
     }
     if let Some(constructor) = object
         .get(X_CONSTRUCTOR)
         .and_then(|constructor| constructor.get("x-function"))
     {
-        // 返回面由语义固定为本类型（装载期已禁 `returns`），故不读它
         body.push_str(&format!(
-            "    fn new({}) -> Self;\n",
+            "    fn new({}) -> {name};\n",
             param_list(constructor, common)
         ));
     }
@@ -809,12 +931,13 @@ fn trait_block(
                 continue;
             };
             body.push_str(&format!(
-                "    fn {member}{};\n",
+                "    fn {}{};\n",
+                field_ident(member),
                 method_signature(function, common)
             ));
         }
     }
-    format!("pub trait {name} {{\n{body}}}\n")
+    format!("pub trait {name}Protocol {{\n{body}}}\n")
 }
 
 /// 值映射的兜底文本（D59 ④ 的判定阈值）：`value_type` 判不出具体形时的返回值。
@@ -1162,6 +1285,11 @@ fn scalar_type(object: &Map<String, Value>) -> Option<&'static str> {
         Some("boolean") => Some("bool"),
         _ => None,
     }
+}
+
+/// `x-class: true` 条目判据（类型段跳过的唯一入口：class 段已按同一渲染器产出）。
+fn is_class_definition(definition: &Value) -> bool {
+    definition.get("x-class").and_then(Value::as_bool) == Some(true)
 }
 
 /// 零字段 object 判据（决定是否由生成器自动产出零参 `new` 与构造器见证行）。

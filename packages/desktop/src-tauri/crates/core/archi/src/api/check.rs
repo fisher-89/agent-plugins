@@ -55,7 +55,8 @@ use crate::drift::report::{
 };
 use crate::dto::{ApiStatus, ArchiElement, EntryAbsence};
 
-use super::contract::{is_constructor, is_reexport_entry, Contract};
+use super::contract::{is_constructor, is_reexport_entry, Contract, X_CONSTRUCTOR, X_STATIC};
+use super::emit::rust::field_ident;
 use super::extract::{self, ApiSymbol, ApiSymbolKind};
 use super::paths::{self, EntryProblem, EntryState};
 use super::ApiCheckInput;
@@ -170,7 +171,7 @@ pub fn check(input: ApiCheckInput<'_>) -> Vec<ArchiApiFinding> {
             continue;
         }
         // 实现段 ③ 完备性判据（恒产出、每元素至多一条；档位 P2 恒 warn）
-        if let Some(found) = undeclared(schema, symbols, element, facts) {
+        if let Some(found) = undeclared(contract, schema, symbols, element, facts) {
             findings.push(found);
         }
     }
@@ -300,6 +301,8 @@ fn missing_contracts(
         .collect();
     let mut occurrences: Vec<ArchiDriftOccurrence> = Vec::new();
     let mut missing: Vec<String> = Vec::new();
+    let mut missing_functions = false;
+    let mut missing_classes = false;
     for op in &contract.ops {
         if is_constructor(&op.id) {
             continue;
@@ -307,6 +310,7 @@ fn missing_contracts(
         if exports.iter().any(|symbol| symbol.name == op.id) {
             continue;
         }
+        missing_functions = true;
         missing.push(op.id.clone());
         occurrences.push(ArchiDriftOccurrence {
             file: contract.file.clone(),
@@ -316,6 +320,11 @@ fn missing_contracts(
         });
     }
     for name in declared_types(schema) {
+        // class 面（含 `$defs` 里的类条目）走 `public_classes` 的成员判据，不在类型
+        // 存在性判据里重复计名。
+        if contract.classes.contains_key(&name) {
+            continue;
+        }
         if is_constructor(&name) {
             continue;
         }
@@ -330,31 +339,95 @@ fn missing_contracts(
             type_only: false,
         });
     }
+    // class 导出：生成物（struct / trait）由 `.i.rs` 承担；判据只验**公共** class 的手写
+    // 实现方法 / 构造器 / 静态是否在代码导出集里（签名与成员完整性归编译器）。内部 class
+    // 不跑公共 API 检查（编译器兜底）。
+    for name in &contract.public_classes {
+        let Some(definition) = contract.classes.get(name) else {
+            continue;
+        };
+        let members = class_members(definition);
+        let implemented = members.iter().all(|member| {
+            symbols.iter().any(|symbol| {
+                symbol.kind == ApiSymbolKind::Function
+                    && symbol.owner.as_deref() == Some(name.as_str())
+                    && symbol.name == *member
+            })
+        });
+        if implemented {
+            continue;
+        }
+        missing_classes = true;
+        missing.push(name.clone());
+        occurrences.push(ArchiDriftOccurrence {
+            file: contract.file.clone(),
+            line: 0,
+            specifier: Some(name.clone()),
+            type_only: false,
+        });
+    }
     if missing.is_empty() {
         return None;
+    }
+    let mut message = format!(
+        "接口定义 {} 声明了 {} 但代码导出集里没有实现（代码导出集：{}）",
+        contract.file,
+        missing.join(" / "),
+        if exports.is_empty() {
+            "空".to_owned()
+        } else {
+            exports
+                .iter()
+                .map(|symbol| symbol.name.as_str())
+                .chain(types.iter().map(|symbol| symbol.name.as_str()))
+                .collect::<Vec<&str>>()
+                .join(" / ")
+        }
+    );
+    // 出路只补「实现方写哪儿、谁兜底」两句；成员与签名形状由生成的 trait / 见证行给出。
+    let mut remedies: Vec<&str> = Vec::new();
+    if missing_functions {
+        remedies.push("function 手写 `pub fn`（签名照抄见证行，不符即 E0308）");
+    }
+    if missing_classes {
+        remedies.push(
+            "class 手写 `impl <C>Protocol for <C>`（成员签名照抄生成的 trait，缺成员 / \
+             签名不符由编译器 E0046 / E0053 报）",
+        );
+    }
+    if !remedies.is_empty() {
+        message.push_str("——出路：");
+        message.push_str(&remedies.join("；"));
     }
     Some(finding(
         ArchiApiFindingKind::ApiMissing,
         element,
         Some(missing.join(" / ")),
-        format!(
-            "接口定义 {} 声明了 {} 但代码导出集里没有实现（代码导出集：{}）",
-            contract.file,
-            missing.join(" / "),
-            if exports.is_empty() {
-                "空".to_owned()
-            } else {
-                exports
-                    .iter()
-                    .map(|symbol| symbol.name.as_str())
-                    .chain(types.iter().map(|symbol| symbol.name.as_str()))
-                    .collect::<Vec<&str>>()
-                    .join(" / ")
-            }
-        ),
+        message,
         occurrences,
         facts,
     ))
+}
+
+/// class 条目的实现成员（Rust 标识符，经 [`field_ident`]）：`properties` 方法 +
+/// `x-constructor` 的 `new` + `x-static` 成员。数据字段不出现在这里（状态由 struct 承担，
+/// 访问器由生成器产出）。
+fn class_members(definition: &Value) -> Vec<String> {
+    let mut members: Vec<String> = Vec::new();
+    if let Some(properties) = definition.get("properties").and_then(Value::as_object) {
+        for (member, schema) in properties {
+            if schema.get("x-function").is_some() {
+                members.push(field_ident(member));
+            }
+        }
+    }
+    if definition.get(X_CONSTRUCTOR).is_some() {
+        members.push("new".to_owned());
+    }
+    if let Some(statics) = definition.get(X_STATIC).and_then(Value::as_object) {
+        members.extend(statics.keys().map(|member| field_ident(member)));
+    }
+    members
 }
 
 /// 类型类符号的形态判据（`Type` / `Trait` / `Enum` 同列类型面，D44；`Function` 不在此列）。
@@ -394,23 +467,33 @@ fn declared_types(schema: Option<&Value>) -> Vec<String> {
 /// 完备性判据 `apiUndeclared`：代码 `external` 导出集 − 接口 `$defs` 键集（P2 恒
 /// `warn`，每元素至多一条、多处名字由 `target` 承载）。
 fn undeclared(
+    contract: Option<&Contract>,
     schema: Option<&Value>,
     symbols: &[ApiSymbol],
     element: &ArchiElement,
     facts: &ElementFacts,
 ) -> Option<ArchiApiFinding> {
-    let declared: BTreeSet<&str> = schema
+    let mut declared: BTreeSet<String> = BTreeSet::new();
+    if let Some(defs) = schema
         .and_then(|value| value.get("$defs"))
         .and_then(Value::as_object)
-        .map(|defs| defs.keys().map(String::as_str).collect())
-        .unwrap_or_default();
+    {
+        declared.extend(defs.keys().cloned());
+    }
+    // 顶层 class 的 struct / `<C>Protocol` 是生成物，属于声明面；不进 `$defs`，故在此补入。
+    if let Some(contract) = contract {
+        for name in contract.classes.keys() {
+            declared.insert(name.clone());
+            declared.insert(format!("{name}Protocol"));
+        }
+    }
     let mut undeclared: Vec<&str> = symbols
         .iter()
         .filter(|symbol| symbol.visibility == extract::Visibility::External)
         .filter(|symbol| symbol.kind != ApiSymbolKind::Function)
         .filter(|symbol| !is_constructor(&symbol.name))
         .map(|symbol| symbol.name.as_str())
-        .filter(|name| !declared.contains(name))
+        .filter(|name| !declared.contains(*name))
         .collect();
     undeclared.sort_unstable();
     if undeclared.is_empty() {

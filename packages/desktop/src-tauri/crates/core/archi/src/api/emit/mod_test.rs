@@ -10,7 +10,9 @@
 use std::collections::BTreeMap;
 
 use crate::api::contract::Contract;
-use crate::api::mod_test::{empty_schema, mirrored_schema_text, prepare, reexport_def};
+use crate::api::mod_test::{
+    empty_schema, generated_body, mirrored_schema_text, prepare, reexport_def,
+};
 
 use super::{render_target, EmitTarget, ModuleRef};
 use crate::api::paths::{EntryForm, GeneratedKind};
@@ -344,9 +346,10 @@ fn render_target空契约() {
         &no_schemas(),
     )
     .expect("空契约渲染应成功");
-    assert!(!rust.contains("pub use"), "空契约不出透传：\n{rust}");
+    let rust_body = generated_body(&rust);
+    assert!(!rust_body.contains("pub use"), "空契约不出透传：\n{rust}");
     assert!(
-        !rust.lines().any(|line| line.starts_with("impl ")),
+        !rust_body.lines().any(|line| line.starts_with("impl ")),
         "空契约不出 impl 块：
 {rust}"
     );
@@ -587,8 +590,9 @@ fn render_target的x_class警告不进报告面() {
     );
 }
 
-/// 正向（方案 A）：`x-class` 的字段在 `verify_defs` 合法；Rust / TS 两侧分别渲染访问器
-/// 与字段属性。源码自证：`emit/` 内零 `$defs` 判错分支，required-字段判据只在 `schema.rs`。
+/// 正向（统一导出模型）：`x-class` 的字段在 `verify_defs` 合法；Rust 侧结构字段 + inherent
+/// 访问器、TS 侧 `readonly` 属性。源码自证：`emit/` 内零 `$defs` 判错分支，required-字段
+/// 判据只在 `schema.rs`。
 #[test]
 fn render_target渲染类字段且判据只在schema() {
     let source = mirrored_schema_text(
@@ -611,8 +615,9 @@ fn render_target渲染类字段且判据只在schema() {
     )
     .expect("Rust 渲染应成功");
     assert!(
-        rust_text.contains("    fn count(&self) -> i64;\n"),
-        "Rust 侧字段 → 访问器：\n{rust_text}"
+        rust_text.contains("    pub(crate) count: i64,\n")
+            && rust_text.contains("pub fn count(&self) -> &i64"),
+        "Rust 侧字段 → struct 字段 + inherent 访问器：\n{rust_text}"
     );
 
     let ts_text = render_target(
@@ -624,8 +629,8 @@ fn render_target渲染类字段且判据只在schema() {
     )
     .expect("TS 渲染应成功");
     assert!(
-        ts_text.contains("  count: number;\n"),
-        "TS 侧字段 → 属性：\n{ts_text}"
+        ts_text.contains("  readonly count: number;\n"),
+        "TS 侧字段 → `readonly` 属性：\n{ts_text}"
     );
 
     // 源码自证：`emit/` 内零 `x-class` 判错分支（判据只在 schema.rs）
@@ -803,7 +808,7 @@ fn render_target的modules查不到目标即退化() {
         "只留注释：\n{rust}"
     );
     assert!(
-        !rust.contains("pub use "),
+        !generated_body(&rust).contains("pub use "),
         "不产 `pub use`（查不到目标即无路径可派生）：\n{rust}"
     );
     assert!(
@@ -822,7 +827,7 @@ fn render_target的modules查不到目标即退化() {
     )
     .expect("TS 同样只出注释");
     assert!(
-        !ts.contains(" from '"),
+        !generated_body(&ts).contains(" from '"),
         "TS 侧不产 specifier（零 import 语句）：\n{ts}"
     );
 

@@ -3,6 +3,14 @@
 ## 三资产分工
 TOML 答拓扑：谁在谁的里面、谁依赖谁。schema（唯一凭据）答接触面：跨过这条边时它长什么样。md 答理由：以跨 api 视角写模块知识，不按单个接口叙事。过度设计 = 回答自己不该回答的那个。文档是产品面（架构页渲染给用户读）。
 
+## 接口导出面：class / function / pure type
+`properties` 的键就是模块的唯一导出面，每键三选一：
+- **class**：顶层内联 `x-class`，或 `$defs.<名>` 定义 x-class 并在 `properties.<名>` 用 `$ref` 导出。状态写进类条目的 `properties`（非 `x-function` 成员 + `required`）；行为写 `x-constructor`（构造，名字固定 `new`）、`x-static`（静态方法）与 `properties` 里的 `x-function`（实例方法）。
+- **function**：`properties` 里带 `x-function` 的键。
+- **pure type**：`$defs` 持数据形状，`properties.<名>` 用 `$ref` 导出。
+
+公共面只看 `properties`：`$defs` 只放形状，导出的 class / 类型必须在 `properties` 有同名条目（本期写闸仍要求每个 `$defs` 键导出）。`.i.rs` / `.i.ts` 只含声明（struct / 访问器 / `<C>Protocol` / 类型形状），实现写在手写文件里——class 写 `impl <C>Protocol for <C>`，函数写函数体；入口文件用 `#[path = "<入口主干>.i.rs"] mod api_gen;` + `pub use api_gen::*;` 引入生成物，手写实现与 `mod api_gen` 同模块。
+
 ## 模块文档要点
 五类要点（段名与段数自定；有则写、无则省，不为凑类造内容）：
 - 定位与功能：模块是什么、为什么存在、对外承担什么；

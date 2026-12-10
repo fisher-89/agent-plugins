@@ -1857,10 +1857,12 @@ fn 透传查表值经paths单点() {
         "TS 单文件形态 specifier（带扩展名合法且必需）"
     );
 
-    // ② 试点元素的生成物零透传条目（契约无 `api-reexport`）
+    // ② 试点元素的生成物零透传条目（契约无 `api-reexport`）；头注释里的接线示例不参与
+    // 产物判定（首个空行之后才是正文）
     let pilot = include_str!("lib.i.rs");
+    let pilot_body = pilot.split_once("\n\n").map_or("", |(_, body)| body);
     assert!(
-        !pilot.contains("pub use "),
+        !pilot_body.contains("pub use "),
         "试点契约零透传条目 ⇒ 生成物零 `pub use`：\n{pilot}"
     );
 

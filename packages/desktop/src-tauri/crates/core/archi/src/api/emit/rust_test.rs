@@ -20,7 +20,9 @@ use serde_json::Value;
 
 use crate::api::contract::Contract;
 
-use crate::api::mod_test::{empty_schema, mirrored_schema_text, op_schema, prepare, reexport_def};
+use crate::api::mod_test::{
+    empty_schema, generated_body, mirrored_schema_text, op_schema, prepare, reexport_def,
+};
 
 use super::rust::{render, rust_comment_text};
 use super::{render_target, EmitTarget, ModuleRef};
@@ -347,10 +349,10 @@ fn choice_payload零残留且单通路() {
     );
 }
 
-/// 正向（AC-5 / D27）：`x-class: true` + `properties` 全为 `x-function` → `pub trait`
-/// 且方法签名逐项；零 `properties` 的 `x-class` → 空 trait（合法）。
+/// 正向（统一导出模型 / AC-5）：`x-class` 条目与顶层 class 同一渲染器——`pub struct`
+/// （状态）+ `<C>Protocol` trait（行为）；方法带 `&self` 接收器，零数据字段时 struct 为空。
 #[test]
-fn render的x_class为trait() {
+fn render的x_class为class() {
     let text = render_types(
         r#"{
   "Runner": {
@@ -361,22 +363,26 @@ fn render的x_class为trait() {
 }"#,
     );
     assert!(
-        text.contains("pub trait Runner {"),
-        "x-class → trait：\n{text}"
+        text.contains("pub struct Runner {}"),
+        "x-class → struct：\n{text}"
     );
     assert!(
-        text.contains("    fn run(input: &str) -> bool;"),
-        "方法签名逐项（入参 &str、返回 bool）：\n{text}"
+        text.contains("pub trait RunnerProtocol {"),
+        "x-class → `<C>Protocol` trait：\n{text}"
     );
     assert!(
-        !text.contains("pub struct Runner {"),
-        "MUST NOT 产 struct + 方法的混装：\n{text}"
+        text.contains("    fn run(&self, input: &str) -> bool;"),
+        "方法签名逐项（实例接收器 `&self`、入参 &str、返回 bool）：\n{text}"
+    );
+    assert!(
+        !text.contains("pub trait Runner {"),
+        "MUST NOT 再产旧的 trait-only 形态：\n{text}"
     );
 
     let bare = render_types(r#"{"Marker": {"type": "object", "x-class": true}}"#);
     assert!(
-        bare.contains("pub trait Marker {"),
-        "零 properties 的 x-class → 空 trait：\n{bare}"
+        bare.contains("pub struct Marker {}") && bare.contains("pub trait MarkerProtocol {\n}\n"),
+        "零 properties 的 x-class → 空 struct + 空 Protocol trait：\n{bare}"
     );
 }
 
@@ -608,21 +614,32 @@ fn render的透传pub_use() {
 // 头注释
 // ---------------------------------------------------------------------------
 
-/// 正向（AC-2 / D13）：文本首行为注释块，仅一行「生成于 archi-api … —— 勿手改」，
-/// 含工具版本 + `common.json@sha256:<12 位>` 短形；文案零本仓脚本名。
+/// 正向（AC-2 / D13）：文本首部是注释块——首行「生成于 archi-api … —— 勿手改」，
+/// 其后是实现方使用说明（实现手写 + 入口接线），含工具版本 + `common.json@sha256:<12 位>`
+/// 短形；文案零本仓脚本名。
 #[test]
-fn render的头注释单行() {
+fn render的头注释含生成标识与使用说明() {
     let text = render_source(&empty_schema(FQN));
     let header: Vec<&str> = text
         .lines()
         .take_while(|line| line.starts_with("//"))
         .collect();
-    assert_eq!(header.len(), 1, "头注释恰一行：{header:?}");
+    assert!(
+        header.len() >= 2,
+        "头注释 = 生成标识 + 使用说明：{header:?}"
+    );
+    assert!(header[0].contains("勿手改"), "首行是生成标识：{header:?}");
 
     let joined = header.join("\n");
     {
         let phrase = "勿手改";
         assert!(joined.contains(phrase), "头注释含 `{phrase}`：\n{joined}");
+    }
+    for guidance in ["impl <C>Protocol for <C>", "#[path", "mod api_gen"] {
+        assert!(
+            joined.contains(guidance),
+            "使用说明含实现 / 接线指引 `{guidance}`：\n{joined}"
+        );
     }
     for command in ["api:check", "api:export", "pnpm"] {
         assert!(
@@ -733,7 +750,10 @@ fn render空契约只余头注释() {
         !text.lines().any(|line| line.starts_with("impl ")),
         "零内容不出 impl：\n{text}"
     );
-    assert!(!text.contains("pub use"), "零内容不出 pub use：\n{text}");
+    assert!(
+        !generated_body(&text).contains("pub use"),
+        "零内容不出 pub use：\n{text}"
+    );
     assert!(
         !text.contains("const _: fn("),
         "零内容不出签名见证：\n{text}"
@@ -957,7 +977,10 @@ fn render的modules查不到目标只出注释() {
         text.contains("// 透传自 App.Frontend.Components.Agent.Input"),
         "只留注释：\n{text}"
     );
-    assert!(!text.contains("pub use "), "不产 `pub use`：\n{text}");
+    assert!(
+        !generated_body(&text).contains("pub use "),
+        "不产 `pub use`：\n{text}"
+    );
     assert!(
         !text.contains("Agent.Input::AgentInput"),
         "MUST NOT 退化到 FQN 末段：\n{text}"
@@ -1400,13 +1423,13 @@ fn scan_product_rs(dir: &std::path::Path, out: &mut Vec<(String, String)>) {
 // ---------------------------------------------------------------------------
 
 /// 边界（**AC-25 ②** / D47）：**逐函数体**判（**MUST NOT 用文件级 `grep -c`**——`rust.rs`
-/// 的合法命中点恒 **5**（`struct_block` 的 `is_some` + `unwrap_or`、`trait_block` 的
+/// 的合法命中点恒 **5**（`struct_block` 的 `is_some` + `unwrap_or`、`class_trait_block` 的
 /// `properties` 方法 / 构造器 / `x-static` 成员三处），任何「恰 N / 相等」的文件级断言都无
-/// 区分能力）：`value_type` 体内 `"x-function"` 字面量**恰 0**；`struct_block` / `trait_block`
-/// 两处 `x-function` 读取点**仍在**（`properties` 值的方法分流，后者另有构造器与静态方法的
-/// 两处成员读取）。行为面：`{"type":"array","items":{"x-function":…}}` 形态的渲染需求在
-/// 装载期已被 D47 中止（本层结构上收不到，故**不给**兜底形态——那正是「同一 schema
-/// 两侧产物形态不同」的静默源）。
+/// 区分能力）：`value_type` 体内 `"x-function"` 字面量**恰 0**；`struct_block` /
+/// `class_trait_block` 两处 `x-function` 读取点**仍在**（`properties` 值的方法分流，后者另有
+/// 构造器与静态方法的两处成员读取）。行为面：`{"type":"array","items":{"x-function":…}}`
+/// 形态的渲染需求在装载期已被 D47 中止（本层结构上收不到，故**不给**兜底形态——那正是
+/// 「同一 schema 两侧产物形态不同」的静默源）。
 #[test]
 fn value_type零x_function分支() {
     let source = include_str!("rust.rs");
@@ -1422,10 +1445,10 @@ fn value_type零x_function分支() {
         struct_body.contains("\"x-function\""),
         "`struct_block` 的 `x-function` 读取点在案（函数指针字段分流）"
     );
-    let trait_body = function_body(source, "fn trait_block(");
+    let trait_body = function_body(source, "fn class_trait_block(");
     assert!(
         trait_body.contains("\"x-function\""),
-        "`trait_block` 的 `x-function` 读取点在案（x-class 方法分流）"
+        "`class_trait_block` 的 `x-function` 读取点在案（class 方法分流）"
     );
 
     // 行为面：字段位 `items` 内的 `x-function` 不再产出函数指针形态（本层无该分支 ⇒
@@ -2012,8 +2035,8 @@ fn render的幂等与不动点全语料() {
 // x-class 的构造入口与静态方法（AC-2 / AC-7 / AC-8）
 // ---------------------------------------------------------------------------
 
-/// 正向（AC-2 构造器正例）：`x-constructor` ⇒ trait body 内 `fn new(<params>) -> Self;`，
-/// 全文**零** `impl Store`、**零** `const _: fn() -> super::Store`。
+/// 正向（AC-2 构造器正例）：`x-constructor` ⇒ `<C>Protocol` trait body 内
+/// `fn new(<params>) -> <C>;`，全文**零** `impl Store`、**零** `const _: fn() -> super::Store`。
 #[test]
 fn render构造器产trait成员() {
     let text = render_types(
@@ -2027,16 +2050,18 @@ fn render构造器产trait成员() {
 }"#,
     );
     assert!(
-        text.contains("pub trait Store {\n    fn count();\n    fn new(path: &str) -> Self;\n}\n"),
+        text.contains(
+            "pub trait StoreProtocol {\n    fn count(&self);\n    fn new(path: &str) -> Store;\n}\n"
+        ),
         "body 行序 = properties 方法 → 构造器：\n{text}"
     );
     assert!(
         !text.contains("impl Store"),
-        "零 impl（类是 trait）：\n{text}"
+        "零 impl（无数据字段 ⇒ 无访问器 impl）：\n{text}"
     );
     assert!(
         !text.contains("const _: fn() -> super::Store"),
-        "零构造器见证（trait 不可 impl / 不可 new）：\n{text}"
+        "零构造器见证（class 由手写 impl 绑定）：\n{text}"
     );
 }
 
@@ -2060,7 +2085,7 @@ fn render静态方法按声明序追加() {
     );
     assert!(
         text.contains(
-            "pub trait Store {\n    fn count();\n    fn new(path: &str) -> Self;\n    \
+            "pub trait StoreProtocol {\n    fn count(&self);\n    fn new(path: &str) -> Store;\n    \
              fn open(path: &str) -> Store;\n    fn default_path() -> String;\n}\n"
         ),
         "三段按序 + 声明序 static：\n{text}"
@@ -2071,15 +2096,15 @@ fn render静态方法按声明序追加() {
     );
 }
 
-/// 边界（构造器 params 四臂）：缺省 ⇒ `fn new() -> Self;`；`[]` ⇒ 同；单参 ⇒
-/// `fn new(path: &str) -> Self;`；100 参 ⇒ 一行内逗号连接、零尾逗号、零换行。
+/// 边界（构造器 params 四臂）：缺省 ⇒ `fn new() -> Store;`；`[]` ⇒ 同；单参 ⇒
+/// `fn new(path: &str) -> Store;`；100 参 ⇒ 一行内逗号连接、零尾逗号、零换行。
 #[test]
 fn render构造器params四臂() {
     let bare = render_types(
         r#"{"Store": {"type": "object", "x-class": true, "x-constructor": {"x-function": {}}}}"#,
     );
     assert!(
-        bare.contains("    fn new() -> Self;\n"),
+        bare.contains("    fn new() -> Store;\n"),
         "params 缺省：\n{bare}"
     );
 
@@ -2087,7 +2112,7 @@ fn render构造器params四臂() {
         r#"{"Store": {"type": "object", "x-class": true, "x-constructor": {"x-function": {"params": []}}}}"#,
     );
     assert!(
-        empty.contains("    fn new() -> Self;\n"),
+        empty.contains("    fn new() -> Store;\n"),
         "params 为空：\n{empty}"
     );
 
@@ -2095,7 +2120,7 @@ fn render构造器params四臂() {
         r#"{"Store": {"type": "object", "x-class": true, "x-constructor": {"x-function": {"params": [{"name": "path", "schema": {"type": "string"}}]}}}}"#,
     );
     assert!(
-        single.contains("    fn new(path: &str) -> Self;\n"),
+        single.contains("    fn new(path: &str) -> Store;\n"),
         "单参：\n{single}"
     );
 
@@ -2111,7 +2136,7 @@ fn render构造器params四臂() {
         .find(|line| line.contains("fn new("))
         .unwrap_or_else(|| panic!("应产构造器行：\n{wide}"));
     assert_eq!(line.matches(", ").count(), 99, "100 参逗号连接：{line}");
-    assert!(line.ends_with("-> Self;"), "零尾逗号且闭合：{line}");
+    assert!(line.ends_with("-> Store;"), "零尾逗号且闭合：{line}");
 }
 
 /// 边界（静态方法形态）：`returns` 缺省 ⇒ `fn m();`（无 `->`）；`async: true` 沿用既有
@@ -2151,31 +2176,45 @@ fn render静态方法形态边界() {
     );
 }
 
-/// 正向（方案 A）：`x-class` 条目的数据字段投影为 `fn <字段>(&self) -> T;` 访问器；
-/// `x-function` 成员仍出方法签名；非 `required` 字段包 `Option<T>`；零自动 impl。
+/// 正向（统一导出模型）：`x-class` 条目的数据字段投影为 struct 字段（`pub(crate)`）+
+/// inherent 只读访问器 `pub fn <字段>(&self) -> &T`；`x-function` 成员仍进 `<C>Protocol`
+/// trait；非 `required` 字段包 `Option<T>`。
 #[test]
 fn render类条目字段产访问器() {
     let mixed = render_types(
         r#"{"Gate": {"type": "object", "x-class": true, "properties": {"count": {"type": "integer"}, "run": {"x-function": {}}}, "required": ["count"]}}"#,
     );
     assert!(
-        mixed.contains("pub trait Gate {\n    fn count(&self) -> i64;\n    fn run();\n}\n"),
-        "required 字段 → 访问器、方法 → 方法行：\n{mixed}"
+        mixed.contains("pub struct Gate {\n    pub(crate) count: i64,\n}\n"),
+        "required 字段 → struct 字段：\n{mixed}"
+    );
+    assert!(
+        mixed.contains("pub fn count(&self) -> &i64 {\n        &self.count\n    }\n"),
+        "字段 → inherent 只读访问器：\n{mixed}"
+    );
+    assert!(
+        mixed.contains("pub trait GateProtocol {\n    fn run(&self);\n}\n"),
+        "方法 → Protocol trait（`&self`）：\n{mixed}"
     );
 
     let optional = render_types(
         r#"{"Gate": {"type": "object", "x-class": true, "properties": {"count": {"type": "integer"}}}}"#,
     );
     assert!(
-        optional.contains("pub trait Gate {\n    fn count(&self) -> Option<i64>;\n}\n"),
-        "非 required 字段 → Option<T> 访问器：\n{optional}"
+        optional.contains("pub(crate) count: Option<i64>,"),
+        "非 required 字段 → Option<T>：\n{optional}"
+    );
+    assert!(
+        optional.contains("pub fn count(&self) -> &Option<i64>"),
+        "访问器返回 `&Option<T>`：\n{optional}"
     );
 
     let keyword = render_types(
         r#"{"Gate": {"type": "object", "x-class": true, "properties": {"type": {"type": "string"}}, "required": ["type"]}}"#,
     );
     assert!(
-        keyword.contains("    fn r#type(&self) -> String;\n"),
+        keyword.contains("pub(crate) r#type: String,")
+            && keyword.contains("pub fn r#type(&self) -> &String"),
         "字段名经 field_ident 派生（Rust 关键字出 r#）：\n{keyword}"
     );
 
@@ -2183,34 +2222,40 @@ fn render类条目字段产访问器() {
         r##"{"Gate": {"type": "object", "x-class": true, "properties": {"child": {"$ref": "#/$defs/Child"}}, "required": ["child"]}}"##,
     );
     assert!(
-        reference.contains("    fn child(&self) -> Child;\n"),
-        "$ref 字段 → 访问器返回类型：\n{reference}"
+        reference.contains("pub(crate) child: Child,")
+            && reference.contains("pub fn child(&self) -> &Child"),
+        "$ref 字段 → 字段类型 + 访问器返回类型：\n{reference}"
     );
 
     let only_field = render_types(
         r#"{"Gate": {"type": "object", "x-class": true, "properties": {"count": {"type": "integer"}}}}"#,
     );
     assert!(
-        !only_field.contains("impl Gate {"),
-        "`x-class` 条目零自动 impl（字段只产访问器）：\n{only_field}"
+        only_field.contains("impl Gate {"),
+        "数据字段产 inherent 访问器 impl：\n{only_field}"
+    );
+    assert!(
+        !only_field.contains("pub fn new() -> Self {"),
+        "`x-class` 条目零自动构造器：\n{only_field}"
     );
 }
 
-/// 边界（零成员三类）：`properties: {}` + 无 ctor / static ⇒ 恰 `pub trait Gate {\n}\n`；
-/// 有 ctor 无 props ⇒ body 只有 `new` 行；有 static 无 props ⇒ body 只有 static 行。
+/// 边界（零成员三类）：`properties: {}` + 无 ctor / static ⇒ 空 struct +
+/// `pub trait GateProtocol {\n}\n`；有 ctor 无 props ⇒ body 只有 `new` 行；有 static
+/// 无 props ⇒ body 只有 static 行。
 #[test]
 fn render零成员三类() {
     let empty = render_types(r#"{"Gate": {"type": "object", "x-class": true, "properties": {}}}"#);
     assert!(
-        empty.contains("pub trait Gate {\n}\n"),
-        "空 trait：\n{empty}"
+        empty.contains("pub struct Gate {}") && empty.contains("pub trait GateProtocol {\n}\n"),
+        "空 struct + 空 Protocol trait：\n{empty}"
     );
 
     let only_constructor = render_types(
         r#"{"Gate": {"type": "object", "x-class": true, "properties": {}, "x-constructor": {"x-function": {"params": [{"name": "path", "schema": {"type": "string"}}]}}}}"#,
     );
     assert!(
-        only_constructor.contains("pub trait Gate {\n    fn new(path: &str) -> Self;\n}\n"),
+        only_constructor.contains("pub trait GateProtocol {\n    fn new(path: &str) -> Gate;\n}\n"),
         "body 只有 new 行：\n{only_constructor}"
     );
 
@@ -2218,19 +2263,22 @@ fn render零成员三类() {
         r#"{"Gate": {"type": "object", "x-class": true, "properties": {}, "x-static": {"open": {"x-function": {}}}}}"#,
     );
     assert!(
-        only_statics.contains("pub trait Gate {\n    fn open();\n}\n"),
+        only_statics.contains("pub trait GateProtocol {\n    fn open();\n}\n"),
         "body 只有 static 行：\n{only_statics}"
     );
 }
 
-/// 正向（AC-7 空 trait 不产 impl）：`{"type":"object","x-class":true,"properties":{}}` ⇒
-/// `render` 只出 `pub trait Gate {\n}\n`，零 `impl Gate {`、零
+/// 正向（AC-7 空 class 不产自动构造器）：`{"type":"object","x-class":true,"properties":{}}`
+/// ⇒ `render` 出空 struct + `pub trait GateProtocol {\n}\n`，零 `impl Gate {`、零
 /// `const _: fn() -> super::Gate`；源码锚：`is_zero_field_object` 体内含 `x-class` 排除、
 /// 调用点（`constructible` 收集）恰 1 处。
 #[test]
 fn render的零字段类不产构造器() {
     let text = render_types(r#"{"Gate": {"type": "object", "x-class": true, "properties": {}}}"#);
-    assert!(text.contains("pub trait Gate {\n}\n"), "空 trait：\n{text}");
+    assert!(
+        text.contains("pub struct Gate {}") && text.contains("pub trait GateProtocol {\n}\n"),
+        "空 struct + 空 Protocol trait：\n{text}"
+    );
     assert!(!text.contains("impl Gate {"), "MUST NOT 出 impl：\n{text}");
     assert!(
         !text.contains("const _: fn() -> super::Gate"),
@@ -2314,7 +2362,7 @@ fn render构造器参数兜底() {
             r#"{{"Store": {{"type": "object", "x-class": true, "x-constructor": {declaration}}}}}"#
         ));
         assert!(
-            text.contains("    fn new() -> Self;\n"),
+            text.contains("    fn new() -> Store;\n"),
             "非法 params / x-function ⇒ 零参兜底（{declaration}）：\n{text}"
         );
     }
@@ -2329,24 +2377,25 @@ fn render构造器参数兜底() {
     );
 }
 
-/// 异常（非法形态不可达）：`x-class` 条目带 `type: "string"`（绕过写闸直喂）⇒ 仍按 trait
-/// 渲染、不报错；`x-constructor` 带 `returns` ⇒ 渲染器不读取（装载期已禁）；`verify_defs`
-/// 复现拦截面。
+/// 异常（非法形态不可达）：`x-class` 条目带 `type: "string"`（绕过写闸直喂）⇒ 仍按
+/// class 渲染（struct + `<C>Protocol`）、不报错；`x-constructor` 带 `returns` ⇒ 渲染器不读取
+/// （装载期已禁）；`verify_defs` 复现拦截面。
 #[test]
 fn render非法形态不可达() {
     let wrong_type = render_types(
         r#"{"Ghost": {"type": "string", "x-class": true, "properties": {"run": {"x-function": {}}}}}"#,
     );
     assert!(
-        wrong_type.contains("pub trait Ghost {\n    fn run();\n}\n"),
-        "渲染器按 trait 走、零报错路径：\n{wrong_type}"
+        wrong_type.contains("pub struct Ghost {}")
+            && wrong_type.contains("pub trait GhostProtocol {\n    fn run(&self);\n}\n"),
+        "渲染器按 class 走、零报错路径：\n{wrong_type}"
     );
 
     let with_returns = render_types(
         r#"{"Store": {"type": "object", "x-class": true, "x-constructor": {"x-function": {"returns": {"type": "string"}}}}}"#,
     );
     assert!(
-        with_returns.contains("    fn new() -> Self;\n"),
+        with_returns.contains("    fn new() -> Store;\n"),
         "构造器返回面固定为本类型（不读 returns）：\n{with_returns}"
     );
 
@@ -2405,7 +2454,7 @@ fn render入参拼装兜底() {
         r#"{"Store": {"type": "object", "x-class": true, "x-constructor": {"x-function": {"params": [{"type": "integer"}]}}}}"#,
     );
     assert!(
-        constructor.contains("    fn new(arg: i64) -> Self;\n"),
+        constructor.contains("    fn new(arg: i64) -> Store;\n"),
         "缺 name ⇒ `arg`、schema 缺省回退 param 自身：\n{constructor}"
     );
 
@@ -3449,7 +3498,7 @@ fn render的条件import与零字段派生() {
         "零字段形态逐字（零 `Hash` / 零 `Default` / 零 wire 面）：\n{zero_field}"
     );
     assert!(
-        !zero_field.contains("use "),
+        !generated_body(&zero_field).contains("use "),
         "两导入皆无 ⇒ 零字节（AC-1 零 diff 前提）：\n{zero_field}"
     );
 
@@ -3762,4 +3811,63 @@ fn type_block组合关键字零分支() {
             "rust.rs MUST NOT 含渲染分支字面量 {needle}"
         );
     }
+}
+
+/// 正向（统一导出模型）：顶层 class ⇒ `pub(crate)` struct + inherent 访问器 +
+/// `<C>Protocol` trait（方法带 `&self`、构造/静态不带）；函数仍走 witness。
+#[test]
+fn 顶层class渲染struct访问器与Protocol_trait() {
+    let properties = concat!(
+        r#""ElementKind": {"type": "object", "x-class": true, "#,
+        r#""x-constructor": {"x-function": {"params": [{"name": "kind", "schema": {"type": "string"}}]}}, "#,
+        r#""x-static": {"match": {"x-function": {"params": [], "returns": {"type": "boolean"}}}}, "#,
+        r#""properties": {"kind": {"type": "string"}, "requires_path": {"x-function": {"params": [], "returns": {"type": "boolean"}}}}, "#,
+        r#""required": ["kind"]}, "#,
+        r#""element_to_string": {"x-function": {"params": [], "returns": {"type": "string"}}}"#,
+    );
+    let rendered = render_source(&mirrored_schema_text(FQN, "", properties));
+    for needle in [
+        "pub struct ElementKind {",
+        "pub(crate) kind: String,",
+        "pub fn kind(&self) -> &String",
+        "pub trait ElementKindProtocol {",
+        "fn requires_path(&self) -> bool;",
+        "fn new(kind: &str) -> ElementKind;",
+        "fn r#match() -> bool;",
+        "const _: fn() -> String = super::element_to_string;",
+    ] {
+        assert!(rendered.contains(needle), "缺少 `{needle}`：\n{rendered}");
+    }
+}
+
+/// 正向（路线 1）：`$defs` x-class + `properties.<k>` 的 `$ref` 导出 ⇒ 与顶层 class
+/// 同一渲染器（struct + 访问器 + `<C>Protocol`）；class 只渲染一次。
+#[test]
+fn defs的xclass与顶层class同一渲染器() {
+    let defs = concat!(
+        r#""ElementKind": {"type": "object", "x-class": true, "#,
+        r#""x-constructor": {"x-function": {"params": [{"name": "kind", "schema": {"type": "string"}}]}}, "#,
+        r#""properties": {"kind": {"type": "string"}, "requires_path": {"x-function": {"params": [], "returns": {"type": "boolean"}}}}, "#,
+        r#""required": ["kind"]}"#,
+    );
+    let rendered = render_source(&mirrored_schema_text(FQN, defs, ""));
+    for needle in [
+        "pub struct ElementKind {",
+        "pub(crate) kind: String,",
+        "pub fn kind(&self) -> &String",
+        "pub trait ElementKindProtocol {",
+        "fn requires_path(&self) -> bool;",
+        "fn new(kind: &str) -> ElementKind;",
+    ] {
+        assert!(rendered.contains(needle), "缺少 `{needle}`：\n{rendered}");
+    }
+    assert_eq!(
+        rendered.matches("pub struct ElementKind").count(),
+        1,
+        "class 只渲染一次（类型段已跳过）：\n{rendered}"
+    );
+    assert!(
+        !rendered.contains("pub trait ElementKind {"),
+        "零旧 trait-only 形态：\n{rendered}"
+    );
 }

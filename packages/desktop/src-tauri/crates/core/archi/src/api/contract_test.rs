@@ -7,7 +7,7 @@
 
 use serde_json::Value;
 
-use super::contract::{is_constructor, verify, Contract, X_CONSTRUCTOR, X_STATIC};
+use super::contract::{is_constructor, verify, Contract, ExportKind, X_CONSTRUCTOR, X_STATIC};
 use super::ApiError;
 use crate::api::mod_test::mirrored_schema_text;
 
@@ -286,27 +286,30 @@ fn verify落点闸收集面不扩零递归() {
     );
     assert_eq!(
         source.matches("function_param_names(").count(),
-        3,
-        "带括号计数恰 3 = 定义 1 + 调用 2（`op.signature` 与 `methods_of` 的顶层 `properties` 值）"
+        4,
+        "带括号计数 4 = 定义 1 + 调用 3（`op.signature`、`$defs` 条目的 `methods_of`、\
+         顶层 class 条目的 `methods_of`）"
     );
     assert_eq!(
         source.matches("methods_of(").count(),
-        2,
-        "`methods_of(` 恰 2 处（定义 + `verify` 内唯一调用点；带括号计数以避开 doc 链接）"
+        3,
+        "`methods_of(` 3 处 = 定义 1 + `verify` 内两处调用（`$defs` 条目 + 顶层 class 条目）"
     );
 
     // 两处调用点都在 `verify` 函数体内（不散落到别处）：
     // ① `op.signature`（`api-op` 顶层签名）② `methods_of` 的顶层 `properties` 值
+    // ③ 顶层 class 条目的 `properties` 值（统一导出模型新增的合法落点）
     let verify_body = function_body(source, "pub fn verify(");
     assert_eq!(
         verify_body.matches("function_param_names(").count(),
-        2,
-        "收集点的两处调用都在 `verify` 体内（`op.signature` + `methods_of` 的顶层 `properties` 值）"
+        3,
+        "收集点的三处调用都在 `verify` 体内（`op.signature` + `$defs` / 顶层 class 的 \
+         `methods_of` 的顶层 `properties` 值）"
     );
     assert_eq!(
         verify_body.matches("methods_of(").count(),
-        1,
-        "`methods_of` 在 `verify` 体内恰 1 处调用（`$defs` 条目第一层 `properties` 值的唯一入口）"
+        2,
+        "`methods_of` 在 `verify` 体内 2 处调用（`$defs` 条目与顶层 class 条目各一）"
     );
 }
 
@@ -736,7 +739,8 @@ fn 投影零过滤() {
 
 /// 异常（AC-1）：md 解析器整体退场——`parse` / `FENCE_OP` / `FENCE_TYPES` /
 /// `collect_reexport_prose` / `collect_surface_table` / `ContractSection` /
-/// `reexport_prose` 零命中；文件体量在设计要约内（≤ 640 行）。
+/// `reexport_prose` 零命中；文件体量在设计要约内（≤ 840 行；统一导出模型的 class /
+/// public_surface 投影把上限从 640 行抬高，md 解析器仍零残留）。
 #[test]
 fn md解析器整体退场() {
     let source = include_str!("contract.rs");
@@ -758,8 +762,8 @@ fn md解析器整体退场() {
         );
     }
     assert!(
-        source.lines().count() <= 640,
-        "`contract.rs` 体量在设计要约内（≤ 640 行，实际 {}）",
+        source.lines().count() <= 840,
+        "`contract.rs` 体量在设计要约内（≤ 840 行，实际 {}）",
         source.lines().count()
     );
     assert!(
@@ -1730,6 +1734,94 @@ fn from_schema退化输入() {
         "非对象条目按非透传条目放行（零 panic）"
     );
     assert!(contract.reexports.is_empty(), "非对象条目不是透传条目");
+}
+
+/// 正向（统一导出模型）：`classes` 收**全部** x-class（顶层内联 + `$defs`）；
+/// `public_surface` 按 `properties` 键分类（`$ref` 目标是否 x-class 决定 Class / Type），
+/// `public_classes` 恰为 Class 一类的导出名。
+#[test]
+fn from_schema收全部xclass与公共导出面() {
+    let schema = serde_json::json!({
+        "$defs": {
+            "ElementKind": {"type": "object", "x-class": true, "properties": {}},
+            "ElementKindValue": {"oneOf": [{"const": "package"}]},
+            "Widget": {"type": "object", "properties": {}}
+        },
+        "properties": {
+            "ElementKind": {"$ref": "#/$defs/ElementKind"},
+            "ElementKindValue": {"$ref": "#/$defs/ElementKindValue"},
+            "Widget": {"$ref": "#/$defs/Widget"},
+            "InlineKind": {"type": "object", "x-class": true, "properties": {}},
+            "run": {"x-function": {"params": [], "returns": {"type": "string"}}}
+        }
+    });
+    let contract = Contract::from_schema(FQN, FILE, &schema);
+
+    assert_eq!(
+        contract
+            .classes
+            .keys()
+            .map(String::as_str)
+            .collect::<Vec<&str>>(),
+        ["InlineKind", "ElementKind"],
+        "classes = 全部 x-class（`$defs` + 顶层内联；Map 按键序）"
+    );
+    assert_eq!(
+        contract.public_surface.get("ElementKind"),
+        Some(&ExportKind::Class),
+        "`$ref` 指向 `$defs` x-class ⇒ Class"
+    );
+    assert_eq!(
+        contract.public_surface.get("InlineKind"),
+        Some(&ExportKind::Class),
+        "顶层内联 x-class ⇒ Class"
+    );
+    assert_eq!(
+        contract.public_surface.get("ElementKindValue"),
+        Some(&ExportKind::Type),
+        "`$ref` 指向非 x-class ⇒ Type"
+    );
+    assert_eq!(
+        contract.public_surface.get("Widget"),
+        Some(&ExportKind::Type),
+        "纯数据 `$defs` ⇒ Type"
+    );
+    assert_eq!(
+        contract.public_surface.get("run"),
+        Some(&ExportKind::Function),
+        "`x-function` ⇒ Function"
+    );
+    assert_eq!(
+        contract
+            .public_classes
+            .iter()
+            .cloned()
+            .collect::<Vec<String>>(),
+        ["ElementKind", "InlineKind"],
+        "public_classes 只收 Class 一类"
+    );
+    assert!(
+        contract.types.contains_key("ElementKind"),
+        "`$defs` 自有定义面不变（x-class 仍在 types 里）"
+    );
+}
+
+/// 边界：无 x-class 的契约 ⇒ `classes` / `public_classes` 为空；纯 `$defs` 只产生
+/// `ExportKind::Type`（class 判定不误伤数据形状）。
+#[test]
+fn from_schema无class时公共导出面纯类型() {
+    let schema = serde_json::json!({
+        "$defs": {"Widget": {"type": "object", "properties": {}}},
+        "properties": {"Widget": {"$ref": "#/$defs/Widget"}}
+    });
+    let contract = Contract::from_schema(FQN, FILE, &schema);
+    assert!(contract.classes.is_empty(), "零 x-class");
+    assert!(contract.public_classes.is_empty(), "零公共 class");
+    assert_eq!(
+        contract.public_surface.get("Widget"),
+        Some(&ExportKind::Type),
+        "数据形状只归 Type"
+    );
 }
 
 /// 正常（AC7 常量单点，源码锚）：`ANNOTATION_KEYS` 定义恰 1 处、`is_annotation_key` 是切片的

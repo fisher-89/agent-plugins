@@ -6,10 +6,9 @@
 //! TS 侧**不派生字段名**（契约键即 wire 名原样出现），也不出 `enum` 关键字与值对象；
 //! 逐值 JSDoc 归后续变更。
 //!
-//! **值声明只在构造器或静态方法在场时产出**：`x-class` 条目保持 `export interface T { … }`
-//! （形状承诺），并在 `x-constructor` / `x-static` 至少一项在场时追加同名值声明
-//! `export declare const T: { new (…): T; <名> (…): R };`（类型级可调用成员只有值位置表达得
-//! 了）。两者皆无时零值声明——产物与今天逐字节相同。
+//! **`x-class` 条目统一走 class 段**（[`class_blocks`]）：实例 interface（状态字段
+//! `readonly` + 方法）+ 构造器 interface（`new` + `x-static`），顶层内联与 `$defs` x-class
+//! 同一渲染器；值由手写 `.ts` 提供，本文件**零 `declare const` 值声明**。
 //!
 //! **ambient-free**：产物是普通模块（MUST NOT 用 `.d.ts`），实现侧 `import type` 引用
 //! 并标注返回类型——形状不符即 `tsc` 报 TS2322（TS 侧形状校验的唯一机制）。
@@ -118,6 +117,15 @@ pub fn render(
     render_scope(contract, schema, meta, target.form, &target.modules)
 }
 
+/// 生成物的使用说明（头注释的后半段）：值归手写 `.ts`、按本文件的类型标注。
+///
+/// 只写实现方无法从产物推出的两条；成员签名由 interface 本身与 `tsc` 给出，MUST NOT
+/// 在这里复述。
+const USAGE_LINES: [&str; 2] = [
+    "实现文件用 `import type { … } from '<本模块>'` 引入类型",
+    "class 手写 `const <C>: <C>Constructor = class { … }`，function 手写 `const <f>: <f> = …`",
+];
+
 /// 渲染主体（本文件 [`render`] 的唯一实现）：形态与透传查表由调用方给。
 fn render_scope(
     contract: &Contract,
@@ -132,17 +140,34 @@ fn render_scope(
         out.push_str(&ts_comment_text(&line));
         out.push('\n');
     }
+    for line in USAGE_LINES {
+        out.push_str("// ");
+        out.push_str(&ts_comment_text(line));
+        out.push('\n');
+    }
     out.push('\n');
 
     let common = &meta.common;
     let locals = local_defs(schema);
     let reexports = reexport_defs(schema);
 
-    // 类型段（`$defs` 声明序；零排序、零按结构合并）
+    // 类型段（`$defs` 声明序；零排序、零按结构合并；x-class 已由 class 段渲染）
     for (name, definition) in &locals {
+        if is_class_definition(definition) {
+            continue;
+        }
         let block = type_block(name, definition, common);
         if !block.is_empty() {
             out.push_str(&block);
+            out.push('\n');
+        }
+    }
+
+    // class 导出（全部 x-class：顶层内联 + `$defs`）：实例 interface + 构造器 interface；
+    // 值由手写 `.ts` 提供，本文件不产 `declare const`。
+    for (name, definition) in &contract.classes {
+        if let Some(object) = definition.as_object() {
+            out.push_str(&class_blocks(name, object, common));
             out.push('\n');
         }
     }
@@ -195,8 +220,10 @@ fn type_block(name: &str, definition: &Value, common: &BTreeMap<String, CommonRu
         // MUST NOT 在此长出形态
         return String::new();
     }
-    if object.get("x-class").and_then(Value::as_bool) == Some(true) {
-        return interface_block(name, object, true, common);
+    if is_class_definition(definition) {
+        // `x-class` 由 class 段（[`class_blocks`]）渲染；本函数结构上收不到（调用方已跳过）。
+        // 保留空块只为直连渲染的稳健性，MUST NOT 在此长出第二形态。
+        return String::new();
     }
     if let Some(choices) = union_choices(definition) {
         let members: Vec<String> = choices
@@ -209,19 +236,24 @@ fn type_block(name: &str, definition: &Value, common: &BTreeMap<String, CommonRu
         // 标量 → 别名（按设计退化、不记 degraded；MUST NOT 品牌类型）
         return format!("export type {name} = {};\n", scalar_type(object));
     }
-    interface_block(name, object, false, common)
+    interface_block(name, object, common)
 }
 
-/// `object` / `x-class` → `export interface`（非 `required` 字段 → `{field}?:`，
+/// `object` → `export interface`（非 `required` 字段 → `{field}?:`，
 /// 零 `| null` 拼接——两个事实各只落自己的符号）。
-///
-/// `x-class` 条目在此之后按条件追加**同名值声明**（[`value_declaration`]）：interface 是形状
-/// 承诺，值声明才是类型级可调用成员的载体（类型 / 值同名共存，`isolatedModules` 下成立）。
-/// 构造器与静态方法皆无时零值声明——产物与今天逐字节相同。
 fn interface_block(
     name: &str,
     object: &Map<String, Value>,
-    class: bool,
+    common: &BTreeMap<String, CommonRule>,
+) -> String {
+    interface_block_with(name, object, false, common)
+}
+
+/// [`interface_block`] 的实体：`readonly` 只给 class 的数据字段（方法面不受影响）。
+fn interface_block_with(
+    name: &str,
+    object: &Map<String, Value>,
+    readonly: bool,
     common: &BTreeMap<String, CommonRule>,
 ) -> String {
     let required = required_of(object);
@@ -237,10 +269,11 @@ fn interface_block(
                 continue;
             }
             let base = value_type(schema, Position::Field, common);
+            let marker = if readonly { "readonly " } else { "" };
             let line = if required.iter().any(|item| item == field) {
-                format!("  {field}: {base};\n")
+                format!("  {marker}{field}: {base};\n")
             } else {
-                format!("  {field}?: {base};\n")
+                format!("  {marker}{field}?: {base};\n")
             };
             body.push_str(&line);
         }
@@ -251,47 +284,47 @@ fn interface_block(
     } else {
         out.push_str(&format!("export interface {name} {{\n{body}}}\n"));
     }
-    if class {
-        out.push_str(&value_declaration(name, object, common));
-    }
     out
 }
 
-/// `x-class` 条目的同名值声明（`export declare const T: { … };`）：`new` 在前、`x-static`
-/// 成员按 `serde_json::Map` 迭代序，缩进 2 空格（同 interface body），紧跟 interface 的 `}`
-/// 之后零空行。
+/// class 导出（顶层内联与 `$defs` x-class 共用）：实例 interface（状态字段 `readonly` +
+/// 方法）+ 构造器 interface（`new` + `x-static`）。值由手写 `.ts` 提供，故不产同名
+/// `declare const`。
 ///
-/// **产出条件**：构造器在场 ∨ `x-static` 非空（`{}` 视同不在场）；两者皆无即零字节。
-/// 成员读取只走 [`function_of`]（`x-function` 解包的唯一单点）；成员**不套整签名包装**
-/// （`common_type` 的整签名形态留给 [`function_type`]）——值声明的成员是「可调用成员」而不是
-/// 「函数类型」，返回位仍经 `value_type(returns, Return)` 拿到按位置的映射。
-fn value_declaration(
+/// 字段 / 方法键沿用契约原文（与既有 TS 侧「不派生字段名」同一条纪律）；Rust 侧的
+/// snake_case 由 `field_ident` 派生，两侧各自忠于自己的命名面。
+fn class_blocks(
     name: &str,
     object: &Map<String, Value>,
     common: &BTreeMap<String, CommonRule>,
 ) -> String {
-    let constructor = object.get(X_CONSTRUCTOR).map(function_of);
-    let statics = object.get(X_STATIC).and_then(Value::as_object);
-    let has_statics = statics.is_some_and(|statics| !statics.is_empty());
-    if constructor.is_none() && !has_statics {
-        return String::new();
-    }
-    let mut body = String::new();
-    if let Some(function) = constructor {
-        body.push_str(&format!(
+    let instance_block = interface_block_with(name, object, true, common);
+    let mut constructor = String::new();
+    if let Some(function) = object.get(X_CONSTRUCTOR).map(function_of) {
+        constructor.push_str(&format!(
             "  new ({}): {name};\n",
             parameter_list(function, common)
         ));
     }
-    for (member, value) in statics.into_iter().flatten() {
+    for (member, value) in object
+        .get(X_STATIC)
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+    {
         let function = function_of(value);
-        body.push_str(&format!(
+        constructor.push_str(&format!(
             "  {member} ({}): {};\n",
             parameter_list(function, common),
             return_text(function, common)
         ));
     }
-    format!("export declare const {name}: {{\n{body}}};\n")
+    let constructor_block = if constructor.is_empty() {
+        format!("export interface {name}Constructor {{}}\n")
+    } else {
+        format!("export interface {name}Constructor {{\n{constructor}}}\n")
+    };
+    format!("{instance_block}\n{constructor_block}")
 }
 
 /// union 单分支 → TS 成员：标量 `const` ⇒ 字面量（字符串经 [`ts_string_literal`] 转义，
@@ -478,6 +511,11 @@ fn union_of(members: &[String]) -> String {
         [only] => only.clone(),
         many => many.join(" | "),
     }
+}
+
+/// `x-class: true` 条目判据（类型段跳过的唯一入口：class 段已按同一渲染器产出）。
+fn is_class_definition(definition: &Value) -> bool {
+    definition.get("x-class").and_then(Value::as_bool) == Some(true)
 }
 
 /// 标量判据（`type` 为标量且无 `enum`）。

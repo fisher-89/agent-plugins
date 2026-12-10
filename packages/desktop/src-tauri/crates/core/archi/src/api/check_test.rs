@@ -127,6 +127,13 @@ fn function(name: &str, params: Vec<ApiParam>, returns: ApiType) -> ApiSymbol {
     }
 }
 
+/// 归属某类型的函数符号（class 的 impl 方法 / 构造器 / 静态）。
+fn method(owner: &str, name: &str, params: Vec<ApiParam>, returns: ApiType) -> ApiSymbol {
+    let mut symbol = function(name, params, returns);
+    symbol.owner = Some(owner.to_owned());
+    symbol
+}
+
 /// 参数夹具。
 fn param(name: &str, ty: ApiType) -> ApiParam {
     ApiParam {
@@ -230,6 +237,9 @@ fn schema_from_contract(contract: &Contract) -> Value {
     let mut properties = serde_json::Map::new();
     for op in &contract.ops {
         properties.insert(op.id.clone(), json!({ "x-function": op.signature }));
+    }
+    for (name, definition) in &contract.classes {
+        properties.insert(name.clone(), definition.clone());
     }
     for name in defs.keys() {
         properties.insert(
@@ -901,10 +911,212 @@ fn 实现缺失命中() {
         "文案给两侧差异：{}",
         missing[0].message
     );
+    assert!(
+        missing[0].message.contains("出路：") && missing[0].message.contains("pub fn"),
+        "文案补 function 修改建议：{}",
+        missing[0].message
+    );
     assert_eq!(missing[0].occurrences.len(), 1, "一处命中点");
     assert_eq!(
         missing[0].occurrences[0].specifier.as_deref(),
         Some("compose_text")
+    );
+}
+
+/// class 合同：顶层 `properties.<C>` 的内联 x-class（构造 / 静态 / 方法）。
+fn class_contract(fqn: &str) -> Contract {
+    let schema = json!({
+        "$id": format!("{fqn}.schema.json"),
+        "title": fqn,
+        "$defs": {},
+        "properties": {
+            "ElementKind": {
+                "type": "object",
+                "x-class": true,
+                "x-constructor": { "x-function": { "params": [] } },
+                "x-static": {
+                    "open": { "x-function": { "params": [], "returns": { "type": "boolean" } } }
+                },
+                "properties": {
+                    "requires_path": { "x-function": { "params": [], "returns": { "type": "boolean" } } }
+                }
+            }
+        }
+    });
+    Contract::from_schema(fqn, &format!("{fqn}.schema.json"), &schema)
+}
+
+/// 异常：class 声明了方法 / 构造 / 静态，但代码导出集只有生成的 struct / trait（缺 impl）
+/// ⇒ 一条 `ApiMissing`，`target` 点名 class。
+#[test]
+fn class实现缺失命中() {
+    let fqn = "App.Core.Alpha";
+    let fixture = Fixture::new("class-missing-impl")
+        .with_element(element(fqn, &["src/alpha/"]))
+        .with_contract(class_contract(fqn))
+        .with_symbols(
+            fqn,
+            vec![
+                type_symbol("ElementKind", ApiSymbolKind::Type),
+                type_symbol("ElementKindProtocol", ApiSymbolKind::Trait),
+            ],
+        );
+    fixture.touch_entry("src/alpha");
+
+    let findings = fixture.run();
+    let missing: Vec<&ArchiApiFinding> = findings
+        .iter()
+        .filter(|finding| finding.kind == ArchiApiFindingKind::ApiMissing)
+        .collect();
+    assert_eq!(missing.len(), 1, "一条聚合（class 整体）");
+    assert_eq!(
+        missing[0].target.as_deref(),
+        Some("ElementKind"),
+        "target 点名缺失的 class"
+    );
+    assert!(
+        missing[0].message.contains("ElementKind"),
+        "文案点名 class：{}",
+        missing[0].message
+    );
+    assert!(
+        missing[0].message.contains("出路：")
+            && missing[0].message.contains("impl <C>Protocol for <C>"),
+        "文案补 class 修改建议：{}",
+        missing[0].message
+    );
+}
+
+/// 正向：class 的方法 / 构造 / 静态都在代码导出集（owner = class）⇒ 零 `ApiMissing`，
+/// 生成的 struct / trait 不算 `apiUndeclared`。
+#[test]
+fn class实现在场不报() {
+    let fqn = "App.Core.Alpha";
+    let fixture = Fixture::new("class-present-impl")
+        .with_element(element(fqn, &["src/alpha/"]))
+        .with_contract(class_contract(fqn))
+        .with_symbols(
+            fqn,
+            vec![
+                type_symbol("ElementKind", ApiSymbolKind::Type),
+                type_symbol("ElementKindProtocol", ApiSymbolKind::Trait),
+                method("ElementKind", "requires_path", vec![], ApiType::Bool),
+                method(
+                    "ElementKind",
+                    "new",
+                    vec![],
+                    ApiType::Unknown("()".to_owned()),
+                ),
+                method("ElementKind", "open", vec![], ApiType::Bool),
+            ],
+        );
+    fixture.touch_entry("src/alpha");
+
+    let findings = fixture.run();
+    assert_eq!(
+        count(&findings, ArchiApiFindingKind::ApiMissing),
+        0,
+        "class 实现在场不报：{:?}",
+        findings.iter().map(|f| &f.message).collect::<Vec<_>>()
+    );
+    assert_eq!(
+        count(&findings, ArchiApiFindingKind::ApiUndeclared),
+        0,
+        "生成的 struct / trait 属于声明面：{:?}",
+        findings.iter().map(|f| &f.message).collect::<Vec<_>>()
+    );
+}
+
+/// class 合同（路线 1）：`$defs.<C>` x-class + `properties.<C>` 的 `$ref` 导出。
+fn ref_class_contract(fqn: &str) -> Contract {
+    let schema = json!({
+        "$id": format!("{fqn}.schema.json"),
+        "title": fqn,
+        "$defs": {
+            "ElementKind": {
+                "type": "object",
+                "x-class": true,
+                "x-constructor": { "x-function": { "params": [] } },
+                "x-static": {
+                    "open": { "x-function": { "params": [], "returns": { "type": "boolean" } } }
+                },
+                "properties": {
+                    "requires_path": { "x-function": { "params": [], "returns": { "type": "boolean" } } }
+                }
+            }
+        },
+        "properties": { "ElementKind": { "$ref": "#/$defs/ElementKind" } }
+    });
+    Contract::from_schema(fqn, &format!("{fqn}.schema.json"), &schema)
+}
+
+/// 异常（路线 1）：`$defs` x-class 经 `$ref` 导出 ⇒ 公共 class；缺 impl ⇒ `ApiMissing`
+/// 点名该 class（与顶层内联同一判据）。
+#[test]
+fn defs公共class实现缺失命中() {
+    let fqn = "App.Core.Alpha";
+    let fixture = Fixture::new("defs-class-missing-impl")
+        .with_element(element(fqn, &["src/alpha/"]))
+        .with_contract(ref_class_contract(fqn))
+        .with_symbols(
+            fqn,
+            vec![
+                type_symbol("ElementKind", ApiSymbolKind::Type),
+                type_symbol("ElementKindProtocol", ApiSymbolKind::Trait),
+            ],
+        );
+    fixture.touch_entry("src/alpha");
+
+    let findings = fixture.run();
+    let missing: Vec<&ArchiApiFinding> = findings
+        .iter()
+        .filter(|finding| finding.kind == ArchiApiFindingKind::ApiMissing)
+        .collect();
+    assert_eq!(missing.len(), 1, "一条聚合（class 整体）");
+    assert_eq!(
+        missing[0].target.as_deref(),
+        Some("ElementKind"),
+        "target 点名公共 class"
+    );
+}
+
+/// 正向（路线 1）：公共 class 的方法 / 构造 / 静态都在代码导出集（owner = class）⇒ 零
+/// `ApiMissing`；生成的 struct / trait 不算 `apiUndeclared`。
+#[test]
+fn defs公共class实现在场不报() {
+    let fqn = "App.Core.Alpha";
+    let fixture = Fixture::new("defs-class-present-impl")
+        .with_element(element(fqn, &["src/alpha/"]))
+        .with_contract(ref_class_contract(fqn))
+        .with_symbols(
+            fqn,
+            vec![
+                type_symbol("ElementKind", ApiSymbolKind::Type),
+                type_symbol("ElementKindProtocol", ApiSymbolKind::Trait),
+                method("ElementKind", "requires_path", vec![], ApiType::Bool),
+                method(
+                    "ElementKind",
+                    "new",
+                    vec![],
+                    ApiType::Unknown("()".to_owned()),
+                ),
+                method("ElementKind", "open", vec![], ApiType::Bool),
+            ],
+        );
+    fixture.touch_entry("src/alpha");
+
+    let findings = fixture.run();
+    assert_eq!(
+        count(&findings, ArchiApiFindingKind::ApiMissing),
+        0,
+        "class 实现在场不报：{:?}",
+        findings.iter().map(|f| &f.message).collect::<Vec<_>>()
+    );
+    assert_eq!(
+        count(&findings, ArchiApiFindingKind::ApiUndeclared),
+        0,
+        "生成的 struct / trait 属于声明面：{:?}",
+        findings.iter().map(|f| &f.message).collect::<Vec<_>>()
     );
 }
 
@@ -3548,7 +3760,24 @@ fn 类型级构造器零判据() {
     let fixture = Fixture::new("type-level-constructor")
         .with_element(element(fqn, &["src/alpha/"]))
         .with_contract(contract_from(fqn, STORE_DEF, ""))
-        .with_symbols(fqn, vec![type_symbol("Store", ApiSymbolKind::Trait)]);
+        .with_symbols(
+            fqn,
+            vec![
+                type_symbol("Store", ApiSymbolKind::Trait),
+                method(
+                    "Store",
+                    "new",
+                    vec![param("path", ApiType::Str)],
+                    ApiType::Unknown("Store".to_owned()),
+                ),
+                method(
+                    "Store",
+                    "open",
+                    vec![],
+                    ApiType::Unknown("Store".to_owned()),
+                ),
+            ],
+        );
     fixture.touch_entry("src/alpha");
 
     let findings = fixture.run();
@@ -3578,7 +3807,24 @@ fn 构造器判据只判模块级() {
             STORE_DEF,
             r#""new": {"x-function": {"params": []}}"#,
         ))
-        .with_symbols(fqn, vec![type_symbol("Store", ApiSymbolKind::Trait)]);
+        .with_symbols(
+            fqn,
+            vec![
+                type_symbol("Store", ApiSymbolKind::Trait),
+                method(
+                    "Store",
+                    "new",
+                    vec![param("path", ApiType::Str)],
+                    ApiType::Unknown("Store".to_owned()),
+                ),
+                method(
+                    "Store",
+                    "open",
+                    vec![],
+                    ApiType::Unknown("Store".to_owned()),
+                ),
+            ],
+        );
     fixture.touch_entry("src/alpha");
 
     let findings = fixture.run();

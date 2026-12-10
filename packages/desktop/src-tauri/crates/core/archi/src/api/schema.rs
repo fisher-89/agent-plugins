@@ -150,6 +150,15 @@ pub fn verify_identity(fqn: &str, value: &Value) -> Result<(), ApiError> {
 pub fn verify_keyspace(value: &Value) -> Result<(), ApiError> {
     let defs = defs_of(value);
     for (key, property) in properties_of(value).into_iter().flatten() {
+        if property.get("x-class").and_then(Value::as_bool) == Some(true)
+            && defs.is_some_and(|defs| defs.contains_key(key))
+        {
+            return Err(ApiError::Contract(format!(
+                "`properties.{key}` 声明为 class，而 `$defs.{key}` 也定义了同名类型——class 是\
+                 类型定义（生成 struct + `<名>Protocol`），与 `$defs` 同名会让两处产物撞名；\
+                 把 class 改名，或删除 `$defs` 里那份重复定义"
+            )));
+        }
         if property.get(X_FUNCTION).is_none() {
             continue;
         }
@@ -218,6 +227,25 @@ pub fn verify_shape(value: &Value) -> Result<(), ApiError> {
                      先声明类型，或改指向已有条目"
                 )));
             }
+            continue;
+        }
+        // 顶层 class 导出：内联 `x-class` 条目。形态判据整体复用 `$defs` 的类闸
+        // （骨架 / 成员 / 值位 / 落点），本处只负责把它送进同一趟校验；错误文案仍带
+        // `$defs.<名>` 前缀（后续可把 pointer 根参数化）。
+        if object.get("x-class").and_then(Value::as_bool) == Some(true) {
+            let mut class_defs = Map::new();
+            class_defs.insert(key.clone(), property.clone());
+            let mut class_ref = Map::new();
+            class_ref.insert(
+                "$ref".to_owned(),
+                Value::String(format!("{DEFS_FRAGMENT}{key}")),
+            );
+            let mut class_properties = Map::new();
+            class_properties.insert(key.clone(), Value::Object(class_ref));
+            let mut synthetic = Map::new();
+            synthetic.insert("$defs".to_owned(), Value::Object(class_defs));
+            synthetic.insert("properties".to_owned(), Value::Object(class_properties));
+            verify_defs(&Value::Object(synthetic))?;
             continue;
         }
         return Err(shape_error(key));
@@ -324,16 +352,21 @@ pub fn verify_top_level_keys(value: &Value) -> Result<(), ApiError> {
     for key in REQUIRED_TOP_LEVEL_KEYS {
         if !object.contains_key(key) {
             return Err(ApiError::Contract(format!(
-                "缺顶层键 `{key}`——四键 MUST 在场：{}",
+                "缺顶层键 `{key}`——必在场键：{}",
                 REQUIRED_TOP_LEVEL_KEYS.join(" / ")
             )));
         }
     }
-    for key in ["$defs", "properties"] {
-        if !object.get(key).is_some_and(Value::is_object) {
-            return Err(ApiError::Contract(format!(
-                "顶层键 `{key}` 的值必须是对象（空面写 `{{}}`）"
-            )));
+    if !object.get("properties").is_some_and(Value::is_object) {
+        return Err(ApiError::Contract(
+            "顶层键 `properties` 的值必须是对象（空面写 `{}`）".to_owned(),
+        ));
+    }
+    if let Some(defs) = object.get("$defs") {
+        if !defs.is_object() {
+            return Err(ApiError::Contract(
+                "顶层键 `$defs` 的值必须是对象（空面写 `{}`；`$defs` 非必须）".to_owned(),
+            ));
         }
     }
     Ok(())
@@ -342,8 +375,9 @@ pub fn verify_top_level_keys(value: &Value) -> Result<(), ApiError> {
 /// 顶层键封闭集（[`verify_top_level_keys`] 的唯一持有者）。
 const TOP_LEVEL_KEYS: [&str; 6] = ["$schema", "$id", "title", "$comment", "$defs", "properties"];
 
-/// 顶层必在场键（identity / 形态 / 镜像三闸的对象）。
-const REQUIRED_TOP_LEVEL_KEYS: [&str; 4] = ["$id", "title", "$defs", "properties"];
+/// 顶层必在场键（identity / 形态两闸的对象；`$defs` 非必须——class / function 可只落
+/// 顶层 `properties`，pure type 的形状库才需要 `$defs`）。
+const REQUIRED_TOP_LEVEL_KEYS: [&str; 3] = ["$id", "title", "properties"];
 
 /// 函数标记层关键字（单点定义在 [`super::contract`]，形态闸与键名摘要共用）。
 const X_FUNCTION: &str = super::contract::X_FUNCTION;
@@ -403,7 +437,7 @@ fn locate(file: &str, error: ApiError) -> ApiError {
 /// 两者的并集恰是规格里的条目层 19 键表；结构性消除注记双写）。
 ///
 /// 逐键点名消费者（无消费者的键不进表）：`$ref` → `Contract::from_schema` / `reexport_defs`；
-/// `type` → `shape_of` / `def_shape`；`properties` → `trait_block` / `interface_block`；
+/// `type` → `shape_of` / `def_shape`；`properties` → `class_trait_block` / `interface_block`；
 /// `required` → 可选轴（`Option<T>` / `{field}?: T`）；`oneOf` / `anyOf` → `union_choices`；
 /// `default` → `enum_default_variant`；`minimum` / `maximum` / `exclusive*` → `integer_type`；
 /// `x-class` / `x-constructor` / `x-static` → 类语义。
@@ -922,11 +956,16 @@ fn visit_value(pointer: &str, schema: &Value, protocol: &[String]) -> Result<(),
 /// 反方向的「`properties` 全为函数却未标 `x-class`」只是意图提示（警告），落
 /// [`super::emit::render_target`] 的语言分派处。
 pub fn verify_defs(schema: &Value) -> Result<(), ApiError> {
-    let Some(defs) = schema.get("$defs").and_then(Value::as_object) else {
-        return Err(ApiError::Contract(
-            "schema 缺 `$defs` 对象（每个具名类型 MUST 在顶层定义恰一次）".to_owned(),
-        ));
+    let Some(defs) = schema.get("$defs").map(|value| {
+        value
+            .as_object()
+            .ok_or_else(|| ApiError::Contract("`$defs` 的值必须是对象（空面写 `{}`）".to_owned()))
+    }) else {
+        // `$defs` 非必须（统一导出模型）：class / function 只在顶层 `properties` 时，
+        // 不需要形状库；pure type 的导出才落 `$defs` + `properties.$ref` 镜像。
+        return Ok(());
     };
+    let defs = defs?;
     // 值位允许集的**动态部分**：映射规则表的协议键（`common.json` 的规则名经
     // `protocol_key` 归一，现网恰 `outcome`）。MUST NOT 手抄规则名——增删规则必须自动跟随，
     // 否则 `bootstrap` 自己起草的信封会在下一次改表时被自己的闸拒。
@@ -1259,6 +1298,20 @@ fn scan_class_key_positions(value: &Value, pointer: &str, class_top: bool) -> Re
                             let class_top =
                                 definition.get("x-class").and_then(Value::as_bool) == Some(true);
                             scan_class_key_positions(definition, &nested_pointer, class_top)?;
+                        }
+                        continue;
+                    }
+                }
+                if pointer == "$" && key == "properties" {
+                    if let Some(properties) = inner.as_object() {
+                        for (name, property) in properties {
+                            let class_top =
+                                property.get("x-class").and_then(Value::as_bool) == Some(true);
+                            scan_class_key_positions(
+                                property,
+                                &format!("properties.{name}"),
+                                class_top,
+                            )?;
                         }
                         continue;
                     }

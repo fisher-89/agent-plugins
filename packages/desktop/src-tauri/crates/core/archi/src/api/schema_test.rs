@@ -510,8 +510,8 @@ fn 本模块不判前缀() {
 }
 
 /// 异常（闸 ⑧）：六键外任一（`additionalProperties` / `definitions` / `type`）⇒ `Err`；
-/// 缺 `$id` / `title` / `$defs` / `properties` 各一臂 ⇒ `Err`；边界：`$schema` / `$comment`
-/// 可选（在场 / 缺席两臂）⇒ `Ok`；顶层值非对象 ⇒ `Err`。
+/// 缺 `$id` / `title` / `properties` 各一臂 ⇒ `Err`；缺 `$defs` ⇒ `Ok`（非必须）；
+/// 边界：`$schema` / `$comment` 可选（在场 / 缺席两臂）⇒ `Ok`；顶层值非对象 ⇒ `Err`。
 #[test]
 fn 顶层键封闭() {
     for extra in ["additionalProperties", "definitions", "type"] {
@@ -520,12 +520,22 @@ fn 顶层键封闭() {
         let error = contract_error(verify_top_level_keys(&value));
         assert!(error.contains(extra), "点名未知键 `{extra}`：{error}");
     }
-    for missing in ["$id", "title", "$defs", "properties"] {
+    for missing in ["$id", "title", "properties"] {
         let mut value = json!({"$id": FILE, "title": FQN, "$defs": {}, "properties": {}});
         value.as_object_mut().expect("对象").remove(missing);
         let error = contract_error(verify_top_level_keys(&value));
         assert!(error.contains(missing), "点名缺键 `{missing}`：{error}");
     }
+    let mut no_defs = json!({"$id": FILE, "title": FQN, "$defs": {}, "properties": {}});
+    no_defs.as_object_mut().expect("对象").remove("$defs");
+    assert!(
+        verify_top_level_keys(&no_defs).is_ok(),
+        "缺 `$defs` 合法（非必须）"
+    );
+    let mut bad_defs = json!({"$id": FILE, "title": FQN, "$defs": {}, "properties": {}});
+    bad_defs["$defs"] = json!("x");
+    let error = contract_error(verify_top_level_keys(&bad_defs));
+    assert!(error.contains("$defs"), "`$defs` 非对象 ⇒ Err：{error}");
     for with_optional in [
         json!({"$id": FILE, "title": FQN, "$defs": {}, "properties": {}}),
         json!({"$schema": "draft", "$comment": "注", "$id": FILE, "title": FQN, "$defs": {}, "properties": {}}),
@@ -748,14 +758,16 @@ fn verify_defs透传条目不得带结构关键字() {
     assert!(verify_defs(&pure).is_ok(), "纯 $ref alias 合法");
 }
 
-/// 边界：`$defs` 缺席 → `Err`（本实现把缺 `$defs` 视为契约错误——每个具名类型 MUST
-/// 在顶层定义恰一次）；`$defs = {}` → `Ok`；`anyOf`（构图族里唯一进允许集的键）→ `Ok`；
+/// 边界：`$defs` 缺席 → `Ok`（统一导出模型：class / function 只在顶层 `properties` 时
+/// 不需要形状库）；`$defs = {}` → `Ok`；`anyOf`（构图族里唯一进允许集的键）→ `Ok`；
 /// 同族的约束关键字（`minLength` / `pattern`）在条目层 → `Err`（G1 约束族）。
 #[test]
 fn verify_defs空与边缘形态() {
     let no_defs = json!({"properties": {}});
-    let error = contract_error(verify_defs(&no_defs));
-    assert!(error.contains("$defs"), "缺 $defs 即点名：{error}");
+    assert!(
+        verify_defs(&no_defs).is_ok(),
+        "缺 `$defs` 合法（`$defs` 非必须）"
+    );
 
     assert!(verify_defs(&json!({"$defs": {}})).is_ok(), "空 $defs 合法");
 
@@ -1133,7 +1145,7 @@ fn verify_defs既有规则零回归() {
 }
 
 /// 边界：同契约既有五条违例 + 非法 `degraded` 并存 → 报既有规则（取值校验排在既有规则
-/// 之后，错误面稳定）；缺 `$defs` / 空对象 → 既有错误不变。
+/// 之后，错误面稳定）；缺 `$defs` → `Ok`（非必须）/ 空对象 → `Ok`。
 #[test]
 fn verify_defs取值校验排在既有规则之后() {
     let both = json!({"$defs": {"A": {
@@ -1151,10 +1163,10 @@ fn verify_defs取值校验排在既有规则之后() {
         "取值校验不抢先报（错误面稳定）：{message}"
     );
 
-    let missing = contract_error(verify_defs(&json!({"properties": {}})));
-    assert!(
-        missing.contains("$defs"),
-        "缺 `$defs` 的既有错误不变：{missing}"
+    assert_eq!(
+        verify_defs(&json!({"properties": {}})),
+        Ok(()),
+        "缺 `$defs` 合法（`$defs` 非必须）"
     );
     assert_eq!(
         verify_defs(&json!({"$defs": {}})),
@@ -1720,15 +1732,14 @@ fn verify_class_key_positions深层与模块位() {
     );
 }
 
-/// 边界（递归体退化输入）：`{}`（无 `$defs`）、`$defs` 值为标量 / 数组、`$defs: {}` 空表、
-/// `$defs` 键超长 ⇒ 零 panic（首三者按既有规则 `Err`，空表与超长键 `Ok`）；
+/// 边界（递归体退化输入）：`{}` / 无 `$defs`（非必须 ⇒ `Ok`）、`$defs` 值为标量 / 数组、
+/// `$defs: {}` 空表、`$defs` 键超长 ⇒ 零 panic（空表与超长键 `Ok`）；
 /// `x-class: "true"`（字符串）条目的顶层新键按非法落点 `Err`。
 #[test]
 fn verify_class_key_positions递归体退化输入() {
-    let no_defs = contract_error(verify_defs(&json!({})));
     assert!(
-        no_defs.contains("$defs"),
-        "缺 $defs 仍报既有文案：{no_defs}"
+        verify_defs(&json!({})).is_ok(),
+        "缺 `$defs` 合法（`$defs` 非必须）"
     );
 
     let scalar_defs = contract_error(verify_defs(&json!({"$defs": "x"})));
@@ -1843,6 +1854,81 @@ fn validate_schema合法类整链() {
     without_types.sort();
     assert_eq!(with_types, without_types, "类型面键集逐字段相等");
     assert_eq!(with_keys.reexports, without_keys.reexports, "透传面零变化");
+}
+
+/// 正向（统一导出模型）：顶层 `properties.<k>` 的内联 class 条目经写闸 ⇒ `Ok`，
+/// `Contract.classes` 收该条目，函数仍进 `ops`。
+#[test]
+fn validate_schema顶层class合法() {
+    let properties = concat!(
+        r#""ElementKind": {"type": "object", "x-class": true, "#,
+        r#""x-constructor": {"x-function": {"params": [{"name": "kind", "schema": {"type": "string"}}]}}, "#,
+        r#""x-static": {"match": {"x-function": {"params": [], "returns": {"type": "boolean"}}}}, "#,
+        r#""properties": {"kind": {"type": "string"}, "requires_path": {"x-function": {"params": [], "returns": {"type": "boolean"}}}}, "#,
+        r#""required": ["kind"]}, "#,
+        r#""element_to_string": {"x-function": {"params": [], "returns": {"type": "string"}}}"#,
+    );
+    let contract =
+        validate_schema(FQN, &schema_text("", properties)).expect("顶层 class + function 应合法");
+    assert_eq!(
+        contract.classes.keys().collect::<Vec<&String>>(),
+        vec!["ElementKind"],
+        "顶层 class 收进 classes"
+    );
+    assert_eq!(contract.ops.len(), 1, "函数仍进 ops");
+    assert!(contract.ops[0].id == "element_to_string");
+}
+
+/// 反例：顶层 class 与 `$defs` 同名 ⇒ 键空间闸拒收（两处产物会撞名）。
+#[test]
+fn validate_schema顶层class与defs同名拒收() {
+    let text = schema_text(
+        r#""ElementKind": {"type": "object", "properties": {}}"#,
+        r#""ElementKind": {"type": "object", "x-class": true, "properties": {}}"#,
+    );
+    let message = parse_error(validate_schema(FQN, &text));
+    assert!(
+        message.contains("同名类型") || message.contains("也定义了同名类型"),
+        "应点名 class 与 $defs 同名：{message}"
+    );
+}
+
+/// 反例：顶层 class 缺 `type: "object"` ⇒ 复用 `$defs` 类闸拒收。
+#[test]
+fn validate_schema顶层class缺骨架拒收() {
+    let text = schema_text("", r#""ElementKind": {"x-class": true, "properties": {}}"#);
+    let message = parse_error(validate_schema(FQN, &text));
+    assert!(
+        message.contains("必须是 `\"object\"`"),
+        "应点名 class 骨架：{message}"
+    );
+}
+
+/// 正向（路线 1）：`$defs` x-class 经 `properties.<k>` 的 `$ref` 导出 ⇒ 同一 class 面
+/// （`classes` 收条目、`public_classes` 收导出名、公共导出面归 Class）。
+#[test]
+fn validate_schema_defs_xclass经ref导出为公共class() {
+    let defs = concat!(
+        r#""ElementKind": {"type": "object", "x-class": true, "#,
+        r#""x-constructor": {"x-function": {"params": []}}, "#,
+        r#""properties": {"requires_path": {"x-function": {"params": [], "returns": {"type": "boolean"}}}}}"#,
+    );
+    let properties = r##""ElementKind": {"$ref": "#/$defs/ElementKind"}"##;
+    let contract =
+        validate_schema(FQN, &schema_text(defs, properties)).expect("`$defs` x-class 应合法");
+    assert!(
+        contract.classes.contains_key("ElementKind"),
+        "`$defs` x-class 收进 classes"
+    );
+    assert!(
+        contract.public_classes.contains("ElementKind"),
+        "`$ref` 导出 ⇒ 公共 class"
+    );
+    assert_eq!(
+        contract.public_surface.get("ElementKind"),
+        Some(&crate::api::contract::ExportKind::Class),
+        "公共导出面归 Class"
+    );
 }
 
 /// 异常（AC-5 跨函数分工）：缺骨架经写闸 ⇒ `Err(ApiError::Contract)`，文案与

@@ -425,7 +425,11 @@ pub fn render_all(root: &Path, snapshot: &ApiSnapshot) -> Result<Vec<GeneratedFi
         let Some(schema_value) = snapshot.schemas.get(&contract.fqn) else {
             continue;
         };
-        if contract.ops.is_empty() && contract.types.is_empty() && contract.reexports.is_empty() {
+        if contract.ops.is_empty()
+            && contract.classes.is_empty()
+            && contract.types.is_empty()
+            && contract.reexports.is_empty()
+        {
             continue;
         }
         // 入口形态与落点均取**生成面**的 `generation_entry`（声明即信任）：契约先行的
