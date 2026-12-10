@@ -182,7 +182,7 @@ impl Contract {
 }
 
 /// `x-class: true` 条目判据（`classes` 投影的唯一入口）。
-fn is_class_definition(definition: &Value) -> bool {
+pub(crate) fn is_class_definition(definition: &Value) -> bool {
     definition.get("x-class").and_then(Value::as_bool) == Some(true)
 }
 

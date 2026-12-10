@@ -12,6 +12,7 @@ pub struct Widget {
 
 pub trait WidgetProtocol {
     fn label(&self) -> String;
+    fn set_kind(&mut self, kind: &str);
     fn new(kind: &str) -> Widget;
     fn build() -> String;
 }

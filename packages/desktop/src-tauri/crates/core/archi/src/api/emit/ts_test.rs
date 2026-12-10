@@ -3143,3 +3143,17 @@ fn defs的xclass与顶层class同一渲染器() {
         "零值声明（值由手写 .ts 提供）：\n{rendered}"
     );
 }
+
+/// 正向（接收者变异标记）：TS 无接收器可变性，`mutates` 不编码、不改变实例 interface。
+#[test]
+fn class方法忽略mutates() {
+    let defs = r#""Store": {"type": "object", "x-class": true, "properties": {"write": {"x-function": {"params": [], "mutates": true}}, "read": {"x-function": {"params": [], "returns": {"type": "boolean"}}}}}"#;
+    let rendered = render_source(&mirrored_schema_text(FQN, defs, ""));
+    for needle in ["write: () => void;", "read: () => boolean;"] {
+        assert!(rendered.contains(needle), "缺少 `{needle}`：\n{rendered}");
+    }
+    assert!(
+        !rendered.contains("mutates"),
+        "TS MUST NOT 编码 `mutates`：\n{rendered}"
+    );
+}

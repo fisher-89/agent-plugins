@@ -12,8 +12,10 @@
 //! **`x-class` 的骨架与两个行为面键的判据只在本模块**：[`verify_defs`] 一趟判
 //! ① 骨架判据（`type: "object"` / 无 `additionalProperties` / `required` 只列数据字段）、
 //! ② 两个新键（`x-constructor` / `x-static`）的形态、③ 它们的落点（只许在 `x-class` 条目
-//! 顶层，全文档单趟）。名字族与预留名归 [`super::contract::verify`]，渲染期零判据——同一
-//! 事实 MUST NOT 有第二份实现。
+//! 顶层，全文档单趟）。`x-function.mutates` 的落点 / 值位由 [`verify_mutates`] 单趟判
+//! （只许 class 实例方法；模块 op / `x-static` / `x-constructor` / 非 class 函数指针字段拒收）。
+//! 名字族与预留名归 [`super::contract::verify`]，渲染期零判据——同一事实 MUST NOT 有第二份
+//! 实现。
 //!
 //! **`$defs` 条目层与值位各持一张封闭允许集**（allowlist，不是黑名单）：允许集 = 结构键 ∪
 //! 注记切片（值位另有从 `common.json` 派生的映射规则协议键），表外一律 `ApiError`；条目层与
@@ -70,6 +72,8 @@ pub(crate) const DEGRADED_KINDS: [&str; 4] = [
 ///                   条目层与值位的键集封闭（G1 条目层键集 / E 条目层 `type` 值域 / G2 值位键集
 ///                   与 `type` 值域 / G3 `$ref` 条目谓词与本地 alias 判死 / G4 `oneOf` 与 `anyOf`
 ///                   不并存）、降级词表）
+///                   + [`verify_mutates`]（`x-function.mutates` 落点 / 值位：只许 class 实例
+///                   方法、值 MUST boolean）
 /// ```
 ///
 /// **键集封闭四子闸同落 ⑨（闸数仍九道）**：判序排在既有五条 `$defs` 规则、`x-class` 骨架分支与
@@ -108,6 +112,7 @@ pub fn validate_schema(fqn: &str, text: &str) -> Result<Contract, ApiError> {
     let contract = Contract::from_schema(fqn, &file, &value);
     contract::verify(&contract, &value)?;
     verify_defs(&value)?;
+    verify_mutates(&file, &value)?;
     Ok(contract)
 }
 
@@ -1392,4 +1397,141 @@ fn walk_refs(name: &str, value: &Value) -> Result<(), ApiError> {
         }
         _ => Ok(()),
     }
+}
+
+/// `x-function.mutates` 的落点与值位闸（接收者变异标记）。
+///
+/// `mutates` 只对**有接收者**的 class 实例方法有意义：`true` 生成 `&mut self`，缺省 /
+/// `false` 生成 `&self`。模块 op / `x-static` / `x-constructor` / 非 class `$defs` 的函数
+/// 指针字段都没有接收器，出现即 `ApiError`（放行会被渲染器静默忽略，等于第二套语义）。
+/// 值 MUST 是 boolean；本函数只做**已知键的值位校验**，不引入 `x-function` 内层未知键闸。
+fn verify_mutates(file: &str, schema: &Value) -> Result<(), ApiError> {
+    let properties = schema.get("properties").and_then(Value::as_object);
+    for (name, property) in properties.into_iter().flatten() {
+        if property.get(contract::X_FUNCTION).is_some() {
+            if property
+                .get(contract::X_FUNCTION)
+                .and_then(|function| function.get("mutates"))
+                .is_some()
+            {
+                return Err(mutates_location_error(
+                    file,
+                    &format!("properties.{name}.{}", contract::X_FUNCTION),
+                    "模块 op（没有接收器）",
+                ));
+            }
+            continue;
+        }
+        if contract::is_class_definition(property) {
+            verify_class_mutates(file, property, &format!("properties.{name}"))?;
+        }
+    }
+    let defs = schema.get("$defs").and_then(Value::as_object);
+    for (name, definition) in defs.into_iter().flatten() {
+        if contract::is_class_definition(definition) {
+            verify_class_mutates(file, definition, &format!("$defs.{name}"))?;
+            continue;
+        }
+        // 非 class `$defs` 条目的函数指针字段：没有接收器。
+        let Some(fields) = definition.get("properties").and_then(Value::as_object) else {
+            continue;
+        };
+        for (field, property) in fields {
+            if property
+                .get(contract::X_FUNCTION)
+                .and_then(|function| function.get("mutates"))
+                .is_some()
+            {
+                return Err(mutates_location_error(
+                    file,
+                    &format!("$defs.{name}.properties.{field}.{}", contract::X_FUNCTION),
+                    "非 class 条目的函数指针字段（没有接收器）",
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// 单个 class 条目的 `mutates` 校验：`properties` 的实例方法允许（值 MUST boolean）；
+/// `x-constructor` / `x-static` 没有接收器，出现即错。
+fn verify_class_mutates(file: &str, definition: &Value, pointer: &str) -> Result<(), ApiError> {
+    if let Some(fields) = definition.get("properties").and_then(Value::as_object) {
+        for (member, property) in fields {
+            let Some(mutates) = property
+                .get(contract::X_FUNCTION)
+                .and_then(|function| function.get("mutates"))
+            else {
+                continue;
+            };
+            if !mutates.is_boolean() {
+                return Err(mutates_value_error(
+                    file,
+                    &format!(
+                        "{pointer}.properties.{member}.{}.mutates",
+                        contract::X_FUNCTION
+                    ),
+                    mutates,
+                ));
+            }
+        }
+    }
+    if definition
+        .get(contract::X_CONSTRUCTOR)
+        .and_then(|constructor| constructor.get(contract::X_FUNCTION))
+        .and_then(|function| function.get("mutates"))
+        .is_some()
+    {
+        return Err(mutates_location_error(
+            file,
+            &format!(
+                "{pointer}.{}.{}",
+                contract::X_CONSTRUCTOR,
+                contract::X_FUNCTION
+            ),
+            "`x-constructor`（构造入口没有接收器）",
+        ));
+    }
+    if let Some(statics) = definition
+        .get(contract::X_STATIC)
+        .and_then(Value::as_object)
+    {
+        for (member, value) in statics {
+            if value
+                .get(contract::X_FUNCTION)
+                .and_then(|function| function.get("mutates"))
+                .is_some()
+            {
+                return Err(mutates_location_error(
+                    file,
+                    &format!(
+                        "{pointer}.{}.{member}.{}",
+                        contract::X_STATIC,
+                        contract::X_FUNCTION
+                    ),
+                    "`x-static`（静态方法没有接收器）",
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// `mutates` 放错位置的错误面：点名 JSON pointer、落点类别与两条出路。
+fn mutates_location_error(file: &str, pointer: &str, location: &str) -> ApiError {
+    ApiError::Contract(format!(
+        "{file}: `{pointer}.mutates` 出现在{location}——`mutates` 只允许 class 实例方法\
+         （`properties.<k>.x-function`）：`true` 生成 `&mut self`，缺省 / `false` 生成 \
+         `&self`；没有接收器的位置放它会被渲染器静默忽略。删掉该键，或把操作写进 class 的 \
+         `properties`"
+    ))
+}
+
+/// `mutates` 值位错误面：只接受 boolean。
+fn mutates_value_error(file: &str, pointer: &str, value: &Value) -> ApiError {
+    ApiError::Contract(format!(
+        "{file}: `{pointer}` 必须是布尔（实际为 {}）——`mutates` 只接受 true / false；缺省 / \
+         false 等价于 `&self`，true 生成 `&mut self`",
+        kind_of(value)
+    ))
 }

@@ -358,7 +358,7 @@
   | 路径 | 锁 | 理由 |
   |---|---|---|
   | `<archi_dir>/graph/model/**` | ✅ | 它就是「模型」 |
-  | `<archi_dir>/models/**`（契约资产 md / schema） | ✅ | 契约是**手写真相**，`apiMissing` / `apiSignatureMismatch` 是唯二 `error` 档判据 ⇒「改契约迎合代码」必须结构上不可达。**代价如实记账**：实现相位一旦发现契约写错或不可实现，判据在 `implement` 内**不再可自愈**——唯一出路是 `backtrack` 回契约写权相位修订（或请用户改用架构页会话） |
+  | `<archi_dir>/models/**`（契约资产 md / schema） | ✅ | 契约是**手写真相**，契约判据含 `error` 档（`apiMissing` / `apiRelationMismatch` 等）⇒「改契约迎合代码」必须结构上不可达。**代价如实记账**：实现相位一旦发现契约写错或不可实现，判据在 `implement` 内**不再可自愈**——唯一出路是 `backtrack` 回契约写权相位修订（或请用户改用架构页会话） |
   | `<archi_dir>/graph/model` 之外的 `<archi_dir>` 其它子树（`.i.rs` / `.i.ts` 生成物、`config.json`） | ❌ | 生成物与看护配置不是契约；生成物由专用工具写、配置不是模型 |
 
   **`<archi_dir>/graph/INDEX.toml` 行删除**：该文件已随 `INDEX.toml` 全套删除（`desktop-archi-api`），MUST NOT 在锁面表里保留「生成物例外」的空行；`graph/` 一级只住 `model/`，其写入面已由第一行覆盖。

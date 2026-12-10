@@ -3310,3 +3310,99 @@ fn 索引面六符号零命中且toml_edit零use() {
         );
     }
 }
+
+// ---------------------------------------------------------------------------
+// 接收者变异标记：x-function.mutates
+// ---------------------------------------------------------------------------
+
+/// 正向：class 实例方法的 `mutates`（true / false / 缺省）均通过写闸；顶层内联与
+/// `$defs` x-class 同一套。
+#[test]
+fn mutates在class实例方法上合法() {
+    let defs = r#""Store": {"type": "object", "x-class": true, "properties": {"write": {"x-function": {"mutates": true}}, "read": {"x-function": {"mutates": false}}, "peek": {"x-function": {}}}}"#;
+    validate_schema(FQN, &schema_text(defs, "")).expect("`$defs` x-class 实例方法应合法");
+
+    let properties = r#""Store": {"type": "object", "x-class": true, "properties": {"write": {"x-function": {"mutates": true}}}}"#;
+    validate_schema(FQN, &schema_text("", properties)).expect("顶层内联 class 实例方法应合法");
+}
+
+/// 反例：模块 op / `x-static` / `x-constructor` / 非 class 函数指针字段都没有接收器，
+/// `mutates` 一律写闸拒绝（不静默忽略）。
+#[test]
+fn mutates无接收器位置即错() {
+    let module = parse_error(validate_schema(
+        FQN,
+        &schema_text("", r#""open": {"x-function": {"mutates": true}}"#),
+    ));
+    assert!(
+        module.contains("properties.open.x-function.mutates") && module.contains("模块 op"),
+        "模块 op：{module}"
+    );
+
+    let class_static = parse_error(validate_schema(
+        FQN,
+        &schema_text(
+            r#""Store": {"type": "object", "x-class": true, "x-static": {"open": {"x-function": {"mutates": true}}}}"#,
+            "",
+        ),
+    ));
+    assert!(
+        class_static.contains("$defs.Store.x-static.open.x-function.mutates")
+            && class_static.contains("静态方法"),
+        "x-static：{class_static}"
+    );
+
+    let constructor = parse_error(validate_schema(
+        FQN,
+        &schema_text(
+            r#""Store": {"type": "object", "x-class": true, "x-constructor": {"x-function": {"mutates": true}}}"#,
+            "",
+        ),
+    ));
+    assert!(
+        constructor.contains("$defs.Store.x-constructor.x-function.mutates")
+            && constructor.contains("构造"),
+        "x-constructor：{constructor}"
+    );
+
+    let pointer = parse_error(validate_schema(
+        FQN,
+        &schema_text(
+            r#""Shape": {"type": "object", "properties": {"callback": {"x-function": {"mutates": true}}}}"#,
+            "",
+        ),
+    ));
+    assert!(
+        pointer.contains("$defs.Shape.properties.callback.x-function.mutates")
+            && pointer.contains("函数指针字段"),
+        "非 class 函数指针字段：{pointer}"
+    );
+
+    let inline_static = parse_error(validate_schema(
+        FQN,
+        &schema_text(
+            "",
+            r#""Store": {"type": "object", "x-class": true, "x-static": {"open": {"x-function": {"mutates": true}}}}"#,
+        ),
+    ));
+    assert!(
+        inline_static.contains("properties.Store.x-static.open.x-function.mutates"),
+        "顶层内联 class 的 x-static：{inline_static}"
+    );
+}
+
+/// 反例：`mutates` 值 MUST 是 boolean；字符串 / 数字 / null 均点名 pointer。
+#[test]
+fn mutates值必须是布尔() {
+    for value in ["\"yes\"", "1", "null"] {
+        let defs = format!(
+            r#""Store": {{"type": "object", "x-class": true, "properties": {{"write": {{"x-function": {{"mutates": {value}}}}}}}}}"#
+        );
+        let message = parse_error(validate_schema(FQN, &schema_text(&defs, "")));
+        assert!(
+            message.contains("$defs.Store.properties.write.x-function.mutates")
+                && message.contains("布尔"),
+            "非布尔 `{value}`：{message}"
+        );
+    }
+}

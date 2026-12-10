@@ -12,6 +12,7 @@ export interface Payload {
 export interface Widget {
   kind: string;
   label: () => string;
+  set_kind: (kind: string) => void;
 }
 
 export interface WidgetConstructor {

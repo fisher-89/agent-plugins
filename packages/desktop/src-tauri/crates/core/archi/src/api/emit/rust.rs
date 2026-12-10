@@ -12,11 +12,12 @@
 //! 参）——定位单点是与 `emit/mod.rs` 共用的 `def_entry`；不可解析 ⇒ 保守不推，不报错、
 //! 不 panic（`$ref` 是否存在是判据面的事实，渲染期不是第二份判据）。
 //!
-//! **trait body 的两类新成员**（`x-class` 条目）：构造入口（`fn new(<params>) -> Self;`，名字
+//! **trait body 的两类新成员**（`x-class` 条目）：构造入口（`fn new(<params>) -> <C>;`，名字
 //! 由协议固定、返回面由语义固定）与静态方法（`fn <名><method_signature>;`）——排在既有
 //! `properties` 方法之后，读写面来自装载期的形态判据（本层零判错）。
 //! `x-class` 的数据字段投影为 `pub(crate)` struct 字段，**不产 inherent 访问器**：crate 内
-//! 手写 impl 直接读；对外读面由 schema 显式声明的 `&self` 方法承担。
+//! 手写 impl 直接读；对外读面由 schema 显式声明的 `&self` 方法承担。实例方法的接收器由
+//! `x-function.mutates` 决定：`true` → `&mut self`，缺省 / `false` → `&self`。
 //! trait 不出 `T::new` 见证：绑定由 `impl` 处的编译器强制，`impl <trait>` 不可编译。
 //!
 //! **签名见证必须写 `super::Type::method` 形态**：`#[path] mod api_gen` 内的裸名看不见
@@ -808,7 +809,7 @@ fn struct_block(
 
 /// class 导出（顶层内联与 `$defs` x-class 共用，公共 / 内部不影响产物形状）：状态 →
 /// `pub(crate)` struct 字段（**零 inherent 访问器**）；行为 → `<C>Protocol` trait
-/// （构造 / 静态 / 方法；数据读面由 schema 显式方法承担）。
+/// （构造 / 静态 / 方法；数据读面由 schema 显式方法承担；实例方法接收器由 `mutates` 决定）。
 ///
 /// 状态字段的 derive 集与数据类型同源（[`facets`]），故 wire 面在场判据只读数据字段；
 /// trait 不进 derive。返回（文本, wire 面）。
@@ -894,7 +895,8 @@ fn class_struct_block(
 }
 
 /// class 的行为面：`<C>Protocol` trait（`x-constructor` → `fn new(…) -> <C>;`、`x-static`、
-/// `properties` 的 `x-function` 方法）；数据字段不在这里出访问器。
+/// `properties` 的 `x-function` 方法）；数据字段不在这里出访问器。实例方法接收器由
+/// `x-function.mutates` 决定：`true` → `&mut self`，缺省 / `false` → `&self`。
 fn class_trait_block(
     name: &str,
     object: &Map<String, Value>,
@@ -906,12 +908,17 @@ fn class_trait_block(
             let Some(function) = schema.get("x-function") else {
                 continue;
             };
-            // class 的方法面登记实例接收器 `&self`（x-static / x-constructor 是关联函数）。
+            // class 的方法面登记实例接收器（x-static / x-constructor 是关联函数）。
+            let receiver = if function.get("mutates").and_then(Value::as_bool) == Some(true) {
+                "&mut self"
+            } else {
+                "&self"
+            };
             let signature = method_signature(function, common);
             let signature = if signature.starts_with("()") {
-                signature.replacen("()", "(&self)", 1)
+                signature.replacen("()", &format!("({receiver})"), 1)
             } else {
-                signature.replacen('(', "(&self, ", 1)
+                signature.replacen('(', &format!("({receiver}, "), 1)
             };
             body.push_str(&format!("    fn {}{};\n", field_ident(member), signature));
         }

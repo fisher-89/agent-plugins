@@ -334,7 +334,7 @@
 
 #### Scenario: schema 在案的判据按档位抬 status
 
-- **WHEN** 报告 `errors` 为空、`warnings` 为空，`apiFindings` 含一条属于「schema 在案」元素的 `apiSignatureMismatch`（`error` 档）
+- **WHEN** 报告 `errors` 为空、`warnings` 为空，`apiFindings` 含一条属于「schema 在案、元素有代码」元素的 `apiMissing`（`error` 档）
 - **THEN** `status = errors`、`passed = false`；而同元素只含一条 `apiEntryMissing`（`warn` 档）时 `status = warnings`、`passed = true`
 
 #### Scenario: 观察项字段离场

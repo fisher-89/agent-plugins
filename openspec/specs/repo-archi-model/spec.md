@@ -269,7 +269,7 @@
 
 - **祖先显式声明**：所有容器元素 SHALL 在模型内声明；MUST NOT 依赖「隐式祖先自动补建」。
 - **停摆零容忍**：交付面 MUST NOT 以「结构错 + 停摆面板」形态收尾。
-- **入口债与文档债全 `warn`、不纳管**：`apiEntryMissing`（未声明 `entry` 的元素）与 `docMissing`（派生 md 不在盘的元素）**逐条列名**，名单与条数由 `archi_drift` 现算，本 spec MUST NOT 冻结；`apiUnexpected` / `apiMissing` / `apiSignatureMismatch` SHALL 各零命中。
+- **入口债与文档债全 `warn`、不影响 `passed`**：`apiEntryMissing`（未声明 `entry` 的元素）与 `docMissing`（派生 md 不在盘的元素）**逐条列名**，名单与条数由 `archi_drift` 现算，本 spec MUST NOT 冻结；`apiUnexpected` / `apiMissing` / `apiRelationMismatch` SHALL 各零命中。
 - **`warnings` 是合法终态**：`status = warnings` 且 `passed = true` SHALL 被判为合规（`warn` 档不抬 `passed`）。按 `desktop-archi-drift` 的推导序（`skipped → errors → noChanges → warnings → clean`，`warnings` 分支先于 `clean`），只要存在存量 `warn`，`clean` 在本仓**不可达**——MUST NOT 被写成目标值，MUST NOT 被读成「判据缺陷」。
 - **结构性矛盾面零命中**：`path` 指向现存目录 / 文件 ⇒ `pathNotFound` 零命中；六个容器空 `path` 是 `composite` 的标准形态 ⇒ `noPath` 零命中（`model.warnings` 为空）；I5 / I6 在本仓存量 0 违例 ⇒ `siblingOverlap` / `ancestorContainment` 零命中；`ambiguousOwner` 已退役（零命中）。两层 MUST NOT 记混（`noPath` / `pathNotFound` 落 `model.warnings`，其余落顶层）。
 

@@ -3950,3 +3950,33 @@ fn defs的xclass与顶层class同一渲染器() {
         "零旧 trait-only 形态：\n{rendered}"
     );
 }
+
+/// 正向（接收者变异标记）：`mutates: true` 的实例方法出 `&mut self`；缺省 / `false` 出
+/// `&self`；构造 / 静态无接收器不受影响。
+#[test]
+fn class实例方法按mutates选接收器() {
+    let defs = concat!(
+        r#""Store": {"type": "object", "x-class": true, "#,
+        r#""x-constructor": {"x-function": {"params": [{"name": "path", "schema": {"type": "string"}}]}}, "#,
+        r#""x-static": {"open": {"x-function": {"params": [], "returns": {"type": "boolean"}}}}, "#,
+        r#""properties": { "#,
+        r#""read": {"x-function": {"params": [], "returns": {"type": "boolean"}}}, "#,
+        r#""write": {"x-function": {"params": [{"name": "value", "schema": {"type": "string"}}], "mutates": true}}, "#,
+        r#""noop": {"x-function": {"params": [], "mutates": false}} "#,
+        r#"} }"#,
+    );
+    let rendered = render_types(defs);
+    for needle in [
+        "fn read(&self) -> bool;",
+        "fn write(&mut self, value: &str);",
+        "fn noop(&self);",
+        "fn new(path: &str) -> Store;",
+        "fn open() -> bool;",
+    ] {
+        assert!(rendered.contains(needle), "缺少 `{needle}`：\n{rendered}");
+    }
+    assert!(
+        !rendered.contains("fn write(&self"),
+        "`mutates: true` MUST NOT 出 `&self`：\n{rendered}"
+    );
+}

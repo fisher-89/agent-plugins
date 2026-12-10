@@ -2,7 +2,7 @@
 
 ## Purpose
 
-定义契约判据面：`ArchiApiFindingKind` 十值封闭词汇与开放 `category`（七值含 `doc`，`doc` 只剩 `docMissing`）、按 `api` 状态分两支的十判据首错求值顺序、判据级三值档位与元素 `gate` 解耦（`error` 恰两项）、报告并列槽位 `apiFindings`（`api = declared` ∧ schema 在盘元素的判据进 `status`，其中 `error` 档进 `passed`；`docMissing` 永不纳管），以及判据的验证语料与报告数基线（`0 / 38`，分母 49）。
+定义契约判据面：`ArchiApiFindingKind` 十一值封闭词汇与开放 `category`（八值含 `doc`，`doc` 只剩 `docMissing`）、并列段 + 实现段的十一判据求值顺序、判据级二值档位与元素 `gate` 解耦（`error` = P1 六项恒有 + `apiMissing` 随元素有代码）、报告并列槽位 `apiFindings`（全部条目参与 `status`，其中 `error` 档进 `passed`），以及判据的验证语料与报告数基线（`0 / 38`，分母 49）。
 
 ## Requirements
 
@@ -10,17 +10,17 @@
 
 （标题沿用基线。本变更后 `gate` 连「档位候选」都不再是——判据面的档位唯一来源是 `severity(principle, element_fact)`，模型字段里没有任何一项能改变它。）
 
-十条判据的档位 SHALL 由**判据语义类别（四原则）与元素事实**派生（`severity(kind, element_has_code) -> ApiFindingSeverity`），MUST NOT 读元素的 `gate`、MUST NOT 引入配置项、环境变量或命令行 flag：
+十一条判据的档位 SHALL 由**判据语义类别（四原则）与元素事实**派生（`severity(kind, element_has_code) -> ApiFindingSeverity`），MUST NOT 读元素的 `gate`、MUST NOT 引入配置项、环境变量或命令行 flag：
 
 | 原则 | 判据 | 元素有代码 | 元素无代码 |
 |---|---|---|---|
-| **P1 结构 / 自相矛盾** | `apiShadowing` / `apiRefMissing` / `apiNestedCrossCrate` / `apiConstructorDeclared` / `apiUnexpected` | `error` | `error` |
+| **P1 结构 / 自相矛盾** | `apiShadowing` / `apiRefMissing` / `apiNestedCrossCrate` / `apiConstructorDeclared` / `apiRelationMismatch` / `apiUnexpected` | `error` | `error` |
 | **P2 有实现无声明** | `apiUndeclared` | `warn` | `warn` |
-| **P3 声明有、实现无** | `apiMissing` / `apiSignatureMismatch` | **`error`** | `warn`（「未激活」） |
+| **P3 声明有、实现无** | `apiMissing` | **`error`** | `warn`（「未激活」） |
 | **P4 声明有、资产无** | `docMissing` / `schemaMissing` | `warn` | `warn` |
 | 判不了 | `apiEntryMissing` | `warn` | `warn` |
 
-- **`error` 档由三项收为四项（本变更）**：`apiMissing` / `apiSignatureMismatch` / ① 家族的 `unfulfilledDeclaration` / `unusedDeclaration`（后两条为**漂移条目**，档位推导同源同函数，见 `desktop-archi-drift`「三类漂移与定级只看引入方」；其**语料单点归 `drift/mod_test.rs`**，本能力的 `api/check_test.rs` MUST NOT 重复）。**结构性安全网仍在**：P3 的 `error` 只在「元素有代码」时成立——新模块 / 预留元素恒 `warn`，契约先行的中间态不会被判红。
+- **`error` 档成员**：判据面 = P1 六项（恒 `error`）+ `apiMissing`（元素有代码时；无代码降 `warn`「未激活」）；漂移条目另有 ① 家族的 `unfulfilledDeclaration` / `unusedDeclaration`（**漂移条目**，档位推导同源同函数，见 `desktop-archi-drift`「三类漂移与定级只看引入方」；其**语料单点归 `drift/mod_test.rs`**，本能力的 `api/check_test.rs` MUST NOT 重复）。**结构性安全网仍在**：P3 的 `error` 只在「元素有代码」时成立——新模块 / 预留元素恒 `warn`，契约先行的中间态不会被判红。
 - **元素事实的判据 SHALL 单点**：`element_has_code` = 元素 `path` 下存在至少一个源文件（与扫描面同源：`walk_source_files` + 既有归属逻辑）。两条 MUST NOT：**MUST NOT 用 `entry` 可解析**（契约先行的新模块预声明 `entry` 时生成面会 `Resolved` 而文件不在盘）；**MUST NOT 包含「能编过」**（编译错归 `StaticCheck`，两个检查各管一段，否则同一缺陷在两处各报一次且 `ArchiCheck` 隐式依赖静态检查的结论）。
 - **「判不了」的降级信号**：P3 判据的取数面是 under-approx，「代码里没有」是缺席证据而非反证（宏 / 动态 import / glob / 内联限定路径 / 泛型 bound / 间接装配）。引用方文件的扫描命中 `scan.unresolved[]` ⇒ 该条 SHALL 降 `warn` 并在 `message` 点名命中的 file / message；与 `apiEntryMissing` 报「判不了」同构。
 - **`ApiFindingSeverity` 由三值收为二值**：`Warn` / `Error`（`ALL` 长度 3 → 2，`as_str` 词面不变）；`Off` 退役——它的唯一成员 `apiUndeclared` 已归 P2，「登记但不上报」不再有合法形态。**「收紧路径」随之消失**：不再需要「一类判据一个 change 收紧 `severity()`」，收紧只能通过改判据的**语义类别**（那是一次设计决策，不是一个档位开关）。
@@ -68,7 +68,7 @@
   passed = errors 空 ∧ model.structuralErrors 空 ∧ error 档 apiFindings 空
   ```
 
-  三个合取项逐字保留；变的只是 `error` 档的成员（P3 家族四条）。`warn` 档条目（含 `docMissing` / `schemaMissing` / `apiUndeclared`）MUST NOT 影响 `passed`。
+  三个合取项逐字保留；变的只是 `error` 档的成员（P3 家族三条：`apiMissing` + ① 家族 `unfulfilledDeclaration` / `unusedDeclaration`）。`warn` 档条目（含 `docMissing` / `schemaMissing` / `apiUndeclared`）MUST NOT 影响 `passed`。
   - **不变量**：`status == errors ⟺ passed == false` SHALL 恒成立——`apiFindings` 的 `error` 档是唯一能把 `status` 抬到 `errors` 的契约面路径，且它同时进 `passed`（无旁路）。
 - **`derive_status` 分档**：`warnings` 分支条件收为「`warnings[]` 非空 **或** `apiFindings` 非空且无 `error` 档」；`errors` 分支为「`errors[]` 非空 **或** 结构错 **或** `apiFindings` 含 `error` 档」；`skipped` / `noChanges` 的先后序与语义逐字不变。
 - **聚合与稳定序**：`apiFindings` SHALL 按 `(kind, element, target)` 稳定排序（同 `kind` 内按元素 FQN 字典序），使报告可逐字 diff；命中点复用 `occurrences` 聚合。
@@ -79,8 +79,8 @@
 
 #### Scenario: 稳定序与聚合
 
-- **WHEN** 同一元素对的三处签名不一致被三处命中，另有两处 `schemaMissing` 命中不同元素
-- **THEN** 签名条目恰一条（`occurrences` 含 3 项），`schemaMissing` 各元素一条；整体排序为 `(kind, element, target)` 稳定序，两次运行逐字相同
+- **WHEN** 同一元素声明 3 个 op 而代码全都未导出，另有两个元素各命中一条 `schemaMissing`
+- **THEN** `apiMissing` 恰一条（`occurrences` 含 3 项），`schemaMissing` 各元素一条；整体排序为 `(kind, element, target)` 稳定序，两次运行逐字相同
 
 #### Scenario: 命令面与门禁面同源
 
@@ -118,7 +118,7 @@
 - **首错改写与词汇收缩会改动金样读数**：三值删除后，含这三种判据的 case 条目数下降乃**预期**；每条变化 SHALL 在 change 留痕中说明成因。代码注释里「与 ① 独立、MUST NOT 与 ② 双报」一类纪律句 MUST 同批改写。
 - **MUST NOT 把本仓模型与资产塞进 crate 语料**逐字沿用；`reports/archi/` 是门禁运行时产物（不入库、不作判红面）。
 - **末行归零的前提（必须说准）**：「全 0」的前提是**按现有实现写接口定义**——schema 里只声明已有的 op / 类型，未写的归 `apiUndeclared`（`off`，不产出）。若反过来「先写 schema 再补实现」，`apiMissing`（`error`）会立刻红——这正是 `error` 档的用途。
-- **语料覆盖的已知缺口（就地留痕）**：判定面用例**不新增 sidecar 文件**（撞上既有计数断言），其正反例落在既有文件内；因此「十判据各自正反例」一句 MUST NOT 被读成「十判据各有独立语料文件」。兜底只剩两层——crate 级 `corpus/drift/` 金样（不经本仓模型）与本仓实测留痕。
+- **语料覆盖的已知缺口（就地留痕）**：判定面用例**不新增 sidecar 文件**（撞上既有计数断言），其正反例落在既有文件内；因此「十一判据各自正反例」一句 MUST NOT 被读成「十一判据各有独立语料文件」。兜底只剩两层——crate 级 `corpus/drift/` 金样（不经本仓模型）与本仓实测留痕。
 - **生成器正确性由自身单测守护**：`verify`（零 diff + 编译器）覆盖不到生成器自身的 bug——渲染、装配、抽取三面各有逐字段断言。
 
 #### Scenario: 契约面未启用时零判据
@@ -190,7 +190,7 @@
 #### Scenario: 与既有漂移词汇互不混用
 
 - **WHEN** 审查 `ArchiApiFindingKind` 与 `ArchiDriftKind` / `ArchiCheckStatus`
-- **THEN** 三组词汇各自单点定义、互不复用；`ArchiDriftKind::ALL` 为七值（两新值为 `unfulfilledDeclaration` / `unusedDeclaration`，见 `desktop-archi-drift`）
+- **THEN** 三组词汇各自单点定义、互不复用；`ArchiDriftKind::ALL` 为八值（词表见 `desktop-archi-drift`）
 
 #### Scenario: none 元素不再报入口缺失
 
@@ -333,7 +333,7 @@ pair 锚点（不进元素循环，与元素锚点并列、互不挤占）
 
 - **唯一合法修复 = 改代码追上契约**：`apiMissing` 的对象是「接口定义已声明而代码未兑现」。故其修复动作 SHALL 恰为「改实现（导出 / 实现体）使代码满足 `<叶段>.schema.json`」。该路径 MUST NOT 需要改契约、MUST NOT 需要改本能力的任何判据。`apiRelationMismatch` 的修复路径不同：在模型关系里改引公共导出名（或先在目标接口导出）——两者 MUST NOT 互相冒充。
 - **改契约不再是修复路径**：实现相位对 `<archi_models_dir>/**` 的手改由**会话级相位锁**拒绝（锁面与拒串归 `desktop-write-protection`「会话级写入禁区（相位锁）」）⇒「改 schema 迎合代码」在结构上不可达。若实现方判定契约写错或不可实现，正确动作是 `backtrack` 回 `dev-design` 修订契约（或请用户改用架构页会话），此时该判据的消失属**契约变更的结果**，不属实现相位的修复动作。
-- **判据面词汇**：`ArchiApiFindingKind` 十一值、`error` 档 = `apiMissing` + P1 六项（含 `apiRelationMismatch`）、`docMissing` 恒 `warn` 且永不纳管、`status == errors ⟺ passed == false` 的不变量、报告并列槽位 `apiFindings`——逐字不改。签名判据（`apiSignatureMismatch`）退出词汇。
+- **判据面词汇**：`ArchiApiFindingKind` 十一值、`error` 档 = `apiMissing` + P1 六项（含 `apiRelationMismatch`）、`docMissing` 恒 `warn`、只抬 `warnings` 且不影响 `passed`、`status == errors ⟺ passed == false` 的不变量、报告并列槽位 `apiFindings`——逐字不改。签名判据（`apiSignatureMismatch`）退出词汇。
 - **不得以「实现相位不能改契约」为由放松判据**：MUST NOT 把判据降档、MUST NOT 把 `error` 档移出 `passed`、MUST NOT 为「起草期生成的 `.i.rs` 在 implement 补齐之前编译不过」加白名单——`error` 档在 implement 期变红是**设计意图**（契约先行、实现跟上）。
 
 #### Scenario: 实现未兑现时红且修复路径唯一
@@ -346,10 +346,10 @@ pair 锚点（不进元素循环，与元素锚点并列、互不挤占）
 - **WHEN** 实现方发现 schema 声明的签名不可实现，先在 `implement` 相位尝试 `write` 该 `.schema.json`
 - **THEN** 写入被拒绝（契约串给出三条出路）；处置路径为「停下说明冲突 → 用户决定 `backtrack` 回 `dev-design` 修订契约」；修订后重跑两相位，判据按新契约求值——判据面零新增 kind、零档位变化
 
-#### Scenario: 判据与读数逐字不变
+#### Scenario: 判据面词汇与读数现状
 
-- **WHEN** 对照变更前后的 `ArchiApiFindingKind::ALL`、`error` 档成员、`category` 七值、`passed` 三合取与基线读数
-- **THEN** 全部逐值相等（`error` 档 = `apiMissing` + P1 六项；`docMissing` 仍 `warn` 且不纳管；基线 `0 / 38`、分母 49 的口径不变；签名判据已退役）
+- **WHEN** 审查 `ArchiApiFindingKind::ALL`、`error` 档成员、`category` 八值、`passed` 三合取与基线读数
+- **THEN** `ALL` 恰十一值；`error` 档 = `apiMissing` + P1 六项；`apiRelationMismatch` 落 `relation`；`docMissing` 仍 `warn`、只抬 `warnings` 且不影响 `passed`；基线 `0 / 38`、分母 49 的口径不变；`apiSignatureMismatch` 零命中
 
 ### Requirement: 透传条目退出 `apiMissing` 的类型面（判据读同一透传谓词）
 
@@ -357,7 +357,7 @@ pair 锚点（不进元素循环，与元素锚点并列、互不挤占）
 
 - **判据 SHALL 读同一谓词**：透传分类的唯一实现归 `desktop-archi-api`（定义在接口面，`apiMissing` 的类型面、`Contract` 投影与两个渲染器的分流共用它），本能力 MUST NOT 另写一份（例如「`$ref` 恰一键」这种局部判据——它会让「`$ref` + 注记」的条目重新掉回声明集）。
 - **注记不改变分类**：`description` / `$comment` / `title` / `examples` / `x-common` 与 `$ref` 并存时，该条目仍是透传条目，`apiMissing` 的读数与不带注记时**逐字相同**（注记不是定义，也不是断言）。
-- **判据面零新增**：`ArchiApiFindingKind` 十一值、`severity()` 三档、`category` 八值、declared 支四步首错序、`occurrences.line = 0` 口径逐字不变；本要求 MUST NOT 引入新 kind、新档位或新的求值顺序。
+- **判据面零新增**：`ArchiApiFindingKind` 十一值、`severity()` 二档、`category` 八值、declared 支四步首错序、`occurrences.line = 0` 口径逐字不变；本要求 MUST NOT 引入新 kind、新档位或新的求值顺序。
 - **坏形态在装载期死**：`$ref` 与其他结构关键字并存的条目（本地别名、`$ref` + `type` 等）由装载期 `validate_schema` 判 `ApiError` 停摆，判据面结构上收不到——MUST NOT 为它们产出半真 `apiFindings`。
 
 #### Scenario: 注记与 `$ref` 并存不产 `apiMissing`
