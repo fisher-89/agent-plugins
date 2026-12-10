@@ -458,7 +458,7 @@ pub fn render_all(root: &Path, snapshot: &ApiSnapshot) -> Result<Vec<GeneratedFi
             // 可见性分档的唯一来源：`package` = 公共边界（`pub use`），`module` /
             // `composite` = crate 内部（`pub(crate) use`）。生成物类型本身恒 `pub`。
             is_public: element.kind == ElementKind::Package,
-            modules: module_refs(contract, &elements, kind),
+            modules: module_refs(root, contract, &elements, kind, &entry),
         };
         let content =
             emit::render_target(&target, contract, schema_value, &meta, &snapshot.schemas)?;
@@ -767,11 +767,12 @@ fn ref_projection(root: &Path, fqn: &str, entry: Option<&str>) -> ArchiApiRef {
 /// 接口的透传目标查表（键 = 目标元素 FQN，值 = 该元素根的 [`ModuleRef`]，D40）。
 ///
 /// 查表属调用方：`render_all` 手上已有元素表，逐条把 `reexports` 的目标 FQN 经
-/// [`paths::module_name`] 与 [`paths::rust_module_path`] 各算一次；模型里没有的目标不入
-/// 表——渲染器据此只出 `// 透传自 <FQN>` 注释（MUST NOT 退化到 FQN 派生）。
+/// [`paths::rust_module_path`] / [`paths::ts_import_specifier`] 各算一次；模型里没有的
+/// 目标、Rust 模块路径非法、TS 目标无可用入口的目标不入表——渲染器据此只出
+/// `// 透传自 <FQN>` 注释（MUST NOT 退化到 FQN 派生）。
 ///
 /// **形态筛选按语言分列（「路径值进目标语言源码」的安全边界，本函数是唯一落点）**：
-/// `ModuleRef` 的两个字段都会落进目标语言源码，而两语言的约束不同——
+/// `ModuleRef` 的字段都会落进目标语言源码，而两语言的约束不同——
 /// - **Rust**：`pub use <模块路径>::<名>` 的**每一段**都是**语法位置**，只接受标识符。
 ///   任一段非法即产出 `pub use crate::welcome-view.tsx::X;` 一类**不可编译文本** ⇒
 ///   [`paths::rust_module_path`] 返回 `None` 的目标**不入表**（降级为注释，与「模型里没有
@@ -780,17 +781,19 @@ fn ref_projection(root: &Path, fqn: &str, entry: Option<&str>) -> ArchiApiRef {
 ///   Rust 关键字**（`crate` / `self` / `super` / `loop` 一类进语法位置同样不可编译，而
 ///   产出 `r#loop` 是第二形态、MUST NOT，D50）。
 /// - **TS**：`from '<specifier>'` 落在**字符串字面量**里，任意文本都有安全形态（渲染器经
-///   `emit::ts::ts_string_literal` 转义），且带扩展名的末段（`views/architecture.tsx` →
-///   `./architecture.tsx.i`）本就是**合法且必需**的 TS 引用形式 ⇒ **零筛选**。拿 Rust 的
-///   标识符判据去筛 TS 会误杀前端 barrel 对单文件组件元素的合法透传。
+///   `emit::ts::ts_string_literal` 转义）⇒ **零字符集筛选**。specifier 由来源与目标**入口**
+///   逐段求相对路径（同目录 `./<目标入口主干>.i`）；目标无可用入口（`none` / 未声明）
+///   即没有生成物可 import ⇒ 不入表（降级为注释）。
 ///
 /// **MUST NOT 在此改名 / 清洗末段**：那是第二套命名（D40 的射程），也是「静默错配」的来源。
 /// **MUST NOT 在渲染期重复判定形态**：本函数是唯一形态闸（在盘实测 `render_all` 是它唯一
 /// 调用点），落点面因此零二次校验（D40 / D41 / D45 同款纪律）。
 fn module_refs(
+    root: &Path,
     contract: &Contract,
     elements: &[ArchiElement],
     kind: paths::GeneratedKind,
+    source_entry: &str,
 ) -> BTreeMap<String, ModuleRef> {
     let mut modules: BTreeMap<String, ModuleRef> = BTreeMap::new();
     for target in contract.reexports.values() {
@@ -803,26 +806,32 @@ fn module_refs(
         let Some(element) = elements.iter().find(|candidate| candidate.fqn == fqn) else {
             continue;
         };
-        let Some(element_root) = paths::main_root(&element.path) else {
-            continue;
-        };
-        let name = paths::module_name(&element_root);
-        // 空末段（`"./"` 归一后）在两语言下都「没有模块名可派生」——语言无关的退化，与
-        // 「模型里没有该元素」同一条降级通路（不是字符集判据）。
-        if name.is_empty() {
-            continue;
-        }
-        let module_path = paths::rust_module_path(&element_root);
-        // Rust 侧 `module_path` 的全部段都要进语法位置：任一段非法（含 crate 目录形态
-        // 之外的末段）即不入表，降级为注释。TS 侧只读 `name`（字符串字面量，零筛选）。
+        let module_path = paths::main_root(&element.path)
+            .and_then(|element_root| paths::rust_module_path(&element_root));
+        // Rust 侧 `module_path` 的全部段都要进语法位置：任一段非法即不入表，降级为注释。
         if kind == paths::GeneratedKind::Rust && module_path.is_none() {
             continue;
         }
+        let ts_specifier = if kind == paths::GeneratedKind::TypeScript {
+            let paths::EntryState::Resolved {
+                entry: target_entry,
+                ..
+            } = paths::generation_entry(root, element)
+            else {
+                continue;
+            };
+            match paths::ts_import_specifier(source_entry, &target_entry) {
+                Some(specifier) => Some(specifier),
+                None => continue,
+            }
+        } else {
+            None
+        };
         modules.insert(
             fqn.to_owned(),
             ModuleRef {
-                name,
                 module_path: module_path.unwrap_or_default(),
+                ts_specifier,
                 // 透传可见性跟随**目标**元素：内部 module 的类型只做 crate 内重导出，
                 // 不因某个 package 引用它而变成外部可见。
                 is_public: element.kind == ElementKind::Package,

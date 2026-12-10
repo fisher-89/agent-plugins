@@ -38,7 +38,6 @@ use super::{declared_ops, local_defs, notice_lines, reexport_defs, EmitTarget, M
 use crate::api::contract::{is_constructor, Contract, X_CONSTRUCTOR, X_STATIC};
 use crate::api::extract::{nullable_breakdown, Position};
 use crate::api::naming;
-use crate::api::paths::{self, EntryForm};
 use crate::api::{protocol_key, reexport_target, ref_name, union_choices, ApiMeta, CommonRule};
 
 /// TS 字符串字面量的唯一转义点（D45 闸二）：产出**单引号**串。
@@ -100,15 +99,13 @@ pub fn ts_comment_text(text: &str) -> String {
 ///
 /// **唯一出口**（D46）：入口形态与透传查表由 [`EmitTarget`] 给定——本模块只有这一个
 /// 模块级渲染导出，MUST NOT 另立「空 scope 的退化形态」孪生（退化关系由调用方传空
-/// `modules` + `EntryForm::SubdirModule` 的 `EmitTarget` 表达）。
+/// `modules` 的 `EmitTarget` 表达）。
 ///
-/// **零形态推导**（D41）：specifier 形态取 [`EmitTarget::form`]（调用方经
-/// `paths::entry_state` 的 `Resolved` 求出），本函数 MUST NOT 自行判断「末段是否含 `.`」
-/// ——那是入口解析链的判据，两套判据必然漂移。
-/// **零 FQN 派生**（D40）：透传条目的 `<name>` 取 [`ModuleRef::name`]（目标元素根路径
-/// 末段），查不到目标即只出注释、不产 specifier——MUST NOT 退化到 FQN 末段。
-/// specifier 值仍由 [`paths::ts_import_specifier`] 产出（零手算 `../` 层数）——**其
-/// 入口同级的真值待前端契约变更接线**，本期输出 MUST NOT 当既有真值（本仓零 `.i.ts`）。
+/// **零形态推导**（D41）：specifier 取 [`ModuleRef::ts_specifier`]（调用方经
+/// [`crate::api::paths::ts_import_specifier`] 按来源 / 目标入口求出），本函数 MUST NOT 自行拼
+/// `../` 层数或判断入口形态——那是路径派生链的判据，两套判据必然漂移。
+/// **零 FQN 派生**（D40）：查不到目标即只出注释、不产 specifier——MUST NOT 退化到 FQN
+/// 末段。
 ///
 /// **五参**：末位是「目标元素 FQN → 接口原文」的只读解析表（与 Rust 侧签名对齐，避免
 /// 分派器长两套形态）——TS 侧结构上不用它（无 facet 递归、无 `$ref` 可解析性判定）。
@@ -119,7 +116,7 @@ pub fn render(
     target: &EmitTarget,
     _schemas: &BTreeMap<String, Value>,
 ) -> String {
-    render_scope(contract, schema, meta, target.form, &target.modules)
+    render_scope(contract, schema, meta, &target.modules)
 }
 
 /// 生成物的使用说明（头注释的后半段）：值归手写 `.ts`、按本文件的类型标注。
@@ -138,7 +135,6 @@ fn render_scope(
     contract: &Contract,
     schema: &Value,
     meta: &ApiMeta,
-    form: EntryForm,
     modules: &BTreeMap<String, ModuleRef>,
 ) -> String {
     let mut out = String::new();
@@ -198,15 +194,18 @@ fn render_scope(
             continue;
         };
         let Some(module) = modules.get(&target) else {
-            // 目标元素不在模型里 → 模块名无从派生（MUST NOT 退化到 FQN 末段）
+            // 目标元素不在模型里 / 无可用入口 → 无生成物可 import（MUST NOT 退化到 FQN）
             out.push_str(&format!("// 透传自 {}\n\n", ts_comment_text(&target)));
             continue;
         };
-        // specifier 的 `<name>` 只来自调用方查表，但**末段是任意文本**（模型里的元素根可带
-        // 扩展名 / 引号 / 反斜杠 / 换行）⇒ 拼进单引号串必先经本文件唯一的字面量转义点
-        // （D45 闸二；`from '<裸拼>'` 形态即该闸在 TS 侧的落点，D48 ② 把它改为经
-        // `ts_string_literal` 产出，与 `enum` 成员、`const` 值同一条纪律）。
-        let specifier = ts_string_literal(&paths::ts_import_specifier(form, &module.name));
+        let Some(specifier) = module.ts_specifier.as_deref() else {
+            // TS 侧 specifier 由入口到入口派生；缺失即不可 import（同一条注释降级通路）
+            out.push_str(&format!("// 透传自 {}\n\n", ts_comment_text(&target)));
+            continue;
+        };
+        // specifier 是路径文本，可能含引号 / 反斜杠 / 换行 ⇒ 拼进单引号串前必先经本文件
+        // 唯一的字面量转义点（D45 闸二）。
+        let specifier = ts_string_literal(specifier);
         out.push_str(&format!(
             "// 透传自 {}\nexport type {{ {name} }} from {specifier};\n\n",
             ts_comment_text(&target)

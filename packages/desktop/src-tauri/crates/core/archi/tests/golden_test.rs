@@ -1646,28 +1646,42 @@ fn api_class_missing判据条数与类别() {
 struct EmitCase {
     /// case 目录名（`expected/` 之外）
     case: &'static str,
-    /// 应生成集（同一契约的 Rust + TS 两份，按字典序）
+    /// 应生成集（按字典序；只含 `rust` / `ts` 勾选的语言）
     files: &'static [&'static str],
+    /// 是否渲染 Rust
+    rust: bool,
+    /// 是否渲染 TS
+    ts: bool,
 }
 
-/// 生成物语料登记面（3 case × 双语言：class 内联 / 内部定义 / 深度 2 透传）。
+/// 生成物语料登记面（4 case：class 内联 / 内部定义 / 深度 2 透传 Rust / 深度 2 透传 TS）。
+///
+/// 透传语料按语言拆两份：入口扩展名决定「Rust 源入口」与「TS 源入口」，契约与模型
+/// 其余内容逐字相同——同一份 schema 的两侧形态各自钉住，互不借用对方的入口。
 const EMIT_CASES: &[EmitCase] = &[
     EmitCase {
         case: "class-inline",
         files: &["src/mod/mod.i.rs", "src/mod/mod.i.ts"],
+        rust: true,
+        ts: true,
     },
     EmitCase {
         case: "internal-defs",
         files: &["src/mod/mod.i.rs", "src/mod/mod.i.ts"],
+        rust: true,
+        ts: true,
     },
     EmitCase {
         case: "nested-ref",
-        files: &[
-            "src/api/drift/mod.i.rs",
-            "src/api/drift/mod.i.ts",
-            "src/api/mod.i.rs",
-            "src/api/mod.i.ts",
-        ],
+        files: &["src/api/drift/mod.i.rs", "src/api/mod.i.rs"],
+        rust: true,
+        ts: false,
+    },
+    EmitCase {
+        case: "nested-ref-ts",
+        files: &["src/api/drift/mod.i.ts", "src/api/mod.i.ts"],
+        rust: false,
+        ts: true,
     },
 ];
 
@@ -1775,12 +1789,16 @@ fn run_emit_case(expectation: &EmitCase) -> Vec<(String, String)> {
         else {
             continue;
         };
-        for kind in [
-            archi::api::paths::GeneratedKind::Rust,
-            archi::api::paths::GeneratedKind::TypeScript,
-        ] {
-            // 透传查表：跨元素 `$ref` 的目标经 `paths` 单点派生（`render_all` 同源），
-            // 语料因此可覆盖深度 2 的模块路径。
+        let mut kinds = Vec::new();
+        if expectation.rust {
+            kinds.push(archi::api::paths::GeneratedKind::Rust);
+        }
+        if expectation.ts {
+            kinds.push(archi::api::paths::GeneratedKind::TypeScript);
+        }
+        for kind in kinds {
+            // 透传查表：Rust 取路径段模块路径、TS 取来源 / 目标入口的相对 specifier
+            // （与 `render_all` 同源），语料因此可覆盖深度 2 的模块路径。
             let mut modules = std::collections::BTreeMap::new();
             for target in contract.reexports.values() {
                 let Some(fqn) = target.as_str() else {
@@ -1790,23 +1808,32 @@ fn run_emit_case(expectation: &EmitCase) -> Vec<(String, String)> {
                 else {
                     continue;
                 };
-                let Some(first) = target_element.path.first() else {
-                    continue;
-                };
-                let root = archi::api::paths::normalize_root(first);
-                let name = archi::api::paths::module_name(&root);
-                if name.is_empty() {
-                    continue;
-                }
-                let module_path = archi::api::paths::rust_module_path(&root);
+                let module_path = target_element.path.first().and_then(|first| {
+                    archi::api::paths::rust_module_path(&archi::api::paths::normalize_root(first))
+                });
                 if kind == archi::api::paths::GeneratedKind::Rust && module_path.is_none() {
                     continue;
                 }
+                let ts_specifier = if kind == archi::api::paths::GeneratedKind::TypeScript {
+                    let archi::api::paths::EntryState::Resolved {
+                        entry: target_entry,
+                        ..
+                    } = archi::api::paths::generation_entry(stage.root(), target_element)
+                    else {
+                        continue;
+                    };
+                    match archi::api::paths::ts_import_specifier(&entry, &target_entry) {
+                        Some(specifier) => Some(specifier),
+                        None => continue,
+                    }
+                } else {
+                    None
+                };
                 modules.insert(
                     fqn.to_owned(),
                     archi::api::emit::ModuleRef {
-                        name,
                         module_path: module_path.unwrap_or_default(),
+                        ts_specifier,
                         is_public: target_element.kind == archi::dto::ElementKind::Package,
                     },
                 );
@@ -1965,7 +1992,7 @@ fn 生成物语料目录与登记面互为镜像() {
     );
     let dangling: Vec<&String> = registered.difference(&on_disk).collect();
     assert!(dangling.is_empty(), "登记了不存在的 case：{dangling:?}");
-    assert_eq!(registered.len(), 3, "生成物语料 3 个 case（语料维度封闭）");
+    assert_eq!(registered.len(), 4, "生成物语料 4 个 case（语料维度封闭）");
 }
 
 /// 边界：生成物快照非空且带生成器头注释——同一 case 的 `.i.rs` / `.i.ts` 双份在案；
@@ -2067,14 +2094,14 @@ fn 生成物金样形状锚() {
         !rust_nested.contains("crate::drift::Type"),
         "MUST NOT 只取目标元素根末段（旧口径 `crate::drift`）"
     );
-    // 同一份 schema 双语言渲染；TS specifier 仍是 §11.2-5 的待接线占位
-    // （`../<name>.i`），接线时同批重写本断言与快照。
-    let ts_nested = find("nested-ref", "src/api/mod.i.ts");
+    // 透传语料按语言拆两份：`nested-ref` 走 Rust 模块路径、`nested-ref-ts` 走
+    // 入口到入口 specifier（契约 / 模型其余内容逐字相同，仅入口文件名不同）。
+    let ts_nested = find("nested-ref-ts", "src/api/mod.i.ts");
     assert!(
-        ts_nested.contains("export type { Type } from '../drift.i';"),
-        "TS 透传产物与 Rust 同源（目标 `Type` 出线）"
+        ts_nested.contains("export type { Type } from './drift/mod.i';"),
+        "TS 透传 specifier 按入口到入口派生（深度 2）"
     );
-    let ts_child = find("nested-ref", "src/api/drift/mod.i.ts");
+    let ts_child = find("nested-ref-ts", "src/api/drift/mod.i.ts");
     assert!(
         ts_child.contains("export interface Type"),
         "目标元素的 TS 类型自身照常生成"

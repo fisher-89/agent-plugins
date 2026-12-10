@@ -5,5 +5,5 @@
 // function 手写 `const <f>: <F> = …`
 
 // 透传自 App.Mod.Drift
-export type { Type } from '../drift.i';
+export type { Type } from './drift/mod.i';
 

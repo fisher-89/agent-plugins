@@ -45,7 +45,7 @@ use crate::dto::{ArchiElement, EntryAbsence};
 pub(crate) const ENTRY_NONE: &str = "none";
 
 /// 入口形态（封闭三值）：只由**入口自身**派生（[`form_of`]），供 `EmitTarget.form`
-/// （TS 侧形态位；`ts_import_specifier` 待接线）。
+/// （入口形态投影；TS specifier 由入口到入口派生，见 [`ts_import_specifier`]）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EntryForm {
     /// `<dir>/src/lib.rs`（crate 形态）
@@ -601,17 +601,69 @@ fn form_of(entry: &str) -> EntryForm {
     EntryForm::SingleFile
 }
 
-/// TS 侧 `import type` 路径的单点产出（目录形态 `../<name>.i`、单文件形态
-/// `./<name>.i`）。
+/// TS 侧 `import type` 路径的单点产出：由**来源入口**与**目标入口**逐段求相对路径，
+/// 返回 `<相对目录>/<目标入口主干>.i`（无 `.ts` 扩展；同目录以 `./` 起手）。
 ///
-/// **待接线留白**：入口同级规则（同目录 `./<目标入口主干>.i`、跨目录由入口到入口派生）
-/// 归前端契约变更；当前输出 MUST NOT 被当作既有真值——本仓 `.i.ts` 生成物为零，该规则
-/// 此刻无实例可验。
-pub fn ts_import_specifier(form: EntryForm, name: &str) -> String {
-    match form {
-        EntryForm::Crate | EntryForm::SubdirModule => format!("../{name}.i"),
-        EntryForm::SingleFile => format!("./{name}.i"),
+/// - `src/api/mod.ts` → `src/api/drift/mod.ts` ⇒ `./drift/mod.i`
+/// - `src/api/mod.ts` → `src/other/index.ts` ⇒ `../other/index.i`
+/// - `src/api/mod.ts` → `src/api/input.ts` ⇒ `./input.i`
+///
+/// 入参须为 TypeScript 源入口；形态非法（绝对路径 / 盘符 / `..` / 空段 / 空串）⇒
+/// `None`——调用方据此只出 `// 透传自 <FQN>` 注释，不产悬空 import。
+pub fn ts_import_specifier(from_entry: &str, to_entry: &str) -> Option<String> {
+    let from = normalize_root(from_entry);
+    let to = normalize_root(to_entry);
+    if language_of(&from) != Language::TypeScript || language_of(&to) != Language::TypeScript {
+        return None;
     }
+    let from_dir = entry_dir(&from)?;
+    let target = generated_rel(&to, GeneratedKind::TypeScript)?;
+    let target = target.strip_suffix(".ts")?;
+    Some(relative_path(&from_dir, target))
+}
+
+/// 入口文件的目录（repo 相对，无尾 `/`；根目录 = 空串）。
+fn entry_dir(entry: &str) -> Option<String> {
+    let normalized = checked_root(entry)?;
+    Some(match normalized.rsplit_once('/') {
+        Some((directory, _)) => directory.to_owned(),
+        None => String::new(),
+    })
+}
+
+/// 从 `from_dir` 目录到目标文件 `to_file` 的相对路径（`./` / `../` 单点；`to_file` 已含
+/// 目标主干与 `.i` 后缀）。两侧段都来自已过 `checked_root` 的 repo 相对入口。
+fn relative_path(from_dir: &str, to_file: &str) -> String {
+    let from: Vec<&str> = from_dir
+        .split('/')
+        .filter(|segment| !segment.is_empty())
+        .collect();
+    let (to_dir, file) = to_file
+        .rsplit_once('/')
+        .map_or(("", to_file), |(directory, file)| (directory, file));
+    let to: Vec<&str> = to_dir
+        .split('/')
+        .filter(|segment| !segment.is_empty())
+        .collect();
+    let common = from
+        .iter()
+        .zip(to.iter())
+        .take_while(|(left, right)| left == right)
+        .count();
+    let mut out = String::new();
+    if from.len() == common {
+        out.push_str("./");
+    } else {
+        for _ in common..from.len() {
+            out.push_str("../");
+        }
+    }
+    for segment in &to[common..] {
+        out.push_str(segment);
+        out.push('/');
+    }
+    out.push_str(file);
+    out
 }
 
 /// 跨文件 `$ref` 的相对前缀：由两侧**分层目录段**逐段求相对路径（同目录 → `./`、

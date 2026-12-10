@@ -41,16 +41,16 @@ use super::{reexport_target, ref_name, short_digest, ApiError, ApiMeta};
 
 /// 单份生成物的渲染目标（语言 + 入口形态 + 透传查表）。
 ///
-/// **形态与透传命名由调用方给**（D40 / D41）：渲染器只读字段、零派生、零读模型。
+/// **形态与透传路径由调用方给**（D40 / D41）：渲染器只读字段、零派生、零读模型。
 /// 落点路径与元素根**不是渲染入参**（D58）：生成物落点由调用方直接写进
-/// [`super::GeneratedFile`]，TS specifier 只由 [`EmitTarget::form`] 与
-/// [`ModuleRef::name`] 决定。
+/// [`super::GeneratedFile`]，TS specifier 由 [`ModuleRef::ts_specifier`] 决定（入口到入口
+/// 的相对路径由 [`super::paths::ts_import_specifier`] 单点产出）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EmitTarget {
     /// 生成物语言（决定渲染器）
     pub kind: GeneratedKind,
-    /// 入口形态（调用方经 [`super::paths::entry_state`] 的 `Resolved` 求出；渲染器零
-    /// 形态推导）
+    /// 入口形态（调用方经 [`super::paths::entry_state`] 的 `Resolved` 求出；保留为调用方
+    /// 事实，渲染器零形态推导、零消费）
     pub form: EntryForm,
     /// 本元素是否为 `package`（公共边界）：决定实现文件的重导出形态
     /// （`pub use api_gen::{...}` vs `pub(crate) use api_gen::{...}`）
@@ -59,18 +59,22 @@ pub struct EmitTarget {
     pub modules: BTreeMap<String, ModuleRef>,
 }
 
-/// 一条透传目标的三项事实（D40 的唯一承载形态）：TS 侧读 [`ModuleRef::name`]、
-/// Rust 侧读 [`ModuleRef::module_path`] 与 [`ModuleRef::is_public`]，互不派生。
+/// 一条透传目标的三项事实（D40 的唯一承载形态）：Rust 侧读
+/// [`ModuleRef::module_path`] 与 [`ModuleRef::is_public`]、TS 侧读
+/// [`ModuleRef::ts_specifier`]，互不派生。
 ///
-/// **MUST NOT 合并为单字符串**：`name`（目标元素根路径末段）与 `module_path`（该根相对
-/// crate `src/` 的逐段模块路径）是两个不同事实，`is_public`（目标是否公共边界）是第三个
-/// ——塞进一个字符串就得让渲染器再切一次，那正是 D40 要消灭的二次派生。
+/// **MUST NOT 合并为单字符串**：Rust 模块路径（目标根相对 crate `src/` 的逐段路径）与
+/// TS import specifier（来源生成物到目标生成物的相对路径）是两个语言事实，`is_public`
+/// （目标是否公共边界）是第三个——塞进一个字符串就得让渲染器再切一次，那正是 D40 要消灭
+/// 的二次派生。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModuleRef {
-    /// 目标元素根路径末段（由 [`super::paths::module_name`] 产出）
-    pub name: String,
-    /// 目标元素根的 Rust 模块路径（由 [`super::paths::rust_module_path`] 产出）
+    /// 目标元素根的 Rust 模块路径（由 [`super::paths::rust_module_path`] 产出；TS 渲染
+    /// 不读，可为空串）
     pub module_path: String,
+    /// TS 侧 import specifier（由 [`super::paths::ts_import_specifier`] 按来源 / 目标入口
+    /// 产出；Rust 渲染不读，为 `None`）——目标无可用入口时也 `None`
+    pub ts_specifier: Option<String>,
     /// 目标元素是否为 `package`（公共边界）：决定透传的
     /// `pub use` / `pub(crate) use`——内部 `module` 的类型不对外提升
     pub is_public: bool,

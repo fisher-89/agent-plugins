@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "App.Mod.Drift.schema.json",
+  "title": "App.Mod.Drift",
+  "$defs": {
+    "Type": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": ["id"]
+    }
+  },
+  "properties": {
+    "Type": {
+      "$ref": "#/$defs/Type"
+    }
+  }
+}

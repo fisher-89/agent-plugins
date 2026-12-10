@@ -581,8 +581,8 @@ fn render的透传pub_use() {
         modules.insert(
             fqn.to_owned(),
             ModuleRef {
-                name: path.rsplit("::").next().unwrap_or(path).to_owned(),
                 module_path: path.to_owned(),
+                ts_specifier: None,
                 is_public: true,
             },
         );
@@ -662,8 +662,8 @@ fn 透传可见性跟随目标元素() {
     modules.insert(
         "App.Frontend.Components.Agent.Input".to_owned(),
         ModuleRef {
-            name: "input".to_owned(),
             module_path: "crate::input".to_owned(),
+            ts_specifier: None,
             is_public: false,
         },
     );
@@ -1384,8 +1384,8 @@ fn render零异名孪生() {
     filled.modules.insert(
         "App.Core.A".to_owned(),
         ModuleRef {
-            name: "a".to_owned(),
             module_path: "crate::a".to_owned(),
+            ts_specifier: None,
             is_public: true,
         },
     );

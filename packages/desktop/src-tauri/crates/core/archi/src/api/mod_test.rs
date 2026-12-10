@@ -1071,9 +1071,10 @@ fn render_all空产出两形态() {
 }
 
 /// 正向（D40 / D41）：`render_all` 建 `EmitTarget` 的两次求值——A（crate 形态入口
-/// `crates/infra/archi/src/lib.rs` ⇒ `Crate`）与 B（前端文件型入口 `views/welcome-view.tsx`
-/// ⇒ `SingleFile`，语言面为 TypeScript）。B 的 specifier 经 `paths::ts_import_specifier`
-/// 产出（零手算层数）；未声明 `entry` 的元素**不产 `.i.*`**（无入口即无落点）。
+/// `crates/infra/archi/src/lib.rs`）与 B（前端文件型入口 `views/welcome-view.tsx`）。B 的
+/// specifier 经 `paths::ts_import_specifier(来源入口, 目标入口)` 产出；**跨语言目标**
+/// （B 引用 Rust 入口 A）派生不出 TS specifier ⇒ 只留注释、不产 import。未声明 `entry`
+/// 的元素**不产 `.i.*`**（无入口即无落点）。
 ///
 /// **A 的透传目标形态是反例面（路径安全边界）**：A 的 `api-reexport` 指向的 B 的元素根是
 /// `views/welcome-view.tsx`，末段 `welcome-view.tsx` 不是合法模块段 ⇒ 该目标不进 A 的透传
@@ -1189,7 +1190,7 @@ fn render_all建emit_target的两次求值() {
         backend_file.content
     );
 
-    // B 的 `.i.ts`：specifier 逐字取自 `paths::ts_import_specifier`
+    // B 的 `.i.ts`：跨语言目标（Rust 入口 A）派生不出 TS specifier ⇒ 只留注释
     let frontend_generated = paths::generated_path(
         temp.root(),
         "views/welcome-view.tsx",
@@ -1200,22 +1201,27 @@ fn render_all建emit_target的两次求值() {
         .iter()
         .find(|file| file.path == frontend_generated)
         .expect("B 的 .i.ts 在案");
-    // B 是文件型根 ⇒ 形态位 `SingleFile`（同目录 specifier）
-    let expected_specifier = paths::ts_import_specifier(
-        paths::EntryForm::SingleFile,
-        &paths::module_name("crates/infra/archi"),
-    );
-    assert_eq!(expected_specifier, "./archi.i");
-    assert!(
-        frontend_file.content.contains("export interface Item"),
-        "B 的类型段在案：\n{}",
-        frontend_file.content
+    let expected_specifier =
+        paths::ts_import_specifier("views/welcome-view.tsx", "crates/infra/archi/src/lib.rs");
+    assert_eq!(
+        expected_specifier, None,
+        "跨语言目标（Rust 入口）无 TS specifier"
     );
     assert!(
         frontend_file
             .content
-            .contains(&format!("from '{expected_specifier}'")),
-        "B 的 specifier 逐字取自 paths::ts_import_specifier：\n{}",
+            .contains(&format!("// 透传自 {backend}")),
+        "跨语言目标只留注释：\n{}",
+        frontend_file.content
+    );
+    assert!(
+        !generated_body(&frontend_file.content).contains(" from '"),
+        "跨语言目标不产 import：\n{}",
+        frontend_file.content
+    );
+    assert!(
+        frontend_file.content.contains("export interface Item"),
+        "B 的类型段在案：\n{}",
         frontend_file.content
     );
 
@@ -3185,12 +3191,11 @@ fn render_all的emit_target四值构造() {
     assert_eq!(first, second, "同一快照两次渲染逐字段相等");
 }
 
-/// 边界（**D58** 行为面）：产物文本只随 `kind` / `form` / `modules` 变化——固定契约下
-/// `form` 决定 specifier（`SingleFile` ⇒ `./<name>.i`、`SubdirModule` ⇒ `../<name>.i`，
-/// 两值均取自 `paths::ts_import_specifier`），`modules` 非空令透传行出现；`path` /
-/// `element_root` 已不在结构上，编译器层面即排除该变量。
+/// 边界（**D58** 行为面）：产物文本只随 `kind` / `modules` 变化——`modules` 非空令透传行
+/// 出现，specifier 由来源 / 目标入口经 `paths::ts_import_specifier` 派生；`path` /
+/// `element_root` / `form` 已不在渲染读取面。
 #[test]
-fn render_all与emit_target三字段协同() {
+fn render_all与emit_target的modules协同() {
     let temp = TempDir::new("render-all-three-fields-coop");
     let consumer = "App.Frontend.Views.Consumer";
     let target = "App.Frontend.Components.Agent.Input";
@@ -3199,7 +3204,8 @@ fn render_all与emit_target三字段协同() {
          entry = \"views/consumer.tsx\"\n\
          path = [\"views/consumer.tsx\"]\n\n\
          [element.\"{target}\"]\nkind = \"module\"\ngate = \"warn\"\n\
-         path = [\"views/agent/Input/\"]\n"
+         entry = \"views/agent/input.ts\"\n\
+         path = [\"views/agent/input.ts\"]\n"
     );
     temp.write_model(&model);
     temp.write_pair_schema(
@@ -3219,22 +3225,14 @@ fn render_all与emit_target三字段协同() {
         "export function view(): string { return ''; }\n",
     );
 
-    // 变量一：`form`（由声明的入口求出，渲染器零推导）——文件型入口 ⇒ `SingleFile`
+    // 变量一：`modules`（目标元素在模型里且有入口 ⇒ 查表非空 ⇒ 透传行出现）
     let with_target = [
         with_entry(consumer, &["views/consumer.tsx"], "views/consumer.tsx"),
-        element(target, &["views/agent/Input/"]),
+        with_entry(target, &["views/agent/input.ts"], "views/agent/input.ts"),
     ];
-    let form = match paths::entry_state(temp.root(), &with_target[0]) {
-        paths::EntryState::Resolved { form, .. } => form,
-        other => panic!("入口应在案（Resolved），实际：{other:?}"),
-    };
-    assert_eq!(
-        form,
-        paths::EntryForm::SingleFile,
-        "`form` 来自 `paths::entry_state` 的 `Resolved`"
-    );
-    let name = paths::module_name("views/agent/Input/");
-    let expected = paths::ts_import_specifier(form, &name);
+    let expected = paths::ts_import_specifier("views/consumer.tsx", "views/agent/input.ts")
+        .expect("两端 TS 入口应派生 specifier");
+    assert_eq!(expected, "./agent/input.i");
     let snapshot = load_contracts(temp.root(), &with_target).expect("装载应成功");
     let files = render_all(temp.root(), &snapshot).expect("渲染应成功");
     let generated = files
@@ -3243,13 +3241,8 @@ fn render_all与emit_target三字段协同() {
         .expect("TS 生成物在案");
     assert!(
         generated.content.contains(&format!("from '{expected}'")),
-        "specifier 只由 `form` + `ModuleRef.name` 决定：\n{}",
+        "specifier 由来源 / 目标入口单点派生：\n{}",
         generated.content
-    );
-    assert_ne!(
-        expected,
-        paths::ts_import_specifier(paths::EntryForm::SubdirModule, &name),
-        "另一形态的单点值不同（`form` 是唯一差异源）"
     );
     assert!(
         generated

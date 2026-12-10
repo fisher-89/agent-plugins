@@ -1832,7 +1832,7 @@ fn 实现体与常量零新增分支() {
 /// `crates/infra/archi.i.rs` 内零 `pub use`。
 #[test]
 fn 透传查表值经paths单点() {
-    use archi::api::paths::{rust_module_path, ts_import_specifier, EntryForm};
+    use archi::api::paths::{rust_module_path, ts_import_specifier};
 
     // ① 两值单点的逐字形态（真值源在本 crate 外，本 crate 只消费）
     assert_eq!(
@@ -1851,14 +1851,14 @@ fn 透传查表值经paths单点() {
         "深层模块按相对 crate `src/` 的路径段派生"
     );
     assert_eq!(
-        ts_import_specifier(EntryForm::SubdirModule, "archi"),
-        "../archi.i",
-        "TS 目录形态 specifier"
+        ts_import_specifier("src/api/mod.ts", "src/api/drift/mod.ts"),
+        Some("./drift/mod.i".to_owned()),
+        "TS 入口到入口 specifier（深度 2）"
     );
     assert_eq!(
-        ts_import_specifier(EntryForm::SingleFile, "architecture.tsx"),
-        "./architecture.tsx.i",
-        "TS 单文件形态 specifier（带扩展名合法且必需）"
+        ts_import_specifier("views/mod.ts", "views/architecture.tsx"),
+        Some("./architecture.i".to_owned()),
+        "TS 单文件目标取入口主干（无 `.tsx` 扩展）"
     );
 
     // ② 试点元素的生成物零透传条目（契约无 `api-reexport`）；头注释里的接线示例不参与

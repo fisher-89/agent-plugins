@@ -60,14 +60,14 @@ fn target(kind: GeneratedKind) -> EmitTarget {
 }
 
 /// 透传目标的示例查表（机械随动，D40）：值由调用方给——本装置模拟「调用方已按
-/// `paths::{module_name, rust_module_path}` 算齐」的姿态，渲染器本身零派生。
+/// `paths::{rust_module_path, ts_import_specifier}` 算齐」的姿态，渲染器本身零派生。
 fn sample_modules() -> BTreeMap<String, ModuleRef> {
     let mut modules = BTreeMap::new();
     modules.insert(
         "App.Frontend.Components.Agent.Input".to_owned(),
         ModuleRef {
-            name: "Input".to_owned(),
             module_path: "crate::input".to_owned(),
+            ts_specifier: Some("./input.i".to_owned()),
             is_public: true,
         },
     );
@@ -231,14 +231,13 @@ fn render_target单契约粒度() {
     assert!(!text.contains("[[entry]]"), "不产 INDEX 条目");
     assert!(!text.contains("\"$schema\""), "不产 schema.json");
 
-    // 入口形态的两种取值：目录形态 `../`、单文件形态 `./`
+    // `form` 已退出 specifier 派生：两形态渲染逐字相等，specifier 只取查表值
     let source = mirrored_schema_text(
         FQN,
         reexport_def(FQN, "AgentInput", "App.Frontend.Components.Agent.Input"),
         "",
     );
     let (contract, schema) = prepare_local(&source);
-    // 形态由调用方给（D41）：两种 specifier 形态各对应一个显式形态值
     let mut directory_form = target(GeneratedKind::TypeScript);
     directory_form.form = EntryForm::SubdirModule;
     let mut single_form = target(GeneratedKind::TypeScript);
@@ -248,13 +247,13 @@ fn render_target单契约粒度() {
         .expect("目录形态渲染应成功");
     let single_text = render_target(&single_form, &contract, &schema, &meta(), &no_schemas())
         .expect("单文件形态渲染应成功");
-    assert!(
-        directory_text.contains("from '../Input.i'"),
-        "目录形态用 `../`：\n{directory_text}"
+    assert_eq!(
+        directory_text, single_text,
+        "`form` 不参与 specifier 派生（同一查表值逐字相等）"
     );
     assert!(
-        single_text.contains("from './Input.i'"),
-        "单文件形态用 `./`：\n{single_text}"
+        directory_text.contains("from './input.i'"),
+        "specifier 只取查表值：\n{directory_text}"
     );
 }
 
@@ -700,15 +699,20 @@ fn render_target的emit_target三字段面() {
         );
     }
 
-    // `ModuleRef` 两字段独立：TS 只读 `name`、Rust 只读 `module_path`
+    // `ModuleRef` 三项事实独立：Rust 读 `module_path`、TS 读 `ts_specifier`、
+    // `is_public` 决定透传可见性
     let module = ModuleRef {
-        name: "archi".to_owned(),
         module_path: "crate::archi".to_owned(),
+        ts_specifier: Some("./archi.i".to_owned()),
         is_public: true,
     };
-    assert_eq!(module.name, "archi");
     assert_eq!(module.module_path, "crate::archi");
-    assert_ne!(module.name, module.module_path, "两字段是两个不同事实");
+    assert_eq!(module.ts_specifier.as_deref(), Some("./archi.i"));
+    assert_ne!(
+        module.module_path,
+        module.ts_specifier.clone().unwrap_or_default(),
+        "Rust 路径与 TS specifier 是两个不同事实"
+    );
 
     let mut modules = BTreeMap::new();
     modules.insert("App.Core.A".to_owned(), module);
@@ -903,8 +907,8 @@ fn render_target的emit_target四字段承载() {
         .collect();
     assert_eq!(
         module_fields,
-        vec!["name", "module_path", "is_public"],
-        "`ModuleRef` 恰三字段（两个路径事实 + 一个可见性位）"
+        vec!["module_path", "ts_specifier", "is_public"],
+        "`ModuleRef` 恰三字段（Rust 路径 + TS specifier + 可见性位）"
     );
 
     assert!(
@@ -915,8 +919,8 @@ fn render_target的emit_target四字段承载() {
     modules.insert(
         "App.Core.A".to_owned(),
         ModuleRef {
-            name: "a".to_owned(),
             module_path: "crate::a".to_owned(),
+            ts_specifier: Some("./a.i".to_owned()),
             is_public: true,
         },
     );
@@ -932,11 +936,11 @@ fn render_target的emit_target四字段承载() {
 }
 
 /// 异常（D41 反例在案）：`emit/` 三个产品文件内**零** `entry_form_of`、**零**
-/// `rsplit('.')`、**零** `contains('.')` 形态推导分支（形态只从 `EmitTarget.form` 读）；
-/// `render_target` 内部零 `paths::entry_form` 调用（那需要盘上事实，渲染器零 IO）；
-/// 把同一契约的 `form` 从 `Crate` 改成 `SingleFile` → 分派到的输出随之改变。
+/// `rsplit('.')`、**零** `contains('.')` 形态推导分支；specifier 只读查表
+/// `ModuleRef.ts_specifier`（派生归 `paths::ts_import_specifier`）；`render_target` 内部零
+/// `paths::entry_form` 调用（那需要盘上事实，渲染器零 IO）。
 #[test]
-fn render_target的形态由调用方决定() {
+fn render_target的specifier由查表决定() {
     for (label, source) in [
         ("mod.rs", include_str!("mod.rs")),
         ("rust.rs", include_str!("rust.rs")),
@@ -963,16 +967,15 @@ fn render_target的形态由调用方决定() {
             "`emit/{label}` 内旧词形 `entry_form` 零命中（含注释，已改述为 `entry_state`）"
         );
     }
-    // doc 面（D41）：形态位的表述改为来自 `paths::entry_state` 的 `Resolved`
-    for (label, source) in [
-        ("mod.rs", include_str!("mod.rs")),
-        ("ts.rs", include_str!("ts.rs")),
-    ] {
-        assert!(
-            source.contains("entry_state"),
-            "`emit/{label}` 的 doc 表述为来自 `paths::entry_state` 的 `Resolved` 形态位"
-        );
-    }
+    // doc 面：`EmitTarget.form` 保留为调用方事实，specifier 由查表值决定
+    assert!(
+        include_str!("mod.rs").contains("entry_state"),
+        "`emit/mod.rs` 的 doc 仍说明 `EmitTarget.form` 来自 `paths::entry_state`"
+    );
+    assert!(
+        include_str!("ts.rs").contains("ts_specifier"),
+        "`emit/ts.rs` 的 doc 说明 specifier 读取面"
+    );
 
     let (contract, schema) = prepare_local(&mirrored_schema_text(
         FQN,
@@ -988,15 +991,14 @@ fn render_target的形态由调用方决定() {
         .expect("目录形态渲染成功");
     let single = render_target(&as_single, &contract, &schema, &meta(), &no_schemas())
         .expect("单文件形态渲染成功");
-    assert_ne!(
+    assert_eq!(
         directory, single,
-        "形态入参改变输出（证明形态不是渲染器自算的）"
+        "`form` 已退出 specifier 派生（同一查表值逐字相等）"
     );
     assert!(
-        directory.contains("from '../Input.i'"),
-        "目录形态：{directory}"
+        directory.contains("from './input.i'"),
+        "specifier 只取查表值：{directory}"
     );
-    assert!(single.contains("from './Input.i'"), "单文件形态：{single}");
 }
 
 /// 边界（D45 边界）：闸一 / 闸二都不落在本层——本文件内 `is_identifier` 与三个转义单点

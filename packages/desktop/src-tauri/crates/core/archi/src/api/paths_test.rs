@@ -896,34 +896,59 @@ fn 入口行注释与入口同级落点一致() {
     );
 }
 
-/// 正向：TS import specifier 三形态逐值——目录形态 `../<name>.i`（`Crate` / `SubdirModule`
-/// 同值）、单文件形态 `./<name>.i`（零 `../`）；doc 明确标注本期未接线，当前输出 MUST NOT
-/// 被当作既有真值（R-7）。
+/// 正向（本变更）：TS import specifier 按来源 / 目标**入口**逐段派生——同目录 `./`、
+/// 跨目录入口到入口；目标主干取生成物 `<主干>.i`（无 `.ts` 扩展）。非法入口 / 非 TS 入口
+/// ⇒ `None`（调用方降级为注释）。
 #[test]
-fn ts_import_specifier三形态() {
-    assert_eq!(ts_import_specifier(EntryForm::Crate, "archi"), "../archi.i");
+fn ts_import_specifier入口到入口派生() {
     assert_eq!(
-        ts_import_specifier(EntryForm::SubdirModule, "archi"),
-        "../archi.i"
+        ts_import_specifier("src/api/mod.ts", "src/api/input.ts"),
+        Some("./input.i".to_owned()),
+        "同目录：`./<目标入口主干>.i`"
     );
-    assert_eq!(ts_import_specifier(EntryForm::SingleFile, "app"), "./app.i");
-
-    // 形态位取自 `entry_state` 的 `Resolved`（文件型根 → `SingleFile` ⇒ 同目录 specifier）
     assert_eq!(
-        ts_import_specifier(EntryForm::SingleFile, "welcome-view.tsx"),
-        "./welcome-view.tsx.i",
-        "文件型根的 specifier 是同目录形态（旧 `../` 断言已按新形态位改写）"
+        ts_import_specifier("src/api/mod.ts", "src/api/drift/mod.ts"),
+        Some("./drift/mod.i".to_owned()),
+        "下沉一层：目标目录逐段追加"
     );
-
-    let source = include_str!("paths.rs");
-    assert!(
-        source.contains("待接线留白"),
-        "doc 标注「本期未接线」（当前输出 MUST NOT 当既有真值）"
+    assert_eq!(
+        ts_import_specifier("src/api/mod.ts", "src/other/index.tsx"),
+        Some("../other/index.i".to_owned()),
+        "跨目录：先上溯到公共祖先再下行（`.tsx` 目标同样取 `.i`）"
     );
-    assert!(
-        source.contains("入口同级规则"),
-        "doc 点名入口同级规则归前端契约变更"
+    assert_eq!(
+        ts_import_specifier("src/api/mod.ts", "src/api/mod.ts"),
+        Some("./mod.i".to_owned()),
+        "同入口退化为同目录引用"
     );
+    assert_eq!(
+        ts_import_specifier("views/architecture.tsx", "views/welcome-view.tsx"),
+        Some("./welcome-view.i".to_owned()),
+        "单文件根：目标入口主干不含扩展名"
+    );
+    assert_eq!(
+        ts_import_specifier("mod.ts", "src/api/input.ts"),
+        Some("./src/api/input.i".to_owned()),
+        "来源在仓库根：`./` 起手进入目录"
+    );
+    assert_eq!(
+        ts_import_specifier("src/api/mod.rs", "src/api/input.ts"),
+        None,
+        "非 TS 来源入口 → 无 TS specifier"
+    );
+    for (from, to) in [
+        ("", "src/api/input.ts"),
+        ("src/api/mod.ts", ""),
+        ("/abs/mod.ts", "src/api/input.ts"),
+        ("src/api/mod.ts", "../input.ts"),
+        ("src/api/mod.ts", "src/api/input.rs"),
+    ] {
+        assert_eq!(
+            ts_import_specifier(from, to),
+            None,
+            "非法 / 非 TS 入口对（{from:?} → {to:?}）"
+        );
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1327,8 +1352,8 @@ fn 形态判据三单点各一处定义() {
     }
 
     // 形态校验只经四处：`contract_path` / `schema_path` / `schema_rel` 各调 `is_fqn` 一次（共 3）；
-    // `checked_root` 定义 1 + 五个消费面（`generated_rel` / `resolve` / `main_root` /
-    // `duplicate_root` / `duplicate_entry`）
+    // `checked_root` 定义 1 + 六个消费面（`generated_rel` / `resolve` / `main_root` /
+    // `duplicate_root` / `duplicate_entry` / `entry_dir`）
     assert_eq!(
         source.matches("!is_fqn(").count(),
         3,
@@ -1336,9 +1361,10 @@ fn 形态判据三单点各一处定义() {
     );
     assert_eq!(
         source.matches("checked_root(").count(),
-        6,
-        "`checked_root` 定义 1 + 五个消费面（`generated_rel` / `resolve` / `main_root` / \
-         `duplicate_root` / `duplicate_entry`）——根唯一判据经同一处归一与形态闸，零第二份 trim"
+        7,
+        "`checked_root` 定义 1 + 六个消费面（`generated_rel` / `resolve` / `main_root` / \
+         `duplicate_root` / `duplicate_entry` / `entry_dir`）——根唯一判据经同一处归一与形态闸，\
+         零第二份 trim"
     );
     // `is_repo_relative` 无第二份实现：定义 1 + `checked_root` 1 + 落位判据 1
     assert_eq!(
@@ -1583,12 +1609,14 @@ fn module_refs的rust分支筛选() {
         .iter()
         .find(|file| file.path == ts_path)
         .expect("D 的 .i.ts 在案");
-    // D 是文件型根 ⇒ 形态位 `SingleFile`（同目录 specifier）
-    let expected = ts_import_specifier(EntryForm::SingleFile, "welcome-view.tsx");
-    assert_eq!(expected, "./welcome-view.tsx.i");
+    // D 是文件型根（入口 `views/architecture.tsx`）；目标 B 入口为 `views/welcome-view.tsx`
+    // ⇒ 同目录 specifier 指向 B 的生成物主干 `welcome-view.i`
+    let expected = ts_import_specifier("views/architecture.tsx", "views/welcome-view.tsx")
+        .expect("两端 TS 入口应派生 specifier");
+    assert_eq!(expected, "./welcome-view.i");
     assert!(
         ts_file.content.contains(&format!("from '{expected}'")),
-        "TS 侧零筛选（带扩展名的 specifier 合法且必需）：\n{}",
+        "TS 侧按入口到入口派生 specifier：\n{}",
         ts_file.content
     );
     assert!(
@@ -1637,10 +1665,9 @@ fn module_refs的rust分支筛选() {
 }
 
 /// 正向（**D48 ②** / 闸二补漏面）：`render` 的 `from` 经 `ts_string_literal` 产出——
-/// `ModuleRef.name` 含 `'` / 反斜杠 / 换行时产物仍是**合法 TS**（不是裸插值）。
+/// specifier 含 `'` / 反斜杠 / 换行时产物仍是**合法 TS**（不是裸插值）。
 ///
-/// 源码自证两条：`ts_string_literal(&paths::ts_import_specifier(` 恰 1 处；裸拼
-/// `from '{<插值}` 形态零命中。
+/// 源码自证两条：`ts_string_literal(specifier)` 恰 1 处；裸拼 `from '{<插值}` 形态零命中。
 #[test]
 fn render的from经ts_string_literal() {
     let fqn = "App.Backend.Infra.ArchiRuntime";
@@ -1654,8 +1681,8 @@ fn render的from经ts_string_literal() {
         modules.insert(
             fqn.to_owned(),
             ModuleRef {
-                name: name.to_owned(),
                 module_path: rust_module_path("crates/infra/archi").expect("合法模块路径"),
+                ts_specifier: Some(name.to_owned()),
                 is_public: true,
             },
         );
@@ -1666,8 +1693,7 @@ fn render的from经ts_string_literal() {
             modules,
         };
         let text = render_ts(&contract, &schema, &meta(), &target, &BTreeMap::new());
-        let expected = ts_import_specifier(EntryForm::SubdirModule, name);
-        let literal = crate::api::emit::ts::ts_string_literal(&expected);
+        let literal = crate::api::emit::ts::ts_string_literal(name);
         assert!(
             text.contains(&format!("from {literal};")),
             "specifier 经 `ts_string_literal` 产出（合法 TS，非裸插值；name = {name:?}）：\n{text}"
@@ -1696,11 +1722,9 @@ fn render的from经ts_string_literal() {
 
     let ts_source = include_str!("emit/ts.rs");
     assert_eq!(
-        ts_source
-            .matches("ts_string_literal(&paths::ts_import_specifier(")
-            .count(),
+        ts_source.matches("ts_string_literal(specifier)").count(),
         1,
-        "`ts_string_literal(&paths::ts_import_specifier(` 恰 1 处（唯一 specifier 转义点）"
+        "`ts_string_literal(specifier)` 恰 1 处（唯一 specifier 转义点）"
     );
     assert!(
         !ts_source.contains("from '{"),

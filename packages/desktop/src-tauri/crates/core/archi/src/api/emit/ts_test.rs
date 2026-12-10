@@ -65,43 +65,39 @@ fn empty_scope() -> EmitTarget {
     }
 }
 
-/// 渲染装置（机械随动，D40 / D41）：把「元素根路径 + 目标 FQN 末段」装成
-/// [`EmitTarget`]，形态与查表在此**显式**给出——渲染器零形态推导、零 FQN 派生，故两者
-/// 只能由调用方（本装置即调用方姿态）提供。
+/// 目标元素的入口夹具（产品侧由 `render_all` 从元素表经 `generation_entry` 取得）。
+const INPUT_ENTRY: &str = "views/agent/input.ts";
+const BLOCKS_ENTRY: &str = "views/agent/agent-blocks.ts";
+
+/// 渲染装置（机械随动，D40 / D41）：把「来源入口 + 目标入口派生出的 specifier」装成
+/// [`EmitTarget`]，查表在此**显式**给出——渲染器零路径派生、零 FQN 派生，故值只能由调用方
+/// （本装置即调用方姿态）提供。
 ///
-/// 这是**测试姿态**：产品侧的两值由 `render_all` 经 `paths::{entry_state, module_name,
-/// rust_module_path}` 算齐；用例的判据形态（查表 vs 派生）由测试相位按 D40 裁定。
-fn render_root(contract: &Contract, schema: &Value, meta: &ApiMeta, element_root: &str) -> String {
+/// 这是**测试姿态**：产品侧的 specifier 由 `render_all` 经
+/// `paths::ts_import_specifier(来源入口, 目标入口)` 算齐。
+fn render_root(contract: &Contract, schema: &Value, meta: &ApiMeta, source_entry: &str) -> String {
     render(
         contract,
         schema,
         meta,
-        &render_root_target_for(contract, element_root),
+        &render_root_target_for(contract, source_entry),
         &no_schemas(),
     )
 }
 
 /// 渲染装置的目标构造面（同一查表口径；供「入参表达空 scope」的用例直接取 `EmitTarget`）。
-fn render_root_target_for(contract: &Contract, element_root: &str) -> EmitTarget {
-    let form = if paths::module_name(element_root).contains('.') {
-        EntryForm::SingleFile
-    } else {
-        EntryForm::SubdirModule
-    };
-    // 目标 FQN → 目标元素根：产品侧由 `render_all` 从元素表取得，本装置用同形表复刻
+fn render_root_target_for(contract: &Contract, source_entry: &str) -> EmitTarget {
+    // 目标 FQN → 目标入口：产品侧由 `render_all` 从元素表取得，本装置用同形表复刻
     let targets = [
-        ("App.Frontend.Components.Agent.Input", "views/agent/Input"),
-        (
-            "App.Frontend.Components.Agent.AgentBlocks",
-            "views/agent/AgentBlocks",
-        ),
+        ("App.Frontend.Components.Agent.Input", INPUT_ENTRY),
+        ("App.Frontend.Components.Agent.AgentBlocks", BLOCKS_ENTRY),
     ];
     let mut modules = BTreeMap::new();
     for target in contract.reexports.values() {
         let Some(fqn) = target.as_str() else {
             continue;
         };
-        let Some((_, element_root)) = targets
+        let Some((_, target_entry)) = targets
             .iter()
             .find(|(candidate, _)| *candidate == fqn)
             .copied()
@@ -111,15 +107,15 @@ fn render_root_target_for(contract: &Contract, element_root: &str) -> EmitTarget
         modules.insert(
             fqn.to_owned(),
             ModuleRef {
-                name: paths::module_name(element_root),
-                module_path: paths::rust_module_path(element_root).unwrap_or_default(),
+                module_path: String::new(),
+                ts_specifier: paths::ts_import_specifier(source_entry, target_entry),
                 is_public: true,
             },
         );
     }
     EmitTarget {
         kind: crate::api::paths::GeneratedKind::TypeScript,
-        form,
+        form: EntryForm::SubdirModule,
         is_public: true,
         modules,
     }
@@ -449,11 +445,11 @@ fn render的TS保留字参数加后缀() {
     );
 }
 
-/// 正向（AC-4 / AC-11）：`render` 的目录形态与单文件形态 specifier 均**逐字
-/// 等于** `paths::ts_import_specifier` 的返回值（零手算 `../` 层数）。
+/// 正向（AC-4 / AC-11）：specifier 逐字等于 `paths::ts_import_specifier(来源入口, 目标入口)`
+/// 的返回值（同目录 `./`、跨目录入口到入口；零手算 `../` 层数）。
 #[test]
 fn render目录形态specifier() {
-    use crate::api::paths::{ts_import_specifier, EntryForm};
+    use crate::api::paths::ts_import_specifier;
 
     let (contract, schema) = prepare_local(&mirrored_schema_text(
         FQN,
@@ -461,30 +457,32 @@ fn render目录形态specifier() {
         "",
     ));
 
-    let directory = render_root(&contract, &schema, &meta(), "crates/core/archi");
-    let directory_specifier = ts_import_specifier(EntryForm::SubdirModule, "Input");
+    let directory = render_root(&contract, &schema, &meta(), "views/architecture/index.ts");
+    let directory_specifier = ts_import_specifier("views/architecture/index.ts", INPUT_ENTRY)
+        .expect("两端 TS 入口应派生 specifier");
     assert_eq!(
-        directory_specifier, "../Input.i",
-        "目录形态单点值（`../<name>.i`）"
+        directory_specifier, "../agent/input.i",
+        "目录入口单点值（入口到入口相对路径）"
     );
     assert!(
         directory.contains(&format!("from '{directory_specifier}'")),
-        "目录形态 specifier 逐字取自单点函数：\n{directory}"
+        "目录入口 specifier 逐字取自单点函数：\n{directory}"
     );
 
     let single = render_root(&contract, &schema, &meta(), "views/architecture.tsx");
-    let single_specifier = ts_import_specifier(EntryForm::SingleFile, "Input");
+    let single_specifier = ts_import_specifier("views/architecture.tsx", INPUT_ENTRY)
+        .expect("两端 TS 入口应派生 specifier");
     assert_eq!(
-        single_specifier, "./Input.i",
-        "单文件形态单点值（`./<name>.i`）"
+        single_specifier, "./agent/input.i",
+        "单文件入口单点值（同目录起手）"
     );
     assert!(
         single.contains(&format!("from '{single_specifier}'")),
-        "单文件形态 specifier 逐字取自单点函数：\n{single}"
+        "单文件入口 specifier 逐字取自单点函数：\n{single}"
     );
     assert_ne!(
         directory_specifier, single_specifier,
-        "两形态互不相等（手算层数即错位）"
+        "来源目录不同 ⇒ specifier 不同（无硬编码层数）"
     );
 }
 
@@ -522,8 +520,8 @@ fn render的空scope由入参表达() {
     filled.modules.insert(
         "App.Frontend.Components.Agent.Input".to_owned(),
         ModuleRef {
-            name: "Input".to_owned(),
-            module_path: "crate::input".to_owned(),
+            module_path: String::new(),
+            ts_specifier: Some("./input.i".to_owned()),
             is_public: true,
         },
     );
@@ -557,12 +555,12 @@ fn render的空scope由入参表达() {
     );
 }
 
-/// 异常（源码自证 + 行为对拍）：形态判定不含字面量层数——来源文件内 `render`
-/// 体内零 `"../"` / `"./"` 字面量（形态走 `EntryForm`、值走 `paths::ts_import_specifier`）；
-/// 把单文件元素改判为目录形态串 → 输出随之改变且仍与单点函数一致（零硬编码）。
+/// 异常（源码自证 + 行为对拍）：`render` 体内零 `"../"` / `"./"` 字面量、零入口形态推导
+/// ——specifier 只从查表 [`ModuleRef::ts_specifier`] 读取（派生归 `paths`）；来源入口不同
+/// ⇒ 输出随之改变且与单点函数一致（零硬编码）。
 #[test]
 fn render形态判定不含字面量层数() {
-    use crate::api::paths::{ts_import_specifier, EntryForm};
+    use crate::api::paths::ts_import_specifier;
 
     let source = include_str!("ts.rs");
     assert!(
@@ -571,15 +569,15 @@ fn render形态判定不含字面量层数() {
     );
     assert!(
         !source.contains("entry_form_of"),
-        "零形态二次派生（D41：形态由 EmitTarget.form 传入，私有 entry_form_of 已删）"
+        "零形态二次派生（D41：形态位已退出 specifier 派生）"
     );
     assert!(
         !source.contains("rsplit('.')"),
-        "零 FQN 派生（D40：`<name>` 只来自调用方查表）"
+        "零 FQN 派生（D40：specifier 只来自调用方查表）"
     );
     assert!(
-        source.contains("target.form") && source.contains("ts_import_specifier"),
-        "形态取 EmitTarget.form、specifier 值走 paths::ts_import_specifier"
+        source.contains("ts_specifier") && !source.contains("ts_import_specifier("),
+        "specifier 只读查表值（派生归 `paths::ts_import_specifier`）"
     );
 
     let (contract, schema) = prepare_local(&mirrored_schema_text(
@@ -588,67 +586,77 @@ fn render形态判定不含字面量层数() {
         "",
     ));
     let as_single = render_root(&contract, &schema, &meta(), "views/architecture.tsx");
-    let as_directory = render_root(&contract, &schema, &meta(), "views/architecture");
+    let as_directory = render_root(&contract, &schema, &meta(), "views/architecture/index.ts");
     assert_ne!(
         as_single, as_directory,
-        "形态串不同 ⇒ 输出随之改变（无硬编码层数）"
+        "来源入口不同 ⇒ 输出随之改变（无硬编码层数）"
     );
+    let single_specifier = ts_import_specifier("views/architecture.tsx", INPUT_ENTRY)
+        .expect("两端 TS 入口应派生 specifier");
     assert!(
-        as_single.contains(&format!(
-            "from '{}'",
-            ts_import_specifier(EntryForm::SingleFile, "Input")
-        )),
-        "单文件形态仍与单点函数一致：\n{as_single}"
+        as_single.contains(&format!("from '{single_specifier}'")),
+        "单文件来源仍与单点函数一致：\n{as_single}"
     );
+    let directory_specifier = ts_import_specifier("views/architecture/index.ts", INPUT_ENTRY)
+        .expect("两端 TS 入口应派生 specifier");
     assert!(
-        as_directory.contains(&format!(
-            "from '{}'",
-            ts_import_specifier(EntryForm::SubdirModule, "Input")
-        )),
-        "目录形态仍与单点函数一致：\n{as_directory}"
+        as_directory.contains(&format!("from '{directory_specifier}'")),
+        "目录来源仍与单点函数一致：\n{as_directory}"
     );
 }
 
-/// 边界：`element_root` 含空格 / 非 ASCII / emoji / 超长（>1000 chars）→ 不 panic，
-/// specifier 仍是可判字符串；带尾斜杠 / 前导 `./` → 经 `module_name` 归一后与无前缀
-/// 形态等价。
+/// 边界：来源入口含空格 / 非 ASCII / emoji / 超长（>1000 chars）→ 不 panic，specifier 仍是
+/// 可判字符串并经 `ts_string_literal` 转义；前导 `./` / 尾斜杠 → 经归一后等价；空入口
+/// 无 specifier（只出注释）。
 #[test]
-fn render特殊字符element_root() {
+fn render特殊字符入口() {
+    use crate::api::paths::ts_import_specifier;
+
     let (contract, schema) = prepare_local(&mirrored_schema_text(
         FQN,
         reexport_def(FQN, "AgentInput", "App.Frontend.Components.Agent.Input"),
         "",
     ));
 
-    let long = format!("views/{}", "a".repeat(1200));
+    let long = format!("views/{}/index.ts", "a".repeat(1200));
     let cases = [
-        "views/with space/architecture",
-        "views/模块/architecture",
-        "views/🎯/architecture",
+        "views/with space/architecture/index.ts",
+        "views/模块/architecture/index.ts",
+        "views/🎯/architecture/index.ts",
         long.as_str(),
     ];
-    for element_root in cases {
-        let text = render_root(&contract, &schema, &meta(), element_root);
+    for source_entry in cases {
+        let text = render_root(&contract, &schema, &meta(), source_entry);
+        let specifier =
+            ts_import_specifier(source_entry, INPUT_ENTRY).expect("两端 TS 入口应派生 specifier");
+        let literal = crate::api::emit::ts::ts_string_literal(&specifier);
         assert!(
-            text.contains("from '../Input.i'"),
-            "目录形态 specifier 仍可判（不断言 TS 语义，只断言形态契约）：{element_root:?}\n{text}"
+            text.contains(&format!("from {literal};")),
+            "特殊字符入口的 specifier 仍可判（经字面量转义）：{source_entry:?}\n{text}"
         );
     }
 
-    let plain = render_root(&contract, &schema, &meta(), "views/architecture");
-    for equivalent in ["./views/architecture", "views/architecture/"] {
+    let plain = render_root(&contract, &schema, &meta(), "views/architecture/index.ts");
+    for equivalent in [
+        "./views/architecture/index.ts",
+        "views/architecture/index.ts/",
+    ] {
         assert_eq!(
             render_root(&contract, &schema, &meta(), equivalent),
             plain,
-            "尾斜杠 / 前导 `./` 经 module_name 归一后等价：{equivalent:?}"
+            "尾斜杠 / 前导 `./` 经归一后等价：{equivalent:?}"
         );
     }
 
-    // 空串仍可判（退化形态，不 panic）
+    // 空入口仍可判（退化形态，不 panic）：无 specifier，只出透传注释
     let empty = render_root(&contract, &schema, &meta(), "");
     assert!(
-        empty.contains("from '../Input.i'"),
-        "空 root 走目录形态：\n{empty}"
+        empty.contains("// 透传自 App.Frontend.Components.Agent.Input"),
+        "空入口只留注释：\n{empty}"
+    );
+    assert!(
+        !generated_body(&empty).contains(" from '"),
+        "空入口零 specifier：\n{empty}"
     );
 }
 
@@ -993,9 +1001,11 @@ fn render的可选参数幂等() {
 // ---------------------------------------------------------------------------
 
 /// 正向（AC-11 / AC-6）：纯 `$ref` alias 两项 → `export type { X } from '<specifier>'`
-/// （`isolatedModules` 下用 `export type`），specifier 取自单点函数（零手算 `../`）。
+/// （`isolatedModules` 下用 `export type`），specifier 按入口到入口派生（零手算 `../`）。
 #[test]
 fn render的透传export_type() {
+    use crate::api::paths::ts_import_specifier;
+
     let (contract, schema) = prepare_local(&mirrored_schema_text(
         FQN,
         format!(
@@ -1010,20 +1020,28 @@ fn render的透传export_type() {
         "",
     ));
 
-    let directory = render_root(&contract, &schema, &meta(), "views/architecture");
+    let directory = render_root(&contract, &schema, &meta(), "views/architecture/index.ts");
+    let input = ts_import_specifier("views/architecture/index.ts", INPUT_ENTRY)
+        .expect("两端 TS 入口应派生 specifier");
+    let blocks = ts_import_specifier("views/architecture/index.ts", BLOCKS_ENTRY)
+        .expect("两端 TS 入口应派生 specifier");
     assert!(
-        directory.contains("export type { AgentInput } from '../Input.i';"),
-        "目录形态 specifier `../<name>.i`：\n{directory}"
+        directory.contains(&format!("export type {{ AgentInput }} from '{input}';")),
+        "第一项透传按入口到入口派生：\n{directory}"
     );
     assert!(
-        directory.contains("export type { AgentBlocks } from '../AgentBlocks.i';"),
+        directory.contains(&format!("export type {{ AgentBlocks }} from '{blocks}';")),
         "第二项透传在案：\n{directory}"
     );
 
     let single = render_root(&contract, &schema, &meta(), "views/architecture.tsx");
+    let single_input = ts_import_specifier("views/architecture.tsx", INPUT_ENTRY)
+        .expect("两端 TS 入口应派生 specifier");
     assert!(
-        single.contains("export type { AgentInput } from './Input.i';"),
-        "单文件形态 specifier `./<name>.i`：\n{single}"
+        single.contains(&format!(
+            "export type {{ AgentInput }} from '{single_input}';"
+        )),
+        "单文件来源 specifier 同点派生：\n{single}"
     );
 }
 
@@ -1308,12 +1326,11 @@ fn render特殊字符与规模() {
     assert!(!text.contains('\0'), "MUST NOT 含裸 NUL");
 }
 
-/// 异常（D40 反例在案）：目标元素 `App.Backend.Infra.ArchiRuntime`（FQN 末段
-/// `ArchiRuntime`，元素根末段 `archi`）→ 文本 specifier 含 `archi` 而**不含**
-/// `ArchiRuntime`；`emit/ts.rs` 内零 `rsplit('.')`；`modules` 查不到该 FQN → 只出注释、
-/// 不产 specifier（不退化到 FQN 末段）。
+/// 异常（D40 反例在案）：specifier 只取查表值，不从 FQN 派生——查表给 `../archi.i` 即产物
+/// 该串，且**不含**目标 FQN 末段 `ArchiRuntime`；`emit/ts.rs` 内零 `rsplit('.')`；
+/// `modules` 查不到该 FQN → 只出注释、不产 specifier。
 #[test]
-fn render的name取路径末段而非fqn末段() {
+fn render的specifier取查表值而非fqn末段() {
     let (contract, schema) = prepare_local(&mirrored_schema_text(
         FQN,
         reexport_def(FQN, "Archived", FQN),
@@ -1323,8 +1340,8 @@ fn render的name取路径末段而非fqn末段() {
     modules.insert(
         FQN.to_owned(),
         ModuleRef {
-            name: paths::module_name("crates/infra/archi"),
             module_path: paths::rust_module_path("crates/infra/archi").unwrap_or_default(),
+            ts_specifier: Some("../archi.i".to_owned()),
             is_public: true,
         },
     );
@@ -1337,7 +1354,7 @@ fn render的name取路径末段而非fqn末段() {
     let text = render(&contract, &schema, &meta(), &target, &no_schemas());
     assert!(
         text.contains("from '../archi.i'"),
-        "specifier 的 `<name>` 取路径末段：\n{text}"
+        "specifier 逐字取查表值：\n{text}"
     );
     assert!(
         !text.contains("ArchiRuntime.i"),
@@ -1369,9 +1386,8 @@ fn render的name取路径末段而非fqn末段() {
     );
 }
 
-/// 边界（D40 边界）：`ModuleRef.name` 含空格 / 非 ASCII / emoji / 超长（>1000 chars）→
-/// 不 panic，生成的 specifier 仍是可判字符串（不断言 TS 语义，只断言形态契约不破）；
-/// 归一责任在 `paths::module_name`（渲染器零归一）。
+/// 边界（D40 边界）：查表 specifier 含空格 / 非 ASCII / emoji / 超长（>1000 chars）→
+/// 不 panic，生成的字符串经 `ts_string_literal` 转义（不断言 TS 语义，只断言形态契约不破）。
 #[test]
 fn render的查表值特殊字符() {
     let (contract, schema) = prepare_local(&mirrored_schema_text(
@@ -1386,8 +1402,8 @@ fn render的查表值特殊字符() {
         modules.insert(
             FQN.to_owned(),
             ModuleRef {
-                name: name.to_owned(),
-                module_path: format!("crate::{name}"),
+                module_path: String::new(),
+                ts_specifier: Some(name.to_owned()),
                 is_public: true,
             },
         );
@@ -1398,10 +1414,10 @@ fn render的查表值特殊字符() {
             modules,
         };
         let text = render(&contract, &schema, &meta(), &target, &no_schemas());
-        let expected = paths::ts_import_specifier(EntryForm::SubdirModule, name);
+        let expected = ts_string_literal(name);
         assert!(
-            text.contains(&format!("from '{expected}'")),
-            "specifier 仍逐字取自单点函数（name = {name:?}）：\n{text}"
+            text.contains(&format!("from {expected}")),
+            "specifier 经字面量转义（name = {name:?}）：\n{text}"
         );
     }
 }
@@ -1845,27 +1861,22 @@ fn value_type零x_function分支() {
 // TS 侧 specifier 转义零筛选（D48 / AC-27）
 // ---------------------------------------------------------------------------
 
-/// 边界（**D48 / AC-27**）：`ModuleRef.name` 为**带扩展名末段**（`architecture.tsx`）⇒
-/// specifier `'./architecture.tsx.i'` 经 `ts_string_literal` 引用——前端单文件元素的
-/// **合法且必需**引用形式，TS 侧**零筛选**（MUST NOT 用 `is_module_segment` 判据筛 TS：
-/// 那会误杀本形态）；`name` 含 `'` / `\` / 换行 → 转义后可判且不破坏 TS 形态。
+/// 边界（**D48 / AC-27**）：specifier 是路径文本，可能含空格 / 引号 / 反斜杠 / 换行——
+/// 经 `ts_string_literal` 引用后仍是合法 TS；TS 侧**零字符集筛选**（MUST NOT 用
+/// `is_module_segment` 判据筛 TS）。
 #[test]
 fn ts侧specifier转义零筛选() {
-    // ① 带扩展名末段：单文件形态 specifier 合法且必需
-    let dotted = "architecture.tsx";
+    // ① 单文件来源入口：specifier 由入口到入口派生，照常入表
+    let (contract, schema) = prepare_local(&mirrored_schema_text(
+        FQN,
+        reexport_def(FQN, "Archived", FQN),
+        "",
+    ));
+    let expected = paths::ts_import_specifier("views/architecture.tsx", INPUT_ENTRY)
+        .expect("两端 TS 入口应派生 specifier");
     let dotted_target = render(
-        &prepare_local(&mirrored_schema_text(
-            FQN,
-            reexport_def(FQN, "Archived", FQN),
-            "",
-        ))
-        .0,
-        &prepare_local(&mirrored_schema_text(
-            FQN,
-            reexport_def(FQN, "Archived", FQN),
-            "",
-        ))
-        .1,
+        &contract,
+        &schema,
         &meta(),
         &EmitTarget {
             kind: paths::GeneratedKind::TypeScript,
@@ -1874,25 +1885,21 @@ fn ts侧specifier转义零筛选() {
             modules: BTreeMap::from([(
                 FQN.to_owned(),
                 ModuleRef {
-                    name: dotted.to_owned(),
-                    module_path: format!("crate::{}", paths::module_name(dotted)),
+                    module_path: String::new(),
+                    ts_specifier: Some(expected.clone()),
                     is_public: true,
                 },
             )]),
         },
         &no_schemas(),
     );
-    let expected = paths::ts_import_specifier(EntryForm::SingleFile, dotted);
-    assert_eq!(
-        expected, "./architecture.tsx.i",
-        "带扩展名的 specifier 形态"
-    );
+    assert_eq!(expected, "./agent/input.i", "单文件来源的 specifier 形态");
     assert!(
         dotted_target.contains(&format!("from '{expected}'")),
-        "TS 侧零筛选：带扩展名末段照常入表并按单点产出 specifier：\n{dotted_target}"
+        "TS 侧零筛选：specifier 照常入表并按单点产出：\n{dotted_target}"
     );
 
-    // ② 含特殊字符的 name：转义后可判、不破 TS 形态（零筛选的必然推论）
+    // ② 含特殊字符的 specifier：转义后可判、不破 TS 形态（零筛选的必然推论）
     for name in ["it's.tsx", "a\\b.tsx", "a\nb.tsx"] {
         let (contract, schema) = prepare_local(&mirrored_schema_text(
             FQN,
@@ -1906,15 +1913,14 @@ fn ts侧specifier转义零筛选() {
             modules: BTreeMap::from([(
                 FQN.to_owned(),
                 ModuleRef {
-                    name: name.to_owned(),
-                    module_path: format!("crate::{}", paths::module_name(name)),
+                    module_path: String::new(),
+                    ts_specifier: Some(name.to_owned()),
                     is_public: true,
                 },
             )]),
         };
         let text = render(&contract, &schema, &meta(), &target, &no_schemas());
-        let specifier = paths::ts_import_specifier(EntryForm::SubdirModule, name);
-        let literal = ts_string_literal(&specifier);
+        let literal = ts_string_literal(name);
         assert!(
             text.contains(&format!("from {literal}")),
             "特殊字符经 `ts_string_literal` 转义（name = {name:?}）：\n{text}"
@@ -2041,51 +2047,52 @@ fn common_type空表回落普通分派() {
     assert!(!text.contains("ok:"), "空表不产出资产文本形：\n{text}");
 }
 
-/// 边界（**D58 / AC-34 ①**）：「三字段只读两项」——`ts.rs` 内 `target.path` /
-/// `target.element_root` 各 0 命中（两字段已删）；`target.form` 与 `target.modules` 各
-/// ≥ 1（specifier 经 `paths::ts_import_specifier(form, module_ref.name)` 单点产出 + 透传
-/// 查表）；把 `form` 从 `SubdirModule` 改成 `SingleFile` → specifier 从 `'../<name>.i'`
-/// 变为 `'./<name>.i'`，且不存在第三条输入能影响它。
+/// 边界（**D58 / AC-34 ①**）：「三字段只读一项」——`ts.rs` 内 `target.path` /
+/// `target.element_root` / `target.form` 各 0 命中（前两字段已删，form 已退出 specifier
+/// 派生）；specifier 只读 `ModuleRef::ts_specifier`（查表）；来源入口不同 ⇒ specifier 随变。
 #[test]
-fn 三字段只读两项() {
+fn 三字段只读一项() {
     let source = include_str!("ts.rs");
-    for removed in ["target.path", "target.element_root"] {
+    for removed in ["target.path", "target.element_root", "target.form"] {
         assert_eq!(
             source.matches(removed).count(),
             0,
-            "`{removed}` 零命中（D58 已删该字段）"
-        );
-    }
-    for kept in ["target.form", "target.modules"] {
-        assert!(
-            source.matches(kept).count() >= 1,
-            "`{kept}` 是本层读取面（≥ 1）"
+            "`{removed}` 零命中（渲染器不派生形态 / 落点）"
         );
     }
     assert!(
-        source.contains("ts_import_specifier(form,"),
-        "specifier 经单点函数产出（形态入参即 `form`）"
+        source.matches("target.modules").count() >= 1,
+        "`target.modules` 是本层读取面（≥ 1）"
+    );
+    assert!(
+        source.contains("ts_specifier") && !source.contains("ts_import_specifier("),
+        "specifier 只读查表值（派生归 `paths::ts_import_specifier`）"
     );
 
-    // 行为面：同一契约只改 `form` ⇒ specifier 随变
+    // 行为面：同一契约、不同来源入口 ⇒ specifier 随变（派生归单点函数）
     let (contract, schema) = prepare_local(&mirrored_schema_text(
         FQN,
         reexport_def(FQN, "AgentInput", "App.Frontend.Components.Agent.Input"),
         "",
     ));
-    let directory = render_root(&contract, &schema, &meta(), "views/architecture");
+    let directory = render_root(&contract, &schema, &meta(), "views/architecture/index.ts");
     let single = render_root(&contract, &schema, &meta(), "views/architecture.tsx");
+    let directory_specifier =
+        paths::ts_import_specifier("views/architecture/index.ts", INPUT_ENTRY)
+            .expect("两端 TS 入口应派生 specifier");
+    let single_specifier = paths::ts_import_specifier("views/architecture.tsx", INPUT_ENTRY)
+        .expect("两端 TS 入口应派生 specifier");
     assert!(
-        directory.contains("from '../Input.i'"),
-        "目录形态：
+        directory.contains(&format!("from '{directory_specifier}'")),
+        "目录来源：
 {directory}"
     );
     assert!(
-        single.contains("from './Input.i'"),
-        "单文件形态：
+        single.contains(&format!("from '{single_specifier}'")),
+        "单文件来源：
 {single}"
     );
-    assert_ne!(directory, single, "`form` 是 specifier 的唯一形态输入");
+    assert_ne!(directory, single, "来源入口是 specifier 的唯一输入");
 }
 
 /// 渲染器产品面零硬编码：资产里的 TS 文本形只许在 `common.json`。
@@ -2306,35 +2313,34 @@ fn render的九组nullable语料零unknown() {
     }
 }
 
-/// 边界（D41 / R-7 doc 面）：`ts.rs` 的 doc 把形态位来源改述为 `entry_state` 的
-/// `Resolved`，并明确标注 `ts_import_specifier` 的入口同级真值「待接线」——本期输出
-/// MUST NOT 当既有真值；三形态行为面逐值不变。
+/// 边界（D41 / 接线后 doc 面）：`ts.rs` 的 specifier 只读查表 `ts_specifier`，派生归
+/// `paths::ts_import_specifier`；「待接线」留白字样已随接线退役。
 #[test]
-fn ts渲染器doc改述为entry_state且specifier留白() {
+fn ts渲染器doc接线specifier() {
     let source = include_str!("ts.rs");
     assert!(
-        source.contains("entry_state"),
-        "doc 内的形态位来源是 `paths::entry_state` 的 `Resolved`"
+        source.contains("ts_specifier"),
+        "specifier 读取面是 `ModuleRef.ts_specifier`"
     );
     assert!(
         !source.contains("entry_form"),
         "旧词形 `entry_form` 零命中（含注释）"
     );
     assert!(
-        source.contains("待接线") || source.contains("MUST NOT 当既有真值"),
-        "`ts_import_specifier` 的入口同级真值标注为待接线留白"
+        !source.contains("待接线") && !source.contains("MUST NOT 当既有真值"),
+        "接线后零「待接线 / 非真值」留白字样"
     );
 
-    // 行为面零变化：三形态逐值（`Crate` / `SubdirModule` 同值，`SingleFile` 同目录）
-    for (form, expected) in [
-        (EntryForm::Crate, "../archi.i"),
-        (EntryForm::SubdirModule, "../archi.i"),
-        (EntryForm::SingleFile, "./archi.i"),
+    // 行为面：入口到入口逐值
+    for (from, to, expected) in [
+        ("src/api/mod.ts", "src/api/drift/mod.ts", "./drift/mod.i"),
+        ("src/api/mod.ts", "src/api/input.ts", "./input.i"),
+        ("src/api/mod.ts", "src/other/index.ts", "../other/index.i"),
     ] {
         assert_eq!(
-            paths::ts_import_specifier(form, "archi"),
-            expected,
-            "specifier 语义零变化（{form:?}）"
+            paths::ts_import_specifier(from, to).as_deref(),
+            Some(expected),
+            "入口到入口 specifier（{from} → {to}）"
         );
     }
 }
