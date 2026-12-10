@@ -219,11 +219,12 @@ pub fn extract(element: &ArchiElement, file: &str, source: &str) -> Vec<ApiSymbo
 /// 整元素导出集（判据的「代码导出集」唯一取数面）：从实现入口出发，按语言决定是否走
 /// 模块树——一个元素的公开面散在入口与它声明的各文件里，只看入口会把大部分操作判成缺失。
 ///
-/// **Rust 分支**走 `mod` 树自锚（[`rust::extract_crate`]），`elements` / `element` 不参与：
-/// `mod` 树就是该 crate 的完整公开面，跨元素面不混进来。**TS 分支**走**入口导出闭包**
-/// （barrel 的内容天然全是 re-export，只看入口单文件对前端元素恒零产出）：从入口沿
-/// `export … from` / `export * from` 递归并入目标文件的导出，同元素约束按 owner 子树裁
-/// （[`reexport_ok`]）——元素与元素表只在这一分支被用到。
+/// **Rust 分支**走 `mod` 树（[`rust::extract_crate`]），并在**嵌套元素边界截断**：属于
+/// 后代元素的模块文件（`path` 根或其 `entry`）不入本元素的导出集——否则父元素的
+/// `apiUndeclared` 会把子元素导出当噪声，`apiMissing` 也会被子模块同名实现遮住。**TS
+/// 分支**走**入口导出闭包**（barrel 的内容天然全是 re-export，只看入口单文件对前端元素
+/// 恒零产出）：从入口沿 `export … from` / `export * from` 递归并入目标文件的导出，同元素
+/// 约束按 owner 子树裁（[`reexport_ok`]）——元素与元素表在这一分支参与同元素约束。
 ///
 /// 入口读不到 → 空 `Vec`（既有语义；缺口由 `apiEntryMissing` 报）；语言未知 → 空 `Vec`。
 pub fn extract_element(
@@ -233,13 +234,43 @@ pub fn extract_element(
     entry: &str,
 ) -> Vec<ApiSymbol> {
     match paths::language_of(entry) {
-        Language::Rust => rust::extract_crate(root, entry),
+        Language::Rust => {
+            let boundaries = nested_boundaries(elements, element);
+            rust::extract_crate(root, entry, &boundaries)
+        }
         Language::TypeScript => {
             let owners = OwnerIndex::build(elements);
             Closure::new(root, &owners, element).collect(entry, None)
         }
         Language::Unknown => Vec::new(),
     }
+}
+
+/// 后代元素的取数边界（`path` 根 + `entry` 路径）：父元素走 `mod` 树时，命中边界的模块
+/// 子树属于另一个元素，必须整体跳过。
+///
+/// 判定只认 **FQN 前缀后代**（`<父>.` 开头）；根 / 入口取归一后的 repo 相对形态
+/// （[`paths::main_root`] / [`paths::checked_root`]），非法形态不入边界。空表 = 无后代。
+fn nested_boundaries(elements: &[ArchiElement], element: &ArchiElement) -> Vec<String> {
+    let mut boundaries: Vec<String> = Vec::new();
+    for candidate in elements {
+        if !is_descendant_fqn(&candidate.fqn, &element.fqn) {
+            continue;
+        }
+        if let Some(root) = paths::main_root(&candidate.path) {
+            boundaries.push(root);
+        }
+        if let Some(entry) = candidate.entry.as_deref() {
+            if entry != paths::ENTRY_NONE {
+                if let Some(normalized) = paths::checked_root(entry) {
+                    boundaries.push(normalized);
+                }
+            }
+        }
+    }
+    boundaries.sort();
+    boundaries.dedup();
+    boundaries
 }
 
 /// 入口导出闭包（TS 分支的递归状态；一次 [`extract_element`] 一个实例）。
@@ -329,11 +360,17 @@ impl<'a> Closure<'a> {
 /// 无元素认领的文件不是本元素的公共面。
 fn reexport_ok(owners: &OwnerIndex, element: &ArchiElement, target: &str) -> bool {
     match owners.owner_of(target) {
-        Owner::Element { fqn, .. } => {
-            fqn == element.fqn || fqn.starts_with(&format!("{}.", element.fqn))
-        }
+        Owner::Element { fqn, .. } => fqn == element.fqn || is_descendant_fqn(&fqn, &element.fqn),
         Owner::None => false,
     }
+}
+
+/// FQN 严格后代判据（**唯一分段实现**）：`candidate` 以 `ancestor + "."` 开头。
+///
+/// MUST NOT 裸 `starts_with(ancestor)`——`…Components.Agent` 会误认
+/// `…Components.AgentFoo`。跨元素取数边界与 TS re-export 约束共用本函数。
+fn is_descendant_fqn(candidate: &str, ancestor: &str) -> bool {
+    candidate.starts_with(&format!("{ancestor}."))
 }
 
 /// specifier → 目标文件（repo 相对）；解析失败或目标不是 TS 面 ⇒ `None`（静默跳过）。

@@ -86,7 +86,7 @@
 - **跨元素 `$ref` SHALL 用相对文件路径**：同目录 `./<叶段>.schema.json#/$defs/<name>`；跨目录的前缀由两侧分层目录逐段求出（先上溯到公共祖先、再逐段下行），由**单点函数 `paths::ref_relative(from_fqn, to_fqn)`** 产出，MUST NOT 手算、MUST NOT 用自定义 URI scheme（实测 ajv 对 `module://X#/$defs/Y` 报 `can't resolve reference`，只认标准 URI）。
 - **跨元素 `$ref` 的前缀 SHALL 被逐字校验**：文件部分的 FQN 由**本元素分层目录 + 相对前缀**解出（文件名只剩叶段，单看串已不知道祖先链），再逐字比对规范形 `ref_relative(本FQN, 目标FQN) + <目标叶段>`；解不出（越界 / 带点的段）与不逐字相等都判 `ApiError`。少一个 `../` 会绕过 `apiRefMissing` 并在 `.i.ts` 里 import 一个不存在的路径、到编译期才炸。校验点 SHALL 是写闸与装载校验的**同一个** `validate_schema`（见「接口定义文件的装载校验与写闸」），文案 SHALL 给出期望串。
 - **跨元素 `$ref` 只许指向公共导出**：`$ref` 的 `$defs` 名字必须在目标元素的 `properties` 导出（同名 `$ref`）；指向目标未导出的内部定义是 `apiRefMissing`（文案点名「未导出 / 内部」）。跨元素使用 MUST 先导出。
-- **透传条目形态**：`$defs` 的透传条目 SHALL 带 `$ref`（值指向**直接子元素**的 schema 文件 + `#/$defs/<name>`），兄弟键 SHALL ⊆ **注记集**（`description` / `$comment` / `title` / `examples` / `x-common`）——注记不携带断言，故与透传并存合法；任何结构关键字（`type` / `properties` / `enum` / `const` / `items` / `oneOf` / `default` / 数值界 / `x-class` / `x-constructor` / `x-static` …）与 `$ref` 并存即 `ApiError`（携带即沦为重复定义，文案并列注记集与出路）。透传目标 FQN 由本元素分层目录 + 相对前缀反查（落点即身份）。
+- **透传条目形态**：`$defs` 的透传条目 SHALL 带 `$ref`（值指向**同 crate、非引用方祖先**元素的 schema 文件 + `#/$defs/<name>`），兄弟键 SHALL ⊆ **注记集**（`description` / `$comment` / `title` / `examples` / `x-common`）——注记不携带断言，故与透传并存合法；任何结构关键字（`type` / `properties` / `enum` / `const` / `items` / `oneOf` / `default` / 数值界 / `x-class` / `x-constructor` / `x-static` …）与 `$ref` 并存即 `ApiError`（携带即沦为重复定义，文案并列注记集与出路）。透传目标 FQN 由本元素分层目录 + 相对前缀反查（落点即身份）。
 - **本地 `$ref` 别名判死**：`$defs` 条目的 `$ref` MUST 指向**外部契约文件**；指向本文件 `#/$defs/<名>` 即 `ApiError`，出路「同文件复用直接写 `$ref`，别名无落点」。今天这种条目既不被代码要求、也不产任何文本（两渲染器对含 `$ref` 的条目早返回，透传段又解不出目标）——纯幽灵，判死而不是给它补渲染。
 - **透传判据单点**：「含 `$ref` ∧ 其余键 ⊆ 注记集」SHALL 只有一处实现，`Contract::from_schema`（`types` / `reexports` 二分）、`declared_types`（接口判据的类型面排除）、`local_defs`、`reexport_defs`、`def_shape`（`categories` 的 `reexport` 类目）与 `dto` 的 `assets.interface` 二分 MUST 共用，MUST NOT 各写一份；注记集 MUST 与条目层 / 值位允许集的注记子集是**同一个常量切片**（只定义一处，MUST NOT 两处各抄一份字面量）。渲染期两处「含 `$ref` 早返回」保留不删（直连渲染的测试路径仍可达），但它们不再承担判据。
 - **`$id` / `title` / 落点三者一致**：`$id` MUST 等于 `<FQN>.schema.json`、`title` MUST 等于 FQN、落点（分层目录段 + 叶段主干）反查 MUST 等于 FQN；任一漂移即 `ApiError`（三处持有同一元素身份，漂移会让反查与报告文案指向不同元素）。
@@ -200,7 +200,7 @@
   `EntryProblem` SHALL 恰两值（`Malformed` / `NotOnDisk`）——`OutsidePath` / `Duplicated` 已搬装载期（`DiagnosticKind::entryOutsidePath` / `duplicatePath`），检查期不可达，MUST NOT 以任何理由复活为第三值。
 - **入口派生只有一条链、两消费面**：`entry_state`（**检查面**，含在盘判据）与 `generation_entry`（**生成面**，声明即信任）；两者共用同一「只读显式 `entry` + 归一 + 形态派生」，唯一差别是存在判据。生成面的消费者 SHALL 恰为**一处**——生成物渲染（`render_all`）；原第二处（`INDEX.toml` 的 `generated` 列派生）随索引删除。判据面（`apiMissing` 等十判据的门控）、投影面与 `bootstrap` MUST NOT 换用生成面（契约先行中间态会误报 `apiMissing`）。
 - **入口推导的四个负断言（MUST NOT，逐条可 grep）**：① MUST NOT 由 `path` 类型推入口（文件型根 = 根文件自身、目录型根 = `<root>/src/lib.rs` / `mod.rs` / `index.ts(x)` 四候选、空 `path` = 无入口）——`entry_candidates` 函数删除；② MUST NOT 由「首个落盘者」定序；③ MUST NOT 有生成面兜底（原「文件型根未声明 `entry` 也产出」整支删除）；④ MUST NOT 由 `Language` 猜测后缀（`generated_kind(Language::Unknown) → Rust` 分支不可达即删除；`language_of` 本体保留，`$ref` 目标过滤仍在用）。
-- **`<root>` 的残留语义（正名）**：`path.first()` 经 `normalize_root` 归一后的形态**只服务 Rust 透传命名**（`module_name(path.first())` → `crate::<末段>` 的末段与 crate 名诊断）；MUST NOT 参与入口派生、MUST NOT 参与生成物落点、MUST NOT 参与 `.i` 归属。`path` 条目仍以源扩展名结尾判文件型（型态判据），但该型态**不再影响入口**。
+- **`<root>` 的残留语义（正名）**：`path.first()` 经 `normalize_root` 归一后的形态**只服务透传命名与 crate 归属**：`module_name` 取末段（TS import 名）；`rust_module_path` 取相对 crate `src/` 的**逐段**路径（`.../src` → `crate`、`.../src/a/b` → `crate::a::b`；`lib.rs` / `main.rs` / `mod.rs` 收尾按 crate 根 / 父目录处理，单文件 `.rs` 取主干；任一段非合法模块段即 `None`）；`crate_root` 取 `src` 段的父目录，无 `src` 时按 `crates/<组>/<名>` 识别 crate 目录，两者皆无（前端目录 / 相对 `src`）⇒ `None`。MUST NOT 参与入口派生、MUST NOT 参与生成物落点、MUST NOT 参与 `.i` 归属。`path` 条目仍以源扩展名结尾判文件型（型态判据），但该型态**不再影响入口**。
 - **`.i` 归属 = entry-keyed（恒等映射）**：`.i.<ext>` 生成物（`ext ∈ {rs, ts, tsx, js, jsx}`，标记段恰为 `i` 且模块名非空）的归属 SHALL 由 `OwnerIndex` 的**入口索引**直接命中——生成物路径恒为「某元素 `entry` 的同目录、同主干、后缀 `.i.<ext>`」，故 `entry → generated_path` 是纯字符串函数，归属与生成是同一映射的两个方向。MUST NOT 保留「整组剥离 ∪ 替换扩展名 ∪ 主干对齐」三候选并集（`strip_candidates` / `OwnerEntry.stem` 删除）；MUST NOT 有 `Owner::Ambiguous` 分支（I7 停摆后不可达）。
 - **`Owner` 两值**：`Owner::Element { fqn }` / `Owner::None`。同名入口 / 同名根在装载期已停摆，归属面不再需要「不任选」的第三态；`scan.unmatchedFiles[]` 因此只承载真正无主的文件。
 - **「无入口」是合法终态，两种成因可辨**：`Absent(Undeclared)`（设计阶段，warn）与 `Absent(Disabled)`（明说无入口，零判据）在实体产出上相同（零 `.i`、零入口级测试、跳过架构-代码检查），在判据上相反。MUST NOT 用 `api = none` 冒充 `entry = "none"`——`api = none` 不再豁免入口判据（见 `desktop-archi-api-check`）。
@@ -398,19 +398,19 @@
 
 | 载体 | 内容 | 用途 |
 |---|---|---|
-| 父 `<叶段>.schema.json` 的 `$defs` | 本地定义 **+ 透传项（带 `$ref`，目标 = 直接子元素 schema + `#/$defs/<name>`；兄弟键只许注记集）** | 机器检查 + 生成物（悬空引用编译期即报） |
+| 父 `<叶段>.schema.json` 的 `$defs` | 本地定义 **+ 透传项（带 `$ref`，目标 = 同 crate 非祖先元素 schema + `#/$defs/<name>`；兄弟键只许注记集）** | 机器检查 + 生成物（悬空引用编译期即报） |
 | 父 `<叶段>.md` 散文 | 透传意图（人读，MUST NOT 枚举名字清单） | 人读 |
 
 六条结构规则：
 
-1. 透传条目 SHALL 带 `$ref`（指向子元素 schema 的 `$defs` 条目），兄弟键 SHALL ⊆ 注记集（`description` / `$comment` / `title` / `examples` / `x-common`），MUST NOT 携带结构关键字；`$ref` 指向本文件 `#/$defs/<名>` 的本地别名一律判死（见「引用与命名规则」）；`api-reexport` fence 与「散文透传列表 ≡ fence 键集」的旧规则（及其 `apiReexportDrift` 判据）**随之退役**——散文面无结构、fence 面不再被读取。
+1. 透传条目 SHALL 带 `$ref`（指向同 crate、非引用方祖先元素的 schema `$defs` 条目），兄弟键 SHALL ⊆ 注记集（`description` / `$comment` / `title` / `examples` / `x-common`），MUST NOT 携带结构关键字；`$ref` 指向本文件 `#/$defs/<名>` 的本地别名一律判死（见「引用与命名规则」）；`api-reexport` fence 与「散文透传列表 ≡ fence 键集」的旧规则（及其 `apiReexportDrift` 判据）**随之退役**——散文面无结构、fence 面不再被读取。
 2. 父 `$defs` 与任一子元素 `$defs` 的**类型名交集必须为空**（`apiShadowing`）；MUST NOT 依赖编译器兜住（实测 `pub use drift::*` + 同名 `struct` 只给 warning）。
-3. 透传目标与跨模块 `$ref` SHALL 是**直接子元素**（FQN 前缀相邻）且其 schema 在盘且该元素 `api = declared`；跨层引用（父直连孙辈）报 `apiRefMissing`。
+3. 透传目标与跨模块 `$ref` SHALL 与引用方**同属一个 crate** 且目标**不是引用方的祖先**（兄弟 / 更深 / 同 crate 旁支均可）；目标 schema 必须在盘且该元素 `api = declared`。跨 crate 引用或指向祖先报 `apiRefMissing`。
 4. 嵌套元素的父子 MUST 同属**一个 crate**（Rust 侧跨 crate 父子即 `cyclic package dependency`）⇒ `apiNestedCrossCrate`；TS 侧无此约束。
 5. 子元素 MUST NOT 依赖父元素（含类型）；共享类型 SHALL 下沉到兄弟元素或消解依赖——该规则由既有 `UndeclaredDependency` 判据报，本能力 MUST NOT 新增第二条判据。
 6. 透传**可递归但不展开**：A ⊃ B ⊃ C 时 A 只声明透传 B，B 内部已透传 C 则自动带出。
 
-两条推论（逐字沿用）：**透传是选择性的**（父契约逐项手写，MUST NOT 自动推导）；**环依赖从此不可能**（跨元素 `$ref` 只剩父→子与兄弟→兄弟）。另两条明确否决逐字沿用：MUST NOT 新增契约层依赖判据；契约记录「提供什么」不记录「实现了什么」。
+两条推论（逐字沿用）：**透传是选择性的**（父契约逐项手写，MUST NOT 自动推导）；**环依赖从此不可能**（跨元素 `$ref` 只剩父→子、兄弟与更深，不回指祖先）。另两条明确否决逐字沿用：MUST NOT 新增契约层依赖判据；契约记录「提供什么」不记录「实现了什么」。
 
 #### Scenario: 父契约逐项声明而不自动推导
 
@@ -432,10 +432,10 @@
 - **WHEN** 父元素文档的散文列了 5 条透传导出名而 `$defs` 只声明 2 条
 - **THEN** 零判据、零错误、零计数（散文无结构、名字清单唯一持有者是 schema）；该不一致属 prompt 纪律面，MUST NOT 被任何闸或判据抓取
 
-#### Scenario: 跨层与跨 crate 引用各报其判据
+#### Scenario: 跨 crate 与祖先引用各报其判据
 
-- **WHEN** 分别构造「父接口 `$ref` 孙辈元素」与「父子元素分属两个 crate」
-- **THEN** 前者报 `apiRefMissing`（非直接子元素），后者报 `apiNestedCrossCrate`；两者都点名涉事 FQN
+- **WHEN** 分别构造「同 crate 父接口 `$ref` 孙辈元素」「同 crate 父接口 `$ref` 兄弟元素」「跨 crate 的 `$ref`」「子接口 `$ref` 祖先元素」与「父子元素分属两个 crate」
+- **THEN** 前两者零 `apiRefMissing`（同 crate 兄弟 / 更深可表达）；跨 crate 引用与指向祖先各一条 `apiRefMissing`；父子分属两个 crate 另报 `apiNestedCrossCrate`；各判据都点名涉事 FQN
 
 ### Requirement: 属性键与 required 的自洽闸
 
@@ -473,7 +473,7 @@
 
 | 值 | 语义 |
 |---|---|
-| `foreignElement` | 跨域 / 非直接子元素引用（目标契约不在此元素的直接子元素面内） |
+| `foreignElement` | 跨 crate / 指向祖先的不可达引用（同 crate 兄弟 / 更深已可表达） |
 | `noElement` | 目标无模型元素（如 hooks / 纯工具库 / 裸类型模块） |
 | `unrepresentable` | 目标语言类型系统表达不了（如 JSX 形态、错误通道走 `Promise` reject） |
 | `crossLanguage` | 规则表降级（`common.json` 的换算在目标语言侧的表达损失） |
@@ -512,7 +512,7 @@
 - **同元素约束 = owner 子树**：re-export 目标文件 SHALL 经 `scan::OwnerIndex::owner_of` 归属，仅当结果为 `Owner::Element { fqn }` 且 `fqn == element.fqn` 或以 `"{element.fqn}."` 为前缀时并入；`Owner::None` SHALL 一律跳过（MUST NOT 放行）。FQN SHALL 按 `.` 分段比较，MUST NOT 裸 `starts_with(element.fqn)`（否则 `…Components.Agent` 会误认 `…Components.AgentFoo` 为子树）。**理由**：父元素的公共面 ⊇ 可达子元素面正是 barrel 的语义，与目录型 `path` 前缀在结论上一致（不产生第二条规则分叉），MUST NOT 被读成虚增——虚增由具名名单纪律守、完备性由 `apiUndeclared` 守。故**目录型 `path` 的 barrel 元素**（本仓 12 个目录模块入口，例如 `Views.Changes` 的 `views/changes/index.ts` 聚合两个直属文件）不需要任何例外分支：入口在 `path` 之内、目标在本元素子树内，`within_path` 与 owner 子树同时成立。
 - **specifier 解析单点复用**：目标文件解析 SHALL 复用 `scan::ts::TsResolver::resolve`（就近 tsconfig 的 `baseUrl` / `paths` / 别名 / 扩展名 / index 折叠），MUST NOT 造第二份 specifier 解析。解析失败（目标在仓外 / 不在盘 / 不可解析）SHALL 静默跳过该条 re-export：MUST NOT panic、MUST NOT 记 `unresolved`（`unresolved` 只属依赖边抽取的账）。`api::extract → scan::{ts, owner}` 的内部依赖为本能力新增，与 `api/diff.rs` / `api/paths.rs` 已有的 `scan` 依赖同族——理由是「specifier 解析与文件归属各只有一个实现」。
 - **visibility 一律 `External`**：闭包内符号 SHALL 全部为 `External`（可达即公开），与 Rust 侧 `pub use` 升格的语义对齐；本能力 MUST NOT 新增 `crateOnly` / `testOnly` / `unused` 的产出路径（三值留白逐字不变）。
-- **签名带元素与元素表**：`extract_element(root: &Path, elements: &[ArchiElement], element: &ArchiElement, entry: &str) -> Vec<ApiSymbol>`——同元素约束的唯一依据；与 `paths::entry_state(root, elements, element)` 同形。Rust 分支语义 SHALL 逐字不变（`mod` 树自锚，元素参数不参与，MUST NOT 因此改 `rust::extract_crate` 的抽取面）。
+- **签名带元素与元素表**：`extract_element(root: &Path, elements: &[ArchiElement], element: &ArchiElement, entry: &str) -> Vec<ApiSymbol>`——同元素约束的唯一依据；与 `paths::entry_state(root, elements, element)` 同形。Rust 分支 SHALL 从入口沿 `mod` 树取数，并在**后代元素边界**截断：候选 = FQN 严格后代，边界 = 其 `path` 根或 `entry`（命中即跳过该模块子树，平铺 `<根>.rs` 与目录 `<根>/mod.rs` 同判）；父元素导出集 MUST NOT 含子元素声明，`elements` 入参因此参与 Rust 分支。边界比较 SHALL 走单一分段实现（`is_descendant_fqn`），MUST NOT 在 `rust::extract_crate` 另写 FQN 前缀判定。
 - **导出形态单一分派点**：`api/extract/ts.rs` 内 `match statement` SHALL 恰 1 处，一次分派产出三态（`Declaration` / `Named{local, exported, specifier}` / `Star(specifier)`），其余形态归 `None`。`ts::extract_file(file, source)` 的签名与产出语义 SHALL 逐字不变（只认 `export <声明>`，re-export 零符号）；新增的声明/名单抽取面只读源文本 + AST（零读盘、零写盘、零 spawn）。闭包（递归 + 读盘 + 解析 + 环防）SHALL 落在 `extract_element` 那一层，MUST NOT 下沉进 `ts.rs`。
 - **定义位置带文件**：`ApiSymbol` SHALL 新增 `file`（定义所在文件，repo 相对 POSIX 路径）。`bootstrap` 的注记 SHALL 为 `<!-- <visibility> @ <file>:<line> -->` 且 `file` 取该符号的定义文件——MUST NOT 用入口串冒充（闭包一跳后行号属于另一个文件，注释指错文件比没有注释更坏）。Rust 侧 `file` SHALL 为该符号所在模块文件（内联 `mod` 与父同文件）。
 
@@ -616,7 +616,7 @@
 
 - **装载消费**：`load_contracts` 读盘后调本函数，失败 ⇒ `ApiError` **停摆**（MUST NOT 产半真报告、MUST NOT 跳过该元素继续）。
 - **写闸消费**：`write` / `edit` 落 `<archi_models_dir>/**/<叶段>.schema.json` 时先调本函数，失败 ⇒ `Err` 且**零落盘**；成功 ⇒ 落盘并在响应追加「接口已校验」一行。路径判定以 sandbox 后的绝对路径落在 `<root>/<archi_models_rel_dir>/` 之下为准（目录前缀经 `foundation::layout` 派生，MUST NOT 行内字面量）；非该路径原样落盘、零校验。
-- **文件级自洽，零跨元素**：本函数 MUST 只吃「本文件 + 本 FQN」。跨元素的一切（`$ref` 目标是否在模型内 / 是否直接子元素 / 目标是否 `api = none` / 目标文件在不在盘 / **`x-class` 是否真有构造通路**）仍归 `apiRefMissing` 既有判据面或后续 change——写闸做它就变成第二份判据。唯一例外是 ⑦ 的**前缀**：它只需两个 FQN 做纯计算，故留在写闸。
+- **文件级自洽，零跨元素**：本函数 MUST 只吃「本文件 + 本 FQN」。跨元素的一切（`$ref` 目标是否在模型内 / 是否与引用方同 crate 且非祖先 / 目标是否 `api = none` / 目标文件在不在盘 / **`x-class` 是否真有构造通路**）仍归 `apiRefMissing` 既有判据面或后续 change——写闸做它就变成第二份判据。唯一例外是 ⑦ 的**前缀**：它只需两个 FQN 做纯计算，故留在写闸。
 - **`x-class` 分支的判序固定**：`type: "object"` → 无 `additionalProperties` → `required` 只列数据字段 → `properties` 成员（方法 / 数据字段）→ 预留名（`new` 与 `x-static` 重名）——「你不是 object」比「required 列了方法」更根本、「你是字典」比「required 列了方法」更根本；判序即错误面，MUST NOT 调换，也 MUST NOT 让新判据遮蔽既有五条 `$defs` 规则（嵌套 `$defs` / `$ref` 形态 / 重复键等仍在外层先命中）。
 - **封闭词表形态三判**：① `$defs` **条目顶层**带 `enum` ⇒ `ApiError`，文案点名 `$defs.<T>.enum` 并给可执行出路（`"oneOf": [{"const": "<值>", "description": "<语义>"}, …]`）；② 条目顶层带裸 `const` ⇒ `ApiError`（`const` 只允许在 `oneOf` / `anyOf` 分支内，且 MUST 是标量）；③ 条目第一层 `properties` 的键 ∈ `{self, Self, super, crate}` ⇒ `ApiError`（目标语言无法为这些词提供 raw identifier，机械派生不成立），出路「改名」。三判都排在既有五条 `$defs` 规则与 `x-class` 分支**之后**、降级词表之前——外层规则与骨架规则优先，MUST NOT 让新判据遮蔽它们。
 - **键集封闭四子闸（本变更新增，同落 ⑨）**：G1（条目层键集）/ E（条目层 `type` 值域）/ G2（值位键集与 `type` 值域）/ G3（`$ref` 条目谓词与本地 alias 判死）与 G4（`oneOf` 与 `anyOf` 不并存）的判据内容、两张允许集与两张 `type` 值域、值位根枚举与四个下行口，定义归「条目层与值位的键集封闭」；本条只钉两件事——**它们是 ⑨ 的一部分（闸数仍九道）**，且**判序落在封闭词表三判之后、`verify_class_key_positions` 与降级词表之前**。四子闸的错误文案 SHALL 点名 pointer + 族别 + 一条可执行出路，MUST NOT 只写「非法」。
@@ -687,7 +687,7 @@ if x-class == true:
 - **两条预留名判据**（新增，同属「写闸消灭静默」，均为文件级自洽事实）：① `x-class` 条目的 `properties` 键 MUST NOT 为 `new`（保留给 `x-constructor`）——与构造器同名即在同一 trait body 产两处 `fn new`（`E0428`）；② `x-static` 的名字 MUST NOT 与该条目 `properties` 的键重名——两表在 Rust 合成同一命名空间，重名即 `E0428`。两条的出路句分别指向 `x-constructor` 与「改名或合并」。
 - **生成面（生成器决策，不是协议判据）**：Rust 侧 `x-class` 条目的 `properties` 成员按迭代序渲染：带 `x-function` 的出 trait 方法 `fn <名>(&self | &mut self, …) -> R;`（接收器由 `mutates` 决定）；数据字段进 struct 的 `pub(crate)` 字段（非 `required` 包 `Option<T>`；名字经 `field_ident` 派生，关键字出 `r#`），**零 inherent 访问器**——对外读面由 schema 显式 `&self` 方法承担。构造器与静态写进 trait body（`fn new(params) -> <C>;` / `fn <名>(params) -> R;`，复用既有 `method_signature`）；trait 不可实例化 ⇒ 不产 `T::new` 见证行，绑定发生在 **impl 处**（实现该 trait 的具体类型必须补齐 `fn new` 且签名逐项相符，编译器强制）。TS 侧保留 `export interface T { … }`（数据字段**可变、零 `readonly`**；方法为 `(…) => R`，**不编码 `mutates`**），并在 `x-constructor` / `x-static` 至少一项在场时追加 `export interface TConstructor { new (params): T; <名>(…): R }`；两者皆无时零构造器 interface，不产值声明。协议文本 MUST NOT 出现任何目标语言语法字面。object 条目的产物零变化（零字段 object 仍自动产零参 `new()` 与见证行）。
 - **`x-class` 条目 MUST NOT 被自动构造器命中**：自动零参 `new()` 与其见证行的判据 SHALL 显式排除 `x-class`（trait 不是类型本体，`impl <trait>` 与 `fn() -> super::<trait>` 都不可编译）。该排除与本 requirement 的 `type: "object"` 断言**同批**落地——否则空 trait 必然被命中。
-- **至少一条构造通路（类的存在条件）**：每个 `x-class` MUST 至少有一条——① `x-constructor`；② `x-static` 中返回本类型 `$ref` 的方法（工厂；多个取声明序首个）；③ 任一 `x-function.returns` 指向它（父 / 兄弟元素的工厂 op 也算——**跨元素**事实）。**判定面本期缺席**：`validate_schema` 的纪律是「文件级自洽、零跨元素」，通路判定与成员比对一并归后续 change；本期写闸放行、零判据、零警告，规则文本 MUST NOT 因此下沉到写闸，也 MUST NOT 因此被读成「已在已知静默清单之外」。
+- **至少一条构造通路（类的存在条件）**：每个 `x-class` MUST 至少有一条——① `x-constructor`；② `x-static` 中返回本类型 `$ref` 的方法（工厂；多个取声明序首个）；③ 任一 `x-function.returns` 指向它（父 / 兄弟 / 更深元素的工厂 op 也算——**跨元素**事实）。**判定面本期缺席**：`validate_schema` 的纪律是「文件级自洽、零跨元素」，通路判定与成员比对一并归后续 change；本期写闸放行、零判据、零警告，规则文本 MUST NOT 因此下沉到写闸，也 MUST NOT 因此被读成「已在已知静默清单之外」。
 - **`ArchiInterfaceAsset.categories` 口径不变**：`$defs` 形状判定的判序 MUST NOT 变（`x-class` 先于 `scalar` / `object`）⇒ `categories` 仍记 `class`，`types` / `ops` / `degraded` 三项计数口径逐字不变。
 - **零第二份判据**：上述全部规则落装载期 `validate_schema` 的同一实现（`verify_defs` 与 `contract::verify` 同趟），MUST NOT 在渲染期重复判定，MUST NOT 在写工具侧另写一份。
 

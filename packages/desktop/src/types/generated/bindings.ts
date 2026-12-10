@@ -819,7 +819,7 @@ export type ArchiApiFindingKind =
 "apiUnexpected" | 
 /**  父 `$defs` 与子元素 `$defs` 类型名交集非空 */
 "apiShadowing" | 
-/**  跨模块 `$ref` 目标缺失 / 未 declared / 非直接子元素 */
+/**  跨模块 `$ref` 目标缺失 / 未 declared / 跨 crate / 指向祖先 / 未导出 */
 "apiRefMissing" | 
 /**  嵌套元素父子分属不同 crate */
 "apiNestedCrossCrate" | 

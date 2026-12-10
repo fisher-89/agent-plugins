@@ -1,0 +1,19 @@
+# 生成物语料：深度 2 跨元素 `$ref`（父 `src/api` → 子 `src/api/drift`）。
+#
+# 入口只声明、不在盘——生成面「声明即信任」（契约先行），`.i.rs` 落入口同级。
+# 父契约的透传条目应生成 `pub(crate) use crate::api::drift::Type;`（目标为内部 module）。
+[element."App"]
+kind = "package"
+gate = "off"
+
+[element."App.Mod"]
+kind = "module"
+gate = "warn"
+entry = "src/api/mod.rs"
+path = ["./src/api/"]
+
+[element."App.Mod.Drift"]
+kind = "module"
+gate = "warn"
+entry = "src/api/drift/mod.rs"
+path = ["./src/api/drift/"]

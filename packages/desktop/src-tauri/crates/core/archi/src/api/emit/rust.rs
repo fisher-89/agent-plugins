@@ -71,8 +71,8 @@ pub fn rust_comment_text(text: &str) -> String {
 /// `$ref` 的 facet 递归与可解析性判定，零读盘。
 ///
 /// **零 FQN 派生**（D40）：`pub use` 的模块路径取 [`ModuleRef::module_path`]（目标元素
-/// 根的 `crate::<末段>` 形态）——目标 FQN 的点分段不是 Rust 路径。查不到目标元素即只出
-/// 注释、不产 `pub use`（模型里没有该元素 ⇒ 无路径可派生）。
+/// 根相对 crate `src/` 的逐段模块路径，如 `crate::api::drift`）——目标 FQN 的点分段不是
+/// Rust 路径。查不到目标元素即只出注释、不产 `pub use`（模型里没有该元素 ⇒ 无路径可派生）。
 pub fn render(
     contract: &Contract,
     schema: &Value,

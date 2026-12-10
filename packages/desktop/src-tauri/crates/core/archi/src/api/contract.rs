@@ -64,7 +64,7 @@ pub struct Contract {
     pub public_classes: BTreeSet<String>,
     /// 本模块自有 `$defs` 定义（**非透传条目**，声明序；含 `$defs` x-class）
     pub types: Map<String, Value>,
-    /// 透传清单（**透传条目**且目标可反查：键 = 导出名、值 = 直接子元素 FQN）
+    /// 透传清单（**透传条目**且目标可反查：键 = 导出名、值 = 同 crate 目标元素 FQN）
     pub reexports: Map<String, Value>,
 }
 

@@ -518,7 +518,7 @@ fn extract_crate走模块树() {
         "src/scan.rs",
         "pub fn nested(input: &str) -> String {\n    String::new()\n}\n",
     );
-    let symbols = extract_crate(temp.root(), "src/lib.rs");
+    let symbols = extract_crate(temp.root(), "src/lib.rs", &[]);
 
     let names: Vec<&str> = symbols.iter().map(|symbol| symbol.name.as_str()).collect();
     assert!(names.contains(&"top"), "入口的自由函数在案：{names:?}");
@@ -542,11 +542,11 @@ fn extract_crate模块定位失败跳过() {
         "src/lib.rs",
         "pub mod ghost;\npub fn top() -> String {\n    String::new()\n}\n",
     );
-    let symbols = extract_crate(temp.root(), "src/lib.rs");
+    let symbols = extract_crate(temp.root(), "src/lib.rs", &[]);
     assert_eq!(symbols.len(), 1, "ghost 子树跳过：{symbols:?}");
     assert_eq!(symbols[0].name, "top");
 
-    let missing = extract_crate(temp.root(), "src/missing.rs");
+    let missing = extract_crate(temp.root(), "src/missing.rs", &[]);
     assert!(missing.is_empty(), "入口读不到 → 空集");
 }
 
@@ -560,7 +560,7 @@ fn extract_crate的pub_use白名单升级() {
         "src/inner.rs",
         "pub struct Runner;\nimpl Runner {\n    pub fn run(&self) {}\n}\n",
     );
-    let symbols = extract_crate(temp.root(), "src/lib.rs");
+    let symbols = extract_crate(temp.root(), "src/lib.rs", &[]);
     assert_eq!(
         find(&symbols, "Runner").visibility,
         Visibility::External,
@@ -589,7 +589,7 @@ fn extract_crate的modrs形态与内联mod() {
         !temp.root().join("src/op.rs").exists(),
         "厂景须只留 `mod.rs` 形态（否则判据由扁平 `<名>.rs` 满足）"
     );
-    let symbols = extract_crate(temp.root(), "src/lib.rs");
+    let symbols = extract_crate(temp.root(), "src/lib.rs", &[]);
     assert_eq!(
         find(&symbols, "run").visibility,
         Visibility::External,
@@ -600,7 +600,7 @@ fn extract_crate的modrs形态与内联mod() {
     // 内联 `pub mod`：入口文件自带模块体（不落子文件）
     let inline = TempDir::new("crate-inline-mod");
     inline.write("src/lib.rs", "pub mod a {\n    pub fn f() {}\n}\n");
-    let inner = extract_crate(inline.root(), "src/lib.rs");
+    let inner = extract_crate(inline.root(), "src/lib.rs", &[]);
     let found = find(&inner, "f");
     assert_eq!(
         found.visibility,
@@ -660,7 +660,7 @@ fn extract_crate的入口缺失与非rust入口() {
         ("entry 为空串", ""),
         ("入口被目录占位", "src/dir_entry.rs"),
     ] {
-        let symbols = extract_crate(temp.root(), entry);
+        let symbols = extract_crate(temp.root(), entry, &[]);
         assert!(
             symbols.is_empty(),
             "{label}（entry = {entry:?}）应返回空集，实际：{:?}",
@@ -670,7 +670,7 @@ fn extract_crate的入口缺失与非rust入口() {
 
     // 同一棵树下合法入口仍照常抽取（前四条不污染模块树状态）
     assert_eq!(
-        extract_crate(temp.root(), "src/lib.rs").len(),
+        extract_crate(temp.root(), "src/lib.rs", &[]).len(),
         1,
         "合法入口不受影响（零共享状态）"
     );
@@ -703,7 +703,7 @@ fn extract_crate的深度与规模() {
         "src/m1/m2/m3/m4/m5.rs",
         "pub fn f5() -> String {\n    String::new()\n}\n",
     );
-    let deep_symbols = extract_crate(deep.root(), "src/lib.rs");
+    let deep_symbols = extract_crate(deep.root(), "src/lib.rs", &[]);
     let deep_names: Vec<&str> = deep_symbols.iter().map(|s| s.name.as_str()).collect();
     for level in 1..=5 {
         assert!(
@@ -727,7 +727,7 @@ fn extract_crate的深度与规模() {
         wide.write(&format!("src/m{module}.rs"), &body);
     }
     wide.write("src/lib.rs", &entry);
-    let wide_symbols = extract_crate(wide.root(), "src/lib.rs");
+    let wide_symbols = extract_crate(wide.root(), "src/lib.rs", &[]);
     assert_eq!(wide_symbols.len(), 300, "300 个 `pub fn` 零丢失");
     let mut unique: Vec<&str> = wide_symbols.iter().map(|s| s.name.as_str()).collect();
     unique.sort_unstable();
@@ -751,7 +751,7 @@ fn extract_crate的深度与规模() {
         "src/a/b/a/mod.rs",
         "pub fn deep_op() -> String {\n    String::new()\n}\n",
     );
-    let cyclic_symbols = extract_crate(cyclic.root(), "src/lib.rs");
+    let cyclic_symbols = extract_crate(cyclic.root(), "src/lib.rs", &[]);
     let mut cyclic_names: Vec<&str> = cyclic_symbols.iter().map(|s| s.name.as_str()).collect();
     cyclic_names.sort_unstable();
     assert_eq!(
@@ -787,7 +787,7 @@ fn extract_crate与extract_file逐字段同源() {
     let temp = TempDir::new("crate-single-file");
     temp.write("src/lib.rs", source);
 
-    let from_crate = extract_crate(temp.root(), "src/lib.rs");
+    let from_crate = extract_crate(temp.root(), "src/lib.rs", &[]);
     let from_file = extract_file("src/lib.rs", source, "x");
     assert_eq!(
         from_crate,
@@ -933,7 +933,7 @@ fn extract_crate认path属性模块() {
         "crates/infra/archi.i.rs",
         "pub struct LocalArchiCheck;\npub fn file_stem(input: &str) -> String {\n    String::new()\n}\n",
     );
-    let symbols = extract_crate(temp.root(), CRATE_ENTRY);
+    let symbols = extract_crate(temp.root(), CRATE_ENTRY, &[]);
     let names: Vec<&str> = symbols.iter().map(|symbol| symbol.name.as_str()).collect();
     assert!(
         names.contains(&"LocalArchiCheck"),
@@ -948,7 +948,7 @@ fn extract_crate认path属性模块() {
     let upper = TempDir::new("crate-path-upper");
     upper.write(CRATE_ENTRY, "#[path = \"../x.rs\"]\nmod upper;\n");
     upper.write(&format!("{ELEMENT_ROOT}/x.rs"), "pub struct Upper;\n");
-    let upper_symbols = extract_crate(upper.root(), CRATE_ENTRY);
+    let upper_symbols = extract_crate(upper.root(), CRATE_ENTRY, &[]);
     assert!(
         upper_symbols.iter().any(|symbol| symbol.name == "Upper"),
         "`#[path]` 值相对当前模块目录解析（上一层命中）：{:?}",
@@ -962,7 +962,7 @@ fn extract_crate认path属性模块() {
         "pub fn top() -> String {\n    String::new()\n}\n",
     );
     control.write("crates/infra/archi.i.rs", "pub struct LocalArchiCheck;\n");
-    let control_symbols = extract_crate(control.root(), CRATE_ENTRY);
+    let control_symbols = extract_crate(control.root(), CRATE_ENTRY, &[]);
     assert!(
         !control_symbols
             .iter()
@@ -985,7 +985,7 @@ fn extract_crate的path定位失败即跳过() {
          #[path = \"/abs/x.rs\"]\nmod outside;\n\
          pub fn top() -> String {\n    String::new()\n}\n",
     );
-    let symbols = extract_crate(temp.root(), CRATE_ENTRY);
+    let symbols = extract_crate(temp.root(), CRATE_ENTRY, &[]);
     let names: Vec<&str> = symbols.iter().map(|symbol| symbol.name.as_str()).collect();
     assert_eq!(
         names,
@@ -1011,7 +1011,7 @@ fn extract_crate的pub_use通配升格() {
         &format!("{ELEMENT_ROOT}/src/private_mod.rs"),
         "pub fn helper() {}\n",
     );
-    let symbols = extract_crate(temp.root(), CRATE_ENTRY);
+    let symbols = extract_crate(temp.root(), CRATE_ENTRY, &[]);
     assert_eq!(
         find(&symbols, "LocalArchiCheck").visibility,
         Visibility::External,
@@ -1043,7 +1043,7 @@ fn pub_use通配升格只对通配前缀生效() {
         &format!("{ELEMENT_ROOT}/src/inner.rs"),
         "pub struct S;\npub struct T;\npub fn f() {}\n",
     );
-    let symbols = extract_crate(named.root(), CRATE_ENTRY);
+    let symbols = extract_crate(named.root(), CRATE_ENTRY, &[]);
     assert_eq!(
         find(&symbols, "S").visibility,
         Visibility::External,
@@ -1068,7 +1068,7 @@ fn pub_use通配升格只对通配前缀生效() {
     );
     two.write(&format!("{ELEMENT_ROOT}/src/a.rs"), "pub struct AType;\n");
     two.write(&format!("{ELEMENT_ROOT}/src/b.rs"), "pub struct BType;\n");
-    let two_symbols = extract_crate(two.root(), CRATE_ENTRY);
+    let two_symbols = extract_crate(two.root(), CRATE_ENTRY, &[]);
     for name in ["AType", "BType"] {
         assert_eq!(
             find(&two_symbols, name).visibility,
@@ -1084,7 +1084,7 @@ fn pub_use通配升格只对通配前缀生效() {
         CRATE_ENTRY,
         "pub use ghost::*;\npub fn top() -> String {\n    String::new()\n}\n",
     );
-    let ghost_symbols = extract_crate(ghost.root(), CRATE_ENTRY);
+    let ghost_symbols = extract_crate(ghost.root(), CRATE_ENTRY, &[]);
     assert_eq!(
         ghost_symbols.len(),
         1,
@@ -1108,7 +1108,7 @@ fn extract_crate补两处取数面后基线不漂移() {
         "pub struct LocalArchiCheck;\n\
          impl LocalArchiCheck {\n    pub fn file_stem(input: &str) -> String {\n        String::new()\n    }\n}\n",
     );
-    let symbols = extract_crate(temp.root(), CRATE_ENTRY);
+    let symbols = extract_crate(temp.root(), CRATE_ENTRY, &[]);
     for name in ["LocalArchiCheck", "file_stem"] {
         assert_eq!(
             find(&symbols, name).visibility,
@@ -1211,7 +1211,7 @@ pub fn top() -> String {
 }
 "#,
     );
-    let symbols = extract_crate(temp.root(), CRATE_ENTRY);
+    let symbols = extract_crate(temp.root(), CRATE_ENTRY, &[]);
     let names: Vec<&str> = symbols.iter().map(|symbol| symbol.name.as_str()).collect();
     assert_eq!(
         names,
@@ -1232,7 +1232,7 @@ pub fn top() -> String {
         "#[path = \"../../../../../../outside/x.rs\"]\nmod escaped;\n\
          pub fn top() -> String {\n    String::new()\n}\n",
     );
-    let forward_symbols = extract_crate(forward.root(), CRATE_ENTRY);
+    let forward_symbols = extract_crate(forward.root(), CRATE_ENTRY, &[]);
     let forward_names: Vec<&str> = forward_symbols
         .iter()
         .map(|symbol| symbol.name.as_str())
@@ -1257,7 +1257,7 @@ fn path读盘面前向形态零回归() {
         "crates/infra/archi.i.rs",
         "pub struct LocalArchiCheck;\npub fn file_stem(input: &str) -> String {\n    String::new()\n}\n",
     );
-    let pilot = extract_crate(temp.root(), CRATE_ENTRY);
+    let pilot = extract_crate(temp.root(), CRATE_ENTRY, &[]);
     let pilot_names: Vec<&str> = pilot.iter().map(|symbol| symbol.name.as_str()).collect();
     assert!(
         pilot_names.contains(&"LocalArchiCheck") && pilot_names.contains(&"file_stem"),
@@ -1268,7 +1268,7 @@ fn path读盘面前向形态零回归() {
     let upper = TempDir::new("crate-path-dotdot");
     upper.write(CRATE_ENTRY, "#[path = \"../x.rs\"]\nmod same;\n");
     upper.write(&format!("{ELEMENT_ROOT}/x.rs"), "pub struct Same;\n");
-    let by_dotdot = extract_crate(upper.root(), CRATE_ENTRY);
+    let by_dotdot = extract_crate(upper.root(), CRATE_ENTRY, &[]);
 
     let current = TempDir::new("crate-path-dot");
     current.write(
@@ -1276,7 +1276,7 @@ fn path读盘面前向形态零回归() {
         "#[path = \"./x.rs\"]\nmod same;\n",
     );
     current.write("crates/infra/archi/src/x.rs", "pub struct Same;\n");
-    let by_dot = extract_crate(current.root(), "crates/infra/archi/src/lib.rs");
+    let by_dot = extract_crate(current.root(), "crates/infra/archi/src/lib.rs", &[]);
 
     assert_eq!(
         by_dotdot.len(),
@@ -1312,7 +1312,7 @@ fn path读盘面未知形态零panic() {
          #[path]\nmod no_value;\n\
          pub fn top() -> String {\n    String::new()\n}\n",
     );
-    let symbols = extract_crate(temp.root(), CRATE_ENTRY);
+    let symbols = extract_crate(temp.root(), CRATE_ENTRY, &[]);
     let names: Vec<&str> = symbols.iter().map(|symbol| symbol.name.as_str()).collect();
     assert_eq!(
         names,
@@ -1432,7 +1432,7 @@ fn extract_crate入口声明file为入口() {
         "src/lib.rs",
         "pub fn top() -> String {\n    String::new()\n}\npub struct Handle;\n",
     );
-    let symbols = extract_crate(temp.root(), "src/lib.rs");
+    let symbols = extract_crate(temp.root(), "src/lib.rs", &[]);
     assert_eq!(symbols.len(), 2, "两条声明：{symbols:?}");
     for symbol in &symbols {
         assert_eq!(symbol.file, "src/lib.rs", "入口内声明的 `file` = 入口串");
@@ -1450,7 +1450,7 @@ fn extract_crate子模块file指子模块文件() {
         "src/op.rs",
         "pub fn run(input: &str) -> String {\n    String::new()\n}\n",
     );
-    let symbols = extract_crate(temp.root(), "src/lib.rs");
+    let symbols = extract_crate(temp.root(), "src/lib.rs", &[]);
     let run = find(&symbols, "run");
     assert_eq!(run.file, "src/op.rs", "子模块符号的 `file` = 子模块文件");
     assert_ne!(run.file, "src/lib.rs", "MUST NOT 回落成入口串");
@@ -1470,7 +1470,7 @@ fn extract_crate的modrs形态file() {
         !temp.root().join("src/op.rs").exists(),
         "夹具须只留 `mod.rs` 形态"
     );
-    let symbols = extract_crate(temp.root(), "src/lib.rs");
+    let symbols = extract_crate(temp.root(), "src/lib.rs", &[]);
     assert_eq!(
         find(&symbols, "run").file,
         "src/op/mod.rs",
@@ -1485,7 +1485,7 @@ fn extract_crate的path模块file() {
     let sibling = TempDir::new("file-path-attr");
     sibling.write("src/lib.rs", "#[path = \"gen/api.rs\"]\npub mod api_gen;\n");
     sibling.write("src/gen/api.rs", "pub fn gen_op() {}\n");
-    let from_sibling = extract_crate(sibling.root(), "src/lib.rs");
+    let from_sibling = extract_crate(sibling.root(), "src/lib.rs", &[]);
     assert_eq!(
         find(&from_sibling, "gen_op").file,
         "src/gen/api.rs",
@@ -1498,7 +1498,7 @@ fn extract_crate的path模块file() {
         "#[path = \"../../archi.i.rs\"]\npub mod api_gen;\n",
     );
     upward.write("archi.i.rs", "pub fn gen_op() {}\n");
-    let from_upward = extract_crate(upward.root(), "src/api/mod.rs");
+    let from_upward = extract_crate(upward.root(), "src/api/mod.rs", &[]);
     assert_eq!(
         find(&from_upward, "gen_op").file,
         "archi.i.rs",
@@ -1524,7 +1524,7 @@ fn extract_crate的path模块file() {
 fn extract_crate内联mod的file为父文件() {
     let temp = TempDir::new("file-inline-mod");
     temp.write("src/lib.rs", "pub mod a {\n    pub fn f() {}\n}\n");
-    let symbols = extract_crate(temp.root(), "src/lib.rs");
+    let symbols = extract_crate(temp.root(), "src/lib.rs", &[]);
     let found = find(&symbols, "f");
     assert_eq!(found.file, "src/lib.rs", "内联 `mod` 与父同文件");
     assert_ne!(found.file, "a", "MUST NOT 是模块名");
@@ -1539,7 +1539,7 @@ fn file形态规范为repo相对posix() {
     temp.write("crates/x/src/op.rs", "pub mod deep;\npub fn run() {}\n");
     temp.write("crates/x/src/op/deep.rs", "pub fn leaf() {}\n");
 
-    let symbols = extract_crate(temp.root(), "crates/x/src/lib.rs");
+    let symbols = extract_crate(temp.root(), "crates/x/src/lib.rs", &[]);
     assert_eq!(symbols.len(), 3, "三层各一条：{symbols:?}");
     for symbol in &symbols {
         let file = &symbol.file;
@@ -1576,7 +1576,7 @@ fn extract_crate深度的file不串层() {
     temp.write("src/m1/m2/m3/m4.rs", "pub mod m5;\npub fn f4() {}\n");
     temp.write("src/m1/m2/m3/m4/m5.rs", "pub fn f5() {}\n");
 
-    let symbols = extract_crate(temp.root(), "src/lib.rs");
+    let symbols = extract_crate(temp.root(), "src/lib.rs", &[]);
     for (name, file) in [
         ("f1", "src/m1.rs"),
         ("f2", "src/m1/m2.rs"),
@@ -1608,7 +1608,7 @@ fn extract_crate规模的file集合() {
     }
     temp.write("src/lib.rs", &entry);
 
-    let symbols = extract_crate(temp.root(), "src/lib.rs");
+    let symbols = extract_crate(temp.root(), "src/lib.rs", &[]);
     assert_eq!(symbols.len(), 300, "300 个 `pub fn` 零丢失零重复");
     let mut files: Vec<&str> = symbols.iter().map(|symbol| symbol.file.as_str()).collect();
     files.sort_unstable();
@@ -1628,7 +1628,7 @@ fn extract_crate与extract_file的file同源() {
     let temp = TempDir::new("file-same-source");
     temp.write("src/lib.rs", source);
 
-    let from_crate = extract_crate(temp.root(), "src/lib.rs");
+    let from_crate = extract_crate(temp.root(), "src/lib.rs", &[]);
     let from_file = extract_file("src/lib.rs", source, "x");
     assert_eq!(from_crate, from_file, "逐字段相等（含 file）");
     for symbol in &from_crate {

@@ -1650,7 +1650,7 @@ struct EmitCase {
     files: &'static [&'static str],
 }
 
-/// 生成物语料登记面（2 case × 双语言：class 内联 / 内部定义）。
+/// 生成物语料登记面（3 case × 双语言：class 内联 / 内部定义 / 深度 2 透传）。
 const EMIT_CASES: &[EmitCase] = &[
     EmitCase {
         case: "class-inline",
@@ -1659,6 +1659,15 @@ const EMIT_CASES: &[EmitCase] = &[
     EmitCase {
         case: "internal-defs",
         files: &["src/mod/mod.i.rs", "src/mod/mod.i.ts"],
+    },
+    EmitCase {
+        case: "nested-ref",
+        files: &[
+            "src/api/drift/mod.i.rs",
+            "src/api/drift/mod.i.ts",
+            "src/api/mod.i.rs",
+            "src/api/mod.i.ts",
+        ],
     },
 ];
 
@@ -1732,7 +1741,8 @@ impl Drop for EmitStage {
 ///
 /// 不用 `workspace_render`：它按入口扩展名只选一种语言；本 golden 要验证「一份 schema
 /// 双语言产物」。渲染仍走同一 `render_target` 单点，契约装载仍走 `load_contracts`。
-fn run_emit_case(case: &str) -> Vec<(String, String)> {
+fn run_emit_case(expectation: &EmitCase) -> Vec<(String, String)> {
+    let case = expectation.case;
     let stage = EmitStage::new(case);
     let graph = archi::dto::graph_view(stage.root())
         .unwrap_or_else(|error| panic!("case {case}：模型读取失败：{error}"));
@@ -1760,10 +1770,6 @@ fn run_emit_case(case: &str) -> Vec<(String, String)> {
         let Some(schema) = snapshot.schemas.get(&contract.fqn) else {
             continue;
         };
-        assert!(
-            contract.reexports.is_empty(),
-            "case {case}：emit golden 语料不覆盖透传（module 表须由 render_all 装配）"
-        );
         let archi::api::paths::EntryState::Resolved { form, entry } =
             archi::api::paths::generation_entry(stage.root(), element)
         else {
@@ -1773,11 +1779,43 @@ fn run_emit_case(case: &str) -> Vec<(String, String)> {
             archi::api::paths::GeneratedKind::Rust,
             archi::api::paths::GeneratedKind::TypeScript,
         ] {
+            // 透传查表：跨元素 `$ref` 的目标经 `paths` 单点派生（`render_all` 同源），
+            // 语料因此可覆盖深度 2 的模块路径。
+            let mut modules = std::collections::BTreeMap::new();
+            for target in contract.reexports.values() {
+                let Some(fqn) = target.as_str() else {
+                    continue;
+                };
+                let Some(target_element) = graph.elements.iter().find(|element| element.fqn == fqn)
+                else {
+                    continue;
+                };
+                let Some(first) = target_element.path.first() else {
+                    continue;
+                };
+                let root = archi::api::paths::normalize_root(first);
+                let name = archi::api::paths::module_name(&root);
+                if name.is_empty() {
+                    continue;
+                }
+                let module_path = archi::api::paths::rust_module_path(&root);
+                if kind == archi::api::paths::GeneratedKind::Rust && module_path.is_none() {
+                    continue;
+                }
+                modules.insert(
+                    fqn.to_owned(),
+                    archi::api::emit::ModuleRef {
+                        name,
+                        module_path: module_path.unwrap_or_default(),
+                        is_public: target_element.kind == archi::dto::ElementKind::Package,
+                    },
+                );
+            }
             let target = archi::api::emit::EmitTarget {
                 kind,
                 form,
                 is_public: element.kind == archi::dto::ElementKind::Package,
-                modules: std::collections::BTreeMap::new(),
+                modules,
             };
             let content = archi::api::emit::render_target(
                 &target,
@@ -1847,10 +1885,10 @@ fn 生成物语料逐case与金样逐字节一致() {
     let rewrite = std::env::var("DESKTOP_GOLDEN_REWRITE").ok().as_deref() == Some("1");
     for expectation in EMIT_CASES {
         let label = format!("case {}", expectation.case);
-        let actual = run_emit_case(expectation.case);
+        let actual = run_emit_case(expectation);
         assert_eq!(
             actual,
-            run_emit_case(expectation.case),
+            run_emit_case(expectation),
             "{label}：同一输入两次渲染应逐字节相同（纯确定性）"
         );
 
@@ -1927,7 +1965,7 @@ fn 生成物语料目录与登记面互为镜像() {
     );
     let dangling: Vec<&String> = registered.difference(&on_disk).collect();
     assert!(dangling.is_empty(), "登记了不存在的 case：{dangling:?}");
-    assert_eq!(registered.len(), 2, "生成物语料 2 个 case（语料维度封闭）");
+    assert_eq!(registered.len(), 3, "生成物语料 3 个 case（语料维度封闭）");
 }
 
 /// 边界：生成物快照非空且带生成器头注释——同一 case 的 `.i.rs` / `.i.ts` 双份在案；
@@ -2018,6 +2056,28 @@ fn 生成物金样形状锚() {
     assert!(
         ts_internal.contains("export interface Internal"),
         "内部 pure type interface"
+    );
+
+    let rust_nested = find("nested-ref", "src/api/mod.i.rs");
+    assert!(
+        rust_nested.contains("pub(crate) use crate::api::drift::Type;"),
+        "深度 2 透传模块路径逐段派生（`crate::api::drift`）"
+    );
+    assert!(
+        !rust_nested.contains("crate::drift::Type"),
+        "MUST NOT 只取目标元素根末段（旧口径 `crate::drift`）"
+    );
+    // 同一份 schema 双语言渲染；TS specifier 仍是 §11.2-5 的待接线占位
+    // （`../<name>.i`），接线时同批重写本断言与快照。
+    let ts_nested = find("nested-ref", "src/api/mod.i.ts");
+    assert!(
+        ts_nested.contains("export type { Type } from '../drift.i';"),
+        "TS 透传产物与 Rust 同源（目标 `Type` 出线）"
+    );
+    let ts_child = find("nested-ref", "src/api/drift/mod.i.ts");
+    assert!(
+        ts_child.contains("export interface Type"),
+        "目标元素的 TS 类型自身照常生成"
     );
 }
 

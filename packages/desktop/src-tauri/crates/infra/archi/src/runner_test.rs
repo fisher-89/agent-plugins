@@ -1837,13 +1837,18 @@ fn 透传查表值经paths单点() {
     // ① 两值单点的逐字形态（真值源在本 crate 外，本 crate 只消费）
     assert_eq!(
         rust_module_path("crates/infra/archi"),
-        "crate::archi",
-        "Rust 透传模块路径取 `<root>` 末段（MUST NOT 用 FQN 点分段）"
+        Some("crate::archi".to_owned()),
+        "Rust 透传模块路径：crate 目录形态取末段（MUST NOT 用 FQN 点分段）"
     );
     assert_eq!(
         rust_module_path("crates/core/archi"),
-        "crate::archi",
+        Some("crate::archi".to_owned()),
         "两个同名末段的不同 crate 给同一模块路径（跨 crate 父子另由 `apiNestedCrossCrate` 判）"
+    );
+    assert_eq!(
+        rust_module_path("crates/core/archi/src/api/drift"),
+        Some("crate::api::drift".to_owned()),
+        "深层模块按相对 crate `src/` 的路径段派生"
     );
     assert_eq!(
         ts_import_specifier(EntryForm::SubdirModule, "archi"),

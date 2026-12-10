@@ -181,7 +181,8 @@ impl ArchiContext {
     ///   落盘并过写闸；doc 只有 H1 与一句指引），零写盘。
     /// - `link`：算跨元素 `$ref` 串（`from` + `to` + `name`）或本文件 `$ref` 串
     ///   （`element` + `name`），返回 `{ ref }`；**纯计算零读盘零写盘**——手拼 `../` 层数
-    ///   少一层会绕过 `apiRefMissing`、到编译期才炸。
+    ///   少一层会绕过 `apiRefMissing`、到编译期才炸。目标可达范围（同 crate、非祖先）由
+    ///   `apiRefMissing` 判据面负责，本动作不读模型。
     fn api_payload(&self, input: &Value) -> Result<Value, String> {
         let action = input
             .get("action")

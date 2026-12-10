@@ -66,9 +66,12 @@ pub fn extract_file(file: &str, source: &str, crate_name: &str) -> Vec<ApiSymbol
 
 /// 整包抽取：从实现入口出发走模块树（`root` = 观察根，`entry` = 入口 repo 相对路径）。
 ///
+/// `boundaries` = **后代元素边界**（`path` 根 / `entry`，见 [`super::extract_element`]）：
+/// 定位到的模块文件命中边界即跳过该子树——该模块属于另一个元素，不是本元素的公开面。
+///
 /// 入口读不到 → 空 `Vec`（缺口由 `apiEntryMissing` 报）；模块定位失败 → 跳过该子树
 /// （宏生成 `mod` 的已知近似）。
-pub fn extract_crate(root: &Path, entry: &str) -> Vec<ApiSymbol> {
+pub fn extract_crate(root: &Path, entry: &str, boundaries: &[String]) -> Vec<ApiSymbol> {
     let entry_path = root.join(entry);
     let Ok(source) = fs::read_to_string(&entry_path) else {
         return Vec::new();
@@ -95,6 +98,7 @@ pub fn extract_crate(root: &Path, entry: &str) -> Vec<ApiSymbol> {
         true,
         false,
         &wildcards,
+        boundaries,
         &mut collected,
     );
 
@@ -138,6 +142,7 @@ fn walk_modules(
     reachable: bool,
     in_test: bool,
     wildcards: &[String],
+    boundaries: &[String],
     collected: &mut Collected,
 ) {
     for item in items {
@@ -171,6 +176,7 @@ fn walk_modules(
                 inner_reachable,
                 is_test,
                 &[],
+                boundaries,
                 collected,
             );
             continue;
@@ -183,6 +189,11 @@ fn walk_modules(
         let Some((module_file, next_dir)) = located else {
             continue;
         };
+        // 后代元素边界：该模块文件属于另一个元素，整体跳过（父元素导出集 MUST NOT 含
+        // 子元素声明；边界命中即不再进入它的 `mod` 子树）。
+        if is_boundary(&module_file, boundaries) {
+            continue;
+        }
         let Ok(source) = fs::read_to_string(root.join(&module_file)) else {
             continue;
         };
@@ -211,9 +222,27 @@ fn walk_modules(
             inner_reachable,
             is_test,
             &[],
+            boundaries,
             collected,
         );
     }
+}
+
+/// 模块文件是否命中后代元素边界（整棵子树属于另一个元素）。
+///
+/// 两种边界形态：
+/// - **文件型**（以源扩展名收尾，如 `src/views/foo.tsx`）：只精确命中该文件；
+/// - **目录型**（`src/api/drift`）：命中该目录下的任意文件，以及 `<边界>.rs` 平铺模块
+///   （`src/api/drift.rs` 与目录 `src/api/drift` 是同一逻辑模块的两种落法）。
+fn is_boundary(file: &str, boundaries: &[String]) -> bool {
+    boundaries.iter().any(|boundary| {
+        if crate::scan::is_source_file(boundary) {
+            return file == boundary;
+        }
+        file == boundary
+            || file.starts_with(&format!("{boundary}/"))
+            || file == format!("{boundary}.rs")
+    })
 }
 
 /// 通配出线的模块里声明的类型名入出线名单（`pub use <模>::*` 无法枚举导出名，故取

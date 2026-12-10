@@ -112,7 +112,7 @@ fn render_root_target_for(contract: &Contract, element_root: &str) -> EmitTarget
             fqn.to_owned(),
             ModuleRef {
                 name: paths::module_name(element_root),
-                module_path: paths::rust_module_path(element_root),
+                module_path: paths::rust_module_path(element_root).unwrap_or_default(),
                 is_public: true,
             },
         );
@@ -1324,7 +1324,7 @@ fn render的name取路径末段而非fqn末段() {
         FQN.to_owned(),
         ModuleRef {
             name: paths::module_name("crates/infra/archi"),
-            module_path: paths::rust_module_path("crates/infra/archi"),
+            module_path: paths::rust_module_path("crates/infra/archi").unwrap_or_default(),
             is_public: true,
         },
     );

@@ -520,10 +520,77 @@ fn extract_element整元素导出集含子模块op() {
     );
     assert_eq!(run.owner, None, "自由函数无 owner");
 
-    let from_crate = super::rust::extract_crate(temp.root(), "crates/x/src/lib.rs");
+    let from_crate = super::rust::extract_crate(temp.root(), "crates/x/src/lib.rs", &[]);
     assert_eq!(
         symbols, from_crate,
         "extract_element 的 Rust 分支即 extract_crate（逐字段相等，零第二套）"
+    );
+}
+
+/// 正向（本变更）：Rust 分支按**后代元素边界**截断——登录在父元素 `path` 内的子元素模块
+/// （平铺 `<根>.rs` 与目录 `mod.rs` 两形态）整体跳过；无子元素声明时同一模块照常入集。
+#[test]
+fn extract_element按后代元素边界截断() {
+    let temp = TempDir::new("element-boundary");
+    temp.write(
+        "crates/x/src/lib.rs",
+        "mod flat;\nmod nested;\n\npub fn parent() -> String {\n    String::new()\n}\n",
+    );
+    temp.write(
+        "crates/x/src/flat.rs",
+        "pub fn flat_op() -> String {\n    String::new()\n}\n",
+    );
+    temp.write(
+        "crates/x/src/nested/mod.rs",
+        "pub fn nested_op() -> String {\n    String::new()\n}\n",
+    );
+
+    let parent = element("App.Core.X", &["crates/x/"]);
+    let flat_child = element("App.Core.X.Flat", &["crates/x/src/flat"]);
+    let nested_child = element("App.Core.X.Nested", &["crates/x/src/nested"]);
+    let all = [parent.clone(), flat_child.clone(), nested_child.clone()];
+
+    let names: Vec<String> = extract_element(temp.root(), &all, &parent, "crates/x/src/lib.rs")
+        .into_iter()
+        .map(|symbol| symbol.name)
+        .collect();
+    assert_eq!(
+        names,
+        vec!["parent"],
+        "父元素导出集只留自身声明（子元素模块整体截断）"
+    );
+
+    for child in [&flat_child, &nested_child] {
+        let only = [parent.clone(), child.clone()];
+        let single: Vec<String> =
+            extract_element(temp.root(), &only, &parent, "crates/x/src/lib.rs")
+                .into_iter()
+                .map(|symbol| symbol.name)
+                .collect();
+        let hidden = if child.fqn.ends_with("Flat") {
+            "flat_op"
+        } else {
+            "nested_op"
+        };
+        assert!(
+            !single.contains(&hidden.to_owned()),
+            "单后代边界同样截断（{hidden} 不在集）：{single:?}"
+        );
+    }
+
+    // 反向：不声明子元素时，同一模块树的两个 op 都在父元素导出集里
+    let unbounded = extract_element(
+        temp.root(),
+        std::slice::from_ref(&parent),
+        &parent,
+        "crates/x/src/lib.rs",
+    )
+    .into_iter()
+    .map(|symbol| symbol.name)
+    .collect::<Vec<_>>();
+    assert!(
+        unbounded.contains(&"flat_op".to_owned()) && unbounded.contains(&"nested_op".to_owned()),
+        "无边界时子模块照常入集：{unbounded:?}"
     );
 }
 
@@ -2674,7 +2741,7 @@ fn extract_element的rust分支与extract_crate同源() {
 
     let elements = [element("App.Core.X", &["crates/x/"])];
     let symbols = extract_element(temp.root(), &elements, &elements[0], "crates/x/src/lib.rs");
-    let from_crate = super::rust::extract_crate(temp.root(), "crates/x/src/lib.rs");
+    let from_crate = super::rust::extract_crate(temp.root(), "crates/x/src/lib.rs", &[]);
     assert_eq!(
         symbols, from_crate,
         "Rust 分支即 extract_crate（逐字段相等，含 file）"
@@ -2702,9 +2769,9 @@ fn 闭包边界单点源码自证() {
         "整元素导出集入口恰 1 处"
     );
     assert_eq!(
-        source.matches("format!(\"{}.\",").count(),
+        source.matches("format!(\"{ancestor}.\")").count(),
         1,
-        "FQN 按 `.` 分段比较恰 1 处（MUST NOT 裸 `starts_with`）"
+        "FQN 按 `.` 分段比较恰 1 处（`is_descendant_fqn` 单点，MUST NOT 裸 `starts_with`）"
     );
     assert_eq!(
         source.matches("TsResolver::new").count(),

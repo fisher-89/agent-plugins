@@ -772,12 +772,13 @@ fn ref_projection(root: &Path, fqn: &str, entry: Option<&str>) -> ArchiApiRef {
 ///
 /// **形态筛选按语言分列（「路径值进目标语言源码」的安全边界，本函数是唯一落点）**：
 /// `ModuleRef` 的两个字段都会落进目标语言源码，而两语言的约束不同——
-/// - **Rust**：`pub use <模块路径>::<名>` 的模块段是**语法位置**，只接受标识符。末段非法即
-///   产出 `pub use crate::welcome-view.tsx::X;` 一类**不可编译文本** ⇒ 非
-///   [`paths::is_module_segment`] 的目标**不入表**（降级为注释，与「模型里没有该元素」同
-///   一条通路）。Rust 无「转义成标识符」这回事，故只有两态。该判据是**合取二项**——形态
-///   `[A-Za-z_][A-Za-z0-9_]*` **且非 Rust 关键字**（`crate` / `self` / `super` / `loop` 一类
-///   进语法位置同样不可编译，而产出 `r#loop` 是第二形态、MUST NOT，D50）。
+/// - **Rust**：`pub use <模块路径>::<名>` 的**每一段**都是**语法位置**，只接受标识符。
+///   任一段非法即产出 `pub use crate::welcome-view.tsx::X;` 一类**不可编译文本** ⇒
+///   [`paths::rust_module_path`] 返回 `None` 的目标**不入表**（降级为注释，与「模型里没有
+///   该元素」同一条通路）。Rust 无「转义成标识符」这回事，故只有两态。该判据对
+///   `crate::` 之后的**全部段**做**合取二项**——形态 `[A-Za-z_][A-Za-z0-9_]*` **且非
+///   Rust 关键字**（`crate` / `self` / `super` / `loop` 一类进语法位置同样不可编译，而
+///   产出 `r#loop` 是第二形态、MUST NOT，D50）。
 /// - **TS**：`from '<specifier>'` 落在**字符串字面量**里，任意文本都有安全形态（渲染器经
 ///   `emit::ts::ts_string_literal` 转义），且带扩展名的末段（`views/architecture.tsx` →
 ///   `./architecture.tsx.i`）本就是**合法且必需**的 TS 引用形式 ⇒ **零筛选**。拿 Rust 的
@@ -811,14 +812,17 @@ fn module_refs(
         if name.is_empty() {
             continue;
         }
-        if kind == paths::GeneratedKind::Rust && !paths::is_module_segment(&name) {
+        let module_path = paths::rust_module_path(&element_root);
+        // Rust 侧 `module_path` 的全部段都要进语法位置：任一段非法（含 crate 目录形态
+        // 之外的末段）即不入表，降级为注释。TS 侧只读 `name`（字符串字面量，零筛选）。
+        if kind == paths::GeneratedKind::Rust && module_path.is_none() {
             continue;
         }
         modules.insert(
             fqn.to_owned(),
             ModuleRef {
                 name,
-                module_path: paths::rust_module_path(&element_root),
+                module_path: module_path.unwrap_or_default(),
                 // 透传可见性跟随**目标**元素：内部 module 的类型只做 crate 内重导出，
                 // 不因某个 package 引用它而变成外部可见。
                 is_public: element.kind == ElementKind::Package,

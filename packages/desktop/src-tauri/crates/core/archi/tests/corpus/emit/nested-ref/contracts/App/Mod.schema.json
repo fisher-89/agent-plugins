@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "App.Mod.schema.json",
+  "title": "App.Mod",
+  "$defs": {
+    "Type": {
+      "$ref": "./Mod/Drift.schema.json#/$defs/Type"
+    }
+  },
+  "properties": {
+    "Type": {
+      "$ref": "#/$defs/Type"
+    }
+  }
+}

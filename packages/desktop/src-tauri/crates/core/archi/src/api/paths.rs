@@ -148,11 +148,12 @@ pub fn normalize_root(raw: &str) -> String {
 /// 文件名或 `#[path]` 值（后者是入口主干的函数，见 [`generated_path`]），MUST NOT 取
 /// FQN 末段。
 ///
-/// **纯派生、零形态判据**：透传名字对任意末段都成立，故本函数不校验字符集、零改名。**末段进目标
-/// 语言源码时的形态闸按语言分列**：Rust 侧经 `is_module_segment` 拒绝（**形态且非
-/// 关键字**，语法位置只收标识符）、TS 侧经 `emit::ts::ts_string_literal` 转义（字符串字面量
-/// 任意文本都有安全形态、**零筛选**）。`checked_root` 只判整条 `<root>` 的段结构、**不判
-/// 末段字符集**，故 MUST NOT 拿它当「末段可进源码」的形态依据。
+/// **纯派生、零形态判据**：透传名字对任意末段都成立，故本函数不校验字符集、零改名。**进目标
+/// 语言源码时的形态闸按语言分列**：Rust 侧由 [`rust_module_path`] 对派生出的**全部模块段**
+/// 过 `is_module_segment`（**形态且非关键字**，语法位置只收标识符）、TS 侧经
+/// `emit::ts::ts_string_literal` 转义（字符串字面量任意文本都有安全形态、**零筛选**）。
+/// `checked_root` 只判整条 `<root>` 的段结构、**不判**任何段的字符集，故 MUST NOT 拿它当
+/// 「可进源码」的形态依据。
 pub fn module_name(element_root: &str) -> String {
     let normalized = normalize_root(element_root);
     let tail = normalized.rsplit('/').next().unwrap_or("");
@@ -230,13 +231,58 @@ pub(crate) fn is_rust_keyword(token: &str) -> bool {
     RUST_KEYWORDS.contains(&token)
 }
 
-/// Rust 透传模块路径（`crate::<末段>`）——`pub use` 的模块段单点（D40）。
+/// Rust 透传模块路径（`crate::<相对 crate src 的逐段路径>`）——`pub use` 的模块段单点
+/// （D40）。
 ///
-/// `crates/infra/archi` → `crate::archi`、`crates/core/archi` → `crate::archi`。
-/// **MUST NOT 由目标 FQN 派生**：FQN 的点分段不是 Rust 路径。跨 crate 的父子组合由
-/// `apiNestedCrossCrate` 判为不可表达，故本函数零 crate 名推导。
-pub fn rust_module_path(element_root: &str) -> String {
-    format!("crate::{}", module_name(element_root))
+/// - `.../archi/src` → `crate`（crate 根）
+/// - `.../archi/src/api/drift` → `crate::api::drift`（深层模块按路径段派生）
+/// - `.../archi/src/api/drift.rs` → `crate::api::drift`（单文件模块取主干）
+/// - `.../archi/src/api/mod.rs` → `crate::api`（`mod.rs` 收尾取父目录链）
+/// - `.../archi`（crate 目录，无 `src` 段）→ `crate::archi`（既有形态）
+///
+/// **MUST NOT 由目标 FQN 派生**：FQN 的点分段不是 Rust 路径。派生结果必须整段可作模块
+/// 段（[`is_module_segment`]：标识符且非关键字），否则 `None`——调用方据此降级为注释，
+/// MUST NOT 产出不可编译的 `pub use`。无 `src` 段时只取末段（crate 目录形态）。
+pub fn rust_module_path(element_root: &str) -> Option<String> {
+    let normalized = normalize_root(element_root);
+    if normalized.is_empty() {
+        return None;
+    }
+    let mut segments: Vec<&str> = normalized.split('/').collect();
+    if let Some(last) = segments.last().copied() {
+        match last {
+            "lib.rs" | "main.rs" | "mod.rs" => {
+                segments.pop();
+            }
+            _ if last.ends_with(".rs") => {
+                let stem = last.strip_suffix(".rs")?;
+                if stem.is_empty() {
+                    return None;
+                }
+                *segments.last_mut()? = stem;
+            }
+            _ => {}
+        }
+    }
+    let module_segments: Vec<&str> = match src_index(&segments) {
+        Some(index) => segments[index + 1..].to_vec(),
+        None => segments.last().copied().into_iter().collect(),
+    };
+    if module_segments.is_empty() {
+        return Some("crate".to_owned());
+    }
+    if !module_segments
+        .iter()
+        .all(|segment| is_module_segment(segment))
+    {
+        return None;
+    }
+    Some(format!("crate::{}", module_segments.join("::")))
+}
+
+/// 路径中最后一个精确 `src` 段的索引（crate 源的布局锚点）。
+fn src_index(segments: &[&str]) -> Option<usize> {
+    segments.iter().rposition(|segment| *segment == "src")
 }
 
 /// FQN 的**分层目录段**（FQN 段链去掉叶段）：`Backend.Core.Foundation` →
@@ -513,10 +559,27 @@ pub(crate) fn ranges_strictly_held(outer: &[String], inner: &[String]) -> bool {
 
 /// 元素 `path` 首条（`path.first()` 的**唯一字面点**）：元素「根在哪」的取值入口。
 ///
-/// 只服务**透传命名**（`module_name`）与 **crate 名诊断**（`crate_root`）：`path` 已退出
-/// 入口推导与落点派生，故 MUST NOT 新增第三个消费者。
+/// 只服务**透传命名**（`module_name` / `rust_module_path`）与 **crate 归属判据**
+/// （[`crate_root`]）：`path` 已退出入口推导与落点派生，故 MUST NOT 新增第三个消费者。
 pub(crate) fn main_root(paths: &[String]) -> Option<String> {
     checked_root(paths.first()?)
+}
+
+/// 元素所属 **crate 根**（repo 相对，路径形态）：
+/// - 路径含精确 `src` 段且其前有包前缀 ⇒ 该段的父目录（`.../crates/core/archi/src/api`
+///   → `.../crates/core/archi`）；
+/// - 无 `src` 段但含 `crates/<组>/<名>` ⇒ crate 目录（前缀可有仓库分层）；
+/// - 两者皆无（前端目录 / `src` 在首段的相对形态 / 单文件根等无 crate 概念的面）⇒ `None`。
+///
+/// 与 [`rust_module_path`] 共用同一 `src` 锚点，MUST NOT 各写一份段扫描。
+pub(crate) fn crate_root(paths: &[String]) -> Option<String> {
+    let normalized = main_root(paths)?;
+    let segments: Vec<&str> = normalized.split('/').collect();
+    if let Some(index) = src_index(&segments) {
+        return (index > 0).then(|| segments[..index].join("/"));
+    }
+    let crates = segments.iter().rposition(|segment| *segment == "crates")?;
+    (crates + 2 < segments.len()).then(|| segments[..=crates + 2].join("/"))
 }
 
 /// 形态位派生：只由**入口自身**回答，MUST NOT 反推元素根。

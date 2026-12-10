@@ -294,13 +294,21 @@ fn missing_contracts(
 ) -> Option<ArchiApiFinding> {
     let contract = contract?;
     let identifiers = naming::identifier_map(contract);
+    // `#[cfg(test)]` 子树里的 `pub fn` / `pub struct` 只在测试编译单元存在，不是实现；
+    // 它们与生产实现同名时会遮住缺实现。TestOnly 是抽取面的既有档，不在判据侧另判。
+    let symbols: Vec<&ApiSymbol> = symbols
+        .iter()
+        .filter(|symbol| symbol.visibility != extract::Visibility::TestOnly)
+        .collect();
     let exports: Vec<&ApiSymbol> = symbols
         .iter()
+        .copied()
         .filter(|symbol| symbol.kind == ApiSymbolKind::Function)
         .filter(|symbol| !is_constructor(&symbol.name))
         .collect();
     let types: Vec<&ApiSymbol> = symbols
         .iter()
+        .copied()
         .filter(|symbol| is_type_symbol(symbol.kind))
         .filter(|symbol| !is_constructor(&symbol.name))
         .collect();
@@ -605,8 +613,12 @@ fn shadowing(input: &ApiCheckInput<'_>, findings: &mut Vec<ArchiApiFinding>) {
     }
 }
 
-/// pair 锚点 ⓑ `apiRefMissing`：跨模块 `$ref` 目标的三种问题（文件不存在 / 未 declared / 非直接
-/// 子元素）。
+/// pair 锚点 ⓑ `apiRefMissing`：跨模块 `$ref` 目标的五类问题（模型里没有 / `api = none` /
+/// 指向自身或祖先 / 跨 crate / 接口文件不在盘），以及目标未导出公共定义。
+///
+/// **同 crate 是唯一可表达性边界**：`rust_module_path` 按路径段派生后，同 crate 的兄弟、
+/// 更深与旁支元素都有可编译的模块路径；跨 crate 没有（模块路径不能表达另一个 crate 的
+/// 模块），指向祖先则违反「子元素不得依赖父元素」。目标仍须是公共导出。
 fn ref_missing(input: &ApiCheckInput<'_>, findings: &mut Vec<ArchiApiFinding>) {
     for element in input.elements {
         if element.path.is_empty() {
@@ -619,78 +631,106 @@ fn ref_missing(input: &ApiCheckInput<'_>, findings: &mut Vec<ArchiApiFinding>) {
             let Some(target) = reference_target(&element.fqn, &reference) else {
                 continue;
             };
-            let target_element = input
-                .elements
-                .iter()
-                .find(|candidate| candidate.fqn == target);
-            let adjacent = children_of(element, input.elements)
-                .iter()
-                .any(|child| child.fqn == target);
-            let message = match target_element {
-                None => format!(
-                    "元素 {} 的 `$ref`（{name}）指向 {target}，但模型里没有该元素",
-                    element.fqn
-                ),
-                Some(candidate) if candidate.api == ApiStatus::None => format!(
-                    "元素 {} 的 `$ref`（{name}）指向 {target}，但目标元素声明 `api = none`\
-                     （无接口可引用）",
-                    element.fqn
-                ),
-                Some(_) if !adjacent => format!(
-                    "元素 {} 的 `$ref`（{name}）指向 {target}，但目标不是**直接子元素**——\
-                     跨层引用架空了层级语义",
-                    element.fqn
-                ),
-                Some(candidate)
-                    if !paths::contract_path(input.root, &candidate.fqn)
-                        .is_some_and(|path| path.is_file()) =>
-                {
-                    format!(
-                        "元素 {} 的 `$ref`（{name}）指向 {target}，但目标元素的接口定义文件不在盘",
-                        element.fqn
-                    )
-                }
-                Some(_) => {
-                    // 跨元素 `$ref` 只许指向目标元素的**公共导出**：目标 `$defs.<名>` 必须
-                    // 经其 `properties.<名>` 导出（同名 `$ref`）；未导出的内部定义不可跨元素
-                    // 使用——使用方会拿到目标语言里不可见的名字。
-                    let referenced = super::ref_name(&reference);
-                    if let Some(contract) = input
-                        .contracts
-                        .iter()
-                        .find(|contract| contract.fqn == target)
-                    {
-                        if !contract.public_surface.contains_key(&referenced) {
-                            findings.push(finding(
-                                ArchiApiFindingKind::ApiRefMissing,
-                                element,
-                                Some(target.to_owned()),
-                                format!(
-                                    "元素 {} 的 `$ref`（{name}）指向目标 {target} 的 \
-                                     `$defs.{referenced}`，但该条目未在目标 `properties` 导出\
-                                     （内部定义）——跨元素使用 MUST 先导出：补 \
-                                     `\"{referenced}\": {{ \"$ref\": \"#/$defs/{referenced}\" }}`，\
-                                     或改引公共导出的名字",
-                                    element.fqn
-                                ),
-                                Vec::new(),
-                                input.facts,
-                            ));
-                        }
-                    }
-                    continue;
-                }
+            let Some(message) = ref_problem(input, element, &name, &reference, &target) else {
+                continue;
             };
             findings.push(finding(
                 ArchiApiFindingKind::ApiRefMissing,
                 element,
-                Some(target.to_owned()),
+                Some(target),
                 message,
                 Vec::new(),
                 input.facts,
             ));
         }
     }
+}
+
+/// 单条跨元素 `$ref` 的问题判定（`Some(文案)` = 一条 `apiRefMissing`；`None` = 合法）。
+///
+/// 判序固定（先结构后资产，先身份后可达）：模型缺失 → `api = none` → 自身 → 祖先 →
+/// crate 归属 → 接口文件在盘 → 公共导出。
+fn ref_problem(
+    input: &ApiCheckInput<'_>,
+    element: &ArchiElement,
+    name: &str,
+    reference: &str,
+    target: &str,
+) -> Option<String> {
+    let Some(candidate) = input
+        .elements
+        .iter()
+        .find(|candidate| candidate.fqn == target)
+    else {
+        return Some(format!(
+            "元素 {} 的 `$ref`（{name}）指向 {target}，但模型里没有该元素",
+            element.fqn
+        ));
+    };
+    if candidate.api == ApiStatus::None {
+        return Some(format!(
+            "元素 {} 的 `$ref`（{name}）指向 {target}，但目标元素声明 `api = none`\
+             （无接口可引用）",
+            element.fqn
+        ));
+    }
+    if candidate.fqn == element.fqn {
+        return Some(format!(
+            "元素 {} 的 `$ref`（{name}）指向自身——同一文件的类型复用写 `#/$defs/<name>`，\
+             跨元素串只用于其他元素",
+            element.fqn
+        ));
+    }
+    if element.fqn.starts_with(&format!("{}.", candidate.fqn)) {
+        return Some(format!(
+            "元素 {} 的 `$ref`（{name}）指向祖先 {target}——跨元素 `$ref` 只许指向同 crate 的\
+             兄弟 / 更深元素（子元素不得依赖父元素）",
+            element.fqn
+        ));
+    }
+    let (Some(source_crate), Some(target_crate)) = (
+        paths::crate_root(&element.path),
+        paths::crate_root(&candidate.path),
+    ) else {
+        return Some(format!(
+            "元素 {} 的 `$ref`（{name}）指向 {target}，但引用方或目标的 `path` 不在 crate \
+             `src/` 布局内，无法确定 crate 归属",
+            element.fqn
+        ));
+    };
+    if source_crate != target_crate {
+        return Some(format!(
+            "元素 {} 的 `$ref`（{name}）指向 {target}，但目标与引用方不在同一 crate\
+             （{source_crate} vs {target_crate}）——跨 crate 引用无法用 Rust 模块路径表达",
+            element.fqn
+        ));
+    }
+    if !paths::contract_path(input.root, &candidate.fqn).is_some_and(|path| path.is_file()) {
+        return Some(format!(
+            "元素 {} 的 `$ref`（{name}）指向 {target}，但目标元素的接口定义文件不在盘",
+            element.fqn
+        ));
+    }
+    // 跨元素 `$ref` 只许指向目标元素的**公共导出**：目标 `$defs.<名>` 必须经其
+    // `properties.<名>` 导出（同名 `$ref`）；未导出的内部定义不可跨元素使用——使用方
+    // 会拿到目标语言里不可见的名字。
+    let referenced = super::ref_name(reference);
+    if let Some(contract) = input
+        .contracts
+        .iter()
+        .find(|contract| contract.fqn == target)
+    {
+        if !contract.public_surface.contains_key(&referenced) {
+            return Some(format!(
+                "元素 {} 的 `$ref`（{name}）指向目标 {target} 的 `$defs.{referenced}`，但该条目\
+                 未在目标 `properties` 导出（内部定义）——跨元素使用 MUST 先导出：补 \
+                 `\"{referenced}\": {{ \"$ref\": \"#/$defs/{referenced}\" }}`，或改引公共导出\
+                 的名字",
+                element.fqn
+            ));
+        }
+    }
+    None
 }
 
 /// pair 锚点 ⓓ `apiRelationMismatch`：关系 `apis` / `types` 的名字必须是目标元素的**公共
@@ -756,11 +796,11 @@ fn nested_cross_crate(input: &ApiCheckInput<'_>, findings: &mut Vec<ArchiApiFind
         if element.path.is_empty() {
             continue;
         }
-        let Some(parent_crate) = crate_root(element) else {
+        let Some(parent_crate) = paths::crate_root(&element.path) else {
             continue;
         };
         for child in children_of(element, input.elements) {
-            let Some(child_crate) = crate_root(child) else {
+            let Some(child_crate) = paths::crate_root(&child.path) else {
                 continue;
             };
             if child_crate == parent_crate {
@@ -780,16 +820,6 @@ fn nested_cross_crate(input: &ApiCheckInput<'_>, findings: &mut Vec<ArchiApiFind
             ));
         }
     }
-}
-
-/// 元素的包根（`crates/{core,infra,tools}/<dir>` 前三段；非该形态 → `None`）。
-fn crate_root(element: &ArchiElement) -> Option<String> {
-    let normalized = paths::main_root(&element.path)?;
-    let segments: Vec<&str> = normalized.split('/').collect();
-    if segments.len() < 3 || segments[0] != "crates" {
-        return None;
-    }
-    Some(segments[..3].join("/"))
 }
 
 /// 直接子元素（FQN 前缀相邻：`<父>.<末段>` 且无更深的点）。

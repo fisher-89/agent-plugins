@@ -62,9 +62,9 @@ pub struct EmitTarget {
 /// 一条透传目标的三项事实（D40 的唯一承载形态）：TS 侧读 [`ModuleRef::name`]、
 /// Rust 侧读 [`ModuleRef::module_path`] 与 [`ModuleRef::is_public`]，互不派生。
 ///
-/// **MUST NOT 合并为单字符串**：`name`（目标元素根路径末段）与 `module_path`（该根的
-/// `crate::` 形态）是两个不同事实，`is_public`（目标是否公共边界）是第三个——塞进一个
-/// 字符串就得让渲染器再切一次，那正是 D40 要消灭的二次派生。
+/// **MUST NOT 合并为单字符串**：`name`（目标元素根路径末段）与 `module_path`（该根相对
+/// crate `src/` 的逐段模块路径）是两个不同事实，`is_public`（目标是否公共边界）是第三个
+/// ——塞进一个字符串就得让渲染器再切一次，那正是 D40 要消灭的二次派生。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModuleRef {
     /// 目标元素根路径末段（由 [`super::paths::module_name`] 产出）

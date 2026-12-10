@@ -971,6 +971,84 @@ fn render_all只出两类生成物() {
     assert_eq!(files.len(), 1, "恰一份 `.i.rs`（两类生成物，零 `.i.ts`）");
 }
 
+/// 正向（本变更）：深层嵌套元素的透传模块路径按路径段派生——目标根
+/// `.../src/mod/sub` 生成 `crate::mod::sub`（不是旧口径的 `crate::sub`），端到端经
+/// `render_all` 装配 `ModuleRef`。
+#[test]
+fn render_all深层透传模块路径() {
+    let temp = TempDir::new("render-all-depth2");
+    temp.write_model(
+        "[element.\"App.Mod\"]\nkind = \"module\"\ngate = \"warn\"\n\
+         entry = \"crates/app/src/api/mod.rs\"\npath = [\"crates/app/src/api/\"]\n\n\
+         [element.\"App.Mod.Sub\"]\nkind = \"module\"\ngate = \"warn\"\n\
+         entry = \"crates/app/src/api/drift/mod.rs\"\npath = [\"crates/app/src/api/drift/\"]\n",
+    );
+    temp.write_pair_schema(
+        "App.Mod",
+        &mirrored_schema_text(
+            "App.Mod",
+            reexport_def("App.Mod", "Type", "App.Mod.Sub"),
+            "",
+        ),
+    );
+    temp.write_pair_schema(
+        "App.Mod.Sub",
+        &mirrored_schema_text(
+            "App.Mod.Sub",
+            r#""Type": {"type": "object", "properties": {}}"#,
+            "",
+        ),
+    );
+
+    let elements = [
+        with_entry(
+            "App.Mod",
+            &["crates/app/src/api/"],
+            "crates/app/src/api/mod.rs",
+        ),
+        with_entry(
+            "App.Mod.Sub",
+            &["crates/app/src/api/drift/"],
+            "crates/app/src/api/drift/mod.rs",
+        ),
+    ];
+    let snapshot = load_contracts(temp.root(), &elements).expect("装载应成功");
+    let files = render_all(temp.root(), &snapshot).expect("渲染应成功");
+    let find = |suffix: &str| -> String {
+        files
+            .iter()
+            .find(|file| {
+                file.path
+                    .to_string_lossy()
+                    .replace('\\', "/")
+                    .ends_with(suffix)
+            })
+            .unwrap_or_else(|| {
+                panic!(
+                    "缺生成物 {suffix}：{:?}",
+                    files.iter().map(|file| &file.path).collect::<Vec<_>>()
+                )
+            })
+            .content
+            .clone()
+    };
+
+    let parent = find("crates/app/src/api/mod.i.rs");
+    assert!(
+        generated_body(&parent).contains("pub(crate) use crate::api::drift::Type;"),
+        "深度 2 模块路径逐段派生：\n{parent}"
+    );
+    assert!(
+        !generated_body(&parent).contains("crate::drift::Type"),
+        "MUST NOT 只取末段（旧口径 `crate::drift`）：\n{parent}"
+    );
+    let child = find("crates/app/src/api/drift/mod.i.rs");
+    assert!(
+        generated_body(&child).contains("pub struct Type"),
+        "目标元素自身照常生成类型：\n{child}"
+    );
+}
+
 /// 边界（两类空产出形态）：`entry = "none"` / 未声明 `entry` ⇒ 该元素零产出且不报错
 /// （入口缺席是合法终态，`generated_kind` 拿不到入口即零产物）。
 #[test]
@@ -3018,7 +3096,7 @@ fn render_all拒绝关键字末段的rust透传目标() {
 
     // 对照：合法末段入表且两值与 `paths` 单点逐字相等
     let expected_name = paths::module_name("crates/core/foundation/");
-    let expected_path = paths::rust_module_path("crates/core/foundation/");
+    let expected_path = paths::rust_module_path("crates/core/foundation/").expect("合法模块路径");
     assert_eq!(expected_name, "foundation");
     assert_eq!(expected_path, "crate::foundation");
     assert!(

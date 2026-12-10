@@ -5,9 +5,9 @@
 //! [`validate_schema`]（写闸与装载期共用的九道闸），而不再是「由 md 装配 schema」。
 //!
 //! **文件级自洽、零跨元素**：[`validate_schema`] 只吃「本文件 + 本 FQN」。跨元素的一切
-//! （`$ref` 目标是否在模型内 / 是否直接子元素 / 目标是否 `api = none` / 目标文件在不在盘）
-//! 归 `apiRefMissing` 既有判据面——写闸做它就变成第二份判据。唯一例外是跨元素 `$ref` 的
-//! **前缀**：它只需两个 FQN 做纯计算，故留在写闸。
+//! （`$ref` 目标是否在模型内 / 是否与引用方同 crate 且非祖先 / 目标是否 `api = none` /
+//! 目标文件在不在盘）归 `apiRefMissing` 既有判据面——写闸做它就变成第二份判据。唯一例外
+//! 是跨元素 `$ref` 的**前缀**：它只需两个 FQN 做纯计算，故留在写闸。
 //!
 //! **`x-class` 的骨架与两个行为面键的判据只在本模块**：[`verify_defs`] 一趟判
 //! ① 骨架判据（`type: "object"` / 无 `additionalProperties` / `required` 只列数据字段）、
@@ -32,7 +32,7 @@ use super::{kind_of, paths, ApiError, DEFS_FRAGMENT, SCHEMA_FILE_SUFFIX};
 ///
 /// | 值 | 语义 |
 /// |---|---|
-/// | `foreignElement` | 跨域 / 非直接子元素引用 |
+/// | `foreignElement` | 跨 crate / 指向祖先的不可达引用 |
 /// | `noElement` | 目标无模型元素（如 hooks / 纯工具库 / 裸类型模块） |
 /// | `unrepresentable` | 目标语言类型系统表达不了（如 JSX 形态、错误通道走 `Promise` reject） |
 /// | `crossLanguage` | 规则表降级（`common.json` 的换算在目标语言侧的表达损失） |

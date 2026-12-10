@@ -21,12 +21,12 @@ use crate::dto::{ApiStatus, ArchiElement, ElementKind, EntryAbsence, GateTier, N
 use crate::parse::{SourceParser, TomlParser};
 
 use super::paths::{
-    checked_root, contract_path, dir_segments, directory, duplicate_entry, duplicate_root,
-    entry_state, generated_kind, generated_path, generated_rel, generation_entry, is_fqn,
-    is_generated_file_name, is_module_segment, is_rust_keyword, language_of, leaf_name, main_root,
-    module_name, normalize_root, range_covers, ranges_overlap, ranges_strictly_held, ref_relative,
-    rust_module_path, schema_fqn, schema_path, ts_import_specifier, within_path, EntryForm,
-    EntryProblem, EntryState, GeneratedKind, Language, RootConflict,
+    checked_root, contract_path, crate_root, dir_segments, directory, duplicate_entry,
+    duplicate_root, entry_state, generated_kind, generated_path, generated_rel, generation_entry,
+    is_fqn, is_generated_file_name, is_module_segment, is_rust_keyword, language_of, leaf_name,
+    main_root, module_name, normalize_root, range_covers, ranges_overlap, ranges_strictly_held,
+    ref_relative, rust_module_path, schema_fqn, schema_path, ts_import_specifier, within_path,
+    EntryForm, EntryProblem, EntryState, GeneratedKind, Language, RootConflict,
 };
 
 // ---------------------------------------------------------------------------
@@ -1085,67 +1085,146 @@ fn module_name边界() {
 // rust_module_path：Rust 透传模块路径的单点（D40）
 // ---------------------------------------------------------------------------
 
-/// 正向（D40）：`<root>` 末段 → `crate::<末段>`；两个不同 crate 的同名元素给同一模块
-/// 路径（跨 crate 父子已由 `apiNestedCrossCrate` 判不可表达，本函数零 crate 名推导）。
+/// 正向（D40）：模块路径按相对 crate `src/` 的路径段派生——crate 根 → `crate`、深层目录
+/// 逐段 → `crate::a::b`；`lib.rs` / `main.rs` / `mod.rs` 收尾按 crate 根 / 父目录处理，
+/// 单文件模块取主干。无 `src` 段（crate 目录形态）退回末段。
 #[test]
-fn rust_module_path末段转crate路径() {
-    assert_eq!(
-        rust_module_path("packages/desktop/src-tauri/crates/infra/archi"),
-        "crate::archi"
-    );
+fn rust_module_path路径段派生() {
     assert_eq!(
         rust_module_path("packages/desktop/src-tauri/crates/core/archi"),
-        "crate::archi",
+        Some("crate::archi".to_owned()),
+        "crate 目录无 `src` 段 → 末段（既有形态）"
+    );
+    assert_eq!(
+        rust_module_path("packages/desktop/src-tauri/crates/infra/archi"),
+        Some("crate::archi".to_owned()),
         "两个不同 crate 的同名元素同路径（零 crate 名推导）"
     );
     assert_eq!(
+        rust_module_path("packages/desktop/src-tauri/crates/core/archi/src"),
+        Some("crate".to_owned()),
+        "crate `src/` 根 → `crate`"
+    );
+    assert_eq!(
+        rust_module_path("packages/desktop/src-tauri/crates/core/archi/src/lib.rs"),
+        Some("crate".to_owned()),
+        "`lib.rs` 收尾 → crate 根"
+    );
+    assert_eq!(
+        rust_module_path("packages/desktop/src-tauri/crates/core/archi/src/main.rs"),
+        Some("crate".to_owned()),
+        "`main.rs` 收尾 → crate 根"
+    );
+    assert_eq!(
+        rust_module_path("packages/desktop/src-tauri/crates/core/archi/src/api/drift"),
+        Some("crate::api::drift".to_owned()),
+        "深层目录逐段派生"
+    );
+    assert_eq!(
+        rust_module_path("packages/desktop/src-tauri/crates/core/archi/src/api/drift.rs"),
+        Some("crate::api::drift".to_owned()),
+        "单文件模块取主干"
+    );
+    assert_eq!(
+        rust_module_path("packages/desktop/src-tauri/crates/core/archi/src/api/mod.rs"),
+        Some("crate::api".to_owned()),
+        "`mod.rs` 收尾 → 父目录链"
+    );
+    assert_eq!(
+        rust_module_path("packages/desktop/src-tauri/crates/core/archi/src/api.rs"),
+        Some("crate::api".to_owned()),
+        "平铺单文件模块取主干"
+    );
+    assert_eq!(
         rust_module_path("src/views/welcome-view.tsx"),
-        "crate::welcome-view.tsx",
-        "形态可判即可（输出面只要求末段）"
+        None,
+        "非标识符段（`-` / `.`）→ 不入源码（TS 形态在 Rust 侧拒收）"
     );
 }
 
-/// 边界（D40）：空串 / `/` / 超长 / 前导 `./` 与尾 `/` → 不 panic，且**与 `module_name`
-/// 同源**（结果恒为 `format!("crate::{}", module_name(root))`）；输出零 FQN 点分段。
+/// 边界（D40）：空串 / `/` / 非 ASCII 段 / 超长 / 前导 `./` 与尾 `/` → 不 panic；输出
+/// 零点分段（`App.X.Y` 形态即错），且与 `module_name` 的末段语义互不冒充。
 #[test]
-fn rust_module_path边界与module_name同源() {
-    for raw in [
-        "",
-        "/",
-        "./packages/desktop/src-tauri/crates/infra/archi/",
-        "src/views/welcome-view.tsx",
-        "src/🎯/模块",
-    ] {
-        assert_eq!(
-            rust_module_path(raw),
-            format!("crate::{}", module_name(raw)),
-            "与 `module_name` 逐字同源：{raw:?}"
-        );
-    }
+fn rust_module_path边界与形态闸() {
+    assert_eq!(rust_module_path(""), None, "空串无路径可派生");
+    assert_eq!(rust_module_path("/"), None, "仅分隔符同形");
     assert_eq!(
-        rust_module_path(""),
-        "crate::",
-        "空串退化形态可判、不 panic"
+        rust_module_path("src/🎯/模块"),
+        None,
+        "非 ASCII 段不是 Rust 标识符"
     );
-    assert_eq!(rust_module_path("/"), "crate::", "仅分隔符同形");
+    assert_eq!(
+        rust_module_path("src/api/loop"),
+        None,
+        "关键字段不是合法模块段（MUST NOT 出 `r#` 第二形态）"
+    );
+
+    assert_eq!(
+        rust_module_path("./packages/desktop/src-tauri/crates/infra/archi/"),
+        Some("crate::archi".to_owned()),
+        "前导 `./` 与尾 `/` 归一后同形"
+    );
 
     let long = "a".repeat(1200);
     assert_eq!(
         rust_module_path(&long),
-        format!("crate::{long}"),
-        "超长输入不 panic"
+        Some(format!("crate::{long}")),
+        "超长输入不 panic（无 `src` 段 → 末段）"
     );
 
     for fqn in ["App.Backend.Infra.ArchiRuntime", "App.X.Y"] {
+        let path = rust_module_path("crates/infra/archi").expect("crate 目录形态应成立");
         assert!(
-            !rust_module_path("crates/infra/archi").contains(fqn),
+            !path.contains(fqn),
             "MUST NOT 把 FQN 点分段当 Rust 路径：{fqn}"
         );
     }
     assert!(
-        !rust_module_path("crates/infra/archi").contains('.'),
+        !rust_module_path("crates/infra/archi")
+            .expect("crate 目录形态应成立")
+            .contains('.'),
         "输出零点分段（`App.X.Y` 形态即错）"
     );
+}
+
+/// 正向（本变更）：crate 根按 `src` 段归一；无 `src` 时按 `crates/<组>/<名>` 兼容 crate
+/// 目录形态；两者皆无（前端目录 / 相对 `src`）→ `None`（无 crate 概念）。
+#[test]
+fn crate_root按src与crates段归一() {
+    let path = |raw: &str| vec![raw.to_owned()];
+    assert_eq!(
+        crate_root(&path(
+            "packages/desktop/src-tauri/crates/core/archi/src/api/drift"
+        )),
+        Some("packages/desktop/src-tauri/crates/core/archi".to_owned()),
+        "`src` 段的父目录"
+    );
+    assert_eq!(
+        crate_root(&path("crates/infra/archi/src")),
+        Some("crates/infra/archi".to_owned()),
+        "crate `src/` 根"
+    );
+    assert_eq!(
+        crate_root(&path("crates/core/archi/")),
+        Some("crates/core/archi".to_owned()),
+        "crate 目录形态（无 `src` 段）"
+    );
+    assert_eq!(
+        crate_root(&path("crates/core/archi/src/api/drift")),
+        Some("crates/core/archi".to_owned()),
+        "深层目录仍归 crate 根"
+    );
+    assert_eq!(
+        crate_root(&path("views/agent")),
+        None,
+        "无 `src` / `crates` 段：前端目录无 crate 概念"
+    );
+    assert_eq!(
+        crate_root(&path("src/views")),
+        None,
+        "`src` 在首段：无包前缀可归"
+    );
+    assert_eq!(crate_root(&[]), None, "空 path 无 crate");
 }
 
 /// 异常（D40 反例在案）：`emit/rust.rs` 的 `pub use` 目标取 `ModuleRef.module_path` 而非
@@ -1540,12 +1619,16 @@ fn module_refs的rust分支筛选() {
         files.iter().map(|file| &file.path).collect::<Vec<_>>()
     );
 
-    // 形态闸单点在装配点：`is_module_segment(` 在产品侧只被 `api::module_refs` 消费
+    // 形态闸单点在 `paths::rust_module_path`：`api/mod.rs` 只消费其结果，不另判段
     let api_source = include_str!("mod.rs");
     assert_eq!(
-        api_source.matches("is_module_segment(").count(),
+        api_source.matches("paths::rust_module_path(").count(),
         1,
-        "`api/mod.rs` 内 `is_module_segment(` 恰 1 处消费（`module_refs` 的 Rust 分支）"
+        "`api/mod.rs` 内 `rust_module_path(` 恰 1 处消费（`module_refs`）"
+    );
+    assert!(
+        !api_source.contains("is_module_segment("),
+        "段形态闸归 `paths::rust_module_path`（装配点零第二份判据）"
     );
     assert!(
         api_source.contains("kind == paths::GeneratedKind::Rust"),
@@ -1572,7 +1655,7 @@ fn render的from经ts_string_literal() {
             fqn.to_owned(),
             ModuleRef {
                 name: name.to_owned(),
-                module_path: rust_module_path("crates/infra/archi"),
+                module_path: rust_module_path("crates/infra/archi").expect("合法模块路径"),
                 is_public: true,
             },
         );

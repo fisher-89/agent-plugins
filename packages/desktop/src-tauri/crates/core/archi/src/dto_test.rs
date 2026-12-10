@@ -2814,7 +2814,8 @@ fn 产品源文doc守卫不越界() {
         );
     }
     for arm in [
-        "Language::Rust => rust::extract_crate(root, entry)",
+        "Language::Rust => {",
+        "rust::extract_crate(root, entry, &boundaries)",
         "Closure::new(root, &owners, element).collect(entry, None)",
         "Language::Unknown => Vec::new()",
     ] {

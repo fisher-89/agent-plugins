@@ -810,8 +810,8 @@ fn 判据一容器零参与与非法根参与() {
 }
 
 /// 异常（AC-1 / AC-2 源码自证）：① 段零 `paths::generated_path(` 调用（落点不在判据面），
-/// 且全文件零 `element.path.first()` 字面点——入口解析在 `paths::entry_state`、取根在
-/// `paths::main_root`，两处各只有一份实现。
+/// 且全文件零 `element.path.first()` 字面点——入口解析在 `paths::entry_state`、crate 归属在
+/// `paths::crate_root`，两处各只有一份实现。
 #[test]
 fn 判据一零落点派生与零根自取() {
     let source = include_str!("check.rs");
@@ -829,17 +829,20 @@ fn 判据一零落点派生与零根自取() {
         !code.iter().any(|line| line.contains("path.first()")),
         "本文件零 `path.first()` 字面点（唯一访问器是 `api::paths::main_root`）"
     );
+    assert!(
+        !code.iter().any(|line| line.contains("paths::main_root(")),
+        "check.rs 不直接取根：crate 归属只经 `paths::crate_root` 单点"
+    );
     assert_eq!(
         code.iter()
-            .filter(|line| line.contains("paths::main_root("))
+            .filter(|line| line.contains("paths::crate_root("))
             .count(),
-        1,
-        "取根单点：`crate_root` 唯一消费 `paths::main_root`"
+        4,
+        "crate 根单点消费恰 4 处（嵌套跨 crate 的父子 + 跨元素 ref 的引用方 / 目标）"
     );
     assert!(
-        code.iter()
-            .any(|line| line.contains("fn crate_root(element: &ArchiElement)")),
-        "唯一消费点归属 `crate_root`（⑧ 嵌套跨 crate 判据）"
+        !code.iter().any(|line| line.contains("fn crate_root(")),
+        "本文件零第二份 crate 根派生（归 `api::paths`）"
     );
     assert!(
         code.iter().any(|line| line.contains("paths::entry_state(")),
@@ -946,6 +949,36 @@ fn 实现缺失命中() {
         missing[0].occurrences[0].specifier.as_deref(),
         Some("compose_text")
     );
+}
+
+/// 异常（本变更）：`#[cfg(test)]` 子树里的同名 `pub fn`（TestOnly）不满足实现存在性——
+/// 契约仍报 `apiMissing`；同一符号改回 External 即零条。
+#[test]
+fn testOnly符号不满足实现存在性() {
+    let fqn = "App.Core.Alpha";
+    let signature = json!({"params": [], "returns": {"type": "string"}});
+    let mut hidden = function("compose_text", vec![], ApiType::OwnedString);
+    hidden.visibility = Visibility::TestOnly;
+    let mut visible = hidden.clone();
+    visible.visibility = Visibility::External;
+
+    for (tag, symbol, expected) in [("test-only", hidden, 1usize), ("external", visible, 0usize)] {
+        let fixture = Fixture::new(&format!("missing-impl-{tag}"))
+            .with_element(element(fqn, &["src/alpha/"]))
+            .with_contract(contract(
+                fqn,
+                &[("compose_text", signature.clone())],
+                &[],
+                &[],
+            ))
+            .with_symbols(fqn, vec![symbol]);
+        let findings = fixture.run();
+        assert_eq!(
+            count(&findings, ArchiApiFindingKind::ApiMissing),
+            expected,
+            "{tag}：TestOnly 不算实现：{findings:?}"
+        );
+    }
 }
 
 /// class 合同：顶层 `properties.<C>` 的内联 x-class（构造 / 静态 / 方法）。
@@ -1561,94 +1594,187 @@ fn 父子类型名交集() {
 // ⑦ apiRefMissing
 // ---------------------------------------------------------------------------
 
-/// 异常（AC-11）：跨文件 `$ref` 目标的三种问题（文件不存在 / 目标 `api = none` / 目标
-/// 非直接子元素）→ 各 1 条 `ApiRefMissing`、三条 message 互不相等、`category ==
-/// "reexport"`；直接子元素 + 契约在案 → 零条。
+/// 异常（AC-11）：跨文件 `$ref` 的目标缺失 / 目标 `api = none` → 各 1 条
+/// `ApiRefMissing`、两条 message 互不相等、`category == "reexport"`。
 #[test]
-fn 跨文件引用三种文案() {
+fn 跨元素ref目标缺失与留白() {
     let parent = "App.Core.Alpha";
-    let child = "App.Core.Alpha.Beta";
     let blank_child = "App.Core.Alpha.Blank";
-    let deep = "App.Core.Alpha.Beta.Gamma";
-
-    // 三形态并存于同一个父接口定义的四条 $ref
     let source = serde_json::json!({
         "$id": format!("{parent}.schema.json"),
         "title": parent,
         "$defs": {
             "MissingFile": { "$ref": "./Unknown.schema.json#/$defs/MissingFile" },
             "BlankTarget": { "$ref": format!("./Alpha/{}.schema.json#/$defs/BlankTarget", paths::leaf_name(blank_child)) },
-            "DeepTarget": { "$ref": format!("./Alpha/Beta/{}.schema.json#/$defs/DeepTarget", paths::leaf_name(deep)) },
-            "OkTarget": { "$ref": format!("./Alpha/{}.schema.json#/$defs/OkTarget", paths::leaf_name(child)) },
         },
         "properties": {
             "MissingFile": { "$ref": "#/$defs/MissingFile" },
             "BlankTarget": { "$ref": "#/$defs/BlankTarget" },
-            "DeepTarget": { "$ref": "#/$defs/DeepTarget" },
-            "OkTarget": { "$ref": "#/$defs/OkTarget" },
         },
     });
     let parsed = Contract::from_schema(parent, &format!("{parent}.schema.json"), &source);
 
     let fixture = Fixture::new("ref-missing")
-        .with_element(element(parent, &["src/alpha/"]))
-        .with_element(element(child, &["src/alpha/beta/"]))
-        .with_element(blank_element(blank_child, &["src/alpha/blank/"]))
-        .with_element(element(deep, &["src/alpha/beta/gamma/"]))
-        .with_contract(parsed)
-        .with_contract(contract(child, &[], &["OkTarget"], &[]));
-    fixture.touch_entry("src/alpha");
-    fixture.touch_entry("src/alpha/beta");
-    fixture.touch_entry("src/alpha/blank");
-    fixture.touch_entry("src/alpha/beta/gamma");
-    // 目标元素的契约在案（child）；blank_child 与 deep 的契约不落盘
-    fixture
-        .temp
-        .write_contract(child, &contract_source(child, &["OkTarget"]));
+        .with_element(element(parent, &["crates/app/src/alpha/"]))
+        .with_element(blank_element(blank_child, &["crates/app/src/alpha/blank/"]))
+        .with_contract(parsed);
+    fixture.touch_entry("crates/app/src/alpha");
+    fixture.touch_entry("crates/app/src/alpha/blank");
 
     let findings = fixture.run();
     let ref_missing: Vec<&ArchiApiFinding> = findings
         .iter()
         .filter(|finding| finding.kind == ArchiApiFindingKind::ApiRefMissing)
         .collect();
-    assert_eq!(ref_missing.len(), 3, "三形态各一条：{:?}", ref_missing);
+    assert_eq!(ref_missing.len(), 2, "两形态各一条：{:?}", ref_missing);
     for finding in &ref_missing {
         assert_eq!(finding.category, "reexport", "分类 = reexport");
     }
-
     let messages: Vec<&str> = ref_missing
         .iter()
         .map(|finding| finding.message.as_str())
         .collect();
-    assert_ne!(messages[0], messages[1], "三形态文案可辨");
-    assert_ne!(messages[0], messages[2], "三形态文案可辨");
-    assert_ne!(messages[1], messages[2], "三形态文案可辨");
-
+    assert_ne!(messages[0], messages[1], "两形态文案可辨");
     let targets: Vec<Option<&str>> = ref_missing
         .iter()
         .map(|finding| finding.target.as_deref())
         .collect();
-    assert!(targets.contains(&Some(deep)), "跨层引用被点名：{targets:?}");
     assert!(
         targets.contains(&Some(blank_child)),
         "留白目标被点名：{targets:?}"
     );
     assert!(
-        !targets.contains(&Some(child)),
-        "直接子元素 + 契约在案 → 零条：{targets:?}"
+        ref_missing
+            .iter()
+            .any(|finding| finding.message.contains("模型里没有")),
+        "缺失目标文案点名模型缺失：{messages:?}"
+    );
+    assert!(
+        ref_missing
+            .iter()
+            .any(|finding| finding.message.contains("api = none")),
+        "留白目标文案点名 `api = none`：{messages:?}"
     );
 }
 
-/// 契约源文辅助（只含 `api-types`）。
-fn contract_source(fqn: &str, types: &[&str]) -> String {
-    let mut map = serde_json::Map::new();
-    for name in types {
-        map.insert(
-            (*name).to_owned(),
-            json!({"type": "object", "properties": {}}),
-        );
+/// 正向（本变更）：同一 crate 的**直接子元素、更深后代、兄弟**都可被 `$ref` 引用——
+/// 模块路径按 `path` 段派生后，三者的 Rust 模块路径都可表达；目标仍须导出公共定义。
+#[test]
+fn 同crate兄弟与更深可引用() {
+    let parent = "App.Core.Alpha";
+    let child = "App.Core.Alpha.Beta";
+    let deep = "App.Core.Alpha.Beta.Gamma";
+    let sibling = "App.Core.Sibling";
+
+    let fixture = Fixture::new("ref-same-crate")
+        .with_element(element(parent, &["crates/app/src/alpha/"]))
+        .with_element(element(child, &["crates/app/src/alpha/beta/"]))
+        .with_element(element(deep, &["crates/app/src/alpha/beta/gamma/"]))
+        .with_element(element(sibling, &["crates/app/src/sibling/"]))
+        .with_contract(contract(
+            parent,
+            &[],
+            &[],
+            &[
+                ("ChildType", child),
+                ("DeepType", deep),
+                ("SiblingType", sibling),
+            ],
+        ))
+        .with_contract(contract(child, &[], &["ChildType"], &[]))
+        .with_contract(contract(deep, &[], &["DeepType"], &[]))
+        .with_contract(contract(sibling, &[], &["SiblingType"], &[]));
+    for entry in [
+        "crates/app/src/alpha",
+        "crates/app/src/alpha/beta",
+        "crates/app/src/alpha/beta/gamma",
+        "crates/app/src/sibling",
+    ] {
+        fixture.touch_entry(entry);
     }
-    mirrored_schema_text(fqn, "", "")
+
+    let findings = fixture.run();
+    assert_eq!(
+        count(&findings, ArchiApiFindingKind::ApiRefMissing),
+        0,
+        "同 crate 子 / 深 / 兄弟都可引用：{findings:?}"
+    );
+}
+
+/// 异常（本变更）：同 crate 的**祖先**引用与**跨 crate**引用各报一条 `apiRefMissing`；
+/// 指向自身也报（本文件类型复用写 `#/$defs`）。
+#[test]
+fn 跨元素ref拒绝祖先与跨crate() {
+    // 祖先：子元素引用父元素的导出。
+    let parent = "App.Core.Alpha";
+    let child = "App.Core.Alpha.Beta";
+    let ancestor = Fixture::new("ref-ancestor")
+        .with_element(element(parent, &["crates/app/src/alpha/"]))
+        .with_element(element(child, &["crates/app/src/alpha/beta/"]))
+        .with_contract(contract(parent, &[], &["ParentType"], &[]))
+        .with_contract(contract(child, &[], &[], &[("ParentType", parent)]));
+    ancestor.touch_entry("crates/app/src/alpha");
+    ancestor.touch_entry("crates/app/src/alpha/beta");
+    let findings = ancestor.run();
+    let ref_missing: Vec<&ArchiApiFinding> = findings
+        .iter()
+        .filter(|finding| finding.kind == ArchiApiFindingKind::ApiRefMissing)
+        .collect();
+    assert_eq!(ref_missing.len(), 1, "祖先引用一条：{findings:?}");
+    assert!(
+        ref_missing[0].message.contains("祖先"),
+        "文案点名祖先：{}",
+        ref_missing[0].message
+    );
+
+    // 跨 crate：两个 crate 的元素互相引用。
+    let other = "App.Other.Gamma";
+    let across = Fixture::new("ref-cross-crate")
+        .with_element(element(parent, &["crates/app/src/alpha/"]))
+        .with_element(element(other, &["crates/other/src/gamma/"]))
+        .with_contract(contract(parent, &[], &[], &[("GammaType", other)]))
+        .with_contract(contract(other, &[], &["GammaType"], &[]));
+    across.touch_entry("crates/app/src/alpha");
+    across.touch_entry("crates/other/src/gamma");
+    let findings = across.run();
+    let ref_missing: Vec<&ArchiApiFinding> = findings
+        .iter()
+        .filter(|finding| finding.kind == ArchiApiFindingKind::ApiRefMissing)
+        .collect();
+    assert_eq!(ref_missing.len(), 1, "跨 crate 引用一条：{findings:?}");
+    assert!(
+        ref_missing[0].message.contains("不在同一 crate"),
+        "文案点名跨 crate：{}",
+        ref_missing[0].message
+    );
+
+    // 自身：`$ref` 指向本元素自己的 schema 文件。
+    let source = serde_json::json!({
+        "$id": format!("{parent}.schema.json"),
+        "title": parent,
+        "$defs": {
+            "SelfType": { "$ref": format!("./{}.schema.json#/$defs/SelfType", paths::leaf_name(parent)) },
+        },
+        "properties": {
+            "SelfType": { "$ref": "#/$defs/SelfType" },
+        },
+    });
+    let parsed = Contract::from_schema(parent, &format!("{parent}.schema.json"), &source);
+    let itself = Fixture::new("ref-self")
+        .with_element(element(parent, &["crates/app/src/alpha/"]))
+        .with_contract(parsed);
+    itself.touch_entry("crates/app/src/alpha");
+    let findings = itself.run();
+    let ref_missing: Vec<&ArchiApiFinding> = findings
+        .iter()
+        .filter(|finding| finding.kind == ArchiApiFindingKind::ApiRefMissing)
+        .collect();
+    assert_eq!(ref_missing.len(), 1, "自身引用一条：{findings:?}");
+    assert!(
+        ref_missing[0].message.contains("自身"),
+        "文案点名指向自身：{}",
+        ref_missing[0].message
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -4546,8 +4672,8 @@ fn 跨元素ref指向内部定义即报() {
         Contract::from_schema(child, &format!("{child}.schema.json"), &child_schema);
 
     let fixture = Fixture::new("ref-internal")
-        .with_element(element(parent, &["src/alpha/"]))
-        .with_element(element(child, &["src/alpha/beta/"]))
+        .with_element(element(parent, &["crates/app/src/alpha/"]))
+        .with_element(element(child, &["crates/app/src/alpha/beta/"]))
         .with_contract_schema(parent_contract, &parent_schema)
         .with_contract_schema(child_contract, &child_schema);
 
