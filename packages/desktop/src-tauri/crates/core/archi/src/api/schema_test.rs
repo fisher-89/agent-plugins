@@ -1909,7 +1909,7 @@ fn validate_schema顶层class合法() {
     assert!(contract.ops[0].id == "element_to_string");
 }
 
-/// 反例：顶层 class 与 `$defs` 同名 ⇒ 键空间闸拒收（两处产物会撞名）。
+/// 反例：顶层 class 与 `$defs` 同名 ⇒ 键空间闸拒收（文案给复用 / 改名两条出路）。
 #[test]
 fn validate_schema顶层class与defs同名拒收() {
     let text = schema_text(
@@ -1920,6 +1920,10 @@ fn validate_schema顶层class与defs同名拒收() {
     assert!(
         message.contains("同名类型") || message.contains("也定义了同名类型"),
         "应点名 class 与 $defs 同名：{message}"
+    );
+    assert!(
+        message.contains("复用 class") && message.contains("角色后缀"),
+        "应给出复用 / 改名两条出路：{message}"
     );
 }
 

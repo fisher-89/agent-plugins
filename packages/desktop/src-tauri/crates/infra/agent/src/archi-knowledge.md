@@ -11,7 +11,7 @@ TOML 答拓扑：谁在谁的里面、谁依赖谁。schema（唯一凭据）答
 
 公共面只看 `properties`：`$defs` 只放形状，导出的 class / 类型必须在 `properties` 有同名条目；未导出的 `$defs` 是内部定义（不可作关系名，元素内代码仍公开）。`.i.rs` / `.i.ts` 只含声明（struct / 访问器 / `<C>Protocol` / 类型形状），实现写在手写文件里——class 写 `impl <C>Protocol for <C>`，函数写函数体；入口文件用 `#[path = "<入口主干>.i.rs"] mod api_gen;` + `pub use api_gen::*;` 引入生成物，手写实现与 `mod api_gen` 同模块。
 
-**命名**：符号名按 kind 定规范名——类型 / class 用 PascalCase，function / 方法 / `x-static` / 参数用 snake_case；Rust 同名（关键字 `r#`）、TS 值符号派生 camelCase；数据字段键是 wire 名，两侧原样（Rust 本地名由生成器机械派生）。
+**命名**：符号名按 kind 定规范名——类型 / class 用 PascalCase，function / 方法 / `x-static` / 参数用 snake_case；Rust 同名（关键字 `r#`）、TS 值符号派生 camelCase；数据字段键是 wire 名，两侧原样（Rust 本地名由生成器机械派生）。同一概念既要 class 又要数据时：形状相同直接复用 class（生成 struct 的字段就是线面）；形状不同才另立数据形状——class 保留概念名、数据用角色后缀（语义后缀优先，如 `Summary` / `Data`；MUST NOT 用 `Protocol` / `Constructor`）；class 只是内部实现、数据才是对外契约时反过来。两份产物 MUST 用不同名字（同名即 `E0428`）。
 
 ## 模块文档要点
 五类要点（段名与段数自定；有则写、无则省，不为凑类造内容）：

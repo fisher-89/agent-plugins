@@ -160,9 +160,11 @@ pub fn verify_keyspace(value: &Value) -> Result<(), ApiError> {
             && defs.is_some_and(|defs| defs.contains_key(key))
         {
             return Err(ApiError::Contract(format!(
-                "`properties.{key}` 声明为 class，而 `$defs.{key}` 也定义了同名类型——class 是\
-                 类型定义（生成 struct + `<名>Protocol`），与 `$defs` 同名会让两处产物撞名；\
-                 把 class 改名，或删除 `$defs` 里那份重复定义"
+                "`properties.{key}` 声明为 class，而 `$defs.{key}` 也定义了同名类型——class 的 \
+                 struct 字段已持有线面数据，同名两用会撞产物。形状相同请删除 `$defs` 里那份\
+                 重复定义并直接复用 class；确需不同数据形状时，数据用角色后缀（如 \
+                 `{key}Summary` / `{key}Data`，MUST NOT 用 `Protocol` / `Constructor`）另立\
+                 并导出，class 保留概念名；若数据才是对外契约，让数据保名、class 改名"
             )));
         }
         if property.get(X_FUNCTION).is_none() {
