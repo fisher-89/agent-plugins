@@ -3709,10 +3709,10 @@ fn 伴生名映射只覆盖公共class() {
     );
 }
 
-/// 正向（§13 映射）：`<F>` / TS camelCase / `<C>Constructor` 与 `<C>Protocol` 一样归到
-/// 规范名；内部 class 与未声明名原样。
+/// 正向（伴生名映射）：`<C>Protocol` / `<C>Constructor` 归到公共 class 名，`<F>` 归到
+/// 函数键；其余值符号沿用 schema 键原文（无跨语言大小写转换），内部 class 与未声明名原样。
 #[test]
-fn 语言标识符映射() {
+fn 伴生名映射含函数别名() {
     let schema = serde_json::json!({
         "$defs": {
             "Widget": {
@@ -3739,10 +3739,11 @@ fn 语言标识符映射() {
         1,
         &[
             "ElementToString",
-            "elementToString",
             "WidgetProtocol",
             "WidgetConstructor",
             "setKind",
+            "set_kind",
+            "element_to_string",
             "HiddenProtocol",
             "keep",
         ],
@@ -3754,9 +3755,10 @@ fn 语言标识符映射() {
             "Widget",
             "element_to_string",
             "keep",
+            "setKind",
             "set_kind",
         ]),
-        "`<F>` / TS camel / `<C>Constructor` 归到规范名；内部 class 与未声明名原样"
+        "两个 class 伴生名归到公共 class、`<F>` 归到函数键；其余名字逐字保留（零大小写转换）"
     );
 }
 

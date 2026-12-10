@@ -3,9 +3,10 @@
 //!
 //! **封闭枚举 → 字面量联合**：`oneOf` / `anyOf` 的标量 `const` 分支产出标量字面量
 //! （字符串经 [`ts_string_literal`] 转义、数字 / 布尔原样），与其余分支拼成 union。
-//! **两类名字面**：数据字段键是 wire 名、原样出现；值符号（方法 / `x-static` / 参数）按
-//! 规范名派生 camelCase，函数类型别名 `<F>` 是 PascalCase（§13）。不出 `enum` 关键字与
-//! 值对象；逐值 JSDoc 归后续变更。
+//! **名字恒取契约原文**：数据字段键是 wire 名，方法 / `x-static` / 参数是符号键——schema
+//! 键即目标语言的源码标识符，渲染器零大小写转换。唯一的派生名是函数类型别名 `<F>`：
+//! `.i.ts` 按函数键的 PascalCase 产出（伴生名，不进模型；导出值名仍是 schema 键）。
+//! 不出 `enum` 关键字与值对象；逐值 JSDoc 归后续变更。
 //!
 //! **`x-class` 条目统一走 class 段**（[`class_blocks`]）：实例 interface（数据字段 + 方法）
 //! 与构造器 interface（`new` + `x-static`）共用同一渲染器；顶层内联与 `$defs` x-class
@@ -262,8 +263,7 @@ fn interface_block(
             if let Some(function) = schema.get("x-function") {
                 // 函数指针字段不参与可选轴（`x-class` 方法面 MUST NOT 变可选）
                 body.push_str(&format!(
-                    "  {}: {};\n",
-                    naming::ts_value_ident(field),
+                    "  {field}: {};\n",
                     function_type(function, common)
                 ));
                 continue;
@@ -290,8 +290,9 @@ fn interface_block(
 /// 构造器 interface（仅当有 `new` 或 `x-static` 时产出）。值由手写 `.ts` 提供，故不产同名
 /// `declare const`。
 ///
-/// 数据字段键恒为 wire 名、原样出现；方法 / `x-static` 名按规范名（§13）派生 camelCase。
-/// Rust 侧数据字段由 `field_ident` 派生本地名，两侧各自忠于自己的命名面。
+/// 数据字段键恒为 wire 名、原样出现；方法 / `x-static` 键是符号键，同样原样出现——
+/// schema 键即目标语言的源码标识符，渲染器不做跨语言大小写转换。函数类型别名 `<F>`
+/// 是唯一派生名（PascalCase，伴生名），由操作段产出。
 fn class_blocks(
     name: &str,
     object: &Map<String, Value>,
@@ -313,8 +314,7 @@ fn class_blocks(
     {
         let function = function_of(value);
         constructor.push_str(&format!(
-            "  {} ({}): {};\n",
-            naming::ts_value_ident(member),
+            "  {member} ({}): {};\n",
             parameter_list(function, common),
             return_text(function, common)
         ));
@@ -324,10 +324,7 @@ fn class_blocks(
     if constructor.is_empty() {
         return instance_block;
     }
-    format!(
-        "{instance_block}\nexport interface {} {{\n{constructor}}}\n",
-        naming::constructor_interface(name)
-    )
+    format!("{instance_block}\nexport interface {name}Constructor {{\n{constructor}}}\n")
 }
 
 /// union 单分支 → TS 成员：标量 `const` ⇒ 字面量（字符串经 [`ts_string_literal`] 转义，
@@ -377,9 +374,7 @@ fn parameter_list(function: &Value, common: &BTreeMap<String, CommonRule>) -> St
             params
                 .iter()
                 .map(|param| {
-                    let name = naming::ts_value_ident(
-                        param.get("name").and_then(Value::as_str).unwrap_or("arg"),
-                    );
+                    let name = param.get("name").and_then(Value::as_str).unwrap_or("arg");
                     let schema = param.get("schema").unwrap_or(param);
                     let mut ty = value_type(schema, Position::Param, common);
                     if param.get("optional").and_then(Value::as_bool) == Some(true) {

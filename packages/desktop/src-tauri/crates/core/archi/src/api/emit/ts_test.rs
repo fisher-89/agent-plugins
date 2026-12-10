@@ -431,17 +431,22 @@ fn render的x_function同步与异步() {
     );
 }
 
-/// 正向（§13）：TS 值位保留字参数加 `_` 后缀（方法 / 数据字段是属性位，不受影响）。
+/// 正向（伴生名）：函数键按 schema 原文（TS 元素 camelCase），`.i.ts` 的类型别名派生成
+/// PascalCase；参数名等符号仍是原文——导出值名不受影响。
 #[test]
-fn render的TS保留字参数加后缀() {
+fn render的函数类型别名pascal_而参数名原样() {
     let text = render_source(&op_schema(
         FQN,
-        "op",
-        r#"{"params": [{"name": "new", "schema": {"type": "string"}}, {"name": "default", "schema": {"type": "integer"}}], "returns": {"type": "string"}}"#,
+        "elementToString",
+        r#"{"params": [{"name": "nextKind", "schema": {"type": "string"}}], "returns": {"type": "string"}}"#,
     ));
     assert!(
-        text.contains("export type Op = (new_: string, default_: number) => string;"),
-        "TS 保留字参数加 `_` 后缀：\n{text}"
+        text.contains("export type ElementToString = (nextKind: string) => string;"),
+        "函数键 camelCase、别名 PascalCase、参数名原样：\n{text}"
+    );
+    assert!(
+        !text.contains("export type elementToString"),
+        "别名不是导出名原文：\n{text}"
     );
 }
 
@@ -2371,7 +2376,7 @@ fn render构造器interface正例() {
     assert!(
         text.contains(
             "export interface Store {\n  count: () => void;\n}\n\nexport interface StoreConstructor {\n  \
-             new (path: string): Store;\n  open (path: string): Store;\n  defaultPath (): string;\n}\n"
+             new (path: string): Store;\n  open (path: string): Store;\n  default_path (): string;\n}\n"
         ),
         "实例 interface 与构造器 interface 逐字（一空行、2 空格缩进、new 在前）：\n{text}"
     );
@@ -2396,7 +2401,7 @@ fn render构造器interface单项产出() {
     );
     assert!(
         statics_only.contains(
-            "export interface StoreConstructor {\n  open (): Store;\n  defaultPath (): string;\n}\n"
+            "export interface StoreConstructor {\n  open (): Store;\n  default_path (): string;\n}\n"
         ),
         "仅 static ⇒ 构造器 interface 无 new：\n{statics_only}"
     );
@@ -3120,7 +3125,7 @@ fn 顶层class渲染实例与构造器interface() {
     for needle in [
         "export interface ElementKind {",
         "kind: string;",
-        "requiresPath: () => boolean;",
+        "requires_path: () => boolean;",
         "export interface ElementKindConstructor {",
         "new (kind: string): ElementKind;",
         "match (): boolean;",
@@ -3147,7 +3152,7 @@ fn defs的xclass与顶层class同一渲染器() {
     for needle in [
         "export interface ElementKind {",
         "kind: string;",
-        "requiresPath: () => boolean;",
+        "requires_path: () => boolean;",
         "export interface ElementKindConstructor {",
         "new (kind: string): ElementKind;",
     ] {

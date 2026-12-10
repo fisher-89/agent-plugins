@@ -1091,10 +1091,10 @@ fn class实现在场不报() {
     );
 }
 
-/// 正向（§13 映射）：TS 值标识符（camelCase）归到规范名——函数 `use_agent_input`
-/// 与 class 方法 `set_kind` 的 camelCase 符号都满足存在性。
+/// 正向（符号键 = 源码标识符）：TS 元素按 camelCase 写 schema 键，代码侧同名符号逐字
+/// 满足存在性——生成器与判据都不做大小写转换。
 #[test]
-fn TS值标识符经映射满足存在性() {
+fn TS符号名逐字匹配() {
     let fqn = "App.Frontend.Components.Agent";
     let schema = json!({
         "$id": format!("{fqn}.schema.json"),
@@ -1105,18 +1105,18 @@ fn TS值标识符经映射满足存在性() {
                 "type": "object",
                 "x-class": true,
                 "properties": {
-                    "set_kind": {
+                    "setKind": {
                         "x-function": {"params": [], "returns": {"type": "boolean"}}
                     }
                 }
             },
-            "use_agent_input": {
+            "useAgentInput": {
                 "x-function": {"params": [], "returns": {"type": "boolean"}}
             }
         }
     });
     let contract = Contract::from_schema(fqn, &format!("{fqn}.schema.json"), &schema);
-    let fixture = Fixture::new("ts-ident-map")
+    let fixture = Fixture::new("ts-ident-verbatim")
         .with_element(element(fqn, &["src/agent/"]))
         .with_contract_schema(contract, &schema)
         .with_symbols(
@@ -1126,12 +1126,13 @@ fn TS值标识符经映射满足存在性() {
                 method("Widget", "setKind", vec![], ApiType::Bool),
             ],
         );
+    fixture.declare_entry("src/agent", "src/agent/index.ts");
 
     let findings = fixture.run();
     assert_eq!(
         count(&findings, ArchiApiFindingKind::ApiMissing),
         0,
-        "camelCase 符号经规范名映射满足存在性：{:?}",
+        "camelCase 符号与 schema 键逐字相等即满足存在性：{:?}",
         findings.iter().map(|f| &f.message).collect::<Vec<_>>()
     );
 }

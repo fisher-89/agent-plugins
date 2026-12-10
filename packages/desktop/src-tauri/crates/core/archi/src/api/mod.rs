@@ -948,8 +948,6 @@ mod diff_test;
 #[cfg(test)]
 pub(crate) mod mod_test;
 #[cfg(test)]
-mod naming_test;
-#[cfg(test)]
 mod paths_test;
 #[cfg(test)]
 mod render_test;

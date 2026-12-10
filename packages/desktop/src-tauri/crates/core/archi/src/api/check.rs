@@ -49,7 +49,7 @@
 //!
 //! 边界：纯读 `input`（零读盘、零写盘、零 spawn）。
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use serde_json::Value;
 
@@ -297,7 +297,6 @@ fn missing_contracts(
     language: Language,
 ) -> Option<ArchiApiFinding> {
     let contract = contract?;
-    let identifiers = naming::identifier_map(contract);
     // `#[cfg(test)]` 子树里的 `pub fn` / `pub struct` 只在测试编译单元存在，不是实现；
     // 它们与生产实现同名时会遮住缺实现。TestOnly 是抽取面的既有档，不在判据侧另判。
     let symbols: Vec<&ApiSymbol> = symbols
@@ -333,7 +332,7 @@ fn missing_contracts(
         // 名字」。
         if exports
             .iter()
-            .any(|symbol| canonical_name(&identifiers, &symbol.name) == op.id)
+            .any(|symbol| symbol.name == code_ident(language, &op.id))
         {
             continue;
         }
@@ -355,10 +354,7 @@ fn missing_contracts(
         if is_constructor(&name) {
             continue;
         }
-        if types
-            .iter()
-            .any(|symbol| canonical_name(&identifiers, &symbol.name) == name)
-        {
+        if types.iter().any(|symbol| symbol.name == name) {
             continue;
         }
         missing.push(name.clone());
@@ -376,13 +372,13 @@ fn missing_contracts(
         let Some(definition) = contract.classes.get(name) else {
             continue;
         };
-        let members = class_members(definition);
+        let members = class_members(definition, language);
         let implemented = members.iter().all(|member| {
             symbols.iter().any(|symbol| {
                 symbol.kind == ApiSymbolKind::Function
                     && symbol.face.has_value()
                     && symbol.owner.as_deref() == Some(name.as_str())
-                    && canonical_name(&identifiers, &symbol.name) == member.as_str()
+                    && symbol.name == *member
             })
         });
         if implemented {
@@ -462,8 +458,8 @@ fn remedies(
             if missing_classes {
                 remedies.push(
                     "class 写 `export class <C> { … }` 或 `export const <C>: <C>Constructor = \
-                     class { … }`（方法按 camelCase、构造器写 `constructor`；成员完整性由 tsc \
-                     对生成的 interface 检查）",
+                     class { … }`（方法名与 schema 键一致、构造器写 `constructor`；成员完整性由 \
+                     tsc 对生成的 interface 检查）",
                 );
             }
         }
@@ -479,17 +475,17 @@ fn remedies(
     remedies
 }
 
-/// class 条目的实现成员（**规范名**）：`properties` 方法 + `x-constructor` 的 `new` +
+/// class 条目的实现成员（代码侧期望名）：`properties` 方法 + `x-constructor` 的 `new` +
 /// `x-static` 成员。数据字段不出现在这里（状态由 struct 承担）。
 ///
-/// 存在性比对经 [`naming::identifier_map`] 把代码侧标识符（Rust `r#` / TS camelCase）
-/// 归到规范名；本函数只持规范名，不做第二份语言派生。
-fn class_members(definition: &Value) -> Vec<String> {
+/// schema 符号键即元素语言的源码标识符，逐字比对；Rust 只把关键字位归一为 `r#` 形态
+/// （[`naming::field_ident`]），MUST NOT 做跨语言大小写转换。
+fn class_members(definition: &Value, language: Language) -> Vec<String> {
     let mut members: Vec<String> = Vec::new();
     if let Some(properties) = definition.get("properties").and_then(Value::as_object) {
         for (member, schema) in properties {
             if schema.get("x-function").is_some() {
-                members.push(member.clone());
+                members.push(code_ident(language, member));
             }
         }
     }
@@ -497,9 +493,19 @@ fn class_members(definition: &Value) -> Vec<String> {
         members.push("new".to_owned());
     }
     if let Some(statics) = definition.get(X_STATIC).and_then(Value::as_object) {
-        members.extend(statics.keys().cloned());
+        members.extend(statics.keys().map(|member| code_ident(language, member)));
     }
     members
+}
+
+/// 契约符号键 → 代码侧期望标识符：schema 键即元素语言的源码标识符，逐字比对；Rust
+/// 关键字位归一为 `r#` 形态（[`naming::field_ident`]），MUST NOT 做大小写转换。
+fn code_ident(language: Language, name: &str) -> String {
+    if language == Language::Rust {
+        naming::field_ident(name)
+    } else {
+        name.to_owned()
+    }
 }
 
 /// 类型类符号的形态判据（`Type` / `Trait` / `Enum` 同列类型面，D44；`Function` 不在此列）。
@@ -508,11 +514,6 @@ fn is_type_symbol(kind: ApiSymbolKind) -> bool {
         kind,
         ApiSymbolKind::Type | ApiSymbolKind::Trait | ApiSymbolKind::Enum
     )
-}
-
-/// 代码标识符 → 规范名（映射表未命中 ⇒ 原样；借用实现 / 未声明符号不猜）。
-fn canonical_name<'a>(identifiers: &'a BTreeMap<String, String>, name: &'a str) -> &'a str {
-    identifiers.get(name).map_or(name, String::as_str)
 }
 
 /// 接口声明的类型名清单（`$defs` 键集，**透传条目排除**，D44）。

@@ -13,7 +13,7 @@ TOML 答拓扑：谁在谁的里面、谁依赖谁。schema（唯一凭据）答
 
 跨元素复用类型写 `$ref`：同一 crate 内、非引用方祖先的元素都可引用（兄弟 / 更深 / 同 crate 旁支）；跨 crate 或指向祖先行不通。目标必须在目标 `properties` 导出。引用串用 `link` 算（MUST NOT 手拼 `../` 层数）；父元素对子元素的透传仍逐项显式声明，MUST NOT 自动推导。
 
-**命名**：符号名按 kind 定规范名——类型 / class 用 PascalCase，function / 方法 / `x-static` / 参数用 snake_case；Rust 同名（关键字 `r#`）、TS 值符号派生 camelCase；数据字段键是 wire 名，两侧原样（Rust 本地名由生成器机械派生）。同一概念既要 class 又要数据时：形状相同直接复用 class（生成 struct 的字段就是线面）；形状不同才另立数据形状——class 保留概念名、数据用角色后缀（语义后缀优先，如 `Summary` / `Data`；MUST NOT 用 `Protocol` / `Constructor`）；class 只是内部实现、数据才是对外契约时反过来。两份产物 MUST 用不同名字（同名即 `E0428`）。
+**命名**：schema 的符号键（导出名 / `$defs` 键 / 方法 / `x-static` / 参数）就是目标语言源码里的标识符——按元素实现语言的习惯写（Rust 用 snake_case、TS 用 camelCase），生成器原样出线、不做跨语言大小写转换，关系图上的名字与代码一致；Rust 关键字位由生成器加 `r#`。唯一的派生名是 `.i.ts` 的函数类型别名 `<F>`（函数键的 PascalCase，如 `elementToString` → `ElementToString`；伴生名，不进模型，导出值名仍是 schema 键）。数据字段键是 wire 名（Rust 本地名由生成器机械派生、TS 原样）。同一概念既要 class 又要数据时：形状相同直接复用 class（生成 struct 的字段就是线面）；形状不同才另立数据形状——class 保留概念名、数据用角色后缀（语义后缀优先，如 `Summary` / `Data`；MUST NOT 用 `Protocol` / `Constructor`）；class 只是内部实现、数据才是对外契约时反过来。两份产物 MUST 用不同名字（同名即 `E0428`）。
 
 ## 模块文档要点
 五类要点（段名与段数自定；有则写、无则省，不为凑类造内容）：

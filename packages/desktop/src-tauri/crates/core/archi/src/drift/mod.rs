@@ -754,13 +754,14 @@ pub(crate) fn edge_names(edges: &[&DependencyEdge]) -> Vec<String> {
     )
 }
 
-/// 事实名并集 + 语言标识符映射（`<C>Protocol` → `<C>`、`<F>` → `<f>`、TS camelCase →
-/// 规范名；**单点**，drift 对账与关系详情共用）。
+/// 事实名并集 + 伴生名映射（`<C>Protocol` / `<C>Constructor` → `<C>`、`<F>` → `<f>`；
+/// **单点**，drift 对账与关系详情共用）。
 ///
-/// 映射表由目标契约的声明名显式派生（[`crate::api::naming::identifier_map`]）；只覆盖
-/// **公共导出面**（`public_surface` + 公共 class 成员）。内部 class 的伴生名不是公共关系名
-/// （跨元素使用由 `apiRelationMismatch` / `apiRefMissing` 判）。契约缺席（目标无接口 /
-/// 装载跳过）时原样返回。
+/// 生成物 `.i.*` 不产 import 事实；消费者 import 的 `<C>Protocol`（Rust）与
+/// `<C>Constructor`（TS 类型）是 class 的语言内伴生声明，归到公共 class 名；`<F>` 是
+/// `.i.ts` 的函数类型别名，归到函数键。映射**由声明名显式派生**（[`companion_map`]）：
+/// 内部 class 的伴生名不是公共关系名（跨元素使用由 `apiRelationMismatch` /
+/// `apiRefMissing` 判）；不做大小写反推。契约缺席（目标无接口 / 装载跳过）时原样返回。
 pub(crate) fn edge_names_for(
     edges: &[&DependencyEdge],
     contract: Option<&crate::api::contract::Contract>,
@@ -769,10 +770,10 @@ pub(crate) fn edge_names_for(
     let Some(contract) = contract else {
         return names;
     };
-    let identifiers = crate::api::naming::identifier_map(contract);
+    let companions = crate::api::naming::companion_map(contract);
     let mapped: Vec<String> = names
         .into_iter()
-        .map(|name| identifiers.get(&name).cloned().unwrap_or(name))
+        .map(|name| companions.get(&name).cloned().unwrap_or(name))
         .collect();
     scan::normalize_names(mapped)
 }

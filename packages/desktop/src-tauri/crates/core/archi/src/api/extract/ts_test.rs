@@ -93,7 +93,7 @@ export class C {}
 }
 
 /// 正向：class 声明抽公共成员（方法 / 静态 / 构造器），`owner` = class 名；`private` /
-/// `protected` / getter / setter 不进公共面；成员名按 AST 原文（camelCase 由判据侧映射）。
+/// `protected` / getter / setter 不进公共面；成员名按 AST 原文（即 schema 符号键的写法）。
 #[test]
 fn extract_file的class声明成员() {
     let source = r#"export class Widget {

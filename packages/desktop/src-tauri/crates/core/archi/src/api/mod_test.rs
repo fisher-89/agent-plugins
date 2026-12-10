@@ -4072,8 +4072,8 @@ fn closure_contract(fqn: &str) -> String {
         r#""AgentInputProps": {"type": "object", "properties": {}},"MessageList": {"type": "object", "properties": {}}"#,
         format!(
             "{}, {}",
-            r#""use_agent_input": { "x-function": {"params": [], "returns": {"type": "boolean"}} }"#,
-            r#""use_session": { "x-function": {"params": [], "returns": {"type": "boolean"}} }"#
+            r#""useAgentInput": { "x-function": {"params": [], "returns": {"type": "boolean"}} }"#,
+            r#""useSession": { "x-function": {"params": [], "returns": {"type": "boolean"}} }"#
         ),
     )
 }

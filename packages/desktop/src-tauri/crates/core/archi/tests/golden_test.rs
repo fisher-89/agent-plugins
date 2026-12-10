@@ -1522,16 +1522,15 @@ fn 零第二套判据语料目录() {
         sidecar_corpus.display()
     );
 
-    // 十四个 api/** sidecar 用例文件在案（判据正反例的唯一落点；本批新增
-    // `api/naming_test.rs`）
+    // 十三个 api/** sidecar 用例文件在案（判据正反例的唯一落点）
     let api_dir = manifest.join("src").join("api");
     let mut sidecars: Vec<String> = Vec::new();
     collect_sidecars(&api_dir, &mut sidecars);
     sidecars.sort();
     assert_eq!(
         sidecars.len(),
-        14,
-        "`api/**` sidecar 用例恰 14 份：{sidecars:?}"
+        13,
+        "`api/**` sidecar 用例恰 13 份：{sidecars:?}"
     );
 }
 
@@ -2043,7 +2042,7 @@ fn 生成物金样形状锚() {
     );
     assert!(
         ts_class.contains("export type ElementToString"),
-        "function 类型别名（`<F>` PascalCase）"
+        "function 类型别名（`<F>` PascalCase 伴生名）"
     );
     assert!(
         ts_class.contains("export interface Payload"),

@@ -375,6 +375,23 @@ fn verify_definition_error(definition: &str) -> String {
     }
 }
 
+/// 顶层 `$defs` / `properties` 原文契约经 `verify` 的结果（伴生名碰撞闸的测试面）。
+fn verify_schema(defs: &str, properties: &str) -> Result<(), ApiError> {
+    let source = mirrored_schema_text(FQN, defs, properties);
+    let contract = parse(&source, FQN, FILE);
+    let schema = schema_of(&contract, &super::meta()).expect("schema 应装配成功");
+    verify(&contract, &schema)
+}
+
+/// 断言 [`verify_schema`] 报契约错误并返回文案。
+fn verify_schema_error(defs: &str, properties: &str) -> String {
+    match verify_schema(defs, properties) {
+        Ok(()) => panic!("期望伴生名闸报错，实际 Ok：$defs={defs} properties={properties}"),
+        Err(ApiError::Contract(message)) => message,
+        Err(other) => panic!("期望 ApiError::Contract，实际：{other:?}"),
+    }
+}
+
 /// 正向（AC-4，表驱动）：`required ⊆ properties` 四形态——全字段必填 / 部分必填 /
 /// `required = []` / 无 `required` → 全 `Ok`。
 #[test]
@@ -537,18 +554,65 @@ fn verify自洽闸的required非数组维持静默() {
 fn verify自洽闸的方法名闭合() {
     assert_eq!(
         verify_definition(
-            r#"{"type": "object", "properties": {"on_answer": {"x-function": {"params": [], "returns": {"type": "boolean"}}}}, "required": ["on_answer"]}"#
+            r#"{"type": "object", "properties": {"onAnswer": {"x-function": {"params": [], "returns": {"type": "boolean"}}}}, "required": ["onAnswer"]}"#
         ),
         Ok(()),
         "函数指针字段名在 `properties` 全集内即闭合"
     );
 
     let missing = verify_definition_error(
-        r#"{"type": "object", "properties": {"on_answer": {"x-function": {"params": [], "returns": {"type": "boolean"}}}}, "required": ["onAnswr"]}"#,
+        r#"{"type": "object", "properties": {"onAnswer": {"x-function": {"params": [], "returns": {"type": "boolean"}}}}, "required": ["onAnswr"]}"#,
     );
     assert!(
         missing.contains("$defs.Widget.required[0]") && missing.contains("onAnswr"),
         "拼错的方法名仍报悬垂：{missing}"
+    );
+}
+
+/// 正向（伴生名）：class `Widget` + function `element_to_string` ⇒ 三个伴生名互不撞声明名。
+#[test]
+fn verify伴生名正例() {
+    assert_eq!(
+        verify_schema(
+            "",
+            r#""Widget": {"type": "object", "x-class": true, "properties": {}}, "element_to_string": {"x-function": {"params": []}}"#
+        ),
+        Ok(()),
+        "class + function 的伴生名互不碰撞"
+    );
+}
+
+/// 异常（伴生名碰撞）：`<F>` 撞 `$defs` 类型名 / 另一函数的 `<F>` / class 的
+/// `<C>Constructor` ⇒ `ApiError` 点名伴生名与来源。
+#[test]
+fn verify伴生名碰撞() {
+    let type_collision = verify_schema_error(
+        r#""ElementToString": {"type": "object", "properties": {}}"#,
+        r#""element_to_string": {"x-function": {"params": []}}"#,
+    );
+    assert!(
+        type_collision.contains("伴生名") && type_collision.contains("ElementToString"),
+        "`<F>` 撞声明类型名：{type_collision}"
+    );
+
+    let alias_collision = verify_schema_error(
+        "",
+        r#""element_to_string": {"x-function": {"params": []}}, "elementToString": {"x-function": {"params": []}}"#,
+    );
+    assert!(
+        alias_collision.contains("伴生名") && alias_collision.contains("另一个伴生名"),
+        "两个函数派生同一 `<F>`：{alias_collision}"
+    );
+
+    let companion_collision = verify_schema_error(
+        "",
+        r#""Element": {"type": "object", "x-class": true, "properties": {}}, "element_constructor": {"x-function": {"params": []}}"#,
+    );
+    assert!(
+        companion_collision.contains("伴生名")
+            && companion_collision.contains("ElementConstructor")
+            && companion_collision.contains("Constructor"),
+        "`<F>` 撞 class 构造器 interface 名：{companion_collision}"
     );
 }
 

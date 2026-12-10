@@ -352,7 +352,7 @@ pub fn verify(contract: &Contract, schema: &Value) -> Result<(), ApiError> {
         verify_class_reserved_names(contract, name, object)?;
     }
     verify_x_function_positions(contract, schema)?;
-    super::naming::verify(contract, schema)
+    super::naming::verify_companions(contract, schema)
 }
 
 /// `$defs` 条目里带 `x-function` 的成员（③ 族的收集面唯一入口）：`properties` 的方法 / 函数
