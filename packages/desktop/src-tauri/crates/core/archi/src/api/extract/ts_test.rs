@@ -1,8 +1,9 @@
-//! `api::extract::ts`（TS / JS 取数器）的单元测试：`export function` 是唯一操作判定、
-//! `export type` / `interface` / `class` 是类型、`export const` 三分类（`memo` 组件留白 /
-//! 对象与 `Proxy` 排除 / 箭头函数**不作操作**）、非导出声明与 `export default` 不抽、
-//! 透传零符号、参数与返回类型映射、`source_type` 分派、行号与规模、
-//! `apply_knip_report` 的降级与「只降不升」。
+//! `api::extract::ts`（TS / JS 取数器）的单元测试：`export function` 与 `export const`
+//! 的箭头 / 函数表达式都是操作、class 声明与 class 表达式抽公共成员、
+//! `export type` / `interface` 是类型面、`export enum` 兼有值/类型面、
+//! `export const = memo(...)` 是值面（不冒充类型）、非导出声明与 `export default` 不抽、
+//! 透传零符号（`export type {…}` 标 type-only）、参数与返回类型映射、`source_type`
+//! 分派、行号与规模、`apply_knip_report` 的降级与「只降不升」。
 //!
 //! **取数面 = 导出面**（D19-a）：无 `export` 的顶层声明一律零符号。
 //! **`visibility` 值域留白**（D19-b）：本文件只产 `External`，`Unused` 只由
@@ -15,7 +16,7 @@
 use serde_json::json;
 
 use super::ts::{apply_knip_report, extract_file, extract_surface};
-use super::{ApiSymbol, ApiSymbolKind, ApiType, Visibility};
+use super::{ApiSymbol, ApiSymbolKind, ApiType, SymbolFace, Visibility};
 
 /// 单文件抽取（`.ts` 源型）。
 fn extract(source: &str) -> Vec<ApiSymbol> {
@@ -91,12 +92,100 @@ export class C {}
     }
 }
 
+/// 正向：class 声明抽公共成员（方法 / 静态 / 构造器），`owner` = class 名；`private` /
+/// `protected` / getter / setter 不进公共面；成员名按 AST 原文（camelCase 由判据侧映射）。
+#[test]
+fn extract_file的class声明成员() {
+    let source = r#"export class Widget {
+  constructor(input: string) {}
+  setKind(kind: string): boolean { return true; }
+  static open(): Widget { return new Widget(''); }
+  private secret(): void {}
+  protected guarded(): void {}
+  get value(): string { return ''; }
+  set value(next: string) {}
+}
+"#;
+    let symbols = extract(source);
+    let widget = find(&symbols, "Widget");
+    assert_eq!(widget.kind, ApiSymbolKind::Type, "class 仍是类型符号");
+    assert_eq!(widget.face, SymbolFace::Both, "class 兼有类型与值含义");
+
+    let constructor = find(&symbols, "new");
+    assert_eq!(
+        constructor.kind,
+        ApiSymbolKind::Function,
+        "构造器映射为 new"
+    );
+    assert_eq!(constructor.owner.as_deref(), Some("Widget"));
+    assert_eq!(constructor.params[0].ty, ApiType::Str);
+
+    let set_kind = find(&symbols, "setKind");
+    assert_eq!(set_kind.kind, ApiSymbolKind::Function);
+    assert_eq!(set_kind.owner.as_deref(), Some("Widget"));
+    assert_eq!(set_kind.returns, ApiType::Bool);
+
+    let open = find(&symbols, "open");
+    assert_eq!(open.owner.as_deref(), Some("Widget"), "静态成员同 owner");
+
+    for hidden in ["secret", "guarded", "value"] {
+        assert!(
+            !symbols.iter().any(|symbol| symbol.name == hidden),
+            "非公共成员 `{hidden}` 零符号：{symbols:?}"
+        );
+    }
+}
+
+/// 正向：class 表达式（`const <C> = class {…}` 与 emit 规定的 `<C>Constructor` 标注形态）
+/// 与 class 声明同一取数；字段的函数初始化式也按成员抽取。
+#[test]
+fn extract_file的class表达式成员() {
+    let source = r#"export const Impl: ImplConstructor = class {
+  constructor() {}
+  run(x: string): void {}
+  handler = (y: boolean) => y;
+};
+"#;
+    let symbols = extract(source);
+    let implementation = find(&symbols, "Impl");
+    assert_eq!(implementation.kind, ApiSymbolKind::Type);
+    assert_eq!(implementation.face, SymbolFace::Both);
+
+    for member in ["new", "run", "handler"] {
+        let symbol = find(&symbols, member);
+        assert_eq!(symbol.kind, ApiSymbolKind::Function, "`{member}` 是成员");
+        assert_eq!(symbol.owner.as_deref(), Some("Impl"), "owner = 绑定名");
+    }
+}
+
+/// 边界：无 body 的抽象 / 重载方法签名不是实现；`declare` 的函数声明同样不算。
+#[test]
+fn extract_file的无body签名不算实现() {
+    let source = r#"export abstract class Base {
+  abstract run(): void;
+  concrete(): void {}
+}
+export declare function ambient(): void;
+"#;
+    let symbols = extract(source);
+    assert!(
+        !symbols.iter().any(|symbol| symbol.name == "run"),
+        "抽象方法无 body ⇒ 零符号：{symbols:?}"
+    );
+    assert!(find(&symbols, "concrete").owner.as_deref() == Some("Base"));
+    assert!(
+        !symbols.iter().any(|symbol| symbol.name == "ambient"),
+        "declare 函数不是实现：{symbols:?}"
+    );
+}
+
 // ---------------------------------------------------------------------------
 // export const 三分类
 // ---------------------------------------------------------------------------
 
 /// 边界：`memo(...)` / `forwardRef(...)` / `lazy(...)` 形态 → 不产生 `Function` 符号
-/// （组件留白，本期 `api = none` 形态）；内层具名函数不改判。
+/// （组件留白，本期 `api = none` 形态）；`face = Value`，不冒充 `$defs` 类型；内层具名
+/// 函数不改判。
 #[test]
 fn extract_file的memo组件不产操作() {
     for source in [
@@ -114,11 +203,7 @@ fn extract_file的memo组件不产操作() {
         );
         let view = find(&symbols, "View");
         assert_eq!(view.kind, ApiSymbolKind::Type, "组件记为类型面");
-        assert_eq!(
-            view.returns,
-            ApiType::Unknown("component".to_owned()),
-            "组件标记形态可辨"
-        );
+        assert_eq!(view.face, SymbolFace::Value, "组件只有值含义，不冒充类型");
     }
 }
 
@@ -142,33 +227,32 @@ fn extract_file的对象与proxy排除() {
     );
 }
 
-/// 异常（D19-a 裁定② / S-9）：`export const` 的初始化式是箭头函数 / 函数表达式时
-/// **MUST NOT** 产出 `Function` 符号——「从初始化表达式推断函数」是 spec `:294` 明文禁的
-/// 启发式（`export const` 里实测零箭头函数，0/132）；标量字面量初始化式同样不产符号。
-///
-/// 三形态返回集均为空（`f` / `g` / `h` 连类型面也不占位）：箭头分支已被删除，不是
-/// 「抽出来再过滤」。
+/// 正向：`export const` 的初始化式是箭头函数 / 函数表达式时 → `Function` 符号（名字取
+/// 绑定名、签名取初始化式 AST）；标量字面量初始化式仍不产符号。
 #[test]
-fn extract_file的箭头函数不作操作() {
-    for source in [
-        "export const f = (a: string) => a;\n",
-        "export const g = async (x: string): Promise<string> => x;\n",
-        "export const h = function inner() {};\n",
-    ] {
-        let symbols = extract(source);
-        assert!(
-            !symbols
-                .iter()
-                .any(|symbol| symbol.kind == ApiSymbolKind::Function),
-            "箭头 / 函数表达式初始化式 MUST NOT 产操作（{source}）：{symbols:?}"
-        );
-        for name in ["f", "g", "h"] {
-            assert!(
-                !symbols.iter().any(|symbol| symbol.name == name),
-                "`{name}` 不作为任何符号出现（{source}）：{symbols:?}"
-            );
-        }
-    }
+fn extract_file的箭头函数为操作() {
+    let arrow = extract("export const f = (a: string) => a;\n");
+    let f = find(&arrow, "f");
+    assert_eq!(f.kind, ApiSymbolKind::Function, "箭头函数为操作");
+    assert_eq!(f.face, SymbolFace::Value, "函数只有值含义");
+    assert_eq!(f.params[0].ty, ApiType::Str, "参数类型如实");
+    assert_eq!(f.returns, ApiType::Unknown(String::new()), "无返回注解");
+
+    let asynchronous = extract("export const g = async (x: string): Promise<string> => x;\n");
+    let g = find(&asynchronous, "g");
+    assert_eq!(g.kind, ApiSymbolKind::Function);
+    assert!(g.is_async, "async 箭头如实");
+    assert_eq!(
+        g.returns,
+        ApiType::Outcome(Box::new(ApiType::Str)),
+        "返回类型如实"
+    );
+
+    let expression = extract("export const h = function inner() {};\n");
+    let h = find(&expression, "h");
+    assert_eq!(h.kind, ApiSymbolKind::Function, "函数表达式为操作");
+    assert_eq!(h.name, "h", "对外名取绑定名，不取内层函数名");
+    assert!(h.params.is_empty(), "零参数如实");
 
     let literal = extract("export const x = 1;\n");
     assert!(
@@ -664,8 +748,9 @@ fn extract_file行号与规模() {
 
 /// 边界（AC-20 ⑤ / 本变更 AC-7）：TS 导出形态**单一分派点**——`ts.rs` 内 `match` 语句
 /// 恰 1 处、`Statement::` 命中恰 **3** 条（等于三臂：`ExportDeclaration` /
-/// `ExportFromDeclaration` / `ExportAllDeclaration`），其余形态归 `_ => None`；四个非导出
-/// 顶层分支、两条留白字面量与 `ArrowFunctionExpression` **全零命中**。
+/// `ExportFromDeclaration` / `ExportAllDeclaration`），其余形态归 `_ => None`；四个
+/// 非导出顶层分支、无 `from` 的具名导出与 `export default` 仍零命中；箭头 / 函数表达式
+/// 已接进声明面（AST 形态），不再是留白。
 #[test]
 fn ts取数面为导出面且非导出分支零命中() {
     let source = include_str!("ts.rs");
@@ -701,27 +786,28 @@ fn ts取数面为导出面且非导出分支零命中() {
         "Statement::TSEnumDeclaration",
         "Statement::ExportNamedDeclaration",
         "Statement::ExportDefaultDeclaration",
-        "ArrowFunctionExpression",
         "ExportDefault",
     ] {
         assert!(
             !source.contains(forbidden),
-            "`ts.rs` MUST NOT 命中 `{forbidden}`（非导出顶层分支 / 无 `from` 的具名导出 / export default / 箭头函数全留白）"
+            "`ts.rs` MUST NOT 命中 `{forbidden}`（非导出顶层分支 / 无 `from` 的具名导出 / export default 全留白）"
         );
     }
 
-    // 行为面：非导出顶层声明与 export default 均零符号（与本文件既有同名用例互证）
+    // 行为面：非导出顶层声明与 export default 零符号；箭头 const 是操作
     for probe in [
         "function f() {}\n",
         "const x = 1;\n",
         "export default function App() { return null; }\n",
-        "export const h = (a: string) => a;\n",
     ] {
         assert!(
             extract(probe).is_empty(),
-            "非导出面 / export default / 箭头函数 const 零符号：{probe:?}"
+            "非导出面 / export default 零符号：{probe:?}"
         );
     }
+    let arrow = extract("export const h = (a: string) => a;\n");
+    assert_eq!(arrow.len(), 1, "箭头 const 进声明面：{arrow:?}");
+    assert_eq!(arrow[0].kind, ApiSymbolKind::Function);
 }
 
 /// 边界（AC-20 ④，TS 侧留白）：`ts.rs` 内 `CrateOnly` / `TestOnly` **零命中**（两值
@@ -1002,7 +1088,7 @@ fn extract_surface具名面逐字段() {
 }
 
 /// 正向（AC-1）：`export type { T } from './z'` ⇒ `named` 恰 1 条（`local == exported
-/// == "T"`、specifier 逐字）；`export_kind = Type` 不改变名单面。
+/// == "T"`、specifier 逐字、`type_only == true`）；type 轴来自 AST `export_kind`。
 #[test]
 fn extract_surface具名面type形态() {
     let surface = extract_surface("src/views/x.ts", "export type { T } from './z';\n");
@@ -1011,14 +1097,36 @@ fn extract_surface具名面type形态() {
     assert_eq!(surface.named[0].local, "T");
     assert_eq!(surface.named[0].exported, "T");
     assert_eq!(surface.named[0].specifier, "./z");
+    assert!(
+        surface.named[0].type_only,
+        "语句级 export type 标 type-only"
+    );
+
+    let mixed = extract_surface("src/views/x.ts", "export { type T, V } from './z';\n");
+    assert_eq!(mixed.named.len(), 2);
+    assert!(mixed.named[0].type_only, "specifier 级 type 标 type-only");
+    assert!(!mixed.named[1].type_only, "值 specifier 不标");
+
+    let starred = extract_surface("src/views/x.ts", "export type * from './z';\n");
+    assert_eq!(starred.star.len(), 1);
+    assert!(starred.star[0].type_only, "export type * 标 type-only");
 }
 
 /// 正向（AC-1，逐值迭代 2 行）：`export * from './y'` ⇒ `star == ["./y"]`；两条
 /// `export *` ⇒ 两条按语句序；`symbols` 空。
 #[test]
 fn extract_surface通配面按语句序() {
+    let specifiers = |surface: &super::ts::ExportSurface| {
+        surface
+            .star
+            .iter()
+            .map(|star| star.specifier.clone())
+            .collect::<Vec<String>>()
+    };
+
     let single = extract_surface("src/views/x.ts", "export * from './y';\n");
-    assert_eq!(single.star, vec!["./y".to_owned()], "单条通配如实");
+    assert_eq!(specifiers(&single), vec!["./y".to_owned()], "单条通配如实");
+    assert!(!single.star[0].type_only, "值通配不标 type-only");
     assert!(single.symbols.is_empty() && single.named.is_empty());
 
     let double = extract_surface(
@@ -1026,7 +1134,7 @@ fn extract_surface通配面按语句序() {
         "export * from './first';\nexport * from './second';\n",
     );
     assert_eq!(
-        double.star,
+        specifiers(&double),
         vec!["./first".to_owned(), "./second".to_owned()],
         "两条通配按语句序"
     );
@@ -1051,7 +1159,15 @@ fn extract_surface三面同源互不串味() {
     assert_eq!(names, vec!["first", "Second"], "声明面按语句序、不串透传");
     assert_eq!(surface.named.len(), 1, "具名面如实");
     assert_eq!(surface.named[0].local, "A");
-    assert_eq!(surface.star, vec!["./b".to_owned()], "通配面如实");
+    assert_eq!(
+        surface
+            .star
+            .iter()
+            .map(|star| star.specifier.as_str())
+            .collect::<Vec<&str>>(),
+        vec!["./b"],
+        "通配面如实"
+    );
 }
 
 /// 正向（AC-5）：`extract_surface("views/x.ts", src)` ⇒ 每符号 `file == "views/x.ts"`；
@@ -1184,7 +1300,15 @@ fn named_export的specifier边界() {
     );
 
     let starred = extract_surface("src/views/x.ts", "export * from '';\n");
-    assert_eq!(starred.star, vec![String::new()], "通配面同样原样");
+    assert_eq!(
+        starred
+            .star
+            .iter()
+            .map(|star| star.specifier.as_str())
+            .collect::<Vec<&str>>(),
+        vec![""],
+        "通配面同样原样"
+    );
 }
 
 /// 边界（规模迭代 3 夹具）：500 条具名 re-export ⇒ `named.len() == 500`；1000 条

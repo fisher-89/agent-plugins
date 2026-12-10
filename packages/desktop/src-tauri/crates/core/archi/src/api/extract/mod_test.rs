@@ -25,7 +25,7 @@ use crate::api::paths::{EntryForm, GeneratedKind};
 
 use super::{
     extract, extract_element, normalize_signature, nullable_breakdown, schema_type, signature_of,
-    ApiParam, ApiSymbol, ApiSymbolKind, ApiType, Position, Visibility,
+    ApiParam, ApiSymbol, ApiSymbolKind, ApiType, Position, SymbolFace, Visibility,
 };
 
 /// 元素构造器（`path` 决定语言分派）。
@@ -52,6 +52,7 @@ fn symbol(params: Vec<ApiParam>, returns: ApiType) -> ApiSymbol {
         name: "op".to_owned(),
         owner: None,
         kind: ApiSymbolKind::Function,
+        face: SymbolFace::Value,
         params,
         returns,
         is_async: false,
@@ -613,8 +614,14 @@ fn extract_element的ts走单文件() {
         "export function view(): string {\n  return '';\n}\n\nexport const Card = () => null;\n",
     );
     let tsx = extract_element(temp.root(), &elements, &elements[0], "tsx/index.tsx");
-    assert_eq!(tsx.len(), 1, "「.tsx」入口同形抽取：{tsx:?}");
+    assert_eq!(
+        tsx.len(),
+        2,
+        "「.tsx」入口同形抽取（function + 箭头 const）：{tsx:?}"
+    );
     assert_eq!(tsx[0].name, "view");
+    assert_eq!(tsx[1].name, "Card");
+    assert_eq!(tsx[1].kind, ApiSymbolKind::Function);
 }
 
 /// 异常：入口路径不存在 / 入口是目录 / 入口不可读（以目录占位表达）/ `entry = ""`
@@ -2394,7 +2401,140 @@ fn extract_element闭包去重键含kind() {
     assert_eq!(
         kinds,
         vec![ApiSymbolKind::Type, ApiSymbolKind::Function],
-        "去重键 = (name, kind)"
+        "去重键 = (name, kind, owner)"
+    );
+}
+
+/// 正向（type-only 传播）：`export type {…}` / `export type *` 只保留类型面——函数值
+/// 被丢弃、class 只留类型（成员不随行）；值导出（同语句里的值 specifier / `export *`）
+/// 不受影响。
+#[test]
+fn extract_element闭包type_only只留类型面() {
+    let temp = TempDir::new("closure-type-only");
+    temp.write(
+        "views/index.ts",
+        "export type { helper, Widget } from './impl';\nexport type * from './more';\n",
+    );
+    temp.write(
+        "views/impl.ts",
+        "export function helper(): void {}\nexport class Widget { run(): void {} }\n",
+    );
+    temp.write(
+        "views/more.ts",
+        "export function hidden(): void {}\nexport interface Shape { x: number }\n",
+    );
+
+    let elements = [element("App.Frontend.Views", &["views/"])];
+    let symbols = extract_element(temp.root(), &elements, &elements[0], "views/index.ts");
+    let names: Vec<&str> = symbols.iter().map(|symbol| symbol.name.as_str()).collect();
+    assert_eq!(
+        names,
+        vec!["Widget", "Shape"],
+        "只有类型面入集：{symbols:?}"
+    );
+    for name in ["helper", "run", "hidden"] {
+        assert!(
+            !symbols.iter().any(|symbol| symbol.name == name),
+            "值面符号 `{name}` 零命中：{symbols:?}"
+        );
+    }
+    let widget = symbols
+        .iter()
+        .find(|symbol| symbol.name == "Widget")
+        .expect("class 类型面保留");
+    assert_eq!(widget.face, SymbolFace::Type, "class 只剩类型含义");
+    assert_eq!(widget.owner, None);
+    let shape = symbols
+        .iter()
+        .find(|symbol| symbol.name == "Shape")
+        .expect("interface 类型面保留");
+    assert_eq!(shape.face, SymbolFace::Type);
+}
+
+/// 正向（type-only 与 value 同文件同名字）：visited 键必须带模式位——先 type-only
+/// 后 value 到达同一文件时，值面不得被类型面的缓存吞掉；去重时 face 取并集。
+#[test]
+fn extract_element闭包type_only与value各展开一次() {
+    let temp = TempDir::new("closure-type-only-mode");
+    temp.write(
+        "views/index.ts",
+        "export type { T } from './mid';\nexport { T } from './mid';\n",
+    );
+    temp.write("views/mid.ts", "export { T } from './leaf';\n");
+    temp.write("views/leaf.ts", "export class T { run(): void {} }\n");
+
+    let elements = [element("App.Frontend.Views", &["views/"])];
+    let symbols = extract_element(temp.root(), &elements, &elements[0], "views/index.ts");
+    let t = symbols
+        .iter()
+        .find(|symbol| symbol.name == "T" && symbol.kind == ApiSymbolKind::Type)
+        .expect("T 类型符号在集");
+    assert_eq!(t.face, SymbolFace::Both, "type-only + value 并集 = Both");
+    assert!(
+        symbols
+            .iter()
+            .any(|symbol| symbol.name == "run" && symbol.owner.as_deref() == Some("T")),
+        "value 路径的成员随行：{symbols:?}"
+    );
+}
+
+/// 正向（class 具名透传）：`export { Widget as Renamed }` 把 class 与它的成员一起带出，
+/// 类名与成员 owner 一起改成对外名，成员名不变。
+#[test]
+fn extract_element闭包class成员随别名改名() {
+    let temp = TempDir::new("closure-class-alias");
+    temp.write(
+        "views/index.ts",
+        "export { Widget as Renamed } from './widget';\n",
+    );
+    temp.write(
+        "views/widget.ts",
+        "export class Widget {\n  constructor() {}\n  run(): void {}\n  static open(): void {}\n}\n",
+    );
+
+    let elements = [element("App.Frontend.Views", &["views/"])];
+    let symbols = extract_element(temp.root(), &elements, &elements[0], "views/index.ts");
+    let renamed = symbols
+        .iter()
+        .find(|symbol| symbol.name == "Renamed")
+        .expect("class 对外名改名");
+    assert_eq!(renamed.kind, ApiSymbolKind::Type);
+    assert_eq!(renamed.face, SymbolFace::Both);
+    for member in ["new", "run", "open"] {
+        let symbol = symbols
+            .iter()
+            .find(|symbol| symbol.name == member)
+            .unwrap_or_else(|| panic!("成员 `{member}` 在集：{symbols:?}"));
+        assert_eq!(
+            symbol.owner.as_deref(),
+            Some("Renamed"),
+            "成员 owner 跟随别名"
+        );
+    }
+}
+
+/// 边界（去重键含 owner）：两个 class 的同名方法必须并存，不得按 `(name, kind)` 合并。
+#[test]
+fn extract_element闭包同名成员不同owner不合并() {
+    let temp = TempDir::new("closure-member-owner");
+    temp.write(
+        "views/index.ts",
+        "export * from './a';\nexport * from './b';\n",
+    );
+    temp.write("views/a.ts", "export class A { run(): void {} }\n");
+    temp.write("views/b.ts", "export class B { run(): void {} }\n");
+
+    let elements = [element("App.Frontend.Views", &["views/"])];
+    let symbols = extract_element(temp.root(), &elements, &elements[0], "views/index.ts");
+    let runs: Vec<&str> = symbols
+        .iter()
+        .filter(|symbol| symbol.name == "run")
+        .map(|symbol| symbol.owner.as_deref().unwrap_or(""))
+        .collect();
+    assert_eq!(
+        runs,
+        vec!["A", "B"],
+        "同名成员按 owner 各留一条：{symbols:?}"
     );
 }
 
@@ -2785,7 +2925,7 @@ fn 闭包边界单点源码自证() {
     );
     assert_eq!(
         source
-            .matches("BTreeSet<(String, Option<Vec<String>>)>")
+            .matches("BTreeSet<(String, bool, Option<Vec<String>>)>")
             .count(),
         1,
         "环防键形态恰 1 处"
@@ -2859,6 +2999,7 @@ fn 闭包辅助保持私有() {
         "fn visited_key(",
         "fn dedupe(",
         "fn keeps(",
+        "fn keeps_symbol(",
     ] {
         assert_eq!(
             source.matches(defined).count(),

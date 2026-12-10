@@ -1374,11 +1374,11 @@ fn 形态判据三单点各一处定义() {
     );
 }
 
-/// 边界（D40 同源纪律）：`paths.rs` 内对 `Language` 的 `match` **恰 1 处**（本函数体内，
-/// `generated_kind`），`api/` 其余产品文件对 `Language` 的 `match` **零命中**——调用方
-/// MUST NOT 各自 match 语言再拼 `GeneratedKind`。
+/// 边界（D40 同源纪律）：语言 → `GeneratedKind` 的 `match` 只在 `generated_kind`；
+/// `api/` 其余产品文件至多一处语言 `match`，且只许是 `check::remedies` 的实现形态
+/// 出路文案分派（取数面 MUST NOT 各自打第二套语言表）。
 #[test]
-fn generated_kind是唯一语言match点() {
+fn 语言match点只在paths与check文案() {
     let source = include_str!("paths.rs");
     assert_eq!(
         source.matches("match language").count(),
@@ -1394,9 +1394,15 @@ fn generated_kind是唯一语言match点() {
         .iter()
         .filter(|(path, line)| !path.ends_with("api/paths.rs") && line.contains("match language"))
         .collect();
+    assert_eq!(
+        language_matches.len(),
+        1,
+        "`api/` 其余产品文件至多一处语言 `match`（`check::remedies` 的文案分派）：{language_matches:?}"
+    );
     assert!(
-        language_matches.is_empty(),
-        "`api/` 其余产品文件零语言 `match`（调用方零第二份分派）：{language_matches:?}"
+        language_matches[0].0.ends_with("api/check.rs"),
+        "唯一的语言 `match` 只许落在 `check::remedies`：{:?}",
+        language_matches[0]
     );
 }
 

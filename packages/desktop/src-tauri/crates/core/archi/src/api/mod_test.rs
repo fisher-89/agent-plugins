@@ -1906,6 +1906,62 @@ fn 双草稿可直接落盘() {
     assert!(!drafts.doc.contains("```"), "零 fence：{:?}", drafts.doc);
 }
 
+/// 边界（step 5）：owner 非空的成员（TS class 成员 / Rust impl 方法）不进模块级骨架——
+/// 否则草稿会把成员误写成顶层 op / `$defs` 类型；class 类型符号（owner 为空）仍照常起草。
+#[test]
+fn bootstrap不把成员起草成模块op() {
+    let temp = TempDir::new("bootstrap-member-owner");
+    let ts_fqn = "App.Frontend.Widget";
+    temp.write_model(&format!(
+        "[element.\"{ts_fqn}\"]\nkind = \"module\"\ngate = \"warn\"\n\
+         entry = \"views/widget/index.ts\"\npath = [\"views/widget/\"]\n"
+    ));
+    temp.write(
+        "views/widget/index.ts",
+        "export class Widget {\n  constructor(x: string) {}\n  run(): boolean { return true; }\n  static refresh(): void {}\n}\n",
+    );
+    let drafts = bootstrap(temp.root(), ts_fqn).expect("起草应成功");
+    let contract = crate::api::schema::validate_schema(ts_fqn, &drafts.schema).expect("草稿过写闸");
+    assert!(
+        contract.types.contains_key("Widget"),
+        "class 类型符号仍进 `$defs`：{:?}",
+        contract.types.keys().collect::<Vec<_>>()
+    );
+    for member in ["new", "run", "refresh"] {
+        assert!(
+            !contract.ops.iter().any(|op| op.id == member),
+            "成员 `{member}` MUST NOT 冒充模块 op：{:?}",
+            contract
+                .ops
+                .iter()
+                .map(|op| op.id.as_str())
+                .collect::<Vec<_>>()
+        );
+    }
+
+    let rust_fqn = "App.Core.Gadget";
+    temp.write_model(&format!(
+        "[element.\"{rust_fqn}\"]\nkind = \"module\"\ngate = \"warn\"\n\
+         entry = \"src/gadget/src/lib.rs\"\npath = [\"src/gadget/\"]\n"
+    ));
+    temp.write(
+        "src/gadget/src/lib.rs",
+        "pub struct Gadget;\nimpl Gadget { pub fn run(&self) -> bool { true } }\n",
+    );
+    let drafts = bootstrap(temp.root(), rust_fqn).expect("起草应成功");
+    let contract =
+        crate::api::schema::validate_schema(rust_fqn, &drafts.schema).expect("草稿过写闸");
+    assert!(
+        !contract.ops.iter().any(|op| op.id == "run"),
+        "impl 方法 MUST NOT 冒充模块 op：{:?}",
+        contract
+            .ops
+            .iter()
+            .map(|op| op.id.as_str())
+            .collect::<Vec<_>>()
+    );
+}
+
 /// 边界（AC-7）：元素无可抽取符号 ⇒ `$defs {}` + `properties {}` 两空对象且仍过写闸；
 /// doc 仍两行形态（零段名）。
 #[test]

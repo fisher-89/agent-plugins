@@ -732,6 +732,20 @@ pub fn language_of(file: &str) -> Language {
     }
 }
 
+/// 入口三态 → 语言（**判据文案分派的唯一来源**）。
+///
+/// `Resolved` 与 `Invalid(Malformed/NotOnDisk)` 都看声明值的扩展名——契约先行中间态
+/// 仍能给出正确语言的出路文案；`Absent` → `Unknown`（不猜）。
+pub(crate) fn entry_language(state: &EntryState) -> Language {
+    match state {
+        EntryState::Resolved { entry, .. } => language_of(entry),
+        EntryState::Invalid(
+            EntryProblem::Malformed { entry } | EntryProblem::NotOnDisk { entry },
+        ) => language_of(entry),
+        EntryState::Absent(_) => Language::Unknown,
+    }
+}
+
 /// 分层目录绝对路径（[`dir_segments`] 逐段 `push` 到契约目录；单段 FQN 即契约目录本身
 /// ——契约目录的唯一引用点）。
 fn dir_of(root: &Path, fqn: &str) -> PathBuf {

@@ -167,6 +167,53 @@ impl Visibility {
     ];
 }
 
+/// 符号在目标语言模块里的含义面（**导出类型轴**，与声明形态 [`ApiSymbolKind`] 正交）。
+///
+/// TS 由导出形态的 AST 判定：`export function` / `export const f = (…) => …` 是 `Value`，
+/// `export interface` / `export type` 是 `Type`，class 与 enum 两者兼有；`export type {…}`
+/// 的透传经 [`SymbolFace::type_only`] 取交集。Rust 由声明形态判定（函数 `Value`、
+/// struct / enum `Both`、trait `Type`）——语言差异只在取数面，判据侧统一读本轴。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SymbolFace {
+    /// 仅类型含义（`interface` / `type` / trait）
+    Type,
+    /// 仅值含义（函数 / 非类型导出）
+    Value,
+    /// 类型与值双含义（class / enum）
+    Both,
+}
+
+impl SymbolFace {
+    /// 类型面是否可达（`$defs` 类型存在性的判据输入）。
+    pub fn has_type(self) -> bool {
+        matches!(self, SymbolFace::Type | SymbolFace::Both)
+    }
+
+    /// 值面是否可达（function op / class 成员存在性的判据输入）。
+    pub fn has_value(self) -> bool {
+        matches!(self, SymbolFace::Value | SymbolFace::Both)
+    }
+
+    /// `export type {…}` 的含义交集：只剩类型面（`Value` → 空）。
+    pub fn type_only(self) -> Option<SymbolFace> {
+        match self {
+            SymbolFace::Type | SymbolFace::Both => Some(SymbolFace::Type),
+            SymbolFace::Value => None,
+        }
+    }
+
+    /// 同一 `(name, kind, owner)` 经多条路径到达时的含义并集：任一路径导出值即有值面。
+    pub fn union(self, other: SymbolFace) -> SymbolFace {
+        match (self, other) {
+            (SymbolFace::Both, _) | (_, SymbolFace::Both) => SymbolFace::Both,
+            (SymbolFace::Type, SymbolFace::Value) | (SymbolFace::Value, SymbolFace::Type) => {
+                SymbolFace::Both
+            }
+            (one, _) => one,
+        }
+    }
+}
+
 /// 一个候选代码符号（bootstrap 与判据共用的中间形态）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ApiSymbol {
@@ -174,8 +221,10 @@ pub struct ApiSymbol {
     pub name: String,
     /// 归属类型名（方法 / 关联函数；自由函数为 `None`）
     pub owner: Option<String>,
-    /// 形态
+    /// 声明形态
     pub kind: ApiSymbolKind,
+    /// 导出类型轴（值 / 类型 / 两者；取数面按语言的 AST 判定）
+    pub face: SymbolFace,
     /// 参数清单（`Function` 才有）
     pub params: Vec<ApiParam>,
     /// 返回类型（`Function` 才有意义）
@@ -240,7 +289,7 @@ pub fn extract_element(
         }
         Language::TypeScript => {
             let owners = OwnerIndex::build(elements);
-            Closure::new(root, &owners, element).collect(entry, None)
+            Closure::new(root, &owners, element).collect(entry, None, false)
         }
         Language::Unknown => Vec::new(),
     }
@@ -286,8 +335,8 @@ struct Closure<'a> {
     element: &'a ArchiElement,
     /// specifier 解析单点（[`crate::scan::ts::TsResolver`]，零第二份解析）
     resolver: TsResolver,
-    /// 环防：键 =（目标文件, 本次请求的名字集排序后）
-    visited: BTreeSet<(String, Option<Vec<String>>)>,
+    /// 环防：键 =（目标文件, type-only 模式, 本次请求的名字集排序后）
+    visited: BTreeSet<(String, bool, Option<Vec<String>>)>,
 }
 
 impl<'a> Closure<'a> {
@@ -305,12 +354,13 @@ impl<'a> Closure<'a> {
     /// 一层导出面：声明面按 `names` 过滤 + 具名 / 通配两面各递归一跳。
     ///
     /// `names = None` 即「全量面」（通配与入口起点），`Some` 即「只要这些名字」（具名
-    /// re-export 精确取，别名 `A as B` 由调用方改名）。终止性由 `visited` 保证（键集 ⊆
-    /// 文件 × ({`None`} ∪ 各 `local` 的单元素集)，有限），**MUST NOT 再叠深度上限**——
-    /// 触顶就会多出「部分面冒充完整面」的第二套语义。顺序 = 入口语句序 + 目标文件声明序，
-    /// 故同一输入两次调用逐字相等（不依赖哈希序）。
-    fn collect(&mut self, file: &str, names: Option<&[String]>) -> Vec<ApiSymbol> {
-        if !self.visited.insert(visited_key(file, names)) {
+    /// re-export 精确取，别名 `A as B` 由调用方改名；class 成员随 owner 一起入集）。
+    /// `type_only` 为真时整层只保留类型面（face 交集为空即丢弃，声明面与递归面一致）。
+    /// 终止性由 `visited` 保证（键集 ⊆ 文件 × 模式 × ({`None`} ∪ 各 `local` 的单元素集)，
+    /// 有限），**MUST NOT 再叠深度上限**——触顶就会多出「部分面冒充完整面」的第二套语义。
+    /// 顺序 = 入口语句序 + 目标文件声明序，故同一输入两次调用逐字相等（不依赖哈希序）。
+    fn collect(&mut self, file: &str, names: Option<&[String]>, type_only: bool) -> Vec<ApiSymbol> {
+        if !self.visited.insert(visited_key(file, names, type_only)) {
             return Vec::new();
         }
         // 读不到（不在盘 / 仓外）⇒ 空集：取数器非权威，缺口由契约面判据显示
@@ -321,7 +371,13 @@ impl<'a> Closure<'a> {
         let mut out: Vec<ApiSymbol> = surface
             .symbols
             .into_iter()
-            .filter(|symbol| keeps(names, &symbol.name))
+            .filter(|symbol| keeps_symbol(names, symbol))
+            .filter_map(|mut symbol| {
+                if type_only {
+                    symbol.face = symbol.face.type_only()?;
+                }
+                Some(symbol)
+            })
             .collect();
         for export in surface.named {
             if !keeps(names, &export.exported) {
@@ -334,20 +390,30 @@ impl<'a> Closure<'a> {
                 continue;
             }
             // 只取 `local`（具名名单精确，不虚增），入集名改为 `exported`（别名如实反映）
-            let mut inherited = self.collect(&target, Some(std::slice::from_ref(&export.local)));
+            let mut inherited = self.collect(
+                &target,
+                Some(std::slice::from_ref(&export.local)),
+                type_only || export.type_only,
+            );
             for symbol in &mut inherited {
-                symbol.name = export.exported.clone();
+                // 别名改名要穿透 class：类名本身改名，成员的 owner 跟随改名（成员名不变）
+                if symbol.name == export.local {
+                    symbol.name = export.exported.clone();
+                }
+                if symbol.owner.as_deref() == Some(export.local.as_str()) {
+                    symbol.owner = Some(export.exported.clone());
+                }
             }
             out.extend(inherited);
         }
-        for specifier in surface.star {
-            let Some(target) = export_target(&mut self.resolver, file, &specifier) else {
+        for star in surface.star {
+            let Some(target) = export_target(&mut self.resolver, file, &star.specifier) else {
                 continue;
             };
             if !reexport_ok(self.owners, self.element, &target) {
                 continue;
             }
-            out.extend(self.collect(&target, None));
+            out.extend(self.collect(&target, None, type_only || star.type_only));
         }
         dedupe(out)
     }
@@ -383,16 +449,21 @@ fn export_target(resolver: &mut TsResolver, file: &str, specifier: &str) -> Opti
     matches!(paths::language_of(&target), Language::TypeScript).then_some(target)
 }
 
-/// 环防键（名字集排序后再作键：同一集合的不同到达序不重复展开）。
-fn visited_key(file: &str, names: Option<&[String]>) -> (String, Option<Vec<String>>) {
+/// 环防键（名字集排序后再作键：同一集合的不同到达序不重复展开；模式位区分 value /
+/// type-only 两种含义——同一文件在两种模式下必须各展开一次）。
+fn visited_key(
+    file: &str,
+    names: Option<&[String]>,
+    type_only: bool,
+) -> (String, bool, Option<Vec<String>>) {
     let mut sorted = names.map(<[String]>::to_vec);
     if let Some(sorted) = &mut sorted {
         sorted.sort();
     }
-    (file.to_owned(), sorted)
+    (file.to_owned(), type_only, sorted)
 }
 
-/// 名字集判据（`None` = 全量面）。
+/// 具名透传名单的名字判据（`None` = 全量面；`Some` = 只要这些**对外名**）。
 fn keeps(names: Option<&[String]>, name: &str) -> bool {
     match names {
         Some(names) => names.iter().any(|candidate| candidate == name),
@@ -400,15 +471,31 @@ fn keeps(names: Option<&[String]>, name: &str) -> bool {
     }
 }
 
-/// 去重（键 = `(name, kind)`，保留首次出现）：同一符号经多条路径到达只留一条；
-/// MUST NOT 按结构去重（两个同名字不同类型不得合并）。
+/// 声明面符号判据：自由符号按名字匹配；**class 成员随 owner 匹配**——请求 `Widget`
+/// 时类本身与它的方法一起入集（成员名不是导出名，不得按名字单独匹配被请求）。
+fn keeps_symbol(names: Option<&[String]>, symbol: &ApiSymbol) -> bool {
+    match names {
+        None => true,
+        Some(names) => names.iter().any(|requested| match symbol.owner.as_deref() {
+            Some(owner) => owner == requested.as_str(),
+            None => symbol.name.as_str() == requested.as_str(),
+        }),
+    }
+}
+
+/// 去重（键 = `(name, kind, owner)`，保留首次出现、**含义面取并集**）：同一符号经多条
+/// 路径到达只留一条；MUST NOT 按结构去重（两个同名字不同类型不得合并）。`owner` 进键是
+/// 因为两个 class 的同名方法必须并存（成员身份 = 类名 + 方法名）；face 取并集是因为
+/// type-only 与 value 两条路径到达同一名字时，值面不得被先到的类型面遮住。
 fn dedupe(symbols: Vec<ApiSymbol>) -> Vec<ApiSymbol> {
     let mut kept: Vec<ApiSymbol> = Vec::with_capacity(symbols.len());
     for symbol in symbols {
-        if kept
-            .iter()
-            .any(|existing| existing.name == symbol.name && existing.kind == symbol.kind)
-        {
+        if let Some(existing) = kept.iter_mut().find(|existing| {
+            existing.name == symbol.name
+                && existing.kind == symbol.kind
+                && existing.owner == symbol.owner
+        }) {
+            existing.face = existing.face.union(symbol.face);
             continue;
         }
         kept.push(symbol);

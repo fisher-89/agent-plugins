@@ -240,7 +240,7 @@
 
 实现段（单支首错；资产不在盘则相应步骤无对象）
   ① schema 不在盘 ⇒ 实现段短路（无声明集可判；MUST NOT 报 apiMissing）
-  ② apiMissing      schema 在盘时：接口声明 op / `$defs` 类型 / 公共 class 成员而代码导出集里没有
+  ② apiMissing      schema 在盘时：接口声明 op / `$defs` 类型 / 公共 class 成员而代码导出集里没有（op / 成员要求值面，类型要求类型面）
   ③ 一致性判据      schema 在盘时：apiConstructorDeclared
   ④ apiUnexpected   `api = none` 而 `<叶段>.schema.json` 在盘（P1，排在该支第一位）
 
@@ -256,7 +256,7 @@ pair 锚点（不进元素循环，与元素锚点并列、互不挤占）
 - **实现段单支首错**：同一元素在该段内只产一条（②优先于③④、③优先于④）——因为它们判的是**同一个对象的同一类缺口进阶**。`apiEntryMissing` 仍 MUST NOT 收紧为 `error`：它报的是「判不了」而不是「判错了」（设计阶段的半成品是合法状态）；41 条 warn 不阻断 `passed`。
 - **④ 的位置**：`apiUnexpected` 与文档 / 接口是否在盘无关，恒 `error`；它在 `api = none` 支内排第一，理由与基线一致——不让「没文档」遮住「放错位置的接口」。
 - **ⓒ 的判定 SHALL 单点取自 `paths::entry_state`**：`Resolved` ⇒ 入口成立（零条）；`Absent(Undeclared)` / `Invalid(_)` ⇒ 一条 `apiEntryMissing`；`Absent(Disabled)` ⇒ 零条。判据面 MUST NOT 自行判文件存在性、MUST NOT 保留第二份入口探测、MUST NOT 由 `path` 类型推入口。
-- **③ 的声明集 / 导出集口径（逐字保留）**：声明集 = 接口 `properties` 的 `x-function` 键集（**构造器双向都不参与比对**；schema 不在盘 ⇒ 无声明集 ⇒ ②③ 零判据）；导出集 = 元素在本元素边界内的 `external` 代码导出（Rust 经 `pub mod` 链或 `pub use` 白名单可达的 `pub fn` / trait impl 方法，**后代元素的模块子树不入集**；TS 经**入口导出闭包**可达的导出，定义见 `desktop-archi-api`「TS 导出闭包的取数面」，本能力 MUST NOT 另立第二份口径）。实现的存在**按名字 + owner 判身份**（契约 `owner` 缺省 = 自由函数；有值 = 该类型的关联函数 / 方法）——名字比较 SHALL 先经 `naming::identifier_map` 把代码侧标识符归到规范名（Rust 恒等 / 关键字 `r#`；TS 值符号 camelCase → snake），MUST NOT 在判据侧另写大小写转换；**TestOnly 符号（`#[cfg(test)]` 子树）MUST NOT 计入实现存在性**——它有 `pub` 形态但只在测试编译单元存在；签名与成员完整性归编译器（生成 trait 的 `E0046` / `E0053`、签名见证的 `E0308`），脚本不做归一化比较。
+- **③ 的声明集 / 导出集口径（本变更扩写 face / owner 口径）**：声明集 = 接口 `properties` 的 `x-function` 键集（**构造器双向都不参与比对**；schema 不在盘 ⇒ 无声明集 ⇒ ②③ 零判据）；导出集 = 元素在本元素边界内的 `external` 代码导出（Rust 经 `pub mod` 链或 `pub use` 白名单可达的 `pub fn` / trait impl 方法，**后代元素的模块子树不入集**；TS 经**入口导出闭包**可达的导出，定义见 `desktop-archi-api`「TS 导出闭包的取数面」，本能力 MUST NOT 另立第二份口径）。实现的存在**按值面与身份判**：模块 op 按名字判（契约 `owner` 只作见证路径限定词——缺省 `super::<op>`、有值 `super::<owner>::<op>`，不参与身份）；公共 class 成员按**代码侧声明容器（`ApiSymbol.owner` = 类名）+ 成员名**判。符号的 `face` 轴 SHALL 参与存在性：op 与 class 成员要求 `has_value`，`$defs` 类型要求 `has_type`——`export type {…}` 产生的类型面 MUST NOT 冒充值实现。名字比较 SHALL 先经 `naming::identifier_map` 把代码侧标识符归到规范名（Rust 恒等 / 关键字 `r#`；TS 值符号 camelCase → snake），MUST NOT 在判据侧另写大小写转换；**TestOnly 符号（`#[cfg(test)]` 子树）MUST NOT 计入实现存在性**——它有 `pub` 形态但只在测试编译单元存在；签名与成员完整性归编译器（生成 trait 的 `E0046` / `E0053`、签名见证的 `E0308`），脚本不做归一化比较。
 - **`apiUndeclared` 只读 `<叶段>.schema.json` 的 `$defs` 键集**，MUST NOT 并读 markdown（markdown 无结构）；其声明集前提依赖 schema 在盘。
 - **pair 锚点的形状与内部序**逐字不变（nested → ref → shadowing）；pair 锚点 MUST NOT 引用 `Model.relations`。
 - **零第二份判定**：十一条判据 SHALL 只有一处实现（`crates/core/archi/src/api/check.rs`），命令面与门禁面 MUST NOT 各写一份。
@@ -271,6 +271,16 @@ pair 锚点（不进元素循环，与元素锚点并列、互不挤占）
 
 - **WHEN** 接口声明公共 class `Widget`（构造 / 静态 / 方法）与 function `parse`，代码分别写 `impl WidgetProtocol for Widget` 与 `pub fn parse`，签名故意与契约不一致
 - **THEN** 判据面零 `apiMissing`（存在性 / 身份成立）且零签名判据（已退役）；签名不符由编译器报 `E0046` / `E0053` / `E0308`；脚本 MUST NOT 归一化比较签名
+
+#### Scenario: TS 导出类型轴分流
+
+- **WHEN** TS 元素的 schema 声明 op `helper` 与 `$defs` 类型 `Shape`，代码只写 `export type { helper, Shape } from './x'`
+- **THEN** `apiMissing` 点名 `helper`（类型导出不构成值实现）；`Shape` 不报缺失（类型面成立）；同一类型导出 MUST NOT 同时触发 `apiUndeclared`
+
+#### Scenario: TS class 成员按代码侧 owner 匹配
+
+- **WHEN** TS 元素声明公共 class `Widget`（构造 / 静态 / 方法），代码写 `export class Widget { constructor() {} run() {} static refresh() {} }`
+- **THEN** 判据面零 `apiMissing`（成员 owner = `Widget`，构造器映射 `new`）；把代码改成 `export type { Widget } from './x'` ⇒ class 只留类型面，成员缺失报 `apiMissing`
 
 #### Scenario: 构造器声明即契约自身矛盾
 
@@ -332,6 +342,7 @@ pair 锚点（不进元素循环，与元素锚点并列、互不挤占）
 `apiMissing` 是「声明有、实现无」的 `error` 档判据（能阻断归档：`passed = errors 空 ∧ model.structuralErrors 空 ∧ error 档 apiFindings 空`）；`apiRelationMismatch` 是模型关系与目标导出面矛盾的 P1 `error` 档判据（修复在模型 `apis` / `types` 或目标接口导出面）。本条 SHALL 把「实现缺口怎么才能消失」写成唯一路径，使 `error` 档名副其实：
 
 - **唯一合法修复 = 改代码追上契约**：`apiMissing` 的对象是「接口定义已声明而代码未兑现」。故其修复动作 SHALL 恰为「改实现（导出 / 实现体）使代码满足 `<叶段>.schema.json`」。该路径 MUST NOT 需要改契约、MUST NOT 需要改本能力的任何判据。`apiRelationMismatch` 的修复路径不同：在模型关系里改引公共导出名（或先在目标接口导出）——两者 MUST NOT 互相冒充。
+- **出路文案按入口语言分派（判据结论不分叉）**：`apiMissing` 的出路句 SHALL 按 `paths::entry_language` 分派——Rust 入口给 `pub fn` / `impl <C>Protocol`，TypeScript 入口给 `export function` / `export const <f>: <F>` 与 class 声明 / class 表达式，入口语言未知给中性措辞。语言事实只此一处；finding kind、档位、首错序与求值口径 MUST NOT 随之变化。
 - **改契约不再是修复路径**：实现相位对 `<archi_models_dir>/**` 的手改由**会话级相位锁**拒绝（锁面与拒串归 `desktop-write-protection`「会话级写入禁区（相位锁）」）⇒「改 schema 迎合代码」在结构上不可达。若实现方判定契约写错或不可实现，正确动作是 `backtrack` 回 `dev-design` 修订契约（或请用户改用架构页会话），此时该判据的消失属**契约变更的结果**，不属实现相位的修复动作。
 - **判据面词汇**：`ArchiApiFindingKind` 十一值、`error` 档 = `apiMissing` + P1 六项（含 `apiRelationMismatch`）、`docMissing` 恒 `warn`、只抬 `warnings` 且不影响 `passed`、`status == errors ⟺ passed == false` 的不变量、报告并列槽位 `apiFindings`——逐字不改。签名判据（`apiSignatureMismatch`）退出词汇。
 - **不得以「实现相位不能改契约」为由放松判据**：MUST NOT 把判据降档、MUST NOT 把 `error` 档移出 `passed`、MUST NOT 为「起草期生成的 `.i.rs` 在 implement 补齐之前编译不过」加白名单——`error` 档在 implement 期变红是**设计意图**（契约先行、实现跟上）。
@@ -379,7 +390,7 @@ pair 锚点（不进元素循环，与元素锚点并列、互不挤占）
 | `crates/core/archi/src/api/mod.rs::gating_findings` | 纳管子集筛选单点 | 入选 = `element` 非空 ∧（declared：派生契约 md 在盘 / none：`doc` 已声明）；`docMissing` 两侧都不成立 ⇒ 永不纳管；`drift` 侧 MUST NOT 自行判文件存在性 |
 | `crates/core/archi/src/api/mod.rs::load_contracts` | load 阶段事实装配 | `ApiSnapshot` 增 `doc_facts: BTreeMap<Fqn, DocFact>`（`Absent` / `Missing` / `Present { has_api_fence }`），每份 doc 只读一次即弃（不缓存全文）；`ApiCheckInput` 同批携入 |
 | `crates/core/archi/src/api/contract.rs` | fence 语言标单点 | `FENCE_OP` / `FENCE_TYPES` 提 `pub(crate)`，供 `apiDocMissing` 与 `enabled` 复用；MUST NOT 抄第二份字面量 |
-| `crates/core/archi/src/api/check.rs` | 十三判据单点求值 | `check(ApiCheckInput) -> Vec<ArchiApiFinding>`：**两支首错短路**（none 支 `apiUnexpected` → `docMissing` → `docNotFound`；declared 支 `docMissing` → `apiDocMissing` → `apiUnexpected` → `apiEntryMissing` → `apiMissing` → 一致性）+ **pair 锚点**（`nested → ref → shadowing`，MUST NOT 引用 `relations`）；`category_of` **七值**（+ `doc`）；`missing_contracts` 只剩形态②；`apiDocMissing` 只读 `input.doc_facts`（零读盘、零 `contract::parse`）；声明集（op **与 `$defs` 类型**）vs 导出集、签名归一比对、嵌套透传五项语义逐字不变；**已删** `has_generated`（`.i` 存在不再充当入口证据）；`$defs` 只读 `schema.json`；零第二份判定；**导出集单点**：导出集由 `extract::extract_element` 给出（TS 侧即入口导出闭包）⇒ `apiMissing` 只减不增、`apiUndeclared` 仍 `off`、`apiSignatureMismatch` 仍逐符号归一比对；判据面 MUST NOT 自行解析 re-export、MUST NOT 内联 owner 归属判断（那是取数面的单点） |
+| `crates/core/archi/src/api/check.rs` | 十三判据单点求值 | `check(ApiCheckInput) -> Vec<ArchiApiFinding>`：**两支首错短路**（none 支 `apiUnexpected` → `docMissing` → `docNotFound`；declared 支 `docMissing` → `apiDocMissing` → `apiUnexpected` → `apiEntryMissing` → `apiMissing` → 一致性）+ **pair 锚点**（`nested → ref → shadowing`，MUST NOT 引用 `relations`）；`category_of` **七值**（+ `doc`）；`missing_contracts` 只剩形态②；`apiDocMissing` 只读 `input.doc_facts`（零读盘、零 `contract::parse`）；声明集（op **与 `$defs` 类型**）vs 导出集按 `face` 分流（op / class 成员要求值面、`$defs` 类型要求类型面）、签名归一比对、嵌套透传五项语义不变；出路文案按 `paths::entry_language` 分派；**已删** `has_generated`（`.i` 存在不再充当入口证据）；`$defs` 只读 `schema.json`；零第二份判定；**导出集单点**：导出集由 `extract::extract_element` 给出（TS 侧即入口导出闭包）⇒ `apiMissing` 只减不增、`apiUndeclared` 仍 `off`、`apiSignatureMismatch` 仍逐符号归一比对；判据面 MUST NOT 自行解析 re-export、MUST NOT 内联 owner 归属判断（那是取数面的单点） |
 | `crates/core/archi/src/drift/mod.rs` | 报告装配单点 | `check()` 内调 `api::check` 装配 `api_findings`（与模型面并列）并取纳管子集传 `derive_status`；`derive_status` 在纳管子集上**分档**（任一 `Error` ⇒ `errors`）；`passed` 判据追加「error 档 `apiFindings` 空」；`status == errors ⟺ passed == false` 不变量保持 |
 | `crates/core/archi/src/api/check_test.rs` | 判据语料（本变更：夹具落点换段） | 契约夹具由 `<archi_api_dir>/<分层目录…>/` 换到 `<archi_models_dir>/<分层目录…>/`，每条判据的正反例与断言值逐字不变； 十三判据正反例（三值新判据的用例全在既有 sidecar 内）/ entry 互斥（含 `Absent` 与四种 `Invalid` 理由各一条）/ 「`.i` 在盘但无入口仍报 ①」/ `api = none` + `entry` 有值零判据 / 签名归一 / 留白双向 / 交集 / 非直接子元素 / 跨 crate / 透传漂移 / `severity()` 与 `ALL` 逐值对拍；`function()` / `type_symbol()` 夹具补 `ApiSymbol.file`（形状适配，断言值零变化，不新增判据用例） |
 | `crates/core/archi/tests/corpus/drift/**` + `tests/golden_test.rs` | 报告面语料 | 十六份金样随「首错短路 + 纳管分档」显式重录并逐份留痕成因；`corpus/drift/<case>/{contracts,models,repo}` + `expected/<case>.<mode>.json`；`DRIFT_CASES` 登记面即驱动表（未登记 / 目录不存在 / 缺 `apiFindings` 键三种失配皆红）；`api-mismatch` case 保持非空 `apiFindings`；golden 沿 `DESKTOP_GOLDEN_REWRITE=1` 显式重写 |
@@ -555,4 +566,12 @@ pair 锚点（不进元素循环，与元素锚点并列、互不挤占）
 | 报告结构 / `status` / `passed` | 三合取形状与五值推导逐字不变；`warn` 不抬 `passed`，非空 `apiFindings` 按推导序必抬 `warnings`，MUST NOT 写成 `clean` |
 | 前端契约面板 | 判据 chips 与计数零改动；`entry` 组的条目数变化属报告读数 |
 | 生成物与绑定 | 零 DTO 变化 ⇒ 本 delta 不需要 `bindings:export` |
+
+### 模块增量：导出类型轴与语言分派出路（ts-export-face）
+
+| 模块 | 职责 | 关键契约 |
+|------|------|----------|
+| `crates/core/archi/src/api/check.rs` | 判据单点（face 分流 + 语言分派出路） | op / class 成员存在性加 `face.has_value()`，`$defs` 类型加 `face.has_type()`；public class 成员按 `symbol.owner`（代码侧声明容器）+ 名字匹配；`missing_contracts` 收 `Language`，出路文案经 `remedies(language, …)` 分派（Rust / TypeScript / Unknown），finding kind / 档位 / 首错序零变化；`relation_mismatches` 零逻辑改动（只补 doc：只读契约面，值面缺口归 `apiMissing`） |
+| `crates/core/archi/src/api/paths.rs` | 入口语言单点 | `entry_language(&EntryState) -> Language`：`Resolved` / `Invalid(Malformed/NotOnDisk)` 按声明值扩展名判，`Absent` → `Unknown` |
+| `crates/core/archi/src/api/check_test.rs` | 判据语料 | 值面不满足类型存在性；TS function / class 出路文案；入口语言未知的中性出路；`ApiSymbol` 夹具补 `face` |
 

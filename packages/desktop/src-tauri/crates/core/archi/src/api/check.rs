@@ -64,7 +64,7 @@ use super::contract::{
 };
 use super::extract::{self, ApiSymbol, ApiSymbolKind};
 use super::naming;
-use super::paths::{self, EntryProblem, EntryState};
+use super::paths::{self, EntryProblem, EntryState, Language};
 use super::ApiCheckInput;
 
 /// 开放分类的单点打标（八值）：新增分类只改本函数，不动枚举、不动 `ALL`、不动金样
@@ -152,6 +152,8 @@ pub fn check(input: ApiCheckInput<'_>) -> Vec<ArchiApiFinding> {
         if element.api != ApiStatus::Declared || !schema_present {
             continue;
         }
+        // 语言只服务实现形态的出路文案（取数面已分派）；入口不可用 → Unknown 措辞
+        let language = paths::entry_language(&state);
         let contract = input
             .contracts
             .iter()
@@ -163,7 +165,8 @@ pub fn check(input: ApiCheckInput<'_>) -> Vec<ArchiApiFinding> {
             .map(Vec::as_slice)
             .unwrap_or(&[]);
         // 实现段 ① 接口 → 代码缺失（只剩「有约定无兑现」形态）
-        if let Some(found) = missing_contracts(element, contract, schema, symbols, facts) {
+        if let Some(found) = missing_contracts(element, contract, schema, symbols, facts, language)
+        {
             findings.push(found);
             continue;
         }
@@ -291,6 +294,7 @@ fn missing_contracts(
     schema: Option<&Value>,
     symbols: &[ApiSymbol],
     facts: &ElementFacts,
+    language: Language,
 ) -> Option<ArchiApiFinding> {
     let contract = contract?;
     let identifiers = naming::identifier_map(contract);
@@ -304,12 +308,14 @@ fn missing_contracts(
         .iter()
         .copied()
         .filter(|symbol| symbol.kind == ApiSymbolKind::Function)
+        .filter(|symbol| symbol.face.has_value())
         .filter(|symbol| !is_constructor(&symbol.name))
         .collect();
     let types: Vec<&ApiSymbol> = symbols
         .iter()
         .copied()
         .filter(|symbol| is_type_symbol(symbol.kind))
+        .filter(|symbol| symbol.face.has_type())
         .filter(|symbol| !is_constructor(&symbol.name))
         .collect();
     let mut occurrences: Vec<ArchiDriftOccurrence> = Vec::new();
@@ -322,8 +328,9 @@ fn missing_contracts(
         }
         // 存在性按名字判：`owner` 在契约里是**见证路径限定词**（模块段或类型名，
         // 生成的见证行据此写 `super::<owner>::<op>`），不是符号身份键——真实契约大量使用
-        // 模块名作 owner（自由函数），代码侧符号的 `owner` 只记 impl 接收类型。签名与归属
-        // 由见证 / 编译器判，脚本只验「代码导出集里有这个名字」。
+        // 模块名作 owner（自由函数），代码侧符号的 `owner` 只记声明容器（Rust impl 接收
+        // 类型 / TS class 名）。签名与归属由见证 / 编译器判，脚本只验「代码导出集里有这个
+        // 名字」。
         if exports
             .iter()
             .any(|symbol| canonical_name(&identifiers, &symbol.name) == op.id)
@@ -373,6 +380,7 @@ fn missing_contracts(
         let implemented = members.iter().all(|member| {
             symbols.iter().any(|symbol| {
                 symbol.kind == ApiSymbolKind::Function
+                    && symbol.face.has_value()
                     && symbol.owner.as_deref() == Some(name.as_str())
                     && canonical_name(&identifiers, &symbol.name) == member.as_str()
             })
@@ -407,17 +415,8 @@ fn missing_contracts(
                 .join(" / ")
         }
     );
-    // 出路只补「实现方写哪儿、谁兜底」两句；成员与签名形状由生成的 trait / 见证行给出。
-    let mut remedies: Vec<&str> = Vec::new();
-    if missing_functions {
-        remedies.push("function 手写 `pub fn`（签名照抄见证行，不符即 E0308）");
-    }
-    if missing_classes {
-        remedies.push(
-            "class 手写 `impl <C>Protocol for <C>`（成员签名照抄生成的 trait，缺成员 / \
-             签名不符由编译器 E0046 / E0053 报）",
-        );
-    }
+    // 出路只补「实现方写哪儿、谁兜底」两句；具体形态按入口语言分派，判据结论不分叉。
+    let remedies = remedies(language, missing_functions, missing_classes);
     if !remedies.is_empty() {
         message.push_str("——出路：");
         message.push_str(&remedies.join("；"));
@@ -430,6 +429,54 @@ fn missing_contracts(
         occurrences,
         facts,
     ))
+}
+
+/// 实现形态的出路文案（**按入口语言分派**；判据结论、档位与首错序不分叉）。
+///
+/// 语言事实只来自 [`paths::entry_language`]，本函数不读源码、不做第二份语言判定。
+fn remedies(
+    language: Language,
+    missing_functions: bool,
+    missing_classes: bool,
+) -> Vec<&'static str> {
+    let mut remedies: Vec<&'static str> = Vec::new();
+    match language {
+        Language::Rust => {
+            if missing_functions {
+                remedies.push("function 手写 `pub fn`（签名照抄见证行，不符即 E0308）");
+            }
+            if missing_classes {
+                remedies.push(
+                    "class 手写 `impl <C>Protocol for <C>`（成员签名照抄生成的 trait，缺成员 / \
+                     签名不符由编译器 E0046 / E0053 报）",
+                );
+            }
+        }
+        Language::TypeScript => {
+            if missing_functions {
+                remedies.push(
+                    "function 写 `export function <f>`，或 `export const <f>: <F> = <函数表达式>`\
+                     （签名由生成的类型别名交 tsc 检查）",
+                );
+            }
+            if missing_classes {
+                remedies.push(
+                    "class 写 `export class <C> { … }` 或 `export const <C>: <C>Constructor = \
+                     class { … }`（方法按 camelCase、构造器写 `constructor`；成员完整性由 tsc \
+                     对生成的 interface 检查）",
+                );
+            }
+        }
+        Language::Unknown => {
+            if missing_functions {
+                remedies.push("function 按元素语言的公开导出形态补实现（本元素未解析出入口语言）");
+            }
+            if missing_classes {
+                remedies.push("class 按元素语言的公开导出形态补实现（本元素未解析出入口语言）");
+            }
+        }
+    }
+    remedies
 }
 
 /// class 条目的实现成员（**规范名**）：`properties` 方法 + `x-constructor` 的 `new` +
@@ -735,6 +782,10 @@ fn ref_problem(
 
 /// pair 锚点 ⓓ `apiRelationMismatch`：关系 `apis` / `types` 的名字必须是目标元素的**公共
 /// 导出**，且类别匹配——公共 class 只许进 `apis`，未导出的内部 class 不可作关系名。
+///
+/// **只读契约面**：类别由 `Contract::public_surface` 决定，MUST NOT 读 `symbols` 的
+/// value/type face——`export type {…}` 造成的值面缺口归 `apiMissing`（「关系名字合法」
+/// 与「值实现存在」是两层事实，不得互相遮蔽）。
 ///
 /// **射程只覆盖 class 导出面**（顶层内联 / `$defs` 类条目经 `$ref` 导出）：存量关系里
 /// 的函数 / pure type 代码事实名按迁移计划另立，未命中不报——否则本变更会一次性要求重写

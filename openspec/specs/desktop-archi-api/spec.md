@@ -360,7 +360,7 @@
 - **生成 / 检查 / 草稿三出口封闭**：生成（写**两类**生成物：`<入口主干>.i.rs` / `<入口主干>.i.ts`）、检查（生成到内存后与磁盘比对，零写入）、草稿（`bootstrap` 输出**双草稿**，不写盘）。生成 SHALL 幂等。MUST NOT 让生成写 `.schema.json`（它是手写真相），MUST NOT 写 `INDEX.toml`（已删除）。
 - **`bootstrap` 的出口形状**：`api::bootstrap(root, element)` SHALL 返回两段文本（schema 骨架 + doc 骨架）；agent 工具 `archi_api(bootstrap)` 回 `{ "schema": "…", "doc": "…" }` 两键，内容与该函数逐字相同。
 - **`verify` 覆盖不到的三件事 SHALL 显式列出**：bootstrap 方向（代码 → 接口草稿，一次性迁移工具，非常态门禁）、跨模块语义不变量（散文 + 专项测试）、生成器自身正确性（生成器自己的单测）。
-- **bootstrap SHALL 走 AST，MUST NOT 正则抽签名**（Rust 多行签名占 30–62%，`grep` 单行抽取会截半）；TS 侧只判 `export function`。
+- **bootstrap SHALL 走 AST，MUST NOT 正则抽签名**（Rust 多行签名占 30–62%，`grep` 单行抽取会截半）；TS 侧同样只认 AST 形态——`export function`、`export const` 的箭头 / 函数表达式、`export class` 的公共成员（声明与 class 表达式），MUST NOT 用源码文本匹配或正则推断导出形态。
 - **`visibility` 封闭四值**（`external` / `crateOnly` / `unused` / `testOnly`）与其本期值域留白逐字沿用；MUST NOT 为 TS 造第二套死代码扫描。
 - **试点先行**：bootstrap 的首次落地 SHALL 只做**一个**元素（`Backend.Infra.ArchiRuntime`），由人工或 agent 删除伪公共面形成初版接口定义。
 - **bootstrap 的近似误差 SHALL 如实留痕**：glob 导入（`use a::*`）、同名符号、宏生成引用都会让「有引用者」判定偏宽——这些是 bootstrap 的已知近似，MUST NOT 被伪装成精确判定。
@@ -505,15 +505,20 @@
 
 - **入口唯一全量起点**：只有从入口可达的导出进公共面——入口自身声明的导出，加上入口 re-export 可达链上的导出。MUST NOT 把元素目录下**未被入口聚合**的文件导出并入：那是「入口 = 公共面」之外的第二套定义。入口读不到 ⇒ 空集（既有语义逐字不变，缺口由 `apiEntryMissing` 报）。
 - **具名名单精确**：`export { A } from './x'` / `export type { A } from './x'` SHALL 只把 `A` 入集，MUST NOT 把 `./x` 的全部导出并入（虚增面）。`export { A as B } from './x'` SHALL 在 `./x` 取 `A`、以 **`B`** 入集（改名如实反映，MUST NOT 以 `A` 入集）。
-- **通配取全量面**：`export * from './x'` SHALL 取 `./x` 的导出面（`./x` 自身再含 re-export 时递归同理）；`export *` 与逐名 re-export 在闭包内 SHALL 等价——同一簇文件的两种写法产出同名同 kind 的集合。`components/ui/index.ts` 的 **39 条 `export *`** 即本仓该形态的唯一批量实例（`Components.Ui` 的导出集 = 39 个模块的导出面）。
-- **环防键 =（目标文件, 名字集）**：visited SHALL 以「目标文件 + 本次请求的名字集」为键，键命中即返回空集。MUST NOT 只用文件作键——同一目标文件的两条具名语句（本仓 `components/agent/index.tsx` 的 `export { AgentSessionView } from './agent-session-view'` 与 `export type { AgentSessionActions, AgentSessionViewProps } from './agent-session-view'`）会被互相吞掉，静默丢名字且无任何报警。
+- **通配取全量面**：`export * from './x'` SHALL 取 `./x` 的导出面（`./x` 自身再含 re-export 时递归同理）；`export *` 与逐名 re-export 在闭包内 SHALL 等价——同一簇文件的两种写法产出同名同 kind 同 face 的集合。`components/ui/index.ts` 的 **39 条 `export *`** 即本仓该形态的唯一批量实例（`Components.Ui` 的导出集 = 39 个模块的导出面）。
+- **导出类型轴（value / type）**：`ApiSymbol` SHALL 带 `face`（`Type` / `Value` / `Both`），由 AST 导出形态判定：`export function`、`export const` 的箭头 / 函数表达式为 `Value`，`export type` / `interface` 为 `Type`，`export class` / `enum` 为 `Both`，调用初始化式的 `export const` 为 `Value`。判据 SHALL 按面分流：function op 与 class 成员要求 `has_value`，`$defs` 类型要求 `has_type`——值面符号 MUST NOT 冒充类型存在性。
+- **type-only 透传**：`export type {…}`、`{ type A }` 与 `export type *` SHALL 标 type-only；闭包递归时对声明面做 `face.type_only()` 交集，交集为空即丢弃（函数不构成值实现；class 只保留类型面、成员不随行）。visited 键 MUST 含该模式位——同一文件以 value / type-only 两种含义到达时应各展开一次。
+- **函数值三形态**：`export function`（`body` 非空且非 `declare`）、`export const` 的箭头函数与函数表达式 SHALL 产出 `Function`；名字恒取绑定名（`const f = function inner() {}` 的 `inner` 不外露）；无 body 的 ambient / overload 签名不算实现。
+- **class 公共成员**：`export class`（声明与 class 表达式）SHALL 同时产出类型符号（`Both`）与成员函数符号（`owner` = 类名）：实例 / 静态方法、构造器（映射为 `new`）、字段的函数初始化式；`private` / `protected` / `#name` / getter / setter / computed key / 无 body 的抽象与重载签名 MUST NOT 进公共面。判定 SHALL 基于 AST 节点与枚举，MUST NOT 做源码文本匹配。
+- **具名透传带出 class 成员**：请求 `A` 时类本身与 owner 为 `A` 的成员一起入集（成员名不是导出名，不得按名字单独匹配）；`A as B` 改名 SHALL 同时改类名与成员 owner，成员名不变。
+- **环防键 =（目标文件, type-only 模式, 名字集）**：visited SHALL 以「目标文件 + type-only 模式 + 本次请求的名字集」为键，键命中即返回空集。MUST NOT 只用文件作键——同一目标文件的两条具名语句（本仓 `components/agent/index.tsx` 的 `export { AgentSessionView } from './agent-session-view'` 与 `export type { AgentSessionActions, AgentSessionViewProps } from './agent-session-view'`）会被互相吞掉，静默丢名字且无任何报警；模式位缺失会让先到的类型面吞掉后到的值面。
 - **终止性与确定性**：`a → b → a` 环与菱形（同一类型经两条路径到达）SHALL 由 visited 收敛，MUST NOT panic、MUST NOT 重复、MUST NOT 无限递归；终止性 MUST 由 visited 保证，MUST NOT 依赖深度上限（若实现另设上限作第二道保险，触顶 MUST NOT panic、MUST NOT 把部分面冒充完整面）。同一输入两次调用 SHALL 产出逐字相等的结果（稳定序 = 入口语句序 + 目标文件声明序，MUST NOT 依赖哈希序）。
-- **去重键 =（name, kind）**：同一符号经多条路径到达 SHALL 只保留首次出现；去重 MUST NOT 按结构（两个同名字不同类型不得合并，与「禁按结构去重」同一条纪律）。
+- **去重键 =（name, kind, owner）**：同一符号经多条路径到达 SHALL 只保留首次出现、**`face` 取并集**；`owner` 进键保证两个 class 的同名方法并存；face 并集保证 type-only 与 value 两条路径到达同一名字时，值面不被先到的类型面遮住。去重 MUST NOT 按结构（两个同名字不同类型不得合并，与「禁按结构去重」同一条纪律）。
 - **同元素约束 = owner 子树**：re-export 目标文件 SHALL 经 `scan::OwnerIndex::owner_of` 归属，仅当结果为 `Owner::Element { fqn }` 且 `fqn == element.fqn` 或以 `"{element.fqn}."` 为前缀时并入；`Owner::None` SHALL 一律跳过（MUST NOT 放行）。FQN SHALL 按 `.` 分段比较，MUST NOT 裸 `starts_with(element.fqn)`（否则 `…Components.Agent` 会误认 `…Components.AgentFoo` 为子树）。**理由**：父元素的公共面 ⊇ 可达子元素面正是 barrel 的语义，与目录型 `path` 前缀在结论上一致（不产生第二条规则分叉），MUST NOT 被读成虚增——虚增由具名名单纪律守、完备性由 `apiUndeclared` 守。故**目录型 `path` 的 barrel 元素**（本仓 12 个目录模块入口，例如 `Views.Changes` 的 `views/changes/index.ts` 聚合两个直属文件）不需要任何例外分支：入口在 `path` 之内、目标在本元素子树内，`within_path` 与 owner 子树同时成立。
 - **specifier 解析单点复用**：目标文件解析 SHALL 复用 `scan::ts::TsResolver::resolve`（就近 tsconfig 的 `baseUrl` / `paths` / 别名 / 扩展名 / index 折叠），MUST NOT 造第二份 specifier 解析。解析失败（目标在仓外 / 不在盘 / 不可解析）SHALL 静默跳过该条 re-export：MUST NOT panic、MUST NOT 记 `unresolved`（`unresolved` 只属依赖边抽取的账）。`api::extract → scan::{ts, owner}` 的内部依赖为本能力新增，与 `api/diff.rs` / `api/paths.rs` 已有的 `scan` 依赖同族——理由是「specifier 解析与文件归属各只有一个实现」。
 - **visibility 一律 `External`**：闭包内符号 SHALL 全部为 `External`（可达即公开），与 Rust 侧 `pub use` 升格的语义对齐；本能力 MUST NOT 新增 `crateOnly` / `testOnly` / `unused` 的产出路径（三值留白逐字不变）。
 - **签名带元素与元素表**：`extract_element(root: &Path, elements: &[ArchiElement], element: &ArchiElement, entry: &str) -> Vec<ApiSymbol>`——同元素约束的唯一依据；与 `paths::entry_state(root, elements, element)` 同形。Rust 分支 SHALL 从入口沿 `mod` 树取数，并在**后代元素边界**截断：候选 = FQN 严格后代，边界 = 其 `path` 根或 `entry`（命中即跳过该模块子树，平铺 `<根>.rs` 与目录 `<根>/mod.rs` 同判）；父元素导出集 MUST NOT 含子元素声明，`elements` 入参因此参与 Rust 分支。边界比较 SHALL 走单一分段实现（`is_descendant_fqn`），MUST NOT 在 `rust::extract_crate` 另写 FQN 前缀判定。
-- **导出形态单一分派点**：`api/extract/ts.rs` 内 `match statement` SHALL 恰 1 处，一次分派产出三态（`Declaration` / `Named{local, exported, specifier}` / `Star(specifier)`），其余形态归 `None`。`ts::extract_file(file, source)` 的签名与产出语义 SHALL 逐字不变（只认 `export <声明>`，re-export 零符号）；新增的声明/名单抽取面只读源文本 + AST（零读盘、零写盘、零 spawn）。闭包（递归 + 读盘 + 解析 + 环防）SHALL 落在 `extract_element` 那一层，MUST NOT 下沉进 `ts.rs`。
+- **导出形态单一分派点**：`api/extract/ts.rs` 内 `match statement` SHALL 恰 1 处，一次分派产出三态（`Declaration` / `Named{local, exported, specifier, type_only}` / `Star{specifier, type_only}`），其余形态归 `None`。`ts::extract_file(file, source)` 签名不变，声明面覆盖 `export function` / 箭头 / 函数表达式 / class（含公共成员）；re-export 仍零符号（只交 `named` / `star` 两面）。声明抽取只读源文本 + AST（零读盘、零写盘、零 spawn）；闭包（递归 + 读盘 + 解析 + 环防）SHALL 落在 `extract_element` 那一层，MUST NOT 下沉进 `ts.rs`。
 - **定义位置带文件**：`ApiSymbol` SHALL 新增 `file`（定义所在文件，repo 相对 POSIX 路径）。`bootstrap` 的注记 SHALL 为 `<!-- <visibility> @ <file>:<line> -->` 且 `file` 取该符号的定义文件——MUST NOT 用入口串冒充（闭包一跳后行号属于另一个文件，注释指错文件比没有注释更坏）。Rust 侧 `file` SHALL 为该符号所在模块文件（内联 `mod` 与父同文件）。
 
 **显式留白（MUST NOT 被伪装成已实现）**：
@@ -525,7 +530,7 @@
 | 跨元素 / 仓外 re-export | 静默跳过，**零 finding**：取数器非权威，缺口由契约面判据显示；MUST NOT 为它新增判据（避免与 `apiRefMissing` 语义重复）。`desktop-frontend-module-entry` 的同名纪律（入口只导本元素直属文件）是**代码侧**要求，两者不是同一件事：取数器放行子元素目标，代码纪律不许写出这种目标 |
 | `export default` | 不抽（既有纪律：对外名字由导入方决定） |
 
-**预期边界（写进能力，不许口头约定）**：前端元素的真实导出面以**类型面与名面**为主——组件函数的入参是解构 props + 内联类型字面量，抽出的参数类型恒为 `Unknown`。故本能力 MUST NOT 被读成「前端行为契约可写」：`api-op` 面在前端继续留白，`bootstrap` 对前端的价值是「名与类型面的起点」，不是可直接落纸的签名。12 个目录模块入口落地后这一边界**不变**：它们把「名面」变得可机械取数（`flow` 的 11 名、`renderers` 的 2 名一类），不使 `api-op` 面变得可写。
+**预期边界（写进能力，不许口头约定）**：前端元素的真实导出面以**类型面与名面**为主——组件函数的入参是解构 props + 内联类型字面量，抽出的参数类型恒为 `Unknown`。`export function` / 箭头 / 函数表达式与 class 成员的**存在性**已可机械取数（`face` 分流），但签名形状仍不可直接落纸：本能力 MUST NOT 被读成「前端行为契约可写」，`api-op` 面在前端继续留白，`bootstrap` 对前端的价值是「名、类型面与成员名的起点」。12 个目录模块入口落地后这一边界**不变**：它们把「名面」变得可机械取数（`flow` 的 11 名、`renderers` 的 2 名一类），不使 `api-op` 面变得可写。
 
 #### Scenario: 精确名单与通配等价
 
@@ -535,7 +540,17 @@
 #### Scenario: 环与菱形确定收敛
 
 - **WHEN** 夹具含 `a → b → a` 的 re-export 环，以及菱形（`entry` 同时 `export * from './l'` 与 `export * from './r'`，两者都 `export * from './leaf'`）
-- **THEN** 两次 `extract_element` 均正常返回（零 panic、零无限递归）；环内符号各出现一次、菱形里 `leaf` 的符号按 `(name, kind)` 恰一条；同一输入连续两次调用结果逐字相等
+- **THEN** 两次 `extract_element` 均正常返回（零 panic、零无限递归）；环内符号各出现一次、菱形里 `leaf` 的符号按 `(name, kind, owner)` 恰一条；同一输入连续两次调用结果逐字相等
+
+#### Scenario: type-only 不构成值实现
+
+- **WHEN** 入口写 `export type { helper, Widget } from './x'`，`./x` 导出 `export function helper()` 与 `export class Widget { run() {} }`
+- **THEN** 导出集只含 `Widget` 的 `Type` 面（`face = Type`），`helper` 与成员 `run` 零符号；把同一入口改成 `export { helper, Widget } from './x'` ⇒ `helper`（`Value`）与 `Widget`（`Both`，成员 `run` 的 owner = `Widget`）全部入集
+
+#### Scenario: class 成员随别名改名
+
+- **WHEN** 入口写 `export { Widget as Renamed } from './widget'`，`./widget` 为 `export class Widget { constructor() {} run() {} }`
+- **THEN** 入集符号为 `Renamed`（`Type` / `Both`）与 `run`（`Function`，owner `Renamed`）；构造器映射为 `new`；成员名不变
 
 #### Scenario: 同元素约束按 owner 子树裁
 
@@ -573,6 +588,7 @@
 
 - **schema 骨架** SHALL 含正确的 `$schema` / `$id`（= `<FQN>.schema.json`）/ `title`（= FQN），`properties` 由代码符号生成的占位项（每个 op 一项 `{ "x-function": { "description": "", "params": [...], "returns": … } }`；每个类型一项 `{ "$ref": "#/$defs/<名>" }`），`$defs` 由代码符号生成；`description` 占位为空串 `""` 而 MUST NOT 写「（待补）」一类提示语（空串与缺省语义等价，提示语会被 `description` 的读者当正文渲染）。写闸 MUST NOT 校验 `description` 是否非空（留空是合法中间态）。
 - **schema 骨架 SHALL 可直接落盘并通过写闸**：它 MUST 满足 identity / 键空间 / 形态白名单 / 镜像 / `$ref` 前缀 / 零未知顶层键 / 复用三闸（含 `required ⊆ properties`）/ **条目层与值位的键集封闭（含两层 `type` 值域）**。骨架形态因此零改动：`$defs` 条目只带 `type` + `description`（⊆ 条目层允许集），签名位只带标量 / 数组 / map / `$ref` / 映射规则键（⊆ 值位允许集；`Outcome` 信封的 `outcome` 键由映射规则表派生）。MUST NOT 产 `api-reexport` 形态的占位（透传键值是设计判断，MUST NOT 以空条目冒充已声明）。
+- **模块级只收自由符号**：schema 骨架的模块级 `properties` / `$defs` SHALL 只收 `owner` 为空的符号；`owner` 非空的符号（class 成员 / impl 方法）属于其声明容器，MUST NOT 被起草成模块级 op 或 `$defs` 类型——成员完整性归生成的 trait / interface 与编译器。
 - **doc 骨架 SHALL 只有 H1 与一句指引**：正文恰为 `# <FQN>` + 一句「段落按内容自定，先例见同目录同类元素」；MUST NOT 给任何 `##` 段名、MUST NOT 给 fence、MUST NOT 给作者注块。
 - **零写盘、零新出口**：两段只经既有出口流出（agent 工具 `{ schema, doc }`），MUST NOT 创建 / 覆盖 / 删除任何文件。
 - **零参数与错误面不变**：`bootstrap` 的入参（`element`）、元素不存在 / 无实现入口 / 符号抽取失败的 `Err` 面逐字不变。
@@ -1035,11 +1051,11 @@ visit_value 的递归下行口（四个，不是三个）：properties.<f> / ite
 | `crates/core/archi/src/api/contract_test.rs` | 装载期闸语料 | `data-testid` 首层键 ⇒ 报错含 pointer 与出路句；`required` 悬垂 ⇒ 报错含 `required[0]`；自洽契约通过且渲染为必填 |
 | `crates/core/archi/src/api/schema.rs` | `$defs` 规则 + 装配 + 债表扫描（说明段目录串换段） | `build_index` 说明段的「契约面：目录 …」串 SHALL 取 `foundation::layout::archi_models_rel_dir()`（原 `archi_api_rel_dir()` 已删；MUST NOT 取索引自身所在目录）；`IndexEntry.schema_rel` 仍是 repo 相对路径（现含 `models/<分层目录…>/`）；`$defs` 身份 / 提升原名 / `$ref` 顶层 / 禁按结构去重 / 透传条目纯 `$ref`；`schema.json` 六字段装配（`$schema` / `$id` / `title` / `$defs` / `properties` / `$comment`）；`INDEX.toml` 装配；`DEGRADED_KINDS`（四值封闭常量，与校验同处，MUST NOT 进 `common.json`）；`degraded_marks(schema) -> Vec<(String, &str)>`（全深度单点扫描）；`verify_defs` 同趟校验取值（非字符串亦拒，文案点名 pointer 并列四值）；`IndexEntry.degraded` 语义 = **标记出现次数**（不再是 `$defs` 条目数） |
 | `crates/core/archi/src/api/schema_test.rs` | 词表语料 | 四值逐个通过；词表外值与非字符串值拒收（文案列四值）；`note` 不计入 |
-| `crates/core/archi/src/api/extract/mod.rs` | 取数器分派 + **TS 导出闭包** + nullable 形状识别单点（本变更：仅模块 doc 方位串） | 模块 doc 的契约权威位置改指 `<archi_models_dir>/<分层目录…>/<叶段>.md`（doc-only，代码零改动；该串既非引号字面量、也不会被按符号 / 字面量扫描抓到）； 按语言分派到 `rust` / `ts`；产出候选 `{ symbol, kind, location, signature, visibility }` 与引用方（`used_by`，本期留白）栏；仅 bootstrap 使用，非权威；`NullableBreakdown { non_null: Option<&Value>, explicit_null: bool }` + `nullable_breakdown(schema: &Value) -> Option<NullableBreakdown>`（三分支识别唯一实现，沿用既有「取首个非空分支」语义），`schema_type` 改经它取非空分支、**对外结果逐值不变**（`non_null: None` 即纯 null 档 → `Optional(Unknown("null"))`），`explicit_null` 是渲染面 `\| null` 的唯一依据（MUST NOT 在 `emit` 侧第二次判 null）；函数**不收 `required`**——可选轴不属它，`schema_type` 签名不因本变更扩参；`ApiSymbol` 新增 `file: String`（定义文件，repo 相对 POSIX；进程内类型，不进 `dto` / 不进 specta）；`extract_element(root, elements, element, entry)`：Rust 分支 = `rust::extract_crate` 逐字不变，TS 分支 = 入口派生闭包（递归 `surface` + visited(文件, 名字集) + `scan::ts::TsResolver::resolve` + `scan::owner::OwnerIndex::owner_of` 的 owner 子树 + `(name, kind)` 去重 + `A as B` 改名），入口读不到 / 语言未知 ⇒ 空集；`extract(element, file, source)` 仍是**显式留白（D52）零产品调用者**，本变更 MUST NOT 接线；边界 doc 更正为「`extract` / `ts` / 归一纯函数零读盘；`extract_element`（与 `rust::extract_crate`）按入口读盘、零写盘、零 spawn」 |
-| `crates/core/archi/src/api/extract/mod_test.rs` | 单点对拍语料 | 9 组样例**三轴分列**（可空轴六组：`Optional` ⟺ `\| null` ⟺ `Option<`；可选轴两组：`schema_type` 同值、TS `a`/`b?` 分形、Rust `String`/`Option<String>` 分形；纯 null 一组：`Optional(Unknown("null"))` / `null` / `serde_json::Value`）；`schema_type` 结果与改动前逐值相同；闭包五类语料（精确名单 / 通配等价 / 环与菱形 / owner 子树四值 / 别名改名 / 稳定性）落在本文件 |
+| `crates/core/archi/src/api/extract/mod.rs` | 取数器分派 + **TS 导出闭包** + nullable 形状识别单点（本变更：仅模块 doc 方位串） | 模块 doc 的契约权威位置改指 `<archi_models_dir>/<分层目录…>/<叶段>.md`（doc-only，代码零改动；该串既非引号字面量、也不会被按符号 / 字面量扫描抓到）； 按语言分派到 `rust` / `ts`；产出候选 `{ symbol, kind, location, signature, visibility }` 与引用方（`used_by`，本期留白）栏；仅 bootstrap 使用，非权威；`NullableBreakdown { non_null: Option<&Value>, explicit_null: bool }` + `nullable_breakdown(schema: &Value) -> Option<NullableBreakdown>`（三分支识别唯一实现，沿用既有「取首个非空分支」语义），`schema_type` 改经它取非空分支、**对外结果逐值不变**（`non_null: None` 即纯 null 档 → `Optional(Unknown("null"))`），`explicit_null` 是渲染面 `\| null` 的唯一依据（MUST NOT 在 `emit` 侧第二次判 null）；函数**不收 `required`**——可选轴不属它，`schema_type` 签名不因本变更扩参；`ApiSymbol` 新增 `file: String`（定义文件，repo 相对 POSIX；进程内类型，不进 `dto` / 不进 specta）；`extract_element(root, elements, element, entry)`：Rust 分支 = `rust::extract_crate` 逐字不变，TS 分支 = 入口派生闭包（递归 `surface` + visited(文件, type-only 模式, 名字集) + `scan::ts::TsResolver::resolve` + `scan::owner::OwnerIndex::owner_of` 的 owner 子树 + `(name, kind, owner)` 去重（face 取并集）+ `A as B` 改名（类名与成员 owner 同步））；`ApiSymbol` 带 `face`（Type / Value / Both）与 `owner`（声明容器）；type-only 透传做 face 交集，入口读不到 / 语言未知 ⇒ 空集；`extract(element, file, source)` 仍是**显式留白（D52）零产品调用者**，本变更 MUST NOT 接线；边界 doc 更正为「`extract` / `ts` / 归一纯函数零读盘；`extract_element`（与 `rust::extract_crate`）按入口读盘、零写盘、零 spawn」 |
+| `crates/core/archi/src/api/extract/mod_test.rs` | 单点对拍语料 | 9 组样例**三轴分列**（可空轴六组：`Optional` ⟺ `\| null` ⟺ `Option<`；可选轴两组：`schema_type` 同值、TS `a`/`b?` 分形、Rust `String`/`Option<String>` 分形；纯 null 一组：`Optional(Unknown("null"))` / `null` / `serde_json::Value`）；`schema_type` 结果与改动前逐值相同；闭包语料（精确名单 / 通配等价 / 环与菱形 / owner 子树 / 别名改名 / 稳定性 / type-only 传播 / class 成员随别名 / 同名成员不同 owner 不合并）落在本文件 |
 | `crates/core/archi/src/api/extract/rust.rs` | Rust 声明抽取 | `syn` 遍历 `pub struct` / `trait` / `enum` → `$defs`，`pub fn` → `x-function`；签名 AST 归一单行；`visibility` 四值（`pub mod` 链 / `pub(crate)` / 私有 `mod` 内的 `pub` / `#[cfg(test)]` 树）；`ApiSymbol.file` 填值为**当前模块文件**（贯穿 `walk_items` / `walk_modules`；内联 `mod` 与父同文件）；抽取面 / `visibility` 四值 / 签名归一 / `#[path]` 限根纪律逐字不变 |
-| `crates/core/archi/src/api/extract/ts.rs` | TS 声明抽取 | `oxc` 遍历：`export function` → 操作（唯一判定），`export type` / `interface` / `class` → `$defs`，`export const` 按初始化表达式分类（`memo(...)` → 组件留白 / 对象与 Proxy → 排除 / 箭头函数 → **不作操作**，沿本 capability「MUST NOT 为从初始化表达式推断函数造启发式」）；`unused` 的降级接口 `apply_knip_report` 已实现但**本期未接线**（生产面不产出 `Unused`，见待决 5 / 12）；接线是独立变更；`extract_file(file, source)` 签名与产出语义逐字不变（`= extract_surface(..).symbols`）；新增 `extract_surface(file, source) -> ExportSurface { symbols, named: Vec<NamedExport{local, exported, specifier}>, star: Vec<String> }`（纯读源文本 + AST）；`exported_item(statement) -> ExportedItem` 三态单点（`Declaration` / `Named` / `Star` / `None`），`match statement` 恰 1 处；`Statement::ExportNamedDeclaration` / `Statement::ExportDefaultDeclaration` 零命中；每符号填 `file` |
-| `crates/core/archi/src/api/extract/{ts_test,rust_test}.rs` | 源码自证 | `ts_test` 的闸 1（签名逐字）与闸 3（透传零符号）**保留不改**，闸 2 改为「`match statement` 恰 1 处 + 臂集合三值 + 两类留白零命中」，并新增 `extract_surface` 三面断言；`rust_test` 补「子模块 / 内联 `mod` 的 `file`」 |
+| `crates/core/archi/src/api/extract/ts.rs` | TS 声明抽取 | `oxc` 遍历（导出形态与含义全按 AST 节点 / 枚举判定，零源码文本匹配）：`export function`（body 非空且非 `declare`）、`export const` 的箭头 / 函数表达式 → `Function`；`export type` / `interface` → `Type`，`class` / `enum` → `Both`，调用初始化式 const → `Value` 面；class 声明与 class 表达式抽公共成员（实例 / 静态方法、构造器映射 `new`、字段的函数初始化式；private / protected / `#name` / getter / setter / computed / 无 body 签名排除），成员带 `owner = 类名`；`memo(...)` 等调用初始化式为组件值面（不冒充类型），对象字面量与 `new Proxy(...)` 排除；`unused` 的降级接口 `apply_knip_report` 已实现但**本期未接线**（生产面不产出 `Unused`，见待决 5 / 12），接线是独立变更；`extract_file(file, source)` 签名不变（`= extract_surface(..).symbols`）；`extract_surface(file, source) -> ExportSurface { symbols, named: Vec<NamedExport{local, exported, specifier, type_only}>, star: Vec<StarExport{specifier, type_only}> }`（纯读源文本 + AST）；`exported_item(statement) -> ExportedItem` 三态单点（`Declaration` / `Named` / `Star` / `None`），`match statement` 恰 1 处；`Statement::ExportNamedDeclaration` / `Statement::ExportDefaultDeclaration` 零命中；每符号填 `file` |
+| `crates/core/archi/src/api/extract/{ts_test,rust_test}.rs` | 源码自证 | `ts_test` 的闸 1（签名逐字）与闸 3（透传零符号）**保留不改**，闸 2 改为「`match statement` 恰 1 处 + 臂集合三值 + 无 `from` 具名 / `export default` 留白零命中」，并新增箭头函数 / class 成员 / type-only / `extract_surface` 三面断言；`rust_test` 补「子模块 / 内联 `mod` 的 `file`」 |
 | `crates/core/archi/src/api/emit/rust.rs` | `.i.rs` 渲染 | `struct` / `trait` / `enum` / newtype / 自动构造器 / 透传 `pub use`；头注释含工具版本与 `common.json` 摘要；纯函数出字符串；`value_type` 同样前置 nullable 分支（与 `schema_type` 同序，可空 → `Option<T>`）；`struct_block` 的可选包装经单点幂等函数 `optional_of`（已 `Option<…>` 即不二次包），`Option<Option<` 零产出 |
 | `crates/core/archi/src/api/emit/ts.rs` | `.i.ts` 渲染 | `interface` / `as const` + `type` / 别名 / 透传 `export { } from`；ambient-free（MUST NOT 用 `.d.ts`）；头注释同上；`value_type` 在 `$ref` / 映射规则之后、`type` 分派之前处理 nullable（与 `schema_type` 同序）：可空 → `T \| null`（唯一产出点）、`array` 元素位可空 → `(T \| null)[]`、纯 null 形态 → `null`；`interface_block` 对非 `required` 字段只出 `{field}?:`，零 `\| null` 拼接；零标识符判据 |
 | `crates/core/archi/src/api/emit/ts_test.rs` / `rust_test.rs` | 渲染语料 | `a: string` / `b?: string` / `c?: string \| null` 三态；纯 null 档 TS `null` / Rust `serde_json::Value`（不变）；`(T \| null)[]` 括号；`Option<Option<` 零命中；演练草案 fixture（D.1 改写为词表形态）金样零 `unknown` 泄漏 |
@@ -1468,4 +1484,14 @@ visit_value 的递归下行口（四个，不是三个）：properties.<f> / ite
 | 前端契约面板 | `INDEX.toml` 的冷启动呈现换空集（见 `desktop-archi-contract-panel`）；`categories` 暂不渲染 |
 | `crates/infra/archi` 写盘单点 | `write_artifacts` 的签名 / 限根纪律 / 逐份保护零改动；射程由三类改两类 |
 | 生成物 | 4 份 `.i.rs` 逐字节不变；本相位 MUST NOT 调 `archi_generate` |
+
+### 模块增量：导出类型轴与 TS class 成员（ts-export-face）
+
+| 模块 | 职责 | 关键契约 |
+|------|------|----------|
+| `crates/core/archi/src/api/extract/mod.rs` | 取数器模型 + TS 闭包 | `ApiSymbol.face`（`SymbolFace` Type / Value / Both，`type_only` 交集、`union` 并集）；`collect(file, names, type_only)`，visited 键 `(file, type_only, names)`；声明面 `face.type_only()` 交集（空即丢弃）；具名透传 `keeps_symbol` 按 owner 带出 class 成员，`A as B` 同时改类名与成员 owner；去重键 `(name, kind, owner)` + face 并集 |
+| `crates/core/archi/src/api/extract/ts.rs` | TS AST 取数 | 函数值三形态（`export function` 需 body 且非 `declare`、箭头 / 函数表达式 const）；class 声明与 class 表达式抽公共成员（方法 / 静态 / 构造器 `new` / 字段函数初始化式；private / protected / `#` / getter / setter / computed / 无 body 排除）；`NamedExport.type_only` / `StarExport{specifier, type_only}` 读 AST `export_kind`；`memo` 等调用初始化式为值面 |
+| `crates/core/archi/src/api/extract/rust.rs` | Rust 取数 | 声明形态赋 face：函数 `Value`、struct / enum `Both`、trait `Type` |
+| `crates/core/archi/src/api/mod.rs` | bootstrap 草稿 | `schema_draft` 只收 `owner` 为空的符号（模块级 op / `$defs`），class 成员 / impl 方法不冒充顶层 |
+| `crates/core/archi/src/api/**` tests | 语料 | 箭头 / class 成员 / type-only / 别名 owner / dedupe owner / 语言分派出路 / bootstrap owner 过滤 |
 

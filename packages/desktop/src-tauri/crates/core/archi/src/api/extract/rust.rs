@@ -49,7 +49,7 @@ use std::path::Path;
 use proc_macro2::Span;
 use syn::spanned::Spanned;
 
-use super::{ApiParam, ApiSymbol, ApiSymbolKind, ApiType, Visibility};
+use super::{ApiParam, ApiSymbol, ApiSymbolKind, ApiType, SymbolFace, Visibility};
 use crate::api::paths;
 
 /// 单文件抽取（`file` = 该符号的定义文件，`crate_name` 保留以便未来区分同名 crate 符号）。
@@ -576,6 +576,11 @@ fn push_type(
         name: ident.to_string(),
         owner: None,
         kind,
+        face: match kind {
+            ApiSymbolKind::Trait => SymbolFace::Type,
+            ApiSymbolKind::Type | ApiSymbolKind::Enum => SymbolFace::Both,
+            ApiSymbolKind::Function => SymbolFace::Value,
+        },
         params: Vec::new(),
         returns: ApiType::Unknown("()".to_owned()),
         is_async: false,
@@ -648,6 +653,7 @@ fn function_symbol_with(
         name: sig.ident.to_string(),
         owner: owner.map(str::to_owned),
         kind: ApiSymbolKind::Function,
+        face: SymbolFace::Value,
         params,
         returns: match &sig.output {
             syn::ReturnType::Default => ApiType::Unknown("()".to_owned()),

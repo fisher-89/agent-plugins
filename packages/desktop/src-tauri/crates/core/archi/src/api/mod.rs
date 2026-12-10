@@ -608,11 +608,16 @@ const SCHEMA_WRITER_NOTICE: &str = "本文件是手写接口真相（不是生�
 /// 顶层键 / 复用三闸全满足，故「取草稿 → 原样 `write` 落盘」是一条通路。`description`
 /// 落空串（与缺省语义等价）而 MUST NOT 写「（待补）」一类提示语——它会被读者当正文渲染。
 /// 透传（`api-reexport` 形态）**不产占位**：透传是设计判断，空条目冒充已声明。
+///
+/// **模块级只收自由符号**：`owner` 非空的符号属于其声明容器（class 成员 / impl 方法），
+/// MUST NOT 被起草成模块级 op 或 `$defs` 类型——成员完整性归生成的 trait / interface 与
+/// 编译器，冒充顶层会让草稿从第一笔就错。
 fn schema_draft(fqn: &str, symbols: &[ApiSymbol]) -> String {
     let mut properties: Vec<String> = Vec::new();
     let mut defs: Vec<String> = Vec::new();
     for symbol in symbols
         .iter()
+        .filter(|symbol| symbol.owner.is_none())
         .filter(|symbol| symbol.kind == ApiSymbolKind::Function)
         .filter(|symbol| !contract::is_constructor(&symbol.name))
     {
@@ -624,6 +629,7 @@ fn schema_draft(fqn: &str, symbols: &[ApiSymbol]) -> String {
     }
     for symbol in symbols
         .iter()
+        .filter(|symbol| symbol.owner.is_none())
         .filter(|symbol| symbol.kind != ApiSymbolKind::Function)
         .filter(|symbol| !contract::is_constructor(&symbol.name))
     {

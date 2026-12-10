@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use serde_json::{json, Value};
 
 use crate::api::contract::Contract;
-use crate::api::extract::{ApiParam, ApiSymbol, ApiSymbolKind, ApiType, Visibility};
+use crate::api::extract::{ApiParam, ApiSymbol, ApiSymbolKind, ApiType, SymbolFace, Visibility};
 use crate::api::mod_test::mirrored_schema_text;
 use crate::api::paths;
 
@@ -120,6 +120,7 @@ fn function(name: &str, params: Vec<ApiParam>, returns: ApiType) -> ApiSymbol {
         name: name.to_owned(),
         owner: None,
         kind: ApiSymbolKind::Function,
+        face: SymbolFace::Value,
         params,
         returns,
         is_async: false,
@@ -151,6 +152,11 @@ fn type_symbol(name: &str, kind: ApiSymbolKind) -> ApiSymbol {
         name: name.to_owned(),
         owner: None,
         kind,
+        face: if kind == ApiSymbolKind::Trait {
+            SymbolFace::Type
+        } else {
+            SymbolFace::Both
+        },
         params: Vec::new(),
         returns: ApiType::Unknown("()".to_owned()),
         is_async: false,
@@ -1128,6 +1134,127 @@ fn TS值标识符经映射满足存在性() {
         "camelCase 符号经规范名映射满足存在性：{:?}",
         findings.iter().map(|f| &f.message).collect::<Vec<_>>()
     );
+}
+
+/// 边界（导出类型轴）：`face = Value` 的符号（组件 / 调用初始化式）不满足 `$defs` 类型
+/// 存在性——AST 判出的值面 MUST NOT 冒充类型面。
+#[test]
+fn 值面符号不满足类型存在性() {
+    let fqn = "App.Frontend.Components.Widget";
+    let schema = json!({
+        "$id": format!("{fqn}.schema.json"),
+        "title": fqn,
+        "$defs": { "View": { "type": "object", "properties": {} } },
+        "properties": { "View": { "$ref": "#/$defs/View" } }
+    });
+    let contract = Contract::from_schema(fqn, &format!("{fqn}.schema.json"), &schema);
+    let mut view = type_symbol("View", ApiSymbolKind::Type);
+    view.face = SymbolFace::Value;
+    let fixture = Fixture::new("value-face-not-type")
+        .with_element(element(fqn, &["src/widget/"]))
+        .with_contract_schema(contract, &schema)
+        .with_symbols(fqn, vec![view]);
+    fixture.touch_entry("src/widget");
+
+    let findings = fixture.run();
+    let missing: Vec<&ArchiApiFinding> = findings
+        .iter()
+        .filter(|finding| finding.kind == ArchiApiFindingKind::ApiMissing)
+        .collect();
+    assert_eq!(
+        missing.len(),
+        1,
+        "值面符号不满足类型存在性：{:?}",
+        findings.iter().map(|f| &f.message).collect::<Vec<_>>()
+    );
+    assert_eq!(missing[0].target.as_deref(), Some("View"));
+}
+
+/// 正向（语言分派）：TS 入口的 function 缺失出路给 TS 形态（`export function` /
+/// `export const <f>: <F>`），不出现 Rust 的 `pub fn` 措辞。
+#[test]
+fn TS实现缺失的出路文案() {
+    let fqn = "App.Frontend.Components.Agent";
+    let fixture = Fixture::new("ts-remedy-function")
+        .with_element(element(fqn, &["views/agent/"]))
+        .with_contract(contract(
+            fqn,
+            &[(
+                "load_data",
+                json!({"params": [], "returns": {"type": "string"}}),
+            )],
+            &[],
+            &[],
+        ))
+        .with_symbols(fqn, Vec::new())
+        .with_entry(fqn, "views/agent/index.ts");
+
+    let findings = fixture.run();
+    let missing: Vec<&ArchiApiFinding> = findings
+        .iter()
+        .filter(|finding| finding.kind == ArchiApiFindingKind::ApiMissing)
+        .collect();
+    assert_eq!(missing.len(), 1, "缺实现的 op 一条聚合");
+    let message = &missing[0].message;
+    assert!(message.contains("export function"), "TS 出路：{message}");
+    assert!(message.contains("tsc"), "签名交给 tsc：{message}");
+    assert!(!message.contains("pub fn"), "不出现 Rust 措辞：{message}");
+}
+
+/// 正向（语言分派）：TS 入口的 class 缺失出路给 class 声明 / class 表达式形态，不出现
+/// `impl <C>Protocol`。
+#[test]
+fn TS的class出路文案() {
+    let fqn = "App.Frontend.Components.Widget";
+    let fixture = Fixture::new("ts-remedy-class")
+        .with_element(element(fqn, &["views/widget/"]))
+        .with_contract(class_contract(fqn))
+        .with_symbols(fqn, vec![type_symbol("ElementKind", ApiSymbolKind::Type)])
+        .with_entry(fqn, "views/widget/index.ts");
+
+    let findings = fixture.run();
+    let missing: Vec<&ArchiApiFinding> = findings
+        .iter()
+        .filter(|finding| finding.kind == ArchiApiFindingKind::ApiMissing)
+        .collect();
+    assert_eq!(missing.len(), 1, "class 成员缺失一条聚合");
+    let message = &missing[0].message;
+    assert!(message.contains("export class"), "TS class 出路：{message}");
+    assert!(message.contains("tsc"), "成员完整性交给 tsc：{message}");
+    assert!(
+        !message.contains("impl <C>Protocol"),
+        "不出现 Rust 措辞：{message}"
+    );
+}
+
+/// 边界（语言分派）：入口缺席（`entry` 未声明）⇒ 语言未知，出路文案中性——不猜测
+/// 实现语言，也不出现任一语言的专属形态。
+#[test]
+fn 入口语言未知的出路文案为中性() {
+    let fqn = "App.Core.Alpha";
+    let fixture = Fixture::new("unknown-remedy")
+        .with_element(element(fqn, &["src/alpha/"]))
+        .with_contract(contract(
+            fqn,
+            &[(
+                "compose_text",
+                json!({"params": [], "returns": {"type": "string"}}),
+            )],
+            &[],
+            &[],
+        ))
+        .with_symbols(fqn, Vec::new());
+
+    let findings = fixture.run();
+    let missing: Vec<&ArchiApiFinding> = findings
+        .iter()
+        .filter(|finding| finding.kind == ArchiApiFindingKind::ApiMissing)
+        .collect();
+    assert_eq!(missing.len(), 1, "缺实现的 op 一条聚合");
+    let message = &missing[0].message;
+    assert!(message.contains("未解析出入口语言"), "中性出路：{message}");
+    assert!(!message.contains("pub fn"), "不猜 Rust：{message}");
+    assert!(!message.contains("export function"), "不猜 TS：{message}");
 }
 
 /// class 合同（路线 1）：`$defs.<C>` x-class + `properties.<C>` 的 `$ref` 导出。

@@ -5,12 +5,13 @@
 //! 一律不产出符号——它们对元素外不可达，混进导出集会让判据（`apiMissing` /
 //! `apiUndeclared`）把私有符号当成公开承诺。
 //!
-//! 关键实测结论决定了抽取面：`export const` 里**零个箭头函数**（0/132），故**只有
-//! `export function` 是操作**——MUST NOT 为「从 const 初始化表达式推断函数」造启发式，
-//! 箭头函数初始化式**不产出符号**。`export const = memo(...)` / `forwardRef(...)` /
-//! `lazy(...)` 是组件（本期 `api = none` 留白）；对象字面量与 `new Proxy(...)` 是值、
-//! 不是 API 面（排除）；`export type` / `export interface` / `export class` 是类型、
-//! `export enum` 是枚举。
+//! 抽取面由导出形态的 AST 决定：函数值三形态（`export function`、`export const` 的箭头
+//! 函数与函数表达式）都是操作；class（声明与 class 表达式）抽公共成员。**导出类型全由
+//! AST 形态判定**（`export_kind` / `MethodDefinitionKind` / `TSAccessibility` /
+//! `PropertyKey`），不做源码文本匹配。`export const = memo(...)` / `forwardRef(...)` /
+//! `lazy(...)` 与其余调用初始化式是值（组件留白，`face = Value` 不冒充类型）；对象字面量
+//! 与 `new Proxy(...)` 是值、不是 API 面（排除）；`export type` / `export interface` 是
+//! 类型，`export class` / `export enum` 是类型 + 值双含义。
 //!
 //! **透传（`export … from` / `export * from`）由 [`extract_surface`] 的 `named` / `star`
 //! 两面交给闭包**：闭包（递归 + 读盘 + specifier 解析 + 环防）落在
@@ -43,15 +44,16 @@
 
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
-    BindingPattern, Class, Declaration, ExportFromDeclaration, Expression, Function,
-    ModuleExportName, Statement, TSType, TSTypeAnnotation, TSTypeName, VariableDeclaration,
-    VariableDeclarationKind,
+    BindingPattern, Class, ClassElement, Declaration, ExportFromDeclaration, Expression,
+    FormalParameters, Function, ImportOrExportKind, MethodDefinition, MethodDefinitionKind,
+    ModuleExportName, PropertyDefinition, PropertyKey, Statement, TSAccessibility, TSType,
+    TSTypeAnnotation, TSTypeName, VariableDeclaration, VariableDeclarationKind,
 };
 use oxc_parser::Parser;
 use oxc_span::SourceType;
 use serde_json::Value;
 
-use super::{ApiParam, ApiSymbol, ApiSymbolKind, ApiType, Visibility};
+use super::{ApiParam, ApiSymbol, ApiSymbolKind, ApiType, SymbolFace, Visibility};
 
 /// 一条具名 re-export（`export { A, B as C } from './x'` 里的一个 specifier）。
 #[derive(Debug, Clone)]
@@ -62,6 +64,17 @@ pub struct NamedExport {
     pub exported: String,
     /// 原文字面量（交给 specifier 解析单点，本模块不解释它）
     pub specifier: String,
+    /// `export type {…}` / `{ type A }`：只导出类型含义
+    pub type_only: bool,
+}
+
+/// 一条通配 re-export（`export * from './x'`）。
+#[derive(Debug, Clone)]
+pub struct StarExport {
+    /// 原文字面量（交给 specifier 解析单点，本模块不解释它）
+    pub specifier: String,
+    /// `export type * from './x'`：只导出类型含义
+    pub type_only: bool,
 }
 
 /// 单文件的导出面三面（[`extract_surface`] 的一次遍历产物）。
@@ -72,7 +85,7 @@ pub struct ExportSurface {
     /// 具名透传面（`export … from` 的名单，语句序）
     pub named: Vec<NamedExport>,
     /// 通配透传面（`export * from` 的 specifier，语句序）
-    pub star: Vec<String>,
+    pub star: Vec<StarExport>,
 }
 
 /// 单文件抽取（语法错 → 零符号；不猜测、不 panic）。
@@ -124,7 +137,7 @@ enum ExportedItem<'a, 'b> {
     /// `export { A, B as C } from './x'`
     Named(Vec<NamedExport>),
     /// `export * from './y'`
-    Star(String),
+    Star(StarExport),
     /// 其余（含三类留白形态）
     None,
 }
@@ -137,16 +150,21 @@ fn exported_item<'a, 'b>(statement: &'b Statement<'a>) -> ExportedItem<'a, 'b> {
         Statement::ExportAllDeclaration(export) => match &export.exported {
             // `export * as ns from './x'`：产出命名空间对象而非符号，不猜
             Some(_) => ExportedItem::None,
-            None => ExportedItem::Star(export.source.value.to_string()),
+            None => ExportedItem::Star(StarExport {
+                specifier: export.source.value.to_string(),
+                type_only: export.export_kind == ImportOrExportKind::Type,
+            }),
         },
         _ => ExportedItem::None,
     }
 }
 
 /// `export { A, B as C } from './x'` → 具名名单（字符串字面量名字的条目跳过：它不是
-/// 合法契约标识符）。
+/// 合法契约标识符）。type-only 由语句级 `export type` 或 specifier 级 `type` 任一处
+/// 给出（AST `export_kind`，不做文本匹配）。
 fn named_exports(export: &ExportFromDeclaration<'_>) -> Vec<NamedExport> {
     let specifier = export.source.value.to_string();
+    let statement_type_only = export.export_kind == ImportOrExportKind::Type;
     export
         .specifiers
         .iter()
@@ -155,6 +173,7 @@ fn named_exports(export: &ExportFromDeclaration<'_>) -> Vec<NamedExport> {
                 local: module_export_name(&item.local)?,
                 exported: module_export_name(&item.exported)?,
                 specifier: specifier.clone(),
+                type_only: statement_type_only || item.export_kind == ImportOrExportKind::Type,
             })
         })
         .collect()
@@ -220,20 +239,15 @@ fn collect_declaration(
     out: &mut Vec<ApiSymbol>,
 ) {
     match declaration {
-        Declaration::FunctionDeclaration(function) => {
-            push_function(function, None, source, file, out)
+        Declaration::FunctionDeclaration(function) => push_function(function, source, file, out),
+        Declaration::ClassDeclaration(class) => {
+            push_class(class, class_name(class), source, file, out)
         }
-        Declaration::ClassDeclaration(class) => push_type(
-            class_name(class),
-            ApiSymbolKind::Type,
-            class_line(class, source),
-            file,
-            out,
-        ),
         Declaration::VariableDeclaration(variable) => extract_const(variable, source, file, out),
         Declaration::TSTypeAliasDeclaration(alias) => push_type(
             alias.id.name.to_string(),
             ApiSymbolKind::Type,
+            SymbolFace::Type,
             line_of(source, alias.span.start as usize),
             file,
             out,
@@ -241,6 +255,7 @@ fn collect_declaration(
         Declaration::TSInterfaceDeclaration(interface) => push_type(
             interface.id.name.to_string(),
             ApiSymbolKind::Type,
+            SymbolFace::Type,
             line_of(source, interface.span.start as usize),
             file,
             out,
@@ -248,6 +263,7 @@ fn collect_declaration(
         Declaration::TSEnumDeclaration(item) => push_type(
             item.id.name.to_string(),
             ApiSymbolKind::Enum,
+            SymbolFace::Both,
             line_of(source, item.span.start as usize),
             file,
             out,
@@ -256,10 +272,10 @@ fn collect_declaration(
     }
 }
 
-/// `export const` 按初始化表达式分类：`memo(...)` / `forwardRef(...)` / `lazy(...)` →
-/// 组件留白（`Type` 形态，`api = none` 的元素不进契约）；对象字面量与 `new Proxy(...)`
-/// → 排除（是值不是 API 面）；箭头函数 → **不产出符号**（不造「从初始化表达式推断函数」
-/// 的启发式）。其余调用形态按未知形态的导出值入表，由契约侧决定是否承诺。
+/// `export const` 按初始化表达式的 **AST 形态**分类：箭头 / 函数表达式 → 操作（`Function`），
+/// class 表达式 → 类型 + 公共成员（`Both` + `owner`），其余调用形态 → 值（`Type` 形态供
+/// bootstrap 名单，`face = Value` 不冒充类型）；对象字面量与 `new Proxy(...)` 是值、不是
+/// API 面（排除）。名字恒取绑定名（`export const f = function inner() {}` 的 `inner` 不外露）。
 fn extract_const(
     declaration: &VariableDeclaration<'_>,
     source: &str,
@@ -278,23 +294,40 @@ fn extract_const(
         };
         let line = line_of(source, declarator.span.start as usize);
         match init {
-            Expression::CallExpression(call) => {
-                let callee = match &call.callee {
-                    Expression::Identifier(identifier) => Some(identifier.name.to_string()),
-                    Expression::StaticMemberExpression(member) => {
-                        Some(member.property.name.to_string())
-                    }
-                    _ => None,
-                };
-                let marker = match callee.as_deref() {
-                    Some("memo" | "forwardRef" | "lazy") => "component",
-                    _ => "call",
-                };
-                push_type(name, ApiSymbolKind::Type, line, file, out);
-                if let Some(last) = out.last_mut() {
-                    last.returns = ApiType::Unknown(marker.to_owned());
+            Expression::ArrowFunctionExpression(arrow) => push_signature(
+                name,
+                &arrow.params,
+                arrow.return_type.as_deref(),
+                arrow.r#async,
+                line,
+                None,
+                file,
+                out,
+            ),
+            Expression::FunctionExpression(function) => {
+                if function.declare || function.body.is_none() {
+                    continue;
                 }
+                push_signature(
+                    name,
+                    &function.params,
+                    function.return_type.as_deref(),
+                    function.r#async,
+                    line,
+                    None,
+                    file,
+                    out,
+                );
             }
+            Expression::ClassExpression(class) => push_class(class, name, source, file, out),
+            Expression::CallExpression(_) => push_type(
+                name,
+                ApiSymbolKind::Type,
+                SymbolFace::Value,
+                line,
+                file,
+                out,
+            ),
             // 对象字面量 / 构造调用：不是 API 面符号（排除）
             Expression::ObjectExpression(_) | Expression::NewExpression(_) => {}
             _ => {}
@@ -302,19 +335,44 @@ fn extract_const(
     }
 }
 
-/// `export function` → 函数符号（**唯一操作判定**）。
-fn push_function(
-    function: &Function<'_>,
-    owner: Option<&str>,
-    source: &str,
-    file: &str,
-    out: &mut Vec<ApiSymbol>,
-) {
+/// `export function` → 函数符号（**值面**；无 body 的 ambient / overload 签名不算实现）。
+fn push_function(function: &Function<'_>, source: &str, file: &str, out: &mut Vec<ApiSymbol>) {
     let Some(identifier) = &function.id else {
         return;
     };
-    let params = function
-        .params
+    if function.declare || function.body.is_none() {
+        return;
+    }
+    push_signature(
+        identifier.name.to_string(),
+        &function.params,
+        function.return_type.as_deref(),
+        function.r#async,
+        line_of(source, function.span.start as usize),
+        None,
+        file,
+        out,
+    );
+}
+
+/// 一条函数签名入表（`export function` / 箭头 / 函数表达式 / class 成员共用）。
+///
+/// class 成员经 `owner` 表达归属；自由函数为 `None`。签名不在此过滤——判据只判存在性，
+/// 签名由生成的类型别名 / interface 交给 `tsc`。
+// 参数面 = 名字 / 形参 / 返回注解 / 异步位 / 行号 / owner / 文件 / 累加面：每一维都是
+// 独立事实，包成结构体只会把同一批字段再拆一次（与 `rust::push_type` 同一条纪律）。
+#[allow(clippy::too_many_arguments)]
+fn push_signature(
+    name: String,
+    params: &FormalParameters<'_>,
+    return_type: Option<&TSTypeAnnotation<'_>>,
+    is_async: bool,
+    line: u32,
+    owner: Option<&str>,
+    file: &str,
+    out: &mut Vec<ApiSymbol>,
+) {
+    let params = params
         .items
         .iter()
         .map(|item| ApiParam {
@@ -328,28 +386,160 @@ fn push_function(
         })
         .collect();
     out.push(ApiSymbol {
-        name: identifier.name.to_string(),
+        name,
         owner: owner.map(str::to_owned),
         kind: ApiSymbolKind::Function,
+        face: SymbolFace::Value,
         params,
-        returns: function
-            .return_type
-            .as_deref()
+        returns: return_type
             .map(convert_annotation)
             .unwrap_or_else(|| ApiType::Unknown(String::new())),
-        is_async: function.r#async,
-        line: line_of(source, function.span.start as usize),
+        is_async,
+        line,
         file: file.to_owned(),
         visibility: Visibility::External,
     });
 }
 
+/// class（声明与 class 表达式共用）→ 类型符号 + 公共成员（方法 / 静态 / 构造器）。
+///
+/// 构造器名恒 `new`（契约侧 `<C>Constructor` 的 `new`）；成员名取 `PropertyKey` 的
+/// 静态标识符形态；`private` / `protected` / `#name` / getter / setter / computed /
+/// 无 body 的抽象与重载签名不进公共面。AST 判定，不做文本匹配。
+fn push_class(class: &Class<'_>, name: String, source: &str, file: &str, out: &mut Vec<ApiSymbol>) {
+    push_type(
+        name.clone(),
+        ApiSymbolKind::Type,
+        SymbolFace::Both,
+        class_line(class, source),
+        file,
+        out,
+    );
+    for element in &class.body.body {
+        match element {
+            ClassElement::MethodDefinition(method) => push_method(method, &name, source, file, out),
+            ClassElement::PropertyDefinition(property) => {
+                push_function_field(property, &name, source, file, out)
+            }
+            _ => {}
+        }
+    }
+}
+
+/// class 实例 / 静态方法（含构造器）→ 成员函数符号。
+fn push_method(
+    method: &MethodDefinition<'_>,
+    owner: &str,
+    source: &str,
+    file: &str,
+    out: &mut Vec<ApiSymbol>,
+) {
+    if method.computed || !is_public_member(method.accessibility) {
+        return;
+    }
+    let name = match method.kind {
+        MethodDefinitionKind::Constructor => "new".to_owned(),
+        MethodDefinitionKind::Method => match member_name(&method.key) {
+            Some(name) => name,
+            None => return,
+        },
+        // getter / setter 是属性访问器，不是契约里的 `x-function` 成员
+        MethodDefinitionKind::Get | MethodDefinitionKind::Set => return,
+    };
+    if method.value.body.is_none() {
+        return;
+    }
+    push_signature(
+        name,
+        &method.value.params,
+        method.value.return_type.as_deref(),
+        method.value.r#async,
+        line_of(source, method.span.start as usize),
+        Some(owner),
+        file,
+        out,
+    );
+}
+
+/// class 字段的函数初始化式（`handler = () => {}`）→ 成员函数符号；其余字段是数据面、
+/// 不产生函数符号（状态由生成物 / 手写 class 承担，判据不判数据字段）。
+fn push_function_field(
+    property: &PropertyDefinition<'_>,
+    owner: &str,
+    source: &str,
+    file: &str,
+    out: &mut Vec<ApiSymbol>,
+) {
+    if property.computed || property.declare || !is_public_member(property.accessibility) {
+        return;
+    }
+    let Some(name) = member_name(&property.key) else {
+        return;
+    };
+    let Some(init) = &property.value else {
+        return;
+    };
+    let line = line_of(source, property.span.start as usize);
+    match init {
+        Expression::ArrowFunctionExpression(arrow) => push_signature(
+            name,
+            &arrow.params,
+            arrow.return_type.as_deref(),
+            arrow.r#async,
+            line,
+            Some(owner),
+            file,
+            out,
+        ),
+        Expression::FunctionExpression(function) => {
+            if function.declare || function.body.is_none() {
+                return;
+            }
+            push_signature(
+                name,
+                &function.params,
+                function.return_type.as_deref(),
+                function.r#async,
+                line,
+                Some(owner),
+                file,
+                out,
+            );
+        }
+        _ => {}
+    }
+}
+
+/// 成员键 → 名字（只认静态标识符态；`#private` / computed / 字符串键不猜）。
+fn member_name(key: &PropertyKey<'_>) -> Option<String> {
+    match key {
+        PropertyKey::StaticIdentifier(identifier) => Some(identifier.name.to_string()),
+        _ => None,
+    }
+}
+
+/// 公共成员判据：缺省（无修饰符）与 `public` 是公共面；`private` / `protected` 不是。
+fn is_public_member(accessibility: Option<TSAccessibility>) -> bool {
+    !matches!(
+        accessibility,
+        Some(TSAccessibility::Private | TSAccessibility::Protected)
+    )
+}
+
 /// 类型类符号入表（零参数零返回，供 bootstrap 起草时区分类型与操作）。
-fn push_type(name: String, kind: ApiSymbolKind, line: u32, file: &str, out: &mut Vec<ApiSymbol>) {
+fn push_type(
+    name: String,
+    kind: ApiSymbolKind,
+    face: SymbolFace,
+    line: u32,
+    file: &str,
+    out: &mut Vec<ApiSymbol>,
+) {
     out.push(ApiSymbol {
         name,
         owner: None,
         kind,
+        face,
         params: Vec::new(),
         returns: ApiType::Unknown(String::new()),
         is_async: false,
