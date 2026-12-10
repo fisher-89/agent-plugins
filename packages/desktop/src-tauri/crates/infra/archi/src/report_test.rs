@@ -463,11 +463,11 @@ fn 内容往返含非空api_findings() {
             tier: ApiFindingSeverity::Warn,
         },
         ArchiApiFinding {
-            kind: ArchiApiFindingKind::ApiSignatureMismatch,
-            category: "signature".to_owned(),
+            kind: ArchiApiFindingKind::ApiRelationMismatch,
+            category: "relation".to_owned(),
             element: Some("App.Backend.Infra.ArchiRuntime".to_owned()),
             target: Some("file_stem".to_owned()),
-            message: "契约签名与代码不一致".to_owned(),
+            message: "关系名字不在目标导出面".to_owned(),
             occurrences: vec![
                 ArchiDriftOccurrence {
                     file: "Infra/App.Backend.Infra.ArchiRuntime.md".to_owned(),

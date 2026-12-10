@@ -1480,8 +1480,8 @@ fn module_refs的rust分支筛选() {
     assert!(
         rust_file
             .content
-            .contains("pub use crate::foundation::Base;"),
-        "合法模块段仍走 `pub use <module_path>::<name>`：\n{}",
+            .contains("pub(crate) use crate::foundation::Base;"),
+        "合法模块段仍走 `pub(crate) use <module_path>::<name>`（目标为内部 module）：\n{}",
         rust_file.content
     );
     for forbidden in ["pub use crate::welcome-view.tsx", "pub use crate::::"] {
@@ -1573,11 +1573,13 @@ fn render的from经ts_string_literal() {
             ModuleRef {
                 name: name.to_owned(),
                 module_path: rust_module_path("crates/infra/archi"),
+                is_public: true,
             },
         );
         let target = EmitTarget {
             kind: GeneratedKind::TypeScript,
             form: EntryForm::SubdirModule,
+            is_public: true,
             modules,
         };
         let text = render_ts(&contract, &schema, &meta(), &target, &BTreeMap::new());

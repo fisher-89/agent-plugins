@@ -475,19 +475,40 @@ fn walk_items(
             }
             syn::Item::Impl(item_impl) => {
                 let owner = type_name(&item_impl.self_ty);
+                // `<C>Protocol` 的 trait impl 方法没有（也不能有）可见性限定词：实现经
+                // trait 公开。class 成员存在性检查按 `owner = <C>` 抽取，故只对
+                // `…Protocol` 这一族放宽可见性判据；其余 trait impl（`Display` / `Drop`
+                // 等）走既有判据（无 `pub` ⇒ 不入表），`pub` 的 inherent 方法不受影响。
+                let protocol_impl = item_impl.trait_.as_ref().is_some_and(|(_, path, _)| {
+                    path.segments
+                        .last()
+                        .is_some_and(|segment| segment.ident.to_string().ends_with("Protocol"))
+                });
                 for impl_item in &item_impl.items {
                     let syn::ImplItem::Fn(method) = impl_item else {
                         continue;
                     };
-                    if let Some(symbol) = function_symbol(
-                        &method.vis,
-                        &method.sig,
-                        owner.as_deref(),
-                        method.span(),
-                        reachable,
-                        in_test,
-                        file,
-                    ) {
+                    let symbol = if protocol_impl {
+                        trait_method_symbol(
+                            &method.sig,
+                            owner.as_deref(),
+                            method.span(),
+                            reachable,
+                            in_test,
+                            file,
+                        )
+                    } else {
+                        function_symbol(
+                            &method.vis,
+                            &method.sig,
+                            owner.as_deref(),
+                            method.span(),
+                            reachable,
+                            in_test,
+                            file,
+                        )
+                    };
+                    if let Some(symbol) = symbol {
                         out.push(symbol);
                     }
                 }
@@ -546,6 +567,41 @@ fn function_symbol(
     file: &str,
 ) -> Option<ApiSymbol> {
     let visibility = visibility_of(vis, reachable, in_test)?;
+    Some(function_symbol_with(visibility, sig, owner, span, file))
+}
+
+/// trait impl 方法的符号（无可见性限定词；实现经 trait 公开）。
+///
+/// `<C>Protocol` 的成员在 `impl <C>Protocol for <C>` 里没有 `pub`（Rust 不允许 trait impl
+/// 条目带可见性），判据面若只认 `pub` 会把每个 class 实现都读成缺失。可见性按 impl 所在
+/// 模块的可达性与测试子树判：同一判据口径（不可达模块仍可能经 `pub use` 升格，升格由
+/// [`upgrade_reexported`] 按 owner 处理）。
+fn trait_method_symbol(
+    sig: &syn::Signature,
+    owner: Option<&str>,
+    span: Span,
+    reachable: bool,
+    in_test: bool,
+    file: &str,
+) -> Option<ApiSymbol> {
+    let visibility = if in_test {
+        Visibility::TestOnly
+    } else if reachable {
+        Visibility::External
+    } else {
+        Visibility::CrateOnly
+    };
+    Some(function_symbol_with(visibility, sig, owner, span, file))
+}
+
+/// 函数符号的共用装配（可见性已判）。
+fn function_symbol_with(
+    visibility: Visibility,
+    sig: &syn::Signature,
+    owner: Option<&str>,
+    span: Span,
+    file: &str,
+) -> ApiSymbol {
     let params = sig
         .inputs
         .iter()
@@ -559,7 +615,7 @@ fn function_symbol(
             syn::FnArg::Receiver(_) => None,
         })
         .collect();
-    Some(ApiSymbol {
+    ApiSymbol {
         name: sig.ident.to_string(),
         owner: owner.map(str::to_owned),
         kind: ApiSymbolKind::Function,
@@ -572,7 +628,7 @@ fn function_symbol(
         line: line_of(span),
         file: file.to_owned(),
         visibility,
-    })
+    }
 }
 
 /// `pub` 判据（`pub mod` 链可达性的唯一判词）。

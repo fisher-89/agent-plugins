@@ -1259,7 +1259,7 @@ fn write_pilot_schema(root: &Path, fqn: &str) {
     );
 }
 
-/// 与代码签名**不一致**的接口定义（`file_stem` 的返回位声明为 `integer`）。
+/// 与代码导出集**不一致**的接口定义（声明 `ghost_op`，代码没有实现）。
 ///
 /// 判据面的事实源是 `.schema.json`（手写真相），故不一致必须落在接口文件上——文档
 /// `<叶段>.md` 只写理由、零结构，改了它不影响任何判据。
@@ -1275,10 +1275,9 @@ fn write_mismatched_schema(root: &Path, fqn: &str) {
         &relative,
         &format!(
             "{{\n  \"$id\": \"{fqn}.schema.json\",\n  \"title\": \"{fqn}\",\n  \
-             \"$defs\": {{}},\n  \"properties\": {{\n    \"file_stem\": {{\n      \
-             \"x-function\": {{\n        \"owner\": \"LocalArchiCheck\",\n        \
-             \"params\": [{{ \"name\": \"timestamp\", \"schema\": {{ \"type\": \"string\" }} }}],\n        \
-             \"returns\": {{ \"type\": \"integer\" }}\n      }}\n    }}\n  }}\n}}\n"
+             \"$defs\": {{}},\n  \"properties\": {{\n    \"ghost_op\": {{\n      \
+             \"x-function\": {{\n        \"params\": [],\n        \
+             \"returns\": {{ \"type\": \"string\" }}\n      }}\n    }}\n  }}\n}}\n"
         ),
     );
 }
@@ -1333,7 +1332,7 @@ fn pilot_contract(fqn: &str) -> String {
     )
 }
 
-/// 与代码签名**不一致**的契约（`file_stem` 的返回位声明为 `integer`）。
+/// 与代码导出集**不一致**的契约（声明 `ghost_op`，代码没有实现）。
 fn mismatched_contract(fqn: &str) -> String {
     format!(
         "# {fqn}\n\n## 操作\n\n### file_stem\n\n```json api-op\n\
@@ -1630,8 +1629,8 @@ fn 试点元素判据零命中() {
 /// （契约在案元素的判据纳管），**不影响** `passed` / `diagnostics` 的结论面——契约不一致
 /// 时槽位非空，`errors` 面与无契约形态逐值相等。
 /// 正向 / 异常（AC-6 语义反转）：契约判据的 `error` 档**参与**门禁布尔——同一棵树上
-/// 契约齐备（零判据）⇒ `status = clean`、`passed = true`；把接口定义换成签名不符的版本 ⇒
-/// `apiSignatureMismatch`（P3，元素有代码 ⇒ `error`）⇒ `status = errors`、`passed = false`；
+/// 契约齐备（零判据）⇒ `status = clean`、`passed = true`；把接口定义换成声明未实现 op 的版本 ⇒
+/// `apiMissing`（P3，元素有代码 ⇒ `error`）⇒ `status = errors`、`passed = false`；
 /// 漂移侧 `errors[]` 两侧逐字相等（抬档由契约判据单独触发）。
 #[test]
 fn api_findings参与passed的error档() {
@@ -1653,7 +1652,7 @@ fn api_findings参与passed的error档() {
     let before = run(baseline.path(), "demo", CancelFlag::never()).expect("runner 不 Err");
     let before_report = read_report(&before.report_ref.clone().expect("报告应落盘"));
 
-    // 树二：同一代码 + 签名不符的接口定义
+    // 树二：同一代码 + 声明了未实现 op 的接口定义
     let mismatched = TempDir::new().expect("建临时目录失败");
     write_model(
         mismatched.path(),
@@ -1672,7 +1671,7 @@ fn api_findings参与passed的error档() {
     assert!(before_report.api_findings.is_empty(), "契约齐备 ⇒ 空槽位");
     assert!(
         !after_report.api_findings.is_empty(),
-        "签名不符 ⇒ 非空槽位：{:?}",
+        "实现缺失 ⇒ 非空槽位：{:?}",
         after_report
             .api_findings
             .iter()
@@ -1683,8 +1682,8 @@ fn api_findings参与passed的error档() {
         after_report
             .api_findings
             .iter()
-            .any(|finding| finding.kind == ArchiApiFindingKind::ApiSignatureMismatch),
-        "非空槽位由签名不符构成：{:?}",
+            .any(|finding| finding.kind == ArchiApiFindingKind::ApiMissing),
+        "非空槽位由实现缺失构成：{:?}",
         after_report
             .api_findings
             .iter()
@@ -1694,7 +1693,7 @@ fn api_findings参与passed的error档() {
     assert!(before.passed, "零判据 ⇒ 门禁布尔为真");
     assert!(
         !after.passed,
-        "error 档判据（签名不符）参与门禁 ⇒ 门禁布尔为假（既有「不影响 passed」语义反转）"
+        "error 档判据（实现缺失）参与门禁 ⇒ 门禁布尔为假（既有「不影响 passed」语义反转）"
     );
     // 文本面：通过态走通过摘要；error 档走门禁未通过摘要，且不逐条展开契约判据
     assert!(
@@ -1710,7 +1709,7 @@ fn api_findings参与passed的error档() {
         after.diagnostics
     );
     assert!(
-        !after.diagnostics.contains("apiSignatureMismatch"),
+        !after.diagnostics.contains("apiMissing"),
         "反馈文本零契约词汇（判据不逐条进 diagnostics）：{}",
         after.diagnostics
     );

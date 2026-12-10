@@ -49,7 +49,7 @@ function apiCheck(overrides: Partial<ArchiApiCheck> = {}): ArchiApiCheck {
 /** 六字段判据夹具。 */
 function finding(overrides: Partial<ArchiApiFinding> = {}): ArchiApiFinding {
   return {
-    kind: 'apiSignatureMismatch',
+    kind: 'apiRelationMismatch',
     category: 'signature',
     element: 'App.Auth',
     target: 'login',
@@ -930,10 +930,10 @@ describe('ContractPanel：判据条目文案两向', () => {
     await waitFor(() => expect(itemsIn('findings')).toHaveLength(4));
 
     expect(itemsIn('findings').map((row) => row.firstElementChild?.textContent)).toEqual([
-      'apiSignatureMismatch · App.Auth · login',
-      'apiSignatureMismatch · login',
-      'apiSignatureMismatch · App.Auth',
-      'apiSignatureMismatch',
+      'apiRelationMismatch · App.Auth · login',
+      'apiRelationMismatch · login',
+      'apiRelationMismatch · App.Auth',
+      'apiRelationMismatch',
     ]);
   });
 

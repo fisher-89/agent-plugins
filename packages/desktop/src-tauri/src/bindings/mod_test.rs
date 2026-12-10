@@ -2264,10 +2264,10 @@ fn archi三资产四类型逐名出线() {
     );
 }
 
-/// 正向（AC-8 / AC-3）：`ArchiApiFindingKind` 联合出线恰十成员——三值随事实源消失而
-/// 离场，十词逐名在场；`bindings.zod.ts` 的 enum 同批收缩（两产物同源）。
+/// 正向（AC-8 / AC-3）：`ArchiApiFindingKind` 联合出线恰十一成员——退役值随事实源消失
+/// 而离场，十一词逐名在场；`bindings.zod.ts` 的 enum 同批收缩（两产物同源）。
 #[test]
-fn archi判据联合出线恰十一成员且三值离场() {
+fn archi判据联合出线恰十一成员且退役值离场() {
     let _lock = lock();
     let content = String::from_utf8(authoritative_snapshot()).expect("产物为 UTF-8 文本");
     let union = type_section(&content, "ArchiApiFindingKind");
@@ -2276,12 +2276,12 @@ fn archi判据联合出线恰十一成员且三值离场() {
         "apiEntryMissing",
         "apiMissing",
         "apiUndeclared",
-        "apiSignatureMismatch",
         "apiUnexpected",
         "apiShadowing",
         "apiRefMissing",
         "apiNestedCrossCrate",
         "apiConstructorDeclared",
+        "apiRelationMismatch",
         "docMissing",
         "schemaMissing",
     ];
@@ -2297,14 +2297,19 @@ fn archi判据联合出线恰十一成员且三值离场() {
         members.len() - 1,
         "联合恰十一成员（十个分隔符）：\n{union}"
     );
-    for retired in ["apiReexportDrift", "docNotFound", "apiDocMissing"] {
+    for retired in [
+        "apiReexportDrift",
+        "docNotFound",
+        "apiDocMissing",
+        "apiSignatureMismatch",
+    ] {
         assert!(
             !union.contains(&format!("\"{retired}\"")),
             "退役值零出线：{retired}"
         );
     }
 
-    // 第二产物同批收缩：zod enum 十一值逐名在场、三值零命中
+    // 第二产物同批收缩：zod enum 十一值逐名在场、退役值零命中
     let zod = String::from_utf8(zod_authoritative_snapshot()).expect("zod 产物为 UTF-8 文本");
     for member in members {
         assert!(
@@ -2312,7 +2317,12 @@ fn archi判据联合出线恰十一成员且三值离场() {
             "zod enum 缺成员 `{member}`"
         );
     }
-    for retired in ["apiReexportDrift", "docNotFound", "apiDocMissing"] {
+    for retired in [
+        "apiReexportDrift",
+        "docNotFound",
+        "apiDocMissing",
+        "apiSignatureMismatch",
+    ] {
         assert!(
             !zod.contains(&format!("\"{retired}\"")),
             "zod enum 退役值零出线：{retired}"

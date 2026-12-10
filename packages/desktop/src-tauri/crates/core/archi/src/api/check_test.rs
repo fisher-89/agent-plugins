@@ -24,7 +24,9 @@ use crate::drift::fact::ElementFacts;
 use crate::drift::report::{
     ApiFindingSeverity, ArchiApiFinding, ArchiApiFindingKind, ArchiUnresolvedFile,
 };
-use crate::dto::{ApiStatus, ArchiElement, ElementKind, GateTier, NodeMark};
+use crate::dto::{
+    ApiStatus, ArchiElement, ArchiRelation, EdgeMark, ElementKind, GateTier, NodeMark,
+};
 
 use super::check::{category_of, check};
 use super::ApiCheckInput;
@@ -258,6 +260,8 @@ fn schema_from_contract(contract: &Contract) -> Value {
 struct Fixture {
     temp: TempDir,
     elements: Vec<ArchiElement>,
+    /// 模型关系（关系名字 / 类别判据的输入）。
+    relations: Vec<ArchiRelation>,
     contracts: Vec<Contract>,
     schemas: BTreeMap<String, Value>,
     symbols: BTreeMap<String, Vec<ApiSymbol>>,
@@ -276,6 +280,7 @@ impl Fixture {
         Self {
             temp: TempDir::new(tag),
             elements: Vec::new(),
+            relations: Vec::new(),
             contracts: Vec::new(),
             schemas: BTreeMap::new(),
             symbols: BTreeMap::new(),
@@ -303,6 +308,29 @@ impl Fixture {
 
     fn with_element(mut self, element: ArchiElement) -> Self {
         self.elements.push(element);
+        self
+    }
+
+    /// 挂一条模型关系（`apis` / `types` 原文传；边标记恒 `none`）。
+    fn with_relation(mut self, from: &str, to: &str, apis: &[&str], types: &[&str]) -> Self {
+        self.relations.push(ArchiRelation {
+            from: from.to_owned(),
+            to: to.to_owned(),
+            description: None,
+            mark: EdgeMark::None,
+            reason: None,
+            apis: apis.iter().map(|name| (*name).to_owned()).collect(),
+            types: types.iter().map(|name| (*name).to_owned()).collect(),
+        });
+        self
+    }
+
+    /// 挂一份契约 + **原样** schema（内部 `$defs` 用例：重建器会把全部 class 提升为
+    /// 顶层导出，内部 class 的表达面因此必须走原文）。
+    fn with_contract_schema(mut self, contract: Contract, schema: &Value) -> Self {
+        self.temp.write_contract(&contract.fqn, &schema.to_string());
+        self.schemas.insert(contract.fqn.clone(), schema.clone());
+        self.contracts.push(contract);
         self
     }
 
@@ -353,6 +381,7 @@ impl Fixture {
         check(ApiCheckInput {
             root: self.temp.root(),
             elements: &elements,
+            relations: &self.relations,
             contracts: &self.contracts,
             schemas: &self.schemas,
             symbols: &self.symbols,
@@ -381,6 +410,7 @@ impl Fixture {
         check(ApiCheckInput {
             root: self.temp.root(),
             elements: &elements,
+            relations: &self.relations,
             contracts: &snapshot.contracts,
             schemas: &snapshot.schemas,
             symbols: &snapshot.symbols,
@@ -615,11 +645,6 @@ fn 留白元素入口债不被豁免() {
         count(&findings, ArchiApiFindingKind::ApiUndeclared),
         0,
         "③ 不可达（且档位 off）"
-    );
-    assert_eq!(
-        count(&findings, ArchiApiFindingKind::ApiSignatureMismatch),
-        0,
-        "④ 不可达"
     );
     assert_eq!(
         count(&findings, ArchiApiFindingKind::ApiUnexpected),
@@ -1159,11 +1184,6 @@ fn 构造器不参与实现比对() {
         "构造器实测缺失不报 ②（构造器由生成器产出）：{:?}",
         findings.iter().map(|f| &f.message).collect::<Vec<_>>()
     );
-    assert_eq!(
-        count(&findings, ArchiApiFindingKind::ApiSignatureMismatch),
-        0,
-        "构造器不参与 ④"
-    );
 }
 
 // ---------------------------------------------------------------------------
@@ -1214,94 +1234,16 @@ fn 完备性判据直接跳过() {
 }
 
 // ---------------------------------------------------------------------------
-// ④ apiSignatureMismatch
+// P3 判据的档位（元素事实两档 + unresolved 降级）
 // ---------------------------------------------------------------------------
 
-/// 异常（AC-9 / D10）：契约 `input: string` vs 代码 `&str` → 不报（归一后一致）；契约
-/// `returns: integer` vs 代码 `String` → 1 条 `ApiSignatureMismatch`、`category ==
-/// "signature"`；参数名差异 → 不报。
-#[test]
-fn 签名归一后比对() {
-    let fqn = "App.Core.Alpha";
-    let fixture = Fixture::new("signature-mismatch")
-        .with_element(element(fqn, &["src/alpha/"]))
-        .with_contract(contract(
-            fqn,
-            &[
-                (
-                    "compose",
-                    json!({
-                        "params": [{"name": "input", "schema": {"type": "string"}}],
-                        "returns": {"type": "string"}
-                    }),
-                ),
-                (
-                    "count_all",
-                    json!({
-                        "params": [{"name": "input", "schema": {"type": "string"}}],
-                        "returns": {"type": "integer"}
-                    }),
-                ),
-            ],
-            &[],
-            &[],
-        ))
-        .with_symbols(
-            fqn,
-            vec![
-                // 归一后一致（入参 &str ≡ string）→ 不报
-                function(
-                    "compose",
-                    vec![param("raw", ApiType::Str)],
-                    ApiType::OwnedString,
-                ),
-                // 返回位 integer vs String → 真报
-                function(
-                    "count_all",
-                    vec![param("input", ApiType::Str)],
-                    ApiType::OwnedString,
-                ),
-            ],
-        );
-    fixture.touch_entry("src/alpha");
-
-    let findings = fixture.run();
-    let mismatched: Vec<&ArchiApiFinding> = findings
-        .iter()
-        .filter(|finding| finding.kind == ArchiApiFindingKind::ApiSignatureMismatch)
-        .collect();
-    assert_eq!(mismatched.len(), 1, "一条聚合：{:?}", findings);
-    assert_eq!(mismatched[0].category, "signature", "分类 = signature");
-    assert!(
-        mismatched[0].message.contains("count_all"),
-        "文案点名不符的 op：{}",
-        mismatched[0].message
-    );
-    assert!(
-        !mismatched[0].message.contains("compose"),
-        "归一后一致者不报：{}",
-        mismatched[0].message
-    );
-    assert!(
-        mismatched[0].message.contains("接口") && mismatched[0].message.contains("代码"),
-        "文案给两侧归一签名：{}",
-        mismatched[0].message
-    );
-}
-
-// ---------------------------------------------------------------------------
-// P3 契约两项的档位（元素事实两档 + unresolved 降级）
-// ---------------------------------------------------------------------------
-
-/// P3 契约两项的夹具：`App.Core.Alpha` 有约定无兑现、`App.Core.Beta` 返回位归一后不一致
-/// ——两元素各落自己 `path` 下的入口源文件（`entry_state` 可解析，判据走到实现段）。
+/// P3 判据的夹具：`App.Core.Alpha` 有约定无兑现（op 缺失），落在自己 `path` 下的入口源
+/// 文件（`entry_state` 可解析，判据走到实现段）。
 fn p3_fixture(tag: &str) -> Fixture {
     let missing_fqn = "App.Core.Alpha";
-    let mismatch_fqn = "App.Core.Beta";
 
     Fixture::new(tag)
         .with_element(element(missing_fqn, &["src/alpha/"]))
-        .with_element(element(mismatch_fqn, &["src/beta/"]))
         .with_contract(contract(
             missing_fqn,
             &[(
@@ -1315,29 +1257,8 @@ fn p3_fixture(tag: &str) -> Fixture {
             missing_fqn,
             vec![function("other_op", vec![], ApiType::OwnedString)],
         )
-        .with_contract(contract(
-            mismatch_fqn,
-            &[(
-                "count_all",
-                json!({
-                    "params": [{"name": "input", "schema": {"type": "string"}}],
-                    "returns": {"type": "integer"}
-                }),
-            )],
-            &[],
-            &[],
-        ))
-        .with_symbols(
-            mismatch_fqn,
-            vec![function(
-                "count_all",
-                vec![param("input", ApiType::Str)],
-                ApiType::OwnedString,
-            )],
-        )
         // 显式入口（约定候选已删）：②③ 只在 `Resolved` 上求值，入口债另行申报
         .with_crate_entry(missing_fqn, "src/alpha")
-        .with_crate_entry(mismatch_fqn, "src/beta")
 }
 
 /// 某元素某 kind 的唯一一条（多一条 / 零条都判失败）。
@@ -1354,39 +1275,27 @@ fn one<'a>(
     matched[0]
 }
 
-/// 正向（AC-1 / AC-7）：P3 契约两项的档位读元素事实——`has_code == true ⇒ error`、
+/// 正向（AC-1 / AC-7）：P3 判据的档位读元素事实——`has_code == true ⇒ error`、
 /// `false ⇒ warn`；同一夹具只切事实，其余字段（kind / 分类 / target / 文案 / 命中点）逐字
 /// 相同（反证「档位不由事实派生」会让两档同值）。
 #[test]
-fn 契约两项档位随元素事实两档() {
+fn 契约判据档位随元素事实两档() {
     let missing_fqn = "App.Core.Alpha";
-    let mismatch_fqn = "App.Core.Beta";
     let fixture = p3_fixture("p3-two-tiers");
 
-    // 事实一：两元素 path 下都有源文件（`ElementFacts::build` 真实装配）
+    // 事实一：元素 path 下有源文件（`ElementFacts::build` 真实装配）
     let coded = fixture.facts();
     assert!(coded.has_code(missing_fqn), "Alpha 有代码");
-    assert!(coded.has_code(mismatch_fqn), "Beta 有代码");
     let coded_findings = fixture.run_with_facts(&coded);
     let missing = one(
         &coded_findings,
         ArchiApiFindingKind::ApiMissing,
         missing_fqn,
     );
-    let mismatch = one(
-        &coded_findings,
-        ArchiApiFindingKind::ApiSignatureMismatch,
-        mismatch_fqn,
-    );
     assert_eq!(
         missing.tier,
         ApiFindingSeverity::Error,
         "元素有代码 ⇒ `apiMissing` 进 error 档"
-    );
-    assert_eq!(
-        mismatch.tier,
-        ApiFindingSeverity::Error,
-        "元素有代码 ⇒ `apiSignatureMismatch` 进 error 档"
     );
     assert_eq!(missing.tier.as_str(), "error", "error 档线词");
     assert_eq!(
@@ -1395,31 +1304,20 @@ fn 契约两项档位随元素事实两档() {
         "档位取自词汇单点 `report::severity`"
     );
 
-    // 事实二：事实根换成空根 ⇒ 两元素零源文件；检查输入的其余字段逐字相同
+    // 事实二：事实根换成空根 ⇒ 元素零源文件；检查输入的其余字段逐字相同
     let bare = TempDir::new("p3-two-tiers-bare");
     let uncoded = ElementFacts::build(bare.root(), &fixture.elements, &[]);
     assert!(!uncoded.has_code(missing_fqn), "空根下 Alpha 无代码");
-    assert!(!uncoded.has_code(mismatch_fqn), "空根下 Beta 无代码");
     let uncoded_findings = fixture.run_with_facts(&uncoded);
     let missing_bare = one(
         &uncoded_findings,
         ArchiApiFindingKind::ApiMissing,
         missing_fqn,
     );
-    let mismatch_bare = one(
-        &uncoded_findings,
-        ArchiApiFindingKind::ApiSignatureMismatch,
-        mismatch_fqn,
-    );
     assert_eq!(
         missing_bare.tier,
         ApiFindingSeverity::Warn,
         "元素无代码 ⇒ `apiMissing` 降为「未激活」提示档"
-    );
-    assert_eq!(
-        mismatch_bare.tier,
-        ApiFindingSeverity::Warn,
-        "元素无代码 ⇒ 一致性降为提示档"
     );
     assert_eq!(missing_bare.tier.as_str(), "warn", "提示档线词");
     assert_eq!(
@@ -1427,34 +1325,31 @@ fn 契约两项档位随元素事实两档() {
         crate::drift::report::severity(ArchiApiFindingKind::ApiMissing, false),
         "无代码档与词汇单点一致"
     );
-    for (coded_one, bare_one) in [(missing, missing_bare), (mismatch, mismatch_bare)] {
-        assert_eq!(bare_one.kind, coded_one.kind, "只切事实：kind 逐字相同");
-        assert_eq!(
-            bare_one.category, coded_one.category,
-            "只切事实：分类逐字相同"
-        );
-        assert_eq!(
-            bare_one.target, coded_one.target,
-            "只切事实：target 逐字相同"
-        );
-        assert_eq!(
-            bare_one.message, coded_one.message,
-            "只切事实：文案逐字相同"
-        );
-        assert_eq!(
-            bare_one.occurrences, coded_one.occurrences,
-            "只切事实：命中点逐字相同"
-        );
-    }
+    assert_eq!(missing_bare.kind, missing.kind, "只切事实：kind 逐字相同");
+    assert_eq!(
+        missing_bare.category, missing.category,
+        "只切事实：分类逐字相同"
+    );
+    assert_eq!(
+        missing_bare.target, missing.target,
+        "只切事实：target 逐字相同"
+    );
+    assert_eq!(
+        missing_bare.message, missing.message,
+        "只切事实：文案逐字相同"
+    );
+    assert_eq!(
+        missing_bare.occurrences, missing.occurrences,
+        "只切事实：命中点逐字相同"
+    );
 }
 
-/// 异常（AC-1 / AC-4）：P3 的「不可判」降级——元素命中 `facts.unresolved` ⇒ 两项
+/// 异常（AC-1 / AC-4）：P3 的「不可判」降级——元素命中 `facts.unresolved` ⇒
 /// `tier` 强制 `warn` 且文案点名命中的 `file` / `message`；把元素移出 `unresolved` ⇒
 /// 恢复 `error`；无代码时不会因 `unresolved` 升档（只降不升）。
 #[test]
-fn 契约两项unresolved降级只降不升() {
+fn 契约判据unresolved降级只降不升() {
     let missing_fqn = "App.Core.Alpha";
-    let mismatch_fqn = "App.Core.Beta";
     let note_file = "src/alpha/src/lib.rs";
     let note_message = "动态 import 无法归属";
     let fixture = p3_fixture("p3-unresolved").with_unresolved(note_file, note_message);
@@ -1462,7 +1357,6 @@ fn 契约两项unresolved降级只降不升() {
     let facts = fixture.facts();
     assert!(facts.has_code(missing_fqn), "Alpha 有代码");
     assert!(facts.unresolved(missing_fqn), "Alpha 命中 unresolved");
-    assert!(!facts.unresolved(mismatch_fqn), "Beta 未命中 unresolved");
 
     let findings = fixture.run_with_facts(&facts);
     let missing = one(&findings, ArchiApiFindingKind::ApiMissing, missing_fqn);
@@ -1485,18 +1379,6 @@ fn 契约两项unresolved降级只降不升() {
         missing.message.contains(note_message),
         "文案点名命中的 message：{}",
         missing.message
-    );
-
-    // 降级按元素逐个判：未命中者不受牵连
-    let mismatch = one(
-        &findings,
-        ArchiApiFindingKind::ApiSignatureMismatch,
-        mismatch_fqn,
-    );
-    assert_eq!(
-        mismatch.tier,
-        ApiFindingSeverity::Error,
-        "未命中 unresolved 的元素仍为 error 档"
     );
 
     // 移出 unresolved（同一根、同一元素表、零 unresolved 记录）⇒ 恢复 error
@@ -1935,7 +1817,7 @@ fn 分类打标十值() {
         (ArchiApiFindingKind::ApiUnexpected, "entry"),
         (ArchiApiFindingKind::ApiMissing, "contract"),
         (ArchiApiFindingKind::ApiUndeclared, "contract"),
-        (ArchiApiFindingKind::ApiSignatureMismatch, "signature"),
+        (ArchiApiFindingKind::ApiRelationMismatch, "relation"),
         (ArchiApiFindingKind::ApiShadowing, "reexport"),
         (ArchiApiFindingKind::ApiRefMissing, "reexport"),
         (ArchiApiFindingKind::ApiNestedCrossCrate, "nesting"),
@@ -1979,7 +1861,7 @@ fn category_of不经api出口面() {
     for kind in [
         ArchiApiFindingKind::ApiEntryMissing,
         ArchiApiFindingKind::ApiMissing,
-        ArchiApiFindingKind::ApiSignatureMismatch,
+        ArchiApiFindingKind::ApiRelationMismatch,
         ArchiApiFindingKind::ApiNestedCrossCrate,
         ArchiApiFindingKind::ApiConstructorDeclared,
     ] {
@@ -2049,6 +1931,7 @@ fn 定义只读内存schema() {
     let findings = check(ApiCheckInput {
         root: fixture.temp.root(),
         elements: &fixture.elements,
+        relations: &[],
         contracts: &contracts,
         schemas: &fixture.schemas,
         symbols: &fixture.symbols,
@@ -2074,8 +1957,8 @@ fn 定义只读内存schema() {
 // occurrences 聚合 / 稳定排序 / Option 字段
 // ---------------------------------------------------------------------------
 
-/// 边界（D18）：同一元素对 3 处命中（3 op 同签名不符）→ 1 条 finding +
-/// `occurrences.len() == 3`（不铺成 3 条）；不同元素对 → 各自一条。
+/// 边界（D18）：同一元素 3 个声明缺失 → 1 条 finding + `occurrences.len() == 3`
+/// （不铺成 3 条）；不同元素 → 各自一条。
 #[test]
 fn occurrences聚合() {
     let fqn = "App.Core.Alpha";
@@ -2086,50 +1969,29 @@ fn occurrences聚合() {
         .with_contract(contract(
             fqn,
             &[
-                (
-                    "op_a",
-                    json!({"params": [], "returns": {"type": "integer"}}),
-                ),
-                (
-                    "op_b",
-                    json!({"params": [], "returns": {"type": "integer"}}),
-                ),
-                (
-                    "op_c",
-                    json!({"params": [], "returns": {"type": "integer"}}),
-                ),
+                ("op_a", json!({"params": [], "returns": {"type": "string"}})),
+                ("op_b", json!({"params": [], "returns": {"type": "string"}})),
+                ("op_c", json!({"params": [], "returns": {"type": "string"}})),
             ],
             &[],
             &[],
         ))
         .with_contract(contract(
             other,
-            &[(
-                "op_d",
-                json!({"params": [], "returns": {"type": "integer"}}),
-            )],
+            &[("op_d", json!({"params": [], "returns": {"type": "string"}}))],
             &[],
             &[],
-        ))
-        .with_symbols(
-            fqn,
-            vec![
-                function("op_a", vec![], ApiType::OwnedString),
-                function("op_b", vec![], ApiType::OwnedString),
-                function("op_c", vec![], ApiType::OwnedString),
-            ],
-        )
-        .with_symbols(other, vec![function("op_d", vec![], ApiType::OwnedString)]);
+        ));
     fixture.touch_entry("src/alpha");
     fixture.touch_entry("src/beta");
 
     let findings = fixture.run();
-    let mismatched: Vec<&ArchiApiFinding> = findings
+    let missing: Vec<&ArchiApiFinding> = findings
         .iter()
-        .filter(|finding| finding.kind == ArchiApiFindingKind::ApiSignatureMismatch)
+        .filter(|finding| finding.kind == ArchiApiFindingKind::ApiMissing)
         .collect();
-    assert_eq!(mismatched.len(), 2, "两个元素各一条（不按 op 铺开）");
-    let alpha = mismatched
+    assert_eq!(missing.len(), 2, "两个元素各一条（不按 op 铺开）");
+    let alpha = missing
         .iter()
         .find(|finding| finding.element.as_deref() == Some(fqn))
         .expect("alpha 条目在案");
@@ -2138,54 +2000,6 @@ fn occurrences聚合() {
     assert!(
         lines.windows(2).all(|window| window[0] <= window[1]),
         "命中点按行升序：{lines:?}"
-    );
-}
-
-/// 边界（AC-8）：乱序命中 → 输出按 `(kind, element, target)` 升序；两次运行逐字段
-/// 相等（`api::check` 对外入口的排序）。三元素各写 `entry = "none"`（明说无入口）⇒ 每个
-/// 元素只剩一条 `schemaMissing`，排序面因此逐条可读。
-#[test]
-fn 稳定排序由对外入口保证() {
-    let fixture = Fixture::new("stable-order")
-        .with_element(element("App.Core.Zeta", &["src/missing/"]))
-        .with_entry("App.Core.Zeta", "none")
-        .with_element(element("App.Core.Alpha", &["src/missing2/"]))
-        .with_entry("App.Core.Alpha", "none")
-        .with_element(element("App.Core.Beta", &["src/missing3/"]))
-        .with_entry("App.Core.Beta", "none");
-    let doc_present = fixture.doc_present();
-    let facts = fixture.facts();
-    let first = crate::api::check(ApiCheckInput {
-        root: fixture.temp.root(),
-        elements: &fixture.elements,
-        contracts: &fixture.contracts,
-        schemas: &fixture.schemas,
-        symbols: &fixture.symbols,
-        doc_present: &doc_present,
-        facts: &facts,
-    });
-    let second = crate::api::check(ApiCheckInput {
-        root: fixture.temp.root(),
-        elements: &fixture.elements,
-        contracts: &fixture.contracts,
-        schemas: &fixture.schemas,
-        symbols: &fixture.symbols,
-        doc_present: &doc_present,
-        facts: &facts,
-    });
-    assert_eq!(first, second, "两次运行逐字段相等");
-    let elements: Vec<Option<&str>> = first
-        .iter()
-        .map(|finding| finding.element.as_deref())
-        .collect();
-    assert_eq!(
-        elements,
-        vec![
-            Some("App.Core.Alpha"),
-            Some("App.Core.Beta"),
-            Some("App.Core.Zeta")
-        ],
-        "同 kind 下按 element 升序"
     );
 }
 
@@ -2207,7 +2021,7 @@ fn option字段形态() {
             &[],
             &[],
         ))
-        .with_symbols(fqn, vec![function("compose", vec![], ApiType::OwnedString)]);
+        .with_symbols(fqn, vec![function("other", vec![], ApiType::OwnedString)]);
     fixture.touch_entry("src/alpha");
 
     let findings = fixture.run();
@@ -2219,15 +2033,15 @@ fn option字段形态() {
     assert_eq!(entry.target, None);
     assert!(entry.occurrences.is_empty(), "occurrences 空为 []");
 
-    let signature = findings
+    let missing = findings
         .iter()
-        .find(|finding| finding.kind == ArchiApiFindingKind::ApiSignatureMismatch)
+        .find(|finding| finding.kind == ArchiApiFindingKind::ApiMissing)
         .expect("op 级命中在案");
-    assert_eq!(signature.element.as_deref(), Some(fqn));
+    assert_eq!(missing.element.as_deref(), Some(fqn));
     assert!(
-        signature.target.is_some(),
+        missing.target.is_some(),
         "op 级命中 target 为 Some：{:?}",
-        signature.target
+        missing.target
     );
 
     // 序列化后 `occurrences` 是 `[]`（不是省略键）
@@ -2257,6 +2071,7 @@ fn 空输入() {
     let empty_findings = check(ApiCheckInput {
         root: temp.root(),
         elements: &empty,
+        relations: &[],
         contracts: &contracts,
         schemas: &schemas,
         symbols: &symbols,
@@ -2268,6 +2083,7 @@ fn 空输入() {
     let blank_findings = check(ApiCheckInput {
         root: temp.root(),
         elements: &[],
+        relations: &[],
         contracts: &contracts,
         schemas: &schemas,
         symbols: &symbols,
@@ -2505,10 +2321,10 @@ fn 类型面缺失同口径命中() {
     );
 }
 
-/// 边界（AC-22 ② / D44）：三条排除面在案——构造器双向排除、透传纯 `$ref` alias 排除、
-/// 签名归 ④。
+/// 边界（AC-22 ② / D44）：两条排除面在案——构造器双向排除、透传纯 `$ref` alias 排除。
+/// 签名比对已退役（归编译器），故不再有「签名归 ④」一档。
 #[test]
-fn 排除面三条在案() {
+fn 排除面两条在案() {
     let fqn = "App.Core.Alpha";
 
     // ① 构造器双向排除：契约声明 `### new` 且代码有 `pub fn new` → 不参与 ②
@@ -2548,32 +2364,6 @@ fn 排除面三条在案() {
             .iter()
             .map(|f| (&f.kind, &f.message))
             .collect::<Vec<_>>()
-    );
-
-    // ③ 签名归 ④：类型名在案但签名不符 → ② 零条、④ 一条
-    let signature = Fixture::new("exclude-signature")
-        .with_element(element(fqn, &["src/alpha/"]))
-        .with_contract(contract(
-            fqn,
-            &[(
-                "compose",
-                json!({"params": [], "returns": {"type": "integer"}}),
-            )],
-            &[],
-            &[],
-        ))
-        .with_symbols(fqn, vec![function("compose", vec![], ApiType::OwnedString)]);
-    signature.touch_entry("src/alpha");
-    let findings = signature.run();
-    assert_eq!(
-        count(&findings, ArchiApiFindingKind::ApiMissing),
-        0,
-        "存在性判定不含签名（② 零条）"
-    );
-    assert_eq!(
-        count(&findings, ArchiApiFindingKind::ApiSignatureMismatch),
-        1,
-        "签名不符归 ④"
     );
 }
 
@@ -2640,114 +2430,6 @@ fn 试点形态判据二零命中() {
         missing.target.as_deref(),
         Some("LocalArchiCheck"),
         "target 指向缺失类型"
-    );
-}
-
-/// 正向（AC-21 关键行为 / D43）：契约 `params[0]` 带 `optional: true` + 代码
-/// `fn parse(input: Option<&str>) -> String` → **零** `ApiSignatureMismatch`；对照两形态。
-#[test]
-fn 可选参数不假阳() {
-    let fqn = "App.Core.Alpha";
-    let build = |param_schema: Value| {
-        Fixture::new("optional-param")
-            .with_element(element(fqn, &["src/alpha/"]))
-            .with_contract(contract(
-                fqn,
-                &[(
-                    "parse",
-                    json!({
-                        "params": [param_schema],
-                        "returns": {"type": "string"}
-                    }),
-                )],
-                &[],
-                &[],
-            ))
-            .with_symbols(
-                fqn,
-                vec![function(
-                    "parse",
-                    vec![ApiParam {
-                        name: "input".to_owned(),
-                        ty: ApiType::Optional(Box::new(ApiType::Str)),
-                        optional: true,
-                    }],
-                    ApiType::OwnedString,
-                )],
-            )
-    };
-
-    // ① `optional: true` → 两侧同形，零误报
-    let explicit = build(json!({"name": "input", "schema": {"type": "string"}, "optional": true}));
-    explicit.touch_entry("src/alpha");
-    assert_eq!(
-        count(&explicit.run(), ArchiApiFindingKind::ApiSignatureMismatch),
-        0,
-        "`optional: true` 与 `Option<&str>` 归一后相等"
-    );
-
-    // ② nullable 形态（anyOf 含 null）同形不报
-    let nullable = build(json!({
-        "name": "input",
-        "schema": {"anyOf": [{"type": "string"}, {"type": "null"}]}
-    }));
-    nullable.touch_entry("src/alpha");
-    assert_eq!(
-        count(&nullable.run(), ArchiApiFindingKind::ApiSignatureMismatch),
-        0,
-        "nullable 分支同样不假阳"
-    );
-
-    // ③ 对照：契约不写可选 → 报 1 条
-    let required = build(json!({"name": "input", "schema": {"type": "string"}}));
-    required.touch_entry("src/alpha");
-    assert_eq!(
-        count(&required.run(), ArchiApiFindingKind::ApiSignatureMismatch),
-        1,
-        "契约不可选而代码可选 → 该报 ④"
-    );
-}
-
-/// 边界（AC-21 ③⑤ / D43 源码自证）：判据侧零本地位置表、零本地归一函数、零语言文本形
-/// 字面量、对 `anyOf` / `null` 零直接匹配；契约侧签名一律经 `extract::signature_of`。
-#[test]
-fn 判据侧零本地归一() {
-    let source = include_str!("check.rs");
-    assert!(
-        !source.contains("enum Position"),
-        "判据侧零本地位置表（只 `use extract::Position`）"
-    );
-    assert!(
-        !source.contains("Position::"),
-        "判据侧零位置分派（nullable 只经 `extract::schema_type`）"
-    );
-    assert!(
-        !source.contains("normalize_schema") && !source.contains("contract_signature"),
-        "零本地归一函数（MUST NOT 各拼一份）"
-    );
-    assert!(
-        !source.contains("\"anyOf\"")
-            && !source.contains("\"oneOf\"")
-            && !source.contains("\"null\""),
-        "对 nullable 关键字零直接匹配（只经 `extract::schema_type`）"
-    );
-    for literal in [
-        "\"&str\"",
-        "\"Vec<\"",
-        "\"Option<\"",
-        "\"BTreeMap<\"",
-        "\"Record<\"",
-    ] {
-        assert!(
-            !source.contains(literal),
-            "判据侧零语言文本形字面量 {literal}"
-        );
-    }
-    // 契约侧签名的唯一消费点（恰 1 处调用，不重复取数）
-    assert_eq!(
-        source.matches("extract::signature_of(").count(),
-        1,
-        "契约侧签名一律经 `extract::signature_of`（恰 1 处消费）"
     );
 }
 
@@ -3081,8 +2763,8 @@ fn 声明支首错短路逐档一条() {
     );
 }
 
-/// 边界（首错短路 · 一致性序）：`apiMissing` + `apiSignatureMismatch` +
-/// `apiConstructorDeclared` 同场 → 只留 `apiMissing`；三者各自单独在场时各一条。
+/// 边界（首错短路 · 一致性序）：`apiMissing` + `apiConstructorDeclared` 同场 →
+/// 只留 `apiMissing`；两者各自单独在场时各一条。
 #[test]
 fn 一致性三档首错即停() {
     let fqn = "App.Core.Alpha";
@@ -3286,7 +2968,7 @@ fn category_of八分组封闭() {
         (ArchiApiFindingKind::ApiUnexpected, "entry"),
         (ArchiApiFindingKind::ApiMissing, "contract"),
         (ArchiApiFindingKind::ApiUndeclared, "contract"),
-        (ArchiApiFindingKind::ApiSignatureMismatch, "signature"),
+        (ArchiApiFindingKind::ApiRelationMismatch, "relation"),
         (ArchiApiFindingKind::ApiShadowing, "reexport"),
         (ArchiApiFindingKind::ApiRefMissing, "reexport"),
         (ArchiApiFindingKind::ApiNestedCrossCrate, "nesting"),
@@ -3314,10 +2996,10 @@ fn category_of八分组封闭() {
             "entry",
             "nesting",
             "reexport",
-            "schema",
-            "signature"
+            "relation",
+            "schema"
         ],
-        "值域恰八分组（`schema` 单成员）"
+        "值域恰八分组（`relation` / `schema` 各单成员）"
     );
     for kind in ArchiApiFindingKind::ALL {
         let word = category_of(kind);
@@ -4049,8 +3731,8 @@ fn 构造器判据空与规模输入() {
     assert!(blank.run().is_empty(), "元素 path 为空 ⇒ 早退零条");
 }
 
-/// 回归（首错短路不变）：`apiMissing` + `apiSignatureMismatch` + `apiConstructorDeclared`
-/// 同场 ⇒ 只留 `apiMissing`（元素锚点每元素至多一条）。
+/// 回归（首错短路不变）：`apiMissing` + `apiConstructorDeclared` 同场 ⇒ 只留
+/// `apiMissing`（元素锚点每元素至多一条）。
 #[test]
 fn 首错短路只留实现缺失() {
     let fqn = "App.Core.Alpha";
@@ -4165,7 +3847,7 @@ fn not_on_disk命中形态与档位不变() {
     assert_eq!(
         crate::drift::report::severity(finding.kind, true).as_str(),
         "warn",
-        "`apiEntryMissing` 仍 warn 档（`apiMissing` / `apiSignatureMismatch` 才是 error）"
+        "`apiEntryMissing` 仍 warn 档（`apiMissing` 才是 error）"
     );
     assert_eq!(finding.category, "entry", "分类不变");
     assert_eq!(
@@ -4219,6 +3901,7 @@ fn judge(fqn: &str, definition: Option<Value>, symbols: Vec<ApiSymbol>) -> Vec<A
     check(ApiCheckInput {
         root: temp.root(),
         elements: &elements,
+        relations: &[],
         contracts: &contracts,
         schemas: &schemas,
         symbols: &symbol_map,
@@ -4391,6 +4074,7 @@ fn 坏形态在装载期停摆() {
     let findings = check(ApiCheckInput {
         root: temp.root(),
         elements: &[],
+        relations: &[],
         contracts: &[],
         schemas: &schemas,
         symbols: &symbols,
@@ -4403,10 +4087,11 @@ fn 坏形态在装载期停摆() {
     );
 }
 
-/// 正常（AC6 词汇零变化）：`ALL` 十值、`severity()` 三档（`error` 恰 `apiMissing` +
-/// `apiSignatureMismatch`、`off` 恰 `apiUndeclared`）、`category_of` 七值逐字不变。
+/// 正常（AC6 词汇两处变化）：`ALL` 十一值、`severity()` 三档（`error` 恰 `apiMissing` +
+/// P1 六项；`apiSignatureMismatch` 退役、`apiRelationMismatch` 补位）、`category_of`
+/// 八分组逐字不变。
 #[test]
-fn 判据词汇十值三档七分类零变化() {
+fn 判据词汇十一值三档八分类() {
     assert_eq!(ArchiApiFindingKind::ALL.len(), 11, "词汇十一值封闭");
 
     let error_tier: Vec<&str> = ArchiApiFindingKind::ALL
@@ -4418,14 +4103,14 @@ fn 判据词汇十值三档七分类零变化() {
         error_tier,
         vec![
             "apiMissing",
-            "apiSignatureMismatch",
             "apiUnexpected",
             "apiShadowing",
             "apiRefMissing",
             "apiNestedCrossCrate",
-            "apiConstructorDeclared"
+            "apiConstructorDeclared",
+            "apiRelationMismatch"
         ],
-        "有代码时 `error` 档 = P3 两项 + P1 五项（按 ALL 序）"
+        "有代码时 `error` 档 = P3 一项 + P1 六项（按 ALL 序）"
     );
 
     let without_code_error: Vec<&str> = ArchiApiFindingKind::ALL
@@ -4440,9 +4125,10 @@ fn 判据词汇十值三档七分类零变化() {
             "apiShadowing",
             "apiRefMissing",
             "apiNestedCrossCrate",
-            "apiConstructorDeclared"
+            "apiConstructorDeclared",
+            "apiRelationMismatch"
         ],
-        "无代码时只剩 P1 五项（P3 降为 warn「未激活」）"
+        "无代码时只剩 P1 六项（P3 降为 warn「未激活」）"
     );
 
     let warn_tier = ArchiApiFindingKind::ALL
@@ -4469,10 +4155,10 @@ fn 判据词汇十值三档七分类零变化() {
             "entry",
             "nesting",
             "reexport",
-            "schema",
-            "signature"
+            "relation",
+            "schema"
         ],
-        "分类恰七值（零新增分组）"
+        "分类恰八分组（`signature` 退役、`relation` 补位）"
     );
     assert_eq!(
         category_of(ArchiApiFindingKind::ApiMissing),
@@ -4684,5 +4370,156 @@ fn 检查期不见越界与重复两成因() {
     assert!(
         source.contains("EntryProblem::Malformed") && source.contains("EntryProblem::NotOnDisk"),
         "两值理由各一臂"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// 关系名字 / 类别（class 导出面）与内部定义
+// ---------------------------------------------------------------------------
+
+/// 正向 / 异常（`apiRelationMismatch`）：公共 class 只许进 `apis`；未导出的内部 class
+/// 不可作关系名。存量关系名字（函数 / pure type 的代码事实名）不在本判据射程内。
+#[test]
+fn 关系名字按class导出面判类别与内部() {
+    let target = "App.Core.Beta";
+    let source = "App.Core.Alpha";
+    let schema = json!({
+        "$id": format!("{target}.schema.json"),
+        "title": target,
+        "$defs": {
+            "Widget": {"type": "object", "x-class": true, "properties": {}},
+            "Hidden": {"type": "object", "x-class": true, "properties": {}},
+        },
+        "properties": {
+            "Widget": {"$ref": "#/$defs/Widget"},
+        }
+    });
+    let contract = Contract::from_schema(target, &format!("{target}.schema.json"), &schema);
+    let fixture = Fixture::new("relation-mismatch")
+        .with_element(element(source, &["src/alpha/"]))
+        .with_element(element(target, &["src/beta/"]))
+        .with_contract_schema(contract, &schema)
+        .with_relation(source, target, &["Widget"], &[])
+        .with_relation(source, target, &[], &["Widget", "Hidden"]);
+
+    let findings = fixture.run();
+    let relation: Vec<&ArchiApiFinding> = findings
+        .iter()
+        .filter(|finding| finding.kind == ArchiApiFindingKind::ApiRelationMismatch)
+        .collect();
+    assert_eq!(relation.len(), 2, "类别错位 + 内部定义各一条：{findings:?}");
+    assert!(
+        relation
+            .iter()
+            .any(|finding| finding.message.contains("Widget")
+                && finding.message.contains("只许出现在 `apis`")),
+        "公共 class 进 `types` ⇒ 类别错位：{relation:?}"
+    );
+    assert!(
+        relation
+            .iter()
+            .any(|finding| finding.message.contains("Hidden")
+                && finding.message.contains("内部 class")),
+        "内部 class ⇒ 未导出 / 内部：{relation:?}"
+    );
+    for finding in &relation {
+        assert_eq!(finding.category, "relation", "分类 = relation");
+        assert_eq!(finding.element.as_deref(), Some(source), "归属引入方");
+        assert_eq!(finding.target.as_deref(), Some(target), "target = 目标元素");
+        assert_eq!(finding.tier, ApiFindingSeverity::Error, "P1 恒 error");
+    }
+}
+
+/// 边界：公共 class 进 `apis` ⇒ 零关系判据；内部 class 不跑公共实现检查
+/// （`apiMissing` 零条，编译器兜底）。
+#[test]
+fn 内部class不进公共实现面() {
+    let fqn = "App.Core.Alpha";
+    let schema = json!({
+        "$id": format!("{fqn}.schema.json"),
+        "title": fqn,
+        "$defs": {
+            "Widget": {"type": "object", "x-class": true, "properties": {}},
+            "Hidden": {"type": "object", "x-class": true, "properties": {}},
+        },
+        "properties": {
+            "Widget": {"$ref": "#/$defs/Widget"},
+        }
+    });
+    let contract = Contract::from_schema(fqn, &format!("{fqn}.schema.json"), &schema);
+    assert_eq!(contract.public_classes.len(), 1, "只有 Widget 是公共 class");
+    let fixture = Fixture::new("internal-class")
+        .with_element(element(fqn, &["src/alpha/"]))
+        .with_element(element("App.Core.Beta", &["src/beta/"]))
+        .with_contract_schema(contract, &schema)
+        .with_relation(fqn, fqn, &["Widget"], &[]);
+
+    let findings = fixture.run();
+    assert_eq!(
+        count(&findings, ArchiApiFindingKind::ApiMissing),
+        0,
+        "内部 class 不跑公共实现检查（编译器兜底）：{findings:?}"
+    );
+    assert_eq!(
+        count(&findings, ArchiApiFindingKind::ApiRelationMismatch),
+        0,
+        "公共 class 进 apis 合法：{findings:?}"
+    );
+}
+
+/// 异常：跨元素 `$ref` 指向目标元素的**内部**定义 ⇒ `apiRefMissing`（未导出 / 内部）。
+#[test]
+fn 跨元素ref指向内部定义即报() {
+    let parent = "App.Core.Alpha";
+    let child = "App.Core.Alpha.Beta";
+    let child_schema = json!({
+        "$id": format!("{child}.schema.json"),
+        "title": child,
+        "$defs": {
+            "Hidden": {"type": "object", "x-class": true, "properties": {}},
+        },
+        "properties": {}
+    });
+    let reference = format!(
+        "{}{}.schema.json#/$defs/Hidden",
+        paths::ref_relative(parent, child),
+        paths::leaf_name(child)
+    );
+    let parent_schema = json!({
+        "$id": format!("{parent}.schema.json"),
+        "title": parent,
+        "$defs": {
+            "Proxy": {"$ref": reference},
+        },
+        "properties": {
+            "Proxy": {"$ref": "#/$defs/Proxy"},
+        }
+    });
+    let parent_contract =
+        Contract::from_schema(parent, &format!("{parent}.schema.json"), &parent_schema);
+    let child_contract =
+        Contract::from_schema(child, &format!("{child}.schema.json"), &child_schema);
+
+    let fixture = Fixture::new("ref-internal")
+        .with_element(element(parent, &["src/alpha/"]))
+        .with_element(element(child, &["src/alpha/beta/"]))
+        .with_contract_schema(parent_contract, &parent_schema)
+        .with_contract_schema(child_contract, &child_schema);
+
+    let findings = fixture.run();
+    let ref_missing: Vec<&ArchiApiFinding> = findings
+        .iter()
+        .filter(|finding| finding.kind == ArchiApiFindingKind::ApiRefMissing)
+        .collect();
+    assert_eq!(ref_missing.len(), 1, "恰一条：{findings:?}");
+    assert!(
+        ref_missing[0].message.contains("Hidden") && ref_missing[0].message.contains("内部定义"),
+        "文案点名未导出的定义与理由：{}",
+        ref_missing[0].message
+    );
+    assert_eq!(
+        ref_missing[0].target.as_deref(),
+        Some(child),
+        "target = 子元素"
     );
 }

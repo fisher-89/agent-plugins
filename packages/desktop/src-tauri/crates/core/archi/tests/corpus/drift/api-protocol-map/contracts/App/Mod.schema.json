@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "App.Mod.schema.json",
+  "title": "App.Mod",
+  "$defs": {
+    "Widget": {
+      "type": "object",
+      "x-class": true,
+      "properties": {}
+    }
+  },
+  "properties": {
+    "Widget": {
+      "$ref": "#/$defs/Widget"
+    }
+  }
+}

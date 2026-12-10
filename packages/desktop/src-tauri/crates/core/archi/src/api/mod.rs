@@ -43,6 +43,7 @@ use crate::drift::fact::ElementFacts;
 use crate::drift::report::ArchiApiFinding;
 use crate::dto::{
     ApiStatus, ArchiApiCheck, ArchiApiMeta, ArchiApiRef, ArchiApiWriteOutcome, ArchiElement,
+    ArchiRelation, ElementKind,
 };
 
 // 出口面只留 `lib.rs` 的逐名 `pub use`（D60）：本文件只 `use` 自己消费的名字。
@@ -57,7 +58,7 @@ use extract::{ApiSymbol, ApiSymbolKind, ApiType};
 pub enum ApiError {
     /// 读盘失败（接口定义文件存在但不可读 / 被目录占位）
     Io(String),
-    /// 接口定义非法（身份 / 键空间 / 形态 / 镜像 / `$ref` 前缀 / 顶层键 / 名字 / `$defs` 规则）
+    /// 接口定义非法（身份 / 键空间 / 形态 / 导出一致 / `$ref` 前缀 / 顶层键 / 名字 / `$defs` 规则）
     Contract(String),
     /// 元素入参非法（FQN 不存在 / 无可用入口 / 语言不可判）或元素表不可得
     /// （模型结构性错，见 [`elements_of`]——不新增第四变体，D20 的封闭三值不动）
@@ -160,6 +161,8 @@ pub struct ApiCheckInput<'a> {
     pub root: &'a Path,
     /// 模型元素表（`path` 非空者参与判据）
     pub elements: &'a [ArchiElement],
+    /// 模型关系表（关系名字 / 类别判据的输入；空表 ⇒ 零条）
+    pub relations: &'a [ArchiRelation],
     /// 已装载的接口投影
     pub contracts: &'a [Contract],
     /// FQN → 接口定义原文（`$defs` 只读这里，MUST NOT 并读文档正文）
@@ -306,12 +309,14 @@ pub fn artifact_check(root: &Path) -> Result<ArchiApiCheck, ApiError> {
 pub fn findings(
     root: &Path,
     elements: &[ArchiElement],
+    relations: &[ArchiRelation],
     facts: &ElementFacts,
 ) -> Result<Vec<ArchiApiFinding>, ApiError> {
     let snapshot = load_contracts(root, elements)?;
     Ok(check(ApiCheckInput {
         root,
         elements,
+        relations,
         contracts: &snapshot.contracts,
         schemas: &snapshot.schemas,
         symbols: &snapshot.symbols,
@@ -449,6 +454,9 @@ pub fn render_all(root: &Path, snapshot: &ApiSnapshot) -> Result<Vec<GeneratedFi
         let target = EmitTarget {
             kind,
             form,
+            // 可见性分档的唯一来源：`package` = 公共边界（`pub use`），`module` /
+            // `composite` = crate 内部（`pub(crate) use`）。生成物类型本身恒 `pub`。
+            is_public: element.kind == ElementKind::Package,
             modules: module_refs(contract, &elements, kind),
         };
         let content =
@@ -810,6 +818,9 @@ fn module_refs(
             ModuleRef {
                 name,
                 module_path: paths::rust_module_path(&element_root),
+                // 透传可见性跟随**目标**元素：内部 module 的类型只做 crate 内重导出，
+                // 不因某个 package 引用它而变成外部可见。
+                is_public: element.kind == ElementKind::Package,
             },
         );
     }

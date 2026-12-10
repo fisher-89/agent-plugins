@@ -54,6 +54,7 @@ fn target(kind: GeneratedKind) -> EmitTarget {
             GeneratedKind::Rust => EntryForm::Crate,
             GeneratedKind::TypeScript => EntryForm::SingleFile,
         },
+        is_public: true,
         modules: sample_modules(),
     }
 }
@@ -67,6 +68,7 @@ fn sample_modules() -> BTreeMap<String, ModuleRef> {
         ModuleRef {
             name: "Input".to_owned(),
             module_path: "crate::input".to_owned(),
+            is_public: true,
         },
     );
     modules
@@ -590,9 +592,9 @@ fn render_target的x_class警告不进报告面() {
     );
 }
 
-/// 正向（统一导出模型）：`x-class` 的字段在 `verify_defs` 合法；Rust 侧结构字段 + inherent
-/// 访问器、TS 侧 `readonly` 属性。源码自证：`emit/` 内零 `$defs` 判错分支，required-字段
-/// 判据只在 `schema.rs`。
+/// 正向（统一导出模型）：`x-class` 的字段在 `verify_defs` 合法；Rust 侧 `pub(crate)`
+/// 结构字段（零访问器）、TS 侧可变属性。源码自证：`emit/` 内零 `$defs` 判错分支，
+/// required-字段判据只在 `schema.rs`。
 #[test]
 fn render_target渲染类字段且判据只在schema() {
     let source = mirrored_schema_text(
@@ -615,9 +617,12 @@ fn render_target渲染类字段且判据只在schema() {
     )
     .expect("Rust 渲染应成功");
     assert!(
-        rust_text.contains("    pub(crate) count: i64,\n")
-            && rust_text.contains("pub fn count(&self) -> &i64"),
-        "Rust 侧字段 → struct 字段 + inherent 访问器：\n{rust_text}"
+        rust_text.contains("    pub(crate) count: i64,\n"),
+        "Rust 侧字段 → `pub(crate)` struct 字段：\n{rust_text}"
+    );
+    assert!(
+        !rust_text.contains("pub fn count(&self)"),
+        "字段不再产 inherent 访问器（读面归 schema 显式方法）：\n{rust_text}"
     );
 
     let ts_text = render_target(
@@ -629,8 +634,8 @@ fn render_target渲染类字段且判据只在schema() {
     )
     .expect("TS 渲染应成功");
     assert!(
-        ts_text.contains("  readonly count: number;\n"),
-        "TS 侧字段 → `readonly` 属性：\n{ts_text}"
+        ts_text.contains("  count: number;\n"),
+        "TS 侧字段 → 可变属性（schema 属性即全公开）：\n{ts_text}"
     );
 
     // 源码自证：`emit/` 内零 `x-class` 判错分支（判据只在 schema.rs）
@@ -695,6 +700,7 @@ fn render_target的emit_target三字段面() {
     let module = ModuleRef {
         name: "archi".to_owned(),
         module_path: "crate::archi".to_owned(),
+        is_public: true,
     };
     assert_eq!(module.name, "archi");
     assert_eq!(module.module_path, "crate::archi");
@@ -705,6 +711,7 @@ fn render_target的emit_target三字段面() {
     let emit_target = EmitTarget {
         kind: GeneratedKind::Rust,
         form: EntryForm::Crate,
+        is_public: true,
         modules: modules.clone(),
     };
     assert_eq!(emit_target.modules.len(), 1, "查表键 = 目标 FQN");
@@ -855,12 +862,12 @@ fn render_target的modules查不到目标即退化() {
     );
 }
 
-/// 正向（**D40 / D41 / D58**）：三字段承载——`EmitTarget` 的 `kind` / `form` /
-/// `modules` 齐备且可构造；`ModuleRef { name, module_path }` 两字段可独立读取（TS 侧
-/// 只读 `name`、Rust 侧只读 `module_path`）；`form` 由调用方传入，本文件零
-/// `paths::entry_form` 调用（渲染器零 IO）。
+/// 正向（**D40 / D41 / D58**）：四字段承载——`EmitTarget` 的 `kind` / `form` /
+/// `is_public` / `modules` 齐备且可构造；`ModuleRef { name, module_path, is_public }`
+/// 三字段可独立读取（TS 侧读 `name`、Rust 侧读 `module_path` / `is_public`）；`form`
+/// 由调用方传入，本文件零 `paths::entry_form` 调用（渲染器零 IO）。
 #[test]
-fn render_target的emit_target三字段承载() {
+fn render_target的emit_target四字段承载() {
     let source = include_str!("mod.rs");
     let start = source
         .find("pub struct EmitTarget {")
@@ -875,8 +882,8 @@ fn render_target的emit_target三字段承载() {
         .collect();
     assert_eq!(
         fields,
-        vec!["kind", "form", "modules"],
-        "`EmitTarget` 恰三字段且序稳定（D58）"
+        vec!["kind", "form", "is_public", "modules"],
+        "`EmitTarget` 恰四字段且序稳定（D58）"
     );
 
     let module_start = source
@@ -892,8 +899,8 @@ fn render_target的emit_target三字段承载() {
         .collect();
     assert_eq!(
         module_fields,
-        vec!["name", "module_path"],
-        "`ModuleRef` 恰两字段（两个不同事实，MUST NOT 合一）"
+        vec!["name", "module_path", "is_public"],
+        "`ModuleRef` 恰三字段（两个路径事实 + 一个可见性位）"
     );
 
     assert!(
@@ -906,11 +913,13 @@ fn render_target的emit_target三字段承载() {
         ModuleRef {
             name: "a".to_owned(),
             module_path: "crate::a".to_owned(),
+            is_public: true,
         },
     );
     let emit_target = EmitTarget {
         kind: GeneratedKind::Rust,
         form: EntryForm::Crate,
+        is_public: true,
         modules,
     };
     assert_eq!(emit_target.kind, GeneratedKind::Rust);

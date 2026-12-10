@@ -106,7 +106,7 @@
 
 契约判据的正确性 SHALL 以**报告数逐项对拍**验证（存量债务即验证语料），并 SHALL 有语料守护：
 
-- **基线表（本仓当前读数；分母 = `path` 非空的 **49** 个元素）**：`docMissing` **38**（35 = `api = declared` 且派生 md 不在盘；3 = `api = none` 且派生 md 不在盘——单成因，两侧按 `api` 分列只为可追溯）、`apiEntryMissing` **0**、`apiMissing` **0**、`apiSignatureMismatch` **0**、`apiUnexpected` **0**、其余五值各 **0**、`apiUndeclared` 不适用（`off`）；`status = clean`、`passed = true`（38 条全 `warn` 且 `docMissing` 不纳管）。
+- **基线表（本仓当前读数；分母 = `path` 非空的 **49** 个元素）**：`docMissing` **38**（35 = `api = declared` 且派生 md 不在盘；3 = `api = none` 且派生 md 不在盘——单成因，两侧按 `api` 分列只为可追溯）、`apiEntryMissing` **0**、`apiMissing` **0**、`apiRelationMismatch` **0**、`apiUnexpected` **0**、其余五值各 **0**、`apiUndeclared` 不适用（`off`）；`status = clean`、`passed = true`（38 条全 `warn` 且 `docMissing` 不纳管）。
 - **该段的三项性质必须与原话一起写**：
   1. **词汇收缩不改读数**：删掉的三值在本仓读数均为 0，故**条数与构成不变**；
   2. **38 = 49 − 11**：11 个元素的两份资产都在盘（文档 + 接口），38 个元素缺文档（其中 35 个还缺接口）；
@@ -114,7 +114,7 @@
 - **历史链（八段，逐段成因在案）**：`28 + 13 = 41`（入口靠探测）→ `15 + 26 = 41`（入口判据落地）→ `12 + 27 = 39`（数据面换段）→ `12 + 29 = 41`（共享组件补建元素）→ `0 + 41 = 41`（前端目录根补入口）→ `0 + 43 = 43`（形态①改名 + `api = none` 两元素入面，分母 44）→ `0 + 35 = 35`（分母 +1 的组件元素 + 10 份契约在盘）→ `0 + 36 = 36`（分母 46、`api = none` 三元素入面）→ **`0 + 38 = 38`（本变更：分母 46 → 49，契约在盘 10 → 11）**。末段 MUST NOT 被写成「文档债上升」——它是**分母 +3 与契约 +1 的净值**（三新增元素里一带有接口文档、二没有）。
 - **判定口径**：报告数与基线表**逐项相等**即「检查能正确提示」。多于基线 = 假阳，少于基线 = 假阴，两者都是检查器缺陷——MUST NOT 以「报告少就是代码干净」自我解释；本段总数与分母都变过，故必须**逐 `kind` 对**，不能只看总数。
 - **基线须显式留痕**：数字写入 change 报告（`reports/`）与实现期实测对照；数字变更 SHALL 在报告内说明成因，MUST NOT 直接在代码里改期望数。基线表本身**不写进断言**（易随元素增减漂移），断言只锚定「实现期留痕的实测表与报告逐项相等」。
-- **语料守护（两层，各有 owner，本变更不新增文件）**：① **判定面逐判据用例**由 `crates/core/archi/src/api/**` 的既有 sidecar 用例承担（十值各自正反例、两支互斥与首错、pair 锚点三条、签名归一、嵌套与透传、生成物渲染两侧键集一致）；用例 MUST 落在既有 sidecar 内，**MUST NOT 新增 `api/**` 文件**。② **crate 级报告面语料**沿既有 `tests/corpus/drift/` + `tests/golden_test.rs` 的 `DRIFT_CASES` 登记面驱动，快照为 `expected/<case>.<mode>.json`；既有 `api-mismatch` case SHALL 保持非空 `apiFindings`；新增 case 未登记即红。golden 更新 SHALL 沿既有 `DESKTOP_GOLDEN_REWRITE=1` 显式重写并人工确认。
+- **语料守护（两层，各有 owner，本变更不新增文件）**：① **判定面逐判据用例**由 `crates/core/archi/src/api/**` 的既有 sidecar 用例承担（十一值各自正反例、两支互斥与首错、pair 锚点四条（含关系名字 / 类别）、嵌套与透传、生成物渲染两侧键集一致）；用例 MUST 落在既有 sidecar 内，**MUST NOT 新增 `api/**` 文件**。② **crate 级报告面语料**沿既有 `tests/corpus/drift/` + `tests/golden_test.rs` 的 `DRIFT_CASES` 登记面驱动，快照为 `expected/<case>.<mode>.json`；既有 `api-class-missing` case SHALL 保持非空 `apiFindings`（公共 class 缺实现 → `apiMissing`）；`apiSignatureMismatch` 退役，class 成员 / 签名归编译器（`E0046` / `E0053`）；新增 case 未登记即红。golden 更新 SHALL 沿既有 `DESKTOP_GOLDEN_REWRITE=1` 显式重写并人工确认。
 - **首错改写与词汇收缩会改动金样读数**：三值删除后，含这三种判据的 case 条目数下降乃**预期**；每条变化 SHALL 在 change 留痕中说明成因。代码注释里「与 ① 独立、MUST NOT 与 ② 双报」一类纪律句 MUST 同批改写。
 - **MUST NOT 把本仓模型与资产塞进 crate 语料**逐字沿用；`reports/archi/` 是门禁运行时产物（不入库、不作判红面）。
 - **末行归零的前提（必须说准）**：「全 0」的前提是**按现有实现写接口定义**——schema 里只声明已有的 op / 类型，未写的归 `apiUndeclared`（`off`，不产出）。若反过来「先写 schema 再补实现」，`apiMissing`（`error`）会立刻红——这正是 `error` 档的用途。
@@ -162,7 +162,7 @@
 - **THEN** 三种情形各报红并点名该 case（缺失键 MUST NOT 静默补默认值）；golden 变更只经 `DESKTOP_GOLDEN_REWRITE=1` 显式重写并人工确认
 
 
-### Requirement: 契约判据词汇封闭十值与开放分类
+### Requirement: 契约判据词汇封闭十一值与开放分类
 
 契约判据 SHALL 归入**平行封闭枚举** `ArchiApiFindingKind`（**十一值**，线格式 camelCase），MUST NOT 并入既有 `ArchiDriftKind`：
 
@@ -171,7 +171,7 @@
 | `ApiEntryMissing` | `apiEntryMissing` | **该元素没有可用入口**：`entry` 未声明（`Absent(Undeclared)`）**或**判为不可用（形态非法 / 文件不在盘上，`Invalid(_)`）——越界与同入口已搬装载期为 `entryOutsidePath` / `duplicatePath`，检查期不可达。解析链与四条判据见 `desktop-archi-api`「生成物落点与入口查找」 | `entry` |
 | `ApiMissing` | `apiMissing` | **有约定无兑现**：接口定义的 `properties` / `$defs` 声明的 op / 类型在代码里不存在 | `contract` |
 | `ApiUndeclared` | `apiUndeclared` | 代码有 `external` 面但接口未声明（**唯一完备性判据**；本变更起 `warn`，见「判据级档位」） | `contract` |
-| `ApiSignatureMismatch` | `apiSignatureMismatch` | 接口签名与代码签名（归一后）不一致 | `signature` |
+| `ApiRelationMismatch` | `apiRelationMismatch` | 关系 `apis` / `types` 的名字不是目标元素的公共导出（未导出 / 内部），或类别错位（公共 class 只许进 `apis`）。本变更只覆盖 class 导出面；存量关系名字分期迁移 | `relation` |
 | `ApiUnexpected` | `apiUnexpected` | 留白被违反（**单形态**）：`api = none` 而 `<叶段>.schema.json` 在盘 | `entry` |
 | `ApiShadowing` | `apiShadowing` | 父 `$defs` 与子元素 `$defs` 类型名交集非空 | `reexport` |
 | `ApiRefMissing` | `apiRefMissing` | 跨模块 `$ref` 目标缺失 / 目标未 `declared` / 非直接子元素 | `reexport` |
@@ -183,7 +183,7 @@
 - **`schemaMissing` 的三条边界（防与留白混淆）**：① 空 schema 在盘 ⇒ `present = true`、零判据（它是「看过、确实没有要声明的接口」的机器可读版本）；② 文件缺 ⇒ 本值一条（不再以「零判据」表达，基线「schemaMissing 归后续 change，本期以停摆 / 跳过表达」的口径**作废**）；③ schema 在盘但装载校验失败 ⇒ 仍是 `ApiError` **停摆**（整份报告不产出），MUST NOT 产出半真 `apiFindings`。
 - **`docMissing` 与 `schemaMissing` 各自独立成条**：同一元素可同时报两条（两份资产的独立缺口），MUST NOT 互相遮蔽、MUST NOT 合并为一条；这一条是本变更对「同元素只一条」纪律的**显式豁免点**，理由是该纪律服务「同一个缺口不双报」（对象唯一），而文档与接口是两个对象。
 - **`apiUnexpected` 保留**：`api` 二值字段本变更不动，故「声明无接口面却在盘」仍是自相矛盾（P1、恒 `error`）；其退役随 `api` 字段收缩（`archi-model-field-shrink`）。
-- **`category` SHALL 仍为开放值集字符串（MUST NOT 设枚举、MUST NOT 设 `ALL`）**，取值集**扩为八值**：`entry`（`apiEntryMissing` / `apiUnexpected`）/ `contract`（`apiMissing` / `apiUndeclared`）/ `signature`（`apiSignatureMismatch`）/ `reexport`（`apiShadowing` / `apiRefMissing`）/ `nesting`（`apiNestedCrossCrate`）/ `constructor`（`apiConstructorDeclared`）/ `doc`（`docMissing`）/ **`schema`（`schemaMissing`）**。MUST NOT 把 `schemaMissing` 塞进 `doc` 组（两组由前端 chip 聚合，混组会让「接口债」被读成「文档债」）。
+- **`category` SHALL 仍为开放值集字符串（MUST NOT 设枚举、MUST NOT 设 `ALL`）**，取值集**扩为八值**：`entry`（`apiEntryMissing` / `apiUnexpected`）/ `contract`（`apiMissing` / `apiUndeclared`）/ **`relation`（`apiRelationMismatch`）** / `reexport`（`apiShadowing` / `apiRefMissing`）/ `nesting`（`apiNestedCrossCrate`）/ `constructor`（`apiConstructorDeclared`）/ `doc`（`docMissing`）/ **`schema`（`schemaMissing`）**。MUST NOT 把 `schemaMissing` 塞进 `doc` 组（两组由前端 chip 聚合，混组会让「接口债」被读成「文档债」）。
 - **`ALL` 与 `as_str` / `severity` 三方对拍**：`ArchiApiFindingKind::ALL: [Self; 11]` SHALL 与 `as_str` 逐值对拍、与 `severity(kind, _)` 的取值面相容（每个变体都有派生结果）；新增变体未补入 `ALL`（长度断言）即测试红。
 - **条目形状**：`ArchiApiFinding { kind, category, element, target, message, occurrences }` 逐字不变（`occurrences` 复用 `ArchiDriftOccurrence`）。
 
@@ -227,7 +227,7 @@
 - **WHEN** 遍历十一判据值并取 `category_of`
 - **THEN** 八组各自至少一个成员（`doc` 只剩 `docMissing`、`schema` 只有 `schemaMissing`）；无第九值、无空串、无空组；`apiUnexpected` 仍落 `entry`、`apiConstructorDeclared` 仍落 `constructor`
 
-### Requirement: 十判据的定义与求值互斥顺序
+### Requirement: 十一判据的定义与求值互斥顺序
 
 检查 SHALL 对每个 **`path` 非空**的元素求值，顺序固定、分两段——**并列段（不短路）+ 实现段（单支首错）**：
 
@@ -239,13 +239,13 @@
                      （**本变更：由实现段 ② 提升为并列段 ⓒ**）
 
 实现段（单支首错；资产不在盘则相应步骤无对象）
-  ① schema 不在盘 ⇒ 实现段短路（无声明集可判；MUST NOT 报 apiMissing / apiSignatureMismatch）
-  ② apiMissing      schema 在盘时：接口声明 op / `$defs` 类型而代码导出集里没有
-  ③ 一致性判据      schema 在盘时：apiSignatureMismatch / apiConstructorDeclared
+  ① schema 不在盘 ⇒ 实现段短路（无声明集可判；MUST NOT 报 apiMissing）
+  ② apiMissing      schema 在盘时：接口声明 op / `$defs` 类型 / 公共 class 成员而代码导出集里没有
+  ③ 一致性判据      schema 在盘时：apiConstructorDeclared
   ④ apiUnexpected   `api = none` 而 `<叶段>.schema.json` 在盘（P1，排在该支第一位）
 
 pair 锚点（不进元素循环，与元素锚点并列、互不挤占）
-  ⓐ apiNestedCrossCrate → ⓑ apiRefMissing → ⓒ apiShadowing
+  ⓐ apiNestedCrossCrate → ⓑ apiRefMissing → ⓒ apiShadowing → ⓓ apiRelationMismatch
 ```
 
 - **`api = none` 元素的求值链（本变更重写）**：`apiUnexpected`（P1，在盘即报）→ `docMissing`（P4，并列段 ⓑ）→ `apiEntryMissing`（并列段 ⓒ，入口不可用时一条，warn）。它 MUST NOT 报 `apiMissing` / `schemaMissing`（无接口面期望、无声明集）；MUST NOT 因「无公共 API」跳过入口判据。
@@ -256,7 +256,7 @@ pair 锚点（不进元素循环，与元素锚点并列、互不挤占）
 - **实现段单支首错**：同一元素在该段内只产一条（②优先于③④、③优先于④）——因为它们判的是**同一个对象的同一类缺口进阶**。`apiEntryMissing` 仍 MUST NOT 收紧为 `error`：它报的是「判不了」而不是「判错了」（设计阶段的半成品是合法状态）；41 条 warn 不阻断 `passed`。
 - **④ 的位置**：`apiUnexpected` 与文档 / 接口是否在盘无关，恒 `error`；它在 `api = none` 支内排第一，理由与基线一致——不让「没文档」遮住「放错位置的接口」。
 - **ⓒ 的判定 SHALL 单点取自 `paths::entry_state`**：`Resolved` ⇒ 入口成立（零条）；`Absent(Undeclared)` / `Invalid(_)` ⇒ 一条 `apiEntryMissing`；`Absent(Disabled)` ⇒ 零条。判据面 MUST NOT 自行判文件存在性、MUST NOT 保留第二份入口探测、MUST NOT 由 `path` 类型推入口。
-- **③ 的声明集 / 导出集口径（逐字保留）**：声明集 = 接口 `properties` 的 `x-function` 键集（**构造器双向都不参与比对**；schema 不在盘 ⇒ 无声明集 ⇒ ②③ 零判据）；导出集 = 元素的 `external` 代码导出（Rust 经 `pub mod` 链或 `pub use` 白名单可达的 `pub fn`；TS 经**入口导出闭包**可达的导出，定义见 `desktop-archi-api`「TS 导出闭包的取数面」，本能力 MUST NOT 另立第二份口径）。签名比对 SHALL 在**归一后**进行（AST 归一单行、参数名与空白不参与）。
+- **③ 的声明集 / 导出集口径（逐字保留）**：声明集 = 接口 `properties` 的 `x-function` 键集（**构造器双向都不参与比对**；schema 不在盘 ⇒ 无声明集 ⇒ ②③ 零判据）；导出集 = 元素的 `external` 代码导出（Rust 经 `pub mod` 链或 `pub use` 白名单可达的 `pub fn` / trait impl 方法；TS 经**入口导出闭包**可达的导出，定义见 `desktop-archi-api`「TS 导出闭包的取数面」，本能力 MUST NOT 另立第二份口径）。实现的存在**按名字 + owner 判身份**（契约 `owner` 缺省 = 自由函数；有值 = 该类型的关联函数 / 方法）——签名与成员完整性归编译器（生成 trait 的 `E0046` / `E0053`、签名见证的 `E0308`），脚本不做归一化比较。
 - **`apiUndeclared` 只读 `<叶段>.schema.json` 的 `$defs` 键集**，MUST NOT 并读 markdown（markdown 无结构）；其声明集前提依赖 schema 在盘。
 - **pair 锚点的形状与内部序**逐字不变（nested → ref → shadowing）；pair 锚点 MUST NOT 引用 `Model.relations`。
 - **零第二份判定**：十一条判据 SHALL 只有一处实现（`crates/core/archi/src/api/check.rs`），命令面与门禁面 MUST NOT 各写一份。
@@ -267,10 +267,10 @@ pair 锚点（不进元素循环，与元素锚点并列、互不挤占）
 - **WHEN** 元素 schema 在案、入口存在，`properties` 声明 `parse` 与 `all_conclusions` 两个 op，代码只有 `parse`
 - **THEN** 报一条 `apiMissing`，点名 `all_conclusions`；同元素不再出第二条实现段判据（首错）
 
-#### Scenario: 签名归一后比对
+#### Scenario: class 成员 / 签名归编译器
 
-- **WHEN** 接口声明 `parse_cargo_test(input: string) -> SummaryReport`，代码把签名排成多行且参数名不同但类型序列相同
-- **THEN** 归一后判定一致、零 `apiSignatureMismatch`；把返回类型改为 `Vec<SummaryReport>` 时报一条并给出两侧归一签名
+- **WHEN** 接口声明公共 class `Widget`（构造 / 静态 / 方法）与 function `parse`，代码分别写 `impl WidgetProtocol for Widget` 与 `pub fn parse`，签名故意与契约不一致
+- **THEN** 判据面零 `apiMissing`（存在性 / 身份成立）且零签名判据（已退役）；签名不符由编译器报 `E0046` / `E0053` / `E0308`；脚本 MUST NOT 归一化比较签名
 
 #### Scenario: 构造器声明即契约自身矛盾
 
@@ -295,7 +295,7 @@ pair 锚点（不进元素循环，与元素锚点并列、互不挤占）
 #### Scenario: 入口不可用不遮蔽实现段（原「entry 优先互斥」换面）
 
 - **WHEN** 某 `api = declared` 元素无可用入口，schema 在案且 `properties` 声明了 2 个 op 而代码只导出 1 个
-- **THEN** 恰两条：`apiEntryMissing`（ⓒ，warn）+ `apiMissing`（实现段 ②，`error` 档，点名缺的 op）；同元素不出现 `apiUndeclared` / `apiSignatureMismatch`；入口债不再遮住实现债，反之亦然
+- **THEN** 恰两条：`apiEntryMissing`（ⓒ，warn）+ `apiMissing`（实现段 ②，`error` 档，点名缺的 op）；同元素不出现 `apiUndeclared`；入口债不再遮住实现债，反之亦然
 
 #### Scenario: 并列段并列
 
@@ -305,12 +305,12 @@ pair 锚点（不进元素循环，与元素锚点并列、互不挤占）
 #### Scenario: 实现段首错
 
 - **WHEN** 某元素 schema 在盘、派生 md 也在盘，入口可用且 `properties` 声明了 2 个 op 而代码只导出 1 个
-- **THEN** 只按实现段报首错（`apiMissing` 一条）；同元素不出现 `apiUndeclared` / `apiSignatureMismatch`，也不出现 `apiEntryMissing`（入口可用）
+- **THEN** 只按实现段报首错（`apiMissing` 一条）；同元素不出现 `apiUndeclared`，也不出现 `apiEntryMissing`（入口可用）
 
 #### Scenario: 接口未写即实现段短路
 
 - **WHEN** 某 `api = declared` 元素的派生 md 在盘而 schema 不在盘（入口存在、代码有导出）
-- **THEN** 该元素恰一条 `schemaMissing`，零 `apiMissing` / 零 `apiSignatureMismatch`（无声明集）
+- **THEN** 该元素恰一条 `schemaMissing`，零 `apiMissing`（无声明集）
 
 #### Scenario: none 支与 apiUnexpected 前置
 
@@ -329,12 +329,12 @@ pair 锚点（不进元素循环，与元素锚点并列、互不挤占）
 
 ### Requirement: error 档的修复路径唯一化
 
-`apiMissing` / `apiSignatureMismatch` 是唯二 `error` 档判据（能阻断归档：`passed = errors 空 ∧ model.structuralErrors 空 ∧ error 档 apiFindings 空`）。本变更 SHALL 把「两者怎么才能消失」写成唯一路径，使 `error` 档名副其实：
+`apiMissing` 是「声明有、实现无」的 `error` 档判据（能阻断归档：`passed = errors 空 ∧ model.structuralErrors 空 ∧ error 档 apiFindings 空`）；`apiRelationMismatch` 是模型关系与目标导出面矛盾的 P1 `error` 档判据（修复在模型 `apis` / `types` 或目标接口导出面）。本条 SHALL 把「实现缺口怎么才能消失」写成唯一路径，使 `error` 档名副其实：
 
-- **唯一合法修复 = 改代码追上契约**：两条判据的对象都是「接口定义已声明而代码未兑现」。故其修复动作 SHALL 恰为「改实现（导出 / 签名）使代码满足 `<叶段>.schema.json`」。该路径 MUST NOT 需要改契约、MUST NOT 需要改本能力的任何判据。
+- **唯一合法修复 = 改代码追上契约**：`apiMissing` 的对象是「接口定义已声明而代码未兑现」。故其修复动作 SHALL 恰为「改实现（导出 / 实现体）使代码满足 `<叶段>.schema.json`」。该路径 MUST NOT 需要改契约、MUST NOT 需要改本能力的任何判据。`apiRelationMismatch` 的修复路径不同：在模型关系里改引公共导出名（或先在目标接口导出）——两者 MUST NOT 互相冒充。
 - **改契约不再是修复路径**：实现相位对 `<archi_models_dir>/**` 的手改由**会话级相位锁**拒绝（锁面与拒串归 `desktop-write-protection`「会话级写入禁区（相位锁）」）⇒「改 schema 迎合代码」在结构上不可达。若实现方判定契约写错或不可实现，正确动作是 `backtrack` 回 `dev-design` 修订契约（或请用户改用架构页会话），此时该判据的消失属**契约变更的结果**，不属实现相位的修复动作。
-- **判据面零变化**：`ArchiApiFindingKind` 十值、`error` 恰两项、`docMissing` 恒 `warn` 且永不纳管、`status == errors ⟺ passed == false` 的不变量、报告并列槽位 `apiFindings` 与基线读数——全部逐字不改。本 requirement MUST NOT 引入新 kind、新 category、新档位或新的求值顺序。
-- **不得以「实现相位不能改契约」为由放松判据**：MUST NOT 把两条判据降档、MUST NOT 把 `error` 档移出 `passed`、MUST NOT 为「起草期生成的 `.i.rs` 在 implement 补齐之前编译不过」加白名单——`error` 档在 implement 期变红是**设计意图**（契约先行、实现跟上）。
+- **判据面词汇**：`ArchiApiFindingKind` 十一值、`error` 档 = `apiMissing` + P1 六项（含 `apiRelationMismatch`）、`docMissing` 恒 `warn` 且永不纳管、`status == errors ⟺ passed == false` 的不变量、报告并列槽位 `apiFindings`——逐字不改。签名判据（`apiSignatureMismatch`）退出词汇。
+- **不得以「实现相位不能改契约」为由放松判据**：MUST NOT 把判据降档、MUST NOT 把 `error` 档移出 `passed`、MUST NOT 为「起草期生成的 `.i.rs` 在 implement 补齐之前编译不过」加白名单——`error` 档在 implement 期变红是**设计意图**（契约先行、实现跟上）。
 
 #### Scenario: 实现未兑现时红且修复路径唯一
 
@@ -349,7 +349,7 @@ pair 锚点（不进元素循环，与元素锚点并列、互不挤占）
 #### Scenario: 判据与读数逐字不变
 
 - **WHEN** 对照变更前后的 `ArchiApiFindingKind::ALL`、`error` 档成员、`category` 七值、`passed` 三合取与基线读数
-- **THEN** 全部逐值相等（`error` 仍恰 `apiMissing` / `apiSignatureMismatch` 两项；`docMissing` 仍 `warn` 且不纳管；基线 `0 / 38`、分母 49 的口径不变）
+- **THEN** 全部逐值相等（`error` 档 = `apiMissing` + P1 六项；`docMissing` 仍 `warn` 且不纳管；基线 `0 / 38`、分母 49 的口径不变；签名判据已退役）
 
 ### Requirement: 透传条目退出 `apiMissing` 的类型面（判据读同一透传谓词）
 
@@ -357,7 +357,7 @@ pair 锚点（不进元素循环，与元素锚点并列、互不挤占）
 
 - **判据 SHALL 读同一谓词**：透传分类的唯一实现归 `desktop-archi-api`（定义在接口面，`apiMissing` 的类型面、`Contract` 投影与两个渲染器的分流共用它），本能力 MUST NOT 另写一份（例如「`$ref` 恰一键」这种局部判据——它会让「`$ref` + 注记」的条目重新掉回声明集）。
 - **注记不改变分类**：`description` / `$comment` / `title` / `examples` / `x-common` 与 `$ref` 并存时，该条目仍是透传条目，`apiMissing` 的读数与不带注记时**逐字相同**（注记不是定义，也不是断言）。
-- **判据面零新增**：`ArchiApiFindingKind` 仍十值、`severity()` 三档、`category` 七值、declared 支四步首错序、`occurrences.line = 0` 口径逐字不变；本要求 MUST NOT 引入新 kind、新档位或新的求值顺序。
+- **判据面零新增**：`ArchiApiFindingKind` 十一值、`severity()` 三档、`category` 八值、declared 支四步首错序、`occurrences.line = 0` 口径逐字不变；本要求 MUST NOT 引入新 kind、新档位或新的求值顺序。
 - **坏形态在装载期死**：`$ref` 与其他结构关键字并存的条目（本地别名、`$ref` + `type` 等）由装载期 `validate_schema` 判 `ApiError` 停摆，判据面结构上收不到——MUST NOT 为它们产出半真 `apiFindings`。
 
 #### Scenario: 注记与 `$ref` 并存不产 `apiMissing`
@@ -501,7 +501,7 @@ pair 锚点（不进元素循环，与元素锚点并列、互不挤占）
 
 | 项 | 变化 | 描述 |
 |---|---|---|
-| `ArchiApiFindingKind` / `ALL` / `as_str` / `severity()` | 零改动 | 仍十值；`error` 仍恰 `apiMissing` / `apiSignatureMismatch`，`off` 恰 `apiUndeclared`，其余七项 `warn` |
+| `ArchiApiFindingKind` / `ALL` / `as_str` / `severity()` | 证据词表随判据变化 | 仍十一值；`error` 档 = `apiMissing` + P1 六项（含 `apiRelationMismatch`，签名判据退役），`apiUndeclared` 恒 `warn`，其余四项 `warn` |
 | 两支求值序 / pair 锚点 / `category_of` | 零改动 | none 支 2 步、declared 支 4 步（`docMissing` → `apiEntryMissing` → `apiMissing` → 一致性）、pair 锚点 `nested → ref → shadowing` 逐字不变 |
 | `apiFindings` 读数与纳管口径 | 零改动 | 本仓在盘 13 份 schema **零 `$ref` 条目** ⇒ 读数逐字不变（基线 35 条 `docMissing`）；纳管 = `declared` ∧ schema 在盘，逐字不变 |
 | DTO / IPC / `bindings` | 零改动 | 零新 kind、零字段 ⇒ `bindings:export` 幂等 |

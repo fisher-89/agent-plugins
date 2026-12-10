@@ -1844,7 +1844,7 @@ function reportWithFindings(): ArchiDriftReport {
     ...driftReport(),
     apiFindings: [
       {
-        kind: 'apiSignatureMismatch',
+        kind: 'apiRelationMismatch',
         category: 'signature',
         element: 'App.Auth',
         target: 'login',

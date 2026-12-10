@@ -6,9 +6,12 @@
 //! TS 侧**不派生字段名**（契约键即 wire 名原样出现），也不出 `enum` 关键字与值对象；
 //! 逐值 JSDoc 归后续变更。
 //!
-//! **`x-class` 条目统一走 class 段**（[`class_blocks`]）：实例 interface（状态字段
-//! `readonly` + 方法）+ 构造器 interface（`new` + `x-static`），顶层内联与 `$defs` x-class
-//! 同一渲染器；值由手写 `.ts` 提供，本文件**零 `declare const` 值声明**。
+//! **`x-class` 条目统一走 class 段**（[`class_blocks`]）：实例 interface（数据字段 + 方法）
+//! 与构造器 interface（`new` + `x-static`）共用同一渲染器；顶层内联与 `$defs` x-class
+//! 写法一致；值由手写 `.ts` 提供，本文件**零 `declare const` 值声明**。
+//!
+//! **数据属性即全公开**：schema 定义的字段在实例 interface 上可读可写（MUST NOT 标
+//! `readonly`）；只读语义（若有）由方法面或调用约定承担。
 //!
 //! **ambient-free**：产物是普通模块（MUST NOT 用 `.d.ts`），实现侧 `import type` 引用
 //! 并标注返回类型——形状不符即 `tsc` 报 TS2322（TS 侧形状校验的唯一机制）。
@@ -121,9 +124,11 @@ pub fn render(
 ///
 /// 只写实现方无法从产物推出的两条；成员签名由 interface 本身与 `tsc` 给出，MUST NOT
 /// 在这里复述。
-const USAGE_LINES: [&str; 2] = [
+const USAGE_LINES: [&str; 4] = [
     "实现文件用 `import type { … } from '<本模块>'` 引入类型",
-    "class 手写 `const <C>: <C>Constructor = class { … }`，function 手写 `const <f>: <f> = …`",
+    "class（有构造 / 静态）手写 `const <C>: <C>Constructor = class { … }`",
+    "class（无构造 / 静态）手写 `const <C> = class implements <C> { … }`",
+    "function 手写 `const <f>: <f> = …`",
 ];
 
 /// 渲染主体（本文件 [`render`] 的唯一实现）：形态与透传查表由调用方给。
@@ -241,19 +246,12 @@ fn type_block(name: &str, definition: &Value, common: &BTreeMap<String, CommonRu
 
 /// `object` → `export interface`（非 `required` 字段 → `{field}?:`，
 /// 零 `| null` 拼接——两个事实各只落自己的符号）。
+///
+/// 数据字段**不标 `readonly`**：schema 里定义的属性即全公开、可修改；只读语义（若有）
+/// 由方法面或调用约定承担，MUST NOT 在生成物上单方面加锁。
 fn interface_block(
     name: &str,
     object: &Map<String, Value>,
-    common: &BTreeMap<String, CommonRule>,
-) -> String {
-    interface_block_with(name, object, false, common)
-}
-
-/// [`interface_block`] 的实体：`readonly` 只给 class 的数据字段（方法面不受影响）。
-fn interface_block_with(
-    name: &str,
-    object: &Map<String, Value>,
-    readonly: bool,
     common: &BTreeMap<String, CommonRule>,
 ) -> String {
     let required = required_of(object);
@@ -269,11 +267,10 @@ fn interface_block_with(
                 continue;
             }
             let base = value_type(schema, Position::Field, common);
-            let marker = if readonly { "readonly " } else { "" };
             let line = if required.iter().any(|item| item == field) {
-                format!("  {marker}{field}: {base};\n")
+                format!("  {field}: {base};\n")
             } else {
-                format!("  {marker}{field}?: {base};\n")
+                format!("  {field}?: {base};\n")
             };
             body.push_str(&line);
         }
@@ -287,8 +284,8 @@ fn interface_block_with(
     out
 }
 
-/// class 导出（顶层内联与 `$defs` x-class 共用）：实例 interface（状态字段 `readonly` +
-/// 方法）+ 构造器 interface（`new` + `x-static`）。值由手写 `.ts` 提供，故不产同名
+/// class 导出（顶层内联与 `$defs` x-class 共用）：实例 interface（数据字段 + 方法）+
+/// 构造器 interface（仅当有 `new` 或 `x-static` 时产出）。值由手写 `.ts` 提供，故不产同名
 /// `declare const`。
 ///
 /// 字段 / 方法键沿用契约原文（与既有 TS 侧「不派生字段名」同一条纪律）；Rust 侧的
@@ -298,7 +295,7 @@ fn class_blocks(
     object: &Map<String, Value>,
     common: &BTreeMap<String, CommonRule>,
 ) -> String {
-    let instance_block = interface_block_with(name, object, true, common);
+    let instance_block = interface_block(name, object, common);
     let mut constructor = String::new();
     if let Some(function) = object.get(X_CONSTRUCTOR).map(function_of) {
         constructor.push_str(&format!(
@@ -319,12 +316,12 @@ fn class_blocks(
             return_text(function, common)
         ));
     }
-    let constructor_block = if constructor.is_empty() {
-        format!("export interface {name}Constructor {{}}\n")
-    } else {
-        format!("export interface {name}Constructor {{\n{constructor}}}\n")
-    };
-    format!("{instance_block}\n{constructor_block}")
+    // 无 `x-constructor` 且无 `x-static` ⇒ 不产构造器 interface（空 interface 是幽灵
+    // 类型：没有 `new` / 静态可定型，手写值也无从标注）。
+    if constructor.is_empty() {
+        return instance_block;
+    }
+    format!("{instance_block}\nexport interface {name}Constructor {{\n{constructor}}}\n")
 }
 
 /// union 单分支 → TS 成员：标量 `const` ⇒ 字面量（字符串经 [`ts_string_literal`] 转义，

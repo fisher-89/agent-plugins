@@ -798,9 +798,10 @@ export type ArchiApiFinding = {
 /**
  *  接口判据种类（封闭十一值；线格式 camelCase）。
  * 
- *  **本变更由十值扩为十一值**：新增 `schemaMissing`（P4「声明有、资产无」）——基线把
- *  它归后续 change，本变更兑现；同时删除「档位 `off`」这一层（完备性判据
- *  `apiUndeclared` 转 `warn`、恒产出）。
+ *  **本变更两处词汇变化**：`apiSignatureMismatch` 退役（签名归编译器——class 走生成
+ *  trait 的 `E0046` / `E0053`，function 走签名见证的 `E0308`；脚本不做归一化比较）；
+ *  新增 `apiRelationMismatch`（关系 `apis` / `types` 的名字必须是目标元素的公共导出，
+ *  class 只许进 `apis`）。总数仍十一值。
  * 
  *  **与 [`ArchiDriftKind`] 分立**（不并入的两套封闭词汇）：① 事实源不同——
  *  `ArchiDriftKind` 是「模型 relation 图 vs 代码」，本枚举是「契约文件 vs 代码」；
@@ -814,8 +815,6 @@ export type ArchiApiFindingKind =
 "apiMissing" | 
 /**  代码有 `external` 面但契约未声明（完备性判据，恒 `warn`） */
 "apiUndeclared" | 
-/**  契约签名与代码签名（归一后）不一致 */
-"apiSignatureMismatch" | 
 /**  留白与其反面矛盾（**单形态**：`api = none` 而 `<叶段>.schema.json` 在盘） */
 "apiUnexpected" | 
 /**  父 `$defs` 与子元素 `$defs` 类型名交集非空 */
@@ -826,6 +825,11 @@ export type ArchiApiFindingKind =
 "apiNestedCrossCrate" | 
 /**  契约 `### 操作` 声明了构造器（应由生成器产出） */
 "apiConstructorDeclared" | 
+/**
+ *  关系 `apis` / `types` 的名字不是目标元素的公共导出（未导出 / 内部），或类别错位
+ *  （class 只许进 `apis`）。本变更只覆盖 class 导出面；存量关系名字分期迁移。
+ */
+"apiRelationMismatch" | 
 /**
  *  文档未就位（单成因）：派生的 `<archi_models_dir>/<分层目录…>/<叶段>.md` 不在盘，
  *  **与 `api` 状态、`doc` 字段都无关**

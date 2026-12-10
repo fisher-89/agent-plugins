@@ -1,0 +1,24 @@
+// 生成于 archi-api 0.1.0 · common.json@sha256:1f8f0ec14abb —— 勿手改
+// 实现文件用 `#[path = "<入口主干>.i.rs"] mod api_gen; pub(crate) use api_gen::{...};` 引入类型
+// class 手写 `impl <C>Protocol for <C>`，function 手写 `pub fn <f>`（成员与签名由编译器检查）
+
+use serde::{Deserialize, Serialize};
+
+/// 内部 class：不进公共导出面，生成器照常产 struct / trait。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct Hidden {
+    pub(crate) secret: String,
+}
+
+pub trait HiddenProtocol {
+    fn reveal(&self) -> String;
+}
+
+/// 内部 pure type：未导出，仍生成。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct Internal {
+    pub raw: Option<String>,
+}
+

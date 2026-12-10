@@ -741,9 +741,10 @@ fn entry不派生词表且四面封闭() {
 // ===========================================================================
 
 /// 正向：`ArchiApiFindingKind` 十一值——`ALL` 逐值 `as_str` 两两不等，序列化值与 `as_str`
-/// 逐值相等（`doc` 组只剩 `docMissing` 一词，`schema` 组单成员 `schemaMissing`）。
+/// 逐值相等（`doc` 组只剩 `docMissing` 一词，`schema` 组单成员 `schemaMissing`；
+/// `apiSignatureMismatch` 退役、`apiRelationMismatch` 补位）。
 #[test]
-fn 契约判据十值三面对拍() {
+fn 契约判据十一值三面对拍() {
     use archi::drift::report::ArchiApiFindingKind;
 
     assert_eq!(
@@ -768,7 +769,16 @@ fn 契约判据十值三面对拍() {
         words.contains(&"docMissing"),
         "`docMissing` 在案：{words:?}"
     );
-    for retired in ["docNotFound", "apiDocMissing", "apiReexportDrift"] {
+    assert!(
+        words.contains(&"apiRelationMismatch"),
+        "`apiRelationMismatch` 补位（关系名字 / 类别）：{words:?}"
+    );
+    for retired in [
+        "docNotFound",
+        "apiDocMissing",
+        "apiReexportDrift",
+        "apiSignatureMismatch",
+    ] {
         assert!(
             !words.contains(&retired),
             "退役词零残留：{retired} / {words:?}"

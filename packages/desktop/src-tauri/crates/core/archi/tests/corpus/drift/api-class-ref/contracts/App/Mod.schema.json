@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "App.Mod.schema.json",
+  "title": "App.Mod",
+  "$defs": {
+    "Widget": {
+      "type": "object",
+      "x-class": true,
+      "x-constructor": {
+        "x-function": {
+          "params": [
+            {
+              "name": "kind",
+              "schema": {
+                "type": "string"
+              }
+            }
+          ]
+        }
+      },
+      "x-static": {
+        "build": {
+          "x-function": {
+            "params": [],
+            "returns": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "properties": {
+        "kind": {
+          "type": "string"
+        },
+        "label": {
+          "x-function": {
+            "params": [],
+            "returns": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "required": [
+        "kind"
+      ]
+    }
+  },
+  "properties": {
+    "Widget": {
+      "$ref": "#/$defs/Widget"
+    }
+  }
+}

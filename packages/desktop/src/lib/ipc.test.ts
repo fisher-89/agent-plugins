@@ -1172,7 +1172,7 @@ function archiDriftReport(): Record<string, unknown> {
     ],
     apiFindings: [
       {
-        kind: 'apiSignatureMismatch',
+        kind: 'apiRelationMismatch',
         category: 'signature',
         element: 'App.Backend.Infra.ArchiRuntime',
         target: 'file_stem',

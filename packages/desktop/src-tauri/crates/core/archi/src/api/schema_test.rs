@@ -1,5 +1,5 @@
 //! `api::schema` 的单元测试：`validate_schema` 的九道闸（identity / 键空间 / 形态 /
-//! 镜像 / `$ref` 前缀 / 顶层键封闭 / 复用三闸 + `$defs` 规则）、`verify_defs` 的五条
+//! 导出一致 / `$ref` 前缀 / 顶层键封闭 / 复用三闸 + `$defs` 规则）、`verify_defs` 的五条
 //! 规则 + 透传纯 `$ref` 校验 + `x-class` 字段合法 / `required` 只列字段，以及降级词表
 //! 四值封闭与 `x-common.degraded` 的 pointer 文案。
 //!
@@ -115,9 +115,9 @@ fn 合法面全过() {
 }
 
 /// 异常（九闸逐闸反例）：① 文本层重复键 ② 非法 JSON ③ `$id` / `title` / 文件主干三条不符
-/// ④ op 名与类型名撞名 ⑤ `properties.<k>` 兄弟键 / `$ref` 指向 `$defs` 外 ⑥ `$defs` 键无镜像
-/// ⑦ 跨元素 `$ref` 前缀差一字符 ⑧ 未知顶层键 ⑨ `x-function.params[].required` 越界 ⇒ 各一条
-/// `Err`，文案点名文件与期望值。
+/// ④ op 名与类型名撞名 ⑤ `properties.<k>` 兄弟键 / `$ref` 指向 `$defs` 外 ⑥ 导出名与
+/// `$defs` 键不同名（别名导出）⑦ 跨元素 `$ref` 前缀差一字符 ⑧ 未知顶层键
+/// ⑨ `x-function.params[].required` 越界 ⇒ 各一条 `Err`，文案点名文件与期望值。
 #[test]
 fn 九闸各自独立可判() {
     let target = "App.Backend.Core.Agent";
@@ -170,9 +170,12 @@ fn 九闸各自独立可判() {
             "本文件 `$defs` 里没有该条目",
         ),
         (
-            "⑥ `$defs` 键无镜像",
-            schema_text("\"Local\": { \"type\": \"object\" }", ""),
-            "没有指向自己的镜像条目",
+            "⑥ 导出名与 `$defs` 键不同名",
+            schema_text(
+                "\"Local\": { \"type\": \"object\" }, \"Other\": { \"type\": \"object\" }",
+                "\"Local\": { \"$ref\": \"#/$defs/Other\" }",
+            ),
+            "导出名必须与 `$defs` 键同名",
         ),
         (
             "⑦ 跨元素前缀非规范形",
@@ -412,24 +415,24 @@ fn 形态恰一键() {
     );
 }
 
-/// 异常（闸 ⑥）：`$defs.<名>` 无 `properties.<名>` 的自我 `$ref` / `$ref` 指向别的名字 ⇒
-/// 各一条 `Err`；正例：全镜像 ⇒ `Ok`，`$defs {}` ⇒ `Ok`（无类型即无镜像要求）。
+/// 异常（闸 ⑥）：`properties.<k>.$ref` 指向 `$defs.<m>`（`k ≠ m`）⇒ `Err`；正例：
+/// 同名导出 ⇒ `Ok`，未导出的 `$defs`（内部定义）⇒ `Ok`，`$defs {}` ⇒ `Ok`。
 #[test]
-fn defs每键须自我镜像() {
-    let missing = json!({"$defs": {"T": {"type": "object"}}, "properties": {}});
-    let error = contract_error(verify_mirror(&missing));
+fn defs可内部但导出须同名() {
+    let internal = json!({"$defs": {"T": {"type": "object"}}, "properties": {}});
     assert!(
-        error.contains("T") && error.contains("镜像"),
-        "点名缺镜像的 `$defs` 键：{error}"
+        verify_mirror(&internal).is_ok(),
+        "未导出的 `$defs` 是内部定义：闸 ⑥ 不再要求逐个导出"
     );
 
     let wrong = json!({
         "$defs": {"T": {"type": "object"}, "U": {"type": "object"}},
         "properties": {"T": {"$ref": "#/$defs/U"}, "U": {"$ref": "#/$defs/U"}},
     });
+    let error = contract_error(verify_mirror(&wrong));
     assert!(
-        contract_error(verify_mirror(&wrong)).contains("T"),
-        "指向别的名字 ⇒ Err"
+        error.contains("T") && error.contains("U") && error.contains("同名"),
+        "别名导出 ⇒ Err 且点名两侧：{error}"
     );
 
     assert!(
@@ -437,11 +440,38 @@ fn defs每键须自我镜像() {
             &json!({"$defs": {"T": {"type": "object"}}, "properties": {"T": {"$ref": "#/$defs/T"}}})
         )
         .is_ok(),
-        "全镜像 ⇒ Ok"
+        "同名导出 ⇒ Ok"
+    );
+    assert!(verify_mirror(&json!({"$defs": {}})).is_ok(), "无类型零判据");
+}
+
+/// 正向（内部定义）：`$defs` 键不要求全部导出——内部 pure type / 内部 class 都能过写闸；
+/// 导出的 `$ref` 仍须同名（别名导出在闸 ⑥ 拒收）。
+#[test]
+fn 内部defs可过写闸() {
+    let schema = format!(
+        r#"{{
+          "$id": "{FQN}.schema.json",
+          "title": "{FQN}",
+          "$defs": {{
+            "Internal": {{"type": "object", "properties": {{}}}},
+            "Hidden": {{"type": "object", "x-class": true, "properties": {{}}}}
+          }},
+          "properties": {{}}
+        }}"#
+    );
+    let contract = validate_schema(FQN, &schema).expect("内部定义合法");
+    assert!(
+        contract.public_surface.is_empty(),
+        "未导出的 `$defs` 不进公共面"
     );
     assert!(
-        verify_mirror(&json!({"$defs": {}})).is_ok(),
-        "无类型无镜像要求"
+        contract.classes.contains_key("Hidden"),
+        "内部 class 仍进 classes（生成器可用）"
+    );
+    assert!(
+        contract.types.contains_key("Internal"),
+        "内部 pure type 仍进形状库"
     );
 }
 
@@ -3203,8 +3233,8 @@ fn validate_schema存量语料零回归() {
     );
 
     // corpus 语料：基准 = 该 corpus 的 contracts 根（同样经 `CARGO_MANIFEST_DIR` 派生）
-    let contracts =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus/drift/api-mismatch/contracts");
+    let contracts = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/corpus/drift/api-class-missing/contracts");
     let relative = Path::new("App/Mod.schema.json");
     let corpus = contracts.join(relative);
     assert!(corpus.is_file(), "corpus 语料在盘：{}", corpus.display());

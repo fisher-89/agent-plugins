@@ -976,8 +976,8 @@ fn 写面档位单源源码锚() {
 
 /// 异常（跨族判据不得进写面）：写面只报四条与元素事实无关的判据——
 /// ① 全量产出的 `kind` 集合 ⊆ `{noPath, pathNotFound, docMissing, apiUnexpected}`，
-/// P3 族（`apiMissing` / `apiSignatureMismatch` / `unfulfilledDeclaration` /
-/// `unusedDeclaration`）与 `schemaMissing` / `apiUndeclared` 零命中；
+/// P3 族（`apiMissing` / `unfulfilledDeclaration` / `unusedDeclaration`）与
+/// `schemaMissing` / `apiUndeclared` 零命中；
 /// ② 变异夹具：`api = declared` 元素接口文件被删（`api` 改动但非 `created`）⇒ 写面零
 /// warning（缺 schema 归门禁步，不归写面）；关系面零判据（写面不读 import 事实）；
 /// ③ 档位与元素事实无关：`severity(kind, false)` 与 `severity(kind, true)` 同值，
@@ -1039,7 +1039,7 @@ fn 跨族判据不得进写面() {
     );
     for forbidden in [
         ArchiApiFindingKind::ApiMissing.as_str(),
-        ArchiApiFindingKind::ApiSignatureMismatch.as_str(),
+        ArchiApiFindingKind::ApiRelationMismatch.as_str(),
         ArchiApiFindingKind::SchemaMissing.as_str(),
         ArchiApiFindingKind::ApiUndeclared.as_str(),
         ArchiDriftKind::UnfulfilledDeclaration.as_str(),

@@ -1,0 +1,62 @@
+{
+  "version": 4,
+  "timestamp": "<timestamp>",
+  "root": "<root>",
+  "change": "api-class-missing",
+  "modelHash": "sha256:eda562c0a799d3edd06b19ce716d3c951742bfb0fd58a218dcd496a039a31370",
+  "model": {
+    "elements": 2,
+    "relations": 0,
+    "byGate": {
+      "strict": 0,
+      "warn": 1,
+      "off": 1
+    },
+    "structuralErrors": [],
+    "warnings": [
+      {
+        "kind": "noPath",
+        "from": "App",
+        "to": null,
+        "gate": "off",
+        "message": "元素 App 未声明 path（不参与归属；依赖提取会把它视作无主）",
+        "occurrences": []
+      }
+    ]
+  },
+  "scan": {
+    "scannedFiles": 1,
+    "excluded": [],
+    "unmatchedFiles": [],
+    "matched": [
+      {
+        "element": "App.Mod",
+        "files": [
+          "src/mod/mod.rs"
+        ]
+      }
+    ],
+    "unresolved": []
+  },
+  "errors": [],
+  "warnings": [],
+  "suppressed": [],
+  "apiFindings": [
+    {
+      "kind": "apiMissing",
+      "category": "contract",
+      "element": "App.Mod",
+      "target": "Widget",
+      "message": "接口定义 .dev-team/architecture/models/App/Mod.schema.json 声明了 Widget 但代码导出集里没有实现（代码导出集：空）——出路：class 手写 `impl <C>Protocol for <C>`（成员签名照抄生成的 trait，缺成员 / 签名不符由编译器 E0046 / E0053 报）",
+      "occurrences": [
+        {
+          "file": ".dev-team/architecture/models/App/Mod.schema.json",
+          "line": 0,
+          "specifier": "Widget",
+          "typeOnly": false
+        }
+      ]
+    }
+  ],
+  "status": "errors"
+}

@@ -48,6 +48,7 @@ fn empty_target() -> EmitTarget {
     EmitTarget {
         kind: GeneratedKind::Rust,
         form: crate::api::paths::EntryForm::Crate,
+        is_public: true,
         modules: std::collections::BTreeMap::new(),
     }
 }
@@ -582,12 +583,14 @@ fn render的透传pub_use() {
             ModuleRef {
                 name: path.rsplit("::").next().unwrap_or(path).to_owned(),
                 module_path: path.to_owned(),
+                is_public: true,
             },
         );
     }
     let target = EmitTarget {
         kind: GeneratedKind::Rust,
         form: crate::api::paths::EntryForm::Crate,
+        is_public: true,
         modules,
     };
     let text =
@@ -610,6 +613,77 @@ fn render的透传pub_use() {
     );
 }
 
+/// 正向（可见性分档）：本元素 `package` → 实现文件 `pub use api_gen`；内部 `module` →
+/// `pub(crate) use api_gen`。生成物类型本身恒 `pub`（声明不随 kind 变化）。
+#[test]
+fn 实现文件重导出按元素可见性分档() {
+    let (contract, schema) = prepare_local(&mirrored_schema_text(FQN, "", ""));
+    let render_with = |is_public: bool| {
+        let target = EmitTarget {
+            kind: GeneratedKind::Rust,
+            form: crate::api::paths::EntryForm::Crate,
+            is_public,
+            modules: std::collections::BTreeMap::new(),
+        };
+        render(&contract, &schema, &meta(), &target, &no_schemas())
+    };
+
+    let public = render_with(true);
+    assert!(
+        public.contains("mod api_gen; pub use api_gen::{...};"),
+        "package → `pub use api_gen`：\n{public}"
+    );
+    assert!(
+        !public.contains("pub(crate) use api_gen"),
+        "package 不产 crate 内重导出：\n{public}"
+    );
+
+    let internal = render_with(false);
+    assert!(
+        internal.contains("mod api_gen; pub(crate) use api_gen::{...};"),
+        "module → `pub(crate) use api_gen`：\n{internal}"
+    );
+    assert!(
+        !internal.contains("mod api_gen; pub use api_gen"),
+        "module 不产公共重导出：\n{internal}"
+    );
+}
+
+/// 正向（透传可见性跟随目标）：目标为内部 `module` 时重导出降为 `pub(crate) use`，
+/// 不因引用方是 package 而对外提升。
+#[test]
+fn 透传可见性跟随目标元素() {
+    let (contract, schema) = prepare_local(&mirrored_schema_text(
+        FQN,
+        reexport_def(FQN, "AgentInput", "App.Frontend.Components.Agent.Input"),
+        "",
+    ));
+    let mut modules = std::collections::BTreeMap::new();
+    modules.insert(
+        "App.Frontend.Components.Agent.Input".to_owned(),
+        ModuleRef {
+            name: "input".to_owned(),
+            module_path: "crate::input".to_owned(),
+            is_public: false,
+        },
+    );
+    let target = EmitTarget {
+        kind: GeneratedKind::Rust,
+        form: crate::api::paths::EntryForm::Crate,
+        is_public: true,
+        modules,
+    };
+    let text =
+        render_target(&target, &contract, &schema, &meta(), &no_schemas()).expect("渲染应成功");
+    assert!(
+        text.contains("pub(crate) use crate::input::AgentInput;"),
+        "内部目标 → `pub(crate) use`：\n{text}"
+    );
+    assert!(
+        !text.contains("pub use crate::input::AgentInput;"),
+        "MUST NOT 对外提升内部 module 的类型：\n{text}"
+    );
+}
 // ---------------------------------------------------------------------------
 // 头注释
 // ---------------------------------------------------------------------------
@@ -841,6 +915,7 @@ fn render的封闭枚举落wire面且不降级为错误() {
     let target = EmitTarget {
         kind: GeneratedKind::Rust,
         form: crate::api::paths::EntryForm::Crate,
+        is_public: true,
         modules: std::collections::BTreeMap::new(),
     };
     let text = render_target(&target, &contract, &schema, &meta(), &no_schemas())
@@ -969,6 +1044,7 @@ fn render的modules查不到目标只出注释() {
     let target = EmitTarget {
         kind: GeneratedKind::Rust,
         form: crate::api::paths::EntryForm::Crate,
+        is_public: true,
         modules: std::collections::BTreeMap::new(),
     };
     let text = render_target(&target, &contract, &schema, &meta(), &no_schemas())
@@ -1132,6 +1208,7 @@ fn rust_comment_text的消费面() {
     let target = EmitTarget {
         kind: GeneratedKind::Rust,
         form: crate::api::paths::EntryForm::Crate,
+        is_public: true,
         modules: std::collections::BTreeMap::new(),
     };
     let text = render_target(&target, &contract, &schema, &meta(), &no_schemas())
@@ -1309,6 +1386,7 @@ fn render零异名孪生() {
         ModuleRef {
             name: "a".to_owned(),
             module_path: "crate::a".to_owned(),
+            is_public: true,
         },
     );
     assert_eq!(
@@ -2176,11 +2254,11 @@ fn render静态方法形态边界() {
     );
 }
 
-/// 正向（统一导出模型）：`x-class` 条目的数据字段投影为 struct 字段（`pub(crate)`）+
-/// inherent 只读访问器 `pub fn <字段>(&self) -> &T`；`x-function` 成员仍进 `<C>Protocol`
-/// trait；非 `required` 字段包 `Option<T>`。
+/// 正向（统一导出模型）：`x-class` 条目的数据字段投影为 `pub(crate)` struct 字段、
+/// **零 inherent 访问器**；`x-function` 成员仍进 `<C>Protocol` trait；非 `required`
+/// 字段包 `Option<T>`。
 #[test]
-fn render类条目字段产访问器() {
+fn render类条目字段零访问器() {
     let mixed = render_types(
         r#"{"Gate": {"type": "object", "x-class": true, "properties": {"count": {"type": "integer"}, "run": {"x-function": {}}}, "required": ["count"]}}"#,
     );
@@ -2189,8 +2267,8 @@ fn render类条目字段产访问器() {
         "required 字段 → struct 字段：\n{mixed}"
     );
     assert!(
-        mixed.contains("pub fn count(&self) -> &i64 {\n        &self.count\n    }\n"),
-        "字段 → inherent 只读访问器：\n{mixed}"
+        !mixed.contains("pub fn count(&self)"),
+        "字段不产 inherent 只读访问器：\n{mixed}"
     );
     assert!(
         mixed.contains("pub trait GateProtocol {\n    fn run(&self);\n}\n"),
@@ -2205,17 +2283,16 @@ fn render类条目字段产访问器() {
         "非 required 字段 → Option<T>：\n{optional}"
     );
     assert!(
-        optional.contains("pub fn count(&self) -> &Option<i64>"),
-        "访问器返回 `&Option<T>`：\n{optional}"
+        !optional.contains("pub fn count(&self)"),
+        "非 required 字段同样零访问器：\n{optional}"
     );
 
     let keyword = render_types(
         r#"{"Gate": {"type": "object", "x-class": true, "properties": {"type": {"type": "string"}}, "required": ["type"]}}"#,
     );
     assert!(
-        keyword.contains("pub(crate) r#type: String,")
-            && keyword.contains("pub fn r#type(&self) -> &String"),
-        "字段名经 field_ident 派生（Rust 关键字出 r#）：\n{keyword}"
+        keyword.contains("pub(crate) r#type: String,") && !keyword.contains("pub fn r#type(&self)"),
+        "字段名经 field_ident 派生（Rust 关键字出 r#，零访问器）：\n{keyword}"
     );
 
     let reference = render_types(
@@ -2223,16 +2300,16 @@ fn render类条目字段产访问器() {
     );
     assert!(
         reference.contains("pub(crate) child: Child,")
-            && reference.contains("pub fn child(&self) -> &Child"),
-        "$ref 字段 → 字段类型 + 访问器返回类型：\n{reference}"
+            && !reference.contains("pub fn child(&self)"),
+        "$ref 字段 → 字段类型；零访问器：\n{reference}"
     );
 
     let only_field = render_types(
         r#"{"Gate": {"type": "object", "x-class": true, "properties": {"count": {"type": "integer"}}}}"#,
     );
     assert!(
-        only_field.contains("impl Gate {"),
-        "数据字段产 inherent 访问器 impl：\n{only_field}"
+        !only_field.contains("impl Gate {"),
+        "数据字段不产 inherent impl：\n{only_field}"
     );
     assert!(
         !only_field.contains("pub fn new() -> Self {"),
@@ -3816,7 +3893,7 @@ fn type_block组合关键字零分支() {
 /// 正向（统一导出模型）：顶层 class ⇒ `pub(crate)` struct + inherent 访问器 +
 /// `<C>Protocol` trait（方法带 `&self`、构造/静态不带）；函数仍走 witness。
 #[test]
-fn 顶层class渲染struct访问器与Protocol_trait() {
+fn 顶层class渲染struct与Protocol_trait() {
     let properties = concat!(
         r#""ElementKind": {"type": "object", "x-class": true, "#,
         r#""x-constructor": {"x-function": {"params": [{"name": "kind", "schema": {"type": "string"}}]}}, "#,
@@ -3829,7 +3906,6 @@ fn 顶层class渲染struct访问器与Protocol_trait() {
     for needle in [
         "pub struct ElementKind {",
         "pub(crate) kind: String,",
-        "pub fn kind(&self) -> &String",
         "pub trait ElementKindProtocol {",
         "fn requires_path(&self) -> bool;",
         "fn new(kind: &str) -> ElementKind;",
@@ -3838,10 +3914,14 @@ fn 顶层class渲染struct访问器与Protocol_trait() {
     ] {
         assert!(rendered.contains(needle), "缺少 `{needle}`：\n{rendered}");
     }
+    assert!(
+        !rendered.contains("pub fn kind(&self)"),
+        "数据字段不产 inherent 访问器：\n{rendered}"
+    );
 }
 
 /// 正向（路线 1）：`$defs` x-class + `properties.<k>` 的 `$ref` 导出 ⇒ 与顶层 class
-/// 同一渲染器（struct + 访问器 + `<C>Protocol`）；class 只渲染一次。
+/// 同一渲染器（struct + `<C>Protocol`，零 inherent 访问器）；class 只渲染一次。
 #[test]
 fn defs的xclass与顶层class同一渲染器() {
     let defs = concat!(
@@ -3854,7 +3934,6 @@ fn defs的xclass与顶层class同一渲染器() {
     for needle in [
         "pub struct ElementKind {",
         "pub(crate) kind: String,",
-        "pub fn kind(&self) -> &String",
         "pub trait ElementKindProtocol {",
         "fn requires_path(&self) -> bool;",
         "fn new(kind: &str) -> ElementKind;",

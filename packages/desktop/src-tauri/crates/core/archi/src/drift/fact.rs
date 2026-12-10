@@ -1,8 +1,8 @@
 //! 元素事实单点：判据档位的**第二入参**（「元素是否有代码」与「该元素的依赖事实取不
 //! 取得到」）。
 //!
-//! 三个查询同源供两侧消费：`drift`（①/①ᵃ 的 P3 家族）与 `api`（`apiMissing` /
-//! `apiSignatureMismatch` 的 P3 家族）。`api` MUST NOT 依赖 `drift` 的判定内部，故本模块
+//! 三个查询同源供两侧消费：`drift`（①/①ᵃ 的 P3 家族）与 `api`（`apiMissing`
+//! 的 P3 家族）。`api` MUST NOT 依赖 `drift` 的判定内部，故本模块
 //! 与 [`super::mod`] 同级、只依赖 `scan` / `dto` / [`super::report`] 的类型。
 //!
 //! **判据是「`path` 下存在至少一个源文件」**（与扫描面同源：`walk_source_files` + 既有

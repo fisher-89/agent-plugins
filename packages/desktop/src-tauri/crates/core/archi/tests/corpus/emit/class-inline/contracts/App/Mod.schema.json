@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "App.Mod.schema.json",
+  "title": "App.Mod",
+  "$defs": {
+    "Payload": {
+      "type": "object",
+      "description": "出线载荷：一个 id 与一个计数。",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "count": {
+          "type": "integer"
+        }
+      },
+      "required": ["id"]
+    }
+  },
+  "properties": {
+    "Widget": {
+      "type": "object",
+      "x-class": true,
+      "x-constructor": {
+        "x-function": {
+          "params": [
+            {
+              "name": "kind",
+              "schema": {
+                "type": "string"
+              }
+            }
+          ]
+        }
+      },
+      "x-static": {
+        "build": {
+          "x-function": {
+            "params": [],
+            "returns": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "properties": {
+        "kind": {
+          "type": "string"
+        },
+        "label": {
+          "x-function": {
+            "params": [],
+            "returns": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "required": ["kind"]
+    },
+    "Payload": {
+      "$ref": "#/$defs/Payload"
+    },
+    "element_to_string": {
+      "x-function": {
+        "params": [
+          {
+            "name": "payload",
+            "schema": {
+              "$ref": "#/$defs/Payload"
+            }
+          }
+        ],
+        "returns": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

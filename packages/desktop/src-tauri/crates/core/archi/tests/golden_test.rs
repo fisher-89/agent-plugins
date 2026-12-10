@@ -496,11 +496,11 @@ struct DriftExpectation {
     /// `errors[]` 中 `typeOnly = true` 的 occurrence 总数
     type_only_occurrences: u32,
     /// `apiFindings[]` 条数（契约判据面；这些语料均无 `<archi_models_dir>`，
-    /// 除 `api-mismatch` 外恒 0——契约在案元素的判据才纳管进 `status`）
+    /// 除 `api-class-missing` / `api-internal-def` 外恒 0——契约在案元素的判据才纳管进 `status`）
     api_findings: u32,
 }
 
-/// 判定语料登记面（19 个 case 目录 / 21 行驱动；两个 case 各以两个 `variant` 标签驱动
+/// 判定语料登记面（22 个 case 目录 / 24 行驱动；两个 case 各以两个 `variant` 标签驱动
 /// 同一目录——标签只决定快照文件名，判定恒全仓、没有模式轴）。
 const DRIFT_CASES: &[DriftExpectation] = &[
     DriftExpectation {
@@ -552,7 +552,7 @@ const DRIFT_CASES: &[DriftExpectation] = &[
         api_findings: 6,
     },
     DriftExpectation {
-        case: "api-mismatch",
+        case: "api-class-missing",
         variant: "full",
         status: "errors",
         scanned_files: 1,
@@ -566,6 +566,54 @@ const DRIFT_CASES: &[DriftExpectation] = &[
         observations: &[],
         type_only_occurrences: 0,
         api_findings: 1,
+    },
+    DriftExpectation {
+        case: "api-class-ref",
+        variant: "full",
+        status: "clean",
+        scanned_files: 1,
+        excluded: &[],
+        unmatched: &[],
+        unresolved: 0,
+        structural_errors: 0,
+        errors: &[],
+        warnings: &[],
+        suppressed: &[],
+        observations: &[],
+        type_only_occurrences: 0,
+        api_findings: 0,
+    },
+    DriftExpectation {
+        case: "api-internal-def",
+        variant: "full",
+        status: "errors",
+        scanned_files: 2,
+        excluded: &[],
+        unmatched: &[],
+        unresolved: 0,
+        structural_errors: 0,
+        errors: &[],
+        warnings: &[],
+        suppressed: &[],
+        observations: &[],
+        type_only_occurrences: 0,
+        api_findings: 1,
+    },
+    DriftExpectation {
+        case: "api-protocol-map",
+        variant: "full",
+        status: "clean",
+        scanned_files: 2,
+        excluded: &[],
+        unmatched: &[],
+        unresolved: 0,
+        structural_errors: 0,
+        errors: &[],
+        warnings: &[],
+        suppressed: &[],
+        observations: &[],
+        type_only_occurrences: 0,
+        api_findings: 0,
     },
     DriftExpectation {
         case: "api-used-not-declared",
@@ -1214,7 +1262,7 @@ fn 判定语料目录与登记面互为镜像() {
     );
     let dangling: Vec<&String> = registered.difference(&on_disk).collect();
     assert!(dangling.is_empty(), "登记了不存在的 case：{dangling:?}");
-    assert_eq!(registered.len(), 19, "判定语料 19 个 case（语料维度封闭）");
+    assert_eq!(registered.len(), 22, "判定语料 22 个 case（语料维度封闭）");
 }
 
 /// 边界（快照对拍 + 显式重写闸）：未置位 `DESKTOP_GOLDEN_REWRITE=1` 时只读比对
@@ -1331,7 +1379,7 @@ fn 判定语料快照均含apiFindings键且版本为四() {
             serde_json::json!(4),
             "{label}：快照 version 随 REPORT_VERSION = 4"
         );
-        // 除 `api-mismatch` 外恒空数组（这些语料均无契约面）
+        // 除 `api-class-missing` / `api-internal-def` 外恒空数组（这些语料均无契约判据）
         let expected_len = expectation.api_findings as usize;
         assert_eq!(
             snapshot["apiFindings"]
@@ -1344,16 +1392,16 @@ fn 判定语料快照均含apiFindings键且版本为四() {
     }
 }
 
-/// 正向（AC-3 / AC-10）：非空 `apiFindings` 金样在案——`api-mismatch` 快照含一条
-/// `apiSignatureMismatch`（`category = signature`），`occurrences` 逐项且 `status`
-/// 为 `errors`（error 档判据纳管进门禁）。
+/// 正向（AC-3 / AC-10）：非空 `apiFindings` 金样在案——`api-class-missing` 快照含一条
+/// `apiMissing`（`category = contract`），`occurrences` 逐项且 `status` 为 `errors`
+/// （error 档判据纳管进门禁）。签名比对已退役，class 成员 / 签名归编译器。
 #[test]
 #[allow(non_snake_case)]
 fn 非空apiFindings金样在案() {
     let expectation = DRIFT_CASES
         .iter()
-        .find(|expectation| expectation.case == "api-mismatch")
-        .expect("api-mismatch 的 full 行在册");
+        .find(|expectation| expectation.case == "api-class-missing")
+        .expect("api-class-missing 的 full 行在册");
     assert_eq!(expectation.api_findings, 1, "登记面：恰一条判据");
 
     let path = drift_expected_path(expectation);
@@ -1366,13 +1414,18 @@ fn 非空apiFindings金样在案() {
     let finding = &findings[0];
     assert_eq!(
         finding["kind"],
-        serde_json::json!("apiSignatureMismatch"),
-        "kind 为签名不符"
+        serde_json::json!("apiMissing"),
+        "kind 为实现缺失"
     );
     assert_eq!(
         finding["category"],
-        serde_json::json!("signature"),
-        "category = signature"
+        serde_json::json!("contract"),
+        "category = contract"
+    );
+    assert_eq!(
+        finding["target"],
+        serde_json::json!("Widget"),
+        "target 点名缺失的公共 class"
     );
     assert!(
         finding["occurrences"]
@@ -1405,7 +1458,7 @@ fn 非空apiFindings金样在案() {
 
 /// 边界：既有金样重写面——全部快照的键集**逐字一致**（顶层恰 `version` + 十一个字段，
 /// 含 `apiFindings`；`mode` / `base` / `observations` 三键随 `version = 4` 净删除），
-/// 且 `version == 4`；除 `api-mismatch` 外 `apiFindings` 均为空数组（这些语料无契约面）。
+/// 且 `version == 4`；`apiFindings` 的条数由登记面逐 case 约束。
 #[test]
 fn 既有金样重写面键集一致() {
     let expected_keys: BTreeSet<&str> = [
@@ -1432,7 +1485,7 @@ fn 既有金样重写面键集一致() {
         .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
         .collect();
     files.sort();
-    assert_eq!(files.len(), 21, "快照总数 21（19 个 case，两 case 各双行）");
+    assert_eq!(files.len(), 24, "快照总数 24（22 个 case，两 case 各双行）");
 
     for path in files {
         let label = path.file_name().unwrap_or_default().to_string_lossy();
@@ -1509,35 +1562,34 @@ fn collect_sidecars(dir: &Path, out: &mut Vec<String>) {
 // 本变更：纳管口径的语料注释自洽与判据条数不变
 // ---------------------------------------------------------------------------
 
-/// 异常（AC-7 / R-2）：`api-mismatch/models/01-app.toml` 的文件头注释与金样 `status` 自洽
-/// ——口径为「契约在案 ⇒ 判据纳管 ⇒ `status = warnings`；`passed` 不受影响」，且不再
-/// 出现旧口径「契约面 MUST NOT 进 status 推导」；模型条目（元素 / 关系 / 元数据）逐字保留
-/// （注释之外零改动）。
+/// 异常（AC-7 / R-2）：`api-class-missing/models/01-app.toml` 的文件头注释与金样 `status`
+/// 自洽——口径为「公共 class 缺实现 ⇒ `apiMissing` ⇒ error 档 ⇒ `status = errors`」；
+/// 旧口径「签名不符」MUST NOT 残留；模型条目（元素 / 关系 / 元数据）逐字保留。
 #[test]
 fn 契约判据语料注释与金样自洽() {
     let model_text = fs::read_to_string(
         drift_corpus_root()
-            .join("api-mismatch")
+            .join("api-class-missing")
             .join("models")
             .join("01-app.toml"),
     )
     .expect("语料模型可读");
 
     assert!(
-        model_text.contains("纳管"),
-        "注释口径为纳管形态：\n{model_text}"
+        model_text.contains("apiMissing"),
+        "注释口径为实现缺失：\n{model_text}"
     );
     assert!(
-        model_text.contains("status = warnings"),
-        "注释点名 warnings：\n{model_text}"
+        model_text.contains("errors"),
+        "注释点名 errors：\n{model_text}"
     );
     assert!(
-        model_text.contains("passed"),
-        "注释声明 passed 不受影响：\n{model_text}"
+        model_text.contains("公共 class"),
+        "注释点名公共 class：\n{model_text}"
     );
     assert!(
-        !model_text.contains("MUST NOT 进 `status` 推导"),
-        "旧口径（契约面不进 status 推导）MUST NOT 残留：\n{model_text}"
+        !model_text.contains("apiSignatureMismatch"),
+        "退役判据（签名不符）MUST NOT 残留：\n{model_text}"
     );
     // 模型条目逐字保留（注释之外零改动）
     for entry in [
@@ -1549,14 +1601,14 @@ fn 契约判据语料注释与金样自洽() {
     }
 }
 
-/// 边界（AC-3 / AC-10）：`api-mismatch` 的判据条数与 `kind` / `category` 不变——首错短路
-/// 只改 `status`，不改判据条数 / 顺序；登记面 `api_findings == 1` 且 `status = errors`。
+/// 边界（AC-3 / AC-10）：`api-class-missing` 的判据条数与 `kind` / `category`——登记面
+/// `api_findings == 1`、`status = errors`；金样逐字为 `apiMissing` / `contract`。
 #[test]
-fn api_mismatch判据条数与类别不变() {
+fn api_class_missing判据条数与类别() {
     let expectation = DRIFT_CASES
         .iter()
-        .find(|expectation| expectation.case == "api-mismatch")
-        .expect("api-mismatch 的 full 行在册");
+        .find(|expectation| expectation.case == "api-class-missing")
+        .expect("api-class-missing 的 full 行在册");
     assert_eq!(expectation.api_findings, 1, "登记面恰一条");
     assert_eq!(
         expectation.status, "errors",
@@ -1568,12 +1620,437 @@ fn api_mismatch判据条数与类别不变() {
     assert_eq!(findings.len(), 1, "快照只一条判据");
     assert_eq!(
         findings[0]["kind"],
-        serde_json::json!("apiSignatureMismatch"),
-        "kind 不变"
+        serde_json::json!("apiMissing"),
+        "kind 为实现缺失"
     );
     assert_eq!(
         findings[0]["category"],
-        serde_json::json!("signature"),
-        "category 不变"
+        serde_json::json!("contract"),
+        "category = contract"
     );
+}
+
+// ===========================================================================
+// 生成物 golden（`.i.rs` / `.i.ts`）：`tests/corpus/emit/<case>/` 逐 case 驱动
+// `load_contracts → render_target`——**同一份 schema 双语言渲染**，与 `expected/**`
+// 的镜像快照逐字节比对；`DESKTOP_GOLDEN_REWRITE=1` 时显式重写（断言仍按登记面执行，
+// 快照不参与判定）。
+//
+// 语料形态（一 case 一目录；一份 schema 配双份 expect）：
+//   `models/*.toml`  → 暂存到 `<tmp>/.dev-team/architecture/graph/model/`
+//   `contracts/**`   → 暂存到 `<tmp>/<archi_models_rel_dir>/**`
+//   `repo/**`        → 暂存到 `<tmp>/**`（可选；生成面「声明即信任」，入口可不在盘）
+// ===========================================================================
+
+/// 单 case 期望形态：case 目录名 → 应生成物（repo 相对路径，与 `expected/` 镜像同名）。
+struct EmitCase {
+    /// case 目录名（`expected/` 之外）
+    case: &'static str,
+    /// 应生成集（同一契约的 Rust + TS 两份，按字典序）
+    files: &'static [&'static str],
+}
+
+/// 生成物语料登记面（2 case × 双语言：class 内联 / 内部定义）。
+const EMIT_CASES: &[EmitCase] = &[
+    EmitCase {
+        case: "class-inline",
+        files: &["src/mod/mod.i.rs", "src/mod/mod.i.ts"],
+    },
+    EmitCase {
+        case: "internal-defs",
+        files: &["src/mod/mod.i.rs", "src/mod/mod.i.ts"],
+    },
+];
+
+/// 生成物语料根目录（`tests/corpus/emit`）。
+fn emit_corpus_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests")
+        .join("corpus")
+        .join("emit")
+}
+
+/// 生成物语料 case 目录名（字典序，排除 `expected/`）。
+fn emit_case_dirs() -> Vec<String> {
+    let mut names: Vec<String> = fs::read_dir(emit_corpus_root())
+        .expect("读取生成物语料目录失败")
+        .flatten()
+        .filter(|entry| entry.path().is_dir())
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|name| name != "expected")
+        .collect();
+    names.sort();
+    names
+}
+
+/// 生成物语料暂存根（模型 / 契约 / 可选源码按仓库形态落位；RAII 清理）。
+struct EmitStage(PathBuf);
+
+impl EmitStage {
+    fn new(case: &str) -> Self {
+        static SEQ: AtomicUsize = AtomicUsize::new(0);
+        let seq = SEQ.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!(
+            "archi-emit-golden-{}-{seq}-{case}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join(".dev-team/architecture/graph/model"))
+            .expect("建暂存模型目录失败");
+        let source = emit_corpus_root().join(case);
+        let models = source.join("models");
+        if models.is_dir() {
+            copy_tree(&models, &dir.join(".dev-team/architecture/graph/model"));
+        }
+        let contracts = source.join("contracts");
+        if contracts.is_dir() {
+            copy_tree(
+                &contracts,
+                &dir.join(foundation::layout::archi_models_rel_dir()),
+            );
+        }
+        let repo = source.join("repo");
+        if repo.is_dir() {
+            copy_tree(&repo, &dir);
+        }
+        EmitStage(dir)
+    }
+
+    fn root(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for EmitStage {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+/// 驱动单个 case：`load_contracts` → 逐元素对**同一契约**渲染 Rust / TS 两种生成物 →
+/// `(repo 相对路径, 全文)`（按路径字典序）。
+///
+/// 不用 `workspace_render`：它按入口扩展名只选一种语言；本 golden 要验证「一份 schema
+/// 双语言产物」。渲染仍走同一 `render_target` 单点，契约装载仍走 `load_contracts`。
+fn run_emit_case(case: &str) -> Vec<(String, String)> {
+    let stage = EmitStage::new(case);
+    let graph = archi::dto::graph_view(stage.root())
+        .unwrap_or_else(|error| panic!("case {case}：模型读取失败：{error}"));
+    assert!(
+        graph.diagnostics.is_empty(),
+        "case {case}：模型应有零结构诊断：{:?}",
+        graph.diagnostics
+    );
+    let snapshot = archi::api::load_contracts(stage.root(), &graph.elements)
+        .unwrap_or_else(|error| panic!("case {case}：契约装载失败：{}", error.message()));
+    let meta = archi::api::meta();
+    let mut rendered: Vec<(String, String)> = Vec::new();
+    for element in graph
+        .elements
+        .iter()
+        .filter(|element| !element.path.is_empty())
+    {
+        let Some(contract) = snapshot
+            .contracts
+            .iter()
+            .find(|contract| contract.fqn == element.fqn)
+        else {
+            continue;
+        };
+        let Some(schema) = snapshot.schemas.get(&contract.fqn) else {
+            continue;
+        };
+        assert!(
+            contract.reexports.is_empty(),
+            "case {case}：emit golden 语料不覆盖透传（module 表须由 render_all 装配）"
+        );
+        let archi::api::paths::EntryState::Resolved { form, entry } =
+            archi::api::paths::generation_entry(stage.root(), element)
+        else {
+            continue;
+        };
+        for kind in [
+            archi::api::paths::GeneratedKind::Rust,
+            archi::api::paths::GeneratedKind::TypeScript,
+        ] {
+            let target = archi::api::emit::EmitTarget {
+                kind,
+                form,
+                is_public: element.kind == archi::dto::ElementKind::Package,
+                modules: std::collections::BTreeMap::new(),
+            };
+            let content = archi::api::emit::render_target(
+                &target,
+                contract,
+                schema,
+                &meta,
+                &snapshot.schemas,
+            )
+            .unwrap_or_else(|error| panic!("case {case}：{kind:?} 渲染失败：{}", error.message()));
+            let path = archi::api::paths::generated_path(stage.root(), &entry, kind)
+                .expect("入口形态应能派生生成物路径");
+            let relative = path
+                .strip_prefix(stage.root())
+                .expect("生成物路径应落在观察根之下")
+                .to_string_lossy()
+                .replace('\\', "/");
+            rendered.push((relative, content));
+        }
+    }
+    rendered.sort_by(|left, right| left.0.cmp(&right.0));
+    rendered
+}
+
+/// 期望快照路径（`<case>/expected/<repo 相对路径>.golden`）。
+///
+/// 快照带 `.golden` 后缀而不是直接存 `.i.rs` / `.i.ts`：生成物检查按文件名扫描全仓，
+/// 语料里的快照不得被当成「孤儿生成物」。
+fn emit_expected_path(case: &str, relative: &str) -> PathBuf {
+    emit_corpus_root()
+        .join(case)
+        .join("expected")
+        .join(format!("{relative}.golden"))
+}
+
+/// `expected/` 下的已有快照（相对路径含 `.golden` 后缀，按字典序）。
+fn emit_expected_files(case: &str) -> Vec<String> {
+    fn walk(base: &Path, dir: &Path, out: &mut Vec<String>) {
+        let Ok(read) = fs::read_dir(dir) else {
+            return;
+        };
+        for entry in read.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                walk(base, &path, out);
+                continue;
+            }
+            let relative = path
+                .strip_prefix(base)
+                .expect("相对路径")
+                .to_string_lossy()
+                .replace('\\', "/");
+            out.push(relative);
+        }
+    }
+    let expected = emit_corpus_root().join(case).join("expected");
+    let mut files = Vec::new();
+    walk(&expected, &expected, &mut files);
+    files.sort();
+    files
+}
+
+/// 正向：逐 case 驱动「同一契约双语言渲染」，与 `expected/` 快照逐字节对比；登记面、
+/// 实际生成集与快照文件三方互为镜像。`DESKTOP_GOLDEN_REWRITE=1` 时重写快照并清理
+/// 多余文件（重写轮仍按登记面复核）。
+#[test]
+fn 生成物语料逐case与金样逐字节一致() {
+    let rewrite = std::env::var("DESKTOP_GOLDEN_REWRITE").ok().as_deref() == Some("1");
+    for expectation in EMIT_CASES {
+        let label = format!("case {}", expectation.case);
+        let actual = run_emit_case(expectation.case);
+        assert_eq!(
+            actual,
+            run_emit_case(expectation.case),
+            "{label}：同一输入两次渲染应逐字节相同（纯确定性）"
+        );
+
+        let actual_paths: BTreeSet<&str> = actual.iter().map(|(path, _)| path.as_str()).collect();
+        let registered: BTreeSet<&str> = expectation.files.iter().copied().collect();
+        assert_eq!(actual_paths, registered, "{label}：实际生成集与登记面不符");
+
+        if rewrite {
+            fs::create_dir_all(emit_corpus_root().join(expectation.case).join("expected"))
+                .expect("建快照目录失败");
+            for (path, content) in &actual {
+                let target = emit_expected_path(expectation.case, path);
+                fs::create_dir_all(target.parent().expect("快照父目录")).expect("建快照目录失败");
+                fs::write(&target, content).expect("写快照失败");
+            }
+            for stale in emit_expected_files(expectation.case) {
+                let is_current = stale
+                    .strip_suffix(".golden")
+                    .is_some_and(|path| actual_paths.contains(path));
+                if !is_current {
+                    fs::remove_file(
+                        emit_corpus_root()
+                            .join(expectation.case)
+                            .join("expected")
+                            .join(&stale),
+                    )
+                    .expect("清理多余快照失败");
+                }
+            }
+            continue;
+        }
+
+        let expected_snapshots = emit_expected_files(expectation.case);
+        let expected_files: BTreeSet<&str> = expected_snapshots
+            .iter()
+            .filter_map(|path| path.strip_suffix(".golden"))
+            .collect();
+        assert_eq!(
+            expected_files, actual_paths,
+            "{label}：`expected/` 与生成集互为镜像（缺失 / 多余即红）"
+        );
+        for (path, content) in &actual {
+            let expected_path = emit_expected_path(expectation.case, path);
+            let expected = fs::read_to_string(&expected_path).unwrap_or_else(|_| {
+                panic!(
+                    "{label}：golden {} 缺失（先以 DESKTOP_GOLDEN_REWRITE=1 生成）",
+                    expected_path.display()
+                )
+            });
+            assert_eq!(
+                content,
+                &expected,
+                "{label}：{} 与快照不符（差异须以 DESKTOP_GOLDEN_REWRITE=1 重写并 review diff）",
+                expected_path.display()
+            );
+        }
+    }
+}
+
+/// 正反向登记：语料目录与登记面互为镜像——新增 case 未登记即红、登记了不存在的
+/// case 亦红（`expected/` 为快照目录，不入登记面）。
+#[test]
+fn 生成物语料目录与登记面互为镜像() {
+    let on_disk: BTreeSet<String> = emit_case_dirs().into_iter().collect();
+    let registered: BTreeSet<String> = EMIT_CASES
+        .iter()
+        .map(|expectation| expectation.case.to_owned())
+        .collect();
+
+    let unregistered: Vec<&String> = on_disk.difference(&registered).collect();
+    assert!(
+        unregistered.is_empty(),
+        "新增生成物 case 未登记：{unregistered:?}（须在 EMIT_CASES 单点登记）"
+    );
+    let dangling: Vec<&String> = registered.difference(&on_disk).collect();
+    assert!(dangling.is_empty(), "登记了不存在的 case：{dangling:?}");
+    assert_eq!(registered.len(), 2, "生成物语料 2 个 case（语料维度封闭）");
+}
+
+/// 边界：生成物快照非空且带生成器头注释——同一 case 的 `.i.rs` / `.i.ts` 双份在案；
+/// class 两写法同一渲染器（struct + accessor + `<C>Protocol` / 实例 + 构造器 interface）；
+/// 内部 `$defs` 仍生成（不在公共面不等于不产物）。
+#[test]
+fn 生成物金样形状锚() {
+    let find = |case: &str, file: &str| {
+        let path = emit_expected_path(case, file);
+        fs::read_to_string(&path).unwrap_or_else(|_| {
+            panic!(
+                "golden {} 缺失（先以 DESKTOP_GOLDEN_REWRITE=1 生成）",
+                path.display()
+            )
+        })
+    };
+
+    let rust_class = find("class-inline", "src/mod/mod.i.rs");
+    let ts_class = find("class-inline", "src/mod/mod.i.ts");
+    for (label, content) in [("rs", &rust_class), ("ts", &ts_class)] {
+        assert!(content.contains("生成于 archi-api"), "{label} 头注释在案");
+    }
+    assert!(
+        rust_class.contains("mod api_gen; pub use api_gen::{...};"),
+        "package 元素 → 实现文件 `pub use`"
+    );
+    assert!(
+        !rust_class.contains("pub fn kind(&self)"),
+        "class 数据字段零 inherent 访问器"
+    );
+    assert!(
+        rust_class.contains("pub struct Widget"),
+        "class 状态 struct"
+    );
+    assert!(
+        rust_class.contains("pub trait WidgetProtocol"),
+        "class 行为 trait"
+    );
+    assert!(rust_class.contains("const _: fn("), "function 签名见证");
+    assert!(rust_class.contains("pub struct Payload"), "pure type 形状");
+    assert!(
+        ts_class.contains("export interface Widget"),
+        "class 实例 interface"
+    );
+    assert!(
+        ts_class.contains("export interface WidgetConstructor"),
+        "class 构造器 interface"
+    );
+    assert!(
+        ts_class.contains("export type element_to_string"),
+        "function 类型别名"
+    );
+    assert!(
+        ts_class.contains("export interface Payload"),
+        "pure type 形状"
+    );
+
+    let rust_internal = find("internal-defs", "src/mod/mod.i.rs");
+    let ts_internal = find("internal-defs", "src/mod/mod.i.ts");
+    assert!(
+        rust_internal.contains("mod api_gen; pub(crate) use api_gen::{...};"),
+        "module 元素 → 实现文件 `pub(crate) use`"
+    );
+    assert!(
+        !rust_internal.contains("pub fn secret(&self)"),
+        "内部 class 数据字段零 inherent 访问器"
+    );
+    assert!(
+        rust_internal.contains("pub struct Hidden"),
+        "内部 class 照常生成"
+    );
+    assert!(
+        rust_internal.contains("pub trait HiddenProtocol"),
+        "内部 class trait"
+    );
+    assert!(
+        rust_internal.contains("pub struct Internal"),
+        "内部 pure type 照常生成"
+    );
+    assert!(
+        ts_internal.contains("export interface Hidden"),
+        "内部 class interface"
+    );
+    assert!(
+        !ts_internal.contains("HiddenConstructor"),
+        "无构造 / 静态的 class 不产构造器 interface"
+    );
+    assert!(
+        ts_internal.contains("export interface Internal"),
+        "内部 pure type interface"
+    );
+}
+
+/// 边界：生成物语料目录形态——每个 case 至少一份 `models/*.toml` 与一份契约定义。
+#[test]
+fn 生成物语料文件面收敛() {
+    for case in emit_case_dirs() {
+        let dir = emit_corpus_root().join(&case);
+        let models = dir.join("models");
+        assert!(
+            models.is_dir()
+                && fs::read_dir(&models)
+                    .expect("读 models 失败")
+                    .flatten()
+                    .any(|entry| entry.path().extension().is_some_and(|ext| ext == "toml")),
+            "case {case} 至少一份 models/*.toml"
+        );
+        fn has_schema(dir: &Path) -> bool {
+            let Ok(read) = fs::read_dir(dir) else {
+                return false;
+            };
+            read.flatten().any(|entry| {
+                let path = entry.path();
+                if path.is_dir() {
+                    return has_schema(&path);
+                }
+                path.file_name()
+                    .is_some_and(|name| name.to_string_lossy().ends_with(".schema.json"))
+            })
+        }
+        assert!(
+            has_schema(&dir.join("contracts")),
+            "case {case} 至少一份 `<叶段>.schema.json`"
+        );
+    }
 }

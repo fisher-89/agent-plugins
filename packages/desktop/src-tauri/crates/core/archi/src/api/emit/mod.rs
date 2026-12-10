@@ -52,22 +52,28 @@ pub struct EmitTarget {
     /// 入口形态（调用方经 [`super::paths::entry_state`] 的 `Resolved` 求出；渲染器零
     /// 形态推导）
     pub form: EntryForm,
+    /// 本元素是否为 `package`（公共边界）：决定实现文件的重导出形态
+    /// （`pub use api_gen::{...}` vs `pub(crate) use api_gen::{...}`）
+    pub is_public: bool,
     /// 透传目标查表（键 = 目标元素 FQN；调用方从元素表逐条解析）
     pub modules: BTreeMap<String, ModuleRef>,
 }
 
-/// 一条透传目标的两个事实（D40 的唯一承载形态）：TS 侧读 [`ModuleRef::name`]、
-/// Rust 侧读 [`ModuleRef::module_path`]，两侧互不派生。
+/// 一条透传目标的三项事实（D40 的唯一承载形态）：TS 侧读 [`ModuleRef::name`]、
+/// Rust 侧读 [`ModuleRef::module_path`] 与 [`ModuleRef::is_public`]，互不派生。
 ///
 /// **MUST NOT 合并为单字符串**：`name`（目标元素根路径末段）与 `module_path`（该根的
-/// `crate::` 形态）是两个不同事实，塞进一个字符串就得让渲染器再切一次——那正是
-/// D40 要消灭的二次派生。
+/// `crate::` 形态）是两个不同事实，`is_public`（目标是否公共边界）是第三个——塞进一个
+/// 字符串就得让渲染器再切一次，那正是 D40 要消灭的二次派生。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModuleRef {
     /// 目标元素根路径末段（由 [`super::paths::module_name`] 产出）
     pub name: String,
     /// 目标元素根的 Rust 模块路径（由 [`super::paths::rust_module_path`] 产出）
     pub module_path: String,
+    /// 目标元素是否为 `package`（公共边界）：决定透传的
+    /// `pub use` / `pub(crate) use`——内部 `module` 的类型不对外提升
+    pub is_public: bool,
 }
 
 /// 按语言分派渲染（单契约粒度；出文本、零写盘）。

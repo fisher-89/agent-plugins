@@ -11,21 +11,25 @@
 //!   ⓒ apiEntryMissing entry_state ∈ {未声明, Invalid}（`"none"` / 有值零条）
 //!
 //! 实现段（前置 = `api = declared` ∧ schema 在盘；**不读 `entry_state`**；单支首错）
-//!   ① apiMissing     接口声明 op / `$defs` 类型而代码导出集里没有
-//!   ② 一致性（首条命中即停）：apiSignatureMismatch → apiConstructorDeclared
+//!   ① apiMissing     接口声明 op / 类型 / 公共 class 成员而代码导出集里没有
+//!   ② 一致性（首条命中即停）：apiConstructorDeclared
 //!   ③ 完备性 apiUndeclared（恒产出、每元素至多一条；导出集为空时自然归零）
 //!
 //! pair 锚点（不进元素循环，与元素锚点并列、互不挤占）
-//!   ⓐ apiNestedCrossCrate → ⓑ apiRefMissing → ⓒ apiShadowing
+//!   ⓐ apiNestedCrossCrate → ⓑ apiRefMissing → ⓒ apiShadowing → ⓓ apiRelationMismatch
 //! ```
+//!
+//! **签名不在此判**：class 成员 / 签名由生成的 `<C>Protocol` trait 交给编译器
+//! （`E0046` / `E0053`），function 签名由生成的签名见证交给编译器（`E0308`）；脚本只判
+//! 存在性 / 身份 / 可见性。`apiSignatureMismatch` 已随本规则退役。
 //!
 //! **`api = none` 不再豁免入口判据**：`api` 与 `entry` 正交，「无入口」只有
 //! `entry = "none"` 一条表达路径。入口不可用时导出集为空，实现段照判——那是「声明了、
 //! 导出集里没有」的读数，入口债 MUST NOT 遮蔽实现债。
 //!
-//! **档位在构造期一次定死**（唯一来源 [`severity`]，入参是判据类别 × 元素事实）：P1 五
-//! 项恒 `error`、P2 恒 `warn`、P3 两项随「元素是否有代码」两档、P4 两项恒 `warn`、
-//! `apiEntryMissing`（判不了）恒 `warn`。**P3 两项另叠加一条降级**（只降不升）：该元素的
+//! **档位在构造期一次定死**（唯一来源 [`severity`]，入参是判据类别 × 元素事实）：P1 六
+//! 项恒 `error`、P2 恒 `warn`、P3 随「元素是否有代码」两档、P4 两项恒 `warn`、
+//! `apiEntryMissing`（判不了）恒 `warn`。**P3 另叠加一条降级**（只降不升）：该元素的
 //! 引用方文件命中 `scan.unresolved[]` ⇒ `warn` 且文案点名成因（取数面是 under-approx，
 //! 「代码里没有」是缺席证据而非反证）。漂移侧 ①/①ᵃ 的档位与降级 MUST NOT 在本文件出现
 //! （归 `drift` 单点）。
@@ -55,7 +59,9 @@ use crate::drift::report::{
 };
 use crate::dto::{ApiStatus, ArchiElement, EntryAbsence};
 
-use super::contract::{is_constructor, is_reexport_entry, Contract, X_CONSTRUCTOR, X_STATIC};
+use super::contract::{
+    is_constructor, is_reexport_entry, Contract, ExportKind, X_CONSTRUCTOR, X_STATIC,
+};
 use super::emit::rust::field_ident;
 use super::extract::{self, ApiSymbol, ApiSymbolKind};
 use super::paths::{self, EntryProblem, EntryState};
@@ -70,7 +76,7 @@ pub fn category_of(kind: ArchiApiFindingKind) -> &'static str {
     match kind {
         ArchiApiFindingKind::ApiEntryMissing | ArchiApiFindingKind::ApiUnexpected => "entry",
         ArchiApiFindingKind::ApiMissing | ArchiApiFindingKind::ApiUndeclared => "contract",
-        ArchiApiFindingKind::ApiSignatureMismatch => "signature",
+        ArchiApiFindingKind::ApiRelationMismatch => "relation",
         ArchiApiFindingKind::ApiShadowing | ArchiApiFindingKind::ApiRefMissing => "reexport",
         ArchiApiFindingKind::ApiNestedCrossCrate => "nesting",
         ArchiApiFindingKind::ApiConstructorDeclared => "constructor",
@@ -161,11 +167,7 @@ pub fn check(input: ApiCheckInput<'_>) -> Vec<ArchiApiFinding> {
             findings.push(found);
             continue;
         }
-        // 实现段 ② 一致性（首条命中即停）：签名 → 构造器
-        if let Some(found) = signature_mismatch(element, contract, symbols, facts) {
-            findings.push(found);
-            continue;
-        }
+        // 实现段 ② 一致性：构造器声明（签名归编译器，脚本不比较）
         if let Some(found) = constructor_declared(element, contract, facts) {
             findings.push(found);
             continue;
@@ -176,10 +178,12 @@ pub fn check(input: ApiCheckInput<'_>) -> Vec<ArchiApiFinding> {
         }
     }
 
-    // pair 锚点（不进元素循环、不吃元素名额）：结构前提 → 目标可达性 → 命名冲突
+    // pair 锚点（不进元素循环、不吃元素名额）：结构前提 → 目标可达性 → 命名冲突 →
+    // 关系名字 / 类别
     nested_cross_crate(&input, &mut findings);
     ref_missing(&input, &mut findings);
     shadowing(&input, &mut findings);
+    relation_mismatches(&input, &mut findings);
     findings
 }
 
@@ -307,6 +311,10 @@ fn missing_contracts(
         if is_constructor(&op.id) {
             continue;
         }
+        // 存在性按名字判：`owner` 在契约里是**见证路径限定词**（模块段或类型名，
+        // 生成的见证行据此写 `super::<owner>::<op>`），不是符号身份键——真实契约大量使用
+        // 模块名作 owner（自由函数），代码侧符号的 `owner` 只记 impl 接收类型。签名与归属
+        // 由见证 / 编译器判，脚本只验「代码导出集里有这个名字」。
         if exports.iter().any(|symbol| symbol.name == op.id) {
             continue;
         }
@@ -513,57 +521,7 @@ fn undeclared(
     ))
 }
 
-/// 一致性第一序 `apiSignatureMismatch`（归一后比对；参数名 / 空白 / 多行排列不参与）。
-fn signature_mismatch(
-    element: &ArchiElement,
-    contract: Option<&Contract>,
-    symbols: &[ApiSymbol],
-    facts: &ElementFacts,
-) -> Option<ArchiApiFinding> {
-    let contract = contract?;
-    let mut occurrences: Vec<ArchiDriftOccurrence> = Vec::new();
-    let mut details: Vec<String> = Vec::new();
-    for op in &contract.ops {
-        if is_constructor(&op.id) {
-            continue;
-        }
-        let Some(symbol) = symbols
-            .iter()
-            .find(|symbol| symbol.name == op.id && symbol.kind == ApiSymbolKind::Function)
-        else {
-            continue;
-        };
-        let declared = extract::signature_of(&op.signature);
-        let actual = extract::normalize_signature(symbol);
-        if declared == actual {
-            continue;
-        }
-        details.push(format!("{}：接口 {declared} / 代码 {actual}", op.id));
-        occurrences.push(ArchiDriftOccurrence {
-            file: contract.file.clone(),
-            line: op.line,
-            specifier: Some(op.id.clone()),
-            type_only: false,
-        });
-    }
-    if details.is_empty() {
-        return None;
-    }
-    Some(finding(
-        ArchiApiFindingKind::ApiSignatureMismatch,
-        element,
-        Some(contract.fqn.clone()),
-        format!(
-            "元素 {} 的接口签名与代码不一致（归一后仍需相等）：{}",
-            element.fqn,
-            details.join("；")
-        ),
-        occurrences,
-        facts,
-    ))
-}
-
-/// 一致性第三序 `apiConstructorDeclared`：**模块级** `properties` 声明了构造器（自身矛盾
+/// 一致性 `apiConstructorDeclared`：**模块级** `properties` 声明了构造器（自身矛盾
 /// ——构造器由生成器产出：零字段 `object` 自动产 `new()`，类型级构造写进 `$defs.<T>.x-constructor`）。
 /// 射程只有 `contract.ops`（模块级 `properties` 的投影）——`$defs` 条目里的类型级构造入口
 /// MUST NOT 触发本判据。
@@ -671,7 +629,36 @@ fn ref_missing(input: &ApiCheckInput<'_>, findings: &mut Vec<ArchiApiFinding>) {
                         element.fqn
                     )
                 }
-                Some(_) => continue,
+                Some(_) => {
+                    // 跨元素 `$ref` 只许指向目标元素的**公共导出**：目标 `$defs.<名>` 必须
+                    // 经其 `properties.<名>` 导出（同名 `$ref`）；未导出的内部定义不可跨元素
+                    // 使用——使用方会拿到目标语言里不可见的名字。
+                    let referenced = super::ref_name(&reference);
+                    if let Some(contract) = input
+                        .contracts
+                        .iter()
+                        .find(|contract| contract.fqn == target)
+                    {
+                        if !contract.public_surface.contains_key(&referenced) {
+                            findings.push(finding(
+                                ArchiApiFindingKind::ApiRefMissing,
+                                element,
+                                Some(target.to_owned()),
+                                format!(
+                                    "元素 {} 的 `$ref`（{name}）指向目标 {target} 的 \
+                                     `$defs.{referenced}`，但该条目未在目标 `properties` 导出\
+                                     （内部定义）——跨元素使用 MUST 先导出：补 \
+                                     `\"{referenced}\": {{ \"$ref\": \"#/$defs/{referenced}\" }}`，\
+                                     或改引公共导出的名字",
+                                    element.fqn
+                                ),
+                                Vec::new(),
+                                input.facts,
+                            ));
+                        }
+                    }
+                    continue;
+                }
             };
             findings.push(finding(
                 ArchiApiFindingKind::ApiRefMissing,
@@ -681,6 +668,63 @@ fn ref_missing(input: &ApiCheckInput<'_>, findings: &mut Vec<ArchiApiFinding>) {
                 Vec::new(),
                 input.facts,
             ));
+        }
+    }
+}
+
+/// pair 锚点 ⓓ `apiRelationMismatch`：关系 `apis` / `types` 的名字必须是目标元素的**公共
+/// 导出**，且类别匹配——公共 class 只许进 `apis`，未导出的内部 class 不可作关系名。
+///
+/// **射程只覆盖 class 导出面**（顶层内联 / `$defs` 类条目经 `$ref` 导出）：存量关系里
+/// 的函数 / pure type 代码事实名按迁移计划另立，未命中不报——否则本变更会一次性要求重写
+/// 全部存量关系（§8 明确禁止）。未导出的内部 class 同样在本判据射程内：它不是公共 API。
+fn relation_mismatches(input: &ApiCheckInput<'_>, findings: &mut Vec<ArchiApiFinding>) {
+    for relation in input.relations {
+        let Some(contract) = input
+            .contracts
+            .iter()
+            .find(|contract| contract.fqn == relation.to)
+        else {
+            continue;
+        };
+        let Some(from) = input
+            .elements
+            .iter()
+            .find(|element| element.fqn == relation.from)
+        else {
+            continue;
+        };
+        let lists: [(&str, &[String]); 2] = [
+            ("apis", relation.apis.as_slice()),
+            ("types", relation.types.as_slice()),
+        ];
+        for (list, names) in lists {
+            for name in names {
+                let message = match (list, contract.public_surface.get(name)) {
+                    ("apis", Some(ExportKind::Class)) => continue,
+                    ("types", Some(ExportKind::Class)) => format!(
+                        "关系 {} → {} 的 `types` 名单 `{name}` 是目标元素的公共 class——class 属于\
+                         行为面，只许出现在 `apis`（数据类型进 `types`）",
+                        relation.from, relation.to
+                    ),
+                    (_, Some(_)) => continue,
+                    (_, None) if contract.classes.contains_key(name) => format!(
+                        "关系 {} → {} 的 `{list}` 名单 `{name}` 指向目标元素的内部 class\
+                         （未在 `properties` 导出）——内部定义不是公共 API，不可作关系名；\
+                         先在目标接口导出，或改引公共导出名",
+                        relation.from, relation.to
+                    ),
+                    (_, None) => continue,
+                };
+                findings.push(finding(
+                    ArchiApiFindingKind::ApiRelationMismatch,
+                    from,
+                    Some(relation.to.clone()),
+                    message,
+                    Vec::new(),
+                    input.facts,
+                ));
+            }
         }
     }
 }
@@ -787,10 +831,7 @@ fn finding(
 ) -> ArchiApiFinding {
     let mut tier = severity(kind, facts.has_code(&element.fqn));
     let mut message = message;
-    let declared_unbuilt = matches!(
-        kind,
-        ArchiApiFindingKind::ApiMissing | ArchiApiFindingKind::ApiSignatureMismatch
-    );
+    let declared_unbuilt = matches!(kind, ArchiApiFindingKind::ApiMissing);
     if declared_unbuilt && facts.unresolved(&element.fqn) {
         tier = ApiFindingSeverity::Warn;
         message.push_str(&format!(

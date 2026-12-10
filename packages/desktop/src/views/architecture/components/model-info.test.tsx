@@ -768,7 +768,7 @@ function serveModuleWithApi(
 /** 判据夹具（六字段全给）。 */
 function finding(overrides: Record<string, unknown> = {}) {
   return {
-    kind: 'apiSignatureMismatch',
+    kind: 'apiRelationMismatch',
     category: 'signature',
     element: 'App.Auth',
     target: 'login',
@@ -877,7 +877,7 @@ describe('抽屉契约段', () => {
   it('应只列本元素判据（element === fqn 严格过滤）', async () => {
     renderWith(
       [
-        finding({ element: 'App.Auth', kind: 'apiSignatureMismatch' }),
+        finding({ element: 'App.Auth', kind: 'apiRelationMismatch' }),
         finding({ element: 'App.Auth', kind: 'apiMissing', message: '实现缺失' }),
         finding({ element: 'App.Billing', kind: 'apiUnexpected', message: '邻元素判据' }),
         // 脏归属值：空串与 emoji 都不得被 `===` 判据误配到本元素（`App.Auth`）

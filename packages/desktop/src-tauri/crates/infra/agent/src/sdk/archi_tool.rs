@@ -203,8 +203,9 @@ impl ArchiContext {
                 // 元素事实由本工具自建（判定的第二入参；无 change 上下文 ⇒ 无 unresolved
                 // 留痕可读——「不可判」降级只对门禁 / 命令面生效）
                 let facts = archi::ElementFacts::build(&self.root, &graph.elements, &[]);
-                let items = archi::api::findings(&self.root, &graph.elements, &facts)
-                    .map_err(|error| error.message())?;
+                let items =
+                    archi::api::findings(&self.root, &graph.elements, &graph.relations, &facts)
+                        .map_err(|error| error.message())?;
                 let mut by_category: BTreeMap<String, usize> = BTreeMap::new();
                 for finding in &items {
                     *by_category.entry(finding.category.clone()).or_insert(0) += 1;

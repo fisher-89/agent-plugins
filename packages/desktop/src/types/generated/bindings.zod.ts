@@ -767,7 +767,7 @@ export const ArchiApiFindingSchema = z.strictObject({
 	get occurrences() { return z.array(ArchiDriftOccurrenceSchema); },
 });
 
-export const ArchiApiFindingKindSchema = z.union([z.literal("apiEntryMissing"), z.literal("apiMissing"), z.literal("apiUndeclared"), z.literal("apiSignatureMismatch"), z.literal("apiUnexpected"), z.literal("apiShadowing"), z.literal("apiRefMissing"), z.literal("apiNestedCrossCrate"), z.literal("apiConstructorDeclared"), z.literal("docMissing"), z.literal("schemaMissing")]);
+export const ArchiApiFindingKindSchema = z.union([z.literal("apiEntryMissing"), z.literal("apiMissing"), z.literal("apiUndeclared"), z.literal("apiUnexpected"), z.literal("apiShadowing"), z.literal("apiRefMissing"), z.literal("apiNestedCrossCrate"), z.literal("apiConstructorDeclared"), z.literal("apiRelationMismatch"), z.literal("docMissing"), z.literal("schemaMissing")]);
 
 export const ArchiApiMetaSchema = z.strictObject({
 	get toolVersion() { return z.string(); },

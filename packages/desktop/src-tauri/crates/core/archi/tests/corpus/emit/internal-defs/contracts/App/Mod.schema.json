@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "App.Mod.schema.json",
+  "title": "App.Mod",
+  "$defs": {
+    "Hidden": {
+      "type": "object",
+      "x-class": true,
+      "description": "内部 class：不进公共导出面，生成器照常产 struct / trait。",
+      "properties": {
+        "secret": {
+          "type": "string"
+        },
+        "reveal": {
+          "x-function": {
+            "params": [],
+            "returns": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "required": ["secret"]
+    },
+    "Internal": {
+      "type": "object",
+      "description": "内部 pure type：未导出，仍生成。",
+      "properties": {
+        "raw": {
+          "type": "string"
+        }
+      }
+    }
+  },
+  "properties": {}
+}

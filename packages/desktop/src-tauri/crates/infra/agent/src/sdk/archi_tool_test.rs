@@ -616,7 +616,7 @@ async fn archi_api_check结构诊断即err() {
 /// 与 `items` 的分组计数逐项相等（零新词表）。
 #[tokio::test]
 async fn archi_api_check两轴结构化摘要() {
-    let dir = api_root("api-check-healthy");
+    let dir = api_missing_root("api-check-healthy");
     let context = ArchiContext::new(dir.path().to_path_buf());
     let payload = execute_json(&context, ARCHI_API_TOOL, json!({ "action": "check" })).await;
 
@@ -643,7 +643,7 @@ async fn archi_api_check两轴结构化摘要() {
     let total = findings["total"].as_u64().expect("total 为数字") as usize;
     let items = findings["items"].as_array().expect("items 数组");
     assert_eq!(total, items.len(), "total == items.len()");
-    assert_eq!(total, 1, "一条签名不符判据：{findings}");
+    assert_eq!(total, 1, "一条实现缺失判据：{findings}");
 
     let mut counted = std::collections::BTreeMap::<String, usize>::new();
     for item in items {
@@ -742,7 +742,8 @@ async fn archi_api_check元素事实随盘取数() {
     // 命令面同源：同一模型同根的直调读数（零 `unresolved` 留痕）
     let graph = archi::dto::graph_view(dir.path()).expect("模型读取应成功");
     let facts = archi::ElementFacts::build(dir.path(), &graph.elements, &[]);
-    let direct = archi::findings(dir.path(), &graph.elements, &facts).expect("判据求值应成功");
+    let direct = archi::findings(dir.path(), &graph.elements, &graph.relations, &facts)
+        .expect("判据求值应成功");
     assert_eq!(direct.len(), 1, "命令面同判：{direct:?}");
     assert_eq!(
         direct[0].kind,
@@ -761,7 +762,8 @@ async fn archi_api_check元素事实随盘取数() {
 
     // 反证：零元素事实 ⇒ 同一判据降 `warn`（工具若传空 facts 就是这个读数）
     let empty = archi::ElementFacts::build(dir.path(), &[], &[]);
-    let degraded = archi::findings(dir.path(), &graph.elements, &empty).expect("判据求值应成功");
+    let degraded = archi::findings(dir.path(), &graph.elements, &graph.relations, &empty)
+        .expect("判据求值应成功");
     assert_eq!(degraded.len(), 1, "同一判据仍在：{degraded:?}");
     assert_eq!(
         degraded[0].tier,
@@ -789,7 +791,8 @@ async fn archi_api_check零unresolved与命令面同源() {
 
     let graph = archi::dto::graph_view(dir.path()).expect("模型读取应成功");
     let facts = archi::ElementFacts::build(dir.path(), &graph.elements, &[]);
-    let items = archi::findings(dir.path(), &graph.elements, &facts).expect("判据求值应成功");
+    let items = archi::findings(dir.path(), &graph.elements, &graph.relations, &facts)
+        .expect("判据求值应成功");
     let expected: Vec<Value> = items
         .iter()
         .map(|item| serde_json::to_value(item).expect("条目序列化应成功"))

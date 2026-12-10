@@ -1824,6 +1824,30 @@ fn from_schema无class时公共导出面纯类型() {
     );
 }
 
+/// 边界（内部定义）：`$defs` 里的 x-class 未在 `properties` 导出 ⇒ **内部 class**——
+/// `classes` 收录（生成器仍产 struct + trait），`public_surface` / `public_classes` 不收录
+/// （不可作关系名、不跑公共实现检查）。
+#[test]
+fn from_schema内部class不进公共面() {
+    let schema = serde_json::json!({
+        "$defs": {
+            "Hidden": {"type": "object", "x-class": true, "properties": {}},
+        },
+        "properties": {}
+    });
+    let contract = Contract::from_schema(FQN, FILE, &schema);
+    assert!(
+        contract.classes.contains_key("Hidden"),
+        "内部 class 仍在 `classes`（生成器可用）"
+    );
+    assert!(
+        contract.types.contains_key("Hidden"),
+        "内部 class 仍进 `$defs` 形状库"
+    );
+    assert!(contract.public_surface.is_empty(), "未导出 ⇒ 公共面空");
+    assert!(contract.public_classes.is_empty(), "未导出 ⇒ 非公共 class");
+}
+
 /// 正常（AC7 常量单点，源码锚）：`ANNOTATION_KEYS` 定义恰 1 处、`is_annotation_key` 是切片的
 /// 唯一读者、别处不另抄一份注记字面量表。
 #[test]

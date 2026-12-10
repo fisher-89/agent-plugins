@@ -502,7 +502,8 @@ api_buckets(declared: &[String], used: &[String]) -> (Vec<String>, Vec<String>)
   → (used ∖ declared, declared ∖ used)        两侧各自去重 + 字典序
 ```
 
-- **输入口径**：`declared` = 某条 `[[relation]]` 的模型 `apis ∪ types`（两张清单皆空 = 未声明；并集由 `declared_names` 单点装配，`apis` 在前、`types` 在后、各自原文序）；`used` = 该元素对的扫描事实名（`DependencyEdge.names` 按元素对聚合、去重后的并集）。比对 SHALL **逐字符**（MUST NOT 大小写折叠、MUST NOT 驼峰归一——否则判定侧常驻第二处映射规则）。
+- **输入口径**：`declared` = 某条 `[[relation]]` 的模型 `apis ∪ types`（两张清单皆空 = 未声明；并集由 `declared_names` 单点装配，`apis` 在前、`types` 在后、各自原文序）；`used` = 该元素对的扫描事实名（`DependencyEdge.names` 按元素对聚合、去重后的并集），**先经伴生名映射**（见下条）。比对 SHALL **逐字符**（MUST NOT 大小写折叠、MUST NOT 驼峰归一——否则判定侧常驻第二处映射规则）。
+- **伴生名映射（`<C>Protocol` → `<C>`，单点）**：`.i.*` 生成文件不产 import 事实；消费者 import 的 `<C>Protocol` 是 class 的语言内伴生声明，SHALL 归到目标元素的公共 class 名后再对账。映射**只覆盖 `public_classes`**（未导出的内部 class trait 不是公共关系名，跨元素使用由 `apiRelationMismatch` / `apiRefMissing` 判）；映射函数是 `edge_names_for` 单点，drift 对账与 `archi_relation` 详情共用，MUST NOT 各写一份。映射后的名字集合仍去重 + 字典序；目标无契约时原样返回。
 - **两侧对称去重**：同一名字在多文件命中只算一项；输出 SHALL 为稳定字典序，使两消费面对同一元素对输出逐字相同、报告可逐字 diff。
 - **`used` 是 under-approx（已知上限三条，显式登记）**：① Rust 方法调用不可见（`use ... CancelFlag` + `flag.is_set()` 只产 `CancelFlag`）；② 内联限定路径（`exec::SystemCommand::bare(..)` 未写 `use`）不产名；③ **观察根无 workspace 清单时 Rust 事实为零**（本仓现状：清单在 `packages/desktop/src-tauri/Cargo.toml`，crate 发现只读 `root/Cargo.toml` ⇒ 49 条后端关系零事实）。三条都只影响「看得见多少」，MUST NOT 被读成「依赖不存在」。
 - **`declared ∖ used` 的两种成因不可机械分辨（显式豁免「一个值一种成因」）**：(a) 真没用；(b) 写错或看不见。本能力在既有纪律「同一个值 MUST NOT 承载两种缺口」上**显式豁免这一处**——理由是取数面是 under-approx、下限不得靠猜（把 (b) 判红就是假阳）。补偿三条：① 该桶**只落 `observations[]`**，永不进 `status` / `passed`；② 条目 `message` SHALL **并列**两种可能（「可能已不再依赖，也可能名字写错或该依赖以方法调用 / 内联限定路径 / glob 形态存在而扫描看不见」），MUST NOT 只写「没用」；③ 呈现面（`desktop-archi-canvas` 的关系面板）同款并列。

@@ -68,7 +68,17 @@ pub fn relation_detail(root: &Path, from: &str, to: &str) -> Result<ArchiRelatio
         .iter()
         .filter(|edge| edge.from == from && edge.to == to)
         .collect();
-    let used = drift::edge_names(&edges);
+    // 契约投影（可选）：伴生名映射（`<C>Protocol` → `<C>`）与 drift 对账同源；
+    // 接口装载失败不阻断按需取样——该债由判定面报，本面退回未映射名字
+    let contract = crate::api::load_contracts(root, &elements)
+        .ok()
+        .and_then(|snapshot| {
+            snapshot
+                .contracts
+                .into_iter()
+                .find(|contract| contract.fqn == to)
+        });
+    let used = drift::edge_names_for(&edges, contract.as_ref());
     let declared = drift::declared_names(&relation.apis, &relation.types);
     let (used_not_declared, declared_not_used) = drift::api_buckets(&declared, &used);
     let occurrences: Vec<ArchiDriftOccurrence> = drift::occurrences_of(&edges);

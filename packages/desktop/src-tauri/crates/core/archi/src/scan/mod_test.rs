@@ -1413,8 +1413,8 @@ fn 归一单点源码自证() {
     let drift_source = include_str!("../drift/mod.rs");
     assert_eq!(
         drift_source.matches("normalize_names").count(),
-        1,
-        "`drift::edge_names` 只转调不复制"
+        2,
+        "`drift` 的两处归一（事实名并集 + 伴生名映射后）都转调 `scan::normalize_names`"
     );
 }
 

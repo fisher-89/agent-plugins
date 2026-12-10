@@ -536,8 +536,8 @@ fn 快照无缺契约清单字段() {
         .0;
     let input_fields = input.matches("    pub ").count();
     assert_eq!(
-        input_fields, 7,
-        "ApiCheckInput 七字段（`doc_facts` 进场，仍无 `absent`）"
+        input_fields, 8,
+        "ApiCheckInput 八字段（`relations` 进场，仍无 `absent`）"
     );
 }
 
@@ -635,6 +635,7 @@ fn load_contracts坏契约即报错() {
             findings(
                 temp.root(),
                 std::slice::from_ref(&element),
+                &[],
                 &ElementFacts::default()
             )
             .is_err(),
@@ -1599,6 +1600,7 @@ fn check稳定排序() {
     let input = || ApiCheckInput {
         root: temp.root(),
         elements: &elements,
+        relations: &[],
         contracts: &snapshot.contracts,
         schemas: &snapshot.schemas,
         symbols: &snapshot.symbols,
@@ -1689,6 +1691,7 @@ fn check委托单点() {
     let build = || ApiCheckInput {
         root: temp.root(),
         elements: &elements,
+        relations: &[],
         contracts: &snapshot.contracts,
         schemas: &snapshot.schemas,
         symbols: &snapshot.symbols,
@@ -3019,18 +3022,17 @@ fn render_all拒绝关键字末段的rust透传目标() {
     assert_eq!(expected_name, "foundation");
     assert_eq!(expected_path, "crate::foundation");
     assert!(
-        file.content.contains("pub use crate::foundation::Base;"),
-        "合法末段仍走 `pub use <module_path>::<name>`（闸只拒关键字，不误伤）：\n{}",
+        file.content.contains("pub(crate) use crate::foundation::Base;"),
+        "合法末段仍走 `pub(crate) use <module_path>::<name>`（目标为内部 module；闸只拒关键字，不误伤）：\n{}",
         file.content
     );
 }
 
-/// 正向（**D58 / AC-34 ①**）：`render_all` 内 `EmitTarget {` 字面量恰 1 处且实参为**三值**
-/// `kind` / `form` / `modules`（`path` / `element_root` 零命中）；`path` 与 `entry` 保留为
-/// **局部变量**并直接进 `GeneratedFile`；行为面：同一快照两次调用逐字段相等（删两字段零
-/// 可观测影响）。
+/// 正向（**D58 / AC-34 ①**）：`render_all` 内 `EmitTarget {` 字面量恰 1 处且实参为**四值**
+/// `kind` / `form` / `is_public` / `modules`（`path` / `element_root` 零命中）；`path` 与
+/// `entry` 保留为**局部变量**并直接进 `GeneratedFile`；行为面：同一快照两次调用逐字段相等。
 #[test]
-fn render_all的emit_target三值构造() {
+fn render_all的emit_target四值构造() {
     let source = include_str!("mod.rs");
     assert_eq!(
         source.matches("EmitTarget {").count(),
@@ -3044,8 +3046,13 @@ fn render_all的emit_target三值构造() {
         .split_once("\n}\n")
         .expect("函数体收口")
         .0;
-    for field in ["kind,", "form,", "modules: module_refs("] {
-        assert!(body.contains(field), "三值构造的 `{field}` 在案：\n{body}");
+    for field in [
+        "kind,",
+        "form,",
+        "is_public: element.kind == ElementKind::Package,",
+        "modules: module_refs(",
+    ] {
+        assert!(body.contains(field), "四值构造的 `{field}` 在案：\n{body}");
     }
     // `EmitTarget` 字面量本身只三值（落点 `path` 属 `GeneratedFile`，不在此列）
     let literal = body
@@ -3422,20 +3429,18 @@ fn load_contracts的资产复核与解析点共用一函数() {
 // artifact_check / findings / gating_findings（本变更新增三出口）
 // ---------------------------------------------------------------------------
 
-/// 纳管语料契约源文：1 op `count_all`（**返回位声明为 `integer`**，与代码的 `String` 不符）
-/// + 1 类型。用于驱动一条 `apiSignatureMismatch`（纳管子集的语料前提）。
-fn mismatch_schema(fqn: &str) -> String {
+/// 纳管语料契约源文：1 op `ghost_op`（代码导出集里没有）+ 1 类型。用于驱动一条
+/// `apiMissing`（纳管子集的语料前提）。
+fn missing_op_schema(fqn: &str) -> String {
     mirrored_schema_text(
         fqn,
         r#""LocalCheck": {"type": "object", "properties": {}}"#,
-        r#""count_all": { "x-function": {"owner": "LocalCheck", "params": [{"name": "input", "schema": {"type": "string"}}], "returns": {"type": "integer"}} }"#,
+        r#""ghost_op": { "x-function": {"owner": "LocalCheck", "params": [], "returns": {"type": "string"}} }"#,
     )
 }
 
-/// 代码侧源文（`count_all` 返回 `String` ⇒ 与契约的 `integer` 不符；`LocalCheck` 类型
-/// 在案 ⇒ ⑧「有约定无兑现」不命中，判据落到 ⑨ 一致性面）。
-const MISMATCH_SOURCE: &str =
-    "pub struct LocalCheck;\n\npub fn count_all(input: &str) -> String { input.to_owned() }\n";
+/// 代码侧源文（`ghost_op` 不在代码导出集 ⇒ 命中 `apiMissing`；`LocalCheck` 类型在案）。
+const MISSING_OP_SOURCE: &str = "pub struct LocalCheck;\n";
 
 #[test]
 fn artifact_check三列与compare逐列相等() {
@@ -3629,7 +3634,7 @@ fn artifact_check零差异的成功态() {
     assert!(dto.missing.is_empty(), "零缺失");
 }
 
-/// 正向（AC-6 / D7）：契约签名与代码签名不符 → `findings` 返回该条，且与
+/// 正向（AC-6 / D7）：契约声明的 op 不在代码导出集 → `findings` 返回该条，且与
 /// `check(ApiCheckInput)` 直出逐字段相等（同一函数、零第二份装配）。
 #[test]
 fn findings正常装配产出判据() {
@@ -3639,27 +3644,28 @@ fn findings正常装配产出判据() {
         "[element.\"{fqn}\"]\nkind = \"module\"\ngate = \"warn\"\n\
          entry = \"src/alpha/src/lib.rs\"\npath = [\"src/alpha/\"]\n"
     ));
-    temp.write_pair_schema(fqn, &mismatch_schema(fqn));
+    temp.write_pair_schema(fqn, &missing_op_schema(fqn));
     // 入口形态取 `<element_root>/src/lib.rs`（`entry_form` 的 crate 分支）：缺入口会被
-    // ① 结构前提抢先判成 `apiEntryMissing`，签名判据就无从产出
-    temp.write("src/alpha/src/lib.rs", MISMATCH_SOURCE);
+    // ① 结构前提抢先判成 `apiEntryMissing`，实现段判据就无从产出
+    temp.write("src/alpha/src/lib.rs", MISSING_OP_SOURCE);
 
     let elements = [with_entry(fqn, &["src/alpha/"], "src/alpha/src/lib.rs")];
     let findings =
-        super::findings(temp.root(), &elements, &ElementFacts::default()).expect("装配应成功");
+        super::findings(temp.root(), &elements, &[], &ElementFacts::default()).expect("装配应成功");
     assert!(!findings.is_empty(), "非空判据：{findings:?}");
-    let mismatch: Vec<&ArchiApiFinding> = findings
+    let missing: Vec<&ArchiApiFinding> = findings
         .iter()
-        .filter(|finding| finding.kind == ArchiApiFindingKind::ApiSignatureMismatch)
+        .filter(|finding| finding.kind == ArchiApiFindingKind::ApiMissing)
         .collect();
-    assert_eq!(mismatch.len(), 1, "一条签名不符：{findings:?}");
-    assert_eq!(mismatch[0].category, "signature", "分类由单点打标");
-    assert_eq!(mismatch[0].element.as_deref(), Some(fqn), "归属元素");
+    assert_eq!(missing.len(), 1, "一条实现缺失：{findings:?}");
+    assert_eq!(missing[0].category, "contract", "分类由单点打标");
+    assert_eq!(missing[0].element.as_deref(), Some(fqn), "归属元素");
 
     let snapshot = load_contracts(temp.root(), &elements).expect("装载应成功");
     let direct = check(ApiCheckInput {
         root: temp.root(),
         elements: &elements,
+        relations: &[],
         contracts: &snapshot.contracts,
         schemas: &snapshot.schemas,
         symbols: &snapshot.symbols,
@@ -3686,7 +3692,7 @@ fn findings资产缺席恒两条P4() {
 
     for (tag, temp) in [("目录缺席", &absent), ("零 md", &empty_dir)] {
         temp.write("src/alpha/src/lib.rs", "pub fn alpha() {}\n");
-        let produced = super::findings(temp.root(), &elements, &ElementFacts::default())
+        let produced = super::findings(temp.root(), &elements, &[], &ElementFacts::default())
             .expect("零资产不报错");
         assert_eq!(
             produced
@@ -3739,6 +3745,7 @@ fn findings契约非法即err() {
     let error = findings(
         temp.root(),
         &[element(fqn, &["src/alpha/"])],
+        &[],
         &ElementFacts::default(),
     )
     .expect_err("非法接口文件：应 Err");
@@ -3976,7 +3983,8 @@ fn findings组合闭包只减不增() {
     temp.write_pair_schema(CLOSURE_AGENT, &closure_contract(CLOSURE_AGENT));
 
     let elements = closure_elements();
-    let found = findings(temp.root(), &elements, &ElementFacts::default()).expect("判据装配应成功");
+    let found =
+        findings(temp.root(), &elements, &[], &ElementFacts::default()).expect("判据装配应成功");
     let kinds: Vec<ArchiApiFindingKind> = found.iter().map(|finding| finding.kind).collect();
     assert_eq!(
         kinds
@@ -4136,7 +4144,8 @@ fn findings计数与模型文件混居无关() {
         with_entry(with_contract, &["src/alpha/"], "src/alpha/src/lib.rs"),
         with_entry(without, &["src/beta/"], "src/beta/src/lib.rs"),
     ];
-    let found = findings(temp.root(), &elements, &ElementFacts::default()).expect("判据应成功");
+    let found =
+        findings(temp.root(), &elements, &[], &ElementFacts::default()).expect("判据应成功");
     let count = |kind: &str| -> usize {
         found
             .iter()
@@ -4250,7 +4259,8 @@ fn findings离线可推读数四十四减二减一() {
         "契约文件在案恰 1 份（落在 `models/Core/` 下）"
     );
 
-    let found = findings(temp.root(), &elements, &ElementFacts::default()).expect("判据应成功");
+    let found =
+        findings(temp.root(), &elements, &[], &ElementFacts::default()).expect("判据应成功");
     let count = |kind: &str| -> usize {
         found
             .iter()
@@ -4325,7 +4335,8 @@ fn findings边界_单条docmissing与去重稳定() {
     ];
     temp.write("src/nodoc/src/lib.rs", "pub fn f() {}\n");
 
-    let first = findings(temp.root(), &elements, &ElementFacts::default()).expect("缺文档不是错误");
+    let first =
+        findings(temp.root(), &elements, &[], &ElementFacts::default()).expect("缺文档不是错误");
     assert_eq!(
         first.len(),
         2,
@@ -4347,11 +4358,11 @@ fn findings边界_单条docmissing与去重稳定() {
             .all(|finding| finding.element.as_deref() == Some(no_doc)),
         "已齐备的元素零判据"
     );
-    let second = findings(temp.root(), &elements, &ElementFacts::default()).expect("第二次");
+    let second = findings(temp.root(), &elements, &[], &ElementFacts::default()).expect("第二次");
     assert_eq!(first, second, "两次调用逐条相等（报告面可重复）");
 
     assert!(
-        findings(temp.root(), &[], &ElementFacts::default())
+        findings(temp.root(), &[], &[], &ElementFacts::default())
             .expect("空元素表")
             .is_empty(),
         "空元素表 ⇒ 空 Vec"
@@ -4422,6 +4433,7 @@ fn findings不可读载体走未启用而非io错误() {
     let produced = match findings(
         temp.root(),
         std::slice::from_ref(&blank),
+        &[],
         &ElementFacts::default(),
     ) {
         Ok(produced) => produced,

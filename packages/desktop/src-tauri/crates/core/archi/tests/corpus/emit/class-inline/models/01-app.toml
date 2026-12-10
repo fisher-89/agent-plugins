@@ -1,0 +1,13 @@
+# 生成物语料：顶层内联 class + function + pure type；**一份 schema 同时渲染
+# `.i.rs` 与 `.i.ts`**（双份 expect）。
+#
+# 入口只声明、不在盘——生成面「声明即信任」（契约先行），`.i.rs` 落入口同级。
+[element."App"]
+kind = "package"
+gate = "off"
+
+[element."App.Mod"]
+kind = "package"
+gate = "warn"
+entry = "src/mod/mod.rs"
+path = ["./src/mod/"]

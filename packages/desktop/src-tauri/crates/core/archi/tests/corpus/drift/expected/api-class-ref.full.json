@@ -1,0 +1,46 @@
+{
+  "version": 4,
+  "timestamp": "<timestamp>",
+  "root": "<root>",
+  "change": "api-class-ref",
+  "modelHash": "sha256:7cc02c9ee5e03f26663a57ef5493c5127590e4c7c8de0d35dc3c0afc99ecb1f7",
+  "model": {
+    "elements": 2,
+    "relations": 0,
+    "byGate": {
+      "strict": 0,
+      "warn": 1,
+      "off": 1
+    },
+    "structuralErrors": [],
+    "warnings": [
+      {
+        "kind": "noPath",
+        "from": "App",
+        "to": null,
+        "gate": "off",
+        "message": "元素 App 未声明 path（不参与归属；依赖提取会把它视作无主）",
+        "occurrences": []
+      }
+    ]
+  },
+  "scan": {
+    "scannedFiles": 1,
+    "excluded": [],
+    "unmatchedFiles": [],
+    "matched": [
+      {
+        "element": "App.Mod",
+        "files": [
+          "src/mod/mod.rs"
+        ]
+      }
+    ],
+    "unresolved": []
+  },
+  "errors": [],
+  "warnings": [],
+  "suppressed": [],
+  "apiFindings": [],
+  "status": "clean"
+}

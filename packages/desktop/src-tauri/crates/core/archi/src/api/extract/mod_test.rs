@@ -720,12 +720,12 @@ fn normalize_signature定义与消费各单点() {
         "`normalize_signature` 定义恰一处（本文件）"
     );
 
-    // 消费面：判据侧恰 1 处消费，且不直连两台语言取数器
+    // 消费面：签名比对已退役 ⇒ 判据侧零消费，且不直连两台语言取数器
     let check = include_str!("../check.rs");
     assert_eq!(
         check.matches("normalize_signature").count(),
-        1,
-        "`check.rs` 内 `normalize_signature` 恰 1 处消费"
+        0,
+        "`apiSignatureMismatch` 退役 ⇒ `check.rs` 零签名归一消费"
     );
     for direct in [
         "rust::extract_file",
@@ -839,7 +839,7 @@ fn signature_of的可选参数包optional() {
     assert_eq!(
         signature_of(&optional_contract),
         normalize_signature(&code_side),
-        "可选入参两侧同形（零 apiSignatureMismatch 的前提）"
+        "可选入参两侧同形（归一语义）"
     );
 
     // 对照：契约不写 optional 而代码是 Option<&str> → 两侧不等
@@ -1557,6 +1557,7 @@ fn render_both(source: &str) -> (String, String) {
     let target = |kind: GeneratedKind| EmitTarget {
         kind,
         form: EntryForm::SubdirModule,
+        is_public: true,
         modules: BTreeMap::new(),
     };
     let schemas = BTreeMap::new();

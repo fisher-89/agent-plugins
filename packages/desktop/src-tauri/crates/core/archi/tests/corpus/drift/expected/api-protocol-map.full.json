@@ -1,0 +1,52 @@
+{
+  "version": 4,
+  "timestamp": "<timestamp>",
+  "root": "<root>",
+  "change": "api-protocol-map",
+  "modelHash": "sha256:31087bc97dc1c2386f943b41b8f82973938d11d06b771cde8a37231491f9d956",
+  "model": {
+    "elements": 3,
+    "relations": 1,
+    "byGate": {
+      "strict": 0,
+      "warn": 2,
+      "off": 1
+    },
+    "structuralErrors": [],
+    "warnings": [
+      {
+        "kind": "noPath",
+        "from": "App",
+        "to": null,
+        "gate": "off",
+        "message": "元素 App 未声明 path（不参与归属；依赖提取会把它视作无主）",
+        "occurrences": []
+      }
+    ]
+  },
+  "scan": {
+    "scannedFiles": 2,
+    "excluded": [],
+    "unmatchedFiles": [],
+    "matched": [
+      {
+        "element": "App.Consumer",
+        "files": [
+          "src/consumer/x.ts"
+        ]
+      },
+      {
+        "element": "App.Mod",
+        "files": [
+          "src/mod/mod.ts"
+        ]
+      }
+    ],
+    "unresolved": []
+  },
+  "errors": [],
+  "warnings": [],
+  "suppressed": [],
+  "apiFindings": [],
+  "status": "clean"
+}

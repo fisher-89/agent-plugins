@@ -59,7 +59,8 @@ pub(crate) const DEGRADED_KINDS: [&str; 4] = [
 /// ④ 键空间          op 键集（带 `x-function` 的 `properties` 键）∩ `$defs` 键集 = ∅
 /// ⑤ 形态白名单      `properties.<k>` 恰一键二选一：`{ "x-function": {…} }` 或
 ///                   `{ "$ref": "#/$defs/<名>" }`（且 `<名> ∈ $defs`）
-/// ⑥ 镜像            `$defs` 每个键在 `properties` 有指向自己的 `$ref`
+/// ⑥ 导出一致        `properties.<k>.$ref` 必须指向 `$defs.<k>`（导出名与定义名同名；
+///                   `$defs` 键不必全部导出——未导出的是内部定义）
 /// ⑦ `$ref` 前缀     跨元素串的文件部分逐字等于 `ref_relative(本FQN, 目标FQN)`
 /// ⑧ 顶层键封闭      六键封闭；`$id` / `title` / `$defs` / `properties` 四键必在场
 /// ⑨ 复用三闸        [`super::contract::verify`]（七族名字 / 落点（封闭四处）/ `required ⊆ properties`
@@ -144,9 +145,9 @@ pub fn verify_identity(fqn: &str, value: &Value) -> Result<(), ApiError> {
 
 /// 闸 ④：**op 键集 ∩ `$defs` 键集 = ∅**。
 ///
-/// 不是「`properties` 键集与 `$defs` 键集无重名」：⑥ 的镜像要求每个 `$defs` 键在
-/// `properties` 有指向自己的 `$ref` ⇒ 两键集**必须**相交。真正要拒的是「同名既是操作
-/// 又是类型」——那会让「这是操作还是类型引用」在产物里不可辨。
+/// 不是「`properties` 键集与 `$defs` 键集无重名」：导出的类型在 `properties` 有同名
+/// `$ref` ⇒ 两键集**必须**相交。真正要拒的是「同名既是操作又是类型」——那会让「这是
+/// 操作还是类型引用」在产物里不可辨。
 pub fn verify_keyspace(value: &Value) -> Result<(), ApiError> {
     let defs = defs_of(value);
     for (key, property) in properties_of(value).into_iter().flatten() {
@@ -262,26 +263,27 @@ fn shape_error(key: &str) -> ApiError {
     ))
 }
 
-/// 闸 ⑥：镜像——`$defs` 每个键在 `properties` 有指向自己的 `$ref`。
+/// 闸 ⑥：导出一致——`properties.<k>` 的本地 `$ref` 必须指向 `$defs.<k>`（同名导出）。
 ///
-/// 两侧同表是「类型可见」的表达方式：`$defs` 只定义、`properties` 才导出。缺镜像的
-/// 条目在产物里既不可见也无从引用（`emit` 只渲染 `properties` 可达面），静默丢失。
+/// `$defs` 是形状库：导出的条目在 `properties` 有**同名** `$ref`，未导出的条目是
+/// **内部定义**（内部 class / 内部 pure type），不进公共 API、不可作关系名。导出名与
+/// 定义名同名保证「公共名 = 定义名」；别名导出（`properties.<k>` 指向 `$defs.<m>`，
+/// `k ≠ m`）不在词汇内。`$ref` 目标是否存在由闸 ⑤ 判，本闸只判同名。
 pub fn verify_mirror(value: &Value) -> Result<(), ApiError> {
-    let properties = properties_of(value);
-    for (name, _) in defs_of(value).into_iter().flatten() {
-        let expected = format!("{DEFS_FRAGMENT}{name}");
-        let mirrored = properties
-            .and_then(|properties| properties.get(name))
-            .and_then(|property| property.get("$ref"))
-            .and_then(Value::as_str)
-            .is_some_and(|reference| reference == expected);
-        if !mirrored {
-            return Err(ApiError::Contract(format!(
-                "`$defs.{name}` 在 `properties` 里没有指向自己的镜像条目——补 \
-                 `\"{name}\": {{ \"$ref\": \"{expected}\" }}`（`$defs` 只定义、`properties` \
-                 才导出）"
-            )));
+    for (key, property) in properties_of(value).into_iter().flatten() {
+        let Some(reference) = property.get("$ref").and_then(Value::as_str) else {
+            continue;
+        };
+        let Some(name) = reference.strip_prefix(DEFS_FRAGMENT) else {
+            continue;
+        };
+        if name == key {
+            continue;
         }
+        return Err(ApiError::Contract(format!(
+            "`properties.{key}.$ref` 指向 `$defs.{name}`——导出名必须与 `$defs` 键同名：\
+             把键改为 `{name}`，或把 `$defs` 条目改名；别名导出不在词汇内"
+        )));
     }
     Ok(())
 }

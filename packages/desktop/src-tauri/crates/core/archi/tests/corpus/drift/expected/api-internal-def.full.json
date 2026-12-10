@@ -2,14 +2,14 @@
   "version": 4,
   "timestamp": "<timestamp>",
   "root": "<root>",
-  "change": "api-mismatch",
-  "modelHash": "sha256:86f986e09a598597634fb23ef323fbd8ba20d1cc7fbc910ccd88a12eec70e725",
+  "change": "api-internal-def",
+  "modelHash": "sha256:7ef82c2d13e44532faaf3047c9b34efd6b7da65cc3071cb15d4eb8de4fd98f4c",
   "model": {
-    "elements": 2,
-    "relations": 0,
+    "elements": 3,
+    "relations": 1,
     "byGate": {
       "strict": 0,
-      "warn": 1,
+      "warn": 2,
       "off": 1
     },
     "structuralErrors": [],
@@ -25,14 +25,20 @@
     ]
   },
   "scan": {
-    "scannedFiles": 1,
+    "scannedFiles": 2,
     "excluded": [],
     "unmatchedFiles": [],
     "matched": [
       {
+        "element": "App.Consumer",
+        "files": [
+          "src/consumer/x.ts"
+        ]
+      },
+      {
         "element": "App.Mod",
         "files": [
-          "src/mod/mod.rs"
+          "src/mod/mod.ts"
         ]
       }
     ],
@@ -43,19 +49,12 @@
   "suppressed": [],
   "apiFindings": [
     {
-      "kind": "apiSignatureMismatch",
-      "category": "signature",
-      "element": "App.Mod",
+      "kind": "apiRelationMismatch",
+      "category": "relation",
+      "element": "App.Consumer",
       "target": "App.Mod",
-      "message": "元素 App.Mod 的接口签名与代码不一致（归一后仍需相等）：file_stem：接口 fn(str) -> int / 代码 fn(str) -> String",
-      "occurrences": [
-        {
-          "file": ".dev-team/architecture/models/App/Mod.schema.json",
-          "line": 0,
-          "specifier": "file_stem",
-          "typeOnly": false
-        }
-      ]
+      "message": "关系 App.Consumer → App.Mod 的 `apis` 名单 `Hidden` 指向目标元素的内部 class（未在 `properties` 导出）——内部定义不是公共 API，不可作关系名；先在目标接口导出，或改引公共导出名",
+      "occurrences": []
     }
   ],
   "status": "errors"

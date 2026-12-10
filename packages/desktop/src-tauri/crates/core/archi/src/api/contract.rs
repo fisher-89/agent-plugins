@@ -418,7 +418,7 @@ fn verify_class_reserved_names(
         return Err(ApiError::Contract(format!(
             "{}: `$defs.{name}.properties.new` 用了保留名 `new`（JSON pointer \
              `$defs.{name}.properties.new`）——构造入口的名字固定为 `new`，与它同名的 trait 成员\
-             （方法或字段访问器）会在同一 body 产两处 `fn new`；构造入口用 `{X_CONSTRUCTOR}` \
+             （方法）会在同一 body 产两处 `fn new`；构造入口用 `{X_CONSTRUCTOR}` \
              声明，该成员改名",
             contract.file
         )));

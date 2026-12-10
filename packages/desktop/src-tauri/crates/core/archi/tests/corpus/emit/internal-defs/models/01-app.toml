@@ -1,0 +1,11 @@
+# 生成物语料：内部 `$defs`（未导出的内部 class / pure type）仍生成；**一份 schema
+# 同时渲染 `.i.rs` 与 `.i.ts`**（双份 expect）。
+[element."App"]
+kind = "package"
+gate = "off"
+
+[element."App.Mod"]
+kind = "module"
+gate = "warn"
+entry = "src/mod/mod.rs"
+path = ["./src/mod/"]

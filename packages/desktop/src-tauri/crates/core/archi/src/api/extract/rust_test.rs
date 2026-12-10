@@ -861,10 +861,11 @@ fn rust侧走ast不截行且零正则() {
     );
 }
 
-/// 边界（AC-20 ④，Rust 侧）：`visibility` 的三值产出点合计**恰 6 处**
-/// （`External` / `CrateOnly` / `TestOnly`）；`Visibility::Unused` 在 `rust.rs`
-/// **零命中**（`unused` 由调用方按引用事实降级，不造第二套死代码扫描）；
-/// `TestOnly` 由 `#[cfg(test)]` 子树语法判定而非文件名（零 `.test.` 字面量）。
+/// 边界（AC-20 ④，Rust 侧）：`visibility` 的三值产出点合计**恰 9 处**
+/// （`External` / `CrateOnly` / `TestOnly`；`pub` 判据与 trait impl 判据各一组）；
+/// `Visibility::Unused` 在 `rust.rs` **零命中**（`unused` 由调用方按引用事实降级，不造
+/// 第二套死代码扫描）；`TestOnly` 由 `#[cfg(test)]` 子树语法判定而非文件名（零 `.test.`
+/// 字面量）。
 #[test]
 fn rust侧visibility值域三值且零unused() {
     let source = include_str!("rust.rs");
@@ -873,8 +874,8 @@ fn rust侧visibility值域三值且零unused() {
     let test_only = source.matches("Visibility::TestOnly").count();
     assert_eq!(
         external + crate_only + test_only,
-        6,
-        "三值产出点合计恰 6 处（External {external} / CrateOnly {crate_only} / TestOnly {test_only}）"
+        9,
+        "三值产出点合计恰 9 处（External {external} / CrateOnly {crate_only} / TestOnly {test_only}）"
     );
     assert!(
         external > 0 && crate_only > 0 && test_only > 0,
@@ -1666,5 +1667,39 @@ fn file形参保持私有() {
         source.matches("fn function_symbol(").count(),
         1,
         "`function_symbol` 定义恰 1 处"
+    );
+}
+
+/// 正向（class 实现面）：trait impl 的方法没有 `pub`（Rust 不允许）——仍按
+/// `owner = self 类型` 入表且判为公开面；`<C>Protocol` 的成员存在性检查靠这一面。
+#[test]
+fn trait_impl方法无可见性也入表() {
+    let source = "\
+pub struct Widget;
+
+impl WidgetProtocol for Widget {
+    fn new(kind: String) -> Widget { Widget }
+    fn build() -> Widget { Widget }
+    fn label(&self) -> String { String::new() }
+}
+";
+    let symbols = extract_file("src/lib.rs", source, "x");
+    let methods: Vec<&ApiSymbol> = symbols
+        .iter()
+        .filter(|symbol| symbol.kind == ApiSymbolKind::Function)
+        .collect();
+    let names: Vec<&str> = methods.iter().map(|symbol| symbol.name.as_str()).collect();
+    assert_eq!(names, ["new", "build", "label"], "impl 方法逐名入表");
+    assert!(
+        methods
+            .iter()
+            .all(|symbol| symbol.owner.as_deref() == Some("Widget")),
+        "owner = self 类型"
+    );
+    assert!(
+        methods
+            .iter()
+            .all(|symbol| symbol.visibility == Visibility::External),
+        "可达模块内的 trait impl 方法属公开面（实现经 trait 公开）"
     );
 }

@@ -60,6 +60,7 @@ fn empty_scope() -> EmitTarget {
     EmitTarget {
         kind: crate::api::paths::GeneratedKind::TypeScript,
         form: EntryForm::SubdirModule,
+        is_public: true,
         modules: BTreeMap::new(),
     }
 }
@@ -112,12 +113,14 @@ fn render_root_target_for(contract: &Contract, element_root: &str) -> EmitTarget
             ModuleRef {
                 name: paths::module_name(element_root),
                 module_path: paths::rust_module_path(element_root),
+                is_public: true,
             },
         );
     }
     EmitTarget {
         kind: crate::api::paths::GeneratedKind::TypeScript,
         form,
+        is_public: true,
         modules,
     }
 }
@@ -507,6 +510,7 @@ fn render的空scope由入参表达() {
         ModuleRef {
             name: "Input".to_owned(),
             module_path: "crate::input".to_owned(),
+            is_public: true,
         },
     );
     assert_eq!(
@@ -1010,7 +1014,7 @@ fn render的透传export_type() {
 }
 
 /// 正向（D13）：文本首部是注释块——首行「生成于 archi-api … —— 勿手改」，其后是实现方
-/// 使用说明（`import type` 引入类型、值与构造器 interface 的手写形态），含工具版本 +
+/// 使用说明（`import type` 引入类型、有构造 / 无构造两种手写形态），含工具版本 +
 /// `common.json` 摘要前 12 位；注释块之外是可编译的 TS 语句形态。
 #[test]
 fn render的头注释() {
@@ -1029,7 +1033,12 @@ fn render的头注释() {
     );
     assert!(header[0].contains("勿手改"), "首行是生成标识：{header:?}");
     let joined = header.join("\n");
-    for guidance in ["import type", "<C>Constructor", "const <f>: <f>"] {
+    for guidance in [
+        "import type",
+        "<C>Constructor",
+        "implements <C>",
+        "const <f>: <f>",
+    ] {
         assert!(
             joined.contains(guidance),
             "使用说明含实现指引 `{guidance}`：\n{joined}"
@@ -1165,8 +1174,8 @@ fn render零eprintln且x_class字段与方法并存() {
 }"#,
     );
     assert!(
-        text.contains("  readonly count: number;\n"),
-        "数据字段按 required 出必填 `readonly` 属性：\n{text}"
+        text.contains("  count: number;\n"),
+        "数据字段按 required 出必填属性（零 `readonly`）：\n{text}"
     );
     assert!(
         text.contains("  run: () => boolean;\n"),
@@ -1302,11 +1311,13 @@ fn render的name取路径末段而非fqn末段() {
         ModuleRef {
             name: paths::module_name("crates/infra/archi"),
             module_path: paths::rust_module_path("crates/infra/archi"),
+            is_public: true,
         },
     );
     let target = EmitTarget {
         kind: paths::GeneratedKind::TypeScript,
         form: EntryForm::SubdirModule,
+        is_public: true,
         modules,
     };
     let text = render(&contract, &schema, &meta(), &target, &no_schemas());
@@ -1330,6 +1341,7 @@ fn render的name取路径末段而非fqn末段() {
     let target_without = EmitTarget {
         kind: paths::GeneratedKind::TypeScript,
         form: EntryForm::SubdirModule,
+        is_public: true,
         modules: std::mem::take(&mut empty),
     };
     let degraded = render(&contract, &schema, &meta(), &target_without, &no_schemas());
@@ -1362,11 +1374,13 @@ fn render的查表值特殊字符() {
             ModuleRef {
                 name: name.to_owned(),
                 module_path: format!("crate::{name}"),
+                is_public: true,
             },
         );
         let target = EmitTarget {
             kind: paths::GeneratedKind::TypeScript,
             form: EntryForm::SubdirModule,
+            is_public: true,
             modules,
         };
         let text = render(&contract, &schema, &meta(), &target, &no_schemas());
@@ -1509,6 +1523,7 @@ fn render的透传注释经ts_comment_text() {
     let target = EmitTarget {
         kind: crate::api::paths::GeneratedKind::TypeScript,
         form: EntryForm::SingleFile,
+        is_public: true,
         modules: BTreeMap::new(),
     };
     let text = render(&contract, &schema, &meta(), &target, &no_schemas());
@@ -1784,10 +1799,10 @@ fn value_type零x_function分支() {
         "`value_type` 体内零 `\"x-function\"` 分支（D47 ②；删前 1）"
     );
     // 两处合法读取点仍在：`properties` 值（interface）与 `api-op` 包裹形态（function_of）
-    let interface_body = function_body(source, "fn interface_block_with(");
+    let interface_body = function_body(source, "fn interface_block(");
     assert!(
         interface_body.contains("\"x-function\""),
-        "`interface_block_with` 的 `x-function` 读取点在案（properties 值分流）"
+        "`interface_block` 的 `x-function` 读取点在案（properties 值分流）"
     );
     let function_of_body = function_body(source, "fn function_of(");
     assert!(
@@ -1841,11 +1856,13 @@ fn ts侧specifier转义零筛选() {
         &EmitTarget {
             kind: paths::GeneratedKind::TypeScript,
             form: EntryForm::SingleFile,
+            is_public: true,
             modules: BTreeMap::from([(
                 FQN.to_owned(),
                 ModuleRef {
                     name: dotted.to_owned(),
                     module_path: format!("crate::{}", paths::module_name(dotted)),
+                    is_public: true,
                 },
             )]),
         },
@@ -1871,11 +1888,13 @@ fn ts侧specifier转义零筛选() {
         let target = EmitTarget {
             kind: paths::GeneratedKind::TypeScript,
             form: EntryForm::SubdirModule,
+            is_public: true,
             modules: BTreeMap::from([(
                 FQN.to_owned(),
                 ModuleRef {
                     name: name.to_owned(),
                     module_path: format!("crate::{}", paths::module_name(name)),
+                    is_public: true,
                 },
             )]),
         };
@@ -1919,6 +1938,7 @@ fn 同一schema两侧形态收敛() {
     let target = EmitTarget {
         kind: paths::GeneratedKind::TypeScript,
         form: EntryForm::SingleFile,
+        is_public: true,
         modules: BTreeMap::new(),
     };
     let ts_text = render(&contract, &schema, &meta(), &target, &no_schemas());
@@ -1932,6 +1952,7 @@ fn 同一schema两侧形态收敛() {
     let rust_target = EmitTarget {
         kind: paths::GeneratedKind::Rust,
         form: EntryForm::Crate,
+        is_public: true,
         modules: BTreeMap::new(),
     };
     let rust_text =
@@ -2365,18 +2386,18 @@ fn render构造器interface单项产出() {
     );
 }
 
-/// 边界（class 渲染的零成员面）：无 ctor / static 的 `x-class` ⇒ 空构造器 interface；
-/// 非 class 的 object 条目 ⇒ 零 `<名>Constructor` interface（class 段只覆盖 x-class）。
+/// 边界（class 渲染的零成员面）：无 ctor / static 的 `x-class` ⇒ **零**构造器 interface
+/// （空 interface 是幽灵类型）；非 class 的 object 条目同样零 `<名>Constructor`。
 #[test]
-fn render零成员class仍产构造器interface() {
+fn render零成员class零构造器interface() {
     for definition in [
         r#"{"Marker": {"type": "object", "x-class": true, "properties": {}}}"#,
         r#"{"Marker": {"type": "object", "x-class": true, "properties": {}, "x-static": {}}}"#,
     ] {
         let text = render_types(definition);
         assert!(
-            text.contains("export interface Marker {}\n\nexport interface MarkerConstructor {}"),
-            "零成员 class ⇒ 空实例 + 空构造器 interface：\n{text}"
+            text.contains("export interface Marker {}\n") && !text.contains("MarkerConstructor"),
+            "零成员 class ⇒ 空实例、零构造器 interface：\n{text}"
         );
     }
     for definition in [
@@ -2634,17 +2655,16 @@ fn render方法成员兜底() {
     }
 }
 
-/// 正向（统一导出模型）：`x-class` 条目的数据字段按字段面渲染（`readonly` + `required` →
-/// `{field}: T`，否则 `{field}?: T`）；`x-constructor` 带 `returns` / `async: true` 仍不被
-/// 构造器 interface 读取。
+/// 正向（统一导出模型）：`x-class` 条目的数据字段按字段面渲染（`required` →
+/// `{field}: T`，否则 `{field}?: T`；属性可变、零 `readonly`）；`x-constructor` 带
+/// `returns` / `async: true` 仍不被构造器 interface 读取。
 #[test]
 fn render界面块字段与方法并存() {
     let optional = render_types(
         r#"{"Gate": {"type": "object", "x-class": true, "properties": {"count": {"type": "integer"}, "run": {"x-function": {}}}}}"#,
     );
     assert!(
-        optional.contains("  readonly count?: number;\n")
-            && optional.contains("  run: () => void;\n"),
+        optional.contains("  count?: number;\n") && optional.contains("  run: () => void;\n"),
         "非 required 字段按可选字段面渲染：\n{optional}"
     );
 
@@ -2652,7 +2672,7 @@ fn render界面块字段与方法并存() {
         r#"{"Gate": {"type": "object", "x-class": true, "properties": {"count": {"type": "integer"}}, "required": ["count"]}}"#,
     );
     assert!(
-        required.contains("  readonly count: number;\n"),
+        required.contains("  count: number;\n"),
         "required 字段出必填属性：\n{required}"
     );
 
@@ -3064,7 +3084,7 @@ fn type_block组合关键字零分支() {
     }
 }
 
-/// 正向（统一导出模型）：顶层 class ⇒ 实例 interface（`readonly` 数据字段 + 方法）+
+/// 正向（统一导出模型）：顶层 class ⇒ 实例 interface（可变数据字段 + 方法）+
 /// 构造器 interface（`new` + 静态）；不产同名 `declare const`。
 #[test]
 fn 顶层class渲染实例与构造器interface() {
@@ -3079,7 +3099,7 @@ fn 顶层class渲染实例与构造器interface() {
     let rendered = render_source(&mirrored_schema_text(FQN, "", properties));
     for needle in [
         "export interface ElementKind {",
-        "readonly kind: string;",
+        "kind: string;",
         "requires_path: () => boolean;",
         "export interface ElementKindConstructor {",
         "new (kind: string): ElementKind;",
@@ -3106,7 +3126,7 @@ fn defs的xclass与顶层class同一渲染器() {
     let rendered = render_source(&mirrored_schema_text(FQN, defs, ""));
     for needle in [
         "export interface ElementKind {",
-        "readonly kind: string;",
+        "kind: string;",
         "requires_path: () => boolean;",
         "export interface ElementKindConstructor {",
         "new (kind: string): ElementKind;",

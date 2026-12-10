@@ -1,6 +1,6 @@
 {
   "name": "desktop",
-  "version": "0.7.58",
+  "version": "0.7.59",
   "private": true,
   "scripts": {
     "dev": "tauri dev",

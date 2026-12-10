@@ -513,11 +513,11 @@ fn 模型面字段面往返() {
 /// 全字段填充的契约判据条目（`occurrences` 两条）。
 fn api_finding() -> ArchiApiFinding {
     ArchiApiFinding {
-        kind: ArchiApiFindingKind::ApiSignatureMismatch,
-        category: "signature".to_owned(),
+        kind: ArchiApiFindingKind::ApiRelationMismatch,
+        category: "relation".to_owned(),
         element: Some("App.Backend.Infra.ArchiRuntime".to_owned()),
         target: Some("file_stem".to_owned()),
-        message: "元素 App.Backend.Infra.ArchiRuntime 的契约签名与代码不一致".to_owned(),
+        message: "关系 names 与目标导出面不一致".to_owned(),
         occurrences: vec![
             ArchiDriftOccurrence {
                 file:
@@ -549,10 +549,6 @@ fn 契约判据词汇十一值封闭() {
         (ArchiApiFindingKind::ApiEntryMissing, "apiEntryMissing"),
         (ArchiApiFindingKind::ApiMissing, "apiMissing"),
         (ArchiApiFindingKind::ApiUndeclared, "apiUndeclared"),
-        (
-            ArchiApiFindingKind::ApiSignatureMismatch,
-            "apiSignatureMismatch",
-        ),
         (ArchiApiFindingKind::ApiUnexpected, "apiUnexpected"),
         (ArchiApiFindingKind::ApiShadowing, "apiShadowing"),
         (ArchiApiFindingKind::ApiRefMissing, "apiRefMissing"),
@@ -563,6 +559,10 @@ fn 契约判据词汇十一值封闭() {
         (
             ArchiApiFindingKind::ApiConstructorDeclared,
             "apiConstructorDeclared",
+        ),
+        (
+            ArchiApiFindingKind::ApiRelationMismatch,
+            "apiRelationMismatch",
         ),
         (ArchiApiFindingKind::DocMissing, "docMissing"),
         (ArchiApiFindingKind::SchemaMissing, "schemaMissing"),
@@ -624,14 +624,14 @@ fn 契约判据档位由类别与元素事实派生() {
         error_all,
         vec![
             ArchiApiFindingKind::ApiMissing,
-            ArchiApiFindingKind::ApiSignatureMismatch,
             ArchiApiFindingKind::ApiUnexpected,
             ArchiApiFindingKind::ApiShadowing,
             ArchiApiFindingKind::ApiRefMissing,
             ArchiApiFindingKind::ApiNestedCrossCrate,
             ArchiApiFindingKind::ApiConstructorDeclared,
+            ArchiApiFindingKind::ApiRelationMismatch,
         ],
-        "元素有代码时 error 档 = P3 两项 + P1 五项（按 ALL 序；P4 与判不了的档位不在此列）"
+        "元素有代码时 error 档 = P3 一项 + P1 六项（按 ALL 序；P4 与判不了的档位不在此列）"
     );
 
     // P1 五项恒 error（与元素事实无关）
@@ -666,10 +666,8 @@ fn 契约判据档位由类别与元素事实派生() {
     }
 
     // P3 两档：有代码 ⇒ error、无代码 ⇒ warn
-    for kind in [
-        ArchiApiFindingKind::ApiMissing,
-        ArchiApiFindingKind::ApiSignatureMismatch,
-    ] {
+    {
+        let kind = ArchiApiFindingKind::ApiMissing;
         assert_eq!(
             with_code(kind),
             ApiFindingSeverity::Error,
@@ -732,7 +730,7 @@ fn 漂移判据档位p2二值恒提示() {
 
 /// 边界（AC-1 / AC-4）：P3 两值随元素事实两档——`unfulfilledDeclaration` /
 /// `unusedDeclaration`：`true ⇒ error`、`false ⇒ warn`；两值同档（同一 `Principle`），
-/// 且与契约侧 `apiMissing` / `apiSignatureMismatch` 共一张 `tier` 规则（不各写一份）。
+/// 且与契约侧 `apiMissing` 共一张 `tier` 规则（不各写一份）。
 #[test]
 fn 漂移判据档位p3两值随元素事实() {
     for kind in [
@@ -768,7 +766,7 @@ fn 漂移判据档位p3两值随元素事实() {
     );
     assert_eq!(
         drift_severity(ArchiDriftKind::UnusedDeclaration, false),
-        severity(ArchiApiFindingKind::ApiSignatureMismatch, false),
+        severity(ArchiApiFindingKind::ApiMissing, false),
         "两族的「未激活」同档"
     );
     assert_eq!(
@@ -1489,11 +1487,11 @@ fn 版本4线形与api_findings槽位() {
 
     let filled = ArchiDriftReport {
         api_findings: vec![ArchiApiFinding {
-            kind: ArchiApiFindingKind::ApiSignatureMismatch,
-            category: "signature".to_owned(),
+            kind: ArchiApiFindingKind::ApiRelationMismatch,
+            category: "relation".to_owned(),
             element: Some("App.Core.Alpha".to_owned()),
             target: None,
-            message: "契约签名与代码签名不一致".to_owned(),
+            message: "关系名字与目标导出面不一致".to_owned(),
             occurrences: Vec::new(),
             tier: ApiFindingSeverity::Warn,
         }],
@@ -1623,7 +1621,7 @@ fn has_error_tier只看档位() {
         "重复条目仍为真且零 panic"
     );
     assert!(
-        has_error_tier(&[finding_of(ArchiApiFindingKind::ApiSignatureMismatch, None)]),
+        has_error_tier(&[finding_of(ArchiApiFindingKind::ApiRelationMismatch, None)]),
         "`element = None` 的 error 条目也算真（只看档位）"
     );
 }
@@ -1661,7 +1659,7 @@ fn passed三面各可阻断() {
 
     let mut gated = empty_report();
     gated.api_findings = vec![finding_of(
-        ArchiApiFindingKind::ApiSignatureMismatch,
+        ArchiApiFindingKind::ApiRelationMismatch,
         Some("App.A"),
     )];
     gated.status = ArchiCheckStatus::Errors;
@@ -2135,7 +2133,10 @@ fn 契约判据十一行对表() {
         (ArchiApiFindingKind::ApiEntryMissing, FixScope::Entry),
         (ArchiApiFindingKind::ApiMissing, FixScope::Schema),
         (ArchiApiFindingKind::ApiUndeclared, FixScope::Schema),
-        (ArchiApiFindingKind::ApiSignatureMismatch, FixScope::Schema),
+        (
+            ArchiApiFindingKind::ApiRelationMismatch,
+            FixScope::RelationApis,
+        ),
         (ArchiApiFindingKind::ApiUnexpected, FixScope::Schema),
         (ArchiApiFindingKind::ApiShadowing, FixScope::Schema),
         (ArchiApiFindingKind::ApiRefMissing, FixScope::Schema),

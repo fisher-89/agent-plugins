@@ -205,11 +205,10 @@ pub fn severity(kind: ArchiApiFindingKind, element_has_code: bool) -> ApiFinding
         | ArchiApiFindingKind::ApiRefMissing
         | ArchiApiFindingKind::ApiNestedCrossCrate
         | ArchiApiFindingKind::ApiConstructorDeclared
+        | ArchiApiFindingKind::ApiRelationMismatch
         | ArchiApiFindingKind::ApiUnexpected => Principle::Contradiction,
         ArchiApiFindingKind::ApiUndeclared => Principle::ImplementationUndeclared,
-        ArchiApiFindingKind::ApiMissing | ArchiApiFindingKind::ApiSignatureMismatch => {
-            Principle::DeclaredUnbuilt
-        }
+        ArchiApiFindingKind::ApiMissing => Principle::DeclaredUnbuilt,
         ArchiApiFindingKind::DocMissing | ArchiApiFindingKind::SchemaMissing => {
             Principle::AssetMissing
         }
@@ -364,16 +363,17 @@ pub fn drift_fix_scope(kind: ArchiDriftKind) -> FixScope {
 
 /// 契约判据 → 处置对象（十一行，`match` 穷尽 ⇒ 新增 `kind` 编译期红）。
 ///
-/// 按**字段归属**定档而非按事实位置：`apiMissing` / `apiSignatureMismatch` 的事实虽在代码
-/// 里，处置却可能只是补资产（登记段原文已含「或补资产」），故归 `Schema` 不另开第三段。
+/// 按**字段归属**定档而非按事实位置：`apiMissing` 的事实虽在代码里，处置却可能只是补
+/// 资产（登记段原文已含「或补资产」），故归 `Schema`；`apiRelationMismatch` 的事实是模型
+/// 关系的 `apis` / `types` 名字集，归 `RelationApis`。
 pub fn api_fix_scope(kind: ArchiApiFindingKind) -> FixScope {
     match kind {
         ArchiApiFindingKind::ApiEntryMissing => FixScope::Entry,
         ArchiApiFindingKind::ApiNestedCrossCrate => FixScope::Hierarchy,
+        ArchiApiFindingKind::ApiRelationMismatch => FixScope::RelationApis,
         ArchiApiFindingKind::DocMissing => FixScope::Doc,
         ArchiApiFindingKind::ApiMissing
         | ArchiApiFindingKind::ApiUndeclared
-        | ArchiApiFindingKind::ApiSignatureMismatch
         | ArchiApiFindingKind::ApiUnexpected
         | ArchiApiFindingKind::ApiShadowing
         | ArchiApiFindingKind::ApiRefMissing
@@ -384,9 +384,10 @@ pub fn api_fix_scope(kind: ArchiApiFindingKind) -> FixScope {
 
 /// 接口判据种类（封闭十一值；线格式 camelCase）。
 ///
-/// **本变更由十值扩为十一值**：新增 `schemaMissing`（P4「声明有、资产无」）——基线把
-/// 它归后续 change，本变更兑现；同时删除「档位 `off`」这一层（完备性判据
-/// `apiUndeclared` 转 `warn`、恒产出）。
+/// **本变更两处词汇变化**：`apiSignatureMismatch` 退役（签名归编译器——class 走生成
+/// trait 的 `E0046` / `E0053`，function 走签名见证的 `E0308`；脚本不做归一化比较）；
+/// 新增 `apiRelationMismatch`（关系 `apis` / `types` 的名字必须是目标元素的公共导出，
+/// class 只许进 `apis`）。总数仍十一值。
 ///
 /// **与 [`ArchiDriftKind`] 分立**（不并入的两套封闭词汇）：① 事实源不同——
 /// `ArchiDriftKind` 是「模型 relation 图 vs 代码」，本枚举是「契约文件 vs 代码」；
@@ -401,8 +402,6 @@ pub enum ArchiApiFindingKind {
     ApiMissing,
     /// 代码有 `external` 面但契约未声明（完备性判据，恒 `warn`）
     ApiUndeclared,
-    /// 契约签名与代码签名（归一后）不一致
-    ApiSignatureMismatch,
     /// 留白与其反面矛盾（**单形态**：`api = none` 而 `<叶段>.schema.json` 在盘）
     ApiUnexpected,
     /// 父 `$defs` 与子元素 `$defs` 类型名交集非空
@@ -413,6 +412,9 @@ pub enum ArchiApiFindingKind {
     ApiNestedCrossCrate,
     /// 契约 `### 操作` 声明了构造器（应由生成器产出）
     ApiConstructorDeclared,
+    /// 关系 `apis` / `types` 的名字不是目标元素的公共导出（未导出 / 内部），或类别错位
+    /// （class 只许进 `apis`）。本变更只覆盖 class 导出面；存量关系名字分期迁移。
+    ApiRelationMismatch,
     /// 文档未就位（单成因）：派生的 `<archi_models_dir>/<分层目录…>/<叶段>.md` 不在盘，
     /// **与 `api` 状态、`doc` 字段都无关**
     DocMissing,
@@ -428,12 +430,12 @@ impl ArchiApiFindingKind {
             ArchiApiFindingKind::ApiEntryMissing => "apiEntryMissing",
             ArchiApiFindingKind::ApiMissing => "apiMissing",
             ArchiApiFindingKind::ApiUndeclared => "apiUndeclared",
-            ArchiApiFindingKind::ApiSignatureMismatch => "apiSignatureMismatch",
             ArchiApiFindingKind::ApiUnexpected => "apiUnexpected",
             ArchiApiFindingKind::ApiShadowing => "apiShadowing",
             ArchiApiFindingKind::ApiRefMissing => "apiRefMissing",
             ArchiApiFindingKind::ApiNestedCrossCrate => "apiNestedCrossCrate",
             ArchiApiFindingKind::ApiConstructorDeclared => "apiConstructorDeclared",
+            ArchiApiFindingKind::ApiRelationMismatch => "apiRelationMismatch",
             ArchiApiFindingKind::DocMissing => "docMissing",
             ArchiApiFindingKind::SchemaMissing => "schemaMissing",
         }
@@ -444,12 +446,12 @@ impl ArchiApiFindingKind {
         ArchiApiFindingKind::ApiEntryMissing,
         ArchiApiFindingKind::ApiMissing,
         ArchiApiFindingKind::ApiUndeclared,
-        ArchiApiFindingKind::ApiSignatureMismatch,
         ArchiApiFindingKind::ApiUnexpected,
         ArchiApiFindingKind::ApiShadowing,
         ArchiApiFindingKind::ApiRefMissing,
         ArchiApiFindingKind::ApiNestedCrossCrate,
         ArchiApiFindingKind::ApiConstructorDeclared,
+        ArchiApiFindingKind::ApiRelationMismatch,
         ArchiApiFindingKind::DocMissing,
         ArchiApiFindingKind::SchemaMissing,
     ];

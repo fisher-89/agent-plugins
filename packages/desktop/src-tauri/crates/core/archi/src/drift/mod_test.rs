@@ -13,13 +13,16 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use foundation::cancel::CancelFlag;
 use foundation::layout::archi_config_path;
 
+use crate::api::contract::Contract;
 use crate::api::mod_test::{mirrored_schema_text, op_schema};
 use crate::dto;
 use crate::scan::{self, ScanInput};
 
 use super::config::{PathRule, PathRules};
 use super::report::{ArchiApiFindingKind, ArchiCheckStatus, ArchiDriftKind, ArchiSuppressVia};
-use super::{api_buckets, check, edge_names, occurrences_of, CheckError, CheckInput, Report};
+use super::{
+    api_buckets, check, edge_names, edge_names_for, occurrences_of, CheckError, CheckInput, Report,
+};
 use crate::scan::DependencyEdge;
 
 // ---------------------------------------------------------------------------
@@ -1773,7 +1776,7 @@ fn pilot_contract(fqn: &str) -> String {
     mirrored_schema_text(
         fqn,
         r#""LocalArchiCheck": {"type": "object", "properties": {}}"#,
-        r#""file_stem": { "x-function": {"params": [{"name": "timestamp", "schema": {"type": "string"}}], "returns": {"type": "string"}} }"#,
+        r#""file_stem": { "x-function": {"owner": "LocalArchiCheck", "params": [{"name": "timestamp", "schema": {"type": "string"}}], "returns": {"type": "string"}} }"#,
     )
 }
 
@@ -1781,8 +1784,8 @@ fn pilot_contract(fqn: &str) -> String {
 fn mismatched_contract(fqn: &str) -> String {
     op_schema(
         fqn,
-        "file_stem",
-        r#"{"params": [{"name": "timestamp", "schema": {"type": "string"}}], "returns": {"type": "integer"}}"#,
+        "ghost_op",
+        r#"{"params": [], "returns": {"type": "string"}}"#,
     )
 }
 
@@ -1885,9 +1888,9 @@ fn 试点元素零命中即clean() {
     assert!(baseline.passed(), "P4 不打假门禁");
 }
 
-/// 正向（AC-8 非空槽位 / AC-6 / D9）：契约签名与代码不一致 → `api_findings` 非空，
-/// `kind == apiSignatureMismatch`、`category == "signature"`、`occurrences` 逐项；
-/// **契约在案元素**的判据纳管进 `status`（`clean` → `warnings`），`passed` 不受影响。
+/// 正向（AC-8 非空槽位 / AC-6 / D9）：契约声明的 op 不在代码导出集 → `api_findings`
+/// 非空，`kind == apiMissing`、`category == "contract"`、`occurrences` 逐项；
+/// **契约在案元素**的判据纳管进 `status`（`clean` → `errors`），`passed` 同假。
 #[test]
 fn 契约不一致产出非空api_findings() {
     let temp = TempDir::new("contract-mismatch");
@@ -1904,17 +1907,17 @@ fn 契约不一致产出非空api_findings() {
     let finding = &report.api_findings[0];
     assert_eq!(
         finding.kind,
-        crate::drift::report::ArchiApiFindingKind::ApiSignatureMismatch,
-        "kind 为 apiSignatureMismatch：{:?}",
+        crate::drift::report::ArchiApiFindingKind::ApiMissing,
+        "kind 为实现缺失：{:?}",
         finding.kind
     );
-    assert_eq!(finding.category, "signature", "分类 = signature");
+    assert_eq!(finding.category, "contract", "分类 = contract");
     assert_eq!(finding.element.as_deref(), Some(fqn));
     assert!(!finding.occurrences.is_empty(), "occurrences 逐项在案");
     assert_eq!(
         report.status.as_str(),
         "errors",
-        "`apiSignatureMismatch` 属 error 档 ⇒ status 抬到 errors"
+        "`apiMissing` 属 error 档 ⇒ status 抬到 errors"
     );
     assert!(
         report.errors.is_empty(),
@@ -2169,7 +2172,7 @@ fn 坏契约即config错误() {
     }
 }
 
-/// 边界（AC-6 / D9）：契约在案元素的判据只抬 `status`（`clean` → `warnings`）——同输入在
+/// 边界（AC-6 / D9）：契约在案元素的判据只抬 `status`（`clean` → `errors`）——同输入在
 /// 契约面追加不一致契约前后，`errors` / `warnings` / `suppressed` / `observations` /
 /// `model` 逐字段相等，`passed` 派生面（`errors` / `structural_errors` 双空）零改动。
 #[test]
@@ -2395,7 +2398,8 @@ fn 缺md产出契约缺失判据() {
 
 /// 正向（AC-7 / D16）：元素未声明 `entry`（三态第一态）→ 1 条 `apiEntryMissing`，
 /// 而实现段照判（入口债 MUST NOT 遮蔽实现债）：该元素的 `apiMissing` 同样出线，
-/// `apiUndeclared` / `apiSignatureMismatch` 因导出集为空自然归零（非特判）。
+/// `apiUndeclared` 因导出集为空自然归零（非特判）；本语料零关系 ⇒ `apiRelationMismatch`
+/// 零条。
 #[test]
 fn 无入口产出入口缺失判据且互斥() {
     let temp = TempDir::new("api-entry-missing");
@@ -2451,7 +2455,7 @@ fn 无入口产出入口缺失判据且互斥() {
     );
     for kind in [
         ArchiApiFindingKind::ApiUndeclared,
-        ArchiApiFindingKind::ApiSignatureMismatch,
+        ArchiApiFindingKind::ApiRelationMismatch,
     ] {
         assert_eq!(
             count_kind(&report, kind),
@@ -2626,9 +2630,9 @@ fn 组合链规模与多判据独立() {
         "300 个入口全部在案"
     );
     assert_eq!(
-        count_kind(&report, ArchiApiFindingKind::ApiSignatureMismatch),
+        count_kind(&report, ArchiApiFindingKind::ApiRelationMismatch),
         0,
-        "100 份契约与代码签名一致"
+        "关系判据零输入（本语料零关系）"
     );
     assert_eq!(
         count_kind(&report, ArchiApiFindingKind::SchemaMissing),
@@ -2765,13 +2769,13 @@ fn 判定序源码自证api_findings全量参与() {
     let source = include_str!("mod.rs");
     assert_eq!(
         source
-            .matches("let api_findings = crate::api::findings(")
+            .matches("let api_findings = crate::api::check(crate::api::ApiCheckInput {")
             .count(),
         1,
-        "契约判据装配单点：`crate::api::findings` 恰一处"
+        "契约判据装配单点：`crate::api::check` 恰一处"
     );
     let slot = source
-        .find("let api_findings = crate::api::findings(")
+        .find("let api_findings = crate::api::check(")
         .expect("槽位装配点");
     assert!(
         !source.contains("gating_findings"),
@@ -2795,9 +2799,10 @@ fn 判定序源码自证api_findings全量参与() {
         declarations < slot,
         "契约判据装配排在 ① 声明侧条目之后（判定序零漂移）"
     );
-    assert!(
-        !source.contains("load_contracts"),
-        "契约装载只在 `core::archi::api`（drift 侧零内联装配）"
+    assert_eq!(
+        source.matches("crate::api::load_contracts(").count(),
+        1,
+        "契约装载单点（drift 侧不另建第二份装配）"
     );
     assert!(
         source.contains("api_findings: Vec::new(),"),
@@ -3094,7 +3099,7 @@ fn passed随error档反转() {
         "[element.\"Auth\"]\nkind = \"module\"\npath = [\"./src/auth/\"]\n\n         [element.\"Billing\"]\nkind = \"module\"\npath = [\"./src/billing/\"]\n",
     );
     broken.write("src/auth/token.ts", "export const token = 1;\n");
-    // 约定入口 `src/lib.rs` 在盘（`entry_state = Resolved`）；签名字面不一致
+    // 约定入口 `src/lib.rs` 在盘（`entry_state = Resolved`）；契约声明的 op 不在代码导出集
     broken.write(
         "src/billing/src/lib.rs",
         "pub fn file_stem(timestamp: &str) -> String { String::new() }\n",
@@ -3149,17 +3154,17 @@ fn warnings与纳管并存不叠加升级() {
     assert!(!after.passed(), "error 档判据 ⇒ 门禁布尔为假");
 }
 
-/// 异常（AC-6 / D7）：`drift/mod.rs` 源码自证——判据装配与筛单各恰一处、零 `load_contracts`
-/// 内联、零 `is_file`、零「首期 MUST NOT」字样。
+/// 异常（两层退役 / 装配单点）：`drift/mod.rs` 源码自证——契约装载与判据装配各恰一处
+/// 且吃同一份元素事实、`gating_findings` 零调用、代码面零 `is_file`。
 #[test]
-/// 异常（两层退役 / 装配单点）：`drift/mod.rs` 源码自证——判据装配恰一处且吃同一份元素
-/// 事实、`gating_findings` 零调用、零 `load_contracts` 内联、代码面零 `is_file`。
 fn 判据装配改走api单点() {
     let source = include_str!("mod.rs");
     assert_eq!(
-        source.matches("crate::api::findings(").count(),
+        source
+            .matches("crate::api::check(crate::api::ApiCheckInput {")
+            .count(),
         1,
-        "判据装配经 `api::findings` 恰一处"
+        "判据装配经 `api::check` 恰一处"
     );
     assert_eq!(
         source.matches("crate::api::gating_findings(").count(),
@@ -3167,15 +3172,13 @@ fn 判据装配改走api单点() {
         "纳管两层退役（`gating_findings` 零调用）"
     );
     assert_eq!(
-        source
-            .matches("crate::api::findings(input.root, &graph.elements, &facts)")
-            .count(),
+        source.matches("crate::api::load_contracts(").count(),
         1,
-        "元素事实透传给契约判据（同一份 `facts`）"
+        "契约装载单点恰一处（名字映射与判据共用同一份投影）"
     );
     assert!(
-        !source.contains("load_contracts"),
-        "契约装载只在 `core/archi::api`（drift 侧零内联装配）"
+        source.contains("facts: &facts,"),
+        "元素事实透传给契约判据（同一份 `facts`）"
     );
     let code: String = source
         .lines()
@@ -3671,6 +3674,39 @@ fn edge_names与归一单点同值() {
             "{names:?} 与归一单点逐字相等"
         );
     }
+}
+
+/// 正向：伴生名映射只覆盖公共 class——`<C>Protocol` → `<C>`；内部 class 的 trait 与
+/// 其余名字原样（内部 class 不是公共关系名）。
+#[test]
+fn 伴生名映射只覆盖公共class() {
+    let schema = serde_json::json!({
+        "$defs": {
+            "Widget": {"type": "object", "x-class": true, "properties": {}},
+            "Hidden": {"type": "object", "x-class": true, "properties": {}},
+        },
+        "properties": {"Widget": {"$ref": "#/$defs/Widget"}}
+    });
+    let contract = Contract::from_schema("App.B", "App.B.schema.json", &schema);
+    assert_eq!(contract.public_classes.len(), 1, "只有 Widget 是公共 class");
+
+    let used = edge(
+        "App.A",
+        "App.B",
+        "src/a/x.ts",
+        1,
+        &["WidgetProtocol", "HiddenProtocol", "keep"],
+    );
+    assert_eq!(
+        edge_names_for(&[&used], Some(&contract)),
+        strings(&["HiddenProtocol", "Widget", "keep"]),
+        "公共 class 的 trait 归到 class 名；内部 class 不映射；其余原样"
+    );
+    assert_eq!(
+        edge_names_for(&[&used], None),
+        strings(&["HiddenProtocol", "WidgetProtocol", "keep"]),
+        "无契约（目标无接口）⇒ 原样"
+    );
 }
 
 /// 异常（直构）：边名字含重复与空串元素 → 仍每次去重 + 排序、零 panic（本函数零值面
@@ -4282,12 +4318,13 @@ fn 装配单点源码锚() {
         "元素事实唯一构建点"
     );
     assert_eq!(
-        code.matches("crate::api::findings(").count(),
+        code.matches("crate::api::check(crate::api::ApiCheckInput {")
+            .count(),
         1,
         "契约判据唯一装配点"
     );
     assert!(
-        code.contains("crate::api::findings(input.root, &graph.elements, &facts)"),
+        code.contains("facts: &facts,"),
         "契约判据与漂移判据共用同一份元素事实"
     );
     assert_eq!(
@@ -4321,7 +4358,7 @@ fn 装配单点源码锚() {
     );
 }
 
-/// 组合（AC-1 零噪声）：既有 16 份语料金样逐字节不变（两清单皆省略的语料零产，不出现
+/// 组合（AC-1 零噪声）：既有 19 份语料金样逐字节不变（两清单皆省略的语料零产，不出现
 /// 新词面）；新增五 case 的金样则**只多取值**——两桶命中时出现新词面，冷启动 case
 /// 与基线同色。
 #[test]
@@ -4377,7 +4414,7 @@ fn 语料金样零新词面() {
             }
         }
     }
-    assert_eq!(baseline, 16, "既有语料金样 16 份零噪声");
+    assert_eq!(baseline, 19, "既有语料金样 19 份零噪声");
     assert_eq!(added, 5, "新增两桶语料 5 份");
 }
 

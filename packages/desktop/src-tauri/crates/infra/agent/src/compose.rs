@@ -305,8 +305,8 @@ fn archi_matrix(phase: &str, role: &str) -> Option<Vec<&'static str>> {
 /// 维护接口协议）；它与 `proposal` / `dev-design` 同权，不因相位名不同而收窄。
 ///
 /// **锁面恰两条：`graph/model/**` 与 `models/**`**（规则序 = 优先级，模型目录在前）。
-/// 契约资产（`.schema.json` + `.md`）入锁的理由：`apiMissing` / `apiSignatureMismatch`
-/// 是唯二 `error` 档判据（能阻断归档），若实现相位能改契约，最省事的修法恒为「改 schema
+/// 契约资产（`.schema.json` + `.md`）入锁的理由：`apiMissing` 是「声明有、实现无」的
+/// `error` 档判据（能阻断归档），若实现相位能改契约，最省事的修法恒为「改 schema
 /// 迎合代码」，`error` 档随即名不副实。**代价如实记账**：判据在 `implement` 内不再可自愈
 /// ——实现相位发现契约写错或不可实现的唯一出路是 `backtrack` 回契约写权相位修订（或请
 /// 用户改用架构页会话），「飘到 backtrack 为止」是本次政策的显式选择，不是遗漏。

@@ -170,8 +170,12 @@ pub fn check(input: CheckInput<'_>) -> Result<Report, CheckError> {
     })?;
 
     // ⑤ᵃ 元素事实（**唯一构建点**）：`with_code` / `unresolved` 供 P3 两档与降级判定，
-    //     与契约判据面（`api::findings`）共用同一份
+    //     与契约判据面（`api::check`）共用同一份
     let facts = fact::ElementFacts::build(input.root, &graph.elements, &outcome.report.unresolved);
+    // ⑤ᵇ 接口契约装载（**唯一装载点**）：关系名字的伴生名映射（`<C>Protocol` → `<C>`）
+    //     与契约判据共用同一份投影——MUST NOT 为映射再读一次接口文件
+    let api_snapshot = crate::api::load_contracts(input.root, &graph.elements)
+        .map_err(|error| CheckError::Config(error.message()))?;
 
     // ⑥ ② 对账：声明 vs 依赖事实（按 `(from, to)` 分桶 → 按元素对聚合，不按行铺开）。
     //    P2「有实现无声明」恒 `warn`——不读元素档位、零短路
@@ -307,7 +311,11 @@ pub fn check(input: CheckInput<'_>) -> Result<Report, CheckError> {
         }
         let key = (relation.from.clone(), relation.to.clone());
         let edges: &[&DependencyEdge] = buckets.get(&key).map_or(&[], Vec::as_slice);
-        let used = edge_names(edges);
+        let contract = api_snapshot
+            .contracts
+            .iter()
+            .find(|contract| contract.fqn == relation.to);
+        let used = edge_names_for(edges, contract);
         let declared = declared_names(&relation.apis, &relation.types);
         let (used_not_declared, declared_not_used) = api_buckets(&declared, &used);
         let gate = gates.get(relation.from.as_str()).copied();
@@ -367,10 +375,18 @@ pub fn check(input: CheckInput<'_>) -> Result<Report, CheckError> {
         }
     }
 
-    // ⑧ 契约判据（与模型面并列；装配单点在 `crate::api::findings`，drift 侧零第二份
+    // ⑧ 契约判据（与模型面并列；装配单点在 `crate::api::check`，drift 侧零第二份
     //    装配）。档位在构造期由 `report::severity` 定，`status` / `passed` 读全量
-    let api_findings = crate::api::findings(input.root, &graph.elements, &facts)
-        .map_err(|error| CheckError::Config(error.message()))?;
+    let api_findings = crate::api::check(crate::api::ApiCheckInput {
+        root: input.root,
+        elements: &graph.elements,
+        relations: &graph.relations,
+        contracts: &api_snapshot.contracts,
+        schemas: &api_snapshot.schemas,
+        symbols: &api_snapshot.symbols,
+        doc_present: &api_snapshot.doc_present,
+        facts: &facts,
+    });
 
     let structural_errors = graph.diagnostics.clone();
     let status = derive_status(
@@ -736,6 +752,31 @@ pub(crate) fn edge_names(edges: &[&DependencyEdge]) -> Vec<String> {
             .flat_map(|edge| edge.names.iter().cloned())
             .collect::<Vec<String>>(),
     )
+}
+
+/// 事实名并集 + 伴生名映射（`<C>Protocol` → `<C>`；**单点**，drift 对账与关系详情共用）。
+///
+/// 生成物 `.i.*` 不产 import 事实；消费者 import 的 `<C>Protocol` 是 class 的语言内伴生
+/// 声明，归到公共 class 名。映射**只覆盖 `public_classes`**：内部 class 的 trait 不是公共
+/// 关系名（跨元素使用由 `apiRelationMismatch` / `apiRefMissing` 判）。契约缺席（目标无
+/// 接口 / 装载跳过）时原样返回。
+pub(crate) fn edge_names_for(
+    edges: &[&DependencyEdge],
+    contract: Option<&crate::api::contract::Contract>,
+) -> Vec<String> {
+    let names = edge_names(edges);
+    let Some(contract) = contract else {
+        return names;
+    };
+    let mapped: Vec<String> = names
+        .into_iter()
+        .map(|name| {
+            name.strip_suffix("Protocol")
+                .filter(|class| contract.public_classes.contains(*class))
+                .map_or_else(|| name.clone(), str::to_owned)
+        })
+        .collect();
+    scan::normalize_names(mapped)
 }
 
 /// 命中点聚合（按文件 / 行排序，同元素对不再铺开）。`pub(crate)`：`relation` 的按需

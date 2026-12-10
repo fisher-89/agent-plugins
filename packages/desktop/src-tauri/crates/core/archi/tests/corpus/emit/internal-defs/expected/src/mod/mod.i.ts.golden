@@ -1,0 +1,15 @@
+// 生成于 archi-api 0.1.0 · common.json@sha256:1f8f0ec14abb —— 勿手改
+// 实现文件用 `import type { … } from '<本模块>'` 引入类型
+// class（有构造 / 静态）手写 `const <C>: <C>Constructor = class { … }`
+// class（无构造 / 静态）手写 `const <C> = class implements <C> { … }`
+// function 手写 `const <f>: <f> = …`
+
+export interface Internal {
+  raw?: string;
+}
+
+export interface Hidden {
+  secret: string;
+  reveal: () => string;
+}
+

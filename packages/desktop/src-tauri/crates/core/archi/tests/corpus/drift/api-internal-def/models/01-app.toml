@@ -1,0 +1,28 @@
+# 契约判据语料：未在 `properties` 导出的 `$defs` x-class = **内部 class**。
+#
+# `App.Mod` 的接口定义声明 `$defs.Hidden`（x-class）但不导出；`App.Consumer` 的关系把
+# `Hidden` 写进 `apis` → `apiRelationMismatch`（未导出 / 内部）一条，error 档 ⇒ errors。
+# 内部 class 不跑公共实现检查（编译器兜底），故无 `apiMissing`。
+#
+# `App` 为容器元素（`path = []`）；`Consumer` 明说无接口面（`api = "none"`）与无入口。
+[element."App"]
+kind = "package"
+gate = "off"
+
+[element."App.Mod"]
+kind = "module"
+entry = "none"
+gate = "warn"
+path = ["./src/mod/"]
+
+[element."App.Consumer"]
+kind = "module"
+api = "none"
+entry = "none"
+gate = "warn"
+path = ["./src/consumer/"]
+
+[[relation]]
+from = "App.Consumer"
+to = "App.Mod"
+apis = ["Hidden"]

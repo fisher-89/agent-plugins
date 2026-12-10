@@ -14,8 +14,9 @@
 //!
 //! **trait body 的两类新成员**（`x-class` 条目）：构造入口（`fn new(<params>) -> Self;`，名字
 //! 由协议固定、返回面由语义固定）与静态方法（`fn <名><method_signature>;`）——排在既有
-//! `properties` 成员（方法 / 字段访问器）之后，读写面来自装载期的形态判据（本层零判错）。
-//! `x-class` 的数据字段投影为访问器 `fn <名>(&self) -> T;`（非 `required` 包 `Option<T>`）；
+//! `properties` 方法之后，读写面来自装载期的形态判据（本层零判错）。
+//! `x-class` 的数据字段投影为 `pub(crate)` struct 字段，**不产 inherent 访问器**：crate 内
+//! 手写 impl 直接读；对外读面由 schema 显式声明的 `&self` 方法承担。
 //! trait 不出 `T::new` 见证：绑定由 `impl` 处的编译器强制，`impl <trait>` 不可编译。
 //!
 //! **签名见证必须写 `super::Type::method` 形态**：`#[path] mod api_gen` 内的裸名看不见
@@ -78,7 +79,14 @@ pub fn render(
     target: &EmitTarget,
     schemas: &BTreeMap<String, Value>,
 ) -> String {
-    render_scope(contract, schema, meta, &target.modules, schemas)
+    render_scope(
+        contract,
+        schema,
+        meta,
+        target.is_public,
+        &target.modules,
+        schemas,
+    )
 }
 
 /// facet 递归的只读输入（避免多参穿透）：本元素 FQN + 本文件 `$defs` + 解析表 + 映射规则。
@@ -98,18 +106,29 @@ struct DefsView<'a> {
 
 /// 生成物的使用说明（头注释的后半段）：实现归手写文件、入口接线模板。
 ///
+/// 重导出形态按**本元素**的可见性分档：`package` = 公共边界（`pub use`）；`module` /
+/// `composite` = crate 内部（`pub(crate) use`）。生成物类型本身恒 `pub`——crate 外能否
+/// 触达由重导出与模块声明共同决定。
+///
 /// 只写实现方无法从产物或编译器推出的两条；成员签名与命名由 trait 本身与编译错误给出，
 /// MUST NOT 在这里复述。
-const USAGE_LINES: [&str; 2] = [
-    "实现文件用 `#[path = \"<入口主干>.i.rs\"] mod api_gen; pub use api_gen::{...};` 引入类型",
-    "class 手写 `impl <C>Protocol for <C>`，function 手写 `pub fn <f>`（成员与签名由编译器检查）",
-];
+fn usage_lines(is_public: bool) -> [&'static str; 2] {
+    [
+        if is_public {
+            "实现文件用 `#[path = \"<入口主干>.i.rs\"] mod api_gen; pub use api_gen::{...};` 引入类型"
+        } else {
+            "实现文件用 `#[path = \"<入口主干>.i.rs\"] mod api_gen; pub(crate) use api_gen::{...};` 引入类型"
+        },
+        "class 手写 `impl <C>Protocol for <C>`，function 手写 `pub fn <f>`（成员与签名由编译器检查）",
+    ]
+}
 
 /// 渲染主体（本文件 [`render`] 的唯一实现）：透传查表与解析表由调用方给。
 fn render_scope(
     contract: &Contract,
     schema: &Value,
     meta: &ApiMeta,
+    is_public: bool,
     modules: &BTreeMap<String, ModuleRef>,
     schemas: &BTreeMap<String, Value>,
 ) -> String {
@@ -121,8 +140,9 @@ fn render_scope(
     };
     let mut body = String::new();
 
-    // class 导出（全部 x-class：顶层内联 + `$defs`）：struct（状态）+ inherent 访问器 +
-    // `<C>Protocol` trait（构造 / 静态 / 方法）；impl 手写。两种写法同一渲染器。
+    // class 导出（全部 x-class：顶层内联 + `$defs`）：struct（状态，字段 `pub(crate)`）+
+    // `<C>Protocol` trait（构造 / 静态 / 方法）；impl 手写。不再产 inherent 访问器——
+    // 状态读面由 schema 里显式声明的 `&self` 方法承担。两种写法同一渲染器。
     let mut wire_face = false;
     for (name, definition) in &contract.classes {
         let (block, wire) = class_block(name, definition, &view);
@@ -160,7 +180,8 @@ fn render_scope(
         ));
     }
 
-    // 透传（纯 `$ref` alias → `pub use <目标模块>::<名>`）：模块路径只来自调用方查表
+    // 透传（纯 `$ref` alias → `pub use` / `pub(crate) use`）：模块路径与可见性都只来自
+    // 调用方查表
     for (name, reference) in &reexport_defs(schema) {
         let Some(target) = reexport_target(&contract.fqn, reference) else {
             continue;
@@ -174,8 +195,14 @@ fn render_scope(
         // 该形态闸在装配期（`api::module_refs` 的 Rust 分支）已执行：非法目标根本不入查表，
         // 故本渲染器结构上收不到非法值 —— 查表未命中即按「目标不在模型里」同口径降级为
         // 注释。**MUST NOT** 在渲染期重复判定形态（二次派生，D40 / D41 / D45 同款）。
+        // 可见性跟随**目标**元素：内部 module 的类型不因被引用而对外提升。
+        let visibility = if module.is_public {
+            "pub use"
+        } else {
+            "pub(crate) use"
+        };
         body.push_str(&format!(
-            "// 透传自 {}\npub use {}::{name};\n\n",
+            "// 透传自 {}\n{visibility} {}::{name};\n\n",
             rust_comment_text(&target),
             module.module_path
         ));
@@ -211,7 +238,7 @@ fn render_scope(
         out.push_str(&rust_comment_text(&line));
         out.push('\n');
     }
-    for line in USAGE_LINES {
+    for line in usage_lines(is_public) {
         out.push_str("// ");
         out.push_str(&rust_comment_text(line));
         out.push('\n');
@@ -780,8 +807,8 @@ fn struct_block(
 }
 
 /// class 导出（顶层内联与 `$defs` x-class 共用，公共 / 内部不影响产物形状）：状态 →
-/// `pub(crate)` struct 字段 + inherent 只读访问器；行为 → `<C>Protocol` trait
-/// （构造 / 静态 / 方法，无数据访问器）。
+/// `pub(crate)` struct 字段（**零 inherent 访问器**）；行为 → `<C>Protocol` trait
+/// （构造 / 静态 / 方法；数据读面由 schema 显式方法承担）。
 ///
 /// 状态字段的 derive 集与数据类型同源（[`facets`]），故 wire 面在场判据只读数据字段；
 /// trait 不进 derive。返回（文本, wire 面）。
@@ -800,8 +827,6 @@ fn class_block(name: &str, definition: &Value, view: &DefsView<'_>) -> (String, 
     block.push_str(&derive_line(&facets.derives));
     block.push_str(&container_serde(&facets));
     block.push_str(&class_struct_block(name, object, &facets, view));
-    block.push('\n');
-    block.push_str(&class_accessors(name, object, view));
     block.push('\n');
     block.push_str(&class_trait_block(name, object, view.common));
     (block, wire)
@@ -827,7 +852,8 @@ fn class_data_definition(object: &Map<String, Value>) -> Value {
     Value::Object(data)
 }
 
-/// class 的状态字段（`pub(crate)`；手写 impl 与同 crate 模块可读写，外部只经访问器读）。
+/// class 的状态字段（`pub(crate)`；手写 impl 与同 crate 模块可直接读写）。不再生成
+/// inherent 只读访问器：需要对外读的状态 MUST 在 schema 里显式声明 `&self` 方法。
 fn class_struct_block(
     name: &str,
     object: &Map<String, Value>,
@@ -864,32 +890,6 @@ fn class_struct_block(
         format!("pub struct {name} {{}}\n")
     } else {
         format!("pub struct {name} {{\n{body}}}\n")
-    }
-}
-
-/// class 状态的 inherent 只读访问器（外部读面）；字段本身 `pub(crate)`。
-fn class_accessors(name: &str, object: &Map<String, Value>, view: &DefsView<'_>) -> String {
-    let required = required_of(object);
-    let mut body = String::new();
-    for (wire, schema) in property_schemas(object) {
-        if schema.get("x-function").is_some() {
-            continue;
-        }
-        let local = field_ident(wire);
-        let base = value_type(schema, Position::Field, view.common);
-        let ty = if required.iter().any(|item| item == wire) {
-            base
-        } else {
-            optional_of(base)
-        };
-        body.push_str(&format!(
-            "    pub fn {local}(&self) -> &{ty} {{\n        &self.{local}\n    }}\n"
-        ));
-    }
-    if body.is_empty() {
-        String::new()
-    } else {
-        format!("impl {name} {{\n{body}}}\n")
     }
 }
 
