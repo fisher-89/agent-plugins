@@ -8,7 +8,6 @@ use agent::{
 
 use crate::sdk::config::{EngineConfig, Protocol};
 use crate::sdk::model_spec::{parse_model_spec, BETA_CONTEXT_1M, MILLION_CONTEXT_WINDOW};
-use crate::sdk::mount::ARCHI_MODULE_TOOL;
 use crate::sdk::runner::{
     anthropic_provider, build_model, derive_output_tokens, mint_archi_context, mint_before_done,
     openai_provider, resolve_output_tokens, with_prompt_cache, SdkRunner, MIN_OUTPUT_TOKENS,
@@ -2212,7 +2211,7 @@ fn archi_injections(module: bool, search: bool) -> SessionInjections {
         .map(|name| (*name).to_owned())
         .collect();
     if module {
-        names.push(crate::sdk::mount::ARCHI_MODULE_TOOL.to_owned());
+        names.push(crate::sdk::mount::ARCHI_DETAIL_TOOL.to_owned());
     }
     if search {
         names.push(crate::sdk::mount::ARCHI_SEARCH_TOOL.to_owned());
@@ -2259,7 +2258,7 @@ async fn run_started_tools(runner: &SdkRunner, open: SessionOpen) -> Vec<String>
 /// 追加的 archi 工具（尾追加）——注入面经泵进入 `definitions` 单源。
 #[tokio::test]
 async fn archi注入起播runstarted按位追加专用工具() {
-    use crate::sdk::mount::{ARCHI_MODULE_TOOL, ARCHI_SEARCH_TOOL, TOOL_NAMES};
+    use crate::sdk::mount::{ARCHI_DETAIL_TOOL, ARCHI_SEARCH_TOOL, TOOL_NAMES};
 
     struct Case {
         module: bool,
@@ -2270,12 +2269,12 @@ async fn archi注入起播runstarted按位追加专用工具() {
         Case {
             module: true,
             search: true,
-            appended: vec![ARCHI_MODULE_TOOL, ARCHI_SEARCH_TOOL],
+            appended: vec![ARCHI_DETAIL_TOOL, ARCHI_SEARCH_TOOL],
         },
         Case {
             module: true,
             search: false,
-            appended: vec![ARCHI_MODULE_TOOL],
+            appended: vec![ARCHI_DETAIL_TOOL],
         },
         Case {
             module: false,
@@ -2339,9 +2338,9 @@ async fn archi下发面与definitions逐名同源() {
 /// 且 archi 会话不追加它（两专用上下文互不串道）。
 #[tokio::test]
 async fn 非archi会话零archi工具面且两专用上下文不串道() {
-    use crate::sdk::mount::{ARCHI_MODULE_TOOL, ARCHI_SEARCH_TOOL, EXPLORE_NOTE_TOOL, TOOL_NAMES};
+    use crate::sdk::mount::{ARCHI_DETAIL_TOOL, ARCHI_SEARCH_TOOL, EXPLORE_NOTE_TOOL, TOOL_NAMES};
 
-    let archi_names = [ARCHI_MODULE_TOOL, ARCHI_SEARCH_TOOL];
+    let archi_names = [ARCHI_DETAIL_TOOL, ARCHI_SEARCH_TOOL];
 
     // 形态 A：`toolset = None`（未注入）——七通用工具、零专用工具追加
     let dir = workspace_root("archi-none");
@@ -2463,22 +2462,30 @@ async fn per_turn铸造archi上下文按toolset且root取会话根() {
                 panic!("{{module: {module}, search: {search}}}: Archi 会话必铸执行上下文")
             });
 
-            // root 传递：薄概览只取该 root 下的模型（换 root 即换元素集合）
+            // root 传递：`archi_resolve` 的 `model` 与 `elements` 只取该 root 下的模型
+            // （换 root 即换元素集合与规模）
             let text = context
-                .execute(ARCHI_MODULE_TOOL, &serde_json::json!({}))
+                .execute(
+                    crate::sdk::mount::ARCHI_RESOLVE_TOOL,
+                    &serde_json::json!({ "elements": [fqns[0]] }),
+                )
                 .await
-                .unwrap_or_else(|error| panic!("{tag}: 薄概览应成功: {error}"));
+                .unwrap_or_else(|error| panic!("{tag}: 坐标切片应成功: {error}"));
             let payload: serde_json::Value =
-                serde_json::from_str(&text).expect("工具结果为 dto JSON 串");
-            let names: Vec<&str> = payload
+                serde_json::from_str(&text).expect("工具结果为 JSON 串");
+            assert_eq!(
+                payload["model"]["elements"], 2,
+                "{tag}: 模型规模只取自 ctx.workspace_root（root 传错即红）"
+            );
+            let fqns_found: Vec<&str> = payload["elements"]
                 .as_array()
-                .unwrap_or_else(|| panic!("{tag}: 薄概览为元素数组，实际: {payload}"))
+                .unwrap_or_else(|| panic!("{tag}: elements 为数组，实际: {payload}"))
                 .iter()
-                .map(|element| element["fqn"].as_str().expect("薄条目含 fqn"))
+                .map(|element| element["fqn"].as_str().expect("元素带 fqn"))
                 .collect();
             assert_eq!(
-                names,
-                fqns.to_vec(),
+                fqns_found,
+                vec![fqns[0]],
                 "{tag}: 元素集合只取自 ctx.workspace_root 下模型（root 传错即红）"
             );
         }
@@ -2598,14 +2605,14 @@ async fn explore铸造判据按名字包含四形态() {
     }
 }
 
-/// archi 铸造判据（正向，AC-1 表驱动）：八名（五只读 + 三写：两模型写 + 一生成物写）任一
-/// 在场 → `Some`；
-/// 全不在场（`tools: None` / 空清单）→ `None`；近名（`archi` / `archi_module_x` /
-/// `archi_api_typo` / 大写 / 尾空格）→ `None`（精确名比较）。
+/// archi 铸造判据（正向，AC-1 表驱动）：八名（五只读 + 三写：两模型写 + 一契约产物写）
+/// 任一在场 → `Some`；
+/// 全不在场（`tools: None` / 空清单）→ `None`；近名（`archi` / `archi_detail_x` /
+/// `archi_resolve_typo` / 大写 / 尾空格）→ `None`（精确名比较）。
 #[tokio::test]
 async fn archi铸造判据精确名表驱动() {
     use crate::sdk::mount::{
-        ARCHI_API_TOOL, ARCHI_MODULE_TOOL, ARCHI_SEARCH_TOOL, EXPLORE_NOTE_TOOL,
+        ARCHI_DETAIL_TOOL, ARCHI_RESOLVE_TOOL, ARCHI_SEARCH_TOOL, EXPLORE_NOTE_TOOL,
     };
 
     let dir = workspace_root("mint-archi-names");
@@ -2618,10 +2625,10 @@ async fn archi铸造判据精确名表驱动() {
     }
     let cases = [
         Case {
-            tag: "含 archi_module",
+            tag: "含 archi_detail",
             names: vec![
                 "read".to_owned(),
-                ARCHI_MODULE_TOOL.to_owned(),
+                ARCHI_DETAIL_TOOL.to_owned(),
                 EXPLORE_NOTE_TOOL.to_owned(),
             ],
             expect_present: true,
@@ -2633,27 +2640,27 @@ async fn archi铸造判据精确名表驱动() {
         },
         Case {
             tag: "两者同在",
-            names: vec![ARCHI_MODULE_TOOL.to_owned(), ARCHI_SEARCH_TOOL.to_owned()],
+            names: vec![ARCHI_DETAIL_TOOL.to_owned(), ARCHI_SEARCH_TOOL.to_owned()],
             expect_present: true,
         },
         Case {
-            tag: "含 archi_api",
-            names: vec!["read".to_owned(), ARCHI_API_TOOL.to_owned()],
+            tag: "含 archi_resolve",
+            names: vec!["read".to_owned(), ARCHI_RESOLVE_TOOL.to_owned()],
             expect_present: true,
         },
         Case {
-            tag: "含 archi_drift",
+            tag: "含 archi_check",
             names: vec![
                 "read".to_owned(),
-                crate::sdk::mount::ARCHI_DRIFT_TOOL.to_owned(),
+                crate::sdk::mount::ARCHI_CHECK_TOOL.to_owned(),
             ],
             expect_present: true,
         },
         Case {
-            tag: "含 archi_scaffold",
+            tag: "含 archi_trace",
             names: vec![
                 "read".to_owned(),
-                crate::sdk::mount::ARCHI_SCAFFOLD_TOOL.to_owned(),
+                crate::sdk::mount::ARCHI_TRACE_TOOL.to_owned(),
             ],
             expect_present: true,
         },
@@ -2682,19 +2689,19 @@ async fn archi铸造判据精确名表驱动() {
             expect_present: true,
         },
         Case {
-            tag: "含 archi_generate（生成物写）",
+            tag: "含 archi_contract（契约产物写）",
             names: vec![
                 "read".to_owned(),
-                crate::sdk::mount::ARCHI_GENERATE_TOOL.to_owned(),
+                crate::sdk::mount::ARCHI_CONTRACT_TOOL.to_owned(),
             ],
             expect_present: true,
         },
         Case {
-            tag: "脏名（archi_api_typo / 尾空格 / 大写）",
+            tag: "脏名（archi_resolve_typo / 尾空格 / 大写）",
             names: vec![
-                "archi_api_typo".to_owned(),
-                "archi_api ".to_owned(),
-                "ARCHI_API".to_owned(),
+                "archi_resolve_typo".to_owned(),
+                "archi_resolve ".to_owned(),
+                "ARCHI_RESOLVE".to_owned(),
             ],
             expect_present: false,
         },
@@ -2704,17 +2711,17 @@ async fn archi铸造判据精确名表驱动() {
             expect_present: false,
         },
         Case {
-            tag: "近名（archi / archi_module_x）",
-            names: vec!["archi".to_owned(), "archi_module_x".to_owned()],
+            tag: "近名（archi / archi_detail_x）",
+            names: vec!["archi".to_owned(), "archi_detail_x".to_owned()],
             expect_present: false,
         },
         Case {
-            tag: "生成物写近名（archi_generate_x / 尾空格 / 大写 / 截断）",
+            tag: "契约产物写近名（archi_contract_x / 尾空格 / 大写 / 截断）",
             names: vec![
-                "archi_generate_x".to_owned(),
-                "archi_generate ".to_owned(),
-                "ARCHI_GENERATE".to_owned(),
-                "archi_generat".to_owned(),
+                "archi_contract_x".to_owned(),
+                "archi_contract ".to_owned(),
+                "ARCHI_CONTRACT".to_owned(),
+                "archi_contrac".to_owned(),
             ],
             expect_present: false,
         },
@@ -2749,8 +2756,6 @@ async fn archi铸造判据精确名表驱动() {
 /// 重复名 → 仍 `Some` 一份（不因重复二次铸造）。
 #[test]
 fn mint_archi_context入参形态三形态() {
-    use crate::sdk::mount::ARCHI_MODULE_TOOL;
-
     let missing = std::env::temp_dir().join(format!(
         "sdk-runner-mint-absent-{}-目录不存在",
         std::process::id()
@@ -2762,12 +2767,12 @@ fn mint_archi_context入参形态三形态() {
         "空名字切片 → None（root 形态零校验，判据只在命名面）"
     );
     assert!(
-        mint_archi_context(&[ARCHI_MODULE_TOOL.to_owned()], &missing).is_some(),
+        mint_archi_context(&[ARCHI_DETAIL_TOOL.to_owned()], &missing).is_some(),
         "root 不存在不 panic（惰性铸造，判据只读名字清单）"
     );
     assert!(
         mint_archi_context(
-            &[ARCHI_MODULE_TOOL.to_owned(), ARCHI_MODULE_TOOL.to_owned()],
+            &[ARCHI_DETAIL_TOOL.to_owned(), ARCHI_DETAIL_TOOL.to_owned()],
             &missing
         )
         .is_some(),
@@ -2780,13 +2785,13 @@ fn mint_archi_context入参形态三形态() {
 /// 独立，不互相触发）。
 #[test]
 fn 两铸造判据互不污染两形态() {
-    use crate::sdk::mount::{ARCHI_MODULE_TOOL, EXPLORE_NOTE_TOOL};
+    use crate::sdk::mount::{ARCHI_DETAIL_TOOL, EXPLORE_NOTE_TOOL};
 
     let dir = workspace_root("mint-cross");
     let root = dir.path().to_path_buf();
 
     // 形态 A：只含 archi 名
-    let archi_only = vec![ARCHI_MODULE_TOOL.to_owned()];
+    let archi_only = vec![ARCHI_DETAIL_TOOL.to_owned()];
     assert!(
         !archi_only.iter().any(|name| name == EXPLORE_NOTE_TOOL),
         "只含 archi 名：explore 侧判据零命中（不互相触发）"
@@ -2838,8 +2843,8 @@ fn 枚举面零残留且引用面改挂载常量() {
         .unwrap_or_else(|| panic!("挂载清单 import 块未收口"));
     let import_block = &normalized[start..start + end];
     for constant in [
-        "ARCHI_API_TOOL",
-        "ARCHI_MODULE_TOOL",
+        "ARCHI_RESOLVE_TOOL",
+        "ARCHI_DETAIL_TOOL",
         "ARCHI_SEARCH_TOOL",
         "ARCHI_ELEMENT_TOOL",
         "ARCHI_RELATION_TOOL",
@@ -3583,7 +3588,7 @@ async fn 泵内铸造流程档无port时调用以is_error回灌() {
 use std::sync::Arc as StoreArc;
 
 use crate::sdk::db_tool::DbContext;
-use crate::sdk::mount::{DB_QUERY_TOOL, DB_TABLES_TOOL};
+use crate::sdk::mount::{ARCHI_DETAIL_TOOL, DB_QUERY_TOOL, DB_TABLES_TOOL};
 use crate::sdk::runner::mint_db_context;
 
 /// 双库句柄底座（真库各开一次；判据不读库）。
@@ -3626,7 +3631,7 @@ fn change_arm_injections() -> SessionInjections {
         .iter()
         .map(|name| (*name).to_owned())
         .collect();
-    names.push(crate::sdk::mount::ARCHI_MODULE_TOOL.to_owned());
+    names.push(crate::sdk::mount::ARCHI_DETAIL_TOOL.to_owned());
     names.push(DB_TABLES_TOOL.to_owned());
     names.push(DB_QUERY_TOOL.to_owned());
     SessionInjections {
@@ -3701,9 +3706,9 @@ fn mint_db_context两臂名字清单均铸造() {
 fn mint_db_context无线索名单为none() {
     let (_dir, global, workspace) = db_store_pair("absent");
     let mut archi: Vec<&str> = crate::sdk::mount::TOOL_NAMES.to_vec();
-    archi.push(crate::sdk::mount::ARCHI_MODULE_TOOL);
+    archi.push(crate::sdk::mount::ARCHI_DETAIL_TOOL);
     archi.push(crate::sdk::mount::ARCHI_SEARCH_TOOL);
-    archi.push(crate::sdk::mount::ARCHI_API_TOOL);
+    archi.push(crate::sdk::mount::ARCHI_RESOLVE_TOOL);
     assert_eq!(archi.len(), 10, "archi 臂十名");
     let cases = [
         ("builtin", names_of(&crate::sdk::mount::TOOL_NAMES)),
@@ -4351,7 +4356,7 @@ fn 铸造判据按精确名字包含四形态均不铸() {
         ("仅七内建", seven.clone()),
         (
             "仅 archi 名",
-            vec![crate::sdk::mount::ARCHI_MODULE_TOOL.to_owned()],
+            vec![crate::sdk::mount::ARCHI_DETAIL_TOOL.to_owned()],
         ),
         (
             "仅 DB 名",
@@ -4548,7 +4553,7 @@ fn write_protect_config(root: &Path, model_glob: &str) {
 /// 装配链写入成功；`with_protect` 链式注入不改 `root`（读臂响应与未注入时逐字相同）。
 #[tokio::test]
 async fn 装配侧同一规则集接线() {
-    use crate::sdk::mount::{ARCHI_ELEMENT_TOOL, ARCHI_MODULE_TOOL};
+    use crate::sdk::mount::{ARCHI_DETAIL_TOOL, ARCHI_ELEMENT_TOOL};
     use crate::sdk::protect::ProtectRules;
 
     let dir = workspace_root("runner-protect-chain");
@@ -4598,16 +4603,22 @@ async fn 装配侧同一规则集接线() {
     );
 
     // `with_protect` 不改 `root`：读臂响应与未注入规则集时逐字相同
-    let plain = mint_archi_context(&[ARCHI_MODULE_TOOL.to_owned()], &root).expect("读名在场即铸");
+    let plain = mint_archi_context(&[ARCHI_DETAIL_TOOL.to_owned()], &root).expect("读名在场即铸");
     let plain_text = plain
-        .execute(ARCHI_MODULE_TOOL, &serde_json::json!({}))
+        .execute(
+            ARCHI_DETAIL_TOOL,
+            &serde_json::json!({ "element": "Gamma.Auth" }),
+        )
         .await
         .expect("读臂应成功");
-    let injected = mint_archi_context(&[ARCHI_MODULE_TOOL.to_owned()], &root)
+    let injected = mint_archi_context(&[ARCHI_DETAIL_TOOL.to_owned()], &root)
         .expect("读名在场即铸")
         .with_protect(ProtectRules::load(Some(root.as_path())));
     let injected_text = injected
-        .execute(ARCHI_MODULE_TOOL, &serde_json::json!({}))
+        .execute(
+            ARCHI_DETAIL_TOOL,
+            &serde_json::json!({ "element": "Gamma.Auth" }),
+        )
         .await
         .expect("读臂应成功");
     assert_eq!(
@@ -4725,11 +4736,10 @@ fn 接线形态源码锚() {
 }
 
 // ---------------------------------------------------------------------------
-// 本变更：`archi_generate` 的铸造判据位（`generate`）与写盘端口的泵内接线
+// 本变更：`archi_contract` 的写盘端口与泵内接线
 //
-// 观测口径：`ArchiContext.generate` / `.writer` 为私有面，行为面经两条通路取证——
-// ① `archi_api` 的 `remedy`（`generate` 位的唯一消费者，三态投影）；
-// ② 泵内模型的 `archi_generate` 调用结果（writer 接线的结果面）。
+// 观测口径：`ArchiContext.writer` 为私有面，行为面经泵内模型的 `archi_contract`
+// 调用结果取证（writer 接线的结果面）。
 // ---------------------------------------------------------------------------
 
 /// 桩写盘端口：记录每次 `(root, files)` 并回传「全部写入」的构造值（不碰盘、不复制
@@ -4766,8 +4776,7 @@ impl archi::ArtifactWriter for RecordingArtifactWriter {
 }
 
 /// 生成物面「有差异」的根（`Gamma.Auth` 声明入口 + 在盘源文件 + 一份有类型的接口定义，
-/// `.i.ts` 尚未落盘）：`artifact_check` 恒报 `missing` 一条 ⇒ `remedy` 的第二 / 第三态
-/// 判据成立。
+/// `.i.ts` 尚未落盘）：`artifact_check` 恒报 `missing` 一条 ⇒ `generate` 的应生成集非空。
 fn generate_differing_root(tag: &str) -> tempfile::TempDir {
     let dir = workspace_root(tag);
     archi_write_model(
@@ -4807,165 +4816,16 @@ fn generate_differing_root(tag: &str) -> tempfile::TempDir {
     dir
 }
 
-/// `archi_api(check)` 的 `remedy`（`generate` 位的唯一消费者）。
-async fn remedy_of(context: &crate::sdk::archi_tool::ArchiContext) -> serde_json::Value {
-    let text = context
-        .execute(
-            crate::sdk::mount::ARCHI_API_TOOL,
-            &serde_json::json!({ "action": "check" }),
-        )
-        .await
-        .expect("check 应成功");
-    let payload: serde_json::Value = serde_json::from_str(&text).expect("check 结果为 JSON 串");
-    payload
-        .get("remedy")
-        .cloned()
-        .unwrap_or_else(|| panic!("`remedy` 键恒在场：{payload}"))
-}
-
-/// 正向：仅 `archi_generate` 在清单内 ⇒ 仍铸上下文（`Some`）且 `generate` 位为真
-/// （`remedy` 指向该工具）；仅 `archi_api` 而清单无 `archi_generate` ⇒ 铸上下文但
-/// `generate` 位为假（`remedy` 指向架构页会话，`implement/executor` 形态）。
-#[tokio::test]
-async fn 生成物写判据位按名字清单置位() {
-    use crate::sdk::mount::{ARCHI_API_TOOL, ARCHI_GENERATE_TOOL};
-
-    let dir = generate_differing_root("mint-generate-bit");
-    let root = dir.path().to_path_buf();
-
-    let with_generate = mint_archi_context(&[ARCHI_GENERATE_TOOL.to_owned()], &root)
-        .expect("仅含生成物写名亦铸上下文（否则 remedy 第二态与生成臂同时不可达）");
-    let remedy = remedy_of(&with_generate).await;
-    let remedy = remedy.as_str().expect("有差异 ⇒ remedy 非 null");
-    assert!(
-        remedy.contains("调 `archi_generate`"),
-        "第二态指向专用写工具：{remedy}"
-    );
-    assert!(
-        remedy.contains("MUST NOT 手改生成物"),
-        "第二态仍载手改禁令：{remedy}"
-    );
-
-    let without_generate =
-        mint_archi_context(&[ARCHI_API_TOOL.to_owned()], &root).expect("只读名在场亦铸上下文");
-    let remedy = remedy_of(&without_generate).await;
-    let remedy = remedy.as_str().expect("有差异 ⇒ remedy 非 null");
-    assert!(
-        remedy.contains("架构页会话"),
-        "第三态指向架构页会话：{remedy}"
-    );
-    assert!(
-        !remedy.contains("调 `archi_generate`"),
-        "第三态不许诺未下发工具：{remedy}"
-    );
-    assert!(
-        remedy.contains("MUST NOT 手改生成物"),
-        "第三态仍载手改禁令：{remedy}"
-    );
-}
-
-/// 边界：八名同时在 ⇒ `generate` 位仍为真（不因名单变长而失真）；零差异根 ⇒ `remedy`
-/// 为 `null`（三态第一态，与 `generate` 位无关）。
-#[tokio::test]
-async fn 生成物写判据位八名同在仍为真() {
-    use crate::sdk::mount::{
-        ARCHI_API_TOOL, ARCHI_DRIFT_TOOL, ARCHI_ELEMENT_TOOL, ARCHI_GENERATE_TOOL,
-        ARCHI_MODULE_TOOL, ARCHI_RELATION_TOOL, ARCHI_SCAFFOLD_TOOL, ARCHI_SEARCH_TOOL,
-    };
-
-    let dir = generate_differing_root("mint-generate-all-names");
-    let root = dir.path().to_path_buf();
-    let names: Vec<String> = [
-        ARCHI_MODULE_TOOL,
-        ARCHI_SEARCH_TOOL,
-        ARCHI_API_TOOL,
-        ARCHI_DRIFT_TOOL,
-        ARCHI_SCAFFOLD_TOOL,
-        ARCHI_ELEMENT_TOOL,
-        ARCHI_RELATION_TOOL,
-        ARCHI_GENERATE_TOOL,
-    ]
-    .iter()
-    .map(|name| (*name).to_owned())
-    .collect();
-    let context = mint_archi_context(&names, &root).expect("八名任一在场即铸");
-    let remedy = remedy_of(&context).await;
-    assert!(
-        remedy
-            .as_str()
-            .is_some_and(|text| text.contains("调 `archi_generate`")),
-        "八名同在时 generate 位仍置位：{remedy}"
-    );
-
-    // 零元素的根：应生成集为空 ⇒ 有差异面归零（`remedy` 为 null），键恒在场的判据由下面的
-    // 存在性断言承担（null 亦出键）
-    let sparse = workspace_root("mint-generate-sparse");
-    archi_write_model(
-        sparse.path(),
-        "01-empty.toml",
-        concat!("[element.\"Gamma\"]\n", "kind = \"package\"\n"),
-    );
-    let context =
-        mint_archi_context(&[ARCHI_GENERATE_TOOL.to_owned()], sparse.path()).expect("铸上下文");
-    let payload_text = context
-        .execute(ARCHI_API_TOOL, &serde_json::json!({ "action": "check" }))
-        .await
-        .expect("check 应成功");
-    let payload: serde_json::Value = serde_json::from_str(&payload_text).expect("JSON 串");
-    assert!(
-        payload.get("remedy").is_some(),
-        "`remedy` 键恒在场（null 亦出键）：{payload}"
-    );
-}
-
-/// 异常（反向，位间解耦）：`generate` 位与 writer 位解耦——仅含生成物写名且**未**注入
-/// writer 时上下文仍在（`generate` 仍为真），执行体以装配缺失 `Err` 回灌（MUST NOT 静默
-/// 降为 false）。
-#[tokio::test]
-async fn 生成物写判据位与writer位解耦() {
-    use crate::sdk::mount::{ARCHI_API_TOOL, ARCHI_GENERATE_TOOL};
-
-    let dir = generate_differing_root("mint-generate-decoupled");
-    let root = dir.path().to_path_buf();
-    let context = mint_archi_context(&[ARCHI_GENERATE_TOOL.to_owned()], &root)
-        .expect("未注入 writer 亦铸上下文（两判据解耦）");
-
-    let remedy = remedy_of(&context).await;
-    assert!(
-        remedy
-            .as_str()
-            .is_some_and(|text| text.contains("调 `archi_generate`")),
-        "generate 位不因 writer 缺席静默降为 false：{remedy}"
-    );
-
-    let error = context
-        .execute(ARCHI_GENERATE_TOOL, &serde_json::json!({}))
-        .await
-        .expect_err("未注入 writer ⇒ 装配缺失 Err");
-    assert!(
-        error.contains("写盘端口未装配") && error.contains(ARCHI_GENERATE_TOOL),
-        "文案点名装配缺失与工具名：{error}"
-    );
-
-    // 对照：同一个上下文里 `archi_api` 仍可用（解耦的正面证据）
-    assert!(
-        context
-            .execute(ARCHI_API_TOOL, &serde_json::json!({ "action": "check" }))
-            .await
-            .is_ok(),
-        "只读臂不受 writer 位影响"
-    );
-}
-
-/// 注入面：`archi_generate` 名在清单内即可铸（铸造判据八名之一），下发面由
-/// `mount::definitions` 按清单序给出该定义。
+/// 注入面：`archi_contract` 名在清单内即可铸（铸造判据八名之一），下发面由
+/// `mount::definitions` 按清单序给出该定义。`remedy` 政策位已随 `archi_check` 的旧动作面
+/// 退役——读 `artifacts` 与写 `generate` 是同一批下发面里的同一件事，工具自己知道能不能写。
 #[tokio::test]
 async fn 生成物写名在清单内即铸上下文() {
-    use crate::sdk::mount::{ARCHI_GENERATE_TOOL, TOOL_NAMES};
+    use crate::sdk::mount::{ARCHI_CONTRACT_TOOL, TOOL_NAMES};
 
     let dir = workspace_root("mint-generate-names");
     let mut names: Vec<String> = TOOL_NAMES.iter().map(|name| (*name).to_owned()).collect();
-    names.push(ARCHI_GENERATE_TOOL.to_owned());
+    names.push(ARCHI_CONTRACT_TOOL.to_owned());
     let context = mint_archi_context(&names, dir.path()).expect("含生成物写名即铸");
     drop(context);
     assert!(
@@ -4974,19 +4834,19 @@ async fn 生成物写名在清单内即铸上下文() {
     );
 }
 
-/// 正向（泵内接线）：`with_artifact_writer(Some(桩))` → 模型调 `archi_generate` 时端口收到
+/// 正向（泵内接线）：`with_artifact_writer(Some(桩))` → 模型调 `archi_contract(generate)` 时端口收到
 /// 本会话 cwd 的应生成集（`files` 非空），工具响应三键齐备且 `conflicts` 空。
 #[tokio::test]
 async fn 泵内铸archi上下文携带注入的写盘端口() {
-    use crate::sdk::mount::ARCHI_GENERATE_TOOL;
+    use crate::sdk::mount::ARCHI_CONTRACT_TOOL;
 
     let provider = ScriptedProvider::new(
         "pump-generate",
         vec![
             sse_generic_tool_call(
                 "tu_generate_pump",
-                ARCHI_GENERATE_TOOL,
-                serde_json::json!({}),
+                ARCHI_CONTRACT_TOOL,
+                serde_json::json!({ "action": "generate" }),
             ),
             sse_stop("已生成"),
         ],
@@ -4999,7 +4859,7 @@ async fn 泵内铸archi上下文携带注入的写盘端口() {
     let open = open_with_injections(
         SessionInjections {
             preamble: None,
-            tools: Some(vec![ARCHI_GENERATE_TOOL.to_owned()]),
+            tools: Some(vec![ARCHI_CONTRACT_TOOL.to_owned()]),
             finish: None,
             ask: None,
             protect: None,
@@ -5046,19 +4906,19 @@ async fn 泵内铸archi上下文携带注入的写盘端口() {
     );
 }
 
-/// 异常（泵内）：未调 builder ⇒ 上下文 writer 缺席，模型硬调 `archi_generate` 得装配缺失
+/// 异常（泵内）：未调 builder ⇒ 上下文 writer 缺席，模型硬调 `archi_contract(generate)` 得装配缺失
 /// `is_error`（open 不 panic、`None` 不被变成「写盘关闭」的静默成功）。
 #[tokio::test]
 async fn 未注入写盘端口时泵内执行体装配缺失() {
-    use crate::sdk::mount::ARCHI_GENERATE_TOOL;
+    use crate::sdk::mount::ARCHI_CONTRACT_TOOL;
 
     let provider = ScriptedProvider::new(
         "pump-generate-absent",
         vec![
             sse_generic_tool_call(
                 "tu_generate_absent",
-                ARCHI_GENERATE_TOOL,
-                serde_json::json!({}),
+                ARCHI_CONTRACT_TOOL,
+                serde_json::json!({ "action": "generate" }),
             ),
             sse_stop("已收口"),
         ],
@@ -5068,7 +4928,7 @@ async fn 未注入写盘端口时泵内执行体装配缺失() {
     let open = open_with_injections(
         SessionInjections {
             preamble: None,
-            tools: Some(vec![ARCHI_GENERATE_TOOL.to_owned()]),
+            tools: Some(vec![ARCHI_CONTRACT_TOOL.to_owned()]),
             finish: None,
             ask: None,
             protect: None,

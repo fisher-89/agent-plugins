@@ -41,6 +41,23 @@ impl ElementKind {
         ElementKind::Module,
         ElementKind::Composite,
     ];
+
+    /// `path` 是否必填（`package` / `module`；`composite` 空 `path` 是标准形态）。
+    ///
+    /// 这是「`path` 缺失算不算缺口」的**唯一判据**：`drift` 的 `noPath` 与
+    /// `resolve` 的 `gaps.paths` 共用它，MUST NOT 各写一份 `matches!`。
+    ///
+    /// **crate 内面**：枚举不是 class，契约的 op 没有 by-value `self` 位。
+    pub(crate) fn requires_path(self) -> bool {
+        matches!(self, ElementKind::Package | ElementKind::Module)
+    }
+
+    /// `path` 的基数上界是否可多于一条（`package` 至多一条包根，其余可多条）。
+    ///
+    /// `parse::validate_path` 的基数判据（纯重构的单一来源）。**crate 内面**（同上）。
+    pub(crate) fn allows_multiple_paths(self) -> bool {
+        !matches!(self, ElementKind::Package)
+    }
 }
 
 /// gate 档位（封闭三值；缺省 `Off`——新元素缺省不收紧的 ratchet 起点）。
@@ -514,7 +531,8 @@ pub struct ArchiDiagnostic {
     pub column: Option<u32>,
 }
 
-/// 元素薄概览（定位工具省略元素时的全量形态 / 检索条目）。
+/// 元素薄条目（`archi_search` 的检索条目 / 候选与画像面的公共投影；`module_overview`
+/// 退役后不存在「省略元素即看全量薄概览」的形态）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ArchiElementBrief {
@@ -674,7 +692,7 @@ pub struct ArchiDocAsset {
 
 /// 接口面一句话判读的静态常量（`assets.interface.abstract` 的六形态，优先级见
 /// [`interface_asset`]）。
-const INTERFACE_UNREADABLE: &str = "接口文件不可解析（用 `archi_api` 的 `check` 看诊断）";
+const INTERFACE_UNREADABLE: &str = "接口文件不可解析（用 `archi_check` 看诊断）";
 /// 接口面留白（schema 在盘、无 op 无类型）。
 const INTERFACE_BLANK: &str = "接口面留白（schema 在盘且无 op / 无类型）";
 /// 接口面未写（schema 不在盘）。
@@ -688,7 +706,7 @@ const INTERFACE_BOTH: &str = "既有操作也有类型";
 /// 含透传 alias。
 const INTERFACE_REEXPORTS: &str = "含透传";
 
-/// `archi_module` 的读法指引（**静态常量**，零变量插值）：写在响应里而不是 prompt 里——
+/// `archi_detail` 的读法指引（**静态常量**，零变量插值）：写在响应里而不是 prompt 里——
 /// 这段话写进 prompt 会被 `AGENT.md` 的体量淹没，写进返回值才在调用点生效。
 const READING: &str = "理解本模块已足够：拓扑看 file/line 与出入边、接口看 `assets.interface` 的键名、文档看 `assets.doc` 的段名。文档正文用 `read` 整读（文档无结构，MUST NOT 用 `grep` / `offset` 拼凑）。接口不必整读：键名即定义，需要细节时直接读 `.schema.json` 的相关片段。";
 
@@ -704,9 +722,9 @@ fn topology_asset(element: &Element, neighborhood: &Neighborhood<'_>) -> ArchiTo
 
 /// 接口资产装配：只读 `<叶段>.schema.json` 的**键名**与体量。
 ///
-/// **坏 JSON 不 `Err`**（D-9）：`archi_module` 是定位 / 导航面，坏文件不能让 agent 连拓扑都
-/// 看不见——`present = true`、`bytes` 照实、三数组为空、`abstract` 指向 `archi_api` 的
-/// `check`。报告面（`findings` / `drift`）仍 `ApiError` 停摆，不产半真报告。
+/// **坏 JSON 不 `Err`**（D-9）：`archi_detail` 是定位 / 导航面，坏文件不能让 agent 连拓扑都
+/// 看不见——`present = true`、`bytes` 照实、三数组为空、`abstract` 指向 `archi_check` 的
+/// `apiWarnings`。报告面（`findings` / `drift`）仍 `ApiError` 停摆，不产半真报告。
 fn interface_asset(root: &Path, fqn: &str) -> ArchiInterfaceAsset {
     let path = crate::api::paths::schema_path(root, fqn);
     let present = path.as_ref().is_some_and(|path| path.is_file());
@@ -977,7 +995,7 @@ fn to_diagnostic(diagnostic: &Diagnostic) -> ArchiDiagnostic {
     }
 }
 
-/// 薄概览投影（只裁剪）。
+/// 薄条目投影（只裁剪）。
 fn to_brief(element: &Element) -> ArchiElementBrief {
     ArchiElementBrief {
         fqn: element.fqn.clone(),
@@ -1002,7 +1020,7 @@ pub(crate) fn diagnostics_error(diagnostics: &[Diagnostic]) -> String {
 }
 
 /// 同一文案的投影侧入口（`api` 面经 [`graph_view`] 取元素时的错误面、agent 工具
-/// `archi_api` 的结构错回灌）——文案单点在 [`diagnostics_lines`]，MUST NOT 在调用方
+/// `archi_check` 的结构错回灌）——文案单点在 [`diagnostics_lines`]，MUST NOT 在调用方
 /// 另拼一份。
 pub fn graph_diagnostics_error(diagnostics: &[ArchiDiagnostic]) -> String {
     diagnostics_lines(
@@ -1066,11 +1084,11 @@ fn missing_element_error(model: &Model, query: &str) -> String {
     let candidates = suggest::near(model, query);
     if candidates.is_empty() {
         return format!(
-            "元素不存在：{query}（模型共 {total} 个元素；省略 element 参数可看全部元素薄概览）"
+            "元素不存在：{query}（模型共 {total} 个元素；不知道 FQN 时用 archi_search 检索）"
         );
     }
     format!(
-        "元素不存在：{query}（模型共 {total} 个元素）\n近似候选：\n{}\n省略 element 参数可看全部元素薄概览",
+        "元素不存在：{query}（模型共 {total} 个元素）\n近似候选：\n{}\n不知道 FQN 时用 archi_search 检索",
         suggest::block(&candidates)
     )
 }
@@ -1131,7 +1149,7 @@ pub fn module_detail(root: &Path, fqn: &str) -> Result<ArchiModuleDetail, String
 }
 
 /// 入口解析结果的投影（判据单点在 `api::paths::entry_state`；本函数只做三态映射）。
-fn resolve_entry(root: &Path, element: &ArchiElement) -> ArchiResolvedEntry {
+pub(crate) fn resolve_entry(root: &Path, element: &ArchiElement) -> ArchiResolvedEntry {
     match crate::api::paths::entry_state(root, element) {
         crate::api::paths::EntryState::Resolved { entry, .. } => ArchiResolvedEntry {
             path: Some(entry),
@@ -1156,18 +1174,6 @@ fn resolve_entry(root: &Path, element: &ArchiElement) -> ArchiResolvedEntry {
             },
         },
     }
-}
-
-/// 全元素薄概览（FQN 字典序；结构错 → `Err`）。
-pub fn module_overview(root: &Path) -> Result<Vec<ArchiElementBrief>, String> {
-    let loaded = load(root);
-    if !loaded.diagnostics.is_empty() {
-        return Err(diagnostics_error(&loaded.diagnostics));
-    }
-    let mut briefs: Vec<ArchiElementBrief> =
-        loaded.graph.model().elements.iter().map(to_brief).collect();
-    briefs.sort_by(|left, right| left.fqn.cmp(&right.fqn));
-    Ok(briefs)
 }
 
 /// 检索投影（元素薄条目 + 入口文档路径串）。

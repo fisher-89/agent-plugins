@@ -87,14 +87,14 @@ fn assemble_injections(provenance: &SessionProvenance) -> Result<agent::SessionI
     }
     if provenance.source == ARCHI_SOURCE {
         let mut names: Vec<&'static str> = mount::builtin().to_vec();
-        names.push(mount::ARCHI_MODULE_TOOL);
+        names.push(mount::ARCHI_DETAIL_TOOL);
         names.push(mount::ARCHI_SEARCH_TOOL);
-        names.push(mount::ARCHI_API_TOOL);
-        names.push(mount::ARCHI_DRIFT_TOOL);
-        names.push(mount::ARCHI_SCAFFOLD_TOOL);
+        names.push(mount::ARCHI_RESOLVE_TOOL);
+        names.push(mount::ARCHI_TRACE_TOOL);
+        names.push(mount::ARCHI_CHECK_TOOL);
+        names.push(mount::ARCHI_CONTRACT_TOOL);
         names.push(mount::ARCHI_ELEMENT_TOOL);
         names.push(mount::ARCHI_RELATION_TOOL);
-        names.push(mount::ARCHI_GENERATE_TOOL);
         // 知识为尽力增强项：拼装失败（`None`）只丢 preamble 位，工具面与收口前
         // 自检装配（`before_done` 档位）不受影响
         return injected(
@@ -216,79 +216,60 @@ fn change_phase_role(source_ref: &str) -> Option<(&str, &str)> {
     Some((phase, role))
 }
 
-/// archi 工具面注入矩阵单源（8 行含兜底行，`(phase, role)` → 下发工具名清单；
+/// archi 工具面注入矩阵单源（9 行含兜底行，`(phase, role)` → 下发工具名清单；
 /// 未命中即零 archi 工具）。矩阵只决定**下发面**，不决定 prompt 文本。
 ///
-/// `drift` 只给四处**直接产出漂移**的相位（写完拓扑 / 改完代码）；`scaffold` 与两**模型**
-/// 写工具只给三处写权相位与 archi 臂——两模型写工具的下发集合 MUST 与
-/// [`model_write_lock`] 的不挂锁集合逐格相等（「有工具但锁着」与「锁开了却没工具」都是
-/// 错配）。`code-review` / `acceptance` 仍只读模型面（保守案：时机差是理由，不是给
-/// evaluator 发读数工具的充分理由）。
+/// 五层分工：`detail`（详情层，纯 FQN）· `search`（发现层）· `resolve`（坐标层，文件 /
+/// 目录 / 集合）· `trace`（拓扑层，多跳 / 子树）· `check`（判定层，问题 + 位置 + 原因）·
+/// `contract`（契约产物两阶段）· 两模型写。
 ///
-/// **`api` / `generate` 的可下发格收为两处登记相位**（`dev-design` / `code-analyze`）：
-/// 登记字段（`entry` / `path` / `apis` / `types`）与接口定义的真值来自代码与磁盘事实，只有掌握事实的
-/// 相位才该写它们；`proposal` 因而撤掉这两个工具（`bootstrap` / `link` / 生成物刷新在
-/// 「预测」阶段没有真值可对）。`api` 是**只读**档，撤面不撤写权——两模型写工具的矩阵集与
-/// [`model_write_lock`] 的同集纪律逐字不变（`generate` 不在该对拍集，见下）。
+/// 两条不变量（`compose_test` 各有一条断言）：
+/// 1. **`detail ⇒ resolve`**（单向）：凡下发 `archi_detail` 的格必同时下发 `archi_resolve`
+///    ——九个格全都持有文件坐标，而 `archi_detail` 是纯 FQN 工具；反向不成立。
+/// 2. **两模型写工具的下发集合与 [`model_write_lock`] 的不挂锁集合逐格相等**（`contract`
+///    不在该对拍集：它是写工具但不写模型）。
 ///
-/// **`generate` 只给两处契约起草相位与 archi 臂**：生成物的渲染输入只有 schema，代码变化
-/// 不影响生成物 ⇒ 契约冻结的 `implement` 期生成物恒新鲜，不给即正确；而通用工作区没有
-/// 「本仓生成命令」，起草相位与架构页会话是唯一可行落点。它是写工具但**不写模型**（只写三类
-/// 生成物），故不进写权对拍集、不因对拍而改下发面。
-///
-/// **`test-design` 加 `module`**：契约在起草相位定死之后，「对着接口协议设计测试」
-/// 需要 `assets.interface` 的 `ops` / `types` 键名，而 `search` 只给发现面——该格恒为
-/// `search` + `module`，MUST NOT 追加其它 archi 工具。两行的向量序即 spec 所列。
+/// `trace` 只给两处登记相位的 executor（多跳 / 子树聚合只在「分析本身就是职责」的相位给；
+/// evaluator 拿它做影响面分析即评估范围蔓延——C8 / CA2 的判据是「diff ⊆ 清单」）。`contract`
+/// 同两处 + archi 臂（生成物的渲染输入只有 schema，而 schema 只在这两个相位写）。
 fn archi_matrix(phase: &str, role: &str) -> Option<Vec<&'static str>> {
     match (phase, role) {
         ("proposal", "executor") => Some(vec![
-            mount::ARCHI_MODULE_TOOL,
+            mount::ARCHI_DETAIL_TOOL,
             mount::ARCHI_SEARCH_TOOL,
-            mount::ARCHI_DRIFT_TOOL,
-            mount::ARCHI_SCAFFOLD_TOOL,
+            mount::ARCHI_RESOLVE_TOOL,
+            mount::ARCHI_CHECK_TOOL,
             mount::ARCHI_ELEMENT_TOOL,
             mount::ARCHI_RELATION_TOOL,
         ]),
-        ("dev-design", "executor") => Some(vec![
-            mount::ARCHI_MODULE_TOOL,
+        ("dev-design", "executor") | ("code-analyze", "executor") => Some(vec![
+            mount::ARCHI_DETAIL_TOOL,
             mount::ARCHI_SEARCH_TOOL,
-            mount::ARCHI_API_TOOL,
-            mount::ARCHI_DRIFT_TOOL,
-            mount::ARCHI_SCAFFOLD_TOOL,
+            mount::ARCHI_RESOLVE_TOOL,
+            mount::ARCHI_TRACE_TOOL,
+            mount::ARCHI_CHECK_TOOL,
+            mount::ARCHI_CONTRACT_TOOL,
             mount::ARCHI_ELEMENT_TOOL,
             mount::ARCHI_RELATION_TOOL,
-            mount::ARCHI_GENERATE_TOOL,
         ]),
-        // test-only 没有 dev-design：code-analyze 是契约作者，工具面与写权同 dev-design；
-        // 其 evaluator 取两只只读工具核对契约资产落盘与模型声明
-        ("code-analyze", "executor") => Some(vec![
-            mount::ARCHI_MODULE_TOOL,
+        ("dev-design", "evaluator") | ("code-analyze", "evaluator") => Some(vec![
+            mount::ARCHI_DETAIL_TOOL,
             mount::ARCHI_SEARCH_TOOL,
-            mount::ARCHI_API_TOOL,
-            mount::ARCHI_DRIFT_TOOL,
-            mount::ARCHI_SCAFFOLD_TOOL,
-            mount::ARCHI_ELEMENT_TOOL,
-            mount::ARCHI_RELATION_TOOL,
-            mount::ARCHI_GENERATE_TOOL,
+            mount::ARCHI_RESOLVE_TOOL,
         ]),
-        ("code-analyze", "evaluator") => {
-            Some(vec![mount::ARCHI_MODULE_TOOL, mount::ARCHI_SEARCH_TOOL])
-        }
-        ("dev-design", "evaluator") => {
-            Some(vec![mount::ARCHI_MODULE_TOOL, mount::ARCHI_SEARCH_TOOL])
-        }
-        ("test-design", "executor") => {
-            Some(vec![mount::ARCHI_SEARCH_TOOL, mount::ARCHI_MODULE_TOOL])
-        }
+        ("test-design", "executor") => Some(vec![
+            mount::ARCHI_SEARCH_TOOL,
+            mount::ARCHI_DETAIL_TOOL,
+            mount::ARCHI_RESOLVE_TOOL,
+        ]),
         ("implement", "executor") => Some(vec![
-            mount::ARCHI_MODULE_TOOL,
-            mount::ARCHI_API_TOOL,
-            mount::ARCHI_DRIFT_TOOL,
+            mount::ARCHI_DETAIL_TOOL,
+            mount::ARCHI_RESOLVE_TOOL,
+            mount::ARCHI_CHECK_TOOL,
         ]),
-        // code-review 的 evaluator 另取 `archi_api`（契约一致性判据 C11 要 `check` 的
-        // findings / artifact 读数）；只读档，不参与写权对拍
-        ("code-review", "evaluator") => Some(vec![mount::ARCHI_MODULE_TOOL, mount::ARCHI_API_TOOL]),
-        ("acceptance", "evaluator") => Some(vec![mount::ARCHI_MODULE_TOOL]),
+        ("code-review", "evaluator") | ("acceptance", "evaluator") => {
+            Some(vec![mount::ARCHI_DETAIL_TOOL, mount::ARCHI_RESOLVE_TOOL])
+        }
         _ => None,
     }
 }
@@ -312,7 +293,7 @@ fn archi_matrix(phase: &str, role: &str) -> Option<Vec<&'static str>> {
 /// 用户改用架构页会话），「飘到 backtrack 为止」是本次政策的显式选择，不是遗漏。
 ///
 /// 两类生成物（`.i.rs` / `.i.ts`）与架构域看护配置**不在锁面**
-/// （「MUST NOT 手改」已足够；生成物由 `archi_generate` 写，配置不是模型也不是契约）。
+/// （「MUST NOT 手改」已足够；生成物由 `archi_contract` 写，配置不是模型也不是契约）。
 fn model_write_lock(provenance: &SessionProvenance) -> Option<Vec<agent::SessionProtectRule>> {
     if provenance.source == ARCHI_SOURCE {
         return None;

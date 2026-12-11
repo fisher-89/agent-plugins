@@ -1062,20 +1062,7 @@ export type ArchiDriftEntry = {
 	occurrences: ArchiDriftOccurrence[],
 };
 
-/**
- *  漂移条目种类（封闭九值；线格式 camelCase）：`undeclaredDependency`（未声明
- *  依赖）、`undeclaredApi`（关系写了 `apis` / `types` 而代码用了对应清单外的名字；
- *  值 / 类型按消费侧分类）、`pathNotFound`（元素 path 失效）、`noPath`（`package` /
- *  `module` 未声明 `path`；`composite` 空 `path` 是合法形态）、
- *  `unfulfilledDeclaration`（声明未兑现）、`unusedDeclaration`（关系 `apis` / `types`
- *  里的名字未在对应事实里出现）、`siblingOverlap`（同级 `path` 范围互相包含，I5）、
- *  `ancestorContainment`（子范围未严格落在最近持 `path` 祖先之内，I6）、
- *  `globImport`（名字不可枚举的 glob / namespace / `export *` 使该元素对的粒度不可判；
- *  导引改写具名 import）。
- * 
- *  **两条范围判据是范围不变式**（`pathRules.disabled[]` 可按规则名关闭报告）：它们与归属面
- *  正交——归属仍按最长前缀裁决，`matched[]` / `unmatchedFiles[]` 零变化。
- */
+/**  架构漂移判据词表（十值封闭，线格式 camelCase）：它是漂移条目的唯一分类位，消费方 MUST NOT 另按文案或路径特征猜类别。新增变体必须同补全量常量（长度即红灯），新值一律置末——既有值的位置不因扩充而变。**`siblingOverlap` / `ancestorContainment` 是范围不变式**（`pathRules.disabled[]` 可按规则名关闭报告）：它们与归属面正交——归属仍按最长前缀裁决，`matched[]` / `unmatchedFiles[]` 零变化。 */
 export type ArchiDriftKind = 
 /**  代码存在跨元素 import 而模型未声明该关系 */
 "undeclaredDependency" | 
@@ -1093,7 +1080,9 @@ export type ArchiDriftKind =
 "siblingOverlap" | 
 /**  子范围未严格落在最近持 `path` 祖先之内（I6） */
 "ancestorContainment" | 
-/**  名字不可枚举的 import（Rust glob / TS namespace / `export *`）使关系粒度不可判 */
+/**  `api = declared` 而 `path` 为空：接口面不在判据射程、schema 在盘也从未被读取（恒 `warn`，不进 `passed`） */
+"apiWithoutPath" | 
+/**  名字不可枚举的 import（Rust glob / TS namespace / `export *`）使关系粒度不可判（恒 `warn`，导引改写具名 import） */
 "globImport";
 
 /**  模型面事实（元素 / 关系计数 + 结构错 + 模型警告）。 */

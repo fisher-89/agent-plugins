@@ -166,5 +166,8 @@ pub struct ChangeRunSummary {
     pub status: ChangeRunStatus,
 }
 
+// 函数类型别名：消费方需要函数的类型面时 import 本别名（值仍手写 `pub fn`）
+pub type NewRunId = fn() -> String;
+
 // 签名见证：契约与实现的编译期绑定（参数数或类型不符即 E0308）
-const _: fn() -> String = super::walker::new_run_id;
+const _: NewRunId = super::walker::new_run_id;

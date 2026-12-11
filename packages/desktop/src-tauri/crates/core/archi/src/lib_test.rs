@@ -626,7 +626,7 @@ fn 详情投影零types键且字段数不变() {
     );
     let relation_source = include_str!("relation.rs");
     assert!(
-        relation_source.contains("declared_names(&relation.apis, &relation.types)"),
+        relation_source.contains("declared_names(&declared.apis, &declared.types)"),
         "`relation.rs` 的两桶走同一并集口径（源码锚）"
     );
 }
@@ -1066,11 +1066,11 @@ fn 契约op回归() {
     }
 }
 
-/// 回归：封闭词汇计数（`ArchiDriftKind::ALL` 9、`FixScope::ALL` 9），两桶闸门仍在，
+/// 回归：封闭词汇计数（`ArchiDriftKind::ALL` 10、`FixScope::ALL` 9），两桶闸门仍在，
 /// 求差按消费侧值 / 类型两张清单**严格匹配**。
 #[test]
 fn 封闭词汇计数零改动() {
-    assert_eq!(crate::ArchiDriftKind::ALL.len(), 9, "漂移判据九值");
+    assert_eq!(crate::ArchiDriftKind::ALL.len(), 10, "漂移判据十值");
     assert_eq!(
         crate::drift::report::FixScope::ALL.len(),
         9,
@@ -1279,4 +1279,63 @@ fn lib接线两行声明在位() {
         "零新增 `pub use`（导出面零变化）"
     );
     assert!(source.contains("候选兜底"), "模块头 doc 清单含「候选兜底」");
+}
+
+/// 边界：`lib.rs` 出口面——六个契约 op 的单点出口与两模块声明位逐字在位，类型**只经**
+/// `api_gen` glob 出线（MUST NOT 逐个 `pub use` 生成类型）。
+#[test]
+fn lib出口面六op与类型glob() {
+    let source = include_str!("lib.rs");
+    let code: Vec<&str> = source
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("//"))
+        .collect();
+    for line in [
+        "pub mod resolve;",
+        "pub mod trace;",
+        "pub use relation::{edge_facts, relation_detail};",
+        "pub use resolve::resolve;",
+        "pub use trace::{trace_edge, trace_expand, trace_path, trace_subtree};",
+    ] {
+        assert_eq!(
+            code.iter().filter(|row| row.trim() == line).count(),
+            1,
+            "出口面逐字在位：{line}"
+        );
+    }
+    assert_eq!(
+        code.iter()
+            .filter(|row| row.trim() == "#[path = \"lib.i.rs\"]")
+            .count(),
+        1,
+        "生成类型入口声明在案"
+    );
+    assert_eq!(
+        code.iter()
+            .filter(|row| row.trim() == "pub use api_gen::*;")
+            .count(),
+        1,
+        "类型只经 glob 出线（零逐个 pub use 生成类型）"
+    );
+}
+
+/// 回归：**命令面零改**——`dto.rs` 内作为 IPC 命令名的 `archi_module` / `archi_drift`
+/// 与 `api/mod.rs` 的 `archi_api_check` 逐字保留（旧名终检的射程外条目，注释面同样计数）。
+#[test]
+fn IPC命令名逐字保留() {
+    let dto = include_str!("dto.rs");
+    for needle in ["archi_module", "archi_drift"] {
+        assert!(dto.contains(needle), "IPC 命令名 {needle} 逐字保留");
+    }
+    assert!(
+        dto.contains("与 IPC `archi_module` 同一投影"),
+        "命令名上下文逐字在案"
+    );
+    let api = include_str!("api/mod.rs");
+    for needle in ["archi_api_check", "archi_api_generate"] {
+        assert!(
+            api.contains(needle) || dto.contains(needle),
+            "IPC 命令名 {needle} 逐字保留"
+        );
+    }
 }

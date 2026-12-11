@@ -1625,7 +1625,7 @@ fn with_artifact_writer链式构造且分发行为与直构一致() {
     assert_eq!(
         writer.calls.load(Ordering::Relaxed),
         0,
-        "构造与 open 不触发写盘（端口只在 archi_generate 执行臂被调用）"
+        "构造与 open 不触发写盘（端口只在 archi_contract 执行臂被调用）"
     );
 }
 

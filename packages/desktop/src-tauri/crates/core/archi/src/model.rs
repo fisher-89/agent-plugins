@@ -69,7 +69,7 @@ pub struct Element {
     ///
     /// **零判据读者**：判据面 / 纳管面 / 路径派生面 / 检索语料面都不读它——写了不报、
     /// 指不到盘也不报（`apiUnexpected` 的形态② 已随字段惰性化删除）。保留它是为了外部
-    /// 工作区写了 `doc` 不突然变成 `unknownField` 结构错；其值仅供 `archi_module` 投影与
+    /// 工作区写了 `doc` 不突然变成 `unknownField` 结构错；其值仅供 `archi_detail` 投影与
     /// 画布「入口文档」段呈现。
     pub doc: Option<String>,
     /// 一行摘要

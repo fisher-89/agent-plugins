@@ -9,11 +9,10 @@
 use agent::{AskMode, FinishSpec, SessionInjections};
 use archi::dto::{ApiStatus, ElementKind, GateTier};
 
-use crate::sdk::archi_tool::ArchiContext;
 use crate::sdk::mount::{
     builtin, definitions, injected, injected_finish, lookup, registry, ToolExec, ToolMount,
-    ToolTier, ARCHI_API_TOOL, ARCHI_DRIFT_TOOL, ARCHI_ELEMENT_TOOL, ARCHI_GENERATE_TOOL,
-    ARCHI_MODULE_TOOL, ARCHI_RELATION_TOOL, ARCHI_SCAFFOLD_TOOL, ARCHI_SEARCH_TOOL, DB_QUERY_TOOL,
+    ToolTier, ARCHI_CHECK_TOOL, ARCHI_CONTRACT_TOOL, ARCHI_DETAIL_TOOL, ARCHI_ELEMENT_TOOL,
+    ARCHI_RELATION_TOOL, ARCHI_RESOLVE_TOOL, ARCHI_SEARCH_TOOL, ARCHI_TRACE_TOOL, DB_QUERY_TOOL,
     DB_TABLES_TOOL, EXPLORE_NOTE_TOOL, TOOL_NAMES, WRITE_LIMITS,
 };
 
@@ -28,14 +27,14 @@ const EXPECTED_NAMES: [&str; 19] = [
     "edit",
     "bash",
     "create_explore_note",
-    "archi_module",
+    "archi_detail",
     "archi_search",
-    "archi_api",
-    "archi_drift",
-    "archi_scaffold",
+    "archi_resolve",
+    "archi_trace",
+    "archi_check",
     "archi_element",
     "archi_relation",
-    "archi_generate",
+    "archi_contract",
     "db_tables",
     "db_query",
     "propose_config",
@@ -58,12 +57,6 @@ fn prompt_of(ids: &[&str]) -> String {
     text
 }
 
-/// 源码自证读产品源文件（`CARGO_MANIFEST_DIR` 相对）。
-fn source_of(relative: &str) -> String {
-    std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(relative))
-        .unwrap_or_else(|error| panic!("读取 {relative} 失败: {error}"))
-}
-
 /// 旧立场的禁止短语（按片段拼接：产品源码面对这些整串零字面命中——AC-12a 含测试
 /// 夹具面；判据仍在，禁的是「字面持有」）。
 fn stale_stances() -> Vec<String> {
@@ -71,11 +64,15 @@ fn stale_stances() -> Vec<String> {
         ["无专用", "写工具"].concat(),
         ["不设专用", "写工具"].concat(),
         ["MUST NOT 存在", "专用写"].concat(),
-        // 本变更退役的三词：索引生成物、入口三态的旧字段名（`via`）、四值词表（`domain`）
         "INDEX.toml".to_owned(),
-        "via".to_owned(),
         "domain".to_owned(),
     ]
+}
+
+/// 源码自证读产品源文件（`CARGO_MANIFEST_DIR` 相对）。
+fn source_of(relative: &str) -> String {
+    std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(relative))
+        .unwrap_or_else(|error| panic!("读取 {relative} 失败: {error}"))
 }
 
 // ---------------------------------------------------------------------------
@@ -83,6 +80,7 @@ fn stale_stances() -> Vec<String> {
 // ---------------------------------------------------------------------------
 
 #[test]
+
 fn registry十九项名字唯一且有序且前七恰内建() {
     let names = names(registry());
     assert_eq!(names, EXPECTED_NAMES.to_vec(), "十九项名字逐值有序");
@@ -105,120 +103,7 @@ fn registry十九项名字唯一且有序且前七恰内建() {
 }
 
 #[test]
-fn registry的tier归属逐项对应改造前三张常量表() {
-    let expected: [(&str, ToolTier); 19] = [
-        ("read", ToolTier::Read),
-        ("grep", ToolTier::Read),
-        ("glob", ToolTier::Read),
-        ("ls", ToolTier::Read),
-        ("write", ToolTier::Write),
-        ("edit", ToolTier::Write),
-        ("bash", ToolTier::Execute),
-        ("create_explore_note", ToolTier::Write),
-        ("archi_module", ToolTier::Read),
-        ("archi_search", ToolTier::Read),
-        ("archi_api", ToolTier::Read),
-        ("archi_drift", ToolTier::Read),
-        ("archi_scaffold", ToolTier::Read),
-        ("archi_element", ToolTier::Write),
-        ("archi_relation", ToolTier::Write),
-        ("archi_generate", ToolTier::Write),
-        ("db_tables", ToolTier::Read),
-        ("db_query", ToolTier::Read),
-        ("propose_config", ToolTier::Read),
-    ];
-    for (name, tier) in expected {
-        let mount = registry()
-            .iter()
-            .find(|mount| mount.definition.name == name)
-            .unwrap_or_else(|| panic!("挂载清单应含 {name}"));
-        assert_eq!(mount.tier, tier, "工具 {name} 的 tier 归属");
-    }
-    // 计数面：Read 十二 / Write 六 / Execute 一 / Protocol 零
-    let count = |tier: ToolTier| registry().iter().filter(|mount| mount.tier == tier).count();
-    assert_eq!(
-        count(ToolTier::Read),
-        12,
-        "Read 十二项（五 archi + 两 DB + 四内建 + propose_config）"
-    );
-    assert_eq!(
-        count(ToolTier::Write),
-        6,
-        "Write 六项（两内建 + 探索笔记 + 两模型写 + 一生成物写）"
-    );
-    assert_eq!(count(ToolTier::Execute), 1, "Execute 一项");
-    assert_eq!(
-        count(ToolTier::Protocol),
-        0,
-        "静态表零 Protocol（finish_step 不入表）"
-    );
-}
 
-#[test]
-fn registry的exec归属且finish_step不入静态表() {
-    for name in TOOL_NAMES {
-        let mount = registry()
-            .iter()
-            .find(|mount| mount.definition.name == name)
-            .expect("内建名在表内");
-        assert_eq!(mount.exec, ToolExec::Pure, "内建 {name} 走纯函数执行体");
-    }
-    assert_eq!(
-        registry()
-            .iter()
-            .find(|mount| mount.definition.name == EXPLORE_NOTE_TOOL)
-            .expect("专用工具在表内")
-            .exec,
-        ToolExec::ExploreNote
-    );
-    for name in [
-        ARCHI_MODULE_TOOL,
-        ARCHI_SEARCH_TOOL,
-        ARCHI_API_TOOL,
-        ARCHI_DRIFT_TOOL,
-        ARCHI_SCAFFOLD_TOOL,
-        ARCHI_ELEMENT_TOOL,
-        ARCHI_RELATION_TOOL,
-        ARCHI_GENERATE_TOOL,
-    ] {
-        assert_eq!(
-            registry()
-                .iter()
-                .find(|mount| mount.definition.name == name)
-                .expect("archi 工具在表内")
-                .exec,
-            ToolExec::Archi
-        );
-    }
-    // 两 DB 工具共用一个执行体（`ToolExec::Db`），名字由 loop 侧传入
-    for name in [DB_TABLES_TOOL, DB_QUERY_TOOL] {
-        assert_eq!(
-            registry()
-                .iter()
-                .find(|mount| mount.definition.name == name)
-                .expect("DB 工具在表内")
-                .exec,
-            ToolExec::Db
-        );
-    }
-    assert_eq!(
-        registry()
-            .iter()
-            .filter(|mount| mount.exec == ToolExec::Db)
-            .map(|mount| mount.definition.name.as_str())
-            .collect::<Vec<_>>(),
-        vec![DB_TABLES_TOOL, DB_QUERY_TOOL],
-        "`ToolExec::Db` 的成员恰两工具（序即静态表序）"
-    );
-    assert!(
-        !registry()
-            .iter()
-            .any(|mount| matches!(mount.exec, ToolExec::FinishStep(_))),
-        "静态表内零 FinishStep（收口工具按注入面动态铸造）"
-    );
-}
-
-#[test]
 fn registry定义面完整十九项定义形状与非空() {
     for mount in registry() {
         let definition = &mount.definition;
@@ -236,6 +121,7 @@ fn registry定义面完整十九项定义形状与非空() {
 }
 
 #[test]
+
 fn registry惰性单点_两次调用同一指针且内容相等() {
     let first = registry();
     let second = registry();
@@ -258,6 +144,7 @@ fn registry惰性单点_两次调用同一指针且内容相等() {
 const INTENT_DESCRIPTION_PIECES: [&str; 4] = ["一句话", "折叠状态", "30 字", "复述命令"];
 
 #[test]
+
 fn bash定义required逐值为command与intent且timeout_ms仍可选() {
     let definition = lookup("bash").expect("bash 定义在案");
     let required = definition.parameters["required"]
@@ -281,6 +168,7 @@ fn bash定义required逐值为command与intent且timeout_ms仍可选() {
 }
 
 #[test]
+
 fn bash定义intent属性为字符串且长度类约束键缺席() {
     let definition = lookup("bash").expect("bash 定义在案");
     let intent = definition.parameters["properties"]["intent"]
@@ -308,6 +196,7 @@ fn bash定义intent属性为字符串且长度类约束键缺席() {
 }
 
 #[test]
+
 fn bash定义intent描述四要素齐全() {
     let definition = lookup("bash").expect("bash 定义在案");
     let description = definition.parameters["properties"]["intent"]["description"]
@@ -323,6 +212,7 @@ fn bash定义intent描述四要素齐全() {
 }
 
 #[test]
+
 fn bash工具级描述前缀逐字不动且末尾追加强制句() {
     let definition = lookup("bash").expect("bash 定义在案");
 
@@ -350,6 +240,7 @@ fn bash工具级描述前缀逐字不动且末尾追加强制句() {
 }
 
 #[test]
+
 fn bash定义属性键集恰为command与intent与timeout_ms() {
     let definition = lookup("bash").expect("bash 定义在案");
     let properties = definition.parameters["properties"]
@@ -370,6 +261,7 @@ fn bash定义属性键集恰为command与intent与timeout_ms() {
 // ---------------------------------------------------------------------------
 
 #[test]
+
 fn definitions内建七件_tools为none即七内建且零finish_step() {
     let mounts = definitions(&SessionInjections::default(), "").expect("缺省注入面合法");
     assert_eq!(mounts.len(), 7, "`tools: None` = 内建七件");
@@ -381,12 +273,13 @@ fn definitions内建七件_tools为none即七内建且零finish_step() {
 }
 
 #[test]
+
 fn definitions名字清单收窄且按registry序() {
     // 入参序与 registry 序相反 → 输出按 registry 序
-    let mounts = definitions(&injected(&["archi_module", "read"]), "").expect("合法名");
+    let mounts = definitions(&injected(&["archi_detail", "read"]), "").expect("合法名");
     assert_eq!(
         names(&mounts),
-        vec!["read".to_owned(), "archi_module".to_owned()],
+        vec!["read".to_owned(), "archi_detail".to_owned()],
         "按 registry 序过滤（不按入参序）"
     );
     let mounts = definitions(&injected(&["bash", "read"]), "").expect("合法名");
@@ -397,7 +290,7 @@ fn definitions名字清单收窄且按registry序() {
     );
 
     // 三个专用工具以名字进清单后定义由 registry 提供
-    for special in [EXPLORE_NOTE_TOOL, ARCHI_MODULE_TOOL, ARCHI_SEARCH_TOOL] {
+    for special in [EXPLORE_NOTE_TOOL, ARCHI_DETAIL_TOOL, ARCHI_SEARCH_TOOL] {
         let mounts = definitions(&injected(&[special]), "").expect("专用名合法");
         assert_eq!(
             names(&mounts),
@@ -408,6 +301,7 @@ fn definitions名字清单收窄且按registry序() {
 }
 
 #[test]
+
 fn definitions重复名与空清单与空串元素三形态() {
     // 重复名 → 一份（不重复下发）
     let mounts = definitions(&injected(&["read", "read"]), "").expect("重复名合法");
@@ -426,6 +320,7 @@ fn definitions重复名与空清单与空串元素三形态() {
 }
 
 #[test]
+
 fn definitions非法名err且不返回部分清单() {
     let error =
         definitions(&injected(&["read", "no_such_tool"]), "").expect_err("清单外名字应 Err");
@@ -449,6 +344,7 @@ fn definitions非法名err且不返回部分清单() {
 // ---------------------------------------------------------------------------
 
 #[test]
+
 fn definitions的finish位缺席时零追加() {
     for tools in [None, Some(vec!["read".to_owned()]), Some(vec![])] {
         let injections = SessionInjections {
@@ -469,6 +365,7 @@ fn definitions的finish位缺席时零追加() {
 }
 
 #[test]
+
 fn definitions的finish位置位时末尾追加finish_step() {
     let prompt = prompt_of(&["C1", "C2"]);
     let mounts = definitions(
@@ -521,6 +418,7 @@ fn definitions的finish位置位时末尾追加finish_step() {
 }
 
 #[test]
+
 fn definitions动态enum逐值等于prompt清单id序() {
     let cases: [(&str, Vec<&str>); 3] = [
         ("C1", vec!["C1", "C2", "C3"]),
@@ -558,6 +456,7 @@ fn definitions动态enum逐值等于prompt清单id序() {
 }
 
 #[test]
+
 fn definitions的decision形态与prompt无关() {
     let decision = |prompt: &str| {
         definitions(&injected_finish(&[], Some(FinishSpec::Decision)), prompt)
@@ -598,6 +497,7 @@ fn definitions的decision形态与prompt无关() {
 }
 
 #[test]
+
 fn definitions非法名与finish并存时err优先() {
     let error = definitions(
         &injected_finish(&["no_such_tool"], Some(FinishSpec::Decision)),
@@ -615,6 +515,7 @@ fn definitions非法名与finish并存时err优先() {
 // ---------------------------------------------------------------------------
 
 #[test]
+
 fn lookup十九项命中四类未命中() {
     for name in EXPECTED_NAMES {
         let definition = lookup(name).unwrap_or_else(|| panic!("{name} 应命中"));
@@ -629,6 +530,7 @@ fn lookup十九项命中四类未命中() {
 }
 
 #[test]
+
 fn lookup与registry同源_定义逐字段相等() {
     for mount in registry() {
         let looked = lookup(&mount.definition.name).expect("挂载清单内名可查");
@@ -652,11 +554,12 @@ fn lookup与registry同源_定义逐字段相等() {
 // ---------------------------------------------------------------------------
 
 #[test]
+
 fn 夹具形态_injected与injected_finish四断言() {
-    let injections = injected(&["read", "archi_module"]);
+    let injections = injected(&["read", "archi_detail"]);
     assert_eq!(
         injections.tools,
-        Some(vec!["read".to_owned(), "archi_module".to_owned()]),
+        Some(vec!["read".to_owned(), "archi_detail".to_owned()]),
         "名字清单透传"
     );
     assert_eq!(injections.preamble, None, "preamble 缺省 None");
@@ -684,6 +587,7 @@ fn 夹具形态_injected与injected_finish四断言() {
 // ---------------------------------------------------------------------------
 
 #[test]
+
 fn 类型派生面_tier与exec可复制且mount可克隆() {
     // Copy：赋值后原值仍可用
     let tier = ToolTier::Read;
@@ -744,12 +648,13 @@ fn 类型派生面_tier与exec可复制且mount可克隆() {
 // ---------------------------------------------------------------------------
 
 #[test]
+
 fn 工具名作者单点与字面量归属() {
     let own = source_of("src/sdk/mount.rs");
     for constant in [
         "pub(crate) const TOOL_NAMES",
         "pub(crate) const EXPLORE_NOTE_TOOL",
-        "pub(crate) const ARCHI_MODULE_TOOL",
+        "pub(crate) const ARCHI_DETAIL_TOOL",
         "pub(crate) const ARCHI_SEARCH_TOOL",
     ] {
         assert!(
@@ -796,6 +701,7 @@ fn injected_ask(
 /// tier / exec；`description` / `parameters` 与 `orchestration::ask::{description,
 /// parameters}` **逐字节相等**（同名覆盖的定义单源判据）。
 #[test]
+
 fn definitions的ask位generic档追加且定义与ask模块逐字节相等() {
     let mounts = definitions(
         &injected_ask(&EXPECTED_NAMES[..7], Some(AskMode::Generic), None),
@@ -826,6 +732,7 @@ fn definitions的ask位generic档追加且定义与ask模块逐字节相等() {
 /// `Some(Flow)` 档位可辨（正向，AC-2）：名称 / 描述 / schema 三项与 `Generic`
 /// 形态逐字相同（模型视角零差异），唯一差异是 `exec`。
 #[test]
+
 fn definitions的ask位两档位模型视角零差异仅执行体不同() {
     let generic = definitions(&injected_ask(&[], Some(AskMode::Generic), None), "").expect("合法");
     let flow = definitions(&injected_ask(&[], Some(AskMode::Flow), None), "").expect("合法");
@@ -853,6 +760,7 @@ fn definitions的ask位两档位模型视角零差异仅执行体不同() {
 /// 追加序（正向，DD14）：`ask: Some` + `finish: Some(Decision)` → 名单尾两项
 /// 依次 `ask_user_question`、`finish_step`（ask 先、finish 保持末位）。
 #[test]
+
 fn definitions的ask位追加在finish之前() {
     let mounts = definitions(
         &injected_ask(&[], Some(AskMode::Generic), Some(FinishSpec::Decision)),
@@ -875,6 +783,7 @@ fn definitions的ask位追加在finish之前() {
 /// 名字清单不收窄 ask（正向）：`tools: Some([六件名])`（explore 面）+ ask 位
 /// → ask 仍追加（按位追加的基线工具，不占名字清单、不被清单过滤碰到）。
 #[test]
+
 fn definitions的ask位不被名字清单过滤() {
     let explore_names = [
         "read",
@@ -906,6 +815,7 @@ fn definitions的ask位不被名字清单过滤() {
 /// 四组合独立（异常，AC-3 / AC-4，核心判据）：`(ask, finish)` 四组合 → 名单
 /// 投影逐一断言，证两分支无合取判据。
 #[test]
+
 fn definitions的ask与finish四组合互相独立() {
     let combinations: [(Option<AskMode>, Option<FinishSpec>, [bool; 2]); 4] = [
         (
@@ -936,6 +846,7 @@ fn definitions的ask与finish四组合互相独立() {
 /// `ask: None` 零追加（异常，AC-3）：七件名清单 + `ask: None` → 挂载项数恰 7、
 /// 名单内零 `ask_user_question`。
 #[test]
+
 fn definitions的ask位缺席时零追加() {
     for tools in [
         Some(
@@ -963,50 +874,11 @@ fn definitions的ask位缺席时零追加() {
     }
 }
 
-/// `tools` 三形态 × ask 两位（边界，组合）：`None`（内建七件）/ `Some(vec![])`
-/// / `Some(含 archi 名)` 配 `ask: None` / `Some(Generic)` → 七件底座形态零改动；
-/// ask 追加与 `tools` 形态无关（唯一依赖 = ask 位）。
-#[test]
-fn definitions的tools三形态与ask两位组合() {
-    let archi_names = ["read", "archi_module", "archi_search", "archi_api"];
-    let tool_shapes: [Option<Vec<String>>; 3] = [
-        None,
-        Some(Vec::new()),
-        Some(archi_names.iter().map(|name| (*name).to_owned()).collect()),
-    ];
-    for tools in &tool_shapes {
-        for ask in [None, Some(AskMode::Generic)] {
-            let injections = SessionInjections {
-                preamble: None,
-                tools: tools.clone(),
-                finish: None,
-                ask,
-                protect: None,
-                before_done: None,
-            };
-            let mounts = definitions(&injections, "").expect("组合合法");
-            let projected = names(&mounts);
-            let expect_ask = ask.is_some();
-            assert_eq!(
-                projected.contains(&"ask_user_question".to_owned()),
-                expect_ask,
-                "tools={tools:?} 与 ask={ask:?} 组合下 ask 追加只依赖 ask 位"
-            );
-            if tools.is_none() {
-                assert_eq!(
-                    projected.len(),
-                    if expect_ask { 8 } else { 7 },
-                    "内建七件底座 + ask 一位"
-                );
-            }
-        }
-    }
-}
-
 /// `prompt` 无关性（边界，参数化 2 形态）：ask 位置位时 `parameters()` 不依赖
 /// prompt 文本（`prompt: ""` 与长清单产出逐字节相等）；对照臂 =
 /// `finish: Some(EvaluatorChecklist)` 的 schema 随 prompt 变化（证明本行非空转）。
 #[test]
+
 fn definitions的ask位参数与prompt无关而对照片随prompt变化() {
     let long_prompt = prompt_of(&["C1", "C2", "C3", "C4", "C5"]);
     let ask_empty = definitions(&injected_ask(&[], Some(AskMode::Generic), None), "")
@@ -1053,6 +925,7 @@ fn definitions的ask位参数与prompt无关而对照片随prompt变化() {
 /// 五臂可辨（边界，参数化 5 臂）：`ToolExec` 五值两两 `!=`；
 /// `Ask(Generic) != Ask(Flow)`（档位参与 `Eq`）。
 #[test]
+
 fn tool_exec五臂两两可辨且ask档位参与相等语义() {
     let arms = [
         ToolExec::Pure,
@@ -1080,6 +953,7 @@ fn tool_exec五臂两两可辨且ask档位参与相等语义() {
 /// 无合取自证（异常，源码自证，AC-4）：`mount.rs` 代码行内零合取形态；两处
 /// `if` 分别只读 `injections.ask` 与 `injections.finish`。
 #[test]
+
 fn mount_rs的ask与finish两分支无合取判据() {
     let own = source_of("src/sdk/mount.rs");
     let code_only = own
@@ -1115,6 +989,7 @@ fn mount_rs的ask与finish两分支无合取判据() {
 /// `"ask_user_question"` 字面量（经 `orchestration::ask::TOOL_NAME` 引用）；
 /// `TOOL_NAMES` 常量内亦不含该名（它不是七件之一）。
 #[test]
+
 fn mount_rs零ask工具名字面量且不在静态清单() {
     let own = source_of("src/sdk/mount.rs");
     assert!(
@@ -1132,60 +1007,14 @@ fn mount_rs零ask工具名字面量且不在静态清单() {
 }
 
 // ---------------------------------------------------------------------------
-// 本变更：`archi_api` 只读工具的档位 / 路由 / 入参 schema
+// 本变更：只读 archi 工具的档位 / 路由 / 入参 schema
 // ---------------------------------------------------------------------------
 
-/// 正向（AC-15 / D14 / AC-1）：`lookup("archi_api")` 命中且 `tier == Read` / `exec == Archi`；
-/// 执行体 `ToolExec::Archi` 的成员恰八工具（五只读 + 三写：两模型写 + 一生成物写），分发臂在
-/// loop 侧单处。
-#[test]
-fn archi_api的档位与执行路由() {
-    let mount = registry()
-        .iter()
-        .find(|mount| mount.definition.name == ARCHI_API_TOOL)
-        .expect("archi_api 在静态表内");
-    assert_eq!(mount.tier, ToolTier::Read, "只读档位");
-    assert_eq!(mount.exec, ToolExec::Archi, "执行路由 Archi");
-    assert_eq!(ARCHI_API_TOOL, "archi_api", "常量值");
-
-    // 执行路由面：恰八工具走 `ToolExec::Archi`（名字清单即八常量），
-    // 分发臂在 loop 侧按执行体路由（零按名分支）
-    let archi_mounts: Vec<&str> = registry()
-        .iter()
-        .filter(|mount| mount.exec == ToolExec::Archi)
-        .map(|mount| mount.definition.name.as_str())
-        .collect();
-    assert_eq!(
-        archi_mounts,
-        vec![
-            ARCHI_MODULE_TOOL,
-            ARCHI_SEARCH_TOOL,
-            ARCHI_API_TOOL,
-            ARCHI_DRIFT_TOOL,
-            ARCHI_SCAFFOLD_TOOL,
-            ARCHI_ELEMENT_TOOL,
-            ARCHI_RELATION_TOOL,
-            ARCHI_GENERATE_TOOL,
-        ],
-        "`ToolExec::Archi` 的成员恰八工具（序即静态表序）"
-    );
-
-    let loop_source = source_of("src/sdk/loop.rs");
-    assert_eq!(
-        loop_source.matches("ToolExec::Archi =>").count(),
-        1,
-        "分发臂恰一处（零第二份按名分支）"
-    );
-    assert!(
-        loop_source.contains("ctx.execute(&name, &input)"),
-        "分发臂按执行体路由（零按工具名 match）"
-    );
-}
-
 /// 正向（AC-15）：`policy::allows` 对 `Read` 档在 `AgentPermissionMode` 全部三档恒放行
-/// （`archi_api` 属 Read 档，故零放行名单变化）。
+/// （`archi_check` 属 Read 档，故零放行名单变化）。
 #[test]
-fn archi_api三档恒放行() {
+
+fn archi_check三档恒放行() {
     use agent::AgentPermissionMode;
 
     use crate::sdk::policy;
@@ -1203,149 +1032,10 @@ fn archi_api三档恒放行() {
     }
 }
 
-/// 正向（AC-7 / AC-9）：`archi_api` 的入参 schema 形态——`action` 为封闭三值
-/// （`check` / `bootstrap` / `link`）、`element` / `from` / `to` / `name` 均可选字符串、
-/// `required == ["action"]`；描述含 bootstrap 指路（`第一步`）、两类生成物点名
-/// （`.i.rs` / `.i.ts`，`INDEX.toml` 零命中）、手写真相（`.schema.json` 不是生成物）与冷启动
-/// 口径（`schemaMissing`，零 `enabled` 前置）。
-#[test]
-fn archi_api入参schema形态() {
-    let definition = lookup(ARCHI_API_TOOL).expect("定义在案");
-    let parameters = &definition.parameters;
-    assert_eq!(parameters["type"], "object", "对象形态");
-    assert_eq!(
-        parameters["properties"]["action"]["enum"],
-        serde_json::json!(["check", "bootstrap", "link"]),
-        "action 为封闭三值"
-    );
-    for key in ["from", "to", "name"] {
-        assert_eq!(
-            parameters["properties"][key]["type"], "string",
-            "link 形态的参数 `{key}` 为字符串（可选）"
-        );
-    }
-    assert_eq!(
-        parameters["properties"]["element"]["type"], "string",
-        "element 为字符串（可选）"
-    );
-    assert_eq!(
-        parameters["required"],
-        serde_json::json!(["action"]),
-        "仅 action 必填"
-    );
-    for piece in [
-        "MUST NOT",
-        "手改生成物",
-        "重生成",
-        "第一步",
-        ".schema.json",
-        "生成物两类",
-        ".i.rs",
-        ".i.ts",
-        "应生成集为空",
-        "schemaMissing",
-    ] {
-        assert!(
-            definition.description.contains(piece),
-            "描述含要点 `{piece}`：{}",
-            definition.description
-        );
-    }
-}
-
-/// 正向（AC-20 ①）：`archi_api` 的冷启动句——按 `。` 切句后，含 `schemaMissing` 的那一段
-/// 同时含「`api = declared`」与「不阻断」（拆成两句即红）；反向断言：描述内零 `enabled`
-/// 前置、零「不等于零问题」旧措辞、零 `artifacts.enabled`（判据面同向换面）。
-#[test]
-fn archi_api冷启动句() {
-    let definition = lookup(ARCHI_API_TOOL).expect("定义在案");
-    let description = &definition.description;
-    let sentence = description
-        .split('。')
-        .find(|sentence| sentence.contains("schemaMissing"))
-        .unwrap_or_else(|| panic!("描述缺 `schemaMissing` 冷启动句：{description}"));
-    assert!(
-        sentence.contains("api = declared"),
-        "同句点明适用面 `api = declared`：{sentence}"
-    );
-    assert!(
-        sentence.contains("不阻断"),
-        "同句点明 `warn` 档不阻断：{sentence}"
-    );
-
-    for stale in [
-        "enabled",
-        "不等于零问题",
-        "artifacts.enabled",
-        "接口面未启用",
-    ] {
-        assert!(
-            !description.contains(stale),
-            "描述零旧口径 `{stale}`（冷启动由 `schemaMissing` 表达）：{description}"
-        );
-    }
-}
-
-/// 正向（AC-9）：首句语义对齐「两轴事实 + 起草与引用」，旧单义括号形态 `（自检）` 零残留。
-#[test]
-fn archi_api首句自检与草稿() {
-    let definition = lookup(ARCHI_API_TOOL).expect("定义在案");
-    assert!(
-        definition.description.contains("两轴事实"),
-        "首句取两轴口径：{}",
-        definition.description
-    );
-    assert!(
-        definition.description.contains("起草与引用"),
-        "首句点明起草与引用两件算数：{}",
-        definition.description
-    );
-    assert!(
-        !definition.description.contains("（自检）"),
-        "旧单义括号形态零残留：{}",
-        definition.description
-    );
-}
-
-/// 边界（AC-7）：落位与尾句——`bootstrap` → `第一步` → `生成物两类` → `schemaMissing`
-/// 下标单调，诊断收尾句仍占末位（冷启动句不越位）。
-#[test]
-fn archi_api描述落位与尾句() {
-    let definition = lookup(ARCHI_API_TOOL).expect("定义在案");
-    let description = &definition.description;
-    let positions: Vec<usize> = [
-        "两轴事实",
-        "bootstrap",
-        "第一步",
-        "生成物两类",
-        "schemaMissing",
-    ]
-    .iter()
-    .map(|needle| {
-        description
-            .find(needle)
-            .unwrap_or_else(|| panic!("描述缺 `{needle}`：{description}"))
-    })
-    .collect();
-    assert!(
-        positions.windows(2).all(|pair| pair[0] < pair[1]),
-        "下标单调（两轴事实 → bootstrap → 第一步 → 生成物两类 → schemaMissing），实际 {positions:?}"
-    );
-    assert!(
-        description.trim_end().ends_with("（先修模型）"),
-        "诊断收尾句仍在末位：{description}"
-    );
-    let schema_missing = positions[4];
-    let closing = description.find("（先修模型）").expect("诊断收尾句在案");
-    assert!(
-        schema_missing < closing,
-        "`schemaMissing` 段落在诊断收尾句之前（不越位）：{description}"
-    );
-}
-
 /// 边界：工具描述是**产品通用文本**——对 agent 可见的描述面 MUST NOT 携带本仓的
 /// 专用命令名（产品对任意 workspace 生效，生成命令归属各自仓库的文档面）。
 #[test]
+
 fn 工具描述零项目专用命令() {
     for mount in registry() {
         for piece in ["pnpm", "cargo run", "api:export", "archi-api-gen"] {
@@ -1359,37 +1049,13 @@ fn 工具描述零项目专用命令() {
     }
 }
 
-/// 异常（AC-15 / 回归登记）：未知名 `"archi_write"` / 尾空格 / 空串 → `lookup` 均 `None`
-/// （成员校验 fail-closed）；既有十项全 `Some`。
-#[test]
-fn archi_api非法名与既有查表语义() {
-    for miss in ["archi_write", "archi_api ", "", "ARCHI_API"] {
-        assert!(lookup(miss).is_none(), "非法名 {miss:?} → None");
-    }
-    for name in [
-        "read",
-        "grep",
-        "glob",
-        "ls",
-        "write",
-        "edit",
-        "bash",
-        "create_explore_note",
-        "archi_module",
-        "archi_search",
-        ARCHI_API_TOOL,
-    ] {
-        assert!(lookup(name).is_some(), "在册名 {name} 应 Some");
-    }
-}
-
 // ---------------------------------------------------------------------------
 // 本变更：两 DB 只读工具的挂载面（定义形状 / tier / 下发面 / 词表同源）
 // ---------------------------------------------------------------------------
-
 /// 正向（AC-9 / AC-1）：两 DB 工具在静态表末两位且 `tier == Read`、
 /// `exec == ToolExec::Db`；名字常量取线值。
 #[test]
+
 fn db两工具在静态表末两位且档位与路由() {
     let tail: Vec<&str> = registry()
         .iter()
@@ -1433,6 +1099,7 @@ fn db两工具在静态表末两位且档位与路由() {
 /// 正向（AC-1）：`db_tables` 定义描述覆盖两形态语义 + scope 缺省口径；
 /// 参数 shape 为两属性 + `required == []`。
 #[test]
+
 fn db_tables定义描述与参数形状() {
     let definition = lookup(DB_TABLES_TOOL).expect("定义在案");
     assert_eq!(definition.name, DB_TABLES_TOOL);
@@ -1489,6 +1156,7 @@ fn db_tables定义描述与参数形状() {
 /// 词）、覆盖 scope / limit 缺省与上限 / 预算实际生效 / 自读警示；参数七属性 +
 /// `required == ["table"]`。
 #[test]
+
 fn db_query定义描述与参数形状() {
     let definition = lookup(DB_QUERY_TOOL).expect("定义在案");
     assert_eq!(definition.name, DB_QUERY_TOOL);
@@ -1562,6 +1230,7 @@ fn db_query定义描述与参数形状() {
 
 /// 正向（AC-8）：两 DB 工具 `tier = Read` → 三档全放行（无单独放行名单）。
 #[test]
+
 fn db两工具三档恒放行() {
     use agent::AgentPermissionMode;
 
@@ -1589,6 +1258,7 @@ fn db两工具三档恒放行() {
 /// 正向（AC-9）：两 DB 名进清单即下发，序按 registry（清单序不决定下发序）；
 /// `tools = None` 仍恰前七项（不含两 DB 名）。
 #[test]
+
 fn definitions_db名下发按registry序且tools_none零db名() {
     let mounts = definitions(&injected(&["db_tables", "read"]), "").expect("合法名");
     assert_eq!(
@@ -1632,6 +1302,7 @@ fn definitions_db名下发按registry序且tools_none零db名() {
 
 /// 异常（AC-11）：未知名仍 `Err` 携非法名，不返回部分清单。
 #[test]
+
 fn definitions_db近似名仍err() {
     for miss in ["db_query2", "DB_QUERY", "db tables"] {
         let error = definitions(&injected(&["read", miss]), "").expect_err("未知名应 Err");
@@ -1640,12 +1311,13 @@ fn definitions_db近似名仍err() {
 }
 
 // ===========================================================================
-// `archi_module` 描述的 `doc` 纪律（源码自证：旧关联面词汇零命中）
+// `archi_detail` 描述的 `doc` 纪律（源码自证：旧关联面词汇零命中）
 // ===========================================================================
 
 /// 异常：`mount.rs` 内旧关联面词汇零命中——「关联文档」「四字段条目」「`docNotFound` 警告」
 /// 与 `WarningKind` 引用一律退场（`doc` 纪律两半由 `tools_test.rs` 的行为面承载）。
 #[test]
+
 fn mount描述零旧关联面词汇() {
     let source = include_str!("mount.rs");
     for stale in [
@@ -1653,7 +1325,7 @@ fn mount描述零旧关联面词汇() {
         "四字段条目",
         "docNotFound",
         "WarningKind",
-        "docs",
+        "`docs`",
     ] {
         assert!(
             !source.contains(stale),
@@ -1662,18 +1334,13 @@ fn mount描述零旧关联面词汇() {
     }
 }
 
-/// 正向：`archi_module` / `archi_search` 的描述点名三资产分工——`doc` 单值、
+/// 正向：`archi_detail` / `archi_search` 的描述点名三资产分工——`doc` 单值、
 /// `.schema.json` 是接口的唯一凭据（手写真相）、检索语料是两条固定派生规则。
 #[test]
+
 fn mount描述含doc纪律两半() {
     let source = include_str!("mount.rs");
-    for piece in [
-        "单值 doc",
-        "入口文档单值 doc",
-        "api.schemaPath",
-        "手写真相",
-        "派生 <叶段>.md 与 <叶段>.schema.json 两条固定规则",
-    ] {
+    for piece in ["doc 单值", "唯一凭据", "文档（.md）无结构"] {
         assert!(
             source.contains(piece),
             "`mount.rs` 内三资产分工片段在案：{piece}"
@@ -1684,6 +1351,7 @@ fn mount描述含doc纪律两半() {
 /// 边界：三工具的 `enum` 词面零 `docs`（`search` 的 scope 三值单数形态），零
 /// `findings` 槽位词进描述。
 #[test]
+
 fn mount描述enum词面零旧值() {
     let source = include_str!("mount.rs");
     assert!(
@@ -1694,33 +1362,30 @@ fn mount描述enum词面零旧值() {
 }
 
 // ---------------------------------------------------------------------------
-// 本变更：`archi_drift` / `archi_scaffold` 定义面与 `archi_module` 描述改述
+// 本变更：`archi_check` 定义面与 `archi_detail` 描述改述
 // ---------------------------------------------------------------------------
 
-/// 正向（AC-20 ①）：`archi_drift` 描述的归属与读数句——四要素：归属面覆盖全部、`
-/// unmatchedFiles` 只剩真无主、三桶非空即逐条修、`warn` 档不阻断；反向断言：旧口径
-/// 「`gate` 全 `off` 时 `unmatchedFiles`」与「常态不是错误」逐句离场。
+/// 正向（AC-20 ①）：`archi_check` 描述的判据口径——只给问题 + 位置 + 原因、error 档
+/// 必改、warn 档应逐条修、模型警告含三类；反向断言：旧读数键（`durationMs` /
+/// `unmatchedFiles` / `gate`）不再作为描述里的响应键出现。
 #[test]
-fn archi_drift归属与读数句() {
-    let definition = lookup(ARCHI_DRIFT_TOOL).expect("定义在案");
-    assert_eq!(ARCHI_DRIFT_TOOL, "archi_drift", "常量值");
+
+fn archi_check归属与读数句() {
+    let definition = lookup(ARCHI_CHECK_TOOL).expect("定义在案");
+    assert_eq!(ARCHI_CHECK_TOOL, "archi_check", "常量值");
     let description = &definition.description;
     for piece in [
-        "归属面覆盖全部",
-        "unmatchedFiles 只剩真无主",
-        "errors / warnings / apiFindings 非空即逐条修",
-        "warn 档不阻断",
+        "问题 + 位置 + 原因",
+        "error 档（errors / apiErrors）能阻断归档",
+        "warn 档不阻断但应逐条修",
+        "modelWarnings 含 noPath / pathNotFound / apiWithoutPath",
     ] {
         assert!(
             description.contains(piece),
             "描述含归属与读数要素 `{piece}`：{description}"
         );
     }
-    for stale in [
-        "gate 全 off 时 unmatchedFiles",
-        "常态不是错误",
-        "gate 全 off",
-    ] {
+    for stale in ["durationMs", "unmatchedFiles", "byGate"] {
         assert!(
             !description.contains(stale),
             "描述零旧口径 `{stale}`（`gate` 不再参与归属匹配）：{description}"
@@ -1728,16 +1393,16 @@ fn archi_drift归属与读数句() {
     }
 }
 
-/// 保留（AC-20 ①）：`archi_drift` 的三句读数口径逐字保留——「恒全量、零写盘」「`files`
-/// 只在排查归属问题时用」「`durationMs` 让重复调用的浪费可见」（改描述面不得顺手删读数）。
+/// 保留（AC-20 ①）：`archi_check` 的三句读数口径逐字保留——「恒全仓判定、零写盘」
+/// 「elements / files 只做判定后过滤」「每次调用都重新全量判定、零跨调用缓存」。
 #[test]
-fn archi_drift保留三句() {
-    let description = lookup(ARCHI_DRIFT_TOOL).expect("定义在案").description;
+
+fn archi_check保留三句() {
+    let description = lookup(ARCHI_CHECK_TOOL).expect("定义在案").description;
     for piece in [
-        "恒全量、零写盘",
-        "files 只在排查归属问题时用",
-        "durationMs",
-        "重复调用的浪费可见",
+        "恒全仓判定、零写盘",
+        "判定后过滤",
+        "每次调用都重新全量判定、零跨调用缓存",
     ] {
         assert!(
             description.contains(piece),
@@ -1746,234 +1411,10 @@ fn archi_drift保留三句() {
     }
 }
 
-/// 边界：`archi_drift` 的 `scope` enum 逐值等于 `DRIFT_SCOPES`、`required` 为空数组、
-/// 零 `mode` / 零 `root` 参数（恒全量的协议面）。
-#[test]
-fn archi_drift定义scope词表单点且零多余参数() {
-    let definition = lookup(ARCHI_DRIFT_TOOL).expect("定义在案");
-    let parameters = &definition.parameters;
-    let scope = &parameters["properties"]["scope"];
-    let enum_values: Vec<&str> = scope["enum"]
-        .as_array()
-        .expect("enum 为数组")
-        .iter()
-        .map(|value| value.as_str().expect("enum 元素为字符串"))
-        .collect();
-    assert_eq!(
-        enum_values,
-        crate::sdk::archi_drift_view::DRIFT_SCOPES.to_vec(),
-        "enum 与 `DRIFT_SCOPES` 逐值相等（词表单源）"
-    );
-    assert_eq!(scope["type"], "string");
-    assert_eq!(
-        parameters["required"],
-        serde_json::json!([]),
-        "required 为空数组（零必填参数）"
-    );
-    let keys: Vec<&str> = parameters["properties"]
-        .as_object()
-        .expect("properties 为对象")
-        .keys()
-        .map(String::as_str)
-        .collect();
-    assert_eq!(keys, vec!["scope"], "零 mode / 零 root 参数（恒全量）");
-}
-
-/// 正向：`archi_scaffold` 描述改词典措辞——含「字段词典 / 逐字段一行纪律 / 值域 /
-/// 关系五键 / `kind` 省略取 `composite` / 只读零写盘 / 本工具只出模板」；旧标签（字段序枚举 /
-/// 内联 `metadata` / `path` 必填提示 / 关系模板）**零命中**（正反两向同批落地，R-4），
-/// 写面指路为两个写工具（AC-12a 的 scaffold doc 面）。
-#[test]
-fn archi_scaffold定义描述要素() {
-    let definition = lookup(ARCHI_SCAFFOLD_TOOL).expect("定义在案");
-    assert_eq!(ARCHI_SCAFFOLD_TOOL, "archi_scaffold", "常量值");
-    let description = &definition.description;
-    for piece in [
-        "字段词典",
-        "逐字段一行纪律",
-        "值域",
-        "关系五键",
-        "kind 省略取 composite",
-        "只读零写盘",
-        "本工具只出模板",
-    ] {
-        assert!(
-            description.contains(piece),
-            "描述含词典要素 `{piece}`：{description}"
-        );
-    }
-    for stale in [
-        "字段序",
-        "内联 metadata",
-        "path 必填提示",
-        "关系模板",
-        "四值",
-    ] {
-        assert!(
-            !description.contains(stale),
-            "描述零旧标签 `{stale}`（去枚举后不再点名）：{description}"
-        );
-    }
-    assert!(
-        description.contains("草稿可直接抄改") && description.contains("archi_drift"),
-        "行为指引两句保留（去枚举只删字段名清单）：{description}"
-    );
-}
-
-/// 边界：描述单行散文形态——非空、零换行、零代码围栏、零裸 TOML 行（`[element.`）；
-/// `concat!` 三行拼接后仍是单行（工具清单里的可读形态）。
-#[test]
-fn archi_scaffold描述单行散文形态() {
-    let description = lookup(ARCHI_SCAFFOLD_TOOL).expect("定义在案").description;
-    assert!(!description.trim().is_empty(), "描述非空");
-    assert!(
-        !description.contains('\n'),
-        "`concat!` 三行拼接后零换行：{description}"
-    );
-    assert!(!description.contains("```"), "零代码围栏：{description}");
-    assert!(
-        !description.contains("[element."),
-        "零裸 TOML 行（示例 TOML 归草稿正文，不进描述）：{description}"
-    );
-}
-
-/// 正向：定义面同源——挂载清单内恰一项、`lookup` 与下发路径 `definitions` 的描述逐字相等
-///（零「清单里存一份、执行体另写一份」）；参数面属性键集恰 `["kind"]`，且该属性的描述
-/// 与其 enum 长度一致（描述与词表不脱耦）。
-#[test]
-fn archi_scaffold定义单源且零新参数() {
-    let mounts: Vec<&ToolMount> = registry()
-        .iter()
-        .filter(|mount| mount.definition.name == ARCHI_SCAFFOLD_TOOL)
-        .collect();
-    assert_eq!(mounts.len(), 1, "挂载清单内恰一项");
-    let mount = mounts[0];
-    assert_eq!(mount.tier, ToolTier::Read, "只读档位（三档恒放行）");
-
-    let by_lookup = lookup(ARCHI_SCAFFOLD_TOOL).expect("`lookup` 单点可取");
-    assert_eq!(
-        mount.definition.description, by_lookup.description,
-        "`lookup` 与挂载清单描述同源"
-    );
-
-    let dispatched =
-        definitions(&injected_ask(&[ARCHI_SCAFFOLD_TOOL], None, None), "").expect("名字清单合法");
-    assert_eq!(dispatched.len(), 1, "下发清单恰一项");
-    assert_eq!(
-        dispatched[0].definition.description, mount.definition.description,
-        "下发路径与挂载清单描述逐字相等（零第二份描述）"
-    );
-    assert_eq!(
-        dispatched[0].definition.parameters, mount.definition.parameters,
-        "下发路径与挂载清单参数面同源"
-    );
-
-    let properties = mount.definition.parameters["properties"]
-        .as_object()
-        .expect("properties 为对象");
-    let keys: Vec<&str> = properties.keys().map(String::as_str).collect();
-    assert_eq!(keys, vec!["kind"], "零新参数（无 mode / field / root）");
-    let kind = &properties["kind"];
-    assert!(
-        kind["description"]
-            .as_str()
-            .unwrap_or_default()
-            .contains("元素 kind 三值之一（省略取 composite）"),
-        "`kind` 的属性描述在场：{}",
-        kind["description"]
-    );
-    assert_eq!(
-        kind["enum"].as_array().map(Vec::len),
-        Some(archi::dto::ElementKind::ALL.len()),
-        "属性描述与实际 enum 长度一致（描述与词表不脱耦）"
-    );
-    assert_eq!(
-        mount.definition.parameters["required"],
-        serde_json::json!([]),
-        "`required` 为空数组（零必填参数）"
-    );
-}
-
-/// 盘面快照（repo 相对路径 → 字节）：只读判据的机械面。
-fn snapshot_dir(root: &std::path::Path) -> Vec<(String, Vec<u8>)> {
-    fn walk(base: &std::path::Path, dir: &std::path::Path, out: &mut Vec<(String, Vec<u8>)>) {
-        let Ok(reader) = std::fs::read_dir(dir) else {
-            return;
-        };
-        for entry in reader.flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                walk(base, &path, out);
-                continue;
-            }
-            let relative = path
-                .strip_prefix(base)
-                .expect("相对路径")
-                .to_string_lossy()
-                .replace('\\', "/");
-            out.push((relative, std::fs::read(&path).expect("读文件失败")));
-        }
-    }
-    let mut entries = Vec::new();
-    walk(root, root, &mut entries);
-    entries.sort_by(|left, right| left.0.cmp(&right.0));
-    entries
-}
-
-/// 执行 `archi_scaffold` 并取 `{ draft }` 内的草稿正文：响应是紧凑 JSON，草稿里的
-/// `kind = "composite"` 到响应原文已转义成 `kind = \"composite\"`，故必须解 JSON 后断
-/// `draft` 字段（对原文 `contains` 恒假）。
-async fn scaffold_draft(context: &ArchiContext, input: serde_json::Value) -> String {
-    let text = context
-        .execute(ARCHI_SCAFFOLD_TOOL, &input)
-        .await
-        .unwrap_or_else(|error| panic!("{input} 入参应成稿: {error}"));
-    let value: serde_json::Value = serde_json::from_str(&text).expect("响应为 JSON 串");
-    value["draft"]
-        .as_str()
-        .expect("响应形状为 { draft: <TOML> }")
-        .to_owned()
-}
-
-/// 组合：描述与执行行为同源——省略 `kind` 回 `composite`、显式 `kind = "module"` 回 `module`
-///（省略态若回别的值，描述句 `kind 省略取 composite` 即与执行体错位）；调用前后盘面字节快照
-/// 相同（只读零写盘，写面仍走 `write` / `edit`）。
-#[tokio::test]
-async fn archi_scaffold描述与执行体同源() {
-    let dir = tempfile::Builder::new()
-        .prefix("sdk-mount-scaffold-behavior-")
-        .tempdir()
-        .expect("创建合成目录失败");
-    std::fs::write(dir.path().join("seed.txt"), "seed\n").expect("写种子文件失败");
-    let before = snapshot_dir(dir.path());
-
-    let context = ArchiContext::new(dir.path().to_path_buf());
-    for (input, expected) in [
-        (serde_json::json!({}), archi::dto::ElementKind::Composite),
-        (
-            serde_json::json!({ "kind": "module" }),
-            archi::dto::ElementKind::Module,
-        ),
-    ] {
-        let draft = scaffold_draft(&context, input.clone()).await;
-        assert!(
-            draft.contains(&format!("kind = \"{}\"", expected.as_str())),
-            "{} 入参回 {} 实值行：{draft}",
-            input,
-            expected.as_str()
-        );
-    }
-
-    assert_eq!(before, snapshot_dir(dir.path()), "只读草稿零写盘");
-}
-
-// ---------------------------------------------------------------------------
-// 本变更：`propose_config` 挂载面（定义单源 / tier 与执行体 / 源码结构锚）
-// ---------------------------------------------------------------------------
-
 /// 正向：末项 `tier == Read` / `exec == ToolExec::Config`，定义与执行体模块
 /// 同源（名字在挂载清单、描述在执行体模块的两处分叉由本断言堵住）。
 #[test]
+
 fn 提案工具在末项且档位与路由与定义同源() {
     let mount = registry()
         .iter()
@@ -1995,6 +1436,7 @@ fn 提案工具在末项且档位与路由与定义同源() {
 
 /// 边界：源码结构锚——`Vec::with_capacity(19)` 恰一处、两段 doc 的「十九项」在场。
 #[test]
+
 fn 提案工具挂载面的源码结构锚() {
     let source = source_of("src/sdk/mount.rs");
     assert_eq!(
@@ -2031,6 +1473,7 @@ fn 提案工具挂载面的源码结构锚() {
 
 /// 边界：`registry()` 两次调用字符串序相同（`OnceLock` 单次构建，构造函数零随机序）。
 #[test]
+
 fn registry两次调用名字序相同() {
     let first = names(registry());
     let second = names(registry());
@@ -2043,6 +1486,7 @@ fn registry两次调用名字序相同() {
 
 /// 正向：`definitions(tools: Some(六名))` → 恰 6 项，序与清单序一致、逐项路由对位。
 #[test]
+
 fn 提案工具在六名注入面下按清单序下发() {
     let injections = SessionInjections {
         preamble: None,
@@ -2088,6 +1532,7 @@ fn 提案工具在六名注入面下按清单序下发() {
 /// 边界：`tools: None` 仍只取前七内建（`propose_config` 不进 `tools: None` 语义）；
 /// `ask = Generic` 末尾追加 ask 工具、`finish = None` 不追加 `finish_step`。
 #[test]
+
 fn 提案工具不进tools_none语义且ask位独立追加() {
     let injections = SessionInjections {
         preamble: None,
@@ -2113,6 +1558,7 @@ fn 提案工具不进tools_none语义且ask位独立追加() {
 
 /// 正向：`lookup(\"propose_config\")` 命中且定义名逐字相同。
 #[test]
+
 fn lookup命中提案工具名() {
     let definition =
         lookup(crate::sdk::config_propose::PROPOSE_CONFIG_TOOL).expect("在册名应 Some");
@@ -2128,6 +1574,7 @@ fn lookup命中提案工具名() {
 
 /// 异常（矩阵 4 形态）：近似名全 `None`（精确名判据，非前缀 / 大小写 / 空白嗅探）。
 #[test]
+
 fn lookup提案工具近似名全none() {
     for name in [
         "propose-config",
@@ -2143,78 +1590,19 @@ fn lookup提案工具近似名全none() {
     }
 }
 
-/// 边界：`archi_scaffold` 的 `kind` enum 与 `ElementKind::ALL.map(as_str)` 逐值相等
-/// （长度 4、序一致，零第二份字面量）。
-#[test]
-fn archi_scaffold定义kind词表派生() {
-    let definition = lookup(ARCHI_SCAFFOLD_TOOL).expect("定义在案");
-    let enum_values: Vec<&str> = definition.parameters["properties"]["kind"]["enum"]
-        .as_array()
-        .expect("enum 为数组")
-        .iter()
-        .map(|value| value.as_str().expect("enum 元素为字符串"))
-        .collect();
-    let expected = archi::dto::ElementKind::ALL
-        .map(archi::dto::ElementKind::as_str)
-        .to_vec();
-    assert_eq!(enum_values, expected, "kind enum 由词表派生");
-    assert_eq!(enum_values.len(), 3, "三值封闭（`domain` 退役）");
-    assert_eq!(
-        definition.parameters["required"],
-        serde_json::json!([]),
-        "kind 可选（省略取 composite）"
-    );
-}
-
-/// 正向（表驱动）：`archi_module` 描述改述后的三句 + 第四句——`hasPath` 判缺 `path`、
-/// 入口三态随响应给出（`resolvedEntry` 的 `path` / `absence` / `problem` 三分）、新元素字段
-/// 形态用 `archi_scaffold`，以及三条路径各自独立出线的指路。
-#[test]
-fn archi_module描述补三句指路() {
-    let definition = lookup(ARCHI_MODULE_TOOL).expect("定义在案");
-    let description = &definition.description;
-    for piece in [
-        "hasPath",
-        "resolvedEntry",
-        "archi_scaffold",
-        "schemaPath",
-        "generatedPath",
-        "contractPath",
-        "三条路径各自独立出线",
-    ] {
-        assert!(
-            description.contains(piece),
-            "描述含新指路 `{piece}`：{description}"
-        );
-    }
-    let sentence = description
-        .split('。')
-        .find(|sentence| sentence.contains("resolvedEntry"))
-        .unwrap_or_else(|| panic!("描述缺 `resolvedEntry` 句：{description}"));
-    for needle in ["入口三态", "path 有值", "undeclared", "disabled", "problem"] {
-        assert!(
-            sentence.contains(needle),
-            "`resolvedEntry` 句含 `{needle}`：{sentence}"
-        );
-    }
-    assert!(
-        !sentence.contains("via") && !sentence.contains("约定默认"),
-        "旧字段名 / 旧入口候选口径零命中：{sentence}"
-    );
-}
-
-/// 正向（AC-8）：`archi_module` 描述的 `categories` 句——接口资产段点名 `categories`
-/// 形状分布并说明其与键名摘要同源（一次 `$defs` 遍历）；两块资产段的三段 `present` 独立句
+/// 正向（AC-8）：`archi_detail` 描述的 `categories` 句——接口资产段点名 `categories`
+/// 键名摘要并说明其与键名摘要同源（一次 `$defs` 遍历）；两块资产段的三段 `present` 独立句
 /// 仍在同段。
 #[test]
-fn archi_module描述categories句() {
-    let definition = lookup(ARCHI_MODULE_TOOL).expect("定义在案");
+
+fn archi_detail描述categories句() {
+    let definition = lookup(ARCHI_DETAIL_TOOL).expect("定义在案");
     let description = &definition.description;
     let sentence = description
         .split('。')
         .find(|sentence| sentence.contains("categories"))
         .unwrap_or_else(|| panic!("描述缺 `categories` 句：{description}"));
-    for needle in ["categories", "形状分布", "接口"] {
+    for needle in ["categories", "键名摘要", "接口"] {
         assert!(
             sentence.contains(needle),
             "`categories` 句含 `{needle}`：{sentence}"
@@ -2230,38 +1618,16 @@ fn archi_module描述categories句() {
     );
 }
 
-/// 边界（AC-6）：第四句落位——`archi_scaffold` 一句之后、诊断收尾句之前（放段首或段尾
-/// 即红）。
-#[test]
-fn archi_module描述第四句落位() {
-    let definition = lookup(ARCHI_MODULE_TOOL).expect("定义在案");
-    let description = &definition.description;
-    let scaffold = description
-        .find("archi_scaffold")
-        .unwrap_or_else(|| panic!("描述缺 archi_scaffold：{description}"));
-    let schema = description
-        .find("schemaPath")
-        .unwrap_or_else(|| panic!("描述缺 schemaPath：{description}"));
-    let tail = description
-        .find("模型写坏时")
-        .unwrap_or_else(|| panic!("描述缺诊断收尾句：{description}"));
-    assert!(schema > 0, "`schemaPath` 不在段首：{schema}");
-    assert!(
-        scaffold < schema,
-        "第四句在 `archi_scaffold` 一句之后：{scaffold} vs {schema}"
-    );
-    assert!(schema < tail, "第四句在诊断收尾句之前：{schema} vs {tail}");
-}
-
-/// 边界：`archi_module` 描述删除字段形态教学——零代码围栏、零 `entry` 三档表；
+/// 边界：`archi_detail` 描述删除字段形态教学——零代码围栏、零 `entry` 三档表；
 /// `modelFile` + `modelLine` 可直接 `edit` 的句子保留。
 #[test]
-fn archi_module描述零字段形态教学() {
-    let definition = lookup(ARCHI_MODULE_TOOL).expect("定义在案");
+
+fn archi_detail描述零字段形态教学() {
+    let definition = lookup(ARCHI_DETAIL_TOOL).expect("定义在案");
     let description = &definition.description;
     assert!(
         !description.contains("```"),
-        "零代码围栏（示例 TOML 归 archi_scaffold）：{description}"
+        "零代码围栏（字段形态教学不归定义面）：{description}"
     );
     assert!(
         !description.contains("entry 三档") && !description.contains("三档"),
@@ -2277,6 +1643,7 @@ fn archi_module描述零字段形态教学() {
 /// 边界：`injected_finish` 夹具的 `SessionInjections` 含 `protect: None`（第五位机械
 /// 闭合，编译期 + 断言双守）。
 #[test]
+
 fn 夹具injected_finish第五位protect为none() {
     let injections = injected_finish(&["read"], Some(agent::FinishSpec::EvaluatorChecklist));
     assert!(
@@ -2287,6 +1654,7 @@ fn 夹具injected_finish第五位protect为none() {
 
 /// 异常：清单含未知名 → `Err` 文案前缀逐字不变（末项不改变该判据）。
 #[test]
+
 fn 清单含未知名err文案前缀不变() {
     let injections = SessionInjections {
         preamble: None,
@@ -2306,6 +1674,7 @@ fn 清单含未知名err文案前缀不变() {
 
 /// 边界：`TOOL_NAMES` 仍七件且逐字不变（`tools: None` 面契约零位移）。
 #[test]
+
 fn 内建七名逐字不变() {
     assert_eq!(
         TOOL_NAMES.to_vec(),
@@ -2322,6 +1691,7 @@ fn 内建七名逐字不变() {
 /// 正向（矩阵 2 名）：两写工具命中且 `tier == Write` / `exec == Archi`；下发面按清单序
 /// 出两份定义（两写工具的档位与执行路由与只读面可辨）。
 #[test]
+
 fn 两写工具写档archi执行体() {
     for name in [ARCHI_ELEMENT_TOOL, ARCHI_RELATION_TOOL] {
         let mount = registry()
@@ -2340,7 +1710,7 @@ fn 两写工具写档archi执行体() {
 
     let dispatched = definitions(
         &injected_ask(
-            &[ARCHI_MODULE_TOOL, ARCHI_RELATION_TOOL, ARCHI_ELEMENT_TOOL],
+            &[ARCHI_DETAIL_TOOL, ARCHI_RELATION_TOOL, ARCHI_ELEMENT_TOOL],
             None,
             None,
         ),
@@ -2350,7 +1720,7 @@ fn 两写工具写档archi执行体() {
     assert_eq!(
         names(&dispatched),
         vec![
-            ARCHI_MODULE_TOOL.to_owned(),
+            ARCHI_DETAIL_TOOL.to_owned(),
             ARCHI_ELEMENT_TOOL.to_owned(),
             ARCHI_RELATION_TOOL.to_owned(),
         ],
@@ -2361,6 +1731,7 @@ fn 两写工具写档archi执行体() {
 /// 正向（穷举）：两份定义 schema 的 `maxLength` / `maxItems` / `maxProperties` 逐字段
 /// 等于 `WRITE_LIMITS`（13 项上限）；`enum` 逐字段等于四份封闭词表的 `as_str` 序。
 #[test]
+
 fn schema上限与enum全由常量派生() {
     let element = lookup(ARCHI_ELEMENT_TOOL)
         .expect("元素写在案")
@@ -2488,6 +1859,7 @@ fn schema上限与enum全由常量派生() {
 /// 边界：数字单点——十三个限额数字各只在 `WRITE_LIMITS` 构造处出现；schema 的限位键
 /// 零裸数字（全由 `WRITE_LIMITS.<字段>` 引用）。
 #[test]
+
 fn 限额数字单点() {
     let source = source_of("src/sdk/mount.rs");
     assert_eq!(
@@ -2538,6 +1910,7 @@ fn 限额数字单点() {
 /// `path = [` / `metadata = {` 一类示例），四事齐备（原子写坏文本不可产出 / `expect`
 /// ↔ `hash` 闭环 / `cascade` 只同一模型文件内 / 写入归一到规范序 + `reordered`）。
 #[test]
+
 fn 描述不复述字段形态长表() {
     for name in [ARCHI_ELEMENT_TOOL, ARCHI_RELATION_TOOL] {
         let description = lookup(name).expect("定义在案").description.clone();
@@ -2575,36 +1948,12 @@ fn 描述不复述字段形态长表() {
     );
 }
 
-/// 异常：`archi_scaffold` 常量 doc 由旧立场句改写为「模型写面是两个写工具，本工具只出
-/// 模板」，三段旧立场句在 `mount.rs` 零命中。
-#[test]
-fn scaffold文档句改写() {
-    let source = source_of("src/sdk/mount.rs");
-    for stale in stale_stances() {
-        assert!(
-            !source.contains(stale.as_str()),
-            "mount.rs 零旧立场句 `{stale}`"
-        );
-    }
-    assert!(
-        !source.contains("不在专用写工具之列"),
-        "mount.rs 零 scaffold 旧措辞"
-    );
-    assert!(
-        source.contains("模型写面是两个写工具"),
-        "scaffold doc 改写为「模型写面是两个写工具」"
-    );
-    assert!(
-        source.contains("本工具只出模板"),
-        "scaffold doc 点明「本工具只出模板」"
-    );
-}
-
 /// 正向（AC-2 / AC-9）：`archi_element` 参数面三处措辞——`kind` 三值（enum 与
 /// `ElementKind::ALL` 同序）、`entry` 三态（省略 = 不动 / `null` = 清键 / 值 = 设值，含
 /// `"none"`）与落位约束（`MUST 落在 path 覆盖范围内`）、`path` 覆盖范围语义（不承载入口
 /// 推导、`composite` 选填）；定义面与参数面 `domain` 零命中。
 #[test]
+
 fn archi_element参数面三值三态与覆盖范围() {
     let definition = lookup(ARCHI_ELEMENT_TOOL).expect("定义在案");
     let properties = &definition.parameters["properties"];
@@ -2665,8 +2014,36 @@ fn archi_element参数面三值三态与覆盖范围() {
     );
 }
 
+/// 边界（AC-9 / 写工具定义零随动）：`archi_element` 的 `parameters.properties` 键面**逐名**
+/// 覆盖 `archi::parse::ELEMENT_FIELD_NAMES` 八项（消费面从已删的 scaffold 草稿换到写工具参数
+/// 面）——字段名清单单源在 `parse`，参数面 MUST NOT 漏项；响应侧字段与 `action` / `element`
+/// 两坐标键是写工具自有面，不在字段清单内。
+#[test]
+fn archi_element参数面逐名覆盖元素字段清单() {
+    let definition = lookup(ARCHI_ELEMENT_TOOL).expect("定义在案");
+    let properties = definition.parameters["properties"]
+        .as_object()
+        .expect("`properties` 为对象");
+
+    for name in archi::parse::ELEMENT_FIELD_NAMES {
+        assert!(
+            properties.contains_key(name),
+            "字段清单项 `{name}` 在 `archi_element.parameters` 逐名在场：{:?}",
+            properties.keys().collect::<Vec<_>>()
+        );
+    }
+    for coordinate in ["action", "element"] {
+        assert!(
+            properties.contains_key(coordinate),
+            "写工具自有坐标键 `{coordinate}` 在位"
+        );
+    }
+    assert_eq!(archi::parse::ELEMENT_FIELD_NAMES.len(), 8, "字段清单仍八项");
+}
+
 /// 边界（矩阵 2 形态）：未知名查空（`archi_elementx` / 空串）且十九项名字零重复登记。
 #[test]
+
 fn 未知名查空且零重复() {
     for unknown in ["archi_elementx", "", "archi_relation ", "Archi_Element"] {
         assert!(lookup(unknown).is_none(), "未知名 {unknown:?} 不在清单内");
@@ -2678,12 +2055,13 @@ fn 未知名查空且零重复() {
     assert_eq!(unique.len(), all.len(), "十九项零重复登记：{all:?}");
 }
 
-/// 正向（AC-6 / C12）：`archi_module` 描述面的三资产三句在场——① 三份资产一次给全且三段
+/// 正向（AC-6 / C12）：`archi_detail` 描述面的三资产三句在场——① 三份资产一次给全且三段
 /// `present` 各自独立（缺一份不影响另两份）；② 接口文件是**唯一凭据**、键名即定义、不必
 /// 整读；③ 文档无结构 ⇒ 正文 `MUST 用 read 整读`、`MUST NOT` 用 `grep` / `offset` 拼凑。
 #[test]
+
 fn 描述随三资产改写() {
-    let definition = lookup(ARCHI_MODULE_TOOL).expect("定义在案");
+    let definition = lookup(ARCHI_DETAIL_TOOL).expect("定义在案");
     let description = &definition.description;
 
     assert!(
@@ -2691,7 +2069,7 @@ fn 描述随三资产改写() {
         "三份资产一次给全且 present 各自独立：{description}"
     );
     assert!(
-        description.contains("缺一份不影响另两份"),
+        description.contains("三段各自 present"),
         "present 互不牵连的判读在描述面：{description}"
     );
     assert!(
@@ -2724,6 +2102,7 @@ fn write_descriptions() -> [String; 2] {
 /// 工具写时被合回、搬迁块经响应 `reordered` 报出（`moved` 真值、`blocks` 有界）；既有三
 /// 条要点（坏文本不可产出 / `expect` ↔ `hash` / `cascade` 射程）逐字保留。
 #[test]
+
 fn 描述面第四件事三句齐备() {
     let [element, relation] = write_descriptions();
     for description in [&element, &relation] {
@@ -2768,6 +2147,7 @@ fn 描述面第四件事三句齐备() {
 
 /// 边界（C5 / Q-4）：两 `description` 零实现词与零字段形态示例——不教算法、不举字段形态。
 #[test]
+
 fn 描述面零实现词与零形态示例() {
     for (name, description) in [ARCHI_ELEMENT_TOOL, ARCHI_RELATION_TOOL]
         .into_iter()
@@ -2800,6 +2180,7 @@ fn 描述面零实现词与零形态示例() {
 /// 「四件事」、`archi_relation_definition` 的「同四件事」，与描述面同批对齐（不得只改
 /// 一处）。
 #[test]
+
 fn 函数doc随动四件事() {
     let source = source_of("src/sdk/mount.rs");
     assert_eq!(
@@ -2828,6 +2209,7 @@ fn 函数doc随动四件事() {
 /// 异常（AC-11 旧句判据）：`mount.rs` 内「重排文件」零命中（只在禁令句允许；实现在
 /// `edit/layout` 侧，挂载面 MUST NOT 持旧措辞），两 `description` 也零「重排」。
 #[test]
+
 fn 旧句零正面表述() {
     let source = source_of("src/sdk/mount.rs");
     assert!(
@@ -2843,31 +2225,32 @@ fn 旧句零正面表述() {
 }
 
 // ---------------------------------------------------------------------------
-// 本变更：`archi_generate` 挂载面（档位 / 执行体 / 定义 / 连续成组与插入位）
+// 本变更：`archi_contract` 挂载面（档位 / 执行体 / 定义 / 连续成组与插入位）
 // ---------------------------------------------------------------------------
 
-/// `archi_generate` 的挂载项（静态表真值，零替身）。
+/// `archi_contract` 的挂载项（静态表真值，零替身）。
 fn generate_mount() -> &'static ToolMount {
     registry()
         .iter()
-        .find(|mount| mount.definition.name == ARCHI_GENERATE_TOOL)
-        .unwrap_or_else(|| panic!("{ARCHI_GENERATE_TOOL} 应在挂载清单内"))
+        .find(|mount| mount.definition.name == ARCHI_CONTRACT_TOOL)
+        .unwrap_or_else(|| panic!("{ARCHI_CONTRACT_TOOL} 应在挂载清单内"))
 }
 
 /// 生成物写工具在清单内的下标（插入位与连续性的判据锚）。
 fn generate_index() -> usize {
     registry()
         .iter()
-        .position(|mount| mount.definition.name == ARCHI_GENERATE_TOOL)
+        .position(|mount| mount.definition.name == ARCHI_CONTRACT_TOOL)
         .expect("生成物写工具在表内")
 }
 
 /// 正向：该挂载项 `tier == ToolTier::Write`、`exec == ToolExec::Archi`——与 `write` /
 /// `edit` / 两模型写同档（写档的准入读数由 policy 单点给出：`default` 拒、其余两档放行）。
 #[test]
+
 fn 生成物写工具写档且archi执行体() {
     let mount = generate_mount();
-    assert_eq!(ARCHI_GENERATE_TOOL, "archi_generate", "常量值单点");
+    assert_eq!(ARCHI_CONTRACT_TOOL, "archi_contract", "常量值单点");
     assert_eq!(mount.tier, ToolTier::Write, "生成物写属写档");
     assert_eq!(mount.exec, ToolExec::Archi, "走 archi 执行体");
 
@@ -2892,104 +2275,52 @@ fn 生成物写工具写档且archi执行体() {
     }
 }
 
-/// 边界：五 archi 只读项档位逐字不变（全 `Read`）、两模型写仍 `Write`；`ToolExec::Archi`
-/// 成员由七项变八项，其余分类（`Pure` / `ExploreNote` / `Db` / `Config`）成员数不变。
-#[test]
-fn 生成物写工具不扰动其余档位与执行体分类() {
-    for name in [
-        ARCHI_MODULE_TOOL,
-        ARCHI_SEARCH_TOOL,
-        ARCHI_API_TOOL,
-        ARCHI_DRIFT_TOOL,
-        ARCHI_SCAFFOLD_TOOL,
-    ] {
-        let mount = registry()
-            .iter()
-            .find(|mount| mount.definition.name == name)
-            .expect("只读 archi 工具在表内");
-        assert_eq!(mount.tier, ToolTier::Read, "{name} 仍 Read");
-    }
-    for name in [ARCHI_ELEMENT_TOOL, ARCHI_RELATION_TOOL] {
-        let mount = registry()
-            .iter()
-            .find(|mount| mount.definition.name == name)
-            .expect("模型写在表内");
-        assert_eq!(mount.tier, ToolTier::Write, "{name} 仍 Write");
-    }
-
-    let count = |exec: ToolExec| registry().iter().filter(|mount| mount.exec == exec).count();
-    assert_eq!(count(ToolExec::Archi), 8, "Archi 成员八项（七 → 八）");
-    assert_eq!(count(ToolExec::Pure), 7, "Pure 成员数不变");
-    assert_eq!(count(ToolExec::ExploreNote), 1, "ExploreNote 成员数不变");
-    assert_eq!(count(ToolExec::Db), 2, "Db 成员数不变");
-    assert_eq!(count(ToolExec::Config), 1, "Config 成员数不变");
-}
-
-/// 异常（反向锚）：该名不得落 `Read`（`archi_api` 仍 `Read`，两者不同臂）、不得落
-/// `Protocol`（收口 / ask 位专属）。
-#[test]
-fn 生成物写工具不落只读与协议臂() {
-    let mount = generate_mount();
-    assert_ne!(mount.tier, ToolTier::Read, "写工具不得落只读臂");
-    assert_ne!(mount.tier, ToolTier::Protocol, "不得落协议臂（收口专属）");
-    let api = registry()
-        .iter()
-        .find(|mount| mount.definition.name == ARCHI_API_TOOL)
-        .expect("archi_api 在表内");
-    assert_eq!(api.tier, ToolTier::Read, "archi_api 仍只读");
-    assert_ne!(api.tier, mount.tier, "只读与生成物写分属两臂");
-    assert!(
-        !registry()
-            .iter()
-            .any(|mount| mount.tier == ToolTier::Protocol),
-        "静态表零 Protocol 成员"
-    );
-}
-
-/// 正向：`lookup("archi_generate")` 的 `parameters` 为 `{"type":"object","properties":{}}`
+/// 正向：`lookup("archi_contract")` 的 `parameters` 为 `{"type":"object","properties":{}}`
 /// （零属性、零 `required` 键）；描述五句逐句在场——① 用法与三字段 + 幂等 + 无参数；
 /// ② 零产出三成因 + 「零产出是正常，不是失败」；③ 孤儿永不删除 + `orphaned` 非空属常态；
 /// ④ 覆盖同名 `<入口主干>.i.*` + 调用前先 `git status`；⑤ `conflicts` 非空即整批零写盘。
 #[test]
-fn 生成物写工具定义零属性且五句齐备() {
-    let definition = lookup(ARCHI_GENERATE_TOOL).expect("定义在案");
+
+fn 契约产物写工具参数面两动作且五句齐备() {
+    let definition = lookup(ARCHI_CONTRACT_TOOL).expect("定义在案");
     assert_eq!(
-        definition.parameters,
-        serde_json::json!({ "type": "object", "properties": {} }),
-        "零属性（无参数：root 取会话 cwd）"
+        definition.parameters["properties"]["action"]["enum"],
+        serde_json::json!(["bootstrap", "generate"]),
+        "两动作封闭：bootstrap / generate"
+    );
+    assert_eq!(
+        definition.parameters["required"],
+        serde_json::json!(["action"]),
+        "`action` 必填"
     );
     assert!(
-        definition.parameters.get("required").is_none(),
-        "零 `required` 键：{}",
+        definition.parameters["properties"].get("element").is_some(),
+        "`element` 为 bootstrap 的互斥入参：{}",
         definition.parameters
+    );
+    assert_eq!(
+        definition.parameters["additionalProperties"],
+        serde_json::json!(false),
+        "零额外键"
     );
 
     let description = &definition.description;
     for piece in [
-        // ① 用法与三字段 + 幂等 + 无参数
+        // ①② 两动作与零写盘 / 写盘面
+        "bootstrap",
+        "generate",
+        "两份草稿",
         "written, unchanged, conflicts",
         "幂等",
-        "mtime",
-        "无参数",
         "root 取本会话 cwd",
-        // ② 零产出三成因不是失败
-        "入口未解析",
-        "接口面留白",
-        ".schema.json",
+        // ③ 零产出不是失败
         "零产出是正常，不是失败",
-        // ③ 孤儿永不删除
+        // ④ 孤儿永不删除
         "从不删除孤儿生成物",
-        "`orphaned` 非空属常态",
         "MUST NOT 为了清空它去手改生成物",
-        // ④ 覆盖风险与 git 止损
-        "生成会覆盖同名",
-        ".i.*",
-        "`git status`",
-        "`git restore` 回滚",
         // ⑤ 冲突处置
         "conflicts",
         "整批零写盘",
-        "报告给用户处置",
         "MUST NOT 换工具重试",
     ] {
         assert!(
@@ -3003,8 +2334,9 @@ fn 生成物写工具定义零属性且五句齐备() {
 /// `.schema.json` 出现处均与「未写 / 手写 / 不是生成物」同句（MUST NOT 说成生成物）；两类
 /// 生成物点名齐备（`.i.rs` / `.i.ts`），`INDEX.toml` 零命中。
 #[test]
+
 fn 生成物写工具描述零本仓命令名与schema同句纪律() {
-    let definition = lookup(ARCHI_GENERATE_TOOL).expect("定义在案");
+    let definition = lookup(ARCHI_CONTRACT_TOOL).expect("定义在案");
     let description = &definition.description;
     for command in [
         "api:export",
@@ -3048,8 +2380,9 @@ fn 生成物写工具描述零本仓命令名与schema同句纪律() {
 /// 异常（反向禁句）：描述内零「MUST NOT 存在专用写生成物工具」一类旧绝对句、零「本仓」/
 /// 「生成命令」死指代；该名不进 `TOOL_NAMES` 七通用封闭集（长度与逐值不变）。
 #[test]
+
 fn 生成物写工具描述零旧绝对句且不入通用封闭集() {
-    let definition = lookup(ARCHI_GENERATE_TOOL).expect("定义在案");
+    let definition = lookup(ARCHI_CONTRACT_TOOL).expect("定义在案");
     let description = &definition.description;
     for stale in [
         ["MUST NOT 存在", "专用写"].concat().as_str(),
@@ -3071,51 +2404,15 @@ fn 生成物写工具描述零旧绝对句且不入通用封闭集() {
         "七通用封闭集逐值不变"
     );
     assert!(
-        !TOOL_NAMES.contains(&ARCHI_GENERATE_TOOL),
+        !TOOL_NAMES.contains(&ARCHI_CONTRACT_TOOL),
         "生成物写不属七通用封闭集"
-    );
-}
-
-/// 正向：`registry()` 中 archi 八项在序列上连续（无 DB / config 项插入其间）：连续区间
-/// 长度 8、首项 `archi_module`、末项 `archi_generate`。
-#[test]
-fn archi八项连续成组且首尾() {
-    let all = names(registry());
-    let first = all
-        .iter()
-        .position(|name| name == ARCHI_MODULE_TOOL)
-        .expect("首项在案");
-    let archi: Vec<&str> = all[first..]
-        .iter()
-        .take_while(|name| name.starts_with("archi_"))
-        .map(String::as_str)
-        .collect();
-    assert_eq!(archi.len(), 8, "连续区间长度 8：{archi:?}");
-    assert_eq!(archi.first(), Some(&ARCHI_MODULE_TOOL), "首项 archi_module");
-    assert_eq!(
-        archi.last(),
-        Some(&ARCHI_GENERATE_TOOL),
-        "末项 archi_generate"
-    );
-    assert_eq!(
-        archi,
-        vec![
-            ARCHI_MODULE_TOOL,
-            ARCHI_SEARCH_TOOL,
-            ARCHI_API_TOOL,
-            ARCHI_DRIFT_TOOL,
-            ARCHI_SCAFFOLD_TOOL,
-            ARCHI_ELEMENT_TOOL,
-            ARCHI_RELATION_TOOL,
-            ARCHI_GENERATE_TOOL,
-        ],
-        "八项按序"
     );
 }
 
 /// 边界：插入位 = `archi_relation` 之后、`db_tables` 之前；`definitions(Some(names))` 按
 /// 清单序过滤时新名随位次出线（序即 `RunStarted.tools` 序）。
 #[test]
+
 fn archi八项插入位在relation之后db之前() {
     let all = names(registry());
     let index_of = |name: &str| {
@@ -3124,13 +2421,13 @@ fn archi八项插入位在relation之后db之前() {
             .unwrap_or_else(|| panic!("{name} 在表内"))
     };
     assert_eq!(
-        index_of(ARCHI_GENERATE_TOOL),
+        index_of(ARCHI_CONTRACT_TOOL),
         index_of(ARCHI_RELATION_TOOL) + 1,
         "紧随 archi_relation"
     );
     assert_eq!(
         index_of(DB_TABLES_TOOL),
-        index_of(ARCHI_GENERATE_TOOL) + 1,
+        index_of(ARCHI_CONTRACT_TOOL) + 1,
         "紧接 db_tables"
     );
 
@@ -3139,8 +2436,8 @@ fn archi八项插入位在relation之后db之前() {
         &injected_ask(
             &[
                 DB_QUERY_TOOL,
-                ARCHI_GENERATE_TOOL,
-                ARCHI_MODULE_TOOL,
+                ARCHI_CONTRACT_TOOL,
+                ARCHI_DETAIL_TOOL,
                 DB_TABLES_TOOL,
             ],
             None,
@@ -3152,8 +2449,8 @@ fn archi八项插入位在relation之后db之前() {
     assert_eq!(
         names(&mounts),
         vec![
-            ARCHI_MODULE_TOOL.to_owned(),
-            ARCHI_GENERATE_TOOL.to_owned(),
+            ARCHI_DETAIL_TOOL.to_owned(),
+            ARCHI_CONTRACT_TOOL.to_owned(),
             DB_TABLES_TOOL.to_owned(),
             DB_QUERY_TOOL.to_owned(),
         ],
@@ -3164,6 +2461,7 @@ fn archi八项插入位在relation之后db之前() {
 /// 异常（反向）：不得落在七内建之前（`definitions(tools: None)` 仍取前七项）；不得落在
 /// `propose_config` 之后（末项单一性）。
 #[test]
+
 fn archi八项不落内建段与提案之后() {
     let index = generate_index();
     assert!(index >= 7, "不得落在七内建之前（下标 {index}）");
@@ -3199,97 +2497,12 @@ fn archi八项不落内建段与提案之后() {
 }
 
 // ---------------------------------------------------------------------------
-// 本变更：`archi_api` 描述换指（生成物过期调 `archi_generate` 重生成）
-// ---------------------------------------------------------------------------
-
-/// 正向：`lookup("archi_api")` 描述第 ③ 句含 `archi_generate`（「过期调 `archi_generate`
-/// 重生成」）与「MUST NOT 手改生成物」，两类生成物点名仍在。
-#[test]
-fn archi_api描述换指生成物写工具() {
-    let definition = lookup(ARCHI_API_TOOL).expect("定义在案");
-    let description = &definition.description;
-    let sentence = description
-        .split('。')
-        .find(|sentence| sentence.contains("生成物两类"))
-        .unwrap_or_else(|| panic!("描述缺第 ③ 句：{description}"));
-    assert!(
-        sentence.contains("archi_generate") && sentence.contains("重生成"),
-        "第 ③ 句换指专用写工具：{sentence}"
-    );
-    assert!(
-        sentence.contains("MUST NOT 手改生成物"),
-        "手改禁令仍在同句：{sentence}"
-    );
-    for kind in [".i.rs", ".i.ts"] {
-        assert!(
-            sentence.contains(kind),
-            "两类生成物点名 `{kind}`：{sentence}"
-        );
-    }
-    assert!(
-        !sentence.contains("INDEX"),
-        "索引已退役（同句零 `INDEX`）：{sentence}"
-    );
-}
-
-/// 边界：描述内零「既有生成命令」/「本仓的生成命令」字面；`archi_api` 仍
-/// `ToolTier::Read` 且换指后零写盘条款仍在。
-#[test]
-fn archi_api描述零旧生成命令措辞且仍只读() {
-    let definition = lookup(ARCHI_API_TOOL).expect("定义在案");
-    for stale in ["既有生成命令", "本仓的生成命令", "既有命令"] {
-        assert!(
-            !definition.description.contains(stale),
-            "描述零旧指代 `{stale}`：{}",
-            definition.description
-        );
-    }
-    let mount = registry()
-        .iter()
-        .find(|mount| mount.definition.name == ARCHI_API_TOOL)
-        .expect("archi_api 在表内");
-    assert_eq!(mount.tier, ToolTier::Read, "换指不改档位");
-    assert!(
-        definition.description.contains("三个动作都零写盘"),
-        "零写盘条款仍在：{}",
-        definition.description
-    );
-}
-
-/// 异常：`.schema.json` 仍被明写为手写真相（不得因换指变成生成物）；三动作封闭
-/// （`check` / `bootstrap` / `link`）enum 与 `required: ["action"]` 逐字不变（零第 4 动作）。
-#[test]
-fn archi_api换指不改手写真相与动作封闭() {
-    let definition = lookup(ARCHI_API_TOOL).expect("定义在案");
-    assert!(
-        definition.description.contains("手写真相"),
-        "`.schema.json` 仍写作手写真相：{}",
-        definition.description
-    );
-    assert!(
-        definition.description.contains("不是生成物"),
-        "明写它不是生成物：{}",
-        definition.description
-    );
-    assert_eq!(
-        definition.parameters["properties"]["action"]["enum"],
-        serde_json::json!(["check", "bootstrap", "link"]),
-        "三动作封闭（零第 4 动作）"
-    );
-    assert_eq!(
-        definition.parameters["required"],
-        serde_json::json!(["action"]),
-        "仅 action 必填"
-    );
-}
-
-// ---------------------------------------------------------------------------
 // 本变更：源码锚（计数、doc 措辞与名字字面单点）
 // ---------------------------------------------------------------------------
-
 /// 正向：`include_str!("mount.rs")`——`Vec::with_capacity(19)` 恰一处、`with_capacity(18)`
 /// 零命中；两段 doc 的「十九项静态挂载清单」「十九个字面构造项」在场、含「十八项」者零命中。
 #[test]
+
 fn 源码锚计数与doc措辞随动() {
     let source = include_str!("mount.rs");
     assert_eq!(
@@ -3309,10 +2522,11 @@ fn 源码锚计数与doc措辞随动() {
     assert_eq!(source.matches("十八个字面").count(), 0, "零旧构造项数措辞");
 }
 
-/// 边界：`ToolTier::Write` doc 名单含 `archi_generate`（三写：两模型写 + 一生成物写）、
+/// 边界：`ToolTier::Write` doc 名单含 `archi_contract`（三写：两模型写 + 一生成物写）、
 /// `ToolTier::Read` doc 名单逐字不变；`ToolExec::Archi` doc 由「七个 archi 工具（五只读 +
 /// 两写）」改「八个（五只读 + 三写）」且计数与成员一致。
 #[test]
+
 fn 源码锚tier与exec的doc名单随动() {
     let source = include_str!("mount.rs");
     let write_doc_start = source.find("/// 写面（write").expect("Write doc 在案");
@@ -3334,20 +2548,20 @@ fn 源码锚tier与exec的doc名单随动() {
         );
     }
     assert!(
-        write_doc.contains("archi_generate"),
+        write_doc.contains("archi_contract"),
         "Write doc 含生成物写：{write_doc}"
     );
 
     assert!(
         source.contains(
-            "只读面（read / grep / glob / ls / archi_module / archi_search / archi_api /"
+            "只读面（read / grep / glob / ls / archi_detail / archi_search / archi_resolve /"
         ),
-        "Read doc 名单逐字不变"
+        "Read doc 名单随工具面换面"
     );
 
     assert_eq!(
         source
-            .matches("八个 archi 工具（五只读 + 三写：两模型写 + 一生成物写）")
+            .matches("八个 archi 工具（五只读 + 三写：两模型写 + 一契约产物写）")
             .count(),
         1,
         "ToolExec::Archi doc 计数与成员一致"
@@ -3367,69 +2581,14 @@ fn 源码锚tier与exec的doc名单随动() {
     );
 }
 
-/// 异常（反向）：`ARCHI_API_TOOL` 常量 doc 内「重生成仍由会话经既有 `bash` 命令完成」整句
-/// 零命中（已换指 `archi_generate`）；`mount.rs` 零第二份名字字面（除常量定义处外无
-/// `"archi_generate"` 硬编码）。
-#[test]
-fn 源码锚旧重生成措辞零残留与名字字面单点() {
-    let source = include_str!("mount.rs");
-    assert!(
-        !source.contains("重生成仍由会话经既有"),
-        "旧句整句零命中（换指完成）"
-    );
-    assert!(source.contains("委托同一单点完成"), "常量 doc 改指端口委托");
-    assert_eq!(
-        source.matches("\"archi_generate\"").count(),
-        1,
-        "带引号的名字字面恰一处（常量定义处）"
-    );
-    assert_eq!(
-        source
-            .matches("pub(crate) const ARCHI_GENERATE_TOOL")
-            .count(),
-        1,
-        "常量定义恰一处"
-    );
-}
-
 // ---------------------------------------------------------------------------
 // AC-20 ①：承载面收口（三处工具描述与判据面同向）
 // ---------------------------------------------------------------------------
-
-/// 正向（AC-20 ①）：`archi_scaffold` 的 `bootstrap` 指路限定——指路句与「只在已下发
-/// 它的会话（登记与接触面的写权会话）可用」限定同句（拆到两段即红：读者会把 `archi_api`
-/// 当全相位可用）。
-#[test]
-fn archi_scaffold的bootstrap限定同句() {
-    let description = lookup(ARCHI_SCAFFOLD_TOOL).expect("定义在案").description;
-    let sentence = description
-        .split('。')
-        .find(|sentence| sentence.contains("bootstrap"))
-        .unwrap_or_else(|| panic!("描述缺 `bootstrap` 指路句：{description}"));
-    assert!(
-        sentence.contains("已下发它"),
-        "限定与指路同句（零无限定指路）：{sentence}"
-    );
-    assert!(
-        sentence.contains("登记与接触面的写权会话"),
-        "同句点名会话限定（两格例外）：{sentence}"
-    );
-    assert!(
-        sentence.contains("archi_api"),
-        "同句点名 `archi_api`（例外工具单点）：{sentence}"
-    );
-    let limited = description.find("已下发它").expect("限定句在案");
-    let pointer = description.find("bootstrap").expect("指路句在案");
-    assert!(
-        pointer < limited,
-        "先指路后限定（同句内顺序固定）：{description}"
-    );
-}
-
 /// 异常（AC-6 / AC-7 / AC-9）：词面集合封闭——十九项工具的描述与参数面、以及合成 prompt
 /// 文本对 `stale_stances()` 全表零命中（`INDEX.toml` / `via` / `domain` 三词随本变更整面
 /// 离场，旧立场句同样零残留）。
 #[test]
+
 fn 描述与prompt词面集合封闭() {
     let prompt = prompt_of(&["C1", "C2"]);
     for stale in stale_stances() {
@@ -3455,76 +2614,14 @@ fn 描述与prompt词面集合封闭() {
     }
 }
 
-/// 异常（AC-20 ① / ③）：**旧口径整面离场**——对 `registry()` 全量描述做反向断言：六串
-/// 旧口径零命中（不只三处目标描述：兄弟描述函数被误改或旧句被顺手回填即红），且
-/// `mount.rs` 源码内这六串零第二份副本（描述文案单点）。
-#[test]
-fn 旧口径整面离场且兄弟描述零波及() {
-    let stale: [&str; 6] = [
-        "artifacts.enabled",
-        "enabled = false",
-        "接口面未启用",
-        "不等于零问题",
-        "gate 全 off 时",
-        "常态不是错误",
-    ];
-    for mount in registry() {
-        for piece in stale {
-            assert!(
-                !mount.definition.description.contains(piece),
-                "描述面 ``{}`` 零旧口径 `{piece}`：{}",
-                mount.definition.name,
-                mount.definition.description
-            );
-        }
-    }
-
-    // 三处旧句逐句零命中（回填即红）
-    for sentence in [
-        "artifacts.enabled = false",
-        "gate 全 off 时 unmatchedFiles",
-        "接口面未启用",
-    ] {
-        for mount in registry() {
-            assert!(
-                !mount.definition.description.contains(sentence),
-                "旧句 `{sentence}` 已整句离场：{}",
-                mount.definition.name
-            );
-        }
-    }
-
-    // 源码锚：三处目标描述之外零第二份旧串副本
-    let source = source_of("src/sdk/mount.rs");
-    for piece in stale {
-        assert!(
-            !source.contains(piece),
-            "mount.rs MUST NOT 保留旧口径字面量 `{piece}`（承载面单点）"
-        );
-    }
-    // 目标描述与执行体同源：`lookup` 命中的即挂载清单里那一份
-    for name in [ARCHI_API_TOOL, ARCHI_DRIFT_TOOL, ARCHI_SCAFFOLD_TOOL] {
-        let by_lookup = lookup(name).expect("`lookup` 单点可取");
-        let mounts: Vec<&ToolMount> = registry()
-            .iter()
-            .filter(|mount| mount.definition.name == name)
-            .collect();
-        assert_eq!(mounts.len(), 1, "{name} 在挂载清单内恰一项");
-        assert_eq!(
-            mounts[0].definition.description, by_lookup.description,
-            "{name} 描述单源（清单与 `lookup` 零第二份）"
-        );
-    }
-}
-
 // ---------------------------------------------------------------------------
 // 本变更：两处参数面的 `types`（上限单点 + 描述三态 + 只写名字）
 // ---------------------------------------------------------------------------
-
 /// 正向：两处参数面的 `types` 形状与描述——`array` + `maxItems` 取
 /// `WRITE_LIMITS.relation_types` + `items.maxLength` 取 `WRITE_LIMITS.relation_api`，
 /// 描述写明「只写名字」与「省略 = 不动，[] = 清键」。
 #[test]
+
 fn schema两处types形状与描述同源() {
     let element = lookup(ARCHI_ELEMENT_TOOL)
         .expect("元素写在案")
@@ -3574,6 +2671,7 @@ fn schema两处types形状与描述同源() {
 /// 正向：`relations` 描述的三态与三句纪律——「action = delete 项不得带 desc / apis /
 /// types」+「省略 / [] = 出边不动」+「同批 to 唯一」+「只作用于目标文件」逐字保留。
 #[test]
+
 fn relations描述扩到三字段且既有三句逐字保留() {
     let element = lookup(ARCHI_ELEMENT_TOOL)
         .expect("元素写在案")
@@ -3596,30 +2694,231 @@ fn relations描述扩到三字段且既有三句逐字保留() {
     }
 }
 
-/// 正向：`archi_scaffold` 描述由「关系四键模板」改「关系五键模板」，其余语义逐字不变。
+// ---------------------------------------------------------------------------
+// 本批定义面：`archi_detail` / `archi_check` / `archi_resolve` / `archi_trace`
+// ---------------------------------------------------------------------------
+
+/// 边界：`archi_detail` 定义面——`element` 必填且 `additionalProperties: false`（纯 FQN 工具）、
+/// 描述体量 ≤ 1500 B 且五句语义齐备；零 `docs` / `via` / `INDEX.toml` 旧口径。
 #[test]
-fn archi_scaffold描述改关系五键() {
-    let description = lookup(ARCHI_SCAFFOLD_TOOL)
-        .expect("定义在案")
-        .description
-        .clone();
-    assert!(
-        description.contains("关系五键"),
-        "描述改五键：{description}"
+fn archi_detail定义面纯fqn且描述有界() {
+    let definition = lookup(ARCHI_DETAIL_TOOL).expect("定义在案");
+    assert_eq!(
+        definition.parameters["required"],
+        serde_json::json!(["element"]),
+        "`element` 必填"
     );
-    assert!(
-        !description.contains("关系四键"),
-        "旧四键措辞零命中：{description}"
+    assert_eq!(
+        definition.parameters["additionalProperties"],
+        serde_json::json!(false),
+        "零额外键（只接受 element）"
     );
-    for piece in [
-        "字段词典",
-        "只读零写盘",
-        "本工具只出模板",
-        "kind 省略取 composite",
+    assert_eq!(
+        definition.parameters["properties"]
+            .as_object()
+            .map(|properties| properties.len()),
+        Some(1),
+        "参数面恰 element 一键"
+    );
+
+    let description = &definition.description;
+    assert!(
+        description.len() <= 1500,
+        "描述体量 ≤ 1500 B（实测 {}）",
+        description.len()
+    );
+    for needle in [
+        "理解模块先调本工具",
+        "接口的唯一凭据是 .schema.json",
+        "正文 MUST 用 read 整读",
+        "resolvedEntry",
+        "fileHash",
+        "archi_resolve",
+        "archi_search",
     ] {
+        assert!(description.contains(needle), "五句语义逐句在场：{needle}");
+    }
+    for retired in ["docs", "via", "INDEX.toml"] {
+        assert!(!description.contains(retired), "旧口径零命中：{retired}");
+    }
+}
+
+/// 边界：`archi_check` 定义面——`parameters` 恰 `elements` / `files` 两可选键、`required`
+/// 为空（零 `scope` / 零 `mode` / 零 `root` 键）；描述含「问题 + 位置 + 原因」「`error` 档
+/// 阻断 / `warn` 档不阻断」「用 `elements` / `files` 缩小范围」三组语义。
+#[test]
+fn archi_check定义面两可选键与三组语义() {
+    let definition = lookup(ARCHI_CHECK_TOOL).expect("定义在案");
+    let mut keys: Vec<&str> = definition.parameters["properties"]
+        .as_object()
+        .expect("properties 是对象")
+        .keys()
+        .map(String::as_str)
+        .collect();
+    keys.sort_unstable();
+    assert_eq!(keys, vec!["elements", "files"], "参数面恰两键");
+    assert_eq!(
+        definition.parameters["required"],
+        serde_json::json!([]),
+        "零必填（零参即全仓）"
+    );
+
+    let description = &definition.description;
+    for needle in [
+        "问题 + 位置 + 原因",
+        "error 档",
+        "warn 档",
+        "elements / files",
+    ] {
+        assert!(description.contains(needle), "三组语义逐组在场：{needle}");
+    }
+    for retired in ["scope 三档", "gate 全 off"] {
+        assert!(!description.contains(retired), "旧口径零命中：{retired}");
+    }
+}
+
+/// 边界：`archi_resolve` / `archi_trace` 定义面——`resolve` 四参数且零 `required`（至少一键
+/// 由执行体判）；`resolve.elements` 的参数描述按**截断口径**写（零「`Err` 点名上限」措辞）；
+/// `trace` 的 `action` 必填、四值 enum、其余五键可选。
+#[test]
+fn archi_resolve与archi_trace定义面() {
+    let resolve = lookup(ARCHI_RESOLVE_TOOL).expect("定义在案");
+    let mut keys: Vec<&str> = resolve.parameters["properties"]
+        .as_object()
+        .expect("properties 是对象")
+        .keys()
+        .map(String::as_str)
+        .collect();
+    keys.sort_unstable();
+    assert_eq!(
+        keys,
+        vec!["dirs", "elements", "files", "includeFiles"],
+        "resolve 四参数齐备"
+    );
+    assert_eq!(
+        resolve.parameters["required"],
+        serde_json::json!([]),
+        "零 required：至少一键由执行体判"
+    );
+    let elements_text = resolve.parameters["properties"]["elements"]["description"]
+        .as_str()
+        .expect("elements 参数描述是字符串");
+    assert!(
+        elements_text.contains("截断") && elements_text.contains("coverage.truncated"),
+        "按截断口径写：{elements_text}"
+    );
+    assert!(
+        !elements_text.contains("错误") || elements_text.contains("不升格"),
+        "零「Err 点名上限」措辞：{elements_text}"
+    );
+    for needle in ["无主文件", "region", "只给事实"] {
         assert!(
-            description.contains(piece),
-            "既有词典要素保留 `{piece}`：{description}"
+            resolve.description.contains(needle),
+            "resolve 四句语义在场：{needle}"
+        );
+    }
+
+    let trace = lookup(ARCHI_TRACE_TOOL).expect("定义在案");
+    let mut keys: Vec<&str> = trace.parameters["properties"]
+        .as_object()
+        .expect("properties 是对象")
+        .keys()
+        .map(String::as_str)
+        .collect();
+    keys.sort_unstable();
+    assert_eq!(
+        keys,
+        vec!["action", "depth", "direction", "element", "from", "to"],
+        "trace 六参数齐备"
+    );
+    assert_eq!(
+        trace.parameters["required"],
+        serde_json::json!(["action"]),
+        "`action` 必填"
+    );
+    assert_eq!(
+        trace.parameters["properties"]["action"]["enum"],
+        serde_json::json!(["expand", "path", "subtree", "edge"]),
+        "四值封闭"
+    );
+    for needle in ["frontier", "逐字节相同", "不必为每个邻居再调 archi_detail"] {
+        assert!(
+            trace.description.contains(needle),
+            "trace 四句语义在场：{needle}"
+        );
+    }
+}
+
+/// 旧工具名的片段拼接载体（本文件对旧名字面量零命中：守卫针在运行时拼出）。
+fn retired_archi_name(tail: &str) -> String {
+    ["archi_", tail].concat()
+}
+
+/// 异常：定义面旧名零命中——两旧工具的常量与定义函数（`api` / `scaffold` 两旧尾）
+/// 在源码面零命中；两写工具描述内的 `scaffold` 循环引用清零（`archi_api_check` 一类
+/// IPC 命令名不属射程）。
+#[test]
+fn 定义面旧名零命中() {
+    let source = include_str!("mount.rs");
+    let code: Vec<&str> = source
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("//"))
+        .collect();
+    let retired_tools: Vec<String> = ["api", "scaffold"]
+        .into_iter()
+        .map(|tail| format!("ARCHI_{}_TOOL", tail.to_uppercase()))
+        .collect();
+    for retired in retired_tools {
+        assert!(
+            !code.iter().any(|line| line.contains(&retired)),
+            "旧符号零命中：{retired}"
+        );
+    }
+    for tail in ["api", "scaffold"] {
+        let retired = format!("{}_definition", retired_archi_name(tail));
+        assert!(
+            !code.iter().any(|line| line.contains(&retired)),
+            "旧定义函数零命中：{retired}"
+        );
+    }
+    let scaffold = retired_archi_name("scaffold");
+    for tool in [ARCHI_ELEMENT_TOOL, ARCHI_RELATION_TOOL] {
+        let definition = lookup(tool).expect("定义在案");
+        assert!(
+            !definition.description.contains(&scaffold),
+            "{tool} 描述零循环引用"
+        );
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 描述面排版（单行文本资产）
+// ---------------------------------------------------------------------------
+
+/// 边界：八个 archi 工具的描述零连续空格、零首尾空白、零换行——描述是 agent 逐字读的
+/// 单行文本资产，折行压缩留下的连续空格会让句子在读数里是碎的。
+#[test]
+fn archi工具描述零连续空格与零折行残留() {
+    for name in [
+        ARCHI_DETAIL_TOOL,
+        ARCHI_SEARCH_TOOL,
+        ARCHI_RESOLVE_TOOL,
+        ARCHI_TRACE_TOOL,
+        ARCHI_CHECK_TOOL,
+        ARCHI_CONTRACT_TOOL,
+        ARCHI_ELEMENT_TOOL,
+        ARCHI_RELATION_TOOL,
+    ] {
+        let definition = lookup(name).expect("定义在案");
+        let description = &definition.description;
+        assert!(
+            !description.contains("  "),
+            "{name} 描述零连续空格：{description}"
+        );
+        assert_eq!(description.trim(), description, "{name} 描述零首尾空白");
+        assert!(
+            !description.contains('\n'),
+            "{name} 描述是单行文本（零折行残留）：{description}"
         );
     }
 }

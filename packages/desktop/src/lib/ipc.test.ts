@@ -1328,7 +1328,7 @@ const ARCHI_STRING_PATHS: ReadonlyArray<[string, string[]]> = [
   ['scan.excluded[0].rule', ['scan', 'excluded', '0', 'rule']],
 ];
 
-/** `ArchiDriftKind` 九值（前六值序不变；两范围判据后追加 `globImport`）。 */
+/** `ArchiDriftKind` 十值（前六值序不变；两范围判据后追加 `apiWithoutPath` 与 `globImport`）。 */
 const ARCHI_DRIFT_KINDS = [
   'undeclaredDependency',
   'pathNotFound',
@@ -1338,6 +1338,7 @@ const ARCHI_DRIFT_KINDS = [
   'unusedDeclaration',
   'siblingOverlap',
   'ancestorContainment',
+  'apiWithoutPath',
   'globImport',
 ] as const;
 
@@ -1418,8 +1419,15 @@ describe('ipc archi_drift：枚举词面与可空位', () => {
     }
   });
 
-  it('九值词表封闭：词外小写变体与旧值 undeclared_dependency 一律 parse 失败', () => {
-    for (const kind of ['unfulfilleddeclaration', 'unuseddeclaration', 'undeclared_dependency']) {
+  it('十值词表封闭：词外小写变体与两个旧值（含 ambiguousOwner）一律 parse 失败', () => {
+    for (const kind of [
+      'unfulfilleddeclaration',
+      'unuseddeclaration',
+      'undeclared_dependency',
+      'ambiguousOwner',
+      'apiwithoutpath',
+      'globimport',
+    ]) {
       expect(parsesReport(reportWith(['errors', '0', 'kind'], kind))).toBe(false);
     }
   });
@@ -1675,6 +1683,16 @@ function zodLiteralsOf(source: string, name: string): string[] {
   return [...block.matchAll(/z\.literal\("([^"]+)"\)/g)].map((match) => match[1]!);
 }
 
+/** 生成物的 `export type <名> = "a" | "b";` 联合字面量（注释剔除后按声明序）。 */
+function unionLiteralsOf(source: string, name: string): string[] {
+  const marker = `export type ${name} =`;
+  const start = source.indexOf(marker);
+  if (start < 0) throw new Error(`未找到 ${name} 联合类型声明`);
+  const end = source.indexOf(';', start);
+  const block = source.slice(start + marker.length, end).replace(/\/\*\*[\s\S]*?\*\//g, '');
+  return [...block.matchAll(/"([^"]+)"/g)].map((match) => match[1]!);
+}
+
 /** 生成物全文（vitest 以包根为 cwd，`src/**` 为稳定相对面）。 */
 function generatedSource(relative: string): string {
   return readFileSync(resolve(process.cwd(), relative), 'utf8');
@@ -1780,7 +1798,7 @@ describe('ipc 生成绑定面：两种退役类型零定义', () => {
     }
   });
 
-  it('生成物的 ArchiDriftKind 九值且前六值序不变（两范围判据后追加 globImport）', () => {
+  it('生成物的 ArchiDriftKind 十值且前六值序不变（两范围判据后追加两类）', () => {
     const literals = zodLiteralsOf(
       generatedSource('src/types/generated/bindings.zod.ts'),
       'ArchiDriftKind',
@@ -1795,8 +1813,40 @@ describe('ipc 生成绑定面：两种退役类型零定义', () => {
       'unfulfilledDeclaration',
       'unusedDeclaration',
     ]);
-    expect(literals.slice(6)).toEqual(['siblingOverlap', 'ancestorContainment', 'globImport']);
+    expect(literals.slice(6)).toEqual([
+      'siblingOverlap',
+      'ancestorContainment',
+      'apiWithoutPath',
+      'globImport',
+    ]);
     expect(literals).not.toContain('ambiguousOwner');
+  });
+
+  it('生成物的 ArchiDriftKind union 十值有序且与 zod literal 逐值相等', () => {
+    const union = unionLiteralsOf(
+      generatedSource('src/types/generated/bindings.ts'),
+      'ArchiDriftKind',
+    );
+
+    expect(union).toEqual([...ARCHI_DRIFT_KINDS]);
+    expect(union.slice(0, 8)).toEqual([
+      'undeclaredDependency',
+      'pathNotFound',
+      'noPath',
+      'undeclaredApi',
+      'unfulfilledDeclaration',
+      'unusedDeclaration',
+      'siblingOverlap',
+      'ancestorContainment',
+    ]);
+    expect(union.slice(8)).toEqual(['apiWithoutPath', 'globImport']);
+    expect(union).not.toContain('ambiguousOwner');
+    expect(new Set(union).size).toBe(10);
+
+    // 同一批生成物两面同源：union 字面量序 == zod literal 序（逐值相等）
+    expect(union).toEqual(
+      zodLiteralsOf(generatedSource('src/types/generated/bindings.zod.ts'), 'ArchiDriftKind'),
+    );
   });
 
   it('生成物的 ElementKind 三值 / FileTreeMark 四值（`domain` 与 `ambiguous` 零命中）', () => {

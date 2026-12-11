@@ -1204,7 +1204,7 @@ fn 定义面迁出_tools零定义式且经mount引用() {
         "fn definitions",
         "fn generic_definition",
         "fn vocabulary",
-        "fn archi_module_definition",
+        "fn archi_detail_definition",
         "fn archi_search_definition",
     ] {
         assert!(
@@ -1215,7 +1215,7 @@ fn 定义面迁出_tools零定义式且经mount引用() {
     for constant in [
         "const TOOL_NAMES",
         "const EXPLORE_NOTE_TOOL",
-        "const ARCHI_MODULE_TOOL",
+        "const ARCHI_DETAIL_TOOL",
         "const ARCHI_SEARCH_TOOL",
     ] {
         assert!(
@@ -1236,11 +1236,11 @@ fn 定义面迁出_tools零定义式且经mount引用() {
         "fn definitions",
         "fn generic_definition",
         "fn vocabulary",
-        "fn archi_module_definition",
+        "fn archi_detail_definition",
         "fn archi_search_definition",
         "const TOOL_NAMES",
         "const EXPLORE_NOTE_TOOL",
-        "const ARCHI_MODULE_TOOL",
+        "const ARCHI_DETAIL_TOOL",
         "const ARCHI_SEARCH_TOOL",
     ] {
         assert_eq!(
@@ -1411,18 +1411,18 @@ fn bash定义不出现长度约束类非期望形态() {
 // 架构只读工具面（archi 章节）：两布尔位子集表达 + schema + 沙箱面 + L1 收口
 // ---------------------------------------------------------------------------
 
-/// 三个架构只读工具名（与 `tools` 常量同源口径）。
+/// 三个架构只读工具名（与 `tools` 常量同源口径；坐标层替代了旧的接口面工具）。
 const ARCHI_NAMES: [&str; 3] = [
-    crate::sdk::mount::ARCHI_MODULE_TOOL,
+    crate::sdk::mount::ARCHI_DETAIL_TOOL,
     crate::sdk::mount::ARCHI_SEARCH_TOOL,
-    crate::sdk::mount::ARCHI_API_TOOL,
+    crate::sdk::mount::ARCHI_RESOLVE_TOOL,
 ];
 
 /// 注入面构造：七工具名 + 按位的 archi 工具名。
 fn archi_injections(module: bool, search: bool) -> SessionInjections {
     let mut names: Vec<String> = TOOL_NAMES.iter().map(|name| (*name).to_owned()).collect();
     if module {
-        names.push(crate::sdk::mount::ARCHI_MODULE_TOOL.to_owned());
+        names.push(crate::sdk::mount::ARCHI_DETAIL_TOOL.to_owned());
     }
     if search {
         names.push(crate::sdk::mount::ARCHI_SEARCH_TOOL.to_owned());
@@ -1457,7 +1457,7 @@ fn archi四组合按位追加两工具() {
             .collect();
         let mut expected: Vec<&str> = Vec::new();
         if module {
-            expected.push(crate::sdk::mount::ARCHI_MODULE_TOOL);
+            expected.push(crate::sdk::mount::ARCHI_DETAIL_TOOL);
         }
         if search {
             expected.push(crate::sdk::mount::ARCHI_SEARCH_TOOL);
@@ -1472,14 +1472,14 @@ fn archi四组合按位追加两工具() {
     }
 }
 
-/// 正向：两工具定义 schema 面（`element` 可选 / `query` 必填 + `scope` 三值）。
+/// 正向：两工具定义 schema 面（`element` 必填 / `query` 必填 + `scope` 三值）。
 #[test]
 fn archi两工具定义schema面() {
     let defs = defs(&archi_injections(true, true), "");
     let module = defs
         .iter()
-        .find(|def| def.name == crate::sdk::mount::ARCHI_MODULE_TOOL)
-        .expect("archi_module 定义在场");
+        .find(|def| def.name == crate::sdk::mount::ARCHI_DETAIL_TOOL)
+        .expect("archi_detail 定义在场");
     assert_eq!(module.parameters["type"], json!("object"));
     assert!(
         module.parameters["properties"]["element"]["type"] == json!("string"),
@@ -1487,8 +1487,8 @@ fn archi两工具定义schema面() {
     );
     assert_eq!(
         module.parameters["required"],
-        json!([]),
-        "element 可选（required 为空数组）"
+        json!(["element"]),
+        "element 必填（纯 FQN 工具）"
     );
     assert!(!module.description.is_empty(), "描述非空");
 
@@ -1651,47 +1651,51 @@ async fn cap_result两条调用点共用同一实现() {
 }
 
 // ---------------------------------------------------------------------------
-// 本变更：`archi_api` 的名字再导出与沙箱面（零路径分支）
+// 本变更：`archi_resolve` 的名字再导出与沙箱面（零路径分支）
 // ---------------------------------------------------------------------------
 
-/// 正向（AC-15 / 事实校准 2）：`tools::ARCHI_API_TOOL == "archi_api"`，与
-/// `mount::ARCHI_API_TOOL` 为同一常量（值相等）。
+/// 正向（AC-15 / 事实校准 2）：`tools::ARCHI_RESOLVE_TOOL == "archi_resolve"`，与
+/// `mount::ARCHI_RESOLVE_TOOL` 为同一常量（值相等）。
 #[test]
-fn archi_api名字再导出可见() {
-    assert_eq!(crate::sdk::tools::ARCHI_API_TOOL, "archi_api", "线值");
+fn archi_resolve名字再导出可见() {
     assert_eq!(
-        crate::sdk::tools::ARCHI_API_TOOL,
-        crate::sdk::mount::ARCHI_API_TOOL,
+        crate::sdk::tools::ARCHI_RESOLVE_TOOL,
+        "archi_resolve",
+        "线值"
+    );
+    assert_eq!(
+        crate::sdk::tools::ARCHI_RESOLVE_TOOL,
+        crate::sdk::mount::ARCHI_RESOLVE_TOOL,
         "两处同一常量（再导出，零第二份字面量）"
     );
 }
 
-/// 边界（AC-15）：`input_path("archi_api", …)` 在多种入参形态下恒 `None`（脏入参不
-/// panic）；元素名不得被当作路径入参外泄。
+/// 边界（AC-15）：`input_path("archi_resolve", …)` 在多种入参形态下恒 `None`（脏入参不
+/// panic）；元素名与文件清单不得被当作路径入参外泄。
 #[test]
-fn archi_api的input_path恒none() {
+fn archi_resolve的input_path恒none() {
     for input in [
         json!({}),
-        json!({ "action": "check" }),
+        json!({ "action": "expand" }),
         json!({ "element": "/etc/passwd" }),
         json!({ "action": "bootstrap", "element": "App.Auth", "path": "src/a.ts" }),
         json!(null),
         json!({ "file_path": 123 }),
     ] {
         assert_eq!(
-            crate::sdk::tools::input_path(crate::sdk::tools::ARCHI_API_TOOL, &input),
+            crate::sdk::tools::input_path(crate::sdk::tools::ARCHI_RESOLVE_TOOL, &input),
             None,
-            "archi_api 恒不进路径沙箱：{input}"
+            "archi_resolve 恒不进路径沙箱：{input}"
         );
     }
     // 反向判据：它不在七内建封闭集内（不是路径型工具）
     assert!(
-        !TOOL_NAMES.contains(&"archi_api"),
-        "archi_api 不在七内建名单"
+        !TOOL_NAMES.contains(&"archi_resolve"),
+        "archi_resolve 不在七内建名单"
     );
     let tier = crate::sdk::mount::registry()
         .iter()
-        .find(|mount| mount.definition.name == "archi_api")
+        .find(|mount| mount.definition.name == "archi_resolve")
         .map(|mount| mount.tier);
     assert_eq!(
         tier,
@@ -1715,14 +1719,14 @@ fn 五名扩六名专用工具统一不进路径沙箱且基准对照不变() {
         "pattern": "src/**/*.rs",
         "element": "App.Auth",
         "query": "auth",
-        "action": "check",
+        "action": "expand",
         "table": "phase",
         "where": [],
     });
     let mut special: Vec<&str> = ARCHI_NAMES.to_vec();
     special.push(crate::sdk::mount::DB_TABLES_TOOL);
     special.push(crate::sdk::mount::DB_QUERY_TOOL);
-    special.push(crate::sdk::mount::ARCHI_GENERATE_TOOL);
+    special.push(crate::sdk::mount::ARCHI_CONTRACT_TOOL);
     assert_eq!(special.len(), 6, "六名专用工具");
     for name in &special {
         assert_eq!(
@@ -1799,23 +1803,23 @@ fn db近似名落默认path分支() {
 }
 
 // ===========================================================================
-// 工具 description 的 `doc` 纪律（`archi_module` / `archi_search`）
+// 工具 description 的 `doc` 纪律（`archi_detail` / `archi_search`）
 // ===========================================================================
 
-/// 正向（AC-8）：`archi_module` 描述点名三资产分工（`doc` 单值 + 接口以 `.schema.json`
+/// 正向（AC-8）：`archi_detail` 描述点名三资产分工（`doc` 单值 + 接口以 `.schema.json`
 /// 为唯一凭据 + 生成物两条路径）；`archi_search` 描述点名检索语料是两条固定派生规则。
 #[test]
-fn archi_module描述含doc纪律两半() {
+fn archi_detail描述含doc纪律两半() {
     let defs = defs(&archi_injections(true, true), "");
     let module = defs
         .iter()
-        .find(|def| def.name == crate::sdk::mount::ARCHI_MODULE_TOOL)
-        .expect("archi_module 定义在场");
+        .find(|def| def.name == crate::sdk::mount::ARCHI_DETAIL_TOOL)
+        .expect("archi_detail 定义在场");
     for piece in [
-        "单值 doc",
-        "api.schemaPath",
-        "api.generatedPath",
-        "入口文档",
+        "doc 单值",
+        "键名即定义",
+        "文档（.md）无结构",
+        "resolvedEntry 给入口三态",
     ] {
         assert!(
             module.description.contains(piece),
@@ -1903,7 +1907,7 @@ fn 六名专用工具统一不进路径沙箱且基准对照不变() {
         "pattern": "src/**/*.rs",
         "element": "App.Auth",
         "query": "auth",
-        "action": "check",
+        "action": "expand",
         "table": "phase",
         "candidate": {"schema": "spec-driven"},
     });
@@ -2013,22 +2017,23 @@ fn 提案输出复用同一上限常量() {
 // 本变更：两写工具的路径沙箱面（`input_path` 恒 `None`）与常量同源再导出
 // ---------------------------------------------------------------------------
 
-/// 七 archi 工具名（五只读 + 两写）：两写工具虽有 `file` 入参，但落点由 `file` /
-/// 父元素推得，`input_path` 恒 `None`（不进路径沙箱改写面）。
-const ARCHI_SEVEN: [&str; 7] = [
-    crate::sdk::mount::ARCHI_MODULE_TOOL,
+/// 八 archi 工具名（五只读 + 三写）：三写工具虽有 `file` 入参或写盘端口，但
+/// `input_path` 恒 `None`（不进路径沙箱改写面）。
+const ARCHI_EIGHT: [&str; 8] = [
+    crate::sdk::mount::ARCHI_DETAIL_TOOL,
     crate::sdk::mount::ARCHI_SEARCH_TOOL,
-    crate::sdk::mount::ARCHI_API_TOOL,
-    crate::sdk::mount::ARCHI_DRIFT_TOOL,
-    crate::sdk::mount::ARCHI_SCAFFOLD_TOOL,
+    crate::sdk::mount::ARCHI_RESOLVE_TOOL,
+    crate::sdk::mount::ARCHI_TRACE_TOOL,
+    crate::sdk::mount::ARCHI_CHECK_TOOL,
     crate::sdk::mount::ARCHI_ELEMENT_TOOL,
     crate::sdk::mount::ARCHI_RELATION_TOOL,
+    crate::sdk::mount::ARCHI_CONTRACT_TOOL,
 ];
 
-/// 正向（穷举 7 名）：七 archi 名逐一 + 入参含 `path` / `file` ⇒ 全 `None`（`file`
+/// 正向（穷举 8 名）：八 archi 名逐一 + 入参含 `path` / `file` ⇒ 全 `None`（`file`
 /// 不被当作 `path` 提取，不进路径沙箱）。
 #[test]
-fn 七archi名恒不进沙箱() {
+fn 八archi名恒不进沙箱() {
     let input = json!({
         "element": "App.Auth",
         "path": "src/auth/README.md",
@@ -2037,8 +2042,8 @@ fn 七archi名恒不进沙箱() {
         "to": "App.Billing",
         "action": "upsert",
     });
-    assert_eq!(ARCHI_SEVEN.len(), 7, "七 archi 名");
-    for name in ARCHI_SEVEN {
+    assert_eq!(ARCHI_EIGHT.len(), 8, "八 archi 名");
+    for name in ARCHI_EIGHT {
         assert_eq!(
             input_path(name, &input),
             None,
@@ -2104,8 +2109,8 @@ fn 常量同源且doc随动() {
         "doc 措辞随动为八个 archi 工具"
     );
     assert!(
-        source.contains("五只读 + 三写：两模型写 + 一生成物写"),
-        "doc 点名三写的构成（两模型写 + 一生成物写）"
+        source.contains("五只读 + 三写：两模型写 + 一契约产物写"),
+        "doc 点名三写的构成（两模型写 + 一契约产物写）"
     );
     assert!(
         !source.contains("七个架构工具"),
@@ -2558,9 +2563,9 @@ fn 写闸接线单点且对外签名零改() {
 // ---------------------------------------------------------------------------
 
 /// 生成物写工具名（本体驻 `mount`，本模块经再导出消费）。
-const GENERATE_TOOL: &str = crate::sdk::mount::ARCHI_GENERATE_TOOL;
+const GENERATE_TOOL: &str = crate::sdk::mount::ARCHI_CONTRACT_TOOL;
 
-/// 正向：`input_path(archi_generate, {})` ⇒ `None`（无参数工具：root 取会话 cwd，入参
+/// 正向：`input_path(archi_contract, {})` ⇒ `None`（无参数工具：root 取会话 cwd，入参
 /// 里不带任何路径类字段）；对照 `read` 的基准臂不被改写。
 #[test]
 fn 生成物写工具input_path恒none() {
@@ -2602,16 +2607,16 @@ fn 生成物写工具幻觉入参恒none() {
     }
 }
 
-/// 异常：近名不享豁免——`archi_generate_x` / `archi_generate ` / `ARCHI_GENERATE` /
-/// `archi_generat` 仍走通用臂（含 `path` 时返回 `Some`，即精确名比较、零前缀嗅探）。
+/// 异常：近名不享豁免——`archi_contract_x` / `archi_contract ` / `ARCHI_CONTRACT` /
+/// `archi_contrac` 仍走通用臂（含 `path` 时返回 `Some`，即精确名比较、零前缀嗅探）。
 #[test]
 fn 生成物写工具近似名落默认path分支() {
     let input = json!({ "path": "src/a.ts" });
     for name in [
-        "archi_generate_x",
-        "archi_generate ",
-        "ARCHI_GENERATE",
-        "archi_generat",
+        "archi_contract_x",
+        "archi_contract ",
+        "ARCHI_CONTRACT",
+        "archi_contrac",
     ] {
         assert_eq!(
             input_path(name, &input),
@@ -2626,16 +2631,16 @@ fn 生成物写工具近似名落默认path分支() {
     }
 }
 
-/// 正向：常量同源单点——`crate::sdk::tools::ARCHI_GENERATE_TOOL` 与
-/// `crate::sdk::mount::ARCHI_GENERATE_TOOL` 同值同源（再导出，零第二份字面）。
+/// 正向：常量同源单点——`crate::sdk::tools::ARCHI_CONTRACT_TOOL` 与
+/// `crate::sdk::mount::ARCHI_CONTRACT_TOOL` 同值同源（再导出，零第二份字面）。
 #[test]
 fn 生成物写工具常量同源再导出() {
     assert_eq!(
-        crate::sdk::tools::ARCHI_GENERATE_TOOL,
-        crate::sdk::mount::ARCHI_GENERATE_TOOL,
+        crate::sdk::tools::ARCHI_CONTRACT_TOOL,
+        crate::sdk::mount::ARCHI_CONTRACT_TOOL,
         "再导出同源（常量单点）"
     );
-    assert_eq!(GENERATE_TOOL, "archi_generate", "线值逐字");
+    assert_eq!(GENERATE_TOOL, "archi_contract", "线值逐字");
 }
 
 /// 异常（源码锚）：`tools.rs` doc 由「七个架构工具（五只读 + 两写）」改「八个 archi 工具
@@ -2662,18 +2667,18 @@ fn 生成物写工具再导出名单与doc同源() {
     let block_end = block_start + source[block_start..].find("};").expect("再导出块收口");
     let block = &source[block_start..block_end];
     assert!(
-        block.contains("ARCHI_GENERATE_TOOL"),
+        block.contains("ARCHI_CONTRACT_TOOL"),
         "再导出名单含生成物写常量：{block}"
     );
     for name in [
-        "ARCHI_MODULE_TOOL",
+        "ARCHI_DETAIL_TOOL",
         "ARCHI_SEARCH_TOOL",
-        "ARCHI_API_TOOL",
-        "ARCHI_DRIFT_TOOL",
-        "ARCHI_SCAFFOLD_TOOL",
+        "ARCHI_RESOLVE_TOOL",
+        "ARCHI_TRACE_TOOL",
+        "ARCHI_CHECK_TOOL",
         "ARCHI_ELEMENT_TOOL",
         "ARCHI_RELATION_TOOL",
-        "ARCHI_GENERATE_TOOL",
+        "ARCHI_CONTRACT_TOOL",
         "DB_TABLES_TOOL",
         "DB_QUERY_TOOL",
         "PROPOSE_CONFIG_TOOL",
@@ -2712,4 +2717,61 @@ fn 射程说明零索引字面且五类在场() {
         doc.contains("校验单点") && doc.contains("archi::validate_schema"),
         "校验单点承诺逐字保留：{doc}"
     );
+}
+
+// ---------------------------------------------------------------------------
+// 名清单换面（八名再导出 · 旧名零命中）
+// ---------------------------------------------------------------------------
+
+/// 正向（名清单换面）：五个新名的常量在 `tools.rs` 再导出可见（编译期即判——名字不存在
+/// 本用例不成立），五个旧名的符号在**代码面**零命中（旧名不得留兼容壳 / 转发别名）；
+/// `input_path` 对八名恒 `None`（沙箱改写面原样返回，八名都不带路径参数）。
+#[test]
+fn tools再导出五新名且五旧名零命中() {
+    for (constant, value) in [
+        ("ARCHI_DETAIL_TOOL", crate::sdk::tools::ARCHI_DETAIL_TOOL),
+        ("ARCHI_CHECK_TOOL", crate::sdk::tools::ARCHI_CHECK_TOOL),
+        (
+            "ARCHI_CONTRACT_TOOL",
+            crate::sdk::tools::ARCHI_CONTRACT_TOOL,
+        ),
+        ("ARCHI_RESOLVE_TOOL", crate::sdk::tools::ARCHI_RESOLVE_TOOL),
+        ("ARCHI_TRACE_TOOL", crate::sdk::tools::ARCHI_TRACE_TOOL),
+    ] {
+        assert!(
+            value.starts_with("archi_"),
+            "{constant} 的线值形如 `archi_*`：{value}"
+        );
+        let definition =
+            crate::sdk::mount::lookup(value).unwrap_or_else(|| panic!("{constant} 应在挂载清单内"));
+        assert_eq!(
+            definition.name, value,
+            "{constant} 与挂载清单同源（零第二份字面量）"
+        );
+    }
+
+    let source = source_of("src/sdk/tools.rs");
+    let code: Vec<&str> = source
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("//"))
+        .collect();
+    for tail in ["MODULE", "DRIFT", "GENERATE", "API", "SCAFFOLD"] {
+        let retired = ["ARCHI_", tail, "_TOOL"].concat();
+        assert!(
+            !code.iter().any(|line| line.contains(&retired)),
+            "旧名零命中：{retired}"
+        );
+    }
+    assert_eq!(
+        ARCHI_EIGHT.len(),
+        8,
+        "input_path 的穷举面仍是八名（换面不增不减）"
+    );
+    for name in ARCHI_EIGHT {
+        assert_eq!(
+            input_path(name, &json!({ "path": "src/a.ts" })),
+            None,
+            "{name} 的 input_path 恒 None"
+        );
+    }
 }

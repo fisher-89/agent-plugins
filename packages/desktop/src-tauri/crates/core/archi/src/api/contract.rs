@@ -800,7 +800,7 @@ pub(crate) fn duplicate_key_error(file: &str, key: &str, offset: usize) -> ApiEr
     ))
 }
 
-/// ASCII 标识符判据（`[A-Za-z_][A-Za-z0-9_]*`）：**七族名字闸的唯一判据**，也是 `archi_api` 的 `link`
+/// ASCII 标识符判据（`[A-Za-z_][A-Za-z0-9_]*`）：**七族名字闸的唯一判据**，也是 `$ref` 末段的
 /// 动作对导出名的校验单点（MUST NOT 各写一份）。
 pub fn is_identifier(token: &str) -> bool {
     let mut characters = token.chars();

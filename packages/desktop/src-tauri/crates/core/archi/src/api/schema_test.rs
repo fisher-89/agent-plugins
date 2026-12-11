@@ -1210,7 +1210,7 @@ fn verify_defs取值校验排在既有规则之后() {
 // ---------------------------------------------------------------------------
 
 /// 异常（AC-2 / AC-5 源码自证）：`build_schema` 零命中（生成器不再产接口文件）；
-/// `SCHEMA_WRITER_NOTICE` 在场且含「手写接口真相」与 `archi_api` 的 `check` 自查。
+/// `SCHEMA_WRITER_NOTICE` 在场且含「手写接口真相」与 `archi_check` 自查。
 #[test]
 fn 生成器让位而注记分家() {
     let source = include_str!("schema.rs");
@@ -1220,7 +1220,7 @@ fn 生成器让位而注记分家() {
         "`build_schema` 已退役（接口文件是手写资产）"
     );
     let module = include_str!("mod.rs");
-    for needle in ["手写接口真相", "`archi_api` 的 `check`"] {
+    for needle in ["手写接口真相", "`archi_check`"] {
         assert!(
             module.contains(needle),
             "`SCHEMA_WRITER_NOTICE` 含 `{needle}`"
@@ -1229,6 +1229,71 @@ fn 生成器让位而注记分家() {
     assert!(
         module.matches("SCHEMA_WRITER_NOTICE").count() >= 2,
         "写者纪律注在案并被骨架使用"
+    );
+}
+
+/// 已改名的两个旧工具名（按片段拼接：本文件对整串零字面命中）。
+fn retired_archi_tools() -> Vec<String> {
+    ["api", "generate"]
+        .into_iter()
+        .map(|tail| ["archi_", tail].concat())
+        .collect()
+}
+
+/// 回归（文案换名面）：旧工具指路在**四头注释**与出路句里零残留——`dto.rs` 的
+/// `INTERFACE_UNREADABLE` 指路 `archi_check`、`schema.rs` 的两处 `ApiError::Contract`
+/// 按 `ref_relative(本元素, 目标元素)` 的规范形改述且「当前串 / 期望串」并列保留、
+/// `api/render.rs` / `api/contract.rs` / `model.rs` / `suggest.rs` 四份源码零旧工具名
+/// （`api` / `generate` 两旧尾，针由本文件片段拼出）。判据读**全文**（注释面同计数）：
+/// 换名只发生在注释里，剔掉注释即恒真、判不出残留。
+#[test]
+fn 文案换名面旧名零残留() {
+    let dto = include_str!("../dto.rs");
+    assert!(
+        dto.contains("`archi_check`"),
+        "`INTERFACE_UNREADABLE` 指路 `archi_check`"
+    );
+    let unreadable = dto
+        .lines()
+        .find(|line| line.starts_with("const INTERFACE_UNREADABLE"))
+        .expect("`INTERFACE_UNREADABLE` 在位");
+    assert!(
+        unreadable.contains("check"),
+        "`abstract_note` 的 `contains(\"check\")` 判据仍成立：{unreadable}"
+    );
+
+    let schema = include_str!("schema.rs");
+    assert_eq!(
+        schema.matches("ref_relative(本元素, 目标元素)").count(),
+        2,
+        "两处 `ApiError::Contract` 都改述「按规范形直接写」"
+    );
+    for needle in ["当前串", "期望串"] {
+        assert!(
+            schema.contains(needle),
+            "「当前串 / 期望串」并列逐字保留，缺 `{needle}`"
+        );
+    }
+
+    let renamed = [
+        ("api/render.rs", include_str!("render.rs")),
+        ("api/contract.rs", include_str!("contract.rs")),
+        ("model.rs", include_str!("../model.rs")),
+        ("suggest.rs", include_str!("../suggest.rs")),
+    ];
+    let retired = retired_archi_tools();
+    renamed.iter().for_each(|(file, source)| {
+        for name in &retired {
+            assert!(!source.contains(name), "{file} 零 `{name}`（注释面同计数）");
+        }
+    });
+    let retired_api_tool = retired
+        .iter()
+        .find(|name| name.ends_with("api"))
+        .expect("旧 `api` 工具名在载体内");
+    assert!(
+        !schema.contains(retired_api_tool.as_str()),
+        "`archi_schema` 生成片段内旧指路句零命中"
     );
 }
 

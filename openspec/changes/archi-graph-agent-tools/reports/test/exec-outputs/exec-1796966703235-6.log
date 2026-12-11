@@ -1,0 +1,75 @@
+$ pnpm run server:check && pnpm run bindings:export && pnpm run client:check
+$ cargo fmt --all --manifest-path src-tauri/Cargo.toml && cargo clippy --fix --allow-dirty --workspace --all-targets --manifest-path src-tauri/Cargo.toml
+    Checking agent v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-graph-agent-tools\packages\desktop\src-tauri\crates\core\agent)
+    Checking watch v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-graph-agent-tools\packages\desktop\src-tauri\crates\infra\watch)
+    Checking specta-zod v0.0.4 (D:\Projects\_worktrees\wps-claude-plugin\archi-graph-agent-tools\packages\desktop\src-tauri\crates\tools\specta-zod-patched)
+    Checking checks v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-graph-agent-tools\packages\desktop\src-tauri\crates\core\checks)
+    Checking archi v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-graph-agent-tools\packages\desktop\src-tauri\crates\core\archi)
+    Checking exec v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-graph-agent-tools\packages\desktop\src-tauri\crates\infra\exec)
+    Checking config v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-graph-agent-tools\packages\desktop\src-tauri\crates\core\config)
+    Checking foundation v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-graph-agent-tools\packages\desktop\src-tauri\crates\core\foundation)
+    Checking notification v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-graph-agent-tools\packages\desktop\src-tauri\crates\core\notification)
+    Checking agent-runtime v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-graph-agent-tools\packages\desktop\src-tauri\crates\infra\agent)
+    Checking archi-runtime v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-graph-agent-tools\packages\desktop\src-tauri\crates\infra\archi)
+    Checking checks-runtime v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-graph-agent-tools\packages\desktop\src-tauri\crates\infra\checks)
+    Checking vcs-runtime v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-graph-agent-tools\packages\desktop\src-tauri\crates\infra\vcs)
+    Checking orchestration v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-graph-agent-tools\packages\desktop\src-tauri\crates\core\orchestration)
+    Checking workflow v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-graph-agent-tools\packages\desktop\src-tauri\crates\core\workflow)
+    Checking store v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-graph-agent-tools\packages\desktop\src-tauri\crates\infra\store)
+    Checking dev-team v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-graph-agent-tools\packages\desktop\src-tauri)
+warning: doc list item without indentation
+    --> crates\core\workflow\src\write\phase_table_test.rs:4508:5
+     |
+4508 | /// 停下来说明冲突由用户裁决）；工具清单行仍只有 `archi_detail` /
+     |     ^
+     |
+     = help: if this is supposed to be its own paragraph, add a blank line
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#doc_lazy_continuation
+     = note: `#[warn(clippy::doc_lazy_continuation)]` on by default
+help: indent this line
+     |
+4508 | ///   停下来说明冲突由用户裁决）；工具清单行仍只有 `archi_detail` /
+     |     ++
+
+warning: doc list item without indentation
+    --> crates\core\workflow\src\write\phase_table_test.rs:4509:5
+     |
+4509 | /// `archi_check` / `archi_resolve`。
+     |     ^
+     |
+     = help: if this is supposed to be its own paragraph, add a blank line
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#doc_lazy_continuation
+help: indent this line
+     |
+4509 | ///   `archi_check` / `archi_resolve`。
+     |     ++
+
+warning: doc list item without indentation
+    --> crates\core\workflow\src\write\phase_table_test.rs:4838:5
+     |
+4838 | /// `archi_contract` / 写工具。
+     |     ^
+     |
+     = help: if this is supposed to be its own paragraph, add a blank line
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#doc_lazy_continuation
+help: indent this line
+     |
+4838 | ///   `archi_contract` / 写工具。
+     |     ++
+
+warning: `workflow` (lib test) generated 3 warnings
+    Checking export-bindings v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-graph-agent-tools\packages\desktop\src-tauri\crates\tools\export-bindings)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 39.10s
+$ cargo run --quiet -p export-bindings --manifest-path src-tauri/Cargo.toml && pnpm run bindings:zod-check
+[zod-bindings] degraded: agentStart.onEvent — channel: 非 JSON 可表达，跳过值校验
+[zod-bindings] degraded: agentSessionWatch.onEvent — channel: 非 JSON 可表达，跳过值校验
+[zod-bindings] degraded: changeFlowStart.onEvent — channel: 非 JSON 可表达，跳过值校验
+[zod-bindings] degraded: changeFlowWatch.onEvent — channel: 非 JSON 可表达，跳过值校验
+[zod-bindings] degraded: watchSubscribe.onEvent — channel: 非 JSON 可表达，跳过值校验
+[zod-bindings] degraded: notificationSubscribe.onEvent — channel: 非 JSON 可表达，跳过值校验
+$ tsc --noEmit -p tsconfig.zod.json
+$ vp check --fix && knip
+[1m[94mpass:[39m[0m Formatting completed for checked files [2m(3.1s)[0m
+[1m[94mpass:[39m[0m Found no warnings, lint errors, or type errors in 290 files [2m(1.5s, 16 threads)[0m
+Configuration hints (1)
+src/**/*.i.ts    knip.json  Remove from ignore

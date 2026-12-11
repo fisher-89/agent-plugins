@@ -3447,7 +3447,7 @@ fn archi_bits(injections: &agent::SessionInjections) -> Option<(bool, bool)> {
     let names = injections.tools.as_deref().unwrap_or_default();
     let module = names
         .iter()
-        .any(|name| name == crate::sdk::mount::ARCHI_MODULE_TOOL);
+        .any(|name| name == crate::sdk::mount::ARCHI_DETAIL_TOOL);
     let search = names
         .iter()
         .any(|name| name == crate::sdk::mount::ARCHI_SEARCH_TOOL);
@@ -3457,14 +3457,14 @@ fn archi_bits(injections: &agent::SessionInjections) -> Option<(bool, bool)> {
     }
 }
 
-/// `archi_api` 名的在场形态（第三位；与上面两位独立计数）。
-fn api_bit(injections: &agent::SessionInjections) -> bool {
+/// `archi_resolve` 名的在场形态（坐标层；`detail ⇒ resolve` 不变量使它常与首位同步）。
+fn resolve_bit(injections: &agent::SessionInjections) -> bool {
     injections
         .tools
         .as_deref()
         .unwrap_or_default()
         .iter()
-        .any(|name| name == crate::sdk::mount::ARCHI_API_TOOL)
+        .any(|name| name == crate::sdk::mount::ARCHI_RESOLVE_TOOL)
 }
 
 /// 异常：矩阵外相位 / role → `SessionInjections::default()`（零 archi 工具），不 Err。
@@ -3914,7 +3914,16 @@ fn 零toolset概念且矩阵来源为名字清单() {
         1,
         "矩阵单源返回工具名字清单（零枚举 / 零 toolset 中间态）"
     );
-    for constant in ["ARCHI_MODULE_TOOL", "ARCHI_SEARCH_TOOL", "ARCHI_API_TOOL"] {
+    for constant in [
+        "ARCHI_DETAIL_TOOL",
+        "ARCHI_SEARCH_TOOL",
+        "ARCHI_RESOLVE_TOOL",
+        "ARCHI_TRACE_TOOL",
+        "ARCHI_CHECK_TOOL",
+        "ARCHI_CONTRACT_TOOL",
+        "ARCHI_ELEMENT_TOOL",
+        "ARCHI_RELATION_TOOL",
+    ] {
         assert_eq!(
             OWN.matches(&format!("names.push(mount::{constant});"))
                 .count(),
@@ -3968,7 +3977,7 @@ fn finish位与矩阵解耦_决策会话恒持收口档位() {
         "矩阵未命中 → 工具面为七内建 + 两 DB 名（零 archi 名）"
     );
 
-    // 对照臂：evaluator 命中矩阵（code-review）→ 七内建 + archi_module + archi_api，
+    // 对照臂：evaluator 命中矩阵（code-review）→ 七内建 + archi_detail + archi_resolve，
     // finish 位同为 EvaluatorChecklist（两判据独立）
     let injections = injections_of("change", Some("c/code-review/evaluator/1"));
     assert_eq!(
@@ -3978,11 +3987,11 @@ fn finish位与矩阵解耦_决策会话恒持收口档位() {
     assert_eq!(
         archi_bits(&injections),
         Some((true, false)),
-        "对照：矩阵命中 archi_module（无 archi_search）"
+        "对照：矩阵命中 archi_detail（无 archi_search）"
     );
     assert!(
-        api_bit(&injections),
-        "同轮另命中 archi_api（C11 的接口面读数）"
+        resolve_bit(&injections),
+        "同轮另命中 archi_resolve（detail ⇒ resolve 不变量）"
     );
 }
 
@@ -4098,20 +4107,20 @@ fn 装配archi臂ask位generic且十五名与preamble在场() {
         assert_eq!(
             archi_bits(&injections),
             Some((true, true)),
-            "module / search 双开"
+            "detail / search 双开"
         );
-        assert!(api_bit(&injections), "archi 臂 api 名在场");
+        assert!(resolve_bit(&injections), "archi 臂含 archi_resolve");
         assert!(
             names
                 .iter()
-                .any(|name| name == crate::sdk::mount::ARCHI_DRIFT_TOOL),
-            "archi 臂含 archi_drift"
+                .any(|name| name == crate::sdk::mount::ARCHI_CHECK_TOOL),
+            "archi 臂含 archi_check"
         );
         assert!(
             names
                 .iter()
-                .any(|name| name == crate::sdk::mount::ARCHI_SCAFFOLD_TOOL),
-            "archi 臂含 archi_scaffold"
+                .any(|name| name == crate::sdk::mount::ARCHI_TRACE_TOOL),
+            "archi 臂含 archi_trace"
         );
     }
 }
@@ -4471,7 +4480,7 @@ async fn compose_turn的ask_port两形态均贯通执行体() {
 /// （按位追加、不占名字清单）。
 #[tokio::test(start_paused = true)]
 async fn 装配产物真实驱动_change来源runstarted含ask工具() {
-    use crate::sdk::mount::{ARCHI_API_TOOL, ARCHI_DRIFT_TOOL, ARCHI_MODULE_TOOL};
+    use crate::sdk::mount::{ARCHI_CHECK_TOOL, ARCHI_DETAIL_TOOL, ARCHI_RESOLVE_TOOL};
 
     let env = DualEnv::new("drive-change-ask");
     let stores = env.stores();
@@ -4514,9 +4523,9 @@ async fn 装配产物真实驱动_change来源runstarted含ask工具() {
     let expected: Vec<String> = TOOL_NAMES
         .iter()
         .map(|name| (*name).to_owned())
-        .chain(std::iter::once(ARCHI_MODULE_TOOL.to_owned()))
-        .chain(std::iter::once(ARCHI_API_TOOL.to_owned()))
-        .chain(std::iter::once(ARCHI_DRIFT_TOOL.to_owned()))
+        .chain(std::iter::once(ARCHI_DETAIL_TOOL.to_owned()))
+        .chain(std::iter::once(ARCHI_RESOLVE_TOOL.to_owned()))
+        .chain(std::iter::once(ARCHI_CHECK_TOOL.to_owned()))
         .chain(std::iter::once(DB_TABLES_TOOL.to_owned()))
         .chain(std::iter::once(DB_QUERY_TOOL.to_owned()))
         .chain(std::iter::once("ask_user_question".to_owned()))
@@ -5373,14 +5382,14 @@ async fn compose_turn门面链接入efforts后_new会话open照常成功() {
 /// 下发序）。
 fn archi_names() -> [&'static str; 8] {
     [
-        crate::sdk::mount::ARCHI_MODULE_TOOL,
+        crate::sdk::mount::ARCHI_DETAIL_TOOL,
         crate::sdk::mount::ARCHI_SEARCH_TOOL,
-        crate::sdk::mount::ARCHI_API_TOOL,
-        crate::sdk::mount::ARCHI_DRIFT_TOOL,
-        crate::sdk::mount::ARCHI_SCAFFOLD_TOOL,
+        crate::sdk::mount::ARCHI_RESOLVE_TOOL,
+        crate::sdk::mount::ARCHI_TRACE_TOOL,
+        crate::sdk::mount::ARCHI_CHECK_TOOL,
+        crate::sdk::mount::ARCHI_CONTRACT_TOOL,
         crate::sdk::mount::ARCHI_ELEMENT_TOOL,
         crate::sdk::mount::ARCHI_RELATION_TOOL,
-        crate::sdk::mount::ARCHI_GENERATE_TOOL,
     ]
 }
 
@@ -5411,10 +5420,10 @@ fn 注入矩阵九行逐行命中() {
             "proposal",
             "executor",
             &[
-                crate::sdk::mount::ARCHI_MODULE_TOOL,
+                crate::sdk::mount::ARCHI_DETAIL_TOOL,
                 crate::sdk::mount::ARCHI_SEARCH_TOOL,
-                crate::sdk::mount::ARCHI_DRIFT_TOOL,
-                crate::sdk::mount::ARCHI_SCAFFOLD_TOOL,
+                crate::sdk::mount::ARCHI_RESOLVE_TOOL,
+                crate::sdk::mount::ARCHI_CHECK_TOOL,
                 crate::sdk::mount::ARCHI_ELEMENT_TOOL,
                 crate::sdk::mount::ARCHI_RELATION_TOOL,
             ],
@@ -5423,44 +5432,46 @@ fn 注入矩阵九行逐行命中() {
             "dev-design",
             "executor",
             &[
-                crate::sdk::mount::ARCHI_MODULE_TOOL,
+                crate::sdk::mount::ARCHI_DETAIL_TOOL,
                 crate::sdk::mount::ARCHI_SEARCH_TOOL,
-                crate::sdk::mount::ARCHI_API_TOOL,
-                crate::sdk::mount::ARCHI_DRIFT_TOOL,
-                crate::sdk::mount::ARCHI_SCAFFOLD_TOOL,
+                crate::sdk::mount::ARCHI_RESOLVE_TOOL,
+                crate::sdk::mount::ARCHI_TRACE_TOOL,
+                crate::sdk::mount::ARCHI_CHECK_TOOL,
+                crate::sdk::mount::ARCHI_CONTRACT_TOOL,
                 crate::sdk::mount::ARCHI_ELEMENT_TOOL,
                 crate::sdk::mount::ARCHI_RELATION_TOOL,
-                crate::sdk::mount::ARCHI_GENERATE_TOOL,
             ],
         ),
         (
             "dev-design",
             "evaluator",
             &[
-                crate::sdk::mount::ARCHI_MODULE_TOOL,
+                crate::sdk::mount::ARCHI_DETAIL_TOOL,
                 crate::sdk::mount::ARCHI_SEARCH_TOOL,
+                crate::sdk::mount::ARCHI_RESOLVE_TOOL,
             ],
         ),
         (
             "code-analyze",
             "executor",
             &[
-                crate::sdk::mount::ARCHI_MODULE_TOOL,
+                crate::sdk::mount::ARCHI_DETAIL_TOOL,
                 crate::sdk::mount::ARCHI_SEARCH_TOOL,
-                crate::sdk::mount::ARCHI_API_TOOL,
-                crate::sdk::mount::ARCHI_DRIFT_TOOL,
-                crate::sdk::mount::ARCHI_SCAFFOLD_TOOL,
+                crate::sdk::mount::ARCHI_RESOLVE_TOOL,
+                crate::sdk::mount::ARCHI_TRACE_TOOL,
+                crate::sdk::mount::ARCHI_CHECK_TOOL,
+                crate::sdk::mount::ARCHI_CONTRACT_TOOL,
                 crate::sdk::mount::ARCHI_ELEMENT_TOOL,
                 crate::sdk::mount::ARCHI_RELATION_TOOL,
-                crate::sdk::mount::ARCHI_GENERATE_TOOL,
             ],
         ),
         (
             "code-analyze",
             "evaluator",
             &[
-                crate::sdk::mount::ARCHI_MODULE_TOOL,
+                crate::sdk::mount::ARCHI_DETAIL_TOOL,
                 crate::sdk::mount::ARCHI_SEARCH_TOOL,
+                crate::sdk::mount::ARCHI_RESOLVE_TOOL,
             ],
         ),
         (
@@ -5468,30 +5479,34 @@ fn 注入矩阵九行逐行命中() {
             "executor",
             &[
                 crate::sdk::mount::ARCHI_SEARCH_TOOL,
-                crate::sdk::mount::ARCHI_MODULE_TOOL,
+                crate::sdk::mount::ARCHI_DETAIL_TOOL,
+                crate::sdk::mount::ARCHI_RESOLVE_TOOL,
             ],
         ),
         (
             "implement",
             "executor",
             &[
-                crate::sdk::mount::ARCHI_MODULE_TOOL,
-                crate::sdk::mount::ARCHI_API_TOOL,
-                crate::sdk::mount::ARCHI_DRIFT_TOOL,
+                crate::sdk::mount::ARCHI_DETAIL_TOOL,
+                crate::sdk::mount::ARCHI_RESOLVE_TOOL,
+                crate::sdk::mount::ARCHI_CHECK_TOOL,
             ],
         ),
         (
             "code-review",
             "evaluator",
             &[
-                crate::sdk::mount::ARCHI_MODULE_TOOL,
-                crate::sdk::mount::ARCHI_API_TOOL,
+                crate::sdk::mount::ARCHI_DETAIL_TOOL,
+                crate::sdk::mount::ARCHI_RESOLVE_TOOL,
             ],
         ),
         (
             "acceptance",
             "evaluator",
-            &[crate::sdk::mount::ARCHI_MODULE_TOOL],
+            &[
+                crate::sdk::mount::ARCHI_DETAIL_TOOL,
+                crate::sdk::mount::ARCHI_RESOLVE_TOOL,
+            ],
         ),
     ];
     for (phase, role, expected_archi) in rows {
@@ -5526,8 +5541,126 @@ fn 注入矩阵九行逐行命中() {
     }
 }
 
-/// 正向（表驱动）：archi 臂 = 七内建 + 八 archi 名（15 名，序 = module / search / api /
-/// drift / scaffold / element / relation / generate）；不含 `create_explore_note` 与两 DB 工具。
+/// 回归（AC-12 计数面）：archi 臂 15 名与 `dev-design/executor` 总名数 **17** 逐项不变
+/// ——臂 = 七内建 + 八 archi 名；执行者行 = 七内建 + 八 archi 名 + 两 DB 名。
+#[test]
+fn archi臂十五名与dev_design执行者十七名() {
+    let arm = injections_of("archi", None);
+    let arm_names = arm.tools.clone().expect("archi 臂下发名字清单");
+    assert_eq!(
+        arm_names.len(),
+        15,
+        "archi 臂恰 15 名（七内建 + 八 archi 名）"
+    );
+    assert_eq!(
+        arm_names
+            .iter()
+            .filter(|name| archi_names().contains(&name.as_str()))
+            .count(),
+        8,
+        "archi 臂内含八 archi 名（五只读 + 三写）"
+    );
+    assert_eq!(
+        arm_names
+            .iter()
+            .filter(|name| TOOL_NAMES.contains(&name.as_str()))
+            .count(),
+        TOOL_NAMES.len(),
+        "archi 臂七内建全量在位"
+    );
+
+    for phase in ["dev-design", "code-analyze"] {
+        let source_ref = format!("chg-1/{phase}/executor/1");
+        let injections = injections_of("change", Some(&source_ref));
+        let names = injections
+            .tools
+            .clone()
+            .expect("命中的执行者行下发名字清单");
+        assert_eq!(
+            names.len(),
+            17,
+            "{phase}/executor 总名数 17（七内建 + 八 archi 名 + 两 DB 名）"
+        );
+        assert_eq!(
+            archi_of(&injections).len(),
+            8,
+            "{phase}/executor 的 archi 名恰八项"
+        );
+        assert_eq!(
+            db_name_counts(&names),
+            (1, 1),
+            "{phase}/executor 两 DB 名各恰一条（尾追加）"
+        );
+    }
+}
+
+/// 边界（AC-10）：`detail ⇒ resolve` 单向不变量——遍历**全部** `(phase, role)` 组合与
+/// archi 臂：凡清单含 `archi_detail` 必含 `archi_resolve`。反向**不**断言（本批为 0 例，
+/// 断言写成单向而非等价）；同时锁死遍历非空转（命中 archi 工具面的格恰 9 个）。
+#[test]
+fn detail蕴含resolve单向不变量遍历全部相位与臂() {
+    const PHASES: [&str; 11] = [
+        "initialize",
+        "proposal",
+        "dev-design",
+        "code-analyze",
+        "test-design",
+        "implement",
+        "test-gen",
+        "test-execution",
+        "code-review",
+        "acceptance",
+        "archive",
+    ];
+    const ROLES: [&str; 5] = ["planner", "executor", "evaluator", "decision", "spec_sync"];
+
+    let mut hit_cells = 0usize;
+    let mut detail_cells = 0usize;
+    for phase in PHASES {
+        for role in ROLES {
+            let source_ref = format!("chg-1/{phase}/{role}/1");
+            let injections = injections_of("change", Some(&source_ref));
+            let names = injections.tools.clone().unwrap_or_default();
+            if names
+                .iter()
+                .any(|name| archi_names().contains(&name.as_str()))
+            {
+                hit_cells += 1;
+            }
+            let has_detail = names
+                .iter()
+                .any(|name| name == crate::sdk::mount::ARCHI_DETAIL_TOOL);
+            if has_detail {
+                detail_cells += 1;
+            }
+            assert!(
+                !has_detail || resolve_bit(&injections),
+                "{phase}/{role} 下发 archi_detail 却缺 archi_resolve（detail ⇒ resolve 单向）"
+            );
+        }
+    }
+    assert_eq!(hit_cells, 9, "遍历覆盖矩阵九格（不变量非空转）");
+    assert_eq!(detail_cells, 9, "九格均下发 archi_detail");
+
+    for source_ref in [None, Some("chg-1/dev-design/executor/1")] {
+        let injections = injections_of("archi", source_ref);
+        let names = injections.tools.clone().unwrap_or_default();
+        let has_detail = names
+            .iter()
+            .any(|name| name == crate::sdk::mount::ARCHI_DETAIL_TOOL);
+        assert!(
+            has_detail,
+            "archi 臂含 archi_detail（source_ref={source_ref:?}）"
+        );
+        assert!(
+            resolve_bit(&injections),
+            "archi 臂含 archi_resolve（detail ⇒ resolve 单向，source_ref={source_ref:?}）"
+        );
+    }
+}
+
+/// 正向（表驱动）：archi 臂 = 七内建 + 八 archi 名（15 名，序 = search / detail / resolve /
+/// trace / check / element / relation / contract）；不含 `create_explore_note` 与两 DB 工具。
 #[test]
 fn archi臂七内建加八archi名() {
     for source_ref in [None, Some(""), Some("chg-1/implement/executor/1")] {
@@ -6832,10 +6965,9 @@ fn 矩阵与写权锁同集() {
 }
 
 /// 异常（矩阵 3 形态）：未命中写权相位不下发两**模型**写名（也不下发生成物写名）——
-/// `test-design/executor` 恰 `search` + `module`、`code-review/evaluator` 恰
-/// `module` + `api`、
-/// `explore` / `debug` 来源零 archi 名；未下发即 loop 侧成员校验必拒（机制由既有
-/// `sdk/loop_test.rs` 背书）。
+/// `test-design/executor` 恰 `search` + `detail` + `resolve`、`code-review/evaluator`
+/// 恰 `detail` + `resolve`、`explore` / `debug` 来源零 archi 名；未下发即 loop 侧成员
+/// 校验必拒（机制由既有 `sdk/loop_test.rs` 背书）。
 #[test]
 fn 未命中相位零下发写工具() {
     for (source, source_ref, expected) in [
@@ -6844,15 +6976,16 @@ fn 未命中相位零下发写工具() {
             Some("chg-1/test-design/executor/1"),
             vec![
                 crate::sdk::mount::ARCHI_SEARCH_TOOL,
-                crate::sdk::mount::ARCHI_MODULE_TOOL,
+                crate::sdk::mount::ARCHI_DETAIL_TOOL,
+                crate::sdk::mount::ARCHI_RESOLVE_TOOL,
             ],
         ),
         (
             "change",
             Some("chg-1/code-review/evaluator/1"),
             vec![
-                crate::sdk::mount::ARCHI_MODULE_TOOL,
-                crate::sdk::mount::ARCHI_API_TOOL,
+                crate::sdk::mount::ARCHI_DETAIL_TOOL,
+                crate::sdk::mount::ARCHI_RESOLVE_TOOL,
             ],
         ),
         ("explore", None, Vec::new()),
@@ -7053,8 +7186,8 @@ fn compose_turn末位参数源码锚() {
 // 本变更：矩阵与写权锁的同集不变式（收窄为两**模型**写工具）
 // ===========================================================================
 
-/// 边界：`archi_generate` 不在对拍集——显式断言比对集合与该名无交集，且两起草相位「有
-/// generate」与「不挂锁」互不作为对方的判据（不因 generate 凑同集）。
+/// 边界：`archi_contract` 不在对拍集——显式断言比对集合与该名无交集，且两起草相位「有
+/// contract」与「不挂锁」互不作为对方的判据（不因 contract 凑同集）。
 #[test]
 fn 写权对拍集不含生成物写() {
     use super::archi_matrix;
@@ -7062,13 +7195,13 @@ fn 写权对拍集不含生成物写() {
     for write in write_names() {
         assert_ne!(
             write,
-            crate::sdk::mount::ARCHI_GENERATE_TOOL,
+            crate::sdk::mount::ARCHI_CONTRACT_TOOL,
             "对拍集不含生成物写"
         );
     }
     // 两起草相位各自独立成立：generate 在 ✓ 且不挂锁 ✓，但 generate 的存在不出现在任何
     // 对拍判据的计算里（matrices 全组合上「含 generate」≠「不挂锁」的充要关系不成立）
-    let generate = crate::sdk::mount::ARCHI_GENERATE_TOOL;
+    let generate = crate::sdk::mount::ARCHI_CONTRACT_TOOL;
     let mut generate_and_locked = Vec::new();
     for phase in ["proposal", "dev-design", "implement", "test-design"] {
         for role in ["executor", "evaluator"] {
@@ -7135,21 +7268,21 @@ fn 同集不变式双向断言() {
     assert!(
         !archi_matrix("implement", "executor")
             .unwrap_or_default()
-            .contains(&crate::sdk::mount::ARCHI_GENERATE_TOOL),
+            .contains(&crate::sdk::mount::ARCHI_CONTRACT_TOOL),
         "implement 仍零生成物写（不为凑对拍而扩面）"
     );
     for phase in ["dev-design", "code-analyze"] {
         assert!(
             archi_matrix(phase, "executor")
                 .unwrap_or_default()
-                .contains(&crate::sdk::mount::ARCHI_GENERATE_TOOL),
+                .contains(&crate::sdk::mount::ARCHI_CONTRACT_TOOL),
             "{phase}/executor 仍有生成物写（登记相位不因对拍而撤掉）"
         );
     }
     for phase in ["proposal", "test-design"] {
         for tool in [
-            crate::sdk::mount::ARCHI_GENERATE_TOOL,
-            crate::sdk::mount::ARCHI_API_TOOL,
+            crate::sdk::mount::ARCHI_CONTRACT_TOOL,
+            crate::sdk::mount::ARCHI_TRACE_TOOL,
         ] {
             assert!(
                 !archi_matrix(phase, "executor")
@@ -7348,8 +7481,8 @@ fn 两串逐字不同且单串双面() {
 // ===========================================================================
 
 /// 正向：`model_write_lock` 成因注释含「判据在 `implement` 内不再可自愈 / 唯一出路是
-/// backtrack」的代价句；旧句「契约资产 md 不锁（`implement/executor` 持有 `archi_api`，改代码
-/// 相位必须能同步契约）」零命中。
+/// backtrack」的代价句；旧句「契约资产 md 不锁（`implement/executor` 持有契约自检工具，改
+/// 代码相位必须能同步契约）」零命中。
 #[test]
 fn 锁函数成因注释记账代价() {
     let source = include_str!("compose.rs");
@@ -7428,39 +7561,39 @@ fn 锁函数零文案副本() {
 }
 
 // ---------------------------------------------------------------------------
-// AC-11：`("code-review","evaluator")` 行的两工具（module + api）与写权对拍集不变
+// AC-11：`("code-review","evaluator")` 行的两工具（detail + resolve）与写权对拍集不变
 // ---------------------------------------------------------------------------
 
-/// 正向（AC-11）：`code-review/evaluator` 的工具面含 `archi_module` 与 `archi_api`，顺序即
-/// spec 所列（module 在前、api 在后）；`archi_bits` / `api_bit` 两断言同批。
+/// 正向（AC-11）：`code-review/evaluator` 的工具面含 `archi_detail` 与 `archi_resolve`，
+/// 顺序即 spec 所列（detail 在前、resolve 在后）；`archi_bits` / `resolve_bit` 两断言同批。
 #[test]
-fn 代码评审评估者行下发module与api两名且顺序固定() {
+fn 代码评审评估者行下发detail与resolve两名且顺序固定() {
     let injections = injections_of("change", Some("x/code-review/evaluator/1"));
     let names = archi_of(&injections);
     assert_eq!(
         names,
         vec![
-            crate::sdk::mount::ARCHI_MODULE_TOOL.to_owned(),
-            crate::sdk::mount::ARCHI_API_TOOL.to_owned(),
+            crate::sdk::mount::ARCHI_DETAIL_TOOL.to_owned(),
+            crate::sdk::mount::ARCHI_RESOLVE_TOOL.to_owned(),
         ],
-        "恰两名且顺序为 spec 所列（module → api，按 archi 出现序）"
+        "恰两名且顺序为 spec 所列（detail → resolve，按 archi 出现序）"
     );
     assert_eq!(
         archi_bits(&injections),
         Some((true, false)),
-        "`archi_module` 在位、零 `archi_search`"
+        "`archi_detail` 在位、零 `archi_search`"
     );
-    assert!(api_bit(&injections), "`archi_api` 在位（C11 的接口面读数）");
+    assert!(resolve_bit(&injections), "`archi_resolve` 在位（坐标层）");
     assert!(
         !names
             .iter()
-            .any(|name| name == crate::sdk::mount::ARCHI_DRIFT_TOOL),
-        "只读档不扩到 `archi_drift`"
+            .any(|name| name == crate::sdk::mount::ARCHI_CHECK_TOOL),
+        "只读档不扩到 `archi_check`"
     );
 }
 
-/// 异常（AC-11）：写权对拍集仍恰 `{archi_element, archi_relation}`——`archi_api` 只读，
-/// 不入对拍；`model_write_lock` 的挂锁格逐格不变。
+/// 异常（AC-11）：写权对拍集仍恰 `{archi_element, archi_relation}`——`archi_contract` 不参与
+/// 对拍（生成物写与模型写是两件事）；`model_write_lock` 的挂锁格逐格不变。
 #[test]
 fn 代码评审评估者行不触写权对拍集() {
     use super::{archi_matrix, model_write_lock};
@@ -7483,7 +7616,7 @@ fn 代码评审评估者行不触写权对拍集() {
                 .unwrap_or_default()
                 .iter()
                 .any(|name| name == write),
-            "写名 `{write}` MUST NOT 下发（`archi_api` 只读）"
+            "写名 `{write}` MUST NOT 下发（写权对拍集只含模型写两件）"
         );
     }
     let protect = injections
@@ -7526,7 +7659,7 @@ fn write_names_iter() -> [&'static str; 2] {
 }
 
 /// 边界（AC-11）：矩阵外 `(phase, role)` ⇒ `SessionInjections::default()`（零 archi 工具）；
-/// `acceptance/evaluator` 仍只 `archi_module`；其余七行逐格不变。
+/// `acceptance/evaluator` 为 `detail` + `resolve` 两名；其余七行逐格不变。
 #[test]
 fn 注入矩阵其余七行与矩阵外形态不变() {
     use super::archi_matrix;
@@ -7549,26 +7682,31 @@ fn 注入矩阵其余七行与矩阵外形态不变() {
         );
     }
 
-    // acceptance/evaluator 仍只 archi_module
+    // acceptance/evaluator 为 detail + resolve 两名
     let acceptance = injections_of("change", Some("x/acceptance/evaluator/1"));
     assert_eq!(
         archi_of(&acceptance),
-        vec![crate::sdk::mount::ARCHI_MODULE_TOOL.to_owned()],
-        "acceptance/evaluator 仍只 `archi_module`（零 archi_api）"
+        vec![
+            crate::sdk::mount::ARCHI_DETAIL_TOOL.to_owned(),
+            crate::sdk::mount::ARCHI_RESOLVE_TOOL.to_owned(),
+        ],
+        "acceptance/evaluator 为 detail + resolve 两名"
     );
-    assert!(!api_bit(&acceptance), "acceptance/evaluator 零 `archi_api`");
+    assert!(
+        resolve_bit(&acceptance),
+        "acceptance/evaluator 也持 `archi_resolve`"
+    );
 
-    // 其余七行逐格：行集合与各行的 archi 名清单（顺序即 spec）——逐行对拍，
-    // 只有 code-review/evaluator 一行因 C11 增 `archi_api`
-    let expected: [(&str, &str, Vec<&str>); 8] = [
+    // 其余九行逐格：行集合与各行的 archi 名清单（顺序即 spec）——逐行对拍
+    let expected: [(&str, &str, Vec<&str>); 10] = [
         (
             "proposal",
             "executor",
             vec![
-                crate::sdk::mount::ARCHI_MODULE_TOOL,
+                crate::sdk::mount::ARCHI_DETAIL_TOOL,
                 crate::sdk::mount::ARCHI_SEARCH_TOOL,
-                crate::sdk::mount::ARCHI_DRIFT_TOOL,
-                crate::sdk::mount::ARCHI_SCAFFOLD_TOOL,
+                crate::sdk::mount::ARCHI_RESOLVE_TOOL,
+                crate::sdk::mount::ARCHI_CHECK_TOOL,
                 crate::sdk::mount::ARCHI_ELEMENT_TOOL,
                 crate::sdk::mount::ARCHI_RELATION_TOOL,
             ],
@@ -7577,22 +7715,46 @@ fn 注入矩阵其余七行与矩阵外形态不变() {
             "dev-design",
             "executor",
             vec![
-                crate::sdk::mount::ARCHI_MODULE_TOOL,
+                crate::sdk::mount::ARCHI_DETAIL_TOOL,
                 crate::sdk::mount::ARCHI_SEARCH_TOOL,
-                crate::sdk::mount::ARCHI_API_TOOL,
-                crate::sdk::mount::ARCHI_DRIFT_TOOL,
-                crate::sdk::mount::ARCHI_SCAFFOLD_TOOL,
+                crate::sdk::mount::ARCHI_RESOLVE_TOOL,
+                crate::sdk::mount::ARCHI_TRACE_TOOL,
+                crate::sdk::mount::ARCHI_CHECK_TOOL,
+                crate::sdk::mount::ARCHI_CONTRACT_TOOL,
                 crate::sdk::mount::ARCHI_ELEMENT_TOOL,
                 crate::sdk::mount::ARCHI_RELATION_TOOL,
-                crate::sdk::mount::ARCHI_GENERATE_TOOL,
             ],
         ),
         (
             "dev-design",
             "evaluator",
             vec![
-                crate::sdk::mount::ARCHI_MODULE_TOOL,
+                crate::sdk::mount::ARCHI_DETAIL_TOOL,
                 crate::sdk::mount::ARCHI_SEARCH_TOOL,
+                crate::sdk::mount::ARCHI_RESOLVE_TOOL,
+            ],
+        ),
+        (
+            "code-analyze",
+            "executor",
+            vec![
+                crate::sdk::mount::ARCHI_DETAIL_TOOL,
+                crate::sdk::mount::ARCHI_SEARCH_TOOL,
+                crate::sdk::mount::ARCHI_RESOLVE_TOOL,
+                crate::sdk::mount::ARCHI_TRACE_TOOL,
+                crate::sdk::mount::ARCHI_CHECK_TOOL,
+                crate::sdk::mount::ARCHI_CONTRACT_TOOL,
+                crate::sdk::mount::ARCHI_ELEMENT_TOOL,
+                crate::sdk::mount::ARCHI_RELATION_TOOL,
+            ],
+        ),
+        (
+            "code-analyze",
+            "evaluator",
+            vec![
+                crate::sdk::mount::ARCHI_DETAIL_TOOL,
+                crate::sdk::mount::ARCHI_SEARCH_TOOL,
+                crate::sdk::mount::ARCHI_RESOLVE_TOOL,
             ],
         ),
         (
@@ -7600,30 +7762,34 @@ fn 注入矩阵其余七行与矩阵外形态不变() {
             "executor",
             vec![
                 crate::sdk::mount::ARCHI_SEARCH_TOOL,
-                crate::sdk::mount::ARCHI_MODULE_TOOL,
+                crate::sdk::mount::ARCHI_DETAIL_TOOL,
+                crate::sdk::mount::ARCHI_RESOLVE_TOOL,
             ],
         ),
         (
             "implement",
             "executor",
             vec![
-                crate::sdk::mount::ARCHI_MODULE_TOOL,
-                crate::sdk::mount::ARCHI_API_TOOL,
-                crate::sdk::mount::ARCHI_DRIFT_TOOL,
+                crate::sdk::mount::ARCHI_DETAIL_TOOL,
+                crate::sdk::mount::ARCHI_RESOLVE_TOOL,
+                crate::sdk::mount::ARCHI_CHECK_TOOL,
             ],
         ),
         (
             "code-review",
             "evaluator",
             vec![
-                crate::sdk::mount::ARCHI_MODULE_TOOL,
-                crate::sdk::mount::ARCHI_API_TOOL,
+                crate::sdk::mount::ARCHI_DETAIL_TOOL,
+                crate::sdk::mount::ARCHI_RESOLVE_TOOL,
             ],
         ),
         (
             "acceptance",
             "evaluator",
-            vec![crate::sdk::mount::ARCHI_MODULE_TOOL],
+            vec![
+                crate::sdk::mount::ARCHI_DETAIL_TOOL,
+                crate::sdk::mount::ARCHI_RESOLVE_TOOL,
+            ],
         ),
         ("test-gen", "executor", Vec::new()),
     ];
@@ -7641,7 +7807,7 @@ fn 注入矩阵其余七行与矩阵外形态不变() {
             "{phase}/{role} 行逐格不变"
         );
     }
-    assert_eq!(matched, 7, "矩阵恰七行命中（test-gen/executor 不在表内）");
+    assert_eq!(matched, 9, "矩阵恰九行命中（test-gen/executor 不在表内）");
 }
 
 // ===========================================================================
@@ -7681,24 +7847,3 @@ fn 锁面陈述只述两类生成物且零索引字面() {
 // ---------------------------------------------------------------------------
 // 本变更：`archi_matrix` 的登记字段 doc 注释补 `types`（零行为）
 // ---------------------------------------------------------------------------
-
-/// 正向（源码自证）：`archi_matrix` 的登记字段 doc 注释为四项
-/// （`entry` / `path` / `apis` / `types`），旧三项形态零残留。
-///
-/// 零行为：doc 注释不进任何运行时值 ⇒ 本用例只锚源码文本，行为面由既有矩阵 / 档位 /
-/// `model_write_lock` 对拍断言原样复跑承接。
-#[test]
-fn archi_matrix登记字段doc注释补types() {
-    let source = include_str!("compose.rs");
-    let line = source
-        .lines()
-        .find(|line| line.contains("登记字段（"))
-        .unwrap_or_else(|| panic!("登记字段 doc 行在案"));
-    for field in ["entry", "path", "apis", "types"] {
-        assert!(line.contains(field), "doc 行含 `{field}`：{line}");
-    }
-    assert!(
-        !source.contains("登记字段（`entry` / `path` / `apis`）"),
-        "旧三项形态零残留（同批换面）"
-    );
-}

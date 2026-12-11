@@ -16,7 +16,7 @@ use foundation::layout::archi_config_path;
 use crate::drift::report::ArchiDriftOccurrence;
 use crate::dto::EdgeMark;
 
-use super::relation_detail;
+use super::{edge_facts, relation_detail};
 
 // ---------------------------------------------------------------------------
 // 真实临时目录（本 crate 无 dev-dependency，故用 std 自建）
@@ -298,6 +298,42 @@ fn 声明清单原文序() {
     assert!(detail.declared_not_used.is_empty(), "同一集合 ⇒ 空桶");
 }
 
+/// 正向：名字不可枚举（`import * as`）⇒ `nameBlind = true` 且 `declaredNotUsed` 留空——
+/// glob 可能满足任一导出名，该桶在事实上不可判；消费方据 `nameBlind` 读到「看不见」，
+/// MUST NOT 把它读成「声明没用」。
+#[test]
+fn 名字不可枚举时声明未用不可判() {
+    let temp = TempDir::new("name-blind");
+    temp.write_model(&model(
+        "apis = [\"alpha\"]
+",
+    ));
+    temp.write(
+        "src/auth/token.ts",
+        "export const alpha = 1;
+export const beta = 2;
+",
+    );
+    temp.write(
+        "src/billing/x.ts",
+        "import * as auth from '../auth/token';
+",
+    );
+    let root = temp.root().to_string_lossy().into_owned();
+    let facts = edge_facts(&root, "App.Billing", "App.Auth").expect("应成功");
+    assert!(facts.name_blind, "namespace import ⇒ 名字不可枚举");
+    assert!(facts.used.is_empty(), "namespace import 不产可枚举名字");
+    assert!(
+        facts.declared_not_used.is_empty(),
+        "glob 可能用到任一导出名 ⇒ `declared ∖ used` 不可判，留空而非点名「没用」：{:?}",
+        facts.declared_not_used
+    );
+    let Some(declared) = facts.declared else {
+        panic!("关系已声明 ⇒ declared 非空");
+    };
+    assert_eq!(declared.apis, vec!["alpha".to_owned()], "声明面照读原文");
+}
+
 /// 正向：对账按消费侧种类严格匹配——`import type` 的类型名落 `types` 桶；值 import
 /// 的名字必须由 `apis` 兑现。详情面的两桶是严格种类桶的并集。
 #[test]
@@ -533,11 +569,13 @@ fn 名字取不出不产假名() {
     let detail = relation_detail(temp.root(), "App.Billing", "App.Auth").expect("应成功");
     assert!(detail.used.is_empty(), "glob 形态取不到名字");
     assert_eq!(detail.occurrences.len(), 1, "命中点仍在案");
-    assert_eq!(
-        detail.declared_not_used,
-        vec!["alpha".to_owned()],
-        "如实呈现声明没用"
+    assert!(
+        detail.declared_not_used.is_empty(),
+        "名字不可枚举 ⇒ `declared ∖ used` 不可判，留空（原因由 `nameBlind` 出线）"
     );
+    let facts =
+        edge_facts(&temp.root().to_string_lossy(), "App.Billing", "App.Auth").expect("应成功");
+    assert!(facts.name_blind, "`export *` 与 glob 同为名字不可枚举");
 }
 
 /// 异常：扫描失败（非法 `exclude` 规则）→ `Err` 经 `CheckError::message()` 透传（含
@@ -602,7 +640,8 @@ fn from侧白名单只含归属from的源文件() {
 // ---------------------------------------------------------------------------
 
 /// 组合（源码复核）：`api_buckets(` 只在 `drift/mod.rs` 定义并装配（两种类各调一次），
-/// `relation.rs` 只转调 `api_buckets_by_kind`；`relation.rs` 零第二套集合差。
+/// `relation.rs` 只转调 `api_buckets_by_kind`（`edge_facts` 的严格种类两桶）；`declared_names(`
+/// 只剩并集定义与详情面投影。两边零第二套集合差。
 #[test]
 fn 求差单点源码复核() {
     let drift_source = include_str!("drift/mod.rs");
@@ -622,10 +661,12 @@ fn 求差单点源码复核() {
         "种类装配单点"
     );
     let relation_source = include_str!("relation.rs");
+    // `relation.rs` 一处：`relation_detail` 的 `declared` 投影（`edge_facts` 直接把
+    // `apis` / `types` 两张清单交给种类装配，不经并集）
     assert_eq!(
         relation_source.matches("declared_names(").count(),
         1,
-        "relation 只转调同一并集函数"
+        "详情面投影转调同一并集函数"
     );
     assert_eq!(
         relation_source.matches("api_buckets_by_kind(").count(),
@@ -797,4 +838,130 @@ fn 与drift判定逐字相等() {
             );
         }
     }
+}
+
+// ---------------------------------------------------------------------------
+// `edge_facts`（事实面单点）：声明可空 / 起点缺席才 Err / 零扫描面 / 单点自证
+// ---------------------------------------------------------------------------
+
+/// 异常：起点元素缺席才 `Err`（文案与 `relation_detail` 同口径）；关系缺席不 `Err`
+/// （`declared = null`）；目标归属不解析（目标缺席零 `Err`）。
+#[test]
+fn edge_facts声明可空而起点缺席才拒() {
+    let temp = healthy("edge-facts-absent");
+    let root = temp.root().to_string_lossy().into_owned();
+
+    let error = edge_facts(&root, "App.Nope", "App.Auth").expect_err("起点缺席应 Err");
+    assert!(
+        error.contains("元素不存在：App.Nope"),
+        "文案与 relation_detail 同口径：{error}"
+    );
+
+    let undeclared = edge_facts(&root, "App.Auth", "App.Billing").expect("关系缺席不是错误");
+    assert!(undeclared.declared.is_none(), "关系缺席 ⇒ declared = null");
+    assert!(
+        undeclared.used.is_empty(),
+        "从侧无 import ⇒ 事实名空（声明缺席不影响事实面）"
+    );
+    assert_eq!(undeclared.scanned_files, 1, "取样面 = 从侧源文件数");
+
+    let missing_target = edge_facts(&root, "App.Billing", "App.Nope").expect("目标缺席不阻断");
+    assert!(missing_target.declared.is_none(), "目标缺席零 Err");
+    assert!(
+        missing_target.used.is_empty(),
+        "目标不存在 ⇒ 没有边指向它，事实名随之为空（目标归属不解析）：{:?}",
+        missing_target.used
+    );
+    assert_eq!(
+        missing_target.scanned_files, 1,
+        "取样面仍只看从侧源文件数（目标在不在与它无关）"
+    );
+}
+
+/// 边界：`scannedFiles` 是取样面真值（从侧无源文件时为 0，零 `Err`）；两桶求差与命中点
+/// 判定各只一处（**代码面**自证零第二份实现）。
+#[test]
+fn edge_facts两桶与扫描面单点() {
+    let temp = healthy("edge-facts-single");
+    let root = temp.root().to_string_lossy().into_owned();
+
+    let declared = edge_facts(&root, "App.Billing", "App.Auth").expect("应成功");
+    assert_eq!(declared.scanned_files, 1, "从侧一个源文件");
+    assert_eq!(
+        declared.used_not_declared,
+        vec!["gamma".to_owned()],
+        "用了没声明"
+    );
+    assert!(declared.declared_not_used.is_empty(), "无「声明没用」项");
+
+    let no_sources = edge_facts(&root, "App", "App.Auth").expect("无源文件不是错误");
+    assert_eq!(no_sources.scanned_files, 0, "scannedFiles = 0 是有效信号");
+    assert!(no_sources.used.is_empty(), "零取样面 ⇒ 零事实名");
+
+    let source = include_str!("relation.rs");
+    let code: Vec<&str> = source
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("//"))
+        .collect();
+    let count = |needle: &str| code.iter().filter(|line| line.contains(needle)).count();
+    assert_eq!(count("api_buckets"), 1, "两桶求差只调一处单点");
+    assert_eq!(
+        count("declared_names"),
+        1,
+        "并集只剩详情面的 `declared` 投影（`edge_facts` 把两张清单直接交给种类装配）"
+    );
+    assert_eq!(count("occurrences_of"), 1, "命中点判定只调一处单点");
+}
+
+/// 回归：`relation_detail` 是 `edge_facts` 的薄包装——同一 `(from, to)` 下各字段逐项相等，
+/// 差额只在「要求 `declared` 非空」；关系缺席的 `Err` 文案与 `modelFile` / `modelLine`
+/// 语义逐字不变。
+#[test]
+fn relation_detail是edge_facts薄包装() {
+    let temp = healthy("thin-wrapper");
+    let root = temp.root();
+    let root_text = root.to_string_lossy().into_owned();
+
+    let detail = relation_detail(root, "App.Billing", "App.Auth").expect("应成功");
+    let facts = edge_facts(&root_text, "App.Billing", "App.Auth").expect("应成功");
+    assert_eq!(detail.used, facts.used, "事实名同源");
+    assert_eq!(
+        detail.used_not_declared, facts.used_not_declared,
+        "用了没声明同源"
+    );
+    assert_eq!(
+        detail.declared_not_used, facts.declared_not_used,
+        "声明没用同源"
+    );
+    assert_eq!(
+        detail.occurrences.len(),
+        facts.occurrences.len(),
+        "命中点逐条同源"
+    );
+    let declared = facts.declared.clone().expect("已声明");
+    assert_eq!(
+        detail.declared,
+        crate::drift::declared_names(&declared.apis, &declared.types),
+        "对账清单同一函数"
+    );
+    assert_eq!(detail.description, declared.description, "说明同源");
+    assert_eq!(detail.model_file, declared.model_file, "声明文件同源");
+    assert_eq!(
+        i64::from(detail.model_line),
+        declared.model_line,
+        "声明行号同源"
+    );
+
+    assert!(
+        edge_facts(&root_text, "App.Auth", "App.Billing")
+            .expect("关系缺席不 Err")
+            .declared
+            .is_none(),
+        "薄包装的差额点：edge_facts 对缺席回 null"
+    );
+    let error = relation_detail(root, "App.Auth", "App.Billing").expect_err("关系缺席即 Err");
+    assert!(
+        error.contains("关系不存在：App.Auth → App.Billing"),
+        "文案逐字不变：{error}"
+    );
 }

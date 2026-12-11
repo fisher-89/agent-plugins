@@ -1468,8 +1468,12 @@ fn file_stem可见性与实现单点() {
 
     let generated = include_str!("lib.i.rs");
     assert!(
-        generated.contains("const _: fn(&str) -> String = super::LocalArchiCheck::file_stem;"),
-        "生成物内的签名见证指向 file_stem：{generated}"
+        generated.contains("pub type FileStem = fn(&str) -> String;"),
+        "生成物内为该函数派生了类型别名（`.i.ts` 的 `export type <F>` 同构）：{generated}"
+    );
+    assert!(
+        generated.contains("const _: FileStem = super::LocalArchiCheck::file_stem;"),
+        "生成物内的签名见证经别名指向 file_stem：{generated}"
     );
     assert!(
         generated

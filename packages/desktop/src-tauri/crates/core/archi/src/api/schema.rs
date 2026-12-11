@@ -315,9 +315,8 @@ pub fn verify_ref_prefix(fqn: &str, value: &Value) -> Result<(), ApiError> {
         let Some(target) = paths::ref_target(fqn, file) else {
             return Err(ApiError::Contract(format!(
                 "跨元素 `$ref` 的文件部分 `{file}` 解析不出目标元素（当前引用串 `{reference}`）\
-                 ——MUST 是 `<相对前缀><目标叶段>.schema.json`，前缀由 \
-                 `ref_relative(本元素, 目标元素)` 逐段求出，MUST NOT 手算层数（用 \
-                 `archi_api` 的 `link` 算）"
+                 ——MUST 是 `<相对前缀><目标叶段>.schema.json`，前缀按 \
+                 `ref_relative(本元素, 目标元素)` 的规范形直接写，MUST NOT 手算层数"
             )));
         };
         let expected_file = format!(
@@ -330,8 +329,7 @@ pub fn verify_ref_prefix(fqn: &str, value: &Value) -> Result<(), ApiError> {
         }
         return Err(ApiError::Contract(format!(
             "跨元素 `$ref` 的前缀非法：当前串 `{reference}`，期望 `{expected_file}#/$defs/<名>`\
-             ——前缀由 `ref_relative(本元素, 目标元素)` 逐段求出，MUST NOT 手算层数（用 \
-             `archi_api` 的 `link` 算）"
+             ——前缀按 `ref_relative(本元素, 目标元素)` 的规范形直接写，MUST NOT 手算层数"
         )));
     }
     Ok(())

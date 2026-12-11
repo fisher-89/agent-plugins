@@ -304,7 +304,7 @@ pub fn artifact_check(root: &Path) -> Result<ArchiApiCheck, ApiError> {
 
 /// 接口判据装配单点：一次装载 → 十一条判据（稳定排序）。
 ///
-/// [`crate::drift::check`] 与 agent 工具 `archi_api` 共用本函数，MUST NOT 出现第二份
+/// [`crate::drift::check`] 与 agent 工具 `archi_check` 共用本函数，MUST NOT 出现第二份
 /// 「接口输入装配」（两份必然在接口文件非法时分叉）。`facts` 由调用方给（判定的唯一
 /// 构建点），本函数不自建第二份元素事实。
 pub fn findings(
@@ -599,7 +599,7 @@ pub(crate) fn entry_problem_reason(problem: &paths::EntryProblem) -> String {
 }
 
 /// 接口骨架的写者纪律注（`$comment`；人员可读、零判据读者）。
-const SCHEMA_WRITER_NOTICE: &str = "本文件是手写接口真相（不是生成物）：导出名 / 签名 / 类型的唯一持有者；`x-function.description` 只写调用方要知道的语义、MUST NOT 复述签名；改完用 `archi_api` 的 `check` 自查";
+const SCHEMA_WRITER_NOTICE: &str = "本文件是手写接口真相（不是生成物）：导出名 / 签名 / 类型的唯一持有者；`x-function.description` 只写调用方要知道的语义、MUST NOT 复述签名；改完用 `archi_check` 自查";
 
 /// 接口骨架文本（六顶层键、每 op 一项 `x-function`、每类型一项 `$defs` + `properties`
 /// 镜像；空符号集 ⇒ 两空对象）。
@@ -695,7 +695,7 @@ fn doc_draft(fqn: &str) -> String {
 /// 逻辑类型 → JSON Schema 片段（粗投影：bootstrap 是草稿，形状由人剪枝）。
 ///
 /// 只产**本文件内**的 `$ref`（`#/$defs/<名>`）：跨元素引用是设计判断，草稿不猜
-/// （手拼 `../` 层数少一层会绕过 `apiRefMissing`，故用 `archi_api` 的 `link` 算）。
+/// （手拼 `../` 层数少一层即被装载闸 ⑦ 以「当前串 / 期望串」拒收）。
 fn json_type(ty: &ApiType) -> String {
     match ty {
         ApiType::Str | ApiType::OwnedString => "{\"type\": \"string\"}".to_owned(),

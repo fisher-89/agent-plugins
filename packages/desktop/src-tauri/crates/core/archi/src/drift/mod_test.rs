@@ -225,6 +225,22 @@ fn three_occurrence_fixture(temp: &TempDir) {
     }
 }
 
+/// 顶层 `warn` 的对（`Anc` / `Leaf` 两模块各带源文件、`Leaf` 引入 `Anc` 而未声明）——
+/// 追加到模型文本尾部即得 `warnings[]` 恰一条 `undeclaredDependency`。
+///
+/// **为什么需要它**：`status` 推导只吃顶层 `errors` / `warnings` / `apiFindings`，不看
+/// `model.warnings`（`noPath` / `apiWithoutPath` 都不进推导）⇒ 要断言含模型警告的报告
+/// `status = warnings`，夹具必须另有一条真实顶层 warn；模型警告与它互不遮蔽。
+const TOP_LEVEL_WARN_MODEL: &str = "\n[element.\"Anc\"]\nkind = \"module\"\npath = [\"./src/anc/\"]\n\n[element.\"Leaf\"]\nkind = \"module\"\npath = [\"./src/leaf/\"]\n";
+
+/// 落「被测模型 + [`TOP_LEVEL_WARN_MODEL`]」与两份配套源文件（一次跨元素 import ⇒ 一条
+/// 未声明依赖，供 `status = warnings` 的顶层 warn 面）。
+fn write_model_with_top_level_warn(temp: &TempDir, model: &str) {
+    temp.write_model(&[model, TOP_LEVEL_WARN_MODEL].concat());
+    temp.write("src/anc/a.ts", "export const token = 1;\n");
+    temp.write("src/leaf/b.ts", "import { token } from '../anc/a';\n");
+}
+
 /// 元素对集合（`(from, to)`，按序）。
 fn pairs(entries: &[super::ArchiDriftEntry]) -> Vec<(String, String)> {
     entries
@@ -1183,7 +1199,11 @@ fn package空path仍记模型警告() {
     temp.write_model("[element.\"App\"]\nkind = \"package\"\n");
     temp.write("src/a.ts", "export const a = 1;\n");
     let report = run_full(temp.root()).expect("判定应成功");
-    assert_eq!(report.model.warnings.len(), 1, "package 空 path 记一条");
+    assert_eq!(
+        report.model.warnings.len(),
+        2,
+        "package 空 path 记 noPath + apiWithoutPath 两条"
+    );
     let entry = &report.model.warnings[0];
     assert_eq!(entry.kind, ArchiDriftKind::NoPath, "kind 为 noPath");
     assert_eq!(entry.from.as_deref(), Some("App"), "from 为该元素");
@@ -1203,7 +1223,7 @@ fn package空path仍记模型警告() {
 #[test]
 fn domain空path零模型警告() {
     let domain = TempDir::new("no-path-domain");
-    domain.write_model("[element.\"App\"]\nkind = \"composite\"\n");
+    domain.write_model("[element.\"App\"]\nkind = \"composite\"\napi = \"none\"\n");
     domain.write("src/a.ts", "export const a = 1;\n");
     let domain_report = run_full(domain.root()).expect("判定应成功");
     assert!(
@@ -1237,8 +1257,8 @@ fn domain空path零模型警告() {
     );
     assert_eq!(
         package_report.model.warnings.len(),
-        domain_report.model.warnings.len() + 1,
-        "读数差恰好只在 model.warnings 的一条"
+        domain_report.model.warnings.len() + 2,
+        "读数差只在 model.warnings 的两条（noPath + apiWithoutPath）"
     );
 }
 
@@ -1247,7 +1267,7 @@ fn domain空path零模型警告() {
 #[test]
 fn composite空path零模型警告() {
     let temp = TempDir::new("no-path-composite");
-    temp.write_model("[element.\"App\"]\nkind = \"composite\"\n");
+    temp.write_model("[element.\"App\"]\nkind = \"composite\"\napi = \"none\"\n");
     temp.write("src/a.ts", "export const a = 1;\n");
     let report = run_full(temp.root()).expect("判定应成功");
     assert!(
@@ -1259,34 +1279,181 @@ fn composite空path零模型警告() {
     assert_eq!(report.status, ArchiCheckStatus::Clean, "零告警 ⇒ clean");
 }
 
+/// 正向（AC-11 / Q-16 ⑤ · 接口面无 `path`）：`composite` + `api = declared` + 空 `path` +
+/// 派生 `<叶段>.schema.json` 在盘 ⇒ `model.warnings` **恰一条** `apiWithoutPath`（接口面判据
+/// 不随 `noPath` 的 `kind` 分档走）：`from` 为该 FQN、`message` 三要素（点名 FQN 与 `kind` /
+/// 「接口面不在判据射程」/ 派生落点在盘也从未被读取）、`occurrences` 该元素一条；`noPath`
+/// **不**产出（`composite` 空 `path` 是其标准形态）。
+///
+/// 该条目恒 `warn`：`passed()` 仍真、不进 `errors[]` / `apiFindings[]`；`status` 由**另带
+/// 的顶层 warn**（[`TOP_LEVEL_WARN_MODEL`] 的一条未声明依赖）推到 `warnings`——条目自身
+/// 不参与推导（`model.warnings` 不在 `derive_status` 的取数面内）。
+#[test]
+fn composite声明接口面空path记apiWithoutPath() {
+    let temp = TempDir::new("api-without-path-composite");
+    write_model_with_top_level_warn(
+        &temp,
+        "[element.\"App\"]\nkind = \"composite\"\napi = \"declared\"\n",
+    );
+    write_contract(
+        &temp,
+        "App",
+        &op_schema(
+            "App",
+            "read",
+            r#"{"params": [], "returns": {"type": "string"}}"#,
+        ),
+    );
+
+    let report = run_full(temp.root()).expect("判定应成功");
+    assert_eq!(
+        report.model.warnings.len(),
+        1,
+        "composite 空 path 只记接口面一条（零 noPath）：{:?}",
+        report.model.warnings
+    );
+    let entry = &report.model.warnings[0];
+    assert_eq!(
+        entry.kind,
+        ArchiDriftKind::ApiWithoutPath,
+        "kind 为 apiWithoutPath"
+    );
+    assert!(
+        report
+            .model
+            .warnings
+            .iter()
+            .all(|warning| warning.kind != ArchiDriftKind::NoPath),
+        "composite 空 path 豁免 noPath"
+    );
+    assert_eq!(entry.from.as_deref(), Some("App"), "from 为该元素");
+    assert_eq!(entry.to, None, "接口面类条目零目标");
+    for needle in [
+        "App",
+        "kind = composite",
+        "api = declared",
+        "path 为空",
+        "接口面不在判据射程",
+        "从未被读取",
+    ] {
+        assert!(
+            entry.message.contains(needle),
+            "message 三要素含 `{needle}`：{}",
+            entry.message
+        );
+    }
+    let derived = crate::api::paths::schema_rel("App").expect("合法 FQN");
+    assert!(
+        entry.message.contains(&derived),
+        "message 给派生落点 `{derived}`：{}",
+        entry.message
+    );
+    assert_eq!(entry.occurrences.len(), 1, "occurrences 恰该元素一条");
+    assert_eq!(
+        entry.occurrences[0].file, derived,
+        "命中点即派生 schema 落点"
+    );
+    assert_eq!(entry.occurrences[0].line, 0, "派生落点无具体行 ⇒ line = 0");
+    assert!(
+        entry
+            .occurrences
+            .iter()
+            .all(|occurrence| occurrence.specifier.is_none() && !occurrence.type_only),
+        "派生落点不是 import 命中点（零 specifier / 非 typeOnly）"
+    );
+    assert!(report.errors.is_empty(), "接口面无 path 不进 errors");
+    assert!(
+        report.passed(),
+        "apiWithoutPath 恒 warn：不进 `passed` 三合取（errors / 结构错 / error 档 apiFindings）"
+    );
+    assert_eq!(
+        report.status,
+        ArchiCheckStatus::Warnings,
+        "报告另带顶层 warn（未声明依赖）⇒ status = warnings；apiWithoutPath 自身不改推导"
+    );
+    assert!(
+        !report
+            .errors
+            .iter()
+            .any(|entry| entry.kind == ArchiDriftKind::ApiWithoutPath),
+        "条目不进 errors[]"
+    );
+    assert!(
+        !report
+            .api_findings
+            .iter()
+            .any(|finding| finding.element.as_deref() == Some("App")),
+        "条目不进 apiFindings[]（App 的接口面事实只在 model.warnings）"
+    );
+}
+
 /// 边界（`noPath` 分档 · 四值矩阵）：四 kind 各一元素全部空 `path` → `model.warnings`
 /// **恰两条**，条目 `from` 集恰 `{App, App.Mod}`（`domain` / `composite` 零条目）。
+///
+/// 模型警告恒 `warn`：`passed()` 仍真、不进 `errors[]` / `apiFindings[]`；`status` 由另带的
+/// 顶层 warn（[`TOP_LEVEL_WARN_MODEL`]）推到 `warnings`。
 #[test]
 fn 四kind空path只有package与module记警告() {
     let temp = TempDir::new("no-path-four-kinds");
-    temp.write_model(concat!(
-        "[element.\"App\"]\nkind = \"package\"\n\n",
-        "[element.\"App.Domain\"]\nkind = \"composite\"\n\n",
-        "[element.\"App.Mod\"]\nkind = \"module\"\n\n",
-        "[element.\"App.Comp\"]\nkind = \"composite\"\n",
-    ));
-    temp.write("src/a.ts", "export const a = 1;\n");
+    write_model_with_top_level_warn(
+        &temp,
+        concat!(
+            "[element.\"App\"]\nkind = \"package\"\n\n",
+            "[element.\"App.Domain\"]\nkind = \"composite\"\napi = \"none\"\n\n",
+            "[element.\"App.Mod\"]\nkind = \"module\"\n\n",
+            "[element.\"App.Comp\"]\nkind = \"composite\"\napi = \"none\"\n",
+        ),
+    );
     let report = run_full(temp.root()).expect("判定应成功");
-    assert_eq!(report.model.warnings.len(), 2, "恰两条模型警告");
-    let froms: Vec<&str> = report
+    let no_path: Vec<&str> = report
         .model
         .warnings
         .iter()
-        .map(|entry| {
-            assert_eq!(entry.kind, ArchiDriftKind::NoPath, "两条都是 noPath");
-            entry.from.as_deref().expect("noPath 带 from")
-        })
+        .filter(|entry| entry.kind == ArchiDriftKind::NoPath)
+        .map(|entry| entry.from.as_deref().expect("noPath 带 from"))
         .collect();
-    assert_eq!(froms, vec!["App", "App.Mod"], "from 集恰 package 与 module");
-    assert!(!froms.contains(&"App.Domain"), "domain 零条目");
-    assert!(!froms.contains(&"App.Comp"), "composite 零条目");
+    assert_eq!(
+        no_path,
+        vec!["App", "App.Mod"],
+        "noPath 集恰 package 与 module"
+    );
+    let api_without_path: Vec<&str> = report
+        .model
+        .warnings
+        .iter()
+        .filter(|entry| entry.kind == ArchiDriftKind::ApiWithoutPath)
+        .map(|entry| entry.from.as_deref().expect("apiWithoutPath 带 from"))
+        .collect();
+    assert_eq!(
+        api_without_path,
+        vec!["App", "App.Mod"],
+        "接口面无 path 对 `api = declared` 的元素产出（两个 composite 明写 api = none）"
+    );
+    assert_eq!(report.model.warnings.len(), 4, "2 + 2 条模型警告");
     assert!(report.errors.is_empty(), "模型警告不进 errors");
-    assert_eq!(report.status, ArchiCheckStatus::Clean, "状态仍 clean");
+    assert!(
+        report.passed(),
+        "模型警告（noPath / apiWithoutPath）恒 warn：不进 `passed` 三合取"
+    );
+    assert_eq!(
+        report.status,
+        ArchiCheckStatus::Warnings,
+        "报告另带顶层 warn（未声明依赖）⇒ status = warnings；模型警告自身不改推导"
+    );
+    assert!(
+        !report
+            .errors
+            .iter()
+            .any(|entry| entry.kind == ArchiDriftKind::ApiWithoutPath),
+        "apiWithoutPath 不降级进 errors[]"
+    );
+    assert!(
+        report
+            .api_findings
+            .iter()
+            .all(|finding| finding.element.as_deref() != Some("App")),
+        "apiWithoutPath 不进 apiFindings[]（App 的接口面事实只在 model.warnings）"
+    );
 }
 
 /// 边界（`noPath` 分档 · 归属面）：`composite` 空 `path` 元素与同名前缀的
@@ -1327,7 +1494,7 @@ fn domain空path与路径失效共存() {
     let temp = TempDir::new("no-path-with-missing");
     temp.write_model(
         "[element.\"Ghost\"]\nkind = \"module\"\ngate = \"warn\"\npath = [\"./src/ghost/\"]\n\n\
-         [element.\"Views\"]\nkind = \"composite\"\n",
+         [element.\"Views\"]\nkind = \"composite\"\napi = \"none\"\n",
     );
     temp.write("src/a.ts", "export const a = 1;\n");
     let report = run_full(temp.root()).expect("判定应成功");
@@ -1354,16 +1521,153 @@ fn noPath警告() {
     temp.write_model("[element.\"Ghost\"]\nkind = \"module\"\ngate = \"strict\"\n");
     temp.write("src/a.ts", "export const a = 1;\n");
     let report = run_full(temp.root()).expect("判定应成功");
-    assert_eq!(report.model.warnings.len(), 1, "一条模型警告");
+    assert_eq!(
+        report.model.warnings.len(),
+        2,
+        "noPath + apiWithoutPath 两条模型警告"
+    );
     assert_eq!(
         report.model.warnings[0].kind,
         ArchiDriftKind::NoPath,
-        "kind 为 noPath"
+        "首条为 noPath"
+    );
+    assert_eq!(
+        report.model.warnings[1].kind,
+        ArchiDriftKind::ApiWithoutPath,
+        "次条为接口面无 path（api 缺省 declared）"
     );
     assert!(report.errors.is_empty(), "noPath 不进 errors");
     assert!(
         report.scan.unmatched_files.contains(&"src/a.ts".to_owned()),
         "无 path 元素不认领任何文件"
+    );
+}
+
+/// 边界（AC-11 · 并列面）：`module` + `api = declared` + 空 `path`（派生 `.schema.json` 在盘）
+/// ⇒ `model.warnings` **同时**含 `noPath` 与 `apiWithoutPath` 两条、各带自己的 `message`
+/// （前者只说缺 `path`）；`apiWithoutPath` 的 `occurrences` 恰一条（schema 派生落点 +
+/// `line = 0`）、`noPath` 的为空数组——删掉任一条即红。
+///
+/// 两条都恒 `warn`：`passed()` 仍真、不进 `errors[]` / `apiFindings[]`；`status` 由另带的
+/// 顶层 warn（[`TOP_LEVEL_WARN_MODEL`]）推到 `warnings`（`model.warnings` 不进推导）。
+#[test]
+fn module空path并列noPath与apiWithoutPath() {
+    let temp = TempDir::new("api-without-path-module");
+    write_model_with_top_level_warn(&temp, "[element.\"App\"]\nkind = \"module\"\n");
+    write_contract(
+        &temp,
+        "App",
+        &op_schema(
+            "App",
+            "read",
+            r#"{"params": [], "returns": {"type": "string"}}"#,
+        ),
+    );
+
+    let report = run_full(temp.root()).expect("判定应成功");
+    assert_eq!(
+        report.model.warnings.len(),
+        2,
+        "noPath + apiWithoutPath 并列两条：{:?}",
+        report.model.warnings
+    );
+    let count = |kind: ArchiDriftKind| {
+        report
+            .model
+            .warnings
+            .iter()
+            .filter(|entry| entry.kind == kind)
+            .count()
+    };
+    assert_eq!(count(ArchiDriftKind::NoPath), 1, "noPath 恰一条");
+    assert_eq!(
+        count(ArchiDriftKind::ApiWithoutPath),
+        1,
+        "apiWithoutPath 恰一条"
+    );
+
+    let no_path = report
+        .model
+        .warnings
+        .iter()
+        .find(|entry| entry.kind == ArchiDriftKind::NoPath)
+        .expect("noPath 在位");
+    let api_without_path = report
+        .model
+        .warnings
+        .iter()
+        .find(|entry| entry.kind == ArchiDriftKind::ApiWithoutPath)
+        .expect("apiWithoutPath 在位");
+
+    assert_eq!(no_path.from.as_deref(), Some("App"), "两条各有同一 from");
+    assert_eq!(
+        api_without_path.from.as_deref(),
+        Some("App"),
+        "两条各有同一 from"
+    );
+    assert!(
+        no_path.message.contains("未声明 path"),
+        "noPath 只说缺 path：{}",
+        no_path.message
+    );
+    assert!(
+        !no_path.message.contains("接口面"),
+        "noPath 文案不掺接口面口径：{}",
+        no_path.message
+    );
+    assert!(
+        api_without_path.message.contains("接口面不在判据射程"),
+        "apiWithoutPath 自带接口面成因：{}",
+        api_without_path.message
+    );
+    assert!(
+        api_without_path.message.contains("kind = module"),
+        "apiWithoutPath 文案点名 kind：{}",
+        api_without_path.message
+    );
+    assert_ne!(
+        no_path.message, api_without_path.message,
+        "两条各带自己的 message（不是同一条复制）"
+    );
+
+    assert!(no_path.occurrences.is_empty(), "noPath 零命中点");
+    let derived = crate::api::paths::schema_rel("App").expect("合法 FQN");
+    assert_eq!(
+        api_without_path.occurrences.len(),
+        1,
+        "apiWithoutPath 的 occurrences 恰一条"
+    );
+    assert_eq!(
+        api_without_path.occurrences[0].file, derived,
+        "命中点即按 FQN 派生的 schema 落点"
+    );
+    assert_eq!(
+        api_without_path.occurrences[0].line, 0,
+        "派生落点无具体行 ⇒ line = 0"
+    );
+    assert!(report.errors.is_empty(), "两条模型警告都不进 errors");
+    assert!(
+        report.passed(),
+        "apiWithoutPath 恒 warn：不进 `passed` 三合取（errors / 结构错 / error 档 apiFindings）"
+    );
+    assert_eq!(
+        report.status,
+        ArchiCheckStatus::Warnings,
+        "报告另带顶层 warn（未声明依赖）⇒ status = warnings；模型警告自身不改推导"
+    );
+    assert!(
+        !report
+            .errors
+            .iter()
+            .any(|entry| entry.kind == ArchiDriftKind::ApiWithoutPath),
+        "条目不进 errors[]"
+    );
+    assert!(
+        !report
+            .api_findings
+            .iter()
+            .any(|finding| finding.element.as_deref() == Some("App")),
+        "条目不进 apiFindings[]（App 的接口面事实只在 model.warnings）"
     );
 }
 
@@ -4964,12 +5268,12 @@ fn 模块头档位清单换面() {
     );
 }
 
-/// 边界：`ArchiDriftKind` 九值、`ArchiApiFindingKind` 十一值、
+/// 边界：`ArchiDriftKind` 十值、`ArchiApiFindingKind` 十一值、
 /// `ArchiCheckStatus` 五值。
 #[test]
 #[allow(non_snake_case)]
 fn 升档词表计数() {
-    assert_eq!(ArchiDriftKind::ALL.len(), 9, "漂移词表九值");
+    assert_eq!(ArchiDriftKind::ALL.len(), 10, "漂移词表十值");
     assert_eq!(ArchiApiFindingKind::ALL.len(), 11, "契约词表十一值");
     assert_eq!(ArchiCheckStatus::ALL.len(), 5, "状态词五值");
 }

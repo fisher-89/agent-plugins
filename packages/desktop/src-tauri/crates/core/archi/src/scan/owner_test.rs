@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 
 use crate::dto::{ApiStatus, ArchiElement, ElementKind, GateTier, NodeMark};
 
-use super::owner::{Owner, OwnerIndex};
+use super::owner::{Owner, OwnerIndex, OwnerVia};
 
 /// 元素构造器（`path` 原文直传，不经归一——归一是被测行为）。
 fn element(fqn: &str, gate: GateTier, paths: &[&str]) -> ArchiElement {
@@ -457,6 +457,100 @@ fn 生成物路径归一后仍命中入口表() {
             "{probe} 的归属落在封闭两值内：{owner:?}"
         );
     }
+}
+
+/// 正向：`owner_match` 的结构面（`resolve.matches` 直出的中间结构）——`via` 两值各出
+/// 一次、`matched` 只在 `path` 命中时有值（生成物不经 `path`，故恒 `None`）。
+#[test]
+fn 归属结构面的命中来源与命中条目() {
+    let index = OwnerIndex::build(&[
+        element("App.Core", GateTier::Warn, &["crates/core/"]),
+        with_entry(
+            "Backend.Infra.ArchiRuntime",
+            &["crates/elsewhere/"],
+            "crates/infra/archi/src/lib.rs",
+        ),
+    ]);
+    let by_path = index
+        .owner_match("./crates\\core/scan/owner.rs")
+        .expect("path 前缀命中");
+    assert_eq!(by_path.fqn, "App.Core", "命中元素");
+    assert_eq!(by_path.via, OwnerVia::Path, "命中来源是 path 前缀");
+    assert_eq!(
+        by_path.matched.as_deref(),
+        Some("crates/core"),
+        "matched 是归一后的那条 path 条目"
+    );
+    let by_generated = index
+        .owner_match("crates/infra/archi/src/lib.i.rs")
+        .expect("生成物恒等命中");
+    assert_eq!(by_generated.fqn, "Backend.Infra.ArchiRuntime", "命中元素");
+    assert_eq!(
+        by_generated.via,
+        OwnerVia::Generated,
+        "命中来源是入口派生路径"
+    );
+    assert_eq!(
+        by_generated.matched, None,
+        "生成物不经 path ⇒ matched 为 None"
+    );
+    assert!(index.owner_match("README.md").is_none(), "无主 ⇒ None");
+}
+
+/// 回归（`owner_of` 等价）：`owner_of` 是 `owner_match` 的薄包装——同一探针集上两函数的
+/// FQN 投影逐例相等（`Element{fqn}` == `OwnerMatch.fqn`；无主两侧同判 `None`）。
+#[test]
+fn owner_of与owner_match逐探针对拍() {
+    let index = OwnerIndex::build(&[
+        element("App.Core", GateTier::Warn, &["crates/core/"]),
+        element("App.Auth", GateTier::Warn, &["./src/auth/"]),
+        element(
+            "App.Backend.Core.Archi",
+            GateTier::Off,
+            &["crates/core/archi/"],
+        ),
+        with_entry(
+            "Backend.Infra.ArchiRuntime",
+            &["crates/elsewhere/"],
+            "crates/infra/archi/src/lib.rs",
+        ),
+    ]);
+    let probes = [
+        "crates/core/scan/owner.rs",
+        "./crates\\core/archi/src/lib.rs",
+        "src/auth/token.ts",
+        "crates/elsewhere/x.rs",
+        "crates/infra/archi/src/lib.i.rs",
+        "README.md",
+        "crates/core-other/x.rs",
+    ];
+    for probe in probes {
+        let matched_fqn = index.owner_match(probe).map(|found| found.fqn);
+        let owner_fqn = match index.owner_of(probe) {
+            Owner::Element { fqn } => Some(fqn),
+            Owner::None => None,
+        };
+        assert_eq!(
+            owner_fqn, matched_fqn,
+            "`owner_of` 的 fqn 投影须与 `owner_match` 同判：{probe}"
+        );
+    }
+
+    // 三条命中来源各出一例（对拍非空转：投影两侧都必须有值）
+    for probe in [
+        "crates/core/archi/src/lib.rs",
+        "src/auth/token.ts",
+        "crates/infra/archi/src/lib.i.rs",
+    ] {
+        assert!(
+            index.owner_match(probe).is_some(),
+            "对拍样本须命中（{probe}）"
+        );
+    }
+    assert!(
+        index.owner_match("README.md").is_none() && index.owner_of("README.md") == Owner::None,
+        "无主探针两侧同判（None / Owner::None）"
+    );
 }
 
 /// 边界（AC-16）：非生成物路径的归属结果与改造前逐值相等——三条既有点位逐条回归
@@ -909,4 +1003,50 @@ fn 归属结果两态且多归属已退役() {
         0,
         "`Owner::Ambiguous` 三处零命中（同根 / 同入口由装载期停摆拦下）"
     );
+}
+
+// ---------------------------------------------------------------------------
+// `OwnerVia` / `OwnerMatch`（crate 内面 · 不进契约）
+// ---------------------------------------------------------------------------
+
+/// 边界：`OwnerVia` 恰两变体（零 `ALL` 常量——进程内派生态，不做全量词表）、
+/// `OwnerMatch` 恰三字段；两类型都是 `pub(crate)`，零 `Serialize` / 零 `specta::Type`
+/// 派生（源码自证：不进契约、不进绑定，`OwnerVia` 只经 `ResolveMatch.via` 的词面出线）。
+#[test]
+fn 归属结构面两类型零线面派生() {
+    let source = include_str!("owner.rs");
+    for needle in [
+        "pub(crate) enum OwnerVia",
+        "pub(crate) struct OwnerMatch",
+        "    /// 最长前缀命中元素 `path` 条目\n    Path,",
+        "    /// 生成物入口派生路径恒等命中\n    Generated,",
+        "    pub fqn: String,",
+        "    pub matched: Option<String>,",
+        "    pub via: OwnerVia,",
+    ] {
+        assert!(source.contains(needle), "`owner.rs` 应含 `{needle}`");
+    }
+    assert_eq!(
+        source.matches("enum OwnerVia").count(),
+        1,
+        "`OwnerVia` 只有一处定义（零别名 / 零转发）"
+    );
+    assert_eq!(
+        source.matches("struct OwnerMatch").count(),
+        1,
+        "`OwnerMatch` 只有一处定义"
+    );
+    assert_eq!(
+        source.matches("const ALL").count(),
+        0,
+        "两类型无 `ALL` 全量词表（进程内派生态，界面不导出）"
+    );
+    // 零线面派生：本文件不带任何序列化 / 契约类型派生物（进程内结构）
+    for derive in ["Serialize", "Deserialize", "specta", "serde"] {
+        assert_eq!(
+            source.matches(derive).count(),
+            0,
+            "`{derive}` 在 `owner.rs` 零命中（两类型不进契约 / 不进绑定）"
+        );
+    }
 }

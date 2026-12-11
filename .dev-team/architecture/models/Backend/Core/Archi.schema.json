@@ -2,8 +2,1340 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "Backend.Core.Archi.schema.json",
   "title": "Backend.Core.Archi",
-  "$comment": "本文件是手写接口真相（不是生成物）：导出名 / 签名 / 类型的唯一持有者；`x-function.description` 只写调用方要知道的语义、MUST NOT 复述签名；改完用 `archi_api` 的 `check` 自查",
-  "$defs": {},
+  "$comment": "本文件是手写接口真相（不是生成物）：导出名 / 签名 / 类型的唯一持有者；`x-function.description` 只写调用方要知道的语义、MUST NOT 复述签名；改完用 `archi_check` 自查。本元素的 `$defs` 收坐标层与拓扑层的响应类型：它们由生成器产 struct，手写侧只填值、MUST NOT 另写同名定义（`E0255`）。路径不由契约的「路径」类型承载（值位没有它），助手一律收 `&str` 形态的 repo 根。",
+  "$defs": {
+    "ResolveInput": {
+      "type": "object",
+      "description": "坐标查询的入参：三组坐标至少给一组，三组全空由调用方与领域层各自拒（不产出空切片）。",
+      "properties": {
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "repo 相对 POSIX 源文件路径（入参序即出线序）。"
+        },
+        "dirs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "repo 相对目录：按目录路径本身做前缀比较，不展开成源文件。"
+        },
+        "elements": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "元素 FQN（超上限即截断，`coverage.truncated` 留痕，不升格为错误）。"
+        },
+        "includeFiles": {
+          "type": "boolean",
+          "description": "是否附带每个元素拥有的源文件清单（落 `ResolveElement.files`）。"
+        }
+      },
+      "required": [
+        "files",
+        "dirs",
+        "elements",
+        "includeFiles"
+      ]
+    },
+    "ResolveReport": {
+      "type": "object",
+      "description": "一份坐标切片：模型规模、本次覆盖读数、逐文件归属、命中元素的三资产与缺口、资产落点、缺口六类、区域四类（键恒在场，空输入下各数组为空）。",
+      "properties": {
+        "model": {
+          "$ref": "#/$defs/ResolveModel",
+          "description": "模型规模事实。"
+        },
+        "coverage": {
+          "$ref": "#/$defs/ResolveCoverage",
+          "description": "本次输入的覆盖读数。"
+        },
+        "matches": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ResolveMatch"
+          },
+          "description": "逐文件的归属事实（入参文件序；超上限截断）。"
+        },
+        "elements": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ResolveElement"
+          },
+          "description": "命中元素的结构与资产事实（FQN 序）。"
+        },
+        "assetFiles": {
+          "$ref": "#/$defs/ResolveAssetFiles",
+          "description": "三份资产与模型声明的落点（按四类分组）。"
+        },
+        "gaps": {
+          "$ref": "#/$defs/ResolveGaps",
+          "description": "缺口六类（事实数组）。"
+        },
+        "region": {
+          "$ref": "#/$defs/ResolveRegion",
+          "description": "区域四类（仅 `dirs` 输入时非空）。"
+        }
+      },
+      "required": [
+        "model",
+        "coverage",
+        "matches",
+        "elements",
+        "assetFiles",
+        "gaps",
+        "region"
+      ]
+    },
+    "ResolveModel": {
+      "type": "object",
+      "description": "模型规模事实：回答「这份切片出自多大的模型」，供调用方判断读数是否可信。",
+      "properties": {
+        "elements": {
+          "type": "integer",
+          "description": "元素总数。"
+        },
+        "withPath": {
+          "type": "integer",
+          "description": "`path` 非空的元素数。"
+        },
+        "relations": {
+          "type": "integer",
+          "description": "关系总数。"
+        }
+      },
+      "required": [
+        "elements",
+        "withPath",
+        "relations"
+      ]
+    },
+    "ResolveCoverage": {
+      "type": "object",
+      "description": "本次输入的覆盖读数：`files` 是输入真值，其余是按输入算出的分类计数；超上限只截断出线数组，计数位不受影响。",
+      "properties": {
+        "files": {
+          "type": "integer",
+          "description": "输入文件数（真值，含被截断掉的部分）。"
+        },
+        "owned": {
+          "type": "integer",
+          "description": "有主的文件数。"
+        },
+        "unowned": {
+          "type": "integer",
+          "description": "无主的文件数。"
+        },
+        "excluded": {
+          "type": "integer",
+          "description": "命中扫描排除面的文件数。"
+        },
+        "elements": {
+          "type": "integer",
+          "description": "出线元素数。"
+        },
+        "truncated": {
+          "type": "boolean",
+          "description": "输入是否超上限而被截断（`matches` / `elements` / `region` 只含前若干条）。"
+        }
+      },
+      "required": [
+        "files",
+        "owned",
+        "unowned",
+        "excluded",
+        "elements",
+        "truncated"
+      ]
+    },
+    "ResolveMatch": {
+      "type": "object",
+      "description": "单文件的归属事实：`element = null` 即无主（无主是事实，不是错误）。",
+      "properties": {
+        "file": {
+          "type": "string",
+          "description": "输入文件（repo 相对 POSIX）。"
+        },
+        "element": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "命中元素 FQN；无主为 `null`。"
+        },
+        "via": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "命中来源：`path`（`path` 前缀命中）/ `generated`（生成物恒等命中）；无主为 `null`。"
+        },
+        "matched": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "命中的那条 `path` 条目原文；生成物恒等命中与无主为 `null`。"
+        },
+        "exists": {
+          "type": "boolean",
+          "description": "文件是否在盘。"
+        },
+        "source": {
+          "type": "boolean",
+          "description": "是否源码文件（`.rs` 与四种 TS/JS 扩展）。"
+        },
+        "excluded": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "命中的扫描排除规则名；未命中为 `null`。"
+        },
+        "containsElements": {
+          "type": "integer",
+          "description": "覆盖该文件的元素数（含归属者与包住它的祖先，按元素去重）。"
+        }
+      },
+      "required": [
+        "file",
+        "element",
+        "via",
+        "matched",
+        "exists",
+        "source",
+        "excluded",
+        "containsElements"
+      ]
+    },
+    "ResolveElement": {
+      "type": "object",
+      "description": "单元素的结构与资产事实：调用方凭它判「这个模块的契约面齐不齐」，不必再逐项调详情。",
+      "properties": {
+        "fqn": {
+          "type": "string",
+          "description": "元素 FQN。"
+        },
+        "kind": {
+          "type": "string",
+          "description": "元素种类线格式词（`package` / `module` / `composite`）。"
+        },
+        "gate": {
+          "type": "string",
+          "description": "门禁档位线格式词（`off` / `warn` / `strict`）。"
+        },
+        "summary": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "一行摘要；未声明为 `null`。"
+        },
+        "modelFile": {
+          "type": "string",
+          "description": "声明所在文件（repo 相对）。"
+        },
+        "modelLine": {
+          "type": "integer",
+          "description": "声明所在行（1 起始）。"
+        },
+        "path": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "覆盖范围（模型原文序；空数组是合法形态，缺 `path` 由 `gaps` 报）。"
+        },
+        "entry": {
+          "$ref": "#/$defs/ResolveEntry",
+          "description": "入口三态。"
+        },
+        "children": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "直接子元素 FQN（字典序）。"
+        },
+        "descendants": {
+          "type": "integer",
+          "description": "后代元素数（严格 FQN 前缀，不含自身）。"
+        },
+        "assets": {
+          "$ref": "#/$defs/ResolveAssets",
+          "description": "三份资产的在盘事实。"
+        },
+        "gaps": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "该元素自身命中的缺口类别名（`path` / `entry` / `doc` / `schema` / `generated`；零缺口为空数组），与顶层 `ResolveGaps` 六数组同源同判据。"
+        },
+        "neighbors": {
+          "$ref": "#/$defs/ResolveNeighbors",
+          "description": "一跳邻居。"
+        },
+        "files": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "description": "该元素拥有的源文件（`includeFiles = false` 为 `null`；上限内字典序）。"
+        }
+      },
+      "required": [
+        "fqn",
+        "kind",
+        "gate",
+        "summary",
+        "modelFile",
+        "modelLine",
+        "path",
+        "entry",
+        "children",
+        "descendants",
+        "assets",
+        "gaps",
+        "neighbors",
+        "files"
+      ]
+    },
+    "ResolveEntry": {
+      "type": "object",
+      "description": "入口三态的出线形态：`path` 有值是可用入口；`absence` 标合法缺席的两态；`problem` 标形态非法或不在盘。三字段互斥，最多一者非空。",
+      "properties": {
+        "path": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "repo 相对 POSIX 入口路径；不可用或缺席为 `null`。"
+        },
+        "absence": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "合法缺席的两态（`undeclared` 未声明 / `disabled` 明说无入口）；有值或不可用时为 `null`。"
+        },
+        "problem": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "不可用的人读成因；可用或合法缺席时为 `null`。"
+        }
+      },
+      "required": [
+        "path",
+        "absence",
+        "problem"
+      ]
+    },
+    "ResolveAssets": {
+      "type": "object",
+      "description": "三份资产的在盘事实：`applicable = false`（`composite` 或无 `path`）时三段恒「无路径、不在盘」，调用方 MUST NOT 把它读成缺口。",
+      "properties": {
+        "applicable": {
+          "type": "boolean",
+          "description": "该元素是否承载契约资产。"
+        },
+        "doc": {
+          "$ref": "#/$defs/ResolveAsset",
+          "description": "模块文档。"
+        },
+        "schema": {
+          "$ref": "#/$defs/ResolveAsset",
+          "description": "接口定义。"
+        },
+        "generated": {
+          "$ref": "#/$defs/ResolveAsset",
+          "description": "生成物。"
+        }
+      },
+      "required": [
+        "applicable",
+        "doc",
+        "schema",
+        "generated"
+      ]
+    },
+    "ResolveAsset": {
+      "type": "object",
+      "description": "单份资产的派生路径与在盘事实：`path` 为 `null` 即这份资产对该元素无落点（不适用），与「有落点但不在盘」是两件事。",
+      "properties": {
+        "path": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "派生路径（repo 相对）；派生不出为 `null`。"
+        },
+        "present": {
+          "type": "boolean",
+          "description": "是否在盘。"
+        }
+      },
+      "required": [
+        "path",
+        "present"
+      ]
+    },
+    "ResolveAssetFiles": {
+      "type": "object",
+      "description": "资产落点按四类分组：`model` 是模型声明文件（可多条），其余三份按元素派生。",
+      "properties": {
+        "model": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ResolveAssetFile"
+          },
+          "description": "模型声明文件。"
+        },
+        "doc": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ResolveAssetFile"
+          },
+          "description": "模块文档落点。"
+        },
+        "schema": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ResolveAssetFile"
+          },
+          "description": "接口定义落点。"
+        },
+        "generated": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ResolveAssetFile"
+          },
+          "description": "生成物落点。"
+        }
+      },
+      "required": [
+        "model",
+        "doc",
+        "schema",
+        "generated"
+      ]
+    },
+    "ResolveAssetFile": {
+      "type": "object",
+      "description": "单条资产落点。",
+      "properties": {
+        "element": {
+          "type": "string",
+          "description": "归属元素 FQN（模型声明文件归空串）。"
+        },
+        "path": {
+          "type": "string",
+          "description": "repo 相对路径。"
+        },
+        "present": {
+          "type": "boolean",
+          "description": "是否在盘。"
+        }
+      },
+      "required": [
+        "element",
+        "path",
+        "present"
+      ]
+    },
+    "ResolveGaps": {
+      "type": "object",
+      "description": "缺口六类（事实数组，零政策位）：每类是该类的元素 FQN 或文件路径，空数组即该类无缺口。",
+      "properties": {
+        "unowned": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "无主的源码文件（`matches[].element = null` 的那一类）。"
+        },
+        "paths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "`package` / `module` 缺 `path` 的元素。"
+        },
+        "entries": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "`entry` 未声明 / 形态非法 / 不在盘的元素。"
+        },
+        "docs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "承载资产但模块文档不在盘的元素。"
+        },
+        "schemas": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "`api = declared` 但接口定义不在盘的元素。"
+        },
+        "generated": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "入口可用而生成物不在盘的元素。"
+        }
+      },
+      "required": [
+        "unowned",
+        "paths",
+        "entries",
+        "docs",
+        "schemas",
+        "generated"
+      ]
+    },
+    "ResolveNeighbors": {
+      "type": "object",
+      "description": "一跳邻居：只出直接对端，多跳影响面归拓扑面；每侧超上限即截断并置 `truncated`。",
+      "properties": {
+        "dependsOn": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ResolveNeighbor"
+          },
+          "description": "出边对端（我依赖谁）。"
+        },
+        "dependedBy": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ResolveNeighbor"
+          },
+          "description": "入边对端（谁依赖我）。"
+        },
+        "truncated": {
+          "type": "boolean",
+          "description": "是否因每侧上限被截断。"
+        }
+      },
+      "required": [
+        "dependsOn",
+        "dependedBy",
+        "truncated"
+      ]
+    },
+    "ResolveNeighbor": {
+      "type": "object",
+      "description": "邻居对端（出 / 入同形）。",
+      "properties": {
+        "target": {
+          "type": "string",
+          "description": "对端元素 FQN。"
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "关系说明；模型未写为 `null`。"
+        }
+      },
+      "required": [
+        "target",
+        "description"
+      ]
+    },
+    "ResolveRegion": {
+      "type": "object",
+      "description": "区域四类：`equal` / `inside` / `partial` 是「路径落在查询目录内」的三个方向，`containing` 是「路径包住查询目录」的祖先方向——`containing` 与 `matches` 是两个键，祖先永不进 `matches`。",
+      "properties": {
+        "query": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "归一后的查询目录（入参序）。"
+        },
+        "equal": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RegionEntry"
+          },
+          "description": "`path` 条目恰等于查询目录。"
+        },
+        "inside": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RegionEntry"
+          },
+          "description": "查询目录覆盖该元素的 `path` 条目。"
+        },
+        "partial": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RegionPartial"
+          },
+          "description": "元素的 `path` 条目部分在内、部分在外。"
+        },
+        "containing": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RegionEntry"
+          },
+          "description": "该元素的 `path` 条目覆盖查询目录（祖先方向）。"
+        },
+        "truncated": {
+          "type": "boolean",
+          "description": "是否因每类上限被截断。"
+        }
+      },
+      "required": [
+        "query",
+        "equal",
+        "inside",
+        "partial",
+        "containing",
+        "truncated"
+      ]
+    },
+    "RegionEntry": {
+      "type": "object",
+      "description": "区域内的元素（`paths` 是命中的 `path` 条目原文，不是归一后的路径）。",
+      "properties": {
+        "fqn": {
+          "type": "string",
+          "description": "元素 FQN。"
+        },
+        "paths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "命中的 `path` 条目原文。"
+        },
+        "children": {
+          "type": "integer",
+          "description": "直接子元素数。"
+        }
+      },
+      "required": [
+        "fqn",
+        "paths",
+        "children"
+      ]
+    },
+    "RegionPartial": {
+      "type": "object",
+      "description": "跨区域边界的元素：两份清单合计为该元素的全部 `path` 条目，故调用方据此判「这个元素横跨了两块目录」。",
+      "properties": {
+        "fqn": {
+          "type": "string",
+          "description": "元素 FQN。"
+        },
+        "insidePaths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "落在查询目录内的 `path` 条目。"
+        },
+        "outsidePaths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "落在查询目录外的 `path` 条目。"
+        }
+      },
+      "required": [
+        "fqn",
+        "insidePaths",
+        "outsidePaths"
+      ]
+    },
+    "ExpandRequest": {
+      "type": "object",
+      "description": "多跳邻域查询的入参。",
+      "properties": {
+        "element": {
+          "type": "string",
+          "description": "起点元素 FQN（缺席即错误，不返回空子图）。"
+        },
+        "direction": {
+          "$ref": "#/$defs/TraceDirection",
+          "description": "遍历方向。"
+        },
+        "depth": {
+          "type": "integer",
+          "description": "跳数上限（1..3）。"
+        }
+      },
+      "required": [
+        "element",
+        "direction",
+        "depth"
+      ]
+    },
+    "PathRequest": {
+      "type": "object",
+      "description": "最短依赖链查询的入参。",
+      "properties": {
+        "from": {
+          "type": "string",
+          "description": "起点元素 FQN。"
+        },
+        "to": {
+          "type": "string",
+          "description": "终点元素 FQN。"
+        },
+        "direction": {
+          "$ref": "#/$defs/TraceDirection",
+          "description": "链的方向（只收 `in` / `out`）。"
+        }
+      },
+      "required": [
+        "from",
+        "to",
+        "direction"
+      ]
+    },
+    "SubtreeRequest": {
+      "type": "object",
+      "description": "子树聚合查询的入参：层级容器的直接出入边常为零，聚合读数是它唯一能回答影响面的形态。",
+      "properties": {
+        "element": {
+          "type": "string",
+          "description": "子树根元素 FQN。"
+        }
+      },
+      "required": [
+        "element"
+      ]
+    },
+    "EdgeRequest": {
+      "type": "object",
+      "description": "元素对边事实查询的入参：未声明的元素对同样可查（声明缺席是事实，不是错误）。",
+      "properties": {
+        "from": {
+          "type": "string",
+          "description": "起点元素 FQN。"
+        },
+        "to": {
+          "type": "string",
+          "description": "终点元素 FQN。"
+        }
+      },
+      "required": [
+        "from",
+        "to"
+      ]
+    },
+    "TraceNode": {
+      "type": "object",
+      "description": "拓扑节点：已带 `kind` / `summary` / `path`，调用方不必为邻居再调详情。",
+      "properties": {
+        "fqn": {
+          "type": "string",
+          "description": "元素 FQN。"
+        },
+        "kind": {
+          "type": "string",
+          "description": "元素种类线格式词（`package` / `module` / `composite`）。"
+        },
+        "summary": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "一行摘要；未声明为 `null`。"
+        },
+        "path": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "覆盖范围（模型原文序）。"
+        },
+        "distance": {
+          "type": "integer",
+          "description": "距起点的跳数（起点为 0）。"
+        }
+      },
+      "required": [
+        "fqn",
+        "kind",
+        "summary",
+        "path",
+        "distance"
+      ]
+    },
+    "TopologyEdge": {
+      "type": "object",
+      "description": "拓扑边：带模型声明的 `apis` / `types` 两份名字清单，与边事实面的两桶同源。",
+      "properties": {
+        "from": {
+          "type": "string",
+          "description": "起点元素 FQN。"
+        },
+        "to": {
+          "type": "string",
+          "description": "终点元素 FQN。"
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "关系说明；模型未写为 `null`。"
+        },
+        "apis": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "依赖 API 名清单（模型原文序）。"
+        },
+        "types": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "依赖类型 / 定义名清单（模型原文序）。"
+        }
+      },
+      "required": [
+        "from",
+        "to",
+        "description",
+        "apis",
+        "types"
+      ]
+    },
+    "FrontierNode": {
+      "type": "object",
+      "description": "收敛点：达到跳数上限仍有未展开边的节点，连同出入度数——调用方据此判「要不要再深一跳」。",
+      "properties": {
+        "fqn": {
+          "type": "string",
+          "description": "元素 FQN。"
+        },
+        "out": {
+          "type": "integer",
+          "description": "出边数。"
+        },
+        "in": {
+          "type": "integer",
+          "description": "入边数。"
+        }
+      },
+      "required": [
+        "fqn",
+        "out",
+        "in"
+      ]
+    },
+    "TraceCounts": {
+      "type": "object",
+      "description": "计数位：与三个数组长度对拍；被截断时仍是真值。",
+      "properties": {
+        "nodes": {
+          "type": "integer",
+          "description": "节点数。"
+        },
+        "edges": {
+          "type": "integer",
+          "description": "边数。"
+        },
+        "frontier": {
+          "type": "integer",
+          "description": "收敛点数。"
+        }
+      },
+      "required": [
+        "nodes",
+        "edges",
+        "frontier"
+      ]
+    },
+    "ExpandReport": {
+      "type": "object",
+      "description": "多跳邻域报告：节点按 BFS 层序、同层按 FQN 序，边按端点序——同输入逐字节相同。",
+      "properties": {
+        "root": {
+          "type": "string",
+          "description": "起点元素 FQN。"
+        },
+        "direction": {
+          "type": "string",
+          "description": "实际遍历方向线格式词（`in` / `out` / `both`）。"
+        },
+        "depth": {
+          "type": "integer",
+          "description": "本次使用的跳数上限。"
+        },
+        "nodes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TraceNode"
+          },
+          "description": "到达的节点（超上限截断）。"
+        },
+        "edges": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TopologyEdge"
+          },
+          "description": "两端都在 `nodes` 内的边。"
+        },
+        "frontier": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FrontierNode"
+          },
+          "description": "收敛点。"
+        },
+        "counts": {
+          "$ref": "#/$defs/TraceCounts",
+          "description": "计数位（真值）。"
+        },
+        "truncated": {
+          "type": "boolean",
+          "description": "是否因节点 / 边上限被截断。"
+        }
+      },
+      "required": [
+        "root",
+        "direction",
+        "depth",
+        "nodes",
+        "edges",
+        "frontier",
+        "counts",
+        "truncated"
+      ]
+    },
+    "PathReport": {
+      "type": "object",
+      "description": "最短依赖链报告：找不到链回 `found = false`（缺席是事实，不是错误），多解只取一条确定性链、不承诺唯一。",
+      "properties": {
+        "from": {
+          "type": "string",
+          "description": "起点元素 FQN。"
+        },
+        "to": {
+          "type": "string",
+          "description": "终点元素 FQN。"
+        },
+        "direction": {
+          "type": "string",
+          "description": "链的方向线格式词（`in` / `out`）。"
+        },
+        "found": {
+          "type": "boolean",
+          "description": "是否找到链。"
+        },
+        "nodes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TraceNode"
+          },
+          "description": "链上节点（起点在前；未找到为空数组）。"
+        },
+        "edges": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TopologyEdge"
+          },
+          "description": "链上边（未找到为空数组）。"
+        },
+        "counts": {
+          "$ref": "#/$defs/TraceCounts",
+          "description": "计数位（`frontier` 恒 0）。"
+        }
+      },
+      "required": [
+        "from",
+        "to",
+        "direction",
+        "found",
+        "nodes",
+        "edges",
+        "counts"
+      ]
+    },
+    "SubtreeEdges": {
+      "type": "object",
+      "description": "子树三类边清单（每类受上限约束；真值见 `SubtreeCounts`）。",
+      "properties": {
+        "internal": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TopologyEdge"
+          },
+          "description": "子树内部边（两端都在子树内）。"
+        },
+        "incoming": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TopologyEdge"
+          },
+          "description": "入向边（子树外 → 子树内）。"
+        },
+        "outgoing": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TopologyEdge"
+          },
+          "description": "出向边（子树内 → 子树外）。"
+        }
+      },
+      "required": [
+        "internal",
+        "incoming",
+        "outgoing"
+      ]
+    },
+    "SubtreeCounts": {
+      "type": "object",
+      "description": "子树三类边计数：不受清单上限影响，故它是唯一可用于「影响面多大」的读数。",
+      "properties": {
+        "internal": {
+          "type": "integer",
+          "description": "子树内部边数。"
+        },
+        "incoming": {
+          "type": "integer",
+          "description": "入向边数。"
+        },
+        "outgoing": {
+          "type": "integer",
+          "description": "出向边数。"
+        }
+      },
+      "required": [
+        "internal",
+        "incoming",
+        "outgoing"
+      ]
+    },
+    "SubtreeReport": {
+      "type": "object",
+      "description": "子树聚合报告：节点是自身加全部后代（严格 FQN 前缀、FQN 序）。",
+      "properties": {
+        "element": {
+          "type": "string",
+          "description": "子树根元素 FQN。"
+        },
+        "nodes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TraceNode"
+          },
+          "description": "子树节点（含根，超上限截断）。"
+        },
+        "edges": {
+          "$ref": "#/$defs/SubtreeEdges",
+          "description": "三类边清单。"
+        },
+        "counts": {
+          "$ref": "#/$defs/SubtreeCounts",
+          "description": "三类边计数（真值）。"
+        },
+        "truncated": {
+          "type": "boolean",
+          "description": "是否因节点 / 边上限被截断。"
+        }
+      },
+      "required": [
+        "element",
+        "nodes",
+        "edges",
+        "counts",
+        "truncated"
+      ]
+    },
+    "EdgeReport": {
+      "type": "object",
+      "description": "元素对边事实报告：声明可空、两桶求差、命中点与取样面大小一并给出。`scannedFiles = 0` 是有效信号——该元素自身没有源文件，事实藏在子元素里。",
+      "properties": {
+        "from": {
+          "type": "string",
+          "description": "起点元素 FQN。"
+        },
+        "to": {
+          "type": "string",
+          "description": "终点元素 FQN。"
+        },
+        "declared": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PairDeclared"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "模型声明；未声明为 `null`（未声明不是错误）。"
+        },
+        "used": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "代码实际用到的名字（并集，去重）。"
+        },
+        "usedNotDeclared": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "用了但没声明的名字（严格种类桶的并集）。"
+        },
+        "declaredNotUsed": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "声明了但没用到的名字（严格种类桶的并集）。"
+        },
+        "nameBlind": {
+          "type": "boolean",
+          "description": "元素对里存在名字不可枚举的 import（glob / namespace / `export *`）：为真时 `declaredNotUsed` 不可判——判定面对该元素对抑制 `declared ∖ used` 并产 `globImport`。"
+        },
+        "occurrences": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TraceOccurrence"
+          },
+          "description": "命中点（文件 + 行 + import 原文）。"
+        },
+        "scannedFiles": {
+          "type": "integer",
+          "description": "本次取样面大小（起点元素拥有的源文件数）。"
+        }
+      },
+      "required": [
+        "from",
+        "to",
+        "declared",
+        "used",
+        "usedNotDeclared",
+        "declaredNotUsed",
+        "nameBlind",
+        "occurrences",
+        "scannedFiles"
+      ]
+    },
+    "TraceOccurrence": {
+      "type": "object",
+      "description": "一条命中点：回答「这个依赖写在哪个文件的哪一行」。",
+      "properties": {
+        "file": {
+          "type": "string",
+          "description": "命中文件（repo 相对 POSIX）。"
+        },
+        "line": {
+          "type": "integer",
+          "description": "命中行（1 起始；`0` = 位置未知）。"
+        },
+        "specifier": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "import 声明原文 specifier；无 import 形态时为 `null`。"
+        },
+        "typeOnly": {
+          "type": "boolean",
+          "description": "是否 type-only 导入（只标注，可用于判豁免）。"
+        }
+      },
+      "required": [
+        "file",
+        "line",
+        "specifier",
+        "typeOnly"
+      ]
+    },
+    "PairFacts": {
+      "type": "object",
+      "description": "元素对的事实面：声明（可空）+ 两桶求差 + 命中点 + 取样面大小。与边事实查询同一份对账，MUST NOT 另算一份。",
+      "properties": {
+        "declared": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PairDeclared"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "模型声明；未声明为 `null`。"
+        },
+        "used": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "代码实际用到的名字（并集，去重）。"
+        },
+        "usedNotDeclared": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "用了但没声明的名字（严格种类桶的并集）。"
+        },
+        "declaredNotUsed": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "声明了但没用到的名字（严格种类桶的并集）。"
+        },
+        "nameBlind": {
+          "type": "boolean",
+          "description": "元素对里存在名字不可枚举的 import（glob / namespace / `export *`）：为真时 `declaredNotUsed` 不可判——判定面对该元素对抑制 `declared ∖ used` 并产 `globImport`。"
+        },
+        "occurrences": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TraceOccurrence"
+          },
+          "description": "命中点。"
+        },
+        "scannedFiles": {
+          "type": "integer",
+          "description": "本次取样面大小（起点元素拥有的源文件数）。"
+        }
+      },
+      "required": [
+        "declared",
+        "used",
+        "usedNotDeclared",
+        "declaredNotUsed",
+        "nameBlind",
+        "occurrences",
+        "scannedFiles"
+      ]
+    },
+    "PairDeclared": {
+      "type": "object",
+      "description": "一条关系的模型声明面：说明 + 两份名字清单 + 声明所在位置。",
+      "properties": {
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "关系说明；模型未写为 `null`。"
+        },
+        "apis": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "依赖 API 名清单（模型原文序）。"
+        },
+        "types": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "依赖类型 / 定义名清单（模型原文序）。"
+        },
+        "modelFile": {
+          "type": "string",
+          "description": "声明所在文件（repo 相对）。"
+        },
+        "modelLine": {
+          "type": "integer",
+          "description": "声明所在行（`from` 键行，1 起始）。"
+        }
+      },
+      "required": [
+        "description",
+        "apis",
+        "types",
+        "modelFile",
+        "modelLine"
+      ]
+    },
+    "TraceDirection": {
+      "description": "拓扑遍历方向（三值封闭）：`in` 是「谁依赖我」，`out` 是「我依赖谁」，`both` 两者并集；`trace_path` 只收 `in` / `out`。",
+      "oneOf": [
+        {
+          "const": "in",
+          "description": "入向：沿入边回溯（谁依赖我）。"
+        },
+        {
+          "const": "out",
+          "description": "出向：沿出边展开（我依赖谁）。"
+        },
+        {
+          "const": "both",
+          "description": "双向：入边与出边并集。"
+        }
+      ]
+    },
+    "ArchiDriftKind": {
+      "description": "架构漂移判据词表（十值封闭，线格式 camelCase）：它是漂移条目的唯一分类位，消费方 MUST NOT 另按文案或路径特征猜类别。新增变体必须同补全量常量（长度即红灯），新值一律置末——既有值的位置不因扩充而变。**`siblingOverlap` / `ancestorContainment` 是范围不变式**（`pathRules.disabled[]` 可按规则名关闭报告）：它们与归属面正交——归属仍按最长前缀裁决，`matched[]` / `unmatchedFiles[]` 零变化。",
+      "oneOf": [
+        {
+          "const": "undeclaredDependency",
+          "description": "代码存在跨元素 import 而模型未声明该关系"
+        },
+        {
+          "const": "pathNotFound",
+          "description": "元素 `path` 指向不存在的目录 / 文件"
+        },
+        {
+          "const": "noPath",
+          "description": "`package` / `module` 未声明 `path`（不参与归属；容器空 `path` 是合法形态）"
+        },
+        {
+          "const": "undeclaredApi",
+          "description": "关系写了 `apis` / `types` 而代码对该元素对用了两张清单之外的名字（符号级对偶）"
+        },
+        {
+          "const": "unfulfilledDeclaration",
+          "description": "模型声明 `A -> B` 而代码无该 import（P3：三档——兑现 / 未激活 / 不可判）"
+        },
+        {
+          "const": "unusedDeclaration",
+          "description": "关系 `apis` / `types` 里的名字未在扫描事实里出现（P3 同族）"
+        },
+        {
+          "const": "siblingOverlap",
+          "description": "同级 `path` 范围互相包含（含相等；I5）"
+        },
+        {
+          "const": "ancestorContainment",
+          "description": "子范围未严格落在最近持 `path` 祖先之内（I6）"
+        },
+        {
+          "const": "apiWithoutPath",
+          "description": "`api = declared` 而 `path` 为空：接口面不在判据射程、schema 在盘也从未被读取（恒 `warn`，不进 `passed`）"
+        },
+        {
+          "const": "globImport",
+          "description": "名字不可枚举的 import（Rust glob / TS namespace / `export *`）使关系粒度不可判（恒 `warn`，导引改写具名 import）"
+        }
+      ]
+    }
+  },
   "properties": {
     "is_identifier": {
       "x-function": {
@@ -36,6 +1368,192 @@
           "type": "boolean"
         }
       }
+    },
+    "resolve": {
+      "x-function": {
+        "description": "坐标切片：把文件 / 目录 / 元素 FQN 翻成「归谁管、这块目录里有哪些模块、三份资产在不在盘、缺什么、资产落在哪、一跳邻居是谁」。零解析零扫代码：不读 schema 内容、不读文档正文、不遍历目录树（`includeFiles` 才读元素 `path` 下的源文件清单）。空模型合法（全部归属为 `null` 并进 `gaps.unowned`），只有模型结构错与三组坐标全空才拒绝。超上限一律截断并以 `coverage.truncated` 留痕，MUST NOT 以半截结果静默收敛。",
+        "params": [
+          {
+            "name": "root",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "input",
+            "schema": {
+              "$ref": "#/$defs/ResolveInput"
+            }
+          }
+        ],
+        "returns": {
+          "outcome": {
+            "$ref": "#/$defs/ResolveReport"
+          }
+        }
+      }
+    },
+    "edge_facts": {
+      "x-function": {
+        "description": "元素对的边事实：模型声明（可空）+ 代码实际用到的名字 + 两桶求差 + 命中点 + 取样面大小。未声明的元素对同样是有效查询对象——「代码有依赖、模型未声明」正是要靠它看出来的；起点元素不存在才拒绝。两桶与命中点的判定是本元素唯一一份，调用方 MUST NOT 另算。",
+        "params": [
+          {
+            "name": "root",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "returns": {
+          "outcome": {
+            "$ref": "#/$defs/PairFacts"
+          }
+        }
+      }
+    },
+    "trace_expand": {
+      "x-function": {
+        "description": "多跳邻域：给起点、方向与 1..3 跳，一次给出子图与收敛点，替代「逐个邻居调详情」与调用方自己 BFS。节点序是 BFS 层序、同层按 FQN 序，边按端点序——同输入逐字节相同（零跨调用缓存）。超节点 / 边上限即截断并以 `truncated` 留痕，计数位仍是真值。",
+        "params": [
+          {
+            "name": "root",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "request",
+            "schema": {
+              "$ref": "#/$defs/ExpandRequest"
+            }
+          }
+        ],
+        "returns": {
+          "outcome": {
+            "$ref": "#/$defs/ExpandReport"
+          }
+        }
+      }
+    },
+    "trace_path": {
+      "x-function": {
+        "description": "最短依赖链：回答「A 与 B 怎么连」。找不到链回一条 `found = false` 的报告而不是错误——缺席是事实；多解只取一条确定性链，不承诺唯一。起点或终点不存在才拒绝。",
+        "params": [
+          {
+            "name": "root",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "request",
+            "schema": {
+              "$ref": "#/$defs/PathRequest"
+            }
+          }
+        ],
+        "returns": {
+          "outcome": {
+            "$ref": "#/$defs/PathReport"
+          }
+        }
+      }
+    },
+    "trace_subtree": {
+      "x-function": {
+        "description": "子树聚合：把「这一层整体依赖谁、谁依赖它」按内部 / 入向 / 出向三类边一次算清。层级容器的直接出入边常为零，本操作是唯一能回答它影响面的形态——`counts` 是三类边真值，清单受上限约束。根元素不存在即拒绝。",
+        "params": [
+          {
+            "name": "root",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "request",
+            "schema": {
+              "$ref": "#/$defs/SubtreeRequest"
+            }
+          }
+        ],
+        "returns": {
+          "outcome": {
+            "$ref": "#/$defs/SubtreeReport"
+          }
+        }
+      }
+    },
+    "trace_edge": {
+      "x-function": {
+        "description": "元素对边事实的拓扑投影：与 `edge_facts` 同一份对账，只是以元素对为入口、供「这条边真的存在吗」的问答使用。声明缺席回 `declared = null`（不是错误），起点元素不存在才拒绝。",
+        "params": [
+          {
+            "name": "root",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "request",
+            "schema": {
+              "$ref": "#/$defs/EdgeRequest"
+            }
+          }
+        ],
+        "returns": {
+          "outcome": {
+            "$ref": "#/$defs/EdgeReport"
+          }
+        }
+      }
+    },
+    "ResolveInput": {
+      "$ref": "#/$defs/ResolveInput"
+    },
+    "ResolveReport": {
+      "$ref": "#/$defs/ResolveReport"
+    },
+    "ExpandRequest": {
+      "$ref": "#/$defs/ExpandRequest"
+    },
+    "ExpandReport": {
+      "$ref": "#/$defs/ExpandReport"
+    },
+    "PathRequest": {
+      "$ref": "#/$defs/PathRequest"
+    },
+    "PathReport": {
+      "$ref": "#/$defs/PathReport"
+    },
+    "SubtreeRequest": {
+      "$ref": "#/$defs/SubtreeRequest"
+    },
+    "SubtreeReport": {
+      "$ref": "#/$defs/SubtreeReport"
+    },
+    "EdgeRequest": {
+      "$ref": "#/$defs/EdgeRequest"
+    },
+    "EdgeReport": {
+      "$ref": "#/$defs/EdgeReport"
+    },
+    "PairFacts": {
+      "$ref": "#/$defs/PairFacts"
+    },
+    "ArchiDriftKind": {
+      "$ref": "#/$defs/ArchiDriftKind"
     }
   }
 }

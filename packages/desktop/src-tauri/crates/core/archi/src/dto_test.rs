@@ -1,5 +1,5 @@
-//! `dto` 的单元测试：六个投影入口（`graph_view` / `module_detail` /
-//! `module_overview` / `search` / `change_summary`）、
+//! `dto` 的单元测试：五个投影入口（`graph_view` / `module_detail` /
+//! `search` / `change_summary`）、
 //! `SearchScope::parse` 与封闭词汇的 serde 线形。
 //!
 //! 零 mock：真实临时目录 + 真实 `parse_dir` / `ModelGraph` / `docs` 组合（投影只
@@ -21,6 +21,14 @@ use crate::dto::{
 // ---------------------------------------------------------------------------
 // 真实临时目录（本 crate 无 dev-dependency，故用 std 自建）
 // ---------------------------------------------------------------------------
+
+/// 元素薄条目的取数入口（`module_overview` 已随薄概览退役）：`search` 是
+/// `ArchiElementBrief` 的唯一产品消费者，测试面因此同源、零第二份投影。
+fn briefs_of(root: &Path, query: &str) -> Vec<dto::ArchiElementBrief> {
+    dto::search(root, query, SearchScope::Elements)
+        .expect("检索应 Ok")
+        .elements
+}
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -632,15 +640,15 @@ fn module_detail边界形态() {
 }
 
 // ---------------------------------------------------------------------------
-// `module_overview` / `search`
+// 元素薄条目（`search` 的唯一产品面）
 // ---------------------------------------------------------------------------
 
-/// 正向 / 异常 / 边界：薄概览按 FQN 字典序、每条为既有四字段 + `api`（同一模型字段的
+/// 正向 / 异常 / 边界：薄条目按 FQN 字典序、每条为既有四字段 + `api`（同一模型字段的
 /// 纯拷贝）；结构错 `Err`；空模型空数组；单元素 1 条。
 #[test]
-fn module_overview三形态() {
+fn 薄条目三形态() {
     let temp = healthy_dir("overview");
-    let briefs = dto::module_overview(temp.root()).expect("Ok");
+    let briefs = briefs_of(temp.root(), "app");
     assert_eq!(briefs.len(), 4);
     let fqns: Vec<&str> = briefs.iter().map(|brief| brief.fqn.as_str()).collect();
     assert_eq!(
@@ -663,19 +671,20 @@ fn module_overview三形态() {
 
     let broken = TempDir::new("overview-broken");
     broken.write_model("01.toml", "[element.\"App\"]\nkind = \"pakage\"\n");
-    assert!(dto::module_overview(broken.root()).is_err(), "结构错应 Err");
+    assert!(
+        dto::search(broken.root(), "app", SearchScope::Elements).is_err(),
+        "结构错应 Err"
+    );
 
     let empty = TempDir::with_empty_models("overview-empty");
     assert!(
-        dto::module_overview(empty.root())
-            .expect("空模型 Ok")
-            .is_empty(),
+        briefs_of(empty.root(), "app").is_empty(),
         "空模型返回空数组（不 Err）"
     );
 
     let single = TempDir::new("overview-single");
     single.write_model("01.toml", "[element.\"App\"]\nkind = \"package\"\n");
-    assert_eq!(dto::module_overview(single.root()).expect("Ok").len(), 1);
+    assert_eq!(briefs_of(single.root(), "app").len(), 1);
 }
 
 /// 正向 / 异常：三 scope 透传与参数校验、结构错透传。
@@ -1414,8 +1423,8 @@ fn module_detail投影零回写() {
         "文件事实面（无 md）与之并列、互不覆写"
     );
 
-    // 薄概览的 api 与模型字段逐值相等（纯拷贝）
-    let briefs = dto::module_overview(temp.root()).expect("Ok");
+    // 薄条目的 api 与模型字段逐值相等（纯拷贝）
+    let briefs = briefs_of(temp.root(), "app");
     for brief in briefs {
         let graph = dto::graph_view(temp.root()).expect("Ok");
         let element = graph
@@ -1425,7 +1434,7 @@ fn module_detail投影零回写() {
             .expect("图里有该元素");
         assert_eq!(
             brief.api, element.api,
-            "薄概览 api 为模型字段的纯拷贝（零推导，{}）",
+            "检索条目的 api 为模型字段的纯拷贝（零推导，{}）",
             brief.fqn
         );
     }
@@ -3098,17 +3107,17 @@ fn to_element_doc原文拷贝且不清零() {
     }
 }
 
-/// 异常 / 边界：`ArchiElementBrief` 零 `doc` 字段（薄概览五项形状不变）；`ArchiElement`
+/// 异常 / 边界：`ArchiElementBrief` 零 `doc` 字段（检索条目形状不变）；`ArchiElement`
 /// 序列化后 `doc` 紧跟 `entry` 且 `null` 不省略。
 #[test]
 fn to_element_doc字段面形态() {
     let temp = doc_dir("to-element-shape");
-    let overview = dto::module_overview(temp.root()).expect("Ok");
+    let overview = briefs_of(temp.root(), "app");
     for brief in overview {
         let value = serde_json::to_value(&brief).expect("序列化成功");
         assert!(
             !value.as_object().expect("对象").contains_key("doc"),
-            "薄概览 MUST NOT 带 doc：{value}"
+            "检索条目 MUST NOT 带 doc：{value}"
         );
     }
 
@@ -3225,10 +3234,10 @@ fn dto词面零docs且三处doc声明() {
 // 入口解析投影（`hasPath` / `resolvedEntry`）
 // ===========================================================================
 
-/// 薄概览的 `hasPath` 三形态：声明 `path` → `true`；`path = []` → `false` 且键在场
+/// 薄条目的 `hasPath` 三形态：声明 `path` → `true`；`path = []` → `false` 且键在场
 /// （不省略、不落 `null`）；无 `path` 元素 `has_path = false`。条目序仍为 FQN 字典序。
 #[test]
-fn module_overview的has_path逐条投影() {
+fn 薄条目的has_path逐条投影() {
     let temp = TempDir::new("has-path");
     temp.write_model(
         "01.toml",
@@ -3245,7 +3254,7 @@ fn module_overview的has_path逐条投影() {
             "path = []\n",
         ),
     );
-    let briefs = dto::module_overview(temp.root()).expect("健康模型应 Ok");
+    let briefs = briefs_of(temp.root(), "app");
     let fqns: Vec<&str> = briefs.iter().map(|brief| brief.fqn.as_str()).collect();
     assert_eq!(
         fqns,
@@ -3272,24 +3281,24 @@ fn module_overview的has_path逐条投影() {
     }
 }
 
-/// 异常 / 边界：坏模型 → `Err` 诊断文案（不返回部分概览）；空模型（`model/` 下零
-/// `.toml`）→ `Ok(vec![])`，零 panic。
+/// 异常 / 边界：坏模型 → `Err` 诊断文案（不返回部分条目）；空模型（`model/` 下零
+/// `.toml`）→ `Ok` 空数组，零 panic。
 #[test]
-fn module_overview坏模型与空模型两臂() {
+fn 薄条目坏模型与空模型两臂() {
     let broken = TempDir::new("has-path-broken");
     broken.write_model("01.toml", "[element.\"App]\nkind = \"package\"\n");
-    let error = dto::module_overview(broken.root()).expect_err("坏模型应 Err");
+    let error = dto::search(broken.root(), "app", SearchScope::Elements).expect_err("坏模型应 Err");
     assert!(error.contains("模型结构错"), "错误文案为诊断清单：{error}");
 
     let empty = TempDir::with_empty_models("has-path-empty");
-    let briefs = dto::module_overview(empty.root()).expect("空模型应 Ok");
+    let briefs = briefs_of(empty.root(), "app");
     assert!(briefs.is_empty(), "空模型零条目");
 }
 
-/// 组合：同一盘面下 `search` 结果元素的 `hasPath` 与 `module_overview` 逐条相等
+/// 组合：同一盘面下两次检索（宽 / 窄查询）命中的同一元素 `hasPath` 逐条相等
 /// （`to_brief` 单点，零第二份投影）。
 #[test]
-fn module_overview与search的has_path逐条相等() {
+fn 两次检索的has_path逐条相等() {
     let temp = TempDir::new("has-path-search");
     temp.write_model(
         "01.toml",
@@ -3305,7 +3314,7 @@ fn module_overview与search的has_path逐条相等() {
             "kind = \"module\"\n",
         ),
     );
-    let briefs = dto::module_overview(temp.root()).expect("概览 Ok");
+    let briefs = briefs_of(temp.root(), "app");
     let found = dto::search(temp.root(), "Auth", SearchScope::All).expect("检索 Ok");
     assert!(!found.elements.is_empty(), "检索应命中");
     for brief in &found.elements {
@@ -4272,7 +4281,7 @@ fn 异常面零响应体() {
     );
 }
 
-/// 边界：`fileHash` 追加在 `resolvedEntry` 之后（声明序末位）；薄概览
+/// 边界：`fileHash` 追加在 `resolvedEntry` 之后（声明序末位）；检索条目
 /// （`ArchiElementBrief`）不带该字段。
 #[test]
 fn 新字段追加表尾且薄面不带() {
@@ -4288,15 +4297,14 @@ fn 新字段追加表尾且薄面不带() {
     assert_eq!(
         source.matches("pub file_hash").count(),
         1,
-        "`file_hash` 恰一处声明（薄概览零扩宽）"
+        "`file_hash` 恰一处声明（检索条目零扩宽）"
     );
 
     let temp = healthy_dir("detail-file-hash-brief");
-    let brief = dto::module_overview(temp.root())
-        .expect("Ok")
+    let brief = briefs_of(temp.root(), "auth")
         .into_iter()
         .find(|brief| brief.fqn == "App.Auth")
-        .expect("薄概览含 `App.Auth`");
+        .expect("薄条目含 `App.Auth`");
     let keys: Vec<String> = serde_json::to_value(&brief)
         .expect("序列化成功")
         .as_object()
@@ -4306,7 +4314,7 @@ fn 新字段追加表尾且薄面不带() {
         .collect();
     assert!(
         !keys.iter().any(|key| key == "fileHash"),
-        "薄概览不带 `fileHash`：{keys:?}"
+        "检索条目不带 `fileHash`：{keys:?}"
     );
 }
 
@@ -4457,7 +4465,7 @@ fn 只有文档() {
 }
 
 /// 边界（AC-6 反例）：接口文件在盘但坏文本 ⇒ **不 `Err`**（导航面不可停摆）：`present =
-/// true`、`bytes` 照实、三数组空、`abstract` 指向 `archi_api` 的 `check`。
+/// true`、`bytes` 照实、三数组空、`abstract` 指向 `archi_check` 的 `apiWarnings`。
 #[test]
 fn 坏接口文件不阻导航() {
     let temp = asset_dir("assets-bad-interface");
@@ -5043,7 +5051,7 @@ fn module_detail有候选四段多行逐字() {
             "元素不存在：app.auth（模型共 4 个元素）\n",
             "近似候选：\n",
             "  App.Auth —— 认证域\n",
-            "省略 element 参数可看全部元素薄概览",
+            "不知道 FQN 时用 archi_search 检索",
         ),
         "四段多行逐字（候选行取模型摘要原文）"
     );
@@ -5060,7 +5068,7 @@ fn module_detail候选行摘要缺席只出FQN() {
             "元素不存在：App.Billing.Invoic（模型共 4 个元素）\n",
             "近似候选：\n",
             "  App.Billing.Invoice\n",
-            "省略 element 参数可看全部元素薄概览",
+            "不知道 FQN 时用 archi_search 检索",
         ),
         "摘要缺席 ⇒ 只出 FQN（零 `——`、零占位符）"
     );
@@ -5072,7 +5080,7 @@ fn module_detail零候选单行逐字() {
     let temp = healthy_dir("detail-baseline");
     let error = dto::module_detail(temp.root(), "App.Missing").expect_err("元素缺席应 Err");
     assert_eq!(
-        error, "元素不存在：App.Missing（模型共 4 个元素；省略 element 参数可看全部元素薄概览）",
+        error, "元素不存在：App.Missing（模型共 4 个元素；不知道 FQN 时用 archi_search 检索）",
         "零候选 ⇒ 单行，逐字等于加候选前的文案"
     );
     assert!(error.contains("元素不存在"), "文案点名缺席：{error}");
@@ -5089,7 +5097,7 @@ fn module_detail退化入参零候选单行() {
         let error = dto::module_detail(temp.root(), query).expect_err("元素缺席应 Err");
         assert_eq!(
             error,
-            format!("元素不存在：{query}（模型共 4 个元素；省略 element 参数可看全部元素薄概览）"),
+            format!("元素不存在：{query}（模型共 4 个元素；不知道 FQN 时用 archi_search 检索）"),
             "{query:?}：退化入参 ⇒ 单行基线形"
         );
     }
@@ -5133,7 +5141,7 @@ fn module_detail零隐式解析() {
             "{query:?}：入参零改写（首行与入参逐字相等）"
         );
         assert!(
-            error.contains("省略 element 参数可看全部元素薄概览"),
+            error.contains("不知道 FQN 时用 archi_search 检索"),
             "{query:?}：候选只作重调线索（末句仍在）：{error}"
         );
     }
@@ -5301,4 +5309,74 @@ fn module_detail命中路径键集零候选面() {
             "键集零候选面键 `{forbidden}`：{keys:?}"
         );
     }
+}
+
+/// 边界：`ElementKind::requires_path` 三值全遍历（`package` / `module` ⇒ `true`、
+/// `composite` ⇒ `false`）与 `allows_multiple_paths`（`package` ⇒ `false`、其余 ⇒ `true`）
+/// 是两条判据的**唯一实现**：`parse/toml.rs` 的基数判据改调后者，`resolve` / `drift`
+/// 同用前者（代码面零第二份 `matches!(kind, ...)`）。
+#[test]
+fn 元素种类两条path判据单点() {
+    for (kind, requires, multiple) in [
+        (ElementKind::Package, true, false),
+        (ElementKind::Module, true, true),
+        (ElementKind::Composite, false, true),
+    ] {
+        assert_eq!(
+            kind.requires_path(),
+            requires,
+            "{kind:?} 的 requires_path 判定"
+        );
+        assert_eq!(
+            kind.allows_multiple_paths(),
+            multiple,
+            "{kind:?} 的 allows_multiple_paths 判定"
+        );
+    }
+
+    let source = include_str!("dto.rs");
+    for needle in [
+        "pub(crate) fn requires_path(self) -> bool",
+        "pub(crate) fn allows_multiple_paths(self) -> bool",
+    ] {
+        assert_eq!(source.matches(needle).count(), 1, "{needle} 恰一处实现");
+    }
+
+    let toml = include_str!("parse/toml.rs");
+    assert!(
+        toml.contains("kind.allows_multiple_paths()"),
+        "基数判据改调同一单点"
+    );
+    assert!(
+        !toml.contains("kind != ElementKind::Package"),
+        "行内 kind 比较已退场"
+    );
+}
+
+/// 回归：**代码面** `include_str!("dto.rs")` 零 `fn module_overview`（薄概览入口已删），
+/// 薄条目三件（`ArchiElementBrief` / `to_brief` / `has_path` 字段）仍在——`archi_search`
+/// 是它们的唯一产品消费者。
+#[test]
+fn 薄概览入口删除而薄条目保留() {
+    let source = include_str!("dto.rs");
+    assert_eq!(
+        source.matches("fn module_overview").count(),
+        0,
+        "薄概览入口已随消费者删除"
+    );
+    for needle in [
+        "pub struct ArchiElementBrief",
+        "fn to_brief(element: &Element) -> ArchiElementBrief",
+        "pub has_path: bool",
+    ] {
+        assert!(source.contains(needle), "薄条目三件保留：{needle}");
+    }
+
+    let temp = healthy_dir("brief-consumer");
+    let briefs = briefs_of(temp.root(), "App");
+    assert!(!briefs.is_empty(), "`search` 仍给出薄条目（同一消费者）");
+    assert!(
+        briefs.iter().any(|brief| !brief.has_path),
+        "has_path 字段仍逐条投影"
+    );
 }

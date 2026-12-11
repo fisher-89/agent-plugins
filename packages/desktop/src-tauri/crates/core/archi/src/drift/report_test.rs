@@ -1,4 +1,4 @@
-//! `drift::report` 的单元测试：两组封闭词汇（`status` 五值 / 漂移九值）+ 接口判据
+//! `drift::report` 的单元测试：两组封闭词汇（`status` 五值 / 漂移十值）+ 接口判据
 //! 十一值 + 豁免来源 / 判据档位二值的 `ALL` 长度与线形、档位派生（类别 × 元素事实）、
 //! 完整报告 JSON 往返、camelCase 字段面、`Option` 字段的 `null` 形态与空报告确定性。
 //!
@@ -180,11 +180,11 @@ fn 状态词汇五值封闭() {
     assert_eq!(distinct.len(), 5, "五值线词互不相同");
 }
 
-/// 正向：`ArchiDriftKind` 九值 `ALL` 与 camelCase 线形往返（新值置末：`globImport`
-/// 追加在既有八值之后）。
+/// 正向：`ArchiDriftKind` 十值 `ALL` 与 camelCase 线形往返（新值恒置末：
+/// `apiWithoutPath` 与 `globImport` 追加在两条范围判据之后）。
 #[test]
-fn 漂移词汇九值() {
-    assert_eq!(ArchiDriftKind::ALL.len(), 9, "九值清单");
+fn 漂移词汇十值() {
+    assert_eq!(ArchiDriftKind::ALL.len(), 10, "十值清单");
     for (kind, word) in [
         (ArchiDriftKind::UndeclaredDependency, "undeclaredDependency"),
         (ArchiDriftKind::PathNotFound, "pathNotFound"),
@@ -197,6 +197,7 @@ fn 漂移词汇九值() {
         (ArchiDriftKind::UnusedDeclaration, "unusedDeclaration"),
         (ArchiDriftKind::SiblingOverlap, "siblingOverlap"),
         (ArchiDriftKind::AncestorContainment, "ancestorContainment"),
+        (ArchiDriftKind::ApiWithoutPath, "apiWithoutPath"),
         (ArchiDriftKind::GlobImport, "globImport"),
     ] {
         assert_eq!(kind.as_str(), word, "as_str 词面");
@@ -805,7 +806,7 @@ fn 漂移判据档位p4与判不了恒提示() {
     );
 }
 
-/// 异常（AC-1）：九值全覆盖对拍（新增值必须显式决定档位——`drift_severity` 的 `match`
+/// 异常（AC-1）：十值全覆盖对拍（新增值必须显式决定档位——`drift_severity` 的 `match`
 /// 无 `_` 兜底臂，少一臂即编译红）+ 档位单点源码锚（`tier()` 定义恰一处、两张薄壳各
 /// 调用一次、两面零 `gate` 读取）。
 #[test]
@@ -852,6 +853,11 @@ fn 漂移判据档位全覆盖与单点() {
             ApiFindingSeverity::Warn,
         ),
         (
+            ArchiDriftKind::ApiWithoutPath,
+            ApiFindingSeverity::Warn,
+            ApiFindingSeverity::Warn,
+        ),
+        (
             ArchiDriftKind::GlobImport,
             ApiFindingSeverity::Warn,
             ApiFindingSeverity::Warn,
@@ -860,7 +866,7 @@ fn 漂移判据档位全覆盖与单点() {
     assert_eq!(
         expected.len(),
         ArchiDriftKind::ALL.len(),
-        "九值逐条在案（长度即红灯）"
+        "十值逐条在案（长度即红灯）"
     );
     for (kind, with_code, without_code) in expected {
         assert_eq!(drift_severity(kind, true), with_code, "{kind:?} 有代码档位");
@@ -1837,23 +1843,33 @@ fn undeclared_api条目键集零扩张() {
 }
 
 /// 边界：`unusedDeclaration` 并进漂移组后线形往返一致、条目键集与既有条目逐键相同
-/// （并入不扩字段）；并入值位置前移而新值仍置末——`ALL` 末两位是两条范围判据。
+/// （并入不扩字段）；并入值位置前移而新值仍置末——`ALL` 末四位是新增的四类判据。
 #[test]
 fn unused_declaration并入漂移组键集零扩张() {
     assert_eq!(
         ArchiDriftKind::ALL.len(),
-        9,
-        "漂移九值（新增 `globImport`，既有值位置不变）"
+        10,
+        "漂移十值（观察桶并入两值 + 范围两判据 + 接口面无 path + 名字不可判）"
     );
     assert_eq!(
         ArchiDriftKind::ALL[6],
         ArchiDriftKind::SiblingOverlap,
-        "末位第二位为同级范围重叠"
+        "第七位为同级范围重叠"
     );
     assert_eq!(
         ArchiDriftKind::ALL[7],
         ArchiDriftKind::AncestorContainment,
-        "末位为祖先范围不持有"
+        "第八位为祖先范围不持有"
+    );
+    assert_eq!(
+        ArchiDriftKind::ALL[8],
+        ArchiDriftKind::ApiWithoutPath,
+        "第九位为接口面无 path"
+    );
+    assert_eq!(
+        ArchiDriftKind::ALL[9],
+        ArchiDriftKind::GlobImport,
+        "末位为名字不可判"
     );
     assert!(
         ArchiDriftKind::ALL.contains(&ArchiDriftKind::UnusedDeclaration),
@@ -2119,6 +2135,7 @@ fn 漂移判据九行对表() {
         (ArchiDriftKind::NoPath, FixScope::Path),
         (ArchiDriftKind::SiblingOverlap, FixScope::Path),
         (ArchiDriftKind::AncestorContainment, FixScope::Path),
+        (ArchiDriftKind::ApiWithoutPath, FixScope::Path),
         (ArchiDriftKind::GlobImport, FixScope::Relation),
     ];
     for (kind, scope) in table {

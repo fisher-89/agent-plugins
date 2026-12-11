@@ -22,9 +22,10 @@
 //! ⇒「不可判」（取数面是 under-approx）；**引入方零跨元素 import 事实** ⇒「依赖事实取不
 //! 到」（由清单派生边的元素在这条判据上天然零事实——缺证据 MUST NOT 被读成缺实现）。
 //!
-//! ④ 段的 `noPath` 按 `kind` 分档：`package` / `module` 空 `path` 记一条警告，
-//! `composite` 空 `path` 是其标准形态、零告警——但所有空 `path` 元素都不进 path 存在性
-//! 循环。
+//! ④ 段的 `noPath` 按 `kind` 分档：`package` / `module` 空 `path` 记一条警告（判据单点是
+//! `ElementKind::requires_path`），`composite` 空 `path` 是其标准形态、零告警——但所有空
+//! `path` 元素都不进 path 存在性循环。同处的 `apiWithoutPath` 与分档**并列**：`api =
+//! declared` + 空 `path` 对任何 `kind` 都产出（纯事实、恒 `warn`，不进 `passed`）。
 //!
 //! 边界：纯读盘、**零写盘**、**零 spawn**、**零 vcs**（报告落盘在 `crates/infra/archi`，
 //! 本 crate 只出结构）。`status` 推导序见 [`derive_status`]——报告恒全仓口径，
@@ -41,7 +42,7 @@ use std::path::{Path, PathBuf};
 use foundation::cancel::CancelFlag;
 use sha2::{Digest, Sha256};
 
-use crate::dto::{self, ElementKind, GateTier};
+use crate::dto::{self, GateTier};
 use crate::scan::{self, DependencyEdge, ScanInput};
 use report::{
     ApiFindingSeverity, ArchiDriftModel, ArchiDriftOccurrence, ArchiDriftSuppressedEntry,
@@ -114,13 +115,15 @@ pub fn check(input: CheckInput<'_>) -> Result<Report, CheckError> {
         .collect();
     let config = config::load_config(input.root, &known).map_err(CheckError::Config)?;
 
-    // ④ 模型警告（`noPath` / `pathNotFound`）与 path 失效条目（P4，恒 warn）；
-    //    `noPath` 按 `kind` 分档（`composite` 豁免——容器空 `path` 是标准形态）
+    // ④ 模型警告（`noPath` / `pathNotFound` / `apiWithoutPath`）与 path 失效条目（P4，
+    //    恒 warn）；`noPath` 按 `kind` 分档（`composite` 豁免——容器空 `path` 是标准形态），
+    //    `apiWithoutPath` 与 `noPath` **并列产出**（判据只有「declared + 空 path」两条，
+    //    对所有 `kind` 一致生效，不被 `noPath` 的分档继承）
     let mut model_warnings: Vec<ArchiDriftEntry> = Vec::new();
     let mut path_entries: Vec<ArchiDriftEntry> = Vec::new();
     for element in &graph.elements {
         if element.path.is_empty() {
-            if matches!(element.kind, ElementKind::Package | ElementKind::Module) {
+            if element.kind.requires_path() {
                 model_warnings.push(ArchiDriftEntry {
                     kind: ArchiDriftKind::NoPath,
                     from: Some(element.fqn.clone()),
@@ -131,6 +134,29 @@ pub fn check(input: CheckInput<'_>) -> Result<Report, CheckError> {
                         element.fqn
                     ),
                     occurrences: Vec::new(),
+                });
+            }
+            if element.api == dto::ApiStatus::Declared {
+                let schema = crate::api::paths::schema_rel(&element.fqn)
+                    .map(|path| format!("`{path}`"))
+                    .unwrap_or_else(|| "`.schema.json`".to_owned());
+                model_warnings.push(ArchiDriftEntry {
+                    kind: ArchiDriftKind::ApiWithoutPath,
+                    from: Some(element.fqn.clone()),
+                    to: None,
+                    gate: Some(element.gate),
+                    message: format!(
+                        "元素 {}（kind = {}）的 api = declared 而 path 为空：接口面不在判据射程（不校验、不渲染、不进判据）——派生落点 {} 即便在盘也从未被读取；补一条 path 让接口面进射程，或把 api 改为 none",
+                        element.fqn,
+                        element.kind.as_str(),
+                        schema
+                    ),
+                    occurrences: vec![ArchiDriftOccurrence {
+                        file: crate::api::paths::schema_rel(&element.fqn).unwrap_or_default(),
+                        line: 0,
+                        specifier: None,
+                        type_only: false,
+                    }],
                 });
             }
             continue;

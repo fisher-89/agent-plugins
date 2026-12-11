@@ -15,7 +15,7 @@ use agent::{AgentEventKind, AgentPermissionMode};
 use serde_json::Value;
 use tokio::sync::mpsc;
 
-use crate::sdk::archi_drift_view::drift_summary;
+use crate::sdk::archi_drift_view::check_problems;
 use crate::sdk::before_done::BeforeDoneHook;
 use crate::sdk::preclose;
 use crate::sdk::protect::ProtectRules;
@@ -266,7 +266,7 @@ fn touched_bash空命令不命中() {
 fn touched其他工具名恒false() {
     let root = healthy_root("touched-names");
     let input = serde_json::json!({ "path": model_file(root.path()).to_string_lossy() });
-    for name in ["read", "archi_module", "finish_step"] {
+    for name in ["read", "archi_detail", "finish_step"] {
         assert!(
             !preclose::touched(name, &input, root.path()),
             "工具 {name} 不在写面射程内"
@@ -319,8 +319,8 @@ fn touched不可解析写目标跳过() {
 // ---------------------------------------------------------------------------
 
 /// 正向：T1 命中（`observe_tool` 观测到架构域写入）且盘面未变 → 发一条
-/// `archi_preclose`，payload 含 `status` / `passed` / `counts` / `durationMs` /
-/// `changedAssets = false`。
+/// `archi_preclose`，payload 含 `status` / `passed` / 五条目槽 / `truncated` /
+/// `artifacts` / `changedAssets = false`（零 `counts` / `durationMs`）。
 #[tokio::test]
 async fn t1命中发notice() {
     let root = healthy_root("run-t1");
@@ -333,8 +333,18 @@ async fn t1命中发notice() {
     assert_eq!(subtype, "archi_preclose");
     assert!(payload["status"].is_string(), "payload 含 status");
     assert!(payload["passed"].is_boolean(), "payload 含 passed");
-    assert!(payload["counts"].is_object(), "payload 含 counts");
-    assert!(payload["durationMs"].is_u64(), "payload 含 durationMs");
+    assert!(
+        payload.get("counts").is_none() && payload.get("durationMs").is_none(),
+        "计数键与耗时退役（耗时只进引擎日志）"
+    );
+    assert!(
+        payload.get("truncated").is_some(),
+        "payload 含 truncated（与 archi_check 同形）"
+    );
+    assert!(
+        payload["artifacts"].is_object(),
+        "payload 含 artifacts 三列"
+    );
     assert_eq!(
         payload["changedAssets"],
         Value::Bool(false),
@@ -472,8 +482,8 @@ async fn 空架构域仍发notice() {
     );
 }
 
-/// 边界：常态大报告（数百条 unmatched）→ payload 只在计数字段出现该数量，JSON 文本零
-/// unmatched 路径串。
+/// 边界：常态大报告（数百条 unmatched）→ payload 零 unmatched 路径串（明细不上线，
+/// 归属面读数走 `archi_check` 的 `scope = files`）。
 #[tokio::test]
 async fn 常态大报告只出计数() {
     let root = tempfile::Builder::new()
@@ -503,12 +513,11 @@ async fn 常态大报告只出计数() {
     let notices = notices(&events);
     assert_eq!(notices.len(), 1);
     let payload = notices[0].1;
-    assert_eq!(
-        payload["counts"]["scan"]["unmatched"],
-        Value::from(orphans.len()),
-        "计数位等于清单长度（`off` 元素覆盖的文件进 matched，不占 unmatched）"
-    );
     let text = payload.to_string();
+    assert!(
+        payload.get("counts").is_none(),
+        "计数键退役：数量由调用方数 items 得出"
+    );
     for orphan in &orphans {
         assert!(
             !text.contains(orphan.as_str()),
@@ -517,10 +526,10 @@ async fn 常态大报告只出计数() {
     }
 }
 
-/// 组合：notice payload = `drift_summary(report, duration_ms)` 逐字段 + 追加
-/// `changedAssets`（投影单点，零第二份装配）。
+/// 组合：notice payload = `check_problems(report, artifacts, None)` 逐字段 + 追加
+/// `changedAssets`（投影单点，零第二份装配；耗时只进引擎日志）。
 #[tokio::test]
-async fn payload与drift_summary同源() {
+async fn payload与check_problems同源() {
     let root = healthy_root("run-same-source");
     let turn = loop_turn(root.path());
     let events = drive(&preclose::ArchiPreclose::new(), &turn, true, |_| {}).await;
@@ -532,22 +541,24 @@ async fn payload与drift_summary同源() {
         cancel: foundation::cancel::CancelFlag::never(),
     })
     .expect("同一盘面应判定成功");
-    let duration_ms = payload["durationMs"].as_u64().expect("durationMs 为整数");
-    let summary = drift_summary(&report, duration_ms);
-    let mut expected = summary.as_object().expect("summary 为对象").clone();
+    let artifacts = archi::api::artifact_check(root.path()).expect("生成物比对应成功");
+    let problems = check_problems(&report, &artifacts, None);
+    let mut expected = problems.as_object().expect("投影为对象").clone();
     expected.insert("changedAssets".to_owned(), Value::Bool(false));
     assert_eq!(
         payload.as_object().expect("payload 为对象"),
         &expected,
-        "payload 与 drift_summary 逐字段相等（+ changedAssets）"
+        "payload 与 check_problems 逐字段相等（+ changedAssets）"
     );
 }
 
-/// 异常（AC-4 / D8）：坏模型（`dependsOnAncestor` 结构错）→ `drift::check` 仍
-/// 产报告（结构错属 `model.structuralErrors`，不是 `CheckError`）→ notice 照常为
-/// `archi_preclose`，`status = "errors"` 且结构错明细在场（fail-open 不 panic）。
+/// 异常（C11 / Q-16 ③）：坏模型（`dependsOnAncestor` 结构错）→ 生成物比对的元素表
+/// 来源拒绝带结构诊断的模型（`artifact_check` 即 `Err`）⇒ 本钩子走
+/// `archi_preclose_skipped`（`drift::check` 与 `artifact_check` 任一 `Err` 同走 skipped
+/// 臂），`reason` 携结构错成因；MUST NOT `.ok()` 吞成空三列（skipped 载荷无
+/// `artifacts` 键）、MUST NOT panic、MUST NOT 改 `TurnDone`。
 #[tokio::test]
-async fn 坏模型态出结构错报告而非跳过() {
+async fn 坏模型走skipped臂而非空报告() {
     let root = tempfile::Builder::new()
         .prefix("sdk-preclose-bad-model-")
         .tempdir()
@@ -577,29 +588,24 @@ async fn 坏模型态出结构错报告而非跳过() {
     let events = drive(&preclose::ArchiPreclose::new(), &turn, true, |_| {}).await;
 
     let notices = notices(&events);
-    assert_eq!(notices.len(), 1, "坏模型也恰一条 notice");
+    assert_eq!(
+        notices.len(),
+        1,
+        "坏模型也恰一条 notice（fail-open 不 panic）"
+    );
     let (subtype, payload) = notices[0];
     assert_eq!(
-        subtype, "archi_preclose",
-        "结构错走报告面（非 skipped，fail-open 不 panic）：{payload}"
+        subtype, "archi_preclose_skipped",
+        "生成物比对在坏模型上失败 ⇒ skipped 臂（不是半真报告）：{payload}"
     );
-    assert_eq!(payload["status"], "errors", "坏模型即 errors");
+    let reason = payload["reason"].as_str().expect("skipped 臂携成因文案");
     assert!(
-        payload["model"]["structuralErrors"]
-            .as_array()
-            .is_some_and(|list| !list.is_empty()),
-        "结构错明细在场：{payload}"
+        reason.contains("dependsOnAncestor"),
+        "成因点名结构错条目：{reason}"
     );
     assert!(
-        payload["model"]["structuralErrorCount"]
-            .as_u64()
-            .is_some_and(|count| count >= 1),
-        "结构错计数在场：{payload}"
-    );
-    assert_eq!(
-        payload["errors"].as_array().map(Vec::len),
-        Some(0),
-        "结构错不进 errors[]：{payload}"
+        payload.get("artifacts").is_none(),
+        "MUST NOT `.ok()` 吞成空三列（skipped 载荷零 artifacts 键）：{payload}"
     );
 }
 

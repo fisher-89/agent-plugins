@@ -13,6 +13,9 @@ impl LocalArchiCheck {
     }
 }
 
+// 函数类型别名：消费方需要函数的类型面时 import 本别名（值仍手写 `pub fn`）
+pub type FileStem = fn(&str) -> String;
+
 // 签名见证：契约与实现的编译期绑定（参数数或类型不符即 E0308）
-const _: fn(&str) -> String = super::LocalArchiCheck::file_stem;
+const _: FileStem = super::LocalArchiCheck::file_stem;
 const _: fn() -> super::LocalArchiCheck = super::LocalArchiCheck::new;

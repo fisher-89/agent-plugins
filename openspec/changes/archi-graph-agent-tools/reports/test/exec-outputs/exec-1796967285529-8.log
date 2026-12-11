@@ -1,0 +1,18 @@
+
+=== packages_desktop_vite-plus (vite-plus) · files=1 ===
+[32m13:34:46 (17680) INFO ProjectReader[39m Found 1 of 351 file(s) to be mutated.
+[32m13:34:46 (17680) INFO Instrumenter[39m Instrumented 1 source file(s) with 105 mutant(s)
+[32m13:34:47 (17680) INFO ConcurrencyTokenProvider[39m Creating 8 test runner process(es).
+[32m13:34:49 (17680) INFO DryRunExecutor[39m Starting initial test run (vitest test runner with "perTest" coverage analysis). This may take a while.
+[32m13:36:56 (17680) INFO DryRunExecutor[39m Initial test run succeeded. Ran 2748 tests in 2 minutes and 7 seconds (net 75825.29539999996 ms, overhead 51854.70460000004 ms).
+[32m13:40:05 (17680) INFO JsonReporter[39m Your report can be found at: file:///D:/Projects/_worktrees/wps-claude-plugin/archi-graph-agent-tools/openspec/changes/archi-graph-agent-tools/reports/test/packages_desktop_vite-plus/mutation/mutation-seg-0.json
+[32m13:40:05 (17680) INFO MutationTestExecutor[39m Done in 5 minutes and 19 seconds.
+
+=== packages_desktop_src-tauri_rust (rust) · files=66 ===
+Found 276 mutants to test
+MISSED   crates/infra/agent/src/sdk/archi_drift_view.rs:40:21: replace || with && in CheckScope::keeps in 13s build + 58s test
+MISSED   crates/infra/agent/src/sdk/archi_drift_view.rs:132:5: replace api_kept -> bool with true in 13s build + 52s test
+MISSED   crates/infra/agent/src/sdk/archi_drift_view.rs:182:16: replace += with *= in budgeted in 12s build + 63s test
+MISSED   crates/infra/agent/src/sdk/archi_drift_view.rs:202:5: replace cause_of -> &'static str with "" in 14s build + 61s test
+MISSED   crates/infra/agent/src/sdk/archi_drift_view.rs:202:5: replace cause_of -> &'static str with "xyzzy" in 14s build + 60s test
+276 mutants tested in 48m: 5 missed, 233 caught, 38 unviable

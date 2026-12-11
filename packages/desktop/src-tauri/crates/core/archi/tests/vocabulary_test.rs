@@ -734,7 +734,7 @@ fn entry不派生词表且四面封闭() {
 // ===========================================================================
 // `doc` 面词汇三面（枚举 / `ALL` / 线格式词）与退役词汇组
 //
-// `ArchiApiFindingKind` 十一值、`ApiFindingSeverity` 二值、`ArchiDriftKind` 九值：线格式词
+// `ArchiApiFindingKind` 十一值、`ApiFindingSeverity` 二值、`ArchiDriftKind` 十值：线格式词
 // 与 `ALL` 逐值对拍（金样与 IPC 面都只认这一份词表）；文档种类 / 文档来源 / 警告种类三组
 // 词汇随文档关联能力退役，观察项词汇（`ArchiObservationKind` 一族）随观察桶退役，
 // 零引用零定义。
@@ -823,11 +823,11 @@ fn 档位二值封闭且severity落在其上() {
     }
 }
 
-/// 正向：`ArchiDriftKind` 九值——长度、序与逐词逐字不变（既有值零漂移，`globImport`
-/// 末位追加），线格式词与 `serde_json` 线形逐值对拍且往返相等。
+/// 正向：`ArchiDriftKind` 十值——长度、序与逐词逐字不变（既有值零漂移，`apiWithoutPath`
+/// 与 `globImport` 末位追加），线格式词与 `serde_json` 线形逐值对拍且往返相等。
 /// crate 外视角：经 crate 根再导出面读同一份词表（长度即红灯）。
 #[test]
-fn 漂移判据九值序与词零漂移() {
+fn 漂移判据十值序与词零漂移() {
     use archi::drift::report::ArchiDriftKind;
 
     let expected = [
@@ -842,17 +842,14 @@ fn 漂移判据九值序与词零漂移() {
         (ArchiDriftKind::UnusedDeclaration, "unusedDeclaration"),
         (ArchiDriftKind::SiblingOverlap, "siblingOverlap"),
         (ArchiDriftKind::AncestorContainment, "ancestorContainment"),
+        (ArchiDriftKind::ApiWithoutPath, "apiWithoutPath"),
         (ArchiDriftKind::GlobImport, "globImport"),
     ];
-    assert_eq!(
-        ArchiDriftKind::ALL.len(),
-        9,
-        "九值清单（globImport 末位追加）"
-    );
+    assert_eq!(ArchiDriftKind::ALL.len(), 10, "十值清单（新值恒末位追加）");
     assert_eq!(
         ArchiDriftKind::ALL.to_vec(),
         expected.iter().map(|(kind, _)| *kind).collect::<Vec<_>>(),
-        "逐位序与值不变（前五值零漂移、两新值末位）"
+        "逐位序与值不变（既有值零漂移、新值末位）"
     );
 
     let mut words: Vec<&str> = Vec::new();
@@ -872,7 +869,7 @@ fn 漂移判据九值序与词零漂移() {
     let mut unique = words.clone();
     unique.sort_unstable();
     unique.dedup();
-    assert_eq!(unique.len(), 9, "九词两两不等：{words:?}");
+    assert_eq!(unique.len(), 10, "十词两两不等：{words:?}");
     for word in &words {
         assert!(
             word.chars()
@@ -884,14 +881,14 @@ fn 漂移判据九值序与词零漂移() {
     }
     assert_eq!(
         archi::ArchiDriftKind::ALL.len(),
-        9,
+        10,
         "crate 根再导出面同源（词表只有一份）"
     );
 }
 
 /// 异常（观察项退役）：`ArchiObservationKind` 与观察项条目类型在 crate 内零定义、crate
 /// 根 `pub use` 面零命中——「编译期不可达」在测试里写不出来（写出来即编译失败），故以
-/// 源码锚双向断言（定义面 + 再导出面）；并以漂移九值仍可达反证是**净删除**而非改名。
+/// 源码锚双向断言（定义面 + 再导出面）；并以漂移十值仍可达反证是**净删除**而非改名。
 #[test]
 fn 观察项词汇零定义且再导出面零命中() {
     // 标识符由片段拼出：避免断言面自身命中造成的假阴性
@@ -913,11 +910,11 @@ fn 观察项词汇零定义且再导出面零命中() {
         }
     }
 
-    // 反证：收缩是净删除——漂移九值仍从 crate 根可达
+    // 反证：收缩是净删除——漂移十值仍从 crate 根可达
     assert_eq!(
         archi::ArchiDriftKind::ALL.len(),
-        9,
-        "漂移判据九值仍可达（观察项不是改名迁入）"
+        10,
+        "漂移判据十值仍可达（观察项不是改名迁入）"
     );
 }
 
@@ -955,7 +952,7 @@ fn 退役词汇组零引用() {
 // ---------------------------------------------------------------------------
 
 /// 正向（五组词表）：`ElementKind::ALL` 3 / `DiagnosticKind::ALL` 11 /
-/// `ArchiDriftKind::ALL` 9 / `FileTreeMark::ALL` 4 / `EntryAbsence::ALL` 2——长度与
+/// `ArchiDriftKind::ALL` 10 / `FileTreeMark::ALL` 4 / `EntryAbsence::ALL` 2——长度与
 /// `as_str` 词集长度、serde 线形词集长度三面对拍。
 #[test]
 fn 五组封闭词表长度与三面对拍() {
@@ -996,6 +993,7 @@ fn 五组封闭词表长度与三面对拍() {
             "unusedDeclaration",
             "siblingOverlap",
             "ancestorContainment",
+            "apiWithoutPath",
             "globImport",
         ],
         "ArchiDriftKind",
@@ -1013,7 +1011,11 @@ fn 五组封闭词表长度与三面对拍() {
 
     assert_eq!(ElementKind::ALL.len(), 3, "`domain` 退役后三值");
     assert_eq!(DiagnosticKind::ALL.len(), 11, "两停摆诊断末位追加");
-    assert_eq!(ArchiDriftKind::ALL.len(), 9, "globImport 末位追加");
+    assert_eq!(
+        ArchiDriftKind::ALL.len(),
+        10,
+        "两范围判据 + 接口面无 path + 名字不可判末位追加"
+    );
     assert_eq!(FileTreeMark::ALL.len(), 4, "`ambiguous` 退役后四值");
     assert_eq!(EntryAbsence::ALL.len(), 2, "缺席两态");
 }

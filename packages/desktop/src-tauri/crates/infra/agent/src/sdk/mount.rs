@@ -15,8 +15,6 @@ use archi::dto::{ApiStatus, ElementKind, GateTier};
 use archi::edit::WriteAction;
 use rig::completion::ToolDefinition;
 
-use crate::sdk::archi_drift_view::DRIFT_SCOPES;
-
 /// 七通用工具封闭集（**定义作者处**：`[`build_registry`]` 前七项与
 /// [`generic_definition`] 的 match 臂由它驱动）。MUST NOT 参与任何判定——准入
 /// 档与成员校验全查挂载清单。
@@ -41,27 +39,24 @@ pub(crate) const DB_QUERY_TOOL: &str = "db_query";
 /// 纯函数）。
 pub(crate) const EXPLORE_NOTE_TOOL: &str = "create_explore_note";
 
-/// `archi_module` 专用只读工具名（定位：已知在看哪个模块）。执行体在
+/// `archi_detail` 专用只读工具名（定位：已知在看哪个模块）。执行体在
 /// [`crate::sdk::archi_tool`]，下发面单源在注入矩阵。
-pub(crate) const ARCHI_MODULE_TOOL: &str = "archi_module";
+pub(crate) const ARCHI_DETAIL_TOOL: &str = "archi_detail";
 
 /// `archi_search` 专用只读工具名（发现：还不知道功能归谁管）。执行体同上。
 pub(crate) const ARCHI_SEARCH_TOOL: &str = "archi_search";
 
-/// `archi_api` 专用只读工具名（契约面自检：`check` 两轴 / `bootstrap` 草稿）。执行体
-/// 同上；**只读零写盘**——生成物写盘单点对 agent 面不可达（`archi-runtime` 不被
-/// `agent-runtime` 依赖），过期重生成改由专用写工具 [`ARCHI_GENERATE_TOOL`] 经
-/// `core/archi` 的写盘端口委托同一单点完成。
-pub(crate) const ARCHI_API_TOOL: &str = "archi_api";
+/// `archi_resolve` 专用只读工具名（坐标：文件 / 目录 / 集合 → 归属 · 区域 · 资产在盘 ·
+/// 缺口 · 一跳）。执行体同上；**零解析、零扫代码**，响应是 agent-only 投影。
+pub(crate) const ARCHI_RESOLVE_TOOL: &str = "archi_resolve";
 
-/// `archi_drift` 专用只读工具名（漂移判据读数：写完模型 / 改完代码后自查覆盖、归属
-/// 与契约面）。执行体同上；**恒全量、零写盘**——报告落盘者恒为门禁 runner。
-pub(crate) const ARCHI_DRIFT_TOOL: &str = "archi_drift";
+/// `archi_trace` 专用只读工具名（拓扑：多跳 / 最短路 / 子树聚合 / 元素对边事实）。执行体
+/// 同上；**一次 load + 遍历**，不读 schema / doc 正文。
+pub(crate) const ARCHI_TRACE_TOOL: &str = "archi_trace";
 
-/// `archi_scaffold` 专用只读工具名（新元素 TOML 草稿 = 字段词典：逐字段一行纪律与值域、
-/// 关系五键模板）。执行体同上**只读零写盘**——模型写面是两个写工具
-/// `archi_element` / `archi_relation`（见同名常量），本工具只出模板。
-pub(crate) const ARCHI_SCAFFOLD_TOOL: &str = "archi_scaffold";
+/// `archi_check` 专用只读工具名（判定：哪里违反了判据——只给问题 + 位置 + 原因）。执行体
+/// 同上；**恒全仓、零写盘**——报告落盘者恒为门禁 runner。
+pub(crate) const ARCHI_CHECK_TOOL: &str = "archi_check";
 
 /// `archi_element` 专用**写**工具名（元素 upsert / delete，可内联出边）。执行体在
 /// [`crate::sdk::archi_tool`]，下发面单源在注入矩阵。
@@ -70,10 +65,10 @@ pub(crate) const ARCHI_ELEMENT_TOOL: &str = "archi_element";
 /// `archi_relation` 专用**写**工具名（单条关系 upsert / delete）。执行体同上。
 pub(crate) const ARCHI_RELATION_TOOL: &str = "archi_relation";
 
-/// `archi_generate` 专用**写**工具名：只写两类生成物（`.i.rs` / `.i.ts`），不写模型、
-/// 不写契约。执行体在 [`crate::sdk::archi_tool`]（渲染 → 逐份写入保护 → 写盘端口委托），
+/// `archi_contract` 专用**写**工具名（契约产物两阶段：`bootstrap` 起草 + `generate`
+/// 渲染写盘）。执行体在 [`crate::sdk::archi_tool`]（渲染 → 逐份写入保护 → 写盘端口委托），
 /// 下发面单源在注入矩阵。
-pub(crate) const ARCHI_GENERATE_TOOL: &str = "archi_generate";
+pub(crate) const ARCHI_CONTRACT_TOOL: &str = "archi_contract";
 
 /// 两写工具的入参上限（**数字单点**：schema 键值与执行体 E1 硬闸取自同一组常量，
 /// MUST NOT 在两处各写一份）。
@@ -133,11 +128,11 @@ pub(crate) use crate::sdk::config_propose::PROPOSE_CONFIG_TOOL;
 /// Default 档（与改造前三张按名常量表逐格等价）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ToolTier {
-    /// 只读面（read / grep / glob / ls / archi_module / archi_search / archi_api /
-    /// archi_drift / archi_scaffold / propose_config）
+    /// 只读面（read / grep / glob / ls / archi_detail / archi_search / archi_resolve /
+    /// archi_trace / archi_check / propose_config）
     Read,
     /// 写面（write / edit / create_explore_note / archi_element / archi_relation /
-    /// archi_generate）
+    /// archi_contract）
     Write,
     /// 执行面（bash）
     Execute,
@@ -152,7 +147,7 @@ pub(crate) enum ToolExec {
     Pure,
     /// `create_explore_note`：`LoopTurn.explore_note` 上下文
     ExploreNote,
-    /// 八个 archi 工具（五只读 + 三写：两模型写 + 一生成物写）：`LoopTurn.archi` 上下文
+    /// 八个 archi 工具（五只读 + 三写：两模型写 + 一契约产物写）：`LoopTurn.archi` 上下文
     Archi,
     /// 两个 DB 只读工具：`LoopTurn.db` 上下文（两工具共用一个执行体，工具名
     /// 由 loop 侧传入——与 `Archi` 同形）
@@ -185,10 +180,12 @@ pub(crate) fn registry() -> &'static [ToolMount] {
 }
 
 /// 十九个字面构造项按序：七内建（Read ×4 / Write ×2 / Execute ×1 + `Pure`）→
-/// `create_explore_note`（Write / `ExploreNote`）→ 五 archi 只读（Read / `Archi`）
-/// → 三 archi 写（Write / `Archi`，定义见 [`archi_element_definition`] /
-/// [`archi_relation_definition`] / [`archi_generate_definition`]）→ 两 DB 只读（Read / `Db`，
-/// 定义见 [`db_tables_definition`] / [`db_query_definition`]）→ `propose_config`（Read /
+/// `create_explore_note`（Write / `ExploreNote`）→ 五 archi 只读（Read / `Archi`，定义见
+/// [`archi_detail_definition`] / [`archi_search_definition`] / [`archi_resolve_definition`] /
+/// [`archi_trace_definition`] / [`archi_check_definition`]）→ 三 archi 写（Write / `Archi`，
+/// 定义见 [`archi_element_definition`] / [`archi_relation_definition`] /
+/// [`archi_contract_definition`]）→ 两 DB 只读（Read / `Db`，定义见
+/// [`db_tables_definition`] / [`db_query_definition`]）→ `propose_config`（Read /
 /// `Config`，定义见 [`crate::sdk::config_propose::definition`]）。
 fn build_registry() -> Vec<ToolMount> {
     let mut mounts: Vec<ToolMount> = Vec::with_capacity(19);
@@ -209,7 +206,7 @@ fn build_registry() -> Vec<ToolMount> {
         exec: ToolExec::ExploreNote,
     });
     mounts.push(ToolMount {
-        definition: archi_module_definition(),
+        definition: archi_detail_definition(),
         tier: ToolTier::Read,
         exec: ToolExec::Archi,
     });
@@ -219,17 +216,17 @@ fn build_registry() -> Vec<ToolMount> {
         exec: ToolExec::Archi,
     });
     mounts.push(ToolMount {
-        definition: archi_api_definition(),
+        definition: archi_resolve_definition(),
         tier: ToolTier::Read,
         exec: ToolExec::Archi,
     });
     mounts.push(ToolMount {
-        definition: archi_drift_definition(),
+        definition: archi_trace_definition(),
         tier: ToolTier::Read,
         exec: ToolExec::Archi,
     });
     mounts.push(ToolMount {
-        definition: archi_scaffold_definition(),
+        definition: archi_check_definition(),
         tier: ToolTier::Read,
         exec: ToolExec::Archi,
     });
@@ -244,7 +241,7 @@ fn build_registry() -> Vec<ToolMount> {
         exec: ToolExec::Archi,
     });
     mounts.push(ToolMount {
-        definition: archi_generate_definition(),
+        definition: archi_contract_definition(),
         tier: ToolTier::Write,
         exec: ToolExec::Archi,
     });
@@ -329,36 +326,31 @@ fn vocabulary(words: impl IntoIterator<Item = &'static str>) -> String {
     words.into_iter().collect::<Vec<&str>>().join(" / ")
 }
 
-/// `archi_module` 定义（定位：邻接 / 直接子元素 / **三份资产一次给全** / 声明位置）。
+/// `archi_detail` 定义（定位：邻接 / 直接子元素 / **三份资产一次给全** / 声明位置）。
 ///
-/// 五句描述各自针对一类误用：① 三资产一次给全（三个 `present` 各自独立）；② 接口文件是
-/// 唯一凭据、键名与形状分布即定义；③ 文档无结构 ⇒ 正文用 `read` 整读；④ `resolvedEntry`
-/// 三态 + `fileHash` 是写工具的 `expect` 闭环；⑤ 三条路径各指什么（`contractPath` 是文档、
-/// `schemaPath` 是接口、`generatedPath` 是生成物），各自独立出线。
-fn archi_module_definition() -> ToolDefinition {
+/// 五句描述（总量 ≤1500 B，`mount_test` 逐字守）：① 理解模块先调本工具；② 接口唯一凭据是
+/// `.schema.json`；③ 文档正文整读、接口不必整读；④ `resolvedEntry` + `fileHash` 的用法；
+/// ⑤ 坐标问题归 `archi_resolve`、发现归 `archi_search`。
+fn archi_detail_definition() -> ToolDefinition {
     ToolDefinition {
-        name: ARCHI_MODULE_TOOL.to_owned(),
+        name: ARCHI_DETAIL_TOOL.to_owned(),
         description: format!(
-            "查询架构模型里的模块（定位：已知道在看哪个模块）。指定 element 返回该元素的\
-             kind（{}）/ gate（{}）/ path / metadata、声明位置（modelFile + modelLine，可直接 edit 到该行）、\
-             出边与入边（对端 FQN + 说明）、直接子元素与入口文档单值 doc（仅 api = none 元素有值；declared 走 api.contractPath，正文用 read 自取）；\
-             省略 element 返回全部元素的薄概览，每条含 hasPath（缺 path 的元素一次判出）；\
-             单元素响应另给 assets 三份资产（拓扑 file/line 与出入度数、接口的键名摘要 + categories 形状分布 + 一句话判读、文档的段名与体量），三段各自 present——缺一份不影响另两份；\
-             接口定义文件（.schema.json）是接口的唯一凭据：键名即定义，不必整读，细节按需 read 相关片段；文档（.md）无结构，正文 MUST 用 read 整读、MUST NOT 用 grep / offset 拼凑；\
-             单元素响应另给 resolvedEntry（入口三态：path 有值 = 可用入口 / absence = undeclared（未声明，设计阶段）或 disabled（entry = \"none\"）/ problem = 不可用成因）；\
-             单元素响应另给 fileHash（该元素声明文件的当前内容哈希）——可直接作 archi_element / archi_relation 的 expect；\
-             新元素的字段形态用 archi_scaffold 取模板；\
-             三条路径各自独立出线：api.contractPath = 文档（.md，理由，产品面内容）、api.schemaPath = 接口（.schema.json，手写真相，不是生成物）、api.generatedPath = 生成物（.i.rs / .i.ts）。\
-             模型写坏时返回结构化诊断（先修模型）",
+            "查询架构模型里的模块（定位：已知道在看哪个模块——理解模块先调本工具，三份资产的路径与结构面都在 assets）。\
+             指定 element 返回 kind（{}）/ gate（{}）/ path / metadata、声明位置（modelFile + modelLine，可 edit 到该行）、\
+             出边与入边、直接子元素、doc 单值、assets（拓扑 file/line 与出入度数、接口的键名摘要 + categories + 判读、文档的段名与体量；三段各自 present）。\
+             接口的唯一凭据是 .schema.json：键名即定义，不必整读；文档（.md）无结构，正文 MUST 用 read 整读、MUST NOT 用 grep / offset 拼凑。\
+             resolvedEntry 给入口三态（path 有值 / absence = undeclared 或 disabled / problem = 不可用成因）；fileHash 是该元素声明文件的当前内容哈希，可直接作 archi_element / archi_relation 的 expect。\
+             坐标问题（文件 / 目录 / 元素集合）用 archi_resolve；不知道 FQN 时用 archi_search 检索。模型写坏时返回结构化诊断（先修模型）",
             vocabulary(ElementKind::ALL.map(ElementKind::as_str)),
             vocabulary(GateTier::ALL.map(GateTier::as_str)),
         ),
         parameters: serde_json::json!({
             "type": "object",
             "properties": {
-                "element": { "type": "string", "description": "元素 FQN（如 App.Auth）；省略时返回全部元素的薄概览" }
+                "element": { "type": "string", "description": "必填。元素 FQN（如 App.Auth；坐标问题用 archi_resolve）" }
             },
-            "required": []
+            "required": ["element"],
+            "additionalProperties": false
         }),
     }
 }
@@ -367,11 +359,13 @@ fn archi_module_definition() -> ToolDefinition {
 fn archi_search_definition() -> ToolDefinition {
     ToolDefinition {
         name: ARCHI_SEARCH_TOOL.to_owned(),
-        description: "在架构模型里按关键词检索元素与资产路径（发现：还不知道这功能归谁管时先搜）。\
-             匹配对象为元素 FQN / summary / metadata 值 / 资产路径与文件名（派生 <叶段>.md 与 <叶段>.schema.json 两条固定规则；\
-             不搜文档正文——正文用 read 整读），大小写不敏感且支持驼峰分词（AuthToken → auth / token）。\
-             返回元素薄条目与命中的资产路径（文档 / 接口）"
-            .to_owned(),
+        description: concat!(
+            "在架构模型里按关键词检索元素与资产路径（发现：还不知道这功能归谁管时先搜）。",
+            "匹配对象为元素 FQN / summary / metadata 值 / 资产路径与文件名（派生 <叶段>.md 与 <叶段>.schema.json 两条固定规则；",
+            "不搜文档正文——正文用 read 整读），大小写不敏感且支持驼峰分词（AuthToken → auth / token）。",
+            "返回元素薄条目与命中的资产路径（文档 / 接口）"
+        )
+        .to_owned(),
         parameters: serde_json::json!({
             "type": "object",
             "properties": {
@@ -383,94 +377,89 @@ fn archi_search_definition() -> ToolDefinition {
     }
 }
 
-/// `archi_api` 定义（接口面三动作：`check` 两轴 / `bootstrap` 双草稿 / `link` 算 `$ref`；
-/// 零写盘）。
+/// `archi_resolve` 定义（坐标：文件 / 目录 / 集合 → 元素；零解析、零扫代码）。
 ///
-/// 四句描述：① `bootstrap` 是新建 / 补接口的第一步（给两份草稿）；② `link` 算 `$ref` 串
-/// （勿手拼 `../` 层数）；③ **两类**生成物的点名 + 「MUST NOT 手改」；④ 判据摘要全量、无
-/// 「接口面是否启用」这一层（没有 schema 时 `api = declared` 元素各一条 `schemaMissing`，
-/// `warn` 档不阻断）。`.schema.json` MUST NOT 被说成生成物。
-fn archi_api_definition() -> ToolDefinition {
+/// 四句描述：① 一次给全归属与资产在盘；② 无主文件是 `matches[].element = null`（模型缺口，
+/// 不是错误）；③ `region` 回答「这个目录里有哪些模块」（含祖先与跨边界）；④ 只给事实、不给处置。
+fn archi_resolve_definition() -> ToolDefinition {
     ToolDefinition {
-        name: ARCHI_API_TOOL.to_owned(),
+        name: ARCHI_RESOLVE_TOOL.to_owned(),
         description: concat!(
-            "查询接口面的两轴事实，并给起草与引用所需的两件算数。`check` 返回生成物新鲜度（三类差异：",
-            "内容不符 / 应删未删 / 应生成未生成——应生成集只有入口同级 .i.rs / .i.ts 两类，",
-            "手写的 `.schema.json` 与 `.md` 永不在其中）与接口判据摘要（按 category 计数 + 逐条 ",
-            "kind / element / message）；`bootstrap` 按元素 FQN 输出两份草稿——schema 骨架（可直接 ",
-            "write 落盘并过写闸）与文档骨架（只有 H1 与一句指引），新建 / 补接口的第一步就取它；",
-            "`link` 算一条 `$ref` 串（跨元素给 from + to + name、本文件给 element + name），",
-            "MUST NOT 手拼 `../` 层数。跨元素 `$ref` 只许指向同 crate、非引用方祖先的元素",
-            "（兄弟 / 更深 / 同 crate 旁支均可），目标须为公共导出。三个动作都零写盘。",
-            "生成物两类：入口同级 `.i.rs` / `.i.ts`——过期调 `archi_generate` 重生成，",
-            "MUST NOT 手改生成物（`.schema.json` 是手写真相，不是生成物）。",
-            "`check` 的判据摘要全量、无「接口面是否启用」这一层：没有 schema 时每个 ",
-            "`api = declared` 元素各一条 `schemaMissing`（`warn` 档不阻断）。",
-            "冷启动（零 `.schema.json`、零可用入口）时应生成集为空 ⇒ 三类差异三列全空是正确读数，不是判据失效。",
-            "模型结构错时返回诊断清单（先修模型）"
+            "把文件 / 目录 / 元素集合翻成一份坐标切片（坐标：手上是文件，要问这块涉及哪些元素）。",
+            "一次给全：matches（逐文件归属：element / via / matched / 在盘 / 源码 / 豁免 / containsElements）、",
+            "elements（三资产在盘 + 自身缺口 + 一跳邻居）、assetFiles（资产落点）、gaps（unowned / paths / entries / docs / schemas / generated 六个事实数组）、coverage 读数。",
+            "无主文件是 matches[].element = null——那是模型缺口，不是错误；空模型同样合法（全部 element = null）。",
+            "region 回答「这个目录里有哪些模块」：equal / inside / partial / containing 四类，containing 是包住该目录的祖先（它不拥有目录里的文件，故永不进 matches）。",
+            "只给事实、不给处置——哪个相位修由提示词决定。files / dirs / elements 至少给一个；includeFiles 才读元素 path 下的源文件清单"
         )
         .to_owned(),
         parameters: serde_json::json!({
             "type": "object",
             "properties": {
-                "action": { "type": "string", "enum": ["check", "bootstrap", "link"], "description": "动作（封闭三值）：check 查两轴 / bootstrap 出双草稿 / link 算 $ref 串" },
-                "element": { "type": "string", "description": "元素 FQN（bootstrap 必填；link 的本文件形态用它，如 App.Auth）" },
-                "from": { "type": "string", "description": "引用方元素 FQN（link 的跨元素形态，与 to 同时给）" },
-                "to": { "type": "string", "description": "被引用元素 FQN（link 的跨元素形态，与 from 同时给）" },
-                "name": { "type": "string", "description": "导出名 / 类型名（link 必填；ASCII 标识符）" }
-            },
-            "required": ["action"]
-        }),
-    }
-}
-/// `archi_drift` 定义（漂移判据读数：写完模型 / 改完代码后自查覆盖、归属与契约面）。
-///
-/// 描述面与判定面同向：归属面覆盖全部 `path` 非空元素（`gate` 不参与匹配），
-/// `unmatchedFiles` 只剩真无主（明细只在 `scope = files` 出现、摘要里只有计数位）；
-/// 三桶（`errors` / `warnings` / `apiFindings`）非空即逐条修，`warn` 档不阻断、`errors` 档阻断。
-fn archi_drift_definition() -> ToolDefinition {
-    ToolDefinition {
-        name: ARCHI_DRIFT_TOOL.to_owned(),
-        description: format!(
-            "读架构漂移判据（写完模型 / 改完代码后自查覆盖、归属与契约面）。恒全量、零写盘。\
-             归属面覆盖全部 path 非空元素（gate 不参与匹配）、unmatchedFiles 只剩真无主——\
-             明细只在 scope = files 出现，摘要里只有计数位。errors / warnings / apiFindings 非空即\
-             逐条修——warn 档不阻断、errors 档阻断。files 只在排查归属问题时用。\
-             scope 三值：{}（缺省 summary）。每次调用都重新全量判定、零跨调用缓存——durationMs 让\
-             重复调用的浪费可见",
-            DRIFT_SCOPES.join(" / "),
-        ),
-        parameters: serde_json::json!({
-            "type": "object",
-            "properties": {
-                "scope": { "type": "string", "enum": DRIFT_SCOPES, "description": "'summary'（缺省）| 'entries' | 'files'" }
+                "files": { "type": "array", "maxItems": 200, "items": { "type": "string" }, "description": "repo 相对源文件路径（≤200 条）" },
+                "dirs": { "type": "array", "maxItems": 50, "items": { "type": "string" }, "description": "repo 相对目录（≤50 条；按目录路径本身做前缀比较，不展开成源文件）" },
+                "elements": { "type": "array", "maxItems": 100, "items": { "type": "string" }, "description": "元素 FQN（≤100 个；超限即截断，coverage.truncated 留痕，不升格为错误）" },
+                "includeFiles": { "type": "boolean", "description": "附带每个元素拥有的源文件（每元素 ≤40 条）" }
             },
             "required": []
         }),
     }
 }
 
-/// `archi_scaffold` 定义（字段词典：新元素 TOML 草稿，逐字段一行纪律与值域 + 关系五键
-/// 模板；零写盘）。
+/// `archi_trace` 定义（拓扑：多跳 / 最短路 / 子树聚合 / 元素对边事实）。
 ///
-/// `kind` 的 enum 由元素种类词表派生（词汇单点，零第二份字面量）；草稿本身
-/// 过 `TomlParser` 零诊断——这是「示例 TOML 从知识骨架删除」的自证锚。
-fn archi_scaffold_definition() -> ToolDefinition {
+/// 四句描述：① 四个动作各答一个问题；② 节点已带 `kind` / `summary` / `path`；③ `frontier`
+/// 是「是否继续展开」的收敛点；④ `edge` 对未声明的元素对同样可查。
+fn archi_trace_definition() -> ToolDefinition {
     ToolDefinition {
-        name: ARCHI_SCAFFOLD_TOOL.to_owned(),
+        name: ARCHI_TRACE_TOOL.to_owned(),
         description: concat!(
-            "取新元素 TOML 草稿，同时是字段词典：模型元素字段面逐字段一行纪律与值域 + 关系五键模板，",
-            "只读零写盘——模型写面是两个写工具 archi_element / archi_relation，本工具只出模板。",
-            "kind 省略取 composite，值集见 enum。",
-            "草稿可直接抄改（单段占位 FQN，多段时先声明祖先），改完用 archi_drift 自查；",
-            "接口面的草稿（契约骨架 + 文档骨架）用 archi_api 的 bootstrap 取——该工具只在已下发它",
-            "的会话（登记与接触面的写权会话）可用",
+            "沿架构模型做拓扑遍历（拓扑：追依赖 / 影响面 / 层级）。四个动作各答一个问题：",
+            "expand = 上下游 N 跳子图（direction in / out / both，depth 1..3）；path = A 与 B 怎么连（BFS 最短路，找不到即 found = false，不是错误）；",
+            "subtree = 这一层整体依赖谁 / 谁依赖它（子树内边 / 入向 / 出向三类聚合——纯容器元素的直接邻域常为 0，聚合读数不为 0）；",
+            "edge = 这条边真的存在吗（模型声明可空 + 代码实际使用名 + 两桶 + 命中点 + scannedFiles）。",
+            "节点已带 kind / summary / path，不必为每个邻居再调 archi_detail；边带声明的 apis / types。",
+            "frontier 列出「达到跳数上限仍有未展开边」的节点与出入度数，是「要不要继续展开」的收敛点。",
+            "同输入逐字节相同（零跨调用缓存）；不读 schema / 文档正文"
         )
         .to_owned(),
         parameters: serde_json::json!({
             "type": "object",
             "properties": {
-                "kind": { "type": "string", "enum": ElementKind::ALL.map(ElementKind::as_str), "description": "元素 kind 三值之一（省略取 composite）" }
+                "action": { "type": "string", "enum": ["expand", "path", "subtree", "edge"], "description": "必填，封闭四值：expand / path / subtree / edge" },
+                "element": { "type": "string", "description": "expand / subtree 必填：元素 FQN" },
+                "from": { "type": "string", "description": "path / edge 必填：起点 FQN" },
+                "to": { "type": "string", "description": "path / edge 必填：终点 FQN" },
+                "direction": { "type": "string", "enum": ["in", "out", "both"], "description": "expand 三值（缺省 both）；path 只收 in / out（缺省 out）" },
+                "depth": { "type": "integer", "minimum": 1, "maximum": 3, "description": "expand 的跳数（1..3，缺省 1）" }
+            },
+            "required": ["action"]
+        }),
+    }
+}
+
+/// `archi_check` 定义（判定：哪里违反了判据——只给问题 + 位置 + 原因）。
+///
+/// 描述面与判定面同向：每条都带 `message` 与 `occurrences`；`error` 档阻断、`warn` 档不阻断；
+/// 超大时用 `elements` / `files` 缩小范围。零 `scope` / `summary` / `entries` 三档措辞。
+fn archi_check_definition() -> ToolDefinition {
+    ToolDefinition {
+        name: ARCHI_CHECK_TOOL.to_owned(),
+        description: concat!(
+            "读架构判据（写完模型 / 改完代码后自查）：只给「问题 + 位置 + 原因」，每条都带 message 与 occurrences。",
+            "恒全仓判定、零写盘；不传参 = 全仓权威读数，传 elements / files = 判定后过滤（passed / status 仍按全量）。",
+            "error 档（errors / apiErrors）能阻断归档，必须逐条修；warn 档不阻断但应逐条修。",
+            "modelWarnings 含 noPath / pathNotFound / apiWithoutPath；suppressed 给被压制的问题与理由（豁免不等于不存在）。",
+            "artifacts 给三类生成物差异（mismatched / orphaned / missing，与 IPC archi_api_check 同源）——非空且本轮有 archi_contract 时自行重生成。",
+            "「谁的代码 / 谁的模块」「有多少元素 / 多少边」这类结构问题归 archi_resolve；超大时用 elements / files 缩小范围。",
+            "每次调用都重新全量判定、零跨调用缓存。模型结构错时返回诊断清单（先修模型）"
+        )
+        .to_owned(),
+        parameters: serde_json::json!({
+            "type": "object",
+            "properties": {
+                "elements": { "type": "array", "maxItems": 100, "items": { "type": "string" }, "description": "只查这些元素相关的问题（≤100）" },
+                "files": { "type": "array", "maxItems": 200, "items": { "type": "string" }, "description": "只查这些路径相关的问题（≤200）" }
             },
             "required": []
         }),
@@ -480,7 +469,7 @@ fn archi_scaffold_definition() -> ToolDefinition {
 /// `archi_element` 定义（写面平铺 schema：逐字段 `description` 写明缺省与陷阱，`enum`
 /// 全由封闭词表派生，上限取 [`WRITE_LIMITS`]）。
 ///
-/// 描述面只答四件事（形态归 `archi_scaffold` 词典与参数 `description`）：写盘原子且坏
+/// 描述面只答四件事（形态归本工具参数面与 parser 诊断）：写盘原子且坏
 /// 文本不可产出、`expect` ↔ `hash` 闭环、`cascade` 只同一模型文件、**写入把目标文件归一
 /// 到规范序**（手改拆开的子树会被合回，顺带搬家的块经 `reordered` 报出）。
 fn archi_element_definition() -> ToolDefinition {
@@ -490,12 +479,12 @@ fn archi_element_definition() -> ToolDefinition {
             "写架构模型的一个元素（元素 upsert / delete，可内联出边）：参数面即字段清单，",
             "工具负责渲染 + 重解析自证 + 回读 ⇒ 坏文本不可产出（任一失败即 Err 且零落盘）。",
             "三态：字段省略 = 不动、给 null = 清空、给值 = 设值。",
-            "乐观锁：expect 填目标文件当前内容哈希（上一轮响应的 hash 或 archi_module 的 fileHash 可直接用），",
+            "乐观锁：expect 填目标文件当前内容哈希（上一轮响应的 hash 或 archi_detail 的 fileHash 可直接用），",
             "不匹配即 Err 且不写盘；响应里的 hash 就是写后新值。",
             "cascade 只作用于**同一模型文件内**的子树与出入边（闭包跨文件即 Err 点名文件与阻塞项）。",
             "写入还会把目标文件归一到规范序（子树连续 + 关系组连续）：手改拆开的子树会在下一次工具写时被合回，",
             "顺带搬家的块经响应 reordered 报出（moved 为块数真值、blocks 至多 8 项）；",
-            "字段值域与形态看本工具各参数与 archi_scaffold 词典；写完用 archi_drift 自查"
+            "字段值域与形态看本工具各参数（参数面即字段清单）；写完用 archi_check 自查"
         )
         .to_owned(),
         parameters: serde_json::json!({
@@ -514,7 +503,7 @@ fn archi_element_definition() -> ToolDefinition {
                 "kind": {
                     "type": "string",
                     "enum": ElementKind::ALL.map(ElementKind::as_str),
-                    "description": "元素种类（三值语义见 archi_scaffold 词典）：新建必填；在案元素给了即 Err"
+                    "description": "元素种类：package = 编译单元 / module = 实现单元 / composite = 纯容器；新建必填，在案元素给了即 Err"
                 },
                 "gate": {
                     "type": "string",
@@ -593,7 +582,7 @@ fn archi_element_definition() -> ToolDefinition {
                 },
                 "expect": {
                     "type": "string",
-                    "description": "目标文件当前内容哈希（sha256:<hex>）：省略 = 不校验；取上一轮响应的 hash 或 archi_module 的 fileHash"
+                    "description": "目标文件当前内容哈希（sha256:<hex>）：省略 = 不校验；取上一轮响应的 hash 或 archi_detail 的 fileHash"
                 },
                 "file": {
                     "type": "string",
@@ -624,11 +613,11 @@ fn archi_relation_definition() -> ToolDefinition {
             "写架构模型的一条关系（关系 upsert / delete）：参数面即关系字段清单，",
             "工具负责渲染 + 重解析自证 + 回读 ⇒ 坏文本不可产出（任一失败即 Err 且零落盘）。",
             "落点 = 该关系声明的文件；新增关系落 from 元素所在文件。",
-            "乐观锁：expect 填目标文件当前内容哈希（上一轮响应的 hash 或 archi_module 的 fileHash），",
+            "乐观锁：expect 填目标文件当前内容哈希（上一轮响应的 hash 或 archi_detail 的 fileHash），",
             "不匹配即 Err 且不写盘；响应里的 hash 就是写后新值。",
             "写入还会把目标文件归一到规范序（同一 from 的关系条目连续）：手改拆开的关系组会在下一次工具写时被并回，",
             "顺带搬家的块经响应 reordered 报出（moved 为块数真值、blocks 至多 8 项）；",
-            "一次只动一条边——同一元素的多条边用 archi_element 的内联 relations，计数用 archi_drift 取"
+            "一次只动一条边——同一元素的多条边用 archi_element 的内联 relations，判据读数用 archi_check 取"
         )
         .to_owned(),
         parameters: serde_json::json!({
@@ -668,7 +657,7 @@ fn archi_relation_definition() -> ToolDefinition {
                 },
                 "expect": {
                     "type": "string",
-                    "description": "目标文件当前内容哈希（sha256:<hex>）：省略 = 不校验；取上一轮响应的 hash 或 archi_module 的 fileHash"
+                    "description": "目标文件当前内容哈希（sha256:<hex>）：省略 = 不校验；取上一轮响应的 hash 或 archi_detail 的 fileHash"
                 }
             },
             "required": ["action", "from", "to"]
@@ -676,31 +665,33 @@ fn archi_relation_definition() -> ToolDefinition {
     }
 }
 
-/// `archi_generate` 定义（无参数：root 取 per-turn 会话 cwd）。
+/// `archi_contract` 定义（契约产物两阶段：`bootstrap` 起草 + `generate` 渲染写盘）。
 ///
-/// 五句描述针对五类误用：① 用法与响应三字段（幂等）+ ② 零产出三成因不是失败 +
-/// ③ 孤儿永不删除、`orphaned` 非空属常态 + ④ 覆盖同名 `<入口主干>.i.*` 的风险与
-/// `git status` 止损 + ⑤ `conflicts` 非空的处置（报告用户、不得换路）。零本仓命令名
-/// （生成命令归属各仓文档面）、零「`.schema.json` 是生成物」表述。
-fn archi_generate_definition() -> ToolDefinition {
+/// 六句描述（`mount_test` 守）：起草指路、用法与三字段、零产出正常、孤儿常态、覆盖风险与
+/// `git status`、冲突处置。零本仓命令名、零「`.schema.json` 是生成物」、零 `remedy` 政策位。
+fn archi_contract_definition() -> ToolDefinition {
     ToolDefinition {
-        name: ARCHI_GENERATE_TOOL.to_owned(),
+        name: ARCHI_CONTRACT_TOOL.to_owned(),
         description: concat!(
-            "按当前模型的契约渲染并写入两类生成物（入口同级 `.i.rs` / `.i.ts`）：",
-            "幂等（字节相同即不重写、`mtime` 不动），无参数（root 取本会话 cwd），",
-            "返回 `{ written, unchanged, conflicts }`。",
-            "入口未解析 / 接口面留白（`$defs` 与 `properties` 皆空）/ 未写 `.schema.json` 的元素",
-            "不产生生成物——零产出是正常，不是失败。",
-            "生成器从不删除孤儿生成物，`orphaned` 非空属常态；MUST NOT 为了清空它去手改生成物。",
-            "生成会覆盖同名 `<入口主干>.i.*`（含手写文件）：调用前先 `git status` 确认工作树干净，",
-            "以便意外可 `git restore` 回滚。",
-            "`conflicts` 非空即被写入保护拒绝、整批零写盘；把冲突（路径 + reason）报告给用户处置，",
-            "MUST NOT 换工具重试、MUST NOT 手改生成物绕过"
+            "生产契约产物（两阶段）：bootstrap 按元素 FQN 出两份草稿——schema 骨架与 doc 骨架，",
+            "是新建 / 补接口的第一步（element 必填、零写盘，落盘仍走 write / edit 的写闸）。",
+            "generate 按当前模型的契约渲染并写入两类生成物（入口同级 .i.rs / .i.ts）：幂等",
+            "（字节相同即不重写、mtime 不动）、无参数（root 取本会话 cwd），返回 { written, unchanged, conflicts }。",
+            "零产出是正常，不是失败：入口未解析 / 接口面留白（$defs 与 properties 皆空）/ 未写 .schema.json 的元素不产生生成物。",
+            "生成器从不删除孤儿生成物，orphaned 非空属常态；MUST NOT 为了清空它去手改生成物。",
+            "生成会覆盖同名 <入口主干>.i.*（含手写文件）：调用前先 git status 确认工作树干净，以便意外可 git restore 回滚。",
+            "conflicts 非空即被写入保护拒绝、整批零写盘；把冲突（路径 + reason）报告给用户处置，",
+            "MUST NOT 换工具重试、MUST NOT 手改生成物绕过。只写两类生成物，不写模型、不写契约资产。"
         )
         .to_owned(),
         parameters: serde_json::json!({
             "type": "object",
-            "properties": {}
+            "properties": {
+                "action": { "type": "string", "enum": ["bootstrap", "generate"], "description": "必填：bootstrap（出双草稿、零写盘）/ generate（渲染 + 写盘）" },
+                "element": { "type": "string", "description": "bootstrap 必填：元素 FQN；generate 不接受（root 取 per-turn 会话 cwd）" }
+            },
+            "required": ["action"],
+            "additionalProperties": false
         }),
     }
 }

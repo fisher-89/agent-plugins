@@ -256,10 +256,11 @@ fn 处置提示单源两段锚() {
 // 零改动回归：判据词汇与「本 crate 零判定」
 // ---------------------------------------------------------------------------
 
-/// 回归：`ArchiDriftKind::ALL` 9、`FixScope::ALL` 9；本 crate 零判据分支。
+/// 回归：`ArchiDriftKind::ALL` 10、`FixScope::ALL` 9；本 crate 零判据分支
+/// （`types` 不进任何漂移判据）。
 #[test]
 fn 零漂移判据新增() {
-    assert_eq!(ArchiDriftKind::ALL.len(), 9, "漂移判据九值");
+    assert_eq!(ArchiDriftKind::ALL.len(), 10, "漂移判据十值");
     assert_eq!(FixScope::ALL.len(), 9, "处置落点仍九值");
     let source = include_str!("runner.rs");
     assert_eq!(

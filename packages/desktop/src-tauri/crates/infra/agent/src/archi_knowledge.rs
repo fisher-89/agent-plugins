@@ -1,8 +1,9 @@
 //! 架构会话知识拼装（`preamble` 的生产者，两处消费：`source = "archi"` 会话与
 //! `source = "change"` 的写权相位）：静态骨架 md（`include_str!` 编译期内嵌）+ 两处目录
 //! 路径拼成单条文本。骨架的「写两件」是**模型**写面（`archi_element` / `archi_relation`）；
-//! 工具面按可用面分层：另两件（`archi_api` 三动作 / `archi_generate` 生成物重生成）只作
-//! 「两格例外」出现——限定在登记与接触面的写权会话，MUST NOT 与全相位可用的四件并列。
+//! 工具面按可用面分层：全相位读四件（`archi_search` / `archi_detail` / `archi_resolve` /
+//! `archi_check`）+ 两格例外（`archi_trace` / `archi_contract`，限定在登记与接触面的写权
+//! 会话）+ 写两件（`archi_element` / `archi_relation`）。
 //!
 //! 纪律：
 //! 1. **目录路径只从代码派生**：模型声明目录与资产目录（文档 `<叶段>.md` + 接口
@@ -14,7 +15,7 @@
 /// 静态骨架（三资产分工 / 接口导出面：class / function / pure type / 模块文档要点 / 拓扑与登记两层 / 设计顺序（跨相位）/ 三条不可越界 /
 /// 工具面 / 留给判断；派生路径段由 [`build`] 追加）：只留不可
 /// 脚本化的散文与工具指路，字段形态 / 键形 / 值域 / 祖先 / 计数全部归工具面
-/// （`archi_scaffold` 词典与两模型写工具的参数 `description`）。
+/// （两模型写工具的参数 `description`）。
 ///
 /// **判据档位与检查点知识 MUST NOT 进骨架**：骨架答「写什么、谁定稿」，档位派生与挂载
 /// 相位由代码与 spec 持有——写进骨架等于给同一个事实造第二个会漂移的来源。

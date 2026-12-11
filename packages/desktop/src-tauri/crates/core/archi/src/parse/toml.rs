@@ -66,7 +66,7 @@ struct RawElement {
 /// 元素表字段面清单（机器可读副本）：顺序 = `RawElement` 声明序。
 ///
 /// 权威仍是 `RawElement` 的字段定义；两者同批维护（`toml_test` 的源码自证对拍同序同集），
-/// 消费侧（`archi_scaffold` 草稿的字段全集断言）遍历本常量、MUST NOT 手抄字段名字面量。
+/// 消费侧（`archi_element` 参数面的字段全集断言）遍历本常量、MUST NOT 手抄字段名字面量。
 /// 命名带元素前缀：`parse` 命名空间里裸 `FIELD_NAMES` 指代不明。
 pub const ELEMENT_FIELD_NAMES: [&str; 8] = [
     "kind", "gate", "api", "entry", "path", "doc", "summary", "metadata",
@@ -381,7 +381,7 @@ fn validate_path(
     kind: ElementKind,
     path: &[::toml::Spanned<String>],
 ) -> Option<Diagnostic> {
-    if kind != ElementKind::Package || path.len() < 2 {
+    if kind.allows_multiple_paths() || path.len() < 2 {
         return None;
     }
     let span = path[1].span();

@@ -34,6 +34,42 @@ pub enum Owner {
     None,
 }
 
+/// 归属命中的来源（封闭二值）：`Path` = 最长前缀命中某条 `path` 条目、
+/// `Generated` = 生成物按入口派生路径的**恒等命中**（不经 `path`）。
+///
+/// **crate 内面**：实测无跨 crate 消费者（`infra/agent` 只吃 `resolve` 的 JSON），
+/// 且 `&self` 接收器位契约表达不了——跨元素一律经 `ResolveMatch.via` 的 `string` 字段。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum OwnerVia {
+    /// 最长前缀命中元素 `path` 条目
+    Path,
+    /// 生成物入口派生路径恒等命中
+    Generated,
+}
+
+impl OwnerVia {
+    /// 线格式 camelCase 词（agent 投影用；`owner_of` 的 `Owner` 面不带它）。
+    pub fn as_str(self) -> &'static str {
+        match self {
+            OwnerVia::Path => "path",
+            OwnerVia::Generated => "generated",
+        }
+    }
+}
+
+/// 归属的结构化结果（`resolve.matches` 直出的形态）：谁认领、命中哪一条、怎么命中。
+///
+/// **crate 内面**（同上）：它只是 `resolve` 的中间结构，不进线面。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct OwnerMatch {
+    /// 命中元素 FQN
+    pub fqn: String,
+    /// 命中的归一后 `path` 条目（`via = Generated` 时为 `None`——生成物不经 `path`）
+    pub matched: Option<String>,
+    /// 命中来源
+    pub via: OwnerVia,
+}
+
 /// 归属索引（构建一次复用）：归一后的 `(元素 FQN, 前缀)` 条目表 + 生成物入口索引。
 pub struct OwnerIndex {
     entries: Vec<OwnerEntry>,
@@ -101,11 +137,26 @@ impl OwnerIndex {
     /// 相等即同根），而同根在装载期已停摆（`duplicatePath`）。故这里没有「不任选」的
     /// 候选集——`debug_assert` 抓违例，`MUST NOT` 增设第三态。
     pub fn owner_of(&self, rel_path: &str) -> Owner {
+        match self.owner_match(rel_path) {
+            Some(found) => Owner::Element { fqn: found.fqn },
+            None => Owner::None,
+        }
+    }
+
+    /// 归属的结构面：命中元素的 FQN + 命中的那条 `path` 条目 + 命中来源。
+    ///
+    /// 判据与 [`Self::owner_of`] **逐字同源**（后者是本函数的薄包装）：先生成物恒等
+    /// 命中（`matched = None`），否则走最长前缀（`matched` = 该前缀条目）。
+    pub(crate) fn owner_match(&self, rel_path: &str) -> Option<OwnerMatch> {
         let rel = normalize(rel_path);
         if let Some(fqn) = self.generated.get(&rel) {
-            return Owner::Element { fqn: fqn.clone() };
+            return Some(OwnerMatch {
+                fqn: fqn.clone(),
+                matched: None,
+                via: OwnerVia::Generated,
+            });
         }
-        let mut best: Option<(usize, &str)> = None;
+        let mut best: Option<(usize, &OwnerEntry)> = None;
         for entry in &self.entries {
             if !prefix_matches(&rel, &entry.prefix) {
                 continue;
@@ -115,19 +166,18 @@ impl OwnerIndex {
                 Some((current, _)) if length < current => {}
                 Some((current, keeper)) if length == current => {
                     debug_assert_eq!(
-                        keeper, entry.fqn,
+                        keeper.fqn, entry.fqn,
                         "同长多命中只可能来自同根，应在装载期停摆"
                     );
                 }
-                _ => best = Some((length, entry.fqn.as_str())),
+                _ => best = Some((length, entry)),
             }
         }
-        match best {
-            Some((_, fqn)) => Owner::Element {
-                fqn: fqn.to_owned(),
-            },
-            None => Owner::None,
-        }
+        best.map(|(_, entry)| OwnerMatch {
+            fqn: entry.fqn.clone(),
+            matched: Some(entry.prefix.clone()),
+            via: OwnerVia::Path,
+        })
     }
 
     /// 模块根表：归一路径 → FQN 列表（每表项字典序去重）。`len == 1` 判

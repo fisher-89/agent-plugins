@@ -89,8 +89,8 @@ fn 十九项挂载逐工具三档等价于原三张按名常量表() {
         let name = mount.definition.name.as_str();
         let expected = match name {
             // 原 READONLY_TOOLS：三档全放（五 archi 只读 / 两 DB 只读 / 提案工具俱属 Read 档）
-            "read" | "grep" | "glob" | "ls" | "archi_module" | "archi_search" | "archi_api"
-            | "archi_drift" | "archi_scaffold" | "db_tables" | "db_query" | "propose_config" => {
+            "read" | "grep" | "glob" | "ls" | "archi_detail" | "archi_search" | "archi_resolve"
+            | "archi_trace" | "archi_check" | "db_tables" | "db_query" | "propose_config" => {
                 [true, true, true]
             }
             // 原 WRITE_TOOLS（含 create_explore_note）+ 两模型写 + 生成物写（Write 档 ⇒ 同臂）
@@ -99,7 +99,7 @@ fn 十九项挂载逐工具三档等价于原三张按名常量表() {
             | "create_explore_note"
             | "archi_element"
             | "archi_relation"
-            | "archi_generate" => [false, true, true],
+            | "archi_contract" => [false, true, true],
             // 原 EXECUTE_TOOLS
             "bash" => [false, true, true],
             other => unreachable!("挂载清单封闭集外名 {other}"),
@@ -119,7 +119,7 @@ fn 十九项挂载逐工具三档等价于原三张按名常量表() {
 #[test]
 fn 档位归属抽样_read与protocol恒放写与执行需非default() {
     assert_eq!(tier("read"), ToolTier::Read);
-    assert_eq!(tier("archi_module"), ToolTier::Read);
+    assert_eq!(tier("archi_detail"), ToolTier::Read);
     assert_eq!(tier("propose_config"), ToolTier::Read);
     assert_eq!(tier("write"), ToolTier::Write);
     assert_eq!(tier("create_explore_note"), ToolTier::Write);

@@ -30,9 +30,9 @@
 // 的文件名」，MUST NOT 手写带目录段的形态。
 #[path = "lib.i.rs"]
 mod api_gen;
-// 本元素的 `$defs` 为空（类型全在 `dto.rs` 手写），glob 再导出当前是空集 ⇒ 触发
-// `unused_imports`；`clippy --fix` 会把这一行当未使用导入**直接删掉**，接线随即静默失效。
-// 故显式 `allow`：属迁移（类型逐类型搬进 `$defs`）后自然非空，届时可删但无害。
+// 本 crate 各模块用 `crate::<类型名>` 取生成类型（`lib.i.rs` 的 `$defs` 一族与签名见证
+// 行），本行是唯一的接线点。`clippy --fix` 会把未使用导入当死代码删掉，而删除后接线
+// 静默失效，故显式 `allow`。
 #[allow(unused_imports)]
 pub use api_gen::*;
 
@@ -45,9 +45,11 @@ pub mod graph;
 pub mod model;
 pub mod parse;
 pub mod relation;
+pub mod resolve;
 pub mod scan;
 pub mod search;
 pub mod suggest;
+pub mod trace;
 pub mod tree;
 
 pub use api::contract::is_identifier;
@@ -66,7 +68,7 @@ pub use drift::config::{CheckConfig, IgnoreRule};
 pub use drift::fact::{element_has_code, has_import_facts, ElementFacts};
 pub use drift::report::{
     drift_severity, severity, ApiFindingSeverity, ArchiApiFinding, ArchiApiFindingKind,
-    ArchiCheckStatus, ArchiDriftKind, ArchiDriftReport,
+    ArchiCheckStatus, ArchiDriftEntry, ArchiDriftKind, ArchiDriftReport,
 };
 pub use drift::{check, file_hash, file_hash_of, CheckError, CheckInput};
 pub use dto::{
@@ -83,8 +85,12 @@ pub use edit::{
     WriteOutcome, REORDER_BLOCKS_CAP,
 };
 pub use model::{Diagnostic, Element, Model, Relation};
-pub use relation::relation_detail;
+// 六个契约内 op 的跨 crate 单点出口（`resolve` / `edge_facts` / 四个 `trace_*`）；
+// 它们的响应类型经上面的 `api_gen` glob 出线，MUST NOT 逐个 `pub use` 手写名。
+pub use relation::{edge_facts, relation_detail};
+pub use resolve::resolve;
 pub use scan::{scan, ScanInput, ScanOutcome};
+pub use trace::{trace_edge, trace_expand, trace_path, trace_subtree};
 pub use tree::file_tree;
 
 #[cfg(test)]
@@ -100,8 +106,12 @@ mod model_test;
 #[cfg(test)]
 mod relation_test;
 #[cfg(test)]
+mod resolve_test;
+#[cfg(test)]
 mod search_test;
 #[cfg(test)]
 mod suggest_test;
+#[cfg(test)]
+mod trace_test;
 #[cfg(test)]
 mod tree_test;

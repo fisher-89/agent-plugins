@@ -857,7 +857,7 @@ export const ArchiDriftEntrySchema = z.strictObject({
 	get occurrences() { return z.array(ArchiDriftOccurrenceSchema); },
 });
 
-export const ArchiDriftKindSchema = z.union([z.literal("undeclaredDependency"), z.literal("pathNotFound"), z.literal("noPath"), z.literal("undeclaredApi"), z.literal("unfulfilledDeclaration"), z.literal("unusedDeclaration"), z.literal("siblingOverlap"), z.literal("ancestorContainment"), z.literal("globImport")]);
+export const ArchiDriftKindSchema = z.union([z.literal("undeclaredDependency"), z.literal("pathNotFound"), z.literal("noPath"), z.literal("undeclaredApi"), z.literal("unfulfilledDeclaration"), z.literal("unusedDeclaration"), z.literal("siblingOverlap"), z.literal("ancestorContainment"), z.literal("apiWithoutPath"), z.literal("globImport")]);
 
 export const ArchiDriftModelSchema = z.strictObject({
 	get elements() { return z.int().min(0).max(4294967295); },

@@ -1863,13 +1863,17 @@ fn api段族零兼容壳与转发别名() {
     for _ in 0..3 {
         src_tauri.pop();
     }
-    let mut hits: Vec<PathBuf> = Vec::new();
-    scan_for_symbol(&src_tauri.join("crates"), "archi_contract", &mut hits);
-    scan_for_symbol(&src_tauri.join("src"), "archi_contract", &mut hits);
-    assert!(
-        hits.is_empty(),
-        "全包零 `archi_contract`（契约目录复用 `archi_models_dir`，MUST NOT 转发）：{hits:?}"
-    );
+    // 判据是**目录派生符号**（`archi_contract_dir` / `archi_contract_rel_dir`），不是
+    // 同名的 agent 工具（`archi_contract` 是工具名，契约目录仍复用 `archi_models_dir`）
+    for banned in ["archi_contract_dir", "archi_contract_rel_dir"] {
+        let mut hits: Vec<PathBuf> = Vec::new();
+        scan_for_symbol(&src_tauri.join("crates"), banned, &mut hits);
+        scan_for_symbol(&src_tauri.join("src"), banned, &mut hits);
+        assert!(
+            hits.is_empty(),
+            "全包零目录派生 `{banned}`（契约目录复用 `archi_models_dir`，MUST NOT 转发）：{hits:?}"
+        );
+    }
 }
 
 /// 正向：契约目录复用模型目录派生——`root.join(archi_models_rel_dir()) ==

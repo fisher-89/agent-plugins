@@ -319,7 +319,12 @@ pub struct SummaryReport {
     pub findings: Option<Vec<String>>,
 }
 
+// 函数类型别名：消费方需要函数的类型面时 import 本别名（值仍手写 `pub fn`）
+pub type DerivePlanId = fn(&str, &str) -> String;
+pub type MatchGlob = fn(&str, &str) -> bool;
+pub type TryExpandBraces = fn(&str) -> Result<Vec<String>, String>;
+
 // 签名见证：契约与实现的编译期绑定（参数数或类型不符即 E0308）
-const _: fn(&str, &str) -> String = super::derive_plan_id;
-const _: fn(&str, &str) -> bool = super::globmatch::match_glob;
-const _: fn(&str) -> Result<Vec<String>, String> = super::globmatch::try_expand_braces;
+const _: DerivePlanId = super::derive_plan_id;
+const _: MatchGlob = super::globmatch::match_glob;
+const _: TryExpandBraces = super::globmatch::try_expand_braces;

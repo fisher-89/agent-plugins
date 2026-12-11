@@ -1037,13 +1037,13 @@ fn with_session的bash写入面同样被拒() {
     }
 }
 
-/// 边界（表驱动）：只读工具零介入（`read` / `grep` / `archi_module` / `ls`）→ `None`。
+/// 边界（表驱动）：只读工具零介入（`read` / `grep` / `archi_detail` / `ls`）→ `None`。
 #[test]
 fn with_session只读工具零介入() {
     let root = tempdir("session-read");
     let rules = ProtectRules::load(Some(root.path())).with_session(Some(vec![session_lock_rule()]));
     let input = serde_json::json!({ "path": model_path_in(root.path()), "command": "ls" });
-    for tool in ["read", "grep", "archi_module", "ls"] {
+    for tool in ["read", "grep", "archi_detail", "ls"] {
         assert!(
             rules.evaluate(tool, &input, root.path()).is_none(),
             "工具 {tool} 不在判定射程内"
@@ -1386,7 +1386,7 @@ fn 判定不查盘() {
 
 /// 异常：`evaluate` 的三路分派零变化——`write` / `edit` 走路径、`bash` 走命令面、
 /// 其余（含八个 archi 工具名，本变更的生成物写亦在内）恒 `None`（写工具**不经**
-/// `evaluate`；`archi_generate` 的落点由执行体内 `evaluate_target` 逐份判）。
+/// `evaluate`；`archi_contract` 的落点由执行体内 `evaluate_target` 逐份判）。
 #[test]
 fn evaluate分派逐字不变() {
     let dir = tempdir("target-dispatch");
@@ -1396,14 +1396,14 @@ fn evaluate分派逐字不变() {
     let input = serde_json::json!({ "path": target.to_string_lossy(), "command": "echo x" });
 
     for tool in [
-        "archi_module",
+        "archi_detail",
         "archi_search",
-        "archi_api",
-        "archi_drift",
-        "archi_scaffold",
+        "archi_resolve",
+        "archi_trace",
+        "archi_check",
         "archi_element",
         "archi_relation",
-        "archi_generate",
+        "archi_contract",
     ] {
         assert_eq!(
             rules.evaluate(tool, &input, dir.path()),

@@ -15,4 +15,6 @@ pub mod state;
 pub mod write;
 
 #[cfg(test)]
+mod lib_test;
+#[cfg(test)]
 mod state_test;

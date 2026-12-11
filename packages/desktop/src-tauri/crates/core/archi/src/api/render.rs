@@ -2,7 +2,7 @@
 //! 手写的 `.schema.json` / `.md` 不是生成物）。
 //!
 //! **纯读盘、零写盘、零 spawn**：两条 IPC（检查 / 生成）与 agent 工具
-//! （`archi_generate`）共用本函数，MUST NOT 出现第二份 `collect`。
+//! （`archi_contract` 的 `generate` 支）共用本函数，MUST NOT 出现第二份 `collect`。
 //!
 //! fail-closed 只有一个来源，且先于读盘：模型含任一结构诊断 ⇒ [`super::elements_of`]
 //! 返回 `ApiError::Element`。归属无唯一答案的形态（同根 / 同入口）已由装载期停摆判据

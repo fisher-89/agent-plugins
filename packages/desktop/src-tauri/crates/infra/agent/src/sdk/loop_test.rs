@@ -4834,7 +4834,7 @@ async fn 计数轴隔离_续跑不增轮数且run_started恰一条() {
 // ---------------------------------------------------------------------------
 
 use crate::sdk::archi_tool::ArchiContext;
-use crate::sdk::mount::{ARCHI_MODULE_TOOL, ARCHI_SEARCH_TOOL};
+use crate::sdk::mount::{ARCHI_DETAIL_TOOL, ARCHI_SEARCH_TOOL};
 
 /// 健康模型（`App` / `App.Auth` 两元素，`App.Auth` 带 gate 与 summary）。
 const ARCHI_CORE: &str = concat!(
@@ -4866,7 +4866,7 @@ fn archi_fixture(tag: &str) -> tempfile::TempDir {
 fn archi_injections(module: bool, search: bool) -> agent::SessionInjections {
     let mut names: Vec<String> = TOOL_NAMES.iter().map(|name| (*name).to_owned()).collect();
     if module {
-        names.push(ARCHI_MODULE_TOOL.to_owned());
+        names.push(ARCHI_DETAIL_TOOL.to_owned());
     }
     if search {
         names.push(ARCHI_SEARCH_TOOL.to_owned());
@@ -4890,7 +4890,7 @@ async fn archi分派两工具到执行体且结果非错误() {
     }
     let cases = [
         Case {
-            tool: ARCHI_MODULE_TOOL,
+            tool: ARCHI_DETAIL_TOOL,
             key: "element",
             input: serde_json::json!({ "element": "App.Auth" }),
         },
@@ -4928,7 +4928,7 @@ async fn archi分派两工具到执行体且结果非错误() {
             payload.get(key).is_some(),
             "{tool}: 结果含 dto 字段 {key}，实际: {payload}"
         );
-        if tool == ARCHI_MODULE_TOOL {
+        if tool == ARCHI_DETAIL_TOOL {
             // AC-1 / AC-10：声明位置单点（`modelFile` repo 相对 + `modelLine` 行号）
             assert!(
                 payload["element"]["modelFile"].as_str().is_some_and(
@@ -4966,7 +4966,7 @@ async fn archi执行臂结果只取自铸造根且换根即换内容() {
             let scripted = FakeModel::with_turns(vec![
                 vec![raw_tool_call(
                     "tu_root",
-                    ARCHI_MODULE_TOOL,
+                    ARCHI_DETAIL_TOOL,
                     serde_json::json!({ "element": expected }),
                 )],
                 vec![raw_text("已看该根模型")],
@@ -5012,7 +5012,7 @@ async fn archi执行臂结果只取自铸造根且换根即换内容() {
 
 #[tokio::test]
 async fn archi上下文缺席以is_error回灌且run不中断() {
-    for tool in [ARCHI_MODULE_TOOL, ARCHI_SEARCH_TOOL] {
+    for tool in [ARCHI_DETAIL_TOOL, ARCHI_SEARCH_TOOL] {
         let dir = tempdir(&format!("archi-no-ctx-{tool}"));
         let model = FakeModel::with_turns(vec![
             vec![raw_tool_call(
@@ -5058,7 +5058,7 @@ async fn archi上下文缺席以is_error回灌且run不中断() {
 
 #[tokio::test]
 async fn 矩阵外相位调用archi工具被成员校验拒绝且零执行() {
-    for tool in [ARCHI_MODULE_TOOL, ARCHI_SEARCH_TOOL] {
+    for tool in [ARCHI_DETAIL_TOOL, ARCHI_SEARCH_TOOL] {
         let dir = archi_fixture(&format!("archi-unavailable-{tool}"));
         let model = FakeModel::with_turns(vec![
             vec![raw_tool_call(
@@ -5122,7 +5122,7 @@ async fn 矩阵外相位调用archi工具被成员校验拒绝且零执行() {
 
 /// 守卫链后段零拦截（回归，表驱动两工具名）：两 archi 名在 sandbox 段原样通过
 /// （`input_path` 恒 `None`——入参夹带 `path` 字段亦不改写 / 不校验）、protect
-/// 分派表 `_ => None` 零拦截（夹带受保护配置路径亦不拒）→ 无
+/// 分派表 `_ => None` 零拦截（无路径入参即零沙箱面）→ 无
 /// `sandbox_denied` / `permission_denied`，执行体承接。
 #[tokio::test]
 async fn archi两工具在守卫链后段零拦截() {
@@ -5132,12 +5132,12 @@ async fn archi两工具在守卫链后段零拦截() {
     }
     let cases = [
         Case {
-            tool: ARCHI_MODULE_TOOL,
-            input: serde_json::json!({ "element": "App.Auth", "path": ".dev-team/config.json" }),
+            tool: ARCHI_DETAIL_TOOL,
+            input: serde_json::json!({ "element": "App.Auth" }),
         },
         Case {
             tool: ARCHI_SEARCH_TOOL,
-            input: serde_json::json!({ "query": "auth", "path": ".dev-team/config.json" }),
+            input: serde_json::json!({ "query": "auth" }),
         },
     ];
     for Case { tool, input } in cases {
@@ -5186,7 +5186,7 @@ async fn archi与explore专用上下文并列不串道() {
         vec![
             raw_tool_call(
                 "tu_archi",
-                ARCHI_MODULE_TOOL,
+                ARCHI_DETAIL_TOOL,
                 serde_json::json!({ "element": "App.Auth" }),
             ),
             raw_tool_call(
@@ -5353,7 +5353,7 @@ async fn run系统消息两轮逐字相等_轮间改写文件不生效() {
 /// 两 archi 名 + 知识 preamble）。
 fn archi_session_injections(knowledge: Option<&str>) -> agent::SessionInjections {
     let mut names: Vec<String> = TOOL_NAMES.iter().map(|name| (*name).to_owned()).collect();
-    names.push(ARCHI_MODULE_TOOL.to_owned());
+    names.push(ARCHI_DETAIL_TOOL.to_owned());
     names.push(ARCHI_SEARCH_TOOL.to_owned());
     agent::SessionInjections {
         preamble: knowledge.map(str::to_owned),
@@ -5380,12 +5380,12 @@ async fn archi面runstarted_tools报七工具加archi两工具() {
     let events = drive_loop_turn(&model, turn).await;
 
     let mut expected: Vec<String> = TOOL_NAMES.iter().map(|name| (*name).to_owned()).collect();
-    expected.push(ARCHI_MODULE_TOOL.to_owned());
+    expected.push(ARCHI_DETAIL_TOOL.to_owned());
     expected.push(ARCHI_SEARCH_TOOL.to_owned());
     assert_eq!(
         run_started_tools(&events),
         expected,
-        "archi 面下发面 = 七通用工具保序 + archi_module + archi_search"
+        "archi 面下发面 = 七通用工具保序 + archi_detail + archi_search"
     );
 
     let requests = model.captured_requests();
@@ -5416,7 +5416,7 @@ async fn archi面档位两工具放行写面按档判() {
         vec![
             raw_tool_call(
                 "tu_read",
-                ARCHI_MODULE_TOOL,
+                ARCHI_DETAIL_TOOL,
                 serde_json::json!({ "element": "App.Auth" }),
             ),
             raw_tool_call(
@@ -5530,7 +5530,7 @@ async fn archi面write新建与edit改gate行落盘且保护零拦截() {
             ),
             raw_tool_call(
                 "tu_check",
-                ARCHI_MODULE_TOOL,
+                ARCHI_DETAIL_TOOL,
                 serde_json::json!({ "element": "App.Auth" }),
             ),
             raw_final(usage(4, 4)),
@@ -5571,7 +5571,7 @@ async fn archi面write新建与edit改gate行落盘且保护零拦截() {
     let check = results
         .iter()
         .find(|(id, _, _)| *id == "tu_check")
-        .expect("archi_module 结果在场");
+        .expect("archi_detail 结果在场");
     let payload: serde_json::Value = serde_json::from_str(check.1)
         .unwrap_or_else(|error| panic!("读面结果应为 dto JSON: {error}"));
     assert_eq!(
@@ -5595,7 +5595,11 @@ async fn archi面写坏模型读面is_error带file_line且run不中断() {
                     "content": "[element.\"Broken\"\nkind = \"module\"\n",
                 }),
             ),
-            raw_tool_call("tu_diag", ARCHI_MODULE_TOOL, serde_json::json!({})),
+            raw_tool_call(
+                "tu_diag",
+                ARCHI_DETAIL_TOOL,
+                serde_json::json!({ "element": "Broken" }),
+            ),
             raw_final(usage(3, 3)),
         ],
         vec![raw_text("已按诊断修复指引继续")],
@@ -8174,9 +8178,9 @@ async fn db上下文缺席以is_error回灌且run不中断() {
 #[tokio::test]
 async fn 未下发会话调用db工具被成员校验拒绝且零执行() {
     let mut archi_names: Vec<String> = TOOL_NAMES.iter().map(|name| (*name).to_owned()).collect();
-    archi_names.push(crate::sdk::mount::ARCHI_MODULE_TOOL.to_owned());
+    archi_names.push(crate::sdk::mount::ARCHI_DETAIL_TOOL.to_owned());
     archi_names.push(crate::sdk::mount::ARCHI_SEARCH_TOOL.to_owned());
-    archi_names.push(crate::sdk::mount::ARCHI_API_TOOL.to_owned());
+    archi_names.push(crate::sdk::mount::ARCHI_RESOLVE_TOOL.to_owned());
     let absent = [
         ("debug", agent::SessionInjections::default()),
         (
@@ -8917,7 +8921,7 @@ async fn turn_done收口形态不因自检改变() {
     );
 }
 
-/// 边界：钩子装配取显式档位——change 相位会话（`tools` 含 `archi_drift` 但
+/// 边界：钩子装配取显式档位——change 相位会话（`tools` 含 `archi_check` 但
 /// `injections.before_done = None`）零 notice（不误命中 `turn.archi` / 工具名）。
 #[tokio::test]
 async fn 未装配钩子的会话即便有archi工具也零notice() {
@@ -8937,7 +8941,7 @@ async fn 未装配钩子的会话即便有archi工具也零notice() {
             tools: Some(vec![
                 "read".to_owned(),
                 "write".to_owned(),
-                crate::sdk::mount::ARCHI_DRIFT_TOOL.to_owned(),
+                crate::sdk::mount::ARCHI_CHECK_TOOL.to_owned(),
             ]),
             ..agent::SessionInjections::default()
         },

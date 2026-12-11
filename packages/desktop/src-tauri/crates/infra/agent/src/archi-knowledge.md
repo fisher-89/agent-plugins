@@ -26,8 +26,8 @@ TOML 答拓扑：谁在谁的里面、谁依赖谁。schema（唯一凭据）答
 
 ## 拓扑与登记两层
 拓扑（人的决策）：元素 / `kind` / 层级 / 关系方向与 `desc` / `summary` / `metadata`；登记簿（代码与磁盘事实）：`path` / `entry` / 关系上选用的名字。判据：该字段的值能不能从代码或磁盘事实里读出来？能 ⇒ 登记，不能 ⇒ 拓扑。
-关系方向 = `from` 依赖 `to`；`apis` = 跨边使用的导出名，`types` = 跨边引用的类型名。
-元素身份是 FQN，目录只是布局；资产路径经 `archi_module` 或派生路径段取，MUST NOT 手拼目录。
+关系方向 = `from` 依赖 `to`；`apis` = 值依赖（TS 无 `type` 标记的具名 import/export；Rust 值引用），`types` = 类型依赖（TS `import type` / `export type`；Rust 无值引用）——用法与清单不符时改代码，glob / namespace / `export *` 名字不可枚举 ⇒ `globImport` 提示并改具名 import。
+元素身份是 FQN，目录只是布局；资产路径经 `archi_detail` 或派生路径段取，MUST NOT 手拼目录。
 `summary` 写一句话定位；`desc` 写关系原因；展开的理由与场景归模块文档，互相不复述。
 `path` 是元素的**覆盖范围**（多值，目录或文件）：它回答「这个元素持有哪些代码」，MUST NOT 被当作入口。
 `entry` 是元素的**唯一出入口**（三态）：省略 = 未声明（设计阶段，`apiEntryMissing` 一条提示）/ `"none"` = 明说无入口 / 单值 repo 相对路径 = 有入口（形态非法或不在盘即不可用）——可用入口 MUST 落在 `path` 覆盖范围内。
@@ -41,15 +41,16 @@ TOML 答拓扑：谁在谁的里面、谁依赖谁。schema（唯一凭据）答
 - TOML 不造空元素：每个元素至少一条接触面（`path` / 边 / 导出）。
 
 ## 工具面
-全相位读四件：`archi_search` 发现 / `archi_module` 定位与三资产 / `archi_drift` 漂移读数 / `archi_scaffold` 字段词典；写两件：`archi_element` / `archi_relation`——参数面即字段清单，坏文本零落盘；MUST NOT 手拼 TOML。
+全相位读四件：`archi_search` 发现 / `archi_detail` 定位与三资产 / `archi_resolve` 坐标（文件 / 目录 / 集合 → 元素、资产在盘、缺口、一跳）/ `archi_check` 判定（问题 + 位置 + 原因）；写两件：`archi_element` / `archi_relation`——参数面即字段清单，坏文本零落盘；MUST NOT 手拼 TOML。
+**探索顺序**：文件 / 目录 / 一把锚点 → `archi_resolve`；已知模块 → `archi_detail`；追依赖 / 影响面 → `archi_trace`；哪里违反判据 → `archi_check`；契约产物（起草 / 重生成）→ `archi_contract`。
 **读法**：接口看键名即定义，不必整读；文档正文必须整读，MUST NOT 用 grep / offset 拼凑。
 
-两格例外：`archi_api`（三动作 `bootstrap` / `link` / `check`）与 `archi_generate`（生成物重生成、MUST NOT 手改生成物）只在登记与接触面的写权会话下发；本会话未下发者即不属本相位，MUST NOT 调用。
+两格例外：`archi_trace`（多跳 / 子树聚合）与 `archi_contract`（`bootstrap` 双草稿 / `generate` 生成物重生成）只在登记与接触面的写权会话下发；本会话未下发者即不属本相位，MUST NOT 调用。
 **可用性**：工具面以本会话实际下发为准——未下发的工具不属本会话。
 
-**生成物**：`.i.rs` / `.i.ts` 由接口定义渲染、落在入口同级，`archi_generate` 统一写，MUST NOT 手改生成物。
+**生成物**：`.i.rs` / `.i.ts` 由接口定义渲染、落在入口同级，`archi_contract(action = "generate")` 统一写，MUST NOT 手改生成物。
 
-工具表达不了的才手改，改完 `archi_module` 自查（结构诊断带 `file:line`）；`archi_drift` 非空即逐条修；`config.json` 管 `ignore` / `exclude` / `pathRules`（最后一个按规则名关闭范围判据，值仍是「声明写得不够严」的提示，不是放行）。
+工具表达不了的才手改，改完 `archi_detail` 自查（结构诊断带 `file:line`）；`archi_check` 非空即逐条修（`passed = false` 的条目先修，其余也应逐条处理）；`config.json` 管 `ignore` / `exclude` / `pathRules`（最后一个按规则名关闭范围判据，值仍是「声明写得不够严」的提示，不是放行）。
 
 ## 留给判断
 `kind` / `path` / `api` / 依赖的选择是判断，没有唯一答案。三值的语义各有边界：
