@@ -457,6 +457,9 @@ impl<'a> Closure<'a> {
     /// **隐式构造器同批补齐**：class 自身未声明构造器（任意可见性）且可解析的继承链没有
     /// 公共构造器时，语言自动提供默认构造器（派生类把参数转发给 `super`）——补一条无参
     /// `new`，否则契约声明 `x-constructor` 而代码用隐式构造器时恒报 `apiMissing`。
+    ///
+    /// **type-only 同批收窄**：`export type { Base }` / `export type { Base as B }` 的
+    /// 继承成员与取回的声明面符号同口径（`face.type_only()` + `type_only = true`）。
     fn inherited_members(&mut self, file: &str, surface: &ts::ExportSurface) -> Vec<ApiSymbol> {
         let exported: BTreeSet<&str> = surface
             .symbols
@@ -476,6 +479,7 @@ impl<'a> Closure<'a> {
                 .collect();
             let mut visited: BTreeSet<(String, String)> = BTreeSet::new();
             let mut resolving: BTreeSet<(String, String)> = BTreeSet::new();
+            let mut materialized = Vec::new();
             self.collect_ancestor_members(
                 file,
                 &declaration.ancestors,
@@ -483,14 +487,21 @@ impl<'a> Closure<'a> {
                 &mut seen,
                 &mut visited,
                 &mut resolving,
-                &mut inherited,
+                &mut materialized,
             );
             if !declaration.is_interface
                 && !declaration.declares_constructor
                 && !seen.contains("new")
             {
-                inherited.push(ts::implicit_constructor(declaration, file));
+                materialized.push(ts::implicit_constructor(declaration, file));
             }
+            if declaration.type_only {
+                for symbol in &mut materialized {
+                    symbol.face = symbol.face.type_only();
+                    symbol.type_only = true;
+                }
+            }
+            inherited.extend(materialized);
         }
         inherited
     }

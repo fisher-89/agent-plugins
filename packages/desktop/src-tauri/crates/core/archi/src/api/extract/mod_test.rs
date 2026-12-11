@@ -2166,6 +2166,144 @@ fn extract_element闭包具名名单不虚增() {
     }
 }
 
+/// 正向：入口自带未导出声明 + `export { … }`（无 `from`）⇒ 声明进入口导出面——函数 /
+/// 箭头 const / interface 成员 / class 成员一起入集，别名改对外名并同步成员 owner。
+#[test]
+fn extract_element本文件具名导出进入口面() {
+    let temp = TempDir::new("closure-local-named");
+    temp.write(
+        "views/index.ts",
+        "function helper(): string { return ''; }\n\
+         const opener = (x: string) => x;\n\
+         interface Shape { run(): void }\n\
+         class Panel { open(): void {} }\n\
+         export { helper, opener as open, Shape, Panel as Box };\n",
+    );
+
+    let elements = [element("App.Frontend.Views", &["views/"])];
+    let symbols = extract_element(temp.root(), &elements, &elements[0], "views/index.ts");
+    let members: Vec<(&str, Option<&str>)> = symbols
+        .iter()
+        .map(|symbol| (symbol.name.as_str(), symbol.owner.as_deref()))
+        .collect();
+    assert_eq!(
+        members,
+        vec![
+            ("helper", None),
+            ("open", None),
+            ("Shape", None),
+            ("run", Some("Shape")),
+            ("Box", None),
+            ("open", Some("Box")),
+            ("new", Some("Box")),
+        ],
+        "声明 + 成员 + 隐式构造器按导出名入集：{symbols:?}"
+    );
+    for name in ["helper", "open", "Shape", "run", "Box"] {
+        let symbol = symbols
+            .iter()
+            .find(|symbol| symbol.name == name)
+            .unwrap_or_else(|| panic!("`{name}` 在集：{symbols:?}"));
+        assert_eq!(symbol.file, "views/index.ts", "`file` 指定义文件");
+    }
+}
+
+/// 正向：`export { Widget as Renamed }`（无 `from`）⇒ 继承成员按对外名物化
+/// （owner = `Renamed`，`line` 指祖先定义处），与 `export … from` 的别名同口径。
+#[test]
+fn extract_element本文件具名导出别名随继承物化() {
+    let temp = TempDir::new("closure-local-alias-inherit");
+    temp.write(
+        "views/index.ts",
+        "class Base { run(): boolean { return true; } }\n\
+         class Widget extends Base { own(): void {} }\n\
+         export { Widget as Renamed };\n",
+    );
+
+    let elements = [element("App.Frontend.Views", &["views/"])];
+    let symbols = extract_element(temp.root(), &elements, &elements[0], "views/index.ts");
+    let mut members: Vec<(&str, Option<&str>)> = symbols
+        .iter()
+        .map(|symbol| (symbol.name.as_str(), symbol.owner.as_deref()))
+        .collect();
+    members.sort_unstable();
+    assert_eq!(
+        members,
+        vec![
+            ("Renamed", None),
+            ("new", Some("Renamed")),
+            ("own", Some("Renamed")),
+            ("run", Some("Renamed")),
+        ],
+        "继承成员随别名改名：{symbols:?}"
+    );
+    let inherited = symbols
+        .iter()
+        .find(|symbol| symbol.name == "run")
+        .expect("继承成员在集");
+    assert_eq!(inherited.line, 1, "继承成员保留祖先定义行");
+}
+
+/// 正向：`import { W } from './w'; export { W };`（无 `from`）⇒ 闭包按 import 来源
+/// 递归取 `W`（`file` / `line` 指定义文件），与 `export { W } from './w'` 同口径。
+#[test]
+fn extract_element本文件具名导出import绑定闭包取回() {
+    let temp = TempDir::new("closure-local-import");
+    temp.write(
+        "views/index.ts",
+        "import { W } from './w';\nexport { W };\n",
+    );
+    temp.write("views/w.ts", "export class W {\n  run(): void {}\n}\n");
+
+    let elements = [element("App.Frontend.Views", &["views/"])];
+    let symbols = extract_element(temp.root(), &elements, &elements[0], "views/index.ts");
+    let names: Vec<&str> = symbols.iter().map(|symbol| symbol.name.as_str()).collect();
+    assert_eq!(
+        names,
+        vec!["W", "run", "new"],
+        "W 与成员一起取回：{symbols:?}"
+    );
+    let widget = symbols
+        .iter()
+        .find(|symbol| symbol.name == "W")
+        .expect("W 在集");
+    assert_eq!(widget.file, "views/w.ts", "`file` 指定义文件");
+    assert_eq!(widget.line, 1);
+    assert_eq!(
+        symbols
+            .iter()
+            .find(|symbol| symbol.name == "run")
+            .expect("成员在集")
+            .owner
+            .as_deref(),
+        Some("W")
+    );
+}
+
+/// 正向（type-only）：`export type { Widget }`（无 `from`）⇒ 取回的声明面与继承成员
+/// 同批收窄为 `Type`（own / 继承 / 隐式构造器），`type_only` 置真。
+#[test]
+fn extract_element本文件具名导出type_only随继承收窄() {
+    let temp = TempDir::new("closure-local-type-only");
+    temp.write(
+        "views/index.ts",
+        "class Base { run(): boolean { return true; } }\n\
+         class Widget extends Base { own(): void {} }\n\
+         export type { Widget };\n",
+    );
+
+    let elements = [element("App.Frontend.Views", &["views/"])];
+    let symbols = extract_element(temp.root(), &elements, &elements[0], "views/index.ts");
+    for name in ["Widget", "own", "run", "new"] {
+        let symbol = symbols
+            .iter()
+            .find(|symbol| symbol.name == name)
+            .unwrap_or_else(|| panic!("`{name}` 在集：{symbols:?}"));
+        assert_eq!(symbol.face, SymbolFace::Type, "`{name}` 面收窄");
+        assert!(symbol.type_only, "`{name}` 标 type-only");
+    }
+}
+
 /// 正向（AC-2）：同一簇「三条逐名 re-export」与「一条 `export * from`」两个入口 ⇒
 /// 产出逐字段相等（名字集与顺序均同，各 3 条）。
 #[test]

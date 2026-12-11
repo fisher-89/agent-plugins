@@ -1,11 +1,12 @@
 //! `api::extract::ts`（TS / JS 取数器）的单元测试：`export function` 与 `export const`
 //! 的箭头 / 函数表达式都是操作、class 声明与 class 表达式抽公共成员、
 //! `export type` / `interface` 是类型面、`export enum` 兼有值/类型面、
-//! `export const = memo(...)` 是值面（不冒充类型）、非导出声明与 `export default` 不抽、
+//! `export const = memo(...)` 是值面（不冒充类型）、未点名声明与 `export default` 不抽、
+//! 无 `from` 的具名导出按名字取回本文件声明、import 绑定转透传、
 //! 透传零符号（`export type {…}` 标 type-only）、参数与返回类型映射、`source_type`
 //! 分派、行号与规模、`apply_knip_report` 的降级与「只降不升」。
 //!
-//! **取数面 = 导出面**（D19-a）：无 `export` 的顶层声明一律零符号。
+//! **取数面 = 导出面**（D19-a）：无 `export` 且未被 `export { … }` 点名的顶层声明零符号。
 //! **`visibility` 值域留白**（D19-b）：本文件只产 `External`，`Unused` 只由
 //! `apply_knip_report` 降级；`CrateOnly` / `TestOnly` 本期不产出，且 `.test.` / `.spec.` /
 //! `__tests__` / `fixtures` 文件名族**不得**充当 `testOnly` proxy（用例逐形态断言 `External`）。
@@ -879,12 +880,12 @@ fn extract_file行号与规模() {
 // 源码自证：取数面 = 导出面、值域留白、文件名族不作 proxy（AC-20 ⑤ / ④ / ⑥）
 // ---------------------------------------------------------------------------
 
-/// 边界（AC-20 ⑤ / 本变更 AC-7）：TS 导出形态**单一分派点**——`ts.rs` 内 `match`
-/// 语句恰 1 处（三臂：`ExportDeclaration` / `ExportFromDeclaration` /
-/// `ExportAllDeclaration`）；继承元数据是**只读第二遍**（import 绑定 + 顶层 class /
-/// interface 声明），不产出导出符号，故 `Statement::` 命中增至 **9** 条。无 `from` 的
-/// 具名导出仍零命中；`export default` 只进继承元数据、不进声明面；箭头 / 函数表达式
-/// 已接进声明面（AST 形态），不再是留白。
+/// 边界（AC-20 ⑤ / 本变更）：TS 导出形态**单一分派点**——`ts.rs` 内 `match statement`
+/// 恰 1 处（四臂：`ExportDeclaration` / `ExportNamedDeclaration` / `ExportFromDeclaration`
+/// / `ExportAllDeclaration`）；元数据遍是**只读**的（import 绑定 + class / interface
+/// 声明 + 全量顶层声明符号索引），不产出导出符号，故 `Statement::` 命中为 **13** 条
+/// （分派四臂 4 + 元数据遍 9）。`export default` 只进元数据、不进声明面；箭头 / 函数
+/// 表达式已接进声明面（AST 形态）；未被具名导出点名的声明仍零符号。
 #[test]
 fn ts取数面为导出面且非导出分支零命中() {
     let source = include_str!("ts.rs");
@@ -895,38 +896,30 @@ fn ts取数面为导出面且非导出分支零命中() {
     );
     assert_eq!(
         source.matches("Statement::").count(),
-        9,
-        "`Statement::` = 导出三臂 3 + 继承元数据扫描 6"
+        13,
+        "`Statement::` = 分派四臂 4 + 元数据遍 9"
     );
     for present in [
         "Statement::ExportDeclaration",
+        "Statement::ExportNamedDeclaration",
         "Statement::ExportFromDeclaration",
         "Statement::ExportAllDeclaration",
         "Statement::ImportDeclaration",
+        "Statement::FunctionDeclaration",
         "Statement::ClassDeclaration",
         "Statement::VariableDeclaration",
+        "Statement::TSTypeAliasDeclaration",
         "Statement::TSInterfaceDeclaration",
+        "Statement::TSEnumDeclaration",
         "Statement::ExportDefaultDeclaration",
     ] {
         assert!(
             source.contains(present),
-            "`ts.rs` 命中在案：`{present}`（三臂 / 继承元数据扫描）"
+            "`ts.rs` 命中在案：`{present}`（分派臂 / 元数据遍）"
         );
     }
 
-    for forbidden in [
-        "Statement::FunctionDeclaration",
-        "Statement::TSTypeAliasDeclaration",
-        "Statement::TSEnumDeclaration",
-        "Statement::ExportNamedDeclaration",
-    ] {
-        assert!(
-            !source.contains(forbidden),
-            "`ts.rs` MUST NOT 命中 `{forbidden}`（无 `from` 的具名导出等留白形态）"
-        );
-    }
-
-    // 行为面：非导出顶层声明与 export default 零符号；箭头 const 是操作
+    // 行为面：未被具名导出点名的顶层声明与 export default 零符号；箭头 const 是操作
     for probe in [
         "function f() {}\n",
         "const x = 1;\n",
@@ -935,7 +928,7 @@ fn ts取数面为导出面且非导出分支零命中() {
     ] {
         assert!(
             extract(probe).is_empty(),
-            "非导出面 / export default 零符号：{probe:?}"
+            "未点名声明 / export default 零符号：{probe:?}"
         );
     }
     let arrow = extract("export const h = (a: string) => a;\n");
@@ -1329,17 +1322,159 @@ fn extract_file等于声明面() {
     assert_eq!(direct.len(), 1, "透传不进单文件面：{direct:?}");
 }
 
-/// 异常（留白 ①）：无 `from` 的本文件具名导出（`export { localA }`）⇒ 三面皆空
-/// （需要第二遍按名字取回本文件声明，与单遍纪律冲突）。
+/// 正向（本文件具名导出）：无 `from` 的 `export { A, B as C }` 按名字取回本文件顶层
+/// 声明——六类声明各产符号，别名改对外名、class / interface 成员 owner 同步改名；
+/// 声明在导出语句之后同样可达（元数据遍先建索引）。
 #[test]
-fn extract_surface留白无from具名零产出() {
-    let surface = extract_surface("src/views/x.ts", "const localA = 1;\nexport { localA };\n");
-    assert!(surface.symbols.is_empty(), "本文件具名导出零符号");
-    assert!(surface.named.is_empty(), "无 `from` 不进具名面");
-    assert!(surface.star.is_empty(), "无 `from` 不进通配面");
+fn extract_surface本文件具名导出按名字取回() {
+    let surface = extract_surface(
+        "src/views/x.ts",
+        "export { f, g as h, I, C as D, T, E, later };\n\
+         function f(): string { return ''; }\n\
+         const g = (a: string) => a;\n\
+         interface I { run(): void }\n\
+         class C { own(): void {} }\n\
+         type T = string;\n\
+         enum E { A }\n\
+         function later(): void {}\n",
+    );
+    assert!(surface.named.is_empty(), "本文件具名导出不进透传面");
+    assert!(surface.star.is_empty(), "本文件具名导出不进通配面");
+    let members: Vec<(&str, Option<&str>, ApiSymbolKind)> = surface
+        .symbols
+        .iter()
+        .map(|symbol| (symbol.name.as_str(), symbol.owner.as_deref(), symbol.kind))
+        .collect();
+    assert_eq!(
+        members,
+        vec![
+            ("f", None, ApiSymbolKind::Function),
+            ("h", None, ApiSymbolKind::Function),
+            ("I", None, ApiSymbolKind::Type),
+            ("run", Some("I"), ApiSymbolKind::Function),
+            ("D", None, ApiSymbolKind::Type),
+            ("own", Some("D"), ApiSymbolKind::Function),
+            ("T", None, ApiSymbolKind::Type),
+            ("E", None, ApiSymbolKind::Enum),
+            ("later", None, ApiSymbolKind::Function),
+        ],
+        "按 specifier 序取回、别名与成员 owner 同步：{surface:?}"
+    );
 }
 
-/// 异常（留白 ②）：`export * as ns from './x'` ⇒ 三面全空（臂内 `exported.is_some()`
+/// 正向（type-only）：`export type { … }` 把取回的符号面收窄为类型并置 `type_only`；
+/// 函数值面 → `Type`，interface 成员同批收窄；specifier 级 `type` 只作用于该条。
+#[test]
+fn extract_surface本文件具名导出type_only收窄() {
+    let surface = extract_surface(
+        "src/views/x.ts",
+        "interface I { run(): void }\n\
+         function f(): void {}\n\
+         export type { I, f as F };\n",
+    );
+    let interface = find(&surface.symbols, "I");
+    assert_eq!(interface.face, SymbolFace::Type);
+    assert!(interface.type_only, "statement 级 export type 标 type-only");
+    let member = find(&surface.symbols, "run");
+    assert_eq!(member.face, SymbolFace::Type);
+    assert!(member.type_only, "interface 成员同批收窄");
+    let function = find(&surface.symbols, "F");
+    assert_eq!(function.face, SymbolFace::Type, "函数值面收窄为 Type");
+    assert!(function.type_only);
+
+    let mixed = extract_surface(
+        "src/views/x.ts",
+        "function f(): void {}\nfunction g(): void {}\nexport { type f, g };\n",
+    );
+    let f = find(&mixed.symbols, "f");
+    let g = find(&mixed.symbols, "g");
+    assert!(f.type_only, "specifier 级 type 标 type-only");
+    assert!(!g.type_only, "值 specifier 不标");
+    assert_eq!(f.face, SymbolFace::Type);
+    assert_eq!(g.face, SymbolFace::Value);
+}
+
+/// 正向（import 绑定）：`import { A } from './x'; export { A as B }` ⇒ 转成指向来源的
+/// 具名透传（local = 来源名、exported = 对外名）；default / namespace 绑定没有稳定
+/// 导出名，零产出。
+#[test]
+fn extract_surface本文件具名导出import绑定转透传() {
+    let surface = extract_surface(
+        "src/views/x.ts",
+        "import { A } from './a';\nimport { B as C } from './b';\nexport { A as X, C };\n",
+    );
+    assert!(surface.symbols.is_empty(), "import 绑定不在本文件声明面");
+    let pairs: Vec<(&str, &str, &str, bool)> = surface
+        .named
+        .iter()
+        .map(|export| {
+            (
+                export.local.as_str(),
+                export.exported.as_str(),
+                export.specifier.as_str(),
+                export.type_only,
+            )
+        })
+        .collect();
+    assert_eq!(
+        pairs,
+        vec![("A", "X", "./a", false), ("B", "C", "./b", false)],
+        "import 本地名换成来源名、对外名如实：{:?}",
+        surface.named
+    );
+
+    let defaulted = extract_surface(
+        "src/views/x.ts",
+        "import D from './d';\nimport * as ns from './n';\nexport { D, ns };\n",
+    );
+    assert!(
+        defaulted.symbols.is_empty() && defaulted.named.is_empty(),
+        "default / namespace 绑定没有稳定导出名：{defaulted:?}"
+    );
+}
+
+/// 边界（本文件具名导出）：已由声明自带 `export` 的名字不因同名单重复入集；别名照常
+/// 新增对外名；`export { X as default }` 不产出（对外名不是稳定标识符）；声明不可判
+/// （字面量初始化式）与绑定不存在 ⇒ 零符号、零 panic。
+#[test]
+fn extract_surface本文件具名导出边界() {
+    let in_place = extract_surface(
+        "src/views/x.ts",
+        "export function f(): void {}\nexport { f };\n",
+    );
+    assert_eq!(
+        in_place.symbols.len(),
+        1,
+        "同名不重复入集：{:?}",
+        in_place.symbols
+    );
+
+    let aliased = extract_surface(
+        "src/views/x.ts",
+        "export function f(): void {}\nexport { f as g };\n",
+    );
+    let names: Vec<&str> = aliased
+        .symbols
+        .iter()
+        .map(|symbol| symbol.name.as_str())
+        .collect();
+    assert_eq!(names, vec!["f", "g"], "别名新增对外名");
+
+    for source in [
+        "function f(): void {}\nexport { f as default };\n",
+        "const literal = 1;\nexport { literal };\n",
+        "export { missing };\n",
+        "export { \"x-y\" as A };\n",
+    ] {
+        let surface = extract_surface("src/views/x.ts", source);
+        assert!(
+            surface.symbols.is_empty() && surface.named.is_empty(),
+            "边界源零产出（{source:?}）：{surface:?}"
+        );
+    }
+}
+
+/// 异常（留白 ①）：`export * as ns from './x'` ⇒ 三面全空（臂内 `exported.is_some()`
 /// 退回 `None`：命名空间对象不是符号）。
 #[test]
 fn extract_surface留白星别名零产出() {
@@ -1349,8 +1484,9 @@ fn extract_surface留白星别名零产出() {
     assert!(surface.star.is_empty(), "不冒充通配面");
 }
 
-/// 异常（留白 ④，表驱动 4 行）：`export default` 四形态 ⇒ 三面皆空（对外名字由导入方
-/// 决定，反推名字即造第二套命名规则）。
+/// 异常（留白 ③，表驱动 4 行）：`export default` 四形态 ⇒ 三面皆空（对外名字由导入方
+/// 决定，反推名字即造第二套命名规则；具名 default 声明只进元数据索引，供后续
+/// `export { Name }` 取回）。
 #[test]
 fn extract_surface留白export_default零产出() {
     for source in [
@@ -1514,23 +1650,18 @@ fn 闸二单一分派点机械锚() {
     );
     for arm in [
         "Statement::ExportDeclaration",
+        "Statement::ExportNamedDeclaration",
         "Statement::ExportFromDeclaration",
         "Statement::ExportAllDeclaration",
     ] {
-        assert!(source.contains(arm), "三臂之一在案：`{arm}`");
+        assert!(source.contains(arm), "四臂之一在案：`{arm}`");
     }
-    // `export default` 只进继承元数据（default import 的祖先解析），不进导出面；无
-    // `from` 的具名导出仍靠不匹配实现。
-    assert!(
-        !source.contains("Statement::ExportNamedDeclaration"),
-        "闸 2：MUST NOT 出现 `Statement::ExportNamedDeclaration`（留白靠不匹配实现）"
-    );
 }
 
-/// 边界（AC-7 封闭面）：`ExportedItem` 四变体（`Declaration` / `Named` / `Star` /
-/// `None`）恰 4 个、枚举**私有**（零 `pub enum ExportedItem` 命中）、定义恰 1 处。
+/// 边界（AC-7 封闭面）：`ExportedItem` 五变体（`Declaration` / `Local` / `Named` /
+/// `Star` / `None`）恰 5 个、枚举**私有**（零 `pub enum ExportedItem` 命中）、定义恰 1 处。
 #[test]
-fn exported_item四变体封闭且私有() {
+fn exported_item五变体封闭且私有() {
     let source = include_str!("ts.rs");
     assert_eq!(
         source.matches("enum ExportedItem").count(),
@@ -1562,7 +1693,7 @@ fn exported_item四变体封闭且私有() {
         .collect();
     assert_eq!(
         variants,
-        vec!["Declaration", "Named", "Star", "None"],
-        "四变体封闭（MUST NOT 扩第五态）"
+        vec!["Declaration", "Local", "Named", "Star", "None"],
+        "五变体封闭（MUST NOT 扩第六态）"
     );
 }

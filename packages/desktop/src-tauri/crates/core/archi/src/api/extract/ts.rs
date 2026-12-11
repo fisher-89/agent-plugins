@@ -1,9 +1,16 @@
 //! TS / JS 声明抽取（`oxc`，与 `scan/ts.rs` 同 AST 家族、零新依赖）。
 //!
-//! **取数面 = 导出面**（与 Rust 侧同一条纪律）：只有带 `export` 关键字的声明才是 API
-//! 面。无 `export` 的顶层 `function` / `class` / `const` / `type` / `interface` / `enum`
-//! 一律不产出符号——它们对元素外不可达，混进导出集会让判据（`apiMissing` /
-//! `apiUndeclared`）把私有符号当成公开承诺。
+//! **取数面 = 导出面**（与 Rust 侧同一条纪律）：声明自身带 `export` 关键字，或被无
+//! `from` 的具名导出（`export { A }`）点名，才算 API 面。无 `export` 且未被点名的顶层
+//! `function` / `class` / `const` / `type` / `interface` / `enum` 一律不产出符号——它们对
+//! 元素外不可达，混进导出集会让判据（`apiMissing` / `apiUndeclared`）把私有符号当成
+//! 公开承诺。
+//!
+//! **无 `from` 的具名导出按名字取回本文件声明**：元数据遍为全部顶层声明建符号索引
+//! （含未导出声明），分派遍按名字取回并改名——class / interface 成员随 owner 同步改名，
+//! `export type` / `{ type A }` 把面收窄为类型。名字指向 `import` 绑定时转成指向该来源
+//! 的具名透传（specifier 解析仍归闭包）；两处都找不到的名字静默跳过（不猜）。
+//! `export { X as default }` 不产出——对外名 `default` 与 `export default` 同归留白。
 //!
 //! 抽取面由导出形态的 AST 决定：函数值三形态（`export function`、`export const` 的箭头
 //! 函数与函数表达式）都是操作；class（声明与 class 表达式）抽公共成员；**interface 抽
@@ -14,24 +21,24 @@
 //! `new Proxy(...)` 是值、不是 API 面（排除）；`export type` / `export interface` 是
 //! 类型，`export class` / `export enum` 是类型 + 值双含义。
 //!
-//! **继承元数据是只读第二遍**：`exported_item` 仍是唯一的导出形态分派点；另有一遍
-//! 只读扫描登记顶层 `import` 绑定与 class / interface 声明（含未导出、`export default`
-//! 与 `const X = class …`），供 [`crate::api::extract`] 的闭包层沿 `extends` 链物化继承
-//! 成员。`implements` 不入祖先链——它只断言兼容性，不提供实现。继承成员的克隆与跨文件
-//! 解析**不下沉进本文件**（本文件仍零读盘、零 specifier 解析）。
+//! **继承元数据是只读元数据遍**：`exported_item` 仍是唯一的导出形态分派点；另一遍
+//! 顶层语句扫描登记顶层 `import` 绑定、class / interface 声明（含未导出、`export default`
+//! 与 `const X = class …`）与**全量顶层声明的符号索引**（未导出声明只在被具名导出点名时
+//! 才进符号面），供 [`crate::api::extract`] 的闭包层沿 `extends` 链物化继承成员。
+//! `implements` 不入祖先链——它只断言兼容性，不提供实现。继承成员的克隆与跨文件解析
+//! **不下沉进本文件**（本文件仍零读盘、零 specifier 解析）。
 //!
 //! **透传（`export … from` / `export * from`）由 [`extract_surface`] 的 `named` / `star`
 //! 两面交给闭包**：闭包（递归 + 读盘 + specifier 解析 + 环防）落在
 //! [`crate::api::extract::extract_element`] 那一层，本文件仍零读盘、零 specifier 解析。
-//! [`extract_file`] 只交声明面，故它对透传仍**零符号**（「单文件面 = 声明面」的既有语义，
-//! 也是源码自证断言钉住的那一条）。
+//! [`extract_file`] 只交声明面（含无 `from` 具名导出取回的声明），故它对 `export … from`
+//! 仍**零符号**。
 //!
-//! **四类留白（MUST NOT 被伪装成已实现）**：① 无 `from` 的本文件具名导出（`export { a }`）
-//! 不产出——需要「按名字取回本文件声明」的第二遍，与「取数面 = 导出面」的单遍纪律冲突；
-//! ② `export * as ns from './x'` 跳过——它产出命名空间对象而非符号，不猜；③ 跨元素 /
-//! 仓外 re-export 由闭包按同元素约束静默跳过（本文件只交原始 specifier，不判归属）；
-//! ④ `export default` **本期不抽**：对外名字由导入方决定（`import X from` 可任意命名），
-//! 契约的 op / 类型名须是稳定标识符——从文件名或表达式反推名字即造第二套命名规则。
+//! **三类留白（MUST NOT 被伪装成已实现）**：① `export * as ns from './x'` 跳过——它产出
+//! 命名空间对象而非符号，不猜；② 跨元素 / 仓外 re-export 由闭包按同元素约束静默跳过
+//! （本文件只交原始 specifier，不判归属）；③ `export default` **本期不抽**：对外名字由
+//! 导入方决定（`import X from` 可任意命名），契约的 op / 类型名须是稳定标识符——从文件名
+//! 或表达式反推名字即造第二套命名规则。
 //!
 //! **`unused` 本期生产面不产出（未接线）**：降级接口 [`apply_knip_report`] 已实现但
 //! **零产品调用者**（`api::bootstrap` 不读 knip，见待决 5 / 12）——
@@ -54,11 +61,12 @@ use std::collections::BTreeMap;
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
     BindingPattern, Class, ClassElement, Declaration, ExportDefaultDeclarationKind,
-    ExportFromDeclaration, Expression, FormalParameters, Function, ImportDeclaration,
-    ImportDeclarationSpecifier, ImportOrExportKind, MethodDefinition, MethodDefinitionKind,
-    MethodDefinitionType, ModuleExportName, PropertyDefinition, PropertyKey, Statement,
-    TSAccessibility, TSInterfaceDeclaration, TSMethodSignatureKind, TSSignature, TSType,
-    TSTypeAnnotation, TSTypeName, VariableDeclaration, VariableDeclarationKind,
+    ExportFromDeclaration, ExportNamedDeclaration, Expression, FormalParameters, Function,
+    ImportDeclaration, ImportDeclarationSpecifier, ImportOrExportKind, MethodDefinition,
+    MethodDefinitionKind, MethodDefinitionType, ModuleExportName, PropertyDefinition, PropertyKey,
+    Statement, TSAccessibility, TSEnumDeclaration, TSInterfaceDeclaration, TSMethodSignatureKind,
+    TSSignature, TSType, TSTypeAliasDeclaration, TSTypeAnnotation, TSTypeName, VariableDeclaration,
+    VariableDeclarationKind, VariableDeclarator,
 };
 use oxc_parser::Parser;
 use oxc_span::SourceType;
@@ -113,6 +121,9 @@ pub struct TypeDecl {
     pub ancestors: Vec<Ancestor>,
     /// own 公共成员（函数形态；不含继承成员）
     pub members: Vec<ApiSymbol>,
+    /// 该声明只经 `export type { … }` 具名导出对外（继承成员物化同批收窄面；
+    /// own 符号已在取回时收窄）
+    pub type_only: bool,
 }
 
 /// 一条顶层 import 绑定（本地名 → 来源；只供继承解析，不产 API 符号）。
@@ -126,12 +137,12 @@ pub struct ImportBinding {
     pub specifier: String,
 }
 
-/// 单文件的导出面三面（[`extract_surface`] 的一次遍历产物）。
+/// 单文件的导出面（[`extract_surface`] 两遍语句遍历的产物）。
 #[derive(Debug, Clone)]
 pub struct ExportSurface {
-    /// 声明面（`export <声明>`，即 [`extract_file`] 的产出）
+    /// 声明面（`export <声明>`，以及无 `from` 具名导出按名字取回的声明）
     pub symbols: Vec<ApiSymbol>,
-    /// 具名透传面（`export … from` 的名单，语句序）
+    /// 具名透传面（`export … from` 的名单 + import 绑定的本文件具名导出，语句序）
     pub named: Vec<NamedExport>,
     /// 通配透传面（`export * from` 的 specifier，语句序）
     pub star: Vec<StarExport>,
@@ -145,17 +156,20 @@ pub struct ExportSurface {
 
 /// 单文件抽取（语法错 → 零符号；不猜测、不 panic）。
 ///
-/// 只交 [`extract_surface`] 的声明面：非导出的顶层声明、透传与 `export default` 均不产出
-/// 符号（「单文件面 = 声明面」，闭包在 [`crate::api::extract`] 那一层）。
+/// 只交 [`extract_surface`] 的声明面（含无 `from` 具名导出取回的声明；`export … from`、
+/// `export *` 与 `export default` 均不产出符号）：闭包在 [`crate::api::extract`] 那一层。
 pub fn extract_file(file: &str, source: &str) -> Vec<ApiSymbol> {
     extract_surface(file, source).symbols
 }
 
-/// 单文件的导出面三面抽取（一次 AST 遍历）：声明 / 具名 re-export / 通配 re-export。
+/// 单文件的导出面抽取（元数据遍 + 导出分派遍，一次 AST 解析）：声明 / 具名 re-export /
+/// 通配 re-export。
 ///
-/// 语法错（`panicked`）→ 三面全空（不 panic、不猜）。三个产出面各自落在
-/// [`ExportSurface`] 的字段上，由调用方决定消费哪一面：闭包消费全部三面，[`extract_file`]
-/// 只消费 `symbols`。**本函数零读盘、零 specifier 解析**——目标文件定位与归属判定属闭包
+/// 元数据遍登记 `import` 绑定、class / interface 声明元数据与**全量顶层声明符号索引**
+/// （无 `from` 具名导出的取数面）。分派遍按语句序产出声明面与两面包。语法错
+/// （`panicked`）→ 全空（不 panic、不猜）。各产出面落在 [`ExportSurface`] 的字段上，由
+/// 调用方决定消费哪一面：闭包消费全部面，[`extract_file`] 只消费 `symbols`。**本函数零
+/// 读盘、零 specifier 解析**——目标文件定位与归属判定属闭包
 /// （[`crate::api::extract::extract_element`]）。
 pub fn extract_surface(file: &str, source: &str) -> ExportSurface {
     let mut surface = ExportSurface {
@@ -171,11 +185,26 @@ pub fn extract_surface(file: &str, source: &str) -> ExportSurface {
     if parsed.panicked {
         return surface;
     }
+    let mut index = DeclarationIndex::new();
     for statement in &parsed.program.body {
-        collect_surface_meta(statement, source, file, &mut surface);
+        collect_surface_meta(statement, source, file, &mut surface, &mut index);
+    }
+    for statement in &parsed.program.body {
         match exported_item(statement) {
             ExportedItem::Declaration(declaration) => {
                 collect_declaration(declaration, source, file, &mut surface.symbols);
+            }
+            ExportedItem::Local(exports) => {
+                for export in exports {
+                    resolve_local_export(
+                        export,
+                        &index,
+                        &surface.imports,
+                        &mut surface.symbols,
+                        &mut surface.named,
+                        &mut surface.declarations,
+                    );
+                }
             }
             ExportedItem::Named(exports) => surface.named.extend(exports),
             ExportedItem::Star(specifier) => surface.star.push(specifier),
@@ -185,56 +214,253 @@ pub fn extract_surface(file: &str, source: &str) -> ExportSurface {
     surface
 }
 
-/// 顶层语句的继承元数据扫描（**只读第二遍**：import 绑定 + class / interface 声明；
-/// 不产出导出符号，导出形态仍只经 [`exported_item`] 分派）。
+/// 顶层语句的元数据遍（**只读**：import 绑定 + class / interface 声明元数据 + 全量顶层
+/// 声明符号索引；不产出导出符号，导出形态仍只经 [`exported_item`] 分派）。
 fn collect_surface_meta(
     statement: &Statement<'_>,
     source: &str,
     file: &str,
     surface: &mut ExportSurface,
+    index: &mut DeclarationIndex,
 ) {
     if let Statement::ImportDeclaration(import) = statement {
         collect_import_bindings(import, &mut surface.imports);
     }
+    if let Statement::FunctionDeclaration(function) = statement {
+        index_function(function, false, source, file, index);
+    }
     if let Statement::ClassDeclaration(class) = statement {
         if let Some(name) = class_name_opt(class) {
-            push_declaration(surface, class_type_decl(class, name, source, file));
+            push_declaration(surface, class_type_decl(class, name.clone(), source, file));
+            index_class(class, false, source, file, index);
         }
     }
     if let Statement::TSInterfaceDeclaration(interface) = statement {
         let name = interface.id.name.to_string();
         push_declaration(surface, interface_type_decl(interface, name, source, file));
+        index_interface(interface, false, source, file, index);
+    }
+    if let Statement::TSTypeAliasDeclaration(alias) = statement {
+        index_type_alias(alias, false, source, file, index);
+    }
+    if let Statement::TSEnumDeclaration(item) = statement {
+        index_enum(item, false, source, file, index);
     }
     if let Statement::VariableDeclaration(variable) = statement {
         collect_variable_meta(variable, source, file, surface);
+        index_variable(variable, false, source, file, index);
     }
     if let Statement::ExportDeclaration(export) = statement {
-        collect_declaration_meta(&export.declaration, source, file, surface);
+        collect_declaration_meta(&export.declaration, source, file, surface, index);
     }
     if let Statement::ExportDefaultDeclaration(export) = statement {
         collect_default_meta(&export.declaration, source, file, surface);
+        index_default(&export.declaration, source, file, index);
     }
 }
 
-/// 导出声明（`export <声明>`）的元数据扫描（导出形态分派之外的一遍只读）。
+/// 导出声明（`export <声明>`）的元数据遍（导出形态分派之外的一遍只读）。
 fn collect_declaration_meta(
     declaration: &Declaration<'_>,
     source: &str,
     file: &str,
     surface: &mut ExportSurface,
+    index: &mut DeclarationIndex,
 ) {
     match declaration {
+        Declaration::FunctionDeclaration(function) => {
+            index_function(function, true, source, file, index);
+        }
         Declaration::ClassDeclaration(class) => {
             if let Some(name) = class_name_opt(class) {
-                push_declaration(surface, class_type_decl(class, name, source, file));
+                push_declaration(surface, class_type_decl(class, name.clone(), source, file));
+                index_class(class, true, source, file, index);
             }
         }
         Declaration::TSInterfaceDeclaration(interface) => {
             let name = interface.id.name.to_string();
             push_declaration(surface, interface_type_decl(interface, name, source, file));
+            index_interface(interface, true, source, file, index);
         }
         Declaration::VariableDeclaration(variable) => {
             collect_variable_meta(variable, source, file, surface);
+            index_variable(variable, true, source, file, index);
+        }
+        Declaration::TSTypeAliasDeclaration(alias) => {
+            index_type_alias(alias, true, source, file, index);
+        }
+        Declaration::TSEnumDeclaration(item) => {
+            index_enum(item, true, source, file, index);
+        }
+        _ => {}
+    }
+}
+
+/// 顶层声明符号索引里的一枚符号。
+struct IndexedSymbol {
+    symbol: ApiSymbol,
+    /// 该符号来自自身带 `export` 的声明（`export { A }` 与声明面同名时不重复入集）
+    exported_in_place: bool,
+}
+
+/// 顶层声明符号索引：绑定名 → 符号（含未导出声明；无 `from` 具名导出的取数面）。
+type DeclarationIndex = BTreeMap<String, Vec<IndexedSymbol>>;
+
+/// 索引入表（同名 interface 声明合并：条目累加）。
+fn insert_index(
+    index: &mut DeclarationIndex,
+    name: String,
+    symbols: Vec<ApiSymbol>,
+    exported_in_place: bool,
+) {
+    index
+        .entry(name)
+        .or_default()
+        .extend(symbols.into_iter().map(|symbol| IndexedSymbol {
+            symbol,
+            exported_in_place,
+        }));
+}
+
+/// 顶层函数的索引（匿名 default 函数不猜名字，`declare` / 无 body 不产符号）。
+fn index_function(
+    function: &Function<'_>,
+    exported_in_place: bool,
+    source: &str,
+    file: &str,
+    index: &mut DeclarationIndex,
+) {
+    let Some(identifier) = &function.id else {
+        return;
+    };
+    let mut symbols = Vec::new();
+    push_function(function, source, file, &mut symbols);
+    insert_index(
+        index,
+        identifier.name.to_string(),
+        symbols,
+        exported_in_place,
+    );
+}
+
+/// 顶层 class（声明 / class 表达式 / 具名 default）的索引。
+fn index_class(
+    class: &Class<'_>,
+    exported_in_place: bool,
+    source: &str,
+    file: &str,
+    index: &mut DeclarationIndex,
+) {
+    let Some(name) = class_name_opt(class) else {
+        return;
+    };
+    let mut symbols = Vec::new();
+    push_class(class, name.clone(), source, file, &mut symbols);
+    insert_index(index, name, symbols, exported_in_place);
+}
+
+/// 顶层 `const` 声明符的索引（逐绑定名；非 const 与不可判初始化式零符号）。
+fn index_variable(
+    variable: &VariableDeclaration<'_>,
+    exported_in_place: bool,
+    source: &str,
+    file: &str,
+    index: &mut DeclarationIndex,
+) {
+    if variable.kind != VariableDeclarationKind::Const {
+        return;
+    }
+    for declarator in &variable.declarations {
+        let Some(name) = binding_name(&declarator.id) else {
+            continue;
+        };
+        let mut symbols = Vec::new();
+        push_const_declarator(declarator, source, file, &mut symbols);
+        insert_index(index, name, symbols, exported_in_place);
+    }
+}
+
+/// 顶层类型别名的索引。
+fn index_type_alias(
+    alias: &TSTypeAliasDeclaration<'_>,
+    exported_in_place: bool,
+    source: &str,
+    file: &str,
+    index: &mut DeclarationIndex,
+) {
+    let name = alias.id.name.to_string();
+    let mut symbols = Vec::new();
+    push_type(
+        name.clone(),
+        ApiSymbolKind::Type,
+        SymbolFace::Type,
+        line_of(source, alias.span.start as usize),
+        file,
+        &mut symbols,
+    );
+    insert_index(index, name, symbols, exported_in_place);
+}
+
+/// 顶层 interface 的索引（类型符号 + 方法成员；声明合并由条目累加承担）。
+fn index_interface(
+    interface: &TSInterfaceDeclaration<'_>,
+    exported_in_place: bool,
+    source: &str,
+    file: &str,
+    index: &mut DeclarationIndex,
+) {
+    let name = interface.id.name.to_string();
+    let mut symbols = Vec::new();
+    push_type(
+        name.clone(),
+        ApiSymbolKind::Type,
+        SymbolFace::Type,
+        line_of(source, interface.span.start as usize),
+        file,
+        &mut symbols,
+    );
+    symbols.extend(interface_members(interface, &name, source, file));
+    insert_index(index, name, symbols, exported_in_place);
+}
+
+/// 顶层 enum 的索引。
+fn index_enum(
+    item: &TSEnumDeclaration<'_>,
+    exported_in_place: bool,
+    source: &str,
+    file: &str,
+    index: &mut DeclarationIndex,
+) {
+    let name = item.id.name.to_string();
+    let mut symbols = Vec::new();
+    push_type(
+        name.clone(),
+        ApiSymbolKind::Enum,
+        SymbolFace::Both,
+        line_of(source, item.span.start as usize),
+        file,
+        &mut symbols,
+    );
+    insert_index(index, name, symbols, exported_in_place);
+}
+
+/// 具名 `export default class|function|interface` 也入索引：`export default` 本身不抽
+/// （留白 ③），但后续 `export { Name }` 有稳定对外名，按名字取回。
+fn index_default(
+    declaration: &ExportDefaultDeclarationKind<'_>,
+    source: &str,
+    file: &str,
+    index: &mut DeclarationIndex,
+) {
+    match declaration {
+        ExportDefaultDeclarationKind::FunctionDeclaration(function) => {
+            index_function(function, false, source, file, index);
+        }
+        ExportDefaultDeclarationKind::ClassDeclaration(class) => {
+            index_class(class, false, source, file, index);
+        }
+        ExportDefaultDeclarationKind::TSInterfaceDeclaration(interface) => {
+            index_interface(interface, false, source, file, index);
         }
         _ => {}
     }
@@ -310,6 +536,7 @@ fn class_type_decl(class: &Class<'_>, name: String, source: &str, file: &str) ->
         members: class_members(class, &name, source, file),
         name,
         is_interface: false,
+        type_only: false,
         declares_constructor: class.body.body.iter().any(|element| {
             matches!(
                 element,
@@ -337,6 +564,7 @@ fn interface_type_decl(
         members: interface_members(interface, &name, source, file),
         name,
         is_interface: true,
+        type_only: false,
         declares_constructor: false,
     }
 }
@@ -442,19 +670,21 @@ fn collect_import_bindings(
     }
 }
 
-/// 导出形态分派的三态产出（**导出形态单一分派点的结果类型**）。
+/// 导出形态分派的结果（**导出形态单一分派点的结果类型**）。
 ///
-/// 四变体封闭：三臂（`Declaration` / `Named` / `Star`）对应本文件认的三种导出形态，
-/// `None` 是显式留白（无 `from` 的本文件具名导出、`export * as ns`、`export default` 与
-/// 其余语句全落在这里）——新形态 MUST NOT 在别处另开第二处 `match`，只能在此处显式登记。
+/// 五变体封闭：四臂对应本文件认的四种导出形态（`Declaration` / `Named` / `Star` /
+/// `Local`），`None` 是显式留白（`export * as ns`、`export default` 与其余语句全落在
+/// 这里）——新形态 MUST NOT 在别处另开第二处 `match`，只能在此处显式登记。
 enum ExportedItem<'a, 'b> {
     /// `export function` / `class` / `const` / `type` / `interface` / `enum`
     Declaration(&'b Declaration<'a>),
+    /// `export { A, B as C }`（无 `from`：按名字取回本文件声明或 import 绑定）
+    Local(Vec<LocalExport>),
     /// `export { A, B as C } from './x'`
     Named(Vec<NamedExport>),
     /// `export * from './y'`
     Star(StarExport),
-    /// 其余（含三类留白形态）
+    /// 其余（含两类留白形态）
     None,
 }
 
@@ -462,6 +692,7 @@ enum ExportedItem<'a, 'b> {
 fn exported_item<'a, 'b>(statement: &'b Statement<'a>) -> ExportedItem<'a, 'b> {
     match statement {
         Statement::ExportDeclaration(export) => ExportedItem::Declaration(&export.declaration),
+        Statement::ExportNamedDeclaration(export) => ExportedItem::Local(local_exports(export)),
         Statement::ExportFromDeclaration(export) => ExportedItem::Named(named_exports(export)),
         Statement::ExportAllDeclaration(export) => match &export.exported {
             // `export * as ns from './x'`：产出命名空间对象而非符号，不猜
@@ -473,6 +704,114 @@ fn exported_item<'a, 'b>(statement: &'b Statement<'a>) -> ExportedItem<'a, 'b> {
         },
         _ => ExportedItem::None,
     }
+}
+
+/// 一条无 `from` 的具名导出（`export { A, B as C }` 里的一个 specifier）。
+#[derive(Debug, Clone)]
+struct LocalExport {
+    /// 本文件里的绑定名（顶层声明名或 import 本地名）
+    local: String,
+    /// 对外名（`A as B` 时为 `B`）
+    exported: String,
+    /// `export type {…}` / `{ type A }`：只导出类型含义
+    type_only: bool,
+}
+
+/// `export { A, B as C }`（无 `from`）→ 本文件具名导出名单。
+///
+/// 字符串字面量名字跳过（它不是合法契约标识符）；对外名 `default` 跳过（与
+/// `export default` 同一留白口径：对外名字不是稳定标识符）。
+fn local_exports(export: &ExportNamedDeclaration<'_>) -> Vec<LocalExport> {
+    let statement_type_only = export.export_kind == ImportOrExportKind::Type;
+    export
+        .specifiers
+        .iter()
+        .filter_map(|item| {
+            let exported = module_export_name(&item.exported)?;
+            if exported == "default" {
+                return None;
+            }
+            Some(LocalExport {
+                local: module_export_name(&item.local)?,
+                exported,
+                type_only: statement_type_only || item.export_kind == ImportOrExportKind::Type,
+            })
+        })
+        .collect()
+}
+
+/// 无 `from` 具名导出的取回：本文件声明索引 → import 绑定（转指向来源的具名透传）→
+/// 静默跳过。
+///
+/// 本文件声明按 `local` 取回符号并改名（class / interface 成员 `owner` 同步改名）；
+/// type-only 收窄面。别名指向 class / interface 时同批登记一份改名声明元数据，供闭包
+/// 的继承物化按对外名展开（`export { Base as B }` 的继承成员 owner = `B`）。
+fn resolve_local_export(
+    export: LocalExport,
+    index: &DeclarationIndex,
+    imports: &BTreeMap<String, ImportBinding>,
+    symbols: &mut Vec<ApiSymbol>,
+    named: &mut Vec<NamedExport>,
+    declarations: &mut Vec<TypeDecl>,
+) {
+    if let Some(entries) = index.get(&export.local) {
+        for entry in entries {
+            if entry.exported_in_place && export.local == export.exported {
+                continue;
+            }
+            let mut symbol = entry.symbol.clone();
+            if symbol.name == export.local {
+                symbol.name = export.exported.clone();
+            }
+            if symbol.owner.as_deref() == Some(export.local.as_str()) {
+                symbol.owner = Some(export.exported.clone());
+            }
+            if export.type_only {
+                symbol.face = symbol.face.type_only();
+                symbol.type_only = true;
+            }
+            symbols.push(symbol);
+        }
+        if export.local != export.exported {
+            let renamed = declarations
+                .iter()
+                .find(|declaration| declaration.name == export.local)
+                .cloned()
+                .map(|mut declaration| {
+                    declaration.name = export.exported.clone();
+                    declaration.type_only = export.type_only;
+                    declaration
+                });
+            if let Some(renamed) = renamed {
+                declarations.push(renamed);
+            }
+        } else if export.type_only {
+            if let Some(declaration) = declarations
+                .iter_mut()
+                .find(|declaration| declaration.name == export.local)
+            {
+                declaration.type_only = true;
+            }
+        }
+        return;
+    }
+    let Some(binding) = imports.get(&export.local) else {
+        return;
+    };
+    // default / namespace 绑定没有稳定导出名（与 `export default` / `export * as ns`
+    // 同一留白口径）
+    if binding.namespace {
+        return;
+    }
+    let Some(imported) = &binding.imported else {
+        return;
+    };
+    named.push(NamedExport {
+        local: imported.clone(),
+        exported: export.exported,
+        specifier: binding.specifier.clone(),
+        type_only: export.type_only,
+    });
 }
 
 /// `export { A, B as C } from './x'` → 具名名单（字符串字面量名字的条目跳过：它不是
@@ -606,52 +945,62 @@ fn extract_const(
         return;
     }
     for declarator in &declaration.declarations {
-        let Some(name) = binding_name(&declarator.id) else {
-            continue;
-        };
-        let Some(init) = &declarator.init else {
-            continue;
-        };
-        let line = line_of(source, declarator.span.start as usize);
-        match init {
-            Expression::ArrowFunctionExpression(arrow) => push_signature(
+        push_const_declarator(declarator, source, file, out);
+    }
+}
+
+/// 单个 `const` 声明符按初始化表达式的 **AST 形态**分类（声明面与局部导出索引共用）。
+fn push_const_declarator(
+    declarator: &VariableDeclarator<'_>,
+    source: &str,
+    file: &str,
+    out: &mut Vec<ApiSymbol>,
+) {
+    let Some(name) = binding_name(&declarator.id) else {
+        return;
+    };
+    let Some(init) = &declarator.init else {
+        return;
+    };
+    let line = line_of(source, declarator.span.start as usize);
+    match init {
+        Expression::ArrowFunctionExpression(arrow) => push_signature(
+            name,
+            &arrow.params,
+            arrow.return_type.as_deref(),
+            arrow.r#async,
+            line,
+            None,
+            file,
+            out,
+        ),
+        Expression::FunctionExpression(function) => {
+            if function.declare || function.body.is_none() {
+                return;
+            }
+            push_signature(
                 name,
-                &arrow.params,
-                arrow.return_type.as_deref(),
-                arrow.r#async,
+                &function.params,
+                function.return_type.as_deref(),
+                function.r#async,
                 line,
                 None,
                 file,
                 out,
-            ),
-            Expression::FunctionExpression(function) => {
-                if function.declare || function.body.is_none() {
-                    continue;
-                }
-                push_signature(
-                    name,
-                    &function.params,
-                    function.return_type.as_deref(),
-                    function.r#async,
-                    line,
-                    None,
-                    file,
-                    out,
-                );
-            }
-            Expression::ClassExpression(class) => push_class(class, name, source, file, out),
-            Expression::CallExpression(_) => push_type(
-                name,
-                ApiSymbolKind::Type,
-                SymbolFace::Value,
-                line,
-                file,
-                out,
-            ),
-            // 对象字面量 / 构造调用：不是 API 面符号（排除）
-            Expression::ObjectExpression(_) | Expression::NewExpression(_) => {}
-            _ => {}
+            );
         }
+        Expression::ClassExpression(class) => push_class(class, name, source, file, out),
+        Expression::CallExpression(_) => push_type(
+            name,
+            ApiSymbolKind::Type,
+            SymbolFace::Value,
+            line,
+            file,
+            out,
+        ),
+        // 对象字面量 / 构造调用：不是 API 面符号（排除）
+        Expression::ObjectExpression(_) | Expression::NewExpression(_) => {}
+        _ => {}
     }
 }
 
