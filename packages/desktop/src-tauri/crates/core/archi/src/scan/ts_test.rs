@@ -103,6 +103,62 @@ fn import_type标注type_only() {
     assert!(unresolved.is_empty(), "type-only 不产 unresolved");
 }
 
+/// 逐名种类事实（`type_names` / `name_blind` / `reexport`）的原样读取。
+fn facts_of(file_rel: &str, source: &str) -> Vec<super::ImportFact> {
+    let temp = TempDir::new("extract-full");
+    let resolver = TsResolver::new(temp.root());
+    resolver.extract(file_rel, source).0.into_iter().collect()
+}
+
+/// 正向（逐名种类）：混合 import `{ type T, value }` → `type_names = [T]`，值名不在；
+/// 语句级 `import type` 全部落类型；普通具名 import 全部落值。
+#[test]
+fn 逐名type标记分类() {
+    let mixed = facts_of("src/a.ts", "import { type T, value } from './x';\n");
+    assert_eq!(mixed.len(), 1, "一条 fact");
+    assert_eq!(mixed[0].names, vec!["T".to_owned(), "value".to_owned()]);
+    assert_eq!(mixed[0].type_names, vec!["T".to_owned()], "逐名 type 标记");
+    assert!(!mixed[0].type_only, "混合形态语句级 type_only 保守 false");
+    assert!(!mixed[0].reexport, "import 不是重导出");
+
+    let all = facts_of("src/b.ts", "import type { T, U } from './x';\n");
+    assert_eq!(all[0].type_names, vec!["T".to_owned(), "U".to_owned()]);
+    assert!(all[0].type_only, "语句级 type-only 标注在案");
+
+    let value = facts_of("src/c.ts", "import { A, B } from './x';\n");
+    assert!(value[0].type_names.is_empty(), "无 type 标记 ⇒ 全部值面");
+}
+
+/// 正向（重导出逐名种类）：`export { type A, B } from` → A 落类型、B 落值；
+/// `export type {…}` 全部落类型；两条都是重导出。
+#[test]
+fn 重导出逐名type标记分类() {
+    let mixed = facts_of("src/index.ts", "export { type A, B } from './x';\n");
+    assert_eq!(mixed[0].type_names, vec!["A".to_owned()]);
+    assert!(mixed[0].reexport, "export … from 是重导出");
+
+    let all = facts_of("src/index2.ts", "export type { T } from './x';\n");
+    assert_eq!(all[0].type_names, vec!["T".to_owned()]);
+    assert!(all[0].type_only, "语句级 export type 标注在案");
+}
+
+/// 正向（名字不可判）：namespace import 与 `export *` 产零名事实并标 `name_blind`；
+/// 显式命名空间重导出 `export * as ns` 同判。
+#[test]
+fn 零名形态标name_blind() {
+    let namespace = facts_of("src/a.ts", "import * as ns from './x';\n");
+    assert!(namespace[0].names.is_empty(), "namespace 不产名");
+    assert!(namespace[0].name_blind, "namespace 名字不可判");
+
+    let star = facts_of("src/index.ts", "export * from './x';\n");
+    assert!(star[0].names.is_empty(), "export * 不产名");
+    assert!(star[0].name_blind, "export * 名字不可判");
+    assert!(star[0].reexport, "export * 是重导出");
+
+    let named_star = facts_of("src/index2.ts", "export * as ns from './x';\n");
+    assert!(named_star[0].name_blind, "export * as ns 名字不可判");
+}
+
 /// 正向：`export { a } from` / `export * from` / `export type { T } from` 三形态各
 /// 一条，末条 `type_only = true`。
 #[test]

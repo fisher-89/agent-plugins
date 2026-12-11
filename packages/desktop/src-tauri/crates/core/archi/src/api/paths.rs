@@ -348,22 +348,9 @@ pub(crate) fn generated_rel(entry: &str, kind: GeneratedKind) -> Option<String> 
     })
 }
 
-/// 文件名是否**形如生成物**（末段 `<主干>.i.<ext>`、`ext ∈ {rs, ts, tsx, js, jsx}`、
-/// 主干非空）——孤儿扫描的命名判据单点。
-///
-/// **刻意比 [`generated_rel`] 宽**：落点只产 `.rs` / `.ts`（[`GeneratedKind`] 二值），本
-/// 判据要**发现**历史遗留的 `.i.tsx` / `.i.js`——它们是应当清理的旧生成物，漏掉会让孤儿
-/// 扫描永远看不见它们。
-pub(crate) fn is_generated_file_name(name: &str) -> bool {
-    if !crate::scan::is_source_file(name) {
-        return false;
-    }
-    let Some((stem, _)) = name.rsplit_once('.') else {
-        return false;
-    };
-    stem.rsplit_once('.')
-        .is_some_and(|(module, marker)| marker == "i" && !module.is_empty())
-}
+/// 文件名是否**形如生成物**——谓词本体在 [`crate::scan::is_generated_file_name`]
+/// （scan 的源文件枚举与孤儿扫描共用同一命名判据，避免两处各写一份后缀清单）。
+pub(crate) use crate::scan::is_generated_file_name;
 
 /// FQN 叶段（最后一个点分段）——契约资产文件名的主干。
 ///

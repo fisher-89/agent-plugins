@@ -5,12 +5,12 @@ import { describe, expect, it } from 'vite-plus/test';
 
 import type { ArchiRelation } from '@/types/generated/bindings';
 
-import { surfaceUsage, type SurfaceUsage } from './surface-usage';
+import { callersOf, surfaceUsage, type SurfaceUsage } from './surface-usage';
 
 /**
  * `surface-usage.ts` 单测：入向反查单点（只认 `to === fqn` 的声明）、`apis` / `types`
- * 两张表互不充抵、声明者去重 + `localeCompare` 字典序、名字与 FQN 的逐字精确匹配，
- * 以及「零 IO / 零命令 / 零 `$ref` / 导出面恰两处」的源码自证。
+ * 两张表互不充抵、声明者去重 + `localeCompare` 字典序、名字与 FQN 的逐字精确匹配、
+ * `callersOf` 的跨清单并集，以及「零 IO / 零命令 / 零 `$ref` / 导出面恰三处」的源码自证。
  *
  * 纯函数零渲染、零 IPC：本文件不装配 `vi.mock('@tauri-apps/api/core')` —— 实现若偷调
  * 命令，测试会因未 mock 的 `invoke` 与 jsdom 无 Tauri 宿主而直接失败（反向锚）。
@@ -240,6 +240,26 @@ describe('surfaceUsage：规模面与确定性', () => {
   });
 });
 
+describe('callersOf：按名字合并两张清单', () => {
+  it('同名跨 apis / types 取并集，同一声明者去重 + 字典序', () => {
+    const usage = surfaceUsage(
+      [
+        relation('App.Core', FQN, { apis: ['load'] }),
+        relation('App.Infra', FQN, { types: ['load'] }),
+        relation('App.Core', FQN, { types: ['load'] }),
+      ],
+      FQN,
+    );
+    expect(callersOf(usage, 'load')).toEqual(['App.Core', 'App.Infra']);
+    expect(callersOf(usage, 'missing')).toEqual([]);
+  });
+
+  it('只进 types 的名字同样可按名字命中（消费侧种类与目标组别无关）', () => {
+    const usage = surfaceUsage([relation('App.Infra', FQN, { types: ['Session'] })], FQN);
+    expect(callersOf(usage, 'Session')).toEqual(['App.Infra']);
+  });
+});
+
 describe('surfaceUsage：返回值形态', () => {
   it('应返回两张 Map（值为 string[]），某表零声明者时该表存在且为空', () => {
     const usage: SurfaceUsage = surfaceUsage([relation('App.Core', FQN, { apis: ['load'] })], FQN);
@@ -283,10 +303,11 @@ describe('surfaceUsage：源码自证（零 IO / 零命令 / 零 $ref / 导出�
     expect(code.includes('$ref'), 'surface-usage.ts 实现体零 $ref').toBe(false);
   });
 
-  it('应恰两处导出（surfaceUsage / SurfaceUsage），零其他导出', () => {
+  it('应恰三处导出（surfaceUsage / callersOf / SurfaceUsage），零其他导出', () => {
     const source = sourceOf('src/views/architecture/lib/surface-usage.ts');
-    expect(source.match(/^export /gm) ?? []).toHaveLength(2);
+    expect(source.match(/^export /gm) ?? []).toHaveLength(3);
     expect(source).toContain('export function surfaceUsage(');
+    expect(source).toContain('export function callersOf(');
     expect(source).toContain('export interface SurfaceUsage');
   });
 });

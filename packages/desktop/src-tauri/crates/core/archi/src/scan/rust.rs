@@ -113,20 +113,63 @@ impl RustResolver {
                 return (facts, unresolved);
             }
         };
+        // 消费侧值引用面：本体是表达式路径首段（`f()` / `C::new()` / `C::CONST` /
+        // `E::Variant` / unit 构造器）。类型注解、泛型、bound、impl 头与结构体字面量
+        // `C { .. }` 不进（它们是类型命名空间）；`obj.method()` 的 receiver 不做类型
+        // 追踪——按约定落类型依赖。宏不展开，故宏生成的值引用看不见（知识里写明）。
+        let mut value_refs = ValueRefs::default();
+        syn::visit::Visit::visit_file(&mut value_refs, &parsed);
+
         for item in &parsed.items {
             let syn::Item::Use(item_use) = item else {
                 continue;
             };
             let line = item_use.span().start().line.max(1) as u32;
             let absolute = item_use.leading_colon.is_some();
-            let mut paths: Vec<(String, Option<String>)> = Vec::new();
-            flatten_use_tree(&item_use.tree, &mut Vec::new(), &mut paths);
-            for (path, name) in paths {
-                let specifier = if absolute { format!("::{path}") } else { path };
+            let reexport = !matches!(item_use.vis, syn::Visibility::Inherited);
+            let mut leaves: Vec<UseLeaf> = Vec::new();
+            flatten_use_tree(&item_use.tree, &mut Vec::new(), &mut leaves);
+            for leaf in leaves {
+                let specifier = if absolute {
+                    format!("::{}", leaf.path)
+                } else {
+                    leaf.path
+                };
+                let Some(imported) = leaf.imported else {
+                    // glob 的零名事实要标记「粒度不可判」；`use foo::self` 是模块本身，
+                    // 不是名字面缺口，按普通零名事实走。
+                    facts.push(ImportFact::new(
+                        specifier,
+                        line,
+                        false,
+                        Vec::new(),
+                        Vec::new(),
+                        leaf.glob,
+                        reexport,
+                    ));
+                    continue;
+                };
+                // `pub use` 暂时按值依赖归档（伴生类型名由 drift 侧按 companion_map
+                // 翻成类型）；普通 `use` 看 local 名有没有值引用。
+                let is_type = !reexport
+                    && !leaf
+                        .local
+                        .as_ref()
+                        .is_some_and(|local| value_refs.names.contains(local));
+                let type_names: Vec<String> = if is_type {
+                    vec![imported.clone()]
+                } else {
+                    Vec::new()
+                };
                 facts.push(ImportFact::new(
-                    specifier, line,
+                    specifier,
+                    line,
                     // `use` 声明本身无 type-only 面（Rust 的 `use` 不区分值 / 类型）
-                    false, name,
+                    false,
+                    [imported],
+                    type_names,
+                    false,
+                    reexport,
                 ));
             }
         }
@@ -720,17 +763,43 @@ fn path_attribute(attrs: &[syn::Attribute]) -> Option<String> {
     None
 }
 
-/// `use` 树展开为（路径字符串, 可选尾段名）清单（`use a::{b, c}` → `a::b` / `a::c`
-/// 两条，各带自己的名字）。
+/// `use` 树的一支叶子：路径原文 + 被引入名 + 本地绑定名。
+struct UseLeaf {
+    /// 规范化后的 use 路径（不含显式 crate 前导 `::`，由调用方补）
+    path: String,
+    /// 被引入名（`Rename` 取原名）；`self` / glob 为 `None`
+    imported: Option<String>,
+    /// 本地绑定名（`Rename` 取别名）；只供值引用分类，不进事实
+    local: Option<String>,
+    /// 是否 glob（零名事实的来源）
+    glob: bool,
+}
+
+/// 消费侧值引用收集器：表达式路径**首段**即导入名的值使用（`f()` / `C::new()` /
+/// `C::CONST` / `E::Variant` / unit / tuple 构造器）。结构体字面量 `C { .. }` 走
+/// `ExprStruct`，不进本收集器（类型命名空间）；`obj.method()` 的 receiver 不追类型。
+///
+/// 只取首段：`C::new` 的 `new` 不是导入名，取全段会把同名导入 `use x::new` 误判为值。
+#[derive(Default)]
+struct ValueRefs {
+    names: BTreeSet<String>,
+}
+
+impl<'ast> syn::visit::Visit<'ast> for ValueRefs {
+    fn visit_expr_path(&mut self, node: &'ast syn::ExprPath) {
+        if let Some(segment) = node.path.segments.first() {
+            self.names.insert(segment.ident.to_string());
+        }
+        syn::visit::visit_expr_path(self, node);
+    }
+}
+
+/// `use` 树展开为叶子清单（`use a::{b, c}` → `a::b` / `a::c` 两条，各带自己的名字）。
 ///
 /// 名字口径（唯一实现）：`Name` → 该标识符；`Rename` → **被引入名**（`node.ident`，
 /// 不是别名 `rename`）；`Glob` → 模块路径、**无名**（glob 没有可枚举的符号）；
 /// 末段恰为 `self` → **无名**（`self` 就是模块本身，最长前缀会吃掉全部段）。
-fn flatten_use_tree(
-    tree: &syn::UseTree,
-    prefix: &mut Vec<String>,
-    out: &mut Vec<(String, Option<String>)>,
-) {
+fn flatten_use_tree(tree: &syn::UseTree, prefix: &mut Vec<String>, out: &mut Vec<UseLeaf>) {
     match tree {
         syn::UseTree::Path(node) => {
             prefix.push(node.ident.to_string());
@@ -741,19 +810,42 @@ fn flatten_use_tree(
             let ident = node.ident.to_string();
             let mut segments = prefix.clone();
             segments.push(ident.clone());
-            let name = (ident != "self").then_some(ident);
-            out.push((segments.join("::"), name));
+            let (imported, local) = if ident == "self" {
+                (None, None)
+            } else {
+                (Some(ident.clone()), Some(ident))
+            };
+            out.push(UseLeaf {
+                path: segments.join("::"),
+                imported,
+                local,
+                glob: false,
+            });
         }
         syn::UseTree::Rename(node) => {
             let ident = node.ident.to_string();
             let mut segments = prefix.clone();
             segments.push(ident.clone());
-            let name = (ident != "self").then_some(ident);
-            out.push((segments.join("::"), name));
+            let (imported, local) = if ident == "self" {
+                (None, None)
+            } else {
+                (Some(ident), Some(node.rename.to_string()))
+            };
+            out.push(UseLeaf {
+                path: segments.join("::"),
+                imported,
+                local,
+                glob: false,
+            });
         }
         syn::UseTree::Glob(_) => {
             if !prefix.is_empty() {
-                out.push((prefix.join("::"), None));
+                out.push(UseLeaf {
+                    path: prefix.join("::"),
+                    imported: None,
+                    local: None,
+                    glob: true,
+                });
             }
         }
         syn::UseTree::Group(node) => {

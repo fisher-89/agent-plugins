@@ -490,9 +490,9 @@ pub struct ArchiRelationDetail {
     pub declared: Vec<String>,
     /// 扫描事实名（该元素对命中边的名字并集，去重 + 字典序）
     pub used: Vec<String>,
-    /// 用了没声明（`used ∖ declared`，`declared = apis ∪ types`）
+    /// 用了没声明（**严格种类桶的并集**：值使用未在 `apis` / 类型使用未在 `types`）
     pub used_not_declared: Vec<String>,
-    /// 声明没用（`declared ∖ used`，`declared = apis ∪ types`；两种成因不可机械分辨，呈现时须并列）
+    /// 声明没用（**严格种类桶的并集**：`apis` / `types` 声明未被对应种类使用；两种成因不可机械分辨，呈现时须并列）
     pub declared_not_used: Vec<String>,
     /// 命中点（同一批边，按文件 / 行排序）
     pub occurrences: Vec<ArchiDriftOccurrence>,

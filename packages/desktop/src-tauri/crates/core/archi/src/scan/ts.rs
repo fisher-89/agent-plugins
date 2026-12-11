@@ -73,12 +73,16 @@ impl TsResolver {
         for statement in &parsed.program.body {
             match statement {
                 Statement::ImportDeclaration(declaration) => {
-                    let mut type_only =
+                    let statement_type =
                         declaration.import_kind == oxc_ast::ast::ImportOrExportKind::Type;
+                    let mut type_only = statement_type;
                     let mut names: Vec<String> = Vec::new();
+                    let mut type_names: Vec<String> = Vec::new();
+                    let mut name_blind = false;
                     if let Some(specifiers) = &declaration.specifiers {
-                        // 全部 specifier 都是 type → type-only 语句（`import type {x}`
-                        // 与 `import { type x }` 两形态同判；混合形态保守取 value）
+                        // 全部 specifier 都是 type → 语句级 type-only（`import type {x}`
+                        // 与 `import { type x }` 两形态同判；混合形态不整条降级——
+                        // 逐名种类走下面的 `import_kind`）。
                         let all_type = !specifiers.is_empty()
                             && specifiers.iter().all(|specifier| {
                                 matches!(
@@ -90,15 +94,29 @@ impl TsResolver {
                                 )
                             });
                         type_only = type_only || all_type;
-                        // 只取具名 specifier 的**被引入名**（`type` 前缀不产第二个
-                        // 事实：与「type-only 算架构依赖」同权）；default 导入绑的是
-                        // 本地变量名、namespace 没有可枚举导出名 ⇒ 不产名
+                        // 只取具名 specifier 的**被引入名**；default 导入绑的是本地
+                        // 变量名 ⇒ 不产名；namespace 没有可枚举导出名 ⇒ 名字不可判。
                         for specifier in specifiers {
-                            if let oxc_ast::ast::ImportDeclarationSpecifier::ImportSpecifier(
-                                specifier,
-                            ) = specifier
-                            {
-                                names.extend(export_name(&specifier.imported));
+                            match specifier {
+                                oxc_ast::ast::ImportDeclarationSpecifier::ImportSpecifier(
+                                    specifier,
+                                ) => {
+                                    if let Some(name) = export_name(&specifier.imported) {
+                                        let is_type = statement_type
+                                            || specifier.import_kind
+                                                == oxc_ast::ast::ImportOrExportKind::Type;
+                                        names.push(name.clone());
+                                        if is_type {
+                                            type_names.push(name);
+                                        }
+                                    }
+                                }
+                                oxc_ast::ast::ImportDeclarationSpecifier::ImportNamespaceSpecifier(
+                                    _,
+                                ) => name_blind = true,
+                                oxc_ast::ast::ImportDeclarationSpecifier::ImportDefaultSpecifier(
+                                    _,
+                                ) => {}
                             }
                         }
                     }
@@ -107,31 +125,49 @@ impl TsResolver {
                         line_of(source, declaration.source.span.start as usize),
                         type_only,
                         names,
+                        type_names,
+                        name_blind,
+                        false,
                     ));
                 }
                 Statement::ExportFromDeclaration(declaration) => {
                     // `export { A, type B } from 'x'`：与 `import` 同取法（`local` 即
-                    // 被重导出的名字）
-                    let names: Vec<String> = declaration
-                        .specifiers
-                        .iter()
-                        .filter_map(|specifier| export_name(&specifier.local))
-                        .collect();
+                    // 被重导出的名字）；语句级 / specifier 级 `type` 各自决定逐名种类。
+                    let statement_type =
+                        declaration.export_kind == oxc_ast::ast::ImportOrExportKind::Type;
+                    let mut names: Vec<String> = Vec::new();
+                    let mut type_names: Vec<String> = Vec::new();
+                    for specifier in &declaration.specifiers {
+                        if let Some(name) = export_name(&specifier.local) {
+                            names.push(name.clone());
+                            if statement_type
+                                || specifier.export_kind == oxc_ast::ast::ImportOrExportKind::Type
+                            {
+                                type_names.push(name);
+                            }
+                        }
+                    }
                     facts.push(ImportFact::new(
                         declaration.source.value.as_str().to_owned(),
                         line_of(source, declaration.source.span.start as usize),
-                        declaration.export_kind == oxc_ast::ast::ImportOrExportKind::Type,
+                        statement_type,
                         names,
+                        type_names,
+                        false,
+                        true,
                     ));
                 }
                 Statement::ExportAllDeclaration(declaration) => {
                     // `export * from 'x'` / `export * as ns from 'x'`：无可枚举的
-                    // 导出名 ⇒ 零名字（静默产名会造出指向不存在导出名的假阳）
+                    // 导出名 ⇒ 名字不可判（静默产名会造出指向不存在导出名的假阳）
                     facts.push(ImportFact::new(
                         declaration.source.value.as_str().to_owned(),
                         line_of(source, declaration.source.span.start as usize),
                         declaration.export_kind == oxc_ast::ast::ImportOrExportKind::Type,
                         Vec::new(),
+                        Vec::new(),
+                        true,
+                        true,
                     ));
                 }
                 Statement::ExpressionStatement(statement) => {

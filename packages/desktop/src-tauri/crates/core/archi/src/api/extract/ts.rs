@@ -710,6 +710,7 @@ fn push_signature(
         owner: owner.map(str::to_owned),
         kind: ApiSymbolKind::Function,
         face: SymbolFace::Value,
+        type_only: false,
         params,
         returns: return_type
             .map(convert_annotation)
@@ -772,6 +773,7 @@ pub(crate) fn implicit_constructor(declaration: &TypeDecl, file: &str) -> ApiSym
         owner: Some(declaration.name.clone()),
         kind: ApiSymbolKind::Function,
         face: SymbolFace::Value,
+        type_only: false,
         params: Vec::new(),
         returns: ApiType::Unknown(String::new()),
         is_async: false,
@@ -984,6 +986,7 @@ fn push_type(
         owner: None,
         kind,
         face,
+        type_only: false,
         params: Vec::new(),
         returns: ApiType::Unknown(String::new()),
         is_async: false,

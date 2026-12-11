@@ -41,7 +41,7 @@
       "from": "App.Consumer",
       "to": "App.Api",
       "gate": "strict",
-      "message": "声明没用：App.Consumer → App.Api 的 apis 中 SessionPanel 未出现在扫描事实里——可能已不再依赖，也可能名字写错或该依赖以方法调用 / 内联限定路径 / glob 形态存在而扫描看不见（本对无 import 时另有 unfulfilledDeclaration 一条）",
+      "message": "声明没用：App.Consumer → App.Api 的 apis 中 SessionPanel 未出现在扫描事实里——可能已不再依赖，也可能名字写错或该依赖以宏展开 / 内联限定路径等扫描看不见的形态存在（本对无 import 时另有 unfulfilledDeclaration 一条）",
       "occurrences": []
     }
   ],

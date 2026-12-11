@@ -298,8 +298,8 @@ fn 声明清单原文序() {
     assert!(detail.declared_not_used.is_empty(), "同一集合 ⇒ 空桶");
 }
 
-/// 正向：对账清单是 `apis ∪ types`（`apis` 在前、`types` 在后，各自原文序）——类型名
-/// 不再落 `used ∖ declared`，只有两张清单都没写的名字才进「用了没声明」。
+/// 正向：对账按消费侧种类严格匹配——`import type` 的类型名落 `types` 桶；值 import
+/// 的名字必须由 `apis` 兑现。详情面的两桶是严格种类桶的并集。
 #[test]
 fn types并入对账清单() {
     let temp = TempDir::new("types-union");
@@ -310,7 +310,7 @@ fn types并入对账清单() {
     );
     temp.write(
         "src/billing/x.ts",
-        "import { alpha, Token, gamma } from '../auth/token';\n",
+        "import { alpha, gamma } from '../auth/token';\nimport type { Token } from '../auth/token';\n",
     );
     let detail = relation_detail(temp.root(), "App.Billing", "App.Auth").expect("应成功");
     assert_eq!(
@@ -331,7 +331,7 @@ fn types并入对账清单() {
     assert!(detail.declared_not_used.is_empty(), "声明全部出现");
 }
 
-/// 正向：纯 `types` 边同样取事实面（面板的取数前置不再是 `apis` 非空）。
+/// 正向：纯 `types` 边按 `import type` 照出事实面（面板的取数前置不再是 `apis` 非空）。
 #[test]
 fn 纯types边照出事实面() {
     let temp = TempDir::new("types-only");
@@ -342,7 +342,7 @@ fn 纯types边照出事实面() {
     );
     temp.write(
         "src/billing/x.ts",
-        "import { Token, gamma } from '../auth/token';\n",
+        "import type { Token } from '../auth/token';\nimport { gamma } from '../auth/token';\n",
     );
     let detail = relation_detail(temp.root(), "App.Billing", "App.Auth").expect("应成功");
     assert_eq!(
@@ -601,20 +601,25 @@ fn from侧白名单只含归属from的源文件() {
 // 单点纪律
 // ---------------------------------------------------------------------------
 
-/// 组合（源码复核）：`declared_names(` 与 `api_buckets(` 在 `drift/mod.rs` 各恰两处
-/// （定义 + 装配），在 `relation.rs` 各恰一处（转调）；`relation.rs` 零第二套集合差。
+/// 组合（源码复核）：`api_buckets(` 只在 `drift/mod.rs` 定义并装配（两种类各调一次），
+/// `relation.rs` 只转调 `api_buckets_by_kind`；`relation.rs` 零第二套集合差。
 #[test]
 fn 求差单点源码复核() {
     let drift_source = include_str!("drift/mod.rs");
     assert_eq!(
         drift_source.matches("declared_names(").count(),
-        2,
-        "drift 侧并集定义 + 装配各一处"
+        1,
+        "drift 侧只保留并集定义（relation 详情是唯一消费者）"
     );
     assert_eq!(
         drift_source.matches("api_buckets(").count(),
-        2,
-        "drift 侧定义 + 装配各一处"
+        3,
+        "drift 侧定义 + `api_buckets_by_kind` 内两种类各一处"
+    );
+    assert_eq!(
+        drift_source.matches("fn api_buckets_by_kind(").count(),
+        1,
+        "种类装配单点"
     );
     let relation_source = include_str!("relation.rs");
     assert_eq!(
@@ -623,9 +628,14 @@ fn 求差单点源码复核() {
         "relation 只转调同一并集函数"
     );
     assert_eq!(
-        relation_source.matches("api_buckets(").count(),
+        relation_source.matches("api_buckets_by_kind(").count(),
         1,
-        "relation 只转调同一纯函数"
+        "relation 只转调同一装配函数"
+    );
+    assert_eq!(
+        relation_source.matches("api_buckets(").count(),
+        0,
+        "relation 不直调单种类求差（避免第二套装配）"
     );
     assert!(
         !relation_source.contains("difference(") && !relation_source.contains("BTreeSet(&"),

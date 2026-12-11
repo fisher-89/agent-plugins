@@ -68,8 +68,7 @@ function BucketSection({ state }: { state: ArchiRelationState }): React.JSX.Elem
       </div>
       {state.detail.declaredNotUsed.length === 0 ? null : (
         <FieldDescription data-testid="archi-relation-declared-not-used-note">
-          可能已不再依赖，也可能名字写错或该依赖以方法调用 / 内联限定路径 / glob
-          形态存在而扫描看不见
+          可能已不再依赖，也可能名字写错或该依赖以宏展开 / 内联限定路径等扫描看不见的 形态存在
         </FieldDescription>
       )}
     </div>

@@ -2030,7 +2030,14 @@ fn 生成物金样形状锚() {
         rust_class.contains("pub trait WidgetProtocol"),
         "class 行为 trait"
     );
-    assert!(rust_class.contains("const _: fn("), "function 签名见证");
+    assert!(
+        rust_class.contains("pub type ElementToString = fn(Payload) -> String;"),
+        "function 类型别名（`<F>` PascalCase 伴生名）"
+    );
+    assert!(
+        rust_class.contains("const _: ElementToString = super::element_to_string;"),
+        "function 签名见证引用别名"
+    );
     assert!(rust_class.contains("pub struct Payload"), "pure type 形状");
     assert!(
         ts_class.contains("export interface Widget"),

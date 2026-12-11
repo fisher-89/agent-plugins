@@ -1,4 +1,4 @@
-//! `drift::report` 的单元测试：两组封闭词汇（`status` 五值 / 漂移八值）+ 接口判据
+//! `drift::report` 的单元测试：两组封闭词汇（`status` 五值 / 漂移九值）+ 接口判据
 //! 十一值 + 豁免来源 / 判据档位二值的 `ALL` 长度与线形、档位派生（类别 × 元素事实）、
 //! 完整报告 JSON 往返、camelCase 字段面、`Option` 字段的 `null` 形态与空报告确定性。
 //!
@@ -180,11 +180,11 @@ fn 状态词汇五值封闭() {
     assert_eq!(distinct.len(), 5, "五值线词互不相同");
 }
 
-/// 正向：`ArchiDriftKind` 八值 `ALL` 与 camelCase 线形往返（新值置末：两条范围判据
-/// 追加在观察桶退役并入的两值之后，`ambiguousOwner` 净删除）。
+/// 正向：`ArchiDriftKind` 九值 `ALL` 与 camelCase 线形往返（新值置末：`globImport`
+/// 追加在既有八值之后）。
 #[test]
-fn 漂移词汇八值() {
-    assert_eq!(ArchiDriftKind::ALL.len(), 8, "八值清单");
+fn 漂移词汇九值() {
+    assert_eq!(ArchiDriftKind::ALL.len(), 9, "九值清单");
     for (kind, word) in [
         (ArchiDriftKind::UndeclaredDependency, "undeclaredDependency"),
         (ArchiDriftKind::PathNotFound, "pathNotFound"),
@@ -197,6 +197,7 @@ fn 漂移词汇八值() {
         (ArchiDriftKind::UnusedDeclaration, "unusedDeclaration"),
         (ArchiDriftKind::SiblingOverlap, "siblingOverlap"),
         (ArchiDriftKind::AncestorContainment, "ancestorContainment"),
+        (ArchiDriftKind::GlobImport, "globImport"),
     ] {
         assert_eq!(kind.as_str(), word, "as_str 词面");
         let json = serde_json::to_string(&kind).expect("序列化失败");
@@ -804,7 +805,7 @@ fn 漂移判据档位p4与判不了恒提示() {
     );
 }
 
-/// 异常（AC-1）：八值全覆盖对拍（新增值必须显式决定档位——`drift_severity` 的 `match`
+/// 异常（AC-1）：九值全覆盖对拍（新增值必须显式决定档位——`drift_severity` 的 `match`
 /// 无 `_` 兜底臂，少一臂即编译红）+ 档位单点源码锚（`tier()` 定义恰一处、两张薄壳各
 /// 调用一次、两面零 `gate` 读取）。
 #[test]
@@ -850,11 +851,16 @@ fn 漂移判据档位全覆盖与单点() {
             ApiFindingSeverity::Error,
             ApiFindingSeverity::Warn,
         ),
+        (
+            ArchiDriftKind::GlobImport,
+            ApiFindingSeverity::Warn,
+            ApiFindingSeverity::Warn,
+        ),
     ];
     assert_eq!(
         expected.len(),
         ArchiDriftKind::ALL.len(),
-        "八值逐条在案（长度即红灯）"
+        "九值逐条在案（长度即红灯）"
     );
     for (kind, with_code, without_code) in expected {
         assert_eq!(drift_severity(kind, true), with_code, "{kind:?} 有代码档位");
@@ -1836,8 +1842,8 @@ fn undeclared_api条目键集零扩张() {
 fn unused_declaration并入漂移组键集零扩张() {
     assert_eq!(
         ArchiDriftKind::ALL.len(),
-        8,
-        "漂移八值（观察桶并入两值 + 范围两判据，`ambiguousOwner` 净删除）"
+        9,
+        "漂移九值（新增 `globImport`，既有值位置不变）"
     );
     assert_eq!(
         ArchiDriftKind::ALL[6],
@@ -2101,9 +2107,9 @@ fn 处置对象两层划分完备() {
     assert_eq!(deduped.len(), union.len(), "两层交集为空（无值同时属两层）");
 }
 
-/// 正向（八行映射）：漂移判据 → `FixScope` 逐行对表。
+/// 正向（九行映射）：漂移判据 → `FixScope` 逐行对表。
 #[test]
-fn 漂移判据八行对表() {
+fn 漂移判据九行对表() {
     let table = [
         (ArchiDriftKind::UndeclaredDependency, FixScope::Relation),
         (ArchiDriftKind::UnfulfilledDeclaration, FixScope::Relation),
@@ -2113,6 +2119,7 @@ fn 漂移判据八行对表() {
         (ArchiDriftKind::NoPath, FixScope::Path),
         (ArchiDriftKind::SiblingOverlap, FixScope::Path),
         (ArchiDriftKind::AncestorContainment, FixScope::Path),
+        (ArchiDriftKind::GlobImport, FixScope::Relation),
     ];
     for (kind, scope) in table {
         assert_eq!(drift_fix_scope(kind), scope, "{kind:?} 的处置对象");
@@ -2123,7 +2130,7 @@ fn 漂移判据八行对表() {
         .iter()
         .map(|kind| kind.as_str())
         .collect();
-    assert_eq!(covered, all, "八行逐值在案（无遗漏 / 无多余）");
+    assert_eq!(covered, all, "九行逐值在案（无遗漏 / 无多余）");
 }
 
 /// 正向（十一行映射）：契约判据 → `FixScope` 逐行对表。

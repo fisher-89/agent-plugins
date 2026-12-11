@@ -450,7 +450,7 @@ fn render的容器类型位置分派() {
         r#"{"params": [{"name": "items", "schema": {"type": "array", "items": {"type": "string"}}}], "returns": {"type": "array", "items": {"type": "integer"}}}"#,
     ));
     assert!(
-        array.contains("const _: fn(&[String]) -> Vec<i64> = super::load;"),
+        array.contains("const _: Load = super::load;"),
         "入参 &[T] / 返回 Vec<T>：\n{array}"
     );
 
@@ -460,7 +460,7 @@ fn render的容器类型位置分派() {
         r#"{"params": [{"name": "m", "schema": {"type": "object", "additionalProperties": {"type": "integer"}}}], "returns": {"type": "object"}}"#,
     ));
     assert!(
-        map.contains("const _: fn(BTreeMap<String, i64>) -> serde_json::Value = super::load;"),
+        map.contains("const _: Load = super::load;"),
         "map 入参位 → BTreeMap<String, V>、无 additionalProperties → serde_json::Value：\n{map}"
     );
 
@@ -483,7 +483,7 @@ fn render的outcome为result() {
         r#""load": { "x-function": {"params": [], "returns": {"outcome": {"type": "string"}}} }"#,
     ));
     assert!(
-        text.contains("const _: fn() -> Result<String, String> = super::load;"),
+        text.contains("const _: Load = super::load;"),
         "Outcome → Result<T, String> 见证：\n{text}"
     );
     assert!(
@@ -532,7 +532,7 @@ fn render的签名见证形态() {
         r#""file_stem": { "x-function": {"owner": "LocalArchiCheck", "params": [{"name": "timestamp", "schema": {"type": "string"}}], "returns": {"type": "string"}} }"#,
     ));
     assert!(
-        text.contains("const _: fn(&str) -> String = super::LocalArchiCheck::file_stem;"),
+        text.contains("const _: FileStem = super::LocalArchiCheck::file_stem;"),
         "方法见证带 super:: 与 owner：\n{text}"
     );
     assert!(
@@ -540,7 +540,7 @@ fn render的签名见证形态() {
         "构造器见证带 super::：\n{text}"
     );
     assert!(
-        !text.contains("const _: fn(&str) -> String = LocalArchiCheck::file_stem;"),
+        !text.contains("const _: FileStem = LocalArchiCheck::file_stem;"),
         "MUST NOT 用裸名见证（E0425）：\n{text}"
     );
 
@@ -551,7 +551,7 @@ fn render的签名见证形态() {
         r#"{"params": [], "returns": {"type": "string"}}"#,
     ));
     assert!(
-        free.contains("const _: fn() -> String = super::compose_text;"),
+        free.contains("const _: ComposeText = super::compose_text;"),
         "自由函数见证用 `super::<op>`：\n{free}"
     );
 }
@@ -876,9 +876,9 @@ fn render规模与特殊字符() {
         "1000 类型逐条渲染"
     );
     assert_eq!(
-        text.matches("const _: fn() -> String").count(),
+        text.matches("const _: Op").count(),
         200,
-        "200 op 各一行见证"
+        "200 op 各一行见证（`const _: Op<N> = super::op<N>;`）"
     );
     assert!(
         text.contains("pub struct 长🎯"),
@@ -1603,7 +1603,7 @@ fn common_type空表回落普通分派() {
     meta.common = BTreeMap::new();
     let text = render(&contract, &schema, &meta, &empty_target(), &no_schemas());
     assert!(
-        text.contains("const _: fn() -> serde_json::Value = super::load;"),
+        text.contains("const _: Load = super::load;"),
         "空表 ⇒ 回落普通 object 分派（不 panic）：\n{text}"
     );
 }
@@ -1725,7 +1725,7 @@ fn render的显式null落optional() {
         r#"{"type": "string"}"#,
     ));
     assert!(
-        param.contains("const _: fn(Option<&str>) -> String = super::load;"),
+        param.contains("const _: Load = super::load;"),
         "入参位保留位置语义（`Option<&str>`）：\n{param}"
     );
 }
@@ -1793,7 +1793,7 @@ fn render的数组元素位可空() {
         r#"{"type": "string"}"#,
     ));
     assert!(
-        param.contains("const _: fn(&[Option<String>]) -> String = super::load;"),
+        param.contains("const _: Load = super::load;"),
         "入参位 array → `&[Option<String>]`（位置语义 + 元素可空）：\n{param}"
     );
 }
@@ -3910,7 +3910,7 @@ fn 顶层class渲染struct与Protocol_trait() {
         "fn requires_path(&self) -> bool;",
         "fn new(kind: &str) -> ElementKind;",
         "fn r#match() -> bool;",
-        "const _: fn() -> String = super::element_to_string;",
+        "const _: ElementToString = super::element_to_string;",
     ] {
         assert!(rendered.contains(needle), "缺少 `{needle}`：\n{rendered}");
     }

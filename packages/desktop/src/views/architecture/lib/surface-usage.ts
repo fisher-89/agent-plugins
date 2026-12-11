@@ -60,3 +60,17 @@ export function surfaceUsage(relations: ArchiRelation[], fqn: string): SurfaceUs
   }
   return { apis: freeze(apis), types: freeze(types) };
 }
+
+/**
+ * 名字的入向声明者：**两张清单的并集**（同一 `from` 去重、`localeCompare` 字典序）。
+ *
+ * 消费侧种类（TS `type` 标记 / Rust 值引用）决定名字落 `apis` 还是 `types`，与目标
+ * 符号在接口资产里的组别无关——API 面板按名字查依赖角标时 MUST NOT 按组固定查一张表
+ * （同一个 op 名可能被不同关系声明进 `types`，类型名同理）。两张表仍各自保留，供
+ * 声明清单与对拍使用。
+ */
+export function callersOf(usage: SurfaceUsage, name: string): string[] {
+  const callers = new Set<string>(usage.apis.get(name) ?? []);
+  for (const caller of usage.types.get(name) ?? []) callers.add(caller);
+  return [...callers].sort((left, right) => left.localeCompare(right));
+}

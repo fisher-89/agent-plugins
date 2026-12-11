@@ -3,7 +3,7 @@
   "timestamp": "<timestamp>",
   "root": "<root>",
   "change": "types-reconciliation",
-  "modelHash": "sha256:91e9b99dd341792854694c3b6d8a5274088ef929a905da81034d5fefa0d4c327",
+  "modelHash": "sha256:b60571a69a6f6d86eae8b8a6014163d1ce70879dfd72e654b3fd5cefba0cde92",
   "model": {
     "elements": 3,
     "relations": 1,
@@ -42,13 +42,19 @@
       "from": "App.Consumer",
       "to": "App.Api",
       "gate": "strict",
-      "message": "用了没声明：App.Consumer → App.Api 的 import 用了 apis / types 之外的名字（LegacyExtra）；1 处命中",
+      "message": "用了没声明（值依赖）：App.Consumer → App.Api 的 import 用了 apis 之外的名字（LegacyExtra）；2 处命中",
       "occurrences": [
         {
           "file": "src/consumer/x.ts",
           "line": 1,
           "specifier": "../api",
           "typeOnly": false
+        },
+        {
+          "file": "src/consumer/x.ts",
+          "line": 2,
+          "specifier": "../api",
+          "typeOnly": true
         }
       ]
     }

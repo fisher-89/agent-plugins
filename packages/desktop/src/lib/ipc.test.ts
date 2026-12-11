@@ -1328,7 +1328,7 @@ const ARCHI_STRING_PATHS: ReadonlyArray<[string, string[]]> = [
   ['scan.excluded[0].rule', ['scan', 'excluded', '0', 'rule']],
 ];
 
-/** `ArchiDriftKind` 八值（前六值序不变；`ambiguousOwner` 离场，两范围判据末位追加）。 */
+/** `ArchiDriftKind` 九值（前六值序不变；两范围判据后追加 `globImport`）。 */
 const ARCHI_DRIFT_KINDS = [
   'undeclaredDependency',
   'pathNotFound',
@@ -1338,6 +1338,7 @@ const ARCHI_DRIFT_KINDS = [
   'unusedDeclaration',
   'siblingOverlap',
   'ancestorContainment',
+  'globImport',
 ] as const;
 
 /** 词外枚举值（各挂一处枚举面：status / driftKind / via）。 */
@@ -1417,7 +1418,7 @@ describe('ipc archi_drift：枚举词面与可空位', () => {
     }
   });
 
-  it('八值词表封闭：词外小写变体与旧值 undeclared_dependency 一律 parse 失败', () => {
+  it('九值词表封闭：词外小写变体与旧值 undeclared_dependency 一律 parse 失败', () => {
     for (const kind of ['unfulfilleddeclaration', 'unuseddeclaration', 'undeclared_dependency']) {
       expect(parsesReport(reportWith(['errors', '0', 'kind'], kind))).toBe(false);
     }
@@ -1779,7 +1780,7 @@ describe('ipc 生成绑定面：两种退役类型零定义', () => {
     }
   });
 
-  it('生成物的 ArchiDriftKind 八值且前六值序不变（两范围判据末位追加）', () => {
+  it('生成物的 ArchiDriftKind 九值且前六值序不变（两范围判据后追加 globImport）', () => {
     const literals = zodLiteralsOf(
       generatedSource('src/types/generated/bindings.zod.ts'),
       'ArchiDriftKind',
@@ -1794,7 +1795,7 @@ describe('ipc 生成绑定面：两种退役类型零定义', () => {
       'unfulfilledDeclaration',
       'unusedDeclaration',
     ]);
-    expect(literals.slice(6)).toEqual(['siblingOverlap', 'ancestorContainment']);
+    expect(literals.slice(6)).toEqual(['siblingOverlap', 'ancestorContainment', 'globImport']);
     expect(literals).not.toContain('ambiguousOwner');
   });
 

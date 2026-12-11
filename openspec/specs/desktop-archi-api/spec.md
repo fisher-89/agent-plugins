@@ -124,7 +124,7 @@
 |---|---|---|
 | `object` / `const` / `default` / `oneOf` / `array` / `minimum` / `maximum` / `$ref` | 标准关键字（`enum` **已退役**，见本条末；`array` **只值位**，条目层没有具名数组落点，见「条目层与值位的键集封闭」的 E） | 见映射表 |
 | `x-class` | 声明为类：`properties` 可含方法（`x-function`）与数据字段（其余值形态）；MUST 带 `type: "object"`、MUST NOT 带 `additionalProperties`；`required` 只允许列数据字段。顶层内联与 `$defs` 两处同一形状；公共 / 内部只由 `properties` 导出面决定（只约束关系面；元素内部代码面全公开） | `pub struct`（`pub(crate)` 字段；**零 inherent 访问器**——对外读面由 schema 显式 `&self` 方法承担）+ `trait <C>Protocol`（构造 / 静态 / 方法；impl 手写；实例方法接收器由 `x-function.mutates` 决定）/ `export interface <C>`（数据字段**可变、零 `readonly`**：schema 属性即全公开）+ `export interface <C>Constructor`（**仅当有构造 / 静态时产出**；不产值声明） |
-| `x-function` | 函数签名：`params` / `returns` / `async` / `owner` / `description` / `mutates`（只许 class 实例方法；§「接收者变异标记」）。模块级 `properties.<k>` 的值 = function 导出；class 条目内 = 方法 / `x-constructor` / `x-static` | 模块 function：签名见证 + 手写 `pub fn`（当前实现保留 witness-only 形态）/ `.i.ts` 类型别名 `<F>`（函数键的 PascalCase 伴生名）；class 成员：生成 `<C>Protocol` trait（`mutates: true` ⇒ `&mut self`，缺省 / `false` ⇒ `&self`），手写 `impl` |
+| `x-function` | 函数签名：`params` / `returns` / `async` / `owner` / `description` / `mutates`（只许 class 实例方法；§「接收者变异标记」）。模块级 `properties.<k>` 的值 = function 导出；class 条目内 = 方法 / `x-constructor` / `x-static` | 模块 function：`pub type <F> = fn(…) -> …;`（PascalCase 伴生类型别名，`pub`）+ 签名见证 `const _: <F> = super::<f>;` + 手写 `pub fn` / `.i.ts` 类型别名 `<F>`；class 成员：生成 `<C>Protocol` trait（`mutates: true` ⇒ `&mut self`，缺省 / `false` ⇒ `&self`），手写 `impl` |
 | `x-common` | 自由注记（`unit` / `note` / `since` / `owner` / `tag`）+ `degraded`（取值受封闭四值词表校验） | 不变换 |
 | `x-constructor` | **仅 `x-class` 条目**：规范构造入口，单个对象 `{ "x-function": { "params": [ … ] } }`，名字固定 `new`，`returns` 禁止 | trait body `fn new(…) -> <C>` / `<C>Constructor` 的 `new (…)` |
 | `x-static` | **仅 `x-class` 条目**：「名字 → `{ "x-function": { … } }`」类型级静态方法表，名字非 `new` 且并入方法名族，返回本类型即工厂 | trait body `fn <名>(…) -> R` / `<C>Constructor` 的 `<名> (…)` |
@@ -137,7 +137,7 @@
 - **`$defs.<T>.description` 承载类型语义**，并 SHALL 进 `.i.rs` 的类型级注释（字段位与 `oneOf` 分支位同款；语义规则见「类型出生与生成属性策略」）；`$comment` 只承载**写者纪律**（人读、不生成），MUST NOT 被任何判据读取。
 - **注解载体三选封闭**：`description`（进 `.i.*` 文档注释的语义：类型 / 字段 / 变体三处；TS 侧的逐值注释本变更留白）/ `$comment`（只在源文件）/ `x-*`（只在本表**五项**内）。JSONC 行注释 MUST NOT 采纳（解析器多一份真相）。`title` / `examples` 是**标准注记键**（不携带断言、可有零消费者）：它们进两张允许集的注记子集、可与透传的 `$ref` 并存，但 MUST NOT 被当作文档注释的第四类载体。
 - **封闭词表 MUST 用 `oneOf: [{const, description}]` 表达**：`$defs` 条目顶层的 `enum` 数组已退役（装载期 `ApiError`，见「接口定义文件的装载校验与写闸」⑨）；`const` 只在 `oneOf` / `anyOf` 分支内合法且 MUST 是标量。退役理由：同一语义两种写法就是第二份真相，且两条路今天各缺一半（`enum` 数组没有逐值语义落点、`oneOf` + `const` 在 Rust 侧落 `Variant0` 兜底）。`oneOf` 与 `anyOf` MUST NOT 并存（两层同判，见「条目层与值位的键集封闭」G4）：两键并存时条目层优先 `oneOf`、值位优先 `anyOf`，同一份 schema 在两处含义不同。
-- 映射表（`object` → `struct` / `interface`；`oneOf` / `anyOf` 的**全 `const` 分支** → Rust `enum`（unit variant + 逐变体 `///`）/ TS 字面量联合、**带负载分支** → 带负载 `enum` / union；`x-class` → `pub struct`（`pub(crate)` 字段，零 inherent 访问器）+ `pub trait <C>Protocol`（实例方法 `mutates: true` ⇒ `&mut self`，缺省 / `false` ⇒ `&self`）/ `export interface <C>` + `<C>Constructor`（仅当有构造 / 静态时；数据字段为**可变**属性，零 `readonly`）；`x-constructor` / `x-static` → trait body 的 `fn new(…) -> <C>` / `fn <名>(…) -> R` 与 `<C>Constructor` 的同名成员（无值声明；语义定义归「类型的构造入口与静态方法」，写法属生成器决策）；标量 → newtype / 别名；非 `required` 字段 → `Option<T>` / `{field}?: T`；显式 null 三分支 → `Option<T>` / `T | null`；`x-function` → `pub fn` / `(…) => R`；错误面 `Outcome` 信封 → `Result<T, String>` / union 或 `Promise` reject）与两条位置分派纪律 SHALL 逐条不变（`enum` 行的退役见上一条）。
+- 映射表（`object` → `struct` / `interface`；`oneOf` / `anyOf` 的**全 `const` 分支** → Rust `enum`（unit variant + 逐变体 `///`）/ TS 字面量联合、**带负载分支** → 带负载 `enum` / union；`x-class` → `pub struct`（`pub(crate)` 字段，零 inherent 访问器）+ `pub trait <C>Protocol`（实例方法 `mutates: true` ⇒ `&mut self`，缺省 / `false` ⇒ `&self`）/ `export interface <C>` + `<C>Constructor`（仅当有构造 / 静态时；数据字段为**可变**属性，零 `readonly`）；`x-constructor` / `x-static` → trait body 的 `fn new(…) -> <C>` / `fn <名>(…) -> R` 与 `<C>Constructor` 的同名成员（无值声明；语义定义归「类型的构造入口与静态方法」，写法属生成器决策）；标量 → newtype / 别名；非 `required` 字段 → `Option<T>` / `{field}?: T`；显式 null 三分支 → `Option<T>` / `T | null`；`x-function` → `pub type <F>` + 见证 + `pub fn` / `export type <F>` + `(…) => R`；错误面 `Outcome` 信封 → `Result<T, String>` / union 或 `Promise` reject）与两条位置分派纪律 SHALL 逐条不变（`enum` 行的退役见上一条）。
 - **可选与可空两轴、纯 null 档**、**数组元素位可空加括号**、**标量必 newtype 不 trait**、**构造器名 MUST NOT 作模块 op**（模块级 `properties` 键出现 `new` / `default` / `from_*` / `build` / `with_*` / `empty` / `never` / `open` 即 `apiConstructorDeclared`；**类型级构造改走 `$defs.<T>.x-constructor`**，`$defs` 条目的 `properties.new` 同样被拒但与模块面判据分立）、**枚举列举由函数承担**、**泛型不支持**、**TS 侧不做品牌类型**、**`common.json` 只承载映射规则** —— 除「构造器」一条按上述改写外，其余各条逐字沿用。
 - **两道人字闸（改写落点，判据内容不变）**：① **装载期**（`validate_schema` 同一实现）**七族名字**——`properties` 键 / `$defs` 键 / 透传键 / `x-function.params[].name` / `$defs` 条目的第一层 `properties` 键 / `x-function.owner` / `$ref` 末段名——MUST 是 ASCII 标识符 `[A-Za-z_][A-Za-z0-9_]*`，不成立即 `ApiError` 并点名族别与 pointer（`x-constructor` 的名字固定 `new`、不设槽位；`x-static` 的键并入「方法名」族，族别数仍七）；同趟遍历另判 `x-function` 落点、`required ⊆ properties` 与 `x-class` 的骨架判据（`type` / 无 `additionalProperties` / `required` 只列数据字段；见「类型的构造入口与静态方法」）。② **渲染期**一切来自契约的字符串字面量与注释 MUST 经该语言单点转义；`emit` 内零标识符判据、两侧 `value_type` 零 `x-function` 分支是它的机械判据。
 - **四条明确不做**逐字沿用（`x-interface` / `x-nominal` / `x-singleSource` 独立构造、自造协议记法、L/S 双层锁、Zod 作通用载体）。
@@ -506,8 +506,8 @@
 - **入口唯一全量起点**：只有从入口可达的导出进公共面——入口自身声明的导出，加上入口 re-export 可达链上的导出。MUST NOT 把元素目录下**未被入口聚合**的文件导出并入：那是「入口 = 公共面」之外的第二套定义。入口读不到 ⇒ 空集（既有语义逐字不变，缺口由 `apiEntryMissing` 报）。
 - **具名名单精确**：`export { A } from './x'` / `export type { A } from './x'` SHALL 只把 `A` 入集，MUST NOT 把 `./x` 的全部导出并入（虚增面）。`export { A as B } from './x'` SHALL 在 `./x` 取 `A`、以 **`B`** 入集（改名如实反映，MUST NOT 以 `A` 入集）。
 - **通配取全量面**：`export * from './x'` SHALL 取 `./x` 的导出面（`./x` 自身再含 re-export 时递归同理）；`export *` 与逐名 re-export 在闭包内 SHALL 等价——同一簇文件的两种写法产出同名同 kind 同 face 的集合。`components/ui/index.ts` 的 **39 条 `export *`** 即本仓该形态的唯一批量实例（`Components.Ui` 的导出集 = 39 个模块的导出面）。
-- **导出类型轴（value / type）**：`ApiSymbol` SHALL 带 `face`（`Type` / `Value` / `Both`），由 AST 导出形态判定：`export function`、`export const` 的箭头 / 函数表达式为 `Value`，`export type` / `interface` 为 `Type`，`export class` / `enum` 为 `Both`，调用初始化式的 `export const` 为 `Value`。判据 SHALL 按面分流：function op 与 class 成员要求 `has_value`，`$defs` 类型要求 `has_type`——值面符号 MUST NOT 冒充类型存在性。
-- **type-only 透传**：`export type {…}`、`{ type A }` 与 `export type *` SHALL 标 type-only；闭包递归时对声明面做 `face.type_only()` 交集，交集为空即丢弃（函数不构成值实现；class 只保留类型面、成员不随行）。visited 键 MUST 含该模式位——同一文件以 value / type-only 两种含义到达时应各展开一次。
+- **导出类型轴（value / type）**：`ApiSymbol` SHALL 带 `face`（`Type` / `Value` / `Both`）与 `type_only` 来源位，由 AST 导出形态判定：`export function`、`export const` 的箭头 / 函数表达式为 `Value`，`export type` / `interface` 为 `Type`，`export class` / `enum` 为 `Both`，调用初始化式的 `export const` 为 `Value`。**存在性判据按 `kind + name`，不按 `face` 分叉**：type-only 路径把面收窄为 `Type` 后符号仍存在（函数 op / class 成员 / `$defs` 类型各自按 kind 认领）；`apiUndeclared` 用 `type_only` 来源位排除面收窄噪声。
+- **type-only 透传**：`export type {…}`、`{ type A }` 与 `export type *` SHALL 标 type-only；闭包递归时对声明面做 `face.type_only()` **面收窄**（`Value` / `Both` → `Type`，符号不丢弃），并把 `type_only` 置真；class 的成员与继承链同批随行（实例形状是类型承诺）。visited 键 MUST 含该模式位——同一文件以 value / type-only 两种含义到达时应各展开一次；去重时来源位取**与**（任一路径是值路径即假）。
 - **函数值三形态**：`export function`（`body` 非空且非 `declare`）、`export const` 的箭头函数与函数表达式 SHALL 产出 `Function`；名字恒取绑定名（`const f = function inner() {}` 的 `inner` 不外露）；无 body 的 ambient / overload 签名不算实现。
 - **class 公共成员**：`export class`（声明与 class 表达式）SHALL 同时产出类型符号（`Both`）与成员函数符号（`owner` = 类名）：实例 / 静态方法、构造器（映射为 `new`）、字段的函数初始化式，以及**声明成员**——`abstract` 方法、可选方法（`foo?(): T`）、`abstract` 函数类型属性与可选的函数类型属性（`foo?: () => T`；签名取方法 / `TSFunctionType` 类型注解）。`private` / `protected` / `#name` / getter / setter / computed key / `declare` 字段 / 非 `abstract` 的非可选无 body 签名（重载与 ambient）MUST NOT 进公共面。判定 SHALL 基于 AST 节点与枚举，MUST NOT 做源码文本匹配。
 - **interface 公共成员**：`export interface` SHALL 同时产出类型符号（`Type`）与成员函数符号（`owner` = interface 名）：方法签名与内联函数类型的属性签名；getter / setter / computed key / 数据属性 / 索引签名 MUST NOT 进成员面（与 class 的公共面口径一致）。
@@ -515,7 +515,7 @@
 - **具名透传带出 class 成员**：请求 `A` 时类本身与 owner 为 `A` 的成员一起入集（成员名不是导出名，不得按名字单独匹配）；`A as B` 改名 SHALL 同时改类名与成员 owner，成员名不变（继承成员同一规则）。
 - **环防键 =（目标文件, type-only 模式, 名字集）**：visited SHALL 以「目标文件 + type-only 模式 + 本次请求的名字集」为键，键命中即返回空集。MUST NOT 只用文件作键——同一目标文件的两条具名语句（本仓 `components/agent/index.tsx` 的 `export { AgentSessionView } from './agent-session-view'` 与 `export type { AgentSessionActions, AgentSessionViewProps } from './agent-session-view'`）会被互相吞掉，静默丢名字且无任何报警；模式位缺失会让先到的类型面吞掉后到的值面。
 - **终止性与确定性**：`a → b → a` 环与菱形（同一类型经两条路径到达）SHALL 由 visited 收敛，MUST NOT panic、MUST NOT 重复、MUST NOT 无限递归；终止性 MUST 由 visited 保证，MUST NOT 依赖深度上限（若实现另设上限作第二道保险，触顶 MUST NOT panic、MUST NOT 把部分面冒充完整面）。同一输入两次调用 SHALL 产出逐字相等的结果（稳定序 = 入口语句序 + 目标文件声明序，MUST NOT 依赖哈希序）。
-- **去重键 =（name, kind, owner）**：同一符号经多条路径到达 SHALL 只保留首次出现、**`face` 取并集**；`owner` 进键保证两个 class 的同名方法并存；face 并集保证 type-only 与 value 两条路径到达同一名字时，值面不被先到的类型面遮住。去重 MUST NOT 按结构（两个同名字不同类型不得合并，与「禁按结构去重」同一条纪律）。
+- **去重键 =（name, kind, owner）**：同一符号经多条路径到达 SHALL 只保留首次出现、**`face` 取并集、`type_only` 取与**；`owner` 进键保证两个 class 的同名方法并存；face 并集保证 type-only 与 value 两条路径到达同一名字时，值面不被先到的类型面遮住，来源位取与使任一路径是值路径时不再算 type-only。去重 MUST NOT 按结构（两个同名字不同类型不得合并，与「禁按结构去重」同一条纪律）。
 - **同元素约束 = owner 子树**：re-export 目标文件 SHALL 经 `scan::OwnerIndex::owner_of` 归属，仅当结果为 `Owner::Element { fqn }` 且 `fqn == element.fqn` 或以 `"{element.fqn}."` 为前缀时并入；`Owner::None` SHALL 一律跳过（MUST NOT 放行）。FQN SHALL 按 `.` 分段比较，MUST NOT 裸 `starts_with(element.fqn)`（否则 `…Components.Agent` 会误认 `…Components.AgentFoo` 为子树）。**理由**：父元素的公共面 ⊇ 可达子元素面正是 barrel 的语义，与目录型 `path` 前缀在结论上一致（不产生第二条规则分叉），MUST NOT 被读成虚增——虚增由具名名单纪律守、完备性由 `apiUndeclared` 守。故**目录型 `path` 的 barrel 元素**（本仓 12 个目录模块入口，例如 `Views.Changes` 的 `views/changes/index.ts` 聚合两个直属文件）不需要任何例外分支：入口在 `path` 之内、目标在本元素子树内，`within_path` 与 owner 子树同时成立。
 - **specifier 解析单点复用**：目标文件解析 SHALL 复用 `scan::ts::TsResolver::resolve`（就近 tsconfig 的 `baseUrl` / `paths` / 别名 / 扩展名 / index 折叠），MUST NOT 造第二份 specifier 解析。解析失败（目标在仓外 / 不在盘 / 不可解析）SHALL 静默跳过该条 re-export：MUST NOT panic、MUST NOT 记 `unresolved`（`unresolved` 只属依赖边抽取的账）。`api::extract → scan::{ts, owner}` 的内部依赖为本能力新增，与 `api/diff.rs` / `api/paths.rs` 已有的 `scan` 依赖同族——理由是「specifier 解析与文件归属各只有一个实现」。
 - **visibility 一律 `External`**：闭包内符号 SHALL 全部为 `External`（可达即公开），与 Rust 侧 `pub use` 升格的语义对齐；本能力 MUST NOT 新增 `crateOnly` / `testOnly` / `unused` 的产出路径（三值留白逐字不变）。
@@ -532,7 +532,7 @@
 | 跨元素 / 仓外 re-export | 静默跳过，**零 finding**：取数器非权威，缺口由契约面判据显示；MUST NOT 为它新增判据（避免与 `apiRefMissing` 语义重复）。`desktop-frontend-module-entry` 的同名纪律（入口只导本元素直属文件）是**代码侧**要求，两者不是同一件事：取数器放行子元素目标，代码纪律不许写出这种目标 |
 | `export default` | 不抽为 API 符号（既有纪律：对外名字由导入方决定）；只登记为继承元数据（default import 的祖先解析），不产 `Face` / 不产成员 |
 
-**预期边界（写进能力，不许口头约定）**：前端元素的真实导出面以**类型面与名面**为主——组件函数的入参是解构 props + 内联类型字面量，抽出的参数类型恒为 `Unknown`。`export function` / 箭头 / 函数表达式与 class 成员的**存在性**已可机械取数（`face` 分流），但签名形状仍不可直接落纸：本能力 MUST NOT 被读成「前端行为契约可写」，`api-op` 面在前端继续留白，`bootstrap` 对前端的价值是「名、类型面与成员名的起点」。12 个目录模块入口落地后这一边界**不变**：它们把「名面」变得可机械取数（`flow` 的 11 名、`renderers` 的 2 名一类），不使 `api-op` 面变得可写。
+**预期边界（写进能力，不许口头约定）**：前端元素的真实导出面以**类型面与名面**为主——组件函数的入参是解构 props + 内联类型字面量，抽出的参数类型恒为 `Unknown`。`export function` / 箭头 / 函数表达式与 class 成员的**存在性**已可机械取数（`kind + name`），但签名形状仍不可直接落纸：本能力 MUST NOT 被读成「前端行为契约可写」，`api-op` 面在前端继续留白，`bootstrap` 对前端的价值是「名、类型面与成员名的起点」。12 个目录模块入口落地后这一边界**不变**：它们把「名面」变得可机械取数（`flow` 的 11 名、`renderers` 的 2 名一类），不使 `api-op` 面变得可写。
 
 #### Scenario: 精确名单与通配等价
 
@@ -544,10 +544,10 @@
 - **WHEN** 夹具含 `a → b → a` 的 re-export 环，以及菱形（`entry` 同时 `export * from './l'` 与 `export * from './r'`，两者都 `export * from './leaf'`）
 - **THEN** 两次 `extract_element` 均正常返回（零 panic、零无限递归）；环内符号各出现一次、菱形里 `leaf` 的符号按 `(name, kind, owner)` 恰一条；同一输入连续两次调用结果逐字相等
 
-#### Scenario: type-only 不构成值实现
+#### Scenario: type-only 收窄为类型面（符号与成员不消失）
 
 - **WHEN** 入口写 `export type { helper, Widget } from './x'`，`./x` 导出 `export function helper()` 与 `export class Widget { run() {} }`
-- **THEN** 导出集只含 `Widget` 的 `Type` 面（`face = Type`），`helper` 与成员 `run` 零符号；把同一入口改成 `export { helper, Widget } from './x'` ⇒ `helper`（`Value`）与 `Widget`（`Both`，成员 `run` 的 owner = `Widget`）全部入集
+- **THEN** 导出集含 `helper`（`face = Type`、`type_only = true`）、`Widget`（`Type`、`type_only = true`）与成员 `run` / 隐式 `new`（`face = Type`、`type_only = true`，owner `Widget`）；把同一入口改成 `export { helper, Widget } from './x'` ⇒ `helper`（`Value`、`type_only = false`）与 `Widget`（`Both`、`false`，成员 `run` 的 owner = `Widget`）
 
 #### Scenario: class 成员随别名改名
 
@@ -564,10 +564,10 @@
 - **WHEN** 夹具为 `export interface I { run(): void }` + `export class Widget implements I { own(): void {} }`
 - **THEN** 导出集含 `I` 的 `run`（owner `I`）与 `Widget` 的 `own`（owner `Widget`），但**没有 owner `Widget` 的 `run`**——`implements` 只断言兼容性；class 要满足成员必须写在 class body 或经 `extends` 链继承
 
-#### Scenario: 继承成员不随 type-only 透传
+#### Scenario: 继承成员随 type-only 收窄面
 
 - **WHEN** 入口写 `export type { Widget } from './widget'`，`./widget` 的 `Widget extends Base` 且 Base 有方法
-- **THEN** 导出集只含 `Widget` 的 `Type` 面；own 与继承成员全部零符号（type-only 交集先于继承展开）
+- **THEN** 导出集含 `Widget`（`Type`、`type_only`）与 own / 继承成员（`face = Type`、`type_only`、owner `Widget`）；继承展开照常执行，只收窄面、不丢成员
 
 #### Scenario: 同元素约束按 owner 子树裁
 
@@ -834,7 +834,7 @@ class 实例方法的接收器 SHALL 由 `x-function.mutates` 选择，MUST NOT 
 
 - **符号键 = 元素语言的源码标识符**：顶层 `properties` 导出名、`$defs` 键、class 方法 / `x-static` / 参数名 SHALL 按元素实现语言的习惯书写（Rust `snake_case`、TS `camelCase`），生成物 SHALL 原样使用这些名字——schema 键、关系名与代码标识符三者逐字一致。跨语言大小写转换 MUST NOT 发生；类型名按各自语言习惯通常为 PascalCase，同属作者选择，不是生成器转换。
 - **数据键 = wire 名**：class / pure type 的无 `x-function` 属性键即线名；Rust 本地标识符 SHALL 由其机械派生（`camelCase` → `snake_case`；已是合法小写标识符则原样），经 serde `rename_all` / `rename` 回写线名；TS 侧原样出现。MUST NOT 出现「声明位」形态的改名（`x-key` 一类仍被「属性键与 `required` 的自洽闸」否决）：被否决的是**第二套命名的持有者**，机械派生不持有第二份真值。
-- **语言伴生名**：`<C>Protocol`（Rust）、`<C>Constructor`（TS）与函数类型别名 `<F>`（`.i.ts`）由声明名派生，不占导出名、不进模型——`<F>` 是函数键的 PascalCase 派生，导出值名仍是 schema 键（TS 元素为 camelCase）。三个伴生名 MUST NOT 与同元素已声明的类型 / class 名重名、彼此也 MUST NOT 重名；命中即写闸 `ApiError`（出路改名）。Rust 值位关键字经 `r#`（`field_ident` 单点）。
+- **语言伴生名**：`<C>Protocol`（Rust）、`<C>Constructor`（TS）与函数类型别名 `<F>`（`.i.rs` / `.i.ts`）由声明名派生，不占导出名、不进模型——`<F>` 是函数键的 PascalCase 派生，导出值名仍是 schema 键（TS 元素为 camelCase）。Rust 侧 `<F>` 是 `pub type`（消费方类型依赖的具名入口），见证行引用它。三个伴生名 MUST NOT 与同元素已声明的类型 / class 名重名、彼此也 MUST NOT 重名；命中即写闸 `ApiError`（出路改名）。Rust 值位关键字经 `r#`（`field_ident` 单点）。
 - **class 与数据双形态的命名**：同一概念既需要 class 又需要数据形状时，形状相同**直接复用 class**（生成 struct 的字段即线面），形状不同才另立 pure type；两份产物 MUST 用不同名字（同一 `api_gen` 模块同名即 `E0428`，TS 侧还会静默声明合并）。命名约定：class 保留概念名、数据形状用角色后缀（语义后缀优先，如 `Summary` / `Page`；无自然角色用 `Data`；MUST NOT 用 `Protocol` / `Constructor`）；class 仅为内部实现、数据是对外契约时反向（数据保名、class 改名）。写闸同名拒收文案 SHALL 给出「复用 class / 改名」两条出路。
 - **serde 形态自动选**：先试容器级 `#[serde(rename_all = "<候选>")]`（候选集 `camelCase` / `lowercase` / `PascalCase` / `snake_case`），任一候选能把全部本地名映射回全部契约名即采用；全不命中才逐项 `#[serde(rename = "<wire>")]`。选择是输入的函数，MUST NOT 需要作者声明。
 - **关键字位用目标语言的原生转义**：本地名命中目标语言关键字表 ⇒ Rust 侧出 `r#in` / `r#abstract`（serde 剥 `r#` 后恰为 wire 名 ⇒ 零 `rename`）。该表 MUST 是仓库唯一那张 `RUST_KEYWORDS`（`api/paths.rs`，经 `pub(crate) fn is_rust_keyword` 读取）——`emit` MUST NOT 自抄第二份关键字清单。四个不可 raw 的词（`self` / `Self` / `super` / `crate`）无法表达 ⇒ 写闸 `ApiError` 并给出路「改名」（见「接口定义文件的装载校验与写闸」）。
@@ -1505,3 +1505,19 @@ visit_value 的递归下行口（四个，不是三个）：properties.<f> / ite
 | `crates/core/archi/src/api/mod.rs` | bootstrap 草稿 | `schema_draft` 只收 `owner` 为空的符号（模块级 op / `$defs`），class 成员 / impl 方法不冒充顶层 |
 | `crates/core/archi/src/api/**` tests | 语料 | 箭头 / class 成员 / type-only / 别名 owner / dedupe owner / 语言分派出路 / bootstrap owner 过滤 |
 
+
+### 模块增量：面收窄、消费侧种类与函数类型别名（consumer-kind）
+
+- **type-only 是面收窄而非符号丢弃**：`SymbolFace::type_only` 恒归 `Type`；闭包把经 type-only 路径到达的每个符号（含 class / interface 成员、继承链成员与隐式构造器）保留并置 `ApiSymbol.type_only`。去重时来源位取与（任一路径是值路径即假）。
+- **判据面不再按 face 分叉**：`apiMissing` 按 `kind + name` 判存在（同 kind 的 `Type` 面满足 op / 成员 / `$defs` 类型）；`apiUndeclared` 排除 `type_only` 来源。TS 无编译期见证，实现存在性由契约单测兜底（已知缺口）；Rust 仍有 `const _: <F> = super::<f>` 见证。
+- **Rust 函数类型别名**：模块 function 生成 `pub type <F> = fn(…) -> …;`（唯一拼装点 `op_function_type`），见证行引用 `<F>`；消费方类型依赖 import `<F>`，`CompanionMap` 归回函数键。`<F>` 与 `.i.ts` 的同名别名同构，不占导出名、不进模型。
+- **扫描事实**：TS 逐名 `type` 标记 / Rust 值引用判据（表达式路径首段、关联项、unit / tuple 构造器；结构体字面量与方法 receiver 不算值）产出 `type_names`；glob / namespace / `export *` 标 `name_blind`；Rust `pub use` 标 `reexport` 并在漂移面按值归档（伴生类型名除外）。
+
+| 模块 | 职责 | 关键契约 |
+|------|------|----------|
+| `crates/core/archi/src/api/extract/mod.rs` | 面收窄与来源位 | `SymbolFace::type_only` → `Type`；`ApiSymbol.type_only`；继承成员与成员随行；去重取与 |
+| `crates/core/archi/src/api/extract/{ts,rust}.rs` | 构造 | 所有 `ApiSymbol` 填 `type_only: false`（由闭包置位）；Rust `Type`/`Enum` 仍 `Both` |
+| `crates/core/archi/src/api/check.rs` | 判据 | `missing_contracts` 去 face 过滤；`undeclared` 排除 `type_only`；`relation_mismatches` 只判内部 class |
+| `crates/core/archi/src/api/emit/rust.rs` | 生成物 | `op_function_type` 单点；`pub type <F>` + 见证引用（`op_witness` 不再拼类型） |
+| `crates/core/archi/src/api/naming.rs` | 伴生名 | `<F>` 在 Rust / TS 两侧同义；`companion_map` 供漂移面归一 |
+| `crates/core/archi/tests/corpus/emit/class-inline/expected/src/mod/mod.i.rs.golden` | 金样 | 函数类型别名 + 见证引用 |

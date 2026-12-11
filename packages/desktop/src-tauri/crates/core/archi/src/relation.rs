@@ -78,9 +78,40 @@ pub fn relation_detail(root: &Path, from: &str, to: &str) -> Result<ArchiRelatio
                 .into_iter()
                 .find(|contract| contract.fqn == to)
         });
-    let used = drift::edge_names_for(&edges, contract.as_ref());
+    let used_kinds = drift::edge_used_for(&edges, contract.as_ref());
+    let buckets = drift::api_buckets_by_kind(
+        &relation.apis,
+        &relation.types,
+        &used_kinds.apis,
+        &used_kinds.types,
+    );
+    let used = scan::normalize_names(
+        used_kinds
+            .apis
+            .iter()
+            .chain(&used_kinds.types)
+            .cloned()
+            .collect::<Vec<String>>(),
+    );
+    // 详情面的两桶沿用「名字并集」呈现（判定面的 `globImport` / 分种类条目在报告里）；
+    // 严格匹配的种类对账仍走 `api_buckets_by_kind`，MUST NOT 在详情面另造一套分类。
+    let used_not_declared = scan::normalize_names(
+        buckets
+            .undeclared_apis
+            .iter()
+            .chain(&buckets.undeclared_types)
+            .cloned()
+            .collect::<Vec<String>>(),
+    );
+    let declared_not_used = scan::normalize_names(
+        buckets
+            .unused_apis
+            .iter()
+            .chain(&buckets.unused_types)
+            .cloned()
+            .collect::<Vec<String>>(),
+    );
     let declared = drift::declared_names(&relation.apis, &relation.types);
-    let (used_not_declared, declared_not_used) = drift::api_buckets(&declared, &used);
     let occurrences: Vec<ArchiDriftOccurrence> = drift::occurrences_of(&edges);
 
     Ok(ArchiRelationDetail {

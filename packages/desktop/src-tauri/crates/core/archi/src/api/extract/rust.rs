@@ -797,6 +797,7 @@ fn push_type(
             ApiSymbolKind::Type | ApiSymbolKind::Enum => SymbolFace::Both,
             ApiSymbolKind::Function => SymbolFace::Value,
         },
+        type_only: false,
         params: Vec::new(),
         returns: ApiType::Unknown("()".to_owned()),
         is_async: false,
@@ -870,6 +871,7 @@ fn function_symbol_with(
         owner: owner.map(str::to_owned),
         kind: ApiSymbolKind::Function,
         face: SymbolFace::Value,
+        type_only: false,
         params,
         returns: match &sig.output {
             syn::ReturnType::Default => ApiType::Unknown("()".to_owned()),

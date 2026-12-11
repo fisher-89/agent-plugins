@@ -44,11 +44,22 @@ pub struct ImportFact {
     pub specifier: String,
     /// 声明起始行（1 起始）
     pub line: u32,
-    /// 是否 type-only（只标注，MUST NOT 因它豁免）
+    /// 语句级 type-only 标注（`import type` / 全部 specifier 带 `type`；只标注，
+    /// MUST NOT 因它豁免——逐名种类读 [`Self::type_names`]）
     pub type_only: bool,
     /// 被引入的符号名（去重 + 字典序；空 = 取不到名字——glob / `self` / default /
     /// namespace / `export *` 都不产名）
     pub names: Vec<String>,
+    /// [`Self::names`] 中按**消费侧形态**判为类型依赖的子集（去重 + 字典序）：
+    /// TS 读逐名 `type` 标记；Rust 是「未出现值引用」的名字。`names ∖ type_names`
+    /// 即值依赖。
+    pub type_names: Vec<String>,
+    /// 名字不可枚举（Rust glob / TS namespace import / `export *`）：对账时按
+    /// 「粒度不可判」处理——该元素对抑制 `declared ∖ used` 并产一条 `globImport`。
+    pub name_blind: bool,
+    /// 可见性重导出（Rust `pub use` / `pub(crate) use`；TS `export … from`）。Rust
+    /// 重导出默认按值依赖归档（伴生类型名由 drift 侧按 `companion_map` 翻成类型）。
+    pub reexport: bool,
 }
 
 impl ImportFact {
@@ -58,12 +69,23 @@ impl ImportFact {
         line: u32,
         type_only: bool,
         names: impl IntoIterator<Item = String>,
+        type_names: impl IntoIterator<Item = String>,
+        name_blind: bool,
+        reexport: bool,
     ) -> ImportFact {
+        let names = normalize_names(names);
+        let type_names: Vec<String> = normalize_names(type_names)
+            .into_iter()
+            .filter(|name| names.contains(name))
+            .collect();
         ImportFact {
             specifier,
             line,
             type_only,
-            names: normalize_names(names),
+            names,
+            type_names,
+            name_blind,
+            reexport,
         }
     }
 }
@@ -100,6 +122,12 @@ pub struct DependencyEdge {
     pub inline_ignore: Option<String>,
     /// 被引入的符号名（[`ImportFact::names`] 原样透传；空 = 取不到名字）
     pub names: Vec<String>,
+    /// 名字中按消费侧形态判为类型依赖的子集（[`ImportFact::type_names`] 原样透传）
+    pub type_names: Vec<String>,
+    /// 名字不可枚举（[`ImportFact::name_blind`] 原样透传）
+    pub name_blind: bool,
+    /// 可见性重导出（[`ImportFact::reexport`] 原样透传）
+    pub reexport: bool,
 }
 
 /// 扫描入参（观察根 + 可选文件白名单 + 配置排除 + 取消标志 + 已建好的模型元素表）。
@@ -152,6 +180,11 @@ pub fn scan(input: ScanInput<'_>) -> Result<ScanOutcome, CheckError> {
             Err(_) => continue,
         };
         if !is_source_file(&rel) {
+            continue;
+        }
+        // 生成物 `.i.*` 只作转写、不是手写消费：不从它们生产依赖事实（文件树照常
+        // 展示；谓词单点见 `is_generated_file_name`）。
+        if is_generated_file_name(&rel) {
             continue;
         }
         // ② 范围过滤（给了白名单就只留清单内的源文件；全仓口径恒 `None`）
@@ -244,6 +277,9 @@ pub fn scan(input: ScanInput<'_>) -> Result<ScanOutcome, CheckError> {
                 type_only: fact.type_only,
                 inline_ignore: inline_ignore(&source, fact.line),
                 names: fact.names,
+                type_names: fact.type_names,
+                name_blind: fact.name_blind,
+                reexport: fact.reexport,
             });
         }
     }
@@ -332,6 +368,26 @@ pub(crate) fn is_source_file(rel: &str) -> bool {
         Some((_, extension)) => SOURCE_EXTENSIONS.contains(&extension),
         None => false,
     }
+}
+
+/// 文件名是否**形如生成物**（末段 `<主干>.i.<ext>`、`ext ∈ {rs, ts, tsx, js, jsx}`、
+/// 主干非空）——生成物命名判据的**单点**（scan 的源文件枚举与孤儿扫描共用）。
+///
+/// **刻意比 [`crate::api::paths::generated_rel`] 宽**：落点只产 `.rs` / `.ts`，本判据
+/// 要**发现**历史遗留的 `.i.tsx` / `.i.js`——它们是应当清理的旧生成物。
+///
+/// **扫描面 MUST NOT 从生成物生产依赖事实**：`.i.*` 的 `pub use` / `export type` 是
+/// 生成器对 `$defs` 的转写，不是手写消费；把它当事实会让每个透明条目变成一条值边，
+/// 也会与消费方自己的 import 重复计数。文件树仍可展示它们（遍历入口不变）。
+pub(crate) fn is_generated_file_name(name: &str) -> bool {
+    if !is_source_file(name) {
+        return false;
+    }
+    let Some((stem, _)) = name.rsplit_once('.') else {
+        return false;
+    };
+    stem.rsplit_once('.')
+        .is_some_and(|(module, marker)| marker == "i" && !module.is_empty())
 }
 
 /// 路径归一为 repo 相对 POSIX 形态（`\` → `/`、剥前导 `./`）。供文件树复用：

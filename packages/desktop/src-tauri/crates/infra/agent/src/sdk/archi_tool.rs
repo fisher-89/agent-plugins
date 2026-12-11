@@ -1043,10 +1043,8 @@ kind = "__KIND__"
 
 # doc：约定字段（零判据读者）：常规只有 api = none 的元素会写，写了不报、指不到不报
 # doc = "./openspec/specs/example/spec.md"
-
 # summary：一行摘要
 # summary = "一句话说明本元素负责什么"
-
 # metadata：选填自由表（字符串 → 字符串）——值 MUST 是字符串（数字 / 布尔等非字符串值被拒）；
 #           子表与内联表等价（[element."X".metadata] 写在已声明元素之后零诊断；成为唯一声明才缺 kind）
 # metadata = { owner = "team-x", layer = "core" }
@@ -1057,13 +1055,15 @@ kind = "__KIND__"
 # to = "App.Dependency"
 # desc = "为什么依赖"
 # apis = ["ExportedName"]
-# apis：选填名字清单（可留空 = 不声明 API 粒度）——只写名字（禁签名 / 类型形状 / `::` 限定路径 / 空白）；
+# apis：值依赖名清单（可留空 = 不声明粒度）——只写名字（禁签名 / 类型形状 / `::` / 空白）；
+#       种类按消费侧判：TS 具名 import/export 无 `type`；Rust 值命名空间引用（`f()` / `C::assoc()` / unit 构造器；`pub use` 暂按值）；
 #       逐项非空、同名不重复；`apis = []` 与省略同义（显式空数组被拒）；生成物面留空，差额看 archi_drift
 
 # types = ["TypeName"]
-# types：选填名字清单（可留空 = 不声明类型粒度；与 apis 可同时非空）——只写名字，禁签名 / 类型形状 / `::` / 空白；
-#        逐项非空、同名不重复；`types = []` 与省略同义（显式空数组被拒）；
-#        与 apis 撞名被拒（同名只能留在其中一张清单）；生成物面留空，差额看 archi_drift
+# types：类型依赖名清单（可留空 = 不声明类型粒度；与 apis 可同时非空）——只写名字，禁签名 / 类型形状 / `::` / 空白；
+#        种类按消费侧判：TS 写 `import type` / specifier `type` / `export type`；Rust 无值引用；不一致时改代码（补 `type`）；
+#        逐项非空、同名不重复；`types = []` 与省略同义（显式空数组被拒）；与 apis 撞名被拒（同名只能留在其中一张）；
+#        glob / namespace / `export *` 产 globImport warning；生成物面留空，差额看 archi_drift
 "#;
 
 /// 按 kind 出草稿（占位替换单点；草稿含注释行与一行实值 `kind`）。

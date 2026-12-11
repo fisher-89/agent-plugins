@@ -574,13 +574,13 @@ fn archi_element_definition() -> ToolDefinition {
                                 "type": "array",
                                 "maxItems": WRITE_LIMITS.relation_apis,
                                 "items": { "type": "string", "maxLength": WRITE_LIMITS.relation_api },
-                                "description": "关系的 apis（只写名字）：省略 = 不动，[] = 清键"
+                                "description": "关系的 apis（值依赖名，只写名字；TS 具名 import/export 无 `type` 标记 / Rust 值引用）：省略 = 不动，[] = 清键"
                             },
                             "types": {
                                 "type": "array",
                                 "maxItems": WRITE_LIMITS.relation_types,
                                 "items": { "type": "string", "maxLength": WRITE_LIMITS.relation_api },
-                                "description": "关系的 types（只写名字，类型 / 定义符号）：省略 = 不动，[] = 清键"
+                                "description": "关系的 types（类型依赖名，只写名字；TS `import type` / specifier `type` / Rust 无值引用）：省略 = 不动，[] = 清键"
                             },
                             "action": {
                                 "type": "string",
@@ -658,13 +658,13 @@ fn archi_relation_definition() -> ToolDefinition {
                     "type": "array",
                     "maxItems": WRITE_LIMITS.relation_apis,
                     "items": { "type": "string", "maxLength": WRITE_LIMITS.relation_api },
-                    "description": "关系的 apis（只写名字）：省略 = 不动，[] = 清键"
+                    "description": "关系的 apis（值依赖名，只写名字；TS 具名 import/export 无 `type` 标记 / Rust 值引用）：省略 = 不动，[] = 清键"
                 },
                 "types": {
                     "type": "array",
                     "maxItems": WRITE_LIMITS.relation_types,
                     "items": { "type": "string", "maxLength": WRITE_LIMITS.relation_api },
-                    "description": "关系的 types（只写名字，类型 / 定义符号）：省略 = 不动，[] = 清键"
+                    "description": "关系的 types（类型依赖名，只写名字；TS `import type` / specifier `type` / Rust 无值引用）：省略 = 不动，[] = 清键"
                 },
                 "expect": {
                     "type": "string",

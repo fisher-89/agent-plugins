@@ -130,7 +130,7 @@
 - **第三条降级必须是机械判据**：判「引入方零跨元素 import 事实」SHALL 只读本次扫描的 import 事实集，MUST NOT 按语言 / 目录 / 元素 `kind` / 模型来源做启发式。
 - **②/②ᵃ 永不进 `errors`（逐字保留）**：「有实现无声明」是读数而非欠债。
 - **两条新判据同属 P2（读数）**：范围交叉是「半成品 / 存量」，归属仍能给出唯一答案（最长前缀）⇒ 不进 `passed`；`pathRules` 的 `off` 只关报告、不改判定（归属仍按最长前缀）。
-- **处置层的派生单点**：每条判据的**处置落点层**（拓扑 / 登记）SHALL 由 `drift/report.rs` 的 `FixScope` 八值 + `layer()` 单点派生（`drift_fix_scope` / `api_fix_scope` 两张薄壳）。两条 MUST NOT：**MUST NOT 按报告的桶推断落点**；**MUST NOT 在本能力新增相位名或写权表述**。`siblingOverlap` / `ancestorContainment` 的 scope 均为 `Path`（登记层）。
+- **处置层的派生单点**：每条判据的**处置落点层**（拓扑 / 登记）SHALL 由 `drift/report.rs` 的 `FixScope` 九值 + `layer()` 单点派生（`drift_fix_scope` / `api_fix_scope` 两张薄壳）。两条 MUST NOT：**MUST NOT 按报告的桶推断落点**；**MUST NOT 在本能力新增相位名或写权表述**。`siblingOverlap` / `ancestorContainment` 的 scope 均为 `Path`（登记层）。
 - **元素事实的判据 SHALL 与契约判据同源**：`element_has_code` = 元素 `path` 下存在至少一个源文件（单点函数）。本能力 MUST NOT 另写一份（不读 `entry`、不编译、不按 `matched[]` 是否非空推断）。
 - **「判不了」的降级信号 SHALL 单点取自 `scan.unresolved[]`**。
 - **前置机制：归属面覆盖全部 `path` 非空元素**（逐字保留）：命中唯一最长前缀即归属该元素，与元素档位无关；`scan.matched[]` 因此非空、`unmatchedFiles[]` 只剩真正无元素认领的文件。
@@ -188,7 +188,7 @@
 #### Scenario: ambiguousOwner 已退役
 
 - **WHEN** 在任一模型上跑全量检查并审查源码
-- **THEN** `kind = ambiguousOwner` 零命中（报告与源码两处）；`ArchiDriftKind::ALL` 恰八值且不含它；把两元素写成同根 ⇒ 模型在装载期停摆（`duplicatePath`），MUST NOT 落成 drift 条目
+- **THEN** `kind = ambiguousOwner` 零命中（报告与源码两处）；`ArchiDriftKind::ALL` 恰九值且不含它；把两元素写成同根 ⇒ 模型在装载期停摆（`duplicatePath`），MUST NOT 落成 drift 条目
 
 ### Requirement: 豁免两层与留痕
 
@@ -297,8 +297,8 @@
 - **`occurrences` 聚合**：同元素对的全部命中点聚合在一条记录内（按 `(from, to)` 聚合，逐条带 `file` / `line` / `specifier` / `typeOnly`），不按行铺开。**无元素对的条目**，其聚合粒度按判据自身的事实单位：`noPath` 按元素、`pathNotFound` 按单条 `path`、`siblingOverlap` / `ancestorContainment` 按**元素对**（每条带双方 FQN 与两条范围）——MUST NOT 退化成按文件铺开。原 `ambiguousOwner` 的「按候选集聚合」口径随该 kind 退役，MUST NOT 保留空壳。
 - **`suppressed` 必留痕**：豁免不等于不存在——保留被抑制条目 + 理由 + 来源，豁免了什么才可审计。
 - **`modelHash`**：`graph/model/*.toml` 聚合哈希（文件名 + 字节累加，不含父目录）；本变更**六行模型字节改动**（`kind` / `entry`）⇒ `modelHash` 必变，MUST NOT 写成「逐字不变」。
-- **词汇封闭且单点**：报告自带**三组**封闭词汇——`status`（五值）、漂移条目 `kind`（**八值**：`undeclaredDependency` / `undeclaredApi` / `pathNotFound` / `noPath` / `unfulfilledDeclaration` / `unusedDeclaration` / **`siblingOverlap`** / **`ancestorContainment`**；`ALL` 八值，两新值末位追加、`ambiguousOwner` 净删除）、契约判据 `kind`（`ArchiApiFindingKind` **十一值**）。报告词汇 MUST NOT 复用既有 DTO 词汇：`DiagnosticKind`（结构诊断十一类）与 `EdgeMark` / `NodeMark`（画布标记）语义面各不相同。
-- **`version`**：报告结构版本号 SHALL 走显式兼容说明（`1` 无 `apiFindings`；`2` 有该字段但 `status` 不读它；`3` 纳管口径进 `status`；`4` 移除 `observations` 并将 `ArchiObservationKind` 并入漂移词汇组）。**本变更零版本递增**：漂移 `kind` 的增删是**词汇面**变化（八值），报告字段面逐字不变 ⇒ `version` 仍为 `4`；消费方对未知 `kind` 的处理沿用开放词表纪律（前端 chip 由数据聚合、空组不渲）。
+- **词汇封闭且单点**：报告自带**三组**封闭词汇——`status`（五值）、漂移条目 `kind`（**九值**：`undeclaredDependency` / `undeclaredApi` / `pathNotFound` / `noPath` / `unfulfilledDeclaration` / `unusedDeclaration` / **`siblingOverlap`** / **`ancestorContainment`** / **`globImport`**；`ALL` 九值，新值末位追加、既有值位置不变）、契约判据 `kind`（`ArchiApiFindingKind` **十一值**）。报告词汇 MUST NOT 复用既有 DTO 词汇：`DiagnosticKind`（结构诊断十一类）与 `EdgeMark` / `NodeMark`（画布标记）语义面各不相同。
+- **`version`**：报告结构版本号 SHALL 走显式兼容说明（`1` 无 `apiFindings`；`2` 有该字段但 `status` 不读它；`3` 纳管口径进 `status`；`4` 移除 `observations` 并将 `ArchiObservationKind` 并入漂移词汇组）。**本变更零版本递增**：漂移 `kind` 的增删是**词汇面**变化（九值），报告字段面逐字不变 ⇒ `version` 仍为 `4`；消费方对未知 `kind` 的处理沿用开放词表纪律（前端 chip 由数据聚合、空组不渲）。
 - **处置层是进程内派生态，不进报告**：`FixScope`（**九值**：`elementExists` / `kind` / `hierarchy` / `relation` / `relationApis` / `path` / `entry` / `schema` / `doc`——枚举本身零增删，删的是映射行）与 `FixTarget`（二值）SHALL 落在 `drift/report.rs`——**零 `Serialize`、零 `specta::Type`、零绑定、零报告 JSON 键**。派生 SHALL 走两张薄壳 `drift_fix_scope(ArchiDriftKind)`（**八行**：删 `ambiguousOwner` 一行，`siblingOverlap` / `ancestorContainment` 各加一行 `Path`）与 `api_fix_scope(ArchiApiFindingKind)`（十一行）。**本枚举 MUST NOT 表达相位**。
 - **`scan` 三面按条目级账目验收**（逐字沿用）：`scan.scannedFiles` / `scan.unmatchedFiles[]` / `scan.excluded[]` 是事实面的直接投影；本变更的归属面变化（`.i` entry-keyed）SHALL 作为验收证据留痕，MUST NOT 用计数相等充当「判定面零变化」的证据。
 
@@ -310,12 +310,12 @@
 #### Scenario: 报告词汇与 DTO 词汇互不混用
 
 - **WHEN** 审查报告 `kind` 词汇与 `desktop-archi-model` 的 `DiagnosticKind` / `EdgeMark` / `NodeMark`
-- **THEN** 各词汇组各自单点定义、互不复用；报告结构模块为 `status`、漂移条目与契约判据各持一份 `ALL` 常量；`ambiguousOwner` 在漂移组零命中（八值）
+- **THEN** 各词汇组各自单点定义、互不复用；报告结构模块为 `status`、漂移条目与契约判据各持一份 `ALL` 常量；`ambiguousOwner` 在漂移组零命中（九值）
 
 #### Scenario: 处置层零线面
 
 - **WHEN** 审查 `drift/report.rs` 的 `FixScope` / `FixTarget` 与报告 JSON
-- **THEN** 两者无 `Serialize` / `specta::Type` 派生、在 `src/types/generated/**` 与绑定注册表零命中、在任何报告 JSON 里零键；`FixTarget::ALL` 恰二值并与 `as_str` 双向对拍；`drift_fix_scope` 的八行与 `ArchiDriftKind::ALL` 八值逐值相等（新增 kind 未补映射即编译期红）
+- **THEN** 两者无 `Serialize` / `specta::Type` 派生、在 `src/types/generated/**` 与绑定注册表零命中、在任何报告 JSON 里零键；`FixTarget::ALL` 恰二值并与 `as_str` 双向对拍；`drift_fix_scope` 的九行与 `ArchiDriftKind::ALL` 九值逐值相等（新增 kind 未补映射即编译期红；`globImport` → `Relation`）
 
 #### Scenario: modelHash 随模型变化
 
@@ -340,7 +340,7 @@
 #### Scenario: 观察项字段离场
 
 - **WHEN** 审阅任一 `version = 4` 报告的键集
-- **THEN** 零 `observations` 键；`errors[]` 的 `kind` 取值面含 `unfulfilledDeclaration` / `unusedDeclaration`；`ArchiObservationKind` 在 crate、bindings、前端三处零命中；`ArchiDriftKind::ALL` 长度恰 8
+- **THEN** 零 `observations` 键；`errors[]` 的 `kind` 取值面含 `unfulfilledDeclaration` / `unusedDeclaration`；`ArchiObservationKind` 在 crate、bindings、前端三处零命中；`ArchiDriftKind::ALL` 长度恰 9
 
 #### Scenario: 两份资产的读书与状态词的互动
 
@@ -495,48 +495,55 @@
 
 ### Requirement: 依赖 API 两桶对账与求差单点
 
-判定域 SHALL 提供一份**求差纯函数**，供两处消费面共用（漂移对账与 IPC 命令面 `archi_relation`），MUST NOT 存在第二份求差实现：
+判定域 SHALL 提供**逐名种类**的对账纯函数，供两处消费面共用（漂移对账与 IPC 命令面 `archi_relation`），MUST NOT 存在第二份求差实现：
 
 ```text
 api_buckets(declared: &[String], used: &[String]) -> (Vec<String>, Vec<String>)
   → (used ∖ declared, declared ∖ used)        两侧各自去重 + 字典序
+api_buckets_by_kind(declared_apis, declared_types, used_apis, used_types) -> KindBuckets
+  → 两种类各调一次 api_buckets，装成「值未声明 / 类型未声明 / apis 未用 / types 未用」四桶
 ```
 
-- **输入口径**：`declared` = 某条 `[[relation]]` 的模型 `apis ∪ types`（两张清单皆空 = 未声明；并集由 `declared_names` 单点装配，`apis` 在前、`types` 在后、各自原文序）；`used` = 该元素对的扫描事实名（`DependencyEdge.names` 按元素对聚合、去重后的并集），**先经伴生名映射**（见下条）。比对 SHALL **逐字符**（MUST NOT 大小写折叠、MUST NOT 驼峰归一——否则判定侧常驻第二处映射规则）。
-- **伴生名映射（`<C>Protocol` / `<C>Constructor` → `<C>`、`<F>` → `<f>`，单点）**：`.i.*` 生成文件不产 import 事实；消费者 import 的 `<C>Protocol`（Rust）与 `<C>Constructor`（TS 类型）是 class 的语言内伴生声明，SHALL 归到目标元素的公共 class 名；`<F>` 是 `.i.ts` 的函数类型别名，SHALL 归到函数键。映射**由声明名显式派生**（`naming::companion_map`，MUST NOT 大小写反推），class 只覆盖 `public_classes`（未导出的内部 class 伴生名不是公共关系名，跨元素使用由 `apiRelationMismatch` / `apiRefMissing` 判）；值符号沿用 schema 键原文，不参与映射（无跨语言大小写转换）。映射函数是 `edge_names_for` 单点，drift 对账与 `archi_relation` 详情共用，MUST NOT 各写一份。映射后的名字集合仍去重 + 字典序；目标无契约时原样返回。
-- **两侧对称去重**：同一名字在多文件命中只算一项；输出 SHALL 为稳定字典序，使两消费面对同一元素对输出逐字相同、报告可逐字 diff。
-- **`used` 是 under-approx（已知上限三条，显式登记）**：① Rust 方法调用不可见（`use ... CancelFlag` + `flag.is_set()` 只产 `CancelFlag`）；② 内联限定路径（`exec::SystemCommand::bare(..)` 未写 `use`）不产名；③ **观察根无 workspace 清单时 Rust 事实为零**（本仓现状：清单在 `packages/desktop/src-tauri/Cargo.toml`，crate 发现只读 `root/Cargo.toml` ⇒ 49 条后端关系零事实）。三条都只影响「看得见多少」，MUST NOT 被读成「依赖不存在」。
-- **`declared ∖ used` 的两种成因不可机械分辨（显式豁免「一个值一种成因」）**：(a) 真没用；(b) 写错或看不见。本能力在既有纪律「同一个值 MUST NOT 承载两种缺口」上**显式豁免这一处**——理由是取数面是 under-approx、下限不得靠猜（把 (b) 判红就是假阳）。补偿三条：① 该桶**只落 `observations[]`**，永不进 `status` / `passed`；② 条目 `message` SHALL **并列**两种可能（「可能已不再依赖，也可能名字写错或该依赖以方法调用 / 内联限定路径 / glob 形态存在而扫描看不见」），MUST NOT 只写「没用」；③ 呈现面（`desktop-archi-canvas` 的关系面板）同款并列。
-- **`used ∖ declared` 才是有证据的一侧**：import 是硬事实——模型写了 `apis` / `types` 却用了两张清单外的名字，即可按引入方档位报出（语义与定级见「三类漂移与定级只看引入方」）。
-- **零噪声边界**：关系省略 `apis` 与 `types`（或空数组不被接受）⇒ 两桶皆空、报告零新增条目；至少一张清单非空但该元素对零事实 ⇒ 只有 `declared ∖ used` 一桶（另一侧本就为空）。
-- **事实面 kind-blind，故只按并集求差**：Rust `use` 不区分值 / 类型，TS 的 `typeOnly` 也只是语句级信号——逐名种类错位（类型名写进 `apis` 等）不在本口径的可见范围内，MUST NOT 用单张清单求差制造「另一张清单全未声明」的假阳。
-- **`declared ∖ used` 的文案按来源清单分组**：`apis` 与 `types` 在解析期已互斥（跨清单同名拒收），故每个未用名可唯一归属；`message` SHALL 形如「apis 中 A / B；types 中 T」，只出非空组。
+- **输入口径**：`declared_apis` / `declared_types` = 关系的两张清单；`used_apis` / `used_types` = 该元素对的**消费侧种类事实**（`edge_used_for` 单点：逐 edge 的 `type_names` + `reexport` + 伴生名映射，值优先聚合）。比对 SHALL **逐字符**（MUST NOT 大小写折叠、MUST NOT 驼峰归一）。
+- **值 / 类型是消费侧种类**：TS 读逐名 `type` 标记（`import type` / specifier `type` / `export type`）；Rust 的导入名出现在**值命名空间**（表达式路径首段 `f()` / `C::assoc()` / `C::CONST` / `E::Variant`、tuple / unit 构造器）即值依赖，否则类型依赖。**提供方 symbol 类别不参与**：公共 class 可进任一清单，`x-class` / `x-function` 不再是 `apis` 的独占者。
+- **伴生名映射（`<C>Protocol` / `<C>Constructor` / `<F>` → 声明名，单点）**：种类在归一**之前**判定——`<F>` 是类型；`pub use` / `export` 的伴生类型名仍是类型，普通重导出按值（Rust 临时约定）。`.i.*` 生成文件不产 import 事实（scan 排除其作为源文）；消费方 import `.i` 的事实保留，`to` 归属由 generated 索引命中元素。
+- **严格匹配**：`used_apis ∖ declared_apis` 与 `used_types ∖ declared_types` **各**产一条 `undeclaredApi`（文案点名「值依赖 / 类型依赖」与清单）；`declared_apis ∖ used_apis` 与 `declared_types ∖ used_types` **各**产一条 `unusedDeclaration`（文案点名「apis 中 / types 中」）。种类错位（类型名写进 `apis`）会同时产「apis 未用」与「类型未声明」两条——这是严格匹配的预期代价，MUST NOT 用并集求差掩盖。
+- **值优先**：同一名字在任一事实里被值使用 ⇒ 归 `apis`，从 `types` 移除；关系清单是二选一（跨清单同名解析期已拒收）。
+- **名字不可枚举**：`use foo::*` / `import * as` / `export *` 产零名事实并标 `name_blind`；该元素对**抑制** `declared ∖ used` 两桶，并产一条 `globImport` warning（导引改写具名 import），MUST NOT 把目标全部导出名当作 used 制造假阳。
+- **零噪声边界**：关系省略 `apis` 与 `types` ⇒ 零新增条目；至少一张清单非空但该元素对零事实 ⇒ 只有 `declared ∖ used`。
+- **`used` 是 under-approx（已知上限四条）**：① Rust 宏展开生成的值引用不可见；② 内联限定路径（未写 `use`）不产名；③ 观察根无 workspace 清单时 Rust 事实为零；④ 名字不可枚举的 import 不逐名对账（`globImport` 单列）。四条只影响「看得见多少」，MUST NOT 被读成「依赖不存在」。
+- **`declared ∖ used` 的文案 SHALL 并列两种成因**（「可能已不再依赖」/「名字写错或该依赖以宏展开 / 内联限定路径等扫描看不见的形态存在」），MUST NOT 只写「没用」；档位仍按元素是否有代码派生（有代码 ⇒ `errors`，降级 ⇒ `warnings`）。
 - **不缓存、不落盘、不进报告字段**：本函数是纯计算；`used` 的取样成本由消费面自负（命令面按需、drift 面复用既有一次扫描），MUST NOT 引入跨调用缓存。
 
 #### Scenario: 求差逐例
 
-- **WHEN** 依次以 `(declared, used)` = `([] , [])` / `(["A","B"], ["A","B"])` / `(["A","B"], ["A"])` / `(["A"], ["A","B"])` / `(["B","A","A"], ["B","A"])` 调用
-- **THEN** 依次得 `([] , [])` / `([] , [])` / `([] , ["B"])` / `(["B"], [])` / `([] , [])`；输出两侧恒字典序、重复项恒合并（模型侧重复本应由 `apis` 值面拒收，此例只证函数自身稳健）
+- **WHEN** 依次以 `(declared, used)` = `([] , [])` / `(["A","B"], ["A","B"])` / `(["A","B"], ["A"])` / `(["A"], ["A","B"])` / `(["B","A","A"], ["B","A"])` 调用 `api_buckets`
+- **THEN** 依次得 `([] , [])` / `([] , [])` / `([] , ["B"])` / `(["B"], [])` / `([] , [])`；输出两侧恒字典序、重复项恒合并
 
 #### Scenario: 两消费面同源
 
 - **WHEN** 对同一 `(root, from, to)` 分别经 `drift::check` 的对账与 `archi_relation` 命令取两桶
-- **THEN** 两侧的 `used ∖ declared` / `declared ∖ used` 逐名相同；源码审查显示两处都只调 `declared_names`（并集）与 `api_buckets`，无第二份 `contains` / 集合差实现
+- **THEN** 两侧的逐名种类事实与四个严格桶逐名相同；源码审查显示两处都只调 `edge_used_for` 与 `api_buckets_by_kind`，无第二份 `contains` / 集合差实现；详情面的 `usedNotDeclared` / `declaredNotUsed` 是严格桶的并集
 
-#### Scenario: types 参与并集对账
+#### Scenario: 种类严格匹配（值 / 类型各进各桶）
 
-- **WHEN** 某关系写 `apis = ["A"]`、`types = ["T"]`，代码对该元素对用了 `A`、`T` 与 `B`
-- **THEN** 产出恰一条 `warnings[]`（`kind = undeclaredApi`），`message` 只点名 `B`（`A` / `T` 均不落未声明桶）且写「apis / types 之外的名字」；`declared ∖ used` 为空。另一形态（`types` 的名字未出现）在 `unusedDeclaration` 的 `message` 里按来源清单点名（「types 中 …」）
+- **WHEN** 某关系写 `apis = ["A"]`、`types = ["T"]`，代码对 `A` 与 `B` 做值 import、对 `T` 做 `import type`
+- **THEN** 产出恰一条 `undeclaredApi`（值依赖，点名 `B`）且零 `unusedDeclaration`；`T` 不落未声明桶。把 `T` 改成普通值 import ⇒ 同时产「值依赖 `T` 未在 apis 声明」与「types 中 `T` 未用」两条
+
+#### Scenario: 名字不可枚举产 globImport 并抑制声明没用
+
+- **WHEN** 关系写 `apis = ["A", "B"]`，代码用 `import * as ns from '…'`（或 Rust `use …::*`）
+- **THEN** 产出恰一条 `globImport` warning（`warnings[]`、P2），该元素对零 `unusedDeclaration`；把 `import * as` 改成具名 import 后本 finding 消失、按具名事实严格对账
 
 #### Scenario: 两清单皆省略零噪声
 
 - **WHEN** 模型所有关系的 `apis` 与 `types` 均省略，跑一次全量检查
-- **THEN** `errors` / `warnings` / `observations` 与不加本能力时逐字段相同（零 `undeclaredApi`、零 `unusedDeclaration`）
+- **THEN** `errors` / `warnings` 与不加本能力时逐字段相同（零 `undeclaredApi`、零 `unusedDeclaration`、零 `globImport`）
 
-#### Scenario: 事实面为零时只留观察项且文案并列两种成因
+#### Scenario: 事实面为零时声明没用落降级档且文案并列两种成因
 
 - **WHEN** 某后端关系写了 `apis = ["SystemCommand"]`，而观察根无 workspace 清单（Rust 事实面为零）
-- **THEN** 报告产出恰一条 `observations[].kind = unusedDeclaration`（`errors` / `warnings` 零新增、`status` / `passed` 不变）；其 `message` 同时含「可能已不再依赖」与「名字写错或扫描看不见」两种可能，MUST NOT 只写「没用」
+- **THEN** 报告产出恰一条 `unusedDeclaration`（`warnings[]`，P3 降级档；`status` / `passed` 不被它阻断）；其 `message` 同时含「可能已不再依赖」与「名字写错或扫描看不见」两种可能，MUST NOT 只写「没用」
 
 ### Requirement: 单文件哈希（写面乐观锁粒度）
 
@@ -868,3 +875,30 @@ api_buckets(declared: &[String], used: &[String]) -> (Vec<String>, Vec<String>)
 | 门禁 | `ArchiCheck` 步的 `status` / `passed` 语义零改动；反馈取段随 `drift_fix_scope` 八行对表（见 `desktop-archi-gate`） |
 | 报告落盘 | 号 / 目录 / 淘汰纪律零改动 |
 
+
+### 模块增量：消费侧依赖种类与严格对账（relation-consumer-kind）
+
+关系的 `apis` / `types` 从「提供方 symbol 类别」改为**消费侧依赖种类**：值依赖进 `apis`，类型依赖进 `types`；公共 class 可进任一清单，`x-class` / `x-function` 不再独占 `apis`。扫描事实带逐名种类，漂移对账按两张清单**严格匹配**。
+
+- **扫描事实**：`ImportFact` / `DependencyEdge` 增 `type_names`（`names` 的类型子集）、`name_blind`（glob / namespace / `export *`）、`reexport`（Rust `pub use` / TS `export … from`）。TS 逐名读 `import_kind` / `export_kind`；Rust 以表达式路径首段判值引用（方法调用 receiver 不追类型、结构体字面量算类型），别名按本地名回溯。
+- **`.i.*` 排除**：`scan` 的源文件枚举用 `is_generated_file_name`（与孤儿扫描同一谓词）跳过生成物；消费方 `import` 生成物的事实保留。
+- **严格对账**：`edge_used_for` 先判种类再套 `companion_map`，值优先聚合；`api_buckets_by_kind` 各调一次 `api_buckets` 产出四桶。`undeclaredApi` 与 `unusedDeclaration` 各按种类出条目，文案点名「值依赖 / 类型依赖」与来源清单。`globImport` 为新增 P2 warning，`drift_fix_scope` → `Relation`。
+- **检查面**：`apiMissing` 按 `kind + name` 判存在，不按 `face` 分叉（type-only 面收窄后同 kind 仍算实现）；`apiUndeclared` 排除 `type_only` 来源符号；`relation_mismatches` 只判内部 class 不可作关系名，公共 class 进 `types` 合法。**已知缺口**：TS 无编译期见证，脚本不再保证实现存在性，由基于接口定义的契约单测兜底（Rust 仍有 `const _: <F> = super::<f>` 见证）。
+- **生成物**：Rust 模块 function 增 `pub type <F> = fn(…) -> …;` 伴生类型别名，见证行引用别名（与 `.i.ts` 的 `export type <F>` 同构）；消费方类型依赖可 import `<F>`，`companion_map` 归回函数键。
+- **呈现**：API 面板的依赖角标经 `callersOf` 按名字合并 `apis` 与 `types`（同一 `from` 去重 + `localeCompare`），不再按目标符号组固定查一张表。
+
+| 模块 | 职责 | 关键契约 |
+|------|------|----------|
+| `crates/core/archi/src/scan/mod.rs` | 事实模型与枚举 | `ImportFact` / `DependencyEdge` 四新字段；`.i.*` 源文件排除；`is_generated_file_name` 谓词迁入 scan |
+| `crates/core/archi/src/scan/ts.rs` | TS 逐名种类 | 逐名 `type` 标记进 `type_names`；namespace / `export *` 标 `name_blind`；`export … from` 标 `reexport` |
+| `crates/core/archi/src/scan/rust.rs` | Rust 值引用判据 | `ValueRefs` 访客（syn `visit`）；别名按本地名回溯；`pub use` 按值（reexport 标记）；glob 标 `name_blind` |
+| `crates/core/archi/src/drift/mod.rs` | 种类装配与严格对账 | `UsedKinds` / `edge_used_for` / `KindBuckets` / `api_buckets_by_kind`；`globImport` finding；declared ∖ used 在两桶各出一条 |
+| `crates/core/archi/src/drift/report.rs` | 词汇 | `ArchiDriftKind::GlobImport`（末位，`ALL` 九值）；`drift_severity` P2 warn；`drift_fix_scope` → `Relation` |
+| `crates/core/archi/src/relation.rs` | 详情面 | 四严格桶的并集进既有 `usedNotDeclared` / `declaredNotUsed` 字段（字段面零扩张） |
+| `crates/core/archi/src/api/extract/mod.rs` | 面收窄 | `SymbolFace::type_only` → 恒 `Type`；`ApiSymbol.type_only` 来源标记；成员与继承随类型面入集 |
+| `crates/core/archi/src/api/check.rs` | 检查面 | `apiMissing` 去掉 face 过滤；`apiUndeclared` 排除 type-only 来源；`relation_mismatches` 允许公共 class 进 `types` |
+| `crates/core/archi/src/api/emit/rust.rs` | 生成物 | `op_function_type` 单点；`pub type <F>` + 见证引用；`constructible` 见证不变 |
+| `packages/desktop/src/views/architecture/lib/surface-usage.ts` | 入向反查 | `callersOf` 合并两张清单；`surfaceUsage` 两表保留 |
+| `packages/desktop/src/views/architecture/components/dashboard/api-panel.tsx` | 面板 | 查表改 `callersOf`，组别不再决定查哪张表 |
+| `crates/core/archi/tests/corpus/drift/types-reconciliation/**` | 金样 | 消费方改 `import type` 后按严格种类重写；`api-declared-not-used` 文案随动 |
+| `crates/core/archi/tests/corpus/emit/**` | 金样 | Rust function 别名 + 见证引用形态 |

@@ -12,7 +12,7 @@ import {
 import type { ArchiInterfaceAsset, ArchiRelation } from '@/types/generated/bindings';
 
 import { shortName } from '../../lib/fqn';
-import { surfaceUsage, type SurfaceUsage } from '../../lib/surface-usage';
+import { callersOf, surfaceUsage, type SurfaceUsage } from '../../lib/surface-usage';
 
 export interface ApiPanelProps {
   /** 接口摘要载荷（元素详情未回 / 无接口资产时为 null） */
@@ -29,18 +29,17 @@ export interface ApiPanelProps {
   onFocus: (fqn: string) => void;
 }
 
-/** 一组接口键名的渲染规格：组序即数组序（操作 → 类型 → 透传），`table` 是查表的那一侧。 */
+/** 一组接口键名的渲染规格：组序即数组序（操作 → 类型 → 透传）。 */
 interface GroupSpec {
   /** 载荷数组（也作 `data-group`） */
   key: 'ops' | 'types' | 'reexports';
   label: string;
-  table: keyof SurfaceUsage;
 }
 
 const GROUPS: GroupSpec[] = [
-  { key: 'ops', label: '操作', table: 'apis' },
-  { key: 'types', label: '类型', table: 'types' },
-  { key: 'reexports', label: '透传', table: 'types' },
+  { key: 'ops', label: '操作' },
+  { key: 'types', label: '类型' },
+  { key: 'reexports', label: '透传' },
 ];
 
 /** 分段的外壳（四态共用）：滚动容器 + 占位块同款内边距。 */
@@ -148,7 +147,6 @@ function GroupLayer({
   onFocus: (fqn: string) => void;
 }): React.JSX.Element {
   const names = asset[group.key];
-  const table = usage[group.table];
   return (
     <div className="flex flex-col" data-group={group.key} data-testid="archi-api-group">
       <Collapsible>
@@ -171,7 +169,7 @@ function GroupLayer({
         <CollapsibleContent className="flex flex-col">
           {names.map((name) => (
             <NameRow
-              callers={table.get(name) ?? []}
+              callers={callersOf(usage, name)}
               fqn={fqn}
               key={name}
               name={name}

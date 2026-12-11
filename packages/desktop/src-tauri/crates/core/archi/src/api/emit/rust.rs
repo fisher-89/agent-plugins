@@ -42,9 +42,9 @@ use serde_json::{Map, Value};
 use super::{
     declared_ops, def_entry, local_defs, notice_lines, reexport_defs, EmitTarget, ModuleRef,
 };
-use crate::api::contract::{is_constructor, Contract, ContractOp, X_CONSTRUCTOR, X_STATIC};
+use crate::api::contract::{Contract, ContractOp, X_CONSTRUCTOR, X_STATIC};
 use crate::api::extract::{nullable_breakdown, Position};
-use crate::api::naming::{field_ident, serde_name};
+use crate::api::naming::{field_ident, function_alias, serde_name};
 use crate::api::{
     is_closed_enum, protocol_key, reexport_target, ref_name, union_choices, ApiMeta, CommonRule,
 };
@@ -209,11 +209,28 @@ fn render_scope(
         ));
     }
 
+    // 函数类型别名（`<F>` 伴生名）：给消费方一个**类型面**的可 import 名字，
+    // 与 `.i.ts` 的 `export type <F>` 同构。它不占导出名、不进模型；关系 `types`
+    // 里的函数名经 companion_map 归回 `<f>`。
+    let ops = declared_ops(contract);
+    if !ops.is_empty() {
+        body.push_str(
+            "// 函数类型别名：消费方需要函数的类型面时 import 本别名（值仍手写 `pub fn`）\n",
+        );
+        for op in &ops {
+            body.push_str(&format!(
+                "pub type {} = {};\n",
+                function_alias(&op.id),
+                op_function_type(op, &meta.common)
+            ));
+        }
+        body.push('\n');
+    }
+
     // 签名见证（每 op 一行 + 每个可构造类型的 `new` 一行；`super::` 前缀是硬约束）
-    let witnesses: Vec<String> = declared_ops(contract)
+    let witnesses: Vec<String> = ops
         .into_iter()
-        .filter(|op| !is_constructor(&op.id))
-        .map(|op| op_witness(op, &meta.common))
+        .map(op_witness)
         .chain(
             constructible
                 .iter()
@@ -943,8 +960,8 @@ fn variants_block(name: &str, definition: &Value, view: &DefsView<'_>, facets: &
     format!("pub enum {name} {{\n{body}}}\n")
 }
 
-/// 操作签名 → 编译期见证行。
-fn op_witness(op: &ContractOp, common: &BTreeMap<String, CommonRule>) -> String {
+/// 操作签名 → 函数类型（见证行与 `pub type <F>` 共用的**唯一拼装点**）。
+fn op_function_type(op: &ContractOp, common: &BTreeMap<String, CommonRule>) -> String {
     let params = op
         .signature
         .get("params")
@@ -967,11 +984,16 @@ fn op_witness(op: &ContractOp, common: &BTreeMap<String, CommonRule>) -> String 
         Some(schema) => value_type(schema, Position::Return, common),
         None => "()".to_owned(),
     };
+    format!("fn({params}) -> {returns}")
+}
+
+/// 操作签名 → 编译期见证行（引用 `pub type <F>` 伴生名）。
+fn op_witness(op: &ContractOp) -> String {
     let reference = match op.signature.get("owner").and_then(Value::as_str) {
         Some(owner) => format!("super::{owner}::{}", field_ident(&op.id)),
         None => format!("super::{}", field_ident(&op.id)),
     };
-    format!("const _: fn({params}) -> {returns} = {reference};")
+    format!("const _: {} = {reference};", function_alias(&op.id))
 }
 
 /// 入参序列（`name: T` 以 `, ` 连接；`params` 缺省 / 非数组即空串）——**入参拼装的唯一

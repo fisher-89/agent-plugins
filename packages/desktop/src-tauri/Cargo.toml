@@ -111,8 +111,9 @@ petgraph = "0.8"
 # `span-locations` 特性下记录行列；锁内既有 1.x，零新增包）。特性在全 workspace
 # 统一开启（feature unification），故收敛项单点声明。
 proc-macro2 = { version = "1", features = ["span-locations"] }
-# Rust 项解析（mod / use / #[path] / cfg 属性；锁内既有 2.0.119）
-syn = { version = "2", features = ["full"] }
+# Rust 项解析（mod / use / #[path] / cfg 属性；锁内既有 2.0.119）。`visit` 供
+# 消费侧值引用分类（scan/rust.rs 的 `ValueRefs`）遍历表达式路径。
+syn = { version = "2", features = ["full", "visit"] }
 # JUnit XML 结果工件解析（nextest `profile.<name>.junit` 产物；锁内既有 0.42，
 # 已作为 `plist` 的传递依赖在场，提为直接依赖零新增包）
 quick-xml = "0.42"

@@ -3,7 +3,7 @@
 //! 纯数据（零 IO、零判定）：词汇与字段面在这里单点定义，判定与装配在
 //! [`super::check`]，报告落盘在 `crates/infra/archi`。
 //!
-//! **词汇封闭且单点**：`status`（五值）、漂移条目 `kind`（**八值**）、**接口判据
+//! **词汇封闭且单点**：`status`（五值）、漂移条目 `kind`（**九值**）、**接口判据
 //! `kind`（十一值）** 各持一份 `ALL` 常量——新增变体必须同补 `ALL`（长度即红灯），
 //! 语料对拍覆盖全部取值。三组词汇 MUST NOT 复用既有 DTO 词汇（`DiagnosticKind` 结构
 //! 诊断十一类 / `EdgeMark` / `NodeMark` 画布标记）——混用会让「结构错」「漂移违例」两类
@@ -79,15 +79,17 @@ impl ArchiCheckStatus {
     ];
 }
 
-/// 漂移条目种类（封闭八值；线格式 camelCase）：`undeclaredDependency`（未声明
-/// 依赖）、`undeclaredApi`（关系写了 `apis` 而代码用了清单外的名字）、`pathNotFound`
-/// （元素 path 失效）、`noPath`（`package` / `module`
-/// 未声明 `path`；`composite` 空 `path` 是合法形态）、
-/// `unfulfilledDeclaration`（声明未兑现）、`unusedDeclaration`（关系 `apis` 里的名字
-/// 未在扫描事实里出现）、`siblingOverlap`（同级 `path` 范围互相包含，I5）、
-/// `ancestorContainment`（子范围未严格落在最近持 `path` 祖先之内，I6）。
+/// 漂移条目种类（封闭九值；线格式 camelCase）：`undeclaredDependency`（未声明
+/// 依赖）、`undeclaredApi`（关系写了 `apis` / `types` 而代码用了对应清单外的名字；
+/// 值 / 类型按消费侧分类）、`pathNotFound`（元素 path 失效）、`noPath`（`package` /
+/// `module` 未声明 `path`；`composite` 空 `path` 是合法形态）、
+/// `unfulfilledDeclaration`（声明未兑现）、`unusedDeclaration`（关系 `apis` / `types`
+/// 里的名字未在对应事实里出现）、`siblingOverlap`（同级 `path` 范围互相包含，I5）、
+/// `ancestorContainment`（子范围未严格落在最近持 `path` 祖先之内，I6）、
+/// `globImport`（名字不可枚举的 glob / namespace / `export *` 使该元素对的粒度不可判；
+/// 导引改写具名 import）。
 ///
-/// **末两值是范围不变式**（`pathRules.disabled[]` 可按规则名关闭报告）：它们与归属面
+/// **两条范围判据是范围不变式**（`pathRules.disabled[]` 可按规则名关闭报告）：它们与归属面
 /// 正交——归属仍按最长前缀裁决，`matched[]` / `unmatchedFiles[]` 零变化。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -108,6 +110,8 @@ pub enum ArchiDriftKind {
     SiblingOverlap,
     /// 子范围未严格落在最近持 `path` 祖先之内（I6）
     AncestorContainment,
+    /// 名字不可枚举的 import（Rust glob / TS namespace / `export *`）使关系粒度不可判
+    GlobImport,
 }
 
 impl ArchiDriftKind {
@@ -122,11 +126,12 @@ impl ArchiDriftKind {
             ArchiDriftKind::UnusedDeclaration => "unusedDeclaration",
             ArchiDriftKind::SiblingOverlap => "siblingOverlap",
             ArchiDriftKind::AncestorContainment => "ancestorContainment",
+            ArchiDriftKind::GlobImport => "globImport",
         }
     }
 
     /// 全部合法值（新值置末：既有值的位置不因扩充而变）。
-    pub const ALL: [ArchiDriftKind; 8] = [
+    pub const ALL: [ArchiDriftKind; 9] = [
         ArchiDriftKind::UndeclaredDependency,
         ArchiDriftKind::PathNotFound,
         ArchiDriftKind::NoPath,
@@ -135,6 +140,7 @@ impl ArchiDriftKind {
         ArchiDriftKind::UnusedDeclaration,
         ArchiDriftKind::SiblingOverlap,
         ArchiDriftKind::AncestorContainment,
+        ArchiDriftKind::GlobImport,
     ];
 }
 
@@ -229,7 +235,8 @@ pub fn drift_severity(kind: ArchiDriftKind, element_has_code: bool) -> ApiFindin
         ArchiDriftKind::UndeclaredDependency
         | ArchiDriftKind::UndeclaredApi
         | ArchiDriftKind::SiblingOverlap
-        | ArchiDriftKind::AncestorContainment => Principle::ImplementationUndeclared,
+        | ArchiDriftKind::AncestorContainment
+        | ArchiDriftKind::GlobImport => Principle::ImplementationUndeclared,
         ArchiDriftKind::UnfulfilledDeclaration | ArchiDriftKind::UnusedDeclaration => {
             Principle::DeclaredUnbuilt
         }
@@ -354,6 +361,7 @@ pub fn drift_fix_scope(kind: ArchiDriftKind) -> FixScope {
             FixScope::Relation
         }
         ArchiDriftKind::UnusedDeclaration | ArchiDriftKind::UndeclaredApi => FixScope::RelationApis,
+        ArchiDriftKind::GlobImport => FixScope::Relation,
         ArchiDriftKind::PathNotFound
         | ArchiDriftKind::NoPath
         | ArchiDriftKind::SiblingOverlap

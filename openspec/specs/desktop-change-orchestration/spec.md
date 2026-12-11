@@ -1511,6 +1511,6 @@ Walker SHALL 执行契约生成步（`StepNode::ApiGenerate` / `ToolCommand::Api
 
 | 项 | 描述 |
 |---|---|
-| `FixScope` / `ArchiDriftKind` | 九值 / 八值不变；无 `types` 专属 kind（名字参与既有两桶对账），`drift_fix_scope` 的两张 `match` 零改动 |
+| `FixScope` / `ArchiDriftKind` | 九值 / 九值；无 `types` 专属 kind（名字参与既有两桶对账），`drift_fix_scope` 的两张 `match` 零改动 |
 | 反馈边分派与有界性 | 三处 `FeedbackLoop` + 一处 `Terminal`、`ARCHI_FEEDBACK_LIMIT`、`MAX_REPORT_CHARS` 逐字不变 |
 | `crates/core/workflow/src/prompts/**` | 14 份角色 prompt 零字节变化 |

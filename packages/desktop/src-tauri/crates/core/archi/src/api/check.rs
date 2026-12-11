@@ -59,9 +59,7 @@ use crate::drift::report::{
 };
 use crate::dto::{ApiStatus, ArchiElement, EntryAbsence};
 
-use super::contract::{
-    is_constructor, is_reexport_entry, Contract, ExportKind, X_CONSTRUCTOR, X_STATIC,
-};
+use super::contract::{is_constructor, is_reexport_entry, Contract, X_CONSTRUCTOR, X_STATIC};
 use super::extract::{self, ApiSymbol, ApiSymbolKind};
 use super::naming;
 use super::paths::{self, EntryProblem, EntryState, Language};
@@ -303,18 +301,19 @@ fn missing_contracts(
         .iter()
         .filter(|symbol| symbol.visibility != extract::Visibility::TestOnly)
         .collect();
+    // 存在性按 `kind + name` 判、**不按 face 分叉**：type-only 导出路径把面收窄为
+    // `Type`（符号不消失），声明面接受同 kind 的类型面到达——实现存在性由编译器 /
+    // 契约单测兜底（TS 侧记为已知缺口，见能力文档）。
     let exports: Vec<&ApiSymbol> = symbols
         .iter()
         .copied()
         .filter(|symbol| symbol.kind == ApiSymbolKind::Function)
-        .filter(|symbol| symbol.face.has_value())
         .filter(|symbol| !is_constructor(&symbol.name))
         .collect();
     let types: Vec<&ApiSymbol> = symbols
         .iter()
         .copied()
         .filter(|symbol| is_type_symbol(symbol.kind))
-        .filter(|symbol| symbol.face.has_type())
         .filter(|symbol| !is_constructor(&symbol.name))
         .collect();
     let mut occurrences: Vec<ArchiDriftOccurrence> = Vec::new();
@@ -376,7 +375,6 @@ fn missing_contracts(
         let implemented = members.iter().all(|member| {
             symbols.iter().any(|symbol| {
                 symbol.kind == ApiSymbolKind::Function
-                    && symbol.face.has_value()
                     && symbol.owner.as_deref() == Some(name.as_str())
                     && symbol.name == *member
             })
@@ -575,6 +573,9 @@ fn undeclared(
     let mut undeclared: Vec<&str> = symbols
         .iter()
         .filter(|symbol| symbol.visibility == extract::Visibility::External)
+        // type-only 来源的符号是面收窄的产物（值符号不再消失），不是新的对外承诺：
+        // 把它算进「导出未声明」会把 `export type {…}` 的既有引用当成新债。
+        .filter(|symbol| !symbol.type_only)
         .filter(|symbol| symbol.kind != ApiSymbolKind::Function)
         .filter(|symbol| !is_constructor(&symbol.name))
         .map(|symbol| symbol.name.as_str())
@@ -782,11 +783,12 @@ fn ref_problem(
 }
 
 /// pair 锚点 ⓓ `apiRelationMismatch`：关系 `apis` / `types` 的名字必须是目标元素的**公共
-/// 导出**，且类别匹配——公共 class 只许进 `apis`，未导出的内部 class 不可作关系名。
+/// 导出**；未导出的内部 class 不可作关系名。公共 class 可进任一清单——值 / 类型由**消费侧**
+/// 种类判据决定（`desktop-archi-drift`「消费侧依赖种类与严格对账」），本判据 MUST NOT 做
+/// 提供方 symbol 类别上的单侧限制。
 ///
-/// **只读契约面**：类别由 `Contract::public_surface` 决定，MUST NOT 读 `symbols` 的
-/// value/type face——`export type {…}` 造成的值面缺口归 `apiMissing`（「关系名字合法」
-/// 与「值实现存在」是两层事实，不得互相遮蔽）。
+/// **只读契约面**：公共 / 内部由 `Contract::public_surface` 决定，MUST NOT 读 `symbols` 的
+/// value/type face——值 / 类型不是本判据的轴（归漂移面的严格对账）。
 ///
 /// **射程只覆盖 class 导出面**（顶层内联 / `$defs` 类条目经 `$ref` 导出）：存量关系里
 /// 的函数 / pure type 代码事实名按迁移计划另立，未命中不报——否则本变更会一次性要求重写
@@ -814,12 +816,8 @@ fn relation_mismatches(input: &ApiCheckInput<'_>, findings: &mut Vec<ArchiApiFin
         for (list, names) in lists {
             for name in names {
                 let message = match (list, contract.public_surface.get(name)) {
-                    ("apis", Some(ExportKind::Class)) => continue,
-                    ("types", Some(ExportKind::Class)) => format!(
-                        "关系 {} → {} 的 `types` 名单 `{name}` 是目标元素的公共 class——class 属于\
-                         行为面，只许出现在 `apis`（数据类型进 `types`）",
-                        relation.from, relation.to
-                    ),
+                    // 公共 class 可进任一清单：值 / 类型由**消费侧**种类判据决定，
+                    // 不在提供方 symbol 类别上做单侧限制（`types` 里的 class 名合法）。
                     (_, Some(_)) => continue,
                     (_, None) if contract.classes.contains_key(name) => format!(
                         "关系 {} → {} 的 `{list}` 名单 `{name}` 指向目标元素的内部 class\

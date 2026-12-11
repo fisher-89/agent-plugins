@@ -1,6 +1,6 @@
-# 名字级两桶语料：对账清单 = `apis ∪ types`。关系同时声明值名与类型名，
-# 代码用了两张清单各一项、另加一个清单外名字——`used ∖ declared` 只点该名字，
-# 已声明的类型名不落「用了没声明」。
+# 名字级两桶语料：消费侧严格种类匹配。关系同时声明值名（apis）与类型名（types）；
+# 代码以值 import 用 `AgentInput` / `LegacyExtra`、以 `import type` 用 `SessionPanel`
+# ——值 / 类型各进对应桶，清单外的值名 `LegacyExtra` 才落「用了没声明」。
 
 # 容器元素明说无入口（`entry = "none"`）——本 case 的读数只落资产面，入口判据零条
 [element."App"]

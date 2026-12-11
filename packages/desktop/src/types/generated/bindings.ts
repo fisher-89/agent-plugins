@@ -1063,15 +1063,17 @@ export type ArchiDriftEntry = {
 };
 
 /**
- *  漂移条目种类（封闭八值；线格式 camelCase）：`undeclaredDependency`（未声明
- *  依赖）、`undeclaredApi`（关系写了 `apis` 而代码用了清单外的名字）、`pathNotFound`
- *  （元素 path 失效）、`noPath`（`package` / `module`
- *  未声明 `path`；`composite` 空 `path` 是合法形态）、
- *  `unfulfilledDeclaration`（声明未兑现）、`unusedDeclaration`（关系 `apis` 里的名字
- *  未在扫描事实里出现）、`siblingOverlap`（同级 `path` 范围互相包含，I5）、
- *  `ancestorContainment`（子范围未严格落在最近持 `path` 祖先之内，I6）。
+ *  漂移条目种类（封闭九值；线格式 camelCase）：`undeclaredDependency`（未声明
+ *  依赖）、`undeclaredApi`（关系写了 `apis` / `types` 而代码用了对应清单外的名字；
+ *  值 / 类型按消费侧分类）、`pathNotFound`（元素 path 失效）、`noPath`（`package` /
+ *  `module` 未声明 `path`；`composite` 空 `path` 是合法形态）、
+ *  `unfulfilledDeclaration`（声明未兑现）、`unusedDeclaration`（关系 `apis` / `types`
+ *  里的名字未在对应事实里出现）、`siblingOverlap`（同级 `path` 范围互相包含，I5）、
+ *  `ancestorContainment`（子范围未严格落在最近持 `path` 祖先之内，I6）、
+ *  `globImport`（名字不可枚举的 glob / namespace / `export *` 使该元素对的粒度不可判；
+ *  导引改写具名 import）。
  * 
- *  **末两值是范围不变式**（`pathRules.disabled[]` 可按规则名关闭报告）：它们与归属面
+ *  **两条范围判据是范围不变式**（`pathRules.disabled[]` 可按规则名关闭报告）：它们与归属面
  *  正交——归属仍按最长前缀裁决，`matched[]` / `unmatchedFiles[]` 零变化。
  */
 export type ArchiDriftKind = 
@@ -1090,7 +1092,9 @@ export type ArchiDriftKind =
 /**  同级 `path` 范围互相包含（含相等；I5） */
 "siblingOverlap" | 
 /**  子范围未严格落在最近持 `path` 祖先之内（I6） */
-"ancestorContainment";
+"ancestorContainment" | 
+/**  名字不可枚举的 import（Rust glob / TS namespace / `export *`）使关系粒度不可判 */
+"globImport";
 
 /**  模型面事实（元素 / 关系计数 + 结构错 + 模型警告）。 */
 export type ArchiDriftModel = {
@@ -1394,9 +1398,9 @@ export type ArchiRelationDetail = {
 	declared: string[],
 	/**  扫描事实名（该元素对命中边的名字并集，去重 + 字典序） */
 	used: string[],
-	/**  用了没声明（`used ∖ declared`，`declared = apis ∪ types`） */
+	/**  用了没声明（**严格种类桶的并集**：值使用未在 `apis` / 类型使用未在 `types`） */
 	usedNotDeclared: string[],
-	/**  声明没用（`declared ∖ used`，`declared = apis ∪ types`；两种成因不可机械分辨，呈现时须并列） */
+	/**  声明没用（**严格种类桶的并集**：`apis` / `types` 声明未被对应种类使用；两种成因不可机械分辨，呈现时须并列） */
 	declaredNotUsed: string[],
 	/**  命中点（同一批边，按文件 / 行排序） */
 	occurrences: ArchiDriftOccurrence[],

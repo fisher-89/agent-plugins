@@ -978,6 +978,89 @@ fn extract产名rename取被引入名() {
     );
 }
 
+/// 正向（消费侧种类）：表达式路径首段 = 值引用 ⇒ 值依赖；仅类型位（注解 / 返回类型 /
+/// 结构体字面量）⇒ 类型依赖。`C::assoc()` / unit 构造器都算值。
+#[test]
+fn extract分类值引用与类型引用() {
+    let (temp, entry) = single_crate("kind-value-ref", "pub struct A;\n");
+    let resolver = RustResolver::new(temp.root()).expect("清单可解析");
+    let source = "\
+use crate::b::{assoc_only, call_me, TypeOnly, Widget, Unit};
+
+fn run() { call_me(); }
+fn take(w: Widget) { let _ = w; }
+fn make() -> TypeOnly { TypeOnly { id: 1 } }
+fn assoc() -> u8 { assoc_only::new() }
+fn unit() { let _ = Unit; }
+";
+    let (facts, unresolved) = resolver.extract(&entry, source);
+    assert!(unresolved.is_empty(), "合法源不产留痕");
+    assert_eq!(
+        facts
+            .iter()
+            .map(|fact| (fact.names[0].clone(), fact.type_names.clone()))
+            .collect::<Vec<(String, Vec<String>)>>(),
+        vec![
+            ("assoc_only".to_owned(), Vec::new()),
+            ("call_me".to_owned(), Vec::new()),
+            ("TypeOnly".to_owned(), vec!["TypeOnly".to_owned()]),
+            ("Widget".to_owned(), vec!["Widget".to_owned()]),
+            ("Unit".to_owned(), Vec::new()),
+        ],
+        "`assoc_only::new()` / `call_me()` / unit 构造器 = 值；注解与结构体字面量 = 类型"
+    );
+    assert!(
+        facts.iter().all(|fact| !fact.reexport),
+        "普通 use 不是重导出"
+    );
+}
+
+/// 正向（别名）：种类按**本地绑定名**回溯——`call_me as f` 的值引用在 `f` 上；
+/// `Widget as W` 只在类型位。
+#[test]
+fn extract分类按本地别名回溯() {
+    let (temp, entry) = single_crate("kind-alias", "pub struct A;\n");
+    let resolver = RustResolver::new(temp.root()).expect("清单可解析");
+    let (facts, _) = resolver.extract(
+        &entry,
+        "use crate::b::{call_me as f, Widget as W};\n\nfn run() { f(); }\nfn take(w: W) { let _ = w; }\n",
+    );
+    assert_eq!(
+        facts
+            .iter()
+            .map(|fact| (fact.names[0].clone(), fact.type_names.clone()))
+            .collect::<Vec<(String, Vec<String>)>>(),
+        vec![
+            ("call_me".to_owned(), Vec::new()),
+            ("Widget".to_owned(), vec!["Widget".to_owned()]),
+        ],
+        "别名解析：`f()` = 值、`W` 仅类型位 = 类型"
+    );
+}
+
+/// 正向（pub use / glob）：`pub use` 整体按值归档（reexport 标记；伴生类型名由 drift
+/// 侧翻类型）；glob 产零名事实并标 `name_blind`。
+#[test]
+fn extract分类pub_use与glob() {
+    let (temp, entry) = single_crate("kind-reexport-glob", "pub struct A;\n");
+    let resolver = RustResolver::new(temp.root()).expect("清单可解析");
+    let (facts, unresolved) =
+        resolver.extract(&entry, "pub use crate::b::TypeOnly;\nuse crate::b::*;\n");
+    assert!(unresolved.is_empty(), "合法源不产留痕");
+    assert_eq!(facts.len(), 2, "pub use 一条 + glob 一条");
+    let reexport = &facts[0];
+    assert_eq!(reexport.names, vec!["TypeOnly".to_owned()]);
+    assert!(
+        reexport.type_names.is_empty(),
+        "pub use 暂时按值归档（scan 层不做伴生名翻转）"
+    );
+    assert!(reexport.reexport, "可见性重导出标记在案");
+    let glob = &facts[1];
+    assert!(glob.names.is_empty(), "glob 无名");
+    assert!(glob.name_blind, "glob 名字不可判");
+    assert!(!glob.reexport, "普通 use 的 glob 不是重导出");
+}
+
 /// 边界：末段恰 `self`（`use crate::b::{self};`）→ 无名；嵌套 group
 /// `use a::{b::{C, D}, E};` → 三条 fact 名字分别 C / D / E。
 #[test]

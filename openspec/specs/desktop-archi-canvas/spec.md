@@ -245,7 +245,7 @@ apis 非空          实线
 - **两段取数分工（零重复 invoke）**：**声明清单**取图数据里已有的 `ArchiRelation.apis` 与 `ArchiRelation.types`（模型拷贝，点开即有，**零取数**）；**实际使用 / 两桶 / 命中点 / 模型行号**取自按需查询 `archi_relation(root, from, to)`（见 `desktop-archi-model`「IPC 命令面契约（九命令）」）。面板 MUST NOT 自行求差、MUST NOT 读 `archi_drift` 报告重算——两桶是命令返回值。
 - **面板八段（顺序固定）**：① 关系（`from` → `to` + 标记徽标，取 `ArchiRelation.mark` / `reason`）；② 说明（`description`，`null` 时不占文案）；③ 声明 API（`apis` 逐名，空则显「—」）；④ 声明类型（`types` 逐名，空则显「—」）；⑤ 实际使用（`used` 逐名）；⑥ 两桶（`usedNotDeclared` / `declaredNotUsed` 两行，空则显「—」）；⑦ 命中点（`occurrences` 逐条 `file:line` + `specifier`）；⑧ 模型（`modelFile:modelLine` + 「查看」，经通用 `read_file` 打开该模型文件——与入口文档同一通路，MUST NOT 新增专用读取命令）。**声明两段是模型面**：`apis` 与 `types` 各自独立、互不充抵，空清单也必须占段（显「—」），MUST NOT 因「另一张非空」把本段整段隐藏。
 - **四种空态必须彼此可辨（各自的文案与 testid 不同）**：① **未声明依赖粒度**（两清单皆空，文案「未声明依赖粒度（选填）」）——此态 **MUST NOT 发起 `archi_relation` 取数**；② **扫描面无该关系的 import**（「扫描面无该关系的 import」= `unfulfilledDeclaration` 的事实面）；③ **边被豁免**（「已豁免」+ `via`（`config` / `inline`）+ `reason`）；④ **取数失败**（行内错误 + 「重试」）。四态 MUST NOT 合并成一句「无数据」。**纯 `types` 边不是空态**：与 `apis` 边同权发起取数并渲染事实四段。
-- **`declaredNotUsed` 的文案 MUST 并列两种成因**：可能已不再依赖 / 也可能名字写错或该依赖以方法调用、内联限定路径、glob 形态存在而扫描看不见（与 `desktop-archi-drift`「依赖 API 两桶对账与求差单点」同一措辞口径）。面板 MUST NOT 把它呈现为「已失效」一类断言。
+- **`declaredNotUsed` 的文案 MUST 并列两种成因**：可能已不再依赖 / 也可能名字写错或该依赖以宏展开、内联限定路径等扫描看不见的形态存在（与 `desktop-archi-drift`「消费侧依赖种类与严格对账」同一措辞口径）。面板 MUST NOT 把它呈现为「已失效」一类断言。
 - **失败隔离**：`archi_relation` 失败只落本面板行内错误 + 重试入口——画布图、左栏三视图与元素态面板照常渲染，MUST NOT 空白、MUST NOT 触发重取图。
 - **取数纪律（三触发的显式开窗）**：边点击的按需查询由**显式用户动作**发起，不计入「挂载 / `root` 变化 / 显式刷新」三触发；其触发面 SHALL 恰为「选中边变化（且该元素对至少一张声明清单非空）」与「用户点重试」。MUST NOT 引入目录监听、定时轮询或选中态自动重取（同一元素对重复选中不重复 invoke）。
 - **词汇零扩张**：本面板 MUST NOT 引入新的边标记值 / 节点标记值（`EdgeMark` 四值、节点标记仍不呈现），MUST NOT 在边上渲染色块徽标——标记只经既有 `mark` / `reason` 以文本徽标呈现。
@@ -306,7 +306,7 @@ apis 非空          实线
 右栏「公共面」分段 SHALL 把本元素的**接口清单**按「摘要 → 组 → 名字 → 声明使用它的模块」四层渐进展开；数据 MUST 全部来自画布已在手的两份载荷（右栏 `useArchiModule` 的 `assets.interface` 与父级已取的 `ArchiGraph.relations`），MUST NOT 新增任何 invoke、MUST NOT 引入新 hook。「公共面」的语义 SHALL 与规格对 schema 资产的定位同源（**这条边跨过去时接触面长什么样**），即「本模块对外暴露的名字集合（操作 ∪ 类型 ∪ 透传）」。
 
 - **三组 = 接口键名的三类**：**操作**（`ops`，`properties` 里带 `x-function` 的键）/ **类型**（`types`，`$defs` 的非透传键）/ **透传**（`reexports`，`$defs` 的透传键）。组序 SHALL 为 操作 → 类型 → 透传；某组为空则整组不渲（MUST NOT 渲「0 个」的空组，也 MUST NOT 为某组补占位行）。
-- **依赖方向恒为入向**：名字右侧的依赖角标 SHALL 由模型关系反查得出——取 `relations` 中 `to === 本元素 FQN` 的声明，**`ops` 名只查 `relation.apis`**，**`types` 与 `reexports` 名只查 `relation.types`**（模型侧只有这两张清单，透传键在模型里同样是「类型 / 定义名」）。计数 SHALL 为去重后的声明者元素数，MUST NOT 计关系条数。反查 MUST NOT 读 schema 里的 `$ref`：`$ref` 是接口内部的引用关系，**任何 `$ref` 都不等同于模块依赖声明**。
+- **依赖方向恒为入向**：名字右侧的依赖角标 SHALL 由模型关系反查得出——取 `relations` 中 `to === 本元素 FQN` 的声明，**按名字同时合并 `relation.apis` 与 `relation.types`**（消费侧种类决定名字落哪张清单，与目标符号在接口资产里的组别无关；同一个 op 名可能被不同关系声明进 `types`，类型名同理）。计数 SHALL 为去重后的声明者元素数，MUST NOT 计关系条数。反查 MUST NOT 读 schema 里的 `$ref`：`$ref` 是接口内部的引用关系，**任何 `$ref` 都不等同于模块依赖声明**。
 - **反查 SHALL 单点**：名字 → 声明者清单的映射 SHALL 由一个零 IO 纯函数给出（`relations` 过滤 + 按两张清单摊平，零命令、确定性序 = 声明者 FQN 字典序、同名跨两张清单不串表）；组件 MUST NOT 内联第二份过滤逻辑，也 MUST NOT 让「计数」与「列清单」走两套取法。
 - **四层形态与缺省折叠**：第 0 层摘要 SHALL 常显（后端 `abstract` 一句话判读 + 文件 `path` 与 `bytes` + `categories` 逐形状计数徽章，形状按 `categories` 键的字典序）；第 1 层组 SHALL **缺省折叠**，第 2 层名字行下的模块清单 SHALL 再折一层（首屏只出摘要与三个组的计数——一个 schema 可能有二三十个操作；组展开后出名字列表，名字行点开才出模块清单）。折叠交互 SHALL 复用元素树同款折叠原语（同一款图标与 ghost 按钮），MUST NOT 引入新交互范式。
 - **模块行即聚焦入口**：模块名 SHALL 经既有 FQN 短名单点（`lib/fqn` 的 `shortName`）相对本元素收窄、全 FQN 进 `title`；点击 SHALL 只触发一次聚焦切换（与左栏元素树 / 文件树的聚焦同一语义：改父级持有的聚焦覆盖态），MUST NOT 引发任何取数。
@@ -556,6 +556,7 @@ apis 非空          实线
 | 项 | 变化 | 描述 |
 |---|---|---|
 | `surfaceUsage(relations, fqn)` | 新增 | 纯函数：过滤 `to === fqn` 的声明，按 `apis` / `types` 两张清单摊平成「名字 → 声明者 FQN 清单」；声明者去重、字典序；零 IO、零命令、确定性 |
+| `callersOf(usage, name)` | 新增 | 合并两张清单的按名字反查：声明者去重 + `localeCompare` 字典序；API 面板只经它取角标（组别不再决定查哪张表） |
 | 归属 | 新增 | 与 `lib/fqn.ts` / `lib/marks.ts` 同级（派生单点面）；被 `api-panel.tsx` 真实消费，不触 knip 的「仅测试引用」红线 |
 
 #### Component: `packages/desktop/src/views/architecture/components/dashboard/architecture-node.tsx`（改）
@@ -581,6 +582,6 @@ apis 非空          实线
 
 | 文件 | 断言 |
 |---|---|
-| `components/dashboard/api-panel.test.tsx`（新） | 早退四态（读取中 / 行内错误 / 不在盘 / 三组全空）；摘要含路径与字节数、每个 `categories` 形状一枚徽章；三组计数与缺省折叠（首屏零名字行）；点开组按载荷原序列名；角标与 `relations` 反查一致、零依赖文案；点名字展开模块清单（短名 + 全 FQN `title`）；点模块 `onFocus` 恰一次；透传键走 `types` 表；组件内零 `commands.*` 调用 |
+| `components/dashboard/api-panel.test.tsx`（新） | 早退四态（读取中 / 行内错误 / 不在盘 / 三组全空）；摘要含路径与字节数、每个 `categories` 形状一枚徽章；三组计数与缺省折叠（首屏零名字行）；点开组按载荷原序列名；角标与 `relations` 反查一致、零依赖文案；点名字展开模块清单（短名 + 全 FQN `title`）；点模块 `onFocus` 恰一次；名字跨两张清单合并查（`callersOf`）；组件内零 `commands.*` 调用 |
 | `components/architecture-panel.test.tsx` | 新增一条分段名断言（`getByRole('tab', { name: '公共面' })` 命中、`name: '接口'` 零命中、`value="api"` 未变）；既有文档段三文件页签与关系图段用例原样复跑 |
 | `lib/surface-usage.test.ts`（新） | `relations` 为零 / `to` 零命中 / 同 `from` 重复写 / 同名跨 `apis` 与 `types` 两表 / 声明者去重与字典序五类边界；纯函数零 IO 断言（无 `commands` 引用） |

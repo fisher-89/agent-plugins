@@ -1236,7 +1236,15 @@ fn 名字归一特殊字符零过滤() {
 /// `specifier` / `line` / `type_only` 原样。
 #[test]
 fn import_fact_new归一化在内() {
-    let fact = ImportFact::new("@/x".to_owned(), 12, false, strings(&["B", "A"]));
+    let fact = ImportFact::new(
+        "@/x".to_owned(),
+        12,
+        false,
+        strings(&["B", "A"]),
+        Vec::new(),
+        false,
+        false,
+    );
     assert_eq!(fact.names, strings(&["A", "B"]), "构造点内归一");
     assert_eq!(fact.specifier, "@/x", "specifier 原样");
     assert_eq!(fact.line, 12, "line 原样");
@@ -1247,21 +1255,45 @@ fn import_fact_new归一化在内() {
 /// 形态）。
 #[test]
 fn import_fact_new空名字合法() {
-    let fact = ImportFact::new("./x".to_owned(), 1, false, Vec::new());
+    let fact = ImportFact::new(
+        "./x".to_owned(),
+        1,
+        false,
+        Vec::new(),
+        Vec::new(),
+        false,
+        false,
+    );
     assert!(fact.names.is_empty(), "取不到名字是合法形态");
 }
 
 /// 边界：重复 names `["A", "A"]` → `["A"]`。
 #[test]
 fn import_fact_new重复归一去重() {
-    let fact = ImportFact::new("./x".to_owned(), 1, false, strings(&["A", "A"]));
+    let fact = ImportFact::new(
+        "./x".to_owned(),
+        1,
+        false,
+        strings(&["A", "A"]),
+        Vec::new(),
+        false,
+        false,
+    );
     assert_eq!(fact.names, strings(&["A"]), "去重在内");
 }
 
 /// 边界：`type_only = true` 与 names 共存 → 名字照产（type-only 只标注、不豁免）。
 #[test]
 fn import_fact_new_type_only照产名() {
-    let fact = ImportFact::new("./x".to_owned(), 1, true, strings(&["T"]));
+    let fact = ImportFact::new(
+        "./x".to_owned(),
+        1,
+        true,
+        strings(&["T"]),
+        strings(&["T"]),
+        false,
+        false,
+    );
     assert!(fact.type_only, "type-only 标注在案");
     assert_eq!(fact.names, strings(&["T"]), "名字照产");
 }
@@ -1271,7 +1303,15 @@ fn import_fact_new_type_only照产名() {
 #[test]
 fn import_fact_new零值面校验() {
     for probe in ["a b", "a::b"] {
-        let fact = ImportFact::new("./x".to_owned(), 1, false, strings(&[probe]));
+        let fact = ImportFact::new(
+            "./x".to_owned(),
+            1,
+            false,
+            strings(&[probe]),
+            Vec::new(),
+            false,
+            false,
+        );
         assert_eq!(fact.names, strings(&[probe]), "{probe:?} 原样归一");
     }
 }
@@ -1505,6 +1545,9 @@ fn 扫描产出形状锚() {
         type_only,
         inline_ignore,
         names,
+        type_names,
+        name_blind,
+        reexport,
     } = &edges[0];
     assert_eq!(from, "App.Billing");
     assert_eq!(to, "App.Auth");
@@ -1514,6 +1557,9 @@ fn 扫描产出形状锚() {
     assert!(!*type_only, "普通 import 非 type-only");
     assert!(inline_ignore.is_none(), "零内联豁免标记");
     assert_eq!(names, &strings(&["token"]));
+    assert_eq!(type_names, &strings(&[]), "普通 import 全部按值面");
+    assert!(!*name_blind, "具名 import 名字可判");
+    assert!(!*reexport, "import 不是重导出");
 
     // 源码锚：`ScanOutcome.findings` 字段与 `drift::check` 的逐条分桶循环同批删除
     let source = include_str!("mod.rs");
@@ -1525,6 +1571,32 @@ fn 扫描产出形状锚() {
         source.matches("pub struct ScanOutcome").count(),
         1,
         "产出类型定义恰一处"
+    );
+}
+
+/// 正向：`.i.*` 生成物不作为源文件生产依赖事实（它是生成器对 `$defs` 的转写，不是
+/// 手写消费）；文件树仍展示，扫描面与 `matched[]` 均不含。
+#[test]
+fn 生成物i文件不产依赖事实() {
+    let temp = TempDir::new("scan-generated-source");
+    temp.write("src/auth/token.ts", "export const token = 1;\n");
+    temp.write("src/billing/x.ts", "export const x = 1;\n");
+    temp.write(
+        "src/billing/x.i.ts",
+        "import { token } from '../auth/token';\n",
+    );
+    let ScanOutcome { report, edges } =
+        scan_full(temp.root(), &two_element_model(), &[]).expect("扫描应成功");
+    assert!(edges.is_empty(), "生成物的 import 不产边：{edges:?}");
+    assert_eq!(report.scanned_files, 2, "生成物不占扫描面计数");
+    assert!(report.excluded.is_empty(), "生成物不是 exclude 规则的命中");
+    assert!(
+        report
+            .matched
+            .iter()
+            .all(|matched| !matched.files.iter().any(|file| file.ends_with(".i.ts"))),
+        "matched[] 不含生成物：{:?}",
+        report.matched
     );
 }
 

@@ -3978,7 +3978,7 @@ fn load_contracts拒收非法degraded取值() {
 fn write_closure_barrel(temp: &TempDir) {
     temp.write(
         "views/agent/index.ts",
-        "export { useAgentInput, AgentInputProps } from './input/agent-input';\n\
+        "export { useAgentInput, AgentInputProps, AgentInputExtraProps } from './input/agent-input';\n\
          export { useSession } from './session/session-panel';\n\
          export type { SessionPanelState, SessionPanelActions } from './session/session-panel';\n\
          export { AgentMessages } from './messages/agent-messages';\n\
@@ -4098,7 +4098,11 @@ fn load_contracts组合闭包取数面() {
         snapshot.symbols[CLOSURE_AGENT], expected,
         "`snapshot.symbols` == 闭包产出（逐字段相等，含 file）"
     );
-    assert_eq!(snapshot.symbols[CLOSURE_AGENT].len(), 7, "闭包 7 名在案");
+    assert_eq!(
+        snapshot.symbols[CLOSURE_AGENT].len(),
+        9,
+        "闭包 9 名在案（type-only 成员随类型面入集 + 值路径未声明类型）"
+    );
 }
 
 /// 正向（AC-8 组合链路）：契约声明闭包内 2 个 op + 2 个 `$defs` 类型 ⇒ 该 4 项零

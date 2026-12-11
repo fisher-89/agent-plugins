@@ -568,7 +568,7 @@ describe('ApiPanel：名字行与模块清单', () => {
   });
 });
 
-describe('ApiPanel：查表落地（表的选择）', () => {
+describe('ApiPanel：查表落地（按名字合并两张清单）', () => {
   it('应让透传键查 types 表（关系以 types 声明即命中）', () => {
     renderPanel({
       asset: asset({ ops: [], types: [], reexports: ['AgentInput'] }),
@@ -581,25 +581,34 @@ describe('ApiPanel：查表落地（表的选择）', () => {
     expect(dependencies()).toHaveLength(1);
   });
 
-  it('应让透传键不串 apis 表（同名只声明成操作 ⇒ 落「无模块声明使用」）', () => {
+  it('透传键按名字合并查找：关系声明在 apis 也命中', () => {
     renderPanel({
       asset: asset({ ops: [], types: [], reexports: ['X'] }),
       relations: [relation('App.Core', FQN, { apis: ['X'] })],
     });
     openGroup('reexports');
 
-    expect(nameOf('X')?.textContent ?? '').toContain('无模块声明使用');
-    expect(panelText()).not.toContain('依赖 1');
+    expect(nameOf('X')?.textContent ?? '').toContain('依赖 1');
   });
 
-  it('应让操作键不串 types 表（同名只声明成类型 ⇒ 落「无模块声明使用」）', () => {
+  it('操作键按名字合并查找：关系声明在 types 也命中', () => {
     renderPanel({
       asset: asset({ ops: ['load'], types: [], reexports: [] }),
       relations: [relation('App.Core', FQN, { types: ['load'] })],
     });
     openGroup('ops');
 
-    expect(nameOf('load')?.textContent ?? '').toContain('无模块声明使用');
+    expect(nameOf('load')?.textContent ?? '').toContain('依赖 1');
+  });
+
+  it('同名跨两张清单命同一声明者时只计一次', () => {
+    renderPanel({
+      asset: asset({ ops: ['load'], types: [], reexports: [] }),
+      relations: [relation('App.Core', FQN, { apis: ['load'], types: ['load'] })],
+    });
+    openGroup('ops');
+
+    expect(nameOf('load')?.textContent ?? '').toContain('依赖 1');
   });
 });
 

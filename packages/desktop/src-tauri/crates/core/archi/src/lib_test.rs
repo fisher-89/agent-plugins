@@ -1066,11 +1066,11 @@ fn 契约op回归() {
     }
 }
 
-/// 回归：封闭词汇计数零改动（`ArchiDriftKind::ALL` 仍 8、`FixScope::ALL` 仍 9），两桶
-/// 闸门与求差入参是 `apis ∪ types`。
+/// 回归：封闭词汇计数（`ArchiDriftKind::ALL` 9、`FixScope::ALL` 9），两桶闸门仍在，
+/// 求差按消费侧值 / 类型两张清单**严格匹配**。
 #[test]
 fn 封闭词汇计数零改动() {
-    assert_eq!(crate::ArchiDriftKind::ALL.len(), 8, "漂移判据仍八值");
+    assert_eq!(crate::ArchiDriftKind::ALL.len(), 9, "漂移判据九值");
     assert_eq!(
         crate::drift::report::FixScope::ALL.len(),
         9,
@@ -1095,8 +1095,14 @@ fn 封闭词汇计数零改动() {
         "⑦ᵃ 闸门在两清单皆空时跳过（纯 `types` 边照常对账）"
     );
     assert!(
-        drift.contains("declared_names(&relation.apis, &relation.types)"),
-        "求差入参是 `apis ∪ types`（单张清单求差会制造假阳）"
+        drift.contains("edge_used_for(edges, contract)"),
+        "逐名种类取数单点"
+    );
+    assert!(
+        drift.contains(
+            "api_buckets_by_kind(&relation.apis, &relation.types, &used.apis, &used.types)"
+        ),
+        "求差按值 / 类型两张清单严格匹配（种类错位即两桶各出一条）"
     );
 }
 

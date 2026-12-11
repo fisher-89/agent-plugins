@@ -114,6 +114,9 @@ fn edge(from: &str, to: &str) -> DependencyEdge {
         type_only: false,
         inline_ignore: None,
         names: Vec::new(),
+        type_names: Vec::new(),
+        name_blind: false,
+        reexport: false,
     }
 }
 

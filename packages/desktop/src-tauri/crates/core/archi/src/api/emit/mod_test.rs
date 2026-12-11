@@ -208,8 +208,7 @@ fn render_target两侧键集一致() {
         );
     }
     assert!(
-        rust.contains("const _: fn() -> String = super::file_stem;")
-            || rust.contains("super::file_stem"),
+        rust.contains("const _: FileStem = super::file_stem;") || rust.contains("super::file_stem"),
         "Rust 侧 op 见证在案"
     );
     assert!(ts.contains("export type FileStem"), "TS 侧 op 别名在案");
@@ -1403,7 +1402,7 @@ fn render_target的跨元素facet递归可解析() {
         "跨元素 `$ref` 按名字投影：\n{text}"
     );
     assert!(
-        text.contains("const _: fn() -> String = super::file_stem;"),
+        text.contains("const _: FileStem = super::file_stem;"),
         "产品面见证段形态不变：\n{text}"
     );
 }

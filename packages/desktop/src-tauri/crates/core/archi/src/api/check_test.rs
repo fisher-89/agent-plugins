@@ -123,6 +123,7 @@ fn function(name: &str, params: Vec<ApiParam>, returns: ApiType) -> ApiSymbol {
         owner: None,
         kind: ApiSymbolKind::Function,
         face: SymbolFace::Value,
+        type_only: false,
         params,
         returns,
         is_async: false,
@@ -159,6 +160,7 @@ fn type_symbol(name: &str, kind: ApiSymbolKind) -> ApiSymbol {
         } else {
             SymbolFace::Both
         },
+        type_only: false,
         params: Vec::new(),
         returns: ApiType::Unknown("()".to_owned()),
         is_async: false,
@@ -1012,6 +1014,45 @@ fn class_contract(fqn: &str) -> Contract {
     Contract::from_schema(fqn, &format!("{fqn}.schema.json"), &schema)
 }
 
+/// 正向（type-only 面收窄）：class 与成员只经 `export type {…}` 到达（`face = Type`、
+/// `type_only = true`）时仍满足 class 契约的**存在性**；实现存在性由契约单测兜底
+/// （已知缺口，见 `desktop-archi-api-check`）。
+#[test]
+fn type_only_class成员满足契约存在性() {
+    let fqn = "App.Core.Alpha";
+    let mut class = type_symbol("ElementKind", ApiSymbolKind::Type);
+    class.face = SymbolFace::Type;
+    class.type_only = true;
+    let mut member = method("ElementKind", "requires_path", Vec::new(), ApiType::Bool);
+    member.face = SymbolFace::Type;
+    member.type_only = true;
+    let mut open = method("ElementKind", "open", Vec::new(), ApiType::Bool);
+    open.face = SymbolFace::Type;
+    open.type_only = true;
+    let mut constructor = method(
+        "ElementKind",
+        "new",
+        Vec::new(),
+        ApiType::Unknown(String::new()),
+    );
+    constructor.face = SymbolFace::Type;
+    constructor.type_only = true;
+    let fixture = Fixture::new("type-only-class")
+        .with_element(element(fqn, &["src/alpha/"]))
+        .with_contract(class_contract(fqn))
+        .with_symbols(fqn, vec![class, member, open, constructor]);
+    fixture.touch_entry("src/alpha");
+
+    let findings = fixture.run();
+    assert!(
+        findings
+            .iter()
+            .all(|finding| finding.kind != ArchiApiFindingKind::ApiMissing),
+        "type-only 面收窄后成员仍算存在：{:?}",
+        findings.iter().map(|f| &f.message).collect::<Vec<_>>()
+    );
+}
+
 /// 异常：class 声明了方法 / 构造 / 静态，但代码导出集只有生成的 struct / trait（缺 impl）
 /// ⇒ 一条 `ApiMissing`，`target` 点名 class。
 #[test]
@@ -1199,10 +1240,10 @@ fn TS符号名逐字匹配() {
     );
 }
 
-/// 边界（导出类型轴）：`face = Value` 的符号（组件 / 调用初始化式）不满足 `$defs` 类型
-/// 存在性——AST 判出的值面 MUST NOT 冒充类型面。
+/// 边界（导出类型轴）：**同 kind** 的符号不看 face 满足存在性（type-only 面收窄为
+/// `Type` 后仍算实现）；**kind 错位**仍不满足——函数值不能顶替 `$defs` 类型。
 #[test]
-fn 值面符号不满足类型存在性() {
+fn 同kind符号不看面满足类型存在性() {
     let fqn = "App.Frontend.Components.Widget";
     let schema = json!({
         "$id": format!("{fqn}.schema.json"),
@@ -1213,13 +1254,34 @@ fn 值面符号不满足类型存在性() {
     let contract = Contract::from_schema(fqn, &format!("{fqn}.schema.json"), &schema);
     let mut view = type_symbol("View", ApiSymbolKind::Type);
     view.face = SymbolFace::Value;
-    let fixture = Fixture::new("value-face-not-type")
+    let fixture = Fixture::new("same-kind-any-face")
         .with_element(element(fqn, &["src/widget/"]))
-        .with_contract_schema(contract, &schema)
+        .with_contract_schema(contract.clone(), &schema)
         .with_symbols(fqn, vec![view]);
     fixture.touch_entry("src/widget");
 
     let findings = fixture.run();
+    assert!(
+        findings
+            .iter()
+            .all(|finding| finding.kind != ArchiApiFindingKind::ApiMissing),
+        "同 kind 符号（face = Value）满足类型存在性：{:?}",
+        findings.iter().map(|f| &f.message).collect::<Vec<_>>()
+    );
+
+    let wrong_kind = Fixture::new("wrong-kind-not-type")
+        .with_element(element(fqn, &["src/widget/"]))
+        .with_contract_schema(contract, &schema)
+        .with_symbols(
+            fqn,
+            vec![function(
+                "View",
+                Vec::new(),
+                ApiType::Unknown("()".to_owned()),
+            )],
+        );
+    wrong_kind.touch_entry("src/widget");
+    let findings = wrong_kind.run();
     let missing: Vec<&ArchiApiFinding> = findings
         .iter()
         .filter(|finding| finding.kind == ArchiApiFindingKind::ApiMissing)
@@ -1227,7 +1289,7 @@ fn 值面符号不满足类型存在性() {
     assert_eq!(
         missing.len(),
         1,
-        "值面符号不满足类型存在性：{:?}",
+        "函数值不满足类型存在性：{:?}",
         findings.iter().map(|f| &f.message).collect::<Vec<_>>()
     );
     assert_eq!(missing[0].target.as_deref(), Some("View"));
@@ -4738,10 +4800,11 @@ fn 检查期不见越界与重复两成因() {
 // 关系名字 / 类别（class 导出面）与内部定义
 // ---------------------------------------------------------------------------
 
-/// 正向 / 异常（`apiRelationMismatch`）：公共 class 只许进 `apis`；未导出的内部 class
-/// 不可作关系名。存量关系名字（函数 / pure type 的代码事实名）不在本判据射程内。
+/// 正向 / 异常（`apiRelationMismatch`）：公共 class 可进任一清单（值 / 类型由消费侧
+/// 种类判据决定）；未导出的内部 class 不可作关系名。存量关系名字（函数 / pure type 的
+/// 代码事实名）不在本判据射程内。
 #[test]
-fn 关系名字按class导出面判类别与内部() {
+fn 关系名字按公共导出面判内部class() {
     let target = "App.Core.Beta";
     let source = "App.Core.Alpha";
     let schema = json!({
@@ -4768,13 +4831,16 @@ fn 关系名字按class导出面判类别与内部() {
         .iter()
         .filter(|finding| finding.kind == ArchiApiFindingKind::ApiRelationMismatch)
         .collect();
-    assert_eq!(relation.len(), 2, "类别错位 + 内部定义各一条：{findings:?}");
+    assert_eq!(
+        relation.len(),
+        1,
+        "公共 class 两清单皆合法，只剩内部定义一条：{findings:?}"
+    );
     assert!(
         relation
             .iter()
-            .any(|finding| finding.message.contains("Widget")
-                && finding.message.contains("只许出现在 `apis`")),
-        "公共 class 进 `types` ⇒ 类别错位：{relation:?}"
+            .all(|finding| !finding.message.contains("只许出现在 `apis`")),
+        "公共 class 进 `types` 不再报类别错位：{relation:?}"
     );
     assert!(
         relation

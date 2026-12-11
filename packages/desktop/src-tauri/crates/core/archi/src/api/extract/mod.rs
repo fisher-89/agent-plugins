@@ -186,22 +186,11 @@ pub enum SymbolFace {
 }
 
 impl SymbolFace {
-    /// 类型面是否可达（`$defs` 类型存在性的判据输入）。
-    pub fn has_type(self) -> bool {
-        matches!(self, SymbolFace::Type | SymbolFace::Both)
-    }
-
-    /// 值面是否可达（function op / class 成员存在性的判据输入）。
-    pub fn has_value(self) -> bool {
-        matches!(self, SymbolFace::Value | SymbolFace::Both)
-    }
-
-    /// `export type {…}` 的含义交集：只剩类型面（`Value` → 空）。
-    pub fn type_only(self) -> Option<SymbolFace> {
-        match self {
-            SymbolFace::Type | SymbolFace::Both => Some(SymbolFace::Type),
-            SymbolFace::Value => None,
-        }
+    /// `export type {…}` 的含义收窄：只剩类型面。值符号（函数 / 调用初始化式 const）
+    /// **不消失**——它的类型含义仍可通过 `typeof` 使用；符号是否仅由 type-only 路径
+    /// 到达由 [`ApiSymbol::type_only`] 记录，供 `apiUndeclared` 排除噪声。
+    pub fn type_only(self) -> SymbolFace {
+        SymbolFace::Type
     }
 
     /// 同一 `(name, kind, owner)` 经多条路径到达时的含义并集：任一路径导出值即有值面。
@@ -227,6 +216,9 @@ pub struct ApiSymbol {
     pub kind: ApiSymbolKind,
     /// 导出类型轴（值 / 类型 / 两者；取数面按语言的 AST 判定）
     pub face: SymbolFace,
+    /// 是否只经 type-only 导出路径到达（`export type`）：面已收窄为 `Type`，供
+    /// `apiUndeclared` 排除类型面收窄带来的噪声；任一值路径到达即为 `false`。
+    pub type_only: bool,
     /// 参数清单（`Function` 才有）
     pub params: Vec<ApiParam>,
     /// 返回类型（`Function` 才有意义）
@@ -381,28 +373,33 @@ impl<'a> Closure<'a> {
         let Some(surface) = self.surface_of(file) else {
             return Vec::new();
         };
-        // 继承成员按派生 owner 物化；type-only 面只剩类型含义，成员（函数）不随行
-        let inherited = if type_only {
-            Vec::new()
-        } else {
-            self.inherited_members(file, &surface)
-        };
+        // 继承成员按派生 owner 物化。type-only 只收窄面、不丢成员：类的实例形状
+        // （含继承成员与隐式构造器）仍是对外类型承诺。
+        let inherited = self.inherited_members(file, &surface);
         let mut out: Vec<ApiSymbol> = surface
             .symbols
             .into_iter()
             .filter(|symbol| keeps_symbol(names, symbol))
-            .filter_map(|mut symbol| {
+            .map(|mut symbol| {
                 if type_only {
-                    symbol.face = symbol.face.type_only()?;
+                    symbol.face = symbol.face.type_only();
+                    symbol.type_only = true;
                 }
-                Some(symbol)
+                symbol
             })
             .collect();
         // 继承成员与声明面同一名字过滤：具名名单只带出被请求的类型，MUST NOT 虚增
         out.extend(
             inherited
                 .into_iter()
-                .filter(|symbol| keeps_symbol(names, symbol)),
+                .filter(|symbol| keeps_symbol(names, symbol))
+                .map(|mut symbol| {
+                    if type_only {
+                        symbol.face = symbol.face.type_only();
+                        symbol.type_only = true;
+                    }
+                    symbol
+                }),
         );
         for export in surface.named {
             if !keeps(names, &export.exported) {
@@ -703,6 +700,8 @@ fn dedupe(symbols: Vec<ApiSymbol>) -> Vec<ApiSymbol> {
                 && existing.owner == symbol.owner
         }) {
             existing.face = existing.face.union(symbol.face);
+            // 任一路径是值路径 ⇒ 该符号不再算 type-only 来源
+            existing.type_only = existing.type_only && symbol.type_only;
             continue;
         }
         kept.push(symbol);

@@ -53,6 +53,7 @@ fn symbol(params: Vec<ApiParam>, returns: ApiType) -> ApiSymbol {
         owner: None,
         kind: ApiSymbolKind::Function,
         face: SymbolFace::Value,
+        type_only: false,
         params,
         returns,
         is_async: false,
@@ -2429,20 +2430,27 @@ fn extract_element闭包type_only只留类型面() {
     let names: Vec<&str> = symbols.iter().map(|symbol| symbol.name.as_str()).collect();
     assert_eq!(
         names,
-        vec!["Widget", "Shape"],
-        "只有类型面入集：{symbols:?}"
+        vec!["helper", "Widget", "run", "new", "hidden", "Shape"],
+        "type-only 只收窄面、不丢符号（值符号的类型含义仍可 `typeof`）：{symbols:?}"
     );
-    for name in ["helper", "run", "hidden"] {
+    for symbol in &symbols {
+        assert_eq!(
+            symbol.face,
+            SymbolFace::Type,
+            "全部符号只剩类型面：{symbols:?}"
+        );
+        assert!(symbol.type_only, "全部符号标记 type-only 来源：{symbols:?}");
+    }
+    for name in ["helper", "Widget", "run", "new", "hidden", "Shape"] {
         assert!(
-            !symbols.iter().any(|symbol| symbol.name == name),
-            "值面符号 `{name}` 零命中：{symbols:?}"
+            symbols.iter().any(|symbol| symbol.name == name),
+            "`{name}` 以类型面在集：{symbols:?}"
         );
     }
     let widget = symbols
         .iter()
         .find(|symbol| symbol.name == "Widget")
         .expect("class 类型面保留");
-    assert_eq!(widget.face, SymbolFace::Type, "class 只剩类型含义");
     assert_eq!(widget.owner, None);
     let shape = symbols
         .iter()
@@ -2710,9 +2718,10 @@ export class Widget extends Base {}
     );
 }
 
-/// 边界（type-only）：`export type { Widget }` 只留类型含义，继承成员不随行。
+/// 边界（type-only）：`export type { Widget }` 只留类型含义，但继承成员仍随类型面入集
+/// （实例形状是类型承诺；只收窄面、不丢成员）。
 #[test]
-fn extract_element继承成员不随type_only() {
+fn extract_element继承成员随type_only收窄面() {
     let temp = TempDir::new("heritage-type-only");
     temp.write(
         "views/index.ts",
@@ -2730,15 +2739,19 @@ export class Widget extends Base {}
 
     let elements = [element("App.Frontend.Views", &["views/"])];
     let symbols = extract_element(temp.root(), &elements, &elements[0], "views/index.ts");
-    assert!(
-        symbols.iter().all(|symbol| symbol.name != "run"),
-        "type-only 面 MUST NOT 带成员：{symbols:?}"
-    );
+    let run = symbols
+        .iter()
+        .find(|symbol| symbol.name == "run")
+        .expect("继承成员随类型面入集");
+    assert_eq!(run.owner.as_deref(), Some("Widget"), "owner = 派生类型");
+    assert_eq!(run.face, SymbolFace::Type, "继承成员面收窄为类型");
+    assert!(run.type_only, "继承成员标记 type-only 来源");
     let widget = symbols
         .iter()
         .find(|symbol| symbol.name == "Widget")
         .expect("Widget 类型面保留");
     assert_eq!(widget.face, SymbolFace::Type);
+    assert!(widget.type_only);
 }
 
 /// 正向（barrel）：父类经 `export { Base } from './base'` 中转，继承解析沿 re-export 链

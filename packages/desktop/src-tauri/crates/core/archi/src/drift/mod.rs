@@ -315,46 +315,87 @@ pub fn check(input: CheckInput<'_>) -> Result<Report, CheckError> {
             .contracts
             .iter()
             .find(|contract| contract.fqn == relation.to);
-        let used = edge_names_for(edges, contract);
-        let declared = declared_names(&relation.apis, &relation.types);
-        let (used_not_declared, declared_not_used) = api_buckets(&declared, &used);
+        let used = edge_used_for(edges, contract);
+        let buckets = api_buckets_by_kind(&relation.apis, &relation.types, &used.apis, &used.types);
         let gate = gates.get(relation.from.as_str()).copied();
-        if !used_not_declared.is_empty() {
+        for (names, list) in [
+            (&buckets.undeclared_apis, "apis"),
+            (&buckets.undeclared_types, "types"),
+        ] {
+            if names.is_empty() {
+                continue;
+            }
             warnings.push(ArchiDriftEntry {
                 kind: ArchiDriftKind::UndeclaredApi,
                 from: Some(relation.from.clone()),
                 to: Some(relation.to.clone()),
                 gate,
                 message: format!(
-                    "用了没声明：{} → {} 的 import 用了 apis / types 之外的名字（{}）；{} 处命中",
+                    "用了没声明（{}依赖）：{} → {} 的 import 用了 {list} 之外的名字（{}）；{} 处命中",
+                    if list == "apis" { "值" } else { "类型" },
                     relation.from,
                     relation.to,
-                    used_not_declared.join(" / "),
+                    names.join(" / "),
                     edges.len()
                 ),
                 occurrences: occurrences_of(edges),
             });
         }
-        if !declared_not_used.is_empty() {
-            if let Some(rule) = ignore_rule(&config, &relation.from, &relation.to) {
-                suppressed.push(config_suppressed(&relation.from, &relation.to, rule));
+        if used.name_blind {
+            let blind: Vec<&DependencyEdge> = edges
+                .iter()
+                .copied()
+                .filter(|edge| edge.name_blind)
+                .collect();
+            warnings.push(ArchiDriftEntry {
+                kind: ArchiDriftKind::GlobImport,
+                from: Some(relation.from.clone()),
+                to: Some(relation.to.clone()),
+                gate,
+                message: format!(
+                    "名字不可判：{} → {} 的 import 含 glob / namespace / `export *`（{} 处）——\
+                     依赖粒度无法界定（glob 可能用到任意目标导出名）；请改具名 import，\
+                     本元素对因此不判 declared ∖ used",
+                    relation.from,
+                    relation.to,
+                    blind.len()
+                ),
+                occurrences: occurrences_of(&blind),
+            });
+        }
+        // glob 可能满足关系里的任一名字：该元素对不判 `declared ∖ used`。
+        if used.name_blind {
+            continue;
+        }
+        if buckets.unused_apis.is_empty() && buckets.unused_types.is_empty() {
+            continue;
+        }
+        if let Some(rule) = ignore_rule(&config, &relation.from, &relation.to) {
+            suppressed.push(config_suppressed(&relation.from, &relation.to, rule));
+            continue;
+        }
+        let (tier, cause) = declaration_tier(
+            ArchiDriftKind::UnusedDeclaration,
+            &relation.from,
+            &facts,
+            &outcome.edges,
+        );
+        for (names, list) in [
+            (&buckets.unused_apis, "apis"),
+            (&buckets.unused_types, "types"),
+        ] {
+            if names.is_empty() {
                 continue;
             }
-            let (tier, cause) = declaration_tier(
-                ArchiDriftKind::UnusedDeclaration,
-                &relation.from,
-                &facts,
-                &outcome.edges,
-            );
-            let names = unused_by_source(&relation.apis, &declared_not_used);
+            let named = format!("{list} 中 {}", names.join(" / "));
             let message = match &cause {
                 Some(cause) => format!(
-                    "声明没用（提示档）：{} → {} 的 {names} 未出现在扫描事实里——{cause}",
+                    "声明没用（提示档）：{} → {} 的 {named} 未出现在扫描事实里——{cause}",
                     relation.from, relation.to
                 ),
                 None => format!(
-                    "声明没用：{} → {} 的 {names} 未出现在扫描事实里——可能已不再依赖，\
-                     也可能名字写错或该依赖以方法调用 / 内联限定路径 / glob 形态存在而扫描看不见\
+                    "声明没用：{} → {} 的 {named} 未出现在扫描事实里——可能已不再依赖，\
+                     也可能名字写错或该依赖以宏展开 / 内联限定路径等扫描看不见的形态存在\
                      （本对无 import 时另有 unfulfilledDeclaration 一条）",
                     relation.from, relation.to
                 ),
@@ -696,29 +737,6 @@ pub(crate) fn declared_names(apis: &[String], types: &[String]) -> Vec<String> {
     apis.iter().chain(types).cloned().collect()
 }
 
-/// `declared ∖ used` 按来源清单分组（`apis` / `types` 在解析期已互斥），形如
-/// `apis 中 A / B；types 中 T`——只出非空组，供 `unusedDeclaration` 的文案点名来源。
-fn unused_by_source(apis: &[String], declared_not_used: &[String]) -> String {
-    let api_names: BTreeSet<&str> = apis.iter().map(String::as_str).collect();
-    let mut api_unused: Vec<&str> = Vec::new();
-    let mut type_unused: Vec<&str> = Vec::new();
-    for name in declared_not_used {
-        if api_names.contains(name.as_str()) {
-            api_unused.push(name);
-        } else {
-            type_unused.push(name);
-        }
-    }
-    let mut groups: Vec<String> = Vec::new();
-    if !api_unused.is_empty() {
-        groups.push(format!("apis 中 {}", api_unused.join(" / ")));
-    }
-    if !type_unused.is_empty() {
-        groups.push(format!("types 中 {}", type_unused.join(" / ")));
-    }
-    groups.join("；")
-}
-
 /// 依赖 API 两桶求差（**唯一实现**：drift 对账与 `relation::relation_detail` 都只调
 /// 本函数，MUST NOT 第二份集合差 / 第二处 `contains`）。
 ///
@@ -743,8 +761,43 @@ pub fn api_buckets(declared: &[String], used: &[String]) -> (Vec<String>, Vec<St
     (used_not_declared, declared_not_used)
 }
 
+/// 逐名种类求差结果（`apis` / `types` 两张清单各求一次 [`api_buckets`]）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct KindBuckets {
+    /// 值使用但未在 `apis` 声明
+    pub undeclared_apis: Vec<String>,
+    /// 类型使用但未在 `types` 声明
+    pub undeclared_types: Vec<String>,
+    /// `apis` 声明但无值使用
+    pub unused_apis: Vec<String>,
+    /// `types` 声明但无类型使用
+    pub unused_types: Vec<String>,
+}
+
+/// 种类对账（**唯一装配点**）：两侧各自调 [`api_buckets`]，MUST NOT 另写集合差。
+///
+/// 值 / 类型是**消费侧**种类（TS 逐名 `type` 标记；Rust 值引用判据），关系清单
+/// 必须按同一张清单严格匹配：类型名写在 `apis` 会同时产 `undeclared_types` 与
+/// `unused_apis` 两条——这是严格匹配的预期代价，不是重复。
+pub(crate) fn api_buckets_by_kind(
+    declared_apis: &[String],
+    declared_types: &[String],
+    used_apis: &[String],
+    used_types: &[String],
+) -> KindBuckets {
+    let (undeclared_apis, unused_apis) = api_buckets(declared_apis, used_apis);
+    let (undeclared_types, unused_types) = api_buckets(declared_types, used_types);
+    KindBuckets {
+        undeclared_apis,
+        undeclared_types,
+        unused_apis,
+        unused_types,
+    }
+}
+
 /// 元素对的事实名并集（去重 + 字典序）：drift 两桶装配与 `relation` 的按需取样共用
 /// 同一聚合口径。
+#[cfg(test)]
 pub(crate) fn edge_names(edges: &[&DependencyEdge]) -> Vec<String> {
     scan::normalize_names(
         edges
@@ -762,6 +815,7 @@ pub(crate) fn edge_names(edges: &[&DependencyEdge]) -> Vec<String> {
 /// `.i.ts` 的函数类型别名，归到函数键。映射**由声明名显式派生**（[`companion_map`]）：
 /// 内部 class 的伴生名不是公共关系名（跨元素使用由 `apiRelationMismatch` /
 /// `apiRefMissing` 判）；不做大小写反推。契约缺席（目标无接口 / 装载跳过）时原样返回。
+#[cfg(test)]
 pub(crate) fn edge_names_for(
     edges: &[&DependencyEdge],
     contract: Option<&crate::api::contract::Contract>,
@@ -776,6 +830,63 @@ pub(crate) fn edge_names_for(
         .map(|name| companions.get(&name).cloned().unwrap_or(name))
         .collect();
     scan::normalize_names(mapped)
+}
+
+/// 元素对的逐名种类事实（伴生名归一后）。`name_blind` 为真表示该元素对里有名字
+/// 不可枚举的 import（glob / namespace / `export *`），`declared ∖ used` 不判。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct UsedKinds {
+    /// 值依赖名字（去重 + 字典序；伴生名已归一）
+    pub apis: Vec<String>,
+    /// 类型依赖名字（去重 + 字典序；伴生名已归一）
+    pub types: Vec<String>,
+    /// 是否有名字不可枚举的事实
+    pub name_blind: bool,
+}
+
+/// 逐名种类聚合（**唯一实现**：drift 对账与 `relation` 详情共用）。
+///
+/// 种类来源：`edge.type_names`（TS 逐名 `type` / Rust 无值引用）；Rust / TS 的
+/// 可见性重导出默认按值，但**伴生类型名**（`<F>` / `<C>Protocol` /
+/// `<C>Constructor`）即使经 `pub use` 转出仍是类型。伴生名映射在种类判定之后做：
+/// 归一先做会把 `<F>` 的类型信号抹成 `<f>`。
+///
+/// **值优先**：同一名字在任一事实里被值使用 ⇒ 归 `apis`（运行时面存在），从 `types`
+/// 移除——关系清单是二选一，跨清单同名在解析期已被拒收。
+pub(crate) fn edge_used_for(
+    edges: &[&DependencyEdge],
+    contract: Option<&crate::api::contract::Contract>,
+) -> UsedKinds {
+    let companions = contract.map(crate::api::naming::companion_map);
+    let mut values: BTreeSet<String> = BTreeSet::new();
+    let mut types: BTreeSet<String> = BTreeSet::new();
+    let mut name_blind = false;
+    for edge in edges {
+        name_blind |= edge.name_blind;
+        for name in &edge.names {
+            let is_companion = companions
+                .as_ref()
+                .is_some_and(|map| map.contains_key(name));
+            let is_type =
+                (edge.reexport && is_companion) || edge.type_names.iter().any(|item| item == name);
+            let mapped = companions
+                .as_ref()
+                .and_then(|map| map.get(name))
+                .cloned()
+                .unwrap_or_else(|| name.clone());
+            if is_type {
+                types.insert(mapped);
+            } else {
+                values.insert(mapped);
+            }
+        }
+    }
+    types.retain(|name| !values.contains(name));
+    UsedKinds {
+        apis: values.into_iter().collect(),
+        types: types.into_iter().collect(),
+        name_blind,
+    }
 }
 
 /// 命中点聚合（按文件 / 行排序，同元素对不再铺开）。`pub(crate)`：`relation` 的按需

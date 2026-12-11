@@ -1,1 +1,2 @@
-import { AgentInput, SessionPanel, LegacyExtra } from '../api';
+import { AgentInput, LegacyExtra } from '../api';
+import type { SessionPanel } from '../api';

@@ -21,7 +21,8 @@ use crate::scan::{self, ScanInput};
 use super::config::{PathRule, PathRules};
 use super::report::{ArchiApiFindingKind, ArchiCheckStatus, ArchiDriftKind, ArchiSuppressVia};
 use super::{
-    api_buckets, check, edge_names, edge_names_for, occurrences_of, CheckError, CheckInput, Report,
+    api_buckets, api_buckets_by_kind, check, edge_names, edge_names_for, edge_used_for,
+    occurrences_of, CheckError, CheckInput, Report,
 };
 use crate::scan::DependencyEdge;
 
@@ -3515,6 +3516,9 @@ fn edge(from: &str, to: &str, file: &str, line: u32, names: &[&str]) -> Dependen
         type_only: false,
         inline_ignore: None,
         names: names.iter().map(|name| (*name).to_owned()).collect(),
+        type_names: Vec::new(),
+        name_blind: false,
+        reexport: false,
     }
 }
 
@@ -3655,6 +3659,79 @@ fn edge_names空面() {
         edge_names(&[&nameless]).is_empty(),
         "名字全空 ⇒ 空（不产假名）"
     );
+}
+
+/// 逐名种类边构造器（其余字段取固定值）。
+fn kind_edge(
+    from: &str,
+    to: &str,
+    names: &[&str],
+    type_names: &[&str],
+    name_blind: bool,
+    reexport: bool,
+) -> DependencyEdge {
+    let mut edge = edge(from, to, "src/a/x.ts", 1, names);
+    edge.type_names = strings(type_names);
+    edge.name_blind = name_blind;
+    edge.reexport = reexport;
+    edge
+}
+
+/// 正向（逐名种类）：值 / 类型各入各桶；伴生名经重导出仍是类型，普通重导出按值。
+#[test]
+fn 逐名种类装配与伴生名翻转() {
+    let value = kind_edge("App.A", "App.B", &["alpha"], &[], false, false);
+    let ty = kind_edge("App.A", "App.B", &["Token"], &["Token"], false, false);
+    let used = edge_used_for(&[&value, &ty], None);
+    assert_eq!(used.apis, strings(&["alpha"]));
+    assert_eq!(used.types, strings(&["Token"]));
+    assert!(!used.name_blind);
+
+    let schema = serde_json::json!({
+        "properties": {
+            "file_stem": {"x-function": {"params": [], "returns": {"type": "string"}}},
+            "Payload": {"$ref": "#/$defs/Payload"}
+        },
+        "$defs": {"Payload": {"type": "object", "properties": {}}}
+    });
+    let contract = Contract::from_schema("App.B", "App.B.schema.json", &schema);
+    let companion = kind_edge("App.A", "App.B", &["FileStem"], &[], false, true);
+    let plain = kind_edge("App.A", "App.B", &["Payload"], &[], false, true);
+    let used = edge_used_for(&[&companion, &plain], Some(&contract));
+    assert_eq!(
+        used.types,
+        strings(&["file_stem"]),
+        "伴生类型名 `<F>` 归回 `<f>` 且保持类型面"
+    );
+    assert_eq!(used.apis, strings(&["Payload"]), "普通 pub use 按值");
+}
+
+/// 正向（值优先）：同一名字既被值又被类型使用时归 `apis`，从 `types` 移除。
+#[test]
+fn 逐名种类值优先() {
+    let value = kind_edge("App.A", "App.B", &["X"], &[], false, false);
+    let ty = kind_edge("App.A", "App.B", &["X"], &["X"], false, false);
+    let used = edge_used_for(&[&value, &ty], None);
+    assert_eq!(used.apis, strings(&["X"]));
+    assert!(used.types.is_empty(), "值使用优先：{:?}", used.types);
+}
+
+/// 正向（严格种类对账）：类型名写进 `apis` 会同时产「类型未声明」与「apis 未用」两条。
+#[test]
+fn 种类错位两桶各一条() {
+    let value = kind_edge("App.A", "App.B", &["Token"], &[], false, false);
+    let ty = kind_edge("App.A", "App.B", &["alpha"], &["alpha"], false, false);
+    let used = edge_used_for(&[&value, &ty], None);
+    let buckets = api_buckets_by_kind(
+        &strings(&["alpha"]),
+        &strings(&["Token"]),
+        &used.apis,
+        &used.types,
+    );
+    assert_eq!(buckets.undeclared_apis, strings(&["Token"]));
+    assert_eq!(buckets.undeclared_types, strings(&["alpha"]));
+    assert_eq!(buckets.unused_apis, strings(&["alpha"]));
+    assert_eq!(buckets.unused_types, strings(&["Token"]));
 }
 
 /// 组合：与 `scan::normalize_names` 直调同一输入逐字相等（单一归一实现）。
@@ -4064,10 +4141,8 @@ fn 两桶装配声明多出有代码即errors() {
         "文案点名「本对无 import 时另有 unfulfilledDeclaration」：{message}"
     );
     assert!(
-        message.contains("方法调用")
-            && message.contains("内联限定路径")
-            && message.contains("glob"),
-        "文案点名三条取数上限：{message}"
+        message.contains("宏展开") && message.contains("内联限定路径"),
+        "文案点名扫描看不见的形态（方法调用已按消费侧类型判、glob 另有 finding）：{message}"
     );
 }
 
@@ -4123,15 +4198,15 @@ fn 两桶装配两清单皆省略零条目() {
     assert_eq!(report.status, ArchiCheckStatus::Clean);
 }
 
-/// 正向：纯 `types` 边照常对账——类型名不再被误报为「用了没声明」，清单外的名字仍进
-/// `undeclaredApi`（并集口径）。
+/// 正向：纯 `types` 边按**消费侧类型依赖**对账——`import type` 的名字落 types 桶，
+/// 清单外的值 import 仍进 `undeclaredApi`。
 #[test]
 fn 两桶装配纯types不误报() {
     let temp = TempDir::new("api-types-only");
     api_model(&temp, "strict", "types = [\"alpha\"]\n");
     temp.write(
         "src/billing/x.ts",
-        "import { alpha, gamma } from '../auth/token';\n",
+        "import type { alpha } from '../auth/token';\nimport { gamma } from '../auth/token';\n",
     );
     let report = run_full(temp.root()).expect("判定应成功");
     assert_eq!(
@@ -4150,16 +4225,51 @@ fn 两桶装配纯types不误报() {
         "types 中的名字不落用了没声明：{message}"
     );
     assert!(
-        message.contains("apis / types 之外"),
-        "文案点名两张清单：{message}"
+        message.contains("apis 之外"),
+        "文案点名值依赖清单：{message}"
     );
     assert!(report.errors.is_empty(), "无声明没用项");
     assert_eq!(report.status, ArchiCheckStatus::Warnings);
     assert!(report.passed(), "warnings 不阻断门禁");
 }
 
-/// 正向：`declared ∖ used` 按来源清单分组（`apis` 与 `types` 各点各的名），档位仍按
-/// 元素是否有代码派生。
+/// 正向（name-blind）：`import * as ns` 使该元素对粒度不可判 ⇒ 一条 `globImport`
+/// warning，且抑制 `declared ∖ used`（glob 可能满足任一名字）。
+#[test]
+fn 两桶装配glob产finding并抑制声明没用() {
+    let temp = TempDir::new("api-glob-blind");
+    api_model(&temp, "strict", "apis = [\"alpha\", \"beta\"]\n");
+    temp.write("src/billing/x.ts", "import * as ns from '../auth/token';\n");
+    let report = run_full(temp.root()).expect("判定应成功");
+    assert!(
+        report.errors.is_empty(),
+        "glob 抑制 declared ∖ used：{:?}",
+        report.errors
+    );
+    let glob: Vec<&super::ArchiDriftEntry> = report
+        .warnings
+        .iter()
+        .filter(|entry| entry.kind == ArchiDriftKind::GlobImport)
+        .collect();
+    assert_eq!(glob.len(), 1, "名字不可判一条：{:?}", report.warnings);
+    assert!(
+        glob[0].message.contains("glob"),
+        "文案点名 glob：{}",
+        glob[0].message
+    );
+    assert!(
+        !declarations(&report)
+            .iter()
+            .any(|entry| entry.kind == ArchiDriftKind::UnusedDeclaration),
+        "抑制声明没用：{:?}",
+        declarations(&report)
+    );
+    assert_eq!(report.status, ArchiCheckStatus::Warnings);
+    assert!(report.passed(), "warnings 不阻断门禁");
+}
+
+/// 正向：`declared ∖ used` 按种类清单各出一条（严格匹配；`apis` 与 `types` 互不
+/// 充抵），档位仍按元素是否有代码派生。
 #[test]
 fn 两桶装配声明没用按来源分组() {
     let temp = TempDir::new("api-types-unused");
@@ -4175,17 +4285,36 @@ fn 两桶装配声明没用按来源分组() {
     let report = run_full(temp.root()).expect("判定应成功");
     assert_eq!(
         entry_kinds(&report.errors),
-        vec![(
-            "Billing".to_owned(),
-            "Auth".to_owned(),
-            ArchiDriftKind::UnusedDeclaration
-        )],
-        "有代码 + 有事实 ⇒ 声明没用落 errors"
+        vec![
+            (
+                "Billing".to_owned(),
+                "Auth".to_owned(),
+                ArchiDriftKind::UnusedDeclaration
+            ),
+            (
+                "Billing".to_owned(),
+                "Auth".to_owned(),
+                ArchiDriftKind::UnusedDeclaration
+            ),
+        ],
+        "有代码 + 有事实 ⇒ 两个种类桶各一条 unusedDeclaration"
     );
-    let message = report.errors[0].message.clone();
+    let messages: Vec<&str> = report
+        .errors
+        .iter()
+        .map(|entry| entry.message.as_str())
+        .collect();
     assert!(
-        message.contains("apis 中 beta；types 中 Session / Token"),
-        "文案按来源清单分组（字典序）：{message}"
+        messages
+            .iter()
+            .any(|message| message.contains("apis 中 beta")),
+        "apis 桶点名未用值名：{messages:?}"
+    );
+    assert!(
+        messages
+            .iter()
+            .any(|message| message.contains("types 中 Session / Token")),
+        "types 桶点名未用类型名：{messages:?}"
     );
     assert_eq!(report.status, ArchiCheckStatus::Errors);
     assert!(!report.passed(), "errors ⇒ passed = false");
@@ -4835,12 +4964,12 @@ fn 模块头档位清单换面() {
     );
 }
 
-/// 边界（零词表变化）：`ArchiDriftKind` 八值、`ArchiApiFindingKind` 十一值、
+/// 边界：`ArchiDriftKind` 九值、`ArchiApiFindingKind` 十一值、
 /// `ArchiCheckStatus` 五值。
 #[test]
 #[allow(non_snake_case)]
-fn 升档零词表变化() {
-    assert_eq!(ArchiDriftKind::ALL.len(), 8, "漂移词表八值");
+fn 升档词表计数() {
+    assert_eq!(ArchiDriftKind::ALL.len(), 9, "漂移词表九值");
     assert_eq!(ArchiApiFindingKind::ALL.len(), 11, "契约词表十一值");
     assert_eq!(ArchiCheckStatus::ALL.len(), 5, "状态词五值");
 }

@@ -253,7 +253,8 @@ describe('八段固定序', () => {
     const note = screen.getByTestId('archi-relation-declared-not-used-note');
     expect(note.textContent).toContain('不再依赖');
     expect(note.textContent).toContain('名字写错');
-    expect(note.textContent).toContain('glob');
+    expect(note.textContent).toContain('宏展开');
+    expect(note.textContent).toContain('内联限定路径');
   });
 
   it('应在命中点行号为 0 时原样呈现文件路径（零 panic、不伪造行号）', () => {
