@@ -189,21 +189,21 @@ core/workflow SHALL 保持 change 流程状态的 Rust 单一权威（读 + 写�
 
 **`steps` SHALL 只含真实业务步**：相位开相与落账是相位机的固定工程动作（`enter_phase` / `settle_phase`，见 desktop-change-orchestration「相位入口与收口内化（计划图仅含真实步）」），MUST NOT 以计划步表达——`PhaseStart` / `PhaseLog` / `VerdictGate` 三类步 SHALL NOT 出现在任一相位的 `steps` 内。`kind` 的四类封闭集（`exec` / `agent` / `gate` / `git`）SHALL 保持为封闭集，其中 `gate` 类在辅助步退场后**无任何相位声明**（其统计恒零），类目本身 MUST NOT 删除（`StepGroup::Gate` 与存量行的 `group()` 依赖）。
 
-`StepNode` 词汇 SHALL 为二十三值（`executor` / `evaluator` / `decision` / `static_check` / `test_execution` / `mutation_test` / `archi_check` / `clean` / `phase_start` / `phase_log` / `verdict_gate` / `retry_gate` / `whitelist_gate` / `preflight` / `commit` / `rebase` / `resolve_conflicts` / `merge` / `spec_sync` / `cleanup` / `seal` / `finalize` / `api_generate`），与 `RunStepKind` / `ChangeStepKind` 同词面 1:1 全映射。**新增变体一律追加在末位**（`RunNodeRecord.step` 经 bincode 按下标编码 ⇒ 中间插入会让存量库行静默错位，MUST NOT 重排变体序、MUST NOT 复用既有下标）。**该二十三值 SHALL 冻结**：`phase_start` / `phase_log` / `verdict_gate` 三词转 **`decode-only`**（新表零引用、存量执行图节点行解码必需），MUST NOT 删除变体、MUST NOT 重排变体序、MUST NOT 删除 `StepGroup::Gate` 分支。**本变更零新增步词**：`archi_check` 已在册，四处挂载点复用同一变体——故 `RunStepKind` / `ChangeStepKind` 与前端步词汇、corpus 运行史语料**零 diff**（这是本变更刻意选择的形态：`StepNode` 经 bincode 按索引编码，复用比追加安全，而「合规检查」与「架构-代码检查」的区分已由报告内容自述）。`StepGroup` SHALL 保持四分类（`Exec` / `Agent` / `Gate` / `Git`），`mutation_test`、`archi_check` 与 `api_generate` 归 `Exec`、`cleanup` 与 `clean` 归 `Git`。两表表头 SHALL 声明共享 `INITIALIZE_STEPS`：`Clean → StaticCheck → ArchiCheck → TestExecution`（一次性基线检查相位——Clean 为 vcs 直调基线恢复步、三个检查步 `on_fail=Terminal`（失败即停，无反馈边——基线的债不属于本次变更）、`Clean` 步 `on_fail=None`；`ArchiCheck` 步 MUST 位于 `StaticCheck` 通过之后、`TestExecution` 之前——代价升序（秒级 lint / 毫秒级进程内架构判定 / 分钟级测试）且失败即停，让基线架构红在一次长测试跑之前露头；零 `artifact_manifest`——基线报告树非文档素材，checks 域两步回查经节点 `output_ref`、漂移报告回查经报告路径）。两表共享的 `TEST_EXECUTION_STEPS` SHALL 为 `TestExecution → MutationTest` 两步：两步 `on_fail=Escalate`（零 WorkerAgent 会话——首败即落账后回 `phase_next` 交决策面，见 `desktop-test-execution`「失败即升格交决策（零 agent 修复）」与 `desktop-mutation-testing`「失败升格交决策（报告指引式信息面）」）。**requirement 表的 dev-design 与 test-only 表的 code-analyze `PhaseDefinition` SHALL 各声明 4 步序列（本变更由 3 步扩为 4 步）**：`Executor → ApiGenerate(FeedbackLoop{ARCHI_FEEDBACK_LIMIT}) → ArchiCheck(FeedbackLoop{ARCHI_FEEDBACK_LIMIT}) → Evaluator`——
+`StepNode` 词汇 SHALL 为二十三值（`executor` / `evaluator` / `decision` / `static_check` / `test_execution` / `mutation_test` / `archi_check` / `clean` / `phase_start` / `phase_log` / `verdict_gate` / `retry_gate` / `whitelist_gate` / `preflight` / `commit` / `rebase` / `resolve_conflicts` / `merge` / `spec_sync` / `cleanup` / `seal` / `finalize` / `api_generate`），与 `RunStepKind` / `ChangeStepKind` 同词面 1:1 全映射。**新增变体一律追加在末位**（`RunNodeRecord.step` 经 bincode 按下标编码 ⇒ 中间插入会让存量库行静默错位，MUST NOT 重排变体序、MUST NOT 复用既有下标）。**该二十三值 SHALL 冻结**：`phase_start` / `phase_log` / `verdict_gate` 三词转 **`decode-only`**（新表零引用、存量执行图节点行解码必需），MUST NOT 删除变体、MUST NOT 重排变体序、MUST NOT 删除 `StepGroup::Gate` 分支。**本变更零新增步词**：`archi_check` 已在册，三处挂载点复用同一变体——故 `RunStepKind` / `ChangeStepKind` 与前端步词汇、corpus 运行史语料**零 diff**（这是本变更刻意选择的形态：`StepNode` 经 bincode 按索引编码，复用比追加安全，而「合规检查」与「架构-代码检查」的区分已由报告内容自述）。`StepGroup` SHALL 保持四分类（`Exec` / `Agent` / `Gate` / `Git`），`mutation_test`、`archi_check` 与 `api_generate` 归 `Exec`、`cleanup` 与 `clean` 归 `Git`。两表表头 SHALL 声明共享 `INITIALIZE_STEPS`：`Clean → StaticCheck → ArchiCheck → TestExecution`（一次性基线检查相位——Clean 为 vcs 直调基线恢复步、三个检查步 `on_fail=Terminal`（失败即停，无反馈边——基线的债不属于本次变更）、`Clean` 步 `on_fail=None`；`ArchiCheck` 步 MUST 位于 `StaticCheck` 通过之后、`TestExecution` 之前——代价升序（秒级 lint / 毫秒级进程内架构判定 / 分钟级测试）且失败即停，让基线架构红在一次长测试跑之前露头；零 `artifact_manifest`——基线报告树非文档素材，checks 域两步回查经节点 `output_ref`、漂移报告回查经报告路径）。两表共享的 `TEST_EXECUTION_STEPS` SHALL 为 `TestExecution → MutationTest` 两步：两步 `on_fail=Escalate`（零 WorkerAgent 会话——首败即落账后回 `phase_next` 交决策面，见 `desktop-test-execution`「失败即升格交决策（零 agent 修复）」与 `desktop-mutation-testing`「失败升格交决策（报告指引式信息面）」）。**requirement 表的 dev-design `PhaseDefinition` SHALL 声明 3 步序列**：`Executor → ApiGenerate(FeedbackLoop{ARCHI_FEEDBACK_LIMIT}) → Evaluator`——实现面尚未改动，契约先行必然 `apiMissing`，故本相位不挂 `ArchiCheck`（模型结构 / 契约格式错误由 `ApiGenerate` 拦下）；**test-only 表的 code-analyze `PhaseDefinition` SHALL 声明 4 步序列**：`Executor → ApiGenerate(FeedbackLoop{ARCHI_FEEDBACK_LIMIT}) → ArchiCheck(FeedbackLoop{ARCHI_FEEDBACK_LIMIT}) → Evaluator`——
 
 - `ApiGenerate` MUST 位于 executor 之后、evaluator 之前（生成物是 evaluator 的输入：evaluator 要能对着新鲜生成物判「变更清单与 tasks 一致」，故机械生成 MUST NOT 落在末尾）；其 `on_fail` SHALL 为 `FeedbackLoop { limit: ARCHI_FEEDBACK_LIMIT }`（与 implement 的 archi-check 同源同预算：生成失败 = 契约过不了写闸或 IO 失败，正是写权相位该修的东西）。
-- `ArchiCheck` MUST 位于 `ApiGenerate` **之后**（生成物先落盘，判据才对着新鲜的接口面判）、`Evaluator` **之前**（评估面只看已过门禁的产物）；其 `on_fail` SHALL 为 `FeedbackLoop { limit: ARCHI_FEEDBACK_LIMIT }`——**检查点必须落在写权窗口的末端**：这两个相位是登记面与接触面的写权相位（`entry` / `path` / `apis` / schema / doc / 生成物），违例在还能改的时候被检出，反馈边落在同一个 executor 会话里。test-only 无 dev-design，code-analyze 是该表的契约作者，此步 MUST 与之同式，MUST NOT 因相位名不同而缺省。
+- `ArchiCheck` MUST 位于 `ApiGenerate` **之后**（生成物先落盘，判据才对着新鲜的接口面判）、`Evaluator` **之前**（评估面只看已过门禁的产物）；其 `on_fail` SHALL 为 `FeedbackLoop { limit: ARCHI_FEEDBACK_LIMIT }`——**检查点必须落在写权窗口的末端**：code-analyze 是 test-only 的登记面与接触面写权相位（`entry` / `path` / `apis` / schema / doc / 生成物），且逆向测绘对象是**已在盘**的既有实现，违例在还能改的时候被检出，反馈边落在同一个 executor 会话里。MUST NOT 因相位名不同而缺省；requirement 表的 dev-design 不声明本步（实现面未改动，契约先行必然 `apiMissing`）。
 
-requirement 表的 implement `PhaseDefinition` SHALL 声明 4 步序列：`Executor → StaticCheck(FeedbackLoop{5}) → ArchiCheck(FeedbackLoop{3}) → Evaluator`（逐字不变）——`ArchiCheck` 步 MUST 位于 static-check 通过之后、evaluator 之前，其 `on_fail` SHALL 为 `FeedbackLoop { limit: 3 }`（与 `ARCHI_FEEDBACK_LIMIT` 同值，两处常量相等由测试守卫）。evaluator 步的 `on_fail` SHALL 为 `None`。同一步词在不同表项语义不同，语义由表项声明承载，MUST NOT 由相位名推导；`Escalate` 归属 SHALL 由表测试守卫（只允许出现在 TestExecution / MutationTest 步上）；`Terminal` 归属 SHALL 同样由表测试守卫（只允许出现在 initialize 表头的 StaticCheck / TestExecution / ArchiCheck 三步上）；`FeedbackLoop` 归属 SHALL 由表测试守卫（只允许出现在 implement / test-gen 的 StaticCheck、implement / dev-design / code-analyze 的 ArchiCheck 与 dev-design / code-analyze 的 ApiGenerate 上）。`REQUIREMENT_TABLE` 的 archive `PhaseDefinition` SHALL 声明 9 步序列：`Preflight → Commit → Rebase → ResolveConflicts → Merge → SpecSync → Cleanup → Seal → Finalize`（逐字不变）。`TEST_ONLY_TABLE` SHALL 复用 requirement 同名 step 静态（initialize / proposal / test-design / test-gen / test-execution / archive），并新增 `CODE_ANALYZE_STEPS`：`Executor → ApiGenerate(FeedbackLoop{ARCHI_FEEDBACK_LIMIT}) → ArchiCheck(FeedbackLoop{ARCHI_FEEDBACK_LIMIT}) → Evaluator`（test-only 的契约作者形态）；其 initialize 表头与 requirement 共享同一 `INITIALIZE_STEPS` static，故基线 `ArchiCheck` 在两表天然同式（MUST NOT 为 test-only 另写一份表头步序列）。
+requirement 表的 implement `PhaseDefinition` SHALL 声明 4 步序列：`Executor → StaticCheck(FeedbackLoop{5}) → ArchiCheck(FeedbackLoop{3}) → Evaluator`（逐字不变）——`ArchiCheck` 步 MUST 位于 static-check 通过之后、evaluator 之前，其 `on_fail` SHALL 为 `FeedbackLoop { limit: 3 }`（与 `ARCHI_FEEDBACK_LIMIT` 同值，两处常量相等由测试守卫）。evaluator 步的 `on_fail` SHALL 为 `None`。同一步词在不同表项语义不同，语义由表项声明承载，MUST NOT 由相位名推导；`Escalate` 归属 SHALL 由表测试守卫（只允许出现在 TestExecution / MutationTest 步上）；`Terminal` 归属 SHALL 同样由表测试守卫（只允许出现在 initialize 表头的 StaticCheck / TestExecution / ArchiCheck 三步上）；`FeedbackLoop` 归属 SHALL 由表测试守卫（只允许出现在 implement / test-gen 的 StaticCheck、implement / code-analyze 的 ArchiCheck 与 dev-design / code-analyze 的 ApiGenerate 上）。`REQUIREMENT_TABLE` 的 archive `PhaseDefinition` SHALL 声明 9 步序列：`Preflight → Commit → Rebase → ResolveConflicts → Merge → SpecSync → Cleanup → Seal → Finalize`（逐字不变）。`TEST_ONLY_TABLE` SHALL 复用 requirement 同名 step 静态（initialize / proposal / test-design / test-gen / test-execution / archive），并新增 `CODE_ANALYZE_STEPS`：`Executor → ApiGenerate(FeedbackLoop{ARCHI_FEEDBACK_LIMIT}) → ArchiCheck(FeedbackLoop{ARCHI_FEEDBACK_LIMIT}) → Evaluator`（test-only 的契约作者形态）；其 initialize 表头与 requirement 共享同一 `INITIALIZE_STEPS` static，故基线 `ArchiCheck` 在两表天然同式（MUST NOT 为 test-only 另写一份表头步序列）。
 
-各表相位的步数 SHALL 为：requirement 表 initialize 4 / proposal 2 / dev-design **4** / test-design 2 / implement 4 / test-gen 3 / test-execution 2 / code-review 1 / acceptance 1 / archive 9（合计 **32** = 4+2+4+2+4+3+2+1+1+9；基线 31 只由 dev-design 的 3 → 4 步加一）；test-only 表 initialize 4 / proposal 2 / code-analyze **4** / test-design 2 / test-gen 3 / test-execution 2 / archive 9（合计 **26** = 4+2+4+2+3+2+9；基线 25 由 code-analyze 的 3 → 4 步加一）。两表的 +1 各在自己的表内，MUST NOT 把 code-analyze 的步并计到 requirement 表。
+各表相位的步数 SHALL 为：requirement 表 initialize 4 / proposal 2 / dev-design **3** / test-design 2 / implement 4 / test-gen 3 / test-execution 2 / code-review 1 / acceptance 1 / archive 9（合计 **31** = 4+2+3+2+4+3+2+1+1+9；dev-design 的契约生成是相对 30 步基线的唯一 +1）；test-only 表 initialize 4 / proposal 2 / code-analyze **4** / test-design 2 / test-gen 3 / test-execution 2 / archive 9（合计 **26** = 4+2+4+2+3+2+9；基线 25 由 code-analyze 的 3 → 4 步加一）。两表的 +1 各在自己的表内，MUST NOT 把 code-analyze 的步并计到 requirement 表。
 
 `steps` SHALL 全静态声明（const 表内联；角色 prompt 归 `PhaseAgentSpec.prompt`，step 不携带 prompt 引用）；MUST NOT 将 prompt 文本收进 db 定义表、MUST NOT 经 port 缝做运行时定义加载。`artifact_manifest` 为「相对路径 → phase」归属的权威来源，前端 `docColumn` 静态映射退役后 MUST NOT 在 core/workflow 之外再保留第二份 phase 归属表。
 
 #### Scenario: 步序列全静态声明
 
 - **WHEN** 审查 `phase_table.rs` 的 `PhaseDefinition` 表条目（含 initialize、implement、archive、test-execution、dev-design 与 code-analyze）
-- **THEN** 每相位 `steps` 为编译期 const 有序序列（kind / role 派生齐备、on_fail 声明齐备），initialize 相位 4 步在案（`Clean → StaticCheck → ArchiCheck → TestExecution`，表头 `INITIALIZE_STEPS` 两表共享且指针等值）且 `executor=None` / `evaluator=None` / `backtrackable=false`，dev-design 相位 4 步在案（`Executor → ApiGenerate → ArchiCheck → Evaluator`，中间两步 `on_fail=FeedbackLoop{ARCHI_FEEDBACK_LIMIT}`），code-analyze 相位 4 步同式在案，implement 相位 4 步在案（`ArchiCheck` 位于 StaticCheck 与 Evaluator 之间、`on_fail=FeedbackLoop{3}`），archive 相位 9 步在案且 `executor=None` / `evaluator=None`，test-execution 2 步在案；无 db 定义表、无 port 缝定义读、无运行时文件 IO
+- **THEN** 每相位 `steps` 为编译期 const 有序序列（kind / role 派生齐备、on_fail 声明齐备），initialize 相位 4 步在案（`Clean → StaticCheck → ArchiCheck → TestExecution`，表头 `INITIALIZE_STEPS` 两表共享且指针等值）且 `executor=None` / `evaluator=None` / `backtrackable=false`，dev-design 相位 3 步在案（`Executor → ApiGenerate → Evaluator`，中间步 `on_fail=FeedbackLoop{ARCHI_FEEDBACK_LIMIT}`），code-analyze 相位 4 步在案（`Executor → ApiGenerate → ArchiCheck → Evaluator`，两中间步同反馈边），implement 相位 4 步在案（`ArchiCheck` 位于 StaticCheck 与 Evaluator 之间、`on_fail=FeedbackLoop{3}`），archive 相位 9 步在案且 `executor=None` / `evaluator=None`，test-execution 2 步在案；无 db 定义表、无 port 缝定义读、无运行时文件 IO
 
 #### Scenario: 回溯白名单按 backtrackable 过滤
 
@@ -233,22 +233,22 @@ requirement 表的 implement `PhaseDefinition` SHALL 声明 4 步序列：`Execu
 #### Scenario: 辅助步零声明
 
 - **WHEN** 遍历两表全部相位的 `steps`，统计 `PhaseStart` / `PhaseLog` / `VerdictGate` 出现次数
-- **THEN** 三者合计为 0 次；各相位步数与「32 / 26」逐相位断言一致（requirement 表 dev-design 与 test-only 表 code-analyze 均为 4 步）；总步数 32（requirement，31 → 32）与 26（test-only，25 → 26）
+- **THEN** 三者合计为 0 次；各相位步数与「31 / 26」逐相位断言一致（requirement 表 dev-design 3 步、test-only 表 code-analyze 4 步）；总步数 31（requirement）与 26（test-only）
 
 #### Scenario: StepNode 二十三值冻结与四分类分组
 
 - **WHEN** 审查 `StepNode` / `RunStepKind` / `StepGroup` 定义与三处 `decode-only` 注释
 - **THEN** 词汇为二十三值且相对序逐字不变（本变更零新增变体；`api_generate` 仍在末位）；`StepGroup::Gate` 枚举值与 `group()` 的三词分支均在案；`StepGroup` 含 Git，commit / rebase / merge / cleanup / finalize / clean 归 Git、preflight / seal / mutation_test / archi_check / api_generate 归 Exec、spec_sync / resolve_conflicts 归 Agent；`StepNode` / `RunStepKind` / `ChangeStepKind` 三处 23 值且 `as_str()` 逐字一致
 
-#### Scenario: 架构门禁步的四处挂载（本变更扩面）
+#### Scenario: 架构门禁步的三处挂载
 
 - **WHEN** 遍历 requirement 表与 test-only 表全部相位的 `steps`
-- **THEN** `ArchiCheck` 步恰在**四处不同相位**出现：requirement 表 initialize 表头（`Terminal`）、requirement 表 dev-design（`FeedbackLoop{ARCHI_FEEDBACK_LIMIT}`，序在 `ApiGenerate` 之后、`Evaluator` 之前）、requirement 表 implement（`FeedbackLoop{3}`）、test-only 表 code-analyze（`FeedbackLoop{ARCHI_FEEDBACK_LIMIT}`，与 dev-design 同式），test-only 表 initialize 与 requirement 共享同一 static；proposal / test-design / test-gen / test-execution / code-review / acceptance / archive 相位零 `ArchiCheck` 步
+- **THEN** `ArchiCheck` 步恰在**三处不同相位**出现：requirement 表 initialize 表头（`Terminal`）、requirement 表 implement（`FeedbackLoop{3}`）、test-only 表 code-analyze（`FeedbackLoop{ARCHI_FEEDBACK_LIMIT}`，序在 `ApiGenerate` 之后、`Evaluator` 之前），test-only 表 initialize 与 requirement 共享同一 static；proposal / dev-design / test-design / test-gen / test-execution / code-review / acceptance / archive 相位零 `ArchiCheck` 步
 
 #### Scenario: on_fail 归属守卫（三条）
 
 - **WHEN** 遍历两表全部相位的步声明
-- **THEN** `Escalate` 只出现在 TestExecution / MutationTest 步（archi-check 步上出现即测试红）；`Terminal` 只出现在 initialize 表头的 StaticCheck / TestExecution / ArchiCheck 三步；`FeedbackLoop` 只出现在 implement / test-gen 的 StaticCheck、implement / dev-design / code-analyze 的 ArchiCheck 与 dev-design / code-analyze 的 ApiGenerate；其余步 `on_fail=None`
+- **THEN** `Escalate` 只出现在 TestExecution / MutationTest 步（archi-check 步上出现即测试红）；`Terminal` 只出现在 initialize 表头的 StaticCheck / TestExecution / ArchiCheck 三步；`FeedbackLoop` 只出现在 implement / test-gen 的 StaticCheck、implement / code-analyze 的 ArchiCheck 与 dev-design / code-analyze 的 ApiGenerate；其余步 `on_fail=None`
 
 ### Requirement: test-only 相位表与前置依赖
 
@@ -521,20 +521,20 @@ step 复用 SHALL 为：initialize 复用 requirement 表头 `INITIALIZE_STEPS`�
 | `crates/core/workflow/src/state.rs`（`RunStepKind`） | 改 | 末位追加 `ApiGenerate` + `as_str() = "api_generate"`（与 `StepNode` 1:1 同词面） |
 | `crates/core/workflow/src/write/phase_table_test.rs` | 改 | 4 处 `steps.len()` 硬断言、步数合计 31/24、dev-design 三步序、`on_fail` 归属守卫、23 值冻结五组断言同批更新 |
 
-### 模块增量：两相位各加一个门禁步（archi-assets-phase-responsibility）
+### 模块增量：code-analyze 加一个门禁步（archi-assets-phase-responsibility；dev-design 侧已撤除）
 
 | 模块 | 职责 | 关键契约 |
 |------|------|----------|
-| `crates/core/workflow/src/write/phase_table.rs` | 步序列单源 | `DEV_DESIGN_STEPS` / `CODE_ANALYZE_STEPS` 各 4 步（`Executor → ApiGenerate → ArchiCheck → Evaluator`，两中间步 `on_fail = FeedbackLoop { limit: ARCHI_FEEDBACK_LIMIT }`）；`INITIALIZE_STEPS` / `IMPLEMENT_STEPS` / `TEST_EXECUTION_STEPS` / `ARCHIVE_STEPS` 逐字不变 |
+| `crates/core/workflow/src/write/phase_table.rs` | 步序列单源 | `CODE_ANALYZE_STEPS` 4 步（`Executor → ApiGenerate → ArchiCheck → Evaluator`，两中间步 `on_fail = FeedbackLoop { limit: ARCHI_FEEDBACK_LIMIT }`）；`DEV_DESIGN_STEPS` 3 步（`Executor → ApiGenerate → Evaluator`，不挂 `ArchiCheck`——实现面未改动，契约先行必然 `apiMissing`）；`INITIALIZE_STEPS` / `IMPLEMENT_STEPS` / `TEST_EXECUTION_STEPS` / `ARCHIVE_STEPS` 逐字不变 |
 | `crates/core/workflow/src/state.rs` | 步词枚举 | `StepNode` / `RunStepKind` / `ChangeStepKind` 二十三值**冻结**（零新增变体、零重排）；`as_str()` 逐字不变 |
-| `crates/core/workflow/src/write/phase_table_test.rs` | 步序守卫 | 步数 32 / 26 与逐相位断言；`ArchiCheck` 四处挂载的序断言；`on_fail` 三条守卫（`Escalate` / `Terminal` / `FeedbackLoop` 允许集）；`StepNode` 冻结断言逐字不变 |
+| `crates/core/workflow/src/write/phase_table_test.rs` | 步序守卫 | 步数 31 / 26 与逐相位断言；`ArchiCheck` 三处挂载的序断言；`on_fail` 三条守卫（`Escalate` / `Terminal` / `FeedbackLoop` 允许集）；`StepNode` 冻结断言逐字不变 |
 | `packages/desktop/src/views/changes/flow/**` | 前端步词汇（零改动） | 二十三值映射、`STEP_LABEL`、`normalizeKind` 逐字不变（无新步词） |
 | `.../workflow/tests/{corpus_golden_test.rs,fixtures/**}` | run 运行史语料（零改动） | 全词汇样本不变（无新步词 ⇒ golden 零 diff） |
 
 | 项 | 变化 | 描述 |
 |---|---|---|
-| `DEV_DESIGN_STEPS` | 3 → 4 步 | 尾部 `Evaluator` 之前插入 `ArchiCheck(FeedbackLoop{ARCHI_FEEDBACK_LIMIT})`，位于 `ApiGenerate` 之后 |
-| `CODE_ANALYZE_STEPS` | 3 → 4 步 | 与 dev-design 同式（test-only 的契约作者） |
-| 步数合计 | 31 → 32 / 25 → 26 | `phase_table_test.rs` 的逐相位断言与合计断言同批更新（requirement 表 +1 步只来自 dev-design；code-analyze 的 +1 记在 test-only 表） |
-| `on_fail` 归属守卫 | 扩允许集 | `FeedbackLoop` 新允许 dev-design / code-analyze 的 `ArchiCheck`；`Terminal` / `Escalate` 归属逐字不变 |
+| `DEV_DESIGN_STEPS` | 3 步（保持） | 不挂 `ArchiCheck`：实现面未改动，契约先行必然 `apiMissing`；模型结构 / 契约格式错误由 `ApiGenerate` 拦下 |
+| `CODE_ANALYZE_STEPS` | 3 → 4 步 | 尾部 `Evaluator` 之前插入 `ArchiCheck(FeedbackLoop{ARCHI_FEEDBACK_LIMIT})`，位于 `ApiGenerate` 之后（test-only 的契约作者，实现已在盘） |
+| 步数合计 | 31 / 26 | `phase_table_test.rs` 的逐相位断言与合计断言同批更新（requirement 表 dev-design 保持 3 步；code-analyze 的 +1 记在 test-only 表） |
+| `on_fail` 归属守卫 | 扩允许集 | `FeedbackLoop` 允许 implement / code-analyze 的 `ArchiCheck` 与 dev-design / code-analyze 的 `ApiGenerate`；`Terminal` / `Escalate` 归属逐字不变 |
 | `StepNode` 变体序 | 零改动 | 复用既有 `archi_check`（`RunNodeRecord.step` 经 bincode 按下标编码，新增变体只能末位追加 ⇒ 复用是零风险形态） |

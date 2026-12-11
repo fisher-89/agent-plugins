@@ -124,9 +124,9 @@ pub enum ToolCommand {
     /// mutation-test 门禁（确定性突变执行链；清单 / 补丁经 vcs 缝取数注入，
     /// 报告目录派生经记录 name 解析）
     MutationTest { change_id: String },
-    /// archi-check 门禁（架构漂移判定，四处挂载：initialize 基线 / dev-design /
-    /// code-analyze / implement；报告槽位恒 `ReportSlot::Archi` 由 runner 单点取用
-    /// ——不设 slot 字段，避免出现恒一值的形参；四处同树落 `reports/archi`。
+    /// archi-check 门禁（架构漂移判定，三处挂载：initialize 基线 / code-analyze /
+    /// implement；报告槽位恒 `ReportSlot::Archi` 由 runner 单点取用
+    /// ——不设 slot 字段，避免出现恒一值的形参；三处同树落 `reports/archi`。
     /// **零 vcs 触碰、恒全仓口径**：判据面是位置无关的幂等快照，没有模式与变更集）
     ArchiCheck { change_id: String },
     /// 归档前置只读载荷（store 读 + vcs 探测；请求 root 恒主 workspace root
@@ -526,7 +526,7 @@ pub trait MutationRunner: Send + Sync {
 ///（`ToolStepOutput::ArchiCheck`）。**三参显式化**：`root` = exec root
 ///（worktree / 主仓根——模型与源码同根）、`name` = change 磁盘名（报告目录
 /// `change_reports(root, name, ReportSlot::Archi)` 派生）、末位取消信号。报告槽位不设
-/// 形参（恒 `ReportSlot::Archi`，runner 内部取用）——四处挂载点同树落 `reports/archi`，
+/// 形参（恒 `ReportSlot::Archi`，runner 内部取用）——三处挂载点同树落 `reports/archi`，
 /// 靠报告体自述区分。**没有模式形参**：判定恒全仓、零 vcs 取数。
 pub trait ArchiCheckRunner: Send + Sync {
     /// 取消信号经扫描循环观测（遍历 / 解析内轮询）——置位 → 产出以

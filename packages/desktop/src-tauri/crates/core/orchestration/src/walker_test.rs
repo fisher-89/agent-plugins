@@ -20421,7 +20421,7 @@ async fn 整链节点总数等于真实步数之和且辅助步零出现() {
     }
     let total: usize = expected.iter().map(|(_, count)| count).sum();
     assert_eq!(nodes.len(), total, "落包节点总数 = 真实步数之和 {total}");
-    assert_eq!(total, 28, "九相位（legacy initialize 零节点）合计 28");
+    assert_eq!(total, 27, "九相位（legacy initialize 零节点）合计 27");
 
     // 词集：辅助步 / 三门零出现
     let words: Vec<String> = nodes

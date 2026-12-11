@@ -6193,14 +6193,14 @@ async fn initialize的terminal一臂_门禁红即停且报告照落盘() {
     );
 }
 
-/// 异常（组合，AC-8 / AC-18）：`FeedbackLoop` 一臂——`dev-design` / `code-analyze` /
-/// `implement` 三处挂载共用同一 `ARCHI_FEEDBACK_LIMIT`（三处 limit 逐值相等且为 3；三相位
-/// 按两表各取：`dev-design` / `implement` 归 requirement 表、`code-analyze` 归 test-only
-/// 表，即 AC-8 的「两表各取」口径）；同一
+/// 异常（组合，AC-8 / AC-18）：`FeedbackLoop` 一臂——`code-analyze` / `implement`
+/// 两处挂载共用同一 `ARCHI_FEEDBACK_LIMIT`（两处 limit 逐值相等且为 3；两相位
+/// 按两表各取：`implement` 归 requirement 表、`code-analyze` 归 test-only
+/// 表，`dev-design` 因实现面未改动不挂）；同一
 /// `ToolCommand::ArchiCheck` 交给注入 runner 时诊断逐字回到调用方（本层零新增文案），审计
 /// 摘要 `archi_check passed=false` 与诊断长度无关（截断只在 runner 侧）。
 #[tokio::test]
-async fn feedbackloop一臂_三相位同源且诊断逐字透传() {
+async fn feedbackloop一臂_两相位同源且诊断逐字透传() {
     use orchestration::port::{ToolCommand, ToolStepOutput, ToolStepPort, ToolStepRequest};
     use orchestration::steps::LocalToolSteps;
     use workflow::state::{ChangeStateStore, OnFail, StepNode};
@@ -6208,8 +6208,8 @@ async fn feedbackloop一臂_三相位同源且诊断逐字透传() {
     let requirement =
         workflow::write::phase_table("requirement").expect("requirement 相位表应可达");
     let test_only = workflow::write::phase_table("test-only").expect("test-only 相位表应可达");
-    // 三处挂载按两表各取：dev-design / implement 归 requirement，code-analyze 归 test-only
-    let requirement_phases: &[&str] = &["dev-design", "implement"];
+    // 两处挂载按两表各取：implement 归 requirement，code-analyze 归 test-only
+    let requirement_phases: &[&str] = &["implement"];
     let test_only_phases: &[&str] = &["code-analyze"];
     let mut limits: Vec<u32> = Vec::new();
     for (table, phases) in [
@@ -6235,8 +6235,8 @@ async fn feedbackloop一臂_三相位同源且诊断逐字透传() {
     }
     assert_eq!(
         limits,
-        vec![3, 3, 3],
-        "三处挂载的反馈上限逐值相等（同源常量 ARCHI_FEEDBACK_LIMIT = 3）"
+        vec![3, 3],
+        "两处挂载的反馈上限逐值相等（同源常量 ARCHI_FEEDBACK_LIMIT = 3）"
     );
 
     let env = Env::new("archi-feedback");

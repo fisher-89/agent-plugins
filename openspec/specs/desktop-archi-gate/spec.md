@@ -2,26 +2,26 @@
 
 ## Purpose
 
-定义架构漂移的**门禁挂载**：两个挂载点（implement 反馈边与 initialize 基线终态，acceptance 与 test-only 其它相位零触点，且无运行时开关）、结论语义与反馈边（`passed` 只看 `errors` 与模型结构错，`skipped` / `noChanges` 显式「未检查」非通过，反馈文本有界且含固定处置提示，超限升格相位 fail，不自动改代码）、runner port 与报告落盘（port 落 `orchestration`、实现落 `infra/archi`、零进程故 `fault` 恒 `None`、写盘失败降级 `report_ref = None` 而不阻断结论）、输入口径与观察根（模型与源码同根、变更集经 `archive_vcs` 唯一入口且取数失败即步失败、零读工作区配置）。判定语义本身不在本能力：扫描 / 定级 / 报告结构见 `desktop-archi-drift`，本能力只消费其报告并派生步结论。
+定义架构漂移的**门禁挂载**：三个挂载点（initialize 基线终态、code-analyze 与 implement 反馈边，dev-design 与 acceptance 等其余相位零触点，且无运行时开关）、结论语义与反馈边（`passed` 只看 `errors` 与模型结构错，`skipped` / `noChanges` 显式「未检查」非通过，反馈文本有界且含固定处置提示，超限升格相位 fail，不自动改代码）、runner port 与报告落盘（port 落 `orchestration`、实现落 `infra/archi`、零进程故 `fault` 恒 `None`、写盘失败降级 `report_ref = None` 而不阻断结论）、输入口径与观察根（模型与源码同根、判定恒全仓且零 vcs 取数、零读工作区配置）。判定语义本身不在本能力：扫描 / 定级 / 报告结构见 `desktop-archi-drift`，本能力只消费其报告并派生步结论。
 
 ## Requirements
 
-### Requirement: 门禁挂载点：implement 反馈边与 initialize 基线终态
+### Requirement: 门禁挂载点：initialize 基线、code-analyze 与 implement 反馈边
 
-（标题沿用基线；本变更后挂载点由两处扩为四处，两类语义仍是 `Terminal` 的基线绿门与 `FeedbackLoop` 的定向反馈边。）
+（挂载点共三处，两类语义仍是 `Terminal` 的基线绿门与 `FeedbackLoop` 的定向反馈边。）
 
 | 挂载点 | 表项声明 | 语义 |
 |---|---|---|
 | initialize 表头（两表共享 `INITIALIZE_STEPS`） | `on_fail = Terminal` | 基线绿门：**单发一次、失败即停给用户**——零反馈边、零 WorkerAgent 会话、零自动改代码；位于 `StaticCheck` 之后、`TestExecution` 之前 |
-| dev-design 相位（requirement 表） | `on_fail = FeedbackLoop { limit: ARCHI_FEEDBACK_LIMIT }` | **本变更新增**：契约与登记定稿后立刻检查——违例注入同一 executor 会话修复，超限升格相位 fail |
-| code-analyze 相位（test-only 表） | `on_fail = FeedbackLoop { limit: ARCHI_FEEDBACK_LIMIT }` | **本变更新增**：test-only 的契约作者，与 dev-design 同式（该表无 implement 相位，代码改动落在 code-analyze） |
+| code-analyze 相位（test-only 表） | `on_fail = FeedbackLoop { limit: ARCHI_FEEDBACK_LIMIT }` | test-only 的契约作者：逆向测绘既有实现并写契约，实现已在盘 ⇒ 检查有可判事实；违例注入同一 executor 会话修复，超限升格相位 fail |
 | implement 相位（requirement 表） | `on_fail = FeedbackLoop { limit: 3 }` | 既有行逐字保留（`limit` 与 `ARCHI_FEEDBACK_LIMIT` 同值，两处常量相等由测试守卫） |
 
 - **initialize 挂**：架构债与静态债、测试债同类——都是「基线里的债不属于本次变更」。基线上模型与代码不一致、或模型文件本身结构错时，必须在流程启动前停给用户。**口径为全仓**（唯一模式，见「门禁输入口径与观察根」）——基线的定义是整个观察根，不是「本 change 改了什么」。
-- **dev-design / code-analyze 挂的理由（探索 P1：检查点 ⊂ 写权窗口）**：这两个相位是**登记面与接触面的写权相位**（`entry` / `path` / `apis` / schema / doc / 生成物）。门禁若只挂在 implement（写权已关），判据发现即「事后判罪」，唯一出路是 backtrack；挂在写权窗口的末端（`ApiGenerate` 之后、`Evaluator` 之前）⇒ 违例在还能改的时候被检出，反馈边落在同一个 executor 会话里。
-- **implement 仍挂**：实现相位改代码即产 ②（未声明依赖）与 ③（声明有、实现无）；元素事实的 Err 档在此收敛。三个 `FeedbackLoop` 挂载点的反馈计数**各自独立**（互不占用，也不占 static-check 的 5 次）。
-- **acceptance 不挂**：模型一致性在四处已收敛；acceptance 关注验收行为，架构问题转新 change 验收——在此重复门禁只会得到一个「修也修不动」的阻断点。
-- **其余相位不挂**：`proposal`（只写拓扑与登记预测，其声明的边由 dev-design 的检查点收敛；本相位零机械步）、`test-design` / `test-gen` / `test-execution` / `code-review` —— 挂上只会得到空转步或与 evaluator 判据重复的阻断点。test-only 表除 initialize 表头与 code-analyze 外的相位同样零挂载。
+- **code-analyze 挂的理由（检查点 ⊂ 写权窗口）**：该相位是 test-only 的**登记面与接触面的写权相位**（`entry` / `path` / `apis` / schema / doc / 生成物），其测绘对象是**已实现的代码**。门禁若只挂在 implement（test-only 表无该相位），判据发现即「事后判罪」；挂在写权窗口的末端（`ApiGenerate` 之后、`Evaluator` 之前）⇒ 违例在还能改的时候被检出，反馈边落在同一个 executor 会话里。
+- **dev-design 不挂**：实现面尚未改动，本相位写下的新契约 API 在实现前天然 `apiMissing`（声明有、实现无），漂移门禁在此必然误红；模型结构 / 契约格式错误已由 `ApiGenerate` 强制拦下（`workspace_render` 对结构诊断 fail-closed），不需要第二道同类判定。实现后的漂移由 implement 的同一检查收敛。
+- **implement 仍挂**：实现相位改代码即产 ②（未声明依赖）与 ③（声明有、实现无）；元素事实的 Err 档在此收敛。两个 `FeedbackLoop` 挂载点的反馈计数**各自独立**（互不占用，也不占 static-check 的 5 次）。
+- **acceptance 不挂**：模型一致性在三处已收敛；acceptance 关注验收行为，架构问题转新 change 验收——在此重复门禁只会得到一个「修也修不动」的阻断点。
+- **其余相位不挂**：`proposal`（只写拓扑与登记预测，其声明的边由 implement 的检查点收敛；本相位零机械步）、`dev-design`（实现面未改，契约先行必然 `apiMissing`，见上条）、`test-design` / `test-gen` / `test-execution` / `code-review` —— 挂上只会得到空转步或与 evaluator 判据重复的阻断点。test-only 表除 initialize 表头与 code-analyze 外的相位同样零挂载。
 - 门禁的启用状态 MUST NOT 依赖任何运行时开关（无配置项、无环境变量、无相位名判断）：挂载点与分派语义唯一由相位表声明承载。
 
 #### Scenario: implement 相位必经
@@ -32,12 +32,12 @@
 #### Scenario: 无运行时开关
 
 - **WHEN** 审查 `phase_table.rs`、`steps.rs`、`walker.rs` 与工作区 `config.json`
-- **THEN** 门禁的启用与否只由相位表的步声明（两表共享的 `INITIALIZE_STEPS`、`DEV_DESIGN_STEPS`、`CODE_ANALYZE_STEPS` 与 implement 的步序列）决定；无 `archi` 相关配置键、无环境变量分支、无按相位名硬编码判断
+- **THEN** 门禁的启用与否只由相位表的步声明（两表共享的 `INITIALIZE_STEPS`、`CODE_ANALYZE_STEPS` 与 implement 的步序列）决定；无 `archi` 相关配置键、无环境变量分支、无按相位名硬编码判断
 
-#### Scenario: 四处挂载必经
+#### Scenario: 三处挂载必经
 
-- **WHEN** 分别驱动一次 requirement 工作流走完 dev-design 与 implement、一次 test-only 工作流走完 code-analyze
-- **THEN** 三者的执行图各出现 `archi_check` 步节点（dev-design 序在 `api_generate` 之后、`evaluator` 之前；implement 序在 `static_check` 之后、`evaluator` 之前；code-analyze 序在 `api_generate` 之后、`evaluator` 之前），其结论参与相位推进
+- **WHEN** 分别驱动一次 requirement 工作流走完 implement、一次 test-only 工作流走完 code-analyze
+- **THEN** 两者的执行图各出现 `archi_check` 步节点（implement 序在 `static_check` 之后、`evaluator` 之前；code-analyze 序在 `api_generate` 之后、`evaluator` 之前），其结论参与相位推进
 
 #### Scenario: initialize 表头必经且为全仓
 
@@ -46,16 +46,16 @@
 
 #### Scenario: 其余相位零触点
 
-- **WHEN** 分别驱动 proposal / test-design / test-gen / test-execution / code-review / acceptance / archive 相位
+- **WHEN** 分别驱动 proposal / dev-design / test-design / test-gen / test-execution / code-review / acceptance / archive 相位
 - **THEN** 执行图零 `archi_check` 节点、零 `ArchiCheckRunner` 调用、零报告落盘（initialize 表头的唯一 `archi_check` 不在此列，见上一条 Scenario）
 
 ### Requirement: ArchiCheck 步结论语义与反馈边
 
 ArchiCheck 步 SHALL 按报告派生结论并按所在表项的 `on_fail` 分派（执行体见 desktop-change-orchestration「ArchiCheck 步接线与反馈边」）：
 
-- `passed` SHALL 为 `errors.is_empty() && model.structuralErrors.is_empty() && error 档 apiFindings 为空`；`warnings` / `suppressed` 一律 MUST NOT 影响 `passed`。**该判据对四处挂载完全相同**——同一份代码 MUST NOT 在基线与内容相位得到相反结论。
+- `passed` SHALL 为 `errors.is_empty() && model.structuralErrors.is_empty() && error 档 apiFindings 为空`；`warnings` / `suppressed` 一律 MUST NOT 影响 `passed`。**该判据对三处挂载完全相同**——同一份代码 MUST NOT 在基线与内容相位得到相反结论。
 - **`error` 档的成员（本变更换面）**：P1 家族（结构诊断 **11 类**，含新增的 `entryOutsidePath` / `duplicatePath`；六个契约自相矛盾值，含 `apiRelationMismatch`）与 P3 家族（`apiMissing` / `unfulfilledDeclaration` / `unusedDeclaration` 且元素有代码）。`docMissing` / `schemaMissing` / `apiUndeclared` / ② / ②ᵃ / ④ / `noPath` / `apiEntryMissing` / `pathNotFound` / `siblingOverlap` / `ancestorContainment` 全为 `warn`，MUST NOT 进 `passed`。**`ambiguousOwner` 已退役**：同根 / 同入口矛盾由装载期 `duplicatePath` 承担（`model.structuralErrors` 非空 ⇒ `passed = false`，走既有结构错路），MUST NOT 在漂移 `errors[]` 里保留同名条目。
-- `status = clean` / `warnings` → 步 `passed`（detail 携状态词与扫描文件数；**detail MUST NOT 再携 `mode`**）；`status = errors` → 步 `failed`，随后按 `on_fail` 分派：`FeedbackLoop { limit }`（dev-design / code-analyze / implement）进定向反馈边，超限升格相位 fail；`Terminal`（initialize）单发终态停止 run。
+- `status = clean` / `warnings` → 步 `passed`（detail 携状态词与扫描文件数；**detail MUST NOT 再携 `mode`**）；`status = errors` → 步 `failed`，随后按 `on_fail` 分派：`FeedbackLoop { limit }`（code-analyze / implement）进定向反馈边，超限升格相位 fail；`Terminal`（initialize）单发终态停止 run。
 - `status = skipped`（无模型）/ `noChanges`（无可判文件）→ 步 SHALL `passed`，但 detail MUST 显式写「未检查（无模型）」/「未检查（无可判文件）」，MUST NOT 写成「检查通过」。
 - **`Terminal` 臂的结论语义（initialize 专项）**：`passed = false` → 步节点 `failed`（detail 为诊断摘要）并 `Terminal::failed`，终态文案 SHALL 为 initialize 族专用模板「基线架构检查未通过，请在基线上修复模型或代码后重新发起（基线的债不属于本次变更）；报告目录 {dir}」，MUST NOT 复用 static-check / test-execution 的基线文案。该臂 MUST NOT 发起 WorkerAgent 会话、MUST NOT 消耗反馈边计数、MUST NOT 自动改写模型或源码。
 - **`Err` 臂**：runner 返回 `Err`（看护配置非法 / 扫描硬失败 / 模型结构错停摆以外的一切硬失败）SHALL 由 `run_tool` 直达 `Terminal::failed`（文案形态「archi-check 失败: <内层文案>」，内层文案点名非法条目）——与同相位 static-check 的 `Err` 臂同形。**`pathRules` 非法（未知规则名 / 缺 `reason`）属看护配置非法**，走本臂。
@@ -65,7 +65,7 @@ ArchiCheck 步 SHALL 按报告派生结论并按所在表项的 `on_fail` 分派
 
 #### Scenario: 三态分派
 
-- **WHEN** 分别以 `status = clean` / `warnings` / `errors` 的报告驱动 dev-design 的检查步
+- **WHEN** 分别以 `status = clean` / `warnings` / `errors` 的报告驱动 code-analyze 的检查步
 - **THEN** 前两次步 `passed`（detail 分携「零违例」「N 条提示」，零 `mode` 字样），第三次步 `failed` 并注入一条 executor 修复会话（计数 +1）
 
 #### Scenario: 基线三态分派（Terminal）
@@ -86,7 +86,7 @@ ArchiCheck 步 SHALL 按报告派生结论并按所在表项的 `on_fail` 分派
 #### Scenario: 两份资产的债不阻断
 
 - **WHEN** 报告含 35 条 `docMissing` + 33 条 `schemaMissing` + 41 条 `apiEntryMissing`（`status = warnings`）
-- **THEN** 四处挂载的检查步都 `passed`（`warn` 档不进 `passed`）；反馈边零消耗
+- **THEN** 三处挂载的检查步都 `passed`（`warn` 档不进 `passed`）；反馈边零消耗
 
 #### Scenario: 反馈文本有界且提示分两类
 
@@ -104,7 +104,7 @@ ArchiCheck 步 SHALL 按报告派生结论并按所在表项的 `on_fail` 分派
 - **实现落位**：实现落 `crates/infra/archi`（crate 裸名 `archi-runtime`）——判定与解析全部复用 `crates/core/archi`，本层只做「取输入 → 调判定 → 落盘 → 派生 outcome」，MUST NOT 含归属 / 定级 / `status` 推导逻辑。
 - **零进程**：本 runner MUST NOT 创建任何进程（无 `std::process` / `tokio::process`，零 shell），因此 `fault` 在生产路径恒 `None`；IO 失败（报告写盘 / 目录创建）MUST NOT 返回 `Err`——降级为 `report_ref = None` 并保留结论。
 - **零 vcs**：runner MUST NOT 依赖 `ArchiveVcsPort`（本变更前它也只在 `steps.rs` 消费点取数；现在该取数整体撤线，`infra/archi` 的依赖面不变但语义面收窄）。
-- **报告落盘**：四处挂载 SHALL 均落 `reports/archi/<timestamp>.json`（目录经 `foundation::layout::change_reports(root, name, ReportSlot::Archi)` 派生，MUST NOT 行内字面量），成功时 `report_ref` 为该文件路径、`report_dir` 为目录；文件名即时间戳、报告体自述 `version` / `change` / `timestamp`，MUST NOT 新增第四个槽位。判定域本身仍零写盘。MUST NOT 复用 `reports/test` / `reports/baseline`。
+- **报告落盘**：三处挂载 SHALL 均落 `reports/archi/<timestamp>.json`（目录经 `foundation::layout::change_reports(root, name, ReportSlot::Archi)` 派生，MUST NOT 行内字面量），成功时 `report_ref` 为该文件路径、`report_dir` 为目录；文件名即时间戳、报告体自述 `version` / `change` / `timestamp`，MUST NOT 新增第四个槽位。判定域本身仍零写盘。MUST NOT 复用 `reports/test` / `reports/baseline`。
 - **磁盘面收 name**：port 收 change 磁盘名（`run(root, name, cancel)`——槽位不设形参，恒 `ReportSlot::Archi`），id → 记录 → name 的解析在 `steps.rs` 消费点（未建档显式 `Err`，与既有三 runner 同式）。
 - **取消**：`cancel` 置位 SHALL 以 `fault = Some(RunFault::Stopped)` 正常返回（MUST NOT 以 `Err` 表达取消）——检查本身毫秒级，取消只在扫描长尾时命中。
 
@@ -123,9 +123,9 @@ ArchiCheck 步 SHALL 按报告派生结论并按所在表项的 `on_fail` 分派
 - **WHEN** 检查步跑完后的 change 报告树
 - **THEN** 漂移报告只出现在 `reports/archi/`；`reports/test` 与 `reports/baseline` 字节零变化，其 summary 索引不含漂移报告条目
 
-#### Scenario: 四处挂载同槽位同命名
+#### Scenario: 三处挂载同槽位同命名
 
-- **WHEN** 在同一 change 的 dev-design / code-analyze / implement 三处各跑一次检查
+- **WHEN** 在同一 change 的 code-analyze / implement 两处各跑一次检查（外加 initialize 表头一次）
 - **THEN** 三份报告都落 `reports/archi/`，文件名各为时间戳、报告体 `change` 为该 change 名；`reports/test` 与 `reports/baseline` 字节零变化
 
 #### Scenario: 零进程零第二套判定
@@ -135,14 +135,14 @@ ArchiCheck 步 SHALL 按报告派生结论并按所在表项的 `on_fail` 分派
 
 ### Requirement: 门禁输入口径与观察根
 
-门禁的检查输入 SHALL 与 run 的执行根严格同源，且**四处挂载点口径完全相同**（无模式分叉）：
+门禁的检查输入 SHALL 与 run 的执行根严格同源，且**三处挂载点口径完全相同**（无模式分叉）：
 
 - **root**：SHALL 为 run 的 exec root（有 worktree 时 `detail.worktree`，legacy change 为主仓根）——模型与源码同根读盘，MUST NOT 混根。initialize 表头同守本条（其 `Clean` 步已把 worktree 恢复为基线态，故观察根即基线快照）。
 - **变更集（本变更撤线）**：检查 MUST NOT 取变更集——`steps.rs` 的 `ArchiCheck` 臂零 `change_edit_set` 调用、零 `ArchiveVcsPort` 触碰。「变更集取数失败即步失败」这一失败面随之消失（它是由模式轴引入的，不是判定语义的一部分）。
 - **扫描面**：全仓扫描（遍历 + 排除约定见 desktop-archi-drift「扫描范围与测试文件排除正交」），归属面覆盖全部 `path` 非空元素（`gate` 不再排除匹配，见 desktop-archi-drift「三类漂移与定级只看引入方」）。
-- **模型**：SHALL 读同一 root 下的架构模型（`<archi_dir>/graph/model/*.toml`）；模型不存在即 `skipped`（不阻断），模型结构错即不通过（阻断）——四处挂载同一口径。
+- **模型**：SHALL 读同一 root 下的架构模型（`<archi_dir>/graph/model/*.toml`）；模型不存在即 `skipped`（不阻断），模型结构错即不通过（阻断）——三处挂载同一口径。
 - **不读工作区配置**：本步 MUST NOT 读 `.dev-team/config.json`（不含 `tests[]` 扩展名矩阵、不含 `static_analysis`）；扫描排除与豁免只来自架构域配置（见 desktop-archi-drift「架构域看护配置」）。
-- **成本锚**：单次全仓检查 release 构建 p95 ≤ 3 s（本仓 432 可扫文件）；该步在四处挂载上各跑一次，总开销由相位粒度决定（每相位至多一次，无重试以外的重复——重试属 `FeedbackLoop` 的既有语义）。
+- **成本锚**：单次全仓检查 release 构建 p95 ≤ 3 s（本仓 432 可扫文件）；该步在三处挂载上各跑一次，总开销由相位粒度决定（每相位至多一次，无重试以外的重复——重试属 `FeedbackLoop` 的既有语义）。
 
 #### Scenario: worktree 根下模型与源码同根
 
@@ -156,7 +156,7 @@ ArchiCheck 步 SHALL 按报告派生结论并按所在表项的 `on_fail` 分派
 
 #### Scenario: 零 vcs 触碰
 
-- **WHEN** 在四处挂载中的任一处跑本步
+- **WHEN** 在三处挂载中的任一处跑本步
 - **THEN** `change_edit_set` 零调用、`changed` 概念不存在、报告无 `mode` / `base` / `changedFiles` 三键；即便 git 不可达，该步也不因取数失败而失败
 
 #### Scenario: 模型缺席与结构错的两臂
@@ -191,17 +191,17 @@ ArchiCheck 步 SHALL 按报告派生结论并按所在表项的 `on_fail` 分派
 | `crates/core/foundation/src/layout/mod.rs` | 槽位派生（零逻辑改动） | `ReportSlot::Archi` 由两挂载点共用；`Baseline` 槽位的 doc 措辞收敛为「static-check / test-execution 两步」（archi 基线检查不走该槽位） |
 | `src-tauri/src/commands/change_flow/mod.rs` | 装配（零改动） | `LocalToolSteps::new` 的 runner 装配面不变（`archi-runtime` 仍是第四 runner） |
 
-### 模块增量：四处挂载与模式退役（archi-assets-phase-responsibility）
+### 模块增量：三处挂载与模式退役（archi-assets-phase-responsibility）
 
 | 模块 | 职责 | 关键契约 |
 |------|------|----------|
 | `crates/core/orchestration/src/port.rs` | port 与产出封闭集 | `ArchiCheckMode` 删除；`ArchiCheckRunner::run(root, name, cancel)`；`ToolCommand::ArchiCheck { change_id }`；`ArchiCheckOutcome` 字段面零改动 |
 | `crates/core/orchestration/src/steps.rs` | 命令面消费点 | `ArchiCheck` 臂零 `change_edit_set`、零 `ArchiveVcsPort`；name 解析与审计行语义不变 |
-| `crates/core/orchestration/src/walker.rs` | 四处挂载分派 | `step_archi_check` 按 `on_fail` 分派（`Terminal` → 终态臂；`FeedbackLoop` → 反馈边臂；`Escalate` / `None` → 计划图漂移 `Err`）；detail 去 `mode`；注入文本取 `outcome.diagnostics` 逐字（**本层零文案**，语料 `walker_test.rs`：透传 + 四处分派） |
-| `crates/core/workflow/src/write/phase_table.rs` | 挂载点声明 | `INITIALIZE_STEPS` / `IMPLEMENT_STEPS` 逐字不变；`DEV_DESIGN_STEPS` / `CODE_ANALYZE_STEPS` 各 +1 `ArchiCheck(FeedbackLoop{ARCHI_FEEDBACK_LIMIT})`（位于 `ApiGenerate` 之后、`Evaluator` 之前） |
+| `crates/core/orchestration/src/walker.rs` | 三处挂载分派 | `step_archi_check` 按 `on_fail` 分派（`Terminal` → 终态臂；`FeedbackLoop` → 反馈边臂；`Escalate` / `None` → 计划图漂移 `Err`）；detail 去 `mode`；注入文本取 `outcome.diagnostics` 逐字（**本层零文案**，语料 `walker_test.rs`：透传 + 三处分派） |
+| `crates/core/workflow/src/write/phase_table.rs` | 挂载点声明 | `INITIALIZE_STEPS` / `IMPLEMENT_STEPS` 逐字不变；`CODE_ANALYZE_STEPS` +1 `ArchiCheck(FeedbackLoop{ARCHI_FEEDBACK_LIMIT})`（位于 `ApiGenerate` 之后、`Evaluator` 之前）；`DEV_DESIGN_STEPS` 不挂该步（实现面未改动，契约先行必然 `apiMissing`；模型结构 / 契约格式错误由同相位的 `ApiGenerate` 拦下） |
 | `crates/infra/archi/src/runner.rs` | 门禁执行体 | `impl ArchiCheckRunner for LocalArchiCheck`：`run(root, name, cancel)` 恒全仓 → `archi::drift::check` → 落 `reports/archi/<timestamp>.json` → 派生 `passed` / `diagnostics` / `report_dir` / `report_ref`；`fault` 除取消外恒 `None`；写盘失败降级 `None`；`compose_text` 的有界装配与末行处置提示（`FIX_HINT` 单常量的两段可选句、按命中类别取舍；语料 `runner_test.rs`，见 proposal AC-18） |
 | `crates/infra/archi/src/report.rs` | 落盘单点 | 文件名与目录创建零改动 |
-| `crates/core/foundation/src/layout/mod.rs` | 槽位派生（零改动） | `ReportSlot::Archi` 由四处挂载共用 |
+| `crates/core/foundation/src/layout/mod.rs` | 槽位派生（零改动） | `ReportSlot::Archi` 由三处挂载共用 |
 
 主基线既有行逐字沿用；本变更受影响模块与「被取代的原文」如下：
 
@@ -209,9 +209,9 @@ ArchiCheck 步 SHALL 按报告派生结论并按所在表项的 `on_fail` 分派
 |---|---|---|
 | `ArchiCheckMode::Full` 的论证 | **取代** | 基线「initialize 的检查口径 SHALL 为全量（`ArchiCheckMode::Full`）」与「增量口径在 initialize 时刻恒零 ⇒ 空转步」两段由「唯一模式 = 全仓」取代；`Incremental` 分支、`as_str` 词面、port → `ArchiDriftMode` 的映射函数一并删除 |
 | 反馈提示（`FIX_HINT`） | 一句 → 两句可选句 | 载体仍在 `crates/infra/archi/src/runner.rs` 的 `compose_text`：同一常量内两段可选句（拓扑类 / 登记类），按报告命中类别各出现一次、缺一类即不出现；既有「MUST NOT 在此处硬改代码消违例」句保留在拓扑类一句内；`walker.rs` 零文案改动（透传 `diagnostics`）；语料 `runner_test.rs`（三态取舍 + 单源锚 + 有界性）与 `walker_test.rs`（透传） |
-| `on_fail` 归属守卫（两表） | 扩面 | `FeedbackLoop` 允许集由「implement / test-gen 的 StaticCheck、implement 的 ArchiCheck、dev-design 的 ApiGenerate」扩为再含 **dev-design 的 ArchiCheck 与 code-analyze 的 ApiGenerate / ArchiCheck**；`Terminal` 仍只允许 initialize 表头三步 |
-| 反馈上限常量 | 加约束 | `ARCHI_FEEDBACK_LIMIT` 与 implement 的 `limit: 3` 必须相等（两处常量对拍），三处 `FeedbackLoop` 挂载点共用同一预算语义 |
-| 报告 `change` 字段 | 语义随动 | 四处挂载都携 change 磁盘名（命令面无 change 上下文时为 `null`）；`mode` 键随模式轴一起消失 |
+| `on_fail` 归属守卫（两表） | 扩面 | `FeedbackLoop` 允许集为「implement / test-gen 的 StaticCheck、implement / code-analyze 的 ArchiCheck、dev-design / code-analyze 的 ApiGenerate」（dev-design 的 ArchiCheck 已撤除：实现面未改，契约先行必然 `apiMissing`）；`Terminal` 仍只允许 initialize 表头三步 |
+| 反馈上限常量 | 加约束 | `ARCHI_FEEDBACK_LIMIT` 与 implement 的 `limit: 3` 必须相等（两处常量对拍），两处 `FeedbackLoop` 挂载点共用同一预算语义 |
+| 报告 `change` 字段 | 语义随动 | 三处挂载都携 change 磁盘名（命令面无 change 上下文时为 `null`）；`mode` 键随模式轴一起消失 |
 
 ### 模块增量：ambiguousOwner 进 error 档与反馈取段换判据（element-root-uniqueness）
 
@@ -232,7 +232,7 @@ ArchiCheck 步 SHALL 按报告派生结论并按所在表项的 `on_fail` 分派
 |---|---|---|
 | `ArchiCheckOutcome` | 零改动 | 字段面（`passed` / `diagnostics` / `fault` / `report_dir` / `report_ref`）与 `passed` 三合取逐字不变；本变更只改「哪些条目进 `errors`」与「反馈文本取哪段提示」 |
 | `ArchiCheckRunner` port | 零改动 | `run(root, name, cancel)` 与 `orchestration::port` 的归属不变 |
-| `walker.rs` 的 `step_archi_check` | 零改动 | 四处挂载按 `on_fail` 分派（`Terminal` / `FeedbackLoop`）；注入文本仍取 `outcome.diagnostics` 逐字（**本层零文案、零类别判断**） |
+| `walker.rs` 的 `step_archi_check` | 零改动 | 三处挂载按 `on_fail` 分派（`Terminal` / `FeedbackLoop`）；注入文本仍取 `outcome.diagnostics` 逐字（**本层零文案、零类别判断**） |
 | `crates/core/workflow/src/prompts/**` | 零改动 | 14 份角色 md 字节零变化（提示文本的唯一出处仍是本 crate 的 `FIX_HINT`） |
 
 #### CLI / 语料
@@ -240,8 +240,8 @@ ArchiCheck 步 SHALL 按报告派生结论并按所在表项的 `on_fail` 分派
 | 项 | 变化 | 描述 |
 |---|---|---|
 | `.../infra/archi/src/runner_test.rs` | 语料（新增） | 取段四态（只 `pathNotFound` ⇒ 只登记段；只「缺边」⇒ 只拓扑段；只有 `ambiguousOwner` ⇒ 只登记段；混合 ⇒ 各一次）+ 仅结构错 ⇒ 两句皆无；`FIX_HINT` 单源锚（一个常量、两句字面量各恰一处）与有界性断言逐字保留。第 ① 态对旧实现是**缺陷证据**（旧实现给拓扑段）|
-| `.../orchestration/src/walker_test.rs` | 零改动 | 只断言透传（`fix_prompt` 逐字含 `diagnostics`）；四处分派语料逐字不变 |
-| 门禁挂载点与 `passed` 语料（`desktop-workflow-write-face` / `orchestration` 侧） | 零改动 | 四处挂载、`ARCHI_FEEDBACK_LIMIT`、报告槽位、`skipped` / `noChanges` 文案逐字不变 |
+| `.../orchestration/src/walker_test.rs` | 零改动 | 只断言透传（`fix_prompt` 逐字含 `diagnostics`）；三处分派语料逐字不变 |
+| 门禁挂载点与 `passed` 语料（`desktop-workflow-write-face` / `orchestration` 侧） | 零改动 | 三处挂载、`ARCHI_FEEDBACK_LIMIT`、报告槽位、`skipped` / `noChanges` 文案逐字不变 |
 
 ### 模块增量：error 档换面（archi-model-path-entry）
 

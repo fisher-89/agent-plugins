@@ -146,8 +146,8 @@ static PROPOSAL_STEPS: &[StepDefinition] = &[
 /// code-analyze 相位步序列（test-only 的分析设计相位：Executor → ApiGenerate →
 /// ArchiCheck → Evaluator；本相位是 test-only 的契约作者——逆向测绘既有实现并维护
 /// 接口协议与登记字段，生成步在 evaluator 之前机械刷新生成物，archi-check 在同一写权
-/// 窗口内把「声明 vs 实现」的违例摆出来（硬闸必须在写权还开着时跑），两步的失败反馈边
-/// 与 dev-design 同源同预算）。
+/// 窗口内把「声明 vs 实现」的违例摆出来（实现已在盘，检查有可判事实；硬闸必须在写权
+/// 还开着时跑），两步的失败反馈边与 dev-design 的契约生成同源同预算）。
 static CODE_ANALYZE_STEPS: &[StepDefinition] = &[
     StepDefinition {
         node: StepNode::Executor,
@@ -183,17 +183,12 @@ static DEV_DESIGN_STEPS: &[StepDefinition] = &[
     },
     // 契约生成（确定性步）：契约冻结后机械生成一轮，evaluator 因此看到新鲜生成物、
     // implement 开相时生成物已就位（它无写权）。失败 = 契约过不了写闸或 IO 失败，
-    // 正是本相位该修的东西 ⇒ 定向反馈边，上限与 implement 的 archi-check 同源同预算
+    // 正是本相位该修的东西 ⇒ 定向反馈边，上限与 implement 的 archi-check 同源同预算。
+    // 本相位不挂 ArchiCheck：契约生成已强制模型结构与契约格式合法，而实现面尚未
+    // 改动——新契约 API 在实现前天然 apiMissing，漂移门禁在此必然误红；实现后的
+    // 漂移由 implement 的同一检查收敛。
     StepDefinition {
         node: StepNode::ApiGenerate,
-        on_fail: Some(OnFail::FeedbackLoop {
-            limit: ARCHI_FEEDBACK_LIMIT,
-        }),
-    },
-    // 架构检查（确定性步）：判据面位置无关，挂在写权窗口内是频率问题——本相位能补
-    // 登记字段与契约资产，故违例在这里可兑现（implement 的同一检查是第二道）
-    StepDefinition {
-        node: StepNode::ArchiCheck,
         on_fail: Some(OnFail::FeedbackLoop {
             limit: ARCHI_FEEDBACK_LIMIT,
         }),

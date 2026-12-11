@@ -1601,7 +1601,7 @@ async fn step_archi_check_terminal(
     ))
 }
 
-/// archi-check 反馈边执行体（dev-design / code-analyze / implement 三处挂载，
+/// archi-check 反馈边执行体（code-analyze / implement 两处挂载，
 /// `on_fail=FeedbackLoop{ARCHI_FEEDBACK_LIMIT}`）：与 `step_static_check` 逐段同型
 /// ——fault 先行 / `passed` 收口 / `failed` 进定向反馈边（诊断注入**同一 executor
 /// 会话**，修复节点为 `instance_no` 递增的独立新节点）/ 超限代写 fail 落账并升格相位

@@ -337,7 +337,7 @@ fn code_analyze相位声明_契约作者形态与design清单与双高角色() {
     let test_only = phase_table("test-only").expect("test-only 应返回 Some");
     let code_analyze = phase_of(test_only, "code-analyze");
 
-    // 步序 Executor → ApiGenerate → ArchiCheck → Evaluator（test-only 的 dev-design 等价面）
+    // 步序 Executor → ApiGenerate → ArchiCheck → Evaluator（test-only 的契约作者形态）
     let nodes: Vec<StepNode> = code_analyze.steps.iter().map(|step| step.node).collect();
     assert_eq!(nodes, CODE_ANALYZE_STEP_ORDER.to_vec());
     assert_eq!(
@@ -1075,10 +1075,16 @@ const AUXILIARY_STEP_WORDS: [StepNode; 3] = [
 fn expected_steps(phase: &str) -> Vec<StepNode> {
     match phase {
         "initialize" => INITIALIZE_STEP_ORDER.to_vec(),
-        // dev-design / code-analyze 四步序：生成物是 evaluator 的输入，机械生成 MUST
-        // 落在 executor 之后、evaluator 之前；archi-check 紧随生成，在同一写权窗口内
+        // dev-design 三步序：生成物是 evaluator 的输入，机械生成 MUST 落在 executor 之后、
+        // evaluator 之前；实现面尚未改动，契约先行必然 apiMissing，故不挂 archi-check
+        "dev-design" => vec![
+            StepNode::Executor,
+            StepNode::ApiGenerate,
+            StepNode::Evaluator,
+        ],
+        // code-analyze 四步序：既有实现在盘，archi-check 紧随生成，在同一写权窗口内
         // 把「声明 vs 实现」的违例摆出来（末尾生成会让 evaluator 刚判过的清单失效）
-        "dev-design" | "code-analyze" => vec![
+        "code-analyze" => vec![
             StepNode::Executor,
             StepNode::ApiGenerate,
             StepNode::ArchiCheck,
@@ -1109,8 +1115,8 @@ fn expected_steps(phase: &str) -> Vec<StepNode> {
 /// test-gen；test-execution 相位两确定性门禁步（TestExecution / MutationTest）
 /// 为 Escalate——首败升格交决策、零 agent 修复；initialize 表头三检查步
 /// （StaticCheck / ArchiCheck / TestExecution）为 Terminal——基线绿门失败即停零
-/// 反馈边（check-before-flow-start D7）；archi-check 步 FeedbackLoop{3}（仅
-/// implement）；
+/// 反馈边（check-before-flow-start D7）；archi-check 步 FeedbackLoop{3}
+/// （implement / code-analyze）；
 /// 其余 None。辅助步退场后 `VerdictGate` 的 FeedbackLoop / Terminal 声明不再存
 /// 在——本表零 `VerdictGate` 臂）。
 fn expected_on_fail(phase_id: &str, node: StepNode) -> Option<OnFail> {
@@ -1123,9 +1129,10 @@ fn expected_on_fail(phase_id: &str, node: StepNode) -> Option<OnFail> {
         StepNode::TestExecution | StepNode::MutationTest if phase_id == "test-execution" => {
             Some(OnFail::Escalate)
         }
-        // 架构检查挂三处写权窗口：写完拓扑（dev-design）/ 写完代码（implement）/
-        // 逆向测绘收口（code-analyze）——同一判定、同一档位、同一反馈预算
-        StepNode::ArchiCheck if matches!(phase_id, "implement" | "dev-design" | "code-analyze") => {
+        // 架构检查挂两处写权窗口：写完代码（implement）/ 逆向测绘收口
+        // （code-analyze）——同一判定、同一档位、同一反馈预算；dev-design 代码未改，
+        // 契约先行必然 apiMissing，故不挂
+        StepNode::ArchiCheck if matches!(phase_id, "implement" | "code-analyze") => {
             Some(OnFail::FeedbackLoop { limit: 3 })
         }
         // 生成失败 = 契约过不了写闸或 IO 失败 ⇒ 写权相位该修的东西（与 archi-check
@@ -1212,12 +1219,7 @@ fn 计划图steps边界_门禁相位限定() {
         });
         let expect_check = matches!(
             def.id,
-            "initialize"
-                | "implement"
-                | "test-gen"
-                | "test-execution"
-                | "dev-design"
-                | "code-analyze"
+            "initialize" | "implement" | "test-gen" | "test-execution" | "code-analyze"
         );
         assert_eq!(has_check, expect_check, "相位 {} 门禁步声明面", def.id);
     }
@@ -1362,7 +1364,7 @@ fn 计划图on_fail语义与步绑定() {
             if matches!(step.on_fail, Some(OnFail::FeedbackLoop { .. })) {
                 let allowed = (matches!(def.id, "implement" | "test-gen")
                     && step.node == StepNode::StaticCheck)
-                    || (matches!(def.id, "implement" | "dev-design" | "code-analyze")
+                    || (matches!(def.id, "implement" | "code-analyze")
                         && step.node == StepNode::ArchiCheck)
                     || (def.id == "dev-design" && step.node == StepNode::ApiGenerate)
                     || step.node == StepNode::VerdictGate;
@@ -3597,12 +3599,12 @@ fn phase_table_source() -> String {
         .unwrap_or_else(|error| panic!("读取 {} 失败: {error}", path.display()))
 }
 
-/// 步数逐表（正向 / AC-1）：requirement 表 10 相位步数 = `[4,2,4,2,4,3,2,1,1,9]`
-/// （合计 32）；test-only 表 7 相位 = `[4,2,4,2,3,2,9]`（合计 26）；两表
+/// 步数逐表（正向 / AC-1）：requirement 表 10 相位步数 = `[4,2,3,2,4,3,2,1,1,9]`
+/// （合计 31）；test-only 表 7 相位 = `[4,2,4,2,3,2,9]`（合计 26）；两表
 /// initialize 共用同一 static（四步）。
 #[test]
 fn 辅助步退场_两表步数逐项收敛() {
-    const REQUIREMENT_STEP_COUNTS: [usize; 10] = [4, 2, 4, 2, 4, 3, 2, 1, 1, 9];
+    const REQUIREMENT_STEP_COUNTS: [usize; 10] = [4, 2, 3, 2, 4, 3, 2, 1, 1, 9];
     const TEST_ONLY_STEP_COUNTS: [usize; 7] = [4, 2, 4, 2, 3, 2, 9];
 
     let requirement = phase_table("requirement").expect("requirement 应返回 Some");
@@ -3615,8 +3617,8 @@ fn 辅助步退场_两表步数逐项收敛() {
     );
     assert_eq!(
         requirement_counts.iter().sum::<usize>(),
-        32,
-        "requirement 表步数合计 32（30 + dev-design 的契约生成与架构检查两步）"
+        31,
+        "requirement 表步数合计 31（30 + dev-design 的契约生成一步）"
     );
 
     let test_only_counts: Vec<usize> = test_only.iter().map(|def| def.steps.len()).collect();

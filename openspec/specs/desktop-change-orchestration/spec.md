@@ -901,15 +901,15 @@ Walker SHALL 执行架构漂移门禁步（`StepNode::ArchiCheck` / `ToolCommand
 - **WHEN** 审查 `step_archi_check_terminal` / `step_archi_check_feedback` 与 `ArchiCheckRunner` 实现的进程触点与会话触点
 - **THEN** 除反馈边注入的 executor 续注外零 WorkerAgent 会话、零进程 spawn；`fault` 恒 `None`，`settle_fault` 分支仅作为同形保留
 
-#### Scenario: 违例注入同一 executor 会话（dev-design）
+#### Scenario: 违例注入同一 executor 会话（code-analyze）
 
-- **WHEN** dev-design 相位 executor 收口后 ArchiCheck 步报一条 `apiMissing`（元素 `path` 下有源文件）
+- **WHEN** code-analyze 相位 executor 收口后 ArchiCheck 步报一条 `apiMissing`（元素 `path` 下有源文件）
 - **THEN** 步节点 `failed`（detail 含该违例摘要、零 `mode` 字样），反馈边计数 +1，`WorkerRole::Executor` 以 `continue_session` 发起一轮修复会话，新修复节点 `instance_no` 递增并以 `feedback` 边连回；修复后重跑本步
 
-#### Scenario: 三处反馈边挂载同式
+#### Scenario: 两处反馈边挂载同式
 
-- **WHEN** 分别以 `status = errors` 的报告驱动 dev-design / code-analyze / implement 三处挂载
-- **THEN** 三者都进 `step_archi_check_feedback`（各自独立计数，上限取各自步声明）；任一处连续超限即经相位收口代写 fail checklist 并回 `phase_next` 进决策分叉，evaluator 步不执行
+- **WHEN** 分别以 `status = errors` 的报告驱动 code-analyze / implement 两处挂载
+- **THEN** 两者都进 `step_archi_check_feedback`（各自独立计数，上限取各自步声明）；任一处连续超限即经相位收口代写 fail checklist 并回 `phase_next` 进决策分叉，evaluator 步不执行。dev-design 不挂本步（实现面未改动，契约先行必然 `apiMissing`），模型结构 / 契约格式错误由同相位的 `ApiGenerate` 拦下
 
 #### Scenario: 零 vcs 取数与两类提示
 
@@ -1445,7 +1445,7 @@ Walker SHALL 执行契约生成步（`StepNode::ApiGenerate` / `ToolCommand::Api
 |------|------|----------|
 | `crates/core/orchestration/src/port.rs` | port 与产出封闭集 | `ArchiCheckMode` 删除；`ToolCommand::ArchiCheck { change_id }`；`ArchiCheckRunner::run(root, name, cancel)`；`ArchiCheckOutcome` 字段面零改动 |
 | `crates/core/orchestration/src/steps.rs` | 命令面消费点 | `ArchiCheck` 臂零 `change_edit_set` / 零 `ArchiveVcsPort`；name 解析与审计行不变 |
-| `crates/core/orchestration/src/walker.rs` | 四处挂载分派 | `step_archi_check` 的 `on_fail` 分派（`Terminal` / `FeedbackLoop` / 漂移 `Err`）逐字保留；detail 去 `mode`；注入文本取 `outcome.diagnostics` 逐字（本层零文案；语料 `walker_test.rs`：透传 + 四处分派） |
+| `crates/core/orchestration/src/walker.rs` | 三处挂载分派 | `step_archi_check` 的 `on_fail` 分派（`Terminal` / `FeedbackLoop` / 漂移 `Err`）逐字保留；detail 去 `mode`；注入文本取 `outcome.diagnostics` 逐字（本层零文案；语料 `walker_test.rs`：透传 + 三处分派） |
 | `crates/core/orchestration/src/decision.rs` + `prompt.rs` | 决策回退指路 | 回退分工两行对照（拓扑类 → proposal；登记类 → dev-design / code-analyze）静态拼接、恒在场；`DecisionInput` 字段面零增删；`allowed_backtrack_phases` 集合零变化（语料 `prompt_test.rs`，见 proposal AC-19） |
 
 主基线既有行逐字沿用；本变更受影响模块如下：

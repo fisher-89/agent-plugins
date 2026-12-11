@@ -229,7 +229,7 @@
   扫描 = 整个观察根的源文件（遍历 + 排除约定）
   产出 = ①②④⑤⑥ + ①ᵃ②ᵃ 全部
   落盘 = 由消费面决定：命令面（archi_drift）不落盘（一次可重算的观测）；
-         门禁面（四处挂载）落盘 reports/archi/<timestamp>.json（审计面）
+         门禁面（三处挂载）落盘 reports/archi/<timestamp>.json（审计面）
 ```
 
 - **零模式入参**：判定纯函数 MUST NOT 收模式；报告 MUST NOT 有 `mode` / `base` / `changedFiles` 三键（字段面见「报告结构与 status 五值」）。
@@ -238,7 +238,7 @@
 - **观察根显式**：命令签名 SHALL 带 `root`，由调用方给定（workspace 级 = 主仓根、change 级 = `detail.worktree`，归档 change 回落主仓根）；MUST NOT 引入「当前选中 change」一类隐式上下文。
 - **模型与源码同根**：模型 SHALL 从同一 `root` 派生读盘（架构域路径经 `foundation::layout`），MUST NOT 出现「模型读主仓、源码读 worktree」的混根。
 - **幂等**：同一 root 连跑两次，报告除 `timestamp` 外逐字段相同（这是「检查退化为位置无关快照」的可验证形式）。
-- **成本锚**：全量扫描 release 构建 p95 ≤ 3 s（本仓 432 可扫文件）；门禁步在四处挂载上各跑一次，反馈边预算与执行体分派见 `desktop-archi-gate`。
+- **成本锚**：全量扫描 release 构建 p95 ≤ 3 s（本仓 432 可扫文件）；门禁步在三处挂载上各跑一次，反馈边预算与执行体分派见 `desktop-archi-gate`。
 - **零改代码面**：检查 MUST NOT 写源码或模型（判定域零写盘；唯一写动作是消费面对报告的落盘）。
 
 #### Scenario: 零模式与零 vcs
