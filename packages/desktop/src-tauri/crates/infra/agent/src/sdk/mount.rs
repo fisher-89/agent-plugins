@@ -87,13 +87,8 @@ pub(crate) struct WriteLimits {
     pub(crate) metadata_value: usize,
     /// `relations` 条数
     pub(crate) relations: usize,
-    /// `relations[].apis` 条数（`archi_relation` 的 `apis` 同值）
-    pub(crate) relation_apis: usize,
-    /// 单条 `relations[].apis`
+    /// 单条 `relations[].apis` / `types`（两张清单的单项长度同源；条数不设上限）
     pub(crate) relation_api: usize,
-    /// `relations[].types` 条数（`archi_relation` 的 `types` 同值；单项长度复用
-    /// [`Self::relation_api`]——两张清单的形态约束同源）
-    pub(crate) relation_types: usize,
     /// `summary` / 关系 `desc`
     pub(crate) text: usize,
     /// `entry` / `doc` 指针
@@ -102,8 +97,8 @@ pub(crate) struct WriteLimits {
     pub(crate) file: usize,
 }
 
-/// 两写工具入参上限的唯一定义（256 / 32 / 1024 / 32 / 64 / 512 / 64 / 32 / 128 / 32 /
-/// 512 / 1024 / 256）。
+/// 两写工具入参上限的唯一定义（256 / 32 / 1024 / 32 / 64 / 512 / 64 / 128 / 512 /
+/// 1024 / 256）；`apis` / `types` 条数不设上限（单项长度照限）。
 pub(crate) const WRITE_LIMITS: WriteLimits = WriteLimits {
     fqn: 256,
     path_items: 32,
@@ -112,9 +107,7 @@ pub(crate) const WRITE_LIMITS: WriteLimits = WriteLimits {
     metadata_key: 64,
     metadata_value: 512,
     relations: 64,
-    relation_apis: 32,
     relation_api: 128,
-    relation_types: 32,
     text: 512,
     pointer: 1024,
     file: 256,
@@ -561,13 +554,11 @@ fn archi_element_definition() -> ToolDefinition {
                             },
                             "apis": {
                                 "type": "array",
-                                "maxItems": WRITE_LIMITS.relation_apis,
                                 "items": { "type": "string", "maxLength": WRITE_LIMITS.relation_api },
                                 "description": "关系的 apis（值依赖名，只写名字；TS 具名 import/export 无 `type` 标记 / Rust 值引用）：省略 = 不动，[] = 清键"
                             },
                             "types": {
                                 "type": "array",
-                                "maxItems": WRITE_LIMITS.relation_types,
                                 "items": { "type": "string", "maxLength": WRITE_LIMITS.relation_api },
                                 "description": "关系的 types（类型依赖名，只写名字；TS `import type` / specifier `type` / Rust 无值引用）：省略 = 不动，[] = 清键"
                             },
@@ -645,13 +636,11 @@ fn archi_relation_definition() -> ToolDefinition {
                 },
                 "apis": {
                     "type": "array",
-                    "maxItems": WRITE_LIMITS.relation_apis,
                     "items": { "type": "string", "maxLength": WRITE_LIMITS.relation_api },
                     "description": "关系的 apis（值依赖名，只写名字；TS 具名 import/export 无 `type` 标记 / Rust 值引用）：省略 = 不动，[] = 清键"
                 },
                 "types": {
                     "type": "array",
-                    "maxItems": WRITE_LIMITS.relation_types,
                     "items": { "type": "string", "maxLength": WRITE_LIMITS.relation_api },
                     "description": "关系的 types（类型依赖名，只写名字；TS `import type` / specifier `type` / Rust 无值引用）：省略 = 不动，[] = 清键"
                 },

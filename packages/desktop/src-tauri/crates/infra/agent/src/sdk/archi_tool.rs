@@ -631,7 +631,7 @@ impl ElementWriteInput {
             object.get("path"),
             "path",
             WRITE_LIMITS.path_item,
-            WRITE_LIMITS.path_items,
+            Some(WRITE_LIMITS.path_items),
             &mut problems,
         );
         let doc = optional_nullable_text(
@@ -728,14 +728,14 @@ impl RelationWriteInput {
             object.get("apis"),
             "apis",
             WRITE_LIMITS.relation_api,
-            WRITE_LIMITS.relation_apis,
+            None,
             &mut problems,
         );
         let types = optional_text_list(
             object.get("types"),
             "types",
             WRITE_LIMITS.relation_api,
-            WRITE_LIMITS.relation_types,
+            None,
             &mut problems,
         );
         let expect = expect_of(object.get("expect"), &mut problems);
@@ -822,23 +822,25 @@ fn optional_nullable_text(
     }
 }
 
-/// 可清空字符串清单（缺失 = 不动、`null` / `[]` = 清键）。
+/// 可清空字符串清单（缺失 = 不动、`null` / `[]` = 清键；`items_limit = None` = 条数不设上限）。
 fn optional_text_list(
     value: Option<&Value>,
     name: &str,
     item_limit: usize,
-    items_limit: usize,
+    items_limit: Option<usize>,
     problems: &mut Vec<String>,
 ) -> Option<Vec<String>> {
     match value {
         None => None,
         Some(Value::Null) => Some(Vec::new()),
         Some(Value::Array(items)) => {
-            if items.len() > items_limit {
-                problems.push(format!(
-                    "{name} 超上限（{} 项 > {items_limit}）",
-                    items.len()
-                ));
+            if let Some(items_limit) = items_limit {
+                if items.len() > items_limit {
+                    problems.push(format!(
+                        "{name} 超上限（{} 项 > {items_limit}）",
+                        items.len()
+                    ));
+                }
             }
             let mut values: Vec<String> = Vec::with_capacity(items.len());
             for (index, item) in items.iter().enumerate() {
@@ -948,14 +950,14 @@ fn parse_relations(value: Option<&Value>, problems: &mut Vec<String>) -> Vec<Rel
             entry.get("apis"),
             &format!("{name}.apis"),
             WRITE_LIMITS.relation_api,
-            WRITE_LIMITS.relation_apis,
+            None,
             problems,
         );
         let types = optional_text_list(
             entry.get("types"),
             &format!("{name}.types"),
             WRITE_LIMITS.relation_api,
-            WRITE_LIMITS.relation_types,
+            None,
             problems,
         );
         let action = match entry.get("action") {

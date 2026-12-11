@@ -1059,7 +1059,7 @@ SDK 引擎 SHALL 提供两个专用**写**工具（不在七通用工具 `TOOL_N
 | E7 并发 | `expect` 与当前文件哈希不等 | `EditError`（expect / 当前双值 + 两条出路） |
 
 - **四条硬纪律**：① 第一行自足（`Err` 含 `重试：` / `下一步：` / `改用 <工具名>` 之一，或含可复制 JSON 参数片段）；② 字面与词表同源（`gate` 不写「档位」、诊断词不译中文）；③ 不猜（给候选不代选）；④ 一次报全（MUST NOT 首错短路）。**序违例不在任何一层**——规范化没有 `Err` 臂，E1–E7 七层与 `EditErrorKind` 的 23 值面逐字不变。
-- **入参上限是软提示 + 硬闸两段**：八行上限 SHALL 同时进 schema（模型侧提示：FQN ≤256 / `path` ≤32 项 × ≤1024 / `metadata` ≤32 项（键 ≤64、值 ≤512）/ `relations` ≤64 / `relations[].apis` ≤32 × ≤128 / `relations[].types` ≤32 × ≤128（两处参数面的 `types` 共用同一上限）/ `summary`·`desc` ≤512 / `entry`·`doc` ≤1024 / `file` ≤256）与执行体 E1 检查；两处数字 SHALL 取自**同一组常量**（MUST NOT 各写一份）。
+- **入参上限是软提示 + 硬闸两段**：八行上限 SHALL 同时进 schema（模型侧提示：FQN ≤256 / `path` ≤32 项 × ≤1024 / `metadata` ≤32 项（键 ≤64、值 ≤512）/ `relations` ≤64 / `relations[].apis` · `relations[].types` 条数不设上限、单项 ≤128（两处参数面的 `types` 共用同一长度上限）/ `summary`·`desc` ≤512 / `entry`·`doc` ≤1024 / `file` ≤256）与执行体 E1 检查；两处数字 SHALL 取自**同一组常量**（MUST NOT 各写一份）。`apis` / `types` 的条数不设上限：高层元素的依赖面 MUST NOT 受人为条数截断——schema 不出 `maxItems`，E1 不做项数检查，单项长度仍受 ≤128 约束。
 
 #### Scenario: 三通道可辨
 
@@ -1095,6 +1095,11 @@ SDK 引擎 SHALL 提供两个专用**写**工具（不在七通用工具 `TOOL_N
 
 - **WHEN** 新建一个父元素已有后续兄弟的元素；随后对一条 `from` 已有组的 `(from, to)` 调 `archi_relation { action: "upsert" }`；再各重放一次
 - **THEN** 元素面响应 `reordered.moved ≥ 1` 且 `blocks` 含该新元素 FQN；关系面响应 `reordered.moved = 1`、`blocks = [<from>]`（新条目落组尾）；两次重放均 `moved = 0` 且盘上字节零变化；`archi_relation` 响应的键面恰九项（含 `reordered`，仍无 `counts` / `model` / `relations`）
+
+#### Scenario: 依赖清单条数不设上限
+
+- **WHEN** 对一条关系写入 100 项 `apis` 或 `types`（两处参数面各试一次）
+- **THEN** `archi_element` 的内联 `relations[]` 与 `archi_relation` 均照常落盘（schema 无 `maxItems`、E1 不做项数检查）；单项仍受 ≤128 字符约束，超长单项与非法元素照常 `Err` 且零落盘
 
 ## Module Contract
 

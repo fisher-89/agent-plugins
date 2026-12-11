@@ -1729,7 +1729,8 @@ fn 两写工具写档archi执行体() {
 }
 
 /// 正向（穷举）：两份定义 schema 的 `maxLength` / `maxItems` / `maxProperties` 逐字段
-/// 等于 `WRITE_LIMITS`（13 项上限）；`enum` 逐字段等于四份封闭词表的 `as_str` 序。
+/// 等于 `WRITE_LIMITS`（11 项上限）；`apis` / `types` 条数不设上限（零 `maxItems`）；
+/// `enum` 逐字段等于四份封闭词表的 `as_str` 序。
 #[test]
 
 fn schema上限与enum全由常量派生() {
@@ -1744,7 +1745,7 @@ fn schema上限与enum全由常量派生() {
     let element_properties = &element["properties"];
     let relation_properties = &relation["properties"];
 
-    // 上限 13 项：元素面 9 + 关系面 4（`relation_apis` / `relation_api` / `relation_types` / `text` 两面共值）。
+    // 上限 11 项（`WRITE_LIMITS` 字段数）；`apis` / `types` 的条数上限已退役。
     assert_eq!(element_properties["element"]["maxLength"], WRITE_LIMITS.fqn);
     assert_eq!(
         element_properties["path"]["maxItems"],
@@ -1766,9 +1767,11 @@ fn schema上限与enum全由常量派生() {
         element_properties["relations"]["maxItems"],
         WRITE_LIMITS.relations
     );
-    assert_eq!(
-        element_properties["relations"]["items"]["properties"]["apis"]["maxItems"],
-        WRITE_LIMITS.relation_apis
+    assert!(
+        element_properties["relations"]["items"]["properties"]["apis"]
+            .get("maxItems")
+            .is_none(),
+        "内联 `apis` 条数不设上限（schema 零 `maxItems`）"
     );
     assert_eq!(
         element_properties["relations"]["items"]["properties"]["apis"]["items"]["maxLength"],
@@ -1791,21 +1794,23 @@ fn schema上限与enum全由常量派生() {
     assert_eq!(relation_properties["from"]["maxLength"], WRITE_LIMITS.fqn);
     assert_eq!(relation_properties["to"]["maxLength"], WRITE_LIMITS.fqn);
     assert_eq!(relation_properties["desc"]["maxLength"], WRITE_LIMITS.text);
-    assert_eq!(
-        relation_properties["apis"]["maxItems"],
-        WRITE_LIMITS.relation_apis
+    assert!(
+        relation_properties["apis"].get("maxItems").is_none(),
+        "顶层 `apis` 条数不设上限（schema 零 `maxItems`）"
     );
-    assert_eq!(
-        element_properties["relations"]["items"]["properties"]["types"]["maxItems"],
-        WRITE_LIMITS.relation_types
+    assert!(
+        element_properties["relations"]["items"]["properties"]["types"]
+            .get("maxItems")
+            .is_none(),
+        "内联 `types` 条数不设上限（schema 零 `maxItems`）"
     );
     assert_eq!(
         element_properties["relations"]["items"]["properties"]["types"]["items"]["maxLength"],
         WRITE_LIMITS.relation_api
     );
-    assert_eq!(
-        relation_properties["types"]["maxItems"],
-        WRITE_LIMITS.relation_types
+    assert!(
+        relation_properties["types"].get("maxItems").is_none(),
+        "顶层 `types` 条数不设上限（schema 零 `maxItems`）"
     );
     assert_eq!(
         relation_properties["types"]["items"]["maxLength"],
@@ -1856,8 +1861,8 @@ fn schema上限与enum全由常量派生() {
     );
 }
 
-/// 边界：数字单点——十三个限额数字各只在 `WRITE_LIMITS` 构造处出现；schema 的限位键
-/// 零裸数字（全由 `WRITE_LIMITS.<字段>` 引用）。
+/// 边界：数字单点——十一个限额数字各只在 `WRITE_LIMITS` 构造处出现；schema 的限位键
+/// 零裸数字（全由 `WRITE_LIMITS.<字段>` 引用）；`apis` / `types` 条数上限字段已退役。
 #[test]
 
 fn 限额数字单点() {
@@ -1877,9 +1882,7 @@ fn 限额数字单点() {
         ("metadata_key", 64),
         ("metadata_value", 512),
         ("relations", 64),
-        ("relation_apis", 32),
         ("relation_api", 128),
-        ("relation_types", 32),
         ("text", 512),
         ("pointer", 1024),
         ("file", 256),
@@ -1892,6 +1895,12 @@ fn 限额数字单点() {
         assert!(
             source.contains(&format!("WRITE_LIMITS.{field}")),
             "`{field}` 经常量引用（schema 面不写第二份数字）"
+        );
+    }
+    for retired in ["relation_apis", "relation_types"] {
+        assert!(
+            !source.contains(retired),
+            "`{retired}` 已退役（`apis` / `types` 条数不设上限），常量与 schema 零残留"
         );
     }
     for bare in ["\"maxLength\": ", "\"maxItems\": ", "\"maxProperties\": "] {
@@ -2617,9 +2626,9 @@ fn 描述与prompt词面集合封闭() {
 // ---------------------------------------------------------------------------
 // 本变更：两处参数面的 `types`（上限单点 + 描述三态 + 只写名字）
 // ---------------------------------------------------------------------------
-/// 正向：两处参数面的 `types` 形状与描述——`array` + `maxItems` 取
-/// `WRITE_LIMITS.relation_types` + `items.maxLength` 取 `WRITE_LIMITS.relation_api`，
-/// 描述写明「只写名字」与「省略 = 不动，[] = 清键」。
+/// 正向：两处参数面的 `types` 形状与描述——`array` + 条数不设上限（零 `maxItems`）+
+/// `items.maxLength` 取 `WRITE_LIMITS.relation_api`，描述写明「只写名字」与
+/// 「省略 = 不动，[] = 清键」。
 #[test]
 
 fn schema两处types形状与描述同源() {
@@ -2640,10 +2649,9 @@ fn schema两处types形状与描述同源() {
             serde_json::json!("array"),
             "{label} 是数组"
         );
-        assert_eq!(
-            property["maxItems"],
-            serde_json::json!(WRITE_LIMITS.relation_types),
-            "{label} 的条数上限取 `relation_types`"
+        assert!(
+            property.get("maxItems").is_none(),
+            "{label} 条数不设上限（schema 零 `maxItems`）"
         );
         assert_eq!(
             property["items"]["maxLength"],

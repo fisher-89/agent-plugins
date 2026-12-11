@@ -925,14 +925,6 @@ async fn E1上限逐字段拒() {
             json!({
                 "action": "upsert",
                 "element": "App.Auth",
-                "relations": [{ "to": "App.Billing", "apis": too_many(WRITE_LIMITS.relation_apis) }],
-            }),
-            "relations[1].apis 超上限".to_owned(),
-        ),
-        (
-            json!({
-                "action": "upsert",
-                "element": "App.Auth",
                 "relations": [{ "to": "App.Billing", "apis": [big(WRITE_LIMITS.relation_api)] }],
             }),
             "relations[1].apis[0] 超上限".to_owned(),
@@ -3560,39 +3552,40 @@ async fn 关系写changed子集三态() {
     assert_eq!(same["changed"], json!([]), "同值重放 ⇒ changed 空");
 }
 
-/// 异常（E1 上限）：`types` 33 项 / 单项 129 字符 / 元素非字符串各 `Err`，文案点名字段
-/// 与上限（数字取自 `WRITE_LIMITS`），磁盘零改动。
+/// 正向 + 异常（E1）：`apis` / `types` 条数不设上限（100 项照常落盘）；单项 129 字符 /
+/// 元素非字符串各 `Err`，文案点名字段与上限（数字取自 `WRITE_LIMITS`），失败面磁盘零改动。
 #[tokio::test]
 
-async fn 关系写types超限与类型面拒且零落盘() {
+async fn 关系写依赖清单条数不设上限且单项与类型面仍拒() {
     let dir = healthy("relation-types-limits");
     let context = with_protect(dir.path());
+    let apis: Vec<String> = (0..100).map(|index| format!("A{index}")).collect();
+    let types: Vec<String> = (0..100).map(|index| format!("T{index}")).collect();
+    let payload = execute_json(
+        &context,
+        ARCHI_RELATION_TOOL,
+        json!({
+            "action": "upsert",
+            "from": "App.Auth",
+            "to": "App.Billing",
+            "apis": apis,
+            "types": types,
+        }),
+    )
+    .await;
+    assert_eq!(
+        payload["changed"],
+        json!(["apis", "types"]),
+        "超过旧 32 项上限的清单照常落盘"
+    );
     let file = core_model_path(dir.path());
-    let before = fs::read_to_string(&file).expect("读模型失败");
-
-    let too_many: Vec<String> = (0..=WRITE_LIMITS.relation_types)
-        .map(|index| format!("T{index}"))
-        .collect();
-    let error = context
-        .execute(
-            ARCHI_RELATION_TOOL,
-            &json!({
-                "action": "upsert",
-                "from": "App.Auth",
-                "to": "App.Billing",
-                "types": too_many,
-            }),
-        )
-        .await
-        .expect_err("项数超限必须 Err");
-    assert!(error.contains("types 超上限"), "点名字段与上限：{error}");
+    let after_success = fs::read_to_string(&file).expect("读模型失败");
     assert!(
-        error.contains(&format!(
-            "{} 项 > {}",
-            WRITE_LIMITS.relation_types + 1,
-            WRITE_LIMITS.relation_types
-        )),
-        "上限数字取自 `relation_types`：{error}"
+        after_success.contains("\"A0\"")
+            && after_success.contains("\"A99\"")
+            && after_success.contains("\"T0\"")
+            && after_success.contains("\"T99\""),
+        "清单逐项入盘：\n{after_success}"
     );
 
     let long = "x".repeat(WRITE_LIMITS.relation_api + 1);
@@ -3642,7 +3635,7 @@ async fn 关系写types超限与类型面拒且零落盘() {
 
     assert_eq!(
         fs::read_to_string(&file).expect("读模型失败"),
-        before,
+        after_success,
         "失败面零落盘"
     );
 }
@@ -3712,41 +3705,46 @@ async fn 内联删边带types被拒() {
     );
 }
 
-/// 边界：两处参数面同限——`relations[].types` 与 `archi_relation` 的 `types` 同文案
-/// 同阈值（上限单点，零第二份数字）。
+/// 边界：两处参数面同规——`relations[].types` 与 `archi_relation` 的 `types` 条数均不设
+/// 上限（100 项照常落盘），单项长度同限（同阈值串、同一份 `WRITE_LIMITS`）。
 #[tokio::test]
 
-async fn 两处types参数面同限() {
+async fn 两处types参数面条数不设上限且单项同限() {
     let dir = healthy("relation-types-same-limit");
     let context = with_protect(dir.path());
-    let too_many: Vec<String> = (0..=WRITE_LIMITS.relation_types)
-        .map(|index| format!("T{index}"))
-        .collect();
+    let first: Vec<String> = (0..100).map(|index| format!("T{index}")).collect();
+    let second: Vec<String> = (100..200).map(|index| format!("T{index}")).collect();
 
-    let from_element = context
-        .execute(
-            ARCHI_ELEMENT_TOOL,
-            &json!({
-                "action": "upsert",
-                "element": "App.Auth",
-                "relations": [{ "to": "App.Billing", "types": too_many }],
-            }),
-        )
-        .await
-        .expect_err("内联参数面超限必须 Err");
-    assert!(
-        from_element.contains("relations[1].types 超上限"),
-        "内联面点名字段：{from_element}"
+    let payload = element_write(
+        &context,
+        json!({
+            "action": "upsert",
+            "element": "App.Auth",
+            "relations": [{ "to": "App.Billing", "types": first }],
+        }),
+    )
+    .await;
+    assert_eq!(
+        payload["relations"],
+        json!({ "created": 0, "updated": 1, "deleted": 0, "unchanged": 0 }),
+        "内联面 100 项 types 照常落盘"
     );
-    // 项数阈值串逐字同源（同一份 `WRITE_LIMITS`，零第二份数字）
-    let count_threshold = format!(
-        "{} 项 > {}",
-        WRITE_LIMITS.relation_types + 1,
-        WRITE_LIMITS.relation_types
-    );
-    assert!(
-        from_element.contains(&count_threshold),
-        "内联面与顶层 `types` 同项数阈值串 `{count_threshold}`：{from_element}"
+
+    let payload = execute_json(
+        &context,
+        ARCHI_RELATION_TOOL,
+        json!({
+            "action": "upsert",
+            "from": "App.Auth",
+            "to": "App.Billing",
+            "types": second,
+        }),
+    )
+    .await;
+    assert_eq!(
+        payload["changed"],
+        json!(["types"]),
+        "顶层面 100 项 types 照常落盘"
     );
 
     let long = "x".repeat(WRITE_LIMITS.relation_api + 1);
@@ -3756,7 +3754,7 @@ async fn 两处types参数面同限() {
             &json!({
                 "action": "upsert",
                 "element": "App.Auth",
-                "relations": [{ "to": "App.Billing", "types": [long] }],
+                "relations": [{ "to": "App.Billing", "types": [long.clone()] }],
             }),
         )
         .await
@@ -3773,7 +3771,24 @@ async fn 两处types参数面同限() {
     );
     assert!(
         from_element.contains(&length_threshold),
-        "内联面与顶层 `types` 同字符阈值串 `{length_threshold}`：{from_element}"
+        "内联面单项同字符阈值串 `{length_threshold}`：{from_element}"
+    );
+
+    let from_relation = context
+        .execute(
+            ARCHI_RELATION_TOOL,
+            &json!({
+                "action": "upsert",
+                "from": "App.Auth",
+                "to": "App.Billing",
+                "types": [long],
+            }),
+        )
+        .await
+        .expect_err("顶层单项超长必须 Err");
+    assert!(
+        from_relation.contains("types[0] 超上限") && from_relation.contains(&length_threshold),
+        "顶层面与内联面同字符阈值串 `{length_threshold}`：{from_relation}"
     );
 }
 
