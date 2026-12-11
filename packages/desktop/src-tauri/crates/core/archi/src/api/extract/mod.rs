@@ -12,7 +12,8 @@
 //! **两个取数入口的能力面不同**：[`extract_element`] 是**整元素导出集**（Rust 从实现入口沿
 //! `mod` 树走、TS 从入口沿 `export … from` / `export * from` 走入口导出闭包；两者都在
 //! 同一取数面**物化继承链**——trait supertrait / 默认方法与 TS `extends` 链的成员按
-//! `owner = 派生类型` 入集，判据因此不需要第二套祖先解析；判据与 bootstrap 的唯一取数面）；[`extract`] 是**单文件入口面**（只抽一份源
+//! `owner = 派生类型` 入集，判据因此不需要第二套祖先解析；TS class 自身未声明构造器且
+//! 可解析继承链没有公共构造器时，同批补一条隐式默认构造器 `new`——判据与 bootstrap 的唯一取数面）；[`extract`] 是**单文件入口面**（只抽一份源
 //! 文本），**本期产品路径零调用者**——判据与 bootstrap 一律经 `extract_element`，`extract`
 //! 保留为「按文件而非按元素起草」这一能力面的预留接口（`extract/mod_test.rs` 的调用测的是
 //! **接口正确性**，不是接线状态）；退出条件 = 首个「按文件起草」的 bootstrap 需求落地时
@@ -281,7 +282,9 @@ pub fn extract(element: &ArchiElement, file: &str, source: &str) -> Vec<ApiSymbo
 /// 文件面沿 `extends` 链递归克隆祖先公共成员（同文件 / 具名 import / barrel / default
 /// import 四路解析，`implements` 不入——它不提供实现）。继承成员保留定义处的 `file` /
 /// `line`，判据的 `owner == class` 精确匹配不需要第二套规则；解析不到的祖先（外部包 /
-/// mixin）跳过，不猜。
+/// mixin）跳过，不猜。**隐式构造器同批补齐**：class 自身未声明构造器（任意可见性）且可
+/// 解析继承链没有公共构造器时，语言提供默认构造器——补一条无参 `new`（参数面归编译器，
+/// 判据只判存在）。
 ///
 /// 入口读不到 → 空 `Vec`（既有语义；缺口由 `apiEntryMissing` 报）；语言未知 → 空 `Vec`。
 pub fn extract_element(
@@ -453,6 +456,10 @@ impl<'a> Closure<'a> {
 
     /// 继承成员物化：对每个导出的 class / interface，沿 `extends` 链递归克隆祖先公共
     /// 成员，`owner = 派生类型名`。own / 近祖先同名优先；解析不到的祖先跳过（不猜）。
+    ///
+    /// **隐式构造器同批补齐**：class 自身未声明构造器（任意可见性）且可解析的继承链没有
+    /// 公共构造器时，语言自动提供默认构造器（派生类把参数转发给 `super`）——补一条无参
+    /// `new`，否则契约声明 `x-constructor` 而代码用隐式构造器时恒报 `apiMissing`。
     fn inherited_members(&mut self, file: &str, surface: &ts::ExportSurface) -> Vec<ApiSymbol> {
         let exported: BTreeSet<&str> = surface
             .symbols
@@ -481,6 +488,12 @@ impl<'a> Closure<'a> {
                 &mut resolving,
                 &mut inherited,
             );
+            if !declaration.is_interface
+                && !declaration.declares_constructor
+                && !seen.contains("new")
+            {
+                inherited.push(ts::implicit_constructor(declaration, file));
+            }
         }
         inherited
     }

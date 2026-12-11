@@ -263,21 +263,49 @@ fn extract_file的class表达式成员() {
     }
 }
 
-/// 边界：无 body 的抽象 / 重载方法签名不是实现；`declare` 的函数声明同样不算。
+/// 边界（声明成员口径）：`abstract` 方法与函数类型属性、可选的函数类型属性是抽象类 /
+/// 类型面的公开声明，照常入集（签名取声明）；非 `abstract` 的无 body 重载签名与
+/// `declare` 的函数声明仍不算实现。
 #[test]
-fn extract_file的无body签名不算实现() {
+fn extract_file的声明成员与无body签名() {
     let source = r#"export abstract class Base {
-  abstract run(): void;
+  abstract run(param: string): void;
+  abstract handler: (x: string) => boolean;
+  optionalHook?: () => void;
+  optionalMethod?(): void;
   concrete(): void {}
+}
+export class Overloaded {
+  call(x: string): void;
+  call(x: number): void;
 }
 export declare function ambient(): void;
 "#;
     let symbols = extract(source);
-    assert!(
-        !symbols.iter().any(|symbol| symbol.name == "run"),
-        "抽象方法无 body ⇒ 零符号：{symbols:?}"
+    let run = find(&symbols, "run");
+    assert_eq!(run.owner.as_deref(), Some("Base"), "abstract 方法入集");
+    assert_eq!(run.kind, ApiSymbolKind::Function);
+    assert_eq!(run.params.len(), 1, "签名取抽象方法的声明");
+    let handler = find(&symbols, "handler");
+    assert_eq!(
+        handler.owner.as_deref(),
+        Some("Base"),
+        "abstract 函数类型属性入集"
+    );
+    assert_eq!(handler.params.len(), 1, "签名取类型注解");
+    assert_eq!(handler.returns, ApiType::Bool, "返回类型取类型注解");
+    let hook = find(&symbols, "optionalHook");
+    assert_eq!(hook.owner.as_deref(), Some("Base"), "可选函数类型属性入集");
+    assert_eq!(
+        find(&symbols, "optionalMethod").owner.as_deref(),
+        Some("Base"),
+        "可选方法声明入集"
     );
     assert!(find(&symbols, "concrete").owner.as_deref() == Some("Base"));
+    assert!(
+        !symbols.iter().any(|symbol| symbol.name == "call"),
+        "非 abstract 的无 body 重载签名不算实现：{symbols:?}"
+    );
     assert!(
         !symbols.iter().any(|symbol| symbol.name == "ambient"),
         "declare 函数不是实现：{symbols:?}"

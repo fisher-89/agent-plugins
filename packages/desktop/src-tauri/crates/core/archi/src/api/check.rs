@@ -366,8 +366,8 @@ fn missing_contracts(
         });
     }
     // class 导出：生成物（struct / trait）由 `.i.rs` 承担；判据只验**公共** class 的手写
-    // 实现方法 / 构造器 / 静态是否在代码导出集里（签名与成员完整性归编译器）。内部 class
-    // 不跑公共 API 检查（编译器兜底）。
+    // 成员 / 构造器 / 静态是否在代码导出集里（成员声明即存在性——`abstract` / 可选声明
+    // 同样算；签名与成员完整性归编译器）。内部 class 不跑公共 API 检查（编译器兜底）。
     for name in &contract.public_classes {
         let Some(definition) = contract.classes.get(name) else {
             continue;

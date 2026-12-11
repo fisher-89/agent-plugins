@@ -2794,6 +2794,93 @@ fn extract_element继承链解析default导出父类() {
     );
 }
 
+/// 正向（隐式构造器）：class 自身与可解析继承链都未声明构造器 ⇒ 语言自动提供默认构造器，
+/// 取数面补一条无参 `new`（契约 `x-constructor` 因此不算缺失）；interface 不补。
+#[test]
+fn extract_element隐式构造器补齐无参new() {
+    let temp = TempDir::new("implicit-constructor");
+    temp.write(
+        "views/index.ts",
+        "export class Widget {\n  run(): void {}\n}\nexport interface Shape {\n  area(): number;\n}\n",
+    );
+
+    let elements = [element("App.Frontend.Views", &["views/"])];
+    let symbols = extract_element(temp.root(), &elements, &elements[0], "views/index.ts");
+    let constructor = symbols
+        .iter()
+        .find(|symbol| symbol.name == "new" && symbol.owner.as_deref() == Some("Widget"))
+        .unwrap_or_else(|| panic!("隐式构造器未补齐：{symbols:?}"));
+    assert_eq!(
+        constructor.kind,
+        ApiSymbolKind::Function,
+        "构造器是函数形态"
+    );
+    assert_eq!(constructor.face, SymbolFace::Value);
+    assert!(constructor.params.is_empty(), "隐式构造器无参");
+    assert_eq!(constructor.file, "views/index.ts", "file = 声明处");
+    assert_eq!(constructor.line, 1, "line = class 声明行");
+    assert!(
+        !symbols
+            .iter()
+            .any(|symbol| symbol.name == "new" && symbol.owner.as_deref() == Some("Shape")),
+        "interface 不补构造器：{symbols:?}"
+    );
+}
+
+/// 边界（隐式构造器）：class 显式声明构造器时（含 `private`——语言不再补隐式构造器）
+/// MUST NOT 再补无参 `new`；公共显式构造器照常入集（保留自己的参数面）。
+#[test]
+fn extract_element显式构造器不补隐式() {
+    let temp = TempDir::new("explicit-constructor");
+    temp.write(
+        "views/index.ts",
+        "export class Sealed {\n  private constructor() {}\n}\nexport class Open {\n  constructor(value: string) {}\n}\n",
+    );
+
+    let elements = [element("App.Frontend.Views", &["views/"])];
+    let symbols = extract_element(temp.root(), &elements, &elements[0], "views/index.ts");
+    assert!(
+        !symbols
+            .iter()
+            .any(|symbol| symbol.name == "new" && symbol.owner.as_deref() == Some("Sealed")),
+        "private 构造器不产公共构造面，也不补隐式构造器：{symbols:?}"
+    );
+    let open: Vec<&ApiSymbol> = symbols
+        .iter()
+        .filter(|symbol| symbol.name == "new" && symbol.owner.as_deref() == Some("Open"))
+        .collect();
+    assert_eq!(open.len(), 1, "显式构造器恰一条：{symbols:?}");
+    assert_eq!(open[0].params.len(), 1, "保留显式构造器的参数面");
+}
+
+/// 边界（隐式构造器）：继承链上已有构造器 ⇒ 由继承物化承担（保留祖先参数面），
+/// MUST NOT 再补一条无参 `new`。
+#[test]
+fn extract_element继承构造器不补无参() {
+    let temp = TempDir::new("inherited-constructor");
+    temp.write(
+        "views/index.ts",
+        "class Base {\n  constructor(value: string) {}\n}\nexport class Widget extends Base {}\n",
+    );
+
+    let elements = [element("App.Frontend.Views", &["views/"])];
+    let symbols = extract_element(temp.root(), &elements, &elements[0], "views/index.ts");
+    let constructors: Vec<&ApiSymbol> = symbols
+        .iter()
+        .filter(|symbol| symbol.name == "new" && symbol.owner.as_deref() == Some("Widget"))
+        .collect();
+    assert_eq!(
+        constructors.len(),
+        1,
+        "继承构造器恰一条（不再补无参）：{symbols:?}"
+    );
+    assert_eq!(
+        constructors[0].params.len(),
+        1,
+        "继承物化保留祖先构造器的参数面"
+    );
+}
+
 /// 边界（AC-3）：同一输入连续两次调用 ⇒ 逐字段相等（零哈希序依赖）；顺序同时与「精确
 /// 名单与通配等价」用例互证。
 #[test]
@@ -3266,7 +3353,7 @@ fn 闭包辅助保持私有() {
 }
 
 /// 边界（AC-5 真值源 / design「类型定义」表）：`ApiSymbol.file` 非 `Option`、紧邻
-/// `line`（中间无第二个字段），产品侧 4 处构造点各带 `file:`。
+/// `line`（中间无第二个字段），产品侧 5 处构造点各带 `file:`。
 #[test]
 fn api_symbol_file字段形状() {
     let source = include_str!("mod.rs");
@@ -3287,15 +3374,16 @@ fn api_symbol_file字段形状() {
         "`file` 与 `line` 相邻（中间无第二个字段）：{between}"
     );
 
-    // 产品侧构造点：`ts::{push_function,push_type}` 与 `rust::{push_type,function_symbol}`
-    for (path, text) in [
-        ("extract/ts.rs", include_str!("ts.rs")),
-        ("extract/rust.rs", include_str!("rust.rs")),
+    // 产品侧构造点：`ts::{push_signature,push_type,implicit_constructor}` 与
+    // `rust::{push_type,function_symbol}`
+    for (path, text, expected) in [
+        ("extract/ts.rs", include_str!("ts.rs"), 3usize),
+        ("extract/rust.rs", include_str!("rust.rs"), 2usize),
     ] {
         assert_eq!(
             text.matches("file: file.to_owned(),").count(),
-            2,
-            "`{path}` 恰 2 处构造点各落 `file`"
+            expected,
+            "`{path}` 恰 {expected} 处构造点各落 `file`"
         );
     }
 }

@@ -56,9 +56,9 @@ use oxc_ast::ast::{
     BindingPattern, Class, ClassElement, Declaration, ExportDefaultDeclarationKind,
     ExportFromDeclaration, Expression, FormalParameters, Function, ImportDeclaration,
     ImportDeclarationSpecifier, ImportOrExportKind, MethodDefinition, MethodDefinitionKind,
-    ModuleExportName, PropertyDefinition, PropertyKey, Statement, TSAccessibility,
-    TSInterfaceDeclaration, TSMethodSignatureKind, TSSignature, TSType, TSTypeAnnotation,
-    TSTypeName, VariableDeclaration, VariableDeclarationKind,
+    MethodDefinitionType, ModuleExportName, PropertyDefinition, PropertyKey, Statement,
+    TSAccessibility, TSInterfaceDeclaration, TSMethodSignatureKind, TSSignature, TSType,
+    TSTypeAnnotation, TSTypeName, VariableDeclaration, VariableDeclarationKind,
 };
 use oxc_parser::Parser;
 use oxc_span::SourceType;
@@ -106,6 +106,9 @@ pub struct TypeDecl {
     pub line: u32,
     /// 是否为 interface（同名 interface 声明合并，class 不合并）
     pub is_interface: bool,
+    /// class 自身是否声明了构造器（**任意可见性**：`private` / `protected` 也意味着语言
+    /// 不再补隐式构造器；接口恒 `false`）
+    pub declares_constructor: bool,
     /// 实现继承链（`extends`；`implements` 不入——它不提供实现）
     pub ancestors: Vec<Ancestor>,
     /// own 公共成员（函数形态；不含继承成员）
@@ -307,6 +310,13 @@ fn class_type_decl(class: &Class<'_>, name: String, source: &str, file: &str) ->
         members: class_members(class, &name, source, file),
         name,
         is_interface: false,
+        declares_constructor: class.body.body.iter().any(|element| {
+            matches!(
+                element,
+                ClassElement::MethodDefinition(method)
+                    if method.kind == MethodDefinitionKind::Constructor
+            )
+        }),
     }
 }
 
@@ -327,6 +337,7 @@ fn interface_type_decl(
         members: interface_members(interface, &name, source, file),
         name,
         is_interface: true,
+        declares_constructor: false,
     }
 }
 
@@ -714,7 +725,10 @@ fn push_signature(
 ///
 /// 构造器名恒 `new`（契约侧 `<C>Constructor` 的 `new`）；成员名取 `PropertyKey` 的
 /// 静态标识符形态；`private` / `protected` / `#name` / getter / setter / computed /
-/// 无 body 的抽象与重载签名不进公共面。AST 判定，不做文本匹配。
+/// `declare` 字段不进公共面。**抽象类的声明成员照常入集**：`abstract` 方法、可选方法
+/// （`foo?(): T`）、函数类型属性（`abstract foo: () => T` / 可选 `foo?: () => T`）是公共
+/// 类型面，子类实现与否不改变本类型的对外承诺；非 `abstract` 的非可选无 body 方法签名
+/// （重载 / ambient）仍不算实现。AST 判定，不做文本匹配。
 fn push_class(class: &Class<'_>, name: String, source: &str, file: &str, out: &mut Vec<ApiSymbol>) {
     push_type(
         name.clone(),
@@ -745,10 +759,32 @@ fn class_members(class: &Class<'_>, name: &str, source: &str, file: &str) -> Vec
     members
 }
 
+/// 隐式默认构造器 → 代码侧的 `new` 成员（class 未声明构造器时语言自动提供）。
+///
+/// 仅由闭包在「class 自身未声明构造器（任意可见性）且可解析继承链没有公共构造器
+/// （`new`）」时补齐：派生类的默认构造把参数转发给 `super`，链上已有公共构造器时由继承
+/// 物化承担，MUST NOT 再补一条。参数面按无参落——判据只判存在性，签名由生成的
+/// `<C>Constructor` interface 交给 `tsc`；解析不到的祖先（外部包 / mixin）跳过，
+/// 「存在一个构造器」是语言保证，参数面不猜。
+pub(crate) fn implicit_constructor(declaration: &TypeDecl, file: &str) -> ApiSymbol {
+    ApiSymbol {
+        name: "new".to_owned(),
+        owner: Some(declaration.name.clone()),
+        kind: ApiSymbolKind::Function,
+        face: SymbolFace::Value,
+        params: Vec::new(),
+        returns: ApiType::Unknown(String::new()),
+        is_async: false,
+        line: declaration.line,
+        file: file.to_owned(),
+        visibility: Visibility::External,
+    }
+}
+
 /// interface 的公共成员函数：方法签名 + 内联函数类型的属性签名。
 ///
-/// interface 方法天然无 body，故不与 class 的「无 body 即抽象 / 重载、不进公共面」
-/// 同判；getter / setter / computed / 数据属性不进成员面（与 class 的口径一致）。
+/// interface 方法天然无 body（与 class 的 `abstract` / 可选方法同一「声明即成员」口径）；
+/// getter / setter / computed / 数据属性不进成员面（与 class 的口径一致）。
 fn interface_members(
     interface: &TSInterfaceDeclaration<'_>,
     name: &str,
@@ -807,6 +843,9 @@ fn interface_members(
 }
 
 /// class 实例 / 静态方法（含构造器）→ 成员函数符号。
+///
+/// 无 body 的签名只在两类**声明成员**上算公共面：`abstract` 方法与可选方法（`foo?(): T`
+/// ——它们声明的是类型面，实现归子类 / 使用者）；普通重载签名与 ambient 方法仍不算实现。
 fn push_method(
     method: &MethodDefinition<'_>,
     owner: &str,
@@ -826,7 +865,9 @@ fn push_method(
         // getter / setter 是属性访问器，不是契约里的 `x-function` 成员
         MethodDefinitionKind::Get | MethodDefinitionKind::Set => return,
     };
-    if method.value.body.is_none() {
+    let declared = method.r#type == MethodDefinitionType::TSAbstractMethodDefinition
+        || (method.optional && method.kind == MethodDefinitionKind::Method);
+    if method.value.body.is_none() && !declared {
         return;
     }
     push_signature(
@@ -841,8 +882,12 @@ fn push_method(
     );
 }
 
-/// class 字段的函数初始化式（`handler = () => {}`）→ 成员函数符号；其余字段是数据面、
-/// 不产生函数符号（状态由生成物 / 手写 class 承担，判据不判数据字段）。
+/// class 字段的函数成员：函数字面量初始化式（`handler = () => {}`）或函数类型的
+/// **声明**（`abstract handler: () => T` / 可选 `handler?: () => T`）→ 成员函数符号；
+/// 其余字段是数据面、不产生函数符号（状态由生成物 / 手写 class 承担，判据不判数据字段）。
+///
+/// 有函数字面量初始化式时优先取它的参数面（更精确）；只有类型注解时按 `TSFunctionType`
+/// 取签名。`declare` 字段是 ambient 声明，不进公共面。
 fn push_function_field(
     property: &PropertyDefinition<'_>,
     owner: &str,
@@ -856,38 +901,57 @@ fn push_function_field(
     let Some(name) = member_name(&property.key) else {
         return;
     };
-    let Some(init) = &property.value else {
-        return;
-    };
     let line = line_of(source, property.span.start as usize);
-    match init {
-        Expression::ArrowFunctionExpression(arrow) => push_signature(
-            name,
-            &arrow.params,
-            arrow.return_type.as_deref(),
-            arrow.r#async,
-            line,
-            Some(owner),
-            file,
-            out,
-        ),
-        Expression::FunctionExpression(function) => {
-            if function.declare || function.body.is_none() {
+    if let Some(init) = &property.value {
+        match init {
+            Expression::ArrowFunctionExpression(arrow) => {
+                push_signature(
+                    name,
+                    &arrow.params,
+                    arrow.return_type.as_deref(),
+                    arrow.r#async,
+                    line,
+                    Some(owner),
+                    file,
+                    out,
+                );
                 return;
             }
-            push_signature(
-                name,
-                &function.params,
-                function.return_type.as_deref(),
-                function.r#async,
-                line,
-                Some(owner),
-                file,
-                out,
-            );
+            Expression::FunctionExpression(function) => {
+                if function.declare || function.body.is_none() {
+                    return;
+                }
+                push_signature(
+                    name,
+                    &function.params,
+                    function.return_type.as_deref(),
+                    function.r#async,
+                    line,
+                    Some(owner),
+                    file,
+                    out,
+                );
+                return;
+            }
+            _ => {}
         }
-        _ => {}
     }
+    let Some(annotation) = &property.type_annotation else {
+        return;
+    };
+    let TSType::TSFunctionType(function) = &annotation.type_annotation else {
+        return;
+    };
+    push_signature(
+        name,
+        &function.params,
+        Some(&function.return_type),
+        false,
+        line,
+        Some(owner),
+        file,
+        out,
+    );
 }
 
 /// 成员键 → 名字（只认静态标识符态；`#private` / computed / 字符串键不猜）。

@@ -4150,6 +4150,79 @@ fn findings组合闭包只减不增() {
     }
 }
 
+/// 正向（隐式构造器 × `x-constructor`）：契约声明无参构造器、代码 class 未写构造器 ⇒
+/// 语言的隐式默认构造器满足实现存在性，零 `apiMissing`（回归：隐式构造器曾恒报缺失）。
+#[test]
+fn findings隐式构造器满足x_constructor() {
+    let temp = TempDir::new("findings-implicit-constructor");
+    let fqn = "App.Frontend.Components.Widget";
+    temp.write(
+        "views/widget/index.ts",
+        "export { Widget } from './widget';\n",
+    );
+    temp.write(
+        "views/widget/widget.ts",
+        "export class Widget {\n  run(): boolean { return true; }\n}\n",
+    );
+    let schema = mirrored_schema_text(
+        fqn,
+        r#""Widget": {"type": "object", "x-class": true, "properties": {"run": {"x-function": {"params": [], "returns": {"type": "boolean"}}}}, "x-constructor": {"x-function": {"params": []}}}"#,
+        "",
+    );
+    temp.write_pair_schema(fqn, &schema);
+
+    let elements = [with_entry(fqn, &["views/widget/"], "views/widget/index.ts")];
+    let found =
+        findings(temp.root(), &elements, &[], &ElementFacts::default()).expect("判据装配应成功");
+    assert_eq!(
+        found
+            .iter()
+            .filter(|finding| finding.kind == ArchiApiFindingKind::ApiMissing)
+            .count(),
+        0,
+        "隐式构造器满足 `x-constructor`：{:?}",
+        found
+            .iter()
+            .map(|finding| &finding.message)
+            .collect::<Vec<_>>()
+    );
+}
+
+/// 正向（抽象类声明成员）：契约声明的方法 / 函数类型属性由 `abstract` / 可选声明兑现
+/// ⇒ 零 `apiMissing`（回归：无初始化式的函数类型属性与无 body 的抽象方法曾被漏抽）。
+#[test]
+fn findings抽象类声明成员满足契约() {
+    let temp = TempDir::new("findings-abstract-members");
+    let fqn = "App.Frontend.Base";
+    temp.write("views/base/index.ts", "export { Base } from './base';\n");
+    temp.write(
+        "views/base/base.ts",
+        "export abstract class Base {\n  constructor(value: string) {}\n  abstract run(param: string): boolean;\n  abstract handler: (value: string) => boolean;\n  hook?: () => boolean;\n}\n",
+    );
+    let schema = mirrored_schema_text(
+        fqn,
+        r#""Base": {"type": "object", "x-class": true, "properties": {"run": {"x-function": {"params": [{"name": "param", "schema": {"type": "string"}}], "returns": {"type": "boolean"}}}, "handler": {"x-function": {"params": [{"name": "value", "schema": {"type": "string"}}], "returns": {"type": "boolean"}}}, "hook": {"x-function": {"params": [], "returns": {"type": "boolean"}}}}, "x-constructor": {"x-function": {"params": [{"name": "value", "schema": {"type": "string"}}]}}}"#,
+        "",
+    );
+    temp.write_pair_schema(fqn, &schema);
+
+    let elements = [with_entry(fqn, &["views/base/"], "views/base/index.ts")];
+    let found =
+        findings(temp.root(), &elements, &[], &ElementFacts::default()).expect("判据装配应成功");
+    assert_eq!(
+        found
+            .iter()
+            .filter(|finding| finding.kind == ArchiApiFindingKind::ApiMissing)
+            .count(),
+        0,
+        "抽象成员声明满足契约：{:?}",
+        found
+            .iter()
+            .map(|finding| &finding.message)
+            .collect::<Vec<_>>()
+    );
+}
+
 /// 边界（AC-5 注记面）：`api/mod.rs` 内 `@ {entry}` 与 `@ 入口` 零命中；骨架由
 /// `schema_draft(fqn, symbols)` 与 `doc_draft(fqn)` 两段拼装（`bootstrap_text` / 段模板常量
 /// 已随双草稿退役）；`bootstrap` 公开签名改返回 [`BootstrapDrafts`]。
