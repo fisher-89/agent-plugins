@@ -8,12 +8,13 @@
 
 ### Requirement: Tauri command 轨道组织
 
-dev-team SHALL 按 changes / exec / db / notifications 四轨组织 Tauri command（queries 轨道已由 move-queries-command-to-change 消解：三命令全部为 change 域读面，并入 change 域命令组，见下；workspace 注册命令另成一组，见「workspace 注册命令轨道」）：
+dev-team SHALL 按 changes / exec / db / notifications / updater 五轨组织 Tauri command（queries 轨道已由 move-queries-command-to-change 消解：三命令全部为 change 域读面，并入 change 域命令组，见下；workspace 注册命令另成一组，见「workspace 注册命令轨道」）：
 
 - `commands/changes/`：change 域命令组（读 + 记录面同组，沿 explores 组先例）——`list_changes`（change 列表）、`get_change_detail`（change 详情）、`read_artifact`（按信封读取单个产物）三读命令与 `create_change`（新建 change，见 desktop-change-create）共组；`commands/queries/` 轨道 MUST NOT 残留（目录、模块声明或 `all_commands!` 登记路径任一存在即违例）；组内 blank root 双口径并存且 MUST NOT 互换——读命令走空结果语义（空清单 / `None`）、写命令走显式 `Err`（写无空结果语义）
 - `commands/exec/`：执行轨道。空轨道状态由 desktop-agent-execution 结束，首批命令为 `agent_start`（agent 执行）与 `agent_runs` / `agent_run_events`（run 重放查询）。轨道纪律升级为：MUST NOT 出现空壳 Executor 类 trait（agent 执行的抽象由 `core/agent` 的 `AgentRunner` 承担）；后续 workspace 写文件等执行命令落此轨道时按各自 proposal 定形
 - `commands/db/`：db 查看轨道（native-db-store-upgrade 开通），承载只读 db 检查命令 `db_models`（模型清单与计数）与 `db_records`（按模型分页扫描），经 `State<Store>` 调用 store 的记录信封 API（见 desktop-workspace-store「记录信封 API」）。轨道纪律：只读，MUST NOT 出现任何写命令；命令命名 design 可调
 - `commands/notifications/`：通知轨道（desktop-notification-hub 开通），承载通知命令面 `notification_subscribe`（订阅，形参 `Channel<Notification>`）/ `notification_list` / `notification_mark_read` / `notification_mark_all_read` / `notification_record`（前端反馈轨落库）。轨道纪律：**读写同组**——通知是旁路业务面，写命令 MUST NOT 并入只读的 db 查看轨道；各命令的语义、返回形态与过滤口径归 desktop-notification-hub 持有，本条只登记轨道存在与归属
+- `commands/updater/`：更新轨道，承载 `update_check` / `update_download`（形参 `Channel<UpdateDownloadEvent>`，线面 `started` / `progress` / `finished`）/ `update_install`；三命令共享 `UpdateSession` 托管态（check 产出的 `Update`、下载后的安装包、互斥闸）。check 构建 updater 时 SHALL 以 `UpdaterBuilder::on_before_exit` 注入关库钩子（关库语义归 desktop-workspace-store）。前端 MUST NOT 使用 `@tauri-apps/plugin-updater` 的 JS check / downloadAndInstall；Windows 插件 `install_inner` 的 `std::process::exit` 因此发生在库已干净关闭之后
 
 每个查询 command SHALL 是无状态薄包装：参数 → core 函数或 store 操作 → DTO 返回，MUST NOT 在 command 层持有或缓存 workspace 状态；所有 workspace 状态访问 SHALL 只经 workflow / foundation 的 core 函数。DTO SHALL 区分 Query Result 与 Command Result 形态。
 
@@ -77,7 +78,7 @@ desktop-app 全部 change 寻址命令 SHALL 以 change id 作定位参数（参
 
 壳态（存在已打开 workspace）SHALL 以 shadcn Sidebar 块承载导航壳：`SidebarProvider` 包裹 `AppSidebar`（workspace 清单侧栏）与主内容区 `main`（2026-10-10 回溯修订：`SidebarInset` 包装撤编，main 直承 `flex min-h-0 flex-col` 高度链；路由内容包裹层为 shadcn `ScrollArea`——`mx-auto w-full flex-1` 居中撑满、内容在其视口内滚动）；main 区居中布局 SHALL 在主内容区内维持（从全宽 body 移入，形态不变）。
 
-header SHALL 瘦身为终态：折叠钮 + 标题（Desktop Terminal）+ 版本/更新指示（`UpdateIndicator` 含「重试更新」按钮语义不变）+ **通知铃铛**（未读徽标与抽屉收件箱的呈现面归 desktop-notification-hub，本条只登记 header 有它）；workspace `select`、移除、刷新控件 MUST NOT 留在 header。
+header SHALL 瘦身为终态：折叠钮 + 标题（Desktop Terminal）+ 版本/更新指示（`UpdateIndicator`：prod 无可用更新呈「检查更新」主动入口，发现更新呈「更新到 vX」，下载 / 安装失败呈「重试更新」（语义不变）；dev 构建不渲染检查 / 更新入口）+ **通知铃铛**（未读徽标与抽屉收件箱的呈现面归 desktop-notification-hub，本条只登记 header 有它）；workspace `select`、移除、刷新控件 MUST NOT 留在 header。
 
 侧栏 SHALL 采用 `collapsible="icon"`：折叠态仅图标并经 Tooltip 补足信息；SHALL 支持内建 Ctrl/Cmd+B 折叠快捷键；折叠态持久化方式（localStorage vs 会话内 state）由 design 定夺。系统 PC-only：极小分辨率不适配，窗口最小尺寸 SHALL 由 `tauri.conf.json` 限定（minWidth 900 / minHeight 600）。sidebar 导航 SHALL 路由化：页面导航组与列表 ↔ 详情切换均由路由承载（路由表与选中态 URL 化契约见 desktop-page-routing 能力）。
 
@@ -89,7 +90,7 @@ header SHALL 瘦身为终态：折叠钮 + 标题（Desktop Terminal）+ 版本/
 
 - **WHEN** workspace 清单非空、应用处于壳态
 - **THEN** `SidebarProvider` / `AppSidebar` / 主内容区 `main`（`sidebar-wrapper` 直子级）渲染，路由内容经 `ScrollArea` 根容器（`data-slot="scroll-area"`）居中撑满承载
-- **AND** header 仅含折叠钮、标题、版本/更新指示与通知铃铛，无 `combobox`、移除、刷新控件；铃铛随壳挂载（欢迎态不渲染，见「欢迎态隔离」）
+- **AND** header 仅含折叠钮、标题、版本/更新指示（含 prod「检查更新」动作）与通知铃铛，无 `combobox`、移除、刷新控件；铃铛随壳挂载（欢迎态不渲染，见「欢迎态隔离」）
 
 #### Scenario: 导航组切换
 
@@ -224,7 +225,7 @@ dev-team SHALL 新增 `commands/workspaces` 命令轨道，承载 workspace 注�
 
 - 动作类接口（`add_workspace` / `remove_workspace`）失败 SHALL 经 hook 统一以 toast（sonner）呈现，文案 SHALL 含错误信息，MUST NOT 再置入持久 error 态渲染 error-note
 - 查询类接口（启动 `list_workspaces` / `list_changes` / `get_change_detail` / `read_artifact`）失败 SHALL 保留 error 态透传，视图 inline 持久渲染（不自动消失）；`WorkspaceState.error` 语义收窄为「清单加载失败」。实证理由：启动 `list_workspaces` 失败时 toast 一闪即逝，用户面对「最近的 workspace (0)」空态会误读为无 workspace，故查询失败必须常驻可见
-- updater 错误呈现不变：保留「重试更新」按钮（恢复动作非纯呈现）
+- updater：下载 / 安装失败（含 start 内的重查失败）保留 error 态与「重试更新」按钮（恢复动作非纯呈现，不经 toast）；用户主动「检查更新」的失败与「已是最新版本」经 `notify` 门面（toast + 反馈落库）；启动静默检查失败零呈现
 - 无错误时 MUST NOT 渲染 error-note，也 MUST NOT 出现 toast
 
 hook 形态（hook 内直调 toast vs 保留返回值由视图 effect 触发）由 design 定夺，本 requirement 只约束可观察行为。
@@ -280,10 +281,11 @@ command 层 MUST NOT 实现领域解释（属领域解释的编排 SHALL 下推 
 
 ### Requirement: 命令执行线程纪律（阻塞成本）
 
-Tauri 命令的执行线程由**命令形态**决定，成本不随命令语义恒定的两类阻塞工作 SHALL 落阻塞池而非 IPC 线程：
+Tauri 命令的执行线程由**命令形态**决定，成本不随命令语义恒定的三类阻塞工作 SHALL 落阻塞池而非 IPC 线程：
 
 1. **批量子系统 IO**：整仓枚举 / 全文件读 / 全模型解析 / 全量 AST 扫描；
-2. **workspace 库冷开**：首次 `WorkspaceStores::for_root` / `add_workspace` 预开可能触发 redb 全库修复扫描，成本随库大小（GB 级库秒级），与命令语义无关。
+2. **workspace 库冷开**：首次 `WorkspaceStores::for_root` / `add_workspace` 预开可能触发 redb 全库修复扫描，成本随库大小（GB 级库秒级），与命令语义无关；
+3. **更新安装**：`update_install` 的安装包验签与安装器拉起（Windows 上 `ShellExecuteW` 成功后进程在任务内退出）。
 
 - **同步形态即冻结**：`pub fn` 命令 = `ExecutionContext::Blocking` = 命令体在 IPC 线程（Windows = 主线程）内联执行 = webview 冻结。命令体「看起来快」不构成豁免——同一线程上的慢命令会把快命令一起排队，症状总落在最后未返回的那条命令上。
 - **形态**：此类命令 SHALL 为 `#[tauri::command]` + `#[specta::specta]` + `pub async fn`，命令体内经 `tauri::async_runtime::spawn_blocking(move || …)` 执行阻塞段，`.await` 后映射错误。`*_inner` 的签名与语义 MUST NOT 因 async 化而改动（三件事纪律与 `*_inner` 微形态不变），领域组装 MUST NOT 被搬进 async 体的同步段。
@@ -295,6 +297,7 @@ Tauri 命令的执行线程由**命令形态**决定，成本不随命令语义�
 - **出线面零变化**：`specta` 显式处理 asyncness ⇒ 生成绑定（typed 包装 / zod 表项 / 逐字签名）与 `all_commands!` 命令清单 SHALL 逐字不变；async 化 MUST NOT 改动命令名、参数、返回类型与错误文案。
 - **批量子系统 IO 适用面**：`archi_graph` / `archi_drift` / `archi_file_tree` / `archi_api_check`（既有）。
 - **workspace 库冷开适用面**：`list_changes` / `get_change_detail` / `read_artifact` / `exec_output_path` / `read_exec_command` / `read_exec_output_delta` / `archive_change` / `add_workspace` / `scan_explores` / `list_explore_records` / `create_explore_record` / `rename_explore_record` / `delete_explore_record` / `update_explore_title` / `update_explore_workflow_type` / `ensure_explore_session` / `agent_sessions` / `agent_session_transcript` / `session_detail` / `list_change_chat_sessions` / `list_archi_chat_sessions` / `list_config_chat_sessions` / `db_models` / `db_records` / `archi_change_summary`。
+- **更新安装适用面**：`update_install` SHALL 为 `pub async fn` + `spawn_blocking`（首 poll Pending）；`update_check` / `update_download` 是异步网络 IO，留 tokio 运行时，MUST NOT 落阻塞池。三命令的 busy 互斥闸属更新会话状态机（防 check / download / install 交叉），不受本条「无 in-flight 去重」约束——该约束只作用于本纪律 async 化的既有查询 / 写命令。
 - **明确不在适用面**：只碰全局库的命令（`list_workspaces` / `remove_workspace` / agents 全组 / notifications 全组）——全局库当前为 MB 级、毫秒成本；全局库增长（通知无保留策略）即重议。`workspace_config`（单文件读）、`explore_doc_path`（零 IO）、`archi_module`（点击级单模型解析）、`archi_set_gate`（毫秒级写）、`archi_api_generate`（写命令，成本随模型规模）仍不在适用面。
 - **登记债务**：`code_stats`（tokei 全仓解析）保持同步形态，async 化归独立变更；`create_change_with` / `delete_change_with` / `change_flow_start_with` / `agent_start_with` / `promote_explore` 的 `for_root` 仍在 async 体同步段（不冻结窗口，但冷开会占用 tokio worker）；通知全表扫描随全局库增长的重议触发。本纪律 MUST NOT 被读作「全仓已满足」，MUST NOT 为消债顺带改债务项。
 

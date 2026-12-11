@@ -310,6 +310,13 @@ export const argsSchemas = {
 	get "getDefaultAgentInstance"() { return z.strictObject({
 			"root": z.string(),
 		}); },
+	get "updateCheck"() { return z.strictObject({
+		}); },
+	get "updateDownload"() { return z.strictObject({
+			"onEvent": degraded("channel: 非 JSON 可表达，跳过值校验"),
+		}); },
+	get "updateInstall"() { return z.strictObject({
+		}); },
 } as const;
 
 /** 逐命令结果 schema（`Result` 取 Ok 臂；`Option` 出 nullable） */
@@ -384,6 +391,9 @@ export const resultSchemas = {
 	get "notificationMarkAllRead"() { return z.int().min(0).max(4294967295); },
 	get "notificationRecord"() { return z.null(); },
 	get "getDefaultAgentInstance"() { return z.number().nullable(); },
+	get "updateCheck"() { return z.lazy(() => UpdateInfoSchema).nullable(); },
+	get "updateDownload"() { return z.null(); },
+	get "updateInstall"() { return z.null(); },
 } as const;
 
 /** 逐命令 `Channel<T>` 形参的信封 schema（键 = 形参名；无 Channel 的命令为空对象） */
@@ -533,6 +543,13 @@ export const channelArgs = {
 	get "notificationRecord"() { return {
 		}; },
 	get "getDefaultAgentInstance"() { return {
+		}; },
+	get "updateCheck"() { return {
+		}; },
+	get "updateDownload"() { return {
+			get "onEvent"() { return z.lazy(() => UpdateDownloadEventSchema); },
+		}; },
+	get "updateInstall"() { return {
 		}; },
 } as const;
 export const ActivePhaseSchema = z.strictObject({
@@ -1493,6 +1510,21 @@ export const TurnSummarySchema = z.strictObject({
 	get costUsd() { return z.number().nullable().nullable(); },
 	get durationMs() { return z.number().nullable(); },
 	get error() { return z.string().nullable(); },
+});
+
+export const UpdateDownloadEventSchema = z.union([z.strictObject({
+	get event() { return z.literal("started"); },
+	get contentLength() { return z.number().nullable(); },
+}), z.strictObject({
+	get event() { return z.literal("progress"); },
+	get chunkLength() { return z.number(); },
+}), z.strictObject({
+	get event() { return z.literal("finished"); },
+})]);
+
+export const UpdateInfoSchema = z.strictObject({
+	get version() { return z.string(); },
+	get body() { return z.string().nullable(); },
 });
 
 export const VerdictSchema = z.union([z.literal("pass"), z.literal("fail")]);

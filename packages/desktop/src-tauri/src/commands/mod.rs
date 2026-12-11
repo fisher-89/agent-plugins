@@ -12,6 +12,7 @@ pub mod fs;
 pub mod notifications;
 pub mod stats;
 pub(crate) mod store_task;
+pub mod updater;
 pub mod watch;
 pub mod workspaces;
 
@@ -118,6 +119,9 @@ macro_rules! all_commands {
             $crate::commands::notifications::notification_mark_all_read,
             $crate::commands::notifications::notification_record,
             $crate::commands::agents::get_default_agent_instance,
+            $crate::commands::updater::update_check,
+            $crate::commands::updater::update_download,
+            $crate::commands::updater::update_install,
         ]
     };
 }

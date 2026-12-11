@@ -1,51 +1,79 @@
 import { getVersion } from '@tauri-apps/api/app';
-import { check, type Update } from '@tauri-apps/plugin-updater';
+import { Channel } from '@tauri-apps/api/core';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { ipc } from '../lib/ipc';
+import { notify } from '../lib/notify';
+import type { UpdateDownloadEvent, UpdateInfo } from '../types/generated/bindings';
 import type { BuildMode } from './use-app-environment';
 
-/** 可用更新的 UI 最小描述（不持有 Update 资源本体）。 */
-interface UpdateBrief {
-  version: string;
-  body?: string;
-}
-
-type UpdateStatus = 'idle' | 'downloading' | 'installing' | 'error';
+type UpdateStatus = 'idle' | 'checking' | 'downloading' | 'installing' | 'up-to-date' | 'error';
 
 export interface UpdateState {
   currentVersion: string | null;
-  available: UpdateBrief | null;
+  available: UpdateInfo | null;
   status: UpdateStatus;
   progress: number | null;
   error: string | null;
+  /** 主动检查更新（仅 prod；启动静默检查之外的唯一手动入口） */
+  check: () => void;
+  /** 下载并安装（先重查取新鲜 Update；失败保留 error 态供「重试更新」） */
   start: () => void;
 }
 
 /**
- * 应用更新收口 hook：挂载拉取当前版本号并（仅 prod 模式）静默 check 一次；
- * start 由用户动作触发，重新 check 取新鲜 Update 实例后 downloadAndInstall。
- * Windows 上 NSIS 安装器接管重启，本进程在安装前退出——installing 为终态，
- * 其后无回调；失败置 error 供「重试更新」。
+ * 应用更新收口 hook：check / download / install 全部经 Rust 三命令（`ipc`），
+ * 不再使用 JS 插件的 check / downloadAndInstall——安装器拉起前的关库钩子只在
+ * Rust `UpdaterBuilder::on_before_exit` 一侧可注入。
  *
- * 模式判据 `mode`（= `app_environment` 的 IPC 单源，`null` = 未就绪 / 取数
- * 失败）：仅 `mode === 'prod'` 才发起启动检查——dev 构建（`tauri build --debug`）
- * 与 `tauri dev` 都不去查生产 release（否则点一下就把生产版装上）。缺省值
- * `null` 即「未就绪」语义（不判定、不回落成照常检查）：壳态唯一调用点显式传
- * mode，缺省只为既有调用形态保持安全侧。
+ * 启动检查仅 `mode === 'prod'` 发起（dev 构建 / mode 未就绪一律不判定，MUST NOT
+ * 回落成「照常检查」），失败静默。主动「检查更新」失败与「已是最新版本」经
+ * `notify` 门面呈现；下载 / 安装失败保留 error 态 + 「重试更新」（恢复动作非纯
+ * 呈现）。Windows 上安装器接管重启，本进程在安装前退出——installing 为终态。
  */
 export function useUpdater(mode: BuildMode | null = null): UpdateState {
   const [currentVersion, setCurrentVersion] = useState<string | null>(null);
-  const [available, setAvailable] = useState<UpdateBrief | null>(null);
+  const [available, setAvailable] = useState<UpdateInfo | null>(null);
   const [status, setStatus] = useState<UpdateStatus>('idle');
   const [progress, setProgress] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const busyRef = useRef(false);
 
   useStartupVersion(setCurrentVersion);
-  useStartupCheck(setAvailable, mode);
+
+  const runCheck = useCallback(
+    async (silent: boolean): Promise<void> => {
+      if (mode !== 'prod' || busyRef.current) return;
+      busyRef.current = true;
+      setStatus('checking');
+      setError(null);
+      setProgress(null);
+      try {
+        const info = await ipc.updateCheck();
+        setAvailable(info);
+        const upToDate = !silent && info === null;
+        setStatus(upToDate ? 'up-to-date' : 'idle');
+        if (upToDate) notify('info', '已是最新版本');
+      } catch (err: unknown) {
+        setStatus('idle');
+        if (!silent) notify('error', `检查更新失败：${String(err)}`);
+      } finally {
+        busyRef.current = false;
+      }
+    },
+    [mode],
+  );
+
+  useEffect(() => {
+    void runCheck(true);
+  }, [runCheck]);
+
+  const check = useCallback(() => {
+    void runCheck(false);
+  }, [runCheck]);
 
   const start = useCallback(() => {
-    if (busyRef.current) return;
+    if (mode !== 'prod' || busyRef.current) return;
     busyRef.current = true;
     setStatus('downloading');
     setError(null);
@@ -53,9 +81,9 @@ export function useUpdater(mode: BuildMode | null = null): UpdateState {
     void performUpdate({ setAvailable, setStatus, setProgress, setError }).finally(() => {
       busyRef.current = false;
     });
-  }, []);
+  }, [mode]);
 
-  return { currentVersion, available, status, progress, error, start };
+  return { currentVersion, available, status, progress, error, check, start };
 }
 
 /** 当前版本号：挂载拉取一次（取失败即不显示，不报错，与模式无关）。 */
@@ -73,67 +101,47 @@ function useStartupVersion(setCurrentVersion: (version: string) => void): void {
   }, [setCurrentVersion]);
 }
 
-/**
- * 启动更新检查：仅 `mode === 'prod'` 执行（dev 构建 / mode 未就绪一律不判定，
- * MUST NOT 回落成「照常检查」），失败一律静默。
- */
-function useStartupCheck(
-  setAvailable: (brief: UpdateBrief | null) => void,
-  mode: BuildMode | null,
-): void {
-  useEffect(() => {
-    if (mode !== 'prod') return;
-    let cancelled = false;
-    check()
-      .then((update) => {
-        if (cancelled || update === null) return;
-        setAvailable(briefOf(update));
-        void update.close();
-      })
-      .catch(() => {}); // 启动期检查失败静默：断网 / 无 release 均属正常
-    return () => {
-      cancelled = true;
-    };
-  }, [mode, setAvailable]);
-}
-
 type UpdateCallbacks = {
-  setAvailable: (brief: UpdateBrief | null) => void;
+  setAvailable: (brief: UpdateInfo | null) => void;
   setStatus: (status: UpdateStatus) => void;
   setProgress: (percent: number | null) => void;
   setError: (message: string) => void;
 };
 
-function briefOf(update: Update): UpdateBrief {
-  return { version: update.version, body: update.body };
-}
-
 /**
- * 用户触发的更新执行：重新 check → downloadAndInstall（进度事件）→ 安装。
- * Windows 上安装器以 /UPDATE 拉起新进程，本进程退出，await 之后语句不可达；
- * check 返回 null（更新已被撤下）时收起入口回 idle。
+ * 用户触发的更新执行：重查取新鲜 Update → download（Channel 逐块进度）→
+ * install。`finished` 在 Rust 侧验签通过后才发；命令 resolve 与事件投递顺序
+ * 不保证，download 返回后统一置 installing。
  */
 async function performUpdate(cb: UpdateCallbacks): Promise<void> {
   try {
-    const update = await check();
-    if (update === null) {
-      cb.setAvailable(null);
+    const info = await ipc.updateCheck();
+    cb.setAvailable(info);
+    if (info === null) {
       cb.setStatus('idle');
+      notify('info', '已是最新版本');
       return;
     }
-    cb.setAvailable(briefOf(update));
+
+    const channel = new Channel<UpdateDownloadEvent>();
     let received = 0;
     let total: number | null = null;
-    await update.downloadAndInstall((event) => {
-      if (event.event === 'Started') {
-        total = event.data.contentLength ?? null;
-      } else if (event.event === 'Progress') {
-        received += event.data.chunkLength;
+    channel.onmessage = (event) => {
+      if (event.event === 'started') {
+        received = 0;
+        total = event.contentLength;
+        cb.setProgress(total === null ? null : 0);
+      } else if (event.event === 'progress') {
+        received += event.chunkLength;
         if (total !== null) cb.setProgress(Math.min(100, Math.floor((received / total) * 100)));
       } else {
         cb.setStatus('installing');
       }
-    });
+    };
+
+    await ipc.updateDownload(channel);
+    cb.setStatus('installing');
+    await ipc.updateInstall();
   } catch (err: unknown) {
     cb.setStatus('error');
     cb.setError(String(err));

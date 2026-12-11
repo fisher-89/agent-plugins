@@ -692,7 +692,8 @@ store SHALL 以**独立模型** `SessionPreambleRecord` 承载 agent 会话的�
 - **Closed 面**：关闭后任何操作 SHALL 返回 `StoreError::Closed`（`Display` 前缀 `closed:`）；port 适配器映射到既有故障面（`StoreFault::Db` / `QueryError::Db`），MUST NOT panic。
 - **注册表关库**：`WorkspaceStores::close_all(&self)` SHALL 置 closed 闸（此后 `for_root` 返回 `Closed`，MUST NOT 再开新库）、关全部已缓存 workspace 库、关全局库；幂等；与并发 `for_root` 的竞态由 cache 锁 + closed 双检收敛。
 - **Shell 钩子**：desktop-app SHALL 在 `RunEvent::Exit` 调 `shutdown_stores`（关库线程 + 有界等待，上限 3s；超时留痕并放弃）。`ExitRequested` MUST NOT 关库（该事件可被 prevent）。
-- **边界（MUST NOT 视为数据损坏）**：更新安装器的 `std::process::exit`、进程崩溃、强杀、断电不经过 `RunEvent::Exit`；此时本次退出可能留脏，下次打开做一次全库修复（UI 不冻结由 `desktop-app-shell` 命令执行线程纪律保证）。redb 事务原子保证无数据丢失。
+- **更新安装器钩子（Windows）**：`update_install` SHALL 以 `UpdaterBuilder::on_before_exit` 注入钩子——安装器拉起前先 `shutdown_stores`（同一有界等待）后 `AppHandle::cleanup_before_exit`；插件随后的 `std::process::exit(0)` 因此发生在库已干净关闭之后。钩子已执行而 `ShellExecuteW` 失败（如 UAC 拒绝）时库已关闭且不可重开，命令 SHALL 返回显式 `Err` 并提示重启（mac / linux 插件不调用该钩子，库保持打开，保持手动重启现状）。
+- **边界（MUST NOT 视为数据损坏）**：进程崩溃、强杀、断电不经过 `RunEvent::Exit`；此时本次退出可能留脏，下次打开做一次全库修复（UI 不冻结由 `desktop-app-shell` 命令执行线程纪律保证）。redb 事务原子保证无数据丢失。
 - **不变量**：关库 MUST NOT 改变 data 面（记录 / 转录 / 注册表原样），只影响下次打开的恢复路径（allocator-state 快路径 vs 全库修复）。
 
 #### Scenario: 正常退出后恢复标记清除
@@ -710,9 +711,14 @@ store SHALL 以**独立模型** `SessionPreambleRecord` 承载 agent 会话的�
 - **WHEN** 对 `WorkspaceStores` 调用 `close_all` 后再调用 `for_root`
 - **THEN** 返回 `StoreError::Closed`，且全局库与已缓存 workspace 库的操作同样返回 `Closed`；二次 `close_all` 幂等
 
+#### Scenario: 更新安装前关库
+
+- **WHEN** Windows 上 `update_install` 执行到安装器拉起前（`on_before_exit` 钩子内）
+- **THEN** 全局库与全部已缓存 workspace 库均返回 `StoreError::Closed`、`for_root` 拒绝新开；安装器接管退出后，新版首次打开走 redb allocator-state 快路径，不做全库修复扫描（库的恢复标记已清）
+
 #### Scenario: 强杀边界不承诺关库
 
-- **WHEN** 进程被强杀（或经更新安装器 `std::process::exit` 退出）后再次打开同一库
+- **WHEN** 进程被强杀、崩溃或断电后再次打开同一库
 - **THEN** 允许出现一次全库修复扫描（恢复标记仍在），数据完整、读取正确；该路径 MUST NOT 被登记为缺陷
 
 ## Module Contract

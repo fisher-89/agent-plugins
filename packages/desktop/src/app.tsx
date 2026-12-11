@@ -9,7 +9,11 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { Separator } from '@/components/ui/separator';
 import { SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar';
 import { Toaster } from '@/components/ui/sonner';
-import { useAppEnvironment, type AppEnvironment } from '@/hooks/use-app-environment';
+import {
+  useAppEnvironment,
+  type AppEnvironment,
+  type BuildMode,
+} from '@/hooks/use-app-environment';
 import { useUpdater, type UpdateState } from '@/hooks/use-updater';
 import { useWorkspaces } from '@/hooks/use-workspaces';
 import { WelcomeView } from '@/views/welcome-view';
@@ -17,25 +21,36 @@ import { WelcomeView } from '@/views/welcome-view';
 import { AppRoutes } from './routes';
 
 /**
- * 顶栏更新指示：当前版本号 + 更新入口。有新版本 →「更新到 vX」→ 下载进度 →
- * Finished 转「正在安装…」终态（Windows 上 NSIS 安装器接管重启，其后无回调）；
- * 失败 →「重试更新」。
+ * 顶栏更新指示：当前版本号 + 更新入口。prod 无可用更新时呈「检查更新」手动
+ * 入口；有新版本 →「更新到 vX」→ 下载进度 → 验签完成转「正在安装…」终态
+ * （Windows 上 NSIS 安装器接管重启，其后无回调）；失败 →「重试更新」。
+ * dev 构建不渲染检查 / 更新入口（不得检查生产 release）。
  */
-function UpdateIndicator({ state }: { state: UpdateState }) {
+function UpdateIndicator({ state, mode }: { state: UpdateState; mode: BuildMode | null }) {
+  const canCheck = mode === 'prod';
   return (
     <>
       {state.currentVersion !== null && (
         <span className="text-xs text-muted-foreground">v{state.currentVersion}</span>
       )}
-      {state.status === 'installing' ? (
+      {state.status === 'checking' ? (
+        <span className="text-xs text-muted-foreground">检查中…</span>
+      ) : state.status === 'installing' ? (
         <span className="text-xs text-muted-foreground">正在安装…</span>
       ) : state.status === 'downloading' ? (
         <span className="text-xs text-muted-foreground">下载中 {state.progress ?? 0}%</span>
-      ) : state.error !== null ? (
+      ) : state.status === 'error' ? (
         <Button onClick={state.start}>重试更新</Button>
+      ) : state.available !== null ? (
+        <Button onClick={state.start}>更新到 v{state.available.version}</Button>
       ) : (
-        state.available !== null && (
-          <Button onClick={state.start}>更新到 v{state.available.version}</Button>
+        canCheck && (
+          <>
+            {state.status === 'up-to-date' && (
+              <span className="text-xs text-muted-foreground">已是最新版本</span>
+            )}
+            <Button onClick={state.check}>检查更新</Button>
+          </>
         )
       )}
     </>
@@ -76,7 +91,7 @@ function ShellHeader({
       )}
       <span className="flex-1" />
       <NotificationBell onSelect={onSelect} root={root} />
-      <UpdateIndicator state={update} />
+      <UpdateIndicator mode={environment?.mode ?? null} state={update} />
     </header>
   );
 }

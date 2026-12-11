@@ -17,14 +17,19 @@ import type {
   ArchiModuleDetail,
   CodeStatsReport,
   Notification,
+  UpdateInfo,
   WorkspaceConfigReport,
 } from './types/generated/bindings';
 
-const { ChannelMock, checkMock, getVersionMock, invokeMock, openMock } = vi.hoisted(() => {
+const { ChannelMock, getVersionMock, invokeMock, openMock } = vi.hoisted(() => {
   // 与真实 `Channel` 同构的最小替身（原型 accessor + 私有字段）：壳态的收件箱
   // 订阅会 `new Channel<Notification>()`，本文件不投递消息，只需构造不炸。
   class ChannelMock {
+    public static instances: ChannelMock[] = [];
     #onmessage: ((event: unknown) => void) | null = () => {};
+    constructor() {
+      ChannelMock.instances.push(this);
+    }
     public get onmessage(): ((event: unknown) => void) | null {
       return this.#onmessage;
     }
@@ -38,7 +43,6 @@ const { ChannelMock, checkMock, getVersionMock, invokeMock, openMock } = vi.hois
 
   return {
     ChannelMock,
-    checkMock: vi.fn(),
     getVersionMock: vi.fn(),
     invokeMock: vi.fn(),
     openMock: vi.fn(),
@@ -48,10 +52,10 @@ const { ChannelMock, checkMock, getVersionMock, invokeMock, openMock } = vi.hois
 vi.mock('@tauri-apps/api/app', () => ({ getVersion: getVersionMock }));
 vi.mock('@tauri-apps/api/core', () => ({ Channel: ChannelMock, invoke: invokeMock }));
 vi.mock('@tauri-apps/plugin-dialog', () => ({ open: openMock }));
-// updater mock（沿用 use-updater.test.ts 语义）：启动检查判据为 `mode === 'prod'`
-// （IPC `app_environment` 单源）——默认 dev fixture 跳过启动检查，需检查路径的
-// 用例经 `environmentMode = 'prod'` 切换
-vi.mock('@tauri-apps/plugin-updater', () => ({ check: checkMock }));
+// updater 数据面经 Rust 三命令（update_check / update_download / update_install）
+// 走 invokeMock 路由；启动检查判据为 `mode === 'prod'`（IPC `app_environment`
+// 单源）——默认 dev fixture 跳过启动检查，需检查路径的用例经
+// `environmentMode = 'prod'` + `updateInfo` fixture 切换
 // 保留 HashRouter 实现、仅观测 props：锁定「路由更新同步提交」修复点
 vi.mock(import('react-router'), async (importOriginal) => {
   const actual = await importOriginal();
@@ -298,8 +302,14 @@ const PROD_DATA_ROOT = 'C:\\u\\.dev-team';
 const DEV_ENVIRONMENT = { mode: 'dev', dataRoot: DEV_DATA_ROOT, source: 'dev-default' };
 const PROD_ENVIRONMENT = { mode: 'prod', dataRoot: PROD_DATA_ROOT, source: 'prod' };
 let environmentMode: 'dev' | 'prod' | 'reject' | 'pending' | 'null' | 'invalid' = 'dev';
+/** update_check 的发现结果（null = 无更新）与失败注入。 */
+let updateInfo: UpdateInfo | null = null;
+let updateCheckReject: string | null = null;
+/** update_download 是否挂起（进度用例维持 downloading 形态）。 */
+let holdDownload = false;
 
 function mockIpc() {
+  ChannelMock.instances = [];
   remaining = [FIRST, SECOND];
   addBehavior = 'ok';
   addRecord = null;
@@ -310,6 +320,9 @@ function mockIpc() {
   subscribeReject = null;
   inboxItems = [];
   environmentMode = 'dev';
+  updateInfo = null;
+  updateCheckReject = null;
+  holdDownload = false;
   invokeMock.mockImplementation(
     (command: string, params?: { root?: string; id?: string; offset?: number; limit?: number }) => {
       // 构建模式单源（壳层挂载一次）：dev / prod fixture 与 reject / pending /
@@ -324,6 +337,19 @@ function mockIpc() {
         return Promise.resolve(
           environmentMode === 'prod' ? { ...PROD_ENVIRONMENT } : { ...DEV_ENVIRONMENT },
         );
+      }
+      // 更新三命令（Rust 侧数据面）：启动 / 主动检查经 update_check；下载可挂起
+      // 以观测进度；安装 resolve（Windows 真机上命令永不 resolve，此处只观测
+      // 调用面）
+      if (command === 'update_check') {
+        if (updateCheckReject !== null) return Promise.reject(new Error(updateCheckReject));
+        return Promise.resolve(updateInfo === null ? null : { ...updateInfo });
+      }
+      if (command === 'update_download') {
+        return holdDownload ? new Promise<unknown>(() => {}) : Promise.resolve(null);
+      }
+      if (command === 'update_install') {
+        return Promise.resolve(null);
       }
       if (command === 'list_workspaces') {
         if (listReject !== null) return Promise.reject(new Error(listReject));
@@ -433,12 +459,16 @@ function countOf(command: string): number {
  * 除壳层固有取数外的命令序列（环境取数次数单列断言）。
  *
  * `notification_subscribe` 属壳层固有挂载面（壳态下铃铛订阅一次，与 root 无关），
- * 与 `app_environment` 同口径从业务序列里滤掉；两者各自的次数由 `countOf` 单列。
+ * `update_check` 属 prod 壳层固有启动检查（dev 零调用），与 `app_environment`
+ * 同口径从业务序列里滤掉；各自次数由 `countOf` 单列。
  */
 function commandsExceptEnvironment(): string[] {
   return invokeMock.mock.calls
     .map(([name]) => name as string)
-    .filter((name) => name !== 'app_environment' && name !== 'notification_subscribe');
+    .filter(
+      (name) =>
+        name !== 'app_environment' && name !== 'notification_subscribe' && name !== 'update_check',
+    );
 }
 
 /** mock.calls 中某命令最近一次的入参对象（无调用即报错）。 */
@@ -471,13 +501,8 @@ async function restored() {
   await waitFor(() => expect(screen.getByText('add-feature') !== null).toBe(true));
 }
 
-function fakeUpdate(version = '0.2.0') {
-  return {
-    version,
-    body: '修复若干问题',
-    close: vi.fn().mockResolvedValue(undefined),
-    downloadAndInstall: vi.fn().mockResolvedValue(undefined),
-  };
+function fakeUpdateInfo(version = '0.2.0'): UpdateInfo {
+  return { version, body: '修复若干问题' };
 }
 
 // 流程图区（建档详情，status 在场）挂载 ReactFlow：jsdom 缺口垫片（环境 stub
@@ -507,8 +532,6 @@ describe('App：启动恢复、欢迎屏清单与视图状态（AC-9）', () => 
     getVersionMock.mockReset();
     invokeMock.mockReset();
     openMock.mockReset();
-    checkMock.mockReset();
-    checkMock.mockResolvedValue(null);
     // useUpdater 挂载拉取版本号：走独立 mock，不混入 invoke 调用序列断言
     getVersionMock.mockResolvedValue('0.1.0');
     toast.dismiss(); // sonner 模块级 toast 状态跨用例存活：清残留
@@ -644,8 +667,6 @@ describe('App：sidebar 工作区选择器交互 → workspace 动作链（AC-3/
     getVersionMock.mockReset();
     invokeMock.mockReset();
     openMock.mockReset();
-    checkMock.mockReset();
-    checkMock.mockResolvedValue(null);
     getVersionMock.mockResolvedValue('0.1.0');
     toast.dismiss();
     mockIpc();
@@ -788,8 +809,6 @@ describe('App：错误双轨呈现——动作 reject → toast / 查询 reject 
     getVersionMock.mockReset();
     invokeMock.mockReset();
     openMock.mockReset();
-    checkMock.mockReset();
-    checkMock.mockResolvedValue(null);
     getVersionMock.mockResolvedValue('0.1.0');
     toast.dismiss();
     mockIpc();
@@ -863,23 +882,23 @@ describe('App：错误双轨呈现——动作 reject → toast / 查询 reject 
   it('updater error：「重试更新」按钮在场且点击语义不变（不经 toast，UpdateIndicator 逐字不动）', async () => {
     // 安装版语义（mode='prod'）：启用启动检查，发现新版本 →「更新到 v0.2.0」
     environmentMode = 'prod';
-    checkMock.mockResolvedValueOnce(fakeUpdate());
+    updateInfo = fakeUpdateInfo();
     render(<App />);
     await waitFor(() =>
       expect(screen.getByRole('button', { name: '更新到 v0.2.0' }) !== null).toBe(true),
     );
 
-    // 用户触发更新失败 → error 态转「重试更新」
-    checkMock.mockRejectedValue(new Error('network: 更新检查失败'));
+    // 用户触发更新（start 内重查失败）→ error 态转「重试更新」
+    updateCheckReject = 'network: 更新检查失败';
     fireEvent.click(screen.getByRole('button', { name: '更新到 v0.2.0' }));
-    await waitFor(() => expect(checkMock).toHaveBeenCalledTimes(2));
     await waitFor(() =>
       expect(screen.getByRole('button', { name: '重试更新' }) !== null).toBe(true),
     );
+    expect(countOf('update_check')).toBe(2); // 启动检查 + start 重查
 
     // 点击语义不变：重新 check；错误呈现不经 toast
     fireEvent.click(screen.getByRole('button', { name: '重试更新' }));
-    await waitFor(() => expect(checkMock).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(countOf('update_check')).toBe(3));
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 10));
     });
@@ -887,40 +906,31 @@ describe('App：错误双轨呈现——动作 reject → toast / 查询 reject 
     expect(screen.getByRole('button', { name: '重试更新' }) !== null).toBe(true);
   });
 
-  it('更新下载进度呈「下载中 42%」精确文案，Finished 转「正在安装…」终态并退出下载态', async () => {
+  it('更新下载进度呈「下载中 42%」精确文案，finished 转「正在安装…」终态并退出下载态', async () => {
     // 安装版语义（mode='prod'）：启用启动检查
     environmentMode = 'prod';
-    type UpdateEvent = { event: string; data?: { chunkLength?: number; contentLength?: number } };
-    // downloadAndInstall 挂起以维持 downloading 形态；事件回调经 channel 捕获后按拍派发
-    const channel: { emit: ((event: UpdateEvent) => void) | null } = { emit: null };
-    const updating = {
-      version: '0.2.0',
-      body: '修复若干问题',
-      close: vi.fn().mockResolvedValue(undefined),
-      downloadAndInstall: vi.fn((onEvent: (event: UpdateEvent) => void) => {
-        channel.emit = onEvent;
-        return new Promise<void>(() => {});
-      }),
-    };
-    checkMock.mockResolvedValueOnce(fakeUpdate()); // 启动检查发现新版本
+    updateInfo = fakeUpdateInfo(); // 启动检查发现新版本
+    holdDownload = true; // update_download 挂起以维持 downloading 形态
     render(<App />);
     const entry = await screen.findByRole('button', { name: '更新到 v0.2.0' });
-
-    checkMock.mockResolvedValueOnce(updating); // start 重新 check 取新鲜实例
     fireEvent.click(entry);
-    await waitFor(() => expect(channel.emit).not.toBeNull());
+    await waitFor(() =>
+      expect(invokeMock.mock.calls.some(([name]) => name === 'update_download')).toBe(true),
+    );
+    const channel = ChannelMock.instances.at(-1);
+    expect(channel instanceof ChannelMock).toBe(true);
 
-    // 下载中段：Started(contentLength=100) + Progress(chunkLength=42) → 42%
+    // 下载中段：started(contentLength=100) + progress(chunkLength=42) → 42%
     act(() => {
-      channel.emit!({ event: 'Started', data: { contentLength: 100 } });
-      channel.emit!({ event: 'Progress', data: { chunkLength: 42 } });
+      channel?.deliver({ event: 'started', contentLength: 100 });
+      channel?.deliver({ event: 'progress', chunkLength: 42 });
     });
     await waitFor(() => expect(screen.getByText('下载中 42%') !== null).toBe(true));
     expect(screen.queryByText('正在安装…')).toBeNull();
 
-    // Finished → installing 终态（Windows 上其后无回调）
+    // finished → installing 终态（Windows 上其后命令永不 resolve）
     act(() => {
-      channel.emit!({ event: 'Finished' });
+      channel?.deliver({ event: 'finished' });
     });
     await waitFor(() => expect(screen.getByText('正在安装…') !== null).toBe(true));
     expect(screen.queryByText(/下载中/)).toBeNull();
@@ -953,8 +963,6 @@ describe('App：壳层布局与折叠形态（AC-1/AC-2/AC-7）', () => {
     getVersionMock.mockReset();
     invokeMock.mockReset();
     openMock.mockReset();
-    checkMock.mockReset();
-    checkMock.mockResolvedValue(null);
     getVersionMock.mockResolvedValue('0.1.0');
     toast.dismiss();
     mockIpc();
@@ -999,6 +1007,8 @@ describe('App：壳层布局与折叠形态（AC-1/AC-2/AC-7）', () => {
     // 刷新入口迁清单页头部、移除入口迁右键菜单：header 内不再有这两枚按钮
     expect(scope.queryByRole('button', { name: '刷新' })).toBeNull();
     expect(scope.queryByText('移除')).toBeNull();
+    // dev 构建不渲染更新检查入口（prod 用例另行覆盖）
+    expect(scope.queryByRole('button', { name: '检查更新' })).toBeNull();
   });
 
   it('root=null（空清单启动）：无 SidebarProvider / AppSidebar DOM，WelcomeView 全屏文案在场', async () => {
@@ -1083,8 +1093,6 @@ describe('App：路由化顶层页面切换（changes | agent | db）', () => {
     getVersionMock.mockReset();
     invokeMock.mockReset();
     openMock.mockReset();
-    checkMock.mockReset();
-    checkMock.mockResolvedValue(null);
     getVersionMock.mockResolvedValue('0.1.0');
     toast.dismiss();
     mockIpc();
@@ -1313,8 +1321,6 @@ describe('App：壳层滚动框架', () => {
     getVersionMock.mockReset();
     invokeMock.mockReset();
     openMock.mockReset();
-    checkMock.mockReset();
-    checkMock.mockResolvedValue(null);
     getVersionMock.mockResolvedValue('0.1.0');
     toast.dismiss();
     mockIpc();
@@ -1382,8 +1388,6 @@ describe('App：HashRouter 自含挂载与路由初态（D2/D6/D7）', () => {
     getVersionMock.mockReset();
     invokeMock.mockReset();
     openMock.mockReset();
-    checkMock.mockReset();
-    checkMock.mockResolvedValue(null);
     getVersionMock.mockResolvedValue('0.1.0');
     toast.dismiss();
     mockIpc();
@@ -1464,8 +1468,6 @@ describe('App：/info 基础信息路由可达与欢迎态隔离（AC-1）', () 
     getVersionMock.mockReset();
     invokeMock.mockReset();
     openMock.mockReset();
-    checkMock.mockReset();
-    checkMock.mockResolvedValue(null);
     getVersionMock.mockResolvedValue('0.1.0');
     toast.dismiss();
     mockIpc();
@@ -1553,8 +1555,6 @@ describe('App：/config 配置路由可达与欢迎态隔离（AC-4/AC-6/AC-7）
     getVersionMock.mockReset();
     invokeMock.mockReset();
     openMock.mockReset();
-    checkMock.mockReset();
-    checkMock.mockResolvedValue(null);
     getVersionMock.mockResolvedValue('0.1.0');
     toast.dismiss();
     mockIpc();
@@ -1684,8 +1684,6 @@ describe('App：构建模式穿透（mode → DEV 徽标 / 更新检查判据）
     getVersionMock.mockReset();
     invokeMock.mockReset();
     openMock.mockReset();
-    checkMock.mockReset();
-    checkMock.mockResolvedValue(null);
     getVersionMock.mockResolvedValue('0.1.0');
     toast.dismiss();
     mockIpc();
@@ -1714,9 +1712,11 @@ describe('App：构建模式穿透（mode → DEV 徽标 / 更新检查判据）
     environmentMode = 'prod';
     await restored();
 
-    await waitFor(() => expect(checkMock).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(countOf('update_check')).toBe(1));
     expect(screen.queryByTestId('dev-badge')).toBeNull();
     expect(screen.queryByRole('button', { name: /更新到/ })).toBeNull();
+    // prod 无可用更新：呈主动「检查更新」入口
+    expect(screen.getByRole('button', { name: '检查更新' }) !== null).toBe(true);
     expect(screen.getByText('v0.1.0') !== null).toBe(true);
   });
 
@@ -1737,7 +1737,7 @@ describe('App：构建模式穿透（mode → DEV 徽标 / 更新检查判据）
 
       expect(screen.queryByTestId('dev-badge')).toBeNull();
       expect(document.querySelector('[data-sonner-toast]')).toBeNull();
-      expect(checkMock).not.toHaveBeenCalled();
+      expect(countOf('update_check')).toBe(0);
       cleanup();
     }
   });
@@ -1747,7 +1747,7 @@ describe('App：构建模式穿透（mode → DEV 徽标 / 更新检查判据）
     await restored();
 
     expect(screen.queryByTestId('dev-badge')).toBeNull();
-    expect(checkMock).not.toHaveBeenCalled();
+    expect(countOf('update_check')).toBe(0);
     expect(screen.getByText('add-feature') !== null).toBe(true);
   });
 
@@ -1755,16 +1755,18 @@ describe('App：构建模式穿透（mode → DEV 徽标 / 更新检查判据）
     await restored();
 
     await waitFor(() => expect(getVersionMock).toHaveBeenCalledTimes(1));
-    expect(checkMock).not.toHaveBeenCalled();
+    expect(countOf('update_check')).toBe(0);
     const header = document.querySelector('header');
     expect(header !== null).toBe(true);
     expect(within(header!).getByText('v0.1.0') !== null).toBe(true);
+    // dev 构建不渲染检查 / 更新入口（不得检查生产 release）
+    expect(within(header!).queryByRole('button', { name: '检查更新' })).toBeNull();
     expect(within(header!).queryByText(/v0\.1\.0-dev/)).toBeNull();
   });
 
   it("mode='prod' 透传到 updater：发现新版本时渲染「更新到 vX」入口", async () => {
     environmentMode = 'prod';
-    checkMock.mockResolvedValue(fakeUpdate('0.2.0'));
+    updateInfo = fakeUpdateInfo('0.2.0');
     render(<App />);
 
     await waitFor(() =>
@@ -1814,8 +1816,6 @@ describe('App：架构页路由（/architecture）', () => {
     getVersionMock.mockReset();
     invokeMock.mockReset();
     openMock.mockReset();
-    checkMock.mockReset();
-    checkMock.mockResolvedValue(null);
     getVersionMock.mockResolvedValue('0.1.0');
     toast.dismiss();
     mockIpc();

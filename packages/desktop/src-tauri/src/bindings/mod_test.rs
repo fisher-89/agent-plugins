@@ -188,6 +188,9 @@ const COMMAND_WRAPPERS: &[&str] = &[
     "notificationMarkAllRead",
     "notificationRecord",
     "getDefaultAgentInstance",
+    "updateCheck",
+    "updateDownload",
+    "updateInstall",
 ];
 
 /// 38 条命令的 IPC 命令名（snake_case，invoke 目标；补录口径同上）。
@@ -255,6 +258,9 @@ const COMMAND_NAMES: &[&str] = &[
     "notification_mark_all_read",
     "notification_record",
     "get_default_agent_instance",
+    "update_check",
+    "update_download",
+    "update_install",
 ];
 
 /// 全部出线 DTO 类型名（产物 Types 段的 `export type` 全集）。
@@ -374,6 +380,9 @@ const DTO_TYPES: &[&str] = &[
     "NotificationKind",
     "NotificationLevel",
     "NotificationPage",
+    // 更新域（commands/updater）出线类型
+    "UpdateDownloadEvent",
+    "UpdateInfo",
 ];
 
 /// 类型段内逐字段名（顶层字段声明行：缩进后为标识符 + `:` 起头；doc 注释 /
@@ -1243,17 +1252,17 @@ fn command清单补录_app_environment后38条且既有锚点与在册命令保�
     // 末尾），首锚不变、尾锚随新命令后移
     // 合并侧两变更各补录一条（架构页文件树 + agent_answer）：条目数 48 → 50；
     // 其后补 agent_steer（50 → 51）；archi_relation（56 → 57）；通知域五条
-    // （57 → 62）；本变更再补 get_default_agent_instance（62 → 63，登记序即
-    // all_commands! 末尾，既有前缀零位移）
+    // （57 → 62）；补 get_default_agent_instance（62 → 63）；本变更再补更新域
+    // 三命令（63 → 66，登记序即 all_commands! 末尾，既有前缀零位移）
     assert_eq!(
         COMMAND_NAMES.len(),
-        63,
-        "命令清单本变更补录一条（workspace 默认读取，62 → 63）"
+        66,
+        "命令清单本变更补录三条（更新域三命令，63 → 66）"
     );
     assert_eq!(
         COMMAND_WRAPPERS.len(),
-        63,
-        "包装清单本变更补录一条（workspace 默认读取，62 → 63）"
+        66,
+        "包装清单本变更补录三条（更新域三命令，63 → 66）"
     );
     assert!(
         COMMAND_NAMES.contains(&"agent_steer"),
@@ -1266,12 +1275,12 @@ fn command清单补录_app_environment后38条且既有锚点与在册命令保�
     assert_eq!(COMMAND_NAMES.first(), Some(&"list_changes"));
     assert_eq!(
         COMMAND_NAMES.last(),
-        Some(&"get_default_agent_instance"),
-        "尾锚随默认读取命令后移（登记序末尾）"
+        Some(&"update_install"),
+        "尾锚随更新域三命令后移（登记序末尾）"
     );
     assert_eq!(
         COMMAND_WRAPPERS.last(),
-        Some(&"getDefaultAgentInstance"),
+        Some(&"updateInstall"),
         "包装尾锚同式随动"
     );
     assert!(
@@ -1330,20 +1339,21 @@ fn command清单补录_app_environment后38条且既有锚点与在册命令保�
     );
 }
 
-/// DTO 类型清单（AC-9 守卫半边）：本变更新增 `RecordsPage` 一个出线 DTO
-/// 类型名（分页信封返回面）——清单条目数随动，首尾锚与在册条目保持。
+/// DTO 类型清单（AC-9 守卫半边）：本变更新增更新域两出线 DTO 类型名
+/// （`UpdateDownloadEvent` / `UpdateInfo`）——清单条目数随动，首尾锚与在册
+/// 条目保持。
 #[test]
 fn dto类型清单零补录_条目数与首尾锚持衡() {
-    assert_eq!(
-        DTO_TYPES.len(),
-        113,
-        "清单 112 → 113：`EntryAbsence` 进场（`EntryVia` 同时离场）"
-    );
+    assert_eq!(DTO_TYPES.len(), 115, "清单 113 → 115：更新域两出线类型进场");
     assert_eq!(DTO_TYPES.first(), Some(&"ActivePhase"), "首锚持衡");
     assert_eq!(
         DTO_TYPES.last(),
-        Some(&"NotificationPage"),
-        "尾锚随通知域五出线类型追加"
+        Some(&"UpdateInfo"),
+        "尾锚随更新域出线类型追加"
+    );
+    assert!(
+        DTO_TYPES.contains(&"NotificationPage"),
+        "通知域尾锚条目仍在册（不因追加丢失）"
     );
     assert!(
         DTO_TYPES.contains(&"NodeMark"),
@@ -1938,15 +1948,15 @@ fn 登记面_新命令为清单末条且既有清单零遗漏() {
         "invoke 目标在产物中恰一次"
     );
 
-    // 清单末条随尾部追加随动：默认读取命令登记在通知域五条之后，
-    // `getDefaultAgentInstance` 因而是末条（既有条目零位移——`appEnvironment` /
+    // 清单末条随尾部追加随动：更新域三命令登记在默认读取命令之后，
+    // `updateInstall` 因而是末条（既有条目零位移——`appEnvironment` /
     // `archiDrift` / `readFile` 仍在册且各恰一次，见上）
-    let index = content.find("getDefaultAgentInstance:").expect("包装在场");
+    let index = content.find("updateInstall:").expect("包装在场");
     let tail = &content[index..];
     let line_end = tail.find('\n').expect("包装行有换行");
     assert!(
         tail[line_end + 1..].starts_with("};"),
-        "getDefaultAgentInstance 为清单末条（生成物中其后即对象收尾）"
+        "updateInstall 为清单末条（生成物中其后即对象收尾）"
     );
 
     // 清单是产物的子集：逐条命中（历史缺录的滞后债不在本变更范围）
@@ -2037,8 +2047,8 @@ fn archi命令族在册且既有条目零位移() {
         );
     }
 
-    // 尾部追加：新命令位于 `app_environment` 之后且序固定（通知域五条与默认
-    // 读取命令在本族之后按登记序追加，故尾部清单含 17 条）
+    // 尾部追加：新命令位于 `app_environment` 之后且序固定（通知域五条、默认
+    // 读取命令与更新域三命令在本族之后按登记序追加，故尾部清单含 20 条）
     let tail_start = COMMAND_NAMES
         .iter()
         .position(|name| *name == "app_environment")
@@ -2064,6 +2074,9 @@ fn archi命令族在册且既有条目零位移() {
             "notification_mark_all_read",
             "notification_record",
             "get_default_agent_instance",
+            "update_check",
+            "update_download",
+            "update_install",
         ],
         "archi 命令尾部追加（既有条目零位移）"
     );
@@ -2412,13 +2425,13 @@ fn 双产物同目录同时存在且zod产物含三表与降级哨兵() {
             "zod 产物缺 {table} 表"
         );
     }
-    // 降级哨兵只落 6 个 Channel 形参位（agentStart / agentSessionWatch /
-    // changeFlowStart / changeFlowWatch / watchSubscribe / notificationSubscribe
-    // 的 onEvent）
+    // 降级哨兵只落 7 个 Channel 形参位（agentStart / agentSessionWatch /
+    // changeFlowStart / changeFlowWatch / watchSubscribe / notificationSubscribe /
+    // updateDownload 的 onEvent）
     assert_eq!(
         zod.matches("degraded(").count(),
-        6,
-        "degraded( 恰 6 处（Channel 形参位）"
+        7,
+        "degraded( 恰 7 处（Channel 形参位）"
     );
     // 职责切分：schema 产物不改写命令面、不 import 类型产物
     assert!(
@@ -2523,14 +2536,14 @@ fn 登记面_架构页会话清单命令在册() {
     );
 }
 
-/// 边界：命令总数 51 → 63（累计补录含本变更默认读取一条），两份清单条目数
+/// 边界：命令总数 51 → 66（累计补录含更新域三命令），两份清单条目数
 /// 持衡（漏登记或重复登记即红）。
 #[test]
 fn 登记面_命令总数加三且两清单持衡() {
-    assert_eq!(COMMAND_NAMES.len(), 63, "累计补录后的命令总数（51 → 63）");
+    assert_eq!(COMMAND_NAMES.len(), 66, "累计补录后的命令总数（51 → 66）");
     assert_eq!(
         COMMAND_WRAPPERS.len(),
-        63,
+        66,
         "包装清单条目数与 invoke 清单持衡（一一对应）"
     );
 }
@@ -2666,7 +2679,7 @@ const ARCHI_DRIFT_DTO_TYPES: [&str; 13] = [
 ];
 
 /// 正向（AC-20）：`archi_drift` 在册（`read_file` 之后为通用读命令，其后追加通知
-/// 域五条与默认读取命令，尾锚随动）。
+/// 域五条、默认读取命令与更新域三命令，尾锚随动）。
 #[test]
 fn archi_drift登记面加一且尾锚随动() {
     assert!(
@@ -2679,12 +2692,12 @@ fn archi_drift登记面加一且尾锚随动() {
     );
     assert_eq!(
         COMMAND_NAMES.last(),
-        Some(&"get_default_agent_instance"),
-        "尾锚为 workspace 默认读取命令（登记末尾）"
+        Some(&"update_install"),
+        "尾锚为更新域末条命令（登记末尾）"
     );
     assert_eq!(
         COMMAND_WRAPPERS.last(),
-        Some(&"getDefaultAgentInstance"),
+        Some(&"updateInstall"),
         "包装清单同序尾锚"
     );
     // 既有前缀零位移：前 57 条的尾锚仍是通用读命令
@@ -2994,24 +3007,24 @@ fn 登记面_三新命令在两清单与生成物各在册() {
     }
 }
 
-/// 正向：总数锚 51 → 63（逐变更叠加，两份清单持衡、一一对应）；
-/// 尾锚随默认读取命令追加落到 `get_default_agent_instance`，既有 57 条前缀零位移。
+/// 正向：总数锚 51 → 66（逐变更叠加，两份清单持衡、一一对应）；
+/// 尾锚随更新域三命令追加落到 `update_install`，既有 57 条前缀零位移。
 #[test]
 fn 登记面_总数五十且尾锚零位移() {
-    assert_eq!(COMMAND_NAMES.len(), 63, "命令清单总数 51 → 63");
+    assert_eq!(COMMAND_NAMES.len(), 66, "命令清单总数 51 → 66");
     assert_eq!(
         COMMAND_WRAPPERS.len(),
-        63,
+        66,
         "包装清单条目数与 invoke 清单持衡（一一对应）"
     );
     assert_eq!(
         COMMAND_NAMES.last(),
-        Some(&"get_default_agent_instance"),
-        "尾锚为 workspace 默认读取命令（登记末尾）"
+        Some(&"update_install"),
+        "尾锚为更新域末条命令（登记末尾）"
     );
     assert_eq!(
         COMMAND_WRAPPERS.last(),
-        Some(&"getDefaultAgentInstance"),
+        Some(&"updateInstall"),
         "包装清单同序尾锚"
     );
     assert_eq!(
@@ -3743,12 +3756,12 @@ fn 文件树登记面尾锚零位移() {
     );
     assert_eq!(
         COMMAND_NAMES.last(),
-        Some(&"get_default_agent_instance"),
+        Some(&"update_install"),
         "全量尾锚随默认读取命令追加"
     );
     assert_eq!(
         COMMAND_WRAPPERS.last(),
-        Some(&"getDefaultAgentInstance"),
+        Some(&"updateInstall"),
         "包装清单全量尾锚同序"
     );
     // archi 段在清单中的相邻序：archi_file_tree 紧跟 archi_drift
@@ -4660,13 +4673,16 @@ fn 生成物_关系面清单与产物双向自洽() {
 // zod 三表项齐备、`all_commands!` 登记面锚
 // ---------------------------------------------------------------------------
 
-/// 正向：五命令 / 五包装按登记序连续追加（其后默认读取命令为末条），既有前缀
-/// 零位移（首锚与 57 条前缀逐条不变）。
+/// 正向：五命令 / 五包装按登记序连续追加（其后依次为默认读取命令与更新域三
+/// 命令），既有前缀零位移（首锚与 57 条前缀逐条不变）。
 #[test]
 fn 通知五命令按登记序追加且既有前缀零位移() {
-    let end = COMMAND_NAMES.len() - 1;
+    let start = COMMAND_NAMES
+        .iter()
+        .position(|name| *name == "notification_subscribe")
+        .expect("通知域首条在册");
     assert_eq!(
-        &COMMAND_NAMES[end - 5..end],
+        &COMMAND_NAMES[start..start + 5],
         &[
             "notification_subscribe",
             "notification_list",
@@ -4677,7 +4693,7 @@ fn 通知五命令按登记序追加且既有前缀零位移() {
         "invoke 名按 all_commands! 登记序追加"
     );
     assert_eq!(
-        &COMMAND_WRAPPERS[end - 5..end],
+        &COMMAND_WRAPPERS[start..start + 5],
         &[
             "notificationSubscribe",
             "notificationList",
@@ -4688,13 +4704,18 @@ fn 通知五命令按登记序追加且既有前缀零位移() {
         "包装名与 invoke 名同序"
     );
     assert_eq!(
-        COMMAND_NAMES.last(),
+        COMMAND_NAMES.get(start + 5),
         Some(&"get_default_agent_instance"),
-        "默认读取命令为末条"
+        "默认读取命令紧随通知域"
+    );
+    assert_eq!(
+        COMMAND_NAMES.last(),
+        Some(&"update_install"),
+        "更新域末条为全清单末条"
     );
     assert_eq!(
         COMMAND_WRAPPERS.last(),
-        Some(&"getDefaultAgentInstance"),
+        Some(&"updateInstall"),
         "包装尾锚同序"
     );
     assert_eq!(
@@ -5152,5 +5173,100 @@ fn archi接口资产categories字段出线() {
     assert!(
         DTO_TYPES.contains(&"ArchiInterfaceAsset") && !DTO_TYPES.contains(&"IndexEntry"),
         "资产类型在册且索引类型零出线"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// 更新域（commands/updater）：三命令 / 两出线类型登记面与线面形态
+// ---------------------------------------------------------------------------
+
+/// 正向：三命令 / 三包装在册且生成包装逐字（invoke 名 / 参数面 / 返回类型）。
+#[test]
+fn 更新三命令登记面与生成包装逐字() {
+    let _lock = lock();
+    let content = String::from_utf8(authoritative_snapshot()).expect("产物为 UTF-8 文本");
+
+    for name in ["update_check", "update_download", "update_install"] {
+        assert!(COMMAND_NAMES.contains(&name), "invoke 名应在册（{name}）");
+        assert_eq!(
+            COMMAND_NAMES.iter().filter(|entry| **entry == name).count(),
+            1,
+            "{name} 恰登记一次"
+        );
+    }
+    for wrapper in ["updateCheck", "updateDownload", "updateInstall"] {
+        assert!(
+            COMMAND_WRAPPERS.contains(&wrapper),
+            "包装名应在册（{wrapper}）"
+        );
+    }
+
+    assert!(
+        content.contains("updateCheck: () => __TAURI_INVOKE<UpdateInfo | null>(\"update_check\"),"),
+        "updateCheck 生成包装形态不符"
+    );
+    assert!(
+        content.contains(
+            "updateDownload: (onEvent: Channel<UpdateDownloadEvent>) => __TAURI_INVOKE<null>(\"update_download\", { onEvent }),"
+        ),
+        "updateDownload 生成包装形态不符（Channel 形参名应为 onEvent）"
+    );
+    assert!(
+        content.contains("updateInstall: () => __TAURI_INVOKE<null>(\"update_install\"),"),
+        "updateInstall 生成包装形态不符"
+    );
+
+    let info = type_section(&content, "UpdateInfo");
+    assert_eq!(
+        field_names(&info),
+        vec!["version", "body"],
+        "UpdateInfo 字段序（version → body，camelCase）: {info}"
+    );
+    let event = type_section(&content, "UpdateDownloadEvent");
+    assert!(
+        event.contains("{ event: \"started\"; contentLength: number | null }"),
+        "Started 线面：{event}"
+    );
+    assert!(
+        event.contains("{ event: \"progress\"; chunkLength: number }"),
+        "Progress 线面：{event}"
+    );
+    assert!(
+        event.contains("{ event: \"finished\" }"),
+        "Finished 线面：{event}"
+    );
+    assert!(
+        !event.contains("content_length:"),
+        "无蛇形字段（rename_all_fields 生效）: {event}"
+    );
+}
+
+/// 正向：zod 三表随生成物就位（参数面 / 结果面 / Channel 信封）。
+#[test]
+fn 更新三命令zod表项就位() {
+    let _lock = lock();
+    let content = authoritative_zod_snapshot();
+
+    assert!(
+        content.contains("get \"updateCheck\"() { return z.strictObject({"),
+        "updateCheck 参数表项缺失"
+    );
+    assert!(
+        content.contains("get \"updateDownload\"() { return z.strictObject({"),
+        "updateDownload 参数表项缺失"
+    );
+    assert!(
+        content.contains("get \"updateInstall\"() { return z.strictObject({"),
+        "updateInstall 参数表项缺失"
+    );
+    assert!(
+        content.contains(
+            "get \"updateCheck\"() { return z.lazy(() => UpdateInfoSchema).nullable(); }"
+        ),
+        "updateCheck 结果表项应为 UpdateInfo | null"
+    );
+    assert!(
+        content.contains("get \"onEvent\"() { return z.lazy(() => UpdateDownloadEventSchema); }"),
+        "updateDownload 信封 schema 缺失"
     );
 }

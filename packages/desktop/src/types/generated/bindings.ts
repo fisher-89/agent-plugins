@@ -350,6 +350,21 @@ export const commands = {
 	 *  尚未创建均 `Ok(None)`，不建库文件）。
 	 */
 	getDefaultAgentInstance: (root: string) => __TAURI_INVOKE<number | null>("get_default_agent_instance", { root }),
+	/**
+	 *  检查更新：构建带关库钩子的 updater → 拉取远端版本。无更新返回 `None`，
+	 *  有新版本则把 `Update` 留在会话里供 download / install 使用。
+	 */
+	updateCheck: () => __TAURI_INVOKE<UpdateInfo | null>("update_check"),
+	/**
+	 *  下载更新：进度经 `Channel` 逐块出线；`Finished` 只在 `download` 成功返回
+	 *  （= 验签通过）后发送——插件自身的 `on_finish` 早于验签，不能据此进安装态。
+	 */
+	updateDownload: (onEvent: Channel<UpdateDownloadEvent>) => __TAURI_INVOKE<null>("update_download", { onEvent }),
+	/**
+	 *  安装更新：落阻塞池（验签是 CPU 工作；Windows 上进程就在本任务内退出）。
+	 *  install 失败若发生在关库钩子之后，补一句「库已关闭需重启」的显式提示。
+	 */
+	updateInstall: () => __TAURI_INVOKE<null>("update_install"),
 };
 
 /* Types */
@@ -2692,6 +2707,15 @@ export type TurnSummary = {
 	durationMs: number | null,
 	/**  失败原因（落库失败收敛 / 无 TurnDone 异常终止时填因） */
 	error: string | null,
+};
+
+/**  下载进度线面（tag `event`；`Finished` 在 `download` 返回并验签通过后才发）。 */
+export type UpdateDownloadEvent = { event: "started"; contentLength: number | null } | { event: "progress"; chunkLength: number } | { event: "finished" };
+
+/**  版本 brief（前端线面；body 为 release notes 原文）。 */
+export type UpdateInfo = {
+	version: string,
+	body: string | null,
 };
 
 export type Value = unknown;

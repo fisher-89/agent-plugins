@@ -282,7 +282,7 @@ zod exporter SHALL 以 vendored crate 落位 `packages/desktop/src-tauri/crates/
 #### Scenario: 四处计数随动且持衡
 
 - **WHEN** 运行 `bindings/mod_test.rs` 的清单守卫
-- **THEN** `COMMAND_NAMES.len() == 57`、`COMMAND_WRAPPERS.len() == 57`、`DTO_TYPES.len() == 105`、`ARCHI_COMMANDS.len() == 9`、`ARCHI_DTO_TYPES.len() == 22`；两两持衡（命令名 ↔ 包装名一一对应），清单首锚 / 尾锚逐字不变
+- **THEN** `COMMAND_NAMES.len() == 66`、`COMMAND_WRAPPERS.len() == 66`、`DTO_TYPES.len() == 115`、`ARCHI_COMMANDS.len() == 9`、`ARCHI_DTO_TYPES.len() == 22`；两两持衡（命令名 ↔ 包装名一一对应），清单首锚 / 尾锚逐字不变（更新域进场后尾锚为 `update_install` / `updateInstall` / `UpdateInfo`）
 
 #### Scenario: 生成物含新命令与新类型
 
@@ -298,6 +298,11 @@ zod exporter SHALL 以 vendored crate 落位 `packages/desktop/src-tauri/crates/
 
 - **WHEN** 只改命令登记面（`all_commands!` 加一行）而不同步 `COMMAND_NAMES` / `COMMAND_WRAPPERS` / `ARCHI_COMMANDS`，或只加 DTO 而不同步两份 DTO 清单
 - **THEN** 清单守卫报红并点名缺失条目（长度断言或逐名命中失败），MUST NOT 静默通过
+
+#### Scenario: 更新域三命令与两 DTO 随动
+
+- **WHEN** `all_commands!` 追加 `update_check` / `update_download` / `update_install` 并重导出
+- **THEN** `COMMAND_NAMES` / `COMMAND_WRAPPERS` 63 → 66（尾锚 `update_install` / `updateInstall`）；`DTO_TYPES` 113 → 115（`UpdateDownloadEvent` / `UpdateInfo`，尾锚 `UpdateInfo`）；`channelArgs` 6 → 7（`updateDownload.onEvent` 的信封为 `UpdateDownloadEvent`，tag `event`、变体 `started` / `progress` / `finished`）；生成包装逐字为 `updateCheck: () => __TAURI_INVOKE<UpdateInfo | null>("update_check")` / `updateDownload: (onEvent: Channel<UpdateDownloadEvent>) => __TAURI_INVOKE<null>("update_download", { onEvent })` / `updateInstall: () => __TAURI_INVOKE<null>("update_install")`
 
 
 ### Requirement: archi 模块三资产的出线 DTO 面

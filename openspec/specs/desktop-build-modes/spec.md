@@ -239,6 +239,7 @@ dev 构建 SHALL 支持命令行自检入口 `--self-check`：零窗口启动、
 - 命令 `app_environment()` SHALL 返回 `{ mode: 'dev' | 'prod', dataRoot: string, source: 'prod' | 'dev-default' | 'env' }`；实现落 `commands/env/`（薄包装 + `*_inner` 微形态，经 Tauri 管理态取 `DataRoot`），并登记进 `all_commands!` 与 specta 生成物；
 - `mode` / `source` 线值 MUST 与 `--self-check` 摘要同名同形（单点产出，MUST NOT 两处各拼字符串）；
 - `useUpdater` 的启动更新检查判据 SHALL 由 `import.meta.env.DEV` 换成 `mode === 'prod'`；mode 未就绪（`null`）或 IPC 失败时 MUST NOT 判定、MUST NOT 回落成"照常检查"（现状判据会让 dev 构建去检查生产 release，点一下把生产版装上）；
+- 启动检查与主动「检查更新」SHALL 经 Rust `update_check` 命令（MUST NOT 使用 JS 插件 `check`）；`update_check` / `update_download` / `update_install` 三命令仅在 `mode === 'prod'` 下可被触发，主动检查按钮仅 prod 渲染；
 - mode === `dev` 时壳层顶栏 SHALL 呈 `DEV` 徽标（带 `data-testid` 挂钩），其 `title` SHALL 携 `dataRoot`（解决"两个 app 同跑，我看的是哪个库"）；
 - IPC 失败或载荷不合法 SHALL 静默（无徽标、不判定更新），MUST NOT 升级为壳态错误态、MUST NOT 阻塞其余取数；
 - 版本号显示 MUST NOT 追加 `-dev` 后缀（不动 `package.json` 版本语义，避免污染 tag 与 updater 版本比较）。
@@ -246,17 +247,17 @@ dev 构建 SHALL 支持命令行自检入口 `--self-check`：零窗口启动、
 #### Scenario: dev 构建不查更新
 
 - **WHEN** dev 构建启动，`app_environment` 返回 `mode: 'dev'`
-- **THEN** updater 的启动检查不发起（`check` 零调用），版本号照常拉取显示；顶栏出现 `DEV` 徽标，`title` 为 dev 数据根
+- **THEN** updater 的启动检查不发起（`update_check` 零调用），版本号照常拉取显示；顶栏出现 `DEV` 徽标、无「检查更新」入口，`title` 为 dev 数据根
 
 #### Scenario: prod 构建照常检查
 
 - **WHEN** prod 构建启动，`app_environment` 返回 `mode: 'prod'`
-- **THEN** 启动检查照现状发起一次（静默失败语义不变）；无 `DEV` 徽标
+- **THEN** 启动检查照现状发起一次 `update_check`（静默失败语义不变）；无 `DEV` 徽标，无可用更新时呈「检查更新」入口
 
 #### Scenario: mode 未就绪不判定
 
 - **WHEN** `app_environment` 尚未返回或 reject
-- **THEN** 不发起 `check`、无徽标、无错误态；就绪后按实际 mode 行为一次
+- **THEN** 不发起 `update_check`、无徽标、无错误态；就绪后按实际 mode 行为一次
 
 #### Scenario: 前端零自推导
 
@@ -317,7 +318,7 @@ args 判定（--self-check）
 | `store`（`crates/infra/store`） | API | `GLOBAL_DB_FILE_NAME` / `WORKSPACES_DIR_NAME` 由 `pub(crate)` 升 `pub` 并重导出：零行为改动，唯一用途是让自检摘要与 IPC 不以壳层字面量复写库文件名 / 子树名 |
 | `packages/desktop/package.json` | CLI | `build`（dev）= `bindings:export` + `server:build:dev`；`server:build:dev` = `tauri build --debug --no-bundle` + 隔离 cargo target 目录；`build:prod` = `bindings:export` + `server:build`；`server:build` 保持现行 release + 签名语义；`dev` / `check` / `test` / `mutate` 不变 |
 | `packages/desktop/src/hooks/use-app-environment.ts` | Component | 挂载一次 `commands.appEnvironment()`；成功返回 `{ mode, dataRoot, source }`，未就绪 / 失败为 `null`（静默，无错误态） |
-| `packages/desktop/src/hooks/use-updater.ts` | Component | `useUpdater(mode: 'dev' \| 'prod' \| null)`；启动检查判据 `mode === 'prod'`；`null` 时不判定；删除 `import.meta.env.DEV` 判据；下载 / 安装链路零变化 |
+| `packages/desktop/src/hooks/use-updater.ts` | Component | `useUpdater(mode: 'dev' \| 'prod' \| null)`；启动检查与主动检查判据 `mode === 'prod'`；`null` 时不判定；删除 `import.meta.env.DEV` 判据；check / download / install 经 Rust 三命令（`update_check` / `update_download`（Channel 进度）/ `update_install`），UI 状态机（更新到 vX / 下载中百分比 / 正在安装… / 重试更新 / 已是最新版本）保持 |
 | `packages/desktop/src/app.tsx` | Component | 挂 `useAppEnvironment()` → mode 传入 `useUpdater`；`ShellHeader` 在 `mode === 'dev'` 时渲染 `DEV` 徽标（`data-testid` + `title = dataRoot`）；版本号显示零 `-dev` 后缀 |
 | `packages/desktop/src/types/generated/bindings.ts` | API | `bindings:export` 重导出：含 `appEnvironment` typed 包装与 `AppEnvironment` 类型；生成物随重导出入库，过期由提交前人工核对 |
 | `packages/desktop/RELEASE.md` | Component | 本地构建拆两档：`build` 零配置产 dev 二进制；签名私钥前置只约束 `build:prod`；注明 dev 数据根落 `<home>/.dev-team/dev` 与 `--self-check` 用法 |

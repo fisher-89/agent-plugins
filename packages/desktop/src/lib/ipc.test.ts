@@ -5,7 +5,7 @@ import type { Channel } from '@tauri-apps/api/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 import { type ZodObject, type ZodType } from 'zod';
 
-import type { AgentRunMessage, FileWatchEvent, RunNotice } from '../types/dto';
+import type { AgentRunMessage, FileWatchEvent, RunNotice, UpdateDownloadEvent } from '../types/dto';
 import { commands } from '../types/generated/bindings';
 import { argsSchemas, channelArgs, resultSchemas } from '../types/generated/bindings.zod';
 import { ipc } from './ipc';
@@ -1007,6 +1007,7 @@ describe('ipc 与 bindings.zod 组合', () => {
     'changeFlowStart',
     'changeFlowWatch',
     'watchSubscribe',
+    'updateDownload',
   ] as const;
 
   it.each(channelCommands)('%s 的 channelArgs 表项恰为 onEvent（信封 schema 命中）', (cmd) => {
@@ -1016,10 +1017,11 @@ describe('ipc 与 bindings.zod 组合', () => {
     expect(driftCount()).toBe(0);
   });
 
-  it('5 个 Channel 命令全部经 ipc 调用 → 参数面放行、onEvent 原样在 payload', async () => {
+  it('6 个 Channel 命令全部经 ipc 调用 → 参数面放行、onEvent 原样在 payload', async () => {
     const agent = accessorChannel<AgentRunMessage>();
     const notice = accessorChannel<RunNotice>();
     const watch = accessorChannel<FileWatchEvent>();
+    const update = accessorChannel<UpdateDownloadEvent>();
     mockValidResults();
 
     await ipc.agentStart(agent.channel, ROOT, 'p', 'default', null, null, null, null, null);
@@ -1027,12 +1029,14 @@ describe('ipc 与 bindings.zod 组合', () => {
     await ipc.changeFlowStart(notice.channel, ROOT, 'change-1', true);
     await ipc.changeFlowWatch(notice.channel, ROOT, 'change-1');
     await ipc.watchSubscribe(watch.channel, '/repo/doc.md');
+    await ipc.updateDownload(update.channel);
 
     expect(payloadOf('agent_start').onEvent).toBe(agent.channel);
     expect(payloadOf('agent_session_watch').onEvent).toBe(agent.channel);
     expect(payloadOf('change_flow_start').onEvent).toBe(notice.channel);
     expect(payloadOf('change_flow_watch').onEvent).toBe(notice.channel);
     expect(payloadOf('watch_subscribe').onEvent).toBe(watch.channel);
+    expect(payloadOf('update_download').onEvent).toBe(update.channel);
     expect(driftCount()).toBe(0);
   });
 

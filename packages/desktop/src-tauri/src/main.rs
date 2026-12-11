@@ -8,6 +8,7 @@ use store::WorkspaceStores;
 use agent::{AskRegistry, SessionStreamRegistry, SteerRegistry, StopRegistry};
 use dev_team::commands::all_commands;
 use dev_team::commands::notifications::NotificationBus;
+use dev_team::commands::updater::UpdateSession;
 use dev_team::commands::watch::WatchRegistry;
 use dev_team::env;
 use dev_team::selfcheck;
@@ -113,7 +114,7 @@ fn main() {
 }
 
 /// setup 钩子：只做真正需要 runtime 的事（打开双库 / 引擎日志 / panic 钩子 /
-/// 五注册表挂载）。数据根由 `main` 单点解析后经管理态注入，此处 MUST NOT 二次
+/// 注册表与更新会话挂载）。数据根由 `main` 单点解析后经管理态注入，此处 MUST NOT 二次
 /// 解析、MUST NOT 自行拼接 prod 目录名或 dev 子目录名；模式判定与自检 MUST NOT
 /// 落在这里。
 fn setup_hook(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
@@ -156,5 +157,8 @@ fn setup_hook(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     // 归档链注册表。ask 注册表由壳层托管后注入——MUST NOT 内部自铸。
     let ask_registry = Arc::clone(app.state::<Arc<AskRegistry>>().inner());
     app.manage(Arc::new(ChangeFlowControl::new(ask_registry)));
+    // 更新会话（check → download → install 三命令共享）：Arc 形态供命令在 await
+    // 前取到所有权；安装钩子经此会话的 `Update` 上下文注入关库。
+    app.manage(Arc::new(UpdateSession::default()));
     Ok(())
 }
