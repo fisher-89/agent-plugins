@@ -16,7 +16,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use serde_json::{json, Value};
 
 use crate::api::contract::Contract;
-use crate::api::extract::{ApiParam, ApiSymbol, ApiSymbolKind, ApiType, SymbolFace, Visibility};
+use crate::api::extract::{
+    extract_element, ApiParam, ApiSymbol, ApiSymbolKind, ApiType, SymbolFace, Visibility,
+};
 use crate::api::mod_test::mirrored_schema_text;
 use crate::api::paths;
 
@@ -1088,6 +1090,66 @@ fn class实现在场不报() {
         0,
         "生成的 struct / trait 属于声明面：{:?}",
         findings.iter().map(|f| &f.message).collect::<Vec<_>>()
+    );
+}
+
+/// 正向（端到端继承链）：schema 声明的 class 成员由代码侧父类提供（`extends`），取数器
+/// 沿继承链克隆为派生 owner ⇒ 判据面零 `apiMissing`。取数面走真实 `extract_element`，
+/// 不复用 `with_symbols` 手搓符号。
+#[test]
+fn 继承成员满足class成员存在性() {
+    let fqn = "App.Frontend.Components.Widget";
+    let schema = json!({
+        "$id": format!("{fqn}.schema.json"),
+        "title": fqn,
+        "$defs": {},
+        "properties": {
+            "Widget": {
+                "type": "object",
+                "x-class": true,
+                "properties": {
+                    "run": {
+                        "x-function": {"params": [], "returns": {"type": "boolean"}}
+                    }
+                }
+            }
+        }
+    });
+    let contract = Contract::from_schema(fqn, &format!("{fqn}.schema.json"), &schema);
+    let mut fixture = Fixture::new("inherited-class-member")
+        .with_element(element(fqn, &["src/widget/"]))
+        .with_contract_schema(contract, &schema);
+    fixture.temp.write(
+        "src/widget/base.ts",
+        "export class Base {\n  run(): boolean { return true; }\n}\n",
+    );
+    fixture.temp.write(
+        "src/widget/index.ts",
+        "import { Base } from './base';\nexport class Widget extends Base {}\n",
+    );
+    fixture
+        .entry_overrides
+        .borrow_mut()
+        .insert(fqn.to_owned(), "src/widget/index.ts".to_owned());
+
+    let elements = fixture.effective_elements();
+    let symbols = extract_element(
+        fixture.temp.root(),
+        &elements,
+        &elements[0],
+        "src/widget/index.ts",
+    );
+    fixture.symbols.insert(fqn.to_owned(), symbols);
+
+    let findings = fixture.run();
+    assert_eq!(
+        count(&findings, ArchiApiFindingKind::ApiMissing),
+        0,
+        "父类成员已物化为派生 class 成员：{:?}",
+        findings
+            .iter()
+            .map(|finding| &finding.message)
+            .collect::<Vec<_>>()
     );
 }
 

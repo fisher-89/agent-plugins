@@ -861,11 +861,11 @@ fn rust侧走ast不截行且零正则() {
     );
 }
 
-/// 边界（AC-20 ④，Rust 侧）：`visibility` 的三值产出点合计**恰 9 处**
-/// （`External` / `CrateOnly` / `TestOnly`；`pub` 判据与 trait impl 判据各一组）；
-/// `Visibility::Unused` 在 `rust.rs` **零命中**（`unused` 由调用方按引用事实降级，不造
-/// 第二套死代码扫描）；`TestOnly` 由 `#[cfg(test)]` 子树语法判定而非文件名（零 `.test.`
-/// 字面量）。
+/// 边界（AC-20 ④，Rust 侧）：`visibility` 的三值产出点合计**恰 17 处**
+/// （`External` 5 / `CrateOnly` 4 / `TestOnly` 8；`pub` 判据、trait impl 判据与继承链
+/// 展开各一组）；`Visibility::Unused` 在 `rust.rs` **零命中**（`unused` 由调用方按引用
+/// 事实降级，不造第二套死代码扫描）；`TestOnly` 由 `#[cfg(test)]` 子树语法判定而非
+/// 文件名（零 `.test.` 字面量）。
 #[test]
 fn rust侧visibility值域三值且零unused() {
     let source = include_str!("rust.rs");
@@ -874,8 +874,8 @@ fn rust侧visibility值域三值且零unused() {
     let test_only = source.matches("Visibility::TestOnly").count();
     assert_eq!(
         external + crate_only + test_only,
-        9,
-        "三值产出点合计恰 9 处（External {external} / CrateOnly {crate_only} / TestOnly {test_only}）"
+        17,
+        "三值产出点合计恰 17 处（External {external} / CrateOnly {crate_only} / TestOnly {test_only}）"
     );
     assert!(
         external > 0 && crate_only > 0 && test_only > 0,
@@ -1702,4 +1702,147 @@ impl WidgetProtocol for Widget {
             .all(|symbol| symbol.visibility == Visibility::External),
         "可达模块内的 trait impl 方法属公开面（实现经 trait 公开）"
     );
+}
+
+/// 正向（继承链）：trait 声明的方法按 `owner = trait 名` 入表；supertrait 的方法克隆为
+/// 派生 trait 的成员（深链展开），own 方法同名优先、不重复。
+#[test]
+fn trait声明与supertrait链方法入表() {
+    let source = "\
+pub trait Base {
+    fn base(&self) -> String;
+    fn defaulted(&self) -> bool { true }
+}
+
+pub trait Derived: Base {
+    fn own(&self);
+    fn base(&self);
+}
+";
+    let symbols = extract_file("src/lib.rs", source, "x");
+    let owned = |owner: &str, name: &str| -> Vec<&ApiSymbol> {
+        symbols
+            .iter()
+            .filter(|symbol| {
+                symbol.kind == ApiSymbolKind::Function
+                    && symbol.owner.as_deref() == Some(owner)
+                    && symbol.name == name
+            })
+            .collect()
+    };
+    assert_eq!(owned("Base", "base").len(), 1, "Base.base 为 own 成员");
+    assert_eq!(
+        owned("Base", "defaulted").len(),
+        1,
+        "Base.defaulted 为 own 成员"
+    );
+    assert_eq!(owned("Derived", "own").len(), 1, "Derived.own 为 own 成员");
+    assert_eq!(
+        owned("Derived", "base").len(),
+        1,
+        "Derived 的 own `base` 覆盖继承同名，只留一条"
+    );
+    assert_eq!(
+        owned("Derived", "defaulted").len(),
+        1,
+        "supertrait 的 defaulted 克隆为 Derived 成员"
+    );
+    let inherited = owned("Derived", "defaulted")[0];
+    assert_eq!(
+        inherited.file, "src/lib.rs",
+        "继承成员保留定义文件（派生外无路径可派生）"
+    );
+}
+
+/// 正向（继承链）：trait impl 未覆盖的默认方法补到实现类型上；own 覆盖的成员不重复。
+#[test]
+fn trait默认方法补到实现类型() {
+    let source = "\
+pub trait Base {
+    fn required(&self);
+    fn defaulted(&self) -> bool { true }
+}
+
+pub struct Widget;
+
+impl Base for Widget {
+    fn required(&self) {}
+}
+";
+    let symbols = extract_file("src/lib.rs", source, "x");
+    let owned = |owner: &str, name: &str| -> Vec<&ApiSymbol> {
+        symbols
+            .iter()
+            .filter(|symbol| {
+                symbol.kind == ApiSymbolKind::Function
+                    && symbol.owner.as_deref() == Some(owner)
+                    && symbol.name == name
+            })
+            .collect()
+    };
+    assert_eq!(
+        owned("Widget", "required").len(),
+        1,
+        "impl body 的 required 按 owner = Widget 入表"
+    );
+    assert_eq!(
+        owned("Widget", "defaulted").len(),
+        1,
+        "未覆盖的默认方法补到实现类型"
+    );
+    assert_eq!(
+        owned("Base", "defaulted").len(),
+        1,
+        "trait 自身的默认方法仍按 owner = Base 保留"
+    );
+}
+
+/// 边界（可见性）：trait 内 `#[cfg(test)]` 方法落 `TestOnly`，不冒充生产成员。
+#[test]
+fn trait方法cfg_test落testonly() {
+    let source = "\
+pub trait Base {
+    fn base(&self);
+    #[cfg(test)]
+    fn helper(&self);
+}
+";
+    let symbols = extract_file("src/lib.rs", source, "x");
+    let helper = symbols
+        .iter()
+        .find(|symbol| symbol.name == "helper")
+        .unwrap_or_else(|| panic!("cfg(test) 的 trait 方法仍如实入表：{symbols:?}"));
+    assert_eq!(
+        helper.visibility,
+        Visibility::TestOnly,
+        "逐方法 cfg(test) 落 TestOnly"
+    );
+    let base = symbols
+        .iter()
+        .find(|symbol| symbol.name == "base")
+        .expect("生产方法在案");
+    assert_eq!(base.visibility, Visibility::External);
+}
+
+/// 正向（跨模块 supertrait）：模块树里声明的父 trait 与子 trait 在整包收集后统一展开。
+#[test]
+fn extract_crate的supertrait跨模块继承() {
+    let temp = TempDir::new("crate-trait-inheritance");
+    temp.write("src/lib.rs", "pub mod base;\npub mod derived;\n");
+    temp.write("src/base.rs", "pub trait Base {\n    fn base(&self);\n}\n");
+    temp.write(
+        "src/derived.rs",
+        "pub trait Derived: Base {\n    fn own(&self);\n}\n",
+    );
+
+    let symbols = extract_crate(temp.root(), "src/lib.rs", &[]);
+    let inherited = symbols
+        .iter()
+        .find(|symbol| {
+            symbol.kind == ApiSymbolKind::Function
+                && symbol.owner.as_deref() == Some("Derived")
+                && symbol.name == "base"
+        })
+        .unwrap_or_else(|| panic!("跨模块 supertrait 成员未继承：{symbols:?}"));
+    assert_eq!(inherited.visibility, Visibility::External);
 }

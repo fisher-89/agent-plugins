@@ -240,7 +240,7 @@
 
 实现段（单支首错；资产不在盘则相应步骤无对象）
   ① schema 不在盘 ⇒ 实现段短路（无声明集可判；MUST NOT 报 apiMissing）
-  ② apiMissing      schema 在盘时：接口声明 op / `$defs` 类型 / 公共 class 成员而代码导出集里没有（op / 成员要求值面，类型要求类型面）
+  ② apiMissing      schema 在盘时：接口声明 op / `$defs` 类型 / 公共 class 成员而代码导出集里没有（op / 成员要求值面，类型要求类型面）；class 成员的「代码导出集」含取数器物化的**继承链成员**（`owner` = 派生类型），判据仍按 `owner == class` 精确匹配
   ③ 一致性判据      schema 在盘时：apiConstructorDeclared
   ④ apiUnexpected   `api = none` 而 `<叶段>.schema.json` 在盘（P1，排在该支第一位）
 
@@ -281,6 +281,11 @@ pair 锚点（不进元素循环，与元素锚点并列、互不挤占）
 
 - **WHEN** TS 元素声明公共 class `Widget`（构造 / 静态 / 方法），代码写 `export class Widget { constructor() {} run() {} static refresh() {} }`
 - **THEN** 判据面零 `apiMissing`（成员 owner = `Widget`，构造器映射 `new`）；把代码改成 `export type { Widget } from './x'` ⇒ class 只留类型面，成员缺失报 `apiMissing`
+
+#### Scenario: 继承链成员算实现
+
+- **WHEN** schema 声明公共 class 的成员 `run`，代码侧 `run` 由继承链提供（TS `class Widget extends Base` 的 Base 方法；或 Rust `trait Derived: Base` 的 Base 方法 / `impl Base for Widget` 未覆盖的默认方法）
+- **THEN** 判据面零 `apiMissing`——取数器已把继承成员物化为派生类型的成员（`owner` = 派生名），判据仍按 `owner == class` 精确匹配，MUST NOT 改成按名字跨 owner 匹配；把祖先方法删掉 / 改成 `private` ⇒ 仍报一条 `apiMissing`
 
 #### Scenario: 构造器声明即契约自身矛盾
 

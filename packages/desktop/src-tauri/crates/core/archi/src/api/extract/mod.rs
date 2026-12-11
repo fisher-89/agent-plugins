@@ -10,8 +10,9 @@
 //! 自动构造器产出）。
 //!
 //! **两个取数入口的能力面不同**：[`extract_element`] 是**整元素导出集**（Rust 从实现入口沿
-//! `mod` 树走、TS 从入口沿 `export … from` / `export * from` 走入口导出闭包；判据与
-//! bootstrap 的唯一取数面）；[`extract`] 是**单文件入口面**（只抽一份源
+//! `mod` 树走、TS 从入口沿 `export … from` / `export * from` 走入口导出闭包；两者都在
+//! 同一取数面**物化继承链**——trait supertrait / 默认方法与 TS `extends` 链的成员按
+//! `owner = 派生类型` 入集，判据因此不需要第二套祖先解析；判据与 bootstrap 的唯一取数面）；[`extract`] 是**单文件入口面**（只抽一份源
 //! 文本），**本期产品路径零调用者**——判据与 bootstrap 一律经 `extract_element`，`extract`
 //! 保留为「按文件而非按元素起草」这一能力面的预留接口（`extract/mod_test.rs` 的调用测的是
 //! **接口正确性**，不是接线状态）；退出条件 = 首个「按文件起草」的 bootstrap 需求落地时
@@ -26,14 +27,14 @@
 //! 本文件的公开函数、MUST NOT 自建第二份）。
 //!
 //! 边界：[`extract`]（与 `ts` / 归一纯函数）只吃调用方给的 `source`，零读盘、零写盘、
-//! 零 spawn；[`extract_element`]（与 [`rust::extract_crate`]）按入口与闭包内目标文件
-//! **读盘**，零写盘、零 spawn。
+//! 零 spawn；[`extract_element`]（与 [`rust::extract_crate`]）按入口与闭包内目标文件、
+//! 继承链祖先文件**读盘**，零写盘、零 spawn。
 
 pub mod rust;
 pub mod ts;
 
 use std::borrow::Cow;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use serde_json::Value;
@@ -275,6 +276,13 @@ pub fn extract(element: &ArchiElement, file: &str, source: &str) -> Vec<ApiSymbo
 /// 恒零产出）：从入口沿 `export … from` / `export * from` 递归并入目标文件的导出，同元素
 /// 约束按 owner 子树裁（[`reexport_ok`]）——元素与元素表在这一分支参与同元素约束。
 ///
+/// **继承链在同一取数面物化**（两种语言同一条判据口径：`owner = 派生类型`）：Rust 侧由
+/// [`rust::extract_crate`] 的 supertrait / 默认方法展开完成；TS 侧由 [`Closure`] 在每个
+/// 文件面沿 `extends` 链递归克隆祖先公共成员（同文件 / 具名 import / barrel / default
+/// import 四路解析，`implements` 不入——它不提供实现）。继承成员保留定义处的 `file` /
+/// `line`，判据的 `owner == class` 精确匹配不需要第二套规则；解析不到的祖先（外部包 /
+/// mixin）跳过，不猜。
+///
 /// 入口读不到 → 空 `Vec`（既有语义；缺口由 `apiEntryMissing` 报）；语言未知 → 空 `Vec`。
 pub fn extract_element(
     root: &Path,
@@ -337,6 +345,8 @@ struct Closure<'a> {
     resolver: TsResolver,
     /// 环防：键 =（目标文件, type-only 模式, 本次请求的名字集排序后）
     visited: BTreeSet<(String, bool, Option<Vec<String>>)>,
+    /// 文件 → 导出面缓存（导出闭包与继承解析共用；同一文件只解析一次）
+    surfaces: BTreeMap<String, ts::ExportSurface>,
 }
 
 impl<'a> Closure<'a> {
@@ -348,6 +358,7 @@ impl<'a> Closure<'a> {
             element,
             resolver: TsResolver::new(root),
             visited: BTreeSet::new(),
+            surfaces: BTreeMap::new(),
         }
     }
 
@@ -364,10 +375,15 @@ impl<'a> Closure<'a> {
             return Vec::new();
         }
         // 读不到（不在盘 / 仓外）⇒ 空集：取数器非权威，缺口由契约面判据显示
-        let Ok(source) = std::fs::read_to_string(self.root.join(file)) else {
+        let Some(surface) = self.surface_of(file) else {
             return Vec::new();
         };
-        let surface = ts::extract_surface(file, &source);
+        // 继承成员按派生 owner 物化；type-only 面只剩类型含义，成员（函数）不随行
+        let inherited = if type_only {
+            Vec::new()
+        } else {
+            self.inherited_members(file, &surface)
+        };
         let mut out: Vec<ApiSymbol> = surface
             .symbols
             .into_iter()
@@ -379,6 +395,12 @@ impl<'a> Closure<'a> {
                 Some(symbol)
             })
             .collect();
+        // 继承成员与声明面同一名字过滤：具名名单只带出被请求的类型，MUST NOT 虚增
+        out.extend(
+            inherited
+                .into_iter()
+                .filter(|symbol| keeps_symbol(names, symbol)),
+        );
         for export in surface.named {
             if !keeps(names, &export.exported) {
                 continue;
@@ -416,6 +438,178 @@ impl<'a> Closure<'a> {
             out.extend(self.collect(&target, None, type_only || star.type_only));
         }
         dedupe(out)
+    }
+
+    /// 文件 → 导出面（读盘 / 解析缓存：导出闭包与继承解析共用，同一文件只解析一次）。
+    fn surface_of(&mut self, file: &str) -> Option<ts::ExportSurface> {
+        if let Some(surface) = self.surfaces.get(file) {
+            return Some(surface.clone());
+        }
+        let source = std::fs::read_to_string(self.root.join(file)).ok()?;
+        let surface = ts::extract_surface(file, &source);
+        self.surfaces.insert(file.to_owned(), surface.clone());
+        Some(surface)
+    }
+
+    /// 继承成员物化：对每个导出的 class / interface，沿 `extends` 链递归克隆祖先公共
+    /// 成员，`owner = 派生类型名`。own / 近祖先同名优先；解析不到的祖先跳过（不猜）。
+    fn inherited_members(&mut self, file: &str, surface: &ts::ExportSurface) -> Vec<ApiSymbol> {
+        let exported: BTreeSet<&str> = surface
+            .symbols
+            .iter()
+            .filter(|symbol| symbol.kind != ApiSymbolKind::Function)
+            .map(|symbol| symbol.name.as_str())
+            .collect();
+        let mut inherited = Vec::new();
+        for declaration in &surface.declarations {
+            if !exported.contains(declaration.name.as_str()) {
+                continue;
+            }
+            let mut seen: BTreeSet<String> = declaration
+                .members
+                .iter()
+                .map(|member| member.name.clone())
+                .collect();
+            let mut visited: BTreeSet<(String, String)> = BTreeSet::new();
+            let mut resolving: BTreeSet<(String, String)> = BTreeSet::new();
+            self.collect_ancestor_members(
+                file,
+                &declaration.ancestors,
+                &declaration.name,
+                &mut seen,
+                &mut visited,
+                &mut resolving,
+                &mut inherited,
+            );
+        }
+        inherited
+    }
+
+    /// 一条派生类型的祖先链递归：先取祖先 own 成员（近祖先优先），再下钻它的祖先。
+    /// `visited` 按（声明文件, 声明名）防菱形重复；`seen` 按成员名保证 own / 近祖先优先。
+    #[allow(clippy::too_many_arguments)]
+    fn collect_ancestor_members(
+        &mut self,
+        file: &str,
+        ancestors: &[ts::Ancestor],
+        owner: &str,
+        seen: &mut BTreeSet<String>,
+        visited: &mut BTreeSet<(String, String)>,
+        resolving: &mut BTreeSet<(String, String)>,
+        out: &mut Vec<ApiSymbol>,
+    ) {
+        for ancestor in ancestors {
+            let Some((declaration_file, declaration)) =
+                self.resolve_decl(file, ancestor, resolving)
+            else {
+                continue;
+            };
+            if !visited.insert((declaration_file.clone(), declaration.name.clone())) {
+                continue;
+            }
+            for member in &declaration.members {
+                if !seen.insert(member.name.clone()) {
+                    continue;
+                }
+                let mut inherited = member.clone();
+                inherited.owner = Some(owner.to_owned());
+                out.push(inherited);
+            }
+            self.collect_ancestor_members(
+                &declaration_file,
+                &declaration.ancestors,
+                owner,
+                seen,
+                visited,
+                resolving,
+                out,
+            );
+        }
+    }
+
+    /// 祖先名 → 声明。解析顺序：同文件声明 → 具名 import（含 barrel re-export）→
+    /// default import；`ns.Base` 只在 `ns` 是 namespace import 时解析。解析不到
+    /// （外部包 / mixin 一类复杂表达式）⇒ `None`（不猜）。
+    fn resolve_decl(
+        &mut self,
+        file: &str,
+        ancestor: &ts::Ancestor,
+        resolving: &mut BTreeSet<(String, String)>,
+    ) -> Option<(String, ts::TypeDecl)> {
+        let surface = self.surface_of(file)?;
+        if let Some(namespace) = &ancestor.namespace {
+            let binding = surface.imports.get(namespace)?;
+            if !binding.namespace {
+                return None;
+            }
+            let target = export_target(&mut self.resolver, file, &binding.specifier)?;
+            return self.find_exported_decl(&target, &ancestor.name, resolving);
+        }
+        if let Some(declaration) = surface
+            .declarations
+            .iter()
+            .find(|declaration| declaration.name == ancestor.name)
+        {
+            return Some((file.to_owned(), declaration.clone()));
+        }
+        let binding = surface.imports.get(&ancestor.name)?;
+        let target = export_target(&mut self.resolver, file, &binding.specifier)?;
+        if binding.namespace {
+            return None;
+        }
+        match &binding.imported {
+            Some(imported) => self.find_exported_decl(&target, imported, resolving),
+            None => self.find_exported_decl(&target, "default", resolving),
+        }
+    }
+
+    /// 目标文件的导出声明：本文件声明 → 具名 re-export（含别名）→ 通配 re-export；
+    /// `default` 走目标文件的 `default_declaration`。`resolving` 防 re-export 环。
+    fn find_exported_decl(
+        &mut self,
+        file: &str,
+        name: &str,
+        resolving: &mut BTreeSet<(String, String)>,
+    ) -> Option<(String, ts::TypeDecl)> {
+        if !resolving.insert((file.to_owned(), name.to_owned())) {
+            return None;
+        }
+        let surface = self.surface_of(file)?;
+        let lookup = if name == "default" {
+            surface.default_declaration.as_deref().unwrap_or(name)
+        } else {
+            name
+        };
+        if let Some(declaration) = surface
+            .declarations
+            .iter()
+            .find(|declaration| declaration.name == lookup)
+        {
+            return Some((file.to_owned(), declaration.clone()));
+        }
+        for export in &surface.named {
+            if export.exported != name {
+                continue;
+            }
+            let Some(target) = export_target(&mut self.resolver, file, &export.specifier) else {
+                continue;
+            };
+            if let Some(found) = self.find_exported_decl(&target, &export.local, resolving) {
+                return Some(found);
+            }
+        }
+        // `export * from` 不转发 default 导出；default 解析只能停在具名 re-export / 本文件
+        if name != "default" {
+            for star in &surface.star {
+                let Some(target) = export_target(&mut self.resolver, file, &star.specifier) else {
+                    continue;
+                };
+                if let Some(found) = self.find_exported_decl(&target, name, resolving) {
+                    return Some(found);
+                }
+            }
+        }
+        None
     }
 }
 

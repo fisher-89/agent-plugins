@@ -6,9 +6,17 @@
 //! 「代码导出集」的唯一取数面——一个 crate 的公开面散在 `lib.rs` 与它声明的各模块
 //! 文件里，只看入口文件会把大部分操作判成缺失）。
 //!
-//! 抽取面：`pub struct` → 类型、`pub trait` → trait、`pub enum` → 枚举、自由 `pub fn` 与
-//! `impl` 内 `pub fn` → 函数（`owner` = 接收类型名）。**构造器如实抽名、不过滤**（过滤
-//! 只在判据与渲染侧经 `is_constructor`）。
+//! 抽取面：`pub struct` → 类型、`pub trait` → trait、`pub enum` → 枚举、自由 `pub fn`、
+//! `impl` 内 `pub fn` 与 **trait body 内的方法** → 函数（`owner` = 接收类型名 / trait 名；
+//! trait impl 的方法没有 `pub` 限定词，按 `owner` = `self` 类型入表）。**构造器如实抽名、
+//! 不过滤**（过滤只在判据与渲染侧经 `is_constructor`）。
+//!
+//! **继承链在收集后展开**（[`expand_inherited`]）：① `trait Derived: Base` 的 Base 方法
+//! 克隆为 `owner = Derived`（supertrait 路径末段解析，深链 / 环防；own 同名优先）；
+//! ② `impl Trait for C` 未覆盖的 trait 默认方法克隆为 `owner = C`（只对本地声明、可在
+//! 本元素符号集里解析的 trait 生效）。trait impl 的 own 方法本身已按 `owner = C` 入表，
+//! 不依赖 `…Protocol` 命名；`Deref` 目标方法、外部 trait 的默认方法、宏生成 `mod` /
+//! `include!` 与边界外 supertrait 仍在射程外（不猜、零 panic）。
 //!
 //! **`ApiSymbol.file` = 该符号所在的模块文件**（repo 相对）：子模块里的 `pub fn` 指向子模块
 //! 文件，**内联 `mod` 与父同文件**。它由 [`walk_items`] / [`walk_modules`] 贯穿的同一个
@@ -43,6 +51,7 @@
 //! 边界：读入口文件与它声明的模块文件（`mod` 定位失败即跳过该子树）；零写盘、零 spawn、
 //! 零宏展开。
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
 
@@ -58,10 +67,11 @@ pub fn extract_file(file: &str, source: &str, crate_name: &str) -> Vec<ApiSymbol
         // 语法错即零符号（bootstrap 起草的近似误差如实留痕，MUST NOT 猜）
         return Vec::new();
     };
-    let mut symbols = Vec::new();
-    walk_items(&parsed.items, true, false, file, &mut symbols);
+    let mut collected = Collected::default();
+    walk_items(&parsed.items, true, false, file, &mut collected);
+    expand_inherited(&mut collected);
     let _ = crate_name;
-    symbols
+    collected.symbols
 }
 
 /// 整包抽取：从实现入口出发走模块树（`root` = 观察根，`entry` = 入口 repo 相对路径）。
@@ -87,7 +97,7 @@ pub fn extract_crate(root: &Path, entry: &str, boundaries: &[String]) -> Vec<Api
     collect_reexports(&parsed.items, &mut reexported, &mut wildcards);
 
     let mut collected = Collected::default();
-    walk_items(&parsed.items, true, false, entry, &mut collected.symbols);
+    walk_items(&parsed.items, true, false, entry, &mut collected);
     // 模块树：`mod` 声明（带 `;` 无 body）按 `mod.rs` / `<名>.rs` / `#[path]` 定位后递归
     let module_dir = module_dir(entry);
     walk_modules(
@@ -101,6 +111,9 @@ pub fn extract_crate(root: &Path, entry: &str, boundaries: &[String]) -> Vec<Api
         boundaries,
         &mut collected,
     );
+    // 继承链在整棵模块树收齐后展开：trait 方法 / supertrait / trait impl 的默认方法
+    // 都按「派生类型拥有」物化，判据的 `owner == class` 匹配因此不需要第二套规则。
+    expand_inherited(&mut collected);
 
     // 出线名单 = 具名 `pub use` 的导入名 + 通配模块里声明的类型名：升格本身只走
     // `upgrade_reexported` 一处（MUST NOT 在模块递归里另立一套升格）。
@@ -113,13 +126,46 @@ pub fn extract_crate(root: &Path, entry: &str, boundaries: &[String]) -> Vec<Api
     collected.symbols
 }
 
-/// 整包抽取的累加面（符号集 + 通配出线的类型名；打包成一项以免递归参数继续膨胀）。
+/// 整包抽取的累加面（符号集 + 通配出线的类型名 + 继承链事实；打包成一项以免递归
+/// 参数继续膨胀）。
 #[derive(Default)]
 struct Collected {
     /// 已抽到的符号（声明序）
     symbols: Vec<ApiSymbol>,
     /// 通配出线的模块内声明的类型名（`pub use <模>::*` 的名字面）
     glob_types: Vec<String>,
+    /// trait 声明（supertrait 链与默认方法名；继承展开的输入）
+    traits: Vec<TraitInfo>,
+    /// trait impl（默认方法补齐的输入；仅记有 `self` 类型名的 impl）
+    impls: Vec<ImplInfo>,
+}
+
+/// trait 声明的继承事实：own 方法（`owner = trait 名`）+ supertrait 名字 + 默认方法名。
+struct TraitInfo {
+    /// trait 名（与 `ApiSymbol.owner` 同口径的短名）
+    name: String,
+    /// trait 自身的可见性（继承成员的可见性按派生 trait 判）
+    visibility: Visibility,
+    /// supertrait 路径末段名（声明序、去重；跨 crate / 边界外自然解析不到）
+    supertraits: Vec<String>,
+    /// own 方法（含默认实现；`owner = name`）
+    methods: Vec<ApiSymbol>,
+    /// 带默认实现的方法名（impl 未覆盖时补到实现类型上）
+    defaults: BTreeSet<String>,
+}
+
+/// 一个 trait impl 的继承事实（默认方法补齐的输入）。
+struct ImplInfo {
+    /// `self` 类型名（无法从类型路径取末段时为 `None`——该 impl 不补默认方法）
+    owner: Option<String>,
+    /// 被实现的 trait 路径末段名
+    trait_name: String,
+    /// impl body 里已声明的方法名（默认方法补齐时跳过被覆盖的名字）
+    own_methods: BTreeSet<String>,
+    /// impl 所在模块是否经 `pub mod` 链可达
+    reachable: bool,
+    /// impl 是否位于 `#[cfg(test)]` 子树
+    in_test: bool,
 }
 
 /// 模块树递归（`mod x;` → `<dir>/x.rs` 或 `<dir>/x/mod.rs`；带 `#[path = "…"]` 时按
@@ -156,13 +202,7 @@ fn walk_modules(
             // 内联模块：body 就地递归（模块目录与模块文件都仍是当前的）
             let inner_reachable = glob_exported || (reachable && is_pub(&item_mod.vis));
             let before = collected.symbols.len();
-            walk_items(
-                nested,
-                inner_reachable,
-                is_test,
-                file,
-                &mut collected.symbols,
-            );
+            walk_items(nested, inner_reachable, is_test, file, collected);
             collect_glob_types(
                 glob_exported,
                 &collected.symbols[before..],
@@ -207,7 +247,7 @@ fn walk_modules(
             inner_reachable,
             is_test,
             &module_file,
-            &mut collected.symbols,
+            collected,
         );
         collect_glob_types(
             glob_exported,
@@ -449,7 +489,7 @@ fn walk_items(
     reachable: bool,
     in_test: bool,
     file: &str,
-    out: &mut Vec<ApiSymbol>,
+    collected: &mut Collected,
 ) {
     for item in items {
         match item {
@@ -462,7 +502,7 @@ fn walk_items(
                     reachable,
                     in_test,
                     file,
-                    out,
+                    &mut collected.symbols,
                 );
             }
             syn::Item::Trait(item_trait) => {
@@ -474,8 +514,9 @@ fn walk_items(
                     reachable,
                     in_test,
                     file,
-                    out,
+                    &mut collected.symbols,
                 );
+                record_trait(item_trait, reachable, in_test, file, collected);
             }
             syn::Item::Enum(item_enum) => {
                 push_type(
@@ -486,7 +527,7 @@ fn walk_items(
                     reachable,
                     in_test,
                     file,
-                    out,
+                    &mut collected.symbols,
                 );
             }
             syn::Item::Fn(item_fn) => {
@@ -499,46 +540,58 @@ fn walk_items(
                     in_test,
                     file,
                 ) {
-                    out.push(symbol);
+                    collected.symbols.push(symbol);
                 }
             }
             syn::Item::Impl(item_impl) => {
+                // trait impl 的方法没有（也不能有）可见性限定词：实现经 trait 公开。
+                // 所有 trait impl 都按 `owner = self 类型` 入表——`<C>Protocol` 只是其中
+                // 一族；class 成员由任意 trait impl 提供时同样算「实际存在」。
                 let owner = type_name(&item_impl.self_ty);
-                // `<C>Protocol` 的 trait impl 方法没有（也不能有）可见性限定词：实现经
-                // trait 公开。class 成员存在性检查按 `owner = <C>` 抽取，故只对
-                // `…Protocol` 这一族放宽可见性判据；其余 trait impl（`Display` / `Drop`
-                // 等）走既有判据（无 `pub` ⇒ 不入表），`pub` 的 inherent 方法不受影响。
-                let protocol_impl = item_impl.trait_.as_ref().is_some_and(|(_, path, _)| {
+                let trait_name = item_impl.trait_.as_ref().and_then(|(_, path, _)| {
                     path.segments
                         .last()
-                        .is_some_and(|segment| segment.ident.to_string().ends_with("Protocol"))
+                        .map(|segment| segment.ident.to_string())
                 });
+                let mut own_methods: BTreeSet<String> = BTreeSet::new();
                 for impl_item in &item_impl.items {
                     let syn::ImplItem::Fn(method) = impl_item else {
                         continue;
                     };
-                    let symbol = if protocol_impl {
-                        trait_method_symbol(
+                    let method_test = in_test || has_cfg_test(&method.attrs);
+                    let symbol = match &trait_name {
+                        Some(_) => trait_method_symbol(
                             &method.sig,
                             owner.as_deref(),
                             method.span(),
                             reachable,
-                            in_test,
+                            method_test,
                             file,
-                        )
-                    } else {
-                        function_symbol(
+                        ),
+                        None => function_symbol(
                             &method.vis,
                             &method.sig,
                             owner.as_deref(),
                             method.span(),
                             reachable,
-                            in_test,
+                            method_test,
                             file,
-                        )
+                        ),
                     };
                     if let Some(symbol) = symbol {
-                        out.push(symbol);
+                        own_methods.insert(symbol.name.clone());
+                        collected.symbols.push(symbol);
+                    }
+                }
+                if let Some(trait_name) = trait_name {
+                    if owner.is_some() {
+                        collected.impls.push(ImplInfo {
+                            owner,
+                            trait_name,
+                            own_methods,
+                            reachable,
+                            in_test,
+                        });
                     }
                 }
             }
@@ -548,10 +601,173 @@ fn walk_items(
                 };
                 let is_test = in_test || has_cfg_test(&item_mod.attrs);
                 let inner_reachable = reachable && is_pub(&item_mod.vis);
-                walk_items(nested, inner_reachable, is_test, file, out);
+                walk_items(nested, inner_reachable, is_test, file, collected);
             }
             _ => {}
         }
+    }
+}
+
+/// trait 声明 → own 方法符号 + 继承事实（supertrait 链 / 默认方法名）。
+///
+/// trait body 的方法没有 `pub` 限定词，可见性随 trait 自身；逐方法叠加 `#[cfg(test)]`
+/// 后落 `TestOnly`。默认方法名另存一份，供 `impl` 未覆盖时补到实现类型上。
+fn record_trait(
+    item_trait: &syn::ItemTrait,
+    reachable: bool,
+    in_test: bool,
+    file: &str,
+    collected: &mut Collected,
+) {
+    let name = item_trait.ident.to_string();
+    let Some(visibility) = visibility_of(&item_trait.vis, reachable, in_test) else {
+        return;
+    };
+    let mut methods = Vec::new();
+    let mut defaults = BTreeSet::new();
+    for trait_item in &item_trait.items {
+        let syn::TraitItem::Fn(method) = trait_item else {
+            continue;
+        };
+        let method_visibility = if in_test || has_cfg_test(&method.attrs) {
+            Visibility::TestOnly
+        } else {
+            visibility
+        };
+        let symbol = function_symbol_with(
+            method_visibility,
+            &method.sig,
+            Some(&name),
+            method.span(),
+            file,
+        );
+        if method.default.is_some() {
+            defaults.insert(symbol.name.clone());
+        }
+        collected.symbols.push(symbol.clone());
+        methods.push(symbol);
+    }
+    let mut supertraits: Vec<String> = Vec::new();
+    for bound in &item_trait.supertraits {
+        let syn::TypeParamBound::Trait(bound) = bound else {
+            continue;
+        };
+        let Some(segment) = bound.path.segments.last() else {
+            continue;
+        };
+        let ancestor = segment.ident.to_string();
+        if !supertraits.iter().any(|existing| existing == &ancestor) {
+            supertraits.push(ancestor);
+        }
+    }
+    collected.traits.push(TraitInfo {
+        name,
+        visibility,
+        supertraits,
+        methods,
+        defaults,
+    });
+}
+
+/// 继承链展开的入口：own / 祖先方法物化为「派生类型拥有」。
+fn expand_inherited(collected: &mut Collected) {
+    expand_trait_supertraits(&mut collected.symbols, &collected.traits);
+    expand_trait_defaults(&mut collected.symbols, &collected.traits, &collected.impls);
+}
+
+/// trait 的 supertrait 链：祖先方法克隆为 `owner = 派生 trait`（own 同名优先，环防）。
+fn expand_trait_supertraits(symbols: &mut Vec<ApiSymbol>, traits: &[TraitInfo]) {
+    for info in traits {
+        let mut visited: BTreeSet<String> = BTreeSet::new();
+        let mut members: Vec<(&ApiSymbol, bool)> = Vec::new();
+        trait_methods(&info.name, traits, &mut visited, &mut members);
+        let mut seen: BTreeSet<String> = symbols
+            .iter()
+            .filter(|symbol| {
+                symbol.kind == ApiSymbolKind::Function
+                    && symbol.owner.as_deref() == Some(info.name.as_str())
+            })
+            .map(|symbol| symbol.name.clone())
+            .collect();
+        for (method, _) in members {
+            if !seen.insert(method.name.clone()) {
+                continue;
+            }
+            if method.visibility == Visibility::TestOnly && info.visibility != Visibility::TestOnly
+            {
+                continue;
+            }
+            let mut inherited = method.clone();
+            inherited.owner = Some(info.name.clone());
+            inherited.visibility = info.visibility;
+            symbols.push(inherited);
+        }
+    }
+}
+
+/// trait 默认方法补齐：`impl Trait for C` 未覆盖的默认方法按 `owner = C` 入表。
+///
+/// 只对**本地声明**的 trait 生效（`traits` 里查得到）；外部 trait 的默认方法不可见，
+/// 不猜。可见性口径与 trait impl 方法一致（测试子树 `TestOnly` / 可达 `External` /
+/// 其余 `CrateOnly`）。
+fn expand_trait_defaults(symbols: &mut Vec<ApiSymbol>, traits: &[TraitInfo], impls: &[ImplInfo]) {
+    for imp in impls {
+        let Some(owner) = &imp.owner else {
+            continue;
+        };
+        if !traits.iter().any(|info| info.name == imp.trait_name) {
+            continue;
+        }
+        let visibility = if imp.in_test {
+            Visibility::TestOnly
+        } else if imp.reachable {
+            Visibility::External
+        } else {
+            Visibility::CrateOnly
+        };
+        let mut visited: BTreeSet<String> = BTreeSet::new();
+        let mut members: Vec<(&ApiSymbol, bool)> = Vec::new();
+        trait_methods(&imp.trait_name, traits, &mut visited, &mut members);
+        for (method, has_default) in members {
+            if !has_default || imp.own_methods.contains(&method.name) {
+                continue;
+            }
+            if method.visibility == Visibility::TestOnly && visibility != Visibility::TestOnly {
+                continue;
+            }
+            if symbols.iter().any(|symbol| {
+                symbol.kind == ApiSymbolKind::Function
+                    && symbol.owner.as_deref() == Some(owner.as_str())
+                    && symbol.name == method.name
+            }) {
+                continue;
+            }
+            let mut inherited = method.clone();
+            inherited.owner = Some(owner.clone());
+            inherited.visibility = visibility;
+            symbols.push(inherited);
+        }
+    }
+}
+
+/// trait 自身 + supertrait 链的方法（声明序；环防；默认位随方法返回）。
+fn trait_methods<'a>(
+    name: &str,
+    traits: &'a [TraitInfo],
+    visited: &mut BTreeSet<String>,
+    out: &mut Vec<(&'a ApiSymbol, bool)>,
+) {
+    if !visited.insert(name.to_owned()) {
+        return;
+    }
+    let Some(info) = traits.iter().find(|info| info.name == name) else {
+        return;
+    };
+    for method in &info.methods {
+        out.push((method, info.defaults.contains(&method.name)));
+    }
+    for ancestor in &info.supertraits {
+        trait_methods(ancestor, traits, visited, out);
     }
 }
 

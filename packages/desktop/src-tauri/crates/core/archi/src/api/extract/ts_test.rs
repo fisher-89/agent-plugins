@@ -136,6 +136,111 @@ fn extract_file的class声明成员() {
     }
 }
 
+/// 正向：interface 的公共成员——方法签名与内联函数类型的属性签名入成员面；
+/// 数据属性 / getter / setter / computed / 索引签名不进成员面。成员 `owner = interface 名`。
+#[test]
+fn extract_file的interface成员() {
+    let source = r#"export interface Widget {
+  run(input: string): boolean;
+  node?: () => void;
+  data: number;
+  get value(): string;
+  set value(next: string);
+  [key: string]: unknown;
+}
+"#;
+    let symbols = extract(source);
+    let members: Vec<&ApiSymbol> = symbols
+        .iter()
+        .filter(|symbol| symbol.kind == ApiSymbolKind::Function)
+        .collect();
+    let names: Vec<&str> = members.iter().map(|symbol| symbol.name.as_str()).collect();
+    assert_eq!(
+        names,
+        ["run", "node"],
+        "方法签名 + 函数类型属性：{symbols:?}"
+    );
+    assert!(
+        members
+            .iter()
+            .all(|symbol| symbol.owner.as_deref() == Some("Widget")),
+        "interface 成员 owner = interface 名"
+    );
+    assert_eq!(members[0].params[0].ty, ApiType::Str);
+    assert_eq!(members[0].returns, ApiType::Bool);
+    assert!(
+        !symbols.iter().any(|symbol| symbol.name == "data"),
+        "数据属性不进函数成员面"
+    );
+}
+
+/// 正向：继承元数据——class / interface 的 `extends` 进 `ancestors`；`implements`
+/// 不入（不提供实现）；import 绑定逐字段登记；`export default class` 记 default 名。
+#[test]
+fn extract_surface的继承元数据() {
+    let source = r#"import { Base as Imported } from './base';
+import * as ns from './ns';
+class Local extends Imported {}
+export interface Derived extends Local, ns.Remote {}
+export interface Merged { a(): void }
+export interface Merged { b(): void }
+export class Widget extends Local implements Derived {}
+export default class DefaultBase {}
+"#;
+    let surface = extract_surface("src/views/x.ts", source);
+    let declaration = |name: &str| {
+        surface
+            .declarations
+            .iter()
+            .find(|declaration| declaration.name == name)
+            .unwrap_or_else(|| panic!("声明 `{name}` 未登记：{:?}", surface.declarations))
+    };
+    assert_eq!(
+        declaration("Local").ancestors,
+        [super::ts::Ancestor {
+            namespace: None,
+            name: "Imported".to_owned(),
+        }],
+        "class extends 裸名祖先"
+    );
+    assert_eq!(
+        declaration("Derived").ancestors,
+        [
+            super::ts::Ancestor {
+                namespace: None,
+                name: "Local".to_owned(),
+            },
+            super::ts::Ancestor {
+                namespace: Some("ns".to_owned()),
+                name: "Remote".to_owned(),
+            },
+        ],
+        "interface extends 多条祖先（含命名空间限定）"
+    );
+    assert!(
+        declaration("Widget").ancestors.len() == 1,
+        "`implements` MUST NOT 进祖先链：{:?}",
+        declaration("Widget").ancestors
+    );
+    assert_eq!(
+        surface.imports["Imported"].imported.as_deref(),
+        Some("Base"),
+        "具名 import 记 imported 名"
+    );
+    assert!(surface.imports["ns"].namespace, "namespace import 标记在案");
+    assert_eq!(
+        surface.default_declaration.as_deref(),
+        Some("DefaultBase"),
+        "export default class 记声明名"
+    );
+    let merged: Vec<&str> = declaration("Merged")
+        .members
+        .iter()
+        .map(|member| member.name.as_str())
+        .collect();
+    assert_eq!(merged, ["a", "b"], "同名 interface 声明合并成员");
+}
+
 /// 正向：class 表达式（`const <C> = class {…}` 与 emit 规定的 `<C>Constructor` 标注形态）
 /// 与 class 声明同一取数；字段的函数初始化式也按成员抽取。
 #[test]
@@ -746,10 +851,11 @@ fn extract_file行号与规模() {
 // 源码自证：取数面 = 导出面、值域留白、文件名族不作 proxy（AC-20 ⑤ / ④ / ⑥）
 // ---------------------------------------------------------------------------
 
-/// 边界（AC-20 ⑤ / 本变更 AC-7）：TS 导出形态**单一分派点**——`ts.rs` 内 `match` 语句
-/// 恰 1 处、`Statement::` 命中恰 **3** 条（等于三臂：`ExportDeclaration` /
-/// `ExportFromDeclaration` / `ExportAllDeclaration`），其余形态归 `_ => None`；四个
-/// 非导出顶层分支、无 `from` 的具名导出与 `export default` 仍零命中；箭头 / 函数表达式
+/// 边界（AC-20 ⑤ / 本变更 AC-7）：TS 导出形态**单一分派点**——`ts.rs` 内 `match`
+/// 语句恰 1 处（三臂：`ExportDeclaration` / `ExportFromDeclaration` /
+/// `ExportAllDeclaration`）；继承元数据是**只读第二遍**（import 绑定 + 顶层 class /
+/// interface 声明），不产出导出符号，故 `Statement::` 命中增至 **9** 条。无 `from` 的
+/// 具名导出仍零命中；`export default` 只进继承元数据、不进声明面；箭头 / 函数表达式
 /// 已接进声明面（AST 形态），不再是留白。
 #[test]
 fn ts取数面为导出面且非导出分支零命中() {
@@ -761,36 +867,34 @@ fn ts取数面为导出面且非导出分支零命中() {
     );
     assert_eq!(
         source.matches("Statement::").count(),
-        3,
-        "`Statement::` 命中数 == 臂数 3（三态单点分派）"
+        9,
+        "`Statement::` = 导出三臂 3 + 继承元数据扫描 6"
     );
-    assert!(
-        source.contains("Statement::ExportDeclaration"),
-        "首臂是 `ExportDeclaration`（声明面）"
-    );
-    assert!(
-        source.contains("Statement::ExportFromDeclaration"),
-        "次臂是 `ExportFromDeclaration`（具名透传面）"
-    );
-    assert!(
-        source.contains("Statement::ExportAllDeclaration"),
-        "三臂是 `ExportAllDeclaration`（通配透传面）"
-    );
+    for present in [
+        "Statement::ExportDeclaration",
+        "Statement::ExportFromDeclaration",
+        "Statement::ExportAllDeclaration",
+        "Statement::ImportDeclaration",
+        "Statement::ClassDeclaration",
+        "Statement::VariableDeclaration",
+        "Statement::TSInterfaceDeclaration",
+        "Statement::ExportDefaultDeclaration",
+    ] {
+        assert!(
+            source.contains(present),
+            "`ts.rs` 命中在案：`{present}`（三臂 / 继承元数据扫描）"
+        );
+    }
 
     for forbidden in [
         "Statement::FunctionDeclaration",
-        "Statement::ClassDeclaration",
-        "Statement::VariableDeclaration",
         "Statement::TSTypeAliasDeclaration",
-        "Statement::TSInterfaceDeclaration",
         "Statement::TSEnumDeclaration",
         "Statement::ExportNamedDeclaration",
-        "Statement::ExportDefaultDeclaration",
-        "ExportDefault",
     ] {
         assert!(
             !source.contains(forbidden),
-            "`ts.rs` MUST NOT 命中 `{forbidden}`（非导出顶层分支 / 无 `from` 的具名导出 / export default 全留白）"
+            "`ts.rs` MUST NOT 命中 `{forbidden}`（无 `from` 的具名导出等留白形态）"
         );
     }
 
@@ -799,6 +903,7 @@ fn ts取数面为导出面且非导出分支零命中() {
         "function f() {}\n",
         "const x = 1;\n",
         "export default function App() { return null; }\n",
+        "export default class App {}\n",
     ] {
         assert!(
             extract(probe).is_empty(),
@@ -1386,15 +1491,12 @@ fn 闸二单一分派点机械锚() {
     ] {
         assert!(source.contains(arm), "三臂之一在案：`{arm}`");
     }
-    for forbidden in [
-        "Statement::ExportNamedDeclaration",
-        "Statement::ExportDefaultDeclaration",
-    ] {
-        assert!(
-            !source.contains(forbidden),
-            "闸 2：MUST NOT 出现 `{forbidden}`（留白靠不匹配实现）"
-        );
-    }
+    // `export default` 只进继承元数据（default import 的祖先解析），不进导出面；无
+    // `from` 的具名导出仍靠不匹配实现。
+    assert!(
+        !source.contains("Statement::ExportNamedDeclaration"),
+        "闸 2：MUST NOT 出现 `Statement::ExportNamedDeclaration`（留白靠不匹配实现）"
+    );
 }
 
 /// 边界（AC-7 封闭面）：`ExportedItem` 四变体（`Declaration` / `Named` / `Star` /

@@ -6,12 +6,19 @@
 //! `apiUndeclared`）把私有符号当成公开承诺。
 //!
 //! 抽取面由导出形态的 AST 决定：函数值三形态（`export function`、`export const` 的箭头
-//! 函数与函数表达式）都是操作；class（声明与 class 表达式）抽公共成员。**导出类型全由
-//! AST 形态判定**（`export_kind` / `MethodDefinitionKind` / `TSAccessibility` /
-//! `PropertyKey`），不做源码文本匹配。`export const = memo(...)` / `forwardRef(...)` /
-//! `lazy(...)` 与其余调用初始化式是值（组件留白，`face = Value` 不冒充类型）；对象字面量
-//! 与 `new Proxy(...)` 是值、不是 API 面（排除）；`export type` / `export interface` 是
+//! 函数与函数表达式）都是操作；class（声明与 class 表达式）抽公共成员；**interface 抽
+//! 方法签名与内联函数类型的属性签名**（`owner` = interface 名）。**导出类型全由 AST 形态
+//! 判定**（`export_kind` / `MethodDefinitionKind` / `TSAccessibility` / `PropertyKey`），
+//! 不做源码文本匹配。`export const = memo(...)` / `forwardRef(...)` / `lazy(...)` 与其余
+//! 调用初始化式是值（组件留白，`face = Value` 不冒充类型）；对象字面量与
+//! `new Proxy(...)` 是值、不是 API 面（排除）；`export type` / `export interface` 是
 //! 类型，`export class` / `export enum` 是类型 + 值双含义。
+//!
+//! **继承元数据是只读第二遍**：`exported_item` 仍是唯一的导出形态分派点；另有一遍
+//! 只读扫描登记顶层 `import` 绑定与 class / interface 声明（含未导出、`export default`
+//! 与 `const X = class …`），供 [`crate::api::extract`] 的闭包层沿 `extends` 链物化继承
+//! 成员。`implements` 不入祖先链——它只断言兼容性，不提供实现。继承成员的克隆与跨文件
+//! 解析**不下沉进本文件**（本文件仍零读盘、零 specifier 解析）。
 //!
 //! **透传（`export … from` / `export * from`）由 [`extract_surface`] 的 `named` / `star`
 //! 两面交给闭包**：闭包（递归 + 读盘 + specifier 解析 + 环防）落在
@@ -42,12 +49,16 @@
 //!
 //! 边界：纯读源文本 + AST，零读盘、零写盘、零 spawn。
 
+use std::collections::BTreeMap;
+
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
-    BindingPattern, Class, ClassElement, Declaration, ExportFromDeclaration, Expression,
-    FormalParameters, Function, ImportOrExportKind, MethodDefinition, MethodDefinitionKind,
-    ModuleExportName, PropertyDefinition, PropertyKey, Statement, TSAccessibility, TSType,
-    TSTypeAnnotation, TSTypeName, VariableDeclaration, VariableDeclarationKind,
+    BindingPattern, Class, ClassElement, Declaration, ExportDefaultDeclarationKind,
+    ExportFromDeclaration, Expression, FormalParameters, Function, ImportDeclaration,
+    ImportDeclarationSpecifier, ImportOrExportKind, MethodDefinition, MethodDefinitionKind,
+    ModuleExportName, PropertyDefinition, PropertyKey, Statement, TSAccessibility,
+    TSInterfaceDeclaration, TSMethodSignatureKind, TSSignature, TSType, TSTypeAnnotation,
+    TSTypeName, VariableDeclaration, VariableDeclarationKind,
 };
 use oxc_parser::Parser;
 use oxc_span::SourceType;
@@ -77,6 +88,41 @@ pub struct StarExport {
     pub type_only: bool,
 }
 
+/// 一条继承边（`class extends` / `interface extends`；`ns.Base` 的 `ns` 进 `namespace`）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ancestor {
+    /// 命名空间限定词（`extends ns.Base` 的 `ns`；裸名祖先为 `None`）
+    pub namespace: Option<String>,
+    /// 祖先类型名（路径末段）
+    pub name: String,
+}
+
+/// 一个顶层 class / interface 声明的继承元数据（只供取数器解析祖先，不是 API 面）。
+#[derive(Debug, Clone)]
+pub struct TypeDecl {
+    /// 声明名（class 绑定名 / interface 名；匿名 default class 用 `default`）
+    pub name: String,
+    /// 声明行（1 起始）
+    pub line: u32,
+    /// 是否为 interface（同名 interface 声明合并，class 不合并）
+    pub is_interface: bool,
+    /// 实现继承链（`extends`；`implements` 不入——它不提供实现）
+    pub ancestors: Vec<Ancestor>,
+    /// own 公共成员（函数形态；不含继承成员）
+    pub members: Vec<ApiSymbol>,
+}
+
+/// 一条顶层 import 绑定（本地名 → 来源；只供继承解析，不产 API 符号）。
+#[derive(Debug, Clone)]
+pub struct ImportBinding {
+    /// 具名导入的目标名；`None` = default / namespace
+    pub imported: Option<String>,
+    /// `import * as ns` 的命名空间绑定
+    pub namespace: bool,
+    /// 原文字面量（交给 specifier 解析单点，本模块不解释）
+    pub specifier: String,
+}
+
 /// 单文件的导出面三面（[`extract_surface`] 的一次遍历产物）。
 #[derive(Debug, Clone)]
 pub struct ExportSurface {
@@ -86,6 +132,12 @@ pub struct ExportSurface {
     pub named: Vec<NamedExport>,
     /// 通配透传面（`export * from` 的 specifier，语句序）
     pub star: Vec<StarExport>,
+    /// 顶层 class / interface 声明元数据（含未导出；继承解析的取数面）
+    pub declarations: Vec<TypeDecl>,
+    /// 顶层 import 绑定（继承解析的取数面）
+    pub imports: BTreeMap<String, ImportBinding>,
+    /// `export default class|interface <名>` 的声明名（default import 的解析入口）
+    pub default_declaration: Option<String>,
 }
 
 /// 单文件抽取（语法错 → 零符号；不猜测、不 panic）。
@@ -107,6 +159,9 @@ pub fn extract_surface(file: &str, source: &str) -> ExportSurface {
         symbols: Vec::new(),
         named: Vec::new(),
         star: Vec::new(),
+        declarations: Vec::new(),
+        imports: BTreeMap::new(),
+        default_declaration: None,
     };
     let allocator = Allocator::default();
     let parsed = Parser::new(&allocator, source, source_type_of(file)).parse();
@@ -114,6 +169,7 @@ pub fn extract_surface(file: &str, source: &str) -> ExportSurface {
         return surface;
     }
     for statement in &parsed.program.body {
+        collect_surface_meta(statement, source, file, &mut surface);
         match exported_item(statement) {
             ExportedItem::Declaration(declaration) => {
                 collect_declaration(declaration, source, file, &mut surface.symbols);
@@ -124,6 +180,255 @@ pub fn extract_surface(file: &str, source: &str) -> ExportSurface {
         }
     }
     surface
+}
+
+/// 顶层语句的继承元数据扫描（**只读第二遍**：import 绑定 + class / interface 声明；
+/// 不产出导出符号，导出形态仍只经 [`exported_item`] 分派）。
+fn collect_surface_meta(
+    statement: &Statement<'_>,
+    source: &str,
+    file: &str,
+    surface: &mut ExportSurface,
+) {
+    if let Statement::ImportDeclaration(import) = statement {
+        collect_import_bindings(import, &mut surface.imports);
+    }
+    if let Statement::ClassDeclaration(class) = statement {
+        if let Some(name) = class_name_opt(class) {
+            push_declaration(surface, class_type_decl(class, name, source, file));
+        }
+    }
+    if let Statement::TSInterfaceDeclaration(interface) = statement {
+        let name = interface.id.name.to_string();
+        push_declaration(surface, interface_type_decl(interface, name, source, file));
+    }
+    if let Statement::VariableDeclaration(variable) = statement {
+        collect_variable_meta(variable, source, file, surface);
+    }
+    if let Statement::ExportDeclaration(export) = statement {
+        collect_declaration_meta(&export.declaration, source, file, surface);
+    }
+    if let Statement::ExportDefaultDeclaration(export) = statement {
+        collect_default_meta(&export.declaration, source, file, surface);
+    }
+}
+
+/// 导出声明（`export <声明>`）的元数据扫描（导出形态分派之外的一遍只读）。
+fn collect_declaration_meta(
+    declaration: &Declaration<'_>,
+    source: &str,
+    file: &str,
+    surface: &mut ExportSurface,
+) {
+    match declaration {
+        Declaration::ClassDeclaration(class) => {
+            if let Some(name) = class_name_opt(class) {
+                push_declaration(surface, class_type_decl(class, name, source, file));
+            }
+        }
+        Declaration::TSInterfaceDeclaration(interface) => {
+            let name = interface.id.name.to_string();
+            push_declaration(surface, interface_type_decl(interface, name, source, file));
+        }
+        Declaration::VariableDeclaration(variable) => {
+            collect_variable_meta(variable, source, file, surface);
+        }
+        _ => {}
+    }
+}
+
+/// `const <名> = class …` 的声明元数据（与 [`extract_const`] 的 class 表达式分支同口径）。
+fn collect_variable_meta(
+    variable: &VariableDeclaration<'_>,
+    source: &str,
+    file: &str,
+    surface: &mut ExportSurface,
+) {
+    if variable.kind != VariableDeclarationKind::Const {
+        return;
+    }
+    for declarator in &variable.declarations {
+        let Some(name) = binding_name(&declarator.id) else {
+            continue;
+        };
+        let Some(Expression::ClassExpression(class)) = &declarator.init else {
+            continue;
+        };
+        push_declaration(surface, class_type_decl(class, name, source, file));
+    }
+}
+
+/// `export default class|interface` 的声明元数据（default import 解析用；不产 API 符号）。
+fn collect_default_meta(
+    declaration: &ExportDefaultDeclarationKind<'_>,
+    source: &str,
+    file: &str,
+    surface: &mut ExportSurface,
+) {
+    match declaration {
+        ExportDefaultDeclarationKind::ClassDeclaration(class) => {
+            let name = class_name_opt(class).unwrap_or_else(|| "default".to_owned());
+            push_declaration(surface, class_type_decl(class, name.clone(), source, file));
+            surface.default_declaration = Some(name);
+        }
+        ExportDefaultDeclarationKind::TSInterfaceDeclaration(interface) => {
+            let name = interface.id.name.to_string();
+            push_declaration(
+                surface,
+                interface_type_decl(interface, name.clone(), source, file),
+            );
+            surface.default_declaration = Some(name);
+        }
+        _ => {}
+    }
+}
+
+/// 声明元数据入表：同名 interface 声明合并（TS declaration merging），class 不合并。
+fn push_declaration(surface: &mut ExportSurface, declaration: TypeDecl) {
+    if let Some(existing) = surface
+        .declarations
+        .iter_mut()
+        .find(|existing| existing.name == declaration.name)
+    {
+        if existing.is_interface && declaration.is_interface {
+            existing.ancestors.extend(declaration.ancestors);
+            existing.members.extend(declaration.members);
+        }
+        return;
+    }
+    surface.declarations.push(declaration);
+}
+
+/// class 声明的继承元数据（own 成员 + `extends`；`implements` 不入——它不提供实现）。
+fn class_type_decl(class: &Class<'_>, name: String, source: &str, file: &str) -> TypeDecl {
+    TypeDecl {
+        line: class_line(class, source),
+        ancestors: class_ancestors(class),
+        members: class_members(class, &name, source, file),
+        name,
+        is_interface: false,
+    }
+}
+
+/// interface 声明的继承元数据（own 成员 + `extends` 链）。
+fn interface_type_decl(
+    interface: &TSInterfaceDeclaration<'_>,
+    name: String,
+    source: &str,
+    file: &str,
+) -> TypeDecl {
+    TypeDecl {
+        line: line_of(source, interface.span.start as usize),
+        ancestors: interface
+            .extends
+            .iter()
+            .filter_map(|heritage| ancestor_from_type_name(&heritage.type_name))
+            .collect(),
+        members: interface_members(interface, &name, source, file),
+        name,
+        is_interface: true,
+    }
+}
+
+/// class 的 `extends` 表达式（裸标识符 / `ns.Base`；mixin 调用一类复杂表达式不猜）。
+fn class_ancestors(class: &Class<'_>) -> Vec<Ancestor> {
+    class
+        .heritage
+        .as_ref()
+        .and_then(|heritage| ancestor_from_expression(&heritage.expression))
+        .into_iter()
+        .collect()
+}
+
+/// 继承表达式 → 祖先（裸标识符或静态成员访问的末段；括号 / 非空断言透传）。
+fn ancestor_from_expression(expression: &Expression<'_>) -> Option<Ancestor> {
+    match expression {
+        Expression::Identifier(identifier) => Some(Ancestor {
+            namespace: None,
+            name: identifier.name.to_string(),
+        }),
+        Expression::StaticMemberExpression(member) => Some(Ancestor {
+            namespace: expression_name(&member.object),
+            name: member.property.name.to_string(),
+        }),
+        Expression::ParenthesizedExpression(parenthesized) => {
+            ancestor_from_expression(&parenthesized.expression)
+        }
+        Expression::TSNonNullExpression(non_null) => ancestor_from_expression(&non_null.expression),
+        _ => None,
+    }
+}
+
+/// 表达式 → 单段名字（命名空间限定词的来源）。
+fn expression_name(expression: &Expression<'_>) -> Option<String> {
+    match expression {
+        Expression::Identifier(identifier) => Some(identifier.name.to_string()),
+        Expression::StaticMemberExpression(member) => Some(member.property.name.to_string()),
+        _ => None,
+    }
+}
+
+/// `TSTypeName` → 祖先（限定名取右段作名字、左段作命名空间）。
+fn ancestor_from_type_name(name: &TSTypeName<'_>) -> Option<Ancestor> {
+    match name {
+        TSTypeName::IdentifierReference(identifier) => Some(Ancestor {
+            namespace: None,
+            name: identifier.name.to_string(),
+        }),
+        TSTypeName::QualifiedName(qualified) => Some(Ancestor {
+            namespace: Some(type_name(&qualified.left)),
+            name: qualified.right.name.to_string(),
+        }),
+        TSTypeName::ThisExpression(_) => None,
+    }
+}
+
+/// 顶层 import 绑定（具名 / 默认 / 命名空间；只供继承解析）。
+fn collect_import_bindings(
+    import: &ImportDeclaration<'_>,
+    imports: &mut BTreeMap<String, ImportBinding>,
+) {
+    let specifier = import.source.value.to_string();
+    let Some(specifiers) = &import.specifiers else {
+        return;
+    };
+    for item in specifiers {
+        match item {
+            ImportDeclarationSpecifier::ImportSpecifier(item) => {
+                let Some(imported) = module_export_name(&item.imported) else {
+                    continue;
+                };
+                imports.insert(
+                    item.local.name.to_string(),
+                    ImportBinding {
+                        imported: Some(imported),
+                        namespace: false,
+                        specifier: specifier.clone(),
+                    },
+                );
+            }
+            ImportDeclarationSpecifier::ImportDefaultSpecifier(item) => {
+                imports.insert(
+                    item.local.name.to_string(),
+                    ImportBinding {
+                        imported: None,
+                        namespace: false,
+                        specifier: specifier.clone(),
+                    },
+                );
+            }
+            ImportDeclarationSpecifier::ImportNamespaceSpecifier(item) => {
+                imports.insert(
+                    item.local.name.to_string(),
+                    ImportBinding {
+                        imported: None,
+                        namespace: true,
+                        specifier: specifier.clone(),
+                    },
+                );
+            }
+        }
+    }
 }
 
 /// 导出形态分派的三态产出（**导出形态单一分派点的结果类型**）。
@@ -252,14 +557,18 @@ fn collect_declaration(
             file,
             out,
         ),
-        Declaration::TSInterfaceDeclaration(interface) => push_type(
-            interface.id.name.to_string(),
-            ApiSymbolKind::Type,
-            SymbolFace::Type,
-            line_of(source, interface.span.start as usize),
-            file,
-            out,
-        ),
+        Declaration::TSInterfaceDeclaration(interface) => {
+            let name = interface.id.name.to_string();
+            push_type(
+                name.clone(),
+                ApiSymbolKind::Type,
+                SymbolFace::Type,
+                line_of(source, interface.span.start as usize),
+                file,
+                out,
+            );
+            out.extend(interface_members(interface, &name, source, file));
+        }
         Declaration::TSEnumDeclaration(item) => push_type(
             item.id.name.to_string(),
             ApiSymbolKind::Enum,
@@ -415,15 +724,86 @@ fn push_class(class: &Class<'_>, name: String, source: &str, file: &str, out: &m
         file,
         out,
     );
+    out.extend(class_members(class, &name, source, file));
+}
+
+/// class 的公共成员函数（own；继承展开在闭包层以派生 owner 克隆，见
+/// [`crate::api::extract`]）。
+fn class_members(class: &Class<'_>, name: &str, source: &str, file: &str) -> Vec<ApiSymbol> {
+    let mut members = Vec::new();
     for element in &class.body.body {
         match element {
-            ClassElement::MethodDefinition(method) => push_method(method, &name, source, file, out),
+            ClassElement::MethodDefinition(method) => {
+                push_method(method, name, source, file, &mut members)
+            }
             ClassElement::PropertyDefinition(property) => {
-                push_function_field(property, &name, source, file, out)
+                push_function_field(property, name, source, file, &mut members)
             }
             _ => {}
         }
     }
+    members
+}
+
+/// interface 的公共成员函数：方法签名 + 内联函数类型的属性签名。
+///
+/// interface 方法天然无 body，故不与 class 的「无 body 即抽象 / 重载、不进公共面」
+/// 同判；getter / setter / computed / 数据属性不进成员面（与 class 的口径一致）。
+fn interface_members(
+    interface: &TSInterfaceDeclaration<'_>,
+    name: &str,
+    source: &str,
+    file: &str,
+) -> Vec<ApiSymbol> {
+    let mut members = Vec::new();
+    for signature in &interface.body.body {
+        match signature {
+            TSSignature::TSMethodSignature(method) => {
+                if method.computed || method.kind != TSMethodSignatureKind::Method {
+                    continue;
+                }
+                let Some(member) = member_name(&method.key) else {
+                    continue;
+                };
+                push_signature(
+                    member,
+                    &method.params,
+                    method.return_type.as_deref(),
+                    false,
+                    line_of(source, method.span.start as usize),
+                    Some(name),
+                    file,
+                    &mut members,
+                );
+            }
+            TSSignature::TSPropertySignature(property) => {
+                if property.computed {
+                    continue;
+                }
+                let Some(member) = member_name(&property.key) else {
+                    continue;
+                };
+                let Some(annotation) = &property.type_annotation else {
+                    continue;
+                };
+                let TSType::TSFunctionType(function) = &annotation.type_annotation else {
+                    continue;
+                };
+                push_signature(
+                    member,
+                    &function.params,
+                    Some(&function.return_type),
+                    false,
+                    line_of(source, property.span.start as usize),
+                    Some(name),
+                    file,
+                    &mut members,
+                );
+            }
+            _ => {}
+        }
+    }
+    members
 }
 
 /// class 实例 / 静态方法（含构造器）→ 成员函数符号。
@@ -551,11 +931,15 @@ fn push_type(
 
 /// 类名（匿名类退化为空串——仍如实入表，不猜名字）。
 fn class_name(class: &Class<'_>) -> String {
+    class_name_opt(class).unwrap_or_default()
+}
+
+/// 类名（匿名类 → `None`；继承元数据不猜名字）。
+fn class_name_opt(class: &Class<'_>) -> Option<String> {
     class
         .id
         .as_ref()
         .map(|identifier| identifier.name.to_string())
-        .unwrap_or_default()
 }
 
 /// 类声明行号。

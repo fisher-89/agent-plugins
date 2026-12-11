@@ -2538,6 +2538,262 @@ fn extract_element闭包同名成员不同owner不合并() {
     );
 }
 
+/// 正向（继承链）：同文件 `extends` 深链的公共成员克隆为派生 class 的成员；
+/// private 成员不随行；own / 近祖先同名优先。
+#[test]
+fn extract_element继承链同文件父类成员() {
+    let temp = TempDir::new("heritage-class-same-file");
+    temp.write(
+        "views/index.ts",
+        "\
+export class A {
+  constructor() {}
+  a(): void {}
+}
+export class B extends A {
+  b(): void {}
+}
+export class Widget extends B {
+  own(): void {}
+  private hidden(): void {}
+}
+",
+    );
+
+    let elements = [element("App.Frontend.Views", &["views/"])];
+    let symbols = extract_element(temp.root(), &elements, &elements[0], "views/index.ts");
+    let count = |owner: &str, name: &str| {
+        symbols
+            .iter()
+            .filter(|symbol| {
+                symbol.kind == ApiSymbolKind::Function
+                    && symbol.owner.as_deref() == Some(owner)
+                    && symbol.name == name
+            })
+            .count()
+    };
+    for inherited in ["new", "a", "b", "own"] {
+        assert_eq!(
+            count("Widget", inherited),
+            1,
+            "Widget 继承/自有成员 `{inherited}` 恰一条：{symbols:?}"
+        );
+    }
+    assert_eq!(count("A", "a"), 1, "祖先自己的成员仍在集");
+    assert_eq!(count("B", "b"), 1, "中间祖先自己的成员仍在集");
+    assert_eq!(count("Widget", "hidden"), 0, "private 成员不继承");
+}
+
+/// 正向（继承链）：跨文件具名 import 的父类——父类未被入口导出也在继承解析射程内。
+#[test]
+fn extract_element继承链跨文件import父类() {
+    let temp = TempDir::new("heritage-class-import");
+    temp.write("views/index.ts", "export { Widget } from './widget';\n");
+    temp.write(
+        "views/widget.ts",
+        "import { Base } from './base';\nexport class Widget extends Base {\n  own(): void {}\n}\nexport class Other extends Base {\n  other(): void {}\n}\n",
+    );
+    temp.write(
+        "views/base.ts",
+        "export class Base {\n  run(): boolean { return true; }\n}\n",
+    );
+
+    let elements = [element("App.Frontend.Views", &["views/"])];
+    let symbols = extract_element(temp.root(), &elements, &elements[0], "views/index.ts");
+    let inherited = symbols
+        .iter()
+        .find(|symbol| symbol.name == "run")
+        .unwrap_or_else(|| panic!("import 父类成员未继承：{symbols:?}"));
+    assert_eq!(inherited.owner.as_deref(), Some("Widget"));
+    assert_eq!(
+        inherited.file, "views/base.ts",
+        "继承成员保留定义文件（base.ts 未被入口导出）"
+    );
+    assert!(
+        symbols
+            .iter()
+            .all(|symbol| !(symbol.name == "run" && symbol.owner.as_deref() == Some("Base"))),
+        "未被导出的父类不产自己的成员：{symbols:?}"
+    );
+    assert!(
+        symbols
+            .iter()
+            .all(|symbol| symbol.owner.as_deref() != Some("Other")),
+        "具名名单外的派生类的继承成员 MUST NOT 虚增：{symbols:?}"
+    );
+}
+
+/// 正向（继承链）：interface `extends` 链的成员复制到派生 interface。
+#[test]
+fn extract_element接口extends链成员() {
+    let temp = TempDir::new("heritage-interface");
+    temp.write(
+        "views/index.ts",
+        "\
+export interface Base {
+  run(): boolean;
+}
+export interface Widget extends Base {
+  own(): void;
+}
+",
+    );
+
+    let elements = [element("App.Frontend.Views", &["views/"])];
+    let symbols = extract_element(temp.root(), &elements, &elements[0], "views/index.ts");
+    let run = symbols
+        .iter()
+        .find(|symbol| symbol.name == "run" && symbol.owner.as_deref() == Some("Widget"))
+        .unwrap_or_else(|| panic!("interface 继承成员缺失：{symbols:?}"));
+    assert_eq!(run.kind, ApiSymbolKind::Function);
+    assert_eq!(run.returns, ApiType::Bool);
+}
+
+/// 边界（`implements` 不提供实现）：interface 声明的方法不因为 class `implements` 它
+/// 就成为 class 的成员——实现必须来自 class body 或 `extends` 链。
+#[test]
+fn extract_element_implements不入继承链() {
+    let temp = TempDir::new("heritage-implements");
+    temp.write(
+        "views/index.ts",
+        "\
+export interface I {
+  run(): void;
+}
+export class Widget implements I {
+  own(): void {}
+}
+",
+    );
+
+    let elements = [element("App.Frontend.Views", &["views/"])];
+    let symbols = extract_element(temp.root(), &elements, &elements[0], "views/index.ts");
+    assert!(
+        symbols
+            .iter()
+            .all(|symbol| !(symbol.name == "run" && symbol.owner.as_deref() == Some("Widget"))),
+        "`implements` MUST NOT 把 interface 方法记成 class 成员：{symbols:?}"
+    );
+    assert!(
+        symbols
+            .iter()
+            .any(|symbol| symbol.name == "run" && symbol.owner.as_deref() == Some("I")),
+        "interface 自身成员仍按 owner = I 在集"
+    );
+}
+
+/// 正向（别名）：继承成员随 class 别名同步改 owner（与 own 成员同一规则）。
+#[test]
+fn extract_element继承成员随别名同步owner() {
+    let temp = TempDir::new("heritage-alias");
+    temp.write(
+        "views/index.ts",
+        "export { Widget as Renamed } from './widget';\n",
+    );
+    temp.write(
+        "views/widget.ts",
+        "\
+export class Base {
+  run(): void {}
+}
+export class Widget extends Base {}
+",
+    );
+
+    let elements = [element("App.Frontend.Views", &["views/"])];
+    let symbols = extract_element(temp.root(), &elements, &elements[0], "views/index.ts");
+    assert!(
+        symbols
+            .iter()
+            .any(|symbol| symbol.name == "run" && symbol.owner.as_deref() == Some("Renamed")),
+        "继承成员 owner 跟随别名：{symbols:?}"
+    );
+}
+
+/// 边界（type-only）：`export type { Widget }` 只留类型含义，继承成员不随行。
+#[test]
+fn extract_element继承成员不随type_only() {
+    let temp = TempDir::new("heritage-type-only");
+    temp.write(
+        "views/index.ts",
+        "export type { Widget } from './widget';\n",
+    );
+    temp.write(
+        "views/widget.ts",
+        "\
+export class Base {
+  run(): void {}
+}
+export class Widget extends Base {}
+",
+    );
+
+    let elements = [element("App.Frontend.Views", &["views/"])];
+    let symbols = extract_element(temp.root(), &elements, &elements[0], "views/index.ts");
+    assert!(
+        symbols.iter().all(|symbol| symbol.name != "run"),
+        "type-only 面 MUST NOT 带成员：{symbols:?}"
+    );
+    let widget = symbols
+        .iter()
+        .find(|symbol| symbol.name == "Widget")
+        .expect("Widget 类型面保留");
+    assert_eq!(widget.face, SymbolFace::Type);
+}
+
+/// 正向（barrel）：父类经 `export { Base } from './base'` 中转，继承解析沿 re-export 链
+/// 找到声明（与入口具名名单互不干扰）。
+#[test]
+fn extract_element继承链经barrel解析父类() {
+    let temp = TempDir::new("heritage-barrel");
+    temp.write("views/index.ts", "export { Widget } from './barrel';\n");
+    temp.write(
+        "views/barrel.ts",
+        "export { Widget } from './widget';\nexport { Base } from './base';\n",
+    );
+    temp.write(
+        "views/widget.ts",
+        "import { Base } from './barrel';\nexport class Widget extends Base {}\n",
+    );
+    temp.write(
+        "views/base.ts",
+        "export class Base {\n  run(): void {}\n}\n",
+    );
+
+    let elements = [element("App.Frontend.Views", &["views/"])];
+    let symbols = extract_element(temp.root(), &elements, &elements[0], "views/index.ts");
+    assert!(
+        symbols
+            .iter()
+            .any(|symbol| symbol.name == "run" && symbol.owner.as_deref() == Some("Widget")),
+        "barrel 中转的父类成员未继承：{symbols:?}"
+    );
+}
+
+/// 正向（default 导出）：`import Base from './base'` + `export default class Base` 的
+/// 祖先解析走 default_declaration。
+#[test]
+fn extract_element继承链解析default导出父类() {
+    let temp = TempDir::new("heritage-default");
+    temp.write(
+        "views/index.ts",
+        "import Base from './base';\nexport class Widget extends Base {}\n",
+    );
+    temp.write(
+        "views/base.ts",
+        "export default class Base {\n  run(): void {}\n}\n",
+    );
+
+    let elements = [element("App.Frontend.Views", &["views/"])];
+    let symbols = extract_element(temp.root(), &elements, &elements[0], "views/index.ts");
+    assert!(
+        symbols
+            .iter()
+            .any(|symbol| symbol.name == "run" && symbol.owner.as_deref() == Some("Widget")),
+        "default 导出父类成员未继承：{symbols:?}"
+    );
+}
+
 /// 边界（AC-3）：同一输入连续两次调用 ⇒ 逐字段相等（零哈希序依赖）；顺序同时与「精确
 /// 名单与通配等价」用例互证。
 #[test]
