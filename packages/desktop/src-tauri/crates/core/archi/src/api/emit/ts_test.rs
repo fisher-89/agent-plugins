@@ -2383,7 +2383,8 @@ fn render构造器interface正例() {
 }
 
 /// 正向（class 渲染单项产出）：仅 `x-constructor` ⇒ 构造器 interface 只有 `new` 一行；
-/// 仅 `x-static` ⇒ 无 `new`、逐成员一行；实例 interface 始终先出（空面为 `{}`）。
+/// 仅 `x-static` ⇒ **补隐式零参 `new`**（TS 未声明构造器时语言自动提供零参构造）再逐成员
+/// 一行；实例 interface 始终先出（空面为 `{}`）。
 #[test]
 fn render构造器interface单项产出() {
     let constructor_only = render_types(
@@ -2401,18 +2402,37 @@ fn render构造器interface单项产出() {
     );
     assert!(
         statics_only.contains(
-            "export interface StoreConstructor {\n  open (): Store;\n  default_path (): string;\n}\n"
+            "export interface StoreConstructor {\n  new (): Store;\n  open (): Store;\n  default_path (): string;\n}\n"
         ),
-        "仅 static ⇒ 构造器 interface 无 new：\n{statics_only}"
+        "仅 static ⇒ 隐式零参 new 在首、逐成员一行：\n{statics_only}"
+    );
+    assert_eq!(
+        statics_only.matches("  new (").count(),
+        1,
+        "零参 new 恰一行（显式构造缺省时补隐式）：\n{statics_only}"
     );
     assert!(
         statics_only.contains("export interface Store {}\n"),
         "实例 interface 始终在先：\n{statics_only}"
     );
+
+    let explicit = render_types(
+        r##"{"Store": {"type": "object", "x-class": true, "x-constructor": {"x-function": {"params": [{"name": "path", "schema": {"type": "string"}}]}}, "x-static": {"open": {"x-function": {"params": [], "returns": {"$ref": "#/$defs/Store"}}}}}}"##,
+    );
+    assert!(
+        explicit.contains("  new (path: string): Store;\n  open (): Store;\n"),
+        "显式构造在场 ⇒ 不补隐式零参 new：\n{explicit}"
+    );
+    assert_eq!(
+        explicit.matches("  new (").count(),
+        1,
+        "显式与隐式不同时出现：\n{explicit}"
+    );
 }
 
 /// 边界（class 渲染的零成员面）：无 ctor / static 的 `x-class` ⇒ **零**构造器 interface
-/// （空 interface 是幽灵类型）；非 class 的 object 条目同样零 `<名>Constructor`。
+/// （空 interface 是幽灵类型；隐式零参 `new` 只随 `x-static` 在场补齐）；非 class 的
+/// object 条目同样零 `<名>Constructor`。
 #[test]
 fn render零成员class零构造器interface() {
     for definition in [

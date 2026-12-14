@@ -290,6 +290,12 @@ fn interface_block(
 /// 构造器 interface（仅当有 `new` 或 `x-static` 时产出）。值由手写 `.ts` 提供，故不产同名
 /// `declare const`。
 ///
+/// **隐式零参构造**：`x-constructor` 缺省而 `x-static` 在场时，构造器 interface 仍补
+/// `new (): <C>`——TS class 未声明构造器时语言自动提供零参构造，这条隐式形态不写进
+/// interface 就约束不到手写值（`const <C>: <C>Constructor = class { … }` 可声明带参构造
+/// 而绕开契约）。仅静态、无静态的零成员 class 维持零构造器 interface（空 interface 是
+/// 幽灵类型）。
+///
 /// 数据字段键恒为 wire 名、原样出现；方法 / `x-static` 键是符号键，同样原样出现——
 /// schema 键即目标语言的源码标识符，渲染器不做跨语言大小写转换。函数类型别名 `<F>`
 /// 是唯一派生名（PascalCase，伴生名），由操作段产出。
@@ -306,12 +312,16 @@ fn class_blocks(
             parameter_list(function, common)
         ));
     }
-    for (member, value) in object
+    let statics: Vec<(&String, &Value)> = object
         .get(X_STATIC)
         .and_then(Value::as_object)
         .into_iter()
         .flatten()
-    {
+        .collect();
+    if constructor.is_empty() && !statics.is_empty() {
+        constructor.push_str(&format!("  new (): {name};\n"));
+    }
+    for (member, value) in statics {
         let function = function_of(value);
         constructor.push_str(&format!(
             "  {member} ({}): {};\n",
@@ -319,8 +329,8 @@ fn class_blocks(
             return_text(function, common)
         ));
     }
-    // 无 `x-constructor` 且无 `x-static` ⇒ 不产构造器 interface（空 interface 是幽灵
-    // 类型：没有 `new` / 静态可定型，手写值也无从标注）。
+    // 仅当有 `x-static` 时上面已补隐式零参构造；两者皆无 ⇒ 零构造器 interface
+    // （空 interface 是幽灵类型：没有 `new` / 静态可定型，手写值也无从标注）。
     if constructor.is_empty() {
         return instance_block;
     }
