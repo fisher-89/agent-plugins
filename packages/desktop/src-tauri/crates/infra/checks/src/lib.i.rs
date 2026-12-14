@@ -101,6 +101,10 @@ pub struct FileTestReport {
     pub mutation_score: Option<f64>,
     /// 突变计数。
     pub mutation_counts: Option<MutationCountsView>,
+    /// 本 change 编辑集是否含该文件；空 = 无法判定（如归档 change 读不到基础提交），此时不按未变更过滤。
+    pub changed: Option<bool>,
+    /// 归属模块 FQN（架构模型最长前缀归属）；无主 / 模型不可读为空——文件按此分组。
+    pub module: Option<String>,
 }
 
 /// 单 suite 报告视图：身份、用例计数、覆盖与突变判定、逐文件行；单个 suite 的子报告损坏只让本 suite 带错误，不阻断其余。

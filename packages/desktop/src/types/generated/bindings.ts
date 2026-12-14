@@ -2221,6 +2221,13 @@ export type FileTestReport = {
 	/**  突变得分（`None` = 无可判突变体 / 该文件不在突变报告） */
 	mutationScore: number | null,
 	mutationCounts: MutationCountsView | null,
+	/**
+	 *  本 change 编辑集是否含该文件（命令层用 vcs 取数后回填；`None` = 无法判定，
+	 *  例如归档 change 的主仓 diff 读不到基础提交）
+	 */
+	changed: boolean | null,
+	/**  归属模块 FQN（命令层用架构模型回填；无主 / 模型不可读为 `None`） */
+	module: string | null,
 };
 
 /**

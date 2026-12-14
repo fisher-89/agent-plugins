@@ -4787,3 +4787,90 @@ fn 测试报告_空态与异常分流() {
         "summary 非法 → Err（读失败不伪装空态）"
     );
 }
+
+/// 变更集与模块归属回填：真实 git 仓库的编辑集命中文件 → `changed = Some(true)`；
+/// 架构模型把 `src/` 归到 `App` → `module = Some("App")`；未编辑的排在变更集外。
+#[test]
+fn 测试报告_变更集与模块归属回填() {
+    let env = Env::new("test-report-annotate");
+    env.as_git_repo();
+    let app = app_with(&env);
+    let root = env.ws_root.path().to_path_buf();
+    let git = |args: &[&str]| {
+        let output = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&root)
+            .args(args)
+            .output()
+            .expect("git 拉起失败");
+        assert!(
+            output.status.success(),
+            "git {} 失败: {}",
+            args.join(" "),
+            String::from_utf8_lossy(&output.stderr)
+        );
+    };
+    // 模型 + 已跟踪源文件（先提交基线，再改动进编辑集）
+    fs::create_dir_all(root.join(".dev-team/architecture/graph/model")).expect("建模型目录");
+    fs::write(
+        root.join(".dev-team/architecture/graph/model/01-app.toml"),
+        "[element.\"App\"]\nkind = \"package\"\npath = [\"./src/\"]\nentry = \"none\"\n",
+    )
+    .expect("写模型");
+    fs::create_dir_all(root.join("src")).expect("建源码目录");
+    fs::write(root.join("src/a.ts"), "export const a = 1;\n").expect("写源码");
+    git(&["add", "-A"]);
+    git(&["commit", "-m", "baseline"]);
+    fs::write(root.join("src/a.ts"), "export const a = 2;\n").expect("改源码");
+
+    let store = store_of(&app, &env.root());
+    seed_active(store.as_ref(), "annotate");
+    let change_dir = env.change_dir("annotate");
+    let reports = foundation::layout::change_test_reports_in(&change_dir);
+    fs::create_dir_all(reports.join("rust")).expect("建报告目录");
+    fs::write(
+        reports.join("summary.json"),
+        r#"{"phase":"test-execution","command":"c","timestamp":"2026-12-11T07:49:32Z",
+            "duration_seconds":1.0,"total":2,"passed":2,"failed":0,"skipped":0,
+            "conclusion":"pass","problems":[],
+            "plans":[{"id":"rust","framework":"rust","root":"src-tauri","path":"reports/test/rust"}],
+            "findings":[]}"#,
+    )
+    .expect("写 summary");
+    fs::write(
+        reports.join("rust/report.json"),
+        r#"{"framework":"rust","root":"src-tauri","timestamp":"2026-12-11T07:49:32Z",
+            "exit_code":0,"duration_ms":1.0,
+            "summary":{"total":2,"passed":2,"failed":0,"skipped":0},
+            "error_cases":[],"test_files":[],
+            "source_files":[
+              {"file":"src/a.ts","coverage":{"lines":100.0,"branches":null,"functions":null}},
+              {"file":"src/other.ts","coverage":{"lines":50.0,"branches":null,"functions":null}}
+            ],
+            "coverage":{"pass":true,"measured":{"lines":75.0,"branches":null,"functions":null},
+            "thresholds":{"lines":85.0,"branches":75.0,"functions":80.0}}}"#,
+    )
+    .expect("写 report");
+
+    let report = get_change_test_report(
+        app.state::<WorkspaceStores>(),
+        env.root(),
+        "annotate".to_owned(),
+    )
+    .expect("读取应成功")
+    .expect("报告在位");
+
+    let files = &report.plans[0].files;
+    let a = files
+        .iter()
+        .find(|file| file.file == "src/a.ts")
+        .expect("命中 a.ts");
+    assert_eq!(a.changed, Some(true), "已改动文件在变更集内");
+    assert_eq!(a.module.as_deref(), Some("App"), "src/ 归属 App");
+    let other = files
+        .iter()
+        .find(|file| file.file == "src/other.ts")
+        .expect("命中 other.ts");
+    assert_eq!(other.changed, Some(false), "未改动文件在变更集外");
+    assert_eq!(other.module.as_deref(), Some("App"));
+}

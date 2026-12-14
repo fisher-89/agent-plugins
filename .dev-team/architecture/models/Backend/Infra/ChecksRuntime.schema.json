@@ -93,9 +93,11 @@
         "file": { "type": "string", "description": "工作区相对 POSIX 路径（归一不中时保留报告原样）。" },
         "coverage": { "anyOf": [{ "$ref": "#/$defs/FileCoverageView" }, { "type": "null" }], "description": "覆盖计数。" },
         "mutationScore": { "type": ["number", "null"], "description": "突变得分（百分点）。" },
-        "mutationCounts": { "anyOf": [{ "$ref": "#/$defs/MutationCountsView" }, { "type": "null" }], "description": "突变计数。" }
+        "mutationCounts": { "anyOf": [{ "$ref": "#/$defs/MutationCountsView" }, { "type": "null" }], "description": "突变计数。" },
+        "changed": { "type": ["boolean", "null"], "description": "本 change 编辑集是否含该文件；空 = 无法判定（如归档 change 读不到基础提交），此时不按未变更过滤。" },
+        "module": { "type": ["string", "null"], "description": "归属模块 FQN（架构模型最长前缀归属）；无主 / 模型不可读为空——文件按此分组。" }
       },
-      "required": ["file", "coverage", "mutationScore", "mutationCounts"]
+      "required": ["file", "coverage", "mutationScore", "mutationCounts", "changed", "module"]
     },
     "PlanTestReport": {
       "type": "object",

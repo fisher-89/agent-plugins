@@ -1362,6 +1362,8 @@ export const FileTestReportSchema = z.strictObject({
 	get coverage() { return FileCoverageViewSchema.nullable(); },
 	get mutationScore() { return z.number().nullable().nullable(); },
 	get mutationCounts() { return MutationCountsViewSchema.nullable(); },
+	get changed() { return z.boolean().nullable(); },
+	get module() { return z.string().nullable(); },
 });
 
 export const FileTreeMarkSchema = z.union([z.literal("elementRoot"), z.literal("member"), z.literal("containsElements"), z.literal("none")]);

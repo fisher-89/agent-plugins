@@ -112,6 +112,11 @@ pub struct FileTestReport {
     /// 突变得分（`None` = 无可判突变体 / 该文件不在突变报告）
     pub mutation_score: Option<f64>,
     pub mutation_counts: Option<MutationCountsView>,
+    /// 本 change 编辑集是否含该文件（命令层用 vcs 取数后回填；`None` = 无法判定，
+    /// 例如归档 change 的主仓 diff 读不到基础提交）
+    pub changed: Option<bool>,
+    /// 归属模块 FQN（命令层用架构模型回填；无主 / 模型不可读为 `None`）
+    pub module: Option<String>,
 }
 
 /// suite 用例计数视图。
@@ -201,6 +206,28 @@ pub fn read_change_test_report(
 
 fn conclusion_word(conclusion: Conclusion) -> String {
     conclusion.as_str().to_owned()
+}
+
+impl ChangeTestReport {
+    /// 回填「是否本次变更」与「归属模块」两列。
+    ///
+    /// `changed` 是变更编辑集（工作区相对 POSIX 路径）；缺席表示取不到（归档
+    /// 主仓 diff 读不到基础提交等），此时该列整列留空而非全判 false。`owner` 按
+    /// 文件路径给出模块 FQN；本函数只做映射，不重算归属。
+    pub fn annotate(
+        &mut self,
+        changed: Option<&[String]>,
+        mut owner: impl FnMut(&str) -> Option<String>,
+    ) {
+        let changed: Option<std::collections::BTreeSet<&str>> =
+            changed.map(|files| files.iter().map(String::as_str).collect());
+        for plan in &mut self.plans {
+            for file in &mut plan.files {
+                file.changed = changed.as_ref().map(|set| set.contains(file.file.as_str()));
+                file.module = owner(&file.file);
+            }
+        }
+    }
 }
 
 /// 单 suite 读取：`report.json` 失败只让本 suite 带 `error`，其余照常。
@@ -359,6 +386,8 @@ fn merge_files(
             coverage: None,
             mutation_score: None,
             mutation_counts: None,
+            changed: None,
+            module: None,
         });
         slot.coverage = entry.coverage.as_ref().map(FileCoverageView::from);
     }
@@ -369,6 +398,8 @@ fn merge_files(
             coverage: None,
             mutation_score: None,
             mutation_counts: None,
+            changed: None,
+            module: None,
         });
         slot.mutation_score = mutation_score(&entry.measured);
         slot.mutation_counts = Some(MutationCountsView::from(&entry.measured));

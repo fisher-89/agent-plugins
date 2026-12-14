@@ -320,3 +320,52 @@ fn 读面_路径归一大小写不敏与反斜杠() {
         "反斜杠 + 大小写差异（App vs app）仍归一到 suite 相对"
     );
 }
+
+/// annotate：变更集与模块归属按文件回填；变更集缺席时该列整列 `None`。
+#[test]
+fn annotate_回填变更范围与模块归属() {
+    let fixture = Fixture::new();
+    seed_full(&fixture);
+    let mut report = read_change_test_report(&fixture.change_dir(), Some(&fixture.exec_root()))
+        .expect("读取成功")
+        .expect("报告在位");
+
+    let changed = vec!["src/a.ts".to_owned(), "src/c.ts".to_owned()];
+    report.annotate(Some(&changed), |file| {
+        if file.starts_with("src/") {
+            Some("App.Front".to_owned())
+        } else {
+            None
+        }
+    });
+
+    let js = &report.plans[0];
+    let rows: Vec<(&str, Option<bool>, Option<&str>)> = js
+        .files
+        .iter()
+        .map(|file| (file.file.as_str(), file.changed, file.module.as_deref()))
+        .collect();
+    assert_eq!(
+        rows,
+        vec![
+            ("src/a.ts", Some(true), Some("App.Front")),
+            ("src/b.ts", Some(false), Some("App.Front")),
+            ("src/c.ts", Some(true), Some("App.Front")),
+        ],
+        "变更集按文件命中，模块按归属回填"
+    );
+    assert_eq!(
+        report.plans[1].files[0].changed,
+        Some(false),
+        "rust suite 的文件不在变更集"
+    );
+
+    report.annotate(None, |_| None);
+    assert!(
+        report.plans[0]
+            .files
+            .iter()
+            .all(|file| file.changed.is_none()),
+        "变更集缺席 → 整列 null（不误判为未变更）"
+    );
+}

@@ -46,6 +46,32 @@ change 详情页右栏 SHALL 在「流程 / 架构」之外提供第三个并行
 - **WHEN** change 已归档且报告树位于 archive 树的日期前缀目录下
 - **THEN** 按 id 寻址仍命中并正常读取
 
+### Requirement: 仅展示本次变更触及的文件并按模块分组
+
+文件行 SHALL 只保留**本 change 编辑集**内的文件（编辑集经 `ArchiveVcsPort::change_edit_set` 取数，与突变门禁同一入口、同一基准），并 SHALL 按**归属模块**分组呈现：组头为该文件的架构元素 FQN（最长前缀归属，读报告同一执行根的架构模型），组按 FQN 字典序、无主文件归末组「（未归属模块）」。
+
+变更集取数失败或归档 change 读不到基础提交时，该列 SHALL 为 `null`（而非全判未变更）——此时退回展示报告全量文件，并在 suite 卡内明示「无法判定本次变更范围」。架构模型不可读时 `module` 全部为 `null`，文件落「未归属模块」组，MUST NOT 因此隐藏文件。筛选后无任何文件时 SHALL 呈「本次变更未触及报告中的任何文件」空态，MUST NOT 留空卡。
+
+#### Scenario: 只留变更文件
+
+- **WHEN** 报告含 10 个文件，本 change 编辑集只触及其中 2 个
+- **THEN** 文件表只呈现这 2 行；其余 8 行不出现
+
+#### Scenario: 按模块分组
+
+- **WHEN** 变更文件分属 `Backend.Core.Checks` 与 `Desktop.Views.Changes.Report` 两元素，另有一个无主文件
+- **THEN** 文件表出两个模块组头（按 FQN 字典序）+ 末尾无主组，文件行各自归组
+
+#### Scenario: 变更范围不可知
+
+- **WHEN** 归档 change 的编辑集取数失败（无基础提交可比）
+- **THEN** 文件行 `changed` 为 `null`，页面展示报告全量文件，并在卡内提示无法判定变更范围
+
+#### Scenario: 全被过滤时的空态
+
+- **WHEN** 本 change 未触及报告中的任何文件
+- **THEN** 页签呈「本次变更未触及报告中的任何文件」，不渲染空 suite 卡
+
 ### Requirement: 逐文件覆盖与突变合并
 
 逐文件行 SHALL 为「覆盖文件 ∪ 突变文件」的并集：`source_files[]` 提供覆盖计数，工具原始突变报告提供逐文件突变计数（`mutation.json` 只有汇总，MUST NOT 作为逐文件来源）。两侧路径 SHALL 先归一到**工作区相对 POSIX 路径**再按同一键合并：覆盖侧绝对路径按「执行根 + suite root」前缀剥离，失败时按 `/<suite root>/` 子串回退（归档 / 旧 worktree 路径），大小写不敏感；突变侧为 suite 相对（Stryker）或 workspace 相对（cargo-mutants）。归一不中时保留 POSIX 化原串，MUST NOT 静默丢行。
@@ -91,5 +117,7 @@ change 详情页右栏 SHALL 在「流程 / 架构」之外提供第三个并行
 | `src/commands/changes/mod.rs` | IPC 命令 | `get_change_test_report(root, id) -> Result<Option<ChangeTestReport>, String>`；blank root / 未知 id / 无报告 → `Ok(None)`；命令体落 `store_task` 阻塞池 |
 | `src/commands/mod.rs` | 登记面 | `all_commands!` 尾部追加 `get_change_test_report`（既有前缀零位移） |
 | `src/views/changes/hooks/use-change-test-report.ts`（新） | 取数 hook | 依赖 `[root, id, revision]` + 手动刷新 tick；`loading` / `error` / `report` |
-| `src/views/changes/report/change-test-report-panel.tsx`（新） | 页签主体 | 顶栏（时间 / 结论 / 过滤 / 刷新）+ suite 卡列表；空态 / 错误态 / 执行中提示 |
+| `src/views/changes/report/change-test-report-panel.tsx`（新） | 页签主体 | 顶栏（时间 / 结论 / 过滤 / 刷新，`ReportToolbar`）+ suite 卡列表；文件按 `module` 分组（`groupByModule` / `ModuleTable`）；变更范围可知时只留 `changed === true`；空态 / 错误态 / 执行中提示 |
+| `src/commands/changes/mod.rs`（`annotate_report`） | 变更集与归属回填 | 编辑集经 `ArchiveVcsPort::change_edit_set(anchor, "HEAD")` 取数（`anchor` = 执行根，缺省回落页面 root）；归属经 `archi::dto::graph_view` + `OwnerIndex::owner_of`；任一取数失败降级为 `None`，不阻断报告读取 |
+| `crates/infra/checks/src/report_view.rs`（`ChangeTestReport::annotate`） | 回填入口 | 变更集转 `BTreeSet` 后逐文件命中；`owner` 回调按文件给出模块 FQN；`changed = None` 时整列留空 |
 | `src/views/changes/change-detail-view.tsx` | 第三页签与重取键 | `DetailTabs` 增 `tests` 页签；`testReportRevision` 只取两道门禁步身份与收口时刻 |
