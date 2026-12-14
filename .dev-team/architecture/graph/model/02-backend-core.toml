@@ -67,8 +67,7 @@ summary = "通知词表与扇出点（渠道中立，零基础设施依赖）"
 from = "Backend.Core.Archi"
 to = "Backend.Core.Foundation"
 desc = "模型目录与架构域相对路径派生"
-apis = ["archi_graph_model_dir", "archi_models_dir"]
-types = ["CancelFlag"]
+apis = ["CancelFlag", "archi_graph_model_dir", "archi_models_dir"]
 
 [[relation]]
 from = "Backend.Core.Checks"
@@ -113,7 +112,7 @@ types = ["ArchiveOutcome", "ArchiveStageOutcome", "BacktrackInput", "BacktrackOp
 from = "Backend.Core.Workflow"
 to = "Backend.Core.Agent"
 desc = "相位表的模型档位取自会话词表"
-types = ["ModelLevel"]
+apis = ["ModelLevel"]
 
 [[relation]]
 from = "Backend.Core.Workflow"
