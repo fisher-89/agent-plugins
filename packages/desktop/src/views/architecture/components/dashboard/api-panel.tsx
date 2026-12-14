@@ -51,17 +51,11 @@ function Shell({ children }: { children: React.ReactNode }): React.JSX.Element {
   );
 }
 
-/** 第 0 层摘要（常显）：一句话判读 + 路径与体量 + 逐形状计数徽章。 */
+/** 第 0 层摘要（常显）：逐形状计数徽章。 */
 function SummaryLayer({ asset }: { asset: ArchiInterfaceAsset }): React.JSX.Element {
   const shapes = Object.entries(asset.categories);
   return (
     <div className="flex flex-col gap-1" data-testid="archi-api-summary">
-      <div className="text-[13px]">{asset.abstract}</div>
-      {/* 体量恒出、路径可缺（派生不出路径是 DTO 的合法形态）：不补占位字面量，也不隐藏体量 */}
-      <div className="break-all font-mono text-[11px] text-muted-foreground">
-        {asset.path === null ? '' : `${asset.path} · `}
-        {asset.bytes} B
-      </div>
       {shapes.length > 0 && (
         <div className="flex flex-wrap gap-1">
           {shapes.map(([shape, count]) => (

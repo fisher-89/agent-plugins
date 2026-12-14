@@ -308,7 +308,7 @@ apis 非空          实线
 - **三组 = 接口键名的三类**：**操作**（`ops`，`properties` 里带 `x-function` 的键）/ **类型**（`types`，`$defs` 的非透传键）/ **透传**（`reexports`，`$defs` 的透传键）。组序 SHALL 为 操作 → 类型 → 透传；某组为空则整组不渲（MUST NOT 渲「0 个」的空组，也 MUST NOT 为某组补占位行）。
 - **依赖方向恒为入向**：名字右侧的依赖角标 SHALL 由模型关系反查得出——取 `relations` 中 `to === 本元素 FQN` 的声明，**按名字同时合并 `relation.apis` 与 `relation.types`**（消费侧种类决定名字落哪张清单，与目标符号在接口资产里的组别无关；同一个 op 名可能被不同关系声明进 `types`，类型名同理）。计数 SHALL 为去重后的声明者元素数，MUST NOT 计关系条数。反查 MUST NOT 读 schema 里的 `$ref`：`$ref` 是接口内部的引用关系，**任何 `$ref` 都不等同于模块依赖声明**。
 - **反查 SHALL 单点**：名字 → 声明者清单的映射 SHALL 由一个零 IO 纯函数给出（`relations` 过滤 + 按两张清单摊平，零命令、确定性序 = 声明者 FQN 字典序、同名跨两张清单不串表）；组件 MUST NOT 内联第二份过滤逻辑，也 MUST NOT 让「计数」与「列清单」走两套取法。
-- **四层形态与缺省折叠**：第 0 层摘要 SHALL 常显（后端 `abstract` 一句话判读 + 文件 `path` 与 `bytes` + `categories` 逐形状计数徽章，形状按 `categories` 键的字典序）；第 1 层组 SHALL **缺省折叠**，第 2 层名字行下的模块清单 SHALL 再折一层（首屏只出摘要与三个组的计数——一个 schema 可能有二三十个操作；组展开后出名字列表，名字行点开才出模块清单）。折叠交互 SHALL 复用元素树同款折叠原语（同一款图标与 ghost 按钮），MUST NOT 引入新交互范式。
+- **四层形态与缺省折叠**：第 0 层摘要 SHALL 常显（`categories` 逐形状计数徽章，形状按 `categories` 键的字典序；摘要层 MUST NOT 重复出 `abstract` / `path` / `bytes`——正常态这三项不在本分段呈现）；第 1 层组 SHALL **缺省折叠**，第 2 层名字行下的模块清单 SHALL 再折一层（首屏只出摘要与三个组的计数——一个 schema 可能有二三十个操作；组展开后出名字列表，名字行点开才出模块清单）。折叠交互 SHALL 复用元素树同款折叠原语（同一款图标与 ghost 按钮），MUST NOT 引入新交互范式。
 - **模块行即聚焦入口**：模块名 SHALL 经既有 FQN 短名单点（`lib/fqn` 的 `shortName`）相对本元素收窄、全 FQN 进 `title`；点击 SHALL 只触发一次聚焦切换（与左栏元素树 / 文件树的聚焦同一语义：改父级持有的聚焦覆盖态），MUST NOT 引发任何取数。
 - **四态早退，判据全部读现成字段**：① 取数中且载荷未回 → 「读取中」；② 取数失败 → 行内错误原文（失败只落本分段，MUST NOT 波及画布与左栏）；③ `present === false` → 一行 `abstract`；④ `present` 为真但三组全空 → 一行 `abstract`。③ 与 ④ MUST NOT 分支成不同渲染（「不可解析」与「留白」在载荷里**同形**：三数组皆空、`present` 皆真，唯一区分手段是 `abstract` 的文案，判别已由后端给出，本能力 MUST NOT 新增字面量判据）。
 - **不按 `api.status` 分叉**：`api = none` 而 `<叶段>.schema.json` 在盘属越界态，分段 SHALL 照渲、照报事实（与 `desktop-archi-contract-panel`「元素信息面板契约段」的「不按 `api.status` 分叉」同一口径）。
@@ -318,7 +318,7 @@ apis 非空          实线
 #### Scenario: 摘要常显、三组按计数呈现
 
 - **WHEN** 聚焦一个 schema 在盘、`ops` 有 3 项、`types` 有 5 项、`reexports` 有 2 项的元素并切到「公共面」
-- **THEN** 第 0 层呈后端 `abstract`（如「含透传」）+ 文件路径与字节数 + 每个 `categories` 形状一枚计数徽章；三组标题呈「操作 (3)」「类型 (5)」「透传 (2)」；首屏零名字行（组缺省折叠）
+- **THEN** 第 0 层呈每个 `categories` 形状一枚计数徽章；三组标题呈「操作 (3)」「类型 (5)」「透传 (2)」；首屏零名字行（组缺省折叠）
 
 #### Scenario: 组与名字两层折叠，点开才渲
 
@@ -374,7 +374,7 @@ apis 非空          实线
 | `src/views/architecture/components/dashboard/tree-column.tsx` | 左栏三视图 | base-ui `Tabs`（`TabsList` 携 `data-testid="archi-tree-mode"` 与 `role="group"`，三枚 `TabsTrigger` 声明序**元素 / 文件 / 契约**，`options` 与 `TabsTrigger` 同源）切换 `ElementTree` / `FileTree`（`desktop-archi-file-tree`）/ `ContractPanel`（`desktop-archi-contract-panel`）；三视图共用同一栏位，切换 MUST NOT 改变栏宽或触发图 / 面板重取数；缺省渲元素树 ⇒ `FileTree` 不挂载、`archi_file_tree` 零调用 |
 | `src/views/architecture/components/dashboard/architecture-node.tsx` | 右栏面板 + 分段视图 | `Card`：`CardHeader` 两态互斥（`ModelInfo` ⇄ `RelationInfo`）；`CardContent`（`data-testid="archi-canvas"`）为 base-ui `Tabs` 三段（文档 / 接口 / 关系图）：文档段按本元素 `api` 三路径（仅非空项）挂 `FileViewerBlock`；接口段占位；关系图段挂 `NodeRelationGraph`。右栏另取一次 `useArchiModule` 供文档段路径（与面板同 hook / 同载荷） |
 | `src/views/architecture/components/graph/node-relation-graph.tsx` | xyflow 画布 | `useRelationGraph` 给出分区 / 关系三桶后装配 `toNodes` / `toEdges`：节点类型 `focus` / `child` / `sibling` / `zone`，邻域边为 `curve` 类型（普通贝塞尔曲线 + 自绘箭头）、子元素依赖边为 `insideDependency` 类型；只读交互选项（禁拖 / 禁连 / 禁滚轮缩放 / 初视口适配全图，`minZoom = 0.5`）；漂移取数失败行内提示（`archi-drift-error`）且 MUST NOT 阻断图渲染 |
-| `src/views/architecture/components/graph/use-relation-graph.ts` | 邻域布局（纯布局，零 IO） | `useRelationGraph(graph, focus) -> { zones, relations }`：邻域分 `inside` / `incoming` / `outgoing` 三桶；子元素在卡片内由 d3-force 静态迭代定位；入 / 出边成员按竖列错位（徽章 160×36、行距 40、分区留白 30）；三分区横排居中（区间 120）；结果按 `(graph, focus)` 缓存 |
+| `src/views/architecture/components/graph/use-relation-graph.ts` | 邻域布局（纯布局，零 IO） | `useRelationGraph(graph, focus) -> { zones, relations }`：邻域分 `inside` / `incoming` / `outgoing` 三桶；子元素在卡片内由 d3-force 静态迭代定位；内部直线边做确定性几何避让——近平行且法向间距小于净空的两条边（不含同端点扇出、不含 X 形交叉）沿法向对推开，同时兜住圆节点最小圆心距；入 / 出边成员按竖列错位（徽章 160×36、行距 40、分区留白 30）；三分区横排居中（区间 120）；结果按 `(graph, focus)` 缓存 |
 | `src/views/architecture/components/graph/element-node.tsx` | 画布节点视图 | `CardNode`（聚焦卡片）/ `CircleNode`（直接子元素圆点）/ `BadgeNode`（邻域成员徽章）/ `ZoneNode`（入 / 出边虚线分区，含标题）；四类均挂 `data-testid="archi-canvas-node"` 与隐形把手 |
 | `src/views/architecture/lib/drift-marks.ts` | 报告 → 边标记纯函数 | `driftMarks(report, graph) -> ArchiGraph`：只读 `observations` / `suppressed` 两段、按 `(from, to)` 命中边；MUST NOT 派生节点标记（节点标记不呈现）；零判定、零 IO、无渲染依赖 |
 | `src/views/architecture/hooks/use-archi-drift.ts` | 漂移取数 | 经 `archi_drift(root, mode)` 显式取数（挂载 / 根切换 / 手动刷新三触发，零 watch 零轮询）；`mode` 由挂载点给定（A=`full` / B=`incremental`）；取数失败同时清空 `report` 与已载键（旧报告 MUST NOT 冒充本次结论）；返回 `report` / `loading` / `error` |

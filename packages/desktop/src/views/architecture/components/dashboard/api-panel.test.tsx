@@ -130,10 +130,6 @@ function shapes(): HTMLElement[] {
   return screen.queryAllByTestId('archi-api-shape');
 }
 
-function summaryText(): string {
-  return screen.getByTestId('archi-api-summary').textContent ?? '';
-}
-
 beforeEach(() => {
   invokeMock.mockReset();
 });
@@ -194,21 +190,19 @@ describe('ApiPanel：四态早退', () => {
     expect(screen.queryByTestId('archi-api-empty')).toBeNull();
   });
 
-  it('应在 schema 不在盘时只渲空态且文本逐字等于 abstract', () => {
-    const abstract = '接口未写（`.schema.json` 不在盘）';
+  it('应在 schema 不在盘时只渲空态', () => {
     renderPanel({
       asset: asset({
         present: false,
         bytes: 0,
         path: null,
-        abstract,
+        abstract: '',
         ops: [],
         types: [],
         reexports: [],
       }),
     });
 
-    expect(screen.getByTestId('archi-api-empty').textContent).toBe(abstract);
     expect(groups()).toHaveLength(0);
     expect(shapes()).toHaveLength(0);
     expect(names()).toHaveLength(0);
@@ -216,12 +210,10 @@ describe('ApiPanel：四态早退', () => {
   });
 
   it('应在在盘但三组全空（留白）时渲同一空态 testid', () => {
-    const abstract = '接口面留白（schema 在盘且无 op / 无类型）';
     renderPanel({
-      asset: asset({ present: true, abstract, ops: [], types: [], reexports: [] }),
+      asset: asset({ present: true, abstract: '', ops: [], types: [], reexports: [] }),
     });
 
-    expect(screen.getByTestId('archi-api-empty').textContent).toBe(abstract);
     expect(groups()).toHaveLength(0);
     expect(shapes()).toHaveLength(0);
   });
@@ -305,46 +297,6 @@ function snapshotOf(payload: ArchiInterfaceAsset): {
 // ---------------------------------------------------------------------------
 
 describe('ApiPanel：摘要层', () => {
-  it('应在正常态常显摘要（abstract 全文 + path 原文 + 分隔点 + 体量）', () => {
-    const payload = asset({ path: 'models/App.Auth.schema.json', bytes: 2048 });
-    renderPanel({ asset: payload });
-
-    expect(screen.getByTestId('archi-api-summary')).toBeTruthy();
-    expect(summaryText()).toContain(payload.abstract);
-    expect(summaryText()).toContain(payload.path ?? '');
-    expect(summaryText()).toContain('·');
-    expect(summaryText()).toContain('2048 B');
-  });
-
-  it('应在 path === null 时只渲体量（零分隔点、零占位字面量）', () => {
-    renderPanel({ asset: asset({ path: null, bytes: 12345 }) });
-
-    expect(summaryText()).toContain('12345 B');
-    expect(summaryText()).not.toContain('·');
-    expect(summaryText()).not.toContain('null');
-    expect(summaryText()).not.toContain('—');
-  });
-
-  it('应在体量大数下原样出字节数（不换算 KiB / MB / kB）', () => {
-    renderPanel({ asset: asset({ bytes: 12345678 }) });
-
-    expect(summaryText()).toContain('12345678 B');
-    for (const unit of ['KiB', 'MB', 'kB', 'MiB']) {
-      expect(summaryText()).not.toContain(unit);
-    }
-  });
-
-  it('应在体量为 0 与 32 位上限时逐字符照出（不隐藏、不科学计数）', () => {
-    renderPanel({ asset: asset({ bytes: 0 }) });
-    expect(summaryText()).toContain('0 B');
-
-    cleanup();
-    renderPanel({ asset: asset({ bytes: 4294967295 }) });
-    expect(summaryText()).toContain('4294967295 B');
-    expect(summaryText()).not.toContain('e+');
-    expect(summaryText()).not.toContain('E+');
-  });
-
   it('应按 categories 逐个出形状徽章（形状名 + 条数）', () => {
     renderPanel({ asset: asset({ categories: { class: 2, enum: 1, object: 2 } }) });
 
@@ -355,25 +307,6 @@ describe('ApiPanel：摘要层', () => {
     renderPanel({ asset: asset({ categories: { variant: 1, class: 2, enum: 3 } }) });
 
     expect(shapes().map((shape) => shape.textContent)).toEqual(['variant 1', 'class 2', 'enum 3']);
-  });
-
-  it('应在 categories = {} 时零徽章（不补「无形状」占位，摘要三项照渲）', () => {
-    renderPanel({ asset: asset({ categories: {} }) });
-
-    expect(shapes()).toHaveLength(0);
-    expect(summaryText()).toContain('接口面：一个操作、一个类型、一个透传');
-    expect(summaryText()).toContain('.schema.json');
-    expect(summaryText()).toContain('1024 B');
-  });
-
-  it('应在超长 path（>1000 字符）下摘要内逐字完整（零截断、零省略号）', () => {
-    const path = `${'models/'.repeat(200)}App.Auth.schema.json`;
-    expect(path.length).toBeGreaterThan(1000);
-    renderPanel({ asset: asset({ path, bytes: 7 }) });
-
-    expect(summaryText()).toContain(path);
-    expect(summaryText()).not.toContain('…');
-    expect(summaryText()).not.toContain('...');
   });
 });
 

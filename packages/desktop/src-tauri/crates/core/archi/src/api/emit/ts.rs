@@ -133,11 +133,11 @@ pub fn render(
 /// 同名声明因此合法。类型面要一并对外时写 `export type <T> = apiGen.<T>;`——同一模块
 /// 里一个类型面一个值面互不冲突。
 const USAGE_LINES: [&str; 5] = [
-    "实现文件用 `import type * as apiGen from '<本模块>'` 引入类型（具名 type 导入会与同名 `export const` 合并冲突）",
-    "类型面一并对外时写 `export type <T> = apiGen.<T>;`（与同名 `export const` 并存，一类型面一值面）",
-    "class（有构造 / 静态）手写 `export const <C>: apiGen.<C>Constructor = class { … };`",
-    "class（无构造 / 静态）手写 `export const <C> = class implements apiGen.<C> { … };`",
-    "function 手写 `export const <f>: apiGen.<F> = …;`",
+    "实现文件用 `import type * as apiGen from '<本模块>'` 引入类型",
+    "导出类型 `export type <T> = apiGen.<T>;`",
+    "定义class（有构造 / 静态） `export const <C>: apiGen.<C>Constructor = class { … };`",
+    "定义class（无构造 / 静态） `export const <C> = class implements apiGen.<C> { … };`",
+    "定义function `export const <f>: apiGen.<F> = …;`",
 ];
 
 /// 渲染主体（本文件 [`render`] 的唯一实现）：形态与透传查表由调用方给。

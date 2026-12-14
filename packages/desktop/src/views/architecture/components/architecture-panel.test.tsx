@@ -919,7 +919,7 @@ describe('正常态：缺省 1-hop 渲染面', () => {
     expect(props.edges).toHaveLength(6);
   });
 
-  it('应只在声明了 API 的边中点落标记点（清单经 aria-label 全量可读）', async () => {
+  it('应只在邻域曲线边中点落标记点（内部直线边无数字，清单经 aria-label 全量可读）', async () => {
     const graph = hubGraph();
     graph.relations[0] = { ...graph.relations[0], apis: ['Token', 'Session'] };
     graph.relations.push({ ...relation('Svc.A', 'Svc.B', '子模块依赖'), apis: ['Cache'] });
@@ -929,14 +929,13 @@ describe('正常态：缺省 1-hop 渲染面', () => {
     await waitFor(() => expect(screen.getByTestId('rf__node-Svc')).toBeTruthy());
     await measureNodes();
 
-    // 7 条关系里仅两条声明了 API（曲线边 / 直线边各一），未声明的边不落标记
-    await waitFor(() => expect(screen.getAllByTestId('archi-edge-label')).toHaveLength(2));
-    const labels = screen
-      .getAllByTestId('archi-edge-label')
-      .map((marker) => marker.getAttribute('aria-label'));
-    expect(labels).toContain('声明 API（2）：Token、Session');
-    expect(labels).toContain('声明 API（1）：Cache');
-    for (const marker of screen.getAllByTestId('archi-edge-label')) {
+    // 两条声明了 API 的关系里，只有邻域曲线边落标记；内部直线边（Svc.A → Svc.B）不落数字
+    await waitFor(() => expect(screen.getAllByTestId('archi-edge-label')).toHaveLength(1));
+    const markers = screen.getAllByTestId('archi-edge-label');
+    expect(markers.map((marker) => marker.getAttribute('aria-label'))).toEqual([
+      '声明 API（2）：Token、Session',
+    ]);
+    for (const marker of markers) {
       expect(marker.style.left).not.toBe('');
       expect(marker.style.top).not.toBe('');
     }
@@ -3051,9 +3050,6 @@ describe('右栏公共面分段：挂载与取数纪律（AC-2 / AC-5）', () =>
     await awaitModuleDetail();
 
     const panel = await openApiSection();
-    expect(within(panel).getByTestId('archi-api-summary').textContent).toContain(
-      API_ASSET.abstract ?? '',
-    );
     expect(
       within(panel)
         .queryAllByTestId('archi-api-group')

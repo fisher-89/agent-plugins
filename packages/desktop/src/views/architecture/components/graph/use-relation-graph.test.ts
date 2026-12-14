@@ -186,6 +186,89 @@ describe('力导权重：边界形态', () => {
   });
 });
 
+describe('内部边避让', () => {
+  /** 确定性伪随机稠密图：12 个子元素、约半数元素对之间一条依赖边。 */
+  function denseGraph(): ArchiGraph {
+    let seed = 12345;
+    const random = () => {
+      seed = (seed * 16807) % 2147483647;
+      return (seed - 1) / 2147483646;
+    };
+    const fqns = Array.from({ length: 12 }, (_, index) => `App.N${`${index}`.padStart(2, '0')}`);
+    const relations: ArchiRelation[] = [];
+    for (let i = 0; i < fqns.length; ++i) {
+      for (let j = i + 1; j < fqns.length; ++j) {
+        if (random() < 0.55) relations.push(relation(fqns[i], fqns[j]));
+      }
+    }
+    return graph(['App', ...fqns], relations);
+  }
+
+  /** 两条无共同端点、近平行（夹角正弦 < 0.3）且法向间距 < 12 的边：返回最大间距缺口。 */
+  function worstOverlap(context: Context): number {
+    const segments = context.relations.inside.map((edge) => ({
+      ends: [edge.from, edge.to],
+      source: positionOf(context, edge.from),
+      target: positionOf(context, edge.to),
+    }));
+    let worst = 0;
+    for (let i = 0; i < segments.length; ++i) {
+      for (let j = i + 1; j < segments.length; ++j) {
+        const left = segments[i];
+        const right = segments[j];
+        // 同点扇出（含反向的一对）属正常发散，不参与重叠判定
+        if (right.ends.some((fqn) => left.ends.includes(fqn))) continue;
+        const dx = left.target.x - left.source.x;
+        const dy = left.target.y - left.source.y;
+        const length = Math.hypot(dx, dy);
+        const otherDx = right.target.x - right.source.x;
+        const otherDy = right.target.y - right.source.y;
+        const otherLength = Math.hypot(otherDx, otherDy);
+        if (Math.abs(dx * otherDy - dy * otherDx) / (length * otherLength) >= 0.3) continue;
+        const ux = dx / length;
+        const uy = dy / length;
+        const nX = -uy;
+        const nY = ux;
+        const offset =
+          ((right.source.x - left.source.x) * nX +
+            (right.source.y - left.source.y) * nY +
+            (right.target.x - left.source.x) * nX +
+            (right.target.y - left.source.y) * nY) /
+          2;
+        const startA =
+          (right.source.x - left.source.x) * ux + (right.source.y - left.source.y) * uy;
+        const startB =
+          (right.target.x - left.source.x) * ux + (right.target.y - left.source.y) * uy;
+        if (Math.max(startA, startB) < 0 || Math.min(startA, startB) > length) continue;
+        worst = Math.max(worst, 12 - Math.abs(offset));
+      }
+    }
+    return worst;
+  }
+
+  it('应把近平行贴太近的边推开（法向间距不小于净空）', () => {
+    expect(worstOverlap(layout(denseGraph()))).toBeLessThan(0.5);
+  });
+
+  it('应保持圆节点最小圆心距（推开边不得把两个圆压到一起）', () => {
+    const nodes = layout(denseGraph()).zones.inside.nodes;
+    let closest = Infinity;
+    for (let i = 0; i < nodes.length; ++i) {
+      for (let j = i + 1; j < nodes.length; ++j) {
+        closest = Math.min(closest, Math.hypot(nodes[i].x - nodes[j].x, nodes[i].y - nodes[j].y));
+      }
+    }
+    expect(closest).toBeGreaterThanOrEqual(28);
+  });
+
+  it('应在只有一条边时不扰动布局（避让只在两条边以上生效）', () => {
+    const input = graph(['App', 'App.A', 'App.B'], [relation('App.A', 'App.B')]);
+    const context = layout(input);
+    expect(Number.isFinite(positionOf(context, 'App.A').x)).toBe(true);
+    expect(distance(context, 'App.A', 'App.B')).toBeGreaterThan(0);
+  });
+});
+
 describe('力导几何与作用域回归', () => {
   /** 源文件全文（vitest 以包根为 cwd，`src/**` 为稳定相对面）。 */
   function sourceOf(): string {

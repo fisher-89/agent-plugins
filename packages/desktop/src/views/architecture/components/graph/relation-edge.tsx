@@ -127,7 +127,6 @@ export function StraightEdge({
   target,
   markerEnd,
   style,
-  data,
 }: EdgeProps<Edge<ArchiEdgeData>>) {
   const sourceNode = useInternalNode(source);
   const targetNode = useInternalNode(target);
@@ -192,12 +191,6 @@ export function StraightEdge({
         path={edgePath}
         markerEnd={markerEnd || `url(#${customMarkerId})`}
         style={style}
-      />
-      <EdgeLabel
-        x={(startX + endX) / 2}
-        y={(startY + endY) / 2}
-        color={strokeColor}
-        apis={data?.apis ?? []}
       />
     </>
   );
