@@ -128,8 +128,8 @@ types = ["ArchiCheckOutcome", "ArchiCheckRunner", "ArtifactGenerateOutcome", "Ar
 from = "Backend.Infra.ChecksRuntime"
 to = "Backend.Core.Checks"
 desc = "结论聚合复用报告语义"
-apis = ["build_mutation_block", "build_summary_report", "check_integrity", "coverage_meets_thresholds", "derive_plan_id", "diagnose_findings", "is_reusable", "match_glob", "merge_mutation_blocks", "parse_coverage", "parse_coverage_measured", "parse_istanbul_results", "parse_junit", "parse_spec_report", "try_expand_braces"]
-types = ["CaseSummary", "Conclusion", "CoverageBlock", "CoverageFormat", "CoverageMeasured", "CoverageThresholds", "FileCoverageEntry", "MutationBlock", "MutationMeasured", "MutationSegReport", "MutationTool", "SourceFileEntry", "SubReport", "SummaryReport", "TestCaseResult", "TestCaseStatus"]
+apis = ["build_mutation_block", "build_summary_report", "check_integrity", "coverage_meets_thresholds", "derive_plan_id", "diagnose_findings", "is_reusable", "match_glob", "merge_mutation_blocks", "mutation_score", "parse_cargo_mutants_seg_files", "parse_coverage", "parse_coverage_measured", "parse_istanbul_results", "parse_junit", "parse_spec_report", "parse_stryker_seg_files", "try_expand_braces"]
+types = ["CaseSummary", "Conclusion", "CoverageBlock", "CoverageFormat", "CoverageMeasured", "CoverageThresholds", "FileCoverageEntry", "FileMutationEntry", "MutationBlock", "MutationMeasured", "MutationSegReport", "MutationTool", "SourceFileEntry", "SubReport", "SummaryReport", "TestCaseResult", "TestCaseStatus"]
 
 [[relation]]
 from = "Backend.Infra.ChecksRuntime"

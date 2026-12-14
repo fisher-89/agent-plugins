@@ -365,6 +365,13 @@ export const commands = {
 	 *  install 失败若发生在关库钩子之后，补一句「库已关闭需重启」的显式提示。
 	 */
 	updateInstall: () => __TAURI_INVOKE<null>("update_install"),
+	/**
+	 *  change 最近一次 test-execution 报告（覆盖 + 突变）的读面：按 change **id**
+	 *  寻址，定位到记录执行根内的 change 目录后读 `reports/test`。无报告 → `None`
+	 *  （「还没跑过」是正常空态）；`summary.json` 非法 / 读失败 → `Err`。单个 suite
+	 *  的子报告损坏由载荷的 `error` 字段行内承载，不拖垮其余 suite。
+	 */
+	getChangeTestReport: (root: string, id: string) => __TAURI_INVOKE<ChangeTestReport | null>("get_change_test_report", { root, id }),
 };
 
 /* Types */
@@ -1563,6 +1570,14 @@ export type AttemptRecord = {
 	decisionSessionId: string | null,
 };
 
+/**  suite 用例计数视图。 */
+export type CaseCountsView = {
+	total: number,
+	passed: number,
+	failed: number,
+	skipped: number,
+};
+
 /**  单模型条目：完整模型原文 + 能力元数据（预填用）+ 模型级 effort 覆盖。 */
 export type CatalogModel = {
 	/**  完整模型原文（可含 `[1m]` 后缀，MUST NOT 另造「后缀位」或第二份裸名） */
@@ -1869,6 +1884,16 @@ export type ChangeSummary = {
 	archivedAt: string | null,
 };
 
+/**  change 测试报告视图（最近一次执行的快照）。 */
+export type ChangeTestReport = {
+	/**  `summary.json` 的生成时刻（ISO；报告缺失时为 `None`） */
+	generatedAt: string | null,
+	conclusion: string | null,
+	durationSeconds: number | null,
+	tests: CaseCountsView,
+	plans: PlanTestReport[],
+};
+
 /**  checklist 检查项。 */
 export type ChecklistItem = {
 	item: string,
@@ -2123,6 +2148,19 @@ export type ExploreScanEntry = {
 	modifiedAt: number | null,
 };
 
+/**  逐文件覆盖视图（camelCase 出线；`None` = 该维度不受支持）。 */
+export type FileCoverageView = {
+	lines: number | null,
+	branches: number | null,
+	functions: number | null,
+	totalLines: number | null,
+	coveredLines: number | null,
+	totalBranches: number | null,
+	coveredBranches: number | null,
+	totalFunctions: number | null,
+	coveredFunctions: number | null,
+};
+
 /**  文件树条目的形态（封闭二值）。 */
 export type FileEntryKind = 
 /**  目录（枚举文件的祖先目录 / 模块根目录 / 缺失的声明根） */
@@ -2173,6 +2211,16 @@ export type FileStat = {
 	modifiedMs: number | null,
 	isFile: boolean,
 	isDir: boolean,
+};
+
+/**  单文件测试结果（覆盖与突变两侧都可能缺席；文件集合 = 两侧并集）。 */
+export type FileTestReport = {
+	/**  工作区相对 POSIX 路径（归一失败时保留工具报告原样） */
+	file: string,
+	coverage: FileCoverageView | null,
+	/**  突变得分（`None` = 无可判突变体 / 该文件不在突变报告） */
+	mutationScore: number | null,
+	mutationCounts: MutationCountsView | null,
 };
 
 /**
@@ -2263,6 +2311,18 @@ export type MutationConfig = {
 	ignorePatterns: string[] | null,
 };
 
+/**  突变计数视图（八类计数 + 总数；与 [`MutationMeasured`] 逐项同口径）。 */
+export type MutationCountsView = {
+	killed: number,
+	survived: number,
+	timeout: number,
+	noCoverage: number,
+	compileError: number,
+	runtimeError: number,
+	ignored: number,
+	total: number,
+};
+
 /**  节点标记（封闭两值；结构错不入标记——结构错一律停摆）。 */
 export type NodeMark = 
 /**  正常（⚪） */
@@ -2350,6 +2410,44 @@ export type NotificationPage = {
 export type PhaseEntry = {
 	phase: string,
 	attempts: AttemptRecord[],
+};
+
+/**  suite 覆盖率判定（scoped measured + 阈值 + 达阈）。 */
+export type PlanCoverageView = {
+	pass: boolean,
+	lines: number | null,
+	branches: number | null,
+	functions: number | null,
+	thresholdLines: number | null,
+	thresholdBranches: number | null,
+	thresholdFunctions: number | null,
+};
+
+/**  suite 突变判定（总分 + 阈值 + 计数）。 */
+export type PlanMutationView = {
+	pass: boolean,
+	score: number | null,
+	threshold: number | null,
+	counts: MutationCountsView,
+};
+
+/**  单 suite 报告视图。 */
+export type PlanTestReport = {
+	/**  plan 目录 id（报告树子目录名） */
+	id: string,
+	framework: string,
+	/**  suite 锚点（相对工作区根） */
+	root: string,
+	timestamp: string | null,
+	tests: CaseCountsView,
+	coverage: PlanCoverageView | null,
+	mutation: PlanMutationView | null,
+	/**  突变报告文件的更新时间（ISO；`None` = 无突变报告） */
+	mutationUpdatedAt: string | null,
+	/**  逐文件行（覆盖 ∪ 突变，按路径排序） */
+	files: FileTestReport[],
+	/**  本 suite 读取失败的原因（行内呈现，不阻断其余 suite） */
+	error: string | null,
 };
 
 /**

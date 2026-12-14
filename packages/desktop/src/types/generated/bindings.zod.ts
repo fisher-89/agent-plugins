@@ -317,6 +317,10 @@ export const argsSchemas = {
 		}); },
 	get "updateInstall"() { return z.strictObject({
 		}); },
+	get "getChangeTestReport"() { return z.strictObject({
+			"root": z.string(),
+			"id": z.string(),
+		}); },
 } as const;
 
 /** 逐命令结果 schema（`Result` 取 Ok 臂；`Option` 出 nullable） */
@@ -394,6 +398,7 @@ export const resultSchemas = {
 	get "updateCheck"() { return z.lazy(() => UpdateInfoSchema).nullable(); },
 	get "updateDownload"() { return z.null(); },
 	get "updateInstall"() { return z.null(); },
+	get "getChangeTestReport"() { return z.lazy(() => ChangeTestReportSchema).nullable(); },
 } as const;
 
 /** 逐命令 `Channel<T>` 形参的信封 schema（键 = 形参名；无 Channel 的命令为空对象） */
@@ -550,6 +555,8 @@ export const channelArgs = {
 			get "onEvent"() { return z.lazy(() => UpdateDownloadEventSchema); },
 		}; },
 	get "updateInstall"() { return {
+		}; },
+	get "getChangeTestReport"() { return {
 		}; },
 } as const;
 export const ActivePhaseSchema = z.strictObject({
@@ -1093,6 +1100,13 @@ export const AttemptRecordSchema = z.strictObject({
 	get decisionSessionId() { return z.string().nullable(); },
 });
 
+export const CaseCountsViewSchema = z.strictObject({
+	get total() { return z.number(); },
+	get passed() { return z.number(); },
+	get failed() { return z.number(); },
+	get skipped() { return z.number(); },
+});
+
 export const CatalogModelSchema = z.strictObject({
 	get value() { return z.string(); },
 	get contextLength() { return z.number().nullable(); },
@@ -1204,6 +1218,14 @@ export const ChangeSummarySchema = z.strictObject({
 	get archivedAt() { return z.string().nullable(); },
 });
 
+export const ChangeTestReportSchema = z.strictObject({
+	get generatedAt() { return z.string().nullable(); },
+	get conclusion() { return z.string().nullable(); },
+	get durationSeconds() { return z.number().nullable().nullable(); },
+	get tests() { return CaseCountsViewSchema; },
+	get plans() { return z.array(PlanTestReportSchema); },
+});
+
 export const ChecklistItemSchema = z.strictObject({
 	get item() { return z.string(); },
 	get pass() { return z.boolean(); },
@@ -1297,6 +1319,18 @@ export const ExploreScanEntrySchema = z.strictObject({
 	get modifiedAt() { return z.number().nullable(); },
 });
 
+export const FileCoverageViewSchema = z.strictObject({
+	get lines() { return z.number().nullable().nullable(); },
+	get branches() { return z.number().nullable().nullable(); },
+	get functions() { return z.number().nullable().nullable(); },
+	get totalLines() { return z.number().nullable(); },
+	get coveredLines() { return z.number().nullable(); },
+	get totalBranches() { return z.number().nullable(); },
+	get coveredBranches() { return z.number().nullable(); },
+	get totalFunctions() { return z.number().nullable(); },
+	get coveredFunctions() { return z.number().nullable(); },
+});
+
 export const FileEntryKindSchema = z.union([z.literal("dir"), z.literal("file")]);
 
 export const FileNodeSchema = z.strictObject({
@@ -1321,6 +1355,13 @@ export const FileStatSchema = z.strictObject({
 	get modifiedMs() { return z.number().nullable(); },
 	get isFile() { return z.boolean(); },
 	get isDir() { return z.boolean(); },
+});
+
+export const FileTestReportSchema = z.strictObject({
+	get file() { return z.string(); },
+	get coverage() { return FileCoverageViewSchema.nullable(); },
+	get mutationScore() { return z.number().nullable().nullable(); },
+	get mutationCounts() { return MutationCountsViewSchema.nullable(); },
 });
 
 export const FileTreeMarkSchema = z.union([z.literal("elementRoot"), z.literal("member"), z.literal("containsElements"), z.literal("none")]);
@@ -1355,6 +1396,17 @@ export const MutationConfigSchema = z.strictObject({
 	get ignorePatterns() { return z.array(z.string()).nullable(); },
 });
 
+export const MutationCountsViewSchema = z.strictObject({
+	get killed() { return z.number(); },
+	get survived() { return z.number(); },
+	get timeout() { return z.number(); },
+	get noCoverage() { return z.number(); },
+	get compileError() { return z.number(); },
+	get runtimeError() { return z.number(); },
+	get ignored() { return z.number(); },
+	get total() { return z.number(); },
+});
+
 export const NodeMarkSchema = z.union([z.literal("none"), z.literal("unfulfilled")]);
 
 export const NotificationSchema = z.strictObject({
@@ -1387,6 +1439,36 @@ export const NotificationPageSchema = z.strictObject({
 export const PhaseEntrySchema = z.strictObject({
 	get phase() { return z.string(); },
 	get attempts() { return z.array(AttemptRecordSchema); },
+});
+
+export const PlanCoverageViewSchema = z.strictObject({
+	get pass() { return z.boolean(); },
+	get lines() { return z.number().nullable().nullable(); },
+	get branches() { return z.number().nullable().nullable(); },
+	get functions() { return z.number().nullable().nullable(); },
+	get thresholdLines() { return z.number().nullable(); },
+	get thresholdBranches() { return z.number().nullable(); },
+	get thresholdFunctions() { return z.number().nullable(); },
+});
+
+export const PlanMutationViewSchema = z.strictObject({
+	get pass() { return z.boolean(); },
+	get score() { return z.number().nullable(); },
+	get threshold() { return z.number().nullable(); },
+	get counts() { return MutationCountsViewSchema; },
+});
+
+export const PlanTestReportSchema = z.strictObject({
+	get id() { return z.string(); },
+	get framework() { return z.string(); },
+	get root() { return z.string(); },
+	get timestamp() { return z.string().nullable(); },
+	get tests() { return CaseCountsViewSchema; },
+	get coverage() { return PlanCoverageViewSchema.nullable(); },
+	get mutation() { return PlanMutationViewSchema.nullable(); },
+	get mutationUpdatedAt() { return z.string().nullable(); },
+	get files() { return z.array(FileTestReportSchema); },
+	get error() { return z.string().nullable(); },
 });
 
 export const ProjectConfigSchema = z.strictObject({

@@ -1413,3 +1413,64 @@ fn 缺采集fail汇总不复用() {
         "error 结论不可复用（既有判定零改动）"
     );
 }
+
+// ---------------------------------------------------------------------------
+// mutation_score 纯函数（逐文件面用）：与 build_mutation_block 同公式，分母 0
+// 时回 None 而非 100.0
+// ---------------------------------------------------------------------------
+
+/// 正向：公式与 build_mutation_block 逐字一致，分母排除 ignored / compileError /
+/// runtimeError。
+#[test]
+fn mutation_score_公式与block一致且排除三类分母() {
+    let measured = MutationMeasured {
+        killed: 80,
+        survived: 10,
+        timeout: 5,
+        no_coverage: 0,
+        compile_error: 2,
+        runtime_error: 0,
+        ignored: 3,
+        total: 100,
+        detected: 85,
+        undetected: 10,
+    };
+    assert_eq!(
+        crate::aggregate::mutation_score(&measured),
+        Some(89.47),
+        "(80+5)/(100-3-2-0) = 89.47"
+    );
+    assert_eq!(
+        crate::aggregate::build_mutation_block(measured, 60.0).score,
+        89.47,
+        "与归并块同一公式（单点）"
+    );
+}
+
+/// 边界：分母为 0（全部 ignored / compileError / runtimeError）→ None，
+/// 而 build_mutation_block 仍按既有承诺回 100.0。
+#[test]
+fn mutation_score_分母为零回None而block回百() {
+    let measured = MutationMeasured {
+        killed: 0,
+        survived: 0,
+        timeout: 0,
+        no_coverage: 0,
+        compile_error: 4,
+        runtime_error: 0,
+        ignored: 2,
+        total: 6,
+        detected: 0,
+        undetected: 0,
+    };
+    assert_eq!(
+        crate::aggregate::mutation_score(&measured),
+        None,
+        "无可判突变体 → None（不显示满分）"
+    );
+    assert_eq!(
+        crate::aggregate::build_mutation_block(measured, 60.0).score,
+        100.0,
+        "汇总块维持既有 100.0 口径"
+    );
+}

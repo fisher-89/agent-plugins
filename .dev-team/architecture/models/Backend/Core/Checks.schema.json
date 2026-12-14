@@ -607,6 +607,21 @@
         }
       },
       "required": ["phase", "command", "timestamp", "duration_seconds", "total", "passed", "failed", "skipped", "conclusion", "problems", "plans"]
+    },
+    "FileMutationEntry": {
+      "type": "object",
+      "description": "逐文件突变计数：单个文件的八类计数与总数。`mutation.json` 归并块只携汇总，逐文件面只能回到工具原始报告取；文件路径为工具报告原样（Stryker 为 suite 相对、cargo-mutants 为 workspace 相对），路径归一归消费面。",
+      "properties": {
+        "file": {
+          "type": "string",
+          "description": "文件路径（工具报告原样）。"
+        },
+        "measured": {
+          "$ref": "#/$defs/MutationMeasured",
+          "description": "该文件计数。"
+        }
+      },
+      "required": ["file", "measured"]
     }
   },
   "properties": {
@@ -676,6 +691,75 @@
           }
         }
       }
+    },
+    "mutation_score": {
+      "x-function": {
+        "owner": "aggregate",
+        "description": "逐文件 / 单块突变得分：与归并块同一公式与分母口径，分母为 0 时回空——逐文件面用空表达「无可判突变体」，MUST NOT 把「一件都没判」显示成满分（归并块仍保留满分承诺）。",
+        "params": [
+          {
+            "name": "measured",
+            "schema": {
+              "$ref": "#/$defs/MutationMeasured"
+            }
+          }
+        ],
+        "returns": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "parse_stryker_seg_files": {
+      "x-function": {
+        "description": "Stryker 原始报告 → 逐文件突变计数：读 `files{}` 的逐 mutant status，未知值计运行错误不丢数据；无突变体的文件不出行（零计数行无意义）。无 `files` 对象即结构非法。",
+        "params": [
+          {
+            "name": "raw",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "returns": {
+          "outcome": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/FileMutationEntry"
+            }
+          }
+        }
+      }
+    },
+    "parse_cargo_mutants_seg_files": {
+      "x-function": {
+        "description": "cargo-mutants `outcomes.json` → 逐文件突变计数：只读真实 `outcomes[]`（既有段解析认的是计数面，给不出逐文件面）；场景为基线 / 失败的条目不是突变体，跳过；无 `outcomes` 数组（中断回读的合成计数面）回空列表而不报错。",
+        "params": [
+          {
+            "name": "raw",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "returns": {
+          "outcome": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/FileMutationEntry"
+            }
+          }
+        }
+      }
+    },
+    "FileMutationEntry": {
+      "$ref": "#/$defs/FileMutationEntry"
     },
     "Conclusion": {
       "$ref": "#/$defs/Conclusion"

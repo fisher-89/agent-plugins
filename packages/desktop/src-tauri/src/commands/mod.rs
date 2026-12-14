@@ -122,6 +122,7 @@ macro_rules! all_commands {
             $crate::commands::updater::update_check,
             $crate::commands::updater::update_download,
             $crate::commands::updater::update_install,
+            $crate::commands::changes::get_change_test_report,
         ]
     };
 }

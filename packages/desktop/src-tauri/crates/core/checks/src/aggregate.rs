@@ -333,18 +333,7 @@ fn coverage_problem(report: &SubReport) -> Option<Problem> {
 /// 100.0；两位舍入），阈值判定 `pass = score >= threshold`。MUST NOT 引入百分比
 /// 平均等新口径。
 pub fn build_mutation_block(measured: MutationMeasured, threshold: f64) -> MutationBlock {
-    let valid = measured
-        .total
-        .saturating_sub(measured.ignored)
-        .saturating_sub(measured.compile_error)
-        .saturating_sub(measured.runtime_error);
-    let score = if valid == 0 {
-        100.0
-    } else {
-        crate::parser::rust::round_two(
-            (measured.killed + measured.timeout) as f64 / valid as f64 * 100.0,
-        )
-    };
+    let score = mutation_score(&measured).unwrap_or(100.0);
     MutationBlock {
         pass: score >= threshold,
         score,
@@ -352,6 +341,29 @@ pub fn build_mutation_block(measured: MutationMeasured, threshold: f64) -> Mutat
         measured,
         overrides: None,
     }
+}
+
+/// 有效分母（剔除 ignored / compileError / runtimeError）。
+fn mutation_valid_count(measured: &MutationMeasured) -> u64 {
+    measured
+        .total
+        .saturating_sub(measured.ignored)
+        .saturating_sub(measured.compile_error)
+        .saturating_sub(measured.runtime_error)
+}
+
+/// score 计算的纯函数形态（两位舍入；分母为 0 → `None`）。
+///
+/// 与 [`build_mutation_block`] 共用同一公式与分母口径——后者在分母为 0 时取
+/// 100.0（汇总块的既有承诺），逐文件面则用 `None` 表达「无可判突变体」，避免
+/// 把「一件都没判」显示成满分。
+pub fn mutation_score(measured: &MutationMeasured) -> Option<f64> {
+    let valid = mutation_valid_count(measured);
+    (valid > 0).then(|| {
+        crate::parser::rust::round_two(
+            (measured.killed + measured.timeout) as f64 / valid as f64 * 100.0,
+        )
+    })
 }
 
 /// 段计数求和归并（段当子报告——计数求和后交 [`build_mutation_block`] 重算

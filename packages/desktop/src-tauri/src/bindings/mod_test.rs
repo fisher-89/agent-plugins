@@ -191,6 +191,7 @@ const COMMAND_WRAPPERS: &[&str] = &[
     "updateCheck",
     "updateDownload",
     "updateInstall",
+    "getChangeTestReport",
 ];
 
 /// 38 条命令的 IPC 命令名（snake_case，invoke 目标；补录口径同上）。
@@ -261,6 +262,7 @@ const COMMAND_NAMES: &[&str] = &[
     "update_check",
     "update_download",
     "update_install",
+    "get_change_test_report",
 ];
 
 /// 全部出线 DTO 类型名（产物 Types 段的 `export type` 全集）。
@@ -383,6 +385,15 @@ const DTO_TYPES: &[&str] = &[
     // 更新域（commands/updater）出线类型
     "UpdateDownloadEvent",
     "UpdateInfo",
+    // 变更详情「测试」页签（desktop-test-report-view）出线类型
+    "ChangeTestReport",
+    "CaseCountsView",
+    "PlanTestReport",
+    "PlanCoverageView",
+    "PlanMutationView",
+    "MutationCountsView",
+    "FileTestReport",
+    "FileCoverageView",
 ];
 
 /// 类型段内逐字段名（顶层字段声明行：缩进后为标识符 + `:` 起头；doc 注释 /
@@ -1253,16 +1264,13 @@ fn command清单补录_app_environment后38条且既有锚点与在册命令保�
     // 合并侧两变更各补录一条（架构页文件树 + agent_answer）：条目数 48 → 50；
     // 其后补 agent_steer（50 → 51）；archi_relation（56 → 57）；通知域五条
     // （57 → 62）；补 get_default_agent_instance（62 → 63）；本变更再补更新域
-    // 三命令（63 → 66，登记序即 all_commands! 末尾，既有前缀零位移）
-    assert_eq!(
-        COMMAND_NAMES.len(),
-        66,
-        "命令清单本变更补录三条（更新域三命令，63 → 66）"
-    );
+    // 三命令（63 → 66，登记序即 all_commands! 末尾，既有前缀零位移）；
+    // 测试页签命令再补一条（66 → 67）
+    assert_eq!(COMMAND_NAMES.len(), 67, "命令清单累计补录（63 → 66 → 67）");
     assert_eq!(
         COMMAND_WRAPPERS.len(),
-        66,
-        "包装清单本变更补录三条（更新域三命令，63 → 66）"
+        67,
+        "包装清单累计补录（63 → 66 → 67）"
     );
     assert!(
         COMMAND_NAMES.contains(&"agent_steer"),
@@ -1275,12 +1283,12 @@ fn command清单补录_app_environment后38条且既有锚点与在册命令保�
     assert_eq!(COMMAND_NAMES.first(), Some(&"list_changes"));
     assert_eq!(
         COMMAND_NAMES.last(),
-        Some(&"update_install"),
-        "尾锚随更新域三命令后移（登记序末尾）"
+        Some(&"get_change_test_report"),
+        "尾锚随测试页签命令后移（登记序末尾）"
     );
     assert_eq!(
         COMMAND_WRAPPERS.last(),
-        Some(&"updateInstall"),
+        Some(&"getChangeTestReport"),
         "包装尾锚同式随动"
     );
     assert!(
@@ -1344,12 +1352,16 @@ fn command清单补录_app_environment后38条且既有锚点与在册命令保�
 /// 条目保持。
 #[test]
 fn dto类型清单零补录_条目数与首尾锚持衡() {
-    assert_eq!(DTO_TYPES.len(), 115, "清单 113 → 115：更新域两出线类型进场");
+    assert_eq!(
+        DTO_TYPES.len(),
+        123,
+        "清单 115 → 123：测试页签八出线类型进场"
+    );
     assert_eq!(DTO_TYPES.first(), Some(&"ActivePhase"), "首锚持衡");
     assert_eq!(
         DTO_TYPES.last(),
-        Some(&"UpdateInfo"),
-        "尾锚随更新域出线类型追加"
+        Some(&"FileCoverageView"),
+        "尾锚随测试页签出线类型追加"
     );
     assert!(
         DTO_TYPES.contains(&"NotificationPage"),
@@ -1948,15 +1960,15 @@ fn 登记面_新命令为清单末条且既有清单零遗漏() {
         "invoke 目标在产物中恰一次"
     );
 
-    // 清单末条随尾部追加随动：更新域三命令登记在默认读取命令之后，
-    // `updateInstall` 因而是末条（既有条目零位移——`appEnvironment` /
-    // `archiDrift` / `readFile` 仍在册且各恰一次，见上）
-    let index = content.find("updateInstall:").expect("包装在场");
+    // 清单末条随尾部追加随动：测试页签命令登记在更新域之后，
+    // `getChangeTestReport` 因而是末条（既有条目零位移——`appEnvironment` /
+    // `archiDrift` / `readFile` / `updateInstall` 仍在册且各恰一次，见上）
+    let index = content.find("getChangeTestReport:").expect("包装在场");
     let tail = &content[index..];
     let line_end = tail.find('\n').expect("包装行有换行");
     assert!(
         tail[line_end + 1..].starts_with("};"),
-        "updateInstall 为清单末条（生成物中其后即对象收尾）"
+        "getChangeTestReport 为清单末条（生成物中其后即对象收尾）"
     );
 
     // 清单是产物的子集：逐条命中（历史缺录的滞后债不在本变更范围）
@@ -2048,7 +2060,8 @@ fn archi命令族在册且既有条目零位移() {
     }
 
     // 尾部追加：新命令位于 `app_environment` 之后且序固定（通知域五条、默认
-    // 读取命令与更新域三命令在本族之后按登记序追加，故尾部清单含 20 条）
+    // 读取命令、更新域三命令与测试页签命令在本族之后按登记序追加，故尾部清单含
+    // 21 条）
     let tail_start = COMMAND_NAMES
         .iter()
         .position(|name| *name == "app_environment")
@@ -2077,6 +2090,7 @@ fn archi命令族在册且既有条目零位移() {
             "update_check",
             "update_download",
             "update_install",
+            "get_change_test_report",
         ],
         "archi 命令尾部追加（既有条目零位移）"
     );
@@ -2540,10 +2554,10 @@ fn 登记面_架构页会话清单命令在册() {
 /// 持衡（漏登记或重复登记即红）。
 #[test]
 fn 登记面_命令总数加三且两清单持衡() {
-    assert_eq!(COMMAND_NAMES.len(), 66, "累计补录后的命令总数（51 → 66）");
+    assert_eq!(COMMAND_NAMES.len(), 67, "累计补录后的命令总数（51 → 67）");
     assert_eq!(
         COMMAND_WRAPPERS.len(),
-        66,
+        67,
         "包装清单条目数与 invoke 清单持衡（一一对应）"
     );
 }
@@ -2692,12 +2706,12 @@ fn archi_drift登记面加一且尾锚随动() {
     );
     assert_eq!(
         COMMAND_NAMES.last(),
-        Some(&"update_install"),
-        "尾锚为更新域末条命令（登记末尾）"
+        Some(&"get_change_test_report"),
+        "尾锚为测试页签命令（登记末尾）"
     );
     assert_eq!(
         COMMAND_WRAPPERS.last(),
-        Some(&"updateInstall"),
+        Some(&"getChangeTestReport"),
         "包装清单同序尾锚"
     );
     // 既有前缀零位移：前 57 条的尾锚仍是通用读命令
@@ -3011,20 +3025,20 @@ fn 登记面_三新命令在两清单与生成物各在册() {
 /// 尾锚随更新域三命令追加落到 `update_install`，既有 57 条前缀零位移。
 #[test]
 fn 登记面_总数五十且尾锚零位移() {
-    assert_eq!(COMMAND_NAMES.len(), 66, "命令清单总数 51 → 66");
+    assert_eq!(COMMAND_NAMES.len(), 67, "命令清单总数 51 → 67");
     assert_eq!(
         COMMAND_WRAPPERS.len(),
-        66,
+        67,
         "包装清单条目数与 invoke 清单持衡（一一对应）"
     );
     assert_eq!(
         COMMAND_NAMES.last(),
-        Some(&"update_install"),
-        "尾锚为更新域末条命令（登记末尾）"
+        Some(&"get_change_test_report"),
+        "尾锚为测试页签命令（登记末尾）"
     );
     assert_eq!(
         COMMAND_WRAPPERS.last(),
-        Some(&"updateInstall"),
+        Some(&"getChangeTestReport"),
         "包装清单同序尾锚"
     );
     assert_eq!(
@@ -3756,12 +3770,12 @@ fn 文件树登记面尾锚零位移() {
     );
     assert_eq!(
         COMMAND_NAMES.last(),
-        Some(&"update_install"),
-        "全量尾锚随默认读取命令追加"
+        Some(&"get_change_test_report"),
+        "全量尾锚随测试页签命令追加"
     );
     assert_eq!(
         COMMAND_WRAPPERS.last(),
-        Some(&"updateInstall"),
+        Some(&"getChangeTestReport"),
         "包装清单全量尾锚同序"
     );
     // archi 段在清单中的相邻序：archi_file_tree 紧跟 archi_drift
@@ -4710,12 +4724,12 @@ fn 通知五命令按登记序追加且既有前缀零位移() {
     );
     assert_eq!(
         COMMAND_NAMES.last(),
-        Some(&"update_install"),
-        "更新域末条为全清单末条"
+        Some(&"get_change_test_report"),
+        "测试页签命令为全清单末条"
     );
     assert_eq!(
         COMMAND_WRAPPERS.last(),
-        Some(&"updateInstall"),
+        Some(&"getChangeTestReport"),
         "包装尾锚同序"
     );
     assert_eq!(

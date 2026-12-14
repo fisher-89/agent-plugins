@@ -449,6 +449,59 @@ fn push_worktree_candidate(candidates: &mut Vec<Option<String>>, worktree: Optio
     }
 }
 
+/// change 最近一次 test-execution 报告（覆盖 + 突变）的读面：按 change **id**
+/// 寻址，定位到记录执行根内的 change 目录后读 `reports/test`。无报告 → `None`
+/// （「还没跑过」是正常空态）；`summary.json` 非法 / 读失败 → `Err`。单个 suite
+/// 的子报告损坏由载荷的 `error` 字段行内承载，不拖垮其余 suite。
+#[tauri::command]
+#[specta::specta]
+pub async fn get_change_test_report(
+    app: AppHandle,
+    root: String,
+    id: String,
+) -> Result<Option<checks_runtime::report_view::ChangeTestReport>, String> {
+    get_change_test_report_with(app, root, id).await
+}
+
+/// [`get_change_test_report`] 的泛型测试缝（冷开落阻塞池；首 poll 判据用）。
+pub(crate) async fn get_change_test_report_with<R: tauri::Runtime>(
+    app: AppHandle<R>,
+    root: String,
+    id: String,
+) -> Result<Option<checks_runtime::report_view::ChangeTestReport>, String> {
+    if is_blank_root(&root) {
+        return Ok(None);
+    }
+    store_task::run_store_task("测试报告读取任务失败", app, move |stores| {
+        get_change_test_report_inner(stores, &root, &id)
+    })
+    .await
+}
+
+/// [`get_change_test_report`] 的领域组装纯函数（测试缝）。
+fn get_change_test_report_inner(
+    stores: &WorkspaceStores,
+    root: &str,
+    id: &str,
+) -> Result<Option<checks_runtime::report_view::ChangeTestReport>, String> {
+    if is_blank_root(root) {
+        return Ok(None);
+    }
+    let Ok(store) = stores.for_root(root) else {
+        return Ok(None); // 开库失败：读命令空结果语义，不进入查询链路
+    };
+    let layout = resolve(Path::new(root));
+    let record = store.find_change_record(id).map_err(|e| e.to_string())?;
+    let Some(record) = record else {
+        return Ok(None);
+    };
+    let Some(location) = locate_change(&layout, record.exec_root(), record.name.as_str()) else {
+        return Ok(None);
+    };
+    let exec_root = record.exec_root().map(Path::new);
+    checks_runtime::report_view::read_change_test_report(&location.dir, exec_root)
+}
+
 #[tauri::command]
 #[specta::specta]
 pub async fn create_change(

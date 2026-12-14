@@ -319,12 +319,28 @@ pub struct SummaryReport {
     pub findings: Option<Vec<String>>,
 }
 
+/// 逐文件突变计数：单个文件的八类计数与总数。`mutation.json` 归并块只携汇总，逐文件面只能回到工具原始报告取；文件路径为工具报告原样（Stryker 为 suite 相对、cargo-mutants 为 workspace 相对），路径归一归消费面。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct FileMutationEntry {
+    /// 文件路径（工具报告原样）。
+    pub file: String,
+    /// 该文件计数。
+    pub measured: MutationMeasured,
+}
+
 // 函数类型别名：消费方需要函数的类型面时 import 本别名（值仍手写 `pub fn`）
 pub type DerivePlanId = fn(&str, &str) -> String;
 pub type MatchGlob = fn(&str, &str) -> bool;
 pub type TryExpandBraces = fn(&str) -> Result<Vec<String>, String>;
+pub type MutationScore = fn(MutationMeasured) -> Option<f64>;
+pub type ParseStrykerSegFiles = fn(&str) -> Result<Vec<FileMutationEntry>, String>;
+pub type ParseCargoMutantsSegFiles = fn(&str) -> Result<Vec<FileMutationEntry>, String>;
 
 // 签名见证：契约与实现的编译期绑定（参数数或类型不符即 E0308）
 const _: DerivePlanId = super::derive_plan_id;
 const _: MatchGlob = super::globmatch::match_glob;
 const _: TryExpandBraces = super::globmatch::try_expand_braces;
+const _: MutationScore = super::aggregate::mutation_score;
+const _: ParseStrykerSegFiles = super::parse_stryker_seg_files;
+const _: ParseCargoMutantsSegFiles = super::parse_cargo_mutants_seg_files;

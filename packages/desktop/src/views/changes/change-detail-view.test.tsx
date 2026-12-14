@@ -20,6 +20,7 @@ import type {
   ArchiElement,
   ArchiInterfaceAsset,
   ArchiModuleDetail,
+  ChangeTestReport,
 } from '../../types/generated/bindings';
 import { ChangeDetailView } from './change-detail-view';
 import { mountMaterials } from './flow/attachments';
@@ -95,6 +96,8 @@ let artifactResults: Record<string, ArtifactEnvelope | null> = {};
 let holdDetail = false;
 /// `archi_graph` reject 注入位（架格页签错误态用例）
 let archiReject: string | null = null;
+/// 测试页签报告 fixture（null = 无报告空态；字符串 = 命令 reject）
+let testReportResult: ChangeTestReport | string | null = null;
 
 /** 架构图 fixture（两元素零关系零诊断）。 */
 const ARCHI_ELEMENTS = [
@@ -192,6 +195,7 @@ interface DetailFixture {
 
 function loadFixture(f: DetailFixture): void {
   archiReject = null;
+  testReportResult = null;
   detailResult = f.detail;
   artifactResults = f.artifacts ?? {};
   holdDetail = f.hold ?? false;
@@ -239,6 +243,10 @@ function detailIpc(command: string, args: Record<string, unknown> = {}): Promise
     return Promise.resolve(moduleDetailOf(ARCHI_ELEMENTS[0].fqn));
   }
   if (command === 'archi_set_gate') return Promise.resolve(null);
+  if (command === 'get_change_test_report') {
+    if (typeof testReportResult === 'string') return Promise.reject(testReportResult);
+    return Promise.resolve(testReportResult);
+  }
   // 通用 Agent 面板面（desktop-change-chat）：发起提前 resolve 的 running 轮行、
   // 清单缺省空页、停止幂等空应答；会话单查 / 转录沿用下方空态（既有用例零发起，
   // 互不影响）
@@ -3760,5 +3768,189 @@ describe('ChangeDetailView：ask 动作面合成（AC-13 / DD11）', () => {
 
     const call = invokeMock.mock.calls.filter(([name]) => name === 'change_flow_answer').at(-1);
     expect(call?.[1]).toEqual({ root: ROOT, id: CHANGE_ID, answer: long });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 测试页签（desktop-test-report-view）：第三页签、按需取数、逐文件面与空态
+// ---------------------------------------------------------------------------
+
+/** 测试报告 fixture：一个 rust suite，覆盖 + 突变各两文件（一文件两侧都有）。 */
+function testReportFixture(): ChangeTestReport {
+  return {
+    generatedAt: '2026-12-11T07:49:32Z',
+    conclusion: 'pass',
+    durationSeconds: 383,
+    tests: { total: 120, passed: 120, failed: 0, skipped: 0 },
+    plans: [
+      {
+        id: 'rust',
+        framework: 'rust',
+        root: 'src-tauri',
+        timestamp: '2026-12-11T07:49:32Z',
+        tests: { total: 120, passed: 120, failed: 0, skipped: 0 },
+        coverage: {
+          pass: true,
+          lines: 96.8,
+          branches: null,
+          functions: 92.3,
+          thresholdLines: 85,
+          thresholdBranches: 75,
+          thresholdFunctions: 80,
+        },
+        mutation: {
+          pass: true,
+          score: 75,
+          threshold: 60,
+          counts: {
+            killed: 3,
+            survived: 1,
+            timeout: 0,
+            noCoverage: 0,
+            compileError: 0,
+            runtimeError: 0,
+            ignored: 0,
+            total: 4,
+          },
+        },
+        mutationUpdatedAt: '2026-12-11T07:52:00Z',
+        files: [
+          {
+            file: 'crates/core/src/x.rs',
+            coverage: {
+              lines: 96.8,
+              branches: null,
+              functions: 92.3,
+              totalLines: 100,
+              coveredLines: 97,
+              totalBranches: null,
+              coveredBranches: null,
+              totalFunctions: 20,
+              coveredFunctions: 18,
+            },
+            mutationScore: 50,
+            mutationCounts: {
+              killed: 1,
+              survived: 1,
+              timeout: 0,
+              noCoverage: 0,
+              compileError: 0,
+              runtimeError: 0,
+              ignored: 0,
+              total: 2,
+            },
+          },
+          {
+            file: 'crates/core/src/y.rs',
+            coverage: null,
+            mutationScore: 100,
+            mutationCounts: {
+              killed: 2,
+              survived: 0,
+              timeout: 0,
+              noCoverage: 0,
+              compileError: 0,
+              runtimeError: 0,
+              ignored: 0,
+              total: 2,
+            },
+          },
+        ],
+        error: null,
+      },
+    ],
+  };
+}
+
+describe('ChangeDetailView：测试页签', () => {
+  it('应呈现三页签（流程 / 架构 / 测试），测试页签缺省不取数', async () => {
+    renderDetail({ detail: detail() });
+    await waitFor(() => expect(screen.getByTestId('detail-tab-flow')).toBeTruthy());
+    expect(screen.getByTestId('detail-tab-architecture')).toBeTruthy();
+    expect(screen.getByTestId('detail-tab-tests')).toBeTruthy();
+    expect(
+      invokeMock.mock.calls.filter(([name]) => name === 'get_change_test_report'),
+    ).toHaveLength(0);
+  });
+
+  it('应在切换页签时取数一次并渲染 suite 汇总与逐文件行', async () => {
+    renderDetail({ detail: detail() });
+    testReportResult = testReportFixture();
+    await waitFor(() => expect(screen.getByTestId('detail-tab-tests')).toBeTruthy());
+
+    fireEvent.click(screen.getByTestId('detail-tab-tests'));
+    await waitFor(() => expect(screen.getByTestId('test-report-plan')).toBeTruthy());
+
+    const plan = screen.getByTestId('test-report-plan');
+    expect(plan.getAttribute('data-plan-id')).toBe('rust');
+    expect(within(plan).getByText('覆盖 达标')).toBeTruthy();
+    expect(within(plan).getByText('突变 达标')).toBeTruthy();
+    const rows = within(plan).getAllByTestId('test-report-file-row');
+    expect(rows).toHaveLength(2);
+    expect(rows[0].textContent).toContain('crates/core/src/x.rs');
+    expect(rows[0].textContent).toContain('96.80%');
+    expect(rows[0].textContent).toContain('50.00%');
+    expect(rows[1].textContent).toContain('100.00%');
+    expect(
+      invokeMock.mock.calls.filter(([name]) => name === 'get_change_test_report'),
+    ).toHaveLength(1);
+  });
+
+  it('应按路径过滤并在无命中时隐藏 suite', async () => {
+    renderDetail({ detail: detail() });
+    testReportResult = testReportFixture();
+    await waitFor(() => expect(screen.getByTestId('detail-tab-tests')).toBeTruthy());
+    fireEvent.click(screen.getByTestId('detail-tab-tests'));
+    await waitFor(() => expect(screen.getByTestId('test-report-plan')).toBeTruthy());
+
+    fireEvent.change(screen.getByTestId('test-report-filter'), {
+      target: { value: 'y.rs' },
+    });
+    await waitFor(() => expect(screen.getAllByTestId('test-report-file-row')).toHaveLength(1));
+
+    fireEvent.change(screen.getByTestId('test-report-filter'), {
+      target: { value: 'nothing-matches' },
+    });
+    await waitFor(() => expect(screen.queryByTestId('test-report-plan')).toBeNull());
+  });
+
+  it('「仅有突变结果」应滤掉无突变计数的文件', async () => {
+    renderDetail({ detail: detail() });
+    testReportResult = testReportFixture();
+    await waitFor(() => expect(screen.getByTestId('detail-tab-tests')).toBeTruthy());
+    fireEvent.click(screen.getByTestId('detail-tab-tests'));
+    await waitFor(() => expect(screen.getByTestId('test-report-plan')).toBeTruthy());
+
+    fireEvent.click(screen.getByTestId('test-report-mutation-only'));
+    await waitFor(() => expect(screen.getAllByTestId('test-report-file-row')).toHaveLength(2));
+  });
+
+  it('无报告时呈空态文案；命令 reject 时呈错误态且可切回流程', async () => {
+    renderDetail({ detail: detail() });
+    await waitFor(() => expect(screen.getByTestId('detail-tab-tests')).toBeTruthy());
+    fireEvent.click(screen.getByTestId('detail-tab-tests'));
+    await waitFor(() => expect(screen.getByTestId('test-report-note')).toBeTruthy());
+    expect(screen.getByTestId('test-report-note').textContent).toContain('尚无测试执行报告');
+
+    fireEvent.click(screen.getByTestId('detail-tab-flow'));
+    testReportResult = 'summary.json 损坏';
+    fireEvent.click(screen.getByTestId('detail-tab-tests'));
+    await waitFor(() => expect(screen.getByTestId('test-report-error')).toBeTruthy());
+    expect(screen.getByTestId('test-report-error').textContent).toContain('summary.json 损坏');
+
+    fireEvent.click(screen.getByTestId('detail-tab-flow'));
+    await waitFor(() => expect(screen.queryByTestId('test-report-error')).toBeNull());
+    expect(screen.getByTestId('detail-tab-flow')).toBeTruthy();
+  });
+
+  it('无突变报告的 suite 应显式提示而非静默', async () => {
+    const fixture = testReportFixture();
+    fixture.plans[0].mutation = null;
+    fixture.plans[0].mutationUpdatedAt = null;
+    renderDetail({ detail: detail() });
+    testReportResult = fixture;
+    await waitFor(() => expect(screen.getByTestId('detail-tab-tests')).toBeTruthy());
+    fireEvent.click(screen.getByTestId('detail-tab-tests'));
+    await waitFor(() => expect(screen.getByTestId('test-report-no-mutation')).toBeTruthy());
   });
 });

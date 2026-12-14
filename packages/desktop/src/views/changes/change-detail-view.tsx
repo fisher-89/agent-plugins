@@ -32,6 +32,7 @@ import {
 } from './flow';
 import { useChangeDetail } from './hooks/use-change-detail';
 import { useChangeFlowRun } from './hooks/use-change-flow-run';
+import { ChangeTestReportPanel } from './report/change-test-report-panel';
 
 function formatTime(value: string | null): string {
   if (value === null) return '—';
@@ -244,6 +245,8 @@ function DetailTabs({
   materials,
   sessionRefreshKey,
   askAnswer,
+  testReportRevision,
+  testReportRunning,
 }: {
   detail: ChangeDetail;
   /** 执行根（`detail.execRoot ?? detail.worktree`；由详情体单点解析后下传） */
@@ -256,6 +259,10 @@ function DetailTabs({
   materials: FlowMaterials;
   sessionRefreshKey: number;
   askAnswer: AskAnswerActions;
+  /** 测试报告重取键（门禁步状态派生） */
+  testReportRevision: string;
+  /** 测试 / 突变门禁步在跑（页签顶部提示） */
+  testReportRunning: boolean;
 }): React.JSX.Element {
   const archiRoot = detail.source === 'archive' || execRoot === null ? root : execRoot;
   return (
@@ -266,6 +273,9 @@ function DetailTabs({
         </TabsTrigger>
         <TabsTrigger data-testid="detail-tab-architecture" value="architecture">
           架构
+        </TabsTrigger>
+        <TabsTrigger data-testid="detail-tab-tests" value="tests">
+          测试
         </TabsTrigger>
       </TabsList>
       <TabsContent className="min-h-0 flex-1" value="flow">
@@ -283,6 +293,14 @@ function DetailTabs({
       </TabsContent>
       <TabsContent className="min-h-0 flex-1" value="architecture">
         <ArchitecturePanel root={archiRoot} mode="incremental" />
+      </TabsContent>
+      <TabsContent className="min-h-0 flex-1" value="tests">
+        <ChangeTestReportPanel
+          root={root}
+          changeId={id}
+          revision={testReportRevision}
+          running={testReportRunning}
+        />
       </TabsContent>
     </Tabs>
   );
@@ -366,6 +384,32 @@ function useFlowGraphData(
   return { graph, materials, lastRun };
 }
 
+/** 测试报告重取键：只取两道门禁步的身份与收口时刻（覆盖 / 突变产物的写盘信号）。
+ * 不跟全局 refreshTick——聊天通知逐条变化时重读报告树没有收益。 */
+function testReportRevision(
+  detail: ChangeDetail,
+  activeRun: ActiveRunView | null,
+): { revision: string; running: boolean } {
+  const nodes = unifiedRunNodes(detail.runs, activeRun).filter(
+    (node) => node.step === 'testExecution' || node.step === 'mutationTest',
+  );
+  const revision = nodes
+    .map((node) =>
+      [
+        node.runId,
+        node.phase,
+        node.attempt,
+        node.step,
+        node.instanceNo,
+        node.status,
+        node.endedAt ?? '',
+      ].join(':'),
+    )
+    .join('|');
+  const running = nodes.some((node) => node.status === 'running');
+  return { revision, running };
+}
+
 /** 详情已载入形态 */
 function DetailLoaded({
   detail,
@@ -381,6 +425,7 @@ function DetailLoaded({
   sessionRefreshKey,
 }: DetailLoadedProps): React.JSX.Element {
   const { graph, materials, lastRun } = useFlowGraphData(detail, activeRun, artifacts);
+  const { revision: testRevision, running: testRunning } = testReportRevision(detail, activeRun);
   // 执行根派生单点：`execRoot` 是记录原始列（根 workspace / legacy 为 null），
   // 路径消费面一律回落 `worktree`——画布根与会话 cwd 共用本值
   const execRoot = detail.execRoot ?? detail.worktree;
@@ -430,6 +475,8 @@ function DetailLoaded({
                 materials={materials}
                 sessionRefreshKey={sessionRefreshKey}
                 askAnswer={askAnswer}
+                testReportRevision={testRevision}
+                testReportRunning={testRunning}
               />
             </div>
           </div>

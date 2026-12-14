@@ -416,15 +416,15 @@ fn resolve目录区域components部分跨界() {
     assert_eq!(report.region.containing[0].fqn, "Desktop");
 }
 
-/// 正向：本仓语料规模三计数与实测读数一致（54 / 48 / 142），供调用方判读数是否可信。
+/// 正向：本仓语料规模三计数与实测读数一致（55 / 49 / 145），供调用方判读数是否可信。
 #[test]
 fn resolve模型规模三计数对拍语料() {
     let root = repo_root();
     assert_repo_corpus(&root);
     let report = slice(&root, input(&[], &[], &["Backend.Core"], false));
-    assert_eq!(report.model.elements, 54, "元素总数 54");
-    assert_eq!(report.model.with_path, 48, "path 非空元素 48");
-    assert_eq!(report.model.relations, 142, "关系总数 142");
+    assert_eq!(report.model.elements, 55, "元素总数 55");
+    assert_eq!(report.model.with_path, 49, "path 非空元素 49");
+    assert_eq!(report.model.relations, 145, "关系总数 145");
 
     // 合成语料逐项：5 元素 / 4 带 path / 2 关系
     let temp = gaps_dir("model-counts");

@@ -239,6 +239,16 @@ pub struct MutationSegReport {
     pub duration_ms: f64,
 }
 
+/// 逐文件突变计数（原始段报告的逐文件投影；文件路径为工具报告原样，路径归一
+/// 归消费面）。`mutation.json` 归并块只携汇总，逐文件面只能从工具原始报告取。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileMutationEntry {
+    /// 文件路径（Stryker 为 suite 相对；cargo-mutants 为 workspace 相对）
+    pub file: String,
+    /// 该文件计数
+    pub measured: MutationMeasured,
+}
+
 // ---------------------------------------------------------------------------
 // 逐文件覆盖
 // ---------------------------------------------------------------------------
@@ -678,4 +688,120 @@ fn read_duration_ms(root: &serde_json::Map<String, serde_json::Value>) -> f64 {
         return 0.0;
     }
     (end - start).whole_milliseconds() as f64
+}
+
+// ---------------------------------------------------------------------------
+// 逐文件突变解析（报告读面的逐文件投影；`mutation.json` 归并块只有汇总，
+// 逐文件面必须回到工具原始报告）
+// ---------------------------------------------------------------------------
+
+/// Stryker 段报告的逐文件突变计数：读 `files{}` 的逐 mutant `status`，路径为
+/// 报告原样（suite 相对）。无 `files` 对象 → `Err`（结构非法，与
+/// [`parse_stryker_seg`] 同判）。未知 status 计 `runtimeError` 不丢数据。
+pub fn parse_stryker_seg_files(raw: &str) -> Result<Vec<FileMutationEntry>, String> {
+    let value: serde_json::Value =
+        serde_json::from_str(raw).map_err(|error| format!("Stryker 段报告解析失败: {error}"))?;
+    let root = value
+        .as_object()
+        .ok_or_else(|| "Stryker 段报告结构非法（顶层非对象）".to_owned())?;
+    let Some(files) = root.get("files").and_then(serde_json::Value::as_object) else {
+        return Err("Stryker 段报告缺逐文件面字段（无 files）".to_owned());
+    };
+    let mut entries = Vec::with_capacity(files.len());
+    for (file, detail) in files {
+        let mut measured = MutationMeasured::default();
+        let mutants = detail
+            .get("mutants")
+            .and_then(serde_json::Value::as_array)
+            .map(Vec::as_slice)
+            .unwrap_or_default();
+        for mutant in mutants {
+            measured.total += 1;
+            let status = mutant
+                .get("status")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or_default();
+            match normalize_outcome_word(status).as_str() {
+                "killed" => {
+                    measured.killed += 1;
+                    measured.detected += 1;
+                }
+                "survived" => {
+                    measured.survived += 1;
+                    measured.undetected += 1;
+                }
+                "timeout" => {
+                    measured.timeout += 1;
+                    measured.detected += 1;
+                }
+                "nocoverage" => {
+                    measured.no_coverage += 1;
+                    measured.undetected += 1;
+                }
+                "compileerror" => measured.compile_error += 1,
+                "runtimeerror" => measured.runtime_error += 1,
+                "ignored" => measured.ignored += 1,
+                _ => measured.runtime_error += 1,
+            }
+        }
+        if measured.total == 0 {
+            continue;
+        }
+        normalize_detected(&mut measured);
+        entries.push(FileMutationEntry {
+            file: file.clone(),
+            measured,
+        });
+    }
+    entries.sort_by(|left, right| left.file.cmp(&right.file));
+    Ok(entries)
+}
+
+/// cargo-mutants `outcomes.json` 的逐文件突变计数：读真实 `outcomes[]`（既有
+/// [`parse_cargo_mutants_seg`] 只认 `mutants[]` / 计数面，真实形态被当计数面
+/// 读——逐文件提取必须新走 `outcomes`）。
+///
+/// `scenario.Mutant.file` 为文件路径（workspace 相对）；`scenario.Baseline` 与
+/// `Failure` 条目不是突变体，跳过。无 `outcomes` 数组（中断回读的合成计数面 /
+/// 旧形态）→ 空列表（不报错：计数面在，只是给不出逐文件面）。
+pub fn parse_cargo_mutants_seg_files(raw: &str) -> Result<Vec<FileMutationEntry>, String> {
+    let value: serde_json::Value = serde_json::from_str(raw)
+        .map_err(|error| format!("cargo-mutants 段报告解析失败: {error}"))?;
+    let root = value
+        .as_object()
+        .ok_or_else(|| "cargo-mutants 段报告结构非法（顶层非对象 / 数组）".to_owned())?;
+    let Some(outcomes) = root.get("outcomes").and_then(serde_json::Value::as_array) else {
+        return Ok(Vec::new());
+    };
+    let mut by_file: std::collections::BTreeMap<String, MutationMeasured> =
+        std::collections::BTreeMap::new();
+    for outcome in outcomes {
+        let Some(file) = outcome
+            .get("scenario")
+            .and_then(|scenario| scenario.get("Mutant"))
+            .and_then(|mutant| mutant.get("file"))
+            .and_then(serde_json::Value::as_str)
+        else {
+            continue;
+        };
+        let measured = by_file.entry(file.to_owned()).or_default();
+        measured.total += 1;
+        let summary = outcome
+            .get("summary")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or_default();
+        match normalize_outcome_word(summary).as_str() {
+            "caughtmutant" => measured.killed += 1,
+            "missedmutant" => measured.survived += 1,
+            "timeout" => measured.timeout += 1,
+            "unviable" => measured.compile_error += 1,
+            "notmutated" => measured.ignored += 1,
+            _ => measured.runtime_error += 1,
+        }
+    }
+    let entries = by_file
+        .into_iter()
+        .map(|(file, measured)| FileMutationEntry { file, measured })
+        .collect();
+    Ok(entries)
 }

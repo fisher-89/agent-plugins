@@ -9,13 +9,14 @@ pub mod reuse;
 
 pub use aggregate::{
     build_mutation_block, build_summary_report, coverage_meets_thresholds, derive_plan_id,
-    determine_conclusion, merge_mutation_blocks,
+    determine_conclusion, merge_mutation_blocks, mutation_score,
 };
 pub use diagnose::{check_integrity, diagnose_findings};
 pub use model::{
-    parse_cargo_mutants_seg, parse_stryker_seg, parse_sub_report, parse_summary_report,
-    CaseSummary, Conclusion, CoverageBlock, CoverageMeasured, CoverageOverride, CoverageThresholds,
-    FileCoverageEntry, MutationBlock, MutationMeasured, MutationOverride, MutationSegReport,
+    parse_cargo_mutants_seg, parse_cargo_mutants_seg_files, parse_stryker_seg,
+    parse_stryker_seg_files, parse_sub_report, parse_summary_report, CaseSummary, Conclusion,
+    CoverageBlock, CoverageMeasured, CoverageOverride, CoverageThresholds, FileCoverageEntry,
+    FileMutationEntry, MutationBlock, MutationMeasured, MutationOverride, MutationSegReport,
     MutationTool, PlanIndexEntry, Problem, ProblemType, SourceFileEntry, SubReport, SummaryReport,
     TestCaseResult, TestCaseStatus,
 };

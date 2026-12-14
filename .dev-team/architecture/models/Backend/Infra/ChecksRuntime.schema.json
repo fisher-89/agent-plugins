@@ -18,6 +18,113 @@
       "type": "object",
       "description": "突变门禁的执行体：零字段、无状态，按 suite 桶分派突变工具（cargo-mutants / Stryker），段化执行并把段报告与归并块落进报告树。突变面为空或无可执行器即跳过——结论为通过、不起进程、突变位留空，跳过不是失败。工具不可达 / 配置不支持 / 写盘失败以错误停给用户；段中断按执行错误即时反馈；用户取消以执行面归因正常返回，MUST NOT 表达成错误。",
       "properties": {}
+    },
+    "CaseCountsView": {
+      "type": "object",
+      "description": "用例计数四项：总数与通过 / 失败 / 跳过。",
+      "properties": {
+        "total": { "type": "integer", "minimum": 0, "maximum": 18446744073709551615 },
+        "passed": { "type": "integer", "minimum": 0, "maximum": 18446744073709551615 },
+        "failed": { "type": "integer", "minimum": 0, "maximum": 18446744073709551615 },
+        "skipped": { "type": "integer", "minimum": 0, "maximum": 18446744073709551615 }
+      },
+      "required": ["total", "passed", "failed", "skipped"]
+    },
+    "PlanCoverageView": {
+      "type": "object",
+      "description": "suite 覆盖率判定：三维实测（缺省维度为空）+ 三维阈值 + 达阈布尔。实测已按 suite 根收窄。",
+      "properties": {
+        "pass": { "type": "boolean", "description": "是否达阈。" },
+        "lines": { "type": ["number", "null"], "description": "行覆盖百分点。" },
+        "branches": { "type": ["number", "null"], "description": "分支覆盖百分点（不受支持为空）。" },
+        "functions": { "type": ["number", "null"], "description": "函数覆盖百分点（不受支持为空）。" },
+        "thresholdLines": { "type": "number", "description": "行覆盖阈值。" },
+        "thresholdBranches": { "type": "number", "description": "分支覆盖阈值。" },
+        "thresholdFunctions": { "type": "number", "description": "函数覆盖阈值。" }
+      },
+      "required": ["pass", "lines", "branches", "functions", "thresholdLines", "thresholdBranches", "thresholdFunctions"]
+    },
+    "MutationCountsView": {
+      "type": "object",
+      "description": "突变计数八项：分类计数与总数（与归并块逐项同口径）。",
+      "properties": {
+        "killed": { "type": "integer", "minimum": 0, "maximum": 18446744073709551615 },
+        "survived": { "type": "integer", "minimum": 0, "maximum": 18446744073709551615 },
+        "timeout": { "type": "integer", "minimum": 0, "maximum": 18446744073709551615 },
+        "noCoverage": { "type": "integer", "minimum": 0, "maximum": 18446744073709551615 },
+        "compileError": { "type": "integer", "minimum": 0, "maximum": 18446744073709551615 },
+        "runtimeError": { "type": "integer", "minimum": 0, "maximum": 18446744073709551615 },
+        "ignored": { "type": "integer", "minimum": 0, "maximum": 18446744073709551615 },
+        "total": { "type": "integer", "minimum": 0, "maximum": 18446744073709551615 }
+      },
+      "required": ["killed", "survived", "timeout", "noCoverage", "compileError", "runtimeError", "ignored", "total"]
+    },
+    "PlanMutationView": {
+      "type": "object",
+      "description": "suite 突变判定：得分、阈值、达阈与计数。得分是展示口径，门禁判据恒为逐 suite 布尔。",
+      "properties": {
+        "pass": { "type": "boolean", "description": "是否达阈。" },
+        "score": { "type": "number", "description": "突变得分（百分点）。" },
+        "threshold": { "type": "number", "description": "该 suite 阈值。" },
+        "counts": { "$ref": "#/$defs/MutationCountsView", "description": "计数面。" }
+      },
+      "required": ["pass", "score", "threshold", "counts"]
+    },
+    "FileCoverageView": {
+      "type": "object",
+      "description": "单文件覆盖：三维百分点（缺省维度为空）+ 三维原始计数（工具未携时空）。",
+      "properties": {
+        "lines": { "type": ["number", "null"] },
+        "branches": { "type": ["number", "null"] },
+        "functions": { "type": ["number", "null"] },
+        "totalLines": { "type": ["integer", "null"], "minimum": 0, "maximum": 18446744073709551615 },
+        "coveredLines": { "type": ["integer", "null"], "minimum": 0, "maximum": 18446744073709551615 },
+        "totalBranches": { "type": ["integer", "null"], "minimum": 0, "maximum": 18446744073709551615 },
+        "coveredBranches": { "type": ["integer", "null"], "minimum": 0, "maximum": 18446744073709551615 },
+        "totalFunctions": { "type": ["integer", "null"], "minimum": 0, "maximum": 18446744073709551615 },
+        "coveredFunctions": { "type": ["integer", "null"], "minimum": 0, "maximum": 18446744073709551615 }
+      },
+      "required": ["lines", "branches", "functions", "totalLines", "coveredLines", "totalBranches", "coveredBranches", "totalFunctions", "coveredFunctions"]
+    },
+    "FileTestReport": {
+      "type": "object",
+      "description": "单文件测试结果：覆盖与突变两侧都可能缺席（文件集合是两侧并集）；突变得分为空表示无可判突变体或该文件不在突变报告。",
+      "properties": {
+        "file": { "type": "string", "description": "工作区相对 POSIX 路径（归一不中时保留报告原样）。" },
+        "coverage": { "anyOf": [{ "$ref": "#/$defs/FileCoverageView" }, { "type": "null" }], "description": "覆盖计数。" },
+        "mutationScore": { "type": ["number", "null"], "description": "突变得分（百分点）。" },
+        "mutationCounts": { "anyOf": [{ "$ref": "#/$defs/MutationCountsView" }, { "type": "null" }], "description": "突变计数。" }
+      },
+      "required": ["file", "coverage", "mutationScore", "mutationCounts"]
+    },
+    "PlanTestReport": {
+      "type": "object",
+      "description": "单 suite 报告视图：身份、用例计数、覆盖与突变判定、逐文件行；单个 suite 的子报告损坏只让本 suite 带错误，不阻断其余。",
+      "properties": {
+        "id": { "type": "string", "description": "plan 目录 id。" },
+        "framework": { "type": "string", "description": "测试框架线词。" },
+        "root": { "type": "string", "description": "suite 锚点（相对工作区根）。" },
+        "timestamp": { "type": ["string", "null"], "description": "子报告生成时刻（ISO）。" },
+        "tests": { "$ref": "#/$defs/CaseCountsView", "description": "本 suite 用例计数。" },
+        "coverage": { "anyOf": [{ "$ref": "#/$defs/PlanCoverageView" }, { "type": "null" }], "description": "覆盖率判定（未采集为空）。" },
+        "mutation": { "anyOf": [{ "$ref": "#/$defs/PlanMutationView" }, { "type": "null" }], "description": "突变判定（未跑突变 / 无可突变文件为空）。" },
+        "mutationUpdatedAt": { "type": ["string", "null"], "description": "突变报告文件更新时间（ISO）。" },
+        "files": { "type": "array", "items": { "$ref": "#/$defs/FileTestReport" }, "description": "逐文件行（覆盖 ∪ 突变，按路径排序）。" },
+        "error": { "type": ["string", "null"], "description": "本 suite 读取失败原因。" }
+      },
+      "required": ["id", "framework", "root", "timestamp", "tests", "coverage", "mutation", "mutationUpdatedAt", "files", "error"]
+    },
+    "ChangeTestReport": {
+      "type": "object",
+      "description": "变更最近一次 test-execution 的测试报告视图：生成的聚合结论、用例计数与逐 suite 明细。只读报告树的当前快照，不聚合跨轮次历史；无报告即整体缺席（缺席是正常空态，不是错误）。",
+      "properties": {
+        "generatedAt": { "type": ["string", "null"], "description": "汇总报告生成时刻（ISO）；报告缺失时空。" },
+        "conclusion": { "type": ["string", "null"], "description": "聚合结论线格式词（pass / fail / error）；无报告时空。" },
+        "durationSeconds": { "type": ["number", "null"], "description": "本次执行总墙钟秒数。" },
+        "tests": { "$ref": "#/$defs/CaseCountsView", "description": "聚合用例计数。" },
+        "plans": { "type": "array", "items": { "$ref": "#/$defs/PlanTestReport" }, "description": "逐 suite 明细（汇总索引序）。" }
+      },
+      "required": ["generatedAt", "conclusion", "durationSeconds", "tests", "plans"]
     }
   },
   "properties": {
@@ -29,6 +136,30 @@
     },
     "ProcessMutation": {
       "$ref": "#/$defs/ProcessMutation"
+    },
+    "ChangeTestReport": {
+      "$ref": "#/$defs/ChangeTestReport"
+    },
+    "PlanTestReport": {
+      "$ref": "#/$defs/PlanTestReport"
+    },
+    "PlanCoverageView": {
+      "$ref": "#/$defs/PlanCoverageView"
+    },
+    "PlanMutationView": {
+      "$ref": "#/$defs/PlanMutationView"
+    },
+    "MutationCountsView": {
+      "$ref": "#/$defs/MutationCountsView"
+    },
+    "CaseCountsView": {
+      "$ref": "#/$defs/CaseCountsView"
+    },
+    "FileTestReport": {
+      "$ref": "#/$defs/FileTestReport"
+    },
+    "FileCoverageView": {
+      "$ref": "#/$defs/FileCoverageView"
     }
   }
 }

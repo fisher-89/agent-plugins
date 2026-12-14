@@ -1,5 +1,5 @@
-# 06 · 前端（32 元素 / 92 关系）
-# 元素 = 页壳 1 + 视图 9 + 视图内子域 3 + 共享组件文件 13 + 原语层 1 + 目录模块 1 + 生成物中继 1，另有 3 个容器。
+# 06 · 前端（33 元素 / 95 关系）
+# 元素 = 页壳 1 + 视图 9 + 视图内子域 4 + 共享组件文件 13 + 原语层 1 + 目录模块 1 + 生成物中继 1，另有 3 个容器。
 # 关系只取 import 证据，目标按「最具体已声明元素」归属；未被叶元素认领的文件归属包根 Desktop。
 
 [element."Desktop.Shell"]
@@ -54,6 +54,12 @@ kind = "module"
 gate = "off"
 path = ["./packages/desktop/src/views/changes/agent/"]
 summary = "变更详情右栏的 agent 对话面板"
+
+[element."Desktop.Views.Changes.Report"]
+kind = "module"
+gate = "off"
+path = ["./packages/desktop/src/views/changes/report/"]
+summary = "变更详情「测试」页签：覆盖与突变报告的逐 suite / 逐文件呈现"
 
 [element."Desktop.Views.Config"]
 kind = "module"
@@ -526,6 +532,12 @@ desc = "详情页右栏挂载对话面板"
 
 [[relation]]
 from = "Desktop.Views.Changes"
+to = "Desktop.Views.Changes.Report"
+desc = "详情页「测试」页签挂载报告面板"
+apis = ["ChangeTestReportPanel"]
+
+[[relation]]
+from = "Desktop.Views.Changes"
 to = "Desktop.Views.Changes.Flow"
 desc = "详情页组装流程画布"
 
@@ -539,6 +551,16 @@ types = ["AskAnswerActions"]
 from = "Desktop.Views.Changes.Agent"
 to = "Desktop.GeneratedBindings"
 desc = "经生成的 IPC 绑定取数与调用"
+
+[[relation]]
+from = "Desktop.Views.Changes.Report"
+to = "Desktop.GeneratedBindings"
+desc = "经生成的 IPC 绑定读取测试报告类型与调用"
+
+[[relation]]
+from = "Desktop.Views.Changes.Report"
+to = "Desktop.Components.Ui"
+desc = "使用表格、徽章与输入原语呈现"
 
 [[relation]]
 from = "Desktop.Views.Changes.Agent"

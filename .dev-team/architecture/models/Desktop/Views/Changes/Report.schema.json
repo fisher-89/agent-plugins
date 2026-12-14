@@ -1,0 +1,8 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "Desktop.Views.Changes.Report.schema.json",
+  "title": "Desktop.Views.Changes.Report",
+  "$comment": "本文件是手写接口真相（不是生成物）：导出名 / 签名 / 类型的唯一持有者；`x-function.description` 只写调用方要知道的语义、MUST NOT 复述签名；改完用 `archi_api` 的 `check` 自查。本元素唯一跨边接触面是详情页挂载组件与其 props，均属契约词汇表达不了的一侧（JSX 组件与 props 类型），故只声明留白。",
+  "$defs": {},
+  "properties": {}
+}

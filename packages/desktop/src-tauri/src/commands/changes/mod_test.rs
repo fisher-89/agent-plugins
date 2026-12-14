@@ -99,6 +99,15 @@ fn read_exec_output_delta(
     super::read_exec_output_delta_inner(stores.inner(), &root, &change_name, &exec_id, from_offset)
 }
 
+/// 测试报告读取测试缝。
+fn get_change_test_report(
+    stores: State<'_, WorkspaceStores>,
+    root: String,
+    id: String,
+) -> Result<Option<checks_runtime::report_view::ChangeTestReport>, String> {
+    super::get_change_test_report_inner(stores.inner(), &root, &id)
+}
+
 /// 确定性时间戳（UTC unix 毫秒；2024-09-22 / 2026-02-02）。
 const CREATED_AT: i64 = 1727000000000;
 const ARCHIVED_AT: i64 = 1769990400000;
@@ -266,6 +275,11 @@ fn 冷开命令首次poll为pending() {
     crate::commands::assert_offloaded(super::archive_change_offloaded(
         app.handle().clone(),
         root,
+        "seeded-active".to_owned(),
+    ));
+    crate::commands::assert_offloaded(super::get_change_test_report_with(
+        app.handle().clone(),
+        env.root(),
         "seeded-active".to_owned(),
     ));
 }
@@ -4620,5 +4634,156 @@ async fn delete归档条目_归档前缀目录与库记录双清() {
             .flat_map(|group| group.changes.iter())
             .all(|entry| entry.name != name),
         "归档分组不再列出已删除条目"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// get_change_test_report（desktop-test-report-view）：按 id 寻址 → 记录执行根
+// 内的 change 目录 → reports/test 读面；无报告 None、未知 id None、blank root
+// None、summary 非法 Err。
+// ---------------------------------------------------------------------------
+
+/// 在指定执行根的 change 目录里预置最小报告树（summary + 一个 rust suite）。
+fn seed_test_report(exec_root: &Path, name: &str) {
+    let reports =
+        foundation::layout::change_test_reports_in(&resolve(exec_root).changes_root.join(name));
+    fs::create_dir_all(reports.join("rust")).expect("建报告目录失败");
+    fs::write(
+        reports.join("summary.json"),
+        r#"{
+          "phase": "test-execution",
+          "command": "desktop change run: test-execution gate",
+          "timestamp": "2026-12-11T07:49:32Z",
+          "duration_seconds": 12.0,
+          "total": 3, "passed": 3, "failed": 0, "skipped": 0,
+          "conclusion": "pass", "problems": [],
+          "plans": [{ "id": "rust", "framework": "rust", "root": "src-tauri", "path": "reports/test/rust" }],
+          "findings": []
+        }"#,
+    )
+    .expect("写 summary 失败");
+    fs::write(
+        reports.join("rust/report.json"),
+        r#"{
+          "framework": "rust", "root": "src-tauri",
+          "timestamp": "2026-12-11T07:49:32Z", "exit_code": 0, "duration_ms": 12000.0,
+          "summary": { "total": 3, "passed": 3, "failed": 0, "skipped": 0 },
+          "error_cases": [], "test_files": [],
+          "source_files": [
+            { "file": "crates/core/src/x.rs", "coverage": { "lines": 90.0, "branches": null, "functions": 80.0 } }
+          ],
+          "coverage": { "pass": true,
+            "measured": { "lines": 90.0, "branches": null, "functions": 80.0 },
+            "thresholds": { "lines": 85.0, "branches": 75.0, "functions": 80.0 } }
+        }"#,
+    )
+    .expect("写 report 失败");
+}
+
+#[test]
+fn 测试报告_执行根记录按id寻址命中() {
+    let env = Env::new("test-report-exec-root");
+    let app = app_with(&env);
+    let exec_root = seed_exec_root_change(
+        &env,
+        &app,
+        "id-test-report",
+        "tr-change",
+        "packages/desktop",
+    );
+    seed_test_report(&exec_root, "tr-change");
+
+    let report = get_change_test_report(
+        app.state::<WorkspaceStores>(),
+        env.root(),
+        "id-test-report".to_owned(),
+    )
+    .expect("读取应成功")
+    .expect("报告在位");
+
+    assert_eq!(report.conclusion.as_deref(), Some("pass"));
+    assert_eq!(report.plans.len(), 1);
+    assert_eq!(report.plans[0].id, "rust");
+    assert!(report.plans[0].files[0]
+        .file
+        .contains("crates/core/src/x.rs"));
+}
+
+#[test]
+fn 测试报告_归档目录按id寻址命中() {
+    let env = Env::new("test-report-archive");
+    let app = app_with(&env);
+    let store = store_of(&app, &env.root());
+    seed_archived(store.as_ref(), "arch-report");
+    // 归档记录无 worktree → 主仓 archive 树（日期前缀目录）
+    let archived_dir = env.archive_dir().join("2026-12-11-arch-report");
+    fs::create_dir_all(&archived_dir).expect("建归档目录失败");
+    let reports = foundation::layout::change_test_reports_in(&archived_dir);
+    fs::create_dir_all(reports.join("rust")).expect("建报告目录失败");
+    fs::write(
+        reports.join("summary.json"),
+        r#"{"phase":"test-execution","command":"c","timestamp":"2026-12-11T07:49:32Z",
+            "duration_seconds":1.0,"total":0,"passed":0,"failed":0,"skipped":0,
+            "conclusion":"pass","problems":[],
+            "plans":[{"id":"rust","framework":"rust","root":"src-tauri","path":"reports/test/rust"}],
+            "findings":[]}"#,
+    )
+    .expect("写 summary 失败");
+    fs::write(
+        reports.join("rust/report.json"),
+        r#"{"framework":"rust","root":"src-tauri","timestamp":"2026-12-11T07:49:32Z",
+            "exit_code":0,"duration_ms":1.0,
+            "summary":{"total":0,"passed":0,"failed":0,"skipped":0},
+            "error_cases":[],"test_files":[],"source_files":[],
+            "coverage":{"pass":true,"measured":{"lines":100.0,"branches":null,"functions":null},
+            "thresholds":{"lines":85.0,"branches":75.0,"functions":80.0}}}"#,
+    )
+    .expect("写 report 失败");
+
+    let report = get_change_test_report(
+        app.state::<WorkspaceStores>(),
+        env.root(),
+        "arch-report".to_owned(),
+    )
+    .expect("读取应成功")
+    .expect("归档报告应命中");
+    assert_eq!(report.plans.len(), 1);
+}
+
+#[test]
+fn 测试报告_空态与异常分流() {
+    let env = Env::new("test-report-empty");
+    let app = app_with(&env);
+    let store = store_of(&app, &env.root());
+    seed_active(store.as_ref(), "no-report");
+    let change_dir = env.change_dir("no-report");
+    fs::create_dir_all(&change_dir).expect("建 change 目录失败");
+
+    let state = app.state::<WorkspaceStores>();
+    assert!(
+        get_change_test_report(state.clone(), env.root(), "no-report".to_owned())
+            .expect("无报告不报错")
+            .is_none(),
+        "无 summary.json → None"
+    );
+    assert!(
+        get_change_test_report(state.clone(), env.root(), "unknown-id".to_owned())
+            .expect("未知 id 不报错")
+            .is_none(),
+        "未知 id → None"
+    );
+    assert!(
+        get_change_test_report(state.clone(), "  ".to_owned(), "no-report".to_owned())
+            .expect("blank root 不报错")
+            .is_none(),
+        "blank root → None"
+    );
+
+    let reports = foundation::layout::change_test_reports_in(&change_dir);
+    fs::create_dir_all(&reports).expect("建报告目录失败");
+    fs::write(reports.join("summary.json"), "{ broken").expect("写坏 summary 失败");
+    assert!(
+        get_change_test_report(state, env.root(), "no-report".to_owned()).is_err(),
+        "summary 非法 → Err（读失败不伪装空态）"
     );
 }

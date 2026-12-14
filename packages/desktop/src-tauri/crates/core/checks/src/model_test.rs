@@ -1171,3 +1171,111 @@ fn 逐文件条目与override组往返() {
     let roundtrip: CoverageOverride = serde_json::from_str(&text).expect("回读应成功");
     assert_eq!(roundtrip, override_group, "override 组七字段逐项保真");
 }
+
+// ---------------------------------------------------------------------------
+// 逐文件突变解析（报告读面的逐文件投影）
+// ---------------------------------------------------------------------------
+
+/// 正向：Stryker 报告逐文件计数（全 status 覆盖，路径为报告原样，按路径排序）。
+#[test]
+fn parse_stryker_seg_files_逐文件计数与全status映射() {
+    let raw = r#"{
+      "files": {
+        "src/b.ts": { "mutants": [
+          { "status": "Killed" }, { "status": "Survived" }, { "status": "Timeout" }
+        ]},
+        "src/a.ts": { "mutants": [
+          { "status": "NoCoverage" }, { "status": "CompileError" },
+          { "status": "RuntimeError" }, { "status": "Ignored" }, { "status": "Weird" }
+        ]}
+      }
+    }"#;
+    let entries = crate::model::parse_stryker_seg_files(raw).expect("解析应成功");
+    assert_eq!(entries.len(), 2);
+    assert_eq!(entries[0].file, "src/a.ts", "按路径排序");
+    let a = &entries[0].measured;
+    assert_eq!(
+        (
+            a.killed,
+            a.survived,
+            a.timeout,
+            a.no_coverage,
+            a.compile_error,
+            a.runtime_error,
+            a.ignored
+        ),
+        (0, 0, 0, 1, 1, 2, 1),
+        "Unknown 归 runtimeError（宽容量），五类映射各一"
+    );
+    assert_eq!(a.total, 5);
+    assert_eq!(a.detected, 0);
+    assert_eq!(a.undetected, 1, "NoCoverage 计入 undetected");
+    let b = &entries[1].measured;
+    assert_eq!((b.killed, b.survived, b.timeout, b.total), (1, 1, 1, 3));
+    assert_eq!((b.detected, b.undetected), (2, 1));
+}
+
+/// 边界：无 `files` 对象 → Err；`files` 内空 mutants 的文件被略过（零计数行无意义）。
+#[test]
+fn parse_stryker_seg_files_缺files报错且空文件略过() {
+    assert!(
+        crate::model::parse_stryker_seg_files(r#"{"schemaVersion":"1.0"}"#).is_err(),
+        "缺 files → 结构非法"
+    );
+    assert!(
+        crate::model::parse_stryker_seg_files("not json").is_err(),
+        "非 JSON → Err"
+    );
+    let entries = crate::model::parse_stryker_seg_files(
+        r#"{"files":{"src/empty.ts":{"mutants":[]},"src/x.ts":{"mutants":[{"status":"Killed"}]}}}"#,
+    )
+    .expect("解析应成功");
+    assert_eq!(entries.len(), 1, "零突变体的文件不出行");
+    assert_eq!(entries[0].file, "src/x.ts");
+}
+
+/// 正向：cargo-mutants `outcomes.json` 逐文件计数（CaughtMutant / MissedMutant /
+/// Unviable 映射，Baseline 条目跳过）。
+#[test]
+fn parse_cargo_mutants_seg_files_按outcomes归文件() {
+    let raw = r#"{
+      "outcomes": [
+        { "scenario": { "Mutant": { "file": "crates/a/src/x.rs" } }, "summary": "CaughtMutant" },
+        { "scenario": { "Mutant": { "file": "crates/a/src/x.rs" } }, "summary": "MissedMutant" },
+        { "scenario": { "Mutant": { "file": "crates/a/src/y.rs" } }, "summary": "Unviable" },
+        { "scenario": { "Mutant": { "file": "crates/a/src/y.rs" } }, "summary": "Timeout" },
+        { "scenario": { "Baseline": { "package": "a" } }, "summary": "Success" }
+      ]
+    }"#;
+    let entries = crate::model::parse_cargo_mutants_seg_files(raw).expect("解析应成功");
+    assert_eq!(entries.len(), 2, "Baseline 不是突变体，跳过");
+    assert_eq!(entries[0].file, "crates/a/src/x.rs");
+    assert_eq!(
+        (
+            entries[0].measured.killed,
+            entries[0].measured.survived,
+            entries[0].measured.total
+        ),
+        (1, 1, 2)
+    );
+    assert_eq!(
+        (
+            entries[1].measured.timeout,
+            entries[1].measured.compile_error
+        ),
+        (1, 1),
+        "Unviable → compileError、Timeout → timeout"
+    );
+}
+
+/// 边界：无 `outcomes` 数组（中断回读的合成计数面 / 旧形态）→ 空列表不报错；
+/// 非 JSON → Err。
+#[test]
+fn parse_cargo_mutants_seg_files_无outcomes回空列表() {
+    let entries = crate::model::parse_cargo_mutants_seg_files(
+        r#"{"caught":3,"missed":1,"partial":true,"total_mutants":4}"#,
+    )
+    .expect("计数面形态不报错");
+    assert!(entries.is_empty(), "无逐条面即空列表");
+    assert!(crate::model::parse_cargo_mutants_seg_files("nope").is_err());
+}

@@ -5,6 +5,7 @@ mod static_check;
 mod testexec;
 
 pub mod mutation;
+pub mod report_view;
 
 pub use mutation::ProcessMutation;
 pub use static_check::ProcessStaticCheck;

@@ -69,7 +69,7 @@ types = ["LocalArchiCheck", "LocalArtifactGenerate"]
 from = "Backend.Shell"
 to = "Backend.Infra.ChecksRuntime"
 desc = "三类检查门禁执行体的端口装配"
-types = ["ProcessMutation", "ProcessStaticCheck", "ProcessTestExecution"]
+types = ["ChangeTestReport", "ProcessMutation", "ProcessStaticCheck", "ProcessTestExecution"]
 
 [[relation]]
 from = "Backend.Shell"
