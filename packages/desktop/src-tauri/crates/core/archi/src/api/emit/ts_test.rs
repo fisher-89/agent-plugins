@@ -2382,19 +2382,23 @@ fn render构造器interface正例() {
     );
 }
 
-/// 正向（class 渲染单项产出）：仅 `x-constructor` ⇒ 构造器 interface 只有 `new` 一行；
-/// 仅 `x-static` ⇒ **补隐式零参 `new`**（TS 未声明构造器时语言自动提供零参构造）再逐成员
-/// 一行；实例 interface 始终先出（空面为 `{}`）。
+/// 正向（class 渲染单项产出）：仅 `x-constructor` ⇒ 构造器 interface 只有 `new` 一行、
+/// **零实例 interface**（空 `properties` 的类没有实例形状，`new` 返回位落 `unknown`）；
+/// 仅 `x-static` ⇒ 补隐式零参 `new`（TS 未声明构造器时语言自动提供零参构造）再逐成员
+/// 一行，自引用工厂的返回位同样落 `unknown`；`properties` 有成员时实例 interface 在先。
 #[test]
 fn render构造器interface单项产出() {
     let constructor_only = render_types(
         r#"{"Store": {"type": "object", "x-class": true, "x-constructor": {"x-function": {"params": [{"name": "path", "schema": {"type": "string"}}]}}}}"#,
     );
     assert!(
-        constructor_only.contains(
-            "export interface Store {}\n\nexport interface StoreConstructor {\n  new (path: string): Store;\n}\n"
-        ),
-        "仅 ctor ⇒ 构造器 interface 只有 new：\n{constructor_only}"
+        constructor_only
+            .contains("export interface StoreConstructor {\n  new (path: string): unknown;\n}\n"),
+        "仅 ctor ⇒ 构造器 interface 只有 new、返回 unknown：\n{constructor_only}"
+    );
+    assert!(
+        !constructor_only.contains("export interface Store {"),
+        "空 properties ⇒ 零实例 interface：\n{constructor_only}"
     );
 
     let statics_only = render_types(
@@ -2402,9 +2406,9 @@ fn render构造器interface单项产出() {
     );
     assert!(
         statics_only.contains(
-            "export interface StoreConstructor {\n  new (): Store;\n  open (): Store;\n  default_path (): string;\n}\n"
+            "export interface StoreConstructor {\n  new (): unknown;\n  open (): unknown;\n  default_path (): string;\n}\n"
         ),
-        "仅 static ⇒ 隐式零参 new 在首、逐成员一行：\n{statics_only}"
+        "仅 static ⇒ 隐式零参 new 在首、自引用工厂落 unknown：\n{statics_only}"
     );
     assert_eq!(
         statics_only.matches("  new (").count(),
@@ -2412,12 +2416,22 @@ fn render构造器interface单项产出() {
         "零参 new 恰一行（显式构造缺省时补隐式）：\n{statics_only}"
     );
     assert!(
-        statics_only.contains("export interface Store {}\n"),
-        "实例 interface 始终在先：\n{statics_only}"
+        !statics_only.contains("export interface Store {"),
+        "空 properties ⇒ 零实例 interface：\n{statics_only}"
+    );
+
+    let with_members = render_types(
+        r##"{"Store": {"type": "object", "x-class": true, "properties": {"count": {"type": "integer"}}, "x-static": {"open": {"x-function": {"returns": {"$ref": "#/$defs/Store"}}}}}}"##,
+    );
+    assert!(
+        with_members.contains(
+            "export interface Store {\n  count?: number;\n}\n\nexport interface StoreConstructor {\n  new (): Store;\n  open (): Store;\n}\n"
+        ),
+        "properties 有成员 ⇒ 实例 interface 在先、返回本类型：\n{with_members}"
     );
 
     let explicit = render_types(
-        r##"{"Store": {"type": "object", "x-class": true, "x-constructor": {"x-function": {"params": [{"name": "path", "schema": {"type": "string"}}]}}, "x-static": {"open": {"x-function": {"params": [], "returns": {"$ref": "#/$defs/Store"}}}}}}"##,
+        r##"{"Store": {"type": "object", "x-class": true, "properties": {"count": {"type": "integer"}}, "x-constructor": {"x-function": {"params": [{"name": "path", "schema": {"type": "string"}}]}}, "x-static": {"open": {"x-function": {"params": [], "returns": {"$ref": "#/$defs/Store"}}}}}}"##,
     );
     assert!(
         explicit.contains("  new (path: string): Store;\n  open (): Store;\n"),
@@ -2458,14 +2472,15 @@ fn render零成员class零构造器interface() {
     }
 }
 
-/// 边界（值声明成员签名）：ctor `params` 缺省 ⇒ `new (): Store;`；100 参 ⇒ 一行内逗号
-/// 连接、零尾逗号；成员名 1200 字符 ⇒ 行内含该名；`returns` 缺省 ⇒ `: void`。
+/// 边界（值声明成员签名）：ctor `params` 缺省 ⇒ `new (): unknown;`（空 `properties` 的类
+/// 无实例 interface，返回位落 `unknown`）；100 参 ⇒ 一行内逗号连接、零尾逗号；成员名
+/// 1200 字符 ⇒ 行内含该名；`returns` 缺省 ⇒ `: void`。
 #[test]
 fn render值声明成员签名边界() {
     let bare = render_types(
         r#"{"Store": {"type": "object", "x-class": true, "x-constructor": {"x-function": {}}}}"#,
     );
-    assert!(bare.contains("  new (): Store;\n"), "ctor 零参：\n{bare}");
+    assert!(bare.contains("  new (): unknown;\n"), "ctor 零参：\n{bare}");
 
     let params: Vec<serde_json::Value> = (0..100)
         .map(|index| serde_json::json!({"name": format!("p{index}"), "schema": {"type": "string"}}))
@@ -2479,7 +2494,7 @@ fn render值声明成员签名边界() {
         .find(|line| line.contains("  new ("))
         .unwrap_or_else(|| panic!("应产值声明 new 行：\n{wide}"));
     assert_eq!(line.matches(", ").count(), 99, "100 参逗号连接：{line}");
-    assert!(line.ends_with("): Store;"), "零尾逗号且闭合：{line}");
+    assert!(line.ends_with("): unknown;"), "零尾逗号且闭合：{line}");
 
     let long = "a".repeat(1200);
     let mut statics = serde_json::Map::new();
@@ -2511,7 +2526,7 @@ fn render值声明参数兜底() {
             r#"{{"Store": {{"type": "object", "x-class": true, "x-constructor": {declaration}}}}}"#
         ));
         assert!(
-            text.contains("  new (): Store;\n"),
+            text.contains("  new (): unknown;\n"),
             "非法 params ⇒ 空串（{declaration}）：\n{text}"
         );
     }
@@ -2520,7 +2535,7 @@ fn render值声明参数兜底() {
         r#"{"Store": {"type": "object", "x-class": true, "x-constructor": {"x-function": {"params": [{"name": "raw"}]}}}}"#,
     );
     assert!(
-        unknown.contains("  new (raw: unknown): Store;\n"),
+        unknown.contains("  new (raw: unknown): unknown;\n"),
         "缺 schema / type ⇒ unknown 兜底：\n{unknown}"
     );
 }
@@ -2609,7 +2624,8 @@ fn render值声明返回位兜底() {
 }
 
 /// 正向（返回面）：`async: true` ⇒ `Promise<R>`；`returns` 缺省 ⇒ `void`；`returns` 为
-/// `$ref` ⇒ 末段名；显式 null ⇒ `T | null` 至多一次。
+/// `$ref` ⇒ 末段名（无实例 interface 的类自引用 ⇒ `unknown`）；显式 null ⇒ `T | null`
+/// 至多一次。
 #[test]
 fn render值声明返回面() {
     let asynchronous = render_types(
@@ -2621,11 +2637,19 @@ fn render值声明返回面() {
     );
 
     let reference = render_types(
+        r##"{"Point": {"type": "object", "x-class": true, "properties": {"x": {"type": "integer"}}, "x-static": {"origin": {"x-function": {"returns": {"$ref": "#/$defs/Point"}}}}}}"##,
+    );
+    assert!(
+        reference.contains("  origin (): Point;\n"),
+        "`$ref` ⇒ 末段名（有实例 interface 时）：\n{reference}"
+    );
+
+    let opaque_reference = render_types(
         r##"{"Store": {"type": "object", "x-class": true, "x-static": {"open": {"x-function": {"returns": {"$ref": "#/$defs/Store"}}}}}}"##,
     );
     assert!(
-        reference.contains("  open (): Store;\n"),
-        "`$ref` ⇒ 末段名：\n{reference}"
+        opaque_reference.contains("  open (): unknown;\n"),
+        "无实例 interface 的类自引用 ⇒ `unknown`：\n{opaque_reference}"
     );
 
     let nullable = render_types(
@@ -2702,7 +2726,8 @@ fn render方法成员兜底() {
 
 /// 正向（统一导出模型）：`x-class` 条目的数据字段按字段面渲染（`required` →
 /// `{field}: T`，否则 `{field}?: T`；属性可变、零 `readonly`）；`x-constructor` 带
-/// `returns` / `async: true` 仍不被构造器 interface 读取。
+/// `returns` / `async: true` 仍不被构造器 interface 读取，空 `properties` 的类 `new`
+/// 返回位落 `unknown`。
 #[test]
 fn render界面块字段与方法并存() {
     let optional = render_types(
@@ -2725,7 +2750,7 @@ fn render界面块字段与方法并存() {
         r#"{"Store": {"type": "object", "x-class": true, "x-constructor": {"x-function": {"returns": {"type": "string"}, "async": true}}}}"#,
     );
     assert!(
-        illegal_constructor.contains("  new (): Store;\n"),
+        illegal_constructor.contains("  new (): unknown;\n"),
         "构造器的 returns / async 不被值声明读取：\n{illegal_constructor}"
     );
 }

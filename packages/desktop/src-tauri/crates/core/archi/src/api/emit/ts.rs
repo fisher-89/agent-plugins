@@ -31,7 +31,7 @@
 //! 边界：纯函数出 `String`，零写盘、零 `../` 手算（specifier 由
 //! [`crate::api::paths`] 的 `ts_import_specifier` 单点产出）。
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Map, Value};
 
@@ -154,13 +154,26 @@ fn render_scope(
     let common = &meta.common;
     let locals = local_defs(schema);
     let reexports = reexport_defs(schema);
+    // 无实例 interface 的类：`properties` 为空、只有 `x-constructor` / `x-static`。
+    // 本元素内指向它们的 `$ref` 一并落 `unknown`（自引用工厂是常态写法，留着就是引用
+    // 一个不存在的类型名）。
+    let opaque: BTreeSet<String> = contract
+        .classes
+        .iter()
+        .filter(|(_, definition)| definition.as_object().is_some_and(is_opaque_class))
+        .map(|(name, _)| name.clone())
+        .collect();
+    let scope = Scope {
+        common,
+        opaque: &opaque,
+    };
 
     // 类型段（`$defs` 声明序；零排序、零按结构合并；x-class 已由 class 段渲染）
     for (name, definition) in &locals {
         if is_class_definition(definition) {
             continue;
         }
-        let block = type_block(name, definition, common);
+        let block = type_block(name, definition, &scope);
         if !block.is_empty() {
             out.push_str(&block);
             out.push('\n');
@@ -171,7 +184,7 @@ fn render_scope(
     // 值由手写 `.ts` 提供，本文件不产 `declare const`。
     for (name, definition) in &contract.classes {
         if let Some(object) = definition.as_object() {
-            out.push_str(&class_blocks(name, object, common));
+            out.push_str(&class_blocks(name, object, &scope));
             out.push('\n');
         }
     }
@@ -185,7 +198,7 @@ fn render_scope(
         out.push_str(&format!(
             "export type {} = {};\n\n",
             naming::function_alias(&op.id),
-            function_type(function, common)
+            function_type(function, &scope)
         ));
     }
 
@@ -215,8 +228,18 @@ fn render_scope(
     out
 }
 
+/// 单次渲染的查表面：映射规则表 + **无实例 interface 的类名集**。
+///
+/// `opaque` 里的名字在产物中不存在实例 interface，故指向它们的 `$ref` 统一落 `unknown`
+/// ——自引用工厂（`x-static` 返回 `#/$defs/<C>`）是常态写法，留着就是引用一个未定义的
+/// 类型名（`tsc` 报 TS2304）。
+struct Scope<'a> {
+    common: &'a BTreeMap<String, CommonRule>,
+    opaque: &'a BTreeSet<String>,
+}
+
 /// 单个 `$defs` 条目的 TS 形态（七种协议映射）。
-fn type_block(name: &str, definition: &Value, common: &BTreeMap<String, CommonRule>) -> String {
+fn type_block(name: &str, definition: &Value, scope: &Scope<'_>) -> String {
     let Some(object) = definition.as_object() else {
         return format!("export type {name} = unknown;\n");
     };
@@ -235,7 +258,7 @@ fn type_block(name: &str, definition: &Value, common: &BTreeMap<String, CommonRu
     if let Some(choices) = union_choices(definition) {
         let members: Vec<String> = choices
             .iter()
-            .map(|choice| union_member(choice, common))
+            .map(|choice| union_member(choice, scope))
             .collect();
         return format!("export type {name} = {};\n", union_of(&members));
     }
@@ -243,7 +266,7 @@ fn type_block(name: &str, definition: &Value, common: &BTreeMap<String, CommonRu
         // 标量 → 别名（按设计退化、不记 degraded；MUST NOT 品牌类型）
         return format!("export type {name} = {};\n", scalar_type(object));
     }
-    interface_block(name, object, common)
+    interface_block(name, object, scope)
 }
 
 /// `object` → `export interface`（非 `required` 字段 → `{field}?:`，
@@ -251,24 +274,17 @@ fn type_block(name: &str, definition: &Value, common: &BTreeMap<String, CommonRu
 ///
 /// 数据字段**不标 `readonly`**：schema 里定义的属性即全公开、可修改；只读语义（若有）
 /// 由方法面或调用约定承担，MUST NOT 在生成物上单方面加锁。
-fn interface_block(
-    name: &str,
-    object: &Map<String, Value>,
-    common: &BTreeMap<String, CommonRule>,
-) -> String {
+fn interface_block(name: &str, object: &Map<String, Value>, scope: &Scope<'_>) -> String {
     let required = required_of(object);
     let mut body = String::new();
     if let Some(properties) = object.get("properties").and_then(Value::as_object) {
         for (field, schema) in properties {
             if let Some(function) = schema.get("x-function") {
                 // 函数指针字段不参与可选轴（`x-class` 方法面 MUST NOT 变可选）
-                body.push_str(&format!(
-                    "  {field}: {};\n",
-                    function_type(function, common)
-                ));
+                body.push_str(&format!("  {field}: {};\n", function_type(function, scope)));
                 continue;
             }
-            let base = value_type(schema, Position::Field, common);
+            let base = value_type(schema, Position::Field, scope);
             let line = if required.iter().any(|item| item == field) {
                 format!("  {field}: {base};\n")
             } else {
@@ -290,26 +306,31 @@ fn interface_block(
 /// 构造器 interface（仅当有 `new` 或 `x-static` 时产出）。值由手写 `.ts` 提供，故不产同名
 /// `declare const`。
 ///
+/// **空 `properties` 的类不产实例 interface**（[`is_opaque_class`]）：只有构造 / 静态的
+/// 类没有实例形状可定型，其 `new` 返回位落 `unknown`。
+///
 /// **隐式零参构造**：`x-constructor` 缺省而 `x-static` 在场时，构造器 interface 仍补
 /// `new (): <C>`——TS class 未声明构造器时语言自动提供零参构造，这条隐式形态不写进
 /// interface 就约束不到手写值（`const <C>: <C>Constructor = class { … }` 可声明带参构造
-/// 而绕开契约）。仅静态、无静态的零成员 class 维持零构造器 interface（空 interface 是
-/// 幽灵类型）。
+/// 而绕开契约）。`<C>` 不存在的（opaque）落 `unknown`。两者皆无 ⇒ 零构造器 interface
+/// （空 interface 是幽灵类型）。
 ///
 /// 数据字段键恒为 wire 名、原样出现；方法 / `x-static` 键是符号键，同样原样出现——
 /// schema 键即目标语言的源码标识符，渲染器不做跨语言大小写转换。函数类型别名 `<F>`
 /// 是唯一派生名（PascalCase，伴生名），由操作段产出。
-fn class_blocks(
-    name: &str,
-    object: &Map<String, Value>,
-    common: &BTreeMap<String, CommonRule>,
-) -> String {
-    let instance_block = interface_block(name, object, common);
+fn class_blocks(name: &str, object: &Map<String, Value>, scope: &Scope<'_>) -> String {
+    let opaque = is_opaque_class(object);
+    let constructor_type = if opaque { "unknown" } else { name };
+    let instance_block = if opaque {
+        String::new()
+    } else {
+        interface_block(name, object, scope)
+    };
     let mut constructor = String::new();
     if let Some(function) = object.get(X_CONSTRUCTOR).map(function_of) {
         constructor.push_str(&format!(
-            "  new ({}): {name};\n",
-            parameter_list(function, common)
+            "  new ({}): {constructor_type};\n",
+            parameter_list(function, scope)
         ));
     }
     let statics: Vec<(&String, &Value)> = object
@@ -319,22 +340,27 @@ fn class_blocks(
         .flatten()
         .collect();
     if constructor.is_empty() && !statics.is_empty() {
-        constructor.push_str(&format!("  new (): {name};\n"));
+        constructor.push_str(&format!("  new (): {constructor_type};\n"));
     }
     for (member, value) in statics {
         let function = function_of(value);
         constructor.push_str(&format!(
             "  {member} ({}): {};\n",
-            parameter_list(function, common),
-            return_text(function, common)
+            parameter_list(function, scope),
+            return_text(function, scope)
         ));
     }
-    // 仅当有 `x-static` 时上面已补隐式零参构造；两者皆无 ⇒ 零构造器 interface
-    // （空 interface 是幽灵类型：没有 `new` / 静态可定型，手写值也无从标注）。
+    // 两者皆无 ⇒ 零构造器 interface（空 interface 是幽灵类型：没有 `new` / 静态可定型，
+    // 手写值也无从标注）。
     if constructor.is_empty() {
         return instance_block;
     }
-    format!("{instance_block}\nexport interface {name}Constructor {{\n{constructor}}}\n")
+    let constructor_block = format!("export interface {name}Constructor {{\n{constructor}}}\n");
+    if instance_block.is_empty() {
+        constructor_block
+    } else {
+        format!("{instance_block}\n{constructor_block}")
+    }
 }
 
 /// union 单分支 → TS 成员：标量 `const` ⇒ 字面量（字符串经 [`ts_string_literal`] 转义，
@@ -342,12 +368,12 @@ fn class_blocks(
 ///
 /// 封闭枚举的唯一产出点就是这里——`enum` 关键字与 `as const` 数组已退役（`enum` 数组
 /// 在装载期被拒收；函数保留即第二份形态）。
-fn union_member(choice: &Value, common: &BTreeMap<String, CommonRule>) -> String {
+fn union_member(choice: &Value, scope: &Scope<'_>) -> String {
     match choice.get("const") {
         Some(Value::String(text)) => ts_string_literal(text),
         Some(Value::Number(number)) => number.to_string(),
         Some(Value::Bool(flag)) => flag.to_string(),
-        _ => value_type(choice, Position::Field, common),
+        _ => value_type(choice, Position::Field, scope),
     }
 }
 
@@ -360,23 +386,23 @@ fn function_of(signature: &Value) -> &Value {
 ///
 /// 两段文本各由 [`parameter_list`] / [`return_text`] 单点拼装；**整签名包装**
 /// （`common_type` 的 `x-function.<承载键>` 形态）**只在本函数**——值声明成员不套它。
-fn function_type(function: &Value, common: &BTreeMap<String, CommonRule>) -> String {
+fn function_type(function: &Value, scope: &Scope<'_>) -> String {
     // 协议级包装（如异步信封）经**同一查表出口**（D54 ③）：命中即整条签名交回资产
     // 的 `typescript` 槽位，MUST NOT 在本函数另硬编码语言侧包装形。
-    if let Some(mapped) = common_type(function, Position::Return, common) {
+    if let Some(mapped) = common_type(function, Position::Return, scope) {
         return mapped;
     }
     format!(
         "({}) => {}",
-        parameter_list(function, common),
-        return_text(function, common)
+        parameter_list(function, scope),
+        return_text(function, scope)
     )
 }
 
 /// 入参序列（`name: T` 以 `, ` 连接；`optional` → `T | undefined`）——**入参拼装的唯一单点**：
 /// `function_type` 与值声明成员两处共用（与字段面的 `{field}?:` 分立：可选参靠类型、可选字段
 /// 靠标记）。
-fn parameter_list(function: &Value, common: &BTreeMap<String, CommonRule>) -> String {
+fn parameter_list(function: &Value, scope: &Scope<'_>) -> String {
     function
         .get("params")
         .and_then(Value::as_array)
@@ -386,7 +412,7 @@ fn parameter_list(function: &Value, common: &BTreeMap<String, CommonRule>) -> St
                 .map(|param| {
                     let name = param.get("name").and_then(Value::as_str).unwrap_or("arg");
                     let schema = param.get("schema").unwrap_or(param);
-                    let mut ty = value_type(schema, Position::Param, common);
+                    let mut ty = value_type(schema, Position::Param, scope);
                     if param.get("optional").and_then(Value::as_bool) == Some(true) {
                         ty = nullable_of(ty);
                     }
@@ -399,9 +425,9 @@ fn parameter_list(function: &Value, common: &BTreeMap<String, CommonRule>) -> St
 }
 
 /// 返回位文本（`returns` 缺省即 `void`；`async` → `Promise<R>`）——**返回位拼装的唯一单点**。
-fn return_text(function: &Value, common: &BTreeMap<String, CommonRule>) -> String {
+fn return_text(function: &Value, scope: &Scope<'_>) -> String {
     let returns = match function.get("returns") {
-        Some(schema) => value_type(schema, Position::Return, common),
+        Some(schema) => value_type(schema, Position::Return, scope),
         None => "void".to_owned(),
     };
     // 异步函数：错误通道走 Promise reject（不在类型系统内 → 记 degraded）
@@ -415,17 +441,13 @@ fn return_text(function: &Value, common: &BTreeMap<String, CommonRule>) -> Strin
 /// 本语言槽位并把 `{}` 换成本 schema 的内容位类型；未命中 / 无内容位 ⇒ 交回普通
 /// `type` 分派。**渲染器零 IO、五参：多一份只读解析表，形状面不扩**（规则表已进
 /// [`ApiMeta`]；解析表 TS 侧结构上不用）。
-fn common_type(
-    schema: &Value,
-    position: Position,
-    common: &BTreeMap<String, CommonRule>,
-) -> Option<String> {
-    for (name, rule) in common {
+fn common_type(schema: &Value, position: Position, scope: &Scope<'_>) -> Option<String> {
+    for (name, rule) in scope.common {
         let key = protocol_key(name);
         if let Some(inner) = schema.get(&key).filter(|_| !rule.typescript.is_empty()) {
             return Some(
                 rule.typescript
-                    .replace("{}", &value_type(inner, position, common)),
+                    .replace("{}", &value_type(inner, position, scope)),
             );
         }
     }
@@ -442,14 +464,19 @@ fn common_type(
 /// 源（Rust 侧 `value_type` 零该分支，出 `serde_json::Value`；TS 侧出 `(…) => R`），
 /// 且它会让「闸一 ④ 族已判 `params[].name`」这句断言在深层路径上失效。MUST NOT 在此
 /// 再判一次位置（那是二次派生，D40 / D41 / D45 同款）。
-fn value_type(schema: &Value, position: Position, common: &BTreeMap<String, CommonRule>) -> String {
+fn value_type(schema: &Value, position: Position, scope: &Scope<'_>) -> String {
     // `position` 在 TS 侧不影响产物形状（结构化类型的 `string` 两位置同形），保留参数
     // 以与 Rust 侧的调用形态对齐
     let _ = position;
     if let Some(reference) = schema.get("$ref").and_then(Value::as_str) {
-        return ref_name(reference);
+        let name = ref_name(reference);
+        // 无实例 interface 的类在产物里不存在 ⇒ 引用落 `unknown`（自引用工厂的常态写法）
+        if scope.opaque.contains(&name) {
+            return "unknown".to_owned();
+        }
+        return name;
     }
-    if let Some(mapped) = common_type(schema, position, common) {
+    if let Some(mapped) = common_type(schema, position, scope) {
         // 跨语言映射规则的唯一展开点（D54）：TS 侧信封文本形来自 `common.json`
         // 的 `typescript` 槽位，MUST NOT 在此硬编码（改表即变产物）。
         return mapped;
@@ -461,7 +488,7 @@ fn value_type(schema: &Value, position: Position, common: &BTreeMap<String, Comm
         return match breakdown.non_null {
             None => "null".to_owned(),
             Some(inner) => {
-                let inner = value_type(inner.as_ref(), position, common);
+                let inner = value_type(inner.as_ref(), position, scope);
                 if breakdown.explicit_null {
                     nullable_of(inner)
                 } else {
@@ -477,7 +504,7 @@ fn value_type(schema: &Value, position: Position, common: &BTreeMap<String, Comm
         Some("array") => {
             let items = schema
                 .get("items")
-                .map(|items| value_type(items, Position::Field, common))
+                .map(|items| value_type(items, Position::Field, scope))
                 .unwrap_or_else(|| "unknown".to_owned());
             array_of(items)
         }
@@ -487,7 +514,7 @@ fn value_type(schema: &Value, position: Position, common: &BTreeMap<String, Comm
         {
             Some(values) => format!(
                 "Record<string, {}>",
-                value_type(values, Position::Field, common)
+                value_type(values, Position::Field, scope)
             ),
             None => "Record<string, unknown>".to_owned(),
         },
@@ -526,6 +553,27 @@ fn union_of(members: &[String]) -> String {
 /// `x-class: true` 条目判据（类型段跳过的唯一入口：class 段已按同一渲染器产出）。
 fn is_class_definition(definition: &Value) -> bool {
     definition.get("x-class").and_then(Value::as_bool) == Some(true)
+}
+
+/// 无实例 interface 的类判据：`properties` 完全为空且至少有一条构造通路
+/// （`x-constructor` 或 `x-static`）。
+///
+/// 这类类只有类型级成员，没有实例形状可定型——产出空 `interface <C> {}` 会假装实例
+/// 存在，而 `new` / 静态的返回位又指向它。判据只读本条目，零跨元素事实。`properties`
+/// 有数据字段 **或** 方法的类不算（前者实例面真实存在，后者方法本身定义了实例面）。
+fn is_opaque_class(object: &Map<String, Value>) -> bool {
+    if object
+        .get("properties")
+        .and_then(Value::as_object)
+        .is_some_and(|properties| !properties.is_empty())
+    {
+        return false;
+    }
+    object.contains_key(X_CONSTRUCTOR)
+        || object
+            .get(X_STATIC)
+            .and_then(Value::as_object)
+            .is_some_and(|statics| !statics.is_empty())
 }
 
 /// 标量判据（`type` 为标量且无 `enum`）。
