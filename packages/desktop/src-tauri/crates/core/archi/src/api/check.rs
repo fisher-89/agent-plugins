@@ -449,15 +449,17 @@ fn remedies(
         Language::TypeScript => {
             if missing_functions {
                 remedies.push(
-                    "function 写 `export function <f>`，或 `export const <f>: <F> = <函数表达式>`\
-                     （签名由生成的类型别名交 tsc 检查）",
+                    "function 写 `export function <f>`，或 `export const <f>: apiGen.<F> = \
+                     <函数表达式>`（签名由生成的类型别名交 tsc 检查；类型面用命名空间 \
+                     type 导入 `import type * as apiGen`，具名 type 导入与同名 `export const` \
+                     合并即 TS2395）",
                 );
             }
             if missing_classes {
                 remedies.push(
-                    "class 写 `export class <C> { … }` 或 `export const <C>: <C>Constructor = \
+                    "class 写 `export class <C> { … }` 或 `export const <C>: apiGen.<C>Constructor = \
                      class { … }`（方法名与 schema 键一致、构造器写 `constructor`；成员完整性由 \
-                     tsc 对生成的 interface 检查）",
+                     tsc 对生成的 interface 检查；类型面用命名空间 type 导入）",
                 );
             }
         }

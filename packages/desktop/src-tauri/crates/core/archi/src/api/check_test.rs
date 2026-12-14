@@ -1296,7 +1296,7 @@ fn 同kind符号不看面满足类型存在性() {
 }
 
 /// 正向（语言分派）：TS 入口的 function 缺失出路给 TS 形态（`export function` /
-/// `export const <f>: <F>`），不出现 Rust 的 `pub fn` 措辞。
+/// `export const <f>: apiGen.<F>`），不出现 Rust 的 `pub fn` 措辞。
 #[test]
 fn TS实现缺失的出路文案() {
     let fqn = "App.Frontend.Components.Agent";
@@ -1323,6 +1323,10 @@ fn TS实现缺失的出路文案() {
     let message = &missing[0].message;
     assert!(message.contains("export function"), "TS 出路：{message}");
     assert!(message.contains("tsc"), "签名交给 tsc：{message}");
+    assert!(
+        message.contains("import type * as apiGen"),
+        "TS 出口径点名命名空间 type 导入：{message}"
+    );
     assert!(!message.contains("pub fn"), "不出现 Rust 措辞：{message}");
 }
 
@@ -1345,6 +1349,10 @@ fn TS的class出路文案() {
     assert_eq!(missing.len(), 1, "class 成员缺失一条聚合");
     let message = &missing[0].message;
     assert!(message.contains("export class"), "TS class 出路：{message}");
+    assert!(
+        message.contains("apiGen.<C>Constructor"),
+        "class 出路用命名空间限定的构造器 interface：{message}"
+    );
     assert!(message.contains("tsc"), "成员完整性交给 tsc：{message}");
     assert!(
         !message.contains("impl <C>Protocol"),

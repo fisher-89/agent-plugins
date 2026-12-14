@@ -1051,8 +1051,11 @@ fn render的透传export_type() {
 }
 
 /// 正向（D13）：文本首部是注释块——首行「生成于 archi-api … —— 勿手改」，其后是实现方
-/// 使用说明（`import type` 引入类型、有构造 / 无构造两种手写形态），含工具版本 +
-/// `common.json` 摘要前 12 位；注释块之外是可编译的 TS 语句形态。
+/// 使用说明（命名空间 type 导入 `import type * as apiGen`、有构造 / 无构造两种手写形态），
+/// 含工具版本 + `common.json` 摘要前 12 位；注释块之外是可编译的 TS 语句形态。
+///
+/// **具名 type 导入必须零命中**：实现文件导出与契约同名的值，具名 type 导入与之声明合并
+/// 即 `tsc` TS2395——头注释如果教具名形态，就是在教一个必然编译失败的写法。
 #[test]
 fn render的头注释() {
     let text = render_source(&mirrored_schema_text(
@@ -1071,16 +1074,21 @@ fn render的头注释() {
     assert!(header[0].contains("勿手改"), "首行是生成标识：{header:?}");
     let joined = header.join("\n");
     for guidance in [
-        "import type",
-        "<C>Constructor",
-        "implements <C>",
-        "const <f>: <F>",
+        "import type * as apiGen",
+        "apiGen.<C>Constructor",
+        "apiGen.<C>",
+        "apiGen.<F>",
+        "export type <T> = apiGen.<T>",
     ] {
         assert!(
             joined.contains(guidance),
             "使用说明含实现指引 `{guidance}`：\n{joined}"
         );
     }
+    assert!(
+        !joined.contains("import type {"),
+        "头注释 MUST NOT 教具名 type 导入（与同名 `export const` 合并即 TS2395）：\n{joined}"
+    );
     {
         let phrase = "勿手改";
         assert!(joined.contains(phrase), "头注释含 `{phrase}`：\n{joined}");
@@ -1240,11 +1248,15 @@ fn render不猜泛型语法() {
         !text.contains("inner: T | null;"),
         "MUST NOT 回退到旧口径 `inner: T | null;`：\n{text}"
     );
+    let body = generated_body(&text);
     assert!(
-        !text.contains("Array<"),
+        !body.contains("Array<"),
         "MUST NOT 自创 `Array<T>` 形态：\n{text}"
     );
-    assert!(!text.contains("<T>"), "MUST NOT 产 `<T>` 形态：\n{text}");
+    assert!(
+        !body.contains("<T>"),
+        "正文 MUST NOT 产 `<T>` 形态（头注释的 `apiGen.<T>` 是限定名，不是泛型）：\n{text}"
+    );
 }
 
 /// 边界：同输入两次渲染逐字相等；类型段按 `$defs` 声明序（不排序、不合并）。
@@ -1287,11 +1299,17 @@ fn render形态为格式化器不动点() {
     );
 }
 
-/// 边界：零类型零 op → 仅头注释或空串，不含 `export`。
+/// 边界：零类型零 op → 仅头注释或空串，正文不含 `export`。
+///
+/// 比对面是 [`generated_body`] 而非全文：头注释的使用说明本身教 `export const` /
+/// `export type <T> = apiGen.<T>` 形态，拿全文判会把「说明」误读成「产物」。
 #[test]
 fn render空契约() {
     let text = render_source(&empty_schema(FQN));
-    assert!(!text.contains("export "), "零内容不出 export：\n{text}");
+    assert!(
+        !generated_body(&text).contains("export "),
+        "零内容正文不出 export：\n{text}"
+    );
     assert!(
         text.lines()
             .all(|line| line.is_empty() || line.starts_with("//")),
@@ -2929,14 +2947,18 @@ fn render的字面量联合单分支与超长值() {
     );
 }
 
-/// 正向（AC-4 / AC-3 旧形态退役）：封闭枚举产物零 `enum` 关键字、零 `as const` 数组、零
-/// 同名值对象（`export const`）、零逐值 JSDoc；源码面 `enum_block` 零命中、`type_block` 内
-/// 零 `"enum"` 数组触发支。
+/// 正向（AC-4 / AC-3 旧形态退役）：封闭枚举**正文**零 `enum` 关键字、零 `as const` 数组、
+/// 零同名值对象（`export const`）、零逐值 JSDoc；源码面 `enum_block` 零命中、`type_block`
+/// 内零 `"enum"` 数组触发支。
+///
+/// 比对面是 [`generated_body`]：头注释现在教 `export const` 实现形态，全文判会把使用说明
+/// 误读成产物。
 #[test]
 fn render的旧枚举形态已整体退役() {
     let text = render_types(
         r#"{"Mode": {"oneOf": [{"const": "off", "description": "关"}, {"const": "on", "description": "开"}]}}"#,
     );
+    let body = generated_body(&text);
     for forbidden in [
         "enum ",
         "as const",
@@ -2946,8 +2968,8 @@ fn render的旧枚举形态已整体退役() {
         "// 关",
     ] {
         assert!(
-            !text.contains(forbidden),
-            "产物零 `{forbidden}`（旧形态与逐值注释一并退役）：\n{text}"
+            !body.contains(forbidden),
+            "正文零 `{forbidden}`（旧形态与逐值注释一并退役）：\n{text}"
         );
     }
     assert!(

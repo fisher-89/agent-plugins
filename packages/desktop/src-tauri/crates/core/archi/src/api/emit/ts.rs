@@ -15,8 +15,10 @@
 //! **数据属性即全公开**：schema 定义的字段在实例 interface 上可读可写（MUST NOT 标
 //! `readonly`）；只读语义（若有）由方法面或调用约定承担。
 //!
-//! **ambient-free**：产物是普通模块（MUST NOT 用 `.d.ts`），实现侧 `import type` 引用
-//! 并标注返回类型——形状不符即 `tsc` 报 TS2322（TS 侧形状校验的唯一机制）。
+//! **ambient-free**：产物是普通模块（MUST NOT 用 `.d.ts`），实现侧用命名空间 type 导入
+//! （`import type * as apiGen`）引用并标注返回类型——形状不符即 `tsc` 报 TS2322（TS 侧
+//! 形状校验的唯一机制）。MUST NOT 教具名 type 导入：实现模块要导出与契约同名的值，
+//! 具名 type 导入会与之声明合并（TS2395）。
 //!
 //! **两类降级显式留痕**（`x-common.degraded` 语义）：`x-class`（TS 结构化类型无法强制
 //! 实现）与错误通道走 `Promise` reject（不在类型系统内）。标量别名是**按设计退化、
@@ -122,13 +124,20 @@ pub fn render(
 
 /// 生成物的使用说明（头注释的后半段）：值归手写 `.ts`、按本文件的类型标注。
 ///
-/// 只写实现方无法从产物推出的两条；成员签名由 interface 本身与 `tsc` 给出，MUST NOT
+/// 只写实现方无法从产物推出的五条；成员签名由 interface 本身与 `tsc` 给出，MUST NOT
 /// 在这里复述。
-const USAGE_LINES: [&str; 4] = [
-    "实现文件用 `import type { … } from '<本模块>'` 引入类型",
-    "class（有构造 / 静态）手写 `const <C>: <C>Constructor = class { … }`",
-    "class（无构造 / 静态）手写 `const <C> = class implements <C> { … }`",
-    "function 手写 `const <f>: <F> = …`",
+///
+/// **命名空间导入不是风格偏好**：实现文件要在同一模块导出与契约同名的值
+/// （`export const <C>`），而具名 type 导入（`import type { <C> }`）会与该值构成
+/// 声明合并、`tsc` 报 TS2395；`import type * as apiGen` 让类型面挂在限定名下，本地
+/// 同名声明因此合法。类型面要一并对外时写 `export type <T> = apiGen.<T>;`——同一模块
+/// 里一个类型面一个值面互不冲突。
+const USAGE_LINES: [&str; 5] = [
+    "实现文件用 `import type * as apiGen from '<本模块>'` 引入类型（具名 type 导入会与同名 `export const` 合并冲突）",
+    "类型面一并对外时写 `export type <T> = apiGen.<T>;`（与同名 `export const` 并存，一类型面一值面）",
+    "class（有构造 / 静态）手写 `export const <C>: apiGen.<C>Constructor = class { … };`",
+    "class（无构造 / 静态）手写 `export const <C> = class implements apiGen.<C> { … };`",
+    "function 手写 `export const <f>: apiGen.<F> = …;`",
 ];
 
 /// 渲染主体（本文件 [`render`] 的唯一实现）：形态与透传查表由调用方给。
@@ -311,9 +320,9 @@ fn interface_block(name: &str, object: &Map<String, Value>, scope: &Scope<'_>) -
 ///
 /// **隐式零参构造**：`x-constructor` 缺省而 `x-static` 在场时，构造器 interface 仍补
 /// `new (): <C>`——TS class 未声明构造器时语言自动提供零参构造，这条隐式形态不写进
-/// interface 就约束不到手写值（`const <C>: <C>Constructor = class { … }` 可声明带参构造
-/// 而绕开契约）。`<C>` 不存在的（opaque）落 `unknown`。两者皆无 ⇒ 零构造器 interface
-/// （空 interface 是幽灵类型）。
+/// interface 就约束不到手写值（`export const <C>: apiGen.<C>Constructor = class { … }` 可声明
+/// 带参构造而绕开契约）。`<C>` 不存在的（opaque）落 `unknown`。两者皆无 ⇒ 零构造器
+/// interface（空 interface 是幽灵类型）。
 ///
 /// 数据字段键恒为 wire 名、原样出现；方法 / `x-static` 键是符号键，同样原样出现——
 /// schema 键即目标语言的源码标识符，渲染器不做跨语言大小写转换。函数类型别名 `<F>`

@@ -371,7 +371,10 @@ fn render_target空契约() {
         &no_schemas(),
     )
     .expect("空契约 TS 渲染应成功");
-    assert!(!ts.contains("export "), "空契约不出 export：\n{ts}");
+    assert!(
+        !generated_body(&ts).contains("export "),
+        "空契约正文不出 export：\n{ts}"
+    );
 }
 
 /// 边界（AC-12）：`render_target` 纯出 `String`、零写盘——以源码自证（本文件及其两张
