@@ -24,7 +24,7 @@ SDK 引擎 SHALL 提供专用只读工具 `archi_detail`（不在七通用工具
     "topology":  { "file": "<模型声明文件>", "line": 105, "out": 0, "in": 3 },
     "interface": {                                       // 唯一凭据
       "path": "<models>/…/<叶段>.schema.json", "present": true, "bytes": 276,
-      "ops": [], "types": [], "reexports": [],            // 键名即定义
+      "ops": [], "classes": [], "types": [], "reexports": [],  // 键名即定义
       "categories": { "class": 1, "reexport": 0 },        // $defs 形状分布
       "abstract": "接口面留白（schema 在盘且无 op / 无类型）" },
     "doc": {
@@ -34,7 +34,7 @@ SDK 引擎 SHALL 提供专用只读工具 `archi_detail`（不在七通用工具
   ```
 
   - `topology` 取模型事实（`modelFile` / `modelLine` + 出边数 / 入边数），零额外读盘；
-  - `interface` **只给键名摘要，不给 content**：`ops` = 带 `x-function` 的 `properties` 键、`types` = `$defs` 本地定义键、`reexports` = 纯 `$ref` alias 键；**`categories` = `$defs` 形状分布（`reexport` / `class` / `enum` / `variant` / `scalar` / `object`，键集合固定、零值可省可留）**——它与前三者同一次 `$defs` 遍历产出（`def_shape` 单点），MUST NOT 另读一次 schema；`abstract` 是四形态的一句话判读；`present = false` 时三数组为空、`categories` 为空表、`bytes = 0`；
+  - `interface` **只给键名摘要，不给 content**：`ops` = 带 `x-function` 的 `properties` 键、`classes` = 带 `x-class` 的条目键（顶层内联与 `$defs` 两处）、`types` = `$defs` 本地定义键、`reexports` = 纯 `$ref` alias 键；**`categories` = `$defs` 形状分布（`reexport` / `class` / `enum` / `variant` / `scalar` / `object`，键集合固定、零值可省可留）**——它与前三者同一次 `$defs` 遍历产出（`def_shape` 单点），MUST NOT 另读一次 schema；`abstract` 是四形态的一句话判读；`present = false` 时四数组为空、`categories` 为空表、`bytes = 0`；
   - `doc` 给 **`##` 段名 + 字节 + 行数**，MUST NOT 内联正文；`present = false` 时 `headings` 为空。
 - **`reading` SHALL 是工具输出的一部分**（静态文本，零变量插值）：内容须表达三条——① 理解本模块已足够（拓扑看 file/line 与出入边、接口看键名、文档看段名）；② 文档正文用 `read` **整读**（文档无结构，MUST NOT 用 `grep` / `offset` 拼凑）；③ 接口不必整读（`assets.interface` 的键名即定义）。
 - **`resolvedEntry`（入口解析结果）**：SHALL 为 `{ path: string | null, absence: "undeclared" | "disabled" | null, problem: string | null }` 三字段（字段不省略）：
@@ -92,7 +92,7 @@ SDK 引擎 SHALL 提供专用只读工具 `archi_detail`（不在七通用工具
 #### Scenario: 接口摘要四形态可辨且 categories 同源
 
 - **WHEN** 分别对空 schema、只有 op、只有类型、含透传 alias 的四个元素取 `assets.interface`
-- **THEN** `abstract` 依次为「接口面留白」/「只有操作」/「只有类型」/「含透传」；`ops` / `types` / `reexports` 逐键与 schema 逐项相等；`categories` 的六键分布与 `dto::def_shape` 逐项同源（`class` / `reexport` / `enum` / `variant` / `scalar` / `object`），且不同 `$defs` 不做第二次读盘
+- **THEN** `abstract` 依次为「接口面留白」/「只有操作」/「只有类型」/「含透传」；`ops` / `classes` / `types` / `reexports` 逐键与 schema 逐项相等；`categories` 的六键分布与 `dto::def_shape` 逐项同源（`class` / `reexport` / `enum` / `variant` / `scalar` / `object`），且不同 `$defs` 不做第二次读盘
 
 #### Scenario: 文档段名与整读指引
 

@@ -122,9 +122,13 @@ function ArchitectureNodeViews({
             asset={module.detail?.assets.interface ?? null}
             error={module.error}
             fqn={focused.fqn}
+            generatedPath={module.detail?.api.generatedPath ?? null}
+            key={focused.fqn}
             loading={module.loading}
             onFocus={setFocusOverride}
             relations={relations}
+            root={root}
+            schemaPath={module.detail?.api.schemaPath ?? null}
           />
         )}
       </TabsContent>

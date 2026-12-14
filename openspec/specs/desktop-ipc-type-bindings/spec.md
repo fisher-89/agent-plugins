@@ -315,7 +315,7 @@ zod exporter SHALL 以 vendored crate 落位 `packages/desktop/src-tauri/crates/
 | `ArchiModuleDetail.reading` | `String` | 一句话读法指引（静态文本） |
 | `ArchiAssetSet` | `{ topology: ArchiTopologyAsset, interface: ArchiInterfaceAsset, doc: ArchiDocAsset }` | 聚合类型 |
 | `ArchiTopologyAsset` | `{ file, line, out, in }` | 模型声明位置与出入度数 |
-| `ArchiInterfaceAsset` | `{ path: String \| null, present: bool, bytes: u64, ops: String[], types: String[], reexports: String[], **categories: Record<String, number>**, abstract: String }` | 接口键名摘要（**零 content**）+ `$defs` 形状分布 |
+| `ArchiInterfaceAsset` | `{ path: String \| null, present: bool, bytes: u64, ops: String[], classes: String[], types: String[], reexports: String[], **categories: Record<String, number>**, abstract: String }` | 接口键名摘要（**零 content**）+ `$defs` 形状分布；`classes` 收带 `x-class` 的顶层内联与 `$defs` 条目 |
 | `ArchiDocAsset` | `{ path: String \| null, present: bool, bytes: u64, lines: u32, headings: String[] }` | 文档段名与体量（**零正文**） |
 | `ArchiResolvedEntry` | `{ path: String \| null, **absence: EntryAbsence \| null**, problem: String \| null }` | 入口三态的投影（本变更） |
 | `EntryAbsence` | `"undeclared" \| "disabled"` | 新增出线枚举（本变更） |

@@ -646,8 +646,9 @@ pub struct ArchiTopologyAsset {
 
 /// 接口资产：`<叶段>.schema.json` 的键名摘要、形状分布与一句话判读（**零 content**）。
 ///
-/// 三个数组即定义：`ops` = 带 `x-function` 的 `properties` 键、`types` = `$defs` 本地定义
-/// 键、`reexports` = 透传条目键（含 `$ref` 且其余键 ⊆ 注记集）。整读接口文件会灌爆上下文，
+/// 四个名字数组即定义：`ops` = 带 `x-function` 的 `properties` 键、`classes` = 带
+/// `x-class` 的条目键（顶层内联与 `$defs` 两处）、`types` = `$defs` 本地定义键、
+/// `reexports` = 透传条目键（含 `$ref` 且其余键 ⊆ 注记集）。整读接口文件会灌爆上下文，
 /// 且键名已够定位。`categories` 是同一次 `$defs` 遍历内的形状分布（`reexport` / `class` /
 /// `enum` / `variant` / `scalar` / `object`，零值键可省）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
@@ -655,13 +656,15 @@ pub struct ArchiTopologyAsset {
 pub struct ArchiInterfaceAsset {
     /// 接口定义文件的 repo 相对路径（派生不出路径时为 `null`）
     pub path: Option<String>,
-    /// 文件是否在盘（`false` 时三数组为空、`bytes = 0`）
+    /// 文件是否在盘（`false` 时四数组为空、`bytes = 0`）
     pub present: bool,
     /// 文件字节数（不在盘 ⇒ `0`）
     pub bytes: u64,
     /// 操作键（`properties` 里带 `x-function` 的键）
     pub ops: Vec<String>,
-    /// 本模块自有类型键（`$defs` 里**非透传条目**者）
+    /// class 键（带 `x-class` 的条目：顶层内联与 `$defs` 两处，去重、字典序）
+    pub classes: Vec<String>,
+    /// 本模块自有类型键（`$defs` 里**非透传条目**者；含 `$defs` x-class）
     pub types: Vec<String>,
     /// 透传键（`$defs` 里的**透传条目**者）
     pub reexports: Vec<String>,
@@ -735,6 +738,7 @@ fn interface_asset(root: &Path, fqn: &str) -> ArchiInterfaceAsset {
             present: false,
             bytes: 0,
             ops: Vec::new(),
+            classes: Vec::new(),
             types: Vec::new(),
             reexports: Vec::new(),
             categories: BTreeMap::new(),
@@ -751,6 +755,7 @@ fn interface_asset(root: &Path, fqn: &str) -> ArchiInterfaceAsset {
             present: true,
             bytes,
             ops: Vec::new(),
+            classes: Vec::new(),
             types: Vec::new(),
             reexports: Vec::new(),
             categories: BTreeMap::new(),
@@ -763,23 +768,27 @@ fn interface_asset(root: &Path, fqn: &str) -> ArchiInterfaceAsset {
             present: true,
             bytes,
             ops: Vec::new(),
+            classes: Vec::new(),
             types: Vec::new(),
             reexports: Vec::new(),
             categories: BTreeMap::new(),
             abstract_note: INTERFACE_UNREADABLE.to_owned(),
         };
     };
-    let ops: Vec<String> = schema
+    let mut ops: Vec<String> = Vec::new();
+    let mut classes: Vec<String> = Vec::new();
+    if let Some(properties) = schema
         .get("properties")
         .and_then(serde_json::Value::as_object)
-        .map(|properties| {
-            properties
-                .iter()
-                .filter(|(_, property)| property.get(crate::api::contract::X_FUNCTION).is_some())
-                .map(|(name, _)| name.clone())
-                .collect()
-        })
-        .unwrap_or_default();
+    {
+        for (name, property) in properties {
+            if property.get(crate::api::contract::X_FUNCTION).is_some() {
+                ops.push(name.clone());
+            } else if crate::api::contract::is_class_definition(property) {
+                classes.push(name.clone());
+            }
+        }
+    }
     let mut types: Vec<String> = Vec::new();
     let mut reexports: Vec<String> = Vec::new();
     let mut categories: BTreeMap<String, usize> = BTreeMap::new();
@@ -792,6 +801,9 @@ fn interface_asset(root: &Path, fqn: &str) -> ArchiInterfaceAsset {
         if crate::api::contract::is_reexport_entry(definition) {
             reexports.push(name.clone());
         } else {
+            if crate::api::contract::is_class_definition(definition) && !classes.contains(name) {
+                classes.push(name.clone());
+            }
             types.push(name.clone());
         }
         // 形状分布与键名摘要共用同一次 `$defs` 遍历（`def_shape` 单点，零额外读盘）
@@ -799,12 +811,13 @@ fn interface_asset(root: &Path, fqn: &str) -> ArchiInterfaceAsset {
             .entry(crate::api::def_shape(definition).to_owned())
             .or_insert(0) += 1;
     }
-    let abstract_note = interface_abstract(&ops, &types, &reexports);
+    let abstract_note = interface_abstract(&ops, &classes, &types, &reexports);
     ArchiInterfaceAsset {
         path: display,
         present: true,
         bytes,
         ops,
+        classes,
         types,
         reexports,
         categories,
@@ -813,11 +826,16 @@ fn interface_asset(root: &Path, fqn: &str) -> ArchiInterfaceAsset {
 }
 
 /// 接口摘要的六形态判读（优先级 = 含透传 > 空 > 只有操作 > 只有类型 > 两者都有）。
-fn interface_abstract(ops: &[String], types: &[String], reexports: &[String]) -> String {
+fn interface_abstract(
+    ops: &[String],
+    classes: &[String],
+    types: &[String],
+    reexports: &[String],
+) -> String {
     if !reexports.is_empty() {
         return INTERFACE_REEXPORTS.to_owned();
     }
-    match (ops.is_empty(), types.is_empty()) {
+    match (ops.is_empty(), types.is_empty() && classes.is_empty()) {
         (true, true) => INTERFACE_BLANK.to_owned(),
         (false, true) => INTERFACE_OPS_ONLY.to_owned(),
         (true, false) => INTERFACE_TYPES_ONLY.to_owned(),

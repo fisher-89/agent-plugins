@@ -1,18 +1,11 @@
-import { ChevronRightIcon } from 'lucide-react';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 
-import {
-  Badge,
-  Button,
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-  ScrollArea,
-} from '@/components/ui';
+import { Badge, Button, ScrollArea } from '@/components/ui';
 import type { ArchiInterfaceAsset, ArchiRelation } from '@/types/generated/bindings';
 
-import { shortName } from '../../lib/fqn';
-import { callersOf, surfaceUsage, type SurfaceUsage } from '../../lib/surface-usage';
+import { surfaceGroups, type SurfaceItem } from '../../lib/surface-items';
+import { surfaceUsage } from '../../lib/surface-usage';
+import { ApiItemDrawer } from './api-item-drawer';
 
 export interface ApiPanelProps {
   /** 接口摘要载荷（元素详情未回 / 无接口资产时为 null） */
@@ -27,20 +20,13 @@ export interface ApiPanelProps {
   fqn: string;
   /** 聚焦切换（纯前端，零取数） */
   onFocus: (fqn: string) => void;
+  /** 观察根（抽屉经通用 `read_file` 读 schema / 生成物） */
+  root: string | null;
+  /** 接口定义文件路径（`api.schemaPath`；抽屉属性页签的读面） */
+  schemaPath: string | null;
+  /** 生成物路径（`api.generatedPath`；抽屉片段页签的读面） */
+  generatedPath: string | null;
 }
-
-/** 一组接口键名的渲染规格：组序即数组序（操作 → 类型 → 透传）。 */
-interface GroupSpec {
-  /** 载荷数组（也作 `data-group`） */
-  key: 'ops' | 'types' | 'reexports';
-  label: string;
-}
-
-const GROUPS: GroupSpec[] = [
-  { key: 'ops', label: '操作' },
-  { key: 'types', label: '类型' },
-  { key: 'reexports', label: '透传' },
-];
 
 /** 分段的外壳（四态共用）：滚动容器 + 占位块同款内边距。 */
 function Shell({ children }: { children: React.ReactNode }): React.JSX.Element {
@@ -51,7 +37,7 @@ function Shell({ children }: { children: React.ReactNode }): React.JSX.Element {
   );
 }
 
-/** 第 0 层摘要（常显）：逐形状计数徽章。 */
+/** 摘要（常显）：逐形状计数徽章。 */
 function SummaryLayer({ asset }: { asset: ArchiInterfaceAsset }): React.JSX.Element {
   const shapes = Object.entries(asset.categories);
   return (
@@ -69,120 +55,67 @@ function SummaryLayer({ asset }: { asset: ArchiInterfaceAsset }): React.JSX.Elem
   );
 }
 
-/** 第 2 / 3 层：名字行 + 其下的模块清单（零声明者 ⇒ 静态行，不设展开入口）。 */
-function NameRow({
-  name,
-  callers,
-  fqn,
-  onFocus,
+/** 名字行：点开抽屉；右侧恒显依赖数（与清单同源）。 */
+function ItemRow({
+  item,
+  onSelect,
 }: {
-  name: string;
-  callers: string[];
-  fqn: string;
-  onFocus: (fqn: string) => void;
+  item: SurfaceItem;
+  onSelect: (item: SurfaceItem) => void;
 }): React.JSX.Element {
-  if (callers.length === 0) {
-    return (
-      <div className="flex items-center gap-1 pl-1" data-name={name} data-testid="archi-api-name">
-        <span className="min-w-0 flex-1 truncate font-mono text-xs">{name}</span>
-        <span className="text-[11px] text-muted-foreground">无模块声明使用</span>
-      </div>
-    );
-  }
   return (
-    <Collapsible>
-      <CollapsibleTrigger
-        render={({ onClick }, state) => (
-          <Button
-            className="w-full justify-start"
-            data-name={name}
-            data-testid="archi-api-name"
-            onClick={onClick}
-            size="sm"
-            variant="ghost"
-          >
-            <ChevronRightIcon className={`transition-transform ${state.open ? 'rotate-90' : ''}`} />
-            <span className="min-w-0 flex-1 truncate text-left font-mono text-xs">{name}</span>
-            {/* 角标与展开入口同体：两级折叠期间恒可见，计数不依赖点开 */}
-            <Badge variant="secondary">依赖 {callers.length}</Badge>
-          </Button>
-        )}
-      />
-      <CollapsibleContent className="ml-6 flex flex-col items-start">
-        {callers.map((caller) => (
-          <Button
-            data-testid="archi-api-dependency"
-            key={caller}
-            onClick={() => onFocus(caller)}
-            size="sm"
-            title={caller}
-            variant="ghost"
-          >
-            {shortName(caller, fqn)}
-          </Button>
-        ))}
-      </CollapsibleContent>
-    </Collapsible>
+    <Button
+      className="w-full justify-start"
+      data-kind={item.kind}
+      data-name={item.name}
+      data-testid="archi-api-name"
+      onClick={() => onSelect(item)}
+      size="sm"
+      variant="ghost"
+    >
+      <span className="min-w-0 flex-1 truncate text-left font-mono text-xs">{item.name}</span>
+      <Badge data-testid="archi-api-deps" variant="secondary">
+        引用 {item.callers.length}
+      </Badge>
+    </Button>
   );
 }
 
-/** 第 1 层一组（缺省折叠，标题带计数）：组内名字按载荷原序。 */
-function GroupLayer({
-  asset,
-  group,
-  usage,
-  fqn,
-  onFocus,
+/** 每组：标题 + 常显条目清单（第一层不折叠）。 */
+function GroupSection({
+  label,
+  groupKey,
+  items,
+  onSelect,
 }: {
-  asset: ArchiInterfaceAsset;
-  group: GroupSpec;
-  usage: SurfaceUsage;
-  fqn: string;
-  onFocus: (fqn: string) => void;
+  label: string;
+  groupKey: string;
+  items: SurfaceItem[];
+  onSelect: (item: SurfaceItem) => void;
 }): React.JSX.Element {
-  const names = asset[group.key];
   return (
-    <div className="flex flex-col" data-group={group.key} data-testid="archi-api-group">
-      <Collapsible>
-        <CollapsibleTrigger
-          render={({ onClick }, state) => (
-            <Button
-              className="justify-start"
-              data-testid="archi-api-group-trigger"
-              onClick={onClick}
-              size="sm"
-              variant="ghost"
-            >
-              <ChevronRightIcon
-                className={`transition-transform ${state.open ? 'rotate-90' : ''}`}
-              />
-              {group.label} ({names.length})
-            </Button>
-          )}
-        />
-        <CollapsibleContent className="flex flex-col">
-          {names.map((name) => (
-            <NameRow
-              callers={callersOf(usage, name)}
-              fqn={fqn}
-              key={name}
-              name={name}
-              onFocus={onFocus}
-            />
-          ))}
-        </CollapsibleContent>
-      </Collapsible>
+    <div className="flex flex-col" data-group={groupKey} data-testid="archi-api-group">
+      <div
+        className="px-1 py-0.5 text-xs font-medium text-muted-foreground"
+        data-testid="archi-api-group-trigger"
+      >
+        {label} ({items.length})
+      </div>
+      <div className="flex flex-col">
+        {items.map((item) => (
+          <ItemRow item={item} key={item.name} onSelect={onSelect} />
+        ))}
+      </div>
     </div>
   );
 }
 
 /**
- * 右栏「公共面」分段：本元素接口清单的四层渐进展开（摘要 / 组 / 名字 / 声明使用它的模块）。
+ * 右栏「公共面」分段：本元素接口清单按 class / function / type / reexport 分组常显，
+ * 组内按依赖数倒序；点条目开抽屉看属性 / 签名、类型代码与被引用。
  *
- * 纯展示 + 派生——零 effect、零 invoke、不需要 `root`：数据全部经 props 进来。四态早退的判据
- * 全读现成字段，「不在盘」与「在盘但三组全空」靠**同一个 `if`** 合流（`present === false` 按
- * `ArchiInterfaceAsset` 的约定必然三数组皆空），判别留给后端 `abstract` 的文案，本件零新字面量
- * 判据。范围边界靠入参面：拿不到 `api.status` / 判据 / 入口解析 / 签名，写错也无从下手。
+ * 数据来自 props（摘要与关系清单零新取数）；schema 与生成物正文由抽屉内的页签经通用
+ * `read_file` 按需读取（开到对应页签才发一次 invoke）。
  */
 export function ApiPanel({
   asset,
@@ -191,8 +124,13 @@ export function ApiPanel({
   relations,
   fqn,
   onFocus,
+  root,
+  schemaPath,
+  generatedPath,
 }: ApiPanelProps): React.JSX.Element {
   const usage = useMemo(() => surfaceUsage(relations, fqn), [relations, fqn]);
+  const groups = useMemo(() => (asset === null ? [] : surfaceGroups(asset, usage)), [asset, usage]);
+  const [selected, setSelected] = useState<SurfaceItem | null>(null);
   if (loading && asset === null) {
     return (
       <Shell>
@@ -214,7 +152,10 @@ export function ApiPanel({
       </Shell>
     );
   }
-  if (asset === null || asset.ops.length + asset.types.length + asset.reexports.length === 0) {
+  if (
+    asset === null ||
+    asset.ops.length + asset.classes.length + asset.types.length + asset.reexports.length === 0
+  ) {
     return (
       <Shell>
         <div className="text-[13px] text-muted-foreground" data-testid="archi-api-empty">
@@ -223,20 +164,29 @@ export function ApiPanel({
       </Shell>
     );
   }
-  const groups = GROUPS.filter((group) => asset[group.key].length > 0);
   return (
-    <Shell>
-      <SummaryLayer asset={asset} />
-      {groups.map((group) => (
-        <GroupLayer
-          asset={asset}
-          fqn={fqn}
-          group={group}
-          key={group.key}
-          onFocus={onFocus}
-          usage={usage}
-        />
-      ))}
-    </Shell>
+    <>
+      <Shell>
+        <SummaryLayer asset={asset} />
+        {groups.map((group) => (
+          <GroupSection
+            groupKey={group.key}
+            items={group.items}
+            key={group.key}
+            label={group.label}
+            onSelect={setSelected}
+          />
+        ))}
+      </Shell>
+      <ApiItemDrawer
+        fqn={fqn}
+        generatedPath={generatedPath}
+        item={selected}
+        onClose={() => setSelected(null)}
+        onFocus={onFocus}
+        root={root}
+        schemaPath={schemaPath}
+      />
+    </>
   );
 }

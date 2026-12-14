@@ -962,6 +962,7 @@ export const ArchiInterfaceAssetSchema = z.strictObject({
 	get present() { return z.boolean(); },
 	get bytes() { return z.number(); },
 	get ops() { return z.array(z.string()); },
+	get classes() { return z.array(z.string()); },
 	get types() { return z.array(z.string()); },
 	get reexports() { return z.array(z.string()); },
 	get categories() { return z.record(z.string(), z.number()); },

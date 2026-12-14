@@ -250,6 +250,7 @@ function interfaceAsset(): ArchiInterfaceAsset {
     present: false,
     bytes: 0,
     ops: [],
+    classes: [],
     types: [],
     reexports: [],
     categories: {},

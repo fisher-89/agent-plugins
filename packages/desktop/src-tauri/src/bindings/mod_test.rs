@@ -2276,12 +2276,13 @@ fn archi三资产四类型逐名出线() {
             "present",
             "bytes",
             "ops",
+            "classes",
             "types",
             "reexports",
             "categories",
             "abstract"
         ],
-        "接口面八键（`categories` 插在 `reexports` 与 `abstract` 之间）：\n{interface}"
+        "接口面九键（`classes` 插在 `ops` 与 `types` 之间）：\n{interface}"
     );
     let doc = type_section(&content, "ArchiDocAsset");
     assert_eq!(

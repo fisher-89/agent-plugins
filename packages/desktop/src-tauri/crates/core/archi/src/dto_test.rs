@@ -4966,6 +4966,31 @@ fn 接口形状分布六键同源() {
     );
 }
 
+/// 正向（class 分组键）：顶层内联 x-class 与 `$defs` x-class 两处都进 `classes`
+/// （去重；`$defs` x-class 仍留在 `types` 里，三列各自记账）；非 class 不进。
+#[test]
+fn 接口资产classes列收两处x_class条目() {
+    let temp = asset_dir("assets-classes");
+    let defs = "\"Klass\": {\"type\": \"object\", \"x-class\": true, \"properties\": {}}, \
+                \"Plain\": {\"type\": \"object\", \"properties\": {}}";
+    let properties = "\"Top\": {\"type\": \"object\", \"x-class\": true, \"properties\": {}}, \
+                      \"run\": {\"x-function\": {\"params\": []}}";
+    write_interface(&temp, "App.Auth", defs, properties);
+    let detail = dto::module_detail(temp.root(), "App.Auth").expect("Ok");
+    let interface = &detail.assets.interface;
+    assert_eq!(
+        interface.classes,
+        vec!["Top".to_owned(), "Klass".to_owned()],
+        "顶层内联与 `$defs` 两处 class 都入列（声明序）"
+    );
+    assert_eq!(interface.ops, vec!["run".to_owned()], "op 列不吞 class");
+    assert_eq!(
+        interface.types,
+        vec!["Klass".to_owned(), "Plain".to_owned()],
+        "`types` 语义不变（仍含 `$defs` x-class）"
+    );
+}
+
 /// 边界（缺省形态四路）：`present = false` / 读失败不可判 / JSON 坏 / 无 `$defs` ⇒
 /// `categories` 空表，其余列逐条不变。
 #[test]

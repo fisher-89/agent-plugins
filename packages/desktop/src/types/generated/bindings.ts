@@ -1270,21 +1270,24 @@ export type ArchiGraph = {
 /**
  *  接口资产：`<叶段>.schema.json` 的键名摘要、形状分布与一句话判读（**零 content**）。
  * 
- *  三个数组即定义：`ops` = 带 `x-function` 的 `properties` 键、`types` = `$defs` 本地定义
- *  键、`reexports` = 透传条目键（含 `$ref` 且其余键 ⊆ 注记集）。整读接口文件会灌爆上下文，
+ *  四个名字数组即定义：`ops` = 带 `x-function` 的 `properties` 键、`classes` = 带
+ *  `x-class` 的条目键（顶层内联与 `$defs` 两处）、`types` = `$defs` 本地定义键、
+ *  `reexports` = 透传条目键（含 `$ref` 且其余键 ⊆ 注记集）。整读接口文件会灌爆上下文，
  *  且键名已够定位。`categories` 是同一次 `$defs` 遍历内的形状分布（`reexport` / `class` /
  *  `enum` / `variant` / `scalar` / `object`，零值键可省）。
  */
 export type ArchiInterfaceAsset = {
 	/**  接口定义文件的 repo 相对路径（派生不出路径时为 `null`） */
 	path: string | null,
-	/**  文件是否在盘（`false` 时三数组为空、`bytes = 0`） */
+	/**  文件是否在盘（`false` 时四数组为空、`bytes = 0`） */
 	present: boolean,
 	/**  文件字节数（不在盘 ⇒ `0`） */
 	bytes: number,
 	/**  操作键（`properties` 里带 `x-function` 的键） */
 	ops: string[],
-	/**  本模块自有类型键（`$defs` 里**非透传条目**者） */
+	/**  class 键（带 `x-class` 的条目：顶层内联与 `$defs` 两处，去重、字典序） */
+	classes: string[],
+	/**  本模块自有类型键（`$defs` 里**非透传条目**者；含 `$defs` x-class） */
 	types: string[],
 	/**  透传键（`$defs` 里的**透传条目**者） */
 	reexports: string[],

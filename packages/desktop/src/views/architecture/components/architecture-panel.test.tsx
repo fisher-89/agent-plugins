@@ -260,6 +260,7 @@ function interfaceOf(overrides: Partial<ArchiInterfaceAsset> = {}): ArchiInterfa
     present: false,
     bytes: 0,
     ops: [],
+    classes: [],
     types: [],
     reexports: [],
     categories: {},
@@ -2918,6 +2919,7 @@ const API_ASSET: Partial<ArchiInterfaceAsset> = {
   path: '.dev-team/architecture/models/App.schema.json',
   bytes: 2048,
   ops: ['load'],
+  classes: [],
   types: ['Session'],
   reexports: ['AgentInput'],
   categories: { class: 2, enum: 1 },
@@ -2963,16 +2965,6 @@ function rightPanelTabs(): string[] {
 async function openApiSection(): Promise<HTMLElement> {
   fireEvent.click(screen.getByRole('tab', { name: '公共面' }));
   return screen.findByTestId('archi-api-panel');
-}
-
-function apiGroupOf(group: 'ops' | 'types' | 'reexports'): HTMLElement | undefined {
-  return screen
-    .queryAllByTestId('archi-api-group')
-    .find((candidate) => candidate.getAttribute('data-group') === group);
-}
-
-function apiGroupTrigger(group: 'ops' | 'types' | 'reexports'): HTMLElement {
-  return within(apiGroupOf(group)!).getByTestId('archi-api-group-trigger');
 }
 
 function apiNameRow(name: string): HTMLElement | undefined {
@@ -3052,9 +3044,9 @@ describe('右栏公共面分段：挂载与取数纪律（AC-2 / AC-5）', () =>
     const panel = await openApiSection();
     expect(
       within(panel)
-        .queryAllByTestId('archi-api-group')
-        .map((group) => group.textContent),
-    ).toEqual(['操作 (1)', '类型 (1)', '透传 (1)']);
+        .queryAllByTestId('archi-api-group-trigger')
+        .map((trigger) => trigger.textContent),
+    ).toEqual(['function (1)', 'type (1)', 'reexport (1)']);
   });
 
   it('应在三段往返切换后保持四条取数命令与文档读面的计数不变', async () => {
@@ -3085,18 +3077,30 @@ describe('右栏公共面分段：挂载与取数纪律（AC-2 / AC-5）', () =>
     expect(callTotals()).toEqual(baseline);
   });
 
-  it('应在公共面内展开组与名字行后仍零新取数', async () => {
-    serveApiSection(declaredGraph(), (fqn) => detailOf(fqn, { asset: API_ASSET }));
+  it('应在公共面内点开名字行后不改四条取数命令计数（仅经 read_file 读抽屉）', async () => {
+    serveApiSection(declaredGraph(), (fqn) => ({
+      ...detailOf(fqn, { asset: API_ASSET }),
+      api: {
+        status: 'declared' as const,
+        contractPath: null,
+        schemaPath: '.dev-team/architecture/models/App.schema.json',
+        generatedPath: null,
+      },
+    }));
     await renderPanelReady();
     await awaitModuleDetail();
     await openApiSection();
     const baseline = callTotals();
 
-    fireEvent.click(apiGroupTrigger('ops'));
     fireEvent.click(apiNameRow('load')!);
+    await screen.findByTestId('archi-api-drawer');
+    await waitFor(() => expect(callsOf('read_file').length).toBe(baseline.read + 1));
 
-    expect(apiNameRow('load')).toBeTruthy();
-    expect(callTotals()).toEqual(baseline);
+    const after = callTotals();
+    expect(after.module).toBe(baseline.module);
+    expect(after.graph).toBe(baseline.graph);
+    expect(after.drift).toBe(baseline.drift);
+    expect(after.relation).toBe(baseline.relation);
   });
 });
 
@@ -3156,17 +3160,14 @@ describe('右栏公共面分段：四态接线（AC-6）', () => {
 });
 
 describe('右栏公共面分段：关系清单接线与聚焦链路（AC-5 / AC-7）', () => {
-  it('应把父级 relations 透传进公共面（两条入向声明各出「依赖 1」）', async () => {
+  it('应把父级 relations 透传进公共面（两条入向声明各出「引用 1」）', async () => {
     serveApiSection(declaredGraph(), (fqn) => detailOf(fqn, { asset: API_ASSET }));
     await renderPanelReady();
     await awaitModuleDetail();
     await openApiSection();
 
-    fireEvent.click(apiGroupTrigger('ops'));
-    expect(apiNameRow('load')?.textContent ?? '').toContain('依赖 1');
-
-    fireEvent.click(apiGroupTrigger('types'));
-    expect(apiNameRow('Session')?.textContent ?? '').toContain('依赖 1');
+    expect(apiNameRow('load')?.textContent ?? '').toContain('引用 1');
+    expect(apiNameRow('Session')?.textContent ?? '').toContain('引用 1');
   });
 
   it('应在点模块行后切聚焦到声明者（graph / drift / relation 计数不变）', async () => {
@@ -3174,10 +3175,11 @@ describe('右栏公共面分段：关系清单接线与聚焦链路（AC-5 / AC-
     await renderPanelReady();
     await awaitModuleDetail();
     await openApiSection();
-    fireEvent.click(apiGroupTrigger('ops'));
     fireEvent.click(apiNameRow('load')!);
     const baseline = callTotals();
 
+    await screen.findByTestId('archi-api-drawer');
+    fireEvent.click(screen.getByRole('tab', { name: '被引用' }));
     fireEvent.click(screen.getByTestId('archi-api-dependency'));
 
     await waitFor(() =>
@@ -3206,8 +3208,9 @@ describe('右栏公共面分段：关系清单接线与聚焦链路（AC-5 / AC-
     await renderPanelReady();
     await awaitModuleDetail();
     await openApiSection();
-    fireEvent.click(apiGroupTrigger('ops'));
     fireEvent.click(apiNameRow('load')!);
+    await screen.findByTestId('archi-api-drawer');
+    fireEvent.click(screen.getByRole('tab', { name: '被引用' }));
 
     fireEvent.click(screen.getByTestId('archi-api-dependency'));
 
