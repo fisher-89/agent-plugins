@@ -1516,7 +1516,7 @@ visit_value 的递归下行口（四个，不是三个）：properties.<f> / ite
 - **type-only 是面收窄而非符号丢弃**：`SymbolFace::type_only` 恒归 `Type`；闭包把经 type-only 路径到达的每个符号（含 class / interface 成员、继承链成员与隐式构造器）保留并置 `ApiSymbol.type_only`。去重时来源位取与（任一路径是值路径即假）。
 - **判据面不再按 face 分叉**：`apiMissing` 按 `kind + name` 判存在（同 kind 的 `Type` 面满足 op / 成员 / `$defs` 类型）；`apiUndeclared` 排除 `type_only` 来源。TS 无编译期见证，实现存在性由契约单测兜底（已知缺口）；Rust 仍有 `const _: <F> = super::<f>` 见证。
 - **Rust 函数类型别名**：模块 function 生成 `pub type <F> = fn(…) -> …;`（唯一拼装点 `op_function_type`），见证行引用 `<F>`；消费方类型依赖 import `<F>`，`CompanionMap` 归回函数键。`<F>` 与 `.i.ts` 的同名别名同构，不占导出名、不进模型。
-- **扫描事实**：TS 逐名 `type` 标记 / Rust 值引用判据（表达式路径首段、关联项、unit / tuple 构造器；结构体字面量与方法 receiver 不算值）产出 `type_names`；glob / namespace / `export *` 标 `name_blind`；Rust `pub use` 标 `reexport` 并在漂移面按值归档（伴生类型名除外）。
+- **扫描事实**：TS 逐名 `type` 标记 / Rust 值引用判据（表达式路径首段、关联项、unit / tuple 构造器；宏调用实参内表达式路径按表达式重解析，模式宏只取首参表达式，非求值宏与 `macro_rules!` 模板不计；结构体字面量与方法 receiver 不算值）产出 `type_names`；glob / namespace / `export *` 标 `name_blind`；Rust `pub use` 标 `reexport` 并在漂移面按值归档（伴生类型名除外）。
 
 | 模块 | 职责 | 关键契约 |
 |------|------|----------|

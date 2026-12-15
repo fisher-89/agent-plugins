@@ -116,7 +116,8 @@ impl RustResolver {
         // 消费侧值引用面：本体是表达式路径首段（`f()` / `C::new()` / `C::CONST` /
         // `E::Variant` / unit 构造器）。类型注解、泛型、bound、impl 头与结构体字面量
         // `C { .. }` 不进（它们是类型命名空间）；`obj.method()` 的 receiver 不做类型
-        // 追踪——按约定落类型依赖。宏不展开，故宏生成的值引用看不见（知识里写明）。
+        // 追踪——按约定落类型依赖。宏调用实参按表达式重解析进本访客；宏体不展开，
+        // 故宏展开生成的值引用仍不可见。
         let mut value_refs = ValueRefs::default();
         syn::visit::Visit::visit_file(&mut value_refs, &parsed);
 
@@ -780,6 +781,9 @@ struct UseLeaf {
 /// `ExprStruct`，不进本收集器（类型命名空间）；`obj.method()` 的 receiver 不追类型。
 ///
 /// 只取首段：`C::new` 的 `new` 不是导入名，取全段会把同名导入 `use x::new` 误判为值。
+///
+/// 宏调用实参按表达式重解析（宏体仍不展开）：实参是 `TokenStream`，默认访问器不
+/// 展开；重解析失败静默忽略，保持 under-approx。
 #[derive(Default)]
 struct ValueRefs {
     names: BTreeSet<String>,
@@ -792,6 +796,170 @@ impl<'ast> syn::visit::Visit<'ast> for ValueRefs {
         }
         syn::visit::visit_expr_path(self, node);
     }
+
+    fn visit_expr_macro(&mut self, node: &'ast syn::ExprMacro) {
+        syn::visit::visit_expr_macro(self, node);
+        self.visit_macro_args(&node.mac);
+    }
+
+    fn visit_stmt_macro(&mut self, node: &'ast syn::StmtMacro) {
+        syn::visit::visit_stmt_macro(self, node);
+        self.visit_macro_args(&node.mac);
+    }
+
+    fn visit_item_macro(&mut self, node: &'ast syn::ItemMacro) {
+        // `macro_rules! name` 定义（ident 有值）是模板，不解析
+        if node.ident.is_some() {
+            return;
+        }
+        for attr in &node.attrs {
+            syn::visit::Visit::visit_attribute(self, attr);
+        }
+        self.visit_item_macro_args(&node.mac);
+    }
+
+    fn visit_impl_item_macro(&mut self, node: &'ast syn::ImplItemMacro) {
+        for attr in &node.attrs {
+            syn::visit::Visit::visit_attribute(self, attr);
+        }
+        self.visit_item_macro_args(&node.mac);
+    }
+
+    fn visit_trait_item_macro(&mut self, node: &'ast syn::TraitItemMacro) {
+        for attr in &node.attrs {
+            syn::visit::Visit::visit_attribute(self, attr);
+        }
+        self.visit_item_macro_args(&node.mac);
+    }
+
+    fn visit_foreign_item_macro(&mut self, node: &'ast syn::ForeignItemMacro) {
+        for attr in &node.attrs {
+            syn::visit::Visit::visit_attribute(self, attr);
+        }
+        self.visit_item_macro_args(&node.mac);
+    }
+}
+
+impl ValueRefs {
+    /// 项位宏实参：先按项列表解析（`thread_local! { static X: T = ...; }` 一类），
+    /// 失败退表达式重解析。
+    fn visit_item_macro_args(&mut self, mac: &syn::Macro) {
+        if is_non_evaluated_macro(&mac.path) {
+            return;
+        }
+        if !self.visit_items_from_tokens(mac.tokens.clone()) {
+            self.visit_macro_args(mac);
+        }
+    }
+
+    fn visit_items_from_tokens(&mut self, tokens: proc_macro2::TokenStream) -> bool {
+        let parser = |input: syn::parse::ParseStream<'_>| -> syn::Result<Vec<syn::Item>> {
+            let mut items = Vec::new();
+            while !input.is_empty() {
+                items.push(input.parse::<syn::Item>()?);
+            }
+            Ok(items)
+        };
+        let Ok(items) = syn::parse::Parser::parse2(parser, tokens) else {
+            return false;
+        };
+        for item in &items {
+            syn::visit::Visit::visit_item(self, item);
+        }
+        true
+    }
+
+    /// 宏实参重解析：整段表达式列表 → 容错逐段（token tree 跳过，group 递归）。
+    fn visit_macro_args(&mut self, mac: &syn::Macro) {
+        if is_non_evaluated_macro(&mac.path) {
+            return;
+        }
+        if is_pattern_macro(&mac.path) {
+            visit_first_expression(self, mac.tokens.clone());
+            return;
+        }
+        let parser = syn::punctuated::Punctuated::<syn::Expr, syn::Token![,]>::parse_terminated;
+        if let Ok(exprs) = syn::parse::Parser::parse2(parser, mac.tokens.clone()) {
+            for expr in &exprs {
+                syn::visit::Visit::visit_expr(self, expr);
+            }
+            return;
+        }
+        visit_macro_tokens(self, mac.tokens.clone());
+    }
+}
+
+/// 模式宏（`matches!` / `assert_matches!`）：只取首参表达式；模式位里的类型路径
+/// 不是值引用，重解析会把 `Enum::Variant` 误记成值（反向翻类型）。
+fn is_pattern_macro(path: &syn::Path) -> bool {
+    last_ident_in(path, &["matches", "assert_matches", "debug_assert_matches"])
+}
+
+/// 实参不是被求值表达式的宏：重解析会把字面量 / 模板里的标识符误记成值引用。
+fn is_non_evaluated_macro(path: &syn::Path) -> bool {
+    last_ident_in(
+        path,
+        &[
+            "stringify",
+            "cfg",
+            "quote",
+            "quote_spanned",
+            "include",
+            "include_str",
+            "include_bytes",
+            "env",
+            "option_env",
+            "compile_error",
+            "line",
+            "column",
+            "file",
+            "module_path",
+            "concat",
+        ],
+    )
+}
+
+/// 按末段名判定（兼容 `std::stringify!` 形态）。
+fn last_ident_in(path: &syn::Path, names: &[&str]) -> bool {
+    path.segments
+        .last()
+        .is_some_and(|segment| names.iter().any(|name| segment.ident == *name))
+}
+
+/// 只访问宏实参里的首个表达式（模式宏用）。
+fn visit_first_expression(visitor: &mut ValueRefs, tokens: proc_macro2::TokenStream) {
+    let parser = |input: syn::parse::ParseStream<'_>| -> syn::Result<()> {
+        let expr: syn::Expr = input.parse()?;
+        syn::visit::Visit::visit_expr(visitor, &expr);
+        let _rest: proc_macro2::TokenStream = input.parse()?;
+        Ok(())
+    };
+    let _ = syn::parse::Parser::parse2(parser, tokens);
+}
+
+/// 容错逐段：每轮消费一个表达式或一个 token tree（group 递归进内部 token），必然
+/// 终止；解析失败静默忽略。
+fn visit_macro_tokens(visitor: &mut ValueRefs, tokens: proc_macro2::TokenStream) {
+    use syn::parse::discouraged::Speculative as _;
+    let parser = |input: syn::parse::ParseStream<'_>| -> syn::Result<()> {
+        while !input.is_empty() {
+            let fork = input.fork();
+            if let Ok(expr) = fork.parse::<syn::Expr>() {
+                input.advance_to(&fork);
+                syn::visit::Visit::visit_expr(visitor, &expr);
+                continue;
+            }
+            let tree = input.step(|cursor| match cursor.token_tree() {
+                Some((tree, rest)) => Ok((tree, rest)),
+                None => Err(cursor.error("无法解析的宏实参")),
+            })?;
+            if let proc_macro2::TokenTree::Group(group) = tree {
+                visit_macro_tokens(visitor, group.stream());
+            }
+        }
+        Ok(())
+    };
+    let _ = syn::parse::Parser::parse2(parser, tokens);
 }
 
 /// `use` 树展开为叶子清单（`use a::{b, c}` → `a::b` / `a::c` 两条，各带自己的名字）。

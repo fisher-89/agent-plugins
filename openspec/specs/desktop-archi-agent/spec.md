@@ -1609,7 +1609,7 @@ SDK 引擎 SHALL 提供两个专用**写**工具（不在七通用工具 `TOOL_N
 
 ### 模块增量：关系种类的知识文本（consumer-kind）
 
-`SCAFFOLD_TEMPLATE` 与 `archi_relation` / 内联出边的 `apis` / `types` 字段描述 SHALL 表达**消费侧依赖种类**：`apis` = 值依赖（TS 具名 import/export 无 `type` 标记；Rust 导入名出现在值命名空间——表达式路径首段 / 关联项调用 / unit 构造器），`types` = 类型依赖（TS `import type` / specifier `type` / `export type`；Rust 无值引用）。公共 class 可进任一清单；使用与导入形态不一致时改代码（TS 补 `type`），不靠改清单掩盖。glob / namespace / `export *` 不逐名对账，产 `globImport` warning 并导引具名 import。知识只给纪律句、不给词表。
+`SCAFFOLD_TEMPLATE` 与 `archi_relation` / 内联出边的 `apis` / `types` 字段描述 SHALL 表达**消费侧依赖种类**：`apis` = 值依赖（TS 具名 import/export 无 `type` 标记；Rust 导入名出现在值命名空间——表达式路径首段 / 关联项调用 / unit 构造器，含宏调用实参内按表达式重解析的路径），`types` = 类型依赖（TS `import type` / specifier `type` / `export type`；Rust 无值引用）。公共 class 可进任一清单；使用与导入形态不一致时改代码（TS 补 `type`），不靠改清单掩盖。glob / namespace / `export *` 不逐名对账，产 `globImport` warning 并导引具名 import。知识只给纪律句、不给词表。
 
 | 模块 | 职责 | 关键契约 |
 |------|------|----------|

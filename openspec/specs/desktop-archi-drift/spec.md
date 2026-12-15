@@ -537,13 +537,13 @@ api_buckets_by_kind(declared_apis, declared_types, used_apis, used_types) -> Kin
 ```
 
 - **输入口径**：`declared_apis` / `declared_types` = 关系的两张清单；`used_apis` / `used_types` = 该元素对的**消费侧种类事实**（`edge_used_for` 单点：逐 edge 的 `type_names` + `reexport` + 伴生名映射，值优先聚合）。比对 SHALL **逐字符**（MUST NOT 大小写折叠、MUST NOT 驼峰归一）。
-- **值 / 类型是消费侧种类**：TS 读逐名 `type` 标记（`import type` / specifier `type` / `export type`）；Rust 的导入名出现在**值命名空间**（表达式路径首段 `f()` / `C::assoc()` / `C::CONST` / `E::Variant`、tuple / unit 构造器）即值依赖，否则类型依赖。**提供方 symbol 类别不参与**：公共 class 可进任一清单，`x-class` / `x-function` 不再是 `apis` 的独占者。
+- **值 / 类型是消费侧种类**：TS 读逐名 `type` 标记（`import type` / specifier `type` / `export type`）；Rust 的导入名出现在**值命名空间**（表达式路径首段 `f()` / `C::assoc()` / `C::CONST` / `E::Variant`、tuple / unit 构造器；含宏调用实参内按表达式重解析的路径，模式宏只取首参表达式）即值依赖，否则类型依赖。**提供方 symbol 类别不参与**：公共 class 可进任一清单，`x-class` / `x-function` 不再是 `apis` 的独占者。
 - **伴生名映射（`<C>Protocol` / `<C>Constructor` / `<F>` → 声明名，单点）**：种类在归一**之前**判定——`<F>` 是类型；`pub use` / `export` 的伴生类型名仍是类型，普通重导出按值（Rust 临时约定）。`.i.*` 生成文件不产 import 事实（scan 排除其作为源文）；消费方 import `.i` 的事实保留，`to` 归属由 generated 索引命中元素。
 - **严格匹配**：`used_apis ∖ declared_apis` 与 `used_types ∖ declared_types` **各**产一条 `undeclaredApi`（文案点名「值依赖 / 类型依赖」与清单）；`declared_apis ∖ used_apis` 与 `declared_types ∖ used_types` **各**产一条 `unusedDeclaration`（文案点名「apis 中 / types 中」）。种类错位（类型名写进 `apis`）会同时产「apis 未用」与「类型未声明」两条——这是严格匹配的预期代价，MUST NOT 用并集求差掩盖。
 - **值优先**：同一名字在任一事实里被值使用 ⇒ 归 `apis`，从 `types` 移除；关系清单是二选一（跨清单同名解析期已拒收）。
 - **名字不可枚举**：`use foo::*` / `import * as` / `export *` 产零名事实并标 `name_blind`；该元素对**抑制** `declared ∖ used` 两桶，并产一条 `globImport` warning（导引改写具名 import），MUST NOT 把目标全部导出名当作 used 制造假阳。
 - **零噪声边界**：关系省略 `apis` 与 `types` ⇒ 零新增条目；至少一张清单非空但该元素对零事实 ⇒ 只有 `declared ∖ used`。
-- **`used` 是 under-approx（已知上限四条）**：① Rust 宏展开生成的值引用不可见；② 内联限定路径（未写 `use`）不产名；③ 观察根无 workspace 清单时 Rust 事实为零；④ 名字不可枚举的 import 不逐名对账（`globImport` 单列）。四条只影响「看得见多少」，MUST NOT 被读成「依赖不存在」。
+- **`used` 是 under-approx（已知上限四条）**：① Rust 宏**体展开**生成的值引用不可见（宏调用实参里的表达式路径已按表达式重解析，非求值宏与模式位不计）；② 内联限定路径（未写 `use`）不产名；③ 观察根无 workspace 清单时 Rust 事实为零；④ 名字不可枚举的 import 不逐名对账（`globImport` 单列）。四条只影响「看得见多少」，MUST NOT 被读成「依赖不存在」。
 - **`declared ∖ used` 的文案 SHALL 并列两种成因**（「可能已不再依赖」/「名字写错或该依赖以宏展开 / 内联限定路径等扫描看不见的形态存在」），MUST NOT 只写「没用」；档位仍按元素是否有代码派生（有代码 ⇒ `errors`，降级 ⇒ `warnings`）。
 - **不缓存、不落盘、不进报告字段**：本函数是纯计算；`used` 的取样成本由消费面自负（命令面按需、drift 面复用既有一次扫描），MUST NOT 引入跨调用缓存。
 
@@ -912,7 +912,7 @@ api_buckets_by_kind(declared_apis, declared_types, used_apis, used_types) -> Kin
 
 关系的 `apis` / `types` 从「提供方 symbol 类别」改为**消费侧依赖种类**：值依赖进 `apis`，类型依赖进 `types`；公共 class 可进任一清单，`x-class` / `x-function` 不再独占 `apis`。扫描事实带逐名种类，漂移对账按两张清单**严格匹配**。
 
-- **扫描事实**：`ImportFact` / `DependencyEdge` 增 `type_names`（`names` 的类型子集）、`name_blind`（glob / namespace / `export *`）、`reexport`（Rust `pub use` / TS `export … from`）。TS 逐名读 `import_kind` / `export_kind`；Rust 以表达式路径首段判值引用（方法调用 receiver 不追类型、结构体字面量算类型），别名按本地名回溯。
+- **扫描事实**：`ImportFact` / `DependencyEdge` 增 `type_names`（`names` 的类型子集）、`name_blind`（glob / namespace / `export *`）、`reexport`（Rust `pub use` / TS `export … from`）。TS 逐名读 `import_kind` / `export_kind`；Rust 以表达式路径首段判值引用（方法调用 receiver 不追类型、结构体字面量算类型；宏调用实参内表达式路径按表达式重解析，模式宏只取首参表达式，非求值宏与 `macro_rules!` 模板不计），别名按本地名回溯。
 - **`.i.*` 排除**：`scan` 的源文件枚举用 `is_generated_file_name`（与孤儿扫描同一谓词）跳过生成物；消费方 `import` 生成物的事实保留。
 - **严格对账**：`edge_used_for` 先判种类再套 `companion_map`，值优先聚合；`api_buckets_by_kind` 各调一次 `api_buckets` 产出四桶。`undeclaredApi` 与 `unusedDeclaration` 各按种类出条目，文案点名「值依赖 / 类型依赖」与来源清单。`globImport` 为新增 P2 warning，`drift_fix_scope` → `Relation`。
 - **检查面**：`apiMissing` 按 `kind + name` 判存在，不按 `face` 分叉（type-only 面收窄后同 kind 仍算实现）；`apiUndeclared` 排除 `type_only` 来源符号；`relation_mismatches` 只判内部 class 不可作关系名，公共 class 进 `types` 合法。**已知缺口**：TS 无编译期见证，脚本不再保证实现存在性，由基于接口定义的契约单测兜底（Rust 仍有 `const _: <F> = super::<f>` 见证）。

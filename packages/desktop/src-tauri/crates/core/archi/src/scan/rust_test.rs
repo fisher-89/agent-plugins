@@ -1269,3 +1269,143 @@ fn extract与resolve同模块多形态() {
         );
     }
 }
+
+/// 正向（宏实参）：表达式宏实参里的路径首段算值引用；非求值宏（`stringify!` / `cfg!`
+/// / `quote!`）与 `macro_rules!` 模板不产值引用。
+#[test]
+fn extract宏实参值引用与模板宏不产值() {
+    let (temp, entry) = single_crate("macro-value-ref", "pub struct A;\n");
+    let resolver = RustResolver::new(temp.root()).expect("清单可解析");
+    let source = "\
+use crate::b::{fmt_helper, print_helper, vec_helper, TypeOnly, ExprOnly, LocalFn};
+
+fn run() {
+    let _ = format!(\"{}.redb\", fmt_helper(x));
+    println!(\"{}\", print_helper(x));
+    let _ = vec![vec_helper(), 1];
+    let _ = format!(\"{}\", vec![vec_helper()]);
+    let _ = stringify!(TypeOnly);
+    let _ = cfg!(feature = \"x\");
+    let _ = quote::quote!(ExprOnly);
+}
+
+macro_rules! make { () => { LocalFn() }; }
+";
+    let (facts, unresolved) = resolver.extract(&entry, source);
+    assert!(unresolved.is_empty(), "合法源不产留痕");
+    let kind: Vec<(String, Vec<String>)> = facts
+        .iter()
+        .map(|fact| (fact.names[0].clone(), fact.type_names.clone()))
+        .collect();
+    let find = |name: &str| {
+        kind.iter()
+            .find(|(fact_name, _)| fact_name == name)
+            .unwrap_or_else(|| panic!("{name} 应在事实里"))
+            .1
+            .clone()
+    };
+    assert!(
+        find("fmt_helper").is_empty(),
+        "format! 实参里的调用是值引用"
+    );
+    assert!(
+        find("print_helper").is_empty(),
+        "println! 实参里的调用是值引用"
+    );
+    assert!(find("vec_helper").is_empty(), "vec! 实参里的调用是值引用");
+    assert_eq!(
+        find("TypeOnly"),
+        vec!["TypeOnly".to_owned()],
+        "stringify! 模板不产值引用"
+    );
+    assert_eq!(
+        find("ExprOnly"),
+        vec!["ExprOnly".to_owned()],
+        "quote! 模板不产值引用"
+    );
+    assert_eq!(
+        find("LocalFn"),
+        vec!["LocalFn".to_owned()],
+        "macro_rules! 模板不产值引用"
+    );
+}
+
+/// 边界（模式宏）：`matches!` 首参表达式是值，模式位里的 `EnumType::Variant` 是类型，
+/// 不得被重解析翻成值（否则类型误进 `apis`）。
+#[test]
+fn extract模式宏实参不翻类型() {
+    let (temp, entry) = single_crate("macro-pattern", "pub struct A;\n");
+    let resolver = RustResolver::new(temp.root()).expect("清单可解析");
+    let source = "\
+use crate::b::{EnumType, check_helper};
+
+fn run(v: u8) -> bool {
+    let _ = matches!(v, EnumType::Variant);
+    matches!(check_helper(), EnumType::Variant)
+}
+";
+    let (facts, unresolved) = resolver.extract(&entry, source);
+    assert!(unresolved.is_empty(), "合法源不产留痕");
+    let pairs: Vec<(String, Vec<String>)> = facts
+        .iter()
+        .map(|fact| (fact.names[0].clone(), fact.type_names.clone()))
+        .collect();
+    let find = |name: &str| {
+        pairs
+            .iter()
+            .find(|(fact_name, _)| fact_name == name)
+            .unwrap_or_else(|| panic!("{name} 应在事实里"))
+            .1
+            .clone()
+    };
+    assert_eq!(
+        find("EnumType"),
+        vec!["EnumType".to_owned()],
+        "模式位类型名不翻值"
+    );
+    assert!(
+        find("check_helper").is_empty(),
+        "matches! 首参表达式是值引用"
+    );
+}
+
+/// 边界（项位宏与嵌套组）：`thread_local!` 项位实参重解析生效；`json!` 一类 brace
+/// 组内表达式经容错逐段进入；解析失败静默忽略、不产 `unresolved`。
+#[test]
+fn extract项位宏与嵌套组实参() {
+    let (temp, entry) = single_crate("macro-item-group", "pub struct A;\n");
+    let resolver = RustResolver::new(temp.root()).expect("清单可解析");
+    let source = "\
+use crate::b::{init_helper, SchemaType};
+
+thread_local! {
+    static FLAG: u8 = init_helper();
+}
+
+fn run() -> String {
+    serde_json::json!({ \"enum\": SchemaType::ALL.map(SchemaType::as_str) }).to_string()
+}
+";
+    let (facts, unresolved) = resolver.extract(&entry, source);
+    assert!(unresolved.is_empty(), "解析失败不产留痕");
+    let pairs: Vec<(String, Vec<String>)> = facts
+        .iter()
+        .map(|fact| (fact.names[0].clone(), fact.type_names.clone()))
+        .collect();
+    let type_names = |name: &str| {
+        pairs
+            .iter()
+            .find(|(fact_name, _)| fact_name == name)
+            .unwrap_or_else(|| panic!("{name} 应在事实里"))
+            .1
+            .clone()
+    };
+    assert!(
+        type_names("init_helper").is_empty(),
+        "项位宏实参里的调用是值引用"
+    );
+    assert!(
+        type_names("SchemaType").is_empty(),
+        "brace 组内表达式路径是值引用"
+    );
+}
