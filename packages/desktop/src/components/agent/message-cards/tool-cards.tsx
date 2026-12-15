@@ -9,7 +9,7 @@ import {
   type QuestionnaireItemDefinition,
 } from '@shadcn/react/questionnaire';
 import { FileEditIcon, FileIcon, MessageCircleQuestionIcon, TerminalIcon } from 'lucide-react';
-import { type ComponentType, useState } from 'react';
+import { type ComponentType, useEffect, useRef, useState } from 'react';
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -290,6 +290,31 @@ function cardAttrs(toolCallId: string): {
   return { 'data-testid': 'block-tool-use', 'data-tool-id': toolCallId };
 }
 
+function BottomStickyOutput({ text }: { text: string | undefined }): React.JSX.Element {
+  const ref = useRef<HTMLPreElement | null>(null);
+  const stickRef = useRef(true);
+
+  useEffect(() => {
+    const element = ref.current;
+    if (element !== null && stickRef.current) element.scrollTop = element.scrollHeight;
+  }, [text]);
+
+  return (
+    <CodeBlockContent
+      ref={ref}
+      className="max-h-60"
+      wrap
+      data-testid="block-tool-result"
+      onScroll={(event) => {
+        const element = event.currentTarget;
+        stickRef.current = element.scrollHeight - element.scrollTop - element.clientHeight <= 1;
+      }}
+    >
+      {text}
+    </CodeBlockContent>
+  );
+}
+
 /** Bash 特化卡：命令作展开态标题栏、`intent` 作折叠态标题；输出折叠在下方（`intent` 缺席时折叠态仅工具名） */
 function BashCard({
   toolCallId,
@@ -323,9 +348,7 @@ function BashCard({
       <TraceCollapsibleContent>
         <CodeBlock>
           <CodeBlockHeader>{command}</CodeBlockHeader>
-          <CodeBlockContent className="max-h-60" wrap data-testid="block-tool-result">
-            {output?.content}
-          </CodeBlockContent>
+          <BottomStickyOutput text={output?.content}></BottomStickyOutput>
         </CodeBlock>
       </TraceCollapsibleContent>
     </TraceCollapsible>
