@@ -348,10 +348,20 @@ fn node_path_entries(entry_cwd: &Path) -> Vec<PathBuf> {
 /// cwd 对齐；故在 worker 进程内把裸 `jest` 的解析结果钉到**测试执行目录**那份
 /// ——即 testexec 选择测试实例的同一基准，其依赖链随之整体来自该商店。
 ///
-/// 钩子只拦截 `request === 'jest'`（jest-runner 的唯一入口请求），其余解析
-/// 原样；解析不到 jest 时零操作（回退默认行为）。经 `testRunnerNodeArgs` 以
-/// `--require` 传给 test-runner worker（`process.execArgv` 会继续传给 jest 的
-/// 测试子进程），MUST NOT 用 `NODE_OPTIONS`（会波及主进程与无关子进程）。
+/// **测试环境包同源**：Stryker 在 dry-run / mutant run 时把 jest 配置的
+/// `testEnvironment`（未显式声明时按 jest 版本取默认：`<27` → `jsdom`，`>=27` →
+/// `node`；短名归一为 `jest-environment-<name>`）换成自己的 generic 包装环境，
+/// 再在测试子进程里以 `require.resolve(name, { paths: [cwd] })` 加载真实环境包。
+/// 该请求仍以 `process.cwd()` 为基准，pnpm 严格布局下会落到错误的 store（或经
+/// `NODE_PATH` 兜底到另一棵树的同名包）——与 runtime 的 `@jest/fake-timers`
+/// 再次分裂。钩子把该加载点（父模块 `import-jest-environment*.cjs|js`）的裸包名
+/// 请求改由**测试执行目录**解析；配置显式写出的包名 / 短名同样经此解析，绝对
+/// 路径与相对路径请求不动。
+///
+/// 钩子只拦截 `request === 'jest'` 与测试环境包加载点的裸包名，其余解析原样；
+/// 解析不到时零操作（回退默认行为）。经 `testRunnerNodeArgs` 以 `--require` 传给
+/// test-runner worker（`process.execArgv` 会继续传给 jest 的测试子进程），MUST NOT
+/// 用 `NODE_OPTIONS`（会波及主进程与无关子进程）。
 fn jest_pin_hook_source(entry_cwd: &Path) -> String {
     let base = serde_json::Value::String(to_posix(entry_cwd)).to_string();
     format!(
@@ -360,16 +370,45 @@ const path = require('node:path');
 const Module = require('node:module');
 const {{ createRequire }} = require('node:module');
 
-let pinned = null;
+const testRequire = createRequire(path.join({base}, 'noop.cjs'));
+let pinnedJest = null;
 try {{
-  pinned = createRequire(path.join({base}, 'noop.cjs')).resolve('jest');
+  pinnedJest = testRequire.resolve('jest');
 }} catch {{}}
 
-if (pinned) {{
+const jestRequire = pinnedJest ? createRequire(pinnedJest) : null;
+const environmentLoader = /[\\/]import-jest-environment[^\\/]*\.(cjs|js)$/;
+
+function resolveEnvironmentPackage(request) {{
+  for (const resolver of [jestRequire, testRequire]) {{
+    if (!resolver) {{
+      continue;
+    }}
+    try {{
+      return resolver.resolve(request);
+    }} catch {{}}
+  }}
+  return null;
+}}
+
+if (pinnedJest) {{
   const resolveFilename = Module._resolveFilename;
   Module._resolveFilename = function (request, parent, isMain, options) {{
     if (request === 'jest') {{
-      return resolveFilename.call(this, pinned, parent, isMain, options);
+      return resolveFilename.call(this, pinnedJest, parent, isMain, options);
+    }}
+    const parentFile = parent && parent.filename;
+    if (
+      typeof request === 'string' &&
+      !request.startsWith('.') &&
+      !path.isAbsolute(request) &&
+      parentFile &&
+      environmentLoader.test(parentFile)
+    ) {{
+      const resolved = resolveEnvironmentPackage(request);
+      if (resolved) {{
+        return resolveFilename.call(this, resolved, parent, isMain, options);
+      }}
     }}
     return resolveFilename.call(this, request, parent, isMain, options);
   }};

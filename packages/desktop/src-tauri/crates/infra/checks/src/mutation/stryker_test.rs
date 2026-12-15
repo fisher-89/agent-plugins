@@ -547,7 +547,7 @@ fn jest实例钉_仅jest携钩子与源转义() {
     }
 
     // 钩子源：基准路径 JSON 化（Windows 反斜杠归一 + 空格 / 中文原样）；只拦
-    // 裸 `jest`，其余请求走原解析器。
+    // 裸 `jest` 与测试环境包加载点的裸包名，其余请求走原解析器。
     let source = jest_pin_hook_source(Path::new("C:\\ws\\工作 区\\jest"));
     let base_marker = "path.join(";
     let start = source.find(base_marker).expect("含 path.join") + base_marker.len();
@@ -570,6 +570,123 @@ fn jest实例钉_仅jest携钩子与源转义() {
     assert!(
         source.contains("catch {}"),
         "解析不到 jest 时零操作（回退默认行为）"
+    );
+    assert!(
+        source.contains("import-jest-environment"),
+        "测试环境包加载点以父模块识别"
+    );
+    assert!(
+        source.contains("resolveEnvironmentPackage"),
+        "环境包解析走测试执行目录优先的辅助函数"
+    );
+    assert!(
+        source.contains("!request.startsWith('.')") && source.contains("!path.isAbsolute(request)"),
+        "只重定向裸包名（相对路径 / 绝对路径请求不动）"
+    );
+}
+
+/// 正向（行为面）：钩子把测试环境包加载点的裸包名请求解析到**测试执行目录**
+/// 的商店（配置显式写出的包名 / Stryker 归一化后的 `jest-environment-*` 同此
+/// 路径），sandbox 根里的同名包不被选中；绝对路径请求原样返回。
+#[test]
+fn jest实例钉_测试环境包从测试cwd解析() {
+    if ensure_on_path("node").is_err() {
+        return;
+    }
+    let tmp = tempfile::Builder::new()
+        .prefix("checks-mutation-stryker-env-pin-")
+        .tempdir()
+        .expect("创建临时 workspace 失败");
+    let root = tmp.path();
+    let test_cwd = root.join("jest");
+    let sandbox = root.join("app");
+
+    let write_package = |dir: &Path, name: &str, main_content: &str| {
+        let package_dir = dir.join(name);
+        fs::create_dir_all(package_dir.join("build")).expect("建包目录");
+        fs::write(
+            package_dir.join("package.json"),
+            format!(r#"{{ "name": "{name}", "main": "build/index.js" }}"#),
+        )
+        .expect("写 package.json");
+        fs::write(package_dir.join("build").join("index.js"), main_content).expect("写入口");
+    };
+
+    // 测试执行目录：jest 实例 + 测试侧环境包（同一商店）
+    let test_modules = test_cwd.join("node_modules");
+    write_package(
+        &test_modules,
+        "jest",
+        r#"module.exports = { version: "26.6.3" };"#,
+    );
+    write_package(
+        &test_modules,
+        "jest-environment-jsdom",
+        "module.exports = 'test-store';",
+    );
+    // sandbox 根：另一份同名包（错误商店诱饵）
+    let sandbox_modules = sandbox.join("node_modules");
+    write_package(
+        &sandbox_modules,
+        "jest-environment-jsdom",
+        "module.exports = 'sandbox-store';",
+    );
+    // 模拟 Stryker 的环境加载点（父模块文件名匹配钩子判定）
+    let loader = sandbox.join("import-jest-environment.cjs");
+    fs::write(
+        &loader,
+        r#"const path = require('node:path');
+module.exports = (name) => require(name);
+"#,
+    )
+    .expect("写假环境加载点");
+    fs::write(sandbox.join("local-env.js"), "module.exports = 'local';").expect("写本地环境");
+
+    let pin_path = root.join("pin.cjs");
+    fs::write(&pin_path, jest_pin_hook_source(&test_cwd)).expect("写钉文件");
+
+    let script = format!(
+        r#"
+const loader = require({loader});
+const path = require('node:path');
+const out = {{
+  env: loader('jest-environment-jsdom'),
+  local: loader('./local-env.js'),
+  absolute: loader(path.join({sandbox}, 'local-env.js')),
+}};
+console.log(JSON.stringify(out));
+"#,
+        loader = serde_json::Value::String(to_posix(&loader)),
+        sandbox = serde_json::Value::String(to_posix(&sandbox)),
+    );
+    let output = std::process::Command::new("node")
+        .arg("--require")
+        .arg(&pin_path)
+        .arg("-e")
+        .arg(script)
+        .current_dir(&sandbox)
+        .output()
+        .expect("运行 node 行为验证");
+    assert!(
+        output.status.success(),
+        "node 行为验证应成功: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let parsed: serde_json::Value = serde_json::from_slice(&output.stdout).expect("输出可解析");
+    assert_eq!(
+        parsed["env"],
+        serde_json::json!("test-store"),
+        "裸包名请求从测试执行目录商店解析（不落 sandbox 同名包）"
+    );
+    assert_eq!(
+        parsed["local"],
+        serde_json::json!("local"),
+        "相对路径请求不被重定向"
+    );
+    assert_eq!(
+        parsed["absolute"],
+        serde_json::json!("local"),
+        "绝对路径请求不被重定向"
     );
 }
 
