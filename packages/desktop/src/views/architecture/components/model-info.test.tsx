@@ -9,8 +9,7 @@ import { ModelInfo } from './model-info';
 
 /**
  * 进程边界 mock：`@tauri-apps/api/core` 的 `invoke`（`archi_module` /
- * `read_file` / `archi_set_gate` 按命令名分发）；`onChanged` 以 `vi.fn()`
- * 观测（重取触发即被测语义）。
+ * `read_file` 按命令名分发）。
  */
 
 const { invokeMock } = vi.hoisted(() => ({ invokeMock: vi.fn() }));
@@ -21,7 +20,6 @@ function element(overrides: Partial<ArchiElement> = {}): ArchiElement {
   return {
     fqn: 'App.Auth',
     kind: 'composite',
-    gate: 'strict',
     api: 'declared',
     path: ['./src/auth/', './src/token/'],
     summary: '认证域',
@@ -91,9 +89,6 @@ beforeEach(() => {
         encoding: 'utf8',
       });
     }
-    if (command === 'archi_set_gate') {
-      return Promise.resolve(null);
-    }
     return Promise.reject(new Error(`未预期命令: ${command}`));
   });
 });
@@ -103,21 +98,13 @@ afterEach(() => {
 });
 
 describe('抽屉概览', () => {
-  it('应呈现 kind / gate 徽标、源码路径与摘要', async () => {
-    render(
-      <ModelInfo
-        root={'C:\\demo\\alpha'}
-        mode="full"
-        element={element()}
-        relations={[]}
-        findings={[]}
-        onChanged={vi.fn()}
-      />,
-    );
+  it('应呈现 kind 徽标、源码路径与摘要', async () => {
+    render(<ModelInfo root={'C:\\demo\\alpha'} element={element()} relations={[]} findings={[]} />);
     await waitFor(() => expect(callsOf('archi_module')).toHaveLength(1));
     const drawer = screen.getByTestId('archi-drawer');
     expect(drawer.textContent).toContain('App.Auth');
-    expect(drawer.textContent).toContain('kind composite · gate strict');
+    expect(drawer.textContent).toContain('kind composite');
+    expect(drawer.textContent).not.toContain('gate');
     expect(drawer.textContent).toContain('认证域');
     expect(drawer.textContent).toContain('源码');
     expect(drawer.textContent).toContain('./src/auth/');
@@ -131,11 +118,9 @@ describe('抽屉概览', () => {
     render(
       <ModelInfo
         root={'C:\\demo\\alpha'}
-        mode="full"
         element={element({ modelLine: 0 })}
         relations={[]}
         findings={[]}
-        onChanged={vi.fn()}
       />,
     );
     await waitFor(() => expect(callsOf('archi_module')).toHaveLength(1));
@@ -147,11 +132,9 @@ describe('抽屉概览', () => {
     render(
       <ModelInfo
         root={'C:\\demo\\alpha'}
-        mode="full"
         element={element({ path: [], summary: null })}
         relations={[]}
         findings={[]}
-        onChanged={vi.fn()}
       />,
     );
     await waitFor(() => expect(callsOf('archi_module')).toHaveLength(1));
@@ -161,27 +144,25 @@ describe('抽屉概览', () => {
 
 // ---------------------------------------------------------------------------
 // `kind` 词面三值（`ElementKind` 4 → 3 的呈现面）：概览行直渲 `element.kind`
-// （`model-info.tsx` 的 `kind <Badge>{element.kind}</Badge> · gate …`），词面取
+// （`model-info.tsx` 的 `kind <Badge>{element.kind}</Badge>`），词面取
 // 生成绑定单点，本文件零第二份词表、零语义解释。
 // ---------------------------------------------------------------------------
 
 describe('抽屉 kind 词面（三值）', () => {
   it.each(['package', 'module', 'composite'] as const)(
-    '应在 kind = %s 时渲「kind <词> · gate <档>」逐字文案',
+    '应在 kind = %s 时渲「kind <词>」逐字文案',
     async (kind) => {
       render(
         <ModelInfo
           root={'C:\\demo\\alpha'}
-          mode="full"
           element={element({ kind })}
           relations={[]}
           findings={[]}
-          onChanged={vi.fn()}
         />,
       );
       await waitFor(() => expect(callsOf('archi_module')).toHaveLength(1));
       const text = screen.getByTestId('archi-drawer').textContent ?? '';
-      expect(text).toContain(`kind ${kind} · gate strict`);
+      expect(text).toContain(`kind ${kind}`);
     },
   );
 
@@ -192,11 +173,9 @@ describe('抽屉 kind 词面（三值）', () => {
     render(
       <ModelInfo
         root={'C:\\demo\\alpha'}
-        mode="full"
         element={element({ kind: 'composite' })}
         relations={[]}
         findings={[]}
-        onChanged={vi.fn()}
       />,
     );
     await waitFor(() => expect(callsOf('archi_module')).toHaveLength(1));
@@ -212,11 +191,9 @@ describe('入口文档段', () => {
     render(
       <ModelInfo
         root={'C:\\demo\\alpha'}
-        mode="full"
         element={element({ api: 'none' })}
         relations={[]}
         findings={[]}
-        onChanged={vi.fn()}
       />,
     );
     await waitFor(() => expect(screen.queryAllByTestId('archi-entry-doc')).toHaveLength(1));
@@ -232,11 +209,9 @@ describe('入口文档段', () => {
     render(
       <ModelInfo
         root={'C:\\demo\\alpha'}
-        mode="full"
         element={element({ api: 'declared' })}
         relations={[]}
         findings={[]}
-        onChanged={vi.fn()}
       />,
     );
     await waitFor(() => expect(callsOf('archi_module')).toHaveLength(1));
@@ -265,11 +240,9 @@ describe('入口文档段', () => {
     render(
       <ModelInfo
         root={'C:\\demo\\alpha'}
-        mode="full"
         element={element({ api: 'none' })}
         relations={[]}
         findings={[]}
-        onChanged={vi.fn()}
       />,
     );
     await waitFor(() => expect(screen.getByTestId('archi-entry-doc-empty')).toBeTruthy());
@@ -294,14 +267,7 @@ describe('入口文档段', () => {
       return Promise.reject(new Error('路径越界（读盘失败）'));
     });
     render(
-      <ModelInfo
-        root={'/ws'}
-        mode="full"
-        element={element({ api: 'none' })}
-        relations={[]}
-        findings={[]}
-        onChanged={vi.fn()}
-      />,
+      <ModelInfo root={'/ws'} element={element({ api: 'none' })} relations={[]} findings={[]} />,
     );
     await waitFor(() => expect(screen.getByTestId('archi-entry-doc')).toBeTruthy());
     expect(screen.getByTestId('archi-entry-doc').getAttribute('title')).toBe(exotic);
@@ -313,111 +279,14 @@ describe('入口文档段', () => {
   });
 });
 
-describe('incremental 改档', () => {
-  it('应提供三档选择并在提交时调用 archiSetGate 且成功后触发父级重取', async () => {
-    const onChanged = vi.fn();
-    render(
-      <ModelInfo
-        root={'C:\\demo\\alpha'}
-        mode="incremental"
-        element={element()}
-        relations={[]}
-        findings={[]}
-        onChanged={onChanged}
-      />,
-    );
-    await waitFor(() => expect(callsOf('archi_module')).toHaveLength(1));
-
-    const select = screen.getByTestId('archi-gate-select') as HTMLSelectElement;
-    expect(Array.from(select.options).map((option) => option.value)).toEqual([
-      'off',
-      'warn',
-      'strict',
-    ]);
-
-    for (const tier of ['off', 'warn', 'strict']) {
-      fireEvent.change(select, { target: { value: tier } });
-      await act(async () => {
-        fireEvent.click(screen.getByTestId('archi-gate-submit'));
-      });
-      await waitFor(() => {
-        const calls = callsOf('archi_set_gate');
-        expect(calls.at(-1)).toEqual({
-          root: 'C:\\demo\\alpha',
-          element: 'App.Auth',
-          gate: tier,
-        });
-      });
-    }
-    expect(callsOf('archi_set_gate')).toHaveLength(3);
-    expect(onChanged).toHaveBeenCalledTimes(3);
-  });
-
-  it('应在改档失败时行内呈现错误且不触发重取', async () => {
-    const onChanged = vi.fn();
-    invokeMock.mockImplementation((command: string) => {
-      if (command === 'archi_module') {
-        return Promise.resolve({
-          element: element(),
-          dependsOn: [],
-          dependedBy: [],
-          children: [],
-          doc: null,
-          api: { status: 'none', contractPath: null, schemaPath: null, generatedPath: null },
-        });
-      }
-      return Promise.reject(new Error('改档渲染自证失败：回读档位为 off'));
-    });
-    render(
-      <ModelInfo
-        root={'C:\\demo\\alpha'}
-        mode="incremental"
-        element={element()}
-        relations={[]}
-        findings={[]}
-        onChanged={onChanged}
-      />,
-    );
-    await waitFor(() => expect(callsOf('archi_module')).toHaveLength(1));
-    await act(async () => {
-      fireEvent.click(screen.getByTestId('archi-gate-submit'));
-    });
-    await waitFor(() => expect(screen.getByTestId('archi-gate-error')).toBeTruthy());
-    expect(screen.getByTestId('archi-gate-error').textContent).toContain('改档渲染自证失败');
-    expect(onChanged).not.toHaveBeenCalled();
-  });
-});
-
-describe('full 只读与本期边界', () => {
-  it('应在 full 模式下零可提交控件并给出开 change 提示', async () => {
-    render(
-      <ModelInfo
-        root={'C:\\demo\\alpha'}
-        mode="full"
-        element={element()}
-        relations={[]}
-        findings={[]}
-        onChanged={vi.fn()}
-      />,
-    );
-    await waitFor(() => expect(callsOf('archi_module')).toHaveLength(1));
-    expect(screen.queryByTestId('archi-gate-select')).toBeNull();
-    expect(screen.queryByTestId('archi-gate-submit')).toBeNull();
-    expect(screen.getByTestId('archi-gate-readonly').textContent).toContain(
-      '改档需要开一个 change',
-    );
-    expect(callsOf('archi_set_gate')).toHaveLength(0);
-  });
-
+describe('本期边界', () => {
   it('应无「相邻报告」区块与计数占位（本期射程外）', async () => {
     render(
       <ModelInfo
         root={'C:\\demo\\alpha'}
-        mode="full"
         element={element()}
         relations={[relation()]}
         findings={[]}
-        onChanged={vi.fn()}
       />,
     );
     await waitFor(() => expect(callsOf('archi_module')).toHaveLength(1));
@@ -431,11 +300,9 @@ describe('full 只读与本期边界', () => {
     render(
       <ModelInfo
         root={'C:\\demo\\alpha'}
-        mode="full"
         element={element()}
         relations={[relation({ mark: 'exempt', reason: '平台层特例' })]}
         findings={[]}
-        onChanged={vi.fn()}
       />,
     );
     await waitFor(() => expect(callsOf('archi_module')).toHaveLength(1));
@@ -443,7 +310,7 @@ describe('full 只读与本期边界', () => {
   });
 });
 
-describe('抽屉取数态与 gate 编辑边界', () => {
+describe('抽屉取数态', () => {
   it('应在入口文档正文取数未回时呈加载行（不空白、不提前显错误）', async () => {
     let resolveDoc: ((body: string) => void) | undefined;
     invokeMock.mockImplementation((command: string) => {
@@ -465,11 +332,9 @@ describe('抽屉取数态与 gate 编辑边界', () => {
     render(
       <ModelInfo
         root={'C:\\demo\\alpha'}
-        mode="full"
         element={element({ api: 'none' })}
         relations={[]}
         findings={[]}
-        onChanged={vi.fn()}
       />,
     );
     await waitFor(() => expect(screen.queryAllByTestId('archi-entry-doc')).toHaveLength(1));
@@ -485,116 +350,6 @@ describe('抽屉取数态与 gate 编辑边界', () => {
     await waitFor(() => expect(screen.getByTestId('file-content-markdown')).toBeTruthy());
     expect(screen.queryByTestId('file-content-loading')).toBeNull();
   });
-
-  it('应在 gate 提交未回时禁用写回按钮，落定后恢复可提交', async () => {
-    let resolveGate: (() => void) | undefined;
-    invokeMock.mockImplementation((command: string) => {
-      if (command === 'archi_module') {
-        return Promise.resolve({
-          element: element(),
-          dependsOn: [],
-          dependedBy: [],
-          children: [],
-          doc: null,
-          api: { status: 'none', contractPath: null, schemaPath: null, generatedPath: null },
-        });
-      }
-      return new Promise<null>((resolve) => {
-        resolveGate = () => resolve(null);
-      });
-    });
-    render(
-      <ModelInfo
-        root={'C:\\demo\\alpha'}
-        mode="incremental"
-        element={element()}
-        relations={[]}
-        findings={[]}
-        onChanged={vi.fn()}
-      />,
-    );
-    await waitFor(() => expect(screen.getByTestId('archi-gate-submit')).toBeTruthy());
-    const submit = screen.getByTestId<HTMLButtonElement>('archi-gate-submit');
-    expect(submit.disabled).toBe(false);
-
-    fireEvent.click(submit);
-    await waitFor(() =>
-      expect(screen.getByTestId<HTMLButtonElement>('archi-gate-submit').disabled).toBe(true),
-    );
-
-    await act(async () => {
-      resolveGate?.();
-    });
-    await waitFor(() =>
-      expect(screen.getByTestId<HTMLButtonElement>('archi-gate-submit').disabled).toBe(false),
-    );
-  });
-
-  it('应在 root 为 null 时提交 gate 给出「无工作根」行内错误且零 invoke', async () => {
-    render(
-      <ModelInfo
-        root={null}
-        mode="incremental"
-        element={element()}
-        relations={[]}
-        findings={[]}
-        onChanged={vi.fn()}
-      />,
-    );
-    await act(async () => {
-      fireEvent.click(screen.getByTestId('archi-gate-submit'));
-    });
-    await waitFor(() => expect(screen.getByTestId('archi-gate-error')).toBeTruthy());
-    expect(screen.getByTestId('archi-gate-error').textContent).toBe('无工作根，无法改档');
-    expect(callsOf('archi_set_gate')).toHaveLength(0);
-    expect(callsOf('archi_module')).toHaveLength(0);
-  });
-
-  it('应在无 gate 错误时零错误行（不渲空占位）', async () => {
-    render(
-      <ModelInfo
-        root={'C:\\demo\\alpha'}
-        mode="incremental"
-        element={element()}
-        relations={[]}
-        findings={[]}
-        onChanged={vi.fn()}
-      />,
-    );
-    await waitFor(() => expect(screen.getByTestId('archi-gate-select')).toBeTruthy());
-    expect(screen.queryByTestId('archi-gate-error')).toBeNull();
-    expect(screen.queryByTestId('archi-drawer-error')).toBeNull();
-  });
-
-  it('应在非法取值被拒后保持原草稿（写回值不漂移）', async () => {
-    render(
-      <ModelInfo
-        root={'C:\\demo\\alpha'}
-        mode="incremental"
-        element={element({ gate: 'strict' })}
-        relations={[]}
-        findings={[]}
-        onChanged={vi.fn()}
-      />,
-    );
-    await waitFor(() => expect(screen.getByTestId('archi-gate-select')).toBeTruthy());
-    const select = screen.getByTestId<HTMLSelectElement>('archi-gate-select');
-    expect(select.value).toBe('strict');
-
-    // 词汇外取值（类型层不可表示，运行期容错面）：草稿不变
-    fireEvent.change(select, { target: { value: 'bogus' } });
-    expect(select.value).toBe('strict');
-
-    await act(async () => {
-      fireEvent.click(screen.getByTestId('archi-gate-submit'));
-    });
-    await waitFor(() => expect(callsOf('archi_set_gate')).toHaveLength(1));
-    expect(callsOf('archi_set_gate')[0]).toEqual({
-      root: 'C:\\demo\\alpha',
-      element: 'App.Auth',
-      gate: 'strict',
-    });
-  });
 });
 
 describe('入口文档查看交互', () => {
@@ -602,11 +357,9 @@ describe('入口文档查看交互', () => {
     render(
       <ModelInfo
         root={'C:\\demo\\alpha'}
-        mode="full"
         element={element({ api: 'none' })}
         relations={[]}
         findings={[]}
-        onChanged={vi.fn()}
       />,
     );
     await waitFor(() => expect(screen.queryAllByTestId('archi-entry-doc')).toHaveLength(1));
@@ -624,11 +377,9 @@ describe('入口文档查看交互', () => {
     render(
       <ModelInfo
         root={'C:\\demo\\alpha'}
-        mode="full"
         element={element({ api: 'none' })}
         relations={[]}
         findings={[]}
-        onChanged={vi.fn()}
       />,
     );
     await waitFor(() => expect(screen.queryAllByTestId('archi-entry-doc')).toHaveLength(1));
@@ -649,7 +400,6 @@ describe('豁免段', () => {
     render(
       <ModelInfo
         root={'C:\\demo\\alpha'}
-        mode="full"
         element={element()}
         relations={[
           relation({ from: 'App.Auth', to: 'App.Billing', mark: 'exempt', reason: '平台层特例' }),
@@ -658,7 +408,6 @@ describe('豁免段', () => {
           relation({ from: 'App.Auth', to: 'App.Order', mark: 'unfulfilled', reason: null }),
         ]}
         findings={[]}
-        onChanged={vi.fn()}
       />,
     );
     await waitFor(() => expect(callsOf('archi_module')).toHaveLength(1));
@@ -673,14 +422,12 @@ describe('豁免段', () => {
     render(
       <ModelInfo
         root={'C:\\demo\\alpha'}
-        mode="full"
         element={element()}
         relations={[
           relation({ from: 'App.Order', to: 'App.Pay', mark: 'exempt', reason: '无关边' }),
           relation({ from: 'App.Auth', to: 'App.Order', mark: 'none', reason: null }),
         ]}
         findings={[]}
-        onChanged={vi.fn()}
       />,
     );
     await waitFor(() => expect(callsOf('archi_module')).toHaveLength(1));
@@ -697,11 +444,9 @@ describe('取数异常', () => {
     render(
       <ModelInfo
         root={'C:\\demo\\alpha'}
-        mode="full"
         element={element({ fqn: 'App.Missing' })}
         relations={[]}
         findings={[]}
-        onChanged={vi.fn()}
       />,
     );
     await waitFor(() => expect(screen.getByTestId('archi-drawer-error')).toBeTruthy());
@@ -710,16 +455,7 @@ describe('取数异常', () => {
   });
 
   it('应在未选中元素时零 invoke 并列空态', async () => {
-    render(
-      <ModelInfo
-        root={'C:\\demo\\alpha'}
-        mode="full"
-        element={null}
-        relations={[]}
-        findings={[]}
-        onChanged={vi.fn()}
-      />,
-    );
+    render(<ModelInfo root={'C:\\demo\\alpha'} element={null} relations={[]} findings={[]} />);
     await act(async () => {
       await Promise.resolve();
     });
@@ -760,7 +496,6 @@ function serveModuleWithApi(
         encoding: 'utf8',
       });
     }
-    if (command === 'archi_set_gate') return Promise.resolve(null);
     return Promise.reject(new Error(`未预期命令: ${command}`));
   });
 }
@@ -788,11 +523,9 @@ function renderWith(
   render(
     <ModelInfo
       root={'/ws'}
-      mode="full"
       element={element({ api: elementApi })}
       relations={[]}
       findings={findings as never}
-      onChanged={vi.fn()}
     />,
   );
 }
@@ -949,16 +682,7 @@ describe('抽屉契约段', () => {
 
   it('应在 root = null 时不渲契约段且零 archi_module 取数', async () => {
     serveModuleWithApi(DECLARED_API);
-    render(
-      <ModelInfo
-        root={null}
-        mode="full"
-        element={element()}
-        relations={[]}
-        findings={[]}
-        onChanged={vi.fn()}
-      />,
-    );
+    render(<ModelInfo root={null} element={element()} relations={[]} findings={[]} />);
     await act(async () => {
       await Promise.resolve();
     });

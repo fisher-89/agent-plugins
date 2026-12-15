@@ -6,7 +6,7 @@
 //! 与变体名归一 `variant_name`（恒为合法标识符，经 `render` 的 enum 成员断言）。
 //!
 //! 本变更的核心闸（AC-2 golden）：`ArchiAssetSet` / `ArchiInterfaceAsset` / `ElementKind` /
-//! `GateTier` 四类型的**类型定义段**与 `dto.rs` 手写段落逐字比对（比对面取
+//! `ApiStatus` 四类型的**类型定义段**与 `dto.rs` 手写段落逐字比对（比对面取
 //! `include_str!("../../dto.rs")`，不另抄期望文本）；另有整数宽度「只认三条完整值域」、
 //! serde 命名策略（容器 `rename_all` / 关键字 `r#` / 逐项 `rename`）、文档注释三处位置、
 //! wire 面射程与 facet 五形态 / 环容忍。
@@ -2980,26 +2980,25 @@ fn render的封闭枚举单分支与非法标识符归一() {
     }
 }
 
-/// `GateTier` 的契约原文：三 `const`（`off` / `warn` / `strict`）+ `"default": "off"`。
-fn gate_tier_types() -> &'static str {
-    r##"{"GateTier": {"oneOf": [
-  {"const": "off", "description": "不参与门禁（缺省）"},
-  {"const": "warn", "description": "违例仅告警"},
-  {"const": "strict", "description": "违例即门禁失败"}
-], "default": "off"}}"##
+/// `ApiStatus` 的契约原文：两 `const`（`declared` / `none`）+ `"default": "declared"`。
+fn api_status_types() -> &'static str {
+    r##"{"ApiStatus": {"oneOf": [
+  {"const": "declared", "description": "承诺有接口面（缺省）"},
+  {"const": "none", "description": "显式声明本模块无 API"}
+], "default": "declared"}}"##
 }
 
-/// 正向（AC-3 / AC-12 折行锚）：三 `const` + `default` ⇒ 与 `dto.rs::GateTier` 逐字相同——
+/// 正向（AC-3 / AC-12 折行锚）：两 `const` + `default` ⇒ 与 `dto.rs::ApiStatus` 逐字相同——
 /// 10 项 derive **折三行**（组装串 97 字符）+ `#[serde(rename_all = "lowercase")]` +
-/// `#[default]` 在 `Off,` 上方 + 逐变体 `///`。
+/// `#[default]` 在 `Declared,` 上方 + 逐变体 `///`。
 #[test]
-fn render的golden门禁档位折行与default() {
-    let text = render_types(gate_tier_types());
-    let handwritten = type_segment(DTO_SOURCE, "GateTier");
+fn render的golden接口状态折行与default() {
+    let text = render_types(api_status_types());
+    let handwritten = type_segment(DTO_SOURCE, "ApiStatus");
     assert_eq!(
-        type_segment(&text, "GateTier"),
+        type_segment(&text, "ApiStatus"),
         handwritten,
-        "类型定义段 MUST 与 `dto.rs::GateTier` 逐字相同：\n{text}"
+        "类型定义段 MUST 与 `dto.rs::ApiStatus` 逐字相同：\n{text}"
     );
     assert!(
         handwritten.contains(
@@ -3008,8 +3007,8 @@ fn render的golden门禁档位折行与default() {
         "10 项 derive 折三行（rustfmt 固定点）：\n{handwritten}"
     );
     assert!(
-        handwritten.contains("    /// 不参与门禁（缺省）\n    #[default]\n    Off,"),
-        "`#[default]` 落在 `Off,` 上方、`///` 之后：\n{handwritten}"
+        handwritten.contains("    /// 承诺有接口面（缺省）\n    #[default]\n    Declared,"),
+        "`#[default]` 落在 `Declared,` 上方、`///` 之后：\n{handwritten}"
     );
 }
 

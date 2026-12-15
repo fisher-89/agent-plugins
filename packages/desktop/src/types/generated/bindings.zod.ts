@@ -265,11 +265,6 @@ export const argsSchemas = {
 			"root": z.string(),
 			"changeId": z.string(),
 		}); },
-	get "archiSetGate"() { return z.strictObject({
-			"root": z.string(),
-			"element": z.string(),
-			"gate": z.lazy(() => GateTierSchema),
-		}); },
 	get "archiDrift"() { return z.strictObject({
 			"root": z.string(),
 		}); },
@@ -386,7 +381,6 @@ export const resultSchemas = {
 	get "archiGraph"() { return z.lazy(() => ArchiGraphSchema); },
 	get "archiModule"() { return z.lazy(() => ArchiModuleDetailSchema); },
 	get "archiChangeSummary"() { return z.lazy(() => ArchiChangeSummarySchema).nullable(); },
-	get "archiSetGate"() { return z.null(); },
 	get "archiDrift"() { return z.lazy(() => ArchiDriftReportSchema); },
 	get "archiFileTree"() { return z.lazy(() => ArchiFileTreeSchema); },
 	get "archiApiCheck"() { return z.lazy(() => ArchiApiCheckSchema); },
@@ -526,8 +520,6 @@ export const channelArgs = {
 	get "archiModule"() { return {
 		}; },
 	get "archiChangeSummary"() { return {
-		}; },
-	get "archiSetGate"() { return {
 		}; },
 	get "archiDrift"() { return {
 		}; },
@@ -828,7 +820,6 @@ export const ArchiChangeSummarySchema = z.strictObject({
 	get elementsRemoved() { return z.array(z.string()); },
 	get relationsAdded() { return z.int().min(0).max(4294967295); },
 	get relationsRemoved() { return z.int().min(0).max(4294967295); },
-	get gateChanges() { return z.array(ArchiGateChangeSchema); },
 	get diagnostics() { return z.array(ArchiDiagnosticSchema); },
 });
 
@@ -866,7 +857,6 @@ export const ArchiDriftEntrySchema = z.strictObject({
 	get kind() { return ArchiDriftKindSchema; },
 	get from() { return z.string().nullable(); },
 	get to() { return z.string().nullable(); },
-	get gate() { return GateTierSchema.nullable(); },
 	get message() { return z.string(); },
 	get occurrences() { return z.array(ArchiDriftOccurrenceSchema); },
 });
@@ -876,7 +866,6 @@ export const ArchiDriftKindSchema = z.union([z.literal("undeclaredDependency"), 
 export const ArchiDriftModelSchema = z.strictObject({
 	get elements() { return z.int().min(0).max(4294967295); },
 	get relations() { return z.int().min(0).max(4294967295); },
-	get byGate() { return ArchiGateCountSchema; },
 	get structuralErrors() { return z.array(ArchiDiagnosticSchema); },
 	get warnings() { return z.array(ArchiDriftEntrySchema); },
 });
@@ -915,7 +904,6 @@ export const ArchiDriftSuppressedEntrySchema = z.strictObject({
 export const ArchiElementSchema = z.strictObject({
 	get fqn() { return z.string(); },
 	get kind() { return ElementKindSchema; },
-	get gate() { return GateTierSchema; },
 	get path() { return z.array(z.string()); },
 	get summary() { return z.string().nullable(); },
 	get metadata() { return z.record(z.string(), z.string()); },
@@ -944,18 +932,6 @@ export const ArchiFileEntrySchema = z.strictObject({
 
 export const ArchiFileTreeSchema = z.strictObject({
 	get entries() { return z.array(ArchiFileEntrySchema); },
-});
-
-export const ArchiGateChangeSchema = z.strictObject({
-	get fqn() { return z.string(); },
-	get from() { return GateTierSchema; },
-	get to() { return GateTierSchema; },
-});
-
-export const ArchiGateCountSchema = z.strictObject({
-	get strict() { return z.int().min(0).max(4294967295); },
-	get warn() { return z.int().min(0).max(4294967295); },
-	get off() { return z.int().min(0).max(4294967295); },
 });
 
 export const ArchiGraphSchema = z.strictObject({
@@ -1379,8 +1355,6 @@ export const FileTreeMarkSchema = z.union([z.literal("elementRoot"), z.literal("
 export const FileWatchEventSchema = z.strictObject({
 	get path() { return z.string(); },
 });
-
-export const GateTierSchema = z.union([z.literal("off"), z.literal("warn"), z.literal("strict")]);
 
 export const LanguageStatsSchema = z.strictObject({
 	get name() { return z.string(); },

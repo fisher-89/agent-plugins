@@ -123,10 +123,10 @@ fn write_two_language_corpus(temp: &TempDir) -> (String, String) {
     let frontend = "App.Frontend.Welcome";
     let separator = '\n';
     temp.write_model(&format!(
-        "[element.\"{core}\"]{separator}kind = \"module\"{separator}gate = \"warn\"{separator}\
+        "[element.\"{core}\"]{separator}kind = \"module\"{separator}\
          entry = \"crates/core/archi/src/lib.rs\"{separator}\
          path = [\"./crates/core/archi/\"]{separator}{separator}\
-         [element.\"{frontend}\"]{separator}kind = \"module\"{separator}gate = \"warn\"{separator}\
+         [element.\"{frontend}\"]{separator}kind = \"module\"{separator}\
          entry = \"views/welcome-view.tsx\"{separator}\
          path = [\"views/welcome-view.tsx\"]{separator}"
     ));
@@ -475,7 +475,6 @@ fn compare空仓库三列全空() {
     no_api_dir.write_model(
         "[element.\"App.Core.Archi\"]
 kind = \"module\"
-gate = \"warn\"
          path = [\"crates/core/archi/\"]
 ",
     );

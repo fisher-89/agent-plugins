@@ -30,7 +30,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use archi::dto::{ApiStatus, ElementKind, GateTier, SearchScope};
+use archi::dto::{ApiStatus, ElementKind, SearchScope};
 use archi::edit::{ElementSpec, RelationSpec, WriteAction, WriteOutcome};
 use serde_json::Value;
 
@@ -575,7 +575,6 @@ struct ElementWriteInput {
     action: WriteAction,
     element: String,
     kind: Option<ElementKind>,
-    gate: Option<GateTier>,
     api: Option<ApiStatus>,
     entry: Option<Option<String>>,
     path: Option<Vec<String>>,
@@ -605,13 +604,6 @@ impl ElementWriteInput {
             "kind",
             &ElementKind::ALL,
             ElementKind::as_str,
-            &mut problems,
-        );
-        let gate = optional_domain(
-            object.get("gate"),
-            "gate",
-            &GateTier::ALL,
-            GateTier::as_str,
             &mut problems,
         );
         let api = optional_domain(
@@ -664,7 +656,6 @@ impl ElementWriteInput {
             action: action.unwrap_or_default(),
             element: element.unwrap_or_default(),
             kind,
-            gate,
             api,
             entry,
             path,
@@ -684,7 +675,6 @@ impl ElementWriteInput {
         ElementSpec {
             fqn: self.element.clone(),
             kind: self.kind,
-            gate: self.gate,
             api: self.api,
             entry: self.entry.clone(),
             path: self.path.clone(),

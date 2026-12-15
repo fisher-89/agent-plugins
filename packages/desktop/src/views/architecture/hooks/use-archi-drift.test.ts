@@ -30,7 +30,6 @@ function driftReport(): ArchiDriftReport {
     model: {
       elements: 2,
       relations: 1,
-      byGate: { strict: 1, warn: 1, off: 0 },
       structuralErrors: [],
       warnings: [],
     },

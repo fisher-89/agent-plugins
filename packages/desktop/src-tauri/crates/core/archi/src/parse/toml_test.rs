@@ -5,7 +5,7 @@
 //! 零 mock：`toml` crate 的原文案 / span 即被测契约（替身会抹掉判据）；本模块
 //! 只吃 `&str`，不经盘。
 
-use crate::dto::{DiagnosticKind, ElementKind, GateTier};
+use crate::dto::{DiagnosticKind, ElementKind};
 use crate::model::ParseOutcome;
 
 use super::toml::{column_of, line_of, ELEMENT_FIELD_NAMES};
@@ -52,7 +52,6 @@ const FULL_SOURCE: &str = concat!(
     "\n",
     "[element.\"App.Auth\"]\n",
     "kind = \"composite\"\n",
-    "gate = \"strict\"\n",
     "path = [\"./src/auth/\", \"./src/token/\"]\n",
     "doc = \"./src/auth/README.md\"\n",
     "summary = \"认证域\"\n",
@@ -60,11 +59,9 @@ const FULL_SOURCE: &str = concat!(
     "\n",
     "[element.\"App.Billing\"]\n",
     "kind = \"module\"\n",
-    "gate = \"warn\"\n",
     "\n",
     "[element.\"App.Legacy\"]\n",
     "kind = \"module\"\n",
-    "gate = \"off\"\n",
     "\n",
     "[[relation]]\n",
     "from = \"App.Auth\"\n",
@@ -72,8 +69,8 @@ const FULL_SOURCE: &str = concat!(
     "desc = \"认证依赖父包\"\n",
 );
 
-/// 正向：proposal 示例全字段 → 元素 / 关系逐字段等于期望；省略 `gate` 的元素取
-/// `Off`；缺省 `path` 为空数组、`doc` 为 `None`、`metadata` 为空表。
+/// 正向：proposal 示例全字段 → 元素 / 关系逐字段等于期望；
+/// 缺省 `path` 为空数组、`doc` 为 `None`、`metadata` 为空表。
 #[test]
 fn 解析全字段源_元素关系逐字段相等且缺省取零值() {
     let outcome = parse(FULL_SOURCE);
@@ -98,7 +95,6 @@ fn 解析全字段源_元素关系逐字段相等且缺省取零值() {
 
     let app = outcome.model.element("App").expect("App 在模型内");
     assert_eq!(app.kind, ElementKind::Package);
-    assert_eq!(app.gate, GateTier::Off, "省略 gate 取缺省 Off");
     assert!(app.path.is_empty(), "缺省 path 为空数组");
     assert_eq!(app.doc, None, "缺省 doc 为 None（字段不省略）");
     assert_eq!(app.summary, None, "缺省 summary 为 None");
@@ -110,7 +106,6 @@ fn 解析全字段源_元素关系逐字段相等且缺省取零值() {
         .element("App.Auth")
         .expect("App.Auth 在模型内");
     assert_eq!(auth.kind, ElementKind::Composite);
-    assert_eq!(auth.gate, GateTier::Strict);
     assert_eq!(
         auth.path,
         vec!["./src/auth/".to_owned(), "./src/token/".to_owned()],
@@ -126,15 +121,6 @@ fn 解析全字段源_元素关系逐字段相等且缺省取零值() {
     assert_eq!(auth.metadata.get("owner").map(String::as_str), Some("core"));
     assert_eq!(auth.metadata.get("tier").map(String::as_str), Some("1"));
 
-    // 其余 kind / gate 枚举值覆盖
-    assert_eq!(
-        outcome
-            .model
-            .element("App.Billing")
-            .expect("App.Billing 在模型内")
-            .gate,
-        GateTier::Warn
-    );
     assert_eq!(
         outcome
             .model
@@ -231,7 +217,7 @@ fn 语法错误保留parser原文与行列_caret在场() {
 /// None`（D5 可机械判别，绝不伪造行号）。
 #[test]
 fn 缺必填字段归_missing_field_且位置未知形态自洽() {
-    let diagnostic = single_diagnostic("[element.\"App\"]\ngate = \"strict\"\n");
+    let diagnostic = single_diagnostic("[element.\"App\"]\n");
     assert_eq!(diagnostic.kind, DiagnosticKind::MissingField);
     assert!(
         diagnostic.message.contains("missing field"),
@@ -246,8 +232,7 @@ fn 缺必填字段归_missing_field_且位置未知形态自洽() {
     assert!(diagnostic.line != u32::MAX, "不出现 u32::MAX 哨兵值");
 }
 
-/// 异常：`invalidValue`——非法 `kind` 列出四个合法值（经 `ElementKind::ALL` 派生），
-/// 非法 `gate` 列出三个合法值。
+/// 异常：`invalidValue`——非法 `kind` 列出三个合法值（经 `ElementKind::ALL` 派生）。
 #[test]
 fn 非法枚举值归_invalid_value_且列出全部合法值() {
     let kind_diagnostic = single_diagnostic("[element.\"App\"]\nkind = \"pakage\"\n");
@@ -258,17 +243,6 @@ fn 非法枚举值归_invalid_value_且列出全部合法值() {
             "kind 错误文案应列出合法值 {}: {}",
             kind.as_str(),
             kind_diagnostic.message
-        );
-    }
-
-    let gate_diagnostic =
-        single_diagnostic("[element.\"App\"]\nkind = \"package\"\ngate = \"stirct\"\n");
-    assert_eq!(gate_diagnostic.kind, DiagnosticKind::InvalidValue);
-    for legal in ["off", "warn", "strict"] {
-        assert!(
-            gate_diagnostic.message.contains(legal),
-            "gate 错误文案应列出合法值 {legal}: {}",
-            gate_diagnostic.message
         );
     }
 }
@@ -839,7 +813,7 @@ fn 诊断行列为u32与可选列_未知形态无哨兵() {
     assert_ne!(line, 0, "有 span 的行号不为 0");
 
     // 位置未知形态：line 0 与 column None 并存
-    let unknown = single_diagnostic("[element.\"App\"]\ngate = \"strict\"\n");
+    let unknown = single_diagnostic("[element.\"App\"]\n");
     if unknown.column.is_none() {
         assert_eq!(unknown.line, 0, "位置未知时 line 为 0");
     }
@@ -1408,7 +1382,7 @@ fn 三百元素混合api形态逐元素可判() {
 
 // ===========================================================================
 // `entry`：单值实现入口指针（缺省 `None` / 逐字保留 / 类型分类 / 拼错键 / 特殊字符 /
-// 与 `api` `path` `gate` 正交 / `metadata` 同名键互不干扰）
+// 与 `api` `path` 正交 / `metadata` 同名键互不干扰）
 // ===========================================================================
 
 /// 正向：省略 `entry` → `None`；显式值逐字保留（`./` 前导不剥——归一归 `api::paths`，
@@ -1536,28 +1510,28 @@ fn 解析entry特殊字符两路皆不panic() {
     }
 }
 
-/// 边界（正交四组合）：`entry` 有值 ↔ 缺省，`api = none` ↔ `declared`，`path` / `gate`
+/// 边界（正交四组合）：`entry` 有值 ↔ 缺省，`api = none` ↔ `declared`，`path`
 /// 各自保留——两指针互不吞并，`entry` 不改变其它字段的解析结果。
 #[test]
-fn 解析entry与api_path_gate正交() {
-    let cases: [(&str, Option<&str>, &str); 4] = [
-        ("declared", None, "strict"),
-        ("declared", Some("src/a/lib.rs"), "warn"),
-        ("none", None, "off"),
-        ("none", Some("src/a/main.rs"), "strict"),
+fn 解析entry与api_path正交() {
+    let cases: [(&str, Option<&str>); 4] = [
+        ("declared", None),
+        ("declared", Some("src/a/lib.rs")),
+        ("none", None),
+        ("none", Some("src/a/main.rs")),
     ];
-    for (api, entry, gate) in cases {
+    for (api, entry) in cases {
         let entry_line = entry
             .map(|value| format!("entry = \"{value}\"\n"))
             .unwrap_or_default();
         let source = format!(
-            "[element.\"App.Core.X\"]\nkind = \"module\"\ngate = \"{gate}\"\n\
+            "[element.\"App.Core.X\"]\nkind = \"module\"\n\
              api = \"{api}\"\n{entry_line}path = [\"./src/a/\"]\n"
         );
         let outcome = parse(&source);
         assert!(
             outcome.diagnostics.is_empty(),
-            "四组合零诊断（{api} / {entry:?} / {gate}）：{:?}",
+            "四组合零诊断（{api} / {entry:?}）：{:?}",
             outcome.diagnostics
         );
         let element = outcome.model.element("App.Core.X").expect("元素在案");
@@ -1572,15 +1546,6 @@ fn 解析entry与api_path_gate正交() {
         );
         assert_eq!(element.entry, entry.map(str::to_owned), "entry 逐值可读");
         assert_eq!(element.path, vec!["./src/a/".to_owned()], "path 原文保留");
-        assert_eq!(
-            element.gate,
-            match gate {
-                "strict" => GateTier::Strict,
-                "warn" => GateTier::Warn,
-                _ => GateTier::Off,
-            },
-            "gate 逐值可读"
-        );
     }
 }
 
@@ -1718,7 +1683,7 @@ fn 解析doc边界面() {
 fn 解析doc键在白名单内() {
     let outcome = parse(
         "[element.\"App.Auth\"]\n\
-         kind = \"composite\"\ngate = \"strict\"\napi = \"none\"\n\
+         kind = \"composite\"\napi = \"none\"\n\
          summary = \"认证域\"\npath = [\"./src/auth/\"]\n\
          doc = \"guides/auth.md\"\nmetadata = { owner = \"core\" }\n",
     );
@@ -1729,7 +1694,6 @@ fn 解析doc键在白名单内() {
     );
     let element = outcome.model.element("App.Auth").expect("元素在案");
     assert_eq!(element.kind, ElementKind::Composite, "kind 零变化");
-    assert_eq!(element.gate, GateTier::Strict, "gate 零变化");
     assert_eq!(element.summary.as_deref(), Some("认证域"), "summary 零变化");
     assert_eq!(element.path, vec!["./src/auth/".to_owned()], "path 零变化");
     assert_eq!(
@@ -2292,7 +2256,7 @@ fn first_mismatch_index(found: &[String], expected: &[&str]) -> Option<usize> {
 }
 
 /// 正向：真实源文件的 `RawElement` 块内字段名与常量**同序同集**（逐位相等），块内项数
-/// 与 `[&str; 8]` 的类型元数互证。
+/// 与 `[&str; 7]` 的类型元数互证。
 #[test]
 fn 字段面清单与raw_element块同序同集() {
     let source = include_str!("toml.rs");
@@ -2307,13 +2271,13 @@ fn 字段面清单与raw_element块同序同集() {
         ELEMENT_FIELD_NAMES.to_vec(),
         "同序同集（逐位 assert_eq）"
     );
-    assert_eq!(names.len(), 8, "块内恰八字段（与常量类型元数互证）");
+    assert_eq!(names.len(), 7, "块内恰七字段（与常量类型元数互证）");
 }
 
-/// 正向：常量恰八项——`[&str; 8]` 的类型元数是编译期锚，运行期断言与源码块计数互证。
+/// 正向：常量恰七项——`[&str; 7]` 的类型元数是编译期锚，运行期断言与源码块计数互证。
 #[test]
-fn 字段面清单恰八项() {
-    assert_eq!(ELEMENT_FIELD_NAMES.len(), 8, "常量恰八项");
+fn 字段面清单恰七项() {
+    assert_eq!(ELEMENT_FIELD_NAMES.len(), 7, "常量恰七项");
     let block_names = field_names_in(raw_element_block(include_str!("toml.rs")));
     assert_eq!(
         block_names.len(),
@@ -2338,7 +2302,7 @@ fn 字段面清单项值形状合规() {
         assert!(name.is_ascii(), "字段名是 ASCII 键名：{name:?}");
         assert!(seen.insert(name), "字段名无重复：{name:?}");
     }
-    assert_eq!(seen.len(), 8, "八项互异");
+    assert_eq!(seen.len(), 7, "七项互异");
 }
 
 /// 边界：定位锚唯一——`include_str!("toml.rs")` 内 `struct RawElement {` 恰一处；新常量
@@ -2364,11 +2328,11 @@ fn 字段面清单过滤规则只留逗号收尾行() {
         "    #[serde(default)]\n",
         "\n",
         "    kind: ElementKind,\n",
-        "    gate: GateTier,\n",
+        "    api: ApiStatus,\n",
     );
     assert_eq!(
         field_names_in(block),
-        vec!["kind".to_owned(), "gate".to_owned()],
+        vec!["kind".to_owned(), "api".to_owned()],
         "`///` 行 / `#[…]` 行 / 空行均不产名字"
     );
 }
@@ -2402,7 +2366,7 @@ fn 字段面清单空块单元素与超大块() {
     let (block_only, constant_only) = diff_sides(&names, &ELEMENT_FIELD_NAMES);
     assert_eq!(block_only.len(), 200, "块内 200 项全数点名");
     assert_eq!(block_only[0], "field000", "点名首项");
-    assert_eq!(constant_only.len(), 8, "常量八项全数点名");
+    assert_eq!(constant_only.len(), 7, "常量七项全数点名");
 }
 
 /// 异常：`RawElement` 多一字段而常量未同批 → 「块内有而常量缺」侧点名该字段；反例：
@@ -2440,7 +2404,7 @@ fn 字段面清单增减字段双向差集点名() {
     );
 }
 
-/// 异常：同集不同序——把 `gate` 与 `api` 互换后集合仍相等，但同序比较即红并点名首个
+/// 异常：同集不同序——把 `api` 与 `entry` 互换后集合仍相等，但同序比较即红并点名首个
 /// 错位下标（只比集合不比序的实现由此判红）。
 #[test]
 fn 字段面清单同集不同序点名首个错位下标() {
@@ -2466,7 +2430,7 @@ fn 字段面清单同集不同序点名首个错位下标() {
     assert_eq!(
         first_mismatch_index(&names, &ELEMENT_FIELD_NAMES),
         Some(1),
-        "同序比较在首个错位下标（1 = `gate` 位）判红"
+        "同序比较在首个错位下标（1 = `api` 位）判红"
     );
 }
 
@@ -2478,12 +2442,11 @@ fn 字段面清单定位锚缺失即点名定位串() {
     let _ = raw_element_block("[element.\"App\"]\nkind = \"package\"\n");
 }
 
-/// 八字段的类型期望（序 = `RawElement` 声明序 = [`ELEMENT_FIELD_NAMES`] 序）：名字侧零
+/// 七字段的类型期望（序 = `RawElement` 声明序 = [`ELEMENT_FIELD_NAMES`] 序）：名字侧零
 /// 手抄（由常量给出），本表只持类型文本。以未闭合的 `<` 收尾者（`Vec<`）按前缀判据——
 /// 泛型参数由字段面唯一合法形状决定，不逐字钉死 `::toml::Spanned<…>`。
-const RAW_ELEMENT_FIELD_TYPES: [&str; 8] = [
+const RAW_ELEMENT_FIELD_TYPES: [&str; 7] = [
     "ElementKind",
-    "GateTier",
     "ApiStatus",
     "Option<String>",
     "Vec<",
@@ -2492,12 +2455,12 @@ const RAW_ELEMENT_FIELD_TYPES: [&str; 8] = [
     "BTreeMap<String, String>",
 ];
 
-/// 正向（回归，表驱动 8 行）：字段面零改动——真实源文件 `RawElement` 块的八字段类型逐项
-/// 在位，常量与字段定义同批维护不改变任何字段类型（`kind: ElementKind` / `gate: GateTier` /
+/// 正向（回归，表驱动 7 行）：字段面零改动——真实源文件 `RawElement` 块的七字段类型逐项
+/// 在位，常量与字段定义同批维护不改变任何字段类型（`kind: ElementKind` /
 /// `api: ApiStatus` / `entry: Option<String>` / `path: Vec<…>` / `doc: Option<String>` /
 /// `summary: Option<String>` / `metadata: BTreeMap<String, String>`）。
 #[test]
-fn 字段面清单八字段类型逐项在位() {
+fn 字段面清单七字段类型逐项在位() {
     let types = field_types_in(raw_element_block(include_str!("toml.rs")));
     assert_eq!(
         types.len(),
@@ -2522,7 +2485,7 @@ fn 字段面清单八字段类型逐项在位() {
 }
 
 /// 正向：再导出面——经 `crate::parse::ELEMENT_FIELD_NAMES`（而非 `super::toml::`）取到的
-/// 常量与定义处逐项相等（同一常量，非第二份定义），且可遍历出八项。
+/// 常量与定义处逐项相等（同一常量，非第二份定义），且可遍历出七项。
 #[test]
 fn 字段面清单经parse出口与定义处同一常量() {
     let via_crate = crate::parse::ELEMENT_FIELD_NAMES;
@@ -2530,7 +2493,7 @@ fn 字段面清单经parse出口与定义处同一常量() {
         via_crate, ELEMENT_FIELD_NAMES,
         "`crate::parse` 出口与 `super::toml` 定义处同一常量"
     );
-    assert_eq!(via_crate.len(), 8, "出口可遍历出八项");
+    assert_eq!(via_crate.len(), 7, "出口可遍历出七项");
     let reexported: Vec<&str> = via_crate.to_vec();
     let defined: Vec<&str> = ELEMENT_FIELD_NAMES.to_vec();
     assert_eq!(reexported, defined, "逐项相等（零第二份定义）");
@@ -2796,7 +2759,7 @@ fn 解析entry超长合法形态零诊断() {
 }
 
 /// 边界（源码锚）：字段面与归一面零变化——`RawElement.entry` 仍 `Option<String>`、
-/// `ELEMENT_FIELD_NAMES` 仍八项；解析期零自写归一（`replace('\\', "/")` 与
+/// `ELEMENT_FIELD_NAMES` 仍七项；解析期零自写归一（`replace('\\', "/")` 与
 /// `strip_prefix("./")` 在 `toml.rs` 零命中）。
 #[test]
 fn 解析entry字段面与归一面零变化() {
@@ -2806,12 +2769,10 @@ fn 解析entry字段面与归一面零变化() {
         "`RawElement.entry` 仍是单值可选字段"
     );
     assert!(
-        source.contains("pub const ELEMENT_FIELD_NAMES: [&str; 8]"),
-        "字段名单仍八项"
+        source.contains("pub const ELEMENT_FIELD_NAMES: [&str; 7]"),
+        "字段名单仍七项"
     );
-    for field in [
-        "kind", "gate", "api", "entry", "path", "doc", "summary", "metadata",
-    ] {
+    for field in ["kind", "api", "entry", "path", "doc", "summary", "metadata"] {
         assert!(
             source.contains(&format!("\"{field}\"")),
             "字段名单含 {field}"

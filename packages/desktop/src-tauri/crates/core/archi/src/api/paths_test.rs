@@ -17,7 +17,7 @@ use crate::api::emit::ts::render as render_ts;
 use crate::api::emit::{EmitTarget, ModuleRef};
 use crate::api::mod_test::{declare_ancestors, mirrored_schema_text, reexport_def};
 use crate::api::{load_contracts, meta, render_all};
-use crate::dto::{ApiStatus, ArchiElement, ElementKind, EntryAbsence, GateTier, NodeMark};
+use crate::dto::{ApiStatus, ArchiElement, ElementKind, EntryAbsence, NodeMark};
 use crate::parse::{SourceParser, TomlParser};
 
 use super::paths::{
@@ -108,7 +108,6 @@ fn element(fqn: &str, paths: &[&str]) -> ArchiElement {
     ArchiElement {
         fqn: fqn.to_owned(),
         kind: ElementKind::Module,
-        gate: GateTier::Warn,
         api: ApiStatus::Declared,
         entry: None,
         path: paths.iter().map(|path| (*path).to_owned()).collect(),
@@ -1493,19 +1492,19 @@ fn module_refs的rust分支筛选() {
     // `elements` 实参）：A / D / B 各按自己的入口派生 `.i`，C（非法根）与 E（合法目录根
     // 但无入口）写 `entry = "none"`，明说无入口
     temp.write_model(&format!(
-        "[element.\"{rust_consumer}\"]\nkind = \"module\"\ngate = \"warn\"\n\
+        "[element.\"{rust_consumer}\"]\nkind = \"module\"\n\
          entry = \"crates/infra/archi/src/lib.rs\"\n\
          path = [\"crates/infra/archi/\"]\n\n\
-         [element.\"{ts_consumer}\"]\nkind = \"module\"\ngate = \"warn\"\n\
+         [element.\"{ts_consumer}\"]\nkind = \"module\"\n\
          entry = \"views/architecture.tsx\"\n\
          path = [\"views/architecture.tsx\"]\n\n\
-         [element.\"{dotted_target}\"]\nkind = \"module\"\ngate = \"warn\"\n\
+         [element.\"{dotted_target}\"]\nkind = \"module\"\n\
          entry = \"{dotted_root}\"\n\
          path = [\"{dotted_root}\"]\n\n\
-         [element.\"{empty_target}\"]\nkind = \"module\"\ngate = \"warn\"\n\
+         [element.\"{empty_target}\"]\nkind = \"module\"\n\
          entry = \"none\"\n\
          path = [\"{empty_root}\"]\n\n\
-         [element.\"{valid_target}\"]\nkind = \"module\"\ngate = \"warn\"\n\
+         [element.\"{valid_target}\"]\nkind = \"module\"\n\
          entry = \"none\"\n\
          path = [\"{valid_root}\"]\n"
     ));

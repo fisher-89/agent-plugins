@@ -60,35 +60,6 @@ impl ElementKind {
     }
 }
 
-/// gate 档位（封闭三值；缺省 `Off`——新元素缺省不收紧的 ratchet 起点）。
-#[derive(
-    Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type,
-)]
-#[serde(rename_all = "lowercase")]
-pub enum GateTier {
-    /// 不参与门禁（缺省）
-    #[default]
-    Off,
-    /// 违例仅告警
-    Warn,
-    /// 违例即门禁失败
-    Strict,
-}
-
-impl GateTier {
-    /// 线格式小写词。
-    pub fn as_str(self) -> &'static str {
-        match self {
-            GateTier::Off => "off",
-            GateTier::Warn => "warn",
-            GateTier::Strict => "strict",
-        }
-    }
-
-    /// 全部合法值（清单单点：工具描述从同一份词表派生，不另抄一份字面量）。
-    pub const ALL: [GateTier; 3] = [GateTier::Off, GateTier::Warn, GateTier::Strict];
-}
-
 /// 接口承诺开关（封闭二值；缺省 `Declared`）。
 ///
 /// 语义：`declared` = 本模块承诺有公共接口面（缺省）、`none` = 显式声明本模块
@@ -427,8 +398,6 @@ pub struct ArchiElement {
     pub fqn: String,
     /// 元素种类
     pub kind: ElementKind,
-    /// gate 档位
-    pub gate: GateTier,
     /// 覆盖路径（原文，不归一）
     pub path: Vec<String>,
     /// 一行摘要
@@ -540,8 +509,6 @@ pub struct ArchiElementBrief {
     pub fqn: String,
     /// 元素种类
     pub kind: ElementKind,
-    /// gate 档位
-    pub gate: GateTier,
     /// 接口承诺开关（模型字段的拷贝）
     pub api: ApiStatus,
     /// 一行摘要
@@ -918,18 +885,6 @@ pub struct ArchiSearchResult {
     pub doc: Vec<String>,
 }
 
-/// gate 变更条目（`from` → `to`）。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub struct ArchiGateChange {
-    /// 元素 FQN
-    pub fqn: String,
-    /// 旧档位
-    pub from: GateTier,
-    /// 新档位
-    pub to: GateTier,
-}
-
 /// 模型结构 diff 摘要（归档确认面「架构变更」区块的数据源）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -942,8 +897,6 @@ pub struct ArchiChangeSummary {
     pub relations_added: u32,
     /// 删除关系数
     pub relations_removed: u32,
-    /// gate 变更清单
-    pub gate_changes: Vec<ArchiGateChange>,
     /// 改动侧结构诊断（红字面；不阻断确认）
     pub diagnostics: Vec<ArchiDiagnostic>,
 }
@@ -976,7 +929,6 @@ pub(crate) fn to_element(element: &Element) -> ArchiElement {
     ArchiElement {
         fqn: element.fqn.clone(),
         kind: element.kind,
-        gate: element.gate,
         path: element.path.clone(),
         summary: element.summary.clone(),
         metadata: element.metadata.clone(),
@@ -1018,7 +970,6 @@ fn to_brief(element: &Element) -> ArchiElementBrief {
     ArchiElementBrief {
         fqn: element.fqn.clone(),
         kind: element.kind,
-        gate: element.gate,
         api: element.api,
         summary: element.summary.clone(),
         has_path: !element.path.is_empty(),
@@ -1236,15 +1187,6 @@ pub fn change_summary(
         elements_removed: model_diff.elements_removed,
         relations_added: model_diff.relations_added,
         relations_removed: model_diff.relations_removed,
-        gate_changes: model_diff
-            .gate_changes
-            .iter()
-            .map(|change| ArchiGateChange {
-                fqn: change.fqn.clone(),
-                from: change.from,
-                to: change.to,
-            })
-            .collect(),
         diagnostics: next.diagnostics.iter().map(to_diagnostic).collect(),
     }))
 }

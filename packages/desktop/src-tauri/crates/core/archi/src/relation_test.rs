@@ -104,8 +104,8 @@ fn model(apis: &str) -> String {
     format!(
         concat!(
             "[element.\"App\"]\nkind = \"package\"\n\n",
-            "[element.\"App.Auth\"]\nkind = \"module\"\ngate = \"warn\"\npath = [\"./src/auth/\"]\n\n",
-            "[element.\"App.Billing\"]\nkind = \"module\"\ngate = \"warn\"\npath = [\"./src/billing/\"]\n\n",
+            "[element.\"App.Auth\"]\nkind = \"module\"\npath = [\"./src/auth/\"]\n\n",
+            "[element.\"App.Billing\"]\nkind = \"module\"\npath = [\"./src/billing/\"]\n\n",
             "[[relation]]\nfrom = \"App.Billing\"\nto = \"App.Auth\"\n{apis}",
         ),
         apis = apis
@@ -542,8 +542,8 @@ fn from侧path指向不存在目录() {
     let temp = TempDir::new("from-side-missing-path");
     temp.write_model(concat!(
         "[element.\"App\"]\nkind = \"package\"\n\n",
-        "[element.\"App.Auth\"]\nkind = \"module\"\ngate = \"warn\"\npath = [\"./src/auth/\"]\n\n",
-        "[element.\"App.Billing\"]\nkind = \"module\"\ngate = \"warn\"\npath = [\"./src/absent/\"]\n\n",
+        "[element.\"App.Auth\"]\nkind = \"module\"\npath = [\"./src/auth/\"]\n\n",
+        "[element.\"App.Billing\"]\nkind = \"module\"\npath = [\"./src/absent/\"]\n\n",
         "[[relation]]\nfrom = \"App.Billing\"\nto = \"App.Auth\"\napis = [\"alpha\", \"beta\"]\n",
     ));
     temp.write("src/auth/token.ts", "export const alpha = 1;\n");

@@ -3,14 +3,12 @@
 
 [element."Backend"]
 kind = "package"
-gate = "off"
 path = ["./packages/desktop/src-tauri/"]
 summary = "Rust 后端分层：领域引擎、适配器、应用壳与构建工具"
 entry = "./packages/desktop/src-tauri/src/main.rs"
 
 [element."Desktop"]
 kind = "package"
-gate = "off"
 path = ["./packages/desktop/src/"]
 summary = "React 前端：页壳、视图与共享组件"
 

@@ -9,7 +9,7 @@
 use std::fs;
 use std::path::Path;
 
-use archi::drift::report::{ArchiDriftModel, ArchiGateCount, ArchiScanReport};
+use archi::drift::report::{ArchiDriftModel, ArchiScanReport};
 use archi::drift::{ArchiCheckStatus, ArchiDriftEntry, ArchiDriftKind, ArchiDriftReport};
 use foundation::layout::{change_reports, ReportSlot};
 use tempfile::TempDir;
@@ -31,7 +31,6 @@ fn empty_report(timestamp: &str) -> ArchiDriftReport {
         model: ArchiDriftModel {
             elements: 0,
             relations: 0,
-            by_gate: ArchiGateCount::default(),
             structural_errors: Vec::new(),
             warnings: Vec::new(),
         },
@@ -59,7 +58,6 @@ fn report_with_errors(timestamp: &str, count: usize, occurrences: usize) -> Arch
             kind: ArchiDriftKind::UndeclaredDependency,
             from: Some(format!("App.F{index}")),
             to: Some(format!("App.T{index}")),
-            gate: None,
             message: format!("未声明依赖 {index}"),
             occurrences: (0..occurrences)
                 .map(|_| archi::drift::report::ArchiDriftOccurrence {

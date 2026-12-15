@@ -11,7 +11,7 @@
 后端 SHALL 提供一条读取命令 `archi_file_tree(root: String) -> Result<ArchiFileTree, String>`，把仓库磁盘上的源文件与模块根投影为**扁平条目数组**：
 
 - **薄包装形态**：命令 SHALL 为薄包装（`check_root` → 调领域函数 → 映射错误），领域装配在 `archi_file_tree_inner(root: &Path)` 内以便离 Tauri 测试（沿 `commands/archi/` 既有五个 `*_inner` 形态）；命令层 MUST NOT 承载归属判定、目录合成或标记推导。
-- **只读**：命令 MUST NOT 写盘（唯一写命令仍是 `archi_set_gate`），MUST NOT spawn 子进程，MUST NOT 引入 watch 或轮询。
+- **只读**：命令 MUST NOT 写盘（archi 段唯一写命令是 `archi_api_generate`），MUST NOT spawn 子进程，MUST NOT 引入 watch 或轮询。
 - **结构诊断非空即 `Err`**：模型含任一结构诊断时命令 SHALL 返回 `Err`（与 `archi_module` 同口径），MUST NOT 返回部分树——停摆态下画布整块被结构错面板替换，树本就不挂载。
 - **只读一个配置键**：命令读取的配置 SHALL 仅为架构域配置（`<archi_dir>/config.json`，经 `foundation::layout::archi_config_path` 派生）的 `exclude` 一个键——读取走 `desktop-archi-drift` 既有 `config::load_config(root, known)` 入口（`known` = 模型元素 FQN 集），取其 `exclude`，`ignore` 不参与树；配置文件缺失即空配置（不报错）。MUST NOT 读工作区 `.dev-team/config.json`（配置隔离纪律零触碰），MUST NOT 为树另写第二个配置解析器。
 - **DTO 扁平且确定**：`ArchiFileTree { entries: Vec<ArchiFileEntry> }`，条目 SHALL 为扁平数组（MUST NOT 嵌套），按 `path` 字节序排列（同输入同输出，确定性）；嵌套关系由前端按 `path` 前缀派生。
@@ -29,7 +29,7 @@
 
 - **出线形状**：两者 SHALL 带 `specta::Type` 与 `serde(rename_all = "camelCase")`，经 `bindings:export` 生成到 `bindings.ts` / `bindings.zod.ts`；字段序即声明序，投影 MUST NOT 重算、MUST NOT 补默认值。
 - **空模型不是错误**：模型目录缺席或零元素时，命令 SHALL 正常返回（全部条目 `mark = none`、`owners` 空）——冷启动的空模型是合法起点，MUST NOT 报错、MUST NOT 与「模型有结构错」混为一类。
-- **命令总数**：archi 段命令由 5 条增至 **6** 条（`archi_graph` / `archi_module` / `archi_change_summary` / `archi_set_gate` / `archi_drift` / `archi_file_tree`），登记进 `all_commands!` 单一登记面。
+- **命令总数**：archi 段命令含 `archi_graph` / `archi_module` / `archi_change_summary` / `archi_drift` / `archi_file_tree` 等（总数以 `all_commands!` 单一登记面。
 
 #### Scenario: 扁平条目按 path 字节序且幂等
 

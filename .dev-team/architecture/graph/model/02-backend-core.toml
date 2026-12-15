@@ -3,62 +3,53 @@
 
 [element."Backend.Core"]
 kind = "composite"
-gate = "off"
 summary = "与基础设施无关的领域与流程引擎层"
 entry = "none"
 
 [element."Backend.Core.Foundation"]
 kind = "package"
-gate = "off"
 entry = "./packages/desktop/src-tauri/crates/core/foundation/src/lib.rs"
 path = ["./packages/desktop/src-tauri/crates/core/foundation/"]
 summary = "工作区路径与目录布局派生的唯一来源"
 
 [element."Backend.Core.Config"]
 kind = "package"
-gate = "off"
 path = ["./packages/desktop/src-tauri/crates/core/config/"]
 summary = "工作区配置的读取与校验边界"
 entry = "./packages/desktop/src-tauri/crates/core/config/src/lib.rs"
 
 [element."Backend.Core.Workflow"]
 kind = "package"
-gate = "off"
 path = ["./packages/desktop/src-tauri/crates/core/workflow/"]
 summary = "相位表、角色提示词与流程写面"
 entry = "./packages/desktop/src-tauri/crates/core/workflow/src/lib.rs"
 
 [element."Backend.Core.Archi"]
 kind = "package"
-gate = "off"
 entry = "./packages/desktop/src-tauri/crates/core/archi/src/lib.rs"
 path = ["./packages/desktop/src-tauri/crates/core/archi/"]
 summary = "架构模型的解析、图投影与检索语料"
 
 [element."Backend.Core.Orchestration"]
 kind = "package"
-gate = "off"
 path = ["./packages/desktop/src-tauri/crates/core/orchestration/"]
 summary = "变更流程推进器：步骤循环、路由与归档"
 entry = "./packages/desktop/src-tauri/crates/core/orchestration/src/lib.rs"
 
 [element."Backend.Core.Agent"]
 kind = "package"
-gate = "off"
 path = ["./packages/desktop/src-tauri/crates/core/agent/"]
 summary = "agent 会话的领域契约与词表"
 entry = "./packages/desktop/src-tauri/crates/core/agent/src/lib.rs"
 
 [element."Backend.Core.Checks"]
 kind = "package"
-gate = "off"
 path = ["./packages/desktop/src-tauri/crates/core/checks/"]
 summary = "测试报告语义与检查结论的领域规则"
 entry = "./packages/desktop/src-tauri/crates/core/checks/src/lib.rs"
 
 [element."Backend.Core.Notification"]
 kind = "package"
-gate = "off"
 entry = "./packages/desktop/src-tauri/crates/core/notification/src/lib.rs"
 path = ["./packages/desktop/src-tauri/crates/core/notification/"]
 summary = "通知词表与扇出点（渠道中立，零基础设施依赖）"

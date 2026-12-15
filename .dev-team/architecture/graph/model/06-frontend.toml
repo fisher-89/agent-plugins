@@ -4,196 +4,163 @@
 
 [element."Desktop.Shell"]
 kind = "module"
-gate = "off"
 path = ["./packages/desktop/src/app.tsx", "./packages/desktop/src/routes.tsx", "./packages/desktop/src/main.tsx", "./packages/desktop/src/components/app-sidebar.tsx", "./packages/desktop/src/components/notification-bell.tsx"]
 summary = "页壳：入口、路由表与侧栏装配"
 
 [element."Desktop.Views"]
 kind = "composite"
-gate = "off"
 summary = "路由挂载的页面集合"
 
 [element."Desktop.Views.AgentDebug"]
 kind = "module"
-gate = "off"
 path = ["./packages/desktop/src/views/agent/"]
 summary = "agent 调试页：运行表单、历史与实况流"
 
 [element."Desktop.Views.Agents"]
 kind = "module"
-gate = "off"
 path = ["./packages/desktop/src/views/agents/"]
 summary = "agent 实例与供应商配置页"
 
 [element."Desktop.Views.Architecture"]
 kind = "module"
-gate = "off"
 path = ["./packages/desktop/src/views/architecture/"]
 summary = "架构页：文件树 / 元素树 / 契约三视图、画布与元素信息面板"
 
 [element."Desktop.Views.Changes"]
 kind = "module"
-gate = "off"
 path = ["./packages/desktop/src/views/changes/"]
 summary = "变更页：列表、详情与编排容器"
 
 [element."Desktop.Views.Changes.Flow"]
 kind = "module"
-gate = "off"
 path = ["./packages/desktop/src/views/changes/flow/"]
 summary = "变更详情流程图：节点、运行控制与产物抽屉"
 
 [element."Desktop.Views.Changes.Renderers"]
 kind = "module"
-gate = "off"
 path = ["./packages/desktop/src/views/changes/renderers/"]
 summary = "产物渲染器注册表与兜底呈现"
 
 [element."Desktop.Views.Changes.Agent"]
 kind = "module"
-gate = "off"
 path = ["./packages/desktop/src/views/changes/agent/"]
 summary = "变更详情右栏的 agent 对话面板"
 
 [element."Desktop.Views.Changes.Report"]
 kind = "module"
-gate = "off"
 path = ["./packages/desktop/src/views/changes/report/"]
 summary = "变更详情「测试」页签：覆盖与突变报告的逐 suite / 逐文件呈现"
 
 [element."Desktop.Views.Config"]
 kind = "module"
-gate = "off"
 path = ["./packages/desktop/src/views/config/"]
 summary = "工作区配置页（基本项、测试与写保护）"
 
 [element."Desktop.Views.DbInspector"]
 kind = "module"
-gate = "off"
 path = ["./packages/desktop/src/views/db/"]
 summary = "本地库检视页（表与记录浏览）"
 
 [element."Desktop.Views.Explores"]
 kind = "module"
-gate = "off"
 path = ["./packages/desktop/src/views/explores/"]
 summary = "探索页：列表、详情与对话编排"
 
 [element."Desktop.Views.Info"]
 kind = "module"
-gate = "off"
 path = ["./packages/desktop/src/views/info/"]
 summary = "基础信息页：工作区概况与代码统计"
 
 [element."Desktop.Views.Welcome"]
 kind = "module"
-gate = "off"
 path = ["./packages/desktop/src/views/welcome-view.tsx"]
 summary = "空工作区引导页"
 
 [element."Desktop.Components"]
 kind = "composite"
-gate = "off"
 summary = "跨视图复用的组件集合"
 
 [element."Desktop.Components.Agent"]
 kind = "module"
-gate = "off"
 path = ["./packages/desktop/src/components/agent/"]
 summary = "agent 会话组件的统一出口"
 
 [element."Desktop.Components.Agent.AgentBlocks"]
 kind = "module"
-gate = "off"
 path = ["./packages/desktop/src/components/agent/message-cards/blocks.tsx"]
 summary = "消息块与工具块的呈现"
 
 [element."Desktop.Components.Agent.AgentError"]
 kind = "module"
-gate = "off"
 path = ["./packages/desktop/src/components/agent/agent-error.ts"]
 summary = "会话错误行的呈现"
 
 [element."Desktop.Components.Agent.AgentInput"]
 kind = "module"
-gate = "off"
 path = ["./packages/desktop/src/components/agent/agent-input.tsx"]
 summary = "会话输入框与提交交互"
 
 [element."Desktop.Components.Agent.AgentMessages"]
 kind = "module"
-gate = "off"
 path = ["./packages/desktop/src/components/agent/agent-messages.tsx"]
 summary = "消息列表组装与滚动"
 
 [element."Desktop.Components.Agent.AgentSessionView"]
 kind = "module"
-gate = "off"
 path = ["./packages/desktop/src/components/agent/agent-session-view.tsx"]
 summary = "整段会话视图（含命令面类型驱动的状态）"
 
 [element."Desktop.Components.Agent.SessionPanel"]
 kind = "module"
-gate = "off"
 path = ["./packages/desktop/src/components/agent/session-panel.tsx"]
 summary = "会话面板骨架（头区动作 / 状态行 / 历史清单 / 折叠窄条，两处会话面共用）"
 
 [element."Desktop.Components.Agent.ToolCards"]
 kind = "module"
-gate = "off"
 path = ["./packages/desktop/src/components/agent/message-cards/tool-cards.tsx"]
 summary = "工具调用卡片的专门呈现"
 
 [element."Desktop.Components.Standard"]
 kind = "composite"
-gate = "off"
 summary = "通用交互组件集合（对话框、抽屉、分页、选择、组合框）"
 
 [element."Desktop.Components.Standard.Dailog"]
 kind = "module"
-gate = "off"
 path = ["./packages/desktop/src/components/standard/dailog.tsx"]
 summary = "模态对话框外壳"
 
 [element."Desktop.Components.Standard.Drawer"]
 kind = "module"
-gate = "off"
 path = ["./packages/desktop/src/components/standard/drawer.tsx"]
 summary = "抽屉面板外壳"
 
 [element."Desktop.Components.Standard.Pagination"]
 kind = "module"
-gate = "off"
 path = ["./packages/desktop/src/components/standard/pagination.tsx"]
 summary = "分页控件"
 
 [element."Desktop.Components.Standard.Select"]
 kind = "module"
-gate = "off"
 path = ["./packages/desktop/src/components/standard/select.tsx"]
 summary = "下拉选择控件"
 
 [element."Desktop.Components.Standard.Combobox"]
 kind = "module"
-gate = "off"
 path = ["./packages/desktop/src/components/standard/combobox.tsx"]
 summary = "可选可填组合框（自由输入 + 建议清单）"
 
 [element."Desktop.Components.Standard.Tooltip"]
 kind = "module"
-gate = "off"
 path = ["./packages/desktop/src/components/standard/tooltip.tsx"]
 summary = "文本气泡（原语层 Tooltip 的业务封装）"
 
 [element."Desktop.Components.Ui"]
 kind = "module"
-gate = "off"
 path = ["./packages/desktop/src/components/ui/"]
 summary = "shadcn 原语层，恒为被依赖方"
 
 [element."Desktop.GeneratedBindings"]
 kind = "module"
-gate = "off"
 api = "none"
 entry = "none"
 path = ["./packages/desktop/src/types/generated/"]

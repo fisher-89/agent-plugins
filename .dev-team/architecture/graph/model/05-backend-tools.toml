@@ -3,13 +3,11 @@
 
 [element."Backend.Tools"]
 kind = "composite"
-gate = "off"
 summary = "构建期工具 crate 容器"
 entry = "none"
 
 [element."Backend.Tools.ExportBindings"]
 kind = "package"
-gate = "off"
 path = ["./packages/desktop/src-tauri/crates/tools/export-bindings/"]
 entry = "./packages/desktop/src-tauri/crates/tools/export-bindings/src/main.rs"
 api = "none"

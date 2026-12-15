@@ -4,10 +4,8 @@
 # 入口只声明、不在盘——生成面「声明即信任」（契约先行），`.i.rs` 落入口同级。
 [element."App"]
 kind = "package"
-gate = "off"
 
 [element."App.Mod"]
 kind = "package"
-gate = "warn"
 entry = "src/mod/mod.rs"
 path = ["./src/mod/"]

@@ -210,7 +210,7 @@ fn quiet_api(model: &str) -> String {
 /// 两元素模型（`strict` 引入方 + `warn` 被引入方），两目录均落盘。
 fn strict_over_auth(temp: &TempDir) {
     temp.write_model(
-        "[element.\"Auth\"]\nkind = \"module\"\ngate = \"off\"\npath = [\"./src/auth/\"]\n\n[element.\"Billing\"]\nkind = \"module\"\ngate = \"strict\"\npath = [\"./src/billing/\"]\n",
+        "[element.\"Auth\"]\nkind = \"module\"\npath = [\"./src/auth/\"]\n\n[element.\"Billing\"]\nkind = \"module\"\npath = [\"./src/billing/\"]\n",
     );
 }
 
@@ -315,7 +315,7 @@ fn 空模型与单元素模型clean() {
 fn warn档产出warnings() {
     let temp = TempDir::new("warn");
     temp.write_model(
-        "[element.\"Auth\"]\nkind = \"module\"\ngate = \"off\"\npath = [\"./src/auth/\"]\n\n[element.\"Billing\"]\nkind = \"module\"\ngate = \"warn\"\npath = [\"./src/billing/\"]\n",
+        "[element.\"Auth\"]\nkind = \"module\"\npath = [\"./src/auth/\"]\n\n[element.\"Billing\"]\nkind = \"module\"\npath = [\"./src/billing/\"]\n",
     );
     temp.write("src/auth/token.ts", "export const token = 1;\n");
     temp.write(
@@ -337,61 +337,53 @@ fn warn档产出warnings() {
     );
 }
 
-/// 正向（AC-1 / AC-4）：`undeclaredDependency` 恒落 `warnings[]`——引入方 `gate` 三档
-/// 读数逐字相同（`gate` 只是条目的**事实投影**，零定级语义），且文件一律进
+/// 正向（AC-1 / AC-4）：`undeclaredDependency` 恒落 `warnings[]`，且文件进
 /// `matched[]`、不进 `unmatchedFiles[]`（归属不读档位）。
 #[test]
-fn 未声明依赖三档同落warnings() {
-    for (gate, tier) in [
-        ("strict", dto::GateTier::Strict),
-        ("warn", dto::GateTier::Warn),
-        ("off", dto::GateTier::Off),
-    ] {
-        let temp = TempDir::new("undeclared-three-gates");
-        temp.write_model(&format!(
-            "[element.\"Auth\"]\nkind = \"module\"\ngate = \"off\"\npath = [\"./src/auth/\"]\n\n[element.\"Billing\"]\nkind = \"module\"\ngate = \"{gate}\"\npath = [\"./src/billing/\"]\n"
-        ));
-        temp.write("src/auth/token.ts", "export const token = 1;\n");
-        temp.write(
-            "src/billing/x.ts",
-            "import { token } from '../auth/token';\n",
-        );
-        let report = run_full(temp.root()).expect("判定应成功");
-        assert_eq!(
-            report.status,
-            ArchiCheckStatus::Warnings,
-            "gate={gate} ⇒ warnings（P2 恒 warn）"
-        );
-        assert!(report.errors.is_empty(), "gate={gate} 零 errors");
-        assert_eq!(report.warnings.len(), 1, "gate={gate} 恰一条提示");
-        let entry = &report.warnings[0];
-        assert_eq!(entry.kind, ArchiDriftKind::UndeclaredDependency, "kind");
-        assert_eq!(entry.from.as_deref(), Some("Billing"), "from 为引入方");
-        assert_eq!(entry.to.as_deref(), Some("Auth"), "to 为目标");
-        assert_eq!(entry.gate, Some(tier), "gate 恒为引入方档位（事实投影）");
-        assert_eq!(entry.occurrences.len(), 1, "一处命中");
-        assert!(
-            !entry.message.contains("gate="),
-            "文案零 `gate=` 定级措辞：{}",
-            entry.message
-        );
-        assert!(
-            report
-                .scan
-                .matched
-                .iter()
-                .any(|matched| matched.element == "Billing"),
-            "gate={gate} 的文件进 matched[]"
-        );
-        assert!(
-            !report
-                .scan
-                .unmatched_files
-                .contains(&"src/billing/x.ts".to_owned()),
-            "gate={gate} 的文件不进 unmatchedFiles[]"
-        );
-        assert!(report.passed(), "warnings 不阻断门禁");
-    }
+fn 未声明依赖恒落warnings() {
+    let temp = TempDir::new("undeclared-warnings");
+    temp.write_model(
+        "[element.\"Auth\"]\nkind = \"module\"\npath = [\"./src/auth/\"]\n\n[element.\"Billing\"]\nkind = \"module\"\npath = [\"./src/billing/\"]\n",
+    );
+    temp.write("src/auth/token.ts", "export const token = 1;\n");
+    temp.write(
+        "src/billing/x.ts",
+        "import { token } from '../auth/token';\n",
+    );
+    let report = run_full(temp.root()).expect("判定应成功");
+    assert_eq!(
+        report.status,
+        ArchiCheckStatus::Warnings,
+        "warnings（P2 恒 warn）"
+    );
+    assert!(report.errors.is_empty(), "零 errors");
+    assert_eq!(report.warnings.len(), 1, "恰一条提示");
+    let entry = &report.warnings[0];
+    assert_eq!(entry.kind, ArchiDriftKind::UndeclaredDependency, "kind");
+    assert_eq!(entry.from.as_deref(), Some("Billing"), "from 为引入方");
+    assert_eq!(entry.to.as_deref(), Some("Auth"), "to 为目标");
+    assert_eq!(entry.occurrences.len(), 1, "一处命中");
+    assert!(
+        !entry.message.contains("gate="),
+        "文案零 `gate=` 定级措辞：{}",
+        entry.message
+    );
+    assert!(
+        report
+            .scan
+            .matched
+            .iter()
+            .any(|matched| matched.element == "Billing"),
+        "文件进 matched[]"
+    );
+    assert!(
+        !report
+            .scan
+            .unmatched_files
+            .contains(&"src/billing/x.ts".to_owned()),
+        "文件不进 unmatchedFiles[]"
+    );
+    assert!(report.passed(), "warnings 不阻断门禁");
 }
 
 /// 正向（AC-8）：五值全覆盖且互斥——五种构造分别命中 `skipped` / `noChanges` /
@@ -416,7 +408,7 @@ fn 状态五值全覆盖() {
 
     let warnings = TempDir::new("v-warnings");
     warnings.write_model(
-        "[element.\"Auth\"]\nkind = \"module\"\ngate = \"off\"\npath = [\"./src/auth/\"]\n\n[element.\"Billing\"]\nkind = \"module\"\ngate = \"warn\"\npath = [\"./src/billing/\"]\n",
+        "[element.\"Auth\"]\nkind = \"module\"\npath = [\"./src/auth/\"]\n\n[element.\"Billing\"]\nkind = \"module\"\npath = [\"./src/billing/\"]\n",
     );
     warnings.write("src/auth/token.ts", "export const token = 1;\n");
     warnings.write(
@@ -552,118 +544,12 @@ fn 结构错不进errors数组() {
     assert!(!diagnostic.file.is_empty(), "结构错带 file");
 }
 
-// ---------------------------------------------------------------------------
-// 正向：`gate` 零定级语义（档位只作事实投影）
-// ---------------------------------------------------------------------------
-
-/// `(kind, from, to, message)` 投影——剥离 `gate` 这个**事实投影**字段后的可比形态
-/// （档位对比用例的唯一差异就落在这里）。
-fn tierless(
-    entries: &[super::ArchiDriftEntry],
-) -> Vec<(ArchiDriftKind, Option<String>, Option<String>, String)> {
-    entries
-        .iter()
-        .map(|entry| {
-            (
-                entry.kind,
-                entry.from.clone(),
-                entry.to.clone(),
-                entry.message.clone(),
-            )
-        })
-        .collect()
-}
-
-/// 组合（AC-1 的反证形态）：同一模型只把 `Auth` 的 `gate` 从 `off` 改 `strict` ——
-/// `errors` / `warnings`（剥离 `gate` 投影）/ `apiFindings` / `status` / `passed` 逐字相
-/// 同，唯一差异是 `model.byGate` 与条目的 `gate` 投影。
+/// 边界（D6）：被引入元素仍可作 `to`（`to` 为该元素 FQN、不遮蔽被引入方的事实面）。
 #[test]
-fn gate零定级语义() {
-    let read = |gate: &str| {
-        let temp = TempDir::new("gate-agnostic");
-        temp.write_model(&format!(
-            "[element.\"Auth\"]\nkind = \"module\"\npath = [\"./src/auth/\"]\n\n[element.\"Billing\"]\nkind = \"module\"\ngate = \"{gate}\"\npath = [\"./src/billing/\"]\n"
-        ));
-        temp.write("src/auth/token.ts", "export const token = 1;\n");
-        temp.write(
-            "src/billing/x.ts",
-            "import { token } from '../auth/token';\n",
-        );
-        run_full(temp.root()).expect("判定应成功")
-    };
-    let off = read("off");
-    let strict = read("strict");
-
-    assert_eq!(off.errors, strict.errors, "errors 逐字相同");
-    assert_eq!(
-        tierless(&off.warnings),
-        tierless(&strict.warnings),
-        "warnings 除 `gate` 投影外逐字相同"
-    );
-    assert_eq!(
-        off.api_findings, strict.api_findings,
-        "apiFindings 逐字相同"
-    );
-    assert_eq!(off.status, strict.status, "status 逐字相同");
-    assert_eq!(off.passed(), strict.passed(), "passed 逐字相同");
-    assert_eq!(off.scan, strict.scan, "scan 面逐字相同（归属不读档位）");
-
-    // 唯一差异：`byGate` 的事实投影（`Auth` 未写 `gate` ⇒ 缺省 off）
-    assert_eq!(
-        off.model.by_gate.off, 2,
-        "off 模型：Billing + 缺省档的 Auth"
-    );
-    assert_eq!(off.model.by_gate.strict, 0, "off 模型：零 strict 档");
-    assert_eq!(strict.model.by_gate.strict, 1, "strict 模型：Billing 一例");
-    assert_eq!(strict.model.by_gate.off, 1, "strict 模型：Auth 仍缺省 off");
-    assert_eq!(
-        off.warnings[0].gate,
-        Some(dto::GateTier::Off),
-        "条目 `gate` 投影取引入方档位（定级不读它）"
-    );
-    assert_eq!(
-        strict.warnings[0].gate,
-        Some(dto::GateTier::Strict),
-        "条目 `gate` 投影取引入方档位（定级不读它）"
-    );
-}
-
-/// 正确性（AC-1）：目标元素档位三档替换 → 结论不变（`to` 的档位既不进定级、也不进
-/// 条目投影——`gate` 恒取引入方）。
-#[test]
-fn 目标档位不影响结论() {
-    for gate in ["strict", "warn", "off"] {
-        let temp = TempDir::new("grading-to");
-        temp.write_model(&format!(
-            "[element.\"Auth\"]\nkind = \"module\"\ngate = \"{gate}\"\npath = [\"./src/auth/\"]\n\n[element.\"Billing\"]\nkind = \"module\"\ngate = \"warn\"\npath = [\"./src/billing/\"]\n"
-        ));
-        temp.write("src/auth/token.ts", "export const token = 1;\n");
-        temp.write(
-            "src/billing/x.ts",
-            "import { token } from '../auth/token';\n",
-        );
-        let report = run_full(temp.root()).expect("判定应成功");
-        assert_eq!(
-            report.warnings.len(),
-            1,
-            "目标档 gate={gate} 时结论不变（仍 1 条 warnings）"
-        );
-        assert!(report.errors.is_empty(), "目标档不参与定级");
-        assert_eq!(
-            report.warnings[0].gate,
-            Some(dto::GateTier::Warn),
-            "gate 字段恒为引入方档位"
-        );
-    }
-}
-
-/// 边界（D6）：`off` 元素被引入 → 仍可作 `to`（`to` 为该 off 元素 FQN、`gate` 为引入方
-/// 档）；`off` 不遮蔽被引入方的事实面。
-#[test]
-fn 目标off仍可作to() {
+fn 目标仍可作to() {
     let temp = TempDir::new("off-target");
     temp.write_model(
-        "[element.\"Auth\"]\nkind = \"module\"\ngate = \"off\"\npath = [\"./src/auth/\"]\n\n[element.\"Billing\"]\nkind = \"module\"\ngate = \"warn\"\npath = [\"./src/billing/\"]\n",
+        "[element.\"Auth\"]\nkind = \"module\"\npath = [\"./src/auth/\"]\n\n[element.\"Billing\"]\nkind = \"module\"\npath = [\"./src/billing/\"]\n",
     );
     temp.write("src/auth/token.ts", "export const token = 1;\n");
     temp.write(
@@ -671,11 +557,11 @@ fn 目标off仍可作to() {
         "import { token } from '../auth/token';\n",
     );
     let report = run_full(temp.root()).expect("判定应成功");
-    assert_eq!(report.warnings.len(), 1, "off 目标仍可作 to");
+    assert_eq!(report.warnings.len(), 1, "目标仍可作 to");
     assert_eq!(
         report.warnings[0].to.as_deref(),
         Some("Auth"),
-        "to 为 off 元素 FQN"
+        "to 为被引入元素 FQN"
     );
     assert!(
         report
@@ -695,7 +581,7 @@ fn 目标off仍可作to() {
 fn 目标不可归属时丢边并留痕() {
     let temp = TempDir::new("unknown-target");
     temp.write_model_quiet(
-        "[element.\"Billing\"]\nkind = \"module\"\ngate = \"strict\"\npath = [\"./src/billing/\"]\n",
+        "[element.\"Billing\"]\nkind = \"module\"\npath = [\"./src/billing/\"]\n",
     );
     temp.write("src/vendor/token.ts", "export const token = 1;\n");
     temp.write(
@@ -755,10 +641,6 @@ fn to元素名不在模型内的防御臂源码自证() {
     assert!(
         body.contains("ArchiDriftKind::UndeclaredDependency"),
         "防御臂条目 kind 为 undeclaredDependency：{body}"
-    );
-    assert!(
-        body.contains("gate,"),
-        "防御臂条目 gate 取引入方档位（事实投影，不再是 `None`）：{body}"
     );
     assert!(
         body.contains("warnings.push"),
@@ -924,7 +806,7 @@ fn 内联豁免留痕() {
 fn 豁免层序() {
     let declared = TempDir::new("declared-wins");
     declared.write_model(
-        "[element.\"Auth\"]\nkind = \"module\"\ngate = \"off\"\npath = [\"./src/auth/\"]\n\n[element.\"Billing\"]\nkind = \"module\"\ngate = \"strict\"\npath = [\"./src/billing/\"]\n\n[[relation]]\nfrom = \"Billing\"\nto = \"Auth\"\n",
+        "[element.\"Auth\"]\nkind = \"module\"\npath = [\"./src/auth/\"]\n\n[element.\"Billing\"]\nkind = \"module\"\npath = [\"./src/billing/\"]\n\n[[relation]]\nfrom = \"Billing\"\nto = \"Auth\"\n",
     );
     declared.write("src/auth/token.ts", "export const token = 1;\n");
     declared.write(
@@ -1145,49 +1027,38 @@ fn 声明未兑现零事实即依赖事实取不到() {
 // 异常：模型警告（path 失效 / noPath / 归属不确定）
 // ---------------------------------------------------------------------------
 
-/// 异常（AC-1 / P4）：`path` 失效恒落 `warnings[]`（P4 不随元素事实变档）——`strict` /
-/// `warn` / `off` 三档读数逐字相同；条目 `occurrences` 一条且 `line = 0`。
+/// 异常（AC-1 / P4）：`path` 失效恒落 `warnings[]`；条目 `occurrences` 一条且
+/// `line = 0`。
 #[test]
 fn path失效恒落warnings() {
-    for gate in ["strict", "warn", "off"] {
-        let temp = TempDir::new("path-not-found");
-        temp.write_model(&format!(
-            "[element.\"Ghost\"]\nkind = \"module\"\ngate = \"{gate}\"\npath = [\"./src/ghost/\"]\n"
-        ));
-        temp.write("src/a.ts", "export const a = 1;\n");
-        let report = run_full(temp.root()).expect("判定应成功");
-        let errors: Vec<&super::ArchiDriftEntry> = report
-            .errors
-            .iter()
-            .filter(|entry| entry.kind == ArchiDriftKind::PathNotFound)
-            .collect();
-        let warnings: Vec<&super::ArchiDriftEntry> = report
-            .warnings
-            .iter()
-            .filter(|entry| entry.kind == ArchiDriftKind::PathNotFound)
-            .collect();
-        assert!(
-            errors.is_empty(),
-            "gate={gate} 的 path 失效不进 errors：{errors:?}"
-        );
-        assert_eq!(warnings.len(), 1, "gate={gate} 恒进 warnings");
-        assert_eq!(warnings[0].occurrences[0].line, 0, "path 类条目 line = 0");
-        assert_eq!(
-            report.model.warnings.len(),
-            1,
-            "model.warnings 恒留痕（元素档无关）"
-        );
-        assert_eq!(
-            report.model.warnings[0].kind,
-            ArchiDriftKind::PathNotFound,
-            "kind 为 pathNotFound"
-        );
-        assert_eq!(
-            report.status,
-            ArchiCheckStatus::Warnings,
-            "gate={gate} 的 status 同为 warnings"
-        );
-    }
+    let temp = TempDir::new("path-not-found");
+    temp.write_model("[element.\"Ghost\"]\nkind = \"module\"\npath = [\"./src/ghost/\"]\n");
+    temp.write("src/a.ts", "export const a = 1;\n");
+    let report = run_full(temp.root()).expect("判定应成功");
+    let errors: Vec<&super::ArchiDriftEntry> = report
+        .errors
+        .iter()
+        .filter(|entry| entry.kind == ArchiDriftKind::PathNotFound)
+        .collect();
+    let warnings: Vec<&super::ArchiDriftEntry> = report
+        .warnings
+        .iter()
+        .filter(|entry| entry.kind == ArchiDriftKind::PathNotFound)
+        .collect();
+    assert!(errors.is_empty(), "path 失效不进 errors：{errors:?}");
+    assert_eq!(warnings.len(), 1, "恒进 warnings");
+    assert_eq!(warnings[0].occurrences[0].line, 0, "path 类条目 line = 0");
+    assert_eq!(report.model.warnings.len(), 1, "model.warnings 恒留痕");
+    assert_eq!(
+        report.model.warnings[0].kind,
+        ArchiDriftKind::PathNotFound,
+        "kind 为 pathNotFound"
+    );
+    assert_eq!(
+        report.status,
+        ArchiCheckStatus::Warnings,
+        "status 为 warnings"
+    );
 }
 
 /// 异常（`noPath` 分档 · 仍报面）：`package` 空 `path`（模型唯一元素）+ 一个源文件 →
@@ -1208,7 +1079,6 @@ fn package空path仍记模型警告() {
     assert_eq!(entry.kind, ArchiDriftKind::NoPath, "kind 为 noPath");
     assert_eq!(entry.from.as_deref(), Some("App"), "from 为该元素");
     assert_eq!(entry.to, None, "noPath 无目标");
-    assert_eq!(entry.gate, Some(dto::GateTier::Off), "gate 取元素档位");
     assert!(report.errors.is_empty(), "noPath 不进 errors");
     assert_eq!(
         report.status,
@@ -1493,7 +1363,7 @@ fn composite空path不认领文件() {
 fn domain空path与路径失效共存() {
     let temp = TempDir::new("no-path-with-missing");
     temp.write_model(
-        "[element.\"Ghost\"]\nkind = \"module\"\ngate = \"warn\"\npath = [\"./src/ghost/\"]\n\n\
+        "[element.\"Ghost\"]\nkind = \"module\"\npath = [\"./src/ghost/\"]\n\n\
          [element.\"Views\"]\nkind = \"composite\"\napi = \"none\"\n",
     );
     temp.write("src/a.ts", "export const a = 1;\n");
@@ -1518,7 +1388,7 @@ fn domain空path与路径失效共存() {
 #[allow(non_snake_case)]
 fn noPath警告() {
     let temp = TempDir::new("no-path");
-    temp.write_model("[element.\"Ghost\"]\nkind = \"module\"\ngate = \"strict\"\n");
+    temp.write_model("[element.\"Ghost\"]\nkind = \"module\"\n");
     temp.write("src/a.ts", "export const a = 1;\n");
     let report = run_full(temp.root()).expect("判定应成功");
     assert_eq!(
@@ -1679,9 +1549,7 @@ fn module空path并列noPath与apiWithoutPath() {
 #[test]
 fn model_hash随模型变化() {
     let temp = TempDir::new("model-hash");
-    temp.write_model(
-        "[element.\"Auth\"]\nkind = \"module\"\ngate = \"off\"\npath = [\"./src/auth/\"]\n",
-    );
+    temp.write_model("[element.\"Auth\"]\nkind = \"module\"\npath = [\"./src/auth/\"]\n");
     temp.write("src/auth/token.ts", "export const token = 1;\n");
     let first = run_full(temp.root()).expect("判定应成功");
     let second = run_full(temp.root()).expect("判定应成功");
@@ -1696,12 +1564,12 @@ fn model_hash随模型变化() {
     );
 
     temp.write_model(
-        "[element.\"Auth\"]\nkind = \"module\"\ngate = \"warn\"\npath = [\"./src/auth/\"]\n",
+        "[element.\"Auth\"]\nkind = \"module\"\npath = [\"./src/auth/\"]\nsummary = \"认证\"\n",
     );
     let changed = run_full(temp.root()).expect("判定应成功");
     assert_ne!(
         first.model_hash, changed.model_hash,
-        "改一个 gate 值 ⇒ 哈希变化（零缓存）"
+        "改一个字段值 ⇒ 哈希变化（零缓存）"
     );
 }
 
@@ -1711,16 +1579,13 @@ fn model_hash随模型变化() {
 fn 报告字段面与计数() {
     let temp = TempDir::new("field-surface");
     temp.write_model(
-        "[element.\"Auth\"]\nkind = \"module\"\ngate = \"strict\"\npath = [\"./src/auth/\"]\n\n[element.\"Billing\"]\nkind = \"module\"\ngate = \"warn\"\npath = [\"./src/billing/\"]\n\n[[relation]]\nfrom = \"Billing\"\nto = \"Auth\"\n",
+        "[element.\"Auth\"]\nkind = \"module\"\npath = [\"./src/auth/\"]\n\n[element.\"Billing\"]\nkind = \"module\"\npath = [\"./src/billing/\"]\n\n[[relation]]\nfrom = \"Billing\"\nto = \"Auth\"\n",
     );
     temp.write("src/auth/token.ts", "export const token = 1;\n");
     temp.write("src/billing/x.ts", "export const x = 1;\n");
     let report = run_full(temp.root()).expect("判定应成功");
     assert_eq!(report.model.elements, 2, "元素数");
     assert_eq!(report.model.relations, 1, "关系数");
-    assert_eq!(report.model.by_gate.strict, 1, "strict 档计数");
-    assert_eq!(report.model.by_gate.warn, 1, "warn 档计数");
-    assert_eq!(report.model.by_gate.off, 0, "off 档计数");
 
     let graph = dto::graph_view(temp.root()).expect("图视图应成功");
     let direct = scan::scan(ScanInput {
@@ -2054,12 +1919,12 @@ fn declared_chain_model(fqn: &str, element_root: &str) -> String {
     for (index, segment) in segments.iter().enumerate() {
         let prefix = segments[..=index].join(".");
         let last = index + 1 == segments.len();
-        let (kind, gate, path) = if last {
-            ("module", "warn", format!("[\"{element_root}\"]"))
+        let (kind, path) = if last {
+            ("module", format!("[\"{element_root}\"]"))
         } else if index == 0 {
-            ("package", "off", "[]".to_owned())
+            ("package", "[]".to_owned())
         } else {
-            ("composite", "off", "[]".to_owned())
+            ("composite", "[]".to_owned())
         };
         // 叶元素显式声明 crate 形态入口（约定候选已删）：叶元素是唯一有 `path` 的一个，
         // 入口只能由它自己声明
@@ -2069,7 +1934,7 @@ fn declared_chain_model(fqn: &str, element_root: &str) -> String {
             String::new()
         };
         model.push_str(&format!(
-            "[element.\"{prefix}\"]\nkind = \"{kind}\"\ngate = \"{gate}\"\n{entry}path = {path}\n\n"
+            "[element.\"{prefix}\"]\nkind = \"{kind}\"\n{entry}path = {path}\n\n"
         ));
         let _ = segment;
     }
@@ -2375,8 +2240,8 @@ fn 四分支版本号恒为四() {
     // `api = none` + `entry = "none"` + 派生 md 落盘 ⇒ 本用例只测版本号与 status）
     let errors = TempDir::new("version-errors");
     errors.write_model_quiet(
-        "[element.\"App.Strict\"]\nkind = \"module\"\ngate = \"strict\"\npath = [\"./src/strict/\"]\n\n\
-         [element.\"App.Shared\"]\nkind = \"module\"\ngate = \"warn\"\npath = [\"./src/shared/\"]\n",
+        "[element.\"App.Strict\"]\nkind = \"module\"\npath = [\"./src/strict/\"]\n\n\
+         [element.\"App.Shared\"]\nkind = \"module\"\npath = [\"./src/shared/\"]\n",
     );
     errors.write(
         "src/strict/a.ts",
@@ -2550,7 +2415,7 @@ fn chain_with_siblings(fqn: &str, element_root: &str, siblings: &[(&str, &str)])
     let mut model = declared_chain_model(fqn, element_root);
     for (sibling, sibling_root) in siblings {
         model.push_str(&format!(
-            "[element.\"{sibling}\"]\nkind = \"module\"\ngate = \"warn\"\n\
+            "[element.\"{sibling}\"]\nkind = \"module\"\n\
              entry = \"{sibling_root}src/lib.rs\"\npath = [\"{sibling_root}\"]\n\n"
         ));
     }
@@ -2779,7 +2644,7 @@ fn 留白遇契约在案产出留白判据() {
     let pilot = "App.Backend.Infra.ArchiRuntime";
     temp.write_model(&format!(
         "{}\n\
-         [element.\"{fqn}\"]\nkind = \"module\"\ngate = \"warn\"\napi = \"none\"\npath = [\"crates/infra/blank/\"]\n",
+         [element.\"{fqn}\"]\nkind = \"module\"\napi = \"none\"\npath = [\"crates/infra/blank/\"]\n",
         declared_chain_model(pilot, "crates/infra/archi/"),
     ));
     temp.write(
@@ -2900,7 +2765,7 @@ fn 组合链规模与多判据独立() {
     let mut model = String::new();
     for index in 0..300 {
         model.push_str(&format!(
-            "[element.\"E{index:03}\"]\nkind = \"module\"\ngate = \"warn\"\n\
+            "[element.\"E{index:03}\"]\nkind = \"module\"\n\
              entry = \"src/e{index:03}/src/lib.rs\"\npath = [\"src/e{index:03}/\"]\n\n"
         ));
     }
@@ -2999,7 +2864,7 @@ fn 组合链规模与多判据独立() {
     let parent = "App.Backend.Infra.ArchiRuntime";
     let child = "App.Backend.Infra.ArchiRuntime.Sub";
     multi.write_model(&format!(
-        "{}\n[element.\"{child}\"]\nkind = \"module\"\ngate = \"warn\"\nentry = \"crates/core/sub/src/lib.rs\"\npath = [\"crates/core/sub/\"]\n",
+        "{}\n[element.\"{child}\"]\nkind = \"module\"\nentry = \"crates/core/sub/src/lib.rs\"\npath = [\"crates/core/sub/\"]\n",
         declared_chain_model(parent, "crates/infra/archi/")
     ));
     multi.write("crates/infra/archi/src/lib.rs", "pub struct Shared;\n");
@@ -3301,8 +3166,8 @@ fn 纳管子集空时status不变() {
 
     let warn = TempDir::new("gating-warn");
     warn.write_model(
-        "[element.\"Auth\"]\nkind = \"module\"\ngate = \"off\"\npath = [\"./src/auth/\"]\n\n\
-         [element.\"Billing\"]\nkind = \"module\"\ngate = \"warn\"\npath = [\"./src/billing/\"]\n",
+        "[element.\"Auth\"]\nkind = \"module\"\npath = [\"./src/auth/\"]\n\n\
+         [element.\"Billing\"]\nkind = \"module\"\npath = [\"./src/billing/\"]\n",
     );
     warn.write("src/auth/token.ts", "export const token = 1;\n");
     warn.write(
@@ -3430,8 +3295,8 @@ fn warnings与纳管并存不叠加升级() {
     let temp = TempDir::new("gating-and-warnings");
     let fqn = "Billing";
     temp.write_model(
-        "[element.\"Auth\"]\nkind = \"module\"\ngate = \"off\"\npath = [\"./src/auth/\"]\n\n\
-         [element.\"Billing\"]\nkind = \"module\"\ngate = \"warn\"\npath = [\"./src/billing/\"]\n",
+        "[element.\"Auth\"]\nkind = \"module\"\npath = [\"./src/auth/\"]\n\n\
+         [element.\"Billing\"]\nkind = \"module\"\npath = [\"./src/billing/\"]\n",
     );
     temp.write("src/auth/token.ts", "export const token = 1;\n");
     temp.write(
@@ -4199,15 +4064,14 @@ fn occurrences_of边界() {
 // `check` 两桶装配（档位只看引入方）
 // ---------------------------------------------------------------------------
 
-/// 单关系模型（`Billing → Auth`，`apis` 由入参给出；`Billing` 档位由入参给出）。
-fn api_model(temp: &TempDir, gate: &str, apis: &str) {
+/// 单关系模型（`Billing → Auth`，`apis` 由入参给出）。
+fn api_model(temp: &TempDir, apis: &str) {
     temp.write_model(&format!(
         concat!(
-            "[element.\"Auth\"]\nkind = \"module\"\ngate = \"off\"\npath = [\"./src/auth/\"]\n\n",
-            "[element.\"Billing\"]\nkind = \"module\"\ngate = \"{gate}\"\npath = [\"./src/billing/\"]\n\n",
+            "[element.\"Auth\"]\nkind = \"module\"\npath = [\"./src/auth/\"]\n\n",
+            "[element.\"Billing\"]\nkind = \"module\"\npath = [\"./src/billing/\"]\n\n",
             "[[relation]]\nfrom = \"Billing\"\nto = \"Auth\"\n{apis}",
         ),
-        gate = gate,
         apis = apis
     ));
     temp.write(
@@ -4218,18 +4082,16 @@ fn api_model(temp: &TempDir, gate: &str, apis: &str) {
 
 /// 同 [`api_model`]，但元素置为留空接口面 + 落派生 md：只关心两桶读数的夹具不再被
 /// 契约资产债（P4 两条提示）染成 `warnings`。
-fn api_model_quiet(temp: &TempDir, gate: &str, apis: &str) {
+fn api_model_quiet(temp: &TempDir, apis: &str) {
     temp.write_model_quiet(&format!(
         concat!(
             "[element.\"Auth\"]
 kind = \"module\"
-gate = \"off\"
 path = [\"./src/auth/\"]
 
 ",
             "[element.\"Billing\"]
 kind = \"module\"
-gate = \"{gate}\"
 path = [\"./src/billing/\"]
 
 ",
@@ -4238,7 +4100,6 @@ from = \"Billing\"
 to = \"Auth\"
 {apis}",
         ),
-        gate = gate,
         apis = apis
     ));
     temp.write(
@@ -4300,7 +4161,7 @@ fn observation_kinds(report: &Report) -> Vec<(String, String, ArchiDriftKind)> {
 #[test]
 fn 两桶装配strict多出进warnings() {
     let temp = TempDir::new("api-strict-used-only");
-    api_model(&temp, "strict", "apis = [\"alpha\"]\n");
+    api_model(&temp, "apis = [\"alpha\"]\n");
     temp.write(
         "src/billing/x.ts",
         "import { alpha, gamma } from '../auth/token';\n",
@@ -4316,11 +4177,6 @@ fn 两桶装配strict多出进warnings() {
         "strict 引入方：用了没声明仍进 warnings"
     );
     assert!(report.errors.is_empty(), "P2 恒 warn ⇒ 零 errors");
-    assert_eq!(
-        report.warnings[0].gate,
-        Some(crate::dto::GateTier::Strict),
-        "档位取引入方（只是事实投影）"
-    );
     assert!(
         report.warnings[0].message.contains("gamma"),
         "文案点名多出的名字：{}",
@@ -4344,7 +4200,7 @@ fn 两桶装配strict多出进warnings() {
 #[test]
 fn 两桶装配warn多出进warnings() {
     let temp = TempDir::new("api-warn-used-only");
-    api_model(&temp, "warn", "apis = [\"alpha\"]\n");
+    api_model(&temp, "apis = [\"alpha\"]\n");
     temp.write(
         "src/billing/x.ts",
         "import { alpha, gamma } from '../auth/token';\n",
@@ -4373,7 +4229,7 @@ fn 两桶装配warn多出进warnings() {
 #[test]
 fn 两桶装配off也落warnings() {
     let temp = TempDir::new("api-off-used-only");
-    api_model(&temp, "off", "apis = [\"alpha\"]\n");
+    api_model(&temp, "apis = [\"alpha\"]\n");
     temp.write(
         "src/billing/x.ts",
         "import { alpha, gamma } from '../auth/token';\n",
@@ -4388,11 +4244,6 @@ fn 两桶装配off也落warnings() {
             ArchiDriftKind::UndeclaredApi
         )],
         "off 引入方同样一条 undeclaredApi"
-    );
-    assert_eq!(
-        report.warnings[0].gate,
-        Some(crate::dto::GateTier::Off),
-        "档位取引入方（事实投影）"
     );
     assert!(
         report
@@ -4412,7 +4263,7 @@ fn 两桶装配off也落warnings() {
 #[test]
 fn 两桶装配声明多出有代码即errors() {
     let temp = TempDir::new("api-declared-only");
-    api_model(&temp, "strict", "apis = [\"alpha\", \"beta\"]\n");
+    api_model(&temp, "apis = [\"alpha\", \"beta\"]\n");
     temp.write(
         "src/billing/x.ts",
         "import { alpha } from '../auth/token';\n",
@@ -4455,7 +4306,7 @@ fn 两桶装配声明多出有代码即errors() {
 #[test]
 fn 两桶装配声明多出无代码落warnings() {
     let temp = TempDir::new("api-declared-only-inactive");
-    api_model(&temp, "strict", "apis = [\"alpha\", \"beta\"]\n");
+    api_model(&temp, "apis = [\"alpha\", \"beta\"]\n");
     // 目录在盘但零源文件（只有一份说明文档）⇒ 勾不上「有代码」
     temp.write("src/billing/notes.md", "# 说明\n");
 
@@ -4484,7 +4335,7 @@ fn 两桶装配声明多出无代码落warnings() {
 #[test]
 fn 两桶装配两清单皆省略零条目() {
     let temp = TempDir::new("api-absent");
-    api_model_quiet(&temp, "strict", "");
+    api_model_quiet(&temp, "");
     temp.write(
         "src/billing/x.ts",
         "import { alpha, gamma } from '../auth/token';\n",
@@ -4507,7 +4358,7 @@ fn 两桶装配两清单皆省略零条目() {
 #[test]
 fn 两桶装配纯types不误报() {
     let temp = TempDir::new("api-types-only");
-    api_model(&temp, "strict", "types = [\"alpha\"]\n");
+    api_model(&temp, "types = [\"alpha\"]\n");
     temp.write(
         "src/billing/x.ts",
         "import type { alpha } from '../auth/token';\nimport { gamma } from '../auth/token';\n",
@@ -4542,7 +4393,7 @@ fn 两桶装配纯types不误报() {
 #[test]
 fn 两桶装配glob产finding并抑制声明没用() {
     let temp = TempDir::new("api-glob-blind");
-    api_model(&temp, "strict", "apis = [\"alpha\", \"beta\"]\n");
+    api_model(&temp, "apis = [\"alpha\", \"beta\"]\n");
     temp.write("src/billing/x.ts", "import * as ns from '../auth/token';\n");
     let report = run_full(temp.root()).expect("判定应成功");
     assert!(
@@ -4579,7 +4430,6 @@ fn 两桶装配声明没用按来源分组() {
     let temp = TempDir::new("api-types-unused");
     api_model(
         &temp,
-        "strict",
         "apis = [\"alpha\", \"beta\"]\ntypes = [\"Session\", \"Token\"]\n",
     );
     temp.write(
@@ -4628,7 +4478,7 @@ fn 两桶装配声明没用按来源分组() {
 #[test]
 fn 两桶装配全匹配零条目() {
     let temp = TempDir::new("api-exact");
-    api_model_quiet(&temp, "strict", "apis = [\"alpha\", \"gamma\"]\n");
+    api_model_quiet(&temp, "apis = [\"alpha\", \"gamma\"]\n");
     temp.write(
         "src/billing/x.ts",
         "import { alpha, gamma } from '../auth/token';\n",
@@ -4646,7 +4496,7 @@ fn 两桶装配全匹配零条目() {
 #[test]
 fn 两桶装配两观察项并存() {
     let temp = TempDir::new("api-both-declarations");
-    api_model(&temp, "strict", "apis = [\"alpha\"]\n");
+    api_model(&temp, "apis = [\"alpha\"]\n");
     temp.write("src/billing/x.ts", "export const local = 1;\n");
     let report = run_full(temp.root()).expect("判定应成功");
     assert_eq!(
@@ -4678,7 +4528,7 @@ fn 两桶装配两观察项并存() {
 #[test]
 fn 两桶条目命中点同形() {
     let temp = TempDir::new("api-occurrences");
-    api_model(&temp, "strict", "apis = [\"alpha\"]\n");
+    api_model(&temp, "apis = [\"alpha\"]\n");
     temp.write(
         "src/billing/b.ts",
         "import { gamma } from '../auth/token';\n",
@@ -4710,7 +4560,7 @@ fn 两桶条目命中点同形() {
 #[test]
 fn 两桶不扩报告字段集() {
     let temp = TempDir::new("api-report-shape");
-    api_model(&temp, "strict", "apis = [\"alpha\"]\n");
+    api_model(&temp, "apis = [\"alpha\"]\n");
     temp.write(
         "src/billing/x.ts",
         "import { gamma } from '../auth/token';\n",
@@ -4744,7 +4594,7 @@ fn 两桶不扩报告字段集() {
     entry_keys.sort();
     assert_eq!(
         entry_keys,
-        vec!["from", "gate", "kind", "message", "occurrences", "to"],
+        vec!["from", "kind", "message", "occurrences", "to"],
         "条目键集零扩张（新增取值不扩字段）"
     );
     assert_eq!(
@@ -4759,7 +4609,7 @@ fn 两桶不扩报告字段集() {
 fn 两桶装配from元素缺席跳过() {
     let temp = TempDir::new("api-from-absent");
     temp.write_model(concat!(
-        "[element.\"Auth\"]\nkind = \"module\"\ngate = \"off\"\npath = [\"./src/auth/\"]\n\n",
+        "[element.\"Auth\"]\nkind = \"module\"\npath = [\"./src/auth/\"]\n\n",
         "[[relation]]\nfrom = \"Ghost\"\nto = \"Auth\"\napis = [\"alpha\"]\n",
     ));
     temp.write("src/auth/token.ts", "export const alpha = 1;\n");
@@ -4900,7 +4750,7 @@ fn 语料金样零新词面() {
             }
         }
     }
-    assert_eq!(baseline, 19, "既有语料金样 19 份零噪声");
+    assert_eq!(baseline, 18, "既有语料金样 18 份零噪声");
     assert_eq!(added, 5, "新增两桶语料 5 份");
 }
 
@@ -5282,18 +5132,12 @@ fn 升档词表计数() {
 // 范围判据（I5 `siblingOverlap` / I6 `ancestorContainment`）：纯字符串、零读盘
 // ---------------------------------------------------------------------------
 
-/// 直构元素（`path` / `gate` / `kind` 可变，其余取缺省）：范围判据只读 `fqn` / `path` /
-/// `gate` 三字段，故不经模型文本。
-fn path_element(
-    fqn: &str,
-    path: &[&str],
-    gate: dto::GateTier,
-    kind: dto::ElementKind,
-) -> dto::ArchiElement {
+/// 直构元素（`path` / `kind` 可变，其余取缺省）：范围判据只读 `fqn` / `path` /
+/// `kind` 三字段，故不经模型文本。
+fn path_element(fqn: &str, path: &[&str], kind: dto::ElementKind) -> dto::ArchiElement {
     dto::ArchiElement {
         fqn: fqn.to_owned(),
         kind,
-        gate,
         api: dto::ApiStatus::None,
         entry: None,
         path: path.iter().map(|path| (*path).to_owned()).collect(),
@@ -5327,18 +5171,8 @@ fn closed(rule: ArchiDriftKind, reason: &str) -> PathRules {
 #[test]
 fn 同级范围交叉一条且痕迹为两侧范围串() {
     let elements = vec![
-        path_element(
-            "App.A",
-            &["src/a/"],
-            dto::GateTier::Warn,
-            dto::ElementKind::Module,
-        ),
-        path_element(
-            "App.B",
-            &["src/a/b/"],
-            dto::GateTier::Strict,
-            dto::ElementKind::Module,
-        ),
+        path_element("App.A", &["src/a/"], dto::ElementKind::Module),
+        path_element("App.B", &["src/a/b/"], dto::ElementKind::Module),
     ];
     let entries = super::path_range_entries(&elements, &open_rules());
     assert_eq!(entries.len(), 1, "一处交叉一条：{entries:?}");
@@ -5346,7 +5180,6 @@ fn 同级范围交叉一条且痕迹为两侧范围串() {
     assert_eq!(entry.kind, ArchiDriftKind::SiblingOverlap);
     assert_eq!(entry.from.as_deref(), Some("App.A"));
     assert_eq!(entry.to.as_deref(), Some("App.B"));
-    assert_eq!(entry.gate, Some(dto::GateTier::Warn), "档位取引入侧");
     assert!(
         entry.message.contains("同级范围交叉"),
         "文案点名判据：{}",
@@ -5374,34 +5207,14 @@ fn 同级范围交叉一条且痕迹为两侧范围串() {
 #[test]
 fn 同级范围不相交零条() {
     let disjoint = vec![
-        path_element(
-            "App.A",
-            &["src/a/"],
-            dto::GateTier::Warn,
-            dto::ElementKind::Module,
-        ),
-        path_element(
-            "App.B",
-            &["src/b/"],
-            dto::GateTier::Warn,
-            dto::ElementKind::Module,
-        ),
+        path_element("App.A", &["src/a/"], dto::ElementKind::Module),
+        path_element("App.B", &["src/b/"], dto::ElementKind::Module),
     ];
     assert!(super::path_range_entries(&disjoint, &open_rules()).is_empty());
 
     let files = vec![
-        path_element(
-            "App.A",
-            &["src/lib.rs"],
-            dto::GateTier::Warn,
-            dto::ElementKind::Module,
-        ),
-        path_element(
-            "App.B",
-            &["src/token.rs"],
-            dto::GateTier::Warn,
-            dto::ElementKind::Module,
-        ),
+        path_element("App.A", &["src/lib.rs"], dto::ElementKind::Module),
+        path_element("App.B", &["src/token.rs"], dto::ElementKind::Module),
     ];
     assert!(
         super::path_range_entries(&files, &open_rules()).is_empty(),
@@ -5414,18 +5227,8 @@ fn 同级范围不相交零条() {
 #[test]
 fn 子范围脱出祖先一条() {
     let elements = vec![
-        path_element(
-            "App",
-            &["a/"],
-            dto::GateTier::Warn,
-            dto::ElementKind::Package,
-        ),
-        path_element(
-            "App.Child",
-            &["b/"],
-            dto::GateTier::Off,
-            dto::ElementKind::Module,
-        ),
+        path_element("App", &["a/"], dto::ElementKind::Package),
+        path_element("App.Child", &["b/"], dto::ElementKind::Module),
     ];
     let entries = super::path_range_entries(&elements, &open_rules());
     assert_eq!(entries.len(), 1, "{entries:?}");
@@ -5444,18 +5247,8 @@ fn 子范围脱出祖先一条() {
 #[test]
 fn 子范围严格落在祖先内零条相等算越界() {
     let held = vec![
-        path_element(
-            "App",
-            &["a/"],
-            dto::GateTier::Warn,
-            dto::ElementKind::Package,
-        ),
-        path_element(
-            "App.Child",
-            &["a/b/"],
-            dto::GateTier::Warn,
-            dto::ElementKind::Module,
-        ),
+        path_element("App", &["a/"], dto::ElementKind::Package),
+        path_element("App.Child", &["a/b/"], dto::ElementKind::Module),
     ];
     assert!(
         super::path_range_entries(&held, &open_rules()).is_empty(),
@@ -5463,18 +5256,8 @@ fn 子范围严格落在祖先内零条相等算越界() {
     );
 
     let equal = vec![
-        path_element(
-            "App",
-            &["a/b/"],
-            dto::GateTier::Warn,
-            dto::ElementKind::Package,
-        ),
-        path_element(
-            "App.Child",
-            &["a/b/"],
-            dto::GateTier::Warn,
-            dto::ElementKind::Module,
-        ),
+        path_element("App", &["a/b/"], dto::ElementKind::Package),
+        path_element("App.Child", &["a/b/"], dto::ElementKind::Module),
     ];
     let entries = super::path_range_entries(&equal, &open_rules());
     assert_eq!(entries.len(), 1, "父子范围相等是「挖洞」：{entries:?}");
@@ -5486,19 +5269,9 @@ fn 子范围严格落在祖先内零条相等算越界() {
 #[test]
 fn 子范围比对最近持path祖先() {
     let chain = vec![
-        path_element("A", &[], dto::GateTier::Warn, dto::ElementKind::Package),
-        path_element(
-            "A.B",
-            &["x/"],
-            dto::GateTier::Warn,
-            dto::ElementKind::Module,
-        ),
-        path_element(
-            "A.B.C",
-            &["y/"],
-            dto::GateTier::Warn,
-            dto::ElementKind::Module,
-        ),
+        path_element("A", &[], dto::ElementKind::Package),
+        path_element("A.B", &["x/"], dto::ElementKind::Module),
+        path_element("A.B.C", &["y/"], dto::ElementKind::Module),
     ];
     let entries = super::path_range_entries(&chain, &open_rules());
     assert_eq!(entries.len(), 1, "{entries:?}");
@@ -5510,13 +5283,8 @@ fn 子范围比对最近持path祖先() {
     );
 
     let orphan = vec![
-        path_element("A", &[], dto::GateTier::Warn, dto::ElementKind::Package),
-        path_element(
-            "A.B",
-            &["x/"],
-            dto::GateTier::Warn,
-            dto::ElementKind::Module,
-        ),
+        path_element("A", &[], dto::ElementKind::Package),
+        path_element("A.B", &["x/"], dto::ElementKind::Module),
     ];
     assert!(
         super::path_range_entries(&orphan, &open_rules()).is_empty(),
@@ -5529,19 +5297,9 @@ fn 子范围比对最近持path祖先() {
 #[test]
 fn 范围判据静默形态与确定性() {
     let silent = vec![
-        path_element("App", &[], dto::GateTier::Warn, dto::ElementKind::Package),
-        path_element(
-            "App.Blank",
-            &[],
-            dto::GateTier::Warn,
-            dto::ElementKind::Composite,
-        ),
-        path_element(
-            "App.Bad",
-            &["/abs/"],
-            dto::GateTier::Warn,
-            dto::ElementKind::Module,
-        ),
+        path_element("App", &[], dto::ElementKind::Package),
+        path_element("App.Blank", &[], dto::ElementKind::Composite),
+        path_element("App.Bad", &["/abs/"], dto::ElementKind::Module),
     ];
     assert!(
         super::path_range_entries(&silent, &open_rules()).is_empty(),
@@ -5549,24 +5307,9 @@ fn 范围判据静默形态与确定性() {
     );
 
     let model = vec![
-        path_element(
-            "App.A",
-            &["src/a/"],
-            dto::GateTier::Warn,
-            dto::ElementKind::Module,
-        ),
-        path_element(
-            "App.B",
-            &["src/a/b/"],
-            dto::GateTier::Warn,
-            dto::ElementKind::Module,
-        ),
-        path_element(
-            "App.C",
-            &["src/a/b/c/"],
-            dto::GateTier::Warn,
-            dto::ElementKind::Module,
-        ),
+        path_element("App.A", &["src/a/"], dto::ElementKind::Module),
+        path_element("App.B", &["src/a/b/"], dto::ElementKind::Module),
+        path_element("App.C", &["src/a/b/c/"], dto::ElementKind::Module),
     ];
     let first = super::path_range_entries(&model, &open_rules());
     let second = super::path_range_entries(&model, &open_rules());
@@ -5584,18 +5327,8 @@ fn 范围判据超长与特殊字符原样承载() {
     let long = format!("src/{}/", "a".repeat(1200));
     let long_inner = format!("{long}inner/");
     let elements = vec![
-        path_element(
-            "App.A",
-            &[long.as_str()],
-            dto::GateTier::Warn,
-            dto::ElementKind::Module,
-        ),
-        path_element(
-            "App.B",
-            &[long_inner.as_str()],
-            dto::GateTier::Warn,
-            dto::ElementKind::Module,
-        ),
+        path_element("App.A", &[long.as_str()], dto::ElementKind::Module),
+        path_element("App.B", &[long_inner.as_str()], dto::ElementKind::Module),
     ];
     let entries = super::path_range_entries(&elements, &open_rules());
     assert_eq!(entries.len(), 1, "超长范围仍可比较");
@@ -5611,18 +5344,8 @@ fn 范围判据超长与特殊字符原样承载() {
     let with_newline = "src/🎯\n/";
     let with_newline_inner = "src/🎯\n/deep/";
     let special = vec![
-        path_element(
-            "App.A",
-            &[with_newline],
-            dto::GateTier::Warn,
-            dto::ElementKind::Module,
-        ),
-        path_element(
-            "App.B",
-            &[with_newline_inner],
-            dto::GateTier::Warn,
-            dto::ElementKind::Module,
-        ),
+        path_element("App.A", &[with_newline], dto::ElementKind::Module),
+        path_element("App.B", &[with_newline_inner], dto::ElementKind::Module),
     ];
     let entries = super::path_range_entries(&special, &open_rules());
     assert_eq!(entries.len(), 1, "特殊字符范围仍可比较：{entries:?}");
@@ -5703,24 +5426,9 @@ fn pairs_of_matched(report: &Report) -> Vec<(String, Vec<String>)> {
 #[test]
 fn 范围开关两组合各判据独立() {
     let elements = vec![
-        path_element(
-            "App.A",
-            &["src/a/"],
-            dto::GateTier::Warn,
-            dto::ElementKind::Module,
-        ),
-        path_element(
-            "App.B",
-            &["src/a/b/"],
-            dto::GateTier::Warn,
-            dto::ElementKind::Module,
-        ),
-        path_element(
-            "App.B.C",
-            &["other/"],
-            dto::GateTier::Warn,
-            dto::ElementKind::Module,
-        ),
+        path_element("App.A", &["src/a/"], dto::ElementKind::Module),
+        path_element("App.B", &["src/a/b/"], dto::ElementKind::Module),
+        path_element("App.B.C", &["other/"], dto::ElementKind::Module),
     ];
     let both = PathRules {
         disabled: vec![

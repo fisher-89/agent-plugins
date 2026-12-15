@@ -1545,10 +1545,10 @@ fn write_atomic经门面可达() {
         .tempdir()
         .expect("创建临时目录失败");
     let target = dir.path().join("gate.toml");
-    function(&target, "gate = \"off\"\n").expect("经门面写入应成功");
+    function(&target, "content\n").expect("经门面写入应成功");
     assert_eq!(
         std::fs::read_to_string(&target).expect("读目标失败"),
-        "gate = \"off\"\n",
+        "content\n",
         "门面调用即真实落盘（同一实现）"
     );
 }

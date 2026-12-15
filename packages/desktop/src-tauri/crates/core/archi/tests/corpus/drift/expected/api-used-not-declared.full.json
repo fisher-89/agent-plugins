@@ -3,15 +3,10 @@
   "timestamp": "<timestamp>",
   "root": "<root>",
   "change": "api-used-not-declared",
-  "modelHash": "sha256:4cf64f79818246116ee71f1177db4a852c67cb15130b88545e096556bbeff6bc",
+  "modelHash": "sha256:03c7f7237b5b1e0e8105d100f35288d1ec3033a684a7b2fc6dd81b228bc5061f",
   "model": {
     "elements": 3,
     "relations": 1,
-    "byGate": {
-      "strict": 2,
-      "warn": 0,
-      "off": 1
-    },
     "structuralErrors": [],
     "warnings": []
   },
@@ -41,7 +36,6 @@
       "kind": "undeclaredApi",
       "from": "App.Consumer",
       "to": "App.Api",
-      "gate": "strict",
       "message": "用了没声明（值依赖）：App.Consumer → App.Api 的 import 用了 apis 之外的名字（SessionPanel）；1 处命中",
       "occurrences": [
         {

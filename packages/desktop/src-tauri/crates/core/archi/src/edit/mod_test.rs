@@ -21,7 +21,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use foundation::layout::archi_graph_model_dir;
 use toml_edit::DocumentMut;
 
-use crate::dto::{ApiStatus, ElementKind, GateTier};
+use crate::dto::{ApiStatus, ElementKind};
 use crate::model::{Element, Model};
 use crate::parse::{self, SourceParser, TomlParser};
 use crate::{
@@ -213,11 +213,20 @@ fn verdict(failure: &EditError) -> (EditErrorKind, &str) {
     (failure.kind, failure.facts.as_str())
 }
 
-/// gate 退化调用（改档 = `ElementSpec { gate }` 的一次调用）。
-fn gate_spec(fqn: &str, gate: GateTier) -> ElementSpec {
+/// `summary` 退化调用（只改 summary 一次写回；与 `spec_summary` 同形，保留为用例内短名）。
+fn summary_spec(fqn: &str, summary: &str) -> ElementSpec {
     ElementSpec {
         fqn: fqn.to_owned(),
-        gate: Some(gate),
+        summary: Some(Some(summary.to_owned())),
+        ..Default::default()
+    }
+}
+
+/// `api` 退化调用（封闭枚举位改值 = `ElementSpec { api }` 的一次调用）。
+fn api_spec(fqn: &str, api: ApiStatus) -> ElementSpec {
+    ElementSpec {
+        fqn: fqn.to_owned(),
+        api: Some(api),
         ..Default::default()
     }
 }
@@ -270,14 +279,14 @@ const CORE_SOURCE: &str = concat!(
     "# 计费域\n",
     "[element.\"App.Billing\"]\n",
     "kind = \"module\"\n",
-    "gate = \"off\"\n",
+    "summary = \"计费\"\n",
     "\n",
     "[element.\"App.Auth\"]\n",
     "kind = \"composite\"\n",
-    "gate = \"warn\"\n",
+    "summary = \"认证\"\n",
 );
 
-/// 表头计数准确的源（3 元素 / 1 关系）：改成本值即零字节差异。
+/// 表头计数准确的源（3 元素 / 1 关系，两元素带摘要）：改成同值即零字节差异。
 const HEADER_SOURCE: &str = concat!(
     "# 01 · 核心（3 元素 / 1 关系）\n",
     "[element.\"App\"]\n",
@@ -285,11 +294,11 @@ const HEADER_SOURCE: &str = concat!(
     "\n",
     "[element.\"App.Auth\"]\n",
     "kind = \"composite\"\n",
-    "gate = \"off\"\n",
+    "summary = \"认证\"\n",
     "\n",
     "[element.\"App.Billing\"]\n",
     "kind = \"module\"\n",
-    "gate = \"warn\"\n",
+    "summary = \"计费\"\n",
     "\n",
     "[[relation]]\n",
     "from = \"App.Auth\"\n",
@@ -300,7 +309,6 @@ const HEADER_SOURCE: &str = concat!(
 const FIELDS_SOURCE: &str = concat!(
     "[element.\"App.Auth\"]\n",
     "kind = \"composite\"\n",
-    "gate = \"warn\"\n",
     "entry = \"src/auth/token.ts\"\n",
     "doc = \"docs/auth.md\"\n",
     "summary = \"认证\"\n",
@@ -503,25 +511,21 @@ const IDENTITY_FRONTEND_SOURCE: &str = concat!(
 // `apply_element_spec`：正向
 // ---------------------------------------------------------------------------
 
-/// 正向（矩阵：三档）：改档只动目标行，其余元素 / 注释逐字保留、读回为新档位。
+/// 正向：改一个字段只动目标行，其余元素 / 注释逐字保留、读回为新值。
 #[test]
-fn 改档只动目标行且其余逐字保留() {
+fn 改字段只动目标行且其余逐字保留() {
     let before = model_of(CORE_SOURCE);
-    let cases = [
-        (GateTier::Off, "App.Auth"),
-        (GateTier::Warn, "App.Billing"),
-        (GateTier::Strict, "App.Auth"),
-    ];
-    for (gate, fqn) in cases {
-        let rendered = apply_element_spec(CORE_SOURCE, &gate_spec(fqn, gate))
-            .unwrap_or_else(|failure| panic!("{fqn} 改到 {} 应成功：{failure:?}", gate.as_str()));
+    let cases = [("App.Auth", "认证域"), ("App.Billing", "计费域")];
+    for (fqn, summary) in cases {
+        let rendered = apply_element_spec(CORE_SOURCE, &summary_spec(fqn, summary))
+            .unwrap_or_else(|failure| panic!("{fqn} 改到 {summary} 应成功：{failure:?}"));
 
         let changed = changed_lines(CORE_SOURCE, &rendered);
         assert_eq!(changed.len(), 1, "{fqn} 按行 diff 恰 1 行：{changed:?}");
         let target = rendered.lines().nth(changed[0]).expect("目标行");
         assert!(
-            target.contains(&format!("gate = \"{}\"", gate.as_str())),
-            "目标行为新档位：{target}"
+            target.contains(&format!("summary = \"{summary}\"")),
+            "目标行为新摘要：{target}"
         );
         assert!(
             rendered.contains("# 核心包（注释须逐字保留）") && rendered.contains("# 计费域"),
@@ -531,11 +535,11 @@ fn 改档只动目标行且其余逐字保留() {
         for element in &before.elements {
             let reread = element_of(&rendered, &element.fqn);
             if element.fqn == fqn {
-                assert_eq!(reread.gate, gate, "{fqn} 读回新档位");
+                assert_eq!(reread.summary.as_deref(), Some(summary), "{fqn} 读回新摘要");
             } else {
                 assert_eq!(
-                    reread.gate, element.gate,
-                    "非目标元素档位不变：{}",
+                    reread.summary, element.summary,
+                    "非目标元素摘要不变：{}",
                     element.fqn
                 );
             }
@@ -543,11 +547,11 @@ fn 改档只动目标行且其余逐字保留() {
     }
 }
 
-/// 正向：把 `gate` 改成其当前值 ⇒ 与源逐字节相等（回填 no-op + decor 沿用）。
+/// 正向：把 `summary` 改成其当前值 ⇒ 与源逐字节相等（回填 no-op + decor 沿用）。
 #[test]
-fn gate改成当前值产出零字节差异() {
-    for (fqn, gate) in [("App.Auth", GateTier::Off), ("App.Billing", GateTier::Warn)] {
-        let rendered = apply_element_spec(HEADER_SOURCE, &gate_spec(fqn, gate))
+fn 同值改字段产出零字节差异() {
+    for (fqn, summary) in [("App.Auth", "认证"), ("App.Billing", "计费")] {
+        let rendered = apply_element_spec(HEADER_SOURCE, &summary_spec(fqn, summary))
             .unwrap_or_else(|failure| panic!("{fqn} 改成当前值应成功：{failure:?}"));
         assert_eq!(rendered, HEADER_SOURCE, "{fqn} 改成当前值应与源逐字节相等");
     }
@@ -660,54 +664,50 @@ fn 集合位清空即删键不写空集合() {
     assert!(written.contains("path = ["), "写内联数组：\n{written}");
 }
 
-/// 正向（矩阵：`gate` / `api` 两值）：封闭枚举位显式化缺省不是清空——插入键、无删键路径。
+/// 正向（矩阵：`api` 封闭枚举位）：显式化缺省不是清空——插入键、无删键路径。
 #[test]
 fn 封闭枚举位显式化缺省不是清空() {
     let source = concat!("[element.\"App.Auth\"]\n", "kind = \"composite\"\n");
 
-    let inserted = apply_element_spec(source, &gate_spec("App.Auth", GateTier::Off))
+    let api_written = apply_element_spec(source, &api_spec("App.Auth", ApiStatus::Declared))
         .expect("显式化缺省应成功");
     assert_eq!(
-        key_line(&inserted, "gate"),
-        Some("gate = \"off\""),
-        "显式化缺省即插入该行：\n{inserted}"
+        key_line(&api_written, "api"),
+        Some("api = \"declared\""),
+        "显式化缺省即插入该行：\n{api_written}"
     );
-    assert_eq!(element_of(&inserted, "App.Auth").gate, GateTier::Off);
+    assert_eq!(
+        element_of(&api_written, "App.Auth").api,
+        ApiStatus::Declared
+    );
 
-    let api_written = apply_element_spec(
-        source,
-        &ElementSpec {
-            fqn: "App.Auth".to_owned(),
-            api: Some(ApiStatus::None),
-            ..Default::default()
-        },
-    )
-    .expect("写 api 应成功");
-    assert_eq!(key_line(&api_written, "api"), Some("api = \"none\""));
-    assert_eq!(element_of(&api_written, "App.Auth").api, ApiStatus::None);
+    let none_written = apply_element_spec(source, &api_spec("App.Auth", ApiStatus::None))
+        .expect("写 api = none 应成功");
+    assert_eq!(key_line(&none_written, "api"), Some("api = \"none\""));
+    assert_eq!(element_of(&none_written, "App.Auth").api, ApiStatus::None);
 
     let closed = apply_element_spec(
-        &inserted,
+        &api_written,
         &ElementSpec {
             fqn: "App.Auth".to_owned(),
             ..Default::default()
         },
     )
     .expect("封闭枚举位不动臂应成功");
-    assert_eq!(closed, inserted, "封闭枚举位无清空臂：None 即不动");
+    assert_eq!(closed, api_written, "封闭枚举位无清空臂：None 即不动");
 
-    let strict = apply_element_spec(source, &gate_spec("App.Auth", GateTier::Strict))
-        .expect("设 strict 应成功");
-    let reverted = apply_element_spec(&strict, &gate_spec("App.Auth", GateTier::Off))
-        .expect("改回 off 应成功");
+    let strict =
+        apply_element_spec(source, &api_spec("App.Auth", ApiStatus::None)).expect("设 none 应成功");
+    let reverted = apply_element_spec(&strict, &api_spec("App.Auth", ApiStatus::Declared))
+        .expect("改回 declared 应成功");
     assert_eq!(
-        key_line(&reverted, "gate"),
-        Some("gate = \"off\""),
-        "改回缺省档位后行仍在（幂等可逆）"
+        key_line(&reverted, "api"),
+        Some("api = \"declared\""),
+        "改回缺省后行仍在（幂等可逆）"
     );
 }
 
-/// 正向：新建元素按 `kind` / `gate` / `api` / `entry` / `path` / `doc` / `summary` /
+/// 正向：新建元素按 `kind` / `api` / `entry` / `path` / `doc` / `summary` /
 /// `metadata` 规范字段序整表写出，逐字段回读相符。
 #[test]
 fn 新建元素按规范字段序整表写出() {
@@ -717,7 +717,6 @@ fn 新建元素按规范字段序整表写出() {
     let spec = ElementSpec {
         fqn: "App.New".to_owned(),
         kind: Some(ElementKind::Module),
-        gate: Some(GateTier::Warn),
         api: Some(ApiStatus::Declared),
         entry: Some(Some("src/new/index.ts".to_owned())),
         path: Some(vec!["src/new".to_owned()]),
@@ -736,9 +735,7 @@ fn 新建元素按规范字段序整表写出() {
     assert!(header > 0, "新表追加在既有元素之后：\n{rendered}");
 
     let body = &rendered[header..];
-    let order = [
-        "kind", "gate", "api", "entry", "path", "doc", "summary", "metadata",
-    ];
+    let order = ["kind", "api", "entry", "path", "doc", "summary", "metadata"];
     let mut previous = 0;
     for key in order {
         let index = body
@@ -750,7 +747,6 @@ fn 新建元素按规范字段序整表写出() {
 
     let reread = element_of(&rendered, "App.New");
     assert_eq!(reread.kind, ElementKind::Module);
-    assert_eq!(reread.gate, GateTier::Warn);
     assert_eq!(reread.api, ApiStatus::Declared);
     assert_eq!(reread.entry.as_deref(), Some("src/new/index.ts"));
     assert_eq!(reread.path, vec!["src/new".to_owned()]);
@@ -769,54 +765,54 @@ fn 写面零重排且沿用原decor() {
     let decorated = concat!(
         "[element.\"App.Auth\"]\n",
         "kind = \"composite\"\n",
-        "  gate   =   \"warn\"   # 档位说明\n",
+        "  summary   =   \"旧摘要\"   # 摘要说明\n",
     );
-    let rendered = apply_element_spec(decorated, &gate_spec("App.Auth", GateTier::Strict))
-        .expect("改档应成功");
+    let rendered =
+        apply_element_spec(decorated, &summary_spec("App.Auth", "新摘要")).expect("改摘要应成功");
     assert_eq!(
-        key_line(&rendered, "gate"),
-        Some("  gate   =   \"strict\"   # 档位说明"),
+        key_line(&rendered, "summary"),
+        Some("  summary   =   \"新摘要\"   # 摘要说明"),
         "沿用原 decor（缩进 / 行内注释逐字）：\n{rendered}"
     );
 
     let appendable = concat!(
         "[element.\"App.Auth\"]\n",
         "kind = \"composite\"\n",
-        "gate = \"warn\"\n",
+        "summary = \"认证\"\n",
         "path = [\"src/auth\"]\n",
     );
     let rendered = apply_element_spec(
         appendable,
         &ElementSpec {
             fqn: "App.Auth".to_owned(),
-            summary: Some(Some("认证".to_owned())),
+            doc: Some(Some("docs/auth.md".to_owned())),
             ..Default::default()
         },
     )
     .expect("追加新键应成功");
-    let summary_index = rendered.find("summary = ").expect("新键在场");
+    let doc_index = rendered.find("doc = ").expect("新键在场");
     assert!(
-        summary_index > rendered.find("path = ").expect("path 在案"),
+        doc_index > rendered.find("path = ").expect("path 在案"),
         "新键追加到元素表尾（不按规范序插队）：\n{rendered}"
     );
 
     let before_api = concat!(
         "[element.\"App.Auth\"]\n",
         "kind = \"composite\"\n",
-        "gate = \"warn\"\n",
+        "summary = \"认证\"\n",
         "entry = \"./packages/desktop/src/auth/token.ts\"\n",
         "api = \"declared\"\n",
     );
     let after_api = concat!(
         "[element.\"App.Auth\"]\n",
         "kind = \"composite\"\n",
-        "gate = \"warn\"\n",
+        "summary = \"认证\"\n",
         "api = \"declared\"\n",
         "entry = \"./packages/desktop/src/auth/token.ts\"\n",
     );
     for source in [before_api, after_api] {
         let rendered =
-            apply_element_spec(source, &gate_spec("App.Auth", GateTier::Off)).expect("改档应成功");
+            apply_element_spec(source, &summary_spec("App.Auth", "认证")).expect("同值写回应成功");
         assert!(
             rendered.contains("entry = \"./packages/desktop/src/auth/token.ts\""),
             "`entry` 行逐字保留（`./` 前缀不归一、不重排）：\n{rendered}"
@@ -844,14 +840,14 @@ fn 写面零重排且沿用原decor() {
     let plain = concat!(
         "[element.\"App.Auth\"]\n",
         "kind = \"composite\"\n",
-        "gate = \"warn\"\n",
+        "summary = \"认证\"\n",
         "path = [\"src/auth\"]\n",
     );
     let rendered =
-        apply_element_spec(plain, &gate_spec("App.Auth", GateTier::Strict)).expect("改档应成功");
+        apply_element_spec(plain, &summary_spec("App.Auth", "认证2")).expect("改摘要应成功");
     assert!(
         !rendered.contains("entry"),
-        "无 `entry` 的源改档后仍无该键（不臆造字段）：\n{rendered}"
+        "无 `entry` 的源改摘要后仍无该键（不臆造字段）：\n{rendered}"
     );
 }
 
@@ -991,16 +987,19 @@ fn 新建fqn七形态皆拒() {
         );
     }
 
-    let existing = "[element.\"App.🚀Auth\"]\nkind = \"module\"\ngate = \"off\"\n";
-    let rendered = apply_element_spec(existing, &gate_spec("App.🚀Auth", GateTier::Warn))
+    let existing = "[element.\"App.🚀Auth\"]\nkind = \"module\"\n";
+    let rendered = apply_element_spec(existing, &summary_spec("App.🚀Auth", "摘要"))
         .expect("既有元素只由 parser 判形态（合法键即写回）");
-    assert_eq!(element_of(&rendered, "App.🚀Auth").gate, GateTier::Warn);
+    assert_eq!(
+        element_of(&rendered, "App.🚀Auth").summary.as_deref(),
+        Some("摘要")
+    );
 }
 
 /// 边界：`apply_*` 不读 `file` 与 `expect`（两者是 plan 层旋钮）。
 #[test]
 fn apply不读file与expect() {
-    let plain = gate_spec("App.Auth", GateTier::Strict);
+    let plain = summary_spec("App.Auth", "认证");
     let with_knobs = ElementSpec {
         file: Some("99-other.toml".to_owned()),
         expect: Some("sha256:错值".to_owned()),
@@ -1054,10 +1053,10 @@ fn 特殊字符与排版与规模边界() {
         "\n",
         "[element.\"App.Billing\"]\n",
         "kind = \"module\"\n",
-        "gate = \"off\"\n",
+        "summary = \"计费\"\n",
     );
-    let rendered = apply_element_spec(spaced, &gate_spec("App.Billing", GateTier::Strict))
-        .expect("改档应成功");
+    let rendered =
+        apply_element_spec(spaced, &summary_spec("App.Billing", "计费")).expect("改摘要应成功");
     assert!(
         rendered.contains("  kind   =   \"package\"   # 缩进与行内注释"),
         "缩进与行内注释逐字保留：\n{rendered}"
@@ -1067,38 +1066,44 @@ fn 特殊字符与排版与规模边界() {
         spaced.matches('\n').count(),
         "空行不增删"
     );
-    assert_eq!(element_of(&rendered, "App.Billing").gate, GateTier::Strict);
+    assert_eq!(
+        element_of(&rendered, "App.Billing").summary.as_deref(),
+        Some("计费")
+    );
 
     let no_trailing = "[element.\"App\"]\nkind = \"package\"";
     let rendered =
-        apply_element_spec(no_trailing, &gate_spec("App", GateTier::Warn)).expect("改档应成功");
-    assert_eq!(element_of(&rendered, "App").gate, GateTier::Warn);
+        apply_element_spec(no_trailing, &summary_spec("App", "摘要")).expect("改摘要应成功");
+    assert_eq!(
+        element_of(&rendered, "App").summary.as_deref(),
+        Some("摘要")
+    );
     assert!(
         rendered.starts_with("[element.\"App\"]\nkind = \"package\"\n"),
         "无尾换行源的正文逐字保留：{rendered:?}"
     );
 
-    let crlf = "[element.\"App\"]\r\nkind = \"package\"\r\ngate = \"off\"\r\n";
+    let crlf = "[element.\"App\"]\r\nkind = \"package\"\r\n";
     let rendered =
-        apply_element_spec(crlf, &gate_spec("App", GateTier::Strict)).expect("CRLF 源改档应成功");
+        apply_element_spec(crlf, &summary_spec("App", "摘要")).expect("CRLF 源改摘要应成功");
     assert_eq!(
-        element_of(&rendered, "App").gate,
-        GateTier::Strict,
+        element_of(&rendered, "App").summary.as_deref(),
+        Some("摘要"),
         "CRLF 下值正确"
     );
 
     let mut large = String::new();
     for index in 0..500 {
         large.push_str(&format!(
-            "[element.\"App.Mod{index:03}\"]\nkind = \"module\"\ngate = \"off\"\n\n"
+            "[element.\"App.Mod{index:03}\"]\nkind = \"module\"\nsummary = \"旧\"\n\n"
         ));
     }
-    let rendered = apply_element_spec(&large, &gate_spec("App.Mod250", GateTier::Strict))
-        .expect("规模面改档应成功");
+    let rendered = apply_element_spec(&large, &summary_spec("App.Mod250", "摘要"))
+        .expect("规模面改摘要应成功");
     assert_eq!(changed_lines(&large, &rendered).len(), 1, "只有目标行变化");
     assert_eq!(
-        element_of(&rendered, "App.Mod249").gate,
-        GateTier::Off,
+        element_of(&rendered, "App.Mod249").summary.as_deref(),
+        Some("旧"),
         "邻行不变"
     );
 }
@@ -1651,7 +1656,7 @@ fn 关系回读types不等即mismatch() {
 // `plan_element_upsert`
 // ---------------------------------------------------------------------------
 
-/// 正向：两文件模型（目标元素在 `02-auth.toml`）⇒ 定位该文件、待落盘全文含新档位、
+/// 正向：两文件模型（目标元素在 `02-auth.toml`）⇒ 定位该文件、待落盘全文含新字段、
 /// 调用前后盘面字节全等（`plan_*` 零写盘）。
 #[test]
 fn 定位目标文件并零写盘() {
@@ -1659,16 +1664,16 @@ fn 定位目标文件并零写盘() {
     temp.write_model("01-core.toml", "[element.\"App\"]\nkind = \"package\"\n");
     let auth_path = temp.write_model(
         "02-auth.toml",
-        "[element.\"App.Auth\"]\nkind = \"composite\"\ngate = \"off\"\n",
+        "[element.\"App.Auth\"]\nkind = \"composite\"\n",
     );
     let before = temp.snapshot();
 
-    let plan = plan_element_upsert(temp.root(), &gate_spec("App.Auth", GateTier::Strict))
-        .expect("定位应成功");
+    let plan =
+        plan_element_upsert(temp.root(), &summary_spec("App.Auth", "认证域")).expect("定位应成功");
     assert_eq!(plan.write.file, auth_path, "定位到声明所在文件的绝对路径");
     assert!(
-        plan.write.content.contains("gate = \"strict\""),
-        "待落盘全文含新档位：\n{}",
+        plan.write.content.contains("summary = \"认证域\""),
+        "待落盘全文含新摘要：\n{}",
         plan.write.content
     );
     assert!(
@@ -1710,12 +1715,8 @@ fn 新建可落新文件且不落盘() {
 #[test]
 fn 写后哈希可作下一次expect() {
     let temp = TempDir::new("hash-chain");
-    temp.write_model(
-        "01-core.toml",
-        "[element.\"App\"]\nkind = \"package\"\ngate = \"off\"\n",
-    );
-    let plan =
-        plan_element_upsert(temp.root(), &gate_spec("App", GateTier::Warn)).expect("计划应成功");
+    temp.write_model("01-core.toml", "[element.\"App\"]\nkind = \"package\"\n");
+    let plan = plan_element_upsert(temp.root(), &summary_spec("App", "摘要")).expect("计划应成功");
     assert_eq!(
         plan.write.hash,
         file_hash_of(&plan.write.file, &plan.write.content),
@@ -1733,13 +1734,13 @@ fn 写后哈希可作下一次expect() {
         temp.root(),
         &ElementSpec {
             fqn: "App".to_owned(),
-            gate: Some(GateTier::Strict),
+            summary: Some(Some("摘要2".to_owned())),
             expect: Some(plan.write.hash.clone()),
             ..Default::default()
         },
     )
     .expect("写后哈希作 expect 应 Ok");
-    assert!(next.write.content.contains("gate = \"strict\""));
+    assert!(next.write.content.contains("summary = \"摘要2\""));
 }
 
 /// 异常：既有元素给不同 `file` ⇒ `TargetInvalid`（迁文件属独立语义）。
@@ -1749,7 +1750,7 @@ fn 既有元素不接受改落点() {
     temp.write_model("01-core.toml", "[element.\"App\"]\nkind = \"package\"\n");
     let spec = ElementSpec {
         fqn: "App".to_owned(),
-        gate: Some(GateTier::Warn),
+        summary: Some(Some("摘要".to_owned())),
         file: Some("02-other.toml".to_owned()),
         ..Default::default()
     };
@@ -1891,17 +1892,14 @@ fn 新建查直接父且单段跳过() {
 #[test]
 fn expect四形态逐条成立() {
     let temp = TempDir::new("plan-expect");
-    let path = temp.write_model(
-        "01-core.toml",
-        "[element.\"App\"]\nkind = \"package\"\ngate = \"off\"\n",
-    );
+    let path = temp.write_model("01-core.toml", "[element.\"App\"]\nkind = \"package\"\n");
     let current = file_hash(&path);
 
     plan_element_upsert(
         temp.root(),
         &ElementSpec {
             fqn: "App".to_owned(),
-            gate: Some(GateTier::Warn),
+            summary: Some(Some("摘要".to_owned())),
             expect: Some(current),
             ..Default::default()
         },
@@ -1912,7 +1910,7 @@ fn expect四形态逐条成立() {
         temp.root(),
         &ElementSpec {
             fqn: "App".to_owned(),
-            gate: Some(GateTier::Warn),
+            summary: Some(Some("摘要".to_owned())),
             expect: Some("sha256:错值".to_owned()),
             ..Default::default()
         },
@@ -1946,9 +1944,9 @@ fn expect四形态逐条成立() {
         failure.facts
     );
 
-    let plan = plan_element_upsert(temp.root(), &gate_spec("App", GateTier::Warn))
+    let plan = plan_element_upsert(temp.root(), &summary_spec("App", "摘要"))
         .expect("None 不校验且照常产出");
-    assert!(plan.write.content.contains("gate = \"warn\""));
+    assert!(plan.write.content.contains("summary = \"摘要\""));
 }
 
 /// 异常（矩阵：2 形态）：新建与在案的判据次序固定。
@@ -2106,11 +2104,11 @@ fn 空白与不存在root均err() {
     let emoji = TempDir::new("plan-emoji");
     emoji.write_model(
         "01-core.toml",
-        "[element.\"App.🚀Auth\"]\nkind = \"module\"\ngate = \"off\"\n",
+        "[element.\"App.🚀Auth\"]\nkind = \"module\"\n",
     );
-    let plan = plan_element_upsert(emoji.root(), &gate_spec("App.🚀Auth", GateTier::Warn))
+    let plan = plan_element_upsert(emoji.root(), &summary_spec("App.🚀Auth", "摘要"))
         .expect("既有 emoji 元素应 Ok");
-    assert!(plan.write.content.contains("gate = \"warn\""));
+    assert!(plan.write.content.contains("summary = \"摘要\""));
 }
 
 /// 异常（矩阵：4 入口）：结构诊断前置——四个 `plan_*` 全 `Err(ModelHasDiagnostics)`。
@@ -2120,7 +2118,7 @@ fn 结构错模型四拒() {
     temp.write_model("01-bad.toml", DIAGNOSTIC_SOURCE);
 
     let failures = [
-        plan_element_upsert(temp.root(), &gate_spec("App", GateTier::Strict))
+        plan_element_upsert(temp.root(), &summary_spec("App", "摘要"))
             .expect_err("元素 upsert 应拒"),
         plan_element_delete(temp.root(), "App", false, None).expect_err("元素删除应拒"),
         plan_relation_upsert(temp.root(), "App", "App", None, None, None, None)
@@ -2818,7 +2816,6 @@ fn ElementSpec缺省可构造且不panic() {
     let spec = ElementSpec::default();
     assert!(spec.fqn.is_empty(), "fqn 缺省空串");
     assert!(spec.kind.is_none());
-    assert!(spec.gate.is_none());
     assert!(spec.api.is_none());
     assert!(spec.entry.is_none());
     assert!(spec.path.is_none());
@@ -2838,10 +2835,10 @@ fn ElementSpec缺省可构造且不panic() {
 
     let shell_shaped = ElementSpec {
         fqn: "App.Auth".to_owned(),
-        gate: Some(GateTier::Warn),
+        summary: Some(Some("摘要".to_owned())),
         ..Default::default()
     };
-    assert_eq!(shell_shaped.gate, Some(GateTier::Warn));
+    assert_eq!(shell_shaped.summary, Some(Some("摘要".to_owned())));
     assert!(shell_shaped.entry.is_none(), "其余位沿用缺省");
 }
 
@@ -3159,7 +3156,6 @@ fn 落点四情形文案逐条对齐() {
     let existing = Element {
         fqn: "App".to_owned(),
         kind: ElementKind::Package,
-        gate: GateTier::Off,
         api: ApiStatus::Declared,
         entry: None,
         path: Vec::new(),
@@ -3518,7 +3514,7 @@ fn 十二名经crate根可达() {
 
     let blank = Path::new("  ");
     assert!(
-        plan_element_upsert(blank, &gate_spec("App", GateTier::Off)).is_err(),
+        plan_element_upsert(blank, &summary_spec("App", "摘要")).is_err(),
         "plan_element_upsert 经 crate 根可达"
     );
     assert!(
@@ -4575,14 +4571,13 @@ fn ElementSpec缺省扩展不破既有简写() {
     assert!(spec.relations.is_empty(), "relations 缺省空数组");
     assert!(!spec.create, "create 缺省 false");
     assert!(spec.expect.is_none(), "expect 缺省不校验");
-    assert!(spec.kind.is_none() && spec.gate.is_none() && spec.api.is_none());
+    assert!(spec.kind.is_none() && spec.api.is_none());
 
     // 字段面封闭：全字面构造（不带 `..Default`）只能写既有字段——把级联开关加回
     // spec 面（D-17）或扩出新字段即在此编译失败。
     let full = ElementSpec {
         fqn: "App.Full".to_owned(),
         kind: Some(ElementKind::Module),
-        gate: Some(GateTier::Off),
         api: Some(ApiStatus::Declared),
         entry: Some(Some("./src/full/index.ts".to_owned())),
         path: Some(vec!["./src/full/".to_owned()]),
@@ -4696,7 +4691,7 @@ fn 头注释纪律零改动() {
         "消费面 MUST NOT 各自再建图",
         "**投影零改写**：投影只裁剪（1-hop / 字段子集）",
         "推导、MUST NOT 补默认值",
-        "**词汇全量对拍**：封闭词汇（元素种类 / gate 档 / 结构诊断 / 边标记 / 节点",
+        "**词汇全量对拍**：封闭词汇（元素种类 / 结构诊断 / 边标记 / 节点",
         "标记）只有一份定义（[`dto`]），三面覆盖同一词汇集",
         "**判定单源**：架构漂移对账 / 定级 / 豁免 / `status` 推导只有一处实现",
         "（[`drift::check`]）——命令面与门禁面都调它，MUST NOT 各写一份",
@@ -4852,10 +4847,10 @@ const E2_VIOLATION_SOURCE: &str = concat!(
 );
 
 /// 未搬迁 `06` 形态的合成副本：`Views` 组末尾追加三个 `Changes.*` 子块
-///（`gate` 显式写出同值，使「同值重放」只剩位置面在变）。
+///（`summary` 显式写出同值，使「同值重放」只剩位置面在变）。
 fn six_copy_source() -> String {
     let mut source = String::from(
-        "# 06 · frontend（12 元素 / 0 关系）\n\n[element.\"Desktop.Views\"]\nkind = \"module\"\ngate = \"off\"\n\n",
+        "# 06 · frontend（12 元素 / 0 关系）\n\n[element.\"Desktop.Views\"]\nkind = \"module\"\nsummary = \"视图\"\n\n",
     );
     for name in [
         "Agents",
@@ -4868,12 +4863,12 @@ fn six_copy_source() -> String {
         "Welcome",
     ] {
         source.push_str(&format!(
-            "[element.\"Desktop.Views.{name}\"]\nkind = \"module\"\ngate = \"off\"\n\n"
+            "[element.\"Desktop.Views.{name}\"]\nkind = \"module\"\nsummary = \"视图\"\n\n"
         ));
     }
     for name in ["Flow", "Renderers", "Agent"] {
         source.push_str(&format!(
-            "[element.\"Desktop.Views.Changes.{name}\"]\nkind = \"module\"\ngate = \"off\"\n\n"
+            "[element.\"Desktop.Views.Changes.{name}\"]\nkind = \"module\"\nsummary = \"视图\"\n\n"
         ));
     }
     source
@@ -4931,17 +4926,16 @@ fn relation_order(content: &str) -> Vec<(String, String)> {
     pairs
 }
 
-/// 正向（AC-1 / D-5）：健康夹具上把 `gate` 改成其**当前值** ⇒ 交付文本与源逐字节
+/// 正向（AC-1 / D-5）：健康夹具上把 `summary` 写成其**当前值** ⇒ 交付文本与源逐字节
 /// 相等且 `reordered == Reorder::default()`。
 #[test]
 fn apply_element_spec健康夹具同值即零搬迁零字节差异() {
-    for (source, fqn, gate) in [
-        (CORE_SOURCE, "App.Auth", GateTier::Warn),
-        (CORE_SOURCE, "App.Billing", GateTier::Off),
-        (HEADER_SOURCE, "App.Auth", GateTier::Off),
+    for (source, fqn, summary) in [
+        (HEADER_SOURCE, "App.Auth", "认证"),
+        (HEADER_SOURCE, "App.Billing", "计费"),
     ] {
         let (content, reorder) =
-            super::apply_element_spec(source, &gate_spec(fqn, gate)).expect("同值改档应成功");
+            super::apply_element_spec(source, &summary_spec(fqn, summary)).expect("同值写回应成功");
         assert_eq!(content, source, "{fqn} 同值 ⇒ 与源逐字节相等");
         assert_eq!(reorder, Reorder::default(), "{fqn} 同值 ⇒ 零搬迁");
     }
@@ -5109,9 +5103,9 @@ fn 关系写后文本序与回读序同源() {
 fn plan_四函数reordered直供对拍() {
     // 元素 upsert：健康臂（moved = 0）+ 脏臂（moved > 0）
     let healthy = TempDir::new("reorder-supply-element-ok");
-    healthy.write_model("01-core.toml", CORE_SOURCE);
-    let same = gate_spec("App.Auth", GateTier::Warn);
-    let (_, expected) = super::apply_element_spec(CORE_SOURCE, &same).expect("同值应成功");
+    healthy.write_model("01-core.toml", HEADER_SOURCE);
+    let same = summary_spec("App.Auth", "认证");
+    let (_, expected) = super::apply_element_spec(HEADER_SOURCE, &same).expect("同值应成功");
     let outcome = plan_element_upsert(healthy.root(), &same).expect("计划应成功");
     assert_eq!(outcome.reordered, expected, "健康臂逐字段相等");
     assert_eq!(outcome.reordered, Reorder::default());
@@ -5201,7 +5195,7 @@ fn plan_element_upsert未搬迁06副本报三块() {
     temp.write_model("01-core.toml", &six_copy_source());
     let outcome = plan_element_upsert(
         temp.root(),
-        &gate_spec("Desktop.Views.Changes.Flow", GateTier::Off),
+        &summary_spec("Desktop.Views.Changes.Flow", "视图"),
     )
     .expect("同值改档应成功");
 
@@ -5236,7 +5230,7 @@ fn plan_element_upsert未搬迁06副本报三块() {
 fn plan_element_upsert幂等重放零搬迁零字节变化() {
     let temp = TempDir::new("reorder-idempotent");
     temp.write_model("01-core.toml", &six_copy_source());
-    let spec = gate_spec("Desktop.Views.Changes.Flow", GateTier::Off);
+    let spec = summary_spec("Desktop.Views.Changes.Flow", "视图");
 
     let first = plan_element_upsert(temp.root(), &spec).expect("首次计划应成功");
     assert_eq!(first.reordered.moved, 3);
@@ -5270,7 +5264,7 @@ fn AC4首次规范化字段零变化文本仍变() {
     let file = temp.write_model("01-core.toml", &source);
     let outcome = plan_element_upsert(
         temp.root(),
-        &gate_spec("Desktop.Views.Changes.Flow", GateTier::Off),
+        &summary_spec("Desktop.Views.Changes.Flow", "视图"),
     )
     .expect("同值改档应成功");
 
@@ -5317,7 +5311,7 @@ fn plan_element_upsert_expect先于规范化() {
     let temp = TempDir::new("reorder-expect-first");
     temp.write_model("01-core.toml", &six_copy_source());
     let before = temp.snapshot();
-    let mut spec = gate_spec("Desktop.Views.Changes.Flow", GateTier::Off);
+    let mut spec = summary_spec("Desktop.Views.Changes.Flow", "视图");
     spec.expect = Some("sha256:过期哈希".to_owned());
     let failure = plan_element_upsert(temp.root(), &spec).expect_err("过期 expect 应拒");
     assert_eq!(failure.kind, EditErrorKind::ExpectMismatch);
@@ -5332,9 +5326,9 @@ fn plan_element_upsert_expect先于规范化() {
 fn 含E2违例源合法upsert仍Ok() {
     let temp = TempDir::new("reorder-e2-ok");
     temp.write_model("01-core.toml", E2_VIOLATION_SOURCE);
-    let outcome = plan_element_upsert(temp.root(), &gate_spec("App.Billing", GateTier::Warn))
+    let outcome = plan_element_upsert(temp.root(), &summary_spec("App.Billing", "计费"))
         .expect("错位源的合法写应 Ok");
-    assert_eq!(outcome.changed, vec!["gate".to_owned()]);
+    assert_eq!(outcome.changed, vec!["summary".to_owned()]);
     assert_eq!(outcome.reordered.moved, 1, "顺带搬迁照报（只搬一块）");
     assert_eq!(
         outcome.reordered.blocks,
@@ -5412,7 +5406,7 @@ fn 搬迁不产诊断且计数逐项不变() {
     let before = model_of(&source);
     let outcome = plan_element_upsert(
         temp.root(),
-        &gate_spec("Desktop.Views.Changes.Flow", GateTier::Off),
+        &summary_spec("Desktop.Views.Changes.Flow", "视图"),
     )
     .expect("同值改档应成功");
 

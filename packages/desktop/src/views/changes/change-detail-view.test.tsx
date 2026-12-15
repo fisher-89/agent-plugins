@@ -104,7 +104,6 @@ const ARCHI_ELEMENTS = [
   {
     fqn: 'App',
     kind: 'package' as const,
-    gate: 'off' as const,
     api: 'declared' as const,
     path: [],
     summary: null,
@@ -118,7 +117,6 @@ const ARCHI_ELEMENTS = [
   {
     fqn: 'App.Auth',
     kind: 'composite' as const,
-    gate: 'strict' as const,
     api: 'declared' as const,
     path: [],
     summary: null,
@@ -231,7 +229,7 @@ function detailIpc(command: string, args: Record<string, unknown> = {}): Promise
     return Promise.resolve(key in artifactResults ? artifactResults[key] : null);
   }
   // 架构页签取数（desktop-archi-canvas 挂载点 B）：archi_graph 回健康图，
-  // archi_module 回元素详情，archi_set_gate 回 null（增量改档）
+  // archi_module 回元素详情
   if (command === 'archi_graph') {
     if (archiReject !== null) return Promise.reject(archiReject);
     return Promise.resolve({
@@ -243,7 +241,6 @@ function detailIpc(command: string, args: Record<string, unknown> = {}): Promise
   if (command === 'archi_module') {
     return Promise.resolve(moduleDetailOf(ARCHI_ELEMENTS[0].fqn));
   }
-  if (command === 'archi_set_gate') return Promise.resolve(null);
   if (command === 'get_change_test_report') {
     if (typeof testReportResult === 'string') return Promise.reject(testReportResult);
     return Promise.resolve(testReportResult);
@@ -3084,14 +3081,6 @@ describe('ChangeDetailView：架构页签（挂载点 B）', () => {
         ),
       ).toBe(true),
     );
-  });
-
-  it('应以 incremental 模式装配画布（抽屉内 gate 可提交）', async () => {
-    renderDetail({ detail: detail({ worktree: 'C:demowt' }) });
-    await waitFor(() => expect(screen.getByTestId('detail-tab-architecture')).toBeTruthy());
-    fireEvent.click(screen.getByTestId('detail-tab-architecture'));
-    await waitFor(() => expect(screen.getByTestId('archi-gate-select')).toBeTruthy());
-    expect(screen.queryByTestId('archi-gate-readonly')).toBeNull();
   });
 
   it('应在架构页签取数失败时呈现错误态且 flow 页签仍可切回', async () => {

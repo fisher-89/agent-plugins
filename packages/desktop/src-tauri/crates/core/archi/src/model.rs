@@ -1,12 +1,12 @@
 //! 格式无关 AST：模型 / 元素 / 关系 / 源区间 / 诊断 / 解析产物。
 //!
-//! 词汇（`ElementKind` / `GateTier` / `DiagnosticKind`）单点在 [`crate::dto`]，
+//! 词汇（`ElementKind` / `DiagnosticKind`）单点在 [`crate::dto`]，
 //! 本模块反向引用——不存在第二份枚举定义。`derive PartialEq`（UI diff 预留）；
 //! 关系级源区间为可选占位（当前只消费行号）。
 
 use std::collections::BTreeMap;
 
-use crate::dto::{ApiStatus, DiagnosticKind, ElementKind, GateTier};
+use crate::dto::{ApiStatus, DiagnosticKind, ElementKind};
 
 /// 聚合后的完整模型（多文件合并，声明序保留）。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -26,7 +26,7 @@ impl Model {
         }
     }
 
-    /// 按 FQN 取元素引用（线性扫描——模型规模按元素数百计；投影、`gate` 写回
+    /// 按 FQN 取元素引用（线性扫描——模型规模按元素数百计；投影、写回
     /// 定位与检索薄条目共用，禁第二份查找实现）。
     pub fn element(&self, fqn: &str) -> Option<&Element> {
         self.elements.iter().find(|element| element.fqn == fqn)
@@ -40,8 +40,6 @@ pub struct Element {
     pub fqn: String,
     /// 元素种类
     pub kind: ElementKind,
-    /// gate 档位（缺省 `off`）
-    pub gate: GateTier,
     /// 接口承诺开关（缺省 `declared`）：`declared` = 断言本模块应有一份
     /// `<models>/<分层目录…>/<叶段>.schema.json`、`none` = 显式无接口面（schema 在盘即违约）。
     ///

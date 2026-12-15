@@ -7,11 +7,6 @@
   "model": {
     "elements": 0,
     "relations": 0,
-    "byGate": {
-      "strict": 0,
-      "warn": 0,
-      "off": 0
-    },
     "structuralErrors": [],
     "warnings": []
   },

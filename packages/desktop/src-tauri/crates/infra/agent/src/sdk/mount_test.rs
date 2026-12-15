@@ -7,7 +7,7 @@
 //!（铸造内容即被测面，替身会掩盖 enum 对拍）。
 
 use agent::{AskMode, FinishSpec, SessionInjections};
-use archi::dto::{ApiStatus, ElementKind, GateTier};
+use archi::dto::{ApiStatus, ElementKind};
 
 use crate::sdk::mount::{
     builtin, definitions, injected, injected_finish, lookup, registry, ToolExec, ToolMount,
@@ -1817,7 +1817,7 @@ fn schema上限与enum全由常量派生() {
         WRITE_LIMITS.relation_api
     );
 
-    // enum 四面：`action`（两处）/ `kind` / `gate` / `api` 逐值等于 `as_str` 序。
+    // enum 三面：`action`（两处）/ `kind` / `api` 逐值等于 `as_str` 序。
     let expected = |values: Vec<&'static str>| serde_json::json!(values);
     let actions = || {
         expected(
@@ -1838,11 +1838,6 @@ fn schema上限与enum全由常量派生() {
         element_properties["kind"]["enum"],
         expected(ElementKind::ALL.iter().map(|kind| kind.as_str()).collect()),
         "kind 四值"
-    );
-    assert_eq!(
-        element_properties["gate"]["enum"],
-        expected(GateTier::ALL.iter().map(|tier| tier.as_str()).collect()),
-        "gate 三值"
     );
     assert_eq!(
         element_properties["api"]["enum"],
@@ -2047,7 +2042,7 @@ fn archi_element参数面逐名覆盖元素字段清单() {
             "写工具自有坐标键 `{coordinate}` 在位"
         );
     }
-    assert_eq!(archi::parse::ELEMENT_FIELD_NAMES.len(), 8, "字段清单仍八项");
+    assert_eq!(archi::parse::ELEMENT_FIELD_NAMES.len(), 7, "字段清单仍七项");
 }
 
 /// 边界（矩阵 2 形态）：未知名查空（`archi_elementx` / 空串）且十九项名字零重复登记。

@@ -4283,7 +4283,6 @@ fn 留白不用编() {
                 trimmed.starts_with("- ")
                     && [
                         "kind = ",
-                        "gate = ",
                         "api = ",
                         "path = ",
                         "entry = ",
@@ -4313,7 +4312,6 @@ fn 三份写权planner零形态长表与零路径模板() {
         for shape in [
             "kind = \"",
             "api = \"",
-            "gate = \"",
             "path = [",
             "entry = \"",
             "doc = \"",
@@ -5628,7 +5626,6 @@ fn 设计规划者入口不编造且零字段形态行() {
         let is_field_row = trimmed.starts_with("- ")
             && [
                 "kind = ",
-                "gate = ",
                 "api = ",
                 "path = ",
                 "entry = ",

@@ -104,7 +104,7 @@ fn report_dir(root: &Path, name: &str) -> PathBuf {
 fn strict_fixture(root: &Path) {
     write_model(
         root,
-        "[element.\"Auth\"]\nkind = \"module\"\ngate = \"off\"\npath = [\"./src/auth/\"]\n\n[element.\"Billing\"]\nkind = \"module\"\ngate = \"strict\"\npath = [\"./src/billing/\"]\n",
+        "[element.\"Auth\"]\nkind = \"module\"\npath = [\"./src/auth/\"]\n\n[element.\"Billing\"]\nkind = \"module\"\npath = [\"./src/billing/\"]\n",
     );
     write(root, "src/auth/token.ts", "export const token = 1;\n");
     write(
@@ -300,7 +300,7 @@ fn warnings档通过() {
     let temp = TempDir::new().expect("建临时目录失败");
     write_model_quiet(
         temp.path(),
-        "[element.\"Auth\"]\nkind = \"module\"\ngate = \"off\"\npath = [\"./src/auth/\"]\n\n[element.\"Billing\"]\nkind = \"module\"\ngate = \"warn\"\npath = [\"./src/billing/\"]\n",
+        "[element.\"Auth\"]\nkind = \"module\"\npath = [\"./src/auth/\"]\n\n[element.\"Billing\"]\nkind = \"module\"\npath = [\"./src/billing/\"]\n",
     );
     write(
         temp.path(),
@@ -533,10 +533,10 @@ fn 反馈文本有界() {
     let mut model = String::new();
     for index in 0..12 {
         model.push_str(&format!(
-            "[element.\"Source{index}\"]\nkind = \"module\"\ngate = \"strict\"\npath = [\"./src/s{index}/\"]\n\n"
+            "[element.\"Source{index}\"]\nkind = \"module\"\npath = [\"./src/s{index}/\"]\n\n"
         ));
         model.push_str(&format!(
-            "[element.\"Target{index}\"]\nkind = \"module\"\ngate = \"off\"\npath = [\"./src/t{index}/\"]\n\n"
+            "[element.\"Target{index}\"]\nkind = \"module\"\npath = [\"./src/t{index}/\"]\n\n"
         ));
     }
     write_model(temp.path(), &model);
@@ -932,7 +932,7 @@ fn 超长单条message() {
     write_model(
         temp.path(),
         &format!(
-            "[element.\"Auth\"]\nkind = \"module\"\ngate = \"off\"\npath = [\"./src/auth/\"]\n\n[element.\"{long_fqn}\"]\nkind = \"module\"\ngate = \"strict\"\npath = [\"./src/long/\"]\n"
+            "[element.\"Auth\"]\nkind = \"module\"\npath = [\"./src/auth/\"]\n\n[element.\"{long_fqn}\"]\nkind = \"module\"\npath = [\"./src/long/\"]\n"
         ),
     );
     write(
@@ -1032,7 +1032,7 @@ fn 生产路径fault恒None且零进程() {
     let warnings = TempDir::new().expect("建临时目录失败");
     write_model(
         warnings.path(),
-        "[element.\"Auth\"]\nkind = \"module\"\ngate = \"off\"\npath = [\"./src/auth/\"]\n\n[element.\"Billing\"]\nkind = \"module\"\ngate = \"warn\"\npath = [\"./src/billing/\"]\n",
+        "[element.\"Auth\"]\nkind = \"module\"\npath = [\"./src/auth/\"]\n\n[element.\"Billing\"]\nkind = \"module\"\npath = [\"./src/billing/\"]\n",
     );
     write(
         warnings.path(),
@@ -1290,33 +1290,20 @@ fn declared_chain_model(fqn: &str, element_root: &str, api: &str) -> String {
     for (index, _segment) in segments.iter().enumerate() {
         let prefix = segments[..=index].join(".");
         let last = index + 1 == segments.len();
-        let (kind, gate, path, api_line, entry_line) = if last {
+        let (kind, path, api_line, entry_line) = if last {
             (
                 "module",
-                "warn",
                 format!("[\"{element_root}\"]"),
                 format!("api = \"{api}\"\n"),
                 format!("entry = \"{element_root}src/lib.rs\"\n"),
             )
         } else if index == 0 {
-            (
-                "package",
-                "off",
-                "[]".to_owned(),
-                String::new(),
-                String::new(),
-            )
+            ("package", "[]".to_owned(), String::new(), String::new())
         } else {
-            (
-                "composite",
-                "off",
-                "[]".to_owned(),
-                String::new(),
-                String::new(),
-            )
+            ("composite", "[]".to_owned(), String::new(), String::new())
         };
         model.push_str(&format!(
-            "[element.\"{prefix}\"]\nkind = \"{kind}\"\ngate = \"{gate}\"\n{api_line}{entry_line}path = {path}\n\n"
+            "[element.\"{prefix}\"]\nkind = \"{kind}\"\n{api_line}{entry_line}path = {path}\n\n"
         ));
     }
     model
@@ -1908,7 +1895,7 @@ fn warn档判据不阻断门禁() {
     write_model(
         temp.path(),
         &format!(
-            "{}\n[element.\"{pending}\"]\nkind = \"module\"\ngate = \"warn\"\nentry = \"none\"\npath = [\"crates/infra/pending/\"]\n",
+            "{}\n[element.\"{pending}\"]\nkind = \"module\"\nentry = \"none\"\npath = [\"crates/infra/pending/\"]\n",
             declared_chain_model(pilot, "crates/infra/archi/", "declared"),
         ),
     );
@@ -1971,7 +1958,7 @@ path = []
     );
     for index in 0..44 {
         model.push_str(&format!(
-            "[element.\"App.Core.E{index:02}\"]\nkind = \"module\"\ngate = \"warn\"\npath = [\"src/e{index:02}/\"]\n\n"
+            "[element.\"App.Core.E{index:02}\"]\nkind = \"module\"\npath = [\"src/e{index:02}/\"]\n\n"
         ));
         write(
             temp.path(),
@@ -1980,7 +1967,7 @@ path = []
         );
     }
     model.push_str(
-        "[element.\"App.Core.Pilot\"]\nkind = \"module\"\ngate = \"warn\"\n\
+        "[element.\"App.Core.Pilot\"]\nkind = \"module\"\n\
          entry = \"src/pilot/src/lib.rs\"\npath = [\"src/pilot/\"]\n\n",
     );
     write_model(temp.path(), &model);
@@ -2075,7 +2062,7 @@ fn 全量模式三态passed派生() {
     let warnings = TempDir::new().expect("建临时目录失败");
     write_model_quiet(
         warnings.path(),
-        "[element.\"Auth\"]\nkind = \"module\"\ngate = \"off\"\npath = [\"./src/auth/\"]\n\n[element.\"Billing\"]\nkind = \"module\"\ngate = \"warn\"\npath = [\"./src/billing/\"]\n",
+        "[element.\"Auth\"]\nkind = \"module\"\npath = [\"./src/auth/\"]\n\n[element.\"Billing\"]\nkind = \"module\"\npath = [\"./src/billing/\"]\n",
     );
     write(
         warnings.path(),
@@ -2285,8 +2272,8 @@ fn run_generate(root: &Path, cancel: CancelFlag) -> Result<ArtifactGenerateOutco
 fn renderable_fixture(root: &Path) {
     write_model(
         root,
-        "[element.\"App\"]\nkind = \"package\"\ngate = \"off\"\npath = []\n\n\
-[element.\"App.Widget\"]\nkind = \"module\"\ngate = \"warn\"\napi = \"declared\"\n\
+        "[element.\"App\"]\nkind = \"package\"\npath = []\n\n\
+[element.\"App.Widget\"]\nkind = \"module\"\napi = \"declared\"\n\
 entry = \"src/widget/src/lib.rs\"\npath = [\"src/widget/\"]\n",
     );
     write(root, "src/widget/src/lib.rs", "pub fn run() {}\n");
@@ -2333,8 +2320,8 @@ fn write_typed_schema(root: &Path, fqn: &str) {
 fn generated_fixture(root: &Path) {
     write_model(
         root,
-        "[element.\"App\"]\nkind = \"package\"\ngate = \"off\"\npath = []\n\n\
-[element.\"App.Widget\"]\nkind = \"module\"\ngate = \"warn\"\napi = \"declared\"\n\
+        "[element.\"App\"]\nkind = \"package\"\npath = []\n\n\
+[element.\"App.Widget\"]\nkind = \"module\"\napi = \"declared\"\n\
 entry = \"src/widget/src/lib.rs\"\npath = [\"src/widget/\"]\n",
     );
     write(root, "src/widget/src/lib.rs", "pub fn run() {}\n");
@@ -2349,8 +2336,8 @@ fn declared_entry_fixture(root: &Path) -> &'static str {
     let entry = "src/widget/src/lib.rs";
     write_model(
         root,
-        "[element.\"App\"]\nkind = \"package\"\ngate = \"off\"\npath = []\n\n\
-[element.\"App.Widget\"]\nkind = \"module\"\ngate = \"warn\"\napi = \"declared\"\n\
+        "[element.\"App\"]\nkind = \"package\"\npath = []\n\n\
+[element.\"App.Widget\"]\nkind = \"module\"\napi = \"declared\"\n\
 entry = \"src/widget/src/lib.rs\"\npath = [\"src/widget/\"]\n",
     );
     write_typed_schema(root, "App.Widget");
@@ -2360,12 +2347,11 @@ entry = \"src/widget/src/lib.rs\"\npath = [\"src/widget/\"]\n",
 /// 重渲染工作区（200 个元素，各自入口在盘 + 有内容的接口定义）：渲染阶段的耗时足以让并发
 /// 的取消置位落在渲染之后（即「写盘前」那次判据的观测窗口）。
 fn bulk_fixture(root: &Path) {
-    let mut model =
-        String::from("[element.\"App\"]\nkind = \"package\"\ngate = \"off\"\npath = []\n\n");
+    let mut model = String::from("[element.\"App\"]\nkind = \"package\"\npath = []\n\n");
     for index in 0..200 {
         let fqn = format!("App.M{index:03}");
         model.push_str(&format!(
-            "[element.\"{fqn}\"]\nkind = \"module\"\ngate = \"off\"\napi = \"declared\"\n\
+            "[element.\"{fqn}\"]\nkind = \"module\"\napi = \"declared\"\n\
 entry = \"src/m{index:03}/src/lib.rs\"\npath = [\"src/m{index:03}/\"]\n\n"
         ));
         write(
@@ -2520,7 +2506,7 @@ fn local_artifact_generate坏模型折叠成一条诊断() {
     // 子元素已声明而祖先缺失 ⇒ `elements_of` 的结构诊断（fail-closed）
     write_model(
         root,
-        "[element.\"App.Core.Widget\"]\nkind = \"module\"\ngate = \"warn\"\npath = [\"src/widget/\"]\n",
+        "[element.\"App.Core.Widget\"]\nkind = \"module\"\npath = [\"src/widget/\"]\n",
     );
 
     let outcome = run_generate(root, CancelFlag::never()).expect("runner 恒 Ok（诊断折叠）");
@@ -3257,9 +3243,9 @@ fn 生成runner重复根折叠一条诊断() {
     let temp = TempDir::new().expect("建临时目录失败");
     write_model(
         temp.path(),
-        "[element.\"App\"]\nkind = \"package\"\ngate = \"off\"\npath = []\n\n\
-         [element.\"App.Widget\"]\nkind = \"module\"\ngate = \"warn\"\npath = [\"src/shared/\"]\n\n\
-         [element.\"App.Gadget\"]\nkind = \"module\"\ngate = \"warn\"\npath = [\"./src/shared/\"]\n",
+        "[element.\"App\"]\nkind = \"package\"\npath = []\n\n\
+         [element.\"App.Widget\"]\nkind = \"module\"\npath = [\"src/shared/\"]\n\n\
+         [element.\"App.Gadget\"]\nkind = \"module\"\npath = [\"./src/shared/\"]\n",
     );
     write(temp.path(), "src/shared/src/lib.rs", "pub fn run() {}\n");
 

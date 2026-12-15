@@ -42,11 +42,11 @@ use std::path::{Path, PathBuf};
 use foundation::cancel::CancelFlag;
 use sha2::{Digest, Sha256};
 
-use crate::dto::{self, GateTier};
+use crate::dto;
 use crate::scan::{self, DependencyEdge, ScanInput};
 use report::{
     ApiFindingSeverity, ArchiDriftModel, ArchiDriftOccurrence, ArchiDriftSuppressedEntry,
-    ArchiExcludedFile, ArchiGateCount, ArchiScanReport, ArchiUnresolvedFile, REPORT_VERSION,
+    ArchiExcludedFile, ArchiScanReport, ArchiUnresolvedFile, REPORT_VERSION,
 };
 
 /// 报告结构短名（spec Module Contract 的 `Report`；线面名带 `Archi` 前缀是
@@ -128,7 +128,6 @@ pub fn check(input: CheckInput<'_>) -> Result<Report, CheckError> {
                     kind: ArchiDriftKind::NoPath,
                     from: Some(element.fqn.clone()),
                     to: None,
-                    gate: Some(element.gate),
                     message: format!(
                         "元素 {} 未声明 path（不参与归属；依赖提取会把它视作无主）",
                         element.fqn
@@ -144,7 +143,6 @@ pub fn check(input: CheckInput<'_>) -> Result<Report, CheckError> {
                     kind: ArchiDriftKind::ApiWithoutPath,
                     from: Some(element.fqn.clone()),
                     to: None,
-                    gate: Some(element.gate),
                     message: format!(
                         "元素 {}（kind = {}）的 api = declared 而 path 为空：接口面不在判据射程（不校验、不渲染、不进判据）——派生落点 {} 即便在盘也从未被读取；补一条 path 让接口面进射程，或把 api 改为 none",
                         element.fqn,
@@ -169,7 +167,6 @@ pub fn check(input: CheckInput<'_>) -> Result<Report, CheckError> {
                 kind: ArchiDriftKind::PathNotFound,
                 from: Some(element.fqn.clone()),
                 to: None,
-                gate: Some(element.gate),
                 message: format!(
                     "元素 {} 的 path 指向不存在的目录 / 文件：{path}",
                     element.fqn
@@ -213,12 +210,6 @@ pub fn check(input: CheckInput<'_>) -> Result<Report, CheckError> {
         .iter()
         .map(|relation| (relation.from.clone(), relation.to.clone()))
         .collect();
-    // `gate` 只作条目的事实投影（零定级语义）
-    let gates: BTreeMap<&str, GateTier> = graph
-        .elements
-        .iter()
-        .map(|element| (element.fqn.as_str(), element.gate))
-        .collect();
     let mut buckets: BTreeMap<(String, String), Vec<&DependencyEdge>> = BTreeMap::new();
     for edge in &outcome.edges {
         buckets
@@ -252,14 +243,12 @@ pub fn check(input: CheckInput<'_>) -> Result<Report, CheckError> {
             continue;
         }
         let occurrences = occurrences_of(edges);
-        let gate = gates.get(from.as_str()).copied();
         // 目标未建模：归因不明 → warning（MUST NOT 记 error）
         if !known.contains(to) {
             warnings.push(ArchiDriftEntry {
                 kind: ArchiDriftKind::UndeclaredDependency,
                 from: Some(from.clone()),
                 to: Some(to.clone()),
-                gate,
                 message: format!("未声明依赖（目标未建模，归因不明）：{from} → {to}"),
                 occurrences,
             });
@@ -269,7 +258,6 @@ pub fn check(input: CheckInput<'_>) -> Result<Report, CheckError> {
             kind: ArchiDriftKind::UndeclaredDependency,
             from: Some(from.clone()),
             to: Some(to.clone()),
-            gate,
             message: format!("未声明依赖：{from} → {to}（{} 处命中）", edges.len()),
             occurrences,
         });
@@ -318,7 +306,6 @@ pub fn check(input: CheckInput<'_>) -> Result<Report, CheckError> {
                 kind: ArchiDriftKind::UnfulfilledDeclaration,
                 from: Some(from.clone()),
                 to: Some(to.clone()),
-                gate: gates.get(from.as_str()).copied(),
                 message,
                 occurrences: Vec::new(),
             },
@@ -343,7 +330,6 @@ pub fn check(input: CheckInput<'_>) -> Result<Report, CheckError> {
             .find(|contract| contract.fqn == relation.to);
         let used = edge_used_for(edges, contract);
         let buckets = api_buckets_by_kind(&relation.apis, &relation.types, &used.apis, &used.types);
-        let gate = gates.get(relation.from.as_str()).copied();
         for (names, list) in [
             (&buckets.undeclared_apis, "apis"),
             (&buckets.undeclared_types, "types"),
@@ -355,7 +341,6 @@ pub fn check(input: CheckInput<'_>) -> Result<Report, CheckError> {
                 kind: ArchiDriftKind::UndeclaredApi,
                 from: Some(relation.from.clone()),
                 to: Some(relation.to.clone()),
-                gate,
                 message: format!(
                     "用了没声明（{}依赖）：{} → {} 的 import 用了 {list} 之外的名字（{}）；{} 处命中",
                     if list == "apis" { "值" } else { "类型" },
@@ -377,7 +362,6 @@ pub fn check(input: CheckInput<'_>) -> Result<Report, CheckError> {
                 kind: ArchiDriftKind::GlobImport,
                 from: Some(relation.from.clone()),
                 to: Some(relation.to.clone()),
-                gate,
                 message: format!(
                     "名字不可判：{} → {} 的 import 含 glob / namespace / `export *`（{} 处）——\
                      依赖粒度无法界定（glob 可能用到任意目标导出名）；请改具名 import，\
@@ -434,7 +418,6 @@ pub fn check(input: CheckInput<'_>) -> Result<Report, CheckError> {
                     kind: ArchiDriftKind::UnusedDeclaration,
                     from: Some(relation.from.clone()),
                     to: Some(relation.to.clone()),
-                    gate,
                     message,
                     occurrences: Vec::new(),
                 },
@@ -514,7 +497,6 @@ fn path_range_entries(
                         kind: ArchiDriftKind::SiblingOverlap,
                         from: Some(left.fqn.clone()),
                         to: Some(right.fqn.clone()),
-                        gate: Some(left.gate),
                         message: format!(
                             "同级范围交叉：{} 与 {} 的 path 互相包含（{} vs {}）——同级 path 范围 MUST 互不包含（含相等），否则「哪一块归谁」只能靠最长前缀裁决",
                             left.fqn,
@@ -544,7 +526,6 @@ fn path_range_entries(
                 kind: ArchiDriftKind::AncestorContainment,
                 from: Some(element.fqn.clone()),
                 to: Some(ancestor.fqn.clone()),
-                gate: Some(element.gate),
                 message: format!(
                     "子范围越界：{} 的 path 未严格落在最近持 path 祖先 {} 之内（{} ⊄ {}）——子范围 MUST 被祖先范围严格包含（相等不算）",
                     element.fqn,
@@ -701,24 +682,15 @@ fn derive_status(
     ArchiCheckStatus::Clean
 }
 
-/// 模型面事实装配（元素 / 关系计数 + gate 分布 + 结构诊断 + 模型警告）。
+/// 模型面事实装配（元素 / 关系计数 + 结构诊断 + 模型警告）。
 fn model_section(
     graph: &dto::ArchiGraph,
     warnings: Vec<ArchiDriftEntry>,
     structural_errors: Vec<dto::ArchiDiagnostic>,
 ) -> ArchiDriftModel {
-    let mut by_gate = ArchiGateCount::default();
-    for element in &graph.elements {
-        match element.gate {
-            GateTier::Strict => by_gate.strict += 1,
-            GateTier::Warn => by_gate.warn += 1,
-            GateTier::Off => by_gate.off += 1,
-        }
-    }
     ArchiDriftModel {
         elements: graph.elements.len() as u32,
         relations: graph.relations.len() as u32,
-        by_gate,
         structural_errors,
         warnings,
     }
@@ -735,7 +707,6 @@ fn skipped_report(input: &CheckInput<'_>, timestamp: String, model_hash: String)
         model: ArchiDriftModel {
             elements: 0,
             relations: 0,
-            by_gate: ArchiGateCount::default(),
             structural_errors: Vec::new(),
             warnings: Vec::new(),
         },

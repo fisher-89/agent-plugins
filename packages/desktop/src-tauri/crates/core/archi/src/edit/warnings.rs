@@ -13,7 +13,7 @@
 //! **降噪不变式**：`action = upsert` 时 `kind` 集合 ⊆ 由 `changed` 诱发的集合
 //! （`created` 视为全字段）——`noPath` / `pathNotFound` / `duplicatePath` 只由 `path`
 //! （或 `kind` / `entry`）诱发；`apiUnexpected` 只由 `api` 诱发；`docMissing` 只由
-//! `created` 诱发（派生 md 的存在性与字段值无关）；**只改 `summary` / `gate` /
+//! `created` 诱发（派生 md 的存在性与字段值无关）；**只改 `summary` /
 //! `metadata` / `doc` ⇒ 恒空**。删除动作只允许孤儿接口文件一条（由动作本身解释）。
 //!
 //! **第 6 条与装载期共用同一个诊断词**（`duplicatePath`）：写面 `warn` 只提示，下一次

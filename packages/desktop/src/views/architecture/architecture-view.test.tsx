@@ -97,7 +97,6 @@ function element(fqn: string): ArchiElement {
   return {
     fqn,
     kind: 'module',
-    gate: 'off',
     api: 'declared',
     path: [],
     summary: null,
@@ -413,24 +412,12 @@ describe('ArchitectureView：会话取数与刷新语义', () => {
 });
 
 describe('ArchitectureView：画布零放宽（AC-9）', () => {
-  it('full 模式：readonly 文案逐字、无改档控件、零 archi_set_gate', async () => {
-    await mountView();
-
-    await waitFor(() => expect(screen.getByTestId('archi-gate-readonly')).toBeTruthy());
-    expect(screen.getByTestId('archi-gate-readonly').textContent).toContain(
-      '改档需要开一个 change',
-    );
-    expect(screen.queryByTestId('archi-gate-select')).toBeNull();
-    expect(screen.queryByTestId('archi-gate-submit')).toBeNull();
-    expect(countOf('archi_set_gate')).toBe(0);
-  });
-
   it('写后不自动刷新：面板侧发送并收口后 archi_graph 零重发，假计时器 120s 亦零新增', async () => {
     await mountView();
     await expandChatPanel();
 
     fireEvent.change(screen.getByTestId('archi-chat-prompt'), {
-      target: { value: '把 Auth 的 gate 抬到 strict' },
+      target: { value: '把 Auth 的摘要改一下' },
     });
     await act(async () => {
       fireEvent.click(screen.getByTestId('archi-chat-send'));
@@ -488,7 +475,6 @@ describe('ArchitectureView：root / 停摆诊断', () => {
     await mountView(null);
 
     expect(countOf('archi_graph')).toBe(0);
-    expect(countOf('archi_set_gate')).toBe(0);
     expect(screen.getByTestId('archi-canvas-empty')).toBeTruthy();
     expect(screen.getByTestId('archi-chat-rail')).toBeTruthy();
 
@@ -519,7 +505,7 @@ describe('ArchitectureView：root / 停摆诊断', () => {
     expect(rows[0].textContent).toContain('.dev-team/architecture/graph/model/02-bad.toml:7');
     expect(rows[0].textContent).toContain('missingField');
     expect(
-      screen.getByTestId('archi-canvas').querySelector('[data-testid="archi-gate-readonly"]'),
+      screen.getByTestId('archi-canvas').querySelector('[data-testid="archi-drawer"]'),
       '停摆态零图数据（抽屉 / 节点全缺席）',
     ).toBeNull();
   });

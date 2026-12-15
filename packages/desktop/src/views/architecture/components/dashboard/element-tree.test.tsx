@@ -10,7 +10,6 @@ function element(fqn: string, mark: ArchiElement['mark'] = 'none'): ArchiElement
   return {
     fqn,
     kind: 'module',
-    gate: 'off',
     api: 'declared',
     path: [],
     summary: null,

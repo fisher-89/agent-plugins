@@ -3,15 +3,10 @@
   "timestamp": "<timestamp>",
   "root": "<root>",
   "change": "api-declared-not-used",
-  "modelHash": "sha256:5038843da2e37a9d377a31af712d08e84b2537b5627ab5c4ecec8af757bc2f3a",
+  "modelHash": "sha256:0f0504bd18512602ec20cda501ad5c0b61bfcf58ef249c8ca1f8d96705ac11a1",
   "model": {
     "elements": 3,
     "relations": 1,
-    "byGate": {
-      "strict": 2,
-      "warn": 0,
-      "off": 1
-    },
     "structuralErrors": [],
     "warnings": []
   },
@@ -40,7 +35,6 @@
       "kind": "unusedDeclaration",
       "from": "App.Consumer",
       "to": "App.Api",
-      "gate": "strict",
       "message": "声明没用：App.Consumer → App.Api 的 apis 中 SessionPanel 未出现在扫描事实里——可能已不再依赖，也可能名字写错或该依赖以宏展开 / 内联限定路径等扫描看不见的形态存在（本对无 import 时另有 unfulfilledDeclaration 一条）",
       "occurrences": []
     }

@@ -223,10 +223,6 @@
           "type": "string",
           "description": "元素种类线格式词（`package` / `module` / `composite`）。"
         },
-        "gate": {
-          "type": "string",
-          "description": "门禁档位线格式词（`off` / `warn` / `strict`）。"
-        },
         "summary": {
           "type": [
             "string",
@@ -293,7 +289,6 @@
       "required": [
         "fqn",
         "kind",
-        "gate",
         "summary",
         "modelFile",
         "modelLine",

@@ -478,10 +478,10 @@ fn 解析关系拼错键api仍unknown_field() {
     );
 }
 
-/// 回归：`ELEMENT_FIELD_NAMES` 仍八项且 `types` 不在其中（`types` 只属 `[[relation]]`）。
+/// 回归：`ELEMENT_FIELD_NAMES` 仍七项且 `types` 不在其中（`types` 只属 `[[relation]]`）。
 #[test]
-fn 元素字段面仍八项且types不在其中() {
-    assert_eq!(ELEMENT_FIELD_NAMES.len(), 8, "元素字段面仍八项");
+fn 元素字段面仍七项且types不在其中() {
+    assert_eq!(ELEMENT_FIELD_NAMES.len(), 7, "元素字段面仍七项");
     assert!(
         !ELEMENT_FIELD_NAMES.contains(&"types"),
         "`types` 不进元素字段面：{ELEMENT_FIELD_NAMES:?}"

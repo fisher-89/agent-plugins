@@ -23,7 +23,7 @@ use crate::api::extract;
 use crate::api::paths;
 use crate::drift::fact::ElementFacts;
 use crate::drift::report::{ArchiApiFinding, ArchiApiFindingKind};
-use crate::dto::{ApiStatus, ArchiElement, ElementKind, GateTier, NodeMark};
+use crate::dto::{ApiStatus, ArchiElement, ElementKind, NodeMark};
 
 use super::{
     api_ref, bootstrap, check, findings, load_contracts, meta, render_all, ApiCheckInput, ApiError,
@@ -188,9 +188,7 @@ pub(crate) fn declare_ancestors(model: &str) -> String {
     for fqn in ordered {
         // 祖先一律补成纯分组容器：`composite` 的空 `path` 是标准形态（不产 `noPath`）。
         let kind = "composite";
-        output = format!(
-            "{output}\n[element.\"{fqn}\"]\nkind = \"{kind}\"\ngate = \"off\"\npath = []\n"
-        );
+        output = format!("{output}\n[element.\"{fqn}\"]\nkind = \"{kind}\"\npath = []\n");
     }
     output
 }
@@ -341,7 +339,6 @@ fn element(fqn: &str, paths: &[&str]) -> ArchiElement {
     ArchiElement {
         fqn: fqn.to_owned(),
         kind: ElementKind::Module,
-        gate: GateTier::Warn,
         api: ApiStatus::Declared,
         entry: None,
         path: paths.iter().map(|path| (*path).to_owned()).collect(),
@@ -645,7 +642,6 @@ fn load_contracts坏契约即报错() {
         temp.write_model(&format!(
             "[element.\"{fqn}\"]
 kind = \"module\"
-gate = \"warn\"
 path = [\"crates/infra/archi/\"]
 "
         ));
@@ -923,7 +919,7 @@ fn render_all只出两类生成物() {
     temp.write_model(
         "[element.\"App.Backend.Infra.ArchiRuntime\"]\n\
          kind = \"module\"\n\
-         gate = \"warn\"\n\
+         \
          entry = \"crates/infra/archi/src/lib.rs\"\n\
          path = [\"crates/infra/archi/\"]\n",
     );
@@ -978,9 +974,9 @@ fn render_all只出两类生成物() {
 fn render_all深层透传模块路径() {
     let temp = TempDir::new("render-all-depth2");
     temp.write_model(
-        "[element.\"App.Mod\"]\nkind = \"module\"\ngate = \"warn\"\n\
+        "[element.\"App.Mod\"]\nkind = \"module\"\n\
          entry = \"crates/app/src/api/mod.rs\"\npath = [\"crates/app/src/api/\"]\n\n\
-         [element.\"App.Mod.Sub\"]\nkind = \"module\"\ngate = \"warn\"\n\
+         [element.\"App.Mod.Sub\"]\nkind = \"module\"\n\
          entry = \"crates/app/src/api/drift/mod.rs\"\npath = [\"crates/app/src/api/drift/\"]\n",
     );
     temp.write_pair_schema(
@@ -1088,13 +1084,13 @@ fn render_all建emit_target的两次求值() {
     let frontend = "App.Frontend.Views.Welcome";
     let no_entry = "App.Core.NoEntry";
     temp.write_model(&format!(
-        "[element.\"{backend}\"]\nkind = \"module\"\ngate = \"warn\"\n\
+        "[element.\"{backend}\"]\nkind = \"module\"\n\
          entry = \"crates/infra/archi/src/lib.rs\"\n\
          path = [\"crates/infra/archi/\"]\n\n\
-         [element.\"{frontend}\"]\nkind = \"module\"\ngate = \"warn\"\n\
+         [element.\"{frontend}\"]\nkind = \"module\"\n\
          entry = \"views/welcome-view.tsx\"\n\
          path = [\"views/welcome-view.tsx\"]\n\n\
-         [element.\"{no_entry}\"]\nkind = \"module\"\ngate = \"warn\"\n\
+         [element.\"{no_entry}\"]\nkind = \"module\"\n\
          path = [\"crates/core/no-entry/\"]\n"
     ));
 
@@ -1255,7 +1251,6 @@ fn render_all零dummy元素构造() {
     temp.write_model(
         "[element.\"App.Core.Container\"]
 kind = \"module\"
-gate = \"warn\"
 path = []
 ",
     );
@@ -1290,7 +1285,6 @@ fn render_all零内容不生成i() {
     temp.write_model(
         "[element.\"App.Backend.Core.Agent\"]
 kind = \"module\"
-gate = \"warn\"
 path = [\"crates/core/agent/\"]
 ",
     );
@@ -1325,12 +1319,10 @@ fn render_all无可用入口不产生成物() {
     temp.write_model(&format!(
         "[element.\"{absent}\"]
 kind = \"module\"
-gate = \"warn\"
 path = [\"crates/core/no-entry/\"]
 
          [element.\"{not_on_disk}\"]
 kind = \"module\"
-gate = \"warn\"
 entry = \"crates/core/gone/src/lib.rs\"
 path = [\"crates/core/gone/\"]
 "
@@ -1385,7 +1377,7 @@ fn render_all的目录型根落点() {
     let temp = TempDir::new("render-all-subdir-module");
     let fqn = "App.Backend.Core.Agent";
     temp.write_model(&format!(
-        "[element.\"{fqn}\"]\nkind = \"module\"\ngate = \"warn\"\n\
+        "[element.\"{fqn}\"]\nkind = \"module\"\n\
          entry = \"src/mod/mod.rs\"\npath = [\"src/mod/\"]\n"
     ));
     temp.write_pair(fqn);
@@ -1432,7 +1424,7 @@ fn render_all多根元素由声明入口派生落点() {
     let fqn = "App.Frontend.App";
     let paths_declared = ["app.tsx", "app.css", "main.ts"];
     temp.write_model(&format!(
-        "[element.\"{fqn}\"]\nkind = \"module\"\ngate = \"warn\"\n\
+        "[element.\"{fqn}\"]\nkind = \"module\"\n\
          entry = \"app.tsx\"\npath = [\"app.tsx\", \"app.css\", \"main.ts\"]\n"
     ));
     temp.write_pair(fqn);
@@ -1523,7 +1515,7 @@ fn render_all幂等() {
     let temp = TempDir::new("render-all-idempotent");
     temp.write_model(
         "[element.\"App.Backend.Infra.ArchiRuntime\"]\n\
-         kind = \"module\"\ngate = \"warn\"\n\
+         kind = \"module\"\n\
          entry = \"crates/infra/archi/src/lib.rs\"\n\
          path = [\"crates/infra/archi/\"]\n",
     );
@@ -1572,7 +1564,7 @@ fn 结构诊断下render_all与bootstrap拒绝生成() {
     temp.write(
         ".dev-team/architecture/graph/model/01-test.toml",
         &format!(
-            "[element.\"{fqn}\"]\nkind = \"module\"\ngate = \"warn\"\n\
+            "[element.\"{fqn}\"]\nkind = \"module\"\n\
              path = [\"crates/infra/archi/\"]\n"
         ),
     );
@@ -1806,7 +1798,7 @@ fn bootstrap只出字符串() {
     let temp = TempDir::new("bootstrap-no-write");
     let fqn = "App.Core.Alpha";
     temp.write_model(&format!(
-        "[element.\"{fqn}\"]\nkind = \"module\"\ngate = \"warn\"\n\
+        "[element.\"{fqn}\"]\nkind = \"module\"\n\
          entry = \"src/alpha/src/lib.rs\"\npath = [\"src/alpha/\"]\n"
     ));
     temp.write(
@@ -1820,7 +1812,7 @@ fn bootstrap只出字符串() {
 
     let no_entry = "App.Core.NoEntry";
     temp.write_model(&format!(
-        "[element.\"{no_entry}\"]\nkind = \"module\"\ngate = \"warn\"\npath = [\"src/missing/\"]\n"
+        "[element.\"{no_entry}\"]\nkind = \"module\"\npath = [\"src/missing/\"]\n"
     ));
     let error = bootstrap(temp.root(), no_entry).expect_err("无入口应报错");
     assert!(
@@ -1842,7 +1834,7 @@ fn 双草稿可直接落盘() {
     let temp = TempDir::new("bootstrap-drafts");
     let fqn = "App.Core.Alpha";
     temp.write_model(&format!(
-        "[element.\"{fqn}\"]\nkind = \"module\"\ngate = \"warn\"\n\
+        "[element.\"{fqn}\"]\nkind = \"module\"\n\
          entry = \"src/alpha/src/lib.rs\"\npath = [\"src/alpha/\"]\n"
     ));
     temp.write(
@@ -1913,7 +1905,7 @@ fn bootstrap不把成员起草成模块op() {
     let temp = TempDir::new("bootstrap-member-owner");
     let ts_fqn = "App.Frontend.Widget";
     temp.write_model(&format!(
-        "[element.\"{ts_fqn}\"]\nkind = \"module\"\ngate = \"warn\"\n\
+        "[element.\"{ts_fqn}\"]\nkind = \"module\"\n\
          entry = \"views/widget/index.ts\"\npath = [\"views/widget/\"]\n"
     ));
     temp.write(
@@ -1941,7 +1933,7 @@ fn bootstrap不把成员起草成模块op() {
 
     let rust_fqn = "App.Core.Gadget";
     temp.write_model(&format!(
-        "[element.\"{rust_fqn}\"]\nkind = \"module\"\ngate = \"warn\"\n\
+        "[element.\"{rust_fqn}\"]\nkind = \"module\"\n\
          entry = \"src/gadget/src/lib.rs\"\npath = [\"src/gadget/\"]\n"
     ));
     temp.write(
@@ -1969,7 +1961,7 @@ fn 留白写空schema() {
     let temp = TempDir::new("bootstrap-empty");
     let fqn = "App.Core.Empty";
     temp.write_model(&format!(
-        "[element.\"{fqn}\"]\nkind = \"module\"\ngate = \"warn\"\n\
+        "[element.\"{fqn}\"]\nkind = \"module\"\n\
          entry = \"src/empty/src/lib.rs\"\npath = [\"src/empty/\"]\n"
     ));
     temp.write("src/empty/src/lib.rs", "fn private() {}\n");
@@ -2037,7 +2029,7 @@ fn bootstrap元素面异常() {
     let temp = TempDir::new("bootstrap-element-errors");
     let fqn = "App.Core.Alpha";
     temp.write_model(&format!(
-        "[element.\"{fqn}\"]\nkind = \"module\"\ngate = \"warn\"\npath = [\"src/alpha/\"]\n"
+        "[element.\"{fqn}\"]\nkind = \"module\"\npath = [\"src/alpha/\"]\n"
     ));
     temp.write("src/alpha/src/lib.rs", "pub fn a() {}\n");
 
@@ -2063,12 +2055,10 @@ fn bootstrap两态失败文案() {
     temp.write_model(&format!(
         "[element.\"{absent}\"]
 kind = \"module\"
-gate = \"warn\"
          path = [\"crates/core/absent/\"]
 
          [element.\"{disabled}\"]
 kind = \"module\"
-gate = \"warn\"
          entry = \"none\"
 path = [\"crates/core/disabled/\"]
 "
@@ -2105,7 +2095,6 @@ fn bootstrap入口不在盘与元素面形态非法文案可判() {
     temp.write_model(
         "[element.\"App.Core.NotOnDisk\"]
 kind = \"module\"
-gate = \"warn\"
          entry = \"src/alpha/missing.rs\"
 path = [\"src/alpha/\"]
 ",
@@ -2159,7 +2148,7 @@ fn api_ref_declared三路径() {
     let fqn = "App.Backend.Infra.ArchiRuntime";
     temp.write_pair(fqn);
     temp.write_model(&format!(
-        "[element.\"{fqn}\"]\nkind = \"module\"\ngate = \"warn\"\n\
+        "[element.\"{fqn}\"]\nkind = \"module\"\n\
          entry = \"crates/infra/archi/src/lib.rs\"\n\
          path = [\"crates/infra/archi/\"]\n"
     ));
@@ -2214,7 +2203,7 @@ fn api_ref两形态同源() {
     let fqn = "App.Backend.Infra.ArchiRuntime";
     temp.write_pair(fqn);
     temp.write_model(&format!(
-        "[element.\"{fqn}\"]\nkind = \"module\"\ngate = \"warn\"\n\
+        "[element.\"{fqn}\"]\nkind = \"module\"\n\
          entry = \"crates/infra/archi/src/lib.rs\"\n\
          path = [\"crates/infra/archi/\"]\n"
     ));
@@ -2251,7 +2240,7 @@ fn api_ref元素缺席仍报契约事实() {
     // ① 元素缺席：模型只声明另一元素（其入口落盘 ⇒ 模型可读、正常面不受影响）
     let temp = TempDir::new("api-ref-element-absent");
     temp.write_model(&format!(
-        "[element.\"{declared_fqn}\"]\nkind = \"module\"\ngate = \"warn\"\n\
+        "[element.\"{declared_fqn}\"]\nkind = \"module\"\n\
          entry = \"src/alpha/src/lib.rs\"\npath = [\"src/alpha/\"]\n"
     ));
     temp.write(
@@ -2286,7 +2275,7 @@ fn api_ref元素缺席仍报契约事实() {
     broken.write(
         ".dev-team/architecture/graph/model/01-test.toml",
         &format!(
-            "[element.\"{absent_fqn}\"]\nkind = \"module\"\ngate = \"warn\"\n\
+            "[element.\"{absent_fqn}\"]\nkind = \"module\"\n\
              entry = \"src/ghost/src/lib.rs\"\npath = [\"src/ghost/\"]\n"
         ),
     );
@@ -2315,9 +2304,7 @@ fn api_ref元素缺席仍报契约事实() {
 #[test]
 fn api_ref为none时三路径全空() {
     let temp = TempDir::new("api-ref-none");
-    temp.write_model(
-        "[element.\"App.Core.Agent\"]\nkind = \"module\"\ngate = \"warn\"\npath = [\"src/agent/\"]\n",
-    );
+    temp.write_model("[element.\"App.Core.Agent\"]\nkind = \"module\"\npath = [\"src/agent/\"]\n");
 
     let reference = api_ref(temp.root(), "App.Core.Agent");
     assert_eq!(reference.status, ApiStatus::None, "md 缺席 → none");
@@ -2540,7 +2527,7 @@ fn render_all生成物为格式化器形态() {
     let temp = TempDir::new("render-all-format");
     temp.write_model(
         "[element.\"App.Backend.Infra.ArchiRuntime\"]\n\
-         kind = \"module\"\ngate = \"warn\"\n\
+         kind = \"module\"\n\
          entry = \"crates/infra/archi/src/lib.rs\"\n\
          path = [\"crates/infra/archi/\"]\n",
     );
@@ -2643,7 +2630,7 @@ fn meta幂等且三处产出物载元一致() {
     let temp = TempDir::new("meta-shares");
     temp.write_model(
         "[element.\"App.Backend.Infra.ArchiRuntime\"]\n\
-         kind = \"module\"\ngate = \"warn\"\n\
+         kind = \"module\"\n\
          entry = \"crates/infra/archi/src/lib.rs\"\n\
          path = [\"crates/infra/archi/\"]\n",
     );
@@ -3090,12 +3077,12 @@ fn render_all拒绝关键字末段的rust透传目标() {
     let keyword_target = "App.Backend.Core.Loop";
     let valid_target = "App.Backend.Core.Foundation";
     temp.write_model(&format!(
-        "[element.\"{consumer}\"]\nkind = \"module\"\ngate = \"warn\"\n\
+        "[element.\"{consumer}\"]\nkind = \"module\"\n\
          entry = \"crates/infra/archi/src/lib.rs\"\n\
          path = [\"crates/infra/archi/\"]\n\n\
-         [element.\"{keyword_target}\"]\nkind = \"module\"\ngate = \"warn\"\n\
+         [element.\"{keyword_target}\"]\nkind = \"module\"\n\
          path = [\"crates/core/loop/\"]\n\n\
-         [element.\"{valid_target}\"]\nkind = \"module\"\ngate = \"warn\"\n\
+         [element.\"{valid_target}\"]\nkind = \"module\"\n\
          path = [\"crates/core/foundation/\"]\n"
     ));
     temp.write_pair_schema(
@@ -3226,7 +3213,7 @@ fn render_all的emit_target四值构造() {
     let temp = TempDir::new("render-all-three-fields");
     let fqn = "App.Backend.Infra.ArchiRuntime";
     temp.write_model(&format!(
-        "[element.\"{fqn}\"]\nkind = \"module\"\ngate = \"warn\"\n\
+        "[element.\"{fqn}\"]\nkind = \"module\"\n\
          entry = \"crates/infra/archi/src/lib.rs\"\n\
          path = [\"crates/infra/archi/\"]\n"
     ));
@@ -3256,10 +3243,10 @@ fn render_all与emit_target的modules协同() {
     let consumer = "App.Frontend.Views.Consumer";
     let target = "App.Frontend.Components.Agent.Input";
     let model = format!(
-        "[element.\"{consumer}\"]\nkind = \"module\"\ngate = \"warn\"\n\
+        "[element.\"{consumer}\"]\nkind = \"module\"\n\
          entry = \"views/consumer.tsx\"\n\
          path = [\"views/consumer.tsx\"]\n\n\
-         [element.\"{target}\"]\nkind = \"module\"\ngate = \"warn\"\n\
+         [element.\"{target}\"]\nkind = \"module\"\n\
          entry = \"views/agent/input.ts\"\n\
          path = [\"views/agent/input.ts\"]\n"
     );
@@ -3314,7 +3301,7 @@ fn render_all与emit_target的modules协同() {
     // 棵只声明消费方的树——同一契约、零目标元素。
     let bare_temp = TempDir::new("render-all-three-fields-coop-bare");
     bare_temp.write_model(&format!(
-        "[element.\"{consumer}\"]\nkind = \"module\"\ngate = \"warn\"\n\
+        "[element.\"{consumer}\"]\nkind = \"module\"\n\
          entry = \"views/consumer.tsx\"\n\
          path = [\"views/consumer.tsx\"]\n"
     ));
@@ -3575,10 +3562,10 @@ fn artifact_check三列与compare逐列相等() {
     let touched = "App.Backend.Infra.ArchiRuntime";
     let vanished_fqn = "App.Frontend.Welcome";
     temp.write_model(&format!(
-        "[element.\"{touched}\"]\nkind = \"module\"\ngate = \"warn\"\n\
+        "[element.\"{touched}\"]\nkind = \"module\"\n\
          entry = \"crates/infra/archi/src/lib.rs\"\n\
          path = [\"crates/infra/archi/\"]\n\n\
-         [element.\"{vanished_fqn}\"]\nkind = \"module\"\ngate = \"warn\"\n\
+         [element.\"{vanished_fqn}\"]\nkind = \"module\"\n\
          entry = \"views/welcome-view.tsx\"\n\
          path = [\"views/welcome-view.tsx\"]\n"
     ));
@@ -3740,7 +3727,7 @@ fn artifact_check零差异的成功态() {
     let temp = TempDir::new("artifact-check-clean");
     let fqn = "App.Backend.Infra.ArchiRuntime";
     temp.write_model(&format!(
-        "[element.\"{fqn}\"]\nkind = \"module\"\ngate = \"warn\"\n\
+        "[element.\"{fqn}\"]\nkind = \"module\"\n\
          entry = \"crates/infra/archi/src/lib.rs\"\n\
          path = [\"crates/infra/archi/\"]\n"
     ));
@@ -3768,7 +3755,7 @@ fn findings正常装配产出判据() {
     let temp = TempDir::new("findings-assembly");
     let fqn = "App.Core.Alpha";
     temp.write_model(&format!(
-        "[element.\"{fqn}\"]\nkind = \"module\"\ngate = \"warn\"\n\
+        "[element.\"{fqn}\"]\nkind = \"module\"\n\
          entry = \"src/alpha/src/lib.rs\"\npath = [\"src/alpha/\"]\n"
     ));
     temp.write_pair_schema(fqn, &missing_op_schema(fqn));
@@ -3922,7 +3909,7 @@ fn findings装配单点与子模块声明序() {
 /// 落一个 Rust 元素（模型 + 实现入口 + 可选契约），返回其元素投影。
 fn write_element(temp: &TempDir, fqn: &str, root: &str, contract: Option<&str>) -> ArchiElement {
     temp.write_model(&format!(
-        "[element.\"{fqn}\"]\nkind = \"module\"\ngate = \"warn\"\npath = [\"{root}\"]\n"
+        "[element.\"{fqn}\"]\nkind = \"module\"\npath = [\"{root}\"]\n"
     ));
     if let Some(content) = contract {
         temp.write_pair_schema(fqn, content);
@@ -4011,12 +3998,12 @@ fn write_closure_barrel(temp: &TempDir) {
         "export function Other(): string { return ''; }\n",
     );
     temp.write_model(&format!(
-        "[element.\"{agent}\"]\nkind = \"module\"\ngate = \"warn\"\npath = [\"views/agent/\"]\n\n\
-         [element.\"{input}\"]\nkind = \"module\"\ngate = \"warn\"\npath = [\"views/agent/input/\"]\n\n\
-         [element.\"{session}\"]\nkind = \"module\"\ngate = \"warn\"\npath = [\"views/agent/session/\"]\n\n\
-         [element.\"{messages}\"]\nkind = \"module\"\ngate = \"warn\"\npath = [\"views/agent/messages/\"]\n\n\
-         [element.\"{panel}\"]\nkind = \"module\"\ngate = \"warn\"\npath = [\"views/agent/panel/\"]\n\n\
-         [element.\"{other}\"]\nkind = \"module\"\ngate = \"warn\"\npath = [\"views/other/\"]\n",
+        "[element.\"{agent}\"]\nkind = \"module\"\npath = [\"views/agent/\"]\n\n\
+         [element.\"{input}\"]\nkind = \"module\"\npath = [\"views/agent/input/\"]\n\n\
+         [element.\"{session}\"]\nkind = \"module\"\npath = [\"views/agent/session/\"]\n\n\
+         [element.\"{messages}\"]\nkind = \"module\"\npath = [\"views/agent/messages/\"]\n\n\
+         [element.\"{panel}\"]\nkind = \"module\"\npath = [\"views/agent/panel/\"]\n\n\
+         [element.\"{other}\"]\nkind = \"module\"\npath = [\"views/other/\"]\n",
         agent = CLOSURE_AGENT,
         input = "App.Frontend.Components.Agent.Input",
         session = "App.Frontend.Components.Agent.Session",
@@ -4294,7 +4281,7 @@ fn load_contracts双身份混居仍出三表() {
     let temp = TempDir::new("mixed-dual-identity");
     let fqn = "App.Backend.Infra.ArchiRuntime";
     temp.write_model(&format!(
-        "[element.\"{fqn}\"]\nkind = \"module\"\ngate = \"warn\"\n\
+        "[element.\"{fqn}\"]\nkind = \"module\"\n\
          path = [\"crates/infra/archi/\"]\n"
     ));
     temp.write(
@@ -4326,9 +4313,9 @@ fn findings计数与模型文件混居无关() {
     let with_contract = "App.Core.Alpha";
     let without = "App.Core.Beta";
     temp.write_model(&format!(
-        "[element.\"{with_contract}\"]\nkind = \"module\"\ngate = \"warn\"\n\
+        "[element.\"{with_contract}\"]\nkind = \"module\"\n\
          entry = \"src/alpha/src/lib.rs\"\npath = [\"src/alpha/\"]\n\n\
-         [element.\"{without}\"]\nkind = \"module\"\ngate = \"warn\"\n\
+         [element.\"{without}\"]\nkind = \"module\"\n\
          entry = \"src/beta/src/lib.rs\"\npath = [\"src/beta/\"]\n"
     ));
     temp.write("src/alpha/src/lib.rs", "pub fn alpha() {}\n");
@@ -4923,7 +4910,7 @@ fn schema不再由生成器产出() {
     let temp = TempDir::new("render-no-schema");
     temp.write_model(&format!(
         "[element.\"App\"]\nkind = \"package\"\n\n\
-         [element.\"{fqn}\"]\nkind = \"module\"\ngate = \"warn\"\n\
+         [element.\"{fqn}\"]\nkind = \"module\"\n\
          entry = \"crates/infra/archi/src/lib.rs\"\n\
          path = [\"crates/infra/archi/\"]\n"
     ));
@@ -5315,7 +5302,6 @@ fn render_all的def_shape零enum数组支() {
     temp.write_model(
         "[element.\"App.Core.Legacy\"]
 kind = \"module\"
-gate = \"warn\"
 path = [\"src/legacy/\"]
 ",
     );
@@ -5347,7 +5333,6 @@ fn trust_model(temp: &TempDir, fqn: &str, entry: &str) {
     temp.write_model(&format!(
         "[element.\"{fqn}\"]
 kind = \"module\"
-gate = \"warn\"
 api = \"declared\"
 entry = \"{entry}\"
 path = [\"crates/core/widget/\"]
@@ -5457,7 +5442,7 @@ fn 零产出五成因逐条且声明即信任不在其中() {
     let temp = TempDir::new("zero-output-empty-path");
     let fqn = "App.Core.Empty";
     temp.write_model(&format!(
-        "[element.\"{fqn}\"]\nkind = \"module\"\ngate = \"warn\"\napi = \"declared\"\n"
+        "[element.\"{fqn}\"]\nkind = \"module\"\napi = \"declared\"\n"
     ));
     let elements = [element(fqn, &[])];
     let snapshot = load_contracts(temp.root(), &elements).expect("装载应成功");
@@ -5475,7 +5460,7 @@ fn 零产出五成因逐条且声明即信任不在其中() {
     let temp = TempDir::new("zero-output-no-schema");
     let fqn = "App.Core.NoSchema";
     temp.write_model(&format!(
-        "[element.\"{fqn}\"]\nkind = \"module\"\ngate = \"warn\"\napi = \"declared\"\npath = [\"crates/core/widget/\"]\n"
+        "[element.\"{fqn}\"]\nkind = \"module\"\napi = \"declared\"\npath = [\"crates/core/widget/\"]\n"
     ));
     temp.write_contract(fqn, &doc_of(fqn));
     let elements = [element(fqn, &["crates/core/widget/"])];
@@ -5490,7 +5475,7 @@ fn 零产出五成因逐条且声明即信任不在其中() {
     let temp = TempDir::new("zero-output-blank-api");
     let fqn = "App.Core.Blank";
     temp.write_model(&format!(
-        "[element.\"{fqn}\"]\nkind = \"module\"\ngate = \"warn\"\napi = \"declared\"\npath = [\"crates/core/widget/\"]\n"
+        "[element.\"{fqn}\"]\nkind = \"module\"\napi = \"declared\"\npath = [\"crates/core/widget/\"]\n"
     ));
     temp.write_pair_schema(fqn, &empty_schema(fqn));
     temp.write("crates/core/widget/src/lib.rs", "pub fn run() {}\n");
@@ -5510,7 +5495,7 @@ fn 零产出五成因逐条且声明即信任不在其中() {
     let temp = TempDir::new("zero-output-dir-root");
     let fqn = "App.Backend.GeneratedBindings";
     temp.write_model(&format!(
-        "[element.\"{fqn}\"]\nkind = \"module\"\ngate = \"warn\"\napi = \"none\"\npath = [\"crates/core/generated/\"]\n"
+        "[element.\"{fqn}\"]\nkind = \"module\"\napi = \"none\"\npath = [\"crates/core/generated/\"]\n"
     ));
     let elements = [element(fqn, &["crates/core/generated/"])];
     let snapshot = load_contracts(temp.root(), &elements).expect("装载应成功");
@@ -5524,7 +5509,7 @@ fn 零产出五成因逐条且声明即信任不在其中() {
     let temp = TempDir::new("zero-output-disabled");
     let fqn = "App.Core.Malformed";
     temp.write_model(&format!(
-        "[element.\"{fqn}\"]\nkind = \"module\"\ngate = \"warn\"\napi = \"declared\"\nentry = \"none\"\npath = [\"crates/core/widget/\"]\n"
+        "[element.\"{fqn}\"]\nkind = \"module\"\napi = \"declared\"\nentry = \"none\"\npath = [\"crates/core/widget/\"]\n"
     ));
     temp.write_pair(fqn);
     let elements = [element(fqn, &["crates/core/widget/"])];
@@ -5563,7 +5548,6 @@ fn bootstrap的outcome草稿原样过写闸() {
     temp.write_model(&format!(
         "[element.\"{fqn}\"]
 kind = \"module\"
-gate = \"warn\"
 entry = \"src/outcomes/src/lib.rs\"
 path = [\"src/outcomes/\"]
 "
@@ -5618,7 +5602,6 @@ fn bootstrap草稿值位三种形态() {
     temp.write_model(&format!(
         "[element.\"{fqn}\"]
 kind = \"module\"
-gate = \"warn\"
 entry = \"src/drafts/src/lib.rs\"
 path = [\"src/drafts/\"]
 "
@@ -5671,7 +5654,7 @@ fn load_contracts本地别名停摆() {
     let temp = TempDir::new("load-local-alias");
     let fqn = "App.Core.Alias";
     temp.write_model(&format!(
-        "[element.\"{fqn}\"]\nkind = \"module\"\ngate = \"warn\"\npath = [\"src/alias/\"]\n"
+        "[element.\"{fqn}\"]\nkind = \"module\"\npath = [\"src/alias/\"]\n"
     ));
     temp.write_pair_schema(
         fqn,

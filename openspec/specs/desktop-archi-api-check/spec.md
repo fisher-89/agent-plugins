@@ -2,15 +2,15 @@
 
 ## Purpose
 
-定义契约判据面：`ArchiApiFindingKind` 十一值封闭词汇与开放 `category`（八值含 `doc`，`doc` 只剩 `docMissing`）、并列段 + 实现段的十一判据求值顺序、判据级二值档位与元素 `gate` 解耦（`error` = P1 六项恒有 + `apiMissing` 随元素有代码）、报告并列槽位 `apiFindings`（全部条目参与 `status`，其中 `error` 档进 `passed`），以及判据的验证语料与报告数基线（`0 / 38`，分母 49）。
+定义契约判据面：`ArchiApiFindingKind` 十一值封闭词汇与开放 `category`（八值含 `doc`，`doc` 只剩 `docMissing`）、并列段 + 实现段的十一判据求值顺序、判据级二值档位由判据语义类别与元素事实派生（`gate` 字段已退役；`error` = P1 六项恒有 + `apiMissing` 随元素有代码）、报告并列槽位 `apiFindings`（全部条目参与 `status`，其中 `error` 档进 `passed`），以及判据的验证语料与报告数基线（`0 / 38`，分母 49）。
 
 ## Requirements
 
-### Requirement: 判据级档位与元素 gate 解耦
+### Requirement: 判据级档位由类别与元素事实派生
 
-（标题沿用基线。本变更后 `gate` 连「档位候选」都不再是——判据面的档位唯一来源是 `severity(principle, element_fact)`，模型字段里没有任何一项能改变它。）
+（元素 `gate` 字段已退役——判据面的档位唯一来源是 `severity(principle, element_fact)`，模型字段里没有任何一项能改变它。）
 
-十一条判据的档位 SHALL 由**判据语义类别（四原则）与元素事实**派生（`severity(kind, element_has_code) -> ApiFindingSeverity`），MUST NOT 读元素的 `gate`、MUST NOT 引入配置项、环境变量或命令行 flag：
+十一条判据的档位 SHALL 由**判据语义类别（四原则）与元素事实**派生（`severity(kind, element_has_code) -> ApiFindingSeverity`），MUST NOT 引入配置项、环境变量或命令行 flag：
 
 | 原则 | 判据 | 元素有代码 | 元素无代码 |
 |---|---|---|---|
@@ -24,13 +24,13 @@
 - **元素事实的判据 SHALL 单点**：`element_has_code` = 元素 `path` 下存在至少一个源文件（与扫描面同源：`walk_source_files` + 既有归属逻辑）。两条 MUST NOT：**MUST NOT 用 `entry` 可解析**（契约先行的新模块预声明 `entry` 时生成面会 `Resolved` 而文件不在盘）；**MUST NOT 包含「能编过」**（编译错归 `StaticCheck`，两个检查各管一段，否则同一缺陷在两处各报一次且 `ArchiCheck` 隐式依赖静态检查的结论）。
 - **「判不了」的降级信号**：P3 判据的取数面是 under-approx，「代码里没有」是缺席证据而非反证（宏 / 动态 import / glob / 内联限定路径 / 泛型 bound / 间接装配）。引用方文件的扫描命中 `scan.unresolved[]` ⇒ 该条 SHALL 降 `warn` 并在 `message` 点名命中的 file / message；与 `apiEntryMissing` 报「判不了」同构。
 - **`ApiFindingSeverity` 由三值收为二值**：`Warn` / `Error`（`ALL` 长度 3 → 2，`as_str` 词面不变）；`Off` 退役——它的唯一成员 `apiUndeclared` 已归 P2，「登记但不上报」不再有合法形态。**「收紧路径」随之消失**：不再需要「一类判据一个 change 收紧 `severity()`」，收紧只能通过改判据的**语义类别**（那是一次设计决策，不是一个档位开关）。
-- **零运行时开关**：判据档位无配置键、无环境变量、无 flag；模型里也没有能改档位的字段（`gate` 在本变更起零定级消费者，其退役归 `archi-model-field-shrink`）。
+- **零运行时开关**：判据档位无配置键、无环境变量、无 flag；元素 `gate` 字段已退役，模型里没有任何能改档位的字段。
 - **`warn` 报告即迁移 backlog**：`docMissing` / `schemaMissing` 的条数即「还差多少份资产」，每消一条减一，可单调验证。
 
-#### Scenario: 元素 gate 全 off 而判据仍报
+#### Scenario: 模型无 gate 字段而判据照报
 
-- **WHEN** 模型内全部元素 `gate = off`（本仓现状）且合成语料中存在若干无可用入口元素
-- **THEN** 每个无可用入口元素各产一条 `apiEntryMissing`（判据级 `warn`），与元素 `gate` 无关；把某元素 `gate` 改成 `strict` 后该数量与内容零变化
+- **WHEN** 合成语料中存在若干无可用入口元素
+- **THEN** 每个无可用入口元素各产一条 `apiEntryMissing`（判据级 `warn`）
 
 #### Scenario: 零运行时开关
 
@@ -42,9 +42,9 @@
 - **WHEN** 同一份模型里两个元素各声明一个代码中不存在的 op：`A` 的 `path` 下有源文件、`B` 的 `path` 指向空目录（新模块预留）
 - **THEN** `A` 得一条 `apiMissing`（`error` 档）⇒ `status = errors`、`passed = false`；`B` 得一条 `apiMissing`（`warn` 档、`message` 含「未激活」）⇒ 只把 `status` 抬到 `warnings`，`passed` 仍 `true`
 
-#### Scenario: 档位不读 gate
+#### Scenario: 档位只由类别与元素事实决定
 
-- **WHEN** 把某元素 `gate` 从 `off` 改成 `strict`（模型其余字节不变）后重跑检查
+- **WHEN** 对同一模型改写某元素的无关键（如 `summary`）后重跑检查
 - **THEN** `apiFindings` 的条数、`kind`、档位与 `status` / `passed` 逐字相同——`severity()` 的入参只有判据类别与元素事实
 
 #### Scenario: 不可判降级

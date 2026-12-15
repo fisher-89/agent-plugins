@@ -1,7 +1,7 @@
 //! 原子写回单点：同目录临时文件 + rename 覆盖（失败清临时文件）。
 //!
 //! 本文件是全仓的**唯一落盘实现**（`fs::write` / `fs::rename` 的唯一位点）：模型写面
-//! （壳层 `archi_set_gate` 与 agent 写工具 `archi_element` / `archi_relation`）与配置写面
+//! （壳层 `archi_api_generate` 与 agent 写工具 `archi_element` / `archi_relation`）与配置写面
 //! （`workspace_config_apply`）共用同一实现，MUST NOT 各自复制一份。
 //!
 //! 临时后缀 `.archi-tmp` 是历史命名（本函数原驻壳层 `commands/archi`，后迁

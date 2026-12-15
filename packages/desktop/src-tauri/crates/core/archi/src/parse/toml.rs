@@ -19,7 +19,7 @@ use std::collections::BTreeMap;
 
 use serde::Deserialize;
 
-use crate::dto::{ApiStatus, DiagnosticKind, ElementKind, GateTier};
+use crate::dto::{ApiStatus, DiagnosticKind, ElementKind};
 use crate::model::{Diagnostic, Element, Model, ParseOutcome, Relation, SourceSpan};
 
 use super::SourceParser;
@@ -40,8 +40,6 @@ struct RawDocument {
 #[serde(deny_unknown_fields)]
 struct RawElement {
     kind: ElementKind,
-    #[serde(default)]
-    gate: GateTier,
     /// 契约状态指针（缺省 `declared`；拼错的值由既有 `classify` 归 `invalidValue`）
     #[serde(default)]
     api: ApiStatus,
@@ -68,9 +66,8 @@ struct RawElement {
 /// 权威仍是 `RawElement` 的字段定义；两者同批维护（`toml_test` 的源码自证对拍同序同集），
 /// 消费侧（`archi_element` 参数面的字段全集断言）遍历本常量、MUST NOT 手抄字段名字面量。
 /// 命名带元素前缀：`parse` 命名空间里裸 `FIELD_NAMES` 指代不明。
-pub const ELEMENT_FIELD_NAMES: [&str; 8] = [
-    "kind", "gate", "api", "entry", "path", "doc", "summary", "metadata",
-];
+pub const ELEMENT_FIELD_NAMES: [&str; 7] =
+    ["kind", "api", "entry", "path", "doc", "summary", "metadata"];
 
 /// 关系条目字段面（`from` / `to` 必填，`desc` / `apis` / `types` 可选）。
 #[derive(Deserialize)]
@@ -149,7 +146,6 @@ fn to_model(raw: RawDocument, source: &str) -> (Model, Vec<Diagnostic>) {
         elements.push(Element {
             fqn,
             kind: raw_element.kind,
-            gate: raw_element.gate,
             api: raw_element.api,
             entry: raw_element.entry,
             path: raw_element
@@ -399,7 +395,7 @@ fn validate_path(
 /// parser / serde 错误 → 诊断种类（判定只看文案前缀；分类学需要机器可辨，文案
 /// 本身零加工）。
 ///
-/// `invalid type` 归 `invalidValue`（值域违例）：`kind` / `gate` 非法取值与
+/// `invalid type` 归 `invalidValue`（值域违例）：`kind` 非法取值与
 /// `metadata` 非字符串值同属「值不合法」，不是语法面失败（spec 明写非字符串
 /// metadata 值即 `invalidValue`）。
 fn classify(message: &str) -> DiagnosticKind {

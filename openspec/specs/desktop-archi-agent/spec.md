@@ -16,7 +16,7 @@ SDK 引擎 SHALL 提供专用只读工具 `archi_detail`（不在七通用工具
 ```
 
 - **`element` 必填、未知键显式拒绝（本变更）**：省略 `element` SHALL 返回 `is_error` 并指路 `archi_resolve`（坐标）/ `archi_search`（发现），MUST NOT 返回全元素列表；`file` / `files` / `dirs` 一类未知键 SHALL 显式 `Err` 并指路 `archi_resolve`——只加 `required` 拦不住「同时传 `element` 与 `file`」时的静默忽略。
-- 指定 `element` 时响应 SHALL 含：`element`（`fqn` / `kind` / `gate` / `path` / `summary` / `metadata` / `modelFile` / `modelLine` / `entry`）、`dependsOn`（`target` + `description`）、`dependedBy`（`source` + `description`）、`children`（直接子元素 FQN）、`doc`（模型 `doc` 单值，仅 `api = none` 元素可能有值）、`api`（并列契约状态字段）、`resolvedEntry`、`fileHash`、**`assets`（三份资产的结构面）**、**`reading`（一句话读法指引）**。`docs` 数组与 `warnings` 数组两个位次已退役。
+- 指定 `element` 时响应 SHALL 含：`element`（`fqn` / `kind` / `path` / `summary` / `metadata` / `modelFile` / `modelLine` / `entry` / `api` / `doc`）、`dependsOn`（`target` + `description`）、`dependedBy`（`source` + `description`）、`children`（直接子元素 FQN）、`doc`（模型 `doc` 单值，仅 `api = none` 元素可能有值）、`api`（并列契约状态字段）、`resolvedEntry`、`fileHash`、**`assets`（三份资产的结构面）**、**`reading`（一句话读法指引）**。`docs` 数组与 `warnings` 数组两个位次已退役。
 - **`assets` 的三段 SHALL 各自独立 `present`，MUST NOT 全或全无**：
 
   ```jsonc
@@ -239,7 +239,7 @@ SDK 引擎 SHALL 提供专用只读工具 `archi_resolve`（不在七通用工�
                     "exists": true, "source": true, "excluded": null, "containsElements": 0 },
                   { "file": "…/new/feature.ts", "element": null, "via": null, "matched": null,
                     "exists": true, "source": true, "excluded": null, "containsElements": 0 } ],
-    "elements": [ { "fqn": "…", "kind": "package", "gate": "off", "summary": "…",
+    "elements": [ { "fqn": "…", "kind": "package", "summary": "…",
                     "modelFile": "…", "modelLine": 10, "path": ["…"],
                     "entry": { "path": "…", "absence": null, "problem": null },
                     "children": [], "descendants": 0,
@@ -392,7 +392,7 @@ SDK 引擎 SHALL 提供专用**只读**工具 `archi_check`（不在七通用工
     "artifacts": { "mismatched": [], "orphaned": [], "missing": [] } }
   ```
 
-- **条目形状（每条都带原因与位置；「每条」的射程见预算条）**：`errors` / `warnings` / `apiErrors` / `apiWarnings` / `modelWarnings` 的每一项 SHALL 含 `kind` + 主体（`from` / `to` 或 `element` / `target`）+ `message`（人读原因）+ `occurrences[]`（`file` + `line`，可空数组）；`gate` 只出现在有定级的漂移条目上。**MUST NOT 出现只有计数的条目**——「有多少条」由 agent 数 items 得出；**warn 档被预算裁剪时，聚合条目 SHALL 仍带 `message`**（形态 `{ kind, count, message, hint }`，其中 `message` 说明该类问题的成因与处置方向，`count` 是其真实条数）。
+- **条目形状（每条都带原因与位置；「每条」的射程见预算条）**：`errors` / `warnings` / `apiErrors` / `apiWarnings` / `modelWarnings` 的每一项 SHALL 含 `kind` + 主体（`from` / `to` 或 `element` / `target`）+ `message`（人读原因）+ `occurrences[]`（`file` + `line`，可空数组）；漂移条目不再携带 `gate` 字段（已随元素字段退役）。**MUST NOT 出现只有计数的条目**——「有多少条」由 agent 数 items 得出；**warn 档被预算裁剪时，聚合条目 SHALL 仍带 `message`**（形态 `{ kind, count, message, hint }`，其中 `message` 说明该类问题的成因与处置方向，`count` 是其真实条数）。
 - **`suppressed` 必留痕**：豁免不等于不存在——每一项 SHALL 含 `from` / `to` / `via`（`config` | `inline`）/ `reason` / `file` / `line`；只给计数等于隐瞒，本工具 MUST NOT 回退为计数形态。
 - **`artifacts`（吸收 `archi_api.check` 的三类差异）**：`mismatched` / `orphaned` / `missing` 三列 repo 相对串，取自与 IPC `archi_api_check` 同一份比对实现（MUST NOT 第二份比对）；`remedy` 政策位**退役**——读 `artifacts` 与写 `archi_contract(generate)` 是同一批下发面里的同一件事，工具自己知道能不能写。
 - **档位分槽 + 预算策略（B 方案）**：`error` 档（`errors` / `apiErrors`）SHALL **恒全量、永不被裁剪**（能阻断归档，必须完整可见）；`warn` 档（`warnings` / `apiWarnings`）SHALL 在 `CHECK_BUDGET_BYTES = 24 * 1024` 预算内全量、超预算时**按 `kind` 聚合**为 `[{ kind, count, message, hint }]`——**聚合条目仍带 `message`**（原因不得因裁剪而丢），`hint` 为指路句（「<kind> 共 N 条（warn 档超预算已聚合）：用 `elements` / `files` 缩小范围逐条查看」），同批置 `truncated = true` 与分槽计数留痕。聚合 MUST NOT 丢原因以外的事实（`error` 档零聚合）。计数只允许出现在**被裁剪的 warn 档**上，作为指路而非常态返回。**「逐条含 `message`」的射程恰是预算内的条目**：本仓全量载荷实测 ≈45.9 KB（`apiFindings` 42,804 B + `modelWarnings` 3,127 B + `errors` 2 B，≈114 条），24 KB 内给全每条在数学上不可能——MUST NOT 以「逐条」为由抬预算到撞 `MAX_RESULT_BYTES` 50 000 B（`cap_result` 按字节盲截断会让 JSON 不可解析，正好丢掉原因，是最坏的失败模式）。
@@ -431,8 +431,8 @@ SDK 引擎 SHALL 提供专用**只读**工具 `archi_check`（不在七通用工
 
 #### Scenario: 归属读数与结构读数归 archi_resolve
 
-- **WHEN** 需要「本仓哪些文件无主」「有多少元素 / 多少边 / gate 分布」
-- **THEN** 这些读数只由 `archi_resolve`（`coverage` / `gaps.unowned` / `region` / `model`）给出；`archi_check` 的响应内零 `unmatchedFiles` / `matched` / `excluded` / `unresolved` 清单与零 `byGate`
+- **WHEN** 需要「本仓哪些文件无主」「有多少元素 / 多少边」
+- **THEN** 这些读数只由 `archi_resolve`（`coverage` / `gaps.unowned` / `region` / `model`）给出；`archi_check` 的响应内零 `unmatchedFiles` / `matched` / `excluded` / `unresolved` 清单与零 `byGate`（`byGate` 已退役）
 
 #### Scenario: artifacts 与 IPC 同源
 
@@ -442,7 +442,7 @@ SDK 引擎 SHALL 提供专用**只读**工具 `archi_check`（不在七通用工
 #### Scenario: 描述面零分档措辞
 
 - **WHEN** 读取 `mount.rs` 的 `archi_check` 描述与 `mount_test.rs` 的断言
-- **THEN** 描述含「问题 + 位置 + 原因」「`error` 档阻断 / `warn` 档不阻断」「用 `elements` / `files` 缩小范围」三组语义，零 `scope` / `summary` / `entries` / `files` 三档措辞、零「`gate` 全 off 时」「常态不是错误」句；参数面为 `elements` / `files` 两可选键（`required` 为空、零 `mode` / 零 `root`）
+- **THEN** 描述含「问题 + 位置 + 原因」「`error` 档阻断 / `warn` 档不阻断」「用 `elements` / `files` 缩小范围」三组语义，零 `scope` / `summary` / `entries` / `files` 三档措辞、零「常态不是错误」句；参数面为 `elements` / `files` 两可选键（`required` 为空、零 `mode` / 零 `root`）
 
 ### Requirement: archi_contract 契约产物工具（起草 → 渲染 → 保护 → 写盘）
 
@@ -684,14 +684,13 @@ archi 专用工具的**下发面** SHALL 由 `agent-runtime` 组合根以**工�
 - **内置锁面仍不纳入**：`<archi_dir>/graph/model/`、契约资产 `models/**` 与架构域配置 MUST NOT 进入 `write_protection` 的**内置**锁面（内置规则是相位无关的绝对路径 glob，纳入即等于两条通路都改不了）；相位条件的锁 SHALL 走**会话级**规则面（见 `desktop-write-protection`「会话级写入禁区（相位锁）」）。
 - **两通路并存，互不替代**：MUST NOT 因通路 B 存在而移除通路 A（change 侧 worktree 隔离 + 归档确认仍是「改动随 change 一起评审」的唯一形态）；亦 MUST NOT 因通路 A 收窄而收紧通路 B（架构页会话的用途恰是「不进 change 也能维护模型与契约」）。
 - **场景归属**：冷启动生成骨架 / 增量维护（新增或重构模块）/ 按现状补声明 / 直接修复图或文档错误，四类场景 SHALL 可走任一条通路（走 change 时落写权相位，走架构页时落通用会话），MUST NOT 强制单一入口。非白名单相位遇到「模型或契约该改」的需求 SHALL 把需求写进产物（design / tasks）并停止写入尝试，MUST NOT 尝试绕过。
-- **新元素缺省档**：两入口生成的新元素均缺省 `gate = "off"`（ratchet 逐块收紧）。
 - **通路 B 的边界（软约束，非写入面强制）**：会话知识 SHALL 要求「禁止修改架构目录之外的文件（源码 / 配置 / 脚本 / 域外文档一律不改，用户要求亦不越界；生成物重生成除外）」，但写入面 MUST NOT 为该约束设硬隔离——该缺口 SHALL 在能力 spec 中如实留痕，MUST NOT 被表述为「会话只能改模型」。
 - **生成物同权但有专用写工具**：`.schema.json` **不是生成物**（它是手写真相，走 `write` / `edit` + 写闸），生成物只剩 `.i.rs` / `.i.ts` 两类。两类生成物 SHALL 有专用写工具 `archi_contract(action = "generate")`（渲染 → 逐份保护 → 端口委托写盘单点，见「archi_contract 契约产物工具」）——它是生成物的 **canonical** 入口；`write` / `edit` 手改生成物仍**零写前校验**、仍只有事后兜底（零 diff 门 + 契约面板），会话知识仍要求「MUST NOT 手改生成物」。两模型写工具的 `file` 只接受模型声明目录一级 `*.toml`，射程 MUST NOT 扩到生成物；`archi_contract` 的写盘射程 MUST NOT 扩到模型或契约（其 `bootstrap` 动作零写盘）。
 - **手写接口面有一处显式写前校验（唯一例外）**：`write` / `edit` 落 `<archi_models_dir>/**/<叶段>.schema.json` 时 SHALL 先过接口校验（坏文本 `Err` 零落盘，见 `desktop-agent-execution`「`write` / `edit` 的接口定义写闸」）。该例外 MUST NOT 被读成写权护栏或保护面：它只判「文件级自洽」，与谁能写无关；手改通路对**其余一切文件**（含 `.i.*` / 模型 TOML / 普通源码）仍零预校验。
 
 #### Scenario: worktree 内直改模型成功（白名单相位）
 
-- **WHEN** agent 在 `dev-design/executor` 会话中用 `write` 新建 `<archi_dir>/graph/model/03-billing.toml`，或用 `edit` 修改既有模型的 `gate` 行
+- **WHEN** agent 在 `dev-design/executor` 会话中用 `write` 新建 `<archi_dir>/graph/model/03-billing.toml`，或用 `edit` 修改既有模型的 `summary` 行
 - **THEN** 写入成功（会话级锁未在位、内置锁面零命中、无额外校验插口）；随后读取面解析出该改动，主仓模型零变化
 
 #### Scenario: 白名单外相位写模型被拒
@@ -732,7 +731,7 @@ archi 专用工具的**下发面** SHALL 由 `agent-runtime` 组合根以**工�
 #### Scenario: 两入口并存且无第三条通路
 
 - **WHEN** 审查执行面工具清单与写模型入口
-- **THEN** 写模型恰有两个入口（专用写工具 canonical / `write`+`edit` second path），工具面在写权相位下发两个模型写工具且在非写权相位零下发；MUST NOT 存在第三条通路（如独立 IPC 写命令或画布写入口，含任何 `archi_sort` 一类手动排序入口）；`archi_set_gate` 与写工具共用同一 `plan_element_upsert`（同实现 ⇒ 同文本）；`archi_contract` MUST NOT 被计为写模型入口（它只写两类生成物，`bootstrap` 零写盘）
+- **THEN** 写模型恰有两个入口（专用写工具 canonical / `write`+`edit` second path），工具面在写权相位下发两个模型写工具且在非写权相位零下发；MUST NOT 存在第三条通路（如独立 IPC 写命令或画布写入口，含任何 `archi_sort` 一类手动排序入口）；（`archi_set_gate` 命令已随 `gate` 字段退役）；`archi_contract` MUST NOT 被计为写模型入口（它只写两类生成物，`bootstrap` 零写盘）
 
 #### Scenario: 手改与写面对文件序的分工可辨
 
@@ -753,7 +752,7 @@ archi 专用工具的**下发面** SHALL 由 `agent-runtime` 组合根以**工�
 
 两条工程约束与下列纪律仍适用：
 
-- `gate` / `kind` 的值域与缺省档 SHALL 由工具面承载（参数 `description`）；`api` 两态语义以散文句进骨架（`declared` / `none`），骨架 MUST NOT 写值域行；键形与字段形态 MUST NOT 进骨架；结构诊断全量词表 MUST NOT 进知识文本。**文件序不进骨架**。
+- `kind` 的值域 SHALL 由工具面承载（参数 `description`）；`api` 两态语义以散文句进骨架（`declared` / `none`），骨架 MUST NOT 写值域行；键形与字段形态 MUST NOT 进骨架；结构诊断全量词表 MUST NOT 进知识文本。**文件序不进骨架**。
 - `entry` / `doc` / `apis` MUST NOT 进任何值域词表（开放集）——`entry` 的 `"none"` 字面量与「repo 相对 + 源扩展名」要求属**工具面纪律句**（写工具参数 `description`），不是值域行；判据长表 MUST NOT 复制进知识文本。
 - **`path` / `entry` 的语义句 MUST 在骨架内**：骨架 SHALL 含「`path` = 元素覆盖哪些代码（目录或文件，模块必填、可多条）」与「`entry` = 元素的唯一出入口，三态：省略 = 设计阶段 / `"none"` = 明说无入口 / 有值 = repo 相对 + 源扩展名且 MUST 在 `path` 范围内」两句；MUST NOT 出现 `domain`、`INDEX.toml`、「入口三态解析链（约定默认）」三类词——`kind` 只剩三值，入口不再由盘面约定推导。
 - **协议词汇的枚举 MUST 逐名进骨架，判据面的事实 MUST NOT 进骨架**：`x-` 面五项是**协议词汇**，枚举本身 SHALL 在骨架内逐名列出；而「每个 `x-class` 至少一条构造通路」是跨元素判据面的事实，MUST NOT 进骨架。**判据档位与检查点知识 MUST NOT 进骨架**。
@@ -789,7 +788,7 @@ archi 专用工具的**下发面** SHALL 由 `agent-runtime` 组合根以**工�
 #### Scenario: 值域迁到工具面而非丢弃
 
 - **WHEN** 分别审查骨架与两写工具的 `parameters`
-- **THEN** 骨架零值域行；`gate` / `api` 的合法值与缺省档在 `archi_element` 的对应 `description` 内逐值在场（由 `ALL` 派生）；`kind` 三值语义在枚举描述内逐值在场——「散文删掉的」都能在工具面查到
+- **THEN** 骨架零值域行；`api` 的合法值与缺省档在 `archi_element` 的对应 `description` 内逐值在场（由 `ALL` 派生）；`kind` 三值语义在枚举描述内逐值在场——「散文删掉的」都能在工具面查到
 
 #### Scenario: 拼装失败降级
 
@@ -829,7 +828,7 @@ archi 专用工具的**下发面** SHALL 由 `agent-runtime` 组合根以**工�
 #### Scenario: 知识文本三值且无索引
 
 - **WHEN** 取架构会话知识文本并检查封闭词汇与遗留概念
-- **THEN** 含 `kind` 三值语义与 `api` 两态语义（`declared` / `none`）；`domain` / `INDEX.toml` / `archi_scaffold` / `archi_api` 零命中；`gate` 三值与结构诊断全量词表不出现
+- **THEN** 含 `kind` 三值语义与 `api` 两态语义（`declared` / `none`）；`domain` / `INDEX.toml` / `archi_scaffold` / `archi_api` 零命中；结构诊断全量词表不出现
 
 ### Requirement: 检索面纪律与迁移边界
 
@@ -963,7 +962,7 @@ SDK 引擎 SHALL 提供两个专用**写**工具（不在七通用工具 `TOOL_N
   "action":   "必填，封闭二值：upsert / delete",
   "element":  "必填，元素完整 FQN",
   "kind":     "enum ← ElementKind::ALL；新建必填，已存在时省略（给了即 ElementAlreadyExists）",
-  "gate":     "enum ← GateTier::ALL", "api": "enum ← ApiStatus::ALL",
+  "api": "enum ← ApiStatus::ALL",
   "path":     "string[]（不传 = 不动；空数组 = 清键）",
   "entry":    "string | null（null = 清键）", "doc": "string | null",
   "summary":  "string | null", "metadata": "object<string,string>（空对象 = 清键）",
@@ -979,7 +978,7 @@ SDK 引擎 SHALL 提供两个专用**写**工具（不在七通用工具 `TOOL_N
 ```
 
 - **平铺 schema、逐字段 `description`**：两工具的 `parameters` SHALL 为平铺对象（MUST NOT 用 `oneOf`，MUST NOT 把元素面与关系面合成一个工具——两面字段完全不相交，合一只能靠大量互斥可选位）；每个字段的 `description` SHALL 写明缺省与陷阱（`path` 的基数随 `kind`、`metadata` 值须为字符串、`relations[].action` 缺省 `upsert`、`cascade` 仅 delete、`doc` 仅 `api = none` 可写、`file` 缺省落父元素文件、`apis` / `types` 均为「省略 = 不动，`[]` = 清键」且 delete 项不得携带）。
-- **值集派生**：`action`（二值）/ `kind` / `gate` / `api` / `relations[].action` 的合法值 SHALL 由封闭词表派生（`ElementKind::ALL` / `GateTier::ALL` / `ApiStatus::ALL` / 两处二值词表），MUST NOT 手抄字面量。
+- **值集派生**：`action`（二值）/ `kind` / `api` / `relations[].action` 的合法值 SHALL 由封闭词表派生（`ElementKind::ALL` / `ApiStatus::ALL` / 两处二值词表），MUST NOT 手抄字面量。
 - **下发面**：两工具 SHALL 只在 `(proposal, executor)` / `(dev-design, executor)` / `(code-analyze, executor)` 与 `source = "archi"` 臂下发（矩阵见「archi 工具面注入与 (phase, role) 矩阵」）；其余相位与来源 MUST NOT 下发，调用由成员校验拒绝。
 - **档位**：两者 SHALL 归 `ToolTier::Write`（`default` 档拒绝、`acceptEdits` / `bypassPermissions` 放行）——与 `write` / `edit` 同档；MUST NOT 为两者单开档位。
 - **写面语义全在 `desktop-archi-model`**：三态（省略 = 不动 / `null` = 清空 / 值 = 设值）、内联出边的四条约束、落点四情形、`cascade` 的**单文件闭包**、`expect` 乐观锁与 `hash` 回传、**写入序不变量（子树连续 / 关系组连续 / 新边落组尾）**，SHALL 由 `archi::edit` 的写回原语族承载；本工具 MUST NOT 自拼 TOML、MUST NOT 重实现任一判据（含 `path` 形态、`kind × path` 基数、`apis` / `types` 值面与跨清单同名），MUST NOT 自行计算搬迁块。执行体 SHALL 只做「入参 → `ElementSpec` / 关系三态 → `plan_*` → 落盘 → 响应装配」。
@@ -997,7 +996,7 @@ SDK 引擎 SHALL 提供两个专用**写**工具（不在七通用工具 `TOOL_N
 #### Scenario: 元素 upsert 走通工具面
 
 - **WHEN** 调 `archi_element { action: "upsert", element: "Backend.Core.Billing", kind: "module", path: ["./src-tauri/crates/core/billing/src/"], summary: "计费域" }`
-- **THEN** 模型文件新增该元素表（字段按 `kind` / `gate` / `api` / `entry` / `path` / `doc` / `summary` / `metadata` 规范序），响应含 `created = true`、`changed` 覆盖给予的字段、`file` 落父元素所在文件、`hash` 为新值、`reordered.moved ≥ 1`（该元素的父已有后续兄弟，故新表被规范到父的子树区间内）；再以同值调一次 ⇒ `created = false`、`changed = []`、`reordered.moved = 0`、盘上字节零变化
+- **THEN** 模型文件新增该元素表（字段按 `kind` / `api` / `entry` / `path` / `doc` / `summary` / `metadata` 规范序），响应含 `created = true`、`changed` 覆盖给予的字段、`file` 落父元素所在文件、`hash` 为新值、`reordered.moved ≥ 1`（该元素的父已有后续兄弟，故新表被规范到父的子树区间内）；再以同值调一次 ⇒ `created = false`、`changed = []`、`reordered.moved = 0`、盘上字节零变化
 
 #### Scenario: 内联出边与独立关系工具等价
 
@@ -1011,7 +1010,7 @@ SDK 引擎 SHALL 提供两个专用**写**工具（不在七通用工具 `TOOL_N
 
 #### Scenario: 值域与上限在入参面即拒
 
-- **WHEN** 分别以 `action: "patch"` / `kind: "service"` / `gate: "high"` / `relations: [{ to: X, action: "keep" }]` / `cascade: true` 配 `action: "upsert"` / 超过八行上限的任一字段（含 `relations[].types` 33 项、单名 129 字符）调用两工具
+- **WHEN** 分别以 `action: "patch"` / `kind: "service"` / `api: "partial"` / `relations: [{ to: X, action: "keep" }]` / `cascade: true` 配 `action: "upsert"` / 超过八行上限的任一字段（含 `relations[].types` 33 项、单名 129 字符）调用两工具
 - **THEN** 一律 `Err` 且**零落盘**；值域错误点名该参数的合法值（由 `ALL` 派生），上限错误点名字段与上限值；`default` 档下更早由档位拒绝
 
 #### Scenario: 描述面四件事齐备且不教算法
@@ -1058,7 +1057,7 @@ SDK 引擎 SHALL 提供两个专用**写**工具（不在七通用工具 `TOOL_N
 | E6 自证 | 渲染后仍有诊断 / 回读不等 | `EditError` + **零落盘** + 「这是工具缺陷」语义 |
 | E7 并发 | `expect` 与当前文件哈希不等 | `EditError`（expect / 当前双值 + 两条出路） |
 
-- **四条硬纪律**：① 第一行自足（`Err` 含 `重试：` / `下一步：` / `改用 <工具名>` 之一，或含可复制 JSON 参数片段）；② 字面与词表同源（`gate` 不写「档位」、诊断词不译中文）；③ 不猜（给候选不代选）；④ 一次报全（MUST NOT 首错短路）。**序违例不在任何一层**——规范化没有 `Err` 臂，E1–E7 七层与 `EditErrorKind` 的 23 值面逐字不变。
+- **四条硬纪律**：① 第一行自足（`Err` 含 `重试：` / `下一步：` / `改用 <工具名>` 之一，或含可复制 JSON 参数片段）；② 字面与词表同源（诊断词不译中文）；③ 不猜（给候选不代选）；④ 一次报全（MUST NOT 首错短路）。**序违例不在任何一层**——规范化没有 `Err` 臂，E1–E7 七层与 `EditErrorKind` 的 23 值面逐字不变。
 - **入参上限是软提示 + 硬闸两段**：八行上限 SHALL 同时进 schema（模型侧提示：FQN ≤256 / `path` ≤32 项 × ≤1024 / `metadata` ≤32 项（键 ≤64、值 ≤512）/ `relations` ≤64 / `relations[].apis` · `relations[].types` 条数不设上限、单项 ≤128（两处参数面的 `types` 共用同一长度上限）/ `summary`·`desc` ≤512 / `entry`·`doc` ≤1024 / `file` ≤256）与执行体 E1 检查；两处数字 SHALL 取自**同一组常量**（MUST NOT 各写一份）。`apis` / `types` 的条数不设上限：高层元素的依赖面 MUST NOT 受人为条数截断——schema 不出 `maxItems`，E1 不做项数检查，单项长度仍受 ≤128 约束。
 
 #### Scenario: 三通道可辨
@@ -1068,7 +1067,7 @@ SDK 引擎 SHALL 提供两个专用**写**工具（不在七通用工具 `TOOL_N
 
 #### Scenario: 降噪不变式在工具面成立
 
-- **WHEN** 对 `api = declared` 且契约 md 缺失的元素分别调「只改 `gate`」与「改 `path`」两次 upsert
+- **WHEN** 对 `api = declared` 且契约 md 缺失的元素分别调「只改 `summary`」与「改 `path`」两次 upsert
 - **THEN** 前者 `warnings = []`；后者 `warnings` 含 `path` 诱发的条目；两次的 `warnings[].kind` 恒为三套既有词汇集的 `as_str` 之一（`DiagnosticKind` / `ArchiDriftKind` / `ArchiApiFindingKind`），severity 与判据面单点同值；规范化搬迁块不产任何 warning
 
 #### Scenario: 写面提示与装载期停摆分叉
@@ -1351,7 +1350,7 @@ SDK 引擎 SHALL 提供两个专用**写**工具（不在七通用工具 `TOOL_N
 | 项 | 变化 | 描述 |
 |---|---|---|
 | `archi_module` 单元素响应 | 加字段 | `assets`（三段各自 `present`）+ `reading`；`api` / `doc` / `resolvedEntry` / `fileHash` / `hasPath` 位置与形状不变 |
-| `archi_module` 薄概览 | 零变化 | 仍为 `fqn` / `kind` / `gate` / `summary` / `api.status` / `hasPath` |
+| `archi_module` 薄概览 | 零变化 | 仍为 `fqn` / `kind` / `summary` / `api.status` / `hasPath` |
 | `archi_search` 语料 | 换面 | 两条固定规则（在盘 `<叶段>.md` ∪ 在盘 `<叶段>.schema.json`），与 `api` 状态无关 |
 
 ### 模块增量：写入序描述面与 reordered 响应（toml-sorting-and-layout）
@@ -1550,7 +1549,7 @@ SDK 引擎 SHALL 提供两个专用**写**工具（不在七通用工具 `TOOL_N
 | `crates/infra/agent/src/sdk/archi_tool.rs`（写工具响应装配） | warnings 序列化 | 第 6 条 `kind` 取 `DiagnosticKind::duplicatePath.as_str()`；`warnings[].kind` 面横跨三套封闭词汇；`archi_relation` 仍恒空数组 |
 | `crates/infra/agent/src/sdk/mount.rs` | 工具描述 | `archi_module_definition()` 六句（`absence` / `categories` / `generatedPath` 三态）；`archi_api_definition()` 两类生成物 + 冷启动空集；`archi_scaffold_definition()` 的 `kind` 三值与「省略取 `composite`」；`archi_generate` 两类射程；`INDEX.toml` / `via` / `domain` 零命中 |
 | `crates/infra/agent/src/archi-knowledge.md` | 知识骨架 | `kind` 三值 bullet；`path` / `entry` 纪律句；`config.json` 三键；生成物两类；`INDEX.toml` / `domain` / 「入口三态解析链」零命中；`gate` / `api` 逐字保留 |
-| `crates/infra/agent/src/archi_knowledge.rs` | 注入拼装（零代码面变化） | 词表注入仍取 `ElementKind::ALL` / `GateTier::ALL` / `ApiStatus::ALL` / `DiagnosticKind::ALL`；`DiagnosticKind::ALL` 长度随 11 值（对拍自动红/绿）；`entry` / `doc` 仍不进派生词表 |
+| `crates/infra/agent/src/archi_knowledge.rs` | 注入拼装（零代码面变化） | 词表注入仍取 `ElementKind::ALL` / `ApiStatus::ALL` / `DiagnosticKind::ALL`；`DiagnosticKind::ALL` 长度随 11 值（对拍自动红/绿）；`entry` / `doc` 仍不进派生词表 |
 | `crates/infra/agent/src/sdk/tools.rs` | 接口定义写闸的射程说明（纯措辞随动） | `validate_interface` 的「其余一切路径（源码 / 文档 / 模型 TOML / `INDEX.toml` / `.i.rs` / `.i.ts`）写前零校验」删 `INDEX.toml` 一词（生成物只剩两类）；射程封闭、`INTERFACE_VERIFIED_NOTE` 回执与「校验单点 = `archi::validate_schema`」零改动 |
 
 ### API: 工具响应（线面三处）

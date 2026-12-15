@@ -5,16 +5,13 @@
 # `export type { Type } from './drift/mod.i';`。
 [element."App"]
 kind = "package"
-gate = "off"
 
 [element."App.Mod"]
 kind = "module"
-gate = "warn"
 entry = "src/api/mod.ts"
 path = ["./src/api/"]
 
 [element."App.Mod.Drift"]
 kind = "module"
-gate = "warn"
 entry = "src/api/drift/mod.ts"
 path = ["./src/api/drift/"]

@@ -4836,7 +4836,7 @@ async fn 计数轴隔离_续跑不增轮数且run_started恰一条() {
 use crate::sdk::archi_tool::ArchiContext;
 use crate::sdk::mount::{ARCHI_DETAIL_TOOL, ARCHI_SEARCH_TOOL};
 
-/// 健康模型（`App` / `App.Auth` 两元素，`App.Auth` 带 gate 与 summary）。
+/// 健康模型（`App` / `App.Auth` 两元素，`App.Auth` 带 summary）。
 const ARCHI_CORE: &str = concat!(
     "# 核心包\n",
     "[element.\"App\"]\n",
@@ -4844,7 +4844,6 @@ const ARCHI_CORE: &str = concat!(
     "\n",
     "[element.\"App.Auth\"]\n",
     "kind = \"composite\"\n",
-    "gate = \"strict\"\n",
     "summary = \"认证域\"\n",
 );
 
@@ -5507,7 +5506,7 @@ async fn archi面档位两工具放行写面按档判() {
 }
 
 #[tokio::test]
-async fn archi面write新建与edit改gate行落盘且保护零拦截() {
+async fn archi面write新建与edit改summary行落盘且保护零拦截() {
     let dir = archi_fixture("archi-face-write-path");
     let model = FakeModel::with_turns(vec![
         vec![
@@ -5524,8 +5523,8 @@ async fn archi面write新建与edit改gate行落盘且保护零拦截() {
                 "edit",
                 serde_json::json!({
                     "path": ".dev-team/architecture/graph/model/01-core.toml",
-                    "old_string": "gate = \"strict\"",
-                    "new_string": "gate = \"warn\"",
+                    "old_string": "summary = \"认证域\"",
+                    "new_string": "summary = \"新认证域\"",
                 }),
             ),
             raw_tool_call(
@@ -5565,8 +5564,8 @@ async fn archi面write新建与edit改gate行落盘且保护零拦截() {
     )
     .expect("读既有模型文件");
     assert!(
-        edited.contains("gate = \"warn\"") && !edited.contains("gate = \"strict\""),
-        "edit 改既有 gate 行成功，实际文件:\n{edited}"
+        edited.contains("summary = \"新认证域\"") && !edited.contains("summary = \"认证域\""),
+        "edit 改既有 summary 行成功，实际文件:\n{edited}"
     );
     let check = results
         .iter()
@@ -5575,9 +5574,9 @@ async fn archi面write新建与edit改gate行落盘且保护零拦截() {
     let payload: serde_json::Value = serde_json::from_str(check.1)
         .unwrap_or_else(|error| panic!("读面结果应为 dto JSON: {error}"));
     assert_eq!(
-        payload["element"]["gate"],
-        serde_json::json!("warn"),
-        "读面读到改动后的 gate 档"
+        payload["element"]["summary"],
+        serde_json::json!("新认证域"),
+        "读面读到改动后的摘要"
     );
     turn_done_of(&events);
 }

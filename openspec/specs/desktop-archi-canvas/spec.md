@@ -2,7 +2,7 @@
 
 ## Purpose
 
-定义架构画布的渲染契约：单一共享组件在两处挂载（`/architecture` 全量只读 / change 详情「架构」页签增量可改档）、结构错的停摆态（全或无）、漂移标记呈现契约（只认标记不认判定，标记由漂移报告经取数侧纯函数派生）、`full` 与 `incremental` 的能力差异、元素信息面板与本期边界。判定本身不在本能力：扫描 / 定级 / 报告结构见 `desktop-archi-drift`。
+定义架构画布的渲染契约：单一共享组件在两处挂载（`/architecture` 全量只读 / change 详情「架构」页签增量可生成契约产物）、结构错的停摆态（全或无）、漂移标记呈现契约（只认标记不认判定，标记由漂移报告经取数侧纯函数派生）、`full` 与 `incremental` 的能力差异、元素信息面板与本期边界。判定本身不在本能力：扫描 / 定级 / 报告结构见 `desktop-archi-drift`。
 
 ## Requirements
 
@@ -156,38 +156,25 @@ apis 非空          实线
 - **WHEN** 检查报告含一条 `errors[].kind = unfulfilledDeclaration`（`App.Billing` → `App.Auth`）、一条 `warnings[].kind = unfulfilledDeclaration`（元素无代码，`App.Legacy` → `App.Auth`）与一条 `suppressed[]`（`App.Billing` → `App.Legacy`，reason 在位）
 - **THEN** 三条边分别呈 `var(--fail)` / `var(--fail)` / `var(--muted-foreground)`（示例三条 `apis` 非空 ⇒ 均实线）；`exempt` 边在关系信息面板内呈现 reason；报告未提及的边取 `none` 主色；取数函数 MUST NOT 读 `observations` 键（该键已不存在）
 
-### Requirement: 能力差异（全量只读 / 增量可改档）
+### Requirement: 能力差异（全量只读 / 增量可生成）
 
 `mode = full` 与 `mode = incremental` 的能力差异 SHALL 是**数据语义差异**而非 UI 差异：
 
 | 能力 | `full`（workspace 级） | `incremental`（change 级） |
 |---|---|---|
 | 结构校验 / 图渲染 / 入口文档段 | ✅ | ✅ |
-| 改 `gate` 档 | ❌ 只读视图，呈现「改档需要开一个 change」提示 | ✅ 写 `detail.worktree` 内模型，随该 change 归档合回 |
 | 生成契约生成物（写盘） | ❌ 只显示三类差异 + 呈现「生成需开 change，或让左侧会话生成」提示 | ✅ 二次确认后写 `detail.worktree` 内的生成物，随该 change 归档合回 |
 
-- `full` 模式 MUST NOT 呈现任何可提交的 `gate` 编辑入口（按钮 / 下拉 / 行内编辑），MUST NOT 发起写命令；同理 MUST NOT 呈现任何可提交的**生成物生成**入口，MUST NOT 发起 `archi_api_generate`。
-- `incremental` 模式的改档 SHALL 经**一个显式写命令**（服务端写前校验 + 渲染自证 + 原子写回）完成，MUST NOT 由前端直接拼写 / 重写 TOML 文本。
-- 改档成功 SHALL 触发一次显式重取（图与元素信息面板同步刷新）；失败 SHALL 以行内错误呈现且磁盘零变化。
+- `full` 模式 MUST NOT 呈现任何可提交的**生成物生成**入口，MUST NOT 发起 `archi_api_generate`；`full` 模式为只读视图，MUST NOT 提供任何可提交的元素写入口或写命令。
 - `incremental` 模式的生成 SHALL 经**一个显式写命令**（`archi_api_generate`，只增只改、从不删文件）并在二次确认后发起（交互细节归 `desktop-archi-contract-panel`）；成功后 SHALL 重跑一次检查，失败 SHALL 以行内错误如实呈现（写盘非原子）。
-- `incremental` 模式 MUST NOT 提供「新增 / 删除元素」「连边」一类结构编辑入口（本期只开放 `gate` 单字段写入与生成物写盘）。
+- `incremental` 模式 MUST NOT 提供「新增 / 删除元素」「连边」一类结构编辑入口（本期只开放生成物写盘）。
 - **只读约束的对象 = 画布的人类可提交入口**：`full` 模式的只读裁定 MUST NOT 被解读为「workspace 级模型不可被 agent 修改」。`/architecture` 页可同时挂载通用 agent 会话（`desktop-archi-chat`），该会话在主仓根直改模型属**会话能力**，不是画布能力；两者并存：MUST NOT 以「会话能写」为理由为画布新增任何写入口或写命令，亦 MUST NOT 以「画布只读」为理由禁止该会话写。会话写盘后画布不自动更新（零 watch 零轮询的必然推论），用户点刷新即可见新图或停摆态诊断。该裁定 SHALL 同样覆盖契约视图的生成按钮——它也是「画布的人类可提交入口」，故 `full` 模式无生成入口；`full` 模式下想清理过期生成物，其合法路径是让页内会话**生成**（会话经 `archi_generate` 按当前契约渲染并写主仓；见 `desktop-archi-agent`「archi_generate 生成物工具」），或开一个 change。
 - **「页内会话能生成」不构成新入口（本变更澄清）**：上述合法路径 SHALL 由 agent 工具承载（`archi_generate` 在 archi 来源臂下发），MUST NOT 由画布或面板发起命令；画布侧零写命令调用这一断言逐字不变。
 
 #### Scenario: 全量模式零写入口
 
 - **WHEN** 在 `/architecture`（`mode = full`）审查元素信息面板与契约视图
-- **THEN** 无任何可提交的 `gate` 编辑控件、无任何可提交的生成按钮，分别呈现「改档需要开一个 change」与「生成需开 change，或让左侧会话生成」提示；审查源码零写命令调用（`archi_set_gate` / `archi_api_generate` 均不在 `full` 分支）
-
-#### Scenario: 增量模式改档落 worktree
-
-- **WHEN** 在 change 详情「架构」页签把 `App.Billing` 的 `gate` 由 `off` 改为 `strict`
-- **THEN** 写命令只改该 worktree 内模型文件的目标行（注释与其余内容保留），成功后图与元素信息面板显示新档位；主仓模型零变化
-
-#### Scenario: 改档失败零写入
-
-- **WHEN** 改档命令因元素缺席 / 值非法 / 渲染自证失败返回 `Err`
-- **THEN** 元素信息面板呈现行内错误，磁盘模型字节零变化
+- **THEN** 无任何可提交的生成按钮，呈现「生成需开 change，或让左侧会话生成」提示；审查源码零写命令调用（`archi_api_generate` 不在 `full` 分支）
 
 #### Scenario: 增量模式可生成生成物
 
@@ -197,11 +184,11 @@ apis 非空          实线
 #### Scenario: 画布只读与页内会话写权并存
 
 - **WHEN** 在 `/architecture` 页展开左栏通用 agent 会话并让 agent 改主仓模型（或调用 `archi_generate` 写主仓生成物）
-- **THEN** 元素信息面板仍无任何可提交 `gate` 入口、契约视图无生成按钮、页面零画布写命令；模型或生成物改动由会话写入，画布与面板在用户点刷新前保持旧数据，刷新后呈现新图 / 新差异（两条能力互不代理）
+- **THEN** 元素信息面板无任何可提交写入口、契约视图无生成按钮、页面零画布写命令；模型或生成物改动由会话写入，画布与面板在用户点刷新前保持旧数据，刷新后呈现新图 / 新差异（两条能力互不代理）
 
 ### Requirement: 元素信息面板内容与本期边界
 
-元素信息面板（`ModelInfo`，位于右栏 `CardHeader`；测试挂钩沿用 `data-testid="archi-drawer"`）SHALL 呈现四类信息：① 元素概览（FQN / 摘要 / `kind` 与 `gate` 徽标 / 源码路径逐条，无源码时呈「（未配置）」占位；`modelFile` / `modelLine` 仅数据面，MUST NOT 在概览呈现）；② **入口文档单条**（仅 `api = none` 元素且 `doc` 非空时呈现，值为 `ArchiModuleDetail.doc` 的路径串，经 `FileViewerDrawer` + 通用 `read_file` 打开；`api = declared` 元素不渲本段——其入口文档由右栏「文档」分段的契约页签承担，**MUST NOT 出现两条入口文档**）；③ 契约段（仅本元素判据 + 「本元素无漂移」空态；三路径面归右栏「文档」分段，见 `desktop-archi-contract-panel`「元素信息面板契约段」）；④ `incremental` 模式下 `gate` 的编辑入口。
+元素信息面板（`ModelInfo`，位于右栏 `CardHeader`；测试挂钩沿用 `data-testid="archi-drawer"`）SHALL 呈现四类信息：① 元素概览（FQN / 摘要 / `kind` 徽标 / 源码路径逐条，无源码时呈「（未配置）」占位；`modelFile` / `modelLine` 仅数据面，MUST NOT 在概览呈现）；② **入口文档单条**（仅 `api = none` 元素且 `doc` 非空时呈现，值为 `ArchiModuleDetail.doc` 的路径串，经 `FileViewerDrawer` + 通用 `read_file` 打开；`api = declared` 元素不渲本段——其入口文档由右栏「文档」分段的契约页签承担，**MUST NOT 出现两条入口文档**）；③ 契约段（仅本元素判据 + 「本元素无漂移」空态；三路径面归右栏「文档」分段，见 `desktop-archi-contract-panel`「元素信息面板契约段」）。
 
 以下内容 MUST NOT 在本能力出现（防"半成品字段"；漂移判定的消费面止于边 / 节点标记，面板不承载报告细节）：
 
@@ -214,7 +201,7 @@ apis 非空          实线
 #### Scenario: 概览呈现元素事实
 
 - **WHEN** 打开某元素信息面板
-- **THEN** 呈现 FQN、摘要（`null` 时不占文案）、`kind` / `gate` 徽标与源码路径逐条；`path` 为空时呈「（未配置）」；声明位置（`modelFile:line`）MUST NOT 在概览呈现（仅经 `archi_module` 数据面供 agent 定位）
+- **THEN** 呈现 FQN、摘要（`null` 时不占文案）、`kind` 徽标与源码路径逐条；`path` 为空时呈「（未配置）」；声明位置（`modelFile:line`）MUST NOT 在概览呈现（仅经 `archi_module` 数据面供 agent 定位）
 
 #### Scenario: api = none 元素的入口文档单条
 
@@ -254,7 +241,7 @@ apis 非空          实线
 #### Scenario: 点边切关系态、点节点回元素态
 
 - **WHEN** 在画布上依次点击一条边、随后点击一个节点
-- **THEN** 第一次点击后 `CardHeader` 呈 `RelationInfo`（关系 / 说明 / 声明 API / 声明类型 / 实际使用 / 两桶 / 命中点 / 模型八段），选中边高亮；第二次点击后回到 `ModelInfo`（元素概览 / 契约段 / 入口文档 / 改档入口照旧），选中边清空——同一时刻只呈一种面态
+- **THEN** 第一次点击后 `CardHeader` 呈 `RelationInfo`（关系 / 说明 / 声明 API / 声明类型 / 实际使用 / 两桶 / 命中点 / 模型八段），选中边高亮；第二次点击后回到 `ModelInfo`（元素概览 / 契约段 / 入口文档照旧），选中边清空——同一时刻只呈一种面态
 
 #### Scenario: 两清单皆空不发起取数
 
@@ -391,12 +378,12 @@ apis 非空          实线
 | `src/views/architecture/components/dashboard/file-tree.tsx` | 左栏文件树（第二视图） | 数据面 / 标记 / 点击语义 / 双向联动见 `desktop-archi-file-tree`；本能力只要求「缺省不挂载故不取数、点击走同一次 `onFocus`」 |
 | `src/views/architecture/hooks/use-archi-file-tree.ts` | 文件树取数 | 三触发（挂载 / `root` 变化 / 上层 `key` 重挂）、零 watch 零轮询；失败只落左栏行内错误、MUST NOT 阻断画布 |
 | `src/views/architecture/components/structure-error-panel.tsx` | 停摆态 | 逐条诊断（`kind` + `message` + `file:line`）+「修好后再看」；零图数据、零降级样式 |
-| `src/views/architecture/components/model-info.tsx` | 元素信息面板（右栏 `CardHeader`） | 导出 `ModelInfo`；概览（FQN / 摘要 / `kind` / `gate` 徽标 / 源码路径逐条，无 path 时「（未配置）」）+ 契约段（仅本元素判据 + 「本元素无漂移」空态；三路径面归右栏「文档」分段）+ **入口文档单条**（仅 `api = none` 且 `doc` 非空；空态文案随字段面更名）+ `incremental` 下 `gate` 编辑入口；`DocsSection` / `DocRow` 删除；本期零「相邻报告」区块 |
+| `src/views/architecture/components/model-info.tsx` | 元素信息面板（右栏 `CardHeader`） | 导出 `ModelInfo`；概览（FQN / 摘要 / `kind` 徽标 / 源码路径逐条，无 path 时「（未配置）」）+ 契约段（仅本元素判据 + 「本元素无漂移」空态；三路径面归右栏「文档」分段）+ **入口文档单条**（仅 `api = none` 且 `doc` 非空；空态文案随字段面更名）；`DocsSection` / `DocRow` 删除；本期零「相邻报告」区块 |
 | `src/views/architecture/lib/marks.ts` | 标记 → 样式映射（边） | 边标记四值（`none` 实线 / `unfulfilled` 灰虚线 / `crossKind` 橙虚线 / `exempt` 灰实线）；未知值退化为中性；封闭词汇（节点标记不做视觉映射）；标记生产由 `drift-marks.ts` 承担，本件 MUST NOT 参与判定 |
 | `src/views/architecture/hooks/use-archi-graph.ts` | 画布取数 | 挂载 / `root` 变化 / 手动刷新三触发；零 watch 零轮询；停摆态与正常态两形状透出 |
 | `src/views/architecture/hooks/use-archi-module.ts` | 元素信息面板 / 文档分段取数 | 右栏两处消费（`ModelInfo` 与 `ArchitectureNodeViews`）各调一次 `archi_module`（同一 hook / 同一载荷）；载荷的 `docs` / `warnings` 位次由 `doc` 取代（取数逻辑与触发条件零改动）；入口文档 / 契约正文由 `components/file` 的 `FileViewerBlock` 经通用 `read_file` 自取 |
 | `src/views/architecture/architecture-view.tsx` | 挂载点 A | `/architecture` 全量只读；显式刷新入口 |
-| `src/views/changes/change-detail-view.tsx`（架构页签） | 挂载点 B | 以 `detail.worktree` 为根、归档回落主仓根；`incremental` 可改档；页签切换不重复取数 |
+| `src/views/changes/change-detail-view.tsx`（架构页签） | 挂载点 B | 以 `detail.worktree` 为根、归档回落主仓根；`incremental` 可生成契约产物；页签切换不重复取数 |
 | `src/routes.tsx` + `src/components/app-sidebar.tsx` | 入口 | `/architecture` 路由 + 页面组「架构」项（`data-testid="nav-architecture"`，active 由 URL 派生） |
 
 ### Component: `packages/desktop/src/views/architecture/components/dashboard/architecture-dashboard.tsx`
@@ -470,7 +457,7 @@ apis 非空          实线
 | 项 | 变化 | 描述 |
 |---|---|---|
 | 能力差异提示文案 | 改 | 「生成需开 change（或让左侧会话执行本仓的生成命令）」→「生成需开 change，或让左侧会话生成」 |
-| 结构编辑入口 / 生成按钮 / 写命令调用 | 零改动 | `full` 分支零 `archi_set_gate` / 零 `archiApiGenerate` 的断言逐字不变 |
+| 结构编辑入口 / 生成按钮 / 写命令调用 | 零改动 | `full` 分支零 `archiApiGenerate` 的断言逐字不变 |
 
 ### 模块增量：取数源换锚（archi-assets-phase-responsibility）
 

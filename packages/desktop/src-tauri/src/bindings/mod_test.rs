@@ -175,7 +175,6 @@ const COMMAND_WRAPPERS: &[&str] = &[
     "archiGraph",
     "archiModule",
     "archiChangeSummary",
-    "archiSetGate",
     "archiDrift",
     "archiFileTree",
     "archiApiCheck",
@@ -247,7 +246,6 @@ const COMMAND_NAMES: &[&str] = &[
     "archi_graph",
     "archi_module",
     "archi_change_summary",
-    "archi_set_gate",
     "archi_drift",
     "archi_file_tree",
     "archi_api_check",
@@ -360,8 +358,6 @@ const DTO_TYPES: &[&str] = &[
     "ArchiExcludedFile",
     "ArchiFileEntry",
     "ArchiFileTree",
-    "ArchiGateChange",
-    "ArchiGateCount",
     "ArchiGraph",
     "ArchiInterfaceAsset",
     "ArchiMatchedElement",
@@ -377,7 +373,6 @@ const DTO_TYPES: &[&str] = &[
     "EntryAbsence",
     "FileEntryKind",
     "FileTreeMark",
-    "GateTier",
     "NodeMark",
     // 通知域（desktop-notification-hub）出线类型
     "Notification",
@@ -1272,13 +1267,13 @@ fn command清单补录_app_environment后38条且既有锚点与在册命令保�
     // 登记序即 all_commands! 末尾，既有前缀零位移）
     assert_eq!(
         COMMAND_NAMES.len(),
-        68,
-        "命令清单累计补录（63 → 66 → 67 → 68）"
+        67,
+        "命令清单累计补录（63 → 66 → 67 → 68 → 67：gate 命令下线）"
     );
     assert_eq!(
         COMMAND_WRAPPERS.len(),
-        68,
-        "包装清单累计补录（63 → 66 → 67 → 68）"
+        67,
+        "包装清单累计补录（63 → 66 → 67 → 68 → 67：gate 命令下线）"
     );
     assert!(
         COMMAND_NAMES.contains(&"agent_steer"),
@@ -1374,8 +1369,8 @@ fn command清单补录_app_environment后38条且既有锚点与在册命令保�
 fn dto类型清单零补录_条目数与首尾锚持衡() {
     assert_eq!(
         DTO_TYPES.len(),
-        124,
-        "清单 115 → 123 → 124：工具面出线类型进场"
+        121,
+        "清单 115 → 123 → 124 → 121：gate 类型下线"
     );
     assert_eq!(DTO_TYPES.first(), Some(&"ActivePhase"), "首锚持衡");
     assert_eq!(
@@ -2020,11 +2015,10 @@ fn 登记面_新命令为清单末条且既有清单零遗漏() {
 // ---------------------------------------------------------------------------
 
 /// 架构域命令族（invoke 名 / 包装名成对）。
-const ARCHI_COMMANDS: [(&str, &str); 9] = [
+const ARCHI_COMMANDS: [(&str, &str); 8] = [
     ("archi_graph", "archiGraph"),
     ("archi_module", "archiModule"),
     ("archi_change_summary", "archiChangeSummary"),
-    ("archi_set_gate", "archiSetGate"),
     ("archi_drift", "archiDrift"),
     ("archi_file_tree", "archiFileTree"),
     ("archi_api_check", "archiApiCheck"),
@@ -2033,7 +2027,7 @@ const ARCHI_COMMANDS: [(&str, &str); 9] = [
 ];
 
 /// 架构域出线类型名（`Archi*` 投影 + 五组封闭词汇）。
-const ARCHI_DTO_TYPES: [&str; 27] = [
+const ARCHI_DTO_TYPES: [&str; 25] = [
     "ArchiApiCheck",
     "ArchiApiMeta",
     "ArchiApiWriteOutcome",
@@ -2047,7 +2041,6 @@ const ARCHI_DTO_TYPES: [&str; 27] = [
     "ArchiDiagnosticKind",
     "ArchiDocAsset",
     "ArchiElement",
-    "ArchiGateChange",
     "ArchiGraph",
     "ArchiInterfaceAsset",
     "ArchiModuleDetail",
@@ -2059,7 +2052,6 @@ const ARCHI_DTO_TYPES: [&str; 27] = [
     "EntryAbsence",
     "FileEntryKind",
     "FileTreeMark",
-    "GateTier",
     "NodeMark",
 ];
 
@@ -2103,7 +2095,6 @@ fn archi命令族在册且既有条目零位移() {
             "archi_graph",
             "archi_module",
             "archi_change_summary",
-            "archi_set_gate",
             "archi_drift",
             "archi_file_tree",
             "archi_api_check",
@@ -2585,10 +2576,14 @@ fn 登记面_架构页会话清单命令在册() {
 /// 持衡（漏登记或重复登记即红）。
 #[test]
 fn 登记面_命令总数加三且两清单持衡() {
-    assert_eq!(COMMAND_NAMES.len(), 68, "累计补录后的命令总数（51 → 68）");
+    assert_eq!(
+        COMMAND_NAMES.len(),
+        67,
+        "累计补录后的命令总数（51 → 68 → 67：gate 命令下线）"
+    );
     assert_eq!(
         COMMAND_WRAPPERS.len(),
-        68,
+        67,
         "包装清单条目数与 invoke 清单持衡（一一对应）"
     );
 }
@@ -2663,7 +2658,6 @@ fn 登记面_既有条目零位移() {
         ("archi_graph", "archiGraph"),
         ("archi_module", "archiModule"),
         ("archi_change_summary", "archiChangeSummary"),
-        ("archi_set_gate", "archiSetGate"),
     ] {
         assert!(
             COMMAND_NAMES.contains(&name),
@@ -2707,7 +2701,7 @@ const ARCHI_DRIFT_WRAPPER: &str = "archiDrift";
 
 /// 架构漂移报告出线类型名（14 结构 / 词汇段 =
 /// 16 条；`Report` 短名经 `pub use` 别名出线为 `ArchiDriftReport`）。
-const ARCHI_DRIFT_DTO_TYPES: [&str; 13] = [
+const ARCHI_DRIFT_DTO_TYPES: [&str; 12] = [
     "ArchiCheckStatus",
     "ArchiDriftEntry",
     "ArchiDriftKind",
@@ -2716,7 +2710,6 @@ const ARCHI_DRIFT_DTO_TYPES: [&str; 13] = [
     "ArchiDriftReport",
     "ArchiDriftSuppressedEntry",
     "ArchiExcludedFile",
-    "ArchiGateCount",
     "ArchiMatchedElement",
     "ArchiScanReport",
     "ArchiSuppressVia",
@@ -2745,21 +2738,21 @@ fn archi_drift登记面加一且尾锚随动() {
         Some(&"sessionToolSurface"),
         "包装清单同序尾锚"
     );
-    // 既有前缀零位移：前 57 条的尾锚仍是通用读命令
+    // 既有前缀零位移：前 56 条的尾锚仍是通用读命令
     assert_eq!(
-        COMMAND_NAMES[..57].last(),
+        COMMAND_NAMES[..56].last(),
         Some(&"read_file"),
-        "既有 57 条前缀零位移（read_file 仍为前缀末条）"
+        "既有 56 条前缀零位移（read_file 仍为前缀末条）"
     );
     // 前一条 archi 命令下标零位移（尾部追加不改既有条目）
-    let gate_index = COMMAND_NAMES
+    let summary_index = COMMAND_NAMES
         .iter()
-        .position(|name| *name == "archi_set_gate")
+        .position(|name| *name == "archi_change_summary")
         .expect("既有 archi 命令仍在册");
     assert_eq!(
-        COMMAND_NAMES[gate_index + 1],
+        COMMAND_NAMES[summary_index + 1],
         ARCHI_DRIFT_COMMAND,
-        "archi_drift 紧跟 archi_set_gate 之后登记"
+        "archi_drift 紧跟 archi_change_summary 之后登记"
     );
 
     // 清单每条都能在产物命中（登记 → 产物单向覆盖）
@@ -2912,7 +2905,6 @@ fn archi_drift清单与产物命令面互为镜像() {
         "archiGraph",
         "archiModule",
         "archiChangeSummary",
-        "archiSetGate",
         "archiDrift",
         "archiFileTree",
     ] {
@@ -3053,13 +3045,17 @@ fn 登记面_三新命令在两清单与生成物各在册() {
 }
 
 /// 正向：总数锚 51 → 66（逐变更叠加，两份清单持衡、一一对应）；
-/// 尾锚随更新域三命令追加落到 `update_install`，既有 57 条前缀零位移。
+/// 尾锚随更新域三命令追加落到 `update_install`，既有 56 条前缀零位移。
 #[test]
 fn 登记面_总数五十且尾锚零位移() {
-    assert_eq!(COMMAND_NAMES.len(), 68, "命令清单总数 51 → 68");
+    assert_eq!(
+        COMMAND_NAMES.len(),
+        67,
+        "命令清单总数 51 → 68 → 67：gate 命令下线"
+    );
     assert_eq!(
         COMMAND_WRAPPERS.len(),
-        68,
+        67,
         "包装清单条目数与 invoke 清单持衡（一一对应）"
     );
     assert_eq!(
@@ -3073,12 +3069,12 @@ fn 登记面_总数五十且尾锚零位移() {
         "包装清单同序尾锚"
     );
     assert_eq!(
-        COMMAND_NAMES[..57].last(),
+        COMMAND_NAMES[..56].last(),
         Some(&"read_file"),
-        "既有 57 条前缀零位移（尾部 read_file 仍是前缀末条）"
+        "既有 56 条前缀零位移（尾部 read_file 仍是前缀末条）"
     );
     assert_eq!(
-        COMMAND_WRAPPERS[..57].last(),
+        COMMAND_WRAPPERS[..56].last(),
         Some(&"readFile"),
         "包装清单前缀同序尾锚"
     );
@@ -3782,7 +3778,7 @@ fn 文件树四类型与命令在双产物在册() {
 }
 
 /// 边界（AC-14 / 尾锚判据）：既有清单条目零位移——新增项只插在 archi 段尾部，
-/// `read_file` / `readFile` 仍是既有 57 条前缀的末条（通知域五条与默认读取命令
+/// `read_file` / `readFile` 仍是既有 56 条前缀的末条（通知域五条与默认读取命令
 /// 在其后追加，全量尾锚随动到 `get_default_agent_instance`）。
 #[test]
 fn 文件树登记面尾锚零位移() {
@@ -3790,12 +3786,12 @@ fn 文件树登记面尾锚零位移() {
     let content = String::from_utf8(authoritative_snapshot()).expect("产物为 UTF-8 文本");
 
     assert_eq!(
-        COMMAND_NAMES[..57].last(),
+        COMMAND_NAMES[..56].last(),
         Some(&"read_file"),
-        "既有 57 条前缀尾锚仍 read_file"
+        "既有 56 条前缀尾锚仍 read_file"
     );
     assert_eq!(
-        COMMAND_WRAPPERS[..57].last(),
+        COMMAND_WRAPPERS[..56].last(),
         Some(&"readFile"),
         "包装清单前缀尾锚仍 readFile"
     );
@@ -4769,10 +4765,10 @@ fn 通知五命令按登记序追加且既有前缀零位移() {
         "两清单长度恒相等"
     );
 
-    // 既有前缀零位移：前 57 条的首锚与尾锚不变（通知域只追加不改写）
-    assert_eq!(COMMAND_NAMES[..57].first(), Some(&"list_changes"));
-    assert_eq!(COMMAND_NAMES[..57].last(), Some(&"read_file"));
-    assert_eq!(COMMAND_WRAPPERS[..57].last(), Some(&"readFile"));
+    // 既有前缀零位移：前 56 条的首锚与尾锚不变（通知域只追加不改写）
+    assert_eq!(COMMAND_NAMES[..56].first(), Some(&"list_changes"));
+    assert_eq!(COMMAND_NAMES[..56].last(), Some(&"read_file"));
+    assert_eq!(COMMAND_WRAPPERS[..56].last(), Some(&"readFile"));
 }
 
 /// 异常：`all_commands!` 登记面反向锚——`notification_` 前缀命令名恰 5 处且零

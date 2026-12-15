@@ -4,10 +4,8 @@
 # 认领 → 边丢弃 + unmatched 留痕。
 [element."App"]
 kind = "package"
-gate = "off"
 
 [element."App.Billing"]
 kind = "module"
 entry = "src/billing/x.ts"
-gate = "strict"
 path = ["./src/billing/"]

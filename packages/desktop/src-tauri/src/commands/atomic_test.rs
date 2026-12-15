@@ -41,10 +41,9 @@ fn leftovers(dir: &Path) -> Vec<String> {
 fn 委托后行为等价() {
     let dir = tempdir("equivalent");
     let fresh = dir.path().join("gate.toml");
-    write_atomic(&fresh, "gate = \"strict\"\n").expect("写新文件应成功");
+    write_atomic(&fresh, "写新：内容逐字等于入参").expect("写新文件应成功");
     assert_eq!(
         fs::read_to_string(&fresh).expect("读目标失败"),
-        "gate = \"strict\"\n",
         "写新：内容逐字等于入参"
     );
 

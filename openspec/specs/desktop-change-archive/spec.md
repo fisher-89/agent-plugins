@@ -12,7 +12,7 @@ change 详情页 SHALL 以 run 流程的 archive 相位为归档入口：db `Cha
 
 **架构变更区块（本期增补）**：确认面 SHALL 另呈现一个独立的「🏛 架构变更」区块（**不是新的确认门**，只提高可见性——确认仍是既有的一个 proceed 动作），数据源为**独立取数命令**（前端在确认面出现时显式取数；MUST NOT 扩 `ArchivePreflight` 字段面、MUST NOT 让 walker 的 Preflight 步依赖 `archi` crate）：
 
-- 内容 SHALL 为：本 change 相对主仓基线的模型结构 diff 摘要——元素新增 / 删除（计数 + FQN 清单）、关系新增 / 删除计数、`gate` 变更清单（FQN + 旧值 → 新值）；另有「查看模型 diff」与「查看新图预览」两个入口（后者以改动后的模型渲染画布）。
+- 内容 SHALL 为：本 change 相对主仓基线的模型结构 diff 摘要——元素新增 / 删除（计数 + FQN 清单）、关系新增 / 删除计数；另有「查看模型 diff」与「查看新图预览」两个入口（后者以改动后的模型渲染画布）。
 - **模型无改动时该区块零占位**（不出现标题、不出现空框）；模型有改动而代码无改动时区块照常出现（模型改动本身即需人工确认的变更面）。
 - 模型**结构错**时区块内 SHALL 以红字列出诊断（含 `file:line`）并提示「修复后再归档」，MUST NOT 阻断确认（结构性错误由门禁与 `Preflight` 各处独立处置，本区块只负责可见性）。
 - 该区块 MUST NOT 呈现「跨语言依赖」「符号级契约」等本期射程外信息。
@@ -39,8 +39,8 @@ change 详情页 SHALL 以 run 流程的 archive 相位为归档入口：db `Cha
 
 #### Scenario: 模型有改动即出现架构变更区块
 
-- **WHEN** change 的 worktree 内模型相对主仓基线有改动（例如新增 `App.Billing`、删除 `App.Legacy`、`App.Billing` 的 `gate` 由 `off` 改 `strict`），run 到达 archive 前停等面
-- **THEN** 确认面出现「架构变更」区块并逐项呈现元素 +2 / −1（含 FQN）、关系增删计数、`gate` 变更一条；提供「查看模型 diff」与「查看新图预览」入口；确认动作仍沿用既有单一 proceed（零额外确认门）
+- **WHEN** change 的 worktree 内模型相对主仓基线有改动（例如新增 `App.Billing`、删除 `App.Legacy`），run 到达 archive 前停等面
+- **THEN** 确认面出现「架构变更」区块并逐项呈现元素 +2 / −1（含 FQN）、关系增删计数；提供「查看模型 diff」与「查看新图预览」入口；确认动作仍沿用既有单一 proceed（零额外确认门）
 
 #### Scenario: 模型无改动零占位
 
@@ -337,7 +337,7 @@ archive 相位 SHALL 在 SpecSync 步之后、Seal 步之前执行 `Cleanup` 步
 | `crates/core/workflow/src/write/archive.rs`（不动） | 双写本体零 git 触点 | Cleanup 步不属双写本体；写面 `archive` 语义零改动 |
 | `crates/core/orchestration/src/walker.rs`（archive 相位，零改动面） | 相位序随动 | archive 仍为表末确定性相位（第 11 个路由相位）；9 步序列与幂等语义零改动——表头 initialize 插入与辅助步退场均不影响归档链 |
 | 归档完成度核算（preflight / stop-before-archive 面板） | 核算面随动 | `all_passed` / `completion_of` 自动含 initialize 表项（表驱动）；零特判 |
-| `src/views/changes/flow/run-control-panel.tsx`（`ArchiveConfirmCard`） | 归档确认面增区块 | 「架构变更」区块：元素 / 关系增删计数 + `gate` 变更清单 + 「查看模型 diff」/「查看新图预览」入口；模型无改动零占位；结构错红字不阻断；数据经独立取数命令（`archi_change_summary`），零 `ArchivePreflight` 字段扩展 |
+| `src/views/changes/flow/run-control-panel.tsx`（`ArchiveConfirmCard`） | 归档确认面增区块 | 「架构变更」区块：元素 / 关系增删计数 + 「查看模型 diff」/「查看新图预览」入口；模型无改动零占位；结构错红字不阻断；数据经独立取数命令（`archi_change_summary`），零 `ArchivePreflight` 字段扩展 |
 | `crates/core/orchestration/src/steps.rs`（`run_archive_preflight`） | Preflight 半程检出 | 以既有 `ArchiveVcsPort::worktree_snapshot` 的 `rebase_head` 在场性判定；命中即 `Terminal`（worktree 绝对路径 + 两条处置命令），零新 vcs 能力、零 spawn |
 | `crates/core/orchestration/src/walker.rs`（`step_resolve_conflicts`） | 冲突路径分流 | 冲突清单按 `foundation::layout::is_archi_rel_path` 分流：含架构域路径即 `Terminal::failed` 且零 agent 会话、零 abort；纯代码路径走既有解算（逐字零改动） |
 | `foundation::layout::is_archi_rel_path`（冲突分流判据） | 分流判据 | 唯一路径判据（`\` 归一 + 祖先判定）；core 侧零 `architecture` 字面量 |

@@ -649,7 +649,7 @@ fn doc_line(description: Option<&Value>) -> Option<String> {
 /// `derive` 行（格式化器固定点）：组装串 ≤96 字符出单行，否则三行；项集为空 ⇒ 零字节。
 ///
 /// 96 是从「rustfmt 默认 `max_width = 100`」实测锚出的：9 项（88 字符）保持单行、10 项
-/// （97 字符，`dto.rs::GateTier` 即在案锚）折成 `#[derive(` / `    <全部项>,` / `)]`。
+/// （97 字符）折成 `#[derive(` / `    <全部项>,` / `)]`。
 fn derive_line(items: &[&'static str]) -> String {
     if items.is_empty() {
         return String::new();

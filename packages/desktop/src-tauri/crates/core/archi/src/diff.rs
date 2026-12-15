@@ -1,6 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::dto::GateTier;
 use crate::model::Model;
 
 /// 两模型结构差异（全零即等价）。
@@ -14,19 +13,6 @@ pub struct ModelDiff {
     pub relations_added: u32,
     /// 删除关系数
     pub relations_removed: u32,
-    /// `gate` 变更清单（FQN 字典序）
-    pub gate_changes: Vec<GateChange>,
-}
-
-/// 单元素 `gate` 变更（旧值 → 新值）。
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct GateChange {
-    /// 元素 FQN
-    pub fqn: String,
-    /// 旧档位
-    pub from: GateTier,
-    /// 新档位
-    pub to: GateTier,
 }
 
 impl ModelDiff {
@@ -36,12 +22,10 @@ impl ModelDiff {
             && self.elements_removed.is_empty()
             && self.relations_added == 0
             && self.relations_removed == 0
-            && self.gate_changes.is_empty()
     }
 }
 
-/// 结构 diff：元素身份 = FQN、关系身份 = `(from, to)`（多重集合差，只计数量）、
-/// `gate` 变更 = 同名元素档位不等（含缺省 `off` 的显式比较）。
+/// 结构 diff：元素身份 = FQN、关系身份 = `(from, to)`（多重集合差，只计数量）。
 pub fn model_diff(base: &Model, next: &Model) -> ModelDiff {
     let base_fqns: BTreeSet<&str> = base
         .elements
@@ -75,27 +59,11 @@ pub fn model_diff(base: &Model, next: &Model) -> ModelDiff {
         relations_removed += count.saturating_sub(next_count);
     }
 
-    let mut gate_changes: Vec<GateChange> = Vec::new();
-    for element in &next.elements {
-        let Some(baseline) = base.element(&element.fqn) else {
-            continue;
-        };
-        if baseline.gate != element.gate {
-            gate_changes.push(GateChange {
-                fqn: element.fqn.clone(),
-                from: baseline.gate,
-                to: element.gate,
-            });
-        }
-    }
-    gate_changes.sort_by(|left, right| left.fqn.cmp(&right.fqn));
-
     ModelDiff {
         elements_added,
         elements_removed,
         relations_added,
         relations_removed,
-        gate_changes,
     }
 }
 

@@ -1071,10 +1071,10 @@ fn ResolveMatch八字段与via三态() {
     );
 }
 
-/// 正向：`ResolveElement` 十四字段逐项在场、`files` 只在 `includeFiles = true` 时非
+/// 正向：`ResolveElement` 十三字段逐项在场、`files` 只在 `includeFiles = true` 时非
 /// `null`、`elements[]` 按 FQN 去重。
 #[test]
-fn ResolveElement十四字段与源文件开关() {
+fn ResolveElement十三字段与源文件开关() {
     let temp = gaps_dir("element-fields");
     let report = slice(
         temp.root(),
@@ -1087,7 +1087,6 @@ fn ResolveElement十四字段与源文件开关() {
         [
             "fqn",
             "kind",
-            "gate",
             "summary",
             "modelFile",
             "modelLine",
@@ -1103,10 +1102,9 @@ fn ResolveElement十四字段与源文件开关() {
         .into_iter()
         .map(str::to_owned)
         .collect::<BTreeSet<String>>(),
-        "十四字段齐备"
+        "十三字段齐备"
     );
     assert_eq!(value["kind"], json!("package"), "kind 是线格式词");
-    assert_eq!(value["gate"], json!("off"), "gate 是线格式词");
     assert_eq!(value["summary"], json!("应用根"), "summary 透传");
     assert_eq!(
         value["modelFile"],

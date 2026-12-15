@@ -3,15 +3,10 @@
   "timestamp": "<timestamp>",
   "root": "<root>",
   "change": "inline-suppressed",
-  "modelHash": "sha256:0e23a574605d97e5dc8f940c68c4261b33ccdd2d21b480a3630b87c19d947d5f",
+  "modelHash": "sha256:1a70a4218e4650d4fe10abfa96f91cafe02b261199f2334af90f7091141eddfd",
   "model": {
     "elements": 3,
     "relations": 0,
-    "byGate": {
-      "strict": 1,
-      "warn": 1,
-      "off": 1
-    },
     "structuralErrors": [],
     "warnings": []
   },

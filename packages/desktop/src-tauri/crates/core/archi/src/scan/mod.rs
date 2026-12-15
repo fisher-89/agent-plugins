@@ -102,7 +102,7 @@ pub(crate) fn normalize_names(names: impl IntoIterator<Item = String>) -> Vec<St
 
 /// 跨元素依赖事实（已剔除同元素内边；目标不可归属的边不在此列）。
 ///
-/// `from` 可以是任一 `path` 非空元素——归属不看元素 `gate` 档，定级在
+/// `from` 可以是任一 `path` 非空元素——归属不看 `path` 之外任何字段，定级在
 /// [`crate::drift`] 侧按判据类别 × 元素事实处理。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DependencyEdge {

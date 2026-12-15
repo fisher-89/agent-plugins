@@ -53,7 +53,6 @@ const CORE: &str = concat!(
     "\n",
     "[element.\"App.Auth\"]\n",
     "kind = \"composite\"\n",
-    "gate = \"strict\"\n",
     "path = [\"./src/auth/\"]\n",
     "api = \"none\"\n",
     "doc = \"./src/auth/README.md\"\n",
@@ -144,7 +143,6 @@ async fn archi_detail指定元素返回邻接与声明位置() {
     let element = &detail["element"];
     assert_eq!(element["fqn"], json!("App.Auth"));
     assert_eq!(element["kind"], json!("composite"));
-    assert_eq!(element["gate"], json!("strict"));
     assert_eq!(element["summary"], json!("认证域"));
     assert_eq!(element["metadata"]["owner"], json!("core"));
     assert_eq!(
@@ -733,7 +731,7 @@ async fn 元素写响应三通道齐备且落盘同文本() {
         .collect();
     for field in &changed {
         assert!(
-            ["kind", "gate", "api", "entry", "path", "doc", "summary", "metadata"].contains(field),
+            ["kind", "api", "entry", "path", "doc", "summary", "metadata"].contains(field),
             "changed 是参数面字段名子集：{field}"
         );
     }
@@ -822,10 +820,6 @@ async fn E1值域一次报全() {
         (
             json!({ "action": "upsert", "element": "App.Auth", "kind": "service" }),
             "kind",
-        ),
-        (
-            json!({ "action": "upsert", "element": "App.Auth", "gate": "hard" }),
-            "gate",
         ),
         (
             json!({ "action": "upsert", "element": "App.Auth", "api": "partial" }),
@@ -1447,9 +1441,8 @@ async fn 旧expect拒且保护闸后置() {
 // ---------------------------------------------------------------------------
 // 本变更（D-19）：值域查表单源与写面口径单源
 // ---------------------------------------------------------------------------
-/// 值域判据句的期望形态：合法值清单由 `ALL` 现算（测试内零手抄词表与分隔符）。
 /// 异常（源码锚，D-19 ①）：值域查表唯一核——`fn domain_value` 恰一处、查表动作（`find`）
-/// 只在该核内；三词表只以实参形态下发（`kind` / `gate` / `api` 各一处 = E1），
+/// 只在该核内；两词表只以实参形态下发（`kind` / `api` 各一处 = E1），
 /// 零第二份 `ElementKind::ALL` 查表；旧文案零残留。
 #[test]
 
@@ -1470,7 +1463,8 @@ fn 值域查表一处() {
         1,
         "kind 词表只经 E1 一处实参下发（草稿工具已退役）"
     );
-    for vocabulary in ["GateTier::ALL", "ApiStatus::ALL"] {
+    {
+        let vocabulary = "ApiStatus::ALL";
         assert_eq!(
             source.matches(vocabulary).count(),
             1,
@@ -1927,7 +1921,7 @@ async fn 元素写响应reordered零值形态() {
     let context = with_protect(dir.path());
     let payload = element_write(
         &context,
-        json!({ "action": "upsert", "element": "App.Auth", "gate": "strict" }),
+        json!({ "action": "upsert", "element": "App.Auth", "api": "declared" }),
     )
     .await;
 
@@ -2071,7 +2065,7 @@ async fn reordered块数上限与响应体量未触截断() {
     let text = context
         .execute(
             ARCHI_ELEMENT_TOOL,
-            &json!({ "action": "upsert", "element": "P0", "gate": "off" }),
+            &json!({ "action": "upsert", "element": "P0", "api": "declared" }),
         )
         .await
         .expect("写应成功");
@@ -2154,13 +2148,13 @@ async fn 搬迁不新增warnings条目() {
 
     let element = element_write(
         &context,
-        json!({ "action": "upsert", "element": "A", "gate": "warn" }),
+        json!({ "action": "upsert", "element": "A", "api": "declared" }),
     )
     .await;
     assert_eq!(
         element["warnings"],
         json!([]),
-        "只改 gate ⇒ 零 warning（搬迁不诱发判据）"
+        "只改 api ⇒ 零 warning（搬迁不诱发判据）"
     );
     assert_eq!(
         element["reordered"],
@@ -2356,8 +2350,8 @@ fn generate_root(tag: &str) -> tempfile::TempDir {
         "01-api.toml",
         concat!(
             "[element.\"App\"]\nkind = \"package\"\n\n",
-            "[element.\"App.Api\"]\nkind = \"composite\"\ngate = \"off\"\n\n",
-            "[element.\"App.Api.Subject\"]\nkind = \"module\"\ngate = \"warn\"\n",
+            "[element.\"App.Api\"]\nkind = \"composite\"\n\n",
+            "[element.\"App.Api.Subject\"]\nkind = \"module\"\n",
             "path = [\"./crates/api/subject/\"]\n",
             "entry = \"./crates/api/subject/src/lib.rs\"\n",
         ),
@@ -2380,11 +2374,11 @@ fn two_generated_root(tag: &str) -> tempfile::TempDir {
         "01-api.toml",
         concat!(
             "[element.\"App\"]\nkind = \"package\"\n\n",
-            "[element.\"App.Api\"]\nkind = \"composite\"\ngate = \"off\"\n\n",
-            "[element.\"App.Api.Subject\"]\nkind = \"module\"\ngate = \"warn\"\n",
+            "[element.\"App.Api\"]\nkind = \"composite\"\n\n",
+            "[element.\"App.Api.Subject\"]\nkind = \"module\"\n",
             "path = [\"./crates/api/subject/\"]\n",
             "entry = \"./crates/api/subject/src/lib.rs\"\n\n",
-            "[element.\"App.Api.Other\"]\nkind = \"module\"\ngate = \"warn\"\n",
+            "[element.\"App.Api.Other\"]\nkind = \"module\"\n",
             "path = [\"./crates/api/other/\"]\n",
             "entry = \"./crates/api/other/src/lib.rs\"\n",
         ),
@@ -2486,7 +2480,7 @@ async fn 生成物应生成集两形态() {
         "01-api.toml",
         concat!(
             "[element.\"App\"]\nkind = \"package\"\n\n",
-            "[element.\"App.Api\"]\nkind = \"composite\"\ngate = \"off\"\n\n",
+            "[element.\"App.Api\"]\nkind = \"composite\"\n\n",
             "[element.\"App.Api.Subject\"]\nkind = \"module\"\n",
             "path = [\"./crates/api/subject/\"]\n",
         ),
@@ -2855,7 +2849,7 @@ async fn 零产出三成因均为正常() {
         no_schema.path(),
         "01-api.toml",
         "[element.\"App\"]\nkind = \"package\"\n\n\
-         [element.\"App.Api\"]\nkind = \"composite\"\ngate = \"off\"\n\n\
+         [element.\"App.Api\"]\nkind = \"composite\"\n\n\
          [element.\"App.Api.Subject\"]\nkind = \"module\"\npath = [\"./crates/api/subject/\"]\n",
     );
     write_file(
@@ -2878,7 +2872,7 @@ async fn 零产出三成因均为正常() {
         no_entry.path(),
         "01-api.toml",
         "[element.\"App\"]\nkind = \"package\"\n\n\
-         [element.\"App.Api\"]\nkind = \"composite\"\ngate = \"off\"\n\n\
+         [element.\"App.Api\"]\nkind = \"composite\"\n\n\
          [element.\"App.Api.Subject\"]\nkind = \"module\"\npath = [\"./crates/api/subject/\"]\n",
     );
     write_file(
@@ -3268,10 +3262,10 @@ async fn 生成物写不动契约资产且未知名仍err() {
 fn duplicate_root_model() -> String {
     concat!(
         "[element.\"App\"]\nkind = \"package\"\n\n",
-        "[element.\"App.Api\"]\nkind = \"composite\"\ngate = \"off\"\n\n",
-        "[element.\"App.Api.Subject\"]\nkind = \"module\"\ngate = \"warn\"\n",
+        "[element.\"App.Api\"]\nkind = \"composite\"\n\n",
+        "[element.\"App.Api.Subject\"]\nkind = \"module\"\n",
         "path = [\"./crates/shared/\"]\n\n",
-        "[element.\"App.Api.Fixture\"]\nkind = \"module\"\ngate = \"warn\"\n",
+        "[element.\"App.Api.Fixture\"]\nkind = \"module\"\n",
         "path = [\"crates/shared\"]\n",
     )
     .to_owned()

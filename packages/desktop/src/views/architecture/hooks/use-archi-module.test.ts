@@ -22,7 +22,6 @@ function detailOf(fqn: string): ArchiModuleDetail {
     element: {
       fqn,
       kind: 'composite',
-      gate: 'strict',
       api: 'declared',
       path: ['./src/auth/'],
       summary: '认证域',

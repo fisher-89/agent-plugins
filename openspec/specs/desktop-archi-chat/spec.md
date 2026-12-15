@@ -105,7 +105,7 @@
 
 架构页会话的工具面 SHALL 为七通用工具（含 `write` / `edit` / `bash`）叠加注入矩阵命中的 archi 工具（五只读 + 两写，名单与矩阵见 `desktop-archi-agent`「archi 工具面注入与 (phase, role) 矩阵」）：**写权落在会话里，画布仍零写入口**。
 
-- **画布不参与**：`mode = "full"` 的画布 MUST NOT 因本能力新增任何可提交的 `gate` 编辑入口或写命令（见 `desktop-archi-canvas`「能力差异」的消歧条款）；MUST NOT 以「会话能写」为理由放宽画布，也 MUST NOT 以「画布只读」为理由禁会话写。
+- **画布不参与**：`mode = "full"` 的画布 MUST NOT 因本能力新增任何可提交的写入口或写命令（见 `desktop-archi-canvas`「能力差异」的消歧条款）；MUST NOT 以「会话能写」为理由放宽画布，也 MUST NOT 以「画布只读」为理由禁会话写。
 - **直改主仓（写面两个入口）**：agent 写模型 SHALL 直改主仓 `<archi_dir>/graph/model/*.toml`（无 worktree、无归档确认回合）：**canonical 入口是两个写工具**（`archi_element` / `archi_relation`，坏文本不可产出——渲染自证不通过即 `Err` 且零落盘），**second path 是 `write` / `edit` 手改**（工具表达不了的才用，写坏模型仍是合法状态、由读取面报错）。两条失败语义 MUST NOT 混为一句「写入不校验」；写权通路与写入口的完整口径见 `desktop-archi-agent`「模型 = 源码（两条写入口与写纪律）」。
 - **可见性**：agent 写盘后画布 MUST NOT 自动更新（零 watch 零轮询的必然推论）；用户点 `archi-refresh` 后 SHALL 见到新图，模型被写坏时 SHALL 见到停摆态诊断（`file:line` 逐条，与 agent 读取面同一份 `archi::dto` 投影）。该语义 SHALL 在面板状态行提示，MUST NOT 被当作缺陷处理。
 - **零自动提交**：会话 MUST NOT 在轮收口或写盘后自动提交 / 自动归档 / 自动 `git add`；改动一律经用户 `git diff` 评审后自行处置。
@@ -129,7 +129,7 @@
 #### Scenario: 画布仍只读
 
 - **WHEN** 在 `/architecture` 审查元素信息面板与页面源码
-- **THEN** 无任何可提交的 `gate` 编辑控件、零写命令调用；面板会话的存在不改变该断言（写工具是 agent 工具，不是画布入口）
+- **THEN** 无任何可提交的写控件、零写命令调用；面板会话的存在不改变该断言（写工具是 agent 工具，不是画布入口）
 
 #### Scenario: 零自动提交
 

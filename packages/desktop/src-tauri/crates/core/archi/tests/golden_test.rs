@@ -57,7 +57,7 @@ const CASES: &[Expectation] = &[
         relations: &[],
     },
     Expectation {
-        case: "gate-docs-metadata",
+        case: "docs-metadata",
         parse_kinds: &[],
         graph_kinds: &[],
         elements: &["App", "App.Auth"],
@@ -79,13 +79,6 @@ const CASES: &[Expectation] = &[
     },
     Expectation {
         case: "invalid-kind",
-        parse_kinds: &["invalidValue"],
-        graph_kinds: &[],
-        elements: &[],
-        relations: &[],
-    },
-    Expectation {
-        case: "invalid-gate",
         parse_kinds: &["invalidValue"],
         graph_kinds: &[],
         elements: &[],
@@ -824,26 +817,6 @@ const DRIFT_CASES: &[DriftExpectation] = &[
         api_findings: 6,
     },
     DriftExpectation {
-        case: "undeclared-three-gates",
-        variant: "full",
-        status: "warnings",
-        scanned_files: 4,
-        excluded: &[],
-        unmatched: &[],
-        unresolved: 0,
-        structural_errors: 0,
-        errors: &[],
-        warnings: &[
-            ("App.Off", "App.Shared"),
-            ("App.Strict", "App.Shared"),
-            ("App.Warn", "App.Shared"),
-        ],
-        suppressed: &[],
-        observations: &[],
-        type_only_occurrences: 0,
-        api_findings: 10,
-    },
-    DriftExpectation {
         case: "unfulfilled-declaration",
         variant: "full",
         status: "warnings",
@@ -1262,7 +1235,7 @@ fn 判定语料目录与登记面互为镜像() {
     );
     let dangling: Vec<&String> = registered.difference(&on_disk).collect();
     assert!(dangling.is_empty(), "登记了不存在的 case：{dangling:?}");
-    assert_eq!(registered.len(), 22, "判定语料 22 个 case（语料维度封闭）");
+    assert_eq!(registered.len(), 21, "判定语料 21 个 case（语料维度封闭）");
 }
 
 /// 边界（快照对拍 + 显式重写闸）：未置位 `DESKTOP_GOLDEN_REWRITE=1` 时只读比对
@@ -1485,7 +1458,7 @@ fn 既有金样重写面键集一致() {
         .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
         .collect();
     files.sort();
-    assert_eq!(files.len(), 24, "快照总数 24（22 个 case，两 case 各双行）");
+    assert_eq!(files.len(), 23, "快照总数 23（21 个 case，两 case 各双行）");
 
     for path in files {
         let label = path.file_name().unwrap_or_default().to_string_lossy();

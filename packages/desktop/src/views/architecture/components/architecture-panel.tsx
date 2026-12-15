@@ -18,13 +18,13 @@ export interface ArchitectureCanvasProps {
 function ModelEmptyNotice(): React.JSX.Element {
   return (
     <div className="text-[13px] text-muted-foreground" data-testid="archi-canvas-empty">
-      模型为空：先在 change 的 dev-design 阶段生成骨架（新元素缺省 gate = off）。
+      模型为空：先在 change 的 dev-design 阶段生成骨架。
     </div>
   );
 }
 
 export function ArchitecturePanel({ root, mode }: ArchitectureCanvasProps): React.JSX.Element {
-  const { graph, loading, error, refresh } = useArchiGraph(root);
+  const { graph, loading, error } = useArchiGraph(root);
   // 漂移取数：与图同一观察根（判定恒全仓、无模式轴——`mode` 只承载写入口门控）；
   // 标记生产在 drift-marks 纯函数，本组件只做一行合并
   const { report, error: driftError } = useArchiDrift(root);
@@ -82,7 +82,6 @@ export function ArchitecturePanel({ root, mode }: ArchitectureCanvasProps): Reac
       graph={marked}
       root={root}
       mode={mode}
-      onChanged={refresh}
       driftError={driftError}
       apiFindings={report?.apiFindings ?? []}
       exemptVias={exemptVias}

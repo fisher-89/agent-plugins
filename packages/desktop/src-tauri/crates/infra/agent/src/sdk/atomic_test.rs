@@ -40,11 +40,11 @@ fn 写新文件内容逐字且零残留() {
     let dir = tempdir("new");
     let target = dir.path().join("gate.toml");
 
-    write_atomic(&target, "gate = \"strict\"\n").expect("写新文件应成功");
+    write_atomic(&target, "content\n").expect("写新文件应成功");
 
     assert_eq!(
         fs::read_to_string(&target).expect("读目标失败"),
-        "gate = \"strict\"\n",
+        "content\n",
         "内容逐字等于入参"
     );
     assert!(leftovers(dir.path()).is_empty(), "同目录零临时文件残留");
@@ -221,10 +221,10 @@ fn 签名与壳层委托面一致() {
     let function: fn(&Path, &str) -> Result<(), String> = write_atomic;
     let dir = tempdir("signature");
     let target = dir.path().join("gate.toml");
-    function(&target, "gate = \"off\"\n").expect("经函数指针写入应成功");
+    function(&target, "content\n").expect("经函数指针写入应成功");
     assert_eq!(
         fs::read_to_string(&target).expect("读目标失败"),
-        "gate = \"off\"\n",
+        "content\n",
         "函数指针调用即真实落盘"
     );
 }

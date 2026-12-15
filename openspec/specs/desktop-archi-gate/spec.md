@@ -139,7 +139,7 @@ ArchiCheck 步 SHALL 按报告派生结论并按所在表项的 `on_fail` 分派
 
 - **root**：SHALL 为 run 的 exec root（有 worktree 时 `detail.worktree`，legacy change 为主仓根）——模型与源码同根读盘，MUST NOT 混根。initialize 表头同守本条（其 `Clean` 步已把 worktree 恢复为基线态，故观察根即基线快照）。
 - **变更集（本变更撤线）**：检查 MUST NOT 取变更集——`steps.rs` 的 `ArchiCheck` 臂零 `change_edit_set` 调用、零 `ArchiveVcsPort` 触碰。「变更集取数失败即步失败」这一失败面随之消失（它是由模式轴引入的，不是判定语义的一部分）。
-- **扫描面**：全仓扫描（遍历 + 排除约定见 desktop-archi-drift「扫描范围与测试文件排除正交」），归属面覆盖全部 `path` 非空元素（`gate` 不再排除匹配，见 desktop-archi-drift「三类漂移与定级只看引入方」）。
+- **扫描面**：全仓扫描（遍历 + 排除约定见 desktop-archi-drift「扫描范围与测试文件排除正交」），归属面覆盖全部 `path` 非空元素（元素 `gate` 字段已退役，不参与匹配，见 desktop-archi-drift「三类漂移与定级只看引入方」）。
 - **模型**：SHALL 读同一 root 下的架构模型（`<archi_dir>/graph/model/*.toml`）；模型不存在即 `skipped`（不阻断），模型结构错即不通过（阻断）——三处挂载同一口径。
 - **不读工作区配置**：本步 MUST NOT 读 `.dev-team/config.json`（不含 `tests[]` 扩展名矩阵、不含 `static_analysis`）；扫描排除与豁免只来自架构域配置（见 desktop-archi-drift「架构域看护配置」）。
 - **成本锚**：单次全仓检查 release 构建 p95 ≤ 3 s（本仓 432 可扫文件）；该步在三处挂载上各跑一次，总开销由相位粒度决定（每相位至多一次，无重试以外的重复——重试属 `FeedbackLoop` 的既有语义）。

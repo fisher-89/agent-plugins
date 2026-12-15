@@ -400,19 +400,13 @@ describe('ArchiChatPanel：root 两态与零自动动作', () => {
 
   it('全流程零自动刷新 / 零自动提交：零 archi_graph、零提交与归档类命令', async () => {
     await mountPanel();
-    await send('改一个 gate');
+    await send('改一个摘要');
     await waitFor(() => expect(screen.getByTestId('session-meta')).toBeTruthy());
     deliverRecord(turn(1, 'completed', 'ses-1'));
     await act(async () => {});
     await openHistory();
 
-    for (const command of [
-      'archi_graph',
-      'archi_set_gate',
-      'archive_change',
-      'change_flow_start',
-      'create_change',
-    ]) {
+    for (const command of ['archi_graph', 'archive_change', 'change_flow_start', 'create_change']) {
       expect(callsOf(command), `${command} 不应由面板触发`).toHaveLength(0);
     }
   });

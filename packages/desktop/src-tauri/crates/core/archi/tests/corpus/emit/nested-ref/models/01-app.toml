@@ -5,16 +5,13 @@
 # TS 侧用同一份契约 / 模型、入口换 `.ts` 文件名的 `nested-ref-ts` case 钉住。
 [element."App"]
 kind = "package"
-gate = "off"
 
 [element."App.Mod"]
 kind = "module"
-gate = "warn"
 entry = "src/api/mod.rs"
 path = ["./src/api/"]
 
 [element."App.Mod.Drift"]
 kind = "module"
-gate = "warn"
 entry = "src/api/drift/mod.rs"
 path = ["./src/api/drift/"]

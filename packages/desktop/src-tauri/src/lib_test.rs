@@ -51,7 +51,11 @@ fn 壳层入口出口面_五模块在位且all_commands末项为session_tool_sur
     // `all_commands!` 单一登记面：末项为 session_tool_surface，前一项为既有尾锚
     let names: Vec<&str> = crate::all_commands!(command_path_names);
     let compact: Vec<String> = names.iter().map(|name| name.replace(' ', "")).collect();
-    assert_eq!(compact.len(), 75, "登记面条目数 74 → 75（尾部追加一条）");
+    assert_eq!(
+        compact.len(),
+        74,
+        "登记面条目数 75 → 74（archi_set_gate 下线）"
+    );
     let last = compact.last().expect("命令清单非空");
     assert!(
         last.ends_with("commands::exec::session_tool_surface"),

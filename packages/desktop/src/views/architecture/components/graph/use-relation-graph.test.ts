@@ -23,7 +23,6 @@ function element(fqn: string): ArchiElement {
   return {
     fqn,
     kind: 'module',
-    gate: 'off',
     api: 'declared',
     path: [],
     summary: null,

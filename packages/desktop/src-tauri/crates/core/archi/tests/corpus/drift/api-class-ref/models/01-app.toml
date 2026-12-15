@@ -5,10 +5,8 @@
 # `App` 为容器元素（`path = []`）。
 [element."App"]
 kind = "package"
-gate = "off"
 
 [element."App.Mod"]
 kind = "module"
 entry = "src/mod/mod.rs"
-gate = "warn"
 path = ["./src/mod/"]

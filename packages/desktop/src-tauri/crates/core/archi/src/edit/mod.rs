@@ -10,7 +10,7 @@
 //! 产出顺序固定为「改 AST → **规范化** → 渲染 → 表头计数回填 → 重解析自证零诊断 →
 //! 回读逐字段一致」，且被自证 / 被回读的文本**逐字等于**交出的 `content`（MUST NOT
 //! 先验后改）。渲染经 `toml_edit`：既有键原位不动（更新时沿用原值的 decor），新键追加到
-//! 元素表尾，新建元素按 `kind` / `gate` / `api` / `entry` / `path` / `doc` / `summary` /
+//! 元素表尾，新建元素按 `kind` / `api` / `entry` / `path` / `doc` / `summary` /
 //! `metadata` 规范序整表写出。
 //!
 //! **写入序不变量**（[`layout`] 的唯一职责）：交付文本恒满足 E1 父先于子 / E2 子树连续
@@ -39,7 +39,7 @@
 //!
 //! 三态语义：可清空位以 `Option<Option<T>>`（或「`Some` 空集合」同构）表达——`None`
 //! 不动、`Some(None)` 删键（`path` / `metadata` / `apis` / `types` 以 `Some(空集合)` 表
-//! 同一意图）、`Some(Some(v))` 设值；封闭枚举位（`kind` / `gate` / `api`）无清空臂。写面
+//! 同一意图）、`Some(Some(v))` 设值；封闭枚举位（`kind` / `api`）无清空臂。写面
 //! MUST NOT 产出被 parser 判 `invalidValue` 的形态（渲染空数组即一例）——值面 / 形态判据
 //! 全归 parser，越界值经自证链变成 `RenderSelfCheck`。
 
@@ -55,7 +55,7 @@ use serde::Serialize;
 use toml_edit::{Array, ArrayOfTables, DocumentMut, InlineTable, Item, Table, TableLike, Value};
 
 use crate::drift::file_hash_of;
-use crate::dto::{ApiStatus, ElementKind, GateTier};
+use crate::dto::{ApiStatus, ElementKind};
 use crate::graph::ModelGraph;
 use crate::model::{Diagnostic, Element, Model, Relation};
 use crate::parse::{self, SourceParser, TomlParser};
@@ -84,8 +84,6 @@ pub struct ElementSpec {
     pub fqn: String,
     /// **新建意图**（新建必填）：在案元素给了即 `ElementAlreadyExists`
     pub kind: Option<ElementKind>,
-    /// gate 档位（无清空臂：`Some(Off)` 是显式化缺省）
-    pub gate: Option<GateTier>,
     /// 契约状态指针（无清空臂）
     pub api: Option<ApiStatus>,
     /// 实现入口指针：`Some(None)` 删键
@@ -810,9 +808,6 @@ fn write_element_fields(table: &mut dyn TableLike, spec: &ElementSpec) {
     if let Some(kind) = spec.kind {
         write_value(table, "kind", Value::from(kind.as_str()));
     }
-    if let Some(gate) = spec.gate {
-        write_value(table, "gate", Value::from(gate.as_str()));
-    }
     if let Some(api) = spec.api {
         write_value(table, "api", Value::from(api.as_str()));
     }
@@ -1075,11 +1070,6 @@ fn verify_element(model: &Model, spec: &ElementSpec) -> Result<(), EditError> {
             return Err(read_back("kind", element.kind.as_str(), kind.as_str()));
         }
     }
-    if let Some(gate) = spec.gate {
-        if element.gate != gate {
-            return Err(read_back("档位", element.gate.as_str(), gate.as_str()));
-        }
-    }
     if let Some(api) = spec.api {
         if element.api != api {
             return Err(read_back("api", element.api.as_str(), api.as_str()));
@@ -1257,18 +1247,13 @@ fn new_file_content(file: &Path, body: &str) -> Result<String, EditError> {
 
 /// `changed` = 参数面字段名的子集（实际变化者；`created` 时 = 实际给出的字段名）。
 ///
-/// 字段序与参数面一致（`kind` / `gate` / `api` / `entry` / `path` / `doc` / `summary` /
+/// 字段序与参数面一致（`kind` / `api` / `entry` / `path` / `doc` / `summary` /
 /// `metadata`），使「同值重放 ⇒ 空数组」成为幂等凭据。
 fn changed_fields(existing: Option<&Element>, spec: &ElementSpec) -> Vec<String> {
     let created = existing.is_none();
     let mut changed: Vec<String> = Vec::new();
     if created && spec.kind.is_some() {
         changed.push("kind".to_owned());
-    }
-    if let Some(gate) = spec.gate {
-        if created || existing.map(|element| element.gate) != Some(gate) {
-            changed.push("gate".to_owned());
-        }
     }
     if let Some(api) = spec.api {
         if created || existing.map(|element| element.api) != Some(api) {

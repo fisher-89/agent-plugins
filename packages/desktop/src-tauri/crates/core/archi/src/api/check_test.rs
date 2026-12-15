@@ -26,9 +26,7 @@ use crate::drift::fact::ElementFacts;
 use crate::drift::report::{
     ApiFindingSeverity, ArchiApiFinding, ArchiApiFindingKind, ArchiUnresolvedFile,
 };
-use crate::dto::{
-    ApiStatus, ArchiElement, ArchiRelation, EdgeMark, ElementKind, GateTier, NodeMark,
-};
+use crate::dto::{ApiStatus, ArchiElement, ArchiRelation, EdgeMark, ElementKind, NodeMark};
 
 use super::check::{category_of, check};
 use super::ApiCheckInput;
@@ -95,7 +93,6 @@ fn element(fqn: &str, paths: &[&str]) -> ArchiElement {
     ArchiElement {
         fqn: fqn.to_owned(),
         kind: ElementKind::Module,
-        gate: GateTier::Warn,
         api: ApiStatus::Declared,
         entry: None,
         path: paths.iter().map(|path| (*path).to_owned()).collect(),

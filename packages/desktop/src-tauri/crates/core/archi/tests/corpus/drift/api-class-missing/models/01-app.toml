@@ -8,10 +8,8 @@
 # `App` 为容器元素（`path = []`）——容器天然无入口，故不进 `apiEntryMissing`。
 [element."App"]
 kind = "package"
-gate = "off"
 
 [element."App.Mod"]
 kind = "module"
 entry = "src/mod/mod.rs"
-gate = "warn"
 path = ["./src/mod/"]

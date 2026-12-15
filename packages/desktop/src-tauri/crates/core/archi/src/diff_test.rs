@@ -1,20 +1,19 @@
-//! `diff` 的单元测试：以 FQN / `(from, to)` 为身份键的元素增删、关系增删计数与
-//! `gate` 变更清单，以及 `ModelDiff::is_empty` 的零占位判据。
+//! `diff` 的单元测试：以 FQN / `(from, to)` 为身份键的元素增删、关系增删计数，
+//! 以及 `ModelDiff::is_empty` 的零占位判据。
 //!
 //! 零 mock：`Model` 结构体字面量直构（纯函数零 IO，不经盘、不经 `parse_dir`）。
 
 use std::collections::BTreeMap;
 
-use crate::diff::{model_diff, GateChange, ModelDiff};
-use crate::dto::{ApiStatus, ElementKind, GateTier};
+use crate::diff::{model_diff, ModelDiff};
+use crate::dto::{ApiStatus, ElementKind};
 use crate::model::{Element, Model, Relation};
 
-/// 元素构造器（缺省 `module` / `off`；`file` / `line` 参与「非身份」断言）。
+/// 元素构造器（缺省 `module`；`file` / `line` 参与「非身份」断言）。
 fn element(fqn: &str) -> Element {
     Element {
         fqn: fqn.to_owned(),
         kind: ElementKind::Module,
-        gate: GateTier::Off,
         api: ApiStatus::Declared,
         entry: None,
         path: Vec::new(),
@@ -23,14 +22,6 @@ fn element(fqn: &str) -> Element {
         metadata: BTreeMap::new(),
         file: ".dev-team/architecture/graph/model/01-core.toml".to_owned(),
         line: 1,
-    }
-}
-
-/// 带档位的元素。
-fn gated(fqn: &str, gate: GateTier) -> Element {
-    Element {
-        gate,
-        ..element(fqn)
     }
 }
 
@@ -61,13 +52,9 @@ fn model_of(elements: Vec<Element>, relations: Vec<Relation>) -> Model {
 // ---------------------------------------------------------------------------
 
 /// 正向：spec 场景——新增 `App.Billing` / `App.Billing.Invoice`、删除 `App.Legacy`、
-/// 关系 +3 −1、`App.Auth` 档位 `off` → `strict` → 五组逐项断言。
-///
-/// `gate` 变更以「两侧同名元素」为前提（`model_diff` 先取基线同名元素再比较）：
-/// 新增元素即便带非缺省档位也只进 `elements_added`（无旧值可比），故 spec 场景的
-/// 档位变更落在既有元素上。
+/// 关系 +3 −1 → 五组逐项断言。
 #[test]
-fn 结构diff命中spec场景五组逐项() {
+fn 结构diff命中spec场景() {
     let base = model_of(
         vec![element("App"), element("App.Auth"), element("App.Legacy")],
         vec![relation("App.Auth", "App"), relation("App.Legacy", "App")],
@@ -75,8 +62,8 @@ fn 结构diff命中spec场景五组逐项() {
     let next = model_of(
         vec![
             element("App"),
-            gated("App.Auth", GateTier::Strict),
-            gated("App.Billing", GateTier::Strict),
+            element("App.Auth"),
+            element("App.Billing"),
             element("App.Billing.Invoice"),
         ],
         vec![
@@ -96,27 +83,18 @@ fn 结构diff命中spec场景五组逐项() {
     assert_eq!(diff.elements_removed, vec!["App.Legacy".to_owned()]);
     assert_eq!(diff.relations_added, 3, "关系 +3");
     assert_eq!(diff.relations_removed, 1, "关系 −1");
-    assert_eq!(
-        diff.gate_changes,
-        vec![GateChange {
-            fqn: "App.Auth".to_owned(),
-            from: GateTier::Off,
-            to: GateTier::Strict,
-        }],
-        "gate 变更恰一条（既有元素旧缺省 off → strict；新增的 App.Billing 不进本组）"
-    );
     assert!(!diff.is_empty(), "有改动即非空");
 }
 
-/// 正向：等价模型（元素 / 关系 / 档位相同，仅文件划分与行序不同）→ 五组皆空、
+/// 正向：等价模型（元素 / 关系相同，仅文件划分与行序不同）→ 三组皆空、
 /// `is_empty() == true`（文件与行号不作身份）。
 #[test]
 fn 等价模型零差异_文件与行号不参与身份() {
     let base = model_of(
-        vec![element("App"), gated("App.Auth", GateTier::Warn)],
+        vec![element("App"), element("App.Auth")],
         vec![relation("App.Auth", "App")],
     );
-    let mut moved_auth = gated("App.Auth", GateTier::Warn);
+    let mut moved_auth = element("App.Auth");
     moved_auth.file = ".dev-team/architecture/graph/model/02-auth.toml".to_owned();
     moved_auth.line = 42;
     let mut moved_relation = relation("App.Auth", "App");
@@ -161,7 +139,7 @@ fn 身份键不同则加减互不抵消() {
 }
 
 // ---------------------------------------------------------------------------
-// 边界：空侧 / gate / 关系身份 / 规模 / str
+// 边界：空侧 / 关系身份 / 规模 / str
 // ---------------------------------------------------------------------------
 
 /// 边界：两侧空模型 → 五组皆空 + `is_empty`；单侧空（base 空 / next 空）→ 全量
@@ -194,51 +172,6 @@ fn 空侧三形态() {
     assert_eq!(removed.elements_removed.len(), 3, "反向：元素全为删除");
     assert_eq!(removed.relations_removed, 2);
     assert!(removed.elements_added.is_empty());
-}
-
-/// 边界：`gate` 变更——同值不计入；`Off → Warn` 与 `Warn → Strict` 各一条；新增
-/// 元素带非缺省档位只进 `elements_added`、不进 `gate_changes`。
-#[test]
-fn gate变更三形态() {
-    let base = model_of(
-        vec![
-            element("App.A"),
-            element("App.B"),
-            gated("App.C", GateTier::Warn),
-        ],
-        Vec::new(),
-    );
-    let next = model_of(
-        vec![
-            element("App.A"),                 // 同值 Off → Off
-            gated("App.B", GateTier::Warn),   // Off → Warn
-            gated("App.C", GateTier::Strict), // Warn → Strict
-            gated("App.D", GateTier::Strict), // 新增元素
-        ],
-        Vec::new(),
-    );
-    let diff = model_diff(&base, &next);
-    assert_eq!(
-        diff.gate_changes,
-        vec![
-            GateChange {
-                fqn: "App.B".to_owned(),
-                from: GateTier::Off,
-                to: GateTier::Warn,
-            },
-            GateChange {
-                fqn: "App.C".to_owned(),
-                from: GateTier::Warn,
-                to: GateTier::Strict,
-            },
-        ],
-        "同值不计入；两处变更按 FQN 字典序；新增元素不入 gate_changes"
-    );
-    assert_eq!(diff.elements_added, vec!["App.D".to_owned()]);
-    assert!(
-        diff.gate_changes.iter().all(|change| change.fqn != "App.D"),
-        "新增元素无旧值，不进 gate 变更"
-    );
 }
 
 /// 边界：关系身份去重——同 `(from, to)` 重复声明两次按 1 计；同一 `from` 指向不
@@ -287,7 +220,6 @@ fn 规模面五百元素千关系() {
     let mut sorted = diff.elements_added.clone();
     sorted.sort();
     assert_eq!(diff.elements_added, sorted, "清单字典序");
-    assert!(diff.gate_changes.is_empty(), "空组字段为空数组（非 null）");
 }
 
 /// 边界：`str` 面——超长 FQN（>1000 chars）/ 含 emoji / 含 `\n` 的 FQN → 清单逐字
@@ -307,17 +239,13 @@ fn 特殊字符fqn逐字保留() {
         vec!["App.Auth\nB".to_owned()],
         "含换行的 FQN 逐字保留"
     );
-    assert!(
-        diff.gate_changes.is_empty(),
-        "emoji 元素两侧同值不入 gate 变更"
-    );
 }
 
 // ---------------------------------------------------------------------------
 // `ModelDiff::is_empty`
 // ---------------------------------------------------------------------------
 
-/// 边界：单组非空即 `false`（元素增 / 元素删 / 关系计数 / `gate` 变更各一例）。
+/// 边界：单组非空即 `false`（元素增 / 元素删 / 关系计数各一例）。
 #[test]
 fn is_empty单组非空即为假() {
     let only_added = ModelDiff {
@@ -339,49 +267,32 @@ fn is_empty单组非空即为假() {
     };
     assert!(!only_relations.is_empty());
 
-    let only_gate = ModelDiff {
-        gate_changes: vec![GateChange {
-            fqn: "App.A".to_owned(),
-            from: GateTier::Off,
-            to: GateTier::Strict,
-        }],
-        ..ModelDiff::default()
-    };
-    assert!(!only_gate.is_empty());
-
     assert!(ModelDiff::default().is_empty(), "全零即空");
 }
 
 /// 边界（`entry` 零敏感面）：base 与 next 仅 `entry` 不同 → `ModelDiff::is_empty()` 为真
-/// （元素身份仍 FQN、变更面只 `gate`）；500 元素全带 `entry` 与全 `None` 语料给出逐字段
+/// （元素身份仍 FQN）；500 元素全带 `entry` 与全 `None` 语料给出逐字段
 /// 相同的 `ModelDiff`（新增字段零噪声）。
 #[test]
 fn 结构diff对entry零噪声() {
-    let build = |entry: Option<&str>, gate: GateTier| {
-        let mut element = gated("App.Auth", gate);
+    let build = |entry: Option<&str>| {
+        let mut element = element("App.Auth");
         element.entry = entry.map(str::to_owned);
         element
     };
 
     let base = Model {
-        elements: vec![element("App"), build(None, GateTier::Off)],
+        elements: vec![element("App"), build(None)],
         relations: vec![relation("App", "App.Auth")],
     };
     let next = Model {
-        elements: vec![
-            element("App"),
-            build(Some("src/auth/token.ts"), GateTier::Off),
-        ],
+        elements: vec![element("App"), build(Some("src/auth/token.ts"))],
         relations: vec![relation("App", "App.Auth")],
     };
     let only_entry = model_diff(&base, &next);
     assert!(
         only_entry.is_empty(),
         "仅 `entry` 不同 ⇒ 结构 diff 为空：{only_entry:?}"
-    );
-    assert!(
-        only_entry.gate_changes.is_empty(),
-        "`gate` 未变 ⇒ 变更清单空"
     );
 
     // 规模面：500 元素全带 `entry` vs 全 `None` → 逐字段相同的 `ModelDiff`

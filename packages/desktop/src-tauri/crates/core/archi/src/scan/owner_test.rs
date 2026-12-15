@@ -7,16 +7,15 @@
 
 use std::collections::BTreeMap;
 
-use crate::dto::{ApiStatus, ArchiElement, ElementKind, GateTier, NodeMark};
+use crate::dto::{ApiStatus, ArchiElement, ElementKind, NodeMark};
 
 use super::owner::{Owner, OwnerIndex, OwnerVia};
 
 /// 元素构造器（`path` 原文直传，不经归一——归一是被测行为）。
-fn element(fqn: &str, gate: GateTier, paths: &[&str]) -> ArchiElement {
+fn element(fqn: &str, paths: &[&str]) -> ArchiElement {
     ArchiElement {
         fqn: fqn.to_owned(),
         kind: ElementKind::Module,
-        gate,
         api: ApiStatus::Declared,
         entry: None,
         path: paths.iter().map(|path| (*path).to_owned()).collect(),
@@ -46,8 +45,8 @@ fn owned_fqn(owner: &Owner) -> &str {
 #[test]
 fn 最长前缀唯一命中() {
     let index = OwnerIndex::build(&[
-        element("App", GateTier::Warn, &["./src/"]),
-        element("App.Auth", GateTier::Warn, &["./src/auth/"]),
+        element("App", &["./src/"]),
+        element("App.Auth", &["./src/auth/"]),
     ]);
     assert_eq!(
         owned_fqn(&index.owner_of("src/auth/token.ts")),
@@ -61,37 +60,20 @@ fn 最长前缀唯一命中() {
     );
 }
 
-/// 正向：归属与元素 `gate` 档**无关**——三档元素都按最长前缀命中同一个 `Element`
-/// （档位是判据面的事，归属只出事实）。
+/// 正向：归属按最长前缀命中唯一 `Element`（归属只出事实）。
 #[test]
-fn gate档位不影响归属() {
+fn 最长前缀决定归属() {
     let cases = [
-        (
-            "App.Strict",
-            GateTier::Strict,
-            "src/strict/x.ts",
-            "src/strict/",
-        ),
-        ("App.Warn", GateTier::Warn, "src/warn/x.ts", "src/warn/"),
-        ("App.Off", GateTier::Off, "src/off/x.ts", "src/off/"),
+        ("App.Strict", "src/strict/x.ts", "src/strict/"),
+        ("App.Warn", "src/warn/x.ts", "src/warn/"),
+        ("App.Off", "src/off/x.ts", "src/off/"),
     ];
-    for (fqn, gate, probe, path) in cases {
-        let index = OwnerIndex::build(&[element(fqn, gate, &[path])]);
+    for (fqn, probe, path) in cases {
+        let index = OwnerIndex::build(&[element(fqn, &[path])]);
         match index.owner_of(probe) {
             Owner::Element { fqn: hit } => assert_eq!(hit, fqn, "{probe} 归属 {fqn}"),
             other => panic!("{probe} 期望 Element 归属，实际：{other:?}"),
         }
-    }
-}
-
-/// 边界（本变更）：文件只被 `gate = off` 元素覆盖 → 仍返回 `Element`（归属面覆盖全部
-/// `path` 非空元素；`off` 不再把文件折出 `matched[]`）。
-#[test]
-fn off元素仍可归属() {
-    let index = OwnerIndex::build(&[element("App.Legacy", GateTier::Off, &["./src/legacy/"])]);
-    match index.owner_of("src/legacy/old.ts") {
-        Owner::Element { fqn } => assert_eq!(fqn, "App.Legacy"),
-        other => panic!("off 元素仍应可归属，实际：{other:?}"),
     }
 }
 
@@ -106,7 +88,7 @@ fn 无命中返回None() {
         "空索引恒无主"
     );
 
-    let index = OwnerIndex::build(&[element("App.Auth", GateTier::Warn, &["src/auth/"])]);
+    let index = OwnerIndex::build(&[element("App.Auth", &["src/auth/"])]);
     assert_eq!(
         index.owner_of("src/billing/x.ts"),
         Owner::None,
@@ -124,7 +106,7 @@ fn path归一三写法等价() {
     let forms = ["./src/auth/", "src\\auth", "src/auth"];
     let mut results: Vec<Option<String>> = Vec::new();
     for form in forms {
-        let index = OwnerIndex::build(&[element("App.Auth", GateTier::Warn, &[form])]);
+        let index = OwnerIndex::build(&[element("App.Auth", &[form])]);
         match index.owner_of("src/auth/token.ts") {
             Owner::Element { fqn, .. } => results.push(Some(fqn)),
             Owner::None => results.push(None),
@@ -144,11 +126,7 @@ fn path归一三写法等价() {
 /// 边界：文件级 `path` 是精确全等——同目录其他文件不归该元素。
 #[test]
 fn 文件级path精确匹配() {
-    let index = OwnerIndex::build(&[element(
-        "App.Auth",
-        GateTier::Warn,
-        &["./src/auth/index.ts"],
-    )]);
+    let index = OwnerIndex::build(&[element("App.Auth", &["./src/auth/index.ts"])]);
     assert_eq!(
         owned_fqn(&index.owner_of("src/auth/index.ts")),
         "App.Auth",
@@ -166,7 +144,7 @@ fn 文件级path精确匹配() {
 #[test]
 fn 根前缀与空条目() {
     for empty in ["", "./"] {
-        let index = OwnerIndex::build(&[element("App.Empty", GateTier::Warn, &[empty])]);
+        let index = OwnerIndex::build(&[element("App.Empty", &[empty])]);
         assert_eq!(
             index.owner_of("src/auth/token.ts"),
             Owner::None,
@@ -175,8 +153,8 @@ fn 根前缀与空条目() {
     }
 
     let prefix_pair = OwnerIndex::build(&[
-        element("App", GateTier::Warn, &["src"]),
-        element("App.Auth", GateTier::Warn, &["src/auth/"]),
+        element("App", &["src"]),
+        element("App.Auth", &["src/auth/"]),
     ]);
     assert_eq!(
         owned_fqn(&prefix_pair.owner_of("src/billing/x.ts")),
@@ -213,7 +191,6 @@ fn 二百元素规模与最长唯一前缀() {
     for index in 0..200 {
         elements.push(element(
             &format!("App.Distinct{index:03}"),
-            GateTier::Warn,
             &[format!("src/distinct{index:03}/").as_str()],
         ));
     }
@@ -236,7 +213,7 @@ fn 二百元素规模与最长唯一前缀() {
 /// 路径不 panic 且结果可判。
 #[test]
 fn 大小写敏感与空格路径() {
-    let index = OwnerIndex::build(&[element("App.Auth", GateTier::Warn, &["src/auth/"])]);
+    let index = OwnerIndex::build(&[element("App.Auth", &["src/auth/"])]);
     assert_eq!(
         index.owner_of("src/Auth/token.ts"),
         Owner::None,
@@ -250,7 +227,7 @@ fn 大小写敏感与空格路径() {
 #[test]
 #[allow(non_snake_case)]
 fn 非ASCII与超长路径() {
-    let index = OwnerIndex::build(&[element("App.Auth", GateTier::Warn, &["src/认证/"])]);
+    let index = OwnerIndex::build(&[element("App.Auth", &["src/认证/"])]);
     assert_eq!(
         owned_fqn(&index.owner_of("src/认证/token.ts")),
         "App.Auth",
@@ -308,24 +285,11 @@ fn 生成物按入口表命中而同目录源文件走前缀() {
 #[test]
 fn 目录内生成物仍由路径前缀归属() {
     let index = OwnerIndex::build(&[
-        element(
-            "App.Frontend.Views.Architecture",
-            GateTier::Off,
-            &["views/architecture/"],
-        ),
-        element(
-            "App.Frontend.Views.Welcome",
-            GateTier::Off,
-            &["views/welcome-view/"],
-        ),
-        element(
-            "App.Backend.Core.Archi",
-            GateTier::Off,
-            &["crates/core/archi/"],
-        ),
+        element("App.Frontend.Views.Architecture", &["views/architecture/"]),
+        element("App.Frontend.Views.Welcome", &["views/welcome-view/"]),
+        element("App.Backend.Core.Archi", &["crates/core/archi/"]),
         element(
             "App.Backend.Core.Archi.Scan",
-            GateTier::Off,
             &["crates/core/archi/src/scan/"],
         ),
     ]);
@@ -364,7 +328,7 @@ fn 目录内生成物仍由路径前缀归属() {
 /// 主干对齐」三路候选已整批退役，`src/dir.i.ts` / `src/my.mod.i.rs` 无主。
 #[test]
 fn 无入口声明的根同级点文件无主() {
-    let directory = OwnerIndex::build(&[element("App.Core.Dir", GateTier::Warn, &["src/dir/"])]);
+    let directory = OwnerIndex::build(&[element("App.Core.Dir", &["src/dir/"])]);
     assert_eq!(
         directory.owner_of("src/dir.i.ts"),
         Owner::None,
@@ -376,7 +340,7 @@ fn 无入口声明的根同级点文件无主() {
         "对照：目录内同主干生成物由前缀归属"
     );
 
-    let file_root = OwnerIndex::build(&[element("App.MyMod", GateTier::Warn, &["src/my.mod.rs"])]);
+    let file_root = OwnerIndex::build(&[element("App.MyMod", &["src/my.mod.rs"])]);
     for probe in [
         "src/my.mod.i.rs",
         "src/my.mod.i.py",
@@ -464,7 +428,7 @@ fn 生成物路径归一后仍命中入口表() {
 #[test]
 fn 归属结构面的命中来源与命中条目() {
     let index = OwnerIndex::build(&[
-        element("App.Core", GateTier::Warn, &["crates/core/"]),
+        element("App.Core", &["crates/core/"]),
         with_entry(
             "Backend.Infra.ArchiRuntime",
             &["crates/elsewhere/"],
@@ -502,13 +466,9 @@ fn 归属结构面的命中来源与命中条目() {
 #[test]
 fn owner_of与owner_match逐探针对拍() {
     let index = OwnerIndex::build(&[
-        element("App.Core", GateTier::Warn, &["crates/core/"]),
-        element("App.Auth", GateTier::Warn, &["./src/auth/"]),
-        element(
-            "App.Backend.Core.Archi",
-            GateTier::Off,
-            &["crates/core/archi/"],
-        ),
+        element("App.Core", &["crates/core/"]),
+        element("App.Auth", &["./src/auth/"]),
+        element("App.Backend.Core.Archi", &["crates/core/archi/"]),
         with_entry(
             "Backend.Infra.ArchiRuntime",
             &["crates/elsewhere/"],
@@ -560,19 +520,10 @@ fn 非生成物路径归属零变化() {
     let index = OwnerIndex::build(&[
         element(
             "App.Frontend.Views.Architecture",
-            GateTier::Off,
             &["views/architecture.tsx"],
         ),
-        element(
-            "App.Frontend.Views.Welcome",
-            GateTier::Off,
-            &["views/welcome-view/"],
-        ),
-        element(
-            "App.Backend.Core.Archi",
-            GateTier::Off,
-            &["crates/core/archi/"],
-        ),
+        element("App.Frontend.Views.Welcome", &["views/welcome-view/"]),
+        element("App.Backend.Core.Archi", &["crates/core/archi/"]),
     ]);
     assert_eq!(
         owned_fqn(&index.owner_of("views/architecture.tsx")),
@@ -650,8 +601,8 @@ fn 保留原语单源与入口派生委托() {
 #[test]
 fn 模块根表按归一路径归并去重() {
     let index = OwnerIndex::build(&[
-        element("A", GateTier::Warn, &["./src/auth/", "src/auth"]),
-        element("B", GateTier::Warn, &["./src/billing/"]),
+        element("A", &["./src/auth/", "src/auth"]),
+        element("B", &["./src/billing/"]),
     ]);
     let roots = index.module_roots();
     let keys: Vec<&str> = roots.keys().copied().collect();
@@ -674,8 +625,8 @@ fn 模块根表按归一路径归并去重() {
 #[test]
 fn 模块根表同路径多元素声明给出全量候选() {
     let index = OwnerIndex::build(&[
-        element("App.Zeta", GateTier::Warn, &["./src/shared/"]),
-        element("App.Alpha", GateTier::Warn, &["src/shared"]),
+        element("App.Zeta", &["./src/shared/"]),
+        element("App.Alpha", &["src/shared"]),
     ]);
     let roots = index.module_roots();
     assert_eq!(
@@ -688,10 +639,7 @@ fn 模块根表同路径多元素声明给出全量候选() {
 /// 异常（AC-5 / spec Scenario 容器元素零节点）：`path = []` 的元素不产任何表项。
 #[test]
 fn 模块根表对容器元素零表项() {
-    let index = OwnerIndex::build(&[
-        element("App", GateTier::Warn, &[]),
-        element("App.Auth", GateTier::Warn, &["./src/auth/"]),
-    ]);
+    let index = OwnerIndex::build(&[element("App", &[]), element("App.Auth", &["./src/auth/"])]);
     let roots = index.module_roots();
     assert_eq!(roots.len(), 1, "只有声明了 path 的元素进表");
     assert!(
@@ -703,10 +651,7 @@ fn 模块根表对容器元素零表项() {
 /// 边界：空路径条目（`""` / `"./"` 归一为空）被丢弃；空模型返回空表不 panic。
 #[test]
 fn 模块根表过滤空路径与空模型() {
-    let index = OwnerIndex::build(&[
-        element("App.Empty1", GateTier::Warn, &[""]),
-        element("App.Empty2", GateTier::Warn, &["./"]),
-    ]);
+    let index = OwnerIndex::build(&[element("App.Empty1", &[""]), element("App.Empty2", &["./"])]);
     assert!(
         index.module_roots().is_empty(),
         "空条目归一为空后丢弃（不产兜底表项）"
@@ -724,10 +669,10 @@ fn 模块根表过滤空路径与空模型() {
 #[test]
 fn 后代计数按严格前缀统计() {
     let index = OwnerIndex::build(&[
-        element("Src", GateTier::Warn, &["src/"]),
-        element("A", GateTier::Warn, &["src/a/"]),
-        element("B", GateTier::Warn, &["src/b/"]),
-        element("A.Deep", GateTier::Warn, &["src/a/deep/"]),
+        element("Src", &["src/"]),
+        element("A", &["src/a/"]),
+        element("B", &["src/b/"]),
+        element("A.Deep", &["src/a/deep/"]),
     ]);
     assert_eq!(
         index.contains_count("src"),
@@ -745,7 +690,6 @@ fn 后代计数按严格前缀统计() {
 fn 后代计数按元素去重() {
     let index = OwnerIndex::build(&[element(
         "App.Frontend.Shell",
-        GateTier::Warn,
         &[
             "src/shell/index.ts",
             "src/shell/app.ts",
@@ -764,7 +708,7 @@ fn 后代计数按元素去重() {
 /// 异常（AC-5 / spec 判据③）：非严格前缀不计数——`src/ab` 不以 `src/a/` 开头。
 #[test]
 fn 后代计数不误计非严格前缀() {
-    let index = OwnerIndex::build(&[element("Ab", GateTier::Warn, &["src/ab/"])]);
+    let index = OwnerIndex::build(&[element("Ab", &["src/ab/"])]);
     assert_eq!(
         index.contains_count("src/a"),
         0,
@@ -776,7 +720,7 @@ fn 后代计数不误计非严格前缀() {
 /// 边界：非归一入参先归一（`./` / `\` / 尾 `/` 三写法等价）；空串与 `.` 返回 0。
 #[test]
 fn 后代计数入参先归一且空值零结果() {
-    let index = OwnerIndex::build(&[element("A", GateTier::Warn, &["src/a/"])]);
+    let index = OwnerIndex::build(&[element("A", &["src/a/"])]);
     for probe in ["./src/", "src\\", "src/"] {
         assert_eq!(
             index.contains_count(probe),
@@ -792,14 +736,13 @@ fn 后代计数入参先归一且空值零结果() {
 /// 边界：自身不计数、1000 个互不重叠的后代根容量足够、空模型恒 0。
 #[test]
 fn 后代计数上界与空模型() {
-    let single = OwnerIndex::build(&[element("Only", GateTier::Warn, &["src/"])]);
+    let single = OwnerIndex::build(&[element("Only", &["src/"])]);
     assert_eq!(single.contains_count("src"), 0, "自身不计入后代数");
 
-    let mut elements: Vec<ArchiElement> = vec![element("Src", GateTier::Warn, &["src/"])];
+    let mut elements: Vec<ArchiElement> = vec![element("Src", &["src/"])];
     for index in 0..1000 {
         elements.push(element(
             &format!("Src.K{index:04}"),
-            GateTier::Warn,
             &[format!("src/k{index:04}/").as_str()],
         ));
     }
@@ -874,7 +817,7 @@ fn 判定面单源与零改动件签名() {
 
 /// 带 `entry` 的元素（`path` 与 `entry` 原文直传）。
 fn with_entry(fqn: &str, paths: &[&str], entry: &str) -> ArchiElement {
-    let mut built = element(fqn, GateTier::Warn, paths);
+    let mut built = element(fqn, paths);
     built.entry = Some(entry.to_owned());
     built
 }
@@ -932,9 +875,9 @@ fn 生成物两扩展名同归其元素() {
 #[test]
 fn 非生成物归属逐值不变() {
     let index = OwnerIndex::build(&[
-        element("App", GateTier::Warn, &["src/"]),
-        element("App.Auth", GateTier::Warn, &["src/auth/"]),
-        element("App.File", GateTier::Warn, &["src/auth/token.ts"]),
+        element("App", &["src/"]),
+        element("App.Auth", &["src/auth/"]),
+        element("App.File", &["src/auth/token.ts"]),
     ]);
     assert_eq!(owned_fqn(&index.owner_of("src/x.ts")), "App", "根覆盖");
     assert_eq!(
@@ -951,7 +894,7 @@ fn 非生成物归属逐值不变() {
         matches!(index.owner_of("src/ab/x.ts"), Owner::Element { .. }),
         "前缀相似不误判（仍由 `src/` 覆盖）"
     );
-    let narrow = OwnerIndex::build(&[element("App", GateTier::Warn, &["src/"])]);
+    let narrow = OwnerIndex::build(&[element("App", &["src/"])]);
     assert!(
         matches!(narrow.owner_of("srcx/y.ts"), Owner::None),
         "`srcx` 不被 `src` 前缀误覆盖"
@@ -963,7 +906,7 @@ fn 非生成物归属逐值不变() {
 #[test]
 fn 入口索引静默形态零条目() {
     for entry in [Some("none"), None, Some("../x.rs"), Some("src/a/lib.md")] {
-        let mut built = element("App.Probe", GateTier::Warn, &["src/a/"]);
+        let mut built = element("App.Probe", &["src/a/"]);
         built.entry = entry.map(str::to_owned);
         let index = OwnerIndex::build(&[built]);
         assert!(
@@ -992,7 +935,7 @@ fn 入口索引静默形态零条目() {
 /// 正向（形状）：`Owner` 两变体、词面可辨；`Ambiguous` 在变体 / 匹配臂 / 断言面零命中。
 #[test]
 fn 归属结果两态且多归属已退役() {
-    let index = OwnerIndex::build(&[element("App", GateTier::Warn, &["src/"])]);
+    let index = OwnerIndex::build(&[element("App", &["src/"])]);
     let hit = index.owner_of("src/x.ts");
     let miss = index.owner_of("other/x.ts");
     assert!(matches!(hit, Owner::Element { .. }));

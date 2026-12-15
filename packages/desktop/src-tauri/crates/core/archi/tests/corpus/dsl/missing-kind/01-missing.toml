@@ -1,2 +1,1 @@
 [element."App.Auth"]
-gate = "strict"

@@ -13,7 +13,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use crate::dto::{ApiStatus, ArchiElement, ElementKind, GateTier, NodeMark};
+use crate::dto::{ApiStatus, ArchiElement, ElementKind, NodeMark};
 
 use serde_json::{json, Value};
 
@@ -33,7 +33,6 @@ fn element(fqn: &str, paths: &[&str]) -> ArchiElement {
     ArchiElement {
         fqn: fqn.to_owned(),
         kind: ElementKind::Module,
-        gate: GateTier::Warn,
         api: ApiStatus::Declared,
         entry: None,
         path: paths.iter().map(|path| (*path).to_owned()).collect(),
@@ -673,7 +672,7 @@ fn extract_element与bootstrap同源() {
     temp.write(
         ".dev-team/architecture/graph/model/01-test.toml",
         &crate::api::mod_test::declare_ancestors(&format!(
-            "[element.\"{fqn}\"]\nkind = \"module\"\ngate = \"warn\"\n\
+            "[element.\"{fqn}\"]\nkind = \"module\"\n\
              entry = \"src/alpha/src/lib.rs\"\npath = [\"src/alpha/\"]\n"
         )),
     );

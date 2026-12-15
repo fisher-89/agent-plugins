@@ -1,6 +1,6 @@
-//! 架构命令轨道：九命令薄包装（`archi_graph` / `archi_module` /
-//! `archi_change_summary` / `archi_set_gate` / `archi_drift` / `archi_file_tree` /
-//! `archi_api_check` / `archi_api_generate` / `archi_relation`）+ 九个 `*_inner` 领域
+//! 架构命令轨道：八命令薄包装（`archi_graph` / `archi_module` /
+//! `archi_change_summary` / `archi_drift` / `archi_file_tree` /
+//! `archi_api_check` / `archi_api_generate` / `archi_relation`）+ 八个 `*_inner` 领域
 //! 组装纯函数（`*_inner` app 层微形态先例，离 Tauri 运行时可测）。文档正文读取归
 //! `commands::fs::read_file`（通用读面，不再有架构专用读取命令）。
 //!
@@ -12,11 +12,8 @@
 //!
 //! 三件事纪律沿 `commands/config` 模板：参数转换 → 调用 → 错误映射。投影、诊断、
 //! diff 与待落盘产物全在 `archi`——命令层零领域规则（不建图、不解析、不推导）。
-//! 写命令两条（`archi_set_gate` / `archi_api_generate`）：前者的写前校验在
-//! `archi::edit::plan_element_upsert`（写回原语族——gate 改档 = `ElementSpec { gate }`
-//! 的一次调用，与 agent 写工具 `archi_element` 共用同一实现 ⇒ 同一份文本）且落盘经
-//! `agent_runtime::write_atomic`（全仓唯一落盘实现，见 `commands::atomic` 的薄委托），
-//! 后者的写盘单点在 `archi_runtime::api_artifacts::write_artifacts`（只增只改、从不删），
+//! 写命令一条（`archi_api_generate`）：写盘单点在
+//! `archi_runtime::api_artifacts::write_artifacts`（只增只改、从不删），
 //! agent 工具 `archi_generate` 经本模块的 `ArchiArtifactWriter`（`archi::ArtifactWriter`
 //! 的唯一实现）委托同一写盘单点——同一单点的第二驱动面，不是第二份实现；
 //! 其余七条 MUST NOT 写盘。命令面不暴露 `expect`（乐观锁在 `plan_*` 入参，`None` 即不校验）。
@@ -31,7 +28,7 @@
 //! redb 修复扫描）而同为 async + `spawn_blocking`。执行线程纪律与判据的唯一持有者
 //! 是 `desktop-app-shell` 的「命令执行线程纪律」，本文件不复述。
 //!
-//! 能力 spec：`specs/desktop-archi-model/spec.md`（IPC 九命令契约）。
+//! 能力 spec：`specs/desktop-archi-model/spec.md`（IPC 八命令契约）。
 
 use std::fs;
 use std::path::Path;
@@ -41,14 +38,11 @@ use archi::dto::{
     self, ArchiApiCheck, ArchiApiWriteOutcome, ArchiChangeSummary, ArchiFileTree, ArchiGraph,
     ArchiModuleDetail, ArchiRelationDetail,
 };
-use archi::edit::{plan_element_upsert, ElementSpec};
-use archi::GateTier;
 use foundation::cancel::CancelFlag;
 use store::WorkspaceStores;
 use tauri::AppHandle;
 use workflow::state::ChangeStatus;
 
-use crate::commands::atomic::write_atomic;
 use crate::commands::store_task;
 
 #[cfg(test)]
@@ -170,31 +164,6 @@ pub fn archi_change_summary_inner(
         None => main_root,
     };
     dto::change_summary(main_root, next_root)
-}
-
-/// 改档写回（唯一写命令）。
-#[tauri::command]
-#[specta::specta]
-pub fn archi_set_gate(root: String, element: String, gate: GateTier) -> Result<(), String> {
-    archi_set_gate_inner(Path::new(&root), &element, gate)
-}
-
-/// [`archi_set_gate`] 的领域组装纯函数：root 检查 → 写前校验与待落盘产物（
-/// `archi::edit` 的写回原语族：gate 改档 = `ElementSpec { gate }` 的一次调用）→
-/// 原子写回。任一校验失败零写入。
-///
-/// 与 agent 写工具 `archi_element`（`gate` 项）共用同一 `plan_element_upsert` ⇒ 同一份
-/// 文本；命令面**不暴露** `expect`（前端单用户、无并发写场景），该省略不是「绕过乐观锁
-/// 校验」——校验点在同一 `plan_*` 入参，`None` 即不校验。
-pub fn archi_set_gate_inner(root: &Path, element: &str, gate: GateTier) -> Result<(), String> {
-    check_root(root)?;
-    let spec = ElementSpec {
-        fqn: element.to_owned(),
-        gate: Some(gate),
-        ..Default::default()
-    };
-    let outcome = plan_element_upsert(root, &spec).map_err(|error| error.message())?;
-    write_atomic(&outcome.write.file, &outcome.write.content)
 }
 
 /// 架构漂移检查（命令层零判定、零 vcs 取数）。

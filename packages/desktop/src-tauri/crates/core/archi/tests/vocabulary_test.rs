@@ -13,7 +13,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use archi::dto::{self, DiagnosticKind, EdgeMark, ElementKind, GateTier, NodeMark, SearchScope};
+use archi::dto::{self, DiagnosticKind, EdgeMark, ElementKind, NodeMark, SearchScope};
 use archi::graph::ModelGraph;
 use archi::parse;
 use serde_json::Value;
@@ -62,7 +62,6 @@ impl Drop for TempDir {
 
 /// 封闭词汇全值清单（测试内字面量镜像：多一值或少一值即红）。
 const ELEMENT_KINDS: [&str; 3] = ["package", "module", "composite"];
-const GATE_TIERS: [&str; 3] = ["off", "warn", "strict"];
 const DIAGNOSTIC_KINDS: [&str; 11] = [
     "syntaxError",
     "missingField",
@@ -93,10 +92,7 @@ fn line_of<T: serde::Serialize>(value: T) -> String {
 fn all_vocabulary_corpus(tag: &str) -> TempDir {
     let temp = TempDir::new(tag);
     temp.write_model("01-syntax.toml", "[element.\"App]\nkind = \"package\"\n");
-    temp.write_model(
-        "02-missing.toml",
-        "[element.\"App.Missing\"]\ngate = \"off\"\n",
-    );
+    temp.write_model("02-missing.toml", "[element.\"App.Missing\"]\n");
     temp.write_model(
         "03-invalid.toml",
         "[element.\"App.Invalid\"]\nkind = \"pakage\"\n",
@@ -144,9 +140,9 @@ fn healthy_vocabulary_corpus(tag: &str) -> TempDir {
     temp.write_model(
         "01-core.toml",
         concat!(
-            "[element.\"App\"]\nkind = \"package\"\ngate = \"off\"\n\n",
-            "[element.\"App.Domain\"]\nkind = \"composite\"\ngate = \"warn\"\n\n",
-            "[element.\"App.Domain.Module\"]\nkind = \"module\"\ngate = \"strict\"\n\n",
+            "[element.\"App\"]\nkind = \"package\"\n\n",
+            "[element.\"App.Domain\"]\nkind = \"composite\"\n\n",
+            "[element.\"App.Domain.Module\"]\nkind = \"module\"\n\n",
             "[element.\"App.Domain.Module.Component\"]\nkind = \"module\"\n\n",
             "[element.\"App.Group\"]\nkind = \"composite\"\n\n",
             "[element.\"App.Billing\"]\nkind = \"composite\"\n\n",
@@ -262,7 +258,7 @@ fn 三面词汇集相等且缺失即点名() {
 
 /// 边界：封闭词汇值域逐组断言（多一值 / 少一值即红；`NodeMark` 不含结构错值）。
 #[test]
-fn 封闭词汇值域十一组() {
+fn 封闭词汇值域十组() {
     let element_kinds: Vec<&str> = [
         ElementKind::Package,
         ElementKind::Module,
@@ -272,13 +268,6 @@ fn 封闭词汇值域十一组() {
     .map(ElementKind::as_str)
     .collect();
     assert_eq!(element_kinds, ELEMENT_KINDS.to_vec());
-
-    let gate_tiers: Vec<&str> = [GateTier::Off, GateTier::Warn, GateTier::Strict]
-        .into_iter()
-        .map(GateTier::as_str)
-        .collect();
-    assert_eq!(gate_tiers, GATE_TIERS.to_vec());
-    assert_eq!(GateTier::ALL.len(), 3, "GateTier::ALL 与词表同长");
 
     let diagnostics: Vec<&str> = [
         DiagnosticKind::SyntaxError,
@@ -345,10 +334,10 @@ fn 新增词汇未同步即点名缺失() {
     );
 }
 
-/// 正向：健康全值语料 → 元素种类四值、gate 三档、边 / 节点标记 `none` 均经 DTO
+/// 正向：健康全值语料 → 元素种类三值、边 / 节点标记 `none` 均经 DTO
 /// 投影串可观测（第三面在元素 / 关系维度的等价断言）。
 #[test]
-fn 投影串覆盖元素种类与档位与标记词汇() {
+fn 投影串覆盖元素种类与标记词汇() {
     let temp = healthy_vocabulary_corpus("healthy-vocab");
     let graph = dto::graph_view(temp.root()).expect("健康模型 Ok");
     assert!(graph.diagnostics.is_empty(), "健康语料零诊断");
@@ -358,13 +347,6 @@ fn 投影串覆盖元素种类与档位与标记词汇() {
     assert_eq!(
         kinds,
         ELEMENT_KINDS.iter().map(|k| (*k).to_owned()).collect()
-    );
-    let tiers = vocabulary_in(&value, &GATE_TIERS);
-    assert_eq!(
-        tiers,
-        vec!["off".to_owned(), "warn".to_owned(), "strict".to_owned()]
-            .into_iter()
-            .collect()
     );
     let marks = vocabulary_in(&value, &["none"]);
     assert_eq!(marks.len(), 1, "本期边 / 节点标记恒 none");
@@ -410,7 +392,6 @@ fn 三面同源计数与声明位置逐字相同() {
         "modelLine 与 Model::element 字段逐字相同"
     );
     assert_eq!(detail.element.fqn, element.fqn);
-    assert_eq!(detail.element.gate, element.gate);
 }
 
 /// 边界：元素无 `path` / `docs` / `summary` / `metadata` 时 DTO 串含显式
@@ -489,30 +470,25 @@ fn 空模型与停摆态可区分() {
 
 use archi::dto::{ApiStatus, ArchiElement};
 
-/// 正向（AC-8）：`DiagnosticKind` 11 / `GateTier` 3 / `ElementKind` 3 /
-/// `ApiStatus` 2 全部在场；四面各自去重后长度不变。
+/// 正向（AC-8）：`DiagnosticKind` 11 / `ElementKind` 3 / `ApiStatus` 2 全部在场；
+/// 三面各自去重后长度不变。
 #[test]
-fn 四面词汇集新增api面() {
+fn 词汇集新增api面() {
     assert_eq!(
         DiagnosticKind::ALL.len(),
         11,
         "结构诊断十一值（+两停摆判据）"
     );
-    assert_eq!(GateTier::ALL.len(), 3, "gate 三值不变");
     assert_eq!(ElementKind::ALL.len(), 3, "元素 kind 三值（`domain` 退役）");
     assert_eq!(ApiStatus::ALL.len(), 2, "api 状态二值（第四面）");
 
-    let faces: [(&str, Vec<&str>); 4] = [
+    let faces: [(&str, Vec<&str>); 3] = [
         (
             "diagnostic",
             DiagnosticKind::ALL
                 .iter()
                 .map(|kind| kind.as_str())
                 .collect(),
-        ),
-        (
-            "gate",
-            GateTier::ALL.iter().map(|gate| gate.as_str()).collect(),
         ),
         (
             "kind",
@@ -544,7 +520,6 @@ fn api_status线词与投影串对拍() {
         let element = ArchiElement {
             fqn: "App.Core.Mod".to_owned(),
             kind: ElementKind::Module,
-            gate: GateTier::Warn,
             api: status,
             entry: None,
             path: vec!["src/mod/".to_owned()],
@@ -572,47 +547,20 @@ fn api_status线词与投影串对拍() {
     }
 }
 
-/// 异常（Enum N+1）：四面词集两两不互相包含——`declared` / `none` 不出现在 gate 词集，
-/// `off` / `warn` / `strict` 不出现在 api 词集。
+/// 异常（Enum N+1）：三面词集两两不互相包含。
 #[test]
-fn 四面词集互不包含() {
+fn 词集互不包含() {
     let api_words: BTreeSet<&str> = ApiStatus::ALL
         .iter()
         .map(|status| status.as_str())
         .collect();
-    let gate_words: BTreeSet<&str> = GateTier::ALL.iter().map(|gate| gate.as_str()).collect();
-    assert!(
-        api_words.is_disjoint(&gate_words),
-        "api 与 gate 词集 MUST 不相交：{api_words:?} / {gate_words:?}"
-    );
-    for word in ["declared", "none"] {
-        assert!(
-            !gate_words.contains(word),
-            "gate 词集 MUST NOT 含 api 词 `{word}`"
-        );
-    }
-    for word in ["off", "warn", "strict"] {
-        assert!(
-            !api_words.contains(word),
-            "api 词集 MUST NOT 含 gate 档词 `{word}`"
-        );
-    }
-
     let kind_words: BTreeSet<&str> = ElementKind::ALL.iter().map(|kind| kind.as_str()).collect();
     let diagnostic_words: BTreeSet<&str> = DiagnosticKind::ALL
         .iter()
         .map(|kind| kind.as_str())
         .collect();
-    for (left_label, left) in [
-        ("api", &api_words),
-        ("gate", &gate_words),
-        ("kind", &kind_words),
-    ] {
-        for (right_label, right) in [
-            ("api", &api_words),
-            ("gate", &gate_words),
-            ("diagnostic", &diagnostic_words),
-        ] {
+    for (left_label, left) in [("api", &api_words), ("kind", &kind_words)] {
+        for (right_label, right) in [("api", &api_words), ("diagnostic", &diagnostic_words)] {
             if left_label == right_label {
                 continue;
             }
@@ -642,8 +590,6 @@ fn 既有三面词序零变化() {
         vec!["entryOutsidePath", "duplicatePath"],
         "两新诊断末位追加（既有九词零重排）：{diagnostics:?}"
     );
-    let gates: Vec<&str> = GateTier::ALL.iter().map(|gate| gate.as_str()).collect();
-    assert_eq!(gates, vec!["off", "warn", "strict"], "gate 三值词序不变");
     let kinds: Vec<&str> = ElementKind::ALL.iter().map(|kind| kind.as_str()).collect();
     assert_eq!(
         kinds,
@@ -696,7 +642,6 @@ fn entry不派生词表且四面封闭() {
         3,
         "元素 kind 四面之一封闭三值"
     );
-    assert_eq!(archi::dto::GateTier::ALL.len(), 3, "gate 封闭三值");
     assert_eq!(
         archi::dto::DiagnosticKind::ALL.len(),
         11,
@@ -711,7 +656,6 @@ fn entry不派生词表且四面封闭() {
     let words: Vec<&str> = archi::dto::ElementKind::ALL
         .iter()
         .map(|kind| kind.as_str())
-        .chain(archi::dto::GateTier::ALL.iter().map(|gate| gate.as_str()))
         .chain(
             archi::dto::DiagnosticKind::ALL
                 .iter()

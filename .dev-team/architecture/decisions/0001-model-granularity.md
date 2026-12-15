@@ -45,9 +45,9 @@ test-only 互依的事实由 `Cargo.toml` 自身承载，模型 MUST NOT 重复�
 
 `Backend.Tools.ExportBindings → Backend.Shell`（`path = "../../../"`）是模型内唯一「工具依赖壳」的倒置边，不是笔误：导出命令面 bindings 必须以壳的包为依赖。同理，壳的出边集、以及 `Backend.Infra.Watch` / `Backend.Core.Agent` 的出边为零，都是 `Cargo.toml` 的直读结果，不是取舍。
 
-## 6. `gate` 全 `off`
+## 6. 元素无 `gate` 字段
 
-全部元素 `gate` 显式写 `off`（不走缺省），冷启动 ratchet：想收紧 `warn` / `strict` 的模块后续各自独立变更，一次收紧一块，`grep` 即可定位全部待收紧面。收紧的前提是先有价值：先让模型存在且与事实对账，再逐块收紧，不在建模型的同时设门禁。
+`gate`（`off` / `warn` / `strict`）已于 0.7.86 下线：定级恒由判据类别 × 元素事实派生，档位字段零消费方。模型与投影 DTO 不再含该字段。
 
 ## 7. 封闭排除面
 
@@ -74,7 +74,7 @@ test-only 互依的事实由 `Cargo.toml` 自身承载，模型 MUST NOT 重复�
   2. **「叶回引自己的目录模块」**：典型为 `Components.Agent.AgentMessages → Components.Agent`（`./message-cards/user-message`）、`Components.Agent.ToolCards → Components.Agent`（`./config-apply-scope`）、`Views.Changes.Flow → Views.Changes`（`../hooks/*`）——补齐须先把被引文件搬出父目录（或把被引逻辑下沉为视图内直属文件），属改代码分层。
 
   同条附一处反向缺口：`Views.Changes.Agent → Components.Ui` 已声明而扫描面无证据（该目录只有测试文件 import `@/components/ui/resizable`），现由 `config.json` 的 `ignore` 条目留痕豁免（`suppressed = 1`）；清除或保留须与代码分层一并定。
-- **覆盖判据第 4 档（生成物中继）**：`Desktop.GeneratedBindings` 的判据 = `path` 恰为生成目录 `./packages/desktop/src/types/generated/`、`api = none`、`entry = "none"`、零关系出边（只作 `to`）。生成物是唯一真相：手写契约、模块入口与生成链都会漂，故它只持有归属、不承担判定——`gate = off` 只关定级、不关事实，命令面边以 `Owner::Element` 命中即兑现。
+- **覆盖判据第 4 档（生成物中继）**：`Desktop.GeneratedBindings` 的判据 = `path` 恰为生成目录 `./packages/desktop/src/types/generated/`、`api = none`、`entry = "none"`、零关系出边（只作 `to`）。生成物是唯一真相：手写契约、模块入口与生成链都会漂，故它只持有归属、不承担判定——命令面边以 `Owner::Element` 命中即兑现。
 - **上游生成链不声明**：`GeneratedBindings → Shell` 不是 `import` 事实，声明即永久 `unfulfilledDeclaration`；要表达它须先有「生成链对账」判据（`bindings.ts` 的 invoke 串集 ↔ `#[tauri::command]` 名集，零格式转换），属独立能力，不在基线内顺手加。
 - **漂移纪律**：新增 / 删除 crate、视图、视图内子域、共享组件，或新增跨元素 `import` 依赖时，同一 change 内必须同步模型（元素 / 关系 / `path`），MUST NOT 留待「下次整理」。
 - **修改纪律**：偏离判据（例如想给 crate 内部模块建元素、想让容器随手连边、想按「语义上该有」补边）必须改本能力的 requirement，不得就地加元素或加边；模型是数据资产，判据是它的唯一合法性来源。

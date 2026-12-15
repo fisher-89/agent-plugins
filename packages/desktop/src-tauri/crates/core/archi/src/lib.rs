@@ -8,7 +8,7 @@
 //!    投影入口消费），消费面 MUST NOT 各自再建图；
 //! 2. **投影零改写**：投影只裁剪（1-hop / 字段子集），MUST NOT 重算、MUST NOT
 //!    推导、MUST NOT 补默认值；
-//! 3. **词汇全量对拍**：封闭词汇（元素种类 / gate 档 / 结构诊断 / 边标记 / 节点
+//! 3. **词汇全量对拍**：封闭词汇（元素种类 / 结构诊断 / 边标记 / 节点
 //!    标记）只有一份定义（[`dto`]），三面覆盖同一词汇集；
 //! 4. **判定单源**：架构漂移对账 / 定级 / 豁免 / `status` 推导只有一处实现
 //!    （[`drift::check`]）——命令面与门禁面都调它，MUST NOT 各写一份；
@@ -74,8 +74,7 @@ pub use drift::{check, file_hash, file_hash_of, CheckError, CheckInput};
 pub use dto::{
     graph_diagnostics_error, ArchiApiCheck, ArchiApiMeta, ArchiApiWriteOutcome, ArchiChangeSummary,
     ArchiFileEntry, ArchiFileTree, ArchiGraph, ArchiModuleDetail, ArchiSearchResult,
-    DiagnosticKind, EdgeMark, ElementKind, FileEntryKind, FileTreeMark, GateTier, NodeMark,
-    SearchScope,
+    DiagnosticKind, EdgeMark, ElementKind, FileEntryKind, FileTreeMark, NodeMark, SearchScope,
 };
 pub use edit::{
     apply_element_delete, apply_element_spec, apply_relation_delete, apply_relation_upsert,

@@ -13,7 +13,7 @@
 //!
 //! **档位是函数不是配置项**：判据档位 = `f(判据语义类别, 元素是否有代码)`，唯一实现是
 //! 私有 [`tier`]，对外只有 [`severity`]（契约判据面）与 [`drift_severity`]（漂移判据
-//! 面）两张薄壳。三值常量表已退役：没有 `off` 档、没有元素 `gate` 的读面、没有配置键 /
+//! 面）两张薄壳。没有 `off` 档、没有配置键 /
 //! 环境变量 / 命令行 flag 可改档位。
 //!
 //! **处置层也是函数**：[`FixScope`] / [`FixTarget`] 与私有 [`Principle`] / [`tier`] 同
@@ -28,7 +28,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::dto::{ArchiDiagnostic, GateTier};
+use crate::dto::ArchiDiagnostic;
 // 漂移词表已迁进契约（`$defs.ArchiDriftKind`）：本模块不再定义类型，只再导出它并补
 // 进程内面（`ALL` / `as_str`）。`pub use` 让既有 `crate::drift::report::ArchiDriftKind`
 // 引用面逐字不变。
@@ -177,7 +177,7 @@ fn tier(principle: Principle, element_has_code: bool) -> ApiFindingSeverity {
 
 /// 契约判据的档位（**唯一来源**）：判据类别 × 元素是否有代码。
 ///
-/// 调用方 MUST NOT 另写档位表、MUST NOT 读元素 `gate`；`error` 档只可能落在「声明已
+/// 调用方 MUST NOT 另写档位表；`error` 档只可能落在「声明已
 /// 成立且元素有代码」的组合上——这是 `status == errors ⟺ passed == false` 的结构性保证。
 pub fn severity(kind: ArchiApiFindingKind, element_has_code: bool) -> ApiFindingSeverity {
     let principle = match kind {
@@ -485,12 +485,6 @@ pub struct ArchiDriftEntry {
     pub from: Option<String>,
     /// 被引入元素 FQN（path 类条目为 `null`）
     pub to: Option<String>,
-    /// 定级依据的 gate 档（`null` = 无元素可归因）。
-    ///
-    /// **事实投影、零定级语义**（本变更起）：档位由判据类别 × 元素事实派生，条目落
-    /// `errors` / `warnings` 已表达结论；本字段只供审计对读模型当时的值，随
-    /// `archi-model-field-shrink` 退役。
-    pub gate: Option<GateTier>,
     /// 人读文案
     pub message: String,
     /// 命中点（path 类条目恒一条、`line = 0`）
@@ -548,18 +542,6 @@ pub struct ArchiApiFinding {
     pub tier: ApiFindingSeverity,
 }
 
-/// gate 档位计数。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub struct ArchiGateCount {
-    /// strict 档元素数
-    pub strict: u32,
-    /// warn 档元素数
-    pub warn: u32,
-    /// off 档元素数
-    pub off: u32,
-}
-
 /// 模型面事实（元素 / 关系计数 + 结构错 + 模型警告）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -568,9 +550,6 @@ pub struct ArchiDriftModel {
     pub elements: u32,
     /// 关系总数
     pub relations: u32,
-    /// gate 档位分布（**事实投影、零定级语义**：档位不读 `gate`；随
-    /// `archi-model-field-shrink` 退役）
-    pub by_gate: ArchiGateCount,
     /// 结构诊断（读存量模型遇错也照录；进 `status = errors` 但不进 `errors[]`）
     pub structural_errors: Vec<ArchiDiagnostic>,
     /// 模型警告（`pathNotFound` / `noPath`——判定域自己的模型警告）

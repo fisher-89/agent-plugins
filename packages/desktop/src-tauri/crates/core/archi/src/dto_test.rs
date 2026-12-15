@@ -15,7 +15,7 @@ use serde_json::json;
 use crate::dto::{
     self, ApiStatus, ArchiApiCheck, ArchiApiMeta, ArchiApiWriteOutcome, ArchiDiagnostic,
     ArchiElement, ArchiFileEntry, ArchiFileTree, ArchiGraph, ArchiRelation, DiagnosticKind,
-    EdgeMark, ElementKind, FileEntryKind, FileTreeMark, GateTier, NodeMark, SearchScope,
+    EdgeMark, ElementKind, FileEntryKind, FileTreeMark, NodeMark, SearchScope,
 };
 
 // ---------------------------------------------------------------------------
@@ -105,14 +105,12 @@ const CORE: &str = concat!(
     "\n",
     "[element.\"App.Auth\"]\n",
     "kind = \"composite\"\n",
-    "gate = \"strict\"\n",
     "path = [\"./src/auth/\"]\n",
     "summary = \"认证域\"\n",
     "metadata = { owner = \"core\" }\n",
     "\n",
     "[element.\"App.Billing\"]\n",
     "kind = \"module\"\n",
-    "gate = \"warn\"\n",
     "\n",
     "[[relation]]\n",
     "from = \"App.Auth\"\n",
@@ -196,7 +194,6 @@ fn graph_view健康模型稳定序与显式空值() {
         .find(|element| element.fqn == "App.Auth")
         .expect("App.Auth 在场");
     assert_eq!(auth.kind, ElementKind::Composite);
-    assert_eq!(auth.gate, GateTier::Strict);
     assert_eq!(auth.path, vec!["./src/auth/".to_owned()]);
     assert_eq!(auth.summary.as_deref(), Some("认证域"));
     assert_eq!(
@@ -236,7 +233,7 @@ fn graph_view九类结构错一律停摆() {
     syntax.write_model("01.toml", "[element.\"App]\nkind = \"package\"\n");
     // 2 缺必填字段
     let missing = TempDir::new("halt-missing");
-    missing.write_model("01.toml", "[element.\"App\"]\ngate = \"strict\"\n");
+    missing.write_model("01.toml", "[element.\"App\"]\n");
     // 3 非法值
     let invalid = TempDir::new("halt-invalid");
     invalid.write_model("01.toml", "[element.\"App\"]\nkind = \"pakage\"\n");
@@ -534,7 +531,6 @@ fn module_detail邻接与文档逐项投影() {
     let temp = healthy_dir("detail");
     let detail = dto::module_detail(temp.root(), "App.Auth").expect("元素在场应 Ok");
     assert_eq!(detail.element.fqn, "App.Auth");
-    assert_eq!(detail.element.gate, GateTier::Strict);
     assert_eq!(
         detail
             .depends_on
@@ -665,7 +661,7 @@ fn 薄条目三形态() {
     keys.sort_unstable();
     assert_eq!(
         keys,
-        vec!["api", "fqn", "gate", "hasPath", "kind", "summary"],
+        vec!["api", "fqn", "hasPath", "kind", "summary"],
         "既有四字段 + api + hasPath（末尾追加，键集恰六）"
     );
 
@@ -729,11 +725,8 @@ fn dto_search三scope与参数与结构错() {
 // `change_summary`
 // ---------------------------------------------------------------------------
 
-/// 正向：两侧差异（元素 +2 / −1、关系 +2 / −1、`gate` 一条）→ 摘要与 `model_diff`
+/// 正向：两侧差异（元素 +2 / −1、关系 +2 / −1）→ 摘要与 `model_diff`
 /// 逐项相等，`next` 侧诊断随行（空）。
-///
-/// `gate` 变更只发生在两侧同名元素上：`App`（既有）`off` → `strict` 计一条；
-/// 新增 `App.Billing` 自带 `strict` 只进 `elements_added`（无旧值可比）。
 #[test]
 fn change_summary差异逐项() {
     let main = TempDir::new("summary-main");
@@ -749,8 +742,8 @@ fn change_summary差异逐项() {
     next.write_model(
         "01.toml",
         concat!(
-            "[element.\"App\"]\nkind = \"package\"\ngate = \"strict\"\n\n",
-            "[element.\"App.Billing\"]\nkind = \"module\"\ngate = \"strict\"\n\n",
+            "[element.\"App\"]\nkind = \"package\"\n\n",
+            "[element.\"App.Billing\"]\nkind = \"module\"\n\n",
             "[element.\"App.Billing.Invoice\"]\nkind = \"module\"\n\n",
             "[[relation]]\nfrom = \"App\"\nto = \"App.Billing\"\n\n",
             "[[relation]]\nfrom = \"App\"\nto = \"App.Billing.Invoice\"\n",
@@ -768,14 +761,6 @@ fn change_summary差异逐项() {
     assert_eq!(summary.elements_removed, vec!["App.Legacy".to_owned()]);
     assert_eq!(summary.relations_added, 2, "关系 +2");
     assert_eq!(summary.relations_removed, 1, "关系 −1");
-    assert_eq!(
-        summary.gate_changes.len(),
-        1,
-        "新增元素不进 gate 变更组（只有既有 App 一条）"
-    );
-    assert_eq!(summary.gate_changes[0].fqn, "App");
-    assert_eq!(summary.gate_changes[0].from, GateTier::Off);
-    assert_eq!(summary.gate_changes[0].to, GateTier::Strict);
     assert!(summary.diagnostics.is_empty(), "改动侧健康即零诊断");
 }
 
@@ -921,20 +906,6 @@ fn 词汇serde线形逐值() {
     }
     assert!(serde_json::from_value::<ElementKind>(json!("unknown")).is_err());
 
-    // GateTier（3）
-    for (value, line) in [
-        (GateTier::Off, "off"),
-        (GateTier::Warn, "warn"),
-        (GateTier::Strict, "strict"),
-    ] {
-        assert_eq!(value.as_str(), line);
-        assert_eq!(
-            serde_json::to_value(value).expect("序列化成功"),
-            json!(line)
-        );
-    }
-    assert!(serde_json::from_value::<GateTier>(json!("Off")).is_err());
-
     // DiagnosticKind（11，camelCase）
     let diagnostic_kinds = [
         (DiagnosticKind::SyntaxError, "syntaxError"),
@@ -998,12 +969,10 @@ fn 词汇serde线形逐值() {
     assert!(serde_json::from_value::<SearchScope>(json!("docsOnly")).is_err());
 }
 
-/// 边界：缺省与可选形态——`GateTier::default() == Off`；`line: 0` + `column: None`
+/// 边界：缺省与可选形态——`line: 0` + `column: None`
 /// 序列化为显式字段；`reason` / `summary` 缺席显式 `null`；`metadata` 空表显式 `{}`。
 #[test]
 fn 缺省与可选字段显式线形() {
-    assert_eq!(GateTier::default(), GateTier::Off, "缺省档位为 Off");
-
     let diagnostic = ArchiDiagnostic {
         kind: DiagnosticKind::MissingField,
         message: "缺字段".to_owned(),
@@ -1022,7 +991,6 @@ fn 缺省与可选字段显式线形() {
     let element = ArchiElement {
         fqn: "App".to_owned(),
         kind: ElementKind::Package,
-        gate: GateTier::Off,
         api: ApiStatus::Declared,
         entry: None,
         path: Vec::new(),
@@ -1162,8 +1130,7 @@ fn 诊断all序与as_str同源逐位() {
     }
 }
 
-/// 回归：全量常量复用面——`ElementKind::ALL` 三值 / `GateTier::ALL` 三值逐值
-/// `as_str`；`GateTier::default() == Off`（知识文本 `gate` 段与缺省锚依赖此面）。
+/// 回归：全量常量复用面——`ElementKind::ALL` 三值逐值 `as_str`。
 #[test]
 fn 既有全量常量复用面零回归() {
     assert_eq!(
@@ -1178,24 +1145,6 @@ fn 既有全量常量复用面零回归() {
             "ElementKind::ALL[{index}] 逐值"
         );
     }
-    assert_eq!(GateTier::ALL.len(), 3, "gate 封闭三值");
-    for (index, word) in ["off", "warn", "strict"].iter().enumerate() {
-        assert_eq!(
-            GateTier::ALL[index].as_str(),
-            *word,
-            "GateTier::ALL[{index}] 逐值"
-        );
-    }
-    assert_eq!(
-        GateTier::default(),
-        GateTier::Off,
-        "缺省档位恒 Off（新元素缺省不收紧）"
-    );
-    assert_eq!(
-        GateTier::default().as_str(),
-        "off",
-        "缺省档线词（知识文本 `gate` 缺省锚的派生源）"
-    );
 }
 
 // ===========================================================================
@@ -1212,7 +1161,6 @@ fn declared_ref(root: &Path, fqn: &str) -> serde_json::Value {
     let element = crate::dto::ArchiElement {
         fqn: fqn.to_owned(),
         kind: ElementKind::Module,
-        gate: GateTier::Warn,
         api: ApiStatus::Declared,
         entry: Some("src/mod/src/lib.rs".to_owned()),
         path: vec!["src/mod/".to_owned()],
@@ -1472,7 +1420,6 @@ fn 既有字段面零变化() {
         vec![
             "fqn",
             "kind",
-            "gate",
             "path",
             "summary",
             "metadata",
@@ -1483,7 +1430,7 @@ fn 既有字段面零变化() {
             "entry",
             "doc"
         ],
-        "元素十二字段（api / entry / doc 依次末位追加，既有九字段逐字与顺序不变）"
+        "元素十一字段（api / entry / doc 依次末位追加，既有八字段逐字与顺序不变）"
     );
 
     let search = dto::search(temp.root(), "Auth", SearchScope::All).expect("Ok");
@@ -1497,7 +1444,7 @@ fn 既有字段面零变化() {
             .collect();
         assert_eq!(
             keys,
-            vec!["fqn", "kind", "gate", "api", "summary", "hasPath"],
+            vec!["fqn", "kind", "api", "summary", "hasPath"],
             "薄条目既有四字段 + api + hasPath（末尾追加，顺序与 struct 字段一致）"
         );
     }
@@ -1586,7 +1533,6 @@ fn archi_element_api两态线形() {
     let base = ArchiElement {
         fqn: "App.Core.Mod".to_owned(),
         kind: ElementKind::Module,
-        gate: GateTier::Warn,
         api: ApiStatus::Declared,
         entry: None,
         path: vec!["./src/mod/".to_owned()],
@@ -1617,7 +1563,6 @@ fn archi_element_api两态线形() {
                     *segment,
                     "fqn"
                         | "kind"
-                        | "gate"
                         | "path"
                         | "summary"
                         | "metadata"
@@ -1675,7 +1620,6 @@ fn archi_api_ref超长与特殊字符路径() {
         let mut element = ArchiElement {
             fqn: fqn.to_owned(),
             kind: ElementKind::Module,
-            gate: GateTier::Off,
             api: ApiStatus::Declared,
             entry: None,
             path: vec!["src/x/".to_owned()],
@@ -2145,13 +2089,12 @@ fn line_words<T: serde::Serialize + Copy>(values: Vec<T>) -> Vec<String> {
 /// 出线 DTO 的键序列逐字不变，两词表零交叉引用。
 #[test]
 fn 既有词汇与出线类型零变化() {
-    // 九组既有封闭词汇：有 `ALL` 常量的取长度，其余取 serde 线值——两份都钉死尺寸
+    // 既有封闭词汇：有 `ALL` 常量的取长度，其余取 serde 线值——两份都钉死尺寸
     assert_eq!(
         ElementKind::ALL.len(),
         3,
         "ElementKind 三值（`domain` 退役）"
     );
-    assert_eq!(GateTier::ALL.len(), 3, "GateTier 仍三档");
     assert_eq!(DiagnosticKind::ALL.len(), 11, "DiagnosticKind 十一值");
     assert_eq!(ApiStatus::ALL.len(), 2, "ApiStatus 仍二值");
     assert_eq!(
@@ -2195,7 +2138,6 @@ fn 既有词汇与出线类型零变化() {
     let element_value = serde_json::to_value(ArchiElement {
         fqn: "App".to_owned(),
         kind: ElementKind::Package,
-        gate: GateTier::Off,
         api: ApiStatus::None,
         entry: None,
         path: Vec::new(),
@@ -2218,7 +2160,6 @@ fn 既有词汇与出线类型零变化() {
         vec![
             "fqn",
             "kind",
-            "gate",
             "path",
             "summary",
             "metadata",
@@ -2581,7 +2522,6 @@ fn graph_view的entry逐字投影且缺省为null() {
             "\n",
             "[element.\"App.Auth\"]\n",
             "kind = \"composite\"\n",
-            "gate = \"warn\"\n",
             "entry = \"./src/auth/token.ts\"\n",
             "path = [\"./src/auth/\"]\n",
         ),
@@ -2647,7 +2587,6 @@ fn module_detail的entry投影与入口同级落点() {
             "\n",
             "[element.\"App.Core.Archi\"]\n",
             "kind = \"module\"\n",
-            "gate = \"warn\"\n",
             "entry = \"crates/core/archi/src/lib.rs\"\n",
             "path = [\"crates/core/archi/\"]\n",
         ),
@@ -3075,7 +3014,6 @@ fn model_element(fqn: &str, api: ApiStatus, doc: Option<&str>) -> crate::model::
     crate::model::Element {
         fqn: fqn.to_owned(),
         kind: ElementKind::Module,
-        gate: GateTier::Off,
         api,
         entry: None,
         path: vec!["./src/x/".to_owned()],
@@ -4214,7 +4152,7 @@ fn fileHash按文件不按元素() {
     assert_ne!(invoice.file_hash, auth.file_hash, "异文件 ⇒ 异值");
 }
 
-/// 边界（矩阵 2 形态）：该文件写回一次（gate 改档）后 `fileHash` 与改前不等；文件字节
+/// 边界（矩阵 2 形态）：该文件写回一次（字段改写）后 `fileHash` 与改前不等；文件字节
 /// 复原后与改前相等（同内容同值）。
 #[test]
 #[allow(non_snake_case)]
@@ -4226,10 +4164,9 @@ fn fileHash随内容变化() {
 
     temp.write_model(
         "01-core.toml",
-        &CORE.replace("gate = \"strict\"", "gate = \"off\""),
+        &CORE.replace("summary = \"认证域\"", "summary = \"认证域2\""),
     );
     let changed = dto::module_detail(temp.root(), "App.Auth").expect("Ok");
-    assert_eq!(changed.element.gate, GateTier::Off, "改档已生效");
     assert_ne!(changed.file_hash, before, "内容变 ⇒ 哈希变");
 
     temp.write_model("01-core.toml", CORE);

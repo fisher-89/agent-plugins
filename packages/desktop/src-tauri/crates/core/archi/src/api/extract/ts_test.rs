@@ -1120,7 +1120,7 @@ fn apply_knip_report零产品调用者() {
     std::fs::write(
         temp.join(".dev-team/architecture/graph/model/01-test.toml"),
         crate::api::mod_test::declare_ancestors(
-            "[element.\"App.Core.Ts\"]\nkind = \"module\"\ngate = \"warn\"\n\
+            "[element.\"App.Core.Ts\"]\nkind = \"module\"\n\
              entry = \"src/views/x/index.ts\"\npath = [\"src/views/x\"]\n",
         ),
     )

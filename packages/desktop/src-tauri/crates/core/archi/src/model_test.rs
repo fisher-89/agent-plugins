@@ -6,7 +6,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::dto::{ApiStatus, ElementKind, GateTier};
+use crate::dto::{ApiStatus, ElementKind};
 use crate::model::{Element, Model, Relation, SourceSpan};
 use crate::parse::{SourceParser, TomlParser};
 
@@ -40,7 +40,6 @@ fn element(fqn: &str) -> Element {
     Element {
         fqn: fqn.to_owned(),
         kind: ElementKind::Module,
-        gate: GateTier::Off,
         api: ApiStatus::Declared,
         entry: None,
         path: Vec::new(),
@@ -56,7 +55,6 @@ fn element(fqn: &str) -> Element {
 fn three_elements() -> Model {
     let mut auth = element("App.Auth");
     auth.kind = ElementKind::Composite;
-    auth.gate = GateTier::Strict;
     auth.path = vec!["./src/auth/".to_owned(), "./src/token/".to_owned()];
     auth.doc = Some("./src/auth/README.md".to_owned());
     auth.summary = Some("认证域".to_owned());
@@ -82,7 +80,6 @@ fn element按fqn取元素且九字段逐项相等() {
     let found = model.element("App.Auth").expect("App.Auth 应命中");
     assert_eq!(found.fqn, "App.Auth");
     assert_eq!(found.kind, ElementKind::Composite);
-    assert_eq!(found.gate, GateTier::Strict);
     assert_eq!(
         found.path,
         vec!["./src/auth/".to_owned(), "./src/token/".to_owned()],
@@ -297,7 +294,6 @@ fn element_api两态与其余字段独立() {
     // 除 api 外全部字段相等（字段面正交）
     assert_eq!(blank.fqn, declared.fqn);
     assert_eq!(blank.kind, declared.kind);
-    assert_eq!(blank.gate, declared.gate);
     assert_eq!(blank.path, declared.path);
     assert_eq!(blank.doc, declared.doc);
     assert_eq!(blank.summary, declared.summary);
@@ -394,16 +390,16 @@ fn element_api大模型逐元素可读() {
 // ===========================================================================
 // `Element` 字段面（AC-1 / AC-6）
 //
-// `Element` 字段数 = 11（`api` 与 `entry` 已进场，`docs` 改名 `doc` 后不再是数组）。
+// `Element` 字段数 = 10（`api` 与 `entry` 已进场，`docs` 改名 `doc` 后不再是数组）。
 // 字段数以源码自证（`pub struct Element { … }` 块内的 `pub ` 行数）表达：结构体字段
 // 面无 serde 反射可得，`include_str!` 自证是唯一零新增依赖的机械判据。
 // ===========================================================================
 
-/// 边界（AC-1 / AC-6）：`Element` 字段面恰 11 项（`fqn` / `kind` / `gate` / `api` /
+/// 边界（AC-1 / AC-6）：`Element` 字段面恰 10 项（`fqn` / `kind` / `api` /
 /// `entry` / `path` / `doc` / `summary` / `metadata` / `file` / `line`），`docs` 不在清单
 /// 内；`doc` 是单值可选指针（与 `entry` 同型）。
 #[test]
-fn element字段数恰十一个且两个指针各一处() {
+fn element字段数恰十个且两个指针各一处() {
     let source = include_str!("model.rs");
     let block_start = source
         .find("pub struct Element {")
@@ -419,11 +415,11 @@ fn element字段数恰十一个且两个指针各一处() {
         .collect();
     assert_eq!(
         fields.len(),
-        11,
-        "Element 字段数 = 11（`api` / `entry` / `doc` 三个指针位），实际 {fields:?}"
+        10,
+        "Element 字段数 = 10（`api` / `entry` / `doc` 三个指针位），实际 {fields:?}"
     );
     for expected in [
-        "fqn", "kind", "gate", "api", "entry", "path", "doc", "summary", "metadata", "file", "line",
+        "fqn", "kind", "api", "entry", "path", "doc", "summary", "metadata", "file", "line",
     ] {
         assert!(
             fields.iter().any(|field| field.contains(expected)),
@@ -492,7 +488,6 @@ fn element_entry缺省与显式逐字保留() {
     let omitted = parse_with_models(
         "[element.\"App.Auth\"]
 kind = \"composite\"
-gate = \"warn\"
 path = [\"src/auth/\"]
 ",
     );
@@ -508,7 +503,6 @@ path = [\"src/auth/\"]
         let source = format!(
             "[element.\"App.Auth\"]
 kind = \"composite\"
-gate = \"warn\"
              entry = \"{raw}\"
 path = [\"src/auth/\"]
 "
@@ -549,7 +543,6 @@ fn element_entry与api四组合正交() {
         let source = format!(
             "[element.\"App.Core.X\"]
 kind = \"module\"
-gate = \"warn\"
              api = \"{api}\"
 {entry_line}path = [\"src/a/\"]
 "
@@ -602,7 +595,7 @@ fn element_entry参与派生相等语义() {
 // `Element.api` 显式两值（AC-10 正向补面）
 //
 // 既有 `element_api两态与其余字段独立` 用直构字面量表达；本组补「解析面 → 模型面」
-// 的端到端两值对拍，并断言省略 `gate` / `path` / `docs` / `summary` 的零值缺省不因
+// 的端到端两值对拍，并断言省略 `path` / `docs` / `summary` 的零值缺省不因
 // 新增字段而变（AC-16 既有字段面零变化）。
 // ===========================================================================
 
@@ -626,7 +619,6 @@ fn element_api两值经解析面逐值相等() {
         let found = outcome.model.element("App.Auth").expect("元素在案");
         assert_eq!(found.api, expected, "api 值逐值相等（{fragment:?}）");
         assert_eq!(found.kind, ElementKind::Composite, "kind 逐值相等");
-        assert_eq!(found.gate, GateTier::Off, "省略 gate 即缺省 off");
         assert!(found.path.is_empty(), "省略 path 即空数组");
         assert_eq!(found.doc, None, "省略 doc 即 None");
         assert_eq!(found.summary, None, "省略 summary 即 None");

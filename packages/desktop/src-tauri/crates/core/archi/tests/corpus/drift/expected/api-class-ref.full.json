@@ -3,22 +3,16 @@
   "timestamp": "<timestamp>",
   "root": "<root>",
   "change": "api-class-ref",
-  "modelHash": "sha256:7cc02c9ee5e03f26663a57ef5493c5127590e4c7c8de0d35dc3c0afc99ecb1f7",
+  "modelHash": "sha256:2dccff94fca4e8506fcc8e7119d25d0d7b77a58bb3c06a1aa366865e715b57e0",
   "model": {
     "elements": 2,
     "relations": 0,
-    "byGate": {
-      "strict": 0,
-      "warn": 1,
-      "off": 1
-    },
     "structuralErrors": [],
     "warnings": [
       {
         "kind": "noPath",
         "from": "App",
         "to": null,
-        "gate": "off",
         "message": "元素 App 未声明 path（不参与归属；依赖提取会把它视作无主）",
         "occurrences": []
       },
@@ -26,7 +20,6 @@
         "kind": "apiWithoutPath",
         "from": "App",
         "to": null,
-        "gate": "off",
         "message": "元素 App（kind = package）的 api = declared 而 path 为空：接口面不在判据射程（不校验、不渲染、不进判据）——派生落点 `.dev-team/architecture/models/App.schema.json` 即便在盘也从未被读取；补一条 path 让接口面进射程，或把 api 改为 none",
         "occurrences": [
           {

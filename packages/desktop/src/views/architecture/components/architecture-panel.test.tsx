@@ -40,7 +40,7 @@ import { ArchitectureNode } from './dashboard/architecture-node';
  * 切到右栏「关系图」分段（该分段缺省不挂载，首屏零 ReactFlow）。
  *
  * 进程边界 mock：`@tauri-apps/api/core` 的 `invoke`（按命令名分发 `archi_graph` /
- * `archi_module` / `archi_set_gate` / `archi_drift` / `archi_file_tree` / 契约两命令）。
+ * `archi_module` / `archi_drift` / `archi_file_tree` / 契约两命令）。
  * xyflow 度量垫片（ResizeObserver / offsetWidth / DOMMatrixReadOnly / getBBox）照抄
  * `change-flow-graph.test.tsx`——环境缺口而非业务 mock。非活动分段面板由 base-ui
  * `Tabs`（`keepMounted = false`）真实卸载——这正是「非活动面板不挂载 ⇒ 首屏零
@@ -170,7 +170,6 @@ function element(fqn: string, overrides: Partial<ArchiElement> = {}): ArchiEleme
   return {
     fqn,
     kind: 'module',
-    gate: 'off',
     api: 'declared',
     path: [],
     summary: null,
@@ -207,7 +206,7 @@ function healthyGraph(): ArchiGraph {
   return {
     elements: [
       element('App'),
-      element('App.Auth', { gate: 'strict' }),
+      element('App.Auth'),
       element('App.Billing'),
       element('App.Billing.Invoice'),
     ],
@@ -329,7 +328,6 @@ function driftReport(
     model: {
       elements: 2,
       relations: 1,
-      byGate: { strict: 0, warn: 0, off: 2 },
       structuralErrors: [],
       warnings: [],
     },
@@ -400,7 +398,6 @@ function serveGraphAndDrift(graph: ArchiGraph, report: ArchiDriftReport | Error)
       return Promise.resolve(detailOf(fqn));
     }
     if (command === 'archi_file_tree') return Promise.resolve(fileTree());
-    if (command === 'archi_set_gate') return Promise.resolve(null);
     return Promise.reject(new Error(`未预期命令: ${command}`));
   });
 }
@@ -1187,7 +1184,6 @@ describe('漂移面接线（AC-19）', () => {
             kind: 'unfulfilledDeclaration',
             from: 'App.Auth',
             to: 'App.Billing',
-            gate: null,
             message: '本次扫描面内未见 App.Auth → App.Billing 的 import',
             occurrences: [],
           },
@@ -1419,82 +1415,12 @@ describe('空态 / 加载态 / 取数失败 / 无根', () => {
   });
 });
 
-describe('mode 差异与改档刷新', () => {
+describe('mode 差异', () => {
   it('应在 full 模式下抽屉零 gate 控件', async () => {
     render(<ArchitecturePanel root={'C:\\demo\\alpha'} mode="full" />);
-    await waitFor(() => expect(screen.getByTestId('archi-gate-readonly')).toBeTruthy());
+    await waitFor(() => expect(screen.getByTestId('archi-drawer')).toBeTruthy());
+    expect(screen.queryByTestId('archi-gate-readonly')).toBeNull();
     expect(screen.queryByTestId('archi-gate-select')).toBeNull();
-  });
-
-  it('应在 incremental 模式下提供 gate 控件并在成功后重取一次 archi_graph', async () => {
-    render(<ArchitecturePanel root={'C:\\demo\\alpha'} mode="incremental" />);
-    await waitFor(() => expect(screen.getByTestId('archi-gate-select')).toBeTruthy());
-    const before = callsOf('archi_graph').length;
-
-    await act(async () => {
-      fireEvent.click(screen.getByTestId('archi-gate-submit'));
-    });
-    await waitFor(() => expect(callsOf('archi_graph').length).toBe(before + 1));
-    expect(callsOf('archi_set_gate')).toHaveLength(1);
-  });
-
-  it('应在改档失败时不重取并保留错误呈现', async () => {
-    invokeMock.mockImplementation((command: string) => {
-      if (command === 'archi_graph') return Promise.resolve(healthyGraph());
-      if (command === 'archi_module') return Promise.resolve(detailOf('App'));
-      return Promise.reject(new Error('元素不存在：App'));
-    });
-    render(<ArchitecturePanel root={'C:\\demo\\alpha'} mode="incremental" />);
-    await waitFor(() => expect(screen.getByTestId('archi-gate-submit')).toBeTruthy());
-    const before = callsOf('archi_graph').length;
-    await act(async () => {
-      fireEvent.click(screen.getByTestId('archi-gate-submit'));
-    });
-    await waitFor(() => expect(screen.getByTestId('archi-gate-error')).toBeTruthy());
-    expect(callsOf('archi_graph')).toHaveLength(before);
-  });
-
-  it('应在刷新后聚焦元素消失时回落到缺省聚焦（不画空图）', async () => {
-    const before: ArchiGraph = {
-      elements: [element('Root'), element('Root.Gone'), element('Root.Keep')],
-      relations: [],
-      diagnostics: [],
-    };
-    const after: ArchiGraph = {
-      elements: [element('Root'), element('Root.Keep')],
-      relations: [],
-      diagnostics: [],
-    };
-    let graphCalls = 0;
-    invokeMock.mockImplementation((command: string, params?: Record<string, unknown>) => {
-      if (command === 'archi_graph') {
-        graphCalls += 1;
-        return Promise.resolve(graphCalls === 1 ? before : after);
-      }
-      if (command === 'archi_module') {
-        const fqn = typeof params?.element === 'string' ? params.element : '';
-        return Promise.resolve(detailOf(fqn));
-      }
-      return Promise.resolve(null);
-    });
-    render(<ArchitecturePanel root={'C:\\demo\\alpha'} mode="incremental" />);
-    await openGraph();
-    await waitFor(() => expect(screen.getByTestId('rf__node-Root.Gone')).toBeTruthy());
-
-    // 聚焦 `Root.Gone` 后改档触发重取，新图里该元素已删
-    await act(async () => {
-      fireEvent.click(screen.getByTestId('rf__node-Root.Gone'));
-    });
-    await waitFor(() =>
-      expect(screen.getByTestId('archi-drawer-fqn').textContent).toBe('Root.Gone'),
-    );
-    await act(async () => {
-      fireEvent.click(screen.getByTestId('archi-gate-submit'));
-    });
-    await waitFor(() => expect(callsOf('archi_graph')).toHaveLength(2));
-
-    await waitFor(() => expect(screen.getByTestId('archi-drawer-fqn').textContent).toBe('Root'));
-    expect(renderedNodeIds().sort()).toEqual(['Root', 'Root.Keep']);
   });
 });
 
@@ -1824,7 +1750,6 @@ function serveWithApiCheck(
       return Promise.resolve(detailOf(fqn));
     }
     if (command === 'archi_file_tree') return Promise.resolve(fileTree());
-    if (command === 'archi_set_gate') return Promise.resolve(null);
     if (command === 'archi_api_check') return Promise.resolve(check);
     if (command === 'archi_api_generate') {
       return Promise.resolve({ written: [], unchanged: [] });
@@ -2247,7 +2172,7 @@ describe('停摆 / 空模型 / 报告缺席三态的左栏', () => {
  * `apis` 一为空——子元素与聚焦之间的边不进入邻域三桶，故边点击语料用同层元素。 */
 function selectableGraph(): ArchiGraph {
   return {
-    elements: [element('App'), element('Auth', { gate: 'strict' }), element('Billing')],
+    elements: [element('App'), element('Auth'), element('Billing')],
     relations: [
       {
         from: 'App',
@@ -2314,7 +2239,6 @@ function serveSelectable(
       return Promise.resolve(detailOf(element));
     }
     if (command === 'archi_file_tree') return Promise.resolve(fileTree());
-    if (command === 'archi_set_gate') return Promise.resolve(null);
     if (command === 'archi_relation') {
       if (options.relationError !== undefined) return Promise.reject(options.relationError);
       const from = typeof params?.from === 'string' ? params.from : '';
@@ -2907,7 +2831,6 @@ function serveApiSection(graph: ArchiGraph, payload: (fqn: string) => unknown): 
       return Promise.resolve(payload(fqn));
     }
     if (command === 'archi_file_tree') return Promise.resolve(fileTree());
-    if (command === 'archi_set_gate') return Promise.resolve(null);
     if (command === 'read_file') return Promise.resolve(fileSlice('# 接口\n'));
     return Promise.reject(new Error(`未预期命令: ${command}`));
   });
@@ -3254,11 +3177,9 @@ describe('右栏公共面分段：早退与零外溢（AC-8）', () => {
         onSelectEdge={vi.fn()}
         inspector={{
           root: '/ws',
-          mode: 'full',
           focused: null,
           relations: [],
           findings: [],
-          onChanged: vi.fn(),
           selection: null,
           onRetry: vi.fn(),
         }}

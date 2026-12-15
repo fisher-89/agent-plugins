@@ -1130,15 +1130,14 @@ function driftEntry(kind = 'undeclaredDependency'): Record<string, unknown> {
     kind,
     from: 'App.Auth',
     to: 'App.Billing',
-    gate: 'strict',
     message: '未声明依赖 App.Auth -> App.Billing',
     occurrences: [driftOccurrence()],
   };
 }
 
 /**
- * 全字段 `ArchiDriftReport`：12 个根级字段 + `apiFindings` 全部非空，嵌套面 model 5 / scan 5 /
- * 条目 6 / 命中点 4 / 结构诊断 5 各至少一项（单次 parse 即覆盖 drift / scan 图全部字段 getter）。
+ * 全字段 `ArchiDriftReport`：12 个根级字段 + `apiFindings` 全部非空，嵌套面 model 4 / scan 5 /
+ * 条目 5 / 命中点 4 / 结构诊断 5 各至少一项（单次 parse 即覆盖 drift / scan 图全部字段 getter）。
  * `mode` / `base` / `observations` 三键随模式轴与观察桶退役。
  */
 function archiDriftReport(): Record<string, unknown> {
@@ -1151,7 +1150,6 @@ function archiDriftReport(): Record<string, unknown> {
     model: {
       elements: 50,
       relations: 111,
-      byGate: { strict: 2, warn: 3, off: 45 },
       structuralErrors: [driftDiagnostic()],
       warnings: [driftEntry('noPath')],
     },
@@ -1270,7 +1268,7 @@ const ARCHI_ROOT_WRONG_TYPES: ReadonlyArray<[string, unknown]> = [
 
 /** 嵌套必填键 5 处代表（深一层到三层，含数组下标段）。 */
 const ARCHI_NESTED_KEYS: ReadonlyArray<[string, string[]]> = [
-  ['model.byGate.strict', ['model', 'byGate', 'strict']],
+  ['model.structuralErrors[0].line', ['model', 'structuralErrors', '0', 'line']],
   ['scan.matched[0].files', ['scan', 'matched', '0', 'files']],
   ['errors[0].occurrences[0].typeOnly', ['errors', '0', 'occurrences', '0', 'typeOnly']],
   ['suppressed[0].reason', ['suppressed', '0', 'reason']],
@@ -1279,7 +1277,7 @@ const ARCHI_NESTED_KEYS: ReadonlyArray<[string, string[]]> = [
 /** 嵌套键 5 处的错类型取样。 */
 const ARCHI_NESTED_WRONG_TYPES: ReadonlyArray<[string, string[], unknown]> = [
   ['model.elements', ['model', 'elements'], '50'],
-  ['model.byGate', ['model', 'byGate'], 'byGate'],
+  ['model.warnings', ['model', 'warnings'], 'warnings'],
   ['scan.excluded', ['scan', 'excluded'], 'excluded'],
   ['errors[0].occurrences[0].line', ['errors', '0', 'occurrences', '0', 'line'], '12'],
   ['suppressed[0].line', ['suppressed', '0', 'line'], 3.5],
@@ -1297,12 +1295,11 @@ const ARCHI_ARRAY_PATHS: ReadonlyArray<[string, string[]]> = [
   ['scan.unresolved', ['scan', 'unresolved']],
 ];
 
-/** 九处可空位（`null` 与有值两态）。 */
+/** 八处可空位（`null` 与有值两态）。 */
 const ARCHI_NULLABLE_PATHS: ReadonlyArray<[string, string[]]> = [
   ['change', ['change']],
   ['errors[0].from', ['errors', '0', 'from']],
   ['errors[0].to', ['errors', '0', 'to']],
-  ['errors[0].gate', ['errors', '0', 'gate']],
   ['errors[0].occurrences[0].specifier', ['errors', '0', 'occurrences', '0', 'specifier']],
   ['suppressed[0].file', ['suppressed', '0', 'file']],
   ['suppressed[0].line', ['suppressed', '0', 'line']],
@@ -1357,7 +1354,7 @@ describe('ipc archi_drift：resultSchemas.archiDrift 全字段 parse', () => {
     expect(parsesReport(archiDriftReport())).toBe(true);
   });
 
-  it('字段面计数在案：根 12 / model 5 / scan 5 / 条目 6 / 命中点 4 / 结构诊断 5', () => {
+  it('字段面计数在案：根 12 / model 4 / scan 5 / 条目 5 / 命中点 4 / 结构诊断 5', () => {
     const report = archiDriftReport();
     const model = report.model as Record<string, unknown>;
     const scan = report.scan as Record<string, unknown>;
@@ -1367,10 +1364,10 @@ describe('ipc archi_drift：resultSchemas.archiDrift 全字段 parse', () => {
     const [diagnostic] = model.structuralErrors as Array<Record<string, unknown>>;
 
     expect(Object.keys(report)).toHaveLength(12);
-    expect(Object.keys(model)).toHaveLength(5);
+    expect(Object.keys(model)).toHaveLength(4);
     expect(Object.keys(scan)).toHaveLength(5);
-    expect(Object.keys(error)).toHaveLength(6);
-    expect(Object.keys(warning)).toHaveLength(6);
+    expect(Object.keys(error)).toHaveLength(5);
+    expect(Object.keys(warning)).toHaveLength(5);
     expect(Object.keys(occurrence)).toHaveLength(4);
     expect(Object.keys(diagnostic)).toHaveLength(5);
   });

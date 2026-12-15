@@ -333,14 +333,14 @@ fn declared缺契约报docMissing() {
 // 降噪不变式
 // ---------------------------------------------------------------------------
 
-/// 边界（矩阵 4 形态）：`changed` 只含 `summary` / `gate` / `metadata` 或为空 ⇒
+/// 边界（矩阵 4 形态）：`changed` 只含 `summary` / `metadata` 或为空 ⇒
 /// 事实面虽可触发判据，`warnings` 恒空。
 #[test]
 fn 非诱发字段零warning() {
     let temp = TempDir::new("quiet-fields");
     let element = element_of(PACKAGE_EMPTY_PATH, "App.Core");
 
-    for fields in [&["summary"][..], &["gate"][..], &["metadata"][..], &[][..]] {
+    for fields in [&["summary"][..], &["metadata"][..], &[][..]] {
         let warnings = upsert_warnings(
             temp.root(),
             &Model::empty(),
@@ -389,7 +389,7 @@ fn created放行全集() {
     );
 }
 
-/// 边界（降噪不变式）：只改 `path` ⇒ 只走 path 面；`doc` / `summary` / `gate` /
+/// 边界（降噪不变式）：只改 `path` ⇒ 只走 path 面；`doc` / `summary` /
 /// `metadata` 零诱发（`doc` 字段零读者，旧 `docNotFound` 已随判据值删除）。
 #[test]
 fn 两类warning归因互不串门() {
@@ -419,7 +419,7 @@ fn 两类warning归因互不串门() {
     );
 
     // 其余非诱发字段同样零条
-    for field in ["summary", "gate", "metadata"] {
+    for field in ["summary", "metadata"] {
         let warnings = upsert_warnings(
             temp.root(),
             &Model::empty(),

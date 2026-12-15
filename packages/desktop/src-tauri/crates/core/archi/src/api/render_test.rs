@@ -127,10 +127,10 @@ fn write_two_language_corpus(temp: &TempDir) -> (String, String) {
     let core = "App.Core.Archi";
     let frontend = "App.Frontend.Welcome";
     temp.write_model(&format!(
-        "[element.\"{core}\"]\nkind = \"module\"\ngate = \"warn\"\n\
+        "[element.\"{core}\"]\nkind = \"module\"\n\
          entry = \"crates/core/archi/src/lib.rs\"\n\
          path = [\"./crates/core/archi/\"]\n\n\
-         [element.\"{frontend}\"]\nkind = \"module\"\ngate = \"warn\"\n\
+         [element.\"{frontend}\"]\nkind = \"module\"\n\
          entry = \"views/welcome-view.tsx\"\n\
          path = [\"views/welcome-view.tsx\"]\n"
     ));
@@ -348,7 +348,6 @@ fn workspace_render零契约() {
     temp.write_model(
         "[element.\"App.Core.Archi\"]
 kind = \"module\"
-gate = \"warn\"
          path = [\"crates/core/archi/\"]
 ",
     );
@@ -405,7 +404,7 @@ fn workspace_render超大语料() {
     for index in 0..60 {
         let fqn = format!("App.Core.M{index:02}");
         model.push_str(&format!(
-            "[element.\"{fqn}\"]\nkind = \"module\"\ngate = \"warn\"\n\
+            "[element.\"{fqn}\"]\nkind = \"module\"\n\
              path = [\"crates/core/m{index:02}/\"]\n\n"
         ));
     }
@@ -554,9 +553,9 @@ fn write_duplicate_root_model(temp: &TempDir) -> (String, String) {
     let left = "App.Core.Alpha";
     let right = "App.Core.Zeta";
     temp.write_model(&format!(
-        "[element.\"{left}\"]\nkind = \"module\"\ngate = \"warn\"\n\
+        "[element.\"{left}\"]\nkind = \"module\"\n\
          path = [\"./crates/shared/\"]\n\n\
-         [element.\"{right}\"]\nkind = \"module\"\ngate = \"warn\"\n\
+         [element.\"{right}\"]\nkind = \"module\"\n\
          path = [\"crates\\\\shared\"]\n"
     ));
     (left.to_owned(), right.to_owned())
@@ -637,7 +636,7 @@ fn workspace_render三写法归一一处() {
 fn workspace_render单元素多path不误报() {
     let temp = TempDir::new("render-single-multi-path");
     temp.write_model(
-        "[element.\"Desktop.Shell\"]\nkind = \"module\"\ngate = \"warn\"\n\
+        "[element.\"Desktop.Shell\"]\nkind = \"module\"\n\
          path = [\"apps/shell/\", \"apps/shell/src/\", \"apps/shell/web/\", \
          \"apps/shell/web/src/\", \"apps/shell/assets/\"]\n",
     );
@@ -652,9 +651,9 @@ fn workspace_render单元素多path不误报() {
 fn workspace_render前缀嵌套与重复声明仍ok() {
     let nested = TempDir::new("render-nested-prefix");
     nested.write_model(
-        "[element.\"App.Core.Parent\"]\nkind = \"module\"\ngate = \"warn\"\n\
+        "[element.\"App.Core.Parent\"]\nkind = \"module\"\n\
          path = [\"crates/parent/\"]\n\n\
-         [element.\"App.Core.Child\"]\nkind = \"module\"\ngate = \"warn\"\n\
+         [element.\"App.Core.Child\"]\nkind = \"module\"\n\
          path = [\"crates/parent/child/\"]\n",
     );
     assert!(
@@ -664,7 +663,7 @@ fn workspace_render前缀嵌套与重复声明仍ok() {
 
     let repeated = TempDir::new("render-repeated-path");
     repeated.write_model(
-        "[element.\"App.Core.Archi\"]\nkind = \"module\"\ngate = \"warn\"\n\
+        "[element.\"App.Core.Archi\"]\nkind = \"module\"\n\
          path = [\"crates/core/archi/\", \"./crates/core/archi\"]\n",
     );
     assert!(
@@ -690,7 +689,7 @@ fn workspace_render停摆零写盘() {
 
     let clean = TempDir::new("render-clean-no-write");
     clean.write_model(
-        "[element.\"App.Core.Solo\"]\nkind = \"module\"\ngate = \"warn\"\n\
+        "[element.\"App.Core.Solo\"]\nkind = \"module\"\n\
          path = [\"crates/solo/\"]\n",
     );
     clean.write_contract("App.Core.Solo", &typed_contract("App.Core.Solo"));

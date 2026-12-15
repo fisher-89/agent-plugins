@@ -78,7 +78,6 @@ const CORE_SOURCE: &str = concat!(
     "\n",
     "[element.\"App.Auth\"]\n",
     "kind = \"composite\"\n",
-    "gate = \"warn\"\n",
 );
 
 const AUTH_SOURCE: &str = concat!(
@@ -321,12 +320,12 @@ fn 多个坏文件诊断数等于坏文件数() {
     write_model(
         temp.root(),
         "02-missing-kind.toml",
-        "[element.\"App.Auth\"]\ngate = \"strict\"\n",
+        "[element.\"App.Auth\"]\n",
     );
     write_model(
         temp.root(),
-        "03-invalid-gate.toml",
-        "[element.\"App.Billing\"]\nkind = \"module\"\ngate = \"stirct\"\n",
+        "03-invalid-kind.toml",
+        "[element.\"App.Billing\"]\nkind = \"pakage\"\n",
     );
     write_model(
         temp.root(),
@@ -610,7 +609,6 @@ fn 聚合面entry不参与聚合键且零诊断() {
             "\n",
             "[element.\"App.Auth\"]\n",
             "kind = \"composite\"\n",
-            "gate = \"warn\"\n",
             "entry = \"packages/desktop/src/auth/token.ts\"\n",
             "path = [\"packages/desktop/src/auth\"]\n",
         ),
@@ -621,7 +619,6 @@ fn 聚合面entry不参与聚合键且零诊断() {
         concat!(
             "[element.\"App.Billing\"]\n",
             "kind = \"module\"\n",
-            "gate = \"off\"\n",
             "path = [\"packages/desktop/src/billing\"]\n",
         ),
     );

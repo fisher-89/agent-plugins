@@ -318,8 +318,6 @@ export const commands = {
 	archiModule: (root: string, element: string) => __TAURI_INVOKE<ArchiModuleDetail>("archi_module", { root, element }),
 	/**  归档确认面的模型结构 diff 摘要（`null` = 无改动 / 无可比基线）。 */
 	archiChangeSummary: (root: string, changeId: string) => __TAURI_INVOKE<ArchiChangeSummary | null>("archi_change_summary", { root, changeId }),
-	/**  改档写回（唯一写命令）。 */
-	archiSetGate: (root: string, element: string, gate: GateTier) => __TAURI_INVOKE<null>("archi_set_gate", { root, element, gate }),
 	/**  架构漂移检查（命令层零判定、零 vcs 取数）。 */
 	archiDrift: (root: string) => __TAURI_INVOKE<ArchiDriftReport>("archi_drift", { root }),
 	/**  左栏文件树数据（仓库源文件与模块根的扁平条目投影）。 */
@@ -951,8 +949,6 @@ export type ArchiChangeSummary = {
 	relationsAdded: number,
 	/**  删除关系数 */
 	relationsRemoved: number,
-	/**  gate 变更清单 */
-	gateChanges: ArchiGateChange[],
 	/**  改动侧结构诊断（红字面；不阻断确认） */
 	diagnostics: ArchiDiagnostic[],
 };
@@ -1064,14 +1060,6 @@ export type ArchiDriftEntry = {
 	from: string | null,
 	/**  被引入元素 FQN（path 类条目为 `null`） */
 	to: string | null,
-	/**
-	 *  定级依据的 gate 档（`null` = 无元素可归因）。
-	 * 
-	 *  **事实投影、零定级语义**（本变更起）：档位由判据类别 × 元素事实派生，条目落
-	 *  `errors` / `warnings` 已表达结论；本字段只供审计对读模型当时的值，随
-	 *  `archi-model-field-shrink` 退役。
-	 */
-	gate: GateTier | null,
 	/**  人读文案 */
 	message: string,
 	/**  命中点（path 类条目恒一条、`line = 0`） */
@@ -1107,11 +1095,6 @@ export type ArchiDriftModel = {
 	elements: number,
 	/**  关系总数 */
 	relations: number,
-	/**
-	 *  gate 档位分布（**事实投影、零定级语义**：档位不读 `gate`；随
-	 *  `archi-model-field-shrink` 退役）
-	 */
-	byGate: ArchiGateCount,
 	/**  结构诊断（读存量模型遇错也照录；进 `status = errors` 但不进 `errors[]`） */
 	structuralErrors: ArchiDiagnostic[],
 	/**  模型警告（`pathNotFound` / `noPath`——判定域自己的模型警告） */
@@ -1186,8 +1169,6 @@ export type ArchiElement = {
 	fqn: string,
 	/**  元素种类 */
 	kind: ElementKind,
-	/**  gate 档位 */
-	gate: GateTier,
 	/**  覆盖路径（原文，不归一） */
 	path: string[],
 	/**  一行摘要 */
@@ -1244,26 +1225,6 @@ export type ArchiFileEntry = {
 export type ArchiFileTree = {
 	/**  条目（扁平：嵌套关系由前端按 `path` 前缀派生） */
 	entries: ArchiFileEntry[],
-};
-
-/**  gate 变更条目（`from` → `to`）。 */
-export type ArchiGateChange = {
-	/**  元素 FQN */
-	fqn: string,
-	/**  旧档位 */
-	from: GateTier,
-	/**  新档位 */
-	to: GateTier,
-};
-
-/**  gate 档位计数。 */
-export type ArchiGateCount = {
-	/**  strict 档元素数 */
-	strict: number,
-	/**  warn 档元素数 */
-	warn: number,
-	/**  off 档元素数 */
-	off: number,
 };
 
 /**  画布数据（停摆判据 = `diagnostics` 非空；停摆态 `elements` / `relations` 恒空）。 */
@@ -2268,15 +2229,6 @@ export type FileWatchEvent = {
 	/**  被修改目标的订阅路径 */
 	path: string,
 };
-
-/**  gate 档位（封闭三值；缺省 `Off`——新元素缺省不收紧的 ratchet 起点）。 */
-export type GateTier = 
-/**  不参与门禁（缺省） */
-"off" | 
-/**  违例仅告警 */
-"warn" | 
-/**  违例即门禁失败 */
-"strict";
 
 /**
  *  单语言统计行：`name` 取 tokei `LanguageType::name()`；`share` 为代码行份额

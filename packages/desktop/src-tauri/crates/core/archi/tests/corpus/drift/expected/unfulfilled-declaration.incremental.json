@@ -3,15 +3,10 @@
   "timestamp": "<timestamp>",
   "root": "<root>",
   "change": "unfulfilled-declaration",
-  "modelHash": "sha256:638e3e7526ad1fcda2c392d7078bdac80dd1a86b2dc73ae1d6628826a553e056",
+  "modelHash": "sha256:efcf5b3779afbfaabdd4a22dab01751852351f72732dbf4322207037ec5e1aff",
   "model": {
     "elements": 3,
     "relations": 1,
-    "byGate": {
-      "strict": 1,
-      "warn": 1,
-      "off": 1
-    },
     "structuralErrors": [],
     "warnings": []
   },
@@ -41,7 +36,6 @@
       "kind": "unfulfilledDeclaration",
       "from": "App.Billing",
       "to": "App.Auth",
-      "gate": "strict",
       "message": "声明未兑现（提示档）：App.Billing → App.Auth——依赖事实取不到（元素 App.Billing 在本次扫描里零跨元素 import 事实）；本判据只看得见扫描事实，缺证据 MUST NOT 被读成缺实现",
       "occurrences": []
     }

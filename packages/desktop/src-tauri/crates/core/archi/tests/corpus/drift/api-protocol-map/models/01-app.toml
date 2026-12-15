@@ -7,19 +7,16 @@
 # `App` 为容器元素（`path = []`）；`Consumer` 明说无接口面（`api = "none"`）与无入口。
 [element."App"]
 kind = "package"
-gate = "off"
 
 [element."App.Mod"]
 kind = "module"
 entry = "src/mod/mod.ts"
-gate = "warn"
 path = ["./src/mod/"]
 
 [element."App.Consumer"]
 kind = "module"
 api = "none"
 entry = "none"
-gate = "warn"
 path = ["./src/consumer/"]
 
 [[relation]]

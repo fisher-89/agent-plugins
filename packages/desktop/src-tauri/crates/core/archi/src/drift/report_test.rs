@@ -5,14 +5,14 @@
 //! 零 mock：真实 `serde_json` 序列化 / 反序列化（线形即被测对象）；零 IO、零
 //! 判定（全内存构造）。
 
-use crate::dto::{ArchiDiagnostic, DiagnosticKind, GateTier};
+use crate::dto::{ArchiDiagnostic, DiagnosticKind};
 
 use super::report::{
     api_fix_scope, drift_fix_scope, drift_severity, severity, ApiFindingSeverity, ArchiApiFinding,
     ArchiApiFindingKind, ArchiCheckStatus, ArchiDriftEntry, ArchiDriftKind, ArchiDriftModel,
     ArchiDriftOccurrence, ArchiDriftReport, ArchiDriftSuppressedEntry, ArchiExcludedFile,
-    ArchiGateCount, ArchiMatchedElement, ArchiScanReport, ArchiSuppressVia, ArchiUnresolvedFile,
-    FixScope, FixTarget, Report, REPORT_VERSION,
+    ArchiMatchedElement, ArchiScanReport, ArchiSuppressVia, ArchiUnresolvedFile, FixScope,
+    FixTarget, Report, REPORT_VERSION,
 };
 
 // ---------------------------------------------------------------------------
@@ -35,7 +35,6 @@ fn entry(from: &str, to: &str) -> ArchiDriftEntry {
         kind: ArchiDriftKind::UndeclaredDependency,
         from: Some(from.to_owned()),
         to: Some(to.to_owned()),
-        gate: Some(GateTier::Strict),
         message: "未声明依赖：App.A → App.B".to_owned(),
         occurrences: vec![occurrence("src/a/x.ts", 3)],
     }
@@ -84,17 +83,11 @@ fn full_report() -> ArchiDriftReport {
         model: ArchiDriftModel {
             elements: 2,
             relations: 1,
-            by_gate: ArchiGateCount {
-                strict: 1,
-                warn: 1,
-                off: 0,
-            },
             structural_errors: vec![diagnostic()],
             warnings: vec![ArchiDriftEntry {
                 kind: ArchiDriftKind::NoPath,
                 from: Some("App.B".to_owned()),
                 to: None,
-                gate: Some(GateTier::Warn),
                 message: "元素 App.B 未声明 path".to_owned(),
                 occurrences: Vec::new(),
             }],
@@ -105,7 +98,6 @@ fn full_report() -> ArchiDriftReport {
             kind: ArchiDriftKind::SiblingOverlap,
             from: Some("App.A".to_owned()),
             to: Some("App.B".to_owned()),
-            gate: None,
             message: "同级范围交叉".to_owned(),
             occurrences: Vec::new(),
         }],
@@ -133,7 +125,6 @@ fn empty_report() -> ArchiDriftReport {
         model: ArchiDriftModel {
             elements: 0,
             relations: 0,
-            by_gate: ArchiGateCount::default(),
             structural_errors: Vec::new(),
             warnings: Vec::new(),
         },
@@ -276,7 +267,7 @@ fn 完整报告往返() {
 }
 
 /// 边界：字段线形为 camelCase——含 `modelHash` / `scannedFiles` / `structuralErrors` /
-/// `byGate` / `typeOnly` / `unmatchedFiles`，不含 snake_case 形态。
+/// `typeOnly` / `unmatchedFiles`，不含 snake_case 形态。
 #[test]
 fn 字段线形camel_case() {
     let text = serde_json::to_string(&full_report()).expect("序列化失败");
@@ -284,7 +275,6 @@ fn 字段线形camel_case() {
         "modelHash",
         "scannedFiles",
         "structuralErrors",
-        "byGate",
         "typeOnly",
         "unmatchedFiles",
     ] {
@@ -304,7 +294,7 @@ fn 字段线形camel_case() {
 }
 
 /// 边界：`Option` 族字段的 `null` 形态与往返（`change` / `base` / 条目
-/// `from`·`to`·`gate` / `suppressed` 的 `file`·`line` / `unresolved.specifier`）。
+/// `from`·`to` / `suppressed` 的 `file`·`line` / `unresolved.specifier`）。
 #[test]
 fn option字段null往返() {
     let text = serde_json::to_string(&full_report()).expect("序列化失败");
@@ -324,7 +314,6 @@ fn option字段null往返() {
         kind: ArchiDriftKind::NoPath,
         from: None,
         to: None,
-        gate: None,
         message: "无归因".to_owned(),
         occurrences: Vec::new(),
     };
@@ -420,28 +409,6 @@ fn 行号边界往返() {
     }
 }
 
-/// 边界：`ArchiGateCount` 零值与 `u32::MAX` 两形态往返相等（无饱和 / 无符号翻转）。
-#[test]
-fn 计数边界往返() {
-    for count in [
-        ArchiGateCount {
-            strict: 0,
-            warn: 0,
-            off: 0,
-        },
-        ArchiGateCount {
-            strict: u32::MAX,
-            warn: u32::MAX,
-            off: u32::MAX,
-        },
-    ] {
-        let back: ArchiGateCount =
-            serde_json::from_str(&serde_json::to_string(&count).expect("序列化失败"))
-                .expect("反序列化失败");
-        assert_eq!(back, count, "计数边界往返相等");
-    }
-}
-
 /// 边界：1000 条 `errors`（各带 100 occurrence）序列化 / 反序列化成功且长度不变；
 /// `message` >1000 chars 且含 emoji 与 NUL 的转义往返逐字相等。
 #[test]
@@ -453,7 +420,6 @@ fn 超大与超长面() {
             kind: ArchiDriftKind::UndeclaredDependency,
             from: Some(format!("App.F{index}")),
             to: Some(format!("App.T{index}")),
-            gate: Some(GateTier::Strict),
             message: format!("未声明依赖 {index}"),
             occurrences: (0..100).map(|_| occurrence("src/a/x.ts", 1)).collect(),
         })
@@ -468,7 +434,6 @@ fn 超大与超长面() {
         kind: ArchiDriftKind::UndeclaredDependency,
         from: Some("App.A".to_owned()),
         to: Some("App.B".to_owned()),
-        gate: Some(GateTier::Strict),
         message: long_message.clone(),
         occurrences: Vec::new(),
     };
@@ -482,18 +447,13 @@ fn 超大与超长面() {
 // 边界：模型面字段面
 // ---------------------------------------------------------------------------
 
-/// 边界：`ArchiDriftModel` 计数与 `by_gate` 逐值往返；`metadata` 无关键不入报告
+/// 边界：`ArchiDriftModel` 计数逐值往返；`metadata` 无关键不入报告
 /// 结构（报告不引 `metadata`，防词汇扩散）。
 #[test]
 fn 模型面字段面往返() {
     let model = ArchiDriftModel {
         elements: 300,
         relations: 1000,
-        by_gate: ArchiGateCount {
-            strict: 100,
-            warn: 150,
-            off: 50,
-        },
         structural_errors: Vec::new(),
         warnings: vec![entry("App.A", "App.B")],
     };
@@ -501,11 +461,6 @@ fn 模型面字段面往返() {
     assert!(!text.contains("metadata"), "报告模型段不含 metadata 键");
     let back: ArchiDriftModel = serde_json::from_str(&text).expect("反序列化失败");
     assert_eq!(back, model, "模型面逐字段往返相等");
-    assert_eq!(
-        back.by_gate.strict + back.by_gate.warn + back.by_gate.off,
-        300,
-        "档位分布之和等于元素数"
-    );
 }
 
 // ===========================================================================
@@ -611,7 +566,7 @@ fn 契约判据词汇十一值封闭() {
 
 /// 正向：档位派生 `severity(kind, has_code)`——P1 五项恒 `error`、P2 恒 `warn`、
 /// P3 两项随元素事实两档、P4 两项恒 `warn`、`apiEntryMissing`（判不了）恒 `warn`；
-/// `ApiFindingSeverity` 二值 `ALL` 与线词；与 `GateTier` 类型分立（各自 `match` 穷尽）。
+/// `ApiFindingSeverity` 二值 `ALL` 与线词。
 #[test]
 fn 契约判据档位由类别与元素事实派生() {
     let with_code = |kind: ArchiApiFindingKind| severity(kind, true);
@@ -686,17 +641,11 @@ fn 契约判据档位由类别与元素事实派生() {
     assert_eq!(ApiFindingSeverity::Warn.as_str(), "warn");
     assert_eq!(ApiFindingSeverity::Error.as_str(), "error");
 
-    // 类型分立：两枚举各自穷尽 match（无 `From`、无互通）
-    let from_gate = match GateTier::Off {
-        GateTier::Off => "off",
-        GateTier::Warn => "warn",
-        GateTier::Strict => "strict",
-    };
     let from_severity = match ApiFindingSeverity::Warn {
         ApiFindingSeverity::Warn => "warn",
         ApiFindingSeverity::Error => "error",
     };
-    assert_ne!(from_gate, from_severity, "两词表不重合（类型分立）");
+    assert_eq!(from_severity, "warn");
 }
 
 /// 正向（AC-4 前列）：漂移判据的 P2 只剩两值——`undeclaredDependency` / `undeclaredApi` ×
@@ -1170,7 +1119,6 @@ fn 契约判据occurrences复用既有形状() {
         kind: ArchiDriftKind::UndeclaredDependency,
         from: None,
         to: None,
-        gate: None,
         message: "同形状".to_owned(),
         occurrences: vec![occurrence.clone()],
     };
@@ -1820,7 +1768,6 @@ fn undeclared_api条目键集零扩张() {
         kind: ArchiDriftKind::UndeclaredApi,
         from: Some("App.A".to_owned()),
         to: Some("App.B".to_owned()),
-        gate: Some(GateTier::Strict),
         message: "用了没声明".to_owned(),
         occurrences: vec![occurrence("src/a/x.ts", 3)],
     };
@@ -1834,8 +1781,8 @@ fn undeclared_api条目键集零扩张() {
     keys.sort();
     assert_eq!(
         keys,
-        vec!["from", "gate", "kind", "message", "occurrences", "to"],
-        "六字段逐键在案"
+        vec!["from", "kind", "message", "occurrences", "to"],
+        "五字段逐键在案"
     );
     assert_eq!(json["kind"], "undeclaredApi", "线格式 camelCase");
     let back: ArchiDriftEntry = serde_json::from_value(json).expect("反序列化失败");
@@ -1879,7 +1826,6 @@ fn unused_declaration并入漂移组键集零扩张() {
         kind: ArchiDriftKind::UnusedDeclaration,
         from: Some("App.A".to_owned()),
         to: Some("App.B".to_owned()),
-        gate: Some(GateTier::Warn),
         message: "声明没用".to_owned(),
         occurrences: Vec::new(),
     };
@@ -1893,8 +1839,8 @@ fn unused_declaration并入漂移组键集零扩张() {
     keys.sort();
     assert_eq!(
         keys,
-        vec!["from", "gate", "kind", "message", "occurrences", "to"],
-        "六字段（与既有条目同形）"
+        vec!["from", "kind", "message", "occurrences", "to"],
+        "五字段（与既有条目同形）"
     );
     assert_eq!(json["kind"], "unusedDeclaration");
     let back: ArchiDriftEntry = serde_json::from_value(json).expect("反序列化失败");

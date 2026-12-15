@@ -308,7 +308,7 @@ const DIRTY_SAME_LEVEL: &str = concat!(
 /// （父已有后代排更前 ⇒ `moved = 3`）。
 fn six_copy_source() -> String {
     let mut source = String::from(
-        "# 06 · frontend（12 元素 / 0 关系）\n\n[element.\"Desktop.Views\"]\nkind = \"module\"\ngate = \"off\"\n\n",
+        "# 06 · frontend（12 元素 / 0 关系）\n\n[element.\"Desktop.Views\"]\nkind = \"module\"\n\n",
     );
     for name in [
         "Agents",
@@ -321,12 +321,12 @@ fn six_copy_source() -> String {
         "Welcome",
     ] {
         source.push_str(&format!(
-            "[element.\"Desktop.Views.{name}\"]\nkind = \"module\"\ngate = \"off\"\n\n"
+            "[element.\"Desktop.Views.{name}\"]\nkind = \"module\"\n\n"
         ));
     }
     for name in ["Flow", "Renderers", "Agent"] {
         source.push_str(&format!(
-            "[element.\"Desktop.Views.Changes.{name}\"]\nkind = \"module\"\ngate = \"off\"\n\n"
+            "[element.\"Desktop.Views.Changes.{name}\"]\nkind = \"module\"\n\n"
         ));
     }
     source

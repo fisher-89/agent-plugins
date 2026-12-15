@@ -332,7 +332,7 @@
 契约资产层 SHALL 与语言无关，语言特定能力 SHALL 只落取数器与渲染器：
 
 ```
-语言无关    models · api 契约 · docs · graph · 漂移与契约判据 · FQN · gate
+语言无关    models · api 契约 · docs · graph · 漂移与契约判据 · FQN
 ────────────────────────────────────────────────────────────────
 语言特定    api/extract/{rust,ts}.rs（取数器，仅 bootstrap）· api/emit/{rust,ts}.rs（生成物投影）
 ```

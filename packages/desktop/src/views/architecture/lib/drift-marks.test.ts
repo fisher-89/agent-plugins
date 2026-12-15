@@ -26,7 +26,6 @@ function graph(): ArchiGraph {
       {
         fqn: 'App.Auth',
         kind: 'composite',
-        gate: 'strict',
         api: 'declared',
         path: ['./src/auth/'],
         summary: '认证域',
@@ -40,7 +39,6 @@ function graph(): ArchiGraph {
       {
         fqn: 'App.Billing',
         kind: 'composite',
-        gate: 'warn',
         api: 'declared',
         path: ['./src/billing/'],
         summary: '计费域',
@@ -73,7 +71,6 @@ function observation(from: string, to: string): ArchiDriftEntry {
     kind: 'unfulfilledDeclaration',
     from,
     to,
-    gate: null,
     message: `本次扫描面内未见 ${from} → ${to} 的 import`,
     occurrences: [],
   };
@@ -104,7 +101,6 @@ function report(
     model: {
       elements: 2,
       relations: 1,
-      byGate: { strict: 1, warn: 1, off: 0 },
       structuralErrors: [],
       warnings: [],
     },
@@ -155,7 +151,6 @@ describe('driftMarks 空报告面', () => {
             kind: 'undeclaredDependency',
             from: 'App.Auth',
             to: 'App.Billing',
-            gate: 'strict',
             message: '未声明依赖',
             occurrences: [],
           },
@@ -208,7 +203,6 @@ describe('driftMarks 未兑现声明', () => {
     input.elements.push({
       fqn: 'App.Search',
       kind: 'composite',
-      gate: 'off',
       api: 'declared',
       path: ['./src/search/'],
       summary: null,
@@ -260,7 +254,6 @@ describe('driftMarks 未兑现声明', () => {
       {
         fqn: 'App.Search',
         kind: 'composite',
-        gate: 'off',
         api: 'declared',
         path: ['./src/search/'],
         summary: null,
@@ -274,7 +267,6 @@ describe('driftMarks 未兑现声明', () => {
       {
         fqn: 'App.Docs',
         kind: 'composite',
-        gate: 'off',
         api: 'declared',
         path: ['./src/docs/'],
         summary: null,
@@ -448,7 +440,6 @@ describe('driftMarks 纯函数性', () => {
       big.elements.push({
         fqn: `App.E${index}`,
         kind: 'module',
-        gate: 'off',
         api: 'declared',
         path: [`./src/e${index}/`],
         summary: null,

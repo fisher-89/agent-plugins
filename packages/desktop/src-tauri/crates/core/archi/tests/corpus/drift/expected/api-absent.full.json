@@ -3,15 +3,10 @@
   "timestamp": "<timestamp>",
   "root": "<root>",
   "change": "api-absent",
-  "modelHash": "sha256:77528f5c8061aa6b9eac714cfe53685c63d099ef5dfcfd4a69e42cf4b714ea1a",
+  "modelHash": "sha256:afb66fb36fd784c3e4b93648782e3eb9c010607db237ba4e4f4586a4995e8904",
   "model": {
     "elements": 3,
     "relations": 1,
-    "byGate": {
-      "strict": 2,
-      "warn": 0,
-      "off": 1
-    },
     "structuralErrors": [],
     "warnings": []
   },

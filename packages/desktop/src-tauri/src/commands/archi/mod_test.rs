@@ -1,7 +1,6 @@
-//! `commands::archi` 的单元测试：六命令薄包装 ↔ `*_inner` 领域组装纯函数一一对应、
-//! root 有效性校验（空白 / 非目录 / 不存在 → `Err`）、只读命令零写盘、`archi_set_gate`
-//! 的原子写回与「任一校验失败零写入」，以及 `archi_change_summary` 的 store 记录解析
-//! （worktree / 归档回落）。
+//! `commands::archi` 的单元测试：八命令薄包装 ↔ `*_inner` 领域组装纯函数一一对应、
+//! root 有效性校验（空白 / 非目录 / 不存在 → `Err`）、只读命令零写盘，以及
+//! `archi_change_summary` 的 store 记录解析（worktree / 归档回落）。
 //!
 //! 装置沿 `commands/changes/mod_test.rs` 先例：`tauri::test::mock_app()` + 真实
 //! `WorkspaceStores`（tempdir 数据根）托管进 app，`archi_change_summary` 以
@@ -16,14 +15,11 @@ use store::{Store, WorkspaceStores};
 use tauri::{App, Manager, State};
 use workflow::state::{ChangeStateRecord, ChangeStatus};
 
-use archi::edit::{plan_element_upsert, ElementSpec};
-use archi::GateTier;
-
 use super::{
     archi_api_check, archi_api_check_inner, archi_api_generate, archi_api_generate_inner,
     archi_change_summary_inner, archi_drift, archi_drift_inner, archi_file_tree,
     archi_file_tree_inner, archi_graph, archi_graph_inner, archi_module, archi_module_inner,
-    archi_relation, archi_relation_inner, archi_set_gate, archi_set_gate_inner, check_root,
+    archi_relation, archi_relation_inner, check_root,
 };
 
 /// `archi_change_summary` 的同步测试缝：async 化后语义由记录解析 + 纯函数承载。
@@ -94,7 +90,6 @@ const CORE: &str = concat!(
     "\n",
     "[element.\"App.Auth\"]\n",
     "kind = \"composite\"\n",
-    "gate = \"off\"\n",
     "\n",
     "[element.\"App.Billing\"]\n",
     "kind = \"module\"\n",
@@ -184,9 +179,9 @@ fn seed_record(store: &Store, id: &str, status: ChangeStatus, worktree: Option<S
 // 包装 ↔ inner 一一对应
 // ---------------------------------------------------------------------------
 
-/// 正向：三命令与其 `*_inner` 结果经 `serde_json` 逐字段一致（命令层零加工）。
+/// 正向：二命令与其 `*_inner` 结果经 `serde_json` 逐字段一致（命令层零加工）。
 #[tokio::test]
-async fn 三命令与inner结果逐字段一致() {
+async fn 二命令与inner结果逐字段一致() {
     let temp = healthy("wrapper");
 
     let graph_outer = archi_graph(temp.root()).await.expect("archi_graph 应 Ok");
@@ -204,12 +199,6 @@ async fn 三命令与inner结果逐字段一致() {
         serde_json::to_value(&module_inner).expect("序列化"),
         "archi_module 与 _inner 逐字段一致"
     );
-
-    // 写命令：包装与 inner 均 Ok，且结果同为 `()`
-    archi_set_gate(temp.root(), "App.Auth".to_owned(), GateTier::Warn).expect("包装 Ok");
-    archi_set_gate_inner(temp.path(), "App.Auth", GateTier::Warn).expect("inner Ok");
-    let reread = archi_module_inner(temp.path(), "App.Auth").expect("Ok");
-    assert_eq!(reread.element.gate, GateTier::Warn, "两次改档结果一致");
 }
 
 /// 正向：`archi_change_summary` 包装（持 State）与 `_inner` 结果一致。
@@ -253,15 +242,15 @@ fn change_summary包装与inner一致() {
 }
 
 // ---------------------------------------------------------------------------
-// root 校验（九命令共用）
+// root 校验（八命令共用）
 // ---------------------------------------------------------------------------
 
-/// 异常：root 为 `""` / 空白 / 指向文件 / 不存在 → 九命令（含 `archi_api_check` /
+/// 异常：root 为 `""` / 空白 / 指向文件 / 不存在 → 八命令（含 `archi_api_check` /
 /// `archi_api_generate` / `archi_relation` 及其 `*_inner`）一律 `Err`，且不触达投影
 /// （写命令零写入）。`archi_drift` / `archi_file_tree` / 三新命令的校验均前置，故
 /// `Err` 时零 vcs 零枚举零比对零装载零写盘。
 #[tokio::test]
-async fn 九命令root校验四形态一律err() {
+async fn 八命令root校验四形态一律err() {
     let temp = TempDir::new("root-check");
     let file_root = temp.write("not-a-dir.txt", "我是文件\n");
     let missing = temp.path().join("no-such-dir");
@@ -283,10 +272,6 @@ async fn 九命令root校验四形态一律err() {
         assert!(
             archi_module(rendering.clone(), "App".to_owned()).is_err(),
             "archi_module root 非法应 Err"
-        );
-        assert!(
-            archi_set_gate(rendering.clone(), "App".to_owned(), GateTier::Strict).is_err(),
-            "archi_set_gate root 非法应 Err"
         );
         assert!(
             archi_change_summary(
@@ -455,317 +440,6 @@ fn offload判据非恒真() {
     assert_offloaded(async { 42 });
 }
 
-/// 正向：改档后目标行变、其余内容与注释逐字保留；目录内无临时文件残留；读回为
-/// 新档位。
-#[test]
-fn set_gate改档原子写回无残留() {
-    let temp = healthy("set-gate");
-    archi_set_gate(temp.root(), "App.Auth".to_owned(), GateTier::Strict).expect("改档 Ok");
-
-    let source = fs::read_to_string(archi_graph_model_dir(temp.path()).join("01-core.toml"))
-        .expect("读模型文件");
-    assert!(source.contains("gate = \"strict\""), "目标行变为新档位");
-    assert!(
-        source.contains("# 核心包"),
-        "注释逐字保留（toml_edit 渲染，非字符串替换）"
-    );
-    let reread = archi_module(temp.root(), "App.Auth".to_owned()).expect("Ok");
-    assert_eq!(reread.element.gate, GateTier::Strict, "读回为新档位");
-
-    let mut names: Vec<String> = fs::read_dir(archi_graph_model_dir(temp.path()))
-        .expect("读模型声明目录")
-        .flatten()
-        .map(|entry| entry.file_name().to_string_lossy().into_owned())
-        .collect();
-    names.sort();
-    assert_eq!(names, vec!["01-core.toml".to_owned()], "无临时文件残留");
-}
-
-/// 异常：元素缺席 / root 非法 → `Err` 且该文件字节零变化。
-#[test]
-fn set_gate失败零写入() {
-    let temp = healthy("set-gate-err");
-    let path = archi_graph_model_dir(temp.path()).join("01-core.toml");
-    let before = fs::read(&path).expect("读模型文件");
-
-    assert!(
-        archi_set_gate(temp.root(), "App.Missing".to_owned(), GateTier::Strict).is_err(),
-        "元素缺席应 Err"
-    );
-    assert_eq!(
-        fs::read(&path).expect("读模型文件"),
-        before,
-        "校验失败零写入"
-    );
-
-    assert!(
-        archi_set_gate(String::new(), "App.Auth".to_owned(), GateTier::Strict).is_err(),
-        "root 非法应 Err"
-    );
-    assert_eq!(
-        fs::read(&path).expect("读模型文件"),
-        before,
-        "root 非法零写入"
-    );
-}
-
-/// 边界：三档逐值往返；目标元素在第二文件（其余文件零变化）；元素无显式 `gate`
-/// 行 → 插入。
-#[test]
-fn set_gate往返与跨文件与插入() {
-    let temp = TempDir::new("set-gate-往返");
-    let core_path = temp.write_model("01-core.toml", "[element.\"App\"]\nkind = \"package\"\n");
-    let auth_path = temp.write_model(
-        "02-auth.toml",
-        "[element.\"App.Auth\"]\nkind = \"composite\"\n",
-    );
-    let core_before = fs::read(&core_path).expect("读 core");
-
-    for gate in [
-        GateTier::Strict,
-        GateTier::Warn,
-        GateTier::Off,
-        GateTier::Strict,
-    ] {
-        archi_set_gate(temp.root(), "App.Auth".to_owned(), gate).expect("往返改档 Ok");
-        let reread = archi_module(temp.root(), "App.Auth".to_owned()).expect("Ok");
-        assert_eq!(reread.element.gate, gate, "三档逐值往返");
-    }
-    assert_eq!(
-        fs::read(&core_path).expect("读 core"),
-        core_before,
-        "第二文件（非目标）零变化"
-    );
-
-    let auth_source = fs::read_to_string(&auth_path).expect("读 auth");
-    assert!(
-        auth_source.contains("gate = "),
-        "无显式 gate 行的元素经插入获得该行: {auth_source}"
-    );
-}
-
-/// 正向（AC-2 主判据）：改档后落盘文件与「只把目标行 `gate = "off"` 换成
-/// `gate = "strict"`」的期望文本逐字节相等，按行 diff 恰 1 行。
-#[test]
-fn 改档落盘与期望文本逐字节相等() {
-    let temp = healthy("set-gate-byte-diff");
-    let path = archi_graph_model_dir(temp.path()).join("01-core.toml");
-
-    archi_set_gate(temp.root(), "App.Auth".to_owned(), GateTier::Strict).expect("改档 Ok");
-    let written = fs::read_to_string(&path).expect("读模型文件");
-    let expected = CORE.replace("gate = \"off\"", "gate = \"strict\"");
-    assert_eq!(written, expected, "落盘文本逐字节等于期望文本");
-
-    let before: Vec<&str> = CORE.lines().collect();
-    let after: Vec<&str> = written.lines().collect();
-    assert_eq!(before.len(), after.len(), "行数不变");
-    let changed: Vec<usize> = before
-        .iter()
-        .zip(after.iter())
-        .enumerate()
-        .filter(|(_, (old, new))| old != new)
-        .map(|(index, _)| index)
-        .collect();
-    assert_eq!(changed.len(), 1, "按行 diff 恰 1 行：{changed:?}");
-    assert!(
-        after[changed[0]].contains("gate = \"strict\""),
-        "目标行为新档位：{}",
-        after[changed[0]]
-    );
-}
-
-/// 正向（AC-5 全链：命令 → plan → apply → `write_atomic`）：表头计数准确时把 `gate`
-/// 改成其当前值 ⇒ 文件逐字节不变（回填零差异经全链成立）。
-#[test]
-fn 计数准确时改档零字节变化() {
-    let temp = TempDir::new("set-gate-zero-diff");
-    let source = format!(
-        "# 01 · core（3 元素 / 1 关系）
-{CORE}"
-    );
-    let path = temp.write_model("01-core.toml", &source);
-
-    archi_set_gate(temp.root(), "App.Auth".to_owned(), GateTier::Off).expect("改成本值 Ok");
-    assert_eq!(
-        fs::read_to_string(&path).expect("读模型文件"),
-        source,
-        "计数准确 ⇒ 改成本值零字节变化"
-    );
-}
-
-/// 正向（AC-5 / R-2 的「唯一例外」口径）：陈旧表头随一次写回被修正，括号外标题与
-/// 其余内容逐字不变。
-#[test]
-fn 陈旧表头随写回修正() {
-    let temp = TempDir::new("set-gate-stale-header");
-    let source = format!(
-        "# 01 · core（9 元素 / 0 关系）
-{CORE}"
-    );
-    let path = temp.write_model("01-core.toml", &source);
-
-    archi_set_gate(temp.root(), "App.Auth".to_owned(), GateTier::Strict).expect("改档 Ok");
-    let expected = format!(
-        "# 01 · core（3 元素 / 1 关系）
-{}",
-        CORE.replace("gate = \"off\"", "gate = \"strict\"")
-    );
-    assert_eq!(
-        fs::read_to_string(&path).expect("读模型文件"),
-        expected,
-        "陈旧表头被修正为实计数，其余逐字"
-    );
-}
-
-/// 异常（AC-7 壳层出口）：命令面 `Err` 串即 `EditError::message()` 形态——与同一失败
-/// 经 `plan_element_upsert` 直接取到的 `message()` 逐字相等，零「改档」字面。
-#[test]
-fn 命令错误串即message形态() {
-    let temp = healthy("set-gate-message");
-    let root = temp.root();
-
-    let from_command = archi_set_gate(root.clone(), "App.Missing".to_owned(), GateTier::Strict)
-        .expect_err("元素缺席应 Err");
-    let spec = ElementSpec {
-        fqn: "App.Missing".to_owned(),
-        gate: Some(GateTier::Strict),
-        ..Default::default()
-    };
-    let from_plan =
-        plan_element_upsert(Path::new(&root), &spec).expect_err("同一失败经 plan 直接取");
-
-    assert_eq!(
-        from_command,
-        from_plan.message(),
-        "命令面 Err 即 message() 逐字"
-    );
-    assert_eq!(
-        from_command.matches('：').count(),
-        1,
-        "恰一个全角冒号分隔判据与事实：{from_command}"
-    );
-    assert!(
-        from_command.starts_with("新建元素缺 kind"),
-        "缺席元素在 upsert 里是新建分支（判据句操作中立）：{from_command}"
-    );
-    assert!(
-        !from_command.contains("改档"),
-        "零「改档」字面：{from_command}"
-    );
-}
-
-/// 异常：结构错模型改档 ⇒ `Err`，文案含「模型存在结构诊断」与「拒绝写回」（`拒绝改档`
-/// 旧判据句零命中）+ 诊断种类。
-#[test]
-fn 结构错模型拒绝写回() {
-    let temp = TempDir::new("set-gate-diagnostic");
-    temp.write_model(
-        "01-bad.toml",
-        "[element.\"App\"]
-kind = \"package\"
-path = [\"a\", \"b\"]
-",
-    );
-    let path = archi_graph_model_dir(temp.path()).join("01-bad.toml");
-    let before = fs::read(&path).expect("读模型文件");
-
-    let error = archi_set_gate(temp.root(), "App".to_owned(), GateTier::Strict)
-        .expect_err("结构诊断应 Err");
-    assert!(error.contains("模型存在结构诊断"), "文案形：{error}");
-    assert!(error.contains("拒绝写回"), "判据句操作中立：{error}");
-    assert!(!error.contains("拒绝改档"), "旧判据句零命中：{error}");
-    assert!(error.contains("invalidValue"), "含诊断种类：{error}");
-    assert_eq!(fs::read(&path).expect("读模型文件"), before, "失败零写入");
-}
-
-/// 边界（源码锚）：`archi_set_gate_inner` 体只调原语族——三 needle 在场，零存在性判断、
-/// 零结构诊断判断（判据全在 `archi::edit`）。
-#[test]
-fn inner体只调原语族() {
-    let source = include_str!("mod.rs");
-    let start = source
-        .find("pub fn archi_set_gate_inner")
-        .expect("inner 在案");
-    let body = &source[start..];
-    let end = body
-        .find(
-            "
-}",
-        )
-        .expect("函数体收尾");
-    let body = &body[..end];
-
-    for needle in [
-        "plan_element_upsert",
-        "ElementSpec",
-        ".message()",
-        ".write",
-        "write_atomic",
-    ] {
-        assert!(
-            body.contains(needle),
-            "inner 体含 {needle}：
-{body}"
-        );
-    }
-    for forbidden in ["element(", "diagnostics", "expect:"] {
-        assert!(
-            !body.contains(forbidden),
-            "命令层零 {forbidden}（判据全在 archi::edit）：
-{body}"
-        );
-    }
-}
-
-/// 边界（源码锚）：模块头注释指称写回原语族，退役名零命中。
-#[test]
-fn 文件头指称改原语族() {
-    let source = include_str!("mod.rs");
-    assert!(
-        source.contains("archi::edit::plan_element_upsert"),
-        "模块头指称写回原语族"
-    );
-    assert!(!source.contains("plan_set_gate"), "退役函数名零命中");
-    assert!(!source.contains("GateWrite"), "退役类型名零命中");
-}
-
-/// 边界：目标目录只读（`cfg(unix)` 0o555）→ `Err` 且原文件不变、无临时文件残留。
-#[cfg(unix)]
-#[test]
-fn write_atomic只读目录失败且无残留() {
-    use std::os::unix::fs::PermissionsExt;
-
-    let temp = healthy("write-atomic");
-    let models = archi_graph_model_dir(temp.path());
-    let path = models.join("01-core.toml");
-    let before = fs::read(&path).expect("读模型文件");
-
-    fs::set_permissions(&models, fs::Permissions::from_mode(0o555)).expect("置只读");
-    let result = archi_set_gate(temp.root(), "App.Auth".to_owned(), GateTier::Strict);
-    fs::set_permissions(&models, fs::Permissions::from_mode(0o755)).expect("恢复权限");
-
-    if result.is_ok() {
-        // 以 root 运行时可写穿只读目录：此时只断言「无残留 + 文件可读」，不伪造失败
-        let leftovers: Vec<String> = fs::read_dir(&models)
-            .expect("读模型目录")
-            .flatten()
-            .map(|entry| entry.file_name().to_string_lossy().into_owned())
-            .filter(|name| name.contains("archi-tmp"))
-            .collect();
-        assert!(leftovers.is_empty(), "无临时文件残留: {leftovers:?}");
-        assert!(fs::read(&path).is_ok(), "目标文件仍可读");
-        return;
-    }
-    assert_eq!(fs::read(&path).expect("读模型文件"), before, "原文件不变");
-    let leftovers: Vec<String> = fs::read_dir(&models)
-        .expect("读模型目录")
-        .flatten()
-        .map(|entry| entry.file_name().to_string_lossy().into_owned())
-        .filter(|name| name.contains("archi-tmp"))
-        .collect();
-    assert!(leftovers.is_empty(), "无临时文件残留: {leftovers:?}");
-}
-
 // ---------------------------------------------------------------------------
 // `archi_change_summary`：store 记录解析
 // ---------------------------------------------------------------------------
@@ -779,7 +453,10 @@ fn change_summary_worktree在场() {
     main.write_model("01.toml", "[element.\"App\"]\nkind = \"package\"\n");
     next.write_model(
         "01.toml",
-        "[element.\"App\"]\nkind = \"package\"\ngate = \"strict\"\n",
+        concat!(
+            "[element.\"App\"]\nkind = \"package\"\n\n",
+            "[element.\"App.Billing\"]\nkind = \"module\"\n",
+        ),
     );
     let app = app_with(data.path());
     let store = store_of(&app, &main.root());
@@ -792,10 +469,11 @@ fn change_summary_worktree在场() {
     )
     .expect("Ok")
     .expect("有改动即 Some");
-    assert_eq!(summary.gate_changes.len(), 1, "档位变更一条");
-    assert_eq!(summary.gate_changes[0].fqn, "App");
-    assert_eq!(summary.gate_changes[0].from, GateTier::Off);
-    assert_eq!(summary.gate_changes[0].to, GateTier::Strict);
+    assert_eq!(
+        summary.elements_added,
+        vec!["App.Billing".to_owned()],
+        "新增元素一条"
+    );
 }
 
 /// 边界：归档 change（`worktree = None`）→ 回落主仓根（两侧同一 → `None`）；
@@ -1115,8 +793,8 @@ fn drift_fixture(tag: &str) -> TempDir {
     temp.write_model(
         "01-drift.toml",
         concat!(
-            "[element.\"Auth\"]\nkind = \"module\"\ngate = \"off\"\npath = [\"./src/auth/\"]\n\n",
-            "[element.\"Billing\"]\nkind = \"module\"\ngate = \"strict\"\npath = [\"./src/billing/\"]\n",
+            "[element.\"Auth\"]\nkind = \"module\"\npath = [\"./src/auth/\"]\n\n",
+            "[element.\"Billing\"]\nkind = \"module\"\npath = [\"./src/billing/\"]\n",
         ),
     );
     temp.write("src/auth/token.ts", "export const token = 1;\n");
@@ -1518,7 +1196,7 @@ fn archi_module容器元素零契约() {
 
 /// 边界（AC-1 / D12）：命令层零领域规则——两新命令只调 core 的单点出口（`artifact_check`
 /// / `workspace_render` 各一处），零本地渲染 / 比对 / 归一 / 路径拼装；`fs::write` 与
-/// `create_dir_all` 仍只属 `archi_set_gate` 的原子写回面。
+/// `create_dir_all` 仍只属配置写回面。
 #[test]
 fn 命令层零领域规则() {
     // 归一化行尾：判据是源码结构而非检出行尾（CRLF 检出下同一判据不误红）
@@ -1572,8 +1250,8 @@ fn 命令层零领域规则() {
         source
             .matches("use crate::commands::atomic::write_atomic;")
             .count(),
-        1,
-        "写回经共用原子写单点（搬移后引用恰一处）"
+        0,
+        "模型写命令已下线；本文件不再引用共用原子写单点"
     );
 
     let sync_commands: Vec<&str> = source
@@ -1582,8 +1260,8 @@ fn 命令层零领域规则() {
         .collect();
     assert_eq!(
         sync_commands.len(),
-        13,
-        "四条同步命令 与 九条 *_inner 各一件（实际：{sync_commands:?}）"
+        11,
+        "三条同步命令 与 八条 *_inner 各一件（实际：{sync_commands:?}）"
     );
     let async_commands: Vec<&str> = source
         .lines()
@@ -1693,13 +1371,13 @@ fn 命令层零领域规则() {
 
     assert_eq!(
         source.matches("#[tauri::command]").count(),
-        9,
-        "命令面九条（typed 包装各带一注解）"
+        8,
+        "命令面八条（typed 包装各带一注解）"
     );
     assert_eq!(
         source.matches("#[specta::specta]").count(),
-        9,
-        "九条命令均走 specta 出线"
+        8,
+        "八条命令均走 specta 出线"
     );
 }
 
@@ -1742,10 +1420,10 @@ fn archi_module试点declared且同输入判据零命中() {
     temp.write_model(
         "01-pilot.toml",
         concat!(
-            "[element.\"App\"]\nkind = \"package\"\ngate = \"off\"\n\n",
-            "[element.\"App.Backend\"]\nkind = \"composite\"\ngate = \"off\"\n\n",
-            "[element.\"App.Backend.Core\"]\nkind = \"composite\"\ngate = \"off\"\n\n",
-            "[element.\"App.Backend.Core.Archi\"]\nkind = \"module\"\ngate = \"off\"\n",
+            "[element.\"App\"]\nkind = \"package\"\n\n",
+            "[element.\"App.Backend\"]\nkind = \"composite\"\n\n",
+            "[element.\"App.Backend.Core\"]\nkind = \"composite\"\n\n",
+            "[element.\"App.Backend.Core.Archi\"]\nkind = \"module\"\n",
             "entry = \"crates/core/archi/src/lib.rs\"\n",
             "path = [\"crates/core/archi/\"]\n",
         ),
@@ -1894,22 +1572,14 @@ async fn archi_file_tree_root校验四形态一律err() {
     }
 }
 
-/// 异常（AC-1 / spec「唯一写命令仍是 archi_set_gate」）：新命令体内零
-/// `plan_set_gate` / 零 `write_atomic`；同盘调写命令才改变模型字节。
+/// 异常（AC-1）：读命令体内零 `plan_element_upsert` / 零 `write_atomic`。
 #[tokio::test]
 #[allow(non_snake_case)]
-async fn archi_file_tree与唯一写命令的边界() {
+async fn archi_file_tree读命令零写面() {
     let temp = tree_fixture("file-tree-write-boundary");
     let before = snapshot(temp.path());
     let _ = archi_file_tree(temp.root()).await.expect("读命令 Ok");
     assert_eq!(snapshot(temp.path()), before, "读命令不改模型字节");
-
-    archi_set_gate(temp.root(), "App.Core.Archi".to_owned(), GateTier::Strict).expect("写命令 Ok");
-    assert_ne!(
-        snapshot(temp.path()),
-        before,
-        "对照臂：唯一写命令改变模型字节"
-    );
 
     let source = include_str!("mod.rs");
     let inner_start = source
@@ -2117,7 +1787,7 @@ async fn archi_file_tree与archi_graph同根一致() {
 }
 
 /// 异常（AC-6 / D11 / AC-1）：命令层零领域规则——`archi_file_tree_inner` 体内零归属判定 /
-/// 零目录合成 / 零标记推导；文件头口径为「八命令」与「写命令两条」（零残留旧口径）。
+/// 零目录合成 / 零标记推导；文件头口径为「八命令」与「写命令一条」（零残留旧口径）。
 #[test]
 #[allow(non_snake_case)]
 fn archi_file_tree命令层零领域规则() {
@@ -2148,7 +1818,14 @@ fn archi_file_tree命令层零领域规则() {
         source.contains("ArchiFileTree"),
         "`use` 区含 `ArchiFileTree`（返回类型在册）"
     );
-    for stale in ["五命令", "四命令", "六命令", "八命令", "其余五条"] {
+    for stale in [
+        "五命令",
+        "四命令",
+        "六命令",
+        "九命令",
+        "写命令两条",
+        "其余五条",
+    ] {
         assert!(
             !source.contains(stale),
             "文件头口径已改符实（零残留 `{stale}`）"
@@ -2159,8 +1836,8 @@ fn archi_file_tree命令层零领域规则() {
         .take_while(|line| line.starts_with("//!"))
         .collect::<Vec<&str>>()
         .join("\n");
-    assert!(header.contains("九命令"), "文件头口径为九命令");
-    assert!(header.contains("写命令两条"), "文件头写明命令两条");
+    assert!(header.contains("八命令"), "文件头口径为八命令");
+    assert!(header.contains("写命令一条"), "文件头写明命令一条");
 }
 
 // ---------------------------------------------------------------------------
@@ -2199,8 +1876,8 @@ fn api_fixture(tag: &str) -> TempDir {
         "01-api.toml",
         concat!(
             "[element.\"App\"]\nkind = \"package\"\n\n",
-            "[element.\"App.Api\"]\nkind = \"composite\"\ngate = \"off\"\n\n",
-            "[element.\"App.Api.Subject\"]\nkind = \"module\"\ngate = \"warn\"\n",
+            "[element.\"App.Api\"]\nkind = \"composite\"\n\n",
+            "[element.\"App.Api.Subject\"]\nkind = \"module\"\n",
             "entry = \"crates/api/subject/src/lib.rs\"\n",
             "path = [\"./crates/api/subject/\"]\n",
         ),
@@ -2375,8 +2052,8 @@ async fn 无契约目录check仍ok且generate可写() {
     temp.write_model(
         "01-api.toml",
         "[element.\"App\"]\nkind = \"package\"\n\n\
-         [element.\"App.Api\"]\nkind = \"composite\"\ngate = \"off\"\n\n\
-         [element.\"App.Api.Subject\"]\nkind = \"module\"\ngate = \"warn\"\n\
+         [element.\"App.Api\"]\nkind = \"composite\"\n\n\
+         [element.\"App.Api.Subject\"]\nkind = \"module\"\n\
          entry = \"crates/api/subject/src/lib.rs\"\n\
          path = [\"./crates/api/subject/\"]\n",
     );
@@ -2427,7 +2104,7 @@ fn 写失败文案透传不称全或无() {
 }
 
 /// 异常（AC-1 / D12）：`mod.rs` 自证命令层零领域规则——检查命令只调投影单点、生成命令 =
-/// 渲染单点 + 写盘单点；两新函数体零本地写盘；文件头「八命令」「写命令两条」在位。
+/// 渲染单点 + 写盘单点；两新函数体零本地写盘；文件头「八命令」「写命令一条」在位。
 #[test]
 fn 命令层零领域规则与头注释口径() {
     // 归一化行尾：`split_once("\n}\n")` 的收口判据与检出无关
@@ -2469,9 +2146,13 @@ fn 命令层零领域规则与头注释口径() {
         .take_while(|line| line.starts_with("//!"))
         .collect();
     let header = header.join("\n");
-    assert!(header.contains("九命令"), "文件头「九命令」在位");
-    assert!(header.contains("写命令两条"), "文件头「写命令两条」在位");
-    assert!(!header.contains("六命令"), "文件头零旧口径「六命令」");
+    assert!(header.contains("八命令"), "文件头「八命令」在位");
+    assert!(header.contains("写命令一条"), "文件头「写命令一条」在位");
+    assert!(!header.contains("九命令"), "文件头零旧口径「九命令」");
+    assert!(
+        !header.contains("写命令两条"),
+        "文件头零旧口径「写命令两条」"
+    );
 
     // 执行契约注记（AC-9 的代码侧锚）：形态 / 反形态 / 判据指针，措辞不复述 spec
     for note in [
@@ -2485,21 +2166,23 @@ fn 命令层零领域规则与头注释口径() {
             "模块头执行契约注记含 `{note}`：\n{header}"
         );
     }
-    for stale in ["五命令", "四命令", "六命令", "八命令", "其余五条"] {
+    for stale in [
+        "五命令",
+        "四命令",
+        "六命令",
+        "九命令",
+        "写命令两条",
+        "其余五条",
+    ] {
         assert!(
             !header.contains(stale),
             "模块头零旧口径 `{stale}`：\n{header}"
         );
     }
 
-    // 另四条命令与九条 `*_inner` 的同步形态（形态差异只在取数 wrapper 与
+    // 另三条命令与八条 `*_inner` 的同步形态（形态差异只在取数 wrapper 与
     // archi_change_summary 的冷开 store 出口）
-    for name in [
-        "archi_module",
-        "archi_set_gate",
-        "archi_api_generate",
-        "archi_relation",
-    ] {
+    for name in ["archi_module", "archi_api_generate", "archi_relation"] {
         assert!(
             source.contains(&format!("pub fn {name}(")),
             "{name} 保持 `pub fn` 同步形态"
@@ -2536,7 +2219,6 @@ fn 命令层零领域规则与头注释口径() {
         "archi_drift_inner",
         "archi_file_tree_inner",
         "archi_api_check_inner",
-        "archi_set_gate_inner",
         "archi_api_generate_inner",
         "archi_relation_inner",
     ] {
@@ -2644,7 +2326,7 @@ fn relation_fixture(tag: &str, apis: &str) -> TempDir {
             concat!(
                 "[element.\"App\"]\nkind = \"package\"\n\n",
                 "[element.\"App.Auth\"]\nkind = \"module\"\npath = [\"./src/auth/\"]\n\n",
-                "[element.\"App.Billing\"]\nkind = \"module\"\ngate = \"strict\"\npath = [\"./src/billing/\"]\n\n",
+                "[element.\"App.Billing\"]\nkind = \"module\"\npath = [\"./src/billing/\"]\n\n",
                 "[[relation]]\nfrom = \"App.Billing\"\nto = \"App.Auth\"\n{apis}",
             ),
             apis = apis
@@ -2893,37 +2575,8 @@ fn archi_relation_root校验四形态() {
 }
 
 // ---------------------------------------------------------------------------
-// 本变更：写面文本单源（命令 ↔ `plan_element_upsert`）与 `archi_module` 的 `fileHash`
+// `archi_module` 的 `fileHash`
 // ---------------------------------------------------------------------------
-
-/// 正向（组合：命令 → `plan_element_upsert`）：命令落盘文本 == 直接调
-/// `plan_element_upsert(root, &ElementSpec { fqn, gate, .. })` 的 `outcome.write.content`
-/// 逐字节相等（AC-13 的命令半边；工具半边在 `archi_tool_test.rs`，两半合取即「两通路
-/// 同文本」）。
-#[test]
-fn 命令落盘文本即plan的content() {
-    let temp = healthy("set-gate-same-text");
-    let spec = ElementSpec {
-        fqn: "App.Auth".to_owned(),
-        gate: Some(GateTier::Strict),
-        ..Default::default()
-    };
-    let outcome = plan_element_upsert(temp.path(), &spec).expect("plan 应成功");
-
-    archi_set_gate_inner(temp.path(), "App.Auth", GateTier::Strict).expect("命令改档应成功");
-
-    let file = archi_graph_model_dir(temp.path()).join("01-core.toml");
-    assert_eq!(
-        fs::read_to_string(&file).expect("读模型失败"),
-        outcome.write.content,
-        "命令落盘文本 == plan 的 content（同一实现、同一份文本）"
-    );
-    assert_eq!(
-        fs::read(&file).expect("读模型失败"),
-        outcome.write.content.as_bytes(),
-        "逐字节相等（无命令层二次加工）"
-    );
-}
 
 /// 正向：`archi_module` 单元素响应含 `fileHash`，位于声明序末位且 ==
 /// `drift::file_hash(root.join(元素声明文件))`；形态 `sha256:` + 64 位小写 hex。

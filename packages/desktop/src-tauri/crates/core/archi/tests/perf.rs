@@ -23,7 +23,7 @@
 //! 命中的文件不计入 `scannedFiles`）：300 个平级元素 `E000`…`E299`（FQN 无点 ⇒ 零孤儿
 //! 层级诊断），每个元素独占目录 `src/eNNN/`（互不为前缀 ⇒ 归属唯一），前 100 个元素各
 //! 4 个文件、其余各 3 个 ⇒ 恰 1000 个源文件；每文件恰好一处跨元素 import（value 与
-//! type-only 交替，两形态同权），`from` 侧 gate 按 strict / warn 交替定级。
+//! type-only 交替，两形态同权）。
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -77,7 +77,7 @@ impl Fixture {
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(&root).expect("建夹具根失败");
 
-        // ① 模型：300 个平级元素（`gate` 按 strict / warn 交替，两档各半边天）
+        // ① 模型：300 个平级元素
         let models = layout::archi_graph_model_dir(&root);
         fs::create_dir_all(&models).expect("建模型目录失败");
         let mut model = String::from(
@@ -85,8 +85,7 @@ impl Fixture {
         );
         for element in 0..ELEMENT_COUNT {
             model.push_str(&format!(
-                "\n[element.\"E{element:03}\"]\nkind = \"module\"\ngate = \"{}\"\npath = [\"./src/e{element:03}/\"]\n",
-                gate_of(element)
+                "\n[element.\"E{element:03}\"]\nkind = \"module\"\npath = [\"./src/e{element:03}/\"]\n"
             ));
         }
         fs::write(models.join("01-perf.toml"), model).expect("写模型失败");
@@ -146,15 +145,6 @@ fn target_of(element: usize, index: usize) -> usize {
         (element + 1) % ELEMENT_COUNT
     } else {
         candidate
-    }
-}
-
-/// 引入方 `gate` 档（下标偶数 → `strict`，奇数 → `warn`）。
-fn gate_of(element: usize) -> &'static str {
-    if element.is_multiple_of(2) {
-        "strict"
-    } else {
-        "warn"
     }
 }
 

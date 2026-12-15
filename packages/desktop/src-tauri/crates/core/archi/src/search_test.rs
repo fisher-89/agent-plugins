@@ -10,7 +10,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use crate::dto::{ApiStatus, ElementKind, GateTier, SearchScope};
+use crate::dto::{ApiStatus, ElementKind, SearchScope};
 use crate::graph::ModelGraph;
 use crate::model::{Element, Model};
 
@@ -62,7 +62,6 @@ fn element(fqn: &str) -> Element {
     Element {
         fqn: fqn.to_owned(),
         kind: ElementKind::Module,
-        gate: GateTier::Off,
         api: ApiStatus::None,
         entry: None,
         path: Vec::new(),

@@ -11,7 +11,7 @@
 
 use std::sync::OnceLock;
 
-use archi::dto::{ApiStatus, ElementKind, GateTier};
+use archi::dto::{ApiStatus, ElementKind};
 use archi::edit::WriteAction;
 use rig::completion::ToolDefinition;
 
@@ -329,13 +329,12 @@ fn archi_detail_definition() -> ToolDefinition {
         name: ARCHI_DETAIL_TOOL.to_owned(),
         description: format!(
             "查询架构模型里的模块（定位：已知道在看哪个模块——理解模块先调本工具，三份资产的路径与结构面都在 assets）。\
-             指定 element 返回 kind（{}）/ gate（{}）/ path / metadata、声明位置（modelFile + modelLine，可 edit 到该行）、\
+             指定 element 返回 kind（{}）/ path / metadata、声明位置（modelFile + modelLine，可 edit 到该行）、\
              出边与入边、直接子元素、doc 单值、assets（拓扑 file/line 与出入度数、接口的键名摘要 + categories + 判读、文档的段名与体量；三段各自 present）。\
              接口的唯一凭据是 .schema.json：键名即定义，不必整读；文档（.md）无结构，正文 MUST 用 read 整读、MUST NOT 用 grep / offset 拼凑。\
              resolvedEntry 给入口三态（path 有值 / absence = undeclared 或 disabled / problem = 不可用成因）；fileHash 是该元素声明文件的当前内容哈希，可直接作 archi_element / archi_relation 的 expect。\
              坐标问题（文件 / 目录 / 元素集合）用 archi_resolve；不知道 FQN 时用 archi_search 检索。模型写坏时返回结构化诊断（先修模型）",
             vocabulary(ElementKind::ALL.map(ElementKind::as_str)),
-            vocabulary(GateTier::ALL.map(GateTier::as_str)),
         ),
         parameters: serde_json::json!({
             "type": "object",
@@ -497,11 +496,6 @@ fn archi_element_definition() -> ToolDefinition {
                     "type": "string",
                     "enum": ElementKind::ALL.map(ElementKind::as_str),
                     "description": "元素种类：package = 编译单元 / module = 实现单元 / composite = 纯容器；新建必填，在案元素给了即 Err"
-                },
-                "gate": {
-                    "type": "string",
-                    "enum": GateTier::ALL.map(GateTier::as_str),
-                    "description": format!("门禁档位，合法值 {}；缺省 off（新元素 ratchet 起点）", vocabulary(GateTier::ALL.map(GateTier::as_str)))
                 },
                 "api": {
                     "type": "string",

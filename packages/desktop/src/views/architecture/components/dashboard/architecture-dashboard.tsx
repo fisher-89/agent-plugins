@@ -62,7 +62,6 @@ export function ArchitectureDashboard({
   graph,
   root,
   mode,
-  onChanged,
   driftError,
   apiFindings,
   exemptVias,
@@ -70,7 +69,6 @@ export function ArchitectureDashboard({
   graph: ArchiGraph;
   root: string | null;
   mode: CanvasMode;
-  onChanged: () => void;
   driftError: string | null;
   apiFindings: ArchiApiFinding[];
   /** 豁免来源索引（键 = `from->to`；取自漂移报告的 `suppressed[]`，零新 invoke） */
@@ -122,11 +120,9 @@ export function ArchitectureDashboard({
         onSelectEdge={setSelectedEdge}
         inspector={{
           root,
-          mode,
           focused,
           relations,
           findings: apiFindings,
-          onChanged,
           selection,
           onRetry: relationState.retry,
         }}

@@ -259,13 +259,12 @@ function useArchiChangeSummary(
   return { summary, error };
 }
 
-/** 计数行（元素 / 关系增删 + gate 变更项数）。 */
+/** 计数行（元素 / 关系增删）。 */
 function ArchiCountLine({ summary }: { summary: ArchiChangeSummary }): React.JSX.Element {
   return (
     <div className="text-[13px]">
       🏛 架构变更：元素 +{summary.elementsAdded.length} / −{summary.elementsRemoved.length}；关系 +
-      {summary.relationsAdded} / −{summary.relationsRemoved}；gate 变更 {summary.gateChanges.length}{' '}
-      项
+      {summary.relationsAdded} / −{summary.relationsRemoved}
     </div>
   );
 }
@@ -295,7 +294,7 @@ function ArchiDiagnosticRows({
   );
 }
 
-/** 就地展开的模型 diff 明细（元素增删 FQN 清单 + gate 变更逐条）。 */
+/** 就地展开的模型 diff 明细（元素增删 FQN 清单）。 */
 function ArchiDiffDetail({ summary }: { summary: ArchiChangeSummary }): React.JSX.Element {
   return (
     <div className="flex flex-col gap-0.5 text-[13px]" data-testid="run-archi-diff-detail">
@@ -305,11 +304,6 @@ function ArchiDiffDetail({ summary }: { summary: ArchiChangeSummary }): React.JS
       {summary.elementsRemoved.length > 0 && (
         <div className="break-all">删除元素：{summary.elementsRemoved.join('、')}</div>
       )}
-      {summary.gateChanges.map((change) => (
-        <div className="break-all" key={change.fqn}>
-          {change.fqn}：{change.from} → {change.to}
-        </div>
-      ))}
     </div>
   );
 }

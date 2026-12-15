@@ -3,13 +3,11 @@
 [element."App"]
 kind = "package"
 entry = "none"
-gate = "off"
 path = ["./src/"]
 
 [element."App.Auth"]
 kind = "composite"
 entry = "src/auth/token.ts"
-gate = "warn"
 path = ["./src/auth/"]
 
 [[relation]]

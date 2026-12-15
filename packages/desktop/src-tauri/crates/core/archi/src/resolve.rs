@@ -318,7 +318,6 @@ fn element_facts(
     let facts = ResolveElement {
         fqn: element.fqn.clone(),
         kind: element.kind.as_str().to_owned(),
-        gate: element.gate.as_str().to_owned(),
         summary: element.summary.clone(),
         model_file: element.model_file.clone(),
         model_line: i64::from(element.model_line),

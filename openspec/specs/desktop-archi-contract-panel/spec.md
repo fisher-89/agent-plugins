@@ -73,7 +73,7 @@
 - **非原子，如实呈现**：写盘为逐份 `fs::write`，中途失败 SHALL 返回 `Err` 且**不回滚已写部分**；错误文案 MUST NOT 声称「全或无」，面板侧文案亦同。
 - **结构错即零写盘**：模型含任一结构诊断 ⇒ 应生成集不可得 ⇒ 命令返回 `Err` 且零写盘（坏模型不得被固化成入库生成物，与 agent 生成工具同口径）。
 - **薄包装形态**：命令 SHALL 为薄包装（`check_root` → `archi::api::workspace_render` → 写盘单点 → 映射错误），装配在 `archi_api_generate_inner(root: &Path)` 内；命令层 MUST NOT 自行拼生成物内容或路径。
-- **写命令身份**：本命令是 archi 段**第二条**写命令（第一条仍是只改 `gate` 单字段的 `archi_set_gate`）；两条之外的六条命令 MUST NOT 写盘。
+- **写命令身份**：本命令是 archi 段**唯一**写命令（`archi_set_gate` 已随 `gate` 字段退役）；其余七条命令 MUST NOT 写盘。
 
 #### Scenario: 首写后检查清空差异
 

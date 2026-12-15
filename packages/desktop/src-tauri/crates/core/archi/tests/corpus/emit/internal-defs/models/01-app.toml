@@ -2,10 +2,8 @@
 # 同时渲染 `.i.rs` 与 `.i.ts`**（双份 expect）。
 [element."App"]
 kind = "package"
-gate = "off"
 
 [element."App.Mod"]
 kind = "module"
-gate = "warn"
 entry = "src/mod/mod.rs"
 path = ["./src/mod/"]

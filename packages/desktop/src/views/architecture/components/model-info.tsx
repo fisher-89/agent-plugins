@@ -1,5 +1,3 @@
-import { useEffect, useState } from 'react';
-
 import { FileViewerDrawer } from '@/components/file/file-viewer';
 import {
   Alert,
@@ -14,39 +12,25 @@ import {
   FieldSet,
 } from '@/components/ui';
 import {
-  commands,
   type ApiStatus,
   type ArchiApiFinding,
   type ArchiElement,
   type ArchiRelation,
-  type GateTier,
 } from '@/types/generated/bindings';
 
 import { useArchiModule } from '../hooks/use-archi-module';
-
-/** gate 三档（封闭值域；文案 = 线格式词）。 */
-const GATE_TIERS: GateTier[] = ['off', 'warn', 'strict'];
-
-/** 线值 → 档位收窄（类型守卫；词汇外即不认——不靠断言，UI 不作非法取值）。 */
-function asGateTier(value: string): GateTier | null {
-  return GATE_TIERS.find((tier) => tier === value) ?? null;
-}
 
 export type CanvasMode = 'full' | 'incremental';
 
 export interface ElementDrawerProps {
   /** 观察根（当前工作根；`null` 时取数不发起） */
   root: string | null;
-  /** 能力差异：`full` 只读 / `incremental` 可改档 */
-  mode: CanvasMode;
   /** 当前聚焦元素 */
   element: ArchiElement | null;
   /** 图关系（`exempt` 边的 reason 行数据源） */
   relations: ArchiRelation[];
   /** 契约判据（父级同一份漂移报告，零新 invoke） */
   findings: ArchiApiFinding[];
-  /** 改档成功后的父级重取（图与抽屉同步刷新） */
-  onChanged: () => void;
 }
 
 /** 概览 */
@@ -59,8 +43,7 @@ function Overview({ element }: { element: ArchiElement }): React.JSX.Element {
         </FieldLegend>
         <FieldContent>{element.summary ?? ''}</FieldContent>
         <FieldDescription>
-          kind <Badge variant="secondary">{element.kind}</Badge> · gate{' '}
-          <Badge variant="secondary">{element.gate}</Badge>
+          kind <Badge variant="secondary">{element.kind}</Badge>
         </FieldDescription>
       </FieldSet>
       <Field>
@@ -72,82 +55,6 @@ function Overview({ element }: { element: ArchiElement }): React.JSX.Element {
         )}
       </Field>
     </FieldGroup>
-  );
-}
-
-/** 改档入口（`incremental` 才有；写命令 + 成功重取 + 失败行内错误）。 */
-function GateEditor({
-  root,
-  element,
-  onChanged,
-}: {
-  root: string | null;
-  element: ArchiElement;
-  onChanged: () => void;
-}): React.JSX.Element {
-  const [draft, setDraft] = useState<GateTier>(element.gate);
-  const [error, setError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-  // 权威档位一变即重取草稿：草稿是「待提交的本地意图」，MUST NOT 跨元素存活——
-  // 否则切换聚焦元素后的「写回」会把上一个元素的档位写到新元素（父级重取回来的
-  // 新档位同理）
-  useEffect(() => {
-    setDraft(element.gate);
-    setError(null);
-  }, [element.gate]);
-  const submit = (): void => {
-    if (root === null) {
-      setError('无工作根，无法改档');
-      return;
-    }
-    setSaving(true);
-    setError(null);
-    commands
-      .archiSetGate(root, element.fqn, draft)
-      .then(() => {
-        setSaving(false);
-        onChanged();
-      })
-      .catch((reason: unknown) => {
-        setSaving(false);
-        setError(String(reason));
-      });
-  };
-  return (
-    <div className="mt-2 flex flex-col gap-1">
-      <div className="flex items-center gap-2">
-        <label className="text-xs text-muted-foreground" htmlFor="archi-gate-select">
-          改档
-        </label>
-        <select
-          id="archi-gate-select"
-          className="h-8 rounded-md border border-border bg-background px-2 text-sm"
-          data-testid="archi-gate-select"
-          value={draft}
-          onChange={(event) => {
-            const next = asGateTier(event.target.value);
-            if (next !== null) setDraft(next);
-          }}
-        >
-          {GATE_TIERS.map((tier) => (
-            <option key={tier} value={tier}>
-              {tier}
-            </option>
-          ))}
-        </select>
-        <Button disabled={saving} onClick={submit} data-testid="archi-gate-submit">
-          写回
-        </Button>
-      </div>
-      {error !== null && (
-        <div
-          className="break-all rounded-md bg-fail-bg px-2 py-1 text-xs text-fail"
-          data-testid="archi-gate-error"
-        >
-          {error}
-        </div>
-      )}
-    </div>
   );
 }
 
@@ -265,11 +172,9 @@ function ExemptSection({
 
 export function ModelInfo({
   root,
-  mode,
   element,
   relations,
   findings,
-  onChanged,
 }: ElementDrawerProps): React.JSX.Element {
   const module = useArchiModule(root, element === null ? null : element.fqn);
   if (element === null) {
@@ -294,13 +199,6 @@ export function ModelInfo({
         </>
       )}
       <ExemptSection element={element} relations={relations} />
-      {mode === 'incremental' ? (
-        <GateEditor key={element.fqn} root={root} element={element} onChanged={onChanged} />
-      ) : (
-        <div className="mt-2 text-xs text-muted-foreground" data-testid="archi-gate-readonly">
-          改档需要开一个 change（本页为只读视图）
-        </div>
-      )}
     </div>
   );
 }

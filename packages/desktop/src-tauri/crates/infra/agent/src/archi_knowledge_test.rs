@@ -152,14 +152,7 @@ fn 语法教学段全离场() {
     }
     for line in source.lines() {
         let trimmed = line.trim_start();
-        for key in [
-            "kind = ",
-            "gate = ",
-            "api = ",
-            "entry = ",
-            "doc = ",
-            "summary = ",
-        ] {
+        for key in ["kind = ", "api = ", "entry = ", "doc = ", "summary = "] {
             assert!(!trimmed.starts_with(key), "零字段值域行（`{key}`）：{line}");
         }
         assert!(
@@ -1088,7 +1081,6 @@ fn 判据知识禁令() {
         let trimmed = line.trim_start();
         for key in [
             "kind = ",
-            "gate = ",
             "api = ",
             "entry = ",
             "path = ",

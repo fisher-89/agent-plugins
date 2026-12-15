@@ -289,23 +289,18 @@ fn append_fix_hint(text: &mut String, report: &ArchiDriftReport) {
     text.push_str(&hint);
 }
 
-/// 单条目摘要行（元素对 + 档位 + 出现次数 + 至多两处 `file:line`）。
+/// 单条目摘要行（元素对 + 出现次数 + 至多两处 `file:line`）。
 fn entry_line(entry: &archi::drift::ArchiDriftEntry) -> String {
     let pair = match (&entry.from, &entry.to) {
         (Some(from), Some(to)) => format!("{from} → {to}"),
         (Some(from), None) => from.clone(),
         _ => entry.kind.as_str().to_owned(),
     };
-    let gate = entry
-        .gate
-        .map(|gate| format!(" gate={}", gate.as_str()))
-        .unwrap_or_default();
     let count = entry.occurrences.len();
     let mut line = format!(
-        "- {} [{}]{} 命中 {} 处：{}",
+        "- {} [{}] 命中 {} 处：{}",
         pair,
         entry.kind.as_str(),
-        gate,
         count,
         entry.message
     );

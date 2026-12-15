@@ -3,55 +3,47 @@
 
 [element."Backend.Infra"]
 kind = "composite"
-gate = "off"
 summary = "外部系统适配层：进程、本地库、版本控制、文件监视、agent 运行时与门禁执行体"
 entry = "none"
 
 [element."Backend.Infra.AgentRuntime"]
 kind = "package"
-gate = "off"
 path = ["./packages/desktop/src-tauri/crates/infra/agent/"]
 summary = "rig 驱动的 agent 会话运行时与工具沙箱"
 entry = "./packages/desktop/src-tauri/crates/infra/agent/src/lib.rs"
 
 [element."Backend.Infra.ArchiRuntime"]
 kind = "package"
-gate = "off"
 entry = "./packages/desktop/src-tauri/crates/infra/archi/src/lib.rs"
 path = ["./packages/desktop/src-tauri/crates/infra/archi/"]
 summary = "架构漂移门禁执行体 + 生成物写盘单点：取输入、调判定、落报告、派生结论，并承担生成物（及报告）两处 dumb IO 落盘"
 
 [element."Backend.Infra.ChecksRuntime"]
 kind = "package"
-gate = "off"
 path = ["./packages/desktop/src-tauri/crates/infra/checks/"]
 summary = "静态检查、测试执行与突变三类门禁的执行体：起子进程、收结果工件、落报告树并派生门禁载荷"
 entry = "./packages/desktop/src-tauri/crates/infra/checks/src/lib.rs"
 
 [element."Backend.Infra.Exec"]
 kind = "package"
-gate = "off"
 path = ["./packages/desktop/src-tauri/crates/infra/exec/"]
 summary = "子进程执行边界：argv 直传与输出流"
 entry = "./packages/desktop/src-tauri/crates/infra/exec/src/lib.rs"
 
 [element."Backend.Infra.Store"]
 kind = "package"
-gate = "off"
 path = ["./packages/desktop/src-tauri/crates/infra/store/"]
 summary = "native_db 本地库边界（按工作区分文件）"
 entry = "./packages/desktop/src-tauri/crates/infra/store/src/lib.rs"
 
 [element."Backend.Infra.VcsRuntime"]
 kind = "package"
-gate = "off"
 path = ["./packages/desktop/src-tauri/crates/infra/vcs/"]
 summary = "git 操作适配：工作树、提交与 rebase"
 entry = "./packages/desktop/src-tauri/crates/infra/vcs/src/lib.rs"
 
 [element."Backend.Infra.Watch"]
 kind = "package"
-gate = "off"
 path = ["./packages/desktop/src-tauri/crates/infra/watch/"]
 summary = "文件系统变更监视（notify）适配器"
 entry = "./packages/desktop/src-tauri/crates/infra/watch/src/lib.rs"
@@ -68,7 +60,7 @@ from = "Backend.Infra.AgentRuntime"
 to = "Backend.Core.Archi"
 desc = "架构检索工具读取模型图与文档关联"
 types = ["ElementSpec", "RelationSpec", "Report", "WriteOutcome"]
-apis = ["ApiFindingSeverity", "ApiStatus", "ElementKind", "FixTarget", "GateTier", "SearchScope", "WriteAction"]
+apis = ["ApiFindingSeverity", "ApiStatus", "ElementKind", "FixTarget", "SearchScope", "WriteAction"]
 
 [[relation]]
 from = "Backend.Infra.AgentRuntime"

@@ -3,15 +3,10 @@
   "timestamp": "<timestamp>",
   "root": "<root>",
   "change": "import-type",
-  "modelHash": "sha256:f79d10452ea267ee0e149ac20be6d13a72085e84301e69450c8cf8d323dd8d6f",
+  "modelHash": "sha256:b8053ec9d4f59cf3f4a6024bd378f6fbfcb0a514076daac50b86548824a78673",
   "model": {
     "elements": 3,
     "relations": 0,
-    "byGate": {
-      "strict": 1,
-      "warn": 1,
-      "off": 1
-    },
     "structuralErrors": [],
     "warnings": []
   },
@@ -41,7 +36,6 @@
       "kind": "undeclaredDependency",
       "from": "App.Billing",
       "to": "App.Auth",
-      "gate": "strict",
       "message": "未声明依赖：App.Billing → App.Auth（1 处命中）",
       "occurrences": [
         {

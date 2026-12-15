@@ -98,8 +98,6 @@ pub struct ResolveElement {
     pub fqn: String,
     /// 元素种类线格式词（`package` / `module` / `composite`）。
     pub kind: String,
-    /// 门禁档位线格式词（`off` / `warn` / `strict`）。
-    pub gate: String,
     /// 一行摘要；未声明为 `null`。
     pub summary: Option<String>,
     /// 声明所在文件（repo 相对）。

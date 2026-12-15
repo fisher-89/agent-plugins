@@ -23,7 +23,7 @@ import {
 
 import { useArchiModule } from '../../hooks/use-archi-module';
 import { NodeRelationGraph } from '../graph/node-relation-graph';
-import { type CanvasMode, ModelInfo } from '../model-info';
+import { ModelInfo } from '../model-info';
 import { ApiPanel } from './api-panel';
 import { RelationInfo } from './relation-info';
 import { type ArchiRelationState, type RelationEdge } from './use-archi-relation';
@@ -39,11 +39,9 @@ interface RelationSelection {
 /** 右栏面板的入参（元素态面板 + 关系态面板共用的一份装配面）。 */
 interface InspectorInputs {
   root: string | null;
-  mode: CanvasMode;
   focused: ArchiElement | null;
   relations: ArchiRelation[];
   findings: ArchiApiFinding[];
-  onChanged: () => void;
   selection: RelationSelection | null;
   onRetry: () => void;
 }
@@ -61,18 +59,9 @@ interface ArchitectureNodeProps {
 /** 右栏 `CardHeader` 两态：无选中 → 元素态（`ModelInfo`），有选中 → 关系态
  * （`RelationInfo`）。同一面板位、互斥呈现，MUST NOT 新开抽屉或边旁浮卡。 */
 function InspectorPanels(inputs: InspectorInputs): React.JSX.Element {
-  const { root, mode, focused, relations, findings, onChanged, selection, onRetry } = inputs;
+  const { root, focused, relations, findings, selection, onRetry } = inputs;
   if (selection === null) {
-    return (
-      <ModelInfo
-        root={root}
-        mode={mode}
-        element={focused}
-        relations={relations}
-        findings={findings}
-        onChanged={onChanged}
-      />
-    );
+    return <ModelInfo root={root} element={focused} relations={relations} findings={findings} />;
   }
   return (
     <RelationInfo

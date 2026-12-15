@@ -763,7 +763,6 @@ function archiElement(overrides: Partial<ArchiElement> = {}): ArchiElement {
   return {
     fqn: 'App.Auth',
     kind: 'composite',
-    gate: 'warn',
     path: ['packages/desktop/src/auth'],
     summary: null,
     metadata: {},

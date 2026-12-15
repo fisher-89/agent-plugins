@@ -304,7 +304,6 @@ fn drift_entry(
         kind,
         from: from.map(str::to_owned),
         to: None,
-        gate: None,
         message,
         occurrences,
     }

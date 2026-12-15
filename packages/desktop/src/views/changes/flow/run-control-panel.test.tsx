@@ -635,14 +635,13 @@ describe('RunControlPanel：架构变更区块（归档确认面）', () => {
     };
   }
 
-  /** 架构变更摘要 fixture（元素 +2 / −1、关系 +3 / −1、gate 一条）。 */
+  /** 架构变更摘要 fixture（元素 +2 / −1、关系 +3 / −1）。 */
   function summary(overrides: Record<string, unknown> = {}) {
     return {
       elementsAdded: ['App.Billing', 'App.Billing.Invoice'],
       elementsRemoved: ['App.Legacy'],
       relationsAdded: 3,
       relationsRemoved: 1,
-      gateChanges: [{ fqn: 'App.Billing', from: 'off', to: 'strict' }],
       diagnostics: [],
       ...overrides,
     };
@@ -668,7 +667,7 @@ describe('RunControlPanel：架构变更区块（归档确认面）', () => {
     return { confirm };
   }
 
-  it('应在有改动时呈现区块（计数行 + FQN 清单 + gate 行）', async () => {
+  it('应在有改动时呈现区块（计数行 + FQN 清单）', async () => {
     invokeMock.mockReset();
     invokeMock.mockImplementation((command: string) => {
       if (command === 'archi_change_summary') return Promise.resolve(summary());
@@ -680,14 +679,13 @@ describe('RunControlPanel：架构变更区块（归档确认面）', () => {
     const block = screen.getByTestId('run-archi-block');
     expect(block.textContent).toContain('元素 +2 / −1');
     expect(block.textContent).toContain('关系 +3 / −1');
-    expect(block.textContent).toContain('gate 变更 1 项');
 
     fireEvent.click(screen.getByTestId('run-archi-diff'));
     await screen.findByTestId('run-archi-diff-detail');
     const diff = screen.getByTestId('run-archi-diff-detail');
     expect(diff.textContent).toContain('App.Billing');
     expect(diff.textContent).toContain('App.Legacy');
-    expect(diff.textContent).toContain('App.Billing：off → strict');
+    expect(diff.textContent).not.toContain('gate');
   });
 
   it('应在无改动（summary = null）时零占位渲染（无标题 / 无空框 / 无 0 计数行）', async () => {
@@ -714,7 +712,6 @@ describe('RunControlPanel：架构变更区块（归档确认面）', () => {
             elementsRemoved: [],
             relationsAdded: 0,
             relationsRemoved: 0,
-            gateChanges: [],
             diagnostics: [
               {
                 kind: 'cycle',
@@ -861,14 +858,13 @@ function archivePreflight(overrides: Partial<ArchivePreflight> = {}): ArchivePre
   };
 }
 
-/** 架构变更摘要 fixture（元素 +2 / −1、关系 +3 / −1、gate 一条）。 */
+/** 架构变更摘要 fixture（元素 +2 / −1、关系 +3 / −1）。 */
 function archiSummary(overrides: Record<string, unknown> = {}) {
   return {
     elementsAdded: ['App.Billing', 'App.Billing.Invoice'],
     elementsRemoved: ['App.Legacy'],
     relationsAdded: 3,
     relationsRemoved: 1,
-    gateChanges: [{ fqn: 'App.Billing', from: 'off', to: 'strict' }],
     diagnostics: [],
     ...overrides,
   };
@@ -996,7 +992,7 @@ describe('RunControlPanel：架构变更区块边界面', () => {
     const diff = screen.getByTestId('run-archi-diff-detail');
     expect(diff.textContent).toContain('新增元素：App.Billing、App.Billing.Invoice');
     expect(diff.textContent).toContain('删除元素：App.Legacy');
-    expect(diff.textContent).toContain('App.Billing：off → strict');
+    expect(diff.textContent).not.toContain('gate');
 
     // 空组：零「新增元素」/「删除元素」行（不落空清单标题）
     filled.unmount();
@@ -1005,7 +1001,6 @@ describe('RunControlPanel：架构变更区块边界面', () => {
         archiSummary({
           elementsAdded: [],
           elementsRemoved: [],
-          gateChanges: [],
           relationsAdded: 0,
           relationsRemoved: 0,
         }),

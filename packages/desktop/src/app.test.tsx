@@ -216,7 +216,6 @@ const ARCHI_ELEMENTS = [
   {
     fqn: 'App',
     kind: 'package' as const,
-    gate: 'off' as const,
     api: 'declared' as const,
     path: [],
     summary: null,
@@ -230,7 +229,6 @@ const ARCHI_ELEMENTS = [
   {
     fqn: 'App.Auth',
     kind: 'composite' as const,
-    gate: 'strict' as const,
     api: 'declared' as const,
     path: ['./src/auth/'],
     summary: '认证域',
@@ -1954,7 +1952,6 @@ describe('App：架构页路由（/architecture）', () => {
       '收起态零会话取数（新增面板不改变壳层 invoke 序列）',
     ).toEqual([]);
     expect(countOf('archi_graph')).toBe(1);
-    expect(countOf('archi_set_gate')).toBe(0);
   });
 });
 

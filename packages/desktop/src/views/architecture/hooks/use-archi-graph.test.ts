@@ -23,7 +23,6 @@ function healthyGraph(): ArchiGraph {
       {
         fqn: 'App',
         kind: 'package',
-        gate: 'off',
         api: 'declared',
         path: [],
         summary: null,
@@ -37,7 +36,6 @@ function healthyGraph(): ArchiGraph {
       {
         fqn: 'App.Auth',
         kind: 'composite',
-        gate: 'strict',
         api: 'declared',
         path: ['./src/auth/'],
         summary: '认证域',

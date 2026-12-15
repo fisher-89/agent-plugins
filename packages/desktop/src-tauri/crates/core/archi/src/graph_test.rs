@@ -7,7 +7,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::dto::{ApiStatus, DiagnosticKind, ElementKind, GateTier};
+use crate::dto::{ApiStatus, DiagnosticKind, ElementKind};
 use crate::model::{Element, Model, Relation};
 
 use crate::graph::ModelGraph;
@@ -17,7 +17,6 @@ fn element(fqn: &str) -> Element {
     Element {
         fqn: fqn.to_owned(),
         kind: ElementKind::Module,
-        gate: GateTier::Off,
         api: ApiStatus::Declared,
         entry: None,
         path: Vec::new(),

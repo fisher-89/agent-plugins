@@ -15,7 +15,7 @@ use foundation::cancel::CancelFlag;
 
 use crate::drift::report::ArchiScanReport;
 use crate::drift::CheckError;
-use crate::dto::{ApiStatus, ArchiElement, ElementKind, GateTier, NodeMark};
+use crate::dto::{ApiStatus, ArchiElement, ElementKind, NodeMark};
 
 use super::exclude::DEFAULT_EXCLUDE_RULES;
 use super::{
@@ -91,11 +91,10 @@ impl Drop for TempDir {
 }
 
 /// 元素构造器（`path` 原文直传）。
-fn element(fqn: &str, gate: GateTier, paths: &[&str]) -> ArchiElement {
+fn element(fqn: &str, paths: &[&str]) -> ArchiElement {
     ArchiElement {
         fqn: fqn.to_owned(),
         kind: ElementKind::Module,
-        gate,
         api: ApiStatus::Declared,
         entry: None,
         path: paths.iter().map(|path| (*path).to_owned()).collect(),
@@ -111,8 +110,8 @@ fn element(fqn: &str, gate: GateTier, paths: &[&str]) -> ArchiElement {
 /// 两元素模型（`App.Auth` / `App.Billing`，各持 `./src/auth/` 与 `./src/billing/`）。
 fn two_element_model() -> Vec<ArchiElement> {
     vec![
-        element("App.Auth", GateTier::Warn, &["./src/auth/"]),
-        element("App.Billing", GateTier::Warn, &["./src/billing/"]),
+        element("App.Auth", &["./src/auth/"]),
+        element("App.Billing", &["./src/billing/"]),
     ]
 }
 
@@ -227,7 +226,7 @@ fn 同元素内边剔除() {
         "src/auth/helper.ts",
         "import { token } from './token';\nexport const helper = 2;\n",
     );
-    let elements = vec![element("App.Auth", GateTier::Warn, &["./src/auth/"])];
+    let elements = vec![element("App.Auth", &["./src/auth/"])];
     let outcome = scan_full(temp.root(), &elements, &[]).expect("扫描应成功");
     assert!(outcome.edges.is_empty(), "同元素内边不进判定面");
     assert!(
@@ -558,8 +557,8 @@ fn off元素覆盖源文件仍抽取依赖() {
         "import { token } from '../auth/token';\n",
     );
     let elements = vec![
-        element("App.Auth", GateTier::Strict, &["./src/auth/"]),
-        element("App.Legacy", GateTier::Off, &["./src/legacy/"]),
+        element("App.Auth", &["./src/auth/"]),
+        element("App.Legacy", &["./src/legacy/"]),
     ];
     let outcome = scan_full(temp.root(), &elements, &[]).expect("扫描应成功");
     assert!(
@@ -601,8 +600,8 @@ fn path缺失元素不进matched() {
     let temp = TempDir::new("no-path");
     temp.write("src/auth/token.ts", "export const token = 1;\n");
     let elements = vec![
-        element("App.Auth", GateTier::Warn, &["./src/auth/"]),
-        element("App.NoPath", GateTier::Warn, &[]),
+        element("App.Auth", &["./src/auth/"]),
+        element("App.NoPath", &[]),
     ];
     let outcome = scan_full(temp.root(), &elements, &[]).expect("扫描应成功");
     assert_eq!(
@@ -1407,23 +1406,22 @@ fn 边名字不改不可归属丢弃() {
     assert!(outcome.edges.is_empty(), "目标无主 ⇒ 零边");
 }
 
-/// 边界：`gate = off` 引入方的边 → 照常带 names（定级不在扫描面）。
+/// 边界：引入方的边 → 照常带 names（定级不在扫描面）。
 #[test]
-fn 边名字对off引入方照常产出() {
-    let temp = TempDir::new("names-off-importer");
+fn 边名字对引入方照常产出() {
+    let temp = TempDir::new("names-importer");
     temp.write("src/auth/token.ts", "export const token = 1;\n");
     temp.write(
         "src/billing/x.ts",
         "import { token } from '../auth/token';\n",
     );
-    let mut elements = two_element_model();
-    elements[1].gate = GateTier::Off;
+    let elements = two_element_model();
     let outcome = scan_full(temp.root(), &elements, &[]).expect("扫描应成功");
-    assert_eq!(outcome.edges.len(), 1, "off 只表不参与定级，边照产");
+    assert_eq!(outcome.edges.len(), 1, "边照产");
     assert_eq!(
         outcome.edges[0].names,
         strings(&["token"]),
-        "names 与档位无关"
+        "names 照常产出"
     );
 }
 
