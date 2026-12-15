@@ -321,6 +321,10 @@ export const argsSchemas = {
 			"root": z.string(),
 			"id": z.string(),
 		}); },
+	get "sessionToolSurface"() { return z.strictObject({
+			"root": z.string(),
+			"sessionId": z.string(),
+		}); },
 } as const;
 
 /** 逐命令结果 schema（`Result` 取 Ok 臂；`Option` 出 nullable） */
@@ -399,6 +403,7 @@ export const resultSchemas = {
 	get "updateDownload"() { return z.null(); },
 	get "updateInstall"() { return z.null(); },
 	get "getChangeTestReport"() { return z.lazy(() => ChangeTestReportSchema).nullable(); },
+	get "sessionToolSurface"() { return z.array(z.lazy(() => SessionToolInfoSchema)); },
 } as const;
 
 /** 逐命令 `Channel<T>` 形参的信封 schema（键 = 形参名；无 Channel 的命令为空对象） */
@@ -557,6 +562,8 @@ export const channelArgs = {
 	get "updateInstall"() { return {
 		}; },
 	get "getChangeTestReport"() { return {
+		}; },
+	get "sessionToolSurface"() { return {
 		}; },
 } as const;
 export const ActivePhaseSchema = z.strictObject({
@@ -1562,6 +1569,12 @@ export const SessionSummarySchema = z.strictObject({
 	get stats() { return SessionStatsSchema; },
 	get turns() { return z.array(TurnSummarySchema); },
 	get preamble() { return SessionPreambleInfoSchema.nullable(); },
+});
+
+export const SessionToolInfoSchema = z.strictObject({
+	get name() { return z.string(); },
+	get description() { return z.string(); },
+	get parameters() { return z.unknown(); },
 });
 
 export const TestFrameworkSchema = z.union([z.literal("jest"), z.literal("vitest"), z.literal("vite-plus"), z.literal("bun"), z.literal("rust"), z.literal("node-test"), z.literal("go"), z.literal("pytest")]);

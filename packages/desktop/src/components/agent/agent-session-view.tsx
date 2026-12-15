@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
 import { StandardDrawer } from '@/components/standard/drawer';
 import { Badge, Button } from '@/components/ui';
@@ -8,8 +8,14 @@ import {
   type AgentSessionSendInput,
   type UseAgentSessionState,
 } from '@/hooks/use-agent-session';
+import { ipc } from '@/lib/ipc';
 import { cacheHitRate, formatPercent, formatTokens } from '@/lib/token';
-import type { SessionPreambleInfo, SessionStats, SessionSummary } from '@/types/generated/bindings';
+import type {
+  SessionPreambleInfo,
+  SessionStats,
+  SessionSummary,
+  SessionToolInfo,
+} from '@/types/generated/bindings';
 
 import { latestAgentFailure, type AgentFailure } from './agent-error';
 import { type AskAnswerActions, AgentMessages } from './agent-messages';
@@ -99,6 +105,146 @@ function PreambleDrawer({ preamble }: { preamble: SessionPreambleInfo }): React.
   );
 }
 
+/**
+ * 工具面抽屉的静态指引（组件内常量）：工具面按当前来源与当前版本现算（不是
+ * 某一轮的冻结下发）；展示侧以空串 prompt 投影，故 evaluator 的清单 ID enum
+ * 不展开（实际每轮 evaluator 发问都带 prompt）。
+ */
+const TOOL_SURFACE_GUIDE =
+  '按当前来源与当前版本推导（不是某一轮的冻结下发）；清单 ID 的 enum 由相位 prompt 展开，此处不展开（仅 evaluator）。';
+
+/** root 缺席（未选定 workspace / 未就绪）时的可读提示（零 invoke） */
+const TOOL_SURFACE_ROOT_MISSING = '未提供 workspace root，无法读取工具面';
+
+/** 工具面抽屉的取数四态 */
+type ToolSurfacePhase =
+  | { kind: 'idle' }
+  | { kind: 'loading' }
+  | { kind: 'ready'; tools: SessionToolInfo[] }
+  | { kind: 'error'; message: string };
+
+/** 呈现文本的 UTF-8 体量（KB 取整、下限 1——避免「约 0 KB」） */
+function surfaceKilobytes(tools: SessionToolInfo[]): number {
+  const bytes = new TextEncoder().encode(JSON.stringify(tools, null, 2)).length;
+  return Math.max(1, Math.round(bytes / 1024));
+}
+
+/** 工具面抽屉的头行元信息：来源 + ready 时的项数与体量 */
+function ToolSurfaceMetaLine({
+  summary,
+  phase,
+}: {
+  summary: SessionSummary;
+  phase: ToolSurfacePhase;
+}): React.JSX.Element {
+  const { source, sourceRef } = summary.row.provenance;
+  const sourceLabel = sourceRef === null ? source : `${source} · ${sourceRef}`;
+  const size =
+    phase.kind === 'ready'
+      ? ` · ${phase.tools.length} 项 · 约 ${surfaceKilobytes(phase.tools)} KB`
+      : '';
+  return (
+    <div className="text-muted-foreground" data-testid="session-tool-surface-meta">
+      {`来源 ${sourceLabel}${size}`}
+    </div>
+  );
+}
+
+/** 工具面抽屉正文：加载 / 错误原文 / 整份原文三态 */
+function ToolSurfaceBody({ phase }: { phase: ToolSurfacePhase }): React.JSX.Element {
+  if (phase.kind === 'idle' || phase.kind === 'loading') {
+    return <div data-testid="session-tool-surface-loading">加载中…</div>;
+  }
+  if (phase.kind === 'error') {
+    return (
+      <div className="break-all text-fail" data-testid="session-tool-surface-error">
+        {phase.message}
+      </div>
+    );
+  }
+  return (
+    <div className="max-h-[60vh] overflow-auto">
+      <pre
+        className="m-0 font-mono text-[12px] whitespace-pre-wrap wrap-break-word select-text"
+        data-testid="session-tool-surface-content"
+      >
+        {JSON.stringify(phase.tools, null, 2)}
+      </pre>
+    </div>
+  );
+}
+
+/** 会话工具面抽屉：打开即懒取一次现算工具面，只读呈现（零写面、不进对话流） */
+function ToolSurfaceDrawer({
+  root,
+  summary,
+}: {
+  root: string | null;
+  summary: SessionSummary;
+}): React.JSX.Element {
+  const sessionId = summary.row.id;
+  const [open, setOpen] = useState(false);
+  const [phase, setPhase] = useState<ToolSurfacePhase>({ kind: 'idle' });
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+    if (root === null) {
+      setPhase({ kind: 'error', message: TOOL_SURFACE_ROOT_MISSING });
+      return;
+    }
+    let cancelled = false;
+    setPhase({ kind: 'loading' });
+    const pending = ipc.sessionToolSurface(root, sessionId);
+    pending
+      .then((tools) => {
+        if (!cancelled) {
+          setPhase({ kind: 'ready', tools });
+        }
+      })
+      .catch((cause: unknown) => {
+        if (!cancelled) {
+          setPhase({ kind: 'error', message: String(cause) });
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, root, sessionId]);
+  return (
+    <>
+      <Button
+        variant="link"
+        size="xs"
+        data-testid="session-meta-tool-surface"
+        aria-label="工具面"
+        onClick={() => setOpen(true)}
+      >
+        工具面
+      </Button>
+      <StandardDrawer
+        title="工具面"
+        data-testid="session-tool-surface-drawer"
+        containerClassName="w-[720px] max-w-[85vw]"
+        content={
+          <div className="flex flex-col gap-3 text-[13px]">
+            <div
+              className="rounded-md bg-muted px-3 py-2 text-[12px] text-muted-foreground"
+              data-testid="session-tool-surface-guide"
+            >
+              {TOOL_SURFACE_GUIDE}
+            </div>
+            <ToolSurfaceMetaLine summary={summary} phase={phase} />
+            <ToolSurfaceBody phase={phase} />
+          </div>
+        }
+        open={open}
+        onOpenChange={setOpen}
+      />
+    </>
+  );
+}
+
 /** token 用量卡片：悬停元信息行合计展开输入 / 输出 / 缓存读写与命中率。
  * 命中率 = 命中缓存输入 ÷ 输入（rig 口径：输入已含缓存读写），任一侧缺席即无定义。 */
 function TokenCard({ stats }: { stats: SessionStats }): React.JSX.Element {
@@ -152,13 +298,15 @@ function TokenCard({ stats }: { stats: SessionStats }): React.JSX.Element {
   );
 }
 
-/** 会话元信息区（会话 id / 运行中徽章 / 轮数 / tokens / 快照入口；自组件状态读取） */
+/** 会话元信息区（会话 id / 运行中徽章 / 轮数 / tokens / 快照与工具面入口；自组件状态读取） */
 function SessionMeta({
   summary,
   running,
+  root,
 }: {
   summary: SessionSummary;
   running: boolean;
+  root: string | null;
 }): React.JSX.Element {
   return (
     <div
@@ -191,6 +339,7 @@ function SessionMeta({
         </HoverCardContent>
       </HoverCard>
       {summary.preamble !== null && <PreambleDrawer preamble={summary.preamble} />}
+      <ToolSurfaceDrawer root={root} summary={summary} />
     </div>
   );
 }
@@ -271,7 +420,9 @@ export function AgentSessionView(props: AgentSessionViewProps): React.JSX.Elemen
   };
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-testid={testId}>
-      {state.session !== null && <SessionMeta summary={state.session} running={state.running} />}
+      {state.session !== null && (
+        <SessionMeta summary={state.session} running={state.running} root={state.root} />
+      )}
       {failure !== null && <AgentFailureBanner failure={failure} />}
       {state.error !== null && (
         <div

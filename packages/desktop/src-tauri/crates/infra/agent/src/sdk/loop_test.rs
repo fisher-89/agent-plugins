@@ -9366,3 +9366,192 @@ async fn config工具名不在清单落成员校验拒绝() {
         "落既有成员校验拒绝文案（不进 Config 臂的「未装配」分支）"
     );
 }
+
+// ---------------------------------------------------------------------------
+// 本变更：`loop::run` 实发 `request.tools` 与 `tool_surface` 投影的等价锚
+//（AC-2 / AC-3 / AC-5：两面逐项三字段逐字节相同、项数与次序相同）
+// ---------------------------------------------------------------------------
+
+/// provenance 矩阵（四臂 + 兜底 + change 各 role；与 `compose_test` 同型）。
+const SURFACE_MATRIX: &[(&str, Option<&str>)] = &[
+    ("explore", None),
+    ("archi", None),
+    ("config", None),
+    ("debug", None),
+    ("change", Some("chg/dev-design/executor/1")),
+    ("change", Some("chg/dev-design/evaluator/1")),
+    ("change", Some("chg/implement/decision/1")),
+    ("change", Some("chg/implement/executor/1")),
+    ("change", Some("chg/code-review/evaluator/1")),
+];
+
+/// 投影（等价锚左臂）：crate 根 `tool_surface` 现算面。
+fn projection_of(
+    provenance: &agent::SessionProvenance,
+    prompt: &str,
+) -> Vec<agent::SessionToolInfo> {
+    crate::tool_surface(provenance, prompt).expect("tool_surface 投影应成功")
+}
+
+/// 由投影反推本轮注入面（注入面是装置夹具；被测面是 `loop::run` 的请求组装）。
+///
+/// 名字清单取投影名去掉两位协议追加项（`ask_user_question` / `finish_step`），
+/// `ask` / `finish` 位按其在场置位——`finish` 档位由 `source_ref` 的 role 段判定
+/// （evaluator / decision 两档，其余位 `None`）。
+fn injections_from_surface(
+    provenance: &agent::SessionProvenance,
+    tools: &[agent::SessionToolInfo],
+) -> agent::SessionInjections {
+    let names: Vec<&str> = tools
+        .iter()
+        .map(|tool| tool.name.as_str())
+        .filter(|name| *name != "ask_user_question" && *name != "finish_step")
+        .collect();
+    let role = provenance
+        .source_ref
+        .as_deref()
+        .and_then(|source_ref| source_ref.split('/').rev().nth(1));
+    let finish = match role {
+        Some("evaluator") => Some(agent::FinishSpec::EvaluatorChecklist),
+        Some("decision") => Some(agent::FinishSpec::Decision),
+        _ => None,
+    };
+    let ask = tools
+        .iter()
+        .any(|tool| tool.name == "ask_user_question")
+        .then_some(agent::AskMode::Generic);
+    agent::SessionInjections {
+        preamble: None,
+        tools: Some(names.iter().map(|name| (*name).to_owned()).collect()),
+        finish,
+        ask,
+        protect: None,
+        before_done: None,
+    }
+}
+
+/// 携投影同源注入面 + 指定 prompt 的轮参数（`question` 即投影的 prompt 入参）。
+fn loop_turn_for_surface(
+    cwd: &Path,
+    provenance: &agent::SessionProvenance,
+    prompt: &str,
+    web_search: bool,
+) -> LoopTurn {
+    let tools = projection_of(provenance, prompt);
+    LoopTurn {
+        question: prompt.to_owned(),
+        injections: injections_from_surface(provenance, &tools),
+        web_search,
+        ..loop_turn(cwd, AgentPermissionMode::BypassPermissions)
+    }
+}
+
+/// `FakeModel` 捕获的 `request.tools` 三字段序列（项数 / 项序 / 原文）。
+fn request_triples(model: &FakeModel) -> Vec<(String, String, serde_json::Value)> {
+    let requests = model.captured_requests();
+    assert_eq!(requests.len(), 1, "单轮恰一次模型请求");
+    requests[0]
+        .tools
+        .iter()
+        .map(|definition| {
+            (
+                definition.name.clone(),
+                definition.description.clone(),
+                definition.parameters.clone(),
+            )
+        })
+        .collect()
+}
+
+/// 投影的三字段序列（`request.tools` 的等价对照面）。
+fn projection_triples(
+    provenance: &agent::SessionProvenance,
+    prompt: &str,
+) -> Vec<(String, String, serde_json::Value)> {
+    projection_of(provenance, prompt)
+        .into_iter()
+        .map(|tool| (tool.name, tool.description, tool.parameters))
+        .collect()
+}
+
+/// 正向（参数化 provenance × prompt）：`loop::run` 实发 `request.tools` 与
+/// `tool_surface` 投影逐项三字段逐字节相同、项数与次序相同（`RunStarted.tools`
+/// 上报面同源）。
+#[tokio::test]
+async fn loop_run实发request_tools与tool_surface投影等价锚() {
+    let dir = tempdir("surface-equivalence");
+    let checklist_prompt = finish_prompt();
+    let prompts: [&str; 2] = ["", checklist_prompt.as_str()];
+
+    for (source, source_ref) in SURFACE_MATRIX {
+        let provenance = agent::SessionProvenance {
+            source: (*source).to_owned(),
+            source_ref: source_ref.map(str::to_owned),
+        };
+        for prompt in prompts {
+            let model = FakeModel::with_turns(vec![vec![raw_text("好"), raw_final(usage(1, 1))]]);
+            let turn = loop_turn_for_surface(dir.path(), &provenance, prompt, false);
+
+            let events = drive_loop_turn(&model, turn).await;
+
+            let projected = projection_triples(&provenance, prompt);
+            assert_eq!(
+                request_triples(&model),
+                projected,
+                "request.tools 与投影逐项三字段逐字节相同（{source} / {source_ref:?} / {prompt:?}）"
+            );
+            let dispatched: Vec<String> =
+                projected.iter().map(|(name, _, _)| name.clone()).collect();
+            assert_eq!(
+                run_started_tools(&events),
+                dispatched,
+                "RunStarted.tools 与投影名字序一致（项数与次序相同）"
+            );
+        }
+    }
+}
+
+/// 边界（AC-2 + AC-5）：`web_search` 开时服务端工具落 `additional_params.tools`，
+/// 客户端 `request.tools` 与投影均无 `web_search` 且两者逐字节相同。
+#[tokio::test]
+async fn loop_run等价锚_web_search开启时request_tools与投影仍逐字节相同() {
+    let dir = tempdir("surface-equivalence-web-search");
+    let provenance = agent::SessionProvenance {
+        source: "archi".to_owned(),
+        source_ref: None,
+    };
+    let model = FakeModel::with_turns(vec![vec![raw_text("好"), raw_final(usage(1, 1))]]);
+    let turn = loop_turn_for_surface(dir.path(), &provenance, "", true);
+
+    let events = drive_loop_turn(&model, turn).await;
+
+    let requests = model.captured_requests();
+    assert_eq!(requests.len(), 1, "单轮恰一次模型请求");
+    let params = requests[0]
+        .additional_params
+        .as_ref()
+        .expect("web_search 开：additional_params 在场");
+    assert_eq!(
+        params["tools"],
+        serde_json::json!([
+            { "type": "web_search_20250305", "name": "web_search", "max_uses": 5 }
+        ]),
+        "服务端工具落 additional_params.tools 恰一项"
+    );
+
+    let projected = projection_triples(&provenance, "");
+    assert_eq!(
+        request_triples(&model),
+        projected,
+        "request.tools 与投影逐字节相同（服务端工具不改写客户端工具面）"
+    );
+    assert!(
+        projected.iter().all(|(name, _, _)| name != "web_search"),
+        "投影无 web_search 项"
+    );
+    let dispatched = run_started_tools(&events);
+    assert!(
+        dispatched.iter().all(|name| name != "web_search"),
+        "RunStarted.tools 无 web_search 项"
+    );
+}

@@ -219,6 +219,18 @@ pub struct SessionPreambleInfo {
     pub content: String,
 }
 
+/// 会话工具面单查面的出线项，也是 `tool_surface` 投影的元素形状（同一事实单一形状）：三字段是工具定义的引擎抽象键名（`name` / `description` / `parameters`，不按 provider 协议改名）；`parameters` 为不透明 JSON（不裁剪、不改写）。不落库。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionToolInfo {
+    /// 工具名
+    pub name: String,
+    /// 工具描述原文
+    pub description: String,
+    /// 参数 JSON Schema 原文（不透明 JSON：不裁剪、不改写、不按协议改名）。
+    pub parameters: serde_json::Value,
+}
+
 /// 一条会话的完整呈现单位：记录 + 现算统计 + 轮行随行。三者同一次读取快照内产出，消费方 MUST NOT 跨来源拼装其中任一部件（拼装会造出彼此不一致的「一条会话」）。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]

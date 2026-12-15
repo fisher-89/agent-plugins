@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use agent::AgentRunner;
 
-pub use compose::{compose_turn, ComposedTurn};
+pub use compose::{compose_turn, tool_surface, ComposedTurn};
 pub use model_catalog::{catalog, CatalogModel, CatalogProtocol, ModelCatalog};
 pub use sdk::atomic::write_atomic;
 pub use sdk::config::EngineConfig;

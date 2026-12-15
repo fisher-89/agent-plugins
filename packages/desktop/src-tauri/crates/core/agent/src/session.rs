@@ -116,6 +116,20 @@ pub struct SessionPreambleInfo {
     pub content: String,
 }
 
+/// 会话工具面单查面的出线项，也是 `tool_surface` 投影的元素形状（同一事实单一
+/// 形状）：三字段是工具定义的引擎抽象键名（不按 provider 协议改名）；
+/// `parameters` 为不透明 JSON（不裁剪、不改写）。不落库。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionToolInfo {
+    /// 工具名
+    pub name: String,
+    /// 工具描述原文
+    pub description: String,
+    /// 参数 JSON Schema 原文（不透明 JSON：不裁剪、不改写、不按协议改名）
+    pub parameters: serde_json::Value,
+}
+
 /// 会话清单项：会话记录 + 现算聚合统计 + 轮行随行返回（重放部件与历史展示
 /// 共用；core 契约类型，不引用 store 模型）。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]

@@ -1338,3 +1338,93 @@ fn session_protect_rule零specta面() {
         "会话词汇不出线 IPC（零 specta::Type 派生）"
     );
 }
+
+// ---------------------------------------------------------------------------
+// 本变更：契约面枚举线值 / 必填面 / 缺省面回归新增断言（`AgentPermissionMode` /
+// `ModelLevel` / `BeforeDoneSpec`）
+// ---------------------------------------------------------------------------
+
+/// 正向 / 异常：`AgentPermissionMode` 三档线值双向（wire camelCase 逐字）；
+/// 非法档位 → `Err`。
+#[test]
+fn agent_permission_mode三档线值双向且非法档位err() {
+    for (mode, wire) in [
+        (AgentPermissionMode::Default, "default"),
+        (AgentPermissionMode::AcceptEdits, "acceptEdits"),
+        (AgentPermissionMode::BypassPermissions, "bypassPermissions"),
+    ] {
+        let value = serde_json::to_value(mode).expect("序列化成功");
+        assert_eq!(value, json!(wire), "线值逐字为 {wire}");
+        assert_eq!(
+            serde_json::to_string(&mode).expect("序列化成功"),
+            format!("\"{wire}\""),
+            "线面文本逐字为 {wire}"
+        );
+        let back: AgentPermissionMode = serde_json::from_value(json!(wire)).expect("反序列化成功");
+        assert_eq!(back, mode, "{wire} 双向回转");
+    }
+    for invalid in ["", "Default", "accept_edits", "bypass", "plan"] {
+        assert!(
+            serde_json::from_value::<AgentPermissionMode>(json!(invalid)).is_err(),
+            "非法档位 {invalid:?} 必须 Err"
+        );
+    }
+}
+
+/// 正向 / 异常：`ModelLevel` 两值线值双向；旧形态无 `modelLevel` 键承接缺省
+/// `High`；非法档位 → `Err`。
+#[test]
+fn model_level两值线值双向且缺省high且非法档位err() {
+    for (level, wire) in [(ModelLevel::High, "high"), (ModelLevel::Low, "low")] {
+        let value = serde_json::to_value(level).expect("序列化成功");
+        assert_eq!(value, json!(wire), "线值逐字为 {wire}");
+        let back: ModelLevel = serde_json::from_value(json!(wire)).expect("反序列化成功");
+        assert_eq!(back, level, "{wire} 双向回转");
+    }
+    assert_eq!(ModelLevel::default(), ModelLevel::High, "缺省档位为 High");
+
+    // 旧形态（无 modelLevel 键）承接缺省 High
+    let legacy: SessionCtx = serde_json::from_value(json!({
+        "workspaceRoot": "D:\\工作区",
+        "permissionMode": "acceptEdits",
+    }))
+    .expect("旧形态承接缺省 High");
+    assert_eq!(legacy.model_level, ModelLevel::High, "缺省 High 档");
+
+    for invalid in ["", "High", "medium", "max"] {
+        assert!(
+            serde_json::from_value::<ModelLevel>(json!(invalid)).is_err(),
+            "非法档位 {invalid:?} 必须 Err"
+        );
+    }
+}
+
+/// 正向 / 异常：`BeforeDoneSpec` 单值 `archiPreclose` 双向；`before_done` 缺省读
+/// `None`；非法线值 → `Err`。
+#[test]
+fn before_done_spec单值线值双向且缺省none且非法线值err() {
+    let value = serde_json::to_value(BeforeDoneSpec::ArchiPreclose).expect("序列化成功");
+    assert_eq!(value, json!("archiPreclose"), "线值逐字为 archiPreclose");
+    let back: BeforeDoneSpec =
+        serde_json::from_value(json!("archiPreclose")).expect("反序列化成功");
+    assert_eq!(back, BeforeDoneSpec::ArchiPreclose, "双向回转");
+
+    let default_injections = SessionInjections::default();
+    assert_eq!(default_injections.before_done, None, "缺省读 None");
+    let legacy: SessionInjections = serde_json::from_value(json!({
+        "preamble": null,
+        "tools": null,
+        "finish": null,
+        "ask": null,
+        "protect": null
+    }))
+    .expect("旧线缺 before_done 键读 None");
+    assert_eq!(legacy.before_done, None, "旧线缺键读 None");
+
+    for invalid in ["", "archi_preclose", "ArchiPreclose", "preclose"] {
+        assert!(
+            serde_json::from_value::<BeforeDoneSpec>(json!(invalid)).is_err(),
+            "非法线值 {invalid:?} 必须 Err"
+        );
+    }
+}

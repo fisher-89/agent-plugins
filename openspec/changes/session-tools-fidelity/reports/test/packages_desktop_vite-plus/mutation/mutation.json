@@ -1,0 +1,17 @@
+{
+  "pass": true,
+  "score": 82.34,
+  "threshold": 60.0,
+  "measured": {
+    "killed": 478,
+    "survived": 100,
+    "timeout": 7,
+    "noCoverage": 4,
+    "compileError": 0,
+    "runtimeError": 3,
+    "ignored": 3,
+    "total": 595,
+    "detected": 485,
+    "undetected": 104
+  }
+}

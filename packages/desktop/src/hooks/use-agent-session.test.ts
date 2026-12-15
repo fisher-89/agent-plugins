@@ -1,9 +1,16 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
+import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'vite-plus/test';
 
 import { driftCount, driftReports, resetDrift } from '../lib/ipc-drift';
 import type { AgentEvent, SessionSummary, TurnSummary } from '../types/dto';
-import { useAgentSession } from './use-agent-session';
+import {
+  type UseAgentSessionParams,
+  type UseAgentSessionState,
+  useAgentSession,
+} from './use-agent-session';
 
 // ---------------------------------------------------------------------------
 // 进程边界 Mock（Mock策略表）：invoke 按命令名 + 调用序可编程（session_detail /
@@ -2295,5 +2302,142 @@ describe('useAgentSession：快照位的镜像与重放', () => {
     expect(result.current.session?.stats.turnCount).toBe(2);
     expect(result.current.session?.preamble).toEqual(PREAMBLE);
     expect(result.current.session?.preamble?.savedAt).toBe(PREAMBLE.savedAt);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 会话状态面的 root 通道（DD12 / AC-9 / AC-11）：`UseAgentSessionState.root` 是
+// `useAgentSession` 入参的原样回传（注入形态 5 处宿主与自持形态一律经 `state.root`
+// 寻址所属 workspace 库），零派生、零改写。
+// ---------------------------------------------------------------------------
+
+describe('useAgentSession：root 通道（入参原样回传）', () => {
+  it('root 原样回传：有值与 null 两形态可辨（恒非 undefined、零派生）', async () => {
+    const withRoot = await mounted({ root: ROOT });
+    expect(withRoot.result.current.root).toBe(ROOT);
+
+    const noRoot = await mounted({ root: null });
+    expect(noRoot.result.current.root).toBeNull();
+    expect(noRoot.result.current.root).not.toBeUndefined();
+  });
+
+  it('root 字符串边界五形态：空串 / 超长 / 特殊字符 / null / 正常均原样透传', async () => {
+    const cases: { label: string; root: string | null }[] = [
+      { label: '空串（不 trim、不折 null）', root: '' },
+      { label: '超长（>1000 chars）', root: `C:\\demo\\${'b'.repeat(1200)}` },
+      { label: '特殊字符（反斜杠 / 换行 / emoji / 中文）', root: 'C:\\演示\\\n\\🎉\\根' },
+      { label: 'null', root: null },
+      { label: '正常 root', root: ROOT },
+    ];
+    for (const { label, root } of cases) {
+      const { result, unmount } = await mounted({ root });
+      expect(result.current.root, label).toBe(root);
+      unmount();
+    }
+  });
+
+  it('root 变更即随动：换 root / 折 null / 换空串逐次等于入参（无陈旧闭包）', async () => {
+    const { result, rerender } = await mounted({ root: ROOT });
+    expect(result.current.root).toBe(ROOT);
+
+    await rerenderWith(rerender, { root: 'C:\\demo\\beta' });
+    expect(result.current.root).toBe('C:\\demo\\beta');
+
+    await rerenderWith(rerender, { root: null });
+    expect(result.current.root).toBeNull();
+
+    await rerenderWith(rerender, { root: '' });
+    expect(result.current.root).toBe('');
+  });
+
+  it('root 与 session 通道并存：重放装载与刷新重取后 root 仍是入参回传值', async () => {
+    const { result, rerender } = await mounted({ root: ROOT });
+    expect(result.current.session?.row.id).toBe(SESSION_ID);
+    expect(result.current.root).toBe(ROOT);
+
+    await rerenderWith(rerender, { root: ROOT, refreshKey: 1 });
+    await act(async () => {});
+    expect(result.current.session?.row.id).toBe(SESSION_ID);
+    expect(result.current.root).toBe(ROOT);
+
+    const noRoot = await mounted({ root: null });
+    expect(noRoot.result.current.root).toBeNull();
+  });
+
+  it('返回面键集 = 既有 13 键 + 唯一新增 root；入参字段面逐字不变', async () => {
+    const { result } = await mounted();
+    expect(Object.keys(result.current).sort()).toEqual([
+      'answer',
+      'chain',
+      'error',
+      'events',
+      'loading',
+      'messages',
+      'reset',
+      'root',
+      'running',
+      'sendMessage',
+      'session',
+      'steer',
+      'steering',
+      'stop',
+    ]);
+    expectTypeOf<keyof UseAgentSessionParams>().toEqualTypeOf<
+      'root' | 'sessionId' | 'source' | 'sourceRef' | 'cwd' | 'refreshKey'
+    >();
+  });
+
+  it('类型面：UseAgentSessionState.root 恰为 string | null，返回类型与导出名零变化', async () => {
+    const { result } = await mounted();
+    const r: string | null = result.current.root;
+    expect(r).toBe(ROOT);
+    expectTypeOf<UseAgentSessionState['root']>().toEqualTypeOf<string | null>();
+    expectTypeOf<ReturnType<typeof useAgentSession>>().toEqualTypeOf<UseAgentSessionState>();
+  });
+
+  it('源码自证：root 通道不变量（插桩鲁棒：正则存在性 + 负向零命中 + 属性值不变量，零计数零切片）', () => {
+    const source = readFileSync(resolve(process.cwd(), 'src/hooks/use-agent-session.ts'), 'utf8');
+
+    // ① 正则存在性（不限次数）：入参原样回传在场、状态面字段声明在场——
+    // 不按原文切片（Stryker 沙箱把返回对象包成 `return stryMutAct ? {} : (stryCov, {`）
+    expect(source).toMatch(/\broot\s*:\s*params\.root\b/);
+    expect(source).toMatch(/\broot\s*:\s*string\s*\|\s*null\b/);
+
+    // ② 负向零命中（整文件级、不切片）：零派生——不折空、不裁剪、不字符串化
+    expect(source).not.toMatch(/params\.root\s*\?\?/);
+    expect(source).not.toMatch(/params\.root\s*\|\|/);
+    expect(source).not.toMatch(/params\.root\s*\.trim\(/);
+    expect(source).not.toMatch(/params\.root\s*\.toString\(/);
+
+    // ③ 属性值不变量（正则抽名去重为 Set，与出现次数无关）：导出名集合恒等（零新增 / 零改删导出）
+    const exportNames = new Set(
+      Array.from(
+        source.matchAll(
+          /\bexport\s+(?:interface|function|const|type|class|enum)\s+([A-Za-z0-9_$]+)/g,
+        ),
+        (match) => match[1],
+      ),
+    );
+    expect([...exportNames].sort()).toEqual([
+      'AgentSessionSendInput',
+      'UseAgentSessionParams',
+      'UseAgentSessionState',
+      'useAgentSession',
+    ]);
+
+    // 模块来源集合恒等既有六个（零新增 import 边）
+    const importSources = new Set(
+      Array.from(source.matchAll(/from\s+'([^']+)'/g), (match) => match[1]),
+    );
+    expect([...importSources].sort()).toEqual([
+      '../lib/agent-adapter',
+      '../lib/agent-transport',
+      '../lib/ipc',
+      '../types/generated/bindings',
+      '@ai-sdk/react',
+      'react',
+    ]);
+
+    // ④ 主判据归行为面（root 原样回传 / 边界 / rerender 随动）与类型面（string | null）
   });
 });

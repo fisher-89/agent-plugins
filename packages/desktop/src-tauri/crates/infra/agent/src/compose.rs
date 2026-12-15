@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use agent::{
     AgentRunner, RunningTurn, SessionCtx, SessionKernel, SessionProvenance, SessionQuery,
-    SessionRef, SessionStreamRegistry, StopRegistry, TurnRequest,
+    SessionRef, SessionStreamRegistry, SessionToolInfo, StopRegistry, TurnRequest,
 };
 use store::{AgentEngineKind, AgentProviderProtocol, Store, WorkspaceStores, CLI_TENANT_RETIRED};
 
@@ -168,6 +168,27 @@ fn assemble_injections(provenance: &SessionProvenance) -> Result<agent::SessionI
         None,
         provenance,
     )
+}
+
+/// 会话工具面原文的只读现算投影（单源两调）：只调 [`assemble_injections`] 与
+/// `mount::definitions`——不复制名字清单 / `ask`·`finish` 追加分支 / 档位，不
+/// 读写库与文件。三字段原文（`name` / `description` / `parameters`，`parameters`
+/// 为不透明 JSON，不裁剪不改写），项序 = registry 序；装配层 `Err` 原样直透。
+/// `prompt` 由调用方给（本 crate 不推断；本变更的调用方恒传空串）。
+pub fn tool_surface(
+    provenance: &SessionProvenance,
+    prompt: &str,
+) -> Result<Vec<SessionToolInfo>, String> {
+    let injections = assemble_injections(provenance)?;
+    let mounts = mount::definitions(&injections, prompt)?;
+    Ok(mounts
+        .into_iter()
+        .map(|mount| SessionToolInfo {
+            name: mount.definition.name,
+            description: mount.definition.description,
+            parameters: mount.definition.parameters,
+        })
+        .collect())
 }
 
 /// 装配产物单点（成员校验 + 名字清单落地）：未知名显式 `Err` 携名与来源，

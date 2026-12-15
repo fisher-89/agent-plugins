@@ -1306,3 +1306,34 @@ fn turn_id参与相等性比较不被skip() {
         "turn_id 相同且其余全同时相等（该字段被 PartialEq 纳入比较，未被 skip）"
     );
 }
+
+// ---------------------------------------------------------------------------
+// 本变更：契约面 `AgentMessageRole` 三值线值逐值双向（回归新增断言）
+// ---------------------------------------------------------------------------
+
+/// 正向 / 异常：`AgentMessageRole` 三值线值逐字（`user` / `assistant` / `tool`）
+/// 双向；非法线值 → `Err`。
+#[test]
+fn agent_message_role三值线值双向且非法线值err() {
+    for (role, wire) in [
+        (AgentMessageRole::User, "user"),
+        (AgentMessageRole::Assistant, "assistant"),
+        (AgentMessageRole::Tool, "tool"),
+    ] {
+        let value = serde_json::to_value(role).expect("序列化成功");
+        assert_eq!(value, json!(wire), "线值逐字为 {wire}");
+        assert_eq!(
+            serde_json::to_string(&role).expect("序列化成功"),
+            format!("\"{wire}\""),
+            "线面文本逐字为 {wire}"
+        );
+        let back: AgentMessageRole = serde_json::from_value(json!(wire)).expect("反序列化成功");
+        assert_eq!(back, role, "{wire} 双向回转");
+    }
+    for invalid in ["", "User", "ASSISTANT", "system", "human", "tool_result"] {
+        assert!(
+            serde_json::from_value::<AgentMessageRole>(json!(invalid)).is_err(),
+            "非法线值 {invalid:?} 必须 Err"
+        );
+    }
+}

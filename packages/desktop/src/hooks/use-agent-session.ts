@@ -40,6 +40,9 @@ export interface AgentSessionSendInput {
 
 /** 会话基建状态面（镜像 + 行为；类型经本面结构化流转，视图层不 import ai） */
 export interface UseAgentSessionState {
+  /** 会话基建的 workspace root（`useAgentSession` 入参原样回传；供会话级渲染
+   * 组件寻址所属 workspace 库——注入形态与自持形态一律可得） */
+  root: string | null;
   messages: AgentUIMessage[];
   events: AgentEvent[];
   /** 当前会话镜像（重放装载为最新会话；运行中为 early-resolve 回写的会话） */
@@ -738,6 +741,7 @@ export function useAgentSession(params: UseAgentSessionParams): UseAgentSessionS
   useSessionStreamSubscription(params, mirrorsRef, resumeStream, running, replay, status);
 
   return {
+    root: params.root,
     messages,
     events: mirrors.events,
     session: mirrors.session,

@@ -1,0 +1,517 @@
+{
+  "outcomes": [
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/infra/agent/src/compose.rs:182:5: replace tool_surface -> Result<Vec<SessionToolInfo>, String> with Ok(vec![Default::default()])",
+          "package": "agent-runtime",
+          "file": "crates/infra/agent/src/compose.rs",
+          "function": {
+            "function_name": "tool_surface",
+            "return_type": "-> Result<Vec<SessionToolInfo>, String>",
+            "span": {
+              "start": {
+                "line": 173,
+                "column": 1
+              },
+              "end": {
+                "line": 192,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 182,
+              "column": 5
+            },
+            "end": {
+              "line": 191,
+              "column": 20
+            }
+          },
+          "replacement": "Ok(vec![Default::default()])",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/crates__infra__agent__src__compose.rs_line_182_col_5_001.log",
+      "diff_path": "diff/crates__infra__agent__src__compose.rs_line_182_col_5_001.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 184.5736575,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=agent-runtime@0.1.0"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/infra/agent/src/compose.rs:182:5: replace tool_surface -> Result<Vec<SessionToolInfo>, String> with Ok(vec![])",
+          "package": "agent-runtime",
+          "file": "crates/infra/agent/src/compose.rs",
+          "function": {
+            "function_name": "tool_surface",
+            "return_type": "-> Result<Vec<SessionToolInfo>, String>",
+            "span": {
+              "start": {
+                "line": 173,
+                "column": 1
+              },
+              "end": {
+                "line": 192,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 182,
+              "column": 5
+            },
+            "end": {
+              "line": 191,
+              "column": 20
+            }
+          },
+          "replacement": "Ok(vec![])",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__infra__agent__src__compose.rs_line_182_col_5.log",
+      "diff_path": "diff/crates__infra__agent__src__compose.rs_line_182_col_5.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 202.3606057,
+          "process_status": "Success",
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=agent-runtime@0.1.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 22.8778105,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=agent-runtime@0.1.0",
+            "-j4"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "src/commands/exec/mod.rs:484:5: replace session_tool_surface -> Result<Vec<SessionToolInfo>, String> with Ok(vec![Default::default()])",
+          "package": "dev-team",
+          "file": "src/commands/exec/mod.rs",
+          "function": {
+            "function_name": "session_tool_surface",
+            "return_type": "-> Result<Vec<SessionToolInfo>, String>",
+            "span": {
+              "start": {
+                "line": 471,
+                "column": 1
+              },
+              "end": {
+                "line": 485,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 484,
+              "column": 5
+            },
+            "end": {
+              "line": 484,
+              "column": 59
+            }
+          },
+          "replacement": "Ok(vec![Default::default()])",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/src__commands__exec__mod.rs_line_484_col_5_001.log",
+      "diff_path": "diff/src__commands__exec__mod.rs_line_484_col_5_001.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 252.5487684,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=dev-team@0.1.0"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "src/commands/exec/mod.rs:484:5: replace session_tool_surface -> Result<Vec<SessionToolInfo>, String> with Ok(vec![])",
+          "package": "dev-team",
+          "file": "src/commands/exec/mod.rs",
+          "function": {
+            "function_name": "session_tool_surface",
+            "return_type": "-> Result<Vec<SessionToolInfo>, String>",
+            "span": {
+              "start": {
+                "line": 471,
+                "column": 1
+              },
+              "end": {
+                "line": 485,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 484,
+              "column": 5
+            },
+            "end": {
+              "line": 484,
+              "column": 59
+            }
+          },
+          "replacement": "Ok(vec![])",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/src__commands__exec__mod.rs_line_484_col_5.log",
+      "diff_path": "diff/src__commands__exec__mod.rs_line_484_col_5.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 335.6804961,
+          "process_status": "Success",
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=dev-team@0.1.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 31.6723898,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=dev-team@0.1.0",
+            "-j4"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "src/commands/exec/mod.rs:504:5: replace session_tool_surface_inner -> Result<Vec<SessionToolInfo>, String> with Ok(vec![Default::default()])",
+          "package": "dev-team",
+          "file": "src/commands/exec/mod.rs",
+          "function": {
+            "function_name": "session_tool_surface_inner",
+            "return_type": "-> Result<Vec<SessionToolInfo>, String>",
+            "span": {
+              "start": {
+                "line": 499,
+                "column": 1
+              },
+              "end": {
+                "line": 517,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 504,
+              "column": 5
+            },
+            "end": {
+              "line": 516,
+              "column": 49
+            }
+          },
+          "replacement": "Ok(vec![Default::default()])",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/src__commands__exec__mod.rs_line_504_col_5_001.log",
+      "diff_path": "diff/src__commands__exec__mod.rs_line_504_col_5_001.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 20.3860786,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=dev-team@0.1.0"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "src/commands/exec/mod.rs:504:5: replace session_tool_surface_inner -> Result<Vec<SessionToolInfo>, String> with Ok(vec![])",
+          "package": "dev-team",
+          "file": "src/commands/exec/mod.rs",
+          "function": {
+            "function_name": "session_tool_surface_inner",
+            "return_type": "-> Result<Vec<SessionToolInfo>, String>",
+            "span": {
+              "start": {
+                "line": 499,
+                "column": 1
+              },
+              "end": {
+                "line": 517,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 504,
+              "column": 5
+            },
+            "end": {
+              "line": 516,
+              "column": 49
+            }
+          },
+          "replacement": "Ok(vec![])",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/src__commands__exec__mod.rs_line_504_col_5.log",
+      "diff_path": "diff/src__commands__exec__mod.rs_line_504_col_5.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 131.5211017,
+          "process_status": "Success",
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=dev-team@0.1.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 19.4177026,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=dev-team@0.1.0",
+            "-j4"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "src/commands/exec/mod.rs:493:5: replace session_tool_surface_with -> Result<Vec<SessionToolInfo>, String> with Ok(vec![Default::default()])",
+          "package": "dev-team",
+          "file": "src/commands/exec/mod.rs",
+          "function": {
+            "function_name": "session_tool_surface_with",
+            "return_type": "-> Result<Vec<SessionToolInfo>, String>",
+            "span": {
+              "start": {
+                "line": 487,
+                "column": 1
+              },
+              "end": {
+                "line": 497,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 493,
+              "column": 5
+            },
+            "end": {
+              "line": 496,
+              "column": 11
+            }
+          },
+          "replacement": "Ok(vec![Default::default()])",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/src__commands__exec__mod.rs_line_493_col_5_001.log",
+      "diff_path": "diff/src__commands__exec__mod.rs_line_493_col_5_001.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 180.6092624,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=dev-team@0.1.0"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "src/commands/exec/mod.rs:493:5: replace session_tool_surface_with -> Result<Vec<SessionToolInfo>, String> with Ok(vec![])",
+          "package": "dev-team",
+          "file": "src/commands/exec/mod.rs",
+          "function": {
+            "function_name": "session_tool_surface_with",
+            "return_type": "-> Result<Vec<SessionToolInfo>, String>",
+            "span": {
+              "start": {
+                "line": 487,
+                "column": 1
+              },
+              "end": {
+                "line": 497,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 493,
+              "column": 5
+            },
+            "end": {
+              "line": 496,
+              "column": 11
+            }
+          },
+          "replacement": "Ok(vec![])",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/src__commands__exec__mod.rs_line_493_col_5.log",
+      "diff_path": "diff/src__commands__exec__mod.rs_line_493_col_5.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 230.1773691,
+          "process_status": "Success",
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=dev-team@0.1.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 14.5104484,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=dev-team@0.1.0",
+            "-j4"
+          ]
+        }
+      ]
+    }
+  ],
+  "total_mutants": 8,
+  "missed": 0,
+  "caught": 4,
+  "timeout": 0,
+  "unviable": 4,
+  "success": 0,
+  "start_time": "2026-12-15T04:20:57.6004865Z",
+  "end_time": "2026-12-15T04:28:14.0656434Z",
+  "cargo_mutants_version": "27.1.0"
+}

@@ -1797,3 +1797,54 @@ fn cli臂退役文案不因artifact_writer载荷改写() {
     );
     assert_eq!(writer.calls.load(Ordering::Relaxed), 0, "Cli 臂零写盘");
 }
+
+// ---------------------------------------------------------------------------
+// 本变更：`tool_surface` 的 crate 根再导出（`design.md` 公共 API 表 + 修改文件表）
+// ---------------------------------------------------------------------------
+
+/// 正向：`crate::tool_surface` 可命名且与 `crate::compose::tool_surface` 为同一
+/// 函数（签名锚定 + `pub use` 行恰一处 + 既有根导出零丢失）。
+#[test]
+#[allow(clippy::type_complexity)]
+fn tool_surface经crate根再导出且与compose模块同址() {
+    let via_root: fn(
+        &agent::SessionProvenance,
+        &str,
+    ) -> Result<Vec<agent::SessionToolInfo>, String> = crate::tool_surface;
+    let via_compose: fn(
+        &agent::SessionProvenance,
+        &str,
+    ) -> Result<Vec<agent::SessionToolInfo>, String> = crate::compose::tool_surface;
+    assert!(
+        std::ptr::fn_addr_eq(via_root, via_compose),
+        "根路径与 compose 模块路径为同一函数（零包装 / 零第二份实现）"
+    );
+
+    // 再导出源行（`design.md` 修改文件表 `lib.rs`）：沿 `compose_turn` 同址一行
+    let source = include_str!("lib.rs");
+    assert_eq!(
+        source
+            .matches("pub use compose::{compose_turn, tool_surface, ComposedTurn};")
+            .count(),
+        1,
+        "`pub use compose::{{compose_turn, tool_surface, ComposedTurn}};` 恰一行"
+    );
+
+    // 既有根导出仍可达（同一行内的 compose_turn / ComposedTurn 与别行的既有门面）
+    let compose_signature: fn(
+        &store::WorkspaceStores,
+        Arc<agent::StopRegistry>,
+        Arc<agent::SessionStreamRegistry>,
+        Arc<agent::AskRegistry>,
+        Arc<agent::SteerRegistry>,
+        Arc<store::Store>,
+        Option<i64>,
+        &std::path::Path,
+        Option<Arc<dyn orchestration::port::AskPort>>,
+        Option<Arc<dyn archi::ArtifactWriter>>,
+    ) -> Result<ComposedTurn, String> = compose_turn;
+    let query_signature: fn(Arc<store::Store>) -> Arc<dyn agent::SessionQuery> = session_query;
+    let _ = compose_signature;
+    let _ = query_signature;
+    let _ = EngineFacade::new();
+}

@@ -79,6 +79,15 @@ fn list_config_chat_sessions(
     super::list_config_chat_sessions_inner(stores.inner(), &root, offset, limit)
 }
 
+/// 工具面单查命令的同步测试缝（async 化后语义由 `*_inner` 承载；首 poll 判据另测）。
+fn session_tool_surface(
+    stores: State<'_, WorkspaceStores>,
+    root: String,
+    session_id: String,
+) -> Result<Vec<::agent::SessionToolInfo>, String> {
+    super::session_tool_surface_inner(stores.inner(), &root, &session_id)
+}
+
 // ---------------------------------------------------------------------------
 // 装置：tempdir 真库 + mock app 托管态 + fixture 落库
 // ---------------------------------------------------------------------------
@@ -173,6 +182,11 @@ fn 会话读命令首次poll为pending() {
         root,
         0,
         20,
+    ));
+    crate::commands::assert_offloaded(super::session_tool_surface_with(
+        app.handle().clone(),
+        env.root_of("offload"),
+        "ses-offload".to_owned(),
     ));
 }
 
@@ -4718,4 +4732,515 @@ fn 端口实参不与ask端口合并() {
         !source.contains("Some(Arc::new(SessionPorts"),
         "不新增合并型端口包装"
     );
+}
+
+// ---------------------------------------------------------------------------
+// 本变更：`session_tool_surface`（会话工具面只读单查面，AC-4 / AC-6 / AC-7 / AC-8）
+// ---------------------------------------------------------------------------
+
+/// 投影名字序列（项数 / 项序观测面）。
+fn tool_names(tools: &[::agent::SessionToolInfo]) -> Vec<String> {
+    tools.iter().map(|tool| tool.name.clone()).collect()
+}
+
+/// 直调 `agent_runtime::tool_surface(provenance, "")` 的同源对照面（命令零二次
+/// 映射的判据）。
+fn direct_projection(source: &str, source_ref: Option<&str>) -> Vec<::agent::SessionToolInfo> {
+    agent_runtime::tool_surface(
+        &::agent::SessionProvenance {
+            source: source.to_owned(),
+            source_ref: source_ref.map(str::to_owned),
+        },
+        "",
+    )
+    .expect("直调投影应成功")
+}
+
+/// `commands/exec/mod.rs` 的 `fn session_tool_surface_inner` 函数体切片（剔注释行）。
+fn tool_surface_inner_body() -> String {
+    let source = include_str!("mod.rs");
+    let start = source
+        .find("fn session_tool_surface_inner(")
+        .expect("fn session_tool_surface_inner 在场");
+    let rest = &source[start..];
+    let end = rest.find("\n}").expect("函数体收口");
+    rest[..end]
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("//"))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// `commands/exec/mod.rs` 中自含 `needle` 的行起连续 `count` 行（签名观测面）。
+fn source_window(needle: &str, count: usize) -> String {
+    let source = include_str!("mod.rs");
+    let lines: Vec<&str> = source.lines().collect();
+    let at = lines
+        .iter()
+        .position(|line| line.contains(needle))
+        .unwrap_or_else(|| panic!("`{needle}` 在场"));
+    lines[at..(at + count).min(lines.len())].join("\n")
+}
+
+/// 正向：正常单查——每项恰三字段，与直调 `tool_surface` 逐项逐字段相等（命令零
+/// 二次映射）；调用前后会话 / 轮 / 转录零变化。
+#[test]
+fn session_tool_surface正常单查_与直调投影逐项逐字段相等且库零变化() {
+    let env = Env::new("tool-surface-normal");
+    let app = app_with_stores(&env);
+    let state = app.state::<WorkspaceStores>();
+    let root = env.root_of("alpha");
+    let store = state.for_root(&root).expect("for_root 应成功");
+    seed_sdk_session(&store, "ses-tools-1", None, "explore", None);
+    seed_session_with_closed_turn(&store, "ses-tools-closed");
+
+    let sessions_before = store.list_sessions(None, None).expect("清单应成功").len();
+    let events_before = store
+        .list_session_events("ses-tools-1")
+        .expect("转录应成功")
+        .len();
+
+    let tools = session_tool_surface(state.clone(), root.clone(), "ses-tools-1".to_owned())
+        .expect("工具面单查应成功");
+
+    let expected = direct_projection("explore", None);
+    assert_eq!(
+        tools.len(),
+        expected.len(),
+        "项数与直调一致（explore 臂十项）"
+    );
+    for (tool, want) in tools.iter().zip(expected.iter()) {
+        assert_eq!(tool.name, want.name, "name 逐字段相等（命令零二次映射）");
+        assert_eq!(
+            tool.description, want.description,
+            "description 原文逐字节相等（{}）",
+            tool.name
+        );
+        assert_eq!(
+            tool.parameters, want.parameters,
+            "parameters 全文深等一致（{}）",
+            tool.name
+        );
+    }
+    for tool in &tools {
+        let value = serde_json::to_value(tool).expect("序列化成功");
+        assert_eq!(
+            value.as_object().expect("对象").len(),
+            3,
+            "每项恰三字段（{}）",
+            tool.name
+        );
+    }
+
+    assert_eq!(
+        store.list_sessions(None, None).expect("清单应成功").len(),
+        sessions_before,
+        "会话行计数不变（零新会话）"
+    );
+    assert_eq!(
+        store
+            .list_session_events("ses-tools-1")
+            .expect("转录应成功")
+            .len(),
+        events_before,
+        "转录事件数不变（零新事件 / 无新轮行）"
+    );
+    let record = store
+        .find_session("ses-tools-1")
+        .expect("查会话应成功")
+        .expect("会话行在场");
+    assert_eq!(record.updated_at, 1727000000000, "会话行 updated_at 不变");
+}
+
+/// 边界（参数化 3 形态）：blank root → `Ok(vec![])`，不进库解析（workspace root
+/// 未建目录也不报错、不要求会话存在）。
+#[test]
+fn session_tool_surface_blank_root三形态守卫返回空结果() {
+    let env = Env::new("tool-surface-blank-root");
+    let app = app_with_stores(&env);
+    let state = app.state::<WorkspaceStores>();
+
+    for root in ["", "   ", "\t"] {
+        let tools = session_tool_surface(state.clone(), root.to_owned(), "ses-x".to_owned())
+            .unwrap_or_else(|error| panic!("blank root {root:?} 应返回空结果，实际 Err: {error}"));
+        assert!(
+            tools.is_empty(),
+            "blank root {root:?} → Ok(vec![])（不进库解析）"
+        );
+    }
+
+    // 不存在的会话 id 也不报错（早退先于库寻址）
+    let tools = session_tool_surface(state, "   ".to_owned(), "ses-missing".to_owned())
+        .expect("blank root 不要求会话存在");
+    assert!(tools.is_empty(), "blank root 优先于查会话");
+}
+
+/// 异常（参数化 3 形态）：有效 root 库 + 不存在的 id → 显式 `Err`，文案逐字含
+/// `会话不存在: id={session_id}`（与 `session_detail` 同模板）。
+#[test]
+fn session_tool_surface查无会话三形态显式err含id() {
+    let env = Env::new("tool-surface-missing");
+    let app = app_with_stores(&env);
+    let state = app.state::<WorkspaceStores>();
+    let root = env.root_of("alpha");
+    let _store = state.for_root(&root).expect("for_root 应成功");
+    let long_id = "s".repeat(1100);
+
+    for session_id in ["ses-404", "", long_id.as_str()] {
+        let error = session_tool_surface(state.clone(), root.clone(), session_id.to_owned())
+            .expect_err("查无会话必须显式 Err（不返回空列表）");
+        assert_eq!(
+            error,
+            format!("会话不存在: id={session_id}"),
+            "Err 文案逐字含 id（与 session_detail 同模板）"
+        );
+    }
+}
+
+/// 异常：跨 root 隔离——会话仅落 A 库，以 B root 调用同一 id → 显式 `Err`；
+/// B 库零新增行（`for_root(root)` 寻址所属库，不泄漏 A 库数据）。
+#[test]
+fn session_tool_surface跨root隔离_b库查a库会话显式err() {
+    let env = Env::new("tool-surface-isolation");
+    let app = app_with_stores(&env);
+    let state = app.state::<WorkspaceStores>();
+    let root_a = env.root_of("alpha");
+    let root_b = env.root_of("beta");
+    let store_a = state.for_root(&root_a).expect("for_root A 应成功");
+    seed_sdk_session(&store_a, "ses-in-a", None, "archi", None);
+
+    let tools = session_tool_surface(state.clone(), root_a, "ses-in-a".to_owned())
+        .expect("A 的 root 查得到自己的会话");
+    assert!(!tools.is_empty(), "A 库命中且投影非空");
+
+    let store_b = state.for_root(&root_b).expect("for_root B 应成功");
+    let before = store_b.list_sessions(None, None).expect("清单应成功").len();
+    let error = session_tool_surface(state.clone(), root_b, "ses-in-a".to_owned())
+        .expect_err("B 的 root 查不到 A 的会话");
+    assert_eq!(
+        error, "会话不存在: id=ses-in-a",
+        "跨 root 隔离：显式 Err 携 id"
+    );
+    assert_eq!(
+        store_b.list_sessions(None, None).expect("清单应成功").len(),
+        before,
+        "B 库零新增行（不泄漏 A 库数据）"
+    );
+}
+
+/// 正向（参数化 4 形态）：provenance 取字段 + prompt 恒空串——返回投影与
+/// `tool_surface(&provenance, "")` 逐字节相等；evaluator 的 `finish_step` 无
+/// `items[].id.enum`；debug 兜底七内建 + ask。
+#[test]
+fn session_tool_surface_provenance取字段且prompt恒空串四形态() {
+    let env = Env::new("tool-surface-provenance");
+    let app = app_with_stores(&env);
+    let state = app.state::<WorkspaceStores>();
+    let root = env.root_of("alpha");
+    let store = state.for_root(&root).expect("for_root 应成功");
+
+    let cases: [(&str, &str, Option<&str>); 4] = [
+        ("ses-p-change", "change", Some("chg/dev-design/evaluator/1")),
+        ("ses-p-debug", "debug", None),
+        ("ses-p-archi", "archi", None),
+        ("ses-p-config", "config", None),
+    ];
+    for (session_id, source, source_ref) in cases {
+        seed_sdk_session(&store, session_id, None, source, source_ref);
+        let tools = session_tool_surface(state.clone(), root.clone(), session_id.to_owned())
+            .expect("单查应成功");
+        let expected = direct_projection(source, source_ref);
+        assert_eq!(
+            tool_names(&tools),
+            tool_names(&expected),
+            "{source} 臂名字序与直调一致"
+        );
+        assert_eq!(
+            serde_json::to_string(&tools).expect("序列化成功"),
+            serde_json::to_string(&expected).expect("序列化成功"),
+            "{source} 臂与 tool_surface(&provenance, \"\") 逐字节相等（prompt 恒空串）"
+        );
+    }
+
+    let tools = session_tool_surface(state.clone(), root.clone(), "ses-p-change".to_owned())
+        .expect("单查应成功");
+    let finish = tools
+        .iter()
+        .find(|tool| tool.name == "finish_step")
+        .expect("evaluator 的 finish_step 在场");
+    assert!(
+        finish.parameters["properties"]["items"]["items"]["properties"]["id"]
+            .get("enum")
+            .is_none(),
+        "prompt 恒空串：items[].id 零 enum 键"
+    );
+
+    let debug_tools =
+        session_tool_surface(state, root, "ses-p-debug".to_owned()).expect("单查应成功");
+    let debug_names = tool_names(&debug_tools);
+    assert_eq!(debug_names.len(), 8, "debug 兜底恰八项（七内建 + ask）");
+    assert_eq!(
+        debug_names.last().map(String::as_str),
+        Some("ask_user_question"),
+        "ask 位尾追加"
+    );
+}
+
+/// 边界（AC-7）：幂等——同一 `(root, sessionId)` 连续两次调用两次 `Result` 逐字节
+/// 相同。
+#[test]
+fn session_tool_surface幂等_同入参两次调用逐字节相同() {
+    let env = Env::new("tool-surface-idempotent");
+    let app = app_with_stores(&env);
+    let state = app.state::<WorkspaceStores>();
+    let root = env.root_of("alpha");
+    let store = state.for_root(&root).expect("for_root 应成功");
+    seed_sdk_session(&store, "ses-idem", None, "archi", None);
+
+    let first = session_tool_surface(state.clone(), root.clone(), "ses-idem".to_owned())
+        .expect("首次应成功");
+    let second = session_tool_surface(state.clone(), root.clone(), "ses-idem".to_owned())
+        .expect("再次应成功");
+
+    assert_eq!(
+        serde_json::to_string(&first).expect("序列化成功"),
+        serde_json::to_string(&second).expect("序列化成功"),
+        "两次调用逐字节相同"
+    );
+    assert_eq!(first, second, "逐字段相等");
+    assert_eq!(
+        store.list_sessions(None, None).expect("清单应成功").len(),
+        1,
+        "期间会话行零变化"
+    );
+    assert!(
+        store
+            .list_session_events("ses-idem")
+            .expect("转录应成功")
+            .is_empty(),
+        "期间转录零变化（无事件写入）"
+    );
+}
+
+/// 边界（AC-7 + 源码自证）：只读零副作用——`agent_sessions` / `session_detail`
+/// 载荷逐字节不变（无工具面字段）、转录事件数不变、无 running 轮行；命令体内零
+/// 写调用与零订阅。
+#[test]
+fn session_tool_surface只读零副作用_载荷不变且源码零写零订阅() {
+    let env = Env::new("tool-surface-readonly");
+    let app = app_with_stores(&env);
+    let state = app.state::<WorkspaceStores>();
+    let root = env.root_of("alpha");
+    let store = state.for_root(&root).expect("for_root 应成功");
+    seed_session_with_closed_turn(&store, "ses-readonly");
+
+    let list_before = serde_json::to_string(
+        &agent_sessions(state.clone(), root.clone(), None, None, 0, 20).expect("清单应成功"),
+    )
+    .expect("序列化成功");
+    let detail_before = serde_json::to_string(
+        &session_detail(state.clone(), root.clone(), "ses-readonly".to_owned())
+            .expect("单查应成功"),
+    )
+    .expect("序列化成功");
+    let events_before = store
+        .list_session_events("ses-readonly")
+        .expect("转录应成功")
+        .len();
+
+    let tools = session_tool_surface(state.clone(), root.clone(), "ses-readonly".to_owned())
+        .expect("工具面单查应成功");
+    assert!(!tools.is_empty(), "debug 兜底投影非空");
+
+    let list_after = serde_json::to_string(
+        &agent_sessions(state.clone(), root.clone(), None, None, 0, 20).expect("清单应成功"),
+    )
+    .expect("序列化成功");
+    let detail_after = serde_json::to_string(
+        &session_detail(state.clone(), root.clone(), "ses-readonly".to_owned())
+            .expect("单查应成功"),
+    )
+    .expect("序列化成功");
+    assert_eq!(
+        list_after, list_before,
+        "agent_sessions 载荷逐字节不变（SessionSummary 字段面零增长）"
+    );
+    assert_eq!(
+        detail_after, detail_before,
+        "session_detail 载荷逐字节不变（零工具面字段渗入）"
+    );
+    assert!(
+        !list_after.contains("toolSurface")
+            && !list_after.contains("sessionToolSurface")
+            && !detail_after.contains("toolSurface")
+            && !detail_after.contains("sessionToolSurface"),
+        "载荷零工具面字段"
+    );
+    assert_eq!(
+        store
+            .list_session_events("ses-readonly")
+            .expect("转录应成功")
+            .len(),
+        events_before,
+        "转录事件数不变"
+    );
+    assert_eq!(
+        store.list_sessions(None, None).expect("清单应成功").len(),
+        1,
+        "零新会话行"
+    );
+    let detail_value: serde_json::Value = serde_json::from_str(&detail_after).expect("解析成功");
+    assert!(
+        detail_value["turns"]
+            .as_array()
+            .expect("turns 数组在场")
+            .iter()
+            .all(|turn| turn["status"] != serde_json::json!("running")),
+        "无 running 轮行产生"
+    );
+
+    // 源码自证：函数体零写库 / 零会话发起 / 零订阅 / 零广播
+    let body = tool_surface_inner_body();
+    for forbidden in [
+        "begin_turn",
+        "finish_agent_turn",
+        "stamp_",
+        "append_",
+        "create_session",
+        ".set(",
+        ".remove(",
+        "subscribe",
+        "Channel",
+    ] {
+        assert!(
+            !body.contains(forbidden),
+            "命令体内零写库 / 零订阅 / 零广播：{forbidden}"
+        );
+    }
+}
+
+/// 边界（源码自证）：`session_tool_surface_inner` 路径单点——blank root 早退先于
+/// `for_root`、按行直查、provenance 组装、prompt 恒空串恰一处、两调 `?` 直透。
+#[test]
+fn session_tool_surface_inner路径单点_源码自证() {
+    let body = tool_surface_inner_body();
+
+    let blank_at = body
+        .find("is_blank_root(root)")
+        .expect("blank root 早退在场");
+    let root_at = body.find("for_root(").expect("for_root 寻址在场");
+    assert!(
+        blank_at < root_at,
+        "blank root 早退在 for_root 之前（不进库解析）"
+    );
+    assert!(
+        body.contains("return Ok(Vec::new());"),
+        "blank root 返回空结果"
+    );
+
+    assert_eq!(
+        body.matches(".find_session(session_id)").count(),
+        1,
+        "按 session id 直查会话行"
+    );
+    for forbidden in [
+        "find_session_detail",
+        "find_session_summary",
+        "list_session_events",
+        "transcript(",
+    ] {
+        assert!(
+            !body.contains(forbidden),
+            "不读转录 / 轮行 / 快照表：{forbidden}"
+        );
+    }
+
+    assert!(body.contains("SessionProvenance {"), "provenance 组装在场");
+    assert!(body.contains("source: record.source"), "source 取锁存字段");
+    assert!(
+        body.contains("source_ref: record.source_ref"),
+        "source_ref 取锁存字段"
+    );
+    assert_eq!(
+        body.matches("tool_surface(&provenance, \"\")").count(),
+        1,
+        "prompt 恒字面空串恰一处（非变量 / 非 &prompt）"
+    );
+    assert!(
+        !body.contains("prompt"),
+        "命令不接 prompt 形参（展示侧恒空串口径）"
+    );
+
+    assert_eq!(
+        body.matches(".map_err(|e| e.to_string())?").count(),
+        2,
+        "for_root 与 find_session 两调 `?` 直透"
+    );
+    for swallow in ["unwrap_or", ".ok()", ".unwrap(", ".expect("] {
+        assert!(!body.contains(swallow), "零静默回退 / 零吞错：{swallow}");
+    }
+    assert!(
+        body.contains("format!(\"会话不存在: id={session_id}\")"),
+        "查无会话显式 Err 携 id"
+    );
+}
+
+/// 正向：命令签名与出线类型——`pub async fn`（`#[tauri::command]` +
+/// `#[specta::specta]`）三参 + `Result<Vec<SessionToolInfo>, String>`；测试缝为
+/// `pub(crate) async fn<R: tauri::Runtime>`；出线类型来自 `::agent` 根导出。
+#[test]
+fn session_tool_surface命令签名与出线类型() {
+    let source = include_str!("mod.rs");
+
+    assert_eq!(
+        source
+            .matches("#[tauri::command]\n#[specta::specta]\npub async fn session_tool_surface(")
+            .count(),
+        1,
+        "命令带 `#[tauri::command]` + `#[specta::specta]` + `pub async fn`（恰一处）"
+    );
+    let header = source_window("pub async fn session_tool_surface(", 6);
+    assert!(
+        header.contains("app: AppHandle,"),
+        "首参 AppHandle：{header}"
+    );
+    assert!(
+        header.contains("root: String,"),
+        "次参 root: String：{header}"
+    );
+    assert!(
+        header.contains("session_id: String,"),
+        "三参 session_id: String：{header}"
+    );
+    assert!(
+        header.contains("Result<Vec<SessionToolInfo>, String>"),
+        "返回类型 Result<Vec<SessionToolInfo>, String>：{header}"
+    );
+
+    let with_header = source_window("pub(crate) async fn session_tool_surface_with", 6);
+    assert!(
+        with_header.contains("<R: tauri::Runtime>"),
+        "泛型测试缝 `<R: tauri::Runtime>`：{with_header}"
+    );
+    assert!(
+        with_header.contains("app: AppHandle<R>,"),
+        "泛型测试缝 AppHandle<R>：{with_header}"
+    );
+    assert!(
+        with_header.contains("Result<Vec<SessionToolInfo>, String>"),
+        "泛型测试缝同返回类型：{with_header}"
+    );
+
+    assert!(
+        source.contains("SessionToolInfo, SteerMessage,"),
+        "`use ::agent::{{…}}` 名单插入 SessionToolInfo（根导出取用）"
+    );
+
+    // 编译锚：出线类型为 `::agent::SessionToolInfo`
+    fn assert_surface_type(
+        tools: Result<Vec<::agent::SessionToolInfo>, String>,
+    ) -> Result<Vec<::agent::SessionToolInfo>, String> {
+        tools
+    }
+    let _ = assert_surface_type;
 }

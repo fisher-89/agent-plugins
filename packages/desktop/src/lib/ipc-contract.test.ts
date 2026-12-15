@@ -24,6 +24,7 @@ import {
   type FileWatchEvent,
   type RunNotice,
   type SessionSummary,
+  type SessionToolInfo,
   type TreeEntry,
   type TurnSummary,
   commands,
@@ -974,5 +975,44 @@ describe('ArchiInterfaceAsset.categories', () => {
     // 数型闸只判 `number`：非负由 `def_shape` 的计数口径保证，schema 不设第二份非负判据
     const negative = interfaceAsset({ categories: { class: -1 } });
     expect(ArchiInterfaceAssetSchema.safeParse(negative).success).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 本变更：`sessionToolSurface` 的契约面（AC-8：`SessionToolInfo` 出线类型 + 三表
+// 表项；`ResultMismatchKeys` / `ParamsMismatchKeys` / `ArgsKeyMismatchKeys` 遍历
+// `Object.keys(commands)`，新命令自动纳入断言面）
+// ---------------------------------------------------------------------------
+
+describe('sessionToolSurface：工具面单查命令的契约面', () => {
+  it('SessionToolInfo.parameters 出线为 unknown（不是 any）', () => {
+    expectTypeOf<SessionToolInfo['parameters']>().toEqualTypeOf<unknown>();
+    expectTypeOf<SessionToolInfo['parameters']>().not.toBeAny();
+  });
+
+  it('resultSchemas.sessionToolSurface 推导为 SessionToolInfo[]', () => {
+    expectTypeOf<z.infer<typeof resultSchemas.sessionToolSurface>>().toEqualTypeOf<
+      SessionToolInfo[]
+    >();
+  });
+
+  it('argsSchemas.sessionToolSurface 形参键为 root / sessionId 且均为 string', () => {
+    const schema = argsSchemas.sessionToolSurface as ZodObject;
+    expect(Object.keys(schema.shape)).toEqual(['root', 'sessionId']);
+    expectTypeOf<z.infer<typeof argsSchemas.sessionToolSurface>>().toEqualTypeOf<{
+      root: string;
+      sessionId: string;
+    }>();
+    expect(schema.safeParse({ root: 'C:\\ws', sessionId: 'ses-1' }).success).toBe(true);
+    expect(schema.safeParse({ root: 1, sessionId: 'ses-1' }).success).toBe(false);
+  });
+
+  it('三表表项与 commands 键集一致且新命令无 Channel 形参', () => {
+    expect(Object.keys(argsSchemas)).toEqual(Object.keys(commands));
+    expect(Object.keys(resultSchemas)).toEqual(Object.keys(commands));
+    expect(Object.keys(channelArgs)).toEqual(Object.keys(commands));
+    expect(Object.keys(Reflect.get(channelArgs, 'sessionToolSurface') as object)).toEqual([]);
+    expect(argsSchemas.sessionToolSurface).toBeInstanceOf(ZodObject);
+    expect(resultSchemas.sessionToolSurface).toBeInstanceOf(ZodType);
   });
 });

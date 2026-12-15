@@ -1,11 +1,14 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 
 import type * as AgentMessagesModule from '@/components/agent/agent-messages';
 import type { AgentSessionActions } from '@/components/agent/agent-session-view';
 import { type UseAgentSessionState, useAgentSession } from '@/hooks/use-agent-session';
-import type { AgentEvent, SessionSummary, TurnSummary } from '@/types/dto';
+import type { AgentEvent, SessionSummary, SessionToolInfo, TurnSummary } from '@/types/dto';
 
 import { AgentSessionView } from './agent-session-view';
 
@@ -182,17 +185,24 @@ interface IpcState {
   transcript: AgentEvent[] | Error;
   /** 订阅命令应答：pending = 挂起（测试直投信封驱动）/ resolve / reject */
   watch: 'pending' | 'resolve' | 'reject';
+  /** 工具面单查应答：数组 / Error / `'pending'`（挂起，由测试侧手动 resolve） */
+  toolSurface: SessionToolInfo[] | Error | 'pending';
 }
 
 let ipc: IpcState;
+
+/** 工具面挂起 promise 的 resolver 队列（`toolSurface === 'pending'` 形态用）。 */
+let toolSurfaceResolvers: Array<(tools: SessionToolInfo[]) => void> = [];
 
 function resetIpc(overrides: Partial<IpcState> = {}): void {
   ipc = {
     detail: summary([turn(11, 'completed')]),
     transcript: [userEvent(0, '首轮提问'), textEvent(1, '首轮结论'), turnDoneEvent(2)],
     watch: 'pending',
+    toolSurface: [],
     ...overrides,
   };
+  toolSurfaceResolvers = [];
   ChannelMock.instances.length = 0;
   invokeMock.mockReset();
   invokeMock.mockImplementation((command: string) => {
@@ -208,6 +218,16 @@ function resetIpc(overrides: Partial<IpcState> = {}): void {
       if (ipc.watch === 'reject') return Promise.reject(new Error('watch 命令失败'));
       if (ipc.watch === 'pending') return new Promise<null>(() => {});
       return Promise.resolve(null);
+    }
+    if (command === 'session_tool_surface') {
+      if (ipc.toolSurface === 'pending') {
+        return new Promise<SessionToolInfo[]>((resolve) => {
+          toolSurfaceResolvers.push(resolve);
+        });
+      }
+      return ipc.toolSurface instanceof Error
+        ? Promise.reject(ipc.toolSurface)
+        : Promise.resolve(ipc.toolSurface);
     }
     if (command === 'agent_start') return Promise.resolve(turn(13, 'running'));
     return Promise.resolve(null);
@@ -853,6 +873,7 @@ describe('AgentSessionView：ask 动作面两形态同透传（AC-11 / DD7）', 
   beforeEach(() => {
     messageProbes.last = null;
     injectedSession = {
+      root: ROOT,
       messages: transcriptMessages(),
       events: [],
       session: null,
@@ -962,6 +983,7 @@ describe('AgentSessionView：ask 动作面两形态同透传（AC-11 / DD7）', 
 /** 受控会话状态面（注入形态；默认值即空会话） */
 function sessionState(overrides: Partial<UseAgentSessionState> = {}): UseAgentSessionState {
   return {
+    root: null,
     messages: [],
     events: [],
     session: null,
@@ -1221,5 +1243,642 @@ describe('AgentSessionView：快照抽屉内容', () => {
     fireEvent.click(screen.getByTestId('session-meta-preamble'));
     await screen.findByRole('heading', { name: '系统提示词快照' });
     expect(screen.getByTestId('session-preamble-content').textContent).toBe(PREAMBLE.content);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 本变更：工具面入口与只读工具面抽屉（AC-9 / AC-10）
+// ---------------------------------------------------------------------------
+
+/** 工具面投影夹具（合法 `SessionToolInfo` 三字段形态）。 */
+const SURFACE_TOOLS: SessionToolInfo[] = [
+  {
+    name: 'read',
+    description: '读取文件内容',
+    parameters: {
+      type: 'object',
+      properties: { path: { type: 'string', description: 'workspace 内文件路径' } },
+      required: ['path'],
+    },
+  },
+  {
+    name: 'bash',
+    description: '执行 shell 命令并返回合并输出',
+    parameters: {
+      type: 'object',
+      properties: { command: { type: 'string' }, intent: { type: 'string' } },
+      required: ['command', 'intent'],
+    },
+  },
+];
+
+/** 体量期望值（与组件同式：`TextEncoder` 现算、KB 取整、下限 1）。 */
+function surfaceKilobytes(tools: SessionToolInfo[]): number {
+  const bytes = new TextEncoder().encode(JSON.stringify(tools, null, 2)).length;
+  return Math.max(1, Math.round(bytes / 1024));
+}
+
+/** 打开工具面抽屉的自持形态底座（等标题落地即返）。 */
+async function openToolSurfaceDrawer(
+  detail: SessionSummary = summary([turn(11, 'completed')]),
+  tools: SessionToolInfo[] | Error | 'pending' = SURFACE_TOOLS,
+): Promise<void> {
+  resetIpc({ detail, toolSurface: tools });
+  await mountedView({ root: ROOT, sessionId: SESSION_ID });
+  await waitFor(() => expect(screen.getByTestId('session-meta-tool-surface')).toBeTruthy());
+  fireEvent.click(screen.getByTestId('session-meta-tool-surface'));
+  await screen.findByRole('heading', { name: '工具面' });
+}
+
+/** 手动 resolve 挂起的工具面取数（`toolSurface === 'pending'` 形态用）。 */
+async function resolveToolSurface(tools: SessionToolInfo[]): Promise<void> {
+  await act(async () => {
+    toolSurfaceResolvers.shift()?.(tools);
+  });
+}
+
+describe('AgentSessionView：工具面入口（AC-9）', () => {
+  it('preamble 为 null → 元信息行仍渲染「工具面」入口，其余元信息位逐字不变', async () => {
+    resetIpc({ detail: summary([turn(11, 'completed')]) });
+    await mountedView({ root: ROOT, sessionId: SESSION_ID });
+    await waitFor(() => expect(screen.getByTestId('session-meta')).toBeTruthy());
+
+    const entry = screen.getByTestId('session-meta-tool-surface');
+    expect(entry.textContent).toBe('工具面');
+    expect(entry.getAttribute('aria-label')).toBe('工具面');
+    expect(entry.tagName).toBe('BUTTON');
+    expect(screen.queryByTestId('session-meta-preamble')).toBeNull();
+
+    const meta = screen.getByTestId('session-meta');
+    expect(within(meta).getByTestId('session-meta-id').textContent).toBe(SESSION_ID);
+    expect(within(meta).getByTestId('session-meta-status').textContent).toBe('已收口');
+    expect(within(meta).getByTestId('session-meta-turns').textContent).toBe('对话 1 轮');
+    expect(within(meta).getByTestId('session-meta-tokens').textContent).toBe('消耗token 0');
+  });
+
+  it('preamble 非 null → 「工具面」与「系统提示词」并排同处 session-meta 行，工具面在后', async () => {
+    resetIpc({ detail: summary([turn(11, 'completed')], undefined, SESSION_ID, PREAMBLE) });
+    await mountedView({ root: ROOT, sessionId: SESSION_ID });
+    await waitFor(() => expect(screen.getByTestId('session-meta')).toBeTruthy());
+
+    const meta = screen.getByTestId('session-meta');
+    expect(within(meta).getByTestId('session-meta-preamble')).toBeTruthy();
+    expect(within(meta).getByTestId('session-meta-tool-surface')).toBeTruthy();
+    const order = Array.from(meta.querySelectorAll('[data-testid^="session-meta-"]')).map((node) =>
+      node.getAttribute('data-testid'),
+    );
+    expect(order.indexOf('session-meta-preamble')).toBeLessThan(
+      order.indexOf('session-meta-tool-surface'),
+    );
+  });
+
+  it('自持 sessionId = null → 空态占位，零 session-meta、零工具面入口', async () => {
+    render(<AgentSessionView root={ROOT} sessionId={null} />);
+    await act(async () => {});
+
+    expect(screen.getByTestId('agent-session-empty')).toBeTruthy();
+    expect(screen.queryByTestId('session-meta')).toBeNull();
+    expect(screen.queryByTestId('session-meta-tool-surface')).toBeNull();
+    expect(callsOf('session_tool_surface')).toHaveLength(0);
+  });
+
+  it('注入形态 session === null → 零工具面入口且无空态占位节点', async () => {
+    render(<AgentSessionView session={sessionState()} />);
+    await act(async () => {});
+
+    expect(screen.queryByTestId('session-meta')).toBeNull();
+    expect(screen.queryByTestId('session-meta-tool-surface')).toBeNull();
+    expect(screen.queryByTestId('agent-session-empty')).toBeNull();
+    expect(callsOf('session_tool_surface')).toHaveLength(0);
+  });
+
+  it('session_detail 未决 → 零工具面入口（不虚构元信息行）', async () => {
+    resetIpc();
+    invokeMock.mockImplementation((command: string) =>
+      command === 'session_detail' ? new Promise<null>(() => {}) : Promise.resolve(null),
+    );
+    render(<AgentSessionView root={ROOT} sessionId={SESSION_ID} />);
+    await act(async () => {});
+
+    expect(screen.queryByTestId('session-meta')).toBeNull();
+    expect(screen.queryByTestId('session-meta-tool-surface')).toBeNull();
+    expect(callsOf('session_tool_surface')).toHaveLength(0);
+  });
+
+  it('session_detail resolve null → 零工具面入口', async () => {
+    resetIpc({ detail: null });
+    await mountedView({ root: ROOT, sessionId: SESSION_ID });
+
+    expect(screen.queryByTestId('session-meta-tool-surface')).toBeNull();
+    expect(callsOf('session_tool_surface')).toHaveLength(0);
+  });
+
+  it('refreshKey 变更后会话到场 → 入口由缺席转为在场（无脏态残留）', async () => {
+    resetIpc({ detail: null });
+    const rendered = await mountedView({ root: ROOT, sessionId: SESSION_ID, refreshKey: 0 });
+    await act(async () => {});
+    expect(screen.queryByTestId('session-meta-tool-surface')).toBeNull();
+
+    ipc.detail = summary([turn(11, 'completed')]);
+    rendered.rerender(<AgentSessionView root={ROOT} sessionId={SESSION_ID} refreshKey={1} />);
+    await act(async () => {});
+
+    await waitFor(() => expect(screen.getByTestId('session-meta-tool-surface')).toBeTruthy());
+    expect(screen.getByTestId('session-meta-tool-surface').textContent).toBe('工具面');
+    expect(callsOf('session_tool_surface')).toHaveLength(0);
+  });
+
+  it('未打开抽屉 → 会话装载 / 刷新重取 / 转录重放均零 session_tool_surface invoke', async () => {
+    resetIpc({ detail: summary([turn(11, 'completed')]) });
+    const rendered = await mountedView({ root: ROOT, sessionId: SESSION_ID, refreshKey: 0 });
+    await waitFor(() => expect(screen.getByTestId('session-meta-tool-surface')).toBeTruthy());
+
+    rendered.rerender(<AgentSessionView root={ROOT} sessionId={SESSION_ID} refreshKey={1} />);
+    await act(async () => {});
+    rendered.rerender(<AgentSessionView root={ROOT} sessionId={SESSION_ID} refreshKey={2} />);
+    await act(async () => {});
+    await waitFor(() => expect(callsOf('session_detail').length).toBeGreaterThan(0));
+
+    expect(callsOf('session_tool_surface')).toHaveLength(0);
+    expect(callsOf('agent_session_watch')).toHaveLength(0);
+  });
+});
+
+describe('AgentSessionView：工具面抽屉取数（AC-9）', () => {
+  it('点击入口 → 抽屉打开、恰一次 invoke（实参 root / sessionId）与加载态，resolve 后呈原文', async () => {
+    resetIpc({ detail: summary([turn(11, 'completed')]), toolSurface: 'pending' });
+    await mountedView({ root: ROOT, sessionId: SESSION_ID });
+    await waitFor(() => expect(screen.getByTestId('session-meta-tool-surface')).toBeTruthy());
+    expect(callsOf('session_tool_surface')).toHaveLength(0);
+
+    fireEvent.click(screen.getByTestId('session-meta-tool-surface'));
+    expect(await screen.findByRole('heading', { name: '工具面' })).toBeTruthy();
+    expect(screen.getByTestId('session-tool-surface-drawer')).toBeTruthy();
+
+    await waitFor(() => expect(callsOf('session_tool_surface')).toHaveLength(1));
+    const call = callsOf('session_tool_surface')[0];
+    expect(call?.[0]).toBe('session_tool_surface');
+    expect(call?.[1]).toEqual({ root: ROOT, sessionId: SESSION_ID });
+
+    expect(screen.getByTestId('session-tool-surface-loading').textContent).toBe('加载中…');
+    expect(screen.queryByTestId('session-tool-surface-content')).toBeNull();
+    expect(screen.queryByTestId('session-tool-surface-error')).toBeNull();
+
+    await resolveToolSurface(SURFACE_TOOLS);
+
+    await waitFor(() => expect(screen.getByTestId('session-tool-surface-content')).toBeTruthy());
+    expect(screen.queryByTestId('session-tool-surface-loading')).toBeNull();
+    expect(screen.getByTestId('session-tool-surface-content').textContent).toBe(
+      JSON.stringify(SURFACE_TOOLS, null, 2),
+    );
+  });
+
+  it('打开并保持 → 重复点击入口 / re-render 均不重复取数（计数恒 1）', async () => {
+    await openToolSurfaceDrawer();
+    await waitFor(() => expect(callsOf('session_tool_surface')).toHaveLength(1));
+
+    fireEvent.click(screen.getByTestId('session-meta-tool-surface'));
+    await act(async () => {});
+    expect(callsOf('session_tool_surface')).toHaveLength(1);
+    expect(screen.getByRole('button', { name: '关闭' })).toBeTruthy();
+  });
+
+  it('关闭后再打开 → 每次打开现取一次（计数 +1，loading → ready）', async () => {
+    await openToolSurfaceDrawer();
+    await waitFor(() => expect(callsOf('session_tool_surface')).toHaveLength(1));
+
+    fireEvent.click(await screen.findByRole('button', { name: '关闭' }));
+    await waitFor(() => expect(screen.queryByRole('heading', { name: '工具面' })).toBeNull());
+
+    fireEvent.click(screen.getByTestId('session-meta-tool-surface'));
+    await screen.findByRole('heading', { name: '工具面' });
+    await waitFor(() => expect(callsOf('session_tool_surface')).toHaveLength(2));
+    await waitFor(() => expect(screen.getByTestId('session-tool-surface-content')).toBeTruthy());
+  });
+
+  it('抽屉打开时换 root 或换会话 → 依赖键变更即重取（计数 +1）', async () => {
+    resetIpc({ detail: summary([turn(11, 'completed')]) });
+    const rendered = await mountedView({ root: ROOT, sessionId: SESSION_ID });
+    await waitFor(() => expect(screen.getByTestId('session-meta-tool-surface')).toBeTruthy());
+    fireEvent.click(screen.getByTestId('session-meta-tool-surface'));
+    await screen.findByRole('heading', { name: '工具面' });
+    await waitFor(() => expect(callsOf('session_tool_surface')).toHaveLength(1));
+
+    rendered.rerender(<AgentSessionView root={`${ROOT}\\beta`} sessionId={SESSION_ID} />);
+    await waitFor(() => expect(callsOf('session_tool_surface')).toHaveLength(2));
+
+    ipc.detail = summary([turn(11, 'completed')], undefined, 'ses-view-2');
+    rendered.rerender(
+      <AgentSessionView root={`${ROOT}\\beta`} sessionId="ses-view-2" refreshKey={1} />,
+    );
+    await waitFor(() => expect(callsOf('session_tool_surface')).toHaveLength(3));
+  });
+
+  it('抽屉关闭状态下换 root / 换会话 → 计数不变（零取数）', async () => {
+    resetIpc({ detail: summary([turn(11, 'completed')]) });
+    const rendered = await mountedView({ root: ROOT, sessionId: SESSION_ID });
+    await waitFor(() => expect(screen.getByTestId('session-meta-tool-surface')).toBeTruthy());
+
+    rendered.rerender(<AgentSessionView root={`${ROOT}\\beta`} sessionId={SESSION_ID} />);
+    await act(async () => {});
+    ipc.detail = summary([turn(11, 'completed')], undefined, 'ses-view-2');
+    rendered.rerender(
+      <AgentSessionView root={`${ROOT}\\beta`} sessionId="ses-view-2" refreshKey={1} />,
+    );
+    await act(async () => {});
+    await waitFor(() => expect(screen.getByTestId('session-meta-tool-surface')).toBeTruthy());
+
+    expect(callsOf('session_tool_surface')).toHaveLength(0);
+  });
+
+  it('取数失败 → 错误区呈 String(cause)、无原文区，页面不崩溃', async () => {
+    const cause = new Error('会话不存在: id=ses-404');
+    await openToolSurfaceDrawer(summary([turn(11, 'completed')]), cause);
+    await waitFor(() => expect(screen.getByTestId('session-tool-surface-error')).toBeTruthy());
+
+    const error = screen.getByTestId('session-tool-surface-error').textContent ?? '';
+    expect(error).toBe(String(cause));
+    expect(error).toContain('会话不存在: id=ses-404');
+    expect(screen.queryByTestId('session-tool-surface-content')).toBeNull();
+    expect(screen.getByTestId('session-meta')).toBeTruthy();
+    expect(screen.getByTestId('agent-messages')).toBeTruthy();
+  });
+
+  it('注入形态（传 session、未传 root prop）→ 状态面 root 在场，打开恰一次 invoke 并呈原文', async () => {
+    resetIpc({ toolSurface: SURFACE_TOOLS });
+    const state = sessionState({ session: summary([turn(11, 'completed')]), root: ROOT });
+    render(<AgentSessionView session={state} />);
+    await act(async () => {});
+    expect(screen.getByTestId('session-meta-tool-surface')).toBeTruthy();
+
+    fireEvent.click(screen.getByTestId('session-meta-tool-surface'));
+    await screen.findByRole('heading', { name: '工具面' });
+    await waitFor(() => expect(callsOf('session_tool_surface')).toHaveLength(1));
+    const call = callsOf('session_tool_surface')[0];
+    expect(call?.[1]).toEqual({ root: ROOT, sessionId: SESSION_ID });
+
+    await waitFor(() => expect(screen.getByTestId('session-tool-surface-content')).toBeTruthy());
+    expect(screen.getByTestId('session-tool-surface-content').textContent).toBe(
+      JSON.stringify(SURFACE_TOOLS, null, 2),
+    );
+  });
+
+  it('自持形态 state.root 取自 useAgentSession 入参回传 → 恰一次 invoke；root 缺席则零取数零入口', async () => {
+    resetIpc({ detail: summary([turn(11, 'completed')]), toolSurface: SURFACE_TOOLS });
+    const mounted = await mountedView({ root: ROOT, sessionId: SESSION_ID });
+    await waitFor(() => expect(screen.getByTestId('session-meta-tool-surface')).toBeTruthy());
+
+    fireEvent.click(screen.getByTestId('session-meta-tool-surface'));
+    await screen.findByRole('heading', { name: '工具面' });
+    await waitFor(() => expect(callsOf('session_tool_surface')).toHaveLength(1));
+    expect(callsOf('session_tool_surface')[0]?.[1]).toEqual({
+      root: ROOT,
+      sessionId: SESSION_ID,
+    });
+    await waitFor(() => expect(screen.getByTestId('session-tool-surface-content')).toBeTruthy());
+    mounted.unmount();
+    const detailCalls = callsOf('session_detail').length;
+    const surfaceCalls = callsOf('session_tool_surface').length;
+
+    // 自持 root 缺席（null / undefined）→ 内部 hook 零取数 ⇒ 会话缺席 ⇒ 入口不渲染、零 invoke
+    for (const root of [null, undefined] as const) {
+      const bare =
+        root === null
+          ? render(<AgentSessionView root={null} sessionId={SESSION_ID} />)
+          : render(<AgentSessionView sessionId={SESSION_ID} />);
+      await act(async () => {});
+      expect(bare.queryByTestId('session-meta')).toBeNull();
+      expect(bare.queryByTestId('session-meta-tool-surface')).toBeNull();
+      expect(callsOf('session_detail')).toHaveLength(detailCalls);
+      expect(callsOf('session_tool_surface')).toHaveLength(surfaceCalls);
+      bare.unmount();
+    }
+  });
+
+  it('注入形态 state.root 为 null → 入口照常渲染，打开呈可读提示且零 invoke', async () => {
+    const state = sessionState({ session: summary([turn(11, 'completed')]), root: null });
+    render(<AgentSessionView session={state} />);
+    await act(async () => {});
+    expect(screen.getByTestId('session-meta-tool-surface')).toBeTruthy();
+
+    fireEvent.click(screen.getByTestId('session-meta-tool-surface'));
+    await screen.findByRole('heading', { name: '工具面' });
+    await waitFor(() => expect(screen.getByTestId('session-tool-surface-error')).toBeTruthy());
+    expect(screen.getByTestId('session-tool-surface-error').textContent).toBe(
+      '未提供 workspace root，无法读取工具面',
+    );
+    expect(callsOf('session_tool_surface')).toHaveLength(0);
+  });
+
+  it('注入形态传了 root prop 但 state.root 为 null → 仍取 state.root（提示 + 零 invoke）', async () => {
+    const state = sessionState({ session: summary([turn(11, 'completed')]), root: null });
+    render(<AgentSessionView session={state} root={ROOT} />);
+    await act(async () => {});
+    expect(screen.getByTestId('session-meta-tool-surface')).toBeTruthy();
+
+    fireEvent.click(screen.getByTestId('session-meta-tool-surface'));
+    await screen.findByRole('heading', { name: '工具面' });
+    await waitFor(() => expect(screen.getByTestId('session-tool-surface-error')).toBeTruthy());
+    expect(screen.getByTestId('session-tool-surface-error').textContent).toBe(
+      '未提供 workspace root，无法读取工具面',
+    );
+    expect(callsOf('session_tool_surface')).toHaveLength(0);
+  });
+});
+
+describe('AgentSessionView：工具面抽屉形态（AC-10）', () => {
+  it('头行静态指引逐字含推导口径与 evaluator enum 说明，且与原文互不混排', async () => {
+    await openToolSurfaceDrawer();
+    await waitFor(() => expect(screen.getByTestId('session-tool-surface-content')).toBeTruthy());
+
+    const guide = screen.getByTestId('session-tool-surface-guide').textContent ?? '';
+    expect(guide).toBe(
+      '按当前来源与当前版本推导（不是某一轮的冻结下发）；清单 ID 的 enum 由相位 prompt 展开，此处不展开（仅 evaluator）。',
+    );
+    expect(guide).toContain('按当前来源与当前版本推导（不是某一轮的冻结下发）');
+    expect(guide).toContain('清单 ID 的 enum 由相位 prompt 展开，此处不展开（仅 evaluator）');
+
+    const content = screen.getByTestId('session-tool-surface-content').textContent ?? '';
+    expect(content).not.toContain(guide);
+    expect(guide).not.toContain('读取文件内容');
+  });
+
+  it('来源行：sourceRef 为 null 呈「来源 debug」，有值呈「来源 change · 阶段」', async () => {
+    await openToolSurfaceDrawer();
+    await waitFor(() => expect(screen.getByTestId('session-tool-surface-content')).toBeTruthy());
+    const meta = screen.getByTestId('session-tool-surface-meta').textContent ?? '';
+    expect(meta.startsWith('来源 debug')).toBe(true);
+    expect(meta).toContain(
+      ` · ${SURFACE_TOOLS.length} 项 · 约 ${surfaceKilobytes(SURFACE_TOOLS)} KB`,
+    );
+  });
+
+  it('来源行：sourceRef 有值呈「来源 change · c/dev-design/evaluator/1」', async () => {
+    const detail = summary([turn(11, 'completed')]);
+    detail.row.provenance = { source: 'change', sourceRef: 'c/dev-design/evaluator/1' };
+    await openToolSurfaceDrawer(detail);
+    await waitFor(() => expect(screen.getByTestId('session-tool-surface-content')).toBeTruthy());
+
+    const meta = screen.getByTestId('session-tool-surface-meta').textContent ?? '';
+    expect(meta.startsWith('来源 ')).toBe(true);
+    expect(meta.startsWith('来源 change · c/dev-design/evaluator/1')).toBe(true);
+  });
+
+  it('项数与体量：空列表呈「0 项 · 约 1 KB」（下限 1，不呈「约 0 KB」）', async () => {
+    await openToolSurfaceDrawer(summary([turn(11, 'completed')]), []);
+    await waitFor(() => expect(screen.getByTestId('session-tool-surface-content')).toBeTruthy());
+
+    expect(screen.getByTestId('session-tool-surface-meta').textContent).toContain('0 项 · 约 1 KB');
+    expect(screen.getByTestId('session-tool-surface-meta').textContent).not.toContain('约 0 KB');
+  });
+
+  it('项数与体量：2 项中文含 emoji → N=2 且 M 与 TextEncoder 现算逐字对位', async () => {
+    const tools: SessionToolInfo[] = [
+      { name: 'read', description: '读取文件内容 🎉', parameters: { type: 'object' } },
+      {
+        name: 'bash',
+        description: '执行命令「中文」',
+        parameters: { type: 'object', properties: {} },
+      },
+    ];
+    await openToolSurfaceDrawer(summary([turn(11, 'completed')]), tools);
+    await waitFor(() => expect(screen.getByTestId('session-tool-surface-content')).toBeTruthy());
+
+    const meta = screen.getByTestId('session-tool-surface-meta').textContent ?? '';
+    expect(meta).toContain(`2 项 · 约 ${surfaceKilobytes(tools)} KB`);
+  });
+
+  it('项数与体量：19 项大文面 → N=19 且 M 落入算式结果（约 15–20 KB 量级）', async () => {
+    const tools: SessionToolInfo[] = Array.from({ length: 19 }, (_, index) => ({
+      name: `tool_${index}`,
+      description: `第 ${index} 项工具的描述`.repeat(8),
+      parameters: {
+        type: 'object',
+        properties: { [`p${index}`]: { type: 'string', description: '单项参数描述' } },
+      },
+    }));
+    await openToolSurfaceDrawer(summary([turn(11, 'completed')]), tools);
+    await waitFor(() => expect(screen.getByTestId('session-tool-surface-content')).toBeTruthy());
+
+    const meta = screen.getByTestId('session-tool-surface-meta').textContent ?? '';
+    expect(meta).toContain(`19 项 · 约 ${surfaceKilobytes(tools)} KB`);
+    expect(meta).not.toContain('tool_18');
+  });
+
+  it('项数与体量：1024 B 取整边界 → 「约 1 KB」（不呈约 0 KB / 不越到 2 KB）', async () => {
+    const base: SessionToolInfo[] = [{ name: 'read', description: '', parameters: {} }];
+    const used = new TextEncoder().encode(JSON.stringify(base, null, 2)).length;
+    const padded: SessionToolInfo[] = [
+      { name: 'read', description: 'a'.repeat(1024 - used), parameters: {} },
+    ];
+    expect(new TextEncoder().encode(JSON.stringify(padded, null, 2)).length).toBe(1024);
+
+    await openToolSurfaceDrawer(summary([turn(11, 'completed')]), padded);
+    await waitFor(() => expect(screen.getByTestId('session-tool-surface-content')).toBeTruthy());
+    const meta = screen.getByTestId('session-tool-surface-meta').textContent ?? '';
+    expect(meta).toContain('1 项 · 约 1 KB');
+    expect(meta).not.toContain('约 0 KB');
+  });
+
+  it('项数与体量：1536 B 取整边界 → 「约 2 KB」（half-up 取整）', async () => {
+    const base: SessionToolInfo[] = [{ name: 'read', description: '', parameters: {} }];
+    const used = new TextEncoder().encode(JSON.stringify(base, null, 2)).length;
+    const padded: SessionToolInfo[] = [
+      { name: 'read', description: 'a'.repeat(1536 - used), parameters: {} },
+    ];
+    expect(new TextEncoder().encode(JSON.stringify(padded, null, 2)).length).toBe(1536);
+
+    await openToolSurfaceDrawer(summary([turn(11, 'completed')]), padded);
+    await waitFor(() => expect(screen.getByTestId('session-tool-surface-content')).toBeTruthy());
+    expect(screen.getByTestId('session-tool-surface-meta').textContent).toContain('1 项 · 约 2 KB');
+  });
+
+  it('<pre> 原文形态：两空格缩进 JSON、等宽可选中、外层限高滚动', async () => {
+    await openToolSurfaceDrawer();
+    await waitFor(() => expect(screen.getByTestId('session-tool-surface-content')).toBeTruthy());
+
+    const pre = screen.getByTestId('session-tool-surface-content');
+    expect(pre.tagName).toBe('PRE');
+    expect(pre.textContent).toBe(JSON.stringify(SURFACE_TOOLS, null, 2));
+    expect(pre.textContent).toContain('\n    "name": "read",');
+    expect(pre.textContent).toContain('\n    "description": "读取文件内容",');
+    expect(pre.textContent).toContain('\n    "parameters": {');
+    for (const className of [
+      'font-mono',
+      'whitespace-pre-wrap',
+      'wrap-break-word',
+      'select-text',
+    ]) {
+      expect(pre.className, className).toContain(className);
+    }
+    const wrapper = pre.parentElement;
+    expect(wrapper?.className).toContain('max-h-[60vh]');
+    expect(wrapper?.className).toContain('overflow-auto');
+  });
+
+  it('parameters 深层 JSON 原文保真（$defs / 中文 / null / 数组 / 转义，不裁剪不改名）', async () => {
+    const tools: SessionToolInfo[] = [
+      {
+        name: 'archi_element',
+        description: '写架构模型的一条元素（含 "$defs" 引用与 null 型）',
+        parameters: {
+          type: 'object',
+          $defs: { Local: { type: 'object', properties: {} } },
+          additionalProperties: false,
+          properties: {
+            action: {
+              type: ['string', 'null'],
+              enum: ['upsert', 'delete'],
+              description: '动作\n换行',
+            },
+            apis: { type: 'array', items: { type: 'string' }, default: null },
+          },
+          required: ['action'],
+        },
+      },
+    ];
+    await openToolSurfaceDrawer(summary([turn(11, 'completed')]), tools);
+    await waitFor(() => expect(screen.getByTestId('session-tool-surface-content')).toBeTruthy());
+
+    expect(screen.getByTestId('session-tool-surface-content').textContent).toBe(
+      JSON.stringify(tools, null, 2),
+    );
+  });
+
+  it('空列表 → <pre> 文本 []、meta「0 项 · 约 1 KB」、不塌陷为错误态', async () => {
+    await openToolSurfaceDrawer(summary([turn(11, 'completed')]), []);
+    await waitFor(() => expect(screen.getByTestId('session-tool-surface-content')).toBeTruthy());
+
+    expect(screen.getByTestId('session-tool-surface-content').textContent).toBe('[]');
+    expect(screen.getByTestId('session-tool-surface-meta').textContent).toContain('0 项 · 约 1 KB');
+    expect(screen.queryByTestId('session-tool-surface-error')).toBeNull();
+  });
+
+  it('可见文本零 input_schema 字样、不含史实比对标注，且开合不读转录', async () => {
+    resetIpc({ detail: summary([turn(11, 'completed')]), toolSurface: SURFACE_TOOLS });
+    await mountedView({ root: ROOT, sessionId: SESSION_ID });
+    await waitFor(() => expect(screen.getByTestId('session-meta-tool-surface')).toBeTruthy());
+    const transcriptCalls = callsOf('agent_session_transcript').length;
+
+    fireEvent.click(screen.getByTestId('session-meta-tool-surface'));
+    await screen.findByRole('heading', { name: '工具面' });
+    await waitFor(() => expect(screen.getByTestId('session-tool-surface-content')).toBeTruthy());
+
+    const visible = screen.getByTestId('session-tool-surface-drawer').textContent ?? '';
+    expect(visible).not.toContain('input_schema');
+    expect(visible).not.toContain('inputSchema');
+    for (const word of ['RunStarted', '史实', '差异']) {
+      expect(visible, word).not.toContain(word);
+    }
+    expect(callsOf('agent_session_transcript').length).toBe(transcriptCalls);
+
+    fireEvent.click(await screen.findByRole('button', { name: '关闭' }));
+    await waitFor(() => expect(screen.queryByRole('heading', { name: '工具面' })).toBeNull());
+    expect(callsOf('agent_session_transcript').length).toBe(transcriptCalls);
+  });
+
+  it('零写面与不进对话流：零 agent_* 调用、无输入框与提交类按钮、气泡逐字不变', async () => {
+    resetIpc({ detail: summary([turn(11, 'completed')]), toolSurface: SURFACE_TOOLS });
+    await mountedView({ root: ROOT, sessionId: SESSION_ID });
+    await waitFor(() => expect(screen.getByTestId('session-meta-tool-surface')).toBeTruthy());
+    const bubblesBefore = bubbleTexts();
+    const messagesBefore = screen.getByTestId('agent-messages').textContent ?? '';
+
+    fireEvent.click(screen.getByTestId('session-meta-tool-surface'));
+    await screen.findByRole('heading', { name: '工具面' });
+    await waitFor(() => expect(screen.getByTestId('session-tool-surface-content')).toBeTruthy());
+
+    for (const command of [
+      'agent_start',
+      'agent_stop',
+      'agent_steer',
+      'agent_answer',
+      'agent_session_watch',
+    ]) {
+      expect(callsOf(command), command).toHaveLength(0);
+    }
+    expect(callsOf('session_tool_surface')).toHaveLength(1);
+    expect(screen.queryAllByRole('textbox')).toHaveLength(0);
+    for (const label of ['提交', '保存', '重载', '刷新']) {
+      expect(screen.queryByRole('button', { name: label }), label).toBeNull();
+    }
+    expect(screen.getByRole('button', { name: '关闭' })).toBeTruthy();
+    expect(bubbleTexts()).toEqual(bubblesBefore);
+    expect(screen.getByTestId('agent-messages').textContent).toBe(messagesBefore);
+    expect(messagesBefore).not.toContain('读取文件内容');
+
+    fireEvent.click(screen.getByRole('button', { name: '关闭' }));
+    await waitFor(() => expect(screen.queryByRole('heading', { name: '工具面' })).toBeNull());
+    expect(bubbleTexts()).toEqual(bubblesBefore);
+  });
+
+  it('未决期间关闭 → resolve 不改写抽屉；再开一次恰一次新取数并呈新结果', async () => {
+    resetIpc({ detail: summary([turn(11, 'completed')]), toolSurface: 'pending' });
+    await mountedView({ root: ROOT, sessionId: SESSION_ID });
+    await waitFor(() => expect(screen.getByTestId('session-meta-tool-surface')).toBeTruthy());
+
+    fireEvent.click(screen.getByTestId('session-meta-tool-surface'));
+    await screen.findByRole('heading', { name: '工具面' });
+    await waitFor(() => expect(callsOf('session_tool_surface')).toHaveLength(1));
+
+    fireEvent.click(await screen.findByRole('button', { name: '关闭' }));
+    await waitFor(() => expect(screen.queryByRole('heading', { name: '工具面' })).toBeNull());
+
+    await resolveToolSurface([{ name: 'stale', description: '过期回写', parameters: {} }]);
+    expect(screen.queryByTestId('session-tool-surface-content')).toBeNull();
+
+    fireEvent.click(screen.getByTestId('session-meta-tool-surface'));
+    await screen.findByRole('heading', { name: '工具面' });
+    await waitFor(() => expect(callsOf('session_tool_surface')).toHaveLength(2));
+
+    await resolveToolSurface(SURFACE_TOOLS);
+    await waitFor(() => expect(screen.getByTestId('session-tool-surface-content')).toBeTruthy());
+    const content = screen.getByTestId('session-tool-surface-content').textContent ?? '';
+    expect(content).toBe(JSON.stringify(SURFACE_TOOLS, null, 2));
+    expect(content).not.toContain('过期回写');
+  });
+
+  it('导出面与调用面不变量（插桩鲁棒：正则存在性 + 负向零命中 + 属性值不变量，零计数零切片）', () => {
+    const source = readFileSync(
+      resolve(process.cwd(), 'src/components/agent/agent-session-view.tsx'),
+      'utf8',
+    );
+
+    // ① 属性值不变量（正则抽名去重为 Set，与出现次数无关）：导出名集合恒等（零新增导出）
+    const exportNames = new Set(
+      Array.from(
+        source.matchAll(
+          /\bexport\s+(?:interface|function|const|type|class|enum)\s+([A-Za-z0-9_$]+)/g,
+        ),
+        (match) => match[1],
+      ),
+    );
+    expect([...exportNames].sort()).toEqual([
+      'AgentSessionActions',
+      'AgentSessionView',
+      'AgentSessionViewProps',
+    ]);
+    // 私有件零导出（负向零命中）
+    expect(source).not.toMatch(/export\s+function\s+ToolSurfaceDrawer\b/);
+    expect(source).not.toMatch(/export\s+type\s+ToolSurfacePhase\b/);
+    expect(source).not.toMatch(/export\s+const\s+TOOL_SURFACE_GUIDE\b/);
+    expect(source).not.toMatch(/export\s+const\s+TOOL_SURFACE_ROOT_MISSING\b/);
+
+    // ② 调用面：经 ipc 代理、零 commands 直调
+    expect(source).toMatch(/from\s+'@\/lib\/ipc'/);
+    expect(source).toMatch(/\bipc\.sessionToolSurface\s*\(/);
+    expect(source).not.toMatch(/\bcommands\./);
+
+    // ③ DD12 的 root 来源：`root={state.root}` 命中即可、不限次数（插桩复制 JSX 子树不误伤），
+    // 且不再以 `props.root` / `root ??` 兜底喂 `SessionMeta`；入参形状声明在场
+    expect(source).toMatch(/\broot=\{\s*state\.root\s*\}/);
+    expect(source).not.toMatch(/\broot=\{\s*root\s*\?\?/);
+    expect(source).not.toMatch(/\broot=\{\s*props\.root\s*\}/);
+    expect(source).toMatch(/\broot\s*:\s*string\s*\|\s*null\b/);
+
+    // ④ 桶导出负向零命中
+    const barrel = readFileSync(resolve(process.cwd(), 'src/components/agent/index.tsx'), 'utf8');
+    expect(barrel).not.toContain('ToolSurfaceDrawer');
+    expect(barrel).not.toContain('TOOL_SURFACE_GUIDE');
   });
 });

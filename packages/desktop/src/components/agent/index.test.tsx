@@ -39,6 +39,7 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock, Channel: ChannelMoc
 /** 冒烟渲染用的最小会话面（注入形态：空消息 / 空事件 / 无会话）。 */
 function emptySession(): UseAgentSessionState {
   return {
+    root: null,
     messages: [],
     events: [],
     session: null,

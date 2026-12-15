@@ -11,3 +11,7 @@ pub mod commands;
 pub mod env;
 pub mod selfcheck;
 pub mod shutdown;
+
+#[cfg(test)]
+#[path = "lib_test.rs"]
+mod lib_test;

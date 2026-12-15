@@ -372,6 +372,15 @@ export const commands = {
 	 *  的子报告损坏由载荷的 `error` 字段行内承载，不拖垮其余 suite。
 	 */
 	getChangeTestReport: (root: string, id: string) => __TAURI_INVOKE<ChangeTestReport | null>("get_change_test_report", { root, id }),
+	/**
+	 *  某会话的现算工具面（只读单查面）：按 `root` 寻址所属 workspace 库、按
+	 *  `session_id` 查会话行取其 provenance，现算 `tool_surface(provenance, "")`
+	 *  （`prompt` 恒空串）。只读、单次、无副作用（无写库、无会话发起 / 续轮 /
+	 *  停止、无订阅 / 广播）；同一入参重复调用逐字节相同；跨 root 隔离（只读
+	 *  `root` 所属库）；blank root → 空结果（不进库解析）；查无该 session id 显式
+	 *  `Err`（与 `session_detail` 同口径）；按行直查（不读转录 / 轮行 / 快照表）。
+	 */
+	sessionToolSurface: (root: string, sessionId: string) => __TAURI_INVOKE<SessionToolInfo[]>("session_tool_surface", { root, sessionId }),
 };
 
 /* Types */
@@ -2746,6 +2755,20 @@ export type SessionSummary = {
 	 *  `session_preamble` 行填充）
 	 */
 	preamble: SessionPreambleInfo | null,
+};
+
+/**
+ *  会话工具面单查面的出线项，也是 `tool_surface` 投影的元素形状（同一事实单一
+ *  形状）：三字段是工具定义的引擎抽象键名（不按 provider 协议改名）；
+ *  `parameters` 为不透明 JSON（不裁剪、不改写）。不落库。
+ */
+export type SessionToolInfo = {
+	/**  工具名 */
+	name: string,
+	/**  工具描述原文 */
+	description: string,
+	/**  参数 JSON Schema 原文（不透明 JSON：不裁剪、不改写、不按协议改名） */
+	parameters: unknown,
 };
 
 /**  测试框架八值枚举（wire 串逐变体显式 rename 对位，声明序同 wire 序） */

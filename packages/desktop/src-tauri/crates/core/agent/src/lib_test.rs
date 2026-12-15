@@ -14,7 +14,7 @@ use crate::runner::{
 };
 use crate::session::{
     new_session_id, NewSessionRow, SessionPage, SessionPreambleInfo, SessionProvenance, SessionRow,
-    SessionStats, SessionSummary, TurnSummary,
+    SessionStats, SessionSummary, SessionToolInfo, TurnSummary,
 };
 use crate::state::{AgentRunState, RunStateMachine};
 use crate::steer::SteerRegistry;
@@ -357,6 +357,7 @@ fn 既有再导出面快照逐名可达_增补不挤掉既有词汇() {
         SessionRow,
         SessionStats,
         SessionSummary,
+        SessionToolInfo,
         TurnSummary,
     )> = None;
     let _port_word_shapes: Option<(Box<dyn SessionQuery>, Box<dyn SessionSink>, TurnOutcome)> =
@@ -696,4 +697,64 @@ fn crate根路径session_summary携带快照字段可组装() {
     let value = serde_json::to_value(&summary).expect("序列化成功");
     assert_eq!(value["preamble"]["savedAt"], serde_json::json!(9));
     assert_eq!(value["preamble"]["content"], serde_json::json!(""));
+}
+
+// ---------------------------------------------------------------------------
+// 本变更：`SessionToolInfo` 的 crate 根再导出（`design.md` 修改文件表 `lib.rs`：
+// `pub use session::{…}` 名单在 `SessionSummary` 与 `TurnSummary` 之间插入）
+// ---------------------------------------------------------------------------
+
+/// 正向：`crate::SessionToolInfo` 可构造且与 `crate::session::SessionToolInfo` 同一
+/// 类型；根路径值序列化线名与模块路径同形态；`lib.rs` 再导出名单名次恰在
+/// `SessionSummary` 之后、`TurnSummary` 之前（源码自证恰一处）。
+#[test]
+fn session_tool_info经crate根再导出_构造与同一性与名次() {
+    let via_root = SessionToolInfo {
+        name: "read".to_owned(),
+        description: "读取文件内容".to_owned(),
+        parameters: serde_json::json!({ "type": "object" }),
+    };
+    assert_eq!(via_root.name, "read", "三字段可读");
+
+    // 类型同一性：根路径值可传给形参为 `crate::session::SessionToolInfo` 的函数
+    fn take_module_path(tool: crate::session::SessionToolInfo) -> String {
+        tool.description
+    }
+    fn take_root_path(tool: SessionToolInfo) -> String {
+        tool.description
+    }
+    assert_eq!(
+        take_module_path(via_root.clone()),
+        take_root_path(via_root.clone()),
+        "根路径与模块路径为同一类型"
+    );
+
+    // 线名同形态（驼峰线面逐字）
+    let value = serde_json::to_value(&via_root).expect("序列化成功");
+    assert_eq!(value["name"], serde_json::json!("read"), "name 线名逐字");
+    assert_eq!(
+        value["parameters"],
+        serde_json::json!({ "type": "object" }),
+        "parameters 为不透明 JSON"
+    );
+
+    // 源码自证：再导出名单名次（`SessionSummary` 与 `TurnSummary` 之间恰一行）
+    let source = include_str!("lib.rs");
+    let start = source
+        .find("pub use session::{")
+        .expect("`pub use session::{` 再导出块在场");
+    let rest = &source[start..];
+    let block = &rest[..rest.find("};").expect("再导出块收口")];
+    assert_eq!(
+        block.matches("SessionToolInfo").count(),
+        1,
+        "SessionToolInfo 在再导出名单恰一处，实际块:\n{block}"
+    );
+    let summary_at = block.find("SessionSummary").expect("SessionSummary 在册");
+    let tool_at = block.find("SessionToolInfo").expect("SessionToolInfo 在册");
+    let turn_at = block.find("TurnSummary").expect("TurnSummary 在册");
+    assert!(
+        summary_at < tool_at && tool_at < turn_at,
+        "名次在 SessionSummary 与 TurnSummary 之间，实际块:\n{block}"
+    );
 }

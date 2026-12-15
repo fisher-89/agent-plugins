@@ -7847,3 +7847,680 @@ fn 锁面陈述只述两类生成物且零索引字面() {
 // ---------------------------------------------------------------------------
 // 本变更：`archi_matrix` 的登记字段 doc 注释补 `types`（零行为）
 // ---------------------------------------------------------------------------
+
+// ===========================================================================
+// 本变更：会话工具面的只读现算投影（`tool_surface`，DD2 / AC-1 – AC-5）
+// ===========================================================================
+
+/// evaluator 清单 prompt 夹具：真实 `## Check List` 表格文本（三列表头 + 两行），
+/// 沿 `sdk/loop_test.rs` 的 `finish_prompt()` 同型——`finish::parameters` 与
+/// `checklist_entries` 走真实实现，非替身。
+const SURFACE_CHECKLIST_PROMPT: &str =
+    "## Check List\n\n| ID | 检查项 | 判断依据 |\n|---|---|---|\n\
+     | C1 | 变更代码中无安全漏洞 | 检查注入面 |\n\
+     | C2 | 变更代码有对应测试 | 检查测试文件 |\n";
+
+/// 只有表头、零清单行的 prompt（空清单形态：`items[].id` 同样无 `enum`）。
+const SURFACE_HEADER_ONLY_PROMPT: &str =
+    "## Check List\n\n| ID | 检查项 | 判断依据 |\n|---|---|---|\n";
+
+/// provenance 矩阵：四臂（explore / archi / config / 兜底）+ change 各 role
+/// （proposal / dev-design / code-analyze / test-design / implement / code-review /
+/// acceptance × executor / evaluator，含 `implement/decision`）。
+const SURFACE_MATRIX: &[(&str, Option<&str>)] = &[
+    ("explore", None),
+    ("archi", None),
+    ("config", None),
+    ("debug", None),
+    ("change", Some("chg/proposal/executor/1")),
+    ("change", Some("chg/proposal/evaluator/1")),
+    ("change", Some("chg/dev-design/executor/1")),
+    ("change", Some("chg/dev-design/evaluator/1")),
+    ("change", Some("chg/code-analyze/executor/1")),
+    ("change", Some("chg/code-analyze/evaluator/1")),
+    ("change", Some("chg/test-design/executor/1")),
+    ("change", Some("chg/test-design/evaluator/1")),
+    ("change", Some("chg/implement/executor/1")),
+    ("change", Some("chg/implement/evaluator/1")),
+    ("change", Some("chg/implement/decision/1")),
+    ("change", Some("chg/code-review/executor/1")),
+    ("change", Some("chg/code-review/evaluator/1")),
+    ("change", Some("chg/acceptance/executor/1")),
+    ("change", Some("chg/acceptance/evaluator/1")),
+];
+
+/// `tool_surface` 入参形态底座。
+fn surface_provenance(source: &str, source_ref: Option<&str>) -> SessionProvenance {
+    SessionProvenance {
+        source: source.to_owned(),
+        source_ref: source_ref.map(str::to_owned),
+    }
+}
+
+/// 字面名清单转 owned 序列（与 `surface_names` 同类型，便于逐名断言）。
+fn owned_names(names: &[&str]) -> Vec<String> {
+    names.iter().map(|name| (*name).to_owned()).collect()
+}
+
+/// 投影的名字序列（项数 / 项序观测面）。
+fn surface_names(tools: &[agent::SessionToolInfo]) -> Vec<String> {
+    tools.iter().map(|tool| tool.name.clone()).collect()
+}
+
+/// 同一 `(provenance, prompt)` 的 `mount::definitions` 名字序列（同源对拍面）。
+fn mount_names(provenance: &SessionProvenance, prompt: &str) -> Vec<String> {
+    let injections = injections_of(&provenance.source, provenance.source_ref.as_deref());
+    crate::sdk::mount::definitions(&injections, prompt)
+        .expect("挂载清单装配应成功")
+        .into_iter()
+        .map(|mount| mount.definition.name)
+        .collect()
+}
+
+/// 投影逐项与 `mount::definitions` 的三字段逐字节对拍（项数 / 项序 / 两动态位）。
+fn assert_same_as_mounts(provenance: &SessionProvenance, prompt: &str) {
+    let tools = crate::tool_surface(provenance, prompt).expect("投影应成功");
+    let injections = injections_of(&provenance.source, provenance.source_ref.as_deref());
+    let mounts = crate::sdk::mount::definitions(&injections, prompt).expect("挂载清单装配应成功");
+    assert_eq!(
+        tools.len(),
+        mounts.len(),
+        "项数一致（provenance={provenance:?}，prompt={prompt:?}）"
+    );
+    for (tool, mount) in tools.iter().zip(mounts.iter()) {
+        assert_eq!(tool.name, mount.definition.name, "name 逐字节一致");
+        assert_eq!(
+            tool.description, mount.definition.description,
+            "description 原文逐字节一致（{}）",
+            tool.name
+        );
+        assert_eq!(
+            tool.parameters, mount.definition.parameters,
+            "parameters 全文深等一致（{}）",
+            tool.name
+        );
+    }
+}
+
+/// `compose.rs` 的 `fn tool_surface` 函数体切片（自函数头起至下一个 `\nfn `
+/// 收口，剔除注释行）——单源结构断言的观测面。
+fn tool_surface_body() -> String {
+    let source = include_str!("compose.rs");
+    let start = source
+        .find("fn tool_surface(")
+        .expect("fn tool_surface 定义在场");
+    let rest = &source[start..];
+    let body = rest.split("\nfn ").next().expect("函数体到下一个 fn 为止");
+    body.lines()
+        .filter(|line| !line.trim_start().starts_with("//"))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// 正向：explore 臂投影十项、每项恰三键、逐项三字段与挂载定义逐字节相等。
+#[test]
+fn tool_surface_explore单源正路径十项三字段与挂载定义逐字节相等() {
+    let provenance = surface_provenance("explore", None);
+    let tools = crate::tool_surface(&provenance, "").expect("explore 臂投影应成功");
+
+    assert_eq!(tools.len(), 10, "explore 臂恰十项");
+    assert_eq!(
+        surface_names(&tools),
+        owned_names(&[
+            "read",
+            "grep",
+            "glob",
+            "ls",
+            "edit",
+            "bash",
+            EXPLORE_NOTE_TOOL,
+            DB_TABLES_TOOL,
+            DB_QUERY_TOOL,
+            "ask_user_question",
+        ]),
+        "十项按 registry 序（write 移除）+ ask 位尾追加"
+    );
+    for tool in &tools {
+        let value = serde_json::to_value(tool).expect("投影项应可序列化");
+        let object = value.as_object().expect("投影项为对象");
+        assert_eq!(object.len(), 3, "每项恰三键（{}）", tool.name);
+        assert!(object.contains_key("name"), "name 键在场");
+        assert!(object.contains_key("description"), "description 键在场");
+        assert!(object.contains_key("parameters"), "parameters 键在场");
+    }
+    assert_same_as_mounts(&provenance, "");
+}
+
+/// 正向（参数化 provenance 矩阵）：四臂 + 兜底 + change 各 role 的投影名字序列
+/// 与 `mount::definitions` 逐名一致，项序取 registry 序而非注入清单书写序。
+#[test]
+fn tool_surface_四臂与兜底同源_名字序等于registry过滤序() {
+    for (source, source_ref) in SURFACE_MATRIX {
+        let provenance = surface_provenance(source, *source_ref);
+        let tools = crate::tool_surface(&provenance, "").expect("四臂 + 兜底均应成功");
+        assert_eq!(
+            surface_names(&tools),
+            mount_names(&provenance, ""),
+            "投影名字序列 == mount::definitions 名字序列（{source} / {source_ref:?}）"
+        );
+        assert_same_as_mounts(&provenance, "");
+    }
+
+    // 项序 = registry 序而非注入清单书写序：`dev-design/executor` 的
+    // `archi_matrix` 书写序（… check / contract / element / relation）≠ 输出序
+    let provenance = surface_provenance("change", Some("chg/dev-design/executor/1"));
+    let names = surface_names(&crate::tool_surface(&provenance, "").expect("投影应成功"));
+    let element = names
+        .iter()
+        .position(|name| name == crate::sdk::mount::ARCHI_ELEMENT_TOOL)
+        .expect("archi_element 在场");
+    let relation = names
+        .iter()
+        .position(|name| name == crate::sdk::mount::ARCHI_RELATION_TOOL)
+        .expect("archi_relation 在场");
+    let contract = names
+        .iter()
+        .position(|name| name == crate::sdk::mount::ARCHI_CONTRACT_TOOL)
+        .expect("archi_contract 在场");
+    assert!(
+        element < relation && relation < contract,
+        "项序为 registry 序（element → relation → contract），实际: {names:?}"
+    );
+    let written = super::archi_matrix("dev-design", "executor").expect("矩阵命中");
+    let written_contract = written
+        .iter()
+        .position(|name| *name == crate::sdk::mount::ARCHI_CONTRACT_TOOL)
+        .expect("书写序含 archi_contract");
+    let written_relation = written
+        .iter()
+        .position(|name| *name == crate::sdk::mount::ARCHI_RELATION_TOOL)
+        .expect("书写序含 archi_relation");
+    assert!(
+        written_contract < written_relation,
+        "注入清单书写序与本投影序不同（对照臂：contract 在 relation 之前）"
+    );
+}
+
+/// 异常（参数化 5 形态）：change 臂畸形 `source_ref` → fail-closed 兜底（七内建 +
+/// 两 DB + ask），零 archi 工具、零 `finish_step`，不 panic 不 Err。
+#[test]
+fn tool_surface_change畸形source_ref五形态兜底零archi零finish() {
+    for source_ref in [
+        None,
+        Some(""),
+        Some("c/x/y"),
+        Some("c/dev-design/executor/abc"),
+        Some("c//executor/1"),
+    ] {
+        let provenance = surface_provenance("change", source_ref);
+        let tools =
+            crate::tool_surface(&provenance, "").expect("畸形 source_ref fail-closed 不 Err");
+        let names = surface_names(&tools);
+
+        let mut expected = seven();
+        expected.push(DB_TABLES_TOOL.to_owned());
+        expected.push(DB_QUERY_TOOL.to_owned());
+        expected.push("ask_user_question".to_owned());
+        assert_eq!(
+            names, expected,
+            "七内建 + 两 DB + ask（source_ref={source_ref:?}）"
+        );
+        assert!(
+            names.iter().all(|name| !name.starts_with("archi_")),
+            "零 archi 工具（source_ref={source_ref:?}）"
+        );
+        assert!(
+            !names.iter().any(|name| name == "finish_step"),
+            "零 finish_step（source_ref={source_ref:?}）"
+        );
+    }
+}
+
+/// 异常：装配层 `Err` 原样直透——两调均以 `?` 透传（零 `unwrap_or*` / `.ok()` /
+/// `vec![]` 回退），挂载清单外名字的既有 `Err` 契约原样可传导，不静默回退为空面。
+#[test]
+fn tool_surface_装配err直透不静默回退空面() {
+    // 挂载清单外名字的既有 Err 契约（`mount::definitions` 侧，投影的 `Err` 源）
+    let injections = crate::sdk::mount::injected(&["read", "tool_surface_unknown"]);
+    let error =
+        crate::sdk::mount::definitions(&injections, "").expect_err("挂载清单外名字必须 Err");
+    assert!(
+        error.starts_with("注入面非法工具名: tool_surface_unknown（挂载清单外）"),
+        "既有 Err 文案原样可传导，实际: {error}"
+    );
+
+    // 投影函数体两调均以 `?` 透传
+    let body = tool_surface_body();
+    assert_eq!(
+        body.matches("assemble_injections(provenance)?").count(),
+        1,
+        "装配错以 `?` 直透"
+    );
+    assert_eq!(
+        body.matches("mount::definitions(&injections, prompt)?")
+            .count(),
+        1,
+        "挂载装配错以 `?` 直透"
+    );
+    for swallow in ["unwrap_or", ".ok()", ".unwrap(", ".expect(", "vec![]"] {
+        assert!(!body.contains(swallow), "投影不静默回退、不吞错：{swallow}");
+    }
+}
+
+/// 边界（源码自证）：`tool_surface` 实现体单源两调——零第二份名字清单 / 追加分支 /
+/// 档位 / 落库 / 文件读取。
+#[test]
+fn tool_surface_实现体单源两调零第二份清单() {
+    let source = include_str!("compose.rs");
+    assert_eq!(
+        source.matches("fn tool_surface(").count(),
+        1,
+        "`fn tool_surface` 定义恰一处"
+    );
+
+    let body = tool_surface_body();
+    assert_eq!(
+        body.matches("assemble_injections(").count(),
+        1,
+        "`assemble_injections` 恰一次调用"
+    );
+    assert_eq!(
+        body.matches("mount::definitions(").count(),
+        1,
+        "`mount::definitions` 恰一次调用"
+    );
+    assert_eq!(
+        body.matches("SessionToolInfo {").count(),
+        1,
+        "三字段映射恰一次"
+    );
+    for forbidden in [
+        "\"read\"",
+        "\"write\"",
+        "\"bash\"",
+        "TOOL_NAMES",
+        "ARCHI_",
+        "DB_TABLES_TOOL",
+        "DB_QUERY_TOOL",
+        "ask_user_question",
+        "finish_step",
+        "policy::allows",
+        "ToolTier",
+        "ToolExec",
+        "Store",
+        "WorkspaceStores",
+        "std::fs",
+        "read_to_string",
+        "stamp_",
+    ] {
+        assert!(
+            !body.contains(forbidden),
+            "投影实现体零第二份实现 / 零落库 / 零文件读取：{forbidden}"
+        );
+    }
+    for field in ["name:", "description:", "parameters:"] {
+        assert!(body.contains(field), "三字段映射逐项在场：{field}");
+    }
+}
+
+/// 边界（参数化 2 形态 · AC-4）：evaluator provenance 下 `finish_step` 在场且不含
+/// `items[].id.enum`（合法 JSON Schema）；带清单 prompt 时唯一差异是该 `enum`。
+#[test]
+fn tool_surface_prompt空串边界_evaluator清单id无enum且带prompt只多enum() {
+    let provenance = surface_provenance("change", Some("chg/dev-design/evaluator/1"));
+
+    let bare = crate::tool_surface(&provenance, "").expect("空串 prompt 投影应成功");
+    let finish = bare
+        .iter()
+        .find(|tool| tool.name == "finish_step")
+        .expect("evaluator 投影的 finish_step 在场");
+    let id_schema = &finish.parameters["properties"]["items"]["items"]["properties"]["id"];
+    assert!(
+        id_schema.is_object(),
+        "items[].id 为对象（合法 JSON Schema 形态）"
+    );
+    assert_eq!(
+        id_schema["type"],
+        serde_json::json!("string"),
+        "id 形态 type 为 string"
+    );
+    assert!(
+        id_schema["description"].is_string(),
+        "id 形态 description 在场"
+    );
+    assert!(
+        id_schema.get("enum").is_none(),
+        "空串 prompt：零 enum 键（空数组是非法 JSON Schema 形态）"
+    );
+
+    let with_prompt = crate::tool_surface(&provenance, SURFACE_CHECKLIST_PROMPT)
+        .expect("带清单 prompt 投影应成功");
+    let finish_with = with_prompt
+        .iter()
+        .find(|tool| tool.name == "finish_step")
+        .expect("finish_step 在场");
+    assert_eq!(
+        finish_with.parameters["properties"]["items"]["items"]["properties"]["id"]["enum"],
+        serde_json::json!(["C1", "C2"]),
+        "enum 由 prompt 清单 ID 派生"
+    );
+
+    // 唯一差异：id 下多出 enum（其余字段 / 其余项逐字节相同）
+    let mut patched = bare.clone();
+    let patched_finish = patched
+        .iter_mut()
+        .find(|tool| tool.name == "finish_step")
+        .expect("finish_step 在场");
+    patched_finish.parameters["properties"]["items"]["items"]["properties"]["id"]["enum"] =
+        serde_json::json!(["C1", "C2"]);
+    assert_eq!(
+        patched, with_prompt,
+        "两形态的唯一差异是 id 下多出 enum（其余项与其余字段零差异）"
+    );
+    assert_eq!(
+        surface_names(&bare),
+        surface_names(&with_prompt),
+        "项数与项序不受 prompt 影响"
+    );
+}
+
+/// 边界：`FinishSpec::Decision` 完全不吃 prompt——空串与带清单 prompt 两次结果
+/// 逐字节相同，`finish_step` 在场且无 `items[].id.enum` 差异。
+#[test]
+fn tool_surface_decision不吃prompt() {
+    let provenance = surface_provenance("change", Some("chg/implement/decision/1"));
+    let bare = crate::tool_surface(&provenance, "").expect("空串 prompt 投影应成功");
+    let with_prompt = crate::tool_surface(&provenance, SURFACE_CHECKLIST_PROMPT)
+        .expect("带清单 prompt 投影应成功");
+
+    assert_eq!(
+        serde_json::to_string(&bare).expect("序列化成功"),
+        serde_json::to_string(&with_prompt).expect("序列化成功"),
+        "decision 档位不吃 prompt（两次 Result 逐字节相同）"
+    );
+    let finish = bare
+        .iter()
+        .find(|tool| tool.name == "finish_step")
+        .expect("decision 形态的 finish_step 在场");
+    assert!(
+        finish.parameters["properties"]["items"].is_null(),
+        "decision 形态无 items 数组（因而无 items[].id.enum 差异）"
+    );
+    assert_eq!(
+        finish.parameters["properties"]["action"]["enum"],
+        serde_json::json!(["backtrack", "stop"]),
+        "两动作封闭集原样搬运"
+    );
+}
+
+/// 边界（AC-5）：`write` / `bash` 在 `Default` 语义下照常在场；每项键集恰三字段
+/// （零 tier / 可执行性字段）；`web_search` 名零在场；无 MCP 第二来源；零
+/// `policy::allows`。
+#[test]
+fn tool_surface_保真度边界_write与bash在场且零web_search零tier() {
+    for (source, source_ref) in [
+        ("debug", None),
+        ("archi", None),
+        ("change", Some("chg/implement/executor/1")),
+    ] {
+        let provenance = surface_provenance(source, source_ref);
+        let names = surface_names(&crate::tool_surface(&provenance, "").expect("投影应成功"));
+        assert!(
+            names.iter().any(|name| name == "write"),
+            "{source} 臂 write 照常在场"
+        );
+        assert!(
+            names.iter().any(|name| name == "bash"),
+            "{source} 臂 bash 照常在场"
+        );
+    }
+
+    for (source, source_ref) in SURFACE_MATRIX {
+        let provenance = surface_provenance(source, *source_ref);
+        let tools = crate::tool_surface(&provenance, "").expect("投影应成功");
+        for tool in &tools {
+            assert_ne!(
+                tool.name, "web_search",
+                "服务端工具不进客户端工具面（{source} / {source_ref:?}）"
+            );
+            let value = serde_json::to_value(tool).expect("投影项应可序列化");
+            let object = value.as_object().expect("投影项为对象");
+            let mut keys: Vec<&str> = object.keys().map(String::as_str).collect();
+            keys.sort_unstable();
+            assert_eq!(
+                keys,
+                vec!["description", "name", "parameters"],
+                "每项键集恰三字段（零 tier / 可执行性字段）：{}",
+                tool.name
+            );
+            assert!(
+                !object.contains_key("mcp"),
+                "sdk 无 MCP 第二来源字段：{}",
+                tool.name
+            );
+        }
+        let text = serde_json::to_string(&tools).expect("序列化成功");
+        assert!(
+            !text.contains("web_search") && !text.contains("\"mcp"),
+            "{source} 臂投影零 web_search / 零 mcp 来源"
+        );
+    }
+
+    assert!(
+        !tool_surface_body().contains("policy::allows"),
+        "投影内零 policy::allows（不判准入，tier 不入出线面）"
+    );
+}
+
+/// 边界（参数化）：空串来源兜底、`source_ref` 两形态等形、prompt 四形态（空串 /
+/// 超长 / 含 `\n\0` / 含 emoji）不渗入非 evaluator 项，evaluator 臂空清单 prompt
+/// 同样无 enum；五形态零 panic。
+#[test]
+fn tool_surface_空值与怪值边界_prompt四形态与source空串零panic() {
+    let blank_source = surface_provenance("", None);
+    let tools = crate::tool_surface(&blank_source, "").expect("空串来源兜底不 Err");
+    let mut expected = seven();
+    expected.push("ask_user_question".to_owned());
+    assert_eq!(
+        surface_names(&tools),
+        expected,
+        "空串来源 = 兜底臂（七内建 + ask）"
+    );
+    assert_eq!(
+        surface_names(
+            &crate::tool_surface(&surface_provenance("debug", Some("")), "")
+                .expect("Some(\"\") 同兜底")
+        ),
+        surface_names(
+            &crate::tool_surface(&surface_provenance("debug", None), "").expect("None 同兜底")
+        ),
+        "source_ref = Some(\"\") 与 None 同形"
+    );
+
+    let long_prompt = "中".repeat(1200);
+    let prompts = [
+        "",
+        long_prompt.as_str(),
+        "带\n\0空字节的 prompt",
+        "带 emoji 🎉 的 prompt",
+    ];
+
+    let non_evaluator = surface_provenance("change", Some("chg/dev-design/executor/1"));
+    let baseline =
+        serde_json::to_string(&crate::tool_surface(&non_evaluator, "").expect("基线投影"))
+            .expect("序列化成功");
+    for prompt in prompts {
+        let tools =
+            crate::tool_surface(&non_evaluator, prompt).expect("非 evaluator 臂任何 prompt 均成功");
+        assert_eq!(
+            serde_json::to_string(&tools).expect("序列化成功"),
+            baseline,
+            "prompt 不渗入其它项（{prompt:?}）"
+        );
+    }
+
+    let evaluator = surface_provenance("change", Some("chg/dev-design/evaluator/1"));
+    let bare = crate::tool_surface(&evaluator, "").expect("空串 prompt 投影应成功");
+    let header_only =
+        crate::tool_surface(&evaluator, SURFACE_HEADER_ONLY_PROMPT).expect("空清单 prompt 应成功");
+    assert_eq!(
+        serde_json::to_string(&bare).expect("序列化成功"),
+        serde_json::to_string(&header_only).expect("序列化成功"),
+        "空清单 prompt 与空串同形（同样无 enum）"
+    );
+    for prompt in prompts {
+        assert!(
+            crate::tool_surface(&evaluator, prompt).is_ok(),
+            "evaluator 臂 prompt 四形态零 panic（{prompt:?}）"
+        );
+    }
+}
+
+/// 边界（参数化 5 provenance）：纯函数 / 幂等——同一 `(provenance, prompt)` 连续
+/// 两次调用结果逐字段相等（零缓存 / 零时钟 / 零 IO）。
+#[test]
+fn tool_surface_纯函数幂等_五provenance各两次逐字段相等() {
+    for (source, source_ref) in [
+        ("explore", None),
+        ("archi", None),
+        ("config", None),
+        ("change", Some("chg/dev-design/executor/1")),
+        ("debug", None),
+    ] {
+        let provenance = surface_provenance(source, source_ref);
+        let first = crate::tool_surface(&provenance, "").expect("首次投影应成功");
+        let second = crate::tool_surface(&provenance, "").expect("再次投影应成功");
+        assert_eq!(
+            first, second,
+            "同一 (provenance, prompt) 两次调用逐字段相等（{source} / {source_ref:?}）"
+        );
+    }
+}
+
+/// 正向：项序与三字段搬运算术——投影名字序 = registry 过滤序（ask 尾追加、
+/// executor 无 `finish_step`），`parameters` 深层 JSON 原样搬运。
+#[test]
+fn tool_surface_项序与三字段搬运算术() {
+    let provenance = surface_provenance("change", Some("chg/dev-design/executor/1"));
+    let tools = crate::tool_surface(&provenance, "").expect("投影应成功");
+    let names = surface_names(&tools);
+
+    let injections = injections_of("change", Some("chg/dev-design/executor/1"));
+    let selected = injections.tools.clone().expect("change 臂名字清单在场");
+    let mut expected: Vec<String> = crate::sdk::mount::registry()
+        .iter()
+        .filter(|mount| selected.iter().any(|name| name == &mount.definition.name))
+        .map(|mount| mount.definition.name.clone())
+        .collect();
+    expected.push("ask_user_question".to_owned());
+    assert_eq!(
+        names, expected,
+        "投影项序 == registry 过滤序 + ask 位尾追加"
+    );
+    assert_eq!(
+        names.last().map(String::as_str),
+        Some("ask_user_question"),
+        "ask 位在末尾（ask 先 / finish 后追加规则）"
+    );
+    assert!(
+        !names.iter().any(|name| name == "finish_step"),
+        "executor 位无 finish_step"
+    );
+
+    let mounts = crate::sdk::mount::definitions(&injections, "").expect("挂载清单装配应成功");
+    for (tool, mount) in tools.iter().zip(mounts.iter()) {
+        assert_eq!(
+            serde_json::to_value(&tool.parameters).expect("序列化成功"),
+            serde_json::to_value(&mount.definition.parameters).expect("序列化成功"),
+            "parameters 深层 JSON 逐键相等（{}）",
+            tool.name
+        );
+        assert_eq!(
+            tool.description, mount.definition.description,
+            "description 原文（含中文）逐字搬运（{}）",
+            tool.name
+        );
+    }
+
+    // 深层结构在场：`properties` / `required` / 中文描述 / 数组 / null 型
+    let bash = tools
+        .iter()
+        .find(|tool| tool.name == "bash")
+        .expect("bash 项在场");
+    assert!(
+        bash.parameters["properties"]["command"].is_object(),
+        "properties 深层在场"
+    );
+    assert!(bash.parameters["required"].is_array(), "required 数组在场");
+
+    // archi 臂关系写工具的深层形态（`["string", "null"]` / `enum` 数组 / maxLength）
+    let archi =
+        crate::tool_surface(&surface_provenance("archi", None), "").expect("archi 投影应成功");
+    let relation = archi
+        .iter()
+        .find(|tool| tool.name == crate::sdk::mount::ARCHI_RELATION_TOOL)
+        .expect("archi_relation 项在场");
+    assert_eq!(
+        relation.parameters["properties"]["desc"]["type"],
+        serde_json::json!(["string", "null"]),
+        "可空型数组原样搬运"
+    );
+    assert!(
+        relation.parameters["properties"]["action"]["enum"].is_array(),
+        "enum 数组原样搬运"
+    );
+}
+
+/// 正向：返回值类型即 core 契约类型 `agent::SessionToolInfo`（编译锚 + 形态保持）。
+#[test]
+fn tool_surface_返回值类型即core契约类型() {
+    fn takes(tools: Vec<agent::SessionToolInfo>) -> Vec<agent::SessionToolInfo> {
+        tools
+    }
+    let provenance = surface_provenance("explore", None);
+    let tools = takes(crate::tool_surface(&provenance, "").expect("投影应成功"));
+
+    assert_eq!(tools.len(), 10, "返回元素类型 = agent::SessionToolInfo");
+    let first = &tools[0];
+    assert_eq!(first.name, "read", "三字段与 ToolMount.definition 同源映射");
+    assert!(!first.description.is_empty(), "description 为原文（非空）");
+    assert!(first.parameters.is_object(), "parameters 为不透明 JSON");
+}
+
+/// 回归锚：`fn tool_surface` 定义位于 `fn assemble_injections` 之后（不插队既有
+/// 函数）；矩阵九行命中数与既有装配面不变。
+#[test]
+fn tool_surface_定义位置锚_在assemble_injections之后且既有装配面不变() {
+    let source = include_str!("compose.rs");
+    let assemble_at = source
+        .find("fn assemble_injections(")
+        .expect("assemble_injections 在场");
+    let surface_at = source.find("fn tool_surface(").expect("tool_surface 在场");
+    let injected_at = source.find("fn injected(").expect("injected 在场");
+    assert!(
+        assemble_at < surface_at,
+        "fn tool_surface 位于 fn assemble_injections 之后"
+    );
+    assert!(
+        surface_at < injected_at,
+        "tool_surface 不插队既有函数（injected 仍在其后）"
+    );
+
+    let mut matched = 0;
+    for phase in [
+        "proposal",
+        "dev-design",
+        "code-analyze",
+        "test-design",
+        "implement",
+        "code-review",
+        "acceptance",
+    ] {
+        for role in ["executor", "evaluator", "decision"] {
+            if super::archi_matrix(phase, role).is_some() {
+                matched += 1;
+            }
+        }
+    }
+    assert_eq!(matched, 9, "矩阵恰九行命中（既有回归锚）");
+}

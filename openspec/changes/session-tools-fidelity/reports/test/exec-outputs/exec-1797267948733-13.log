@@ -1,0 +1,22 @@
+[32m01:05:50 (18516) INFO ProjectReader[39m Found 4 of 361 file(s) to be mutated.
+[32m01:05:50 (18516) INFO Instrumenter[39m Instrumented 4 source file(s) with 595 mutant(s)
+[32m01:05:50 (18516) INFO ConcurrencyTokenProvider[39m Creating 8 test runner process(es).
+[32m01:05:52 (18516) INFO DryRunExecutor[39m Starting initial test run (vitest test runner with "perTest" coverage analysis). This may take a while.
+[91m01:06:23 (18516) ERROR DryRunExecutor[39m One or more tests failed in the initial test run:
+	AgentSessionView：工具面抽屉形态（AC-10） 导出面与调用面零变更：零新增导出、经 ipc 代理、零 commands 直调、桶导出零改动
+		expected 2 to be 1 // Object.is equality
+[91m01:06:23 (18516) ERROR Stryker[39m There were failed tests in the initial test run.
+file:///D:/Projects/_worktrees/wps-claude-plugin/session-tools-fidelity/packages/desktop/node_modules/@stryker-mutator/core/dist/src/process/3-dry-run-executor.js:65
+                    throw new ConfigError('There were failed tests in the initial test run.');
+                          ^
+
+ConfigError: There were failed tests in the initial test run.
+    at DryRunExecutor.validateResultCompleted (file:///D:/Projects/_worktrees/wps-claude-plugin/session-tools-fidelity/packages/desktop/node_modules/@stryker-mutator/core/dist/src/process/3-dry-run-executor.js:65:27)
+    at DryRunExecutor.executeDryRun (file:///D:/Projects/_worktrees/wps-claude-plugin/session-tools-fidelity/packages/desktop/node_modules/@stryker-mutator/core/dist/src/process/3-dry-run-executor.js:100:14)
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at async WorkItem.execute (file:///D:/Projects/_worktrees/wps-claude-plugin/session-tools-fidelity/packages/desktop/node_modules/@stryker-mutator/core/dist/src/concurrent/pool.js:32:28)
+    at async file:///D:/Projects/_worktrees/wps-claude-plugin/session-tools-fidelity/packages/desktop/node_modules/@stryker-mutator/core/dist/src/concurrent/pool.js:69:13 {
+  innerError: undefined
+}
+
+Node.js v26.15.0

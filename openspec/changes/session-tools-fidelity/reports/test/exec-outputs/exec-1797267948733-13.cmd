@@ -1,0 +1,3 @@
+
+=== packages_desktop_vite-plus (vite-plus) · files=4 ===
+node "D:/Projects/_worktrees/wps-claude-plugin/session-tools-fidelity/packages/desktop/node_modules/@stryker-mutator/core/bin/stryker.js" run "D:/Projects/_worktrees/wps-claude-plugin/session-tools-fidelity/openspec/changes/session-tools-fidelity/reports/test/packages_desktop_vite-plus/mutation/mutation-stryker-seg-0.conf.json"

@@ -2,8 +2,8 @@ use serde_json::{json, Value};
 
 use crate::runner::AgentRunStatus;
 use crate::session::{
-    new_session_id, NewSessionRow, SessionPreambleInfo, SessionProvenance, SessionRow,
-    SessionStats, SessionSummary, TurnSummary,
+    new_session_id, NewSessionRow, SessionPage, SessionPreambleInfo, SessionProvenance, SessionRow,
+    SessionStats, SessionSummary, SessionToolInfo, TurnSummary,
 };
 
 /// 固定 provenance 底座。
@@ -792,5 +792,542 @@ fn session_summary_preamble字段块零skip_serializing_if() {
         lines[field_index].contains("Option<SessionPreambleInfo>"),
         "字段类型为可空快照 DTO，实际: {}",
         lines[field_index]
+    );
+}
+
+// ---------------------------------------------------------------------------
+// 本变更：`SessionToolInfo`（会话工具面单查面的出线项；`design.md` 类型定义表
+// 新增，契约面 `$defs.SessionToolInfo` 同名同形）
+// ---------------------------------------------------------------------------
+
+/// `SessionToolInfo` fixture：三字段齐全（`parameters` 为一段真实 JSON Schema）。
+fn tool_info(name: &str, description: &str, parameters: Value) -> SessionToolInfo {
+    SessionToolInfo {
+        name: name.to_owned(),
+        description: description.to_owned(),
+        parameters,
+    }
+}
+
+/// `session.rs` 源码全文（源码自证面）。
+fn session_source() -> String {
+    std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/session.rs"))
+        .expect("读取 session.rs")
+}
+
+/// 正向：线名与三字段——键集恰 `name` / `description` / `parameters`，序列化序 =
+/// 声明序，三值逐字，反向 `from_value` 往返逐字段相等。
+#[test]
+fn session_tool_info线名与三字段往返() {
+    let tool = tool_info(
+        "read",
+        "读取文件内容",
+        json!({
+            "type": "object",
+            "properties": { "path": { "type": "string" } },
+            "required": ["path"]
+        }),
+    );
+
+    let value = serde_json::to_value(&tool).expect("序列化成功");
+    let object = value.as_object().expect("对象");
+    assert_eq!(object.len(), 3, "恰三字段");
+    let mut keys: Vec<&str> = object.keys().map(String::as_str).collect();
+    keys.sort_unstable();
+    assert_eq!(
+        keys,
+        vec!["description", "name", "parameters"],
+        "键集恰三字段"
+    );
+    assert_eq!(value["name"], json!("read"), "name 逐字");
+    assert_eq!(
+        value["description"],
+        json!("读取文件内容"),
+        "description 逐字"
+    );
+    assert_eq!(value["parameters"], tool.parameters, "parameters 逐字");
+
+    // 序列化序 = 声明序（结构体直写文本，非映射序）
+    let text = serde_json::to_string(&tool).expect("序列化成功");
+    assert!(
+        text.starts_with("{\"name\":\"read\",\"description\":\"读取文件内容\",\"parameters\":"),
+        "三字段按声明序出线，实际: {text}"
+    );
+
+    let back: SessionToolInfo = serde_json::from_value(value).expect("反序列化成功");
+    assert_eq!(back, tool, "往返逐字段相等");
+}
+
+/// 异常（参数化 3 形态）：线名不改写——零 `input_schema` / `inputSchema` /
+/// `schema` 键；含别名键而无 `parameters` 键的线面对象 → `Err`（不静默折成 `{}`、
+/// 不从别名取值）；`parameters` 为任意 JSON 时照常取用。
+#[test]
+fn session_tool_info线名不改写_零别名键且别名不取数() {
+    let tool = tool_info("read", "读取文件内容", json!({ "type": "object" }));
+    let value = serde_json::to_value(&tool).expect("序列化成功");
+    let object = value.as_object().expect("对象");
+    for alias in ["input_schema", "inputSchema", "schema"] {
+        assert!(
+            !object.contains_key(alias),
+            "序列化产物零 {alias} 键（线名不按协议改名）"
+        );
+    }
+    let text = serde_json::to_string(&tool).expect("序列化成功");
+    for alias in ["input_schema", "inputSchema", "\"schema\""] {
+        assert!(!text.contains(alias), "线面文本零 {alias} 字样");
+    }
+
+    let aliased = json!({
+        "name": "read",
+        "description": "读取文件内容",
+        "input_schema": { "type": "object" }
+    });
+    assert!(
+        serde_json::from_value::<SessionToolInfo>(aliased).is_err(),
+        "别名键不致静默折成 {{}}，必须 Err"
+    );
+
+    for parameters in [
+        json!(null),
+        json!([]),
+        json!("schema"),
+        json!(7),
+        json!(true),
+    ] {
+        let tool = tool_info("read", "读取文件内容", parameters.clone());
+        let back: SessionToolInfo =
+            serde_json::from_value(serde_json::to_value(&tool).expect("序列化成功"))
+                .expect("反序列化成功");
+        assert_eq!(
+            back.parameters, parameters,
+            "任意 JSON 照常取用：{parameters}"
+        );
+    }
+}
+
+/// 异常（参数化 4 形态）：必填字段缺失 → 逐个 `Err`（不产半成品、不补缺省值）。
+#[test]
+fn session_tool_info必填字段缺失四形态均err() {
+    let cases = [
+        ("缺 name", json!({ "description": "d", "parameters": {} })),
+        ("缺 description", json!({ "name": "n", "parameters": {} })),
+        ("缺 parameters", json!({ "name": "n", "description": "d" })),
+        ("缺两字段", json!({ "name": "n" })),
+    ];
+    for (label, value) in cases {
+        assert!(
+            serde_json::from_value::<SessionToolInfo>(value).is_err(),
+            "形态「{label}」必须 Err（不产半成品、不补缺省值）"
+        );
+    }
+}
+
+/// 边界：多余未知键（`input_schema` / `extra`）被忽略（无 `deny_unknown_fields`），
+/// 三字段逐字相等；序列化输出不含多余键。
+#[test]
+fn session_tool_info多余字段忽略且输出不含多余键() {
+    let value = json!({
+        "name": "read",
+        "description": "读取文件内容",
+        "parameters": { "type": "object" },
+        "input_schema": { "type": "object" },
+        "extra": { "nested": [1, 2, 3] }
+    });
+    let tool: SessionToolInfo =
+        serde_json::from_value(value).expect("未知键忽略（无 deny_unknown_fields）");
+    assert_eq!(tool.name, "read", "name 逐字");
+    assert_eq!(tool.description, "读取文件内容", "description 逐字");
+    assert_eq!(
+        tool.parameters,
+        json!({ "type": "object" }),
+        "parameters 逐字"
+    );
+
+    let out = serde_json::to_value(&tool).expect("序列化成功");
+    let object = out.as_object().expect("对象");
+    assert_eq!(object.len(), 3, "输出不含多余键");
+    assert!(!object.contains_key("extra"), "extra 不回写");
+    assert!(!object.contains_key("input_schema"), "input_schema 不回写");
+}
+
+/// 边界（参数化 3×2 组合）：`name` 与 `description` 的空串 / 超长（>1000 chars）/
+/// 特殊字符（`\n` / `\0` / emoji）逐字往返、零截断、零规范化。
+#[test]
+fn session_tool_info字符串字段边界三形态往返零改写() {
+    let cases = [
+        ("空串", String::new()),
+        ("超长", format!("{}\n尾行", "中".repeat(1200))),
+        ("特殊字符", "首行\n\0空字节 🎉🚀\t制表\n".to_owned()),
+    ];
+    for (label, raw) in &cases {
+        for (field, tool) in [
+            ("name", tool_info(raw, "描述", json!({}))),
+            ("description", tool_info("read", raw, json!({}))),
+        ] {
+            let value = serde_json::to_value(&tool).expect("序列化成功");
+            let back: SessionToolInfo = serde_json::from_value(value).expect("反序列化成功");
+            assert_eq!(
+                &back.name, &tool.name,
+                "形态「{label}」/ 字段 {field} 往返逐字"
+            );
+            assert_eq!(
+                &back.description, &tool.description,
+                "形态「{label}」/ 字段 {field} 往返逐字"
+            );
+            assert_eq!(back.name.len(), tool.name.len(), "形态「{label}」零截断");
+            assert_eq!(
+                back.description.len(),
+                tool.description.len(),
+                "形态「{label}」零截断"
+            );
+        }
+    }
+    assert!(
+        "中".repeat(1200).chars().count() > 1000,
+        "超长形态越过 1000 chars 线"
+    );
+    let with_newline = tool_info("read", "首行\n次行", json!({}));
+    let back: SessionToolInfo =
+        serde_json::from_value(serde_json::to_value(&with_newline).expect("序列化成功"))
+            .expect("反序列化成功");
+    assert!(back.description.contains('\n'), "换行原样保留（零规范化）");
+}
+
+/// 边界（参数化 9 形态）：`parameters` 为不透明 JSON——不裁剪、不改写、不按协议
+/// 改名，`to_value` 逐字等于入参、`from_value` 往返相等。
+#[test]
+fn session_tool_info_parameters不透明json九形态保真() {
+    let cases: [(&str, Value); 9] = [
+        ("空对象", json!({})),
+        (
+            "完整 schema",
+            json!({
+                "type": "object",
+                "properties": { "path": { "type": "string", "description": "中文描述" } },
+                "required": ["path"],
+                "$defs": { "Local": { "type": "object" } }
+            }),
+        ),
+        ("空数组", json!([])),
+        ("数组", json!([{ "type": "string" }])),
+        ("字符串", json!("schema")),
+        ("数字", json!(7)),
+        ("布尔", json!(true)),
+        ("null", json!(null)),
+        (
+            "深层嵌套",
+            json!({ "a": { "b": { "c": [1, { "d": null }] } } }),
+        ),
+    ];
+    for (label, parameters) in cases {
+        let tool = tool_info("read", "读取文件内容", parameters.clone());
+        let value = serde_json::to_value(&tool).expect("序列化成功");
+        assert_eq!(
+            value["parameters"], parameters,
+            "形态「{label}」线面逐字等于入参（不裁剪不改写）"
+        );
+        let back: SessionToolInfo = serde_json::from_value(value).expect("反序列化成功");
+        assert_eq!(back.parameters, parameters, "形态「{label}」往返相等");
+    }
+}
+
+/// 边界：派生链与源码形态——`Clone` / `PartialEq` / `Debug` / `specta::Type` 可用；
+/// 源码自证 derive 链（含 `Type`、不含裸 `Eq`）、`camelCase` 属性、三字段各带 `///`
+/// doc、定义位于 `SessionPreambleInfo` 之后 `SessionSummary` 之前、零落库属性。
+#[test]
+fn session_tool_info派生链与源码形态() {
+    fn assert_type<T: specta::Type>() {}
+    assert_type::<SessionToolInfo>();
+
+    let tool = tool_info("read", "读取文件内容", json!({ "type": "object" }));
+    let cloned = tool.clone();
+    assert_eq!(cloned, tool, "Clone 后相等");
+    assert!(format!("{tool:?}").contains("read"), "Debug 可格式化");
+    assert_ne!(
+        tool,
+        tool_info("write", "读取文件内容", json!({ "type": "object" })),
+        "PartialEq 区分 name 差异"
+    );
+    assert_ne!(
+        tool,
+        tool_info("read", "覆写文件", json!({ "type": "object" })),
+        "PartialEq 区分 description 差异"
+    );
+    assert_ne!(
+        tool,
+        tool_info("read", "读取文件内容", json!({ "type": "string" })),
+        "PartialEq 区分 parameters 差异"
+    );
+
+    let source = session_source();
+    let lines: Vec<&str> = source.lines().collect();
+    let struct_at = lines
+        .iter()
+        .position(|line| line.trim() == "pub struct SessionToolInfo {")
+        .expect("SessionToolInfo 定义行在场");
+    let derive_at = lines[..struct_at]
+        .iter()
+        .rposition(|line| line.trim_start().starts_with("#[derive("))
+        .expect("derive 行在场");
+    let derive = lines[derive_at].trim();
+    let traits: Vec<&str> = derive
+        .trim_start_matches("#[derive(")
+        .trim_end_matches(")]")
+        .split(',')
+        .map(str::trim)
+        .collect();
+    for expected in [
+        "Debug",
+        "Clone",
+        "PartialEq",
+        "Serialize",
+        "Deserialize",
+        "Type",
+    ] {
+        assert!(
+            traits.contains(&expected),
+            "derive 链含 {expected}，实际: {traits:?}"
+        );
+    }
+    assert!(
+        !traits.contains(&"Eq"),
+        "derive 链不含裸 Eq（serde_json::Value 非 Eq），实际: {traits:?}"
+    );
+    assert!(
+        lines[struct_at - 1].contains("rename_all = \"camelCase\""),
+        "结构体带 camelCase 属性，实际: {}",
+        lines[struct_at - 1]
+    );
+
+    let end = struct_at
+        + lines[struct_at..]
+            .iter()
+            .position(|line| line.trim() == "}")
+            .expect("结构体收口行");
+    let block_lines = &lines[struct_at..=end];
+    for field in [
+        "pub name: String,",
+        "pub description: String,",
+        "pub parameters: serde_json::Value,",
+    ] {
+        let index = block_lines
+            .iter()
+            .position(|line| line.trim() == field)
+            .unwrap_or_else(|| panic!("字段行在场：{field}"));
+        assert!(
+            block_lines[index - 1].trim_start().starts_with("///"),
+            "字段 {field} 各带 /// doc，实际: {}",
+            block_lines[index - 1]
+        );
+    }
+
+    let block = block_lines.join("\n");
+    assert!(
+        !block.contains("native_model"),
+        "SessionToolInfo 零落库属性"
+    );
+    assert!(
+        !lines[derive_at..struct_at]
+            .iter()
+            .any(|line| line.contains("native_model")),
+        "属性区零落库标注"
+    );
+
+    let preamble_at = lines
+        .iter()
+        .position(|line| line.trim() == "pub struct SessionPreambleInfo {")
+        .expect("SessionPreambleInfo 在场");
+    let summary_at = lines
+        .iter()
+        .position(|line| line.trim() == "pub struct SessionSummary {")
+        .expect("SessionSummary 在场");
+    assert!(
+        preamble_at < struct_at && struct_at < summary_at,
+        "SessionToolInfo 位于 SessionPreambleInfo 之后、SessionSummary 之前"
+    );
+}
+
+/// 回归 + 新增断言：`SessionSummary` 线面键集仍 `row` / `stats` / `turns` /
+/// `preamble`（零工具面字段渗入）；`SessionRow` / `SessionStats` /
+/// `SessionPreambleInfo` 字段面零变更。
+#[test]
+fn session_summary与行与统计与快照字段面零变更_零工具面字段() {
+    let value = serde_json::to_value(summary_with(None)).expect("序列化成功");
+    let mut keys: Vec<&str> = value
+        .as_object()
+        .expect("对象")
+        .keys()
+        .map(String::as_str)
+        .collect();
+    keys.sort_unstable();
+    assert_eq!(
+        keys,
+        vec!["preamble", "row", "stats", "turns"],
+        "SessionSummary 线面键集零变更（无工具面字段）"
+    );
+    let text = serde_json::to_string(&summary_with(None)).expect("序列化成功");
+    assert!(
+        !text.contains("toolSurface")
+            && !text.contains("tool_surface")
+            && !text.contains("SessionToolInfo"),
+        "会话清单载荷零工具面字段"
+    );
+
+    let row = serde_json::to_value(full_row()).expect("序列化成功");
+    let mut row_keys: Vec<&str> = row
+        .as_object()
+        .expect("对象")
+        .keys()
+        .map(String::as_str)
+        .collect();
+    row_keys.sort_unstable();
+    assert_eq!(
+        row_keys,
+        vec![
+            "configSnapshot",
+            "createdAt",
+            "id",
+            "provenance",
+            "remoteSessionId",
+            "updatedAt"
+        ],
+        "SessionRow 键集零变更"
+    );
+    let stats = stats_value();
+    let mut stats_keys: Vec<&str> = stats
+        .as_object()
+        .expect("对象")
+        .keys()
+        .map(String::as_str)
+        .collect();
+    stats_keys.sort_unstable();
+    assert_eq!(
+        stats_keys,
+        vec![
+            "cacheCreationInputTokens",
+            "cachedInputTokens",
+            "inputTokens",
+            "outputTokens",
+            "totalDurationMs",
+            "turnCount"
+        ],
+        "SessionStats 键集零变更"
+    );
+    let preamble = serde_json::to_value(preamble_info()).expect("序列化成功");
+    let mut preamble_keys: Vec<&str> = preamble
+        .as_object()
+        .expect("对象")
+        .keys()
+        .map(String::as_str)
+        .collect();
+    preamble_keys.sort_unstable();
+    assert_eq!(
+        preamble_keys,
+        vec!["content", "savedAt"],
+        "SessionPreambleInfo 键集零变更"
+    );
+}
+
+/// 回归 + 新增断言：`SessionStats.turnCount` 必填缺失 → `Err`；其余五项缺席为
+/// `null` 而非 0（缺席不读成 0）。
+#[test]
+fn session_stats缺turn_count必填字段err且缺席为null非零() {
+    assert!(
+        serde_json::from_value::<SessionStats>(json!({
+            "totalDurationMs": null,
+            "inputTokens": null,
+            "outputTokens": null,
+            "cachedInputTokens": null,
+            "cacheCreationInputTokens": null
+        }))
+        .is_err(),
+        "turnCount 必填缺失 → Err"
+    );
+
+    let value = stats_value();
+    for key in [
+        "totalDurationMs",
+        "inputTokens",
+        "outputTokens",
+        "cachedInputTokens",
+        "cacheCreationInputTokens",
+    ] {
+        assert_eq!(value[key], Value::Null, "缺席为 null 而非 0：{key}");
+    }
+    assert_eq!(
+        value["turnCount"],
+        json!(0),
+        "turnCount 为 0 是显式值（与缺席可辨）"
+    );
+}
+
+/// 回归 + 新增断言：`SessionProvenance.source` 必填缺失 → `Err`；`sourceRef`
+/// 缺席（null）与有值两形态可辨且往返保真。
+#[test]
+fn session_provenance缺source必填字段err且source_ref两形态可辨() {
+    assert!(
+        serde_json::from_value::<SessionProvenance>(json!({ "sourceRef": null })).is_err(),
+        "source 必填缺失 → Err"
+    );
+
+    let absent = serde_json::to_value(provenance("debug", None)).expect("序列化成功");
+    assert_eq!(
+        absent,
+        json!({ "source": "debug", "sourceRef": null }),
+        "sourceRef 缺席呈 null 键而不省略"
+    );
+    let present = serde_json::to_value(provenance("change", Some("chg/dev-design/executor/1")))
+        .expect("序列化成功");
+    assert_eq!(
+        present["sourceRef"],
+        json!("chg/dev-design/executor/1"),
+        "有值形态逐字"
+    );
+    assert_ne!(
+        absent["sourceRef"], present["sourceRef"],
+        "缺席与有值两形态可辨"
+    );
+
+    let back_absent: SessionProvenance = serde_json::from_value(absent).expect("反序列化成功");
+    assert_eq!(back_absent.source_ref, None, "null 读回 None");
+    let back_present: SessionProvenance = serde_json::from_value(present).expect("反序列化成功");
+    assert_eq!(
+        back_present.source_ref.as_deref(),
+        Some("chg/dev-design/executor/1"),
+        "有值读回逐字"
+    );
+}
+
+/// 回归 + 新增断言：`SessionPage` 线面键集恰 `sessions` / `total`；缺任一必填键 →
+/// `Err`（`SessionPage.sessions` / `.total` 的既有反查断言由 `port_test.rs` 复跑承接）。
+#[test]
+fn session_page线面键集恰两键且缺任一必填err() {
+    let page = SessionPage {
+        sessions: Vec::new(),
+        total: 0,
+    };
+    let value = serde_json::to_value(&page).expect("序列化成功");
+    let mut keys: Vec<&str> = value
+        .as_object()
+        .expect("对象")
+        .keys()
+        .map(String::as_str)
+        .collect();
+    keys.sort_unstable();
+    assert_eq!(
+        keys,
+        vec!["sessions", "total"],
+        "线面键集恰 sessions / total"
+    );
+    let back: SessionPage = serde_json::from_value(value).expect("反序列化成功");
+    assert_eq!(back, page, "往返相等");
+
+    assert!(
+        serde_json::from_value::<SessionPage>(json!({ "total": 0 })).is_err(),
+        "缺 sessions → Err"
+    );
+    assert!(
+        serde_json::from_value::<SessionPage>(json!({ "sessions": [] })).is_err(),
+        "缺 total → Err"
     );
 }

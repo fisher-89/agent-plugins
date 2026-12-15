@@ -13,8 +13,8 @@ use tauri::{AppHandle, Manager, State};
 // 以 `::agent::` 显式消歧
 use ::agent::{
     AskRegistry, KernelOutput, ModelLevel, SessionCtx, SessionPage, SessionProvenance, SessionRef,
-    SessionStreamItem, SessionStreamRecvError, SessionStreamRegistry, SessionSummary, SteerMessage,
-    SteerRegistry, StopRegistry, TurnSummary,
+    SessionStreamItem, SessionStreamRecvError, SessionStreamRegistry, SessionSummary,
+    SessionToolInfo, SteerMessage, SteerRegistry, StopRegistry, TurnSummary,
 };
 use agent_runtime::compose_turn;
 use orchestration::port::AskPort;
@@ -466,6 +466,54 @@ fn session_detail_inner(
     agent_runtime::session_query(store)
         .find_session_detail(session_id)
         .map(Some)
+}
+
+/// 某会话的现算工具面（只读单查面）：按 `root` 寻址所属 workspace 库、按
+/// `session_id` 查会话行取其 provenance，现算 `tool_surface(provenance, "")`
+/// （`prompt` 恒空串）。只读、单次、无副作用（无写库、无会话发起 / 续轮 /
+/// 停止、无订阅 / 广播）；同一入参重复调用逐字节相同；跨 root 隔离（只读
+/// `root` 所属库）；blank root → 空结果（不进库解析）；查无该 session id 显式
+/// `Err`（与 `session_detail` 同口径）；按行直查（不读转录 / 轮行 / 快照表）。
+#[tauri::command]
+#[specta::specta]
+pub async fn session_tool_surface(
+    app: AppHandle,
+    root: String,
+    session_id: String,
+) -> Result<Vec<SessionToolInfo>, String> {
+    session_tool_surface_with(app, root, session_id).await
+}
+
+/// [`session_tool_surface`] 的泛型测试缝（冷开落阻塞池）。
+pub(crate) async fn session_tool_surface_with<R: tauri::Runtime>(
+    app: AppHandle<R>,
+    root: String,
+    session_id: String,
+) -> Result<Vec<SessionToolInfo>, String> {
+    store_task::run_store_task("会话工具面读取任务失败", app, move |stores| {
+        session_tool_surface_inner(stores, &root, &session_id)
+    })
+    .await
+}
+
+fn session_tool_surface_inner(
+    stores: &WorkspaceStores,
+    root: &str,
+    session_id: &str,
+) -> Result<Vec<SessionToolInfo>, String> {
+    if is_blank_root(root) {
+        return Ok(Vec::new());
+    }
+    let store = stores.for_root(root).map_err(|e| e.to_string())?;
+    let record = store
+        .find_session(session_id)
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| format!("会话不存在: id={session_id}"))?;
+    let provenance = SessionProvenance {
+        source: record.source,
+        source_ref: record.source_ref,
+    };
+    agent_runtime::tool_surface(&provenance, "")
 }
 
 /// 某 change 的 chat 会话清单（探测语义薄包装，三段：参数转换 → 内核分页查询

@@ -101,6 +101,7 @@ function summary(id: string, turnCount = 1): SessionSummary {
 /** 会话面（注入形态）：空态缺省 = 无会话 / 空消息 / 空事件 / 空链。 */
 function sessionState(overrides: Partial<UseAgentSessionState> = {}): UseAgentSessionState {
   return {
+    root: null,
     messages: [],
     events: [],
     session: null,

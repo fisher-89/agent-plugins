@@ -1,0 +1,68 @@
+$ pnpm run server:check && pnpm run bindings:export && pnpm run client:check
+$ cargo fmt --all --manifest-path src-tauri/Cargo.toml && cargo clippy --fix --allow-dirty --workspace --all-targets --manifest-path src-tauri/Cargo.toml
+    Checking foundation v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\session-tools-fidelity\packages\desktop\src-tauri\crates\core\foundation)
+    Checking agent v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\session-tools-fidelity\packages\desktop\src-tauri\crates\core\agent)
+    Checking notification v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\session-tools-fidelity\packages\desktop\src-tauri\crates\core\notification)
+   Compiling dev-team v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\session-tools-fidelity\packages\desktop\src-tauri)
+    Checking watch v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\session-tools-fidelity\packages\desktop\src-tauri\crates\infra\watch)
+    Checking specta-zod v0.0.4 (D:\Projects\_worktrees\wps-claude-plugin\session-tools-fidelity\packages\desktop\src-tauri\crates\tools\specta-zod-patched)
+   Compiling export-bindings v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\session-tools-fidelity\packages\desktop\src-tauri\crates\tools\export-bindings)
+    Checking archi v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\session-tools-fidelity\packages\desktop\src-tauri\crates\core\archi)
+    Checking config v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\session-tools-fidelity\packages\desktop\src-tauri\crates\core\config)
+    Checking exec v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\session-tools-fidelity\packages\desktop\src-tauri\crates\infra\exec)
+    Checking workflow v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\session-tools-fidelity\packages\desktop\src-tauri\crates\core\workflow)
+    Checking checks v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\session-tools-fidelity\packages\desktop\src-tauri\crates\core\checks)
+    Checking orchestration v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\session-tools-fidelity\packages\desktop\src-tauri\crates\core\orchestration)
+    Checking store v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\session-tools-fidelity\packages\desktop\src-tauri\crates\infra\store)
+    Checking vcs-runtime v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\session-tools-fidelity\packages\desktop\src-tauri\crates\infra\vcs)
+    Checking archi-runtime v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\session-tools-fidelity\packages\desktop\src-tauri\crates\infra\archi)
+    Checking checks-runtime v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\session-tools-fidelity\packages\desktop\src-tauri\crates\infra\checks)
+    Checking agent-runtime v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\session-tools-fidelity\packages\desktop\src-tauri\crates\infra\agent)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1m 52s
+$ cargo run --quiet -p export-bindings --manifest-path src-tauri/Cargo.toml && pnpm run bindings:zod-check
+[zod-bindings] degraded: agentStart.onEvent — channel: 非 JSON 可表达，跳过值校验
+[zod-bindings] degraded: agentSessionWatch.onEvent — channel: 非 JSON 可表达，跳过值校验
+[zod-bindings] degraded: changeFlowStart.onEvent — channel: 非 JSON 可表达，跳过值校验
+[zod-bindings] degraded: changeFlowWatch.onEvent — channel: 非 JSON 可表达，跳过值校验
+[zod-bindings] degraded: watchSubscribe.onEvent — channel: 非 JSON 可表达，跳过值校验
+[zod-bindings] degraded: notificationSubscribe.onEvent — channel: 非 JSON 可表达，跳过值校验
+[zod-bindings] degraded: updateDownload.onEvent — channel: 非 JSON 可表达，跳过值校验
+$ tsc --noEmit -p tsconfig.zod.json
+$ vp check --fix && knip
+[1m[31merror:[39m[0m Lint or type issues found
+x typescript(TS2741): Property 'root' is missing in type '{ messages: AgentUIMessage[]; events: never[]; session: null; chain: never[]; loading: false; running: false; error: null; sendMessage: Mock<Procedure>; stop: Mock<Procedure>; reset: Mock<...>; answer: Mock<...>; steer: Mock<...>; steering: false; }' but required in type 'UseAgentSessionState'.
+     ,-[src/components/agent/agent-session-view.test.tsx:875:5]
+ 874 |     messageProbes.last = null;
+ 875 |     injectedSession = {
+     :     ^^^^^^^^^^^^^^^
+ 876 |       messages: transcriptMessages(),
+     `----
+
+  x typescript(TS2322): Type '{ root?: string | null | undefined; messages: AgentUIMessage[]; events: AgentEvent[]; session: SessionSummary | null; chain: TurnSummary[]; ... 8 more ...; steering: boolean; }' is not assignable to type 'UseAgentSessionState'.
+     ,-[src/components/agent/agent-session-view.test.tsx:984:3]
+ 983 | function sessionState(overrides: Partial<UseAgentSessionState> = {}): UseAgentSessionState {
+ 984 |   return {
+     :   ^^^^^^
+ 985 |     messages: [],
+     `----
+
+  x typescript(TS2741): Property 'root' is missing in type '{ messages: never[]; events: never[]; session: null; chain: never[]; loading: false; running: false; error: null; sendMessage: Mock<Procedure>; stop: Mock<Procedure>; reset: Mock<...>; answer: Mock<...>; steer: Mock<...>; steering: false; }' but required in type 'UseAgentSessionState'.
+    ,-[src/components/agent/index.test.tsx:41:3]
+ 40 | function emptySession(): UseAgentSessionState {
+ 41 |   return {
+    :   ^^^^^^
+ 42 |     messages: [],
+    `----
+
+  x typescript(TS2322): Type '{ root?: string | null | undefined; messages: AgentUIMessage[]; events: AgentEvent[]; session: SessionSummary | null; chain: TurnSummary[]; ... 8 more ...; steering: boolean; }' is not assignable to type 'UseAgentSessionState'.
+     ,-[src/components/agent/session-panel.test.tsx:103:3]
+ 102 | function sessionState(overrides: Partial<UseAgentSessionState> = {}): UseAgentSessionState {
+ 103 |   return {
+     :   ^^^^^^
+ 104 |     messages: [],
+     `----
+
+Found 4 errors and 0 warnings in 300 files (1.7s, 16 threads)
+[1m[94mpass:[39m[0m Formatting completed for checked files [2m(2.6s)[0m
+[ELIFECYCLE] Command failed with exit code 1.
+[ELIFECYCLE] Command failed with exit code 1.

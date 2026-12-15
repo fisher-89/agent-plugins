@@ -192,6 +192,7 @@ const COMMAND_WRAPPERS: &[&str] = &[
     "updateDownload",
     "updateInstall",
     "getChangeTestReport",
+    "sessionToolSurface",
 ];
 
 /// 38 条命令的 IPC 命令名（snake_case，invoke 目标；补录口径同上）。
@@ -263,6 +264,7 @@ const COMMAND_NAMES: &[&str] = &[
     "update_download",
     "update_install",
     "get_change_test_report",
+    "session_tool_surface",
 ];
 
 /// 全部出线 DTO 类型名（产物 Types 段的 `export type` 全集）。
@@ -286,6 +288,7 @@ const DTO_TYPES: &[&str] = &[
     "SessionRow",
     "SessionStats",
     "SessionSummary",
+    "SessionToolInfo",
     "TurnSummary",
     "ArchiveGroup",
     "ArchiveOutcome",
@@ -1265,12 +1268,17 @@ fn command清单补录_app_environment后38条且既有锚点与在册命令保�
     // 其后补 agent_steer（50 → 51）；archi_relation（56 → 57）；通知域五条
     // （57 → 62）；补 get_default_agent_instance（62 → 63）；本变更再补更新域
     // 三命令（63 → 66，登记序即 all_commands! 末尾，既有前缀零位移）；
-    // 测试页签命令再补一条（66 → 67）
-    assert_eq!(COMMAND_NAMES.len(), 67, "命令清单累计补录（63 → 66 → 67）");
+    // 测试页签命令再补一条（66 → 67）；本变更补会话工具面单查命令（67 → 68，
+    // 登记序即 all_commands! 末尾，既有前缀零位移）
+    assert_eq!(
+        COMMAND_NAMES.len(),
+        68,
+        "命令清单累计补录（63 → 66 → 67 → 68）"
+    );
     assert_eq!(
         COMMAND_WRAPPERS.len(),
-        67,
-        "包装清单累计补录（63 → 66 → 67）"
+        68,
+        "包装清单累计补录（63 → 66 → 67 → 68）"
     );
     assert!(
         COMMAND_NAMES.contains(&"agent_steer"),
@@ -1283,13 +1291,25 @@ fn command清单补录_app_environment后38条且既有锚点与在册命令保�
     assert_eq!(COMMAND_NAMES.first(), Some(&"list_changes"));
     assert_eq!(
         COMMAND_NAMES.last(),
-        Some(&"get_change_test_report"),
-        "尾锚随测试页签命令后移（登记序末尾）"
+        Some(&"session_tool_surface"),
+        "尾锚随会话工具面单查命令后移（登记序末尾）"
     );
     assert_eq!(
         COMMAND_WRAPPERS.last(),
-        Some(&"getChangeTestReport"),
+        Some(&"sessionToolSurface"),
         "包装尾锚同式随动"
+    );
+    assert!(
+        COMMAND_NAMES.contains(&"get_change_test_report"),
+        "旧尾锚条目仍在册（不再是末条）"
+    );
+    assert!(
+        COMMAND_NAMES.contains(&"session_tool_surface"),
+        "invoke 名补录（session_tool_surface）"
+    );
+    assert!(
+        COMMAND_WRAPPERS.contains(&"sessionToolSurface"),
+        "包装名补录（sessionToolSurface）"
     );
     assert!(
         COMMAND_NAMES.contains(&"app_environment"),
@@ -1354,14 +1374,18 @@ fn command清单补录_app_environment后38条且既有锚点与在册命令保�
 fn dto类型清单零补录_条目数与首尾锚持衡() {
     assert_eq!(
         DTO_TYPES.len(),
-        123,
-        "清单 115 → 123：测试页签八出线类型进场"
+        124,
+        "清单 115 → 123 → 124：工具面出线类型进场"
     );
     assert_eq!(DTO_TYPES.first(), Some(&"ActivePhase"), "首锚持衡");
     assert_eq!(
         DTO_TYPES.last(),
         Some(&"FileCoverageView"),
         "尾锚随测试页签出线类型追加"
+    );
+    assert!(
+        DTO_TYPES.contains(&"SessionToolInfo"),
+        "本变更新出线类型在册（会话工具面单查项）"
     );
     assert!(
         DTO_TYPES.contains(&"NotificationPage"),
@@ -1960,15 +1984,20 @@ fn 登记面_新命令为清单末条且既有清单零遗漏() {
         "invoke 目标在产物中恰一次"
     );
 
-    // 清单末条随尾部追加随动：测试页签命令登记在更新域之后，
-    // `getChangeTestReport` 因而是末条（既有条目零位移——`appEnvironment` /
-    // `archiDrift` / `readFile` / `updateInstall` 仍在册且各恰一次，见上）
-    let index = content.find("getChangeTestReport:").expect("包装在场");
+    // 清单末条随尾部追加随动：会话工具面单查命令登记在测试页签命令之后，
+    // `sessionToolSurface` 因而是末条（既有条目零位移——`appEnvironment` /
+    // `archiDrift` / `readFile` / `updateInstall` / `getChangeTestReport`
+    // 仍在册且各恰一次，见上）
+    let index = content.find("sessionToolSurface:").expect("包装在场");
     let tail = &content[index..];
     let line_end = tail.find('\n').expect("包装行有换行");
     assert!(
         tail[line_end + 1..].starts_with("};"),
-        "getChangeTestReport 为清单末条（生成物中其后即对象收尾）"
+        "sessionToolSurface 为清单末条（生成物中其后即对象收尾）"
+    );
+    assert!(
+        content.contains("getChangeTestReport:"),
+        "旧末条 getChangeTestReport 仍在产物（不再是末条）"
     );
 
     // 清单是产物的子集：逐条命中（历史缺录的滞后债不在本变更范围）
@@ -2060,8 +2089,8 @@ fn archi命令族在册且既有条目零位移() {
     }
 
     // 尾部追加：新命令位于 `app_environment` 之后且序固定（通知域五条、默认
-    // 读取命令、更新域三命令与测试页签命令在本族之后按登记序追加，故尾部清单含
-    // 21 条）
+    // 读取命令、更新域三命令、测试页签命令与本变更的会话工具面单查命令在本族
+    // 之后按登记序追加，故尾部清单含 22 条）
     let tail_start = COMMAND_NAMES
         .iter()
         .position(|name| *name == "app_environment")
@@ -2091,6 +2120,7 @@ fn archi命令族在册且既有条目零位移() {
             "update_download",
             "update_install",
             "get_change_test_report",
+            "session_tool_surface",
         ],
         "archi 命令尾部追加（既有条目零位移）"
     );
@@ -2555,10 +2585,10 @@ fn 登记面_架构页会话清单命令在册() {
 /// 持衡（漏登记或重复登记即红）。
 #[test]
 fn 登记面_命令总数加三且两清单持衡() {
-    assert_eq!(COMMAND_NAMES.len(), 67, "累计补录后的命令总数（51 → 67）");
+    assert_eq!(COMMAND_NAMES.len(), 68, "累计补录后的命令总数（51 → 68）");
     assert_eq!(
         COMMAND_WRAPPERS.len(),
-        67,
+        68,
         "包装清单条目数与 invoke 清单持衡（一一对应）"
     );
 }
@@ -2707,12 +2737,12 @@ fn archi_drift登记面加一且尾锚随动() {
     );
     assert_eq!(
         COMMAND_NAMES.last(),
-        Some(&"get_change_test_report"),
-        "尾锚为测试页签命令（登记末尾）"
+        Some(&"session_tool_surface"),
+        "尾锚为会话工具面单查命令（登记末尾）"
     );
     assert_eq!(
         COMMAND_WRAPPERS.last(),
-        Some(&"getChangeTestReport"),
+        Some(&"sessionToolSurface"),
         "包装清单同序尾锚"
     );
     // 既有前缀零位移：前 57 条的尾锚仍是通用读命令
@@ -3026,20 +3056,20 @@ fn 登记面_三新命令在两清单与生成物各在册() {
 /// 尾锚随更新域三命令追加落到 `update_install`，既有 57 条前缀零位移。
 #[test]
 fn 登记面_总数五十且尾锚零位移() {
-    assert_eq!(COMMAND_NAMES.len(), 67, "命令清单总数 51 → 67");
+    assert_eq!(COMMAND_NAMES.len(), 68, "命令清单总数 51 → 68");
     assert_eq!(
         COMMAND_WRAPPERS.len(),
-        67,
+        68,
         "包装清单条目数与 invoke 清单持衡（一一对应）"
     );
     assert_eq!(
         COMMAND_NAMES.last(),
-        Some(&"get_change_test_report"),
-        "尾锚为测试页签命令（登记末尾）"
+        Some(&"session_tool_surface"),
+        "尾锚为会话工具面单查命令（登记末尾）"
     );
     assert_eq!(
         COMMAND_WRAPPERS.last(),
-        Some(&"getChangeTestReport"),
+        Some(&"sessionToolSurface"),
         "包装清单同序尾锚"
     );
     assert_eq!(
@@ -3771,12 +3801,12 @@ fn 文件树登记面尾锚零位移() {
     );
     assert_eq!(
         COMMAND_NAMES.last(),
-        Some(&"get_change_test_report"),
-        "全量尾锚随测试页签命令追加"
+        Some(&"session_tool_surface"),
+        "全量尾锚随会话工具面单查命令追加"
     );
     assert_eq!(
         COMMAND_WRAPPERS.last(),
-        Some(&"getChangeTestReport"),
+        Some(&"sessionToolSurface"),
         "包装清单全量尾锚同序"
     );
     // archi 段在清单中的相邻序：archi_file_tree 紧跟 archi_drift
@@ -4725,12 +4755,12 @@ fn 通知五命令按登记序追加且既有前缀零位移() {
     );
     assert_eq!(
         COMMAND_NAMES.last(),
-        Some(&"get_change_test_report"),
-        "测试页签命令为全清单末条"
+        Some(&"session_tool_surface"),
+        "会话工具面单查命令为全清单末条"
     );
     assert_eq!(
         COMMAND_WRAPPERS.last(),
-        Some(&"getChangeTestReport"),
+        Some(&"sessionToolSurface"),
         "包装尾锚同序"
     );
     assert_eq!(
@@ -5283,5 +5313,354 @@ fn 更新三命令zod表项就位() {
     assert!(
         content.contains("get \"onEvent\"() { return z.lazy(() => UpdateDownloadEventSchema); }"),
         "updateDownload 信封 schema 缺失"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// 本变更：`session_tool_surface` 命令与 `SessionToolInfo` 出线 DTO（AC-8）
+// ---------------------------------------------------------------------------
+
+/// 生成包装逐字：`sessionToolSurface: (root, sessionId) => __TAURI_INVOKE<
+/// SessionToolInfo[]>("session_tool_surface", { root, sessionId })`——命令名与
+/// 包装名在产物中各恰一次（零重复登记），三表键集与 `commands` 一致。
+#[test]
+fn session_tool_surface包装逐字且invoke目标恰一次() {
+    let _lock = lock();
+    let content = String::from_utf8(authoritative_snapshot()).expect("产物为 UTF-8 文本");
+
+    let expected_line = "sessionToolSurface: (root: string, sessionId: string) => \
+                         __TAURI_INVOKE<SessionToolInfo[]>(\"session_tool_surface\", \
+                         { root, sessionId }),";
+    assert!(
+        content.contains(expected_line),
+        "生成包装逐字（参数面 / 返回类型 / invoke 目标），期望行:\n{expected_line}"
+    );
+    assert_eq!(
+        content.matches("sessionToolSurface:").count(),
+        1,
+        "包装名在产物中恰一次（无重复登记）"
+    );
+    assert_eq!(
+        content.matches("\"session_tool_surface\"").count(),
+        1,
+        "invoke 目标在产物中恰一次"
+    );
+    assert!(
+        content.contains("getChangeTestReport:"),
+        "既有尾锚条目仍在产物（不再是末条）"
+    );
+}
+
+/// 正向：`SessionToolInfo` 类型段——三字段按声明序出线（`name` / `description`
+/// / `parameters`，无多余键），`parameters` 出线为 `unknown`（非 `Record` /
+/// `any` / `object`）。
+#[test]
+fn session_tool_info类型段三字段按声明序且parameters为unknown() {
+    let _lock = lock();
+    let content = String::from_utf8(authoritative_snapshot()).expect("产物为 UTF-8 文本");
+
+    let section = type_section(&content, "SessionToolInfo");
+    assert!(
+        section.starts_with("export type SessionToolInfo = {"),
+        "类型段起点为 `export type SessionToolInfo = {{`，实际:\n{section}"
+    );
+    assert_eq!(
+        field_names(&section),
+        vec!["name", "description", "parameters"],
+        "三字段按声明序（无多余键），实际段:\n{section}"
+    );
+    assert!(section.contains("name: string,"), "name 出线为 string");
+    assert!(
+        section.contains("description: string,"),
+        "description 出线为 string"
+    );
+    assert!(
+        section.contains("parameters: unknown,"),
+        "parameters 出线为 unknown（不透明 JSON）"
+    );
+    for forbidden in ["Record<string, unknown>", ": any,", ": object,"] {
+        assert!(
+            !section.contains(forbidden),
+            "parameters 不出线为 `{forbidden}`，实际段:\n{section}"
+        );
+    }
+}
+
+/// 边界（AC-7 出线面）：既有类型段零 diff——`SessionSummary` / `SessionRow` /
+/// `SessionPreambleInfo` 字段面逐字不变；`export type` 全集与 `DTO_TYPES` 一致
+/// （`SessionToolInfo` 在册）；`dto.ts` 的 `export type * from './generated/bindings';`
+/// 反向锚不变。
+#[test]
+fn session_tool_info进场后既有类型段零diff且dto全集一致() {
+    let _lock = lock();
+    let content = String::from_utf8(authoritative_snapshot()).expect("产物为 UTF-8 文本");
+
+    assert_eq!(
+        field_names(&type_section(&content, "SessionSummary")),
+        vec!["row", "stats", "turns", "preamble"],
+        "SessionSummary 四字段逐字不变"
+    );
+    assert_eq!(
+        field_names(&type_section(&content, "SessionRow")),
+        vec![
+            "id",
+            "remoteSessionId",
+            "configSnapshot",
+            "provenance",
+            "createdAt",
+            "updatedAt"
+        ],
+        "SessionRow 六字段逐字不变"
+    );
+    assert_eq!(
+        field_names(&type_section(&content, "SessionPreambleInfo")),
+        vec!["savedAt", "content"],
+        "SessionPreambleInfo 两字段逐字不变"
+    );
+
+    assert!(
+        DTO_TYPES.contains(&"SessionToolInfo"),
+        "`SessionToolInfo` 在 DTO_TYPES 在册（产物全集一致性的前提）"
+    );
+    for dto in DTO_TYPES {
+        assert!(
+            content.contains(&format!("export type {dto} =")),
+            "产物缺出线 DTO 类型 {dto}（清单与产物全集一致）"
+        );
+    }
+
+    let dto = fs::read_to_string(dto_shim_path()).expect("读取 dto.ts 应成功");
+    assert!(
+        dto.contains("export type * from './generated/bindings';"),
+        "dto.ts 的生成物反向锚不变"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// 本变更：`SessionToolInfoSchema` 与 `sessionToolSurface` 表项（AC-8 · zod 面）
+// ---------------------------------------------------------------------------
+
+/// `SessionToolInfoSchema` 段判据（篡改用例的断言体）：`z.strictObject` 包裹 +
+/// 三 getter 逐字。
+fn assert_session_tool_info_schema(section: &str) {
+    assert!(
+        section
+            .trim_start()
+            .starts_with("export const SessionToolInfoSchema = z.strictObject({"),
+        "SessionToolInfoSchema 应为 strictObject 包裹，实际: {section}"
+    );
+    for getter in [
+        "get name() { return z.string(); },",
+        "get description() { return z.string(); },",
+        "get parameters() { return z.unknown(); },",
+    ] {
+        assert!(
+            section.contains(getter),
+            "SessionToolInfoSchema 缺 getter：{getter}，实际: {section}"
+        );
+    }
+}
+
+/// `resultSchemas.sessionToolSurface` 表项判据（篡改用例的断言体）。
+fn assert_session_tool_surface_result_entry(section: &str) {
+    assert!(
+        section.contains(
+            "get \"sessionToolSurface\"() { return z.array(z.lazy(() => SessionToolInfoSchema)); },"
+        ),
+        "resultSchemas 缺 `sessionToolSurface` 数组表项，实际: {section}"
+    );
+}
+
+/// `argsSchemas` 某命令表状的连续若干行（表项观测面）。
+fn zod_args_entry(content: &str, command: &str) -> String {
+    let needle = format!("get \"{command}\"() {{ return z.strictObject({{");
+    let lines: Vec<&str> = content.lines().collect();
+    let at = lines
+        .iter()
+        .position(|line| line.contains(&needle))
+        .unwrap_or_else(|| panic!("argsSchemas 缺 {command} 表项"));
+    lines[at..(at + 5).min(lines.len())].join("\n")
+}
+
+/// 正向：`SessionToolInfoSchema` 定义恰一处且为 `z.strictObject` + 三 getter；
+/// `resultSchemas` 尾部数组表项逐字；`argsSchemas` 形参键序 `[root, sessionId]`
+/// 均为 `z.string()`；`channelArgs` 表项为空对象（无 Channel 形参）。
+#[test]
+fn zod镜像_session_tool_info_schema与表项形态() {
+    let _lock = lock();
+    let content = authoritative_zod_snapshot();
+
+    let schema = zod_section(&content, "SessionToolInfoSchema");
+    assert_session_tool_info_schema(&schema);
+    assert_eq!(
+        content
+            .matches("export const SessionToolInfoSchema = ")
+            .count(),
+        1,
+        "SessionToolInfoSchema 定义恰一处"
+    );
+
+    let result_section = zod_section(&content, "resultSchemas");
+    assert_session_tool_surface_result_entry(&result_section);
+    assert!(
+        result_section.contains("} as const;"),
+        "resultSchemas 表收口形态不变，实际尾段: {result_section}"
+    );
+
+    let args_entry = zod_args_entry(&content, "sessionToolSurface");
+    let root_at = args_entry
+        .find("\"root\": z.string(),")
+        .expect("形参 root 为 z.string()");
+    let session_at = args_entry
+        .find("\"sessionId\": z.string(),")
+        .expect("形参 sessionId 为 z.string()");
+    assert!(root_at < session_at, "形参键序 [root, sessionId]");
+
+    let channel_args = content
+        .split("export const channelArgs = {")
+        .nth(1)
+        .expect("channelArgs 表在场");
+    let channel_args = channel_args
+        .split("} as const;")
+        .next()
+        .expect("channelArgs 表收口");
+    let entry_at = channel_args
+        .find("get \"sessionToolSurface\"() { return {")
+        .expect("channelArgs 含 sessionToolSurface 表项");
+    let entry = channel_args[entry_at..]
+        .split("}; },")
+        .next()
+        .expect("表项收口");
+    assert!(
+        entry.trim_end().ends_with('{'),
+        "channelArgs 表项为空对象（无 Channel 形参），实际: {entry}"
+    );
+}
+
+/// 异常（参数化 3 形态）：`SessionToolInfoSchema` / `sessionToolSurface` 表项的
+/// 三种篡改各被断言抓且指认缺项（`RestoreOnDrop` 在 drop 时重导出恢复权威产物）。
+#[test]
+fn zod镜像_session_tool_info篡改三形态被断言抓且指认() {
+    let _lock = lock();
+    let _restore = RestoreOnDrop;
+    let content = authoritative_zod_snapshot();
+
+    // 形态一：删 resultSchemas 的 sessionToolSurface 数组表项
+    let without_entry = without_line(&content, "get \"sessionToolSurface\"() { return z.array(");
+    assert_ne!(without_entry, content, "前置：篡改生效");
+    let entry = zod_section(&without_entry, "resultSchemas");
+    let text = panic_text(|| assert_session_tool_surface_result_entry(&entry));
+    assert!(
+        text.contains("sessionToolSurface"),
+        "删表项的副本应被抓且指认，实际文案 {text:?}"
+    );
+
+    // 形态二：parameters 改成 z.string()
+    let schema = zod_section(&content, "SessionToolInfoSchema").replace(
+        "get parameters() { return z.unknown(); },",
+        "get parameters() { return z.string(); },",
+    );
+    let text = panic_text(|| assert_session_tool_info_schema(&schema));
+    assert!(
+        text.contains("get parameters() { return z.unknown(); },"),
+        "parameters 改成 z.string() 的副本应被抓且指认，实际文案 {text:?}"
+    );
+
+    // 形态三：z.array(z.lazy(...)) 改成 z.lazy(...)
+    let flattened = content.replace(
+        "get \"sessionToolSurface\"() { return z.array(z.lazy(() => SessionToolInfoSchema)); },",
+        "get \"sessionToolSurface\"() { return z.lazy(() => SessionToolInfoSchema); },",
+    );
+    assert_ne!(flattened, content, "前置：篡改生效");
+    let entry = zod_section(&flattened, "resultSchemas");
+    let text = panic_text(|| assert_session_tool_surface_result_entry(&entry));
+    assert!(
+        text.contains("sessionToolSurface") && text.contains("数组表项"),
+        "数组壳被拆的副本应被抓且指认缺项，实际文案 {text:?}"
+    );
+
+    // 纪律回归（既有断言复跑）：degraded( 恰 7 处、零禁用片段、不 import bindings.ts
+    // 由既有 `zod产物结构面` 类用例承接；此处补断言 zod 产物受重导出恢复
+    let restored = authoritative_zod_snapshot();
+    assert_eq!(
+        restored, content,
+        "重导出后 zod 产物恢复为权威内容（零手改残留）"
+    );
+}
+
+/// 产物中 `sessionToolSurface` 包装行的判据（篡改用例的断言体）。
+fn assert_session_tool_surface_wrapper(content: &str) {
+    assert!(
+        content.contains(
+            "sessionToolSurface: (root: string, sessionId: string) => \
+             __TAURI_INVOKE<SessionToolInfo[]>(\"session_tool_surface\", \
+             { root, sessionId }),"
+        ),
+        "产物缺 sessionToolSurface 包装行"
+    );
+}
+
+/// `SessionToolInfo` 类型段的 `parameters` 判据（篡改用例的断言体）。
+fn assert_session_tool_info_section(section: &str) {
+    assert!(
+        section.contains("parameters: unknown,"),
+        "SessionToolInfo 段缺 `parameters: unknown,`（不得出线为 Record / any / object），实际: {section}"
+    );
+}
+
+/// 产物中 `SessionToolInfo` 类型段的在场判据（篡改用例的断言体）。
+fn assert_session_tool_info_type(content: &str) {
+    assert!(
+        content.contains("export type SessionToolInfo ="),
+        "产物缺 `export type SessionToolInfo =`"
+    );
+}
+
+/// 异常（参数化 3 形态）：`bindings.ts` 侧包装行 / `parameters` 出线型 / 类型段整段
+/// 三种篡改各被断言抓且指认缺项；`RestoreOnDrop` 兜底重导出恢复权威产物，重导出
+/// 幂等。
+#[test]
+fn bindings产物_session_tool_info篡改三形态被断言抓且指认() {
+    let _lock = lock();
+    let _restore = RestoreOnDrop;
+    let content = String::from_utf8(authoritative_snapshot()).expect("产物为 UTF-8 文本");
+
+    // 形态一：删 `sessionToolSurface:` 包装行
+    let without_wrapper = without_line(&content, "sessionToolSurface:");
+    assert_ne!(without_wrapper, content, "前置：篡改生效");
+    let text = panic_text(|| assert_session_tool_surface_wrapper(&without_wrapper));
+    assert!(
+        text.contains("sessionToolSurface"),
+        "删包装行的副本应被抓且指认，实际文案 {text:?}"
+    );
+
+    // 形态二：把 parameters 改 string
+    let retyped = type_section(&content, "SessionToolInfo")
+        .replace("parameters: unknown,", "parameters: string,");
+    let text = panic_text(|| assert_session_tool_info_section(&retyped));
+    assert!(
+        text.contains("parameters: unknown,"),
+        "parameters 改 string 的副本应被抓且指认，实际文案 {text:?}"
+    );
+
+    // 形态三：删 `SessionToolInfo` 类型段整段
+    let start = content
+        .find("export type SessionToolInfo =")
+        .expect("类型段在场");
+    let end = content[start..]
+        .find("\nexport ")
+        .map_or(content.len(), |offset| start + offset);
+    let removed = format!("{}{}", &content[..start], &content[end..]);
+    let text = panic_text(|| assert_session_tool_info_type(&removed));
+    assert!(
+        text.contains("SessionToolInfo"),
+        "删整段的副本应被抓且指认，实际文案 {text:?}"
+    );
+
+    // 重导出恢复权威内容且幂等（既有 `bindings产物确定性_连续两次导出逐字节相等` 同判）
+    let restored = String::from_utf8(authoritative_snapshot()).expect("产物为 UTF-8 文本");
+    assert_eq!(
+        restored, content,
+        "重导出后 bindings.ts 恢复为权威内容（零手改残留）"
     );
 }

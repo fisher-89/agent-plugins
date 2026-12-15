@@ -25,7 +25,7 @@ pub use runner::{
 };
 pub use session::{
     new_session_id, NewSessionRow, SessionPage, SessionPreambleInfo, SessionProvenance, SessionRow,
-    SessionStats, SessionSummary, TurnSummary,
+    SessionStats, SessionSummary, SessionToolInfo, TurnSummary,
 };
 pub use state::{AgentRunState, RunStateMachine};
 pub use steer::{SteerMessage, SteerRegistry};
