@@ -1,0 +1,14 @@
+
+=== packages_desktop_vite-plus (vite-plus) · files=6 ===
+[32m21:52:16 (22244) INFO ProjectReader[39m Found 6 of 361 file(s) to be mutated.
+[32m21:52:16 (22244) INFO Instrumenter[39m Instrumented 6 source file(s) with 413 mutant(s)
+[32m21:52:16 (22244) INFO ConcurrencyTokenProvider[39m Creating 8 test runner process(es).
+[32m21:52:18 (22244) INFO DryRunExecutor[39m Starting initial test run (vitest test runner with "perTest" coverage analysis). This may take a while.
+[32m21:54:31 (22244) INFO DryRunExecutor[39m Initial test run succeeded. Ran 2902 tests in 2 minutes and 13 seconds (net 78428.59119999956 ms, overhead 54972.40880000044 ms).
+[32m21:59:55 (22244) INFO JsonReporter[39m Your report can be found at: file:///D:/Projects/_worktrees/wps-claude-plugin/archi-config-ignore-check-scope/openspec/changes/archi-config-ignore-check-scope/reports/test/packages_desktop_vite-plus/mutation/mutation-seg-0.json
+[32m21:59:55 (22244) INFO MutationTestExecutor[39m Done in 7 minutes and 39 seconds.
+
+=== packages_desktop_src-tauri_rust (rust) · files=60 ===
+Found 60 mutants to test
+60 mutants tested in 2m: 60 unviable
+ WARN No mutants were viable: perhaps there is a problem with building in a scratch directory. Look in mutants.out/log/* for more information.

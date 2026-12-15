@@ -23,7 +23,7 @@ use crate::report::write_report;
 /// 空报告（`clean`）。
 fn empty_report(timestamp: &str) -> ArchiDriftReport {
     ArchiDriftReport {
-        version: 4,
+        version: 5,
         timestamp: timestamp.to_owned(),
         root: "/tmp/workspace".to_owned(),
         change: Some("demo".to_owned()),
@@ -446,7 +446,7 @@ fn 内容往返含非空api_findings() {
     let back: ArchiDriftReport =
         serde_json::from_slice(&fs::read(&written).expect("读回失败")).expect("反序列化失败");
     assert_eq!(back.api_findings.len(), 0, "空槽位往返仍为空");
-    assert_eq!(back.version, 4, "版本 4 往返");
+    assert_eq!(back.version, 5, "版本 5 往返");
 
     // 形态二：非空槽位（三判据三种 category，occurrences 逐项）
     let mut filled = empty_report("2026-10-20T08:31:13Z");
@@ -513,7 +513,7 @@ fn 内容往返含非空api_findings() {
         back.api_findings[1].occurrences[1].line, 19,
         "occurrence 的行号保留"
     );
-    assert_eq!(back.version, 4, "版本号随报告往返");
+    assert_eq!(back.version, 5, "版本号随报告往返");
 
     // 落盘文本含契约槽位键（线面名 camelCase）
     let text = fs::read_to_string(&written).expect("读文本失败");
@@ -523,20 +523,20 @@ fn 内容往返含非空api_findings() {
     );
 }
 
-/// 边界（交接清单版本值面）：夹具按 `REPORT_VERSION = 4` 构造可编译，且序列化往返
+/// 边界（交接清单版本值面）：夹具按 `REPORT_VERSION = 5` 构造可编译，且序列化往返
 /// 成立（值面本身由 `drift/report.rs` 的常量单点裁定，此处只断言写下即读得回）。
 #[test]
 fn 夹具版本值面与序列化往返() {
     let temp = TempDir::new().expect("建临时目录失败");
     let report = empty_report("2026-10-20T08:31:12Z");
-    assert_eq!(report.version, 4, "夹具版本值与 REPORT_VERSION 同源");
+    assert_eq!(report.version, 5, "夹具版本值与 REPORT_VERSION 同源");
     let value = serde_json::to_value(&report).expect("序列化成功");
-    assert_eq!(value["version"], serde_json::json!(4), "线面版本为数字 4");
+    assert_eq!(value["version"], serde_json::json!(5), "线面版本为数字 5");
     let written = write_report(temp.path(), "demo", &report).expect("写盘成功");
     let text = fs::read_to_string(&written).expect("读文本失败");
-    assert!(text.contains("\"version\": 4"), "落盘文本版本为 4：{text}");
+    assert!(text.contains("\"version\": 5"), "落盘文本版本为 5：{text}");
     let back: ArchiDriftReport = serde_json::from_str(&text).expect("反序列化失败");
-    assert_eq!(back.version, 4, "读回版本仍为 4");
+    assert_eq!(back.version, 5, "读回版本仍为 5");
 }
 
 // ---------------------------------------------------------------------------
@@ -667,10 +667,10 @@ fn 读回面损坏与旧版本报文零垫片() {
     let archi_report = include_str!("../../../core/archi/src/drift/report.rs");
     assert_eq!(
         archi_report
-            .matches("pub(crate) const REPORT_VERSION: u32 = 4;")
+            .matches("pub(crate) const REPORT_VERSION: u32 = 5;")
             .count(),
         1,
-        "版本常量单点且值为 4"
+        "版本常量单点且值为 5"
     );
     assert!(
         !archi_report.contains("match report.version") && !archi_report.contains("match version"),

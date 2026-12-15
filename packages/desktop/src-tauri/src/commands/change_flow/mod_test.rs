@@ -2782,7 +2782,7 @@ async fn 基线绿走_initialize先于proposal_报告落baseline树() {
         report["scan"].get("changedFiles").is_none(),
         "`scan.changedFiles` 已随增量轴退役"
     );
-    assert_eq!(report["version"], 4, "报告版本 4");
+    assert_eq!(report["version"], 5, "报告版本 5");
 
     // PhaseRecord：initialize pass 在案（先于 proposal）
     let entries = store.list_phase_records(CHANGE).expect("读相位条目应成功");
@@ -6170,7 +6170,7 @@ async fn initialize的terminal一臂_门禁红即停且报告照落盘() {
     assert_eq!(reports.len(), 1, "红态也恰落一份报告（不半写）");
     let report: serde_json::Value =
         serde_json::from_slice(&fs::read(&reports[0]).expect("读报告")).expect("报告为 JSON");
-    assert_eq!(report["version"], 4, "报告版本 4");
+    assert_eq!(report["version"], 5, "报告版本 5");
     assert_eq!(report["status"], "errors", "门禁红 ⇒ status = errors");
     assert_eq!(report["change"], CHANGE, "change = change 名");
     assert!(

@@ -8,7 +8,7 @@ use std::path::Path;
 
 use archi::drift::report::{
     severity, ApiFindingSeverity, ArchiApiFinding, ArchiApiFindingKind, ArchiDriftEntry,
-    ArchiDriftKind, ArchiDriftOccurrence, ArchiDriftSuppressedEntry, ArchiSuppressVia,
+    ArchiDriftKind, ArchiDriftOccurrence, ArchiDriftSuppressedEntry,
 };
 use archi::drift::{check, CheckInput, Report};
 use foundation::cancel::CancelFlag;
@@ -311,9 +311,9 @@ fn drift_entry(
 
 /// 正向（AC-5 预算内口径）：五类条目槽位每项均带 `kind` + 主体 + `message`；漂移条目
 /// 另带 `occurrences`（`file` + `line`）；`suppressed` 每条带
-/// `from` / `to` / `via` / `reason` / `file` / `line`（不得退化为计数）。
+/// `kind` / `element` / `from` / `to` / `reason`（不得退化为计数）。
 #[test]
-fn 逐条给原因且抑制面带六字段() {
+fn 逐条给原因且抑制面带五字段() {
     let temp = healthy_root("per-item");
     let mut report = report_of(temp.path());
     report.warnings.push(drift_entry(
@@ -328,12 +328,11 @@ fn 逐条给原因且抑制面带六字段() {
         }],
     ));
     report.suppressed.push(ArchiDriftSuppressedEntry {
-        from: "App.Auth".to_owned(),
-        to: "App".to_owned(),
-        via: ArchiSuppressVia::Config,
+        kind: "undeclaredDependency".to_owned(),
+        element: None,
+        from: Some("App.Auth".to_owned()),
+        to: Some("App".to_owned()),
         reason: "夹具豁免理由".to_owned(),
-        file: None,
-        line: None,
     });
     let artifacts = artifacts_of(temp.path());
     let payload = check_problems(&report, &artifacts, None);
@@ -371,10 +370,16 @@ fn 逐条给原因且抑制面带六字段() {
     let suppressed = payload["suppressed"].as_array().expect("数组");
     assert_eq!(suppressed.len(), 1, "抑制面逐条保留（MUST NOT 退化为计数）");
     let entry = suppressed[0].as_object().expect("对象");
-    for key in ["from", "to", "via", "reason", "file", "line"] {
+    for key in ["kind", "element", "from", "to", "reason"] {
         assert!(entry.contains_key(key), "suppressed 每条带 {key}");
     }
-    assert_eq!(suppressed[0]["via"], "config", "豁免来源是线格式词");
+    for key in ["via", "file", "line"] {
+        assert!(!entry.contains_key(key), "suppressed 零旧字段 {key}");
+    }
+    assert_eq!(
+        suppressed[0]["kind"], "undeclaredDependency",
+        "被抑制的检查项是线格式词"
+    );
     assert_eq!(suppressed[0]["reason"], "夹具豁免理由", "理由逐字保留");
 }
 
@@ -582,4 +587,220 @@ fn 范围圈定并集语义与严格比较() {
         "短名不命中（前缀比较带段分隔符）"
     );
     assert_eq!(union["passed"], full["passed"], "范围不改判定");
+}
+
+// ---------------------------------------------------------------------------
+// 本变更（AC-6 / C9）：`suppressed` 范围过滤改三锚点（`from` / `to` / `element`）
+// ---------------------------------------------------------------------------
+
+/// 正向（AC-6 · 单元素锚点）：`suppressed` 只含单元素条目（`element = "App.Ghost"`、
+/// `from` / `to` 为 null）；`scope.elements` 命中即保留、不命中即剔除、`scope = None`
+/// 全量保留；范围过滤不改 `passed` / `status`（恒按全量判定）。
+#[test]
+fn 抑制面范围过滤单元素锚点() {
+    let temp = healthy_root("suppressed-scope-element");
+    let mut report = report_of(temp.path());
+    report.suppressed.push(ArchiDriftSuppressedEntry {
+        kind: "apiWithoutPath".to_owned(),
+        element: Some("App.Ghost".to_owned()),
+        from: None,
+        to: None,
+        reason: "存量".to_owned(),
+    });
+    let artifacts = artifacts_of(temp.path());
+
+    let full = check_problems(&report, &artifacts, None);
+    assert_eq!(
+        full["suppressed"].as_array().expect("数组").len(),
+        1,
+        "scope = None ⇒ 全量保留"
+    );
+
+    let hit = check_problems(
+        &report,
+        &artifacts,
+        Some(&CheckScope {
+            elements: vec!["App.Ghost".to_owned()],
+            files: Vec::new(),
+        }),
+    );
+    assert_eq!(
+        hit["suppressed"].as_array().expect("数组").len(),
+        1,
+        "elements 命中单元素锚点 ⇒ 保留"
+    );
+    assert_eq!(
+        hit["suppressed"][0]["element"], "App.Ghost",
+        "单元素锚点逐字"
+    );
+    assert_eq!(hit["passed"], full["passed"], "过滤不改 passed（恒按全量）");
+    assert_eq!(hit["status"], full["status"], "过滤不改 status（恒按全量）");
+
+    let miss = check_problems(
+        &report,
+        &artifacts,
+        Some(&CheckScope {
+            elements: vec!["Other.X".to_owned()],
+            files: Vec::new(),
+        }),
+    );
+    assert!(
+        miss["suppressed"].as_array().expect("数组").is_empty(),
+        "elements 不命中 ⇒ 剔除"
+    );
+    assert_eq!(miss["passed"], full["passed"], "剔除条目也不改 passed");
+}
+
+/// 正向（AC-6 · 成对锚点）：成对条目（`from` / `to` 有值、`element` 为 null）——
+/// `elements` 命中 `from` 或 `to`、含父前缀式匹配即保留；`files` 单独命中**不**保留
+/// suppressed（files 入参传空数组，`file` 字段已删）；三锚点皆 `Option`，null 不 panic。
+#[test]
+fn 抑制面范围过滤成对锚点() {
+    let temp = healthy_root("suppressed-scope-pair");
+    let mut report = report_of(temp.path());
+    report.suppressed.push(ArchiDriftSuppressedEntry {
+        kind: "undeclaredDependency".to_owned(),
+        element: None,
+        from: Some("App.Auth".to_owned()),
+        to: Some("App.Billing".to_owned()),
+        reason: "迁移期".to_owned(),
+    });
+    let artifacts = artifacts_of(temp.path());
+
+    for elements in [
+        vec!["App.Auth".to_owned()],
+        vec!["App.Billing".to_owned()],
+        vec!["App".to_owned()],
+    ] {
+        let payload = check_problems(
+            &report,
+            &artifacts,
+            Some(&CheckScope {
+                elements: elements.clone(),
+                files: Vec::new(),
+            }),
+        );
+        assert_eq!(
+            payload["suppressed"].as_array().expect("数组").len(),
+            1,
+            "elements = {elements:?} 命中 from / to / 父前缀 ⇒ 保留"
+        );
+    }
+
+    let by_files = check_problems(
+        &report,
+        &artifacts,
+        Some(&CheckScope {
+            elements: Vec::new(),
+            files: vec!["src/auth/".to_owned()],
+        }),
+    );
+    assert!(
+        by_files["suppressed"].as_array().expect("数组").is_empty(),
+        "`files` 单独命中不保留 suppressed（files 入参传空数组）"
+    );
+
+    let miss = check_problems(
+        &report,
+        &artifacts,
+        Some(&CheckScope {
+            elements: vec!["Other.X".to_owned()],
+            files: Vec::new(),
+        }),
+    );
+    assert!(
+        miss["suppressed"].as_array().expect("数组").is_empty(),
+        "三锚点皆不命中 ⇒ 剔除"
+    );
+    assert_eq!(miss["passed"], report.passed(), "结论恒按全量");
+
+    // 三锚点皆 None 的畸形条目：null 不 panic、不误命中
+    let mut nulls = report_of(temp.path());
+    nulls.suppressed.push(ArchiDriftSuppressedEntry {
+        kind: "globImport".to_owned(),
+        element: None,
+        from: None,
+        to: None,
+        reason: "畸形夹具".to_owned(),
+    });
+    let payload = check_problems(
+        &nulls,
+        &artifacts,
+        Some(&CheckScope {
+            elements: vec!["App.Auth".to_owned()],
+            files: Vec::new(),
+        }),
+    );
+    assert!(
+        payload["suppressed"].as_array().expect("数组").is_empty(),
+        "三锚点皆 null 不 panic 且不命中"
+    );
+}
+
+/// 回归（AC-6）：零留痕报告 ⇒ `suppressed: []`（键在场、零裁剪）；范围过滤不改条目档位
+/// ——分槽只按 `tier`（`apiMissing` 落 `apiErrors`、`docMissing` 落 `apiWarnings`），
+/// `severity` 与预算常量单点零改动。
+#[test]
+fn 零留痕报告空数组与分槽档位零改动() {
+    let temp = healthy_root("suppressed-empty");
+    let report = report_of(temp.path());
+    let artifacts = artifacts_of(temp.path());
+    let payload = check_problems(&report, &artifacts, None);
+    assert_eq!(
+        payload["suppressed"],
+        serde_json::json!([]),
+        "零留痕报告 ⇒ suppressed 为空数组（键在场）"
+    );
+
+    let mut with_api = report.clone();
+    with_api.api_findings.push(api_finding(
+        ArchiApiFindingKind::DocMissing,
+        ApiFindingSeverity::Warn,
+    ));
+    with_api.api_findings.push(api_finding(
+        ArchiApiFindingKind::ApiMissing,
+        ApiFindingSeverity::Error,
+    ));
+    let scoped = check_problems(
+        &with_api,
+        &artifacts,
+        Some(&CheckScope {
+            elements: vec!["App.Auth".to_owned()],
+            files: Vec::new(),
+        }),
+    );
+    let kinds_in = |slot: &str| -> Vec<String> {
+        scoped[slot]
+            .as_array()
+            .expect("数组")
+            .iter()
+            .map(|entry| entry["kind"].as_str().unwrap_or_default().to_owned())
+            .collect()
+    };
+    assert!(
+        kinds_in("apiErrors")
+            .iter()
+            .any(|kind| kind == "apiMissing"),
+        "error 档条目进 apiErrors：{:?}",
+        kinds_in("apiErrors")
+    );
+    assert!(
+        kinds_in("apiWarnings")
+            .iter()
+            .any(|kind| kind == "docMissing"),
+        "warn 档条目进 apiWarnings：{:?}",
+        kinds_in("apiWarnings")
+    );
+    assert!(
+        !kinds_in("apiWarnings")
+            .iter()
+            .any(|kind| kind == "apiMissing"),
+        "error 档不进 apiWarnings（分槽只按 tier）"
+    );
+    assert_eq!(
+        severity(ArchiApiFindingKind::ApiMissing, true),
+        ApiFindingSeverity::Error,
+        "severity 单点读数不变"
+    );
+    assert_eq!(CHECK_BUDGET_BYTES, 24 * 1024, "预算常量单点不变");
 }

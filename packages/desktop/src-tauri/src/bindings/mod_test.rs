@@ -365,7 +365,6 @@ const DTO_TYPES: &[&str] = &[
     "ArchiRelation",
     "ArchiRelationDetail",
     "ArchiScanReport",
-    "ArchiSuppressVia",
     "ArchiTopologyAsset",
     "ArchiUnresolvedFile",
     "EdgeMark",
@@ -1369,8 +1368,8 @@ fn command清单补录_app_environment后38条且既有锚点与在册命令保�
 fn dto类型清单零补录_条目数与首尾锚持衡() {
     assert_eq!(
         DTO_TYPES.len(),
-        121,
-        "清单 115 → 123 → 124 → 121：gate 类型下线"
+        120,
+        "清单 115 → 123 → 124 → 121 → 120：gate 类型下线、`ArchiSuppressVia` 退役"
     );
     assert_eq!(DTO_TYPES.first(), Some(&"ActivePhase"), "首锚持衡");
     assert_eq!(
@@ -2699,9 +2698,9 @@ fn 登记面_既有条目零位移() {
 const ARCHI_DRIFT_COMMAND: &str = "archi_drift";
 const ARCHI_DRIFT_WRAPPER: &str = "archiDrift";
 
-/// 架构漂移报告出线类型名（14 结构 / 词汇段 =
-/// 16 条；`Report` 短名经 `pub use` 别名出线为 `ArchiDriftReport`）。
-const ARCHI_DRIFT_DTO_TYPES: [&str; 12] = [
+/// 架构漂移报告出线类型名（11 条；`Report` 短名经 `pub use` 别名出线为
+/// `ArchiDriftReport`）。
+const ARCHI_DRIFT_DTO_TYPES: [&str; 11] = [
     "ArchiCheckStatus",
     "ArchiDriftEntry",
     "ArchiDriftKind",
@@ -2712,7 +2711,6 @@ const ARCHI_DRIFT_DTO_TYPES: [&str; 12] = [
     "ArchiExcludedFile",
     "ArchiMatchedElement",
     "ArchiScanReport",
-    "ArchiSuppressVia",
     "ArchiUnresolvedFile",
 ];
 

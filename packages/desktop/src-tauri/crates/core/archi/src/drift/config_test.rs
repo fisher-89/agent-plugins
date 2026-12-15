@@ -1,21 +1,18 @@
 //! `drift::config` 的单元测试：`<archi_dir>/config.json` 缺失即空配置、未知键
-//! 拒绝、`reason` 必填非空白、豁免粒度封闭为元素对（禁 glob / 禁不存在的 FQN）、
-//! `exclude` 条目形态、`pathRules.disabled` 的开关键（只收两值 + 缺省全开），以及
+//! 拒绝、`reason` 必填非空白、豁免粒度封闭为元素锚点（禁 glob / 禁不存在的 FQN）、
+//! `checks` 必填非空 + 封闭 21 值 + 形态 × arity 匹配、`exclude` 条目形态，以及
 //! 「经 `archi_config_path` 唯一合法定位」的证伪面。
 //!
 //! 零 mock：真实临时目录 + 真实 `foundation::layout::archi_config_path` + 真实
 //! `serde_json`（定位与解析即被测对象）。
 
-use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use foundation::layout::archi_config_path;
 
-use crate::drift::report::ArchiDriftKind;
-
-use super::config::{load_config, CheckConfig, ConfigError, PathRule, PathRules};
+use super::config::{load_config, load_config_classified, CheckConfig, ConfigError};
 
 // ---------------------------------------------------------------------------
 // 真实临时目录（本 crate 无 dev-dependency，故用 std 自建）
@@ -67,7 +64,7 @@ impl Drop for TempDir {
 }
 
 /// 模型内元素 FQN 全集（`check` 侧由 `dto::graph_view` 提供，本测试直构）。
-fn known() -> BTreeSet<String> {
+fn known() -> Vec<String> {
     ["App", "App.Auth", "App.Billing"]
         .into_iter()
         .map(str::to_owned)
@@ -76,7 +73,7 @@ fn known() -> BTreeSet<String> {
 
 /// 读配置（`known` 固定；错误面取人读文案）。
 fn load(root: &Path) -> Result<CheckConfig, String> {
-    load_config(root, &known()).map_err(|error| error.message())
+    load_config(root.to_str().expect("UTF-8"), &known())
 }
 
 // ---------------------------------------------------------------------------
@@ -117,12 +114,12 @@ fn 空对象与空文件() {
 fn 两键齐备逐值解析() {
     let temp = TempDir::new("both-keys");
     temp.write_config(
-        "{\n  \"ignore\": [{ \"from\": \"App\", \"to\": \"App.Auth\", \"reason\": \"迁移期\" }],\n  \"exclude\": [\"src/legacy/**\", \"src/gen/**\"]\n}\n",
+        "{\n  \"ignore\": [{ \"from\": \"App\", \"to\": \"App.Auth\", \"checks\": [\"undeclaredDependency\"], \"reason\": \"迁移期\" }],\n  \"exclude\": [\"src/legacy/**\", \"src/gen/**\"]\n}\n",
     );
     let config = load(temp.root()).expect("两键齐备合法");
     assert_eq!(config.ignore.len(), 1, "一条豁免");
-    assert_eq!(config.ignore[0].from, "App", "from 逐字");
-    assert_eq!(config.ignore[0].to, "App.Auth", "to 逐字");
+    assert_eq!(config.ignore[0].from.as_deref(), Some("App"), "from 逐字");
+    assert_eq!(config.ignore[0].to.as_deref(), Some("App.Auth"), "to 逐字");
     assert_eq!(config.ignore[0].reason, "迁移期", "reason 逐字");
     assert_eq!(
         config.exclude,
@@ -136,7 +133,7 @@ fn 两键齐备逐值解析() {
 fn 单键缺席() {
     let only_ignore = TempDir::new("only-ignore");
     only_ignore.write_config(
-        "{\n  \"ignore\": [{ \"from\": \"App\", \"to\": \"App.Auth\", \"reason\": \"迁移期\" }]\n}\n",
+        "{\n  \"ignore\": [{ \"from\": \"App\", \"to\": \"App.Auth\", \"checks\": [\"undeclaredDependency\"], \"reason\": \"迁移期\" }]\n}\n",
     );
     let config = load(only_ignore.root()).expect("单键合法");
     assert_eq!(config.ignore.len(), 1, "ignore 解析");
@@ -181,14 +178,16 @@ fn to缺失显式报错() {
 #[test]
 fn reason缺失或空白显式报错() {
     let missing = TempDir::new("missing-reason");
-    missing.write_config("{ \"ignore\": [{ \"from\": \"App\", \"to\": \"App.Auth\" }] }");
+    missing.write_config(
+        "{ \"ignore\": [{ \"from\": \"App\", \"to\": \"App.Auth\", \"checks\": [\"undeclaredDependency\"] }] }",
+    );
     let error = load(missing.root()).unwrap_err();
     assert!(error.contains("reason"), "文案指明 reason：{error}");
 
     for reason in ["\"\"", "\"   \"", "\"\\n\\t\""] {
         let temp = TempDir::new("blank-reason");
         temp.write_config(&format!(
-            "{{ \"ignore\": [{{ \"from\": \"App\", \"to\": \"App.Auth\", \"reason\": {reason} }}] }}"
+            "{{ \"ignore\": [{{ \"from\": \"App\", \"to\": \"App.Auth\", \"checks\": [\"undeclaredDependency\"], \"reason\": {reason} }}] }}"
         ));
         assert!(load(temp.root()).is_err(), "空白 reason {reason} 必须 Err");
     }
@@ -200,7 +199,7 @@ fn reason缺失或空白显式报错() {
 fn 非模型FQN显式报错() {
     let deleted = TempDir::new("deleted-fqn");
     deleted.write_config(
-        "{ \"ignore\": [{ \"from\": \"App.Deleted\", \"to\": \"App.Auth\", \"reason\": \"x\" }] }",
+        "{ \"ignore\": [{ \"from\": \"App.Deleted\", \"to\": \"App.Auth\", \"checks\": [\"undeclaredDependency\"], \"reason\": \"x\" }] }",
     );
     let error = load(deleted.root()).unwrap_err();
     assert!(error.contains("App.Deleted"), "文案指明该 FQN：{error}");
@@ -208,7 +207,7 @@ fn 非模型FQN显式报错() {
     for (from, to) in [("App", "src/**"), ("App.*", "App.Auth"), ("App", "**")] {
         let temp = TempDir::new("glob-fqn");
         temp.write_config(&format!(
-            "{{ \"ignore\": [{{ \"from\": \"{from}\", \"to\": \"{to}\", \"reason\": \"x\" }}] }}"
+            "{{ \"ignore\": [{{ \"from\": \"{from}\", \"to\": \"{to}\", \"checks\": [\"undeclaredDependency\"], \"reason\": \"x\" }}] }}"
         ));
         let error = load(temp.root()).unwrap_err();
         assert!(
@@ -338,7 +337,7 @@ fn 超大列表保序() {
     let mut ignore_entries: Vec<String> = Vec::new();
     for index in 0..100 {
         ignore_entries.push(format!(
-            "{{ \"from\": \"App\", \"to\": \"App.Auth\", \"reason\": \"豁免 {index}\" }}"
+            "{{ \"from\": \"App\", \"to\": \"App.Auth\", \"checks\": [\"undeclaredDependency\"], \"reason\": \"豁免 {index}\" }}"
         ));
     }
     let mut exclude_entries: Vec<String> = Vec::new();
@@ -368,7 +367,7 @@ fn 特殊字符原文保留() {
     let long_reason = format!("{}🎯", "长".repeat(1100));
     let temp = TempDir::new("special");
     temp.write_config(&format!(
-        "{{ \"ignore\": [{{ \"from\": \"App\", \"to\": \"App.Auth\", \"reason\": \"{long_reason}\" }}], \"exclude\": [\"src/🎯/**\"] }}"
+        "{{ \"ignore\": [{{ \"from\": \"App\", \"to\": \"App.Auth\", \"checks\": [\"undeclaredDependency\"], \"reason\": \"{long_reason}\" }}], \"exclude\": [\"src/🎯/**\"] }}"
     ));
     let config = load(temp.root()).expect("特殊字符合法");
     assert_eq!(config.ignore[0].reason, long_reason, "超长 reason 原文保留");
@@ -376,7 +375,7 @@ fn 特殊字符原文保留() {
 
     let nul = TempDir::new("nul-reason");
     nul.write_config(
-        "{ \"ignore\": [{ \"from\": \"App\", \"to\": \"App.Auth\", \"reason\": \"a\\u0000b\" }] }",
+        "{ \"ignore\": [{ \"from\": \"App\", \"to\": \"App.Auth\", \"checks\": [\"undeclaredDependency\"], \"reason\": \"a\\u0000b\" }] }",
     );
     let config = load(nul.root()).expect("NUL 转义合法");
     assert_eq!(config.ignore[0].reason, "a\u{0}b", "NUL 原样保留");
@@ -435,7 +434,7 @@ fn 产品源码零文件名字面量() {
 fn 确定性() {
     let temp = TempDir::new("determinism");
     temp.write_config(
-        "{\n  \"ignore\": [{ \"from\": \"App\", \"to\": \"App.Auth\", \"reason\": \"迁移期\" }],\n  \"exclude\": [\"src/legacy/**\", \"src/gen/**\"]\n}\n",
+        "{\n  \"ignore\": [{ \"from\": \"App\", \"to\": \"App.Auth\", \"checks\": [\"undeclaredDependency\"], \"reason\": \"迁移期\" }],\n  \"exclude\": [\"src/legacy/**\", \"src/gen/**\"]\n}\n",
     );
     let first = load(temp.root()).expect("合法");
     let second = load(temp.root()).expect("合法");
@@ -469,204 +468,169 @@ fn 根路径边界() {
 }
 
 // ---------------------------------------------------------------------------
-// `pathRules`：范围判据开关（减项——只关报告，不改归属）
+// 形状锚：两键封闭 + 两条契约生成类型的形状
 // ---------------------------------------------------------------------------
 
-/// 把一条 `pathRules.disabled` 条目写成配置 JSON（线面键名 `pathRules`）。
-fn path_rules_config(entries: &str) -> String {
-    format!("{{ \"pathRules\": {{ \"disabled\": [{entries}] }} }}\n")
-}
-
-/// 正向：第三键解析——`siblingOverlap` + 非空 reason ⇒ `Ok`，`path_rules.disabled` 逐值
-/// 相等（`reason` 已 trim）。
+/// 边界（形状锚）：`RawConfig` 两键（`ignore` / `exclude`）且 `deny_unknown_fields`
+/// 在案；`CheckConfig` 两键（`ignore: Vec<IgnoreRule>` / `exclude: Vec<String>`）且
+/// 旧第三键字面量零命中；`IgnoreRule` 扁平五字段。
 #[test]
-fn 范围开关一条合法逐值解析() {
-    let temp = TempDir::new("path-rules-one");
-    temp.write_config(&path_rules_config(
-        "{ \"rule\": \"siblingOverlap\", \"reason\": \"  迁移期  \" }",
-    ));
-    let config = load(temp.root()).expect("一条合法开关");
-    assert_eq!(
-        config.path_rules.disabled,
-        vec![PathRule {
-            rule: ArchiDriftKind::SiblingOverlap,
-            reason: "迁移期".to_owned(),
-        }],
-        "rule 逐值可读、reason 已 trim"
-    );
+fn 看护配置类型形状锚() {
+    let config = CheckConfig::default();
     assert!(
         config.ignore.is_empty() && config.exclude.is_empty(),
-        "另两键仍空"
+        "`CheckConfig::default()` 即空配置"
     );
-}
-
-/// 正向：两条范围判据同时配置 ⇒ 顺序保留、两条皆可读；`ignore` / `exclude` 两键共存
-/// 时既有断言逐条不变。
-#[test]
-fn 范围开关两条保序且与另两键共存() {
-    let temp = TempDir::new("path-rules-two");
-    temp.write_config(
-        "{ \"ignore\": [{ \"from\": \"App\", \"to\": \"App.Auth\", \"reason\": \"迁移期\" }],\
-         \"exclude\": [\"src/legacy/**\"],\
-         \"pathRules\": { \"disabled\": [\
-         { \"rule\": \"siblingOverlap\", \"reason\": \"A\" },\
-         { \"rule\": \"ancestorContainment\", \"reason\": \"B\" }] } }\n",
-    );
-    let config = load(temp.root()).expect("两规则 + 两键共存");
-    assert_eq!(
-        config.path_rules.disabled,
-        vec![
-            PathRule {
-                rule: ArchiDriftKind::SiblingOverlap,
-                reason: "A".to_owned(),
-            },
-            PathRule {
-                rule: ArchiDriftKind::AncestorContainment,
-                reason: "B".to_owned(),
-            },
-        ],
-        "写入序即读出序"
-    );
-    assert_eq!(config.ignore.len(), 1, "`ignore` 既有断言不变");
-    assert_eq!(config.exclude, vec!["src/legacy/**".to_owned()]);
-}
-
-/// 边界（缺省全开）：文件缺失 / `pathRules` 键省略 / `disabled = []` 三形态 ⇒ `disabled`
-/// 空表、`Ok`（减项语义：缺省即全开）。
-#[test]
-fn 范围开关缺省全开三形态() {
-    let missing = TempDir::new("path-rules-missing");
-    assert!(
-        load(missing.root())
-            .expect("缺失即空配置")
-            .path_rules
-            .disabled
-            .is_empty(),
-        "文件缺失 ⇒ 全开"
-    );
-
-    let omitted = TempDir::new("path-rules-omitted");
-    omitted.write_config("{ \"exclude\": [\"src/legacy/**\"] }\n");
-    assert!(
-        load(omitted.root())
-            .expect("键省略合法")
-            .path_rules
-            .disabled
-            .is_empty(),
-        "`pathRules` 省略 ⇒ 全开"
-    );
-
-    let empty = TempDir::new("path-rules-empty");
-    empty.write_config("{ \"pathRules\": { \"disabled\": [] } }\n");
-    assert!(
-        load(empty.root())
-            .expect("空数组合法")
-            .path_rules
-            .disabled
-            .is_empty(),
-        "`disabled = []` ⇒ 全开"
-    );
-}
-
-/// 异常（非法 `rule` 四值）：`noPath` / `ambiguousOwner` / 空串 / 大小写变体 ⇒ `Err`，
-/// 文案并列两个合法值。
-#[test]
-fn 范围开关非法rule四值显式报错() {
-    for invalid in ["noPath", "ambiguousOwner", "", "SiblingOverlap"] {
-        let temp = TempDir::new("path-rules-invalid-rule");
-        temp.write_config(&path_rules_config(&format!(
-            "{{ \"rule\": \"{invalid}\", \"reason\": \"r\" }}"
-        )));
-        let error = load(temp.root()).expect_err("非法 rule 应 Err");
-        assert!(
-            error.contains("siblingOverlap") && error.contains("ancestorContainment"),
-            "文案并列两个合法值（{invalid:?}）：{error}"
-        );
-        assert!(
-            error.contains("第 1 条"),
-            "文案指明第 N 条（{invalid:?}）：{error}"
-        );
-    }
-}
-
-/// 异常（`reason` 缺失 / 空白）：缺键、空串、纯空白三形态 ⇒ `Err`，文案指明第 N 条。
-#[test]
-fn 范围开关reason缺失或空白显式报错() {
-    for entry in [
-        "{ \"rule\": \"siblingOverlap\" }".to_owned(),
-        "{ \"rule\": \"siblingOverlap\", \"reason\": \"\" }".to_owned(),
-        "{ \"rule\": \"siblingOverlap\", \"reason\": \"   \" }".to_owned(),
-    ] {
-        let temp = TempDir::new("path-rules-reason");
-        temp.write_config(&path_rules_config(&entry));
-        let error = load(temp.root()).expect_err("缺 reason 应 Err");
-        assert!(
-            error.contains("第 1 条") && error.contains("reason"),
-            "文案指明第 N 条与 `reason`：{error}"
-        );
-    }
-}
-
-/// 异常（未知键三形态）：`pathRule` 拼错 / `rules` 换名 / 第三键条目内多余字段 ⇒ `Err`
-/// （`deny_unknown_fields` 保留，MUST NOT 静默忽略）。
-#[test]
-fn 范围开关未知键显式报错() {
-    let typo = TempDir::new("path-rules-typo");
-    typo.write_config("{ \"pathRule\": { \"disabled\": [] } }\n");
-    assert!(load(typo.root()).is_err(), "拼错键应 Err");
-
-    let renamed = TempDir::new("path-rules-renamed");
-    renamed.write_config("{ \"rules\": { \"disabled\": [] } }\n");
-    assert!(load(renamed.root()).is_err(), "换名键应 Err");
-
-    let extra = TempDir::new("path-rules-extra");
-    extra.write_config("{ \"pathRules\": { \"disabled\": [], \"rule\": [] } }\n");
-    assert!(load(extra.root()).is_err(), "第三键内多余字段应 Err");
-}
-
-/// 边界（形状锚）：`RawConfig` 三键（`ignore` / `exclude` / `path_rules`）且
-/// `deny_unknown_fields` 在案；`PathRules` 派生 `Debug / Clone / Default / PartialEq / Eq`
-/// 且 `Default` 为空 `disabled`；`PathRule` 恰两字段 `rule` / `reason`。
-#[test]
-fn 范围开关类型形状锚() {
-    assert!(
-        PathRules::default().disabled.is_empty(),
-        "`PathRules::default()` 即全开"
-    );
-    let rule = PathRule {
-        rule: ArchiDriftKind::AncestorContainment,
-        reason: "迁移期".to_owned(),
+    let rule = crate::IgnoreRule {
+        element: Some("App".to_owned()),
+        from: None,
+        to: None,
+        checks: vec!["noPath".to_owned()],
+        reason: "存量".to_owned(),
     };
     assert_eq!(rule.clone(), rule, "`Clone` + `PartialEq` 可用");
     assert!(!format!("{rule:?}").is_empty(), "`Debug` 可用");
 
     let source = include_str!("config.rs");
-    for field in [
-        "ignore: Vec<RawIgnoreRule>",
-        "exclude: Vec<String>",
-        "path_rules: RawPathRules",
-    ] {
-        assert!(source.contains(field), "`RawConfig` 三键之一：{field}");
+    for field in ["ignore: Vec<RawIgnoreRule>", "exclude: Vec<String>"] {
+        assert!(source.contains(field), "`RawConfig` 两键之一：{field}");
     }
     assert!(
         source.contains("#[serde(deny_unknown_fields)]"),
         "严格字段面保留"
     );
     assert!(
-        source.contains("pub struct PathRules") && source.contains("pub struct PathRule"),
-        "两个公开类型在场"
+        !source.contains("pathRules") && !source.contains("PathRule"),
+        "旧第三键随下线零残留"
     );
-    assert_eq!(
-        source.matches("ArchiDriftKind::SiblingOverlap").count(),
-        1,
-        "可关闭集只在 `parse_path_rules` 列一次（不造第二份词表）"
+    for field in ["element", "from", "to", "checks", "reason"] {
+        assert!(
+            source.contains(&format!(
+                "
+    {field}: Option<"
+            )),
+            "`RawIgnoreRule` 扁平五字段之一：{field}"
+        );
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 本变更（AC-1）：两键封闭 · 双形态 · checks 必填非空 · 21 值词表 · arity 匹配
+// ---------------------------------------------------------------------------
+
+/// 用给定 `known` 集读配置（空 known / 单值 known 等边界需要）。
+fn load_with(root: &Path, known: &[String]) -> Result<CheckConfig, String> {
+    load_config(root.to_str().expect("UTF-8"), known)
+}
+
+/// 异常（AC-1）：旧第三键 `pathRules` 与拼错键 `ignores` 均按未知字段 `Err`（外层包
+/// 「架构域配置解析失败（{path}）」）。
+#[test]
+fn 旧第三键与拼错键按未知字段拒绝() {
+    for content in [
+        "{\n  \"pathRules\": { \"disabled\": [] }\n}\n",
+        "{\n  \"ignores\": []\n}\n",
+        "{\n  \"ignore\": [],\n  \"exclude\": [],\n  \"extra\": 1\n}\n",
+    ] {
+        let temp = TempDir::new("unknown-key-two-keys");
+        temp.write_config(content);
+        let error = load(temp.root()).expect_err("未知键必须 Err");
+        assert!(
+            error.contains("架构域配置解析失败"),
+            "外层文案点明解析失败：{error}"
+        );
+        assert!(
+            error.contains("unknown field"),
+            "deny_unknown_fields 原文在文案内：{error}"
+        );
+    }
+}
+
+/// 正向（AC-1）：双形态正路径——单元素条目（`element`）与成对条目（`from` + `to`）
+/// 各自解析成扁平五字段，另一形态字段为 `None`，`checks` 原序保留。
+#[test]
+fn 双形态正路径() {
+    let temp = TempDir::new("two-forms");
+    temp.write_config(
+        "{\n  \"ignore\": [\n    { \"element\": \"App.Auth\", \"checks\": [\"noPath\", \"apiWithoutPath\"], \"reason\": \"存量\" },\n    { \"from\": \"App.Billing\", \"to\": \"App.Auth\", \"checks\": [\"undeclaredDependency\", \"unfulfilledDeclaration\"], \"reason\": \"迁移期\" }\n  ]\n}\n",
     );
+    let config = load(temp.root()).expect("双形态合法");
+    assert_eq!(config.ignore.len(), 2, "两条豁免");
+
+    let single = &config.ignore[0];
+    assert_eq!(single.element.as_deref(), Some("App.Auth"), "单元素锚点");
+    assert_eq!(single.from, None, "单元素条目的 from 为 null");
+    assert_eq!(single.to, None, "单元素条目的 to 为 null");
     assert_eq!(
-        source
-            .matches("ArchiDriftKind::AncestorContainment")
-            .count(),
-        1,
-        "两个可关闭判据各一处"
+        single.checks,
+        vec!["noPath".to_owned(), "apiWithoutPath".to_owned()],
+        "checks 原序保留"
+    );
+    assert_eq!(single.reason, "存量", "reason 逐字");
+
+    let pair = &config.ignore[1];
+    assert_eq!(pair.element, None, "成对条目的 element 为 null");
+    assert_eq!(pair.from.as_deref(), Some("App.Billing"), "from 逐字");
+    assert_eq!(pair.to.as_deref(), Some("App.Auth"), "to 逐字");
+    assert_eq!(
+        pair.checks,
+        vec![
+            "undeclaredDependency".to_owned(),
+            "unfulfilledDeclaration".to_owned()
+        ],
+        "checks 原序保留"
+    );
+    assert_eq!(pair.reason, "迁移期", "reason 逐字");
+}
+
+/// 边界（AC-1）：`root: &str` + `known: &[String]` 入参形态——空 `known` 切片 + 空
+/// `ignore` 合法，含锚点即 FQN `Err`；调用点一律经 `root.to_str()` 转 `&str` 并传
+/// `known` 切片（源码自证）。
+#[test]
+fn root与known入参与调用点随动() {
+    let temp = TempDir::new("known-empty");
+    temp.write_config("{ \"ignore\": [], \"exclude\": [] }");
+    let empty = load_with(temp.root(), &[]).expect("空 known + 空 ignore 合法");
+    assert_eq!(empty, CheckConfig::default(), "空配置形态");
+
+    let anchored = TempDir::new("known-empty-anchor");
+    anchored.write_config(
+        "{ \"ignore\": [{ \"element\": \"App.Auth\", \"checks\": [\"noPath\"], \"reason\": \"存量\" }] }",
+    );
+    let error = load_with(anchored.root(), &[]).expect_err("空 known 切片的锚点必按非模型 FQN 拒");
+    assert!(
+        error.contains("App.Auth") && error.contains("不是模型内元素 FQN"),
+        "文案点名该 FQN：{error}"
+    );
+
+    let drift_mod = include_str!("mod.rs");
+    assert!(
+        drift_mod.contains("to_str()") && drift_mod.contains("工作区根路径不是合法 UTF-8"),
+        "drift::check 的调用点经 root.to_str() 转 &str，非 UTF-8 回 CheckError::Config"
+    );
+    assert!(
+        drift_mod.contains("&known_list"),
+        "drift::check 以切片成员比对传 known 全集"
+    );
+    let resolve_source = include_str!("../resolve.rs");
+    assert!(
+        resolve_source.contains("crate::drift::config::load_config(config_root, &known)"),
+        "`resolve` 入口即 `&str` 根，直接与 `known` 切片一并传给 `load_config`"
+    );
+    for source in [include_str!("../relation.rs"), include_str!("../tree.rs")] {
+        assert!(
+            source.contains("load_config("),
+            "调用点经 config 单点读配置（MUST NOT 第二份解析）"
+        );
+        assert!(
+            source.contains("工作区根路径不是合法 UTF-8"),
+            "非 UTF-8 根路径回既有文案"
+        );
+    }
+    assert!(
+        include_str!("../lib.rs")
+            .contains("pub use drift::config::{load_config, CheckConfig, IgnoreRule};"),
+        "crate 根出口含 load_config 与两型"
     );
 }
 
@@ -681,7 +645,8 @@ fn 语法错与语义错分类可辨() {
     ] {
         let temp = TempDir::new(tag);
         temp.write_config(content);
-        let error = load_config(temp.root(), &known()).expect_err("语法错应 Err");
+        let error = load_config_classified(temp.root().to_str().expect("UTF-8"), &known())
+            .expect_err("语法错应 Err");
         match error {
             ConfigError::Syntax(message) => {
                 assert!(
@@ -705,7 +670,8 @@ fn 语法错与语义错分类可辨() {
     ] {
         let temp = TempDir::new(tag);
         temp.write_config(content);
-        let error = load_config(temp.root(), &known()).expect_err("语义错应 Err");
+        let error = load_config_classified(temp.root().to_str().expect("UTF-8"), &known())
+            .expect_err("语义错应 Err");
         match error {
             ConfigError::Invalid(message) => {
                 assert!(!message.is_empty(), "{tag} 文案非空：{message}");
@@ -713,4 +679,471 @@ fn 语法错与语义错分类可辨() {
             other => panic!("{tag} 期望 ConfigError::Invalid，实际：{other:?}"),
         }
     }
+}
+
+/// 异常（AC-1）：锚点形态互斥 / 补全——混写、缺 `to`、缺 `from`、三者皆无四例全 `Err`。
+#[test]
+fn 锚点形态互斥与补全报错() {
+    let cases: [(&str, &str); 4] = [
+        (
+            "{ \"ignore\": [{ \"element\": \"App.Auth\", \"from\": \"App.Billing\", \"to\": \"App.Auth\", \"checks\": [\"noPath\"], \"reason\": \"x\" }] }",
+            "混写",
+        ),
+        (
+            "{ \"ignore\": [{ \"element\": \"App.Auth\", \"from\": \"App.Billing\", \"checks\": [\"noPath\"], \"reason\": \"x\" }] }",
+            "混写",
+        ),
+        (
+            "{ \"ignore\": [{ \"from\": \"App.Billing\", \"checks\": [\"undeclaredDependency\"], \"reason\": \"x\" }] }",
+            "缺 `to`",
+        ),
+        (
+            "{ \"ignore\": [{ \"to\": \"App.Auth\", \"checks\": [\"undeclaredDependency\"], \"reason\": \"x\" }] }",
+            "缺 `from`",
+        ),
+    ];
+    for (content, needle) in cases {
+        let temp = TempDir::new("anchor-form");
+        temp.write_config(content);
+        let error = load(temp.root()).expect_err("锚点形态违例必须 Err");
+        assert!(
+            error.contains(needle) && error.contains("第 1 条"),
+            "文案点名第 1 条与成因（{needle}）：{error}"
+        );
+    }
+
+    let none = TempDir::new("anchor-none");
+    none.write_config("{ \"ignore\": [{ \"checks\": [\"noPath\"], \"reason\": \"x\" }] }");
+    let error = load(none.root()).expect_err("无锚点必须 Err");
+    assert!(
+        error.contains("缺锚点") && error.contains("`element`") && error.contains("`from`"),
+        "文案提示两种锚点写法：{error}"
+    );
+}
+
+/// 异常（AC-1）：`checks` 必填非空——缺 `checks` / `checks: []` / `checks: null` 三例全
+/// `Err`，文案说明缺省不是「全免」。
+#[test]
+fn checks必填非空报错() {
+    for (content, needle) in [
+        (
+            "{ \"ignore\": [{ \"from\": \"App.Billing\", \"to\": \"App.Auth\", \"reason\": \"迁移期\" }] }",
+            "缺 `checks`",
+        ),
+        (
+            "{ \"ignore\": [{ \"from\": \"App.Billing\", \"to\": \"App.Auth\", \"checks\": [], \"reason\": \"迁移期\" }] }",
+            "不得为空",
+        ),
+        (
+            "{ \"ignore\": [{ \"from\": \"App.Billing\", \"to\": \"App.Auth\", \"checks\": null, \"reason\": \"迁移期\" }] }",
+            "缺 `checks`",
+        ),
+    ] {
+        let temp = TempDir::new("checks-required");
+        temp.write_config(content);
+        let error = load(temp.root()).expect_err("checks 缺 / 空 / null 必须 Err");
+        assert!(
+            error.contains(needle) && error.contains("第 1 条"),
+            "文案点名第 1 条与成因（{needle}）：{error}"
+        );
+        assert!(
+            error.contains("全免") || error.contains("至少列出一项"),
+            "文案说明缺省不是「全免」：{error}"
+        );
+    }
+}
+
+/// 边界（AC-1）：`reason` 含换行 / emoji 且非空白 ⇒ `Ok` 且原文保留；两端空白被 trim。
+#[test]
+fn reason含换行与emoji原文保留() {
+    let temp = TempDir::new("reason-emoji");
+    temp.write_config(
+        "{ \"ignore\": [{ \"element\": \"App.Auth\", \"checks\": [\"noPath\"], \"reason\": \"原因\\n第二行 🎯\" }] }",
+    );
+    let config = load(temp.root()).expect("非空白 reason 合法");
+    assert_eq!(
+        config.ignore[0].reason, "原因\n第二行 🎯",
+        "含换行与 emoji 的 reason 原文保留"
+    );
+
+    let padded = TempDir::new("reason-padded");
+    padded.write_config(
+        "{ \"ignore\": [{ \"element\": \"App.Auth\", \"checks\": [\"noPath\"], \"reason\": \"  迁移期  \" }] }",
+    );
+    let config = load(padded.root()).expect("两端空白合法");
+    assert_eq!(config.ignore[0].reason, "迁移期", "两端空白被 trim");
+}
+
+/// 异常（AC-1）：单元素锚点的 FQN 封闭——非模型内 FQN、glob 形态、空串、含换行 /
+/// emoji 的非 FQN 一律 `Err`；成对锚点的 glob 形态同拒。
+#[test]
+fn 单元素锚点FQN与glob拒绝() {
+    for element in [
+        "App.Ghost",
+        "src/legacy/**",
+        "App.*",
+        "",
+        "App\\nAuth",
+        "App.🎯",
+    ] {
+        let temp = TempDir::new("element-fqn");
+        temp.write_config(&format!(
+            "{{ \"ignore\": [{{ \"element\": \"{element}\", \"checks\": [\"noPath\"], \"reason\": \"存量\" }}] }}"
+        ));
+        let error = load(temp.root()).expect_err("非模型内 FQN 必须 Err");
+        assert!(
+            error.contains("`element` 不是模型内元素 FQN"),
+            "文案点名 element 侧（{element:?}）：{error}"
+        );
+        assert!(
+            error.contains("glob 形态被拒"),
+            "文案说明 glob 被拒（{element:?}）：{error}"
+        );
+    }
+
+    let pair_glob = TempDir::new("pair-glob");
+    pair_glob.write_config(
+        "{ \"ignore\": [{ \"from\": \"src/legacy/**\", \"to\": \"App.Auth\", \"checks\": [\"undeclaredDependency\"], \"reason\": \"迁移期\" }] }",
+    );
+    let error = load(pair_glob.root()).expect_err("glob 形态的 from 必须 Err");
+    assert!(
+        error.contains("`from` 不是模型内元素 FQN") && error.contains("src/legacy/**"),
+        "文案点名 from 侧：{error}"
+    );
+
+    let to_glob = TempDir::new("to-glob");
+    to_glob.write_config(
+        "{ \"ignore\": [{ \"from\": \"App.Billing\", \"to\": \"src/legacy/**\", \"checks\": [\"undeclaredDependency\"], \"reason\": \"迁移期\" }] }",
+    );
+    let error = load(to_glob.root()).expect_err("glob 形态的 to 必须 Err");
+    assert!(
+        error.contains("`to` 不是模型内元素 FQN"),
+        "文案点名 to 侧：{error}"
+    );
+}
+
+/// 21 值词表（`ArchiDriftKind::ALL` 十值 + `ArchiApiFindingKind::ALL` 十一值，顺序固定
+/// 不去重）——未知项文案并列全部合法值的取数面。
+fn check_words() -> Vec<String> {
+    let mut words: Vec<String> = crate::drift::report::ArchiDriftKind::ALL
+        .iter()
+        .map(|kind| kind.as_str().to_owned())
+        .collect();
+    words.extend(
+        crate::drift::report::ArchiApiFindingKind::ALL
+            .iter()
+            .map(|kind| kind.as_str().to_owned()),
+    );
+    words
+}
+
+/// 异常（AC-1）：未知检查项（拼错 / 空串 / 下划线形态）⇒ `Err` 且文案并列**全部 21 个
+/// 合法值**。
+#[test]
+fn 未知检查项并列全部合法值() {
+    let words = check_words();
+    assert_eq!(words.len(), 21, "词表 = 10 + 11 = 21 值");
+    let joined = words.join(" / ");
+
+    for value in ["siblingOverlapp", "", "undeclared_dependency"] {
+        let temp = TempDir::new("unknown-check");
+        temp.write_config(&format!(
+            "{{ \"ignore\": [{{ \"from\": \"App.Billing\", \"to\": \"App.Auth\", \"checks\": [\"{value}\"], \"reason\": \"迁移期\" }}] }}"
+        ));
+        let error = load(temp.root()).expect_err("未知检查项必须 Err");
+        assert!(
+            error.contains("未知检查项") && error.contains(&format!("\"{value}\"")),
+            "文案点名未知项 {value:?}：{error}"
+        );
+        assert!(
+            error.contains(&joined),
+            "文案并列全部 21 个合法值（{value:?}）：{error}"
+        );
+    }
+}
+
+/// 异常（AC-1）：形态 × `checks` arity 不匹配——单元素条目列成对项 / 成对条目列单元素
+/// 项 ⇒ `Err` 并并列「本形态可用检查项」；混合列表同样整条 `Err`（不静默保留合法项）。
+#[test]
+fn arity不匹配报错并并列可用检查项() {
+    let element_usable = "pathNotFound / noPath / apiWithoutPath / apiEntryMissing / apiMissing / apiUndeclared / apiUnexpected / apiConstructorDeclared / docMissing / schemaMissing";
+    let pair_usable = "undeclaredDependency / undeclaredApi / unfulfilledDeclaration / unusedDeclaration / siblingOverlap / ancestorContainment / globImport / apiShadowing / apiRefMissing / apiNestedCrossCrate / apiRelationMismatch";
+
+    let single = TempDir::new("arity-element-mismatch");
+    single.write_config(
+        "{ \"ignore\": [{ \"element\": \"App.Auth\", \"checks\": [\"undeclaredDependency\"], \"reason\": \"存量\" }] }",
+    );
+    let error = load(single.root()).expect_err("单元素条目列成对项必须 Err");
+    assert!(
+        error.contains("须配单元素锚点")
+            && error.contains(&format!("本形态可用检查项：{element_usable}")),
+        "单元素 10 值清单：{error}"
+    );
+
+    let pair = TempDir::new("arity-pair-mismatch");
+    pair.write_config(
+        "{ \"ignore\": [{ \"from\": \"App.Billing\", \"to\": \"App.Auth\", \"checks\": [\"noPath\"], \"reason\": \"迁移期\" }] }",
+    );
+    let error = load(pair.root()).expect_err("成对条目列单元素项必须 Err");
+    assert!(
+        error.contains("须配元素对锚点")
+            && error.contains(&format!("本形态可用检查项：{pair_usable}")),
+        "成对 11 值清单：{error}"
+    );
+
+    let mixed = TempDir::new("arity-mixed");
+    mixed.write_config(
+        "{ \"ignore\": [{ \"element\": \"App.Auth\", \"checks\": [\"noPath\", \"undeclaredDependency\"], \"reason\": \"存量\" }] }",
+    );
+    let error = load(mixed.root()).expect_err("混合列表必须整条 Err");
+    assert!(
+        error.contains("undeclaredDependency") && error.contains("须配单元素锚点"),
+        "不静默保留合法项：{error}"
+    );
+}
+
+/// 边界（AC-1）：词表单点与 arity 分表——21 值无重名且顺序固定（漂移十值 + 契约十一
+/// 值）、`DiagnosticKind` 值不进 `checks`（按未知项 `Err`）、两 arity 函数为穷尽 `match`。
+#[test]
+fn 词表单点与arity分表() {
+    let words = check_words();
+    let unique: std::collections::BTreeSet<&str> = words.iter().map(String::as_str).collect();
+    assert_eq!(unique.len(), 21, "21 值无重名");
+    assert_eq!(
+        words[..10].to_vec(),
+        crate::drift::report::ArchiDriftKind::ALL
+            .iter()
+            .map(|kind| kind.as_str().to_owned())
+            .collect::<Vec<_>>(),
+        "前 10 值即漂移 ALL 序"
+    );
+    assert_eq!(
+        words[10..].to_vec(),
+        crate::drift::report::ArchiApiFindingKind::ALL
+            .iter()
+            .map(|kind| kind.as_str().to_owned())
+            .collect::<Vec<_>>(),
+        "后 11 值即契约 ALL 序"
+    );
+
+    for value in ["duplicatePath", "orphanHierarchy", "dependsOnAncestor"] {
+        let temp = TempDir::new("diagnostic-kind-check");
+        temp.write_config(&format!(
+            "{{ \"ignore\": [{{ \"element\": \"App.Auth\", \"checks\": [\"{value}\"], \"reason\": \"存量\" }}] }}"
+        ));
+        let error = load(temp.root()).expect_err("DiagnosticKind 值不在 checks 词表内");
+        assert!(
+            error.contains("未知检查项") && error.contains(value),
+            "按未知项拒（{value}）：{error}"
+        );
+    }
+
+    let source = include_str!("config.rs");
+    assert!(
+        source.contains("fn drift_arity(kind: ArchiDriftKind)")
+            && source.contains("fn api_arity(kind: ArchiApiFindingKind)"),
+        "两 arity 函数为穷尽 match（新增枚举变体即编译期红）"
+    );
+    assert!(
+        source.contains("fn allowed_checks(arity: CheckArity)"),
+        "allowed_checks 按 arity 分表（唯一来源）"
+    );
+}
+
+/// 边界（AC-1）：`checks` 规范化与重复项——前后空白被 trim 并存词表规范词；重复项不
+/// 报错、保留原序（成员判定按存在性、语义幂等）。
+#[test]
+fn checks规范化与重复项() {
+    let trimmed = TempDir::new("checks-trim");
+    trimmed.write_config(
+        "{ \"ignore\": [{ \"from\": \"App.Billing\", \"to\": \"App.Auth\", \"checks\": [\" undeclaredDependency \"], \"reason\": \"迁移期\" }] }",
+    );
+    let config = load(trimmed.root()).expect("带空白检查项合法");
+    assert_eq!(
+        config.ignore[0].checks,
+        vec!["undeclaredDependency".to_owned()],
+        "存词表规范词"
+    );
+
+    let duplicated = TempDir::new("checks-duplicate");
+    duplicated.write_config(
+        "{ \"ignore\": [{ \"element\": \"App.Auth\", \"checks\": [\"noPath\", \"noPath\"], \"reason\": \"存量\" }] }",
+    );
+    let config = load(duplicated.root()).expect("重复项不报错");
+    assert_eq!(
+        config.ignore[0].checks,
+        vec!["noPath".to_owned(), "noPath".to_owned()],
+        "重复项保留原序"
+    );
+
+    let repeated: Vec<String> = (0..64).map(|_| "\"noPath\"".to_owned()).collect();
+    let long = TempDir::new("checks-long-duplicate");
+    long.write_config(&format!(
+        "{{ \"ignore\": [{{ \"element\": \"App.Auth\", \"checks\": [{}], \"reason\": \"存量\" }}] }}",
+        repeated.join(", ")
+    ));
+    let config = load(long.root()).expect("超长重复列表合法");
+    assert_eq!(config.ignore[0].checks.len(), 64, "超长重复列表原样保留");
+}
+
+/// 边界（AC-1）：校验顺序与第 N 条定位——固定序「锚点形态 → checks 缺 / 空 → reason →
+/// FQN 存在性 → checks 逐项未知值 / arity」；第 2 条同时缺 `checks` 与 `reason` 先报
+/// `checks` 且点名第 2 条；第 3 条 FQN 不存在点名第 3 条。
+#[test]
+fn 校验顺序与第N条定位() {
+    let both = TempDir::new("order-checks-first");
+    both.write_config(
+        "{ \"ignore\": [\n  { \"element\": \"App.Auth\", \"checks\": [\"noPath\"], \"reason\": \"存量\" },\n  { \"element\": \"App.Auth\" }\n] }",
+    );
+    let error = load(both.root()).expect_err("第 2 条缺 checks 与 reason");
+    assert!(
+        error.contains("第 2 条") && error.contains("缺 `checks`"),
+        "先报 checks 且点名第 2 条：{error}"
+    );
+    assert!(
+        !error.contains("reason"),
+        "固定序下 reason 检查排在 checks 之后：{error}"
+    );
+
+    let fqn = TempDir::new("order-third");
+    fqn.write_config(
+        "{ \"ignore\": [\n  { \"element\": \"App.Auth\", \"checks\": [\"noPath\"], \"reason\": \"存量\" },\n  { \"from\": \"App.Billing\", \"to\": \"App.Auth\", \"checks\": [\"undeclaredDependency\"], \"reason\": \"迁移期\" },\n  { \"element\": \"App.Ghost\", \"checks\": [\"noPath\"], \"reason\": \"存量\" }\n] }",
+    );
+    let error = load(fqn.root()).expect_err("第 3 条 FQN 不存在");
+    assert!(
+        error.contains("第 3 条") && error.contains("App.Ghost"),
+        "点名第 3 条：{error}"
+    );
+}
+
+/// 形状（AC-1）：`CheckConfig` 恰两键、手写 `Default` 即空配置、`IgnoreRule` 扁平五
+/// 字段；两型由契约 `$defs` 生成（`lib.i.rs` 的 `Serialize` / `Deserialize` /
+/// `specta::Type` 派生）、`IgnoreAnchor` 零命中、旧三件套在产品源码零命中。
+#[test]
+fn 两型形状与契约生成锚() {
+    let config = CheckConfig::default();
+    assert_eq!(
+        config,
+        CheckConfig {
+            ignore: Vec::new(),
+            exclude: Vec::new()
+        },
+        "Default 即空配置两字段"
+    );
+
+    let generated = include_str!("../lib.i.rs");
+    for name in ["CheckConfig", "IgnoreRule"] {
+        let needle = format!("pub struct {name}");
+        let at = generated
+            .find(&needle)
+            .unwrap_or_else(|| panic!("{needle} 在契约生成物内"));
+        let head: Vec<&str> = generated[..at].lines().rev().take(4).collect();
+        let head = head.join("\n");
+        assert!(
+            head.contains("Serialize")
+                && head.contains("Deserialize")
+                && head.contains("specta::Type"),
+            "{name} 带 wire 派生（Serialize / Deserialize / specta::Type）：{head}"
+        );
+    }
+    assert!(
+        generated
+            .contains("pub type LoadConfig = fn(&str, &[String]) -> Result<CheckConfig, String>;"),
+        "契约见证别名与公开签名一致"
+    );
+
+    let config_source = include_str!("config.rs");
+    for banned in [
+        "RawPathRules",
+        "RawPathRule",
+        "PathRules",
+        "PathRule",
+        "parse_path_rules",
+        "path_rules",
+        "IgnoreAnchor",
+    ] {
+        assert!(!config_source.contains(banned), "删除面零命中：{banned}");
+    }
+    assert!(
+        config_source.contains("pub use crate::{CheckConfig, IgnoreRule};"),
+        "两型由契约生成物再导出（手写零同名定义）"
+    );
+}
+
+/// 异常（AC-3）：`pathRules` 三件套在产品源码零命中；配置文本含 `pathRules` ⇒ `Err`。
+#[test]
+fn pathRules三件套删除零命中() {
+    let removed = [
+        "RawPathRules",
+        "RawPathRule",
+        "PathRules",
+        "PathRule",
+        "parse_path_rules",
+        "path_rules",
+    ];
+    for (label, source) in [
+        ("drift/config.rs", include_str!("config.rs")),
+        ("drift/mod.rs", include_str!("mod.rs")),
+        ("drift/report.rs", include_str!("report.rs")),
+        ("drift/fact.rs", include_str!("fact.rs")),
+        ("scan/mod.rs", include_str!("../scan/mod.rs")),
+        ("core/archi/src/lib.rs", include_str!("../lib.rs")),
+        ("core/archi/src/lib.i.rs", include_str!("../lib.i.rs")),
+    ] {
+        for banned in removed {
+            assert!(!source.contains(banned), "{label} 零命中：{banned}");
+        }
+    }
+
+    let temp = TempDir::new("path-rules-removed");
+    temp.write_config("{\n  \"pathRules\": { \"disabled\": [] }\n}\n");
+    assert!(
+        load(temp.root()).is_err(),
+        "配置文本含 pathRules ⇒ 未知键 Err"
+    );
+}
+
+/// 边界（D9 v4 · AC-1 / AC-7）：本仓 `.dev-team/architecture/config.json` 零改动——保持
+/// 无 `checks` 的旧 pair 形态（`exclude: ["openspec/**"]` + `ignore` 一条成对条目），
+/// 不补 `checks`、不删条目、零 `pathRules`。只读真实文件面，不写盘、不迁移。
+#[test]
+fn 本仓看护配置零改动保持旧pair形态() {
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .nth(6)
+        .expect("仓库根应可上溯六层");
+    let path = archi_config_path(repo);
+    let text = fs::read_to_string(&path)
+        .unwrap_or_else(|error| panic!("读本仓看护配置失败（{}）：{error}", path.display()));
+    let value: serde_json::Value = serde_json::from_str(&text).expect("本仓配置应为合法 JSON");
+
+    assert_eq!(
+        value["exclude"],
+        serde_json::json!(["openspec/**"]),
+        "exclude 逐字保持 `openspec/**`"
+    );
+    let ignore = value["ignore"].as_array().expect("ignore 为数组");
+    assert_eq!(ignore.len(), 1, "ignore 恰一条旧条目（零增删）");
+    let entry = ignore[0].as_object().expect("条目为对象");
+    assert_eq!(
+        entry["from"],
+        serde_json::json!("Desktop.Views.Changes.Agent"),
+        "from 锚点逐字"
+    );
+    assert_eq!(
+        entry["to"],
+        serde_json::json!("Desktop.Components.Ui"),
+        "to 锚点逐字"
+    );
+    assert!(
+        entry["reason"]
+            .as_str()
+            .is_some_and(|reason| !reason.trim().is_empty()),
+        "reason 非空白"
+    );
+    assert!(
+        !entry.contains_key("checks") && !text.contains("\"checks\""),
+        "保持旧 pair 形态（D9 v4 不迁移：未补 `checks`）"
+    );
+    assert!(!text.contains("pathRules"), "旧第三键 `pathRules` 零残留");
 }

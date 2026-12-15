@@ -80,7 +80,7 @@ interface RenderOptions {
   edge?: RelationEdge;
   relation?: ArchiRelation;
   state?: ArchiRelationState;
-  exemptVia?: 'config' | 'inline' | null;
+  exemptKinds?: string[] | null;
   onRetry?: () => void;
 }
 
@@ -92,7 +92,7 @@ function renderPanel(options: RenderOptions = {}): void {
       edge={options.edge ?? EDGE}
       relation={options.relation ?? relation()}
       state={options.state ?? state()}
-      exemptVia={options.exemptVia ?? null}
+      exemptKinds={options.exemptKinds ?? null}
       onRetry={options.onRetry ?? (() => undefined)}
     />,
   );
@@ -332,24 +332,27 @@ describe('空态与优先级', () => {
     expect(screen.getByTestId('archi-relation-declared')).toBeTruthy();
   });
 
-  it('应在豁免边渲空态③（含来源与理由）', () => {
-    for (const via of ['config', 'inline'] as const) {
+  it('应在豁免边渲空态③（含 kind 清单与理由）', () => {
+    for (const kinds of [
+      ['undeclaredDependency'],
+      ['undeclaredDependency', 'unfulfilledDeclaration'],
+    ]) {
       cleanup();
       renderPanel({
         relation: relation({ mark: 'exempt', reason: '迁移期允许' }),
-        exemptVia: via,
+        exemptKinds: kinds,
       });
       const exempt = screen.getByTestId('archi-relation-exempt');
       expect(exempt.textContent).toContain('已豁免');
-      expect(exempt.textContent).toContain(via);
+      expect(exempt.textContent).toContain(kinds.join(' / '));
       expect(exempt.textContent).toContain('迁移期允许');
     }
   });
 
-  it('应在豁免来源缺席时仍渲空态③（来源句退化为未知来源）', () => {
+  it('应在豁免清单缺席时仍渲空态③（清单句退化为未知）', () => {
     renderPanel({ relation: relation({ mark: 'exempt', reason: '迁移期允许' }) });
     const exempt = screen.getByTestId('archi-relation-exempt');
-    expect(exempt.textContent).toContain('未知来源');
+    expect(exempt.textContent).toContain('未知');
     expect(exempt.textContent).toContain('迁移期允许');
   });
 
@@ -373,7 +376,7 @@ describe('空态与优先级', () => {
   it('应在失败与豁免同时成立时只渲错误态（优先级 ① > ②）', () => {
     renderPanel({
       relation: relation({ mark: 'exempt', reason: '迁移期允许' }),
-      exemptVia: 'config',
+      exemptKinds: ['undeclaredDependency'],
       state: state({ detail: null, error: '命令失败' }),
     });
     expect(screen.getByTestId('archi-relation-error')).toBeTruthy();
@@ -400,7 +403,7 @@ describe('空态与优先级', () => {
   it('应在豁免与未声明同时成立时只渲豁免态（优先级 ② > ③）', () => {
     renderPanel({
       relation: relation({ mark: 'exempt', reason: '迁移期允许', apis: [] }),
-      exemptVia: 'inline',
+      exemptKinds: ['unfulfilledDeclaration'],
     });
     expect(screen.getByTestId('archi-relation-exempt')).toBeTruthy();
     expect(screen.queryByTestId('archi-relation-undeclared')).toBeNull();
@@ -422,7 +425,7 @@ describe('空态与优先级', () => {
         edge={EDGE}
         relation={relation()}
         state={state({ detail: null, error: '命令失败' })}
-        exemptVia={null}
+        exemptKinds={null}
         onRetry={() => undefined}
       />,
     );
@@ -434,7 +437,7 @@ describe('空态与优先级', () => {
         edge={EDGE}
         relation={relation()}
         state={state()}
-        exemptVia={null}
+        exemptKinds={null}
         onRetry={() => undefined}
       />,
     );
@@ -489,5 +492,60 @@ describe('注入面与职责边界', () => {
     }
     expect(source).toContain('relation.apis');
     expect(source).toContain('state.detail');
+  });
+});
+
+describe('豁免 kind 清单面（本变更）', () => {
+  it('应按 kind 清单逐项呈现豁免文案（徽标沿用 exempt，零新标记值）', () => {
+    renderPanel({
+      relation: relation({ mark: 'exempt', reason: '迁移期' }),
+      exemptKinds: ['unfulfilledDeclaration', 'unusedDeclaration'],
+    });
+    const exempt = screen.getByTestId('archi-relation-exempt');
+    expect(exempt.textContent).toContain(
+      '已豁免（unfulfilledDeclaration / unusedDeclaration）：迁移期',
+    );
+    expect(screen.getByTestId('archi-relation-fqn').parentElement?.textContent).toContain('exempt');
+  });
+
+  it('应在 kinds 为空数组或理由为 null 时退化为未知与无理由', () => {
+    renderPanel({
+      relation: relation({ mark: 'exempt', reason: null }),
+      exemptKinds: [],
+    });
+    const exempt = screen.getByTestId('archi-relation-exempt');
+    expect(exempt.textContent).toContain('已豁免（未知）');
+    expect(exempt.textContent).toContain('无理由');
+  });
+
+  it('应在单元素与超长 kind 清单下原样呈现（不截断不崩）', () => {
+    renderPanel({
+      relation: relation({ mark: 'exempt', reason: '存量' }),
+      exemptKinds: ['apiWithoutPath'],
+    });
+    expect(screen.getByTestId('archi-relation-exempt').textContent).toContain(
+      '已豁免（apiWithoutPath）：存量',
+    );
+
+    cleanup();
+    const long = `kind${'x'.repeat(1200)}`;
+    renderPanel({
+      relation: relation({ mark: 'exempt', reason: '迁移期' }),
+      exemptKinds: [long],
+    });
+    const text = screen.getByTestId('archi-relation-exempt').textContent ?? '';
+    expect(text).toContain(long);
+    expect(text.length).toBeGreaterThan(1000);
+  });
+
+  it('应在源码内零 exemptVia 与 config / inline 联合类型（字段退役锚）', () => {
+    const source = readFileSync(
+      resolve(process.cwd(), 'src/views/architecture/components/dashboard/relation-info.tsx'),
+      'utf8',
+    );
+    expect(source).toContain('exemptKinds: string[] | null');
+    for (const retired of ['exemptVia', "'config' | 'inline'", 'ExemptVia']) {
+      expect(source.includes(retired), `relation-info.tsx 零 ${retired}`).toBe(false);
+    }
   });
 });

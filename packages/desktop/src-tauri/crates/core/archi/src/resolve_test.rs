@@ -116,6 +116,39 @@ fn assert_repo_corpus(root: &Path) {
     );
 }
 
+/// 递归复制目录（源 → 目标）：只建目标父目录并逐文件字节复制。
+fn copy_dir(from: &Path, to: &Path) {
+    fs::create_dir_all(to).expect("创建目标目录失败");
+    for entry in fs::read_dir(from).expect("读源目录失败").flatten() {
+        let path = entry.path();
+        let target = to.join(entry.file_name());
+        if path.is_dir() {
+            copy_dir(&path, &target);
+        } else {
+            fs::copy(&path, &target).expect("复制语料文件失败");
+        }
+    }
+}
+
+/// 夹具根（C13 / DD19）：临时根承载本仓模型语料副本（`.dev-team/architecture/graph/model`
+/// + `models`）并写新形态 `config.json`（两键 + 成对条目 `checks: ["unfulfilledDeclaration"]`）。
+///
+/// 换根不换事实：本仓 `.dev-team/architecture/config.json` 按 D9 v4 零改动（旧 pair 条目
+/// 在新严格解析下缺 `checks` 即 `Err`），四条读本仓根的用例因此改读这份夹具根。
+fn corpus_root(tag: &str) -> TempDir {
+    let source = repo_root();
+    let temp = TempDir::new(tag);
+    copy_dir(
+        &archi_graph_model_dir(&source),
+        &archi_graph_model_dir(temp.root()),
+    );
+    copy_dir(&archi_models_dir(&source), &archi_models_dir(temp.root()));
+    temp.write_config(
+        "{\n  \"ignore\": [\n    { \"from\": \"Desktop.Views.Changes.Agent\", \"to\": \"Desktop.Components.Ui\", \"checks\": [\"unfulfilledDeclaration\"], \"reason\": \"该元素对仅测试文件引用（本仓测试文件跨元素引用不产生违例），非架构依赖\" }\n  ],\n  \"exclude\": [\"openspec/**\"]\n}\n",
+    );
+    temp
+}
+
 /// 对象键集（`serde_json` 的插入序）。
 fn keys(value: &Value) -> Vec<String> {
     value
@@ -283,13 +316,14 @@ fn many_elements_dir(tag: &str) -> TempDir {
 /// 命中条目、覆盖该文件的元素数，且 `coverage` 五计数与 `matches` 逐条对拍。
 #[test]
 fn resolve单文件归属一步到位() {
-    let root = repo_root();
-    assert_repo_corpus(&root);
+    let temp = corpus_root("single-file");
+    assert_repo_corpus(temp.root());
     let owned = "packages/desktop/src-tauri/crates/infra/agent/src/sdk/archi_tool.rs";
+    temp.write(owned, "pub fn archi_tool() {}\n");
     // 无主候选必须落在**所有** `path` 条目之外：归属是纯前缀判据，不看在盘与否，
     // 故「不存在但位于某条 `path` 内」的文件仍是该元素的有主文件。
     let orphan = "packages/desktop/scripts/new-feature.ts";
-    let report = slice(&root, input(&[owned, orphan], &[], &[], false));
+    let report = slice(temp.root(), input(&[owned, orphan], &[], &[], false));
 
     assert_eq!(report.matches.len(), 2, "入参两条各出一条归属事实");
     let first: &ResolveMatch = &report.matches[0];
@@ -339,10 +373,10 @@ fn resolve单文件归属一步到位() {
 /// `containing` 恰 1 个（`Backend`）、`equal` 空；祖先不进 `matches`。
 #[test]
 fn resolve目录区域crates_core八元素一祖先() {
-    let root = repo_root();
-    assert_repo_corpus(&root);
+    let temp = corpus_root("region-crates-core");
+    assert_repo_corpus(temp.root());
     let query = "packages/desktop/src-tauri/crates/core";
-    let report = slice(&root, input(&[], &[query], &[], false));
+    let report = slice(temp.root(), input(&[], &[query], &[], false));
 
     assert_eq!(
         report.region.query,
@@ -382,10 +416,10 @@ fn resolve目录区域crates_core八元素一祖先() {
 /// （`Desktop.Shell`，2 内 / 3 外）、`containing` 恰 1 个（`Desktop`）。
 #[test]
 fn resolve目录区域components部分跨界() {
-    let root = repo_root();
-    assert_repo_corpus(&root);
+    let temp = corpus_root("region-components");
+    assert_repo_corpus(temp.root());
     let query = "packages/desktop/src/components";
-    let report = slice(&root, input(&[], &[query], &[], false));
+    let report = slice(temp.root(), input(&[], &[query], &[], false));
 
     assert_eq!(report.region.inside.len(), 15, "`src/components` 内 15 个");
     assert_eq!(report.region.partial.len(), 1, "跨区域边界的元素恰一个");
@@ -419,9 +453,9 @@ fn resolve目录区域components部分跨界() {
 /// 正向：本仓语料规模三计数与实测读数一致（55 / 49 / 145），供调用方判读数是否可信。
 #[test]
 fn resolve模型规模三计数对拍语料() {
-    let root = repo_root();
-    assert_repo_corpus(&root);
-    let report = slice(&root, input(&[], &[], &["Backend.Core"], false));
+    let temp = corpus_root("model-counts-repo");
+    assert_repo_corpus(temp.root());
+    let report = slice(temp.root(), input(&[], &[], &["Backend.Core"], false));
     assert_eq!(report.model.elements, 55, "元素总数 55");
     assert_eq!(report.model.with_path, 49, "path 非空元素 49");
     assert_eq!(report.model.relations, 145, "关系总数 145");
@@ -1383,5 +1417,51 @@ fn ResolveRegion与两个区域类型键形() {
             .map(str::to_owned)
             .collect::<BTreeSet<String>>(),
         "RegionPartial 三键"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// 本变更（AC-1）：`load_config` 调用点随动（入口 `&str` 根 + `known` 切片）
+// ---------------------------------------------------------------------------
+
+/// 回归（AC-1）：`resolve` 把入口 `&str` 根与模型内 `known` 全集传给 `load_config`——
+/// 合法单元素条目（锚点是模型内 FQN）照常解析、行为与无配置逐字相同；锚点不在模型内
+/// 即配置 `Err`（`known` 切片确实按模型全集传了）。
+#[test]
+fn load_config调用点传str根与known切片() {
+    let temp = gaps_dir("resolve-config-known");
+    temp.write_config(
+        "{ \"ignore\": [{ \"element\": \"App.Core\", \"checks\": [\"noPath\"], \"reason\": \"存量\" }] }",
+    );
+    let report = slice(temp.root(), input(&["src/core/x.ts"], &[], &[], false));
+    assert_eq!(report.matches.len(), 1, "看护配置合法 ⇒ 坐标切片照常成功");
+    assert_eq!(
+        report.matches[0].element.as_deref(),
+        Some("App.Core"),
+        "归属不受 `ignore` 影响（豁免只关判据报告）"
+    );
+
+    let ghost = gaps_dir("resolve-config-ghost");
+    ghost.write_config(
+        "{ \"ignore\": [{ \"element\": \"App.Ghost\", \"checks\": [\"noPath\"], \"reason\": \"存量\" }] }",
+    );
+    let error = run(ghost.root(), input(&["src/core/x.ts"], &[], &[], false))
+        .expect_err("锚点不在模型内 ⇒ known 比对失败即 Err");
+    assert!(
+        error.contains("App.Ghost") && error.contains("不是模型内元素 FQN"),
+        "文案点名该 FQN：{error}"
+    );
+
+    let source = include_str!("resolve.rs");
+    let code: Vec<&str> = code_lines(source);
+    assert!(
+        code.iter()
+            .any(|line| line.contains("crate::drift::config::load_config(config_root, &known)")),
+        "调用点传入口 `&str` 根与 `known` 切片（`resolve` 签名零改动）"
+    );
+    assert!(
+        code.iter()
+            .any(|line| line.contains("pub fn resolve(root: &str, input: ResolveInput)")),
+        "`resolve` 公开签名与本批前逐字相同"
     );
 }

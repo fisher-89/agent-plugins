@@ -11,8 +11,8 @@ use super::report::{
     api_fix_scope, drift_fix_scope, drift_severity, severity, ApiFindingSeverity, ArchiApiFinding,
     ArchiApiFindingKind, ArchiCheckStatus, ArchiDriftEntry, ArchiDriftKind, ArchiDriftModel,
     ArchiDriftOccurrence, ArchiDriftReport, ArchiDriftSuppressedEntry, ArchiExcludedFile,
-    ArchiMatchedElement, ArchiScanReport, ArchiSuppressVia, ArchiUnresolvedFile, FixScope,
-    FixTarget, Report, REPORT_VERSION,
+    ArchiMatchedElement, ArchiScanReport, ArchiUnresolvedFile, FixScope, FixTarget, Report,
+    REPORT_VERSION,
 };
 
 // ---------------------------------------------------------------------------
@@ -102,12 +102,11 @@ fn full_report() -> ArchiDriftReport {
             occurrences: Vec::new(),
         }],
         suppressed: vec![ArchiDriftSuppressedEntry {
-            from: "App.A".to_owned(),
-            to: "App.B".to_owned(),
-            via: ArchiSuppressVia::Config,
+            kind: "undeclaredDependency".to_owned(),
+            element: None,
+            from: Some("App.A".to_owned()),
+            to: Some("App.B".to_owned()),
             reason: "迁移期".to_owned(),
-            file: None,
-            line: None,
         }],
         api_findings: Vec::new(),
         status: ArchiCheckStatus::Errors,
@@ -202,24 +201,6 @@ fn 漂移词汇十值() {
     }
 }
 
-/// 正向：`ArchiSuppressVia` 二值小写线形往返。
-#[test]
-fn 豁免来源二值() {
-    for (via, word) in [
-        (ArchiSuppressVia::Config, "config"),
-        (ArchiSuppressVia::Inline, "inline"),
-    ] {
-        assert_eq!(via.as_str(), word, "as_str 词面");
-        let json = serde_json::to_string(&via).expect("序列化失败");
-        assert_eq!(json, format!("\"{word}\""), "小写线形");
-        assert_eq!(
-            serde_json::from_str::<ArchiSuppressVia>(&json).expect("反序列化失败"),
-            via,
-            "往返恒等"
-        );
-    }
-}
-
 // ---------------------------------------------------------------------------
 // 异常：词汇外反序列化
 // ---------------------------------------------------------------------------
@@ -293,16 +274,22 @@ fn 字段线形camel_case() {
     }
 }
 
-/// 边界：`Option` 族字段的 `null` 形态与往返（`change` / `base` / 条目
-/// `from`·`to` / `suppressed` 的 `file`·`line` / `unresolved.specifier`）。
+/// 边界：`Option` 族字段的 `null` 形态与往返（`change` / 条目 `from`·`to` /
+/// `suppressed` 的 `element`·`from`·`to` / `unresolved.specifier`）。
 #[test]
 fn option字段null往返() {
     let text = serde_json::to_string(&full_report()).expect("序列化失败");
     assert!(text.contains("\"change\":"), "change 字段在案");
     assert!(
-        text.contains("\"file\":null") || text.contains("\"line\":null"),
-        "config 豁免的 file / line 为 null"
+        text.contains("\"element\":null") && text.contains("\"from\":\"App.A\""),
+        "成对锚点留痕的 `element` 为 null（锚点另一形态字段照出）"
     );
+    for banned in ["\"via\":", "\"file\":null", "\"line\":null"] {
+        assert!(
+            !text.contains(banned),
+            "suppressed[] 零旧键 `{banned}`（五键换面）"
+        );
+    }
 
     let report = empty_report();
     let text = serde_json::to_string(&report).expect("序列化失败");
@@ -322,17 +309,16 @@ fn option字段null往返() {
     assert_eq!(back, entry, "三 Option 字段全 None 往返成立");
 
     let suppressed = ArchiDriftSuppressedEntry {
-        from: "App.A".to_owned(),
-        to: "App.B".to_owned(),
-        via: ArchiSuppressVia::Config,
+        kind: "undeclaredDependency".to_owned(),
+        element: None,
+        from: Some("App.A".to_owned()),
+        to: Some("App.B".to_owned()),
         reason: "迁移期".to_owned(),
-        file: None,
-        line: None,
     };
     let back: ArchiDriftSuppressedEntry =
         serde_json::from_str(&serde_json::to_string(&suppressed).expect("序列化失败"))
             .expect("反序列化失败");
-    assert_eq!(back, suppressed, "file / line 双 None 往返成立");
+    assert_eq!(back, suppressed, "成对锚点往返成立");
 
     let unresolved = ArchiUnresolvedFile {
         file: "src/a.ts".to_owned(),
@@ -1419,15 +1405,15 @@ fn 报告顶层字段序与嵌套键面() {
 }
 
 // ---------------------------------------------------------------------------
-// 本变更：`version = 4` 的线形与 `status` 五值（回归登记 + 新增口径）
+// 本变更：`version = 5` 的线形与 `status` 五值（回归登记 + 新增口径）
 // ---------------------------------------------------------------------------
 
-/// 正向：`version = 4` 的报告往返后仍 4，且为 `number` 类型（非字符串）；`api_findings`
+/// 正向：`version = 5` 的报告往返后仍 5，且为 `number` 类型（非字符串）；`api_findings`
 /// 槽位形状不变（空数组恰 `[]`、非空逐项六字段 camelCase）。
 #[test]
 fn 版本4线形与api_findings槽位() {
     let report = empty_report();
-    assert_eq!(report.version, 4, "夹具版本 = REPORT_VERSION（version 4）");
+    assert_eq!(report.version, 5, "夹具版本 = REPORT_VERSION（version 5）");
     let value = serde_json::to_value(&report).expect("序列化失败");
     assert!(
         value["version"].is_number(),
@@ -1704,11 +1690,11 @@ fn 三新词线面与唯一性() {
     assert_eq!(ApiFindingSeverity::ALL.len(), 2, "档位二值（off 已退役）");
 }
 
-/// 边界：`REPORT_VERSION == 4`，`api_findings` 序列化键名仍为 `apiFindings`，报告字段面
+/// 边界：`REPORT_VERSION == 5`，`api_findings` 序列化键名仍为 `apiFindings`，报告字段面
 /// 按新版本收口（三键净删除）。
 #[test]
 fn 报告版本与槽位键名() {
-    assert_eq!(REPORT_VERSION, 4, "本变更报告版本 4");
+    assert_eq!(REPORT_VERSION, 5, "本变更报告版本 5");
     let text = serde_json::to_string(&empty_report()).expect("序列化失败");
     assert!(
         text.contains("\"apiFindings\":[]"),
@@ -1737,7 +1723,7 @@ fn 报告版本与槽位键名() {
             "apiFindings",
             "status",
         ],
-        "报告字段面与序（version = 4）：{keys:?}"
+        "报告字段面与序（version = 5）：{keys:?}"
     );
 }
 
@@ -1847,13 +1833,13 @@ fn unused_declaration并入漂移组键集零扩张() {
     assert_eq!(back, subject, "往返恒等");
 }
 
-/// 边界：报告版本常量与顶层字段序（`REPORT_VERSION == 4`）。
+/// 边界：报告版本常量与顶层字段序（`REPORT_VERSION == 5`）。
 #[test]
 fn 报告版本常量与字段序() {
-    assert_eq!(REPORT_VERSION, 4, "本变更报告版本 4");
+    assert_eq!(REPORT_VERSION, 5, "本变更报告版本 5");
     assert_eq!(
         serde_json::to_value(full_report()).expect("序列化失败")["version"],
-        4,
+        5,
         "线面版本随常量"
     );
 }
@@ -1872,8 +1858,8 @@ fn unused_declaration产出面单点() {
         drift_source
             .matches("ArchiDriftKind::UnusedDeclaration")
             .count(),
-        2,
-        "装配侧只在 drift::check 的 ①ᵃ 一段产出（定级 + 落桶各一次提及）"
+        4,
+        "装配侧只在 drift::check 的 ①ᵃ 一段产出（查表 + 留痕 kind + 定级 + 落桶各一次提及）"
     );
 }
 
@@ -2366,4 +2352,184 @@ fn 处置档位单点与范围判据同臂() {
         2,
         "档位仍只经 `tier()` 一处派生（两张薄壳各一次）"
     );
+}
+
+// ---------------------------------------------------------------------------
+// 本变更（AC-4）：`suppressed[]` 五键换面 · 报告版本 5 · 删除面
+// ---------------------------------------------------------------------------
+
+/// 修改（AC-4）：`suppressed[]` 两形态往返——单元素锚点（`from` / `to` 为 `null`）与
+/// 成对锚点（`element` 为 `null`）；JSON 键集恰五键（`Option` 不 `skip_serializing_if`，
+/// `null` 照出），零 `via` / `file` / `line` 键。
+#[test]
+fn 抑制条目五键形状与两形态往返() {
+    let single = ArchiDriftSuppressedEntry {
+        kind: "apiWithoutPath".to_owned(),
+        element: Some("App.Ghost".to_owned()),
+        from: None,
+        to: None,
+        reason: "存量".to_owned(),
+    };
+    let pair = ArchiDriftSuppressedEntry {
+        kind: "undeclaredDependency".to_owned(),
+        element: None,
+        from: Some("App.Auth".to_owned()),
+        to: Some("App.Billing".to_owned()),
+        reason: "迁移期".to_owned(),
+    };
+
+    for (entry, expected) in [
+        (&single, ["apiWithoutPath", "App.Ghost", "", "", "存量"]),
+        (
+            &pair,
+            [
+                "undeclaredDependency",
+                "",
+                "App.Auth",
+                "App.Billing",
+                "迁移期",
+            ],
+        ),
+    ] {
+        let text = serde_json::to_string(entry).expect("序列化失败");
+        let value: serde_json::Value = serde_json::from_str(&text).expect("反序列化失败");
+        let object = value.as_object().expect("条目为对象");
+        let mut keys: Vec<&str> = object.keys().map(String::as_str).collect();
+        keys.sort_unstable();
+        assert_eq!(
+            keys,
+            vec!["element", "from", "kind", "reason", "to"],
+            "键集恰五键：{text}"
+        );
+        assert_eq!(object["kind"], serde_json::json!(expected[0]), "kind 值");
+        assert_eq!(
+            object["element"],
+            if expected[1].is_empty() {
+                serde_json::json!(null)
+            } else {
+                serde_json::json!(expected[1])
+            },
+            "element 值（缺失即 null 照出）"
+        );
+        assert_eq!(
+            object["from"],
+            if expected[2].is_empty() {
+                serde_json::json!(null)
+            } else {
+                serde_json::json!(expected[2])
+            },
+            "from 值"
+        );
+        assert_eq!(
+            object["to"],
+            if expected[3].is_empty() {
+                serde_json::json!(null)
+            } else {
+                serde_json::json!(expected[3])
+            },
+            "to 值"
+        );
+        assert_eq!(
+            object["reason"],
+            serde_json::json!(expected[4]),
+            "reason 值"
+        );
+        for banned in ["via", "file", "line"] {
+            assert!(!object.contains_key(banned), "零 `{banned}` 键：{text}");
+        }
+
+        let back: ArchiDriftSuppressedEntry = serde_json::from_str(&text).expect("反序列化失败");
+        assert_eq!(&back, entry, "五键往返恒等");
+    }
+}
+
+/// 修改（AC-4）：报告侧删除面与再导出锚——`ArchiDriftSuppressedEntry` 由契约 `$defs`
+/// 生成（`report.rs` 只 `pub use`，手写 struct 删除）；`ArchiSuppressVia` 与内联豁免三
+/// 件套在 core crate 源码零命中。
+#[test]
+fn 报告侧删除面与契约再导出锚() {
+    let source = include_str!("report.rs");
+    assert!(
+        source.contains("pub use crate::{ArchiDriftKind, ArchiDriftSuppressedEntry};"),
+        "两型由契约生成物再导出"
+    );
+    assert!(
+        !source.contains("pub struct ArchiDriftSuppressedEntry"),
+        "手写 suppressed 条目 struct 已删除"
+    );
+    for banned in [
+        "ArchiSuppressVia",
+        "INLINE_IGNORE_PREFIX",
+        "inline_ignore",
+        "PathRule",
+        "PathRules",
+    ] {
+        assert!(!source.contains(banned), "report.rs 零命中：{banned}");
+    }
+    for (label, text) in [
+        ("core/archi/src/lib.rs", include_str!("../lib.rs")),
+        ("core/archi/src/lib.i.rs", include_str!("../lib.i.rs")),
+        ("drift/mod.rs", include_str!("mod.rs")),
+    ] {
+        assert!(
+            !text.contains("ArchiSuppressVia"),
+            "{label} 零命中 ArchiSuppressVia"
+        );
+    }
+}
+
+/// 修改（AC-4）：`REPORT_VERSION = 5` 单点与 doc 兼容说明——`version = 5` 兼容句在案、
+/// 常量恰一处、零按版本分支的 `match`。
+#[test]
+fn 版本五源码与兼容说明() {
+    assert_eq!(REPORT_VERSION, 5, "报告结构版本号 = 5");
+    let source = include_str!("report.rs");
+    assert_eq!(
+        source
+            .matches("pub(crate) const REPORT_VERSION: u32 = 5;")
+            .count(),
+        1,
+        "版本常量单点恰一处且为 5"
+    );
+    assert!(
+        source.contains("**`version = 5`**"),
+        "版本 doc 写出 version = 5 的兼容说明"
+    );
+    assert!(
+        source.contains("MUST NOT 回放") && source.contains("MUST NOT 补默认值"),
+        "兼容说明写明旧报告不回放、不补默认值"
+    );
+    assert!(
+        !source.contains("match self.version") && !source.contains("match version"),
+        "零 match on version 分支（消费方只读本次报告）"
+    );
+}
+
+/// 回归（AC-4）：21 值 = 两组 `ALL` 之并（10 + 11）、无重名；`DiagnosticKind` 十一值
+/// 不进 `checks` 词表；两组词汇类型本体（`lib.i.rs` 生成枚举）零改动。
+#[test]
+fn 二十一词表并集与两ALL零改动() {
+    let drift: Vec<String> = ArchiDriftKind::ALL
+        .iter()
+        .map(|kind| kind.as_str().to_owned())
+        .collect();
+    let api: Vec<String> = ArchiApiFindingKind::ALL
+        .iter()
+        .map(|kind| kind.as_str().to_owned())
+        .collect();
+    assert_eq!(drift.len(), 10, "漂移词表十值");
+    assert_eq!(api.len(), 11, "契约词表十一值");
+    let mut union: Vec<String> = drift.clone();
+    union.extend(api.clone());
+    let unique: std::collections::BTreeSet<&str> = union.iter().map(String::as_str).collect();
+    assert_eq!(unique.len(), 21, "21 = 10 + 11，无重名");
+
+    for kind in DiagnosticKind::ALL {
+        let word = kind.as_str();
+        assert!(
+            !unique.contains(word),
+            "DiagnosticKind 值 {word} 不进 checks 词表"
+        );
+    }
+    assert_eq!(DiagnosticKind::ALL.len(), 11, "结构诊断词表十一值零改动");
 }

@@ -532,7 +532,7 @@ pub enum TraceDirection {
     Both,
 }
 
-/// 架构漂移判据词表（十值封闭，线格式 camelCase）：它是漂移条目的唯一分类位，消费方 MUST NOT 另按文案或路径特征猜类别。新增变体必须同补全量常量（长度即红灯），新值一律置末——既有值的位置不因扩充而变。**`siblingOverlap` / `ancestorContainment` 是范围不变式**（`pathRules.disabled[]` 可按规则名关闭报告）：它们与归属面正交——归属仍按最长前缀裁决，`matched[]` / `unmatchedFiles[]` 零变化。
+/// 架构漂移判据词表（十值封闭，线格式 camelCase）：它是漂移条目的唯一分类位，消费方 MUST NOT 另按文案或路径特征猜类别。新增变体必须同补全量常量（长度即红灯），新值一律置末——既有值的位置不因扩充而变。**`siblingOverlap` / `ancestorContainment` 是范围不变式**（可按 `ignore` 成对条目的 `checks` 按元素对屏蔽报告）：它们与归属面正交——归属仍按最长前缀裁决，`matched[]` / `unmatchedFiles[]` 零变化。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum ArchiDriftKind {
@@ -558,6 +558,48 @@ pub enum ArchiDriftKind {
     GlobImport,
 }
 
+/// 架构域看护配置（两键封闭：`ignore` / `exclude`；文件缺失即空配置）。`ignore` 每条按两级锚点之一声明并按 `checks` 所列检查项屏蔽，`exclude` 是文件级排除 glob（追加于七条默认约定之后，不替换）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct CheckConfig {
+    /// 看护豁免条目（第 2 层忽略规则；每条只免 `checks` 列出的检查项）。
+    pub ignore: Vec<IgnoreRule>,
+    /// 文件级排除 glob（追加于七条默认约定之后，不替换）。
+    pub exclude: Vec<String>,
+}
+
+/// 校验后的一条看护豁免：两级锚点恰一种形态（单元素 `element` 或成对 `from` + `to`，另一形态字段为 `null`——由 `load_config` 校验保证），`checks` 必填非空（21 值封闭词表，须与锚点 arity 匹配），`reason` 必填非空白。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct IgnoreRule {
+    /// 单元素锚点：只认该元素（无 `to` 的检查）；成对条目为 `null`。
+    pub element: Option<String>,
+    /// 成对锚点：引入方 / 定级依据侧（`siblingOverlap` 取模型声明序左）；单元素条目为 `null`。
+    pub from: Option<String>,
+    /// 成对锚点：被引入方 / 目标侧（`ancestorContainment` 取最近持 `path` 祖先）；单元素条目为 `null`。
+    pub to: Option<String>,
+    /// 要免的检查项（21 值封闭词表，必填非空；重复项保留原序，成员判定按存在性）。
+    pub checks: Vec<String>,
+    /// 豁免理由（必填非空白——「为什么这条豁免是对的」必须可审计）。
+    pub reason: String,
+}
+
+/// 被抑制的违例条目（豁免不等于不存在：保留锚点、检查项与理由）。锚点恰一种形态：单元素条目 `element` 有值、`from` / `to` 为 `null`；成对条目 `from` + `to` 有值、`element` 为 `null`。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ArchiDriftSuppressedEntry {
+    /// 被抑制的检查项（21 值词表的线格式词：`ArchiDriftKind` 十值 + `ArchiApiFindingKind` 十一值；开放值集字符串，词表文档化）。
+    pub kind: String,
+    /// 单元素锚点（`element` 条目；与 `from` / `to` 互斥）。
+    pub element: Option<String>,
+    /// 成对锚点：引入方 / 左侧。
+    pub from: Option<String>,
+    /// 成对锚点：被引入方 / 右侧。
+    pub to: Option<String>,
+    /// 豁免理由（必填非空白）。
+    pub reason: String,
+}
+
 // 函数类型别名：消费方需要函数的类型面时 import 本别名（值仍手写 `pub fn`）
 pub type IsIdentifier = fn(&str) -> bool;
 pub type IsFqn = fn(&str) -> bool;
@@ -567,6 +609,7 @@ pub type TraceExpand = fn(&str, ExpandRequest) -> Result<ExpandReport, String>;
 pub type TracePath = fn(&str, PathRequest) -> Result<PathReport, String>;
 pub type TraceSubtree = fn(&str, SubtreeRequest) -> Result<SubtreeReport, String>;
 pub type TraceEdge = fn(&str, EdgeRequest) -> Result<EdgeReport, String>;
+pub type LoadConfig = fn(&str, &[String]) -> Result<CheckConfig, String>;
 
 // 签名见证：契约与实现的编译期绑定（参数数或类型不符即 E0308）
 const _: IsIdentifier = super::is_identifier;
@@ -577,3 +620,4 @@ const _: TraceExpand = super::trace_expand;
 const _: TracePath = super::trace_path;
 const _: TraceSubtree = super::trace_subtree;
 const _: TraceEdge = super::trace_edge;
+const _: LoadConfig = super::load_config;

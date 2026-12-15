@@ -480,7 +480,7 @@ struct DriftExpectation {
     errors: &'static [(&'static str, &'static str, u32)],
     /// `warnings[]`（from → to）
     warnings: &'static [(&'static str, &'static str)],
-    /// `suppressed[]`（from → to → via）
+    /// `suppressed[]`（kind → from → to）
     suppressed: &'static [(&'static str, &'static str, &'static str)],
     /// 声明侧条目（`unfulfilledDeclaration` / `unusedDeclaration`，from → to）——
     /// 观察桶退役后它们分居 `errors[]`（元素有代码）与 `warnings[]`（未激活 / 不可判 /
@@ -493,7 +493,7 @@ struct DriftExpectation {
     api_findings: u32,
 }
 
-/// 判定语料登记面（22 个 case 目录 / 24 行驱动；两个 case 各以两个 `variant` 标签驱动
+/// 判定语料登记面（20 个 case 目录 / 23 行驱动；两个 case 各以两个 `variant` 标签驱动
 /// 同一目录——标签只决定快照文件名，判定恒全仓、没有模式轴）。
 const DRIFT_CASES: &[DriftExpectation] = &[
     DriftExpectation {
@@ -635,7 +635,7 @@ const DRIFT_CASES: &[DriftExpectation] = &[
         structural_errors: 0,
         errors: &[],
         warnings: &[],
-        suppressed: &[("App.Billing", "App.Auth", "config")],
+        suppressed: &[("undeclaredDependency", "App.Billing", "App.Auth")],
         observations: &[],
         type_only_occurrences: 0,
         api_findings: 6,
@@ -668,22 +668,6 @@ const DRIFT_CASES: &[DriftExpectation] = &[
         errors: &[],
         warnings: &[("App.Billing", "App.Auth")],
         suppressed: &[],
-        observations: &[],
-        type_only_occurrences: 0,
-        api_findings: 6,
-    },
-    DriftExpectation {
-        case: "inline-suppressed",
-        variant: "full",
-        status: "warnings",
-        scanned_files: 2,
-        excluded: &[],
-        unmatched: &[],
-        unresolved: 0,
-        structural_errors: 0,
-        errors: &[],
-        warnings: &[],
-        suppressed: &[("App.Billing", "App.Auth", "inline")],
         observations: &[],
         type_only_occurrences: 0,
         api_findings: 6,
@@ -1157,9 +1141,9 @@ fn 判定语料逐case匹配登记面() {
             .iter()
             .map(|entry| {
                 (
-                    entry.from.clone(),
-                    entry.to.clone(),
-                    entry.via.as_str().to_owned(),
+                    entry.kind.clone(),
+                    entry.from.clone().unwrap_or_default(),
+                    entry.to.clone().unwrap_or_default(),
                 )
             })
             .collect();
@@ -1168,11 +1152,11 @@ fn 判定语料逐case匹配登记面() {
             expectation
                 .suppressed
                 .iter()
-                .map(|(from, to, via)| {
-                    ((*from).to_owned(), (*to).to_owned(), (*via).to_owned())
+                .map(|(kind, from, to)| {
+                    ((*kind).to_owned(), (*from).to_owned(), (*to).to_owned())
                 })
                 .collect::<Vec<(String, String, String)>>(),
-            "{label}：suppressed 留痕（via）"
+            "{label}：suppressed 留痕（kind / from / to）"
         );
         let observations: Vec<(String, String)> = declaration_pairs(&report);
         assert_eq!(
@@ -1235,7 +1219,7 @@ fn 判定语料目录与登记面互为镜像() {
     );
     let dangling: Vec<&String> = registered.difference(&on_disk).collect();
     assert!(dangling.is_empty(), "登记了不存在的 case：{dangling:?}");
-    assert_eq!(registered.len(), 21, "判定语料 21 个 case（语料维度封闭）");
+    assert_eq!(registered.len(), 20, "判定语料 20 个 case（语料维度封闭）");
 }
 
 /// 边界（快照对拍 + 显式重写闸）：未置位 `DESKTOP_GOLDEN_REWRITE=1` 时只读比对
@@ -1332,11 +1316,11 @@ fn 二次判定幂等() {
     );
 }
 
-/// 边界：每份已登记快照都含 `apiFindings` 键且 `version == 4`——旧金样未重写即在此点名
+/// 边界：每份已登记快照都含 `apiFindings` 键且 `version == 5`——旧金样未重写即在此点名
 /// （不静默补默认值，与报告 `version` 兼容说明同口径）。
 #[test]
 #[allow(non_snake_case)]
-fn 判定语料快照均含apiFindings键且版本为四() {
+fn 判定语料快照均含apiFindings键且版本为五() {
     for expectation in DRIFT_CASES {
         let path = drift_expected_path(expectation);
         let label = format!("case {}（{}）", expectation.case, expectation.variant);
@@ -1349,8 +1333,8 @@ fn 判定语料快照均含apiFindings键且版本为四() {
         );
         assert_eq!(
             snapshot["version"],
-            serde_json::json!(4),
-            "{label}：快照 version 随 REPORT_VERSION = 4"
+            serde_json::json!(5),
+            "{label}：快照 version 随 REPORT_VERSION = 5"
         );
         // 除 `api-class-missing` / `api-internal-def` 外恒空数组（这些语料均无契约判据）
         let expected_len = expectation.api_findings as usize;
@@ -1431,7 +1415,7 @@ fn 非空apiFindings金样在案() {
 
 /// 边界：既有金样重写面——全部快照的键集**逐字一致**（顶层恰 `version` + 十一个字段，
 /// 含 `apiFindings`；`mode` / `base` / `observations` 三键随 `version = 4` 净删除），
-/// 且 `version == 4`；`apiFindings` 的条数由登记面逐 case 约束。
+/// 且 `version == 5`；`apiFindings` 的条数由登记面逐 case 约束。
 #[test]
 fn 既有金样重写面键集一致() {
     let expected_keys: BTreeSet<&str> = [
@@ -1458,7 +1442,7 @@ fn 既有金样重写面键集一致() {
         .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
         .collect();
     files.sort();
-    assert_eq!(files.len(), 23, "快照总数 23（21 个 case，两 case 各双行）");
+    assert_eq!(files.len(), 22, "快照总数 22（20 个 case，两 case 各双行）");
 
     for path in files {
         let label = path.file_name().unwrap_or_default().to_string_lossy();
@@ -1472,8 +1456,8 @@ fn 既有金样重写面键集一致() {
         );
         assert_eq!(
             snapshot["version"],
-            serde_json::json!(4),
-            "{label}：version = 4"
+            serde_json::json!(5),
+            "{label}：version = 5"
         );
         assert!(
             !path.to_string_lossy().is_empty(),
@@ -2119,4 +2103,83 @@ fn 生成物语料文件面收敛() {
             "case {case} 至少一份 `<叶段>.schema.json`"
         );
     }
+}
+
+// ---------------------------------------------------------------------------
+// 本变更（AC-4）：`inline-suppressed` 摘除面与 `config-suppressed` 新形态
+// ---------------------------------------------------------------------------
+
+/// 修改（AC-4）：`inline-suppressed` 的语料目录与金样已整份摘除（登记面零该 case、
+/// 目录不在盘、快照不在盘）；`config-suppressed` 的 `ignore[0]` 补 `checks`、金样
+/// `version = 5`、`suppressed[]` 恰一条五键（成对锚点的 `element` 为 null）、
+/// `warnings[]` 仍为空。
+#[test]
+fn 内联抑制语料摘除与配置抑制新形态() {
+    let root = drift_corpus_root();
+    assert!(
+        !root.join("inline-suppressed").exists(),
+        "`inline-suppressed` 语料目录已随内联下线摘除"
+    );
+    assert!(
+        !root
+            .join("expected")
+            .join("inline-suppressed.full.json")
+            .exists(),
+        "`inline-suppressed.full.json` 金样已摘除"
+    );
+    assert!(
+        DRIFT_CASES
+            .iter()
+            .all(|expectation| expectation.case != "inline-suppressed"),
+        "DRIFT_CASES 登记面零该 case"
+    );
+
+    let config = fs::read_to_string(root.join("config-suppressed").join("config.json"))
+        .expect("读取 config-suppressed 配置");
+    assert!(
+        config.contains("\"checks\"") && config.contains("undeclaredDependency"),
+        "`ignore[0]` 补 `checks: [\"undeclaredDependency\"]`：{config}"
+    );
+
+    let text = fs::read_to_string(root.join("expected").join("config-suppressed.full.json"))
+        .expect("读取 config-suppressed 金样");
+    let snapshot: serde_json::Value = serde_json::from_str(&text).expect("金样应为合法 JSON");
+    assert_eq!(
+        snapshot["version"],
+        serde_json::json!(5),
+        "金样 version 随 REPORT_VERSION = 5"
+    );
+    assert_eq!(
+        snapshot["warnings"],
+        serde_json::json!([]),
+        "warnings[] 仍为空（语义逐字等价）"
+    );
+    let suppressed = snapshot["suppressed"]
+        .as_array()
+        .expect("suppressed 为数组");
+    assert_eq!(suppressed.len(), 1, "suppressed[] 恰一条");
+    let entry = suppressed[0].as_object().expect("留痕条目为对象");
+    let mut keys: Vec<&str> = entry.keys().map(String::as_str).collect();
+    keys.sort_unstable();
+    assert_eq!(
+        keys,
+        vec!["element", "from", "kind", "reason", "to"],
+        "留痕五键形状（null 照出）"
+    );
+    assert_eq!(
+        entry["kind"],
+        serde_json::json!("undeclaredDependency"),
+        "kind"
+    );
+    assert_eq!(
+        entry["element"],
+        serde_json::json!(null),
+        "成对条目 element 为 null"
+    );
+    assert_eq!(entry["from"], serde_json::json!("App.Billing"), "from");
+    assert_eq!(entry["to"], serde_json::json!("App.Auth"), "to");
+    assert!(
+        !entry["reason"].as_str().unwrap_or_default().is_empty(),
+        "reason 非空"
+    );
 }

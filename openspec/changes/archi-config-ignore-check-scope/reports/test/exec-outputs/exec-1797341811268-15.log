@@ -1,0 +1,22 @@
+[32m21:36:52 (24940) INFO ProjectReader[39m Found 6 of 361 file(s) to be mutated.
+[32m21:36:52 (24940) INFO Instrumenter[39m Instrumented 6 source file(s) with 413 mutant(s)
+[32m21:36:53 (24940) INFO ConcurrencyTokenProvider[39m Creating 8 test runner process(es).
+[32m21:36:54 (24940) INFO DryRunExecutor[39m Starting initial test run (vitest test runner with "perTest" coverage analysis). This may take a while.
+[91m21:37:23 (24940) ERROR DryRunExecutor[39m One or more tests failed in the initial test run:
+	豁免 kind 清单（本变更：kind 索引与单元素跳过） 应把 exemptKinds 索引交给 dashboard 并经 node 透传到关系面板（源码自证）
+		expected '// @ts-nocheck\nfunction stryNS_9fa48…' to contain 'report?.suppressed ?? []'
+[91m21:37:23 (24940) ERROR Stryker[39m There were failed tests in the initial test run.
+file:///D:/Projects/_worktrees/wps-claude-plugin/archi-config-ignore-check-scope/packages/desktop/node_modules/@stryker-mutator/core/dist/src/process/3-dry-run-executor.js:65
+                    throw new ConfigError('There were failed tests in the initial test run.');
+                          ^
+
+ConfigError: There were failed tests in the initial test run.
+    at DryRunExecutor.validateResultCompleted (file:///D:/Projects/_worktrees/wps-claude-plugin/archi-config-ignore-check-scope/packages/desktop/node_modules/@stryker-mutator/core/dist/src/process/3-dry-run-executor.js:65:27)
+    at DryRunExecutor.executeDryRun (file:///D:/Projects/_worktrees/wps-claude-plugin/archi-config-ignore-check-scope/packages/desktop/node_modules/@stryker-mutator/core/dist/src/process/3-dry-run-executor.js:100:14)
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at async WorkItem.execute (file:///D:/Projects/_worktrees/wps-claude-plugin/archi-config-ignore-check-scope/packages/desktop/node_modules/@stryker-mutator/core/dist/src/concurrent/pool.js:32:28)
+    at async file:///D:/Projects/_worktrees/wps-claude-plugin/archi-config-ignore-check-scope/packages/desktop/node_modules/@stryker-mutator/core/dist/src/concurrent/pool.js:69:13 {
+  innerError: undefined
+}
+
+Node.js v26.15.0

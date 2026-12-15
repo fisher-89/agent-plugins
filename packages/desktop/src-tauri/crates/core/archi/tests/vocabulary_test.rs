@@ -1035,56 +1035,89 @@ fn 产品源码与知识文本零domain() {
     }
 }
 
-/// 边界（可命名）：`PathRule` / `PathRules` 经 `drift::config` 模块可命名（crate 根面不再导出），
-/// 且与 `archi::drift::config::{PathRule, PathRules}` 同型（`CheckConfig` 的公开字段类型因此
-/// 可在 crate 外命名）。
+/// 边界（命名面 / AC-14 表外零 diff）：`EntryAbsence` **不经 crate 根再导出**——
+/// `lib.rs` 的公面只保留 `pub mod` 通道（`dto` 已可命名），根面出现该名字即表外扩面。
 #[test]
-fn 范围开关类型可从config模块命名() {
-    let rule: archi::drift::config::PathRule = archi::drift::config::PathRule {
-        rule: archi::ArchiDriftKind::SiblingOverlap,
-        reason: "迁移期".to_owned(),
-    };
-    let rules: archi::drift::config::PathRules = archi::drift::config::PathRules {
-        disabled: vec![rule.clone()],
-    };
-    assert_eq!(rules.disabled.len(), 1);
-    let same: archi::drift::config::PathRule = rule;
-    assert_eq!(same.rule, archi::ArchiDriftKind::SiblingOverlap);
-    let check: archi::drift::config::CheckConfig = archi::drift::config::CheckConfig {
-        path_rules: rules,
-        ..Default::default()
-    };
-    assert_eq!(check.path_rules.disabled.len(), 1, "公开字段类型可命名");
-}
-
-/// 边界（命名面 / AC-14 表外零 diff）：`PathRule` / `PathRules` / `EntryAbsence` 三类型
-/// **不经 crate 根再导出**——`lib.rs` 的公面只保留 `pub mod` 通道（`drift::config` /
-/// `dto` 已可命名），根面出现任一名字即表外扩面。
-#[test]
-fn 根面零再导出范围开关与入口缺席类型() {
+fn 根面零再导出入口缺席类型() {
     let source = include_str!("../src/lib.rs");
-    for name in ["PathRule", "PathRules", "EntryAbsence"] {
+    {
+        let name = "EntryAbsence";
         assert!(
             !source.contains(name),
-            "`lib.rs` 根面零再导出 `{name}`（调用方经 `drift::config` / `dto` 命名）"
+            "`lib.rs` 根面零再导出 `{name}`（调用方经 `dto` 命名）"
         );
     }
-    // 反证：三类型的模块路径可用（撤回根面再导出后仍可命名）
-    let rule = archi::drift::config::PathRule {
-        rule: archi::ArchiDriftKind::AncestorContainment,
-        reason: "迁移期".to_owned(),
-    };
-    let rules = archi::drift::config::PathRules {
-        disabled: vec![rule],
-    };
-    assert_eq!(
-        rules.disabled.len(),
-        1,
-        "`PathRules` 经 `drift::config` 可命名"
-    );
+    // 反证：该类型的模块路径可用（撤回根面再导出后仍可命名）
     assert_eq!(
         archi::dto::EntryAbsence::ALL.len(),
         2,
         "`EntryAbsence` 经 `dto` 可命名且两值封闭"
     );
+}
+
+// ---------------------------------------------------------------------------
+// 本变更（AC-1 / AC-3）：21 值 checks 词表与范围开关类型退役
+// ---------------------------------------------------------------------------
+
+/// 修改（AC-1 / AC-3）：`checks` 词表 21 值 = 漂移 `ALL`（10）+ 契约 `ALL`（11）之并、
+/// 无重名、顺序固定；`load_config` 与两型从 crate 根可达（契约见证签名一致）；旧范围
+/// 开关类型 `PathRule` / `PathRules` 与 `parse_path_rules` 在产品源码零命中（不再可从
+/// config 模块命名）。
+#[test]
+fn checks词表二十一律与范围开关类型退役() {
+    use archi::drift::report::{ArchiApiFindingKind, ArchiDriftKind};
+
+    let drift: Vec<String> = ArchiDriftKind::ALL
+        .iter()
+        .map(|kind| kind.as_str().to_owned())
+        .collect();
+    let api: Vec<String> = ArchiApiFindingKind::ALL
+        .iter()
+        .map(|kind| kind.as_str().to_owned())
+        .collect();
+    assert_eq!(drift.len(), 10, "漂移词表十值不变");
+    assert_eq!(api.len(), 11, "契约词表十一值不变");
+    let mut union: Vec<String> = drift.clone();
+    union.extend(api.clone());
+    let unique: BTreeSet<&str> = union.iter().map(String::as_str).collect();
+    assert_eq!(unique.len(), 21, "21 = 10 + 11，无重名");
+    assert_eq!(&union[..10], drift.as_slice(), "前 10 值即漂移 ALL 序");
+    assert_eq!(&union[10..], api.as_slice(), "后 11 值即契约 ALL 序");
+
+    // 根出口面：`load_config` 的公开签名与两型均可命名
+    let loader: fn(&str, &[String]) -> Result<archi::CheckConfig, String> = archi::load_config;
+    let absent = std::env::temp_dir().join("archi-vocab-no-such-workspace");
+    let empty = loader(absent.to_str().expect("UTF-8"), &[]).expect("无配置文件即空配置");
+    assert_eq!(empty, archi::CheckConfig::default(), "空配置形态");
+    let rule = archi::IgnoreRule {
+        element: None,
+        from: Some("App.A".to_owned()),
+        to: Some("App.B".to_owned()),
+        checks: vec!["undeclaredDependency".to_owned()],
+        reason: "迁移期".to_owned(),
+    };
+    assert_eq!(rule.checks.len(), 1, "扁平五字段可构造");
+
+    let retired = [
+        format!("{}Rule", "Path"),
+        format!("{}Rules", "Path"),
+        format!("{}_{}", "parse", "path_rules"),
+    ];
+    for (label, source) in [
+        ("src/lib.rs", include_str!("../src/lib.rs")),
+        (
+            "src/drift/config.rs",
+            include_str!("../src/drift/config.rs"),
+        ),
+        ("src/drift/mod.rs", include_str!("../src/drift/mod.rs")),
+        (
+            "src/drift/report.rs",
+            include_str!("../src/drift/report.rs"),
+        ),
+        ("src/lib.i.rs", include_str!("../src/lib.i.rs")),
+    ] {
+        for name in &retired {
+            assert!(!source.contains(name.as_str()), "{label} 零命中：{name}");
+        }
+    }
 }

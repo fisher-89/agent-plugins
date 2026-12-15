@@ -29,17 +29,18 @@
 use serde::{Deserialize, Serialize};
 
 use crate::dto::ArchiDiagnostic;
-// 漂移词表已迁进契约（`$defs.ArchiDriftKind`）：本模块不再定义类型，只再导出它并补
-// 进程内面（`ALL` / `as_str`）。`pub use` 让既有 `crate::drift::report::ArchiDriftKind`
-// 引用面逐字不变。
-pub use crate::ArchiDriftKind;
+// 漂移词表与抑制留痕条目已迁进契约（`$defs.ArchiDriftKind` / `$defs.ArchiDriftSuppressedEntry`）：
+// 本模块不再定义类型，只再导出它们（`ArchiDriftKind` 另补进程内面 `ALL` / `as_str`）。
+// `pub use` 让既有 `crate::drift::report::*` 引用面逐字不变。
+pub use crate::{ArchiDriftKind, ArchiDriftSuppressedEntry};
 
 /// 报告结构版本号（字段演进须递增并走显式兼容说明）。
 ///
-/// **`version = 4`**：字段面净删除（`observations` / `mode` / `base` 三键离场）。
-/// 消费方只读本次调用返回的报告；历史 `version = 3` 报告按目录自然淘汰，MUST NOT 回放、
+/// **`version = 5`**：`suppressed` 条目重做——`+kind` / `+element` / `−via` / `−file` /
+/// `−line`（豁免来源二值枚举随内联豁免下线退役）。
+/// 消费方只读本次调用返回的报告；历史 `version = 4` 报告按目录自然淘汰，MUST NOT 回放、
 /// MUST NOT 补默认值。
-pub(crate) const REPORT_VERSION: u32 = 4;
+pub(crate) const REPORT_VERSION: u32 = 5;
 
 /// 检查结论状态（封闭五值；线格式 `lowercase` 其四 + `noChanges` 驼峰）。
 ///
@@ -440,27 +441,6 @@ impl ArchiApiFindingKind {
     ];
 }
 
-/// 豁免来源（封闭二值；线格式小写词）：`config` = 架构域配置元素对、`inline` =
-/// 内联注释 `// archi-ignore-next-line: <reason>`。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "lowercase")]
-pub enum ArchiSuppressVia {
-    /// 配置元素对豁免
-    Config,
-    /// 内联注释豁免
-    Inline,
-}
-
-impl ArchiSuppressVia {
-    /// 线格式小写词。
-    pub fn as_str(self) -> &'static str {
-        match self {
-            ArchiSuppressVia::Config => "config",
-            ArchiSuppressVia::Inline => "inline",
-        }
-    }
-}
-
 /// 违例命中点（同元素对的全部命中点聚合在一条条目内，不按行铺开）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -489,25 +469,6 @@ pub struct ArchiDriftEntry {
     pub message: String,
     /// 命中点（path 类条目恒一条、`line = 0`）
     pub occurrences: Vec<ArchiDriftOccurrence>,
-}
-
-/// 被抑制的违例（豁免不等于不存在——保留条目 + 理由 + 来源，豁免了什么才可
-/// 审计）。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub struct ArchiDriftSuppressedEntry {
-    /// 引入方元素 FQN
-    pub from: String,
-    /// 被引入元素 FQN
-    pub to: String,
-    /// 豁免来源
-    pub via: ArchiSuppressVia,
-    /// 豁免理由（必填非空白）
-    pub reason: String,
-    /// 内联豁免所在文件（`via = config` 时 `null`）
-    pub file: Option<String>,
-    /// 内联豁免所在行（`via = config` 时 `null`）
-    pub line: Option<u32>,
 }
 
 /// 契约判据条目（`apiFindings[]` 的条目形状）。

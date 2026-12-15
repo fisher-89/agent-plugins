@@ -1061,7 +1061,7 @@ fn 豁免键不参与文件树() {
     with_ignore.write("src/a/x.ts", "export const a = 1;\n");
     with_ignore.write("src/b/y.ts", "export const b = 1;\n");
     with_ignore.write_config(
-        "{ \"ignore\": [{ \"from\": \"App.A\", \"to\": \"App.B\", \"reason\": \"测试豁免\" }] }",
+        "{ \"ignore\": [{ \"from\": \"App.A\", \"to\": \"App.B\", \"checks\": [\"undeclaredDependency\"], \"reason\": \"测试豁免\" }] }",
     );
 
     let left = file_tree(plain.root()).expect("无配置应 Ok");
@@ -1070,6 +1070,23 @@ fn 豁免键不参与文件树() {
         serde_json::to_value(&left).expect("序列化"),
         serde_json::to_value(&right).expect("序列化"),
         "ignore 键不参与树（条目与标记零变化）"
+    );
+
+    // 旧夹具形态（缺 `checks`）在新严格解析下即 `Err`——`ignore` 条目必填 `checks`
+    let legacy = TempDir::new("ignore-key-legacy");
+    legacy.write_model(&[
+        ("App", "package", &[]),
+        ("App.A", "module", &["./src/a/"]),
+        ("App.B", "module", &["./src/b/"]),
+    ]);
+    legacy.write("src/a/x.ts", "export const a = 1;\n");
+    legacy.write_config(
+        "{ \"ignore\": [{ \"from\": \"App.A\", \"to\": \"App.B\", \"reason\": \"测试豁免\" }] }",
+    );
+    let error = file_tree(legacy.root()).expect_err("缺 `checks` 的旧 pair 条目即 Err");
+    assert!(
+        error.contains("缺 `checks`"),
+        "文案点名缺 `checks`（必填且非空）：{error}"
     );
 }
 

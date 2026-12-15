@@ -7,7 +7,12 @@ import { type ZodObject, type ZodType } from 'zod';
 
 import type { AgentRunMessage, FileWatchEvent, RunNotice, UpdateDownloadEvent } from '../types/dto';
 import { commands } from '../types/generated/bindings';
-import { argsSchemas, channelArgs, resultSchemas } from '../types/generated/bindings.zod';
+import {
+  ArchiDriftSuppressedEntrySchema,
+  argsSchemas,
+  channelArgs,
+  resultSchemas,
+} from '../types/generated/bindings.zod';
 import { ipc } from './ipc';
 import { driftCount, driftReports, reportDrift, resetDrift } from './ipc-drift';
 
@@ -1164,12 +1169,11 @@ function archiDriftReport(): Record<string, unknown> {
     warnings: [driftEntry('siblingOverlap')],
     suppressed: [
       {
+        kind: 'undeclaredDependency',
+        element: null,
         from: 'App.Auth',
         to: 'App.Billing',
-        via: 'inline',
         reason: '迁移期',
-        file: 'src/auth/token.ts',
-        line: 3,
       },
     ],
     apiFindings: [
@@ -1280,7 +1284,7 @@ const ARCHI_NESTED_WRONG_TYPES: ReadonlyArray<[string, string[], unknown]> = [
   ['model.warnings', ['model', 'warnings'], 'warnings'],
   ['scan.excluded', ['scan', 'excluded'], 'excluded'],
   ['errors[0].occurrences[0].line', ['errors', '0', 'occurrences', '0', 'line'], '12'],
-  ['suppressed[0].line', ['suppressed', '0', 'line'], 3.5],
+  ['suppressed[0].kind', ['suppressed', '0', 'kind'], 42],
 ];
 
 /** 八处数组字段（`[]` 与单元素两态、规模面）。 */
@@ -1295,14 +1299,15 @@ const ARCHI_ARRAY_PATHS: ReadonlyArray<[string, string[]]> = [
   ['scan.unresolved', ['scan', 'unresolved']],
 ];
 
-/** 八处可空位（`null` 与有值两态）。 */
+/** 九处可空位（`null` 与有值两态）。 */
 const ARCHI_NULLABLE_PATHS: ReadonlyArray<[string, string[]]> = [
   ['change', ['change']],
   ['errors[0].from', ['errors', '0', 'from']],
   ['errors[0].to', ['errors', '0', 'to']],
   ['errors[0].occurrences[0].specifier', ['errors', '0', 'occurrences', '0', 'specifier']],
-  ['suppressed[0].file', ['suppressed', '0', 'file']],
-  ['suppressed[0].line', ['suppressed', '0', 'line']],
+  ['suppressed[0].element', ['suppressed', '0', 'element']],
+  ['suppressed[0].from', ['suppressed', '0', 'from']],
+  ['suppressed[0].to', ['suppressed', '0', 'to']],
   ['model.structuralErrors[0].column', ['model', 'structuralErrors', '0', 'column']],
   ['scan.unresolved[0].specifier', ['scan', 'unresolved', '0', 'specifier']],
 ];
@@ -1339,14 +1344,13 @@ const ARCHI_DRIFT_KINDS = [
   'globImport',
 ] as const;
 
-/** 词外枚举值（各挂一处枚举面：status / driftKind / via）。 */
+/** 词外枚举值（各挂一处枚举面：status / driftKind）。 */
 const ARCHI_OUT_OF_VOCAB: ReadonlyArray<[string, string[], unknown]> = [
   ['status 词外值', ['status'], 'unknown'],
   ['status 大小写变体', ['status'], 'ArchiCheck'],
   ['status 空串', ['status'], ''],
   ['status null', ['status'], null],
   ['driftKind 词外值', ['errors', '0', 'kind'], 'undeclared_dependency'],
-  ['suppressVia 词外值', ['suppressed', '0', 'via'], 'INLINE'],
 ];
 
 describe('ipc archi_drift：resultSchemas.archiDrift 全字段 parse', () => {
@@ -1431,10 +1435,6 @@ describe('ipc archi_drift：枚举词面与可空位', () => {
 
   it('观察桶已退役：`observations` 多余键 → parse 失败', () => {
     expect(parsesReport(reportWith(['observations'], []))).toBe(false);
-  });
-
-  it.each(['config', 'inline'])('suppressed[0].via 合法值 %s → parse 通过', (via) => {
-    expect(parsesReport(reportWith(['suppressed', '0', 'via'], via))).toBe(true);
   });
 
   it.each(ARCHI_OUT_OF_VOCAB)(
@@ -1875,5 +1875,95 @@ describe('ipc 生成绑定面：两种退役类型零定义', () => {
     const order = ['path:', 'absence:', 'problem:'].map((field) => block.indexOf(field));
     expect(order.every((index) => index >= 0)).toBe(true);
     expect(order).toEqual([...order].sort((left, right) => left - right));
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 本变更（AC-5）：`suppressed[]` 五键换面——生成绑定文本 + zod strict 校验
+// ---------------------------------------------------------------------------
+
+describe('ipc archi_drift：suppressed 五键换面（本变更）', () => {
+  it('应在生成绑定文本内恰五键（kind / element / from / to / reason）且旧三键零命中', () => {
+    const types = generatedSource('src/types/generated/bindings.ts');
+    const start = types.indexOf('export type ArchiDriftSuppressedEntry = {');
+    expect(start).toBeGreaterThanOrEqual(0);
+    const block = types.slice(start, types.indexOf('};', start));
+    // 插桩不敏感形态：Stryker 沙箱用 babel generator 重打印 TS 声明（缩进与成员分隔符
+    // `,` → `;` 都会变），故字段抽取与类型锚都不依赖缩进字符与行尾分隔符。
+    const fields = [...block.matchAll(/^[ \t]+(\w+):/gm)].map((match) => match[1]!);
+    expect(fields).toEqual(['kind', 'element', 'from', 'to', 'reason']);
+    expect(block).toContain('kind: string');
+    expect(block).toContain('element: string | null');
+    expect(block).toContain('from: string | null');
+    expect(block).toContain('to: string | null');
+    expect(block).toContain('reason: string');
+    for (const retired of ['via:', 'file:', 'line:']) {
+      expect(block.includes(retired), `ArchiDriftSuppressedEntry 零 ${retired}`).toBe(false);
+    }
+
+    // `ArchiSuppressVia` 随内联豁免下线退役（两面同源零命中）
+    expect(types.includes('ArchiSuppressVia')).toBe(false);
+    expect(
+      generatedSource('src/types/generated/bindings.zod.ts').includes('ArchiSuppressVia'),
+    ).toBe(false);
+  });
+
+  it('应在 ArchiDriftSuppressedEntrySchema 严格五键下放行两形态并拒绝旧字段', () => {
+    const pair = {
+      kind: 'undeclaredDependency',
+      element: null,
+      from: 'App.Auth',
+      to: 'App.Billing',
+      reason: '迁移期',
+    };
+    const single = {
+      kind: 'apiWithoutPath',
+      element: 'App.Ghost',
+      from: null,
+      to: null,
+      reason: '存量',
+    };
+    expect(ArchiDriftSuppressedEntrySchema.safeParse(pair).success).toBe(true);
+    expect(ArchiDriftSuppressedEntrySchema.safeParse(single).success).toBe(true);
+
+    for (const retired of ['via', 'file', 'line'] as const) {
+      const value = retired === 'line' ? 3 : '旧字段值';
+      expect(
+        ArchiDriftSuppressedEntrySchema.safeParse({ ...pair, [retired]: value }).success,
+        `多余键 ${retired} 即 parse 失败（strictObject 拒绝）`,
+      ).toBe(false);
+    }
+    expect(ArchiDriftSuppressedEntrySchema.safeParse({ ...pair, kind: 42 }).success).toBe(false);
+    expect(ArchiDriftSuppressedEntrySchema.safeParse({ ...pair, reason: null }).success).toBe(
+      false,
+    );
+    expect(
+      ArchiDriftSuppressedEntrySchema.safeParse({ kind: 'x', reason: 'r' }).success,
+      '缺锚点三键即 parse 失败（五键皆必填，可空不等于可缺）',
+    ).toBe(false);
+  });
+
+  it('应在整份报告 parse 面放行新五键两形态并拒绝 suppressed 条目内的旧字段', () => {
+    expect(parsesReport(archiDriftReport())).toBe(true);
+    const single = reportWith(['suppressed', '0'], {
+      kind: 'apiWithoutPath',
+      element: 'App.Ghost',
+      from: null,
+      to: null,
+      reason: '存量',
+    });
+    expect(parsesReport(single), '单元素锚点条目同样 parse 通过').toBe(true);
+    expect(Object.keys(single)).toEqual([...ARCHI_ROOT_KEYS]);
+
+    for (const [key, value] of [
+      ['via', 'config'],
+      ['file', 'src/auth/token.ts'],
+      ['line', 3],
+    ] as const) {
+      const report = archiDriftReport();
+      const suppressed = report.suppressed as Record<string, unknown>[];
+      suppressed[0] = { ...suppressed[0], [key]: value };
+      expect(parsesReport(report), `旧字段 ${key} 出现在 suppressed 条目 ⇒ parse 失败`).toBe(false);
+    }
   });
 });

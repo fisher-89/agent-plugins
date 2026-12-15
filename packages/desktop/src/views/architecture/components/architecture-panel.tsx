@@ -32,14 +32,18 @@ export function ArchitecturePanel({ root, mode }: ArchitectureCanvasProps): Reac
     () => (graph === null ? null : driftMarks(report, graph)),
     [graph, report],
   );
-  // 豁免来源索引（关系面板空态③ 的 `via`）：报告已取回、零新 invoke；`drift-marks`
-  // 与 `ArchiRelation` 的形状都不动
-  const exemptVias = useMemo(() => {
-    const vias = new Map<string, 'config' | 'inline'>();
+  // 豁免 `kind` 清单索引（关系面板空态③ 呈现）：报告已取回、零新 invoke；单元素锚点
+  // 条目无对应边跳过，同元素对多条按报告出现序去重追加
+  const exemptKinds = useMemo(() => {
+    const kinds = new Map<string, string[]>();
     for (const entry of report?.suppressed ?? []) {
-      vias.set(`${entry.from}->${entry.to}`, entry.via);
+      if (entry.from === null || entry.to === null) continue;
+      const key = `${entry.from}->${entry.to}`;
+      const list = kinds.get(key) ?? [];
+      if (!list.includes(entry.kind)) list.push(entry.kind);
+      kinds.set(key, list);
     }
-    return vias;
+    return kinds;
   }, [report]);
   if (loading && graph === null) {
     return (
@@ -84,7 +88,7 @@ export function ArchitecturePanel({ root, mode }: ArchitectureCanvasProps): Reac
       mode={mode}
       driftError={driftError}
       apiFindings={report?.apiFindings ?? []}
-      exemptVias={exemptVias}
+      exemptKinds={exemptKinds}
     />
   );
 }

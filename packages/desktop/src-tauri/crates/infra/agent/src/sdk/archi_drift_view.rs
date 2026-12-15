@@ -100,8 +100,12 @@ pub(crate) fn check_problems(
         .filter(|entry| {
             scope.is_none_or(|scope| {
                 scope.keeps(
-                    &[Some(entry.from.as_str()), Some(entry.to.as_str())],
-                    &entry.file.clone().into_iter().collect::<Vec<String>>(),
+                    &[
+                        entry.from.as_deref(),
+                        entry.to.as_deref(),
+                        entry.element.as_deref(),
+                    ],
+                    &[],
                 )
             })
         })

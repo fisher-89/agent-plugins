@@ -3672,3 +3672,31 @@ fn 索引落点两符号零命中() {
         "全 crate 产品 `.rs` 零索引落点符号：{calls:?}"
     );
 }
+
+// ---------------------------------------------------------------------------
+// 本变更（AC-1 回归锚）：`is_fqn` 判据与落盘路径派生前置零改动
+// ---------------------------------------------------------------------------
+
+/// 回归（契约 op）：`is_fqn` 的接口面描述所述行为复跑——非空、不含路径分隔符与盘符
+/// 前缀、无空段；`"App.Core.Archi"` 真，`""` / `".App"` / `"App..X"` / `"a/b"` /
+/// `"C:App"` 假；FQN 仍是契约资产落点派生的唯一前置（`contract_path` / `schema_path`
+/// 与 `schema_rel` 三处 `!is_fqn(` 判据各一次）。
+#[test]
+fn is_fqn判据与落盘派生前置回归() {
+    assert!(is_fqn("App.Core.Archi"), "合法多段 FQN");
+    assert!(is_fqn("App"), "合法单段 FQN");
+    for invalid in ["", ".App", "App..X", "App.", "a/b", "C:App", "a\\b"] {
+        assert!(!is_fqn(invalid), "非法 FQN：{invalid:?}");
+    }
+
+    let source = include_str!("paths.rs");
+    assert_eq!(
+        source.matches("!is_fqn(").count(),
+        3,
+        "`contract_path` / `schema_path` / `schema_rel` 的形态校验各经 `is_fqn` 一次"
+    );
+    assert!(
+        source.contains("pub fn leaf_name(") && source.contains("pub fn dir_segments("),
+        "FQN 兼作契约资产文件名（叶段）与分层目录段（唯一派生面）"
+    );
+}

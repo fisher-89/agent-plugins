@@ -1339,3 +1339,104 @@ fn IPC命令名逐字保留() {
         );
     }
 }
+
+// ---------------------------------------------------------------------------
+// 本变更（AC-1 / AC-2 / AC-3）：crate 根出口面与删除名零命中
+// ---------------------------------------------------------------------------
+
+/// 回归（AC-1 / AC-3）：`lib.rs` 的 `pub use drift::config::{load_config, CheckConfig,
+/// IgnoreRule};` 逐字在位；`ArchiSuppressVia` / 范围开关三件套 / 内联豁免面在根出口与
+/// 生成物零命中；其余 `pub` 面（`api::check` / `drift_severity` / `severity` /
+/// `drift_fix_scope` / `api_fix_scope`）签名与行为零改动。
+#[test]
+fn 根出口面与删除名零命中() {
+    let source = include_str!("lib.rs");
+    let code: Vec<&str> = source
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("//"))
+        .collect();
+    assert_eq!(
+        code.iter()
+            .filter(|row| row.trim()
+                == "pub use drift::config::{load_config, CheckConfig, IgnoreRule};")
+            .count(),
+        1,
+        "config 三名字根出口逐字在位"
+    );
+
+    let retired = [
+        format!("Archi{}Via", "Suppress"),
+        format!("{}Rules", "Path"),
+        format!("{}Rule", "Path"),
+        format!("{}_PREFIX", "INLINE_IGNORE"),
+        "inline_ignore".to_owned(),
+        format!("Ignore{}", "Anchor"),
+    ];
+    for (label, text) in [
+        ("src/lib.rs", source),
+        ("src/lib.i.rs", include_str!("lib.i.rs")),
+        ("src/drift/config.rs", include_str!("drift/config.rs")),
+        ("src/drift/report.rs", include_str!("drift/report.rs")),
+        ("src/scan/mod.rs", include_str!("scan/mod.rs")),
+    ] {
+        for name in &retired {
+            assert!(!text.contains(name.as_str()), "{label} 零命中：{name}");
+        }
+    }
+
+    // 反证：其余 pub 面仍可命名且行为不变
+    let severity = crate::drift_severity(crate::ArchiDriftKind::NoPath, false);
+    assert_eq!(
+        severity,
+        crate::drift::report::ApiFindingSeverity::Warn,
+        "drift_severity 根出口可用（`noPath` 恒 warn）"
+    );
+    assert_eq!(
+        crate::drift::report::drift_fix_scope(crate::ArchiDriftKind::GlobImport),
+        crate::drift::report::FixScope::Relation,
+        "drift_fix_scope 十行零改动"
+    );
+    assert_eq!(
+        crate::drift::report::api_fix_scope(crate::ArchiApiFindingKind::ApiMissing),
+        crate::drift::report::FixScope::Schema,
+        "api_fix_scope 十一行零改动"
+    );
+}
+
+/// 边界（AC-2 · 源码自证）：`api/check.rs` 与 `api` 模块零配置读取（剔注释后零
+/// `CheckConfig` / `load_config` / `ignore`）；`api::check` 签名与调用入参形态零改动
+/// （产出由 `drift::check` 逐条消费并过滤，`api::check` 自身零配置）。
+#[test]
+fn api_check零配置读取() {
+    for (label, source) in [
+        ("api/check.rs", include_str!("api/check.rs")),
+        ("api/mod.rs", include_str!("api/mod.rs")),
+    ] {
+        let code = source
+            .lines()
+            .filter(|line| !line.trim_start().starts_with("//"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        for banned in ["CheckConfig", "load_config", "ignore"] {
+            assert!(
+                !code.contains(banned),
+                "{label} 零 `{banned}` 读取（契约判据面保持零配置）"
+            );
+        }
+    }
+    let api_mod = include_str!("api/mod.rs");
+    assert!(
+        api_mod.contains(
+            "pub fn check(input: ApiCheckInput<'_>) -> Vec<crate::drift::report::ArchiApiFinding>"
+        ),
+        "api::check 签名零改动"
+    );
+    let drift = include_str!("drift/mod.rs");
+    assert_eq!(
+        drift
+            .matches("for finding in crate::api::check(crate::api::ApiCheckInput {")
+            .count(),
+        1,
+        "调用点单点且入参形态零改动（`api::check` 产出后逐条过滤）"
+    );
+}

@@ -12,12 +12,12 @@ import { ArchitectureNode } from './architecture-node';
 import { TreeColumn, type TreeMode } from './tree-column';
 import { useArchiRelation, type ArchiRelationState, type RelationEdge } from './use-archi-relation';
 
-/** 关系态面板的全部入参（选中边 + 图投影 + 取数状态 + 豁免来源）。 */
+/** 关系态面板的全部入参（选中边 + 图投影 + 取数状态 + 豁免 `kind` 清单）。 */
 interface RelationSelection {
   edge: RelationEdge;
   relation: ArchiRelation;
   state: ArchiRelationState;
-  exemptVia: 'config' | 'inline' | null;
+  exemptKinds: string[] | null;
 }
 
 /** 选中边 → 图里的关系投影（元素对已不在图内即 null：派生态失效，按「无选中」渲染）。 */
@@ -42,19 +42,19 @@ function focusOf(graph: ArchiGraph, override: string | null): string | null {
   return defaultFocus(graph);
 }
 
-/** 选中边 + 取数状态 + 豁免来源 → 关系态面板入参（无选中 / 派生态失效即 null）。 */
+/** 选中边 + 取数状态 + 豁免 `kind` 清单 → 关系态面板入参（无选中 / 派生态失效即 null）。 */
 function selectionOf(
   edge: RelationEdge | null,
   relation: ArchiRelation | null,
   state: ArchiRelationState,
-  exemptVias: Map<string, 'config' | 'inline'>,
+  exemptKinds: Map<string, string[]>,
 ): RelationSelection | null {
   if (edge === null || relation === null) return null;
   return {
     edge,
     relation,
     state,
-    exemptVia: exemptVias.get(`${edge.from}->${edge.to}`) ?? null,
+    exemptKinds: exemptKinds.get(`${edge.from}->${edge.to}`) ?? null,
   };
 }
 
@@ -64,15 +64,15 @@ export function ArchitectureDashboard({
   mode,
   driftError,
   apiFindings,
-  exemptVias,
+  exemptKinds,
 }: {
   graph: ArchiGraph;
   root: string | null;
   mode: CanvasMode;
   driftError: string | null;
   apiFindings: ArchiApiFinding[];
-  /** 豁免来源索引（键 = `from->to`；取自漂移报告的 `suppressed[]`，零新 invoke） */
-  exemptVias: Map<string, 'config' | 'inline'>;
+  /** 豁免 `kind` 清单索引（键 = `from->to`；取自漂移报告的 `suppressed[]`，零新 invoke） */
+  exemptKinds: Map<string, string[]>;
 }): React.JSX.Element {
   const [focusOverride, setFocusOverride] = useState<string | null>(null);
   const [treeMode, setTreeMode] = useState<TreeMode>('element');
@@ -91,7 +91,7 @@ export function ArchitectureDashboard({
       ? selectedEdge
       : null,
   );
-  const selection = selectionOf(selectedEdge, selectedRelation, relationState, exemptVias);
+  const selection = selectionOf(selectedEdge, selectedRelation, relationState, exemptKinds);
   // `root` 变化即清选中（回到元素态；显式刷新经 `key` 重挂载自然复位）
   useEffect(() => {
     setSelectedEdge(null);

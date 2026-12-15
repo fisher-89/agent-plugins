@@ -1,6 +1,6 @@
 //! `scan`（扫描编排单点）的单元测试：枚举 → 排除 → 归属 → 双解析器抽取 →
 //! 跨元素边聚合，`scannedFiles` 计数不变量与扫描范围白名单（`files`）的分流，取消与
-//! 留痕，以及 `inline_ignore` 的行号 / 理由文本边界。
+//! 留痕。
 //!
 //! 零 mock：真实临时目录 + 真实 `ignore::WalkBuilder` + 真实 `ExcludeSet` /
 //! `OwnerIndex` / `TsResolver` / `RustResolver` 组合（编排语义即被测对象）；
@@ -19,8 +19,8 @@ use crate::dto::{ApiStatus, ArchiElement, ElementKind, NodeMark};
 
 use super::exclude::DEFAULT_EXCLUDE_RULES;
 use super::{
-    inline_ignore, is_source_file, normalize_names, posix, scan, walk_source_files, DependencyEdge,
-    ImportFact, ScanInput, ScanOutcome,
+    is_source_file, normalize_names, posix, scan, walk_source_files, DependencyEdge, ImportFact,
+    ScanInput, ScanOutcome,
 };
 
 // ---------------------------------------------------------------------------
@@ -146,10 +146,8 @@ fn scan_incremental<'a>(
     })
 }
 
-/// 边摘要（`(from, to, file, line, specifier, type_only, inline_ignore)`）。
-fn edge_summary(
-    edge: &DependencyEdge,
-) -> (String, String, String, u32, String, bool, Option<String>) {
+/// 边摘要（`(from, to, file, line, specifier, type_only)`）。
+fn edge_summary(edge: &DependencyEdge) -> (String, String, String, u32, String, bool) {
     (
         edge.from.clone(),
         edge.to.clone(),
@@ -157,7 +155,6 @@ fn edge_summary(
         edge.line,
         edge.specifier.clone(),
         edge.type_only,
-        edge.inline_ignore.clone(),
     )
 }
 
@@ -171,8 +168,8 @@ fn strings(items: &[&str]) -> Vec<String> {
 // ---------------------------------------------------------------------------
 
 /// 正向：跨元素单条 import → `edges` 恰 1 条（from / to 按归属单点、file 仓相对
-/// `/` 分隔、`line > 0`、specifier 原文、`type_only = false`、`inline_ignore =
-/// None`），`matched[]` 两元素且 files 字典序，`unmatched_files` 空。
+/// `/` 分隔、`line > 0`、specifier 原文、`type_only = false`），`matched[]` 两元素且
+/// files 字典序，`unmatched_files` 空。
 #[test]
 fn 全链路单跨元素边() {
     let temp = TempDir::new("single-edge");
@@ -192,7 +189,6 @@ fn 全链路单跨元素边() {
     assert_eq!(edge.line, 1, "行号为 1 起始且 > 0");
     assert_eq!(edge.specifier, "../auth/token", "specifier 原文");
     assert!(!edge.type_only, "普通 import 非 type-only");
-    assert_eq!(edge.inline_ignore, None, "无内联豁免标记");
 
     assert_eq!(
         outcome
@@ -587,7 +583,6 @@ fn off元素覆盖源文件仍抽取依赖() {
             1,
             "../auth/token".to_owned(),
             false,
-            None,
         ),
         "off 源文件的边事实完整（定级由 drift 只看引入方决定）"
     );
@@ -719,110 +714,6 @@ fn 零写盘() {
 }
 
 // ---------------------------------------------------------------------------
-// inline_ignore：行位置与理由文本
-// ---------------------------------------------------------------------------
-
-/// 正向：注释行自身作为 `line` 传入 → `Some(reason)`。
-#[test]
-fn inline_ignore同行命中() {
-    let source = "const a = 1;\nconst b = 2;\nconst c = 3;\nconst d = 4;\n// archi-ignore-next-line: 迁移期\nimport { token } from './token';\n";
-    assert_eq!(
-        inline_ignore(source, 5),
-        Some("迁移期".to_owned()),
-        "注释行自身即命中（取该行与上一行）"
-    );
-}
-
-/// 正向：注释写在 import 的上一行 → 同样 `Some(reason)`（与「同行」同权）。
-#[test]
-fn inline_ignore上一行命中() {
-    let source = "const a = 1;\nconst b = 2;\nconst c = 3;\n// archi-ignore-next-line: 迁移期\nimport { token } from './token';\n";
-    assert_eq!(
-        inline_ignore(source, 5),
-        Some("迁移期".to_owned()),
-        "第 5 行 import 的上一行（第 4 行）注释生效"
-    );
-}
-
-/// 边界：理由文本形态——空理由 / 纯空白 / 无冒号 / 大小写变体 → 全 `None`；
-/// 含 `\0` / emoji / >1000 chars 的理由原样返回；`\r\n` 行尾仍命中。
-#[test]
-fn inline_ignore理由文本边界() {
-    let empty_reason = "// archi-ignore-next-line:\nimport a from './a';\n";
-    assert_eq!(inline_ignore(empty_reason, 2), None, "空理由视为未标记");
-
-    let blank_reason = "// archi-ignore-next-line:    \nimport a from './a';\n";
-    assert_eq!(inline_ignore(blank_reason, 2), None, "纯空白理由视为未标记");
-
-    let no_colon = "// archi-ignore-next-line\nimport a from './a';\n";
-    assert_eq!(inline_ignore(no_colon, 2), None, "缺冒号不命中");
-
-    let case_variant = "// Archi-Ignore-Next-Line: x\nimport a from './a';\n";
-    assert_eq!(
-        inline_ignore(case_variant, 2),
-        None,
-        "词面精确（大小写敏感）"
-    );
-
-    let nul_reason = "// archi-ignore-next-line: 含\u{0}空字符\nimport a from './a';\n";
-    assert_eq!(
-        inline_ignore(nul_reason, 2),
-        Some("含\u{0}空字符".to_owned()),
-        "理由含 NUL 原样返回"
-    );
-
-    let emoji_reason = "// archi-ignore-next-line: 迁移期🎯\nimport a from './a';\n";
-    assert_eq!(
-        inline_ignore(emoji_reason, 2),
-        Some("迁移期🎯".to_owned()),
-        "理由含 emoji 原样返回"
-    );
-
-    let long_reason = format!(
-        "// archi-ignore-next-line: {}\nimport a from './a';\n",
-        "长".repeat(1200)
-    );
-    assert_eq!(
-        inline_ignore(&long_reason, 2),
-        Some("长".repeat(1200)),
-        ">1000 chars 的理由原样返回（不截断）"
-    );
-
-    let crlf = "// archi-ignore-next-line: 迁移期\r\nimport a from './a';\r\n";
-    assert_eq!(
-        inline_ignore(crlf, 2),
-        Some("迁移期".to_owned()),
-        "\\r\\n 行尾仍命中（trim 掉 CR）"
-    );
-}
-
-/// 边界：行号边界——`line = 1` 只看该行；`line = 0` 位置未知 → `None`；越界 →
-/// `None`；空源 → `None`。
-#[test]
-fn inline_ignore行号边界() {
-    let source = "import a from './a';\nconst b = 1;\n";
-    assert_eq!(
-        inline_ignore(source, 1),
-        None,
-        "首行无注释 ⇒ None（只看该行）"
-    );
-    assert_eq!(inline_ignore(source, 0), None, "line = 0 = 位置未知");
-    assert_eq!(
-        inline_ignore(source, 99),
-        None,
-        "行号超总行数 ⇒ 越界即 None"
-    );
-    assert_eq!(inline_ignore("", 1), None, "空源 ⇒ None");
-
-    let first_line_comment = "// archi-ignore-next-line: 首行\nimport a from './a';\n";
-    assert_eq!(
-        inline_ignore(first_line_comment, 1),
-        Some("首行".to_owned()),
-        "line = 1 时该行自身可命中"
-    );
-}
-
-// ---------------------------------------------------------------------------
 // 装配面回归：边摘要形状与默认排除常量同源
 // ---------------------------------------------------------------------------
 
@@ -847,9 +738,8 @@ fn 边字段面与默认排除常量() {
             1,
             "../auth/token".to_owned(),
             true,
-            None,
         ),
-        "type-only 只标注 `type_only`，specifier / 行号 / 豁免面逐字段在案"
+        "type-only 只标注 `type_only`，specifier / 行号逐字段在案"
     );
     assert_eq!(DEFAULT_EXCLUDE_RULES.len(), 13, "默认排除常量单点");
 }
@@ -1541,7 +1431,6 @@ fn 扫描产出形状锚() {
         line,
         specifier,
         type_only,
-        inline_ignore,
         names,
         type_names,
         name_blind,
@@ -1553,7 +1442,6 @@ fn 扫描产出形状锚() {
     assert!(*line > 0, "行号 1 起始");
     assert_eq!(specifier, "../auth/token");
     assert!(!*type_only, "普通 import 非 type-only");
-    assert!(inline_ignore.is_none(), "零内联豁免标记");
     assert_eq!(names, &strings(&["token"]));
     assert_eq!(type_names, &strings(&[]), "普通 import 全部按值面");
     assert!(!*name_blind, "具名 import 名字可判");
@@ -1671,4 +1559,45 @@ fn 空仓与全排除产出空报告() {
     assert!(outcome.report.unmatched_files.is_empty());
     assert!(outcome.report.matched.is_empty());
     assert!(outcome.edges.is_empty());
+}
+
+// ---------------------------------------------------------------------------
+// 本变更（AC-3）：内联豁免下线
+// ---------------------------------------------------------------------------
+
+/// 异常（AC-3）：`// archi-ignore-next-line:` 按普通注释——抽取照常出边（无抑制位）；
+/// `scan/mod.rs` 的 `INLINE_IGNORE_PREFIX` / `inline_ignore` 零命中；边字段面已无
+/// 该位（摘要六元组）。
+#[test]
+fn 内联前缀零命中与边字段面() {
+    let temp = TempDir::new("inline-prefix-removed");
+    temp.write("src/auth/token.ts", "export const token = 1;\n");
+    temp.write(
+        "src/billing/x.ts",
+        "// archi-ignore-next-line: 迁移期临时直连，见 ADR-0007\nimport { token } from '../auth/token';\n",
+    );
+    let elements = two_element_model();
+    let outcome = scan_full(temp.root(), &elements, &[]).expect("全量扫描应成功");
+    assert_eq!(outcome.edges.len(), 1, "注释行不影响抽取：仍恰一条边");
+    assert_eq!(
+        edge_summary(&outcome.edges[0]),
+        (
+            "App.Billing".to_owned(),
+            "App.Auth".to_owned(),
+            "src/billing/x.ts".to_owned(),
+            2,
+            "../auth/token".to_owned(),
+            false
+        ),
+        "边摘要元组无 inline_ignore 字段（line = 2，注释占第 1 行）"
+    );
+
+    let source = include_str!("mod.rs");
+    for banned in ["INLINE_IGNORE_PREFIX", "inline_ignore", "ArchiSuppressVia"] {
+        assert!(!source.contains(banned), "scan/mod.rs 零命中：{banned}");
+    }
+    assert!(
+        source.contains("pub struct DependencyEdge {") && !source.contains("pub inline_ignore"),
+        "`DependencyEdge` 字段面不含 `inline_ignore`"
+    );
 }

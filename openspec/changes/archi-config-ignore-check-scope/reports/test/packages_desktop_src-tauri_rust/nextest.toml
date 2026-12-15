@@ -1,0 +1,6 @@
+[profile.wps-desktop-gate]
+inherits = "default"
+
+[profile.wps-desktop-gate.junit]
+path = "D:/Projects/_worktrees/wps-claude-plugin/archi-config-ignore-check-scope/openspec/changes/archi-config-ignore-check-scope/reports/test/packages_desktop_src-tauri_rust/junit.xml"
+report-skipped = "ignored"

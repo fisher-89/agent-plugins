@@ -1,0 +1,55 @@
+$ pnpm run server:check && pnpm run bindings:export && pnpm run client:check
+$ cargo fmt --all --manifest-path src-tauri/Cargo.toml && cargo clippy --fix --allow-dirty --workspace --all-targets --manifest-path src-tauri/Cargo.toml
+    Checking agent v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-config-ignore-check-scope\packages\desktop\src-tauri\crates\core\agent)
+    Checking archi v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-config-ignore-check-scope\packages\desktop\src-tauri\crates\core\archi)
+    Checking watch v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-config-ignore-check-scope\packages\desktop\src-tauri\crates\infra\watch)
+    Checking specta-zod v0.0.4 (D:\Projects\_worktrees\wps-claude-plugin\archi-config-ignore-check-scope\packages\desktop\src-tauri\crates\tools\specta-zod-patched)
+    Checking checks v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-config-ignore-check-scope\packages\desktop\src-tauri\crates\core\checks)
+    Checking exec v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-config-ignore-check-scope\packages\desktop\src-tauri\crates\infra\exec)
+    Checking config v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-config-ignore-check-scope\packages\desktop\src-tauri\crates\core\config)
+    Checking foundation v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-config-ignore-check-scope\packages\desktop\src-tauri\crates\core\foundation)
+    Checking notification v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-config-ignore-check-scope\packages\desktop\src-tauri\crates\core\notification)
+    Checking checks-runtime v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-config-ignore-check-scope\packages\desktop\src-tauri\crates\infra\checks)
+    Checking orchestration v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-config-ignore-check-scope\packages\desktop\src-tauri\crates\core\orchestration)
+    Checking workflow v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-config-ignore-check-scope\packages\desktop\src-tauri\crates\core\workflow)
+warning: this `impl` can be derived
+  --> crates\core\archi\src\drift\config.rs:28:1
+   |
+28 | / impl Default for CheckConfig {
+29 | |     fn default() -> Self {
+30 | |         Self {
+31 | |             ignore: Vec::new(),
+...  |
+35 | | }
+   | |_^
+   |
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#derivable_impls
+   = note: `#[warn(clippy::derivable_impls)]` on by default
+
+warning: `archi` (lib) generated 1 warning (run `cargo clippy --fix --lib -p archi -- --no-deps` to apply 1 suggestion)
+    Checking archi-runtime v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-config-ignore-check-scope\packages\desktop\src-tauri\crates\infra\archi)
+    Checking agent-runtime v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-config-ignore-check-scope\packages\desktop\src-tauri\crates\infra\agent)
+error[E0308]: mismatched types
+   --> crates\core\archi\src\drift\config_test.rs:121:39
+    |
+121 |     assert_eq!(config.ignore[0].from, "App", "from 逐字");
+    |                                       ^^^^^ expected `Option<String>`, found `&str`
+    |
+    = note:   expected enum `std::option::Option<std::string::String>`
+            found reference `&str`
+
+error[E0308]: mismatched types
+   --> crates\core\archi\src\drift\config_test.rs:122:37
+    |
+122 |     assert_eq!(config.ignore[0].to, "App.Auth", "to 逐字");
+    |                                     ^^^^^^^^^^ expected `Option<String>`, found `&str`
+    |
+    = note:   expected enum `std::option::Option<std::string::String>`
+            found reference `&str`
+
+For more information about this error, try `rustc --explain E0308`.
+error: could not compile `archi` (lib test) due to 2 previous errors
+warning: build failed, waiting for other jobs to finish...
+       Fixed crates\core\archi\tests\vocabulary_test.rs (1 fix)
+[ELIFECYCLE] Command failed with exit code 101.
+[ELIFECYCLE] Command failed with exit code 101.

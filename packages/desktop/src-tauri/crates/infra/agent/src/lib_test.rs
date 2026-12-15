@@ -1848,3 +1848,53 @@ fn tool_surface经crate根再导出且与compose模块同址() {
     let _ = query_signature;
     let _ = EngineFacade::new();
 }
+
+// ---------------------------------------------------------------------------
+// 本变更（AC-6）：crate 根出口面零随动 · `check_problems` 仍 `pub(crate)`
+// ---------------------------------------------------------------------------
+
+/// 回归（AC-6）：`check_problems` 仍为 `pub(crate)`（非 crate 根导出）；`lib.rs` 既有
+/// 根导出逐项可达；`mount.rs` 的 `archi_check` 工具描述零字段面增补（DD9：不补
+/// suppressed 五键描述）。
+#[test]
+fn check_problems仍crate内且根出口零随动() {
+    let lib = include_str!("lib.rs");
+    assert!(
+        !lib.contains("check_problems"),
+        "`check_problems` 不经 crate 根导出（保持 crate 内投影点）"
+    );
+    let view = include_str!("sdk/archi_drift_view.rs");
+    assert_eq!(
+        view.matches("pub(crate) fn check_problems(").count(),
+        1,
+        "`check_problems` 投影单点恰一处且可见性零改动"
+    );
+
+    // 既有根导出逐项可达（签名锚定，零调用）
+    let _: fn(&str) -> Result<crate::ModelSpec, crate::ModelSpecError> = crate::parse_model_spec;
+    let _ = EngineKind::Sdk;
+    let facade: EngineFacade = EngineFacade::new();
+    let _ = facade;
+    let loader: Option<ResumeTranscript> = None;
+    let _ = loader;
+    let _: Option<ComposedTurn> = None;
+    let _ = EngineConfig::empty();
+
+    // `mount.rs` 的 `archi_check` 描述零新增字段面（DD9）
+    let mount = include_str!("sdk/mount.rs");
+    let start = mount
+        .find("fn archi_check_definition() -> ToolDefinition {")
+        .expect("archi_check 定义在案");
+    let tail = &mount[start..];
+    let end = tail.find("parameters:").unwrap_or(tail.len());
+    let description = &tail[..end];
+    for needle in ["suppressed", "occurrences", "message"] {
+        assert!(description.contains(needle), "既有描述措辞仍在：{needle}");
+    }
+    for banned in ["via", "pathRules", "exemptVia", "archi-ignore-next-line"] {
+        assert!(
+            !description.contains(banned),
+            "`archi_check` 描述零新字段 / 零退役措辞：{banned}"
+        );
+    }
+}

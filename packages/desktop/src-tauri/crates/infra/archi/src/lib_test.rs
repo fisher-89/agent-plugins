@@ -1,6 +1,6 @@
 //! crate 根模块级测试（`Backend.Infra.ArchiRuntime`）：契约 op `file_stem` 与零字段
 //! 类型 `LocalArchiCheck` 的形态锚、执行体反馈文本的登记类清单（六项 `types`）、
-//! `FIX_HINT` 的单源两段锚，以及零改动回归（`ArchiDriftKind::ALL` 8 /
+//! `FIX_HINT` 的单源两段锚，以及零改动回归（`ArchiDriftKind::ALL` 10 /
 //! `FixScope::ALL` 9 / 本 crate 零判据分支）。
 //!
 //! 零 mock：`run` 走真实 `TempDir` 工作区（模型 + 报告槽位），取消信号用真实

@@ -965,3 +965,56 @@ fn relation_detail是edge_facts薄包装() {
         "文案逐字不变：{error}"
     );
 }
+
+// ---------------------------------------------------------------------------
+// 本变更（AC-1）：`load_config` 调用点随动（`&str` 根 + `known` 切片）
+// ---------------------------------------------------------------------------
+
+/// 回归（AC-1）：`edge_facts` 的 `facts_at` 把 `root.to_str()` 与模型内 `known` 全集
+/// 传给 `load_config`——合法成对条目照常解析、事实面与无配置逐字相同；锚点不在模型内
+/// 即配置 `Err`（`known` 切片确实按模型全集传了）；非 UTF-8 根路径回既有文案（源码自证）。
+#[test]
+fn load_config调用点传str根与known切片() {
+    let temp = healthy("relation-config-known");
+    temp.write_config(
+        "{ \"ignore\": [{ \"from\": \"App.Billing\", \"to\": \"App.Auth\", \"checks\": [\"undeclaredDependency\"], \"reason\": \"迁移期\" }] }",
+    );
+    let facts =
+        edge_facts(&temp.root().to_string_lossy(), "App.Billing", "App.Auth").expect("配置合法");
+    assert_eq!(
+        facts.used,
+        vec!["alpha".to_owned(), "beta".to_owned(), "gamma".to_owned()],
+        "事实面不读 `ignore`（豁免只关判据报告）"
+    );
+
+    let ghost = healthy("relation-config-ghost");
+    ghost.write_config(
+        "{ \"ignore\": [{ \"element\": \"App.Ghost\", \"checks\": [\"noPath\"], \"reason\": \"存量\" }] }",
+    );
+    let error = edge_facts(&ghost.root().to_string_lossy(), "App.Billing", "App.Auth")
+        .expect_err("锚点不在模型内 ⇒ known 比对失败即 Err");
+    assert!(
+        error.contains("App.Ghost") && error.contains("不是模型内元素 FQN"),
+        "文案点名该 FQN：{error}"
+    );
+
+    let source = include_str!("relation.rs");
+    let code: Vec<&str> = source
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("//"))
+        .collect();
+    assert!(
+        code.iter()
+            .any(|line| line.contains("drift::config::load_config(root_str, &known)")),
+        "调用点传 `root.to_str()` 与 `known` 切片（`edge_facts` 签名零改动）"
+    );
+    assert!(
+        code.iter()
+            .any(|line| line.contains("工作区根路径不是合法 UTF-8")),
+        "非 UTF-8 根路径回既有文案"
+    );
+    assert!(
+        code.iter().any(|line| line.contains("pub fn edge_facts(")),
+        "`edge_facts` 公开签名与本批前逐字相同"
+    );
+}

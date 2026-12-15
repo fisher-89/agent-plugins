@@ -13,8 +13,8 @@ export interface RelationInfoProps {
   relation: ArchiRelation;
   /** 按需取数状态（实际使用 / 两桶 / 命中点 / 模型行号） */
   state: ArchiRelationState;
-  /** 豁免来源（父级从漂移报告的 `suppressed[]` 查得；非豁免边为 null） */
-  exemptVia: 'config' | 'inline' | null;
+  /** 豁免 `kind` 清单（父级从漂移报告的 `suppressed[]` 查得；非豁免边为 null） */
+  exemptKinds: string[] | null;
   /** 重试入口（取数失败时的唯一再取通道） */
   onRetry: () => void;
 }
@@ -145,7 +145,7 @@ function RelationFacts({
   root,
   relation,
   state,
-  exemptVia,
+  exemptKinds,
   onRetry,
 }: Omit<RelationInfoProps, 'edge'>): React.JSX.Element {
   if (state.error !== null) {
@@ -166,7 +166,8 @@ function RelationFacts({
   if (relation.mark === 'exempt') {
     return (
       <div className="text-[13px] text-muted-foreground" data-testid="archi-relation-exempt">
-        已豁免（{exemptVia ?? '未知来源'}）：{relation.reason ?? '无理由'}
+        已豁免（{exemptKinds !== null && exemptKinds.length > 0 ? exemptKinds.join(' / ') : '未知'}
+        ）：{relation.reason ?? '无理由'}
       </div>
     );
   }
@@ -208,7 +209,7 @@ export function RelationInfo({
   edge,
   relation,
   state,
-  exemptVia,
+  exemptKinds,
   onRetry,
 }: RelationInfoProps): React.JSX.Element {
   return (
@@ -238,7 +239,7 @@ export function RelationInfo({
         root={root}
         relation={relation}
         state={state}
-        exemptVia={exemptVia}
+        exemptKinds={exemptKinds}
         onRetry={onRetry}
       />
     </div>

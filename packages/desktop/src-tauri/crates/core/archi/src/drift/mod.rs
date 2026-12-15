@@ -3,8 +3,17 @@
 //! 唯一入口（命令面 `archi_drift`、门禁 runner `LocalArchiCheck` 与 agent 工具都调本
 //! 函数）：模型读取（[`crate::dto::graph_view`]，图单点构建）→ 看护配置 → 扫描
 //! （[`crate::scan`]）→ **元素事实**（[`fact::ElementFacts`]）→ ① / ② / ④ 对账 → 豁免
-//! 裁决（声明 > 配置 > 内联）→ 名字级两桶（`apis` / `types` 至少一张非空的关系，
-//! 对账清单为两者并集）→ `occurrences` 聚合 → 契约判据装配 → `status` 推导 → 报告装配。
+//! 裁决（声明 > 配置）→ 名字级两桶（`apis` / `types` 至少一张非空的关系，
+//! 对账清单为两者并集）→ `occurrences` 聚合 → 契约判据装配 → 抑制过滤 → `status` 推导
+//! → 报告装配。
+//!
+//! **按检查项屏蔽（八处生效点）**：一条检查只有「锚点命中 ∧ `kind` ∈ 条目的 `checks`」
+//! 时才被抑制——元素级（`noPath` / `apiWithoutPath` / `pathNotFound`）、两条范围判据、
+//! `undeclaredDependency` / `unfulfilledDeclaration` / `unusedDeclaration`、
+//! `undeclaredApi` / `globImport`，以及 `api::check` 产出后逐条过滤的十一值契约判据。
+//! 被抑条目逐条进 `suppressed[]`（锚点恰一种形态 + `kind` + `reason`），MUST NOT 出现在
+//! `errors` / `warnings` / `model.warnings` / `apiFindings`；过滤发生在 `derive_status`
+//! 之前，故被抑的 error 档不进 `passed` / `status`。`api::check` **保持零配置**。
 //!
 //! **档位是「判据类别 × 元素事实」的派生量**（唯一来源 `report::drift_severity`，与契约
 //! 判据面的 `report::severity` 共用同一张档位规则）：
@@ -44,6 +53,7 @@ use sha2::{Digest, Sha256};
 
 use crate::dto;
 use crate::scan::{self, DependencyEdge, ScanInput};
+use config::{CheckConfig, IgnoreRule};
 use report::{
     ApiFindingSeverity, ArchiDriftModel, ArchiDriftOccurrence, ArchiDriftSuppressedEntry,
     ArchiExcludedFile, ArchiScanReport, ArchiUnresolvedFile, REPORT_VERSION,
@@ -52,9 +62,7 @@ use report::{
 /// 报告结构短名（spec Module Contract 的 `Report`；线面名带 `Archi` 前缀是
 /// specta 注册表按裸名唯一的约束）。
 pub use report::ArchiDriftReport as Report;
-pub use report::{
-    ArchiCheckStatus, ArchiDriftEntry, ArchiDriftKind, ArchiDriftReport, ArchiSuppressVia,
-};
+pub use report::{ArchiCheckStatus, ArchiDriftEntry, ArchiDriftKind, ArchiDriftReport};
 
 /// 判定域错误面（封闭四值）：取消与失败面必须**可辨**——runner 靠 `Stopped` 映射
 /// `fault = Some(RunFault::Stopped)`；语法错（`Syntax`）在门禁面转成失败结论（可反馈
@@ -63,8 +71,8 @@ pub use report::{
 pub enum CheckError {
     /// 取消（扫描长尾命中）
     Stopped,
-    /// 判定输入资产非法（看护配置未知键 / reason 缺失 / 非元素 FQN / 非法 exclude，
-    /// 或契约资产结构非法）
+    /// 判定输入资产非法（看护配置未知键 / 锚点形态违例 / `checks` 缺失或为空 / 未知检查项 /
+    /// 形态 × 检查项不匹配 / `reason` 缺失 / 非元素 FQN / 非法 exclude，或契约资产结构非法）
     Config(String),
     /// 扫描硬失败（排除规则编译失败 / 清单缺项）
     Scan(String),
@@ -117,59 +125,107 @@ pub fn check(input: CheckInput<'_>) -> Result<Report, CheckError> {
         .iter()
         .map(|element| element.fqn.clone())
         .collect();
-    let config = config::load_config(input.root, &known).map_err(|error| match error {
+    let known_list: Vec<String> = known.iter().cloned().collect();
+    let config = config::load_config_classified(
+        input
+            .root
+            .to_str()
+            .ok_or_else(|| CheckError::Config("工作区根路径不是合法 UTF-8".to_owned()))?,
+        &known_list,
+    )
+    .map_err(|error| match error {
         config::ConfigError::Syntax(message) => CheckError::Syntax(message),
         config::ConfigError::Invalid(message) => CheckError::Config(message),
     })?;
+    let mut suppressed: Vec<ArchiDriftSuppressedEntry> = Vec::new();
 
     // ④ 模型警告（`noPath` / `pathNotFound` / `apiWithoutPath`）与 path 失效条目（P4，
     //    恒 warn）；`noPath` 按 `kind` 分档（`composite` 豁免——容器空 `path` 是标准形态），
     //    `apiWithoutPath` 与 `noPath` **并列产出**（判据只有「declared + 空 path」两条，
-    //    对所有 `kind` 一致生效，不被 `noPath` 的分档继承）
+    //    对所有 `kind` 一致生效，不被 `noPath` 的分档继承）。三值均吃**单元素锚点**的
+    //    按检查项屏蔽：命中即留痕、不进 `model.warnings` / `path_entries`
     let mut model_warnings: Vec<ArchiDriftEntry> = Vec::new();
     let mut path_entries: Vec<ArchiDriftEntry> = Vec::new();
     for element in &graph.elements {
         if element.path.is_empty() {
             if element.kind.requires_path() {
-                model_warnings.push(ArchiDriftEntry {
-                    kind: ArchiDriftKind::NoPath,
-                    from: Some(element.fqn.clone()),
-                    to: None,
-                    message: format!(
-                        "元素 {} 未声明 path（不参与归属；依赖提取会把它视作无主）",
-                        element.fqn
-                    ),
-                    occurrences: Vec::new(),
-                });
+                if let Some(rule) =
+                    element_ignored(&config, ArchiDriftKind::NoPath.as_str(), &element.fqn)
+                {
+                    push_suppressed(
+                        &mut suppressed,
+                        element_suppressed(ArchiDriftKind::NoPath.as_str(), &element.fqn, rule),
+                    );
+                } else {
+                    model_warnings.push(ArchiDriftEntry {
+                        kind: ArchiDriftKind::NoPath,
+                        from: Some(element.fqn.clone()),
+                        to: None,
+                        message: format!(
+                            "元素 {} 未声明 path（不参与归属；依赖提取会把它视作无主）",
+                            element.fqn
+                        ),
+                        occurrences: Vec::new(),
+                    });
+                }
             }
             if element.api == dto::ApiStatus::Declared {
-                let schema = crate::api::paths::schema_rel(&element.fqn)
-                    .map(|path| format!("`{path}`"))
-                    .unwrap_or_else(|| "`.schema.json`".to_owned());
-                model_warnings.push(ArchiDriftEntry {
-                    kind: ArchiDriftKind::ApiWithoutPath,
-                    from: Some(element.fqn.clone()),
-                    to: None,
-                    message: format!(
-                        "元素 {}（kind = {}）的 api = declared 而 path 为空：接口面不在判据射程（不校验、不渲染、不进判据）——派生落点 {} 即便在盘也从未被读取；补一条 path 让接口面进射程，或把 api 改为 none",
-                        element.fqn,
-                        element.kind.as_str(),
-                        schema
-                    ),
-                    occurrences: vec![ArchiDriftOccurrence {
-                        file: crate::api::paths::schema_rel(&element.fqn).unwrap_or_default(),
-                        line: 0,
-                        specifier: None,
-                        type_only: false,
-                    }],
-                });
+                if let Some(rule) = element_ignored(
+                    &config,
+                    ArchiDriftKind::ApiWithoutPath.as_str(),
+                    &element.fqn,
+                ) {
+                    push_suppressed(
+                        &mut suppressed,
+                        element_suppressed(
+                            ArchiDriftKind::ApiWithoutPath.as_str(),
+                            &element.fqn,
+                            rule,
+                        ),
+                    );
+                } else {
+                    let schema = crate::api::paths::schema_rel(&element.fqn)
+                        .map(|path| format!("`{path}`"))
+                        .unwrap_or_else(|| "`.schema.json`".to_owned());
+                    model_warnings.push(ArchiDriftEntry {
+                        kind: ArchiDriftKind::ApiWithoutPath,
+                        from: Some(element.fqn.clone()),
+                        to: None,
+                        message: format!(
+                            "元素 {}（kind = {}）的 api = declared 而 path 为空：接口面不在判据射程（不校验、不渲染、不进判据）——派生落点 {} 即便在盘也从未被读取；补一条 path 让接口面进射程，或把 api 改为 none",
+                            element.fqn,
+                            element.kind.as_str(),
+                            schema
+                        ),
+                        occurrences: vec![ArchiDriftOccurrence {
+                            file: crate::api::paths::schema_rel(&element.fqn).unwrap_or_default(),
+                            line: 0,
+                            specifier: None,
+                            type_only: false,
+                        }],
+                    });
+                }
             }
             continue;
         }
-        for path in &element.path {
-            if input.root.join(path).exists() {
-                continue;
-            }
+        let missing: Vec<&String> = element
+            .path
+            .iter()
+            .filter(|path| !input.root.join(path).exists())
+            .collect();
+        if missing.is_empty() {
+            continue;
+        }
+        if let Some(rule) =
+            element_ignored(&config, ArchiDriftKind::PathNotFound.as_str(), &element.fqn)
+        {
+            push_suppressed(
+                &mut suppressed,
+                element_suppressed(ArchiDriftKind::PathNotFound.as_str(), &element.fqn, rule),
+            );
+            continue;
+        }
+        for path in missing {
             let entry = ArchiDriftEntry {
                 kind: ArchiDriftKind::PathNotFound,
                 from: Some(element.fqn.clone()),
@@ -214,7 +270,6 @@ pub fn check(input: CheckInput<'_>) -> Result<Report, CheckError> {
     //    P2「有实现无声明」恒 `warn`——不读元素档位、零短路
     let mut errors: Vec<ArchiDriftEntry> = Vec::new();
     let mut warnings: Vec<ArchiDriftEntry> = Vec::new();
-    let mut suppressed: Vec<ArchiDriftSuppressedEntry> = Vec::new();
     let declared: BTreeSet<(String, String)> = graph
         .relations
         .iter()
@@ -232,24 +287,22 @@ pub fn check(input: CheckInput<'_>) -> Result<Report, CheckError> {
         if declared.contains(&(from.clone(), to.clone())) {
             continue;
         }
-        // 第 2 层：配置元素对豁免（留痕）
-        if let Some(rule) = ignore_rule(&config, from, to) {
-            suppressed.push(config_suppressed(from, to, rule));
-            continue;
-        }
-        // 第 3 层：内联豁免（逐 occurrence 判定——全部命中才抑制；留痕带 file /
-        // line）
-        if edges.iter().all(|edge| edge.inline_ignore.is_some()) {
-            for edge in edges {
-                suppressed.push(ArchiDriftSuppressedEntry {
-                    from: from.clone(),
-                    to: to.clone(),
-                    via: ArchiSuppressVia::Inline,
-                    reason: edge.inline_ignore.clone().unwrap_or_default(),
-                    file: Some(edge.file.clone()),
-                    line: Some(edge.line),
-                });
-            }
+        // 第 2 层：配置元素对豁免（锚点命中 ∧ `kind` ∈ `checks`，留痕）
+        if let Some(rule) = pair_ignored(
+            &config,
+            ArchiDriftKind::UndeclaredDependency.as_str(),
+            from,
+            to,
+        ) {
+            push_suppressed(
+                &mut suppressed,
+                pair_suppressed(
+                    ArchiDriftKind::UndeclaredDependency.as_str(),
+                    from,
+                    to,
+                    rule,
+                ),
+            );
             continue;
         }
         let occurrences = occurrences_of(edges);
@@ -277,8 +330,26 @@ pub fn check(input: CheckInput<'_>) -> Result<Report, CheckError> {
     warnings.extend(path_entries);
 
     // ④ᵃ 范围判据（I5 同级互不包含 / I6 子范围严格落在最近持 `path` 祖先内）：纯字符串、
-    //     零读盘；`pathRules.disabled[]` 命中即不产出（归属与 `matched[]` 零变化）
-    warnings.extend(path_range_entries(&graph.elements, &config.path_rules));
+    //     零读盘、恒算两判据；成对锚点条目命中即留痕不产出（归属与 `matched[]` 零变化）
+    for entry in path_range_entries(&graph.elements) {
+        let rule = entry
+            .from
+            .as_deref()
+            .zip(entry.to.as_deref())
+            .and_then(|(from, to)| pair_ignored(&config, entry.kind.as_str(), from, to));
+        match rule {
+            Some(rule) => push_suppressed(
+                &mut suppressed,
+                pair_suppressed(
+                    entry.kind.as_str(),
+                    entry.from.as_deref().unwrap_or_default(),
+                    entry.to.as_deref().unwrap_or_default(),
+                    rule,
+                ),
+            ),
+            None => warnings.push(entry),
+        }
+    }
 
     // ⑦ ① 声明未兑现（P3 家族的**唯一实现点**）：元素有代码 ⇒ `errors[]`；三条降级
     //    （无代码 / 不可判 / 依赖事实取不到）⇒ `warnings[]`，`message` 逐条点名成因
@@ -286,10 +357,23 @@ pub fn check(input: CheckInput<'_>) -> Result<Report, CheckError> {
         if buckets.contains_key(&(from.clone(), to.clone())) {
             continue;
         }
-        // 第 2 层豁免对声明侧同样成立：`ignore` 的语义是「该元素对不可判 / 不该判」——
-        // 否则「事实取不到的声明」只能靠改拓扑消掉（豁免留痕与 ② 同形）
-        if let Some(rule) = ignore_rule(&config, from, to) {
-            suppressed.push(config_suppressed(from, to, rule));
+        // 第 2 层豁免对声明侧同样成立：`ignore` 的语义是「该元素对的这条检查不可判 /
+        // 不该判」——否则「事实取不到的声明」只能靠改拓扑消掉（留痕与 ② 同形）
+        if let Some(rule) = pair_ignored(
+            &config,
+            ArchiDriftKind::UnfulfilledDeclaration.as_str(),
+            from,
+            to,
+        ) {
+            push_suppressed(
+                &mut suppressed,
+                pair_suppressed(
+                    ArchiDriftKind::UnfulfilledDeclaration.as_str(),
+                    from,
+                    to,
+                    rule,
+                ),
+            );
             continue;
         }
         let (tier, cause) = declaration_tier(
@@ -340,27 +424,52 @@ pub fn check(input: CheckInput<'_>) -> Result<Report, CheckError> {
             .find(|contract| contract.fqn == relation.to);
         let used = edge_used_for(edges, contract);
         let buckets = api_buckets_by_kind(&relation.apis, &relation.types, &used.apis, &used.types);
-        for (names, list) in [
-            (&buckets.undeclared_apis, "apis"),
-            (&buckets.undeclared_types, "types"),
-        ] {
-            if names.is_empty() {
-                continue;
-            }
-            warnings.push(ArchiDriftEntry {
-                kind: ArchiDriftKind::UndeclaredApi,
-                from: Some(relation.from.clone()),
-                to: Some(relation.to.clone()),
-                message: format!(
-                    "用了没声明（{}依赖）：{} → {} 的 import 用了 {list} 之外的名字（{}）；{} 处命中",
-                    if list == "apis" { "值" } else { "类型" },
-                    relation.from,
-                    relation.to,
-                    names.join(" / "),
-                    edges.len()
+        // `undeclaredApi` 也吃成对锚点的按检查项屏蔽：两清单的条目一并跳过（同锚点同
+        // `kind` 只留一条痕）
+        let undeclared_rule =
+            if buckets.undeclared_apis.is_empty() && buckets.undeclared_types.is_empty() {
+                None
+            } else {
+                pair_ignored(
+                    &config,
+                    ArchiDriftKind::UndeclaredApi.as_str(),
+                    &relation.from,
+                    &relation.to,
+                )
+            };
+        if let Some(rule) = undeclared_rule {
+            push_suppressed(
+                &mut suppressed,
+                pair_suppressed(
+                    ArchiDriftKind::UndeclaredApi.as_str(),
+                    &relation.from,
+                    &relation.to,
+                    rule,
                 ),
-                occurrences: occurrences_of(edges),
-            });
+            );
+        } else {
+            for (names, list) in [
+                (&buckets.undeclared_apis, "apis"),
+                (&buckets.undeclared_types, "types"),
+            ] {
+                if names.is_empty() {
+                    continue;
+                }
+                warnings.push(ArchiDriftEntry {
+                    kind: ArchiDriftKind::UndeclaredApi,
+                    from: Some(relation.from.clone()),
+                    to: Some(relation.to.clone()),
+                    message: format!(
+                        "用了没声明（{}依赖）：{} → {} 的 import 用了 {list} 之外的名字（{}）；{} 处命中",
+                        if list == "apis" { "值" } else { "类型" },
+                        relation.from,
+                        relation.to,
+                        names.join(" / "),
+                        edges.len()
+                    ),
+                    occurrences: occurrences_of(edges),
+                });
+            }
         }
         if used.name_blind {
             let blind: Vec<&DependencyEdge> = edges
@@ -368,20 +477,37 @@ pub fn check(input: CheckInput<'_>) -> Result<Report, CheckError> {
                 .copied()
                 .filter(|edge| edge.name_blind)
                 .collect();
-            warnings.push(ArchiDriftEntry {
-                kind: ArchiDriftKind::GlobImport,
-                from: Some(relation.from.clone()),
-                to: Some(relation.to.clone()),
-                message: format!(
-                    "名字不可判：{} → {} 的 import 含 glob / namespace / `export *`（{} 处）——\
-                     依赖粒度无法界定（glob 可能用到任意目标导出名）；请改具名 import，\
-                     本元素对因此不判 declared ∖ used",
-                    relation.from,
-                    relation.to,
-                    blind.len()
-                ),
-                occurrences: occurrences_of(&blind),
-            });
+            if let Some(rule) = pair_ignored(
+                &config,
+                ArchiDriftKind::GlobImport.as_str(),
+                &relation.from,
+                &relation.to,
+            ) {
+                push_suppressed(
+                    &mut suppressed,
+                    pair_suppressed(
+                        ArchiDriftKind::GlobImport.as_str(),
+                        &relation.from,
+                        &relation.to,
+                        rule,
+                    ),
+                );
+            } else {
+                warnings.push(ArchiDriftEntry {
+                    kind: ArchiDriftKind::GlobImport,
+                    from: Some(relation.from.clone()),
+                    to: Some(relation.to.clone()),
+                    message: format!(
+                        "名字不可判：{} → {} 的 import 含 glob / namespace / `export *`（{} 处）——\
+                         依赖粒度无法界定（glob 可能用到任意目标导出名）；请改具名 import，\
+                         本元素对因此不判 declared ∖ used",
+                        relation.from,
+                        relation.to,
+                        blind.len()
+                    ),
+                    occurrences: occurrences_of(&blind),
+                });
+            }
         }
         // glob 可能满足关系里的任一名字：该元素对不判 `declared ∖ used`。
         if used.name_blind {
@@ -390,8 +516,21 @@ pub fn check(input: CheckInput<'_>) -> Result<Report, CheckError> {
         if buckets.unused_apis.is_empty() && buckets.unused_types.is_empty() {
             continue;
         }
-        if let Some(rule) = ignore_rule(&config, &relation.from, &relation.to) {
-            suppressed.push(config_suppressed(&relation.from, &relation.to, rule));
+        if let Some(rule) = pair_ignored(
+            &config,
+            ArchiDriftKind::UnusedDeclaration.as_str(),
+            &relation.from,
+            &relation.to,
+        ) {
+            push_suppressed(
+                &mut suppressed,
+                pair_suppressed(
+                    ArchiDriftKind::UnusedDeclaration.as_str(),
+                    &relation.from,
+                    &relation.to,
+                    rule,
+                ),
+            );
             continue;
         }
         let (tier, cause) = declaration_tier(
@@ -436,8 +575,11 @@ pub fn check(input: CheckInput<'_>) -> Result<Report, CheckError> {
     }
 
     // ⑧ 契约判据（与模型面并列；装配单点在 `crate::api::check`，drift 侧零第二份
-    //    装配）。档位在构造期由 `report::severity` 定，`status` / `passed` 读全量
-    let api_findings = crate::api::check(crate::api::ApiCheckInput {
+    //    装配；`api::check` 保持零配置）。产出后、`derive_status` 之前逐条过滤：
+    //    先试单元素锚点（`finding.element`），再试成对锚点（`element` + `target`）——
+    //    配置校验已拒形态 × `checks` 不匹配，两次查表至多命中其一
+    let mut api_findings = Vec::new();
+    for finding in crate::api::check(crate::api::ApiCheckInput {
         root: input.root,
         elements: &graph.elements,
         relations: &graph.relations,
@@ -446,7 +588,34 @@ pub fn check(input: CheckInput<'_>) -> Result<Report, CheckError> {
         symbols: &api_snapshot.symbols,
         doc_present: &api_snapshot.doc_present,
         facts: &facts,
-    });
+    }) {
+        let kind = finding.kind.as_str();
+        let element = finding.element.as_deref();
+        let target = finding.target.as_deref();
+        if let Some(rule) = element.and_then(|element| element_ignored(&config, kind, element)) {
+            push_suppressed(
+                &mut suppressed,
+                element_suppressed(kind, element.unwrap_or_default(), rule),
+            );
+            continue;
+        }
+        if let Some(rule) = element
+            .zip(target)
+            .and_then(|(from, to)| pair_ignored(&config, kind, from, to))
+        {
+            push_suppressed(
+                &mut suppressed,
+                pair_suppressed(
+                    kind,
+                    element.unwrap_or_default(),
+                    target.unwrap_or_default(),
+                    rule,
+                ),
+            );
+            continue;
+        }
+        api_findings.push(finding);
+    }
 
     let structural_errors = graph.diagnostics.clone();
     let status = derive_status(
@@ -472,7 +641,8 @@ pub fn check(input: CheckInput<'_>) -> Result<Report, CheckError> {
     })
 }
 
-/// 两条范围判据（I5 / I6）的**唯一实现**：纯字符串、零读盘、按 `pathRules.disabled[]` 过滤。
+/// 两条范围判据（I5 / I6）的**唯一实现**：纯字符串、零读盘、恒算两判据（按检查项
+/// 屏蔽在调用点按成对锚点做，只关报告、不改归属）。
 ///
 /// - **I5 同级交叉**：同父段（FQN 前缀相同）的每对元素两两判 [`paths::ranges_overlap`]，
 ///   任一方向包含即一条（含相等——「挖洞」从相等开始）。
@@ -481,71 +651,63 @@ pub fn check(input: CheckInput<'_>) -> Result<Report, CheckError> {
 ///
 /// 结果按 `(from, to)` 字典序（同序是「CLI / IPC 两驱动面逐条相等」的可验形态）。归属不进
 /// 本判据：范围违规仍能算出唯一归属，故这里是 warn 而非停摆——两者的处置出口不同。
-fn path_range_entries(
-    elements: &[dto::ArchiElement],
-    rules: &config::PathRules,
-) -> Vec<ArchiDriftEntry> {
-    let closed = |kind: ArchiDriftKind| rules.disabled.iter().any(|rule| rule.rule == kind);
+fn path_range_entries(elements: &[dto::ArchiElement]) -> Vec<ArchiDriftEntry> {
     let mut entries: Vec<ArchiDriftEntry> = Vec::new();
     let ranged: Vec<&dto::ArchiElement> = elements
         .iter()
         .filter(|element| !element.path.is_empty())
         .collect();
-    if !closed(ArchiDriftKind::SiblingOverlap) {
-        let mut siblings: BTreeMap<&str, Vec<&dto::ArchiElement>> = BTreeMap::new();
-        for element in &ranged {
-            let parent = element.fqn.rsplit_once('.').map_or("", |(head, _)| head);
-            siblings.entry(parent).or_default().push(element);
-        }
-        for group in siblings.values() {
-            for (index, left) in group.iter().enumerate() {
-                for right in &group[index + 1..] {
-                    if !crate::api::paths::ranges_overlap(&left.path, &right.path) {
-                        continue;
-                    }
-                    entries.push(ArchiDriftEntry {
-                        kind: ArchiDriftKind::SiblingOverlap,
-                        from: Some(left.fqn.clone()),
-                        to: Some(right.fqn.clone()),
-                        message: format!(
-                            "同级范围交叉：{} 与 {} 的 path 互相包含（{} vs {}）——同级 path 范围 MUST 互不包含（含相等），否则「哪一块归谁」只能靠最长前缀裁决",
-                            left.fqn,
-                            right.fqn,
-                            left.path.join(" / "),
-                            right.path.join(" / ")
-                        ),
-                        occurrences: range_occurrences(&[left, right]),
-                    });
+    let mut siblings: BTreeMap<&str, Vec<&dto::ArchiElement>> = BTreeMap::new();
+    for element in &ranged {
+        let parent = element.fqn.rsplit_once('.').map_or("", |(head, _)| head);
+        siblings.entry(parent).or_default().push(element);
+    }
+    for group in siblings.values() {
+        for (index, left) in group.iter().enumerate() {
+            for right in &group[index + 1..] {
+                if !crate::api::paths::ranges_overlap(&left.path, &right.path) {
+                    continue;
                 }
+                entries.push(ArchiDriftEntry {
+                    kind: ArchiDriftKind::SiblingOverlap,
+                    from: Some(left.fqn.clone()),
+                    to: Some(right.fqn.clone()),
+                    message: format!(
+                        "同级范围交叉：{} 与 {} 的 path 互相包含（{} vs {}）——同级 path 范围 MUST 互不包含（含相等），否则「哪一块归谁」只能靠最长前缀裁决",
+                        left.fqn,
+                        right.fqn,
+                        left.path.join(" / "),
+                        right.path.join(" / ")
+                    ),
+                    occurrences: range_occurrences(&[left, right]),
+                });
             }
         }
     }
-    if !closed(ArchiDriftKind::AncestorContainment) {
-        let by_fqn: BTreeMap<&str, &dto::ArchiElement> = elements
-            .iter()
-            .map(|element| (element.fqn.as_str(), element))
-            .collect();
-        for element in &ranged {
-            let Some(ancestor) = path_ancestor(element, &by_fqn) else {
-                continue;
-            };
-            if crate::api::paths::ranges_strictly_held(&ancestor.path, &element.path) {
-                continue;
-            }
-            entries.push(ArchiDriftEntry {
-                kind: ArchiDriftKind::AncestorContainment,
-                from: Some(element.fqn.clone()),
-                to: Some(ancestor.fqn.clone()),
-                message: format!(
-                    "子范围越界：{} 的 path 未严格落在最近持 path 祖先 {} 之内（{} ⊄ {}）——子范围 MUST 被祖先范围严格包含（相等不算）",
-                    element.fqn,
-                    ancestor.fqn,
-                    element.path.join(" / "),
-                    ancestor.path.join(" / ")
-                ),
-                occurrences: range_occurrences(&[element, ancestor]),
-            });
+    let by_fqn: BTreeMap<&str, &dto::ArchiElement> = elements
+        .iter()
+        .map(|element| (element.fqn.as_str(), element))
+        .collect();
+    for element in &ranged {
+        let Some(ancestor) = path_ancestor(element, &by_fqn) else {
+            continue;
+        };
+        if crate::api::paths::ranges_strictly_held(&ancestor.path, &element.path) {
+            continue;
         }
+        entries.push(ArchiDriftEntry {
+            kind: ArchiDriftKind::AncestorContainment,
+            from: Some(element.fqn.clone()),
+            to: Some(ancestor.fqn.clone()),
+            message: format!(
+                "子范围越界：{} 的 path 未严格落在最近持 path 祖先 {} 之内（{} ⊄ {}）——子范围 MUST 被祖先范围严格包含（相等不算）",
+                element.fqn,
+                ancestor.fqn,
+                element.path.join(" / "),
+                ancestor.path.join(" / ")
+            ),
+            occurrences: range_occurrences(&[element, ancestor]),
+        });
     }
     entries.sort_by(|left, right| {
         left.from
@@ -623,28 +785,72 @@ fn declaration_tier(
     (tier, None)
 }
 
-/// 配置元素对豁免的唯一查表点（② / ① / ①ᵃ 三处共用）：`ignore` 的语义是「该元素对不可
-/// 判 / 不该判」，对「有实现无声明」与「声明未兑现」两个方向一视同仁。
-fn ignore_rule<'a>(
-    config: &'a config::CheckConfig,
+/// 豁免查表单点（成对锚点）：`from` / `to` 精确成对命中 ∧ `kind` ∈ 条目的 `checks`。
+fn pair_ignored<'a>(
+    config: &'a CheckConfig,
+    kind: &str,
     from: &str,
     to: &str,
-) -> Option<&'a config::IgnoreRule> {
-    config
-        .ignore
-        .iter()
-        .find(|rule| rule.from == from && rule.to == to)
+) -> Option<&'a IgnoreRule> {
+    config.ignore.iter().find(|rule| {
+        rule.from.as_deref() == Some(from)
+            && rule.to.as_deref() == Some(to)
+            && rule.checks.iter().any(|check| check == kind)
+    })
 }
 
-/// 配置豁免的留痕条目（三处共用同一形状：`via = config`、无 file / line）。
-fn config_suppressed(from: &str, to: &str, rule: &config::IgnoreRule) -> ArchiDriftSuppressedEntry {
+/// 豁免查表单点（单元素锚点）：只认 `element`（不做任一侧模糊匹配）∧ `kind` ∈ `checks`。
+fn element_ignored<'a>(
+    config: &'a CheckConfig,
+    kind: &str,
+    element: &str,
+) -> Option<&'a IgnoreRule> {
+    config.ignore.iter().find(|rule| {
+        rule.element.as_deref() == Some(element) && rule.checks.iter().any(|check| check == kind)
+    })
+}
+
+/// 成对锚点的留痕条目（单元素字段为 `None`）。
+fn pair_suppressed(
+    kind: &str,
+    from: &str,
+    to: &str,
+    rule: &IgnoreRule,
+) -> ArchiDriftSuppressedEntry {
     ArchiDriftSuppressedEntry {
-        from: from.to_owned(),
-        to: to.to_owned(),
-        via: ArchiSuppressVia::Config,
+        kind: kind.to_owned(),
+        element: None,
+        from: Some(from.to_owned()),
+        to: Some(to.to_owned()),
         reason: rule.reason.clone(),
-        file: None,
-        line: None,
+    }
+}
+
+/// 单元素锚点的留痕条目（成对两字段为 `None`）。
+fn element_suppressed(kind: &str, element: &str, rule: &IgnoreRule) -> ArchiDriftSuppressedEntry {
+    ArchiDriftSuppressedEntry {
+        kind: kind.to_owned(),
+        element: Some(element.to_owned()),
+        from: None,
+        to: None,
+        reason: rule.reason.clone(),
+    }
+}
+
+/// 留痕去重单点：按 `(kind, element, from, to)` 去重（同锚点同检查项只留一条，理由取
+/// 首个命中规则）。
+fn push_suppressed(
+    suppressed: &mut Vec<ArchiDriftSuppressedEntry>,
+    entry: ArchiDriftSuppressedEntry,
+) {
+    let duplicate = suppressed.iter().any(|existing| {
+        existing.kind == entry.kind
+            && existing.element == entry.element
+            && existing.from == entry.from
+            && existing.to == entry.to
+    });
+    if !duplicate {
+        suppressed.push(entry);
     }
 }
 

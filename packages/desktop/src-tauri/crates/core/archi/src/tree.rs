@@ -12,7 +12,7 @@
 //! 4. **确定性**：节点集合用 `BTreeMap` 承载（天然去重 + 有序），条目按 `path` 字节序
 //!    输出——同输入同输出。
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use crate::dto::{ArchiFileEntry, ArchiFileTree, FileEntryKind, FileTreeMark};
@@ -29,13 +29,15 @@ pub fn file_tree(root: &Path) -> Result<ArchiFileTree, String> {
     if !graph.diagnostics.is_empty() {
         return Err(crate::dto::graph_diagnostics_error(&graph.diagnostics));
     }
-    let known: BTreeSet<String> = graph
+    let known: Vec<String> = graph
         .elements
         .iter()
         .map(|element| element.fqn.clone())
         .collect();
-    let config =
-        crate::drift::config::load_config(root, &known).map_err(|error| error.message())?;
+    let root_str = root
+        .to_str()
+        .ok_or_else(|| "工作区根路径不是合法 UTF-8".to_owned())?;
+    let config = crate::drift::config::load_config(root_str, &known)?;
     let exclude = ExcludeSet::build(&config.exclude)?;
 
     let files = candidate_files(root, &exclude);

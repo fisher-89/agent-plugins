@@ -1613,7 +1613,7 @@ fn 试点元素判据零命中() {
             .map(|finding| (finding.kind, finding.message.clone()))
             .collect::<Vec<_>>()
     );
-    assert_eq!(report.version, 4, "报告版本 4（REPORT_VERSION）");
+    assert_eq!(report.version, 5, "报告版本 5（REPORT_VERSION）");
 }
 
 /// 正向（AC-6 / AC-13）：`run` 产出的报告 `api_findings` 只把 `status` 抬到 `warnings`
@@ -3108,12 +3108,13 @@ fn 末行apiNestedCrossCrate只出拓扑段() {
     let temp = TempDir::new().expect("建临时目录失败");
     // 父 `App` 与子 `App.Inner` 的根分属两个 crate（`crates/infra/archi` vs
     // `crates/core/archi`）⇒ 跨包嵌套；两侧皆有源文件、零 import ⇒ 漂移侧零条目。
-    // 跨 crate 的父子范围天然不可能被祖先严格持有，故本夹具用开关把 I6 关掉
-    // （`pathRules.disabled` 只关报告、不改归属）
+    // 跨 crate 的父子范围天然不可能被祖先严格持有，故本夹具按检查项屏蔽 I6
+    // （成对锚点：`from` = 子元素、`to` = 最近持 path 祖先，只关报告、不改归属）
     write(
         temp.path(),
         &config_relative(temp.path()),
-        "{\"pathRules\": {\"disabled\": [{\"rule\": \"ancestorContainment\", \"reason\": \"跨 crate 嵌套语料\"}] }}\n",
+        "{\"ignore\": [{\"from\": \"App.Inner\", \"to\": \"App\", \"checks\": [\"ancestorContainment\"], \"reason\": \"跨 crate 嵌套语料\"}]}
+",
     );
     write_model_quiet(
         temp.path(),
@@ -3552,4 +3553,104 @@ fn 语义配置非法仍Err() {
         error.contains("unknown field"),
         "文案含 serde 原文：{error}"
     );
+}
+
+// ---------------------------------------------------------------------------
+// 本变更（AC-7 / C11）：看护配置新形态 · 配置非法走 `Err` 臂 · 报告版本 5
+// ---------------------------------------------------------------------------
+
+/// 修改（AC-7）：跨 crate 嵌套夹具改新形态 `ignore` 条目——`ancestorContainment` 按
+/// 成对锚点屏蔽：`warnings[]` 零该条、`suppressed[]` 恰一条五键、报告 `version == 5`、
+/// `passed` / `status` 仍由 `drift::check` 单点传导（P1 的 `apiNestedCrossCrate` 抬
+/// `status = errors`）。
+#[test]
+#[allow(non_snake_case)]
+fn 嵌套夹具新形态留痕五键与版本五() {
+    let temp = TempDir::new().expect("建临时目录失败");
+    write(
+        temp.path(),
+        &config_relative(temp.path()),
+        "{\"ignore\": [{\"from\": \"App.Inner\", \"to\": \"App\", \"checks\": [\"ancestorContainment\"], \"reason\": \"跨 crate 嵌套语料\"}]}\n",
+    );
+    write_model_quiet(
+        temp.path(),
+        "[element.\"App\"]\nkind = \"package\"\npath = [\"crates/infra/archi/\"]\n\n\
+         [element.\"App.Inner\"]\nkind = \"module\"\npath = [\"crates/core/archi/\"]\n",
+    );
+    write(
+        temp.path(),
+        "crates/infra/archi/src/lib.rs",
+        "pub fn run() {}\n",
+    );
+    write(
+        temp.path(),
+        "crates/core/archi/src/lib.rs",
+        "pub fn inner() {}\n",
+    );
+
+    let outcome = run(temp.path(), "demo", CancelFlag::never()).expect("配置合法 ⇒ 不 Err");
+    let report = read_report(&outcome.report_ref.clone().expect("报告应落盘"));
+    assert_eq!(report.version, 5, "报告 version 随 REPORT_VERSION = 5");
+    assert!(
+        report
+            .warnings
+            .iter()
+            .all(|entry| entry.kind != ArchiDriftKind::AncestorContainment),
+        "被抑的 ancestorContainment 不进 warnings：{:?}",
+        report.warnings
+    );
+    assert_eq!(report.suppressed.len(), 1, "suppressed[] 恰一条");
+    let entry = &report.suppressed[0];
+    assert_eq!(entry.kind, "ancestorContainment", "kind");
+    assert_eq!(entry.element, None, "成对条目 element 为 null");
+    assert_eq!(entry.from.as_deref(), Some("App.Inner"), "from 为子元素");
+    assert_eq!(entry.to.as_deref(), Some("App"), "to 为最近持 path 祖先");
+    assert_eq!(entry.reason, "跨 crate 嵌套语料", "reason 逐字");
+    assert!(!outcome.passed, "P1 判据仍把 passed 打假（单点传导不变）");
+}
+
+/// 异常（AC-7 / gate spec 的 `Err` 臂）：观察根下的看护配置非法（缺 `checks` /
+/// `checks: []` / 未知检查项 / 锚点混写 / 写旧 `pathRules` 第三键）⇒ runner 返回
+/// `Err(CheckError::Config)`（内层文案点名第 N 条与成因），不产出报告、不落盘、零 panic。
+#[test]
+fn 看护配置非法走Err臂不落盘() {
+    let cases: [(&str, &str); 5] = [
+        (
+            "{\"ignore\": [{\"from\": \"Billing\", \"to\": \"Auth\", \"reason\": \"缺 checks\"}]}\n",
+            "缺 `checks`",
+        ),
+        (
+            "{\"ignore\": [{\"from\": \"Billing\", \"to\": \"Auth\", \"checks\": [], \"reason\": \"空 checks\"}]}\n",
+            "不得为空",
+        ),
+        (
+            "{\"ignore\": [{\"from\": \"Billing\", \"to\": \"Auth\", \"checks\": [\"noSuchCheck\"], \"reason\": \"未知检查项\"}]}\n",
+            "未知检查项",
+        ),
+        (
+            "{\"ignore\": [{\"element\": \"Billing\", \"from\": \"Billing\", \"checks\": [\"noPath\"], \"reason\": \"混写\"}]}\n",
+            "同时写了",
+        ),
+        (
+            "{\"pathRules\": {\"disabled\": []}}\n",
+            "unknown field",
+        ),
+    ];
+
+    for (config, needle) in cases {
+        let temp = TempDir::new().expect("建临时目录失败");
+        strict_fixture(temp.path());
+        write(temp.path(), &config_relative(temp.path()), config);
+
+        let error = run(temp.path(), "demo", CancelFlag::never())
+            .expect_err("配置非法 ⇒ runner 走 Err 臂（不产出部分结论）");
+        assert!(
+            error.contains(needle),
+            "内层文案点名成因（{needle}）：{error}"
+        );
+        assert!(
+            !report_dir(temp.path(), "demo").exists(),
+            "配置非法不落盘（报告目录不建）"
+        );
+    }
 }

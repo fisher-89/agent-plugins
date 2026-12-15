@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "Backend.Core.Archi.schema.json",
   "title": "Backend.Core.Archi",
-  "$comment": "本文件是手写接口真相（不是生成物）：导出名 / 签名 / 类型的唯一持有者；`x-function.description` 只写调用方要知道的语义、MUST NOT 复述签名；改完用 `archi_check` 自查。本元素的 `$defs` 收坐标层与拓扑层的响应类型：它们由生成器产 struct，手写侧只填值、MUST NOT 另写同名定义（`E0255`）。路径不由契约的「路径」类型承载（值位没有它），助手一律收 `&str` 形态的 repo 根。",
+  "$comment": "本文件是手写接口真相（不是生成物）：导出名 / 签名 / 类型的唯一持有者；`x-function.description` 只写调用方要知道的语义、MUST NOT 复述签名；改完用 `archi_check` 自查。本元素的 `$defs` 收坐标层 / 拓扑层的响应类型与看护配置 / 抑制留痕的形状：它们由生成器产 struct，手写侧只填值、MUST NOT 另写同名定义（`E0255`）。路径不由契约的「路径」类型承载（值位没有它），助手一律收 `&str` 形态的 repo 根。",
   "$defs": {
     "ResolveInput": {
       "type": "object",
@@ -1286,7 +1286,7 @@
       ]
     },
     "ArchiDriftKind": {
-      "description": "架构漂移判据词表（十值封闭，线格式 camelCase）：它是漂移条目的唯一分类位，消费方 MUST NOT 另按文案或路径特征猜类别。新增变体必须同补全量常量（长度即红灯），新值一律置末——既有值的位置不因扩充而变。**`siblingOverlap` / `ancestorContainment` 是范围不变式**（`pathRules.disabled[]` 可按规则名关闭报告）：它们与归属面正交——归属仍按最长前缀裁决，`matched[]` / `unmatchedFiles[]` 零变化。",
+      "description": "架构漂移判据词表（十值封闭，线格式 camelCase）：它是漂移条目的唯一分类位，消费方 MUST NOT 另按文案或路径特征猜类别。新增变体必须同补全量常量（长度即红灯），新值一律置末——既有值的位置不因扩充而变。**`siblingOverlap` / `ancestorContainment` 是范围不变式**（可按 `ignore` 成对条目的 `checks` 按元素对屏蔽报告）：它们与归属面正交——归属仍按最长前缀裁决，`matched[]` / `unmatchedFiles[]` 零变化。",
       "oneOf": [
         {
           "const": "undeclaredDependency",
@@ -1328,6 +1328,117 @@
           "const": "globImport",
           "description": "名字不可枚举的 import（Rust glob / TS namespace / `export *`）使关系粒度不可判（恒 `warn`，导引改写具名 import）"
         }
+      ]
+    },
+    "CheckConfig": {
+      "type": "object",
+      "description": "架构域看护配置（两键封闭：`ignore` / `exclude`；文件缺失即空配置）。`ignore` 每条按两级锚点之一声明并按 `checks` 所列检查项屏蔽，`exclude` 是文件级排除 glob（追加于七条默认约定之后，不替换）。",
+      "properties": {
+        "ignore": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/IgnoreRule"
+          },
+          "description": "看护豁免条目（第 2 层忽略规则；每条只免 `checks` 列出的检查项）。"
+        },
+        "exclude": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "文件级排除 glob（追加于七条默认约定之后，不替换）。"
+        }
+      },
+      "required": [
+        "ignore",
+        "exclude"
+      ]
+    },
+    "IgnoreRule": {
+      "type": "object",
+      "description": "校验后的一条看护豁免：两级锚点恰一种形态（单元素 `element` 或成对 `from` + `to`，另一形态字段为 `null`——由 `load_config` 校验保证），`checks` 必填非空（21 值封闭词表，须与锚点 arity 匹配），`reason` 必填非空白。",
+      "properties": {
+        "element": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "单元素锚点：只认该元素（无 `to` 的检查）；成对条目为 `null`。"
+        },
+        "from": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "成对锚点：引入方 / 定级依据侧（`siblingOverlap` 取模型声明序左）；单元素条目为 `null`。"
+        },
+        "to": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "成对锚点：被引入方 / 目标侧（`ancestorContainment` 取最近持 `path` 祖先）；单元素条目为 `null`。"
+        },
+        "checks": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "要免的检查项（21 值封闭词表，必填非空；重复项保留原序，成员判定按存在性）。"
+        },
+        "reason": {
+          "type": "string",
+          "description": "豁免理由（必填非空白——「为什么这条豁免是对的」必须可审计）。"
+        }
+      },
+      "required": [
+        "element",
+        "from",
+        "to",
+        "checks",
+        "reason"
+      ]
+    },
+    "ArchiDriftSuppressedEntry": {
+      "type": "object",
+      "description": "被抑制的违例条目（豁免不等于不存在：保留锚点、检查项与理由）。锚点恰一种形态：单元素条目 `element` 有值、`from` / `to` 为 `null`；成对条目 `from` + `to` 有值、`element` 为 `null`。",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "description": "被抑制的检查项（21 值词表的线格式词：`ArchiDriftKind` 十值 + `ArchiApiFindingKind` 十一值；开放值集字符串，词表文档化）。"
+        },
+        "element": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "单元素锚点（`element` 条目；与 `from` / `to` 互斥）。"
+        },
+        "from": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "成对锚点：引入方 / 左侧。"
+        },
+        "to": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "成对锚点：被引入方 / 右侧。"
+        },
+        "reason": {
+          "type": "string",
+          "description": "豁免理由（必填非空白）。"
+        }
+      },
+      "required": [
+        "kind",
+        "element",
+        "from",
+        "to",
+        "reason"
       ]
     }
   },
@@ -1514,6 +1625,33 @@
         }
       }
     },
+    "load_config": {
+      "x-function": {
+        "description": "看护配置唯一读面：读 `<archi_dir>/config.json` 并校验——文件缺失即空配置（零豁免、零报错，冷启动合法起点）；`ignore` 条目按两级锚点二选一（`element` 或 `from` + `to`，混写与残缺一律拒绝）、`checks` 必填非空（21 值封闭词表，形态 × 检查项 arity 必须匹配；未知值并列全部合法值）、`reason` 必填非空白、锚点须为模型内元素 FQN（`known` 给出全集）；旧第三键 `pathRules` 与一切未知键一律拒绝。任何一条非法即整份拒绝（文案点名第 N 条），调用方 MUST NOT 以空配置掩盖配置写坏。",
+        "params": [
+          {
+            "name": "root",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "known",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        ],
+        "returns": {
+          "outcome": {
+            "$ref": "#/$defs/CheckConfig"
+          }
+        }
+      }
+    },
     "ResolveInput": {
       "$ref": "#/$defs/ResolveInput"
     },
@@ -1549,6 +1687,15 @@
     },
     "ArchiDriftKind": {
       "$ref": "#/$defs/ArchiDriftKind"
+    },
+    "CheckConfig": {
+      "$ref": "#/$defs/CheckConfig"
+    },
+    "IgnoreRule": {
+      "$ref": "#/$defs/IgnoreRule"
+    },
+    "ArchiDriftSuppressedEntry": {
+      "$ref": "#/$defs/ArchiDriftSuppressedEntry"
     }
   }
 }

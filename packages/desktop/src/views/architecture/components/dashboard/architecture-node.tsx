@@ -28,12 +28,12 @@ import { ApiPanel } from './api-panel';
 import { RelationInfo } from './relation-info';
 import { type ArchiRelationState, type RelationEdge } from './use-archi-relation';
 
-/** 关系态面板的全部入参（选中边 + 图投影 + 取数状态 + 豁免来源）。 */
+/** 关系态面板的全部入参（选中边 + 图投影 + 取数状态 + 豁免 `kind` 清单）。 */
 interface RelationSelection {
   edge: RelationEdge;
   relation: ArchiRelation;
   state: ArchiRelationState;
-  exemptVia: 'config' | 'inline' | null;
+  exemptKinds: string[] | null;
 }
 
 /** 右栏面板的入参（元素态面板 + 关系态面板共用的一份装配面）。 */
@@ -69,7 +69,7 @@ function InspectorPanels(inputs: InspectorInputs): React.JSX.Element {
       edge={selection.edge}
       relation={selection.relation}
       state={selection.state}
-      exemptVia={selection.exemptVia}
+      exemptKinds={selection.exemptKinds}
       onRetry={onRetry}
     />
   );

@@ -50,7 +50,7 @@ TOML 答拓扑：谁在谁的里面、谁依赖谁。schema（唯一凭据）答
 
 **生成物**：`.i.rs` / `.i.ts` 由接口定义渲染、落在入口同级，`archi_contract(action = "generate")` 统一写，MUST NOT 手改生成物。
 
-工具表达不了的才手改，改完 `archi_detail` 自查（结构诊断带 `file:line`）；`archi_check` 非空即逐条修（`passed = false` 的条目先修，其余也应逐条处理）；`config.json` 管 `ignore` / `exclude` / `pathRules`（最后一个按规则名关闭范围判据，值仍是「声明写得不够严」的提示，不是放行）。
+工具表达不了的才手改，改完 `archi_detail` 自查（结构诊断带 `file:line`）；`archi_check` 非空即逐条修（`passed = false` 的条目先修，其余也应逐条处理）；`config.json` 管 `ignore` / `exclude`——`ignore` 条目必填 `checks`（要免的检查项，多选；缺 `checks` 即非法）：元素级检查写 `element`，成对检查写 `from` + `to`，`reason` 必填。
 
 ## 留给判断
 `kind` / `path` / `api` / 依赖的选择是判断，没有唯一答案。三值的语义各有边界：

@@ -320,7 +320,7 @@ function driftReport(
   } = {},
 ): ArchiDriftReport {
   return {
-    version: 4,
+    version: 5,
     timestamp: '2026-10-20T08:31:12Z',
     root: 'C:demoalpha',
     change: null,
@@ -1214,12 +1214,11 @@ describe('漂移面接线（AC-19）', () => {
       driftReport({
         suppressed: [
           {
+            kind: 'undeclaredDependency',
+            element: null,
             from: 'App.Auth',
             to: 'App.Billing',
-            via: 'config',
             reason: '迁移期允许',
-            file: null,
-            line: null,
           },
         ],
       }),
@@ -2378,16 +2377,15 @@ describe('边点击 → 关系态面板（两态同槽互斥）', () => {
     expect(callsOf('archi_relation')).toHaveLength(1);
   });
 
-  it('应在豁免留痕时把来源与理由一并呈现（空态③）', async () => {
+  it('应在豁免留痕时把 kind 清单与理由一并呈现（空态③）', async () => {
     serveSelectable(selectableGraph(), {
       suppressed: [
         {
+          kind: 'undeclaredDependency',
+          element: null,
           from: 'App',
           to: 'Auth',
-          via: 'config',
           reason: '迁移期允许',
-          file: null,
-          line: null,
         },
       ],
     });
@@ -2398,7 +2396,7 @@ describe('边点击 → 关系态面板（两态同槽互斥）', () => {
 
     await waitFor(() => expect(screen.getByTestId('archi-relation-exempt')).toBeTruthy());
     const exempt = screen.getByTestId('archi-relation-exempt');
-    expect(exempt.textContent).toContain('config');
+    expect(exempt.textContent).toContain('undeclaredDependency');
     expect(exempt.textContent).toContain('迁移期允许');
   });
 
@@ -3233,5 +3231,112 @@ describe('右栏公共面分段：早退与零外溢（AC-8）', () => {
     expect(entry).toContain("from './architecture-view';");
     expect(entry.includes('ApiPanel')).toBe(false);
     expect(entry.includes('surfaceUsage')).toBe(false);
+  });
+});
+
+describe('豁免 kind 清单（本变更：kind 索引与单元素跳过）', () => {
+  it('应在同一元素对两条成对留痕下按出现序聚合 kind 清单并零新 invoke', async () => {
+    serveSelectable(selectableGraph(), {
+      suppressed: [
+        {
+          kind: 'unfulfilledDeclaration',
+          element: null,
+          from: 'App',
+          to: 'Auth',
+          reason: '迁移期',
+        },
+        {
+          kind: 'unusedDeclaration',
+          element: null,
+          from: 'App',
+          to: 'Auth',
+          reason: '迁移期',
+        },
+        {
+          kind: 'unfulfilledDeclaration',
+          element: null,
+          from: 'App',
+          to: 'Auth',
+          reason: '迁移期',
+        },
+      ],
+    });
+    render(<ArchitecturePanel root={'C:\\demo\\alpha'} mode="full" />);
+    await openGraph();
+
+    await clickEdge('App->Auth');
+    await waitFor(() => expect(screen.getByTestId('archi-relation-exempt')).toBeTruthy());
+    const text = screen.getByTestId('archi-relation-exempt').textContent ?? '';
+    expect(text).toContain('unfulfilledDeclaration / unusedDeclaration');
+    expect(text).toContain('迁移期');
+    expect(text.split('unfulfilledDeclaration').length - 1).toBe(1);
+
+    expect(callsOf('archi_drift')).toHaveLength(1);
+    expect(callsOf('archi_relation')).toHaveLength(1);
+  });
+
+  it('应在 suppressed 只含单元素锚点条目时索引为空且点边不抛错（空态③退化未知）', async () => {
+    const graph = selectableGraph();
+    graph.relations[0] = { ...graph.relations[0]!, mark: 'exempt', reason: '存量' };
+    serveSelectable(graph, {
+      suppressed: [
+        {
+          kind: 'apiWithoutPath',
+          element: 'App.Ghost',
+          from: null,
+          to: null,
+          reason: '存量',
+        },
+      ],
+    });
+    render(<ArchitecturePanel root={'C:\\demo\\alpha'} mode="full" />);
+    await openGraph();
+
+    await clickEdge('App->Auth');
+    await waitFor(() => expect(screen.getByTestId('archi-relation-exempt')).toBeTruthy());
+    const text = screen.getByTestId('archi-relation-exempt').textContent ?? '';
+    expect(text).toContain('已豁免（未知）');
+    expect(text).toContain('存量');
+    expect(callsOf('archi_relation')).toHaveLength(1);
+  });
+
+  it('应把 exemptKinds 索引交给 dashboard 并经 node 透传到关系面板（源码自证）', () => {
+    const panel = readFileSync(
+      resolve(process.cwd(), 'src/views/architecture/components/architecture-panel.tsx'),
+      'utf8',
+    );
+    expect(panel).toContain('exemptKinds');
+    expect(panel).toContain('exemptKinds={exemptKinds}');
+    // 插桩不敏感形态：`??` 等逻辑表达式在沙箱内被 `stryMutAct_*` / `stryCov_*` 拆开，
+    // 整表达式逐字邻接会失效——只锚可存活的成员链与属性字面量，聚合去重与单元素跳过
+    // 由上方真实渲染用例承载。
+    expect(panel).toContain('report?.suppressed');
+    for (const retired of ['exemptVias', "'config' | 'inline'"]) {
+      expect(panel.includes(retired), `architecture-panel.tsx 零 ${retired}`).toBe(false);
+    }
+
+    const dashboard = readFileSync(
+      resolve(
+        process.cwd(),
+        'src/views/architecture/components/dashboard/architecture-dashboard.tsx',
+      ),
+      'utf8',
+    );
+    expect(dashboard).toContain('exemptKinds: Map<string, string[]>');
+    expect(dashboard).toContain('exemptKinds.get(');
+    expect(dashboard).toContain('${edge.from}->${edge.to}');
+    for (const retired of ['exemptVia', "'config' | 'inline'", 'exemptVias']) {
+      expect(dashboard.includes(retired), `architecture-dashboard.tsx 零 ${retired}`).toBe(false);
+    }
+
+    const node = readFileSync(
+      resolve(process.cwd(), 'src/views/architecture/components/dashboard/architecture-node.tsx'),
+      'utf8',
+    );
+    expect(node).toContain('exemptKinds: string[] | null');
+    expect(node).toContain('exemptKinds={selection.exemptKinds}');
+    for (const retired of ['exemptVia', "'config' | 'inline'"]) {
+      expect(node.includes(retired), `architecture-node.tsx 零 ${retired}`).toBe(false);
+    }
   });
 });

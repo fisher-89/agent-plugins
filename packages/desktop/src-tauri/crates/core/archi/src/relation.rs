@@ -14,7 +14,6 @@
 //! 取样，不是一次检查（不产出 `status` / `passed`，`findings` / `unmatchedFiles` /
 //! `unresolved` 都不进响应）。
 
-use std::collections::BTreeSet;
 use std::path::Path;
 
 use foundation::cancel::CancelFlag;
@@ -59,8 +58,11 @@ fn facts_at(root: &Path, from: &str, to: &str) -> Result<PairFacts, String> {
     let elements: Vec<ArchiElement> = model.elements.iter().map(dto::to_element).collect();
 
     // 看护配置与 drift 同源（MUST NOT 第二份配置解析）：排除面在取样前生效
-    let known: BTreeSet<String> = elements.iter().map(|entry| entry.fqn.clone()).collect();
-    let config = drift::config::load_config(root, &known).map_err(|error| error.message())?;
+    let known: Vec<String> = elements.iter().map(|entry| entry.fqn.clone()).collect();
+    let root_str = root
+        .to_str()
+        .ok_or_else(|| "工作区根路径不是合法 UTF-8".to_owned())?;
+    let config = drift::config::load_config(root_str, &known)?;
 
     // 定向取样：扫描范围白名单的字面语义就是「只扫清单内的源文件」（不进报告、不参与
     // 定级、不由 vcs 派生——判定面仍恒全仓）

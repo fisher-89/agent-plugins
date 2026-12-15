@@ -64,7 +64,7 @@ pub use api::{
 };
 // 跨 crate 单点出口：工具 crate 的唯一调用面（AC-32 的判据锚这一行形态）。
 pub use api::display;
-pub use drift::config::{CheckConfig, IgnoreRule};
+pub use drift::config::{load_config, CheckConfig, IgnoreRule};
 pub use drift::fact::{element_has_code, has_import_facts, ElementFacts};
 pub use drift::report::{
     drift_severity, severity, ApiFindingSeverity, ArchiApiFinding, ArchiApiFindingKind,

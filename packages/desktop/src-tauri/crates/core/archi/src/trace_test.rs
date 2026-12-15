@@ -879,3 +879,86 @@ fn trace零解析与确定性() {
             .expect("序列化");
     assert_eq!(path_first, path_second, "最短链同样确定");
 }
+
+// ---------------------------------------------------------------------------
+// 本变更（AC-2 回归锚）：四个 `trace_*` 边界口径与 `trace.rs` 零配置读取
+// ---------------------------------------------------------------------------
+
+/// 回归（契约面）：四个 `trace_*` 的边界口径逐条复跑——`depth` 在领域层钳到 1..3
+/// （0 → 1、4 → 3；越界拒绝在工具层，源码自证）、`trace_path` 无链回 `found = false`
+/// 的合法报告、子树节点 = 自身 + 严格 FQN 前缀后代（FQN 序）、`trace_edge` 声明缺席回
+/// `declared = null`；`trace.rs` 零配置读取（看护配置只由 `resolve` / `relation` /
+/// `drift` 消费）。
+#[test]
+fn trace_四op边界口径回归与零配置() {
+    let temp = chain_dir("trace-regression");
+    let root = root_of(&temp);
+
+    assert_eq!(
+        expand(&root, "Root.A", TraceDirection::Out, 0).depth,
+        1,
+        "depth 下越界钳到 1"
+    );
+    assert_eq!(
+        expand(&root, "Root.A", TraceDirection::Out, 4).depth,
+        3,
+        "depth 上越界钳到 3"
+    );
+    for depth in [1_i64, 2, 3] {
+        let report = expand(&root, "Root.A", TraceDirection::Out, depth);
+        assert_eq!(report.root, "Root.A", "根元素逐字");
+        assert_eq!(report.depth, depth, "depth 逐字回显");
+        assert_eq!(
+            report.counts.nodes,
+            report.nodes.len() as i64,
+            "counts.nodes 与数组长度对拍"
+        );
+    }
+
+    let tool = include_str!("../../../infra/agent/src/sdk/archi_tool.rs");
+    assert!(
+        tool.contains("depth 必须是 1..3 的整数"),
+        "depth 越界拒绝落在工具层（`depth` 只收 1..3）"
+    );
+    assert!(
+        tool.contains("path 动作只收 in / out"),
+        "`trace_path` 的 direction 只收 in / out（`both` 在工具层被拒）"
+    );
+
+    let missing = path_report(&root, "Root.A.B.C", "Root", TraceDirection::Out);
+    assert!(!missing.found, "无链 ⇒ found = false（合法报告，不是错误）");
+    assert!(
+        path_report(&root, "Root", "Root.A.B.C", TraceDirection::Both).found,
+        "领域层承三值词表：`both` 照走 BFS 且能命中链"
+    );
+
+    let tree = subtree(&root, "Root.A");
+    let nodes: Vec<String> = tree.nodes.iter().map(|node| node.fqn.clone()).collect();
+    assert_eq!(
+        nodes,
+        vec![
+            "Root.A".to_owned(),
+            "Root.A.B".to_owned(),
+            "Root.A.B.C".to_owned()
+        ],
+        "节点 = 自身 + 严格 FQN 前缀后代（FQN 序）"
+    );
+
+    let facts = edge(&root, "Root.Leaf", "Root.A");
+    assert_eq!(
+        facts.declared, None,
+        "声明缺席回 declared = null（不是错误）"
+    );
+
+    let source = include_str!("trace.rs");
+    let code: Vec<&str> = source
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("//"))
+        .collect();
+    for banned in ["load_config", "CheckConfig", "ignore"] {
+        assert!(
+            code.iter().all(|line| !line.contains(banned)),
+            "trace.rs 零 `{banned}` 读取（拓扑投影不读看护配置）"
+        );
+    }
+}

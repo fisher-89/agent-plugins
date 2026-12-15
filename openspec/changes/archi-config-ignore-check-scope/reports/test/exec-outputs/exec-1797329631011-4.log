@@ -1,0 +1,271 @@
+$ pnpm run server:check && pnpm run bindings:export && pnpm run client:check
+$ cargo fmt --all --manifest-path src-tauri/Cargo.toml && cargo clippy --fix --allow-dirty --workspace --all-targets --manifest-path src-tauri/Cargo.toml
+    Checking agent v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-config-ignore-check-scope\packages\desktop\src-tauri\crates\core\agent)
+    Checking watch v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-config-ignore-check-scope\packages\desktop\src-tauri\crates\infra\watch)
+    Checking specta-zod v0.0.4 (D:\Projects\_worktrees\wps-claude-plugin\archi-config-ignore-check-scope\packages\desktop\src-tauri\crates\tools\specta-zod-patched)
+    Checking checks v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-config-ignore-check-scope\packages\desktop\src-tauri\crates\core\checks)
+    Checking archi v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-config-ignore-check-scope\packages\desktop\src-tauri\crates\core\archi)
+    Checking exec v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-config-ignore-check-scope\packages\desktop\src-tauri\crates\infra\exec)
+    Checking config v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-config-ignore-check-scope\packages\desktop\src-tauri\crates\core\config)
+    Checking foundation v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-config-ignore-check-scope\packages\desktop\src-tauri\crates\core\foundation)
+    Checking notification v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-config-ignore-check-scope\packages\desktop\src-tauri\crates\core\notification)
+    Checking archi-runtime v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-config-ignore-check-scope\packages\desktop\src-tauri\crates\infra\archi)
+    Checking checks-runtime v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-config-ignore-check-scope\packages\desktop\src-tauri\crates\infra\checks)
+    Checking agent-runtime v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-config-ignore-check-scope\packages\desktop\src-tauri\crates\infra\agent)
+    Checking vcs-runtime v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-config-ignore-check-scope\packages\desktop\src-tauri\crates\infra\vcs)
+error: couldn't read `crates\core\archi\src\drift\../mod.rs`: 系统找不到指定的文件。 (os error 2)
+   --> crates\core\archi\src\drift\config_test.rs:606:21
+    |
+606 |     let drift_mod = include_str!("../mod.rs");
+    |                     ^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+help: there is a file with the same name in a different directory
+    |
+606 -     let drift_mod = include_str!("../mod.rs");
+606 +     let drift_mod = include_str!("mod.rs");
+    |
+
+error: couldn't read `crates\core\archi\src\drift\../../relation.rs`: 系统找不到指定的文件。 (os error 2)
+   --> crates\core\archi\src\drift\config_test.rs:616:9
+    |
+616 |         include_str!("../../relation.rs"),
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+help: there is a file with the same name in a different directory
+    |
+616 -         include_str!("../../relation.rs"),
+616 +         include_str!("../relation.rs"),
+    |
+
+error: couldn't read `crates\core\archi\src\drift\../../resolve.rs`: 系统找不到指定的文件。 (os error 2)
+   --> crates\core\archi\src\drift\config_test.rs:617:9
+    |
+617 |         include_str!("../../resolve.rs"),
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+help: there is a file with the same name in a different directory
+    |
+617 -         include_str!("../../resolve.rs"),
+617 +         include_str!("../resolve.rs"),
+    |
+
+error: couldn't read `crates\core\archi\src\drift\../../tree.rs`: 系统找不到指定的文件。 (os error 2)
+   --> crates\core\archi\src\drift\config_test.rs:618:9
+    |
+618 |         include_str!("../../tree.rs"),
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+help: there is a file with the same name in a different directory
+    |
+618 -         include_str!("../../tree.rs"),
+618 +         include_str!("../tree.rs"),
+    |
+
+error: couldn't read `crates\core\archi\src\drift\../../lib.rs`: 系统找不到指定的文件。 (os error 2)
+   --> crates\core\archi\src\drift\config_test.rs:630:9
+    |
+630 |         include_str!("../../lib.rs")
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+help: there is a file with the same name in a different directory
+    |
+630 -         include_str!("../../lib.rs")
+630 +         include_str!("../lib.rs")
+    |
+
+error: couldn't read `crates\core\archi\src\drift\../../lib.i.rs`: 系统找不到指定的文件。 (os error 2)
+   --> crates\core\archi\src\drift\config_test.rs:986:21
+    |
+986 |     let generated = include_str!("../../lib.i.rs");
+    |                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+help: there is a file with the same name in a different directory
+    |
+986 -     let generated = include_str!("../../lib.i.rs");
+986 +     let generated = include_str!("../lib.i.rs");
+    |
+
+error: couldn't read `crates\core\archi\src\drift\../mod.rs`: 系统找不到指定的文件。 (os error 2)
+    --> crates\core\archi\src\drift\config_test.rs:1038:26
+     |
+1038 |         ("drift/mod.rs", include_str!("../mod.rs")),
+     |                          ^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+help: there is a file with the same name in a different directory
+     |
+1038 -         ("drift/mod.rs", include_str!("../mod.rs")),
+1038 +         ("drift/mod.rs", include_str!("mod.rs")),
+     |
+
+error: couldn't read `crates\core\archi\src\drift\../report.rs`: 系统找不到指定的文件。 (os error 2)
+    --> crates\core\archi\src\drift\config_test.rs:1039:29
+     |
+1039 |         ("drift/report.rs", include_str!("../report.rs")),
+     |                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+help: there is a file with the same name in a different directory
+     |
+1039 -         ("drift/report.rs", include_str!("../report.rs")),
+1039 +         ("drift/report.rs", include_str!("report.rs")),
+     |
+
+error: couldn't read `crates\core\archi\src\drift\../fact.rs`: 系统找不到指定的文件。 (os error 2)
+    --> crates\core\archi\src\drift\config_test.rs:1040:27
+     |
+1040 |         ("drift/fact.rs", include_str!("../fact.rs")),
+     |                           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+help: there is a file with the same name in a different directory
+     |
+1040 -         ("drift/fact.rs", include_str!("../fact.rs")),
+1040 +         ("drift/fact.rs", include_str!("fact.rs")),
+     |
+
+error: couldn't read `crates\core\archi\src\drift\../../scan/mod.rs`: 系统找不到指定的路径。 (os error 3)
+    --> crates\core\archi\src\drift\config_test.rs:1041:25
+     |
+1041 |         ("scan/mod.rs", include_str!("../../scan/mod.rs")),
+     |                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+help: there is a file with the same name in a different directory
+     |
+1041 -         ("scan/mod.rs", include_str!("../../scan/mod.rs")),
+1041 +         ("scan/mod.rs", include_str!("../scan/mod.rs")),
+     |
+
+error: couldn't read `crates\core\archi\src\drift\../../lib.rs`: 系统找不到指定的文件。 (os error 2)
+    --> crates\core\archi\src\drift\config_test.rs:1042:35
+     |
+1042 |         ("core/archi/src/lib.rs", include_str!("../../lib.rs")),
+     |                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+help: there is a file with the same name in a different directory
+     |
+1042 -         ("core/archi/src/lib.rs", include_str!("../../lib.rs")),
+1042 +         ("core/archi/src/lib.rs", include_str!("../lib.rs")),
+     |
+
+error: couldn't read `crates\core\archi\src\drift\../../lib.i.rs`: 系统找不到指定的文件。 (os error 2)
+    --> crates\core\archi\src\drift\config_test.rs:1043:37
+     |
+1043 |         ("core/archi/src/lib.i.rs", include_str!("../../lib.i.rs")),
+     |                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+help: there is a file with the same name in a different directory
+     |
+1043 -         ("core/archi/src/lib.i.rs", include_str!("../../lib.i.rs")),
+1043 +         ("core/archi/src/lib.i.rs", include_str!("../lib.i.rs")),
+     |
+
+error: couldn't read `crates\core\archi\src\drift\../../scan/mod.rs`: 系统找不到指定的路径。 (os error 3)
+    --> crates\core\archi\src\drift\mod_test.rs:5731:23
+     |
+5731 |     let scan_source = include_str!("../../scan/mod.rs");
+     |                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+help: there is a file with the same name in a different directory
+     |
+5731 -     let scan_source = include_str!("../../scan/mod.rs");
+5731 +     let scan_source = include_str!("../scan/mod.rs");
+     |
+
+error: couldn't read `crates\core\archi\src\drift\../../api/check.rs`: 系统找不到指定的路径。 (os error 3)
+    --> crates\core\archi\src\drift\mod_test.rs:6263:26
+     |
+6263 |         ("api/check.rs", include_str!("../../api/check.rs")),
+     |                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+help: there is a file with the same name in a different directory
+     |
+6263 -         ("api/check.rs", include_str!("../../api/check.rs")),
+6263 +         ("api/check.rs", include_str!("../api/check.rs")),
+     |
+
+error: couldn't read `crates\core\archi\src\drift\../../api/mod.rs`: 系统找不到指定的路径。 (os error 3)
+    --> crates\core\archi\src\drift\mod_test.rs:6264:24
+     |
+6264 |         ("api/mod.rs", include_str!("../../api/mod.rs")),
+     |                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+help: there is a file with the same name in a different directory
+     |
+6264 -         ("api/mod.rs", include_str!("../../api/mod.rs")),
+6264 +         ("api/mod.rs", include_str!("../api/mod.rs")),
+     |
+
+error: couldn't read `crates\core\archi\src\drift\../../scan/mod.rs`: 系统找不到指定的路径。 (os error 3)
+    --> crates\core\archi\src\drift\mod_test.rs:6465:25
+     |
+6465 |         ("scan/mod.rs", include_str!("../../scan/mod.rs")),
+     |                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+help: there is a file with the same name in a different directory
+     |
+6465 -         ("scan/mod.rs", include_str!("../../scan/mod.rs")),
+6465 +         ("scan/mod.rs", include_str!("../scan/mod.rs")),
+     |
+
+error: couldn't read `crates\core\archi\src\drift\../report.rs`: 系统找不到指定的文件。 (os error 2)
+    --> crates\core\archi\src\drift\mod_test.rs:6467:29
+     |
+6467 |         ("drift/report.rs", include_str!("../report.rs")),
+     |                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+help: there is a file with the same name in a different directory
+     |
+6467 -         ("drift/report.rs", include_str!("../report.rs")),
+6467 +         ("drift/report.rs", include_str!("report.rs")),
+     |
+
+error: couldn't read `crates\core\archi\src\drift\../../lib.rs`: 系统找不到指定的文件。 (os error 2)
+    --> crates\core\archi\src\drift\report_test.rs:2464:35
+     |
+2464 |         ("core/archi/src/lib.rs", include_str!("../../lib.rs")),
+     |                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+help: there is a file with the same name in a different directory
+     |
+2464 -         ("core/archi/src/lib.rs", include_str!("../../lib.rs")),
+2464 +         ("core/archi/src/lib.rs", include_str!("../lib.rs")),
+     |
+
+error: couldn't read `crates\core\archi\src\drift\../../lib.i.rs`: 系统找不到指定的文件。 (os error 2)
+    --> crates\core\archi\src\drift\report_test.rs:2465:37
+     |
+2465 |         ("core/archi/src/lib.i.rs", include_str!("../../lib.i.rs")),
+     |                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+help: there is a file with the same name in a different directory
+     |
+2465 -         ("core/archi/src/lib.i.rs", include_str!("../../lib.i.rs")),
+2465 +         ("core/archi/src/lib.i.rs", include_str!("../lib.i.rs")),
+     |
+
+error: couldn't read `crates\core\archi\src\drift\../mod.rs`: 系统找不到指定的文件。 (os error 2)
+    --> crates\core\archi\src\drift\report_test.rs:2466:26
+     |
+2466 |         ("drift/mod.rs", include_str!("../mod.rs")),
+     |                          ^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+help: there is a file with the same name in a different directory
+     |
+2466 -         ("drift/mod.rs", include_str!("../mod.rs")),
+2466 +         ("drift/mod.rs", include_str!("mod.rs")),
+     |
+
+error: couldn't read `crates\core\archi\src\../../../../infra/agent/src/sdk/archi_tool.rs`: 系统找不到指定的路径。 (os error 3)
+   --> crates\core\archi\src\trace_test.rs:918:16
+    |
+918 |     let tool = include_str!("../../../../infra/agent/src/sdk/archi_tool.rs");
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+help: there is a file with the same name in a different directory
+    |
+918 -     let tool = include_str!("../../../../infra/agent/src/sdk/archi_tool.rs");
+918 +     let tool = include_str!("../../../infra/agent/src/sdk/archi_tool.rs");
+    |
+
+error: could not compile `archi` (lib test) due to 21 previous errors
+warning: build failed, waiting for other jobs to finish...
+[ELIFECYCLE] Command failed with exit code 101.
+[ELIFECYCLE] Command failed with exit code 101.

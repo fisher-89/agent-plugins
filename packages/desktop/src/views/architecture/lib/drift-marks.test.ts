@@ -76,15 +76,14 @@ function observation(from: string, to: string): ArchiDriftEntry {
   };
 }
 
-/** 单条豁免留痕。 */
+/** 单条成对锚点豁免留痕。 */
 function suppressed(from: string, to: string, reason: string): ArchiDriftSuppressedEntry {
   return {
+    kind: 'undeclaredDependency',
+    element: null,
     from,
     to,
-    via: 'inline',
     reason,
-    file: 'src/auth/x.ts',
-    line: 4,
   };
 }
 
@@ -93,7 +92,7 @@ function report(
   overrides: Partial<Pick<ArchiDriftReport, 'warnings' | 'suppressed' | 'errors' | 'status'>> = {},
 ): ArchiDriftReport {
   return {
-    version: 4,
+    version: 5,
     timestamp: '2026-10-20T08:31:12Z',
     root: '/ws',
     change: null,
@@ -315,19 +314,20 @@ describe('driftMarks 未兑现声明', () => {
 });
 
 describe('driftMarks 豁免留痕', () => {
-  it.each(['inline', 'config'] as const)('应在 via = %s 时把边标为 exempt 并带 reason', (via) => {
-    const entry: ArchiDriftSuppressedEntry = { ...suppressed('App.Auth', 'App.Billing', '迁移期') };
-    entry.via = via;
-    if (via === 'config') {
-      entry.file = null;
-      entry.line = null;
-    }
-    const result = driftMarks(report({ suppressed: [entry] }), graph());
-    const edge = edgeMark(result, 'App.Auth', 'App.Billing');
-    expect(edge?.mark).toBe('exempt');
-    expect(edge?.reason).toBe('迁移期');
-    expect(result.elements.every((element) => element.mark === 'none')).toBe(true);
-  });
+  it.each(['undeclaredDependency', 'unfulfilledDeclaration'] as const)(
+    '应在 kind = %s 的成对锚点条目下把边标为 exempt 并带 reason',
+    (kind) => {
+      const entry: ArchiDriftSuppressedEntry = {
+        ...suppressed('App.Auth', 'App.Billing', '迁移期'),
+        kind,
+      };
+      const result = driftMarks(report({ suppressed: [entry] }), graph());
+      const edge = edgeMark(result, 'App.Auth', 'App.Billing');
+      expect(edge?.mark).toBe('exempt');
+      expect(edge?.reason).toBe('迁移期');
+      expect(result.elements.every((element) => element.mark === 'none')).toBe(true);
+    },
+  );
 
   it('应在 reason 为空串时如实透传空串（不擅自补文案）', () => {
     const result = driftMarks(
@@ -485,7 +485,7 @@ describe('driftMarks 畸形报告降级', () => {
         { kind: 'someFutureKind', from: 'App.Auth', to: 'App.Billing', message: 'x' },
         { kind: 'unfulfilledDeclaration', from: '', to: '', message: 'x' },
       ],
-      suppressed: [{ from: '', to: '', via: 'config', reason: '', file: null, line: null }],
+      suppressed: [{ kind: 'undeclaredDependency', element: null, from: '', to: '', reason: '' }],
     } as unknown as ArchiDriftReport;
     const result = driftMarks(malformed, graph());
     expect(result.relations[0]?.mark).toBe('none');
@@ -501,5 +501,109 @@ describe('driftMarks 畸形报告降级', () => {
     expect(() => driftMarks(malformed, graph())).not.toThrow();
     const result = driftMarks(malformed, graph());
     expect(result.relations[0]?.mark).toBe('none');
+  });
+});
+
+describe('driftMarks 按检查项屏蔽的新留痕形状', () => {
+  it('应在任意 kind 的成对锚点条目下置 exempt（不按 kind 过滤）', () => {
+    for (const kind of [
+      'unusedDeclaration',
+      'siblingOverlap',
+      'ancestorContainment',
+      'globImport',
+      'apiRefMissing',
+    ]) {
+      const entry: ArchiDriftSuppressedEntry = {
+        kind,
+        element: null,
+        from: 'App.Auth',
+        to: 'App.Billing',
+        reason: `${kind} 存量`,
+      };
+      const result = driftMarks(report({ suppressed: [entry] }), graph());
+      const edge = edgeMark(result, 'App.Auth', 'App.Billing');
+      expect(edge?.mark, `kind = ${kind} 的成对条目置 exempt`).toBe('exempt');
+      expect(edge?.reason).toBe(`${kind} 存量`);
+    }
+  });
+
+  it('应在单元素锚点条目（from / to 为 null）时跳过且不崩溃', () => {
+    const single: ArchiDriftSuppressedEntry = {
+      kind: 'apiWithoutPath',
+      element: 'App.Ghost',
+      from: null,
+      to: null,
+      reason: '存量',
+    };
+    const result = driftMarks(report({ suppressed: [single] }), graph());
+    expect(result.relations.every((relation) => relation.mark === 'none')).toBe(true);
+    expect(result.elements.every((element) => element.mark === 'none')).toBe(true);
+  });
+
+  it('应在 from 或 to 任一为 null 时跳过（不生成 null->… 键）', () => {
+    const partial = [
+      {
+        kind: 'undeclaredDependency',
+        element: null,
+        from: 'App.Auth',
+        to: null,
+        reason: '缺 to',
+      },
+      {
+        kind: 'undeclaredDependency',
+        element: null,
+        from: null,
+        to: 'App.Billing',
+        reason: '缺 from',
+      },
+    ] as ArchiDriftSuppressedEntry[];
+    const result = driftMarks(report({ suppressed: partial }), graph());
+    expect(result.relations.every((relation) => relation.mark === 'none')).toBe(true);
+  });
+
+  it('应在同一元素对两条成对条目下取后条 reason（后条覆盖）且 kind 不影响判定', () => {
+    const entries: ArchiDriftSuppressedEntry[] = [
+      {
+        kind: 'undeclaredDependency',
+        element: null,
+        from: 'App.Auth',
+        to: 'App.Billing',
+        reason: '首条理由',
+      },
+      {
+        kind: 'unusedDeclaration',
+        element: null,
+        from: 'App.Auth',
+        to: 'App.Billing',
+        reason: '后条理由',
+      },
+    ];
+    const result = driftMarks(report({ suppressed: entries }), graph());
+    const edge = edgeMark(result, 'App.Auth', 'App.Billing');
+    expect(edge?.mark).toBe('exempt');
+    expect(edge?.reason).toBe('后条理由');
+  });
+
+  it('应在 suppressed 为空数组时全边保持 none', () => {
+    const result = driftMarks(report({ suppressed: [] }), graph());
+    expect(result.relations.every((relation) => relation.mark === 'none')).toBe(true);
+  });
+
+  it('应只消费成对锚点三键（源码零 via / file / line 读取）', () => {
+    const source = readFileSync(
+      resolve(process.cwd(), 'src/views/architecture/lib/drift-marks.ts'),
+      'utf8',
+    );
+    expect(source).toContain('entry.from');
+    expect(source).toContain('entry.to');
+    expect(source).toContain('entry.reason');
+    for (const retired of ['entry.via', 'entry.file', 'entry.line', 'ArchiSuppressVia']) {
+      expect(source.includes(retired), `drift-marks.ts 零 ${retired}`).toBe(false);
+    }
+    // 插桩不敏感形态：`||` 逻辑表达式在沙箱内被 `stryMutAct_*` / `stryCov_*` 拆开，
+    // 只锚两侧空判与跳过关键字；成对 / 单元素条目的跳过行为由上方渲染断言承载。
+    expect(source).toContain('entry.from === null');
+    expect(source).toContain('entry.to === null');
+    expect(source).toContain('continue;');
   });
 });

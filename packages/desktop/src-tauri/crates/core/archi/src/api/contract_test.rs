@@ -1951,3 +1951,43 @@ fn 注记集常量单点() {
         "五项内容与声明序逐字不变"
     );
 }
+
+// ---------------------------------------------------------------------------
+// 本变更（AC-1 回归锚）：`is_identifier` 判据与共用面零改动
+// ---------------------------------------------------------------------------
+
+/// 回归（契约 op）：`is_identifier` 的接口面描述所述行为复跑——`[A-Za-z_][A-Za-z0-9_]*`
+/// 全串匹配（`"abc"` / `"_x1"` 真；`""` / `"1a"` / `"a-b"` / 非 ASCII 假），且
+/// `properties` / `$defs` 键、操作名、参数名、`owner`、`$ref` 末段名共用这同一条实现。
+#[test]
+fn is_identifier判据与共用面回归() {
+    use super::contract::is_identifier;
+
+    for valid in ["abc", "_x1", "A", "_", "ApiV1"] {
+        assert!(is_identifier(valid), "合法标识符：{valid}");
+    }
+    for invalid in ["", "1a", "a-b", "a.b", "a b", "Ａ", "🎯", "a\n"] {
+        assert!(!is_identifier(invalid), "非法标识符：{invalid:?}");
+    }
+
+    let source = include_str!("contract.rs");
+    assert_eq!(
+        source.matches("pub fn is_identifier(").count(),
+        1,
+        "判据单点（`pub fn is_identifier` 恰一处）"
+    );
+    let shared = [
+        ("properties", "`properties` 键"),
+        ("$defs", "`$defs` 键"),
+        ("owner", "`owner`"),
+        ("op", "操作名"),
+        ("param", "参数名"),
+    ];
+    for (needle, face) in shared {
+        assert!(source.contains(needle), "共用面在案：{face}（{needle}）");
+    }
+    assert!(
+        source.matches("is_identifier(").count() > 3,
+        "多处共用同一条实现（MUST NOT 第二份字符集判据）"
+    );
+}

@@ -1,5 +1,5 @@
 {
-  "version": 4,
+  "version": 5,
   "timestamp": "<timestamp>",
   "root": "<root>",
   "change": "config-suppressed",
@@ -34,12 +34,11 @@
   "warnings": [],
   "suppressed": [
     {
+      "kind": "undeclaredDependency",
+      "element": null,
       "from": "App.Billing",
       "to": "App.Auth",
-      "via": "config",
-      "reason": "迁移期临时直连，见 ADR-0007",
-      "file": null,
-      "line": null
+      "reason": "迁移期临时直连，见 ADR-0007"
     }
   ],
   "apiFindings": [

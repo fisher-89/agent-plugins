@@ -9,7 +9,9 @@ import type { ArchiDriftReport, ArchiGraph } from '../../../types/generated/bind
  *   `(from, to)` 边 `unfulfilled`（状态色 `var(--fail)`，线形由声明形态另给）。**两段
  *   同读**：同一判据的两档分居两桶（元素有代码 ⇒ `errors[]`；未激活 / 不可判 / 依赖
  *   事实取不到 ⇒ `warnings[]`），只读 `errors[]` 会把三条降级档全部漏掉；
- * - `suppressed[]` → 该 `(from, to)` 边 `exempt`（`reason` 随抽屉呈现）。
+ * - `suppressed[]` 的**成对锚点条目** → 该 `(from, to)` 边 `exempt`（`reason` 随面板呈现；
+ *   不按 `kind` 过滤——被任一检查项豁免即置 `exempt`），单元素锚点条目（`element` 条目，
+ *   无对应边）跳过。
  *
  * 取数层 MUST NOT 区分「未激活 / 不可判 / 依赖事实取不到」——那是判定面的事，这里只按
  * `kind` 取数。两段命中同一元素对时取 `unfulfilled`（冲突只可能来自拼接了不同时点的
@@ -23,6 +25,7 @@ export function driftMarks(report: ArchiDriftReport | null, graph: ArchiGraph): 
 
   const exempt = new Map<string, string>();
   for (const entry of report.suppressed) {
+    if (entry.from === null || entry.to === null) continue;
     exempt.set(`${entry.from}->${entry.to}`, entry.reason);
   }
 

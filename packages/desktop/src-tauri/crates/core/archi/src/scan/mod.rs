@@ -2,8 +2,7 @@
 //! 解析器）→ 跨元素边聚合 → 报告事实成型。
 //!
 //! **只出事实，不出结论**：文件归属、按目标聚合的跨元素依赖、排除 / 未解析留痕
-//! 与内联豁免标记都在这里；对账、定级、豁免裁决与 `status` 推导归
-//! [`crate::drift`]（判定单源）。
+//! 都在这里；对账、定级、豁免裁决与 `status` 推导归 [`crate::drift`]（判定单源）。
 //!
 //! 边界：纯读盘、**零写盘**、**零 spawn**、**零工作区配置读取**。
 
@@ -29,9 +28,6 @@ use owner::{Owner, OwnerIndex};
 
 /// 源文件扩展名（四种 TS/JS + `.rs`）。
 const SOURCE_EXTENSIONS: [&str; 5] = ["ts", "tsx", "js", "jsx", "rs"];
-
-/// 内联豁免注释前缀（`// archi-ignore-next-line: <reason>`）。
-const INLINE_IGNORE_PREFIX: &str = "// archi-ignore-next-line:";
 
 /// 每多少个文件轮询一次取消标志（检查本身毫秒级，取消只在扫描长尾时命中）。
 const CANCEL_POLL_INTERVAL: usize = 16;
@@ -118,8 +114,6 @@ pub struct DependencyEdge {
     pub specifier: String,
     /// 是否 type-only
     pub type_only: bool,
-    /// 内联豁免理由（`// archi-ignore-next-line: <reason>`；空 reason 视为未标记）
-    pub inline_ignore: Option<String>,
     /// 被引入的符号名（[`ImportFact::names`] 原样透传；空 = 取不到名字）
     pub names: Vec<String>,
     /// 名字中按消费侧形态判为类型依赖的子集（[`ImportFact::type_names`] 原样透传）
@@ -278,7 +272,6 @@ pub fn scan(input: ScanInput<'_>) -> Result<ScanOutcome, CheckError> {
                 line: fact.line,
                 specifier: fact.specifier.clone(),
                 type_only: fact.type_only,
-                inline_ignore: inline_ignore(&source, fact.line),
                 names: fact.names,
                 type_names: fact.type_names,
                 name_blind: fact.name_blind,
@@ -309,30 +302,6 @@ pub fn scan(input: ScanInput<'_>) -> Result<ScanOutcome, CheckError> {
         },
         edges,
     })
-}
-
-/// 内联豁免判定：取该行与其上一行（1 起始），`trim` 后匹配前缀
-/// `// archi-ignore-next-line:`，冒号后非空即 reason（空 reason 视为未标记）。
-pub(crate) fn inline_ignore(source: &str, line: u32) -> Option<String> {
-    if line == 0 {
-        return None;
-    }
-    let lines: Vec<&str> = source.lines().collect();
-    let index = line as usize - 1;
-    // 该行与其上一行（顺序：上一行优先——注释写在 import 的上一行是主用法）
-    for candidate in [index.checked_sub(1), Some(index)].into_iter().flatten() {
-        let Some(text) = lines.get(candidate) else {
-            continue;
-        };
-        let trimmed = text.trim();
-        if let Some(rest) = trimmed.strip_prefix(INLINE_IGNORE_PREFIX) {
-            let reason = rest.trim();
-            if !reason.is_empty() {
-                return Some(reason.to_owned());
-            }
-        }
-    }
-    None
 }
 
 /// gitignore 感知的目录遍历（跳过隐藏项与构建 / 依赖产物树）。MUST NOT 逐目录

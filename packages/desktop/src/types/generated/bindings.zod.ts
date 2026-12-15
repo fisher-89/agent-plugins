@@ -893,12 +893,11 @@ export const ArchiDriftReportSchema = z.strictObject({
 });
 
 export const ArchiDriftSuppressedEntrySchema = z.strictObject({
-	get from() { return z.string(); },
-	get to() { return z.string(); },
-	get via() { return ArchiSuppressViaSchema; },
+	get kind() { return z.string(); },
+	get element() { return z.string().nullable(); },
+	get from() { return z.string().nullable(); },
+	get to() { return z.string().nullable(); },
 	get reason() { return z.string(); },
-	get file() { return z.string().nullable(); },
-	get line() { return z.int().min(0).max(4294967295).nullable(); },
 });
 
 export const ArchiElementSchema = z.strictObject({
@@ -1008,8 +1007,6 @@ export const ArchiScanReportSchema = z.strictObject({
 	get matched() { return z.array(ArchiMatchedElementSchema); },
 	get unresolved() { return z.array(ArchiUnresolvedFileSchema); },
 });
-
-export const ArchiSuppressViaSchema = z.union([z.literal("config"), z.literal("inline")]);
 
 export const ArchiTopologyAssetSchema = z.strictObject({
 	get file() { return z.string(); },

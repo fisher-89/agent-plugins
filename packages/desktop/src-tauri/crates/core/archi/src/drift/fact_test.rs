@@ -111,7 +111,6 @@ fn edge(from: &str, to: &str) -> DependencyEdge {
         line: 1,
         specifier: "b".to_owned(),
         type_only: false,
-        inline_ignore: None,
         names: Vec::new(),
         type_names: Vec::new(),
         name_blind: false,

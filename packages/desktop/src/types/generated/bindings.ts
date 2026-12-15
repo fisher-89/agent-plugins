@@ -1066,7 +1066,7 @@ export type ArchiDriftEntry = {
 	occurrences: ArchiDriftOccurrence[],
 };
 
-/**  架构漂移判据词表（十值封闭，线格式 camelCase）：它是漂移条目的唯一分类位，消费方 MUST NOT 另按文案或路径特征猜类别。新增变体必须同补全量常量（长度即红灯），新值一律置末——既有值的位置不因扩充而变。**`siblingOverlap` / `ancestorContainment` 是范围不变式**（`pathRules.disabled[]` 可按规则名关闭报告）：它们与归属面正交——归属仍按最长前缀裁决，`matched[]` / `unmatchedFiles[]` 零变化。 */
+/**  架构漂移判据词表（十值封闭，线格式 camelCase）：它是漂移条目的唯一分类位，消费方 MUST NOT 另按文案或路径特征猜类别。新增变体必须同补全量常量（长度即红灯），新值一律置末——既有值的位置不因扩充而变。**`siblingOverlap` / `ancestorContainment` 是范围不变式**（可按 `ignore` 成对条目的 `checks` 按元素对屏蔽报告）：它们与归属面正交——归属仍按最长前缀裁决，`matched[]` / `unmatchedFiles[]` 零变化。 */
 export type ArchiDriftKind = 
 /**  代码存在跨元素 import 而模型未声明该关系 */
 "undeclaredDependency" | 
@@ -1144,23 +1144,18 @@ export type ArchiDriftReport = {
 	status: ArchiCheckStatus,
 };
 
-/**
- *  被抑制的违例（豁免不等于不存在——保留条目 + 理由 + 来源，豁免了什么才可
- *  审计）。
- */
+/**  被抑制的违例条目（豁免不等于不存在：保留锚点、检查项与理由）。锚点恰一种形态：单元素条目 `element` 有值、`from` / `to` 为 `null`；成对条目 `from` + `to` 有值、`element` 为 `null`。 */
 export type ArchiDriftSuppressedEntry = {
-	/**  引入方元素 FQN */
-	from: string,
-	/**  被引入元素 FQN */
-	to: string,
-	/**  豁免来源 */
-	via: ArchiSuppressVia,
-	/**  豁免理由（必填非空白） */
+	/**  被抑制的检查项（21 值词表的线格式词：`ArchiDriftKind` 十值 + `ArchiApiFindingKind` 十一值；开放值集字符串，词表文档化）。 */
+	kind: string,
+	/**  单元素锚点（`element` 条目；与 `from` / `to` 互斥）。 */
+	element: string | null,
+	/**  成对锚点：引入方 / 左侧。 */
+	from: string | null,
+	/**  成对锚点：被引入方 / 右侧。 */
+	to: string | null,
+	/**  豁免理由（必填非空白）。 */
 	reason: string,
-	/**  内联豁免所在文件（`via = config` 时 `null`） */
-	file: string | null,
-	/**  内联豁免所在行（`via = config` 时 `null`） */
-	line: number | null,
 };
 
 /**  元素投影（`modelFile` / `modelLine` 指向声明表头，可直接 `edit`）。 */
@@ -1403,16 +1398,6 @@ export type ArchiScanReport = {
 	/**  不可判定留痕 */
 	unresolved: ArchiUnresolvedFile[],
 };
-
-/**
- *  豁免来源（封闭二值；线格式小写词）：`config` = 架构域配置元素对、`inline` =
- *  内联注释 `// archi-ignore-next-line: <reason>`。
- */
-export type ArchiSuppressVia = 
-/**  配置元素对豁免 */
-"config" | 
-/**  内联注释豁免 */
-"inline";
 
 /**
  *  拓扑资产：元素在模型里的声明位置与度数（键名 `in` 是 Rust 关键字，故字段名带后缀、

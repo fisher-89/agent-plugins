@@ -58,6 +58,9 @@ const MAX_REGION: usize = 50;
 /// repo 相对 / 入参全空 / 元素不存在。空模型合法（全部 `matches[].element = null` +
 /// `gaps.unowned`）；六处上限（含 `elements`）一律以 `truncated` 表达、零 `Err`。
 pub fn resolve(root: &str, input: ResolveInput) -> Result<ResolveReport, String> {
+    // 看护配置的契约签名收 `&str` 根（入口一次 `Path::new`，本函数内 `root` 随后
+    // 遮蔽为 `&Path`）——先留住入口形态。
+    let config_root = root;
     let root = Path::new(root);
     let loaded = dto::load(root);
     if !loaded.diagnostics.is_empty() {
@@ -70,9 +73,8 @@ pub fn resolve(root: &str, input: ResolveInput) -> Result<ResolveReport, String>
         .iter()
         .map(dto::to_element)
         .collect();
-    let known: BTreeSet<String> = elements.iter().map(|entry| entry.fqn.clone()).collect();
-    let config =
-        crate::drift::config::load_config(root, &known).map_err(|error| error.message())?;
+    let known: Vec<String> = elements.iter().map(|entry| entry.fqn.clone()).collect();
+    let config = crate::drift::config::load_config(config_root, &known)?;
     let exclusions = ExcludeSet::build(&config.exclude)?;
 
     if input.dirs.is_empty() && input.files.is_empty() && input.elements.is_empty() {
