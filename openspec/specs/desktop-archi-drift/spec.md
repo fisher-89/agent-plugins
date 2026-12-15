@@ -108,8 +108,8 @@
 | ① | 声明未兑现（`unfulfilledDeclaration`） | 模型声明 `A -> B`，代码中无任何 `A -> B` 的 import | **P3**：`A` 有代码 ∧ `A` 有 ≥1 条跨元素 import 事实 → `errors[]`；`A` 无代码 → `warnings[]`（「未激活」）；`A` 的引用方文件命中 `scan.unresolved` → `warnings[]`（「不可判」）；**`A` 零跨元素 import 事实 → `warnings[]`（「依赖事实取不到」）** |
 | ② | 未声明依赖（`undeclaredDependency`） | 代码存在跨元素 import，模型未声明该关系 | **P2**：恒 `warnings[]`（MUST NOT 进 `errors[]`） |
 | ④ | path 失效（`pathNotFound`） | 元素 `path` 指向不存在的目录 / 文件 | **P4**：恒 `warnings[]` + `model.warnings[]` |
-| ⑤ | 同级范围交叉（`siblingOverlap`，本变更新增） | 同一父元素下两元素的 `path` 范围互不包含（含相等），**不分型态** | **P2**：恒 `warnings[]`；受 `pathRules` 开关 |
-| ⑥ | 父子范围不包含（`ancestorContainment`，本变更新增） | 子元素的某条 `path` 不落在「最近持 `path` 祖先」的范围内（I6） | **P2**：恒 `warnings[]`；受 `pathRules` 开关 |
+| ⑤ | 同级范围交叉（`siblingOverlap`，本变更新增） | 同一父元素下两元素的 `path` 范围互不包含（含相等），**不分型态** | **P2**：恒 `warnings[]`；可按检查项屏蔽（成对锚点 `ignore` 条目的 `checks` 含该值，见「豁免两层与留痕」） |
+| ⑥ | 父子范围不包含（`ancestorContainment`，本变更新增） | 子元素的某条 `path` 不落在「最近持 `path` 祖先」的范围内（I6） | **P2**：恒 `warnings[]`；可按检查项屏蔽（同 ⑤） |
 | ⑦ | 声明不完整（`noPath`） | `package` / `module` 空 `path` | 恒 `model.warnings[]` + `warnings[]` |
 
 - **`ambiguousOwner` 退役（本变更）**：原 ⑤ 的两条成因（重复 `path` / 目录型根与同主干文件型根共存）分别改由装载期 `duplicatePath` 与「entry-keyed 归属的恒等映射」处置——前者模型错误、后者不再产生歧义（生成物由入口直接命中）。`ArchiDriftKind` 因此 **−1 +2**，底座五值不动、三新值末位追加（`siblingOverlap` / `ancestorContainment` 在当前 8 值中的位置按 `as_str` 字典序无关的声明序排列，`ALL` 与 `as_str` 双向对拍）。
@@ -124,7 +124,7 @@
 - **①/①ᵃ 升格（逐字保留）**：「声明了必须兑现」——假阳防线四条：① 元素无代码 ⇒ `warn`「未激活」；② 引用方文件命中 `scan.unresolved[]` ⇒ `warn`「不可判」；③ 引入方元素零跨元素 import 事实 ⇒ `warn`「依赖事实取不到」；④ `apis` 与 `types` 皆省略 ⇒ ①ᵃ / ②ᵃ 两桶皆空。
 - **第三条降级必须是机械判据**：判「引入方零跨元素 import 事实」SHALL 只读本次扫描的 import 事实集，MUST NOT 按语言 / 目录 / 元素 `kind` / 模型来源做启发式。
 - **②/②ᵃ 永不进 `errors`（逐字保留）**：「有实现无声明」是读数而非欠债。
-- **两条新判据同属 P2（读数）**：范围交叉是「半成品 / 存量」，归属仍能给出唯一答案（最长前缀）⇒ 不进 `passed`；`pathRules` 的 `off` 只关报告、不改判定（归属仍按最长前缀）。
+- **两条新判据同属 P2（读数）**：范围交叉是「半成品 / 存量」，归属仍能给出唯一答案（最长前缀）⇒ 不进 `passed`；按检查项屏蔽只关报告、不改判定（归属仍按最长前缀）。
 - **处置层的派生单点**：每条判据的**处置落点层**（拓扑 / 登记）SHALL 由 `drift/report.rs` 的 `FixScope` 九值 + `layer()` 单点派生（`drift_fix_scope` / `api_fix_scope` 两张薄壳）。两条 MUST NOT：**MUST NOT 按报告的桶推断落点**；**MUST NOT 在本能力新增相位名或写权表述**。`siblingOverlap` / `ancestorContainment` 的 scope 均为 `Path`（登记层）。
 - **元素事实的判据 SHALL 与契约判据同源**：`element_has_code` = 元素 `path` 下存在至少一个源文件（单点函数）。本能力 MUST NOT 另写一份（不读 `entry`、不编译、不按 `matched[]` 是否非空推断）。
 - **「判不了」的降级信号 SHALL 单点取自 `scan.unresolved[]`**。
@@ -177,8 +177,8 @@
 
 #### Scenario: 两条范围判据各一正反例（本变更）
 
-- **WHEN** ① 同父下 `X = ["./src/aa/"]` 与 `Y = ["./src/aa/bb/"]`；② 父 `P = ["./src/aa/"]` 与子 `Q = ["./src/bb/x.rs"]`；③ 构造与 ① 相同但 `config.json` 的 `pathRules.disabled` 关了 `siblingOverlap`
-- **THEN** ① 产一条 `siblingOverlap`（warn，`occurrences` 承载两条范围）；② 产一条 `ancestorContainment`（warn，点名子元素与最近持 `path` 祖先）；③ 零 `siblingOverlap`，且三条用例的归属结果与 `matched[]` 逐字相同（`off` 只关报告）
+- **WHEN** ① 同父下 `X = ["./src/aa/"]` 与 `Y = ["./src/aa/bb/"]`（模型声明序 X 在左）；② 父 `P = ["./src/aa/"]` 与子 `Q = ["./src/bb/x.rs"]`；③ 构造与 ① 相同但 `config.json` 的 `ignore` 成对条目（`from` = `X`、`to` = `Y`、`checks: ["siblingOverlap"]`、`reason` 非空白）屏蔽了 `siblingOverlap`
+- **THEN** ① 产一条 `siblingOverlap`（warn，`occurrences` 承载两条范围）；② 产一条 `ancestorContainment`（warn，点名子元素与最近持 `path` 祖先）；③ 零 `siblingOverlap`、`suppressed[]` 含一条 `{ kind: "siblingOverlap", from: "X", to: "Y", element: null, reason }`，且三条用例的归属结果与 `matched[]` 逐字相同（屏蔽只关报告）
 
 #### Scenario: ambiguousOwner 已退役
 
@@ -190,29 +190,63 @@
 豁免 SHALL 分两层，且 MUST NOT 支持 glob 粒度：
 
 - **第 1 层 声明即豁免（零配置）**：模型写了 `A -> B`，该边即合法——「这条依赖是对的」的正确动作是补声明，不是加豁免。
-- **第 2 层 忽略规则**（仅用于「不能 / 不该声明」的临时面）：内联注释 `// archi-ignore-next-line: <reason>` 与架构域配置的元素对（见「架构域看护配置」）。内联判据 SHALL 为「用 import 声明的 span 行号回原文取该行或其上一行做注释匹配」，MUST NOT 依赖 AST 注释 trivia。
-- **粒度封闭**：忽略规则 SHALL 只允许 `(from 元素, to 元素)` 元素对；MUST NOT 支持 `src/legacy/**` 一类 glob 豁免——glob 豁免等于永久后门，ratchet 语义失效。
-- **留痕**：被抑制的违例 SHALL 逐条进 `suppressed[]`（`{ from, to, via: config | inline, reason, file?, line? }`）；reason 必填（缺失即配置非法，见「架构域看护配置」）。
+- **第 2 层 忽略规则**（仅用于「不能 / 不该声明」的临时面）：**仅**架构域配置的 `ignore` 条目（见「架构域看护配置」）。**行内注释 `// archi-ignore-next-line:` 已下线**：扫描面 MUST NOT 识别该前缀（`INLINE_IGNORE_PREFIX` / `inline_ignore()` 删除），`DependencyEdge` MUST NOT 带 `inline_ignore` 字段，`ArchiSuppressVia` 枚举随内联下线退役（`via` / `file` / `line` 三字段一并删除）；写该注释无任何抑制效果，按普通注释处理。
+- **两级锚点形态并存，且 MUST NOT 支持 glob**：
+  - **单元素锚点**（条目写 `element`）——适用于无 `to` 的单元素检查（**10 值**：`pathNotFound` / `noPath` / `apiWithoutPath` / `apiEntryMissing` / `apiMissing` / `apiUndeclared` / `apiUnexpected` / `apiConstructorDeclared` / `docMissing` / `schemaMissing`）。匹配 SHALL 只认 `element`（不做任一侧模糊匹配）：元素级漂移条目的 `from == element`；契约判据的 `finding.element == element`（这 7 值的 `target` 或为 null、或为该元素内的符号名 / 名字清单——不是元素 FQN，不参与匹配）。
+  - **元素对锚点**（条目写 `from` + `to`）——适用于成对检查（**11 值**：`undeclaredDependency` / `unfulfilledDeclaration` / `unusedDeclaration` / `undeclaredApi` / `globImport` / `siblingOverlap` / `ancestorContainment` / `apiShadowing` / `apiNestedCrossCrate` / `apiRefMissing` / `apiRelationMismatch`）。匹配 SHALL 按 `(from, to)` 精确成对匹配：`from` = 引入方 / 定级依据侧、`to` = 被引入方 / 目标侧（语义保持现状）；`siblingOverlap` 的 `from` / `to` 取模型声明序的左 / 右；契约判据的映射为「条目 `from` = `finding.element`，条目 `to` = `finding.target`」（`apiShadowing` / `apiNestedCrossCrate` 的 `element` = 父、`target` = 子；`apiRefMissing` 的 `element` = 引用方、`target` = 目标 FQN；`apiRelationMismatch` 的 `element` = `relation.from`、`target` = `relation.to`）。
+  - **粒度封闭**：忽略规则 SHALL 只允许上面两种元素锚点；MUST NOT 支持 `src/legacy/**` 一类 glob 豁免——glob 豁免等于永久后门，ratchet 语义失效。
+  - **锚点须为模型内元素 FQN**：`element` / `from` / `to` SHALL 经 `known` 校验（见「架构域看护配置」）。`apiRefMissing` 的「模型里没有该元素」子形态其 `target` 由 `$ref` 前缀解出、不是模型内 FQN ⇒ 成对条目无法表达（配置 `Err`）——该子形态无配置豁免通道，修复动作是改 `$ref` 或把目标元素补进模型；其余 target 为模型内 FQN 的 `apiRefMissing` 形态照常可配。
+- **按检查项（`checks`）屏蔽，禁止隐式全抑**：每条 `ignore` 条目 MUST 携**非空** `checks` 数组（缺 `checks` 或 `[]` 即配置非法，不是「全免」）；一条检查只有「锚点命中 ∧ `kind` ∈ 该条目的 `checks`」时才被抑制，未列出的检查项照常报出。`checks` 词表 = 报告两组封闭词汇之和（漂移 `ArchiDriftKind` 十值 + 契约 `ArchiApiFindingKind` 十一值 = **21 值**、无重名），值域由两组 `ALL` 拼出（MUST NOT 另造第二份枚举）；锚点形态与检查项 arity 必须匹配（单元素检查配单元素锚点、成对检查配元素对锚点，不匹配即配置 `Err`，见「架构域看护配置」）。结构诊断 `DiagnosticKind`（11 值，无元素锚点）**不进词表**。
+- **抑制生效点（八处；被抑条目逐条进 `suppressed[]`，MUST NOT 出现在 `errors[]` / `warnings[]` / `model.warnings[]` / `apiFindings[]`）**：
+  1. ④ 元素级（无 `to`）：`noPath` / `apiWithoutPath` → `model.warnings`；`pathNotFound` → `model.warnings` + `warnings`——新挂点（此前无豁免通道，单元素锚点条目）；
+  2. ④ᵃ 范围判据（成对）：`siblingOverlap` / `ancestorContainment` → `warnings`——从 `pathRules` 迁到 `checks`（成对锚点条目）；
+  3. ② 未声明依赖（成对）：`undeclaredDependency` → `warnings`——既有查表点改为带 `kind` 过滤；
+  4. ① 声明未兑现（成对）：`unfulfilledDeclaration` → `errors` / `warnings`——既有查表点改为带 `kind` 过滤；
+  5. ①ᵃ 名字两桶（成对）：`unusedDeclaration` → `errors` / `warnings`——既有查表点改为带 `kind` 过滤；`undeclaredApi` / `globImport` → `warnings`——新建通道（此前不吃旧豁免）；
+  6. ⑧ 契约判据（11 值）：`api::check` 产出后过滤——`api::check` **保持零配置**；过滤在 `drift::check` 装配 `api_findings` 之后、`derive_status` 之前（单元素锚点匹配 `finding.element` 的 7 值；元素对锚点匹配 `element` + `target` 的 4 值）。
+- **被抑的 error 档不进 `passed` / `status`**：过滤 SHALL 发生在 `derive_status` 之前 ⇒ 被抑制的 `errors[]` / `error` 档 `apiFindings` 不参与 `passed` 与 `status` 推导（`status == errors ⟺ passed == false` 不变量保持）。
+- **留痕**：被抑制的违例 SHALL 逐条进 `suppressed[]`，条目形状 `{ kind, element?, from?, to?, reason }`：`kind` 为被抑制检查项的线格式词（21 值，`String` 开放值集）；锚点恰有一种形态——单元素条目 `element` 有值、`from` / `to` 为 null；元素对条目 `from` / `to` 有值、`element` 为 null；`reason` 必填（缺失即配置非法，见「架构域看护配置」）。`via` / `file` / `line` 已删除。
+- **未命中的配置不报**：配置了 `checks` 但该检查未产出违例（死豁免）——不产出 `suppressed` 条目、不报错（现状口径逐字不变）。
 
-#### Scenario: 内联豁免不报且留痕
+#### Scenario: 内联豁免已下线
 
-- **WHEN** 某处 `import` 的上一行写 `// archi-ignore-next-line: 迁移期临时直连，见 ADR-0007`
-- **THEN** 该导入不产生 `errors`；`suppressed[]` 含一条 `via = inline`（带 `file` / `line` / `reason`），画布对应边呈 `exempt`
+- **WHEN** 某处 `import` 的上一行写 `// archi-ignore-next-line: 迁移期临时直连，见 ADR-0007`，而该 import 构成一条未声明依赖
+- **THEN** 该依赖照常进 `warnings[]`（`kind = undeclaredDependency`）；`suppressed[]` 零条目；源码零 `INLINE_IGNORE_PREFIX` / `inline_ignore` / `ArchiSuppressVia`
 
-#### Scenario: 配置豁免不报且留痕
+#### Scenario: 配置按检查项豁免不报且留痕
 
-- **WHEN** 架构域配置含 `{ from: "App.Billing", to: "App.Legacy", reason: "迁移期临时直连" }`，代码确有该依赖
-- **THEN** 该元素对不产生 `errors`；`suppressed[]` 含一条 `via = config` 且带 reason
+- **WHEN** 模型声明 `App.Billing -> App.Legacy`、代码零该 import（本会产 `unfulfilledDeclaration`），配置含 `{ from: "App.Billing", to: "App.Legacy", checks: ["unfulfilledDeclaration"], reason: "迁移期临时直连" }`
+- **THEN** 该声明不产生 `errors` / `warnings`；`suppressed[]` 含一条 `{ kind: "unfulfilledDeclaration", element: null, from: "App.Billing", to: "App.Legacy", reason: "迁移期临时直连" }`
+
+#### Scenario: 只免列出的检查项（核心新能力）
+
+- **WHEN** 模型关系 `App.Billing -> App.Auth` 写 `apis = ["A"]`；代码对该元素对只用了 `B`（`undeclaredApi` 会报）且 `A` 未出现（`unusedDeclaration` 会报）；配置成对条目 `checks: ["undeclaredApi"]`
+- **THEN** `undeclaredApi` 不进 `warnings[]`、`suppressed[]` 含一条 `{ kind: "undeclaredApi", from: "App.Billing", to: "App.Auth", reason }`；`unusedDeclaration` 照常进 `errors[]`、`status = errors`、`passed = false`（未列出的检查项不被抑制）
+
+#### Scenario: 元素级检查的新抑制通道
+
+- **WHEN** 元素 `App.Ghost`（`module`、`api = declared`、`path` 为空）本会产 `noPath` 与 `apiWithoutPath` 两条 `model.warnings`，配置 `{ element: "App.Ghost", checks: ["apiWithoutPath"], reason: "存量" }`
+- **THEN** `model.warnings` 只剩 `noPath`；`suppressed[]` 含一条 `{ kind: "apiWithoutPath", element: "App.Ghost", from: null, to: null, reason: "存量" }`；`passed` / `status` 不受影响
+
+#### Scenario: 契约判据按检查项屏蔽（新通道，两种锚点）
+
+- **WHEN** 报告本含同一元素的 `docMissing`（warn）与 `apiMissing`（error），配置单元素条目 `{ element: "X", checks: ["apiMissing"], reason }`；另一元素对 `(A, B)` 本含一条 `apiRefMissing`（element = A、target = B，error 档），配置成对条目 `{ from: "A", to: "B", checks: ["apiRefMissing"], reason }`
+- **THEN** 前者的 `apiFindings` 只剩 `docMissing`（`suppressed[]` 含 `{ kind: "apiMissing", element: "X", from: null, to: null, reason }`），`passed = true`、`status = warnings`；后者零 `apiRefMissing`（`suppressed[]` 含 `{ kind: "apiRefMissing", element: null, from: "A", to: "B", reason }`）；`api::check` 源码零 config 读取
 
 #### Scenario: 补声明即消除而非加豁免
 
 - **WHEN** 在模型补上 `App.Billing -> App.Auth` 关系后重跑（此前该对为未声明依赖）
 - **THEN** 该对不再出现在 `errors` / `suppressed`，改为正常声明关系；无豁免条目残留
 
+#### Scenario: apiRefMissing 的非模型目标无法写条目
+
+- **WHEN** 跨模块 `$ref` 指向模型内不存在的元素（产 `apiRefMissing`，`finding.element = "A"`、`finding.target = "Ghost"`），配置试图以 `{ from: "A", to: "Ghost", checks: ["apiRefMissing"], reason: "x" }` 屏蔽
+- **THEN** 配置解析显式 `Err`（`to` 不是模型内元素 FQN），检查不执行且不产出报告；该子形态无配置豁免通道——`target` 为模型内 FQN 的 `apiRefMissing` 形态仍可写成对条目
+
 #### Scenario: glob 粒度豁免被拒
 
-- **WHEN** 架构域配置试图以 `{ from: "src/legacy/**" }` 一类非元素 FQN 表达豁免
-- **THEN** 配置解析显式 `Err`（文案指明只允许 `(元素, 元素)` 元素对），检查不执行且不产出报告
+- **WHEN** 架构域配置试图以 `{ element: "src/legacy/**" }` 或 `{ from: "src/legacy/**", to: "A.B", checks: ["undeclaredDependency"], reason: "x" }` 一类非元素 FQN 表达豁免
+- **THEN** 配置解析显式 `Err`（文案指明该字段须为模型内元素 FQN），检查不执行且不产出报告
 
 ### Requirement: 全量与增量两模式与观察根
 
@@ -262,7 +296,7 @@
 
 ```jsonc
 {
-  "version": 4,                        // 字段面零变化 ⇒ 版本不动
+  "version": 5,                        // suppressed 条目字段面增删 ⇒ 版本递增
   "timestamp": "2026-12-01T08:31:12Z",
   "root": "/abs/path",
   "change": "archi-model-path-entry",   // 无 change 上下文（命令面）时为 null
@@ -278,7 +312,8 @@
   "errors":   [ { "kind": "unfulfilledDeclaration", "from": …, "to": …,
                   "occurrences": [ … ] } ],   // P1（结构诊断）与 P3 的 Err 档
   "warnings": [ { "kind": "undeclaredDependency", … } ],     // P2 / P4 / 判不了 / noPath / 两条范围判据
-  "suppressed": [ { "from": …, "to": …, "via": "config|inline", "reason": …, "file": …, "line": … } ],
+  "suppressed": [ { "kind": "undeclaredDependency", "element": null,
+                    "from": …, "to": …, "reason": … } ],     // 被抑制的检查项（锚点恰一种形态）
   "apiFindings": [ { "kind": "schemaMissing", "category": "schema", "element": …,
                      "target": null, "message": …, "occurrences": [ … ] } ],
   "status": "warnings"                 // clean | errors | warnings | noChanges | skipped
@@ -287,12 +322,12 @@
 
 - **`status` 五值封闭**：`clean`（有扫描、`errors` / `warnings` / `apiFindings` 全空）、`errors`（`errors[]` 非空 **或** 结构错 **或** `apiFindings` 含 `error` 档）、`warnings`（零 `errors`，且 `warnings[]` 非空 **或** `apiFindings` 非空且无 `error` 档）、`noChanges`（无文件可判）、`skipped`（无模型）。`skipped` 与 `noChanges` MUST NOT 被呈现或消费为「通过」。
 - **推导序不变**：`skipped` → `errors` → `noChanges` → `warnings` → `clean`；按此序 `status == errors ⟺ passed == false` SHALL 恒成立。
-- **`passed` 判据**：`errors` 空 ∧ `model.structuralErrors` 空 ∧ `error` 档 `apiFindings` 空（三合取形状不变）。`warn` 档的任何条目 MUST NOT 影响 `passed`；两条范围判据（`siblingOverlap` / `ancestorContainment`）恒 `warn`、永不进 `passed`。
+- **`passed` 判据**：`errors` 空 ∧ `model.structuralErrors` 空 ∧ `error` 档 `apiFindings` 空（三合取形状不变）。`warn` 档的任何条目 MUST NOT 影响 `passed`；两条范围判据（`siblingOverlap` / `ancestorContainment`）恒 `warn`、永不进 `passed`。被配置按检查项抑制的条目在 `derive_status` 之前已移出桶 ⇒ 不进 `passed` / `status`。
 - **`occurrences` 聚合**：同元素对的全部命中点聚合在一条记录内（按 `(from, to)` 聚合，逐条带 `file` / `line` / `specifier` / `typeOnly`），不按行铺开。**无元素对的条目**，其聚合粒度按判据自身的事实单位：`noPath` 按元素、`pathNotFound` 按单条 `path`、`siblingOverlap` / `ancestorContainment` 按**元素对**（每条带双方 FQN 与两条范围）——MUST NOT 退化成按文件铺开。原 `ambiguousOwner` 的「按候选集聚合」口径随该 kind 退役，MUST NOT 保留空壳。
-- **`suppressed` 必留痕**：豁免不等于不存在——保留被抑制条目 + 理由 + 来源，豁免了什么才可审计。
+- **`suppressed` 必留痕**：豁免不等于不存在——保留被抑制条目（`kind` + 锚点 + 理由），豁免了哪种检查才可审计。`suppressed[]` 条目字段面 = `kind` / `element` / `from` / `to` / `reason`（五键恒在场）：锚点恰一种形态——单元素条目 `element` 有值、`from` / `to` 为 null；元素对条目 `from` / `to` 有值、`element` 为 null；`via` / `file` / `line` 与 `ArchiSuppressVia` 枚举已随内联豁免下线退役。
 - **`modelHash`**：`graph/model/*.toml` 聚合哈希（文件名 + 字节累加，不含父目录），取数面与用途**沿用基线**；本批**零模型字节改动**（零元素、零边、零 `kind` / `entry` / `path` 改动）⇒ 未改模型时两次运行的 `modelHash` 相同，MUST NOT 把「随本批必变」写成验收口径。
-- **词汇封闭且单点**：报告自带**三组**封闭词汇——`status`（五值）、漂移条目 `kind`（**十值**：`undeclaredDependency` / `undeclaredApi` / `pathNotFound` / `noPath` / `unfulfilledDeclaration` / `unusedDeclaration` / `siblingOverlap` / `ancestorContainment` / **`apiWithoutPath`** / **`globImport`**；`ALL` 十值，四类新值与既有值序逐位不变、`ambiguousOwner` 净删除）、契约判据 `kind`（`ArchiApiFindingKind` **十一值**）。报告词汇 MUST NOT 复用既有 DTO 词汇：`DiagnosticKind`（结构诊断十一类）与 `EdgeMark` / `NodeMark`（画布标记）语义面各不相同。
-- **`version`**：报告结构版本号 SHALL 走显式兼容说明（`1` 无 `apiFindings`；`2` 有该字段但 `status` 不读它；`3` 纳管口径进 `status`；`4` 移除 `observations` 并将 `ArchiObservationKind` 并入漂移词汇组）。**本变更零版本递增**：漂移 `kind` 的增删是**词汇面**变化（九值 → **十值**），报告字段面逐字不变 ⇒ `version` 仍为 `4`；消费方对未知 `kind` 的处理沿用开放词表纪律（前端 chip 由数据聚合、空组不渲）。**词汇面扩一值的绑定面后果**：`ArchiDriftKind` 派生 `specta::Type` 且经报告出线 ⇒ `bindings.ts` / `bindings.zod.ts` 的该 union 恰追加 `"apiWithoutPath"`（`"globImport"` 由 master 的消费侧种类对账同批带入），生成物经 `bindings:export`、MUST NOT 手编；前端 `ARCHI_DRIFT_KINDS` 与「十值」断言同批随动——**这是本变更唯一被裁决接受的绑定面 diff**，零新增 DTO 类型、零新增命令。
+- **词汇封闭且单点**：报告自带**三组**封闭词汇——`status`（五值）、漂移条目 `kind`（**十值**：`undeclaredDependency` / `undeclaredApi` / `pathNotFound` / `noPath` / `unfulfilledDeclaration` / `unusedDeclaration` / `siblingOverlap` / `ancestorContainment` / **`apiWithoutPath`** / **`globImport`**；`ALL` 十值，四类新值与既有值序逐位不变、`ambiguousOwner` 净删除）、契约判据 `kind`（`ArchiApiFindingKind` **十一值**）。报告词汇 MUST NOT 复用既有 DTO 词汇：`DiagnosticKind`（结构诊断十一类）与 `EdgeMark` / `NodeMark`（画布标记）语义面各不相同。`checks` 的 21 值词表 = 上述两组之并（由两组 `ALL` 拼出），本身不是第四组词汇。
+- **`version`**：报告结构版本号 SHALL 走显式兼容说明（`1` 无 `apiFindings`；`2` 有该字段但 `status` 不读它；`3` 纳管口径进 `status`；`4` 移除 `observations` 并将 `ArchiObservationKind` 并入漂移词汇组；**`5` `suppressed` 条目重做：+`kind` / +`element`（可选锚点）/ −`via` / −`file` / −`line`，`ArchiSuppressVia` 退役**）。消费方只读本次调用返回的报告；历史版本报告按目录自然淘汰，MUST NOT 回放、MUST NOT 补默认值。**绑定面后果**：`ArchiDriftSuppressedEntry` 派生 `specta::Type` 且经报告出线 ⇒ `bindings.ts` / `bindings.zod.ts` 的该结构与 `ArchiSuppressVia` 随动（生成物经 `bindings:export`、MUST NOT 手编）；`ArchiDriftKind` 十值与 `ArchiApiFindingKind` 十一值逐字不变，零新增 DTO 类型、零新增命令。
 - **处置层是进程内派生态，不进报告**：`FixScope`（**九值**：`elementExists` / `kind` / `hierarchy` / `relation` / `relationApis` / `path` / `entry` / `schema` / `doc`——枚举本身零增删，删的是映射行）与 `FixTarget`（二值）SHALL 落在 `drift/report.rs`——**零 `Serialize`、零 `specta::Type`、零绑定、零报告 JSON 键**。派生 SHALL 走两张薄壳 `drift_fix_scope(ArchiDriftKind)`（**十行**：`siblingOverlap` / `ancestorContainment` / `apiWithoutPath` 归 `Path`，`globImport` 归 `Relation`）与 `api_fix_scope(ArchiApiFindingKind)`（十一行）。**本枚举 MUST NOT 表达相位**。
 - **`scan` 三面按条目级账目验收**（逐字沿用）：`scan.scannedFiles` / `scan.unmatchedFiles[]` / `scan.excluded[]` 是事实面的直接投影；归属面（含 `.i` 生成物的 entry-keyed 归属）**沿用基线口径**、本批零改动 ⇒ 本批若断「判定面零变化」，仍 SHALL 按**条目级账目**（三面逐条对拍）给出，MUST NOT 用计数相等充当证据。
 
@@ -305,6 +340,11 @@
 
 - **WHEN** 审查报告 `kind` 词汇与 `desktop-archi-model` 的 `DiagnosticKind` / `EdgeMark` / `NodeMark`
 - **THEN** 各词汇组各自单点定义、互不复用；报告结构模块为 `status`、漂移条目与契约判据各持一份 `ALL` 常量；`ambiguousOwner` 在漂移组零命中（**十值**）
+
+#### Scenario: suppressed 新形状与 version 5
+
+- **WHEN** 审阅一份含配置抑制条目的报告 JSON 与 `REPORT_VERSION`
+- **THEN** `version = 5`；`suppressed[]` 条目键集恰为 `kind` / `element` / `from` / `to` / `reason`（五键恒在场，另一种锚点形态字段为 null）；零 `via` / `file` / `line` 键；`ArchiSuppressVia` 在 crate / bindings / 前端三处零命中
 
 #### Scenario: 处置层零线面
 
@@ -324,7 +364,7 @@
 #### Scenario: 依赖 API 面不新增报告字段
 
 - **WHEN** 审查含 `undeclaredApi` 与 `unusedDeclaration` 的报告 JSON
-- **THEN** `errors[]` / `warnings[]` 的条目键集与不含二者时逐字相同（`kind` / `from` / `to` / `message` / `occurrences`）；多出的名字只出现在 `message` 内；`version` 为 4
+- **THEN** `errors[]` / `warnings[]` 的条目键集与不含二者时逐字相同（`kind` / `from` / `to` / `message` / `occurrences`）；多出的名字只出现在 `message` 内；`version` 为 5
 
 #### Scenario: schema 在案的判据按档位抬 status
 
@@ -333,7 +373,7 @@
 
 #### Scenario: 观察项字段离场
 
-- **WHEN** 审阅任一 `version = 4` 报告的键集
+- **WHEN** 审阅任一 `version = 5` 报告的键集
 - **THEN** 零 `observations` 键；`errors[]` 的 `kind` 取值面含 `unfulfilledDeclaration` / `unusedDeclaration`；`ArchiObservationKind` 在 crate、bindings、前端三处零命中；`ArchiDriftKind::ALL` 长度恰 **10**
 
 #### Scenario: 两份资产的读书与状态词的互动
@@ -344,7 +384,7 @@
 #### Scenario: 词汇面扩一值带动绑定恰一值
 
 - **WHEN** 执行 `bindings:export` 并比对 `bindings.ts` / `bindings.zod.ts` 与前端断言
-- **THEN** `ArchiDriftKind` 的 union 与 `ArchiDriftKindSchema` 恰为十值：`"apiWithoutPath"` 与 `"globImport"` 追加在两条范围判据之后（前八值序逐字不变）；`src/lib/ipc.test.ts` 的 `ARCHI_DRIFT_KINDS` 与「十值」断言同批随动；`bindings.zod.check.ts` 与命令清单零 diff、零新增 DTO 类型、`PairFacts` / `EdgeReport` 零绑定键（工具线面不进 IPC）；生成物 MUST NOT 手编
+- **THEN** `ArchiDriftKind` 的 union 与 `ArchiDriftKindSchema` 恰为十值：`"apiWithoutPath"` 与 `"globImport"` 追加在两条范围判据之后（前八值序逐字不变）；`ArchiDriftSuppressedEntry` 的绑定形态为 `kind` / `element?` / `from?` / `to?` / `reason` 且 `ArchiSuppressVia` 消失；`src/lib/ipc.test.ts` 的 `ARCHI_DRIFT_KINDS` 与「十值」断言同批随动；`bindings.zod.check.ts` 与命令清单零 diff、零新增 DTO 类型、`PairFacts` / `EdgeReport` 零绑定键（工具线面不进 IPC）；生成物 MUST NOT 手编
 
 ### Requirement: 无 `path` 的声明接口面诊断（`apiWithoutPath`）
 
@@ -375,47 +415,62 @@
 
 ### Requirement: 架构域看护配置（豁免与扫描排除）
 
-架构域配置 SHALL 落 `<archi_dir>/config.json`（路径经 `foundation::layout` 派生，MUST NOT 行内字面量），字段面封闭为**三项**：
+架构域配置 SHALL 落 `<archi_dir>/config.json`（路径经 `foundation::layout` 派生，MUST NOT 行内字面量），字段面封闭为**两项**：
 
 ```jsonc
 {
-  "ignore":  [ { "from": "App.Billing", "to": "App.Legacy", "reason": "迁移期临时直连，见 ADR-0007" } ],
-  "exclude": [ "src/legacy/**" ],
-  "pathRules": {
-    "disabled": [
-      { "rule": "siblingOverlap", "reason": "存量：views/ 与 components/ 的历史划分待整改" }
-    ]
-  }
+  "ignore": [
+    // 元素对条目（成对检查）
+    { "from": "App.Billing", "to": "App.Auth",
+      "checks": ["unfulfilledDeclaration", "unusedDeclaration"],
+      "reason": "迁移期临时直连，见 ADR-0007" },
+    // 单元素条目（无 to 的检查）
+    { "element": "App.Billing",
+      "checks": ["pathNotFound", "noPath"],
+      "reason": "存量：path 待补" }
+  ],
+  "exclude": [ "src/legacy/**" ]
 }
 ```
 
-- **归属面写死**：工作区 `.dev-team/config.json` 管**执行**（命令 / scope / 阈值 / 保护），本文件管**看护策略**（豁免 / 扫描排除 / 范围判据开关）；MUST NOT 出现第三个配置文件，MUST NOT 把 `architecture` 键塞进工作区 `config.json`（其 `KNOWN_KEYS` 七项零变化）。
-- **缺失即空配置**：文件不存在 SHALL 视为 `{ ignore: [], exclude: [], pathRules: { disabled: [] } }`（冷启动合法起点），MUST NOT 报错。
-- **严格性**：未知键 SHALL 被拒绝（`deny_unknown_fields`，防拼错静默失效）；`ignore[].reason` 必填且非空白；`ignore[].from` / `to` SHALL 为模型内存在的元素 FQN（不存在即显式 `Err`）；`exclude[]` SHALL 为文件级 glob（目录以 `/**` 收尾）；`pathRules.disabled[].rule` SHALL 为封闭二值（`siblingOverlap` / `ancestorContainment`），非法值 `Err` 并列全合法值；`pathRules.disabled[].reason` 必填且非空白。
+- **归属面写死**：工作区 `.dev-team/config.json` 管**执行**（命令 / scope / 阈值 / 保护），本文件管**看护策略**（豁免 / 扫描排除）；MUST NOT 出现第三个配置文件，MUST NOT 把 `architecture` 键塞进工作区 `config.json`（其 `KNOWN_KEYS` 七项零变化）。
+- **缺失即空配置**：文件不存在 SHALL 视为 `{ ignore: [], exclude: [] }`（冷启动合法起点），MUST NOT 报错。
+- **`pathRules` 第三键已删除**：`deny_unknown_fields` 保留 ⇒ 旧配置写 `pathRules` 即显式 `Err`（未知字段）；范围判据的开关改由 `ignore` 成对条目的 `checks` 按元素对承担（见「豁免两层与留痕」）。
+- **`ignore` 条目形态（两级锚点互斥）**：每条恰是「单元素条目」（`element`）或「元素对条目」（`from` + `to`）之一；`{ element, from }` / `{ element, to }` 混写、`{ from }` 缺 `to`、`{ to }` 缺 `from` SHALL 显式 `Err`（形态不完整 / 混写）。
+- **严格性**：未知键 SHALL 被拒绝（`deny_unknown_fields`，防拼错静默失效）；`ignore[].reason` 必填且非空白；`ignore[].element` / `from` / `to` SHALL 为模型内存在的元素 FQN（不存在即显式 `Err`）；`ignore[].checks` SHALL 必填、非空（缺 `checks` 或 `[]` 即 `Err`），取值 SHALL 为封闭 21 值（漂移 `ArchiDriftKind` 十值 + 契约 `ArchiApiFindingKind` 十一值）之一，未知值 `Err` 并列全合法值；`checks` 与锚点形态 arity 不匹配 SHALL `Err` 并列「本形态可用检查项」（单元素 10 值 / 成对 11 值）；`exclude[]` SHALL 为文件级 glob（目录以 `/**` 收尾）。
 - **语法错与语义错可辨**：配置文件 JSON 语法错（含 EOF 截断）SHALL 归 `ConfigError::Syntax` → `CheckError::Syntax`（文案含 repo 相对路径与解析器行列）；未知键 / `reason` 缺失 / 非法条目 / 顶层非对象 / 读取失败 SHALL 归 `ConfigError::Invalid` → `CheckError::Config`。
-- **`pathRules` 是第三键（本变更）**：形状与 `ignore` 同族（带 `reason` 的条目数组），不是字符串枚举——本仓既有豁免写法已经是「带理由的条目数组」，用字符串枚举会造出第二种豁免写法。`disabled` 是**减项**（关掉什么），空数组 = 全开 ⇒ 零配置即可工作。
-- **粒度封闭**：`ignore` MUST NOT 接受 glob 或元素名以外的形态；`pathRules` MUST NOT 接受除两个规则名以外的形态、MUST NOT 接受空 `reason`。
+- **粒度封闭**：`ignore` MUST NOT 接受 glob 或元素 FQN 以外的形态；MUST NOT 接受空 `checks` / 空 `reason`。
 - **零读取面扩张**：本文件 MUST NOT 被工作区配置 crate 读取；`desktop-workspace-config` 的 `KNOWN_KEYS` / schema 镜像 / 前端 config 页零变化。
 
 #### Scenario: 配置文件缺失零豁免
 
 - **WHEN** `<archi_dir>/config.json` 不存在而代码存在未声明依赖
-- **THEN** 检查照常执行并按档位报出（零豁免生效、`pathRules` 全开），零报错、零 warning 关于配置文件缺失
+- **THEN** 检查照常执行并按档位报出（零豁免生效），零报错、零 warning 关于配置文件缺失
+
+#### Scenario: checks 必填与非空
+
+- **WHEN** 配置某条 `ignore` 缺 `checks`（如旧 pair 条目 `{ from, to, reason }`），或 `checks = []`
+- **THEN** 两次均显式 `Err`（文案分别指明缺 `checks` / `checks` 不得为空），检查不执行、不落报告（**不是「全免」**）
+
+#### Scenario: 未知检查项与 arity 不匹配
+
+- **WHEN** 配置 `checks = ["siblingOverlapp"]`（未知值），或单元素条目写 `checks = ["undeclaredDependency"]`（成对检查），或成对条目写 `checks = ["noPath"]`（单元素检查）
+- **THEN** 三者均显式 `Err`：未知值并列 21 个合法值；后两者并列「本形态可用检查项」（单元素 10 值 / 成对 11 值）；检查不执行、不落报告
+
+#### Scenario: 锚点形态互斥与补全
+
+- **WHEN** 配置 `{ element: "App.Billing", from: "App.Billing", to: "App.Auth", checks: ["noPath"], reason: "x" }`（混写）、`{ from: "App.Billing", checks: ["undeclaredDependency"], reason: "x" }`（缺 `to`）、或 `{ to: "App.Auth", checks: ["undeclaredDependency"], reason: "x" }`（缺 `from`）
+- **THEN** 三次均显式 `Err`（文案指明形态混写 / 缺 `to` / 缺 `from`），检查不执行、不落报告
 
 #### Scenario: reason 必填与元素存在性
 
-- **WHEN** 配置写 `{ from: "App.Billing", to: "App.Legacy" }`（缺 reason），或 `to = "App.Ghost"`（模型内不存在）
+- **WHEN** 配置写 `{ element: "App.Billing", checks: ["noPath"] }`（缺 reason），或 `element = "App.Ghost"`（模型内不存在）
 - **THEN** 两次均显式 `Err`（文案分别指明缺 reason / 未知元素），检查不执行、不落报告
 
 #### Scenario: 未知键被拒
 
-- **WHEN** 配置文件写 `{ ignores: [ … ] }`（拼错键）
+- **WHEN** 配置文件写 `{ ignores: [ … ] }`（拼错键），或写旧第三键 `pathRules`
 - **THEN** 解析显式 `Err`（指明未知字段），MUST NOT 静默忽略而让用户以为豁免生效
-
-#### Scenario: 第三键的封闭值域
-
-- **WHEN** 配置写 `pathRules.disabled = [ { rule: "siblingOverlapp", reason: "x" } ]`，或 `{ rule: "siblingOverlap", reason: "  " }`
-- **THEN** 两次均显式 `Err`（前者并列 `siblingOverlap` / `ancestorContainment` 两值，后者点名 reason 不得为空白）；`pathRules` 为 `{}` 或省略时按全开处理
 
 #### Scenario: 工作区配置零影响
 
@@ -468,7 +523,7 @@
 
 #### Scenario: 判定面语料逐 case 对拍
 
-- **WHEN** 运行语料回归（含未声明依赖三档 / 聚合 occurrences / type-only / 内联与配置豁免 / 解析失败 / 结构错 / 空模型 / 无变更 / 全量与增量一致性）
+- **WHEN** 运行语料回归（含未声明依赖三档 / 聚合 occurrences / type-only / 配置按检查项豁免（元素级与成对锚点） / 解析失败 / 结构错 / 空模型 / 无变更 / 全量与增量一致性）
 - **THEN** 每 case 的报告结构（`status` / 计数 / 关键条目）与其 `expected/<case>.json` 一致；golden 变更经显式重写留痕
 
 ### Requirement: 看护与门禁不读 specs（迁移边界）
@@ -602,30 +657,6 @@ api_buckets_by_kind(declared_apis, declared_types, used_apis, used_types) -> Kin
 
 - **WHEN** 审查 `crates/core/archi/src/drift/mod.rs` 与写面消费者 `crates/core/archi/src/edit/`
 - **THEN** 全仓只有一处累加实现（`drift::hash_files`，仍为私有）；`edit/` 内零 `Sha256` / `sha2` 字面；`model_hash` / `assets_hash` / `check` 的实现逐字不变
-
-### Requirement: `path` 范围治理开关
-
-`path` 的两条范围判据（I5 同级交叉 / I6 父子不包含）SHALL 缺省开启、可**按规则名**关闭，且关闭 MUST NOT 改变任何判定：
-
-- **开关形状**：`config.json` 的 `pathRules.disabled[]`，每项 `{ rule, reason }`；`rule` 封闭二值（`siblingOverlap` / `ancestorContainment`），`reason` 必填非空白。缺省 `disabled = []` ⇒ 全开。
-- **`off` 只关报告**：被关闭的规则 MUST NOT 出现在报告的 `errors[]` / `warnings[]`；归属仍按最长前缀、`pathNotFound` / `noPath` 照常、`.i` 归属照常。MUST NOT 因为 `off` 而改变 `scan.matched[]` / `unmatchedFiles[]` 的任何一个文件。
-- **`reason` 的语义**：关闭是**可审计的减项**，不是静默开关——`reason` 缺失或 blank 即 `Err`，「关掉就不响了」不能变成永久豁免。
-- **不新增第三条规则名**：`pathRules.disabled[].rule` 的值域与 `ArchiDriftKind` 的两个新值逐字同名；新增范围判据 MUST 改本 requirement（与「判据词表封闭」同一条纪律）。
-
-#### Scenario: 缺省全开与关闭可辨
-
-- **WHEN** 同一份含同级交叉的模型跑两次：第一次无 `pathRules`，第二次 `disabled = [{ rule: "siblingOverlap", reason: "存量待整改" }]`
-- **THEN** 第一次报告含 `siblingOverlap`（warn）；第二次零 `siblingOverlap`，且 `scan` 三面与归属结果逐字段相同
-
-#### Scenario: 非法规则名与缺理由
-
-- **WHEN** 配置写 `rule = "sibling"` 或 `reason = ""`
-- **THEN** 两次均显式 `Err`（前者并列两合法值，后者点名 reason 必填非空白），检查不执行
-
-#### Scenario: 关闭不改变判定
-
-- **WHEN** 关闭 `ancestorContainment` 后跑一次全量检查
-- **THEN** `status` / `passed` 与开启时相同（该判据恒 warn）；`matched[]` / `unmatchedFiles[]` / `.i` 归属逐字段相同——差别只在 `warnings[]` 少这一条
 
 ## Module Contract
 
@@ -930,3 +961,38 @@ api_buckets_by_kind(declared_apis, declared_types, used_apis, used_types) -> Kin
 | `packages/desktop/src/views/architecture/components/dashboard/api-panel.tsx` | 面板 | 查表改 `callersOf`，组别不再决定查哪张表 |
 | `crates/core/archi/tests/corpus/drift/types-reconciliation/**` | 金样 | 消费方改 `import type` 后按严格种类重写；`api-declared-not-used` 文案随动 |
 | `crates/core/archi/tests/corpus/emit/**` | 金样 | Rust function 别名 + 见证引用形态 |
+
+### 模块增量：ignore 按检查项屏蔽与 suppressed 五键换面（archi-config-ignore-check-scope）
+
+主基线既有行逐字沿用；本变更受影响模块如下：
+
+| 模块 FQN | 职责 | 关键契约 |
+|------|------|----------|
+| `Backend.Core.Archi`（`packages/desktop/src-tauri/crates/core/archi/`） | 看护配置两键 + 双形态 `ignore`；抑制八处生效点；报告形状与版本；内联豁免与 `pathRules` 下线 | `drift/config.rs`：`CheckConfig { ignore, exclude }`（`path_rules` 删除）、`IgnoreRule` 两形态锚点 + `checks` + `reason`（互斥校验）、`RawIgnoreRule` 形态补全 / 混写 `Err`、`checks` 必填非空 + 21 值由两组 `ALL` 拼出 + 未知值 / arity 不匹配 `Err` 并列合法值、`RawPathRules` / `RawPathRule` / `PathRules` / `PathRule` / `parse_path_rules` 全删、`deny_unknown_fields` 保留；`drift/mod.rs`：查表带 `kind`（单点）、元素级三值新挂点、`path_range_entries` 去 `rules` 参数接 checks 过滤、`undeclaredApi` / `globImport` 新建通道、`api::check` 产出后按锚点过滤（`api::check` 零配置）、过滤在 `derive_status` 前、第 3 层内联分支删除；`drift/report.rs`：`REPORT_VERSION` 4 → **5**、`ArchiDriftSuppressedEntry { kind: String, element: Option<String>, from: Option<String>, to: Option<String>, reason: String }`、`ArchiSuppressVia` 删除；`scan/mod.rs`：`INLINE_IGNORE_PREFIX` / `inline_ignore()` / `DependencyEdge.inline_ignore` 删除；语料：`drift/{config,mod,report,fact}_test.rs` + `scan/mod_test.rs` + `tests/vocabulary_test.rs` + `tests/corpus/drift/**`（`inline-suppressed` 摘除、`config-suppressed` 改新形、余 22 份金样 `version` 4 → 5 重录，`DESKTOP_GOLDEN_REWRITE=1`） |
+| `Backend.Infra.ArchiRuntime`（`packages/desktop/src-tauri/crates/infra/archi/`） | 门禁夹具随动 | `runner_test.rs` 的跨 crate 嵌套夹具由 `pathRules.disabled` 改新形态 `ignore` 成对条目（`checks: ["ancestorContainment"]`）；runner 本体零逻辑改动 |
+| `Desktop.GeneratedBindings`（`packages/desktop/src/types/generated/`） | 生成物投影 | `bindings:export` 再生成 `bindings.ts` / `bindings.zod.ts`：`ArchiDriftSuppressedEntry` 新五键、`ArchiSuppressVia` 消失；零新增 DTO 类型、零新增命令；MUST NOT 手改 |
+| `Desktop`（`packages/desktop/src/`） | 测试面绑定断言随动 | 绑定面词汇 / 结构断言随动（`ARCHI_DRIFT_KINDS` 与 suppressed 形状）；产品代码零改动 |
+| `Backend.Shell`（`packages/desktop/src-tauri/src/`） | 绑定面 DTO 清单与变更流报告版本断言的窄例外随动（Q-1 裁决） | 仅两份测试文件：`bindings/mod_test.rs` 删 `"ArchiSuppressVia"` 两处名单项并改计数（`DTO_TYPES` 121 → 120、`ARCHI_DRIFT_DTO_TYPES` `[&str; 12]` → `[&str; 11]`）；`commands/change_flow/mod_test.rs` 两处 `report["version"] == 4` 断言 → 5；命令面、`all_commands!` 注册表与其余文件零改动 |
+
+### Function: `crates/core/archi/src/drift/config.rs`
+
+| 项 | 变化 | 描述 |
+|---|---|---|
+| `load_config` | 改 | 两键封闭；`ignore` 双形态校验（互斥 / 补全 / 模型内 FQN / `checks` 必填非空 / 21 值 / arity 匹配 / `reason` 非空白）；`pathRules` 走未知键废弃 |
+| `IgnoreRule` | 形状换面 | 两形态锚点（`element` 或 `from` + `to`）+ `checks` + `reason` |
+| `PathRules` / `PathRule` / `parse_path_rules` | 删除 | `pathRules` 第三键下线 |
+
+### API: 报告线格式（`crates/core/archi/src/drift/report.rs`）
+
+| 项 | 变化 | 描述 |
+|---|---|---|
+| `REPORT_VERSION` | 4 → 5 | `suppressed` 条目字段面增删 |
+| `ArchiDriftSuppressedEntry` | 换面 | `{ kind: String, element: Option<String>, from: Option<String>, to: Option<String>, reason: String }` |
+| `ArchiSuppressVia` | 删除 | 内联下线后无二值来源 |
+| `ArchiDriftKind` / `ArchiApiFindingKind` | 零改动 | 十值 / 十一值逐字不变（21 值 `checks` 词表是二者之并，不新增枚举） |
+
+### CLI: `archi_drift` / 门禁
+
+| 项 | 变化 | 描述 |
+|---|---|---|
+| 报告 `version` | 读数变化 | 5；`suppressed[]` 新形状；本仓 `.dev-team/architecture/config.json` 不迁移、零改动（D9 环境约束：变更内门禁旧版解析器读含 `checks` 新形态会 `unknown field checks` 解析失败）⇒ 新严格解析下读本仓根配置非法属预期残余（本仓 `archi_check` 出 `CheckError::Config`，待迁移延后另办后恢复）；既有 4 个读本仓根配置的 `resolve_test` 改读夹具根（临时根语料副本 + 新形态 `config.json`，断言面逐条保留） |

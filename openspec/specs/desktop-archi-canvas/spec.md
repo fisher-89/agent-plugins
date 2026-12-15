@@ -129,7 +129,7 @@ apis 非空          实线
 - **左栏文件树的归属标记不属本能力**：左栏文件树节点的 `FileTreeMark` 五值（`elementRoot` / `ambiguous` / `member` / `containsElements` / `none`）SHALL NOT 与本条目的节点标记词汇混同——其定义、渲染与优先级归 `desktop-archi-file-tree`；本能力 MUST NOT 借文件树呈现漂移违例、MUST NOT 把 `unfulfilled` 映射到 `FileTreeMark` 任一类。
 - **结构错不产生标记**：结构错一律以停摆态替代（见上一条），边级与节点级「结构错」标记 MUST NOT 存在——否则等于承认「残缺图 + 红点」这一被否形态。
 - **未知标记值** SHALL 退化为中性颜色（`none`）并 MUST NOT 崩溃；线形仍按声明粒度给出（未知标记不得改变虚线判定）。词汇扩展 SHALL 走「改本 requirement + 同步词汇对拍语料」两处，MUST NOT 静默新增。
-- **标记生产源（本变更换锚）**：标记 SHALL 由漂移报告派生——检查报告（`archi_drift` 的 `errors` / `warnings` / `suppressed` 三段，见 desktop-archi-drift「报告结构与 status 五值」）经**取数侧纯函数**映射为**边**标记：`errors[]` 与 `warnings[]` 中 `kind = unfulfilledDeclaration` 的 `(from, to)` → 该边 `unfulfilled`；`suppressed[]` 的 `(from, to)` → 该边 `exempt`（reason 随关系信息面板呈现）。**取数源由 `observations[]` 改为 `errors[]` ∪ `warnings[]` 的原因**：观察项桶已退役，`unfulfilledDeclaration` 是漂移条目（P3：元素有代码即 `error`、无代码 / 不可判 / 依赖事实取不到为 `warn`）——它是**同一个事实的两种档位**，故 `errors` 与 `warnings` 两段都 MUST 被读（只读 `errors` 会漏掉「未激活 / 不可判 / 依赖事实取不到」三档的状态色）。映射 MUST 只读报告、MUST NOT 重算归属或判定（判定在 `desktop-archi-drift`）；MUST NOT 派生节点标记——节点标记不呈现，画布节点与元素树只呈短名。**`marks.ts` 的拆分（本变更）**：`edgeVisual(mark)` 只返回颜色、`granularityDash(relation)` 只返回虚线；`EdgeMark` 四值词汇与 `drift-marks.ts` 的派生逻辑零改动。**两挂载点 SHALL 同源取数、不再按模式分流（本变更）**：挂载点 A（`/architecture`）与挂载点 B（change 详情）都取**同一形态的全仓报告**（观察根：A = 主仓根、B = `detail.worktree`，归档 change 回落主仓根）——模式轴已退役，MUST NOT 出现第二套标记派生，也 MUST NOT 再按 `mode` 字段分支。
+- **标记生产源（本变更换锚）**：标记 SHALL 由漂移报告派生——检查报告（`archi_drift` 的 `errors` / `warnings` / `suppressed` 三段，见 desktop-archi-drift「报告结构与 status 五值」）经**取数侧纯函数**映射为**边**标记：`errors[]` 与 `warnings[]` 中 `kind = unfulfilledDeclaration` 的 `(from, to)` → 该边 `unfulfilled`；**`suppressed[]` 条目不按 `kind` 过滤**——**成对锚点条目**（`from` / `to` 皆非 null）按 `(from, to)` → 该边 `exempt`（`reason` 取该元素对的抑制理由，随关系信息面板呈现）；**单元素锚点条目**（`element` 有值、`from` / `to` 为 null）无对应边，MUST 跳过（不标任何边、不崩溃；节点标记不呈现仍成立，其留痕只在报告的 `suppressed[]` 与 agent 视图可查）。**取数源由 `observations[]` 改为 `errors[]` ∪ `warnings[]` 的原因**：观察项桶已退役，`unfulfilledDeclaration` 是漂移条目（P3：元素有代码即 `error`、无代码 / 不可判 / 依赖事实取不到为 `warn`）——它是**同一个事实的两种档位**，故 `errors` 与 `warnings` 两段都 MUST 被读（只读 `errors` 会漏掉「未激活 / 不可判 / 依赖事实取不到」三档的状态色）。映射 MUST 只读报告、MUST NOT 重算归属或判定（判定在 `desktop-archi-drift`）；MUST NOT 派生节点标记——节点标记不呈现，画布节点与元素树只呈短名。**`marks.ts` 的拆分（本变更）**：`edgeVisual(mark)` 只返回颜色、`granularityDash(relation)` 只返回虚线；`EdgeMark` 四值词汇逐字不变；`drift-marks.ts` 的 `suppressed[]` 读取按新五键形状（`kind` / `element` / `from` / `to` / `reason`）换面，`via` / `file` / `line` 不再可读。**两挂载点 SHALL 同源取数、不再按模式分流（本变更）**：挂载点 A（`/architecture`）与挂载点 B（change 详情）都取**同一形态的全仓报告**（观察根：A = 主仓根、B = `detail.worktree`，归档 change 回落主仓根）——模式轴已退役，MUST NOT 出现第二套标记派生，也 MUST NOT 再按 `mode` 字段分支。
 
 #### Scenario: 标记驱动颜色、声明形态驱动线形
 
@@ -153,8 +153,13 @@ apis 非空          实线
 
 #### Scenario: 报告驱动标记（两段都读）
 
-- **WHEN** 检查报告含一条 `errors[].kind = unfulfilledDeclaration`（`App.Billing` → `App.Auth`）、一条 `warnings[].kind = unfulfilledDeclaration`（元素无代码，`App.Legacy` → `App.Auth`）与一条 `suppressed[]`（`App.Billing` → `App.Legacy`，reason 在位）
+- **WHEN** 检查报告含一条 `errors[].kind = unfulfilledDeclaration`（`App.Billing` → `App.Auth`）、一条 `warnings[].kind = unfulfilledDeclaration`（元素无代码，`App.Legacy` → `App.Auth`）与一条 `suppressed[]` 成对锚点条目（`from = App.Billing`、`to = App.Legacy`、`kind = undeclaredDependency`，reason 在位）
 - **THEN** 三条边分别呈 `var(--fail)` / `var(--fail)` / `var(--muted-foreground)`（示例三条 `apis` 非空 ⇒ 均实线）；`exempt` 边在关系信息面板内呈现 reason；报告未提及的边取 `none` 主色；取数函数 MUST NOT 读 `observations` 键（该键已不存在）
+
+#### Scenario: 单元素锚点 suppressed 条目不标边
+
+- **WHEN** 检查报告 `suppressed[]` 只含单元素锚点条目（`element = "App.Ghost"`、`from = null`、`to = null`、`kind = apiWithoutPath`，reason 在位）
+- **THEN** 全部边取 `none` 颜色（不标 `exempt`）、画布不崩溃；该条目留痕只在报告的 `suppressed[]` 与 agent 视图可查（节点标记仍不呈现）
 
 ### Requirement: 能力差异（全量只读 / 增量可生成）
 
@@ -231,7 +236,7 @@ apis 非空          实线
 - **边身份 = `(from, to)`**：选中态 SHALL 以元素对为身份（与 `ArchiRelation` / 报告聚合同一身份，沿用既有 edge `id = '<from>-><to>'`），MUST NOT 以像素 / 边序号为身份。
 - **两段取数分工（零重复 invoke）**：**声明清单**取图数据里已有的 `ArchiRelation.apis` 与 `ArchiRelation.types`（模型拷贝，点开即有，**零取数**）；**实际使用 / 两桶 / 命中点 / 模型行号**取自按需查询 `archi_relation(root, from, to)`（见 `desktop-archi-model`「IPC 命令面契约（九命令）」）。面板 MUST NOT 自行求差、MUST NOT 读 `archi_drift` 报告重算——两桶是命令返回值。
 - **面板八段（顺序固定）**：① 关系（`from` → `to` + 标记徽标，取 `ArchiRelation.mark` / `reason`）；② 说明（`description`，`null` 时不占文案）；③ 声明 API（`apis` 逐名，空则显「—」）；④ 声明类型（`types` 逐名，空则显「—」）；⑤ 实际使用（`used` 逐名）；⑥ 两桶（`usedNotDeclared` / `declaredNotUsed` 两行，空则显「—」）；⑦ 命中点（`occurrences` 逐条 `file:line` + `specifier`）；⑧ 模型（`modelFile:modelLine` + 「查看」，经通用 `read_file` 打开该模型文件——与入口文档同一通路，MUST NOT 新增专用读取命令）。**声明两段是模型面**：`apis` 与 `types` 各自独立、互不充抵，空清单也必须占段（显「—」），MUST NOT 因「另一张非空」把本段整段隐藏。
-- **四种空态必须彼此可辨（各自的文案与 testid 不同）**：① **未声明依赖粒度**（两清单皆空，文案「未声明依赖粒度（选填）」）——此态 **MUST NOT 发起 `archi_relation` 取数**；② **扫描面无该关系的 import**（「扫描面无该关系的 import」= `unfulfilledDeclaration` 的事实面）；③ **边被豁免**（「已豁免」+ `via`（`config` / `inline`）+ `reason`）；④ **取数失败**（行内错误 + 「重试」）。四态 MUST NOT 合并成一句「无数据」。**纯 `types` 边不是空态**：与 `apis` 边同权发起取数并渲染事实四段。
+- **四种空态必须彼此可辨（各自的文案与 testid 不同）**：① **未声明依赖粒度**（两清单皆空，文案「未声明依赖粒度（选填）」）——此态 **MUST NOT 发起 `archi_relation` 取数**；② **扫描面无该关系的 import**（「扫描面无该关系的 import」= `unfulfilledDeclaration` 的事实面）；③ **边被豁免**（「已豁免」+ 被抑制检查项的 `kind` 清单（该元素对全部 `suppressed` 成对锚点条目的 `kind`，去重）+ `reason`）；④ **取数失败**（行内错误 + 「重试」）。四态 MUST NOT 合并成一句「无数据」。**纯 `types` 边不是空态**：与 `apis` 边同权发起取数并渲染事实四段。
 - **`declaredNotUsed` 的文案 MUST 并列两种成因**：可能已不再依赖 / 也可能名字写错或该依赖以宏展开、内联限定路径等扫描看不见的形态存在（与 `desktop-archi-drift`「消费侧依赖种类与严格对账」同一措辞口径）。面板 MUST NOT 把它呈现为「已失效」一类断言。
 - **失败隔离**：`archi_relation` 失败只落本面板行内错误 + 重试入口——画布图、左栏三视图与元素态面板照常渲染，MUST NOT 空白、MUST NOT 触发重取图。
 - **取数纪律（三触发的显式开窗）**：边点击的按需查询由**显式用户动作**发起，不计入「挂载 / `root` 变化 / 显式刷新」三触发；其触发面 SHALL 恰为「选中边变化（且该元素对至少一张声明清单非空）」与「用户点重试」。MUST NOT 引入目录监听、定时轮询或选中态自动重取（同一元素对重复选中不重复 invoke）。
@@ -270,8 +275,8 @@ apis 非空          实线
 
 #### Scenario: 豁免边的空态
 
-- **WHEN** 点击一条报告里 `suppressed[]` 命中的边（`via = config`，reason 在位）
-- **THEN** 面板呈空态③「已豁免」+ `via` + `reason` 原文；徽标沿用既有 `exempt` 呈现，MUST NOT 新增标记值
+- **WHEN** 点击一条报告里 `suppressed[]` 成对锚点条目命中的边（`from` / `to` 与该边一致，`kind` 含 `unfulfilledDeclaration` 与 `unusedDeclaration` 两条，reason 在位）
+- **THEN** 面板呈空态③「已豁免」+ `kind` 清单（该元素对全部成对抑制条目的 `kind`，去重）+ `reason` 原文；徽标沿用既有 `exempt` 呈现，MUST NOT 新增标记值
 
 #### Scenario: 取数失败只落行内错误
 
@@ -594,3 +599,24 @@ apis 非空          实线
 | `components/architecture-panel.test.tsx` | 分段名断言（`getByRole('tab', { name: '公共面' })` 命中、`name: '接口'` 零命中、`value="api"` 未变）；公共面四态接线、关系透传与聚焦链路；既有文档段三文件页签与关系图段用例原样复跑 |
 | `lib/surface-usage.test.ts`（新） | `relations` 为零 / `to` 零命中 / 同 `from` 重复写 / 同名跨 `apis` 与 `types` 两表 / 声明者去重与字典序五类边界；纯函数零 IO 断言（无 `commands` 引用） |
 | `lib/surface-items.test.ts` / `lib/interface-detail.test.ts` / `lib/interface-snippet.test.ts`（新） | 分组、schema 条目详情投影与生成物片段抽取的纯函数边界 |
+
+### 模块增量：ignore 按检查项屏蔽与 suppressed 五键换面（archi-config-ignore-check-scope）
+
+主基线既有行逐字沿用；本变更受影响模块如下：
+
+| 模块 FQN | 职责 | 关键契约 |
+|------|------|----------|
+| `Desktop.Views.Architecture`（`packages/desktop/src/views/architecture/`） | 漂移标记派生与关系信息面板呈现 | `lib/drift-marks.ts`：`driftMarks(report, graph)` 按新五键形状读 `suppressed[]`，**迭代全部条目、不过滤 `kind`**——成对锚点条目（`from` / `to` 非 null）按 `` `${from}->${to}` `` 置边 `exempt`（reason 随 relation 出线）；单元素锚点条目跳过；`errors` ∪ `warnings` 的 `unfulfilledDeclaration` 派生逐字不变；零判定、零 IO；`components/architecture-panel.tsx`：`exemptVias: Map<string, 'config' \| 'inline'>` → `kind` 清单（`Map<string, string[]>`，按 `from->to` 聚合，跳过 `from` / `to` 缺失的单元素条目），零新 invoke；`components/dashboard/architecture-dashboard.tsx` / `architecture-node.tsx`：`exemptVia: 'config' \| 'inline' \| null` → kind 清单（`string[] \| null`）；`components/dashboard/relation-info.tsx`：空态③ 文案「已豁免（{kind 清单}）：{reason}」替代 `exemptVia`（kind 清单为该元素对全部成对抑制条目的 `kind`，去重），徽标沿用 `exempt`，四态优先级与面板八段零改动；组件 / lib 单测：`'config' \| 'inline'` 夹具改 kind 清单、`drift-marks` 新形状（含单元素条目跳过）用例、空态③ 断言随动 |
+
+### Component: `packages/desktop/src/views/architecture/components/dashboard/relation-info.tsx`（改）
+
+| 项 | 变化 | 描述 |
+|---|---|---|
+| 豁免文案 | 改 | 「已豁免（{kind 清单}）：{reason}」——kind 清单为 `kind` 联接文本（去重）；`via` 词汇退役 |
+| 其余空态 / 面板八段 | 零改动 | 优先级 ① > ② > ③ 与四态 testid 逐字不变 |
+
+### Function: `drift-marks.ts`
+
+| 项 | 变化 | 描述 |
+|---|---|---|
+| `driftMarks` | 改（仅 `suppressed` 读取段） | 迭代全部 `suppressed`（不按 `kind` 过滤）：成对锚点按 `(from, to)` 置 `exempt`；单元素锚点无对应边跳过；`unfulfilled` 派生与冲突优先级（`unfulfilled` 胜过 `exempt`）逐字不变 |
