@@ -86,7 +86,18 @@ impl ArchiCheckRunner for LocalArchiCheck {
                         report_ref: None,
                     }));
                 }
-                // 配置非法 / 扫描硬失败：停给用户（不产出部分结论）
+                // 输入资产语法错：转成失败结论（可进反馈边修复，MUST NOT 以 `Err`
+                // 中断步骤）；不落报告（报告结构无承载位）
+                Err(CheckError::Syntax(message)) => {
+                    return Ok(ToolStepOutput::ArchiCheck(ArchiCheckOutcome {
+                        passed: false,
+                        diagnostics: message,
+                        fault: None,
+                        report_dir,
+                        report_ref: None,
+                    }));
+                }
+                // 配置语义非法 / 扫描硬失败：停给用户（不产出部分结论）
                 Err(error) => return Err(error.message()),
             };
             // 报告落盘失败降级 `None`（审计面失败不阻断结论，主流程不中断）
@@ -229,11 +240,17 @@ fn compose_text(report: &ArchiDriftReport, report_ref: Option<&str>) -> String {
                     report.model.structural_errors.len()
                 ));
                 for diagnostic in &report.model.structural_errors {
-                    text.push_str(&format!(
+                    let mut line = format!(
                         "\n- {} @ {}",
                         diagnostic.kind.as_str(),
                         location(&diagnostic.file, diagnostic.line)
-                    ));
+                    );
+                    if diagnostic.kind == archi::DiagnosticKind::SyntaxError
+                        && !diagnostic.message.is_empty()
+                    {
+                        line.push_str(&format!("：{}", diagnostic.message));
+                    }
+                    text.push_str(&line);
                 }
             }
             text.push_str(&report_suffix(report_ref));

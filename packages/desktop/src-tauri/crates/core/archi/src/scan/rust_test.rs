@@ -11,7 +11,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use super::rust::RustResolver;
+use super::rust::{RustError, RustResolver};
 
 // ---------------------------------------------------------------------------
 // 真实临时目录（本 crate 无 dev-dependency，故用 std 自建）
@@ -753,7 +753,8 @@ fn 清单不可解析形态() {
         temp.write("src/main.rs", "fn main() {}\n");
         let error = RustResolver::new(temp.root())
             .err()
-            .unwrap_or_else(|| panic!("{tag} 不可判定清单必须 Err"));
+            .unwrap_or_else(|| panic!("{tag} 不可判定清单必须 Err"))
+            .message();
         assert!(
             error.contains("清单") || error.contains("Cargo.toml"),
             "{tag} 错误文案指明清单：{error}"
@@ -769,7 +770,8 @@ fn 嵌套清单不可解析即报错() {
     temp.write("apps/Cargo.toml", "[workspace\nmembers = []\n");
     let error = RustResolver::new(temp.root())
         .err()
-        .expect("嵌套坏清单必须 Err");
+        .expect("嵌套坏清单必须 Err")
+        .message();
     assert!(
         error.contains("apps") && (error.contains("清单") || error.contains("Cargo.toml")),
         "错误文案指明嵌套清单：{error}"
@@ -787,7 +789,8 @@ fn 清单缺名与缺入口() {
     nameless.write("crates/a/src/lib.rs", "pub struct A;\n");
     let error = RustResolver::new(nameless.root())
         .err()
-        .expect("member 缺 [package] name 必须 Err");
+        .expect("member 缺 [package] name 必须 Err")
+        .message();
     assert!(
         error.contains("[package] name") || error.contains("Cargo.toml"),
         "错误文案指明缺项：{error}"
@@ -797,7 +800,8 @@ fn 清单缺名与缺入口() {
     no_entry.write("Cargo.toml", "[package]\nname = \"solo\"\n");
     let error = RustResolver::new(no_entry.root())
         .err()
-        .expect("crate 无入口文件必须 Err");
+        .expect("crate 无入口文件必须 Err")
+        .message();
     assert!(
         error.contains("入口") || error.contains("Cargo.toml"),
         "错误文案指明入口：{error}"
@@ -1407,5 +1411,60 @@ fn run() -> String {
     assert!(
         type_names("SchemaType").is_empty(),
         "brace 组内表达式路径是值引用"
+    );
+}
+
+/// 异常分类（语法 vs 语义）：清单 TOML 语法错 ⇒ `RustError::Syntax`（文案含 repo
+/// 相对路径与 `语法错误`）；缺 `[package] name` / 无入口 / `members` 非法 ⇒
+/// `RustError::Invalid`。
+#[test]
+fn 清单语法错与语义错分类可辨() {
+    let broken = TempDir::new("syntax-manifest");
+    broken.write("Cargo.toml", "[workspace\nmembers = []\n");
+    let error = RustResolver::new(broken.root())
+        .err()
+        .expect("坏清单应 Err");
+    match error {
+        RustError::Syntax(message) => {
+            assert!(message.contains("语法错误"), "点名语法错误：{message}");
+            assert!(message.contains("Cargo.toml"), "含清单路径：{message}");
+        }
+        other => panic!("期望 RustError::Syntax，实际：{other:?}"),
+    }
+
+    let nested = TempDir::new("syntax-nested-manifest");
+    nested.write("apps/Cargo.toml", "[workspace\nmembers = []\n");
+    let error = RustResolver::new(nested.root())
+        .err()
+        .expect("嵌套坏清单应 Err");
+    match error {
+        RustError::Syntax(message) => {
+            assert!(
+                message.contains("apps/Cargo.toml"),
+                "含 repo 相对路径：{message}"
+            );
+        }
+        other => panic!("期望 RustError::Syntax，实际：{other:?}"),
+    }
+
+    let nameless = TempDir::new("invalid-nameless");
+    nameless.write("crates/a/Cargo.toml", "[package]\nversion = \"0.1.0\"\n");
+    nameless.write("crates/a/src/lib.rs", "pub struct A;\n");
+    let error = RustResolver::new(nameless.root())
+        .err()
+        .expect("缺名应 Err");
+    assert!(
+        matches!(error, RustError::Invalid(_)),
+        "缺 [package] name 归 Invalid：{error:?}"
+    );
+
+    let no_entry = TempDir::new("invalid-no-entry");
+    no_entry.write("Cargo.toml", "[package]\nname = \"solo\"\n");
+    let error = RustResolver::new(no_entry.root())
+        .err()
+        .expect("无入口应 Err");
+    assert!(
+        matches!(error, RustError::Invalid(_)),
+        "无入口文件归 Invalid：{error:?}"
     );
 }

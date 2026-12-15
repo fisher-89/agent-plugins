@@ -1726,6 +1726,9 @@ fn exclude语法非法归扫描面错误() {
                 panic!("形态校验应放行、编译期报 Scan（不是 Config）：{message}")
             }
             Err(CheckError::Stopped) => panic!("非法 glob 不得表现为取消"),
+            Err(CheckError::Syntax(message)) => {
+                panic!("非法 glob 不是语法错（Syntax）：{message}")
+            }
             Ok(report) => panic!("非法 glob 必须 Err，实际产出报告：{report:?}"),
         }
         assert!(
@@ -1868,19 +1871,23 @@ fn 三百文件规模聚合() {
 // 异常：错误面文案
 // ---------------------------------------------------------------------------
 
-/// 异常：`CheckError::message` 三值——`Stopped` 逐字「检查已取消」，`Config` /
-/// `Scan` 原样透传，三值互不相等。
+/// 异常：`CheckError::message` 四值——`Stopped` 逐字「检查已取消」，`Config` /
+/// `Scan` / `Syntax` 原样透传，四值互不相等。
 #[test]
 fn 错误面文案三值() {
     let stopped = CheckError::Stopped.message();
     let config = CheckError::Config("配置坏了".to_owned()).message();
     let scan = CheckError::Scan("扫描坏了".to_owned()).message();
+    let syntax = CheckError::Syntax("语法坏了".to_owned()).message();
     assert_eq!(stopped, "检查已取消", "Stopped 文案逐字");
     assert_eq!(config, "配置坏了", "Config 原样透传");
     assert_eq!(scan, "扫描坏了", "Scan 原样透传");
-    assert_ne!(stopped, config, "三值互不相等");
-    assert_ne!(config, scan, "三值互不相等");
-    assert_ne!(stopped, scan, "三值互不相等");
+    assert_eq!(syntax, "语法坏了", "Syntax 原样透传");
+    assert_ne!(stopped, config, "四值互不相等");
+    assert_ne!(config, scan, "四值互不相等");
+    assert_ne!(stopped, scan, "四值互不相等");
+    assert_ne!(syntax, config, "四值互不相等");
+    assert_ne!(syntax, scan, "四值互不相等");
 }
 
 // ===========================================================================
@@ -5508,5 +5515,57 @@ fn 归属不确定判据已退役() {
             0,
             "`ScanOutcome.findings` 字段与分桶循环同批删除：{retired}"
         );
+    }
+}
+
+/// 异常分类（语法错 → `CheckError::Syntax`）：看护配置 JSON / 契约 schema JSON /
+/// `Cargo.toml` TOML 三类输入文件语法错各归 `Syntax`（文案含文件与解析位置）。
+#[test]
+fn 语法错归Syntax错误() {
+    // ① 看护配置非法 JSON
+    let config_bad = TempDir::new("syntax-config");
+    config_bad.write_model("[element.\"App\"]\nkind = \"package\"\npath = [\"./src/\"]\n");
+    config_bad.write("src/a.ts", "export const a = 1;\n");
+    config_bad.write_config("{ \"ignore\": [");
+    match run_full(config_bad.root()) {
+        Err(CheckError::Syntax(message)) => {
+            assert!(message.contains("语法错误"), "文案点名语法错误：{message}");
+            assert!(message.contains("config.json"), "文案含相对路径：{message}");
+        }
+        other => panic!("配置语法错期望 CheckError::Syntax，实际：{other:?}"),
+    }
+
+    // ② 契约 schema 非法 JSON
+    let schema_bad = TempDir::new("syntax-schema");
+    let fqn = "App.Auth";
+    schema_bad.write_model(&declared_chain_model(fqn, "src/auth/"));
+    schema_bad.write("src/auth/token.ts", "export const token = 1;\n");
+    schema_bad.write_schema(fqn, "{ \"$defs\": ");
+    match run_full(schema_bad.root()) {
+        Err(CheckError::Syntax(message)) => {
+            assert!(
+                message.contains("不是合法 JSON"),
+                "文案点名 JSON 语法：{message}"
+            );
+            assert!(
+                message.contains("Auth.schema.json"),
+                "文案含接口路径：{message}"
+            );
+        }
+        other => panic!("契约语法错期望 CheckError::Syntax，实际：{other:?}"),
+    }
+
+    // ③ Cargo.toml 非法 TOML
+    let manifest_bad = TempDir::new("syntax-manifest");
+    manifest_bad.write_model("[element.\"App\"]\nkind = \"package\"\npath = [\"./src/\"]\n");
+    manifest_bad.write("src/a.ts", "export const a = 1;\n");
+    manifest_bad.write("Cargo.toml", "[workspace\nmembers = []\n");
+    manifest_bad.write("src/main.rs", "fn main() {}\n");
+    match run_full(manifest_bad.root()) {
+        Err(CheckError::Syntax(message)) => {
+            assert!(message.contains("语法错误"), "文案点名语法错误：{message}");
+            assert!(message.contains("Cargo.toml"), "文案含清单路径：{message}");
+        }
+        other => panic!("清单语法错期望 CheckError::Syntax，实际：{other:?}"),
     }
 }

@@ -3443,3 +3443,113 @@ fn 末行同级范围越界只出登记段() {
         "桶位不决定取段（`warnings[]` 非空但落点在登记层）：{text}"
     );
 }
+
+// ---------------------------------------------------------------------------
+// 异常：输入资产语法错 → 失败结论（passed=false、不 Err）
+// ---------------------------------------------------------------------------
+
+/// 异常：三类输入文件语法错（看护配置 JSON / 契约 schema JSON / `Cargo.toml` TOML）
+/// ⇒ runner 返回 `Ok(outcome)` 且 `passed = false`、`fault = None`、`report_ref = None`、
+/// `diagnostics` 含文件与解析位置（MUST NOT 以 `Err` 中断步骤）。
+#[test]
+fn 输入资产语法错转失败结论() {
+    // ① 看护配置非法 JSON
+    let config_bad = TempDir::new().expect("建临时目录失败");
+    write_model_quiet(
+        config_bad.path(),
+        "[element.\"App\"]\nkind = \"package\"\npath = [\"./src/\"]\n",
+    );
+    write(config_bad.path(), "src/a.ts", "export const a = 1;\n");
+    write(
+        config_bad.path(),
+        &config_relative(config_bad.path()),
+        "{ \"ignore\": [",
+    );
+    let outcome = run(config_bad.path(), "demo", CancelFlag::never())
+        .expect("配置语法错 MUST NOT Err（转失败结论）");
+    assert!(!outcome.passed, "配置语法错 ⇒ passed = false");
+    assert_eq!(outcome.fault, None, "语法错非执行面故障");
+    assert_eq!(outcome.report_ref, None, "语法错不落报告");
+    assert!(
+        outcome.diagnostics.contains("语法错误") && outcome.diagnostics.contains("config.json"),
+        "诊断含语法错误与文件路径：{}",
+        outcome.diagnostics
+    );
+
+    // ② 契约 schema 非法 JSON
+    let schema_bad = TempDir::new().expect("建临时目录失败");
+    let fqn = "App.Auth";
+    write_model(
+        schema_bad.path(),
+        &declared_chain_model(fqn, "src/auth/", "declared"),
+    );
+    write(
+        schema_bad.path(),
+        "src/auth/src/lib.rs",
+        "pub fn token() {}\n",
+    );
+    write_contract(schema_bad.path(), fqn, "# 占位\n");
+    let schema_path = archi::api::paths::schema_path(schema_bad.path(), fqn).expect("合法 FQN");
+    let relative = schema_path
+        .strip_prefix(schema_bad.path())
+        .expect("repo 相对")
+        .to_string_lossy()
+        .replace('\\', "/");
+    write(schema_bad.path(), &relative, "{ \"$defs\": ");
+    let outcome = run(schema_bad.path(), "demo", CancelFlag::never())
+        .expect("契约语法错 MUST NOT Err（转失败结论）");
+    assert!(!outcome.passed, "契约语法错 ⇒ passed = false");
+    assert_eq!(outcome.fault, None, "语法错非执行面故障");
+    assert_eq!(outcome.report_ref, None, "语法错不落报告");
+    assert!(
+        outcome.diagnostics.contains("不是合法 JSON")
+            && outcome.diagnostics.contains("Auth.schema.json"),
+        "诊断含 JSON 语法与接口路径：{}",
+        outcome.diagnostics
+    );
+
+    // ③ Cargo.toml 非法 TOML
+    let manifest_bad = TempDir::new().expect("建临时目录失败");
+    write_model_quiet(
+        manifest_bad.path(),
+        "[element.\"App\"]\nkind = \"package\"\npath = [\"./src/\"]\n",
+    );
+    write(manifest_bad.path(), "src/a.ts", "export const a = 1;\n");
+    write(
+        manifest_bad.path(),
+        "Cargo.toml",
+        "[workspace\nmembers = []\n",
+    );
+    write(manifest_bad.path(), "src/main.rs", "fn main() {}\n");
+    let outcome = run(manifest_bad.path(), "demo", CancelFlag::never())
+        .expect("清单语法错 MUST NOT Err（转失败结论）");
+    assert!(!outcome.passed, "清单语法错 ⇒ passed = false");
+    assert_eq!(outcome.fault, None, "语法错非执行面故障");
+    assert_eq!(outcome.report_ref, None, "语法错不落报告");
+    assert!(
+        outcome.diagnostics.contains("语法错误") && outcome.diagnostics.contains("Cargo.toml"),
+        "诊断含语法错误与清单路径：{}",
+        outcome.diagnostics
+    );
+}
+
+/// 边界：语义配置非法（未知键）仍以 `Err` 走既有错误臂（不转失败结论）。
+#[test]
+fn 语义配置非法仍Err() {
+    let temp = TempDir::new().expect("建临时目录失败");
+    write_model_quiet(
+        temp.path(),
+        "[element.\"App\"]\nkind = \"package\"\npath = [\"./src/\"]\n",
+    );
+    write(temp.path(), "src/a.ts", "export const a = 1;\n");
+    write(
+        temp.path(),
+        &config_relative(temp.path()),
+        "{ \"rules\": [] }",
+    );
+    let error = run(temp.path(), "demo", CancelFlag::never()).expect_err("语义配置非法仍 Err");
+    assert!(
+        error.contains("unknown field"),
+        "文案含 serde 原文：{error}"
+    );
+}

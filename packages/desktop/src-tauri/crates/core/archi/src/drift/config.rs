@@ -101,21 +101,57 @@ struct RawIgnoreRule {
     reason: Option<String>,
 }
 
+/// 看护配置错误面（二态）：JSON 语法错（`Syntax`）与语义 / 形态错（`Invalid`）可辨——
+/// 语法错在门禁面转为失败结论（可反馈修复），语义错仍按配置非法中止。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ConfigError {
+    /// 配置文件 JSON 语法错（含 EOF 截断）——文案带路径与解析器行列
+    Syntax(String),
+    /// 配置语义 / 形态非法（未知键 / `reason` 缺失 / 非法条目 / 读取失败）
+    Invalid(String),
+}
+
+impl ConfigError {
+    /// 错误面人读文案（两态各自透传内层）。
+    pub fn message(&self) -> String {
+        match self {
+            ConfigError::Syntax(message) | ConfigError::Invalid(message) => message.clone(),
+        }
+    }
+}
+
 /// 读取并校验看护配置：文件缺失 → 空配置；未知键 / `reason` 缺失或空白 /
 /// `from` / `to` 不在模型内 / 非法 `exclude` → `Err`（文案指明条目）。
 ///
 /// `known` 为模型内元素 FQN 集合（配置是声明，指向已删除元素即配置漂移 → 显式
 /// `Err`）。
-pub fn load_config(root: &Path, known: &BTreeSet<String>) -> Result<CheckConfig, String> {
+pub fn load_config(root: &Path, known: &BTreeSet<String>) -> Result<CheckConfig, ConfigError> {
     let path = foundation::layout::archi_config_path(root);
     if !path.is_file() {
         return Ok(CheckConfig::default());
     }
     let text = std::fs::read_to_string(&path)
-        .map_err(|error| format!("架构域配置读取失败（{}）：{error}", path.display()))?;
-    let raw: RawConfig = serde_json::from_str(&text)
-        .map_err(|error| format!("架构域配置解析失败（{}）：{error}", path.display()))?;
+        .map_err(|error| format!("架构域配置读取失败（{}）：{error}", path.display()))
+        .map_err(ConfigError::Invalid)?;
+    let relative = crate::api::display(root, &path);
+    let raw: RawConfig = serde_json::from_str(&text).map_err(|error| {
+        let syntax = matches!(
+            error.classify(),
+            serde_json::error::Category::Syntax | serde_json::error::Category::Eof
+        );
+        if syntax {
+            ConfigError::Syntax(format!(
+                "架构域配置语法错误（{relative}）：{error}——修复该文件语法后重新运行架构检查"
+            ))
+        } else {
+            ConfigError::Invalid(format!("架构域配置解析失败（{relative}）：{error}"))
+        }
+    })?;
+    validate(raw, known).map_err(ConfigError::Invalid)
+}
 
+/// 配置条目语义校验（`load_config` 的形态层；所有失败归 `ConfigError::Invalid`）。
+fn validate(raw: RawConfig, known: &BTreeSet<String>) -> Result<CheckConfig, String> {
     let mut ignore: Vec<IgnoreRule> = Vec::new();
     for (index, entry) in raw.ignore.into_iter().enumerate() {
         let position = index + 1;

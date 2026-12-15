@@ -3743,8 +3743,8 @@ fn 补空schema即消且写坏装载期停摆() {
     let error = super::load_contracts(broken.temp.root(), &broken.elements)
         .expect_err("非法 JSON 的接口定义 MUST 在装载期被拒");
     assert!(
-        matches!(error, ApiError::Contract(_)),
-        "装载期错误变体是 Contract：{error:?}"
+        matches!(error, ApiError::Syntax(_)),
+        "装载期错误变体是 Syntax：{error:?}"
     );
     assert!(
         error.message().contains("不是合法 JSON"),

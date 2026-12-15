@@ -60,7 +60,7 @@ fn facts_at(root: &Path, from: &str, to: &str) -> Result<PairFacts, String> {
 
     // 看护配置与 drift 同源（MUST NOT 第二份配置解析）：排除面在取样前生效
     let known: BTreeSet<String> = elements.iter().map(|entry| entry.fqn.clone()).collect();
-    let config = drift::config::load_config(root, &known)?;
+    let config = drift::config::load_config(root, &known).map_err(|error| error.message())?;
 
     // 定向取样：扫描范围白名单的字面语义就是「只扫清单内的源文件」（不进报告、不参与
     // 定级、不由 vcs 派生——判定面仍恒全仓）

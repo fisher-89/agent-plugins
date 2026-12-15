@@ -58,8 +58,9 @@ ArchiCheck 步 SHALL 按报告派生结论并按所在表项的 `on_fail` 分派
 - `status = clean` / `warnings` → 步 `passed`（detail 携状态词与扫描文件数；**detail MUST NOT 再携 `mode`**）；`status = errors` → 步 `failed`，随后按 `on_fail` 分派：`FeedbackLoop { limit }`（code-analyze / implement）进定向反馈边，超限升格相位 fail；`Terminal`（initialize）单发终态停止 run。
 - `status = skipped`（无模型）/ `noChanges`（无可判文件）→ 步 SHALL `passed`，但 detail MUST 显式写「未检查（无模型）」/「未检查（无可判文件）」，MUST NOT 写成「检查通过」。
 - **`Terminal` 臂的结论语义（initialize 专项）**：`passed = false` → 步节点 `failed`（detail 为诊断摘要）并 `Terminal::failed`，终态文案 SHALL 为 initialize 族专用模板「基线架构检查未通过，请在基线上修复模型或代码后重新发起（基线的债不属于本次变更）；报告目录 {dir}」，MUST NOT 复用 static-check / test-execution 的基线文案。该臂 MUST NOT 发起 WorkerAgent 会话、MUST NOT 消耗反馈边计数、MUST NOT 自动改写模型或源码。
-- **`Err` 臂**：runner 返回 `Err`（看护配置非法 / 扫描硬失败 / 模型结构错停摆以外的一切硬失败）SHALL 由 `run_tool` 直达 `Terminal::failed`（文案形态「archi-check 失败: <内层文案>」，内层文案点名非法条目）——与同相位 static-check 的 `Err` 臂同形。**`pathRules` 非法（未知规则名 / 缺 `reason`）属看护配置非法**，走本臂。
-- 反馈诊断文本 SHALL 由本 runner 侧装配并**有界**：按元素对聚合，逐条渲染 `kind` + 对端 + 出现次数 + 至多两处 `file:line`，整体不超 `MAX_REPORT_CHARS` 量级；全量明细走报告文件，MUST NOT 塞进反馈文本。**结构诊断（含两条新诊断）单列**，不铺开成元素对条目。
+- **`Err` 臂**：runner 返回 `Err`（看护配置语义非法 / 契约语义非法 / 扫描硬失败 / 模型结构错停摆以外的一切硬失败）SHALL 由 `run_tool` 直达 `Terminal::failed`（文案形态「archi-check 失败: <内层文案>」，内层文案点名非法条目）——与同相位 static-check 的 `Err` 臂同形。**`pathRules` 非法（未知规则名 / 缺 `reason`）属看护配置非法**，走本臂。
+- **输入资产语法错臂**：`drift::check` 返回 `CheckError::Syntax`（看护配置 `config.json` 非法 JSON / 契约 `*.schema.json` 非法 JSON / `Cargo.toml` 非法 TOML）SHALL 由 runner 转为失败结论 `ArchiCheckOutcome { passed: false, diagnostics: <语法错文案>, fault: None, report_ref: None }`（MUST NOT 返回 `Err`），再按所在表项的 `on_fail` 正常分派：`FeedbackLoop` 臂进定向反馈边由 executor 修文件语法，`Terminal` 臂落 failed 节点并停 run。`report_ref = None`（语法错不落报告）；diagnostics 文案含文件相对路径与解析器行列 / 原文。
+- 反馈诊断文本 SHALL 由本 runner 侧装配并**有界**：按元素对聚合，逐条渲染 `kind` + 对端 + 出现次数 + 至多两处 `file:line`，整体不超 `MAX_REPORT_CHARS` 量级；全量明细走报告文件，MUST NOT 塞进反馈文本。**结构诊断（含两条新诊断）单列**，不铺开成元素对条目；`syntaxError` 结构诊断在 `kind @ file:line` 后附带解析器原文（含行列与源码片段）。
 - **反馈处置提示按判据的落点层取段**：文本 SHALL 含一条固定提示，按报告里命中的判据**类别**给不同落点——① 拓扑层（`ElementExists` / `Kind` / `Hierarchy` / `Relation`）：「先按模型改代码；若真实设计如此，应回 proposal 补拓扑声明，MUST NOT 在此处硬改代码消违例」；② 登记层（`Path` / `Entry` / `Schema` / `Doc` / `RelationApis`）：「改登记字段或补资产（本相位可写）；MUST NOT 改拓扑来迁就实现」。取段判据 SHALL 是 **`fix_scope(kind).layer()` 的集合**（映射表单源在 `desktop-archi-drift`「处置层派生单点」，两段各出现一次、缺一类即不出现），**MUST NOT 按报告的桶推断**：`pathNotFound` / `siblingOverlap` / `ancestorContainment` 只落 `warnings[]` 却属登记层，`unfulfilledDeclaration` 与 `unusedDeclaration` 是 P3 对偶却分属两段。两句来自同一常量模板（`compose_text` 的 `FIX_HINT`），装配点仍在 runner（`crates/infra/archi`），`step_archi_check_feedback` 只透传 `outcome.diagnostics`。
 - 步失败 SHALL NOT 触发代码自动改写（无自动修复、无文件写入）：改代码是 executor 的活，改模型要回到对应写权相位。
 
@@ -77,6 +78,11 @@ ArchiCheck 步 SHALL 按报告派生结论并按所在表项的 `on_fail` 分派
 
 - **WHEN** 观察根下无架构模型（`status = skipped`），或全量模式下零可判文件（`noChanges`）
 - **THEN** 步 `passed` 且 detail 逐字为「未检查（无模型）」/「未检查（无可判文件）」；报告 `status` 原样保留，MUST NOT 被呈现为 `clean`
+
+#### Scenario: 输入资产语法错转失败结论
+
+- **WHEN** 看护配置 `config.json`、契约 `*.schema.json` 或 `Cargo.toml` 之一含语法错误，驱动 `FeedbackLoop` 臂与 `Terminal` 臂的检查步
+- **THEN** runner 返回 `Ok(outcome)` 且 `passed = false`、`fault = None`、`report_ref = None`，`diagnostics` 含文件相对路径与解析器行列 / 原文；`FeedbackLoop` 臂步 `failed` 并把诊断注入 executor 会话（计数 +1，不中断 run），`Terminal` 臂步 `failed` 并落基线架构终态模板；两臂均零 panic、零 `archi-check 失败: ` 直达 `Terminal` 的中断形态
 
 #### Scenario: 结构错同样拦截且零 panic
 

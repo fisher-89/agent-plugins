@@ -228,7 +228,10 @@ pub fn scan(input: ScanInput<'_>) -> Result<ScanOutcome, CheckError> {
 
     // ⑤ 逐文件抽取（按扩展名选解析器）→ specifier 落盘 → 目标归属 → 成边
     let mut ts = ts::TsResolver::new(input.root);
-    let rust = rust::RustResolver::new(input.root).map_err(CheckError::Scan)?;
+    let rust = rust::RustResolver::new(input.root).map_err(|error| match error {
+        rust::RustError::Syntax(message) => CheckError::Syntax(message),
+        rust::RustError::Invalid(message) => CheckError::Scan(message),
+    })?;
     let mut unresolved: Vec<ArchiUnresolvedFile> = rust.unresolved().to_vec();
     let mut edges: Vec<DependencyEdge> = Vec::new();
     for (position, (rel, from)) in owned.iter().enumerate() {

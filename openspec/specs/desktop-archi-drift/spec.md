@@ -392,6 +392,7 @@
 - **归属面写死**：工作区 `.dev-team/config.json` 管**执行**（命令 / scope / 阈值 / 保护），本文件管**看护策略**（豁免 / 扫描排除 / 范围判据开关）；MUST NOT 出现第三个配置文件，MUST NOT 把 `architecture` 键塞进工作区 `config.json`（其 `KNOWN_KEYS` 七项零变化）。
 - **缺失即空配置**：文件不存在 SHALL 视为 `{ ignore: [], exclude: [], pathRules: { disabled: [] } }`（冷启动合法起点），MUST NOT 报错。
 - **严格性**：未知键 SHALL 被拒绝（`deny_unknown_fields`，防拼错静默失效）；`ignore[].reason` 必填且非空白；`ignore[].from` / `to` SHALL 为模型内存在的元素 FQN（不存在即显式 `Err`）；`exclude[]` SHALL 为文件级 glob（目录以 `/**` 收尾）；`pathRules.disabled[].rule` SHALL 为封闭二值（`siblingOverlap` / `ancestorContainment`），非法值 `Err` 并列全合法值；`pathRules.disabled[].reason` 必填且非空白。
+- **语法错与语义错可辨**：配置文件 JSON 语法错（含 EOF 截断）SHALL 归 `ConfigError::Syntax` → `CheckError::Syntax`（文案含 repo 相对路径与解析器行列）；未知键 / `reason` 缺失 / 非法条目 / 顶层非对象 / 读取失败 SHALL 归 `ConfigError::Invalid` → `CheckError::Config`。
 - **`pathRules` 是第三键（本变更）**：形状与 `ignore` 同族（带 `reason` 的条目数组），不是字符串枚举——本仓既有豁免写法已经是「带理由的条目数组」，用字符串枚举会造出第二种豁免写法。`disabled` 是**减项**（关掉什么），空数组 = 全开 ⇒ 零配置即可工作。
 - **粒度封闭**：`ignore` MUST NOT 接受 glob 或元素名以外的形态；`pathRules` MUST NOT 接受除两个规则名以外的形态、MUST NOT 接受空 `reason`。
 - **零读取面扩张**：本文件 MUST NOT 被工作区配置 crate 读取；`desktop-workspace-config` 的 `KNOWN_KEYS` / schema 镜像 / 前端 config 页零变化。
@@ -428,6 +429,7 @@
 - **引擎两面的入参恒定**：`mode = Full`、`changed = &[]`、`change = None`、`root = 会话执行根`；MUST NOT 传 `Incremental`（`infra/agent` 不依赖 `vcs`，取不到 `change_edit_set`；而 archi 臂与相位会话的 root 皆无 change 基准语义）、MUST NOT 由消费面自行拼报告。
 - **引擎面零写盘**：调用方 MUST NOT 落盘报告（命令面同款裁定）；落盘者恒为门禁 runner（`reports/archi/<timestamp>.json`）。
 - **取消除外**：引擎工具面与收口自检 SHALL 以 `CancelFlag::never()` 调用（不为几十毫秒扩取消通道）；`CheckError::Stopped` 对其不可达，出现即按失败面处置（`is_error` / `skipped` notice）。命令面同款：`CancelFlag::never()`，**无取消 ⇒ 无 in-flight 去重、无节流**（下文「并发扫描」条）。
+- **错误面四值封闭**：`CheckError` 为 `Stopped` / `Config` / `Scan` / `Syntax`。`Syntax` 承接输入架构资产语法错（看护配置 JSON / 契约 schema JSON / `Cargo.toml` TOML，文案含文件相对路径与解析器行列）；`Config` 仍承接语义非法（看护配置条目 / 契约语义校验）；`Scan` 仍承接扫描硬失败（排除规则 / 清单缺项 / 读取失败）。命令面与引擎两面对 `Syntax` 均按 `CheckError::message()` 透传为 `Err` / `is_error`；门禁 runner 将 `Syntax` 转为失败结论（见 desktop-archi-gate「输入资产语法错臂」）。
 - **并发扫描（已知限制，零代码护栏）**：命令面在阻塞池执行后窗口可交互，重复触发 SHALL 产生**并行的全仓扫描**——连点刷新（`refreshTick` 变 ⇒ `<ArchitecturePanel key>` 整块重挂 ⇒ 三个 hook 全重取）、反复切页、重挂载各起一条，每条各扫同一批文件并各产完整报告。本能力 MUST NOT 因此新增取消通道、MUST NOT 引入 in-flight 去重或节流、MUST NOT 为此调整 blocking 池配置；此类治理（取消 / 去重 / 增量触发）SHALL 归独立变更。并发扫描 MUST NOT 被读作回归：单次成本改造前后等同，变化只发生在「窗口挡不挡住第二次触发」。
 
 #### Scenario: 命令面与门禁面逐字段同源

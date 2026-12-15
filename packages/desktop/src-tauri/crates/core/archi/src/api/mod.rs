@@ -52,9 +52,9 @@ use contract::Contract;
 use emit::{EmitTarget, ModuleRef};
 use extract::{ApiSymbol, ApiSymbolKind, ApiType};
 
-/// 接口面错误面（封闭三值）：接口定义是判定的输入资产，资产坏了应「检查不执行、不产出
-/// 半真报告」（[`crate::drift::check`] 把它映射进既有 `CheckError::Config`，不新增
-/// 第四变体）。
+/// 接口面错误面（封闭四值）：接口定义是判定的输入资产，资产坏了应「检查不执行、不产出
+/// 半真报告」（[`crate::drift::check`] 把它映射进 `CheckError::Syntax` / `Config`，
+/// 新增 `Syntax` 变体承接输入文件语法错误）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ApiError {
     /// 读盘失败（接口定义文件存在但不可读 / 被目录占位）
@@ -62,17 +62,20 @@ pub enum ApiError {
     /// 接口定义非法（身份 / 键空间 / 形态 / 导出一致 / `$ref` 前缀 / 顶层键 / 名字 / `$defs` 规则）
     Contract(String),
     /// 元素入参非法（FQN 不存在 / 无可用入口 / 语言不可判）或元素表不可得
-    /// （模型结构性错，见 [`elements_of`]——不新增第四变体，D20 的封闭三值不动）
+    /// （模型结构性错，见 [`elements_of`]——不新增第五变体）
     Element(String),
+    /// 接口定义文件 JSON 语法错误（可定位行列；与语义非法的 `Contract` 可辨）
+    Syntax(String),
 }
 
 impl ApiError {
     /// 错误面人读文案（透传内层原文；零包装、零补默认值）。
     pub fn message(&self) -> String {
         match self {
-            ApiError::Io(message) | ApiError::Contract(message) | ApiError::Element(message) => {
-                message.clone()
-            }
+            ApiError::Io(message)
+            | ApiError::Contract(message)
+            | ApiError::Element(message)
+            | ApiError::Syntax(message) => message.clone(),
         }
     }
 }
@@ -370,7 +373,7 @@ pub fn load_contracts(root: &Path, elements: &[ArchiElement]) -> Result<ApiSnaps
         })?;
         let mut parsed = schema::validate_schema(&element.fqn, &source)?;
         let value: Value = serde_json::from_str(&source)
-            .map_err(|error| ApiError::Contract(format!("{relative}: 不是合法 JSON：{error}")))?;
+            .map_err(|error| ApiError::Syntax(format!("{relative}: 不是合法 JSON：{error}")))?;
         // `validate_schema` 无路径入参 ⇒ 报告的 `occurrences.file` 须在此覆写为
         // repo 相对路径（口径与其他 occurrence 一致）
         parsed.file = relative;

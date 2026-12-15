@@ -48,6 +48,25 @@ struct TreeBuilder<'a> {
     visited: BTreeSet<String>,
 }
 
+/// Rust 清单面错误（二态）：TOML 语法错（`Syntax`）与清单语义 / 缺项（`Invalid`）可辨
+/// ——语法错在门禁面转为失败结论，语义错仍归扫描硬失败。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RustError {
+    /// 清单 TOML 语法错（含 EOF 截断）——文案带 repo 相对路径与解析器行列
+    Syntax(String),
+    /// 清单语义 / 读取失败（缺 `[package] name` / 无入口 / `members` 非法 / 非法 glob）
+    Invalid(String),
+}
+
+impl RustError {
+    /// 错误面人读文案（两态各自透传内层）。
+    pub fn message(&self) -> String {
+        match self {
+            RustError::Syntax(message) | RustError::Invalid(message) => message.clone(),
+        }
+    }
+}
+
 impl RustResolver {
     /// 解析观察根下的清单 + workspace member glob → crate 清单 → 逐 crate 模块树。
     ///
@@ -60,7 +79,7 @@ impl RustResolver {
     /// crate 表按**源码标识符形态**登记（清单名 `archi-runtime` → 键 `archi_runtime`）：
     /// `use` 路径里写的是标识符，用连字符名查表必然全部落空（声明边会被误报成
     /// 「声明未兑现」）。
-    pub fn new(root: &Path) -> Result<RustResolver, String> {
+    pub fn new(root: &Path) -> Result<RustResolver, RustError> {
         let mut crates: BTreeMap<String, CrateModules> = BTreeMap::new();
         let mut unresolved: Vec<ArchiUnresolvedFile> = Vec::new();
         for spec in discover_crates(root)? {
@@ -485,7 +504,7 @@ const MANIFEST_FILE_NAME: &str = "Cargo.toml";
 /// 零 crate 只在观察根下没有任何清单时出现（纯 TS 工程合法）；清单存在但不可解析 /
 /// 缺 crate 名 / 无入口 → 显式 `Err`（配置面坏了 MUST NOT 静默变成「零 crate = 零
 /// 命中」）。
-fn discover_crates(root: &Path) -> Result<Vec<CrateSpec>, String> {
+fn discover_crates(root: &Path) -> Result<Vec<CrateSpec>, RustError> {
     let mut specs: Vec<CrateSpec> = Vec::new();
     for dir in discover_manifest_dirs(root) {
         let Some(value) = read_manifest(root, &dir)? else {
@@ -538,16 +557,23 @@ fn discover_manifest_dirs(root: &Path) -> Vec<String> {
 }
 
 /// 单清单读取与解析（`Ok(None)` = 清单在枚举后被删除）。
-fn read_manifest(root: &Path, dir: &str) -> Result<Option<toml::Value>, String> {
+fn read_manifest(root: &Path, dir: &str) -> Result<Option<toml::Value>, RustError> {
     let manifest = manifest_path(root, dir);
+    let relative = join_rel(dir, MANIFEST_FILE_NAME);
     let text = match std::fs::read_to_string(&manifest) {
         Ok(text) => text,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(format!("清单读取失败（{}）：{error}", manifest.display())),
+        Err(error) => {
+            return Err(RustError::Invalid(format!(
+                "清单读取失败（{relative}）：{error}"
+            )))
+        }
     };
-    toml::from_str(&text)
-        .map(Some)
-        .map_err(|error| format!("清单解析失败（{}）：{error}", manifest.display()))
+    toml::from_str(&text).map(Some).map_err(|error| {
+        RustError::Syntax(format!(
+            "清单语法错误（{relative}）：{error}——修复该文件语法后重新运行架构检查"
+        ))
+    })
 }
 
 /// workspace `members` glob → 成员目录（repo 相对 POSIX；零匹配合法）。
@@ -559,7 +585,7 @@ fn expand_members(
     root: &Path,
     workspace_dir: &str,
     manifest: &toml::Value,
-) -> Result<Vec<String>, String> {
+) -> Result<Vec<String>, RustError> {
     let Some(members) = manifest
         .get("workspace")
         .and_then(|workspace| workspace.get("members"))
@@ -567,10 +593,10 @@ fn expand_members(
         return Ok(Vec::new());
     };
     let members = members.as_array().ok_or_else(|| {
-        format!(
+        RustError::Invalid(format!(
             "workspace members 不是数组（{}）",
             manifest_path(root, workspace_dir).display()
-        )
+        ))
     })?;
     let mut builder = GlobSetBuilder::new();
     let mut any = false;
@@ -580,10 +606,10 @@ fn expand_members(
         };
         let pattern = super::posix(pattern);
         let glob = Glob::new(&pattern).map_err(|error| {
-            format!(
+            RustError::Invalid(format!(
                 "workspace members 条目非法：\"{pattern}\"（{error}；{}）",
                 manifest_path(root, workspace_dir).display()
-            )
+            ))
         })?;
         builder.add(glob);
         any = true;
@@ -592,10 +618,10 @@ fn expand_members(
         return Ok(Vec::new());
     }
     let set = builder.build().map_err(|error| {
-        format!(
+        RustError::Invalid(format!(
             "workspace members 编译失败（{}）：{error}",
             manifest_path(root, workspace_dir).display()
-        )
+        ))
     })?;
     let base = if workspace_dir.is_empty() {
         root.to_path_buf()
@@ -634,25 +660,28 @@ fn manifest_path(root: &Path, dir: &str) -> std::path::PathBuf {
 /// `Ok(None)` = 该目录无 `Cargo.toml`（member glob 过近似命中，不是 crate）；
 /// 有清单但读 / 解析失败、缺 `[package] name`、无入口文件 → `Err`（MUST NOT 静默
 /// 吞成「少一个 crate」，那会让该 crate 的跨 crate 依赖整体消失）。
-fn read_crate_spec(crate_dir: &Path, dir: &str) -> Result<Option<CrateSpec>, String> {
+fn read_crate_spec(crate_dir: &Path, dir: &str) -> Result<Option<CrateSpec>, RustError> {
     let manifest = crate_dir.join("Cargo.toml");
+    let relative = join_rel(dir, MANIFEST_FILE_NAME);
     let text = match std::fs::read_to_string(&manifest) {
         Ok(text) => text,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(error) => {
-            return Err(format!(
-                "member 清单读取失败（{}）：{error}",
-                manifest.display()
-            ))
+            return Err(RustError::Invalid(format!(
+                "member 清单读取失败（{relative}）：{error}"
+            )))
         }
     };
-    let value: toml::Value = toml::from_str(&text)
-        .map_err(|error| format!("member 清单解析失败（{}）：{error}", manifest.display()))?;
+    let value: toml::Value = toml::from_str(&text).map_err(|error| {
+        RustError::Syntax(format!(
+            "member 清单语法错误（{relative}）：{error}——修复该文件语法后重新运行架构检查"
+        ))
+    })?;
     let name = value
         .get("package")
         .and_then(|package| package.get("name"))
         .and_then(toml::Value::as_str)
-        .ok_or_else(|| format!("member 缺 [package] name（{}）", manifest.display()))?
+        .ok_or_else(|| RustError::Invalid(format!("member 缺 [package] name（{relative}）")))?
         .to_owned();
     let lib_path = value
         .get("lib")
@@ -672,7 +701,9 @@ fn read_crate_spec(crate_dir: &Path, dir: &str) -> Result<Option<CrateSpec>, Str
             }));
         }
     }
-    Err(format!("member 无入口文件（{}）", manifest.display()))
+    Err(RustError::Invalid(format!(
+        "member 无入口文件（{relative}）"
+    )))
 }
 
 /// 拼接 repo 相对路径（`dir` 为空即文件名本身）。

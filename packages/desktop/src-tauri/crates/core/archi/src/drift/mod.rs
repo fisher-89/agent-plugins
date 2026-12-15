@@ -56,9 +56,9 @@ pub use report::{
     ArchiCheckStatus, ArchiDriftEntry, ArchiDriftKind, ArchiDriftReport, ArchiSuppressVia,
 };
 
-/// 判定域错误面（封闭三值）：取消与失败面必须**可辨**——runner 靠 `Stopped` 映射
-/// `fault = Some(RunFault::Stopped)`；配置非法 / 扫描硬失败透传文案（检查不执行、
-/// 不产出报告）。
+/// 判定域错误面（封闭四值）：取消与失败面必须**可辨**——runner 靠 `Stopped` 映射
+/// `fault = Some(RunFault::Stopped)`；语法错（`Syntax`）在门禁面转成失败结论（可反馈
+/// 修复），配置语义非法 / 契约语义非法 / 扫描硬失败透传文案（检查不执行、不产出报告）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CheckError {
     /// 取消（扫描长尾命中）
@@ -66,8 +66,10 @@ pub enum CheckError {
     /// 判定输入资产非法（看护配置未知键 / reason 缺失 / 非元素 FQN / 非法 exclude，
     /// 或契约资产结构非法）
     Config(String),
-    /// 扫描硬失败（清单不可解析 / 排除规则编译失败）
+    /// 扫描硬失败（排除规则编译失败 / 清单缺项）
     Scan(String),
+    /// 输入架构资产语法错误（看护配置 JSON / 契约 schema JSON / `Cargo.toml` TOML）
+    Syntax(String),
 }
 
 impl CheckError {
@@ -75,7 +77,9 @@ impl CheckError {
     pub fn message(&self) -> String {
         match self {
             CheckError::Stopped => "检查已取消".to_owned(),
-            CheckError::Config(message) | CheckError::Scan(message) => message.clone(),
+            CheckError::Config(message)
+            | CheckError::Scan(message)
+            | CheckError::Syntax(message) => message.clone(),
         }
     }
 }
@@ -113,7 +117,10 @@ pub fn check(input: CheckInput<'_>) -> Result<Report, CheckError> {
         .iter()
         .map(|element| element.fqn.clone())
         .collect();
-    let config = config::load_config(input.root, &known).map_err(CheckError::Config)?;
+    let config = config::load_config(input.root, &known).map_err(|error| match error {
+        config::ConfigError::Syntax(message) => CheckError::Syntax(message),
+        config::ConfigError::Invalid(message) => CheckError::Config(message),
+    })?;
 
     // ④ 模型警告（`noPath` / `pathNotFound` / `apiWithoutPath`）与 path 失效条目（P4，
     //    恒 warn）；`noPath` 按 `kind` 分档（`composite` 豁免——容器空 `path` 是标准形态），
@@ -197,8 +204,11 @@ pub fn check(input: CheckInput<'_>) -> Result<Report, CheckError> {
     let facts = fact::ElementFacts::build(input.root, &graph.elements, &outcome.report.unresolved);
     // ⑤ᵇ 接口契约装载（**唯一装载点**）：关系名字的伴生名映射（`<C>Protocol` → `<C>`）
     //     与契约判据共用同一份投影——MUST NOT 为映射再读一次接口文件
-    let api_snapshot = crate::api::load_contracts(input.root, &graph.elements)
-        .map_err(|error| CheckError::Config(error.message()))?;
+    let api_snapshot =
+        crate::api::load_contracts(input.root, &graph.elements).map_err(|error| match error {
+            crate::api::ApiError::Syntax(message) => CheckError::Syntax(message),
+            other => CheckError::Config(other.message()),
+        })?;
 
     // ⑥ ② 对账：声明 vs 依赖事实（按 `(from, to)` 分桶 → 按元素对聚合，不按行铺开）。
     //    P2「有实现无声明」恒 `warn`——不读元素档位、零短路

@@ -34,7 +34,8 @@ pub fn file_tree(root: &Path) -> Result<ArchiFileTree, String> {
         .iter()
         .map(|element| element.fqn.clone())
         .collect();
-    let config = crate::drift::config::load_config(root, &known)?;
+    let config =
+        crate::drift::config::load_config(root, &known).map_err(|error| error.message())?;
     let exclude = ExcludeSet::build(&config.exclude)?;
 
     let files = candidate_files(root, &exclude);

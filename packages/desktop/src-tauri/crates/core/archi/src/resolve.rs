@@ -71,7 +71,8 @@ pub fn resolve(root: &str, input: ResolveInput) -> Result<ResolveReport, String>
         .map(dto::to_element)
         .collect();
     let known: BTreeSet<String> = elements.iter().map(|entry| entry.fqn.clone()).collect();
-    let config = crate::drift::config::load_config(root, &known)?;
+    let config =
+        crate::drift::config::load_config(root, &known).map_err(|error| error.message())?;
     let exclusions = ExcludeSet::build(&config.exclude)?;
 
     if input.dirs.is_empty() && input.files.is_empty() && input.elements.is_empty() {

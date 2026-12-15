@@ -653,6 +653,7 @@
 ```
 
 - **装载消费**：`load_contracts` 读盘后调本函数，失败 ⇒ `ApiError` **停摆**（MUST NOT 产半真报告、MUST NOT 跳过该元素继续）。
+- **语法错与语义错可辨**：`validate_schema` 的 ② JSON 可解析失败 SHALL 归 `ApiError::Syntax`（文案形态「`{file}: 不是合法 JSON：{error}——按上文行列修掉该处语法错误后重新写入`」）；① 重复键与 ③–⑨ 其余闸的失败 SHALL 归 `ApiError::Contract`。`ApiError` 封闭四值（`Io` / `Contract` / `Element` / `Syntax`）。写闸与 `api_check` / `workspace_render` 仍把 `Syntax` 当 `Err` 返回（写闸零落盘）；`drift::check` 将 `Syntax` 映射为 `CheckError::Syntax`（门禁面转失败结论，见 desktop-archi-gate），其余映射 `CheckError::Config`。
 - **写闸消费**：`write` / `edit` 落 `<archi_models_dir>/**/<叶段>.schema.json` 时先调本函数，失败 ⇒ `Err` 且**零落盘**；成功 ⇒ 落盘并在响应追加「接口已校验」一行。路径判定以 sandbox 后的绝对路径落在 `<root>/<archi_models_rel_dir>/` 之下为准（目录前缀经 `foundation::layout` 派生，MUST NOT 行内字面量）；非该路径原样落盘、零校验。
 - **文件级自洽，零跨元素**：本函数 MUST 只吃「本文件 + 本 FQN」。跨元素的一切（`$ref` 目标是否在模型内 / 是否与引用方同 crate 且非祖先 / 目标是否 `api = none` / 目标文件在不在盘 / **`x-class` 是否真有构造通路**）仍归 `apiRefMissing` 既有判据面或后续 change——写闸做它就变成第二份判据。唯一例外是 ⑦ 的**前缀**：它只需两个 FQN 做纯计算，故留在写闸。
 - **`x-class` 分支的判序固定**：`type: "object"` → 无 `additionalProperties` → `required` 只列数据字段 → `properties` 成员（方法 / 数据字段）→ 预留名（`new` 与 `x-static` 重名）——「你不是 object」比「required 列了方法」更根本、「你是字典」比「required 列了方法」更根本；判序即错误面，MUST NOT 调换，也 MUST NOT 让新判据遮蔽既有五条 `$defs` 规则（嵌套 `$defs` / `$ref` 形态 / 重复键等仍在外层先命中）。
@@ -1451,10 +1452,10 @@ visit_value 的递归下行口（四个，不是三个）：properties.<f> / ite
 
 | 项 | 变化 | 描述 |
 |---|---|---|
-| `api::artifact_check` / `api::diff::compare` | 零改动 | 签名与装配不变；`Err` 面因 `workspace_render` 的闸多一个成因（元素根重复），错误类型仍为 `ApiError` 封闭三值 |
+| `api::artifact_check` / `api::diff::compare` | 零改动（错误面扩值） | 签名与装配不变；`Err` 面因 `workspace_render` 的闸多一个成因（元素根重复），错误类型为 `ApiError` 封闭四值（含 `Syntax`） |
 | `archi_generate` 工具 / `ApiGenerate` 步 / 命令层生成 | 零改动（调用点不变） | 三处都经 `workspace_render`，闸对它们自动生效；工具/步侧的失败呈现归 `desktop-archi-agent` 与 `desktop-change-orchestration` |
 | `api::bootstrap` / `api::api_ref` / `api::api_ref_of` | 零改动 | 三处刻意不进闸（起草与投影不被模型错误阻断）；`bootstrap` 的入参形态与双草稿内容逐字不变 |
-| `crates/core/archi/src/api/mod.rs` 的 `ApiError` | 零改动（仅 doc） | 仍封闭三值；`Element` 的 doc 补「∨ 元素根重复（见 `workspace_render`）」，MUST NOT 新增第四变体 |
+| `crates/core/archi/src/api/mod.rs` 的 `ApiError` | 换面（三值 → 四值） | 封闭四值：新增 `Syntax(String)` 承接输入 JSON 语法错；`Element` 的 doc 补「∨ 元素根重复（见 `workspace_render`）」 |
 
 #### CLI / Component: 零改动面
 

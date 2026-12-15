@@ -92,7 +92,7 @@ pub fn validate_schema(fqn: &str, text: &str) -> Result<Contract, ApiError> {
         return Err(contract::duplicate_key_error(&file, &key, offset));
     }
     let value: Value = serde_json::from_str(text).map_err(|error| {
-        ApiError::Contract(format!(
+        ApiError::Syntax(format!(
             "{file}: 不是合法 JSON：{error}——按上文行列修掉该处语法错误后重新写入"
         ))
     })?;

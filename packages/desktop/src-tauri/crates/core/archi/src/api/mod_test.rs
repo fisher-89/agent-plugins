@@ -571,13 +571,13 @@ fn load_contracts路径空元素零参与() {
     assert!(snapshot.schemas.is_empty() && snapshot.symbols.is_empty());
 }
 
-/// 异常（AC-1 / AC-5）：坏接口文件三形态（JSON 语法错 / `$id` 与文件名不符 / op 名与类型名
-/// 撞名）各一条 `Err(ApiError::Contract(..))`，文案含文件名与期望值；**MUST NOT** 返回半真
-/// 快照——`findings` 与 `artifact_check` 同源返回 `Err`。
+/// 异常（AC-1 / AC-5）：坏接口文件三形态（JSON 语法错归 `ApiError::Syntax`／`$id` 与
+/// 文件名不符 / op 名与类型名撞名归 `ApiError::Contract`），文案含文件名与期望值；
+/// **MUST NOT** 返回半真快照——`findings` 与 `artifact_check` 同源返回 `Err`。
 #[test]
 fn load_contracts坏契约即报错() {
     let fqn = "App.Backend.Infra.ArchiRuntime";
-    let cases: [(&str, String, &str); 3] = [
+    let cases: [(&str, String, &str, bool); 3] = [
         (
             "JSON 语法错",
             format!(
@@ -585,6 +585,7 @@ fn load_contracts坏契约即报错() {
                  {{}},\n  \"properties\": {{}}\n}}\n"
             ),
             "不是合法 JSON",
+            true,
         ),
         (
             "`$id` 与文件名不符",
@@ -593,6 +594,7 @@ fn load_contracts坏契约即报错() {
 "
             ),
             "App.Backend.Infra.Other.schema.json",
+            false,
         ),
         (
             "op 键与 `$defs` 键撞名",
@@ -602,10 +604,11 @@ fn load_contracts坏契约即报错() {
                 "\"run\": { \"x-function\": { \"params\": [], \"returns\": { \"type\": \"string\" } } }",
             ),
             "两个键空间必须互斥",
+            false,
         ),
     ];
 
-    for (label, source, expected) in cases {
+    for (label, source, expected, syntax) in cases {
         let temp = TempDir::new("load-broken");
         temp.write_schema(fqn, &source);
         let element = element(fqn, &["crates/infra/archi/"]);
@@ -613,19 +616,22 @@ fn load_contracts坏契约即报错() {
             Ok(snapshot) => panic!("坏接口（{label}）MUST NOT 返回 Ok：{snapshot:?}"),
             Err(error) => error,
         };
-        match &error {
-            ApiError::Contract(message) => {
-                assert!(
-                    message.contains(&paths::schema_rel(fqn).expect("合法 FQN")),
-                    "{label} 的文案含文件名：{message}"
-                );
-                assert!(
-                    message.contains(expected),
-                    "{label} 的文案点名期望值 `{expected}`：{message}"
-                );
-            }
-            other => panic!("{label} 期望 ApiError::Contract，实际：{other:?}"),
-        }
+        let message = match &error {
+            ApiError::Syntax(message) if syntax => message,
+            ApiError::Contract(message) if !syntax => message,
+            other => panic!(
+                "{label} 期望 ApiError::{}，实际：{other:?}",
+                if syntax { "Syntax" } else { "Contract" }
+            ),
+        };
+        assert!(
+            message.contains(&paths::schema_rel(fqn).expect("合法 FQN")),
+            "{label} 的文案含文件名：{message}"
+        );
+        assert!(
+            message.contains(expected),
+            "{label} 的文案点名期望值 `{expected}`：{message}"
+        );
 
         // 无半真报告：判据装配与生成预览同源停摆
         assert!(
@@ -3466,6 +3472,10 @@ fn parse_common四类坏形态各自错误并点名() {
     ];
     for (label, source, expected) in cases {
         let error = super::parse_common(source).expect_err(label);
+        assert!(
+            matches!(error, ApiError::Contract(_)),
+            "{label} 期望 Contract：{error:?}"
+        );
         let message = error.message();
         assert!(
             message.contains(expected),

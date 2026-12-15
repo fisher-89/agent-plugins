@@ -398,7 +398,7 @@ SDK 引擎 SHALL 提供专用**只读**工具 `archi_check`（不在七通用工
 - **档位分槽 + 预算策略（B 方案）**：`error` 档（`errors` / `apiErrors`）SHALL **恒全量、永不被裁剪**（能阻断归档，必须完整可见）；`warn` 档（`warnings` / `apiWarnings`）SHALL 在 `CHECK_BUDGET_BYTES = 24 * 1024` 预算内全量、超预算时**按 `kind` 聚合**为 `[{ kind, count, message, hint }]`——**聚合条目仍带 `message`**（原因不得因裁剪而丢），`hint` 为指路句（「<kind> 共 N 条（warn 档超预算已聚合）：用 `elements` / `files` 缩小范围逐条查看」），同批置 `truncated = true` 与分槽计数留痕。聚合 MUST NOT 丢原因以外的事实（`error` 档零聚合）。计数只允许出现在**被裁剪的 warn 档**上，作为指路而非常态返回。**「逐条含 `message`」的射程恰是预算内的条目**：本仓全量载荷实测 ≈45.9 KB（`apiFindings` 42,804 B + `modelWarnings` 3,127 B + `errors` 2 B，≈114 条），24 KB 内给全每条在数学上不可能——MUST NOT 以「逐条」为由抬预算到撞 `MAX_RESULT_BYTES` 50 000 B（`cap_result` 按字节盲截断会让 JSON 不可解析，正好丢掉原因，是最坏的失败模式）。
 - **档位不落线**：`ArchiApiFinding.tier` 的 `#[serde(skip)]` 语义逐字保留——分槽 SHALL 在投影层按内存态 `Report` 完成，MUST NOT 新增 DTO 字段或把 `tier` 出线；落线形态只用 `apiErrors` / `apiWarnings` 两个槽位表达档位。
 - **投影单点**：响应 SHALL 由 `sdk/archi_drift_view` 的**单一** `check_problems` 投影产出（原 `drift_summary` / `drift_entries` / `drift_files` 三函数合并），工具执行体 MUST NOT 另拼一份 JSON。
-- **错误面**：模型结构错 / 看护配置非法 / 扫描硬失败 SHALL 以 `is_error` 回灌（透传 `CheckError::message`，`Config` 文案含具体条目，如「`ignore` 第 N 条缺 `to`」），MUST NOT 返回部分结果、MUST NOT panic。
+- **错误面**：模型结构错 / 看护配置非法 / 扫描硬失败 / 输入资产语法错 SHALL 以 `is_error` 回灌（透传 `CheckError::message`，`Config` 文案含具体条目，如「`ignore` 第 N 条缺 `to`」；`Syntax` 文案含文件与解析器行列），MUST NOT 返回部分结果、MUST NOT panic。
 - **零跨调用缓存**：每次调用 SHALL 现算（沿 `archi_search` 纪律），MUST NOT 在进程内缓存报告——「重复调用成本可见」不再由 `durationMs` 承载，而由恒全仓判定的固定成本承担。
 - **只读档位**：归 `ToolTier::Read`（三档全放行），无路径参数（`tools::input_path` 恒 `None`、沙箱原样返回、写入保护零射程），零写盘。
 - **描述面读数口径**：工具描述 SHALL 与判定面同向——① 只给「问题 + 位置 + 原因」，每条都带 `message` 与 `occurrences`；② `error` 档（`errors` / `apiErrors`）能阻断归档，`warn` 档不阻断但应逐条修；③ 超大时用 `elements` / `files` 缩小范围（MUST NOT 教 agent 自己数计数位）；④ 「谁的代码 / 谁的模块」这类结构问题归 `archi_resolve`，「有多少元素 / 多少边」归 `archi_resolve.model`，本工具 MUST NOT 承载结构清单。描述 MUST NOT 再出现 `scope` / `summary` / `entries` / `files` 三档措辞与「`gate` 全 `off` 时 `unmatchedFiles` 是数百条量级的常态」一类旧口径。
@@ -952,7 +952,7 @@ archi 会话（装配层在 `SessionInjections.before_done` 置位 `ArchiPreclos
 
 #### Scenario: 判据失败不改收敛
 
-- **WHEN** 收口时架构域看护配置非法（`CheckError::Config`）或模型结构坏（`CheckError::Scan`）
+- **WHEN** 收口时架构域看护配置非法（`CheckError::Config`）、输入资产语法错（`CheckError::Syntax`）或模型结构坏（`CheckError::Scan`）
 - **THEN** 流出 `SystemNotice{subtype:"archi_preclose_skipped"}`（载荷含成因），`TurnDone{subtype:"success", is_error:false}` 照常；run 不中断、模型未被催问
 
 #### Scenario: 非 archi 会话零射程

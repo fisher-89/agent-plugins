@@ -15,7 +15,7 @@ use foundation::layout::archi_config_path;
 
 use crate::drift::report::ArchiDriftKind;
 
-use super::config::{load_config, CheckConfig, PathRule, PathRules};
+use super::config::{load_config, CheckConfig, ConfigError, PathRule, PathRules};
 
 // ---------------------------------------------------------------------------
 // 真实临时目录（本 crate 无 dev-dependency，故用 std 自建）
@@ -74,9 +74,9 @@ fn known() -> BTreeSet<String> {
         .collect()
 }
 
-/// 读配置（`known` 固定）。
+/// 读配置（`known` 固定；错误面取人读文案）。
 fn load(root: &Path) -> Result<CheckConfig, String> {
-    load_config(root, &known())
+    load_config(root, &known()).map_err(|error| error.message())
 }
 
 // ---------------------------------------------------------------------------
@@ -668,4 +668,49 @@ fn 范围开关类型形状锚() {
         1,
         "两个可关闭判据各一处"
     );
+}
+
+/// 异常分类（语法 vs 语义）：非法 JSON / 截断 ⇒ `ConfigError::Syntax`（文案含
+/// repo 相对路径与解析器行列）；未知键 / 缺 `reason` / 顶层非对象 ⇒ `ConfigError::Invalid`。
+#[test]
+fn 语法错与语义错分类可辨() {
+    for (tag, content) in [
+        ("syntax-missing-brace", "{ \"ignore\": []"),
+        ("syntax-garbage", "not json"),
+        ("syntax-empty", ""),
+    ] {
+        let temp = TempDir::new(tag);
+        temp.write_config(content);
+        let error = load_config(temp.root(), &known()).expect_err("语法错应 Err");
+        match error {
+            ConfigError::Syntax(message) => {
+                assert!(
+                    message.contains("语法错误"),
+                    "{tag} 文案点名语法错误：{message}"
+                );
+                assert!(
+                    message.contains("config.json"),
+                    "{tag} 文案含文件路径：{message}"
+                );
+            }
+            other => panic!("{tag} 期望 ConfigError::Syntax，实际：{other:?}"),
+        }
+    }
+
+    // 顶层数组 `[]` 经 serde 结构体序列形态落默认配置（既有契约），不在 Invalid 集
+    for (tag, content) in [
+        ("semantic-unknown-key", "{ \"rules\": [] }"),
+        ("semantic-top-string", "\"x\""),
+        ("semantic-null", "null"),
+    ] {
+        let temp = TempDir::new(tag);
+        temp.write_config(content);
+        let error = load_config(temp.root(), &known()).expect_err("语义错应 Err");
+        match error {
+            ConfigError::Invalid(message) => {
+                assert!(!message.is_empty(), "{tag} 文案非空：{message}");
+            }
+            other => panic!("{tag} 期望 ConfigError::Invalid，实际：{other:?}"),
+        }
+    }
 }

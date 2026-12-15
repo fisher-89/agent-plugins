@@ -48,6 +48,23 @@ fn parse_error(result: Result<Contract, ApiError>) -> String {
     }
 }
 
+/// 断言接口定义校验报语法错误并返回文案（JSON 语法 / EOF 截断）。
+fn syntax_error(result: Result<Contract, ApiError>) -> String {
+    match result {
+        Ok(_) => panic!("期望语法错误，实际 Ok"),
+        Err(ApiError::Syntax(message)) => message,
+        Err(other) => panic!("期望 ApiError::Syntax，实际：{other:?}"),
+    }
+}
+
+/// 接口定义校验的任一失败文案（两种错误变体皆收；用于只验「非空文案」的边界用例）。
+fn any_error(result: Result<Contract, ApiError>) -> String {
+    match result {
+        Ok(_) => panic!("期望错误，实际 Ok"),
+        Err(error) => error.message(),
+    }
+}
+
 /// 接口定义文本构造器：`$defs` / `properties` 两表片段直传，其余四顶层键按 FQN 补齐。
 ///
 /// 九闸用例只替换一表，其余闸保持绿——反例因此**单点归因**（例外：闸序用例刻意同时违反
@@ -207,7 +224,11 @@ fn 九闸各自独立可判() {
     ];
 
     for (label, text, expected) in cases {
-        let error = parse_error(validate_schema(FQN, &text));
+        let error = if label == "② 非法 JSON" {
+            syntax_error(validate_schema(FQN, &text))
+        } else {
+            parse_error(validate_schema(FQN, &text))
+        };
         assert!(
             error.contains(&paths::schema_rel(FQN).expect("测试 FQN 恒为合法形态")),
             "{label} 的文案点名接口文件：{error}"
@@ -267,7 +288,7 @@ fn 文本边界不panic() {
         "\u{feff}{}",
     ];
     for text in cases {
-        let error = parse_error(validate_schema(FQN, text));
+        let error = any_error(validate_schema(FQN, text));
         assert!(!error.is_empty(), "错误文案非空：{text:.20?}");
     }
 }
