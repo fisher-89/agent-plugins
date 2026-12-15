@@ -12,6 +12,7 @@ This repository is the **WPS AI desktop application** — a Tauri 2 + React app.
 - **Spec corpus scope**: `openspec/specs/` holds surviving capabilities only. Retiring an asset means deleting its specs in the same change — no empty shells, no `TBD` placeholders, no specs describing deleted code.
 - **Config schema is hand-maintained**: `src-tauri/crates/core/config/config.schema.json` is a static JSON mirror (editors consume it through the raw `$schema` URL, it is not bundled). Adding or removing a `KNOWN_KEYS` entry or a `TestFramework` variant requires updating the mirror in the same commit; the consistency tests in `crates/core/config/src/lib_test.rs` enforce both directions.
 - **Config isolation**: workspace config is read only through the `config` crate. Product `.rs` files MUST NOT contain the `config.json` filename literal (sole exception: `foundation/src/layout/mod.rs`), and `openspec` path strings go through `foundation::layout`.
+- **Release-gated file format changes**: `packages/desktop` only takes effect after it is released and users update. When a change alters the rules of a file type (format, schema, parser or validation logic), do not rewrite existing data in the same batch — ship the rule change first, and change the data in a later change, so no file is ever written under new rules while an un-updated app still reads it.
 
 ## Architecture
 
