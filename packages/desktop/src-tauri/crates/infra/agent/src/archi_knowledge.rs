@@ -1,9 +1,10 @@
-//! 架构会话知识拼装（`preamble` 的生产者，两处消费：`source = "archi"` 会话与
-//! `source = "change"` 的写权相位）：静态骨架 md（`include_str!` 编译期内嵌）+ 两处目录
+//! 架构会话知识拼装（`preamble` 的生产者，三处消费：`source = "archi"` 会话、
+//! `source = "change"` 的写权相位与 change 通用会话）：静态骨架 md（`include_str!`
+//! 编译期内嵌）+ 两处目录
 //! 路径拼成单条文本。骨架的「写两件」是**模型**写面（`archi_element` / `archi_relation`）；
 //! 工具面按可用面分层：全相位读四件（`archi_search` / `archi_detail` / `archi_resolve` /
 //! `archi_check`）+ 两格例外（`archi_trace` / `archi_contract`，限定在登记与接触面的写权
-//! 会话）+ 写两件（`archi_element` / `archi_relation`）。
+//! 会话与 change 通用会话）+ 写两件（`archi_element` / `archi_relation`）。
 //!
 //! 纪律：
 //! 1. **目录路径只从代码派生**：模型声明目录与资产目录（文档 `<叶段>.md` + 接口

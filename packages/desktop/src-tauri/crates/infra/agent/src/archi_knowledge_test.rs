@@ -179,14 +179,14 @@ fn 零结构诊断可执行词() {
 // 体量门限
 // ---------------------------------------------------------------------------
 
-/// 边界（矩阵 2 数）：骨架 8164 B ≤ 8970 B、全文 8353 B ≤ 9159 B，两值同批重冻
+/// 边界（矩阵 2 数）：骨架 8187 B ≤ 8970 B、全文 8376 B ≤ 9159 B，两值同批重冻
 /// （抬锚须显式豁免并同批更新四数）。
 #[test]
 fn 骨架与全文双门限冻结() {
     let skeleton_bytes = lf_bytes(skeleton().trim_end());
     assert_eq!(
-        skeleton_bytes, 8164,
-        "骨架体量实测 8164 B（LF 归一，换面后重冻）已冻结；抬锚须显式豁免并同批\
+        skeleton_bytes, 8187,
+        "骨架体量实测 8187 B（LF 归一，换面后重冻）已冻结；抬锚须显式豁免并同批\
          更新本值与全文锚"
     );
     assert!(
@@ -196,8 +196,8 @@ fn 骨架与全文双门限冻结() {
 
     let full_bytes = lf_bytes(&text());
     assert_eq!(
-        full_bytes, 8353,
-        "全文体量实测 8353 B（LF 归一，骨架 8164 + 派生段 189）已冻结；抬锚须显式豁免并同批\
+        full_bytes, 8376,
+        "全文体量实测 8376 B（LF 归一，骨架 8187 + 派生段 189）已冻结；抬锚须显式豁免并同批\
          更新本值与骨架锚"
     );
     assert!(
@@ -420,7 +420,7 @@ fn 知识面零旧立场() {
         "两件例外工具只在「两格例外」句出现（不与读件并列）"
     );
     assert!(
-        source.contains("只在登记与接触面的写权会话下发"),
+        source.contains("只在登记与接触面的写权会话与 change 通用会话下发"),
         "两格例外带会话限定（不当成全相位可用）"
     );
 }
@@ -641,8 +641,8 @@ fn 判据面事实不进骨架() {
 }
 
 /// 回归（体量与文案随动）：测试模块头写「骨架 ≤ 8970 B / 全文 ≤ 9159 B」，测试 doc 写
-/// 「抬锚须显式豁免并同批更新四数」；两处 `assert_eq!` 失败文案写死重冻后的实测值（8164 /
-/// 8353）；退役阈值与旧实测值零残留（产品模块零旧门限）。
+/// 「抬锚须显式豁免并同批更新四数」；两处 `assert_eq!` 失败文案写死重冻后的实测值（8187 /
+/// 8376）；退役阈值与旧实测值零残留（产品模块零旧门限）。
 #[test]
 fn 体量门限文案随动() {
     let tests = include_str!("archi_knowledge_test.rs");
@@ -655,7 +655,7 @@ fn 体量门限文案随动() {
         "测试 doc 写抬锚纪律"
     );
     assert!(
-        tests.contains("8164") && tests.contains("8353"),
+        tests.contains("8187") && tests.contains("8376"),
         "两条 assert_eq! 失败文案写死重冻后的实测值"
     );
 
@@ -712,7 +712,8 @@ fn 生成物指路换句在场且位次不变() {
         .find(|sentence| sentence.contains("生成物重生成"))
         .unwrap_or_else(|| panic!("生成物句未落在任何句子：{source}"));
     assert!(
-        sentence.contains("两格例外") && sentence.contains("登记与接触面的写权会话"),
+        sentence.contains("两格例外")
+            && sentence.contains("登记与接触面的写权会话与 change 通用会话"),
         "与「两格例外」同句且带会话限定：{sentence}"
     );
     assert!(
@@ -777,17 +778,17 @@ fn 生成物指路零死指代且契约不被说成生成物() {
 }
 
 // ---------------------------------------------------------------------------
-// 本次：知识文本扩写（`mutates` + 内部定义），门限随实测同步（余量 806 B）
+// 本次：知识文本扩写（`mutates` + 内部定义），门限随实测同步（余量 783 B）
 // ---------------------------------------------------------------------------
 
 /// 正向：骨架字节数按 LF 归一后 `<= 8970`、全文 `<= 9159`；两处**精确断言**按实测值重冻
-/// （门限随实测同步）：实测 8164 / 8353（派生段恒 189 B；门限留 806 B 余量）。
+/// （门限随实测同步）：实测 8187 / 8376（派生段恒 189 B；门限留 783 B 余量）。
 #[test]
 fn 体量冻结重冻实测值与门限一致() {
     let skeleton_bytes = lf_bytes(skeleton().trim_end());
     let full_bytes = lf_bytes(&text());
-    assert_eq!(skeleton_bytes, 8164, "骨架实测值重冻为 8164 B");
-    assert_eq!(full_bytes, 8353, "全文实测值重冻为 8353 B");
+    assert_eq!(skeleton_bytes, 8187, "骨架实测值重冻为 8187 B");
+    assert_eq!(full_bytes, 8376, "全文实测值重冻为 8376 B");
     assert_eq!(
         full_bytes - skeleton_bytes,
         189,
@@ -805,7 +806,7 @@ fn 体量冻结派生段追加且行尾归一() {
     let head = skeleton().trim_end();
     assert!(full.starts_with(head), "全文以骨架 trim_end 起手");
     assert!(full.len() > head.len(), "派生段确为追加");
-    assert_eq!(lf_bytes(&full), 8353, "全文按 LF 归一的体量与冻结值一致");
+    assert_eq!(lf_bytes(&full), 8376, "全文按 LF 归一的体量与冻结值一致");
 
     // CRLF 检出等价：同一文本的 CRLF 形态归一后与 LF 形态同值
     let crlf = skeleton().replace('\n', "\r\n");
@@ -826,7 +827,7 @@ fn 体量冻结超限文案如实且结构未动() {
         "超限断言文案如实报门限值"
     );
     assert!(
-        tests.contains("骨架体量实测 8164 B") && tests.contains("全文体量实测 8353 B"),
+        tests.contains("骨架体量实测 8187 B") && tests.contains("全文体量实测 8376 B"),
         "重冻实测值写进失败文案"
     );
 
@@ -1181,7 +1182,7 @@ fn 工具面按可用面分层且零读五件() {
         "例外句恰两格：{exception_sentence}"
     );
     assert!(
-        exception_sentence.contains("登记与接触面的写权会话"),
+        exception_sentence.contains("登记与接触面的写权会话与 change 通用会话"),
         "例外句带会话限定：{exception_sentence}"
     );
 

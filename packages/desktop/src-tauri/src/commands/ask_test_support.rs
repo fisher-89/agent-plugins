@@ -15,14 +15,35 @@ pub(crate) struct AskScriptedProvider {
 impl AskScriptedProvider {
     /// 起桩：首个请求回 `ask_user_question` 调用，其后恒回收口流。
     pub(crate) fn new(tag: &str, question: &str, options: &[&str]) -> Self {
+        Self::spawn(
+            tag,
+            sse_ask_body(question, options),
+            sse_stop_body("已按你的选择继续"),
+        )
+    }
+
+    /// 起桩：首个请求回指定工具调用（工具名 + 参数），其后恒回收口流。
+    pub(crate) fn tool_call(
+        tag: &str,
+        tool_call_id: &str,
+        tool_name: &str,
+        arguments: serde_json::Value,
+    ) -> Self {
+        Self::spawn(
+            tag,
+            sse_tool_call_body(tool_call_id, tool_name, arguments),
+            sse_stop_body("已收口"),
+        )
+    }
+
+    fn spawn(tag: &str, first_stream: String, stop_stream: String) -> Self {
         use std::io::{BufRead, BufReader, Write};
         use std::net::TcpListener;
 
         let listener = TcpListener::bind("127.0.0.1:0").expect("绑定回环端口失败");
         let port = listener.local_addr().expect("取本地地址失败").port();
         listener.set_nonblocking(true).expect("置非阻塞失败");
-        let ask_stream = sse_ask_body(question, options);
-        let stop_stream = sse_stop_body("已按你的选择继续");
+        let ask_stream = first_stream;
         let shutdown = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let state_shutdown = Arc::clone(&shutdown);
         std::thread::Builder::new()
@@ -131,6 +152,36 @@ fn sse_ask_body(question: &str, options: &[&str]) -> String {
     })));
     body.push_str(&sse_line(serde_json::json!({
         "id": "chatcmpl-ask",
+        "object": "chat.completion.chunk",
+        "choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}],
+    })));
+    body.push_str("data: [DONE]\n\n");
+    body
+}
+
+/// 「调任意工具」的一整段流（工具名 + 完整参数单块）。
+fn sse_tool_call_body(tool_call_id: &str, tool_name: &str, arguments: serde_json::Value) -> String {
+    let mut body = String::new();
+    body.push_str(&sse_line(serde_json::json!({
+        "id": "chatcmpl-tool",
+        "object": "chat.completion.chunk",
+        "choices": [{
+            "index": 0,
+            "delta": {
+                "tool_calls": [{
+                    "index": 0,
+                    "id": tool_call_id,
+                    "type": "function",
+                    "function": {
+                        "name": tool_name,
+                        "arguments": arguments.to_string(),
+                    },
+                }],
+            },
+        }],
+    })));
+    body.push_str(&sse_line(serde_json::json!({
+        "id": "chatcmpl-tool",
         "object": "chat.completion.chunk",
         "choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}],
     })));

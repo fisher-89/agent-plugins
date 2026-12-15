@@ -28,6 +28,33 @@ const ARCHI_SOURCE: &str = "archi";
 /// 前端 `use-config-chat` 的 `CONFIG_CHAT_SOURCE` 三处同字面量，改动需同步。
 const CONFIG_SOURCE: &str = "config";
 
+/// 全套 archi 工具名（archi 来源臂与 change 通用会话共用；序 = 下发序）。
+/// 单点书写：工具名清单只在这里出现一次，两类会话臂共享同一组名字。
+fn push_full_archi_tools(names: &mut Vec<&'static str>) {
+    names.push(mount::ARCHI_DETAIL_TOOL);
+    names.push(mount::ARCHI_SEARCH_TOOL);
+    names.push(mount::ARCHI_RESOLVE_TOOL);
+    names.push(mount::ARCHI_TRACE_TOOL);
+    names.push(mount::ARCHI_CHECK_TOOL);
+    names.push(mount::ARCHI_CONTRACT_TOOL);
+    names.push(mount::ARCHI_ELEMENT_TOOL);
+    names.push(mount::ARCHI_RELATION_TOOL);
+}
+
+/// change 通用会话判据：`source = "change"` 且 `source_ref` 为**单段非空**
+/// change id（不含 `/`、无首尾空白）。流程会话的四段定式
+/// `{change_id}/{phase}/{role}/{attempt}` 与畸形多段串均落空；与
+/// [`change_phase_role`] 二分、互斥。
+fn is_change_chat(provenance: &SessionProvenance) -> bool {
+    if provenance.source != CHANGE_SOURCE {
+        return false;
+    }
+    let Some(reference) = provenance.source_ref.as_deref() else {
+        return false;
+    };
+    !reference.is_empty() && reference.trim() == reference && !reference.contains('/')
+}
+
 /// 会话注入面装配（生产路径：explore 臂 + archi 臂 + config 臂 + change 臂），四臂全产
 /// **工具名字清单**，`finish` 位独立按 `role` 置位（与矩阵解耦——决策会话恒
 /// 不命中矩阵，收口档位不得随矩阵 `None` 一并丢）：
@@ -39,11 +66,14 @@ const CONFIG_SOURCE: &str = "config";
 /// - `config` 来源 = 六工具名（只读探测面 + 唯一提案出口，**无** `write` / `edit`、
 ///   无 db 工具）+ 配置协议知识 preamble + `ask = Generic` + `finish = None`；该臂以
 ///   `source` 判定，不进 `source_ref` 相位解析；
-/// - `change` 来源按 `source_ref` 尾三段解析 `(phase, role)` 查 archi 工具面
-///   矩阵，命中即把勾选名并入七工具名清单，**矩阵之后恒 push `db_tables` /
-///   `db_query` 两名**（不分 phase / 不分矩阵命中，与 `ask` 位恒 `Flow` 同构）；
-///   `preamble` 位与写权**同源**：`model_write_lock(provenance).is_none()` ⇒ 同一份架构
-///   会话知识，否则 `None`（单一判据，MUST NOT 另立一份矩阵命中判定）；
+/// - `change` 来源分两支：**通用会话臂**（`source_ref` 为单段非空 change id）装配
+///   七工具名与八 archi 名、两 DB 名与架构会话知识 preamble，写权不挂锁（archi 工具
+///   与 `write` / `edit` 的落点都是会话 cwd = worktree 执行根）；**流程相位臂**按
+///   `source_ref` 尾三段解析 `(phase, role)` 查 archi 工具面矩阵，命中即把勾选名并入
+///   七工具名清单，**矩阵之后恒 push `db_tables` / `db_query` 两名**，不分 phase /
+///   不分矩阵命中，与 `ask` 位恒 `Flow` 同构；
+/// - `change` 臂的 `preamble` 位与写权**同源**：`model_write_lock(provenance).is_none()`
+///   ⇒ 同一份架构会话知识，否则 `None`（单一判据，MUST NOT 另立一份矩阵命中判定）；
 /// - 其余来源（**非 change、非 config** 的 debug 等）显式构造 `tools = None`（内建
 ///   七件）+ 零 archi 工具 + `ask = Some(Generic)`——MUST NOT 以默认构造兜底（默认值
 ///   的 `ask = None` 即静默禁用，通用会话会失去 ask）。
@@ -87,14 +117,7 @@ fn assemble_injections(provenance: &SessionProvenance) -> Result<agent::SessionI
     }
     if provenance.source == ARCHI_SOURCE {
         let mut names: Vec<&'static str> = mount::builtin().to_vec();
-        names.push(mount::ARCHI_DETAIL_TOOL);
-        names.push(mount::ARCHI_SEARCH_TOOL);
-        names.push(mount::ARCHI_RESOLVE_TOOL);
-        names.push(mount::ARCHI_TRACE_TOOL);
-        names.push(mount::ARCHI_CHECK_TOOL);
-        names.push(mount::ARCHI_CONTRACT_TOOL);
-        names.push(mount::ARCHI_ELEMENT_TOOL);
-        names.push(mount::ARCHI_RELATION_TOOL);
+        push_full_archi_tools(&mut names);
         // 知识为尽力增强项：拼装失败（`None`）只丢 preamble 位，工具面与收口前
         // 自检装配（`before_done` 档位）不受影响
         return injected(
@@ -140,7 +163,10 @@ fn assemble_injections(provenance: &SessionProvenance) -> Result<agent::SessionI
     }
     let mut names: Vec<&'static str> = mount::builtin().to_vec();
     let phase_role = change_phase_role(provenance.source_ref.as_deref().unwrap_or(""));
-    if let Some((phase, role)) = phase_role {
+    let chat = is_change_chat(provenance);
+    if chat {
+        push_full_archi_tools(&mut names);
+    } else if let Some((phase, role)) = phase_role {
         if let Some(selected) = archi_matrix(phase, role) {
             names.extend(selected);
         }
@@ -298,10 +324,14 @@ fn archi_matrix(phase: &str, role: &str) -> Option<Vec<&'static str>> {
 /// 模型与契约写权的装配单点（相位锁）：`None` = 不挂锁（允许写模型与契约资产），
 /// `Some(两条)` = 挂会话级禁区规则（模型声明目录 + 契约资产目录，两串模板各自单源）。
 ///
-/// 政策：可写 ⟺ 架构页会话（`source = "archi"`） ∨ (`source = "change"` ∧
+/// 政策：可写 ⟺ 架构页会话（`source = "archi"`） ∨ change 通用会话
+/// （`source = "change"` ∧ 单段 change id `source_ref`） ∨ (`source = "change"` ∧
 /// `(phase, role) = (proposal|dev-design|code-analyze, executor)`)。其余一切锁定——含
 /// `dev-design/evaluator` 与 `explore` / `debug`。fail-closed 方向：畸形
 /// `source_ref` / 未知 phase / 非 change 来源一律挂锁。
+///
+/// change 通用会话的写入面由会话 cwd（worktree 执行根）约束，不挂相位锁也不触主仓
+/// 基线——archi 工具与 `write` / `edit` 共用同一执行根。
 ///
 /// `code-analyze` 是 test-only 工作流无 `dev-design` 时的契约作者（逆向测绘既有实现并
 /// 维护接口协议）；它与 `proposal` / `dev-design` 同权，不因相位名不同而收窄。
@@ -317,6 +347,9 @@ fn archi_matrix(phase: &str, role: &str) -> Option<Vec<&'static str>> {
 /// （「MUST NOT 手改」已足够；生成物由 `archi_contract` 写，配置不是模型也不是契约）。
 fn model_write_lock(provenance: &SessionProvenance) -> Option<Vec<agent::SessionProtectRule>> {
     if provenance.source == ARCHI_SOURCE {
+        return None;
+    }
+    if is_change_chat(provenance) {
         return None;
     }
     if provenance.source == CHANGE_SOURCE {

@@ -2,7 +2,7 @@
 
 ## Purpose
 
-定义 change 详情页左栏**通用 Agent 面板**的能力边界：面板骨架与分栏并排形态、会话归属（`source = "change"` + change id 两段 `source_ref`）与新会话 / 历史会话语义、change 环境边界（worktree 作会话 cwd、store 身份恒为 workspace root）、以及「可发送 / 可开新会话 / 可切历史」的单一判据矩阵。面板本身不实现对话渲染——一律经 desktop-agent-chat-infra 的会话级统一组件注入形态渲染，后端经 desktop-agent-execution 的命令面（`agent_start` 的 `cwd` 位与本能力新增的 chat 清单薄包装）承载。
+定义 change 详情页左栏**通用 Agent 面板**的能力边界：面板骨架与分栏并排形态、会话归属（`source = "change"` + change id 单段 `source_ref`）与新会话 / 历史会话语义、change 环境边界（worktree 作会话 cwd、store 身份恒为 workspace root）、以及「可发送 / 可开新会话 / 可切历史」的单一判据矩阵。面板本身不实现对话渲染——一律经 desktop-agent-chat-infra 的会话级统一组件注入形态渲染，后端经 desktop-agent-execution 的命令面（`agent_start` 的 `cwd` 位与本能力新增的 chat 清单薄包装）承载。
 
 ## Requirements
 
@@ -38,7 +38,7 @@ change 详情 SHALL 在**左栏**提供常驻的通用 Agent 面板，与右侧�
 
 ### Requirement: change 会话归属与新会话 / 历史会话
 
-面板的会话 SHALL 以 `source = "change"`、`source_ref = <change id>`（两段形态，与 change 流程会话的四段 `{changeId}/{phase}/{role}/{attempt}` 互不相交）写入会话归属；列表读取 SHALL 经专用薄命令，选中后 SHALL 一律以 `sessionId` 直查重放：
+面板的会话 SHALL 以 `source = "change"`、`source_ref = <change id>`（单段形态，与 change 流程会话的四段 `{changeId}/{phase}/{role}/{attempt}` 互不相交）写入会话归属；列表读取 SHALL 经专用薄命令，选中后 SHALL 一律以 `sessionId` 直查重放：
 
 - **写侧归属**：发送 SHALL 携带 `source = "change"` 与 `source_ref = <change id>`（前端会话参数面透传，MUST NOT 恒为 null）；`cwd` SHALL 同路透传（见「change 环境边界」）。
 - **读侧清单**：命令面 SHALL 提供 `list_change_chat_sessions(root, id, offset, limit) -> SessionPage` 薄包装（等价 `session_query(source="change", source_ref=<id>)` 的分页清单，`source` 词常量收在命令层）；blank root SHALL 返回空页；面板 MUST NOT 自行拼装 `source` / `source_ref` 字符串或直调通用清单命令以隐式过滤。
@@ -85,13 +85,18 @@ change 详情 SHALL 在**左栏**提供常驻的通用 Agent 面板，与右侧�
 - **cwd 派生**：`detail.execRoot` 非 null 时 SHALL 以该绝对路径为 cwd（workspace root 为仓库子目录时的执行面）；`execRoot` 为 null 且 `worktree` 非 null（根 workspace）时 SHALL 以 `worktree` 为 cwd；两者皆 null（legacy 记录）SHALL 回落 workspace root。cwd SHALL 只进会话 cwd 面（工具路径沙箱根 / bash `current_dir` / `AGENT.md` 与前置注入的读取根——该文件在会话首轮快照拍存时读取一次，见 `desktop-agent-execution`「会话系统提示词快照的拍存与续轮复用」），**store 寻址 SHALL 恒为 workspace root**（双 root 不变量，与 change 流程同构）。
 - **存在性策略**：归档 change（worktree 已被 Cleanup 移除）SHALL 以只读态处理（见「禁发与只读状态矩阵」），MUST NOT 因 cwd 缺失向用户抛发起点 `Err`；非归档 change 的 cwd 缺失 SHALL 由命令层 `is_dir` 探测显式 `Err`（文案含路径），MUST NOT 让失败深埋进引擎工具调用。
 - **提示面**：执行根 SHALL 由 change 详情头的信息面可见（`execRoot` 非空时两行：落位目录 + 执行根；`execRoot` 为 null 时落位目录一行即执行根，见 desktop-change-worktree「worktree 路径 UI 可见性」）；面板内 MUST NOT 再复制一条执行根文案行（避免与详情头重复）。沙箱根收缩（看不到主工作区未提交改动）属既定边界，MUST NOT 以文案承诺跨根可读。
-- **范围**：本变更只落 cwd 层——工具面 SHALL 按注入面单源装配（`desktop-agent-execution`「会话级工具面注入与 explore 笔记工具」：default 七工具 + 矩阵勾选的 archi 工具 + 恒在的 ask / 只读 DB 工具两件 `db_tables` / `db_query`），MUST NOT 为 change 来源新设只读工具集 / 新 `SessionToolset` 变体，提示词前导（stance 模板）显式不在本变更内。
+- **范围**：本变更只落 cwd 层——工具面 SHALL 按注入面单源装配（`desktop-agent-execution`「会话级工具面注入与 explore 笔记工具」：default 七工具 + 矩阵勾选的 archi 工具 + 恒在的 ask / 只读 DB 工具两件 `db_tables` / `db_query`；change 通用会话分支（单段 `source_ref`）另注入全套 archi 工具与架构会话知识、且不挂相位锁，读写落点为会话 cwd = worktree 执行根），MUST NOT 为 change 来源新设只读工具集 / 新 `SessionToolset` 变体，提示词前导（stance 模板）显式不在本变更内。
 - **续话一致性留痕**：cwd 不落会话配置快照，故非来源侧（如调试页按 `change` 筛选）续话不会携带 cwd——来源侧 SHALL 恒显式传 cwd；按归属反查 worktree 的隐式兜底为已知缺口，MUST NOT 在本变更内隐式实现。
 
 #### Scenario: 会话跑在执行根内
 
 - **WHEN** 在带 worktree 的非归档 change 面板中发起一轮包含路径读取的对话
 - **THEN** 该轮工具路径解析与 bash `current_dir` 均在执行根内（沙箱根 = cwd 可验），且会话行落在 workspace root 所属库（workspace 侧清单可查、未新生第二个 workspace 库）
+
+#### Scenario: 架构读写落在 worktree 不触主仓基线
+
+- **WHEN** 在带 worktree 的非归档 change 面板中发起一轮调用 `archi_element`（写）与 `archi_detail`（读）的对话
+- **THEN** 写落点为会话 cwd（worktree 执行根）内的模型声明文件，读也取 worktree 执行根内模型；主仓基线同路径文件逐字节不变、不被读取
 
 #### Scenario: 子目录 workspace 的 cwd 落执行根
 
@@ -111,7 +116,7 @@ change 详情 SHALL 在**左栏**提供常驻的通用 Agent 面板，与右侧�
 #### Scenario: 工具面按单源装配且提示词面不扩
 
 - **WHEN** 审查 change 来源会话的工具面装配
-- **THEN** 注入面按 `desktop-agent-execution` 的名字清单单源装配（default 七工具 + 矩阵命中的 archi 工具 + 恒在的 `ask_user_question` 与只读 DB 工具两件；无 change 专属工具集分支、无新 `SessionToolset` 变体），首轮提示词无 change 环境前导模板插入
+- **THEN** 注入面按 `desktop-agent-execution` 的名字清单单源装配（change 通用会话分支：七内建 + 八 archi 工具 + 两 DB 工具 + 架构会话知识，不挂相位锁；流程相位：default 七工具 + 矩阵命中的 archi 工具 + 恒在的 `ask_user_question` 与只读 DB 工具两件；无 change 专属工具集分支、无新 `SessionToolset` 变体），首轮提示词无 change 环境前导模板插入
 
 ### Requirement: 禁发与只读状态矩阵
 

@@ -5244,3 +5244,170 @@ fn session_tool_surface命令签名与出线类型() {
     }
     let _ = assert_surface_type;
 }
+
+// ---------------------------------------------------------------------------
+// change 通用会话读写 archi：落点 = 会话 cwd（worktree 执行根），不触主仓基线
+// ---------------------------------------------------------------------------
+
+/// 写一份工作区模型声明（`<root>/.dev-team/architecture/graph/model/01-core.toml`）。
+fn write_archi_model(root: &std::path::Path, summary: &str) {
+    let dir = foundation::layout::archi_graph_model_dir(root);
+    fs::create_dir_all(&dir).expect("创建模型目录失败");
+    let content = format!(
+        "# core\n[element.\"App\"]\nkind = \"package\"\n\n[element.\"App.Auth\"]\nkind = \"module\"\nsummary = \"{summary}\"\n"
+    );
+    fs::write(dir.join("01-core.toml"), content).expect("写模型文件失败");
+}
+
+fn read_archi_model(root: &std::path::Path) -> String {
+    let path = foundation::layout::archi_graph_model_dir(root).join("01-core.toml");
+    fs::read_to_string(&path).expect("读模型文件失败")
+}
+
+/// 正向（写半边）：change 通用会话（`source = "change"` + 单段 change id，`cwd` =
+/// worktree）调用 `archi_element` 改模型 → 落点 = 会话 cwd（worktree）内模型文件；
+/// 主仓基线同路径文件逐字节不变。
+#[tokio::test]
+async fn change通用会话archi_element写入落worktree不触主仓基线() {
+    let env = Env::new("change-chat-archi-write");
+    let app = app_with_stores(&env);
+    let stores = app.state::<WorkspaceStores>();
+    let root = env.root_of("alpha");
+    let main_root = std::path::Path::new(&root);
+    let worktree = env.ws("worktree");
+    write_archi_model(main_root, "主仓基线摘要");
+    write_archi_model(&worktree, "worktree 旧摘要");
+    let main_before = read_archi_model(main_root);
+
+    let provider = crate::commands::ask_test_support::AskScriptedProvider::tool_call(
+        "chat-archi-write",
+        "tu_chat_archi_write",
+        "archi_element",
+        serde_json::json!({
+            "action": "upsert",
+            "element": "App.Auth",
+            "summary": "worktree 新摘要"
+        }),
+    );
+    let provider_id = seed_provider(
+        stores.inner(),
+        "chat archi 写供应",
+        "sk-test",
+        &provider.base_url,
+        "m-high",
+    );
+    seed_sdk_default(stores.inner(), &root, "chat archi 写实例", provider_id);
+
+    let (channel, captured) = capturing_channel();
+    let summary = agent_start_with(
+        app.handle().clone(),
+        channel,
+        root.clone(),
+        "改一下 App.Auth 摘要".to_owned(),
+        AgentPermissionMode::BypassPermissions,
+        None,
+        Some("change".to_owned()),
+        Some(CHAT_CHANGE_ID.to_owned()),
+        None,
+        Some(worktree.to_string_lossy().into_owned()),
+    )
+    .await
+    .expect("受理");
+
+    let terminal = wait_for_record(&captured).await;
+    assert_eq!(
+        terminal["record"]["status"],
+        serde_json::json!("completed"),
+        "工具调用后同 turn 收口"
+    );
+
+    let transcript = agent_session_transcript(
+        app.state::<WorkspaceStores>(),
+        root.clone(),
+        summary.session_id.clone(),
+    )
+    .expect("转录查询应成功");
+    let (content, is_error) =
+        crate::commands::ask_test_support::tool_result_in(&transcript, "tu_chat_archi_write")
+            .expect("该调用有配对结果");
+    assert!(!is_error, "change 通用会话 archi_element 应成功: {content}");
+    let payload: serde_json::Value = serde_json::from_str(&content).expect("结果为 JSON 串");
+    assert_eq!(payload["action"], serde_json::json!("upsert"));
+
+    assert!(
+        read_archi_model(&worktree).contains("worktree 新摘要"),
+        "写入落在 worktree 内模型文件"
+    );
+    assert_eq!(
+        read_archi_model(main_root),
+        main_before,
+        "主仓基线模型文件逐字节不变"
+    );
+}
+
+/// 正向（读半边）：同一 `source = "change"` + 单段 change id + `cwd = worktree` 调用
+/// `archi_detail` → 读到的是 worktree 内模型摘要，不是主仓基线。
+#[tokio::test]
+async fn change通用会话archi_detail读worktree模型而非主仓基线() {
+    let env = Env::new("change-chat-archi-read");
+    let app = app_with_stores(&env);
+    let stores = app.state::<WorkspaceStores>();
+    let root = env.root_of("alpha");
+    let main_root = std::path::Path::new(&root);
+    let worktree = env.ws("worktree");
+    write_archi_model(main_root, "主仓基线摘要");
+    write_archi_model(&worktree, "worktree 在读摘要");
+
+    let provider = crate::commands::ask_test_support::AskScriptedProvider::tool_call(
+        "chat-archi-read",
+        "tu_chat_archi_read",
+        "archi_detail",
+        serde_json::json!({ "element": "App.Auth" }),
+    );
+    let provider_id = seed_provider(
+        stores.inner(),
+        "chat archi 读供应",
+        "sk-test",
+        &provider.base_url,
+        "m-high",
+    );
+    seed_sdk_default(stores.inner(), &root, "chat archi 读实例", provider_id);
+
+    let (channel, captured) = capturing_channel();
+    let summary = agent_start_with(
+        app.handle().clone(),
+        channel,
+        root.clone(),
+        "看一下 App.Auth".to_owned(),
+        AgentPermissionMode::BypassPermissions,
+        None,
+        Some("change".to_owned()),
+        Some(CHAT_CHANGE_ID.to_owned()),
+        None,
+        Some(worktree.to_string_lossy().into_owned()),
+    )
+    .await
+    .expect("受理");
+
+    let terminal = wait_for_record(&captured).await;
+    assert_eq!(terminal["record"]["status"], serde_json::json!("completed"));
+
+    let transcript = agent_session_transcript(
+        app.state::<WorkspaceStores>(),
+        root,
+        summary.session_id.clone(),
+    )
+    .expect("转录查询应成功");
+    let (content, is_error) =
+        crate::commands::ask_test_support::tool_result_in(&transcript, "tu_chat_archi_read")
+            .expect("该调用有配对结果");
+    assert!(!is_error, "change 通用会话 archi_detail 应成功: {content}");
+    assert!(
+        content.contains("worktree 在读摘要"),
+        "读到 worktree 内模型摘要: {content}"
+    );
+    assert!(
+        !content.contains("主仓基线摘要"),
+        "不读主仓基线模型: {content}"
+    );
+}

@@ -45,7 +45,7 @@ TOML 答拓扑：谁在谁的里面、谁依赖谁。schema（唯一凭据）答
 **探索顺序**：文件 / 目录 / 一把锚点 → `archi_resolve`；已知模块 → `archi_detail`；追依赖 / 影响面 → `archi_trace`；哪里违反判据 → `archi_check`；契约产物（起草 / 重生成）→ `archi_contract`。
 **读法**：接口看键名即定义，不必整读；文档正文必须整读，MUST NOT 用 grep / offset 拼凑。
 
-两格例外：`archi_trace`（多跳 / 子树聚合）与 `archi_contract`（`bootstrap` 双草稿 / `generate` 生成物重生成）只在登记与接触面的写权会话下发；本会话未下发者即不属本相位，MUST NOT 调用。
+两格例外：`archi_trace`（多跳 / 子树聚合）与 `archi_contract`（`bootstrap` 双草稿 / `generate` 生成物重生成）只在登记与接触面的写权会话与 change 通用会话下发；本会话未下发者即不属本相位，MUST NOT 调用。
 **可用性**：工具面以本会话实际下发为准——未下发的工具不属本会话。
 
 **生成物**：`.i.rs` / `.i.ts` 由接口定义渲染、落在入口同级，`archi_contract(action = "generate")` 统一写，MUST NOT 手改生成物。

@@ -7887,6 +7887,7 @@ const SURFACE_MATRIX: &[(&str, Option<&str>)] = &[
     ("change", Some("chg/code-review/evaluator/1")),
     ("change", Some("chg/acceptance/executor/1")),
     ("change", Some("chg/acceptance/evaluator/1")),
+    ("change", Some("0199a2f0-chat-0001-000000000001")),
 ];
 
 /// `tool_surface` 入参形态底座。
@@ -8523,4 +8524,100 @@ fn tool_surface_定义位置锚_在assemble_injections之后且既有装配面�
         }
     }
     assert_eq!(matched, 9, "矩阵恰九行命中（既有回归锚）");
+}
+
+// ===========================================================================
+// change 通用会话：全套 archi 工具 + 知识 preamble + 写权不挂锁
+// ===========================================================================
+
+/// 正向：change 通用会话（`source = "change"` 且单段非空 `source_ref`）装配为
+/// 七内建 + 八 archi 名 + 两 DB 名、`preamble = knowledge()`、`ask = Flow`、
+/// `finish = None`、`protect = None`、`before_done = None`。
+#[test]
+fn change通用会话臂下发全套archi且不挂锁() {
+    let injections = injections_of("change", Some("0199a2f0-chat-0001-000000000001"));
+    let mut expected = seven();
+    expected.extend(archi_names().iter().map(|name| (*name).to_owned()));
+    expected.push(DB_TABLES_TOOL.to_owned());
+    expected.push(DB_QUERY_TOOL.to_owned());
+    assert_eq!(
+        injections.tools,
+        Some(expected),
+        "change 通用会话名字清单 = 七内建 + 八 archi 名 + 两 DB 名"
+    );
+    assert_eq!(
+        injections.preamble,
+        crate::archi_knowledge::knowledge(),
+        "preamble 与 archi 臂同一份架构会话知识"
+    );
+    assert_eq!(injections.ask, Some(agent::AskMode::Flow), "ask 恒 Flow");
+    assert_eq!(injections.finish, None, "通用会话无收口档位");
+    assert!(injections.protect.is_none(), "change 通用会话不挂相位锁");
+    assert_eq!(injections.before_done, None, "通用会话不装配收口前自检");
+}
+
+/// 异常：单段判据带边界——空串 / 首尾空白 / 多段（两段或四段畸形）仍 fail-closed：
+/// 零 archi 工具且挂锁；两段非空（无 attempt 数字段）不误判为通用会话。
+#[test]
+fn change通用会话判据边界() {
+    for source_ref in [
+        None,
+        Some(""),
+        Some("   "),
+        Some(" chg"),
+        Some("chg "),
+        Some("a/b"),
+    ] {
+        let injections = injections_of("change", source_ref);
+        assert_eq!(
+            injections.tools,
+            Some(change_arm()),
+            "source_ref {source_ref:?} 仍零 archi 工具"
+        );
+        assert!(
+            injections.preamble.is_none(),
+            "source_ref {source_ref:?} 无知识 preamble"
+        );
+        assert!(
+            injections.protect.is_some(),
+            "source_ref {source_ref:?} 仍挂锁"
+        );
+    }
+}
+
+/// 边界：change 通用会话在保护闸面放行——`write` / `edit` 与其 `archi_element` /
+/// `archi_relation` 写臂都不被相位锁拦截（落点由会话 cwd = worktree 约束）。
+#[test]
+fn change通用会话写模型与契约不被相位锁拒() {
+    let injections = injections_of("change", Some("0199a2f0-chat-0001-000000000001"));
+    let rules =
+        crate::sdk::protect::ProtectRules::load(None).with_session(injections.protect.clone());
+    let root = std::path::Path::new("/repo");
+    for relative in [
+        format!(
+            "{}/01-core.toml",
+            foundation::layout::archi_graph_model_rel_dir()
+        ),
+        format!(
+            "{}/App/Auth.schema.json",
+            foundation::layout::archi_models_rel_dir()
+        ),
+    ] {
+        let path = format!("/repo/{relative}");
+        assert!(
+            rules
+                .evaluate("write", &serde_json::json!({ "path": path }), root)
+                .is_none(),
+            "change 通用会话写 {relative} 应放行（不挂相位锁）"
+        );
+        assert!(
+            rules
+                .evaluate_target(
+                    crate::sdk::mount::ARCHI_ELEMENT_TOOL,
+                    std::path::Path::new(&path)
+                )
+                .is_none(),
+            "change 通用会话 archi_element 落 {relative} 应放行"
+        );
+    }
 }

@@ -43,7 +43,7 @@
 #### Scenario: 归属写入可查且互不相撞
 
 - **WHEN** 在配置页发出首轮对话并收口
-- **THEN** 该会话在库内 `source = "config"`、`source_ref = null`；`list_config_chat_sessions` 返回该会话，而同 workspace 的 archi 会话（`source = "archi"`）、change chat 会话（`source = "change"`、两段 `source_ref`）与 change 流程会话（四段 `source_ref`）一条都不出现
+- **THEN** 该会话在库内 `source = "config"`、`source_ref = null`；`list_config_chat_sessions` 返回该会话，而同 workspace 的 archi 会话（`source = "archi"`）、change chat 会话（`source = "change"`、单段 `source_ref`）与 change 流程会话（四段 `source_ref`）一条都不出现
 
 #### Scenario: 空态首发铸会话行
 

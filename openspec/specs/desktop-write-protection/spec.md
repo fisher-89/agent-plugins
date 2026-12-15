@@ -351,7 +351,7 @@
 
 保护面 SHALL 支持**会话级**规则（第三来源），用于表达「按相位条件」的写入禁区；本变更在该面上落一条**架构模型 + 契约资产相位锁**：
 
-- **政策（绝对命题）**：架构模型（`<archi_dir>/graph/model/**`）与**契约资产**（`<archi_dir>/models/**`）可写 ⟺ ① 架构页通用会话（`source = "archi"`）∨ ② (`source = "change"` ∧ `phase ∈ {proposal, dev-design, code-analyze}` ∧ `role = executor`)。其余一切会话锁定——**含 `dev-design/evaluator` / `code-analyze/evaluator`**（白名单按 `(phase, role)` 而非 phase）与 `explore` / `debug`。`code-analyze` 是 test-only 工作流无 `dev-design` 时的契约作者，与 `proposal` / `dev-design` 同权。
+- **政策（绝对命题）**：架构模型（`<archi_dir>/graph/model/**`）与**契约资产**（`<archi_dir>/models/**`）可写 ⟺ ① 架构页通用会话（`source = "archi"`）∨ ② change 通用会话（`source = "change"` ∧ 单段 `source_ref` = change id）∨ ③ (`source = "change"` ∧ `phase ∈ {proposal, dev-design, code-analyze}` ∧ `role = executor`)。其余一切会话锁定——**含 `dev-design/evaluator` / `code-analyze/evaluator`**（白名单按 `(phase, role)` 而非 phase）与 `explore` / `debug`。`code-analyze` 是 test-only 工作流无 `dev-design` 时的契约作者，与 `proposal` / `dev-design` 同权。
 - **载体**：会话规则的来源 SHALL 为 `SessionInjections.protect`（装配层从 provenance 派生，规则 glob 由 `foundation::layout` 的架构域派生族给出，`core` 不解释路径语义）；`ProtectRules` SHALL 以 `with_session(Option<Vec<SessionProtectRule>>)` 追加（`load` 的签名与「唯一 IO 点」语义逐字不变）。挂锁格 SHALL 为**两条**规则（模型声明目录 + 契约资产目录），不挂锁格仍为 `None`。
 - **规则序**：**内置（`config.json`）→ 会话（相位锁）→ 用户（自选）**，首个命中即定，MUST NOT 拼接多条 reason。会话规则排在用户之前的理由是文案：相位锁串带指路，MUST NOT 被用户自选 reason 盖掉。
 - **锁面范围（本变更三项）**：
@@ -363,11 +363,11 @@
 
   **`<archi_dir>/graph/INDEX.toml` 行删除**：该文件已随 `INDEX.toml` 全套删除（`desktop-archi-api`），MUST NOT 在锁面表里保留「生成物例外」的空行；`graph/` 一级只住 `model/`，其写入面已由第一行覆盖。
 - **判定的工具面覆盖**：本相位锁与用户规则 SHALL 对**全部写模型 / 写契约入口**生效——`write` / `edit` 按入参 `path` 判定、`bash` 按写入面提取判定（既有三路），两个 agent 模型写工具（`archi_element` / `archi_relation`）SHALL 在**落点解析之后**以解析出的目标文件过**同一** `ProtectRules`，生成物写工具（`archi_generate`）SHALL 在**写盘之前**把**每一份**应生成物过同一 `ProtectRules`。落点只有 `plan_*` 之后才知道、应生成集只有 `workspace_render` 之后才知道，故判定点可在执行体内；MUST NOT 因为「工具没有 `path` 入参」而把它判在保护射程之外。
-- **fail-closed 方向**：`source_ref` 畸形 / 短段 / 未知 phase / 非 change 与 archi 来源 → **挂锁**。装配层 MUST NOT 因解析失败而放行写权。
+- **fail-closed 方向**：`source_ref` 畸形 / 短段 / 未知 phase / 非 change 与 archi 来源 → **挂锁**（唯一例外是 change 通用会话的单段 change id 形态，它走不挂锁分支且写盘由会话 cwd = worktree 约束）。装配层 MUST NOT 因解析失败而放行写权。
 - **拒绝文案 SHALL 分两份**：模型目录与契约目录的拒串 MUST NOT 共用一份。
   - **模型串**（既有 `SESSION_LOCK_TEMPLATE`）：四要素——① 该路径受相位锁保护并携路径与工具名（`%t`）；② 架构模型在本会话相位不可写；③ 补救路径——把需求写进 `design.md` / `tasks.md` 并停止对该路径的写入尝试，或请用户改用架构页会话直接维护；④ **不要改用其他命令或工具尝试绕过**。
   - **契约串**（`CONTRACT_LOCK_TEMPLATE`）：① 该路径受相位锁保护并携路径与工具名（`%t`）；② 接口定义（`.schema.json`）与模块文档（`.md`）在本会话相位不可写；③ **三条出路写死**——代码与契约不符时先确认哪一方对：契约对就**改代码追上它**；契约确实不可实现或写错，就停下来说明冲突、等待后续裁决；或请用户改用架构页会话直接维护；④ **不要改用其他命令或工具尝试绕过**。
-- **与架构页通路零冲突**：`source = "archi"` 的会话 MUST NOT 挂会话锁。
+- **与架构页通路零冲突**：`source = "archi"` 的会话 MUST NOT 挂会话锁；change 通用会话（单段 `source_ref`）同样不挂会话锁，读写落点由会话 cwd（worktree 执行根）决定，主仓基线不受影响。
 - **不是安全边界（如实留痕）**：会话锁与内置锁同一口径——`bash` 内容级写入检测是启发式，`git stash` / `git clean` 等**批量动作**不按相位判别；`git checkout <ref> -- <path>`、重定向 / `tee` / node-inline 等**单路径**形态已被会话规则覆盖。该缺口 MUST NOT 被表述为「模型目录或契约目录在非白名单相位不可改」。
 
 #### Scenario: 白名单相位写模型成功
