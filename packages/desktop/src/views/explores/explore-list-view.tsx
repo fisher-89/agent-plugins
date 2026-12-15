@@ -1,8 +1,16 @@
-import { FilePlusCornerIcon, PlusIcon } from 'lucide-react';
+import { FilePlusCornerIcon, PlusIcon, TrashIcon } from 'lucide-react';
 import { useCallback } from 'react';
 import { useNavigate } from 'react-router';
 
 import { TextTooltip } from '@/components/standard/tooltip';
+import {
+  Item,
+  ItemActions,
+  ItemContent,
+  ItemDescription,
+  ItemGroup,
+  ItemTitle,
+} from '@/components/ui';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty';
@@ -27,30 +35,38 @@ function ExploreListItem({
   onRemove: (name: string) => void;
 }): React.JSX.Element {
   return (
-    <li className="flex items-center gap-2 border-b border-b-border py-2 last:border-b-0">
-      <button
-        type="button"
-        className="min-w-0 flex-1 cursor-pointer border-0 bg-transparent p-0 text-left hover:text-primary"
-        data-testid="explore-item"
-        data-name={record.name}
-        onClick={() => onOpen(record.name)}
-      >
-        <span className="block truncate text-sm" data-testid="explore-item-title">
-          {record.title}
-        </span>
-        <span className="block text-xs text-muted-foreground">
-          {new Date(record.createdAt).toLocaleString()}
-        </span>
-      </button>
-      <button
-        type="button"
-        className="cursor-pointer border-0 bg-transparent p-0 text-xs text-muted-foreground underline hover:text-fail"
-        data-testid="explore-item-delete"
-        onClick={() => onRemove(record.name)}
-      >
-        删除
-      </button>
-    </li>
+    <Item
+      variant="outline"
+      render={
+        <Button
+          variant="ghost"
+          className="h-fit"
+          data-testid="explore-item"
+          data-name={record.name}
+          onClick={() => onOpen(record.name)}
+        >
+          <ItemContent>
+            <ItemTitle data-testid="explore-item-title">{record.title}</ItemTitle>
+            <ItemDescription>{record.name}</ItemDescription>
+          </ItemContent>
+          <ItemContent>
+            <ItemDescription>{new Date(record.createdAt).toLocaleString()}</ItemDescription>
+          </ItemContent>
+          <ItemActions>
+            <TextTooltip text="删除">
+              <Button
+                variant="ghost-destructive"
+                size="icon"
+                data-testid="explore-item-delete"
+                onClick={() => onRemove(record.name)}
+              >
+                <TrashIcon />
+              </Button>
+            </TextTooltip>
+          </ItemActions>
+        </Button>
+      }
+    ></Item>
   );
 }
 
@@ -82,11 +98,11 @@ function ExploreGroup({
       {records.length === 0 ? (
         <div className="text-muted-foreground">{emptyText}</div>
       ) : (
-        <ul className="m-0 list-none p-0">
+        <ItemGroup className="m-0 list-none p-0">
           {records.map((record) => (
             <ExploreListItem key={record.id} onOpen={onOpen} onRemove={onRemove} record={record} />
           ))}
-        </ul>
+        </ItemGroup>
       )}
     </section>
   );

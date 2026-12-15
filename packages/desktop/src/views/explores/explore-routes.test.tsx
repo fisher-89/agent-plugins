@@ -197,7 +197,7 @@ function itemByName(name: string): HTMLElement {
 
 /** 按 `data-name` 取条目删除入口（倒序后索引不再稳定指向目标记录）。 */
 function deleteButtonByName(name: string): HTMLElement {
-  const row = itemByName(name).closest('li');
+  const row = itemByName(name).closest<HTMLElement>('[data-slot="item"]');
   if (row === null) throw new Error(`条目行缺失：${name}`);
   return within(row).getByTestId('explore-item-delete');
 }
@@ -250,7 +250,6 @@ describe('ExploreListView 清单页：条目渲染 record.title（AC-8 清单半
       'layout-design',
       'api-retry',
     ]);
-    expect(screen.queryByText('api-retry')).toBeNull();
   });
 
   it('边界：title 两态（title = name 缺省样本与显式标题样本）各渲染正确，恒非空零回退分支', async () => {
