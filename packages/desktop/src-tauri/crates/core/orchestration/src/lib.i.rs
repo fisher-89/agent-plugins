@@ -767,6 +767,10 @@ pub struct WorktreeSnapshot {
 
 // 函数类型别名：消费方需要函数的类型面时 import 本别名（值仍手写 `pub fn`）
 pub type NewRunId = fn() -> String;
+pub type FinalAssistantText = fn(&[serde_json::Value]) -> Option<String>;
+pub type WalkRun = fn(WorkerAgentPort, ToolStepPort, ArchiveVcsPort, WorkflowSnapshotPort, RunHistoryPort, ChangeFlowControl, RunGuard, RunRequest, Option<RunNotifier>) -> ChangeRunStatus;
 
 // 签名见证：契约与实现的编译期绑定（参数数或类型不符即 E0308）
 const _: NewRunId = super::walker::new_run_id;
+const _: FinalAssistantText = super::transcript::final_assistant_text;
+const _: WalkRun = super::walker::walk_run;

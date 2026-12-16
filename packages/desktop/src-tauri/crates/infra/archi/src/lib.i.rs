@@ -6,7 +6,18 @@
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LocalArchiCheck;
 
+/// 契约生成 runner 的载体（写盘动作的执行体；零字段名义类型，`LocalArchiCheck` 同形制）。实现只用既有单点，本类型不持任何状态。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LocalArtifactGenerate;
+
 impl LocalArchiCheck {
+    /// 构造器（自动产出；契约 MUST NOT 声明构造器）
+    pub fn new() -> Self {
+        Self
+    }
+}
+
+impl LocalArtifactGenerate {
     /// 构造器（自动产出；契约 MUST NOT 声明构造器）
     pub fn new() -> Self {
         Self
@@ -19,3 +30,4 @@ pub type FileStem = fn(&str) -> String;
 // 签名见证：契约与实现的编译期绑定（参数数或类型不符即 E0308）
 const _: FileStem = super::LocalArchiCheck::file_stem;
 const _: fn() -> super::LocalArchiCheck = super::LocalArchiCheck::new;
+const _: fn() -> super::LocalArtifactGenerate = super::LocalArtifactGenerate::new;

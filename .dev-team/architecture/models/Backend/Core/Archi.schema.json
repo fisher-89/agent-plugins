@@ -5302,6 +5302,69 @@
     },
     "ArchiDriftSuppressedEntry": {
       "$ref": "#/$defs/ArchiDriftSuppressedEntry"
+    },
+    "ApiFindingSeverity": {
+      "$ref": "#/$defs/ApiFindingSeverity"
+    },
+    "ApiStatus": {
+      "$ref": "#/$defs/ApiStatus"
+    },
+    "ArchiApiCheck": {
+      "$ref": "#/$defs/ArchiApiCheck"
+    },
+    "ArchiApiWriteOutcome": {
+      "$ref": "#/$defs/ArchiApiWriteOutcome"
+    },
+    "ArchiChangeSummary": {
+      "$ref": "#/$defs/ArchiChangeSummary"
+    },
+    "ArchiCheckStatus": {
+      "$ref": "#/$defs/ArchiCheckStatus"
+    },
+    "ArchiDriftReport": {
+      "$ref": "#/$defs/ArchiDriftReport"
+    },
+    "ArchiFileTree": {
+      "$ref": "#/$defs/ArchiFileTree"
+    },
+    "ArchiGraph": {
+      "$ref": "#/$defs/ArchiGraph"
+    },
+    "ArchiModuleDetail": {
+      "$ref": "#/$defs/ArchiModuleDetail"
+    },
+    "ArchiRelationDetail": {
+      "$ref": "#/$defs/ArchiRelationDetail"
+    },
+    "CheckError": {
+      "$ref": "#/$defs/CheckError"
+    },
+    "CheckInput": {
+      "$ref": "#/$defs/CheckInput"
+    },
+    "ElementKind": {
+      "$ref": "#/$defs/ElementKind"
+    },
+    "ElementSpec": {
+      "$ref": "#/$defs/ElementSpec"
+    },
+    "FixTarget": {
+      "$ref": "#/$defs/FixTarget"
+    },
+    "GeneratedFile": {
+      "$ref": "#/$defs/GeneratedFile"
+    },
+    "RelationSpec": {
+      "$ref": "#/$defs/RelationSpec"
+    },
+    "SearchScope": {
+      "$ref": "#/$defs/SearchScope"
+    },
+    "WriteAction": {
+      "$ref": "#/$defs/WriteAction"
+    },
+    "WriteOutcome": {
+      "$ref": "#/$defs/WriteOutcome"
     }
   }
 }

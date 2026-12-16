@@ -16,7 +16,7 @@
 use std::collections::BTreeMap;
 
 use archi::drift::report::{ApiFindingSeverity, FixTarget};
-use archi::drift::Report;
+use archi::drift::ArchiDriftReport;
 use serde_json::{json, Value};
 
 /// warn 档的预算（唯一数字单点；`error` 档不参与）。
@@ -56,7 +56,7 @@ impl CheckScope {
 /// `scope = None` 即全仓（收口 notice 用）；`Some` 时**判定后过滤**——`passed` / `status`
 /// 恒按全量取值，范围只影响条目。
 pub(crate) fn check_problems(
-    report: &Report,
+    report: &ArchiDriftReport,
     artifacts: &archi::ArchiApiCheck,
     scope: Option<&CheckScope>,
 ) -> Value {

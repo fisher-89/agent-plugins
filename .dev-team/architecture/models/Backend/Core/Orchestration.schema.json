@@ -1417,6 +1417,246 @@
     },
     "ChangeRunSummary": {
       "$ref": "#/$defs/ChangeRunSummary"
+    },
+    "ArchiCheckOutcome": {
+      "$ref": "#/$defs/ArchiCheckOutcome"
+    },
+    "ArchiCheckRunner": {
+      "$ref": "#/$defs/ArchiCheckRunner"
+    },
+    "ArchiveVcsPort": {
+      "$ref": "#/$defs/ArchiveVcsPort"
+    },
+    "ArtifactGenerateOutcome": {
+      "$ref": "#/$defs/ArtifactGenerateOutcome"
+    },
+    "ArtifactGenerateRunner": {
+      "$ref": "#/$defs/ArtifactGenerateRunner"
+    },
+    "AskPort": {
+      "$ref": "#/$defs/AskPort"
+    },
+    "ChangeFlowControl": {
+      "$ref": "#/$defs/ChangeFlowControl"
+    },
+    "IndexEntry": {
+      "$ref": "#/$defs/IndexEntry"
+    },
+    "LocalToolSteps": {
+      "$ref": "#/$defs/LocalToolSteps"
+    },
+    "MutationCounts": {
+      "$ref": "#/$defs/MutationCounts"
+    },
+    "MutationRunner": {
+      "$ref": "#/$defs/MutationRunner"
+    },
+    "MutationSkipReason": {
+      "$ref": "#/$defs/MutationSkipReason"
+    },
+    "MutationTestConclusion": {
+      "$ref": "#/$defs/MutationTestConclusion"
+    },
+    "MutationTestOutcome": {
+      "$ref": "#/$defs/MutationTestOutcome"
+    },
+    "NotifyContext": {
+      "$ref": "#/$defs/NotifyContext"
+    },
+    "OutputRefSink": {
+      "$ref": "#/$defs/OutputRefSink"
+    },
+    "RebaseOutcome": {
+      "$ref": "#/$defs/RebaseOutcome"
+    },
+    "RunEventSink": {
+      "$ref": "#/$defs/RunEventSink"
+    },
+    "RunFault": {
+      "$ref": "#/$defs/RunFault"
+    },
+    "RunHistoryPort": {
+      "$ref": "#/$defs/RunHistoryPort"
+    },
+    "RunNotice": {
+      "$ref": "#/$defs/RunNotice"
+    },
+    "RunNotifier": {
+      "$ref": "#/$defs/RunNotifier"
+    },
+    "RunRequest": {
+      "$ref": "#/$defs/RunRequest"
+    },
+    "RunUpdate": {
+      "$ref": "#/$defs/RunUpdate"
+    },
+    "StaticCheckOutcome": {
+      "$ref": "#/$defs/StaticCheckOutcome"
+    },
+    "StaticCheckRunner": {
+      "$ref": "#/$defs/StaticCheckRunner"
+    },
+    "StatusEntry": {
+      "$ref": "#/$defs/StatusEntry"
+    },
+    "StoreRunHistory": {
+      "$ref": "#/$defs/StoreRunHistory"
+    },
+    "StoreSnapshot": {
+      "$ref": "#/$defs/StoreSnapshot"
+    },
+    "TestExecutionConclusion": {
+      "$ref": "#/$defs/TestExecutionConclusion"
+    },
+    "TestExecutionOutcome": {
+      "$ref": "#/$defs/TestExecutionOutcome"
+    },
+    "TestExecutionRunner": {
+      "$ref": "#/$defs/TestExecutionRunner"
+    },
+    "ToolStepOutput": {
+      "$ref": "#/$defs/ToolStepOutput"
+    },
+    "ToolStepPort": {
+      "$ref": "#/$defs/ToolStepPort"
+    },
+    "WorkerAgentPort": {
+      "$ref": "#/$defs/WorkerAgentPort"
+    },
+    "WorkerTurnOutcome": {
+      "$ref": "#/$defs/WorkerTurnOutcome"
+    },
+    "WorkerTurnRequest": {
+      "$ref": "#/$defs/WorkerTurnRequest"
+    },
+    "WorkflowSnapshotPort": {
+      "$ref": "#/$defs/WorkflowSnapshotPort"
+    },
+    "WorktreeSnapshot": {
+      "$ref": "#/$defs/WorktreeSnapshot"
+    },
+    "final_assistant_text": {
+      "x-function": {
+        "owner": "transcript",
+        "description": "密封转录 → 末条 assistant 消息的文本块拼接（trim 后为空即不取）：收口判定读「agent 最后说了什么」的一条路径，调用方 MUST NOT 自己扫事件。",
+        "params": [
+          {
+            "name": "transcript",
+            "schema": {
+              "type": "array",
+              "items": {
+                "x-common": {
+                  "note": "元素是跨 crate 的 `AgentEvent`：无形状落点，照实留白"
+                }
+              }
+            }
+          }
+        ],
+        "returns": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "walk_run": {
+      "x-function": {
+        "owner": "walker",
+        "async": true,
+        "description": "相位循环主入口：起点第一写（running 行，失败 fail-fast 收口）→ 计划步循环（emit 节点 + 边经 control 累积、Notice 广播）→ 终态出口单点第二写（节点整包 + 边整包 → 运行史组装 → best-effort 落包）→ 终态收口。返回值与广播终态同值；四个执行缝与快照 / 运行史 / 注册表 / 控制柄由组合根注入。",
+        "params": [
+          {
+            "name": "worker",
+            "schema": {
+              "$ref": "#/$defs/WorkerAgentPort",
+              "x-common": {
+                "note": "真身是 `Arc<dyn WorkerAgentPort>`：契约词汇没有 trait 对象位，按端口类型写出"
+              }
+            }
+          },
+          {
+            "name": "tools",
+            "schema": {
+              "$ref": "#/$defs/ToolStepPort",
+              "x-common": {
+                "note": "真身是 `Arc<dyn ToolStepPort>`：契约词汇没有 trait 对象位，按端口类型写出"
+              }
+            }
+          },
+          {
+            "name": "vcs",
+            "schema": {
+              "$ref": "#/$defs/ArchiveVcsPort",
+              "x-common": {
+                "note": "真身是 `Arc<dyn ArchiveVcsPort>`：契约词汇没有 trait 对象位，按端口类型写出"
+              }
+            }
+          },
+          {
+            "name": "snapshot",
+            "schema": {
+              "$ref": "#/$defs/WorkflowSnapshotPort",
+              "x-common": {
+                "note": "真身是 `Arc<dyn WorkflowSnapshotPort>`：契约词汇没有 trait 对象位，按端口类型写出"
+              }
+            }
+          },
+          {
+            "name": "history",
+            "schema": {
+              "$ref": "#/$defs/RunHistoryPort",
+              "x-common": {
+                "note": "真身是 `Arc<dyn RunHistoryPort>`：契约词汇没有 trait 对象位，按端口类型写出"
+              }
+            }
+          },
+          {
+            "name": "control",
+            "schema": {
+              "$ref": "#/$defs/ChangeFlowControl",
+              "x-common": {
+                "note": "真身是 `Arc<ChangeFlowControl>`"
+              }
+            }
+          },
+          {
+            "name": "guard",
+            "schema": {
+              "$ref": "#/$defs/RunGuard"
+            }
+          },
+          {
+            "name": "request",
+            "schema": {
+              "$ref": "#/$defs/RunRequest"
+            }
+          },
+          {
+            "name": "notifier",
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RunNotifier"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "x-common": {
+                "note": "真身是 `Option<Arc<dyn RunNotifier>>`"
+              }
+            }
+          }
+        ],
+        "returns": {
+          "$ref": "#/$defs/ChangeRunStatus"
+        }
+      }
     }
   }
 }

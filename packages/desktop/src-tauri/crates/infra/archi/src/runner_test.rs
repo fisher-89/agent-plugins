@@ -2415,25 +2415,38 @@ fn local_artifact_generate构造零字段可装箱() {
 
 /// 边界（AC-6）：`Send + Sync` 成立（跨线程 `Arc` 共享的编译见证）；零字段名义类型 ⇒ 不进
 /// `.schema.json`（不出线）。
+///
+/// 类型声明只来自生成物（`lib.i.rs` 的 `$defs` 条目），手写侧零第二份（与
+/// `LocalArchiCheck` 同形制）。
 #[test]
 fn local_artifact_generate_send_sync且不出线() {
     fn assert_send_sync<T: Send + Sync + ?Sized>() {}
     assert_send_sync::<LocalArtifactGenerate>();
     assert_send_sync::<dyn ArtifactGenerateRunner>();
 
-    let source = include_str!("runner.rs");
+    let generated = include_str!("lib.i.rs");
     assert!(
-        source.contains("pub struct LocalArtifactGenerate;"),
+        generated.contains("pub struct LocalArtifactGenerate;"),
         "零字段名义类型（无字段即无出线面）"
     );
-    let at = source
+    let at = generated
         .find("pub struct LocalArtifactGenerate;")
         .expect("定义在案");
-    let derives_start = source[..at].rfind("#[derive(").unwrap_or(at);
-    let derives = &source[derives_start..at];
+    let derives_start = generated[..at].rfind("#[derive(").unwrap_or(at);
+    let derives = &generated[derives_start..at];
     assert!(
         !derives.contains("Serialize") && !derives.contains("specta"),
         "MUST NOT 派生 `Serialize` / `specta::Type`（零字段常量不进 bindings）：{derives}"
+    );
+
+    let runner = include_str!("runner.rs");
+    assert!(
+        !runner.contains("pub struct LocalArtifactGenerate"),
+        "手写侧零 `pub struct LocalArtifactGenerate` 定义（否则 E0255）"
+    );
+    assert!(
+        runner.contains("use crate::LocalArtifactGenerate;"),
+        "正面锚在案：该名以普通 `use` 引入供本文件 `impl` 块解析"
     );
 }
 
@@ -2856,27 +2869,26 @@ fn local_artifact_generate写盘前取消判据在渲染与写盘之间() {
     );
 }
 
-/// 保留（AC-6 单点 / 导出面）：`lib.rs` 的 `mod runner` 仍私有、`runner` 的再导出面恰一名
-/// （`LocalArtifactGenerate`），且该名经 crate 根可用；新类型零 `Serialize`（不出线——
-/// 断言见 `local_artifact_generate_send_sync且不出线`）。
+/// 保留（AC-6 单点 / 导出面）：`lib.rs` 的 `mod runner` 仍私有、`runner` 零再导出（
+/// `LocalArtifactGenerate` 与 `LocalArchiCheck` 同由 `pub use api_gen::*;` 单点提供），
+/// 且该名经 crate 根可用；新类型零 `Serialize`（不出线——断言见
+/// `local_artifact_generate_send_sync且不出线`）。
 #[test]
-fn lib导出面mod_runner私有且pub_use只增一名() {
+fn lib导出面mod_runner私有且零再导出() {
     let lib = include_str!("lib.rs");
     assert!(lib.contains("mod runner;"), "模块声明在案：{lib}");
     assert!(
         !lib.contains("pub mod runner"),
         "`mod runner` 仍私有（子模块不外露）：{lib}"
     );
-    let mut reexports: Vec<&str> = lib
+    let reexports: Vec<&str> = lib
         .lines()
         .map(str::trim)
         .filter(|line| line.starts_with("pub use runner::"))
         .collect();
-    reexports.sort_unstable();
-    assert_eq!(
-        reexports,
-        vec!["pub use runner::LocalArtifactGenerate;"],
-        "`runner` 的再导出面恰一名（只增 `LocalArtifactGenerate`）"
+    assert!(
+        reexports.is_empty(),
+        "`runner` 零再导出（类型声明由生成物单点提供）：{reexports:?}"
     );
     assert!(
         lib.contains("pub use api_gen::*;"),

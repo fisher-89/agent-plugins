@@ -22,6 +22,7 @@ use orchestration::verdict::MAX_REPORT_CHARS;
 
 use crate::report::write_report;
 use crate::LocalArchiCheck;
+use crate::LocalArtifactGenerate;
 
 /// 失败态处置提示（**单常量两段可选句**，各占一行；取舍见 [`fix_hint`]）。
 ///
@@ -112,17 +113,6 @@ impl ArchiCheckRunner for LocalArchiCheck {
                 report_ref,
             }))
         })
-    }
-}
-
-/// 契约生成 runner 的载体（写盘动作的执行体；零字段名义类型，`LocalArchiCheck`
-/// 同形制）。实现只用既有单点，本类型不持任何状态。
-pub struct LocalArtifactGenerate;
-
-impl LocalArtifactGenerate {
-    /// 构造器（零字段）。
-    pub fn new() -> Self {
-        Self
     }
 }
 

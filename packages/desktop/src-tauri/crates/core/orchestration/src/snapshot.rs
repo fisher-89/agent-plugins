@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use foundation::layout;
+use foundation::layout::resolve;
 use workflow::queries::{change_detail, ChangeDetail};
 use workflow::state::ChangeStateStore;
 
@@ -29,7 +29,7 @@ impl WorkflowSnapshotPort for StoreSnapshot {
     /// 真度提升——不再误报「不存在」）；walker 消费面「快照读取失败: {message}」
     /// 格式零改动。
     fn detail(&self, root: &str, id: &str) -> Result<ChangeDetail, String> {
-        let layout_ = layout::resolve(Path::new(root));
+        let layout_ = resolve(Path::new(root));
         match change_detail(&layout_, self.store.as_ref(), id) {
             Ok(Some(detail)) => Ok(detail),
             Ok(None) => Err(format!("change 不存在: {id}")),

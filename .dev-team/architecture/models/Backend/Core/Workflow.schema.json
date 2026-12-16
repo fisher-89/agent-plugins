@@ -1513,7 +1513,934 @@
           "const": "fail"
         }
       ]
+    },
+    "ArchiveOutcome": {
+      "type": "object",
+      "description": "归档产出（IPC DTO）。",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "archivedDate": {
+          "type": "string",
+          "description": "归档日期 UTC `YYYY-MM-DD`（本日；续半边命中带前缀目录时取前缀日期）"
+        }
+      },
+      "required": ["name", "archivedDate"]
+    },
+    "ArchiveStageOutcome": {
+      "type": "object",
+      "description": "归档忽略面搬运产出（进程内，不出线）：`copied` = 是否发生复制，`detail` = 步 detail 摘要（跳过因 / 复制结果）。",
+      "properties": {
+        "copied": {
+          "type": "boolean"
+        },
+        "detail": {
+          "type": "string"
+        }
+      },
+      "required": ["copied", "detail"]
+    },
+    "BacktrackInput": {
+      "type": "object",
+      "description": "回溯输入（allowed 随行走带——`phase_next` 缓存白名单，写面二次校验兜底）。",
+      "properties": {
+        "phase": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "allowed": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": ["phase", "to", "reason", "allowed"]
+    },
+    "BacktrackOption": {
+      "type": "object",
+      "description": "回溯白名单项：相位 id + 表内自描述的特性文案 + 该相位声明产物清单（决策 agent 判断回溯目标的上下文；描述与产物各只有一个来源，调用方零第二份文案 / 清单映射）。",
+      "properties": {
+        "phase": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "artifacts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ArtifactSpec"
+          }
+        }
+      },
+      "required": ["phase", "description", "artifacts"]
+    },
+    "BacktrackOutcome": {
+      "type": "object",
+      "description": "回溯产出。",
+      "properties": {
+        "phase": {
+          "type": "string"
+        },
+        "target": {
+          "type": "string"
+        }
+      },
+      "required": ["phase", "target"]
+    },
+    "BacktrackWindowEntry": {
+      "type": "object",
+      "description": "一次未闭环回溯 = 一个窗口。`reason` 是唯一进 prompt 的字段（相位 id 与两个下标只服务判据 / 堆叠 / 裁剪 / 断言）。",
+      "properties": {
+        "from_phase": {
+          "type": "string",
+          "description": "发起相位（泳道位置靠后）——区间上界；不进 prompt"
+        },
+        "from_index": {
+          "type": "integer",
+          "description": "发起相位的相位表下标（与详情流水线下标同源）；不进 prompt"
+        },
+        "to_phase": {
+          "type": "string",
+          "description": "目标相位（泳道位置靠前）——区间下界；不进 prompt"
+        },
+        "to_index": {
+          "type": "integer",
+          "description": "目标相位的相位表下标；不进 prompt"
+        },
+        "reason": {
+          "type": "string",
+          "description": "标记行 `backtrack_reason` 原文逐字（不 trim / 不截断 / 不压平）；prompt 唯一渲染字段"
+        }
+      },
+      "required": ["from_phase", "from_index", "to_phase", "to_index", "reason"]
+    },
+    "CreateOutcome": {
+      "type": "object",
+      "description": "创建产出（IPC DTO）：本次铸出的 change id（身份锚）、名称、创建日期、worktree 绝对路径（执行锚）与警告清单（脏仓 / bootstrap 注记，随 DTO 直达前端行内呈现）。",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "本次铸出的 change id（uuid v7 形态；库内记录同值逐字一致）"
+        },
+        "name": {
+          "type": "string"
+        },
+        "created": {
+          "type": "string",
+          "description": "UTC 日历日期 `YYYY-MM-DD`（取 db 建档 `created_at`，写面铸出后随 DTO 直达命令返回）"
+        },
+        "worktree": {
+          "type": "string",
+          "description": "本 change 分配的 worktree 绝对路径（落位目录 / host：git 步与回收的唯一锚；db 记录同源）"
+        },
+        "execRoot": {
+          "type": ["string", "null"],
+          "description": "执行根绝对路径（change 工作面 = 落位目录 + workspace 相对偏移）；根 workspace 与 legacy 形态为空（= 与 `worktree` 同值）"
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "警告清单（脏仓引导 / 依赖引导注记与失败；干净仓且顺利 → 空清单）"
+        }
+      },
+      "required": ["id", "name", "created", "worktree", "execRoot", "warnings"]
+    },
+    "DecisionLogOutcome": {
+      "type": "object",
+      "description": "挂账产出。",
+      "properties": {
+        "phase": {
+          "type": "string"
+        }
+      },
+      "required": ["phase"]
+    },
+    "DeleteOutcome": {
+      "type": "object",
+      "description": "删除产出（IPC DTO）。",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "removedWorktree": {
+          "type": "boolean",
+          "description": "本次是否实际移除了 worktree 目录（未勾选清空 / legacy 记录 / 目录缺席均 `false`）"
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "非阻断注记（worktree 保留告知等）；空清单 = 无注记"
+        }
+      },
+      "required": ["name", "removedWorktree", "warnings"]
+    },
+    "InstallRun": {
+      "type": "object",
+      "description": "依赖引导安装产出：退出态 + 输出尾部摘要（≤300 字，vcs 铸出）。",
+      "properties": {
+        "success": {
+          "type": "boolean",
+          "description": "安装命令退出态（true = 退出 0）"
+        },
+        "summary": {
+          "type": "string",
+          "description": "stdout + stderr 尾部摘要（失败语境所在）"
+        }
+      },
+      "required": ["success", "summary"]
+    },
+    "LastResult": {
+      "type": "object",
+      "description": "最近一次落账结果（路由 / 决策输入取此处）。",
+      "properties": {
+        "phase": {
+          "type": "string"
+        },
+        "verdict": {
+          "$ref": "#/$defs/Verdict"
+        },
+        "report": {
+          "type": "string"
+        },
+        "timestamp": {
+          "type": ["integer", "null"],
+          "description": "落账时刻（UTC unix 毫秒；条目恒在位，位保留消费方可空语义）"
+        }
+      },
+      "required": ["phase", "verdict", "report", "timestamp"]
+    },
+    "PhaseLogInput": {
+      "type": "object",
+      "description": "落账输入（checklist 用领域类型）。会话槽位由调用方从会话产出取值传入，写面不解释不改写；decision 槽位不走本输入（归挂账单点），恒空。",
+      "properties": {
+        "phase": {
+          "type": "string"
+        },
+        "report": {
+          "type": "string"
+        },
+        "checklist": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ChecklistItem"
+          }
+        },
+        "skipped": {
+          "type": "boolean"
+        },
+        "executor_session_id": {
+          "type": ["string", "null"]
+        },
+        "evaluator_session_id": {
+          "type": ["string", "null"]
+        },
+        "decision_session_id": {
+          "type": ["string", "null"]
+        }
+      },
+      "required": ["phase", "report", "checklist", "skipped"]
+    },
+    "PhaseLogOutcome": {
+      "type": "object",
+      "description": "落账产出。",
+      "properties": {
+        "phase": {
+          "type": "string"
+        },
+        "attempt": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        }
+      },
+      "required": ["phase", "attempt"]
+    },
+    "PhaseNextError": {
+      "description": "路由错误封闭集：verdict fail（未决）与重试上限标注是决策 agent 的两个唤起触发点（其余失败路径一律错误串走显式失败）。",
+      "$comment": "带判别位的载荷联合：本条目只声明变体判别值词表；各变体自有载荷（phase / round）不在契约词汇内，由手写代码守。",
+      "oneOf": [
+        {
+          "const": "MaxRetriesExceeded",
+          "description": "本相位已连续失败 N 次（窗口 fail 数达重试上限）——决策分叉标注变体之一（与 `VerdictFail` 同一路径，仅标注不同）"
+        },
+        {
+          "const": "VerdictFail",
+          "description": "verdict fail（未决）——唤起决策 agent 的标注变体"
+        }
+      ]
+    },
+    "PhaseNextOutcome": {
+      "type": "object",
+      "description": "路由产出（executor / evaluator prompt 已组装；白名单与 next 相位计划步序列 / 产物清单随行下发）。路由权威不变：本响应只为消费方供给「本相位该走哪些 step」与「本相位声明哪些产物」，walker 不自持步序。",
+      "properties": {
+        "done": {
+          "type": "boolean",
+          "description": "全相位 pass 走完（run 收口，不触发归档）"
+        },
+        "next_phase": {
+          "type": ["string", "null"]
+        },
+        "round": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "会话窗口轮次（窗口条目数 + 1）"
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/StepDefinition"
+          },
+          "description": "next 相位的计划步序列（有序克隆；`done` / error 响应为空）"
+        },
+        "artifact_manifest": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ArtifactSpec"
+          },
+          "description": "next 相位的产物清单（`done` / error 响应为空）"
+        },
+        "executor": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ResolvedPhaseSpec"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "evaluator": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ResolvedPhaseSpec"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "backtrack_window": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BacktrackWindowEntry"
+          },
+          "description": "覆盖本响应对应相位的开放回溯窗口（创建序升序，最早在前）：正常响应对 `next_phase`、error 响应对失败相位（决策输入取此处）"
+        },
+        "allowed_backtrack_phases": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BacktrackOption"
+          },
+          "description": "回溯白名单（相位 id + 表内特性描述；决策 prompt 逐条渲染供判断）"
+        },
+        "last_result": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LastResult"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "error": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PhaseNextError"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": ["done", "next_phase", "round", "steps", "artifact_manifest", "executor", "evaluator", "backtrack_window", "allowed_backtrack_phases", "last_result", "error"]
+    },
+    "PhaseStartOutcome": {
+      "type": "object",
+      "description": "开启阶段产出。",
+      "properties": {
+        "phase": {
+          "type": "string"
+        },
+        "attempt": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "start_at": {
+          "type": "integer",
+          "description": "开相时刻（UTC unix 毫秒，写事务内铸出）"
+        }
+      },
+      "required": ["phase", "attempt", "start_at"]
+    },
+    "PhaseAgentSpec": {
+      "type": "object",
+      "description": "单相位角色会话规格：编译期提示词主体 + 模型档位。",
+      "properties": {
+        "prompt": {
+          "type": "string",
+          "description": "角色提示词（`include_str!` 编译期内嵌，恒 `&'static str`）"
+        },
+        "model_level": {
+          "type": "string",
+          "x-common": {
+            "note": "真身是跨 crate 的 `ModelLevel` 词表串：跨 crate 类型无 `$ref` 落点"
+          }
+        }
+      },
+      "required": ["prompt", "model_level"]
+    },
+    "PhaseDefinition": {
+      "type": "object",
+      "description": "单相位定义（相位表静态项）：计划图节点（有序 step 序列 + 产物清单）、角色规格与直接前置依赖的单源载体。",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/StepDefinition"
+          },
+          "description": "相位内有序 step 序列（计划图；walker 迭代本序列执行，MUST NOT 自持步序）"
+        },
+        "artifact_manifest": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ArtifactSpec"
+          },
+          "description": "相位声明产物清单（相对路径 → phase 归属的权威来源）"
+        },
+        "prerequisites": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "相位直接前置依赖（表内自描述；stale 传播与下游推导的唯一事实源）"
+        },
+        "backtrackable": {
+          "type": "boolean",
+          "description": "相位回溯资格（表内自描述；`false` 者不得出现在任何相位的回溯白名单）"
+        },
+        "executor": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PhaseAgentSpec"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "evaluator": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PhaseAgentSpec"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": ["id", "description", "steps", "artifact_manifest", "prerequisites", "backtrackable", "executor", "evaluator"]
+    },
+    "PromoteOutcome": {
+      "type": "object",
+      "description": "promote 产出（IPC DTO）：本次铸出的 change 身份锚、change 名（= explore name，promote 免转换语义的显式呈现）与 create 警告清单。",
+      "properties": {
+        "changeId": {
+          "type": "string",
+          "description": "本次铸出的 change id（uuid v7 形态；库内记录同值逐字一致）"
+        },
+        "changeName": {
+          "type": "string",
+          "description": "change 名（= explore 记录 name，恒裸名）"
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "create 产出的警告清单（清空即空列表）"
+        }
+      },
+      "required": ["changeId", "changeName", "warnings"]
+    },
+    "RepoProbe": {
+      "type": "object",
+      "description": "git 探测产出：基线（主仓 HEAD）+ 脏仓判定。",
+      "properties": {
+        "head": {
+          "type": "string",
+          "description": "主仓 HEAD commit sha（worktree 建域基线 / `base_commit` 记录源）"
+        },
+        "dirty": {
+          "type": "boolean",
+          "description": "主仓是否含未提交改动（脏仓警告触发位；基线恒 HEAD 不受影响）"
+        }
+      },
+      "required": ["head", "dirty"]
+    },
+    "ResolvedPhaseSpec": {
+      "type": "object",
+      "description": "已组装的角色会话规格：静态角色知识主体（`{{change}}` 已渲染）+ 失败反馈段 / 回溯重做窗口段；跨 crate 消费方只消费本类型。",
+      "properties": {
+        "prompt": {
+          "type": "string"
+        },
+        "model_level": {
+          "type": "string",
+          "x-common": {
+            "note": "真身是跨 crate 的 `ModelLevel` 词表串：跨 crate 类型无 `$ref` 落点"
+          }
+        }
+      },
+      "required": ["prompt", "model_level"]
+    },
+    "SessionAnchors": {
+      "description": "进程内会话锚点：(change_id, run_id) → 首见时相位记录行数基线。每 run 一个实例（组合根创建后注入工具步缝；run_id 键隔离，跨 run / 跨实例不共享，无进程级全局可变状态）。",
+      "$comment": "带私有字段的容器：字段是 `Mutex<HashMap<…>>`，契约词汇没有锁与内部可变性位，本条目只占导出名；行为由手写代码守。"
+    },
+    "WorktreePlacement": {
+      "type": "object",
+      "description": "落位 / 执行根派生产出：落位与「workspace root 在仓库内的位置」两值一次给出（落位恒与 workspace 位置无关，`rel` 只参与执行根派生与准入判据）。",
+      "properties": {
+        "root": {
+          "type": "string",
+          "description": "worktree 落位父锚（`<git 根父目录>/_worktrees/<git 根目录名>`，本机分隔符；该串直接持久化并出线给用户）",
+          "x-common": {
+            "note": "路径位：真身是 `PathBuf`，契约词汇没有路径类型位，按 string 写出"
+          }
+        },
+        "rel": {
+          "type": "string",
+          "description": "workspace root 相对 git 根的偏移（`/` 分隔、无尾分隔符；git 根 workspace 为空串）"
+        }
+      },
+      "required": ["root", "rel"]
+    },
+    "WorktreePort": {
+      "description": "git 工作面 port：落位派生 / HEAD 在案判据 / 仓库探测 / 分支在案 / worktree 建域与补偿移除 / 分支补偿删除 / 依赖引导安装执行体。",
+      "$comment": "trait：契约词汇表达不了（方法带接收器与 `&Path` 参数、返回 `Result<…, String>`），本条目只占导出名；方法与签名由手写代码守。"
     }
   },
-  "properties": {}
+  "properties": {
+    "ArtifactEnvelope": {
+      "$ref": "#/$defs/ArtifactEnvelope"
+    },
+    "BacktrackCommand": {
+      "$ref": "#/$defs/BacktrackCommand"
+    },
+    "ChangeDetail": {
+      "$ref": "#/$defs/ChangeDetail"
+    },
+    "ChangeList": {
+      "$ref": "#/$defs/ChangeList"
+    },
+    "ChangeRunEdgeRecord": {
+      "$ref": "#/$defs/ChangeRunEdgeRecord"
+    },
+    "ChangeStateRecord": {
+      "$ref": "#/$defs/ChangeStateRecord"
+    },
+    "ChangeStateStore": {
+      "$ref": "#/$defs/ChangeStateStore"
+    },
+    "ChangeStatus": {
+      "$ref": "#/$defs/ChangeStatus"
+    },
+    "ChecklistItem": {
+      "$ref": "#/$defs/ChecklistItem"
+    },
+    "ExploreScanEntry": {
+      "$ref": "#/$defs/ExploreScanEntry"
+    },
+    "OnFail": {
+      "$ref": "#/$defs/OnFail"
+    },
+    "PhaseLogCommand": {
+      "$ref": "#/$defs/PhaseLogCommand"
+    },
+    "PhaseStartState": {
+      "$ref": "#/$defs/PhaseStartState"
+    },
+    "PhaseStateRecord": {
+      "$ref": "#/$defs/PhaseStateRecord"
+    },
+    "RunEdgeEntry": {
+      "$ref": "#/$defs/RunEdgeEntry"
+    },
+    "RunEdgeKind": {
+      "$ref": "#/$defs/RunEdgeKind"
+    },
+    "RunEdgeStateRecord": {
+      "$ref": "#/$defs/RunEdgeStateRecord"
+    },
+    "RunFinishCommand": {
+      "$ref": "#/$defs/RunFinishCommand"
+    },
+    "RunNodeEntry": {
+      "$ref": "#/$defs/RunNodeEntry"
+    },
+    "RunNodeStateRecord": {
+      "$ref": "#/$defs/RunNodeStateRecord"
+    },
+    "RunStartCommand": {
+      "$ref": "#/$defs/RunStartCommand"
+    },
+    "RunStateRecord": {
+      "$ref": "#/$defs/RunStateRecord"
+    },
+    "RunStatus": {
+      "$ref": "#/$defs/RunStatus"
+    },
+    "RunStepKind": {
+      "$ref": "#/$defs/RunStepKind"
+    },
+    "RunStepStatus": {
+      "$ref": "#/$defs/RunStepStatus"
+    },
+    "StepCommand": {
+      "$ref": "#/$defs/StepCommand"
+    },
+    "StepDefinition": {
+      "$ref": "#/$defs/StepDefinition"
+    },
+    "StepKind": {
+      "$ref": "#/$defs/StepKind"
+    },
+    "StepNode": {
+      "$ref": "#/$defs/StepNode"
+    },
+    "StepStateRecord": {
+      "$ref": "#/$defs/StepStateRecord"
+    },
+    "StoreFault": {
+      "$ref": "#/$defs/StoreFault"
+    },
+    "Verdict": {
+      "$ref": "#/$defs/Verdict"
+    },
+    "ArchiveOutcome": {
+      "$ref": "#/$defs/ArchiveOutcome"
+    },
+    "ArchiveStageOutcome": {
+      "$ref": "#/$defs/ArchiveStageOutcome"
+    },
+    "BacktrackInput": {
+      "$ref": "#/$defs/BacktrackInput"
+    },
+    "BacktrackOption": {
+      "$ref": "#/$defs/BacktrackOption"
+    },
+    "BacktrackOutcome": {
+      "$ref": "#/$defs/BacktrackOutcome"
+    },
+    "BacktrackWindowEntry": {
+      "$ref": "#/$defs/BacktrackWindowEntry"
+    },
+    "CreateOutcome": {
+      "$ref": "#/$defs/CreateOutcome"
+    },
+    "DecisionLogOutcome": {
+      "$ref": "#/$defs/DecisionLogOutcome"
+    },
+    "DeleteOutcome": {
+      "$ref": "#/$defs/DeleteOutcome"
+    },
+    "InstallRun": {
+      "$ref": "#/$defs/InstallRun"
+    },
+    "PhaseLogInput": {
+      "$ref": "#/$defs/PhaseLogInput"
+    },
+    "PhaseLogOutcome": {
+      "$ref": "#/$defs/PhaseLogOutcome"
+    },
+    "PhaseNextError": {
+      "$ref": "#/$defs/PhaseNextError"
+    },
+    "PhaseNextOutcome": {
+      "$ref": "#/$defs/PhaseNextOutcome"
+    },
+    "PhaseStartOutcome": {
+      "$ref": "#/$defs/PhaseStartOutcome"
+    },
+    "PromoteOutcome": {
+      "$ref": "#/$defs/PromoteOutcome"
+    },
+    "RepoProbe": {
+      "$ref": "#/$defs/RepoProbe"
+    },
+    "SessionAnchors": {
+      "$ref": "#/$defs/SessionAnchors"
+    },
+    "WorktreePlacement": {
+      "$ref": "#/$defs/WorktreePlacement"
+    },
+    "WorktreePort": {
+      "$ref": "#/$defs/WorktreePort"
+    },
+    "backtrack_window_section": {
+      "x-function": {
+        "owner": "write",
+        "description": "回溯重做窗口段的文案与渲染单点（经 `write` 再导出供编排复用，零第二份副本）：空集返回空串；非空时以说明段起首 + 逐条定界的原因原文，前导换行归段内、尾随零换行。只取 `reason` 一个字段：标签行零属性、零相位 id，原因原文不截断、不压平、不 trim。",
+        "params": [
+          {
+            "name": "windows",
+            "schema": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/BacktrackWindowEntry"
+              }
+            }
+          }
+        ],
+        "returns": {
+          "type": "string"
+        }
+      }
+    },
+    "checklist_entries": {
+      "x-function": {
+        "owner": "model",
+        "description": "从 prompt 文本解析静态清单 `(id, 检查项)` 二元组（出现序去重）。",
+        "params": [
+          {
+            "name": "prompt",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "returns": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ChecklistEntry"
+          }
+        }
+      }
+    },
+    "derive_verdict": {
+      "x-function": {
+        "owner": "model",
+        "description": "verdict 推导全局单点：checklist 全 pass → pass，否则 fail（空 checklist → pass，与插件 `resolveVerdict` 的 every 语义一致）。落账路径与编排侧校验器共用本实现——MUST NOT 出现第二份。",
+        "params": [
+          {
+            "name": "checklist",
+            "schema": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ChecklistItem"
+              }
+            }
+          }
+        ],
+        "returns": {
+          "$ref": "#/$defs/Verdict"
+        }
+      }
+    },
+    "iso_from_millis": {
+      "x-function": {
+        "owner": "queries",
+        "description": "时间戳出线转换单点：UTC unix 毫秒 → ISO 8601 串（Rfc3339；格式失败降级空串）。命令层统一视图投影复用本函数，格式单点始终收于此。",
+        "params": [
+          {
+            "name": "millis",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "returns": {
+          "type": "string"
+        }
+      }
+    },
+    "locate_change": {
+      "x-function": {
+        "owner": "queries",
+        "description": "按名称定位 change 目录（消费语义：`worktree` / `name` 恒自 change 记录直供——磁盘面零 name 查询）：先探 worktree 树、再探进行中树，命中即返回目录与来源；名字不是合法单分量名即空。",
+        "params": [
+          {
+            "name": "layout",
+            "schema": {
+              "x-common": {
+                "note": "真身是跨 crate 的 `foundation::layout::Layout`：跨 crate 无 `$ref` 落点"
+              }
+            }
+          },
+          {
+            "name": "worktree",
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "name": "name",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "returns": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ChangeLocation"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "phase_table": {
+      "x-function": {
+        "owner": "write",
+        "description": "按工作流类型取相位表：`requirement` 与 `test-only` 两张表各 10 / 7 个相位（initialize 表头）；其余（含空白 / 未知类型）→ 空（不退化——写面 / 发起前置校验依据，显式拒绝优于相位机半途报错）。",
+        "params": [
+          {
+            "name": "workflow_type",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "returns": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/PhaseDefinition"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "read_artifact": {
+      "x-function": {
+        "owner": "artifacts",
+        "description": "按 kind 定位插件、按 source 重建候选后解析出单个信封。`kind` / `source` 均先过显式格式与包含性校验（不信任入参）：source 的相对路径分量限制在 change 目录内，再以 canonical 路径兜底确认包含（防符号链接逃逸）；任一校验不过 → 空。无清单上下文（spec 缺位）：插件 parse 只读文件本体，标题名退回文件名主干。",
+        "params": [
+          {
+            "name": "change_dir",
+            "schema": {
+              "type": "string",
+              "x-common": {
+                "note": "路径位：真身是 `&Path`，契约词汇没有路径类型位，按 string 写出"
+              }
+            }
+          },
+          {
+            "name": "kind",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "source",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "returns": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ArtifactEnvelope"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "run_finish": {
+      "x-function": {
+        "owner": "write",
+        "description": "run 收口落库（按 change id 寻址）：校验（change 建档在案 + 命令 status 为终态三值且非 interrupted）后经状态缝单事务落（终态 + 节点整包 + 边整包 + active phase 清位）。`interrupted` 显式拒绝——该值仅启动标定产生，运行期写路径不产生。",
+        "params": [
+          {
+            "name": "store",
+            "schema": {
+              "$ref": "#/$defs/ChangeStateStore"
+            }
+          },
+          {
+            "name": "command",
+            "schema": {
+              "$ref": "#/$defs/RunFinishCommand"
+            }
+          }
+        ],
+        "returns": {
+          "outcome": {
+            "x-common": {
+              "note": "成功值为空（`()`）：契约词汇没有 unit 位"
+            }
+          }
+        }
+      }
+    },
+    "run_start": {
+      "x-function": {
+        "owner": "write",
+        "description": "run 发起落库（按 change id 寻址）：校验（run_id 非空 + change 建档在案）后经状态缝落 running 行。run_id 空白显式拒绝（身份段缺失无从串链步史）；change 未建档显式拒绝——run 编排不可达，运行史更无从落。",
+        "params": [
+          {
+            "name": "store",
+            "schema": {
+              "$ref": "#/$defs/ChangeStateStore"
+            }
+          },
+          {
+            "name": "command",
+            "schema": {
+              "$ref": "#/$defs/RunStartCommand"
+            }
+          }
+        ],
+        "returns": {
+          "outcome": {
+            "x-common": {
+              "note": "成功值为空（`()`）：契约词汇没有 unit 位"
+            }
+          }
+        }
+      }
+    }
+  }
 }

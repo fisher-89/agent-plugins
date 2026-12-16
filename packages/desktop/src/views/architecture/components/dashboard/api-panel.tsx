@@ -1,9 +1,18 @@
 import { useMemo, useState } from 'react';
 
-import { Badge, Button, ScrollArea } from '@/components/ui';
+import {
+  Badge,
+  ScrollArea,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui';
 import type { ArchiInterfaceAsset, ArchiRelation } from '@/types/generated/bindings';
 
-import { surfaceGroups, type SurfaceItem } from '../../lib/surface-items';
+import { type SurfaceGroup, surfaceGroups, type SurfaceItem } from '../../lib/surface-items';
 import { surfaceUsage } from '../../lib/surface-usage';
 import { ApiItemDrawer } from './api-item-drawer';
 
@@ -55,32 +64,6 @@ function SummaryLayer({ asset }: { asset: ArchiInterfaceAsset }): React.JSX.Elem
   );
 }
 
-/** 名字行：点开抽屉；右侧恒显依赖数（与清单同源）。 */
-function ItemRow({
-  item,
-  onSelect,
-}: {
-  item: SurfaceItem;
-  onSelect: (item: SurfaceItem) => void;
-}): React.JSX.Element {
-  return (
-    <Button
-      className="w-full justify-start"
-      data-kind={item.kind}
-      data-name={item.name}
-      data-testid="archi-api-name"
-      onClick={() => onSelect(item)}
-      size="sm"
-      variant="ghost"
-    >
-      <span className="min-w-0 flex-1 truncate text-left font-mono text-xs">{item.name}</span>
-      <Badge data-testid="archi-api-deps" variant="secondary">
-        引用 {item.callers.length}
-      </Badge>
-    </Button>
-  );
-}
-
 /** 每组：标题 + 常显条目清单（第一层不折叠）。 */
 function GroupSection({
   label,
@@ -94,19 +77,65 @@ function GroupSection({
   onSelect: (item: SurfaceItem) => void;
 }): React.JSX.Element {
   return (
-    <div className="flex flex-col" data-group={groupKey} data-testid="archi-api-group">
-      <div
-        className="px-1 py-0.5 text-xs font-medium text-muted-foreground"
-        data-testid="archi-api-group-trigger"
-      >
-        {label} ({items.length})
-      </div>
-      <div className="flex flex-col">
-        {items.map((item) => (
-          <ItemRow item={item} key={item.name} onSelect={onSelect} />
+    <>
+      <TableRow data-testid="archi-api-group-trigger">
+        <TableHead className="text-xs font-medium text-muted-foreground" colSpan={3}>
+          {label} ({items.length})
+        </TableHead>
+      </TableRow>
+      {items.map((item) => (
+        <TableRow
+          className="cursor-pointer"
+          data-group={groupKey}
+          data-kind={item.kind}
+          data-name={item.name}
+          data-testid="archi-api-group"
+          key={item.name}
+          onClick={() => onSelect(item)}
+        >
+          <TableCell className="font-mono text-xs" data-testid="archi-api-name">
+            {item.name}
+          </TableCell>
+          <TableCell>{item.kind}</TableCell>
+          <TableCell>
+            <Badge data-testid="archi-api-deps" variant="secondary">
+              引用 {item.callers.length}
+            </Badge>
+          </TableCell>
+        </TableRow>
+      ))}
+    </>
+  );
+}
+
+function ApiList({
+  groups,
+  onSelect,
+}: {
+  groups: SurfaceGroup[];
+  onSelect: (item: SurfaceItem) => void;
+}): React.JSX.Element {
+  return (
+    <Table>
+      <TableHeader>
+        <TableRow>
+          <TableHead>名称</TableHead>
+          <TableHead>类型</TableHead>
+          <TableHead>被引用</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {groups.map((group) => (
+          <GroupSection
+            groupKey={group.key}
+            items={group.items}
+            key={group.key}
+            label={group.label}
+            onSelect={onSelect}
+          />
         ))}
-      </div>
-    </div>
+      </TableBody>
+    </Table>
   );
 }
 
@@ -168,15 +197,7 @@ export function ApiPanel({
     <>
       <Shell>
         <SummaryLayer asset={asset} />
-        {groups.map((group) => (
-          <GroupSection
-            groupKey={group.key}
-            items={group.items}
-            key={group.key}
-            label={group.label}
-            onSelect={setSelected}
-          />
-        ))}
+        <ApiList groups={groups} onSelect={setSelected} />
       </Shell>
       <ApiItemDrawer
         fqn={fqn}

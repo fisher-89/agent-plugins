@@ -779,6 +779,263 @@ pub enum Verdict {
     Fail,
 }
 
+/// 归档产出（IPC DTO）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ArchiveOutcome {
+    pub name: String,
+    /// 归档日期 UTC `YYYY-MM-DD`（本日；续半边命中带前缀目录时取前缀日期）
+    pub archived_date: String,
+}
+
+/// 归档忽略面搬运产出（进程内，不出线）：`copied` = 是否发生复制，`detail` = 步 detail 摘要（跳过因 / 复制结果）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ArchiveStageOutcome {
+    pub copied: bool,
+    pub detail: String,
+}
+
+/// 回溯输入（allowed 随行走带——`phase_next` 缓存白名单，写面二次校验兜底）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct BacktrackInput {
+    pub phase: String,
+    pub to: String,
+    pub reason: String,
+    pub allowed: Vec<String>,
+}
+
+/// 回溯白名单项：相位 id + 表内自描述的特性文案 + 该相位声明产物清单（决策 agent 判断回溯目标的上下文；描述与产物各只有一个来源，调用方零第二份文案 / 清单映射）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct BacktrackOption {
+    pub phase: String,
+    pub description: String,
+    pub artifacts: Vec<ArtifactSpec>,
+}
+
+/// 回溯产出。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct BacktrackOutcome {
+    pub phase: String,
+    pub target: String,
+}
+
+/// 一次未闭环回溯 = 一个窗口。`reason` 是唯一进 prompt 的字段（相位 id 与两个下标只服务判据 / 堆叠 / 裁剪 / 断言）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "snake_case")]
+pub struct BacktrackWindowEntry {
+    /// 发起相位（泳道位置靠后）——区间上界；不进 prompt
+    pub from_phase: String,
+    /// 发起相位的相位表下标（与详情流水线下标同源）；不进 prompt
+    pub from_index: i64,
+    /// 目标相位（泳道位置靠前）——区间下界；不进 prompt
+    pub to_phase: String,
+    /// 目标相位的相位表下标；不进 prompt
+    pub to_index: i64,
+    /// 标记行 `backtrack_reason` 原文逐字（不 trim / 不截断 / 不压平）；prompt 唯一渲染字段
+    pub reason: String,
+}
+
+/// 创建产出（IPC DTO）：本次铸出的 change id（身份锚）、名称、创建日期、worktree 绝对路径（执行锚）与警告清单（脏仓 / bootstrap 注记，随 DTO 直达前端行内呈现）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateOutcome {
+    /// 本次铸出的 change id（uuid v7 形态；库内记录同值逐字一致）
+    pub id: String,
+    pub name: String,
+    /// UTC 日历日期 `YYYY-MM-DD`（取 db 建档 `created_at`，写面铸出后随 DTO 直达命令返回）
+    pub created: String,
+    /// 本 change 分配的 worktree 绝对路径（落位目录 / host：git 步与回收的唯一锚；db 记录同源）
+    pub worktree: String,
+    /// 执行根绝对路径（change 工作面 = 落位目录 + workspace 相对偏移）；根 workspace 与 legacy 形态为空（= 与 `worktree` 同值）
+    pub exec_root: Option<String>,
+    /// 警告清单（脏仓引导 / 依赖引导注记与失败；干净仓且顺利 → 空清单）
+    pub warnings: Vec<String>,
+}
+
+/// 挂账产出。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct DecisionLogOutcome {
+    pub phase: String,
+}
+
+/// 删除产出（IPC DTO）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct DeleteOutcome {
+    pub name: String,
+    /// 本次是否实际移除了 worktree 目录（未勾选清空 / legacy 记录 / 目录缺席均 `false`）
+    pub removed_worktree: bool,
+    /// 非阻断注记（worktree 保留告知等）；空清单 = 无注记
+    pub warnings: Vec<String>,
+}
+
+/// 依赖引导安装产出：退出态 + 输出尾部摘要（≤300 字，vcs 铸出）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct InstallRun {
+    /// 安装命令退出态（true = 退出 0）
+    pub success: bool,
+    /// stdout + stderr 尾部摘要（失败语境所在）
+    pub summary: String,
+}
+
+/// 最近一次落账结果（路由 / 决策输入取此处）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct LastResult {
+    pub phase: String,
+    pub verdict: Verdict,
+    pub report: String,
+    /// 落账时刻（UTC unix 毫秒；条目恒在位，位保留消费方可空语义）
+    pub timestamp: Option<i64>,
+}
+
+/// 落账输入（checklist 用领域类型）。会话槽位由调用方从会话产出取值传入，写面不解释不改写；decision 槽位不走本输入（归挂账单点），恒空。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "snake_case")]
+pub struct PhaseLogInput {
+    pub phase: String,
+    pub report: String,
+    pub checklist: Vec<ChecklistItem>,
+    pub skipped: bool,
+    pub executor_session_id: Option<String>,
+    pub evaluator_session_id: Option<String>,
+    pub decision_session_id: Option<String>,
+}
+
+/// 落账产出。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PhaseLogOutcome {
+    pub phase: String,
+    pub attempt: u32,
+}
+
+/// 路由错误封闭集：verdict fail（未决）与重试上限标注是决策 agent 的两个唤起触发点（其余失败路径一律错误串走显式失败）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "PascalCase")]
+pub enum PhaseNextError {
+    /// 本相位已连续失败 N 次（窗口 fail 数达重试上限）——决策分叉标注变体之一（与 `VerdictFail` 同一路径，仅标注不同）
+    MaxRetriesExceeded,
+    /// verdict fail（未决）——唤起决策 agent 的标注变体
+    VerdictFail,
+}
+
+/// 路由产出（executor / evaluator prompt 已组装；白名单与 next 相位计划步序列 / 产物清单随行下发）。路由权威不变：本响应只为消费方供给「本相位该走哪些 step」与「本相位声明哪些产物」，walker 不自持步序。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "snake_case")]
+pub struct PhaseNextOutcome {
+    /// 全相位 pass 走完（run 收口，不触发归档）
+    pub done: bool,
+    pub next_phase: Option<String>,
+    /// 会话窗口轮次（窗口条目数 + 1）
+    pub round: u32,
+    /// next 相位的计划步序列（有序克隆；`done` / error 响应为空）
+    pub steps: Vec<StepDefinition>,
+    /// next 相位的产物清单（`done` / error 响应为空）
+    pub artifact_manifest: Vec<ArtifactSpec>,
+    pub executor: Option<ResolvedPhaseSpec>,
+    pub evaluator: Option<ResolvedPhaseSpec>,
+    /// 覆盖本响应对应相位的开放回溯窗口（创建序升序，最早在前）：正常响应对 `next_phase`、error 响应对失败相位（决策输入取此处）
+    pub backtrack_window: Vec<BacktrackWindowEntry>,
+    /// 回溯白名单（相位 id + 表内特性描述；决策 prompt 逐条渲染供判断）
+    pub allowed_backtrack_phases: Vec<BacktrackOption>,
+    pub last_result: Option<LastResult>,
+    pub error: Option<PhaseNextError>,
+}
+
+/// 开启阶段产出。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "snake_case")]
+pub struct PhaseStartOutcome {
+    pub phase: String,
+    pub attempt: u32,
+    /// 开相时刻（UTC unix 毫秒，写事务内铸出）
+    pub start_at: i64,
+}
+
+/// 单相位角色会话规格：编译期提示词主体 + 模型档位。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "snake_case")]
+pub struct PhaseAgentSpec {
+    /// 角色提示词（`include_str!` 编译期内嵌，恒 `&'static str`）
+    pub prompt: String,
+    pub model_level: String,
+}
+
+/// 单相位定义（相位表静态项）：计划图节点（有序 step 序列 + 产物清单）、角色规格与直接前置依赖的单源载体。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "snake_case")]
+pub struct PhaseDefinition {
+    pub id: String,
+    pub description: String,
+    /// 相位内有序 step 序列（计划图；walker 迭代本序列执行，MUST NOT 自持步序）
+    pub steps: Vec<StepDefinition>,
+    /// 相位声明产物清单（相对路径 → phase 归属的权威来源）
+    pub artifact_manifest: Vec<ArtifactSpec>,
+    /// 相位直接前置依赖（表内自描述；stale 传播与下游推导的唯一事实源）
+    pub prerequisites: Vec<String>,
+    /// 相位回溯资格（表内自描述；`false` 者不得出现在任何相位的回溯白名单）
+    pub backtrackable: bool,
+    pub executor: Option<PhaseAgentSpec>,
+    pub evaluator: Option<PhaseAgentSpec>,
+}
+
+/// promote 产出（IPC DTO）：本次铸出的 change 身份锚、change 名（= explore name，promote 免转换语义的显式呈现）与 create 警告清单。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PromoteOutcome {
+    /// 本次铸出的 change id（uuid v7 形态；库内记录同值逐字一致）
+    pub change_id: String,
+    /// change 名（= explore 记录 name，恒裸名）
+    pub change_name: String,
+    /// create 产出的警告清单（清空即空列表）
+    pub warnings: Vec<String>,
+}
+
+/// git 探测产出：基线（主仓 HEAD）+ 脏仓判定。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct RepoProbe {
+    /// 主仓 HEAD commit sha（worktree 建域基线 / `base_commit` 记录源）
+    pub head: String,
+    /// 主仓是否含未提交改动（脏仓警告触发位；基线恒 HEAD 不受影响）
+    pub dirty: bool,
+}
+
+/// 已组装的角色会话规格：静态角色知识主体（`{{change}}` 已渲染）+ 失败反馈段 / 回溯重做窗口段；跨 crate 消费方只消费本类型。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "snake_case")]
+pub struct ResolvedPhaseSpec {
+    pub prompt: String,
+    pub model_level: String,
+}
+
+/// 进程内会话锚点：(change_id, run_id) → 首见时相位记录行数基线。每 run 一个实例（组合根创建后注入工具步缝；run_id 键隔离，跨 run / 跨实例不共享，无进程级全局可变状态）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionAnchors;
+
+/// 落位 / 执行根派生产出：落位与「workspace root 在仓库内的位置」两值一次给出（落位恒与 workspace 位置无关，`rel` 只参与执行根派生与准入判据）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct WorktreePlacement {
+    /// worktree 落位父锚（`<git 根父目录>/_worktrees/<git 根目录名>`，本机分隔符；该串直接持久化并出线给用户）
+    pub root: String,
+    /// workspace root 相对 git 根的偏移（`/` 分隔、无尾分隔符；git 根 workspace 为空串）
+    pub rel: String,
+}
+
+/// git 工作面 port：落位派生 / HEAD 在案判据 / 仓库探测 / 分支在案 / worktree 建域与补偿移除 / 分支补偿删除 / 依赖引导安装执行体。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct WorktreePort;
+
 impl MarkdownDocPlugin {
     /// 构造器（自动产出；契约 MUST NOT 声明构造器）
     pub fn new() -> Self {
@@ -793,6 +1050,26 @@ impl TasksProgressPlugin {
     }
 }
 
+// 函数类型别名：消费方需要函数的类型面时 import 本别名（值仍手写 `pub fn`）
+pub type BacktrackWindowSection = fn(&[BacktrackWindowEntry]) -> String;
+pub type ChecklistEntries = fn(&str) -> Vec<ChecklistEntry>;
+pub type DeriveVerdict = fn(&[ChecklistItem]) -> Verdict;
+pub type IsoFromMillis = fn(i64) -> String;
+pub type LocateChange = fn(serde_json::Value, Option<&str>, &str) -> Option<ChangeLocation>;
+pub type PhaseTable = fn(&str) -> Option<Vec<PhaseDefinition>>;
+pub type ReadArtifact = fn(&str, &str, &str) -> Option<ArtifactEnvelope>;
+pub type RunFinish = fn(ChangeStateStore, RunFinishCommand) -> Result<serde_json::Value, String>;
+pub type RunStart = fn(ChangeStateStore, RunStartCommand) -> Result<serde_json::Value, String>;
+
 // 签名见证：契约与实现的编译期绑定（参数数或类型不符即 E0308）
+const _: BacktrackWindowSection = super::write::backtrack_window_section;
+const _: ChecklistEntries = super::model::checklist_entries;
+const _: DeriveVerdict = super::model::derive_verdict;
+const _: IsoFromMillis = super::queries::iso_from_millis;
+const _: LocateChange = super::queries::locate_change;
+const _: PhaseTable = super::write::phase_table;
+const _: ReadArtifact = super::artifacts::read_artifact;
+const _: RunFinish = super::write::run_finish;
+const _: RunStart = super::write::run_start;
 const _: fn() -> super::MarkdownDocPlugin = super::MarkdownDocPlugin::new;
 const _: fn() -> super::TasksProgressPlugin = super::TasksProgressPlugin::new;

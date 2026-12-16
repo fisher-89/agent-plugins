@@ -2889,7 +2889,7 @@ async function openApiSection(): Promise<HTMLElement> {
 
 function apiNameRow(name: string): HTMLElement | undefined {
   return screen
-    .queryAllByTestId('archi-api-name')
+    .queryAllByTestId('archi-api-group')
     .find((row) => row.getAttribute('data-name') === name);
 }
 

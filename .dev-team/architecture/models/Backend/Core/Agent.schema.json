@@ -931,6 +931,117 @@
     },
     "TurnOutcome": {
       "$ref": "#/$defs/TurnOutcome"
+    },
+    "AgentBlock": {
+      "$ref": "#/$defs/AgentBlock"
+    },
+    "AgentDelta": {
+      "$ref": "#/$defs/AgentDelta"
+    },
+    "AgentEvent": {
+      "$ref": "#/$defs/AgentEvent"
+    },
+    "AgentEventKind": {
+      "$ref": "#/$defs/AgentEventKind"
+    },
+    "AgentRunner": {
+      "$ref": "#/$defs/AgentRunner"
+    },
+    "AgentSession": {
+      "$ref": "#/$defs/AgentSession"
+    },
+    "AgentStartError": {
+      "$ref": "#/$defs/AgentStartError"
+    },
+    "AskRegistry": {
+      "$ref": "#/$defs/AskRegistry"
+    },
+    "KernelOutput": {
+      "$ref": "#/$defs/KernelOutput"
+    },
+    "NewSessionRow": {
+      "$ref": "#/$defs/NewSessionRow"
+    },
+    "RunHandle": {
+      "$ref": "#/$defs/RunHandle"
+    },
+    "RunningTurn": {
+      "$ref": "#/$defs/RunningTurn"
+    },
+    "SessionCtx": {
+      "$ref": "#/$defs/SessionCtx"
+    },
+    "SessionKernel": {
+      "$ref": "#/$defs/SessionKernel"
+    },
+    "SessionOpen": {
+      "$ref": "#/$defs/SessionOpen"
+    },
+    "SessionQuery": {
+      "$ref": "#/$defs/SessionQuery"
+    },
+    "SessionRef": {
+      "$ref": "#/$defs/SessionRef"
+    },
+    "SessionSink": {
+      "$ref": "#/$defs/SessionSink"
+    },
+    "SessionStreamItem": {
+      "$ref": "#/$defs/SessionStreamItem"
+    },
+    "SessionStreamRecvError": {
+      "$ref": "#/$defs/SessionStreamRecvError"
+    },
+    "SessionStreamRegistry": {
+      "$ref": "#/$defs/SessionStreamRegistry"
+    },
+    "SteerMessage": {
+      "$ref": "#/$defs/SteerMessage"
+    },
+    "SteerRegistry": {
+      "$ref": "#/$defs/SteerRegistry"
+    },
+    "StopRegistry": {
+      "$ref": "#/$defs/StopRegistry"
+    },
+    "TurnQuestion": {
+      "$ref": "#/$defs/TurnQuestion"
+    },
+    "TurnRequest": {
+      "$ref": "#/$defs/TurnRequest"
+    },
+    "sum_usage_tokens": {
+      "x-function": {
+        "owner": "usage",
+        "description": "转录里 `TurnDone.usage` 按给定键求和（`input_tokens` / `output_tokens`）：全缺席返回空（缺席是合法缺省、不是 0），部分在场则饱和求和。会话统计与编排步级 token 消耗共用这一份实现，调用方 MUST NOT 另算。",
+        "params": [
+          {
+            "name": "events",
+            "schema": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/AgentEvent"
+              }
+            }
+          },
+          {
+            "name": "key",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "returns": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
     }
   }
 }

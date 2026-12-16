@@ -59,7 +59,7 @@ apis = ["AgentMessageRole", "AgentPermissionMode", "AgentStartError", "ModelLeve
 from = "Backend.Infra.AgentRuntime"
 to = "Backend.Core.Archi"
 desc = "架构检索工具读取模型图与文档关联"
-types = ["ElementSpec", "RelationSpec", "Report", "WriteOutcome"]
+types = ["ElementSpec", "RelationSpec", "ArchiDriftReport", "WriteOutcome"]
 apis = ["ApiFindingSeverity", "ApiStatus", "ElementKind", "FixTarget", "SearchScope", "WriteAction"]
 
 [[relation]]
@@ -78,14 +78,14 @@ types = ["ConfigDiagnostic", "DiagnosticKind"]
 from = "Backend.Infra.AgentRuntime"
 to = "Backend.Core.Foundation"
 desc = "写保护与工作区路径派生"
-apis = ["layout", "resolve"]
+apis = ["config_path", "domain_dir_name", "resolve"]
 
 [[relation]]
 from = "Backend.Infra.AgentRuntime"
 to = "Backend.Core.Orchestration"
 desc = "worker 会话实现步骤循环的运行端口"
-apis = ["ask", "final_assistant_text", "finish"]
-types = ["AskPayload", "BoxTurnFuture", "RunEventSink", "RunUpdate", "WorkerAgentPort", "WorkerTurnOutcome", "WorkerTurnRequest"]
+apis = ["final_assistant_text"]
+types = ["AskPayload", "RunEventSink", "RunUpdate", "WorkerAgentPort", "WorkerTurnOutcome", "WorkerTurnRequest"]
 
 [[relation]]
 from = "Backend.Infra.AgentRuntime"
@@ -101,7 +101,7 @@ desc = "会话记录与运行历史落本地库"
 from = "Backend.Infra.ArchiRuntime"
 to = "Backend.Core.Archi"
 desc = "架构漂移判定与报告结构取自 core 判定域"
-apis = ["ArchiCheckStatus", "CheckError", "FixTarget", "api_fix_scope", "check", "drift_fix_scope"]
+apis = ["ArchiCheckStatus", "CheckError", "FixTarget"]
 types = ["ArchiApiWriteOutcome", "ArchiDriftReport", "GeneratedFile"]
 
 [[relation]]
@@ -115,8 +115,8 @@ types = ["CancelFlag"]
 from = "Backend.Infra.ArchiRuntime"
 to = "Backend.Core.Orchestration"
 desc = "门禁 runner 实现编排的步骤端口"
-apis = ["MAX_REPORT_CHARS", "RunFault", "ToolStepOutput"]
-types = ["ArchiCheckOutcome", "ArchiCheckRunner", "ArtifactGenerateOutcome", "ArtifactGenerateRunner", "BoxToolFuture"]
+apis = ["RunFault", "ToolStepOutput"]
+types = ["ArchiCheckOutcome", "ArchiCheckRunner", "ArtifactGenerateOutcome", "ArtifactGenerateRunner"]
 
 [[relation]]
 from = "Backend.Infra.ChecksRuntime"
@@ -137,13 +137,13 @@ from = "Backend.Infra.ChecksRuntime"
 to = "Backend.Core.Foundation"
 desc = "报告槽位与输出路径派生"
 types = ["CancelFlag"]
-apis = ["ReportSlot", "layout"]
+apis = ["ReportSlot", "change_test_reports_in"]
 
 [[relation]]
 from = "Backend.Infra.ChecksRuntime"
 to = "Backend.Core.Orchestration"
 desc = "检查步骤实现步骤循环的本地工具端口"
-types = ["BoxToolFuture", "MutationRunner", "MutationTestOutcome", "OutputRefSink", "StaticCheckOutcome", "StaticCheckRunner", "TestExecutionOutcome", "TestExecutionRunner"]
+types = ["MutationRunner", "MutationTestOutcome", "OutputRefSink", "StaticCheckOutcome", "StaticCheckRunner", "TestExecutionOutcome", "TestExecutionRunner"]
 apis = ["MutationCounts", "MutationSkipReason", "MutationTestConclusion", "RunFault", "TestExecutionConclusion", "ToolStepOutput"]
 
 [[relation]]
@@ -189,7 +189,7 @@ apis = ["ChangeStatus", "RunStatus", "StoreFault", "Verdict"]
 from = "Backend.Infra.VcsRuntime"
 to = "Backend.Core.Foundation"
 desc = "跨平台命名与路径规范化取自布局"
-apis = ["windows_name"]
+apis = ["is_reserved_path"]
 
 [[relation]]
 from = "Backend.Infra.VcsRuntime"

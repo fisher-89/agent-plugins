@@ -14,7 +14,7 @@
 
 use std::path::Path;
 
-use foundation::layout;
+use foundation::layout::{config_path, domain_dir_name};
 
 /// 单条保护规则：内置 / 用户同型，差别只在 `reason` 变体与位次（内置在前，
 /// 首个命中即定，MUST NOT 拼接多条 reason）。
@@ -93,7 +93,7 @@ pub(super) fn with_session_rules(
 /// `foundation` 私有，本源码不自写文件名）；工作流状态文件的插件端内置规则
 /// **不复刻**（状态以库为唯一权威，legacy 文件零读取零产出）。
 pub(super) fn builtin_rules() -> Vec<Rule> {
-    let relative = forward_slash(&layout::config_path(Path::new("")));
+    let relative = forward_slash(&config_path(Path::new("")));
     vec![Rule {
         glob: format!("**/{relative}"),
         reason: ReasonKind::BuiltinConfig,
@@ -123,9 +123,9 @@ pub(super) fn user_rules(root: &Path) -> Vec<Rule> {
 
 /// 批量还原的两条结构 glob（派生单点：域目录树 / changes 子树）。
 pub(super) fn bulk_globs() -> BulkGlobs {
-    let changes = forward_slash(&layout::resolve(Path::new("")).changes_root);
+    let changes = forward_slash(&foundation::layout::resolve(Path::new("")).changes_root);
     BulkGlobs {
-        artifacts: format!("**/{}/**", layout::domain_dir_name()),
+        artifacts: format!("**/{}/**", domain_dir_name()),
         changes: format!("**/{changes}/**"),
     }
 }

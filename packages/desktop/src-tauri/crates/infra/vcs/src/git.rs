@@ -6,7 +6,7 @@ use std::process::Stdio;
 use exec::SystemCommand;
 #[cfg(windows)]
 use exec::{resolve_shell, ShellBase};
-use foundation::windows_name;
+use foundation::windows_name::is_reserved_path;
 use orchestration::port::{IndexEntry, RebaseOutcome, StatusEntry, WorktreeSnapshot};
 use workflow::write::RepoProbe;
 
@@ -231,7 +231,7 @@ fn partition_windows_reserved(entries: Vec<String>, operation: &str) -> (Vec<Str
     let mut indexable = Vec::with_capacity(entries.len());
     let mut reserved = Vec::new();
     for entry in entries {
-        if windows_name::is_reserved_path(&entry) {
+        if is_reserved_path(&entry) {
             reserved.push(entry);
         } else {
             indexable.push(entry);

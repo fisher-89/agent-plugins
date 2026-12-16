@@ -75,21 +75,26 @@ function groups(): HTMLElement[] {
 }
 
 function groupKeys(): (string | null)[] {
-  return groups().map((group) => group.getAttribute('data-group'));
-}
-
-function groupOf(key: string): HTMLElement {
-  const found = groups().find((group) => group.getAttribute('data-group') === key);
-  if (found === undefined) throw new Error(`组 ${key} 未渲染`);
-  return found;
+  const keys: (string | null)[] = [];
+  for (const group of groups()) {
+    const key = group.getAttribute('data-group');
+    if (keys[keys.length - 1] !== key) keys.push(key);
+  }
+  return keys;
 }
 
 function names(): HTMLElement[] {
-  return screen.queryAllByTestId('archi-api-name');
+  return groups();
 }
 
 function nameOf(name: string): HTMLElement | undefined {
-  return names().find((row) => row.getAttribute('data-name') === name);
+  return groups().find((row) => row.getAttribute('data-name') === name);
+}
+
+function namesOfGroup(key: string): string[] {
+  return groups()
+    .filter((row) => row.getAttribute('data-group') === key)
+    .map((row) => row.getAttribute('data-name')!);
 }
 
 function shapes(): HTMLElement[] {
@@ -267,7 +272,7 @@ describe('ApiPanel：摘要与分组', () => {
 
     expect(groupKeys()).toEqual(['classes', 'ops', 'types', 'reexports']);
     expect(
-      groups().map((group) => within(group).getByTestId('archi-api-group-trigger').textContent),
+      screen.getAllByTestId('archi-api-group-trigger').map((trigger) => trigger.textContent),
     ).toEqual(['class (1)', 'function (2)', 'type (2)', 'reexport (1)']);
   });
 
@@ -298,10 +303,7 @@ describe('ApiPanel：摘要与分组', () => {
       }),
     });
 
-    const typeNames = within(groupOf('types'))
-      .queryAllByTestId('archi-api-name')
-      .map((row) => row.getAttribute('data-name'));
-    expect(typeNames).toEqual(['Session']);
+    expect(namesOfGroup('types')).toEqual(['Session']);
   });
 
   it('组内应按依赖数倒序、同数按名字字典序', () => {

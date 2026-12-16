@@ -144,6 +144,12 @@
     },
     "NotificationFeedbackInput": {
       "$ref": "#/$defs/NotificationFeedbackInput"
+    },
+    "Hub": {
+      "$ref": "#/$defs/Hub"
+    },
+    "Sink": {
+      "$ref": "#/$defs/Sink"
     }
   }
 }

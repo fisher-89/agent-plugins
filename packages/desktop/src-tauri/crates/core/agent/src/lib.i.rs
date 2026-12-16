@@ -562,6 +562,8 @@ pub struct TurnRequest {
 
 // 函数类型别名：消费方需要函数的类型面时 import 本别名（值仍手写 `pub fn`）
 pub type NewSessionId = fn() -> String;
+pub type SumUsageTokens = fn(&[AgentEvent], &str) -> Option<i64>;
 
 // 签名见证：契约与实现的编译期绑定（参数数或类型不符即 E0308）
 const _: NewSessionId = super::session::new_session_id;
+const _: SumUsageTokens = super::usage::sum_usage_tokens;

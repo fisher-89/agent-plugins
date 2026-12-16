@@ -48,6 +48,13 @@ pub type WorkspaceIdentitySegment = fn(&str) -> String;
 pub type IsPrunedDirName = fn(&str) -> bool;
 pub type IsReservedPath = fn(&str) -> bool;
 pub type IsSet = fn() -> bool;
+pub type ArchiGraphModelDir = fn(&str) -> String;
+pub type ArchiModelsDir = fn(&str) -> String;
+pub type ChangeReports = fn(&str, &str, ReportSlot) -> String;
+pub type ConfigPath = fn(&str) -> String;
+pub type DomainDirName = fn() -> String;
+pub type Resolve = fn(&str) -> Layout;
+pub type ChangeTestReportsIn = fn(&str) -> String;
 
 // 签名见证：契约与实现的编译期绑定（参数数或类型不符即 E0308）
 const _: IsArchiRelPath = super::layout::is_archi_rel_path;
@@ -59,3 +66,10 @@ const _: WorkspaceIdentitySegment = super::identity::workspace_identity_segment;
 const _: IsPrunedDirName = super::prune::is_pruned_dir_name;
 const _: IsReservedPath = super::windows_name::is_reserved_path;
 const _: IsSet = super::CancelFlag::is_set;
+const _: ArchiGraphModelDir = super::layout::archi_graph_model_dir;
+const _: ArchiModelsDir = super::layout::archi_models_dir;
+const _: ChangeReports = super::layout::change_reports;
+const _: ConfigPath = super::layout::config_path;
+const _: DomainDirName = super::layout::domain_dir_name;
+const _: Resolve = super::layout::resolve;
+const _: ChangeTestReportsIn = super::layout::change_test_reports_in;

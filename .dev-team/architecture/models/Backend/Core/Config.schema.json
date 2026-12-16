@@ -395,6 +395,9 @@
     },
     "ConfigDiagnostic": {
       "$ref": "#/$defs/ConfigDiagnostic"
+    },
+    "WorkspaceConfig": {
+      "$ref": "#/$defs/WorkspaceConfig"
     }
   }
 }

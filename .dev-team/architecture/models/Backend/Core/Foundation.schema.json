@@ -167,6 +167,172 @@
           "type": "boolean"
         }
       }
+    },
+    "CancelFlag": {
+      "$ref": "#/$defs/CancelFlag"
+    },
+    "Layout": {
+      "$ref": "#/$defs/Layout"
+    },
+    "ReportSlot": {
+      "$ref": "#/$defs/ReportSlot"
+    },
+    "archi_graph_model_dir": {
+      "x-function": {
+        "owner": "layout",
+        "description": "架构模型声明目录的绝对路径派生（`<架构域根>/graph/model`）：模型声明 `NN-<域>.toml` 的唯一合法定位，调用方 MUST NOT 行内拼 `model` 段；纯推导零 IO，存在性判定交读取面。",
+        "params": [
+          {
+            "name": "root",
+            "schema": {
+              "type": "string",
+              "x-common": {
+                "note": "路径位：真身是 `&Path`，契约词汇没有路径类型位，按 string 写出"
+              }
+            }
+          }
+        ],
+        "returns": {
+          "type": "string",
+          "x-common": {
+            "note": "路径位：真身是 `PathBuf`，契约词汇没有路径类型位，按 string 写出"
+          }
+        }
+      }
+    },
+    "archi_models_dir": {
+      "x-function": {
+        "owner": "layout",
+        "description": "架构契约资产目录的绝对路径派生（`<架构域根>/models`）：模型声明在 `archi_graph_model_dir`，本目录只住契约资产（`<分层目录…>/<叶段>.md` 与同目录 `.schema.json`）。",
+        "params": [
+          {
+            "name": "root",
+            "schema": {
+              "type": "string",
+              "x-common": {
+                "note": "路径位：真身是 `&Path`，契约词汇没有路径类型位，按 string 写出"
+              }
+            }
+          }
+        ],
+        "returns": {
+          "type": "string",
+          "x-common": {
+            "note": "路径位：真身是 `PathBuf`，契约词汇没有路径类型位，按 string 写出"
+          }
+        }
+      }
+    },
+    "change_reports": {
+      "x-function": {
+        "owner": "layout",
+        "description": "槽位驱动的 change 报告目录绝对路径（`<changes_root>/<change>/reports/<test|baseline|archi>`）：槽位词 → 子目录名的映射只此一处（`report_dir_name`），三命名变体都委托它，调用方 MUST NOT 自拼 `reports` 段。",
+        "params": [
+          {
+            "name": "root",
+            "schema": {
+              "type": "string",
+              "x-common": {
+                "note": "路径位：真身是 `&Path`，契约词汇没有路径类型位，按 string 写出"
+              }
+            }
+          },
+          {
+            "name": "change",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "slot",
+            "schema": {
+              "$ref": "#/$defs/ReportSlot"
+            }
+          }
+        ],
+        "returns": {
+          "type": "string",
+          "x-common": {
+            "note": "路径位：真身是 `PathBuf`，契约词汇没有路径类型位，按 string 写出"
+          }
+        }
+      }
+    },
+    "config_path": {
+      "x-function": {
+        "owner": "layout",
+        "description": "工作区配置文件位置（`<root>/.dev-team/config.json`）：与变更语料 `openspec/` 分树，落架构域顶层；文件名只此一处写出，消费方 MUST NOT 行内拼 `config.json`。",
+        "params": [
+          {
+            "name": "root",
+            "schema": {
+              "type": "string",
+              "x-common": {
+                "note": "路径位：真身是 `&Path`，契约词汇没有路径类型位，按 string 写出"
+              }
+            }
+          }
+        ],
+        "returns": {
+          "type": "string",
+          "x-common": {
+            "note": "路径位：真身是 `PathBuf`，契约词汇没有路径类型位，按 string 写出"
+          }
+        }
+      }
+    },
+    "domain_dir_name": {
+      "x-function": {
+        "owner": "layout",
+        "description": "架构域顶层目录名（裸名，不带分隔符）：一切路径派生都从它接出，消费方 MUST NOT 手写字面量。",
+        "params": [],
+        "returns": {
+          "type": "string"
+        }
+      }
+    },
+    "resolve": {
+      "x-function": {
+        "owner": "layout",
+        "description": "把用户选定的 workspace 根解析为布局结构（changes / archive / explores 三棵树的绝对路径）：纯推导零 IO，不校验目录是否存在；一切 change 目录路径都从这里接出。",
+        "params": [
+          {
+            "name": "root",
+            "schema": {
+              "type": "string",
+              "x-common": {
+                "note": "路径位：真身是 `&Path`，契约词汇没有路径类型位，按 string 写出"
+              }
+            }
+          }
+        ],
+        "returns": {
+          "$ref": "#/$defs/Layout"
+        }
+      }
+    },
+    "change_test_reports_in": {
+      "x-function": {
+        "owner": "layout",
+        "description": "把 change 目录解析为该 change 的测试报告目录（`reports/test`，缺省槽位命名变体）：后缀单点，change 目录三态（worktree / active / archive）同后缀派生。",
+        "params": [
+          {
+            "name": "change_dir",
+            "schema": {
+              "type": "string",
+              "x-common": {
+                "note": "路径位：真身是 `&Path`，契约词汇没有路径类型位，按 string 写出"
+              }
+            }
+          }
+        ],
+        "returns": {
+          "type": "string",
+          "x-common": {
+            "note": "路径位：真身是 `PathBuf`，契约词汇没有路径类型位，按 string 写出"
+          }
+        }
+      }
     }
   }
 }

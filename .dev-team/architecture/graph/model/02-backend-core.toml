@@ -83,7 +83,7 @@ types = ["AgentBlock", "AgentEvent", "AgentEventKind", "AskRegistry", "SessionPr
 from = "Backend.Core.Orchestration"
 to = "Backend.Core.Foundation"
 desc = "变更目录与归档路径派生"
-apis = ["CancelFlag", "ReportSlot", "domain_dir_name", "layout", "resolve"]
+apis = ["CancelFlag", "ReportSlot", "domain_dir_name", "resolve"]
 types = ["Layout"]
 
 [[relation]]
@@ -97,7 +97,7 @@ apis = ["NotificationKind", "NotificationLevel"]
 from = "Backend.Core.Orchestration"
 to = "Backend.Core.Workflow"
 desc = "按相位表推进变更并读写流程产物"
-apis = ["INITIALIZE_PHASE_ID", "ChangeStatus", "OnFail", "RunEdgeKind", "RunStatus", "RunStepKind", "RunStepStatus", "StepKind", "StepNode", "Verdict", "backtrack_window_section", "change_detail", "checklist_entries", "derive_verdict", "locate_change", "phase_table", "run_finish", "run_start"]
+apis = ["ChangeStatus", "OnFail", "RunEdgeKind", "RunStatus", "RunStepKind", "RunStepStatus", "StepKind", "StepNode", "Verdict", "backtrack_window_section", "checklist_entries", "derive_verdict", "locate_change", "phase_table", "run_finish", "run_start"]
 types = ["ArchiveOutcome", "ArchiveStageOutcome", "BacktrackInput", "BacktrackOption", "BacktrackOutcome", "BacktrackWindowEntry", "ChangeDetail", "ChangeStateRecord", "ChangeStateStore", "ChecklistItem", "DecisionLogOutcome", "PhaseLogInput", "PhaseLogOutcome", "PhaseNextError", "PhaseNextOutcome", "PhaseStartOutcome", "PhaseStateRecord", "RunEdgeEntry", "RunFinishCommand", "RunNodeEntry", "RunStartCommand", "SessionAnchors", "StepCommand", "StepDefinition"]
 
 [[relation]]

@@ -888,6 +888,323 @@
     },
     "SummaryReport": {
       "$ref": "#/$defs/SummaryReport"
+    },
+    "CoverageFormat": {
+      "$ref": "#/$defs/CoverageFormat"
+    },
+    "MutationSegReport": {
+      "$ref": "#/$defs/MutationSegReport"
+    },
+    "MutationTool": {
+      "$ref": "#/$defs/MutationTool"
+    },
+    "build_mutation_block": {
+      "x-function": {
+        "owner": "aggregate",
+        "description": "突变块的 score 公式单点：`score = (killed + timeout) / (total - ignored - compileError - runtimeError)`（分母为 0 记 100，两位舍入），`pass = score >= threshold`。调用方 MUST NOT 另立百分比平均等新口径。",
+        "params": [
+          {
+            "name": "measured",
+            "schema": {
+              "$ref": "#/$defs/MutationMeasured"
+            }
+          },
+          {
+            "name": "threshold",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "returns": {
+          "$ref": "#/$defs/MutationBlock"
+        }
+      }
+    },
+    "build_summary_report": {
+      "x-function": {
+        "owner": "aggregate",
+        "description": "汇总报告组装（CLI `generateSummaryReport` 同语义）：计数求和、problems 归并（含逐 suite 覆盖归因）、plans 路径索引、conclusion 布尔归并；`command` 是命令描述固定串、`started_at` 是链路起点（耗时取墙钟差整秒）。MUST NOT 产 `coverage` / `mutation` 块——覆盖率数值的唯一权威面是逐 suite 子报告。",
+        "params": [
+          {
+            "name": "sub_reports",
+            "schema": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/SubReport"
+              }
+            }
+          },
+          {
+            "name": "command",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "started_at",
+            "schema": {
+              "type": "string",
+              "x-common": {
+                "note": "真身是 `time::OffsetDateTime`：契约词汇没有时间类型位，按 ISO 串写出"
+              }
+            }
+          }
+        ],
+        "returns": {
+          "$ref": "#/$defs/SummaryReport"
+        }
+      }
+    },
+    "coverage_meets_thresholds": {
+      "x-function": {
+        "owner": "aggregate",
+        "description": "覆盖实测块是否达阈：null 维度（缺测）不参与判定。",
+        "params": [
+          {
+            "name": "measured",
+            "schema": {
+              "$ref": "#/$defs/CoverageMeasured"
+            }
+          },
+          {
+            "name": "thresholds",
+            "schema": {
+              "$ref": "#/$defs/CoverageThresholds"
+            }
+          }
+        ],
+        "returns": {
+          "type": "boolean"
+        }
+      }
+    },
+    "merge_mutation_blocks": {
+      "x-function": {
+        "owner": "aggregate",
+        "description": "段计数求和归并（段当子报告）：计数求和后交 `build_mutation_block` 重算 score、阈值取首块；空 slice 返回空（不产块）。MUST NOT 新增归并公式。",
+        "params": [
+          {
+            "name": "blocks",
+            "schema": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/MutationBlock"
+              }
+            }
+          }
+        ],
+        "returns": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MutationBlock"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "check_integrity": {
+      "x-function": {
+        "owner": "diagnose",
+        "description": "完整性 checklist：三项全过 → 空集（无违例）。① 聚合计数与子报告计数之和恒等；② `plans[]` 与子报告按 planId 双向一一对应；③ 聚合结论与「计数 + 逐 suite 覆盖判定 + execution_error 问题面」的重算结果恒等（与门禁同一个 `determine_conclusion`，MUST NOT 就地另写一套）。",
+        "params": [
+          {
+            "name": "summary",
+            "schema": {
+              "$ref": "#/$defs/SummaryReport"
+            }
+          },
+          {
+            "name": "sub_reports",
+            "schema": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/SubReport"
+              }
+            }
+          }
+        ],
+        "returns": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "diagnose_findings": {
+      "x-function": {
+        "owner": "diagnose",
+        "description": "诊断树确定性分支：按 4a → 4b → 4c → 4e 顺序产出 findings；全绿时产单条正向 finding（零误报）。",
+        "params": [
+          {
+            "name": "summary",
+            "schema": {
+              "$ref": "#/$defs/SummaryReport"
+            }
+          }
+        ],
+        "returns": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "is_reusable": {
+      "x-function": {
+        "owner": "reuse",
+        "description": "复用门判定：① 结论为 `Pass`（失败 / Error 结论不缓存）② 时间戳可解析 ③ 时间戳不早于最新输入 mtime（无输入可比较视为新鲜）——三条件全过才复用上次 summary（零 spawn 零重跑）。",
+        "params": [
+          {
+            "name": "summary",
+            "schema": {
+              "$ref": "#/$defs/SummaryReport"
+            }
+          },
+          {
+            "name": "newest_input_mtime_ms",
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        ],
+        "returns": {
+          "type": "boolean"
+        }
+      }
+    },
+    "parse_coverage": {
+      "x-function": {
+        "owner": "parser",
+        "description": "按覆盖格式路由到子解析器，产出逐文件覆盖原始计数条目：istanbul 走 `parse_istanbul_summary`、llvm-cov 走 `parse_llvm_cov`、node-test 无逐文件计数恒空集。路由层不吞错不换语义——结构残缺样本的 `Err` 原样上抛。",
+        "params": [
+          {
+            "name": "format",
+            "schema": {
+              "$ref": "#/$defs/CoverageFormat"
+            }
+          },
+          {
+            "name": "text",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "returns": {
+          "outcome": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/SourceFileEntry"
+            }
+          }
+        }
+      }
+    },
+    "parse_coverage_measured": {
+      "x-function": {
+        "owner": "parser",
+        "description": "按覆盖格式提取全局实测块（子报告 coverage 块的 measured 半边）：istanbul 取三维度 pct，llvm-cov 取 totals 三维度 percent（缺维度为空），node-test 自文本表格汇总行提取。提取不出（结构残缺 / 无汇总行）→ 空（覆盖采集失败语义，判定按 null 感知跳过）。",
+        "params": [
+          {
+            "name": "format",
+            "schema": {
+              "$ref": "#/$defs/CoverageFormat"
+            }
+          },
+          {
+            "name": "text",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "returns": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CoverageMeasured"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "parse_istanbul_results": {
+      "x-function": {
+        "owner": "parser",
+        "description": "解析 istanbul 族结果报告：语法 / 必需键错误 → `Err`；语义面见 `IstanbulResults`。",
+        "params": [
+          {
+            "name": "text",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "returns": {
+          "outcome": {
+            "$ref": "#/$defs/IstanbulResults"
+          }
+        }
+      }
+    },
+    "parse_junit": {
+      "x-function": {
+        "owner": "parser",
+        "description": "解析 cargo-nextest `profile.<name>.junit` 产出的 JUnit XML 为用例行。",
+        "params": [
+          {
+            "name": "text",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "returns": {
+          "outcome": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/TestCaseResult"
+            }
+          }
+        }
+      }
+    },
+    "parse_spec_report": {
+      "x-function": {
+        "owner": "parser",
+        "description": "解析 node-test `--test-reporter=spec` 文本输出为用例行。",
+        "params": [
+          {
+            "name": "text",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "returns": {
+          "outcome": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/TestCaseResult"
+            }
+          }
+        }
+      }
     }
   }
 }

@@ -16,7 +16,7 @@ use checks::model::{
     parse_cargo_mutants_seg_files, parse_stryker_seg_files, Conclusion, FileCoverageEntry,
     FileMutationEntry, MutationMeasured,
 };
-use foundation::layout;
+use foundation::layout::change_test_reports_in;
 use serde::Serialize;
 
 /// 逐文件覆盖视图（camelCase 出线；`None` = 该维度不受支持）。
@@ -171,7 +171,7 @@ pub fn read_change_test_report(
     change_dir: &Path,
     exec_root: Option<&Path>,
 ) -> Result<Option<ChangeTestReport>, String> {
-    let reports_dir = layout::change_test_reports_in(change_dir);
+    let reports_dir = change_test_reports_in(change_dir);
     let summary_path = reports_dir.join("summary.json");
     let Ok(raw) = std::fs::read_to_string(&summary_path) else {
         return Ok(None);
