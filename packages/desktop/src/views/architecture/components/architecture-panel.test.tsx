@@ -931,7 +931,7 @@ describe('正常态：缺省 1-hop 渲染面', () => {
     await waitFor(() => expect(screen.getAllByTestId('archi-edge-label')).toHaveLength(1));
     const markers = screen.getAllByTestId('archi-edge-label');
     expect(markers.map((marker) => marker.getAttribute('aria-label'))).toEqual([
-      '声明 API（2）：Token、Session',
+      'API（2）：Token、Session',
     ]);
     for (const marker of markers) {
       expect(marker.style.left).not.toBe('');
@@ -1035,7 +1035,7 @@ describe('边两通道（颜色 × 线形正交）', () => {
     });
   });
 
-  it('应让中点标记仍只列 apis（纯 types 边零标记点）', async () => {
+  it('中点标记列 apis 和 types', async () => {
     serveGraph({
       elements: [element('Svc', { kind: 'package' }), element('Src1'), element('Src2')],
       relations: [
@@ -1049,11 +1049,10 @@ describe('边两通道（颜色 × 线形正交）', () => {
     await waitFor(() => expect(screen.getByTestId('rf__node-Svc')).toBeTruthy());
     await measureNodes();
 
-    await waitFor(() => expect(screen.getAllByTestId('archi-edge-label')).toHaveLength(1));
-    expect(screen.getByTestId('archi-edge-label').getAttribute('aria-label')).toBe(
-      '声明 API（2）：Token、Session',
-    );
-    expect(flow().edges.filter((edge) => edge.id === 'Src2->Svc')).toHaveLength(1);
+    await waitFor(() => expect(screen.getAllByTestId('archi-edge-label')).toHaveLength(2));
+    const [apiRelation, typeRelation] = screen.getAllByTestId('archi-edge-label');
+    expect(apiRelation.getAttribute('aria-label')).toBe('API（2）：Token、Session');
+    expect(typeRelation.getAttribute('aria-label')).toBe('TYPE（2）：TypeA、TypeB');
   });
 
   it('应在选中边上加粗两分支一致（curve / straight 同判）', async () => {

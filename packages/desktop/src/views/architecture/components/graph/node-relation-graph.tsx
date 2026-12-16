@@ -114,7 +114,7 @@ function toEdges(
         strokeDasharray: granularityDash(relation) ?? undefined,
         ...(id === selectedKey ? { strokeWidth: 2 } : {}),
       },
-      data: { apis: relation.apis },
+      data: { apis: relation.apis, types: relation.types },
     });
   }
   for (const relation of relations.inside) {
@@ -129,7 +129,7 @@ function toEdges(
         strokeDasharray: granularityDash(relation) ?? undefined,
         ...(id === selectedKey ? { strokeWidth: 2 } : {}),
       },
-      data: { apis: relation.apis },
+      data: { apis: relation.apis, types: relation.types },
     });
   }
   return edges;

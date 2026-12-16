@@ -11,6 +11,7 @@ import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/h
 
 export type ArchiEdgeData = {
   apis: string[];
+  types: string[];
 };
 
 /** 图标开关延后（同变更流程图的带标签边：标记点密集时防误触）。 */
@@ -45,9 +46,19 @@ type EdgeLabelProps = {
  * 边中点标记点：悬停经 HoverCard 列出该关系声明的 API 清单。
  * 未声明 API 的边不落标记（清单为空没有可呈现的内容）。
  */
-function EdgeLabel({ x, y, color, apis }: EdgeLabelProps): React.JSX.Element | null {
-  if (apis.length === 0) {
+function EdgeLabel({ x, y, color, apis, types }: EdgeLabelProps): React.JSX.Element | null {
+  const hasApi = apis.length > 0;
+  const hasType = types.length > 0;
+  if (!hasApi && !hasType) {
     return null;
+  }
+  const relationCount = apis.length + types.length;
+  const labels = [];
+  if (hasApi) {
+    labels.push(`API（${apis.length}）：${apis.join('、')}`);
+  }
+  if (hasType) {
+    labels.push(`TYPE（${types.length}）：${types.join('、')}`);
   }
   return (
     <EdgeLabelRenderer>
@@ -61,22 +72,38 @@ function EdgeLabel({ x, y, color, apis }: EdgeLabelProps): React.JSX.Element | n
               // 自带 pointer-events-auto 才可悬停；nodrag / nopan 防拖拽与滚轮平移
               className="text-xs nodrag nopan pointer-events-auto absolute flex size-4 z-10 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border bg-stone-800"
               style={{ left: x, top: y, color, borderColor: color }}
-              aria-label={`声明 API（${apis.length}）：${apis.join('、')}`}
+              aria-label={labels.join('；')}
               data-testid="archi-edge-label"
             >
-              {apis.length}
+              {relationCount}
             </button>
           }
         />
         <HoverCardContent className="max-w-70" sideOffset={8}>
-          <div className="mb-1.5 text-[13px] font-medium text-muted-foreground">
-            声明 API（{apis.length}）
-          </div>
-          <ul className="m-0 flex max-h-64 list-none flex-col gap-0.5 overflow-auto p-0 font-mono text-xs wrap-break-word">
-            {apis.map((api, index) => (
-              <li key={`${api}:${index}`}>{api}</li>
-            ))}
-          </ul>
+          {hasApi && (
+            <>
+              <div className="mb-1.5 text-[13px] font-medium text-muted-foreground">
+                API（{apis.length}）
+              </div>
+              <ul className="m-0 flex max-h-64 list-none flex-col gap-0.5 overflow-auto p-0 font-mono text-xs wrap-break-word">
+                {apis.map((api, index) => (
+                  <li key={`${api}:${index}`}>{api}</li>
+                ))}
+              </ul>
+            </>
+          )}
+          {hasType && (
+            <>
+              <div className="mb-1.5 text-[13px] font-medium text-muted-foreground">
+                TYPE（{types.length}）
+              </div>
+              <ul className="m-0 flex max-h-64 list-none flex-col gap-0.5 overflow-auto p-0 font-mono text-xs wrap-break-word">
+                {types.map((api, index) => (
+                  <li key={`${api}:${index}`}>{api}</li>
+                ))}
+              </ul>
+            </>
+          )}
         </HoverCardContent>
       </HoverCard>
     </EdgeLabelRenderer>
@@ -116,7 +143,13 @@ export function CurveEdge({
         markerEnd={markerEnd || `url(#${customMarkerId})`}
         style={style}
       />
-      <EdgeLabel x={labelX} y={labelY} color={strokeColor} apis={data?.apis ?? []} />
+      <EdgeLabel
+        x={labelX}
+        y={labelY}
+        color={strokeColor}
+        apis={data?.apis ?? []}
+        types={data?.types ?? []}
+      />
     </>
   );
 }
