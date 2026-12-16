@@ -41,6 +41,7 @@ pub fn promote_explore(
     note: &str,
     title: &str,
     workflow_type: &str,
+    progress: &dyn Fn(&str),
 ) -> Result<PromoteOutcome, String> {
     let outcome = super::create(
         main_root,
@@ -51,7 +52,9 @@ pub fn promote_explore(
         note,
         title,
         workflow_type,
+        progress,
     )?;
+    progress("移除探索笔记");
     let layout = resolve(main_root);
     let note_path = layout.explores_root.join(format!("{name}.md"));
     match fs::remove_file(&note_path) {

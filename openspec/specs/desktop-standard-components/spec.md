@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Desktop 前端标准组件层（`packages/desktop/src/components/standard/`）契约：`useOpen` 受控 / 非受控开合归一 hook，`StandardDialog` / `StandardDrawer` / `StandardSelect` / `StandardCombobox` 标准组件契约（trigger / footer / 值透出 / 透传双态 / 可选可填），`ProgressOverlay` 桌面级阻塞进度层契约（固定遮罩 + 无确定进度条 + `#root` inert），`StandardPagination` 标准分页器契约（页码 / 上下页 / 摘要行），以及本层 colocated 单元测试纪律（role / 可及名 / 文本 / data-* 查询挂钩、零样式类名查询、产品源码零因测改动）。
+Desktop 前端标准组件层（`packages/desktop/src/components/standard/`）契约：`useOpen` 受控 / 非受控开合归一 hook，`StandardDialog` / `StandardDrawer` / `StandardSelect` / `StandardCombobox` 标准组件契约（trigger / footer / 值透出 / 透传双态 / 可选可填），`ProgressOverlay` 桌面级阻塞进度层契约（固定遮罩 + 子任务进度清单 + `#root` inert），`StandardPagination` 标准分页器契约（页码 / 上下页 / 摘要行），以及本层 colocated 单元测试纪律（role / 可及名 / 文本 / data-* 查询挂钩、零样式类名查询、产品源码零因测改动）。
 
 ## Requirements
 
@@ -183,7 +183,7 @@ Desktop 前端标准组件层（`packages/desktop/src/components/standard/`）�
 
 | 组件 | Props | 描述 |
 |------|-------|------|
-| `ProgressOverlay` | `label: string`；`description?: string` | 经 portal 挂 body 的桌面级阻塞进度层：固定满屏遮罩 + 无确定进度条（`Progress value=null`）；在场期间 `#root` 置 inert（覆盖层自身在 `#root` 外）收敛全桌面键盘 / 指针面，卸载还原；缺省说明为中立提示，场景文案经 `description` 传入；完成 / 失败后由调用方卸载 |
+| `ProgressOverlay` | `label: string`；`description?: string`；`steps?: readonly string[]` | 经 portal 挂 body 的桌面级阻塞进度层：固定满屏遮罩 + 子任务进度清单（`steps` 非空时逐项呈现，按到达序，末项 `data-status="active"` 呈进行中、其余 `done` 呈已完成；`steps` 为空时呈等待指示 `progress-overlay-pending`）；在场期间 `#root` 置 inert（覆盖层自身在 `#root` 外）收敛全桌面键盘 / 指针面，卸载还原；缺省说明为中立提示，场景文案经 `description` 传入；完成 / 失败后由调用方卸载 |
 
 ### Component: `packages/desktop/src/components/standard/` 测试面
 
@@ -194,7 +194,7 @@ Desktop 前端标准组件层（`packages/desktop/src/components/standard/`）�
 | `select.test.tsx` | StandardSelect 契约单测 | 选项渲染 / 选择回调 / `data-value` 与 placeholder 双态 / disabled 禁开；`findByRole('listbox')` 异步收敛 |
 | `combobox.test.tsx` | StandardCombobox 契约单测 | 任意键入逐键回调（零拦截）/ 选中条目回填 / 清空回调空串 / `items` 空退化纯输入框（无 `listbox`）/ disabled 全量禁用 / `data-testid` 与 `data-value` 落输入框；`findByRole('listbox')` 异步收敛 |
 | `pagination.test.tsx` | StandardPagination 契约单测 | 上一页 / 页码 / 下一页渲染与回调携目标页；`aria-current` 当前页；首页 / 末页越界回调不发；`disabled` 全量拦点击；`total` 在场呈摘要行、缺席不呈；`totalPages=1` 仍渲染；页多时窗口缩为 `1 … p±1 … N` |
-| `progress-overlay.test.tsx` | ProgressOverlay 契约单测 | portal 挂 body / 文案与中立缺省说明 / 无确定进度条 role / `#root` inert 置位与卸载还原 / description 可覆写 |
+| `progress-overlay.test.tsx` | ProgressOverlay 契约单测 | portal 挂 body / 文案与中立缺省说明 / 等待指示在场 / `#root` inert 置位与卸载还原 / description 可覆写 / `steps` 逐项呈现与末项进行中 |
 | `hooks/use-open.test.ts` | useOpen 契约单测 | 非受控初始态 / 开合回调 / 受控 prop 同步 / 回调缺省安全（`renderHook` 承载） |
 
 ### Component: `packages/desktop/src/components/standard/combobox.tsx`（新）

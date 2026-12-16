@@ -1,4 +1,5 @@
 import { type DialogTriggerProps, type UseRenderRenderProp } from '@base-ui/react';
+import { Channel } from '@tauri-apps/api/core';
 import { useCallback, useState } from 'react';
 
 import { StandardDialog } from '@/components/standard/dailog';
@@ -9,6 +10,7 @@ import { Textarea } from '@/components/ui/textarea';
 
 import { ipc } from '../../../lib/ipc';
 import { notify } from '../../../lib/notify';
+import { type CreateProgressEvent } from '../../../types/generated/bindings';
 
 export interface ChangeCreateDialogProps {
   trigger: UseRenderRenderProp<DialogTriggerProps>;
@@ -226,6 +228,7 @@ export function ChangeCreateDialog({
   });
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [steps, setSteps] = useState<string[]>([]);
 
   const onSubmit = useCallback(
     (close: () => void) => {
@@ -239,8 +242,13 @@ export function ChangeCreateDialog({
       const trimmedGoal = goal.trim();
       setError(null);
       setSubmitting(true);
+      setSteps([]);
+      const channel = new Channel<CreateProgressEvent>();
+      channel.onmessage = (event) => {
+        setSteps((prev) => [...prev, event.step]);
+      };
       ipc
-        .createChange(root, trimmedName, trimmedGoal, workflowType)
+        .createChange(channel, root, trimmedName, trimmedGoal, workflowType)
         .then((result) => {
           // 弹窗成功即关窗：警告（脏仓 / 依赖引导）是用户唯一可见的收口提示面
           if (result.warnings.length > 0) {
@@ -248,10 +256,12 @@ export function ChangeCreateDialog({
           }
           onCreated(result.id);
           setFormData({ name: '', goal: '', workflowType: DEFAULT_WORKFLOW_TYPE });
+          setSteps([]);
           setSubmitting(false);
           close();
         })
         .catch((err: unknown) => {
+          setSteps([]);
           setSubmitting(false);
           setError(String(err));
         });
@@ -273,6 +283,7 @@ export function ChangeCreateDialog({
         <ProgressOverlay
           description={CREATE_PROGRESS_DESCRIPTION}
           label={`正在创建变更「${formData.name.trim()}」…`}
+          steps={steps}
         />
       )}
     </>

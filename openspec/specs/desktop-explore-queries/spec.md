@@ -74,7 +74,7 @@ queries SHALL 新增目录扫描（`scan_explores(layout)` 或等价 API）：�
 
 ### Requirement: promote_explore 命令与笔记搬运
 
-命令层 SHALL 提供 `promote_explore(root, name, workflow_type)`（落 `commands/explores/`）：blank root / 非 kebab name / 非法 workflow_type 显式 `Err`。语义 SHALL 为 **move**：
+命令层 SHALL 提供 `promote_explore(on_event, root, name, workflow_type)`（落 `commands/explores/`，`on_event` 为 `Channel<CreateProgressEvent>`，每项子任务开始前发一拍 `{ step }`）：blank root / 非 kebab name / 非法 workflow_type 显式 `Err`。语义 SHALL 为 **move**：
 
 1. **占位前缀门禁**：记录名以 `draft-` 前缀（免命名建档的未定名态，见 desktop-workspace-store「ExploreRecord 模型与 explore 清单操作面」）→ 显式 `Err`（引导先在会话中完成定名再启动变更）；该校验 SHALL 先于笔记读取——占位名从未落盘，「笔记未落盘」错误形态对该态不足以引导；
 2. 读主仓笔记全文（`queries::read_explore` 命中且内容非空白，否则显式 `Err` 引导先完成探索）；

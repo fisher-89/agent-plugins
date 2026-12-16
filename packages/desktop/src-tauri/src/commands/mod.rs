@@ -16,6 +16,14 @@ pub mod updater;
 pub mod watch;
 pub mod workspaces;
 
+/// 变更创建进度事件（新建变更与 explore 启动变更共用）：每个子任务开始前
+/// 发一拍，前端进度层按序呈现。
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateProgressEvent {
+    pub step: String,
+}
+
 /// 命令 future 首 poll 必须为 `Pending`（= 命令体已投递阻塞池，未在 IPC 线程
 /// 内联执行）。判据只取单次 poll，零计时零阈值（沿 `desktop-app-shell` 的
 /// 命令执行线程纪律）。

@@ -5,17 +5,38 @@ import { driftCount, driftReports, resetDrift } from '../../../lib/ipc-drift';
 import type { ExploreRecord } from '../../../types/dto';
 import { useExploreList } from './use-explore-list';
 
-const { invokeMock, toastMock } = vi.hoisted(() => ({
-  invokeMock: vi.fn(),
-  toastMock: {
-    success: vi.fn(),
-    warning: vi.fn(),
-    error: vi.fn(),
-  },
-}));
+const { ChannelMock, invokeMock, toastMock } = vi.hoisted(() => {
+  // 与真实 Channel 同构：原型 accessor + 私有字段，投递走 deliver → 守卫 → handler
+  class ChannelMock {
+    public static instances: ChannelMock[] = [];
+    #onmessage: ((event: unknown) => void) | null = () => {};
+    constructor() {
+      ChannelMock.instances.push(this);
+    }
+    public get onmessage(): ((event: unknown) => void) | null {
+      return this.#onmessage;
+    }
+    public set onmessage(handler: ((event: unknown) => void) | null) {
+      this.#onmessage = handler;
+    }
+    public deliver(event: unknown): void {
+      if (typeof this.#onmessage === 'function') this.#onmessage(event);
+    }
+  }
+  return {
+    ChannelMock,
+    invokeMock: vi.fn(),
+    toastMock: {
+      success: vi.fn(),
+      warning: vi.fn(),
+      error: vi.fn(),
+    },
+  };
+});
 
 vi.mock('@tauri-apps/api/core', () => ({
   invoke: invokeMock,
+  Channel: ChannelMock,
 }));
 vi.mock('sonner', () => ({ toast: toastMock }));
 
@@ -40,6 +61,7 @@ function record(id: number, name: string, root = ROOT): ExploreRecord {
 }
 
 beforeEach(() => {
+  ChannelMock.instances.length = 0;
   invokeMock.mockReset();
   for (const fn of Object.values(toastMock)) fn.mockReset();
 });
@@ -483,6 +505,7 @@ describe('useExploreList：详情页动作（updateTitle / promote，AC-5 / AC-8
     });
 
     expect(invokeMock).toHaveBeenCalledWith('promote_explore', {
+      onEvent: expect.any(ChannelMock),
       root: ROOT,
       name: 'api-retry',
       workflowType: 'requirement',
@@ -490,6 +513,28 @@ describe('useExploreList：详情页动作（updateTitle / promote，AC-5 / AC-8
     await waitFor(() => expect(result.current.records).toEqual([promoted]));
     expect(result.current.records[0].promotedTo).toBe('chg-018f3a-0001');
     expect(toastMock.warning).not.toHaveBeenCalled();
+  });
+
+  it('promote 进度事件：onEvent Channel 逐条送达 step 给 onStep 回调', async () => {
+    invokeMock.mockImplementation((command: string, params?: Record<string, unknown>) => {
+      if (command === 'list_explore_records') return Promise.resolve([record(1, 'api-retry')]);
+      if (command === 'promote_explore') {
+        const channel = params?.onEvent as InstanceType<typeof ChannelMock>;
+        channel.deliver({ step: '校验参数与环境' });
+        channel.deliver({ step: '创建 worktree' });
+        return Promise.resolve({ changeId: 'chg-1', changeName: 'api-retry', warnings: [] });
+      }
+      return Promise.resolve(null);
+    });
+    const steps: string[] = [];
+    const { result } = renderHook(() => useExploreList(ROOT));
+    await waitFor(() => expect(result.current.records).toHaveLength(1));
+
+    await act(async () => {
+      await result.current.promote('api-retry', 'requirement', (step) => steps.push(step));
+    });
+
+    expect(steps).toEqual(['校验参数与环境', '创建 worktree']);
   });
 
   it('promote 携 warnings：warning toast 呈现（body 为换行拼接），清单照常刷新', async () => {

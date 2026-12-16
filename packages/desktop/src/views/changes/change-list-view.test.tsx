@@ -11,9 +11,18 @@ import { ChangeListView } from './change-list-view';
 // list_changes 应答驱动 data / loading / error / 空态四形态，create_change
 // 可切换 resolve / reject；MemoryRouter + Routes + LocationProbe 装置沿既有，
 // 提供 useNavigate 上下文并以探针观察导航落点。
-const { invokeMock } = vi.hoisted(() => ({ invokeMock: vi.fn() }));
+const { ChannelMock, invokeMock } = vi.hoisted(() => {
+  class ChannelMock {
+    public onmessage: ((event: unknown) => void) | null = null;
+    public static instances: ChannelMock[] = [];
+    constructor() {
+      ChannelMock.instances.push(this);
+    }
+  }
+  return { ChannelMock, invokeMock: vi.fn() };
+});
 
-vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
+vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock, Channel: ChannelMock }));
 
 const ROOT = '/repo';
 
@@ -172,6 +181,11 @@ function createCalls(): Array<Record<string, unknown>> {
   return invokeMock.mock.calls
     .filter(([command]) => command === 'create_change')
     .map(([, args]) => args as Record<string, unknown>);
+}
+
+/** 载荷去掉进度 Channel（其身份由 ChannelMock 守卫，不参与逐键等值断言）。 */
+function createPayloads(): Array<Record<string, unknown>> {
+  return createCalls().map(({ onEvent: _onEvent, ...rest }) => rest);
 }
 
 function deleteCalls(): Array<Record<string, unknown>> {
@@ -513,7 +527,7 @@ describe('ChangeListView：新建入口挂载与创建流转（创建 → refres
     // 落点取铸出 id 而非 change 名（name 恒展示面）
     await waitFor(() => expect(probePathname()).toBe(`/changes/${createdId}`));
     expect(probePathname()).not.toBe('/changes/fix-bug');
-    expect(createCalls()).toEqual([
+    expect(createPayloads()).toEqual([
       { root: ROOT, name: 'fix-bug', goal: '修复登录重试的竞态问题', workflowType: 'requirement' },
     ]);
     // 清单刷新：onCreated → state.refresh() → list_changes 重新取数

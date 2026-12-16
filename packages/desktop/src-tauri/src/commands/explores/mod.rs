@@ -3,9 +3,11 @@ use std::path::{Path, PathBuf};
 #[cfg(test)]
 mod mod_test;
 
+use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager};
 
 use crate::commands::store_task;
+use crate::commands::CreateProgressEvent;
 use foundation::layout::resolve;
 use store::{ExploreRecord, WorkspaceStores, EXPLORE_PLACEHOLDER_PREFIX};
 use vcs_runtime::ProcessWorktree;
@@ -420,16 +422,18 @@ fn ensure_explore_session_inner(
 #[specta::specta]
 pub async fn promote_explore(
     app: AppHandle,
+    on_event: Channel<CreateProgressEvent>,
     root: String,
     name: String,
     workflow_type: String,
 ) -> Result<PromoteOutcome, String> {
-    promote_explore_with(app, root, name, workflow_type).await
+    promote_explore_with(app, on_event, root, name, workflow_type).await
 }
 
 /// [`promote_explore`] 的泛型测试缝
 pub(crate) async fn promote_explore_with<R: tauri::Runtime>(
     app: AppHandle<R>,
+    on_event: Channel<CreateProgressEvent>,
     root: String,
     name: String,
     workflow_type: String,
@@ -485,6 +489,7 @@ pub(crate) async fn promote_explore_with<R: tauri::Runtime>(
     let note_text = note.content;
     let title = record.title;
     let store_for_promote = store.clone();
+    let progress_channel = on_event.clone();
     let outcome = tauri::async_runtime::spawn_blocking(move || {
         // 项目锚点（root + depends_on + install）经 config crate 读取（主 workspace root
         // 当前配置；未配置 / 空列表 → legacy worktree 根扫描由写面分派）；
@@ -508,11 +513,19 @@ pub(crate) async fn promote_explore_with<R: tauri::Runtime>(
             &note_text,
             &title,
             &workflow_type,
+            &|step| {
+                let _ = progress_channel.send(CreateProgressEvent {
+                    step: step.to_owned(),
+                });
+            },
         )
     })
     .await
     .map_err(|e| format!("promote 任务失败: {e}"))??;
 
+    let _ = on_event.send(CreateProgressEvent {
+        step: "更新探索记录".to_owned(),
+    });
     // ⑤ 打标（记录保留，仅补 promoted_to；失败显式呈现残留对象与恢复指引）
     store
         .mark_explore_promoted(&root, &name, &outcome.change_id)

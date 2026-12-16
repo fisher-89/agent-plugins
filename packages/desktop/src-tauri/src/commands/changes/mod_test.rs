@@ -40,7 +40,14 @@ use workflow::model::{ChecklistItem, Verdict};
 use workflow::queries as core_queries;
 use workflow::state::{ChangeStateRecord, ChangeStatus, PhaseLogCommand};
 
+use tauri::ipc::{Channel, InvokeResponseBody};
+
 use super::{archive_change_with, create_change, create_change_with, delete_change_with};
+
+/// 丢弃型进度 Channel（发送即弃）。
+fn progress_channel() -> Channel<crate::commands::CreateProgressEvent> {
+    Channel::new(|_: InvokeResponseBody| Ok(()))
+}
 
 /// 命令 wrapper 的同步测试缝：async 化后语义由 `*_inner` 承载（首 poll 判据另测）。
 fn list_changes(stores: State<'_, WorkspaceStores>, root: String) -> super::ChangeList {
@@ -717,6 +724,7 @@ async fn create接线_建域落位_返回dto增id且按id立即可见可发起()
 
     let outcome = create_change_with(
         app.handle().clone(),
+        progress_channel(),
         root.clone(),
         "fix-bug".to_owned(),
         goal.to_owned(),
@@ -856,6 +864,7 @@ async fn create_title透传_显式值落库且默认name形态() {
     // 显式 title：透传 write::create 并落库
     let explicit = create_change_with(
         app.handle().clone(),
+        progress_channel(),
         root.clone(),
         "fix-title".to_owned(),
         "goal".to_owned(),
@@ -875,6 +884,7 @@ async fn create_title透传_显式值落库且默认name形态() {
     // 默认形态（create_change IPC 内部 title = name 的口径）
     let defaulted = create_change_with(
         app.handle().clone(),
+        progress_channel(),
         root.clone(),
         "fix-default".to_owned(),
         "goal".to_owned(),
@@ -909,15 +919,23 @@ async fn create_title透传_显式值落库且默认name形态() {
 /// 编译面锚（不实际调用，不起运行时）。
 #[test]
 fn create_change四参签面_workflow_type扩ipc入参() {
-    fn assert_five<F, Fut>(_f: F)
-    where
-        F: Fn(tauri::AppHandle, String, String, String, String) -> Fut,
-    {
-    }
     fn assert_six<F, Fut>(_f: F)
     where
         F: Fn(
+            tauri::AppHandle,
+            Channel<crate::commands::CreateProgressEvent>,
+            String,
+            String,
+            String,
+            String,
+        ) -> Fut,
+    {
+    }
+    fn assert_seven<F, Fut>(_f: F)
+    where
+        F: Fn(
             tauri::AppHandle<tauri::test::MockRuntime>,
+            Channel<crate::commands::CreateProgressEvent>,
             String,
             String,
             String,
@@ -926,8 +944,8 @@ fn create_change四参签面_workflow_type扩ipc入参() {
         ) -> Fut,
     {
     }
-    assert_five(create_change);
-    assert_six(create_change_with::<tauri::test::MockRuntime>);
+    assert_six(create_change);
+    assert_seven(create_change_with::<tauri::test::MockRuntime>);
 }
 
 // ---------------------------------------------------------------------------
@@ -1102,6 +1120,7 @@ async fn create错误映射_同名active冲突err且零目录零建档() {
 
     let err = create_change_with(
         app.handle().clone(),
+        progress_channel(),
         root.clone(),
         "fix-bug".to_owned(),
         "goal".to_owned(),
@@ -1167,6 +1186,7 @@ async fn blank_root双口径_读命令早退空结果_create显式err() {
         // 写命令：显式 Err（不进入写面链路）
         let err = create_change_with(
             app.handle().clone(),
+            progress_channel(),
             root.clone(),
             "fix-bug".to_owned(),
             "goal".to_owned(),
@@ -1271,6 +1291,7 @@ async fn create拒绝映射_非git仓err透传且零产生() {
 
     let err = create_change_with(
         app.handle().clone(),
+        progress_channel(),
         env.root(),
         "fix-bug".to_owned(),
         "goal".to_owned(),
@@ -2951,6 +2972,7 @@ async fn create_workflow_type透传test_only且dto六键不变() {
 
     let outcome = create_change_with(
         app.handle().clone(),
+        progress_channel(),
         root.clone(),
         "only-tests".to_owned(),
         "给既有模块补测试用例".to_owned(),
@@ -3003,6 +3025,7 @@ async fn create_change四参title口径透传workflow_type() {
 
     let outcome = create_change_with(
         app.handle().clone(),
+        progress_channel(),
         root.clone(),
         "ipc-only-tests".to_owned(),
         "四参链路 goal".to_owned(),
@@ -3037,6 +3060,7 @@ async fn create_workflow_type大小写空白canonical落库() {
 
     let outcome = create_change_with(
         app.handle().clone(),
+        progress_channel(),
         root.clone(),
         "canonical-wf".to_owned(),
         "canonical goal".to_owned(),
@@ -3069,6 +3093,7 @@ async fn create非法workflow_type拒绝_零建档零建域() {
         let name = format!("bad-wf-{idx}");
         let err = create_change_with(
             app.handle().clone(),
+            progress_channel(),
             root.clone(),
             name.clone(),
             "非法类型 goal".to_owned(),
@@ -3106,6 +3131,7 @@ async fn create非法workflow_type拒绝_零建档零建域() {
         let name = format!("bad-wf-edge-{idx}");
         let err = create_change_with(
             app.handle().clone(),
+            progress_channel(),
             root.clone(),
             name.clone(),
             "非法类型 goal".to_owned(),
@@ -3150,6 +3176,7 @@ async fn get_change_detail列序随workflow_type出线() {
 
     let test_only = create_change_with(
         app.handle().clone(),
+        progress_channel(),
         root.clone(),
         "only-tests".to_owned(),
         "补测试 goal".to_owned(),
@@ -3160,6 +3187,7 @@ async fn get_change_detail列序随workflow_type出线() {
     .expect("test-only 建档应 Ok");
     let requirement = create_change_with(
         app.handle().clone(),
+        progress_channel(),
         root.clone(),
         "full-flow".to_owned(),
         "常规需求 goal".to_owned(),
@@ -3301,6 +3329,7 @@ async fn create_change组合_4条active第5个创建成功() {
 
     let outcome = create_change_with(
         app.handle().clone(),
+        progress_channel(),
         root.clone(),
         "cap-fifth".to_owned(),
         "第 5 个 change goal".to_owned(),
@@ -3355,6 +3384,7 @@ async fn create_change组合_第6个请求上限err逐字透传() {
 
     let err = create_change_with(
         app.handle().clone(),
+        progress_channel(),
         root.clone(),
         "cap-sixth".to_owned(),
         "第 6 个 change goal".to_owned(),
@@ -4517,6 +4547,7 @@ async fn delete_clean_worktree真实git_清空worktree与分支且可同名重�
     // 经 create 命令真实建域（db 记录 + worktree 目录 + 分支 change/<name>）
     let created = create_change_with(
         app.handle().clone(),
+        progress_channel(),
         root.clone(),
         "drop-me".to_owned(),
         "待弃置的变更".to_owned(),
@@ -4546,6 +4577,7 @@ async fn delete_clean_worktree真实git_清空worktree与分支且可同名重�
     // 同名重建成功（前置⑥ branch 已存在 / 前置⑦ 目录已存在不再撞）
     create_change_with(
         app.handle().clone(),
+        progress_channel(),
         root.clone(),
         "drop-me".to_owned(),
         "重建".to_owned(),
@@ -4568,6 +4600,7 @@ async fn delete_不勾选清空_worktree保留且返回保留注记() {
 
     let created = create_change_with(
         app.handle().clone(),
+        progress_channel(),
         root.clone(),
         "keep-wt".to_owned(),
         "保留 worktree".to_owned(),

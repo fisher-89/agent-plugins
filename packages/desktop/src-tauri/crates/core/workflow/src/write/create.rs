@@ -139,7 +139,9 @@ pub fn create(
     goal: &str,
     title: &str,
     workflow_type: &str,
+    progress: &dyn Fn(&str),
 ) -> Result<CreateOutcome, String> {
+    progress("校验参数与环境");
     // 前置①②：名称与 goal（纯内存校验）
     if !is_kebab_case(name) {
         return Err(format!(
@@ -283,6 +285,7 @@ pub fn create(
     } else {
         Some(exec_root_path.to_string_lossy().into_owned())
     };
+    progress("登记变更记录");
     store
         .create_change_record(ChangeStateRecord {
             id: id.clone(),
@@ -302,6 +305,7 @@ pub fn create(
 
     // 执行段二：worktree 建域（HEAD 基线铸分支）。失败 → 删本次建档 + 尽力
     // 删分支（git worktree add 可能已铸分支后才失败）
+    progress("创建 worktree");
     if let Err(error) = vcs.add_worktree(main_root, &worktree, &branch) {
         return Err(compensate_add_failure(
             store,
@@ -336,6 +340,7 @@ pub fn create(
 
     // 执行段三：执行根内目录树 + explore.md。失败 → remove_worktree →
     // 删分支 → 删建档（尽力链）
+    progress("写入变更目录");
     let exec_root_layout = resolve(&exec_root_path);
     let change_dir = exec_root_layout.changes_root.join(name);
     if let Err(error) = write_fs_half(&change_dir, goal) {
@@ -356,7 +361,7 @@ pub fn create(
     if probe.dirty {
         warnings.push(WARN_DIRTY_MAIN.to_owned());
     }
-    bootstrap(&exec_root_path, projects, vcs, &mut warnings);
+    bootstrap(&exec_root_path, projects, vcs, &mut warnings, progress);
 
     Ok(CreateOutcome {
         id,
@@ -385,12 +390,15 @@ fn bootstrap(
     projects: &[BootstrapProject],
     vcs: &dyn WorktreePort,
     warnings: &mut Vec<String>,
+    progress: &dyn Fn(&str),
 ) {
     if projects.is_empty() {
+        progress("安装依赖");
         bootstrap_exec_root(exec_root, vcs, warnings);
         return;
     }
     for project in install_order(projects) {
+        progress(&format!("安装依赖：{}", project.root));
         bootstrap_project(exec_root, project, vcs, warnings);
     }
 }

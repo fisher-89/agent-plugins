@@ -66,20 +66,22 @@ function useTitleBackfill(
   }, [content, recordName, currentTitle, promotedTo, updateTitle]);
 }
 
-/** promote 动作：在飞标记（防重复提交）、类型选择器本地态与行内错误（后端 Err 原文） */
+/** promote 动作：在飞标记（防重复提交）、类型选择器本地态、行内错误（后端 Err 原文）与进度子任务 */
 function usePromoteAction(
   record: ExploreRecord | null,
-  promote: (name: string, workflowType: string) => Promise<void>,
+  promote: (name: string, workflowType: string, onStep?: (step: string) => void) => Promise<void>,
   updateWorkflowType: (name: string, workflowType: string) => Promise<void>,
 ): {
   promoting: boolean;
   promoteError: string | null;
+  promoteSteps: string[];
   workflowType: string;
   onWorkflowTypeChange: (next: string) => void;
   onPromote: () => void;
 } {
   const [promoting, setPromoting] = useState(false);
   const [promoteError, setPromoteError] = useState<string | null>(null);
+  const [promoteSteps, setPromoteSteps] = useState<string[]>([]);
   // 选择器默认值 = `record.workflowType`（agent 推算值经 `extractWorkflowType`
   // 回填落库）；推算 / 人工改选后随记录值跟随（本地态即选择器现值）
   const stored = record?.workflowType ?? 'requirement';
@@ -103,11 +105,21 @@ function usePromoteAction(
     if (record === null || promoting) return;
     setPromoting(true);
     setPromoteError(null);
-    promote(record.name, workflowType)
+    setPromoteSteps([]);
+    promote(record.name, workflowType, (step) => {
+      setPromoteSteps((prev) => [...prev, step]);
+    })
       .catch((err: unknown) => setPromoteError(String(err)))
       .finally(() => setPromoting(false));
   }, [record, promoting, workflowType, promote]);
-  return { promoting, promoteError, workflowType, onWorkflowTypeChange, onPromote };
+  return {
+    promoting,
+    promoteError,
+    promoteSteps,
+    workflowType,
+    onWorkflowTypeChange,
+    onPromote,
+  };
 }
 
 /**
@@ -418,7 +430,7 @@ export function ExploreDetailPane({
   const autoPrompt = readAutoPrompt(location.state);
   const session = useExploreSession(root, record, autoPrompt);
   const wasRunning = useRef(false);
-  const { promoting, promoteError, workflowType, onWorkflowTypeChange, onPromote } =
+  const { promoting, promoteError, promoteSteps, workflowType, onWorkflowTypeChange, onPromote } =
     usePromoteAction(record, list.promote, list.updateWorkflowType);
 
   useRecordBackfill(record, promotedTo, doc.doc?.content ?? null, list);
@@ -481,6 +493,7 @@ export function ExploreDetailPane({
         <ProgressOverlay
           description={PROMOTE_PROGRESS_DESCRIPTION}
           label={`正在启动变更「${record.name}」…`}
+          steps={promoteSteps}
         />
       )}
     </div>

@@ -1702,7 +1702,7 @@ fn 出线断言通道_运行时再导出() {
 
     assert!(
         content.contains(
-            "createChange: (root: string, name: string, goal: string, workflowType: string) =>"
+            "createChange: (onEvent: Channel<CreateProgressEvent>, root: string, name: string, goal: string, workflowType: string) =>"
         ),
         "产物含命令包装段（本次再导出的产物）"
     );
@@ -1751,13 +1751,13 @@ fn create_change命令签面_root_name_goal_workflow_type四参() {
     // 命令包装形态：invoke 目标 + 四参对象
     assert!(
         content.contains(
-            "createChange: (root: string, name: string, goal: string, workflowType: string) =>"
+            "createChange: (onEvent: Channel<CreateProgressEvent>, root: string, name: string, goal: string, workflowType: string) =>"
         ),
         "createChange 参数面为四参（root / name / goal / workflowType），实际段缺失"
     );
     assert!(
         content.contains(
-            r#"__TAURI_INVOKE<CreateOutcome>("create_change", { root, name, goal, workflowType })"#
+            r#"__TAURI_INVOKE<CreateOutcome>("create_change", { onEvent, root, name, goal, workflowType })"#
         ),
         "invoke 目标 create_change 与四参对象随动"
     );
@@ -2460,13 +2460,13 @@ fn 双产物同目录同时存在且zod产物含三表与降级哨兵() {
             "zod 产物缺 {table} 表"
         );
     }
-    // 降级哨兵只落 7 个 Channel 形参位（agentStart / agentSessionWatch /
-    // changeFlowStart / changeFlowWatch / watchSubscribe / notificationSubscribe /
-    // updateDownload 的 onEvent）
+    // 降级哨兵只落 Channel 形参位（agentStart / agentSessionWatch /
+    // changeFlowStart / changeFlowWatch / createChange / promoteExplore /
+    // watchSubscribe / notificationSubscribe / updateDownload 的 onEvent）
     assert_eq!(
         zod.matches("degraded(").count(),
-        7,
-        "degraded( 恰 7 处（Channel 形参位）"
+        9,
+        "degraded( 恰 9 处（Channel 形参位）"
     );
     // 职责切分：schema 产物不改写命令面、不 import 类型产物
     assert!(

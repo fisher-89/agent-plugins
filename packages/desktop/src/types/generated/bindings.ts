@@ -205,7 +205,7 @@ export const commands = {
 	changeFlowAnswer: (root: string, id: string, answer: string) => __TAURI_INVOKE<null>("change_flow_answer", { root, id, answer }),
 	changeFlowConfirm: (root: string, id: string, proceed: boolean, syncSpecs: boolean) => __TAURI_INVOKE<null>("change_flow_confirm", { root, id, proceed, syncSpecs }),
 	changeFlowWatch: (onEvent: Channel<RunNotice>, root: string, id: string) => __TAURI_INVOKE<null>("change_flow_watch", { onEvent, root, id }),
-	createChange: (root: string, name: string, goal: string, workflowType: string) => __TAURI_INVOKE<CreateOutcome>("create_change", { root, name, goal, workflowType }),
+	createChange: (onEvent: Channel<CreateProgressEvent>, root: string, name: string, goal: string, workflowType: string) => __TAURI_INVOKE<CreateOutcome>("create_change", { onEvent, root, name, goal, workflowType }),
 	/**
 	 *  导入扫描：列出笔记目录顶层 `*.md` 中**未被绑定且 stem 为 kebab-case** 的
 	 *  stem（绑定过滤与 kebab 过滤均在命令层：前者以 store 清单求差，后者对齐
@@ -264,7 +264,7 @@ export const commands = {
 	 *  workflow_type 显式 `Err`。步序见 [`promote_explore_with`]；命令层 MUST NOT
 	 *  直接磁盘删除。
 	 */
-	promoteExplore: (root: string, name: string, workflowType: string) => __TAURI_INVOKE<PromoteOutcome>("promote_explore", { root, name, workflowType }),
+	promoteExplore: (onEvent: Channel<CreateProgressEvent>, root: string, name: string, workflowType: string) => __TAURI_INVOKE<PromoteOutcome>("promote_explore", { onEvent, root, name, workflowType }),
 	/**
 	 *  订阅单个文件：建 infra 订阅 + 桥接线程（mpsc 信号 → Channel 事件推送），
 	 *  返回 subscription_id。同一路径重复订阅幂等（命中既有订阅原样返回 id，
@@ -1945,6 +1945,14 @@ export type CreateOutcome = {
 	execRoot: string | null,
 	/**  警告清单（脏仓引导 / 依赖引导注记与失败；干净仓且顺利 → 空清单） */
 	warnings: string[],
+};
+
+/**
+ *  变更创建进度事件（新建变更与 explore 启动变更共用）：每个子任务开始前
+ *  发一拍，前端进度层按序呈现。
+ */
+export type CreateProgressEvent = {
+	step: string,
 };
 
 /**

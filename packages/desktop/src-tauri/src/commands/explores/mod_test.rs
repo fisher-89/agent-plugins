@@ -11,7 +11,14 @@ use tauri::{App, Manager, State};
 use store::{AgentEngineKind, SessionConfigSnapshot, SessionRecord, WorkspaceStores};
 use workflow::queries as queries_lib;
 
+use tauri::ipc::{Channel, InvokeResponseBody};
+
 use super::{explore_doc_path, promote_explore_with};
+
+/// 丢弃型进度 Channel（发送即弃）。
+fn progress_channel() -> Channel<crate::commands::CreateProgressEvent> {
+    Channel::new(|_: InvokeResponseBody| Ok(()))
+}
 
 /// 命令 wrapper 的同步测试缝：async 化后语义由 `*_inner` 承载（首 poll 判据另测）。
 fn scan_explores(
@@ -974,6 +981,7 @@ async fn promote_explore四步成功_笔记移走记录保留打标() {
 
     let outcome = promote_explore_with(
         app.handle().clone(),
+        progress_channel(),
         root.clone(),
         "api-retry".to_owned(),
         "requirement".to_owned(),
@@ -1044,6 +1052,7 @@ async fn promote_explore_blank_root与非kebab显式err零读写() {
     for root_arg in [String::new(), "   ".to_owned()] {
         let err = promote_explore_with(
             app.handle().clone(),
+            progress_channel(),
             root_arg,
             "valid-topic".to_owned(),
             "requirement".to_owned(),
@@ -1055,6 +1064,7 @@ async fn promote_explore_blank_root与非kebab显式err零读写() {
     for name in ["BadCase", "bad_case", "1bad", "bad-name-"] {
         let err = promote_explore_with(
             app.handle().clone(),
+            progress_channel(),
             root.clone(),
             name.to_owned(),
             "requirement".to_owned(),
@@ -1092,6 +1102,7 @@ async fn promote_explore笔记未落盘或空白拒绝() {
     // 未落盘
     let err = promote_explore_with(
         app.handle().clone(),
+        progress_channel(),
         root.clone(),
         "no-note".to_owned(),
         "requirement".to_owned(),
@@ -1107,6 +1118,7 @@ async fn promote_explore笔记未落盘或空白拒绝() {
     env.note("no-note", "   \n\t");
     let err = promote_explore_with(
         app.handle().clone(),
+        progress_channel(),
         root.clone(),
         "no-note".to_owned(),
         "requirement".to_owned(),
@@ -1152,6 +1164,7 @@ async fn promote_explore已promoted拒绝() {
 
     let err = promote_explore_with(
         app.handle().clone(),
+        progress_channel(),
         root.clone(),
         "done-topic".to_owned(),
         "requirement".to_owned(),
@@ -1200,6 +1213,7 @@ async fn promote_explore透传test_only且move照常() {
 
     let outcome = promote_explore_with(
         app.handle().clone(),
+        progress_channel(),
         root.clone(),
         "only-tests".to_owned(),
         "test-only".to_owned(),
@@ -1251,6 +1265,7 @@ async fn promote_explore非法workflow_type拒绝零铸出() {
     for workflow_type in ["bug-fix", "", " ", "refactor", "test_only"] {
         let err = promote_explore_with(
             app.handle().clone(),
+            progress_channel(),
             root.clone(),
             "valid-topic".to_owned(),
             workflow_type.to_owned(),
@@ -1310,6 +1325,7 @@ async fn promote_explore_workflow_type大小写空白canonical() {
 
     let outcome = promote_explore_with(
         app.handle().clone(),
+        progress_channel(),
         root.clone(),
         "canonical-topic".to_owned(),
         "Test-Only ".to_owned(),
@@ -1657,6 +1673,7 @@ async fn promote占位记录被门禁显式拒绝引导先定名() {
 
     let err = promote_explore_with(
         app.handle().clone(),
+        progress_channel(),
         root.clone(),
         record.name.clone(),
         "requirement".to_owned(),
@@ -1702,6 +1719,7 @@ async fn promote占位门禁先于笔记读取步序() {
 
     let err = promote_explore_with(
         app.handle().clone(),
+        progress_channel(),
         root,
         record.name.clone(),
         "requirement".to_owned(),
@@ -1738,6 +1756,7 @@ async fn 用户自建draft前缀名promote同被门禁拦截() {
 
     let err = promote_explore_with(
         app.handle().clone(),
+        progress_channel(),
         root,
         imported.name.clone(),
         "requirement".to_owned(),

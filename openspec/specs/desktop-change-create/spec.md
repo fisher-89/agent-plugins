@@ -104,12 +104,12 @@ desktop 桌面端补充"新建变更"入口：用户在变更清单页输入 cha
 
 ### Requirement: create_change IPC 命令面
 
-desktop-app 命令层 SHALL 提供 `create_change` 命令（落位 `commands/changes/` 命令组；该组同组承载 change 域读命令 `list_changes` / `get_change_detail` / `read_artifact`，见 desktop-app-shell「Tauri command 轨道组织」）：三件事纪律薄包装（参数转换 → 调写面 `create` → 错误映射），blank root 显式 `Err`，返回 `Result<T, String>`。返回 DTO SHALL 为 `CreateOutcome`：`id`（本次铸出的 change 身份锚——前端以 `/changes/<id>` 进入详情）、`name`、`created`、`worktree`（本次分配的 worktree 绝对路径——git 落位目录）、`execRoot`（本次执行根；根 workspace / legacy 形态 → `null`）、`warnings`（警告清单：脏仓引导 / bootstrap 结果 / 未知管理器注记等，干净且顺利时为空）——主仓 openspec 目录树路径知识仍 MUST NOT 下沉前端；`worktree` 与 `execRoot` 为**刻意出线的两列**（前者供 review / 手动 commit / merge 可达性，后者指向用户实际编辑的工作面，见 desktop-change-worktree「worktree 路径 UI 可见性」），两者 MUST NOT 互相顶替。手动新建路径 SHALL 在命令层以 `title = name` 调写面 `create`（IPC 签名为四参 `(root, name, goal, workflow_type)`，title 不加输入框，workflow_type 自类型选择器——默认 requirement）；promote 路径经 `create_change_with` 泛型缝显式传 `explore.title` 与 workflow_type。命令 SHALL 经 `#[specta::specta]` 出线并登记入 `all_commands!`，TS bindings 随既有管线重导出（过期由提交前人工核对）；`CreateOutcome` 字段演进 SHALL 走 golden 显式重写流程（wire contract 冻结约束）。
+desktop-app 命令层 SHALL 提供 `create_change` 命令（落位 `commands/changes/` 命令组；该组同组承载 change 域读命令 `list_changes` / `get_change_detail` / `read_artifact`，见 desktop-app-shell「Tauri command 轨道组织」）：三件事纪律薄包装（参数转换 → 调写面 `create` → 错误映射），blank root 显式 `Err`，返回 `Result<T, String>`；入参含 `onEvent: Channel<CreateProgressEvent>`（每项子任务开始前发一拍 `{ step }`，供前端进度层实时列出子任务）。返回 DTO SHALL 为 `CreateOutcome`：`id`（本次铸出的 change 身份锚——前端以 `/changes/<id>` 进入详情）、`name`、`created`、`worktree`（本次分配的 worktree 绝对路径——git 落位目录）、`execRoot`（本次执行根；根 workspace / legacy 形态 → `null`）、`warnings`（警告清单：脏仓引导 / bootstrap 结果 / 未知管理器注记等，干净且顺利时为空）——主仓 openspec 目录树路径知识仍 MUST NOT 下沉前端；`worktree` 与 `execRoot` 为**刻意出线的两列**（前者供 review / 手动 commit / merge 可达性，后者指向用户实际编辑的工作面，见 desktop-change-worktree「worktree 路径 UI 可见性」），两者 MUST NOT 互相顶替。手动新建路径 SHALL 在命令层以 `title = name` 调写面 `create`（IPC 签名为五参 `(on_event, root, name, goal, workflow_type)`，title 不加输入框，workflow_type 自类型选择器——默认 requirement）；promote 路径经 `create_change_with` 泛型缝显式传 `explore.title` 与 workflow_type。命令 SHALL 经 `#[specta::specta]` 出线并登记入 `all_commands!`，TS bindings 随既有管线重导出（过期由提交前人工核对）；`CreateOutcome` 字段演进 SHALL 走 golden 显式重写流程（wire contract 冻结约束）。
 
 #### Scenario: 命令注册与类型出线
 
 - **WHEN** 审查 specta builder 组装与生成 bindings
-- **THEN** `create_change` 在 `all_commands!` 清单与 bindings 中均有对应 typed 包装（四参），参数与返回类型受编译期校验
+- **THEN** `create_change` 在 `all_commands!` 清单与 bindings 中均有对应 typed 包装（五参，含 `onEvent` Channel），参数与返回类型受编译期校验
 
 #### Scenario: blank root 显式失败
 
@@ -147,7 +147,7 @@ desktop-app 命令层 SHALL 提供 `create_change` 命令（落位 `commands/cha
 
 ### Requirement: 清单页新建入口
 
-变更清单页 SHALL 提供新建变更入口：toggle 展开新建对话框（沿 explore-create-dialog 先例），对话框含名称输入（kebab-case 提示）与 goal 多行输入，均必填；提交调用 `create_change`，成功后回调父层刷新清单并导航 `/changes/<id>`（以返回 DTO 的 id 为路由参数）；`CreateOutcome.warnings` 非空 SHALL 以 warning toast 呈现（warning-only：不阻断导航，弹窗关闭后仍可见），为空则静默；后端错误 SHALL 行内呈现（break-all 错误块）。提交在飞期间 SHALL 呈现桌面级阻塞进度层（固定遮罩 + 无确定进度条 + 含变更名的文案），弹窗输入与页脚按钮 SHALL 禁用，X / 取消 / 遮罩 / Esc SHALL 均不可关窗，全桌面不可操作；成功或失败后进度层 SHALL 退场（失败仍留窗行内呈现错误）。测试挂钩 SHALL 使用 data-testid（沿用既有命名风格），MUST NOT 以样式类名作查询挂钩。
+变更清单页 SHALL 提供新建变更入口：toggle 展开新建对话框（沿 explore-create-dialog 先例），对话框含名称输入（kebab-case 提示）与 goal 多行输入，均必填；提交调用 `create_change`，成功后回调父层刷新清单并导航 `/changes/<id>`（以返回 DTO 的 id 为路由参数）；`CreateOutcome.warnings` 非空 SHALL 以 warning toast 呈现（warning-only：不阻断导航，弹窗关闭后仍可见），为空则静默；后端错误 SHALL 行内呈现（break-all 错误块）。提交在飞期间 SHALL 呈现桌面级阻塞进度层（固定遮罩 + 含变更名的文案 + 后端经 `onEvent` Channel 送达的子任务进度清单，逐项列出具体子任务，如「校验参数与环境」「创建 worktree」「安装依赖」），弹窗输入与页脚按钮 SHALL 禁用，X / 取消 / 遮罩 / Esc SHALL 均不可关窗，全桌面不可操作；成功或失败后进度层 SHALL 退场（失败仍留窗行内呈现错误）。测试挂钩 SHALL 使用 data-testid（沿用既有命名风格），MUST NOT 以样式类名作查询挂钩。
 
 #### Scenario: 创建成功流转
 
@@ -162,7 +162,7 @@ desktop-app 命令层 SHALL 提供 `create_change` 命令（落位 `commands/cha
 #### Scenario: 提交在飞不可操作
 
 - **WHEN** 用户提交合法表单且 `create_change` 尚未返回
-- **THEN** 桌面级进度层与无确定进度条在场，名称 / goal / 类型与页脚按钮禁用，X / 取消 / 遮罩 / Esc 均不关窗；成功或失败后进度层退场（失败留窗行内呈现错误，成功关窗导航 `/changes/<id>`）
+- **THEN** 桌面级进度层在场并逐项呈现后端送达的子任务（末项进行中、前项已完成），名称 / goal / 类型与页脚按钮禁用，X / 取消 / 遮罩 / Esc 均不关窗；成功或失败后进度层退场（失败留窗行内呈现错误，成功关窗导航 `/changes/<id>`）
 
 ### Requirement: V1 范围与边界留痕
 
@@ -190,12 +190,12 @@ desktop-app 命令层 SHALL 提供 `create_change` 命令（落位 `commands/cha
 
 ### Requirement: 新建类型选择器
 
-变更清单页新建对话框 SHALL 提供工作流类型选择器（普通 select，内联实现，MUST NOT 抽共享组件）：选项为 `requirement`（默认）与 `test-only` 两字面值；提交 SHALL 以四参 `createChange(root, name, goal, workflowType)` 调命令。类型选择器 SHALL 为必选（恒有默认值 requirement），后端 `phase_table` 仍为合法值唯一权威（前端零第二份值表）。测试挂钩 SHALL 使用 data-testid，MUST NOT 以样式类名作查询挂钩。
+变更清单页新建对话框 SHALL 提供工作流类型选择器（普通 select，内联实现，MUST NOT 抽共享组件）：选项为 `requirement`（默认）与 `test-only` 两字面值；提交 SHALL 以五参 `createChange(onEvent, root, name, goal, workflowType)` 调命令。类型选择器 SHALL 为必选（恒有默认值 requirement），后端 `phase_table` 仍为合法值唯一权威（前端零第二份值表）。测试挂钩 SHALL 使用 data-testid，MUST NOT 以样式类名作查询挂钩。
 
-#### Scenario: 默认 requirement 与提交四参
+#### Scenario: 默认 requirement 与提交参数
 
 - **WHEN** 用户不选类型直接以合法名称与 goal 提交
-- **THEN** `createChange` 携 `workflowType="requirement"`，创建成功进入详情
+- **THEN** `createChange` 携 `workflowType="requirement"` 与进度 Channel，创建成功进入详情
 
 #### Scenario: 选 test-only 提交
 

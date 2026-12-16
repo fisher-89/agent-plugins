@@ -276,6 +276,7 @@ describe('ExploreDetailView 详情页：list 透传与缺记录态（AC-8 / AC-5
     fireEvent.click(screen.getByTestId('explore-promote-trigger'));
     await waitFor(() =>
       expect(invokeMock).toHaveBeenCalledWith('promote_explore', {
+        onEvent: expect.any(ChannelMock),
         root: ROOT,
         name: 'api-retry',
         workflowType: 'requirement',
@@ -727,6 +728,7 @@ describe('Explore 路由：promote 成功后移组（AC-7）', () => {
     fireEvent.click(screen.getByTestId('explore-promote-trigger'));
     await waitFor(() =>
       expect(invokeMock).toHaveBeenCalledWith('promote_explore', {
+        onEvent: expect.any(ChannelMock),
         root: ROOT,
         name: 'api-retry',
         workflowType: 'requirement',

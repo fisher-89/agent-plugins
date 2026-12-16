@@ -4,9 +4,11 @@ use std::sync::Arc;
 use exec::{exec_output_log_path_in, read_exec_command_in, read_exec_output_delta_in};
 use orchestration::control::ChangeFlowControl;
 use orchestration::port::ArchiveVcsPort;
+use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, State};
 
 use crate::commands::store_task;
+use crate::commands::CreateProgressEvent;
 use foundation::layout::resolve;
 use store::WorkspaceStores;
 use vcs_runtime::ProcessWorktree;
@@ -540,13 +542,14 @@ fn annotate_report(
 #[specta::specta]
 pub async fn create_change(
     app: AppHandle,
+    on_event: Channel<CreateProgressEvent>,
     root: String,
     name: String,
     goal: String,
     workflow_type: String,
 ) -> Result<CreateOutcome, String> {
     let title = name.clone();
-    create_change_with(app, root, name, goal, title, workflow_type).await
+    create_change_with(app, on_event, root, name, goal, title, workflow_type).await
 }
 
 /// [`create_change`] 的泛型测试缝（生产注入 Wry 句柄、测试注入 MockRuntime
@@ -556,6 +559,7 @@ pub async fn create_change(
 /// `explore.title`；`workflow_type` 原样透传写面（合法值校验亦在写面）。
 pub(crate) async fn create_change_with<R: tauri::Runtime>(
     app: AppHandle<R>,
+    on_event: Channel<CreateProgressEvent>,
     root: String,
     name: String,
     goal: String,
@@ -594,6 +598,11 @@ pub(crate) async fn create_change_with<R: tauri::Runtime>(
             &goal,
             &title,
             &workflow_type,
+            &|step| {
+                let _ = on_event.send(CreateProgressEvent {
+                    step: step.to_owned(),
+                });
+            },
         )
     })
     .await

@@ -176,6 +176,7 @@ export const argsSchemas = {
 			"id": z.string(),
 		}); },
 	get "createChange"() { return z.strictObject({
+			"onEvent": degraded("channel: 非 JSON 可表达，跳过值校验"),
 			"root": z.string(),
 			"name": z.string(),
 			"goal": z.string(),
@@ -219,6 +220,7 @@ export const argsSchemas = {
 			"name": z.string(),
 		}); },
 	get "promoteExplore"() { return z.strictObject({
+			"onEvent": degraded("channel: 非 JSON 可表达，跳过值校验"),
 			"root": z.string(),
 			"name": z.string(),
 			"workflowType": z.string(),
@@ -477,6 +479,7 @@ export const channelArgs = {
 			get "onEvent"() { return z.lazy(() => RunNoticeSchema); },
 		}; },
 	get "createChange"() { return {
+			get "onEvent"() { return z.lazy(() => CreateProgressEventSchema); },
 		}; },
 	get "scanExplores"() { return {
 		}; },
@@ -497,6 +500,7 @@ export const channelArgs = {
 	get "ensureExploreSession"() { return {
 		}; },
 	get "promoteExplore"() { return {
+			get "onEvent"() { return z.lazy(() => CreateProgressEventSchema); },
 		}; },
 	get "watchSubscribe"() { return {
 			get "onEvent"() { return z.lazy(() => FileWatchEventSchema); },
@@ -1250,6 +1254,10 @@ export const CreateOutcomeSchema = z.strictObject({
 	get worktree() { return z.string(); },
 	get execRoot() { return z.string().nullable(); },
 	get warnings() { return z.array(z.string()); },
+});
+
+export const CreateProgressEventSchema = z.strictObject({
+	get step() { return z.string(); },
 });
 
 export const DbDimensionSchema = z.union([z.literal("user"), z.literal("workspace")]);

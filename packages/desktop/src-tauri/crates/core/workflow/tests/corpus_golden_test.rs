@@ -171,6 +171,7 @@ impl Corpus {
             goal,
             name,
             "requirement",
+            &|_| {},
         )
     }
 
@@ -2949,6 +2950,7 @@ fn 真件create_fs失败补偿_重开db零残留() {
             "补偿路径 goal",
             "fix-bug",
             "requirement",
+            &|_| {},
         )
         .expect_err("fs 半边失败应 Err");
         assert!(

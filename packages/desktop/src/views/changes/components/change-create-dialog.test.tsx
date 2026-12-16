@@ -5,19 +5,40 @@ import { driftCount, resetDrift } from '../../../lib/ipc-drift';
 import { ChangeCreateDialog } from './change-create-dialog';
 
 // 仅进程边界 mock；toast 轨按参数断言（沿 use-change-list.toast.test 先例）
-const { invokeMock, toastMock } = vi.hoisted(() => ({
-  invokeMock: vi.fn(),
-  toastMock: {
-    success: vi.fn(),
-    warning: vi.fn(),
-    error: vi.fn(),
-  },
-}));
+const { ChannelMock, invokeMock, toastMock } = vi.hoisted(() => {
+  // 与真实 Channel 同构：原型 accessor + 私有字段，投递走 deliver → 守卫 → handler
+  class ChannelMock {
+    public static instances: ChannelMock[] = [];
+    #onmessage: ((event: unknown) => void) | null = () => {};
+    constructor() {
+      ChannelMock.instances.push(this);
+    }
+    public get onmessage(): ((event: unknown) => void) | null {
+      return this.#onmessage;
+    }
+    public set onmessage(handler: ((event: unknown) => void) | null) {
+      this.#onmessage = handler;
+    }
+    public deliver(event: unknown): void {
+      if (typeof this.#onmessage === 'function') this.#onmessage(event);
+    }
+  }
+  return {
+    ChannelMock,
+    invokeMock: vi.fn(),
+    toastMock: {
+      success: vi.fn(),
+      warning: vi.fn(),
+      error: vi.fn(),
+    },
+  };
+});
 
-vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
+vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock, Channel: ChannelMock }));
 vi.mock('sonner', () => ({ toast: toastMock }));
 
 beforeEach(() => {
+  ChannelMock.instances.length = 0;
   for (const fn of Object.values(toastMock)) fn.mockReset();
 });
 
@@ -69,6 +90,11 @@ function createCalls(): Array<Record<string, unknown>> {
     .map(([, args]) => args as Record<string, unknown>);
 }
 
+/** 载荷去掉进度 Channel（其身份由 ChannelMock 守卫，不参与逐键等值断言）。 */
+function createPayloads(): Array<Record<string, unknown>> {
+  return createCalls().map(({ onEvent: _onEvent, ...rest }) => rest);
+}
+
 describe('ChangeCreateDialog：弹窗开合与成功提交流转', () => {
   beforeEach(() => {
     invokeMock.mockReset();
@@ -106,7 +132,7 @@ describe('ChangeCreateDialog：弹窗开合与成功提交流转', () => {
     // 计费面 / 导航面身份锚 = 铸出 id（name 恒展示面，不作寻址）
     expect(onCreated).toHaveBeenCalledWith(OUTCOME.id);
     expect(onCreated).not.toHaveBeenCalledWith(OUTCOME.name);
-    expect(createCalls()).toEqual([
+    expect(createPayloads()).toEqual([
       { root: ROOT, name: 'fix-bug', goal: '修复登录重试的竞态问题', workflowType: 'requirement' },
     ]);
     // 成功关窗：输入区退场
@@ -150,7 +176,7 @@ describe('ChangeCreateDialog：创建在飞进度覆盖层（期间不可操作�
     expect(overlay.textContent).toContain('正在创建变更「fix-bug」…');
     // 场景文案由调用方传入（overlay 缺省为中立提示）
     expect(overlay.textContent).toContain('创建 worktree');
-    expect(screen.getByTestId('progress-overlay-bar').getAttribute('role')).toBe('progressbar');
+    expect(screen.getByTestId('progress-overlay-pending')).toBeTruthy();
     expect(screen.getByTestId<HTMLInputElement>('change-create-name').disabled).toBe(true);
     expect(screen.getByTestId<HTMLTextAreaElement>('change-create-goal').disabled).toBe(true);
     expect(screen.getByTestId<HTMLSelectElement>('change-create-workflow-type').disabled).toBe(
@@ -166,6 +192,36 @@ describe('ChangeCreateDialog：创建在飞进度覆盖层（期间不可操作�
     await waitFor(() => expect(onCreated).toHaveBeenCalledWith(OUTCOME.id));
     await waitFor(() => expect(screen.queryByTestId('progress-overlay')).toBeNull());
     await waitFor(() => expect(screen.queryByTestId('change-create-name')).toBeNull());
+  });
+
+  it('正向：后端经 onEvent Channel 送达子任务进度 → overlay 逐项呈现（末项进行中、前项已完成）', async () => {
+    invokeMock.mockReset();
+    invokeMock.mockImplementation(() => new Promise(() => {}));
+    renderDialog();
+    openForm();
+    submit('fix-bug', '进度目标');
+    await screen.findByTestId('progress-overlay');
+    const channel = ChannelMock.instances.at(-1);
+    if (!channel) throw new Error('进度 Channel 未创建');
+
+    await act(async () => {
+      channel.deliver({ step: '校验参数与环境' });
+      channel.deliver({ step: '创建 worktree' });
+      channel.deliver({ step: '安装依赖' });
+    });
+
+    const items = screen.getAllByTestId('progress-overlay-step');
+    expect(items.map((item) => item.textContent)).toEqual([
+      '校验参数与环境',
+      '创建 worktree',
+      '安装依赖',
+    ]);
+    expect(items.map((item) => item.getAttribute('data-status'))).toEqual([
+      'done',
+      'done',
+      'active',
+    ]);
+    expect(screen.queryByTestId('progress-overlay-pending')).toBeNull();
   });
 
   it('异常：提交在飞 → 失败后退场、留窗行内呈现错误且输入恢复可编辑', async () => {
@@ -211,7 +267,7 @@ describe('ChangeCreateDialog：提交前 trim 与 free-form goal 透传', () => 
     submit('  fix-bug  ', '  带空白的目标文本  ');
 
     await waitFor(() => expect(createCalls()).toHaveLength(1));
-    expect(createCalls()).toEqual([
+    expect(createPayloads()).toEqual([
       { root: ROOT, name: 'fix-bug', goal: '带空白的目标文本', workflowType: 'requirement' },
     ]);
   });
@@ -224,7 +280,7 @@ describe('ChangeCreateDialog：提交前 trim 与 free-form goal 透传', () => 
     submit('rich-goal', goal);
 
     await waitFor(() => expect(createCalls()).toHaveLength(1));
-    expect(createCalls()).toEqual([
+    expect(createPayloads()).toEqual([
       { root: ROOT, name: 'rich-goal', goal, workflowType: 'requirement' },
     ]);
   });
@@ -309,7 +365,7 @@ describe('ChangeCreateDialog：必填与本地 kebab-case 校验（失败留窗�
     submit('nul-safe', '合法 goal');
 
     await waitFor(() => expect(createCalls()).toHaveLength(1));
-    expect(createCalls()[0]?.name).toBe('nul-safe');
+    expect(createPayloads()[0]?.name).toBe('nul-safe');
   });
 
   it('恰 128 字符名称可提交且 invoke 发起（≤128 含端点，与写面上界同口径）', async () => {
@@ -323,7 +379,7 @@ describe('ChangeCreateDialog：必填与本地 kebab-case 校验（失败留窗�
     submit(name, '上界内 goal');
 
     await waitFor(() => expect(createCalls()).toHaveLength(1));
-    expect(createCalls()[0]).toEqual({
+    expect(createPayloads()[0]).toEqual({
       root: ROOT,
       name,
       goal: '上界内 goal',
@@ -384,7 +440,7 @@ describe('ChangeCreateDialog：工作流类型选择器（AC-7）', () => {
     submit('only-tests', '给既有模块补测试用例');
 
     await waitFor(() => expect(createCalls()).toHaveLength(1));
-    expect(createCalls()).toEqual([
+    expect(createPayloads()).toEqual([
       { root: ROOT, name: 'only-tests', goal: '给既有模块补测试用例', workflowType: 'test-only' },
     ]);
   });
@@ -396,7 +452,7 @@ describe('ChangeCreateDialog：工作流类型选择器（AC-7）', () => {
     submit('fix-bug', '修复登录重试的竞态问题');
 
     await waitFor(() => expect(createCalls()).toHaveLength(1));
-    expect(createCalls()[0].workflowType).toBe('requirement');
+    expect(createPayloads()[0]?.workflowType).toBe('requirement');
   });
 
   it('正向：成功后重置把类型归回默认 requirement（再开即新表单）', async () => {
@@ -479,7 +535,7 @@ describe('ChangeCreateDialog：经 ipc 的参数面 / 结果面', () => {
     submit('fix-bug', '修复登录重试的竞态问题');
 
     await waitFor(() => expect(onCreated).toHaveBeenCalledWith(OUTCOME.id));
-    expect(createCalls()).toEqual([
+    expect(createPayloads()).toEqual([
       { root: ROOT, name: 'fix-bug', goal: '修复登录重试的竞态问题', workflowType: 'requirement' },
     ]);
     await waitFor(() => expect(screen.queryByTestId('change-create-name')).toBeNull());
@@ -504,7 +560,7 @@ describe('ChangeCreateDialog：经 ipc 的参数面 / 结果面', () => {
       submit('enum-value', '枚举取值验证');
 
       await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
-      expect(createCalls()).toEqual([
+      expect(createPayloads()).toEqual([
         { root: ROOT, name: 'enum-value', goal: '枚举取值验证', workflowType },
       ]);
       expect(screen.queryByTestId('change-create-error')).toBeNull();
@@ -588,7 +644,7 @@ describe('ChangeCreateDialog：经 ipc 的参数面 / 结果面', () => {
     submit('long-goal', goal);
 
     await waitFor(() => expect(onCreated).toHaveBeenCalledWith(OUTCOME.id));
-    expect(createCalls()).toEqual([
+    expect(createPayloads()).toEqual([
       { root: ROOT, name: 'long-goal', goal, workflowType: 'requirement' },
     ]);
     expect(driftCount()).toBe(0);
@@ -628,7 +684,7 @@ describe('ChangeCreateDialog：成功面零路径渲染（零代码复核锚）'
     submit('valid-name', '合法目标');
 
     await waitFor(() => expect(onCreated).toHaveBeenCalledWith(OUTCOME.id));
-    expect(createCalls()).toEqual([
+    expect(createPayloads()).toEqual([
       { root: ROOT, name: 'valid-name', goal: '合法目标', workflowType: 'requirement' },
     ]);
     await waitFor(() => expect(screen.queryByTestId('change-create-name')).toBeNull());

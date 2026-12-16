@@ -80,6 +80,7 @@ impl Env {
             goal,
             title,
             workflow_type,
+            &|_| {},
         )
     }
 
@@ -109,6 +110,7 @@ impl Env {
             goal,
             name,
             "requirement",
+            &|_| {},
         )
     }
 

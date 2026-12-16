@@ -179,7 +179,7 @@ describe('ExploreDetailPane：详情头与 promoted 两态（AC-8）', () => {
     fireEvent.click(trigger);
 
     await waitFor(() => expect(list.promote).toHaveBeenCalledTimes(1));
-    expect(list.promote).toHaveBeenCalledWith('api-retry', 'requirement');
+    expect(list.promote).toHaveBeenCalledWith('api-retry', 'requirement', expect.any(Function));
   });
 
   it('异常：list.promote reject → 行内错误块呈现错误文本、页面不崩', async () => {
@@ -305,7 +305,7 @@ describe('ExploreDetailPane：promote 类型选择器与改即写（AC-8）', ()
 
     fireEvent.click(screen.getByTestId('explore-promote-trigger'));
     await waitFor(() => expect(list.promote).toHaveBeenCalledTimes(1));
-    expect(list.promote).toHaveBeenCalledWith('api-retry', 'test-only');
+    expect(list.promote).toHaveBeenCalledWith('api-retry', 'test-only', expect.any(Function));
   });
 
   it('边界：记录值变更 → 选择器随 record.workflowType 复位（本地态跟随记录）', async () => {
@@ -1017,12 +1017,12 @@ describe('ExploreDetailPane：promote 在飞标记（防重复提交态）', () 
       expect(screen.getByTestId<HTMLButtonElement>('explore-promote-trigger').disabled).toBe(true),
     );
     expect(list.promote).toHaveBeenCalledTimes(1);
-    // 在飞期间：桌面级阻塞进度层 + 进度条在场，类型选择器一并禁用
+    // 在飞期间：桌面级阻塞进度层在场（未收到子任务事件前呈等待指示），类型选择器一并禁用
     const overlay = await screen.findByTestId('progress-overlay');
     expect(overlay.textContent).toContain('正在启动变更「api-retry」…');
     // 场景文案由调用方传入（overlay 缺省为中立提示）
     expect(overlay.textContent).toContain('创建 worktree');
-    expect(screen.getByTestId('progress-overlay-bar').getAttribute('role')).toBe('progressbar');
+    expect(screen.getByTestId('progress-overlay-pending')).toBeTruthy();
     expect(screen.getByTestId<HTMLSelectElement>('explore-workflow-type-select').disabled).toBe(
       true,
     );
@@ -1033,6 +1033,37 @@ describe('ExploreDetailPane：promote 在飞标记（防重复提交态）', () 
     await waitFor(() =>
       expect(screen.getByTestId<HTMLButtonElement>('explore-promote-trigger').disabled).toBe(false),
     );
+    await waitFor(() => expect(screen.queryByTestId('progress-overlay')).toBeNull());
+  });
+
+  it('正向：promote 经 onStep 回调送达子任务进度 → overlay 逐项呈现', async () => {
+    let pushStep: (step: string) => void = () => {};
+    let resolvePromote: () => void = () => {};
+    const list = makeList({
+      promote: vi.fn(
+        (_name: string, _workflowType: string, onStep?: (step: string) => void) =>
+          new Promise<void>((resolve) => {
+            pushStep = (step) => onStep?.(step);
+            resolvePromote = resolve;
+          }),
+      ),
+    });
+    renderDetail(record(), list);
+    fireEvent.click(await screen.findByTestId('explore-promote-trigger'));
+    await screen.findByTestId('progress-overlay');
+
+    await act(async () => {
+      pushStep('校验参数与环境');
+      pushStep('创建 worktree');
+    });
+
+    const items = screen.getAllByTestId('progress-overlay-step');
+    expect(items.map((item) => item.textContent)).toEqual(['校验参数与环境', '创建 worktree']);
+    expect(items.map((item) => item.getAttribute('data-status'))).toEqual(['done', 'active']);
+
+    await act(async () => {
+      resolvePromote();
+    });
     await waitFor(() => expect(screen.queryByTestId('progress-overlay')).toBeNull());
   });
 

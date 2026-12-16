@@ -1,8 +1,9 @@
+import { Channel } from '@tauri-apps/api/core';
 import { useCallback, useEffect, useState } from 'react';
 
 import { ipc } from '../../../lib/ipc';
 import { notify } from '../../../lib/notify';
-import { type ExploreRecord } from '../../../types/generated/bindings';
+import { type CreateProgressEvent, type ExploreRecord } from '../../../types/generated/bindings';
 
 export interface ExploreListState {
   /** 探索记录清单 */
@@ -22,8 +23,9 @@ export interface ExploreListState {
   /** 工作流类型回填（workflow_type 回填唯一写口；promote 选择器改即写）：invoke 后 refresh；失败向外 rethrow 供行内呈现 */
   updateWorkflowType: (name: string, workflowType: string) => Promise<void>;
   /** 启动变更（promote，move 语义）：invoke 后 refresh，create 警告经 warning
-   * toast 呈现；失败向外 rethrow 供行内呈现 */
-  promote: (name: string, workflowType: string) => Promise<void>;
+   * toast 呈现；进度事件经 `onStep` 回调逐步送达（未传则静默丢弃）；失败向外
+   * rethrow 供行内呈现 */
+  promote: (name: string, workflowType: string, onStep?: (step: string) => void) => Promise<void>;
 }
 
 /** 动作面汇总（清单三动作 + 详情页三动作；`...actions` 逐字段即 [`ExploreListState`] 的动作段） */
@@ -39,7 +41,7 @@ interface ExploreRecordActions {
 interface ExploreDetailActions {
   updateTitle: (name: string, title: string) => Promise<void>;
   updateWorkflowType: (name: string, workflowType: string) => Promise<void>;
-  promote: (name: string, workflowType: string) => Promise<void>;
+  promote: (name: string, workflowType: string, onStep?: (step: string) => void) => Promise<void>;
 }
 
 /** 清单动作薄封装：invoke 后 refresh；失败落 error 态（不中断页面） */
@@ -81,6 +83,20 @@ function useExploreRecordActions(
   return { create, rename, remove };
 }
 
+/** promote 单次发起：构造进度 Channel 并转发子任务事件给 `onStep`。 */
+function requestPromote(
+  root: string,
+  name: string,
+  workflowType: string,
+  onStep?: (step: string) => void,
+): Promise<{ changeName: string; warnings: string[] }> {
+  const channel = new Channel<CreateProgressEvent>();
+  channel.onmessage = (event) => {
+    onStep?.(event.step);
+  };
+  return ipc.promoteExplore(channel, root, name, workflowType);
+}
+
 /**
  * 详情页动作薄封装：失败既落清单 error 态也向外 rethrow（详情页行内错误块
  * 捕获后端 Err 原文）；成功 refresh 清单（清单与详情头 title / promoted 态
@@ -118,10 +134,10 @@ function useExploreDetailActions(
     [root, refresh, onError],
   );
   const promote = useCallback(
-    async (name: string, workflowType: string) => {
+    async (name: string, workflowType: string, onStep?: (step: string) => void) => {
       if (!root) return;
       try {
-        const outcome = await ipc.promoteExplore(root, name, workflowType);
+        const outcome = await requestPromote(root, name, workflowType, onStep);
         refresh();
         // 与新建变更同口径：bootstrap / 脏仓警告经 toast 呈现，不静默丢弃
         if (outcome.warnings.length > 0) {
