@@ -424,8 +424,7 @@ pub const WORKSPACES_DIR_NAME: &str = "workspaces";
 
 /// workspace 库文件名派生
 pub(crate) fn workspace_db_file_name(canonical_root: &str) -> String {
-    let identity = workspace_identity_segment(canonical_root);
-    format!("{identity}.redb")
+    format!("{}.redb", workspace_identity_segment(canonical_root))
 }
 
 /// workspace 库文件路径派生（收口单点）：`workspaces/` 子树 + 文件名单点。

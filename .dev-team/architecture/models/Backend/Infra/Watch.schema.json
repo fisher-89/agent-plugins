@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "Backend.Infra.Watch.schema.json",
+  "title": "Backend.Infra.Watch",
+  "$comment": "本文件是手写接口真相（不是生成物）：导出名 / 签名 / 类型的唯一持有者；`x-function.description` 只写调用方要知道的语义、MUST NOT 复述签名；改完用 `archi_check` 自查。`$defs` 覆盖本 crate 全部 external 导出：一个失效信号载体、一个失败面枚举与一个订阅句柄；唯一可调用面 `subscribe` 已声明。事件过滤与平台挂载细节归同目录 `Watch.md`。",
+  "$defs": {
+    "FileWatchSignal": {
+      "type": "object",
+      "description": "失效信号：仅「目标文件被修改」事实，无任何内容字节（serde camelCase）。信号通道不是数据通道——消费侧收到信号后自行防抖并显式取数。",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "被修改目标的订阅路径（订阅时原样回传，供消费侧区分订阅）。"
+        }
+      },
+      "required": ["path"]
+    },
+    "WatchError": {
+      "description": "订阅失败面两分：`Notify` = notify 初始化或挂载失败（携带底层 notify 错误）；`ParentUnavailable` = 目标父目录缺失（携带缺失父目录路径）——本次订阅不可能生效，不预建目录、不递归挂祖先、不重试。目标**文件**缺失不算失败（父目录在时事件在目标出现后生效）。",
+      "$comment": "枚举带载荷（两变体各携外部错误 / 路径）：契约词汇表达不了带字段的枚举变体，条目只占导出名；变体面与 Display 文案由手写代码守。"
+    },
+    "Watcher": {
+      "description": "订阅句柄：持 notify 监听器与信号发送端——句柄存活即信号流通；drop 即停流退订（OS 监听释放 + 通道发送端关闭）。",
+      "$comment": "状态私有（监听器 + 发送端存根不进契约）；唯一构造入口是 `subscribe`。"
+    }
+  },
+  "properties": {
+    "subscribe": {
+      "x-function": {
+        "description": "订阅单个文件的修改信号：事件经 `sender` 逐条投递，接收端消失时发送静默失败，退订由 [`Watcher`] drop 承载。目标文件缺失不报错（父目录存在时事件在目标出现后生效）；父目录亦缺失返回 `Err(WatchError::ParentUnavailable)`——MUST NOT 返回一个永不产信号的 `Ok` 订阅。同一路径重复订阅各自独立，幂等由壳层按 canonical path 键承载。",
+        "params": [
+          {
+            "name": "path",
+            "schema": {
+              "type": "string",
+              "x-common": {
+                "note": "路径位：真身是 `PathBuf`，契约词汇没有路径类型位，按 string 写出"
+              }
+            }
+          },
+          {
+            "name": "sender",
+            "schema": {
+              "x-common": {
+                "note": "信号投递端：真身是 `std::sync::mpsc::Sender<FileWatchSignal>`（同步 std 通道，契约词汇表达不了发送端形状）"
+              }
+            }
+          }
+        ],
+        "returns": {
+          "outcome": {
+            "$ref": "#/$defs/Watcher"
+          },
+          "x-common": {
+            "note": "错误面是 `WatchError`（`Notify` / `ParentUnavailable`）"
+          }
+        }
+      }
+    },
+    "FileWatchSignal": {
+      "$ref": "#/$defs/FileWatchSignal"
+    },
+    "WatchError": {
+      "$ref": "#/$defs/WatchError"
+    },
+    "Watcher": {
+      "$ref": "#/$defs/Watcher"
+    }
+  }
+}

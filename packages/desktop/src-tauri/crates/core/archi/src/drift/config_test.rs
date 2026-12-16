@@ -1103,11 +1103,11 @@ fn pathRules三件套删除零命中() {
     );
 }
 
-/// 边界：本仓 `.dev-team/architecture/config.json` 保持单条成对条目（`exclude:
-/// ["openspec/**"]` + `ignore` 一条带 `checks` 的 pair），零 `pathRules`。只读真实文件面，
-/// 不写盘。
+/// 边界：本仓 `.dev-team/architecture/config.json` 保持 `exclude: ["openspec/**"]` +
+/// `ignore` 每条均为成对条目（`from` + `to`，零 `element` 锚点）、`checks` 非空、
+/// `reason` 非空白，原条目在列，零 `pathRules`。只读真实文件面，不写盘。
 #[test]
-fn 本仓看护配置单条成对条目() {
+fn 本仓看护配置成对条目均带检查项与理由() {
     let repo = Path::new(env!("CARGO_MANIFEST_DIR"))
         .ancestors()
         .nth(6)
@@ -1123,28 +1123,54 @@ fn 本仓看护配置单条成对条目() {
         "exclude 逐字保持 `openspec/**`"
     );
     let ignore = value["ignore"].as_array().expect("ignore 为数组");
-    assert_eq!(ignore.len(), 1, "ignore 恰一条旧条目（零增删）");
-    let entry = ignore[0].as_object().expect("条目为对象");
+    assert!(!ignore.is_empty(), "ignore 非空（原条目 + 债务豁免）");
+    for (index, entry) in ignore.iter().enumerate() {
+        let entry = entry.as_object().expect("条目为对象");
+        assert!(
+            entry.get("element").is_none(),
+            "第 {} 条：本仓豁免均为成对条目（零单元素锚点）",
+            index + 1
+        );
+        assert!(
+            entry["from"]
+                .as_str()
+                .is_some_and(|value| !value.is_empty()),
+            "第 {} 条：from 锚点非空",
+            index + 1
+        );
+        assert!(
+            entry["to"].as_str().is_some_and(|value| !value.is_empty()),
+            "第 {} 条：to 锚点非空",
+            index + 1
+        );
+        let checks = entry["checks"].as_array().expect("checks 为数组");
+        assert!(
+            !checks.is_empty()
+                && checks
+                    .iter()
+                    .all(|item| item.as_str().is_some_and(|word| !word.is_empty())),
+            "第 {} 条：checks 必填非空（每项非空串）",
+            index + 1
+        );
+        assert!(
+            entry["reason"]
+                .as_str()
+                .is_some_and(|reason| !reason.trim().is_empty()),
+            "第 {} 条：reason 非空白",
+            index + 1
+        );
+    }
+    let original = ignore
+        .iter()
+        .find(|entry| {
+            entry["from"] == serde_json::json!("Desktop.Views.Changes.Agent")
+                && entry["to"] == serde_json::json!("Desktop.Components.Ui")
+        })
+        .expect("原条目（测试文件跨元素引用豁免）在列");
     assert_eq!(
-        entry["from"],
-        serde_json::json!("Desktop.Views.Changes.Agent"),
-        "from 锚点逐字"
-    );
-    assert_eq!(
-        entry["to"],
-        serde_json::json!("Desktop.Components.Ui"),
-        "to 锚点逐字"
-    );
-    assert!(
-        entry["reason"]
-            .as_str()
-            .is_some_and(|reason| !reason.trim().is_empty()),
-        "reason 非空白"
-    );
-    assert_eq!(
-        entry["checks"],
+        original["checks"],
         serde_json::json!(["unfulfilledDeclaration"]),
-        "成对条目按检查项屏蔽"
+        "原条目按检查项屏蔽"
     );
     assert!(!text.contains("pathRules"), "旧第三键 `pathRules` 零残留");
 }

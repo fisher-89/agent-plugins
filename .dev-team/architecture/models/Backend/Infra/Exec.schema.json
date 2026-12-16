@@ -1,0 +1,747 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "Backend.Infra.Exec.schema.json",
+  "title": "Backend.Infra.Exec",
+  "$comment": "本文件是手写接口真相（不是生成物）：导出名 / 签名 / 类型的唯一持有者；`x-function.description` 只写调用方要知道的语义、MUST NOT 复述签名；改完用 `archi_check` 自查。`$defs` 覆盖本 crate 全部 external 导出：命令规格 / 执行入参与产出（`RunOptions` / `RunReport` / `RunOutcome` / `RunError`） / 瞬态重试档 / 壳底座 / 输出记录链 / 输出解读面。异步执行体 `run_shell` 的签名以 `async` 返回且携跨元素具名类型（`CancelFlag` / `ReportSlot`），契约词汇表达不了调用面，故只声明类型与标量可表达的辅助函数；理由见同目录 `Exec.md`。",
+  "$defs": {
+    "SystemCommand": {
+      "description": "spawn 命令规格（程序 + 逐参 argv + 壳基座自带环境）：`bare` 直传 argv；`script` / `script_with` 走平台壳包装（Windows GitBash `bash -c` / PowerShell `-NoProfile -NonInteractive -Command`、unix `sh -c`）；`with_node_version` 在执行根或最近祖先命中 `.node-version` / `.nvmrc` 且 PATH 可发现 `fnm` 时包成 `fnm exec`；`into_std` / `into_tokio` 物化并统一施加平台标志（Windows 抑制控制台窗口）。命令规格本身与目标机无关，cwd 与调用方 env 由 `RunOptions` 施加。",
+      "$comment": "状态私有（程序 / argv / 壳环境三项不进数据契约）；构建方法族与两个物化出口留在手写 impl。"
+    },
+    "ExecOutput": {
+      "description": "spawn 产物的两种输出记录模式：`Transient` 即弃（无 id，全量不进库、不落盘引用）；`Recorded` 把输出全量落盘 change 报告目录树（`<report_dir>/exec-outputs/<exec_id>.log`）并携回查 id（`RunNodeRecord.output_ref` 载体，MUST NOT 全文进节点行）。",
+      "$comment": "枚举带载荷（`Recorded { exec_id }`）：契约词汇表达不了带字段的枚举变体，条目只占导出名；变体面与记录口径由手写代码守。"
+    },
+    "LiveSink": {
+      "description": "实时输出落盘口（`RunOptions` 可选面；两路管道 drain 共用同一实例）：按「一批就绪字节」粒度投递，空批不投递。写失败静默置失效（观测面 MUST NOT 打断检查主流程）。",
+      "$comment": "透明包裹（`Arc<dyn Fn(&[u8]) + Send + Sync>`）：契约词汇表达不了函数包裹类型；构造面收口在 [`LiveExec::sink`]。"
+    },
+    "LiveExec": {
+      "description": "运行中可回查的输出记录：`begin` 先建目录与空 `.log`（文件与父目录 MUST 先于 `exec_id` 对外可见——watch 订阅生效的前提）→ 边跑边追加 → `commit` 用**同一** `exec_id` 覆盖为权威内容（MUST NOT 另铸新 id，否则运行中拍与终态拍引用不相等）。",
+      "$comment": "状态私有（exec_id / 日志路径 / 可失效写句柄）；构造与提交方法留手写 impl。"
+    },
+    "ExecOutputDelta": {
+      "type": "object",
+      "description": "增量读产物：自 `from_offset` 起的新增文本（UTF-8 字符边界收口）+ 下次调用应传的游标。",
+      "properties": {
+        "text": {
+          "type": "string",
+          "description": "自 `from_offset` 起的新增文本（块末不完整字符留待下次）。"
+        },
+        "next_offset": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615,
+          "description": "下次调用应传的游标（跨调用单调不减且不超过文件长度；越界输入夹 0 重读）。"
+        }
+      },
+      "required": ["text", "next_offset"]
+    },
+    "LockHolder": {
+      "type": "object",
+      "description": "占用者清单项（进程名 + pid，去重后一条）。",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "进程名（Windows 进程快照 / `lsof` 命令名）。"
+        },
+        "pid": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "进程 id。"
+        }
+      },
+      "required": ["name", "pid"]
+    },
+    "ProcessOutput": {
+      "type": "object",
+      "description": "进程输出解读面：退出码 + 合并 stdout/stderr 原始字节（零截断零改写）。`error_excerpt` 取前 10 组错误行（错误行 + 至多 3 行续行）、`tail` 取末尾 50 行、`failure_message` 把两者拼成失败归因文本——各调用点不自截尾部。",
+      "$comment": "字节缓冲私有（合并 stdout+stderr 原文）；解读方法留在手写 impl。",
+      "properties": {
+        "exit_code": {
+          "type": "integer",
+          "description": "进程退出码（超时等缺码场景记 -1 哨兵，MUST NOT 回落 0 吞成假绿）。"
+        }
+      },
+      "required": ["exit_code"]
+    },
+    "RunOptions": {
+      "type": "object",
+      "description": "执行入参：工作目录 / 环境变量 / **必填**超时 / 取消信号 / 重试策略 / 实时观察者。刻意无缺省——超时必填是本执行体的守门约束。",
+      "properties": {
+        "cwd": {
+          "type": ["string", "null"],
+          "description": "子进程工作目录（null = 继承当前进程 cwd）。"
+        },
+        "env": {
+          "type": "array",
+          "description": "追加 / 覆盖的环境变量对（key, value）；空 = 全继承。",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "timeout": {
+          "x-common": {
+            "note": "墙钟预算：真身是 `std::time::Duration`（契约词汇没有时长类型位）；到点判 TimedOut 并杀整树"
+          }
+        },
+        "cancel": {
+          "x-common": {
+            "note": "取消信号读端：真身是 Core.Foundation 的 `CancelFlag`（克隆共享同一底层原子）"
+          }
+        },
+        "retry": {
+          "$ref": "#/$defs/RetryPolicy",
+          "description": "重试策略（缺省语义是单次执行）。"
+        },
+        "live": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LiveSink"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "实时输出观察者（null = 纯内存）；同一实例交给每次尝试。"
+        }
+      },
+      "required": ["cwd", "env", "timeout", "cancel", "retry", "live"]
+    },
+    "RunOutcome": {
+      "description": "执行结局封闭三值：`Completed` 进程自然退出；`TimedOut` 预算到期强杀；`Cancelled` 取消置位强杀（含入口即已置位的零 spawn 短路）。",
+      "oneOf": [
+        {
+          "const": "Completed",
+          "description": "进程自然退出（退出码可读或不可读）"
+        },
+        {
+          "const": "TimedOut",
+          "description": "预算到期强杀"
+        },
+        {
+          "const": "Cancelled",
+          "description": "取消置位强杀（含入口零 spawn 短路）"
+        }
+      ]
+    },
+    "RunReport": {
+      "type": "object",
+      "description": "单次执行的内存产出（不持久化；输出零改写零截断、不预合流）。`stdout` / `stderr` 是**末次**尝试的原始字节；此前各次只在 `retried` 中可读。`TimedOut` / `Cancelled` 两臂的输出不保证完整（排水有界截断）。",
+      "properties": {
+        "outcome": {
+          "$ref": "#/$defs/RunOutcome",
+          "description": "结局。"
+        },
+        "exit_code": {
+          "type": "integer",
+          "description": "退出码（`TimedOut` / `Cancelled` 与「无可读退出码」同记 -1 哨兵）。"
+        },
+        "stdout": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          },
+          "description": "末次尝试的 stdout 原始字节。"
+        },
+        "stderr": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          },
+          "description": "末次尝试的 stderr 原始字节。"
+        },
+        "attempts": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295,
+          "description": "本命令实际尝试次数（≥ 1）。"
+        },
+        "retried": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AttemptTrace"
+          },
+          "description": "此前各次尝试的留痕（末次不入；未命中瞬态签名时为恒空）。"
+        }
+      },
+      "required": ["outcome", "exit_code", "stdout", "stderr", "attempts", "retried"]
+    },
+    "RunError": {
+      "description": "执行失败面（进程没跑起来 / 收尸失败——与三值结局正交：结局表达「跑起来之后怎么结束」，本类型表达「根本没建立或无法收敛」）：`Spawn` = 进程未能建立；`Wait` = 收尸失败。只提供类别词与 io 错误原文，调用点保留各自前缀。",
+      "$comment": "枚举带载荷（两变体各携 String）：契约词汇表达不了带字段的枚举变体，条目只占导出名。"
+    },
+    "ShellBase": {
+      "description": "shell 底座探测产物：`GitBash(路径)`（`bash -c`，Windows 优先）、`PowerShell`（Windows 未命中 Gitbash 的兜底，`-NoProfile -NonInteractive -Command`）、`Sh`（unix 底座，`sh -c`）。",
+      "$comment": "枚举带载荷（`GitBash` 携 bash 全路径；`Sh` 仅非 Windows）：契约词汇表达不了带字段的枚举变体，条目只占导出名。"
+    },
+    "RetryPolicy": {
+      "type": "object",
+      "description": "重试策略（构造面经 `none` / `transient` 收口；三参数是**代码常量**，MUST NOT 进 config schema——「本机实测标定」的数一旦可配即变成承诺口径）。",
+      "properties": {
+        "max_attempts": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295,
+          "description": "尝试次数上限（≥ 1；1 = 单次执行）。"
+        },
+        "backoff": {
+          "type": "array",
+          "description": "逐次重试前的退避时长（四段；索引 attempts-1 取档，越界退化到末档）。",
+          "items": {
+            "x-common": {
+              "note": "`std::time::Duration`（契约词汇没有时长类型位）"
+            }
+          }
+        },
+        "total_budget": {
+          "x-common": {
+            "note": "重试总预算：`std::time::Duration`，自首跑起算（非每次尝试一份）"
+          }
+        }
+      },
+      "required": ["max_attempts", "backoff", "total_budget"]
+    },
+    "AttemptTrace": {
+      "type": "object",
+      "description": "此前各次尝试的留痕（末次不入——末次结果仍在 `RunReport` 四个既有字段上；本类型只承载「重试过什么」的审计面）。",
+      "properties": {
+        "exit_code": {
+          "type": "integer",
+          "description": "该次尝试的退出码（被杀两臂不入 retried，故不为 -1 哨兵）。"
+        },
+        "transient": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "命中的瞬态签名原文（null = 未命中；单独留痕便于审计「为何重试」）。"
+        },
+        "stdout": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          },
+          "description": "该次尝试的 stdout 原始字节。"
+        },
+        "stderr": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          },
+          "description": "该次尝试的 stderr 原始字节。"
+        }
+      },
+      "required": ["exit_code", "transient", "stdout", "stderr"]
+    }
+  },
+  "properties": {
+    "resolve_shell": {
+      "x-function": {
+        "description": "平台默认壳底座探测：Windows 扫 PATH 命中 Git 安装内的 `bash.exe` 形态即 GitBash、未命中退 PowerShell（System32 的 WSL bash 同名不在 Git 形态段内，天然排除）；unix 恒 Sh。纯探测零 spawn。",
+        "params": [],
+        "returns": {
+          "$ref": "#/$defs/ShellBase"
+        }
+      }
+    },
+    "probe_windows_shell": {
+      "x-function": {
+        "description": "Windows shell 底座纯探测（`resolve_shell` 的可测缝）：按给定 PATH 原值扫描 git-bash 候选，未命中退 PowerShell。",
+        "params": [
+          {
+            "name": "path_var",
+            "schema": {
+              "x-common": {
+                "note": "`&OsStr`（PATH 环境变量原值）"
+              }
+            }
+          }
+        ],
+        "returns": {
+          "$ref": "#/$defs/ShellBase"
+        }
+      }
+    },
+    "shell_search_dirs": {
+      "x-function": {
+        "description": "当前壳基座的追加可执行搜索目录（Windows GitBash 安装内的 `bin` / `usr/bin` / `mingw64/bin` 等——壳内可达但通常不在进程 PATH）；其余底座为空。供程序可达性前置检查复用壳的解析模型。",
+        "params": [],
+        "returns": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "x-common": {
+              "note": "路径位：真身是 `PathBuf`"
+            }
+          }
+        }
+      }
+    },
+    "locked_paths": {
+      "x-function": {
+        "description": "诊断文本 → 被锁文件路径清单（大小写不敏感的行内关键词匹配，源码摘录行先剔除；最多 8 条、去重）。",
+        "params": [
+          {
+            "name": "diagnostics",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "returns": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "x-common": {
+              "note": "路径位：真身是 `PathBuf`"
+            }
+          }
+        }
+      }
+    },
+    "lock_holders": {
+      "x-function": {
+        "description": "被锁路径的占用者清单（Windows 进程快照 / `lsof` 命令面；探测不可用或无可归因时为空）。",
+        "params": [
+          {
+            "name": "paths",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "x-common": {
+                  "note": "路径位：真身是 `PathBuf`"
+                }
+              }
+            }
+          }
+        ],
+        "returns": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/LockHolder"
+          }
+        }
+      }
+    },
+    "attribution_text": {
+      "x-function": {
+        "description": "锁占用归因文案（被锁文件 + 占用者）：诊断里读不到被锁路径时返回 null，调用方走各自兜底文案。",
+        "params": [
+          {
+            "name": "diagnostics",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "returns": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "is_transient": {
+      "x-function": {
+        "description": "瞬态签名判定（封闭签名表逐行包含匹配；`TimedOut` / `Cancelled` / 退出码 0 永不命中；rustc / clippy 诊断的源码摘录行先剔除）。返回命中的签名原文或 null。",
+        "params": [
+          {
+            "name": "report",
+            "schema": {
+              "$ref": "#/$defs/RunReport"
+            }
+          }
+        ],
+        "returns": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "compiling_count": {
+      "x-function": {
+        "description": "一对输出字节里的「待编译」行计数（增量推进判据的单点口径）。",
+        "params": [
+          {
+            "name": "stdout",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "integer"
+              }
+            }
+          },
+          {
+            "name": "stderr",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "integer"
+              }
+            }
+          }
+        ],
+        "returns": {
+          "type": "integer"
+        }
+      }
+    },
+    "progress_series": {
+      "x-function": {
+        "description": "一次执行的待编译计数序列（按尝试序；与执行体卡死判定的计数口径同源）。",
+        "params": [
+          {
+            "name": "report",
+            "schema": {
+              "$ref": "#/$defs/RunReport"
+            }
+          }
+        ],
+        "returns": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        }
+      }
+    },
+    "is_progress_stalled": {
+      "x-function": {
+        "description": "进度卡死判据（末两次计数非降且末值 > 0 = 同一批写不进去）：只用于提前放弃、MUST NOT 用于延长预算。",
+        "params": [
+          {
+            "name": "series",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "integer"
+              }
+            }
+          }
+        ],
+        "returns": {
+          "type": "boolean"
+        }
+      }
+    },
+    "record_exec_output": {
+      "x-function": {
+        "description": "把一次执行的输出全量落盘到 change 报告目录树（与 `LiveExec` 同锚同口径：零截断零改写），返回可回查的 `exec_id`。",
+        "params": [
+          {
+            "name": "root",
+            "schema": {
+              "type": "string",
+              "x-common": {
+                "note": "路径位：真身是 `&Path`（workspace 根）"
+              }
+            }
+          },
+          {
+            "name": "change",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "slot",
+            "schema": {
+              "type": "string",
+              "x-common": {
+                "note": "槽位面：真身是 Core.Foundation 的 `ReportSlot` 枚举（test / baseline / archi）"
+              }
+            }
+          },
+          {
+            "name": "output",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "integer"
+              }
+            }
+          }
+        ],
+        "returns": {
+          "outcome": {
+            "type": "string"
+          },
+          "x-common": {
+            "note": "错误面是 String；成功面是 mint 出的 exec_id"
+          }
+        }
+      }
+    },
+    "read_exec_command_in": {
+      "x-function": {
+        "description": "命令 sidecar 回查（与输出日志同双锚探测：test 槽先 / baseline 槽后）；无 sidecar 的老记录返回 null（不是错误）。",
+        "params": [
+          {
+            "name": "change_dir",
+            "schema": {
+              "type": "string",
+              "x-common": {
+                "note": "路径位：真身是 `&Path`（change 目录）"
+              }
+            }
+          },
+          {
+            "name": "exec_id",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "returns": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "exec_output_log_path_in": {
+      "x-function": {
+        "description": "输出日志的绝对路径回查（双锚探测，返回首个命中槽位的路径）：供前端 watch 寻址——目录名知识 MUST NOT 下沉前端。",
+        "params": [
+          {
+            "name": "change_dir",
+            "schema": {
+              "type": "string",
+              "x-common": {
+                "note": "路径位：真身是 `&Path`（change 目录）"
+              }
+            }
+          },
+          {
+            "name": "exec_id",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "returns": {
+          "anyOf": [
+            {
+              "type": "string",
+              "x-common": {
+                "note": "路径位：真身是 `PathBuf`"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "read_exec_output_delta_in": {
+      "x-function": {
+        "description": "增量读：自 `from_offset` 起的新增文本 + 下次游标（offset 唯一产出方在后端）。`from_offset = 0` 即全量；块末半字符留待下次（落 UTF-8 字符边界）；`from_offset` 超过文件长度夹 0 重读；空文件返回空文本（与文件缺失 → null 天然可分）。",
+        "params": [
+          {
+            "name": "change_dir",
+            "schema": {
+              "type": "string",
+              "x-common": {
+                "note": "路径位：真身是 `&Path`（change 目录）"
+              }
+            }
+          },
+          {
+            "name": "exec_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from_offset",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 18446744073709551615
+            }
+          }
+        ],
+        "returns": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ExecOutputDelta"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "read_exec_output": {
+      "x-function": {
+        "description": "按（workspace 根, change, exec_id）全量回查输出字节；双锚探测 test 槽先、baseline 槽后，miss 返回 null。",
+        "params": [
+          {
+            "name": "root",
+            "schema": {
+              "type": "string",
+              "x-common": {
+                "note": "路径位：真身是 `&Path`（workspace 根）"
+              }
+            }
+          },
+          {
+            "name": "change",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "exec_id",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "returns": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "integer"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "read_exec_output_in": {
+      "x-function": {
+        "description": "同 change 目录双锚探测的全量回查（句柄与 `read_exec_output` 同一读法）。",
+        "params": [
+          {
+            "name": "change_dir",
+            "schema": {
+              "type": "string",
+              "x-common": {
+                "note": "路径位：真身是 `&Path`（change 目录）"
+              }
+            }
+          },
+          {
+            "name": "exec_id",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "returns": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "integer"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "kill_tree": {
+      "x-function": {
+        "description": "进程树击杀的幂等补刀面（Windows `taskkill /T /F`，unix `kill -9`；pid 为空即空操作）。Windows 的主回收手段是作业对象，本函数只作补刀与作业挂载失败的回落面。",
+        "params": [
+          {
+            "name": "pid",
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        ],
+        "returns": {
+          "x-common": {
+            "note": "无返回值（尽力语义，静默不重试不阻塞收敛）"
+          }
+        }
+      }
+    },
+    "SystemCommand": {
+      "$ref": "#/$defs/SystemCommand"
+    },
+    "ExecOutput": {
+      "$ref": "#/$defs/ExecOutput"
+    },
+    "LiveSink": {
+      "$ref": "#/$defs/LiveSink"
+    },
+    "LiveExec": {
+      "$ref": "#/$defs/LiveExec"
+    },
+    "ExecOutputDelta": {
+      "$ref": "#/$defs/ExecOutputDelta"
+    },
+    "LockHolder": {
+      "$ref": "#/$defs/LockHolder"
+    },
+    "ProcessOutput": {
+      "$ref": "#/$defs/ProcessOutput"
+    },
+    "RunOptions": {
+      "$ref": "#/$defs/RunOptions"
+    },
+    "RunOutcome": {
+      "$ref": "#/$defs/RunOutcome"
+    },
+    "RunReport": {
+      "$ref": "#/$defs/RunReport"
+    },
+    "RunError": {
+      "$ref": "#/$defs/RunError"
+    },
+    "ShellBase": {
+      "$ref": "#/$defs/ShellBase"
+    },
+    "RetryPolicy": {
+      "$ref": "#/$defs/RetryPolicy"
+    },
+    "AttemptTrace": {
+      "$ref": "#/$defs/AttemptTrace"
+    }
+  }
+}

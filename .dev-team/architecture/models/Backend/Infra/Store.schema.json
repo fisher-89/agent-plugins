@@ -1,0 +1,1457 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "Backend.Infra.Store.schema.json",
+  "title": "Backend.Infra.Store",
+  "$comment": "本文件是手写接口真相（不是生成物）：导出名 / 签名 / 类型的唯一持有者；`x-function.description` 只写调用方要知道的语义、MUST NOT 复述签名；改完用 `archi_check` 自查。`$defs` 覆盖本 crate 全部 external 导出：两维度库的记录模型（轮统计行 / 会话与转录 / explore / change 流程状态 / run 执行图 / 通知收件箱 / agent 管理）、只读信封与查询原语、db 查看描述面、两个库句柄与错误面。`Store` / `WorkspaceStores` / `StoreNotificationSink` 的状态与方法面（签名携跨 crate 具名类型）留在手写 impl——契约只声明类型与可表达的自由函数 `dimension_of`。库文件名 / 子树名 / 占位名前缀 / 查询限额是代码常量：契约词汇的导出面没有常量位，它们留在代码常量里，由同目录 `Store.md` 与代码注释说明。",
+  "$defs": {
+    "WorkspaceRecord": {
+      "type": "object",
+      "description": "user 维度注册表一行（落全局库）：主键即 `root`（canonical 完整路径）；`added_at` 为 UTC unix 毫秒。",
+      "properties": {
+        "root": {
+          "type": "string",
+          "description": "工作区根（canonical 完整路径，即主键）。"
+        },
+        "name": {
+          "type": "string",
+          "description": "展示名。"
+        },
+        "added_at": {
+          "type": "integer",
+          "description": "入库时刻（UTC unix 毫秒）。"
+        }
+      },
+      "required": ["root", "name", "added_at"]
+    },
+    "AgentRunRecord": {
+      "type": "object",
+      "description": "agent 轮统计行（workspace 维度，挂 core 会话外键的弱外键——同库但非级联）：每轮一行；同 session 的轮序列按 `started_at` 有序。孤儿行（`session_id` 为空）不出任何会话清单。",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "description": "turn id：所属 workspace 库域内自增（写事务内 max+1），跨 workspace 不假定全局唯一。"
+        },
+        "session_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "所属会话 id（孤儿行为 null）。"
+        },
+        "status": {
+          "type": "string",
+          "description": "轮状态（core 的 AgentRunStatus 线值：running / completed / failed / stopped / interrupted）。"
+        },
+        "started_at": {
+          "type": "integer",
+          "description": "开始时刻（UTC unix 毫秒）。"
+        },
+        "finished_at": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "收口时刻；null = 未收口。"
+        },
+        "num_turns": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 18446744073709551615
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "引擎侧轮数（可缺省）。"
+        },
+        "cost_usd": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "费用（USD，可缺省）。"
+        },
+        "duration_ms": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 18446744073709551615
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "耗时毫秒（可缺省）。"
+        },
+        "error": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "失败原因（可缺省）。"
+        }
+      },
+      "required": ["id", "status", "started_at"]
+    },
+    "ExploreRecord": {
+      "type": "object",
+      "description": "explore 清单记录（workspace 维度）：名称 kebab-case 唯一；`promoted_to` 非空 = 已转成 change（转出物），`session_id` 为预建空会话（首次发送前由会话侧升级为真实会话）。",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "description": "自增主键。"
+        },
+        "root": {
+          "type": "string",
+          "description": "所属 workspace 根（归属键，与库绑定同源）。"
+        },
+        "name": {
+          "type": "string",
+          "description": "explore 名称（kebab-case，长度 ≤ 128）。"
+        },
+        "title": {
+          "type": "string",
+          "description": "展示标题（未定名时取占位前缀 + 时间戳）。"
+        },
+        "workflow_type": {
+          "type": "string",
+          "description": "目标工作流类型（requirement / test-only）。"
+        },
+        "promoted_to": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "转出的 change id；null = 未转。"
+        },
+        "session_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "预建空会话 id（尚未发送过消息的会话）。"
+        },
+        "created_at": {
+          "type": "integer",
+          "description": "创建时刻（UTC unix 毫秒）。"
+        },
+        "updated_at": {
+          "type": "integer",
+          "description": "最近更新时刻（UTC unix 毫秒）。"
+        }
+      },
+      "required": [
+        "id",
+        "root",
+        "name",
+        "title",
+        "workflow_type",
+        "created_at",
+        "updated_at"
+      ]
+    },
+    "SessionRecord": {
+      "type": "object",
+      "description": "agent 会话记录（version 2：`config_snapshot` 增实例外键 `agent_instance_id`，经版本链自动升级——旧快照读出 null）。快照是记录自证：续会话引擎路由凭此比对。",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "会话 id（稳定标识）。"
+        },
+        "engine_session_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "引擎侧会话 id（绑定后回填）。"
+        },
+        "config_snapshot": {
+          "$ref": "#/$defs/SessionConfigSnapshot",
+          "description": "装配配置快照（store 本地定型）。"
+        },
+        "source": {
+          "type": "string",
+          "description": "会话来源（受控字符串：explore / change / archi / config 等）。"
+        },
+        "source_ref": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "来源引用（change 相位四段定式 / change id 等，来源自定）。"
+        },
+        "created_at": {
+          "type": "integer",
+          "description": "创建时刻（UTC unix 毫秒）。"
+        },
+        "updated_at": {
+          "type": "integer",
+          "description": "最近更新时刻（UTC unix 毫秒）。"
+        }
+      },
+      "required": ["id", "config_snapshot", "source", "created_at", "updated_at"]
+    },
+    "SessionConfigSnapshot": {
+      "type": "object",
+      "description": "装配配置快照（store 本地定型，嵌套 struct 不落独立模型）：engine / 实例外键 / model / permission 四面——续会话引擎路由与归属比对凭此读取。",
+      "properties": {
+        "engine": {
+          "oneOf": [
+            {
+              "const": "cli",
+              "description": "本机 claude CLI 租户（退役态）"
+            },
+            {
+              "const": "sdk",
+              "description": "进程内 sdk 租户（唯一活档）"
+            }
+          ],
+          "description": "引擎二值（快照定型与归属比对面）。"
+        },
+        "agent_instance_id": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "解析目标实例 id（旧快照 null）。"
+        },
+        "model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "模型标识（可空）。"
+        },
+        "permission_mode": {
+          "type": "string",
+          "description": "工具审批档位（core 的 AgentPermissionMode 线值，camelCase）。"
+        }
+      },
+      "required": ["engine", "permission_mode"]
+    },
+    "SessionEventRecord": {
+      "type": "object",
+      "description": "agent 会话转录单表：一行一事件，`event_key` 为合成 u128（会话 id 打包 + 序号），按会话前缀连续读取成链。",
+      "properties": {
+        "event_key": {
+          "type": "integer",
+          "description": "合成主键（u128 打包键：会话身份段 + 事件序号段；线面为整数）。"
+        },
+        "session_id": {
+          "type": "string",
+          "description": "所属会话 id（事件归属键）。"
+        },
+        "event": {
+          "type": "object",
+          "additionalProperties": true,
+          "description": "事件 JSON 原文（任意 JSON 值原样落库，不透解进模型）。"
+        }
+      },
+      "required": ["event_key", "session_id", "event"]
+    },
+    "ChangeRecord": {
+      "type": "object",
+      "description": "change 建档记录（workspace 维度）：流程状态主行——建档、归档时间、运行中 phase 快照与 worktree / 基线 / 执行根三锚。",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "change id（主键）。"
+        },
+        "name": {
+          "type": "string",
+          "description": "change 名称（kebab-case）。"
+        },
+        "title": {
+          "type": "string",
+          "description": "展示标题。"
+        },
+        "workflow_type": {
+          "type": "string",
+          "description": "工作流类型（requirement / test-only）。"
+        },
+        "created_at": {
+          "type": "integer",
+          "description": "建档时刻（UTC unix 毫秒）。"
+        },
+        "status": {
+          "type": "string",
+          "description": "变更状态（Core.Workflow 的 ChangeStatus 线值）。"
+        },
+        "archived_at": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "归档时刻；null = 未归档。"
+        },
+        "active_phase": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ChangeActivePhase"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "运行中 phase 快照；null = 当前无运行中相位。"
+        },
+        "worktree": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "worktree 落位根；null = 未建。"
+        },
+        "base_commit": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "基线提交 sha。"
+        },
+        "exec_root": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "执行根（worktree 内 workspace 相对落位）。"
+        }
+      },
+      "required": ["id", "name", "title", "workflow_type", "created_at", "status"]
+    },
+    "ChangeActivePhase": {
+      "type": "object",
+      "description": "运行中 phase 快照（`ChangeRecord` 嵌套结构）。",
+      "properties": {
+        "phase": {
+          "type": "string",
+          "description": "相位标识。"
+        },
+        "attempt": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "该相位第几次尝试。"
+        },
+        "start_at": {
+          "type": "integer",
+          "description": "起始时刻（UTC unix 毫秒）。"
+        }
+      },
+      "required": ["phase", "attempt", "start_at"]
+    },
+    "PhaseRecord": {
+      "type": "object",
+      "description": "相位评估条目记录：每次相位收口一行（verdict / 报告原文 / 跳过与过期标记 / 回溯目标 / 三类会话锚）。",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "description": "自增主键。"
+        },
+        "change_id": {
+          "type": "string",
+          "description": "所属 change id。"
+        },
+        "phase": {
+          "type": "string",
+          "description": "相位标识。"
+        },
+        "attempt": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "尝试序号。"
+        },
+        "verdict": {
+          "type": "string",
+          "description": "评估结论（Core.Workflow 的 Verdict 线值）。"
+        },
+        "report": {
+          "type": "string",
+          "description": "评估报告原文。"
+        },
+        "skipped": {
+          "type": "boolean",
+          "description": "是否跳过（未执行）。"
+        },
+        "stale": {
+          "type": "boolean",
+          "description": "是否因回溯而过期。"
+        },
+        "backtrack_to": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "回溯目标相位；null = 无回溯。"
+        },
+        "backtrack_reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "回溯原因。"
+        },
+        "executor_session_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "执行会话锚。"
+        },
+        "evaluator_session_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "评估会话锚。"
+        },
+        "decision_session_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "决策会话锚。"
+        },
+        "start_at": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "起始时刻（可缺省）。"
+        },
+        "timestamp": {
+          "type": "integer",
+          "description": "落行时刻（UTC unix 毫秒）。"
+        }
+      },
+      "required": ["id", "change_id", "phase", "attempt", "verdict", "report", "skipped", "stale", "timestamp"]
+    },
+    "ChecklistItemRecord": {
+      "type": "object",
+      "description": "checklist 检查项子行：评估步逐项判定（项名 + 通过位 + 证据）。",
+      "properties": {
+        "item_key": {
+          "type": "integer",
+          "description": "合成主键（u128 打包键：相位行号段 + 项序号段）。"
+        },
+        "phase_id": {
+          "type": "integer",
+          "description": "所属相位评估行 id。"
+        },
+        "item": {
+          "type": "string",
+          "description": "检查项名称。"
+        },
+        "pass": {
+          "type": "boolean",
+          "description": "该项是否通过。"
+        },
+        "evidence": {
+          "type": "string",
+          "description": "判定证据文本。"
+        }
+      },
+      "required": ["item_key", "phase_id", "item", "pass", "evidence"]
+    },
+    "StepRecord": {
+      "type": "object",
+      "description": "相位机步骤审计行：编排命令包络逐条落行，`run_id` 串链同 run 步骤序列。审计 only——MUST NOT 作为 run 恢复依据。",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "description": "自增主键。"
+        },
+        "change_id": {
+          "type": "string",
+          "description": "所属 change id。"
+        },
+        "run_id": {
+          "type": "string",
+          "description": "所属 run id。"
+        },
+        "step_kind": {
+          "type": "string",
+          "description": "步骤类别（Core.Workflow 的 StepKind 线值）。"
+        },
+        "status": {
+          "type": "string",
+          "description": "步骤状态（完成 / 失败 / 跳过等线值）。"
+        },
+        "timestamp": {
+          "type": "integer",
+          "description": "落行时刻（UTC unix 毫秒）。"
+        },
+        "summary": {
+          "type": "string",
+          "description": "摘要文本。"
+        },
+        "reference": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "关联引用（报告 / 产物路径等，可缺省）。"
+        }
+      },
+      "required": ["id", "change_id", "run_id", "step_kind", "status", "timestamp", "summary"]
+    },
+    "RunRecord": {
+      "type": "object",
+      "description": "run 运行史主行（workspace 维度）：一次流程 run 的起止、状态与结束原因。",
+      "properties": {
+        "run_id": {
+          "type": "string",
+          "description": "run id（主键）。"
+        },
+        "change_id": {
+          "type": "string",
+          "description": "所属 change id。"
+        },
+        "status": {
+          "type": "string",
+          "description": "run 状态（Core.Workflow 的 RunStatus 线值）。"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "结束原因（可缺省）。"
+        },
+        "started_at": {
+          "type": "integer",
+          "description": "开始时刻（UTC unix 毫秒）。"
+        },
+        "finished_at": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "收口时刻；null = 未收口。"
+        }
+      },
+      "required": ["run_id", "change_id", "status", "started_at"]
+    },
+    "RunNodeRecord": {
+      "type": "object",
+      "description": "run 执行图节点行（workspace 维度）：**落库编码 = native_model 默认 bincode（非自描述：按字段顺序 / 枚举下标编码）**——字段集演进 MUST 同时 bump `native_model` version（旧行更短时 serde 缺省不兼容）；枚举字段新增变体 MUST 仅尾部追加。",
+      "properties": {
+        "node_key": {
+          "type": "integer",
+          "description": "合成主键（u128 打包键：run 身份段 + 节点序号段）。"
+        },
+        "run_id": {
+          "type": "string",
+          "description": "所属 run id。"
+        },
+        "change_id": {
+          "type": "string",
+          "description": "所属 change id。"
+        },
+        "phase": {
+          "type": "string",
+          "description": "相位标识。"
+        },
+        "attempt": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "相位尝试序号。"
+        },
+        "step": {
+          "type": "string",
+          "description": "步骤类别（Core.Workflow 的 RunStepKind 线值）。"
+        },
+        "instance_no": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "同相位同步骤第几个实例。"
+        },
+        "status": {
+          "type": "string",
+          "description": "节点状态（Core.Workflow 的 RunStepStatus 线值）。"
+        },
+        "session_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "该节点会话锚（可缺省）。"
+        },
+        "detail": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "节点明细文本。"
+        },
+        "output_ref": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "执行输出引用（只存 exec_id 类引用，MUST NOT 存全文）。"
+        },
+        "started_at": {
+          "type": "integer",
+          "description": "开始时刻（UTC unix 毫秒）。"
+        },
+        "ended_at": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "结束时刻；null = 未结束。"
+        },
+        "token_input": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 18446744073709551615
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "输入 token 计数（可缺省）。"
+        },
+        "token_output": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 18446744073709551615
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "输出 token 计数（可缺省）。"
+        },
+        "timestamp": {
+          "type": "integer",
+          "description": "落行时刻（UTC unix 毫秒）。"
+        }
+      },
+      "required": [
+        "node_key",
+        "run_id",
+        "change_id",
+        "phase",
+        "attempt",
+        "step",
+        "instance_no",
+        "status",
+        "started_at",
+        "timestamp"
+      ]
+    },
+    "RunEdgeRecord": {
+      "type": "object",
+      "description": "run 执行图边行（workspace 维度）：`edge_kind` 四值封闭集（forward / feedback / retry / backtrack），端点恒为节点身份串；主键为合成 u128 打包键（run 身份段 + run 内 emit 序）。",
+      "properties": {
+        "edge_key": {
+          "type": "integer",
+          "description": "合成主键（u128 打包键）。"
+        },
+        "run_id": {
+          "type": "string",
+          "description": "所属 run id（二级索引一）。"
+        },
+        "change_id": {
+          "type": "string",
+          "description": "所属 change id。"
+        },
+        "from_node_key": {
+          "type": "string",
+          "description": "源节点身份串（二级索引二：按源节点读后继）。"
+        },
+        "to_node_key": {
+          "type": "string",
+          "description": "目标节点身份串。"
+        },
+        "edge_kind": {
+          "type": "string",
+          "description": "边类别（Core.Workflow 的 RunEdgeKind 线值：forward / feedback / retry / backtrack）。"
+        },
+        "timestamp": {
+          "type": "integer",
+          "description": "落行时刻（UTC unix 毫秒）。"
+        }
+      },
+      "required": ["edge_key", "run_id", "change_id", "from_node_key", "to_node_key", "edge_kind", "timestamp"]
+    },
+    "AgentModelTiers": {
+      "type": "object",
+      "description": "provider 三档模型档位（纯嵌套 struct，不落独立模型）：运行发起解析取 high 档；`medium` 只存不选。三档均允许空串（= 未配置）。",
+      "properties": {
+        "high": {
+          "type": "string",
+          "description": "高能力档模型标识（空串 = 未配置）。"
+        },
+        "medium": {
+          "type": "string",
+          "description": "中档模型标识（只存不选；空串 = 未配置）。"
+        },
+        "low": {
+          "type": "string",
+          "description": "轻量档模型标识（空串 = 未配置）。"
+        }
+      },
+      "required": ["high", "medium", "low"]
+    },
+    "AgentEffortTiers": {
+      "type": "object",
+      "description": "provider 两档思考强度（纯嵌套 struct，不落独立模型）：与三档模型是 sibling 字段（MUST NOT 并入未版本化的三档模型 struct）。值域不封闭，保存期只 trim；空串 = 留空 = 不发。",
+      "properties": {
+        "high": {
+          "type": "string",
+          "description": "高能力档思考强度（空串 = 留空不发）。"
+        },
+        "low": {
+          "type": "string",
+          "description": "轻量档思考强度（空串 = 留空不发）。"
+        }
+      },
+      "required": ["high", "low"]
+    },
+    "AgentEngineKind": {
+      "description": "agent 实例引擎二值（store 本地枚举，serde camelCase）。持久化的是配置值域而非引擎实现；**变体集与 bincode 序号（cli=0 / sdk=1）为解码锚，MUST NOT 增删重排**。",
+      "oneOf": [
+        {
+          "const": "cli",
+          "description": "本机 claude CLI 租户（退役态：仅存量行可读可删不可改）"
+        },
+        {
+          "const": "sdk",
+          "description": "进程内 sdk 租户（写入面唯一收此值）"
+        }
+      ]
+    },
+    "AgentProviderProtocol": {
+      "description": "agent provider 模型协议（store 本地枚举，serde camelCase）。持久化的是 provider 的 wire 语义（决定 base_url 拼法、认证头与请求参数）；**变体声明序即 bincode 解码锚（openai=0 / anthropic=1），MUST NOT 增删重排**。",
+      "oneOf": [
+        {
+          "const": "openai",
+          "description": "openai-compatible 端点"
+        },
+        {
+          "const": "anthropic",
+          "description": "Anthropic Messages 端点及其兼容网关"
+        }
+      ]
+    },
+    "AgentProviderRecord": {
+      "type": "object",
+      "description": "agent provider 记录（user 维度落全局库）：连接配置与默认参数（模型三档 + 窗长 / 输出上限 / web_search / efforts 两档）。",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "description": "自增主键（实例引用键）。"
+        },
+        "name": {
+          "type": "string",
+          "description": "展示名。"
+        },
+        "protocol": {
+          "$ref": "#/$defs/AgentProviderProtocol",
+          "description": "模型协议。"
+        },
+        "base_url": {
+          "type": "string",
+          "description": "端点 base_url。"
+        },
+        "api_key": {
+          "type": "string",
+          "description": "凭据（只在后端使用，MUST NOT 出线）。"
+        },
+        "models": {
+          "$ref": "#/$defs/AgentModelTiers",
+          "description": "三档模型名。"
+        },
+        "context_length": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 18446744073709551615
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "上下文窗长（null = 未配置，不得读作 0）。"
+        },
+        "max_tokens": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 18446744073709551615
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "输出上限（null = 未配置）。"
+        },
+        "web_search": {
+          "type": "boolean",
+          "description": "云端 web_search 开关（保存面，协议门控在应用侧）。"
+        },
+        "efforts": {
+          "$ref": "#/$defs/AgentEffortTiers",
+          "description": "两档思考强度。"
+        }
+      },
+      "required": ["id", "name", "protocol", "base_url", "api_key", "models", "web_search", "efforts"]
+    },
+    "AgentInstanceRecord": {
+      "type": "object",
+      "description": "agent 实例记录（user 维度落全局库，v2 形态）：引擎选择与 provider 引用。默认 agent 选择不在本记录上（见 workspace 库的默认 agent 治理记录）。",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "description": "自增主键。"
+        },
+        "name": {
+          "type": "string",
+          "description": "展示名。"
+        },
+        "engine": {
+          "$ref": "#/$defs/AgentEngineKind",
+          "description": "引擎二值（写入面只收 sdk）。"
+        },
+        "provider_id": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "引用的 provider id（sdk 必填；存量 cli 行可空只读保留）。"
+        }
+      },
+      "required": ["id", "name", "engine"]
+    },
+    "NotificationRecord": {
+      "type": "object",
+      "description": "通知收件箱记录（user 维度落全局库）：载荷面 + 读状态。`kind` 两档共用一张表（事件进列表与未读，反馈只落库不展示）；`read_at` 属记录面、不出现在投递载荷里。",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "稳定标识（事件为幂等串，反馈为前端铸造 UUID）。"
+        },
+        "kind": {
+          "type": "string",
+          "description": "用途二值（event / feedback）。"
+        },
+        "level": {
+          "type": "string",
+          "description": "呈现级别四档（info / success / warning / error）。"
+        },
+        "message": {
+          "type": "string",
+          "description": "主文案。"
+        },
+        "body": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "副文案。"
+        },
+        "root": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "工作区归属串（记录自带归属，MUST NOT 依赖跨库 join）。"
+        },
+        "source_ref": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "触发源引用（事件为 change id）。"
+        },
+        "created_at": {
+          "type": "integer",
+          "description": "产生时刻（UTC unix 毫秒）。"
+        },
+        "read_at": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "已读时刻；null = 未读。"
+        }
+      },
+      "required": ["id", "kind", "level", "message", "created_at"]
+    },
+    "SessionPreambleRecord": {
+      "type": "object",
+      "description": "会话系统提示词快照记录（workspace 维度）：会话首轮拍存一次、此后逐字复用。写一次不可变——无行 = 未快照；空串 `content` = 快照成立但无正文（该会话零 System 消息）——两态 MUST NOT 混用。与 `SessionRecord` 是逻辑一对一而非外键（不引申级联）。",
+      "properties": {
+        "session_id": {
+          "type": "string",
+          "description": "会话 id（主键，与 `SessionRecord` 一对一逻辑关联）。"
+        },
+        "content": {
+          "type": "string",
+          "description": "冻结的系统提示词正文（空串 = 快照成立且无正文）。"
+        },
+        "saved_at": {
+          "type": "integer",
+          "description": "拍存时刻（UTC unix 毫秒）。"
+        }
+      },
+      "required": ["session_id", "content", "saved_at"]
+    },
+    "QuerySpec": {
+      "type": "object",
+      "description": "一次查询的声明（db_query 工具入参形状；`scope` 由执行体取出、不参与本结构）。缺省：条件空 = 全量、排序空 = 主键自然序、投影空 = 全字段、offset 0、limit 20。",
+      "properties": {
+        "table": {
+          "type": "string",
+          "description": "表名（记录信封注册表成员之一）。"
+        },
+        "where": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/QueryCond"
+          },
+          "description": "条件数组（多项 AND；缺省 / null / 空数组合法等价 = 全量）。"
+        },
+        "order": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/QueryOrder"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "排序（缺省 = 主键自然序）。"
+        },
+        "select": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "投影路径集（`key` 恒在、不占名额）。"
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "深翻偏移（缺省 0）。"
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "本页行数上限（缺省 20、上限 1000；越界显式失败）。"
+        }
+      },
+      "required": ["table"]
+    },
+    "QueryCond": {
+      "type": "object",
+      "description": "单条查询条件：`field` 为落库线名（支持点号下钻）；比较符是封闭词表（= / != / > / >= / < / <= / LIKE / IN / IS NULL / IS NOT NULL）。",
+      "properties": {
+        "field": {
+          "type": "string",
+          "description": "字段路径（顶层段静态校验；点号下钻不静态深校验）。"
+        },
+        "op": {
+          "type": "string",
+          "description": "比较符（封闭词表成员）。"
+        },
+        "value": {
+          "description": "比较值（任意 JSON；IS NULL / IS NOT NULL 不接，IN 须为数组）。"
+        }
+      },
+      "required": ["field", "op"]
+    },
+    "QueryOrder": {
+      "type": "object",
+      "description": "排序声明。",
+      "properties": {
+        "field": {
+          "type": "string",
+          "description": "排序字段路径。"
+        },
+        "desc": {
+          "type": "boolean",
+          "description": "降序（缺省升序）；null 恒排末位。"
+        }
+      },
+      "required": ["field"]
+    },
+    "QueryPage": {
+      "type": "object",
+      "description": "查询结果页：`total` / `matched` / `records` 取同一读事务快照；两计数恒精确。",
+      "properties": {
+        "total": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615,
+          "description": "该表全量计数。"
+        },
+        "matched": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615,
+          "description": "过 where 后的行数（精确）。"
+        },
+        "records": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RecordEnvelope"
+          },
+          "description": "本页记录。"
+        }
+      },
+      "required": ["total", "matched", "records"]
+    },
+    "QueryError": {
+      "description": "查询面错误：`Invalid` = 模型可自纠的入参问题（未知表 / 字段 / op / 类型不符 / 越界——文案即自纠通道）；`Db` = 库层失败。与 `StoreError` 分立（后者是 change 域故障分类面，塞进查询只会给出误导性前缀）。",
+      "$comment": "枚举带载荷（两变体各携 String）：契约词汇表达不了带字段的枚举变体，条目只占导出名。"
+    },
+    "ModelInfo": {
+      "type": "object",
+      "description": "模型清单一行：模型名 + 记录计数（计数 0 也列出）。",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "模型（表）名。"
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615,
+          "description": "记录计数。"
+        }
+      },
+      "required": ["name", "count"]
+    },
+    "RecordEnvelope": {
+      "type": "object",
+      "description": "记录信封：key / value 均为 JSON 值（native_db 类型不越信封，无二进制）。",
+      "properties": {
+        "key": {
+          "description": "记录主键（JSON 值）。"
+        },
+        "value": {
+          "description": "记录内容（JSON 对象）。"
+        }
+      },
+      "required": ["key", "value"]
+    },
+    "RecordsPage": {
+      "type": "object",
+      "description": "分页信封：offset / limit 区间记录 + 该模型全量计数（二者同一读事务快照——并发写下页界与行集自洽，`total` 是页界唯一事实源）。",
+      "properties": {
+        "records": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RecordEnvelope"
+          },
+          "description": "本页记录。"
+        },
+        "total": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615,
+          "description": "该模型全量计数。"
+        }
+      },
+      "required": ["records", "total"]
+    },
+    "ModelDoc": {
+      "type": "object",
+      "description": "表清单一行（db_tables 无参形态的元素）：表名 + 维度 + 记录计数 + 表介绍（介绍由模型类型的 doc 自动派生）。",
+      "properties": {
+        "table": {
+          "type": "string",
+          "description": "表（模型）名。"
+        },
+        "dimension": {
+          "$ref": "#/$defs/DbDimension",
+          "description": "所属库维度。"
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615,
+          "description": "记录计数。"
+        },
+        "summary": {
+          "type": "string",
+          "description": "表介绍（由模型 doc 派生）。"
+        }
+      },
+      "required": ["table", "dimension", "count", "summary"]
+    },
+    "TableDoc": {
+      "type": "object",
+      "description": "单表字段说明（db_tables 下钻形态）：表级信息 + 字段清单。",
+      "properties": {
+        "table": {
+          "type": "string",
+          "description": "表（模型）名。"
+        },
+        "dimension": {
+          "$ref": "#/$defs/DbDimension",
+          "description": "所属库维度。"
+        },
+        "summary": {
+          "type": "string",
+          "description": "表介绍（由模型 doc 派生）。"
+        },
+        "key_fields": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "主键 / 索引字段线名清单。"
+        },
+        "fields": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FieldDoc"
+          },
+          "description": "字段说明清单。"
+        }
+      },
+      "required": ["table", "dimension", "summary", "key_fields", "fields"]
+    },
+    "FieldDoc": {
+      "type": "object",
+      "description": "字段说明一行：字段线名 + 类型描述 + 字段 doc。",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "字段线名（与查询校验同一线名口径）。"
+        },
+        "ty": {
+          "type": "string",
+          "description": "类型描述（由类型图派生）。"
+        },
+        "doc": {
+          "type": "string",
+          "description": "字段说明（由字段 doc 派生）。"
+        }
+      },
+      "required": ["name", "ty", "doc"]
+    },
+    "DbDimension": {
+      "description": "数据维度（信封维度标签 + db 查看命令 scope 入参双职）：`user` 全局库 / `workspace` 每 workspace 库。",
+      "oneOf": [
+        {
+          "const": "user",
+          "description": "user 维度（全局库：workspace 注册表 + agent 管理两模型 + 通知收件箱）"
+        },
+        {
+          "const": "workspace",
+          "description": "workspace 维度（每 workspace 一个库文件：会话 / 转录 / explore / change 流程状态 / run 执行图等）"
+        }
+      ]
+    },
+    "StoreError": {
+      "description": "store 错误面（命令层以 `.to_string()` 转 `Err(String)`，本类型不进入命令签名）：`Db`（含迁移语境前缀）/ `Canonicalize` / `Conflict`（唯一性查重）/ `NotFound`（miss 非幂等写面）/ `Closed`（关库后的可辨识拒绝面）。`Display` 恒带 `db:` / `canonicalize:` / `conflict:` / `not_found:` / `closed:` 前缀。",
+      "$comment": "枚举带载荷（Db / Canonicalize / Conflict / NotFound 各携 String；Closed 无载荷）：契约词汇表达不了带字段的枚举变体，条目只占导出名。"
+    },
+    "Store": {
+      "description": "native_db 本地库句柄：单文件句柄语义（注入式路径打开，模型组在打开点锁定），私有持有数据库句柄与实例维度，可安全挂 Tauri State，同步调用无需 async。全局库经 `open_global`（workspace 注册表 + agent 管理 + 通知收件箱），workspace 库经 `open_workspace`（轮统计行 / 会话 / 转录 / explore / 会话系统提示词快照 / change 流程状态 / run 执行图 / 默认 agent 治理记录）。单进程约束：同一 db 文件双开不保证安全。",
+      "$comment": "状态私有（可关数据库句柄 + 维度）；全部读写方法（会话 / explore / agent 管理 / change 状态端口 / run 执行图 / 通知收件箱 / 信封面）留在手写 impl——签名携跨元素具名类型，契约词汇表达不了这一侧。"
+    },
+    "WorkspaceStores": {
+      "description": "两级库注册表（挂 Tauri State）：`global` → 全局库（user 维度操作面），`for_root` → workspace 库（per-root 实例缓存复用）。缓存策略为进程生命周期常开（不引入 LRU）；`remove_workspace` 不驱逐缓存实例。另承载跨全局 / workspace 两库的 agent 实例删除与默认 agent 解析面。",
+      "$comment": "状态私有（全局库句柄 + per-root 缓存表）；构造、`for_root` 与跨库治理方法留在手写 impl。"
+    },
+    "StoreNotificationSink": {
+      "description": "落库 sink：通知域 `Sink` 的持久化实现——投递先落库（扇出顺序的第一位），落库失败静默降级（不上抛）。",
+      "$comment": "状态私有（库句柄）；构造与端口实现留在手写 impl。"
+    }
+  },
+  "properties": {
+    "dimension_of": {
+      "x-function": {
+        "description": "表名 → 所属数据维度（封闭表注册清单的唯一查询入口）；未知表返回 null。",
+        "params": [
+          {
+            "name": "table",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "returns": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DbDimension"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "WorkspaceRecord": {
+      "$ref": "#/$defs/WorkspaceRecord"
+    },
+    "AgentRunRecord": {
+      "$ref": "#/$defs/AgentRunRecord"
+    },
+    "ExploreRecord": {
+      "$ref": "#/$defs/ExploreRecord"
+    },
+    "SessionRecord": {
+      "$ref": "#/$defs/SessionRecord"
+    },
+    "SessionConfigSnapshot": {
+      "$ref": "#/$defs/SessionConfigSnapshot"
+    },
+    "SessionEventRecord": {
+      "$ref": "#/$defs/SessionEventRecord"
+    },
+    "ChangeRecord": {
+      "$ref": "#/$defs/ChangeRecord"
+    },
+    "ChangeActivePhase": {
+      "$ref": "#/$defs/ChangeActivePhase"
+    },
+    "PhaseRecord": {
+      "$ref": "#/$defs/PhaseRecord"
+    },
+    "ChecklistItemRecord": {
+      "$ref": "#/$defs/ChecklistItemRecord"
+    },
+    "StepRecord": {
+      "$ref": "#/$defs/StepRecord"
+    },
+    "RunRecord": {
+      "$ref": "#/$defs/RunRecord"
+    },
+    "RunNodeRecord": {
+      "$ref": "#/$defs/RunNodeRecord"
+    },
+    "RunEdgeRecord": {
+      "$ref": "#/$defs/RunEdgeRecord"
+    },
+    "AgentModelTiers": {
+      "$ref": "#/$defs/AgentModelTiers"
+    },
+    "AgentEffortTiers": {
+      "$ref": "#/$defs/AgentEffortTiers"
+    },
+    "AgentEngineKind": {
+      "$ref": "#/$defs/AgentEngineKind"
+    },
+    "AgentProviderProtocol": {
+      "$ref": "#/$defs/AgentProviderProtocol"
+    },
+    "AgentProviderRecord": {
+      "$ref": "#/$defs/AgentProviderRecord"
+    },
+    "AgentInstanceRecord": {
+      "$ref": "#/$defs/AgentInstanceRecord"
+    },
+    "NotificationRecord": {
+      "$ref": "#/$defs/NotificationRecord"
+    },
+    "SessionPreambleRecord": {
+      "$ref": "#/$defs/SessionPreambleRecord"
+    },
+    "QuerySpec": {
+      "$ref": "#/$defs/QuerySpec"
+    },
+    "QueryCond": {
+      "$ref": "#/$defs/QueryCond"
+    },
+    "QueryOrder": {
+      "$ref": "#/$defs/QueryOrder"
+    },
+    "QueryPage": {
+      "$ref": "#/$defs/QueryPage"
+    },
+    "QueryError": {
+      "$ref": "#/$defs/QueryError"
+    },
+    "ModelInfo": {
+      "$ref": "#/$defs/ModelInfo"
+    },
+    "RecordEnvelope": {
+      "$ref": "#/$defs/RecordEnvelope"
+    },
+    "RecordsPage": {
+      "$ref": "#/$defs/RecordsPage"
+    },
+    "ModelDoc": {
+      "$ref": "#/$defs/ModelDoc"
+    },
+    "TableDoc": {
+      "$ref": "#/$defs/TableDoc"
+    },
+    "FieldDoc": {
+      "$ref": "#/$defs/FieldDoc"
+    },
+    "DbDimension": {
+      "$ref": "#/$defs/DbDimension"
+    },
+    "StoreError": {
+      "$ref": "#/$defs/StoreError"
+    },
+    "Store": {
+      "$ref": "#/$defs/Store"
+    },
+    "WorkspaceStores": {
+      "$ref": "#/$defs/WorkspaceStores"
+    },
+    "StoreNotificationSink": {
+      "$ref": "#/$defs/StoreNotificationSink"
+    }
+  }
+}

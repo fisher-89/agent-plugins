@@ -1,0 +1,498 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "Backend.Infra.AgentRuntime.schema.json",
+  "title": "Backend.Infra.AgentRuntime",
+  "$comment": "本文件是手写接口真相（不是生成物）：导出名 / 签名 / 类型的唯一持有者；`x-function.description` 只写调用方要知道的语义、MUST NOT 复述签名；改完用 `archi_check` 自查。`$defs` 覆盖本 crate 全部 external 导出：引擎门面词汇（`EngineFacade` / `EngineKind` / `EngineConfig`）、模型名解析与目录、组合根装配产物与 worker 端口载体。跨 crate 具名类型的入参 / 返回（`WorkspaceStores` / `AskRegistry` / `SessionQuery` 等）以 `x-common` 注记留白——`$ref` 只指向本文件 `$defs`，写不进另一 crate 的类型；理由见同目录 `AgentRuntime.md`。",
+  "$defs": {
+    "ComposedTurn": {
+      "description": "组合根装配产物：内核 + 解析好的 runner + store 查询面（续会话校验）+ 快照定型双面。命令层经 `begin` 发起一轮（会话系统提示词快照的拍存 / 读回 / 补拍也在其中）。",
+      "$comment": "状态私有（kernel / runner / query / 快照定型面不进契约）；`begin` 等行为面留在手写 impl。"
+    },
+    "CatalogModel": {
+      "type": "object",
+      "description": "模型目录的单模型条目：完整模型原文 + 能力元数据（预填用）+ 模型级 effort 覆盖。目录只是建议面——不参与保存期校验、不参与运行期解析。",
+      "properties": {
+        "value": {
+          "type": "string",
+          "description": "完整模型原文（可含 `[1m]` 后缀，MUST NOT 另造「后缀位」或第二份裸名）。"
+        },
+        "contextLength": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 18446744073709551615
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "标称上下文窗长（token，建议预填值；null = 该输入框不预填）。含 `[1m]` 后缀的条目恒为 1_000_000。"
+        },
+        "maxTokens": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 18446744073709551615
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "标称最大输出（token，建议预填值；null = 不预填）。"
+        },
+        "supportsThinking": {
+          "type": "boolean",
+          "description": "是否支持思考强度（false ⇒ 该条目 effort 建议为空）。"
+        },
+        "efforts": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "模型级 effort 覆盖：非 null（含空数组 = 显式「无建议」）优先于协议级，null = 继承协议级。"
+        }
+      },
+      "required": ["value", "supportsThinking"]
+    },
+    "CatalogProtocol": {
+      "type": "object",
+      "description": "模型目录的单协议段：协议级 effort **建议**值域 + 该协议的常用模型条目。",
+      "properties": {
+        "protocol": {
+          "oneOf": [
+            {
+              "const": "openai",
+              "description": "openai-compatible 端点"
+            },
+            {
+              "const": "anthropic",
+              "description": "Anthropic Messages 端点及其兼容网关"
+            }
+          ],
+          "description": "协议（复用 store 线值枚举——「协议」不造第二份真源）。"
+        },
+        "efforts": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "协议级 effort 建议值域（非校验值域：保存期不查成员，自定义值必须能存）。"
+        },
+        "models": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CatalogModel"
+          },
+          "description": "该协议的常用模型条目（非空）。"
+        }
+      },
+      "required": ["protocol", "efforts", "models"]
+    },
+    "ModelCatalog": {
+      "type": "object",
+      "description": "两级模型目录根（`protocols` 非空、每条协议 `models` 非空）：provider 管理页的建议面。形状（两级目录 + 不变量）才是契约，名单本身是编译期手写的知情代价。",
+      "properties": {
+        "protocols": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CatalogProtocol"
+          },
+          "description": "按协议分组的条目段。"
+        }
+      },
+      "required": ["protocols"]
+    },
+    "EngineConfig": {
+      "type": "object",
+      "description": "引擎门面连接配置字段面（协议 + 凭据 + 端点 + 双档模型，连接必需项）。可空调参 `context_length` / `max_tokens` MUST NOT 进本类型——它们经门面旁路 builder 抵达引擎；凭据不入日志。",
+      "properties": {
+        "protocol": {
+          "oneOf": [
+            {
+              "const": "Openai",
+              "description": "openai-compatible 端点（缺省）"
+            },
+            {
+              "const": "Anthropic",
+              "description": "Anthropic Messages 端点及其兼容网关"
+            }
+          ],
+          "description": "模型协议（决定 `base_url` 语义与 wire）。"
+        },
+        "api_key": {
+          "type": "string",
+          "description": "认证凭据（bearer token / `x-api-key`，由 rig 按协议内建）。"
+        },
+        "base_url": {
+          "type": "string",
+          "description": "协议对应端点 base_url（openai 含版本段；anthropic 的 `/v1` / `/messages` 后缀由 rig 归一化）。"
+        },
+        "model_high": {
+          "type": "string",
+          "description": "高能力档模型标识（可带 `[1m]` 后缀，解析归引擎侧单点）。"
+        },
+        "model_low": {
+          "type": "string",
+          "description": "轻量档模型标识（同上）。"
+        }
+      },
+      "required": ["protocol", "api_key", "base_url", "model_high", "model_low"]
+    },
+    "ModelSpec": {
+      "type": "object",
+      "description": "模型名解析产物：裸名（实际发给 provider 的 `model`）+ 窗长候选（后缀在场是 1M beta 判定的唯一可考表示）。",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "裸模型名（后缀已剥离、两端空白已裁剪）。"
+        },
+        "length": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 18446744073709551615
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "窗长候选：非 null = 该档窗长由模型名后缀定档（覆盖 `context_length`）；null = 走 provider `context_length` / 128K 缺省启发式。"
+        }
+      },
+      "required": ["name", "length"]
+    },
+    "ModelSpecError": {
+      "type": "object",
+      "description": "模型名后缀非法（保存期与启动期共用）：只承载模型名原文与原因——结构上不可能含凭据（错误串的机密边界由类型保证）。",
+      "properties": {
+        "raw": {
+          "type": "string",
+          "description": "原始模型名（用户填写的原文形态）。"
+        },
+        "reason": {
+          "type": "string",
+          "description": "非法原因（中文短语，供拼错误串）。"
+        }
+      },
+      "required": ["raw", "reason"]
+    },
+    "EngineKind": {
+      "description": "引擎二值（`agent_start` 的 `engine` 参数值域，serde camelCase）：`cli` 为退役态·协议预留（多租户机制保留，CLI 租户实现已退役、无生产构造路径）；`sdk` 为唯一活档。",
+      "oneOf": [
+        {
+          "const": "cli",
+          "description": "本机 claude CLI 租户（退役态·协议预留）"
+        },
+        {
+          "const": "sdk",
+          "description": "进程内 sdk 租户（唯一活档）"
+        }
+      ]
+    },
+    "KernelWorkerPort": {
+      "description": "worker 会话执行器：绑定组合 turn + run 事件出口，实现编排域 `WorkerAgentPort`（一轮会话执行全流程）。组合根以 run 作用域一次 compose 后注入。",
+      "$comment": "状态私有（ComposedTurn 与事件出口不进契约）；构造与端口实现留在手写 impl。"
+    },
+    "EngineFacade": {
+      "description": "引擎门面：`runner_for` 是引擎构造唯一 match 点（编排层零引擎分支）。`resume` 装载缝、sdk 引擎四项旁路载荷（窗长 / 输出上限 / `web_search` / `efforts`）与 explore 专用工具、DB 只读工具、ask 注册表、生成物写盘端口等句柄随门面持有，按引擎分发。",
+      "$comment": "状态私有（组合根注入的旁路载荷与句柄表不进契约）；builder 缝与 `runner_for` 留在手写 impl。"
+    }
+  },
+  "properties": {
+    "catalog": {
+      "x-function": {
+        "description": "模型目录读数：纯静态表、零 IO、零参数、零凭据；每次返回新构造的对象（不引共享缓存单例）。只作建议面，运行期取值链与保存期校验都不查目录成员。",
+        "params": [],
+        "returns": {
+          "$ref": "#/$defs/ModelCatalog"
+        }
+      }
+    },
+    "parse_model_spec": {
+      "x-function": {
+        "description": "模型名解析纯函数单点（保存期与启动期共用）：末尾 `[1m]`（ASCII 大小写不敏感、两端空白裁剪）→ 裸名 + 1M 窗长候选；其余方括号形态（非末尾 / 非 1m / 内空白）一律显式失败；无后缀 → 裸名 + null。空串 / 全空白是合法空模型名（齐备性由启动期兜底），但 `[1m]` 后缀缺裸名显式失败。",
+        "params": [
+          {
+            "name": "raw",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "returns": {
+          "outcome": {
+            "$ref": "#/$defs/ModelSpec"
+          },
+          "x-common": {
+            "note": "错误面是 `ModelSpecError`（模型名原文 + 原因）"
+          }
+        }
+      }
+    },
+    "compose_turn": {
+      "x-function": {
+        "description": "运行发起解析 + 装配（解析单点）：按 workspace 默认 / 显式实例 / sdk provider 解析引擎与参数，组装会话内核、runner 与 store 查询面，产出可发起一轮的 `ComposedTurn`。解析缺省或 provider 缺件显式失败（引导管理页）；`Cli` 实例拒收。",
+        "params": [
+          {
+            "name": "stores",
+            "schema": {
+              "x-common": {
+                "note": "`&WorkspaceStores`（store 库注册表；跨 crate 具名类型，契约词汇表达不了）"
+              }
+            }
+          },
+          {
+            "name": "registry",
+            "schema": {
+              "x-common": {
+                "note": "`Arc<StopRegistry>`（core agent 的停止注册表，壳层托管单例）"
+              }
+            }
+          },
+          {
+            "name": "streams",
+            "schema": {
+              "x-common": {
+                "note": "`Arc<SessionStreamRegistry>`（core agent 的会话实时流注册表）"
+              }
+            }
+          },
+          {
+            "name": "ask_registry",
+            "schema": {
+              "x-common": {
+                "note": "`Arc<AskRegistry>`（与内核侧同源单表）"
+              }
+            }
+          },
+          {
+            "name": "steer_registry",
+            "schema": {
+              "x-common": {
+                "note": "`Arc<SteerRegistry>`（core agent 的转向消息注册表）"
+              }
+            }
+          },
+          {
+            "name": "store",
+            "schema": {
+              "x-common": {
+                "note": "`Arc<Store>`（workspace 库实例，身份锚恒 workspace root）"
+              }
+            }
+          },
+          {
+            "name": "agent",
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "x-common": {
+                "note": "显式 agent 实例 id；null = 按 workspace 默认解析"
+              }
+            }
+          },
+          {
+            "name": "workspace_root",
+            "schema": {
+              "type": "string",
+              "x-common": {
+                "note": "路径位：真身是 `&Path`（主仓 root——写入保护规则装配的根）"
+              }
+            }
+          },
+          {
+            "name": "ask_port",
+            "schema": {
+              "x-common": {
+                "note": "`Option<Arc<dyn AskPort>>`（编排域 ask 状态面，仅 Flow 档消费）"
+              }
+            }
+          },
+          {
+            "name": "artifact_writer",
+            "schema": {
+              "x-common": {
+                "note": "`Option<Arc<dyn ArtifactWriter>>`（生成物写盘端口，壳层给出唯一实现）"
+              }
+            }
+          }
+        ],
+        "returns": {
+          "outcome": {
+            "$ref": "#/$defs/ComposedTurn"
+          },
+          "x-common": {
+            "note": "错误面是 String（解析缺失 / 装配失败的引导文案）"
+          }
+        }
+      }
+    },
+    "tool_surface": {
+      "x-function": {
+        "description": "会话可用工具清单（只读投影）：按 provenance 装配注入面后投影成挂载定义的名字 / 描述 / 参数原文三项（序 = 挂载清单序）。不读写库与文件；装配失败原样直透。",
+        "params": [
+          {
+            "name": "provenance",
+            "schema": {
+              "x-common": {
+                "note": "`&SessionProvenance`（core agent 的会话来源：source + source_ref）"
+              }
+            }
+          },
+          {
+            "name": "prompt",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "returns": {
+          "outcome": {
+            "type": "array",
+            "items": {
+              "x-common": {
+                "note": "`SessionToolInfo`（core agent 具名类型：name / description / parameters）"
+              }
+            }
+          },
+          "x-common": {
+            "note": "错误面是 String（未知名 / 装配失败）"
+          }
+        }
+      }
+    },
+    "write_atomic": {
+      "x-function": {
+        "description": "原子写回单点（全仓唯一落盘实现）：同目录临时文件 + rename 覆盖，失败清临时文件。父目录缺失即失败且不代建目录——写面只在既有目录内替换文件。",
+        "params": [
+          {
+            "name": "path",
+            "schema": {
+              "type": "string",
+              "x-common": {
+                "note": "路径位：真身是 `&Path`"
+              }
+            }
+          },
+          {
+            "name": "content",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "returns": {
+          "outcome": {
+            "x-common": {
+              "note": "成功面无返回值（()）"
+            }
+          },
+          "x-common": {
+            "note": "错误面是 String"
+          }
+        }
+      }
+    },
+    "init_engine_log": {
+      "x-function": {
+        "description": "初始化引擎日志目录（进程一次，重复调用幂等保留首值；目录不预建，首次写入时随文件创建失败而静默）。",
+        "params": [
+          {
+            "name": "dir",
+            "schema": {
+              "type": "string",
+              "x-common": {
+                "note": "路径位：真身是 `&Path`（数据根日志目录）"
+              }
+            }
+          }
+        ]
+      }
+    },
+    "append_engine_log": {
+      "x-function": {
+        "description": "追加一行引擎日志（未初始化或 IO 失败静默；unix 毫秒前缀）。",
+        "params": [
+          {
+            "name": "line",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "install_engine_panic_hook": {
+      "x-function": {
+        "description": "panic 钩子：panic 信息追加进引擎日志后链式调用既有默认 hook（GUI 进程无控制台，日志补观测半边）。",
+        "params": []
+      }
+    },
+    "session_query": {
+      "x-function": {
+        "description": "会话域查询面构造（core 查询契约的 store 实现单点）：查询命令直查与内核组合根装配共用底座。",
+        "params": [
+          {
+            "name": "store",
+            "schema": {
+              "x-common": {
+                "note": "`Arc<Store>`（workspace 库实例）"
+              }
+            }
+          }
+        ],
+        "returns": {
+          "x-common": {
+            "note": "`Arc<dyn SessionQuery>`（core agent 的会话查询端口）"
+          }
+        }
+      }
+    },
+    "ComposedTurn": {
+      "$ref": "#/$defs/ComposedTurn"
+    },
+    "CatalogModel": {
+      "$ref": "#/$defs/CatalogModel"
+    },
+    "CatalogProtocol": {
+      "$ref": "#/$defs/CatalogProtocol"
+    },
+    "ModelCatalog": {
+      "$ref": "#/$defs/ModelCatalog"
+    },
+    "EngineConfig": {
+      "$ref": "#/$defs/EngineConfig"
+    },
+    "ModelSpec": {
+      "$ref": "#/$defs/ModelSpec"
+    },
+    "ModelSpecError": {
+      "$ref": "#/$defs/ModelSpecError"
+    },
+    "EngineKind": {
+      "$ref": "#/$defs/EngineKind"
+    },
+    "KernelWorkerPort": {
+      "$ref": "#/$defs/KernelWorkerPort"
+    },
+    "EngineFacade": {
+      "$ref": "#/$defs/EngineFacade"
+    }
+  }
+}

@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "Backend.Infra.VcsRuntime.schema.json",
+  "title": "Backend.Infra.VcsRuntime",
+  "$comment": "本文件是手写接口真相（不是生成物）：导出名 / 签名 / 类型的唯一持有者；`x-function.description` 只写调用方要知道的语义、MUST NOT 复述签名；改完用 `archi_check` 自查。`$defs` 覆盖本 crate 全部 external 导出：两个端口实现类型与唯一的自由函数 `placement`。git 命令面（探测 / worktree / rebase / 归档提交 / 改动集）全部以端口方法过边，签名携跨元素具名类型（`WorktreePlacement` / `RepoProbe` / `RebaseOutcome` / `WorktreeSnapshot`），契约词汇表达不了这一侧——只声明类型本身与可表达的自由函数，理由见同目录 `VcsRuntime.md`。",
+  "$defs": {
+    "ProcessWorktree": {
+      "type": "object",
+      "description": "git 工作面进程执行器（无状态，组合根按需构造）：实现 `WorktreePort`——落位 / HEAD 在案判据 / 仓库探测 / 分支维护 / worktree 建域与两段式回收 / 安装命令执行。",
+      "$comment": "零字段 `object` 条目：构造器由生成器按零字段自动产出，故 MUST NOT 声明 `x-constructor`；端口实现与 `Default` 属契约词汇表达不了的一侧，落在手写文件的 impl 块。",
+      "properties": {}
+    },
+    "ProcessArchiveVcs": {
+      "description": "git 归档工作面进程执行器（组合根按需构造）：实现 `ArchiveVcsPort`——脏探测 / worktree 全域提交 / 分支已合入判定 / rebase 重放与续走、abort / 主仓快进 / worktree 快照 / 圈定提交 / 改动集与补丁 / worktree 回收 / 基线恢复。`node_root` 为组合根注入的 Node 版本锚（change 执行根；未注入按各 git 步自身锚回溯）。",
+      "$comment": "状态私有（`node_root` 不进契约）；构造与 `with_node_root` builder 留在手写 impl。端口方法签名携跨元素具名类型，同样留手写。"
+    }
+  },
+  "properties": {
+    "placement": {
+      "x-function": {
+        "description": "worktree 落位 + 偏移派生单点：一次 `rev-parse --show-toplevel --show-prefix` 探测 → `root = <git 根父目录>/_worktrees/<仓库目录名>`（与 workspace 在仓库内的位置无关），`rel = workspace root 相对 git 根的偏移`（`\"\"` = git 根）。非 git 仓 / 裸仓 / 空输出显式失败。",
+        "params": [
+          {
+            "name": "workspace_root",
+            "schema": {
+              "type": "string",
+              "x-common": {
+                "note": "路径位：真身是 `&Path`，契约词汇没有路径类型位，按 string 写出"
+              }
+            }
+          }
+        ],
+        "returns": {
+          "outcome": {
+            "type": "object",
+            "description": "worktree 落位（与 Core.Workflow 的 `WorktreePlacement` 同形）。",
+            "properties": {
+              "root": {
+                "type": "string",
+                "description": "落位根：`<git 根父目录>/_worktrees/<仓库目录名>`。"
+              },
+              "rel": {
+                "type": "string",
+                "description": "workspace root 相对 git 根的偏移（POSIX 形态；空串 = git 根）。"
+              }
+            },
+            "required": ["root", "rel"]
+          },
+          "x-common": {
+            "note": "错误面是 String（非 git 仓 / 裸仓各带显式引导文案）"
+          }
+        }
+      }
+    },
+    "ProcessWorktree": {
+      "$ref": "#/$defs/ProcessWorktree"
+    },
+    "ProcessArchiveVcs": {
+      "$ref": "#/$defs/ProcessArchiveVcs"
+    }
+  }
+}

@@ -84,24 +84,27 @@ apis = ["config_path", "domain_dir_name", "resolve"]
 from = "Backend.Infra.AgentRuntime"
 to = "Backend.Core.Orchestration"
 desc = "worker 会话实现步骤循环的运行端口"
-apis = ["final_assistant_text"]
-types = ["AskPayload", "RunEventSink", "RunUpdate", "WorkerAgentPort", "WorkerTurnOutcome", "WorkerTurnRequest"]
+apis = ["ask", "final_assistant_text", "finish"]
+types = ["AskPayload", "BoxTurnFuture", "RunEventSink", "RunUpdate", "WorkerAgentPort", "WorkerTurnOutcome", "WorkerTurnRequest"]
 
 [[relation]]
 from = "Backend.Infra.AgentRuntime"
 to = "Backend.Infra.Exec"
 desc = "工具调用经子进程边界执行"
+types = ["ShellBase"]
 
 [[relation]]
 from = "Backend.Infra.AgentRuntime"
 to = "Backend.Infra.Store"
 desc = "会话记录与运行历史落本地库"
+apis = ["AgentEngineKind", "AgentProviderProtocol", "DbDimension"]
+types = ["ExploreRecord", "QuerySpec", "SessionConfigSnapshot", "SessionRecord", "Store", "WorkspaceStores"]
 
 [[relation]]
 from = "Backend.Infra.ArchiRuntime"
 to = "Backend.Core.Archi"
 desc = "架构漂移判定与报告结构取自 core 判定域"
-apis = ["ArchiCheckStatus", "CheckError", "FixTarget"]
+apis = ["ArchiCheckStatus", "CheckError", "FixTarget", "api_fix_scope", "check", "drift_fix_scope"]
 types = ["ArchiApiWriteOutcome", "ArchiDriftReport", "GeneratedFile"]
 
 [[relation]]
@@ -115,8 +118,8 @@ types = ["CancelFlag"]
 from = "Backend.Infra.ArchiRuntime"
 to = "Backend.Core.Orchestration"
 desc = "门禁 runner 实现编排的步骤端口"
-apis = ["RunFault", "ToolStepOutput"]
-types = ["ArchiCheckOutcome", "ArchiCheckRunner", "ArtifactGenerateOutcome", "ArtifactGenerateRunner"]
+apis = ["MAX_REPORT_CHARS", "RunFault", "ToolStepOutput"]
+types = ["ArchiCheckOutcome", "ArchiCheckRunner", "ArtifactGenerateOutcome", "ArtifactGenerateRunner", "BoxToolFuture"]
 
 [[relation]]
 from = "Backend.Infra.ChecksRuntime"
@@ -143,13 +146,15 @@ apis = ["ReportSlot", "change_test_reports_in"]
 from = "Backend.Infra.ChecksRuntime"
 to = "Backend.Core.Orchestration"
 desc = "检查步骤实现步骤循环的本地工具端口"
-types = ["MutationRunner", "MutationTestOutcome", "OutputRefSink", "StaticCheckOutcome", "StaticCheckRunner", "TestExecutionOutcome", "TestExecutionRunner"]
+types = ["BoxToolFuture", "MutationRunner", "MutationTestOutcome", "OutputRefSink", "StaticCheckOutcome", "StaticCheckRunner", "TestExecutionOutcome", "TestExecutionRunner"]
 apis = ["MutationCounts", "MutationSkipReason", "MutationTestConclusion", "RunFault", "TestExecutionConclusion", "ToolStepOutput"]
 
 [[relation]]
 from = "Backend.Infra.ChecksRuntime"
 to = "Backend.Infra.Exec"
 desc = "三类门禁的命令均经子进程边界执行"
+apis = ["ProcessOutput", "RetryPolicy", "RunOutcome", "SystemCommand"]
+types = ["AttemptTrace", "RunReport"]
 
 [[relation]]
 from = "Backend.Infra.Exec"
@@ -208,3 +213,4 @@ types = ["InstallRun", "RepoProbe", "WorktreePlacement", "WorktreePort"]
 from = "Backend.Infra.VcsRuntime"
 to = "Backend.Infra.Exec"
 desc = "git 命令经子进程边界执行"
+apis = ["ShellBase", "SystemCommand", "resolve_shell"]

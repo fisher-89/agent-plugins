@@ -57,36 +57,43 @@ types = ["ArchiveOutcome", "ArtifactEnvelope", "ChangeDetail", "ChangeList", "Ch
 from = "Backend.Shell"
 to = "Backend.Infra.AgentRuntime"
 desc = "agent 回合组装与会话运行端口"
+apis = ["KernelWorkerPort", "catalog", "compose_turn", "parse_model_spec"]
+types = ["ComposedTurn", "ModelCatalog"]
 
 [[relation]]
 from = "Backend.Shell"
 to = "Backend.Infra.ArchiRuntime"
 desc = "架构门禁 runner 的构造与注入"
-types = ["LocalArchiCheck", "LocalArtifactGenerate"]
+apis = ["LocalArchiCheck", "LocalArtifactGenerate"]
 
 [[relation]]
 from = "Backend.Shell"
 to = "Backend.Infra.ChecksRuntime"
 desc = "三类检查门禁执行体的端口装配"
-types = ["ChangeTestReport", "ProcessMutation", "ProcessStaticCheck", "ProcessTestExecution"]
+apis = ["ProcessMutation", "ProcessStaticCheck", "ProcessTestExecution"]
 
 [[relation]]
 from = "Backend.Shell"
 to = "Backend.Infra.Exec"
 desc = "命令面读取执行输出与子进程边界"
+apis = ["exec_output_log_path_in", "read_exec_command_in", "read_exec_output_delta_in"]
 
 [[relation]]
 from = "Backend.Shell"
 to = "Backend.Infra.Store"
 desc = "按工作区打开本地库句柄"
+apis = ["AgentInstanceRecord", "AgentProviderRecord", "DbDimension", "StoreNotificationSink", "WorkspaceStores"]
+types = ["AgentEffortTiers", "AgentEngineKind", "AgentModelTiers", "AgentProviderProtocol", "ExploreRecord", "ModelInfo", "RecordsPage", "Store", "StoreError", "WorkspaceRecord"]
 
 [[relation]]
 from = "Backend.Shell"
 to = "Backend.Infra.VcsRuntime"
 desc = "工作树与归档的版本控制端口装配"
+apis = ["ProcessArchiveVcs", "ProcessWorktree"]
 
 [[relation]]
 from = "Backend.Shell"
 to = "Backend.Infra.Watch"
 desc = "文件监视订阅命令面装配"
+types = ["FileWatchSignal", "Watcher"]
 
