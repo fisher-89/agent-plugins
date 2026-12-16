@@ -1,5 +1,9 @@
-use std::path::Path;
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
 
+// `Match` 定义在 crate 根（`ignore::gitignore` 只导出 `Gitignore*`）
+use ignore::gitignore::{Gitignore, GitignoreBuilder};
+use ignore::Match;
 use regex::Regex;
 use serde_json::Value;
 
@@ -17,6 +21,20 @@ const MAX_GLOB_RESULTS: usize = 200;
 
 /// grep 目录递归单次命中上限（同 glob 截断口径，防大目录扫描灌爆上下文）。
 const MAX_GREP_RESULTS: usize = 200;
+
+/// grep 目录分支扫描闸：单次枚举的文件数上限（只数文件，目录不计数）。
+///
+/// 与 [`MAX_GREP_SCAN_BYTES`] 任一先到即停（同一文件双跨时文件闸胜出），
+/// 越闸返回 `Err` 且拒绝面零内容读取；被 `.gitignore` 屏蔽的条目先跳过、
+/// 不计数。
+pub(crate) const MAX_GREP_SCAN_FILES: usize = 10000;
+
+/// grep 目录分支扫描闸：单次枚举的累计字节上限（`DirEntry::metadata().len()`
+/// 累加，50MB）。
+pub(crate) const MAX_GREP_SCAN_BYTES: u64 = 50 * 1024 * 1024;
+
+/// grep 结果首部屏蔽清单的条数上限（超出以 `...` 省略，不写总数）。
+const MAX_GREP_MASKED_LIST: usize = 20;
 
 /// read 单次读取行数上限（缺省与显式 limit 同上限）：截断尾部留痕，offset
 /// 翻页取回后续窗口。
@@ -171,8 +189,9 @@ async fn read(input: &Value) -> Result<String, String> {
 }
 
 /// grep：行级正则匹配（regex 语法，非法正则 `Err`），命中行以
-/// `路径:行号: 内容` 输出。path 为文件时单文件匹配；为目录时递归扫描其下
-/// 文件（不可读文件跳过、命中上限截断留痕）——目录入参曾以「读取失败:
+/// `路径:行号: 内容` 输出。path 为文件时单文件匹配（无屏蔽层、无扫描闸、无
+/// 屏蔽清单首部）；为目录时递归扫描其下文件（`.gitignore` 链屏蔽、双阈值扫描
+/// 闸、不可读文件跳过、命中上限截断留痕）——目录入参曾以「读取失败:
 /// 拒绝访问 (os error 5)」形态误导为权限拒绝，递归分支即该形态的正解。
 /// metadata 失败（缺失路径）回落单文件分支，保留显式读取错误语义。
 async fn grep(input: &Value) -> Result<String, String> {
@@ -205,25 +224,261 @@ async fn grep(input: &Value) -> Result<String, String> {
     ))
 }
 
-/// 目录递归分支：`{dir}/**/*` 枚举（glob 字典序，与 glob 工具同 crate 同
-/// 姿态），仅文件参与匹配；不可读文件（二进制 / 非 UTF-8）静默跳过——
-/// 目录扫描不因个别文件中断（单文件显式指定的读取失败语义不弱化）。命中
-/// 上限以命中行数计，超限截断留痕（末文件仅保留未溢出的前段命中）。
+/// 枚举阶段产物：通过的候选文件（行序 = 枚举序）、屏蔽清单、`*` 屏蔽标记与
+/// 闸门计数（含越闸那一个文件；`gate` 为 `Some` 即拒绝面）。
+#[derive(Default)]
+struct GrepWalk {
+    files: Vec<GrepCandidate>,
+    masked: BTreeSet<String>,
+    star_masked: bool,
+    file_count: usize,
+    byte_count: u64,
+    gate: Option<GrepGate>,
+}
+
+/// 待扫描文件：`abs` 供读取（与匹配链同源 canonical 路径），`display` 供输出
+/// 行（`{display_base}/{锚点相对路径}`）。
+struct GrepCandidate {
+    abs: PathBuf,
+    display: String,
+}
+
+/// 先到的闸：同一文件同时跨两闸时文件闸胜出（判定序固定）。
+#[derive(Clone, Copy)]
+enum GrepGate {
+    Files,
+    Bytes,
+}
+
+/// 有界目录枚举 + `.gitignore` 屏蔽 + 双阈值扫描闸（同步：候选有界，内容读取
+/// 留给异步阶段）。
+fn walk_grep_dir(anchor_abs: &Path, display_base: &str) -> GrepWalk {
+    let mut state = GrepWalk::default();
+    let mut chain = ancestor_layers(anchor_abs);
+    walk_dir(anchor_abs, "", display_base, true, &mut chain, &mut state);
+    state
+}
+
+/// 同步递归枚举：入栈本目录 `.gitignore` 层（若有）、逐条目过匹配链（屏蔽即
+/// 记清单并跳过，不计数、不下降），文件过双闸后入候选；闸停置 `gate` 逐层回退。
+fn walk_dir(
+    dir_abs: &Path,
+    rel: &str,
+    display_base: &str,
+    is_anchor: bool,
+    chain: &mut Vec<Gitignore>,
+    state: &mut GrepWalk,
+) {
+    let pushed = match build_gitignore_layer(dir_abs, is_anchor) {
+        Some(layer) => {
+            chain.push(layer);
+            true
+        }
+        None => false,
+    };
+    let entries = match std::fs::read_dir(dir_abs) {
+        Ok(entries) => entries,
+        Err(_) => {
+            // 目录扫描不因个别子树不可读而中断
+            if pushed {
+                chain.pop();
+            }
+            return;
+        }
+    };
+    for entry in entries {
+        if state.gate.is_some() {
+            break;
+        }
+        let Ok(entry) = entry else {
+            continue;
+        };
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let rel_child = if rel.is_empty() {
+            name.clone()
+        } else {
+            format!("{rel}/{name}")
+        };
+        let abs_child = dir_abs.join(&name);
+        // `DirEntry::metadata` 不跟随符号链接：符号链接既非文件也非目录 → 跳过
+        let meta = match entry.metadata() {
+            Ok(meta) => meta,
+            Err(_) => continue,
+        };
+        let is_dir = meta.is_dir();
+        if !is_dir && !meta.is_file() {
+            continue;
+        }
+        if let Some(is_star) = match_mask(chain, &abs_child, is_dir) {
+            let masked_rel = if is_dir {
+                format!("{rel_child}/")
+            } else {
+                rel_child.clone()
+            };
+            state.masked.insert(masked_rel);
+            state.star_masked |= is_star;
+            continue;
+        }
+        if is_dir {
+            walk_dir(&abs_child, &rel_child, display_base, false, chain, state);
+            continue;
+        }
+        state.file_count += 1;
+        if state.file_count > MAX_GREP_SCAN_FILES {
+            state.gate = Some(GrepGate::Files);
+            break;
+        }
+        state.byte_count += meta.len();
+        if state.byte_count > MAX_GREP_SCAN_BYTES {
+            state.gate = Some(GrepGate::Bytes);
+            break;
+        }
+        state.files.push(GrepCandidate {
+            abs: abs_child,
+            display: format!("{display_base}/{rel_child}"),
+        });
+    }
+    if pushed {
+        chain.pop();
+    }
+}
+
+/// 祖先 `.gitignore` 层（锚点父目录 → 文件系统根，浅在前）：祖先层的 `*` 不作
+/// 豁免（L1 下锚点内子路径仍被祖先规则拦），且只作用于锚点**内**子路径。
+fn ancestor_layers(anchor_abs: &Path) -> Vec<Gitignore> {
+    let mut dirs: Vec<&Path> = Vec::new();
+    let mut cursor = anchor_abs.parent();
+    while let Some(dir) = cursor {
+        dirs.push(dir);
+        cursor = dir.parent();
+    }
+    dirs.into_iter()
+        .rev()
+        .filter_map(|dir| build_gitignore_layer(dir, false))
+        .collect()
+}
+
+/// 构建一层 `.gitignore` 匹配：目录无 `.gitignore` 文件 → `None`；锚点根含 `*`
+/// 规则 → 整份跳过（`None`，不记标记、不提示）；`add` / `build` 的 IO 与解析
+/// 错误静默忽略（部分规则仍生效）。
+fn build_gitignore_layer(dir: &Path, is_anchor: bool) -> Option<Gitignore> {
+    let gitignore = dir.join(".gitignore");
+    if !gitignore.is_file() {
+        return None;
+    }
+    if is_anchor && has_star_rule(&gitignore) {
+        return None;
+    }
+    let mut builder = GitignoreBuilder::new(dir);
+    builder.add(&gitignore);
+    builder.build().ok()
+}
+
+/// `.gitignore` 是否有一条 trim 后为 `*` 的规则（锚点根豁免的判据）。
+fn has_star_rule(gitignore: &Path) -> bool {
+    std::fs::read_to_string(gitignore)
+        .map(|text| text.lines().any(|line| line.trim() == "*"))
+        .unwrap_or(false)
+}
+
+/// 匹配链判定（最深优先）：`Ignore` → 屏蔽并回报是否 `*` 规则；`Whitelist` →
+/// 可见且停（更深层否定胜出）；层尽 → 可见。
+fn match_mask(chain: &[Gitignore], abs: &Path, is_dir: bool) -> Option<bool> {
+    for layer in chain.iter().rev() {
+        match layer.matched(abs, is_dir) {
+            Match::Ignore(glob) => return Some(glob.original().trim() == "*"),
+            Match::Whitelist(_) => return None,
+            Match::None => {}
+        }
+    }
+    None
+}
+
+/// 屏蔽清单渲染：≤[`MAX_GREP_MASKED_LIST`] 条带计数，超出只列前 20 条 + `...`
+/// （不写总数）；零屏蔽 `None`。
+fn masked_segment(masked: &BTreeSet<String>) -> Option<String> {
+    let count = masked.len();
+    if count == 0 {
+        return None;
+    }
+    if count <= MAX_GREP_MASKED_LIST {
+        let list: Vec<&str> = masked.iter().map(String::as_str).collect();
+        return Some(format!(
+            "已按 .gitignore 屏蔽 {count} 个路径：{}",
+            list.join("、")
+        ));
+    }
+    let list: Vec<&str> = masked
+        .iter()
+        .take(MAX_GREP_MASKED_LIST)
+        .map(String::as_str)
+        .collect();
+    Some(format!("已按 .gitignore 屏蔽：{}、...", list.join("、")))
+}
+
+/// 结果首部屏蔽行：根 `*` 全屏蔽（0 文件可扫）收敛一句，否则按屏蔽清单渲染；
+/// 无屏蔽零首部。
+fn masked_header(state: &GrepWalk) -> Option<String> {
+    if state.files.is_empty() && state.star_masked {
+        return Some(
+            "（锚点内 .gitignore 全屏蔽：规则 *，0 文件可扫——可显式指定文件路径，或用 ls / read 查看 .gitignore）"
+                .to_owned(),
+        );
+    }
+    masked_segment(&state.masked).map(|segment| format!("（{segment}）"))
+}
+
+/// 闸门 `Err` 文案：计数句 + 阈值 + 路径 + 屏蔽段（若有）+ 指路句。
+fn gate_error(cause: GrepGate, path: &str, state: &GrepWalk) -> String {
+    let masked = masked_segment(&state.masked)
+        .map(|segment| format!("{segment}；"))
+        .unwrap_or_default();
+    match cause {
+        GrepGate::Files => format!(
+            "扫描范围过大：已枚举 {} 个文件（上限 {MAX_GREP_SCAN_FILES}）——路径 {path}；\
+             {masked}请缩小 path 到更具体子目录，或先用 glob 定位文件",
+            state.file_count
+        ),
+        GrepGate::Bytes => format!(
+            "扫描范围过大：累计已读 {:.1} MB（上限 {} MB）——路径 {path}；\
+             {masked}请缩小 path 或改用 glob 定位文件",
+            state.byte_count as f64 / 1_048_576.0,
+            MAX_GREP_SCAN_BYTES / 1_048_576
+        ),
+    }
+}
+
+/// 目录分支：自建 `read_dir` 递归 + `DirEntry::metadata` 有界枚举，逐条目过
+/// `.gitignore` 匹配链（祖先层 + 逐目录嵌套层，最深优先；`require_git=false` /
+/// `hidden=false` 落为「不探测 `.git`、不判 hidden」——点文件 / 点目录照扫，
+/// `.git` 只能靠 `.gitignore` 规则挡）。锚点自身不参与匹配（显式 ignored 目录
+/// 可进可扫），祖先 `.gitignore` 对其内子路径仍生效（L1）；锚点根 `.gitignore`
+/// 含 `*` 行时整份跳过（不建层、不提示）。
+///
+/// **扫描闸**：只数文件（目录不计数），`files > MAX_GREP_SCAN_FILES` 或
+/// `bytes > MAX_GREP_SCAN_BYTES` 任一先到即停并 `Err`（同一文件双跨 → 文件闸
+/// 胜出；拒绝面零内容读取）；被屏蔽条目不计数。**屏蔽回报**：有屏蔽就有结果
+/// 首部一行（≤[`MAX_GREP_MASKED_LIST`] 条、超出以 `...` 省略；根 `*` 全屏蔽
+/// 0 文件可扫时收敛一句），无屏蔽零首部。命中上限 [`MAX_GREP_RESULTS`] 与截断
+/// 留痕不变；不可读文件（二进制 / 非 UTF-8）静默跳过——目录扫描不因个别文件
+/// 中断（单文件显式指定的读取失败语义不弱化）。输出序为 `read_dir` 枚举序
+/// （OS 相关）。
 async fn grep_dir(dir: &str, matcher: &Regex, context: usize) -> Result<String, String> {
-    let base = dir.replace('\\', "/");
-    let full = format!("{}/**/*", base.trim_end_matches('/'));
-    let entries = glob::glob(&full).map_err(|e| format!("非法 glob 模式: {e}"))?;
+    let display_base = dir.replace('\\', "/");
+    let display_base = display_base.trim_end_matches('/');
+    let anchor_abs = match std::fs::canonicalize(dir) {
+        Ok(path) => path,
+        Err(_) => return Ok(hits_body(Vec::new(), matcher.as_str())),
+    };
+    let walk = walk_grep_dir(&anchor_abs, display_base);
+    if let Some(cause) = walk.gate {
+        return Err(gate_error(cause, display_base, &walk));
+    }
     let mut output: Vec<String> = Vec::new();
     let mut hit_count = 0usize;
     let mut truncated = false;
-    for entry in entries.flatten() {
-        if !entry.is_file() {
-            continue;
-        }
-        // 输出路径统一 `/` 分隔（glob 条目在 Windows 上为字面前缀 + `\` 拼接
-        // 段的混合形态；与 glob 工具的归一口径一致）
-        let display = entry.to_string_lossy().replace('\\', "/");
-        if let Ok(text) = tokio::fs::read_to_string(&entry).await {
+    for candidate in &walk.files {
+        if let Ok(text) = tokio::fs::read_to_string(&candidate.abs).await {
             let lines: Vec<&str> = text.lines().collect();
             let hits = match_line_indices(&lines, matcher);
             if hits.is_empty() {
@@ -233,14 +488,24 @@ async fn grep_dir(dir: &str, matcher: &Regex, context: usize) -> Result<String, 
             if kept > MAX_GREP_RESULTS {
                 truncated = true;
                 let fit = MAX_GREP_RESULTS - hit_count;
-                output.extend(render_file_hits(&display, &lines, &hits[..fit], context));
+                output.extend(render_file_hits(
+                    &candidate.display,
+                    &lines,
+                    &hits[..fit],
+                    context,
+                ));
                 break;
             }
             hit_count = kept;
-            output.extend(render_file_hits(&display, &lines, &hits, context));
+            output.extend(render_file_hits(&candidate.display, &lines, &hits, context));
         }
     }
-    let mut body = hits_body(output, matcher.as_str());
+    let mut body = String::new();
+    if let Some(header) = masked_header(&walk) {
+        body.push_str(&header);
+        body.push('\n');
+    }
+    body.push_str(&hits_body(output, matcher.as_str()));
     if truncated {
         body.push_str(&format!("\n（结果超过 {MAX_GREP_RESULTS} 条已截断）"));
     }

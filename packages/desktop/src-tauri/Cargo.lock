@@ -36,6 +36,7 @@ dependencies = [
  "foundation",
  "futures",
  "glob",
+ "ignore",
  "native_db",
  "orchestration",
  "regex",

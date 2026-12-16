@@ -1898,3 +1898,164 @@ fn check_problems仍crate内且根出口零随动() {
         );
     }
 }
+
+// ---------------------------------------------------------------------------
+// 本变更（AC-10）：crate 根导出面零随动 · `tools.rs` 公开面仅增两 `pub(crate)` 常量
+// ---------------------------------------------------------------------------
+
+/// 回归（AC-10）：`sdk/tools.rs` 的公开面（`pub fn` / `pub async fn` / `pub struct` /
+/// `pub enum`）零新增——本变更只增两处 `pub(crate) const` 扫描闸常量与纯私有辅助；
+/// `execute` / `input_path` / `cap_result` 三处既有签名逐字不变；`lib.rs` 的根导出与
+/// `mod` 声明零新增；`sdk/mod.rs` 测试挂载面零改动（增测随既有 `tools_test`）。
+#[test]
+fn 根导出面零随动且tools公开面仅增两扫描闸常量() {
+    let tools = include_str!("sdk/tools.rs");
+
+    // 公开面（列 0 顶层项；`impl` 内方法缩进，不在采集面）
+    let public_items: Vec<&str> = tools
+        .lines()
+        .filter(|line| {
+            line.starts_with("pub fn ")
+                || line.starts_with("pub async fn ")
+                || line.starts_with("pub struct ")
+                || line.starts_with("pub enum ")
+                || line.starts_with("pub trait ")
+                || line.starts_with("pub mod ")
+                || line.starts_with("pub type ")
+        })
+        .collect();
+    assert_eq!(
+        public_items,
+        vec![
+            "pub fn input_path<'a>(name: &str, input: &'a Value) -> Option<&'a str> {",
+            "pub async fn execute(root: &Path, name: &str, input: &Value) -> Result<String, String> {",
+        ],
+        "tools.rs 公开面逐字不变（零新增导出、签名锚定）：{public_items:?}"
+    );
+
+    let crate_items: Vec<&str> = tools
+        .lines()
+        .filter(|line| {
+            line.starts_with("pub(crate) const ")
+                || line.starts_with("pub(crate) fn ")
+                || line.starts_with("pub(crate) use ")
+                || line.starts_with("pub(crate) struct ")
+                || line.starts_with("pub(crate) enum ")
+        })
+        .collect();
+    assert_eq!(
+        crate_items,
+        vec![
+            "pub(crate) use crate::sdk::mount::{",
+            "pub(crate) const MAX_GREP_SCAN_FILES: usize = 10000;",
+            "pub(crate) const MAX_GREP_SCAN_BYTES: u64 = 50 * 1024 * 1024;",
+            "pub(crate) const MAX_RESULT_BYTES: usize = 50_000;",
+            "pub(crate) fn cap_result(text: String) -> String {",
+        ],
+        "crate 内面 = 既有三项 + 两扫描闸常量（新增恰两处）：{crate_items:?}"
+    );
+
+    // 既有签名可达：`cap_result` 函数指针类型锚、`input_path` 取值面不随动
+    let _: fn(String) -> String = crate::sdk::tools::cap_result;
+    let probe = serde_json::json!({ "path": "a.txt" });
+    assert_eq!(
+        crate::sdk::tools::input_path("grep", &probe),
+        Some("a.txt"),
+        "input_path 取值面不变"
+    );
+
+    let lib = include_str!("lib.rs");
+    let exports: Vec<&str> = lib
+        .lines()
+        .filter(|line| {
+            line.starts_with("pub use ")
+                || line.starts_with("pub enum ")
+                || line.starts_with("pub type ")
+                || line.starts_with("pub struct ")
+                || line.starts_with("pub fn ")
+        })
+        .collect();
+    assert_eq!(
+        exports,
+        vec![
+            "pub use compose::{compose_turn, tool_surface, ComposedTurn};",
+            "pub use model_catalog::{catalog, CatalogModel, CatalogProtocol, ModelCatalog};",
+            "pub use sdk::atomic::write_atomic;",
+            "pub use sdk::config::EngineConfig;",
+            "pub use sdk::log::{append_engine_log, init_engine_log, install_engine_panic_hook};",
+            "pub use sdk::model_spec::{parse_model_spec, ModelSpec, ModelSpecError};",
+            "pub use sdk::runner::MIN_OUTPUT_TOKENS;",
+            "pub use store_port::session_query;",
+            "pub use worker::KernelWorkerPort;",
+            "pub enum EngineKind {",
+            "pub type ResumeTranscript =",
+            "pub struct EngineFacade {",
+        ],
+        "crate 根导出面零新增：{exports:?}"
+    );
+
+    let modules: Vec<&str> = lib
+        .lines()
+        .filter(|line| {
+            line.starts_with("mod ")
+                || line.starts_with("pub mod ")
+                || line.starts_with("pub(crate) mod ")
+        })
+        .collect();
+    assert_eq!(
+        modules,
+        vec![
+            "mod archi_knowledge;",
+            "mod compose;",
+            "mod config_knowledge;",
+            "mod model_catalog;",
+            "mod sdk;",
+            "mod store_port;",
+            "mod worker;",
+            "mod lib_test;",
+            "mod model_catalog_test;",
+            "mod archi_knowledge_test;",
+            "mod config_knowledge_test;",
+            "pub(crate) mod ask_scripted_provider;",
+        ],
+        "lib.rs 未新增 mod 声明：{modules:?}"
+    );
+
+    let sdk_mod = include_str!("sdk/mod.rs");
+    let test_mounts: Vec<&str> = sdk_mod
+        .lines()
+        .filter(|line| line.starts_with("mod ") && line.ends_with("_test;"))
+        .collect();
+    assert_eq!(
+        test_mounts,
+        vec![
+            "mod archi_drift_view_test;",
+            "mod archi_tool_test;",
+            "mod atomic_test;",
+            "mod bash_test;",
+            "mod blocks_test;",
+            "mod compact_test;",
+            "mod config_propose_test;",
+            "mod config_test;",
+            "mod context_test;",
+            "mod db_tool_test;",
+            "mod effort_test;",
+            "mod explore_note_test;",
+            "mod log_test;",
+            "mod loop_test;",
+            "mod model_spec_test;",
+            "mod mount_test;",
+            "mod normalize_test;",
+            "mod policy_test;",
+            "mod preamble_test;",
+            "mod preclose_test;",
+            "mod reasoning_test;",
+            "mod resume_test;",
+            "mod runner_test;",
+            "mod sandbox_test;",
+            "mod tools_test;",
+            "mod web_search_test;",
+        ],
+        "sdk/mod.rs 测试挂载面零改动（本批增测随既有 tools_test）：{test_mounts:?}"
+    );
+}

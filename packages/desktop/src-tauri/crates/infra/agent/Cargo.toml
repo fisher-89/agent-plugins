@@ -22,6 +22,8 @@ tokio = { workspace = true, features = ["process", "io-util", "rt", "macros", "t
 rig = { workspace = true }
 regex = { workspace = true }
 glob = { workspace = true }
+# grep 目录分支的 `.gitignore` 匹配链（只用 `gitignore` 模块，不用 `WalkBuilder` 整包）
+ignore = { workspace = true }
 futures = { workspace = true }
 
 [dev-dependencies]

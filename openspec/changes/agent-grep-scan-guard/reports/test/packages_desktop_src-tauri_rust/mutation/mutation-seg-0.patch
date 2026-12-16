@@ -1,0 +1,2573 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index dc13a9f7cc21..a4518c70139f 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -36,6 +36,7 @@ dependencies = [
+  "foundation",
+  "futures",
+  "glob",
++ "ignore",
+  "native_db",
+  "orchestration",
+  "regex",
+diff --git a/crates/infra/agent/Cargo.toml b/crates/infra/agent/Cargo.toml
+index 6c5c2c2738bb..4f9d1d1cdb3b 100644
+--- a/crates/infra/agent/Cargo.toml
++++ b/crates/infra/agent/Cargo.toml
+@@ -22,6 +22,8 @@ tokio = { workspace = true, features = ["process", "io-util", "rt", "macros", "t
+ rig = { workspace = true }
+ regex = { workspace = true }
+ glob = { workspace = true }
++# grep 目录分支的 `.gitignore` 匹配链（只用 `gitignore` 模块，不用 `WalkBuilder` 整包）
++ignore = { workspace = true }
+ futures = { workspace = true }
+ 
+ [dev-dependencies]
+diff --git a/crates/infra/agent/src/lib_test.rs b/crates/infra/agent/src/lib_test.rs
+index 0fe6bc4ec1ca..6097cf031f5c 100644
+--- a/crates/infra/agent/src/lib_test.rs
++++ b/crates/infra/agent/src/lib_test.rs
+@@ -1898,3 +1898,164 @@ fn check_problems仍crate内且根出口零随动() {
+         );
+     }
+ }
++
++// ---------------------------------------------------------------------------
++// 本变更（AC-10）：crate 根导出面零随动 · `tools.rs` 公开面仅增两 `pub(crate)` 常量
++// ---------------------------------------------------------------------------
++
++/// 回归（AC-10）：`sdk/tools.rs` 的公开面（`pub fn` / `pub async fn` / `pub struct` /
++/// `pub enum`）零新增——本变更只增两处 `pub(crate) const` 扫描闸常量与纯私有辅助；
++/// `execute` / `input_path` / `cap_result` 三处既有签名逐字不变；`lib.rs` 的根导出与
++/// `mod` 声明零新增；`sdk/mod.rs` 测试挂载面零改动（增测随既有 `tools_test`）。
++#[test]
++fn 根导出面零随动且tools公开面仅增两扫描闸常量() {
++    let tools = include_str!("sdk/tools.rs");
++
++    // 公开面（列 0 顶层项；`impl` 内方法缩进，不在采集面）
++    let public_items: Vec<&str> = tools
++        .lines()
++        .filter(|line| {
++            line.starts_with("pub fn ")
++                || line.starts_with("pub async fn ")
++                || line.starts_with("pub struct ")
++                || line.starts_with("pub enum ")
++                || line.starts_with("pub trait ")
++                || line.starts_with("pub mod ")
++                || line.starts_with("pub type ")
++        })
++        .collect();
++    assert_eq!(
++        public_items,
++        vec![
++            "pub fn input_path<'a>(name: &str, input: &'a Value) -> Option<&'a str> {",
++            "pub async fn execute(root: &Path, name: &str, input: &Value) -> Result<String, String> {",
++        ],
++        "tools.rs 公开面逐字不变（零新增导出、签名锚定）：{public_items:?}"
++    );
++
++    let crate_items: Vec<&str> = tools
++        .lines()
++        .filter(|line| {
++            line.starts_with("pub(crate) const ")
++                || line.starts_with("pub(crate) fn ")
++                || line.starts_with("pub(crate) use ")
++                || line.starts_with("pub(crate) struct ")
++                || line.starts_with("pub(crate) enum ")
++        })
++        .collect();
++    assert_eq!(
++        crate_items,
++        vec![
++            "pub(crate) use crate::sdk::mount::{",
++            "pub(crate) const MAX_GREP_SCAN_FILES: usize = 10000;",
++            "pub(crate) const MAX_GREP_SCAN_BYTES: u64 = 50 * 1024 * 1024;",
++            "pub(crate) const MAX_RESULT_BYTES: usize = 50_000;",
++            "pub(crate) fn cap_result(text: String) -> String {",
++        ],
++        "crate 内面 = 既有三项 + 两扫描闸常量（新增恰两处）：{crate_items:?}"
++    );
++
++    // 既有签名可达：`cap_result` 函数指针类型锚、`input_path` 取值面不随动
++    let _: fn(String) -> String = crate::sdk::tools::cap_result;
++    let probe = serde_json::json!({ "path": "a.txt" });
++    assert_eq!(
++        crate::sdk::tools::input_path("grep", &probe),
++        Some("a.txt"),
++        "input_path 取值面不变"
++    );
++
++    let lib = include_str!("lib.rs");
++    let exports: Vec<&str> = lib
++        .lines()
++        .filter(|line| {
++            line.starts_with("pub use ")
++                || line.starts_with("pub enum ")
++                || line.starts_with("pub type ")
++                || line.starts_with("pub struct ")
++                || line.starts_with("pub fn ")
++        })
++        .collect();
++    assert_eq!(
++        exports,
++        vec![
++            "pub use compose::{compose_turn, tool_surface, ComposedTurn};",
++            "pub use model_catalog::{catalog, CatalogModel, CatalogProtocol, ModelCatalog};",
++            "pub use sdk::atomic::write_atomic;",
++            "pub use sdk::config::EngineConfig;",
++            "pub use sdk::log::{append_engine_log, init_engine_log, install_engine_panic_hook};",
++            "pub use sdk::model_spec::{parse_model_spec, ModelSpec, ModelSpecError};",
++            "pub use sdk::runner::MIN_OUTPUT_TOKENS;",
++            "pub use store_port::session_query;",
++            "pub use worker::KernelWorkerPort;",
++            "pub enum EngineKind {",
++            "pub type ResumeTranscript =",
++            "pub struct EngineFacade {",
++        ],
++        "crate 根导出面零新增：{exports:?}"
++    );
++
++    let modules: Vec<&str> = lib
++        .lines()
++        .filter(|line| {
++            line.starts_with("mod ")
++                || line.starts_with("pub mod ")
++                || line.starts_with("pub(crate) mod ")
++        })
++        .collect();
++    assert_eq!(
++        modules,
++        vec![
++            "mod archi_knowledge;",
++            "mod compose;",
++            "mod config_knowledge;",
++            "mod model_catalog;",
++            "mod sdk;",
++            "mod store_port;",
++            "mod worker;",
++            "mod lib_test;",
++            "mod model_catalog_test;",
++            "mod archi_knowledge_test;",
++            "mod config_knowledge_test;",
++            "pub(crate) mod ask_scripted_provider;",
++        ],
++        "lib.rs 未新增 mod 声明：{modules:?}"
++    );
++
++    let sdk_mod = include_str!("sdk/mod.rs");
++    let test_mounts: Vec<&str> = sdk_mod
++        .lines()
++        .filter(|line| line.starts_with("mod ") && line.ends_with("_test;"))
++        .collect();
++    assert_eq!(
++        test_mounts,
++        vec![
++            "mod archi_drift_view_test;",
++            "mod archi_tool_test;",
++            "mod atomic_test;",
++            "mod bash_test;",
++            "mod blocks_test;",
++            "mod compact_test;",
++            "mod config_propose_test;",
++            "mod config_test;",
++            "mod context_test;",
++            "mod db_tool_test;",
++            "mod effort_test;",
++            "mod explore_note_test;",
++            "mod log_test;",
++            "mod loop_test;",
++            "mod model_spec_test;",
++            "mod mount_test;",
++            "mod normalize_test;",
++            "mod policy_test;",
++            "mod preamble_test;",
++            "mod preclose_test;",
++            "mod reasoning_test;",
++            "mod resume_test;",
++            "mod runner_test;",
++            "mod sandbox_test;",
++            "mod tools_test;",
++            "mod web_search_test;",
++        ],
++        "sdk/mod.rs 测试挂载面零改动（本批增测随既有 tools_test）：{test_mounts:?}"
++    );
++}
+diff --git a/crates/infra/agent/src/sdk/tools.rs b/crates/infra/agent/src/sdk/tools.rs
+index f937bdf6ad1e..947f861af249 100644
+--- a/crates/infra/agent/src/sdk/tools.rs
++++ b/crates/infra/agent/src/sdk/tools.rs
+@@ -1,5 +1,9 @@
+-use std::path::Path;
++use std::collections::BTreeSet;
++use std::path::{Path, PathBuf};
+ 
++// `Match` 定义在 crate 根（`ignore::gitignore` 只导出 `Gitignore*`）
++use ignore::gitignore::{Gitignore, GitignoreBuilder};
++use ignore::Match;
+ use regex::Regex;
+ use serde_json::Value;
+ 
+@@ -18,6 +22,20 @@ const MAX_GLOB_RESULTS: usize = 200;
+ /// grep 目录递归单次命中上限（同 glob 截断口径，防大目录扫描灌爆上下文）。
+ const MAX_GREP_RESULTS: usize = 200;
+ 
++/// grep 目录分支扫描闸：单次枚举的文件数上限（只数文件，目录不计数）。
++///
++/// 与 [`MAX_GREP_SCAN_BYTES`] 任一先到即停（同一文件双跨时文件闸胜出），
++/// 越闸返回 `Err` 且拒绝面零内容读取；被 `.gitignore` 屏蔽的条目先跳过、
++/// 不计数。
++pub(crate) const MAX_GREP_SCAN_FILES: usize = 10000;
++
++/// grep 目录分支扫描闸：单次枚举的累计字节上限（`DirEntry::metadata().len()`
++/// 累加，50MB）。
++pub(crate) const MAX_GREP_SCAN_BYTES: u64 = 50 * 1024 * 1024;
++
++/// grep 结果首部屏蔽清单的条数上限（超出以 `...` 省略，不写总数）。
++const MAX_GREP_MASKED_LIST: usize = 20;
++
+ /// read 单次读取行数上限（缺省与显式 limit 同上限）：截断尾部留痕，offset
+ /// 翻页取回后续窗口。
+ const MAX_READ_LINES: usize = 2000;
+@@ -171,8 +189,9 @@ async fn read(input: &Value) -> Result<String, String> {
+ }
+ 
+ /// grep：行级正则匹配（regex 语法，非法正则 `Err`），命中行以
+-/// `路径:行号: 内容` 输出。path 为文件时单文件匹配；为目录时递归扫描其下
+-/// 文件（不可读文件跳过、命中上限截断留痕）——目录入参曾以「读取失败:
++/// `路径:行号: 内容` 输出。path 为文件时单文件匹配（无屏蔽层、无扫描闸、无
++/// 屏蔽清单首部）；为目录时递归扫描其下文件（`.gitignore` 链屏蔽、双阈值扫描
++/// 闸、不可读文件跳过、命中上限截断留痕）——目录入参曾以「读取失败:
+ /// 拒绝访问 (os error 5)」形态误导为权限拒绝，递归分支即该形态的正解。
+ /// metadata 失败（缺失路径）回落单文件分支，保留显式读取错误语义。
+ async fn grep(input: &Value) -> Result<String, String> {
+@@ -205,25 +224,261 @@ async fn grep(input: &Value) -> Result<String, String> {
+     ))
+ }
+ 
+-/// 目录递归分支：`{dir}/**/*` 枚举（glob 字典序，与 glob 工具同 crate 同
+-/// 姿态），仅文件参与匹配；不可读文件（二进制 / 非 UTF-8）静默跳过——
+-/// 目录扫描不因个别文件中断（单文件显式指定的读取失败语义不弱化）。命中
+-/// 上限以命中行数计，超限截断留痕（末文件仅保留未溢出的前段命中）。
++/// 枚举阶段产物：通过的候选文件（行序 = 枚举序）、屏蔽清单、`*` 屏蔽标记与
++/// 闸门计数（含越闸那一个文件；`gate` 为 `Some` 即拒绝面）。
++#[derive(Default)]
++struct GrepWalk {
++    files: Vec<GrepCandidate>,
++    masked: BTreeSet<String>,
++    star_masked: bool,
++    file_count: usize,
++    byte_count: u64,
++    gate: Option<GrepGate>,
++}
++
++/// 待扫描文件：`abs` 供读取（与匹配链同源 canonical 路径），`display` 供输出
++/// 行（`{display_base}/{锚点相对路径}`）。
++struct GrepCandidate {
++    abs: PathBuf,
++    display: String,
++}
++
++/// 先到的闸：同一文件同时跨两闸时文件闸胜出（判定序固定）。
++#[derive(Clone, Copy)]
++enum GrepGate {
++    Files,
++    Bytes,
++}
++
++/// 有界目录枚举 + `.gitignore` 屏蔽 + 双阈值扫描闸（同步：候选有界，内容读取
++/// 留给异步阶段）。
++fn walk_grep_dir(anchor_abs: &Path, display_base: &str) -> GrepWalk {
++    let mut state = GrepWalk::default();
++    let mut chain = ancestor_layers(anchor_abs);
++    walk_dir(anchor_abs, "", display_base, true, &mut chain, &mut state);
++    state
++}
++
++/// 同步递归枚举：入栈本目录 `.gitignore` 层（若有）、逐条目过匹配链（屏蔽即
++/// 记清单并跳过，不计数、不下降），文件过双闸后入候选；闸停置 `gate` 逐层回退。
++fn walk_dir(
++    dir_abs: &Path,
++    rel: &str,
++    display_base: &str,
++    is_anchor: bool,
++    chain: &mut Vec<Gitignore>,
++    state: &mut GrepWalk,
++) {
++    let pushed = match build_gitignore_layer(dir_abs, is_anchor) {
++        Some(layer) => {
++            chain.push(layer);
++            true
++        }
++        None => false,
++    };
++    let entries = match std::fs::read_dir(dir_abs) {
++        Ok(entries) => entries,
++        Err(_) => {
++            // 目录扫描不因个别子树不可读而中断
++            if pushed {
++                chain.pop();
++            }
++            return;
++        }
++    };
++    for entry in entries {
++        if state.gate.is_some() {
++            break;
++        }
++        let Ok(entry) = entry else {
++            continue;
++        };
++        let name = entry.file_name().to_string_lossy().into_owned();
++        let rel_child = if rel.is_empty() {
++            name.clone()
++        } else {
++            format!("{rel}/{name}")
++        };
++        let abs_child = dir_abs.join(&name);
++        // `DirEntry::metadata` 不跟随符号链接：符号链接既非文件也非目录 → 跳过
++        let meta = match entry.metadata() {
++            Ok(meta) => meta,
++            Err(_) => continue,
++        };
++        let is_dir = meta.is_dir();
++        if !is_dir && !meta.is_file() {
++            continue;
++        }
++        if let Some(is_star) = match_mask(chain, &abs_child, is_dir) {
++            let masked_rel = if is_dir {
++                format!("{rel_child}/")
++            } else {
++                rel_child.clone()
++            };
++            state.masked.insert(masked_rel);
++            state.star_masked |= is_star;
++            continue;
++        }
++        if is_dir {
++            walk_dir(&abs_child, &rel_child, display_base, false, chain, state);
++            continue;
++        }
++        state.file_count += 1;
++        if state.file_count > MAX_GREP_SCAN_FILES {
++            state.gate = Some(GrepGate::Files);
++            break;
++        }
++        state.byte_count += meta.len();
++        if state.byte_count > MAX_GREP_SCAN_BYTES {
++            state.gate = Some(GrepGate::Bytes);
++            break;
++        }
++        state.files.push(GrepCandidate {
++            abs: abs_child,
++            display: format!("{display_base}/{rel_child}"),
++        });
++    }
++    if pushed {
++        chain.pop();
++    }
++}
++
++/// 祖先 `.gitignore` 层（锚点父目录 → 文件系统根，浅在前）：祖先层的 `*` 不作
++/// 豁免（L1 下锚点内子路径仍被祖先规则拦），且只作用于锚点**内**子路径。
++fn ancestor_layers(anchor_abs: &Path) -> Vec<Gitignore> {
++    let mut dirs: Vec<&Path> = Vec::new();
++    let mut cursor = anchor_abs.parent();
++    while let Some(dir) = cursor {
++        dirs.push(dir);
++        cursor = dir.parent();
++    }
++    dirs.into_iter()
++        .rev()
++        .filter_map(|dir| build_gitignore_layer(dir, false))
++        .collect()
++}
++
++/// 构建一层 `.gitignore` 匹配：目录无 `.gitignore` 文件 → `None`；锚点根含 `*`
++/// 规则 → 整份跳过（`None`，不记标记、不提示）；`add` / `build` 的 IO 与解析
++/// 错误静默忽略（部分规则仍生效）。
++fn build_gitignore_layer(dir: &Path, is_anchor: bool) -> Option<Gitignore> {
++    let gitignore = dir.join(".gitignore");
++    if !gitignore.is_file() {
++        return None;
++    }
++    if is_anchor && has_star_rule(&gitignore) {
++        return None;
++    }
++    let mut builder = GitignoreBuilder::new(dir);
++    builder.add(&gitignore);
++    builder.build().ok()
++}
++
++/// `.gitignore` 是否有一条 trim 后为 `*` 的规则（锚点根豁免的判据）。
++fn has_star_rule(gitignore: &Path) -> bool {
++    std::fs::read_to_string(gitignore)
++        .map(|text| text.lines().any(|line| line.trim() == "*"))
++        .unwrap_or(false)
++}
++
++/// 匹配链判定（最深优先）：`Ignore` → 屏蔽并回报是否 `*` 规则；`Whitelist` →
++/// 可见且停（更深层否定胜出）；层尽 → 可见。
++fn match_mask(chain: &[Gitignore], abs: &Path, is_dir: bool) -> Option<bool> {
++    for layer in chain.iter().rev() {
++        match layer.matched(abs, is_dir) {
++            Match::Ignore(glob) => return Some(glob.original().trim() == "*"),
++            Match::Whitelist(_) => return None,
++            Match::None => {}
++        }
++    }
++    None
++}
++
++/// 屏蔽清单渲染：≤[`MAX_GREP_MASKED_LIST`] 条带计数，超出只列前 20 条 + `...`
++/// （不写总数）；零屏蔽 `None`。
++fn masked_segment(masked: &BTreeSet<String>) -> Option<String> {
++    let count = masked.len();
++    if count == 0 {
++        return None;
++    }
++    if count <= MAX_GREP_MASKED_LIST {
++        let list: Vec<&str> = masked.iter().map(String::as_str).collect();
++        return Some(format!(
++            "已按 .gitignore 屏蔽 {count} 个路径：{}",
++            list.join("、")
++        ));
++    }
++    let list: Vec<&str> = masked
++        .iter()
++        .take(MAX_GREP_MASKED_LIST)
++        .map(String::as_str)
++        .collect();
++    Some(format!("已按 .gitignore 屏蔽：{}、...", list.join("、")))
++}
++
++/// 结果首部屏蔽行：根 `*` 全屏蔽（0 文件可扫）收敛一句，否则按屏蔽清单渲染；
++/// 无屏蔽零首部。
++fn masked_header(state: &GrepWalk) -> Option<String> {
++    if state.files.is_empty() && state.star_masked {
++        return Some(
++            "（锚点内 .gitignore 全屏蔽：规则 *，0 文件可扫——可显式指定文件路径，或用 ls / read 查看 .gitignore）"
++                .to_owned(),
++        );
++    }
++    masked_segment(&state.masked).map(|segment| format!("（{segment}）"))
++}
++
++/// 闸门 `Err` 文案：计数句 + 阈值 + 路径 + 屏蔽段（若有）+ 指路句。
++fn gate_error(cause: GrepGate, path: &str, state: &GrepWalk) -> String {
++    let masked = masked_segment(&state.masked)
++        .map(|segment| format!("{segment}；"))
++        .unwrap_or_default();
++    match cause {
++        GrepGate::Files => format!(
++            "扫描范围过大：已枚举 {} 个文件（上限 {MAX_GREP_SCAN_FILES}）——路径 {path}；\
++             {masked}请缩小 path 到更具体子目录，或先用 glob 定位文件",
++            state.file_count
++        ),
++        GrepGate::Bytes => format!(
++            "扫描范围过大：累计已读 {:.1} MB（上限 {} MB）——路径 {path}；\
++             {masked}请缩小 path 或改用 glob 定位文件",
++            state.byte_count as f64 / 1_048_576.0,
++            MAX_GREP_SCAN_BYTES / 1_048_576
++        ),
++    }
++}
++
++/// 目录分支：自建 `read_dir` 递归 + `DirEntry::metadata` 有界枚举，逐条目过
++/// `.gitignore` 匹配链（祖先层 + 逐目录嵌套层，最深优先；`require_git=false` /
++/// `hidden=false` 落为「不探测 `.git`、不判 hidden」——点文件 / 点目录照扫，
++/// `.git` 只能靠 `.gitignore` 规则挡）。锚点自身不参与匹配（显式 ignored 目录
++/// 可进可扫），祖先 `.gitignore` 对其内子路径仍生效（L1）；锚点根 `.gitignore`
++/// 含 `*` 行时整份跳过（不建层、不提示）。
++///
++/// **扫描闸**：只数文件（目录不计数），`files > MAX_GREP_SCAN_FILES` 或
++/// `bytes > MAX_GREP_SCAN_BYTES` 任一先到即停并 `Err`（同一文件双跨 → 文件闸
++/// 胜出；拒绝面零内容读取）；被屏蔽条目不计数。**屏蔽回报**：有屏蔽就有结果
++/// 首部一行（≤[`MAX_GREP_MASKED_LIST`] 条、超出以 `...` 省略；根 `*` 全屏蔽
++/// 0 文件可扫时收敛一句），无屏蔽零首部。命中上限 [`MAX_GREP_RESULTS`] 与截断
++/// 留痕不变；不可读文件（二进制 / 非 UTF-8）静默跳过——目录扫描不因个别文件
++/// 中断（单文件显式指定的读取失败语义不弱化）。输出序为 `read_dir` 枚举序
++/// （OS 相关）。
+ async fn grep_dir(dir: &str, matcher: &Regex, context: usize) -> Result<String, String> {
+-    let base = dir.replace('\\', "/");
+-    let full = format!("{}/**/*", base.trim_end_matches('/'));
+-    let entries = glob::glob(&full).map_err(|e| format!("非法 glob 模式: {e}"))?;
++    let display_base = dir.replace('\\', "/");
++    let display_base = display_base.trim_end_matches('/');
++    let anchor_abs = match std::fs::canonicalize(dir) {
++        Ok(path) => path,
++        Err(_) => return Ok(hits_body(Vec::new(), matcher.as_str())),
++    };
++    let walk = walk_grep_dir(&anchor_abs, display_base);
++    if let Some(cause) = walk.gate {
++        return Err(gate_error(cause, display_base, &walk));
++    }
+     let mut output: Vec<String> = Vec::new();
+     let mut hit_count = 0usize;
+     let mut truncated = false;
+-    for entry in entries.flatten() {
+-        if !entry.is_file() {
+-            continue;
+-        }
+-        // 输出路径统一 `/` 分隔（glob 条目在 Windows 上为字面前缀 + `\` 拼接
+-        // 段的混合形态；与 glob 工具的归一口径一致）
+-        let display = entry.to_string_lossy().replace('\\', "/");
+-        if let Ok(text) = tokio::fs::read_to_string(&entry).await {
++    for candidate in &walk.files {
++        if let Ok(text) = tokio::fs::read_to_string(&candidate.abs).await {
+             let lines: Vec<&str> = text.lines().collect();
+             let hits = match_line_indices(&lines, matcher);
+             if hits.is_empty() {
+@@ -233,14 +488,24 @@ async fn grep_dir(dir: &str, matcher: &Regex, context: usize) -> Result<String,
+             if kept > MAX_GREP_RESULTS {
+                 truncated = true;
+                 let fit = MAX_GREP_RESULTS - hit_count;
+-                output.extend(render_file_hits(&display, &lines, &hits[..fit], context));
++                output.extend(render_file_hits(
++                    &candidate.display,
++                    &lines,
++                    &hits[..fit],
++                    context,
++                ));
+                 break;
+             }
+             hit_count = kept;
+-            output.extend(render_file_hits(&display, &lines, &hits, context));
++            output.extend(render_file_hits(&candidate.display, &lines, &hits, context));
+         }
+     }
+-    let mut body = hits_body(output, matcher.as_str());
++    let mut body = String::new();
++    if let Some(header) = masked_header(&walk) {
++        body.push_str(&header);
++        body.push('\n');
++    }
++    body.push_str(&hits_body(output, matcher.as_str()));
+     if truncated {
+         body.push_str(&format!("\n（结果超过 {MAX_GREP_RESULTS} 条已截断）"));
+     }
+diff --git a/crates/infra/agent/src/sdk/tools_test.rs b/crates/infra/agent/src/sdk/tools_test.rs
+index 17f195f3b085..eed1147480b3 100644
+--- a/crates/infra/agent/src/sdk/tools_test.rs
++++ b/crates/infra/agent/src/sdk/tools_test.rs
+@@ -2775,3 +2775,2021 @@ fn tools再导出五新名且五旧名零命中() {
+         );
+     }
+ }
++
++// ===========================================================================
++// 本变更：grep 目录分支的有界枚举 / `.gitignore` 屏蔽链 / 双阈值扫描闸
++//
++// 全部目录分支行为经 `execute(root, "grep", input)` 分发观测：`grep_dir` 与九个
++// 辅助函数均私有，`GrepWalk` / `GrepCandidate` / `GrepGate` 不导出。夹具一律真实
++// 落盘（无 fs 替身）：文件海用 0 字节空文件，阈值级大文件用 `File::set_len` 稀疏
++// 文件（只提供 `metadata().len()` 读数）。`read_dir` 枚举序 OS 相关，故全部断言
++// 只用 `contains` / 行数计数 / 逐行集合，不按输出序、不用顺序相关夹具。
++// ===========================================================================
++
++/// 各用例统一的命中探针串。
++const NEEDLE: &str = "NEEDLE";
++
++/// 路径归一为 `/` 分隔（目录分支 `display_base` 与命中行同口径）。
++fn flat_path(path: &Path) -> String {
++    path.to_string_lossy().replace('\\', "/")
++}
++
++/// 稀疏文件：只落 `metadata().len()` 读数，不写真字节。
++fn sparse_file(path: &Path, len: u64) {
++    if let Some(parent) = path.parent() {
++        std::fs::create_dir_all(parent).expect("创建稀疏文件父目录失败");
++    }
++    let file = std::fs::File::create(path).expect("创建稀疏文件失败");
++    file.set_len(len).expect("设置稀疏文件长度失败");
++}
++
++/// 在 `dir` 下落编号 `from..to` 的 0 字节空文件（文件闸夹具）。
++fn bulk_empty_files(dir: &Path, from: usize, to: usize) {
++    std::fs::create_dir_all(dir).expect("创建批量目录失败");
++    for index in from..to {
++        std::fs::File::create(dir.join(format!("f{index:05}.txt"))).expect("创建空文件失败");
++    }
++}
++
++/// 在 `dir` 下落 `count` 个 1 MB 稀疏文件（字节闸夹具）。
++fn bulk_megabyte_files(dir: &Path, count: usize) {
++    std::fs::create_dir_all(dir).expect("创建批量目录失败");
++    for index in 0..count {
++        sparse_file(&dir.join(format!("m{index:05}.bin")), 1_048_576);
++    }
++}
++
++/// 目录分支执行入口（pattern 固定为 [`NEEDLE`]）。
++async fn grep_dir_of(root: &Path, target: &Path) -> Result<String, String> {
++    execute(root, "grep", &json!({ "path": target, "pattern": NEEDLE })).await
++}
++
++/// 屏蔽首部行逐字构造（`n ∈ 1..=20` 形态）。
++fn mask_header(entries: &[&str]) -> String {
++    format!(
++        "（已按 .gitignore 屏蔽 {} 个路径：{}）",
++        entries.len(),
++        entries.join("、")
++    )
++}
++
++/// grep 目录分支区域（`struct GrepWalk` 至 `fn hits_body` 之间）：私有结构、九个
++/// 辅助与重写后的 `grep_dir` 全在其中。
++fn grep_dir_region(source: &str) -> &str {
++    let start = source.find("struct GrepWalk").expect("GrepWalk 定义在案");
++    let end = source.find("fn hits_body(").expect("hits_body 定义在案");
++    &source[start..end]
++}
++
++/// 尽力创建文件符号链接（无权限平台返回 false，用例据此降级该半断言）。
++fn try_symlink_file(target: &Path, link: &Path) -> bool {
++    #[cfg(unix)]
++    {
++        std::os::unix::fs::symlink(target, link).is_ok()
++    }
++    #[cfg(windows)]
++    {
++        std::os::windows::fs::symlink_file(target, link).is_ok()
++    }
++    #[cfg(not(any(unix, windows)))]
++    {
++        let _ = (target, link);
++        false
++    }
++}
++
++/// 尽力创建目录符号链接（无权限平台返回 false）。
++fn try_symlink_dir(target: &Path, link: &Path) -> bool {
++    #[cfg(unix)]
++    {
++        std::os::unix::fs::symlink(target, link).is_ok()
++    }
++    #[cfg(windows)]
++    {
++        std::os::windows::fs::symlink_dir(target, link).is_ok()
++    }
++    #[cfg(not(any(unix, windows)))]
++    {
++        let _ = (target, link);
++        false
++    }
++}
++
++// ---------------------------------------------------------------------------
++// 常量真值与源码定义行（`design.md` 公共函数 / API 两行）
++// ---------------------------------------------------------------------------
++
++#[test]
++fn 扫描闸两常量真值与源码定义行锚定() {
++    let files: usize = crate::sdk::tools::MAX_GREP_SCAN_FILES;
++    let bytes: u64 = crate::sdk::tools::MAX_GREP_SCAN_BYTES;
++    assert_eq!(files, 10_000, "文件闸上限 10000");
++    assert_eq!(bytes, 50 * 1024 * 1024, "字节闸上限 50MB（1024² 基数）");
++    assert_eq!(bytes, 52_428_800, "50MB 的字面读数");
++
++    let source = source_of("src/sdk/tools.rs");
++    let results = "const MAX_GREP_RESULTS: usize = 200;";
++    let scan_files = "pub(crate) const MAX_GREP_SCAN_FILES: usize = 10000;";
++    let scan_bytes = "pub(crate) const MAX_GREP_SCAN_BYTES: u64 = 50 * 1024 * 1024;";
++    let result_bytes = "pub(crate) const MAX_RESULT_BYTES: usize = 50_000;";
++    for line in [results, scan_files, scan_bytes, result_bytes] {
++        assert_eq!(
++            source.matches(line).count(),
++            1,
++            "定义行恰一处且逐字（含 pub(crate) 可见性）：{line}"
++        );
++    }
++    let results_at = source.find(results).expect("MAX_GREP_RESULTS 定义在案");
++    let scan_at = source
++        .find(scan_files)
++        .expect("MAX_GREP_SCAN_FILES 定义在案");
++    assert!(
++        results_at < scan_at,
++        "两扫描闸常量位于 MAX_GREP_RESULTS 之后"
++    );
++}
++
++// ---------------------------------------------------------------------------
++// 目录分支走法（源码自证 · AC-3）
++// ---------------------------------------------------------------------------
++
++#[test]
++fn 目录分支走法零glob零walkbuilder且枚举区零内容读取() {
++    let source = source_of("src/sdk/tools.rs");
++    assert_eq!(
++        source.matches("glob::glob(").count(),
++        1,
++        "全文件 `glob::glob(` 恰一处（glob 工具内），grep 目录分支零枚举命中"
++    );
++
++    let region = grep_dir_region(&source);
++    assert!(
++        !region.contains("glob::glob"),
++        "grep 目录分支不再用 glob 枚举"
++    );
++    assert!(
++        !region.contains("WalkBuilder"),
++        "不用 ignore::WalkBuilder 整包"
++    );
++    assert!(!region.contains("ignore::Walk"), "不用 ignore 的 Walk 整包");
++    assert!(
++        region.contains("std::fs::read_dir("),
++        "目录枚举走 read_dir 递归"
++    );
++    assert!(
++        region.contains("entry.metadata()"),
++        "条目走 DirEntry::metadata"
++    );
++    assert!(
++        source.contains("use ignore::gitignore::{Gitignore, GitignoreBuilder};"),
++        "gitignore 模块引用在场"
++    );
++    assert!(source.contains("use ignore::Match;"), "Match 引用在场");
++    assert!(
++        region.contains("Match::Ignore(") && region.contains("Match::Whitelist("),
++        "匹配链三态（Ignore / Whitelist / None）在场"
++    );
++
++    let walk_start = region
++        .find("fn walk_grep_dir(")
++        .expect("walk_grep_dir 在案");
++    let walk_end = region
++        .find("fn ancestor_layers(")
++        .expect("ancestor_layers 在案");
++    assert!(
++        !region[walk_start..walk_end].contains("read_to_string"),
++        "枚举阶段（walk_grep_dir / walk_dir）零内容读取"
++    );
++    let gate_start = region.find("fn gate_error(").expect("gate_error 在案");
++    let grep_dir_start = region.find("async fn grep_dir(").expect("grep_dir 在案");
++    assert!(
++        !region[gate_start..grep_dir_start].contains("read_to_string"),
++        "闸文案区（gate_error）零内容读取"
++    );
++
++    let body = &region[grep_dir_start..];
++    let gate_at = body
++        .find("if let Some(cause) = walk.gate")
++        .expect("闸早退在案");
++    let read_at = body.find("read_to_string").expect("内容读取在案");
++    assert!(
++        gate_at < read_at,
++        "越闸早退位于内容读取循环之前（源码位置序）"
++    );
++
++    assert!(
++        source.contains(
++            "async fn grep_dir(dir: &str, matcher: &Regex, context: usize) -> Result<String, String> {"
++        ),
++        "grep_dir 签名逐字不变"
++    );
++}
++
++// ---------------------------------------------------------------------------
++// 目录分支正常面：空目录 / 仅目录 / 符号链接
++// ---------------------------------------------------------------------------
++
++#[tokio::test]
++async fn 空目录与仅目录零文件均返回无匹配行() {
++    let dir = tempdir("grep-empty-dir");
++    let root = root_of(&dir);
++    let empty = root.join("empty");
++    std::fs::create_dir_all(&empty).expect("创建空目录失败");
++    let nested = root.join("nested");
++    std::fs::create_dir_all(nested.join("a/b/c")).expect("创建嵌套空目录失败");
++
++    for target in [&empty, &nested] {
++        let output = grep_dir_of(&root, target).await.expect("空目录非 Err");
++        assert_eq!(
++            output,
++            format!("无匹配行: {NEEDLE}"),
++            "空目录不撞闸、零首部：{output}"
++        );
++        assert!(
++            !output.contains("已按 .gitignore 屏蔽"),
++            "无屏蔽零首部：{output}"
++        );
++    }
++}
++
++#[tokio::test]
++async fn 符号链接条目不跟随不计数且静默跳过() {
++    let dir = tempdir("grep-symlink");
++    let root = root_of(&dir);
++    let scan = root.join("scan");
++    write_rel(&scan, "plain.txt", NEEDLE);
++
++    let outside = tempdir("grep-symlink-out");
++    let target = outside.path().join("target.txt");
++    std::fs::write(&target, NEEDLE).expect("写链接目标失败");
++    let link_file = scan.join("link.txt");
++    let file_link = try_symlink_file(&target, &link_file);
++    let link_dir = scan.join("linkdir");
++    let dir_link = try_symlink_dir(outside.path(), &link_dir);
++
++    let output = grep_dir_of(&root, &scan).await.expect("符号链接不中断扫描");
++    assert!(
++        output.contains(&format!("{}/plain.txt:1: {NEEDLE}", flat_path(&scan))),
++        "普通文件照常命中：{output}"
++    );
++    assert!(
++        !output.contains("已按 .gitignore 屏蔽"),
++        "符号链接不记屏蔽：{output}"
++    );
++    if file_link {
++        assert!(
++            !output.contains("link.txt"),
++            "文件符号链接不跟随、不命中：{output}"
++        );
++    }
++    if dir_link {
++        assert!(!output.contains("linkdir"), "目录符号链接不递归：{output}");
++    }
++}
++
++// ---------------------------------------------------------------------------
++// 双阈值扫描闸（AC-1 / AC-2）
++// ---------------------------------------------------------------------------
++
++#[tokio::test]
++async fn 文件闸恰阈通过且越阈拒绝() {
++    let dir = tempdir("grep-file-gate");
++    let root = root_of(&dir);
++    let scan = root.join("scan");
++    let scan_files = crate::sdk::tools::MAX_GREP_SCAN_FILES;
++    assert_eq!(scan_files, 10_000, "常量真值与文案阈值互证");
++    bulk_empty_files(&scan, 0, scan_files);
++
++    let ok = grep_dir_of(&root, &scan)
++        .await
++        .expect("恰 10000 个文件必须 Ok");
++    assert_eq!(
++        ok,
++        format!("无匹配行: {NEEDLE}"),
++        "恰阈过闸（零命中非错误）：{ok}"
++    );
++
++    bulk_empty_files(&scan, scan_files, scan_files + 1);
++    let error = grep_dir_of(&root, &scan)
++        .await
++        .expect_err("第 10001 个文件必须撞闸");
++    assert_eq!(
++        error,
++        format!(
++            "扫描范围过大：已枚举 10001 个文件（上限 10000）——路径 {}；请缩小 path 到更具体子目录，或先用 glob 定位文件",
++            flat_path(&scan)
++        ),
++        "文件闸 Err 文案逐字"
++    );
++    assert!(
++        error.len() < 50_000,
++        "Err 经 cap_result 后原样（未触 50KB 上限）：{}",
++        error.len()
++    );
++}
++
++#[tokio::test]
++async fn 目录不计数() {
++    let dir = tempdir("grep-dir-not-counted");
++    let root = root_of(&dir);
++
++    let mixed = root.join("mixed");
++    bulk_empty_files(&mixed, 0, 10_000);
++    for index in 0..100 {
++        std::fs::create_dir_all(mixed.join(format!("d{index:03}"))).expect("创建空子目录失败");
++    }
++    let ok = grep_dir_of(&root, &mixed)
++        .await
++        .expect("10000 文件 + 100 空目录仍 Ok");
++    assert_eq!(
++        ok,
++        format!("无匹配行: {NEEDLE}"),
++        "目录不入 file_count（总条目 10100 不撞闸）：{ok}"
++    );
++
++    let dirs_only = root.join("dirs-only");
++    std::fs::create_dir_all(dirs_only.join("a/b")).expect("创建空子目录失败");
++    std::fs::create_dir_all(dirs_only.join("c")).expect("创建空子目录失败");
++    let ok = grep_dir_of(&root, &dirs_only)
++        .await
++        .expect("0 文件 + 若干空目录不撞闸");
++    assert_eq!(ok, format!("无匹配行: {NEEDLE}"));
++}
++
++#[tokio::test]
++async fn 字节闸恰阈通过且越阈按MB一位小数格式化() {
++    let dir = tempdir("grep-byte-gate");
++    let root = root_of(&dir);
++    let scan = root.join("scan");
++    let max_bytes = crate::sdk::tools::MAX_GREP_SCAN_BYTES;
++    let megabyte_files = (max_bytes / 1_048_576) as usize;
++    assert_eq!(megabyte_files, 50, "常量真值与文案阈值互证（50 MB）");
++    bulk_megabyte_files(&scan, megabyte_files);
++
++    let ok = grep_dir_of(&root, &scan).await.expect("恰 50MB 必须 Ok");
++    assert_eq!(
++        ok,
++        format!("无匹配行: {NEEDLE}"),
++        "累计恰 MAX_GREP_SCAN_BYTES 过闸：{ok}"
++    );
++
++    sparse_file(&scan.join("tiny.bin"), 1);
++    let error = grep_dir_of(&root, &scan)
++        .await
++        .expect_err("50 MB + 1 B 必须撞闸");
++    assert_eq!(
++        error,
++        format!(
++            "扫描范围过大：累计已读 50.0 MB（上限 50 MB）——路径 {}；请缩小 path 或改用 glob 定位文件",
++            flat_path(&scan)
++        ),
++        "字节闸 Err 文案逐字（{{:.1}} 一位小数）"
++    );
++
++    std::fs::remove_file(scan.join("tiny.bin")).expect("移除 1 字节文件失败");
++    sparse_file(&scan.join("half.bin"), 512 * 1024);
++    sparse_file(&scan.join("tiny.bin"), 1);
++    let error = grep_dir_of(&root, &scan)
++        .await
++        .expect_err("50.5 MB 必须撞闸");
++    assert_eq!(
++        error,
++        format!(
++            "扫描范围过大：累计已读 50.5 MB（上限 50 MB）——路径 {}；请缩小 path 或改用 glob 定位文件",
++            flat_path(&scan)
++        ),
++        "50.5 MB 舍入读数（1024² 基数锚）"
++    );
++}
++
++#[tokio::test]
++async fn 同文件双跨时文件闸胜出() {
++    let dir = tempdir("grep-double-gate");
++    let root = root_of(&dir);
++    let scan = root.join("scan");
++    // 10001 个等大文件：任取 10000 个的字节和 52_420_000（未越 52_428_800），
++    // 第 10001 个文件同时在文件计数与字节和上双跨 —— 判定序固定下无论枚举序都
++    // 由文件闸先停。
++    for index in 0..10_001 {
++        sparse_file(&scan.join(format!("f{index:05}.bin")), 5_242);
++    }
++
++    let error = grep_dir_of(&root, &scan).await.expect_err("必须撞闸");
++    assert!(
++        error.contains("已枚举 10001 个文件（上限 10000）"),
++        "同文件双跨 → 文件闸胜出：{error}"
++    );
++    assert!(!error.contains("累计已读"), "不落字节闸文案：{error}");
++    assert!(!error.contains("MB"), "全文零 MB 读数：{error}");
++}
++
++#[tokio::test]
++async fn 越闸不返回任何部分结果() {
++    let dir = tempdir("grep-gate-no-partial");
++    let root = root_of(&dir);
++    let scan = root.join("scan");
++    for index in 0..10_000 {
++        write_rel(&scan, &format!("f{index:05}.txt"), &format!("{NEEDLE}\n"));
++    }
++    write_rel(&scan, "f10000.txt", "");
++
++    let error = grep_dir_of(&root, &scan).await.expect_err("越闸必须 Err");
++    assert!(
++        error.contains("已枚举 10001 个文件（上限 10000）"),
++        "撞文件闸：{error}"
++    );
++    assert!(!error.contains("无匹配行"), "不含占位：{error}");
++    assert!(!error.contains("已截断"), "不含截断尾注：{error}");
++    assert!(!error.contains(NEEDLE), "不含任何命中行：{error}");
++}
++
++#[tokio::test]
++async fn 拒绝面零内容读取() {
++    let dir = tempdir("grep-gate-no-read");
++    let root = root_of(&dir);
++    let scan = root.join("scan");
++    bulk_megabyte_files(&scan, 51);
++
++    let error = grep_dir_of(&root, &scan)
++        .await
++        .expect_err("越字节闸必须 Err");
++    assert!(
++        error.starts_with("扫描范围过大：累计已读"),
++        "撞字节闸：{error}"
++    );
++    assert!(!error.contains(NEEDLE), "零命中行：{error}");
++    assert!(!error.contains("无匹配行"), "零占位：{error}");
++    assert!(!error.contains("已截断"), "零截断尾注：{error}");
++
++    // 带可命中内容的文件混在越闸目录树：内容阶段未运行、无部分命中
++    write_rel(&scan, "hit.txt", NEEDLE);
++    let error = grep_dir_of(&root, &scan)
++        .await
++        .expect_err("混入命中内容仍 Err");
++    assert!(
++        error.starts_with("扫描范围过大：累计已读"),
++        "仍撞字节闸：{error}"
++    );
++    assert!(!error.contains("hit.txt"), "零部分命中：{error}");
++    assert!(!error.contains("已截断"), "零截断尾注：{error}");
++}
++
++// ---------------------------------------------------------------------------
++// `.gitignore` 屏蔽语义（AC-4 / AC-5）
++// ---------------------------------------------------------------------------
++
++#[tokio::test]
++async fn 被屏蔽条目不计数() {
++    let dir = tempdir("grep-masked-not-counted");
++    let root = root_of(&dir);
++    let scan = root.join("scan");
++    write_rel(&scan, ".gitignore", "node_modules/\nbig.bin\n");
++    bulk_empty_files(&scan.join("node_modules"), 0, 10_001);
++    sparse_file(&scan.join("big.bin"), 51 * 1024 * 1024);
++    write_rel(&scan, "visible.txt", NEEDLE);
++
++    let output = grep_dir_of(&root, &scan)
++        .await
++        .expect("屏蔽条目不计数 → 两闸均不撞");
++    let mut lines = output.lines();
++    assert_eq!(
++        lines.next().expect("首部行"),
++        "（已按 .gitignore 屏蔽 2 个路径：big.bin、node_modules/）",
++        "先屏蔽后计数：首部逐字（字典序）"
++    );
++    assert_eq!(
++        lines.next().expect("命中行"),
++        format!("{}/visible.txt:1: {NEEDLE}", flat_path(&scan)),
++        "命中仅来自 visible.txt"
++    );
++    assert_eq!(lines.next(), None, "无多余行：{output}");
++}
++
++#[tokio::test]
++async fn 非git目录gitignore生效且点条目照扫() {
++    let dir = tempdir("grep-gitignore-nogit");
++    let root = root_of(&dir);
++    let scan = root.join("scan");
++    write_rel(&scan, ".gitignore", "secret.txt\n");
++    write_rel(&scan, "keep.txt", NEEDLE);
++    write_rel(&scan, "secret.txt", NEEDLE);
++    write_rel(&scan, ".hidden.txt", NEEDLE);
++    write_rel(&scan, ".dev-team/visible.txt", NEEDLE);
++    write_rel(&scan, ".tsbuildinfo/cache.txt", NEEDLE);
++
++    let output = grep_dir_of(&root, &scan)
++        .await
++        .expect("非 git 目录 .gitignore 照样生效");
++    let lines: Vec<&str> = output.lines().collect();
++    assert_eq!(
++        lines.first().copied(),
++        Some("（已按 .gitignore 屏蔽 1 个路径：secret.txt）"),
++        "首部行逐字：{output}"
++    );
++    assert_eq!(
++        lines
++            .get(1)
++            .map(|line| line.contains(&format!(":1: {NEEDLE}"))),
++        Some(true),
++        "首部行后直接接命中行：{output}"
++    );
++    for rel in [
++        "keep.txt",
++        ".hidden.txt",
++        ".dev-team/visible.txt",
++        ".tsbuildinfo/cache.txt",
++    ] {
++        assert!(
++            output.contains(&format!("{}/{rel}:1: {NEEDLE}", flat_path(&scan))),
++            "{rel} 应命中（点文件 / 点目录照扫）：{output}"
++        );
++    }
++    assert!(
++        !output.contains(&format!("{}/secret.txt", flat_path(&scan))),
++        "被屏蔽文件零命中：{output}"
++    );
++}
++
++#[tokio::test]
++async fn hidden为false且git目录无特判() {
++    let dir = tempdir("grep-hidden-false");
++    let root = root_of(&dir);
++
++    let open = root.join("open");
++    write_rel(&open, ".git/needle.txt", NEEDLE);
++    write_rel(&open, ".claude/a.txt", NEEDLE);
++    write_rel(&open, ".eslintrc.js", NEEDLE);
++    let output = grep_dir_of(&root, &open).await.expect("点条目照扫");
++    for rel in [".git/needle.txt", ".claude/a.txt", ".eslintrc.js"] {
++        assert!(
++            output.contains(&format!("{}/{rel}:1: {NEEDLE}", flat_path(&open))),
++            "{rel} 无规则时照扫命中：{output}"
++        );
++    }
++    assert!(
++        !output.contains("已按 .gitignore 屏蔽"),
++        "无屏蔽零首部：{output}"
++    );
++
++    let gated = root.join("gated");
++    write_rel(&gated, ".gitignore", ".git/\n");
++    write_rel(&gated, ".git/needle.txt", NEEDLE);
++    write_rel(&gated, ".claude/a.txt", NEEDLE);
++    let output = grep_dir_of(&root, &gated).await.expect("规则可挡 .git");
++    assert_eq!(
++        output.lines().next(),
++        Some("（已按 .gitignore 屏蔽 1 个路径：.git/）"),
++        ".git/ 一条、带 / 尾缀：{output}"
++    );
++    assert!(
++        !output.contains(".git/needle.txt"),
++        ".git 内零命中：{output}"
++    );
++    assert!(
++        output.contains(&format!("{}/.claude/a.txt:1: {NEEDLE}", flat_path(&gated))),
++        "点目录两形态下均照扫：{output}"
++    );
++}
++
++#[tokio::test]
++async fn 否定规则与最深优先() {
++    let dir = tempdir("grep-negation");
++    let root = root_of(&dir);
++
++    let same = root.join("same");
++    write_rel(&same, ".gitignore", "*.log\n!important.log\n");
++    write_rel(&same, "a.log", NEEDLE);
++    write_rel(&same, "important.log", NEEDLE);
++    let output = grep_dir_of(&root, &same).await.expect("同层否定生效");
++    assert_eq!(
++        output.lines().next(),
++        Some("（已按 .gitignore 屏蔽 1 个路径：a.log）"),
++        "首部仅列 a.log：{output}"
++    );
++    assert!(
++        output.contains(&format!("{}/important.log:1: {NEEDLE}", flat_path(&same))),
++        "`!` 否定行命中：{output}"
++    );
++    assert!(
++        !output.contains(&format!("{}/a.log:1:", flat_path(&same))),
++        "a.log 被屏蔽：{output}"
++    );
++
++    let deep = root.join("deep");
++    write_rel(&deep, ".gitignore", "*.log\n");
++    write_rel(&deep, "sub/.gitignore", "!keep.log\n");
++    write_rel(&deep, "sub/keep.log", NEEDLE);
++    write_rel(&deep, "sub/drop.log", NEEDLE);
++    let output = grep_dir_of(&root, &deep).await.expect("深层否定胜出");
++    assert_eq!(
++        output.lines().next(),
++        Some("（已按 .gitignore 屏蔽 1 个路径：sub/drop.log）"),
++        "深层 Whitelist 停、不再问外层：{output}"
++    );
++    assert!(
++        output.contains(&format!("{}/sub/keep.log:1: {NEEDLE}", flat_path(&deep))),
++        "sub/keep.log 命中：{output}"
++    );
++    assert!(
++        !output.contains(&format!("{}/sub/drop.log:1:", flat_path(&deep))),
++        "sub/drop.log 被外层屏蔽：{output}"
++    );
++}
++
++#[tokio::test]
++async fn 目录型规则整目录一条且否定翻不了案() {
++    let dir = tempdir("grep-dir-rule");
++    let root = root_of(&dir);
++    let scan = root.join("scan");
++    write_rel(
++        &scan,
++        ".gitignore",
++        "node_modules/\n!node_modules/keep.txt\n",
++    );
++    write_rel(&scan, "node_modules/keep.txt", NEEDLE);
++
++    let output = grep_dir_of(&root, &scan).await.expect("目录型规则生效");
++    assert_eq!(
++        output,
++        format!("（已按 .gitignore 屏蔽 1 个路径：node_modules/）\n无匹配行: {NEEDLE}"),
++        "整目录一条、不下降、否定翻不了案：{output}"
++    );
++}
++
++#[tokio::test]
++async fn 带路径规则按锚点相对路径匹配() {
++    let dir = tempdir("grep-path-rule");
++    let root = root_of(&dir);
++    let scan = root.join("scan");
++    write_rel(&scan, ".gitignore", "/top.txt\nsub/deep/secret.txt\n");
++    write_rel(&scan, "top.txt", NEEDLE);
++    write_rel(&scan, "other/top.txt", NEEDLE);
++    write_rel(&scan, "sub/deep/secret.txt", NEEDLE);
++    write_rel(&scan, "other/secret.txt", NEEDLE);
++
++    let output = grep_dir_of(&root, &scan).await.expect("带路径规则生效");
++    let expected_header = mask_header(&["sub/deep/secret.txt", "top.txt"]);
++    assert_eq!(
++        output.lines().next(),
++        Some(expected_header.as_str()),
++        "首部列两条锚点相对路径：{output}"
++    );
++    assert!(
++        output.contains(&format!("{}/other/top.txt:1: {NEEDLE}", flat_path(&scan))),
++        "other/top.txt 不被 /top.txt 命中：{output}"
++    );
++    assert!(
++        output.contains(&format!(
++            "{}/other/secret.txt:1: {NEEDLE}",
++            flat_path(&scan)
++        )),
++        "other/secret.txt 不被带路径规则命中：{output}"
++    );
++    assert!(
++        !output.contains(&format!("{}/top.txt:1:", flat_path(&scan))),
++        "top.txt 被屏蔽：{output}"
++    );
++    assert!(
++        !output.contains(&format!("{}/sub/deep/secret.txt:1:", flat_path(&scan))),
++        "sub/deep/secret.txt 被屏蔽：{output}"
++    );
++}
++
++#[tokio::test]
++async fn 父级链与嵌套gitignore同时生效() {
++    let dir = tempdir("grep-ancestor-nested");
++    let root = root_of(&dir);
++    let proj = root.join("proj");
++    write_rel(&proj, ".gitignore", "app/openspec.txt\n");
++    let anchor = proj.join("app");
++    write_rel(&anchor, "openspec.txt", NEEDLE);
++    write_rel(&anchor, "sub/.gitignore", "nested_secret.txt\n");
++    write_rel(&anchor, "sub/nested_secret.txt", NEEDLE);
++    write_rel(&anchor, "plain.txt", NEEDLE);
++
++    let output = grep_dir_of(&root, &anchor)
++        .await
++        .expect("父级链 + 嵌套同时生效");
++    assert_eq!(
++        output.lines().next(),
++        Some("（已按 .gitignore 屏蔽 2 个路径：openspec.txt、sub/nested_secret.txt）"),
++        "两条规则同列首部（锚点相对、字典序）：{output}"
++    );
++    assert!(
++        output.contains(&format!("{}/plain.txt:1: {NEEDLE}", flat_path(&anchor))),
++        "其余文件命中：{output}"
++    );
++    assert!(
++        !output.contains(&format!("{}/openspec.txt:1:", flat_path(&anchor))),
++        "父级规则命中：{output}"
++    );
++    assert!(
++        !output.contains(&format!("{}/sub/nested_secret.txt:1:", flat_path(&anchor))),
++        "嵌套规则命中：{output}"
++    );
++
++    // `.gitignore` 文件自身不被规则屏蔽（可见、可扫）
++    let visible = execute(
++        &root,
++        "grep",
++        &json!({ "path": anchor, "pattern": "nested_secret" }),
++    )
++    .await
++    .expect("grep 成功");
++    assert!(
++        visible.contains(&format!(
++            "{}/sub/.gitignore:1: nested_secret.txt",
++            flat_path(&anchor)
++        )),
++        ".gitignore 自身可见：{visible}"
++    );
++}
++
++#[tokio::test]
++async fn 多级祖先链逐级生效且深层否定胜出() {
++    let dir = tempdir("grep-ancestor-chain");
++    let root = root_of(&dir);
++    let proj = root.join("proj");
++    write_rel(&proj, ".gitignore", "a.tmp\nkeep.tmp\n");
++    std::fs::create_dir_all(proj.join("mid")).expect("创建中间层失败");
++    write_rel(&proj, "mid/near/.gitignore", "c.tmp\n!keep.tmp\n");
++    let anchor = proj.join("mid/near/app");
++    write_rel(&anchor, "a.tmp", NEEDLE);
++    write_rel(&anchor, "c.tmp", NEEDLE);
++    write_rel(&anchor, "keep.tmp", NEEDLE);
++    write_rel(&anchor, "b.txt", NEEDLE);
++
++    let output = grep_dir_of(&root, &anchor).await.expect("祖先链逐级生效");
++    assert_eq!(
++        output.lines().next(),
++        Some("（已按 .gitignore 屏蔽 2 个路径：a.tmp、c.tmp）"),
++        "两层规则全部生效（字典序）：{output}"
++    );
++    assert!(
++        output.contains(&format!("{}/keep.tmp:1: {NEEDLE}", flat_path(&anchor))),
++        "深层 `!` 行胜出（浅层规则被翻案）：{output}"
++    );
++    assert!(
++        output.contains(&format!("{}/b.txt:1: {NEEDLE}", flat_path(&anchor))),
++        "其余文件命中：{output}"
++    );
++    assert!(
++        !output.contains(&format!("{}/a.tmp:1:", flat_path(&anchor))),
++        "浅层规则屏蔽 a.tmp：{output}"
++    );
++    assert!(
++        !output.contains(&format!("{}/c.tmp:1:", flat_path(&anchor))),
++        "深层规则屏蔽 c.tmp：{output}"
++    );
++}
++
++#[tokio::test]
++async fn 不读git_exclude与git索引_屏蔽源只认gitignore() {
++    let dir = tempdir("grep-no-git-exclude");
++    let root = root_of(&dir);
++    let scan = root.join("scan");
++    write_rel(&scan, ".git/info/exclude", "secret.txt\n");
++    write_rel(&scan, "secret.txt", NEEDLE);
++    write_rel(&scan, "keep.txt", NEEDLE);
++
++    let output = grep_dir_of(&root, &scan)
++        .await
++        .expect("屏蔽源只认 .gitignore 文件链");
++    assert!(
++        output.contains(&format!("{}/secret.txt:1: {NEEDLE}", flat_path(&scan))),
++        ".git/info/exclude 不是屏蔽源：{output}"
++    );
++    assert!(
++        output.contains(&format!("{}/keep.txt:1: {NEEDLE}", flat_path(&scan))),
++        "其余文件命中：{output}"
++    );
++    assert!(
++        !output.contains("已按 .gitignore 屏蔽"),
++        "无 .gitignore → 零首部：{output}"
++    );
++    assert_eq!(output.lines().count(), 2, "仅两条命中行：{output}");
++}
++
++#[tokio::test]
++async fn gitignore形态边界四形态() {
++    let dir = tempdir("grep-gitignore-shapes");
++    let root = root_of(&dir);
++
++    // ① 0 字节与仅注释 + 空行的 .gitignore → 无屏蔽、零首部
++    let zero = root.join("zero");
++    write_rel(&zero, ".gitignore", "");
++    write_rel(&zero, "keep.txt", NEEDLE);
++    let output = grep_dir_of(&root, &zero)
++        .await
++        .expect("零字节 .gitignore 不炸");
++    assert_eq!(
++        output,
++        format!("{}/keep.txt:1: {NEEDLE}", flat_path(&zero)),
++        "零字节 .gitignore 零首部：{output}"
++    );
++
++    let comment_only = root.join("comment-only");
++    write_rel(&comment_only, ".gitignore", "# 注释\n\n");
++    write_rel(&comment_only, "keep.txt", NEEDLE);
++    let output = grep_dir_of(&root, &comment_only)
++        .await
++        .expect("纯注释 .gitignore 不炸");
++    assert_eq!(
++        output,
++        format!("{}/keep.txt:1: {NEEDLE}", flat_path(&comment_only)),
++        "纯注释 .gitignore 零首部：{output}"
++    );
++
++    // ② CRLF 行尾规则仍屏蔽
++    let crlf = root.join("crlf");
++    write_rel(&crlf, ".gitignore", "secret.txt\r\n");
++    write_rel(&crlf, "secret.txt", NEEDLE);
++    write_rel(&crlf, "keep.txt", NEEDLE);
++    let output = grep_dir_of(&root, &crlf).await.expect("CRLF 规则生效");
++    assert_eq!(
++        output.lines().next(),
++        Some("（已按 .gitignore 屏蔽 1 个路径：secret.txt）"),
++        "CRLF 行尾仍屏蔽：{output}"
++    );
++    assert!(
++        !output.contains(&format!("{}/secret.txt:1:", flat_path(&crlf))),
++        "被屏蔽文件零命中：{output}"
++    );
++
++    // ③ 中文 / 空格 / emoji 文件名精确匹配、首部逐字保留
++    let special = root.join("special");
++    write_rel(&special, ".gitignore", "中文 文件.txt\nemoji 🎉.txt\n");
++    write_rel(&special, "中文 文件.txt", NEEDLE);
++    write_rel(&special, "emoji 🎉.txt", NEEDLE);
++    write_rel(&special, "keep.txt", NEEDLE);
++    let output = grep_dir_of(&root, &special).await.expect("特殊字符名匹配");
++    assert_eq!(
++        output.lines().next(),
++        Some("（已按 .gitignore 屏蔽 2 个路径：emoji 🎉.txt、中文 文件.txt）"),
++        "名称逐字保留（字典序）：{output}"
++    );
++    assert!(
++        output.contains(&format!("{}/keep.txt:1: {NEEDLE}", flat_path(&special))),
++        "其余文件命中：{output}"
++    );
++
++    // ④ 注释行与转义 `\#` 行：零 panic、零 Err
++    let escape = root.join("escape");
++    write_rel(&escape, ".gitignore", "# 注释行\n\\#literal.txt\n");
++    write_rel(&escape, "#literal.txt", NEEDLE);
++    write_rel(&escape, "keep.txt", NEEDLE);
++    let output = grep_dir_of(&root, &escape)
++        .await
++        .expect("转义行与注释行不炸");
++    assert_eq!(
++        output.lines().next(),
++        Some("（已按 .gitignore 屏蔽 1 个路径：#literal.txt）"),
++        "`\\#` 字面行生效：{output}"
++    );
++    assert!(
++        output.contains(&format!("{}/keep.txt:1: {NEEDLE}", flat_path(&escape))),
++        "其余文件命中：{output}"
++    );
++}
++
++#[tokio::test]
++async fn gitignore非文件与读失败静默忽略() {
++    let dir = tempdir("grep-gitignore-not-file");
++    let root = root_of(&dir);
++
++    // ① 名为 `.gitignore` 的目录 → 不建规则层、不崩溃，其余文件照常命中、无首部
++    let scan = root.join("scan");
++    write_rel(&scan, ".gitignore/inner.txt", NEEDLE);
++    write_rel(&scan, "keep.txt", NEEDLE);
++    let output = grep_dir_of(&root, &scan)
++        .await
++        .expect("目录型 .gitignore 不炸");
++    assert!(
++        !output.contains("已按 .gitignore 屏蔽"),
++        "不建规则层、零首部：{output}"
++    );
++    assert!(
++        output.contains(&format!("{}/keep.txt:1: {NEEDLE}", flat_path(&scan))),
++        "其余文件照常命中：{output}"
++    );
++    assert!(
++        output.contains(&format!(
++            "{}/.gitignore/inner.txt:1: {NEEDLE}",
++            flat_path(&scan)
++        )),
++        "同名目录按其普通目录照扫：{output}"
++    );
++
++    // ② `.gitignore` 不可读（unix 权限位构造；进程仍可读时只保 ①）
++    #[cfg(unix)]
++    {
++        use std::os::unix::fs::PermissionsExt;
++
++        let gated = root.join("unreadable");
++        let gitignore = write_rel(&gated, ".gitignore", "secret.txt\n");
++        write_rel(&gated, "secret.txt", NEEDLE);
++        write_rel(&gated, "keep.txt", NEEDLE);
++        std::fs::set_permissions(&gitignore, std::fs::Permissions::from_mode(0o000))
++            .expect("降低 .gitignore 权限失败");
++        if std::fs::read_to_string(&gitignore).is_err() {
++            let output = grep_dir_of(&root, &gated).await.expect("读失败仍 Ok");
++            assert!(
++                !output.contains("已按 .gitignore 屏蔽"),
++                "读失败静默不建层、不记屏蔽：{output}"
++            );
++            assert!(
++                output.contains(&format!("{}/secret.txt:1: {NEEDLE}", flat_path(&gated))),
++                "扫描不中断：{output}"
++            );
++        }
++        std::fs::set_permissions(&gitignore, std::fs::Permissions::from_mode(0o644))
++            .expect("恢复 .gitignore 权限失败");
++    }
++}
++
++#[test]
++fn 依赖接入ignore紧跟glob之后且workspace根已声明() {
++    let manifest = source_of("Cargo.toml");
++    let lines: Vec<&str> = manifest.lines().map(str::trim).collect();
++
++    let glob_at = lines
++        .iter()
++        .position(|line| *line == "glob = { workspace = true }")
++        .expect("glob 依赖行保留在案");
++    assert_eq!(
++        lines
++            .iter()
++            .filter(|line| **line == "glob = { workspace = true }")
++            .count(),
++        1,
++        "glob 依赖行恰一处（glob 工具仍用）"
++    );
++    let ignore_at = lines
++        .iter()
++        .position(|line| *line == "ignore = { workspace = true }")
++        .expect("ignore 依赖行在案");
++    assert_eq!(
++        lines
++            .iter()
++            .filter(|line| **line == "ignore = { workspace = true }")
++            .count(),
++        1,
++        "ignore 依赖行恰一处"
++    );
++    assert!(glob_at < ignore_at, "ignore 排在 glob 之后");
++    let between = &lines[glob_at + 1..ignore_at];
++    assert!(
++        between
++            .iter()
++            .all(|line| line.starts_with('#') || line.is_empty()),
++        "ignore 紧跟 glob 之后（行间仅注释）：{between:?}"
++    );
++
++    let workspace_manifest =
++        std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../Cargo.toml"))
++            .expect("读取 workspace 根 Cargo.toml 失败");
++    assert!(
++        workspace_manifest
++            .lines()
++            .any(|line| line.trim() == "ignore = \"0.4\""),
++        "workspace 根 ignore 版本行在盘（零新增包）"
++    );
++}
++
++// ---------------------------------------------------------------------------
++// 锚点豁免 L1（AC-5）
++// ---------------------------------------------------------------------------
++
++#[tokio::test]
++async fn 锚点自身免屏蔽且首部不含锚点路径() {
++    let dir = tempdir("grep-anchor-exempt");
++    let root = root_of(&dir);
++    let proj = root.join("proj");
++    write_rel(&proj, ".gitignore", "ignored_dir/\n");
++    let anchor = proj.join("ignored_dir");
++    write_rel(&anchor, "inside.txt", NEEDLE);
++
++    let output = grep_dir_of(&root, &anchor)
++        .await
++        .expect("显式 ignored 锚点仍可扫");
++    let expected_hit = format!("{}/inside.txt:1: {NEEDLE}", flat_path(&anchor));
++    let lines: Vec<&str> = output.lines().collect();
++    assert_eq!(
++        lines,
++        vec![expected_hit.as_str()],
++        "锚点自身从不参与匹配（零首部）：{output}"
++    );
++}
++
++#[tokio::test]
++async fn 祖先gitignore对锚点内子路径仍生效() {
++    let dir = tempdir("grep-anchor-l1-subpaths");
++    let root = root_of(&dir);
++    let proj = root.join("proj");
++    write_rel(
++        &proj,
++        ".gitignore",
++        "ignored_dir/\n*.log\nlogs_dir/\nignored_dir/notes/outer_hidden.txt\n",
++    );
++    let anchor = proj.join("ignored_dir");
++    write_rel(&anchor, "x.log", NEEDLE);
++    write_rel(&anchor, "logs_dir/a.txt", NEEDLE);
++    write_rel(&anchor, "notes/outer_hidden.txt", NEEDLE);
++    write_rel(&anchor, "notes/visible.txt", NEEDLE);
++
++    let output = grep_dir_of(&root, &anchor).await.expect("祖先规则仍生效");
++    let expected_header = mask_header(&["logs_dir/", "notes/outer_hidden.txt", "x.log"]);
++    assert_eq!(
++        output.lines().next(),
++        Some(expected_header.as_str()),
++        "三条祖先规则同列首部（字典序）：{output}"
++    );
++    assert!(
++        output.contains(&format!(
++            "{}/notes/visible.txt:1: {NEEDLE}",
++            flat_path(&anchor)
++        )),
++        "未命中规则的文件照常命中：{output}"
++    );
++    for masked in ["x.log", "logs_dir/a.txt", "notes/outer_hidden.txt"] {
++        assert!(
++            !output.contains(&format!("{}/{masked}:1:", flat_path(&anchor))),
++            "{masked} 被祖先规则屏蔽：{output}"
++        );
++    }
++}
++
++#[tokio::test]
++async fn 锚点自己的gitignore与嵌套gitignore仍生效() {
++    let dir = tempdir("grep-anchor-own-gitignore");
++    let root = root_of(&dir);
++    let proj = root.join("proj");
++    write_rel(&proj, ".gitignore", "ignored_dir/\n");
++    let anchor = proj.join("ignored_dir");
++    write_rel(&anchor, ".gitignore", "inner_secret.txt\n");
++    write_rel(&anchor, "inner_secret.txt", NEEDLE);
++    write_rel(&anchor, "sub/.gitignore", "nested_secret.txt\n");
++    write_rel(&anchor, "sub/nested_secret.txt", NEEDLE);
++    write_rel(&anchor, "keep.txt", NEEDLE);
++
++    let output = grep_dir_of(&root, &anchor).await.expect("锚点内规则生效");
++    assert_eq!(
++        output.lines().next(),
++        Some("（已按 .gitignore 屏蔽 2 个路径：inner_secret.txt、sub/nested_secret.txt）"),
++        "锚点层与嵌套层同列首部：{output}"
++    );
++    assert!(
++        output.contains(&format!("{}/keep.txt:1: {NEEDLE}", flat_path(&anchor))),
++        "其余文件命中：{output}"
++    );
++    assert!(
++        !output.contains(&format!("{}/inner_secret.txt:1:", flat_path(&anchor))),
++        "锚点层规则命中：{output}"
++    );
++    assert!(
++        !output.contains(&format!("{}/sub/nested_secret.txt:1:", flat_path(&anchor))),
++        "嵌套层规则命中：{output}"
++    );
++
++    // 两份 `.gitignore` 自身可见（可被扫描）
++    let visible = execute(
++        &root,
++        "grep",
++        &json!({ "path": anchor, "pattern": "secret" }),
++    )
++    .await
++    .expect("grep 成功");
++    assert!(
++        visible.contains(&format!(
++            "{}/.gitignore:1: inner_secret.txt",
++            flat_path(&anchor)
++        )),
++        "锚点 .gitignore 可见：{visible}"
++    );
++    assert!(
++        visible.contains(&format!(
++            "{}/sub/.gitignore:1: nested_secret.txt",
++            flat_path(&anchor)
++        )),
++        "嵌套 .gitignore 可见：{visible}"
++    );
++}
++
++#[tokio::test]
++async fn 显式文件锚点无屏蔽层无闸无首部() {
++    let dir = tempdir("grep-file-anchor");
++    let root = root_of(&dir);
++    let scan = root.join("scan");
++    write_rel(&scan, ".gitignore", "secret.txt\n");
++    let secret = write_rel(&scan, "secret.txt", NEEDLE);
++
++    let output = execute(&root, "grep", &json!({ "path": secret, "pattern": NEEDLE }))
++        .await
++        .expect("显式 ignored 文件照常命中");
++    assert_eq!(
++        output,
++        format!("{}:1: {NEEDLE}", secret.display()),
++        "单文件分支无屏蔽层、无首部（路径沿用入参原样）：{output}"
++    );
++
++    let huge = root.join("huge.bin");
++    sparse_file(&huge, 51 * 1024 * 1024);
++    let output = execute(&root, "grep", &json!({ "path": huge, "pattern": NEEDLE }))
++        .await
++        .expect("显式文件无扫描闸");
++    assert_eq!(
++        output,
++        format!("无匹配行: {NEEDLE}"),
++        "51 MB 单文件仍 Ok：{output}"
++    );
++
++    let missing = execute(
++        &root,
++        "grep",
++        &json!({ "path": root.join("no-such"), "pattern": NEEDLE }),
++    )
++    .await
++    .expect_err("缺失路径必须 Err");
++    assert!(
++        missing.contains("读取失败"),
++        "既有单文件读取错误语义保留：{missing}"
++    );
++}
++
++// ---------------------------------------------------------------------------
++// 路径形态与显示基座（DD2）
++// ---------------------------------------------------------------------------
++
++#[tokio::test]
++async fn 路径形态与显示基座归一() {
++    let dir = tempdir("grep-path-shape");
++    let root = root_of(&dir);
++    let scan = root.join("dir");
++    write_rel(&scan, ".gitignore", "hidden.txt\n");
++    write_rel(&scan, "hidden.txt", NEEDLE);
++    write_rel(&scan, "hit.txt", NEEDLE);
++
++    let bare = grep_dir_of(&root, &scan).await.expect("不带尾斜杠");
++    let with_slash = execute(
++        &root,
++        "grep",
++        &json!({ "path": format!("{}/", flat_path(&scan)), "pattern": NEEDLE }),
++    )
++    .await
++    .expect("带尾斜杠");
++    assert_eq!(bare, with_slash, "两形态输出一致（display_base 去尾斜杠）");
++    assert!(!bare.contains("//"), "无双斜杠：{bare}");
++    assert!(!bare.contains('\\'), "无反斜杠：{bare}");
++    assert_eq!(
++        bare.lines().next(),
++        Some("（已按 .gitignore 屏蔽 1 个路径：hidden.txt）"),
++        "屏蔽条目为锚点相对路径（无 display_base 前缀）：{bare}"
++    );
++    assert!(
++        bare.contains(&format!("{}/hit.txt:1: {NEEDLE}", flat_path(&scan))),
++        "命中行路径归一：{bare}"
++    );
++
++    let special = root.join("中文 目录 🎉");
++    write_rel(&special, ".gitignore", "skip.txt\n");
++    write_rel(&special, "skip.txt", NEEDLE);
++    write_rel(&special, "hit.txt", NEEDLE);
++    let output = grep_dir_of(&root, &special).await.expect("特殊目录名");
++    assert_eq!(
++        output.lines().next(),
++        Some("（已按 .gitignore 屏蔽 1 个路径：skip.txt）"),
++        "屏蔽条目无 display_base 前缀、无反斜杠：{output}"
++    );
++    assert!(
++        output.contains(&format!("{}/hit.txt:1: {NEEDLE}", flat_path(&special))),
++        "命中行逐字保留目录名与 / 分隔：{output}"
++    );
++    assert!(!output.contains('\\'), "无反斜杠：{output}");
++}
++
++// ---------------------------------------------------------------------------
++// 锚点根 `*` 独立豁免（AC-6）
++// ---------------------------------------------------------------------------
++
++#[tokio::test]
++async fn 锚点根gitignore含星则整份跳过且零提示() {
++    let dir = tempdir("grep-root-star-skip");
++    let root = root_of(&dir);
++    let scan = root.join("scan");
++    write_rel(&scan, ".gitignore", "*\n");
++    write_rel(&scan, "a.txt", NEEDLE);
++    write_rel(&scan, "sub/b.txt", NEEDLE);
++
++    let output = grep_dir_of(&root, &scan).await.expect("根 * 整份跳过");
++    assert_eq!(output.lines().count(), 2, "两文件均可见可扫：{output}");
++    assert!(
++        output.contains(&format!("{}/a.txt:1: {NEEDLE}", flat_path(&scan))),
++        "a.txt 命中：{output}"
++    );
++    assert!(
++        output.contains(&format!("{}/sub/b.txt:1: {NEEDLE}", flat_path(&scan))),
++        "sub/b.txt 命中：{output}"
++    );
++    assert!(!output.contains("屏蔽"), "零首部、零屏蔽提示：{output}");
++    assert!(!output.contains("豁免"), "零豁免提示：{output}");
++}
++
++#[tokio::test]
++async fn 星号线trim形态与混写规则均触发整份跳过() {
++    let dir = tempdir("grep-star-trim");
++    let root = root_of(&dir);
++
++    for (index, content) in ["  *  \n", "*\t\n", " *\n"].iter().enumerate() {
++        let scan = root.join(format!("trim-{index}"));
++        write_rel(&scan, ".gitignore", content);
++        write_rel(&scan, "a.txt", NEEDLE);
++        let output = grep_dir_of(&root, &scan)
++            .await
++            .unwrap_or_else(|error| panic!("形态 {content:?} 不应 Err：{error}"));
++        assert_eq!(
++            output,
++            format!("{}/a.txt:1: {NEEDLE}", flat_path(&scan)),
++            "trim 形态 {content:?} 触发整份跳过（零屏蔽）：{output}"
++        );
++    }
++
++    let mixed = root.join("mixed");
++    write_rel(&mixed, ".gitignore", "*.log\n*\n");
++    write_rel(&mixed, "a.log", NEEDLE);
++    let output = grep_dir_of(&root, &mixed).await.expect("混写整份跳过");
++    assert_eq!(
++        output,
++        format!("{}/a.log:1: {NEEDLE}", flat_path(&mixed)),
++        "含 * 即整份跳过（*.log 亦不生效）：{output}"
++    );
++
++    let interleaved = root.join("interleaved");
++    write_rel(&interleaved, ".gitignore", "# 头注\n*\n# 尾注\n");
++    write_rel(&interleaved, "a.txt", NEEDLE);
++    let output = grep_dir_of(&root, &interleaved)
++        .await
++        .expect("夹行形态触发");
++    assert_eq!(
++        output,
++        format!("{}/a.txt:1: {NEEDLE}", flat_path(&interleaved)),
++        "* 位于注释之间同样触发：{output}"
++    );
++}
++
++#[tokio::test]
++async fn 星号加否定行副作用按已接受语义生效() {
++    let dir = tempdir("grep-star-negate");
++    let root = root_of(&dir);
++    let scan = root.join("scan");
++    write_rel(&scan, ".gitignore", "*\n!keep.txt\n");
++    write_rel(&scan, "keep.txt", NEEDLE);
++    write_rel(&scan, "other.txt", NEEDLE);
++
++    let output = grep_dir_of(&root, &scan)
++        .await
++        .expect("整份跳过 → 两文件都可见");
++    assert_eq!(
++        output.lines().count(),
++        2,
++        "keep.txt 与 other.txt 均命中（副作用按 spec 认账）：{output}"
++    );
++    assert!(
++        output.contains(&format!("{}/keep.txt:1: {NEEDLE}", flat_path(&scan))),
++        "keep.txt 命中：{output}"
++    );
++    assert!(
++        output.contains(&format!("{}/other.txt:1: {NEEDLE}", flat_path(&scan))),
++        "other.txt 亦命中：{output}"
++    );
++    assert!(
++        !output.contains("已按 .gitignore 屏蔽"),
++        "无首部行：{output}"
++    );
++}
++
++#[tokio::test]
++async fn 根星豁免后外层与嵌套规则仍生效() {
++    let dir = tempdir("grep-root-star-others");
++    let root = root_of(&dir);
++    let proj = root.join("proj");
++    write_rel(&proj, ".gitignore", "*.log\n");
++    let anchor = proj.join("app");
++    write_rel(&anchor, ".gitignore", "*\n");
++    write_rel(&anchor, "x.log", NEEDLE);
++    write_rel(&anchor, "a.txt", NEEDLE);
++    write_rel(&anchor, "nested/.gitignore", "*\n");
++    write_rel(&anchor, "nested/b.txt", NEEDLE);
++
++    let output = grep_dir_of(&root, &anchor)
++        .await
++        .expect("外层与嵌套规则仍生效");
++    // nested 层的 `*` 也匹配 `.gitignore` 自身，故清单三条（字典序）
++    let expected_header = mask_header(&["nested/.gitignore", "nested/b.txt", "x.log"]);
++    assert_eq!(
++        output.lines().next(),
++        Some(expected_header.as_str()),
++        "祖先层与嵌套层照建：{output}"
++    );
++    assert!(
++        output.contains(&format!("{}/a.txt:1: {NEEDLE}", flat_path(&anchor))),
++        "a.txt 命中：{output}"
++    );
++    assert!(
++        !output.contains(&format!("{}/nested/b.txt:1:", flat_path(&anchor))),
++        "嵌套 `*` 仍屏蔽：{output}"
++    );
++    assert!(
++        !output.contains(&format!("{}/x.log:1:", flat_path(&anchor))),
++        "祖先规则仍屏蔽：{output}"
++    );
++}
++
++#[tokio::test]
++async fn 祖先层星不豁免且零文件可扫收敛一句() {
++    let dir = tempdir("grep-ancestor-star");
++    let root = root_of(&dir);
++    let proj = root.join("proj");
++    write_rel(&proj, ".gitignore", "*\n");
++    let anchor = proj.join("app");
++    write_rel(&anchor, "a.txt", NEEDLE);
++    write_rel(&anchor, "sub/b.txt", NEEDLE);
++
++    let output = grep_dir_of(&root, &anchor)
++        .await
++        .expect("祖先 * 全屏蔽仍是 Ok");
++    assert_eq!(
++        output,
++        format!(
++            "（锚点内 .gitignore 全屏蔽：规则 *，0 文件可扫——可显式指定文件路径，或用 ls / read 查看 .gitignore）\n无匹配行: {NEEDLE}"
++        ),
++        "收敛一句、不逐条列：{output}"
++    );
++    assert!(
++        !output.contains("已按 .gitignore 屏蔽"),
++        "不逐条列屏蔽清单：{output}"
++    );
++}
++
++#[tokio::test]
++async fn 嵌套层星不豁免且首部为常规形态() {
++    let dir = tempdir("grep-nested-star");
++    let root = root_of(&dir);
++    let scan = root.join("scan");
++    write_rel(&scan, "a.txt", NEEDLE);
++    write_rel(&scan, "nested/.gitignore", "*\n");
++    write_rel(&scan, "nested/b.txt", NEEDLE);
++
++    let output = grep_dir_of(&root, &scan).await.expect("嵌套 * 照建层");
++    let expected_header = mask_header(&["nested/.gitignore", "nested/b.txt"]);
++    assert_eq!(
++        output.lines().next(),
++        Some(expected_header.as_str()),
++        "常规形态首部（非收敛句）：{output}"
++    );
++    assert!(
++        output.contains(&format!("{}/a.txt:1: {NEEDLE}", flat_path(&scan))),
++        "a.txt 命中：{output}"
++    );
++    assert!(
++        !output.contains(&format!("{}/nested/b.txt:1:", flat_path(&scan))),
++        "nested/b.txt 被屏蔽：{output}"
++    );
++    assert!(
++        !output.contains("0 文件可扫"),
++        "files 非空 → 不走收敛句：{output}"
++    );
++}
++
++// ---------------------------------------------------------------------------
++// 屏蔽路径回报与结果拼接（AC-7）
++// ---------------------------------------------------------------------------
++
++#[tokio::test]
++async fn 首部行六条样本逐字() {
++    let dir = tempdir("grep-mask-six");
++    let root = root_of(&dir);
++    let scan = root.join("scan");
++    write_rel(
++        &scan,
++        ".gitignore",
++        ".tsbuildinfo/\n_stryker-tmp/\ndist/\nnode_modules/\nopenspec/\npnpm-lock.yaml\n",
++    );
++    for dirname in [
++        ".tsbuildinfo",
++        "_stryker-tmp",
++        "dist",
++        "node_modules",
++        "openspec",
++    ] {
++        write_rel(&scan, &format!("{dirname}/x.txt"), NEEDLE);
++    }
++    write_rel(&scan, "pnpm-lock.yaml", NEEDLE);
++    write_rel(&scan, "hit.txt", NEEDLE);
++
++    let output = grep_dir_of(&root, &scan).await.expect("六条样本");
++    let lines: Vec<&str> = output.lines().collect();
++    assert_eq!(
++        lines.first().copied(),
++        Some("（已按 .gitignore 屏蔽 6 个路径：.tsbuildinfo/、_stryker-tmp/、dist/、node_modules/、openspec/、pnpm-lock.yaml）"),
++        "目录带 / 尾缀、文件无尾缀、字典序：{output}"
++    );
++    let expected_hit = format!("{}/hit.txt:1: {NEEDLE}", flat_path(&scan));
++    assert_eq!(
++        lines.get(1).copied(),
++        Some(expected_hit.as_str()),
++        "首部后接命中行：{output}"
++    );
++    assert_eq!(lines.len(), 2, "首部 + 一条命中：{output}");
++}
++
++#[tokio::test]
++async fn 屏蔽清单条数边界零一二十与二十一() {
++    let dir = tempdir("grep-mask-count");
++    let root = root_of(&dir);
++
++    let zero = root.join("zero");
++    write_rel(&zero, "a.txt", NEEDLE);
++    let output = grep_dir_of(&root, &zero).await.expect("零屏蔽");
++    assert_eq!(
++        output,
++        format!("{}/a.txt:1: {NEEDLE}", flat_path(&zero)),
++        "0 条无首部：{output}"
++    );
++
++    let one = root.join("one");
++    write_rel(&one, ".gitignore", "a.txt\n");
++    write_rel(&one, "a.txt", NEEDLE);
++    let output = grep_dir_of(&root, &one).await.expect("1 条屏蔽");
++    assert_eq!(
++        output,
++        format!("（已按 .gitignore 屏蔽 1 个路径：a.txt）\n无匹配行: {NEEDLE}"),
++        "1 条逐字：{output}"
++    );
++
++    let names: Vec<String> = (0..20).map(|index| format!("f{index:02}.txt")).collect();
++    let twenty = root.join("twenty");
++    write_rel(&twenty, ".gitignore", &format!("{}\n", names.join("\n")));
++    for name in &names {
++        write_rel(&twenty, name.as_str(), NEEDLE);
++    }
++    let output = grep_dir_of(&root, &twenty).await.expect("20 条屏蔽");
++    assert_eq!(
++        output,
++        format!(
++            "（已按 .gitignore 屏蔽 20 个路径：{}）\n无匹配行: {NEEDLE}",
++            names.join("、")
++        ),
++        "20 条全列、无省略：{output}"
++    );
++    assert!(!output.contains("..."), "20 条不省略：{output}");
++
++    let names21: Vec<String> = (0..21).map(|index| format!("f{index:02}.txt")).collect();
++    let many = root.join("many");
++    write_rel(&many, ".gitignore", &format!("{}\n", names21.join("\n")));
++    for name in &names21 {
++        write_rel(&many, name.as_str(), NEEDLE);
++    }
++    let output = grep_dir_of(&root, &many).await.expect("21 条屏蔽");
++    assert_eq!(
++        output,
++        format!(
++            "（已按 .gitignore 屏蔽：{}、...）\n无匹配行: {NEEDLE}",
++            names.join("、")
++        ),
++        "21 条只列前 20 条 + ASCII 三点：{output}"
++    );
++    assert!(!output.contains("21 个路径"), "不写总数：{output}");
++    assert!(!output.contains("…"), "省略号为 ASCII 三点：{output}");
++}
++
++#[tokio::test]
++async fn 无屏蔽时结果零首部() {
++    let dir = tempdir("grep-no-mask");
++    let root = root_of(&dir);
++
++    let plain = root.join("plain");
++    write_rel(&plain, "hit.txt", NEEDLE);
++    let output = grep_dir_of(&root, &plain).await.expect("无 .gitignore");
++    assert_eq!(
++        output,
++        format!("{}/hit.txt:1: {NEEDLE}", flat_path(&plain)),
++        "首行即命中行：{output}"
++    );
++
++    let idle = root.join("idle");
++    write_rel(&idle, ".gitignore", "nothing-here.txt\n");
++    write_rel(&idle, "hit.txt", NEEDLE);
++    let output = grep_dir_of(&root, &idle).await.expect("规则零命中");
++    assert_eq!(
++        output,
++        format!("{}/hit.txt:1: {NEEDLE}", flat_path(&idle)),
++        ".gitignore 零命中 → 零首部：{output}"
++    );
++    assert!(
++        !output.contains("已按 .gitignore 屏蔽"),
++        "全文零首部：{output}"
++    );
++}
++
++#[tokio::test]
++async fn 首部行拼接序三形态() {
++    let dir = tempdir("grep-header-order");
++    let root = root_of(&dir);
++
++    let empty = root.join("empty");
++    write_rel(&empty, ".gitignore", "masked.txt\n");
++    write_rel(&empty, "masked.txt", NEEDLE);
++    let output = grep_dir_of(&root, &empty).await.expect("有屏蔽无命中");
++    let lines: Vec<&str> = output.lines().collect();
++    assert_eq!(lines.len(), 2, "首部 + 占位：{output}");
++    assert_eq!(lines[0], "（已按 .gitignore 屏蔽 1 个路径：masked.txt）");
++    assert_eq!(lines[1], format!("无匹配行: {NEEDLE}"));
++
++    let bulk = root.join("bulk");
++    write_rel(&bulk, ".gitignore", "masked.txt\n");
++    write_rel(&bulk, "masked.txt", NEEDLE);
++    write_rel(&bulk, "bulk.txt", &"NEEDLE\n".repeat(205));
++    let output = grep_dir_of(&root, &bulk).await.expect("有屏蔽 + 截断");
++    let lines: Vec<&str> = output.lines().collect();
++    assert_eq!(
++        lines.len(),
++        202,
++        "首部 + 200 命中 + 尾注（共 202 行）：{}",
++        lines.len()
++    );
++    assert_eq!(lines[0], "（已按 .gitignore 屏蔽 1 个路径：masked.txt）");
++    assert_eq!(lines[201], "（结果超过 200 条已截断）", "末行尾注逐字");
++
++    let small = root.join("small");
++    write_rel(&small, ".gitignore", "masked.txt\n");
++    write_rel(&small, "masked.txt", NEEDLE);
++    write_rel(&small, "hit.txt", NEEDLE);
++    let output = grep_dir_of(&root, &small).await.expect("有屏蔽 + 命中");
++    let lines: Vec<&str> = output.lines().collect();
++    assert_eq!(lines.len(), 2, "首部后直接命中行：{output}");
++    assert_eq!(lines[0], "（已按 .gitignore 屏蔽 1 个路径：masked.txt）");
++    assert_eq!(
++        lines[1],
++        format!("{}/hit.txt:1: {NEEDLE}", flat_path(&small))
++    );
++}
++
++#[tokio::test]
++async fn 屏蔽清单去重且目录不展开() {
++    let dir = tempdir("grep-mask-dedupe");
++    let root = root_of(&dir);
++    let scan = root.join("scan");
++    write_rel(
++        &scan,
++        ".gitignore",
++        "node_modules/\nnode_modules\nnode_modules/\n",
++    );
++    write_rel(&scan, "node_modules/.pnpm/a.txt", NEEDLE);
++
++    let output = grep_dir_of(&root, &scan).await.expect("去重后恰一条");
++    assert_eq!(
++        output,
++        format!("（已按 .gitignore 屏蔽 1 个路径：node_modules/）\n无匹配行: {NEEDLE}"),
++        "去重 + 目录不展开：{output}"
++    );
++    assert!(!output.contains(".pnpm"), "内部文件不额外列出：{output}");
++}
++
++#[tokio::test]
++async fn 超闸err携屏蔽段两模板() {
++    let dir = tempdir("grep-gate-masked");
++    let root = root_of(&dir);
++
++    // ① 文件闸：祖先 .gitignore 屏蔽 `app/dist/`
++    let proj = root.join("proj");
++    write_rel(&proj, ".gitignore", "app/dist/\n");
++    let anchor = proj.join("app");
++    write_rel(&anchor, "dist/a.txt", NEEDLE);
++    bulk_empty_files(&anchor, 0, 10_001);
++    let error = grep_dir_of(&root, &anchor).await.expect_err("越文件闸");
++    assert_eq!(
++        error,
++        format!(
++            "扫描范围过大：已枚举 10001 个文件（上限 10000）——路径 {}；已按 .gitignore 屏蔽 1 个路径：dist/；请缩小 path 到更具体子目录，或先用 glob 定位文件",
++            flat_path(&anchor)
++        ),
++        "文件闸 + 屏蔽段（无括号、以 ； 分隔）"
++    );
++
++    // ② 字节闸：同构目录换 51 个 1 MB 稀疏文件（越闸读数确定）
++    let proj2 = root.join("proj2");
++    write_rel(&proj2, ".gitignore", "app/dist/\n");
++    let anchor2 = proj2.join("app");
++    write_rel(&anchor2, "dist/a.txt", NEEDLE);
++    bulk_megabyte_files(&anchor2, 51);
++    let error = grep_dir_of(&root, &anchor2).await.expect_err("越字节闸");
++    assert_eq!(
++        error,
++        format!(
++            "扫描范围过大：累计已读 51.0 MB（上限 50 MB）——路径 {}；已按 .gitignore 屏蔽 1 个路径：dist/；请缩小 path 或改用 glob 定位文件",
++            flat_path(&anchor2)
++        ),
++        "字节闸 + 屏蔽段（无括号、以 ； 分隔）"
++    );
++}
++
++#[tokio::test]
++async fn 超闸err无屏蔽时无空屏蔽段与多余分隔符() {
++    let dir = tempdir("grep-gate-plain");
++    let root = root_of(&dir);
++    let scan = root.join("scan");
++    bulk_megabyte_files(&scan, 51);
++
++    let error = grep_dir_of(&root, &scan).await.expect_err("越字节闸");
++    assert_eq!(
++        error,
++        format!(
++            "扫描范围过大：累计已读 51.0 MB（上限 50 MB）——路径 {}；请缩小 path 或改用 glob 定位文件",
++            flat_path(&scan)
++        ),
++        "无屏蔽时段直接相接"
++    );
++    assert!(!error.contains("屏蔽"), "无空屏蔽段：{error}");
++    assert!(!error.contains("；；"), "无多余分隔符：{error}");
++    assert!(!error.contains("（）"), "无括号残留：{error}");
++}
++
++#[tokio::test]
++async fn 显式ignored目录照样撞文件闸() {
++    let dir = tempdir("grep-ignored-anchor-files");
++    let root = root_of(&dir);
++    let proj = root.join("proj");
++    write_rel(&proj, ".gitignore", "ignored_dir/\n");
++    let anchor = proj.join("ignored_dir");
++    bulk_empty_files(&anchor, 0, 10_001);
++
++    let error = grep_dir_of(&root, &anchor)
++        .await
++        .expect_err("显式 ignored 目录不免闸");
++    assert_eq!(
++        error,
++        format!(
++            "扫描范围过大：已枚举 10001 个文件（上限 10000）——路径 {}；请缩小 path 到更具体子目录，或先用 glob 定位文件",
++            flat_path(&anchor)
++        ),
++        "锚点豁免仅免屏蔽、不免闸（屏蔽段不含 ignored_dir/）"
++    );
++    assert!(!error.contains("屏蔽"), "锚点自身不参与匹配：{error}");
++}
++
++#[tokio::test]
++async fn 显式ignored目录照样撞字节闸() {
++    let dir = tempdir("grep-ignored-anchor-bytes");
++    let root = root_of(&dir);
++    let proj = root.join("proj");
++    write_rel(&proj, ".gitignore", "ignored_dir/\n");
++    let anchor = proj.join("ignored_dir");
++    bulk_megabyte_files(&anchor, 51);
++
++    let error = grep_dir_of(&root, &anchor)
++        .await
++        .expect_err("显式 ignored 目录不免字节闸");
++    assert_eq!(
++        error,
++        format!(
++            "扫描范围过大：累计已读 51.0 MB（上限 50 MB）——路径 {}；请缩小 path 或改用 glob 定位文件",
++            flat_path(&anchor)
++        ),
++        "51 个 1 MB 文件（< 10000 个）→ 字节闸"
++    );
++}
++
++// ---------------------------------------------------------------------------
++// 上限、定义与既有面零改动（AC-9）
++// ---------------------------------------------------------------------------
++
++#[tokio::test]
++async fn 命中上限与context展开行不计入命中数() {
++    let dir = tempdir("grep-hit-cap");
++    let root = root_of(&dir);
++
++    let exact = root.join("exact");
++    write_rel(&exact, "bulk.txt", &"NEEDLE\n".repeat(200));
++    let output = grep_dir_of(&root, &exact).await.expect("恰 200 命中");
++    assert_eq!(output.lines().count(), 200, "恰 200 命中无尾注：{output}");
++    assert!(!output.contains("已截断"), "无截断尾注：{output}");
++
++    let over = root.join("over");
++    write_rel(&over, "bulk.txt", &"NEEDLE\n".repeat(201));
++    let output = grep_dir_of(&root, &over).await.expect("201 命中截断");
++    let lines: Vec<&str> = output.lines().collect();
++    assert_eq!(lines.len(), 201, "200 命中 + 尾注：{}", lines.len());
++    assert_eq!(lines.last().copied(), Some("（结果超过 200 条已截断）"));
++
++    let ctx = root.join("ctx");
++    let mut body = String::new();
++    for _ in 0..199 {
++        body.push_str("NEEDLE\n");
++        body.push_str("filler\n");
++    }
++    write_rel(&ctx, "lines.txt", &body);
++    let output = execute(
++        &root,
++        "grep",
++        &json!({ "path": ctx, "pattern": NEEDLE, "context": 1 }),
++    )
++    .await
++    .expect("context 展开成功");
++    let lines: Vec<&str> = output.lines().collect();
++    assert_eq!(
++        lines.len(),
++        398,
++        "199 命中 × ±1 窗口合并后 398 行：{}",
++        lines.len()
++    );
++    assert!(
++        !output.contains("已截断"),
++        "context 展开行不计入命中数：{output}"
++    );
++
++    let clamp = root.join("clamp");
++    write_rel(&clamp, "tiny.txt", &format!("{NEEDLE}\nfiller\n{NEEDLE}\n"));
++    let default_out = grep_dir_of(&root, &clamp).await.expect("缺省 context");
++    let zero_out = execute(
++        &root,
++        "grep",
++        &json!({ "path": clamp, "pattern": NEEDLE, "context": 0 }),
++    )
++    .await
++    .expect("context=0");
++    assert_eq!(default_out, zero_out, "缺省与显式 0 同口径");
++    let one_out = execute(
++        &root,
++        "grep",
++        &json!({ "path": clamp, "pattern": NEEDLE, "context": 1 }),
++    )
++    .await
++    .expect("context=1");
++    assert_eq!(
++        one_out.lines().count(),
++        3,
++        "两命中窗口合并覆盖三行：{one_out}"
++    );
++    // 极大 context：窗口被总行数 clamp（取值落在 usize 加法安全域内）
++    let huge = execute(
++        &root,
++        "grep",
++        &json!({ "path": clamp, "pattern": NEEDLE, "context": u64::from(u32::MAX) }),
++    )
++    .await
++    .expect("极大 context 不 panic");
++    assert_eq!(huge.lines().count(), 3, "窗口 clamp 到总行数：{huge}");
++}
++
++#[tokio::test]
++async fn grep目录命中体超字节墙仍由cap_result兜底() {
++    let dir = tempdir("grep-byte-wall");
++    let root = root_of(&dir);
++    let scan = root.join("scan");
++    let line = format!("{NEEDLE}{}\n", "x".repeat(293));
++    write_rel(&scan, "big.txt", &line.repeat(200));
++
++    let output = grep_dir_of(&root, &scan).await.expect("目录分支成功");
++    assert!(
++        output.ends_with("（已截断：单结果超 50000 字节上限，仅保留前 50000 字节）"),
++        "L1 字节墙留痕尾行逐字：{}",
++        &output[output.len().saturating_sub(120)..]
++    );
++    assert!(
++        output.len() < 50_000 + 200,
++        "钳在 50KB 上限附近：{}",
++        output.len()
++    );
++    assert!(
++        !output.contains("（结果超过 200 条已截断）"),
++        "恰 200 命中不触发条数截断尾注：{}",
++        &output[output.len().saturating_sub(120)..]
++    );
++}
++
++#[test]
++fn mount内grep定义零扫描闸新判定词() {
++    let mount = source_of("src/sdk/mount.rs");
++    let start = mount
++        .find("\"grep\" => ToolDefinition {")
++        .expect("grep 定义在案");
++    let tail = &mount[start..];
++    let end = tail
++        .find("\"glob\" => ToolDefinition {")
++        .expect("grep 定义收口");
++    let definition = &tail[..end];
++
++    for banned in [
++        "扫描范围",
++        "扫描闸",
++        ".gitignore",
++        "屏蔽",
++        "10000",
++        "50MB",
++        "50 MB",
++        "MAX_GREP",
++    ] {
++        assert!(
++            !definition.contains(banned),
++            "grep 定义零新判定词 `{banned}`：{definition}"
++        );
++    }
++    assert!(
++        definition.contains("\"required\": [\"path\", \"pattern\"]"),
++        "required 恰 [path, pattern] 逐字不变：{definition}"
++    );
++    assert!(
++        definition.contains("行级正则匹配"),
++        "描述前缀逐字不变：{definition}"
++    );
++    assert!(
++        definition.contains("\"context\""),
++        "context 属性在场：{definition}"
++    );
++    assert!(
++        definition.contains("正则"),
++        "pattern 描述含「正则」：{definition}"
++    );
++}
++
++// ---------------------------------------------------------------------------
++// 入参形态与边界（不变面）
++// ---------------------------------------------------------------------------
++
++#[tokio::test]
++async fn grep入参形态与边界不变面() {
++    let dir = tempdir("grep-input-shape");
++    let root = root_of(&dir);
++    let path = write_rel(&root, "a.txt", &format!("{NEEDLE}\nfiller\n{NEEDLE}\n"));
++
++    for input in [
++        json!({ "pattern": NEEDLE }),
++        json!({ "path": 1, "pattern": NEEDLE }),
++        json!({ "path": null, "pattern": NEEDLE }),
++        json!({ "path": {}, "pattern": NEEDLE }),
++    ] {
++        let error = execute(&root, "grep", &input)
++            .await
++            .expect_err("缺失或非字符串 path 必须 Err");
++        assert_eq!(error, "入参缺失或非字符串字段: path", "文案逐字：{error}");
++    }
++    for input in [
++        json!({ "path": path }),
++        json!({ "path": path, "pattern": 1 }),
++        json!({ "path": path, "pattern": null }),
++        json!({ "path": path, "pattern": {} }),
++    ] {
++        let error = execute(&root, "grep", &input)
++            .await
++            .expect_err("缺失或非字符串 pattern 必须 Err");
++        assert_eq!(
++            error, "入参缺失或非字符串字段: pattern",
++            "文案逐字：{error}"
++        );
++    }
++
++    let empty = execute(&root, "grep", &json!({ "path": path, "pattern": "" }))
++        .await
++        .expect_err("空 pattern 必须 Err");
++    assert_eq!(empty, "pattern 不得为空", "文案逐字：{empty}");
++
++    let baseline = execute(&root, "grep", &json!({ "path": path, "pattern": NEEDLE }))
++        .await
++        .expect("基线成功");
++    assert_eq!(baseline.lines().count(), 2, "两条命中行：{baseline}");
++
++    for bad in [json!(-1), json!("1"), json!(null)] {
++        let output = execute(
++            &root,
++            "grep",
++            &json!({ "path": path, "pattern": NEEDLE, "context": bad }),
++        )
++        .await
++        .expect("非 u64 context 视作 0、不 panic");
++        assert_eq!(output, baseline, "context={bad} 视作 0：{output}");
++    }
++
++    let extra = execute(
++        &root,
++        "grep",
++        &json!({ "path": path, "pattern": NEEDLE, "unexpected": 1, "扫描闸": true }),
++    )
++    .await
++    .expect("多余键忽略");
++    assert_eq!(extra, baseline, "多余键忽略：{extra}");
++
++    let long_pattern = "a".repeat(1200);
++    let long_out = execute(
++        &root,
++        "grep",
++        &json!({ "path": path, "pattern": long_pattern }),
++    )
++    .await
++    .expect("超长 pattern 是合法正则");
++    assert!(long_out.contains("无匹配行"), "零命中占位逐字：{long_out}");
++
++    let emoji_out = execute(&root, "grep", &json!({ "path": path, "pattern": "🎉" }))
++        .await
++        .expect("emoji pattern 不炸");
++    assert!(
++        emoji_out.contains("无匹配行: 🎉"),
++        "特殊字符 pattern 回显保真：{emoji_out}"
++    );
++}
++
++// ---------------------------------------------------------------------------
++// 私有结构与九辅助函数（无导出直测，经行为面 + 源码自证）
++// ---------------------------------------------------------------------------
++
++#[test]
++fn 私有结构与九辅助函数零导出且各恰一处() {
++    let source = source_of("src/sdk/tools.rs");
++
++    for name in ["GrepWalk", "GrepCandidate", "GrepGate"] {
++        let kind = if name == "GrepGate" { "enum" } else { "struct" };
++        assert_eq!(
++            source.matches(&format!("{kind} {name}")).count(),
++            1,
++            "{name} 定义恰一处"
++        );
++        for visibility in ["pub ", "pub(crate) "] {
++            assert!(
++                !source.contains(&format!("{visibility}{kind} {name}")),
++                "{name} 不导出（零 {visibility} 可见性）"
++            );
++        }
++    }
++
++    for helper in [
++        "walk_grep_dir",
++        "walk_dir",
++        "ancestor_layers",
++        "build_gitignore_layer",
++        "has_star_rule",
++        "match_mask",
++        "masked_segment",
++        "masked_header",
++        "gate_error",
++    ] {
++        assert_eq!(
++            source.matches(&format!("fn {helper}(")).count(),
++            1,
++            "{helper} 定义恰一处"
++        );
++        for visibility in ["pub ", "pub(crate) "] {
++            assert!(
++                !source.contains(&format!("{visibility}fn {helper}(")),
++                "{helper} 私有（零 {visibility} 可见性）"
++            );
++        }
++    }
++}
++
++#[tokio::test]
++async fn 私有结构经目录分支行为间接可见() {
++    let dir = tempdir("grep-internal-shape");
++    let root = root_of(&dir);
++    let scan = root.join("scan");
++    write_rel(&scan, ".gitignore", "skip.txt\n");
++    write_rel(&scan, "skip.txt", NEEDLE);
++    write_rel(&scan, "sub/hit.txt", NEEDLE);
++
++    let output = grep_dir_of(&root, &scan).await.expect("行为面可见");
++    assert_eq!(
++        output,
++        format!(
++            "（已按 .gitignore 屏蔽 1 个路径：skip.txt）\n{}/sub/hit.txt:1: {NEEDLE}",
++            flat_path(&scan)
++        ),
++        "首部（masked）与 display 前缀（GrepCandidate.display）逐字：{output}"
++    );
++}
++
++// ---------------------------------------------------------------------------
++// 跨层 Err 形态与 run 不中断（工具层契约）
++// ---------------------------------------------------------------------------
++
++#[tokio::test]
++async fn 撞闸err形态经分发层原样返回() {
++    let dir = tempdir("grep-gate-err-shape");
++    let root = root_of(&dir);
++    let scan = root.join("scan");
++    bulk_megabyte_files(&scan, 51);
++
++    let outcome = execute(&root, "grep", &json!({ "path": scan, "pattern": NEEDLE })).await;
++    let error = outcome.expect_err("撞闸必须 Err(String) 而非 Ok / panic");
++    assert!(
++        error.starts_with("扫描范围过大：累计已读 "),
++        "Err 为闸门文案（is_error ToolResult 正文来源）：{error}"
++    );
++    assert!(
++        error.ends_with("请缩小 path 或改用 glob 定位文件"),
++        "指路句收口（cap_result 原样）：{error}"
++    );
++    assert!(
++        error.len() < 50_000,
++        "Err 经 cap_result 后原样（未触 50KB 上限）：{}",
++        error.len()
++    );
++    assert!(!error.contains("已截断"), "未附加 L1 截断留痕：{error}");
++}
