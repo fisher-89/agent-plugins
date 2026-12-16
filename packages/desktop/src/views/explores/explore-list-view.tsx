@@ -58,7 +58,10 @@ function ExploreListItem({
                 variant="ghost-destructive"
                 size="icon"
                 data-testid="explore-item-delete"
-                onClick={() => onRemove(record.name)}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onRemove(record.name);
+                }}
               >
                 <TrashIcon />
               </Button>
