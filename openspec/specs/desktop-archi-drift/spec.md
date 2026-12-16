@@ -942,7 +942,7 @@ api_buckets_by_kind(declared_apis, declared_types, used_apis, used_types) -> Kin
 - **扫描事实**：`ImportFact` / `DependencyEdge` 增 `type_names`（`names` 的类型子集）、`name_blind`（glob / namespace / `export *`）、`reexport`（Rust `pub use` / TS `export … from`）。TS 逐名读 `import_kind` / `export_kind`；Rust 以表达式路径首段判值引用（方法调用 receiver 不追类型、结构体字面量算类型；宏调用实参内表达式路径按表达式重解析，模式宏只取首参表达式，非求值宏与 `macro_rules!` 模板不计），别名按本地名回溯。
 - **`.i.*` 排除**：`scan` 的源文件枚举用 `is_generated_file_name`（与孤儿扫描同一谓词）跳过生成物；消费方 `import` 生成物的事实保留。
 - **严格对账**：`edge_used_for` 先判种类再套 `companion_map`，值优先聚合；`api_buckets_by_kind` 各调一次 `api_buckets` 产出四桶。`undeclaredApi` 与 `unusedDeclaration` 各按种类出条目，文案点名「值依赖 / 类型依赖」与来源清单。`globImport` 为新增 P2 warning，`drift_fix_scope` → `Relation`。
-- **检查面**：`apiMissing` 按 `kind + name` 判存在，不按 `face` 分叉（type-only 面收窄后同 kind 仍算实现）；`apiUndeclared` 排除 `type_only` 来源符号；`relation_mismatches` 只判内部 class 不可作关系名，公共 class 进 `types` 合法。**已知缺口**：TS 无编译期见证，脚本不再保证实现存在性，由基于接口定义的契约单测兜底（Rust 仍有 `const _: <F> = super::<f>` 见证）。
+- **检查面**：`apiMissing` 按 `kind + name` 判存在，不按 `face` 分叉（type-only 面收窄后同 kind 仍算实现）；`apiUndeclared` 排除 `type_only` 来源符号；`relation_mismatches` 判关系名字是否在目标 `public_surface`（`properties` 键），不在即报；公共导出名进 `types` 合法。**已知缺口**：TS 无编译期见证，脚本不再保证实现存在性，由基于接口定义的契约单测兜底（Rust 仍有 `const _: <F> = super::<f>` 见证）。
 - **生成物**：Rust 模块 function 增 `pub type <F> = fn(…) -> …;` 伴生类型别名，见证行引用别名（与 `.i.ts` 的 `export type <F>` 同构）；消费方类型依赖可 import `<F>`，`companion_map` 归回函数键。
 - **呈现**：API 面板的依赖角标经 `callersOf` 按名字合并 `apis` 与 `types`（同一 `from` 去重 + `localeCompare`），不再按目标符号组固定查一张表。
 
@@ -955,7 +955,7 @@ api_buckets_by_kind(declared_apis, declared_types, used_apis, used_types) -> Kin
 | `crates/core/archi/src/drift/report.rs` | 词汇 | `ArchiDriftKind::GlobImport`（末位，`ALL` 九值）；`drift_severity` P2 warn；`drift_fix_scope` → `Relation` |
 | `crates/core/archi/src/relation.rs` | 详情面 | 四严格桶的并集进既有 `usedNotDeclared` / `declaredNotUsed` 字段（字段面零扩张） |
 | `crates/core/archi/src/api/extract/mod.rs` | 面收窄 | `SymbolFace::type_only` → 恒 `Type`；`ApiSymbol.type_only` 来源标记；成员与继承随类型面入集 |
-| `crates/core/archi/src/api/check.rs` | 检查面 | `apiMissing` 去掉 face 过滤；`apiUndeclared` 排除 type-only 来源；`relation_mismatches` 允许公共 class 进 `types` |
+| `crates/core/archi/src/api/check.rs` | 检查面 | `apiMissing` 去掉 face 过滤；`apiUndeclared` 排除 type-only 来源；`relation_mismatches` 允许公共导出名进 `types`，判据射程扩到 `public_surface` 全名面 |
 | `crates/core/archi/src/api/emit/rust.rs` | 生成物 | `op_function_type` 单点；`pub type <F>` + 见证引用；`constructible` 见证不变 |
 | `packages/desktop/src/views/architecture/lib/surface-usage.ts` | 入向反查 | `callersOf` 合并两张清单；`surfaceUsage` 两表保留 |
 | `packages/desktop/src/views/architecture/components/dashboard/api-panel.tsx` | 面板 | 查表改 `callersOf`，组别不再决定查哪张表 |

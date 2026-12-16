@@ -1523,7 +1523,7 @@ visit_value 的递归下行口（四个，不是三个）：properties.<f> / ite
 |------|------|----------|
 | `crates/core/archi/src/api/extract/mod.rs` | 面收窄与来源位 | `SymbolFace::type_only` → `Type`；`ApiSymbol.type_only`；继承成员与成员随行；去重取与 |
 | `crates/core/archi/src/api/extract/{ts,rust}.rs` | 构造 | 所有 `ApiSymbol` 填 `type_only: false`（由闭包置位）；Rust `Type`/`Enum` 仍 `Both` |
-| `crates/core/archi/src/api/check.rs` | 判据 | `missing_contracts` 去 face 过滤；`undeclared` 排除 `type_only`；`relation_mismatches` 只判内部 class |
+| `crates/core/archi/src/api/check.rs` | 判据 | `missing_contracts` 去 face 过滤；`undeclared` 排除 `type_only`；`relation_mismatches` 判名字是否在目标 `public_surface`（`properties` 键） |
 | `crates/core/archi/src/api/emit/rust.rs` | 生成物 | `op_function_type` 单点；`pub type <F>` + 见证引用（`op_witness` 不再拼类型） |
 | `crates/core/archi/src/api/naming.rs` | 伴生名 | `<F>` 在 Rust / TS 两侧同义；`companion_map` 供漂移面归一 |
 | `crates/core/archi/tests/corpus/emit/class-inline/expected/src/mod/mod.i.rs.golden` | 金样 | 函数类型别名 + 见证引用 |

@@ -784,17 +784,18 @@ fn ref_problem(
     None
 }
 
-/// pair 锚点 ⓓ `apiRelationMismatch`：关系 `apis` / `types` 的名字必须是目标元素的**公共
-/// 导出**；未导出的内部 class 不可作关系名。公共 class 可进任一清单——值 / 类型由**消费侧**
-/// 种类判据决定（`desktop-archi-drift`「消费侧依赖种类与严格对账」），本判据 MUST NOT 做
-/// 提供方 symbol 类别上的单侧限制。
+/// pair 锚点 ⓓ `apiRelationMismatch`：关系 `apis` / `types` 的每个名字 MUST 在目标元素的
+/// **接口协议公共导出面**（`Contract::public_surface` = `.schema.json` 的 `properties` 键）；
+/// 未导出的内部定义（含内部 class）与协议里完全缺席的名字一律报。
+///
+/// 公共导出名可进任一清单——值 / 类型由**消费侧**种类判据决定（`desktop-archi-drift`
+/// 「消费侧依赖种类与严格对账」），本判据 MUST NOT 做提供方 symbol 类别上的单侧限制。
 ///
 /// **只读契约面**：公共 / 内部由 `Contract::public_surface` 决定，MUST NOT 读 `symbols` 的
 /// value/type face——值 / 类型不是本判据的轴（归漂移面的严格对账）。
 ///
-/// **射程只覆盖 class 导出面**（顶层内联 / `$defs` 类条目经 `$ref` 导出）：存量关系里
-/// 的函数 / pure type 代码事实名按迁移计划另立，未命中不报——否则本变更会一次性要求重写
-/// 全部存量关系（§8 明确禁止）。未导出的内部 class 同样在本判据射程内：它不是公共 API。
+/// **判不了不报**：目标无 `Contract`（`api = none` / `path` 空 / schema 不在盘）时跳过；
+/// 留白面（空 `properties` 但有 `Contract`）照报。
 fn relation_mismatches(input: &ApiCheckInput<'_>, findings: &mut Vec<ArchiApiFinding>) {
     for relation in input.relations {
         let Some(contract) = input
@@ -817,18 +818,14 @@ fn relation_mismatches(input: &ApiCheckInput<'_>, findings: &mut Vec<ArchiApiFin
         ];
         for (list, names) in lists {
             for name in names {
-                let message = match (list, contract.public_surface.get(name)) {
-                    // 公共 class 可进任一清单：值 / 类型由**消费侧**种类判据决定，
-                    // 不在提供方 symbol 类别上做单侧限制（`types` 里的 class 名合法）。
-                    (_, Some(_)) => continue,
-                    (_, None) if contract.classes.contains_key(name) => format!(
-                        "关系 {} → {} 的 `{list}` 名单 `{name}` 指向目标元素的内部 class\
-                         （未在 `properties` 导出）——内部定义不是公共 API，不可作关系名；\
-                         先在目标接口导出，或改引公共导出名",
-                        relation.from, relation.to
-                    ),
-                    (_, None) => continue,
-                };
+                if contract.public_surface.contains_key(name) {
+                    continue;
+                }
+                let message = format!(
+                    "关系 {} → {} 的 `{list}` 名单 `{name}` 不在目标元素接口协议的公共导出面\
+                     （`properties` 键）——先在目标接口导出，或改引公共导出名",
+                    relation.from, relation.to
+                );
                 findings.push(finding(
                     ArchiApiFindingKind::ApiRelationMismatch,
                     from,

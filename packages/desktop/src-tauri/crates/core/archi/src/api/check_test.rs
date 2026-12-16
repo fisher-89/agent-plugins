@@ -4802,14 +4802,14 @@ fn 检查期不见越界与重复两成因() {
 }
 
 // ---------------------------------------------------------------------------
-// 关系名字 / 类别（class 导出面）与内部定义
+// 关系名字：目标元素接口协议公共导出面（`apiRelationMismatch`）
 // ---------------------------------------------------------------------------
 
-/// 正向 / 异常（`apiRelationMismatch`）：公共 class 可进任一清单（值 / 类型由消费侧
-/// 种类判据决定）；未导出的内部 class 不可作关系名。存量关系名字（函数 / pure type 的
-/// 代码事实名）不在本判据射程内。
+/// 正向 / 异常（`apiRelationMismatch`）：名字 ∈ 目标 `.schema.json` 的 `properties` 键
+/// ⇒ 合法（`apis` / `types` 皆可，消费侧种类判据决定）；未导出的内部定义（`$defs`-only
+/// 的 class / pure type）与协议里完全缺席的名字一律报。
 #[test]
-fn 关系名字按公共导出面判内部class() {
+fn 关系名字按公共导出面判() {
     let target = "App.Core.Beta";
     let source = "App.Core.Alpha";
     let schema = json!({
@@ -4839,7 +4839,7 @@ fn 关系名字按公共导出面判内部class() {
     assert_eq!(
         relation.len(),
         1,
-        "公共 class 两清单皆合法，只剩内部定义一条：{findings:?}"
+        "公共 class 两清单皆合法，只剩未导出定义一条：{findings:?}"
     );
     assert!(
         relation
@@ -4851,8 +4851,9 @@ fn 关系名字按公共导出面判内部class() {
         relation
             .iter()
             .any(|finding| finding.message.contains("Hidden")
-                && finding.message.contains("内部 class")),
-        "内部 class ⇒ 未导出 / 内部：{relation:?}"
+                && finding.message.contains("公共导出面")
+                && finding.message.contains("properties")),
+        "未导出定义 ⇒ 不在公共导出面：{relation:?}"
     );
     for finding in &relation {
         assert_eq!(finding.category, "relation", "分类 = relation");
@@ -4860,6 +4861,103 @@ fn 关系名字按公共导出面判内部class() {
         assert_eq!(finding.target.as_deref(), Some(target), "target = 目标元素");
         assert_eq!(finding.tier, ApiFindingSeverity::Error, "P1 恒 error");
     }
+}
+
+/// 正向 / 异常（A1 射程）：`$defs`-only 的 pure type（非 class）与协议里完全缺席的名字
+/// 同样报；无契约目标（`api = none` / schema 不在盘）跳过；留白面（空 `properties`）照报。
+#[test]
+fn 关系名字不在公共导出面即报() {
+    let target = "App.Core.Beta";
+    let source = "App.Core.Alpha";
+    let schema = json!({
+        "$id": format!("{target}.schema.json"),
+        "title": target,
+        "$defs": {
+            "Widget": {"type": "object", "x-class": true, "properties": {}},
+            "CancelFlag": {"type": "object", "properties": {}},
+        },
+        "properties": {
+            "Widget": {"$ref": "#/$defs/Widget"},
+            "run": {"x-function": {"params": [], "returns": {"type": "unit"}}},
+        }
+    });
+    let contract = Contract::from_schema(target, &format!("{target}.schema.json"), &schema);
+    let blank = "App.Core.Blank";
+    let blank_schema = json!({
+        "$id": format!("{blank}.schema.json"),
+        "title": blank,
+        "$defs": {},
+        "properties": {},
+    });
+    let blank_contract =
+        Contract::from_schema(blank, &format!("{blank}.schema.json"), &blank_schema);
+    let fixture = Fixture::new("relation-public-surface")
+        .with_element(element(source, &["src/alpha/"]))
+        .with_element(element(target, &["src/beta/"]))
+        .with_element(element(blank, &["src/blank/"]))
+        .with_contract_schema(contract, &schema)
+        .with_contract_schema(blank_contract, &blank_schema)
+        .with_relation(
+            source,
+            target,
+            &["Widget", "run"],
+            &["CancelFlag", "Absent"],
+        );
+
+    let findings = fixture.run();
+    let relation: Vec<&ArchiApiFinding> = findings
+        .iter()
+        .filter(|finding| finding.kind == ArchiApiFindingKind::ApiRelationMismatch)
+        .collect();
+    assert_eq!(
+        relation.len(),
+        2,
+        "`CancelFlag`（$defs-only pure type）与 `Absent`（协议缺失）各一条：{findings:?}"
+    );
+    assert!(
+        relation
+            .iter()
+            .any(|finding| finding.message.contains("CancelFlag")),
+        "未导出的 pure type 同样报：{relation:?}"
+    );
+    assert!(
+        relation
+            .iter()
+            .any(|finding| finding.message.contains("Absent")),
+        "协议完全缺席报：{relation:?}"
+    );
+}
+
+/// 边界：无契约目标（`api = none` / schema 不在盘）⇒ 判不了，跳过不报；留白面（空
+/// `properties`）⇒ 照报。
+#[test]
+fn 关系名字无契约跳过留白照报() {
+    let source = "App.Core.Alpha";
+    let no_contract = "App.Core.None";
+    let blank = "App.Core.Blank";
+    let blank_schema = json!({
+        "$id": format!("{blank}.schema.json"),
+        "title": blank,
+        "$defs": {},
+        "properties": {},
+    });
+    let blank_contract =
+        Contract::from_schema(blank, &format!("{blank}.schema.json"), &blank_schema);
+    let fixture = Fixture::new("relation-no-contract")
+        .with_element(element(source, &["src/alpha/"]))
+        .with_element(blank_element(no_contract, &["src/none/"]))
+        .with_element(element(blank, &["src/blank/"]))
+        .with_contract_schema(blank_contract, &blank_schema)
+        .with_relation(source, no_contract, &["Anything"], &[])
+        .with_relation(source, blank, &["Anything"], &[]);
+
+    let findings = fixture.run();
+    let relation: Vec<&ArchiApiFinding> = findings
+        .iter()
+        .filter(|finding| finding.kind == ArchiApiFindingKind::ApiRelationMismatch)
+        .collect();
+    assert_eq!(relation.len(), 1, "无契约跳过、留白照报：{findings:?}");
+    assert_eq!(relation[0].target.as_deref(), Some(blank), "命中留白目标");
 }
 
 /// 边界：公共 class 进 `apis` ⇒ 零关系判据；内部 class 不跑公共实现检查

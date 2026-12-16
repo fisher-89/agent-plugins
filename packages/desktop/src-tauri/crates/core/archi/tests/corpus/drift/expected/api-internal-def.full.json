@@ -61,7 +61,7 @@
       "category": "relation",
       "element": "App.Consumer",
       "target": "App.Mod",
-      "message": "关系 App.Consumer → App.Mod 的 `apis` 名单 `Hidden` 指向目标元素的内部 class（未在 `properties` 导出）——内部定义不是公共 API，不可作关系名；先在目标接口导出，或改引公共导出名",
+      "message": "关系 App.Consumer → App.Mod 的 `apis` 名单 `Hidden` 不在目标元素接口协议的公共导出面（`properties` 键）——先在目标接口导出，或改引公共导出名",
       "occurrences": []
     }
   ],

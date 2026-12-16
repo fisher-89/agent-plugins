@@ -854,10 +854,7 @@ export type ArchiApiFindingKind =
 "apiNestedCrossCrate" | 
 /**  契约 `### 操作` 声明了构造器（应由生成器产出） */
 "apiConstructorDeclared" | 
-/**
- *  关系 `apis` / `types` 的名字不是目标元素的公共导出（未导出 / 内部），或类别错位
- *  （class 只许进 `apis`）。本变更只覆盖 class 导出面；存量关系名字分期迁移。
- */
+/**  关系 `apis` / `types` 的名字不在目标元素接口协议的公共导出面（`properties` 键） */
 "apiRelationMismatch" | 
 /**
  *  文档未就位（单成因）：派生的 `<archi_models_dir>/<分层目录…>/<叶段>.md` 不在盘，

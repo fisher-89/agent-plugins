@@ -1103,11 +1103,11 @@ fn pathRules三件套删除零命中() {
     );
 }
 
-/// 边界（D9 v4 · AC-1 / AC-7）：本仓 `.dev-team/architecture/config.json` 零改动——保持
-/// 无 `checks` 的旧 pair 形态（`exclude: ["openspec/**"]` + `ignore` 一条成对条目），
-/// 不补 `checks`、不删条目、零 `pathRules`。只读真实文件面，不写盘、不迁移。
+/// 边界：本仓 `.dev-team/architecture/config.json` 保持单条成对条目（`exclude:
+/// ["openspec/**"]` + `ignore` 一条带 `checks` 的 pair），零 `pathRules`。只读真实文件面，
+/// 不写盘。
 #[test]
-fn 本仓看护配置零改动保持旧pair形态() {
+fn 本仓看护配置单条成对条目() {
     let repo = Path::new(env!("CARGO_MANIFEST_DIR"))
         .ancestors()
         .nth(6)
@@ -1141,9 +1141,10 @@ fn 本仓看护配置零改动保持旧pair形态() {
             .is_some_and(|reason| !reason.trim().is_empty()),
         "reason 非空白"
     );
-    assert!(
-        !entry.contains_key("checks") && !text.contains("\"checks\""),
-        "保持旧 pair 形态（D9 v4 不迁移：未补 `checks`）"
+    assert_eq!(
+        entry["checks"],
+        serde_json::json!(["unfulfilledDeclaration"]),
+        "成对条目按检查项屏蔽"
     );
     assert!(!text.contains("pathRules"), "旧第三键 `pathRules` 零残留");
 }

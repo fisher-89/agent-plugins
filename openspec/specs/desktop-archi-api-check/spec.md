@@ -2,7 +2,7 @@
 
 ## Purpose
 
-定义契约判据面：`ArchiApiFindingKind` 十一值封闭词汇与开放 `category`（八值含 `doc`，`doc` 只剩 `docMissing`）、并列段 + 实现段的十一判据求值顺序、判据级二值档位由判据语义类别与元素事实派生（`gate` 字段已退役；`error` = P1 六项恒有 + `apiMissing` 随元素有代码）、报告并列槽位 `apiFindings`（全部条目参与 `status`，其中 `error` 档进 `passed`），以及判据的验证语料与报告数基线（`0 / 38`，分母 49）。
+定义契约判据面：`ArchiApiFindingKind` 十一值封闭词汇与开放 `category`（八值含 `doc`，`doc` 只剩 `docMissing`）、并列段 + 实现段的十一判据求值顺序、判据级二值档位由判据语义类别与元素事实派生（`gate` 字段已退役；`error` = P1 六项恒有 + `apiMissing` 随元素有代码）、报告并列槽位 `apiFindings`（全部条目参与 `status`，其中 `error` 档进 `passed`），以及判据的验证语料与报告数基线（分母 49；`apiRelationMismatch` 299 条存量迁移债 ⇒ `status = errors`）。
 
 ## Requirements
 
@@ -106,12 +106,8 @@
 
 契约判据的正确性 SHALL 以**报告数逐项对拍**验证（存量债务即验证语料），并 SHALL 有语料守护：
 
-- **基线表（本仓当前读数；分母 = `path` 非空的 **49** 个元素）**：`docMissing` **38**（35 = `api = declared` 且派生 md 不在盘；3 = `api = none` 且派生 md 不在盘——单成因，两侧按 `api` 分列只为可追溯）、`apiEntryMissing` **0**、`apiMissing` **0**、`apiRelationMismatch` **0**、`apiUnexpected` **0**、其余五值各 **0**、`apiUndeclared` 不适用（`off`）；`status = clean`、`passed = true`（38 条全 `warn` 且 `docMissing` 不纳管）。
-- **该段的三项性质必须与原话一起写**：
-  1. **词汇收缩不改读数**：删掉的三值在本仓读数均为 0，故**条数与构成不变**；
-  2. **38 = 49 − 11**：11 个元素的两份资产都在盘（文档 + 接口），38 个元素缺文档（其中 35 个还缺接口）；
-  3. **唯一变的文本**是 38 条 `docMissing` 的 `message` 文案——判据从「入口文档 = 派生契约 md」改为「派生文档不在盘」，不再出现「入口文档」指针措辞；**条数与 `kind` 构成零变化**。
-- **历史链（八段，逐段成因在案）**：`28 + 13 = 41`（入口靠探测）→ `15 + 26 = 41`（入口判据落地）→ `12 + 27 = 39`（数据面换段）→ `12 + 29 = 41`（共享组件补建元素）→ `0 + 41 = 41`（前端目录根补入口）→ `0 + 43 = 43`（形态①改名 + `api = none` 两元素入面，分母 44）→ `0 + 35 = 35`（分母 +1 的组件元素 + 10 份契约在盘）→ `0 + 36 = 36`（分母 46、`api = none` 三元素入面）→ **`0 + 38 = 38`（本变更：分母 46 → 49，契约在盘 10 → 11）**。末段 MUST NOT 被写成「文档债上升」——它是**分母 +3 与契约 +1 的净值**（三新增元素里一带有接口文档、二没有）。
+- **基线表（本仓当前读数；分母 = `path` 非空的 **49** 个元素）**：`apiRelationMismatch` **299**（A1 公共导出面扩射程后的存量迁移债；53 个 `(from, to)` 对、去重 219 个 `(to, name)`）、`apiEntryMissing` **30**、`docMissing` **29**、`schemaMissing` **27**、`apiUndeclared` **1**、`apiMissing` **0**、`apiUnexpected` **0**、其余四值各 **0**；合计 **386** 条；`status = errors`、`passed = false`（299 条 `apiRelationMismatch` 为 P1 恒 `error`，进 `passed`）。存量迁移待后续数据面 change 补进目标 schema 的 `properties` 后逐项归零。
+- **A1 扩射程的读数变化**：`apiRelationMismatch` 射程由「内部 class」扩到「目标接口协议公共导出面（`properties` 键）」后，本仓存量 299 条缺席（179 条 `$defs`-only + 120 条接口协议里完全没有；去重 219 个 `(to, name)`、53 个 `(from, to)` 对）。存量策略为「规则先发、数据面后续 change 补契约」——本仓现在是 `status = errors` / `passed = false`，MUST NOT 用 `ignore` 豁免绕过。
 - **判定口径**：报告数与基线表**逐项相等**即「检查能正确提示」。多于基线 = 假阳，少于基线 = 假阴，两者都是检查器缺陷——MUST NOT 以「报告少就是代码干净」自我解释；本段总数与分母都变过，故必须**逐 `kind` 对**，不能只看总数。
 - **基线须显式留痕**：数字写入 change 报告（`reports/`）与实现期实测对照；数字变更 SHALL 在报告内说明成因，MUST NOT 直接在代码里改期望数。基线表本身**不写进断言**（易随元素增减漂移），断言只锚定「实现期留痕的实测表与报告逐项相等」。
 - **语料守护（两层，各有 owner，本变更不新增文件）**：① **判定面逐判据用例**由 `crates/core/archi/src/api/**` 的既有 sidecar 用例承担（十一值各自正反例、两支互斥与首错、pair 锚点四条（含关系名字 / 类别）、嵌套与透传、生成物渲染两侧键集一致）；用例 MUST 落在既有 sidecar 内，**MUST NOT 新增 `api/**` 文件**。② **crate 级报告面语料**沿既有 `tests/corpus/drift/` + `tests/golden_test.rs` 的 `DRIFT_CASES` 登记面驱动，快照为 `expected/<case>.<mode>.json`；既有 `api-class-missing` case SHALL 保持非空 `apiFindings`（公共 class 缺实现 → `apiMissing`）；`apiSignatureMismatch` 退役，class 成员 / 签名归编译器（`E0046` / `E0053`）；新增 case 未登记即红。golden 更新 SHALL 沿既有 `DESKTOP_GOLDEN_REWRITE=1` 显式重写并人工确认。
@@ -129,7 +125,7 @@
 #### Scenario: 接口在盘后全量纳入
 
 - **WHEN** 同一根下给某 `api = declared` 元素补入合法 `<叶段>.schema.json` 后重跑
-- **THEN** 契约面转为启用，全部 `path` 非空元素（49 个）参与判据，产出基线表所述 **0** 条 `apiEntryMissing` 与 **38** 条 `docMissing`（该元素自身零命中）
+- **THEN** 契约面转为启用，全部 `path` 非空元素（49 个）参与判据，产出基线表所述读数（该元素自身零命中；存量 `apiRelationMismatch` 299 条持久在案）
 
 #### Scenario: 报告数与基线表逐项相等
 
@@ -171,7 +167,7 @@
 | `ApiEntryMissing` | `apiEntryMissing` | **该元素没有可用入口**：`entry` 未声明（`Absent(Undeclared)`）**或**判为不可用（形态非法 / 文件不在盘上，`Invalid(_)`）——越界与同入口已搬装载期为 `entryOutsidePath` / `duplicatePath`，检查期不可达。解析链与四条判据见 `desktop-archi-api`「生成物落点与入口查找」 | `entry` |
 | `ApiMissing` | `apiMissing` | **有约定无兑现**：接口定义的 `properties` / `$defs` 声明的 op / 类型在代码里不存在 | `contract` |
 | `ApiUndeclared` | `apiUndeclared` | 代码有 `external` 面但接口未声明（**唯一完备性判据**；本变更起 `warn`，见「判据级档位」） | `contract` |
-| `ApiRelationMismatch` | `apiRelationMismatch` | 关系 `apis` / `types` 的名字不是目标元素的公共导出（未导出 / 内部 class）。**公共 class 可进任一清单**：值 / 类型由消费侧种类判据决定（`desktop-archi-drift`「消费侧依赖种类与严格对账」），本判据 MUST NOT 再做单侧类别限制 | `relation` |
+| `ApiRelationMismatch` | `apiRelationMismatch` | 关系 `apis` / `types` 的名字不在目标元素的接口协议公共面（`properties` 键）——未导出 / 内部定义 / 协议里完全缺席都算；目标无 `Contract`（`api = none` / `path` 空 / schema 不在盘）跳过不报，留白面（空 `properties`）照报。**公共导出名可进任一清单**：值 / 类型由消费侧种类判据决定（`desktop-archi-drift`「消费侧依赖种类与严格对账」），本判据 MUST NOT 再做单侧类别限制 | `relation` |
 | `ApiUnexpected` | `apiUnexpected` | 留白被违反（**单形态**）：`api = none` 而 `<叶段>.schema.json` 在盘 | `entry` |
 | `ApiShadowing` | `apiShadowing` | 父 `$defs` 与子元素 `$defs` 类型名交集非空 | `reexport` |
 | `ApiRefMissing` | `apiRefMissing` | 跨模块 `$ref` 目标缺失 / 目标未 `declared` / 引用方与目标不同 crate / 目标为引用方祖先 / 目标未导出 | `reexport` |
@@ -375,7 +371,7 @@ pair 锚点（不进元素循环，与元素锚点并列、互不挤占）
 #### Scenario: 判据面词汇与读数现状
 
 - **WHEN** 审查 `ArchiApiFindingKind::ALL`、`error` 档成员、`category` 八值、`passed` 三合取与基线读数
-- **THEN** `ALL` 恰十一值；`error` 档 = `apiMissing` + P1 六项；`apiRelationMismatch` 落 `relation`；`docMissing` 仍 `warn`、只抬 `warnings` 且不影响 `passed`；基线 `0 / 38`、分母 49 的口径不变；`apiSignatureMismatch` 零命中
+- **THEN** `ALL` 恰十一值；`error` 档 = `apiMissing` + P1 六项；`apiRelationMismatch` 落 `relation`；`docMissing` 仍 `warn`、只抬 `warnings` 且不影响 `passed`；基线 `apiRelationMismatch` **299**、分母 49、`status = errors` / `passed = false`（存量迁移债，数据面 change 跟进）；`apiSignatureMismatch` 零命中
 
 ### Requirement: 透传条目退出 `apiMissing` 的类型面（判据读同一透传谓词）
 
@@ -586,7 +582,7 @@ pair 锚点（不进元素循环，与元素锚点并列、互不挤占）
 
 | 模块 | 职责 | 关键契约 |
 |------|------|----------|
-| `crates/core/archi/src/api/check.rs` | 判据单点（种类存在性 + 语言分派出路） | op / class 成员按 `kind + name` 判存在（不按 `face` 分叉）；public class 成员按 `symbol.owner` + 名字匹配；`apiUndeclared` 排除 `type_only` 来源；`relation_mismatches` 只判内部 class（公共 class 可进任一清单）；`missing_contracts` 收 `Language`，出路文案经 `remedies(language, …)` 分派 |
+| `crates/core/archi/src/api/check.rs` | 判据单点（种类存在性 + 语言分派出路） | op / class 成员按 `kind + name` 判存在（不按 `face` 分叉）；public class 成员按 `symbol.owner` + 名字匹配；`apiUndeclared` 排除 `type_only` 来源；`relation_mismatches` 判名字是否在目标 `public_surface`（`properties` 键）——未导出 / 缺席一律报，公共导出名可进任一清单；`missing_contracts` 收 `Language`，出路文案经 `remedies(language, …)` 分派 |
 | `crates/core/archi/src/api/paths.rs` | 入口语言单点 | `entry_language(&EntryState) -> Language`：`Resolved` / `Invalid(Malformed/NotOnDisk)` 按声明值扩展名判，`Absent` → `Unknown` |
 | `crates/core/archi/src/api/check_test.rs` | 判据语料 | 同 kind 不看面满足类型存在性（kind 错位仍缺失）；type-only class 成员满足存在性；TS function / class 出路文案；入口语言未知的中性出路；`ApiSymbol` 夹具补 `type_only` |
 
