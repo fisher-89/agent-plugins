@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "Backend.Core.Agent.schema.json",
   "title": "Backend.Core.Agent",
-  "$comment": "本文件是手写接口真相（不是生成物）：导出名 / 签名 / 类型的唯一持有者；`x-function.description` 只写调用方要知道的语义、MUST NOT 复述签名；改完用 `archi_api` 的 `check` 自查。`$defs` 只收**跨进程出线的 wire 类型**：事件词表是带字段的数据变体（判别位 + 各变体自有字段），契约词汇表达不了，故留白并由手写代码守（见同目录 `Agent.md`）；进程内载体（注册表 / 会话句柄 / 状态机 / 错误）同理不进 `$defs`。",
+  "$comment": "本文件是手写接口真相（不是生成物）：导出名 / 签名 / 类型的唯一持有者；`x-function.description` 只写调用方要知道的语义、MUST NOT 复述签名；改完用 `archi_check` 自查。`$defs` 的键集与代码的 external 导出集齐平（完备性判据归零）：数据 DTO 与封闭词表照常给形状；契约词汇表达不了的（带判别位的载荷联合只声明变体判别值词表、trait 只占导出名、私有状态字段不进形状）以无形状条目声明——形状与行为仍由手写代码与绑定生成守（见同目录 `Agent.md`）。",
   "$defs": {
     "AgentCitation": {
       "type": "object",
@@ -467,6 +467,398 @@
         }
       },
       "required": ["turnId", "status", "startedAt", "finishedAt", "usage"]
+    },
+    "AgentBlock": {
+      "description": "消息内块：Text / Thinking / ToolUse / ToolResult / WebSearch 五变体 （tag `kind`，camelCase）。 词汇仍**协议中立**（core 不认识 anthropic / rig）：`WebSearch` 是 provider 服务端工具块的通用表达，`citations` 是其正文引用—— - `raw_use` / `raw_result` 为**回放唯一事实源**（`encrypted_content` 等不可 推导字段原样保全，展示字段 MUST NOT 参与重建）； - `citations` 与 `WebSearch` 均为新变体 / 带默认值字段，事件 payload 是自 描述 JSON，落库**无需 store schema 版本升级**；旧事件缺 `citations` 读出 `None`。 已知代价（边界条 15）：旧客户端读到含 `WebSearch` 块的事件会在**整条事件 解码**时失败（不是少显示一张卡），仓库不提供降级分支。",
+      "$comment": "带判别位的载荷联合：本条目只声明变体判别值词表；各变体自有载荷不在契约词汇内，由手写代码与绑定守。",
+      "oneOf": [
+        {
+          "const": "text",
+          "description": "文本块（assistant 正文 / user 输入）：`citations` 为正文引用 （`None` = 无引用；**序列化落 `null`，键恒在**——旧 JSON 缺键仍读出 `None`）。属性面只标 `default`：`skip_serializing_if` 无法在 unified 相位模型下表达，加则 bindings 分裂为相位伴生类型。"
+        },
+        {
+          "const": "thinking",
+          "description": "思考块：**一条 provider 推理载荷一块**（多块保原序，MUST NOT 拼接—— 文本与凭证逐块配对，拼成一条即与凭证失真）。 `thinking` 为**展示**字段（前端渲染；显示被省略时为空串）。`signature` / `redacted` 为**回放凭证**，两者互斥： - `signature`：text 块的签名（密文，装全量推理原文，provider 据此重建 思考）。**空 `thinking` 且带 signature 是正常形态**（显示省略 / adaptive thinking 只回凭证），故不可据此丢弃块； - `redacted`：安全过滤后的加密载荷（无可读文本，`thinking` 恒空串）。 两者皆 `None` 的块不可回放（无凭证的思考块发回即被拒），只作转录留痕。 属性面只标 `default`（沿 `Text.citations` 同款措辞：键恒在、值可 `null`， 旧 JSON 缺键读出 `None`）。"
+        },
+        {
+          "const": "toolUse",
+          "description": "工具调用块（`input` 为原 JSON，结构由具体工具自解释）"
+        },
+        {
+          "const": "toolResult",
+          "description": "工具结果块（`content` 已扁平化为字符串；`is_error` 缺失视作 false）"
+        },
+        {
+          "const": "webSearch",
+          "description": "云端 `web_search` 服务端工具块：一次 `server_tool_use` 与其配对 result 的**原子表达**（`id` 同两侧配对键）。 `query` / `results` / `error` 为展示字段（不参与回放重建）； `raw_use` / `raw_result` 为回放唯一事实源。use 与 result 被拆进两条 assistant 消息时投两块（use 侧 `raw_use` 有值、result 侧为 `None`）。 展示字段与 raw 字段**一律落键、值可 `null`**（`results` 缺省落 `[]`）： 属性面只标 `default`，`skip_serializing_if` 会令 bindings 分裂出相位 伴生类型（统一形态的前提，见 D1）。 服务端工具调用 id（= 配对 result 的 `tool_use_id`） 查询词（`server_tool_use.input.query`；孤儿 result 块为空串） 来源列表（展示字段；空数组落 `[]`，键恒在） 搜索错误码（`web_search_tool_result_error.error_code`） 原始 wire 值（`server_tool_use` 原文；回放源） 原始 wire 值（`web_search_tool_result` 原文；回放源）"
+        }
+      ]
+    },
+    "AgentDelta": {
+      "description": "token 级增量载荷（思考/回复可辨；serde 内部 tag camelCase，与块模型同式）。",
+      "$comment": "带判别位的载荷联合：本条目只声明变体判别值词表；各变体自有载荷不在契约词汇内，由手写代码与绑定守。",
+      "oneOf": [
+        {
+          "const": "text",
+          "description": "文本增量"
+        },
+        {
+          "const": "thinking",
+          "description": "思考增量"
+        }
+      ]
+    },
+    "AgentEvent": {
+      "type": "object",
+      "description": "统一事件信封：每事件携带 `turn_id`（轮归属）、`seq`（单调序号，入库排序 键）与时间戳；`kind` 扁平进线格式（线格式 = 落库形态（密封） = 前端 DTO 基准）。",
+      "properties": {
+        "turnId": {
+          "type": ["integer", "null"],
+          "description": "轮归属：**持久层权威分配的轮 id**（内核 `begin_turn` 经 `sink.begin_turn` 取得，与轮统计行主键同源），一轮内全部事件（含 `MessageDelta`）同值；`None` 仅出现在无轮归属的构造面（测试夹具 / 手工构造）。 与该层 `TurnDone.session_id`（引擎侧会话标识，双 id 映射半边）语义 **完全不同**，MUST NOT 互相替代或混用命名。 属性面只标 `default`：`skip_serializing_if` 无法在 unified 相位模型下 表达，加则 bindings 分裂为相位伴生类型（沿 `Text.citations` 同款措辞）； 线格式键恒在、值可 `null`。"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615,
+          "description": "单调序号，会话级续排"
+        },
+        "timestampMs": {
+          "type": "integer",
+          "description": "事件盖戳时刻（UTC unix 毫秒）"
+        },
+        "kind": {
+          "$ref": "#/$defs/AgentEventKind",
+          "description": "事件类别（serde 内部 tag 扁平）"
+        }
+      },
+      "required": ["seq", "timestampMs", "kind"]
+    },
+    "AgentEventKind": {
+      "description": "轮内事件类别（serde 内部 tag `kind`，camelCase 线格式）：run 启动、token 增量、对话消息、system 通知、轮收敛与未识别透传六变体——轮收敛事件是唯一驱动状态机收敛的变体。",
+      "$comment": "带判别位的载荷联合：本条目只声明变体判别值词表；各变体自有载荷不在契约词汇内，由手写代码与绑定守。",
+      "oneOf": [
+        {
+          "const": "runStarted",
+          "description": "run 启动（源自 system/init）：模型、会话、工具与 MCP 服务器清单"
+        },
+        {
+          "const": "messageDelta",
+          "description": "token 级增量（ephemeral）：只上传输面，store 永不见；配对键沿用 `parent_tool_use_id` 词汇（子代理归因一处两用）"
+        },
+        {
+          "const": "message",
+          "description": "对话消息（user 言语 / assistant 回应 / tool 结果管道）"
+        },
+        {
+          "const": "systemNotice",
+          "description": "system 通知（permission_denial / api_retry 等，subtype 不做封闭枚举）"
+        },
+        {
+          "const": "turnDone",
+          "description": "轮收敛事件：唯一驱动状态机收敛的变体，字段面 = 统计唯一口径（由内核 收口写轮行，引擎无第二口径）"
+        },
+        {
+          "const": "raw",
+          "description": "未识别事件透传（未知 type / 非 JSON 行）：原文完整保留"
+        }
+      ]
+    },
+    "AgentRunState": {
+      "description": "run 生命周期状态。",
+      "oneOf": [
+        {
+          "const": "Running",
+          "description": "运行中（初态）"
+        },
+        {
+          "const": "Completed",
+          "description": "正常收敛（result 事件 is_error=false）"
+        },
+        {
+          "const": "Failed",
+          "description": "失败收敛（result 事件 is_error=true）"
+        },
+        {
+          "const": "Stopped",
+          "description": "用户主动终止收敛（agent_stop 显式请求，语义区别于 CLI 失败）"
+        }
+      ]
+    },
+    "AgentRunner": {
+      "$comment": "trait：契约词汇表达不了（生成物只产出 struct / enum），本条目只占导出名；方法与签名由手写代码守。"
+    },
+    "AgentSession": {
+      "type": "object",
+      "description": "引擎会话句柄（进程内，字段私有）：驱动句柄 + 事件接收端 + 提问通道，不出线。",
+      "properties": {
+        "observations": {
+          "description": "观察回流：引擎产未盖戳事件种类，seq / 时间戳由内核统一盖戳 —— 形状留白（`tokio::sync::mpsc::Receiver<AgentEventKind>`）"
+        },
+        "questions": {
+          "description": "轮驱动：单问送达（一轮一命——引擎泵服务恰此一问后返回，观测通道随 之关闭） —— 形状留白（`tokio::sync::mpsc::Sender<TurnQuestion>`）"
+        },
+        "handle": {
+          "$ref": "#/$defs/RunHandle",
+          "description": "运行句柄（逻辑终止信号，kill 机制归租户实现）"
+        },
+        "steers": {
+          "description": "用户 → turn 的单向注入（补充说明 / steer）：发送端交内核登记，接收入端 由引擎侧建通道时交给泵并随本轮 loop 生命周期存亡（一轮一命不破）。 —— 形状留白（`tokio::sync::mpsc::UnboundedSender<crate::steer::SteerMessage>`）"
+        }
+      },
+      "required": ["observations", "questions", "handle", "steers"]
+    },
+    "AgentStartError": {
+      "description": "会话启动失败三类（CLI 不可发现 / 启动进程失败 / 配置缺失）：文案只区分成因，不解释配置从何而来。",
+      "$comment": "带判别位的载荷联合：本条目只声明变体判别值词表；各变体自有载荷不在契约词汇内，由手写代码与绑定守。",
+      "oneOf": [
+        {
+          "const": "CliMissing",
+          "description": "CLI 不可发现"
+        },
+        {
+          "const": "SpawnFailed",
+          "description": "启动进程失败"
+        },
+        {
+          "const": "ConfigMissing",
+          "description": "启动所需配置缺失或非法（认证凭据未配 / 模型标识缺失 / 引用的会话 不存在或不属产出方等；消息区分成因）。中性命名：契约面不解释配置 从何而来，也不出现任何引擎字样。"
+        }
+      ]
+    },
+    "AskRegistry": {
+      "description": "ask 应答注册表（内存态，进程生命周期，应用重启即清空）：会话级阻塞应答 通道，键 = core 铸会话 id（进程内唯一，与 [`crate::StopRegistry`] 同型）。 **零编排域类型**：不认识 workspace root 与 change——流程侧的两段寻址由壳层 翻译为会话 id 后投递；编排状态广播不在本表内（见 `AskPort`）。",
+      "$comment": "状态私有（字段不进契约）；构造与方法面由手写代码守。"
+    },
+    "KernelOutput": {
+      "description": "内核泵输出：盖戳后的全量观察（传输面）与轮终态（与实时同构）。",
+      "$comment": "带判别位的载荷联合：本条目只声明变体判别值词表；各变体自有载荷不在契约词汇内，由手写代码与绑定守。",
+      "oneOf": [
+        {
+          "const": "Observation",
+          "description": "盖戳后观察事件（增量与密封全量流出；落库归 sink 半边）"
+        },
+        {
+          "const": "TurnFinished",
+          "description": "轮终态（与实时事件同构流出）"
+        }
+      ]
+    },
+    "NewSessionRow": {
+      "type": "object",
+      "description": "建行入参形态：id 由内核铸造后传入；时间戳由 sink 落库侧取值（core 契约 不携带时钟语义）。",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "core 铸会话 id"
+        },
+        "config_snapshot": {
+          "description": "装配配置快照（JSON 形态）"
+        },
+        "provenance": {
+          "$ref": "#/$defs/SessionProvenance",
+          "description": "来源归属"
+        }
+      },
+      "required": ["id", "config_snapshot", "provenance"]
+    },
+    "RunHandle": {
+      "$comment": "状态私有（字段不进契约）；构造与方法面由手写代码守。"
+    },
+    "RunStateMachine": {
+      "$comment": "状态私有（字段不进契约）；构造与方法面由手写代码守。"
+    },
+    "RunningTurn": {
+      "type": "object",
+      "description": "提前 resolve 产物：会话建立与轮注册的同步段完成后的运行中轮句柄。三件 公开字段即命令面装配 running 态轮行所需的全部信息；驱动经 [`Self::drive`]。",
+      "properties": {
+        "session_id": {
+          "type": "string",
+          "description": "所属会话 id"
+        },
+        "turn_id": {
+          "type": "integer",
+          "description": "轮 id（sink 分配）"
+        },
+        "started_at": {
+          "type": "integer",
+          "description": "开始时间（UTC unix 毫秒）"
+        }
+      },
+      "required": ["session_id", "turn_id", "started_at"]
+    },
+    "SessionCtx": {
+      "type": "object",
+      "description": "轮级上下文：workspace root + permission-mode + 模型等级。serde 不加 `deny_unknown_fields`（未知字段忽略）——additive 演进不破线格式。",
+      "properties": {
+        "workspaceRoot": {
+          "type": "string",
+          "description": "工作目录（隐含当前 workspace root，无用户输入）"
+        },
+        "permissionMode": {
+          "$ref": "#/$defs/AgentPermissionMode",
+          "description": "permission-mode 档位"
+        },
+        "modelLevel": {
+          "$ref": "#/$defs/ModelLevel",
+          "description": "模型等级（缺省 High，旧形态 JSON 反序列化承接）"
+        }
+      },
+      "required": ["workspaceRoot", "permissionMode", "modelLevel"]
+    },
+    "SessionKernel": {
+      "description": "会话内核：治理面 + 运行面驱动（组合根装配；内核自身零引擎 / 零持久化 技术知识）。",
+      "$comment": "状态私有（字段不进契约）；构造与方法面由手写代码守。"
+    },
+    "SessionOpen": {
+      "type": "object",
+      "description": "会话建立参数（协议唯一入口的入参）：注入面 + 上下文 + 会话引用 + core 铸 会话 id + 引擎侧先行句柄（Continue 时由编排侧自会话记录提取回供；New 恒 None）。",
+      "properties": {
+        "injections": {
+          "$ref": "#/$defs/SessionInjections",
+          "description": "会话级注入（injections/轮分离不变量的会话级半边）"
+        },
+        "ctx": {
+          "$ref": "#/$defs/SessionCtx",
+          "description": "轮级上下文"
+        },
+        "session": {
+          "$ref": "#/$defs/SessionRef",
+          "description": "会话引用"
+        },
+        "session_id": {
+          "type": "string",
+          "description": "core 铸的会话 id（ask 注册表登记键；引擎侧另持自己的 `sdk-…` 标识，两者 不同义，MUST NOT 互换）"
+        },
+        "prior_handle": {
+          "type": ["string", "null"],
+          "description": "引擎侧先行句柄（引擎自译为传输层形态；None 即全新会话）"
+        }
+      },
+      "required": ["injections", "ctx", "session", "session_id"]
+    },
+    "SessionQuery": {
+      "description": "查询契约（core 定接口、infra 实现）：会话清单聚合 / 转录重放 / 对账重导。 查询面不要求运行进程存活；统计与附带字段缺席合法缺省（降级不违约）。",
+      "$comment": "trait：契约词汇表达不了（生成物只产出 struct / enum），本条目只占导出名；方法与签名由手写代码守。"
+    },
+    "SessionRef": {
+      "description": "会话引用（协议寻址单位）：`New` 建立新会话；`Continue { id }` 以既有会话 续发新一轮。`--continue` 类隐式续会话不进参数面。",
+      "$comment": "带判别位的载荷联合：本条目只声明变体判别值词表；各变体自有载荷不在契约词汇内，由手写代码与绑定守。",
+      "oneOf": [
+        {
+          "const": "New",
+          "description": "新建会话"
+        },
+        {
+          "const": "Continue",
+          "description": "以既有会话续发"
+        }
+      ]
+    },
+    "SessionSink": {
+      "description": "write-through 持久面（core 定契约、infra 实现）：内核收到密封事件 / 轮 收口即经本契约原子落盘；增量（`MessageDelta`）永不见于本契约——实现方 仍应防御性忽略（纵深，与内核泵分类互补）。",
+      "$comment": "trait：契约词汇表达不了（生成物只产出 struct / enum），本条目只占导出名；方法与签名由手写代码守。"
+    },
+    "SessionStreamItem": {
+      "description": "会话实时流条目（core 中性载体）：事件（含 ephemeral delta）与轮终态两变体。 非 IPC 信封、不序列化——信封投影归命令层（core MUST NOT 认识 IPC 形态）。",
+      "$comment": "带判别位的载荷联合：本条目只声明变体判别值词表；各变体自有载荷不在契约词汇内，由手写代码与绑定守。",
+      "oneOf": [
+        {
+          "const": "Event",
+          "description": "盖戳后的观察事件（增量与密封同源）"
+        },
+        {
+          "const": "Finished",
+          "description": "轮终态（末条，投递后条目除名）"
+        }
+      ]
+    },
+    "SessionStreamRecvError": {
+      "description": "订阅端收尾原因（两态均由订阅端断流收尾，不投伪终态）。",
+      "$comment": "带判别位的载荷联合：本条目只声明变体判别值词表；各变体自有载荷不在契约词汇内，由手写代码与绑定守。",
+      "oneOf": [
+        {
+          "const": "Lagged",
+          "description": "广播窗口溢出（携丢弃条数）：消费慢于生产，客户端据断流重放重订"
+        },
+        {
+          "const": "Closed",
+          "description": "条目已除名且缓冲排空（轮终态已投递）"
+        }
+      ]
+    },
+    "SessionStreamRegistry": {
+      "description": "会话级实时流注册表（内存态，进程生命周期，应用重启即清空）：键 = core session id（core 铸 id 进程内全局唯一，免复合键），与 [`crate::StopRegistry`] 同型托管为壳层 `Arc` 单例。条目生命周期 = 一轮：`begin` 登记、`publish` 投递、`finish` 投终态即除名。零 store 依赖（订阅面纯实时，不补发库内快照）。",
+      "$comment": "状态私有（字段不进契约）；构造与方法面由手写代码守。"
+    },
+    "SessionStreamSubscription": {
+      "description": "订阅句柄：`since_seq` 过滤与 lagged 判别在此内聚（core 单点，命令层零过滤）。",
+      "$comment": "状态私有（字段不进契约）；构造与方法面由手写代码守。"
+    },
+    "SteerMessage": {
+      "type": "object",
+      "description": "补充说明载荷：`text` 为原样文本，`ack` 是「已入本轮史」的逐条确认。 每条消息自带一个 ack，是「不合并」在类型上的载体——三条在途 = 三个 ack。",
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "ack": {
+          "description": "形状留白（`oneshot::Sender<()>`）"
+        }
+      },
+      "required": ["text", "ack"]
+    },
+    "SteerRegistry": {
+      "description": "steer 注入注册表（内存态，进程生命周期，应用重启即清空）：会话级单向 通道，键 = core 铸会话 id（与 [`crate::StopRegistry`] / [`crate::AskRegistry`] 同址同键空间）。 **零编排域类型**：不认识 workspace root 与 change——两段寻址由壳层翻译为 会话 id 后投递；编排状态广播不在本表内。",
+      "$comment": "状态私有（字段不进契约）；构造与方法面由手写代码守。"
+    },
+    "StopRegistry": {
+      "description": "停止注册表（内存态，进程生命周期，应用重启即清空）：运行中会话的停止 句柄登记，键 = core session id（core 铸 id 进程内全局唯一，免复合键）。 会话为逻辑寻址单位——CLI 每轮进程、SDK 每轮泵任务，actor 统一为逻辑层。",
+      "$comment": "状态私有（字段不进契约）；构造与方法面由手写代码守。"
+    },
+    "TurnQuestion": {
+      "type": "object",
+      "description": "轮级驱动词汇：一次提问。",
+      "properties": {
+        "prompt": {
+          "type": "string",
+          "description": "提示词（必填，空串交由上层参数面禁用）"
+        }
+      },
+      "required": ["prompt"]
+    },
+    "TurnRequest": {
+      "type": "object",
+      "description": "内核轮请求：命令 / 组合根侧的一轮发起入参（快照由组合根组装、内核不 解释）。`prior_handle` 为引擎侧先行句柄（Continue 时组合根自会话记录 提取，经 [`SessionOpen`] 回供引擎）。",
+      "properties": {
+        "session": {
+          "$ref": "#/$defs/SessionRef",
+          "description": "会话引用（New 建会话行；Continue 沿用既有行）"
+        },
+        "question": {
+          "type": "string",
+          "description": "轮提问"
+        },
+        "injections": {
+          "$ref": "#/$defs/SessionInjections",
+          "description": "会话级注入"
+        },
+        "ctx": {
+          "$ref": "#/$defs/SessionCtx",
+          "description": "轮级上下文"
+        },
+        "provenance": {
+          "$ref": "#/$defs/SessionProvenance",
+          "description": "来源归属（缺省 debug）"
+        },
+        "config_snapshot": {
+          "description": "装配配置快照（JSON 形态，内核不解释）"
+        },
+        "prior_handle": {
+          "type": ["string", "null"],
+          "description": "引擎侧先行句柄（New 恒 None）"
+        }
+      },
+      "required": ["session", "question", "injections", "ctx", "provenance", "config_snapshot"]
     }
   },
   "properties": {

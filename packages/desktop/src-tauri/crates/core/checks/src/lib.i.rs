@@ -329,6 +329,52 @@ pub struct FileMutationEntry {
     pub measured: MutationMeasured,
 }
 
+/// 覆盖格式三值（V1 支持面封闭集）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "PascalCase")]
+pub enum CoverageFormat {
+    /// istanbul 族（jest / vitest / vite-plus，`coverage-summary.json`）
+    Istanbul,
+    /// llvm-cov（cargo llvm-cov `--json`）
+    LlvmCov,
+    /// node-test 文本表格（`--experimental-test-coverage` spec 输出）
+    NodeTest,
+}
+
+/// 解析 istanbul 族（jest / vitest / vite-plus）`--reporter=json` 的 `results.json` 为用例行。 读侧契约（jest 兼容 JSON 报告器，三家同形；样本见 `tests/fixtures/istanbul/results.json`）： - `testResults[]` 每个元素是一个测试文件：`name` 为绝对路径、`status` 为文件级结论、`assertionResults[]` 为该文件的用例行； - 用例行 `fullName` 是 `ancestorTitles + title` 的空格拼接（与 JUnit 的 `{classname}${test}` 同理，保留层级以便失败归因定位）； - `status` 四值 → 三态：`passed` → Passed、`failed` → Failed、 `pending` / `skipped` / `todo` / `disabled` → Skipped； - `duration` 已是毫秒（不是 JUnit 的秒）； - `failureMessages[]` 每条是一段多行文本：首行 `错误类型: 消息`，全量入 `stack_trace`。 两条不并入用例行的**文件级失败**必须单独暴露，否则「加载即炸」的测试文件 （ts 转译失败 / 顶层抛错，`assertionResults` 为空）只会表现为零用例——这在 runner 的零用例守卫下会变成「工件零用例」的误归因，把「文件跑不起来」说成 「报告器写空」： - 文件 `status == "failed"` 且 `message` 非空 → [`IstanbulResults::file_failures`]； - 文件 `status == "failed"` 但零用例且无 message → 同样记一条（兜底措辞）。 顶层 `numTotalTests` 与逐用例计数对账：[`IstanbulResults::mismatch`] 非空 表示报告自相矛盾（用例行数 ≠ 汇总数），交调用方记 finding。调用方按保守 方向定型为 `execution_error`——计数漂移说明读侧与报告器口径已不一致， 此时「全绿」的计数不可信，宁可判不可测（119 份归档真件与现网报告均一致， 该分支只在格式漂移时触发）。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "snake_case")]
+pub struct IstanbulResults {
+    /// 用例行（全量，按报告顺序）
+    pub cases: Vec<TestCaseResult>,
+    /// 文件级失败（加载 / 转译 / 顶层抛错）：`（文件路径, 首行消息）`
+    pub file_failures: Vec<serde_json::Value>,
+    /// 报告自相矛盾说明（`numTotalTests` ≠ 用例数）；`None` = 对账一致
+    pub mismatch: Option<String>,
+}
+
+/// 段级报告解析纯层模型：`mutation-seg-<i>.json`（工具原始输出）经宽容解析后 的计数像。`MutationMeasured` / `MutationBlock` 既有字段**零扩展**（schema 双侧对齐不变）。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "snake_case")]
+pub struct MutationSegReport {
+    /// 执行器标识
+    pub tool: MutationTool,
+    /// 段计数（outcome 映射表归位后的测量面）
+    pub measured: MutationMeasured,
+    /// 段耗时毫秒（工具报告未携时 0.0）
+    pub duration_ms: f64,
+}
+
+/// 突变执行器标识两值（段级解析分支与 evidence 归因用）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "PascalCase")]
+pub enum MutationTool {
+    /// cargo-mutants（rust 档，`--in-diff` 行级精度）
+    CargoMutants,
+    /// Stryker（js 族 jest / vitest / vite-plus，`mutate` 面 = diff 文件清单）
+    Stryker,
+}
+
 // 函数类型别名：消费方需要函数的类型面时 import 本别名（值仍手写 `pub fn`）
 pub type DerivePlanId = fn(&str, &str) -> String;
 pub type MatchGlob = fn(&str, &str) -> bool;

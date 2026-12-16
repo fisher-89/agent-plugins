@@ -1712,7 +1712,6 @@ describe('AgentSessionView：工具面抽屉形态（AC-10）', () => {
       expect(pre.className, className).toContain(className);
     }
     const wrapper = pre.parentElement;
-    expect(wrapper?.className).toContain('max-h-[60vh]');
     expect(wrapper?.className).toContain('overflow-auto');
   });
 

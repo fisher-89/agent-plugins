@@ -159,3 +159,45 @@ pub struct ConfigDiagnostic {
     pub message: String,
 }
 
+/// 配置报告信封（core 域类型，命令线面另有平移 DTO）：`config` 永远合法， `diagnostics` 与 config 同一次组装产出、`path` 可对位 config 字段。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ConfigReport {
+    /// 永远合法的完整配置
+    pub config: WorkspaceConfig,
+    /// 逐条诊断（文件态 / 违例 / 吃默认）
+    pub diagnostics: Vec<ConfigDiagnostic>,
+}
+
+/// 写面规划产物（写面内部数据：不出线、不落库）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ConfigWrite {
+    /// 目标文件绝对路径（`foundation::layout::config_path`）
+    pub file: String,
+    /// 已规范化字节（pretty + 尾换行）
+    pub content: String,
+}
+
+/// 永远合法的完整工作区配置：合法字段原样保留、违例字段吃默认、未知字段 进 `extra`。只序列化方向（组装层 `assemble` 从原文 `Value` 逐字段判定 处置，本类型从不反序列化）。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceConfig {
+    /// 模式标识，固定为 `spec-driven`（未设 / 非法吃默认）
+    pub schema: String,
+    /// 项目上下文描述（未设为 `None`）
+    pub context: Option<String>,
+    /// 自定义规则配置（未设为 `None`）
+    pub rules: Option<RulesConfig>,
+    /// 静态分析工具配置（未设为 `None`）
+    pub static_analysis: Option<String>,
+    /// 依赖引导项目锚点列表（元素携可选 `language` / `depends_on` / `install`； 保序；未设 / 显式 null → 空列表且无诊断）
+    pub projects: Vec<ProjectConfig>,
+    /// 测试 suite 配置列表（保序；违例 suite 剔除）
+    pub tests: Vec<TestSuite>,
+    /// 写入保护配置（未设为 `None`）
+    pub write_protection: Option<WriteProtection>,
+    /// 顶层未知字段 passthrough（key + 原文值）
+    pub extra: Vec<ConfigExtraField>,
+}
+

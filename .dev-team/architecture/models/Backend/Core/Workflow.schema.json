@@ -3,6 +3,1517 @@
   "$id": "Backend.Core.Workflow.schema.json",
   "title": "Backend.Core.Workflow",
   "$comment": "本文件是手写接口真相（不是生成物）：导出名 / 签名 / 类型的唯一持有者；`x-function.description` 只写调用方要知道的语义、MUST NOT 复述签名；改完用 `archi_api` 的 `check` 自查",
-  "$defs": {},
+  "$defs": {
+    "ActivePhase": {
+      "type": "object",
+      "description": "运行中 phase 状态（线面）。",
+      "properties": {
+        "phase": {
+          "type": "string"
+        },
+        "attempt": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "startAt": {
+          "type": ["string", "null"]
+        }
+      },
+      "required": ["phase", "attempt"]
+    },
+    "ActivePhaseState": {
+      "type": "object",
+      "description": "运行中 phase 状态（中性快照）。",
+      "properties": {
+        "phase": {
+          "type": "string"
+        },
+        "attempt": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "startAt": {
+          "type": "integer",
+          "description": "开相时刻（UTC unix 毫秒；写事务内铸出，恒在位）"
+        }
+      },
+      "required": ["phase", "attempt", "startAt"]
+    },
+    "AgentRole": {
+      "description": "agent 步角色（`StepNode::role()` 派生；线格式 snake_case 词与 `WorkerRole` 同词面——归档步两会话的 source_ref 定式第三段直用本词）。",
+      "oneOf": [
+        {
+          "const": "executor",
+          "description": "实现 / 修复会话"
+        },
+        {
+          "const": "evaluator",
+          "description": "评估会话"
+        },
+        {
+          "const": "decision",
+          "description": "决策会话（重试上限分叉）"
+        },
+        {
+          "const": "spec_sync",
+          "description": "spec 同步会话（归档相位 SpecSync 步）"
+        },
+        {
+          "const": "resolve_conflicts",
+          "description": "合入冲突解算会话（归档相位 ResolveConflicts 步）"
+        }
+      ]
+    },
+    "ArchiveGroup": {
+      "type": "object",
+      "description": "archive 月份分组；`month` 为 `None` 即\"未知时间\"组，固定排组序列尾。",
+      "properties": {
+        "month": {
+          "type": ["string", "null"]
+        },
+        "changes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ChangeSummary"
+          }
+        }
+      },
+      "required": ["changes"]
+    },
+    "ArtifactDescriptor": {
+      "type": "object",
+      "description": "产物寻址清单项：`source` 为 change 内相对 POSIX 路径； `phase` 为**清单归属**（清单声明的相位）——前端按本归属挂列，MUST NOT 重建 第二份静态映射表。",
+      "properties": {
+        "kind": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "phase": {
+          "type": "string",
+          "description": "phase 归属（清单声明供给）"
+        }
+      },
+      "required": ["kind", "source", "title", "phase"]
+    },
+    "ArtifactEnvelope": {
+      "type": "object",
+      "description": "中间产物信封：所有产物以统一形状经 IPC 传递。",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "description": "契约 ID（如 \"tasks-progress\"），前端据此路由 renderer"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "产物格式版本"
+        },
+        "title": {
+          "type": "string"
+        },
+        "payload": {
+          "description": "kind 自描述结构化负载"
+        },
+        "fallbackText": {
+          "type": ["string", "null"],
+          "description": "渲染器缺席时的保底文本"
+        }
+      },
+      "required": ["kind", "version", "title", "payload"]
+    },
+    "ArtifactInput": {
+      "type": "object",
+      "description": "matcher / parser 的入参。",
+      "properties": {
+        "change_dir": {
+          "type": "string"
+        },
+        "relative_path": {
+          "type": "string",
+          "description": "候选相对路径（清单命中项；IPC 直查面按 source 重建）"
+        },
+        "spec": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ArtifactSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "清单命中上下文（文件候选在位：声明 kind / 标题；IPC 直查面为 `None`—— matcher 据此判 kind，不靠扩展名猜测）"
+        }
+      },
+      "required": ["change_dir", "relative_path"]
+    },
+    "ArtifactPlugin": {
+      "description": "一类产物的自包含插件：matcher 判定命中，parser 产出信封。",
+      "$comment": "trait：契约词汇表达不了（生成物只产出 struct / enum），本条目只占导出名；方法与签名由手写代码守。"
+    },
+    "ArtifactSpec": {
+      "type": "object",
+      "description": "产物清单项（相对路径 → phase 归属的权威来源；产物发现按本清单枚举）。",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "description": "契约 ID（`markdown-doc` / `tasks-progress` 等）"
+        },
+        "path": {
+          "type": "string",
+          "description": "相对路径模式（精确路径，或 `<前缀>/**` 前缀 glob）"
+        },
+        "title": {
+          "type": "string",
+          "description": "清单声明的人读标题（插件无名单标题时的兜底）"
+        }
+      },
+      "required": ["kind", "path", "title"]
+    },
+    "AttemptRecord": {
+      "type": "object",
+      "description": "单次尝试记录：backtrack 目标与原因随条目可查；会话槽位（executor / evaluator / decision）自 PhaseRecord 三槽位列直读透出，无槽位字段三值均 `null`。",
+      "properties": {
+        "attempt": {
+          "type": ["integer", "null"],
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "verdict": {
+          "$ref": "#/$defs/Verdict"
+        },
+        "report": {
+          "type": "string"
+        },
+        "checklist": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ChecklistItem"
+          }
+        },
+        "skipped": {
+          "type": "boolean"
+        },
+        "stale": {
+          "type": "boolean"
+        },
+        "startAt": {
+          "type": ["string", "null"]
+        },
+        "timestamp": {
+          "type": ["string", "null"]
+        },
+        "backtrackTo": {
+          "type": ["string", "null"]
+        },
+        "backtrackReason": {
+          "type": ["string", "null"]
+        },
+        "executorSessionId": {
+          "type": ["string", "null"]
+        },
+        "evaluatorSessionId": {
+          "type": ["string", "null"]
+        },
+        "decisionSessionId": {
+          "type": ["string", "null"]
+        }
+      },
+      "required": ["verdict", "report", "checklist", "skipped", "stale"]
+    },
+    "BacktrackCommand": {
+      "type": "object",
+      "description": "回跳写命令（`backtrack` 持久化载荷）：白名单 / 双端表位 / reason 长度 校验全在写面前置；stale 闭包由 core 计算随行（store 只按相位名全条目置 stale，不自持依赖表）。",
+      "properties": {
+        "change_id": {
+          "type": "string",
+          "description": "所属 change id（归属键——一切寻址以 id 为准）"
+        },
+        "phase": {
+          "type": "string",
+          "description": "回跳发起相位（最新条目落 backtrack_to / backtrack_reason 标记）"
+        },
+        "to": {
+          "type": "string",
+          "description": "回跳目标相位（其最新 pass 条目置 stale）"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "stale_dependents": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "stale 传播闭包（`phase_table::dependents` BFS 全量，不含目标自身）"
+        }
+      },
+      "required": ["change_id", "phase", "to", "reason", "stale_dependents"]
+    },
+    "ChangeDetail": {
+      "type": "object",
+      "description": "change 详情聚合。`id` 为身份锚（寻址入参同值）；`name` 自记录直读（恒裸名 ——归档 change 的日期前缀仅存在于磁盘目录名，MUST NOT 进入出线值）；db 无 该 id 记录 → 详情整体不可达（`None`，未知 id 语义）。",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "change 身份锚（uuid 形态）"
+        },
+        "name": {
+          "type": "string",
+          "description": "change 名（自记录直读，恒裸名）"
+        },
+        "title": {
+          "type": "string",
+          "description": "人类可读标题，恒非空（自记录直读，见 desktop-change-state-store）"
+        },
+        "source": {
+          "$ref": "#/$defs/ChangeSource"
+        },
+        "status": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ChangeStatus"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "created": {
+          "type": ["string", "null"]
+        },
+        "pipeline": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PhaseEntry"
+          }
+        },
+        "activePhase": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ActivePhase"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "runs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ChangeRunEntry"
+          },
+          "description": "run 执行图全量读面（unify-run-state-persistence + run-workflow-by-step： 全史不截，runs 按 `started_at` 升序、nodes 按 emit 序、edges 按 emit 序； 未建档 / 未跑形态恒空数组）"
+        },
+        "artifacts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ArtifactDescriptor"
+          }
+        },
+        "worktree": {
+          "type": ["string", "null"],
+          "description": "本 change 的 worktree 绝对路径（**落位目录 / host**：自建档记录直读 透出，None → null；legacy 记录不渲染——路径为刻意出线的执行锚， review / `git worktree list` 可达）"
+        },
+        "execRoot": {
+          "type": ["string", "null"],
+          "description": "执行根绝对路径（自建档记录**原始列**直读透出；`None` = 与 `worktree` 同值——根 workspace 与 legacy 记录同形，MUST NOT 在此回落成 `worktree` 的值，否则前端会渲出两条同值路径）"
+        }
+      },
+      "required": ["id", "name", "title", "source", "pipeline", "runs", "artifacts"]
+    },
+    "ChangeList": {
+      "type": "object",
+      "description": "change 列表：active 全量 + archive 按月分组。",
+      "properties": {
+        "active": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ChangeSummary"
+          }
+        },
+        "archiveGroups": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ArchiveGroup"
+          }
+        }
+      },
+      "required": ["active", "archiveGroups"]
+    },
+    "ChangeLocation": {
+      "type": "object",
+      "description": "change 目录在 workspace 中的定位结果。",
+      "properties": {
+        "dir": {
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/ChangeSource"
+        }
+      },
+      "required": ["dir", "source"]
+    },
+    "ChangeRunEdgeRecord": {
+      "type": "object",
+      "description": "run 执行图边行线面（四 kind 封闭集直出；端点 = 节点身份串）。",
+      "properties": {
+        "fromNodeKey": {
+          "type": "string"
+        },
+        "toNodeKey": {
+          "type": "string"
+        },
+        "edgeKind": {
+          "$ref": "#/$defs/RunEdgeKind"
+        }
+      },
+      "required": ["fromNodeKey", "toNodeKey", "edgeKind"]
+    },
+    "ChangeRunEntry": {
+      "type": "object",
+      "description": "单次 run 执行图条目（全史不截；在飞 run 的 start 行已在库——status= running、nodes / edges 恒空，run 清单面运行中可见）。",
+      "properties": {
+        "runId": {
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/RunStatus"
+        },
+        "reason": {
+          "type": ["string", "null"]
+        },
+        "startedAt": {
+          "type": ["string", "null"]
+        },
+        "finishedAt": {
+          "type": ["string", "null"]
+        },
+        "nodes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ChangeRunNodeRecord"
+          },
+          "description": "执行图节点（全词汇零过滤，node_seq 升序 = emit 序）"
+        },
+        "edges": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ChangeRunEdgeRecord"
+          },
+          "description": "执行图边（四 kind，edge_seq 升序 = emit 序）"
+        }
+      },
+      "required": ["runId", "status", "nodes", "edges"]
+    },
+    "ChangeRunNodeRecord": {
+      "type": "object",
+      "description": "run 执行图节点行线面（二十一值全词汇封闭集直出，词汇 = `state::RunStepKind` 单点；稳定身份键 `(phase, attempt, step, instanceNo)`，库读序 = node_seq 升序 = emit 序）。 时间出线两口径并存为有意裁定（desktop-step-running-snapshot D6）：节点级 `startedAt` / `endedAt` / token 四字段为**毫秒数**（与活面 `ChangeStepState` 同形——统一视图单一形状、走秒直减零 parse）；runs 级 `ChangeRunEntry.startedAt` / `finishedAt` 仍为 ISO 串（聚合时刻口径）。纯 derive 零字段属性——旧库行 `0` / `null` 原样出线，查询层零改写零回填。",
+      "properties": {
+        "phase": {
+          "type": "string"
+        },
+        "attempt": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "step": {
+          "$ref": "#/$defs/RunStepKind"
+        },
+        "instanceNo": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "同 `(phase, attempt, step)` 内的执行实例号（feedback 重跑递增）"
+        },
+        "status": {
+          "$ref": "#/$defs/RunStepStatus"
+        },
+        "sessionId": {
+          "type": ["string", "null"]
+        },
+        "detail": {
+          "type": ["string", "null"]
+        },
+        "outputRef": {
+          "type": ["string", "null"],
+          "description": "全量输出引用（`ExecOutput::Recorded { exec_id }`；无记录恒 null）"
+        },
+        "startedAt": {
+          "type": "integer",
+          "description": "步开始时刻（UTC unix 毫秒；旧库行 0 = 步级时间缺席）"
+        },
+        "endedAt": {
+          "type": ["integer", "null"],
+          "description": "步收口时刻（UTC unix 毫秒；running 收口在途步 null）"
+        },
+        "tokenInput": {
+          "type": ["integer", "null"],
+          "minimum": 0,
+          "maximum": 18446744073709551615,
+          "description": "本步 turn token 增量（仅 WorkerAgent 步终态有值；缺席合法缺省）"
+        },
+        "tokenOutput": {
+          "type": ["integer", "null"],
+          "minimum": 0,
+          "maximum": 18446744073709551615,
+          "description": "本步 turn token 增量（输出向；口径同 `tokenInput`）"
+        }
+      },
+      "required": ["phase", "attempt", "step", "instanceNo", "status", "startedAt"]
+    },
+    "ChangeSource": {
+      "description": "change 来源：进行中 / 已归档（自 db status 派生）。",
+      "oneOf": [
+        {
+          "const": "active"
+        },
+        {
+          "const": "archive"
+        }
+      ]
+    },
+    "ChangeStateRecord": {
+      "type": "object",
+      "description": "change 建档中性快照（`ChangeRecord` 的 port 流量像）。",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "建档铸出的稳定唯一身份锚（UUID 形态；主键，一切寻址键——终身恒定、 MUST NOT 复用）"
+        },
+        "name": {
+          "type": "string",
+          "description": "change 名（恒裸名；可变属性，无唯一约束，MUST NOT 作身份键）"
+        },
+        "title": {
+          "type": "string",
+          "description": "人类可读标题，恒非空（创建与升级默认 = `name`，promote 路径继承 `explore.title`）"
+        },
+        "workflowType": {
+          "type": "string"
+        },
+        "createdAt": {
+          "type": "integer",
+          "description": "建档时间（UTC unix 毫秒）"
+        },
+        "status": {
+          "$ref": "#/$defs/ChangeStatus"
+        },
+        "archivedAt": {
+          "type": ["integer", "null"],
+          "description": "归档时间（UTC unix 毫秒；active 恒 None）"
+        },
+        "activePhase": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ActivePhaseState"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "运行中 phase（开相在位、落账清位）"
+        },
+        "worktree": {
+          "type": ["string", "null"],
+          "description": "该 change 分配的 worktree 绝对路径（**落位目录 / host**：git worktree add/remove、基线恢复、快照、提交与合入的唯一锚）；`None` = legacy 主 root change。**执行锚引用**，MUST NOT 反向参与库身份派生（`for_root` 恒以 workspace root 为锚——双 root 不变量）。"
+        },
+        "execRoot": {
+          "type": ["string", "null"],
+          "description": "执行根绝对路径（change 工作面：会话 cwd / Layout / 产物定位 / 检查器 / bootstrap 锚）；`None` = 与 `worktree` 同值（根 workspace 与 legacy 记录同形）。取路径请经 [`ChangeStateRecord::exec_root`] 单点，MUST NOT 在本类型之外自写 `exec_root.or(worktree)`。"
+        },
+        "baseCommit": {
+          "type": ["string", "null"],
+          "description": "创建基线 fork 点（主仓 HEAD，建域时铸出）；调试 / UI 价值。"
+        }
+      },
+      "required": ["id", "name", "title", "workflowType", "createdAt", "status"]
+    },
+    "ChangeStateStore": {
+      "description": "落库 port 缝（读半边 + 写半边）：core/workflow 对 change 状态载体的唯一 依赖面。实现驻 infra/store（`impl ChangeStateStore for Store`，组合根装 配）；测试以进程内假件实现本 trait（写面 / 编排测试既有 fake port 先例）。",
+      "$comment": "trait：契约词汇表达不了（生成物只产出 struct / enum），本条目只占导出名；方法与签名由手写代码守。"
+    },
+    "ChangeStatus": {
+      "description": "change 状态二值（线格式小写词；queries DTO 直接复用本类型）。",
+      "oneOf": [
+        {
+          "const": "active",
+          "description": "进行中（建档后默认态）"
+        },
+        {
+          "const": "archived",
+          "description": "已归档（写面 archive 翻转）"
+        }
+      ]
+    },
+    "ChangeSummary": {
+      "type": "object",
+      "description": "列表条目摘要。`id` 为身份锚（行键 / 前端路由 / 一切后续寻址），`name` 恒 裸名、`title` 为人类可读标题（恒非空，渲染标题面）；条目集合 db 单源， 状态面恒在场（`Option` 形态保留——非档案缺位语义）。",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "change 身份锚（uuid 形态）"
+        },
+        "name": {
+          "type": "string",
+          "description": "change 名（恒裸名——归档日期前缀仅存在于磁盘目录名，MUST NOT 出线）"
+        },
+        "title": {
+          "type": "string",
+          "description": "人类可读标题，恒非空（自记录直读，见 desktop-change-state-store）"
+        },
+        "source": {
+          "$ref": "#/$defs/ChangeSource"
+        },
+        "status": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ChangeStatus"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "activePhase": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ActivePhase"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "created": {
+          "type": "string"
+        },
+        "archivedAt": {
+          "type": ["string", "null"]
+        }
+      },
+      "required": ["id", "name", "title", "source", "created"]
+    },
+    "ChecklistEntry": {
+      "type": "object",
+      "description": "静态清单表一行：ID 与第二列「检查项」权威正文。",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "表首列 ID（形如 `C1` / `CA8`，`[A-Z]+[0-9]+`）"
+        },
+        "item": {
+          "type": "string",
+          "description": "表第二列「检查项」正文（落账 `ChecklistItem.item` 的唯一来源）"
+        }
+      },
+      "required": ["id", "item"]
+    },
+    "ChecklistItem": {
+      "type": "object",
+      "description": "checklist 检查项。",
+      "properties": {
+        "item": {
+          "type": "string"
+        },
+        "pass": {
+          "type": "boolean"
+        },
+        "evidence": {
+          "type": "string"
+        }
+      },
+      "required": ["item", "pass", "evidence"]
+    },
+    "ExploreDoc": {
+      "type": "object",
+      "description": "单篇 explore 笔记内容（纯文本 DTO，命令层直出，不套 change 域产物信封）。",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "笔记名（= 文件 stem）"
+        },
+        "content": {
+          "type": "string",
+          "description": "UTF-8 文本内容"
+        }
+      },
+      "required": ["name", "content"]
+    },
+    "ExploreScanEntry": {
+      "type": "object",
+      "description": "导入扫描条目：stem 名称 + 可得的修改时间。",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "笔记名（= 文件 stem）"
+        },
+        "modifiedAt": {
+          "type": ["integer", "null"],
+          "description": "修改时间（UTC unix 毫秒）；metadata 不可得时为 `None`"
+        }
+      },
+      "required": ["name"]
+    },
+    "MarkdownDocPlugin": {
+      "type": "object",
+      "description": "`markdown-doc` 产物插件（KIND = `markdown-doc`，VERSION = 1）：把 markdown 文本包成统一信封。",
+      "properties": {}
+    },
+    "OnFail": {
+      "description": "步失败语义（`StepDefinition.on_fail`）：三变体 + 缺省 `None`（= 按步失败 收场，沿 `StepDefinition.on_fail` doc）。",
+      "$comment": "带判别位的载荷联合：本条目只声明变体判别值词表；各变体自有载荷不在契约词汇内，由手写代码与绑定守。",
+      "oneOf": [
+        {
+          "const": "feedbackLoop",
+          "description": "定向反馈边 反馈边独立计数上限"
+        },
+        {
+          "const": "terminal",
+          "description": "终态失败停给用户。消费点仅 initialize 相位三检查步 StaticCheck / ArchiCheck / TestExecution（基线绿门——失败即停，无反馈边、零 agent 会话可注入，重试基线无意义）；verdict 裁决内化后不再有以终态收场 verdict 失败的门步。语义与缺省 `None` 等价。"
+        },
+        {
+          "const": "escalate",
+          "description": "失败升格交决策：零 WorkerAgent 会话、代写一条 fail checklist 落账、 截断本相位余下步（`StepFlow::Upgraded`）回 `phase_next` 进决策分叉； 升格动作固定三段（代写 fail 落账 → 回 `phase_next` → 决策 backtrack / stop / ask 裁决），无载荷无可调项。消费点仅 TestExecution / MutationTest 步（归属守卫归表测试，四个执行体只按 `on_fail` 分派——误声明会静默 失效）；同一步词在 initialize 表项仍为 `Terminal`（语义由表项声明承载， MUST NOT 按相位名判断）。"
+        }
+      ]
+    },
+    "PhaseEntry": {
+      "type": "object",
+      "description": "一站流水线：该 phase 的全部 attempt 序列。",
+      "properties": {
+        "phase": {
+          "type": "string"
+        },
+        "attempts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AttemptRecord"
+          }
+        }
+      },
+      "required": ["phase", "attempts"]
+    },
+    "PhaseLogCommand": {
+      "type": "object",
+      "description": "落账写命令（`phase_log` 持久化载荷）：verdict / report 长度 / 表位 / active_phase 匹配校验全在写面前置，本命令只携通过校验的落库载荷。",
+      "properties": {
+        "change_id": {
+          "type": "string",
+          "description": "所属 change id（归属键——一切寻址以 id 为准）"
+        },
+        "phase": {
+          "type": "string"
+        },
+        "verdict": {
+          "$ref": "#/$defs/Verdict"
+        },
+        "report": {
+          "type": "string"
+        },
+        "skipped": {
+          "type": "boolean"
+        },
+        "checklist": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ChecklistItem"
+          }
+        },
+        "executor_session_id": {
+          "type": ["string", "null"],
+          "description": "会话槽位三列（缺省 None，显式在位纪律沿磁盘模型先例）"
+        },
+        "evaluator_session_id": {
+          "type": ["string", "null"]
+        },
+        "decision_session_id": {
+          "type": ["string", "null"]
+        },
+        "start_at": {
+          "type": ["integer", "null"],
+          "description": "开相时刻（来自 active_phase，随行落条目）"
+        },
+        "timestamp": {
+          "type": "integer",
+          "description": "落账时刻（UTC unix 毫秒，写面铸出）"
+        }
+      },
+      "required": ["change_id", "phase", "verdict", "report", "skipped", "checklist", "timestamp"]
+    },
+    "PhaseStartState": {
+      "type": "object",
+      "description": "开相产出（attempt 写事务内推导）。",
+      "properties": {
+        "attempt": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "startAt": {
+          "type": "integer",
+          "description": "开相时刻（UTC unix 毫秒，即调用方传入的 `now`）"
+        }
+      },
+      "required": ["attempt", "startAt"]
+    },
+    "PhaseStateRecord": {
+      "type": "object",
+      "description": "相位评估条目中性快照（`PhaseRecord` 行 + checklist 子行内联重组的 port 流量像；checklist 已按打包键序 = evaluator 输出序）。",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "description": "条目 id（写事务内 max+1 分配）"
+        },
+        "changeId": {
+          "type": "string",
+          "description": "所属 change id（归属键——一切寻址以 id 为准）"
+        },
+        "phase": {
+          "type": "string"
+        },
+        "attempt": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "verdict": {
+          "$ref": "#/$defs/Verdict"
+        },
+        "report": {
+          "type": "string",
+          "description": "评估报告（内联 ≤2000 字，写面校验）"
+        },
+        "checklist": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ChecklistItem"
+          },
+          "description": "checklist（子表重组，打包键序）"
+        },
+        "skipped": {
+          "type": "boolean"
+        },
+        "stale": {
+          "type": "boolean"
+        },
+        "backtrackTo": {
+          "type": ["string", "null"]
+        },
+        "backtrackReason": {
+          "type": ["string", "null"]
+        },
+        "executorSessionId": {
+          "type": ["string", "null"],
+          "description": "会话槽位三列（缺省落账恒 None）"
+        },
+        "evaluatorSessionId": {
+          "type": ["string", "null"]
+        },
+        "decisionSessionId": {
+          "type": ["string", "null"]
+        },
+        "startAt": {
+          "type": ["integer", "null"],
+          "description": "开相时刻（UTC unix 毫秒；缺省 None）"
+        },
+        "timestamp": {
+          "type": "integer",
+          "description": "落账时刻（UTC unix 毫秒）"
+        }
+      },
+      "required": ["id", "changeId", "phase", "attempt", "verdict", "report", "checklist", "skipped", "stale", "timestamp"]
+    },
+    "RunEdgeEntry": {
+      "type": "object",
+      "description": "run 边整包条目（finish 载荷内联）：端点恒为节点身份串。",
+      "properties": {
+        "from_node_key": {
+          "type": "string"
+        },
+        "to_node_key": {
+          "type": "string"
+        },
+        "edge_kind": {
+          "$ref": "#/$defs/RunEdgeKind"
+        }
+      },
+      "required": ["from_node_key", "to_node_key", "edge_kind"]
+    },
+    "RunEdgeKind": {
+      "description": "run 执行图边词汇封闭集（四值，线格式小写词）：`forward` 计划序推进 / `feedback` gate 失败回同 phase agent 步（phase 内回边）/ `retry` phase fail 后同相位重跑 / `backtrack` 跨相位回跳。词汇本体单点——编排侧 `ChangeStepEdge` 与落库命令（`RunEdgeEntry.edge_kind`）同本类型消费（零映射）。",
+      "oneOf": [
+        {
+          "const": "forward",
+          "description": "计划序推进（相位内按 steps 序推进、相位间推进）"
+        },
+        {
+          "const": "feedback",
+          "description": "gate 失败回到同 phase agent 步（phase 内回边）"
+        },
+        {
+          "const": "retry",
+          "description": "phase fail 后同相位重跑"
+        },
+        {
+          "const": "backtrack",
+          "description": "跨相位回跳"
+        }
+      ]
+    },
+    "RunEdgeStateRecord": {
+      "type": "object",
+      "description": "run 执行图边史行中性快照（`RunEdgeRecord` 的 port 流量像）：`edge_kind` 四值 封闭集，`from_node_key` / `to_node_key` 指向节点身份串。",
+      "properties": {
+        "runId": {
+          "type": "string"
+        },
+        "changeId": {
+          "type": "string",
+          "description": "所属 change id（归属键——一切寻址以 id 为准）"
+        },
+        "fromNodeKey": {
+          "type": "string",
+          "description": "源节点身份串"
+        },
+        "toNodeKey": {
+          "type": "string",
+          "description": "目标节点身份串"
+        },
+        "edgeKind": {
+          "$ref": "#/$defs/RunEdgeKind"
+        },
+        "timestamp": {
+          "type": "integer",
+          "description": "落包时刻（UTC unix 毫秒，= finish 的 finished_at）"
+        }
+      },
+      "required": ["runId", "changeId", "fromNodeKey", "toNodeKey", "edgeKind", "timestamp"]
+    },
+    "RunFinishCommand": {
+      "type": "object",
+      "description": "run 收口写命令（终态更新 + 节点整包 + 边整包 + active_phase 清位单事务载 荷）。`status` 为终态三值（completed / stopped / failed），`interrupted` 写面 拒绝——运行期写路径不产生，仅启动标定写入。",
+      "properties": {
+        "run_id": {
+          "type": "string"
+        },
+        "change_id": {
+          "type": "string",
+          "description": "所属 change id（归属键——一切寻址以 id 为准）"
+        },
+        "status": {
+          "$ref": "#/$defs/RunStatus"
+        },
+        "reason": {
+          "type": ["string", "null"]
+        },
+        "finished_at": {
+          "type": "integer",
+          "description": "收口时刻（UTC unix 毫秒，命令携带；corpus 确定性）"
+        },
+        "nodes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RunNodeEntry"
+          },
+          "description": "节点整包（全词汇零过滤，序 = emit 序）"
+        },
+        "edges": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RunEdgeEntry"
+          },
+          "description": "边整包（四 kind，序 = emit 序）"
+        }
+      },
+      "required": ["run_id", "change_id", "status", "finished_at", "nodes", "edges"]
+    },
+    "RunNodeEntry": {
+      "type": "object",
+      "description": "run 节点整包条目（finish 载荷内联；词汇 = [`RunStepKind`] 二十二值全词汇，零 过滤）。`node_seq` 由整包下标盖戳（store 侧组装打包主键）。",
+      "properties": {
+        "phase": {
+          "type": "string"
+        },
+        "attempt": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "step": {
+          "$ref": "#/$defs/RunStepKind"
+        },
+        "instance_no": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "同 `(phase, attempt, step)` 内的执行实例号"
+        },
+        "status": {
+          "$ref": "#/$defs/RunStepStatus"
+        },
+        "session_id": {
+          "type": ["string", "null"]
+        },
+        "detail": {
+          "type": ["string", "null"]
+        },
+        "output_ref": {
+          "type": ["string", "null"],
+          "description": "全量输出引用（`exec_id`）"
+        },
+        "started_at": {
+          "type": "integer",
+          "description": "步开始时刻（UTC unix 毫秒）"
+        },
+        "ended_at": {
+          "type": ["integer", "null"],
+          "description": "步收口时刻（UTC unix 毫秒；running 收口在途步 None）"
+        },
+        "token_input": {
+          "type": ["integer", "null"],
+          "minimum": 0,
+          "maximum": 18446744073709551615,
+          "description": "本步 turn token 增量（`TurnDone.usage` 求和；仅 WorkerAgent 步终态有值）"
+        },
+        "token_output": {
+          "type": ["integer", "null"],
+          "minimum": 0,
+          "maximum": 18446744073709551615,
+          "description": "本步 turn token 增量（输出向；口径同 `token_input`）"
+        }
+      },
+      "required": ["phase", "attempt", "step", "instance_no", "status", "started_at"]
+    },
+    "RunNodeStateRecord": {
+      "type": "object",
+      "description": "run 执行图节点史行中性快照（`RunNodeRecord` 的 port 流量像；图史面，与 `StepRecord` 审计职责分立）。 稳定身份键 = `(run_id, phase, attempt, step, instance_no)`（`instance_no` 每 次执行递增，feedback 重跑为独立新节点）；身份串 `\"{phase}:{attempt}:{step}:{instance_no}\"` 为边表端点口径（store 侧 `RunNodeRecord::node_id()` 同式组装）。",
+      "properties": {
+        "runId": {
+          "type": "string"
+        },
+        "changeId": {
+          "type": "string",
+          "description": "所属 change id（归属键——一切寻址以 id 为准）"
+        },
+        "phase": {
+          "type": "string"
+        },
+        "attempt": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "step": {
+          "$ref": "#/$defs/RunStepKind"
+        },
+        "instanceNo": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "同 `(phase, attempt, step)` 内的执行实例号（每次执行递增）"
+        },
+        "status": {
+          "$ref": "#/$defs/RunStepStatus"
+        },
+        "sessionId": {
+          "type": ["string", "null"],
+          "description": "WorkerAgent 步所属会话 id（工具步为 None）"
+        },
+        "detail": {
+          "type": ["string", "null"],
+          "description": "人读记因 / 摘要（有界，写面截断同 diagnose_brief 口径）"
+        },
+        "outputRef": {
+          "type": ["string", "null"],
+          "description": "全量输出引用（`ExecOutput::Recorded { exec_id }`；无记录模式为 None）"
+        },
+        "startedAt": {
+          "type": "integer",
+          "description": "步开始时刻（UTC unix 毫秒；旧库行缺省 0 = 步级时间缺席）"
+        },
+        "endedAt": {
+          "type": ["integer", "null"],
+          "description": "步收口时刻（UTC unix 毫秒；running 收口在途步 None）"
+        },
+        "tokenInput": {
+          "type": ["integer", "null"],
+          "minimum": 0,
+          "maximum": 18446744073709551615,
+          "description": "本步 turn token 增量（`TurnDone.usage` 求和；仅 WorkerAgent 步终态有值）"
+        },
+        "tokenOutput": {
+          "type": ["integer", "null"],
+          "minimum": 0,
+          "maximum": 18446744073709551615,
+          "description": "本步 turn token 增量（输出向；口径同 `token_input`）"
+        },
+        "timestamp": {
+          "type": "integer",
+          "description": "落包时刻（UTC unix 毫秒，= finish 的 finished_at）"
+        }
+      },
+      "required": ["runId", "changeId", "phase", "attempt", "step", "instanceNo", "status", "startedAt", "timestamp"]
+    },
+    "RunStartCommand": {
+      "type": "object",
+      "description": "run 发起写命令（walker 起点第一写载荷）。",
+      "properties": {
+        "run_id": {
+          "type": "string"
+        },
+        "change_id": {
+          "type": "string",
+          "description": "所属 change id（归属键——一切寻址以 id 为准）"
+        },
+        "started_at": {
+          "type": "integer",
+          "description": "发起时刻（UTC unix 毫秒，命令层发起时铸造，corpus 确定性）"
+        }
+      },
+      "required": ["run_id", "change_id", "started_at"]
+    },
+    "RunStateRecord": {
+      "type": "object",
+      "description": "run 运行史主行中性快照（`RunRecord` 的 port 流量像）。",
+      "properties": {
+        "runId": {
+          "type": "string",
+          "description": "run id（walker `run-<millis>` 铸造标识，主键）"
+        },
+        "changeId": {
+          "type": "string",
+          "description": "所属 change id（归属键——一切寻址以 id 为准）"
+        },
+        "status": {
+          "$ref": "#/$defs/RunStatus"
+        },
+        "reason": {
+          "type": ["string", "null"],
+          "description": "终态记因 / 标定记因（running 恒 None）"
+        },
+        "startedAt": {
+          "type": "integer",
+          "description": "发起时刻（UTC unix 毫秒）"
+        },
+        "finishedAt": {
+          "type": ["integer", "null"],
+          "description": "收口 / 标定时刻（UTC unix 毫秒；running 恒 None）"
+        }
+      },
+      "required": ["runId", "changeId", "status", "startedAt"]
+    },
+    "RunStatus": {
+      "description": "run 状态五值（线格式小写词；queries DTO 直接复用本类型）。`interrupted` 仅启动标定产生（重启后 run 客观已死），运行期写路径不产生该值；停等两态 （waitingAsk / waitingConfirm）不落库——应答通道活在进程内。",
+      "oneOf": [
+        {
+          "const": "running",
+          "description": "运行中（发起建档起步）"
+        },
+        {
+          "const": "completed",
+          "description": "全相位 pass 走完"
+        },
+        {
+          "const": "stopped",
+          "description": "受控终止（用户停止 / confirm=false / 决策 stop 动作）"
+        },
+        {
+          "const": "failed",
+          "description": "失败终止"
+        },
+        {
+          "const": "interrupted",
+          "description": "中断（仅启动标定产生）"
+        }
+      ]
+    },
+    "RunStepKind": {
+      "description": "run 步词汇封闭集（**二十三值全词汇**，线格式 snake_case 词）：agent 阶段 （executor / evaluator / decision）、脚本阶段（static_check / test_execution / mutation_test / archi_check / api_generate）、initialize 基线步（clean）、流程面 步骤（phase_start / phase_log）、三门 gate（verdict_gate、retry_gate、 whitelist_gate）与归档 9 步（preflight / commit / rebase / resolve_conflicts / merge / spec_sync / cleanup / seal / finalize）。词汇本体单点——落库命令 （`RunNodeEntry.step`）与查询投影（`detail.rs`）同本类型消费，落库零过滤 （旧 5 值词表的过滤谓词已退役）。 **落库编码为 bincode 枚举下标**（`RunNodeRecord.step`）：新增变体 MUST 仅 尾部追加，MUST NOT 中间插入 / 重排（会令存量节点行步词整体错位）。",
+      "oneOf": [
+        {
+          "const": "executor",
+          "description": "executor 会话"
+        },
+        {
+          "const": "evaluator",
+          "description": "evaluator 会话"
+        },
+        {
+          "const": "decision",
+          "description": "决策会话"
+        },
+        {
+          "const": "static_check",
+          "description": "static-check 工具步"
+        },
+        {
+          "const": "test_execution",
+          "description": "test-execution 门禁工具步"
+        },
+        {
+          "const": "mutation_test",
+          "description": "mutation-test 门禁工具步"
+        },
+        {
+          "const": "clean",
+          "description": "initialize 基线恢复步（vcs.restore_baseline）"
+        },
+        {
+          "const": "preflight",
+          "description": "归档前置只读校验步（内联步）"
+        },
+        {
+          "const": "commit",
+          "description": "归档 worktree 提交步（vcs）"
+        },
+        {
+          "const": "rebase",
+          "description": "归档分支重放步（vcs）"
+        },
+        {
+          "const": "resolve_conflicts",
+          "description": "归档合入冲突解算步（agent 会话；条件执行）"
+        },
+        {
+          "const": "merge",
+          "description": "归档主仓快进步（vcs）"
+        },
+        {
+          "const": "spec_sync",
+          "description": "归档 delta specs 同步步（agent 会话）"
+        },
+        {
+          "const": "cleanup",
+          "description": "归档 worktree 清理步（vcs.remove_worktree 尽力步）"
+        },
+        {
+          "const": "seal",
+          "description": "归档双写收口步（内联步）"
+        },
+        {
+          "const": "finalize",
+          "description": "归档落盘提交步（vcs）"
+        },
+        {
+          "const": "archi_check",
+          "description": "archi-check 门禁工具步（架构漂移判定；尾部追加——bincode 下标纪律）"
+        },
+        {
+          "const": "api_generate",
+          "description": "契约生成步（dev-design 相位确定性生成一轮；尾部追加——bincode 下标纪律）"
+        }
+      ]
+    },
+    "RunStepStatus": {
+      "description": "run 步状态四值（线格式 camelCase 词）。",
+      "oneOf": [
+        {
+          "const": "running",
+          "description": "步进行中（收口在途步可留 running）"
+        },
+        {
+          "const": "passed",
+          "description": "步通过"
+        },
+        {
+          "const": "failed",
+          "description": "步失败"
+        },
+        {
+          "const": "stopped",
+          "description": "步因停止 / 终止收敛"
+        }
+      ]
+    },
+    "StepCommand": {
+      "type": "object",
+      "description": "步骤审计写命令（`StepCommand`）：编排八臂命令包络逐条落行。",
+      "properties": {
+        "run_id": {
+          "type": "string"
+        },
+        "change_id": {
+          "type": "string",
+          "description": "所属 change id（归属键——一切寻址以 id 为准）"
+        },
+        "step_kind": {
+          "$ref": "#/$defs/StepKind"
+        },
+        "status": {
+          "type": "string",
+          "description": "步终态（线格式词：ok | error）"
+        },
+        "summary": {
+          "type": "string",
+          "description": "有界输出摘要（调用方截断至 ≤500 字）"
+        },
+        "reference": {
+          "type": ["string", "null"],
+          "description": "全量输出引用（checks 报告目录 / 会话 id）"
+        },
+        "timestamp": {
+          "type": "integer",
+          "description": "落行时刻（UTC unix 毫秒）"
+        }
+      },
+      "required": ["run_id", "change_id", "step_kind", "status", "summary", "timestamp"]
+    },
+    "StepDefinition": {
+      "type": "object",
+      "description": "计划步定义（相位内有序序列项；全静态 const 表内联）。",
+      "properties": {
+        "node": {
+          "$ref": "#/$defs/StepNode",
+          "description": "步节点词汇（kind / role 经 [`StepNode::group`] / [`StepNode::role`] 派生）"
+        },
+        "on_fail": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OnFail"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "步失败语义（缺省 `None` = 按步失败收场）"
+        }
+      },
+      "required": ["node"]
+    },
+    "StepGroup": {
+      "description": "计划步分组四分类（`StepNode::group()` 派生；walker 按本值分派 exec / agent / git / gate 步执行，MUST NOT 以 step 类型特判实现）。",
+      "oneOf": [
+        {
+          "const": "exec",
+          "description": "脚本步（检查域 spawn 步 + 归档内联步 preflight / seal）"
+        },
+        {
+          "const": "agent",
+          "description": "agent 会话步（executor / evaluator / decision / spec-sync / resolve-conflicts）"
+        },
+        {
+          "const": "git",
+          "description": "vcs 步（clean / commit / rebase / merge / cleanup / finalize——独立 vcs 缝进程 spawn；clean 为 initialize 基线恢复步）"
+        },
+        {
+          "const": "gate",
+          "description": "纯 Rust 分支门（verdict / retry / whitelist 三门）。辅助步退场后无任何 `StepNode` 归属本分组（存量执行图节点行的 `group()` 仍需可算），故枚举值 与 `group()` 的三词分支一并冻结保留、不删。"
+        }
+      ]
+    },
+    "StepKind": {
+      "description": "相位机步骤种类封闭集（九臂命令包络；线格式 snake_case 词）。`PhaseStart` / `PhaseLog` 两词为 `decode-only`：命令变体与写面直调仍在（相位机固定动作经它们 走写通道），但两分支不再产审计行——词面为存量行解码而保留，MUST NOT 删变体。",
+      "oneOf": [
+        {
+          "const": "phase_next"
+        },
+        {
+          "const": "phase_start",
+          "description": "开相命令（decode-only 审计词：新写面零审计行）"
+        },
+        {
+          "const": "phase_log",
+          "description": "落账命令（decode-only 审计词：新写面零审计行）"
+        },
+        {
+          "const": "backtrack"
+        },
+        {
+          "const": "decision_log"
+        },
+        {
+          "const": "static_check"
+        },
+        {
+          "const": "test_execution"
+        },
+        {
+          "const": "mutation_test"
+        },
+        {
+          "const": "archi_check",
+          "description": "架构漂移门禁步（定向反馈边）"
+        }
+      ]
+    },
+    "StepNode": {
+      "description": "计划步节点全词汇（22 值封闭集，线格式 snake_case 词）：agent 阶段三角色、 脚本阶段四检查步（static-check / test-execution / mutation-test / archi-check）、initialize 基线恢复步（clean）、流程面两步、三门 gate 与 归档 9 步。词汇本体单点——计划图声明（[`StepDefinition::node`]）与执行图 落库（[`RunStepKind`]）同词面 1:1 全映射。 **22 值冻结**：`phase_start` / `phase_log` / `verdict_gate` 三词为 `decode-only` （计划图新表零引用、存量执行图节点行解码必需），MUST NOT 删除变体、MUST NOT 重排变体序（`RunNodeRecord.step` 经 bincode 按下标编码）。",
+      "oneOf": [
+        {
+          "const": "executor",
+          "description": "executor 会话"
+        },
+        {
+          "const": "evaluator",
+          "description": "evaluator 会话"
+        },
+        {
+          "const": "decision",
+          "description": "决策会话"
+        },
+        {
+          "const": "phase_start",
+          "description": "phase-start 相位机步（decode-only：开相改相位机固定动作，计划图零引用）"
+        },
+        {
+          "const": "static_check",
+          "description": "static-check 门禁工具步（定向反馈边）"
+        },
+        {
+          "const": "test_execution",
+          "description": "test-execution 门禁工具步（确定性测试执行链）"
+        },
+        {
+          "const": "mutation_test",
+          "description": "mutation-test 门禁工具步（确定性突变执行链，失败升格交决策、零会话）"
+        },
+        {
+          "const": "clean",
+          "description": "initialize 基线恢复步（vcs.restore_baseline）"
+        },
+        {
+          "const": "phase_log",
+          "description": "phase-log 相位机步（decode-only：落账改相位机固定动作，计划图零引用）"
+        },
+        {
+          "const": "verdict_gate",
+          "description": "verdict 解析门（decode-only：裁决内化进 evaluator 步，计划图零引用）"
+        },
+        {
+          "const": "retry_gate",
+          "description": "retry 预算门（decode-only：节点写面已归零，变体沿 [`StepNode::PhaseStart`] 先例冻结）"
+        },
+        {
+          "const": "whitelist_gate",
+          "description": "backtrack 白名单门（decode-only：动作裁决写 decision 节点 detail，节点写面 已归零）"
+        },
+        {
+          "const": "preflight",
+          "description": "归档前置只读校验步（store 读 + vcs 探测；内联步）"
+        },
+        {
+          "const": "commit",
+          "description": "归档 worktree 提交步（vcs.commit_all；干净则跳过）"
+        },
+        {
+          "const": "rebase",
+          "description": "归档分支重放步（vcs.rebase_branch；冲突清单入跨步产物）"
+        },
+        {
+          "const": "resolve_conflicts",
+          "description": "归档合入冲突解算步（条件执行：无冲突 passed；有冲突 agent 解算）"
+        },
+        {
+          "const": "merge",
+          "description": "归档主仓快进步（vcs.ff_merge）"
+        },
+        {
+          "const": "spec_sync",
+          "description": "归档 delta specs 同步步（agent 会话）"
+        },
+        {
+          "const": "cleanup",
+          "description": "归档 worktree 清理步（vcs.remove_worktree 尽力步）"
+        },
+        {
+          "const": "seal",
+          "description": "归档双写收口步（写面 `archive`；内联步）"
+        },
+        {
+          "const": "finalize",
+          "description": "归档落盘提交步（vcs.commit_paths；已落盘则跳过）"
+        },
+        {
+          "const": "archi_check",
+          "description": "archi-check 门禁工具步（架构漂移判定；按 `on_fail` 两态声明： `FeedbackLoop` = implement 相位定向反馈边、`Terminal` = initialize 相位 单发终态，零进程）"
+        },
+        {
+          "const": "api_generate",
+          "description": "契约生成步（确定性渲染 + 写盘；`dev-design` 相位在 evaluator 之前机械生成 一轮，失败走定向反馈边。尾部追加——bincode 下标纪律）"
+        }
+      ]
+    },
+    "StepStateRecord": {
+      "type": "object",
+      "description": "步骤审计行中性快照（`StepRecord` 的 port 流量像；审计 only，不做 run 恢复 依据）。",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "description": "行 id（写事务内 max+1 分配）"
+        },
+        "runId": {
+          "type": "string",
+          "description": "所属 run（`run-<millis>` 铸造标识，同 run 步骤串链键）"
+        },
+        "changeId": {
+          "type": "string",
+          "description": "所属 change id（归属键——一切寻址以 id 为准）"
+        },
+        "stepKind": {
+          "$ref": "#/$defs/StepKind"
+        },
+        "status": {
+          "type": "string",
+          "description": "步终态（线格式词：ok | error）"
+        },
+        "timestamp": {
+          "type": "integer",
+          "description": "落行时刻（UTC unix 毫秒）"
+        },
+        "summary": {
+          "type": "string",
+          "description": "有界输出摘要（≤500 字截断留痕，design D10）"
+        },
+        "reference": {
+          "type": ["string", "null"],
+          "description": "全量输出引用（checks 报告目录 / 会话 id）"
+        }
+      },
+      "required": ["id", "runId", "changeId", "stepKind", "status", "timestamp", "summary"]
+    },
+    "StoreFault": {
+      "description": "port 错误面（`StoreFault`）：读 / 写半边统一错误收敛；命令层以 `.to_string()` 呈现，`Display` 恒带语境前缀。",
+      "$comment": "带判别位的载荷联合：本条目只声明变体判别值词表；各变体自有载荷不在契约词汇内，由手写代码与绑定守。",
+      "oneOf": [
+        {
+          "const": "Db",
+          "description": "db 打开 / 事务 / 读写失败"
+        },
+        {
+          "const": "Conflict",
+          "description": "主键冲突"
+        },
+        {
+          "const": "NotFound",
+          "description": "目标记录不存在（miss 非幂等写面）"
+        }
+      ]
+    },
+    "TasksProgressPlugin": {
+      "type": "object",
+      "description": "`tasks-progress` 产物插件（KIND = `tasks-progress`，VERSION = 1）：把任务清单进度包成统一信封。",
+      "properties": {}
+    },
+    "Verdict": {
+      "description": "评估 verdict。",
+      "oneOf": [
+        {
+          "const": "pass"
+        },
+        {
+          "const": "fail"
+        }
+      ]
+    }
+  },
   "properties": {}
 }

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "Backend.Core.Checks.schema.json",
   "title": "Backend.Core.Checks",
-  "$comment": "本文件是手写接口真相（不是生成物）：导出名 / 签名 / 类型的唯一持有者；`x-function.description` 只写调用方要知道的语义、MUST NOT 复述签名；改完用 `archi_api` 的 `check` 自查。`$defs` 收报告树的两份 JSON 工件形态（子报告 / 汇总）与它们的组成块；字段线格式 snake_case（个别键是上游工具的原样驼峰名）。可调用面只声明入参出参全为标量的那几个——其余判定 / 聚合 / 解析函数的入参与返回都是具名类型，契约签名的 `$ref` 位对不上代码侧的名字（详见同目录 `Checks.md`）。",
+  "$comment": "本文件是手写接口真相（不是生成物）：导出名 / 签名 / 类型的唯一持有者；`x-function.description` 只写调用方要知道的语义、MUST NOT 复述签名；改完用 `archi_check` 自查。`$defs` 覆盖模块全部 external 导出：报告树的两份 JSON 工件形态（子报告 / 汇总）与它们的组成块、解析中间形状与两个封闭词表；字段线格式 snake_case（个别键是上游工具的原样驼峰名）。可调用面只声明入参出参全为标量的那几个——其余判定 / 聚合 / 解析函数的入参与返回都是具名类型，契约签名的 `$ref` 位对不上代码侧的名字（详见同目录 `Checks.md`）。",
   "$defs": {
     "Conclusion": {
       "description": "汇总结论三值：`error` 优先于 `fail`，`fail` 优先于 `pass`——三值不是等价的枚举成员而是**优先级序**，判定只在一处收敛，消费方 MUST NOT 按计数自行重算结论。",
@@ -622,6 +622,80 @@
         }
       },
       "required": ["file", "measured"]
+    },
+    "CoverageFormat": {
+      "description": "覆盖格式三值（V1 支持面封闭集）。",
+      "oneOf": [
+        {
+          "const": "Istanbul",
+          "description": "istanbul 族（jest / vitest / vite-plus，`coverage-summary.json`）"
+        },
+        {
+          "const": "LlvmCov",
+          "description": "llvm-cov（cargo llvm-cov `--json`）"
+        },
+        {
+          "const": "NodeTest",
+          "description": "node-test 文本表格（`--experimental-test-coverage` spec 输出）"
+        }
+      ]
+    },
+    "IstanbulResults": {
+      "type": "object",
+      "description": "解析 istanbul 族（jest / vitest / vite-plus）`--reporter=json` 的 `results.json` 为用例行。 读侧契约（jest 兼容 JSON 报告器，三家同形；样本见 `tests/fixtures/istanbul/results.json`）： - `testResults[]` 每个元素是一个测试文件：`name` 为绝对路径、`status` 为文件级结论、`assertionResults[]` 为该文件的用例行； - 用例行 `fullName` 是 `ancestorTitles + title` 的空格拼接（与 JUnit 的 `{classname}${test}` 同理，保留层级以便失败归因定位）； - `status` 四值 → 三态：`passed` → Passed、`failed` → Failed、 `pending` / `skipped` / `todo` / `disabled` → Skipped； - `duration` 已是毫秒（不是 JUnit 的秒）； - `failureMessages[]` 每条是一段多行文本：首行 `错误类型: 消息`，全量入 `stack_trace`。 两条不并入用例行的**文件级失败**必须单独暴露，否则「加载即炸」的测试文件 （ts 转译失败 / 顶层抛错，`assertionResults` 为空）只会表现为零用例——这在 runner 的零用例守卫下会变成「工件零用例」的误归因，把「文件跑不起来」说成 「报告器写空」： - 文件 `status == \"failed\"` 且 `message` 非空 → [`IstanbulResults::file_failures`]； - 文件 `status == \"failed\"` 但零用例且无 message → 同样记一条（兜底措辞）。 顶层 `numTotalTests` 与逐用例计数对账：[`IstanbulResults::mismatch`] 非空 表示报告自相矛盾（用例行数 ≠ 汇总数），交调用方记 finding。调用方按保守 方向定型为 `execution_error`——计数漂移说明读侧与报告器口径已不一致， 此时「全绿」的计数不可信，宁可判不可测（119 份归档真件与现网报告均一致， 该分支只在格式漂移时触发）。",
+      "properties": {
+        "cases": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TestCaseResult"
+          },
+          "description": "用例行（全量，按报告顺序）"
+        },
+        "file_failures": {
+          "type": "array",
+          "items": {
+            "description": "元组（契约词汇无元组落点，形状留白）。"
+          },
+          "description": "文件级失败（加载 / 转译 / 顶层抛错）：`（文件路径, 首行消息）`"
+        },
+        "mismatch": {
+          "type": ["string", "null"],
+          "description": "报告自相矛盾说明（`numTotalTests` ≠ 用例数）；`None` = 对账一致"
+        }
+      },
+      "required": ["cases", "file_failures"]
+    },
+    "MutationSegReport": {
+      "type": "object",
+      "description": "段级报告解析纯层模型：`mutation-seg-<i>.json`（工具原始输出）经宽容解析后 的计数像。`MutationMeasured` / `MutationBlock` 既有字段**零扩展**（schema 双侧对齐不变）。",
+      "properties": {
+        "tool": {
+          "$ref": "#/$defs/MutationTool",
+          "description": "执行器标识"
+        },
+        "measured": {
+          "$ref": "#/$defs/MutationMeasured",
+          "description": "段计数（outcome 映射表归位后的测量面）"
+        },
+        "duration_ms": {
+          "type": "number",
+          "description": "段耗时毫秒（工具报告未携时 0.0）"
+        }
+      },
+      "required": ["tool", "measured", "duration_ms"]
+    },
+    "MutationTool": {
+      "description": "突变执行器标识两值（段级解析分支与 evidence 归因用）。",
+      "oneOf": [
+        {
+          "const": "CargoMutants",
+          "description": "cargo-mutants（rust 档，`--in-diff` 行级精度）"
+        },
+        {
+          "const": "Stryker",
+          "description": "Stryker（js 族 jest / vitest / vite-plus，`mutate` 面 = diff 文件清单）"
+        }
+      ]
     }
   },
   "properties": {

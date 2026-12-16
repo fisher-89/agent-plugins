@@ -11,7 +11,8 @@ summary = "Tauri 壳：IPC 命令面、端口装配与绑定导出"
 from = "Backend.Shell"
 to = "Backend.Core.Agent"
 desc = "会话命令面取运行态与消息类型"
-types = ["AskRegistry", "KernelOutput", "ModelLevel", "RunningTurn", "SessionCtx", "SessionPage", "SessionProvenance", "SessionRef", "SessionStreamItem", "SessionStreamRecvError", "SessionStreamRegistry", "SessionSummary", "SteerMessage", "SteerRegistry", "StopRegistry", "TurnOutcome", "TurnSummary"]
+types = ["KernelOutput", "RunningTurn", "SessionCtx", "SessionPage", "SessionProvenance", "SessionStreamItem", "SessionSummary", "SessionToolInfo", "SteerMessage", "TurnOutcome", "TurnSummary"]
+apis = ["AskRegistry", "ModelLevel", "SessionRef", "SessionStreamRecvError", "SessionStreamRegistry", "SteerRegistry", "StopRegistry"]
 
 [[relation]]
 from = "Backend.Shell"
@@ -29,28 +30,28 @@ types = ["ConfigDiagnostic", "WorkspaceConfig"]
 from = "Backend.Shell"
 to = "Backend.Core.Foundation"
 desc = "命令面的工作区解析与目录定位"
-apis = ["domain_dir_name", "resolve"]
-types = ["CancelFlag"]
+apis = ["CancelFlag", "domain_dir_name", "resolve"]
 
 [[relation]]
 from = "Backend.Shell"
 to = "Backend.Core.Notification"
 desc = "通知命令面装配扇出点与事件投影"
-types = ["Hub", "Notification", "NotificationFeedbackInput", "NotificationPage", "Sink"]
+types = ["NotificationFeedbackInput", "NotificationPage", "Sink"]
+apis = ["Hub", "Notification"]
 
 [[relation]]
 from = "Backend.Shell"
 to = "Backend.Core.Orchestration"
 desc = "变更流程的运行控制会话与事件通知"
-apis = ["new_run_id", "walk_run"]
-types = ["ArchiveVcsPort", "ArtifactGenerateRunner", "AskPayload", "AskPort", "ChangeFlowControl", "ChangeRunStatus", "ChangeRunSummary", "LocalToolSteps", "NotifyContext", "RunEventSink", "RunHistoryPort", "RunNotice", "RunNotifier", "RunRequest", "RunUpdate", "StoreRunHistory", "StoreSnapshot", "ToolStepPort", "WorkerAgentPort", "WorkflowSnapshotPort"]
+apis = ["ChangeFlowControl", "ChangeRunStatus", "LocalToolSteps", "StoreRunHistory", "StoreSnapshot", "new_run_id", "walk_run"]
+types = ["ArchiveVcsPort", "ArtifactGenerateRunner", "AskPayload", "AskPort", "ChangeRunSummary", "NotifyContext", "RunEventSink", "RunHistoryPort", "RunNotice", "RunNotifier", "RunRequest", "RunUpdate", "ToolStepPort", "WorkerAgentPort", "WorkflowSnapshotPort"]
 
 [[relation]]
 from = "Backend.Shell"
 to = "Backend.Core.Workflow"
 desc = "变更读写、查询与相位表装配"
-apis = ["iso_from_millis", "locate_change", "phase_table", "read_artifact"]
-types = ["ArchiveOutcome", "ArtifactEnvelope", "ChangeDetail", "ChangeList", "ChangeRunEdgeRecord", "ChangeStateStore", "ChangeStatus", "CreateOutcome", "DeleteOutcome", "ExploreScanEntry", "PromoteOutcome", "SessionAnchors"]
+apis = ["ChangeStatus", "SessionAnchors", "iso_from_millis", "locate_change", "phase_table", "read_artifact"]
+types = ["ArchiveOutcome", "ArtifactEnvelope", "ChangeDetail", "ChangeList", "ChangeRunEdgeRecord", "ChangeStateStore", "CreateOutcome", "DeleteOutcome", "ExploreScanEntry", "PromoteOutcome"]
 
 [[relation]]
 from = "Backend.Shell"

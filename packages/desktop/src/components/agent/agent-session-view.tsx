@@ -163,7 +163,7 @@ function ToolSurfaceBody({ phase }: { phase: ToolSurfacePhase }): React.JSX.Elem
     );
   }
   return (
-    <div className="max-h-[60vh] overflow-auto">
+    <div className="overflow-auto">
       <pre
         className="m-0 font-mono text-[12px] whitespace-pre-wrap wrap-break-word select-text"
         data-testid="session-tool-surface-content"

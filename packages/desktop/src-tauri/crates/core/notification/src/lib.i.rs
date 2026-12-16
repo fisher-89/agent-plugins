@@ -74,3 +74,13 @@ pub struct NotificationFeedbackInput {
     pub body: Option<String>,
 }
 
+/// 扇出点：按装配顺序遍历 sinks 各投递一次。 顺序即装配顺序（壳侧固定「先落库 sink、后 in-app sink」——行在呈现之前 落库）。**不** `catch_unwind`：panic 是实现缺陷而非「失败」，本仓既有 sink 纪律是回调 panic 不被吞掉；「一 sink 失败不影响其他」的落地形态是 sink 内部 把自身的 `Err` 降级为一行留痕。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct Hub;
+
+/// 投递缝：同步、无返回值、非 `async`、无 `Result`——重试 / 退避 / 批量 / 排队 全部归实现内部，core 侧不 await。失败 MUST NOT 上抛（旁路不变量）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct Sink;
+

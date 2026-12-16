@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "Backend.Core.Config.schema.json",
   "title": "Backend.Core.Config",
-  "$comment": "本文件是手写接口真相（不是生成物）：导出名 / 签名 / 类型的唯一持有者；`x-function.description` 只写调用方要知道的语义、MUST NOT 复述签名；改完用 `archi_api` 的 `check` 自查。本元素零 op：可调用面的入参是路径或任意 JSON、返回是进程内信封，契约词汇表达不了（理由见同目录 `Config.md` 的契约面一节）；`$defs` 只收线面 DTO。",
+  "$comment": "本文件是手写接口真相（不是生成物）：导出名 / 签名 / 类型的唯一持有者；`x-function.description` 只写调用方要知道的语义、MUST NOT 复述签名；改完用 `archi_check` 自查。本元素零 op：可调用面的入参是路径或任意 JSON、返回是进程内信封，契约词汇表达不了（理由见同目录 `Config.md` 的契约面一节）；`$defs` 收线面 DTO 与整份配置 / 报告 / 写入规划三者的声明（整份配置里 `$schema` 那个键不是标识符、过不了键名闸，该键由代码与静态配置镜像守）。",
   "$defs": {
     "TestFramework": {
       "description": "测试框架八值（wire 串逐变体显式对位；`vite-plus` / `node-test` 带连字符，故容器级 `rename_all` 表达不了，产物按逐项 rename 落地）。变体序冻结——它同时是框架全集的声明序，知识派生段按此序展开，重排即派生文本错位。",
@@ -265,6 +265,101 @@
         }
       },
       "required": ["kind", "path", "message"]
+    },
+    "ConfigReport": {
+      "type": "object",
+      "description": "配置报告信封（core 域类型，命令线面另有平移 DTO）：`config` 永远合法， `diagnostics` 与 config 同一次组装产出、`path` 可对位 config 字段。",
+      "properties": {
+        "config": {
+          "$ref": "#/$defs/WorkspaceConfig",
+          "description": "永远合法的完整配置"
+        },
+        "diagnostics": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ConfigDiagnostic"
+          },
+          "description": "逐条诊断（文件态 / 违例 / 吃默认）"
+        }
+      },
+      "required": ["config", "diagnostics"]
+    },
+    "ConfigWrite": {
+      "type": "object",
+      "description": "写面规划产物（写面内部数据：不出线、不落库）。",
+      "properties": {
+        "file": {
+          "type": "string",
+          "description": "目标文件绝对路径（`foundation::layout::config_path`）"
+        },
+        "content": {
+          "type": "string",
+          "description": "已规范化字节（pretty + 尾换行）"
+        }
+      },
+      "required": ["file", "content"]
+    },
+    "WorkspaceConfig": {
+      "type": "object",
+      "description": "永远合法的完整工作区配置：合法字段原样保留、违例字段吃默认、未知字段 进 `extra`。只序列化方向（组装层 `assemble` 从原文 `Value` 逐字段判定 处置，本类型从不反序列化）。",
+      "properties": {
+        "schema": {
+          "type": "string",
+          "description": "模式标识，固定为 `spec-driven`（未设 / 非法吃默认）"
+        },
+        "context": {
+          "type": ["string", "null"],
+          "description": "项目上下文描述（未设为 `None`）"
+        },
+        "rules": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RulesConfig"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "自定义规则配置（未设为 `None`）"
+        },
+        "staticAnalysis": {
+          "type": ["string", "null"],
+          "description": "静态分析工具配置（未设为 `None`）"
+        },
+        "projects": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ProjectConfig"
+          },
+          "description": "依赖引导项目锚点列表（元素携可选 `language` / `depends_on` / `install`； 保序；未设 / 显式 null → 空列表且无诊断）"
+        },
+        "tests": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TestSuite"
+          },
+          "description": "测试 suite 配置列表（保序；违例 suite 剔除）"
+        },
+        "writeProtection": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WriteProtection"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "写入保护配置（未设为 `None`）"
+        },
+        "extra": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ConfigExtraField"
+          },
+          "description": "顶层未知字段 passthrough（key + 原文值）"
+        }
+      },
+      "required": ["schema", "projects", "tests", "extra"]
     }
   },
   "properties": {

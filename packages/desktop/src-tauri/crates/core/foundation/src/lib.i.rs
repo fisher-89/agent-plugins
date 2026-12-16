@@ -2,6 +2,42 @@
 // 实现文件用 `#[path = "<入口主干>.i.rs"] mod api_gen; pub use api_gen::{...};` 引入类型
 // class 手写 `impl <C>Protocol for <C>`，function 手写 `pub fn <f>`（成员与签名由编译器检查）
 
+use serde::{Deserialize, Serialize};
+
+/// 取消标志读端：克隆共享同一底层原子（非值拷贝），只读不可置位。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct CancelFlag;
+
+/// 取消标志写端：只能由 [`CancelFlag::handle`] 铸造（构造面收口在读端）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct CancelHandle;
+
+/// workspace 磁盘布局：进行中 / 已归档两棵变更目录树与探索笔记目录。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "snake_case")]
+pub struct Layout {
+    /// 进行中 change 目录树
+    pub changes_root: String,
+    /// 已归档 change 目录树
+    pub archive_root: String,
+    /// 探索笔记目录树
+    pub explores_root: String,
+}
+
+/// 报告槽位（封闭三值，纯进程内枚举——零 serde / specta，不进 IPC）：`Test` 为缺省槽位（`reports/test`——run 内门禁与 test-execution 相位语义零改动）， `Baseline` 为 initialize 基线检查槽位（`reports/baseline`——两报告树分树 隔离，零混居），`Archi` 为架构漂移门禁槽位（`reports/archi`——漂移报告 JSON 与 checks 报告 schema 分树隔离，消费者为 `desktop-archi-gate` 的 runner；`Archi` 由 initialize 基线检查与 implement 门禁两挂载点共用， `crates/infra/checks` 两 runner MUST NOT 接受该槽位）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "PascalCase")]
+pub enum ReportSlot {
+    /// 缺省槽位：`reports/test`（既有语义）
+    Test,
+    /// 基线检查槽位：`reports/baseline`（initialize 相位 static-check / test-execution 两步；archi 基线检查走 `Archi` 槽位）
+    Baseline,
+    /// 架构漂移门禁槽位：`reports/archi`（架构漂移门禁 runner 单点取用）
+    Archi,
+}
+
 // 函数类型别名：消费方需要函数的类型面时 import 本别名（值仍手写 `pub fn`）
 pub type IsArchiRelPath = fn(&str) -> bool;
 pub type ArchiRelDir = fn() -> String;

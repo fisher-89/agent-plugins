@@ -135,7 +135,7 @@ function FileContent({ root, path, type }: FileContentProps): React.JSX.Element 
   }
   return (
     <pre
-      className="m-0 max-h-[60vh] overflow-auto rounded-md bg-muted/40 p-2 text-xs whitespace-pre-wrap wrap-break-word"
+      className="m-0 overflow-auto rounded-md bg-muted/40 p-2 text-xs whitespace-pre-wrap wrap-break-word"
       data-testid="file-content-text"
     >
       {content ?? ''}

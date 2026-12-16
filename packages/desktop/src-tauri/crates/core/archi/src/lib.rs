@@ -28,7 +28,10 @@
 // `#[path]` 的值是**字面量**（Rust 属性值不能由函数求值）；入口同级后该值**恒为文件名
 // （零 `../`）**——等值性由 `paths_test` 断言「本行字面量 == `paths::generated_path(...)`
 // 的文件名」，MUST NOT 手写带目录段的形态。
+// `allow(dead_code)`：`$defs` 补齐后包含进程内类型的声明副本（真身在手写模块，名字被
+// 显式 `pub use` 遮住），它们在本 crate 没有构造点——声明面是接口真相，不是死代码。
 #[path = "lib.i.rs"]
+#[allow(dead_code)]
 mod api_gen;
 // 本 crate 各模块用 `crate::<类型名>` 取生成类型（`lib.i.rs` 的 `$defs` 一族与签名见证
 // 行），本行是唯一的接线点。`clippy --fix` 会把未使用导入当死代码删掉，而删除后接线

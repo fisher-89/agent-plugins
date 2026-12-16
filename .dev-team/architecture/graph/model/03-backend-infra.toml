@@ -52,7 +52,7 @@ entry = "./packages/desktop/src-tauri/crates/infra/watch/src/lib.rs"
 from = "Backend.Infra.AgentRuntime"
 to = "Backend.Core.Agent"
 desc = "会话事件与运行状态的领域词表复用"
-types = ["AgentBlock", "AgentCitation", "AgentDelta", "AgentEvent", "AgentEventKind", "AgentRunner", "AgentSession", "KernelOutput", "NewSessionRow", "RunningTurn", "SessionCtx", "SessionOpen", "SessionPage", "SessionProtectRule", "SessionProvenance", "SessionQuery", "SessionSink", "SessionStats", "SessionSummary", "SteerMessage", "TurnOutcome", "TurnQuestion", "TurnRequest", "WebSearchSource"]
+types = ["AgentBlock", "AgentCitation", "AgentDelta", "AgentEvent", "AgentEventKind", "AgentRunner", "AgentSession", "KernelOutput", "NewSessionRow", "RunningTurn", "SessionCtx", "SessionOpen", "SessionPage", "SessionProtectRule", "SessionProvenance", "SessionQuery", "SessionSink", "SessionStats", "SessionSummary", "SessionToolInfo", "SteerMessage", "TurnOutcome", "TurnQuestion", "TurnRequest", "WebSearchSource"]
 apis = ["AgentMessageRole", "AgentPermissionMode", "AgentStartError", "ModelLevel", "RunHandle", "SessionKernel", "SessionRef", "SessionStreamRegistry", "StopRegistry"]
 
 [[relation]]
@@ -122,26 +122,29 @@ types = ["ArchiCheckOutcome", "ArchiCheckRunner", "ArtifactGenerateOutcome", "Ar
 from = "Backend.Infra.ChecksRuntime"
 to = "Backend.Core.Checks"
 desc = "结论聚合复用报告语义"
-apis = ["build_mutation_block", "build_summary_report", "check_integrity", "coverage_meets_thresholds", "derive_plan_id", "diagnose_findings", "is_reusable", "match_glob", "merge_mutation_blocks", "mutation_score", "parse_cargo_mutants_seg_files", "parse_coverage", "parse_coverage_measured", "parse_istanbul_results", "parse_junit", "parse_spec_report", "parse_stryker_seg_files", "try_expand_braces"]
-types = ["CaseSummary", "Conclusion", "CoverageBlock", "CoverageFormat", "CoverageMeasured", "CoverageThresholds", "FileCoverageEntry", "FileMutationEntry", "MutationBlock", "MutationMeasured", "MutationSegReport", "MutationTool", "SourceFileEntry", "SubReport", "SummaryReport", "TestCaseResult", "TestCaseStatus"]
+apis = ["Conclusion", "CoverageFormat", "MutationTool", "TestCaseStatus", "build_mutation_block", "build_summary_report", "check_integrity", "coverage_meets_thresholds", "derive_plan_id", "diagnose_findings", "is_reusable", "match_glob", "merge_mutation_blocks", "mutation_score", "parse_cargo_mutants_seg_files", "parse_coverage", "parse_coverage_measured", "parse_istanbul_results", "parse_junit", "parse_spec_report", "parse_stryker_seg_files", "try_expand_braces"]
+types = ["CaseSummary", "CoverageBlock", "CoverageMeasured", "CoverageThresholds", "FileCoverageEntry", "FileMutationEntry", "MutationBlock", "MutationMeasured", "MutationSegReport", "SourceFileEntry", "SubReport", "SummaryReport", "TestCaseResult"]
 
 [[relation]]
 from = "Backend.Infra.ChecksRuntime"
 to = "Backend.Core.Config"
 desc = "测试命令、框架与突变阈值按工作区配置执行"
-types = ["TestFramework", "TestSuite"]
+types = ["TestSuite"]
+apis = ["TestFramework"]
 
 [[relation]]
 from = "Backend.Infra.ChecksRuntime"
 to = "Backend.Core.Foundation"
 desc = "报告槽位与输出路径派生"
-types = ["CancelFlag", "ReportSlot"]
+types = ["CancelFlag"]
+apis = ["ReportSlot", "layout"]
 
 [[relation]]
 from = "Backend.Infra.ChecksRuntime"
 to = "Backend.Core.Orchestration"
 desc = "检查步骤实现步骤循环的本地工具端口"
-types = ["BoxToolFuture", "MutationCounts", "MutationRunner", "MutationSkipReason", "MutationTestConclusion", "MutationTestOutcome", "OutputRefSink", "RunFault", "StaticCheckOutcome", "StaticCheckRunner", "TestExecutionConclusion", "TestExecutionOutcome", "TestExecutionRunner", "ToolStepOutput"]
+types = ["BoxToolFuture", "MutationRunner", "MutationTestOutcome", "OutputRefSink", "StaticCheckOutcome", "StaticCheckRunner", "TestExecutionOutcome", "TestExecutionRunner"]
+apis = ["MutationCounts", "MutationSkipReason", "MutationTestConclusion", "RunFault", "TestExecutionConclusion", "ToolStepOutput"]
 
 [[relation]]
 from = "Backend.Infra.ChecksRuntime"

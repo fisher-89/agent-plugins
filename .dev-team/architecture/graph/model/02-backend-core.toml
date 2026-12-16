@@ -76,28 +76,29 @@ apis = ["config_path"]
 from = "Backend.Core.Orchestration"
 to = "Backend.Core.Agent"
 desc = "步骤执行经由会话契约投递与回收"
-apis = ["sum_usage_tokens"]
-types = ["AgentBlock", "AgentEvent", "AgentEventKind", "AgentMessageRole", "AgentPermissionMode", "AgentRunStatus", "AskRegistry", "FinishSpec", "ModelLevel", "SessionProvenance"]
+apis = ["sum_usage_tokens", "AgentMessageRole", "AgentPermissionMode", "AgentRunStatus", "FinishSpec", "ModelLevel"]
+types = ["AgentBlock", "AgentEvent", "AgentEventKind", "AskRegistry", "SessionProvenance"]
 
 [[relation]]
 from = "Backend.Core.Orchestration"
 to = "Backend.Core.Foundation"
 desc = "变更目录与归档路径派生"
-apis = ["domain_dir_name", "layout", "resolve"]
-types = ["CancelFlag", "Layout", "ReportSlot"]
+apis = ["CancelFlag", "ReportSlot", "domain_dir_name", "layout", "resolve"]
+types = ["Layout"]
 
 [[relation]]
 from = "Backend.Core.Orchestration"
 to = "Backend.Core.Notification"
 desc = "终态与停等更新投影为通知词表"
-types = ["Notification", "NotificationKind", "NotificationLevel"]
+types = ["Notification"]
+apis = ["NotificationKind", "NotificationLevel"]
 
 [[relation]]
 from = "Backend.Core.Orchestration"
 to = "Backend.Core.Workflow"
 desc = "按相位表推进变更并读写流程产物"
-apis = ["INITIALIZE_PHASE_ID", "backtrack_window_section", "change_detail", "checklist_entries", "derive_verdict", "locate_change", "phase_table", "run_finish", "run_start"]
-types = ["ArchiveOutcome", "ArchiveStageOutcome", "BacktrackInput", "BacktrackOption", "BacktrackOutcome", "BacktrackWindowEntry", "ChangeDetail", "ChangeStateRecord", "ChangeStateStore", "ChangeStatus", "ChecklistItem", "DecisionLogOutcome", "OnFail", "PhaseLogInput", "PhaseLogOutcome", "PhaseNextError", "PhaseNextOutcome", "PhaseStartOutcome", "PhaseStateRecord", "RunEdgeEntry", "RunEdgeKind", "RunFinishCommand", "RunNodeEntry", "RunStartCommand", "RunStatus", "RunStepKind", "RunStepStatus", "SessionAnchors", "StepCommand", "StepDefinition", "StepKind", "StepNode", "Verdict"]
+apis = ["INITIALIZE_PHASE_ID", "ChangeStatus", "OnFail", "RunEdgeKind", "RunStatus", "RunStepKind", "RunStepStatus", "StepKind", "StepNode", "Verdict", "backtrack_window_section", "change_detail", "checklist_entries", "derive_verdict", "locate_change", "phase_table", "run_finish", "run_start"]
+types = ["ArchiveOutcome", "ArchiveStageOutcome", "BacktrackInput", "BacktrackOption", "BacktrackOutcome", "BacktrackWindowEntry", "ChangeDetail", "ChangeStateRecord", "ChangeStateStore", "ChecklistItem", "DecisionLogOutcome", "PhaseLogInput", "PhaseLogOutcome", "PhaseNextError", "PhaseNextOutcome", "PhaseStartOutcome", "PhaseStateRecord", "RunEdgeEntry", "RunFinishCommand", "RunNodeEntry", "RunStartCommand", "SessionAnchors", "StepCommand", "StepDefinition"]
 
 [[relation]]
 from = "Backend.Core.Workflow"
