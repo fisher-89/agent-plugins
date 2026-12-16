@@ -826,6 +826,40 @@ describe('AgentMessages：user 消息常驻吸附', () => {
     expect(contentNode().className).not.toContain('p-3');
   });
 
+  it('正向：点击第 k 条吸附的用户气泡 → 视口滚动到该轮提问的起点', () => {
+    render(<AgentMessages messages={turnConversation(8)} loading={false} />);
+    const scroll = installScrollStub();
+    const starts = expectedStarts(alternatingRoles(8));
+    const targetIndex = 4; // 第 3 条 user（user 索引 0 / 2 / 4 …）
+    const sticky = stickyNodes()[targetIndex / 2] as HTMLElement;
+
+    act(() => {
+      scroll.setTop(0);
+    });
+    fireEvent.click(sticky.querySelector<HTMLElement>('[data-testid="chat-bubble"]')!);
+
+    expect(scroll.top()).toBe(starts[targetIndex]);
+  });
+
+  it('异常：点击吸附气泡内的「展开」按钮 → 不触发跳转（折叠交互不被抢占）', () => {
+    const long = Array.from({ length: 6 }, (_, index) => `第 ${index + 1} 行提问内容`).join('\n');
+    const events: AgentEvent[] = [
+      userMessage(0, long, 1),
+      message(1, [{ kind: 'text', text: '答' }], null, 1),
+    ];
+    render(<AgentMessages messages={fold(events)} loading={false} />);
+    const scroll = installScrollStub();
+    act(() => {
+      scroll.setTop(33);
+    });
+
+    const toggle = screen.getByTestId('user-bubble-toggle');
+    fireEvent.click(toggle);
+
+    expect(scroll.top()).toBe(33);
+    expect(toggle.textContent).toContain('收起');
+  });
+
   it('边界：estimateSize 角色分型 —— 全 user 与全 assistant（同条数）高度差为 168 × n', () => {
     const build = (count: number, role: 'user' | 'assistant'): AgentUIMessage[] => {
       const events: AgentEvent[] = [];

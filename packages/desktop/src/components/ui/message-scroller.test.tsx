@@ -165,6 +165,7 @@ function renderProbed(props: FrameProps): {
   container: HTMLElement;
   probe: () => ViewportProbe;
   rerender: (next: FrameProps) => void;
+  unmount: () => void;
 } {
   const ref: { current: ViewportProbe | null } = { current: null };
   const view = render(
@@ -185,6 +186,9 @@ function renderProbed(props: FrameProps): {
           <ScrollProbe scrollHeight={PIN_VIEWPORT_SCROLL_HEIGHT} probe={ref} />
         </Frame>,
       );
+    },
+    unmount: () => {
+      view.unmount();
     },
   };
 }
@@ -1027,6 +1031,82 @@ describe('MessageScrollerSticky：吸附层结构契约', () => {
     expect(container.querySelector<HTMLElement>('[data-slot="message-scroller-sticky"] > div')?.style.position).toBe(
       'sticky',
     );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 吸附层点击跳转：点击吸附的用户消息定位回该消息位置
+// ---------------------------------------------------------------------------
+
+describe('MessageScrollerSticky：点击吸附气泡回到消息位置', () => {
+  function renderStickyFrame(index: number, body?: React.ReactNode): ReturnType<typeof renderProbed> {
+    return renderProbed({
+      count: 10,
+      estimateSize: () => 100,
+      renderSticky: () => [
+        {
+          index,
+          node: (
+            <MessageScrollerSticky index={index} start={index * 100} span={100}>
+              {body ?? <span data-testid="sticky-body">提问</span>}
+            </MessageScrollerSticky>
+          ),
+        },
+      ],
+    });
+  }
+
+  it('正向：点击吸附气泡 → 视口滚动到该索引的起点', () => {
+    const { probe, container } = renderStickyFrame(3);
+    probe().writes.length = 0;
+
+    fireEvent.click(container.querySelector('[data-testid="sticky-body"]') as HTMLElement);
+
+    expect(probe().writes.at(-1)).toBe(300);
+    // 非平滑：直接落到消息位置（与到底按钮同一写入通道）
+    // 末值即目标起点
+    expect(probe().top()).toBe(300);
+  });
+
+  it('正向：索引 0 → 回到内容起点（top 0）', () => {
+    const { probe, container } = renderStickyFrame(0);
+    probe().writes.length = 0;
+
+    fireEvent.click(container.querySelector('[data-testid="sticky-body"]') as HTMLElement);
+
+    expect(probe().writes.at(-1)).toBe(0);
+  });
+
+  it('异常：点击内容内的按钮 / 链接 / 输入控件 → 不触发跳转', () => {
+    for (const tag of ['button', 'a', 'summary'] as const) {
+      const body = React.createElement(
+        tag,
+        { 'data-testid': 'interactive' },
+        tag === 'a' ? '链接' : '按钮',
+      );
+      const { probe, container, unmount } = renderStickyFrame(4, body);
+      probe().writes.length = 0;
+
+      fireEvent.click(container.querySelector('[data-testid="interactive"]') as HTMLElement);
+
+      expect(probe().writes, tag).toHaveLength(0);
+      unmount();
+    }
+  });
+
+  it('异常：存在文本选区时点击 → 不触发跳转（不打断复制选择）', () => {
+    const { probe, container } = renderStickyFrame(5);
+    probe().writes.length = 0;
+    const selectionSpy = vi.spyOn(window, 'getSelection').mockReturnValue({
+      toString: () => '选中的提问正文',
+    } as Selection);
+
+    try {
+      fireEvent.click(container.querySelector('[data-testid="sticky-body"]') as HTMLElement);
+      expect(probe().writes).toHaveLength(0);
+    } finally {
+      selectionSpy.mockRestore();
+    }
   });
 });
 

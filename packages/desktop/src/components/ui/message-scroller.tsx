@@ -374,13 +374,28 @@ function useStickyMeasure(index: number): (node: HTMLDivElement | null) => void 
   return setNode;
 }
 
+/** 吸附气泡内的交互元素：点击它们时不触发「回到该消息位置」跳转 */
+const STICKY_CLICK_IGNORE_SELECTOR =
+  'a, button, input, textarea, select, summary, [role="button"], [contenteditable="true"]';
+
+function isStickyClickIgnored(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) return false;
+  if (target.closest(STICKY_CLICK_IGNORE_SELECTOR) !== null) return true;
+  return (window.getSelection()?.toString() ?? '') !== '';
+}
+
 function MessageScrollerSticky({
   index,
   start,
   span,
   children,
 }: MessageScrollerStickyProps): React.JSX.Element {
+  const { virtualizer } = useScrollerContext();
   const measure = useStickyMeasure(index);
+  const handleClick = (event: React.MouseEvent<HTMLDivElement>): void => {
+    if (isStickyClickIgnored(event.target)) return;
+    virtualizer.scrollToIndex(index, { align: 'start' });
+  };
   return (
     <div
       data-slot="message-scroller-sticky"
@@ -396,8 +411,9 @@ function MessageScrollerSticky({
     >
       <div
         ref={measure}
+        onClick={handleClick}
         style={{ position: 'sticky', top: 0 }}
-        className="pointer-events-auto shadow-lg shadow-black/40"
+        className="pointer-events-auto cursor-pointer shadow-lg shadow-black/40"
       >
         {children}
       </div>
