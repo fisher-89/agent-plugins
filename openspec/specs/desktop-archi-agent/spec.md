@@ -759,7 +759,7 @@ archi 专用工具的**下发面** SHALL 由 `agent-runtime` 组合根以**工�
 - **拓扑 / 登记两层**：同一个模型文件里两种身份——**拓扑**（真值来自人的决策：元素存在 / `kind` / 父子层级 / 关系存在 + 方向 + `desc` / `summary` / `metadata`）与**登记簿**（真值来自代码与磁盘事实：`path` / `entry` / 关系上选用的名字，分 `apis`（跨边使用的导出名）与 `types`（跨边引用的类型名）两类；关系方向 = `from` 依赖 `to`）。**判据一句话：该字段的值能不能从代码或磁盘事实里读出来？能 ⇒ 登记簿；不能 ⇒ 拓扑。** 元素身份是 FQN、目录只是布局；`summary` 写一句话定位、`desc` 写关系原因，展开的理由与场景归模块文档。
 - **设计顺序（C）**：跨相位先拓扑（边界与依赖）→ 再接触面（接口键）→ 最后理由（模块文档）；三者 MUST NOT 倒置（先写理由再改接口会让文档反复重写）。
 - **三条不可越界（C）**：① **文档不列接口**——导出名 / 签名 / 类型形状的唯一持有者是 schema；历史 `api-*` fence 是遗留内容（读面不读、清理中），MUST NOT 新增；② **schema 不写理由（模块级）**——`x-function.description` 写单个 api 的调用语义、边界与失败条件，MUST NOT 写实现细节、MUST NOT 复述签名；`x-` 面封闭为 `x-function` / `x-class` / `x-common` / `x-constructor` / `x-static` **五项**（逐名列出，MUST NOT 写成「见 spec」），MUST NOT 自造新前缀键；③ **TOML 不造空元素**——每个元素至少一条接触面（`path` / 边 / 导出）。
-- **工具面（A/B，指路；按可用面分层）**：字段面、键形、缺省、值域、祖先与计数全部由工具承担——MUST NOT 凭记忆手拼 TOML。**全相位读四件**各一句「何时用」（`archi_search` 发现 / `archi_detail` 定位与三资产 / `archi_resolve` 坐标：文件或目录 → 归属 · 资产在盘 · 缺口 / `archi_check` 判定：哪里违反判据）；**两格例外**（`archi_trace` 追依赖与影响面 / `archi_contract` 契约产物起草与生成）只在**登记与接触面的写权会话**（dev-design / code-analyze 的 executor 与 archi 来源臂）下发，骨架 SHALL 以「本会话未下发者即不属本相位，MUST NOT 调用」的自我定位句表述，MUST NOT 把两者与四件并列成「读六件」、MUST NOT 用相位名 / 检查点排布教学；写两件（`archi_element` / `archi_relation`，参数面即字段清单、坏文本零落盘）；**探索顺序**：文件或目录 → `archi_resolve`；已知模块 → `archi_detail`；追依赖或影响 → `archi_trace`；哪里违反判据 → `archi_check`；契约产物 → `archi_contract`。**读法**：接口看键名即定义、不必整读；文档正文必须整读，MUST NOT 用 grep / offset 拼凑；**可用性**：工具面以本会话实际下发为准——未下发的工具不属本会话；**手改出口（永久内容）**：工具表达不了的才手改 TOML（**适用边界** = 批量整理 / 同层手排序——子树连续与关系组连续由写面自动维持，手改拆开的子树会在下一次工具写时被合回，故「重排文件」不在边界内），改完必须 `archi_detail` 自查——坏模型由读取面报错（结构诊断带 `file:line`）；**生成物过期调 `archi_contract` 重生成、MUST NOT 手改——该句限定在已下发该工具的会话**。自检纪律：改完 `archi_check` 非空即逐条修（给范围缩小）；`archi_contract`（`bootstrap`）查契约草稿仅在已下发该工具的会话。契约资产 `config.json` 管 `ignore` / `exclude`——`ignore` 条目必填 `checks`（要免的检查项，多选；缺 `checks` 即非法）：元素级检查写 `element`，成对检查写 `from` + `to`，`reason` 必填，非法由 `archi_check` 点名。生成物只有两类（入口同级 `.i.rs` / `.i.ts`），由接口定义渲染——架构域索引 MUST NOT 再被提及。
+- **工具面（A/B，指路；按可用面分层）**：字段面、键形、缺省、值域、祖先与计数全部由工具承担——MUST NOT 凭记忆手拼 TOML。**全相位读四件**各一句「何时用」（`archi_search` 发现 / `archi_detail` 定位与三资产 / `archi_resolve` 坐标：文件或目录 → 归属 · 资产在盘 · 缺口 / `archi_check` 判定：哪里违反判据）；**两格例外**（`archi_trace` 追依赖与影响面 / `archi_contract` 契约产物起草与生成）只在**登记与接触面的写权会话**（dev-design / code-analyze 的 executor 与 archi 来源臂）下发，骨架 SHALL 以「本会话未下发者即不属本相位，MUST NOT 调用」的自我定位句表述，MUST NOT 把两者与四件并列成「读六件」、MUST NOT 用相位名 / 检查点排布教学；写两件（`archi_element` / `archi_relation`，参数面即字段清单、坏文本零落盘）；**冷启动**：无模型（模型声明目录为空）→ `archi_element(upsert, 单段 FQN, kind, file, create=true)` 声明第一个元素（首元素只能单段 FQN + 显式 `file`；句内零目录字面量，方位在程序追加段）；**探索顺序**：文件或目录 → `archi_resolve`；已知模块 → `archi_detail`；追依赖或影响 → `archi_trace`；哪里违反判据 → `archi_check`；契约产物 → `archi_contract`。**读法**：接口看键名即定义、不必整读；文档正文必须整读，MUST NOT 用 grep / offset 拼凑；**可用性**：工具面以本会话实际下发为准——未下发的工具不属本会话；**手改出口（永久内容）**：工具表达不了的才手改 TOML（**适用边界** = 批量整理 / 同层手排序——子树连续与关系组连续由写面自动维持，手改拆开的子树会在下一次工具写时被合回，故「重排文件」不在边界内），改完必须 `archi_detail` 自查——坏模型由读取面报错（结构诊断带 `file:line`）；**生成物过期调 `archi_contract` 重生成、MUST NOT 手改——该句限定在已下发该工具的会话**。自检纪律：改完 `archi_check` 非空即逐条修（给范围缩小）；`archi_contract`（`bootstrap`）查契约草稿仅在已下发该工具的会话。契约资产 `config.json` 管 `ignore` / `exclude`——`ignore` 条目必填 `checks`（要免的检查项，多选；缺 `checks` 即非法）：元素级检查写 `element`，成对检查写 `from` + `to`，`reason` 必填，非法由 `archi_check` 点名。生成物只有两类（入口同级 `.i.rs` / `.i.ts`），由接口定义渲染——架构域索引 MUST NOT 再被提及。
 - **留给判断 + 兼容（C）**：`kind` 选哪个、`path` 覆盖到哪、`entry` 取哪个入口、`api` 是否 `declared`、元素之间是否真有依赖——没有机械答案；**纯分层容器用 `composite`**；**接口面留白（无对外约定）就写一个空 schema（`$defs {}` + `properties {}`），不要编造导出**；**`api` 两态：`declared` 承诺接口面、`none` 显式无接口面；留白 = 空 schema 在盘，schema 文件不在盘 = 缺失，两者不同**；旧元素可能仍把接口写在 `.md` 的 `api-*` fence 里——读面不读，接口一律写 `.schema.json`，MUST NOT 往 `.md` 新增 fence。
 
 两条工程约束与下列纪律仍适用：
@@ -768,7 +768,7 @@ archi 专用工具的**下发面** SHALL 由 `agent-runtime` 组合根以**工�
 - `entry` / `doc` / `apis` MUST NOT 进任何值域词表（开放集）——`entry` 的 `"none"` 字面量与「repo 相对 + 源扩展名」要求属**工具面纪律句**（写工具参数 `description`），不是值域行；判据长表 MUST NOT 复制进知识文本。
 - **`path` / `entry` 的语义句 MUST 在骨架内**：骨架 SHALL 含「`path` = 元素覆盖哪些代码（目录或文件，模块必填、可多条）」与「`entry` = 元素的唯一出入口，三态：省略 = 设计阶段 / `"none"` = 明说无入口 / 有值 = repo 相对 + 源扩展名且 MUST 在 `path` 范围内」两句；MUST NOT 出现 `domain`、`INDEX.toml`、「入口三态解析链（约定默认）」三类词——`kind` 只剩三值，入口不再由盘面约定推导。
 - **协议词汇的枚举 MUST 逐名进骨架，判据面的事实 MUST NOT 进骨架**：`x-` 面五项是**协议词汇**，枚举本身 SHALL 在骨架内逐名列出；而「每个 `x-class` 至少一条构造通路」是跨元素判据面的事实，MUST NOT 进骨架。**判据档位与检查点知识 MUST NOT 进骨架**。
-- **体量锚（本变更重测，MUST NOT 抬锚恢复语法教学）**：骨架与全文的字节门限 SHALL 按改写后的**重测值**同批冻结（测量口径沿用 `lf_bytes(trim_end)`——LF 归一、去尾随换行）；两处精确 `assert_eq!` 与三处门限文案同批更新。**本变更净变来源**：工具面段 `config.json` 句改写（两键 + `checks` 必填 + 两形态 + `reason` 必填；`pathRules` 整句删除）⇒ 骨架 / 全文两精确值与两门限四数按新实测同批重冻。超限 SHALL 压缩同段冗余表述，MUST NOT 删除三资产分工 / 模块文档要点 / 拓扑登记 / 设计顺序 / 手改出口 / 留给判断任一。
+- **体量锚（本变更重测，MUST NOT 抬锚恢复语法教学）**：骨架与全文的字节门限 SHALL 按改写后的**重测值**同批冻结（测量口径沿用 `lf_bytes(trim_end)`——LF 归一、去尾随换行）；两处精确 `assert_eq!` 与三处门限文案同批更新。**本变更净变来源**：工具面段 `config.json` 句改写（两键 + `checks` 必填 + 两形态 + `reason` 必填；`pathRules` 整句删除）⇒ 骨架 / 全文两精确值与两门限四数按新实测同批重冻。超限 SHALL 压缩同段冗余表述，MUST NOT 删除三资产分工 / 模块文档要点 / 拓扑登记 / 设计顺序 / 手改出口 / 留给判断任一。**本次冷启动句进骨架**：工具面段补冷启动指引一句 ⇒ 两处精确 `assert_eq!` 与两处门限文案按重测值同批重冻；**门限 9020 / 9209 与派生段 189 B 不动**（余量 783 B，一句话放得下）。
 - **尽力增强、不炸 run**：知识拼装失败 SHALL 降级为 `preamble = None`，MUST NOT 让发起点 `Err`、MUST NOT 中断 run；知识文本 MUST NOT 含 `<>` 一类占位符。
 - **单条 System**：该知识 MUST NOT 以独立第二条 System 消息下发。
 
@@ -846,6 +846,12 @@ archi 专用工具的**下发面** SHALL 由 `agent-runtime` 组合根以**工�
 
 - **WHEN** 取架构会话知识文本并检查封闭词汇与遗留概念
 - **THEN** 含 `kind` 三值语义与 `api` 两态语义（`declared` / `none`）；`domain` / `INDEX.toml` / `archi_scaffold` / `archi_api` 零命中；结构诊断全量词表不出现
+
+#### Scenario: 冷启动指引句在场且体量锚同批重冻
+
+- **WHEN** 对骨架做关键词断言并取 `knowledge()` 输出与骨架字节
+- **THEN** 工具面段含冷启动指引句（无模型（模型声明目录为空）→ `archi_element(upsert, 单段 FQN, kind, file, create=true)` 声明第一个元素；首元素只能单段 FQN + 显式 `file`）；句内零目录字面量（模型声明目录方位仍只在程序追加段）
+- **AND** 骨架与全文两处精确 `assert_eq!` 与门限文案按重测值同批重冻、门限 9020 / 9209 与派生段 189 B 不动
 
 ### Requirement: 检索面纪律与迁移边界
 
@@ -986,7 +992,7 @@ SDK 引擎 SHALL 提供两个专用**写**工具（不在七通用工具 `TOOL_N
   "relations": "[{ to（必填）, desc?, apis?, types?, action? }]（缺省 action = upsert，另一值 delete）",
   "expect":   "sha256:<hex>（可选：目标文件当前内容哈希；省略 = 不校验）",
   "file":     "模型声明目录一级 *.toml（新建落点覆盖；既有元素只允许同值）",
-  "create":   "bool（新建文件需显式许可；缺省 false）",
+  "create":   "bool（新建文件需显式许可；缺省 false；模型声明目录缺席且 create = true 时自动建出）",
   "cascade":  "bool（仅 action = delete；缺省 false）" }
 
 { "name": "archi_relation",
@@ -994,12 +1000,12 @@ SDK 引擎 SHALL 提供两个专用**写**工具（不在七通用工具 `TOOL_N
   "desc":   "string | null", "apis": "string[]", "types": "string[]", "expect": "sha256:<hex>（可选）" }
 ```
 
-- **平铺 schema、逐字段 `description`**：两工具的 `parameters` SHALL 为平铺对象（MUST NOT 用 `oneOf`，MUST NOT 把元素面与关系面合成一个工具——两面字段完全不相交，合一只能靠大量互斥可选位）；每个字段的 `description` SHALL 写明缺省与陷阱（`path` 的基数随 `kind`、`metadata` 值须为字符串、`relations[].action` 缺省 `upsert`、`cascade` 仅 delete、`doc` 仅 `api = none` 可写、`file` 缺省落父元素文件、`apis` / `types` 均为「省略 = 不动，`[]` = 清键」且 delete 项不得携带）。
+- **平铺 schema、逐字段 `description`**：两工具的 `parameters` SHALL 为平铺对象（MUST NOT 用 `oneOf`，MUST NOT 把元素面与关系面合成一个工具——两面字段完全不相交，合一只能靠大量互斥可选位）；每个字段的 `description` SHALL 写明缺省与陷阱（`path` 的基数随 `kind`、`metadata` 值须为字符串、`relations[].action` 缺省 `upsert`、`cascade` 仅 delete、`doc` 仅 `api = none` 可写、`file` 缺省落父元素文件、`create = true` 且模型声明目录缺席时自动建出目录（冷启动首个元素只能单段 FQN + 显式 `file`）、`apis` / `types` 均为「省略 = 不动，`[]` = 清键」且 delete 项不得携带）。
 - **值集派生**：`action`（二值）/ `kind` / `api` / `relations[].action` 的合法值 SHALL 由封闭词表派生（`ElementKind::ALL` / `ApiStatus::ALL` / 两处二值词表），MUST NOT 手抄字面量。
 - **下发面**：两工具 SHALL 只在 `(proposal, executor)` / `(dev-design, executor)` / `(code-analyze, executor)` 与 `source = "archi"` 臂下发（矩阵见「archi 工具面注入与 (phase, role) 矩阵」）；其余相位与来源 MUST NOT 下发，调用由成员校验拒绝。
 - **档位**：两者 SHALL 归 `ToolTier::Write`（`default` 档拒绝、`acceptEdits` / `bypassPermissions` 放行）——与 `write` / `edit` 同档；MUST NOT 为两者单开档位。
 - **写面语义全在 `desktop-archi-model`**：三态（省略 = 不动 / `null` = 清空 / 值 = 设值）、内联出边的四条约束、落点四情形、`cascade` 的**单文件闭包**、`expect` 乐观锁与 `hash` 回传、**写入序不变量（子树连续 / 关系组连续 / 新边落组尾）**，SHALL 由 `archi::edit` 的写回原语族承载；本工具 MUST NOT 自拼 TOML、MUST NOT 重实现任一判据（含 `path` 形态、`kind × path` 基数、`apis` / `types` 值面与跨清单同名），MUST NOT 自行计算搬迁块。执行体 SHALL 只做「入参 → `ElementSpec` / 关系三态 → `plan_*` → 落盘 → 响应装配」。
-- **落盘单点**：执行体 SHALL 以 `write_atomic` 单点落盘（临时文件 + 重命名，与壳层命令面共用同一实现），MUST NOT 复制第二份「临时文件 + rename」逻辑，MUST NOT 在 `archi` crate 内出现写盘调用。
+- **落盘单点**：执行体 SHALL 以 `write_atomic` 单点落盘（临时文件 + 重命名，与壳层命令面共用同一实现），MUST NOT 复制第二份「临时文件 + rename」逻辑，MUST NOT 在 `archi` crate 内出现写盘调用。**模型声明目录缺席且 `create = true`**：写盘前 SHALL 在目标文件父目录缺席时 `create_dir_all` 建出（只建到目标文件父目录一级，不越根），失败文案点名「目录创建失败（路径）：错误」；`write_atomic` 自身的「父目录缺失即 `Err`」纪律 MUST NOT 改动（壳层配置写面语义不变）。
 - **写保护射程**：解析出的目标文件 SHALL 过**同一** `ProtectRules`（内置 → 会话 → 用户三段序、首命中即拒、拒串沿用既有族），判定细则归 `desktop-write-protection`「会话级写入禁区（相位锁）」；MUST NOT 另立规则集或第二份文案。
 - **成员校验与上下文**：两工具 SHALL 走既有成员校验（调用名 ∉ 本轮 definitions ⇒ `tool_unavailable` + `is_error` 回灌，run 不中断）；archi 上下文铸造判据 SHALL 由「名字清单含任一 archi 工具名」表达（八名逐一在场，MUST NOT 漏掉新增两名）。
 - **工具描述面（四件事）**：两工具的描述 SHALL 说明——① 写盘是原子的且**坏文本不可产出**（自证链，零落盘）；② `expect` 的用法与 `hash` 的闭环（「上一轮响应的 `hash` 或 `archi_detail` 的 `fileHash` 可直接作 `expect`」）；③ `cascade` 只作用于**同一模型文件**内的子树与边；④ **写入会把目标文件归一到规范序**（子树连续 + 关系组连续，见 `desktop-archi-model`「写入序不变量」）——手改拆开的子树会在下一次工具写时被合回，顺带搬家的块经响应 `reordered` 报出（`moved` 真值、`blocks` 有界）。描述 MUST NOT 复述字段形态长表（形态归**各参数 `description`**——原 `archi_scaffold` 词典已删），MUST NOT 教学规范序算法。
@@ -1069,7 +1075,7 @@ SDK 引擎 SHALL 提供两个专用**写**工具（不在七通用工具 `TOOL_N
 | E1 入参 | `action` / `element` / `relations[].to` 缺失或空、四处封闭值域、**八行上限** | 执行体显式检查（`ok_or_else` 形态），文案点名参数与合法值 |
 | E2 前置读数 | 模型已有结构诊断（含 `entryOutsidePath` / `duplicatePath`） | `dto::graph_diagnostics_error` 的**全量形**（MUST NOT 为写工具另写第二份诊断渲染） |
 | E3 语义 | 祖先缺失 / 端点不存在 / 删除有引用 / `kind × path` 冲突 / 批量四条 / 跨文件内联边 | `EditError`（`EditErrorKind` + 事实段） |
-| E4 落点 | `file` 不在模型目录一级 / 无 `create` 而目标文件缺席 / 目录缺席 | `EditError` |
+| E4 落点 | `file` 不在模型目录一级 / 无 `create` 而目标文件缺席 / 目录缺席且 `create = false`（`create = true` 时自动建出目录） | `EditError` |
 | E5 删除 | 元素 / 关系（含内联 `delete`）不存在 | `EditError`（附候选或现有出边） |
 | E6 自证 | 渲染后仍有诊断 / 回读不等 | `EditError` + **零落盘** + 「这是工具缺陷」语义 |
 | E7 并发 | `expect` 与当前文件哈希不等 | `EditError`（expect / 当前双值 + 两条出路） |
@@ -1116,6 +1122,48 @@ SDK 引擎 SHALL 提供两个专用**写**工具（不在七通用工具 `TOOL_N
 
 - **WHEN** 对一条关系写入 100 项 `apis` 或 `types`（两处参数面各试一次）
 - **THEN** `archi_element` 的内联 `relations[]` 与 `archi_relation` 均照常落盘（schema 无 `maxItems`、E1 不做项数检查）；单项仍受 ≤128 字符约束，超长单项与非法元素照常 `Err` 且零落盘
+
+### Requirement: 冷启动建模型（无模型目录的首元素写面）
+
+没有模型（模型声明目录缺席）的 workspace 是合法冷启动态——legacy 文件模式退役后，无模型工作区 SHALL 经写面建模型走出冷启动：`archi_element` 在 `create = true` 且模型声明目录缺席时 SHALL 自动建出目录并新建文件（改法 A：局部放行 + `commit` 建目录；不动 `write_atomic`）：
+
+- **建出范围与落点**：目录建出 SHALL 发生在写工具的落盘单点处（`commit` 在 `write_atomic` 之前 `create_dir_all` 目标文件父目录），只建到目标文件父目录一级、不越根；`sdk/atomic.rs::write_atomic` 的「父目录缺失即 `Err`」纪律 MUST NOT 改动（壳层配置写面语义不变，`src/commands/atomic_test.rs` 的两条断言保持绿）。
+- **`create` 语义**：`create = true` ⇒ 目录缺席不再拦（`TargetInvalid` 的「目录缺席」臂只在 `create = false` 时成立）；`create = false`（缺省）且目录缺席 ⇒ 仍 `Err`（判据句含「不存在」并指路 `create = true`）；空模型目录（在但为空）行为不变（照常 `Ok`）。
+- **建目录失败**：`create_dir_all` 失败 SHALL 以 `Err` 返回，文案点名「目录创建失败（路径）：错误」（对齐生成物写面的文案族），MUST NOT 退到「写入临时文件失败」。
+- **冷启动首元素的形态约束（既有，不改）**：首个元素只能单段 FQN + 显式 `file` + `create = true`——多段 FQN 先撞 `ParentMissing`（祖先须显式声明，MUST NOT 自动补声明祖先）；单段 FQN 省略 `file` ⇒ `TargetInvalid`（新建必须给出 `file`）。
+- **保护闸与写权面零变化**：`ProtectRules::evaluate_target`（纯字符串判定、不碰盘）与 `model_write_lock`（`**/graph/model/**` 文件 glob）的判据与文案逐字不变；建目录不新增规则、不开新写权口子——谁有权写模型 = 谁有权建目录。
+- **warnings 不阻断**：冷启动的 `warnings` 不拦写入（`docMissing` 文案指向 `archi_contract(action = "bootstrap")`；首个 `package` 无 path 的 `noPath` 提示是既有文案，本变更不改）。
+- **知识 / 描述随动**：`archi-knowledge.md` 补冷启动句（见「架构会话的系统知识注入」）；`archi_element` 的 `file` / `create` 参数描述补「模型声明目录不存在时自动建出」（见「archi 写工具面」）。
+
+#### Scenario: 目录缺席 + create=true 冷启动成功
+
+- **WHEN** 在模型声明目录不存在的根上调用 `archi_element { action: "upsert", element: "Backend", kind: "package", file: "01-backend.toml", create: true }`
+- **THEN** 调用 `Ok`：模型声明目录被建出、`01-backend.toml` 落盘（表头 `# 01-backend（1 元素 / 0 关系）` + `[element.Backend]` / `kind = "package"`）、响应 `created = true`、`hash` 为新值；`warnings` 不阻断（含 `docMissing`；`noPath` 属既有文案）
+
+#### Scenario: 目录缺席 + create=false 仍拒
+
+- **WHEN** 在模型声明目录不存在的根上省略 `create`（或给 `create: false`）调用 `archi_element { action: "upsert", element: "Backend", kind: "package", file: "01-backend.toml" }`
+- **THEN** 返回 `Err`（`EditError`，E4 落点层），判据句含「不存在」并指路 `create = true`；零落盘（目录未被建出）
+
+#### Scenario: 多段 FQN 无父与单段省略 file 不变
+
+- **WHEN** 冷启动（目录缺席或空模型）分别以多段 FQN 无父（`Backend.Core` + `file` + `create=true`）与单段 FQN 省略 `file` 调用
+- **THEN** 前者 `Err` `ParentMissing`（祖先须显式声明，MUST NOT 自动补声明祖先）；后者 `Err` `TargetInvalid`（单段 FQN 无父，新建必须给出 `file`）——冷启动首元素只能单段 FQN + 显式 `file` + `create = true`
+
+#### Scenario: 建目录失败文案点名
+
+- **WHEN** 模型声明目录因权限 / 只读盘建不出来
+- **THEN** 返回 `Err`，文案含「目录创建失败（路径）：错误」形态（错误串来自 `create_dir_all`），MUST NOT 落为「写入临时文件失败」
+
+#### Scenario: write_atomic 与壳层语义零变化
+
+- **WHEN** 审查 `sdk/atomic.rs::write_atomic` 与壳层 `src/commands/atomic` 的差异
+- **THEN** `write_atomic` 的「父目录缺失即 `Err`」语义逐字不变（`src/commands/atomic_test.rs` 的两条断言保持绿）；建目录只在 `archi_tool.rs::commit` 内、`write_atomic` 调用之前发生；保护闸（`ProtectRules`）与写权锁判据零改动
+
+#### Scenario: 空模型目录（在但为空）行为不变
+
+- **WHEN** 模型声明目录在但为空（零 `*.toml`），以单段 FQN + `file` + `create = true` 调用 `archi_element`
+- **THEN** 照常 `Ok`（既有行为）；空模型是合法起点，零诊断不拦截
 
 ## Module Contract
 
@@ -1654,3 +1702,38 @@ SDK 引擎 SHALL 提供两个专用**写**工具（不在七通用工具 `TOOL_N
 |---|---|---|
 | `archi_check` 的 `suppressed` 槽 | 形状换面 | 每条五键 `kind` / `element` / `from` / `to` / `reason`；`via` / `file` / `line` 消失 |
 | `archi_check` 其余槽位 | 零改动 | `errors` / `apiErrors` / `warnings` / `apiWarnings` / `modelWarnings` / `structuralErrors` / `truncated` / `artifacts` 逐字不变 |
+
+### 模块增量：冷启动建模型（design-legacy-file-mode-takedown）
+
+主基线既有行逐字沿用；本变更受影响模块如下：
+
+| 模块 FQN | 职责 | 关键契约 |
+|---|---|---|
+| `Backend.Infra.AgentRuntime`（`packages/desktop/src-tauri/crates/infra/agent/`） | 写工具落盘建目录 + 工具描述与知识骨架冷启动句 | `sdk/archi_tool.rs::commit` 在 `write_atomic` 前 `create_dir_all(parent)`；`sdk/mount.rs` 的 `archi_element` `file` / `create` 描述补句；`archi-knowledge.md` 冷启动句；`archi_knowledge_test.rs` 体量锚重冻（门限 9020 / 9209 不动）；`sdk/atomic.rs` 与 `sdk/protect` 零改动；零新元素、零新边（8 出 / 1 入沿用） |
+
+### Function: `packages/desktop/src-tauri/crates/infra/agent/src/sdk/archi_tool.rs`（改）
+
+| 项 | 签名 / 变化 | 描述 |
+|---|---|---|
+| `commit` | 改 | `write_atomic` 前目标文件父目录缺席时 `create_dir_all`；失败文案「目录创建失败（路径）：错误」；保护闸判定与拒串零变化 |
+
+### Component: `packages/desktop/src-tauri/crates/infra/agent/src/sdk/mount.rs`（改）
+
+| 项 | 变化 | 描述 |
+|---|---|---|
+| `archi_element_definition` 的 `file` / `create` 参数 `description` | 改 | 补「模型声明目录不存在时也自动建出（冷启动首个元素）」；其余字段描述与工具 `description` 四件事逐字不变 |
+
+### Component: `packages/desktop/src-tauri/crates/infra/agent/src/archi-knowledge.md` 与 `archi_knowledge_test.rs`（改）
+
+| 项 | 变化 | 描述 |
+|---|---|---|
+| 骨架工具面段 | 加一句 | 冷启动：无模型（模型声明目录为空）→ `archi_element(upsert, 单段 FQN, kind, file, create=true)` 声明第一个元素；句内零目录字面量（方位在程序追加段） |
+| 体量锚（两处精确 `assert_eq!` + 两处门限文案） | 重冻 | 门限 9020 / 9209 与派生段 189 B 不动（余量 783 B），新实测值按跑出来的值填 |
+
+### API: 零变化
+
+| 项 | 变化 | 描述 |
+|---|---|---|
+| `tool_surface` | 键名零变化 | 只改 `archi_element` 两个参数的 `description` 文本（`file` / `create`） |
+| `write_atomic` | 零改动 | 语义（父目录缺失 ⇒ Err）逐字不变；壳层配置写面不受影响 |
+| DTO / IPC 绑定 | 零改动 | 零 DTO 变化 |
