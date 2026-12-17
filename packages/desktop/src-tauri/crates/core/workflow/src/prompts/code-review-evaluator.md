@@ -6,7 +6,7 @@
 
 ## Input
 - 需求提案 `openspec/changes/{{change}}/proposal.md`（目标 / 验收标准 / 风险）。
-- 技术方案 `openspec/changes/{{change}}/design.md`（模块模式的源码 / 契约资产范围权威）。
+- 技术方案 `openspec/changes/{{change}}/design.md`（源码 / 契约资产范围权威）。
 - 变更文件清单 `git diff HEAD --stat -- ':!openspec/changes/{{change}}/'`。
 - 之前已执行过研发自测、自动化测试。
 
