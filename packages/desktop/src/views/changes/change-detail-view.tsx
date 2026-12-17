@@ -20,6 +20,7 @@ import { ChangeChatPanel } from './agent';
 import {
   mountMaterials,
   ChangeFlowGraph,
+  ChangeMetricsRow,
   DetailDrawer,
   buildFlowGraph,
   RunControlPanel,
@@ -29,6 +30,7 @@ import {
   type DrawerSelection,
   type FlowGraph,
   type FlowMaterials,
+  type FlowNode,
 } from './flow';
 import { useChangeDetail } from './hooks/use-change-detail';
 import { useChangeFlowRun } from './hooks/use-change-flow-run';
@@ -47,7 +49,15 @@ function ReturnButton({ onClick }: { onClick: () => void }): React.JSX.Element {
   );
 }
 
-function DetailHeader({ detail, onBack }: { detail: ChangeDetail; onBack: () => void }) {
+function DetailHeader({
+  detail,
+  nodes,
+  onBack,
+}: {
+  detail: ChangeDetail;
+  nodes: readonly FlowNode[];
+  onBack: () => void;
+}) {
   return (
     <div className="mb-3" data-testid="detail-header">
       <div className="flex flex-wrap items-center gap-2.5">
@@ -64,6 +74,7 @@ function DetailHeader({ detail, onBack }: { detail: ChangeDetail; onBack: () => 
           </Badge>
         )}
       </div>
+      <ChangeMetricsRow nodes={nodes} />
       {detail.worktree !== null && (
         <div className="mt-1 break-all text-xs text-muted-foreground" data-testid="detail-worktree">
           worktree：{detail.worktree}
@@ -317,7 +328,8 @@ interface DetailLoadedProps {
   id: string | null;
   artifacts: ArtifactEnvelope[];
   run: ReturnType<typeof useChangeFlowRun>;
-  header: React.JSX.Element;
+  /** 头部渲染函数（接收图节点——整体度量行据此累加） */
+  header: (nodes: readonly FlowNode[]) => React.JSX.Element;
   /** 内联「刷新失败」错误串（null = 无陈旧窗口；非 null = 保 last-good 中） */
   staleError: string | null;
   sessionRefreshKey: number;
@@ -442,7 +454,7 @@ function DetailLoaded({
   );
   return (
     <div className="flex flex-col h-full">
-      {header}
+      {header(graph.nodes)}
       <ResizablePanelGroup className="min-h-0 flex-1" orientation="horizontal">
         <ChangeChatPanel
           root={root}
@@ -565,7 +577,7 @@ export function ChangeDetailView({ root }: { root: string | null }) {
       artifacts={artifacts}
       run={run}
       staleError={refreshFailed}
-      header={<DetailHeader detail={detail} onBack={backToList} />}
+      header={(nodes) => <DetailHeader detail={detail} nodes={nodes} onBack={backToList} />}
       sessionRefreshKey={refreshTick}
     />
   );

@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vite-plus/test';
 
-import { runningDurationLabel, settledDurationLabel } from './metrics';
+import {
+  aggregateChangeMetrics,
+  runningDurationLabel,
+  settledDurationLabel,
+  totalDurationLabel,
+} from './metrics';
+import type { RuntimeFlowNode } from './types';
 
 // ---------------------------------------------------------------------------
 // metrics 纯函数直测（desktop-step-running-snapshot / D8 / D10）：零 mock——
@@ -85,5 +91,117 @@ describe('runningDurationLabel：running 走秒段（now 参数注入纯函数�
     }).not.toThrow();
     expect(typeof label).toBe('string');
     expect(label!.length).toBeGreaterThan(0);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 变更整体汇总（aggregateChangeMetrics / totalDurationLabel）：耗时 = 全部步
+// 耗时累加（步间暂停不计——只累加步自身持续时长）、token = workerAgent 步累加。
+// ---------------------------------------------------------------------------
+
+/** 宽松默认值构造图节点（仅汇总相关字段在用例中覆盖）。 */
+function metricNode(overrides: Partial<RuntimeFlowNode> = {}): RuntimeFlowNode {
+  return {
+    id: 'run:implement:1:executor',
+    kind: 'runtime',
+    phase: 'implement',
+    attempt: 1,
+    colIndex: 3,
+    order: 0,
+    parentId: 'col:implement',
+    runId: 'run-1727',
+    runStepKind: 'executor',
+    group: 'workerAgent',
+    role: 'executor',
+    instanceNo: 0,
+    status: 'passed',
+    sessionId: 'ses-exec-1',
+    detail: null,
+    outputRef: null,
+    startedAt: 1_000_000,
+    endedAt: 1_002_000,
+    tokenInput: 100,
+    tokenOutput: 20,
+    live: false,
+    ...overrides,
+  };
+}
+
+describe('aggregateChangeMetrics：变更整体耗时与 token 汇总', () => {
+  it('耗时 = 各步持续时长累加（步间空隙 / 暂停不计）；token 仅累加 workerAgent 步', () => {
+    const metrics = aggregateChangeMetrics(
+      [
+        metricNode({ startedAt: 1_000, endedAt: 4_000, tokenInput: 12_000, tokenOutput: 3_000 }),
+        metricNode({
+          startedAt: 5_000_000,
+          endedAt: 5_200_000,
+          group: 'workerAgent',
+          tokenInput: 1_000,
+          tokenOutput: 500,
+        }),
+        metricNode({
+          startedAt: 9_000_000,
+          endedAt: 9_050_000,
+          group: 'toolStep',
+          runStepKind: 'staticCheck',
+          role: null,
+          tokenInput: 999,
+          tokenOutput: 999,
+        }),
+      ],
+      0,
+    );
+    expect(metrics.stepCount).toBe(3);
+    expect(metrics.durationMs).toBe(3_000 + 200_000 + 50_000);
+    expect(metrics.tokenInput).toBe(13_000);
+    expect(metrics.tokenOutput).toBe(3_500);
+    expect(metrics.totalTokens).toBe(16_500);
+  });
+
+  it('空步数组 → durationMs null、token 归零（整行省显判据）', () => {
+    expect(aggregateChangeMetrics([], 1_000)).toEqual({
+      stepCount: 0,
+      durationMs: null,
+      tokenInput: 0,
+      tokenOutput: 0,
+      totalTokens: 0,
+    });
+  });
+
+  it('仅活面 running 步按 now 走秒；库读史 running 残留（live=false, endedAt=null）不计入', () => {
+    const liveStep = metricNode({
+      status: 'running',
+      endedAt: null,
+      live: true,
+      startedAt: 1_000,
+      tokenInput: null,
+      tokenOutput: null,
+    });
+    expect(aggregateChangeMetrics([liveStep], 3_500).durationMs).toBe(2_500);
+    const staleStep = { ...liveStep, live: false };
+    expect(aggregateChangeMetrics([staleStep], 3_500).durationMs).toBeNull();
+  });
+
+  it('旧库缺时间行（startedAt <= 0）不计耗时；workerAgent 缺 token 按 0 归并', () => {
+    const metrics = aggregateChangeMetrics(
+      [metricNode({ startedAt: 0, endedAt: null, tokenInput: null, tokenOutput: null })],
+      1_000,
+    );
+    expect(metrics.durationMs).toBeNull();
+    expect(metrics.totalTokens).toBe(0);
+  });
+
+  it('endedAt < startedAt（逆序容差）按 0 计，不产生负耗时', () => {
+    const metrics = aggregateChangeMetrics([metricNode({ startedAt: 1_000, endedAt: 500 })], 1_000);
+    expect(metrics.durationMs).toBe(0);
+  });
+});
+
+describe('totalDurationLabel：整体耗时段标签', () => {
+  it('null → "-"；0ms → "0.0s"（整体汇总恒在场）；分级与步级同源', () => {
+    expect(totalDurationLabel(null)).toBe('-');
+    expect(totalDurationLabel(0)).toBe('0.0s');
+    expect(totalDurationLabel(200_000)).toBe('3m20s');
+    expect(totalDurationLabel(3_600_000)).toBe('1h00m');
   });
 });

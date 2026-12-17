@@ -3162,6 +3162,112 @@ describe('ChangeDetailView：详情头刷新态与时间面', () => {
     expect(leaves.length).toBeGreaterThan(0);
     expect(leaves.every((leaf) => (leaf.textContent ?? '').trim().length > 0)).toBe(true);
   });
+
+  it('整体度量行：多次 run 各步耗时累加（暂停 / 步间空隙不计）、token 仅累加 workerAgent 步', async () => {
+    const { container } = renderDetail({
+      detail: detail({
+        runs: [
+          finishedRun({
+            runId: 'run-1',
+            nodes: [
+              {
+                phase: 'proposal',
+                attempt: 1,
+                step: 'executor',
+                status: 'passed',
+                sessionId: 'ses-exec-1',
+                detail: null,
+                outputRef: null,
+                instanceNo: 0,
+                startedAt: 1_000_000,
+                endedAt: 1_200_000,
+                tokenInput: 12_000,
+                tokenOutput: 3_000,
+              },
+              {
+                phase: 'proposal',
+                attempt: 1,
+                step: 'static_check',
+                status: 'passed',
+                sessionId: null,
+                detail: null,
+                outputRef: null,
+                instanceNo: 0,
+                startedAt: 1_300_000,
+                endedAt: 1_350_000,
+                tokenInput: null,
+                tokenOutput: null,
+              },
+            ],
+          }),
+          finishedRun({
+            runId: 'run-2',
+            nodes: [
+              {
+                phase: 'implement',
+                attempt: 2,
+                step: 'executor',
+                status: 'passed',
+                sessionId: 'ses-exec-2',
+                detail: null,
+                outputRef: null,
+                instanceNo: 0,
+                startedAt: 9_000_000,
+                endedAt: 9_100_000,
+                tokenInput: 500,
+                tokenOutput: 200,
+              },
+            ],
+          }),
+        ],
+      }),
+      artifacts: PROPOSAL_ENVELOPES,
+    });
+    await screen.findByTestId('flow-graph');
+    const header = within(container).getByTestId('detail-header');
+    expect(within(header).getByTestId('detail-metrics-duration').textContent).toBe('⏱ 5m50s');
+    expect(within(header).getByTestId('detail-metrics-tokens').textContent).toBe('tokens 15.7k');
+  });
+
+  it('整体度量行：无步节点（未跑 / 空史）→ 整行省显（零占位）', async () => {
+    const { container } = renderDetail({ detail: detail(), artifacts: PROPOSAL_ENVELOPES });
+    await screen.findByTestId('flow-graph');
+    expect(container.querySelector('[data-testid="detail-metrics"]')).toBeNull();
+  });
+
+  it('整体度量行：在飞 run 的 live running 步随每秒 tick 计入整体耗时', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1_000_000);
+    loadActiveRun(
+      activeRunView({
+        nodes: [
+          {
+            phase: 'implement',
+            attempt: 1,
+            step: 'executor',
+            status: 'running',
+            sessionId: 'ses-exec',
+            detail: null,
+            instanceNo: 0,
+            outputRef: null,
+            startedAt: 1_000_000,
+            endedAt: null,
+            tokenInput: null,
+            tokenOutput: null,
+          },
+        ],
+      }),
+    );
+    renderDetail({ detail: detail(), artifacts: PROPOSAL_ENVELOPES });
+    await act(async () => {});
+    const duration = () => screen.getByTestId('detail-metrics-duration').textContent;
+    expect(duration()).toBe('⏱ 0.0s');
+    await act(async () => {
+      vi.advanceTimersByTime(5_000);
+    });
+    expect(duration()).toBe('⏱ 5.0s');
+    vi.useRealTimers();
+  });
 });
 
 describe('ChangeDetailView：archiRoot 派生边界（挂载点 B 回落口径）', () => {

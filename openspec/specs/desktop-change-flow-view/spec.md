@@ -647,6 +647,31 @@ runtime step 节点（`RunStepNode`）SHALL 在标题行下新增**常驻行**�
 - **WHEN** 打开含**存量**辅助步节点（`startedAt == endedAt`，如旧 run 的 `phaseStart`；新写面已无此生产例）的详情
 - **THEN** 该节点耗时按 0ms 处理、不显耗时缀；token 行不渲染（非 workerAgent 组）；渲染零特判分支新增
 
+### Requirement: 变更整体耗时与 token 汇总
+
+change 详情头（`DetailHeader`）SHALL 在标题行下呈现整体度量行（`ChangeMetricsRow`，`data-testid="detail-metrics"`）：**耗时 = 全部 runtime step 节点耗时累加**（各步 `endedAt - startedAt` 求和，**步间暂停 / 跨 run 空隙不计入**），**token = workerAgent 步累加**（`tokenInput + tokenOutput` 合计，缺席按 0 归并；明细经 `TextTooltip` 呈「输入：… / 输出：…」）。汇总 SHALL 为纯函数（`flow/metrics.ts` 的 `aggregateChangeMetrics` / `totalDurationLabel`），输入面 = 统一视图合成后的图节点（`graph.nodes`，全史 `runs[].nodes` ∪ 在飞 `activeRun.nodes`），MUST NOT 新增后端字段或第二套取数链。
+
+呈现语义 SHALL 为：
+
+- **有步才显**：无步节点（未跑 / 空史）整行省显（零占位）；
+- **运行中走秒**：任一活面（`live === true`）running 步在场时整体耗时每秒刷新（组件自持 interval，卸载 / 无活面步即清）；库读史 running 残留（`live === false`）不计入耗时、不走秒；
+- **缺席兜底**：旧库缺时间行（`startedAt <= 0`）不计耗时；全部步均不可测时整体耗时显 `"-"`；0ms 汇总显 `"0.0s"`（整体汇总恒在场，不做单步式省显）；`endedAt < startedAt` 按 0 计不产生负值。
+
+#### Scenario: 多次 run 累加且不计暂停
+
+- **WHEN** 打开含两次 run 的 change 详情（步 1 耗时 200s + 步 2 耗时 50s，两次 run 之间隔数小时；workerAgent 步 token 12.5k + 0.7k，工具步 token 恒 null）
+- **THEN** 整体度量行显出 `⏱ 4m10s` 与 `tokens 13.2k`（只累加各步自身时长，跨 run 空隙不计；token 不含工具步）
+
+#### Scenario: 无步节点整行省显
+
+- **WHEN** 打开未跑过 / 执行史为空的 change 详情
+- **THEN** 头部不渲染 `detail-metrics` 行（零占位空文本节点）
+
+#### Scenario: 运行中整体耗时走秒
+
+- **WHEN** 在飞 run 的 live executor 步 running（`startedAt` 在案、`endedAt=null`）
+- **THEN** 整体耗时以每秒 tick 的 `now - startedAt` 累加走秒；该步收口后回落静态耗时；库读史 running 残留节点不计入、不走秒
+
 ### Requirement: initialize 相位列与 clean 步词呈现
 
 initialize 相位（表头一次性基线检查相位，见 desktop-change-orchestration「initialize 基线检查相位执行体」）SHALL 以**零结构改动**方式呈现：initialize 相位列随 `detail.pipeline` 出线自动成为首列（列头相位名文案补 initialize 人读标签），Clean / StaticCheck / ArchiCheck / TestExecution 步节点以既有 runtime step 节点渲染（四类分组徽章可辨、running / failed / stopped / passed 状态如实）；基线**检查域**输出经节点 `outputRef` 的既有 stdout 面板回查（`exec_output_path` 命中 baseline 树 + `read_file` / `read_exec_output_delta` 整读）；基线**架构**检查输出不经 `outputRef`（架构报告是 `reports/archi/<timestamp>.json` 的 JSON 文件、非 exec 输出，节点 `outputRef` 恒 `null`），其回查走节点 detail 中的报告路径与 `reports/archi` 目录——MUST NOT 为其新增面板或第二套读取链；initialize 失败的 run 终态 reason（Error / Fail 分文案 + 报告目录指引，以及**基线架构未通过**一类文案 + `reports/archi` 目录指引）经既有终态呈现面直达。前端步词呈现 SHALL 补 `clean` 与 `archi_check` 两线词：`STEP_LABEL` 穷尽 Record 补 `clean` 键（人读文案）与 `archiCheck` 键（人读文案「架构检查」）、`normalizeKind` / `stepWord` 单点补 `clean` ↔ `clean` 与 `archi_check` ↔ `archiCheck` 两组映射、分类徽章覆盖（`RunStepGroup` / `GROUP_LABEL`：`clean` 归 git、`archiCheck` 归 toolStep），现有步骤渲染零改动直接吃。MUST NOT 为 initialize 引入新节点类型、新面板或独立交互入口。辅助步退场后 initialize 相位的新 run 恰为 Clean / StaticCheck / ArchiCheck / TestExecution 四节点（无 `phaseStart` / `phaseLog`），MUST NOT 为缺失的两节点补占位或补空态；`archi_check` 在两处挂载（initialize / implement）共用同一渲染面与同一线词，前端 MUST NOT 按相位区分其渲染分支。
