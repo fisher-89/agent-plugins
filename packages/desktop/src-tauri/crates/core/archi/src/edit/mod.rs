@@ -27,7 +27,8 @@
 //!
 //! **落点四情形**：既有元素落其声明文件（不同 `file` 即拒绝）；新建省略 `file` 落**父
 //! 元素**文件；单段 FQN 省略 `file` 即拒绝；给了 `file` 而目标文件缺席必须同时给
-//! [`ElementSpec::create`]（新文件表头由本模块按写后重解析计数生成）。
+//! [`ElementSpec::create`]（新文件表头由本模块按写后重解析计数生成）；模型声明目录缺席
+//! 且 `create = true` ⇒ 放行（目录建出归写盘消费面）。
 //!
 //! **删除与级联**：删除纯函数只有一个形态 [`apply_element_delete`]（[`DeleteSet`] =
 //! 元素集 + 关系对集；单元素删除是集合恰一个元素的退化形）。`cascade` 只承诺**同一模型
@@ -100,7 +101,7 @@ pub struct ElementSpec {
     pub relations: Vec<RelationSpec>,
     /// 新建落点（repo 相对、模型声明目录一级 `*.toml`）；既有元素只允许同值
     pub file: Option<String>,
-    /// 新建文件的显式许可（目标文件缺席而给了 `file` 时必须为 `true`）
+    /// 新建文件的显式许可（目标文件缺席或模型声明目录缺席而给了 `file` 时必须为 `true`；目录缺席时写盘消费面建出目录）
     pub create: bool,
     /// 目标文件**当前**内容哈希（`None` = 不校验）
     pub expect: Option<String>,
@@ -1612,7 +1613,8 @@ struct TargetPlan {
 
 /// 落点四情形：既有元素落其声明文件（给了不同 `file` 即拒绝）；新建省略 `file` 落
 /// **父元素**文件；单段 FQN 省略 `file` 即拒绝（新分层的落点必是人的判断）；给了
-/// `file` 而目标文件缺席必须同时给 `create`（防拼错名字造出幽灵文件）。
+/// `file` 而目标文件缺席必须同时给 `create`（防拼错名字造出幽灵文件）。模型声明目录缺席
+/// 且 `create = true` ⇒ 放行（目录建出归写盘消费面）。
 ///
 /// 祖先须显式声明是既有前置：多段 FQN 的父元素不在案即 [`EditErrorKind::ParentMissing`]，
 /// 与落点是否显式给出无关（否则会造出 `orphanHierarchy`）。MUST NOT 按 `kind` / 首段 FQN
@@ -1675,10 +1677,13 @@ fn check_target(
         ));
     }
     let dir = archi_graph_model_dir(root);
-    if !dir.is_dir() {
+    if !dir.is_dir() && !create {
         return Err(error(
             EditErrorKind::TargetInvalid,
-            format!("{} 不存在（写面不代建目录）", dir.display()),
+            format!(
+                "{} 不存在——冷启动建模型需给 create = true（自动建出模型声明目录）",
+                dir.display()
+            ),
         ));
     }
     let path = dir.join(file);

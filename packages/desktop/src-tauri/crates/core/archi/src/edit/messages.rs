@@ -40,7 +40,7 @@ pub enum EditErrorKind {
     ParentMissing,
     /// 关系端点元素未声明
     RelationEndpointMissing,
-    /// 落点非法（缺 `file` / 逃出模型声明目录一级 / 目录缺席 / 改既有元素落点）
+    /// 落点非法（缺 `file` / 逃出模型声明目录一级 / 目录缺席且 `create = false` / 改既有元素落点）
     TargetInvalid,
     /// 新建元素缺 `kind`
     ElementKindMissing,

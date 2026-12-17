@@ -179,14 +179,14 @@ fn 零结构诊断可执行词() {
 // 体量门限
 // ---------------------------------------------------------------------------
 
-/// 边界（矩阵 2 数）：骨架 8237 B ≤ 9020 B、全文 8426 B ≤ 9209 B，两值同批重冻
+/// 边界（矩阵 2 数）：骨架 8429 B ≤ 9020 B、全文 8618 B ≤ 9209 B，两值同批重冻
 /// （抬锚须显式豁免并同批更新四数）。
 #[test]
 fn 骨架与全文双门限冻结() {
     let skeleton_bytes = lf_bytes(skeleton().trim_end());
     assert_eq!(
-        skeleton_bytes, 8237,
-        "骨架体量实测 8237 B（LF 归一，换面后重冻）已冻结；抬锚须显式豁免并同批\
+        skeleton_bytes, 8429,
+        "骨架体量实测 8429 B（LF 归一，换面后重冻）已冻结；抬锚须显式豁免并同批\
          更新本值与全文锚"
     );
     assert!(
@@ -196,8 +196,8 @@ fn 骨架与全文双门限冻结() {
 
     let full_bytes = lf_bytes(&text());
     assert_eq!(
-        full_bytes, 8426,
-        "全文体量实测 8426 B（LF 归一，骨架 8237 + 派生段 189）已冻结；抬锚须显式豁免并同批\
+        full_bytes, 8618,
+        "全文体量实测 8618 B（LF 归一，骨架 8429 + 派生段 189）已冻结；抬锚须显式豁免并同批\
          更新本值与骨架锚"
     );
     assert!(
@@ -239,6 +239,48 @@ fn 派生段零改动() {
 // ---------------------------------------------------------------------------
 // 指路面
 // ---------------------------------------------------------------------------
+
+/// 修改（AC-6 / DD5）：工具面段插冷启动句——五段 needle 逐字在场、句位在
+/// 「MUST NOT 手拼 TOML。」行之后；句内零目录字面量（骨架全文不含 layout 派生的模型
+/// 目录与 `.dev-team`），目录方位仍只在 `knowledge()` 派生段。
+#[test]
+fn 知识冷启动句在场且句内零目录字面量() {
+    let source = skeleton();
+    for needle in [
+        "**冷启动**",
+        "无模型（模型声明目录为空）",
+        "`archi_element(upsert, 单段 FQN, kind, file, create=true)`",
+        "声明第一个元素",
+        "首元素只能单段 FQN + 显式 `file`",
+    ] {
+        assert!(source.contains(needle), "冷启动句缺「{needle}」");
+    }
+
+    let anchor = source
+        .find("MUST NOT 手拼 TOML。")
+        .expect("工具面段的 `MUST NOT 手拼 TOML。` 行在案");
+    let cold_start = source.find("**冷启动**").expect("冷启动句在案");
+    assert!(
+        cold_start > anchor,
+        "冷启动句接在「MUST NOT 手拼 TOML。」之后（不抢工具面段首句）"
+    );
+
+    assert!(
+        !source.contains(&foundation::layout::archi_graph_model_rel_dir()),
+        "骨架全文零模型目录字面量（目录方位只在 `knowledge()` 派生段）"
+    );
+    assert!(
+        !source.contains(".dev-team"),
+        "骨架全文不含 `.dev-team` 字面量"
+    );
+    assert!(
+        text().contains(&format!(
+            "模型目录：{}",
+            foundation::layout::archi_graph_model_rel_dir()
+        )),
+        "目录方位仍由 `knowledge()` 派生段承载"
+    );
+}
 
 /// 边界：骨架出现的每个 `archi_*` 词都在 `mount::registry()` 命中（零指向不存在工具）。
 #[test]
@@ -647,8 +689,8 @@ fn 判据面事实不进骨架() {
 }
 
 /// 回归（体量与文案随动）：测试模块头写「骨架 ≤ 9020 B / 全文 ≤ 9209 B」，测试 doc 写
-/// 「抬锚须显式豁免并同批更新四数」；两处 `assert_eq!` 失败文案写死重冻后的实测值（8237 /
-/// 8426）；退役阈值与旧实测值零残留（产品模块零旧门限）。
+/// 「抬锚须显式豁免并同批更新四数」；两处 `assert_eq!` 失败文案写死重冻后的实测值（8429 /
+/// 8618）；退役阈值与旧实测值零残留（产品模块零旧门限）。
 #[test]
 fn 体量门限文案随动() {
     let tests = include_str!("archi_knowledge_test.rs");
@@ -661,7 +703,7 @@ fn 体量门限文案随动() {
         "测试 doc 写抬锚纪律"
     );
     assert!(
-        tests.contains("8237") && tests.contains("8426"),
+        tests.contains("8429") && tests.contains("8618"),
         "两条 assert_eq! 失败文案写死重冻后的实测值"
     );
 
@@ -788,13 +830,13 @@ fn 生成物指路零死指代且契约不被说成生成物() {
 // ---------------------------------------------------------------------------
 
 /// 正向：骨架字节数按 LF 归一后 `<= 9020`、全文 `<= 9209`；两处**精确断言**按实测值重冻
-/// （门限随实测同步）：实测 8237 / 8426（派生段恒 189 B；门限留 783 B 余量）。
+/// （门限随实测同步）：实测 8429 / 8618（派生段恒 189 B；门限留 783 B 余量）。
 #[test]
 fn 体量冻结重冻实测值与门限一致() {
     let skeleton_bytes = lf_bytes(skeleton().trim_end());
     let full_bytes = lf_bytes(&text());
-    assert_eq!(skeleton_bytes, 8237, "骨架实测值重冻为 8237 B");
-    assert_eq!(full_bytes, 8426, "全文实测值重冻为 8426 B");
+    assert_eq!(skeleton_bytes, 8429, "骨架实测值重冻为 8429 B");
+    assert_eq!(full_bytes, 8618, "全文实测值重冻为 8618 B");
     assert_eq!(
         full_bytes - skeleton_bytes,
         189,
@@ -812,7 +854,7 @@ fn 体量冻结派生段追加且行尾归一() {
     let head = skeleton().trim_end();
     assert!(full.starts_with(head), "全文以骨架 trim_end 起手");
     assert!(full.len() > head.len(), "派生段确为追加");
-    assert_eq!(lf_bytes(&full), 8426, "全文按 LF 归一的体量与冻结值一致");
+    assert_eq!(lf_bytes(&full), 8618, "全文按 LF 归一的体量与冻结值一致");
 
     // CRLF 检出等价：同一文本的 CRLF 形态归一后与 LF 形态同值
     let crlf = skeleton().replace('\n', "\r\n");
@@ -833,7 +875,7 @@ fn 体量冻结超限文案如实且结构未动() {
         "超限断言文案如实报门限值"
     );
     assert!(
-        tests.contains("骨架体量实测 8237 B") && tests.contains("全文体量实测 8426 B"),
+        tests.contains("骨架体量实测 8429 B") && tests.contains("全文体量实测 8618 B"),
         "重冻实测值写进失败文案"
     );
 

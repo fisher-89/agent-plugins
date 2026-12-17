@@ -5008,7 +5008,7 @@ fn 测试设计评估者清单第十项在场且前九项保留() {
     }
 }
 
-/// 正向（回归 / T11）：契约资产落盘判据在场——覆盖 proposal 实现文件三类资产、
+/// 正向（回归 / T11）：契约资产落盘判据在场——覆盖 `design.md` 变更清单三类资产、
 /// 模型声明目标状态（以 `api = none → declared` 为示例）、AC 接口协议与
 /// 「检查工具承接不构成落地证据」；生成物（索引与 `.i.*`）与源码不归本条。
 #[test]
@@ -5016,7 +5016,7 @@ fn 测试设计评估者清单第十一项契约资产落盘判据() {
     let text = prompt_text("test-design-evaluator");
     assert!(text.contains("| T11 | 架构契约资产已落盘 |"), "T11 行在位");
     for needle in [
-        "变更范围 - 实现文件",
+        "`design.md` 变更清单",
         "模块文档",
         "接口定义",
         "架构模型声明",
@@ -5266,31 +5266,17 @@ fn 代码评审评估者前十项保留且验收面零外溢() {
 // 本变更：三份写权 prompt 的契约资产责任 / 拓扑禁令 / 执行前提（AC-11）
 // ---------------------------------------------------------------------------
 
-/// 正向（AC-11）：`proposal-planner` 的范围双模式——模块模式只列 `涉及模块` /
-/// `禁止修改模块`，契约资产清单归 design；legacy 文件模式的 `实现文件` 仍列三类资产
-/// （模块文档 / 接口定义 / 模型声明），下游核对只认这份清单。
+/// 正向（AC-11）：`proposal-planner` 的范围单形态——只列 `涉及模块` / `禁止修改模块`，
+/// 契约资产清单归 design（不在本相位列）。
 #[test]
 fn 提案规划者契约资产清单责任() {
     let text = prompt_text("proposal-planner");
-    let legacy = text
+    let scope = text
         .lines()
-        .find(|line| line.contains("legacy 文件模式"))
-        .unwrap_or_else(|| panic!("legacy 文件模式句应在位：{text}"));
-    for piece in ["实现文件", "模块文档", "接口定义", "模型声明"] {
-        assert!(
-            legacy.contains(piece),
-            "legacy 契约资产责任缺「{piece}」：{legacy}"
-        );
-    }
-    let module = text
-        .lines()
-        .find(|line| line.contains("模块模式（有架构资产）"))
-        .unwrap_or_else(|| panic!("模块模式句应在位：{text}"));
+        .find(|line| line.contains("### 涉及模块") && line.contains("禁止修改模块"))
+        .unwrap_or_else(|| panic!("范围单形态句应在位：{text}"));
     for piece in ["涉及模块", "禁止修改模块", "不在本相位列"] {
-        assert!(
-            module.contains(piece),
-            "模块模式范围责任缺「{piece}」：{module}"
-        );
+        assert!(scope.contains(piece), "范围责任缺「{piece}」：{scope}");
     }
 }
 
@@ -5316,35 +5302,23 @@ fn 提案规划者自查边界只到拓扑类() {
     }
 }
 
-/// 正向（本变更）：`proposal-planner` 的范围二选一——模块模式只列涉及模块 / 禁止修改
-/// 模块；legacy 文件模式保留实现 / 测试 / 不要修改。测试文件不在本相位列（test-design
-/// 章节定义）。
+/// 正向（本变更）：`proposal-planner` 的范围单形态——只列 `### 涉及模块` 与可选的
+/// `### 禁止修改模块`；测试文件不在本相位列（test-design 章节定义）。
 #[test]
-fn 提案规划者范围双模式与测试文件归属() {
+fn 提案规划者范围单形态与测试文件归属() {
     let text = prompt_text("proposal-planner");
-    for needle in [
-        "模块模式（有架构资产）",
-        "涉及模块",
-        "禁止修改模块",
-        "legacy 文件模式（无架构资产）",
-        "实现文件",
-        "测试文件",
-        "不要修改",
-        "MUST NOT 混写",
-        "模块模式不在本相位列测试文件",
-    ] {
-        assert!(text.contains(needle), "范围双模式条款缺「{needle}」");
+    for needle in ["### 涉及模块", "禁止修改模块", "不在本相位列测试文件"] {
+        assert!(text.contains(needle), "范围单形态条款缺「{needle}」");
     }
 }
 
-/// 正向（本变更）：`proposal-planner` 的模块模式先做架构盘点——锚点收敛 + 一跳切片 +
-/// graph / doc / api 三面表；无归属锚点与未定拓扑进风险；全局视角不展开全模型。
+/// 正向（本变更）：`proposal-planner` 先做架构盘点——锚点收敛 + 一跳切片 + graph /
+/// doc / api 三面表；无归属锚点是候选新模块、未定拓扑才进风险；全局视角不展开全模型。
 #[test]
 fn 提案规划者架构盘点与三面表() {
     let text = prompt_text("proposal-planner");
     for needle in [
-        "架构盘点（模块模式",
-        "`archi_resolve` 的 `model.elements` 为 0 或 `withPath` 为 0 即 legacy",
+        "架构盘点（",
         "从 explore 提代码锚点",
         "`archi_search` 找候选",
         "`archi_detail` 核对覆盖",
@@ -5353,7 +5327,8 @@ fn 提案规划者架构盘点与三面表() {
         "`graph`：元素 / 边的新增、沿用、移动、删除与方向",
         "`doc`：初稿 / 无",
         "`api`：受影响的操作或类型键名 / 接口面留白 / 无",
-        "无归属锚点、未定拓扑写入「风险」",
+        "无归属锚点视为候选新模块",
+        "未定拓扑才写入「风险」",
         "全局视角 = `archi_resolve` 的 `coverage` / `gaps` 事实 + 锚点收敛的一跳切片 + 切片内模块的三资产摘要",
         "MUST NOT 全量读取或逐元素取详情",
         "模块集合 MUST 与各能力 spec 的 `## Module Contract` 模块集合一致",
@@ -5638,7 +5613,7 @@ fn 设计规划者入口不编造且零字段形态行() {
     }
 }
 
-/// 回归（AC-1 / AC-6）：既有文件子表语义（新增文件 / 修改文件 / 覆盖 proposal 实现文件）
+/// 回归（AC-1 / AC-6）：既有文件子表语义（新增文件 / 修改文件 / 覆盖 proposal 模块）
 /// 与拓扑禁令三回退对象逐字保留。
 #[test]
 fn 设计规划者既有文件子表语义保留() {
@@ -5646,7 +5621,7 @@ fn 设计规划者既有文件子表语义保留() {
     for needle in [
         "**新增文件**",
         "**修改文件**",
-        "变更清单必须覆盖 proposal「变更范围 - 实现文件」中的所有文件",
+        "清单必须覆盖 proposal 模块对应的实现面与 AC",
     ] {
         assert!(
             text.contains(needle),
@@ -5829,7 +5804,7 @@ fn 代码分析规划者工具行不被共享块抢占() {
 }
 
 /// 正向 + 边界 + 回归（AC-1 / AC-2）：`dev-design-evaluator` 的 D10 行内追加四条归属判据
-/// 与双向读写面，D10 既有语义（变更范围-实现文件 / tasks.md）保留；D1–D9 逐行在位。
+/// 与双向读写面，D10 既有语义（范围单形态 / tasks.md）保留；D1–D9 逐行在位。
 #[test]
 fn 设计评估者第十项四条归属判据与既有语义保留() {
     let prompt = evaluator_prompt_of("dev-design");
@@ -5843,10 +5818,7 @@ fn 设计评估者第十项四条归属判据与既有语义保留() {
             "判据二的读写双向面缺「{needle}」（只写单向即红）：{line}"
         );
     }
-    for needle in [
-        "变更清单文件表（新增文件+修改文件）覆盖 proposal「变更范围-实现文件」所有条目",
-        "tasks.md",
-    ] {
+    for needle in ["变更清单覆盖 proposal 的 `### 涉及模块` 与 AC", "tasks.md"] {
         assert!(line.contains(needle), "D10 既有语义保留：缺「{needle}」");
     }
     for id in ["D1", "D2", "D3", "D4", "D5", "D6", "D7", "D8", "D9"] {
@@ -6347,7 +6319,7 @@ fn 测试设计评估者清单口径换面与项数随动() {
         assert!(prompt.contains(needle), "T10 既有判据保留：缺「{needle}」");
     }
     for needle in [
-        "变更范围 - 实现文件",
+        "`design.md` 变更清单",
         "由桌面端检查工具承接",
         "不构成落地证据",
     ] {
@@ -6425,7 +6397,7 @@ fn 测试设计评估者工具面零archi与收口纪律() {
 /// 例外不在本批 8 份内）、**零装配占位符**（`__MCP:*` / `__DEV_TEAM_ROOT__` /
 /// `__INCLUDE:*` / `__MODEL_*__`）。archi 工具只给名字与何时用，不教模型读响应形状。
 ///
-/// `coverage` 不在本禁令面：它是 `proposal-planner` 模式判定与全局视角的**设计指定读数**
+/// `coverage` 不在本禁令面：它是 `proposal-planner` 全局视角的**设计指定读数**
 /// （见该份的盘点句用例），与「复述响应字段」是两件事。
 #[test]
 fn 八份命中md引用纪律零字段复述() {
@@ -6465,4 +6437,284 @@ fn 八份命中md引用纪律零字段复述() {
         }
     }
     assert_eq!(scanned, 8, "命中面恰 8 份（矩阵单源）");
+}
+
+// ---------------------------------------------------------------------------
+// 批二 · legacy 分支下线（9 份 prompt 单形态 / 残留零命中）
+// ---------------------------------------------------------------------------
+
+/// 清单表里以 `id` 起首的那一行（`| R2 |` 形态；缺席即红）。
+fn checklist_row<'a>(text: &'a str, id: &str) -> &'a str {
+    let prefix = format!("| {id} |");
+    text.lines()
+        .find(|line| line.starts_with(&prefix))
+        .unwrap_or_else(|| panic!("清单行 `{id}` 应在场"))
+}
+
+/// 异常（AC-7 / AC-10 · 三串精确残留校验）：14 份 prompt md 对 AC-10 的三串全零命中
+/// （串面按片段拼接持有，见断言体），`legacy` 一词亦零命中（不泛搜粗词——change 记录语义
+/// 的 legacy 不在 prompts）；禁写句语义仍在（`proposal-planner` 的范围段与
+/// `proposal-evaluator` R2 以「一类文件级清单」承载）；`phase_table_test.rs` 自身零旧
+/// legacy needle 残留（AC-9 / C5）。
+#[test]
+fn 九份prompt三串残留零命中() {
+    let names = prompt_names();
+    assert_eq!(names.len(), 14, "14 份角色 md 全量受检");
+    for name in &names {
+        let text = prompt_text(name);
+        for banned in [
+            ["legacy ", "文件模式"].concat(),
+            ["### ", "实现文件"].concat(),
+            ["无架构", "资产"].concat(),
+            "legacy".to_owned(),
+        ] {
+            assert!(
+                !text.contains(banned.as_str()),
+                "{name} 零残留 `{banned}`（legacy 判据分支已下线）"
+            );
+        }
+    }
+
+    let planner = prompt_text("proposal-planner");
+    for needle in ["一类文件级清单", "`### 测试文件`", "`### 不要修改`"] {
+        assert!(
+            planner.contains(needle),
+            "`proposal-planner` 的禁写句语义仍在（缺「{needle}」）"
+        );
+    }
+    let evaluator = prompt_text("proposal-evaluator");
+    for needle in ["不得含", "`### 测试文件`", "`### 不要修改`", "混写即 fail"] {
+        assert!(
+            evaluator.contains(needle),
+            "`proposal-evaluator` R2 的禁写判据仍在（缺「{needle}」）"
+        );
+    }
+
+    let self_source = include_str!("phase_table_test.rs");
+    assert!(
+        !self_source.contains(&["legacy ", "文件模式"].concat()),
+        "本测试文件零旧 legacy needle 残留"
+    );
+}
+
+/// 修改（AC-7 / C4 · 9 份 md 语义随句删改）：逐份断言单形态改写后的句面——规划者三份的
+/// legacy bullet 零命中且单形态句在场；评估者四份的 legacy 分支删空、既有判据逐字保留。
+#[test]
+fn 九份prompt单形态语义逐份在场() {
+    let planner = prompt_text("proposal-planner");
+    for needle in [
+        "架构盘点（先于「变更范围」执行）",
+        "「变更范围」按下述形态写",
+        "### 涉及模块",
+        "禁止修改模块",
+        "不在本相位列测试文件（测试由 test-design 章节定义）",
+        "待补登记",
+        "MUST NOT 手拼路径",
+    ] {
+        assert!(
+            planner.contains(needle),
+            "`proposal-planner` 缺「{needle}」"
+        );
+    }
+    for banned in [
+        "架构盘点（模块模式",
+        "二选一",
+        "MUST NOT 混写",
+        "模块模式（有架构资产）",
+        "模块模式下，",
+    ] {
+        assert!(
+            !planner.contains(banned),
+            "`proposal-planner` 的 legacy 双形态句已删：`{banned}`"
+        );
+    }
+
+    for name in ["dev-design-planner", "code-analyze-planner"] {
+        let text = prompt_text(name);
+        assert!(
+            !text.contains(&["变更清单必须覆盖 proposal「变更范围 - ", "实现文件"].concat()),
+            "{name} 的 legacy bullet 零命中"
+        );
+        assert!(
+            text.contains("覆盖 proposal 的 `### 涉及模块` 与 AC。"),
+            "{name} 的单形态范围句在场"
+        );
+    }
+
+    let design_evaluator = prompt_text("dev-design-evaluator");
+    let design_banned: Vec<String> = vec![
+        "模块模式（proposal 有 `### 涉及模块`）".to_owned(),
+        "两种模式下".to_owned(),
+        ["legacy ", "文件模式"].concat(),
+    ];
+    for banned in &design_banned {
+        assert!(
+            !design_evaluator.contains(banned.as_str()),
+            "`dev-design-evaluator` D10 的 legacy 分支已删：`{banned}`"
+        );
+    }
+    let d10 = checklist_row(&design_evaluator, "D10");
+    for needle in [
+        "变更清单覆盖 proposal 的 `### 涉及模块` 与 AC",
+        "`### 禁止修改模块` 翻译出的文件记录在 `### 禁止修改文件`",
+        "tasks.md 引用的文件在变更清单中存在",
+        "无归属逐条写原因",
+    ] {
+        assert!(d10.contains(needle), "D10 既有判据逐字保留：缺「{needle}」");
+    }
+
+    let analyze_evaluator = prompt_text("code-analyze-evaluator");
+    assert!(
+        !analyze_evaluator.contains(&["（legacy 为 proposal 覆盖范围）"].concat()),
+        "`code-analyze-evaluator` CA9 的 legacy 分支已删"
+    );
+    for id in ["CA2", "CA9"] {
+        let row = checklist_row(&analyze_evaluator, id);
+        assert!(
+            row.contains("变更清单") && row.contains("契约资产"),
+            "{id} 既有判据逐字保留：{row}"
+        );
+    }
+
+    let test_design_planner = prompt_text("test-design-planner");
+    for needle in [
+        "以 proposal 的 `### 涉及模块` 为上限",
+        "契约资产核对：读 `design.md` 变更清单中的架构契约资产",
+    ] {
+        assert!(
+            test_design_planner.contains(needle),
+            "`test-design-planner` 缺「{needle}」"
+        );
+    }
+
+    let test_design_evaluator = prompt_text("test-design-evaluator");
+    assert!(
+        test_design_evaluator.contains("in_scope = proposal `### 涉及模块` + AC。"),
+        "`test-design-evaluator` T6 单形态 in_scope 句在场"
+    );
+
+    let review_evaluator = prompt_text("code-review-evaluator");
+    let review_banned: Vec<String> = vec![
+        ["legacy 文件", "模式的范围权威"].concat(),
+        ["legacy ", "模式"].concat(),
+        ["legacy", "："].concat(),
+    ];
+    for banned in &review_banned {
+        assert!(
+            !review_evaluator.contains(banned.as_str()),
+            "`code-review-evaluator` 的 legacy 范围权威句已删：`{banned}`"
+        );
+    }
+    let c8 = checklist_row(&review_evaluator, "C8");
+    assert!(
+        c8.contains("实际源码 diff ⊆ `design.md` 变更清单"),
+        "C8 只对 `design.md` 变更清单：{c8}"
+    );
+    let c9 = checklist_row(&review_evaluator, "C9");
+    assert!(
+        c9.contains("`design.md` 的「禁止修改文件」零改动"),
+        "C9 只对 `design.md`「禁止修改文件」：{c9}"
+    );
+}
+
+/// 修改（AC-7 / D4）：`proposal-planner` 的模式判定判据句整句删空——`先判模式` /
+/// `model.elements` / `withPath` / 旧判据串 / `模式判定读` 全零命中；全局视角句
+/// （`coverage` / `gaps` 事实 + 一跳切片 + 三资产摘要）与「不展开全模型」逐字不动，且
+/// `coverage` 不被误判为字段复述。
+#[test]
+fn 提案规划者判据句删空且全局视角不动() {
+    let text = prompt_text("proposal-planner");
+    for banned in [
+        "先判模式".to_owned(),
+        [
+            "`archi_resolve` 的 `model.elements` 为 0 或 `withPath` 为 0 即 ",
+            "legacy",
+        ]
+        .concat(),
+        "model.elements".to_owned(),
+        "withPath".to_owned(),
+        "模式判定读".to_owned(),
+    ] {
+        assert!(
+            !text.contains(&banned),
+            "`proposal-planner` 的模式判定判据句已整句删空：`{banned}`"
+        );
+    }
+    for needle in [
+        "全局视角 = `archi_resolve` 的 `coverage` / `gaps` 事实 + 锚点收敛的一跳切片 + 切片内模块的三资产摘要",
+        "MUST NOT 全量读取或逐元素取详情",
+    ] {
+        assert!(
+            text.contains(needle),
+            "全局视角句逐字不动（缺「{needle}」）"
+        );
+    }
+}
+
+/// 修改（AC-7 · 场景「无归属锚点是候选新模块」）：无归属锚点改判为候选新模块、只有未定
+/// 拓扑进风险；新句（显式标为新增 + `kind` + 预期 `path` + 嵌套 / 顶层新增两形态 +
+/// 空模型 / 已有模型两臂）逐条在场；旧句零命中。
+#[test]
+fn 提案规划者无归属锚点改候选新模块() {
+    let text = prompt_text("proposal-planner");
+    for needle in [
+        "无归属锚点视为候选新模块",
+        "未定拓扑才写入「风险」",
+        "显式标为新增",
+        "`kind`",
+        "预期 path",
+        "嵌套新增另给父元素 FQN",
+        "顶层新增无父",
+        "模型为空时全部锚点都是候选新模块",
+        "模型已有元素时",
+        "落在既有模块 `path` 内即沿用",
+        "MUST NOT 为其新建元素",
+        "`coverage` / `gaps`",
+    ] {
+        assert!(text.contains(needle), "`proposal-planner` 缺「{needle}」");
+    }
+    assert!(
+        !text.contains("无归属锚点、未定拓扑写入「风险」"),
+        "旧句「无归属锚点、未定拓扑写入「风险」」零命中"
+    );
+    assert!(
+        text.contains("每个 explore 锚点 MUST 映射到既有模块、显式标为新增模块，或记入风险"),
+        "锚点去向改为「既有模块 / 显式标为新增 / 风险」三态"
+    );
+}
+
+/// 修改（AC-7 · 场景 proposal 范围单形态）：`proposal-evaluator` R2 改判为「变更范围单
+/// 形态」（必须含 / 可含 / 不得含 / 混写即 fail 四要素），R11 收敛到 `### 涉及模块` 与
+/// scenarios 无矛盾；两行都不再提 legacy 或双模式。
+#[test]
+fn 提案评估者R2改判与R11收敛() {
+    let text = prompt_text("proposal-evaluator");
+    let r2 = checklist_row(&text, "R2");
+    for needle in [
+        "变更范围单形态",
+        "必须含 `### 涉及模块`",
+        "可含 `### 禁止修改模块`",
+        "不得含",
+        "`### 测试文件`",
+        "`### 不要修改`",
+        "混写即 fail",
+    ] {
+        assert!(r2.contains(needle), "R2 改判缺「{needle}」：{r2}");
+    }
+    let r11 = checklist_row(&text, "R11");
+    assert!(
+        r11.contains("`### 涉及模块` 与 spec 的 scenarios 无矛盾"),
+        "R11 收敛到单形态范围核对：{r11}"
+    );
+    let banned_set: Vec<String> = vec![
+        "模块模式的".to_owned(),
+        ["legacy 的", "文件范围"].concat(),
+        ["legacy ", "文件模式"].concat(),
+    ];
+    for banned in &banned_set {
+        assert!(
+            !text.contains(banned.as_str()),
+            "`proposal-evaluator` 不再提双模式：`{banned}`"
+        );
+    }
 }

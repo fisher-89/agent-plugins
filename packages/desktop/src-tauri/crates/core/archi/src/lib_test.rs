@@ -1440,3 +1440,79 @@ fn api_check零配置读取() {
         "调用点单点且入参形态零改动（`api::check` 产出后逐条过滤）"
     );
 }
+
+// ---------------------------------------------------------------------------
+// 契约同源（`Archi.schema.json` ↔ `edit/messages.rs` doc ↔ `lib.i.rs` 生成物）
+// ---------------------------------------------------------------------------
+
+/// 仓库根（`crates/core/archi` 上溯六层）——契约资产的读面基准。
+fn repo_root() -> PathBuf {
+    let mut root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    for _ in 0..6 {
+        root = root.parent().expect("archi crate 应位于仓库内的六层深处");
+    }
+    root.to_path_buf()
+}
+
+/// 边界（AC-1 / DD3 / DD4 · 契约同源）：`Archi.schema.json` 两处 description 与
+/// `edit/messages.rs` doc / `lib.i.rs` 生成物逐字同句；`properties` 45 键（9 op + 36
+/// 类型导出）与 `$defs` 154 项**零增删**（本批不得为 `plan_element_upsert` 新增键）。
+#[test]
+fn 契约同源两处description与键面零增删() {
+    let path = foundation::layout::archi_models_dir(&repo_root())
+        .join("Backend")
+        .join("Core")
+        .join("Archi.schema.json");
+    let text = fs::read_to_string(&path).unwrap_or_else(|error| {
+        panic!("读接口定义失败（{}）：{error}", path.display());
+    });
+    let schema: serde_json::Value =
+        serde_json::from_str(&text).expect("`Archi.schema.json` 应可解析");
+
+    let properties = schema["properties"]
+        .as_object()
+        .expect("`properties` 为对象");
+    assert_eq!(properties.len(), 45, "`properties` 45 键零增删");
+    assert_eq!(
+        properties
+            .values()
+            .filter(|value| value.get("x-function").is_some())
+            .count(),
+        9,
+        "`x-function` 恰 9 个 op"
+    );
+    let defs = schema["$defs"].as_object().expect("`$defs` 为对象");
+    assert_eq!(defs.len(), 154, "`$defs` 154 项零增删");
+
+    let criterion_text =
+        "落点非法（缺 `file` / 逃出模型声明目录一级 / 目录缺席且 `create = false` / 改既有元素落点）";
+    let target_invalid = defs["EditErrorKind"]["oneOf"]
+        .as_array()
+        .expect("`EditErrorKind.oneOf` 为数组")
+        .iter()
+        .find(|entry| entry["const"] == json!("TargetInvalid"))
+        .expect("`TargetInvalid` 项在案");
+    assert_eq!(
+        target_invalid["description"],
+        json!(criterion_text),
+        "`EditErrorKind.TargetInvalid` description 与 DD3 逐字一致"
+    );
+
+    let create_text = "新建文件的显式许可（目标文件缺席或模型声明目录缺席而给了 `file` 时必须为 `true`；目录缺席时写盘消费面建出目录）";
+    assert_eq!(
+        defs["ElementSpec"]["properties"]["create"]["description"],
+        json!(create_text),
+        "`ElementSpec.create` description 与 DD4 逐字一致"
+    );
+
+    let messages = include_str!("edit/messages.rs");
+    assert!(
+        messages.contains(criterion_text),
+        "`edit/messages.rs` 的 `TargetInvalid` doc 与 schema description 同句"
+    );
+    let generated = include_str!("lib.i.rs");
+    assert!(
+        generated.contains(criterion_text) && generated.contains(create_text),
+        "`lib.i.rs` 生成物两行 doc 与 schema / messages.rs 同句"
+    );
+}

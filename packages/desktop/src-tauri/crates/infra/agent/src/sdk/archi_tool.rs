@@ -547,6 +547,10 @@ impl ArchiContext {
         if let Some(denial) = rules.evaluate_target(tool, &outcome.write.file) {
             return Err(denial);
         }
+        if let Some(parent) = outcome.write.file.parent() {
+            std::fs::create_dir_all(parent)
+                .map_err(|error| format!("目录创建失败（{}）：{error}", parent.display()))?;
+        }
         atomic::write_atomic(&outcome.write.file, &outcome.write.content)
     }
 

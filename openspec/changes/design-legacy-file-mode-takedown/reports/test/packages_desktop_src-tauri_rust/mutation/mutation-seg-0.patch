@@ -1,0 +1,1844 @@
+diff --git a/crates/core/archi/src/edit/messages.rs b/crates/core/archi/src/edit/messages.rs
+index 973475ea8874..cb51689c6435 100644
+--- a/crates/core/archi/src/edit/messages.rs
++++ b/crates/core/archi/src/edit/messages.rs
+@@ -40,7 +40,7 @@ pub enum EditErrorKind {
+     ParentMissing,
+     /// 关系端点元素未声明
+     RelationEndpointMissing,
+-    /// 落点非法（缺 `file` / 逃出模型声明目录一级 / 目录缺席 / 改既有元素落点）
++    /// 落点非法（缺 `file` / 逃出模型声明目录一级 / 目录缺席且 `create = false` / 改既有元素落点）
+     TargetInvalid,
+     /// 新建元素缺 `kind`
+     ElementKindMissing,
+diff --git a/crates/core/archi/src/edit/mod.rs b/crates/core/archi/src/edit/mod.rs
+index f0b5b483851f..93f8d97a4dc5 100644
+--- a/crates/core/archi/src/edit/mod.rs
++++ b/crates/core/archi/src/edit/mod.rs
+@@ -27,7 +27,8 @@
+ //!
+ //! **落点四情形**：既有元素落其声明文件（不同 `file` 即拒绝）；新建省略 `file` 落**父
+ //! 元素**文件；单段 FQN 省略 `file` 即拒绝；给了 `file` 而目标文件缺席必须同时给
+-//! [`ElementSpec::create`]（新文件表头由本模块按写后重解析计数生成）。
++//! [`ElementSpec::create`]（新文件表头由本模块按写后重解析计数生成）；模型声明目录缺席
++//! 且 `create = true` ⇒ 放行（目录建出归写盘消费面）。
+ //!
+ //! **删除与级联**：删除纯函数只有一个形态 [`apply_element_delete`]（[`DeleteSet`] =
+ //! 元素集 + 关系对集；单元素删除是集合恰一个元素的退化形）。`cascade` 只承诺**同一模型
+@@ -100,7 +101,7 @@ pub struct ElementSpec {
+     pub relations: Vec<RelationSpec>,
+     /// 新建落点（repo 相对、模型声明目录一级 `*.toml`）；既有元素只允许同值
+     pub file: Option<String>,
+-    /// 新建文件的显式许可（目标文件缺席而给了 `file` 时必须为 `true`）
++    /// 新建文件的显式许可（目标文件缺席或模型声明目录缺席而给了 `file` 时必须为 `true`；目录缺席时写盘消费面建出目录）
+     pub create: bool,
+     /// 目标文件**当前**内容哈希（`None` = 不校验）
+     pub expect: Option<String>,
+@@ -1612,7 +1613,8 @@ struct TargetPlan {
+ 
+ /// 落点四情形：既有元素落其声明文件（给了不同 `file` 即拒绝）；新建省略 `file` 落
+ /// **父元素**文件；单段 FQN 省略 `file` 即拒绝（新分层的落点必是人的判断）；给了
+-/// `file` 而目标文件缺席必须同时给 `create`（防拼错名字造出幽灵文件）。
++/// `file` 而目标文件缺席必须同时给 `create`（防拼错名字造出幽灵文件）。模型声明目录缺席
++/// 且 `create = true` ⇒ 放行（目录建出归写盘消费面）。
+ ///
+ /// 祖先须显式声明是既有前置：多段 FQN 的父元素不在案即 [`EditErrorKind::ParentMissing`]，
+ /// 与落点是否显式给出无关（否则会造出 `orphanHierarchy`）。MUST NOT 按 `kind` / 首段 FQN
+@@ -1675,10 +1677,13 @@ fn check_target(
+         ));
+     }
+     let dir = archi_graph_model_dir(root);
+-    if !dir.is_dir() {
++    if !dir.is_dir() && !create {
+         return Err(error(
+             EditErrorKind::TargetInvalid,
+-            format!("{} 不存在（写面不代建目录）", dir.display()),
++            format!(
++                "{} 不存在——冷启动建模型需给 create = true（自动建出模型声明目录）",
++                dir.display()
++            ),
+         ));
+     }
+     let path = dir.join(file);
+diff --git a/crates/core/archi/src/edit/mod_test.rs b/crates/core/archi/src/edit/mod_test.rs
+index 7416d5f82715..0813c82cc3e5 100644
+--- a/crates/core/archi/src/edit/mod_test.rs
++++ b/crates/core/archi/src/edit/mod_test.rs
+@@ -1828,22 +1828,202 @@ kind = \"package\"
+     }
+ 
+     let bare = TempDir::new("plan-target-bare");
+-    let failure = plan_element_upsert(
++    let landed = plan_element_upsert(
+         bare.root(),
+         &ElementSpec {
+             fqn: "App".to_owned(),
+             kind: Some(ElementKind::Package),
+             file: Some("01-x.toml".to_owned()),
++            create: true,
+             ..Default::default()
+         },
+     )
+-    .expect_err("模型声明目录缺席应拒");
++    .expect("模型声明目录缺席 + create = true ⇒ 冷启动放行");
++    assert!(landed.created, "目录缺席 ⇒ 首个元素是新建");
++    assert_eq!(
++        landed.changed,
++        vec!["kind".to_owned()],
++        "changed 覆盖给予的字段"
++    );
++    for field in &landed.changed {
++        assert!(
++            ["kind", "api", "entry", "path", "doc", "summary", "metadata"]
++                .contains(&field.as_str()),
++            "changed 是参数面字段名子集：{field}"
++        );
++    }
++    assert_eq!(
++        landed.write.file,
++        bare.root()
++            .join(".dev-team/architecture/graph/model/01-x.toml"),
++        "落点是模型声明目录一级的显式 file"
++    );
++    assert_eq!(
++        landed.write.content.lines().next(),
++        Some("# 01-x（1 元素 / 0 关系）"),
++        "首行为表头（stem 去 .toml + 写后重解析计数）：{}",
++        landed.write.content
++    );
++    assert!(
++        (landed.write.content.contains("[element.App]")
++            || landed.write.content.contains("[element.\"App\"]"))
++            && landed.write.content.contains("kind = \"package\""),
++        "新元素表与 kind 逐字在文本内：{}",
++        landed.write.content
++    );
++    assert!(
++        landed.write.hash.starts_with("sha256:"),
++        "写后内容哈希为 sha256: 形态：{}",
++        landed.write.hash
++    );
++    assert!(
++        !bare
++            .root()
++            .join(".dev-team/architecture/graph/model")
++            .exists(),
++        "plan 层零文件系统写（目录建出归写盘消费面）"
++    );
++    assert!(
++        !landed.write.file.exists(),
++        "目标文件未被建出（plan 层零写盘）"
++    );
++}
++
++/// 异常（矩阵：create 两形态）：模型声明目录缺席 + 单段 FQN + 显式 `file`，而
++/// `create` 省略（缺省 `false`）或显式 `false` ⇒ 一律 `Err` `TargetInvalid`、零文本产出、
++/// 零落盘（delta 场景「模型声明目录缺席按 create 分叉」的拒半）。
++#[test]
++fn 目录缺席缺省create两形态均拒且零落盘() {
++    for explicit in [None, Some(false)] {
++        let bare = TempDir::new("plan-target-bare-no-create");
++        let before = bare.snapshot();
++        let failure = plan_element_upsert(
++            bare.root(),
++            &ElementSpec {
++                fqn: "App".to_owned(),
++                kind: Some(ElementKind::Package),
++                file: Some("01-x.toml".to_owned()),
++                create: explicit.unwrap_or(false),
++                ..Default::default()
++            },
++        )
++        .expect_err("模型声明目录缺席且未给 create ⇒ 拒");
++        assert_eq!(
++            failure.kind,
++            EditErrorKind::TargetInvalid,
++            "create = {explicit:?} 仍判落点非法"
++        );
++        assert_eq!(failure.kind.criterion(), "落点非法", "判据句零改动");
++        assert!(
++            failure.facts.contains("不存在")
++                && failure.facts.contains("create = true")
++                && failure.facts.contains("自动建出模型声明目录"),
++            "facts 点名目录缺席并指路 create = true：{}",
++            failure.facts
++        );
++        assert!(
++            !failure.facts.contains("不代建目录"),
++            "旧串「不代建目录」绝迹：{}",
++            failure.facts
++        );
++        assert!(
++            !archi_graph_model_dir(bare.root()).exists(),
++            "拒时零落盘（目录未被建出）"
++        );
++        assert_eq!(bare.snapshot(), before, "拒时零文件系统写");
++    }
++}
++
++/// 异常（矩阵：多段无父 / 单段省略 file）：模型声明目录缺席 + `create = true` 时
++/// 既有两道前置判据不变——多段 FQN 无父报 `ParentMissing`（父判据先于落点判据）、
++/// 单段 FQN 省略 `file` 报 `TargetInvalid`；两例目录均未被建出。
++#[test]
++fn 目录缺席create为真仍守父与file前置() {
++    let bare = TempDir::new("plan-target-bare-precheck");
++
++    let failure = plan_element_upsert(
++        bare.root(),
++        &ElementSpec {
++            fqn: "App.Core".to_owned(),
++            kind: Some(ElementKind::Module),
++            file: Some("01-x.toml".to_owned()),
++            create: true,
++            ..Default::default()
++        },
++    )
++    .expect_err("多段 FQN 无父 ⇒ ParentMissing（不先报目录缺席）");
++    assert_eq!(failure.kind, EditErrorKind::ParentMissing);
++    assert!(
++        failure.facts.contains("App") && failure.facts.contains("祖先须显式声明"),
++        "facts 点名父 FQN 并指路先声明父：{}",
++        failure.facts
++    );
++    assert!(
++        !archi_graph_model_dir(bare.root()).exists(),
++        "父判据先于落点判据 ⇒ 目录未被建出"
++    );
++
++    let failure = plan_element_upsert(
++        bare.root(),
++        &ElementSpec {
++            fqn: "App".to_owned(),
++            kind: Some(ElementKind::Package),
++            file: None,
++            create: true,
++            ..Default::default()
++        },
++    )
++    .expect_err("单段 FQN 省略 file ⇒ TargetInvalid");
+     assert_eq!(failure.kind, EditErrorKind::TargetInvalid);
+     assert!(
+-        failure.facts.contains("不存在") && failure.facts.contains("不代建目录"),
+-        "facts 点名目录缺席：{}",
++        failure.facts.contains("单段 FQN") && failure.facts.contains("必须给出 file"),
++        "facts 逐字点名需给 file：{}",
+         failure.facts
+     );
++    assert!(
++        !archi_graph_model_dir(bare.root()).exists(),
++        "create = true 不放行单段 FQN 省略 file ⇒ 目录未被建出"
++    );
++}
++
++/// 异常（表驱动 · 5 形态）：非一级 `file` 的判据先于目录缺席判据，两入口逐字同句
++/// （`check_target` 与 `plan_element_upsert` 各调一次），五形态一律零落盘。
++#[test]
++fn 目录缺席非一级file五形态先拒() {
++    let bare = TempDir::new("plan-target-bare-bad-file");
++    let empty_model = Model::empty();
++    for file in ["a/b.toml", "/abs.toml", "x.json", "../x.toml", ""] {
++        let failure = check_target(bare.root(), "App", Some(file), true, None, &empty_model)
++            .expect_err("非模型声明目录一级应拒（判据先于目录缺席）");
++        assert_eq!(failure.kind, EditErrorKind::TargetInvalid, "{file:?} 判据");
++        assert!(
++            failure.facts.contains("不在模型声明目录一级"),
++            "{file:?} 的 facts 逐字不变：{}",
++            failure.facts
++        );
++
++        let failure = plan_element_upsert(
++            bare.root(),
++            &ElementSpec {
++                fqn: "App".to_owned(),
++                kind: Some(ElementKind::Package),
++                file: Some(file.to_owned()),
++                create: true,
++                ..Default::default()
++            },
++        )
++        .expect_err("非模型声明目录一级应拒（判据先于目录缺席）");
++        assert_eq!(failure.kind, EditErrorKind::TargetInvalid, "{file:?} 判据");
++        assert!(
++            failure.facts.contains("不在模型声明目录一级"),
++            "{file:?} 的 facts 逐字不变：{}",
++            failure.facts
++        );
++        assert!(
++            !archi_graph_model_dir(bare.root()).exists(),
++            "{file:?} 拒时零落盘（目录未被建出）"
++        );
++    }
+ }
+ 
+ /// 异常（矩阵：父缺席 / 单段跳过）：新建查直接父元素，单段 FQN 跳过父判据。
+@@ -2067,8 +2247,8 @@ fn 两入口共用同一判据措辞() {
+     );
+ }
+ 
+-/// 边界：空白 / 不存在的 `root` 一律 `Err` 不 panic；空模型目录 + 单段 FQN 新建 ⇒ `Ok`；
+-/// 既有 emoji 元素 ⇒ `Ok`。
++/// 边界：空白 / 不存在的 `root` 在未给 `create` 时一律 `Err` 不 panic（模型声明目录缺席
++/// 判据）；空模型目录 + 单段 FQN 新建 ⇒ `Ok`；既有 emoji 元素 ⇒ `Ok`。
+ #[test]
+ fn 空白与不存在root均err() {
+     let spec = ElementSpec {
+@@ -2078,12 +2258,16 @@ fn 空白与不存在root均err() {
+         create: true,
+         ..Default::default()
+     };
++    let no_create = ElementSpec {
++        create: false,
++        ..spec.clone()
++    };
+     assert!(
+-        plan_element_upsert(Path::new(""), &spec).is_err(),
++        plan_element_upsert(Path::new(""), &no_create).is_err(),
+         "空白 root 应 Err"
+     );
+     assert!(
+-        plan_element_upsert(Path::new("/nonexistent/archi/root"), &spec).is_err(),
++        plan_element_upsert(Path::new("/nonexistent/archi/root"), &no_create).is_err(),
+         "不存在 root 应 Err"
+     );
+     assert!(
+@@ -3197,6 +3381,27 @@ fn 落点四情形文案逐条对齐() {
+     }
+ 
+     let bare = TempDir::new("check-target-bare");
++    let landed = check_target(
++        bare.root(),
++        "App.New",
++        Some("01-x.toml"),
++        true,
++        None,
++        &with_parent,
++    )
++    .expect("模型声明目录缺席 + create = true ⇒ 放行");
++    assert!(landed.fresh, "目录缺席 ⇒ 目标文件必缺席（fresh = true）");
++    assert_eq!(
++        landed.file,
++        bare.root()
++            .join(".dev-team/architecture/graph/model/01-x.toml"),
++        "落点是模型声明目录一级的显式 file"
++    );
++    assert!(
++        !archi_graph_model_dir(bare.root()).exists(),
++        "check_target 是 plan 层 ⇒ 零文件系统写（目录建出归写盘消费面）"
++    );
++
+     let failure = check_target(
+         bare.root(),
+         "App.New",
+@@ -3205,13 +3410,25 @@ fn 落点四情形文案逐条对齐() {
+         None,
+         &with_parent,
+     )
+-    .expect_err("目录缺席应拒");
++    .expect_err("目录缺席且 create = false 应拒");
+     assert_eq!(failure.kind, EditErrorKind::TargetInvalid);
++    assert_eq!(failure.kind.criterion(), "落点非法", "判据句零改动");
+     assert!(
+-        failure.facts.contains("不存在") && failure.facts.contains("不代建目录"),
+-        "{}",
++        failure.facts.contains("不存在")
++            && failure.facts.contains("create = true")
++            && failure.facts.contains("自动建出模型声明目录"),
++        "facts 点名目录缺席并指路 create = true：{}",
++        failure.facts
++    );
++    assert!(
++        !failure.facts.contains("不代建目录"),
++        "旧串「不代建目录」绝迹：{}",
+         failure.facts
+     );
++    assert!(
++        !archi_graph_model_dir(bare.root()).exists(),
++        "拒时零落盘（目录未被建出）"
++    );
+ 
+     let failure = check_target(
+         temp.root(),
+@@ -3415,6 +3632,98 @@ fn edit零写盘零哈希拼装() {
+     }
+ }
+ 
++/// doc 注释正文（`//!` / `///` 前缀去掉后顺次拼接）——跨行断句的整句断言用。
++fn doc_text(source: &str) -> String {
++    source
++        .lines()
++        .filter_map(|line| {
++            let trimmed = line.trim_start();
++            trimmed
++                .strip_prefix("//!")
++                .or_else(|| trimmed.strip_prefix("///"))
++        })
++        .map(str::trim_start)
++        .collect::<Vec<_>>()
++        .join("")
++}
++
++/// 异常（源码锚）：旧串「不代建目录」在三层（`edit/mod.rs` 含 `check_target` 的 doc、
++/// `edit/messages.rs`、`lib.i.rs` 生成物）绝迹；新判据句与类型 doc 三层逐字同源
++/// （`Archi.schema.json` 一侧由 `lib_test.rs` 的契约同源用例对拍）。
++#[test]
++fn 旧串不代建目录绝迹且三层同源() {
++    let mod_source = include_str!("mod.rs");
++    let messages = include_str!("messages.rs");
++    let generated = include_str!("../lib.i.rs");
++    for (label, source) in [
++        ("edit/mod.rs", mod_source),
++        ("edit/messages.rs", messages),
++        ("lib.i.rs", generated),
++    ] {
++        assert!(
++            !source.contains("不代建目录"),
++            "{label} 零旧串「不代建目录」"
++        );
++    }
++
++    let criterion_text =
++        "落点非法（缺 `file` / 逃出模型声明目录一级 / 目录缺席且 `create = false` / 改既有元素落点）";
++    assert!(
++        doc_text(messages).contains(criterion_text),
++        "`TargetInvalid` doc 收窄为「目录缺席且 `create = false`」"
++    );
++    assert!(
++        generated.contains(&format!("/// {criterion_text}")),
++        "`lib.i.rs` 生成物与 `messages.rs` doc 同句"
++    );
++
++    let create_text = "新建文件的显式许可（目标文件缺席或模型声明目录缺席而给了 `file` 时必须为 `true`；目录缺席时写盘消费面建出目录）";
++    assert!(
++        doc_text(mod_source).contains(create_text),
++        "`ElementSpec.create` 字段 doc 补句（DD4）"
++    );
++    assert!(
++        generated.contains(&format!("/// {create_text}")),
++        "`lib.i.rs` 生成物的 `create` doc 同句"
++    );
++    assert!(
++        doc_text(mod_source)
++            .contains("模型声明目录缺席且 `create = true` ⇒ 放行（目录建出归写盘消费面）"),
++        "模块 doc「落点四情形」段补句"
++    );
++}
++
++/// 异常（源码锚）：`TargetPlan` 形状零变化（恰 `file` / `fresh` 两字段，零 `make_dir`），
++/// 写面路径零建目录调用（`create_dir_all` 在 `edit/mod.rs` 零命中）。
++#[test]
++fn TargetPlan形状零变化且写面零建目录() {
++    let source = include_str!("mod.rs");
++    let start = source
++        .find("struct TargetPlan {")
++        .expect("TargetPlan 声明在案");
++    let block = &source[start..];
++    let body = &block[..block.find("\n}").expect("TargetPlan 结构体闭合")];
++    let fields: Vec<&str> = body
++        .lines()
++        .skip(1)
++        .map(str::trim)
++        .filter(|line| !line.is_empty())
++        .collect();
++    assert_eq!(fields.len(), 2, "`TargetPlan` 恰两字段：{fields:?}");
++    assert!(
++        fields[0].starts_with("file:") && fields[1].starts_with("fresh:"),
++        "字段面仍是 `file` / `fresh`：{fields:?}"
++    );
++    assert!(
++        !body.contains("make_dir"),
++        "无 `make_dir` 字段（目录建出归写盘消费面）"
++    );
++    assert!(
++        !source.contains("create_dir_all"),
++        "`edit/mod.rs` 零 `create_dir_all` 调用（`archi` crate 零写盘）"
++    );
++}
++
+ /// 正向（源码锚 + 编译期守卫）：crate 根 `edit` 出口含 12 个名字；本文件的 `use` 面
+ /// 经 crate 根导入，任一名字离场即编译失败。
+ #[test]
+diff --git a/crates/core/archi/src/lib.i.rs b/crates/core/archi/src/lib.i.rs
+index 29b4f383ed05..0925efaed111 100644
+--- a/crates/core/archi/src/lib.i.rs
++++ b/crates/core/archi/src/lib.i.rs
+@@ -1542,7 +1542,7 @@ pub enum EditErrorKind {
+     ParentMissing,
+     /// 关系端点元素未声明
+     RelationEndpointMissing,
+-    /// 落点非法（缺 `file` / 逃出模型声明目录一级 / 目录缺席 / 改既有元素落点）
++    /// 落点非法（缺 `file` / 逃出模型声明目录一级 / 目录缺席且 `create = false` / 改既有元素落点）
+     TargetInvalid,
+     /// 新建元素缺 `kind`
+     ElementKindMissing,
+@@ -1659,7 +1659,7 @@ pub struct ElementSpec {
+     pub relations: Vec<RelationSpec>,
+     /// 新建落点（repo 相对、模型声明目录一级 `*.toml`）；既有元素只允许同值
+     pub file: Option<String>,
+-    /// 新建文件的显式许可（目标文件缺席而给了 `file` 时必须为 `true`）
++    /// 新建文件的显式许可（目标文件缺席或模型声明目录缺席而给了 `file` 时必须为 `true`；目录缺席时写盘消费面建出目录）
+     pub create: bool,
+     /// 目标文件**当前**内容哈希（`None` = 不校验）
+     pub expect: Option<String>,
+diff --git a/crates/core/archi/src/lib_test.rs b/crates/core/archi/src/lib_test.rs
+index 8b3ee1ec583c..99042a75a78a 100644
+--- a/crates/core/archi/src/lib_test.rs
++++ b/crates/core/archi/src/lib_test.rs
+@@ -1440,3 +1440,79 @@ fn api_check零配置读取() {
+         "调用点单点且入参形态零改动（`api::check` 产出后逐条过滤）"
+     );
+ }
++
++// ---------------------------------------------------------------------------
++// 契约同源（`Archi.schema.json` ↔ `edit/messages.rs` doc ↔ `lib.i.rs` 生成物）
++// ---------------------------------------------------------------------------
++
++/// 仓库根（`crates/core/archi` 上溯六层）——契约资产的读面基准。
++fn repo_root() -> PathBuf {
++    let mut root = Path::new(env!("CARGO_MANIFEST_DIR"));
++    for _ in 0..6 {
++        root = root.parent().expect("archi crate 应位于仓库内的六层深处");
++    }
++    root.to_path_buf()
++}
++
++/// 边界（AC-1 / DD3 / DD4 · 契约同源）：`Archi.schema.json` 两处 description 与
++/// `edit/messages.rs` doc / `lib.i.rs` 生成物逐字同句；`properties` 45 键（9 op + 36
++/// 类型导出）与 `$defs` 154 项**零增删**（本批不得为 `plan_element_upsert` 新增键）。
++#[test]
++fn 契约同源两处description与键面零增删() {
++    let path = foundation::layout::archi_models_dir(&repo_root())
++        .join("Backend")
++        .join("Core")
++        .join("Archi.schema.json");
++    let text = fs::read_to_string(&path).unwrap_or_else(|error| {
++        panic!("读接口定义失败（{}）：{error}", path.display());
++    });
++    let schema: serde_json::Value =
++        serde_json::from_str(&text).expect("`Archi.schema.json` 应可解析");
++
++    let properties = schema["properties"]
++        .as_object()
++        .expect("`properties` 为对象");
++    assert_eq!(properties.len(), 45, "`properties` 45 键零增删");
++    assert_eq!(
++        properties
++            .values()
++            .filter(|value| value.get("x-function").is_some())
++            .count(),
++        9,
++        "`x-function` 恰 9 个 op"
++    );
++    let defs = schema["$defs"].as_object().expect("`$defs` 为对象");
++    assert_eq!(defs.len(), 154, "`$defs` 154 项零增删");
++
++    let criterion_text =
++        "落点非法（缺 `file` / 逃出模型声明目录一级 / 目录缺席且 `create = false` / 改既有元素落点）";
++    let target_invalid = defs["EditErrorKind"]["oneOf"]
++        .as_array()
++        .expect("`EditErrorKind.oneOf` 为数组")
++        .iter()
++        .find(|entry| entry["const"] == json!("TargetInvalid"))
++        .expect("`TargetInvalid` 项在案");
++    assert_eq!(
++        target_invalid["description"],
++        json!(criterion_text),
++        "`EditErrorKind.TargetInvalid` description 与 DD3 逐字一致"
++    );
++
++    let create_text = "新建文件的显式许可（目标文件缺席或模型声明目录缺席而给了 `file` 时必须为 `true`；目录缺席时写盘消费面建出目录）";
++    assert_eq!(
++        defs["ElementSpec"]["properties"]["create"]["description"],
++        json!(create_text),
++        "`ElementSpec.create` description 与 DD4 逐字一致"
++    );
++
++    let messages = include_str!("edit/messages.rs");
++    assert!(
++        messages.contains(criterion_text),
++        "`edit/messages.rs` 的 `TargetInvalid` doc 与 schema description 同句"
++    );
++    let generated = include_str!("lib.i.rs");
++    assert!(
++        generated.contains(criterion_text) && generated.contains(create_text),
++        "`lib.i.rs` 生成物两行 doc 与 schema / messages.rs 同句"
++    );
++}
+diff --git a/crates/core/workflow/src/prompts/code-analyze-evaluator.md b/crates/core/workflow/src/prompts/code-analyze-evaluator.md
+index a3d8e868b755..00f641282b60 100644
+--- a/crates/core/workflow/src/prompts/code-analyze-evaluator.md
++++ b/crates/core/workflow/src/prompts/code-analyze-evaluator.md
+@@ -41,11 +41,11 @@
+ | ID | 检查项 | 判断依据 |
+ |----|------|---------|
+ | CA1 | 架构组件已列出职责、依赖、技术栈和文件路径 | 组件表每个组件至少填写4列（职责、依赖、技术栈、文件路径）；技术栈不能写"TBD"；文件路径必须指向具体文件 |
+-| CA2 | 变更清单条目完整且有具体信息 | **模块模式（proposal 有 `### 涉及模块`）**：变更清单覆盖 proposal 的 `### 涉及模块` 与 AC（无文件改动的模块须说明）；契约资产在清单内；`### 禁止修改模块` 翻译出的文件记录在 `### 禁止修改文件` 且 MUST NOT 在变更清单内。**legacy 文件模式**：变更清单覆盖 proposal「变更范围-实现文件」。被测文件有路径和说明；公共函数有完整签名（参数名、类型、返回类型）；类型 / 配置变更具体可验证；变更清单按模块分组对齐归属读数——**每个变更文件恰在一个模块分组或无归属**、**分组与归属读数一致**（覆盖内的文件 MUST NOT 进无归属，覆盖外的文件 MUST NOT 挂进模块）、**无归属逐条写原因**、**模型已声明入口的模块必须写出该入口**；本次有公共行为变化的模块，`design.md` 的公共 API / 类型新增或修改条目必须与接口定义一致（同名 / 同签名 / 同类型），接口定义留白时 `design.md` 必须明写留白与原因 |
++| CA2 | 变更清单条目完整且有具体信息 | 变更清单覆盖 proposal 的 `### 涉及模块` 与 AC（无文件改动的模块须说明）；契约资产在清单内；`### 禁止修改模块` 翻译出的文件记录在 `### 禁止修改文件` 且 MUST NOT 在变更清单内。被测文件有路径和说明；公共函数有完整签名（参数名、类型、返回类型）；类型 / 配置变更具体可验证；变更清单按模块分组对齐归属读数——**每个变更文件恰在一个模块分组或无归属**、**分组与归属读数一致**（覆盖内的文件 MUST NOT 进无归属，覆盖外的文件 MUST NOT 挂进模块）、**无归属逐条写原因**、**模型已声明入口的模块必须写出该入口**；本次有公共行为变化的模块，`design.md` 的公共 API / 类型新增或修改条目必须与接口定义一致（同名 / 同签名 / 同类型），接口定义留白时 `design.md` 必须明写留白与原因 |
+ | CA3 | 测绘与代码真件一致 | `design.md` 引用的文件路径存在，公共 API 签名与源码真件一致，无臆测条目 |
+ | CA4 | 设计覆盖 proposal.md 中每个验收标准 | 逐项交叉验证每个 AC-N 与覆盖情况 |
+ | CA5 | 设计与项目架构一致（CLAUDE.md） | 不得与现有架构模式或约定矛盾 |
+ | CA6 | 所有模板章节已填写实质性内容 | 章节：架构组件、变更清单、数据模型、路由/API设计、依赖、待决问题；变更清单至少含被测文件或公共函数之一 |
+ | CA7 | 不包含测试策略章节 | `design.md` 不得包含测试策略 / 测试架构章节 |
+ | CA8 | 不包含 tasks.md | 本相位不产出 `openspec/changes/<change-name>/tasks.md` |
+-| CA9 | 接口协议已落盘 | 对 `design.md` 变更清单中的契约资产（legacy 为 proposal 覆盖范围）与 AC 要求接口协议的模块：接口定义在盘（接口面留白的空 schema 也算在盘）、模型已声明接口面；证据给接口定义路径与模型声明。任一缺失即 fail |
++| CA9 | 接口协议已落盘 | 对 `design.md` 变更清单中的契约资产与 AC 要求接口协议的模块：接口定义在盘（接口面留白的空 schema 也算在盘）、模型已声明接口面；证据给接口定义路径与模型声明。任一缺失即 fail |
+diff --git a/crates/core/workflow/src/prompts/code-analyze-planner.md b/crates/core/workflow/src/prompts/code-analyze-planner.md
+index 9dfe7f6e7128..30d41a246f8f 100644
+--- a/crates/core/workflow/src/prompts/code-analyze-planner.md
++++ b/crates/core/workflow/src/prompts/code-analyze-planner.md
+@@ -21,7 +21,6 @@
+    - **架构组件 (Architecture Components)**：每个组件给出职责、文件位置、依赖、技术。
+    - **变更清单 (Change Inventory)**：本相位是**源码文件范围的唯一权威**。以文件为入口测绘**既有**实现——被测文件（路径 + 说明）、公共函数 / API（标识符 + 所在文件 + 完整签名（参数名、类型标注、返回类型）+ 说明；仅列模块级导出函数 / CLI 子命令 / HTTP 端点，私有函数不列）、类型定义（类型名 + 所在文件 + 说明）、配置（配置键 + 所在文件 + 值类型 + 默认值 + 说明）；**契约资产**（模块文档 / 接口定义 / 模型声明）也列入本清单。不涉及的子表整段省略并以 HTML 注释标注原因。
+      - **模块模式（proposal 有 `### 涉及模块`）**：按模块的模型覆盖范围展开被测文件；`### 涉及模块` 全部入清单或说明无文件；`### 禁止修改模块` 经 `archi_detail` 覆盖范围翻译为文件，MUST NOT 进入变更清单。清单必须覆盖 proposal 模块对应的实现面与 AC。
+-     - **legacy 文件模式（proposal 无架构资产）**：变更清单必须覆盖 proposal「变更范围 - 实现文件」中的所有文件。
+    - **模块分组（变更清单的一级）**：变更清单在文件子表之上多一级模块分组——分组是**登记层**事实（登记磁盘上已有的分组，归属判定归覆盖读数），MUST NOT 是设计者的裁量空间；`### 模块 <FQN>` 的模块 FQN 是身份与对齐键。每个分组至少写三项：
+      - `入口`：模型声明的入口（单值），经 `archi_detail` 的入口读数取；**已声明入口的模块必须写出该字段，未声明 MUST NOT 编造**（含「按语言约定推定默认入口」一类补法）。
+      - `覆盖`：模型声明的覆盖范围（可多条），经 `archi_detail` 的覆盖读数取——归属判定与无归属核对的依据。
+@@ -48,7 +47,7 @@
+ ### 约束
+ 
+ - 只测绘既有实现，MUST NOT 提出新实现方案、MUST NOT 改动被测源码与测试；`openspec/changes/` 之外只写本相位负责的架构契约资产与生成物，其余文件一律不改。
+-- 变更清单是**源码文件范围的唯一权威**：模块模式覆盖 proposal 的 `### 涉及模块` 与 AC；legacy 模式覆盖 proposal「变更范围 - 实现文件」。proposal 的 `### 涉及模块` 与模型归属不一致时，以模型归属重分组并在 design.md 说明，MUST NOT 静默分叉。`### 禁止修改模块` 经 `archi_detail` 覆盖范围翻译为文件，翻译结果写入 `design.md` 的 `### 禁止修改文件`（legacy 取 proposal `### 不要修改` 的源码文件）；这些文件 MUST NOT 进入变更清单。
++- 变更清单是**源码文件范围的唯一权威**：覆盖 proposal 的 `### 涉及模块` 与 AC。proposal 的 `### 涉及模块` 与模型归属不一致时，以模型归属重分组并在 design.md 说明，MUST NOT 静默分叉。`### 禁止修改模块` 经 `archi_detail` 覆盖范围翻译为文件，翻译结果写入 `design.md` 的 `### 禁止修改文件`；这些文件 MUST NOT 进入变更清单。
+ - 文件路径必须指向探查到的真实源文件；签名必须具体（参数名、类型、返回类型），不确定者标 `(待确定)` 并列入待决问题。
+ - 不产出评估结论或 checklist JSON。
+ - 额外可用 archi 工具（全八名）：读五件——`archi_search`（发现）、`archi_detail`（定位 + 三资产）、`archi_resolve`（坐标：文件 / 目录 / 集合 → 元素、资产在盘、缺口、一跳）、`archi_trace`（拓扑：多跳 / 子树聚合 / 元素对边事实）、`archi_check`（判定：问题 + 位置 + 原因，含生成物三类差异）；写两件——`archi_element`（元素写）、`archi_relation`（关系写）；契约产物写一件——`archi_contract`（`bootstrap` 双草稿 / `generate` 生成物刷新；MUST NOT 手改生成物）。
+@@ -58,5 +57,5 @@
+ - 接口面纪律：接口写在接口定义文件里，用 `archi_contract(action = "bootstrap")` 取草稿；**接口面留白（无对外约定）就写空 schema，MUST NOT 编造导出**；改完导出面就同批改接口定义。
+ - **契约与 `design.md` 一致**：本次修改意图为行为变化的模块，`design.md` 的「公共函数 / API」与「类型定义」中标记为新增 / 修改的条目必须同批写进接口定义（同名、同签名、同类型）；接口定义故意留白时，`design.md` MUST 明写「接口面留白 / 无可用契约」及原因。MUST NOT 让 `design.md` 与接口定义各说一套。
+ - 判据读数边界：架构检查报「声明有、实现无」（`apiMissing` / 签名不一致一类）的 `error` 档说明**被测实现尚未到位或已漂移**，不是接口定义写错了——先确认实现在盘再改契约，MUST NOT 为了让检查变绿而删掉已声明的导出。
+-- 理由文档的落点（模块文档）：本相位同批维护在范围内模块的模块文档——模型在盘时，新建 / 补登记元素先 `archi_element` 登记，路径经 `archi_detail` 取（勿手拼目录），且文档 MUST NOT 列接口（导出名归接口定义）；元素已声明时直接沿用初稿并定稿；无架构资产（legacy）不登记，按文件级范围执行。
++- 理由文档的落点（模块文档）：本相位同批维护在范围内模块的模块文档——模型在盘时，新建 / 补登记元素先 `archi_element` 登记，路径经 `archi_detail` 取（勿手拼目录），且文档 MUST NOT 列接口（导出名归接口定义）；元素已声明时直接沿用初稿并定稿。
+ - 叙事内容用简体中文；代码标识符 / 文件路径 / CLI 命令 / 通用技术缩写 / 端点路径与 HTTP 方法保持英文。
+diff --git a/crates/core/workflow/src/prompts/code-review-evaluator.md b/crates/core/workflow/src/prompts/code-review-evaluator.md
+index 9a7f308de997..44fef64872e6 100644
+--- a/crates/core/workflow/src/prompts/code-review-evaluator.md
++++ b/crates/core/workflow/src/prompts/code-review-evaluator.md
+@@ -5,18 +5,18 @@
+ 对当前变更代码进行深度审计。请采用**“数据流追踪（Source -> Sink）”**的方法进行深度安全审计，严禁脱离上下文臆测漏洞。
+ 
+ ## Input
+-- 需求提案 `openspec/changes/{{change}}/proposal.md`（legacy 文件模式的范围权威）。
++- 需求提案 `openspec/changes/{{change}}/proposal.md`（目标 / 验收标准 / 风险）。
+ - 技术方案 `openspec/changes/{{change}}/design.md`（模块模式的源码 / 契约资产范围权威）。
+ - 变更文件清单 `git diff HEAD --stat -- ':!openspec/changes/{{change}}/'`。
+ - 之前已执行过研发自测、自动化测试。
+ 
+ ## Process
+-1. 读 `design.md`；legacy 模式同时读 `proposal.md` 获取范围上下文。
++1. 读 `design.md`；范围以它的变更清单与「禁止修改文件」为准。
+ 2. 运行 `git diff HEAD` 查看修改内容（观察辅助）。
+ 3. grep 安全模式：`password`、`secret`、`token`、`api_key`、`eval(`、`exec(`、`system(`。
+ 4. glob 找与变更模块名匹配的测试文件。
+ 5. read 变更文件检查错误处理与空值安全。
+-6. 逐项核对源码范围与风险：模块模式对照 `design.md` 的变更清单，legacy 对照 proposal 的实现文件 / 不要修改；确认每个风险的缓解措施在实现中可见。测试文件范围不归本条。
++6. 逐项核对源码范围与风险：对照 `design.md` 的变更清单与「禁止修改文件」；确认每个风险的缓解措施在实现中可见。测试文件范围不归本条。
+ 7. 逐条对照下方静态清单评估，给出具体 file:line 证据。
+ 8. 发现设计与实现矛盾时，在 report 中写清 design 的具体要求与代码矛盾处（带 file:line）。
+ 9. 全部条目 pass 时结论为 pass，否则 fail；安全类问题（C1 fail）恒判 fail，无例外。
+@@ -45,7 +45,7 @@
+ | C5 | 无冗余或死代码 | 标记不可达分支、重复逻辑、未使用的导入 |
+ | C6 | 代码可读性良好且遵循项目规范 | 检查命名、注释、结构是否与现有代码库模式一致 |
+ | C7 | 外部数据尽量使用同来源的数据类型 | 避免自定义中间类型映射外部数据，优先复用外部来源/API/SDK 提供的类型定义 |
+-| C8 | 无源码范围蔓延 | 模块模式：实际源码 diff ⊆ `design.md` 变更清单（源码 + 契约资产）；legacy：实际源码 diff ⊆ proposal「实现文件」。检查是否有清单外的新功能 / API / 组件被实现；测试文件不归本条 |
+-| C9 | 禁止修改的源码文件未被改动 | 模块模式：`design.md` 的「禁止修改文件」零改动；legacy：proposal「不要修改」中的源码文件零改动；测试文件不归本条 |
++| C8 | 无源码范围蔓延 | 实际源码 diff ⊆ `design.md` 变更清单（源码 + 契约资产）。检查是否有清单外的新功能 / API / 组件被实现；测试文件不归本条 |
++| C9 | 禁止修改的源码文件未被改动 | `design.md` 的「禁止修改文件」零改动；测试文件不归本条 |
+ | C10 | `proposal.md` 中所有风险都有对应的代码缓解措施 | 逐项对照 `proposal.md` 的风险条目，确认其缓解措施在实现中可见（file:line） |
+ | C11 | 契约声明的行为在代码中已实现，且实现与模块文档的描述一致 | 只锚**语义一致性**：逐条对照变更涉及模块的接口定义与模块文档，检查对应代码是否存在、行为是否吻合。三条边界：① **名字存在性不归本条**（已由机器门禁判定）；② **「无契约面」不等于 fail**——按 `archi_detail` 的 `assets.interface` 判读，「接口未写」/「接口面留白」记 pass 并注明，「接口文件不可解析」记 fail；③ 覆盖面只到本次变更涉及的模块（`git diff` 命中的元素），不做全仓契约巡检 |
+diff --git a/crates/core/workflow/src/prompts/dev-design-evaluator.md b/crates/core/workflow/src/prompts/dev-design-evaluator.md
+index 820b5f91145f..f3dad4269a64 100644
+--- a/crates/core/workflow/src/prompts/dev-design-evaluator.md
++++ b/crates/core/workflow/src/prompts/dev-design-evaluator.md
+@@ -49,4 +49,4 @@
+ | D7 | 设计与项目架构一致（CLAUDE.md） | 不得与现有架构模式或约定矛盾 |
+ | D8 | 所有模板章节已填写实质性内容 | 章节：架构组件、变更清单、数据模型、路由/API设计、依赖、待决问题；变更清单至少包含新增文件或修改文件之一；路由/API设计如不适用可省略 |
+ | D9 | 不包含测试步骤 | design.md 不得包含测试策略/测试架构章节；tasks.md 不得包含单元测试或集成测试任务，包括执行测试 |
+-| D10 | 变更清单完整且与 tasks 一致 | **模块模式（proposal 有 `### 涉及模块`）**：变更清单覆盖 proposal 的 `### 涉及模块` 与 AC（无文件改动的模块须说明）；契约资产（模块文档 / 接口定义 / 模型声明）在清单内；`### 禁止修改模块` 翻译出的文件记录在 `### 禁止修改文件` 且 MUST NOT 在变更清单内。**legacy 文件模式**：变更清单文件表（新增文件+修改文件）覆盖 proposal「变更范围-实现文件」所有条目。两种模式下 tasks.md 引用的文件在变更清单中存在，变更清单中的文件在 tasks 中有对应任务；变更清单子表之间无矛盾（新增文件中的函数在公共函数子表中列出）；变更清单按模块分组对齐归属读数——**每个变更文件恰在一个模块分组或无归属**、**分组与归属读数一致**（覆盖内的文件 MUST NOT 进无归属，覆盖外的文件 MUST NOT 挂进模块）、**无归属逐条写原因**、**模型已声明入口的模块必须写出该入口**；本次有公共行为变化的模块，`design.md` 的公共 API / 类型新增或修改条目必须与接口定义一致（同名 / 同签名 / 同类型），接口定义留白时 `design.md` 必须明写留白与原因 |
++| D10 | 变更清单完整且与 tasks 一致 | 变更清单覆盖 proposal 的 `### 涉及模块` 与 AC（无文件改动的模块须说明）；契约资产（模块文档 / 接口定义 / 模型声明）在清单内；`### 禁止修改模块` 翻译出的文件记录在 `### 禁止修改文件` 且 MUST NOT 在变更清单内。tasks.md 引用的文件在变更清单中存在，变更清单中的文件在 tasks 中有对应任务；变更清单子表之间无矛盾（新增文件中的函数在公共函数子表中列出）；变更清单按模块分组对齐归属读数——**每个变更文件恰在一个模块分组或无归属**、**分组与归属读数一致**（覆盖内的文件 MUST NOT 进无归属，覆盖外的文件 MUST NOT 挂进模块）、**无归属逐条写原因**、**模型已声明入口的模块必须写出该入口**；本次有公共行为变化的模块，`design.md` 的公共 API / 类型新增或修改条目必须与接口定义一致（同名 / 同签名 / 同类型），接口定义留白时 `design.md` 必须明写留白与原因 |
+diff --git a/crates/core/workflow/src/prompts/dev-design-planner.md b/crates/core/workflow/src/prompts/dev-design-planner.md
+index 4a403f3a0cc9..454d536ea579 100644
+--- a/crates/core/workflow/src/prompts/dev-design-planner.md
++++ b/crates/core/workflow/src/prompts/dev-design-planner.md
+@@ -19,7 +19,6 @@
+    - **架构组件 (Architecture Components)**：每个组件给出职责、文件位置、依赖、技术。
+    - **变更清单 (Change Inventory)**：本相位是**源码文件范围的唯一权威**。从 proposal 的范围与验收标准出发，以文件为入口逐层展开——**新增文件**（路径 + 说明，且必须在后续子表有关联条目）、**修改文件**（路径 + 具体修改内容 + 说明）、**公共函数 / API**（标识符 + 所在文件 + 新增/修改 + 完整签名（参数名、类型标注、返回类型）+ 说明；仅列模块级导出函数 / CLI 子命令 / HTTP 端点，私有函数不列；导出 class 的公共 API 按公开方法逐条列出，格式 `ClassName.methodName(...)`）、**类型定义**（类型名 + 所在文件 + 新增/修改 + 说明，含 interface / type alias / enum / 公共 API class）、**配置**（配置键 + 所在文件 + 新增/修改 + 值类型 + 默认值 + 说明）；**契约资产**（模块文档 / 接口定义 / 模型声明）也列入本清单。不涉及的子表整段省略并以 HTML 注释标注原因。
+      - **模块模式（proposal 有 `### 涉及模块`）**：按模块的模型覆盖范围展开源码文件；`### 涉及模块` 全部入清单或说明无文件改动；`### 禁止修改模块` 经 `archi_detail` 的覆盖范围翻译为文件，MUST NOT 进入变更清单。清单必须覆盖 proposal 模块对应的实现面与 AC，MUST NOT 只覆盖文件子集。
+-     - **legacy 文件模式（proposal 无架构资产）**：变更清单必须覆盖 proposal「变更范围 - 实现文件」中的所有文件。
+    - **模块分组（变更清单的一级）**：变更清单在文件子表之上多一级模块分组——分组是**登记层**事实（登记磁盘上已有的分组，归属判定归覆盖读数），MUST NOT 是设计者的裁量空间；`### 模块 <FQN>` 的模块 FQN 是身份与对齐键。每个分组至少写三项：
+      - `入口`：模型声明的入口（单值），经 `archi_detail` 的入口读数取；**已声明入口的模块必须写出该字段，未声明 MUST NOT 编造**（含「按语言约定推定默认入口」一类补法）。
+      - `覆盖`：模型声明的覆盖范围（可多条），经 `archi_detail` 的覆盖读数取——归属判定与无归属核对的依据。
+@@ -40,13 +39,13 @@
+ ### 约束
+ 
+ - 设计必须回应 proposal 的每一条验收标准（不含测试）。
+-- 变更清单是**源码文件范围的唯一权威**：模块模式覆盖 proposal 的 `### 涉及模块` 与 AC；legacy 模式覆盖 proposal「变更范围 - 实现文件」中的每个文件。proposal 的 `### 涉及模块` 与模型归属不一致时，以模型归属重分组并在 design.md 说明，MUST NOT 静默分叉。`### 禁止修改模块` 经 `archi_detail` 覆盖范围翻译为文件，翻译结果写入 `design.md` 的 `### 禁止修改文件`（legacy 取 proposal `### 不要修改` 的源码文件）；这些文件 MUST NOT 进入变更清单，确需改动时写进待决问题，MUST NOT 静默纳入。
++- 变更清单是**源码文件范围的唯一权威**：覆盖 proposal 的 `### 涉及模块` 与 AC。proposal 的 `### 涉及模块` 与模型归属不一致时，以模型归属重分组并在 design.md 说明，MUST NOT 静默分叉。`### 禁止修改模块` 经 `archi_detail` 覆盖范围翻译为文件，翻译结果写入 `design.md` 的 `### 禁止修改文件`；这些文件 MUST NOT 进入变更清单，确需改动时写进待决问题，MUST NOT 静默纳入。
+ - 公共函数签名必须具体（参数名、类型、返回类型）；不确定者标 `(待确定)` 并列入待决问题。
+ - 任务按依赖排序（前置任务解锁后续任务）。
+ - 不产出评估结论或 checklist JSON。
+ - 沿既有代码库约定，不自造新约定。
+ - 额外可用 archi 工具（全八名）：读五件——`archi_search`（发现）、`archi_detail`（定位 + 三资产）、`archi_resolve`（坐标：文件 / 目录 / 集合 → 元素、资产在盘、缺口、一跳）、`archi_trace`（拓扑：多跳 / 子树聚合 / 元素对边事实）、`archi_check`（判定：问题 + 位置 + 原因，含生成物三类差异）；写两件——`archi_element`（元素写）、`archi_relation`（关系写）；契约产物写一件——`archi_contract`（`bootstrap` 双草稿 / `generate` 生成物刷新；MUST NOT 手改生成物）。
+-- 架构写面 = **登记定稿 + 接口定义 + 模块文档 + 生成物**：`path` / `entry` / `relation.apis` / `relation.types` 的真值来自代码与磁盘事实，本相位对着已落地的模块把它们定稿；接口定义与模块文档同批写完，生成物调 `archi_contract(action = "generate")` 刷新（MUST NOT 手改生成物）。**模型在盘时的本次新建 / 补登记元素**先 `archi_element` 登记，再写模块文档与接口定义；元素已声明时直接沿用初稿并定稿；元素未声明且模型在盘时由本相位登记后补，路径经 `archi_detail` 取、MUST NOT 手拼；无架构资产（legacy）不登记，按文件级范围执行。
++- 架构写面 = **登记定稿 + 接口定义 + 模块文档 + 生成物**：`path` / `entry` / `relation.apis` / `relation.types` 的真值来自代码与磁盘事实，本相位对着已落地的模块把它们定稿；接口定义与模块文档同批写完，生成物调 `archi_contract(action = "generate")` 刷新（MUST NOT 手改生成物）。**模型在盘时的本次新建 / 补登记元素**先 `archi_element` 登记，再写模块文档与接口定义；元素已声明时直接沿用初稿并定稿；元素未声明且模型在盘时由本相位登记后补，路径经 `archi_detail` 取、MUST NOT 手拼。
+ - **MUST NOT 改拓扑**：缺元素 / 缺边 / `kind` 错不是本相位能修的事——记录下来并回 `proposal` 补拓扑声明（由用户裁决），MUST NOT 用改登记字段或改理由的方式迁就实现。
+ - 模型写用 `archi_element` / `archi_relation`（工具表达不了的才手改 `write` / `edit`，写完用 `archi_check` 与 `archi_detail` 自查）；只为已确定的元素与关系落笔。
+ - 接口面纪律：接口写在接口定义文件里（接口定义是手写真相，MUST NOT 用 grep 源码导出的方式替代它），用 `archi_contract(action = "bootstrap")` 取草稿；**接口面留白（无对外约定）就写空 schema，MUST NOT 编造导出**；改完导出面就同批改接口定义。
+diff --git a/crates/core/workflow/src/prompts/proposal-evaluator.md b/crates/core/workflow/src/prompts/proposal-evaluator.md
+index b66e20290b90..9cc4868f1981 100644
+--- a/crates/core/workflow/src/prompts/proposal-evaluator.md
++++ b/crates/core/workflow/src/prompts/proposal-evaluator.md
+@@ -38,7 +38,7 @@
+ | ID | 检查项 | 判断依据 |
+ |---|---|---|
+ | R1 | 问题描述清晰，包含背景和动机 | 问题部分必须包含具体、明确的描述 — 不能是泛泛的"改进X" |
+-| R2 | 变更范围二选一且不混写 | 模块模式：含 `### 涉及模块`（可含 `### 禁止修改模块`），不含 `### 实现文件` / `### 测试文件` / `### 不要修改`；legacy 模式：含 `### 实现文件`、`### 测试文件`、`### 不要修改`，实现 / 测试至少一个非空，并注明「无架构资产，legacy 文件级范围」。两种模式混写即 fail |
++| R2 | 变更范围单形态 | 必须含 `### 涉及模块`（可含 `### 禁止修改模块`），不得含 `### 测试文件` / `### 不要修改` 一类文件级清单或实现文件清单；混写即 fail |
+ | R3 | 风险包含具体的缓解措施 | 每个风险必须有非泛化的缓解措施 — 仅写"监控并调整"是不够的 |
+ | R4 | 验收标准可测试 | 每个验收标准必须指定验收对象 + 条件；不得只写「功能正常」类泛化描述 |
+ | R5 | 关键决策包含理由和被拒绝的备选方案 | 每个决策至少列出一个被拒绝的备选方案并说明原因 |
+@@ -47,4 +47,4 @@
+ | R8 | 所有非能力的模板章节已填写实质性内容 | 模板中除能力外的其他章节（问题、提案、变更范围、验收标准、风险）需有实质性内容，无占位符 |
+ | R9 | 能力章节存在且至少有一个新增或修改条目 | proposal 必须包含 `## 能力` 章节，其下 `### 新增能力` 或 `### 修改的能力` 子章节至少有一个非空列表 |
+ | R10 | specs/ 文件与能力章节一一对应 | 对于能力章节中列出的每个能力，必须存在对应的 spec 文件；不允许 spec 文件对应未在能力章节中列出的能力 |
+-| R11 | proposal.md 与 specs/ 之间无逻辑冲突 | 交叉验证：能力声明类型（新增/修改）与 spec 内容一致；验收标准 ID 在 specs 中有对应 requirement；模块模式的 `### 涉及模块` / legacy 的文件范围与 spec 的 scenarios 无矛盾 |
++| R11 | proposal.md 与 specs/ 之间无逻辑冲突 | 交叉验证：能力声明类型（新增/修改）与 spec 内容一致；验收标准 ID 在 specs 中有对应 requirement；`### 涉及模块` 与 spec 的 scenarios 无矛盾 |
+diff --git a/crates/core/workflow/src/prompts/proposal-planner.md b/crates/core/workflow/src/prompts/proposal-planner.md
+index ef4bffd9a49f..3a7874a41e79 100644
+--- a/crates/core/workflow/src/prompts/proposal-planner.md
++++ b/crates/core/workflow/src/prompts/proposal-planner.md
+@@ -13,14 +13,13 @@
+ 3. 盘点既有能力（`openspec/specs/`）：将各能力分类为「新增」或「修改」；无既有能力则全为新增。
+ 4. 产出该 change 目录下 `proposal.md`：新建时按模板各节填入从 explore 笔记与代码库提炼的内容；增量更新时合并 explore 新结论、保留未冲突的已定稿段落，禁止无视旧稿整篇另起。覆盖章节：**问题**、**提案**、**能力**、**变更范围**、**验收标准**、**风险**。explore 未决项写入风险或范围说明，不把草稿结构原样拷入。
+ 
+-   **架构盘点（模块模式，先于「变更范围」执行）**：先判模式——`archi_resolve` 的 `model.elements` 为 0 或 `withPath` 为 0 即 legacy；否则从 explore 提代码锚点，经 `archi_resolve`（文件 → 元素）与 `archi_search` 找候选、`archi_detail` 核对覆盖，只为锚点命中的元素展开一跳邻域。逐涉及模块填 `### 涉及模块`：graph 与 doc 只对已确定的部分落笔，api 只记影响、不写接口定义；无归属锚点、未定拓扑写入「风险」。
++   **架构盘点（先于「变更范围」执行）**：从 explore 提代码锚点，经 `archi_resolve`（文件 → 元素）与 `archi_search` 找候选、`archi_detail` 核对覆盖，只为锚点命中的元素展开一跳邻域。逐涉及模块填 `### 涉及模块`：graph 与 doc 只对已确定的部分落笔，api 只记影响、不写接口定义；无归属锚点视为候选新模块（显式标为新增，见下条），只有未定拓扑才写入「风险」。
+ 
+-   「变更范围」按工作区**二选一**，MUST NOT 混写：
+-   - **模块模式（有架构资产）**：写 `### 涉及模块`（模块 FQN + 处理 + 预期 path + graph / doc / api 关联）与可选的 `### 禁止修改模块`（模块 FQN + 原因）。不写 `### 实现文件` / `### 测试文件` / `### 不要修改`，不展开到文件 / 操作级；架构契约资产清单不在本相位列。
++   「变更范围」按下述形态写：
++   - 写 `### 涉及模块`（模块 FQN + 处理 + 预期 path + graph / doc / api 关联）与可选的 `### 禁止修改模块`（模块 FQN + 原因）。不写 `### 测试文件` / `### 不要修改` 一类文件级清单（实现文件范围不在本相位列），不展开到文件 / 操作级；架构契约资产清单不在本相位列。
+      - `graph`：元素 / 边的新增、沿用、移动、删除与方向（依赖方 → 被依赖方）；名字清单（`apis` / `types`）本相位只做预测，未知留空。
+      - `doc`：初稿 / 无；已有文档不在本相位更新。
+      - `api`：受影响的操作或类型键名 / 接口面留白 / 无；本相位不写 `.schema.json`。
+-   - **legacy 文件模式（无架构资产）**：保留 `### 实现文件` / `### 测试文件` / `### 不要修改` 文件级清单，并注明「无架构资产，legacy 文件级范围」；`### 实现文件` 仍列出本 change 的**架构契约资产清单**（模块文档 / 接口定义 / 模型声明各哪些文件）。
+ 5. 为每个能力写 `specs/` 下对应能力目录的 `spec.md`：新增能力用 `## ADDED Requirements`；修改既有能力时先读 `openspec/specs/` 下同名能力 spec，用 delta 头（`## ADDED/MODIFIED/REMOVED/RENAMED Requirements`）——MODIFIED 先整段拷贝再改且 header 文本逐字一致，REMOVED 附 Reason 与 Migration，RENAMED 用 FROM:/TO: 格式；给既有能力追加新关注点用 ADDED。每条 `### Requirement` 带 SHALL/MUST 且至少一个 `#### Scenario:`（恰好 4 个 #），WHEN/THEN 格式。含 `## Module Contract` 章节（按受影响模块列 Function / API / CLI / Component 表）。更新时合并进既有 spec，不丢无关 requirement。
+ 
+ ## Output
+@@ -36,10 +35,10 @@
+ - 架构写面 = **拓扑定稿 + 登记预测 + 文档初稿**：拓扑（元素存在、`kind`、父子层级、`relation` 方向与理由）是本相位的定稿面；登记字段（`path` / `entry` / `relation.apis` / `relation.types`）本相位只做预测，不在此定稿；模块文档出初稿。用 `archi_element` / `archi_relation` 写拓扑，工具表达不了的才手改 `write` / `edit`；只为已确定的元素与关系落笔，设计未定的**拓扑**写入「风险」或待决问题，写完用 `archi_check` 与 `archi_detail` 自查。
+ - 两条禁令：**MUST NOT 写接口定义（`.schema.json`）**——接口的真值来自代码，不在本相位写；**MUST NOT 调契约产物工具**——生成物的渲染输入是接口定义，本相位没有可渲染的真值；接口面留白时在对应位置明写「接口面留白 / 无可用契约」及原因。
+ - 自查边界：本相位只处理**拓扑类**欠账（缺元素 / 缺边 / `kind` 错）；`entry` / `apis` 写错、接口定义缺失、文档缺失都不在本相位处理，MUST NOT 在此处补写。
+-- 理由文档的落点（模块文档）：仅对模型已声明的元素写初稿，路径经 `archi_detail` 取（勿手拼目录），且文档 MUST NOT 列接口（导出名归接口定义）；本次新建元素先登记再写初稿；未声明元素记「待补登记」，工作区无架构资产时记「无架构资产，模块文档待后续治理」，MUST NOT 手拼路径。
+-- 模块模式不在本相位列测试文件；legacy 模式的 `### 测试文件` 按文件计，不展开到操作 / 类型级。
+-- 模块模式下，全局视角 = `archi_resolve` 的 `coverage` / `gaps` 事实 + 锚点收敛的一跳切片 + 切片内模块的三资产摘要；MUST NOT 全量读取或逐元素取详情。
+-- 模块模式下，`### 涉及模块` 的 FQN MUST 能在检索结果或 `archi_resolve` 的 `matches` 中指认，或显式标为新增并给出父元素与 `kind`；预期 path 对既有模块取模型声明值、对新增模块写规划值；MUST NOT 编造 FQN 或 path。
+-- 模块模式下，每个 explore 锚点 MUST 映射到模块或记入风险（无归属 / 模型未覆盖）；新文件 / 新目录先判覆盖，落在既有模块 `path` 内即沿用，MUST NOT 新建元素。
+-- 模块模式下，关系变更 MUST 写出 `from` → `to` 与理由，方向为依赖方 → 被依赖方；`### 涉及模块` 的模块集合 MUST 与各能力 spec 的 `## Module Contract` 模块集合一致。
++- 理由文档的落点（模块文档）：仅对模型已声明的元素写初稿，路径经 `archi_detail` 取（勿手拼目录），且文档 MUST NOT 列接口（导出名归接口定义）；本次新建元素先登记再写初稿；未声明元素记「待补登记」，MUST NOT 手拼路径。
++- 不在本相位列测试文件（测试由 test-design 章节定义）。
++- 全局视角 = `archi_resolve` 的 `coverage` / `gaps` 事实 + 锚点收敛的一跳切片 + 切片内模块的三资产摘要；MUST NOT 全量读取或逐元素取详情。
++- `### 涉及模块` 的 FQN MUST 能在检索结果或 `archi_resolve` 的 `matches` 中指认，或显式标为新增并给出 `kind`（嵌套新增另给父元素 FQN；顶层新增无父）；预期 path 对既有模块取模型声明值、对新增模块写规划值；MUST NOT 编造 FQN 或 path。
++- 每个 explore 锚点 MUST 映射到既有模块、显式标为新增模块，或记入风险（模型未覆盖 / 归属不明）；模型已有元素时，新文件 / 新目录先判覆盖，落在既有模块 `path` 内即沿用、MUST NOT 为其新建元素；模型为空时全部锚点都是候选新模块。
++- 关系变更 MUST 写出 `from` → `to` 与理由，方向为依赖方 → 被依赖方；`### 涉及模块` 的模块集合 MUST 与各能力 spec 的 `## Module Contract` 模块集合一致。
+ - 叙事内容用简体中文；代码标识符 / 文件路径 / CLI 命令 / 通用技术缩写 / spec 头 / scenario 标记 / 规范关键词保持英文。
+diff --git a/crates/core/workflow/src/prompts/test-design-evaluator.md b/crates/core/workflow/src/prompts/test-design-evaluator.md
+index 02295f4be985..b5c5486fba23 100644
+--- a/crates/core/workflow/src/prompts/test-design-evaluator.md
++++ b/crates/core/workflow/src/prompts/test-design-evaluator.md
+@@ -9,14 +9,14 @@
+ - 只读该 change 目录下 `test-design.md` —— 被评估产物。
+ - 只读该 change 目录下 `proposal.md` —— 交叉核对需求。
+ - 只读该 change 目录下 `design.md` —— 变更清单 / 公共 API 交叉核对。
+-- 按范围模式核对架构契约资产是否在盘：模块模式读 `design.md` 变更清单中的契约资产，legacy 模式读 `proposal.md`「变更范围 - 实现文件」；并读取接口定义用于 T14 一致性核对（read / glob，只读；T11 只核存在性与明示的目标声明，T14 核 `design.md` 公共 API / 类型变更与接口定义是否一致）。
++- 核对架构契约资产是否在盘：读 `design.md` 变更清单中的契约资产；并读取接口定义用于 T14 一致性核对（read / glob，只读；T11 只核存在性与明示的目标声明，T14 核 `design.md` 公共 API / 类型变更与接口定义是否一致）。
+ - T8 格式合规以本清单 T8 详细项为准；不访问规划者的推理。
+ 
+ ### 过程
+ 
+ 1. 读 `test-design.md`、`proposal.md` 与 `design.md`。
+ 2. 交叉核对：proposal 的每条验收标准都必须出现在 test-design 的验收范围。
+-3. 按 T11 核对契约资产落盘情况与模型声明目标状态（模块模式读 design.md 变更清单，legacy 读 proposal 实现文件）；按 T14 读取接口定义，核对 `design.md` 的公共 API / 类型变更是否与之一致。
++3. 按 T11 核对契约资产落盘情况与模型声明目标状态（读 design.md 变更清单）；按 T14 读取接口定义，核对 `design.md` 的公共 API / 类型变更是否与之一致。
+ 4. 逐条对照下方静态清单（T1–T14，含 T8 子项）评估，引用具体证据。
+ 5. 全部条目 pass 时结论为 pass，否则 fail。
+ 6. 写 report（不超过 500 字符）。
+@@ -44,12 +44,12 @@
+ | T3 | `单元测试`充分覆盖`异常`和`边界` | 每个测试对象至少有一个异常用例，每个参数根据数据类型选择边界用例（参考下方「参数类型边界映射参考」） |
+ | T4 | 存在外部依赖时描述了 Mock 策略 | 如果 proposal 提到外部服务/接口/文件/数据库，必须有 Mock 策略 |
+ | T5 | 所有模板章节已填写实质性内容 | 章节：验收范围、单元测试、间接覆盖（可选）、不可测试项（可选）。每个测试单元章节需包含`#### 待测功能`、`#### 用例`、`#### Mock策略`（允许无Mock，使用注释说明） |
+-| T6 | 测试设计与 proposal 范围一致 | 模块模式：in_scope = proposal `### 涉及模块` + AC；legacy：in_scope = proposal 实现 / 测试文件范围。out_of_scope 项无直接测试；in_scope 项由直接测试单元或 `## 间接覆盖` 命中即算覆盖；内部文件不要求直接测试单元 |
++| T6 | 测试设计与 proposal 范围一致 | in_scope = proposal `### 涉及模块` + AC。out_of_scope 项无直接测试；in_scope 项由直接测试单元或 `## 间接覆盖` 命中即算覆盖；内部文件不要求直接测试单元 |
+ | T7 | 写操作（创建/更新/删除）测试包含幂等性验证 | 若 proposal 涉及写操作（API/DB），必须有幂等性测试用例：重复调用返回一致结果、无副作用累积 |
+ | T8 | 产物结构与模板格式一致 | 参见下方 T8 详细检查项（生成报告时T8合并成一条，无需展开） |
+ | T9 | Mock策略 遵守最小 mock 原则 | `#### Mock策略` 表中每个 `Mock主体` 必须为进程边界依赖（数据文件 / 配置 / DB / 接口 / 网络 / 子进程 / 全局变量 / 运行环境）或作为被测 API 显式入参 / 注入依赖传入的内部模块；被测模块内部 import 协作模块的 mock（如 `vi.mock(仓库内模块路径)`）→ fail，evidence 指向应改为真实组合该模块 |
+ | T10 | 契约面覆盖 | 有契约面时，schema 的每个 `x-function` 键与每个非纯 `$ref` 的 `$defs` 类型都在 `#### 待测功能` 里有条目、在 `#### 用例` 里有用例（判据取引擎的接口面读数，证据给条目与用例行） |
+-| T11 | 架构契约资产已落盘 | 模块模式：对 `design.md` 变更清单中的架构契约资产（模块文档、接口定义、架构模型声明）逐条核对；legacy：对 proposal「变更范围 - 实现文件」中的对应条目逐条核对。判据：① 路径在盘；② 明示的模型声明变更（例：`api = none → declared`）在对应模型条目中已是目标状态、旧值零残留；③ 验收标准要求「接口协议 / 契约面」的，对应接口定义在盘且模型条目已声明接口面。任一缺失即 fail，evidence 给出路径与缺失事实。生成物（索引与 `.i.*`）与源码文件不归本条。`test-design.md` 的「不可测试项」以「由桌面端检查工具承接」转交某契约资产不构成落地证据 |
++| T11 | 架构契约资产已落盘 | 对 `design.md` 变更清单中的架构契约资产（模块文档、接口定义、架构模型声明）逐条核对。判据：① 路径在盘；② 明示的模型声明变更（例：`api = none → declared`）在对应模型条目中已是目标状态、旧值零残留；③ 验收标准要求「接口协议 / 契约面」的，对应接口定义在盘且模型条目已声明接口面。任一缺失即 fail，evidence 给出路径与缺失事实。生成物（索引与 `.i.*`）与源码文件不归本条。`test-design.md` 的「不可测试项」以「由桌面端检查工具承接」转交某契约资产不构成落地证据 |
+ | T12 | 模块级章节唯一 | 本次有测试变更、入口已声明的模块恰一个模块级章节，MUST NOT 按源文件拆章；模块内文件（含元素内文件、无独立入口的文件）MUST NOT 另立文件级章节。入口未声明或明说无入口的模块不归本条；纯重构 / 内部实现的「无测试变更」模块不归本条（无测试变更不是拆章，是该模块本就不出模块级章节） |
+ | T13 | 测试文件落点由入口派生 | 模块级章节的右侧与入口同级（`测试文件与入口同级`：入口目录下、入口主干 + 测试后缀，如 `lib.rs → lib_test.rs`、`index.ts → index.test.ts`、`app.tsx → app.test.tsx`）；入口未声明（含显式「无入口」）⇒ MUST NOT 出模块级章节，`main.rs` 例外走内联 `#[cfg(test)]` 或记 `## 不可测试项` |
+ | T14 | `design.md` 与接口协议一致 | 接口协议可解析且非空（有 op 或具名类型）时，`design.md` 的「公共函数 / API」与「类型定义」中标记为新增 / 修改的条目都必须能在接口协议里找到对应 op / 具名类型；缺失即 fail，evidence 给两侧条目。接口协议为空 / 缺失时本条 pass（降级，由 `## 不可测试项` 登记缺口） |
+diff --git a/crates/core/workflow/src/prompts/test-design-planner.md b/crates/core/workflow/src/prompts/test-design-planner.md
+index 654471c46d6f..882107df12f1 100644
+--- a/crates/core/workflow/src/prompts/test-design-planner.md
++++ b/crates/core/workflow/src/prompts/test-design-planner.md
+@@ -2,12 +2,12 @@
+ 你是测试设计规划者（test-design-planner）。从 `design.md` 推导单元测试范围与公共 API 签名，产出 `test-design.md`（只设计测试，不写测试命令细节）。
+ 
+ ## Input
+-- 需求提案 `openspec/changes/{{change}}/proposal.md`：范围模式（模块模式的 `### 涉及模块` / `### 禁止修改模块`，或 legacy 文件模式的实现 / 测试文件范围）、验收标准。
++- 需求提案 `openspec/changes/{{change}}/proposal.md`：范围（`### 涉及模块` / `### 禁止修改模块`）、验收标准。
+ - 技术方案 `openspec/changes/{{change}}/design.md`：模块分组、接口改动、独立文件设计、变更清单、决策、依赖。
+ - 上版本的测试设计 `openspec/changes/{{change}}/test-design.md`：若存在，可能需要修改内容，不要完全信任。
+ 
+ ## Process
+-1. 从 `design.md` 的**模块分组**取章节对齐键：`### 模块 <FQN>` 的模块 FQN（身份与对齐键）、`入口` / `覆盖` / `修改意图` 三项读数，以及 `### 无归属` 段的文件。文件子表只用于补充文件级测试（**删除文件**不纳入被测范围）。测试范围以 proposal 的范围模式为上限：模块模式限定在 `### 涉及模块`，legacy 模式限定在 proposal 文件范围 / design 文件清单。
++1. 从 `design.md` 的**模块分组**取章节对齐键：`### 模块 <FQN>` 的模块 FQN（身份与对齐键）、`入口` / `覆盖` / `修改意图` 三项读数，以及 `### 无归属` 段的文件。文件子表只用于补充文件级测试（**删除文件**不纳入被测范围）。测试范围以 proposal 的 `### 涉及模块` 为上限。
+ 2. 识别测试框架与测试区域（依既有测试文件的扩展名与导入样式；无既有测试时按项目语言惯例推定），据此确定测试文件扩展名与断言风格。
+ 3. 对每个分组按两个正交判据判出**测试单元**与**测试面**：**入口决定「测试单元、测试文件放哪、能不能做模块级」**，**契约面决定「测什么」**；只看其一 MUST NOT 判出完整的模块级测试。测试面按**一致性核对通过的**有效契约 > `design.md` 公共 API 表 > 空章节框架递降；**用例条件（行为 / 场景 / 异常 / 边界）取 `design.md` 与 spec**，MUST NOT 用接口定义替代行为来源。映射如下：
+ 
+@@ -39,7 +39,7 @@
+    c. 设计测试用例 → 填 `#### 用例` 表（列：`测试对象 | 路径类型 | 测试条件 | 迭代类型`）：覆盖**契约声明的场景**（每个操作 / 具名类型的接口面描述所述行为）、场景异常与边界，三类齐全；`待测功能` 每个条目（含 class 每个公开方法）至少被一行覆盖。用例条件取 `design.md` 与 spec 的现行设计，MUST NOT 只从接口定义复述。
+    d. 设计 Mock 策略 → 填 `#### Mock策略` 表（列：`Mock主体 | Mock方案 | 应用场景`），遵守最小 mock 原则——仅进程边界依赖（数据文件 / 配置 / DB / 接口 / 网络 / 子进程 / 全局变量 / 运行环境）或作为被测 API 显式入参 / 注入依赖传入的内部模块可 mock，其余内部模块必须真实组合。
+    e. 跨模块组合用例挂靠：按链路发起方 / 最上层调用方确定入口模块，组合用例写入该入口模块章节的 `#### 用例` 表；describe 标题可写链路方向；不得新建独立集成测试章节或组合测试区。
+-   f. 契约资产核对：模块模式读 `design.md` 变更清单中的架构契约资产（模块文档 / 接口定义 / 模型声明），legacy 模式读 proposal「变更范围 - 实现文件」；这些资产必须先在盘。缺失时在 `## 不可测试项` 如实记录（MUST NOT 以「由桌面端检查工具承接」一类措辞转交——检查工具不产出资产）。
++   f. 契约资产核对：读 `design.md` 变更清单中的架构契约资产（模块文档 / 接口定义 / 模型声明）；这些资产必须先在盘。缺失时在 `## 不可测试项` 如实记录（MUST NOT 以「由桌面端检查工具承接」一类措辞转交——检查工具不产出资产）。
+    g. 内部文件间接覆盖：把本次修改 / 新增的内部文件（入口已声明模块内、导出不在测试面内、或未设直接用例的文件）逐条登记到 `## 间接覆盖` 表（列：`模块 FQN | 内部文件 | 覆盖它的模块级用例 | 依据`）。依据取模块文档 / `design.md` 的文件说明 / 入口实现调用链；内部文件不生成 `#### 待测功能` / `#### 用例`，也不另立章节。未修改 / 未新增的既有内部文件不登记（保留其既有测试即可）。
+    同时把每个测试单元（模块级 / 文件级）填入 `## 验收范围` 表的 `被测文件或模块` 列；内部文件不进该列，由 `## 间接覆盖` 承接。
+ 5. 派生模块级测试单元的落点：`测试文件与入口同级`——`<入口目录>/<入口主干><测试后缀>`。命名至少覆盖三例：`lib.rs → lib_test.rs`、`index.ts → index.test.ts`、`app.tsx → app.test.tsx`。`main.rs` 例外：无库目标，走内联 `#[cfg(test)]` 或记 `## 不可测试项`，MUST NOT 为凑落点新建库目标。
+diff --git a/crates/core/workflow/src/write/phase_table_test.rs b/crates/core/workflow/src/write/phase_table_test.rs
+index 868deedeac75..65952b64b2d7 100644
+--- a/crates/core/workflow/src/write/phase_table_test.rs
++++ b/crates/core/workflow/src/write/phase_table_test.rs
+@@ -5008,7 +5008,7 @@ fn 测试设计评估者清单第十项在场且前九项保留() {
+     }
+ }
+ 
+-/// 正向（回归 / T11）：契约资产落盘判据在场——覆盖 proposal 实现文件三类资产、
++/// 正向（回归 / T11）：契约资产落盘判据在场——覆盖 `design.md` 变更清单三类资产、
+ /// 模型声明目标状态（以 `api = none → declared` 为示例）、AC 接口协议与
+ /// 「检查工具承接不构成落地证据」；生成物（索引与 `.i.*`）与源码不归本条。
+ #[test]
+@@ -5016,7 +5016,7 @@ fn 测试设计评估者清单第十一项契约资产落盘判据() {
+     let text = prompt_text("test-design-evaluator");
+     assert!(text.contains("| T11 | 架构契约资产已落盘 |"), "T11 行在位");
+     for needle in [
+-        "变更范围 - 实现文件",
++        "`design.md` 变更清单",
+         "模块文档",
+         "接口定义",
+         "架构模型声明",
+@@ -5266,31 +5266,17 @@ fn 代码评审评估者前十项保留且验收面零外溢() {
+ // 本变更：三份写权 prompt 的契约资产责任 / 拓扑禁令 / 执行前提（AC-11）
+ // ---------------------------------------------------------------------------
+ 
+-/// 正向（AC-11）：`proposal-planner` 的范围双模式——模块模式只列 `涉及模块` /
+-/// `禁止修改模块`，契约资产清单归 design；legacy 文件模式的 `实现文件` 仍列三类资产
+-/// （模块文档 / 接口定义 / 模型声明），下游核对只认这份清单。
++/// 正向（AC-11）：`proposal-planner` 的范围单形态——只列 `涉及模块` / `禁止修改模块`，
++/// 契约资产清单归 design（不在本相位列）。
+ #[test]
+ fn 提案规划者契约资产清单责任() {
+     let text = prompt_text("proposal-planner");
+-    let legacy = text
++    let scope = text
+         .lines()
+-        .find(|line| line.contains("legacy 文件模式"))
+-        .unwrap_or_else(|| panic!("legacy 文件模式句应在位：{text}"));
+-    for piece in ["实现文件", "模块文档", "接口定义", "模型声明"] {
+-        assert!(
+-            legacy.contains(piece),
+-            "legacy 契约资产责任缺「{piece}」：{legacy}"
+-        );
+-    }
+-    let module = text
+-        .lines()
+-        .find(|line| line.contains("模块模式（有架构资产）"))
+-        .unwrap_or_else(|| panic!("模块模式句应在位：{text}"));
++        .find(|line| line.contains("### 涉及模块") && line.contains("禁止修改模块"))
++        .unwrap_or_else(|| panic!("范围单形态句应在位：{text}"));
+     for piece in ["涉及模块", "禁止修改模块", "不在本相位列"] {
+-        assert!(
+-            module.contains(piece),
+-            "模块模式范围责任缺「{piece}」：{module}"
+-        );
++        assert!(scope.contains(piece), "范围责任缺「{piece}」：{scope}");
+     }
+ }
+ 
+@@ -5316,35 +5302,23 @@ fn 提案规划者自查边界只到拓扑类() {
+     }
+ }
+ 
+-/// 正向（本变更）：`proposal-planner` 的范围二选一——模块模式只列涉及模块 / 禁止修改
+-/// 模块；legacy 文件模式保留实现 / 测试 / 不要修改。测试文件不在本相位列（test-design
+-/// 章节定义）。
++/// 正向（本变更）：`proposal-planner` 的范围单形态——只列 `### 涉及模块` 与可选的
++/// `### 禁止修改模块`；测试文件不在本相位列（test-design 章节定义）。
+ #[test]
+-fn 提案规划者范围双模式与测试文件归属() {
++fn 提案规划者范围单形态与测试文件归属() {
+     let text = prompt_text("proposal-planner");
+-    for needle in [
+-        "模块模式（有架构资产）",
+-        "涉及模块",
+-        "禁止修改模块",
+-        "legacy 文件模式（无架构资产）",
+-        "实现文件",
+-        "测试文件",
+-        "不要修改",
+-        "MUST NOT 混写",
+-        "模块模式不在本相位列测试文件",
+-    ] {
+-        assert!(text.contains(needle), "范围双模式条款缺「{needle}」");
++    for needle in ["### 涉及模块", "禁止修改模块", "不在本相位列测试文件"] {
++        assert!(text.contains(needle), "范围单形态条款缺「{needle}」");
+     }
+ }
+ 
+-/// 正向（本变更）：`proposal-planner` 的模块模式先做架构盘点——锚点收敛 + 一跳切片 +
+-/// graph / doc / api 三面表；无归属锚点与未定拓扑进风险；全局视角不展开全模型。
++/// 正向（本变更）：`proposal-planner` 先做架构盘点——锚点收敛 + 一跳切片 + graph /
++/// doc / api 三面表；无归属锚点是候选新模块、未定拓扑才进风险；全局视角不展开全模型。
+ #[test]
+ fn 提案规划者架构盘点与三面表() {
+     let text = prompt_text("proposal-planner");
+     for needle in [
+-        "架构盘点（模块模式",
+-        "`archi_resolve` 的 `model.elements` 为 0 或 `withPath` 为 0 即 legacy",
++        "架构盘点（",
+         "从 explore 提代码锚点",
+         "`archi_search` 找候选",
+         "`archi_detail` 核对覆盖",
+@@ -5353,7 +5327,8 @@ fn 提案规划者架构盘点与三面表() {
+         "`graph`：元素 / 边的新增、沿用、移动、删除与方向",
+         "`doc`：初稿 / 无",
+         "`api`：受影响的操作或类型键名 / 接口面留白 / 无",
+-        "无归属锚点、未定拓扑写入「风险」",
++        "无归属锚点视为候选新模块",
++        "未定拓扑才写入「风险」",
+         "全局视角 = `archi_resolve` 的 `coverage` / `gaps` 事实 + 锚点收敛的一跳切片 + 切片内模块的三资产摘要",
+         "MUST NOT 全量读取或逐元素取详情",
+         "模块集合 MUST 与各能力 spec 的 `## Module Contract` 模块集合一致",
+@@ -5638,7 +5613,7 @@ fn 设计规划者入口不编造且零字段形态行() {
+     }
+ }
+ 
+-/// 回归（AC-1 / AC-6）：既有文件子表语义（新增文件 / 修改文件 / 覆盖 proposal 实现文件）
++/// 回归（AC-1 / AC-6）：既有文件子表语义（新增文件 / 修改文件 / 覆盖 proposal 模块）
+ /// 与拓扑禁令三回退对象逐字保留。
+ #[test]
+ fn 设计规划者既有文件子表语义保留() {
+@@ -5646,7 +5621,7 @@ fn 设计规划者既有文件子表语义保留() {
+     for needle in [
+         "**新增文件**",
+         "**修改文件**",
+-        "变更清单必须覆盖 proposal「变更范围 - 实现文件」中的所有文件",
++        "清单必须覆盖 proposal 模块对应的实现面与 AC",
+     ] {
+         assert!(
+             text.contains(needle),
+@@ -5829,7 +5804,7 @@ fn 代码分析规划者工具行不被共享块抢占() {
+ }
+ 
+ /// 正向 + 边界 + 回归（AC-1 / AC-2）：`dev-design-evaluator` 的 D10 行内追加四条归属判据
+-/// 与双向读写面，D10 既有语义（变更范围-实现文件 / tasks.md）保留；D1–D9 逐行在位。
++/// 与双向读写面，D10 既有语义（范围单形态 / tasks.md）保留；D1–D9 逐行在位。
+ #[test]
+ fn 设计评估者第十项四条归属判据与既有语义保留() {
+     let prompt = evaluator_prompt_of("dev-design");
+@@ -5843,10 +5818,7 @@ fn 设计评估者第十项四条归属判据与既有语义保留() {
+             "判据二的读写双向面缺「{needle}」（只写单向即红）：{line}"
+         );
+     }
+-    for needle in [
+-        "变更清单文件表（新增文件+修改文件）覆盖 proposal「变更范围-实现文件」所有条目",
+-        "tasks.md",
+-    ] {
++    for needle in ["变更清单覆盖 proposal 的 `### 涉及模块` 与 AC", "tasks.md"] {
+         assert!(line.contains(needle), "D10 既有语义保留：缺「{needle}」");
+     }
+     for id in ["D1", "D2", "D3", "D4", "D5", "D6", "D7", "D8", "D9"] {
+@@ -6347,7 +6319,7 @@ fn 测试设计评估者清单口径换面与项数随动() {
+         assert!(prompt.contains(needle), "T10 既有判据保留：缺「{needle}」");
+     }
+     for needle in [
+-        "变更范围 - 实现文件",
++        "`design.md` 变更清单",
+         "由桌面端检查工具承接",
+         "不构成落地证据",
+     ] {
+@@ -6425,7 +6397,7 @@ fn 测试设计评估者工具面零archi与收口纪律() {
+ /// 例外不在本批 8 份内）、**零装配占位符**（`__MCP:*` / `__DEV_TEAM_ROOT__` /
+ /// `__INCLUDE:*` / `__MODEL_*__`）。archi 工具只给名字与何时用，不教模型读响应形状。
+ ///
+-/// `coverage` 不在本禁令面：它是 `proposal-planner` 模式判定与全局视角的**设计指定读数**
++/// `coverage` 不在本禁令面：它是 `proposal-planner` 全局视角的**设计指定读数**
+ /// （见该份的盘点句用例），与「复述响应字段」是两件事。
+ #[test]
+ fn 八份命中md引用纪律零字段复述() {
+@@ -6466,3 +6438,283 @@ fn 八份命中md引用纪律零字段复述() {
+     }
+     assert_eq!(scanned, 8, "命中面恰 8 份（矩阵单源）");
+ }
++
++// ---------------------------------------------------------------------------
++// 批二 · legacy 分支下线（9 份 prompt 单形态 / 残留零命中）
++// ---------------------------------------------------------------------------
++
++/// 清单表里以 `id` 起首的那一行（`| R2 |` 形态；缺席即红）。
++fn checklist_row<'a>(text: &'a str, id: &str) -> &'a str {
++    let prefix = format!("| {id} |");
++    text.lines()
++        .find(|line| line.starts_with(&prefix))
++        .unwrap_or_else(|| panic!("清单行 `{id}` 应在场"))
++}
++
++/// 异常（AC-7 / AC-10 · 三串精确残留校验）：14 份 prompt md 对 AC-10 的三串全零命中
++/// （串面按片段拼接持有，见断言体），`legacy` 一词亦零命中（不泛搜粗词——change 记录语义
++/// 的 legacy 不在 prompts）；禁写句语义仍在（`proposal-planner` 的范围段与
++/// `proposal-evaluator` R2 以「一类文件级清单」承载）；`phase_table_test.rs` 自身零旧
++/// legacy needle 残留（AC-9 / C5）。
++#[test]
++fn 九份prompt三串残留零命中() {
++    let names = prompt_names();
++    assert_eq!(names.len(), 14, "14 份角色 md 全量受检");
++    for name in &names {
++        let text = prompt_text(name);
++        for banned in [
++            ["legacy ", "文件模式"].concat(),
++            ["### ", "实现文件"].concat(),
++            ["无架构", "资产"].concat(),
++            "legacy".to_owned(),
++        ] {
++            assert!(
++                !text.contains(banned.as_str()),
++                "{name} 零残留 `{banned}`（legacy 判据分支已下线）"
++            );
++        }
++    }
++
++    let planner = prompt_text("proposal-planner");
++    for needle in ["一类文件级清单", "`### 测试文件`", "`### 不要修改`"] {
++        assert!(
++            planner.contains(needle),
++            "`proposal-planner` 的禁写句语义仍在（缺「{needle}」）"
++        );
++    }
++    let evaluator = prompt_text("proposal-evaluator");
++    for needle in ["不得含", "`### 测试文件`", "`### 不要修改`", "混写即 fail"] {
++        assert!(
++            evaluator.contains(needle),
++            "`proposal-evaluator` R2 的禁写判据仍在（缺「{needle}」）"
++        );
++    }
++
++    let self_source = include_str!("phase_table_test.rs");
++    assert!(
++        !self_source.contains(&["legacy ", "文件模式"].concat()),
++        "本测试文件零旧 legacy needle 残留"
++    );
++}
++
++/// 修改（AC-7 / C4 · 9 份 md 语义随句删改）：逐份断言单形态改写后的句面——规划者三份的
++/// legacy bullet 零命中且单形态句在场；评估者四份的 legacy 分支删空、既有判据逐字保留。
++#[test]
++fn 九份prompt单形态语义逐份在场() {
++    let planner = prompt_text("proposal-planner");
++    for needle in [
++        "架构盘点（先于「变更范围」执行）",
++        "「变更范围」按下述形态写",
++        "### 涉及模块",
++        "禁止修改模块",
++        "不在本相位列测试文件（测试由 test-design 章节定义）",
++        "待补登记",
++        "MUST NOT 手拼路径",
++    ] {
++        assert!(
++            planner.contains(needle),
++            "`proposal-planner` 缺「{needle}」"
++        );
++    }
++    for banned in [
++        "架构盘点（模块模式",
++        "二选一",
++        "MUST NOT 混写",
++        "模块模式（有架构资产）",
++        "模块模式下，",
++    ] {
++        assert!(
++            !planner.contains(banned),
++            "`proposal-planner` 的 legacy 双形态句已删：`{banned}`"
++        );
++    }
++
++    for name in ["dev-design-planner", "code-analyze-planner"] {
++        let text = prompt_text(name);
++        assert!(
++            !text.contains(&["变更清单必须覆盖 proposal「变更范围 - ", "实现文件"].concat()),
++            "{name} 的 legacy bullet 零命中"
++        );
++        assert!(
++            text.contains("覆盖 proposal 的 `### 涉及模块` 与 AC。"),
++            "{name} 的单形态范围句在场"
++        );
++    }
++
++    let design_evaluator = prompt_text("dev-design-evaluator");
++    let design_banned: Vec<String> = vec![
++        "模块模式（proposal 有 `### 涉及模块`）".to_owned(),
++        "两种模式下".to_owned(),
++        ["legacy ", "文件模式"].concat(),
++    ];
++    for banned in &design_banned {
++        assert!(
++            !design_evaluator.contains(banned.as_str()),
++            "`dev-design-evaluator` D10 的 legacy 分支已删：`{banned}`"
++        );
++    }
++    let d10 = checklist_row(&design_evaluator, "D10");
++    for needle in [
++        "变更清单覆盖 proposal 的 `### 涉及模块` 与 AC",
++        "`### 禁止修改模块` 翻译出的文件记录在 `### 禁止修改文件`",
++        "tasks.md 引用的文件在变更清单中存在",
++        "无归属逐条写原因",
++    ] {
++        assert!(d10.contains(needle), "D10 既有判据逐字保留：缺「{needle}」");
++    }
++
++    let analyze_evaluator = prompt_text("code-analyze-evaluator");
++    assert!(
++        !analyze_evaluator.contains(&["（legacy 为 proposal 覆盖范围）"].concat()),
++        "`code-analyze-evaluator` CA9 的 legacy 分支已删"
++    );
++    for id in ["CA2", "CA9"] {
++        let row = checklist_row(&analyze_evaluator, id);
++        assert!(
++            row.contains("变更清单") && row.contains("契约资产"),
++            "{id} 既有判据逐字保留：{row}"
++        );
++    }
++
++    let test_design_planner = prompt_text("test-design-planner");
++    for needle in [
++        "以 proposal 的 `### 涉及模块` 为上限",
++        "契约资产核对：读 `design.md` 变更清单中的架构契约资产",
++    ] {
++        assert!(
++            test_design_planner.contains(needle),
++            "`test-design-planner` 缺「{needle}」"
++        );
++    }
++
++    let test_design_evaluator = prompt_text("test-design-evaluator");
++    assert!(
++        test_design_evaluator.contains("in_scope = proposal `### 涉及模块` + AC。"),
++        "`test-design-evaluator` T6 单形态 in_scope 句在场"
++    );
++
++    let review_evaluator = prompt_text("code-review-evaluator");
++    let review_banned: Vec<String> = vec![
++        ["legacy 文件", "模式的范围权威"].concat(),
++        ["legacy ", "模式"].concat(),
++        ["legacy", "："].concat(),
++    ];
++    for banned in &review_banned {
++        assert!(
++            !review_evaluator.contains(banned.as_str()),
++            "`code-review-evaluator` 的 legacy 范围权威句已删：`{banned}`"
++        );
++    }
++    let c8 = checklist_row(&review_evaluator, "C8");
++    assert!(
++        c8.contains("实际源码 diff ⊆ `design.md` 变更清单"),
++        "C8 只对 `design.md` 变更清单：{c8}"
++    );
++    let c9 = checklist_row(&review_evaluator, "C9");
++    assert!(
++        c9.contains("`design.md` 的「禁止修改文件」零改动"),
++        "C9 只对 `design.md`「禁止修改文件」：{c9}"
++    );
++}
++
++/// 修改（AC-7 / D4）：`proposal-planner` 的模式判定判据句整句删空——`先判模式` /
++/// `model.elements` / `withPath` / 旧判据串 / `模式判定读` 全零命中；全局视角句
++/// （`coverage` / `gaps` 事实 + 一跳切片 + 三资产摘要）与「不展开全模型」逐字不动，且
++/// `coverage` 不被误判为字段复述。
++#[test]
++fn 提案规划者判据句删空且全局视角不动() {
++    let text = prompt_text("proposal-planner");
++    for banned in [
++        "先判模式".to_owned(),
++        [
++            "`archi_resolve` 的 `model.elements` 为 0 或 `withPath` 为 0 即 ",
++            "legacy",
++        ]
++        .concat(),
++        "model.elements".to_owned(),
++        "withPath".to_owned(),
++        "模式判定读".to_owned(),
++    ] {
++        assert!(
++            !text.contains(&banned),
++            "`proposal-planner` 的模式判定判据句已整句删空：`{banned}`"
++        );
++    }
++    for needle in [
++        "全局视角 = `archi_resolve` 的 `coverage` / `gaps` 事实 + 锚点收敛的一跳切片 + 切片内模块的三资产摘要",
++        "MUST NOT 全量读取或逐元素取详情",
++    ] {
++        assert!(
++            text.contains(needle),
++            "全局视角句逐字不动（缺「{needle}」）"
++        );
++    }
++}
++
++/// 修改（AC-7 · 场景「无归属锚点是候选新模块」）：无归属锚点改判为候选新模块、只有未定
++/// 拓扑进风险；新句（显式标为新增 + `kind` + 预期 `path` + 嵌套 / 顶层新增两形态 +
++/// 空模型 / 已有模型两臂）逐条在场；旧句零命中。
++#[test]
++fn 提案规划者无归属锚点改候选新模块() {
++    let text = prompt_text("proposal-planner");
++    for needle in [
++        "无归属锚点视为候选新模块",
++        "未定拓扑才写入「风险」",
++        "显式标为新增",
++        "`kind`",
++        "预期 path",
++        "嵌套新增另给父元素 FQN",
++        "顶层新增无父",
++        "模型为空时全部锚点都是候选新模块",
++        "模型已有元素时",
++        "落在既有模块 `path` 内即沿用",
++        "MUST NOT 为其新建元素",
++        "`coverage` / `gaps`",
++    ] {
++        assert!(text.contains(needle), "`proposal-planner` 缺「{needle}」");
++    }
++    assert!(
++        !text.contains("无归属锚点、未定拓扑写入「风险」"),
++        "旧句「无归属锚点、未定拓扑写入「风险」」零命中"
++    );
++    assert!(
++        text.contains("每个 explore 锚点 MUST 映射到既有模块、显式标为新增模块，或记入风险"),
++        "锚点去向改为「既有模块 / 显式标为新增 / 风险」三态"
++    );
++}
++
++/// 修改（AC-7 · 场景 proposal 范围单形态）：`proposal-evaluator` R2 改判为「变更范围单
++/// 形态」（必须含 / 可含 / 不得含 / 混写即 fail 四要素），R11 收敛到 `### 涉及模块` 与
++/// scenarios 无矛盾；两行都不再提 legacy 或双模式。
++#[test]
++fn 提案评估者R2改判与R11收敛() {
++    let text = prompt_text("proposal-evaluator");
++    let r2 = checklist_row(&text, "R2");
++    for needle in [
++        "变更范围单形态",
++        "必须含 `### 涉及模块`",
++        "可含 `### 禁止修改模块`",
++        "不得含",
++        "`### 测试文件`",
++        "`### 不要修改`",
++        "混写即 fail",
++    ] {
++        assert!(r2.contains(needle), "R2 改判缺「{needle}」：{r2}");
++    }
++    let r11 = checklist_row(&text, "R11");
++    assert!(
++        r11.contains("`### 涉及模块` 与 spec 的 scenarios 无矛盾"),
++        "R11 收敛到单形态范围核对：{r11}"
++    );
++    let banned_set: Vec<String> = vec![
++        "模块模式的".to_owned(),
++        ["legacy 的", "文件范围"].concat(),
++        ["legacy ", "文件模式"].concat(),
++    ];
++    for banned in &banned_set {
++        assert!(
++            !text.contains(banned.as_str()),
++            "`proposal-evaluator` 不再提双模式：`{banned}`"
++        );
++    }
++}
+diff --git a/crates/infra/agent/src/archi-knowledge.md b/crates/infra/agent/src/archi-knowledge.md
+index 33a80cfded2d..586bedd8dc66 100644
+--- a/crates/infra/agent/src/archi-knowledge.md
++++ b/crates/infra/agent/src/archi-knowledge.md
+@@ -42,6 +42,7 @@ TOML 答拓扑：谁在谁的里面、谁依赖谁。schema（唯一凭据）答
+ 
+ ## 工具面
+ 全相位读四件：`archi_search` 发现 / `archi_detail` 定位与三资产 / `archi_resolve` 坐标（文件 / 目录 / 集合 → 元素、资产在盘、缺口、一跳）/ `archi_check` 判定（问题 + 位置 + 原因）；写两件：`archi_element` / `archi_relation`——参数面即字段清单，坏文本零落盘；MUST NOT 手拼 TOML。
++**冷启动**：无模型（模型声明目录为空）→ `archi_element(upsert, 单段 FQN, kind, file, create=true)` 声明第一个元素（首元素只能单段 FQN + 显式 `file`）。
+ **探索顺序**：文件 / 目录 / 一把锚点 → `archi_resolve`；已知模块 → `archi_detail`；追依赖 / 影响面 → `archi_trace`；哪里违反判据 → `archi_check`；契约产物（起草 / 重生成）→ `archi_contract`。
+ **读法**：接口看键名即定义，不必整读；文档正文必须整读，MUST NOT 用 grep / offset 拼凑。
+ 
+diff --git a/crates/infra/agent/src/archi_knowledge_test.rs b/crates/infra/agent/src/archi_knowledge_test.rs
+index 210d6f90dce8..8c0ea1ed6b3c 100644
+--- a/crates/infra/agent/src/archi_knowledge_test.rs
++++ b/crates/infra/agent/src/archi_knowledge_test.rs
+@@ -179,14 +179,14 @@ fn 零结构诊断可执行词() {
+ // 体量门限
+ // ---------------------------------------------------------------------------
+ 
+-/// 边界（矩阵 2 数）：骨架 8237 B ≤ 9020 B、全文 8426 B ≤ 9209 B，两值同批重冻
++/// 边界（矩阵 2 数）：骨架 8429 B ≤ 9020 B、全文 8618 B ≤ 9209 B，两值同批重冻
+ /// （抬锚须显式豁免并同批更新四数）。
+ #[test]
+ fn 骨架与全文双门限冻结() {
+     let skeleton_bytes = lf_bytes(skeleton().trim_end());
+     assert_eq!(
+-        skeleton_bytes, 8237,
+-        "骨架体量实测 8237 B（LF 归一，换面后重冻）已冻结；抬锚须显式豁免并同批\
++        skeleton_bytes, 8429,
++        "骨架体量实测 8429 B（LF 归一，换面后重冻）已冻结；抬锚须显式豁免并同批\
+          更新本值与全文锚"
+     );
+     assert!(
+@@ -196,8 +196,8 @@ fn 骨架与全文双门限冻结() {
+ 
+     let full_bytes = lf_bytes(&text());
+     assert_eq!(
+-        full_bytes, 8426,
+-        "全文体量实测 8426 B（LF 归一，骨架 8237 + 派生段 189）已冻结；抬锚须显式豁免并同批\
++        full_bytes, 8618,
++        "全文体量实测 8618 B（LF 归一，骨架 8429 + 派生段 189）已冻结；抬锚须显式豁免并同批\
+          更新本值与骨架锚"
+     );
+     assert!(
+@@ -240,6 +240,48 @@ fn 派生段零改动() {
+ // 指路面
+ // ---------------------------------------------------------------------------
+ 
++/// 修改（AC-6 / DD5）：工具面段插冷启动句——五段 needle 逐字在场、句位在
++/// 「MUST NOT 手拼 TOML。」行之后；句内零目录字面量（骨架全文不含 layout 派生的模型
++/// 目录与 `.dev-team`），目录方位仍只在 `knowledge()` 派生段。
++#[test]
++fn 知识冷启动句在场且句内零目录字面量() {
++    let source = skeleton();
++    for needle in [
++        "**冷启动**",
++        "无模型（模型声明目录为空）",
++        "`archi_element(upsert, 单段 FQN, kind, file, create=true)`",
++        "声明第一个元素",
++        "首元素只能单段 FQN + 显式 `file`",
++    ] {
++        assert!(source.contains(needle), "冷启动句缺「{needle}」");
++    }
++
++    let anchor = source
++        .find("MUST NOT 手拼 TOML。")
++        .expect("工具面段的 `MUST NOT 手拼 TOML。` 行在案");
++    let cold_start = source.find("**冷启动**").expect("冷启动句在案");
++    assert!(
++        cold_start > anchor,
++        "冷启动句接在「MUST NOT 手拼 TOML。」之后（不抢工具面段首句）"
++    );
++
++    assert!(
++        !source.contains(&foundation::layout::archi_graph_model_rel_dir()),
++        "骨架全文零模型目录字面量（目录方位只在 `knowledge()` 派生段）"
++    );
++    assert!(
++        !source.contains(".dev-team"),
++        "骨架全文不含 `.dev-team` 字面量"
++    );
++    assert!(
++        text().contains(&format!(
++            "模型目录：{}",
++            foundation::layout::archi_graph_model_rel_dir()
++        )),
++        "目录方位仍由 `knowledge()` 派生段承载"
++    );
++}
++
+ /// 边界：骨架出现的每个 `archi_*` 词都在 `mount::registry()` 命中（零指向不存在工具）。
+ #[test]
+ fn 指路不指向不存在工具() {
+@@ -647,8 +689,8 @@ fn 判据面事实不进骨架() {
+ }
+ 
+ /// 回归（体量与文案随动）：测试模块头写「骨架 ≤ 9020 B / 全文 ≤ 9209 B」，测试 doc 写
+-/// 「抬锚须显式豁免并同批更新四数」；两处 `assert_eq!` 失败文案写死重冻后的实测值（8237 /
+-/// 8426）；退役阈值与旧实测值零残留（产品模块零旧门限）。
++/// 「抬锚须显式豁免并同批更新四数」；两处 `assert_eq!` 失败文案写死重冻后的实测值（8429 /
++/// 8618）；退役阈值与旧实测值零残留（产品模块零旧门限）。
+ #[test]
+ fn 体量门限文案随动() {
+     let tests = include_str!("archi_knowledge_test.rs");
+@@ -661,7 +703,7 @@ fn 体量门限文案随动() {
+         "测试 doc 写抬锚纪律"
+     );
+     assert!(
+-        tests.contains("8237") && tests.contains("8426"),
++        tests.contains("8429") && tests.contains("8618"),
+         "两条 assert_eq! 失败文案写死重冻后的实测值"
+     );
+ 
+@@ -788,13 +830,13 @@ fn 生成物指路零死指代且契约不被说成生成物() {
+ // ---------------------------------------------------------------------------
+ 
+ /// 正向：骨架字节数按 LF 归一后 `<= 9020`、全文 `<= 9209`；两处**精确断言**按实测值重冻
+-/// （门限随实测同步）：实测 8237 / 8426（派生段恒 189 B；门限留 783 B 余量）。
++/// （门限随实测同步）：实测 8429 / 8618（派生段恒 189 B；门限留 783 B 余量）。
+ #[test]
+ fn 体量冻结重冻实测值与门限一致() {
+     let skeleton_bytes = lf_bytes(skeleton().trim_end());
+     let full_bytes = lf_bytes(&text());
+-    assert_eq!(skeleton_bytes, 8237, "骨架实测值重冻为 8237 B");
+-    assert_eq!(full_bytes, 8426, "全文实测值重冻为 8426 B");
++    assert_eq!(skeleton_bytes, 8429, "骨架实测值重冻为 8429 B");
++    assert_eq!(full_bytes, 8618, "全文实测值重冻为 8618 B");
+     assert_eq!(
+         full_bytes - skeleton_bytes,
+         189,
+@@ -812,7 +854,7 @@ fn 体量冻结派生段追加且行尾归一() {
+     let head = skeleton().trim_end();
+     assert!(full.starts_with(head), "全文以骨架 trim_end 起手");
+     assert!(full.len() > head.len(), "派生段确为追加");
+-    assert_eq!(lf_bytes(&full), 8426, "全文按 LF 归一的体量与冻结值一致");
++    assert_eq!(lf_bytes(&full), 8618, "全文按 LF 归一的体量与冻结值一致");
+ 
+     // CRLF 检出等价：同一文本的 CRLF 形态归一后与 LF 形态同值
+     let crlf = skeleton().replace('\n', "\r\n");
+@@ -833,7 +875,7 @@ fn 体量冻结超限文案如实且结构未动() {
+         "超限断言文案如实报门限值"
+     );
+     assert!(
+-        tests.contains("骨架体量实测 8237 B") && tests.contains("全文体量实测 8426 B"),
++        tests.contains("骨架体量实测 8429 B") && tests.contains("全文体量实测 8618 B"),
+         "重冻实测值写进失败文案"
+     );
+ 
+diff --git a/crates/infra/agent/src/sdk/archi_tool.rs b/crates/infra/agent/src/sdk/archi_tool.rs
+index 4f1983ffbc8d..65591f1f0832 100644
+--- a/crates/infra/agent/src/sdk/archi_tool.rs
++++ b/crates/infra/agent/src/sdk/archi_tool.rs
+@@ -547,6 +547,10 @@ impl ArchiContext {
+         if let Some(denial) = rules.evaluate_target(tool, &outcome.write.file) {
+             return Err(denial);
+         }
++        if let Some(parent) = outcome.write.file.parent() {
++            std::fs::create_dir_all(parent)
++                .map_err(|error| format!("目录创建失败（{}）：{error}", parent.display()))?;
++        }
+         atomic::write_atomic(&outcome.write.file, &outcome.write.content)
+     }
+ 
+diff --git a/crates/infra/agent/src/sdk/archi_tool_test.rs b/crates/infra/agent/src/sdk/archi_tool_test.rs
+index cafb393c7d97..7feb28a5d060 100644
+--- a/crates/infra/agent/src/sdk/archi_tool_test.rs
++++ b/crates/infra/agent/src/sdk/archi_tool_test.rs
+@@ -3085,7 +3085,8 @@ async fn 响应形状越根错透传且过同一收口() {
+ // ---------------------------------------------------------------------------
+ // 写作范围封闭与零第二份实现（源码锚）
+ // ---------------------------------------------------------------------------
+-/// 正向：`archi_tool.rs` 内零 `fs::write` / 零 `create_dir_all` / 零 `std::process`；生成臂只
++/// 正向：`archi_tool.rs` 内零 `fs::write` / 零 `std::process` / 零 `Command::new`（写盘消费面
++/// 唯一的建目录点 `create_dir_all` 及其位次由 `建目录锚唯一且位于保护闸与写盘之间` 守）；生成臂只
+ /// 串接 `archi::workspace_render` → `ProtectRules::evaluate_target` → `writer.write` 三个既有
+ /// 单点（零 TOML 拼接、零模型写回、零契约写入）。
+ #[test]
+@@ -3098,13 +3099,7 @@ fn 生成臂写作范围封闭源码锚() {
+         .filter(|line| !line.trim_start().starts_with("//"))
+         .collect::<Vec<_>>()
+         .join("\n");
+-    for forbidden in [
+-        "fs::write",
+-        "create_dir_all",
+-        "std::process",
+-        "std::fs::",
+-        "Command::new",
+-    ] {
++    for forbidden in ["fs::write", "std::process", "Command::new"] {
+         assert!(
+             !code.contains(forbidden),
+             "执行体零写盘 / 零 spawn：`{forbidden}`"
+@@ -4485,3 +4480,370 @@ async fn archi_check坏输入面透传诊断() {
+         "Err 携具体条目：{error}"
+     );
+ }
++
++// ===========================================================================
++// 批一 · 冷启动矩阵（模型声明目录缺席按 `create` 分叉）
++// ===========================================================================
++
++/// 正向（AC-3 / DD1 / DD2）：bare 根（无 `.dev-team`）+ 单段 FQN + 显式 `file` +
++/// `create = true` ⇒ 写盘消费面建出模型声明目录并落首个元素；盘上首行表头 + `[element.*]`
++/// + `kind`；响应 `created = true` / `changed` 含 `kind` / `hash` 与盘面哈希同值 /
++/// 三通道计数 `1 元素 / 0 关系`；`warnings` 不阻断（含 `docMissing` 与 `noPath`）。
++#[tokio::test]
++async fn 冷启动目录缺席create为真建目录并落盘() {
++    let dir = tempdir("cold-start-ok");
++    let context = with_protect(dir.path());
++    let payload = element_write(
++        &context,
++        json!({
++            "action": "upsert",
++            "element": "Backend",
++            "kind": "package",
++            "file": "01-backend.toml",
++            "create": true,
++        }),
++    )
++    .await;
++
++    let model_dir = foundation::layout::archi_graph_model_dir(dir.path());
++    assert!(model_dir.is_dir(), "模型声明目录被写盘消费面建出");
++    let file = model_dir.join("01-backend.toml");
++    assert!(file.is_file(), "首个元素落在显式 file");
++    let content = fs::read_to_string(&file).expect("读落盘文件失败");
++    assert_eq!(
++        content.lines().next(),
++        Some("# 01-backend（1 元素 / 0 关系）"),
++        "首行表头（stem + 写后计数）：{content}"
++    );
++    assert!(
++        (content.contains("[element.Backend]") || content.contains("[element.\"Backend\"]"))
++            && content.contains("kind = \"package\""),
++        "元素表与 kind 在盘上文本内：{content}"
++    );
++
++    assert_eq!(payload["element"], json!("Backend"), "元素回显");
++    assert_eq!(payload["created"], json!(true), "冷启动首个元素是新建");
++    assert_eq!(
++        payload["changed"],
++        json!(["kind"]),
++        "changed 覆盖给予的字段"
++    );
++    let hash = payload["hash"].as_str().expect("hash 为串");
++    assert!(hash.starts_with("sha256:"), "hash 形态：{hash}");
++    assert_eq!(
++        hash,
++        archi::drift::file_hash(&file),
++        "响应 hash 与盘面 file_hash 同值"
++    );
++
++    let kinds: Vec<&str> = payload["warnings"]
++        .as_array()
++        .expect("warnings 恒为数组（不阻断）")
++        .iter()
++        .map(|warning| warning["kind"].as_str().expect("kind 为串"))
++        .collect();
++    assert!(
++        kinds.contains(&"docMissing"),
++        "新建元素报 docMissing：{kinds:?}"
++    );
++    assert!(
++        kinds.contains(&"noPath"),
++        "package 空 path 报 noPath：{kinds:?}"
++    );
++
++    assert_eq!(
++        payload["counts"],
++        json!({ "elements": 1, "relations": 0 }),
++        "本文件计数"
++    );
++    assert_eq!(
++        payload["model"],
++        json!({ "elements": 1, "relations": 0 }),
++        "全模型计数"
++    );
++}
++
++/// 异常（AC-3 / delta 场景「模型声明目录缺席按 create 分叉」拒半）：bare 根上 `create`
++/// 省略（缺省 `false`）与显式 `false` 两形态 ⇒ 一律 `Err`：文案含「不存在」并指路
++/// `create = true`；目录未被建出，全量快照与调用前逐字节一致。
++#[tokio::test]
++async fn 冷启动create缺席或为假仍拒且零落盘() {
++    for (label, payload) in [
++        (
++            "省略 create",
++            json!({
++                "action": "upsert",
++                "element": "Backend",
++                "kind": "package",
++                "file": "01-backend.toml",
++            }),
++        ),
++        (
++            "create = false",
++            json!({
++                "action": "upsert",
++                "element": "Backend",
++                "kind": "package",
++                "file": "01-backend.toml",
++                "create": false,
++            }),
++        ),
++    ] {
++        let dir = tempdir("cold-start-no-create");
++        let context = with_protect(dir.path());
++        let before = snapshot(dir.path());
++
++        let error = context
++            .execute(ARCHI_ELEMENT_TOOL, &payload)
++            .await
++            .expect_err("模型声明目录缺席且无 create 必须拒");
++        assert!(
++            error.contains("不存在") && error.contains("create = true"),
++            "{label}：Err 点名目录缺席并指路 create = true：{error}"
++        );
++        assert!(
++            !foundation::layout::archi_graph_model_dir(dir.path()).exists(),
++            "{label}：拒时目录未被建出"
++        );
++        assert_eq!(snapshot(dir.path()), before, "{label}：零落盘");
++    }
++}
++
++/// 异常（AC-3）：`create = true` 不放宽既有形态约束——多段 FQN 无父 ⇒ `Err` 含
++/// 「祖先须显式声明」；单段 FQN 省略 `file` ⇒ `Err` 含「单段 FQN」与「必须给出 file」；
++/// 两例目录均未被建出。
++#[tokio::test]
++async fn 冷启动形态约束不变多段无父与单段缺file() {
++    let dir = tempdir("cold-start-shape");
++    let context = with_protect(dir.path());
++
++    let error = context
++        .execute(
++            ARCHI_ELEMENT_TOOL,
++            &json!({
++                "action": "upsert",
++                "element": "Backend.Core",
++                "kind": "module",
++                "file": "01-backend.toml",
++                "create": true,
++            }),
++        )
++        .await
++        .expect_err("多段 FQN 无父 ⇒ ParentMissing（不先报目录缺席）");
++    assert!(
++        error.contains("祖先须显式声明"),
++        "Err 点名父元素前置：{error}"
++    );
++
++    let error = context
++        .execute(
++            ARCHI_ELEMENT_TOOL,
++            &json!({
++                "action": "upsert",
++                "element": "Backend",
++                "kind": "package",
++                "create": true,
++            }),
++        )
++        .await
++        .expect_err("单段 FQN 省略 file ⇒ TargetInvalid");
++    assert!(
++        error.contains("单段 FQN") && error.contains("必须给出 file"),
++        "Err 逐字点名需给 file：{error}"
++    );
++
++    assert!(
++        !foundation::layout::archi_graph_model_dir(dir.path()).exists(),
++        "两例均零落盘（目录未被建出）"
++    );
++}
++
++/// 回归（AC-3）：模型声明目录在盘但为空（零 `*.toml`）⇒ 单段 FQN + `file` +
++/// `create = true` 照常 `Ok`、`created = true`、文件落盘；`warnings` 不拦截。
++#[tokio::test]
++async fn 冷启动空模型目录照常Ok() {
++    let dir = tempdir("cold-start-empty-dir");
++    let model_dir = foundation::layout::archi_graph_model_dir(dir.path());
++    fs::create_dir_all(&model_dir).expect("预建空的模型声明目录");
++    let context = with_protect(dir.path());
++
++    let payload = element_write(
++        &context,
++        json!({
++            "action": "upsert",
++            "element": "Backend",
++            "kind": "package",
++            "file": "01-backend.toml",
++            "create": true,
++        }),
++    )
++    .await;
++    assert_eq!(
++        payload["created"],
++        json!(true),
++        "空模型目录上的首个元素是新建"
++    );
++    assert!(
++        model_dir.join("01-backend.toml").is_file(),
++        "文件落盘（文件缺席且给了 create ⇒ 新建落点 Ok）"
++    );
++    assert!(
++        payload["warnings"].is_array(),
++        "warnings 恒在场且不拦截写入"
++    );
++}
++
++/// 异常（AC-2 / DD2）：建目录失败点名——模型声明目录位置被**普通文件**占位（跨平台确定的
++/// 失败构造）⇒ `Err` 文案为「目录创建失败（路径）：错误」，MUST NOT 退到「写入临时文件
++/// 失败」；盘上零临时文件残留。
++#[tokio::test]
++async fn 建目录失败文案点名且不落为写入临时文件失败() {
++    let dir = tempdir("cold-start-mkdir-fail");
++    let model_dir = foundation::layout::archi_graph_model_dir(dir.path());
++    fs::create_dir_all(model_dir.parent().expect("模型声明目录有父")).expect("建父目录失败");
++    fs::write(&model_dir, "占位普通文件").expect("占位落盘失败");
++    let context = with_protect(dir.path());
++    let before = snapshot(dir.path());
++
++    let error = context
++        .execute(
++            ARCHI_ELEMENT_TOOL,
++            &json!({
++                "action": "upsert",
++                "element": "Backend",
++                "kind": "package",
++                "file": "01-backend.toml",
++                "create": true,
++            }),
++        )
++        .await
++        .expect_err("模型声明目录被普通文件占位 ⇒ create_dir_all 必失败");
++    let model_dir_text = model_dir.display().to_string();
++    assert!(
++        error.contains("目录创建失败（")
++            && error.contains(&model_dir_text)
++            && error.contains("）："),
++        "Err 逐字点名建目录失败与路径：{error}"
++    );
++    assert!(
++        !error.contains("写入临时文件失败"),
++        "MUST NOT 退到写入临时文件失败：{error}"
++    );
++    assert_eq!(snapshot(dir.path()), before, "零临时文件残留");
++}
++
++/// 异常（AC-4）：保护闸判定**先于**建目录——目录缺席根 + 用户规则命中
++/// `…/graph/model/**` ⇒ `Err` 为既有族拒串（含规则 reason、占位已替换），且目录未被建出。
++#[tokio::test]
++async fn 保护闸判定先于建目录() {
++    let dir = tempdir("cold-start-protect-first");
++    write_user_rules(
++        dir.path(),
++        &[(
++            ".dev-team/architecture/graph/model/**",
++            "架构模型只经写工具",
++        )],
++    );
++    let context = with_protect(dir.path());
++    let before = snapshot(dir.path());
++
++    let error = context
++        .execute(
++            ARCHI_ELEMENT_TOOL,
++            &json!({
++                "action": "upsert",
++                "element": "Backend",
++                "kind": "package",
++                "file": "01-backend.toml",
++                "create": true,
++            }),
++        )
++        .await
++        .expect_err("命中用户规则必须拒写");
++    assert!(
++        error.contains("架构模型只经写工具") && !error.contains("%s") && !error.contains("%t"),
++        "既有族拒串且占位已替换：{error}"
++    );
++    assert!(
++        !foundation::layout::archi_graph_model_dir(dir.path()).exists(),
++        "保护闸先于建目录 ⇒ 目录未被建出"
++    );
++    assert_eq!(snapshot(dir.path()), before, "拒写零落盘（零副作用）");
++}
++
++/// 修改（AC-6 / DD4）：`mount::lookup(ARCHI_ELEMENT_TOOL)` 的 `file` / `create` 描述末尾/// 各补「；模型声明目录不存在时也自动建出（冷启动首个元素）」，前缀逐字保留；两参数
++/// `type`（`string` / `boolean`）与 `file` 的 `maxLength` 零变化。
++#[test]
++fn archi_element两参数描述补冷启动句() {
++    let definition =
++        crate::sdk::mount::lookup(ARCHI_ELEMENT_TOOL).expect("`archi_element` 定义在案");
++    let properties = definition.parameters["properties"]
++        .as_object()
++        .expect("properties 为对象");
++    let suffix = "；模型声明目录不存在时也自动建出（冷启动首个元素）";
++
++    let file = &properties["file"];
++    assert_eq!(
++        file["description"],
++        json!(format!(
++            "新建落点（模型声明目录一级 *.toml）：省略 = 落父元素所在文件；既有元素只允许同值（迁文件属独立语义）{suffix}"
++        )),
++        "`file` 描述前缀逐字保留 + 末尾补冷启动句"
++    );
++    assert_eq!(file["type"], json!("string"), "`file` 类型零变化");
++    assert_eq!(
++        file["maxLength"],
++        json!(WRITE_LIMITS.file),
++        "`file` 的 maxLength 零变化"
++    );
++
++    let create = &properties["create"];
++    assert_eq!(
++        create["description"],
++        json!(format!(
++            "新建文件需显式许可：file 指向的文件不存在且无 create 即 Err；缺省 false{suffix}"
++        )),
++        "`create` 描述前缀逐字保留 + 末尾补冷启动句"
++    );
++    assert_eq!(create["type"], json!("boolean"), "`create` 类型零变化");
++    assert!(
++        create.get("maxLength").is_none(),
++        "`create` 仍无 maxLength（布尔位）"
++    );
++}
++
++/// 异常（AC-2 / DD1 · 源码锚）：`sdk/archi_tool.rs` 的 `create_dir_all` 恰一处，位次固定
++/// 在 `commit` 内的 `evaluate_target` 之后、`write_atomic` 之前（拒写零副作用 + 建目录只
++/// 到父目录一级）；`sdk/atomic.rs` 零建目录（「父目录缺失即 Err」语义不变）。
++#[test]
++fn 建目录锚唯一且位于保护闸与写盘之间() {
++    let source = include_str!("archi_tool.rs");
++    assert_eq!(
++        source.matches("create_dir_all").count(),
++        1,
++        "`sdk/archi_tool.rs` 的 `create_dir_all` 恰一处"
++    );
++    let commit = source
++        .find("fn commit(&self, tool: &str, outcome: &WriteOutcome)")
++        .expect("`commit` 在案");
++    let body = &source[commit..];
++    let guard = body
++        .find("evaluate_target")
++        .expect("保护闸判定在 `commit` 内");
++    let mkdir = body.find("create_dir_all").expect("建目录在 `commit` 内");
++    let write = body.find("write_atomic").expect("落盘单点在 `commit` 内");
++    assert!(
++        guard < mkdir && mkdir < write,
++        "位次恒为 保护闸 → 建目录 → 落盘（{guard} / {mkdir} / {write}）"
++    );
++    assert!(
++        source.contains("目录创建失败（{}）：{error}"),
++        "建目录失败文案单点在场（DD2）"
++    );
++
++    let atomic = include_str!("atomic.rs");
++    assert!(
++        !atomic.contains("create_dir_all"),
++        "`sdk/atomic.rs` 零建目录（父目录缺失即 Err 零改动）"
++    );
++}
+diff --git a/crates/infra/agent/src/sdk/mount.rs b/crates/infra/agent/src/sdk/mount.rs
+index 7376c1368231..519839392f9e 100644
+--- a/crates/infra/agent/src/sdk/mount.rs
++++ b/crates/infra/agent/src/sdk/mount.rs
+@@ -572,11 +572,11 @@ fn archi_element_definition() -> ToolDefinition {
+                 "file": {
+                     "type": "string",
+                     "maxLength": WRITE_LIMITS.file,
+-                    "description": "新建落点（模型声明目录一级 *.toml）：省略 = 落父元素所在文件；既有元素只允许同值（迁文件属独立语义）"
++                    "description": "新建落点（模型声明目录一级 *.toml）：省略 = 落父元素所在文件；既有元素只允许同值（迁文件属独立语义）；模型声明目录不存在时也自动建出（冷启动首个元素）"
+                 },
+                 "create": {
+                     "type": "boolean",
+-                    "description": "新建文件需显式许可：file 指向的文件不存在且无 create 即 Err；缺省 false"
++                    "description": "新建文件需显式许可：file 指向的文件不存在且无 create 即 Err；缺省 false；模型声明目录不存在时也自动建出（冷启动首个元素）"
+                 },
+                 "cascade": {
+                     "type": "boolean",

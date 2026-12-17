@@ -1542,7 +1542,7 @@ pub enum EditErrorKind {
     ParentMissing,
     /// 关系端点元素未声明
     RelationEndpointMissing,
-    /// 落点非法（缺 `file` / 逃出模型声明目录一级 / 目录缺席 / 改既有元素落点）
+    /// 落点非法（缺 `file` / 逃出模型声明目录一级 / 目录缺席且 `create = false` / 改既有元素落点）
     TargetInvalid,
     /// 新建元素缺 `kind`
     ElementKindMissing,
@@ -1659,7 +1659,7 @@ pub struct ElementSpec {
     pub relations: Vec<RelationSpec>,
     /// 新建落点（repo 相对、模型声明目录一级 `*.toml`）；既有元素只允许同值
     pub file: Option<String>,
-    /// 新建文件的显式许可（目标文件缺席而给了 `file` 时必须为 `true`）
+    /// 新建文件的显式许可（目标文件缺席或模型声明目录缺席而给了 `file` 时必须为 `true`；目录缺席时写盘消费面建出目录）
     pub create: bool,
     /// 目标文件**当前**内容哈希（`None` = 不校验）
     pub expect: Option<String>,

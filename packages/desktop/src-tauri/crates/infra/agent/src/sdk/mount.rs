@@ -572,11 +572,11 @@ fn archi_element_definition() -> ToolDefinition {
                 "file": {
                     "type": "string",
                     "maxLength": WRITE_LIMITS.file,
-                    "description": "新建落点（模型声明目录一级 *.toml）：省略 = 落父元素所在文件；既有元素只允许同值（迁文件属独立语义）"
+                    "description": "新建落点（模型声明目录一级 *.toml）：省略 = 落父元素所在文件；既有元素只允许同值（迁文件属独立语义）；模型声明目录不存在时也自动建出（冷启动首个元素）"
                 },
                 "create": {
                     "type": "boolean",
-                    "description": "新建文件需显式许可：file 指向的文件不存在且无 create 即 Err；缺省 false"
+                    "description": "新建文件需显式许可：file 指向的文件不存在且无 create 即 Err；缺省 false；模型声明目录不存在时也自动建出（冷启动首个元素）"
                 },
                 "cascade": {
                     "type": "boolean",

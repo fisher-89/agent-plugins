@@ -1828,22 +1828,202 @@ kind = \"package\"
     }
 
     let bare = TempDir::new("plan-target-bare");
-    let failure = plan_element_upsert(
+    let landed = plan_element_upsert(
         bare.root(),
         &ElementSpec {
             fqn: "App".to_owned(),
             kind: Some(ElementKind::Package),
             file: Some("01-x.toml".to_owned()),
+            create: true,
             ..Default::default()
         },
     )
-    .expect_err("模型声明目录缺席应拒");
-    assert_eq!(failure.kind, EditErrorKind::TargetInvalid);
+    .expect("模型声明目录缺席 + create = true ⇒ 冷启动放行");
+    assert!(landed.created, "目录缺席 ⇒ 首个元素是新建");
+    assert_eq!(
+        landed.changed,
+        vec!["kind".to_owned()],
+        "changed 覆盖给予的字段"
+    );
+    for field in &landed.changed {
+        assert!(
+            ["kind", "api", "entry", "path", "doc", "summary", "metadata"]
+                .contains(&field.as_str()),
+            "changed 是参数面字段名子集：{field}"
+        );
+    }
+    assert_eq!(
+        landed.write.file,
+        bare.root()
+            .join(".dev-team/architecture/graph/model/01-x.toml"),
+        "落点是模型声明目录一级的显式 file"
+    );
+    assert_eq!(
+        landed.write.content.lines().next(),
+        Some("# 01-x（1 元素 / 0 关系）"),
+        "首行为表头（stem 去 .toml + 写后重解析计数）：{}",
+        landed.write.content
+    );
     assert!(
-        failure.facts.contains("不存在") && failure.facts.contains("不代建目录"),
-        "facts 点名目录缺席：{}",
+        (landed.write.content.contains("[element.App]")
+            || landed.write.content.contains("[element.\"App\"]"))
+            && landed.write.content.contains("kind = \"package\""),
+        "新元素表与 kind 逐字在文本内：{}",
+        landed.write.content
+    );
+    assert!(
+        landed.write.hash.starts_with("sha256:"),
+        "写后内容哈希为 sha256: 形态：{}",
+        landed.write.hash
+    );
+    assert!(
+        !bare
+            .root()
+            .join(".dev-team/architecture/graph/model")
+            .exists(),
+        "plan 层零文件系统写（目录建出归写盘消费面）"
+    );
+    assert!(
+        !landed.write.file.exists(),
+        "目标文件未被建出（plan 层零写盘）"
+    );
+}
+
+/// 异常（矩阵：create 两形态）：模型声明目录缺席 + 单段 FQN + 显式 `file`，而
+/// `create` 省略（缺省 `false`）或显式 `false` ⇒ 一律 `Err` `TargetInvalid`、零文本产出、
+/// 零落盘（delta 场景「模型声明目录缺席按 create 分叉」的拒半）。
+#[test]
+fn 目录缺席缺省create两形态均拒且零落盘() {
+    for explicit in [None, Some(false)] {
+        let bare = TempDir::new("plan-target-bare-no-create");
+        let before = bare.snapshot();
+        let failure = plan_element_upsert(
+            bare.root(),
+            &ElementSpec {
+                fqn: "App".to_owned(),
+                kind: Some(ElementKind::Package),
+                file: Some("01-x.toml".to_owned()),
+                create: explicit.unwrap_or(false),
+                ..Default::default()
+            },
+        )
+        .expect_err("模型声明目录缺席且未给 create ⇒ 拒");
+        assert_eq!(
+            failure.kind,
+            EditErrorKind::TargetInvalid,
+            "create = {explicit:?} 仍判落点非法"
+        );
+        assert_eq!(failure.kind.criterion(), "落点非法", "判据句零改动");
+        assert!(
+            failure.facts.contains("不存在")
+                && failure.facts.contains("create = true")
+                && failure.facts.contains("自动建出模型声明目录"),
+            "facts 点名目录缺席并指路 create = true：{}",
+            failure.facts
+        );
+        assert!(
+            !failure.facts.contains("不代建目录"),
+            "旧串「不代建目录」绝迹：{}",
+            failure.facts
+        );
+        assert!(
+            !archi_graph_model_dir(bare.root()).exists(),
+            "拒时零落盘（目录未被建出）"
+        );
+        assert_eq!(bare.snapshot(), before, "拒时零文件系统写");
+    }
+}
+
+/// 异常（矩阵：多段无父 / 单段省略 file）：模型声明目录缺席 + `create = true` 时
+/// 既有两道前置判据不变——多段 FQN 无父报 `ParentMissing`（父判据先于落点判据）、
+/// 单段 FQN 省略 `file` 报 `TargetInvalid`；两例目录均未被建出。
+#[test]
+fn 目录缺席create为真仍守父与file前置() {
+    let bare = TempDir::new("plan-target-bare-precheck");
+
+    let failure = plan_element_upsert(
+        bare.root(),
+        &ElementSpec {
+            fqn: "App.Core".to_owned(),
+            kind: Some(ElementKind::Module),
+            file: Some("01-x.toml".to_owned()),
+            create: true,
+            ..Default::default()
+        },
+    )
+    .expect_err("多段 FQN 无父 ⇒ ParentMissing（不先报目录缺席）");
+    assert_eq!(failure.kind, EditErrorKind::ParentMissing);
+    assert!(
+        failure.facts.contains("App") && failure.facts.contains("祖先须显式声明"),
+        "facts 点名父 FQN 并指路先声明父：{}",
         failure.facts
     );
+    assert!(
+        !archi_graph_model_dir(bare.root()).exists(),
+        "父判据先于落点判据 ⇒ 目录未被建出"
+    );
+
+    let failure = plan_element_upsert(
+        bare.root(),
+        &ElementSpec {
+            fqn: "App".to_owned(),
+            kind: Some(ElementKind::Package),
+            file: None,
+            create: true,
+            ..Default::default()
+        },
+    )
+    .expect_err("单段 FQN 省略 file ⇒ TargetInvalid");
+    assert_eq!(failure.kind, EditErrorKind::TargetInvalid);
+    assert!(
+        failure.facts.contains("单段 FQN") && failure.facts.contains("必须给出 file"),
+        "facts 逐字点名需给 file：{}",
+        failure.facts
+    );
+    assert!(
+        !archi_graph_model_dir(bare.root()).exists(),
+        "create = true 不放行单段 FQN 省略 file ⇒ 目录未被建出"
+    );
+}
+
+/// 异常（表驱动 · 5 形态）：非一级 `file` 的判据先于目录缺席判据，两入口逐字同句
+/// （`check_target` 与 `plan_element_upsert` 各调一次），五形态一律零落盘。
+#[test]
+fn 目录缺席非一级file五形态先拒() {
+    let bare = TempDir::new("plan-target-bare-bad-file");
+    let empty_model = Model::empty();
+    for file in ["a/b.toml", "/abs.toml", "x.json", "../x.toml", ""] {
+        let failure = check_target(bare.root(), "App", Some(file), true, None, &empty_model)
+            .expect_err("非模型声明目录一级应拒（判据先于目录缺席）");
+        assert_eq!(failure.kind, EditErrorKind::TargetInvalid, "{file:?} 判据");
+        assert!(
+            failure.facts.contains("不在模型声明目录一级"),
+            "{file:?} 的 facts 逐字不变：{}",
+            failure.facts
+        );
+
+        let failure = plan_element_upsert(
+            bare.root(),
+            &ElementSpec {
+                fqn: "App".to_owned(),
+                kind: Some(ElementKind::Package),
+                file: Some(file.to_owned()),
+                create: true,
+                ..Default::default()
+            },
+        )
+        .expect_err("非模型声明目录一级应拒（判据先于目录缺席）");
+        assert_eq!(failure.kind, EditErrorKind::TargetInvalid, "{file:?} 判据");
+        assert!(
+            failure.facts.contains("不在模型声明目录一级"),
+            "{file:?} 的 facts 逐字不变：{}",
+            failure.facts
+        );
+        assert!(
+            !archi_graph_model_dir(bare.root()).exists(),
+            "{file:?} 拒时零落盘（目录未被建出）"
+        );
+    }
 }
 
 /// 异常（矩阵：父缺席 / 单段跳过）：新建查直接父元素，单段 FQN 跳过父判据。
@@ -2067,8 +2247,8 @@ fn 两入口共用同一判据措辞() {
     );
 }
 
-/// 边界：空白 / 不存在的 `root` 一律 `Err` 不 panic；空模型目录 + 单段 FQN 新建 ⇒ `Ok`；
-/// 既有 emoji 元素 ⇒ `Ok`。
+/// 边界：空白 / 不存在的 `root` 在未给 `create` 时一律 `Err` 不 panic（模型声明目录缺席
+/// 判据）；空模型目录 + 单段 FQN 新建 ⇒ `Ok`；既有 emoji 元素 ⇒ `Ok`。
 #[test]
 fn 空白与不存在root均err() {
     let spec = ElementSpec {
@@ -2078,12 +2258,16 @@ fn 空白与不存在root均err() {
         create: true,
         ..Default::default()
     };
+    let no_create = ElementSpec {
+        create: false,
+        ..spec.clone()
+    };
     assert!(
-        plan_element_upsert(Path::new(""), &spec).is_err(),
+        plan_element_upsert(Path::new(""), &no_create).is_err(),
         "空白 root 应 Err"
     );
     assert!(
-        plan_element_upsert(Path::new("/nonexistent/archi/root"), &spec).is_err(),
+        plan_element_upsert(Path::new("/nonexistent/archi/root"), &no_create).is_err(),
         "不存在 root 应 Err"
     );
     assert!(
@@ -3197,6 +3381,27 @@ fn 落点四情形文案逐条对齐() {
     }
 
     let bare = TempDir::new("check-target-bare");
+    let landed = check_target(
+        bare.root(),
+        "App.New",
+        Some("01-x.toml"),
+        true,
+        None,
+        &with_parent,
+    )
+    .expect("模型声明目录缺席 + create = true ⇒ 放行");
+    assert!(landed.fresh, "目录缺席 ⇒ 目标文件必缺席（fresh = true）");
+    assert_eq!(
+        landed.file,
+        bare.root()
+            .join(".dev-team/architecture/graph/model/01-x.toml"),
+        "落点是模型声明目录一级的显式 file"
+    );
+    assert!(
+        !archi_graph_model_dir(bare.root()).exists(),
+        "check_target 是 plan 层 ⇒ 零文件系统写（目录建出归写盘消费面）"
+    );
+
     let failure = check_target(
         bare.root(),
         "App.New",
@@ -3205,12 +3410,24 @@ fn 落点四情形文案逐条对齐() {
         None,
         &with_parent,
     )
-    .expect_err("目录缺席应拒");
+    .expect_err("目录缺席且 create = false 应拒");
     assert_eq!(failure.kind, EditErrorKind::TargetInvalid);
+    assert_eq!(failure.kind.criterion(), "落点非法", "判据句零改动");
     assert!(
-        failure.facts.contains("不存在") && failure.facts.contains("不代建目录"),
-        "{}",
+        failure.facts.contains("不存在")
+            && failure.facts.contains("create = true")
+            && failure.facts.contains("自动建出模型声明目录"),
+        "facts 点名目录缺席并指路 create = true：{}",
         failure.facts
+    );
+    assert!(
+        !failure.facts.contains("不代建目录"),
+        "旧串「不代建目录」绝迹：{}",
+        failure.facts
+    );
+    assert!(
+        !archi_graph_model_dir(bare.root()).exists(),
+        "拒时零落盘（目录未被建出）"
     );
 
     let failure = check_target(
@@ -3413,6 +3630,98 @@ fn edit零写盘零哈希拼装() {
             assert!(!source.contains(forbidden), "edit/ 内零 {forbidden}");
         }
     }
+}
+
+/// doc 注释正文（`//!` / `///` 前缀去掉后顺次拼接）——跨行断句的整句断言用。
+fn doc_text(source: &str) -> String {
+    source
+        .lines()
+        .filter_map(|line| {
+            let trimmed = line.trim_start();
+            trimmed
+                .strip_prefix("//!")
+                .or_else(|| trimmed.strip_prefix("///"))
+        })
+        .map(str::trim_start)
+        .collect::<Vec<_>>()
+        .join("")
+}
+
+/// 异常（源码锚）：旧串「不代建目录」在三层（`edit/mod.rs` 含 `check_target` 的 doc、
+/// `edit/messages.rs`、`lib.i.rs` 生成物）绝迹；新判据句与类型 doc 三层逐字同源
+/// （`Archi.schema.json` 一侧由 `lib_test.rs` 的契约同源用例对拍）。
+#[test]
+fn 旧串不代建目录绝迹且三层同源() {
+    let mod_source = include_str!("mod.rs");
+    let messages = include_str!("messages.rs");
+    let generated = include_str!("../lib.i.rs");
+    for (label, source) in [
+        ("edit/mod.rs", mod_source),
+        ("edit/messages.rs", messages),
+        ("lib.i.rs", generated),
+    ] {
+        assert!(
+            !source.contains("不代建目录"),
+            "{label} 零旧串「不代建目录」"
+        );
+    }
+
+    let criterion_text =
+        "落点非法（缺 `file` / 逃出模型声明目录一级 / 目录缺席且 `create = false` / 改既有元素落点）";
+    assert!(
+        doc_text(messages).contains(criterion_text),
+        "`TargetInvalid` doc 收窄为「目录缺席且 `create = false`」"
+    );
+    assert!(
+        generated.contains(&format!("/// {criterion_text}")),
+        "`lib.i.rs` 生成物与 `messages.rs` doc 同句"
+    );
+
+    let create_text = "新建文件的显式许可（目标文件缺席或模型声明目录缺席而给了 `file` 时必须为 `true`；目录缺席时写盘消费面建出目录）";
+    assert!(
+        doc_text(mod_source).contains(create_text),
+        "`ElementSpec.create` 字段 doc 补句（DD4）"
+    );
+    assert!(
+        generated.contains(&format!("/// {create_text}")),
+        "`lib.i.rs` 生成物的 `create` doc 同句"
+    );
+    assert!(
+        doc_text(mod_source)
+            .contains("模型声明目录缺席且 `create = true` ⇒ 放行（目录建出归写盘消费面）"),
+        "模块 doc「落点四情形」段补句"
+    );
+}
+
+/// 异常（源码锚）：`TargetPlan` 形状零变化（恰 `file` / `fresh` 两字段，零 `make_dir`），
+/// 写面路径零建目录调用（`create_dir_all` 在 `edit/mod.rs` 零命中）。
+#[test]
+fn TargetPlan形状零变化且写面零建目录() {
+    let source = include_str!("mod.rs");
+    let start = source
+        .find("struct TargetPlan {")
+        .expect("TargetPlan 声明在案");
+    let block = &source[start..];
+    let body = &block[..block.find("\n}").expect("TargetPlan 结构体闭合")];
+    let fields: Vec<&str> = body
+        .lines()
+        .skip(1)
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect();
+    assert_eq!(fields.len(), 2, "`TargetPlan` 恰两字段：{fields:?}");
+    assert!(
+        fields[0].starts_with("file:") && fields[1].starts_with("fresh:"),
+        "字段面仍是 `file` / `fresh`：{fields:?}"
+    );
+    assert!(
+        !body.contains("make_dir"),
+        "无 `make_dir` 字段（目录建出归写盘消费面）"
+    );
+    assert!(
+        !source.contains("create_dir_all"),
+        "`edit/mod.rs` 零 `create_dir_all` 调用（`archi` crate 零写盘）"
+    );
 }
 
 /// 正向（源码锚 + 编译期守卫）：crate 根 `edit` 出口含 12 个名字；本文件的 `use` 面

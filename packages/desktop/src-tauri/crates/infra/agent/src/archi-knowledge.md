@@ -42,6 +42,7 @@ TOML 答拓扑：谁在谁的里面、谁依赖谁。schema（唯一凭据）答
 
 ## 工具面
 全相位读四件：`archi_search` 发现 / `archi_detail` 定位与三资产 / `archi_resolve` 坐标（文件 / 目录 / 集合 → 元素、资产在盘、缺口、一跳）/ `archi_check` 判定（问题 + 位置 + 原因）；写两件：`archi_element` / `archi_relation`——参数面即字段清单，坏文本零落盘；MUST NOT 手拼 TOML。
+**冷启动**：无模型（模型声明目录为空）→ `archi_element(upsert, 单段 FQN, kind, file, create=true)` 声明第一个元素（首元素只能单段 FQN + 显式 `file`）。
 **探索顺序**：文件 / 目录 / 一把锚点 → `archi_resolve`；已知模块 → `archi_detail`；追依赖 / 影响面 → `archi_trace`；哪里违反判据 → `archi_check`；契约产物（起草 / 重生成）→ `archi_contract`。
 **读法**：接口看键名即定义，不必整读；文档正文必须整读，MUST NOT 用 grep / offset 拼凑。
 

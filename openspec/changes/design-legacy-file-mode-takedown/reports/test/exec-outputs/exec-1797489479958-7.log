@@ -1,0 +1,5 @@
+
+=== packages_desktop_src-tauri_rust (rust) · files=20 ===
+Found 6 mutants to test
+6 mutants tested in 25s: 6 unviable
+ WARN No mutants were viable: perhaps there is a problem with building in a scratch directory. Look in mutants.out/log/* for more information.

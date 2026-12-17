@@ -3085,7 +3085,8 @@ async fn 响应形状越根错透传且过同一收口() {
 // ---------------------------------------------------------------------------
 // 写作范围封闭与零第二份实现（源码锚）
 // ---------------------------------------------------------------------------
-/// 正向：`archi_tool.rs` 内零 `fs::write` / 零 `create_dir_all` / 零 `std::process`；生成臂只
+/// 正向：`archi_tool.rs` 内零 `fs::write` / 零 `std::process` / 零 `Command::new`（写盘消费面
+/// 唯一的建目录点 `create_dir_all` 及其位次由 `建目录锚唯一且位于保护闸与写盘之间` 守）；生成臂只
 /// 串接 `archi::workspace_render` → `ProtectRules::evaluate_target` → `writer.write` 三个既有
 /// 单点（零 TOML 拼接、零模型写回、零契约写入）。
 #[test]
@@ -3098,13 +3099,7 @@ fn 生成臂写作范围封闭源码锚() {
         .filter(|line| !line.trim_start().starts_with("//"))
         .collect::<Vec<_>>()
         .join("\n");
-    for forbidden in [
-        "fs::write",
-        "create_dir_all",
-        "std::process",
-        "std::fs::",
-        "Command::new",
-    ] {
+    for forbidden in ["fs::write", "std::process", "Command::new"] {
         assert!(
             !code.contains(forbidden),
             "执行体零写盘 / 零 spawn：`{forbidden}`"
@@ -4483,5 +4478,372 @@ async fn archi_check坏输入面透传诊断() {
     assert!(
         error.contains("ignore") && error.contains("第 1 条"),
         "Err 携具体条目：{error}"
+    );
+}
+
+// ===========================================================================
+// 批一 · 冷启动矩阵（模型声明目录缺席按 `create` 分叉）
+// ===========================================================================
+
+/// 正向（AC-3 / DD1 / DD2）：bare 根（无 `.dev-team`）+ 单段 FQN + 显式 `file` +
+/// `create = true` ⇒ 写盘消费面建出模型声明目录并落首个元素；盘上首行表头 + `[element.*]`
+/// + `kind`；响应 `created = true` / `changed` 含 `kind` / `hash` 与盘面哈希同值 /
+/// 三通道计数 `1 元素 / 0 关系`；`warnings` 不阻断（含 `docMissing` 与 `noPath`）。
+#[tokio::test]
+async fn 冷启动目录缺席create为真建目录并落盘() {
+    let dir = tempdir("cold-start-ok");
+    let context = with_protect(dir.path());
+    let payload = element_write(
+        &context,
+        json!({
+            "action": "upsert",
+            "element": "Backend",
+            "kind": "package",
+            "file": "01-backend.toml",
+            "create": true,
+        }),
+    )
+    .await;
+
+    let model_dir = foundation::layout::archi_graph_model_dir(dir.path());
+    assert!(model_dir.is_dir(), "模型声明目录被写盘消费面建出");
+    let file = model_dir.join("01-backend.toml");
+    assert!(file.is_file(), "首个元素落在显式 file");
+    let content = fs::read_to_string(&file).expect("读落盘文件失败");
+    assert_eq!(
+        content.lines().next(),
+        Some("# 01-backend（1 元素 / 0 关系）"),
+        "首行表头（stem + 写后计数）：{content}"
+    );
+    assert!(
+        (content.contains("[element.Backend]") || content.contains("[element.\"Backend\"]"))
+            && content.contains("kind = \"package\""),
+        "元素表与 kind 在盘上文本内：{content}"
+    );
+
+    assert_eq!(payload["element"], json!("Backend"), "元素回显");
+    assert_eq!(payload["created"], json!(true), "冷启动首个元素是新建");
+    assert_eq!(
+        payload["changed"],
+        json!(["kind"]),
+        "changed 覆盖给予的字段"
+    );
+    let hash = payload["hash"].as_str().expect("hash 为串");
+    assert!(hash.starts_with("sha256:"), "hash 形态：{hash}");
+    assert_eq!(
+        hash,
+        archi::drift::file_hash(&file),
+        "响应 hash 与盘面 file_hash 同值"
+    );
+
+    let kinds: Vec<&str> = payload["warnings"]
+        .as_array()
+        .expect("warnings 恒为数组（不阻断）")
+        .iter()
+        .map(|warning| warning["kind"].as_str().expect("kind 为串"))
+        .collect();
+    assert!(
+        kinds.contains(&"docMissing"),
+        "新建元素报 docMissing：{kinds:?}"
+    );
+    assert!(
+        kinds.contains(&"noPath"),
+        "package 空 path 报 noPath：{kinds:?}"
+    );
+
+    assert_eq!(
+        payload["counts"],
+        json!({ "elements": 1, "relations": 0 }),
+        "本文件计数"
+    );
+    assert_eq!(
+        payload["model"],
+        json!({ "elements": 1, "relations": 0 }),
+        "全模型计数"
+    );
+}
+
+/// 异常（AC-3 / delta 场景「模型声明目录缺席按 create 分叉」拒半）：bare 根上 `create`
+/// 省略（缺省 `false`）与显式 `false` 两形态 ⇒ 一律 `Err`：文案含「不存在」并指路
+/// `create = true`；目录未被建出，全量快照与调用前逐字节一致。
+#[tokio::test]
+async fn 冷启动create缺席或为假仍拒且零落盘() {
+    for (label, payload) in [
+        (
+            "省略 create",
+            json!({
+                "action": "upsert",
+                "element": "Backend",
+                "kind": "package",
+                "file": "01-backend.toml",
+            }),
+        ),
+        (
+            "create = false",
+            json!({
+                "action": "upsert",
+                "element": "Backend",
+                "kind": "package",
+                "file": "01-backend.toml",
+                "create": false,
+            }),
+        ),
+    ] {
+        let dir = tempdir("cold-start-no-create");
+        let context = with_protect(dir.path());
+        let before = snapshot(dir.path());
+
+        let error = context
+            .execute(ARCHI_ELEMENT_TOOL, &payload)
+            .await
+            .expect_err("模型声明目录缺席且无 create 必须拒");
+        assert!(
+            error.contains("不存在") && error.contains("create = true"),
+            "{label}：Err 点名目录缺席并指路 create = true：{error}"
+        );
+        assert!(
+            !foundation::layout::archi_graph_model_dir(dir.path()).exists(),
+            "{label}：拒时目录未被建出"
+        );
+        assert_eq!(snapshot(dir.path()), before, "{label}：零落盘");
+    }
+}
+
+/// 异常（AC-3）：`create = true` 不放宽既有形态约束——多段 FQN 无父 ⇒ `Err` 含
+/// 「祖先须显式声明」；单段 FQN 省略 `file` ⇒ `Err` 含「单段 FQN」与「必须给出 file」；
+/// 两例目录均未被建出。
+#[tokio::test]
+async fn 冷启动形态约束不变多段无父与单段缺file() {
+    let dir = tempdir("cold-start-shape");
+    let context = with_protect(dir.path());
+
+    let error = context
+        .execute(
+            ARCHI_ELEMENT_TOOL,
+            &json!({
+                "action": "upsert",
+                "element": "Backend.Core",
+                "kind": "module",
+                "file": "01-backend.toml",
+                "create": true,
+            }),
+        )
+        .await
+        .expect_err("多段 FQN 无父 ⇒ ParentMissing（不先报目录缺席）");
+    assert!(
+        error.contains("祖先须显式声明"),
+        "Err 点名父元素前置：{error}"
+    );
+
+    let error = context
+        .execute(
+            ARCHI_ELEMENT_TOOL,
+            &json!({
+                "action": "upsert",
+                "element": "Backend",
+                "kind": "package",
+                "create": true,
+            }),
+        )
+        .await
+        .expect_err("单段 FQN 省略 file ⇒ TargetInvalid");
+    assert!(
+        error.contains("单段 FQN") && error.contains("必须给出 file"),
+        "Err 逐字点名需给 file：{error}"
+    );
+
+    assert!(
+        !foundation::layout::archi_graph_model_dir(dir.path()).exists(),
+        "两例均零落盘（目录未被建出）"
+    );
+}
+
+/// 回归（AC-3）：模型声明目录在盘但为空（零 `*.toml`）⇒ 单段 FQN + `file` +
+/// `create = true` 照常 `Ok`、`created = true`、文件落盘；`warnings` 不拦截。
+#[tokio::test]
+async fn 冷启动空模型目录照常Ok() {
+    let dir = tempdir("cold-start-empty-dir");
+    let model_dir = foundation::layout::archi_graph_model_dir(dir.path());
+    fs::create_dir_all(&model_dir).expect("预建空的模型声明目录");
+    let context = with_protect(dir.path());
+
+    let payload = element_write(
+        &context,
+        json!({
+            "action": "upsert",
+            "element": "Backend",
+            "kind": "package",
+            "file": "01-backend.toml",
+            "create": true,
+        }),
+    )
+    .await;
+    assert_eq!(
+        payload["created"],
+        json!(true),
+        "空模型目录上的首个元素是新建"
+    );
+    assert!(
+        model_dir.join("01-backend.toml").is_file(),
+        "文件落盘（文件缺席且给了 create ⇒ 新建落点 Ok）"
+    );
+    assert!(
+        payload["warnings"].is_array(),
+        "warnings 恒在场且不拦截写入"
+    );
+}
+
+/// 异常（AC-2 / DD2）：建目录失败点名——模型声明目录位置被**普通文件**占位（跨平台确定的
+/// 失败构造）⇒ `Err` 文案为「目录创建失败（路径）：错误」，MUST NOT 退到「写入临时文件
+/// 失败」；盘上零临时文件残留。
+#[tokio::test]
+async fn 建目录失败文案点名且不落为写入临时文件失败() {
+    let dir = tempdir("cold-start-mkdir-fail");
+    let model_dir = foundation::layout::archi_graph_model_dir(dir.path());
+    fs::create_dir_all(model_dir.parent().expect("模型声明目录有父")).expect("建父目录失败");
+    fs::write(&model_dir, "占位普通文件").expect("占位落盘失败");
+    let context = with_protect(dir.path());
+    let before = snapshot(dir.path());
+
+    let error = context
+        .execute(
+            ARCHI_ELEMENT_TOOL,
+            &json!({
+                "action": "upsert",
+                "element": "Backend",
+                "kind": "package",
+                "file": "01-backend.toml",
+                "create": true,
+            }),
+        )
+        .await
+        .expect_err("模型声明目录被普通文件占位 ⇒ create_dir_all 必失败");
+    let model_dir_text = model_dir.display().to_string();
+    assert!(
+        error.contains("目录创建失败（")
+            && error.contains(&model_dir_text)
+            && error.contains("）："),
+        "Err 逐字点名建目录失败与路径：{error}"
+    );
+    assert!(
+        !error.contains("写入临时文件失败"),
+        "MUST NOT 退到写入临时文件失败：{error}"
+    );
+    assert_eq!(snapshot(dir.path()), before, "零临时文件残留");
+}
+
+/// 异常（AC-4）：保护闸判定**先于**建目录——目录缺席根 + 用户规则命中
+/// `…/graph/model/**` ⇒ `Err` 为既有族拒串（含规则 reason、占位已替换），且目录未被建出。
+#[tokio::test]
+async fn 保护闸判定先于建目录() {
+    let dir = tempdir("cold-start-protect-first");
+    write_user_rules(
+        dir.path(),
+        &[(
+            ".dev-team/architecture/graph/model/**",
+            "架构模型只经写工具",
+        )],
+    );
+    let context = with_protect(dir.path());
+    let before = snapshot(dir.path());
+
+    let error = context
+        .execute(
+            ARCHI_ELEMENT_TOOL,
+            &json!({
+                "action": "upsert",
+                "element": "Backend",
+                "kind": "package",
+                "file": "01-backend.toml",
+                "create": true,
+            }),
+        )
+        .await
+        .expect_err("命中用户规则必须拒写");
+    assert!(
+        error.contains("架构模型只经写工具") && !error.contains("%s") && !error.contains("%t"),
+        "既有族拒串且占位已替换：{error}"
+    );
+    assert!(
+        !foundation::layout::archi_graph_model_dir(dir.path()).exists(),
+        "保护闸先于建目录 ⇒ 目录未被建出"
+    );
+    assert_eq!(snapshot(dir.path()), before, "拒写零落盘（零副作用）");
+}
+
+/// 修改（AC-6 / DD4）：`mount::lookup(ARCHI_ELEMENT_TOOL)` 的 `file` / `create` 描述末尾/// 各补「；模型声明目录不存在时也自动建出（冷启动首个元素）」，前缀逐字保留；两参数
+/// `type`（`string` / `boolean`）与 `file` 的 `maxLength` 零变化。
+#[test]
+fn archi_element两参数描述补冷启动句() {
+    let definition =
+        crate::sdk::mount::lookup(ARCHI_ELEMENT_TOOL).expect("`archi_element` 定义在案");
+    let properties = definition.parameters["properties"]
+        .as_object()
+        .expect("properties 为对象");
+    let suffix = "；模型声明目录不存在时也自动建出（冷启动首个元素）";
+
+    let file = &properties["file"];
+    assert_eq!(
+        file["description"],
+        json!(format!(
+            "新建落点（模型声明目录一级 *.toml）：省略 = 落父元素所在文件；既有元素只允许同值（迁文件属独立语义）{suffix}"
+        )),
+        "`file` 描述前缀逐字保留 + 末尾补冷启动句"
+    );
+    assert_eq!(file["type"], json!("string"), "`file` 类型零变化");
+    assert_eq!(
+        file["maxLength"],
+        json!(WRITE_LIMITS.file),
+        "`file` 的 maxLength 零变化"
+    );
+
+    let create = &properties["create"];
+    assert_eq!(
+        create["description"],
+        json!(format!(
+            "新建文件需显式许可：file 指向的文件不存在且无 create 即 Err；缺省 false{suffix}"
+        )),
+        "`create` 描述前缀逐字保留 + 末尾补冷启动句"
+    );
+    assert_eq!(create["type"], json!("boolean"), "`create` 类型零变化");
+    assert!(
+        create.get("maxLength").is_none(),
+        "`create` 仍无 maxLength（布尔位）"
+    );
+}
+
+/// 异常（AC-2 / DD1 · 源码锚）：`sdk/archi_tool.rs` 的 `create_dir_all` 恰一处，位次固定
+/// 在 `commit` 内的 `evaluate_target` 之后、`write_atomic` 之前（拒写零副作用 + 建目录只
+/// 到父目录一级）；`sdk/atomic.rs` 零建目录（「父目录缺失即 Err」语义不变）。
+#[test]
+fn 建目录锚唯一且位于保护闸与写盘之间() {
+    let source = include_str!("archi_tool.rs");
+    assert_eq!(
+        source.matches("create_dir_all").count(),
+        1,
+        "`sdk/archi_tool.rs` 的 `create_dir_all` 恰一处"
+    );
+    let commit = source
+        .find("fn commit(&self, tool: &str, outcome: &WriteOutcome)")
+        .expect("`commit` 在案");
+    let body = &source[commit..];
+    let guard = body
+        .find("evaluate_target")
+        .expect("保护闸判定在 `commit` 内");
+    let mkdir = body.find("create_dir_all").expect("建目录在 `commit` 内");
+    let write = body.find("write_atomic").expect("落盘单点在 `commit` 内");
+    assert!(
+        guard < mkdir && mkdir < write,
+        "位次恒为 保护闸 → 建目录 → 落盘（{guard} / {mkdir} / {write}）"
+    );
+    assert!(
+        source.contains("目录创建失败（{}）：{error}"),
+        "建目录失败文案单点在场（DD2）"
+    );
+
+    let atomic = include_str!("atomic.rs");
+    assert!(
+        !atomic.contains("create_dir_all"),
+        "`sdk/atomic.rs` 零建目录（父目录缺失即 Err 零改动）"
     );
 }

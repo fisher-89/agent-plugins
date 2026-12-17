@@ -3611,7 +3611,7 @@
         },
         {
           "const": "TargetInvalid",
-          "description": "落点非法（缺 `file` / 逃出模型声明目录一级 / 目录缺席 / 改既有元素落点）"
+          "description": "落点非法（缺 `file` / 逃出模型声明目录一级 / 目录缺席且 `create = false` / 改既有元素落点）"
         },
         {
           "const": "ElementKindMissing",
@@ -3886,7 +3886,7 @@
         },
         "create": {
           "type": "boolean",
-          "description": "新建文件的显式许可（目标文件缺席而给了 `file` 时必须为 `true`）"
+          "description": "新建文件的显式许可（目标文件缺席或模型声明目录缺席而给了 `file` 时必须为 `true`；目录缺席时写盘消费面建出目录）"
         },
         "expect": {
           "type": [

@@ -1,0 +1,349 @@
+{
+  "outcomes": [
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/infra/agent/src/sdk/archi_tool.rs:544:9: replace ArchiContext::commit -> Result<(), String> with Ok(())",
+          "package": "agent-runtime",
+          "file": "crates/infra/agent/src/sdk/archi_tool.rs",
+          "function": {
+            "function_name": "ArchiContext::commit",
+            "return_type": "-> Result<(), String>",
+            "span": {
+              "start": {
+                "line": 541,
+                "column": 5
+              },
+              "end": {
+                "line": 555,
+                "column": 6
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 544,
+              "column": 9
+            },
+            "end": {
+              "line": 554,
+              "column": 74
+            }
+          },
+          "replacement": "Ok(())",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/crates__infra__agent__src__sdk__archi_tool.rs_line_544_col_9.log",
+      "diff_path": "diff/crates__infra__agent__src__sdk__archi_tool.rs_line_544_col_9.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 17.7225256,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=agent-runtime@0.1.0"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/core/archi/src/edit/mod.rs:1680:22: replace && with || in check_target",
+          "package": "archi",
+          "file": "crates/core/archi/src/edit/mod.rs",
+          "function": {
+            "function_name": "check_target",
+            "return_type": "-> Result<TargetPlan, EditError>",
+            "span": {
+              "start": {
+                "line": 1614,
+                "column": 1
+              },
+              "end": {
+                "line": 1698,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 1680,
+              "column": 22
+            },
+            "end": {
+              "line": 1680,
+              "column": 24
+            }
+          },
+          "replacement": "||",
+          "genre": "BinaryOperator"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/crates__core__archi__src__edit__mod.rs_line_1680_col_22.log",
+      "diff_path": "diff/crates__core__archi__src__edit__mod.rs_line_1680_col_22.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 17.5152323,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=archi@0.1.0"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/core/archi/src/edit/mod.rs:1630:5: replace check_target -> Result<TargetPlan, EditError> with Ok(Default::default())",
+          "package": "archi",
+          "file": "crates/core/archi/src/edit/mod.rs",
+          "function": {
+            "function_name": "check_target",
+            "return_type": "-> Result<TargetPlan, EditError>",
+            "span": {
+              "start": {
+                "line": 1614,
+                "column": 1
+              },
+              "end": {
+                "line": 1698,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 1630,
+              "column": 5
+            },
+            "end": {
+              "line": 1697,
+              "column": 41
+            }
+          },
+          "replacement": "Ok(Default::default())",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/crates__core__archi__src__edit__mod.rs_line_1630_col_5.log",
+      "diff_path": "diff/crates__core__archi__src__edit__mod.rs_line_1630_col_5.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 17.755962,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=archi@0.1.0"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/core/archi/src/edit/mod.rs:1680:8: delete ! in check_target",
+          "package": "archi",
+          "file": "crates/core/archi/src/edit/mod.rs",
+          "function": {
+            "function_name": "check_target",
+            "return_type": "-> Result<TargetPlan, EditError>",
+            "span": {
+              "start": {
+                "line": 1614,
+                "column": 1
+              },
+              "end": {
+                "line": 1698,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 1680,
+              "column": 8
+            },
+            "end": {
+              "line": 1680,
+              "column": 9
+            }
+          },
+          "replacement": "",
+          "genre": "UnaryOperator"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/crates__core__archi__src__edit__mod.rs_line_1680_col_8.log",
+      "diff_path": "diff/crates__core__archi__src__edit__mod.rs_line_1680_col_8.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 6.678191,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=archi@0.1.0"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/core/archi/src/edit/mod.rs:1680:25: delete ! in check_target",
+          "package": "archi",
+          "file": "crates/core/archi/src/edit/mod.rs",
+          "function": {
+            "function_name": "check_target",
+            "return_type": "-> Result<TargetPlan, EditError>",
+            "span": {
+              "start": {
+                "line": 1614,
+                "column": 1
+              },
+              "end": {
+                "line": 1698,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 1680,
+              "column": 25
+            },
+            "end": {
+              "line": 1680,
+              "column": 26
+            }
+          },
+          "replacement": "",
+          "genre": "UnaryOperator"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/crates__core__archi__src__edit__mod.rs_line_1680_col_25.log",
+      "diff_path": "diff/crates__core__archi__src__edit__mod.rs_line_1680_col_25.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 6.4304951,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=archi@0.1.0"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/infra/agent/src/sdk/mount.rs:468:5: replace archi_element_definition -> ToolDefinition with Default::default()",
+          "package": "agent-runtime",
+          "file": "crates/infra/agent/src/sdk/mount.rs",
+          "function": {
+            "function_name": "archi_element_definition",
+            "return_type": "-> ToolDefinition",
+            "span": {
+              "start": {
+                "line": 461,
+                "column": 1
+              },
+              "end": {
+                "line": 589,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 468,
+              "column": 5
+            },
+            "end": {
+              "line": 588,
+              "column": 6
+            }
+          },
+          "replacement": "Default::default()",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/crates__infra__agent__src__sdk__mount.rs_line_468_col_5.log",
+      "diff_path": "diff/crates__infra__agent__src__sdk__mount.rs_line_468_col_5.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 24.2653108,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=agent-runtime@0.1.0"
+          ]
+        }
+      ]
+    }
+  ],
+  "total_mutants": 6,
+  "missed": 0,
+  "caught": 0,
+  "timeout": 0,
+  "unviable": 6,
+  "success": 0,
+  "start_time": "2026-12-17T06:38:01.1280105Z",
+  "end_time": "2026-12-17T06:38:27.1271712Z",
+  "cargo_mutants_version": "27.1.0"
+}
