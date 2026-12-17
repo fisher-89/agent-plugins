@@ -17,8 +17,14 @@ tauri-action 发布到
 
 两个平台共用一份版本号(权威是 `packages/desktop/package.json`)与一把 minisign
 更新签名密钥:Tauri updater 内置的 minisign 签名校验不可关闭,使用下方本地密钥对。
-macOS 侧不配置任何 Apple 签名(`APPLE_*`)secret——mac 版无 OS 级代码签名,Apple
-Silicon 二进制带链接器 ad-hoc 签名,可运行(首次打开需右键放行,见下)。
+macOS 侧不配置任何 Apple 签名(`APPLE_*`)secret——无 Apple 开发者账号,不做 Apple
+Developer ID 签名与公证。为避开 Gatekeeper 对「未封签 bundle」误报「已损坏」,
+`tauri.conf.json` 配置 `bundle.macOS.signingIdentity: "-"`(ad-hoc 身份,无证书、
+无 `APPLE_*` secret),由 tauri-bundler 对 `.app` 整包执行 `codesign`(生成
+`_CodeSignature/CodeResources`,签名标识与 bundle id 对齐);`hardenedRuntime: false`
+(ad-hoc 签名下不启用)。dmg 本身不做签名(tauri-bundler 跳过 `-` 身份的自签)。
+系统因此把安装包识别为「未验证开发者」而非「已损坏」,首次打开需按「macOS 安装
+与升级」放行。
 
 ## 一次性准备(已完成则跳过)
 
@@ -131,11 +137,17 @@ pnpm -C packages/desktop run build:prod
 ## macOS 安装与升级
 
 - **首次安装**:从 Releases 下载 `dev-team_X.Y.Z_aarch64.dmg` → 打开并把 App
-  拖进「应用程序」→ 双击启动会被 Gatekeeper 拦下(「无法打开,因为 Apple 无法
-  检查其是否包含恶意软件」)→ 在访达中 **右键 App 图标 → 「打开」→ 再点「打开」**
-  放行,之后正常双击启动即可。
-  原因:团队无 Apple 开发者账号,mac 版不做 OS 级签名与公证——这是预期行为,
-  不是构建故障。
+  拖进「应用程序」→ 双击启动会被 Gatekeeper 拦下(`signingIdentity: "-"` 的
+  ad-hoc 签名不是 Developer ID,未经 Apple 公证,提示「无法验证开发者」/
+  「Apple 无法检查其是否包含恶意软件」)→ 放行:macOS 15 之前可在访达中
+  **右键 App 图标 → 「打开」→ 再点「打开」**;macOS 15 (Sequoia) 起右键「打开」
+  不再提供绕过路径,改到 **系统设置 → 隐私与安全性 → 底部「已阻止
+  dev-team」→ 「仍要打开」**。放行一次后即可双击启动。
+  若弹窗显示「dev-team 已损坏,你应该将它移到废纸篓」而非「未验证开发者」,
+  通常是安装包仍带隔离属性或系统缓存了旧版未封签状态,执行
+  `xattr -cr /Applications/dev-team.app` 后重开即可。
+  原因:团队无 Apple 开发者账号,mac 版不做 Developer ID 签名与公证——这是预期
+  行为,不是构建故障。
 - **升级**:权威路径 = 手动下载新版 dmg,退出应用后覆盖安装。
   应用内更新对 mac 是「尽力而为、不承诺」:启动检查若有新版本会显示入口,但 mac
   更新路径未纳入验收,失败静默;不要把应用内更新当作 mac 的升级依据。
@@ -162,5 +174,6 @@ pnpm -C packages/desktop run build:prod
   `DEV_TEAM_DATA_ROOT`,MUST NOT 复用人工 dev 根(第二个进程会在 redb 文件锁上
   fail fast,形似应用故障的假红)。
 - 首次从网页下载安装会有 SmartScreen 警告(Windows,无 Authenticode 的预期行为);
-  mac 侧对应的是上面的 Gatekeeper 右键放行。应用内自动更新不经过浏览器,无此提示。
+  mac 侧对应的是上面的 Gatekeeper 放行(ad-hoc 签名,无 Developer ID)。应用内自动
+  更新不经过浏览器,无此提示。
 - 密钥生成与 secrets 配置详见上节;私钥遗失 = 更新通道报废。

@@ -5,8 +5,9 @@
 # 各腿捕获自身的 latest.json 为工件) → finalize(合并双平台 latest.json 后上传权威版本)。
 # tag 必须前移到 build 之前:matrix 双腿并行,若各自带 tagName 创建 release 会竞态。
 # 依赖 secret:TAURI_SIGNING_PRIVATE_KEY(密码 secret 无需创建,缺失时解析为空串即空密码)。
-# macOS 腿不配任何代码签名 secret:mac 版无 OS 级签名,aarch64 二进制带链接器
-# ad-hoc 签名,可运行(首次打开需右键放行,见 RELEASE.md)。
+# macOS 腿不配任何代码签名 secret:无 Apple 开发者账号、无 Developer ID 签名与公证;
+# 签名身份由 tauri.conf.json 的 bundle.macOS.signingIdentity:"-" 提供(ad-hoc 整包
+# codesign),首开放行说明见 RELEASE.md。
 # 注意:检测与发布必须在同一 workflow——GITHUB_TOKEN 推的 tag 不触发其他 workflow。
 name: desktop-release
 

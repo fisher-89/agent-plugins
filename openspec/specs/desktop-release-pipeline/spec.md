@@ -87,17 +87,17 @@ build matrix SHALL 产出双平台应用：
 
 ### Requirement: 更新工件与签名
 
-更新链路签名 SHALL 保持：Windows 腿以 `TAURI_SIGNING_PRIVATE_KEY`（空密码，`TAURI_SIGNING_PRIVATE_KEY_PASSWORD` 定义为空）对 NSIS 安装包做 minisign 签名（pubkey 编译进应用，`tauri.conf.json` `plugins.updater.pubkey` 不变）。macOS 腿 SHALL NOT 配置任何 `APPLE_*` 签名环境变量：mac 版无 OS 级代码签名（Apple Silicon 二进制天然带链接器 ad-hoc 签名，可运行）；mac updater 工件（`.app.tar.gz` + `.sig`）SHALL 照常产出（仅无 OS 级签名），若 tauri 对无签名 env 的 mac updater 报错，按实现期验证结果调整（不改变「无 Apple 账号、无 OS 级签名」的前提）。
+更新链路签名 SHALL 保持：Windows 腿以 `TAURI_SIGNING_PRIVATE_KEY`（空密码，`TAURI_SIGNING_PRIVATE_KEY_PASSWORD` 定义为空）对 NSIS 安装包做 minisign 签名（pubkey 编译进应用，`tauri.conf.json` `plugins.updater.pubkey` 不变）。macOS 腿 SHALL NOT 配置任何 `APPLE_*` 签名环境变量，也 MUST NOT 引入 `APPLE_CERTIFICATE` / `APPLE_ID` / `APPLE_API_KEY` 等 Apple 开发者账号 secret：mac 版无 Apple Developer ID 签名与公证。macOS 侧的代码签名 SHALL 为 ad-hoc：`tauri.conf.json` 的 `bundle.macOS.signingIdentity` SHALL 为 `"-"`、`bundle.macOS.hardenedRuntime` SHALL 为 `false`（ad-hoc 签名下不启用 hardened runtime）；tauri-bundler 以该身份对 `.app` 整包执行 `codesign`（产出 `_CodeSignature/CodeResources`，签名标识与 bundle id 对齐），MUST NOT 仅依赖主二进制自带的链接器 ad-hoc 签名；dmg 本身不打签名（tauri-bundler 跳过 `-` 身份的自签）。mac updater 工件（`.app.tar.gz` + `.sig`）SHALL 照常产出。
 
 #### Scenario: Windows 签名不变
 
 - **WHEN** Windows 腿构建
 - **THEN** 以 `TAURI_SIGNING_PRIVATE_KEY` 签名，`latest.json` 的 `windows-x86_64` 条目 signature 由同一 pubkey 校验通过（与现状同形态）
 
-#### Scenario: mac 无 OS 级签名产出
+#### Scenario: mac ad-hoc 整包签名产出
 
 - **WHEN** macOS 腿在无任何 `APPLE_*` env 下构建
-- **THEN** dmg 与 updater 工件（`.app.tar.gz` + `.sig`）产出，二进制带链接器 ad-hoc 签名可运行；不引入 `APPLE_*` secrets
+- **THEN** `.app` 经 `signingIdentity: "-"` 整包 codesign（`Contents/_CodeSignature/CodeResources` 在场、`codesign -dv` 显示 adhoc 且 identifier 为 `dev.wps.dev-team`）；dmg 与 updater 工件（`.app.tar.gz` + `.sig`）产出；不引入 `APPLE_*` secrets
 
 ### Requirement: 图标成套
 
@@ -115,12 +115,12 @@ build matrix SHALL 产出双平台应用：
 
 ### Requirement: RELEASE.md 双平台文档
 
-RELEASE.md SHALL 更新为双平台分发说明：mac 首次安装 SHALL 记录 Gatekeeper 右键打开（无 OS 级签名的预期行为）；mac 权威升级路径 SHALL 为手动下载 dmg（updater 尽力而为、不承诺自动更新）。Windows 更新链路说明（minisign 校验 / NSIS `/UPDATE` 静默安装 / 密钥管理）SHALL 保持。
+RELEASE.md SHALL 更新为双平台分发说明：mac 首次安装 SHALL 记录 Gatekeeper 对 ad-hoc 签名（无 Developer ID、未公证）的放行步骤——macOS 15 之前右键打开，macOS 15 (Sequoia) 起走「系统设置 → 隐私与安全性 → 仍要打开」，并记录「已损坏」弹窗的 `xattr -cr` 处置；mac 权威升级路径 SHALL 为手动下载 dmg（updater 尽力而为、不承诺自动更新）。Windows 更新链路说明（minisign 校验 / NSIS `/UPDATE` 静默安装 / 密钥管理）SHALL 保持。
 
 #### Scenario: mac 安装与升级说明在案
 
 - **WHEN** 查阅 RELEASE.md
-- **THEN** 含 mac 首次安装右键打开说明与手动升级路径；Windows 更新链路说明未丢失
+- **THEN** 含 mac 首次安装的 Gatekeeper 放行说明（含 macOS 15 系统设置路径与「已损坏」的 `xattr -cr` 处置）与手动升级路径；Windows 更新链路说明未丢失
 
 ### Requirement: 版本交付
 
