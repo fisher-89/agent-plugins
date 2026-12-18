@@ -5342,3 +5342,216 @@ fn 薄概览入口删除而薄条目保留() {
         "has_path 字段仍逐条投影"
     );
 }
+
+// ---------------------------------------------------------------------------
+// 接口面一跳再导出别名（`reexportedAs`）与 op 收集扩面（DD11 / AC-6 / AC-8）
+// ---------------------------------------------------------------------------
+
+/// 祖先再导出夹具根：`App.Core.Orchestration` 的接口定义里 `properties.ask_validate`
+/// 指向子元素 `App.Core.Orchestration.Ask` 的 op `validate`。
+fn reexport_dir(tag: &str) -> TempDir {
+    let temp = TempDir::new(tag);
+    temp.write_model(
+        "01-reexport.toml",
+        concat!(
+            "[element.\"App\"]\n",
+            "kind = \"package\"\n",
+            "\n",
+            "[element.\"App.Core\"]\n",
+            "kind = \"package\"\n",
+            "\n",
+            "[element.\"App.Core.Orchestration\"]\n",
+            "kind = \"module\"\n",
+            "path = [\"src/orchestration/\"]\n",
+            "\n",
+            "[element.\"App.Core.Orchestration.Ask\"]\n",
+            "kind = \"module\"\n",
+            "path = [\"src/orchestration/ask/\"]\n",
+        ),
+    );
+    temp.write("src/orchestration/src/lib.rs", "pub fn f() {}\n");
+    temp.write("src/orchestration/ask/src/lib.rs", "pub fn g() {}\n");
+    write_interface(
+        &temp,
+        "App.Core.Orchestration",
+        "",
+        "\"ask_validate\": {\"$ref\": \"./Orchestration/Ask.schema.json#/properties/validate\"}",
+    );
+    // 子元素自身的接口定义也在盘：`present = false` 时 `reexportedAs` 按 DD11 恒空数组，
+    // 正例因此必须先让被查询元素的接口文件在盘
+    write_interface(
+        &temp,
+        "App.Core.Orchestration.Ask",
+        "\"AskQuestion\": {\"type\": \"object\", \"properties\": {}}",
+        concat!(
+            "\"validate\": {\"x-function\": {\"params\": [], \"returns\": {\"type\": \"string\"}}}, ",
+            "\"AskQuestion\": {\"$ref\": \"#/$defs/AskQuestion\"}"
+        ),
+    );
+    temp
+}
+
+/// 正向（AC-6 / AC-8）：`ops` 收集口径扩到「带 `x-function` 的键 ∨ op reexport 键」——
+/// 两类键同列，`classes` / `types` / `reexports` / `categories` 逐字不变。
+#[test]
+fn 接口资产ops收集含op_reexport键() {
+    let temp = asset_dir("assets-ops-reexport");
+    write_interface(
+        &temp,
+        "App.Auth",
+        "\"Local\": {\"type\": \"object\", \"properties\": {}}",
+        concat!(
+            "\"parse\": {\"x-function\": {\"params\": []}}, ",
+            "\"ask_validate\": {\"$ref\": \"./Orchestration/Ask.schema.json#/properties/validate\"}, ",
+            "\"Local\": {\"$ref\": \"#/$defs/Local\"}"
+        ),
+    );
+    let detail = dto::module_detail(temp.root(), "App.Auth").expect("Ok");
+    let interface = &detail.assets.interface;
+    assert!(
+        interface.ops.contains(&"parse".to_owned())
+            && interface.ops.contains(&"ask_validate".to_owned()),
+        "op reexport 键与 `x-function` 键同列进 `ops`：{:?}",
+        interface.ops
+    );
+    assert_eq!(
+        interface.types,
+        vec!["Local".to_owned()],
+        "`types` 只认 `$defs` 键（逐字不变）"
+    );
+    assert!(interface.classes.is_empty(), "`classes` 逐字不变");
+    assert!(interface.reexports.is_empty(), "`reexports` 逐字不变");
+    assert_eq!(
+        interface.categories.get("object"),
+        Some(&1),
+        "`categories` 形状分布逐字不变：{:?}",
+        interface.categories
+    );
+    assert!(
+        interface.abstract_note.contains("操作"),
+        "判读把 op reexport 键计入操作面：{}",
+        interface.abstract_note
+    );
+}
+
+/// 正向（AC-6）：`reexported_as` 经 `reexport_aliases_of` 按父链一跳填充——子元素
+/// `App.Core.Orchestration.Ask` 的详情带出祖先 `App.Core.Orchestration` 的别名。
+#[test]
+fn 接口资产reexported_as经父链填充() {
+    let temp = reexport_dir("reexport-fill");
+    let detail = dto::module_detail(temp.root(), "App.Core.Orchestration.Ask").expect("Ok");
+    assert_eq!(
+        detail.assets.interface.reexported_as,
+        vec![crate::dto::ArchiReexportAlias {
+            name: "validate".to_owned(),
+            element: "App.Core.Orchestration".to_owned(),
+            alias: "ask_validate".to_owned(),
+        }],
+        "祖先 op 指针一跳别名进 `reexportedAs`"
+    );
+}
+
+/// 边界（AC-6）：`reexported_as` 空数组四形态——`present = false` / 文件读取失败（坏
+/// UTF-8）/ JSON 坏 / 无别名 ⇒ 空数组（不省略字段、不出 `null`）。
+#[test]
+fn 接口资产reexported_as空数组四形态() {
+    // ① `present = false`（接口文件不在盘）
+    let absent = asset_dir("reexport-absent");
+    let detail = dto::module_detail(absent.root(), "App.Auth").expect("Ok");
+    assert!(!detail.assets.interface.present, "接口不在盘");
+    assert!(
+        detail.assets.interface.reexported_as.is_empty(),
+        "不在盘 ⇒ 空数组"
+    );
+    let value = serde_json::to_value(&detail).expect("序列化成功");
+    assert_eq!(
+        value["assets"]["interface"]["reexportedAs"],
+        json!([]),
+        "字段不省略、不出 `null`"
+    );
+
+    // ② 文件读取失败（非 UTF-8 字节）
+    let unreadable = asset_dir("reexport-unreadable");
+    let path = paths::schema_path(unreadable.root(), "App.Auth").expect("合法 FQN");
+    fs::create_dir_all(path.parent().expect("父目录")).expect("建目录失败");
+    fs::write(&path, [0xffu8, 0xfe, 0x00]).expect("写非法字节失败");
+    let detail = dto::module_detail(unreadable.root(), "App.Auth").expect("读失败不致命");
+    assert!(
+        detail.assets.interface.reexported_as.is_empty(),
+        "读取失败 ⇒ 空数组"
+    );
+
+    // ③ JSON 坏
+    let broken = asset_dir("reexport-broken-json");
+    write_interface(&broken, "App.Auth", "not-an-object", "");
+    let detail = dto::module_detail(broken.root(), "App.Auth").expect("坏 JSON 不致命");
+    assert!(
+        detail.assets.interface.reexported_as.is_empty(),
+        "坏 JSON ⇒ 空数组"
+    );
+
+    // ④ 无别名（祖先自身：无更上层再导出它的名字）
+    let no_alias = reexport_dir("reexport-no-alias");
+    let detail = dto::module_detail(no_alias.root(), "App.Core.Orchestration").expect("Ok");
+    assert!(
+        detail.assets.interface.reexported_as.is_empty(),
+        "无祖先再导出 ⇒ 空数组"
+    );
+}
+
+/// 正向（AC-8）：`ArchiReexportAlias` 形状与线名——三字段 `name` / `element` / `alias`，
+/// serde 往返逐字相等。
+#[test]
+fn ArchiReexportAlias形状与线名() {
+    let alias = crate::dto::ArchiReexportAlias {
+        name: "validate".to_owned(),
+        element: "App.Core.Orchestration".to_owned(),
+        alias: "ask_validate".to_owned(),
+    };
+    let value = serde_json::to_value(&alias).expect("序列化成功");
+    let keys: Vec<&str> = value
+        .as_object()
+        .expect("对象")
+        .keys()
+        .map(String::as_str)
+        .collect();
+    assert_eq!(
+        keys,
+        vec!["name", "element", "alias"],
+        "出线键名逐字（`rename_all = camelCase`：三字段皆单词）"
+    );
+    let round: crate::dto::ArchiReexportAlias =
+        serde_json::from_value(value).expect("反序列化成功");
+    assert_eq!(round, alias.clone(), "serde 往返逐字相等");
+}
+
+/// 正向（AC-8）：`module_detail.assets.interface` 十字段按声明序出线（`reexportedAs` 在
+/// `abstract` 之后）。
+#[test]
+fn 接口资产十字段按声明序出线() {
+    let temp = reexport_dir("reexport-ten-fields");
+    let detail = dto::module_detail(temp.root(), "App.Core.Orchestration").expect("Ok");
+    let value = serde_json::to_value(&detail).expect("序列化成功");
+    let keys: Vec<String> = value["assets"]["interface"]
+        .as_object()
+        .expect("接口资产段是对象")
+        .keys()
+        .cloned()
+        .collect();
+    assert_eq!(
+        keys,
+        vec![
+            "path",
+            "present",
+            "bytes",
+            "ops",
+            "classes",
+            "types",
+            "reexports",
+            "categories",
+            "abstract",
+            "reexportedAs"
+        ],
+        "接口资产十字段按声明序出线（`reexportedAs` 收尾在 `abstract` 之后）"
+    );
+}

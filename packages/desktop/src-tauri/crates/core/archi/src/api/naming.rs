@@ -14,7 +14,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::Value;
 
-use super::contract::{is_constructor, Contract, X_FUNCTION};
+use super::contract::{is_constructor, is_op_reexport, Contract, X_FUNCTION};
 use super::paths::is_rust_keyword;
 use super::ApiError;
 
@@ -75,7 +75,8 @@ pub(crate) fn verify_companions(contract: &Contract, schema: &Value) -> Result<(
     }
     if let Some(properties) = schema.get("properties").and_then(Value::as_object) {
         for (name, property) in properties {
-            if property.get(X_FUNCTION).is_none() {
+            // op reexport 键是 op 别名（占 `properties` 一侧），不进已声明类型名收集
+            if property.get(X_FUNCTION).is_none() && !is_op_reexport(property) {
                 declared.insert(name.clone());
             }
         }

@@ -613,11 +613,13 @@ pub struct ArchiTopologyAsset {
 
 /// 接口资产：`<叶段>.schema.json` 的键名摘要、形状分布与一句话判读（**零 content**）。
 ///
-/// 四个名字数组即定义：`ops` = 带 `x-function` 的 `properties` 键、`classes` = 带
+/// 四个名字数组即定义：`ops` = 带 `x-function` 的 `properties` 键 ∨ op reexport 键
+/// （`properties.<k>` 带外部 op 指针者，`is_op_reexport` 共享判据）、`classes` = 带
 /// `x-class` 的条目键（顶层内联与 `$defs` 两处）、`types` = `$defs` 本地定义键、
 /// `reexports` = 透传条目键（含 `$ref` 且其余键 ⊆ 注记集）。整读接口文件会灌爆上下文，
 /// 且键名已够定位。`categories` 是同一次 `$defs` 遍历内的形状分布（`reexport` / `class` /
-/// `enum` / `variant` / `scalar` / `object`，零值键可省）。
+/// `enum` / `variant` / `scalar` / `object`，零值键可省）。`reexportedAs` 是父链上的一跳
+/// 再导出别名（只扫本元素 FQN 的父链、不扫全仓、不做不动点）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ArchiInterfaceAsset {
@@ -627,7 +629,7 @@ pub struct ArchiInterfaceAsset {
     pub present: bool,
     /// 文件字节数（不在盘 ⇒ `0`）
     pub bytes: u64,
-    /// 操作键（`properties` 里带 `x-function` 的键）
+    /// 操作键（`properties` 里带 `x-function` 的键 ∨ op reexport 键——`properties.<k>` 带外部 op 指针者，共享 `is_op_reexport` 判据）
     pub ops: Vec<String>,
     /// class 键（带 `x-class` 的条目：顶层内联与 `$defs` 两处，去重、字典序）
     pub classes: Vec<String>,
@@ -640,6 +642,20 @@ pub struct ArchiInterfaceAsset {
     /// 一句话判读（`abstract` 是 Rust 保留字，故字段名带后缀、线格式由 `rename` 出线）
     #[serde(rename = "abstract")]
     pub abstract_note: String,
+    /// 一跳再导出别名（只扫本元素 FQN 的父链：祖先 schema 的 `properties.<alias>` op 指针或 `$defs.<alias>` 透传条目指向本元素；不扫全仓、不做不动点；`present = false` 时为空数组）
+    pub reexported_as: Vec<ArchiReexportAlias>,
+}
+
+/// 接口面的一跳再导出别名：本元素的名字被哪个祖先元素以何别名再导出。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ArchiReexportAlias {
+    /// 本元素内的名字（op 名或 `$defs` 名）
+    pub name: String,
+    /// 再导出方 FQN
+    pub element: String,
+    /// 再导出名
+    pub alias: String,
 }
 
 /// 文档资产：`<叶段>.md` 的段名与体量（**零正文**）。
@@ -695,7 +711,11 @@ fn topology_asset(element: &Element, neighborhood: &Neighborhood<'_>) -> ArchiTo
 /// **坏 JSON 不 `Err`**（D-9）：`archi_detail` 是定位 / 导航面，坏文件不能让 agent 连拓扑都
 /// 看不见——`present = true`、`bytes` 照实、三数组为空、`abstract` 指向 `archi_check` 的
 /// `apiWarnings`。报告面（`findings` / `drift`）仍 `ApiError` 停摆，不产半真报告。
-fn interface_asset(root: &Path, fqn: &str) -> ArchiInterfaceAsset {
+fn interface_asset(
+    root: &Path,
+    fqn: &str,
+    aliases: Vec<ArchiReexportAlias>,
+) -> ArchiInterfaceAsset {
     let path = crate::api::paths::schema_path(root, fqn);
     let present = path.as_ref().is_some_and(|path| path.is_file());
     let display = path.as_ref().map(|path| crate::api::display(root, path));
@@ -710,6 +730,7 @@ fn interface_asset(root: &Path, fqn: &str) -> ArchiInterfaceAsset {
             reexports: Vec::new(),
             categories: BTreeMap::new(),
             abstract_note: INTERFACE_ABSENT.to_owned(),
+            reexported_as: Vec::new(),
         };
     }
     let resolved = path.expect("present 已在上面判过");
@@ -727,6 +748,7 @@ fn interface_asset(root: &Path, fqn: &str) -> ArchiInterfaceAsset {
             reexports: Vec::new(),
             categories: BTreeMap::new(),
             abstract_note: INTERFACE_UNREADABLE.to_owned(),
+            reexported_as: Vec::new(),
         };
     };
     let Ok(schema) = serde_json::from_str::<serde_json::Value>(&source) else {
@@ -740,6 +762,7 @@ fn interface_asset(root: &Path, fqn: &str) -> ArchiInterfaceAsset {
             reexports: Vec::new(),
             categories: BTreeMap::new(),
             abstract_note: INTERFACE_UNREADABLE.to_owned(),
+            reexported_as: Vec::new(),
         };
     };
     let mut ops: Vec<String> = Vec::new();
@@ -749,7 +772,9 @@ fn interface_asset(root: &Path, fqn: &str) -> ArchiInterfaceAsset {
         .and_then(serde_json::Value::as_object)
     {
         for (name, property) in properties {
-            if property.get(crate::api::contract::X_FUNCTION).is_some() {
+            if property.get(crate::api::contract::X_FUNCTION).is_some()
+                || crate::api::contract::is_op_reexport(property)
+            {
                 ops.push(name.clone());
             } else if crate::api::contract::is_class_definition(property) {
                 classes.push(name.clone());
@@ -789,6 +814,7 @@ fn interface_asset(root: &Path, fqn: &str) -> ArchiInterfaceAsset {
         reexports,
         categories,
         abstract_note,
+        reexported_as: aliases,
     }
 }
 
@@ -1076,6 +1102,9 @@ pub fn module_detail(root: &Path, fqn: &str) -> Result<ArchiModuleDetail, String
     let neighborhood = loaded.graph.neighborhood(fqn);
     // 投影一次即够：接口状态与入口解析都吃同一份投影（跨元素唯一判据在装载期已断，不需全表）
     let current = to_element(element);
+    // 父链一跳再导出别名：只扫本元素 FQN 的前缀祖先（不扫全仓、不跑 `load_contracts`）
+    let elements: Vec<ArchiElement> = model.elements.iter().map(to_element).collect();
+    let aliases = crate::api::reexport_aliases_of(root, &elements, fqn);
     Ok(ArchiModuleDetail {
         element: current.clone(),
         depends_on: neighborhood
@@ -1110,7 +1139,7 @@ pub fn module_detail(root: &Path, fqn: &str) -> Result<ArchiModuleDetail, String
         // 三资产一次给全：拓扑取模型事实、接口读键名、文档读段名（各自 present 独立）
         assets: ArchiAssetSet {
             topology: topology_asset(element, &neighborhood),
-            interface: interface_asset(root, fqn),
+            interface: interface_asset(root, fqn, aliases),
             doc: doc_asset(root, fqn),
         },
         reading: READING.to_owned(),

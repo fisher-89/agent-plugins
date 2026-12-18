@@ -12,6 +12,7 @@ import {
   TabsList,
   TabsTrigger,
 } from '@/components/ui';
+import type { ArchiReexportAlias } from '@/types/generated/bindings';
 
 import { shortName } from '../../lib/fqn';
 import {
@@ -20,6 +21,7 @@ import {
   interfaceItemDetail,
   type InterfaceItemDetail,
   type NamedFunction,
+  resolveRefTarget,
 } from '../../lib/interface-detail';
 import { extractItemSnippet } from '../../lib/interface-snippet';
 import type { SurfaceItem, SurfaceItemKind } from '../../lib/surface-items';
@@ -221,10 +223,72 @@ function TypeAttributes({
   );
 }
 
-function ItemAttributes({ detail }: { detail: InterfaceItemDetail }): React.JSX.Element {
+/**
+ * op reexport 条目（`properties.<name> = { "$ref": "…/…schema.json#/properties/<op>" }`）：
+ * 顺 `$ref` 读目标 schema 的 `x-function` 渲染真签名 + 一行 `透传自 <target>`；读不到 /
+ * 解析不出 / 条目缺失 ⇒ 降级为 `透传引用 <target>`（不空白、不崩溃）。
+ */
+function FunctionRefAttributes({
+  detail,
+  root,
+  schemaPath,
+}: {
+  detail: Extract<InterfaceItemDetail, { kind: 'function-ref' }>;
+  root: string | null;
+  schemaPath: string | null;
+}): React.JSX.Element {
+  const target = useMemo(
+    () => (schemaPath === null ? null : resolveRefTarget(schemaPath, detail.target)),
+    [schemaPath, detail.target],
+  );
+  const file = useFileText(root, target?.path ?? null);
+  const fn = useMemo(() => {
+    if (target === null || file.content === null) return null;
+    try {
+      const parsed: unknown = JSON.parse(file.content);
+      const entry = interfaceItemDetail(parsed, 'function', target.op);
+      if (entry === null || entry.kind !== 'function') return null;
+      return entry.function;
+    } catch {
+      return null;
+    }
+  }, [target, file.content]);
+  return (
+    <div className="flex flex-col gap-1" data-testid="archi-api-drawer-function-ref">
+      {file.loading && <Placeholder text="读取中" testId="archi-api-drawer-loading" />}
+      {fn !== null && (
+        <>
+          <FunctionBlock fn={fn} name={null} testId="archi-api-drawer-op" />
+          <div className="wrap-break-word font-mono text-[11px] text-muted-foreground">
+            透传自 {detail.target}
+          </div>
+        </>
+      )}
+      {file.error !== null && <ErrorBlock text={file.error} />}
+      {!file.loading && fn === null && (
+        <div className="wrap-break-word font-mono text-xs" data-testid="archi-api-drawer-reexport">
+          透传引用 {detail.target}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ItemAttributes({
+  detail,
+  root,
+  schemaPath,
+}: {
+  detail: InterfaceItemDetail;
+  root: string | null;
+  schemaPath: string | null;
+}): React.JSX.Element {
   if (detail.kind === 'class') return <ClassAttributes detail={detail} />;
   if (detail.kind === 'function') {
     return <FunctionBlock fn={detail.function} name={null} testId="archi-api-drawer-op" />;
+  }
+  if (detail.kind === 'function-ref') {
+    return <FunctionRefAttributes detail={detail} root={root} schemaPath={schemaPath} />;
   }
   if (detail.kind === 'type') return <TypeAttributes detail={detail} />;
   return (
@@ -266,7 +330,9 @@ function AttributesPanel({
       {detail === null && (
         <Placeholder text="接口定义中无该条目" testId="archi-api-drawer-missing" />
       )}
-      {detail !== undefined && detail !== null && <ItemAttributes detail={detail} />}
+      {detail !== undefined && detail !== null && (
+        <ItemAttributes detail={detail} root={root} schemaPath={schemaPath} />
+      )}
     </div>
   );
 }
@@ -310,13 +376,33 @@ function SnippetPanel({
 function DependenciesPanel({
   item,
   fqn,
+  reexportedAs,
   onFocus,
 }: {
   item: SurfaceItem;
   fqn: string;
+  reexportedAs: ArchiReexportAlias[];
   onFocus: (fqn: string) => void;
 }): React.JSX.Element {
   if (item.callers.length === 0) {
+    const alias = reexportedAs.find((candidate) => candidate.name === item.name);
+    if (alias !== undefined) {
+      return (
+        <div className="text-[13px] text-muted-foreground" data-testid="archi-api-drawer-deps">
+          无直接引用；经{' '}
+          <Button
+            data-testid="archi-api-reexport-alias"
+            onClick={() => onFocus(alias.element)}
+            size="sm"
+            title={alias.element}
+            variant="ghost"
+          >
+            {alias.element}.{alias.alias}
+          </Button>{' '}
+          再导出
+        </div>
+      );
+    }
     return <Placeholder text="无模块声明使用" testId="archi-api-drawer-no-deps" />;
   }
   return (
@@ -342,6 +428,8 @@ export interface ApiItemDrawerProps {
   item: SurfaceItem | null;
   schemaPath: string | null;
   generatedPath: string | null;
+  /** 一跳再导出别名（父链扫描；0 引用时被引用页签据此呈「经 <element>.<alias> 再导出」） */
+  reexportedAs: ArchiReexportAlias[];
   fqn: string;
   onClose: () => void;
   onFocus: (fqn: string) => void;
@@ -353,6 +441,7 @@ export function ApiItemDrawer({
   item,
   schemaPath,
   generatedPath,
+  reexportedAs,
   fqn,
   onClose,
   onFocus,
@@ -389,7 +478,12 @@ export function ApiItemDrawer({
               <SnippetPanel generatedPath={generatedPath} item={item} root={root} />
             </TabsContent>
             <TabsContent value="deps">
-              <DependenciesPanel fqn={fqn} item={item} onFocus={onFocus} />
+              <DependenciesPanel
+                fqn={fqn}
+                item={item}
+                onFocus={onFocus}
+                reexportedAs={reexportedAs}
+              />
             </TabsContent>
           </Tabs>
         </div>

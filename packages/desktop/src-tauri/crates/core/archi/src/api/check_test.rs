@@ -3566,10 +3566,10 @@ fn 透传条目判据单一() {
 /// 边界（源码锚 · 六消费者一份判据）：`is_reexport_entry` 的**定义只在 `contract.rs`**，
 /// 六个消费面各恰一条调用——`Contract::from_schema`（`types` / `reexports` 二分）、
 /// `check` 的 `declared_types`（类型面排除）、`emit` 的 `local_defs` 与 `reexport_defs`
-/// （渲染分流）、`api` 的 `def_shape`（`categories.reexport`）、`dto` 的 `interface_asset`
-/// （三数组二分）。
+/// （渲染分流）、`api` 的 `def_shape`（`categories.reexport`）与 `reexport_aliases_of`
+/// （父链别名的 `$defs` 透传同表命中）、`dto` 的 `interface_asset`（三数组二分）。
 ///
-/// 计数口径：五份语料拼接后 `is_reexport_entry(` 合计恰 **7** = 定义 1 + 调用 6（带括号
+/// 计数口径：五份语料拼接后 `is_reexport_entry(` 合计恰 **8** = 定义 1 + 调用 7（带括号
 /// 计数，避开 doc 注释里 ``[`is_reexport_entry`]`` 链接形态）；非 `contract.rs` 的语料内
 /// `fn is_reexport_entry` 恒 0（零第二份别名判定），到处 `len() == 1` 恒 0（「`$ref` 恰
 /// 一键」的旧判据已退役）。两处渲染期「含 `$ref` 早返回」仍在（MUST NOT 删）。
@@ -3591,8 +3591,8 @@ fn 六消费者一份判据() {
     let total: usize = sources.iter().map(|(_, source)| counted(source)).sum();
     assert_eq!(
         total,
-        7,
-        "定义 1（contract.rs）+ 调用 6（contract.rs / check.rs / emit/mod.rs ×2 / mod.rs / \
+        8,
+        "定义 1（contract.rs）+ 调用 7（contract.rs / check.rs / emit/mod.rs ×2 / mod.rs ×2 / \
          dto.rs）：contract={} check={} emit={} api={} dto={}",
         counted(contract_source),
         counted(check_source),
@@ -5051,5 +5051,621 @@ fn 跨元素ref指向内部定义即报() {
         ref_missing[0].target.as_deref(),
         Some(child),
         "target = 子元素"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// op 指针（`properties` 层外部 `$ref`）与 AC-2 反证（DD13）
+// ---------------------------------------------------------------------------
+
+/// 构造一条 `properties.<alias>` 的 op 指针（目标 = 同 crate 子元素）。
+fn op_pointer_reference(parent: &str, child: &str, op: &str) -> String {
+    format!(
+        "{}{}.schema.json#/properties/{op}",
+        paths::ref_relative(parent, child),
+        paths::leaf_name(child)
+    )
+}
+
+/// 异常（AC-2 反证）：同一份 `extract_element` 真实抽取的 fixture——代码只有别名
+/// `ask_validate`（原名 `validate` 落在后代元素边界内，不进本元素导出集）：契约 op 写
+/// `validate` ⇒ 恰一条 `apiMissing` 点名 `validate`（不按名撞运）；契约改写 op reexport
+/// 键 `ask_validate` ⇒ 零 `apiMissing`。
+#[test]
+fn AC2反证原名与op_reexport键() {
+    let fqn = "App.Backend.Core.Orchestration";
+    let child = "App.Backend.Core.Orchestration.Ask";
+    let entry = "crates/core/orchestration/src/lib.rs";
+    let schema_local = json!({
+        "$id": format!("{fqn}.schema.json"),
+        "title": fqn,
+        "$defs": {},
+        "properties": {
+            "validate": {"x-function": {"params": [], "returns": {"type": "string"}}}
+        }
+    });
+    let schema_alias = json!({
+        "$id": format!("{fqn}.schema.json"),
+        "title": fqn,
+        "$defs": {},
+        "properties": {
+            "ask_validate": {
+                "$ref": op_pointer_reference(fqn, child, "validate")
+            }
+        }
+    });
+
+    let build = |tag: &str, schema: &Value| -> Vec<ArchiApiFinding> {
+        let contract = Contract::from_schema(fqn, &format!("{fqn}.schema.json"), schema);
+        let mut fixture = Fixture::new(tag)
+            .with_element(element(fqn, &["crates/core/orchestration/"]))
+            .with_element(element(child, &["crates/core/orchestration/src/ask.rs"]))
+            .with_contract_schema(contract, schema)
+            .with_entry(fqn, entry);
+        fixture
+            .temp
+            .write(entry, "mod ask;\npub use ask::validate as ask_validate;\n");
+        fixture.temp.write(
+            "crates/core/orchestration/src/ask.rs",
+            "pub fn validate(args: &str) -> String {\n    String::new()\n}\n",
+        );
+        let elements = fixture.effective_elements();
+        let symbols = extract_element(fixture.temp.root(), &elements, &elements[0], entry);
+        fixture.symbols.insert(fqn.to_owned(), symbols);
+        fixture.run()
+    };
+
+    let local = build("ac2-local-op", &schema_local);
+    let local_missing: Vec<&ArchiApiFinding> = local
+        .iter()
+        .filter(|finding| finding.kind == ArchiApiFindingKind::ApiMissing)
+        .collect();
+    assert_eq!(
+        local_missing.len(),
+        1,
+        "契约写原名而代码只有别名 ⇒ 恰一条 `apiMissing`：{local:?}"
+    );
+    assert!(
+        local_missing[0].message.contains("validate"),
+        "文案点名 `validate`：{}",
+        local_missing[0].message
+    );
+
+    let alias = build("ac2-op-reexport", &schema_alias);
+    assert_eq!(
+        count(&alias, ArchiApiFindingKind::ApiMissing),
+        0,
+        "契约声明 op reexport 键 `ask_validate` ⇒ 零 `apiMissing`：{:?}",
+        alias
+            .iter()
+            .map(|finding| (&finding.kind, &finding.message))
+            .collect::<Vec<_>>()
+    );
+}
+
+/// 异常（AC-1）：`#[cfg(test)]` 树内的 `pub use … as` 别名（`TestOnly`）不满足存在性——
+/// 契约仍按 `apiMissing` 报，不被测试编译单元的实现遮住。
+#[test]
+fn cfg_test树内别名不满足存在性() {
+    let fqn = "App.Backend.Core.Orchestration";
+    let entry = "crates/core/orchestration/src/lib.rs";
+    let schema = json!({
+        "$id": format!("{fqn}.schema.json"),
+        "title": fqn,
+        "$defs": {},
+        "properties": {
+            "ask_validate": {"x-function": {"params": [], "returns": {"type": "string"}}}
+        }
+    });
+    let contract = Contract::from_schema(fqn, &format!("{fqn}.schema.json"), &schema);
+    let mut fixture = Fixture::new("api-missing-test-only-alias")
+        .with_element(element(fqn, &["crates/core/orchestration/"]))
+        .with_contract_schema(contract, &schema)
+        .with_entry(fqn, entry);
+    fixture.temp.write(
+        entry,
+        concat!(
+            "mod ask;\n",
+            "#[cfg(test)]\n",
+            "mod tests {\n",
+            "    pub use crate::ask::validate as ask_validate;\n",
+            "}\n",
+        ),
+    );
+    fixture.temp.write(
+        "crates/core/orchestration/src/ask.rs",
+        "pub fn validate() {}\n",
+    );
+    let elements = fixture.effective_elements();
+    let symbols = extract_element(fixture.temp.root(), &elements, &elements[0], entry);
+    let alias = symbols
+        .iter()
+        .find(|symbol| symbol.name == "ask_validate")
+        .expect("测试树内别名仍入符号表（`TestOnly` 档）");
+    assert_eq!(
+        alias.visibility,
+        crate::api::extract::Visibility::TestOnly,
+        "`#[cfg(test)]` 树内别名是 `TestOnly` 档"
+    );
+    fixture.symbols.insert(fqn.to_owned(), symbols);
+
+    let findings = fixture.run();
+    let missing: Vec<&ArchiApiFinding> = findings
+        .iter()
+        .filter(|finding| finding.kind == ArchiApiFindingKind::ApiMissing)
+        .collect();
+    assert_eq!(
+        missing.len(),
+        1,
+        "`TestOnly` 别名不算实现 ⇒ 仍报一条 `apiMissing`：{findings:?}"
+    );
+    assert!(
+        missing[0].message.contains("ask_validate"),
+        "文案点名缺失的 op：{}",
+        missing[0].message
+    );
+}
+
+/// 正向（AC-2 / DD8）：`properties.ask_validate` 的 op 指针进 `contract.ops`
+/// （`signature = {}`、`reexport = Some`）与 `public_surface: Function` ⇒ 导出集同名
+/// `Function` 满足存在性；同元素不再出第二条实现段判据（首错短路）。
+#[test]
+fn 声明集含op_reexport键() {
+    let fqn = "App.Core.Alpha";
+    let child = "App.Core.Alpha.Beta";
+    let schema = json!({
+        "$id": format!("{fqn}.schema.json"),
+        "title": fqn,
+        "$defs": {},
+        "properties": {
+            "ask_validate": {"$ref": op_pointer_reference(fqn, child, "validate")}
+        }
+    });
+    let parent_contract = Contract::from_schema(fqn, &format!("{fqn}.schema.json"), &schema);
+    assert!(
+        parent_contract
+            .ops
+            .iter()
+            .any(|op| op.id == "ask_validate" && op.reexport.is_some()),
+        "op reexport 键进 `ops`"
+    );
+    let fixture = Fixture::new("op-reexport-declared")
+        .with_element(element(fqn, &["crates/app/src/alpha/"]))
+        .with_element(element(child, &["crates/app/src/alpha/beta/"]))
+        .with_contract_schema(parent_contract, &schema)
+        .with_contract(contract(child, &[("validate", json!({}))], &[], &[]))
+        .with_symbols(fqn, vec![function("ask_validate", vec![], ApiType::Bool)])
+        .with_symbols(child, vec![function("validate", vec![], ApiType::Bool)]);
+    fixture.touch_entry("crates/app/src/alpha");
+    fixture.touch_entry("crates/app/src/alpha/beta");
+
+    let findings = fixture.run();
+    assert_eq!(
+        count(&findings, ArchiApiFindingKind::ApiMissing),
+        0,
+        "同名 `Function` 满足存在性：{:?}",
+        findings
+            .iter()
+            .map(|finding| (&finding.kind, &finding.message))
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(
+        count(&findings, ArchiApiFindingKind::ApiUndeclared),
+        0,
+        "函数形态不进 `apiUndeclared` 射程（无第二条实现段判据）"
+    );
+}
+
+/// 正向（AC-5 / DD13）：`apiRefMissing` 射程含 `properties` 层外部 op 指针——父
+/// `properties.ask_validate` 指向同 crate 子元素且目标键是 Function ⇒ 零 `apiRefMissing`。
+#[test]
+fn op指针射程含properties层外部ref() {
+    let parent = "App.Core.Alpha";
+    let child = "App.Core.Alpha.Beta";
+    let schema = json!({
+        "$id": format!("{parent}.schema.json"),
+        "title": parent,
+        "$defs": {},
+        "properties": {
+            "ask_validate": {"$ref": op_pointer_reference(parent, child, "validate")}
+        }
+    });
+    let parsed = Contract::from_schema(parent, &format!("{parent}.schema.json"), &schema);
+    let fixture = Fixture::new("op-pointer-scope")
+        .with_element(element(parent, &["crates/app/src/alpha/"]))
+        .with_element(element(child, &["crates/app/src/alpha/beta/"]))
+        .with_contract_schema(parsed, &schema)
+        .with_contract(contract(child, &[("validate", json!({}))], &[], &[]))
+        .with_symbols(
+            parent,
+            vec![function("ask_validate", vec![], ApiType::Bool)],
+        )
+        .with_symbols(child, vec![function("validate", vec![], ApiType::Bool)]);
+    fixture.touch_entry("crates/app/src/alpha");
+    fixture.touch_entry("crates/app/src/alpha/beta");
+
+    let findings = fixture.run();
+    assert_eq!(
+        count(&findings, ArchiApiFindingKind::ApiRefMissing),
+        0,
+        "op 指针指向同 crate 子元素的 Function 导出 ⇒ 零 `apiRefMissing`：{findings:?}"
+    );
+}
+
+/// 异常（AC-5 / DD13）：op 指针指向的目标键类别非 Function（类型键）⇒ 恰一条
+/// `apiRefMissing`，文案点名目标元素与键并指出「类别不是 Function」；改为目标 op 后消失。
+#[test]
+fn op指针目标类别非function() {
+    let parent = "App.Core.Alpha";
+    let child = "App.Core.Alpha.Beta";
+    let child_schema = json!({
+        "$id": format!("{child}.schema.json"),
+        "title": child,
+        "$defs": {"AskQuestion": {"type": "object", "properties": {}}},
+        "properties": {
+            "AskQuestion": {"$ref": "#/$defs/AskQuestion"},
+            "validate": {"x-function": {"params": [], "returns": {"type": "string"}}}
+        }
+    });
+    let child_contract =
+        Contract::from_schema(child, &format!("{child}.schema.json"), &child_schema);
+    let parent_schema = |op: &str| {
+        json!({
+            "$id": format!("{parent}.schema.json"),
+            "title": parent,
+            "$defs": {},
+            "properties": {
+                "ask_validate": {"$ref": op_pointer_reference(parent, child, op)}
+            }
+        })
+    };
+
+    let wrong = parent_schema("AskQuestion");
+    let wrong_contract = Contract::from_schema(parent, &format!("{parent}.schema.json"), &wrong);
+    let fixture = Fixture::new("op-pointer-not-function")
+        .with_element(element(parent, &["crates/app/src/alpha/"]))
+        .with_element(element(child, &["crates/app/src/alpha/beta/"]))
+        .with_contract_schema(wrong_contract, &wrong)
+        .with_contract_schema(child_contract, &child_schema)
+        .with_symbols(
+            parent,
+            vec![function("ask_validate", vec![], ApiType::Bool)],
+        );
+    fixture.touch_entry("crates/app/src/alpha");
+    fixture.touch_entry("crates/app/src/alpha/beta");
+
+    let findings = fixture.run();
+    let ref_missing: Vec<&ArchiApiFinding> = findings
+        .iter()
+        .filter(|finding| finding.kind == ArchiApiFindingKind::ApiRefMissing)
+        .collect();
+    assert_eq!(ref_missing.len(), 1, "类别非 Function 恰一条：{findings:?}");
+    let message = &ref_missing[0].message;
+    assert!(
+        message.contains(child)
+            && message.contains("AskQuestion")
+            && message.contains("类别不是 Function"),
+        "文案点名目标元素 / 键与理由：{message}"
+    );
+
+    let right = parent_schema("validate");
+    let right_contract = Contract::from_schema(parent, &format!("{parent}.schema.json"), &right);
+    let fixed = Fixture::new("op-pointer-function-fixed")
+        .with_element(element(parent, &["crates/app/src/alpha/"]))
+        .with_element(element(child, &["crates/app/src/alpha/beta/"]))
+        .with_contract_schema(right_contract, &right)
+        .with_contract(contract(child, &[("validate", json!({}))], &[], &[]))
+        .with_symbols(
+            parent,
+            vec![function("ask_validate", vec![], ApiType::Bool)],
+        )
+        .with_symbols(child, vec![function("validate", vec![], ApiType::Bool)]);
+    fixed.touch_entry("crates/app/src/alpha");
+    fixed.touch_entry("crates/app/src/alpha/beta");
+    assert_eq!(
+        count(&fixed.run(), ArchiApiFindingKind::ApiRefMissing),
+        0,
+        "改为目标 op 后 `apiRefMissing` 消失"
+    );
+}
+
+/// 异常（AC-5 / DD13）：op 指针五类拒收复用既有判序（不另立判据）——同 crate 兄弟未
+/// 导出目标键 / 跨 crate / 祖先目标 / 目标 `api = none` / 目标接口文件不在盘 ⇒ 各恰一条
+/// `apiRefMissing`。
+#[test]
+fn op指针五类拒收复用既有判() {
+    let parent = "App.Core.Alpha";
+
+    // ① 同 crate 兄弟目标但目标键未导出（目标 schema 在场）
+    let sibling = "App.Core.Gamma";
+    let schema = json!({
+        "$id": format!("{parent}.schema.json"),
+        "title": parent,
+        "$defs": {},
+        "properties": {
+            "ask_validate": {"$ref": op_pointer_reference(parent, sibling, "validate")}
+        }
+    });
+    let fixture = Fixture::new("op-pointer-unexported")
+        .with_element(element(parent, &["crates/app/src/alpha/"]))
+        .with_element(element(sibling, &["crates/app/src/gamma/"]))
+        .with_contract_schema(
+            Contract::from_schema(parent, &format!("{parent}.schema.json"), &schema),
+            &schema,
+        )
+        .with_contract(contract(sibling, &[], &["Other"], &[]));
+    fixture.touch_entry("crates/app/src/alpha");
+    fixture.touch_entry("crates/app/src/gamma");
+    let findings = fixture.run();
+    let ref_missing: Vec<&ArchiApiFinding> = findings
+        .iter()
+        .filter(|finding| finding.kind == ArchiApiFindingKind::ApiRefMissing)
+        .collect();
+    assert_eq!(ref_missing.len(), 1, "未导出目标键一条：{findings:?}");
+    assert!(
+        ref_missing[0]
+            .message
+            .contains("未在目标 `properties` 导出"),
+        "复用既有「未导出」判：{}",
+        ref_missing[0].message
+    );
+
+    // ② 跨 crate（父 schema 指向另一个 crate 的 `App.Other.Gamma`）
+    let other = "App.Other.Gamma";
+    let cross_schema = json!({
+        "$id": format!("{parent}.schema.json"),
+        "title": parent,
+        "$defs": {},
+        "properties": {
+            "ask_validate": {"$ref": op_pointer_reference(parent, other, "validate")}
+        }
+    });
+    let fixture = Fixture::new("op-pointer-cross-crate")
+        .with_element(element(parent, &["crates/app/src/alpha/"]))
+        .with_element(element(other, &["crates/other/src/gamma/"]))
+        .with_contract_schema(
+            Contract::from_schema(parent, &format!("{parent}.schema.json"), &cross_schema),
+            &cross_schema,
+        )
+        .with_contract(contract(other, &[("validate", json!({}))], &[], &[]));
+    fixture.touch_entry("crates/app/src/alpha");
+    fixture.touch_entry("crates/other/src/gamma");
+    let findings = fixture.run();
+    let ref_missing: Vec<&ArchiApiFinding> = findings
+        .iter()
+        .filter(|finding| finding.kind == ArchiApiFindingKind::ApiRefMissing)
+        .collect();
+    assert_eq!(ref_missing.len(), 1, "跨 crate 一条：{findings:?}");
+    assert!(
+        ref_missing[0].message.contains("不在同一 crate"),
+        "复用既有「跨 crate」判：{}",
+        ref_missing[0].message
+    );
+
+    // ③ 祖先目标：子元素的 op 指针指向父元素
+    let child = "App.Core.Alpha.Beta";
+    let child_schema = json!({
+        "$id": format!("{child}.schema.json"),
+        "title": child,
+        "$defs": {},
+        "properties": {
+            "ask_validate": {"$ref": op_pointer_reference(child, parent, "validate")}
+        }
+    });
+    let fixture = Fixture::new("op-pointer-ancestor")
+        .with_element(element(parent, &["crates/app/src/alpha/"]))
+        .with_element(element(child, &["crates/app/src/alpha/beta/"]))
+        .with_contract(contract(parent, &[("validate", json!({}))], &[], &[]))
+        .with_contract_schema(
+            Contract::from_schema(child, &format!("{child}.schema.json"), &child_schema),
+            &child_schema,
+        );
+    fixture.touch_entry("crates/app/src/alpha");
+    fixture.touch_entry("crates/app/src/alpha/beta");
+    let findings = fixture.run();
+    let ref_missing: Vec<&ArchiApiFinding> = findings
+        .iter()
+        .filter(|finding| finding.kind == ArchiApiFindingKind::ApiRefMissing)
+        .collect();
+    assert_eq!(ref_missing.len(), 1, "祖先目标一条：{findings:?}");
+    assert!(
+        ref_missing[0].message.contains("祖先"),
+        "复用既有「祖先」判：{}",
+        ref_missing[0].message
+    );
+
+    // ④ 目标 `api = none`
+    let blank = "App.Core.Alpha.Blank";
+    let schema_blank = json!({
+        "$id": format!("{parent}.schema.json"),
+        "title": parent,
+        "$defs": {},
+        "properties": {
+            "ask_validate": {"$ref": op_pointer_reference(parent, blank, "validate")}
+        }
+    });
+    let fixture = Fixture::new("op-pointer-blank-target")
+        .with_element(element(parent, &["crates/app/src/alpha/"]))
+        .with_element(blank_element(blank, &["crates/app/src/alpha/blank/"]))
+        .with_contract_schema(
+            Contract::from_schema(parent, &format!("{parent}.schema.json"), &schema_blank),
+            &schema_blank,
+        );
+    fixture.touch_entry("crates/app/src/alpha");
+    fixture.touch_entry("crates/app/src/alpha/blank");
+    let findings = fixture.run();
+    let ref_missing: Vec<&ArchiApiFinding> = findings
+        .iter()
+        .filter(|finding| finding.kind == ArchiApiFindingKind::ApiRefMissing)
+        .collect();
+    assert_eq!(ref_missing.len(), 1, "留白目标一条：{findings:?}");
+    assert!(
+        ref_missing[0].message.contains("api = none"),
+        "复用既有「留白」判：{}",
+        ref_missing[0].message
+    );
+
+    // ⑤ 目标接口文件不在盘（元素在册、schema 未落盘）
+    let absent = "App.Core.Alpha.Absent";
+    let schema_absent = json!({
+        "$id": format!("{parent}.schema.json"),
+        "title": parent,
+        "$defs": {},
+        "properties": {
+            "ask_validate": {"$ref": op_pointer_reference(parent, absent, "validate")}
+        }
+    });
+    let fixture = Fixture::new("op-pointer-absent-schema")
+        .with_element(element(parent, &["crates/app/src/alpha/"]))
+        .with_element(element(absent, &["crates/app/src/alpha/absent/"]))
+        .with_contract_schema(
+            Contract::from_schema(parent, &format!("{parent}.schema.json"), &schema_absent),
+            &schema_absent,
+        );
+    fixture.touch_entry("crates/app/src/alpha");
+    fixture.touch_entry("crates/app/src/alpha/absent");
+    let findings = fixture.run();
+    let ref_missing: Vec<&ArchiApiFinding> = findings
+        .iter()
+        .filter(|finding| finding.kind == ArchiApiFindingKind::ApiRefMissing)
+        .collect();
+    assert_eq!(ref_missing.len(), 1, "目标接口不在盘一条：{findings:?}");
+    assert!(
+        ref_missing[0].message.contains("接口定义文件不在盘"),
+        "复用既有「不在盘」判：{}",
+        ref_missing[0].message
+    );
+}
+
+/// 修改（AC-5 / DD13）：`apiUndeclared` 名字去重——两个 `External` 同名符号 `Report`
+/// 而 schema 未声明 ⇒ 恰一条 `apiUndeclared`，`target` / `message` 名单里 `Report` 恰出现
+/// 一次（`Report / Report` 零命中）；把其中一个改名成另一未声明名 ⇒ 名单出现两个名字。
+#[test]
+fn apiUndeclared名字去重() {
+    let fqn = "App.Backend.Core.Archi";
+    let schema = json!({
+        "$id": format!("{fqn}.schema.json"),
+        "title": fqn,
+        "$defs": {},
+        "properties": {}
+    });
+    let fixture = Fixture::new("undeclared-dedup")
+        .with_element(element(fqn, &["crates/core/archi/"]))
+        .with_contract_schema(
+            Contract::from_schema(fqn, &format!("{fqn}.schema.json"), &schema),
+            &schema,
+        )
+        .with_symbols(
+            fqn,
+            vec![
+                type_symbol("Report", ApiSymbolKind::Type),
+                type_symbol("Report", ApiSymbolKind::Type),
+            ],
+        );
+    fixture.touch_entry("crates/core/archi");
+    let findings = fixture.run();
+    let undeclared: Vec<&ArchiApiFinding> = findings
+        .iter()
+        .filter(|finding| finding.kind == ArchiApiFindingKind::ApiUndeclared)
+        .collect();
+    assert_eq!(undeclared.len(), 1, "恰一条：{findings:?}");
+    assert_eq!(
+        undeclared[0].target.as_deref(),
+        Some("Report"),
+        "名单只解出一次 `Report`"
+    );
+    assert!(
+        !undeclared[0].message.contains("Report / Report"),
+        "重复同名不并列：{}",
+        undeclared[0].message
+    );
+
+    let renamed = Fixture::new("undeclared-two-names")
+        .with_element(element(fqn, &["crates/core/archi/"]))
+        .with_contract_schema(
+            Contract::from_schema(fqn, &format!("{fqn}.schema.json"), &schema),
+            &schema,
+        )
+        .with_symbols(
+            fqn,
+            vec![
+                type_symbol("Report", ApiSymbolKind::Type),
+                type_symbol("ReportEntry", ApiSymbolKind::Type),
+            ],
+        );
+    renamed.touch_entry("crates/core/archi");
+    let findings = renamed.run();
+    let undeclared: Vec<&ArchiApiFinding> = findings
+        .iter()
+        .filter(|finding| finding.kind == ArchiApiFindingKind::ApiUndeclared)
+        .collect();
+    assert_eq!(undeclared.len(), 1, "仍恰一条：{findings:?}");
+    assert_eq!(
+        undeclared[0].target.as_deref(),
+        Some("Report / ReportEntry"),
+        "两个不同未声明名并列（字典序）"
+    );
+}
+
+/// 修改（AC-7）：`remedies` 的 Rust 出路句追加别名分支——既有 `pub fn` 分句逐字保留，
+/// 另含 `pub use <mod>::<原> as <别名>;` 句；改为 TypeScript 入口时该句不出现、既有 TS
+/// 句逐字不变。
+#[test]
+fn remedies的Rust出路句追加别名分支() {
+    let fqn = "App.Core.Alpha";
+    let schema = json!({
+        "$id": format!("{fqn}.schema.json"),
+        "title": fqn,
+        "$defs": {},
+        "properties": {
+            "ask_validate": {"x-function": {"params": [], "returns": {"type": "string"}}}
+        }
+    });
+    let contract = Contract::from_schema(fqn, &format!("{fqn}.schema.json"), &schema);
+
+    let rust = Fixture::new("remedy-rust-alias")
+        .with_element(element(fqn, &["crates/app/src/alpha/"]))
+        .with_contract_schema(contract.clone(), &schema)
+        .with_symbols(fqn, Vec::new());
+    rust.touch_entry("crates/app/src/alpha");
+    let findings = rust.run();
+    let missing = findings
+        .iter()
+        .find(|finding| finding.kind == ArchiApiFindingKind::ApiMissing)
+        .unwrap_or_else(|| panic!("应有一条 `apiMissing`：{findings:?}"));
+    assert!(
+        missing
+            .message
+            .contains("function 手写 `pub fn`（签名照抄见证行，不符即 E0308）"),
+        "既有 Rust 分句逐字保留：{}",
+        missing.message
+    );
+    assert!(
+        missing
+            .message
+            .contains("父模块可用 `pub use <mod>::<原> as <别名>;` 把子模块函数以别名纳入导出集"),
+        "追加别名出路句：{}",
+        missing.message
+    );
+
+    let ts = Fixture::new("remedy-ts-alias")
+        .with_element(element(fqn, &["src/alpha/"]))
+        .with_contract_schema(contract, &schema)
+        .with_symbols(fqn, Vec::new())
+        .with_entry(fqn, "src/alpha/index.ts");
+    let findings = ts.run();
+    let missing = findings
+        .iter()
+        .find(|finding| finding.kind == ArchiApiFindingKind::ApiMissing)
+        .unwrap_or_else(|| panic!("应有一条 `apiMissing`：{findings:?}"));
+    assert!(
+        !missing.message.contains("pub use <mod>::<原>"),
+        "TS 入口不出现 Rust 别名句：{}",
+        missing.message
+    );
+    assert!(
+        missing.message.contains("export function <f>"),
+        "既有 TS 句逐字不变：{}",
+        missing.message
     );
 }

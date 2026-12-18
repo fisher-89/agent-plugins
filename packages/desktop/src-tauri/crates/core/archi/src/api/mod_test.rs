@@ -5921,3 +5921,212 @@ fn 模块doc只述两类生成物() {
         );
     }
 }
+
+// ---------------------------------------------------------------------------
+// 父链一跳再导出别名 `reexport_aliases_of`（DD10）与 `module_refs` 目标来源（DD8）
+// ---------------------------------------------------------------------------
+
+/// op 指针的引用串（目标 = 祖先的子孙元素）。
+fn op_pointer_reference(ancestor: &str, target: &str, op: &str) -> String {
+    format!(
+        "{}{}.schema.json#/properties/{op}",
+        paths::ref_relative(ancestor, target),
+        paths::leaf_name(target)
+    )
+}
+
+/// 正向（AC-6 / DD10）：祖先 schema 的 `properties.<alias>` 是 op 指针且目标解回
+/// `target_fqn` ⇒ 一跳别名 `{ name: <op>, element: 祖先, alias }`。
+#[test]
+fn reexport_aliases_of的op指针父链命中() {
+    let ancestor = "App.Backend.Core.Orchestration";
+    let target = "App.Backend.Core.Orchestration.Ask";
+    let temp = TempDir::new("aliases-op-pointer");
+    let reference = op_pointer_reference(ancestor, target, "validate");
+    temp.write_schema(
+        ancestor,
+        &serde_json::json!({
+            "$defs": {},
+            "properties": {"ask_validate": {"$ref": reference}}
+        })
+        .to_string(),
+    );
+    let elements = vec![
+        element(ancestor, &["crates/core/orchestration/"]),
+        element(target, &["crates/core/orchestration/ask/"]),
+    ];
+    let aliases = super::reexport_aliases_of(temp.root(), &elements, target);
+    assert_eq!(
+        aliases,
+        vec![crate::dto::ArchiReexportAlias {
+            name: "validate".to_owned(),
+            element: ancestor.to_owned(),
+            alias: "ask_validate".to_owned(),
+        }],
+        "op 指针父链命中 → 一跳别名"
+    );
+}
+
+/// 正向（AC-6 / DD10）：祖先 `$defs.<Y>` 是纯透传条目且目标同元素 ⇒ 与 op 指针同表命中的
+/// `{ name: Y, element: 祖先, alias: Y }`。
+#[test]
+fn reexport_aliases_of的defs透传同表命中() {
+    let ancestor = "App.Backend.Core.Orchestration";
+    let target = "App.Backend.Core.Orchestration.Ask";
+    let temp = TempDir::new("aliases-defs-passthrough");
+    let reference = format!(
+        "{}{}.schema.json#/$defs/Y",
+        paths::ref_relative(ancestor, target),
+        paths::leaf_name(target)
+    );
+    temp.write_schema(
+        ancestor,
+        &serde_json::json!({
+            "$defs": {"Y": {"$ref": reference}},
+            "properties": {"Y": {"$ref": "#/$defs/Y"}}
+        })
+        .to_string(),
+    );
+    let elements = vec![
+        element(ancestor, &["crates/core/orchestration/"]),
+        element(target, &["crates/core/orchestration/ask/"]),
+    ];
+    let aliases = super::reexport_aliases_of(temp.root(), &elements, target);
+    assert_eq!(
+        aliases,
+        vec![crate::dto::ArchiReexportAlias {
+            name: "Y".to_owned(),
+            element: ancestor.to_owned(),
+            alias: "Y".to_owned(),
+        }],
+        "`$defs` 透传条目与 op 指针同表命中"
+    );
+}
+
+/// 边界（AC-6 / DD10）：非父链（兄弟元素）零命中；目标无祖先 ⇒ 空数组；祖先 schema 不在盘
+/// / 坏 JSON / 非对象 ⇒ 跳过零报错；多级父链逐级查；同一 alias 多祖先按字典序。
+#[test]
+fn reexport_aliases_of的非父链与边界() {
+    let root_fqn = "App.Backend.Core";
+    let ancestor = "App.Backend.Core.Orchestration";
+    let target = "App.Backend.Core.Orchestration.Ask";
+    let sibling = "App.Backend.Core.Sibling";
+
+    // 兄弟元素（同 crate 非祖先）再导出 ⇒ 零命中
+    let sibling_export = TempDir::new("aliases-sibling");
+    let reference = op_pointer_reference(sibling, target, "validate");
+    sibling_export.write_schema(
+        sibling,
+        &serde_json::json!({
+            "$defs": {},
+            "properties": {"ask_validate": {"$ref": reference}}
+        })
+        .to_string(),
+    );
+    let elements = vec![
+        element(sibling, &["crates/core/sibling/"]),
+        element(target, &["crates/core/orchestration/ask/"]),
+    ];
+    assert!(
+        super::reexport_aliases_of(sibling_export.root(), &elements, target).is_empty(),
+        "兄弟元素不在父链上 ⇒ 零命中"
+    );
+
+    // 目标无祖先 ⇒ 空数组（无元素 / schema 不在盘）
+    let empty = TempDir::new("aliases-empty");
+    assert!(
+        super::reexport_aliases_of(empty.root(), &[], target).is_empty(),
+        "模型里无祖先元素 ⇒ 空数组"
+    );
+    let missing_schema = vec![element(ancestor, &["crates/core/orchestration/"])];
+    assert!(
+        super::reexport_aliases_of(empty.root(), &missing_schema, target).is_empty(),
+        "祖先 schema 不在盘 ⇒ 跳过零报错"
+    );
+
+    // 祖先 schema 坏 JSON / 非对象 ⇒ 跳过零报错
+    let broken = TempDir::new("aliases-broken");
+    broken.write_schema(ancestor, "{ not json");
+    assert!(
+        super::reexport_aliases_of(broken.root(), &missing_schema, target).is_empty(),
+        "祖先 schema 坏 JSON ⇒ 跳过"
+    );
+    let non_object = TempDir::new("aliases-non-object");
+    non_object.write_schema(ancestor, "[1, 2, 3]");
+    assert!(
+        super::reexport_aliases_of(non_object.root(), &missing_schema, target).is_empty(),
+        "祖先 schema 非对象 ⇒ 跳过"
+    );
+
+    // 多级父链 + 同一 alias 多祖先 ⇒ 按 `(name, element, alias)` 字典序
+    let chain = TempDir::new("aliases-chain");
+    let reference = op_pointer_reference(ancestor, target, "validate");
+    chain.write_schema(
+        ancestor,
+        &serde_json::json!({
+            "$defs": {},
+            "properties": {"ask_validate": {"$ref": reference}}
+        })
+        .to_string(),
+    );
+    let reference_root = op_pointer_reference(root_fqn, target, "validate");
+    chain.write_schema(
+        root_fqn,
+        &serde_json::json!({
+            "$defs": {},
+            "properties": {"ask_validate": {"$ref": reference_root}}
+        })
+        .to_string(),
+    );
+    let elements = vec![
+        element(root_fqn, &["crates/core/"]),
+        element(ancestor, &["crates/core/orchestration/"]),
+        element(target, &["crates/core/orchestration/ask/"]),
+    ];
+    let aliases = super::reexport_aliases_of(chain.root(), &elements, target);
+    assert_eq!(aliases.len(), 2, "两级父链各命中一条：{aliases:?}");
+    assert_eq!(
+        aliases[0].element, root_fqn,
+        "字典序在前的是较短的祖先 FQN（`App.Backend.Core` < `App.Backend.Core.Orchestration`）"
+    );
+    assert_eq!(aliases[1].element, ancestor, "字典序在后的是较深祖先");
+}
+
+/// 正向（AC-4 / DD8）：`module_refs` 的目标来源含 `op_reexports.target_fqn` ⇒ 渲染查表
+/// 含该目标元素（`module_path` 可得）。
+#[test]
+fn module_refs的目标来源含op_reexports() {
+    let parent = "App.Backend.Core.Orchestration";
+    let child = "App.Backend.Core.Orchestration.Ask";
+    let schema = serde_json::json!({
+        "$id": format!("{parent}.schema.json"),
+        "title": parent,
+        "$defs": {},
+        "properties": {
+            "ask_validate": {"$ref": op_pointer_reference(parent, child, "validate")}
+        }
+    });
+    let parsed = Contract::from_schema(parent, &format!("{parent}.schema.json"), &schema);
+    assert!(
+        parsed.op_reexports.contains_key("ask_validate"),
+        "夹具契约含一条 op reexport"
+    );
+    let elements = vec![element(child, &["crates/core/orchestration/ask/"])];
+    let modules = super::module_refs(
+        Path::new(""),
+        &parsed,
+        &elements,
+        paths::GeneratedKind::Rust,
+        "crates/core/orchestration/src/lib.rs",
+    );
+    let entry = modules.get(child).unwrap_or_else(|| {
+        panic!(
+            "op reexport 目标进查表：{:?}",
+            modules.keys().collect::<Vec<_>>()
+        )
+    });
+    assert!(
+        !entry.module_path.is_empty(),
+        "Rust 查表的 `module_path` 可得（否则渲染器只能退化注释）"
+    );
+}

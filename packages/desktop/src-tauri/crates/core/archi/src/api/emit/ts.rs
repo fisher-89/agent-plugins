@@ -87,6 +87,13 @@ pub fn ts_string_literal(text: &str) -> String {
     out
 }
 
+/// 再导出语句的 `from '<specifier>';` 子句（**唯一 specifier 转义点**，D45 闸二）：specifier 是
+/// 路径文本，可能含引号 / 反斜杠 / 换行 ⇒ 拼进单引号串前必先经 [`ts_string_literal`]；
+/// 语句终止 `;` 一并由本函数持有，两条再导出语句不各自拼尾。
+fn from_clause(specifier: &str) -> String {
+    format!("from {};", ts_string_literal(specifier))
+}
+
 /// 注释拼接的唯一转义点（D45 闸二）：`\n` / `\r` / `U+2028` / `U+2029` → 空格（防断行），
 /// 其余原样。`// 透传自 <FQN>` 一类拼接都经它。
 pub fn ts_comment_text(text: &str) -> String {
@@ -198,10 +205,37 @@ fn render_scope(
         }
     }
 
-    // 操作段：模块级函数 → `export type <Op> = (…) => R`
+    // 操作段：模块级函数 → `export type <Op> = (…) => R`；op reexport 键 → 目标元素
+    // 生成物的再导出别名（specifier 缺 / 查表缺席只出 `// 透传自` 注释；同 element 退化
+    // 常规函数类型别名）
     for op in declared_ops(contract) {
         if is_constructor(&op.id) {
             continue;
+        }
+        if let Some(reexport) = &op.reexport {
+            if reexport.target_fqn != contract.fqn {
+                let specifier = modules
+                    .get(&reexport.target_fqn)
+                    .and_then(|module| module.ts_specifier.as_deref());
+                match specifier {
+                    Some(specifier) => {
+                        out.push_str(&format!(
+                            "// 透传自 {}\nexport type {{ {} as {} }} {}\n\n",
+                            ts_comment_text(&reexport.target_fqn),
+                            naming::function_alias(&reexport.op),
+                            naming::function_alias(&op.id),
+                            from_clause(specifier),
+                        ));
+                    }
+                    None => {
+                        out.push_str(&format!(
+                            "// 透传自 {}\n\n",
+                            ts_comment_text(&reexport.target_fqn)
+                        ));
+                    }
+                }
+                continue;
+            }
         }
         let function = function_of(&op.signature);
         out.push_str(&format!(
@@ -226,12 +260,10 @@ fn render_scope(
             out.push_str(&format!("// 透传自 {}\n\n", ts_comment_text(&target)));
             continue;
         };
-        // specifier 是路径文本，可能含引号 / 反斜杠 / 换行 ⇒ 拼进单引号串前必先经本文件
-        // 唯一的字面量转义点（D45 闸二）。
-        let specifier = ts_string_literal(specifier);
         out.push_str(&format!(
-            "// 透传自 {}\nexport type {{ {name} }} from {specifier};\n\n",
-            ts_comment_text(&target)
+            "// 透传自 {}\nexport type {{ {name} }} {}\n\n",
+            ts_comment_text(&target),
+            from_clause(specifier)
         ));
     }
     out

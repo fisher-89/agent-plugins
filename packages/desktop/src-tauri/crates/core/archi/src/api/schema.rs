@@ -182,11 +182,13 @@ pub fn verify_keyspace(value: &Value) -> Result<(), ApiError> {
 
 /// 闸 ⑤：`properties.<k>` 的形态白名单（**恰一键**）。
 ///
-/// 合法二选一：`{ "x-function": { … } }`（值须对象）或 `{ "$ref": "#/$defs/<名>" }`
-/// （`<名> ∈ $defs`）。其余形态（内联 `object` / 数组 / `oneOf` / 裸 `type`）一律
-/// `ApiError`——内联 object 会经 `schema_type` 的 type 分派静默退化为
-/// `Record<string, unknown>`（编译通过、类型全丢），这是本闸存在的唯一理由。
-/// `x-function` 的**内层**是自由形状（`async` / 将来可能的 `deprecated`）：本闸只判外层。
+/// 合法三选一：`{ "x-function": { … } }`（值须对象）、`{ "$ref": "#/$defs/<名>" }`
+/// （`<名> ∈ $defs`）或外部 op 指针 `{ "$ref": "<相对前缀><叶段>.schema.json#/properties/<op>" }`
+/// （见 [`contract::op_reexport_fragment`]；别名键撞构造器名即专用 `ApiError`）。其余形态
+/// （内联 `object` / 数组 / `oneOf` / 裸 `type`）一律 `ApiError`——内联 object 会经
+/// `schema_type` 的 type 分派静默退化为 `Record<string, unknown>`（编译通过、类型全丢），
+/// 这是本闸存在的唯一理由。`x-function` 的**内层**是自由形状（`async` / 将来可能的
+/// `deprecated`）：本闸只判外层。
 pub fn verify_shape(value: &Value) -> Result<(), ApiError> {
     let defs = defs_of(value);
     for (key, property) in properties_of(value).into_iter().flatten() {
@@ -220,22 +222,33 @@ pub fn verify_shape(value: &Value) -> Result<(), ApiError> {
                     "`properties.{key}.$ref` 必须是字符串"
                 )));
             };
-            let Some(name) = reference
-                .strip_prefix(DEFS_FRAGMENT)
-                .filter(|name| !name.is_empty() && !name.contains('/'))
-            else {
-                return Err(ApiError::Contract(format!(
-                    "`properties.{key}.$ref` 指向 `{reference}`——`properties` 只允许本文件内的 \
-                     `#/$defs/<名>`；跨元素引用写进 `$defs` 的纯 `$ref` alias"
-                )));
-            };
-            if !defs.is_some_and(|defs| defs.contains_key(name)) {
-                return Err(ApiError::Contract(format!(
-                    "`properties.{key}.$ref` 指向 `{name}`，但本文件 `$defs` 里没有该条目——\
-                     先声明类型，或改指向已有条目"
-                )));
+            // ① 本地 `$ref`：`#/$defs/<名>` 须在 `$defs` 在册（逐字不变）
+            if let Some(name) = reference.strip_prefix(DEFS_FRAGMENT) {
+                if name.is_empty() || name.contains('/') {
+                    return Err(ref_shape_error(key, reference));
+                }
+                if !defs.is_some_and(|defs| defs.contains_key(name)) {
+                    return Err(ApiError::Contract(format!(
+                        "`properties.{key}.$ref` 指向 `{name}`，但本文件 `$defs` 里没有该条目——\
+                         先声明类型，或改指向已有条目"
+                    )));
+                }
+                continue;
             }
-            continue;
+            // ② op 指针：`<相对前缀><叶段>.schema.json#/properties/<op>`（别名撞构造器名即拒）
+            if contract::op_reexport_fragment(reference).is_some() {
+                if contract::is_constructor(key) {
+                    return Err(ApiError::Contract(format!(
+                        "`properties.{key}` 的 op reexport 别名 `{key}` 撞构造器名——模块级 op 别名 \
+                         MUST NOT 用构造器名（构造器由生成器产出）；构造入口写 \
+                         `$defs.<T>.{X_CONSTRUCTOR}` / `{X_STATIC}`；别名改叫 `ask_validate` 一类\
+                         （JSON pointer `properties.{key}`）"
+                    )));
+                }
+                continue;
+            }
+            // ③ 其余（含本地 `#/properties/<op>` 与 `#/<op>`）：三形态出路
+            return Err(ref_shape_error(key, reference));
         }
         // 顶层 class 导出：内联 `x-class` 条目。形态判据整体复用 `$defs` 的类闸
         // （骨架 / 成员 / 值位 / 落点），本处只负责把它送进同一趟校验；错误文案仍带
@@ -261,12 +274,26 @@ pub fn verify_shape(value: &Value) -> Result<(), ApiError> {
     Ok(())
 }
 
-/// 闸 ⑤ 的错误面：二选一形态 + 可执行出路（想把类型复用就放进 `$defs`）。
+/// 闸 ⑤ 的错误面：三形态出路（`x-function` / 本文件 `#/$defs/<名>` / 同 crate 子元素 op 指针）。
 fn shape_error(key: &str) -> ApiError {
     ApiError::Contract(format!(
-        "`properties.{key}` 的形态非法：只允许 `{{ \"x-function\": {{ … }} }}`（声明操作）或 \
-         `{{ \"$ref\": \"#/$defs/<名>\" }}`（引用本文件类型）——内联 `object` 会静默退化成 \
-         `Record<string, unknown>`；想复用类型就放进 `$defs`，想声明操作就用 `x-function`"
+        "`properties.{key}` 的形态非法：只允许 `{{ \"x-function\": {{ … }} }}`（声明操作）、\
+         `{{ \"$ref\": \"#/$defs/<名>\" }}`（引用本文件类型）或同 crate 子元素 schema 的 op 指针 \
+         `{{ \"$ref\": \"<相对前缀><叶段>.schema.json#/properties/<op>\" }}`（以别名再导出子元素 op）\
+         ——内联 `object` 会静默退化成 `Record<string, unknown>`；想复用类型就放进 `$defs`，\
+         想声明操作就用 `x-function`，想以别名再导出子元素 op 就用 op 指针"
+    ))
+}
+
+/// 闸 ⑤ 的 `$ref` 专用错误面：`properties` 的 `$ref` 只认两种形态，其余一律给三形态出路。
+fn ref_shape_error(key: &str, reference: &str) -> ApiError {
+    ApiError::Contract(format!(
+        "`properties.{key}.$ref` 指向 `{reference}`——`properties` 的 `$ref` 只允许两种形态：\
+         本文件 `{{ \"$ref\": \"#/$defs/<名>\" }}`（引用本文件类型，`<名>` 须在 `$defs` 里）或同 \
+         crate 子元素 schema 的 op 指针 `{{ \"$ref\": \"<相对前缀><叶段>.schema.json#/properties/<op>\" }}`\
+         （fragment 固定 `#/properties/<op>` 且 `<op>` 过 `is_identifier`：ASCII 标识符 \
+         `[A-Za-z_][A-Za-z0-9_]*`；本地 `#/properties/<op>` 不是 op 指针，op 指针 MUST \
+         指向外部子元素 schema 文件）；想声明操作就用 `{{ \"x-function\": {{ … }} }}`"
     ))
 }
 

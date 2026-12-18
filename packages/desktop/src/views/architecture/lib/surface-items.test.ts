@@ -16,6 +16,7 @@ function asset(overrides: Partial<ArchiInterfaceAsset> = {}): ArchiInterfaceAsse
     reexports: [],
     categories: {},
     abstract: '',
+    reexportedAs: [],
     ...overrides,
   };
 }
@@ -95,5 +96,23 @@ describe('surfaceGroups：依赖数排序', () => {
     );
     const groups = surfaceGroups(asset({ ops: ['load'] }), usage);
     expect(groups[0]?.items[0]?.callers).toEqual(['App.Core', 'App.Svc']);
+  });
+});
+
+describe('surfaceGroups：op reexport 键自动入 function 组', () => {
+  it('应把 op reexport 键与 x-function 键同列进 ops 组（四组键序不变）', () => {
+    const groups = surfaceGroups(
+      asset({
+        classes: ['Runner'],
+        ops: ['parse', 'ask_validate'],
+        types: ['Session'],
+        reexports: ['AgentInput'],
+      }),
+      surfaceUsage([], 'App.Auth'),
+    );
+    expect(groups.map((group) => group.key)).toEqual(['classes', 'ops', 'types', 'reexports']);
+    const ops = groups.find((group) => group.key === 'ops');
+    expect(ops?.items.map((item) => item.name)).toEqual(['ask_validate', 'parse']);
+    expect(ops?.items.map((item) => item.kind)).toEqual(['function', 'function']);
   });
 });

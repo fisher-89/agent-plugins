@@ -825,7 +825,7 @@ pub enum ArchiApiFindingKind {
     ApiUnexpected,
     /// 父 `$defs` 与子元素 `$defs` 类型名交集非空
     ApiShadowing,
-    /// 跨模块 `$ref` 目标缺失 / 未 declared / 跨 crate / 指向祖先 / 未导出
+    /// 跨模块 `$ref` 目标缺失 / 未 declared / 跨 crate / 指向祖先 / 未导出；射程含 `properties` 层外部 op 指针且目标类别须 Function
     ApiRefMissing,
     /// 嵌套元素父子分属不同 crate
     ApiNestedCrossCrate,
@@ -1165,7 +1165,7 @@ pub struct ArchiGraph {
     pub diagnostics: Vec<ArchiDiagnostic>,
 }
 
-/// 接口资产：`<叶段>.schema.json` 的键名摘要、形状分布与一句话判读（**零 content**）。 四个名字数组即定义：`ops` = 带 `x-function` 的 `properties` 键、`classes` = 带 `x-class` 的条目键（顶层内联与 `$defs` 两处）、`types` = `$defs` 本地定义键、 `reexports` = 透传条目键（含 `$ref` 且其余键 ⊆ 注记集）。整读接口文件会灌爆上下文， 且键名已够定位。`categories` 是同一次 `$defs` 遍历内的形状分布（`reexport` / `class` / `enum` / `variant` / `scalar` / `object`，零值键可省）。
+/// 接口资产：`<叶段>.schema.json` 的键名摘要、形状分布与一句话判读（**零 content**）。 四个名字数组即定义：`ops` = 带 `x-function` 的 `properties` 键 ∨ op reexport 键（`properties.<k>` 带外部 op 指针者，`is_op_reexport` 共享判据）、`classes` = 带 `x-class` 的条目键（顶层内联与 `$defs` 两处）、`types` = `$defs` 本地定义键、 `reexports` = 透传条目键（含 `$ref` 且其余键 ⊆ 注记集）。整读接口文件会灌爆上下文， 且键名已够定位。`categories` 是同一次 `$defs` 遍历内的形状分布（`reexport` / `class` / `enum` / `variant` / `scalar` / `object`，零值键可省）。 `reexportedAs` 是父链上的一跳再导出别名（只扫本元素 FQN 的父链、不扫全仓、不做不动点）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ArchiInterfaceAsset {
@@ -1175,7 +1175,7 @@ pub struct ArchiInterfaceAsset {
     pub present: bool,
     /// 文件字节数（不在盘 ⇒ `0`）
     pub bytes: u64,
-    /// 操作键（`properties` 里带 `x-function` 的键）
+    /// 操作键（`properties` 里带 `x-function` 的键 ∨ op reexport 键——`properties.<k>` 带外部 op 指针者，共享 `is_op_reexport` 判据）
     pub ops: Vec<String>,
     /// class 键（带 `x-class` 的条目：顶层内联与 `$defs` 两处，去重、字典序）
     pub classes: Vec<String>,
@@ -1187,6 +1187,20 @@ pub struct ArchiInterfaceAsset {
     pub categories: BTreeMap<String, u64>,
     /// 一句话判读（`abstract` 是 Rust 保留字，故字段名带后缀、线格式由 `rename` 出线）
     pub r#abstract: String,
+    /// 一跳再导出别名（只扫本元素 FQN 的父链：祖先 schema 的 `properties.<alias>` op 指针或 `$defs.<alias>` 透传条目指向本元素；不扫全仓、不做不动点；`present = false` 时为空数组）
+    pub reexported_as: Vec<ArchiReexportAlias>,
+}
+
+/// 接口面的一跳再导出别名：本元素的名字被哪个祖先元素以何别名再导出。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ArchiReexportAlias {
+    /// 本元素内的名字（op 名或 `$defs` 名）
+    pub name: String,
+    /// 再导出方 FQN
+    pub element: String,
+    /// 再导出名
+    pub alias: String,
 }
 
 /// 按元素聚合的归属结果（元素 FQN 字典序、`files` 路径字典序）。
@@ -1438,9 +1452,11 @@ pub struct Contract {
     pub types: BTreeMap<String, serde_json::Value>,
     /// 透传清单（**透传条目**且目标可反查：键 = 导出名、值 = 同 crate 目标元素 FQN）
     pub reexports: BTreeMap<String, serde_json::Value>,
+    /// op reexport 清单（键 = 别名键、值 = 目标元素 FQN 与目标 op；`properties.<k>` 外部 op 指针的投影）
+    pub op_reexports: BTreeMap<String, OpReexport>,
 }
 
-/// 一个操作 + 其签名（`properties.<op>.x-function` 解包后的值）。
+/// 一个操作 + 其签名（`properties.<op>.x-function` 解包后的值）；op reexport 键无 `x-function`，`signature` 恒 `{}`、`reexport` 记目标。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ContractOp {
@@ -1448,8 +1464,10 @@ pub struct ContractOp {
     pub id: String,
     /// 声明行（schema 无行号 ⇒ 恒 `0`，即「位置未知」口径）
     pub line: u32,
-    /// `x-function` 解包后的原文（不含 `description`）
+    /// `x-function` 解包后的原文（不含 `description`）；op reexport 键恒为 `{}`
     pub signature: serde_json::Value,
+    /// op reexport 目标（非 reexport op 为 `null`）
+    pub reexport: Option<OpReexport>,
 }
 
 /// 删除动作的唯一入参形态：待删元素集 + 待删关系对集。 单元素删除只是「集合恰含一个 FQN」的退化形——MUST NOT 另有第二种删除形态。
@@ -1967,6 +1985,16 @@ pub enum NodeMark {
     None,
     /// 存在未兑现声明（🟡）
     Unfulfilled,
+}
+
+/// op reexport 的目标：目标元素 FQN + 目标 op 名（`properties.<k>` 外部 op 指针 `#/properties/<op>` 的投影）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "snake_case")]
+pub struct OpReexport {
+    /// 目标元素 FQN（op 指针文件部分经 `ref_target` 反查）
+    pub target_fqn: String,
+    /// 目标 op 名（fragment `#/properties/<op>` 的 `<op>`）
+    pub op: String,
 }
 
 /// 归属结果（封闭二值）。

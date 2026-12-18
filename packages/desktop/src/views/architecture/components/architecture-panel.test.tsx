@@ -264,6 +264,7 @@ function interfaceOf(overrides: Partial<ArchiInterfaceAsset> = {}): ArchiInterfa
     reexports: [],
     categories: {},
     abstract: '接口未写（`.schema.json` 不在盘）',
+    reexportedAs: [],
     ...overrides,
   };
 }

@@ -56,6 +56,7 @@ function detailOf(fqn: string): ArchiModuleDetail {
         reexports: [],
         categories: {},
         abstract: '',
+        reexportedAs: [],
       },
       doc: {
         path: null,
@@ -304,5 +305,27 @@ describe('useArchiModule 加载态与竞态', () => {
       pending[0]?.(detailOf('App.Auth'));
     });
     expect(result.current.detail?.element.fqn).toBe('App.Billing');
+  });
+});
+
+describe('useArchiModule：reexportedAs 随载荷透传', () => {
+  it('应逐字透传非空 reexportedAs 且不新增取数（组合键与调用次数不变）', async () => {
+    const aliases = [
+      { name: 'validate', element: 'Backend.Core.Orchestration', alias: 'ask_validate' },
+    ];
+    const base = detailOf('App.Auth');
+    serveDetail({
+      assets: {
+        ...base.assets,
+        interface: { ...base.assets.interface, present: true, reexportedAs: aliases },
+      },
+    });
+    const { result } = renderHook(() => useArchiModule('C:\\demo\\alpha', 'App.Auth'));
+    await waitFor(() => expect(result.current.detail?.element.fqn).toBe('App.Auth'));
+
+    expect(result.current.detail?.assets.interface.reexportedAs).toEqual(aliases);
+    const calls = callsOf('archi_module');
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toEqual({ root: 'C:\\demo\\alpha', element: 'App.Auth' });
   });
 });

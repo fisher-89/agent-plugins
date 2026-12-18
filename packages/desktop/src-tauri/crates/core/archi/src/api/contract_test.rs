@@ -1991,3 +1991,235 @@ fn is_identifier判据与共用面回归() {
         "多处共用同一条实现（MUST NOT 第二份字符集判据）"
     );
 }
+
+// ---------------------------------------------------------------------------
+// op reexport 单点判据与投影（DD6 / DD8 / AC-3）
+// ---------------------------------------------------------------------------
+
+/// 正向（AC-3 / DD6）：`op_reexport_fragment` 字符串层单点——合法串 → `Some(<op>)`；
+/// 非 `.schema.json` 收尾 / fragment 不是 `#/properties/` / `<op>` 空 / 含 `/` / 非
+/// `is_identifier`（含非 ASCII）⇒ `None`；超长 ASCII 标识符仍成立。
+#[test]
+fn op_reexport_fragment字符串层单点() {
+    let valid = "./Orchestration/Ask.schema.json#/properties/validate";
+    assert_eq!(
+        super::contract::op_reexport_fragment(valid),
+        Some("validate"),
+        "合法 op 指针 → fragment 末段"
+    );
+    for (label, reference) in [
+        ("非 `.schema.json` 收尾", "./Ask.md#/properties/validate"),
+        (
+            "fragment 不是 `#/properties/`",
+            "./Ask.schema.json#/$defs/Validate",
+        ),
+        ("空 `<op>`", "./Ask.schema.json#/properties/"),
+        ("`<op>` 含 `/`", "./Ask.schema.json#/properties/validate/x"),
+        (
+            "非 `is_identifier`",
+            "./Ask.schema.json#/properties/1nvalid",
+        ),
+        ("非 ASCII", "./Ask.schema.json#/properties/验证"),
+        ("本地 fragment（文件部分为空）", "#/properties/validate"),
+    ] {
+        assert_eq!(
+            super::contract::op_reexport_fragment(reference),
+            None,
+            "{label} ⇒ None：{reference}"
+        );
+    }
+    let long_op = "a".repeat(1200);
+    let long = format!("./Ask.schema.json#/properties/{long_op}");
+    assert_eq!(
+        super::contract::op_reexport_fragment(&long),
+        Some(long_op.as_str()),
+        "超长 ASCII 标识符仍成立（不设长度上限）"
+    );
+}
+
+/// 边界（AC-3 / DD6）：`is_op_reexport` 对象层单点——恰一键 `$ref` 且串过 fragment ⇒
+/// `true`；`$ref` + 兄弟键 / 空对象 / 数组 / `x-function` 对象 / `$ref` 非字符串 ⇒ `false`。
+#[test]
+fn is_op_reexport对象层单点() {
+    let ok = serde_json::json!({"$ref": "./Orchestration/Ask.schema.json#/properties/validate"});
+    assert!(
+        super::contract::is_op_reexport(&ok),
+        "恰一键 `$ref` 且串过 fragment ⇒ true"
+    );
+    let cases = [
+        (
+            "`$ref` + 兄弟键",
+            serde_json::json!({"$ref": "./Ask.schema.json#/properties/validate", "description": "别名"}),
+        ),
+        ("空对象", serde_json::json!({})),
+        (
+            "数组",
+            serde_json::json!(["./Ask.schema.json#/properties/validate"]),
+        ),
+        ("`x-function` 对象", serde_json::json!({"x-function": {}})),
+        ("`$ref` 非字符串", serde_json::json!({"$ref": 42})),
+        (
+            "`$ref` 为本地 `$defs`",
+            serde_json::json!({"$ref": "#/$defs/T"}),
+        ),
+    ];
+    for (label, value) in cases {
+        assert!(
+            !super::contract::is_op_reexport(&value),
+            "{label} ⇒ false：{value}"
+        );
+    }
+}
+
+/// 正向（AC-3 / DD8）：`properties.ask_validate` 的外部 op 指针进 `op_reexports`
+/// （目标 FQN + 目标 op）、`public_surface` 为 `Function`、`ops` 尾含
+/// `ContractOp { signature: {}, reexport: Some(..) }`；`x-function` 键支 `reexport == None`。
+#[test]
+fn from_schema的op指针分流() {
+    let fqn = "App.Backend.Core.Orchestration";
+    let schema = serde_json::json!({
+        "$defs": {},
+        "properties": {
+            "run": {"x-function": {"params": [], "returns": {"type": "string"}}},
+            "ask_validate": {"$ref": "./Orchestration/Ask.schema.json#/properties/validate"}
+        }
+    });
+    let contract = Contract::from_schema(fqn, FILE, &schema);
+    let reexport = contract
+        .op_reexports
+        .get("ask_validate")
+        .expect("op reexport 入 `op_reexports`");
+    assert_eq!(
+        reexport.target_fqn, "App.Backend.Core.Orchestration.Ask",
+        "目标元素 FQN 由相对前缀反查"
+    );
+    assert_eq!(reexport.op, "validate", "目标 op 名取 fragment 末段");
+    assert_eq!(
+        contract.public_surface.get("ask_validate"),
+        Some(&ExportKind::Function),
+        "op reexport 的导出类别为 Function"
+    );
+    let op = contract
+        .ops
+        .iter()
+        .find(|op| op.id == "ask_validate")
+        .expect("op reexport 键进 `ops`");
+    assert_eq!(op.line, 0, "schema 无行号 ⇒ 位置未知");
+    assert_eq!(
+        op.signature,
+        serde_json::json!({}),
+        "reexport op 的签名恒 `{{}}`"
+    );
+    assert_eq!(
+        op.reexport.as_ref(),
+        Some(reexport),
+        "载荷即 `op_reexports` 的值"
+    );
+
+    let run = contract
+        .ops
+        .iter()
+        .find(|op| op.id == "run")
+        .expect("x-function 键照常入 `ops`");
+    assert_eq!(run.reexport, None, "`x-function` 支 `reexport == None`");
+}
+
+/// 异常（AC-3 / DD8）：op 指针前缀解不出目标元素 FQN ⇒ 该键跳过（不进 `op_reexports`
+/// / 不进 `ops` / 不进 `public_surface`、零 panic，与透传分支同口径）。
+#[test]
+fn from_schema的op指针反查失败即跳过() {
+    let fqn = "App.Backend.Core.Orchestration";
+    let schema = serde_json::json!({
+        "$defs": {},
+        "properties": {
+            "ask_validate": {
+                "$ref": "../../../../Outside/Ask.schema.json#/properties/validate"
+            },
+            "keep": {"x-function": {"params": [], "returns": {"type": "string"}}}
+        }
+    });
+    let contract = Contract::from_schema(fqn, FILE, &schema);
+    assert!(
+        contract.op_reexports.is_empty(),
+        "前缀解不出目标 FQN ⇒ 不进 `op_reexports`：{:?}",
+        contract.op_reexports
+    );
+    assert!(
+        contract.ops.iter().all(|op| op.id != "ask_validate"),
+        "不进 `ops`：{:?}",
+        contract.ops.iter().map(|op| &op.id).collect::<Vec<_>>()
+    );
+    assert!(
+        !contract.public_surface.contains_key("ask_validate"),
+        "不进 `public_surface`"
+    );
+    assert_eq!(contract.ops.len(), 1, "其余投影不受影响（`keep` 在案）");
+}
+
+/// 边界（AC-3 / DD8）：链式 op reexport 只记一跳——A 的 `properties.x` 指向 B 的 op、
+/// B 的 `properties.y` 指向 C 的 op ⇒ A 的 `op_reexports["x"].target_fqn == B`（直接目标，
+/// 不是 C），`signature == {}` 走 `verify` 空转不崩。
+#[test]
+fn 链式op_reexport只记一跳() {
+    let schema = serde_json::json!({
+        "$defs": {},
+        "properties": {
+            "x": {"$ref": "./Orchestration/Ask.schema.json#/properties/y"}
+        }
+    });
+    let contract = Contract::from_schema("App.Backend.Core.Orchestration", FILE, &schema);
+    assert_eq!(
+        contract
+            .op_reexports
+            .get("x")
+            .map(|r| r.target_fqn.as_str()),
+        Some("App.Backend.Core.Orchestration.Ask"),
+        "只记直接目标（一跳），不穿透到 C"
+    );
+    assert_eq!(
+        contract.op_reexports.get("x").map(|r| r.op.as_str()),
+        Some("y"),
+        "目标 op 名逐字"
+    );
+    assert!(
+        verify(&contract, &schema).is_ok(),
+        "`signature == {{}}` 的 reexport op 走双向 gate 空转不崩"
+    );
+}
+
+/// 边界（AC-3 / DD6）：op reexport 键不进 `verify_companions` 的已声明类型名集合——
+/// 别名恰为 PascalCase（`AskValidate`）时伴生名 `AskValidate` 不与之撞名；反过来，
+/// 同名**本地类型**仍照常撞名（反证：排除只针对 op reexport 键）。
+#[test]
+fn verify_companions不把op_reexport键当已声明类型名() {
+    let fqn = "App.Backend.Core.Orchestration";
+    let schema = serde_json::json!({
+        "$defs": {},
+        "properties": {
+            "AskValidate": {"$ref": "./Orchestration/Ask.schema.json#/properties/validate"}
+        }
+    });
+    let contract = Contract::from_schema(fqn, FILE, &schema);
+    assert!(
+        super::naming::verify_companions(&contract, &schema).is_ok(),
+        "op reexport 键不当已声明类型名（伴生名不与之撞）"
+    );
+
+    let collided = serde_json::json!({
+        "$defs": {"AskValidate": {"type": "object", "properties": {}}},
+        "properties": {
+            "AskValidate": {"$ref": "#/$defs/AskValidate"},
+            "ask_validate": {"x-function": {"params": [], "returns": {"type": "string"}}}
+        }
+    });
+    let collided_contract = Contract::from_schema(fqn, FILE, &collided);
+    let message = match super::naming::verify_companions(&collided_contract, &collided) {
+        Ok(()) => panic!("期望伴生名撞名报错，实际 Ok"),
+        Err(ApiError::Contract(message)) => message,
+        Err(other) => panic!("期望 ApiError::Contract，实际：{other:?}"),
+    };
+    assert!(
+        message.contains("伴生名 `AskValidate`"),
+        "同名本地类型仍照常撞伴生名（反证）：{message}"
+    );
+}

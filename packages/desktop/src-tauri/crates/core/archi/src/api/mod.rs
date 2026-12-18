@@ -44,7 +44,7 @@ use crate::drift::fact::ElementFacts;
 use crate::drift::report::ArchiApiFinding;
 use crate::dto::{
     ApiStatus, ArchiApiCheck, ArchiApiMeta, ArchiApiRef, ArchiApiWriteOutcome, ArchiElement,
-    ArchiRelation, ElementKind,
+    ArchiReexportAlias, ArchiRelation, ElementKind,
 };
 
 // 出口面只留 `lib.rs` 的逐名 `pub use`（D60）：本文件只 `use` 自己消费的名字。
@@ -805,10 +805,17 @@ fn module_refs(
     source_entry: &str,
 ) -> BTreeMap<String, ModuleRef> {
     let mut modules: BTreeMap<String, ModuleRef> = BTreeMap::new();
+    // 目标来源 = `$defs` 透传条目 ∪ op reexport（两者同一通路：dedupe / 形态筛 / 反查）
+    let mut targets: Vec<&str> = Vec::new();
     for target in contract.reexports.values() {
-        let Some(fqn) = target.as_str() else {
-            continue;
-        };
+        if let Some(fqn) = target.as_str() {
+            targets.push(fqn);
+        }
+    }
+    for reexport in contract.op_reexports.values() {
+        targets.push(reexport.target_fqn.as_str());
+    }
+    for fqn in targets {
         if modules.contains_key(fqn) {
             continue;
         }
@@ -892,6 +899,81 @@ pub(crate) fn ref_name(reference: &str) -> String {
 pub(crate) fn reexport_target(from_fqn: &str, reference: &str) -> Option<String> {
     let file = reference.split_once('#').map(|(file, _)| file)?;
     paths::ref_target(from_fqn, file)
+}
+
+/// 父链一跳再导出别名（DD10）：按 `.` 逐级截 `target_fqn` 的祖先前缀（不含自身、不含空），
+/// 对每个在模型里且 schema 在盘的祖先读 JSON——`properties.<alias>` 是 op 指针且目标解回
+/// `target_fqn` ⇒ `{ name: <op>, element: 祖先, alias }`；`$defs.<alias>` 是纯透传条目且
+/// 目标同元素 ⇒ `{ name: ref 名, element: 祖先, alias }`。结果按 `(name, element, alias)`
+/// 字典序（确定性）。一跳、零全仓扫描、零 `load_contracts`。
+pub(crate) fn reexport_aliases_of(
+    root: &Path,
+    elements: &[ArchiElement],
+    target_fqn: &str,
+) -> Vec<ArchiReexportAlias> {
+    let segments: Vec<&str> = target_fqn.split('.').collect();
+    let mut aliases: Vec<ArchiReexportAlias> = Vec::new();
+    for depth in 1..segments.len() {
+        let ancestor = segments[..depth].join(".");
+        if !elements.iter().any(|element| element.fqn == ancestor) {
+            continue;
+        }
+        let Some(path) = paths::schema_path(root, &ancestor).filter(|path| path.is_file()) else {
+            continue;
+        };
+        let Ok(source) = fs::read_to_string(&path) else {
+            continue;
+        };
+        let Ok(Value::Object(schema)) = serde_json::from_str::<Value>(&source) else {
+            continue;
+        };
+        if let Some(properties) = schema.get("properties").and_then(Value::as_object) {
+            for (alias, property) in properties {
+                if !contract::is_op_reexport(property) {
+                    continue;
+                }
+                let Some(reference) = property.get("$ref").and_then(Value::as_str) else {
+                    continue;
+                };
+                if reexport_target(&ancestor, reference).as_deref() != Some(target_fqn) {
+                    continue;
+                }
+                let Some(op) = contract::op_reexport_fragment(reference) else {
+                    continue;
+                };
+                aliases.push(ArchiReexportAlias {
+                    name: op.to_owned(),
+                    element: ancestor.clone(),
+                    alias: alias.clone(),
+                });
+            }
+        }
+        if let Some(defs) = schema.get("$defs").and_then(Value::as_object) {
+            for (alias, definition) in defs {
+                if !contract::is_reexport_entry(definition) {
+                    continue;
+                }
+                let Some(reference) = definition.get("$ref").and_then(Value::as_str) else {
+                    continue;
+                };
+                if reexport_target(&ancestor, reference).as_deref() != Some(target_fqn) {
+                    continue;
+                }
+                aliases.push(ArchiReexportAlias {
+                    name: ref_name(reference),
+                    element: ancestor.clone(),
+                    alias: alias.clone(),
+                });
+            }
+        }
+    }
+    aliases.sort_by(|left, right| {
+        left.name
+            .cmp(&right.name)
+            .then_with(|| left.element.cmp(&right.element))
+            .then_with(|| left.alias.cmp(&right.alias))
+    });
+    aliases
 }
 
 /// JSON 值的类型名（错误文案用）。接口校验与索引装配共用同一份词表。

@@ -51,7 +51,7 @@
 //! 边界：读入口文件与它声明的模块文件（`mod` 定位失败即跳过该子树）；零写盘、零 spawn、
 //! 零宏展开。
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
 
@@ -68,7 +68,10 @@ pub fn extract_file(file: &str, source: &str, crate_name: &str) -> Vec<ApiSymbol
         return Vec::new();
     };
     let mut collected = Collected::default();
-    walk_items(&parsed.items, true, false, file, &mut collected);
+    walk_items(&parsed.items, true, false, file, true, &mut collected);
+    register_module(&mut collected, "", 0, true, false, file);
+    collect_use_facts(&parsed.items, "", true, false, &mut collected);
+    resolve_aliases(&mut collected);
     expand_inherited(&mut collected);
     let _ = crate_name;
     collected.symbols
@@ -97,7 +100,9 @@ pub fn extract_crate(root: &Path, entry: &str, boundaries: &[String]) -> Vec<Api
     collect_reexports(&parsed.items, &mut reexported, &mut wildcards);
 
     let mut collected = Collected::default();
-    walk_items(&parsed.items, true, false, entry, &mut collected);
+    walk_items(&parsed.items, true, false, entry, false, &mut collected);
+    register_module(&mut collected, "", 0, true, false, entry);
+    collect_use_facts(&parsed.items, "", true, false, &mut collected);
     // 模块树：`mod` 声明（带 `;` 无 body）按 `mod.rs` / `<名>.rs` / `#[path]` 定位后递归
     let module_dir = module_dir(entry);
     walk_modules(
@@ -109,8 +114,12 @@ pub fn extract_crate(root: &Path, entry: &str, boundaries: &[String]) -> Vec<Api
         false,
         &wildcards,
         boundaries,
+        "",
         &mut collected,
     );
+    // 别名物化在模块树收齐之后（`resolve_aliases` 要看见每个模块的 `direct` 与全部
+    // `use` 事实），trait 展开之前（继承素要能看见物化出来的符号）
+    resolve_aliases(&mut collected);
     // 继承链在整棵模块树收齐后展开：trait 方法 / supertrait / trait impl 的默认方法
     // 都按「派生类型拥有」物化，判据的 `owner == class` 匹配因此不需要第二套规则。
     expand_inherited(&mut collected);
@@ -138,6 +147,45 @@ struct Collected {
     traits: Vec<TraitInfo>,
     /// trait impl（默认方法补齐的输入；仅记有 `self` 类型名的 impl）
     impls: Vec<ImplInfo>,
+    /// 逻辑模块路径表（键 = `mod` ident 从 crate 根拼出的路径，crate 根键 = `""`）
+    modules: BTreeMap<String, ModuleEntry>,
+    /// 各模块的 `pub use` 事实（`Rename` 叶物化与 `Name` 叶按名升格的输入）
+    use_facts: Vec<UseFact>,
+    /// 边界命中模块的自由符号名字表（键 = 该模块的逻辑路径；只读供别名解析查，
+    /// **不**并入本元素导出集）
+    boundary_symbols: BTreeMap<String, Vec<ApiSymbol>>,
+}
+
+/// 一个逻辑模块的登记事实（模块表条目）。
+struct ModuleEntry {
+    /// 该模块内直接声明的符号在 `symbols` 里的下标（`owner == None`，声明序）
+    direct: Vec<usize>,
+    /// 该模块是否经 `pub mod` 链可达（含通配前缀命中）
+    reachable: bool,
+    /// 该模块是否位于 `#[cfg(test)]` 子树
+    in_test: bool,
+    /// 该模块的定义文件（repo 相对；内联 mod 与父同文件）
+    #[allow(dead_code)]
+    file: String,
+}
+
+/// 一条模块内 `pub use` 的事实（`Rename` 叶保原路径与别名，`Name` 叶只作登记）。
+#[derive(Clone)]
+struct UseFact {
+    /// 该 `use` 所在的逻辑模块路径
+    module: String,
+    /// 所在模块是否经 `pub mod` 链可达
+    reachable: bool,
+    /// 该 `use` 是否位于 `#[cfg(test)]` 子树
+    in_test: bool,
+    /// 是否 `pub`（只收 `is_pub` 的 use 项）
+    public: bool,
+    /// 原路径段（含原名；`a::b::validate` → `["a", "b", "validate"]`）
+    segments: Vec<String>,
+    /// 本模块内的引入名（`Rename` 叶 = 别名，`Name` 叶 = 原名）
+    local: String,
+    /// 是否 `as` 别名叶（只有它能物化符号）
+    renamed: bool,
 }
 
 /// trait 声明的继承事实：own 方法（`owner = trait 名`）+ supertrait 名字 + 默认方法名。
@@ -189,6 +237,7 @@ fn walk_modules(
     in_test: bool,
     wildcards: &[String],
     boundaries: &[String],
+    module_path: &str,
     collected: &mut Collected,
 ) {
     for item in items {
@@ -197,12 +246,24 @@ fn walk_modules(
         };
         let is_test = in_test || has_cfg_test(&item_mod.attrs);
         let name = item_mod.ident.to_string();
+        // 逻辑模块路径只沿 `mod` 的 ident 拼（内联 / `mod op;` / `#[path]` 三形态同一
+        // 拼法）：文件名与 `#[path]` 都对不上逻辑名。
+        let child_path = join_module(module_path, &name);
         let glob_exported = wildcards.iter().any(|wildcard| wildcard == &name);
         if let Some((_, nested)) = &item_mod.content {
             // 内联模块：body 就地递归（模块目录与模块文件都仍是当前的）
             let inner_reachable = glob_exported || (reachable && is_pub(&item_mod.vis));
             let before = collected.symbols.len();
-            walk_items(nested, inner_reachable, is_test, file, collected);
+            walk_items(nested, inner_reachable, is_test, file, false, collected);
+            register_module(
+                collected,
+                &child_path,
+                before,
+                inner_reachable,
+                is_test,
+                file,
+            );
+            collect_use_facts(nested, &child_path, inner_reachable, is_test, collected);
             collect_glob_types(
                 glob_exported,
                 &collected.symbols[before..],
@@ -217,6 +278,7 @@ fn walk_modules(
                 is_test,
                 &[],
                 boundaries,
+                &child_path,
                 collected,
             );
             continue;
@@ -229,9 +291,11 @@ fn walk_modules(
         let Some((module_file, next_dir)) = located else {
             continue;
         };
-        // 后代元素边界：该模块文件属于另一个元素，整体跳过（父元素导出集 MUST NOT 含
-        // 子元素声明；边界命中即不再进入它的 `mod` 子树）。
+        // 后代元素边界：该模块属于另一个元素，整棵子树跳过（父元素导出集 MUST NOT 含
+        // 子元素声明）——但该模块直接声明的自由符号名进只读名字表，供父元素的别名解析查
+        // （边界命中别名因此不再一律解析失败）。
         if is_boundary(&module_file, boundaries) {
+            collect_boundary_symbols(root, &module_file, &child_path, is_test, collected);
             continue;
         }
         let Ok(source) = fs::read_to_string(root.join(&module_file)) else {
@@ -247,6 +311,22 @@ fn walk_modules(
             inner_reachable,
             is_test,
             &module_file,
+            false,
+            collected,
+        );
+        register_module(
+            collected,
+            &child_path,
+            before,
+            inner_reachable,
+            is_test,
+            &module_file,
+        );
+        collect_use_facts(
+            &parsed.items,
+            &child_path,
+            inner_reachable,
+            is_test,
             collected,
         );
         collect_glob_types(
@@ -263,9 +343,245 @@ fn walk_modules(
             is_test,
             &[],
             boundaries,
+            &child_path,
             collected,
         );
     }
+}
+
+/// 子模块逻辑路径（`join(parent, name)`：父为空（crate 根）即 `name`，否则
+/// `parent::name`）。
+fn join_module(parent: &str, name: &str) -> String {
+    if parent.is_empty() {
+        name.to_owned()
+    } else {
+        format!("{parent}::{name}")
+    }
+}
+
+/// 登记一个逻辑模块（`direct` = 本次 `walk_items` 新收的符号里 `owner == None` 的下标）。
+fn register_module(
+    collected: &mut Collected,
+    path: &str,
+    before: usize,
+    reachable: bool,
+    in_test: bool,
+    module_file: &str,
+) {
+    let direct: Vec<usize> = (before..collected.symbols.len())
+        .filter(|index| collected.symbols[*index].owner.is_none())
+        .collect();
+    collected.modules.insert(
+        path.to_owned(),
+        ModuleEntry {
+            direct,
+            reachable,
+            in_test,
+            file: module_file.to_owned(),
+        },
+    );
+}
+
+/// 边界命中模块的自由符号名字表：读 + parse 边界文件，只登记该模块直接声明的自由符号
+/// （`owner == None` 的 `struct` / `trait` / `enum` / `fn`），**不**进 `symbols` /
+/// `modules` / 父导出集；子树仍不进入（内联子 mod 不展开）。
+fn collect_boundary_symbols(
+    root: &Path,
+    module_file: &str,
+    module_path: &str,
+    in_test: bool,
+    collected: &mut Collected,
+) {
+    let Ok(source) = fs::read_to_string(root.join(module_file)) else {
+        return;
+    };
+    let Ok(parsed) = syn::parse_file(&source) else {
+        return;
+    };
+    let mut boundary = Collected::default();
+    walk_items(
+        &parsed.items,
+        true,
+        in_test,
+        module_file,
+        false,
+        &mut boundary,
+    );
+    let symbols: Vec<ApiSymbol> = boundary
+        .symbols
+        .into_iter()
+        .filter(|symbol| symbol.owner.is_none())
+        .collect();
+    collected
+        .boundary_symbols
+        .insert(module_path.to_owned(), symbols);
+}
+
+/// 收集一个模块内所有 `pub use` 的叶事实（`Rename` 叶物化与 `Name` 叶登记共用）。
+fn collect_use_facts(
+    items: &[syn::Item],
+    module: &str,
+    reachable: bool,
+    in_test: bool,
+    collected: &mut Collected,
+) {
+    for item in items {
+        let syn::Item::Use(item_use) = item else {
+            continue;
+        };
+        if !is_pub(&item_use.vis) {
+            continue;
+        }
+        let is_test = in_test || has_cfg_test(&item_use.attrs);
+        let mut leaves: Vec<UseLeaf> = Vec::new();
+        let mut stack: Vec<String> = Vec::new();
+        let mut wildcards: Vec<String> = Vec::new();
+        flatten_use_tree(&item_use.tree, &mut stack, &mut leaves, &mut wildcards);
+        for leaf in leaves {
+            collected.use_facts.push(UseFact {
+                module: module.to_owned(),
+                reachable,
+                in_test: is_test,
+                public: true,
+                segments: leaf.segments,
+                local: leaf.local,
+                renamed: leaf.renamed,
+            });
+        }
+    }
+}
+
+/// `Rename` 叶物化（DD3 / DD4）：只对 `renamed == true` 的 `use` 事实解析目标并把克隆
+/// 符号并入 `symbols`（`owner = None`、`name` = 别名、`file` / `line` 取目标定义处），
+/// 再登记 `(模块, 别名)` 进导出表供别名链续解。多趟不动点 + visited 防环；解析失败
+/// （目标模块不在表 / 目标名不在导出表 / `super::` 越界）静默跳过（零 finding、零 panic）。
+fn resolve_aliases(collected: &mut Collected) {
+    if collected.use_facts.is_empty() {
+        return;
+    }
+    // 导出表初值 = 各模块 `direct` 里 `owner == None` 的符号（声明序下标）
+    let mut exports: BTreeMap<(String, String), usize> = BTreeMap::new();
+    for (module, entry) in &collected.modules {
+        for index in &entry.direct {
+            if let Some(symbol) = collected.symbols.get(*index) {
+                if symbol.owner.is_none() {
+                    exports.insert((module.clone(), symbol.name.clone()), *index);
+                }
+            }
+        }
+    }
+    let facts: Vec<UseFact> = collected.use_facts.clone();
+    let mut resolved: BTreeSet<usize> = BTreeSet::new();
+    loop {
+        let mut progressed = false;
+        for (position, fact) in facts.iter().enumerate() {
+            if !fact.renamed || resolved.contains(&position) {
+                continue;
+            }
+            let Some(target) = lookup_alias_target(collected, &exports, fact) else {
+                continue;
+            };
+            let mut symbol = target;
+            symbol.name = fact.local.clone();
+            symbol.owner = None;
+            let module = collected.modules.get(&fact.module);
+            let in_test = fact.in_test || module.is_some_and(|entry| entry.in_test);
+            let reachable = module.map_or(fact.reachable, |entry| entry.reachable);
+            symbol.visibility = if in_test {
+                Visibility::TestOnly
+            } else if fact.public && reachable {
+                Visibility::External
+            } else {
+                Visibility::CrateOnly
+            };
+            let index = collected.symbols.len();
+            collected.symbols.push(symbol);
+            exports.insert((fact.module.clone(), fact.local.clone()), index);
+            resolved.insert(position);
+            progressed = true;
+        }
+        if !progressed {
+            break;
+        }
+    }
+}
+
+/// 一条 `use` 事实的路径归一 + 最长模块前缀命中 + 目标查表：先查 `modules` 的导出表，
+/// 未命中时同键回退 `boundary_symbols`（边界名字表）。
+fn lookup_alias_target(
+    collected: &Collected,
+    exports: &BTreeMap<(String, String), usize>,
+    fact: &UseFact,
+) -> Option<ApiSymbol> {
+    for (start, path) in normalized_bases(fact)? {
+        let Some((module, name)) = module_and_name(&start, &path) else {
+            continue;
+        };
+        if let Some(index) = exports.get(&(module.clone(), name.clone())) {
+            if let Some(symbol) = collected.symbols.get(*index) {
+                return Some(symbol.clone());
+            }
+        }
+        if let Some(symbol) = collected
+            .boundary_symbols
+            .get(&module)
+            .and_then(|symbols| symbols.iter().find(|symbol| symbol.name == name))
+        {
+            return Some(symbol.clone());
+        }
+    }
+    None
+}
+
+/// 路径归一（DD3）：返回（起点模块路径，余下段）的候选表；`crate::` 截断成 crate 根、
+/// `self::` 取当前模块、连续 `super::` 逐级上溯（越界 ⇒ `None`）；前导 `::` 与裸路径
+/// 统一「先当前模块、再 crate 根」。
+fn normalized_bases(fact: &UseFact) -> Option<Vec<(String, Vec<String>)>> {
+    let first = fact.segments.first()?.as_str();
+    match first {
+        "crate" => {
+            let path = fact.segments[1..].to_vec();
+            (!path.is_empty()).then(|| vec![(String::new(), path)])
+        }
+        "self" => {
+            let path = fact.segments[1..].to_vec();
+            (!path.is_empty()).then(|| vec![(fact.module.clone(), path)])
+        }
+        "super" => {
+            let mut parts: Vec<&str> = fact
+                .module
+                .split("::")
+                .filter(|segment| !segment.is_empty())
+                .collect();
+            let mut index = 0;
+            while index < fact.segments.len() && fact.segments[index] == "super" {
+                parts.pop()?;
+                index += 1;
+            }
+            let path = fact.segments[index..].to_vec();
+            if index == 0 || path.is_empty() {
+                return None;
+            }
+            Some(vec![(parts.join("::"), path)])
+        }
+        _ => Some(vec![
+            (fact.module.clone(), fact.segments.clone()),
+            (String::new(), fact.segments.clone()),
+        ]),
+    }
+}
+
+/// 起点模块 + 余下段 → （模块键，名字）：余下段恰留末段为名，前缀并入模块键。
+fn module_and_name(start: &str, path: &[String]) -> Option<(String, String)> {
+    let (name, prefix) = path.split_last()?;
+    let module = if prefix.is_empty() {
+        start.to_owned()
+    } else if start.is_empty() {
+        prefix.join("::")
+    } else {
+        format!("{start}::{}", prefix.join("::"))
+    };
+    Some((module, name.clone()))
 }
 
 /// 模块文件是否命中后代元素边界（整棵子树属于另一个元素）。
@@ -410,7 +726,12 @@ fn collect_reexports(items: &[syn::Item], names: &mut Vec<String>, wildcards: &m
             continue;
         }
         let mut collected: Vec<String> = Vec::new();
-        flatten_use_tree(&item_use.tree, &mut Vec::new(), &mut collected, wildcards);
+        let mut leaves: Vec<UseLeaf> = Vec::new();
+        let mut stack: Vec<String> = Vec::new();
+        flatten_use_tree(&item_use.tree, &mut stack, &mut leaves, wildcards);
+        for leaf in leaves {
+            collected.push(leaf.local);
+        }
         for name in collected {
             if !names.iter().any(|existing| existing == &name) {
                 names.push(name);
@@ -419,29 +740,57 @@ fn collect_reexports(items: &[syn::Item], names: &mut Vec<String>, wildcards: &m
     }
 }
 
-/// use 树展开（`pub use a::b::{C, D}` → `C` / `D`）。
+/// use 树展开的一个叶（`Name`：原名 → `local` = 原名；`Rename`：`local` = 别名、
+/// `segments` 保留原路径段）。
+struct UseLeaf {
+    /// 原路径段（含叶自身名字）
+    segments: Vec<String>,
+    /// 本模块内的引入名（`Rename` 叶 = 别名）
+    local: String,
+    /// 是否 `as` 别名叶
+    renamed: bool,
+}
+
+/// use 树展开（`pub use a::b::{C, D}` → 两个叶）。
 ///
 /// `UseTree::Glob` **不再直接丢弃**（D44 缺口②）：`pub use <模>::*` 把该模块的公开面整体
 /// 出线，而通配无法枚举名字 ⇒ 只登记该 use 树的**模块路径末段**（`use a::b::*` → `b`，
 /// 等价的最小形态），由 [`walk_modules`] 在推进模块树时按「通配前缀命中即升格」处理。
 /// **只对 `Glob` 产生的通配生效**——具名 `pub use` 的精确语义零变化。
+///
+/// `Rename` 叶保留原路径段（`segments`）与别名（`local`），供 [`collect_use_facts`]
+/// 产 [`UseFact`] 做别名物化。
 fn flatten_use_tree(
     tree: &syn::UseTree,
     stack: &mut Vec<String>,
-    out: &mut Vec<String>,
+    leaves: &mut Vec<UseLeaf>,
     wildcards: &mut Vec<String>,
 ) {
     match tree {
         syn::UseTree::Path(path) => {
             stack.push(path.ident.to_string());
-            flatten_use_tree(&path.tree, stack, out, wildcards);
+            flatten_use_tree(&path.tree, stack, leaves, wildcards);
             stack.pop();
         }
-        syn::UseTree::Name(name) => out.push(name.ident.to_string()),
-        syn::UseTree::Rename(rename) => out.push(rename.rename.to_string()),
+        syn::UseTree::Name(name) => {
+            let local = name.ident.to_string();
+            leaves.push(UseLeaf {
+                segments: leaf_segments(stack, &local),
+                local,
+                renamed: false,
+            });
+        }
+        syn::UseTree::Rename(rename) => {
+            let local = rename.rename.to_string();
+            leaves.push(UseLeaf {
+                segments: leaf_segments(stack, &rename.ident.to_string()),
+                local,
+                renamed: true,
+            });
+        }
         syn::UseTree::Group(group) => {
             for item in &group.items {
-                flatten_use_tree(item, stack, out, wildcards);
+                flatten_use_tree(item, stack, leaves, wildcards);
             }
         }
         syn::UseTree::Glob(_) => {
@@ -452,6 +801,13 @@ fn flatten_use_tree(
             }
         }
     }
+}
+
+/// 叶的原路径段：外层路径段 + 叶自身原名。
+fn leaf_segments(stack: &[String], name: &str) -> Vec<String> {
+    let mut segments = stack.to_vec();
+    segments.push(name.to_owned());
+    segments
 }
 
 /// 白名单名字的可见性升级：`pub use` 出的类型与其 `pub` 方法升为 `External`（inherent
@@ -483,12 +839,17 @@ fn upgrade_reexported(symbols: &mut [ApiSymbol], reexported: &[String]) {
 }
 
 /// 递归遍历项（`reachable` = `pub mod` 链可达；`in_test` = `#[cfg(test)]` 子树内；
-/// `file` = 当前模块文件）。
+/// `file` = 当前模块文件；`descend_inline` = 是否递归内联 `mod` 体）。
+///
+/// 内联 `mod` 的体内符号由谁收：`extract_file` 只有一趟 `walk_items`（`descend_inline =
+/// true`）；`extract_crate` / `walk_modules` 另有 `walk_modules` 按逻辑模块路径收内联体，
+/// 故传 `false`（否则同一 `pub fn` 被抽两次）。
 fn walk_items(
     items: &[syn::Item],
     reachable: bool,
     in_test: bool,
     file: &str,
+    descend_inline: bool,
     collected: &mut Collected,
 ) {
     for item in items {
@@ -596,12 +957,22 @@ fn walk_items(
                 }
             }
             syn::Item::Mod(item_mod) => {
+                if !descend_inline {
+                    continue;
+                }
                 let Some((_, nested)) = &item_mod.content else {
                     continue;
                 };
                 let is_test = in_test || has_cfg_test(&item_mod.attrs);
                 let inner_reachable = reachable && is_pub(&item_mod.vis);
-                walk_items(nested, inner_reachable, is_test, file, collected);
+                walk_items(
+                    nested,
+                    inner_reachable,
+                    is_test,
+                    file,
+                    descend_inline,
+                    collected,
+                );
             }
             _ => {}
         }

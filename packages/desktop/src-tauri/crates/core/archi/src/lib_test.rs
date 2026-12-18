@@ -1482,7 +1482,11 @@ fn 契约同源两处description与键面零增删() {
         "`x-function` 恰 9 个 op"
     );
     let defs = schema["$defs"].as_object().expect("`$defs` 为对象");
-    assert_eq!(defs.len(), 154, "`$defs` 154 项零增删");
+    assert_eq!(
+        defs.len(),
+        156,
+        "`$defs` 156 项零增删（本批 +`ArchiReexportAlias` / `OpReexport`）"
+    );
 
     let criterion_text =
         "落点非法（缺 `file` / 逃出模型声明目录一级 / 目录缺席且 `create = false` / 改既有元素落点）";
@@ -1514,5 +1518,147 @@ fn 契约同源两处description与键面零增删() {
     assert!(
         generated.contains(criterion_text) && generated.contains(create_text),
         "`lib.i.rs` 生成物两行 doc 与 schema / messages.rs 同句"
+    );
+}
+
+/// 边界（AC-5 / AC-8 · 契约同源）：本变更五处新增 / 修改条目在盘且与 `dto.rs` /
+/// `contract.rs` / `lib.i.rs` 声明副本同名同句；`properties` 45 键 / `$defs` 156 项零增删；
+/// `ArchiApiFindingKind.apiRefMissing` 描述句与 `drift/report.rs` doc 同文。
+#[test]
+fn 契约同源reexport五处与apiRefMissing描述句() {
+    let path = foundation::layout::archi_models_dir(&repo_root())
+        .join("Backend")
+        .join("Core")
+        .join("Archi.schema.json");
+    let text = fs::read_to_string(&path).unwrap_or_else(|error| {
+        panic!("读接口定义失败（{}）：{error}", path.display());
+    });
+    let schema: serde_json::Value =
+        serde_json::from_str(&text).expect("`Archi.schema.json` 应可解析");
+    let properties = schema["properties"]
+        .as_object()
+        .expect("`properties` 为对象");
+    let defs = schema["$defs"].as_object().expect("`$defs` 为对象");
+    assert_eq!(properties.len(), 45, "`properties` 45 键零增删");
+    assert_eq!(defs.len(), 156, "`$defs` 156 项零增删");
+
+    // ① `ArchiReexportAlias`：三字段 + required
+    assert_eq!(
+        defs["ArchiReexportAlias"]["required"],
+        json!(["name", "element", "alias"]),
+        "`ArchiReexportAlias` 三字段皆 required"
+    );
+    // ② `OpReexport`：两字段 + required
+    assert_eq!(
+        defs["OpReexport"]["required"],
+        json!(["target_fqn", "op"]),
+        "`OpReexport` 两字段皆 required"
+    );
+    // ③ `ArchiInterfaceAsset.reexportedAs` + required（声明序收尾）
+    let interface = &defs["ArchiInterfaceAsset"];
+    assert_eq!(
+        interface["properties"]["reexportedAs"]["items"]["$ref"],
+        json!("#/$defs/ArchiReexportAlias"),
+        "`reexportedAs` 是 `ArchiReexportAlias` 数组"
+    );
+    assert!(
+        interface["required"]
+            .as_array()
+            .expect("required 为数组")
+            .contains(&json!("reexportedAs")),
+        "`reexportedAs` 进 required"
+    );
+    let interface_keys: Vec<&str> = interface["properties"]
+        .as_object()
+        .expect("`ArchiInterfaceAsset.properties` 为对象")
+        .keys()
+        .map(String::as_str)
+        .collect();
+    assert_eq!(
+        interface_keys.last().copied(),
+        Some("reexportedAs"),
+        "声明序收尾（在 `abstract` 之后）：{interface_keys:?}"
+    );
+    // ④ `Contract.op_reexports` + required（尾部追加）
+    let contract = &defs["Contract"];
+    assert_eq!(
+        contract["properties"]["op_reexports"]["additionalProperties"]["$ref"],
+        json!("#/$defs/OpReexport"),
+        "`op_reexports` 的值是 `OpReexport`"
+    );
+    assert!(
+        contract["required"]
+            .as_array()
+            .expect("required 为数组")
+            .contains(&json!("op_reexports")),
+        "`op_reexports` 进 required"
+    );
+    // ⑤ `ContractOp.reexport`：`anyOf [OpReexport, null]`，非 required
+    let contract_op = &defs["ContractOp"];
+    assert_eq!(
+        contract_op["properties"]["reexport"]["anyOf"],
+        json!([{"$ref": "#/$defs/OpReexport"}, {"type": "null"}]),
+        "`reexport` 是 `OpReexport | null`"
+    );
+    assert!(
+        !contract_op["required"]
+            .as_array()
+            .expect("required 为数组")
+            .contains(&json!("reexport")),
+        "`reexport` 不进 required（非 reexport op 为 None）"
+    );
+
+    // 声明副本同源（手写体 `dto.rs` / `contract.rs` 与生成物 `lib.i.rs`）
+    let dto_source = include_str!("dto.rs");
+    for needle in [
+        "pub struct ArchiReexportAlias",
+        "pub reexported_as: Vec<ArchiReexportAlias>",
+    ] {
+        assert!(dto_source.contains(needle), "`dto.rs` 手写体在案：{needle}");
+    }
+    let contract_source = include_str!("api/contract.rs");
+    for needle in [
+        "pub struct OpReexport",
+        "pub op_reexports: BTreeMap<String, OpReexport>",
+        "pub reexport: Option<OpReexport>",
+    ] {
+        assert!(
+            contract_source.contains(needle),
+            "`contract.rs` 手写体在案：{needle}"
+        );
+    }
+    let generated = include_str!("lib.i.rs");
+    for needle in [
+        "pub struct ArchiReexportAlias",
+        "pub struct OpReexport",
+        "pub reexported_as: Vec<ArchiReexportAlias>",
+        "pub op_reexports: BTreeMap<String, OpReexport>",
+        "pub reexport: Option<OpReexport>",
+    ] {
+        assert!(
+            generated.contains(needle),
+            "`lib.i.rs` 生成物与手写体同名同句：{needle}"
+        );
+    }
+
+    // `apiRefMissing` 描述句：schema ⇄ `drift/report.rs` doc 同文
+    let finding_kind = &defs["ArchiApiFindingKind"]["oneOf"];
+    let api_ref_missing = finding_kind
+        .as_array()
+        .expect("oneOf 为数组")
+        .iter()
+        .find(|entry| entry["const"] == json!("apiRefMissing"))
+        .expect("`apiRefMissing` 项在案");
+    let description = api_ref_missing["description"]
+        .as_str()
+        .expect("description 为字符串");
+    assert!(
+        description.contains("射程含 `properties` 层外部 op 指针且目标类别须 Function"),
+        "`apiRefMissing` 描述句含射程句：{description}"
+    );
+    let report_source = include_str!("drift/report.rs");
+    assert!(
+        report_source.contains(description),
+        "`drift/report.rs` 的 doc 与 schema description 同文：{description}"
     );
 }

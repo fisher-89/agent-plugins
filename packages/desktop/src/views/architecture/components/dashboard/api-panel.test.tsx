@@ -28,6 +28,7 @@ function asset(overrides: Partial<ArchiInterfaceAsset> = {}): ArchiInterfaceAsse
     reexports: ['AgentInput'],
     categories: { object: 2 },
     abstract: '接口面：一个操作、一个类型、一个透传',
+    reexportedAs: [],
     ...overrides,
   };
 }
@@ -497,6 +498,323 @@ describe('ApiPanel：条目抽屉', () => {
 
     const commands = invokeMock.mock.calls.map(([command]) => command);
     expect(commands.every((command) => command === 'read_file')).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// op reexport 条目：行内徽章与条目分组（DD11 / DD15 / AC-6）
+// ---------------------------------------------------------------------------
+
+const OP_REF = './Ask.schema.json#/properties/validate';
+const ORCHESTRATION = 'Backend.Core.Orchestration';
+
+const OP_SCHEMA_TEXT = JSON.stringify({
+  $id: 'App.Auth.schema.json',
+  title: 'App.Auth',
+  $defs: {},
+  properties: {
+    ask_validate: { $ref: OP_REF },
+  },
+});
+
+const TARGET_SCHEMA_TEXT = JSON.stringify({
+  $id: 'Ask.schema.json',
+  title: 'App.Auth.Ask',
+  $defs: {},
+  properties: {
+    validate: {
+      'x-function': {
+        description: '校验',
+        params: [{ name: 'input', schema: { type: 'string' } }],
+        returns: { type: 'boolean' },
+      },
+    },
+  },
+});
+
+/** op 指针场景的 `read_file` 分发（本元素 schema / 目标子元素 schema / 生成物）。 */
+function installOpInvoke(): void {
+  invokeMock.mockImplementation((command: string, params?: Record<string, unknown>) => {
+    if (command !== 'read_file') return Promise.reject(new Error(`未预期命令: ${command}`));
+    const path = typeof params?.path === 'string' ? params.path : '';
+    if (path.endsWith('App.Auth.schema.json')) return Promise.resolve(sliceOf(OP_SCHEMA_TEXT));
+    if (path.endsWith('Ask.schema.json')) return Promise.resolve(sliceOf(TARGET_SCHEMA_TEXT));
+    if (path.endsWith('index.i.ts')) return Promise.resolve(sliceOf(GENERATED_TEXT));
+    return Promise.resolve(null);
+  });
+}
+
+function readPaths(): string[] {
+  return invokeMock.mock.calls
+    .filter(([command]) => command === 'read_file')
+    .map(([, params]) => (params as { path: string }).path);
+}
+
+describe('ApiPanel：op reexport 行内徽章', () => {
+  it('应在零引用且有别名时呈再导出徽章（不裸显「引用 0」）', () => {
+    renderPanel({
+      asset: asset({
+        classes: [],
+        ops: ['ask_validate', 'ghost'],
+        types: [],
+        reexports: [],
+        reexportedAs: [{ name: 'ask_validate', element: ORCHESTRATION, alias: 'ask_validate' }],
+      }),
+      relations: [],
+    });
+
+    const row = nameOf('ask_validate')!;
+    const badge = within(row).getByTestId('archi-api-reexport-badge');
+    expect(badge.textContent).toBe(`再导出 → ${ORCHESTRATION}.ask_validate`);
+    expect(row.textContent).not.toContain('引用 0');
+    expect(within(nameOf('ghost')!).getByTestId('archi-api-deps').textContent).toBe('引用 0');
+  });
+
+  it('应把 op reexport 条目与 x-function 键同列进 function 组', () => {
+    renderPanel({
+      asset: asset({
+        classes: [],
+        ops: ['parse', 'ask_validate'],
+        types: [],
+        reexports: [],
+      }),
+    });
+
+    expect(namesOfGroup('ops')).toEqual(['ask_validate', 'parse']);
+    for (const row of groups()) {
+      expect(row.getAttribute('data-kind')).toBe('function');
+    }
+  });
+
+  it('应在 callers 非空时保留引用数与声明者清单（徽章只作补充）', () => {
+    renderPanel({
+      asset: asset({
+        classes: [],
+        ops: ['ask_validate'],
+        types: [],
+        reexports: [],
+        reexportedAs: [{ name: 'ask_validate', element: ORCHESTRATION, alias: 'ask_validate' }],
+      }),
+      relations: [relation('App.Core', FQN, { apis: ['ask_validate'] })],
+    });
+
+    const row = nameOf('ask_validate')!;
+    expect(within(row).getByTestId('archi-api-deps').textContent).toBe('引用 1');
+    expect(within(row).getByTestId('archi-api-reexport-badge').textContent).toBe(
+      `再导出 → ${ORCHESTRATION}.ask_validate`,
+    );
+  });
+
+  it('应按 name 精确匹配别名（大小写与前后缀不同不串行）', () => {
+    renderPanel({
+      asset: asset({
+        classes: [],
+        ops: ['load'],
+        types: [],
+        reexports: [],
+        reexportedAs: [
+          { name: 'Load', element: ORCHESTRATION, alias: 'wrongCase' },
+          { name: 'load_more', element: ORCHESTRATION, alias: 'wrongSuffix' },
+          { name: 'load', element: ORCHESTRATION, alias: 'ask_load' },
+        ],
+      }),
+    });
+
+    const badges = screen.queryAllByTestId('archi-api-reexport-badge');
+    expect(badges).toHaveLength(1);
+    expect(badges[0]!.textContent).toBe(`再导出 → ${ORCHESTRATION}.ask_load`);
+  });
+
+  it('应让别名不进入向计数（依赖数仍为 0）', () => {
+    renderPanel({
+      asset: asset({
+        classes: [],
+        ops: ['ask_validate'],
+        types: [],
+        reexports: [],
+        reexportedAs: [{ name: 'ask_validate', element: ORCHESTRATION, alias: 'ask_validate' }],
+      }),
+      relations: [],
+    });
+
+    expect(screen.queryAllByTestId('archi-api-deps')).toHaveLength(0);
+    expect(screen.getByTestId('archi-api-reexport-badge').textContent).toContain('再导出 →');
+  });
+});
+
+describe('ApiPanel：抽屉的 op 指针与再导出别名', () => {
+  it('属性页签应为 function-ref 读目标 schema 并渲真签名 + 透传来源', async () => {
+    installOpInvoke();
+    renderPanel({
+      asset: asset({ classes: [], ops: ['ask_validate'], types: [], reexports: [] }),
+    });
+
+    fireEvent.click(nameOf('ask_validate')!);
+    const ref = await screen.findByTestId('archi-api-drawer-function-ref');
+    await waitFor(() => expect(ref.textContent).toContain('(input: string) => boolean'));
+    expect(ref.textContent).toContain(`透传自 ${OP_REF}`);
+    expect(readPaths()).toContain(`${ROOT}/.dev-team/architecture/models/Ask.schema.json`);
+    expect(
+      readPaths().filter((path) => path.endsWith('/.dev-team/architecture/models/Ask.schema.json')),
+    ).toHaveLength(1);
+  });
+
+  it('属性页签应在目标 schema 不在盘时降级为「透传引用 <target>」', async () => {
+    invokeMock.mockImplementation((command: string, params?: Record<string, unknown>) => {
+      if (command !== 'read_file') return Promise.reject(new Error(`未预期命令: ${command}`));
+      const path = typeof params?.path === 'string' ? params.path : '';
+      if (path.endsWith('App.Auth.schema.json')) return Promise.resolve(sliceOf(OP_SCHEMA_TEXT));
+      return Promise.resolve(null);
+    });
+    renderPanel({
+      asset: asset({ classes: [], ops: ['ask_validate'], types: [], reexports: [] }),
+    });
+
+    fireEvent.click(nameOf('ask_validate')!);
+    const ref = await screen.findByTestId('archi-api-drawer-function-ref');
+    await waitFor(() => expect(ref.textContent).toContain(`透传引用 ${OP_REF}`));
+    expect(within(ref).queryByTestId('archi-api-drawer-op')).toBeNull();
+  });
+
+  it('属性页签应在目标解析不出 / 条目缺失 / x-function 缺席时降级为「透传引用 <target>」', async () => {
+    const brokenTargets: [string, string][] = [
+      ['非 JSON', 'not-json{{{'],
+      [
+        '条目缺失',
+        JSON.stringify({ $defs: {}, properties: { other: { 'x-function': { params: [] } } } }),
+      ],
+      [
+        'x-function 缺席',
+        JSON.stringify({ $defs: {}, properties: { validate: { description: '只有说明' } } }),
+      ],
+    ];
+    for (const [label, body] of brokenTargets) {
+      invokeMock.mockReset();
+      invokeMock.mockImplementation((command: string, params?: Record<string, unknown>) => {
+        if (command !== 'read_file') return Promise.reject(new Error(`未预期命令: ${command}`));
+        const path = typeof params?.path === 'string' ? params.path : '';
+        if (path.endsWith('App.Auth.schema.json')) return Promise.resolve(sliceOf(OP_SCHEMA_TEXT));
+        if (path.endsWith('Ask.schema.json')) return Promise.resolve(sliceOf(body));
+        return Promise.resolve(null);
+      });
+      renderPanel({
+        asset: asset({ classes: [], ops: ['ask_validate'], types: [], reexports: [] }),
+      });
+
+      fireEvent.click(nameOf('ask_validate')!);
+      const ref = await screen.findByTestId('archi-api-drawer-function-ref');
+      await waitFor(() => expect(ref.textContent, label).toContain(`透传引用 ${OP_REF}`));
+      expect(within(ref).queryByTestId('archi-api-drawer-op'), label).toBeNull();
+      cleanup();
+    }
+  });
+
+  it('属性页签应在 $ref 形态非法（resolveRefTarget 为 null）时零 invoke 并降级', async () => {
+    installOpInvoke();
+    const badRef = '#/properties/validate';
+    invokeMock.mockImplementation((command: string, params?: Record<string, unknown>) => {
+      if (command !== 'read_file') return Promise.reject(new Error(`未预期命令: ${command}`));
+      const path = typeof params?.path === 'string' ? params.path : '';
+      if (path.endsWith('App.Auth.schema.json')) {
+        return Promise.resolve(
+          sliceOf(
+            JSON.stringify({
+              $defs: {},
+              properties: { ask_validate: { $ref: badRef } },
+            }),
+          ),
+        );
+      }
+      return Promise.resolve(null);
+    });
+    renderPanel({
+      asset: asset({ classes: [], ops: ['ask_validate'], types: [], reexports: [] }),
+    });
+
+    fireEvent.click(nameOf('ask_validate')!);
+    const ref = await screen.findByTestId('archi-api-drawer-function-ref');
+    await waitFor(() => expect(ref.textContent).toContain(`透传引用 ${badRef}`));
+    expect(readPaths()).toEqual([`${ROOT}/${SCHEMA_PATH}`]);
+  });
+
+  it('被引用页签应在零引用且有别名时呈别名可点跳转（零新增 invoke）', async () => {
+    installOpInvoke();
+    const { onFocus } = renderPanel({
+      asset: asset({
+        classes: [],
+        ops: ['ask_validate'],
+        types: [],
+        reexports: [],
+        reexportedAs: [{ name: 'ask_validate', element: ORCHESTRATION, alias: 'ask_validate' }],
+      }),
+      relations: [],
+    });
+
+    fireEvent.click(nameOf('ask_validate')!);
+    await screen.findByTestId('archi-api-drawer-attributes');
+    fireEvent.click(screen.getByRole('tab', { name: '被引用' }));
+
+    const deps = await screen.findByTestId('archi-api-drawer-deps');
+    expect(deps.textContent).toContain(`无直接引用；经 ${ORCHESTRATION}.ask_validate 再导出`);
+    const aliasButton = screen.getByTestId('archi-api-reexport-alias');
+    const callsBefore = invokeMock.mock.calls.length;
+    fireEvent.click(aliasButton);
+    expect(onFocus).toHaveBeenCalledTimes(1);
+    expect(onFocus).toHaveBeenCalledWith(ORCHESTRATION);
+    expect(invokeMock.mock.calls.length).toBe(callsBefore);
+  });
+
+  it('被引用页签应在 callers 非空时仍呈声明者清单（别名不替换清单）', async () => {
+    renderPanel({
+      asset: asset({
+        classes: [],
+        ops: ['load'],
+        types: [],
+        reexports: [],
+        reexportedAs: [{ name: 'load', element: ORCHESTRATION, alias: 'ask_load' }],
+      }),
+      relations: [relation('App.Core', FQN, { apis: ['load'] })],
+    });
+
+    fireEvent.click(nameOf('load')!);
+    await screen.findByTestId('archi-api-drawer-attributes');
+    fireEvent.click(screen.getByRole('tab', { name: '被引用' }));
+
+    const rows = screen.queryAllByTestId('archi-api-dependency');
+    expect(rows.map((row) => row.getAttribute('title'))).toEqual(['App.Core']);
+    expect(screen.queryByText(/无直接引用；经/)).toBeNull();
+  });
+
+  it('页签懒读：类型代码页签只读生成物，不再重读目标 schema', async () => {
+    installOpInvoke();
+    renderPanel({
+      asset: asset({ classes: [], ops: ['ask_validate'], types: [], reexports: [] }),
+    });
+
+    fireEvent.click(nameOf('ask_validate')!);
+    await screen.findByTestId('archi-api-drawer-function-ref');
+    const targetReads = (): number =>
+      readPaths().filter((path) => path.endsWith('/Ask.schema.json')).length;
+    await waitFor(() => expect(targetReads()).toBe(1));
+
+    fireEvent.click(screen.getByRole('tab', { name: '类型代码' }));
+    await waitFor(() => expect(readPaths().some((path) => path.endsWith('index.i.ts'))).toBe(true));
+    expect(targetReads()).toBe(1);
+  });
+
+  it('ApiPanelProps 应把 asset.reexportedAs 传给抽屉（源码自证）', () => {
+    const source = readFileSync(
+      resolve(process.cwd(), 'src/views/architecture/components/dashboard/api-panel.tsx'),
+      'utf8',
+    );
+    expect(source).toContain('reexportedAs={asset.reexportedAs}');
+
+    const drawer = readFileSync(
+      resolve(process.cwd(), 'src/views/architecture/components/dashboard/api-item-drawer.tsx'),
+      'utf8',
+    );
+    expect(drawer).toContain('reexportedAs: ArchiReexportAlias[]');
+    expect(drawer).toContain('data-testid="archi-api-drawer-function-ref"');
   });
 });
 

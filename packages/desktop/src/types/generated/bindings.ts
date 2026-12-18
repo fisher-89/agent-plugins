@@ -848,7 +848,7 @@ export type ArchiApiFindingKind =
 "apiUnexpected" | 
 /**  父 `$defs` 与子元素 `$defs` 类型名交集非空 */
 "apiShadowing" | 
-/**  跨模块 `$ref` 目标缺失 / 未 declared / 跨 crate / 指向祖先 / 未导出 */
+/**  跨模块 `$ref` 目标缺失 / 未 declared / 跨 crate / 指向祖先 / 未导出；射程含 `properties` 层外部 op 指针且目标类别须 Function */
 "apiRefMissing" | 
 /**  嵌套元素父子分属不同 crate */
 "apiNestedCrossCrate" | 
@@ -1232,11 +1232,13 @@ export type ArchiGraph = {
 /**
  *  接口资产：`<叶段>.schema.json` 的键名摘要、形状分布与一句话判读（**零 content**）。
  * 
- *  四个名字数组即定义：`ops` = 带 `x-function` 的 `properties` 键、`classes` = 带
+ *  四个名字数组即定义：`ops` = 带 `x-function` 的 `properties` 键 ∨ op reexport 键
+ *  （`properties.<k>` 带外部 op 指针者，`is_op_reexport` 共享判据）、`classes` = 带
  *  `x-class` 的条目键（顶层内联与 `$defs` 两处）、`types` = `$defs` 本地定义键、
  *  `reexports` = 透传条目键（含 `$ref` 且其余键 ⊆ 注记集）。整读接口文件会灌爆上下文，
  *  且键名已够定位。`categories` 是同一次 `$defs` 遍历内的形状分布（`reexport` / `class` /
- *  `enum` / `variant` / `scalar` / `object`，零值键可省）。
+ *  `enum` / `variant` / `scalar` / `object`，零值键可省）。`reexportedAs` 是父链上的一跳
+ *  再导出别名（只扫本元素 FQN 的父链、不扫全仓、不做不动点）。
  */
 export type ArchiInterfaceAsset = {
 	/**  接口定义文件的 repo 相对路径（派生不出路径时为 `null`） */
@@ -1245,7 +1247,7 @@ export type ArchiInterfaceAsset = {
 	present: boolean,
 	/**  文件字节数（不在盘 ⇒ `0`） */
 	bytes: number,
-	/**  操作键（`properties` 里带 `x-function` 的键） */
+	/**  操作键（`properties` 里带 `x-function` 的键 ∨ op reexport 键——`properties.<k>` 带外部 op 指针者，共享 `is_op_reexport` 判据） */
 	ops: string[],
 	/**  class 键（带 `x-class` 的条目：顶层内联与 `$defs` 两处，去重、字典序） */
 	classes: string[],
@@ -1257,6 +1259,8 @@ export type ArchiInterfaceAsset = {
 	categories: { [key in string]: number },
 	/**  一句话判读（`abstract` 是 Rust 保留字，故字段名带后缀、线格式由 `rename` 出线） */
 	abstract: string,
+	/**  一跳再导出别名（只扫本元素 FQN 的父链：祖先 schema 的 `properties.<alias>` op 指针或 `$defs.<alias>` 透传条目指向本元素；不扫全仓、不做不动点；`present = false` 时为空数组） */
+	reexportedAs: ArchiReexportAlias[],
 };
 
 /**  按元素聚合的归属结果（元素 FQN 字典序、`files` 路径字典序）。 */
@@ -1299,6 +1303,16 @@ export type ArchiModuleDetail = {
 	assets: ArchiAssetSet,
 	/**  一句话读法指引（静态文本，零变量插值） */
 	reading: string,
+};
+
+/**  接口面的一跳再导出别名：本元素的名字被哪个祖先元素以何别名再导出。 */
+export type ArchiReexportAlias = {
+	/**  本元素内的名字（op 名或 `$defs` 名） */
+	name: string,
+	/**  再导出方 FQN */
+	element: string,
+	/**  再导出名 */
+	alias: string,
 };
 
 /**  关系投影（`reason` 本期恒 `null`，`exempt` 场景的呈现载体）。 */

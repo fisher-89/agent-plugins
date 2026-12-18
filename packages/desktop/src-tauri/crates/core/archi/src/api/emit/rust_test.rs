@@ -3979,3 +3979,117 @@ fn class实例方法按mutates选接收器() {
         "`mutates: true` MUST NOT 出 `&self`：\n{rendered}"
     );
 }
+
+// ---------------------------------------------------------------------------
+// op 段 reexport 分支（DD9 / AC-4）
+// ---------------------------------------------------------------------------
+
+/// 目标子元素的 op 指针（`properties.<别名>` 的外部指针）。
+fn op_pointer(from_fqn: &str, target: &str, op: &str) -> String {
+    format!(
+        "{}{}.schema.json#/properties/{op}",
+        crate::api::paths::ref_relative(from_fqn, target),
+        crate::api::paths::leaf_name(target)
+    )
+}
+
+/// 正向（AC-4 / DD9）：reexport op（`target_fqn != contract.fqn` 且查表给 `module_path`）
+/// ⇒ `pub type <F> = <module_path>::<目标 op PascalCase>;`，见证行不变
+/// （`const _: <F> = super::<别名>;`），`op.signature.owner == None`。
+#[test]
+fn render的op_reexport类型别名() {
+    let target = "App.Backend.Infra.ArchiRuntime.Ask";
+    let reference = op_pointer(FQN, target, "validate");
+    let (contract, schema) = prepare_local(&mirrored_schema_text(
+        FQN,
+        "",
+        format!(r#""ask_validate": {{ "$ref": "{reference}" }}"#),
+    ));
+    let op = contract
+        .ops
+        .iter()
+        .find(|op| op.id == "ask_validate")
+        .expect("op reexport 键进 `ops`");
+    assert!(
+        op.signature.get("owner").is_none(),
+        "reexport op 的签名无 `owner`"
+    );
+
+    let mut modules = std::collections::BTreeMap::new();
+    modules.insert(
+        target.to_owned(),
+        ModuleRef {
+            module_path: "crate::ask".to_owned(),
+            ts_specifier: None,
+            is_public: true,
+        },
+    );
+    let target_scope = EmitTarget {
+        kind: GeneratedKind::Rust,
+        form: crate::api::paths::EntryForm::Crate,
+        is_public: true,
+        modules,
+    };
+    let text = render_target(&target_scope, &contract, &schema, &meta(), &no_schemas())
+        .expect("渲染应成功");
+    assert!(
+        text.contains("pub type AskValidate = crate::ask::Validate;"),
+        "op reexport 出模块路径 + 目标 op PascalCase：\n{text}"
+    );
+    assert!(
+        text.contains("const _: AskValidate = super::ask_validate;"),
+        "见证行不变（`super::<别名>`）：\n{text}"
+    );
+}
+
+/// 边界（AC-4 / DD9）：`target_fqn == contract.fqn`（同 element、无子元素）⇒ 退化为常规
+/// `pub type <F> = fn(…) -> …;` + 见证行（`op_function_type` 形态）。
+#[test]
+fn render的op_reexport同element退化() {
+    let reference = op_pointer(FQN, FQN, "validate");
+    let (contract, schema) = prepare_local(&mirrored_schema_text(
+        FQN,
+        "",
+        format!(r#""ask_validate": {{ "$ref": "{reference}" }}"#),
+    ));
+    let text = render(&contract, &schema, &meta(), &empty_target(), &no_schemas());
+    assert!(
+        text.contains("pub type AskValidate = fn() -> ();"),
+        "同 element ⇒ 常规函数类型别名：\n{text}"
+    );
+    assert!(
+        text.contains("const _: AskValidate = super::ask_validate;"),
+        "见证行不变：\n{text}"
+    );
+    assert!(
+        !text.contains("pub type AskValidate = crate::"),
+        "同 element MUST NOT 出模块路径形态：\n{text}"
+    );
+}
+
+/// 异常（AC-4 / DD9）：`module_path` 缺席（查表无目标 / `module_path` 为空）⇒ 只出
+/// `// 透传自 <目标 FQN>` 一行注释（不 panic、不产半截语句）；`declared_ops` 零改动。
+#[test]
+fn render的op_reexport查表缺席降级() {
+    let target = "App.Backend.Infra.ArchiRuntime.Ask";
+    let reference = op_pointer(FQN, target, "validate");
+    let (contract, schema) = prepare_local(&mirrored_schema_text(
+        FQN,
+        "",
+        format!(r#""ask_validate": {{ "$ref": "{reference}" }}"#),
+    ));
+    let text = render(&contract, &schema, &meta(), &empty_target(), &no_schemas());
+    assert!(
+        text.contains(&format!("// 透传自 {target}")),
+        "查表缺席 ⇒ 注释降级点名目标 FQN：\n{text}"
+    );
+    assert!(
+        !text.contains("pub type AskValidate = "),
+        "MUST NOT 产半截类型别名：\n{text}"
+    );
+    assert_eq!(
+        contract.ops.len(),
+        1,
+        "`declared_ops` 来源零改动（op reexport 键仍在 ops）"
+    );
+}

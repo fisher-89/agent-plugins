@@ -3496,3 +3496,236 @@ fn mutates值必须是布尔() {
         );
     }
 }
+
+// ---------------------------------------------------------------------------
+// 闸 ⑤：`properties.<k>` 的外部 op 指针（DD6 / DD7 / AC-3）
+// ---------------------------------------------------------------------------
+
+/// 合法 op 指针的引用串：`<相对前缀><目标叶段>.schema.json#/properties/<op>`。
+fn op_pointer(target_leaf: &str, op: &str) -> String {
+    let target = format!("App.Backend.Infra.{target_leaf}");
+    format!(
+        "{}{}.schema.json#/properties/{op}",
+        paths::ref_relative(FQN, &target),
+        paths::leaf_name(&target)
+    )
+}
+
+/// 正向（AC-3）：`properties.<别名>` 的外部 op 指针过写闸——文件部分逐字等于
+/// `ref_relative`、`<op>` 过 `is_identifier` ⇒ `verify_shape` / `validate_schema` 皆 `Ok`。
+#[test]
+fn 写闸op指针放行() {
+    let reference = op_pointer("Ask", "validate");
+    assert!(
+        reference.ends_with(".schema.json#/properties/validate"),
+        "夹具引用串形态：{reference}"
+    );
+    assert!(
+        verify_shape(&json!({"properties": {"ask_validate": {"$ref": reference}}})).is_ok(),
+        "合法 op 指针 ⇒ 闸 ⑤ 放行：{reference}"
+    );
+    let properties = format!(r#""ask_validate": {{"$ref": "{reference}"}}"#);
+    let contract = validate_schema(FQN, &schema_text("", &properties))
+        .expect("合法 op 指针过九闸（前缀由 ref_relative 单点给出）");
+    assert_eq!(contract.ops.len(), 1, "op reexport 键进 `ops`");
+    assert_eq!(contract.ops[0].id, "ask_validate", "op id = 别名键");
+    assert_eq!(
+        contract.ops[0].signature,
+        json!({}),
+        "op reexport 的签名恒 `{{}}`"
+    );
+    assert_eq!(
+        contract
+            .op_reexports
+            .get("ask_validate")
+            .map(|r| r.op.as_str()),
+        Some("validate"),
+        "目标 op 名取 fragment 末段"
+    );
+    assert_eq!(
+        contract
+            .op_reexports
+            .get("ask_validate")
+            .map(|r| r.target_fqn.as_str()),
+        Some("App.Backend.Infra.Ask"),
+        "目标元素 FQN 由相对前缀反查"
+    );
+}
+
+/// 异常（AC-3）：fragment 非法逐形态——`#/validate` / `#/$defs/Validate` /
+/// `#/properties/not-an-ident` / `#/properties/`（空 op）/ `#/properties/a/b`（含 `/`）
+/// ⇒ 各 `ApiError`，文案点名 fragment 固定 `#/properties/<op>` 与 `is_identifier`。
+#[test]
+fn 写闸op指针fragment非法逐形态() {
+    let reference_file = op_pointer("Ask", "placeholder");
+    let file = reference_file
+        .split_once('#')
+        .map(|(file, _)| file)
+        .expect("夹具串含 fragment");
+    let cases: [(&str, String); 5] = [
+        ("`#/<op>` 形态", format!("{file}#/validate")),
+        ("`#/$defs/<名>` 形态", format!("{file}#/$defs/Validate")),
+        (
+            "`<op>` 非标识符",
+            format!("{file}#/properties/not-an-ident"),
+        ),
+        ("空 `<op>`", format!("{file}#/properties/")),
+        ("`<op>` 含 `/`", format!("{file}#/properties/a/b")),
+    ];
+    for (label, reference) in cases {
+        let message = contract_error(verify_shape(&json!({
+            "properties": {"ask_validate": {"$ref": reference}}
+        })));
+        assert!(
+            message.contains("#/properties/<op>") && message.contains("is_identifier"),
+            "{label} ⇒ 文案点名 fragment 固定形与判据：{message}"
+        );
+    }
+}
+
+/// 异常（AC-3）：本地 `#/properties/<op>`（文件部分为空）不是 op 指针 ⇒ 落第三形态出路
+/// （指向同 crate 子元素 schema 文件），而不是放行。
+#[test]
+fn 写闸本地properties落第三形态() {
+    let message = contract_error(verify_shape(&json!({
+        "properties": {"ask_validate": {"$ref": "#/properties/validate"}}
+    })));
+    assert!(
+        message.contains("只允许两种形态") && message.contains("子元素 schema"),
+        "本地 `#/properties/<op>` ⇒ 出路指向子元素 schema：{message}"
+    );
+    assert!(
+        verify_shape(&json!({
+            "properties": {"ask_validate": {"$ref": "#/properties/validate"}}
+        }))
+        .is_err(),
+        "本地 `#/properties/<op>` MUST NOT 被当成 op 指针"
+    );
+}
+
+/// 异常（AC-3）：op 指针的文件部分不是规范形（多一段目录 + `..` / 越界前缀 / 段带点）
+/// ⇒ `ApiError`（`verify_ref_prefix` 遍历全部 `$ref` 自动覆盖；规范形比对时文案并列当前串
+/// 与期望串）。
+#[test]
+fn 写闸op指针前缀不逐字() {
+    let expected_file = op_pointer("Ask", "validate");
+    let expected_file = expected_file
+        .split_once('#')
+        .map(|(file, _)| file.to_owned())
+        .expect("夹具串含 fragment");
+
+    let stray = "./Infra/../Ask.schema.json#/properties/validate";
+    let message = contract_error(verify_ref_prefix(
+        FQN,
+        &json!({"properties": {"ask_validate": {"$ref": stray}}}),
+    ));
+    assert!(
+        message.contains(stray) && message.contains(&expected_file),
+        "非规范前缀 ⇒ 文案并列当前串与期望串：{message}"
+    );
+
+    for (label, reference) in [
+        (
+            "越界前缀",
+            "../../../../Outside/Ask.schema.json#/properties/validate",
+        ),
+        (
+            "段带点",
+            "./Backend.Core/Ask.schema.json#/properties/validate",
+        ),
+    ] {
+        let message = contract_error(verify_ref_prefix(
+            FQN,
+            &json!({"properties": {"ask_validate": {"$ref": reference}}}),
+        ));
+        assert!(
+            message.contains(reference) && message.contains("解析不出目标元素"),
+            "{label} ⇒ 文案点名当前串与解不出目标：{message}"
+        );
+    }
+}
+
+/// 异常（AC-3）：同一条合法 op 指针串写进 `$defs.<名>` 透传条目或值位（`properties.a`）
+/// ⇒ `ApiError`（既有 `is_external_ref` / `walk_refs` 拒；射程零改动）。
+#[test]
+fn 写闸defs与值位op指针拒收() {
+    let reference = op_pointer("Ask", "validate");
+    let as_def = json!({"$defs": {"Alias": {"$ref": reference}}});
+    let message = contract_error(verify_defs(&as_def));
+    assert!(
+        message.contains("顶层 `$defs` 条目或外部契约文件"),
+        "`$defs` 透传条目不认 op 指针 fragment：{message}"
+    );
+
+    let in_value = json!({
+        "$defs": {
+            "Envelope": {
+                "type": "object",
+                "properties": {"a": {"$ref": reference}}
+            }
+        }
+    });
+    let message = contract_error(verify_defs(&in_value));
+    assert!(
+        message.contains("顶层 `$defs` 条目或外部契约文件"),
+        "值位 `$ref` 不认 op 指针 fragment：{message}"
+    );
+}
+
+/// 异常（AC-3）：构造器名别名（`new` / `default` / `build` / `empty` / `never` / `open` /
+/// `from_*` / `with_*`）写 op 指针 ⇒ `ApiError`，文案点名别名与出路；普通名
+/// `ask_validate` ⇒ `Ok`。不落 `apiConstructorDeclared`（那条判据只在 `x-constructor` 面）。
+#[test]
+fn 写闸构造器名别名拒收() {
+    let reference = op_pointer("Ask", "validate");
+    for alias in [
+        "new",
+        "default",
+        "build",
+        "empty",
+        "never",
+        "open",
+        "from_x",
+        "with_validate",
+    ] {
+        let message = contract_error(verify_shape(&json!({
+            "properties": {alias: {"$ref": reference}}
+        })));
+        assert!(
+            message.contains(alias)
+                && message.contains("构造器名")
+                && message.contains("ask_validate"),
+            "构造器名 `{alias}` 写 op 指针 ⇒ 专用文案点名别名与出路：{message}"
+        );
+        assert!(
+            message.contains("x-constructor") && message.contains("x-static"),
+            "文案给出构造入口出路"
+        );
+    }
+    assert!(
+        verify_shape(&json!({
+            "properties": {"ask_validate": {"$ref": reference}}
+        }))
+        .is_ok(),
+        "普通名 `ask_validate` 写 op 指针 ⇒ Ok"
+    );
+}
+
+/// 修改（AC-3）：非 op 指针的 `properties.<k>` 形态错误文案给出三形态出路——
+/// `x-function` / 本文件 `#/$defs/<名>` / 同 crate 子元素 `<相对前缀><叶段>.schema.json#/properties/<op>`。
+#[test]
+fn 写闸形态错误给三形态出路() {
+    let message = contract_error(verify_shape(&json!({
+        "properties": {"ask": {"type": "object"}}
+    })));
+    for needle in [
+        "x-function",
+        "#/$defs/<名>",
+        "<相对前缀><叶段>.schema.json#/properties/<op>",
+    ] {
+        assert!(
+            message.contains(needle),
+            "形态非法文案含三形态出路（`{needle}`）：{message}"
+        );
+    }
+}

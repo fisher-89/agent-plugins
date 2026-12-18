@@ -1,0 +1,4799 @@
+diff --git a/crates/core/archi/src/api/check.rs b/crates/core/archi/src/api/check.rs
+index e3468f577101..3de7971ee57d 100644
+--- a/crates/core/archi/src/api/check.rs
++++ b/crates/core/archi/src/api/check.rs
+@@ -59,7 +59,10 @@ use crate::drift::report::{
+ };
+ use crate::dto::{ApiStatus, ArchiElement, EntryAbsence};
+ 
+-use super::contract::{is_constructor, is_reexport_entry, Contract, X_CONSTRUCTOR, X_STATIC};
++use super::contract::{
++    is_constructor, is_reexport_entry, op_reexport_fragment, Contract, ExportKind, X_CONSTRUCTOR,
++    X_STATIC,
++};
+ use super::extract::{self, ApiSymbol, ApiSymbolKind};
+ use super::naming;
+ use super::paths::{self, EntryProblem, EntryState, Language};
+@@ -438,6 +441,9 @@ fn remedies(
+         Language::Rust => {
+             if missing_functions {
+                 remedies.push("function 手写 `pub fn`（签名照抄见证行，不符即 E0308）");
++                remedies.push(
++                    "父模块可用 `pub use <mod>::<原> as <别名>;` 把子模块函数以别名纳入导出集",
++                );
+             }
+             if missing_classes {
+                 remedies.push(
+@@ -584,6 +590,7 @@ fn undeclared(
+         .filter(|name| !declared.contains(*name))
+         .collect();
+     undeclared.sort_unstable();
++    undeclared.dedup();
+     if undeclared.is_empty() {
+         return None;
+     }
+@@ -678,11 +685,12 @@ fn ref_missing(input: &ApiCheckInput<'_>, findings: &mut Vec<ArchiApiFinding>) {
+         let Some(schema) = input.schemas.get(&element.fqn) else {
+             continue;
+         };
+-        for (name, reference) in cross_file_refs(schema) {
++        for (name, reference, op_pointer) in cross_file_refs(schema) {
+             let Some(target) = reference_target(&element.fqn, &reference) else {
+                 continue;
+             };
+-            let Some(message) = ref_problem(input, element, &name, &reference, &target) else {
++            let Some(message) = ref_problem(input, element, &name, &reference, &target, op_pointer)
++            else {
+                 continue;
+             };
+             findings.push(finding(
+@@ -700,13 +708,14 @@ fn ref_missing(input: &ApiCheckInput<'_>, findings: &mut Vec<ArchiApiFinding>) {
+ /// 单条跨元素 `$ref` 的问题判定（`Some(文案)` = 一条 `apiRefMissing`；`None` = 合法）。
+ ///
+ /// 判序固定（先结构后资产，先身份后可达）：模型缺失 → `api = none` → 自身 → 祖先 →
+-/// crate 归属 → 接口文件在盘 → 公共导出。
++/// crate 归属 → 接口文件在盘 → 公共导出（op 指针另判目标类别须 Function）。
+ fn ref_problem(
+     input: &ApiCheckInput<'_>,
+     element: &ArchiElement,
+     name: &str,
+     reference: &str,
+     target: &str,
++    op_pointer: bool,
+ ) -> Option<String> {
+     let Some(candidate) = input
+         .elements
+@@ -764,21 +773,33 @@ fn ref_problem(
+     }
+     // 跨元素 `$ref` 只许指向目标元素的**公共导出**：目标 `$defs.<名>` 必须经其
+     // `properties.<名>` 导出（同名 `$ref`）；未导出的内部定义不可跨元素使用——使用方
+-    // 会拿到目标语言里不可见的名字。
++    // 会拿到目标语言里不可见的名字。op 指针（`properties` 层外部指针）另判目标键类别：
++    // 只能指向 op 导出（Function）。
+     let referenced = super::ref_name(reference);
++    let op_pointer = op_pointer || op_reexport_fragment(reference).is_some();
+     if let Some(contract) = input
+         .contracts
+         .iter()
+         .find(|contract| contract.fqn == target)
+     {
+-        if !contract.public_surface.contains_key(&referenced) {
+-            return Some(format!(
+-                "元素 {} 的 `$ref`（{name}）指向目标 {target} 的 `$defs.{referenced}`，但该条目\
+-                 未在目标 `properties` 导出（内部定义）——跨元素使用 MUST 先导出：补 \
+-                 `\"{referenced}\": {{ \"$ref\": \"#/$defs/{referenced}\" }}`，或改引公共导出\
+-                 的名字",
+-                element.fqn
+-            ));
++        match contract.public_surface.get(&referenced) {
++            None => {
++                return Some(format!(
++                    "元素 {} 的 `$ref`（{name}）指向目标 {target} 的 `$defs.{referenced}`，但该条目\
++                     未在目标 `properties` 导出（内部定义）——跨元素使用 MUST 先导出：补 \
++                     `\"{referenced}\": {{ \"$ref\": \"#/$defs/{referenced}\" }}`，或改引公共导出\
++                     的名字",
++                    element.fqn
++                ));
++            }
++            Some(kind) if op_pointer && *kind != ExportKind::Function => {
++                return Some(format!(
++                    "元素 {} 的 `$ref`（{name}）指向 `{target}`，但目标 `{target}` 的 `{referenced}` \
++                     类别不是 Function（op 指针只能指向 op 导出）",
++                    element.fqn
++                ));
++            }
++            Some(_) => {}
+         }
+     }
+     None
+@@ -894,15 +915,29 @@ fn def_names(schema: Option<&Value>) -> Option<BTreeSet<&str>> {
+ }
+ 
+ /// schema 内的跨文件 `$ref`（引用含 `.schema.json#` 形态的条目）。
+-fn cross_file_refs(schema: &Value) -> Vec<(String, String)> {
+-    let mut refs: Vec<(String, String)> = Vec::new();
++///
++/// 两个落点：`$defs.<name>` 的透传条目（第三位 `op_pointer = false`）与 `properties.<k>`
++/// 的外部 `$ref`（第三位标记它是否 op 指针——[`op_reexport_fragment`] 单点判）。
++fn cross_file_refs(schema: &Value) -> Vec<(String, String, bool)> {
++    let mut refs: Vec<(String, String, bool)> = Vec::new();
+     if let Some(defs) = schema.get("$defs").and_then(Value::as_object) {
+         for (name, definition) in defs {
+             let Some(reference) = definition.get("$ref").and_then(Value::as_str) else {
+                 continue;
+             };
+             if reference.contains(".schema.json#") {
+-                refs.push((name.clone(), reference.to_owned()));
++                refs.push((name.clone(), reference.to_owned(), false));
++            }
++        }
++    }
++    if let Some(properties) = schema.get("properties").and_then(Value::as_object) {
++        for (name, property) in properties {
++            let Some(reference) = property.get("$ref").and_then(Value::as_str) else {
++                continue;
++            };
++            if reference.contains(".schema.json#") {
++                let op_pointer = op_reexport_fragment(reference).is_some();
++                refs.push((name.clone(), reference.to_owned(), op_pointer));
+             }
+         }
+     }
+diff --git a/crates/core/archi/src/api/check_test.rs b/crates/core/archi/src/api/check_test.rs
+index 5575533f48d8..368d5034a4e4 100644
+--- a/crates/core/archi/src/api/check_test.rs
++++ b/crates/core/archi/src/api/check_test.rs
+@@ -3566,10 +3566,10 @@ fn 透传条目判据单一() {
+ /// 边界（源码锚 · 六消费者一份判据）：`is_reexport_entry` 的**定义只在 `contract.rs`**，
+ /// 六个消费面各恰一条调用——`Contract::from_schema`（`types` / `reexports` 二分）、
+ /// `check` 的 `declared_types`（类型面排除）、`emit` 的 `local_defs` 与 `reexport_defs`
+-/// （渲染分流）、`api` 的 `def_shape`（`categories.reexport`）、`dto` 的 `interface_asset`
+-/// （三数组二分）。
++/// （渲染分流）、`api` 的 `def_shape`（`categories.reexport`）与 `reexport_aliases_of`
++/// （父链别名的 `$defs` 透传同表命中）、`dto` 的 `interface_asset`（三数组二分）。
+ ///
+-/// 计数口径：五份语料拼接后 `is_reexport_entry(` 合计恰 **7** = 定义 1 + 调用 6（带括号
++/// 计数口径：五份语料拼接后 `is_reexport_entry(` 合计恰 **8** = 定义 1 + 调用 7（带括号
+ /// 计数，避开 doc 注释里 ``[`is_reexport_entry`]`` 链接形态）；非 `contract.rs` 的语料内
+ /// `fn is_reexport_entry` 恒 0（零第二份别名判定），到处 `len() == 1` 恒 0（「`$ref` 恰
+ /// 一键」的旧判据已退役）。两处渲染期「含 `$ref` 早返回」仍在（MUST NOT 删）。
+@@ -3591,8 +3591,8 @@ fn 六消费者一份判据() {
+     let total: usize = sources.iter().map(|(_, source)| counted(source)).sum();
+     assert_eq!(
+         total,
+-        7,
+-        "定义 1（contract.rs）+ 调用 6（contract.rs / check.rs / emit/mod.rs ×2 / mod.rs / \
++        8,
++        "定义 1（contract.rs）+ 调用 7（contract.rs / check.rs / emit/mod.rs ×2 / mod.rs ×2 / \
+          dto.rs）：contract={} check={} emit={} api={} dto={}",
+         counted(contract_source),
+         counted(check_source),
+@@ -5053,3 +5053,619 @@ fn 跨元素ref指向内部定义即报() {
+         "target = 子元素"
+     );
+ }
++
++// ---------------------------------------------------------------------------
++// op 指针（`properties` 层外部 `$ref`）与 AC-2 反证（DD13）
++// ---------------------------------------------------------------------------
++
++/// 构造一条 `properties.<alias>` 的 op 指针（目标 = 同 crate 子元素）。
++fn op_pointer_reference(parent: &str, child: &str, op: &str) -> String {
++    format!(
++        "{}{}.schema.json#/properties/{op}",
++        paths::ref_relative(parent, child),
++        paths::leaf_name(child)
++    )
++}
++
++/// 异常（AC-2 反证）：同一份 `extract_element` 真实抽取的 fixture——代码只有别名
++/// `ask_validate`（原名 `validate` 落在后代元素边界内，不进本元素导出集）：契约 op 写
++/// `validate` ⇒ 恰一条 `apiMissing` 点名 `validate`（不按名撞运）；契约改写 op reexport
++/// 键 `ask_validate` ⇒ 零 `apiMissing`。
++#[test]
++fn AC2反证原名与op_reexport键() {
++    let fqn = "App.Backend.Core.Orchestration";
++    let child = "App.Backend.Core.Orchestration.Ask";
++    let entry = "crates/core/orchestration/src/lib.rs";
++    let schema_local = json!({
++        "$id": format!("{fqn}.schema.json"),
++        "title": fqn,
++        "$defs": {},
++        "properties": {
++            "validate": {"x-function": {"params": [], "returns": {"type": "string"}}}
++        }
++    });
++    let schema_alias = json!({
++        "$id": format!("{fqn}.schema.json"),
++        "title": fqn,
++        "$defs": {},
++        "properties": {
++            "ask_validate": {
++                "$ref": op_pointer_reference(fqn, child, "validate")
++            }
++        }
++    });
++
++    let build = |tag: &str, schema: &Value| -> Vec<ArchiApiFinding> {
++        let contract = Contract::from_schema(fqn, &format!("{fqn}.schema.json"), schema);
++        let mut fixture = Fixture::new(tag)
++            .with_element(element(fqn, &["crates/core/orchestration/"]))
++            .with_element(element(child, &["crates/core/orchestration/src/ask.rs"]))
++            .with_contract_schema(contract, schema)
++            .with_entry(fqn, entry);
++        fixture
++            .temp
++            .write(entry, "mod ask;\npub use ask::validate as ask_validate;\n");
++        fixture.temp.write(
++            "crates/core/orchestration/src/ask.rs",
++            "pub fn validate(args: &str) -> String {\n    String::new()\n}\n",
++        );
++        let elements = fixture.effective_elements();
++        let symbols = extract_element(fixture.temp.root(), &elements, &elements[0], entry);
++        fixture.symbols.insert(fqn.to_owned(), symbols);
++        fixture.run()
++    };
++
++    let local = build("ac2-local-op", &schema_local);
++    let local_missing: Vec<&ArchiApiFinding> = local
++        .iter()
++        .filter(|finding| finding.kind == ArchiApiFindingKind::ApiMissing)
++        .collect();
++    assert_eq!(
++        local_missing.len(),
++        1,
++        "契约写原名而代码只有别名 ⇒ 恰一条 `apiMissing`：{local:?}"
++    );
++    assert!(
++        local_missing[0].message.contains("validate"),
++        "文案点名 `validate`：{}",
++        local_missing[0].message
++    );
++
++    let alias = build("ac2-op-reexport", &schema_alias);
++    assert_eq!(
++        count(&alias, ArchiApiFindingKind::ApiMissing),
++        0,
++        "契约声明 op reexport 键 `ask_validate` ⇒ 零 `apiMissing`：{:?}",
++        alias
++            .iter()
++            .map(|finding| (&finding.kind, &finding.message))
++            .collect::<Vec<_>>()
++    );
++}
++
++/// 异常（AC-1）：`#[cfg(test)]` 树内的 `pub use … as` 别名（`TestOnly`）不满足存在性——
++/// 契约仍按 `apiMissing` 报，不被测试编译单元的实现遮住。
++#[test]
++fn cfg_test树内别名不满足存在性() {
++    let fqn = "App.Backend.Core.Orchestration";
++    let entry = "crates/core/orchestration/src/lib.rs";
++    let schema = json!({
++        "$id": format!("{fqn}.schema.json"),
++        "title": fqn,
++        "$defs": {},
++        "properties": {
++            "ask_validate": {"x-function": {"params": [], "returns": {"type": "string"}}}
++        }
++    });
++    let contract = Contract::from_schema(fqn, &format!("{fqn}.schema.json"), &schema);
++    let mut fixture = Fixture::new("api-missing-test-only-alias")
++        .with_element(element(fqn, &["crates/core/orchestration/"]))
++        .with_contract_schema(contract, &schema)
++        .with_entry(fqn, entry);
++    fixture.temp.write(
++        entry,
++        concat!(
++            "mod ask;\n",
++            "#[cfg(test)]\n",
++            "mod tests {\n",
++            "    pub use crate::ask::validate as ask_validate;\n",
++            "}\n",
++        ),
++    );
++    fixture.temp.write(
++        "crates/core/orchestration/src/ask.rs",
++        "pub fn validate() {}\n",
++    );
++    let elements = fixture.effective_elements();
++    let symbols = extract_element(fixture.temp.root(), &elements, &elements[0], entry);
++    let alias = symbols
++        .iter()
++        .find(|symbol| symbol.name == "ask_validate")
++        .expect("测试树内别名仍入符号表（`TestOnly` 档）");
++    assert_eq!(
++        alias.visibility,
++        crate::api::extract::Visibility::TestOnly,
++        "`#[cfg(test)]` 树内别名是 `TestOnly` 档"
++    );
++    fixture.symbols.insert(fqn.to_owned(), symbols);
++
++    let findings = fixture.run();
++    let missing: Vec<&ArchiApiFinding> = findings
++        .iter()
++        .filter(|finding| finding.kind == ArchiApiFindingKind::ApiMissing)
++        .collect();
++    assert_eq!(
++        missing.len(),
++        1,
++        "`TestOnly` 别名不算实现 ⇒ 仍报一条 `apiMissing`：{findings:?}"
++    );
++    assert!(
++        missing[0].message.contains("ask_validate"),
++        "文案点名缺失的 op：{}",
++        missing[0].message
++    );
++}
++
++/// 正向（AC-2 / DD8）：`properties.ask_validate` 的 op 指针进 `contract.ops`
++/// （`signature = {}`、`reexport = Some`）与 `public_surface: Function` ⇒ 导出集同名
++/// `Function` 满足存在性；同元素不再出第二条实现段判据（首错短路）。
++#[test]
++fn 声明集含op_reexport键() {
++    let fqn = "App.Core.Alpha";
++    let child = "App.Core.Alpha.Beta";
++    let schema = json!({
++        "$id": format!("{fqn}.schema.json"),
++        "title": fqn,
++        "$defs": {},
++        "properties": {
++            "ask_validate": {"$ref": op_pointer_reference(fqn, child, "validate")}
++        }
++    });
++    let parent_contract = Contract::from_schema(fqn, &format!("{fqn}.schema.json"), &schema);
++    assert!(
++        parent_contract
++            .ops
++            .iter()
++            .any(|op| op.id == "ask_validate" && op.reexport.is_some()),
++        "op reexport 键进 `ops`"
++    );
++    let fixture = Fixture::new("op-reexport-declared")
++        .with_element(element(fqn, &["crates/app/src/alpha/"]))
++        .with_element(element(child, &["crates/app/src/alpha/beta/"]))
++        .with_contract_schema(parent_contract, &schema)
++        .with_contract(contract(child, &[("validate", json!({}))], &[], &[]))
++        .with_symbols(fqn, vec![function("ask_validate", vec![], ApiType::Bool)])
++        .with_symbols(child, vec![function("validate", vec![], ApiType::Bool)]);
++    fixture.touch_entry("crates/app/src/alpha");
++    fixture.touch_entry("crates/app/src/alpha/beta");
++
++    let findings = fixture.run();
++    assert_eq!(
++        count(&findings, ArchiApiFindingKind::ApiMissing),
++        0,
++        "同名 `Function` 满足存在性：{:?}",
++        findings
++            .iter()
++            .map(|finding| (&finding.kind, &finding.message))
++            .collect::<Vec<_>>()
++    );
++    assert_eq!(
++        count(&findings, ArchiApiFindingKind::ApiUndeclared),
++        0,
++        "函数形态不进 `apiUndeclared` 射程（无第二条实现段判据）"
++    );
++}
++
++/// 正向（AC-5 / DD13）：`apiRefMissing` 射程含 `properties` 层外部 op 指针——父
++/// `properties.ask_validate` 指向同 crate 子元素且目标键是 Function ⇒ 零 `apiRefMissing`。
++#[test]
++fn op指针射程含properties层外部ref() {
++    let parent = "App.Core.Alpha";
++    let child = "App.Core.Alpha.Beta";
++    let schema = json!({
++        "$id": format!("{parent}.schema.json"),
++        "title": parent,
++        "$defs": {},
++        "properties": {
++            "ask_validate": {"$ref": op_pointer_reference(parent, child, "validate")}
++        }
++    });
++    let parsed = Contract::from_schema(parent, &format!("{parent}.schema.json"), &schema);
++    let fixture = Fixture::new("op-pointer-scope")
++        .with_element(element(parent, &["crates/app/src/alpha/"]))
++        .with_element(element(child, &["crates/app/src/alpha/beta/"]))
++        .with_contract_schema(parsed, &schema)
++        .with_contract(contract(child, &[("validate", json!({}))], &[], &[]))
++        .with_symbols(
++            parent,
++            vec![function("ask_validate", vec![], ApiType::Bool)],
++        )
++        .with_symbols(child, vec![function("validate", vec![], ApiType::Bool)]);
++    fixture.touch_entry("crates/app/src/alpha");
++    fixture.touch_entry("crates/app/src/alpha/beta");
++
++    let findings = fixture.run();
++    assert_eq!(
++        count(&findings, ArchiApiFindingKind::ApiRefMissing),
++        0,
++        "op 指针指向同 crate 子元素的 Function 导出 ⇒ 零 `apiRefMissing`：{findings:?}"
++    );
++}
++
++/// 异常（AC-5 / DD13）：op 指针指向的目标键类别非 Function（类型键）⇒ 恰一条
++/// `apiRefMissing`，文案点名目标元素与键并指出「类别不是 Function」；改为目标 op 后消失。
++#[test]
++fn op指针目标类别非function() {
++    let parent = "App.Core.Alpha";
++    let child = "App.Core.Alpha.Beta";
++    let child_schema = json!({
++        "$id": format!("{child}.schema.json"),
++        "title": child,
++        "$defs": {"AskQuestion": {"type": "object", "properties": {}}},
++        "properties": {
++            "AskQuestion": {"$ref": "#/$defs/AskQuestion"},
++            "validate": {"x-function": {"params": [], "returns": {"type": "string"}}}
++        }
++    });
++    let child_contract =
++        Contract::from_schema(child, &format!("{child}.schema.json"), &child_schema);
++    let parent_schema = |op: &str| {
++        json!({
++            "$id": format!("{parent}.schema.json"),
++            "title": parent,
++            "$defs": {},
++            "properties": {
++                "ask_validate": {"$ref": op_pointer_reference(parent, child, op)}
++            }
++        })
++    };
++
++    let wrong = parent_schema("AskQuestion");
++    let wrong_contract = Contract::from_schema(parent, &format!("{parent}.schema.json"), &wrong);
++    let fixture = Fixture::new("op-pointer-not-function")
++        .with_element(element(parent, &["crates/app/src/alpha/"]))
++        .with_element(element(child, &["crates/app/src/alpha/beta/"]))
++        .with_contract_schema(wrong_contract, &wrong)
++        .with_contract_schema(child_contract, &child_schema)
++        .with_symbols(
++            parent,
++            vec![function("ask_validate", vec![], ApiType::Bool)],
++        );
++    fixture.touch_entry("crates/app/src/alpha");
++    fixture.touch_entry("crates/app/src/alpha/beta");
++
++    let findings = fixture.run();
++    let ref_missing: Vec<&ArchiApiFinding> = findings
++        .iter()
++        .filter(|finding| finding.kind == ArchiApiFindingKind::ApiRefMissing)
++        .collect();
++    assert_eq!(ref_missing.len(), 1, "类别非 Function 恰一条：{findings:?}");
++    let message = &ref_missing[0].message;
++    assert!(
++        message.contains(child)
++            && message.contains("AskQuestion")
++            && message.contains("类别不是 Function"),
++        "文案点名目标元素 / 键与理由：{message}"
++    );
++
++    let right = parent_schema("validate");
++    let right_contract = Contract::from_schema(parent, &format!("{parent}.schema.json"), &right);
++    let fixed = Fixture::new("op-pointer-function-fixed")
++        .with_element(element(parent, &["crates/app/src/alpha/"]))
++        .with_element(element(child, &["crates/app/src/alpha/beta/"]))
++        .with_contract_schema(right_contract, &right)
++        .with_contract(contract(child, &[("validate", json!({}))], &[], &[]))
++        .with_symbols(
++            parent,
++            vec![function("ask_validate", vec![], ApiType::Bool)],
++        )
++        .with_symbols(child, vec![function("validate", vec![], ApiType::Bool)]);
++    fixed.touch_entry("crates/app/src/alpha");
++    fixed.touch_entry("crates/app/src/alpha/beta");
++    assert_eq!(
++        count(&fixed.run(), ArchiApiFindingKind::ApiRefMissing),
++        0,
++        "改为目标 op 后 `apiRefMissing` 消失"
++    );
++}
++
++/// 异常（AC-5 / DD13）：op 指针五类拒收复用既有判序（不另立判据）——同 crate 兄弟未
++/// 导出目标键 / 跨 crate / 祖先目标 / 目标 `api = none` / 目标接口文件不在盘 ⇒ 各恰一条
++/// `apiRefMissing`。
++#[test]
++fn op指针五类拒收复用既有判() {
++    let parent = "App.Core.Alpha";
++
++    // ① 同 crate 兄弟目标但目标键未导出（目标 schema 在场）
++    let sibling = "App.Core.Gamma";
++    let schema = json!({
++        "$id": format!("{parent}.schema.json"),
++        "title": parent,
++        "$defs": {},
++        "properties": {
++            "ask_validate": {"$ref": op_pointer_reference(parent, sibling, "validate")}
++        }
++    });
++    let fixture = Fixture::new("op-pointer-unexported")
++        .with_element(element(parent, &["crates/app/src/alpha/"]))
++        .with_element(element(sibling, &["crates/app/src/gamma/"]))
++        .with_contract_schema(
++            Contract::from_schema(parent, &format!("{parent}.schema.json"), &schema),
++            &schema,
++        )
++        .with_contract(contract(sibling, &[], &["Other"], &[]));
++    fixture.touch_entry("crates/app/src/alpha");
++    fixture.touch_entry("crates/app/src/gamma");
++    let findings = fixture.run();
++    let ref_missing: Vec<&ArchiApiFinding> = findings
++        .iter()
++        .filter(|finding| finding.kind == ArchiApiFindingKind::ApiRefMissing)
++        .collect();
++    assert_eq!(ref_missing.len(), 1, "未导出目标键一条：{findings:?}");
++    assert!(
++        ref_missing[0]
++            .message
++            .contains("未在目标 `properties` 导出"),
++        "复用既有「未导出」判：{}",
++        ref_missing[0].message
++    );
++
++    // ② 跨 crate（父 schema 指向另一个 crate 的 `App.Other.Gamma`）
++    let other = "App.Other.Gamma";
++    let cross_schema = json!({
++        "$id": format!("{parent}.schema.json"),
++        "title": parent,
++        "$defs": {},
++        "properties": {
++            "ask_validate": {"$ref": op_pointer_reference(parent, other, "validate")}
++        }
++    });
++    let fixture = Fixture::new("op-pointer-cross-crate")
++        .with_element(element(parent, &["crates/app/src/alpha/"]))
++        .with_element(element(other, &["crates/other/src/gamma/"]))
++        .with_contract_schema(
++            Contract::from_schema(parent, &format!("{parent}.schema.json"), &cross_schema),
++            &cross_schema,
++        )
++        .with_contract(contract(other, &[("validate", json!({}))], &[], &[]));
++    fixture.touch_entry("crates/app/src/alpha");
++    fixture.touch_entry("crates/other/src/gamma");
++    let findings = fixture.run();
++    let ref_missing: Vec<&ArchiApiFinding> = findings
++        .iter()
++        .filter(|finding| finding.kind == ArchiApiFindingKind::ApiRefMissing)
++        .collect();
++    assert_eq!(ref_missing.len(), 1, "跨 crate 一条：{findings:?}");
++    assert!(
++        ref_missing[0].message.contains("不在同一 crate"),
++        "复用既有「跨 crate」判：{}",
++        ref_missing[0].message
++    );
++
++    // ③ 祖先目标：子元素的 op 指针指向父元素
++    let child = "App.Core.Alpha.Beta";
++    let child_schema = json!({
++        "$id": format!("{child}.schema.json"),
++        "title": child,
++        "$defs": {},
++        "properties": {
++            "ask_validate": {"$ref": op_pointer_reference(child, parent, "validate")}
++        }
++    });
++    let fixture = Fixture::new("op-pointer-ancestor")
++        .with_element(element(parent, &["crates/app/src/alpha/"]))
++        .with_element(element(child, &["crates/app/src/alpha/beta/"]))
++        .with_contract(contract(parent, &[("validate", json!({}))], &[], &[]))
++        .with_contract_schema(
++            Contract::from_schema(child, &format!("{child}.schema.json"), &child_schema),
++            &child_schema,
++        );
++    fixture.touch_entry("crates/app/src/alpha");
++    fixture.touch_entry("crates/app/src/alpha/beta");
++    let findings = fixture.run();
++    let ref_missing: Vec<&ArchiApiFinding> = findings
++        .iter()
++        .filter(|finding| finding.kind == ArchiApiFindingKind::ApiRefMissing)
++        .collect();
++    assert_eq!(ref_missing.len(), 1, "祖先目标一条：{findings:?}");
++    assert!(
++        ref_missing[0].message.contains("祖先"),
++        "复用既有「祖先」判：{}",
++        ref_missing[0].message
++    );
++
++    // ④ 目标 `api = none`
++    let blank = "App.Core.Alpha.Blank";
++    let schema_blank = json!({
++        "$id": format!("{parent}.schema.json"),
++        "title": parent,
++        "$defs": {},
++        "properties": {
++            "ask_validate": {"$ref": op_pointer_reference(parent, blank, "validate")}
++        }
++    });
++    let fixture = Fixture::new("op-pointer-blank-target")
++        .with_element(element(parent, &["crates/app/src/alpha/"]))
++        .with_element(blank_element(blank, &["crates/app/src/alpha/blank/"]))
++        .with_contract_schema(
++            Contract::from_schema(parent, &format!("{parent}.schema.json"), &schema_blank),
++            &schema_blank,
++        );
++    fixture.touch_entry("crates/app/src/alpha");
++    fixture.touch_entry("crates/app/src/alpha/blank");
++    let findings = fixture.run();
++    let ref_missing: Vec<&ArchiApiFinding> = findings
++        .iter()
++        .filter(|finding| finding.kind == ArchiApiFindingKind::ApiRefMissing)
++        .collect();
++    assert_eq!(ref_missing.len(), 1, "留白目标一条：{findings:?}");
++    assert!(
++        ref_missing[0].message.contains("api = none"),
++        "复用既有「留白」判：{}",
++        ref_missing[0].message
++    );
++
++    // ⑤ 目标接口文件不在盘（元素在册、schema 未落盘）
++    let absent = "App.Core.Alpha.Absent";
++    let schema_absent = json!({
++        "$id": format!("{parent}.schema.json"),
++        "title": parent,
++        "$defs": {},
++        "properties": {
++            "ask_validate": {"$ref": op_pointer_reference(parent, absent, "validate")}
++        }
++    });
++    let fixture = Fixture::new("op-pointer-absent-schema")
++        .with_element(element(parent, &["crates/app/src/alpha/"]))
++        .with_element(element(absent, &["crates/app/src/alpha/absent/"]))
++        .with_contract_schema(
++            Contract::from_schema(parent, &format!("{parent}.schema.json"), &schema_absent),
++            &schema_absent,
++        );
++    fixture.touch_entry("crates/app/src/alpha");
++    fixture.touch_entry("crates/app/src/alpha/absent");
++    let findings = fixture.run();
++    let ref_missing: Vec<&ArchiApiFinding> = findings
++        .iter()
++        .filter(|finding| finding.kind == ArchiApiFindingKind::ApiRefMissing)
++        .collect();
++    assert_eq!(ref_missing.len(), 1, "目标接口不在盘一条：{findings:?}");
++    assert!(
++        ref_missing[0].message.contains("接口定义文件不在盘"),
++        "复用既有「不在盘」判：{}",
++        ref_missing[0].message
++    );
++}
++
++/// 修改（AC-5 / DD13）：`apiUndeclared` 名字去重——两个 `External` 同名符号 `Report`
++/// 而 schema 未声明 ⇒ 恰一条 `apiUndeclared`，`target` / `message` 名单里 `Report` 恰出现
++/// 一次（`Report / Report` 零命中）；把其中一个改名成另一未声明名 ⇒ 名单出现两个名字。
++#[test]
++fn apiUndeclared名字去重() {
++    let fqn = "App.Backend.Core.Archi";
++    let schema = json!({
++        "$id": format!("{fqn}.schema.json"),
++        "title": fqn,
++        "$defs": {},
++        "properties": {}
++    });
++    let fixture = Fixture::new("undeclared-dedup")
++        .with_element(element(fqn, &["crates/core/archi/"]))
++        .with_contract_schema(
++            Contract::from_schema(fqn, &format!("{fqn}.schema.json"), &schema),
++            &schema,
++        )
++        .with_symbols(
++            fqn,
++            vec![
++                type_symbol("Report", ApiSymbolKind::Type),
++                type_symbol("Report", ApiSymbolKind::Type),
++            ],
++        );
++    fixture.touch_entry("crates/core/archi");
++    let findings = fixture.run();
++    let undeclared: Vec<&ArchiApiFinding> = findings
++        .iter()
++        .filter(|finding| finding.kind == ArchiApiFindingKind::ApiUndeclared)
++        .collect();
++    assert_eq!(undeclared.len(), 1, "恰一条：{findings:?}");
++    assert_eq!(
++        undeclared[0].target.as_deref(),
++        Some("Report"),
++        "名单只解出一次 `Report`"
++    );
++    assert!(
++        !undeclared[0].message.contains("Report / Report"),
++        "重复同名不并列：{}",
++        undeclared[0].message
++    );
++
++    let renamed = Fixture::new("undeclared-two-names")
++        .with_element(element(fqn, &["crates/core/archi/"]))
++        .with_contract_schema(
++            Contract::from_schema(fqn, &format!("{fqn}.schema.json"), &schema),
++            &schema,
++        )
++        .with_symbols(
++            fqn,
++            vec![
++                type_symbol("Report", ApiSymbolKind::Type),
++                type_symbol("ReportEntry", ApiSymbolKind::Type),
++            ],
++        );
++    renamed.touch_entry("crates/core/archi");
++    let findings = renamed.run();
++    let undeclared: Vec<&ArchiApiFinding> = findings
++        .iter()
++        .filter(|finding| finding.kind == ArchiApiFindingKind::ApiUndeclared)
++        .collect();
++    assert_eq!(undeclared.len(), 1, "仍恰一条：{findings:?}");
++    assert_eq!(
++        undeclared[0].target.as_deref(),
++        Some("Report / ReportEntry"),
++        "两个不同未声明名并列（字典序）"
++    );
++}
++
++/// 修改（AC-7）：`remedies` 的 Rust 出路句追加别名分支——既有 `pub fn` 分句逐字保留，
++/// 另含 `pub use <mod>::<原> as <别名>;` 句；改为 TypeScript 入口时该句不出现、既有 TS
++/// 句逐字不变。
++#[test]
++fn remedies的Rust出路句追加别名分支() {
++    let fqn = "App.Core.Alpha";
++    let schema = json!({
++        "$id": format!("{fqn}.schema.json"),
++        "title": fqn,
++        "$defs": {},
++        "properties": {
++            "ask_validate": {"x-function": {"params": [], "returns": {"type": "string"}}}
++        }
++    });
++    let contract = Contract::from_schema(fqn, &format!("{fqn}.schema.json"), &schema);
++
++    let rust = Fixture::new("remedy-rust-alias")
++        .with_element(element(fqn, &["crates/app/src/alpha/"]))
++        .with_contract_schema(contract.clone(), &schema)
++        .with_symbols(fqn, Vec::new());
++    rust.touch_entry("crates/app/src/alpha");
++    let findings = rust.run();
++    let missing = findings
++        .iter()
++        .find(|finding| finding.kind == ArchiApiFindingKind::ApiMissing)
++        .unwrap_or_else(|| panic!("应有一条 `apiMissing`：{findings:?}"));
++    assert!(
++        missing
++            .message
++            .contains("function 手写 `pub fn`（签名照抄见证行，不符即 E0308）"),
++        "既有 Rust 分句逐字保留：{}",
++        missing.message
++    );
++    assert!(
++        missing
++            .message
++            .contains("父模块可用 `pub use <mod>::<原> as <别名>;` 把子模块函数以别名纳入导出集"),
++        "追加别名出路句：{}",
++        missing.message
++    );
++
++    let ts = Fixture::new("remedy-ts-alias")
++        .with_element(element(fqn, &["src/alpha/"]))
++        .with_contract_schema(contract, &schema)
++        .with_symbols(fqn, Vec::new())
++        .with_entry(fqn, "src/alpha/index.ts");
++    let findings = ts.run();
++    let missing = findings
++        .iter()
++        .find(|finding| finding.kind == ArchiApiFindingKind::ApiMissing)
++        .unwrap_or_else(|| panic!("应有一条 `apiMissing`：{findings:?}"));
++    assert!(
++        !missing.message.contains("pub use <mod>::<原>"),
++        "TS 入口不出现 Rust 别名句：{}",
++        missing.message
++    );
++    assert!(
++        missing.message.contains("export function <f>"),
++        "既有 TS 句逐字不变：{}",
++        missing.message
++    );
++}
+diff --git a/crates/core/archi/src/api/contract.rs b/crates/core/archi/src/api/contract.rs
+index 4eca48ba90ea..e4029a3be0f7 100644
+--- a/crates/core/archi/src/api/contract.rs
++++ b/crates/core/archi/src/api/contract.rs
+@@ -4,8 +4,8 @@
+ //! 文本层重复键另由 [`duplicate_keys`] 判。三闸同趟收口 ⇒ 渲染期零标识符判据；错误带 `file`
+ //! 前缀与（可能的）行号——接口文件坏了要能直接改到那一处。
+ //!
+-//! **注记集切片 + 两个谓词是接口面分类的唯一真值来源**（[`ANNOTATION_KEYS`] / [`is_annotation_key`] /
+-//! [`is_reexport_entry`]）：条目是「透传」还是「本地定义」只有一个判据，六个消费面共用，MUST NOT 另写。
++//! **注记集切片 + 三个谓词是接口面分类的唯一真值来源**（[`ANNOTATION_KEYS`] / [`is_annotation_key`] /
++//! [`is_reexport_entry`] / [`is_op_reexport`]）：条目与 `properties.<k>` 各只有一个分类判据，MUST NOT 另写。
+ 
+ use std::collections::{BTreeMap, BTreeSet};
+ 
+@@ -45,6 +45,27 @@ pub(crate) fn is_reexport_entry(definition: &Value) -> bool {
+ const CONSTRUCTOR_NAMES: [&str; 6] = ["new", "default", "build", "empty", "never", "open"];
+ const CONSTRUCTOR_PREFIXES: [&str; 2] = ["from_", "with_"];
+ 
++/// op 指针的 fragment 前缀（`properties.<k>.$ref` 的外部 op reexport 形态固定 `<相对前缀><叶段>.schema.json#/properties/<op>`）。
++const OP_FRAGMENT: &str = "#/properties/";
++
++/// op reexport 指针判据（**唯一实现**，与 [`is_reexport_entry`] 同址）：`reference` 的文件部分以
++/// `.schema.json` 收尾、fragment 恰 `#/properties/<op>`、`<op>` 过 [`is_identifier`] ⇒ `Some(<op>)`；
++/// 本地 `#/properties/<op>` 与 `#/$defs/<名>` 都不成立。
++pub(crate) fn op_reexport_fragment(reference: &str) -> Option<&str> {
++    let (file, op) = reference.split_once(OP_FRAGMENT)?;
++    (file.ends_with(super::SCHEMA_FILE_SUFFIX) && is_identifier(op)).then_some(op)
++}
++
++/// op reexport 形态判据（**唯一实现**）：含 `$ref` 且其余键零个、其串过 [`op_reexport_fragment`]。
++pub(crate) fn is_op_reexport(property: &Value) -> bool {
++    let Some(object) = property.as_object() else {
++        return false;
++    };
++    let only_ref = object.contains_key("$ref") && object.keys().all(|key| key == "$ref");
++    let reference = object.get("$ref").and_then(Value::as_str);
++    only_ref && reference.is_some_and(|reference| op_reexport_fragment(reference).is_some())
++}
++
+ /// 一份接口定义的内存投影（手写真相的读面形态）。
+ #[derive(Debug, Clone, PartialEq, Eq)]
+ pub struct Contract {
+@@ -66,6 +87,8 @@ pub struct Contract {
+     pub types: Map<String, Value>,
+     /// 透传清单（**透传条目**且目标可反查：键 = 导出名、值 = 同 crate 目标元素 FQN）
+     pub reexports: Map<String, Value>,
++    /// op reexport 清单（键 = 别名键、值 = 目标元素 FQN 与目标 op；`properties.<k>` 外部 op 指针的投影）
++    pub op_reexports: BTreeMap<String, OpReexport>,
+ }
+ 
+ /// 导出面的类别（统一导出模型：`properties` 的键只有三种落点）。
+@@ -83,15 +106,26 @@ pub enum ExportKind {
+     Type,
+ }
+ 
+-/// 一个操作 + 其签名（`properties.<op>.x-function` 解包后的值）。
++/// 一个操作 + 其签名（`properties.<op>.x-function` 解包后的值）；op reexport 键无 `x-function`，`signature` 恒 `{}`、`reexport` 记目标。
+ #[derive(Debug, Clone, PartialEq, Eq)]
+ pub struct ContractOp {
+     /// 操作 id（`properties` 的键）
+     pub id: String,
+     /// 声明行（schema 无行号 ⇒ 恒 `0`，即「位置未知」口径）
+     pub line: u32,
+-    /// `x-function` 解包后的原文（不含 `description`）
++    /// `x-function` 解包后的原文（不含 `description`）；op reexport 键恒为 `{}`
+     pub signature: Value,
++    /// op reexport 目标（非 reexport op 为 `null`）
++    pub reexport: Option<OpReexport>,
++}
++
++/// op reexport 的目标：目标元素 FQN + 目标 op 名（`properties.<k>` 外部 op 指针 `#/properties/<op>` 的投影）。
++#[derive(Debug, Clone, PartialEq, Eq)]
++pub struct OpReexport {
++    /// 目标元素 FQN（op 指针文件部分经 `ref_target` 反查）
++    pub target_fqn: String,
++    /// 目标 op 名（fragment `#/properties/<op>` 的 `<op>`）
++    pub op: String,
+ }
+ 
+ impl Contract {
+@@ -107,6 +141,7 @@ impl Contract {
+         let mut ops: Vec<ContractOp> = Vec::new();
+         let mut classes: Map<String, Value> = Map::new();
+         let mut public_surface: BTreeMap<String, ExportKind> = BTreeMap::new();
++        let mut op_reexports: BTreeMap<String, OpReexport> = BTreeMap::new();
+         let defs_table = schema.get("$defs").and_then(Value::as_object);
+         let declared = schema.get("properties").and_then(Value::as_object);
+         for (id, property) in declared.into_iter().flatten() {
+@@ -119,6 +154,7 @@ impl Contract {
+                     id: id.clone(),
+                     line: 0,
+                     signature,
++                    reexport: None,
+                 });
+                 public_surface.insert(id.clone(), ExportKind::Function);
+                 continue;
+@@ -128,21 +164,38 @@ impl Contract {
+                 public_surface.insert(id.clone(), ExportKind::Class);
+                 continue;
+             }
+-            // `$ref` 导出：类别由 `$defs` 目标决定（形态闸 ⑤ 已保证本地引用且目标存在）
+-            let Some(target) = property
+-                .get("$ref")
+-                .and_then(Value::as_str)
+-                .and_then(|reference| reference.strip_prefix(super::DEFS_FRAGMENT))
+-                .and_then(|name| defs_table.and_then(|defs| defs.get(name)))
+-            else {
++            let Some(reference) = property.get("$ref").and_then(Value::as_str) else {
+                 continue;
+             };
+-            let kind = if is_class_definition(target) {
+-                ExportKind::Class
+-            } else {
+-                ExportKind::Type
+-            };
+-            public_surface.insert(id.clone(), kind);
++            // 本地 `$ref` 导出：类别由 `$defs` 目标决定（形态闸 ⑤ 已保证目标存在）
++            if let Some(name) = reference.strip_prefix(super::DEFS_FRAGMENT) {
++                let Some(target) = defs_table.and_then(|defs| defs.get(name)) else {
++                    continue;
++                };
++                let kind = if is_class_definition(target) {
++                    ExportKind::Class
++                } else {
++                    ExportKind::Type
++                };
++                public_surface.insert(id.clone(), kind);
++                continue;
++            }
++            // op reexport：外部 op 指针 → 目标元素 FQN + 目标 op（反查不出 → 同透传跳过）
++            let op = op_reexport_fragment(reference).filter(|_| is_op_reexport(property));
++            if let (Some(op), Some(target_fqn)) = (op, super::reexport_target(fqn, reference)) {
++                let reexport = OpReexport {
++                    target_fqn,
++                    op: op.to_owned(),
++                };
++                op_reexports.insert(id.clone(), reexport.clone());
++                public_surface.insert(id.clone(), ExportKind::Function);
++                ops.push(ContractOp {
++                    id: id.clone(),
++                    line: 0,
++                    signature: Value::Object(Map::new()),
++                    reexport: Some(reexport),
++                });
++            }
+         }
+         let mut types: Map<String, Value> = Map::new();
+         let mut reexports: Map<String, Value> = Map::new();
+@@ -177,6 +230,7 @@ impl Contract {
+             public_classes,
+             types,
+             reexports,
++            op_reexports,
+         }
+     }
+ }
+@@ -303,12 +357,8 @@ pub fn verify(contract: &Contract, schema: &Value) -> Result<(), ApiError> {
+         let Some(object) = definition.as_object() else {
+             continue;
+         };
+-        let fields: Vec<(&String, &Value)> = definition
+-            .get("properties")
+-            .and_then(Value::as_object)
+-            .into_iter()
+-            .flatten()
+-            .collect();
++        let properties = definition.get("properties").and_then(Value::as_object);
++        let fields: Vec<(&String, &Value)> = properties.into_iter().flatten().collect();
+         for (field, property) in &fields {
+             if property.get(X_FUNCTION).is_none() && !is_identifier(field) {
+                 let pointer = format!("properties.{name}.properties.{field}");
+@@ -366,27 +416,20 @@ fn methods_of(definition: &Value) -> Vec<(String, &Value)> {
+     let mut methods: Vec<(String, &Value)> = fields
+         .into_iter()
+         .flatten()
+-        .filter_map(|(method, property)| {
+-            let function = property.get(X_FUNCTION)?;
+-            Some((method.clone(), function))
+-        })
++        .filter_map(|(method, property)| Some((method.clone(), property.get(X_FUNCTION)?)))
+         .collect();
+-    if definition.get("x-class").and_then(Value::as_bool) != Some(true) {
++    if !is_class_definition(definition) {
+         return methods;
+     }
+-    let constructor = definition
+-        .get(X_CONSTRUCTOR)
+-        .and_then(Value::as_object)
+-        .and_then(|constructor| constructor.get(X_FUNCTION));
+-    if let Some(function) = constructor {
++    let constructor = definition.get(X_CONSTRUCTOR).and_then(Value::as_object);
++    if let Some(function) = constructor.and_then(|constructor| constructor.get(X_FUNCTION)) {
+         methods.push(("new".to_owned(), function));
+     }
+     let statics = definition.get(X_STATIC).and_then(Value::as_object);
+     for (member, value) in statics.into_iter().flatten() {
+-        let Some(function) = value.get(X_FUNCTION) else {
+-            continue;
+-        };
+-        methods.push((member.clone(), function));
++        if let Some(function) = value.get(X_FUNCTION) {
++            methods.push((member.clone(), function));
++        }
+     }
+     methods
+ }
+@@ -469,37 +512,7 @@ fn verify_x_function_positions(contract: &Contract, schema: &Value) -> Result<()
+         let Some(object) = definition.as_object() else {
+             continue;
+         };
+-        for (key, value) in object {
+-            if key == "properties" {
+-                if let Some(fields) = value.as_object() {
+-                    for (field, property) in fields {
+-                        let pointer = format!("{pointer}.properties.{field}");
+-                        scan_x_function(property, &pointer, true, contract)?;
+-                    }
+-                    continue;
+-                }
+-            }
+-            if key == X_CONSTRUCTOR {
+-                if value.is_object() {
+-                    scan_x_function(value, &format!("{pointer}.{key}"), true, contract)?;
+-                }
+-                continue;
+-            }
+-            if key == X_STATIC {
+-                if let Some(members) = value.as_object() {
+-                    for (member, member_value) in members {
+-                        scan_x_function(
+-                            member_value,
+-                            &format!("{pointer}.{X_STATIC}.{member}"),
+-                            true,
+-                            contract,
+-                        )?;
+-                    }
+-                }
+-                continue;
+-            }
+-            scan_x_function(value, &format!("{pointer}.{key}"), false, contract)?;
+-        }
++        scan_entry(contract, &pointer, object)?;
+     }
+     for (name, definition) in defs(schema) {
+         let pointer = format!("$defs.{name}");
+@@ -511,41 +524,52 @@ fn verify_x_function_positions(contract: &Contract, schema: &Value) -> Result<()
+         if object.contains_key(X_FUNCTION) {
+             return Err(x_function_position_error(contract, &pointer));
+         }
+-        let class = object.get("x-class").and_then(Value::as_bool) == Some(true);
+-        for (key, value) in object {
+-            if key == "properties" {
+-                if let Some(fields) = value.as_object() {
+-                    for (field, property) in fields {
+-                        let pointer = format!("{pointer}.properties.{field}");
+-                        scan_x_function(property, &pointer, true, contract)?;
+-                    }
+-                    continue;
++        scan_entry(contract, &pointer, object)?;
++    }
++    Ok(())
++}
++
++/// 一个条目（`properties.<K>` 顶层 class / `$defs.<名>`）的落点闸主体：`properties` 的字段值与
++/// `x-class` 条目的 `x-constructor` / `x-static` 是合法落点，其余键按非法位全树扫。
++fn scan_entry(
++    contract: &Contract,
++    pointer: &str,
++    object: &Map<String, Value>,
++) -> Result<(), ApiError> {
++    let class = object.get("x-class").and_then(Value::as_bool) == Some(true);
++    for (key, value) in object {
++        if key == "properties" {
++            if let Some(fields) = value.as_object() {
++                for (field, property) in fields {
++                    let pointer = format!("{pointer}.properties.{field}");
++                    scan_x_function(property, &pointer, true, contract)?;
+                 }
+-            }
+-            if !class && (key == X_CONSTRUCTOR || key == X_STATIC) {
+-                // 非类条目的新键落点归 `verify_defs` 的全文档单趟判：此处整条跳过，
+-                // 否则 `x-function` 落点错会抢先于「只有 `x-class` 条目可声明」的文案
+                 continue;
+             }
+-            if class && key == X_CONSTRUCTOR {
+-                // 形态（非对象 / 缺 `x-function`）由 `verify_defs` 判，本函数只判位置
+-                if value.is_object() {
+-                    let pointer = format!("{pointer}.{X_CONSTRUCTOR}");
+-                    scan_x_function(value, &pointer, true, contract)?;
+-                }
+-                continue;
++        }
++        if !class && (key == X_CONSTRUCTOR || key == X_STATIC) {
++            // 非类条目的新键落点归 `verify_defs` 的全文档单趟判：此处整条跳过，
++            // 否则 `x-function` 落点错会抢先于「只有 `x-class` 条目可声明」的文案
++            continue;
++        }
++        if class && key == X_CONSTRUCTOR {
++            // 形态（非对象 / 缺 `x-function`）由 `verify_defs` 判，本函数只判位置
++            if value.is_object() {
++                let pointer = format!("{pointer}.{X_CONSTRUCTOR}");
++                scan_x_function(value, &pointer, true, contract)?;
+             }
+-            if class && key == X_STATIC {
+-                if let Some(members) = value.as_object() {
+-                    for (member, member_value) in members {
+-                        let pointer = format!("{pointer}.{X_STATIC}.{member}");
+-                        scan_x_function(member_value, &pointer, true, contract)?;
+-                    }
++            continue;
++        }
++        if class && key == X_STATIC {
++            if let Some(members) = value.as_object() {
++                for (member, member_value) in members {
++                    let pointer = format!("{pointer}.{X_STATIC}.{member}");
++                    scan_x_function(member_value, &pointer, true, contract)?;
+                 }
+-                continue;
+             }
+-            scan_x_function(value, &format!("{pointer}.{key}"), false, contract)?;
++            continue;
+         }
++        scan_x_function(value, &format!("{pointer}.{key}"), false, contract)?;
+     }
+     Ok(())
+ }
+diff --git a/crates/core/archi/src/api/contract_test.rs b/crates/core/archi/src/api/contract_test.rs
+index add8eb83aceb..d843c6dde015 100644
+--- a/crates/core/archi/src/api/contract_test.rs
++++ b/crates/core/archi/src/api/contract_test.rs
+@@ -1991,3 +1991,235 @@ fn is_identifier判据与共用面回归() {
+         "多处共用同一条实现（MUST NOT 第二份字符集判据）"
+     );
+ }
++
++// ---------------------------------------------------------------------------
++// op reexport 单点判据与投影（DD6 / DD8 / AC-3）
++// ---------------------------------------------------------------------------
++
++/// 正向（AC-3 / DD6）：`op_reexport_fragment` 字符串层单点——合法串 → `Some(<op>)`；
++/// 非 `.schema.json` 收尾 / fragment 不是 `#/properties/` / `<op>` 空 / 含 `/` / 非
++/// `is_identifier`（含非 ASCII）⇒ `None`；超长 ASCII 标识符仍成立。
++#[test]
++fn op_reexport_fragment字符串层单点() {
++    let valid = "./Orchestration/Ask.schema.json#/properties/validate";
++    assert_eq!(
++        super::contract::op_reexport_fragment(valid),
++        Some("validate"),
++        "合法 op 指针 → fragment 末段"
++    );
++    for (label, reference) in [
++        ("非 `.schema.json` 收尾", "./Ask.md#/properties/validate"),
++        (
++            "fragment 不是 `#/properties/`",
++            "./Ask.schema.json#/$defs/Validate",
++        ),
++        ("空 `<op>`", "./Ask.schema.json#/properties/"),
++        ("`<op>` 含 `/`", "./Ask.schema.json#/properties/validate/x"),
++        (
++            "非 `is_identifier`",
++            "./Ask.schema.json#/properties/1nvalid",
++        ),
++        ("非 ASCII", "./Ask.schema.json#/properties/验证"),
++        ("本地 fragment（文件部分为空）", "#/properties/validate"),
++    ] {
++        assert_eq!(
++            super::contract::op_reexport_fragment(reference),
++            None,
++            "{label} ⇒ None：{reference}"
++        );
++    }
++    let long_op = "a".repeat(1200);
++    let long = format!("./Ask.schema.json#/properties/{long_op}");
++    assert_eq!(
++        super::contract::op_reexport_fragment(&long),
++        Some(long_op.as_str()),
++        "超长 ASCII 标识符仍成立（不设长度上限）"
++    );
++}
++
++/// 边界（AC-3 / DD6）：`is_op_reexport` 对象层单点——恰一键 `$ref` 且串过 fragment ⇒
++/// `true`；`$ref` + 兄弟键 / 空对象 / 数组 / `x-function` 对象 / `$ref` 非字符串 ⇒ `false`。
++#[test]
++fn is_op_reexport对象层单点() {
++    let ok = serde_json::json!({"$ref": "./Orchestration/Ask.schema.json#/properties/validate"});
++    assert!(
++        super::contract::is_op_reexport(&ok),
++        "恰一键 `$ref` 且串过 fragment ⇒ true"
++    );
++    let cases = [
++        (
++            "`$ref` + 兄弟键",
++            serde_json::json!({"$ref": "./Ask.schema.json#/properties/validate", "description": "别名"}),
++        ),
++        ("空对象", serde_json::json!({})),
++        (
++            "数组",
++            serde_json::json!(["./Ask.schema.json#/properties/validate"]),
++        ),
++        ("`x-function` 对象", serde_json::json!({"x-function": {}})),
++        ("`$ref` 非字符串", serde_json::json!({"$ref": 42})),
++        (
++            "`$ref` 为本地 `$defs`",
++            serde_json::json!({"$ref": "#/$defs/T"}),
++        ),
++    ];
++    for (label, value) in cases {
++        assert!(
++            !super::contract::is_op_reexport(&value),
++            "{label} ⇒ false：{value}"
++        );
++    }
++}
++
++/// 正向（AC-3 / DD8）：`properties.ask_validate` 的外部 op 指针进 `op_reexports`
++/// （目标 FQN + 目标 op）、`public_surface` 为 `Function`、`ops` 尾含
++/// `ContractOp { signature: {}, reexport: Some(..) }`；`x-function` 键支 `reexport == None`。
++#[test]
++fn from_schema的op指针分流() {
++    let fqn = "App.Backend.Core.Orchestration";
++    let schema = serde_json::json!({
++        "$defs": {},
++        "properties": {
++            "run": {"x-function": {"params": [], "returns": {"type": "string"}}},
++            "ask_validate": {"$ref": "./Orchestration/Ask.schema.json#/properties/validate"}
++        }
++    });
++    let contract = Contract::from_schema(fqn, FILE, &schema);
++    let reexport = contract
++        .op_reexports
++        .get("ask_validate")
++        .expect("op reexport 入 `op_reexports`");
++    assert_eq!(
++        reexport.target_fqn, "App.Backend.Core.Orchestration.Ask",
++        "目标元素 FQN 由相对前缀反查"
++    );
++    assert_eq!(reexport.op, "validate", "目标 op 名取 fragment 末段");
++    assert_eq!(
++        contract.public_surface.get("ask_validate"),
++        Some(&ExportKind::Function),
++        "op reexport 的导出类别为 Function"
++    );
++    let op = contract
++        .ops
++        .iter()
++        .find(|op| op.id == "ask_validate")
++        .expect("op reexport 键进 `ops`");
++    assert_eq!(op.line, 0, "schema 无行号 ⇒ 位置未知");
++    assert_eq!(
++        op.signature,
++        serde_json::json!({}),
++        "reexport op 的签名恒 `{{}}`"
++    );
++    assert_eq!(
++        op.reexport.as_ref(),
++        Some(reexport),
++        "载荷即 `op_reexports` 的值"
++    );
++
++    let run = contract
++        .ops
++        .iter()
++        .find(|op| op.id == "run")
++        .expect("x-function 键照常入 `ops`");
++    assert_eq!(run.reexport, None, "`x-function` 支 `reexport == None`");
++}
++
++/// 异常（AC-3 / DD8）：op 指针前缀解不出目标元素 FQN ⇒ 该键跳过（不进 `op_reexports`
++/// / 不进 `ops` / 不进 `public_surface`、零 panic，与透传分支同口径）。
++#[test]
++fn from_schema的op指针反查失败即跳过() {
++    let fqn = "App.Backend.Core.Orchestration";
++    let schema = serde_json::json!({
++        "$defs": {},
++        "properties": {
++            "ask_validate": {
++                "$ref": "../../../../Outside/Ask.schema.json#/properties/validate"
++            },
++            "keep": {"x-function": {"params": [], "returns": {"type": "string"}}}
++        }
++    });
++    let contract = Contract::from_schema(fqn, FILE, &schema);
++    assert!(
++        contract.op_reexports.is_empty(),
++        "前缀解不出目标 FQN ⇒ 不进 `op_reexports`：{:?}",
++        contract.op_reexports
++    );
++    assert!(
++        contract.ops.iter().all(|op| op.id != "ask_validate"),
++        "不进 `ops`：{:?}",
++        contract.ops.iter().map(|op| &op.id).collect::<Vec<_>>()
++    );
++    assert!(
++        !contract.public_surface.contains_key("ask_validate"),
++        "不进 `public_surface`"
++    );
++    assert_eq!(contract.ops.len(), 1, "其余投影不受影响（`keep` 在案）");
++}
++
++/// 边界（AC-3 / DD8）：链式 op reexport 只记一跳——A 的 `properties.x` 指向 B 的 op、
++/// B 的 `properties.y` 指向 C 的 op ⇒ A 的 `op_reexports["x"].target_fqn == B`（直接目标，
++/// 不是 C），`signature == {}` 走 `verify` 空转不崩。
++#[test]
++fn 链式op_reexport只记一跳() {
++    let schema = serde_json::json!({
++        "$defs": {},
++        "properties": {
++            "x": {"$ref": "./Orchestration/Ask.schema.json#/properties/y"}
++        }
++    });
++    let contract = Contract::from_schema("App.Backend.Core.Orchestration", FILE, &schema);
++    assert_eq!(
++        contract
++            .op_reexports
++            .get("x")
++            .map(|r| r.target_fqn.as_str()),
++        Some("App.Backend.Core.Orchestration.Ask"),
++        "只记直接目标（一跳），不穿透到 C"
++    );
++    assert_eq!(
++        contract.op_reexports.get("x").map(|r| r.op.as_str()),
++        Some("y"),
++        "目标 op 名逐字"
++    );
++    assert!(
++        verify(&contract, &schema).is_ok(),
++        "`signature == {{}}` 的 reexport op 走双向 gate 空转不崩"
++    );
++}
++
++/// 边界（AC-3 / DD6）：op reexport 键不进 `verify_companions` 的已声明类型名集合——
++/// 别名恰为 PascalCase（`AskValidate`）时伴生名 `AskValidate` 不与之撞名；反过来，
++/// 同名**本地类型**仍照常撞名（反证：排除只针对 op reexport 键）。
++#[test]
++fn verify_companions不把op_reexport键当已声明类型名() {
++    let fqn = "App.Backend.Core.Orchestration";
++    let schema = serde_json::json!({
++        "$defs": {},
++        "properties": {
++            "AskValidate": {"$ref": "./Orchestration/Ask.schema.json#/properties/validate"}
++        }
++    });
++    let contract = Contract::from_schema(fqn, FILE, &schema);
++    assert!(
++        super::naming::verify_companions(&contract, &schema).is_ok(),
++        "op reexport 键不当已声明类型名（伴生名不与之撞）"
++    );
++
++    let collided = serde_json::json!({
++        "$defs": {"AskValidate": {"type": "object", "properties": {}}},
++        "properties": {
++            "AskValidate": {"$ref": "#/$defs/AskValidate"},
++            "ask_validate": {"x-function": {"params": [], "returns": {"type": "string"}}}
++        }
++    });
++    let collided_contract = Contract::from_schema(fqn, FILE, &collided);
++    let message = match super::naming::verify_companions(&collided_contract, &collided) {
++        Ok(()) => panic!("期望伴生名撞名报错，实际 Ok"),
++        Err(ApiError::Contract(message)) => message,
++        Err(other) => panic!("期望 ApiError::Contract，实际：{other:?}"),
++    };
++    assert!(
++        message.contains("伴生名 `AskValidate`"),
++        "同名本地类型仍照常撞伴生名（反证）：{message}"
++    );
++}
+diff --git a/crates/core/archi/src/api/emit/rust.rs b/crates/core/archi/src/api/emit/rust.rs
+index 7550e6da6590..205ed55c9559 100644
+--- a/crates/core/archi/src/api/emit/rust.rs
++++ b/crates/core/archi/src/api/emit/rust.rs
+@@ -212,12 +212,40 @@ fn render_scope(
+     // 函数类型别名（`<F>` 伴生名）：给消费方一个**类型面**的可 import 名字，
+     // 与 `.i.ts` 的 `export type <F>` 同构。它不占导出名、不进模型；关系 `types`
+     // 里的函数名经 companion_map 归回 `<f>`。
++    //
++    // op reexport 键（`op.reexport`）指向同 crate 子元素：目标模块路径经查表给
++    // （`pub type <F> = <module_path>::<目标 op PascalCase>;`），同 element 场景退化常规
++    // 函数类型别名，查表缺席只出 `// 透传自` 注释（不 panic、不产半截语句）。
+     let ops = declared_ops(contract);
+     if !ops.is_empty() {
+         body.push_str(
+             "// 函数类型别名：消费方需要函数的类型面时 import 本别名（值仍手写 `pub fn`）\n",
+         );
+         for op in &ops {
++            if let Some(reexport) = &op.reexport {
++                if reexport.target_fqn != contract.fqn {
++                    let target_module = modules
++                        .get(&reexport.target_fqn)
++                        .map(|entry| entry.module_path.as_str())
++                        .filter(|path| !path.is_empty());
++                    match target_module {
++                        Some(path) => {
++                            body.push_str(&format!(
++                                "pub type {} = {path}::{};\n",
++                                function_alias(&op.id),
++                                function_alias(&reexport.op)
++                            ));
++                        }
++                        None => {
++                            body.push_str(&format!(
++                                "// 透传自 {}\n\n",
++                                rust_comment_text(&reexport.target_fqn)
++                            ));
++                        }
++                    }
++                    continue;
++                }
++            }
+             body.push_str(&format!(
+                 "pub type {} = {};\n",
+                 function_alias(&op.id),
+diff --git a/crates/core/archi/src/api/emit/rust_test.rs b/crates/core/archi/src/api/emit/rust_test.rs
+index 2bdf9a5a88d3..07d644b757b9 100644
+--- a/crates/core/archi/src/api/emit/rust_test.rs
++++ b/crates/core/archi/src/api/emit/rust_test.rs
+@@ -3979,3 +3979,117 @@ fn class实例方法按mutates选接收器() {
+         "`mutates: true` MUST NOT 出 `&self`：\n{rendered}"
+     );
+ }
++
++// ---------------------------------------------------------------------------
++// op 段 reexport 分支（DD9 / AC-4）
++// ---------------------------------------------------------------------------
++
++/// 目标子元素的 op 指针（`properties.<别名>` 的外部指针）。
++fn op_pointer(from_fqn: &str, target: &str, op: &str) -> String {
++    format!(
++        "{}{}.schema.json#/properties/{op}",
++        crate::api::paths::ref_relative(from_fqn, target),
++        crate::api::paths::leaf_name(target)
++    )
++}
++
++/// 正向（AC-4 / DD9）：reexport op（`target_fqn != contract.fqn` 且查表给 `module_path`）
++/// ⇒ `pub type <F> = <module_path>::<目标 op PascalCase>;`，见证行不变
++/// （`const _: <F> = super::<别名>;`），`op.signature.owner == None`。
++#[test]
++fn render的op_reexport类型别名() {
++    let target = "App.Backend.Infra.ArchiRuntime.Ask";
++    let reference = op_pointer(FQN, target, "validate");
++    let (contract, schema) = prepare_local(&mirrored_schema_text(
++        FQN,
++        "",
++        format!(r#""ask_validate": {{ "$ref": "{reference}" }}"#),
++    ));
++    let op = contract
++        .ops
++        .iter()
++        .find(|op| op.id == "ask_validate")
++        .expect("op reexport 键进 `ops`");
++    assert!(
++        op.signature.get("owner").is_none(),
++        "reexport op 的签名无 `owner`"
++    );
++
++    let mut modules = std::collections::BTreeMap::new();
++    modules.insert(
++        target.to_owned(),
++        ModuleRef {
++            module_path: "crate::ask".to_owned(),
++            ts_specifier: None,
++            is_public: true,
++        },
++    );
++    let target_scope = EmitTarget {
++        kind: GeneratedKind::Rust,
++        form: crate::api::paths::EntryForm::Crate,
++        is_public: true,
++        modules,
++    };
++    let text = render_target(&target_scope, &contract, &schema, &meta(), &no_schemas())
++        .expect("渲染应成功");
++    assert!(
++        text.contains("pub type AskValidate = crate::ask::Validate;"),
++        "op reexport 出模块路径 + 目标 op PascalCase：\n{text}"
++    );
++    assert!(
++        text.contains("const _: AskValidate = super::ask_validate;"),
++        "见证行不变（`super::<别名>`）：\n{text}"
++    );
++}
++
++/// 边界（AC-4 / DD9）：`target_fqn == contract.fqn`（同 element、无子元素）⇒ 退化为常规
++/// `pub type <F> = fn(…) -> …;` + 见证行（`op_function_type` 形态）。
++#[test]
++fn render的op_reexport同element退化() {
++    let reference = op_pointer(FQN, FQN, "validate");
++    let (contract, schema) = prepare_local(&mirrored_schema_text(
++        FQN,
++        "",
++        format!(r#""ask_validate": {{ "$ref": "{reference}" }}"#),
++    ));
++    let text = render(&contract, &schema, &meta(), &empty_target(), &no_schemas());
++    assert!(
++        text.contains("pub type AskValidate = fn() -> ();"),
++        "同 element ⇒ 常规函数类型别名：\n{text}"
++    );
++    assert!(
++        text.contains("const _: AskValidate = super::ask_validate;"),
++        "见证行不变：\n{text}"
++    );
++    assert!(
++        !text.contains("pub type AskValidate = crate::"),
++        "同 element MUST NOT 出模块路径形态：\n{text}"
++    );
++}
++
++/// 异常（AC-4 / DD9）：`module_path` 缺席（查表无目标 / `module_path` 为空）⇒ 只出
++/// `// 透传自 <目标 FQN>` 一行注释（不 panic、不产半截语句）；`declared_ops` 零改动。
++#[test]
++fn render的op_reexport查表缺席降级() {
++    let target = "App.Backend.Infra.ArchiRuntime.Ask";
++    let reference = op_pointer(FQN, target, "validate");
++    let (contract, schema) = prepare_local(&mirrored_schema_text(
++        FQN,
++        "",
++        format!(r#""ask_validate": {{ "$ref": "{reference}" }}"#),
++    ));
++    let text = render(&contract, &schema, &meta(), &empty_target(), &no_schemas());
++    assert!(
++        text.contains(&format!("// 透传自 {target}")),
++        "查表缺席 ⇒ 注释降级点名目标 FQN：\n{text}"
++    );
++    assert!(
++        !text.contains("pub type AskValidate = "),
++        "MUST NOT 产半截类型别名：\n{text}"
++    );
++    assert_eq!(
++        contract.ops.len(),
++        1,
++        "`declared_ops` 来源零改动（op reexport 键仍在 ops）"
++    );
++}
+diff --git a/crates/core/archi/src/api/emit/ts.rs b/crates/core/archi/src/api/emit/ts.rs
+index 36ff2543f6b5..7fbfdf4fbe00 100644
+--- a/crates/core/archi/src/api/emit/ts.rs
++++ b/crates/core/archi/src/api/emit/ts.rs
+@@ -87,6 +87,13 @@ pub fn ts_string_literal(text: &str) -> String {
+     out
+ }
+ 
++/// 再导出语句的 `from '<specifier>';` 子句（**唯一 specifier 转义点**，D45 闸二）：specifier 是
++/// 路径文本，可能含引号 / 反斜杠 / 换行 ⇒ 拼进单引号串前必先经 [`ts_string_literal`]；
++/// 语句终止 `;` 一并由本函数持有，两条再导出语句不各自拼尾。
++fn from_clause(specifier: &str) -> String {
++    format!("from {};", ts_string_literal(specifier))
++}
++
+ /// 注释拼接的唯一转义点（D45 闸二）：`\n` / `\r` / `U+2028` / `U+2029` → 空格（防断行），
+ /// 其余原样。`// 透传自 <FQN>` 一类拼接都经它。
+ pub fn ts_comment_text(text: &str) -> String {
+@@ -198,11 +205,38 @@ fn render_scope(
+         }
+     }
+ 
+-    // 操作段：模块级函数 → `export type <Op> = (…) => R`
++    // 操作段：模块级函数 → `export type <Op> = (…) => R`；op reexport 键 → 目标元素
++    // 生成物的再导出别名（specifier 缺 / 查表缺席只出 `// 透传自` 注释；同 element 退化
++    // 常规函数类型别名）
+     for op in declared_ops(contract) {
+         if is_constructor(&op.id) {
+             continue;
+         }
++        if let Some(reexport) = &op.reexport {
++            if reexport.target_fqn != contract.fqn {
++                let specifier = modules
++                    .get(&reexport.target_fqn)
++                    .and_then(|module| module.ts_specifier.as_deref());
++                match specifier {
++                    Some(specifier) => {
++                        out.push_str(&format!(
++                            "// 透传自 {}\nexport type {{ {} as {} }} {}\n\n",
++                            ts_comment_text(&reexport.target_fqn),
++                            naming::function_alias(&reexport.op),
++                            naming::function_alias(&op.id),
++                            from_clause(specifier),
++                        ));
++                    }
++                    None => {
++                        out.push_str(&format!(
++                            "// 透传自 {}\n\n",
++                            ts_comment_text(&reexport.target_fqn)
++                        ));
++                    }
++                }
++                continue;
++            }
++        }
+         let function = function_of(&op.signature);
+         out.push_str(&format!(
+             "export type {} = {};\n\n",
+@@ -226,12 +260,10 @@ fn render_scope(
+             out.push_str(&format!("// 透传自 {}\n\n", ts_comment_text(&target)));
+             continue;
+         };
+-        // specifier 是路径文本，可能含引号 / 反斜杠 / 换行 ⇒ 拼进单引号串前必先经本文件
+-        // 唯一的字面量转义点（D45 闸二）。
+-        let specifier = ts_string_literal(specifier);
+         out.push_str(&format!(
+-            "// 透传自 {}\nexport type {{ {name} }} from {specifier};\n\n",
+-            ts_comment_text(&target)
++            "// 透传自 {}\nexport type {{ {name} }} {}\n\n",
++            ts_comment_text(&target),
++            from_clause(specifier)
+         ));
+     }
+     out
+diff --git a/crates/core/archi/src/api/emit/ts_test.rs b/crates/core/archi/src/api/emit/ts_test.rs
+index 34ae328fbb16..3bbbf4aeb0eb 100644
+--- a/crates/core/archi/src/api/emit/ts_test.rs
++++ b/crates/core/archi/src/api/emit/ts_test.rs
+@@ -3249,3 +3249,97 @@ fn class方法忽略mutates() {
+         "TS MUST NOT 编码 `mutates`：\n{rendered}"
+     );
+ }
++
++// ---------------------------------------------------------------------------
++// op 段 reexport 分支（DD9 / AC-4）
++// ---------------------------------------------------------------------------
++
++/// 目标子元素的 op 指针（`properties.<别名>` 的外部指针）。
++fn op_pointer(from_fqn: &str, target: &str, op: &str) -> String {
++    format!(
++        "{}{}.schema.json#/properties/{op}",
++        paths::ref_relative(from_fqn, target),
++        paths::leaf_name(target)
++    )
++}
++
++/// 正向（AC-4 / DD9）：reexport op 且 `ts_specifier` 在场 ⇒
++/// `export type { <目标 op PascalCase> as <F> } from '<specifier>';`。
++#[test]
++fn render的op_reexport再导出别名() {
++    let target = "App.Backend.Infra.ArchiRuntime.Ask";
++    let reference = op_pointer(FQN, target, "validate");
++    let (contract, schema) = prepare_local(&mirrored_schema_text(
++        FQN,
++        "",
++        format!(r#""ask_validate": {{ "$ref": "{reference}" }}"#),
++    ));
++    let mut scope = empty_scope();
++    scope.modules.insert(
++        target.to_owned(),
++        ModuleRef {
++            module_path: String::new(),
++            ts_specifier: Some("./ask.i".to_owned()),
++            is_public: true,
++        },
++    );
++    let text = render(&contract, &schema, &meta(), &scope, &no_schemas());
++    assert!(
++        text.contains("export type { Validate as AskValidate } from './ask.i';"),
++        "TS 侧 op reexport 出再导出别名：\n{text}"
++    );
++    assert!(
++        text.contains(&format!("// 透传自 {target}")),
++        "再导出别名前带透传来源注释：\n{text}"
++    );
++}
++
++/// 边界（AC-4 / DD9）：同 element（`target_fqn == contract.fqn`）⇒ 既有
++/// `export type <F> = (…) => …;`；`ts_specifier` 缺失 ⇒ `// 透传自 <目标 FQN>` 一行注释
++/// （不 panic、不产半截语句）。
++#[test]
++fn render的op_reexport同element退化与specifier缺失降级() {
++    let same = op_pointer(FQN, FQN, "validate");
++    let (contract, schema) = prepare_local(&mirrored_schema_text(
++        FQN,
++        "",
++        format!(r#""ask_validate": {{ "$ref": "{same}" }}"#),
++    ));
++    let text = render(&contract, &schema, &meta(), &empty_scope(), &no_schemas());
++    assert!(
++        text.contains("export type AskValidate = () => void;"),
++        "同 element ⇒ 常规函数类型别名：\n{text}"
++    );
++
++    let target = "App.Backend.Infra.ArchiRuntime.Ask";
++    let reference = op_pointer(FQN, target, "validate");
++    let (contract, schema) = prepare_local(&mirrored_schema_text(
++        FQN,
++        "",
++        format!(r#""ask_validate": {{ "$ref": "{reference}" }}"#),
++    ));
++    let mut without_specifier = empty_scope();
++    without_specifier.modules.insert(
++        target.to_owned(),
++        ModuleRef {
++            module_path: String::new(),
++            ts_specifier: None,
++            is_public: true,
++        },
++    );
++    let text = render(
++        &contract,
++        &schema,
++        &meta(),
++        &without_specifier,
++        &no_schemas(),
++    );
++    assert!(
++        text.contains(&format!("// 透传自 {target}")),
++        "specifier 缺失 ⇒ 注释降级点名目标 FQN：\n{text}"
++    );
++    assert!(
++        !text.contains("export type AskValidate"),
++        "MUST NOT 产半截类型别名：\n{text}"
++    );
++}
+diff --git a/crates/core/archi/src/api/extract/rust.rs b/crates/core/archi/src/api/extract/rust.rs
+index 22f9a1337cf6..ca931cd0c005 100644
+--- a/crates/core/archi/src/api/extract/rust.rs
++++ b/crates/core/archi/src/api/extract/rust.rs
+@@ -51,7 +51,7 @@
+ //! 边界：读入口文件与它声明的模块文件（`mod` 定位失败即跳过该子树）；零写盘、零 spawn、
+ //! 零宏展开。
+ 
+-use std::collections::BTreeSet;
++use std::collections::{BTreeMap, BTreeSet};
+ use std::fs;
+ use std::path::Path;
+ 
+@@ -68,7 +68,10 @@ pub fn extract_file(file: &str, source: &str, crate_name: &str) -> Vec<ApiSymbol
+         return Vec::new();
+     };
+     let mut collected = Collected::default();
+-    walk_items(&parsed.items, true, false, file, &mut collected);
++    walk_items(&parsed.items, true, false, file, true, &mut collected);
++    register_module(&mut collected, "", 0, true, false, file);
++    collect_use_facts(&parsed.items, "", true, false, &mut collected);
++    resolve_aliases(&mut collected);
+     expand_inherited(&mut collected);
+     let _ = crate_name;
+     collected.symbols
+@@ -97,7 +100,9 @@ pub fn extract_crate(root: &Path, entry: &str, boundaries: &[String]) -> Vec<Api
+     collect_reexports(&parsed.items, &mut reexported, &mut wildcards);
+ 
+     let mut collected = Collected::default();
+-    walk_items(&parsed.items, true, false, entry, &mut collected);
++    walk_items(&parsed.items, true, false, entry, false, &mut collected);
++    register_module(&mut collected, "", 0, true, false, entry);
++    collect_use_facts(&parsed.items, "", true, false, &mut collected);
+     // 模块树：`mod` 声明（带 `;` 无 body）按 `mod.rs` / `<名>.rs` / `#[path]` 定位后递归
+     let module_dir = module_dir(entry);
+     walk_modules(
+@@ -109,8 +114,12 @@ pub fn extract_crate(root: &Path, entry: &str, boundaries: &[String]) -> Vec<Api
+         false,
+         &wildcards,
+         boundaries,
++        "",
+         &mut collected,
+     );
++    // 别名物化在模块树收齐之后（`resolve_aliases` 要看见每个模块的 `direct` 与全部
++    // `use` 事实），trait 展开之前（继承素要能看见物化出来的符号）
++    resolve_aliases(&mut collected);
+     // 继承链在整棵模块树收齐后展开：trait 方法 / supertrait / trait impl 的默认方法
+     // 都按「派生类型拥有」物化，判据的 `owner == class` 匹配因此不需要第二套规则。
+     expand_inherited(&mut collected);
+@@ -138,6 +147,45 @@ struct Collected {
+     traits: Vec<TraitInfo>,
+     /// trait impl（默认方法补齐的输入；仅记有 `self` 类型名的 impl）
+     impls: Vec<ImplInfo>,
++    /// 逻辑模块路径表（键 = `mod` ident 从 crate 根拼出的路径，crate 根键 = `""`）
++    modules: BTreeMap<String, ModuleEntry>,
++    /// 各模块的 `pub use` 事实（`Rename` 叶物化与 `Name` 叶按名升格的输入）
++    use_facts: Vec<UseFact>,
++    /// 边界命中模块的自由符号名字表（键 = 该模块的逻辑路径；只读供别名解析查，
++    /// **不**并入本元素导出集）
++    boundary_symbols: BTreeMap<String, Vec<ApiSymbol>>,
++}
++
++/// 一个逻辑模块的登记事实（模块表条目）。
++struct ModuleEntry {
++    /// 该模块内直接声明的符号在 `symbols` 里的下标（`owner == None`，声明序）
++    direct: Vec<usize>,
++    /// 该模块是否经 `pub mod` 链可达（含通配前缀命中）
++    reachable: bool,
++    /// 该模块是否位于 `#[cfg(test)]` 子树
++    in_test: bool,
++    /// 该模块的定义文件（repo 相对；内联 mod 与父同文件）
++    #[allow(dead_code)]
++    file: String,
++}
++
++/// 一条模块内 `pub use` 的事实（`Rename` 叶保原路径与别名，`Name` 叶只作登记）。
++#[derive(Clone)]
++struct UseFact {
++    /// 该 `use` 所在的逻辑模块路径
++    module: String,
++    /// 所在模块是否经 `pub mod` 链可达
++    reachable: bool,
++    /// 该 `use` 是否位于 `#[cfg(test)]` 子树
++    in_test: bool,
++    /// 是否 `pub`（只收 `is_pub` 的 use 项）
++    public: bool,
++    /// 原路径段（含原名；`a::b::validate` → `["a", "b", "validate"]`）
++    segments: Vec<String>,
++    /// 本模块内的引入名（`Rename` 叶 = 别名，`Name` 叶 = 原名）
++    local: String,
++    /// 是否 `as` 别名叶（只有它能物化符号）
++    renamed: bool,
+ }
+ 
+ /// trait 声明的继承事实：own 方法（`owner = trait 名`）+ supertrait 名字 + 默认方法名。
+@@ -189,6 +237,7 @@ fn walk_modules(
+     in_test: bool,
+     wildcards: &[String],
+     boundaries: &[String],
++    module_path: &str,
+     collected: &mut Collected,
+ ) {
+     for item in items {
+@@ -197,12 +246,24 @@ fn walk_modules(
+         };
+         let is_test = in_test || has_cfg_test(&item_mod.attrs);
+         let name = item_mod.ident.to_string();
++        // 逻辑模块路径只沿 `mod` 的 ident 拼（内联 / `mod op;` / `#[path]` 三形态同一
++        // 拼法）：文件名与 `#[path]` 都对不上逻辑名。
++        let child_path = join_module(module_path, &name);
+         let glob_exported = wildcards.iter().any(|wildcard| wildcard == &name);
+         if let Some((_, nested)) = &item_mod.content {
+             // 内联模块：body 就地递归（模块目录与模块文件都仍是当前的）
+             let inner_reachable = glob_exported || (reachable && is_pub(&item_mod.vis));
+             let before = collected.symbols.len();
+-            walk_items(nested, inner_reachable, is_test, file, collected);
++            walk_items(nested, inner_reachable, is_test, file, false, collected);
++            register_module(
++                collected,
++                &child_path,
++                before,
++                inner_reachable,
++                is_test,
++                file,
++            );
++            collect_use_facts(nested, &child_path, inner_reachable, is_test, collected);
+             collect_glob_types(
+                 glob_exported,
+                 &collected.symbols[before..],
+@@ -217,6 +278,7 @@ fn walk_modules(
+                 is_test,
+                 &[],
+                 boundaries,
++                &child_path,
+                 collected,
+             );
+             continue;
+@@ -229,9 +291,11 @@ fn walk_modules(
+         let Some((module_file, next_dir)) = located else {
+             continue;
+         };
+-        // 后代元素边界：该模块文件属于另一个元素，整体跳过（父元素导出集 MUST NOT 含
+-        // 子元素声明；边界命中即不再进入它的 `mod` 子树）。
++        // 后代元素边界：该模块属于另一个元素，整棵子树跳过（父元素导出集 MUST NOT 含
++        // 子元素声明）——但该模块直接声明的自由符号名进只读名字表，供父元素的别名解析查
++        // （边界命中别名因此不再一律解析失败）。
+         if is_boundary(&module_file, boundaries) {
++            collect_boundary_symbols(root, &module_file, &child_path, is_test, collected);
+             continue;
+         }
+         let Ok(source) = fs::read_to_string(root.join(&module_file)) else {
+@@ -247,6 +311,22 @@ fn walk_modules(
+             inner_reachable,
+             is_test,
+             &module_file,
++            false,
++            collected,
++        );
++        register_module(
++            collected,
++            &child_path,
++            before,
++            inner_reachable,
++            is_test,
++            &module_file,
++        );
++        collect_use_facts(
++            &parsed.items,
++            &child_path,
++            inner_reachable,
++            is_test,
+             collected,
+         );
+         collect_glob_types(
+@@ -263,11 +343,247 @@ fn walk_modules(
+             is_test,
+             &[],
+             boundaries,
++            &child_path,
+             collected,
+         );
+     }
+ }
+ 
++/// 子模块逻辑路径（`join(parent, name)`：父为空（crate 根）即 `name`，否则
++/// `parent::name`）。
++fn join_module(parent: &str, name: &str) -> String {
++    if parent.is_empty() {
++        name.to_owned()
++    } else {
++        format!("{parent}::{name}")
++    }
++}
++
++/// 登记一个逻辑模块（`direct` = 本次 `walk_items` 新收的符号里 `owner == None` 的下标）。
++fn register_module(
++    collected: &mut Collected,
++    path: &str,
++    before: usize,
++    reachable: bool,
++    in_test: bool,
++    module_file: &str,
++) {
++    let direct: Vec<usize> = (before..collected.symbols.len())
++        .filter(|index| collected.symbols[*index].owner.is_none())
++        .collect();
++    collected.modules.insert(
++        path.to_owned(),
++        ModuleEntry {
++            direct,
++            reachable,
++            in_test,
++            file: module_file.to_owned(),
++        },
++    );
++}
++
++/// 边界命中模块的自由符号名字表：读 + parse 边界文件，只登记该模块直接声明的自由符号
++/// （`owner == None` 的 `struct` / `trait` / `enum` / `fn`），**不**进 `symbols` /
++/// `modules` / 父导出集；子树仍不进入（内联子 mod 不展开）。
++fn collect_boundary_symbols(
++    root: &Path,
++    module_file: &str,
++    module_path: &str,
++    in_test: bool,
++    collected: &mut Collected,
++) {
++    let Ok(source) = fs::read_to_string(root.join(module_file)) else {
++        return;
++    };
++    let Ok(parsed) = syn::parse_file(&source) else {
++        return;
++    };
++    let mut boundary = Collected::default();
++    walk_items(
++        &parsed.items,
++        true,
++        in_test,
++        module_file,
++        false,
++        &mut boundary,
++    );
++    let symbols: Vec<ApiSymbol> = boundary
++        .symbols
++        .into_iter()
++        .filter(|symbol| symbol.owner.is_none())
++        .collect();
++    collected
++        .boundary_symbols
++        .insert(module_path.to_owned(), symbols);
++}
++
++/// 收集一个模块内所有 `pub use` 的叶事实（`Rename` 叶物化与 `Name` 叶登记共用）。
++fn collect_use_facts(
++    items: &[syn::Item],
++    module: &str,
++    reachable: bool,
++    in_test: bool,
++    collected: &mut Collected,
++) {
++    for item in items {
++        let syn::Item::Use(item_use) = item else {
++            continue;
++        };
++        if !is_pub(&item_use.vis) {
++            continue;
++        }
++        let is_test = in_test || has_cfg_test(&item_use.attrs);
++        let mut leaves: Vec<UseLeaf> = Vec::new();
++        let mut stack: Vec<String> = Vec::new();
++        let mut wildcards: Vec<String> = Vec::new();
++        flatten_use_tree(&item_use.tree, &mut stack, &mut leaves, &mut wildcards);
++        for leaf in leaves {
++            collected.use_facts.push(UseFact {
++                module: module.to_owned(),
++                reachable,
++                in_test: is_test,
++                public: true,
++                segments: leaf.segments,
++                local: leaf.local,
++                renamed: leaf.renamed,
++            });
++        }
++    }
++}
++
++/// `Rename` 叶物化（DD3 / DD4）：只对 `renamed == true` 的 `use` 事实解析目标并把克隆
++/// 符号并入 `symbols`（`owner = None`、`name` = 别名、`file` / `line` 取目标定义处），
++/// 再登记 `(模块, 别名)` 进导出表供别名链续解。多趟不动点 + visited 防环；解析失败
++/// （目标模块不在表 / 目标名不在导出表 / `super::` 越界）静默跳过（零 finding、零 panic）。
++fn resolve_aliases(collected: &mut Collected) {
++    if collected.use_facts.is_empty() {
++        return;
++    }
++    // 导出表初值 = 各模块 `direct` 里 `owner == None` 的符号（声明序下标）
++    let mut exports: BTreeMap<(String, String), usize> = BTreeMap::new();
++    for (module, entry) in &collected.modules {
++        for index in &entry.direct {
++            if let Some(symbol) = collected.symbols.get(*index) {
++                if symbol.owner.is_none() {
++                    exports.insert((module.clone(), symbol.name.clone()), *index);
++                }
++            }
++        }
++    }
++    let facts: Vec<UseFact> = collected.use_facts.clone();
++    let mut resolved: BTreeSet<usize> = BTreeSet::new();
++    loop {
++        let mut progressed = false;
++        for (position, fact) in facts.iter().enumerate() {
++            if !fact.renamed || resolved.contains(&position) {
++                continue;
++            }
++            let Some(target) = lookup_alias_target(collected, &exports, fact) else {
++                continue;
++            };
++            let mut symbol = target;
++            symbol.name = fact.local.clone();
++            symbol.owner = None;
++            let module = collected.modules.get(&fact.module);
++            let in_test = fact.in_test || module.is_some_and(|entry| entry.in_test);
++            let reachable = module.map_or(fact.reachable, |entry| entry.reachable);
++            symbol.visibility = if in_test {
++                Visibility::TestOnly
++            } else if fact.public && reachable {
++                Visibility::External
++            } else {
++                Visibility::CrateOnly
++            };
++            let index = collected.symbols.len();
++            collected.symbols.push(symbol);
++            exports.insert((fact.module.clone(), fact.local.clone()), index);
++            resolved.insert(position);
++            progressed = true;
++        }
++        if !progressed {
++            break;
++        }
++    }
++}
++
++/// 一条 `use` 事实的路径归一 + 最长模块前缀命中 + 目标查表：先查 `modules` 的导出表，
++/// 未命中时同键回退 `boundary_symbols`（边界名字表）。
++fn lookup_alias_target(
++    collected: &Collected,
++    exports: &BTreeMap<(String, String), usize>,
++    fact: &UseFact,
++) -> Option<ApiSymbol> {
++    for (start, path) in normalized_bases(fact)? {
++        let Some((module, name)) = module_and_name(&start, &path) else {
++            continue;
++        };
++        if let Some(index) = exports.get(&(module.clone(), name.clone())) {
++            if let Some(symbol) = collected.symbols.get(*index) {
++                return Some(symbol.clone());
++            }
++        }
++        if let Some(symbol) = collected
++            .boundary_symbols
++            .get(&module)
++            .and_then(|symbols| symbols.iter().find(|symbol| symbol.name == name))
++        {
++            return Some(symbol.clone());
++        }
++    }
++    None
++}
++
++/// 路径归一（DD3）：返回（起点模块路径，余下段）的候选表；`crate::` 截断成 crate 根、
++/// `self::` 取当前模块、连续 `super::` 逐级上溯（越界 ⇒ `None`）；前导 `::` 与裸路径
++/// 统一「先当前模块、再 crate 根」。
++fn normalized_bases(fact: &UseFact) -> Option<Vec<(String, Vec<String>)>> {
++    let first = fact.segments.first()?.as_str();
++    match first {
++        "crate" => {
++            let path = fact.segments[1..].to_vec();
++            (!path.is_empty()).then(|| vec![(String::new(), path)])
++        }
++        "self" => {
++            let path = fact.segments[1..].to_vec();
++            (!path.is_empty()).then(|| vec![(fact.module.clone(), path)])
++        }
++        "super" => {
++            let mut parts: Vec<&str> = fact
++                .module
++                .split("::")
++                .filter(|segment| !segment.is_empty())
++                .collect();
++            let mut index = 0;
++            while index < fact.segments.len() && fact.segments[index] == "super" {
++                parts.pop()?;
++                index += 1;
++            }
++            let path = fact.segments[index..].to_vec();
++            if index == 0 || path.is_empty() {
++                return None;
++            }
++            Some(vec![(parts.join("::"), path)])
++        }
++        _ => Some(vec![
++            (fact.module.clone(), fact.segments.clone()),
++            (String::new(), fact.segments.clone()),
++        ]),
++    }
++}
++
++/// 起点模块 + 余下段 → （模块键，名字）：余下段恰留末段为名，前缀并入模块键。
++fn module_and_name(start: &str, path: &[String]) -> Option<(String, String)> {
++    let (name, prefix) = path.split_last()?;
++    let module = if prefix.is_empty() {
++        start.to_owned()
++    } else if start.is_empty() {
++        prefix.join("::")
++    } else {
++        format!("{start}::{}", prefix.join("::"))
++    };
++    Some((module, name.clone()))
++}
++
+ /// 模块文件是否命中后代元素边界（整棵子树属于另一个元素）。
+ ///
+ /// 两种边界形态：
+@@ -410,7 +726,12 @@ fn collect_reexports(items: &[syn::Item], names: &mut Vec<String>, wildcards: &m
+             continue;
+         }
+         let mut collected: Vec<String> = Vec::new();
+-        flatten_use_tree(&item_use.tree, &mut Vec::new(), &mut collected, wildcards);
++        let mut leaves: Vec<UseLeaf> = Vec::new();
++        let mut stack: Vec<String> = Vec::new();
++        flatten_use_tree(&item_use.tree, &mut stack, &mut leaves, wildcards);
++        for leaf in leaves {
++            collected.push(leaf.local);
++        }
+         for name in collected {
+             if !names.iter().any(|existing| existing == &name) {
+                 names.push(name);
+@@ -419,29 +740,57 @@ fn collect_reexports(items: &[syn::Item], names: &mut Vec<String>, wildcards: &m
+     }
+ }
+ 
+-/// use 树展开（`pub use a::b::{C, D}` → `C` / `D`）。
++/// use 树展开的一个叶（`Name`：原名 → `local` = 原名；`Rename`：`local` = 别名、
++/// `segments` 保留原路径段）。
++struct UseLeaf {
++    /// 原路径段（含叶自身名字）
++    segments: Vec<String>,
++    /// 本模块内的引入名（`Rename` 叶 = 别名）
++    local: String,
++    /// 是否 `as` 别名叶
++    renamed: bool,
++}
++
++/// use 树展开（`pub use a::b::{C, D}` → 两个叶）。
+ ///
+ /// `UseTree::Glob` **不再直接丢弃**（D44 缺口②）：`pub use <模>::*` 把该模块的公开面整体
+ /// 出线，而通配无法枚举名字 ⇒ 只登记该 use 树的**模块路径末段**（`use a::b::*` → `b`，
+ /// 等价的最小形态），由 [`walk_modules`] 在推进模块树时按「通配前缀命中即升格」处理。
+ /// **只对 `Glob` 产生的通配生效**——具名 `pub use` 的精确语义零变化。
++///
++/// `Rename` 叶保留原路径段（`segments`）与别名（`local`），供 [`collect_use_facts`]
++/// 产 [`UseFact`] 做别名物化。
+ fn flatten_use_tree(
+     tree: &syn::UseTree,
+     stack: &mut Vec<String>,
+-    out: &mut Vec<String>,
++    leaves: &mut Vec<UseLeaf>,
+     wildcards: &mut Vec<String>,
+ ) {
+     match tree {
+         syn::UseTree::Path(path) => {
+             stack.push(path.ident.to_string());
+-            flatten_use_tree(&path.tree, stack, out, wildcards);
++            flatten_use_tree(&path.tree, stack, leaves, wildcards);
+             stack.pop();
+         }
+-        syn::UseTree::Name(name) => out.push(name.ident.to_string()),
+-        syn::UseTree::Rename(rename) => out.push(rename.rename.to_string()),
++        syn::UseTree::Name(name) => {
++            let local = name.ident.to_string();
++            leaves.push(UseLeaf {
++                segments: leaf_segments(stack, &local),
++                local,
++                renamed: false,
++            });
++        }
++        syn::UseTree::Rename(rename) => {
++            let local = rename.rename.to_string();
++            leaves.push(UseLeaf {
++                segments: leaf_segments(stack, &rename.ident.to_string()),
++                local,
++                renamed: true,
++            });
++        }
+         syn::UseTree::Group(group) => {
+             for item in &group.items {
+-                flatten_use_tree(item, stack, out, wildcards);
++                flatten_use_tree(item, stack, leaves, wildcards);
+             }
+         }
+         syn::UseTree::Glob(_) => {
+@@ -454,6 +803,13 @@ fn flatten_use_tree(
+     }
+ }
+ 
++/// 叶的原路径段：外层路径段 + 叶自身原名。
++fn leaf_segments(stack: &[String], name: &str) -> Vec<String> {
++    let mut segments = stack.to_vec();
++    segments.push(name.to_owned());
++    segments
++}
++
+ /// 白名单名字的可见性升级：`pub use` 出的类型与其 `pub` 方法升为 `External`（inherent
+ /// 方法的可达性按接收类型判）。
+ ///
+@@ -483,12 +839,17 @@ fn upgrade_reexported(symbols: &mut [ApiSymbol], reexported: &[String]) {
+ }
+ 
+ /// 递归遍历项（`reachable` = `pub mod` 链可达；`in_test` = `#[cfg(test)]` 子树内；
+-/// `file` = 当前模块文件）。
++/// `file` = 当前模块文件；`descend_inline` = 是否递归内联 `mod` 体）。
++///
++/// 内联 `mod` 的体内符号由谁收：`extract_file` 只有一趟 `walk_items`（`descend_inline =
++/// true`）；`extract_crate` / `walk_modules` 另有 `walk_modules` 按逻辑模块路径收内联体，
++/// 故传 `false`（否则同一 `pub fn` 被抽两次）。
+ fn walk_items(
+     items: &[syn::Item],
+     reachable: bool,
+     in_test: bool,
+     file: &str,
++    descend_inline: bool,
+     collected: &mut Collected,
+ ) {
+     for item in items {
+@@ -596,12 +957,22 @@ fn walk_items(
+                 }
+             }
+             syn::Item::Mod(item_mod) => {
++                if !descend_inline {
++                    continue;
++                }
+                 let Some((_, nested)) = &item_mod.content else {
+                     continue;
+                 };
+                 let is_test = in_test || has_cfg_test(&item_mod.attrs);
+                 let inner_reachable = reachable && is_pub(&item_mod.vis);
+-                walk_items(nested, inner_reachable, is_test, file, collected);
++                walk_items(
++                    nested,
++                    inner_reachable,
++                    is_test,
++                    file,
++                    descend_inline,
++                    collected,
++                );
+             }
+             _ => {}
+         }
+diff --git a/crates/core/archi/src/api/extract/rust_test.rs b/crates/core/archi/src/api/extract/rust_test.rs
+index a2f77de61358..83cb2d76ddb1 100644
+--- a/crates/core/archi/src/api/extract/rust_test.rs
++++ b/crates/core/archi/src/api/extract/rust_test.rs
+@@ -611,11 +611,9 @@ fn extract_crate的modrs形态与内联mod() {
+ 
+     // 与 `extract_file` 同口径：同一份源文本按**名字集**比对相等（不另立一套判据）。
+     //
+-    // 已知近似（本实现的实测事实，非设计口径）：`extract_crate` 对内联 `mod` 体既在
+-    // `walk_items` 里递归、又在 `walk_modules` 里就地递归一遍，故同一条 `f` 在原始
+-    // `Vec` 里出现**两次**；`extract_file` 只走 `walk_items`，只有一次。设计 `:368` 的
+-    // 「`f` 在案」与「同 `extract_file` 口径」按名字集判定成立，「零重复」按原始条数
+-    // 不成立——本用例把两侧都按名字集断言，并把条数差在此显式钉住（防它静默演化）。
++    // 单次递归（本实现的实测事实）：`extract_crate` 用 `walk_items(descend_inline=false)`
++    // 不双走内联体，内联体的符号由 `walk_modules` 按逻辑模块路径收一趟；`extract_file`
++    // 仍 `descend_inline=true`，同样一次——两侧的原始条数都是 1。
+     let from_file = extract("pub mod a {\n    pub fn f() {}\n}\n");
+     let mut crate_names: Vec<&str> = inner.iter().map(|symbol| symbol.name.as_str()).collect();
+     let mut file_names: Vec<&str> = from_file
+@@ -632,9 +630,8 @@ fn extract_crate的modrs形态与内联mod() {
+     );
+     assert_eq!(
+         inner.len(),
+-        2,
+-        "已知近似钉点：入口内联 `mod` 体各符号在原始 Vec 中出现两次\
+-         （`walk_items` 与 `walk_modules` 双递归；名字集去重后恰一条）"
++        1,
++        "单次递归：`walk_items(descend_inline=false)` 不双走内联体（`f` 在原始 Vec 中恰一条）"
+     );
+ }
+ 
+@@ -835,15 +832,15 @@ fn extract_crate与extract_file逐字段同源() {
+ // ---------------------------------------------------------------------------
+ 
+ /// 边界（AC-20 ②）：Rust 侧走 `syn` AST 而非按行截取——`rust.rs` 内
+-/// `syn::parse_file` 恰 **3 处**（`extract_file` / `extract_crate` / 内层模块解析），
+-/// `regex` / `Regex` **零命中**（正则抽签名正是「截半」缺陷的复发路径）。
++/// `syn::parse_file` 恰 **4 处**（`extract_file` / `extract_crate` / 内层模块解析 /
++/// 边界文件解析），`regex` / `Regex` **零命中**（正则抽签名正是「截半」缺陷的复发路径）。
+ #[test]
+ fn rust侧走ast不截行且零正则() {
+     let source = include_str!("rust.rs");
+     assert_eq!(
+         source.matches("syn::parse_file").count(),
+-        3,
+-        "`syn::parse_file` 恰三处（单文件 / 整包 / 内层模块）"
++        4,
++        "`syn::parse_file` 恰四处（单文件 / 整包 / 内层模块 / 边界文件解析）"
+     );
+     for forbidden in ["regex", "Regex"] {
+         assert!(
+@@ -861,9 +858,9 @@ fn rust侧走ast不截行且零正则() {
+     );
+ }
+ 
+-/// 边界（AC-20 ④，Rust 侧）：`visibility` 的三值产出点合计**恰 17 处**
+-/// （`External` 5 / `CrateOnly` 4 / `TestOnly` 8；`pub` 判据、trait impl 判据与继承链
+-/// 展开各一组）；`Visibility::Unused` 在 `rust.rs` **零命中**（`unused` 由调用方按引用
++/// 边界（AC-20 ④，Rust 侧）：`visibility` 的三值产出点合计**恰 20 处**
++/// （`External` 6 / `CrateOnly` 5 / `TestOnly` 9；`pub` 判据、trait impl 判据、继承链
++/// 展开与别名物化各一组）；`Visibility::Unused` 在 `rust.rs` **零命中**（`unused` 由调用方按引用
+ /// 事实降级，不造第二套死代码扫描）；`TestOnly` 由 `#[cfg(test)]` 子树语法判定而非
+ /// 文件名（零 `.test.` 字面量）。
+ #[test]
+@@ -874,8 +871,8 @@ fn rust侧visibility值域三值且零unused() {
+     let test_only = source.matches("Visibility::TestOnly").count();
+     assert_eq!(
+         external + crate_only + test_only,
+-        17,
+-        "三值产出点合计恰 17 处（External {external} / CrateOnly {crate_only} / TestOnly {test_only}）"
++        20,
++        "三值产出点合计恰 20 处（External {external} / CrateOnly {crate_only} / TestOnly {test_only}）"
+     );
+     assert!(
+         external > 0 && crate_only > 0 && test_only > 0,
+@@ -1638,7 +1635,8 @@ fn extract_crate与extract_file的file同源() {
+ 
+ /// 边界（design「私有签名变化」段）：`walk_items` / `push_type` / `function_symbol`
+ /// 的 `file` 形参不外露（零 `pub` 升格），`ApiSymbol.file` 赋值点与符号构造点一致
+-/// （本文件 2 处：`push_type` / `function_symbol`）。
++/// （`push_type` / `function_symbol` 两处）——另 1 处是模块表条目的 `ModuleEntry.file`
++/// （登记该模块的定义文件，非符号构造点）。
+ #[test]
+ fn file形参保持私有() {
+     let source = include_str!("rust.rs");
+@@ -1846,3 +1844,436 @@ fn extract_crate的supertrait跨模块继承() {
+         .unwrap_or_else(|| panic!("跨模块 supertrait 成员未继承：{symbols:?}"));
+     assert_eq!(inherited.visibility, Visibility::External);
+ }
++
++// ---------------------------------------------------------------------------
++// reexport 别名物化（DD1–DD5 / AC-1）
++// ---------------------------------------------------------------------------
++
++/// 正向（AC-1 / D4）：crate 根的 `pub use ask::validate as ask_validate;` ⇒ 导出集含别名
++/// 克隆符号（`External` / `Function` / `owner == None` / 参数与返回与目标逐项一致 /
++/// `file` 与 `line` 指向目标定义处）。
++#[test]
++fn extract_crate根别名物化() {
++    let temp = TempDir::new("reexport-root-alias");
++    temp.write(
++        "src/lib.rs",
++        "mod ask;\npub use ask::validate as ask_validate;\n",
++    );
++    temp.write(
++        "src/ask.rs",
++        "pub fn validate(args: &Value) -> Result<AskQuestion, String> {\n    Err(String::new())\n}\n",
++    );
++    let symbols = extract_crate(temp.root(), "src/lib.rs", &[]);
++    let target = find(&symbols, "validate");
++    let alias = find(&symbols, "ask_validate");
++    assert_eq!(
++        alias.visibility,
++        Visibility::External,
++        "根模块可达且 `pub use` ⇒ external"
++    );
++    assert_eq!(alias.kind, ApiSymbolKind::Function, "形态随目标");
++    assert_eq!(alias.owner, None, "自由函数别名 `owner == None`");
++    assert_eq!(alias.params, target.params, "参数克隆自目标");
++    assert_eq!(alias.returns, target.returns, "返回克隆自目标");
++    assert_eq!(alias.file, "src/ask.rs", "`file` 指向目标定义处");
++    assert_eq!(alias.line, target.line, "`line` 指向目标定义处");
++}
++
++/// 正向（AC-1）：模块 entry 内的 `pub use inner::validate as x;` ⇒ 别名 `External`，
++/// 三判（形态 / 参数与返回 / 定义处）与目标一致。
++#[test]
++fn extract_crate模块entry别名() {
++    let temp = TempDir::new("reexport-module-entry-alias");
++    temp.write("src/lib.rs", "pub mod ask;\n");
++    temp.write("src/ask.rs", "mod inner;\npub use inner::validate as x;\n");
++    temp.write(
++        "src/ask/inner.rs",
++        "pub fn validate(input: &str) -> String {\n    input.to_owned()\n}\n",
++    );
++    let symbols = extract_crate(temp.root(), "src/lib.rs", &[]);
++    let target = find(&symbols, "validate");
++    let alias = find(&symbols, "x");
++    assert_eq!(
++        alias.visibility,
++        Visibility::External,
++        "`pub mod ask` 可达 ⇒ 模块内 `pub use` 别名 external"
++    );
++    assert_eq!(alias.kind, ApiSymbolKind::Function, "形态随目标");
++    assert_eq!(alias.params, target.params, "参数克隆自目标");
++    assert_eq!(alias.returns, target.returns, "返回克隆自目标");
++    assert_eq!(alias.file, "src/ask/inner.rs", "`file` 指向目标定义处");
++    assert_eq!(alias.line, target.line, "`line` 指向目标定义处");
++}
++
++/// 正向（AC-1）：内联 `mod` 的逻辑模块路径按「父路径 + `mod` ident」拼（不取文件名），
++/// 根 `pub use a::b::f as g;` 因此命中 `a::b` 的 `f`。
++#[test]
++fn 内联mod逻辑路径拼法与根别名() {
++    let temp = TempDir::new("reexport-inline-mod-alias");
++    temp.write(
++        "src/lib.rs",
++        "pub mod a {\n    pub mod b {\n        pub fn f() {}\n    }\n}\npub use a::b::f as g;\n",
++    );
++    let symbols = extract_crate(temp.root(), "src/lib.rs", &[]);
++    let alias = find(&symbols, "g");
++    assert_eq!(
++        alias.visibility,
++        Visibility::External,
++        "内联 mod 的逻辑路径命中 ⇒ 根别名物化为 external"
++    );
++    assert_eq!(alias.kind, ApiSymbolKind::Function, "形态随目标");
++    assert_eq!(alias.file, "src/lib.rs", "内联 mod 与父同文件");
++    assert_eq!(alias.owner, None, "自由函数别名 `owner == None`");
++}
++
++/// 正向（AC-1）：`#[path = "x.rs"] mod api_gen;` 的模块逻辑名取 `mod` ident（不取
++/// 文件名），根 `pub use api_gen::foo as bar;` 因此可解。
++#[test]
++fn extract_crate的path模块别名() {
++    let temp = TempDir::new("reexport-path-mod-alias");
++    temp.write(
++        "src/lib.rs",
++        "#[path = \"x.rs\"]\nmod api_gen;\npub use api_gen::foo as bar;\n",
++    );
++    temp.write(
++        "src/x.rs",
++        "pub fn foo() -> String {\n    String::new()\n}\n",
++    );
++    let symbols = extract_crate(temp.root(), "src/lib.rs", &[]);
++    let alias = find(&symbols, "bar");
++    assert_eq!(
++        alias.visibility,
++        Visibility::External,
++        "`#[path]` 模块逻辑名取 ident ⇒ 别名可解"
++    );
++    assert_eq!(alias.kind, ApiSymbolKind::Function, "形态随目标");
++    assert_eq!(alias.file, "src/x.rs", "`file` 指向 `#[path]` 声明的文件");
++}
++
++/// 正向（AC-1）：目录模块 `mod op;`（`op/mod.rs`）内的 `run` 经 `pub use op::run as
++/// run_op;` 物化。
++#[test]
++fn extract_crate目录mod别名() {
++    let temp = TempDir::new("reexport-dir-mod-alias");
++    temp.write("src/lib.rs", "mod op;\npub use op::run as run_op;\n");
++    temp.write(
++        "src/op/mod.rs",
++        "pub fn run(input: &str) -> String {\n    String::new()\n}\n",
++    );
++    let symbols = extract_crate(temp.root(), "src/lib.rs", &[]);
++    let alias = find(&symbols, "run_op");
++    assert_eq!(alias.visibility, Visibility::External, "目录模块别名物化");
++    assert_eq!(alias.kind, ApiSymbolKind::Function, "形态随目标");
++    assert_eq!(alias.file, "src/op/mod.rs", "`file` 指向 `mod.rs`");
++}
++
++/// 边界（AC-1 三判定）：别名可见性 = `public && 所在模块可达`——放在私有模块内即
++/// `CrateOnly`（内联私有模块 / 私有文件模块 / 私有目录模块三形态各一条）。
++#[test]
++fn 私有模块内的pub_use别名为crateonly() {
++    let inline = TempDir::new("reexport-private-inline");
++    inline.write(
++        "src/lib.rs",
++        "mod ask;\nmod facade {\n    pub use crate::ask::validate as ask_validate;\n}\n",
++    );
++    inline.write("src/ask.rs", "pub fn validate() {}\n");
++    assert_eq!(
++        find(
++            &extract_crate(inline.root(), "src/lib.rs", &[]),
++            "ask_validate"
++        )
++        .visibility,
++        Visibility::CrateOnly,
++        "私有内联模块内的 `pub use … as` ⇒ crateOnly"
++    );
++
++    let file_mod = TempDir::new("reexport-private-file");
++    file_mod.write("src/lib.rs", "mod ask;\n");
++    file_mod.write("src/ask.rs", "mod inner;\npub use inner::validate as x;\n");
++    file_mod.write("src/ask/inner.rs", "pub fn validate() {}\n");
++    assert_eq!(
++        find(&extract_crate(file_mod.root(), "src/lib.rs", &[]), "x").visibility,
++        Visibility::CrateOnly,
++        "私有 `mod ask;` 不可达 ⇒ 模块内别名 crateOnly"
++    );
++
++    let dir_mod = TempDir::new("reexport-private-dir");
++    dir_mod.write("src/lib.rs", "mod op;\n");
++    dir_mod.write(
++        "src/op/mod.rs",
++        "mod inner;\npub use inner::run as run_op;\n",
++    );
++    dir_mod.write("src/op/inner.rs", "pub fn run() {}\n");
++    assert_eq!(
++        find(&extract_crate(dir_mod.root(), "src/lib.rs", &[]), "run_op").visibility,
++        Visibility::CrateOnly,
++        "私有目录模块不可达 ⇒ 模块内别名 crateOnly"
++    );
++}
++
++/// 边界（AC-1 / DD4）：`pub(crate) use … as` 不进 `use_facts`（只收 `pub` 的 use 项）
++/// ⇒ 零别名符号；同模块内 `pub use … as` 仍照常物化（同批反证）。
++#[test]
++fn pubcrate_use不登记别名() {
++    let temp = TempDir::new("reexport-pubcrate-use");
++    temp.write(
++        "src/lib.rs",
++        "mod ask;\npub(crate) use ask::validate as v;\npub use ask::validate as ask_validate;\n",
++    );
++    temp.write("src/ask.rs", "pub fn validate() {}\n");
++    let symbols = extract_crate(temp.root(), "src/lib.rs", &[]);
++    assert!(
++        symbols.iter().all(|symbol| symbol.name != "v"),
++        "`pub(crate) use` 不登记（只收 `pub`）：{:?}",
++        symbols.iter().map(|s| &s.name).collect::<Vec<_>>()
++    );
++    assert_eq!(
++        find(&symbols, "ask_validate").visibility,
++        Visibility::External,
++        "同模块的 `pub use … as` 照常物化（反证：不是整条 use 被丢）"
++    );
++}
++
++/// 边界（AC-1）：`#[cfg(test)]` 子树内的 `pub use … as` ⇒ `TestOnly`（不进实现存在性面）。
++#[test]
++fn cfg_test树内别名为testonly() {
++    let temp = TempDir::new("reexport-cfg-test-alias");
++    temp.write(
++        "src/lib.rs",
++        "pub fn f() {}\n#[cfg(test)]\nmod tests {\n    pub use super::f as g;\n}\n",
++    );
++    let symbols = extract_crate(temp.root(), "src/lib.rs", &[]);
++    let alias = find(&symbols, "g");
++    assert_eq!(
++        alias.visibility,
++        Visibility::TestOnly,
++        "`#[cfg(test)]` 子树内的别名 ⇒ testOnly"
++    );
++    assert_eq!(alias.kind, ApiSymbolKind::Function, "形态随目标");
++    assert_eq!(alias.file, "src/lib.rs", "内联 test 模块与父同文件");
++}
++
++/// 边界（AC-1 / DD3）：别名链两跳可解到目标定义；互指的环（`A as B` 与 `B as A`）
++/// 在不动点里收敛——零 panic、零无限循环、零伪造符号。
++#[test]
++fn 别名链两跳与环收敛() {
++    let chain = TempDir::new("reexport-alias-chain");
++    chain.write("src/lib.rs", "pub mod a;\npub mod b;\npub use b::g as h;\n");
++    chain.write("src/a.rs", "pub fn f() -> String {\n    String::new()\n}\n");
++    chain.write("src/b.rs", "pub use crate::a::f as g;\n");
++    let symbols = extract_crate(chain.root(), "src/lib.rs", &[]);
++    let target = find(&symbols, "f");
++    let second = find(&symbols, "h");
++    assert_eq!(
++        second.visibility,
++        Visibility::External,
++        "两跳链的末端别名仍 external"
++    );
++    assert_eq!(second.params, target.params, "链式别名解到目标定义（参数）");
++    assert_eq!(
++        second.returns, target.returns,
++        "链式别名解到目标定义（返回）"
++    );
++    assert_eq!(second.file, "src/a.rs", "链式别名指回目标定义文件");
++    assert_eq!(second.line, target.line, "链式别名指回目标定义行");
++
++    let ring = TempDir::new("reexport-alias-ring");
++    ring.write(
++        "src/lib.rs",
++        "pub mod m;\npub use m::b as a;\npub use m::a as b;\n",
++    );
++    ring.write(
++        "src/m.rs",
++        "pub use super::a as b;\npub use super::b as a;\n",
++    );
++    let ring_symbols = extract_crate(ring.root(), "src/lib.rs", &[]);
++    assert!(
++        ring_symbols.is_empty(),
++        "互指环收敛为零符号（不伪造、不死循环）：{:?}",
++        ring_symbols.iter().map(|s| &s.name).collect::<Vec<_>>()
++    );
++}
++
++/// 正向/边界（AC-1 / DD3）：路径归一五形态——`crate::` 截到 crate 根、`self::` 取当前
++/// 模块（同名双挂时当前模块优先）、`super::` 逐级上溯、前导 `::` 与裸路径先当前模块再
++/// crate 根；`super::` 越界静默跳过。
++#[test]
++fn 路径归一五形态() {
++    let temp = TempDir::new("reexport-path-normalize");
++    temp.write("src/lib.rs", "pub mod a;\npub mod c;\npub fn f() {}\n");
++    temp.write("src/a.rs", "pub fn f() {}\npub use self::f as self_f;\n");
++    temp.write("src/c.rs", "pub mod d;\npub use crate::a::f as crate_f;\n");
++    temp.write("src/c/d.rs", "pub use super::super::a::f as super_f;\n");
++    let symbols = extract_crate(temp.root(), "src/lib.rs", &[]);
++    assert_eq!(
++        find(&symbols, "self_f").file,
++        "src/a.rs",
++        "`self::` 取当前模块的 `f`（同名双挂时当前模块优先）"
++    );
++    assert_eq!(
++        find(&symbols, "crate_f").file,
++        "src/a.rs",
++        "`crate::` 截断到 crate 根 → `a::f`"
++    );
++    assert_eq!(
++        find(&symbols, "super_f").file,
++        "src/a.rs",
++        "两级 `super::` 上溯到 crate 根 → `a::f`"
++    );
++
++    let bare = TempDir::new("reexport-bare-path");
++    bare.write(
++        "src/lib.rs",
++        "pub mod a;\n#[path = \"rootf.rs\"]\npub mod root_f;\npub use root_f::f as root_alias;\n",
++    );
++    bare.write(
++        "src/a.rs",
++        "pub fn f() {}\npub use ::root_f::f as colon_f;\n",
++    );
++    bare.write("src/rootf.rs", "pub fn f() {}\n");
++    let bare_symbols = extract_crate(bare.root(), "src/lib.rs", &[]);
++    assert_eq!(
++        find(&bare_symbols, "colon_f").file,
++        "src/rootf.rs",
++        "前导 `::` 与裸路径回退 crate 根命中"
++    );
++    assert_eq!(
++        find(&bare_symbols, "root_alias").file,
++        "src/rootf.rs",
++        "裸路径先试当前模块再试 crate 根"
++    );
++
++    let overflow = TempDir::new("reexport-super-overflow");
++    overflow.write("src/lib.rs", "pub use super::f as g;\npub fn f() {}\n");
++    let overflow_symbols = extract_crate(overflow.root(), "src/lib.rs", &[]);
++    assert!(
++        overflow_symbols.iter().all(|symbol| symbol.name != "g"),
++        "`super::` 越界 ⇒ 静默跳过（零符号零 panic）：{:?}",
++        overflow_symbols.iter().map(|s| &s.name).collect::<Vec<_>>()
++    );
++    assert_eq!(overflow_symbols.len(), 1, "其余符号集不受影响（`f` 在案）");
++}
++
++/// 异常（AC-1 / DD3）：不可解析的路径静默跳过——目标模块不在模块表（`ghost::f`）、
++/// 目标名不在 exports（`ask::missing`）、跨 crate 别名（`workflow::state::RunEdgeKind`）
++/// 三形态各零符号、零 panic，其余符号集不受影响。
++#[test]
++fn 不可解析路径静默跳过() {
++    let temp = TempDir::new("reexport-unresolvable");
++    temp.write(
++        "src/lib.rs",
++        "mod ask;\npub use ghost::f as ghost_alias;\n\
++         pub use ask::missing as missing_alias;\n\
++         pub use workflow::state::RunEdgeKind as EdgeKind;\n",
++    );
++    temp.write("src/ask.rs", "pub fn validate() {}\n");
++    let symbols = extract_crate(temp.root(), "src/lib.rs", &[]);
++    let names: Vec<&str> = symbols.iter().map(|symbol| symbol.name.as_str()).collect();
++    for absent in ["ghost_alias", "missing_alias", "EdgeKind"] {
++        assert!(
++            !names.contains(&absent),
++            "不可解析路径 `{absent}` 静默跳过：{names:?}"
++        );
++    }
++    assert!(names.contains(&"validate"), "其余符号集不受影响：{names:?}");
++}
++
++/// 边界（AC-1 / DD5）：`boundaries` 命中某模块文件（不进 `modules` 表）时该模块直接声明
++/// 的自由符号进只读名字表，父的 `pub use <该模块>::validate as ask_validate;` 可解；
++/// 父导出集 MUST NOT 含该模块其它未写别名的符号。
++#[test]
++fn 边界名字表可解而不并入父导出集() {
++    let temp = TempDir::new("reexport-boundary-name-table");
++    temp.write(
++        "src/lib.rs",
++        "pub mod child;\npub use child::validate as ask_validate;\n",
++    );
++    temp.write(
++        "src/child.rs",
++        "pub fn validate() {}\npub fn other() {}\npub struct ChildType;\n",
++    );
++    let boundaries = vec!["src/child.rs".to_owned()];
++    let symbols = extract_crate(temp.root(), "src/lib.rs", &boundaries);
++    let names: Vec<&str> = symbols.iter().map(|symbol| symbol.name.as_str()).collect();
++    assert!(
++        names.contains(&"ask_validate"),
++        "边界名字表回退命中 ⇒ 别名仍物化：{names:?}"
++    );
++    assert_eq!(
++        find(&symbols, "ask_validate").visibility,
++        Visibility::External,
++        "别名可见性由父侧 `pub use` 决定"
++    );
++    for absent in ["other", "ChildType", "validate"] {
++        assert!(
++            !names.contains(&absent),
++            "边界模块的自由符号 MUST NOT 并入父导出集（`{absent}`）：{names:?}"
++        );
++    }
++}
++
++/// 正向（AC-1 / DD1）：`Collected` 三新字段的可观察面——`use_facts` 只收 `Rename` 叶
++/// （`pub use ask::validate;` 的 `Name` 叶不物化第二条同名符号）；子模块按「父路径 +
++/// ident」登记（`pub use ask::run as flow_run;` 可解即证）。
++#[test]
++fn 模块表与use事实采集的可观察面() {
++    let temp = TempDir::new("reexport-module-table");
++    temp.write(
++        "src/lib.rs",
++        "pub mod ask;\npub use ask::validate;\npub use ask::run as flow_run;\n",
++    );
++    temp.write("src/ask.rs", "pub fn validate() {}\npub fn run() {}\n");
++    let symbols = extract_crate(temp.root(), "src/lib.rs", &[]);
++    let validates = symbols
++        .iter()
++        .filter(|symbol| symbol.name == "validate")
++        .count();
++    assert_eq!(
++        validates,
++        1,
++        "`Name` 叶不产 `UseFact`（不物化第二条同名符号）：{:?}",
++        symbols.iter().map(|s| &s.name).collect::<Vec<_>>()
++    );
++    assert_eq!(
++        find(&symbols, "flow_run").visibility,
++        Visibility::External,
++        "`Rename` 叶物化（`local` = 别名）"
++    );
++}
++
++/// 正向（AC-1 / D3）：物化覆盖全部 kind——`struct` / `enum` / `trait` 别名各一条，
++/// `kind` 随目标、`name` = 别名、`owner == None`、`file` / `line` 指向定义处。
++#[test]
++fn 物化全kind() {
++    let temp = TempDir::new("reexport-all-kinds");
++    temp.write(
++        "src/lib.rs",
++        "pub mod ask;\npub use ask::AskQuestion as AskQ;\n\
++         pub use ask::Kind as K;\npub use ask::Run as R;\n",
++    );
++    temp.write(
++        "src/ask.rs",
++        "pub struct AskQuestion;\npub enum Kind {\n    A,\n}\npub trait Run {\n    fn run(&self);\n}\n",
++    );
++    let symbols = extract_crate(temp.root(), "src/lib.rs", &[]);
++    for (alias, target_name, kind) in [
++        ("AskQ", "AskQuestion", ApiSymbolKind::Type),
++        ("K", "Kind", ApiSymbolKind::Enum),
++        ("R", "Run", ApiSymbolKind::Trait),
++    ] {
++        let target = find(&symbols, target_name);
++        let alias_symbol = find(&symbols, alias);
++        assert_eq!(
++            alias_symbol.kind, kind,
++            "`{alias}` 的形态随目标 `{target_name}`"
++        );
++        assert_eq!(
++            alias_symbol.visibility,
++            Visibility::External,
++            "`{alias}` 可见性"
++        );
++        assert_eq!(alias_symbol.owner, None, "`{alias}` 是自由符号");
++        assert_eq!(alias_symbol.file, "src/ask.rs", "`{alias}` 指回定义文件");
++        assert_eq!(alias_symbol.line, target.line, "`{alias}` 指回定义行");
++    }
++}
+diff --git a/crates/core/archi/src/api/mod.rs b/crates/core/archi/src/api/mod.rs
+index 3fe76a91c145..c1ceffe526a4 100644
+--- a/crates/core/archi/src/api/mod.rs
++++ b/crates/core/archi/src/api/mod.rs
+@@ -44,7 +44,7 @@ use crate::drift::fact::ElementFacts;
+ use crate::drift::report::ArchiApiFinding;
+ use crate::dto::{
+     ApiStatus, ArchiApiCheck, ArchiApiMeta, ArchiApiRef, ArchiApiWriteOutcome, ArchiElement,
+-    ArchiRelation, ElementKind,
++    ArchiReexportAlias, ArchiRelation, ElementKind,
+ };
+ 
+ // 出口面只留 `lib.rs` 的逐名 `pub use`（D60）：本文件只 `use` 自己消费的名字。
+@@ -805,10 +805,17 @@ fn module_refs(
+     source_entry: &str,
+ ) -> BTreeMap<String, ModuleRef> {
+     let mut modules: BTreeMap<String, ModuleRef> = BTreeMap::new();
++    // 目标来源 = `$defs` 透传条目 ∪ op reexport（两者同一通路：dedupe / 形态筛 / 反查）
++    let mut targets: Vec<&str> = Vec::new();
+     for target in contract.reexports.values() {
+-        let Some(fqn) = target.as_str() else {
+-            continue;
+-        };
++        if let Some(fqn) = target.as_str() {
++            targets.push(fqn);
++        }
++    }
++    for reexport in contract.op_reexports.values() {
++        targets.push(reexport.target_fqn.as_str());
++    }
++    for fqn in targets {
+         if modules.contains_key(fqn) {
+             continue;
+         }
+@@ -894,6 +901,81 @@ pub(crate) fn reexport_target(from_fqn: &str, reference: &str) -> Option<String>
+     paths::ref_target(from_fqn, file)
+ }
+ 
++/// 父链一跳再导出别名（DD10）：按 `.` 逐级截 `target_fqn` 的祖先前缀（不含自身、不含空），
++/// 对每个在模型里且 schema 在盘的祖先读 JSON——`properties.<alias>` 是 op 指针且目标解回
++/// `target_fqn` ⇒ `{ name: <op>, element: 祖先, alias }`；`$defs.<alias>` 是纯透传条目且
++/// 目标同元素 ⇒ `{ name: ref 名, element: 祖先, alias }`。结果按 `(name, element, alias)`
++/// 字典序（确定性）。一跳、零全仓扫描、零 `load_contracts`。
++pub(crate) fn reexport_aliases_of(
++    root: &Path,
++    elements: &[ArchiElement],
++    target_fqn: &str,
++) -> Vec<ArchiReexportAlias> {
++    let segments: Vec<&str> = target_fqn.split('.').collect();
++    let mut aliases: Vec<ArchiReexportAlias> = Vec::new();
++    for depth in 1..segments.len() {
++        let ancestor = segments[..depth].join(".");
++        if !elements.iter().any(|element| element.fqn == ancestor) {
++            continue;
++        }
++        let Some(path) = paths::schema_path(root, &ancestor).filter(|path| path.is_file()) else {
++            continue;
++        };
++        let Ok(source) = fs::read_to_string(&path) else {
++            continue;
++        };
++        let Ok(Value::Object(schema)) = serde_json::from_str::<Value>(&source) else {
++            continue;
++        };
++        if let Some(properties) = schema.get("properties").and_then(Value::as_object) {
++            for (alias, property) in properties {
++                if !contract::is_op_reexport(property) {
++                    continue;
++                }
++                let Some(reference) = property.get("$ref").and_then(Value::as_str) else {
++                    continue;
++                };
++                if reexport_target(&ancestor, reference).as_deref() != Some(target_fqn) {
++                    continue;
++                }
++                let Some(op) = contract::op_reexport_fragment(reference) else {
++                    continue;
++                };
++                aliases.push(ArchiReexportAlias {
++                    name: op.to_owned(),
++                    element: ancestor.clone(),
++                    alias: alias.clone(),
++                });
++            }
++        }
++        if let Some(defs) = schema.get("$defs").and_then(Value::as_object) {
++            for (alias, definition) in defs {
++                if !contract::is_reexport_entry(definition) {
++                    continue;
++                }
++                let Some(reference) = definition.get("$ref").and_then(Value::as_str) else {
++                    continue;
++                };
++                if reexport_target(&ancestor, reference).as_deref() != Some(target_fqn) {
++                    continue;
++                }
++                aliases.push(ArchiReexportAlias {
++                    name: ref_name(reference),
++                    element: ancestor.clone(),
++                    alias: alias.clone(),
++                });
++            }
++        }
++    }
++    aliases.sort_by(|left, right| {
++        left.name
++            .cmp(&right.name)
++            .then_with(|| left.element.cmp(&right.element))
++            .then_with(|| left.alias.cmp(&right.alias))
++    });
++    aliases
++}
++
+ /// JSON 值的类型名（错误文案用）。接口校验与索引装配共用同一份词表。
+ pub(crate) fn kind_of(value: &Value) -> &'static str {
+     match value {
+diff --git a/crates/core/archi/src/api/mod_test.rs b/crates/core/archi/src/api/mod_test.rs
+index bdc98cbfe867..f53d76f47641 100644
+--- a/crates/core/archi/src/api/mod_test.rs
++++ b/crates/core/archi/src/api/mod_test.rs
+@@ -5921,3 +5921,212 @@ fn 模块doc只述两类生成物() {
+         );
+     }
+ }
++
++// ---------------------------------------------------------------------------
++// 父链一跳再导出别名 `reexport_aliases_of`（DD10）与 `module_refs` 目标来源（DD8）
++// ---------------------------------------------------------------------------
++
++/// op 指针的引用串（目标 = 祖先的子孙元素）。
++fn op_pointer_reference(ancestor: &str, target: &str, op: &str) -> String {
++    format!(
++        "{}{}.schema.json#/properties/{op}",
++        paths::ref_relative(ancestor, target),
++        paths::leaf_name(target)
++    )
++}
++
++/// 正向（AC-6 / DD10）：祖先 schema 的 `properties.<alias>` 是 op 指针且目标解回
++/// `target_fqn` ⇒ 一跳别名 `{ name: <op>, element: 祖先, alias }`。
++#[test]
++fn reexport_aliases_of的op指针父链命中() {
++    let ancestor = "App.Backend.Core.Orchestration";
++    let target = "App.Backend.Core.Orchestration.Ask";
++    let temp = TempDir::new("aliases-op-pointer");
++    let reference = op_pointer_reference(ancestor, target, "validate");
++    temp.write_schema(
++        ancestor,
++        &serde_json::json!({
++            "$defs": {},
++            "properties": {"ask_validate": {"$ref": reference}}
++        })
++        .to_string(),
++    );
++    let elements = vec![
++        element(ancestor, &["crates/core/orchestration/"]),
++        element(target, &["crates/core/orchestration/ask/"]),
++    ];
++    let aliases = super::reexport_aliases_of(temp.root(), &elements, target);
++    assert_eq!(
++        aliases,
++        vec![crate::dto::ArchiReexportAlias {
++            name: "validate".to_owned(),
++            element: ancestor.to_owned(),
++            alias: "ask_validate".to_owned(),
++        }],
++        "op 指针父链命中 → 一跳别名"
++    );
++}
++
++/// 正向（AC-6 / DD10）：祖先 `$defs.<Y>` 是纯透传条目且目标同元素 ⇒ 与 op 指针同表命中的
++/// `{ name: Y, element: 祖先, alias: Y }`。
++#[test]
++fn reexport_aliases_of的defs透传同表命中() {
++    let ancestor = "App.Backend.Core.Orchestration";
++    let target = "App.Backend.Core.Orchestration.Ask";
++    let temp = TempDir::new("aliases-defs-passthrough");
++    let reference = format!(
++        "{}{}.schema.json#/$defs/Y",
++        paths::ref_relative(ancestor, target),
++        paths::leaf_name(target)
++    );
++    temp.write_schema(
++        ancestor,
++        &serde_json::json!({
++            "$defs": {"Y": {"$ref": reference}},
++            "properties": {"Y": {"$ref": "#/$defs/Y"}}
++        })
++        .to_string(),
++    );
++    let elements = vec![
++        element(ancestor, &["crates/core/orchestration/"]),
++        element(target, &["crates/core/orchestration/ask/"]),
++    ];
++    let aliases = super::reexport_aliases_of(temp.root(), &elements, target);
++    assert_eq!(
++        aliases,
++        vec![crate::dto::ArchiReexportAlias {
++            name: "Y".to_owned(),
++            element: ancestor.to_owned(),
++            alias: "Y".to_owned(),
++        }],
++        "`$defs` 透传条目与 op 指针同表命中"
++    );
++}
++
++/// 边界（AC-6 / DD10）：非父链（兄弟元素）零命中；目标无祖先 ⇒ 空数组；祖先 schema 不在盘
++/// / 坏 JSON / 非对象 ⇒ 跳过零报错；多级父链逐级查；同一 alias 多祖先按字典序。
++#[test]
++fn reexport_aliases_of的非父链与边界() {
++    let root_fqn = "App.Backend.Core";
++    let ancestor = "App.Backend.Core.Orchestration";
++    let target = "App.Backend.Core.Orchestration.Ask";
++    let sibling = "App.Backend.Core.Sibling";
++
++    // 兄弟元素（同 crate 非祖先）再导出 ⇒ 零命中
++    let sibling_export = TempDir::new("aliases-sibling");
++    let reference = op_pointer_reference(sibling, target, "validate");
++    sibling_export.write_schema(
++        sibling,
++        &serde_json::json!({
++            "$defs": {},
++            "properties": {"ask_validate": {"$ref": reference}}
++        })
++        .to_string(),
++    );
++    let elements = vec![
++        element(sibling, &["crates/core/sibling/"]),
++        element(target, &["crates/core/orchestration/ask/"]),
++    ];
++    assert!(
++        super::reexport_aliases_of(sibling_export.root(), &elements, target).is_empty(),
++        "兄弟元素不在父链上 ⇒ 零命中"
++    );
++
++    // 目标无祖先 ⇒ 空数组（无元素 / schema 不在盘）
++    let empty = TempDir::new("aliases-empty");
++    assert!(
++        super::reexport_aliases_of(empty.root(), &[], target).is_empty(),
++        "模型里无祖先元素 ⇒ 空数组"
++    );
++    let missing_schema = vec![element(ancestor, &["crates/core/orchestration/"])];
++    assert!(
++        super::reexport_aliases_of(empty.root(), &missing_schema, target).is_empty(),
++        "祖先 schema 不在盘 ⇒ 跳过零报错"
++    );
++
++    // 祖先 schema 坏 JSON / 非对象 ⇒ 跳过零报错
++    let broken = TempDir::new("aliases-broken");
++    broken.write_schema(ancestor, "{ not json");
++    assert!(
++        super::reexport_aliases_of(broken.root(), &missing_schema, target).is_empty(),
++        "祖先 schema 坏 JSON ⇒ 跳过"
++    );
++    let non_object = TempDir::new("aliases-non-object");
++    non_object.write_schema(ancestor, "[1, 2, 3]");
++    assert!(
++        super::reexport_aliases_of(non_object.root(), &missing_schema, target).is_empty(),
++        "祖先 schema 非对象 ⇒ 跳过"
++    );
++
++    // 多级父链 + 同一 alias 多祖先 ⇒ 按 `(name, element, alias)` 字典序
++    let chain = TempDir::new("aliases-chain");
++    let reference = op_pointer_reference(ancestor, target, "validate");
++    chain.write_schema(
++        ancestor,
++        &serde_json::json!({
++            "$defs": {},
++            "properties": {"ask_validate": {"$ref": reference}}
++        })
++        .to_string(),
++    );
++    let reference_root = op_pointer_reference(root_fqn, target, "validate");
++    chain.write_schema(
++        root_fqn,
++        &serde_json::json!({
++            "$defs": {},
++            "properties": {"ask_validate": {"$ref": reference_root}}
++        })
++        .to_string(),
++    );
++    let elements = vec![
++        element(root_fqn, &["crates/core/"]),
++        element(ancestor, &["crates/core/orchestration/"]),
++        element(target, &["crates/core/orchestration/ask/"]),
++    ];
++    let aliases = super::reexport_aliases_of(chain.root(), &elements, target);
++    assert_eq!(aliases.len(), 2, "两级父链各命中一条：{aliases:?}");
++    assert_eq!(
++        aliases[0].element, root_fqn,
++        "字典序在前的是较短的祖先 FQN（`App.Backend.Core` < `App.Backend.Core.Orchestration`）"
++    );
++    assert_eq!(aliases[1].element, ancestor, "字典序在后的是较深祖先");
++}
++
++/// 正向（AC-4 / DD8）：`module_refs` 的目标来源含 `op_reexports.target_fqn` ⇒ 渲染查表
++/// 含该目标元素（`module_path` 可得）。
++#[test]
++fn module_refs的目标来源含op_reexports() {
++    let parent = "App.Backend.Core.Orchestration";
++    let child = "App.Backend.Core.Orchestration.Ask";
++    let schema = serde_json::json!({
++        "$id": format!("{parent}.schema.json"),
++        "title": parent,
++        "$defs": {},
++        "properties": {
++            "ask_validate": {"$ref": op_pointer_reference(parent, child, "validate")}
++        }
++    });
++    let parsed = Contract::from_schema(parent, &format!("{parent}.schema.json"), &schema);
++    assert!(
++        parsed.op_reexports.contains_key("ask_validate"),
++        "夹具契约含一条 op reexport"
++    );
++    let elements = vec![element(child, &["crates/core/orchestration/ask/"])];
++    let modules = super::module_refs(
++        Path::new(""),
++        &parsed,
++        &elements,
++        paths::GeneratedKind::Rust,
++        "crates/core/orchestration/src/lib.rs",
++    );
++    let entry = modules.get(child).unwrap_or_else(|| {
++        panic!(
++            "op reexport 目标进查表：{:?}",
++            modules.keys().collect::<Vec<_>>()
++        )
++    });
++    assert!(
++        !entry.module_path.is_empty(),
++        "Rust 查表的 `module_path` 可得（否则渲染器只能退化注释）"
++    );
++}
+diff --git a/crates/core/archi/src/api/naming.rs b/crates/core/archi/src/api/naming.rs
+index 09500c63a638..3838714a2575 100644
+--- a/crates/core/archi/src/api/naming.rs
++++ b/crates/core/archi/src/api/naming.rs
+@@ -14,7 +14,7 @@ use std::collections::{BTreeMap, BTreeSet};
+ 
+ use serde_json::Value;
+ 
+-use super::contract::{is_constructor, Contract, X_FUNCTION};
++use super::contract::{is_constructor, is_op_reexport, Contract, X_FUNCTION};
+ use super::paths::is_rust_keyword;
+ use super::ApiError;
+ 
+@@ -75,7 +75,8 @@ pub(crate) fn verify_companions(contract: &Contract, schema: &Value) -> Result<(
+     }
+     if let Some(properties) = schema.get("properties").and_then(Value::as_object) {
+         for (name, property) in properties {
+-            if property.get(X_FUNCTION).is_none() {
++            // op reexport 键是 op 别名（占 `properties` 一侧），不进已声明类型名收集
++            if property.get(X_FUNCTION).is_none() && !is_op_reexport(property) {
+                 declared.insert(name.clone());
+             }
+         }
+diff --git a/crates/core/archi/src/api/schema.rs b/crates/core/archi/src/api/schema.rs
+index e3cf434720a0..72b038afcbd8 100644
+--- a/crates/core/archi/src/api/schema.rs
++++ b/crates/core/archi/src/api/schema.rs
+@@ -182,11 +182,13 @@ pub fn verify_keyspace(value: &Value) -> Result<(), ApiError> {
+ 
+ /// 闸 ⑤：`properties.<k>` 的形态白名单（**恰一键**）。
+ ///
+-/// 合法二选一：`{ "x-function": { … } }`（值须对象）或 `{ "$ref": "#/$defs/<名>" }`
+-/// （`<名> ∈ $defs`）。其余形态（内联 `object` / 数组 / `oneOf` / 裸 `type`）一律
+-/// `ApiError`——内联 object 会经 `schema_type` 的 type 分派静默退化为
+-/// `Record<string, unknown>`（编译通过、类型全丢），这是本闸存在的唯一理由。
+-/// `x-function` 的**内层**是自由形状（`async` / 将来可能的 `deprecated`）：本闸只判外层。
++/// 合法三选一：`{ "x-function": { … } }`（值须对象）、`{ "$ref": "#/$defs/<名>" }`
++/// （`<名> ∈ $defs`）或外部 op 指针 `{ "$ref": "<相对前缀><叶段>.schema.json#/properties/<op>" }`
++/// （见 [`contract::op_reexport_fragment`]；别名键撞构造器名即专用 `ApiError`）。其余形态
++/// （内联 `object` / 数组 / `oneOf` / 裸 `type`）一律 `ApiError`——内联 object 会经
++/// `schema_type` 的 type 分派静默退化为 `Record<string, unknown>`（编译通过、类型全丢），
++/// 这是本闸存在的唯一理由。`x-function` 的**内层**是自由形状（`async` / 将来可能的
++/// `deprecated`）：本闸只判外层。
+ pub fn verify_shape(value: &Value) -> Result<(), ApiError> {
+     let defs = defs_of(value);
+     for (key, property) in properties_of(value).into_iter().flatten() {
+@@ -220,22 +222,33 @@ pub fn verify_shape(value: &Value) -> Result<(), ApiError> {
+                     "`properties.{key}.$ref` 必须是字符串"
+                 )));
+             };
+-            let Some(name) = reference
+-                .strip_prefix(DEFS_FRAGMENT)
+-                .filter(|name| !name.is_empty() && !name.contains('/'))
+-            else {
+-                return Err(ApiError::Contract(format!(
+-                    "`properties.{key}.$ref` 指向 `{reference}`——`properties` 只允许本文件内的 \
+-                     `#/$defs/<名>`；跨元素引用写进 `$defs` 的纯 `$ref` alias"
+-                )));
+-            };
+-            if !defs.is_some_and(|defs| defs.contains_key(name)) {
+-                return Err(ApiError::Contract(format!(
+-                    "`properties.{key}.$ref` 指向 `{name}`，但本文件 `$defs` 里没有该条目——\
+-                     先声明类型，或改指向已有条目"
+-                )));
++            // ① 本地 `$ref`：`#/$defs/<名>` 须在 `$defs` 在册（逐字不变）
++            if let Some(name) = reference.strip_prefix(DEFS_FRAGMENT) {
++                if name.is_empty() || name.contains('/') {
++                    return Err(ref_shape_error(key, reference));
++                }
++                if !defs.is_some_and(|defs| defs.contains_key(name)) {
++                    return Err(ApiError::Contract(format!(
++                        "`properties.{key}.$ref` 指向 `{name}`，但本文件 `$defs` 里没有该条目——\
++                         先声明类型，或改指向已有条目"
++                    )));
++                }
++                continue;
+             }
+-            continue;
++            // ② op 指针：`<相对前缀><叶段>.schema.json#/properties/<op>`（别名撞构造器名即拒）
++            if contract::op_reexport_fragment(reference).is_some() {
++                if contract::is_constructor(key) {
++                    return Err(ApiError::Contract(format!(
++                        "`properties.{key}` 的 op reexport 别名 `{key}` 撞构造器名——模块级 op 别名 \
++                         MUST NOT 用构造器名（构造器由生成器产出）；构造入口写 \
++                         `$defs.<T>.{X_CONSTRUCTOR}` / `{X_STATIC}`；别名改叫 `ask_validate` 一类\
++                         （JSON pointer `properties.{key}`）"
++                    )));
++                }
++                continue;
++            }
++            // ③ 其余（含本地 `#/properties/<op>` 与 `#/<op>`）：三形态出路
++            return Err(ref_shape_error(key, reference));
+         }
+         // 顶层 class 导出：内联 `x-class` 条目。形态判据整体复用 `$defs` 的类闸
+         // （骨架 / 成员 / 值位 / 落点），本处只负责把它送进同一趟校验；错误文案仍带
+@@ -261,12 +274,26 @@ pub fn verify_shape(value: &Value) -> Result<(), ApiError> {
+     Ok(())
+ }
+ 
+-/// 闸 ⑤ 的错误面：二选一形态 + 可执行出路（想把类型复用就放进 `$defs`）。
++/// 闸 ⑤ 的错误面：三形态出路（`x-function` / 本文件 `#/$defs/<名>` / 同 crate 子元素 op 指针）。
+ fn shape_error(key: &str) -> ApiError {
+     ApiError::Contract(format!(
+-        "`properties.{key}` 的形态非法：只允许 `{{ \"x-function\": {{ … }} }}`（声明操作）或 \
+-         `{{ \"$ref\": \"#/$defs/<名>\" }}`（引用本文件类型）——内联 `object` 会静默退化成 \
+-         `Record<string, unknown>`；想复用类型就放进 `$defs`，想声明操作就用 `x-function`"
++        "`properties.{key}` 的形态非法：只允许 `{{ \"x-function\": {{ … }} }}`（声明操作）、\
++         `{{ \"$ref\": \"#/$defs/<名>\" }}`（引用本文件类型）或同 crate 子元素 schema 的 op 指针 \
++         `{{ \"$ref\": \"<相对前缀><叶段>.schema.json#/properties/<op>\" }}`（以别名再导出子元素 op）\
++         ——内联 `object` 会静默退化成 `Record<string, unknown>`；想复用类型就放进 `$defs`，\
++         想声明操作就用 `x-function`，想以别名再导出子元素 op 就用 op 指针"
++    ))
++}
++
++/// 闸 ⑤ 的 `$ref` 专用错误面：`properties` 的 `$ref` 只认两种形态，其余一律给三形态出路。
++fn ref_shape_error(key: &str, reference: &str) -> ApiError {
++    ApiError::Contract(format!(
++        "`properties.{key}.$ref` 指向 `{reference}`——`properties` 的 `$ref` 只允许两种形态：\
++         本文件 `{{ \"$ref\": \"#/$defs/<名>\" }}`（引用本文件类型，`<名>` 须在 `$defs` 里）或同 \
++         crate 子元素 schema 的 op 指针 `{{ \"$ref\": \"<相对前缀><叶段>.schema.json#/properties/<op>\" }}`\
++         （fragment 固定 `#/properties/<op>` 且 `<op>` 过 `is_identifier`：ASCII 标识符 \
++         `[A-Za-z_][A-Za-z0-9_]*`；本地 `#/properties/<op>` 不是 op 指针，op 指针 MUST \
++         指向外部子元素 schema 文件）；想声明操作就用 `{{ \"x-function\": {{ … }} }}`"
+     ))
+ }
+ 
+diff --git a/crates/core/archi/src/api/schema_test.rs b/crates/core/archi/src/api/schema_test.rs
+index 69ef29f5590a..1ca0a77ef802 100644
+--- a/crates/core/archi/src/api/schema_test.rs
++++ b/crates/core/archi/src/api/schema_test.rs
+@@ -3496,3 +3496,236 @@ fn mutates值必须是布尔() {
+         );
+     }
+ }
++
++// ---------------------------------------------------------------------------
++// 闸 ⑤：`properties.<k>` 的外部 op 指针（DD6 / DD7 / AC-3）
++// ---------------------------------------------------------------------------
++
++/// 合法 op 指针的引用串：`<相对前缀><目标叶段>.schema.json#/properties/<op>`。
++fn op_pointer(target_leaf: &str, op: &str) -> String {
++    let target = format!("App.Backend.Infra.{target_leaf}");
++    format!(
++        "{}{}.schema.json#/properties/{op}",
++        paths::ref_relative(FQN, &target),
++        paths::leaf_name(&target)
++    )
++}
++
++/// 正向（AC-3）：`properties.<别名>` 的外部 op 指针过写闸——文件部分逐字等于
++/// `ref_relative`、`<op>` 过 `is_identifier` ⇒ `verify_shape` / `validate_schema` 皆 `Ok`。
++#[test]
++fn 写闸op指针放行() {
++    let reference = op_pointer("Ask", "validate");
++    assert!(
++        reference.ends_with(".schema.json#/properties/validate"),
++        "夹具引用串形态：{reference}"
++    );
++    assert!(
++        verify_shape(&json!({"properties": {"ask_validate": {"$ref": reference}}})).is_ok(),
++        "合法 op 指针 ⇒ 闸 ⑤ 放行：{reference}"
++    );
++    let properties = format!(r#""ask_validate": {{"$ref": "{reference}"}}"#);
++    let contract = validate_schema(FQN, &schema_text("", &properties))
++        .expect("合法 op 指针过九闸（前缀由 ref_relative 单点给出）");
++    assert_eq!(contract.ops.len(), 1, "op reexport 键进 `ops`");
++    assert_eq!(contract.ops[0].id, "ask_validate", "op id = 别名键");
++    assert_eq!(
++        contract.ops[0].signature,
++        json!({}),
++        "op reexport 的签名恒 `{{}}`"
++    );
++    assert_eq!(
++        contract
++            .op_reexports
++            .get("ask_validate")
++            .map(|r| r.op.as_str()),
++        Some("validate"),
++        "目标 op 名取 fragment 末段"
++    );
++    assert_eq!(
++        contract
++            .op_reexports
++            .get("ask_validate")
++            .map(|r| r.target_fqn.as_str()),
++        Some("App.Backend.Infra.Ask"),
++        "目标元素 FQN 由相对前缀反查"
++    );
++}
++
++/// 异常（AC-3）：fragment 非法逐形态——`#/validate` / `#/$defs/Validate` /
++/// `#/properties/not-an-ident` / `#/properties/`（空 op）/ `#/properties/a/b`（含 `/`）
++/// ⇒ 各 `ApiError`，文案点名 fragment 固定 `#/properties/<op>` 与 `is_identifier`。
++#[test]
++fn 写闸op指针fragment非法逐形态() {
++    let reference_file = op_pointer("Ask", "placeholder");
++    let file = reference_file
++        .split_once('#')
++        .map(|(file, _)| file)
++        .expect("夹具串含 fragment");
++    let cases: [(&str, String); 5] = [
++        ("`#/<op>` 形态", format!("{file}#/validate")),
++        ("`#/$defs/<名>` 形态", format!("{file}#/$defs/Validate")),
++        (
++            "`<op>` 非标识符",
++            format!("{file}#/properties/not-an-ident"),
++        ),
++        ("空 `<op>`", format!("{file}#/properties/")),
++        ("`<op>` 含 `/`", format!("{file}#/properties/a/b")),
++    ];
++    for (label, reference) in cases {
++        let message = contract_error(verify_shape(&json!({
++            "properties": {"ask_validate": {"$ref": reference}}
++        })));
++        assert!(
++            message.contains("#/properties/<op>") && message.contains("is_identifier"),
++            "{label} ⇒ 文案点名 fragment 固定形与判据：{message}"
++        );
++    }
++}
++
++/// 异常（AC-3）：本地 `#/properties/<op>`（文件部分为空）不是 op 指针 ⇒ 落第三形态出路
++/// （指向同 crate 子元素 schema 文件），而不是放行。
++#[test]
++fn 写闸本地properties落第三形态() {
++    let message = contract_error(verify_shape(&json!({
++        "properties": {"ask_validate": {"$ref": "#/properties/validate"}}
++    })));
++    assert!(
++        message.contains("只允许两种形态") && message.contains("子元素 schema"),
++        "本地 `#/properties/<op>` ⇒ 出路指向子元素 schema：{message}"
++    );
++    assert!(
++        verify_shape(&json!({
++            "properties": {"ask_validate": {"$ref": "#/properties/validate"}}
++        }))
++        .is_err(),
++        "本地 `#/properties/<op>` MUST NOT 被当成 op 指针"
++    );
++}
++
++/// 异常（AC-3）：op 指针的文件部分不是规范形（多一段目录 + `..` / 越界前缀 / 段带点）
++/// ⇒ `ApiError`（`verify_ref_prefix` 遍历全部 `$ref` 自动覆盖；规范形比对时文案并列当前串
++/// 与期望串）。
++#[test]
++fn 写闸op指针前缀不逐字() {
++    let expected_file = op_pointer("Ask", "validate");
++    let expected_file = expected_file
++        .split_once('#')
++        .map(|(file, _)| file.to_owned())
++        .expect("夹具串含 fragment");
++
++    let stray = "./Infra/../Ask.schema.json#/properties/validate";
++    let message = contract_error(verify_ref_prefix(
++        FQN,
++        &json!({"properties": {"ask_validate": {"$ref": stray}}}),
++    ));
++    assert!(
++        message.contains(stray) && message.contains(&expected_file),
++        "非规范前缀 ⇒ 文案并列当前串与期望串：{message}"
++    );
++
++    for (label, reference) in [
++        (
++            "越界前缀",
++            "../../../../Outside/Ask.schema.json#/properties/validate",
++        ),
++        (
++            "段带点",
++            "./Backend.Core/Ask.schema.json#/properties/validate",
++        ),
++    ] {
++        let message = contract_error(verify_ref_prefix(
++            FQN,
++            &json!({"properties": {"ask_validate": {"$ref": reference}}}),
++        ));
++        assert!(
++            message.contains(reference) && message.contains("解析不出目标元素"),
++            "{label} ⇒ 文案点名当前串与解不出目标：{message}"
++        );
++    }
++}
++
++/// 异常（AC-3）：同一条合法 op 指针串写进 `$defs.<名>` 透传条目或值位（`properties.a`）
++/// ⇒ `ApiError`（既有 `is_external_ref` / `walk_refs` 拒；射程零改动）。
++#[test]
++fn 写闸defs与值位op指针拒收() {
++    let reference = op_pointer("Ask", "validate");
++    let as_def = json!({"$defs": {"Alias": {"$ref": reference}}});
++    let message = contract_error(verify_defs(&as_def));
++    assert!(
++        message.contains("顶层 `$defs` 条目或外部契约文件"),
++        "`$defs` 透传条目不认 op 指针 fragment：{message}"
++    );
++
++    let in_value = json!({
++        "$defs": {
++            "Envelope": {
++                "type": "object",
++                "properties": {"a": {"$ref": reference}}
++            }
++        }
++    });
++    let message = contract_error(verify_defs(&in_value));
++    assert!(
++        message.contains("顶层 `$defs` 条目或外部契约文件"),
++        "值位 `$ref` 不认 op 指针 fragment：{message}"
++    );
++}
++
++/// 异常（AC-3）：构造器名别名（`new` / `default` / `build` / `empty` / `never` / `open` /
++/// `from_*` / `with_*`）写 op 指针 ⇒ `ApiError`，文案点名别名与出路；普通名
++/// `ask_validate` ⇒ `Ok`。不落 `apiConstructorDeclared`（那条判据只在 `x-constructor` 面）。
++#[test]
++fn 写闸构造器名别名拒收() {
++    let reference = op_pointer("Ask", "validate");
++    for alias in [
++        "new",
++        "default",
++        "build",
++        "empty",
++        "never",
++        "open",
++        "from_x",
++        "with_validate",
++    ] {
++        let message = contract_error(verify_shape(&json!({
++            "properties": {alias: {"$ref": reference}}
++        })));
++        assert!(
++            message.contains(alias)
++                && message.contains("构造器名")
++                && message.contains("ask_validate"),
++            "构造器名 `{alias}` 写 op 指针 ⇒ 专用文案点名别名与出路：{message}"
++        );
++        assert!(
++            message.contains("x-constructor") && message.contains("x-static"),
++            "文案给出构造入口出路"
++        );
++    }
++    assert!(
++        verify_shape(&json!({
++            "properties": {"ask_validate": {"$ref": reference}}
++        }))
++        .is_ok(),
++        "普通名 `ask_validate` 写 op 指针 ⇒ Ok"
++    );
++}
++
++/// 修改（AC-3）：非 op 指针的 `properties.<k>` 形态错误文案给出三形态出路——
++/// `x-function` / 本文件 `#/$defs/<名>` / 同 crate 子元素 `<相对前缀><叶段>.schema.json#/properties/<op>`。
++#[test]
++fn 写闸形态错误给三形态出路() {
++    let message = contract_error(verify_shape(&json!({
++        "properties": {"ask": {"type": "object"}}
++    })));
++    for needle in [
++        "x-function",
++        "#/$defs/<名>",
++        "<相对前缀><叶段>.schema.json#/properties/<op>",
++    ] {
++        assert!(
++            message.contains(needle),
++            "形态非法文案含三形态出路（`{needle}`）：{message}"
++        );
++    }
++}
+diff --git a/crates/core/archi/src/drift/report.rs b/crates/core/archi/src/drift/report.rs
+index d154f2354bf8..d2a33ff4bef5 100644
+--- a/crates/core/archi/src/drift/report.rs
++++ b/crates/core/archi/src/drift/report.rs
+@@ -390,7 +390,7 @@ pub enum ArchiApiFindingKind {
+     ApiUnexpected,
+     /// 父 `$defs` 与子元素 `$defs` 类型名交集非空
+     ApiShadowing,
+-    /// 跨模块 `$ref` 目标缺失 / 未 declared / 跨 crate / 指向祖先 / 未导出
++    /// 跨模块 `$ref` 目标缺失 / 未 declared / 跨 crate / 指向祖先 / 未导出；射程含 `properties` 层外部 op 指针且目标类别须 Function
+     ApiRefMissing,
+     /// 嵌套元素父子分属不同 crate
+     ApiNestedCrossCrate,
+diff --git a/crates/core/archi/src/drift/report_test.rs b/crates/core/archi/src/drift/report_test.rs
+index 5e9f919f81ea..e0dca3d6ed0d 100644
+--- a/crates/core/archi/src/drift/report_test.rs
++++ b/crates/core/archi/src/drift/report_test.rs
+@@ -2533,3 +2533,37 @@ fn 二十一词表并集与两ALL零改动() {
+     }
+     assert_eq!(DiagnosticKind::ALL.len(), 11, "结构诊断词表十一值零改动");
+ }
++
++/// 修改（AC-5）：`ArchiApiFindingKind::ApiRefMissing` 的 doc 句补射程句（`properties`
++/// 层外部 op 指针 + 目标类别须 Function）；词面 `as_str`、档位 `severity`、桶、
++/// `ALL: [Self; 11]` 逐字不变。
++#[test]
++fn ApiRefMissing文档句补射程句词面零改动() {
++    let source = include_str!("report.rs");
++    let sentence = "跨模块 `$ref` 目标缺失 / 未 declared / 跨 crate / 指向祖先 / 未导出；\
++                    射程含 `properties` 层外部 op 指针且目标类别须 Function";
++    assert!(
++        source.contains(sentence),
++        "`report.rs` 的 `ApiRefMissing` doc 句含射程句（与 schema description 同文）：{sentence}"
++    );
++
++    assert_eq!(
++        ArchiApiFindingKind::ApiRefMissing.as_str(),
++        "apiRefMissing",
++        "线词逐字不变"
++    );
++    assert_eq!(
++        severity(ArchiApiFindingKind::ApiRefMissing, true),
++        ApiFindingSeverity::Error,
++        "档位不变（P1 恒 error）"
++    );
++    assert_eq!(
++        ArchiApiFindingKind::ALL.len(),
++        11,
++        "`ALL: [Self; 11]` 逐字不变"
++    );
++    assert!(
++        source.contains("pub const ALL: [ArchiApiFindingKind; 11]"),
++        "`ALL` 声明仍写死十一项（长度锚逐字不变）"
++    );
++}
+diff --git a/crates/core/archi/src/dto.rs b/crates/core/archi/src/dto.rs
+index 3e39f06204fe..968645734ca9 100644
+--- a/crates/core/archi/src/dto.rs
++++ b/crates/core/archi/src/dto.rs
+@@ -613,11 +613,13 @@ pub struct ArchiTopologyAsset {
+ 
+ /// 接口资产：`<叶段>.schema.json` 的键名摘要、形状分布与一句话判读（**零 content**）。
+ ///
+-/// 四个名字数组即定义：`ops` = 带 `x-function` 的 `properties` 键、`classes` = 带
++/// 四个名字数组即定义：`ops` = 带 `x-function` 的 `properties` 键 ∨ op reexport 键
++/// （`properties.<k>` 带外部 op 指针者，`is_op_reexport` 共享判据）、`classes` = 带
+ /// `x-class` 的条目键（顶层内联与 `$defs` 两处）、`types` = `$defs` 本地定义键、
+ /// `reexports` = 透传条目键（含 `$ref` 且其余键 ⊆ 注记集）。整读接口文件会灌爆上下文，
+ /// 且键名已够定位。`categories` 是同一次 `$defs` 遍历内的形状分布（`reexport` / `class` /
+-/// `enum` / `variant` / `scalar` / `object`，零值键可省）。
++/// `enum` / `variant` / `scalar` / `object`，零值键可省）。`reexportedAs` 是父链上的一跳
++/// 再导出别名（只扫本元素 FQN 的父链、不扫全仓、不做不动点）。
+ #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+ #[serde(rename_all = "camelCase")]
+ pub struct ArchiInterfaceAsset {
+@@ -627,7 +629,7 @@ pub struct ArchiInterfaceAsset {
+     pub present: bool,
+     /// 文件字节数（不在盘 ⇒ `0`）
+     pub bytes: u64,
+-    /// 操作键（`properties` 里带 `x-function` 的键）
++    /// 操作键（`properties` 里带 `x-function` 的键 ∨ op reexport 键——`properties.<k>` 带外部 op 指针者，共享 `is_op_reexport` 判据）
+     pub ops: Vec<String>,
+     /// class 键（带 `x-class` 的条目：顶层内联与 `$defs` 两处，去重、字典序）
+     pub classes: Vec<String>,
+@@ -640,6 +642,20 @@ pub struct ArchiInterfaceAsset {
+     /// 一句话判读（`abstract` 是 Rust 保留字，故字段名带后缀、线格式由 `rename` 出线）
+     #[serde(rename = "abstract")]
+     pub abstract_note: String,
++    /// 一跳再导出别名（只扫本元素 FQN 的父链：祖先 schema 的 `properties.<alias>` op 指针或 `$defs.<alias>` 透传条目指向本元素；不扫全仓、不做不动点；`present = false` 时为空数组）
++    pub reexported_as: Vec<ArchiReexportAlias>,
++}
++
++/// 接口面的一跳再导出别名：本元素的名字被哪个祖先元素以何别名再导出。
++#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
++#[serde(rename_all = "camelCase")]
++pub struct ArchiReexportAlias {
++    /// 本元素内的名字（op 名或 `$defs` 名）
++    pub name: String,
++    /// 再导出方 FQN
++    pub element: String,
++    /// 再导出名
++    pub alias: String,
+ }
+ 
+ /// 文档资产：`<叶段>.md` 的段名与体量（**零正文**）。
+@@ -695,7 +711,11 @@ fn topology_asset(element: &Element, neighborhood: &Neighborhood<'_>) -> ArchiTo
+ /// **坏 JSON 不 `Err`**（D-9）：`archi_detail` 是定位 / 导航面，坏文件不能让 agent 连拓扑都
+ /// 看不见——`present = true`、`bytes` 照实、三数组为空、`abstract` 指向 `archi_check` 的
+ /// `apiWarnings`。报告面（`findings` / `drift`）仍 `ApiError` 停摆，不产半真报告。
+-fn interface_asset(root: &Path, fqn: &str) -> ArchiInterfaceAsset {
++fn interface_asset(
++    root: &Path,
++    fqn: &str,
++    aliases: Vec<ArchiReexportAlias>,
++) -> ArchiInterfaceAsset {
+     let path = crate::api::paths::schema_path(root, fqn);
+     let present = path.as_ref().is_some_and(|path| path.is_file());
+     let display = path.as_ref().map(|path| crate::api::display(root, path));
+@@ -710,6 +730,7 @@ fn interface_asset(root: &Path, fqn: &str) -> ArchiInterfaceAsset {
+             reexports: Vec::new(),
+             categories: BTreeMap::new(),
+             abstract_note: INTERFACE_ABSENT.to_owned(),
++            reexported_as: Vec::new(),
+         };
+     }
+     let resolved = path.expect("present 已在上面判过");
+@@ -727,6 +748,7 @@ fn interface_asset(root: &Path, fqn: &str) -> ArchiInterfaceAsset {
+             reexports: Vec::new(),
+             categories: BTreeMap::new(),
+             abstract_note: INTERFACE_UNREADABLE.to_owned(),
++            reexported_as: Vec::new(),
+         };
+     };
+     let Ok(schema) = serde_json::from_str::<serde_json::Value>(&source) else {
+@@ -740,6 +762,7 @@ fn interface_asset(root: &Path, fqn: &str) -> ArchiInterfaceAsset {
+             reexports: Vec::new(),
+             categories: BTreeMap::new(),
+             abstract_note: INTERFACE_UNREADABLE.to_owned(),
++            reexported_as: Vec::new(),
+         };
+     };
+     let mut ops: Vec<String> = Vec::new();
+@@ -749,7 +772,9 @@ fn interface_asset(root: &Path, fqn: &str) -> ArchiInterfaceAsset {
+         .and_then(serde_json::Value::as_object)
+     {
+         for (name, property) in properties {
+-            if property.get(crate::api::contract::X_FUNCTION).is_some() {
++            if property.get(crate::api::contract::X_FUNCTION).is_some()
++                || crate::api::contract::is_op_reexport(property)
++            {
+                 ops.push(name.clone());
+             } else if crate::api::contract::is_class_definition(property) {
+                 classes.push(name.clone());
+@@ -789,6 +814,7 @@ fn interface_asset(root: &Path, fqn: &str) -> ArchiInterfaceAsset {
+         reexports,
+         categories,
+         abstract_note,
++        reexported_as: aliases,
+     }
+ }
+ 
+@@ -1076,6 +1102,9 @@ pub fn module_detail(root: &Path, fqn: &str) -> Result<ArchiModuleDetail, String
+     let neighborhood = loaded.graph.neighborhood(fqn);
+     // 投影一次即够：接口状态与入口解析都吃同一份投影（跨元素唯一判据在装载期已断，不需全表）
+     let current = to_element(element);
++    // 父链一跳再导出别名：只扫本元素 FQN 的前缀祖先（不扫全仓、不跑 `load_contracts`）
++    let elements: Vec<ArchiElement> = model.elements.iter().map(to_element).collect();
++    let aliases = crate::api::reexport_aliases_of(root, &elements, fqn);
+     Ok(ArchiModuleDetail {
+         element: current.clone(),
+         depends_on: neighborhood
+@@ -1110,7 +1139,7 @@ pub fn module_detail(root: &Path, fqn: &str) -> Result<ArchiModuleDetail, String
+         // 三资产一次给全：拓扑取模型事实、接口读键名、文档读段名（各自 present 独立）
+         assets: ArchiAssetSet {
+             topology: topology_asset(element, &neighborhood),
+-            interface: interface_asset(root, fqn),
++            interface: interface_asset(root, fqn, aliases),
+             doc: doc_asset(root, fqn),
+         },
+         reading: READING.to_owned(),
+diff --git a/crates/core/archi/src/dto_test.rs b/crates/core/archi/src/dto_test.rs
+index e76e8340d41f..6f47cc7b9322 100644
+--- a/crates/core/archi/src/dto_test.rs
++++ b/crates/core/archi/src/dto_test.rs
+@@ -5342,3 +5342,216 @@ fn 薄概览入口删除而薄条目保留() {
+         "has_path 字段仍逐条投影"
+     );
+ }
++
++// ---------------------------------------------------------------------------
++// 接口面一跳再导出别名（`reexportedAs`）与 op 收集扩面（DD11 / AC-6 / AC-8）
++// ---------------------------------------------------------------------------
++
++/// 祖先再导出夹具根：`App.Core.Orchestration` 的接口定义里 `properties.ask_validate`
++/// 指向子元素 `App.Core.Orchestration.Ask` 的 op `validate`。
++fn reexport_dir(tag: &str) -> TempDir {
++    let temp = TempDir::new(tag);
++    temp.write_model(
++        "01-reexport.toml",
++        concat!(
++            "[element.\"App\"]\n",
++            "kind = \"package\"\n",
++            "\n",
++            "[element.\"App.Core\"]\n",
++            "kind = \"package\"\n",
++            "\n",
++            "[element.\"App.Core.Orchestration\"]\n",
++            "kind = \"module\"\n",
++            "path = [\"src/orchestration/\"]\n",
++            "\n",
++            "[element.\"App.Core.Orchestration.Ask\"]\n",
++            "kind = \"module\"\n",
++            "path = [\"src/orchestration/ask/\"]\n",
++        ),
++    );
++    temp.write("src/orchestration/src/lib.rs", "pub fn f() {}\n");
++    temp.write("src/orchestration/ask/src/lib.rs", "pub fn g() {}\n");
++    write_interface(
++        &temp,
++        "App.Core.Orchestration",
++        "",
++        "\"ask_validate\": {\"$ref\": \"./Orchestration/Ask.schema.json#/properties/validate\"}",
++    );
++    // 子元素自身的接口定义也在盘：`present = false` 时 `reexportedAs` 按 DD11 恒空数组，
++    // 正例因此必须先让被查询元素的接口文件在盘
++    write_interface(
++        &temp,
++        "App.Core.Orchestration.Ask",
++        "\"AskQuestion\": {\"type\": \"object\", \"properties\": {}}",
++        concat!(
++            "\"validate\": {\"x-function\": {\"params\": [], \"returns\": {\"type\": \"string\"}}}, ",
++            "\"AskQuestion\": {\"$ref\": \"#/$defs/AskQuestion\"}"
++        ),
++    );
++    temp
++}
++
++/// 正向（AC-6 / AC-8）：`ops` 收集口径扩到「带 `x-function` 的键 ∨ op reexport 键」——
++/// 两类键同列，`classes` / `types` / `reexports` / `categories` 逐字不变。
++#[test]
++fn 接口资产ops收集含op_reexport键() {
++    let temp = asset_dir("assets-ops-reexport");
++    write_interface(
++        &temp,
++        "App.Auth",
++        "\"Local\": {\"type\": \"object\", \"properties\": {}}",
++        concat!(
++            "\"parse\": {\"x-function\": {\"params\": []}}, ",
++            "\"ask_validate\": {\"$ref\": \"./Orchestration/Ask.schema.json#/properties/validate\"}, ",
++            "\"Local\": {\"$ref\": \"#/$defs/Local\"}"
++        ),
++    );
++    let detail = dto::module_detail(temp.root(), "App.Auth").expect("Ok");
++    let interface = &detail.assets.interface;
++    assert!(
++        interface.ops.contains(&"parse".to_owned())
++            && interface.ops.contains(&"ask_validate".to_owned()),
++        "op reexport 键与 `x-function` 键同列进 `ops`：{:?}",
++        interface.ops
++    );
++    assert_eq!(
++        interface.types,
++        vec!["Local".to_owned()],
++        "`types` 只认 `$defs` 键（逐字不变）"
++    );
++    assert!(interface.classes.is_empty(), "`classes` 逐字不变");
++    assert!(interface.reexports.is_empty(), "`reexports` 逐字不变");
++    assert_eq!(
++        interface.categories.get("object"),
++        Some(&1),
++        "`categories` 形状分布逐字不变：{:?}",
++        interface.categories
++    );
++    assert!(
++        interface.abstract_note.contains("操作"),
++        "判读把 op reexport 键计入操作面：{}",
++        interface.abstract_note
++    );
++}
++
++/// 正向（AC-6）：`reexported_as` 经 `reexport_aliases_of` 按父链一跳填充——子元素
++/// `App.Core.Orchestration.Ask` 的详情带出祖先 `App.Core.Orchestration` 的别名。
++#[test]
++fn 接口资产reexported_as经父链填充() {
++    let temp = reexport_dir("reexport-fill");
++    let detail = dto::module_detail(temp.root(), "App.Core.Orchestration.Ask").expect("Ok");
++    assert_eq!(
++        detail.assets.interface.reexported_as,
++        vec![crate::dto::ArchiReexportAlias {
++            name: "validate".to_owned(),
++            element: "App.Core.Orchestration".to_owned(),
++            alias: "ask_validate".to_owned(),
++        }],
++        "祖先 op 指针一跳别名进 `reexportedAs`"
++    );
++}
++
++/// 边界（AC-6）：`reexported_as` 空数组四形态——`present = false` / 文件读取失败（坏
++/// UTF-8）/ JSON 坏 / 无别名 ⇒ 空数组（不省略字段、不出 `null`）。
++#[test]
++fn 接口资产reexported_as空数组四形态() {
++    // ① `present = false`（接口文件不在盘）
++    let absent = asset_dir("reexport-absent");
++    let detail = dto::module_detail(absent.root(), "App.Auth").expect("Ok");
++    assert!(!detail.assets.interface.present, "接口不在盘");
++    assert!(
++        detail.assets.interface.reexported_as.is_empty(),
++        "不在盘 ⇒ 空数组"
++    );
++    let value = serde_json::to_value(&detail).expect("序列化成功");
++    assert_eq!(
++        value["assets"]["interface"]["reexportedAs"],
++        json!([]),
++        "字段不省略、不出 `null`"
++    );
++
++    // ② 文件读取失败（非 UTF-8 字节）
++    let unreadable = asset_dir("reexport-unreadable");
++    let path = paths::schema_path(unreadable.root(), "App.Auth").expect("合法 FQN");
++    fs::create_dir_all(path.parent().expect("父目录")).expect("建目录失败");
++    fs::write(&path, [0xffu8, 0xfe, 0x00]).expect("写非法字节失败");
++    let detail = dto::module_detail(unreadable.root(), "App.Auth").expect("读失败不致命");
++    assert!(
++        detail.assets.interface.reexported_as.is_empty(),
++        "读取失败 ⇒ 空数组"
++    );
++
++    // ③ JSON 坏
++    let broken = asset_dir("reexport-broken-json");
++    write_interface(&broken, "App.Auth", "not-an-object", "");
++    let detail = dto::module_detail(broken.root(), "App.Auth").expect("坏 JSON 不致命");
++    assert!(
++        detail.assets.interface.reexported_as.is_empty(),
++        "坏 JSON ⇒ 空数组"
++    );
++
++    // ④ 无别名（祖先自身：无更上层再导出它的名字）
++    let no_alias = reexport_dir("reexport-no-alias");
++    let detail = dto::module_detail(no_alias.root(), "App.Core.Orchestration").expect("Ok");
++    assert!(
++        detail.assets.interface.reexported_as.is_empty(),
++        "无祖先再导出 ⇒ 空数组"
++    );
++}
++
++/// 正向（AC-8）：`ArchiReexportAlias` 形状与线名——三字段 `name` / `element` / `alias`，
++/// serde 往返逐字相等。
++#[test]
++fn ArchiReexportAlias形状与线名() {
++    let alias = crate::dto::ArchiReexportAlias {
++        name: "validate".to_owned(),
++        element: "App.Core.Orchestration".to_owned(),
++        alias: "ask_validate".to_owned(),
++    };
++    let value = serde_json::to_value(&alias).expect("序列化成功");
++    let keys: Vec<&str> = value
++        .as_object()
++        .expect("对象")
++        .keys()
++        .map(String::as_str)
++        .collect();
++    assert_eq!(
++        keys,
++        vec!["name", "element", "alias"],
++        "出线键名逐字（`rename_all = camelCase`：三字段皆单词）"
++    );
++    let round: crate::dto::ArchiReexportAlias =
++        serde_json::from_value(value).expect("反序列化成功");
++    assert_eq!(round, alias.clone(), "serde 往返逐字相等");
++}
++
++/// 正向（AC-8）：`module_detail.assets.interface` 十字段按声明序出线（`reexportedAs` 在
++/// `abstract` 之后）。
++#[test]
++fn 接口资产十字段按声明序出线() {
++    let temp = reexport_dir("reexport-ten-fields");
++    let detail = dto::module_detail(temp.root(), "App.Core.Orchestration").expect("Ok");
++    let value = serde_json::to_value(&detail).expect("序列化成功");
++    let keys: Vec<String> = value["assets"]["interface"]
++        .as_object()
++        .expect("接口资产段是对象")
++        .keys()
++        .cloned()
++        .collect();
++    assert_eq!(
++        keys,
++        vec![
++            "path",
++            "present",
++            "bytes",
++            "ops",
++            "classes",
++            "types",
++            "reexports",
++            "categories",
++            "abstract",
++            "reexportedAs"
++        ],
++        "接口资产十字段按声明序出线（`reexportedAs` 收尾在 `abstract` 之后）"
++    );
++}
+diff --git a/crates/core/archi/src/lib.i.rs b/crates/core/archi/src/lib.i.rs
+index 0925efaed111..b67cf727f456 100644
+--- a/crates/core/archi/src/lib.i.rs
++++ b/crates/core/archi/src/lib.i.rs
+@@ -825,7 +825,7 @@ pub enum ArchiApiFindingKind {
+     ApiUnexpected,
+     /// 父 `$defs` 与子元素 `$defs` 类型名交集非空
+     ApiShadowing,
+-    /// 跨模块 `$ref` 目标缺失 / 未 declared / 跨 crate / 指向祖先 / 未导出
++    /// 跨模块 `$ref` 目标缺失 / 未 declared / 跨 crate / 指向祖先 / 未导出；射程含 `properties` 层外部 op 指针且目标类别须 Function
+     ApiRefMissing,
+     /// 嵌套元素父子分属不同 crate
+     ApiNestedCrossCrate,
+@@ -1165,7 +1165,7 @@ pub struct ArchiGraph {
+     pub diagnostics: Vec<ArchiDiagnostic>,
+ }
+ 
+-/// 接口资产：`<叶段>.schema.json` 的键名摘要、形状分布与一句话判读（**零 content**）。 四个名字数组即定义：`ops` = 带 `x-function` 的 `properties` 键、`classes` = 带 `x-class` 的条目键（顶层内联与 `$defs` 两处）、`types` = `$defs` 本地定义键、 `reexports` = 透传条目键（含 `$ref` 且其余键 ⊆ 注记集）。整读接口文件会灌爆上下文， 且键名已够定位。`categories` 是同一次 `$defs` 遍历内的形状分布（`reexport` / `class` / `enum` / `variant` / `scalar` / `object`，零值键可省）。
++/// 接口资产：`<叶段>.schema.json` 的键名摘要、形状分布与一句话判读（**零 content**）。 四个名字数组即定义：`ops` = 带 `x-function` 的 `properties` 键 ∨ op reexport 键（`properties.<k>` 带外部 op 指针者，`is_op_reexport` 共享判据）、`classes` = 带 `x-class` 的条目键（顶层内联与 `$defs` 两处）、`types` = `$defs` 本地定义键、 `reexports` = 透传条目键（含 `$ref` 且其余键 ⊆ 注记集）。整读接口文件会灌爆上下文， 且键名已够定位。`categories` 是同一次 `$defs` 遍历内的形状分布（`reexport` / `class` / `enum` / `variant` / `scalar` / `object`，零值键可省）。 `reexportedAs` 是父链上的一跳再导出别名（只扫本元素 FQN 的父链、不扫全仓、不做不动点）。
+ #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+ #[serde(rename_all = "camelCase")]
+ pub struct ArchiInterfaceAsset {
+@@ -1175,7 +1175,7 @@ pub struct ArchiInterfaceAsset {
+     pub present: bool,
+     /// 文件字节数（不在盘 ⇒ `0`）
+     pub bytes: u64,
+-    /// 操作键（`properties` 里带 `x-function` 的键）
++    /// 操作键（`properties` 里带 `x-function` 的键 ∨ op reexport 键——`properties.<k>` 带外部 op 指针者，共享 `is_op_reexport` 判据）
+     pub ops: Vec<String>,
+     /// class 键（带 `x-class` 的条目：顶层内联与 `$defs` 两处，去重、字典序）
+     pub classes: Vec<String>,
+@@ -1187,6 +1187,20 @@ pub struct ArchiInterfaceAsset {
+     pub categories: BTreeMap<String, u64>,
+     /// 一句话判读（`abstract` 是 Rust 保留字，故字段名带后缀、线格式由 `rename` 出线）
+     pub r#abstract: String,
++    /// 一跳再导出别名（只扫本元素 FQN 的父链：祖先 schema 的 `properties.<alias>` op 指针或 `$defs.<alias>` 透传条目指向本元素；不扫全仓、不做不动点；`present = false` 时为空数组）
++    pub reexported_as: Vec<ArchiReexportAlias>,
++}
++
++/// 接口面的一跳再导出别名：本元素的名字被哪个祖先元素以何别名再导出。
++#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
++#[serde(rename_all = "camelCase")]
++pub struct ArchiReexportAlias {
++    /// 本元素内的名字（op 名或 `$defs` 名）
++    pub name: String,
++    /// 再导出方 FQN
++    pub element: String,
++    /// 再导出名
++    pub alias: String,
+ }
+ 
+ /// 按元素聚合的归属结果（元素 FQN 字典序、`files` 路径字典序）。
+@@ -1438,9 +1452,11 @@ pub struct Contract {
+     pub types: BTreeMap<String, serde_json::Value>,
+     /// 透传清单（**透传条目**且目标可反查：键 = 导出名、值 = 同 crate 目标元素 FQN）
+     pub reexports: BTreeMap<String, serde_json::Value>,
++    /// op reexport 清单（键 = 别名键、值 = 目标元素 FQN 与目标 op；`properties.<k>` 外部 op 指针的投影）
++    pub op_reexports: BTreeMap<String, OpReexport>,
+ }
+ 
+-/// 一个操作 + 其签名（`properties.<op>.x-function` 解包后的值）。
++/// 一个操作 + 其签名（`properties.<op>.x-function` 解包后的值）；op reexport 键无 `x-function`，`signature` 恒 `{}`、`reexport` 记目标。
+ #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
+ #[serde(rename_all = "camelCase")]
+ pub struct ContractOp {
+@@ -1448,8 +1464,10 @@ pub struct ContractOp {
+     pub id: String,
+     /// 声明行（schema 无行号 ⇒ 恒 `0`，即「位置未知」口径）
+     pub line: u32,
+-    /// `x-function` 解包后的原文（不含 `description`）
++    /// `x-function` 解包后的原文（不含 `description`）；op reexport 键恒为 `{}`
+     pub signature: serde_json::Value,
++    /// op reexport 目标（非 reexport op 为 `null`）
++    pub reexport: Option<OpReexport>,
+ }
+ 
+ /// 删除动作的唯一入参形态：待删元素集 + 待删关系对集。 单元素删除只是「集合恰含一个 FQN」的退化形——MUST NOT 另有第二种删除形态。
+@@ -1969,6 +1987,16 @@ pub enum NodeMark {
+     Unfulfilled,
+ }
+ 
++/// op reexport 的目标：目标元素 FQN + 目标 op 名（`properties.<k>` 外部 op 指针 `#/properties/<op>` 的投影）。
++#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
++#[serde(rename_all = "snake_case")]
++pub struct OpReexport {
++    /// 目标元素 FQN（op 指针文件部分经 `ref_target` 反查）
++    pub target_fqn: String,
++    /// 目标 op 名（fragment `#/properties/<op>` 的 `<op>`）
++    pub op: String,
++}
++
+ /// 归属结果（封闭二值）。
+ #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type)]
+ #[serde(rename_all = "PascalCase")]
+diff --git a/crates/core/archi/src/lib_test.rs b/crates/core/archi/src/lib_test.rs
+index 99042a75a78a..9799c340c2dc 100644
+--- a/crates/core/archi/src/lib_test.rs
++++ b/crates/core/archi/src/lib_test.rs
+@@ -1482,7 +1482,11 @@ fn 契约同源两处description与键面零增删() {
+         "`x-function` 恰 9 个 op"
+     );
+     let defs = schema["$defs"].as_object().expect("`$defs` 为对象");
+-    assert_eq!(defs.len(), 154, "`$defs` 154 项零增删");
++    assert_eq!(
++        defs.len(),
++        156,
++        "`$defs` 156 项零增删（本批 +`ArchiReexportAlias` / `OpReexport`）"
++    );
+ 
+     let criterion_text =
+         "落点非法（缺 `file` / 逃出模型声明目录一级 / 目录缺席且 `create = false` / 改既有元素落点）";
+@@ -1516,3 +1520,145 @@ fn 契约同源两处description与键面零增删() {
+         "`lib.i.rs` 生成物两行 doc 与 schema / messages.rs 同句"
+     );
+ }
++
++/// 边界（AC-5 / AC-8 · 契约同源）：本变更五处新增 / 修改条目在盘且与 `dto.rs` /
++/// `contract.rs` / `lib.i.rs` 声明副本同名同句；`properties` 45 键 / `$defs` 156 项零增删；
++/// `ArchiApiFindingKind.apiRefMissing` 描述句与 `drift/report.rs` doc 同文。
++#[test]
++fn 契约同源reexport五处与apiRefMissing描述句() {
++    let path = foundation::layout::archi_models_dir(&repo_root())
++        .join("Backend")
++        .join("Core")
++        .join("Archi.schema.json");
++    let text = fs::read_to_string(&path).unwrap_or_else(|error| {
++        panic!("读接口定义失败（{}）：{error}", path.display());
++    });
++    let schema: serde_json::Value =
++        serde_json::from_str(&text).expect("`Archi.schema.json` 应可解析");
++    let properties = schema["properties"]
++        .as_object()
++        .expect("`properties` 为对象");
++    let defs = schema["$defs"].as_object().expect("`$defs` 为对象");
++    assert_eq!(properties.len(), 45, "`properties` 45 键零增删");
++    assert_eq!(defs.len(), 156, "`$defs` 156 项零增删");
++
++    // ① `ArchiReexportAlias`：三字段 + required
++    assert_eq!(
++        defs["ArchiReexportAlias"]["required"],
++        json!(["name", "element", "alias"]),
++        "`ArchiReexportAlias` 三字段皆 required"
++    );
++    // ② `OpReexport`：两字段 + required
++    assert_eq!(
++        defs["OpReexport"]["required"],
++        json!(["target_fqn", "op"]),
++        "`OpReexport` 两字段皆 required"
++    );
++    // ③ `ArchiInterfaceAsset.reexportedAs` + required（声明序收尾）
++    let interface = &defs["ArchiInterfaceAsset"];
++    assert_eq!(
++        interface["properties"]["reexportedAs"]["items"]["$ref"],
++        json!("#/$defs/ArchiReexportAlias"),
++        "`reexportedAs` 是 `ArchiReexportAlias` 数组"
++    );
++    assert!(
++        interface["required"]
++            .as_array()
++            .expect("required 为数组")
++            .contains(&json!("reexportedAs")),
++        "`reexportedAs` 进 required"
++    );
++    let interface_keys: Vec<&str> = interface["properties"]
++        .as_object()
++        .expect("`ArchiInterfaceAsset.properties` 为对象")
++        .keys()
++        .map(String::as_str)
++        .collect();
++    assert_eq!(
++        interface_keys.last().copied(),
++        Some("reexportedAs"),
++        "声明序收尾（在 `abstract` 之后）：{interface_keys:?}"
++    );
++    // ④ `Contract.op_reexports` + required（尾部追加）
++    let contract = &defs["Contract"];
++    assert_eq!(
++        contract["properties"]["op_reexports"]["additionalProperties"]["$ref"],
++        json!("#/$defs/OpReexport"),
++        "`op_reexports` 的值是 `OpReexport`"
++    );
++    assert!(
++        contract["required"]
++            .as_array()
++            .expect("required 为数组")
++            .contains(&json!("op_reexports")),
++        "`op_reexports` 进 required"
++    );
++    // ⑤ `ContractOp.reexport`：`anyOf [OpReexport, null]`，非 required
++    let contract_op = &defs["ContractOp"];
++    assert_eq!(
++        contract_op["properties"]["reexport"]["anyOf"],
++        json!([{"$ref": "#/$defs/OpReexport"}, {"type": "null"}]),
++        "`reexport` 是 `OpReexport | null`"
++    );
++    assert!(
++        !contract_op["required"]
++            .as_array()
++            .expect("required 为数组")
++            .contains(&json!("reexport")),
++        "`reexport` 不进 required（非 reexport op 为 None）"
++    );
++
++    // 声明副本同源（手写体 `dto.rs` / `contract.rs` 与生成物 `lib.i.rs`）
++    let dto_source = include_str!("dto.rs");
++    for needle in [
++        "pub struct ArchiReexportAlias",
++        "pub reexported_as: Vec<ArchiReexportAlias>",
++    ] {
++        assert!(dto_source.contains(needle), "`dto.rs` 手写体在案：{needle}");
++    }
++    let contract_source = include_str!("api/contract.rs");
++    for needle in [
++        "pub struct OpReexport",
++        "pub op_reexports: BTreeMap<String, OpReexport>",
++        "pub reexport: Option<OpReexport>",
++    ] {
++        assert!(
++            contract_source.contains(needle),
++            "`contract.rs` 手写体在案：{needle}"
++        );
++    }
++    let generated = include_str!("lib.i.rs");
++    for needle in [
++        "pub struct ArchiReexportAlias",
++        "pub struct OpReexport",
++        "pub reexported_as: Vec<ArchiReexportAlias>",
++        "pub op_reexports: BTreeMap<String, OpReexport>",
++        "pub reexport: Option<OpReexport>",
++    ] {
++        assert!(
++            generated.contains(needle),
++            "`lib.i.rs` 生成物与手写体同名同句：{needle}"
++        );
++    }
++
++    // `apiRefMissing` 描述句：schema ⇄ `drift/report.rs` doc 同文
++    let finding_kind = &defs["ArchiApiFindingKind"]["oneOf"];
++    let api_ref_missing = finding_kind
++        .as_array()
++        .expect("oneOf 为数组")
++        .iter()
++        .find(|entry| entry["const"] == json!("apiRefMissing"))
++        .expect("`apiRefMissing` 项在案");
++    let description = api_ref_missing["description"]
++        .as_str()
++        .expect("description 为字符串");
++    assert!(
++        description.contains("射程含 `properties` 层外部 op 指针且目标类别须 Function"),
++        "`apiRefMissing` 描述句含射程句：{description}"
++    );
++    let report_source = include_str!("drift/report.rs");
++    assert!(
++        report_source.contains(description),
++        "`drift/report.rs` 的 doc 与 schema description 同文：{description}"
++    );
++}
+diff --git a/crates/infra/agent/src/archi-knowledge.md b/crates/infra/agent/src/archi-knowledge.md
+index 586bedd8dc66..9441d7d46f28 100644
+--- a/crates/infra/agent/src/archi-knowledge.md
++++ b/crates/infra/agent/src/archi-knowledge.md
+@@ -11,7 +11,7 @@ TOML 答拓扑：谁在谁的里面、谁依赖谁。schema（唯一凭据）答
+ 
+ 公共面只看 `properties`：`$defs` 只放形状，导出的 class / 类型必须在 `properties` 有同名条目；未导出的 `$defs` 是内部定义（不可作关系名，元素内代码仍公开）。`.i.rs` / `.i.ts` 只含声明（struct / `<C>Protocol` / 类型形状），实现写在手写文件里——class 写 `impl <C>Protocol for <C>`，函数写函数体；入口文件用 `#[path = "<入口主干>.i.rs"] mod api_gen;` + `pub use api_gen::*;` 引入生成物，手写实现与 `mod api_gen` 同模块。
+ 
+-跨元素复用类型写 `$ref`：同一 crate 内、非引用方祖先的元素都可引用（兄弟 / 更深 / 同 crate 旁支）；跨 crate 或指向祖先行不通。目标必须在目标 `properties` 导出。引用串用 `link` 算（MUST NOT 手拼 `../` 层数）；父元素对子元素的透传仍逐项显式声明，MUST NOT 自动推导。
++跨元素复用类型写 `$ref`：同一 crate 内、非引用方祖先的元素都可引用（兄弟 / 更深 / 同 crate 旁支）；跨 crate 或指向祖先行不通。目标必须在目标 `properties` 导出。引用串用 `link` 算（MUST NOT 手拼 `../` 层数）；父元素对子元素的透传仍逐项显式声明，MUST NOT 自动推导。op reexport 形态：`properties.<别名>` 用 `$ref` 指向同 crate 子元素 schema 的 op（`<相对前缀><叶段>.schema.json#/properties/<op>`；子留 `validate`、父出 `ask_validate`）；`.i.rs` 出 `pub type AskValidate = crate::ask::Validate;`（手写父 `pub use ask::validate as ask_validate;`）。跨元素复用类型的生成形态：`.i.rs` 出 `pub use <模块路径>::<名>;`（父 `pub`、目标 `module` 为 `pub(crate) use`），`.i.ts` 出 `export type { Validate as AskValidate } from '<specifier>';`；查表缺席只出 `// 透传自` 注释。
+ 
+ **命名**：schema 的符号键（导出名 / `$defs` 键 / 方法 / `x-static` / 参数）就是目标语言源码里的标识符——按元素实现语言的习惯写（Rust 用 snake_case、TS 用 camelCase），生成器原样出线、不做跨语言大小写转换，关系图上的名字与代码一致；Rust 关键字位由生成器加 `r#`。唯一的派生名是 `.i.ts` 的函数类型别名 `<F>`（函数键的 PascalCase，如 `elementToString` → `ElementToString`；伴生名，不进模型，导出值名仍是 schema 键）。数据字段键是 wire 名（Rust 本地名由生成器机械派生、TS 原样）。同一概念既要 class 又要数据时：形状相同直接复用 class（生成 struct 的字段就是线面）；形状不同才另立数据形状——class 保留概念名、数据用角色后缀（语义后缀优先，如 `Summary` / `Data`；MUST NOT 用 `Protocol` / `Constructor`）；class 只是内部实现、数据才是对外契约时反过来。两份产物 MUST 用不同名字（同名即 `E0428`）。
+ 
+diff --git a/crates/infra/agent/src/archi_knowledge_test.rs b/crates/infra/agent/src/archi_knowledge_test.rs
+index 8c0ea1ed6b3c..ab019b2e82bf 100644
+--- a/crates/infra/agent/src/archi_knowledge_test.rs
++++ b/crates/infra/agent/src/archi_knowledge_test.rs
+@@ -179,14 +179,14 @@ fn 零结构诊断可执行词() {
+ // 体量门限
+ // ---------------------------------------------------------------------------
+ 
+-/// 边界（矩阵 2 数）：骨架 8429 B ≤ 9020 B、全文 8618 B ≤ 9209 B，两值同批重冻
++/// 边界（矩阵 2 数）：骨架 9004 B ≤ 9020 B、全文 9193 B ≤ 9209 B，两值同批重冻
+ /// （抬锚须显式豁免并同批更新四数）。
+ #[test]
+ fn 骨架与全文双门限冻结() {
+     let skeleton_bytes = lf_bytes(skeleton().trim_end());
+     assert_eq!(
+-        skeleton_bytes, 8429,
+-        "骨架体量实测 8429 B（LF 归一，换面后重冻）已冻结；抬锚须显式豁免并同批\
++        skeleton_bytes, 9004,
++        "骨架体量实测 9004 B（LF 归一，换面后重冻）已冻结；抬锚须显式豁免并同批\
+          更新本值与全文锚"
+     );
+     assert!(
+@@ -196,8 +196,8 @@ fn 骨架与全文双门限冻结() {
+ 
+     let full_bytes = lf_bytes(&text());
+     assert_eq!(
+-        full_bytes, 8618,
+-        "全文体量实测 8618 B（LF 归一，骨架 8429 + 派生段 189）已冻结；抬锚须显式豁免并同批\
++        full_bytes, 9193,
++        "全文体量实测 9193 B（LF 归一，骨架 9004 + 派生段 189）已冻结；抬锚须显式豁免并同批\
+          更新本值与骨架锚"
+     );
+     assert!(
+@@ -689,8 +689,8 @@ fn 判据面事实不进骨架() {
+ }
+ 
+ /// 回归（体量与文案随动）：测试模块头写「骨架 ≤ 9020 B / 全文 ≤ 9209 B」，测试 doc 写
+-/// 「抬锚须显式豁免并同批更新四数」；两处 `assert_eq!` 失败文案写死重冻后的实测值（8429 /
+-/// 8618）；退役阈值与旧实测值零残留（产品模块零旧门限）。
++/// 「抬锚须显式豁免并同批更新四数」；两处 `assert_eq!` 失败文案写死重冻后的实测值（9004 /
++/// 9193）；退役阈值与旧实测值零残留（产品模块零旧门限）。
+ #[test]
+ fn 体量门限文案随动() {
+     let tests = include_str!("archi_knowledge_test.rs");
+@@ -703,7 +703,7 @@ fn 体量门限文案随动() {
+         "测试 doc 写抬锚纪律"
+     );
+     assert!(
+-        tests.contains("8429") && tests.contains("8618"),
++        tests.contains("9004") && tests.contains("9193"),
+         "两条 assert_eq! 失败文案写死重冻后的实测值"
+     );
+ 
+@@ -826,17 +826,17 @@ fn 生成物指路零死指代且契约不被说成生成物() {
+ }
+ 
+ // ---------------------------------------------------------------------------
+-// 本次：知识文本扩写（`mutates` + 内部定义），门限随实测同步（余量 783 B）
++// 本次：知识文本扩写（`mutates` + 内部定义），门限随实测同步（余量 16 B）
+ // ---------------------------------------------------------------------------
+ 
+ /// 正向：骨架字节数按 LF 归一后 `<= 9020`、全文 `<= 9209`；两处**精确断言**按实测值重冻
+-/// （门限随实测同步）：实测 8429 / 8618（派生段恒 189 B；门限留 783 B 余量）。
++/// （门限随实测同步）：实测 9004 / 9193（派生段恒 189 B；门限留 16 B 余量）。
+ #[test]
+ fn 体量冻结重冻实测值与门限一致() {
+     let skeleton_bytes = lf_bytes(skeleton().trim_end());
+     let full_bytes = lf_bytes(&text());
+-    assert_eq!(skeleton_bytes, 8429, "骨架实测值重冻为 8429 B");
+-    assert_eq!(full_bytes, 8618, "全文实测值重冻为 8618 B");
++    assert_eq!(skeleton_bytes, 9004, "骨架实测值重冻为 9004 B");
++    assert_eq!(full_bytes, 9193, "全文实测值重冻为 9193 B");
+     assert_eq!(
+         full_bytes - skeleton_bytes,
+         189,
+@@ -854,7 +854,7 @@ fn 体量冻结派生段追加且行尾归一() {
+     let head = skeleton().trim_end();
+     assert!(full.starts_with(head), "全文以骨架 trim_end 起手");
+     assert!(full.len() > head.len(), "派生段确为追加");
+-    assert_eq!(lf_bytes(&full), 8618, "全文按 LF 归一的体量与冻结值一致");
++    assert_eq!(lf_bytes(&full), 9193, "全文按 LF 归一的体量与冻结值一致");
+ 
+     // CRLF 检出等价：同一文本的 CRLF 形态归一后与 LF 形态同值
+     let crlf = skeleton().replace('\n', "\r\n");
+@@ -875,7 +875,7 @@ fn 体量冻结超限文案如实且结构未动() {
+         "超限断言文案如实报门限值"
+     );
+     assert!(
+-        tests.contains("骨架体量实测 8429 B") && tests.contains("全文体量实测 8618 B"),
++        tests.contains("骨架体量实测 9004 B") && tests.contains("全文体量实测 9193 B"),
+         "重冻实测值写进失败文案"
+     );
+ 
+@@ -1501,3 +1501,44 @@ fn 处置对象闭包九值可指认() {
+         );
+     }
+ }
++
++// ---------------------------------------------------------------------------
++// op reexport 形态句与生成形态句（DD12 / AC-7）
++// ---------------------------------------------------------------------------
++
++/// 正向（AC-7 / DD12）：骨架补 op reexport 形态句与跨元素复用类型生成形态句——两句的
++/// 必需串逐个在场，且位于「三资产分工」段（第 14 行）同段续写、不新增段。
++#[test]
++fn 骨架含op_reexport与生成形态两句() {
++    let skeleton = skeleton();
++    for needle in [
++        "`properties.<别名>`",
++        "`$ref` 指向同 crate 子元素 schema 的 op",
++        "`<相对前缀><叶段>.schema.json#/properties/<op>`",
++        "子留 `validate`、父出 `ask_validate`",
++        "pub type AskValidate = crate::ask::Validate;",
++        "pub use ask::validate as ask_validate;",
++        "export type { Validate as AskValidate } from '<specifier>';",
++    ] {
++        assert!(skeleton.contains(needle), "知识骨架含必需串 `{needle}`");
++    }
++
++    // 两句同段落续写（不新增段）：在「三资产分工」段第 14 行同段
++    let paragraph = skeleton
++        .lines()
++        .nth(13)
++        .expect("骨架至少 14 行（第 14 行是跨元素 `$ref` 段）");
++    for needle in [
++        "跨元素复用类型写 `$ref`",
++        "op reexport 形态：",
++        "跨元素复用类型的生成形态：",
++    ] {
++        assert!(
++            paragraph.contains(needle),
++            "第 14 行同段含 `{needle}`：{paragraph}"
++        );
++    }
++
++    // 零回退：零围栏、零 `<>` 占位以外的语法教学、零结构诊断词
++    assert_eq!(skeleton.matches("```").count(), 0, "零围栏");
++}
+diff --git a/crates/infra/agent/src/sdk/archi_tool_test.rs b/crates/infra/agent/src/sdk/archi_tool_test.rs
+index 7feb28a5d060..78e85594f3a7 100644
+--- a/crates/infra/agent/src/sdk/archi_tool_test.rs
++++ b/crates/infra/agent/src/sdk/archi_tool_test.rs
+@@ -4847,3 +4847,354 @@ fn 建目录锚唯一且位于保护闸与写盘之间() {
+         "`sdk/atomic.rs` 零建目录（父目录缺失即 Err 零改动）"
+     );
+ }
++
++// ---------------------------------------------------------------------------
++// `archi_detail` 读面增量：`interface.ops` 扩面与 `reexportedAs`（DD11 / AC-6）
++// ---------------------------------------------------------------------------
++
++/// 父链再导出夹具根：`App.Core.Orchestration` 的接口定义里 `properties.ask_validate`
++/// 指向子元素 `App.Core.Orchestration.Ask` 的 op `validate`。
++fn reexport_root(tag: &str) -> tempfile::TempDir {
++    let dir = tempdir(tag);
++    write_model(
++        dir.path(),
++        "01-reexport.toml",
++        concat!(
++            "[element.\"App\"]\nkind = \"package\"\n\n",
++            "[element.\"App.Core\"]\nkind = \"package\"\n\n",
++            "[element.\"App.Core.Orchestration\"]\nkind = \"module\"\npath = [\"src/orchestration/\"]\n\n",
++            "[element.\"App.Core.Orchestration.Ask\"]\nkind = \"module\"\npath = [\"src/orchestration/ask/\"]\n",
++        ),
++    );
++    write_file(
++        dir.path(),
++        "src/orchestration/src/lib.rs",
++        "pub fn f() {}\n",
++    );
++    write_file(
++        dir.path(),
++        "src/orchestration/ask/src/lib.rs",
++        "pub fn g() {}\n",
++    );
++    write_file(
++        dir.path(),
++        ".dev-team/architecture/models/App/Core/Orchestration.schema.json",
++        concat!(
++            "{\n",
++            "  \"$id\": \"App.Core.Orchestration.schema.json\",\n",
++            "  \"title\": \"App.Core.Orchestration\",\n",
++            "  \"$defs\": {},\n",
++            "  \"properties\": {\n",
++            "    \"ask_validate\": { \"$ref\": \"./Orchestration/Ask.schema.json#/properties/validate\" }\n",
++            "  }\n",
++            "}\n",
++        ),
++    );
++    // 子元素自身的接口定义也在盘：`present = false` 时 `reexportedAs` 按 DD11 恒空数组，
++    // 正例因此必须先让被查询元素的接口文件在盘
++    write_file(
++        dir.path(),
++        ".dev-team/architecture/models/App/Core/Orchestration/Ask.schema.json",
++        concat!(
++            "{\n",
++            "  \"$id\": \"App.Core.Orchestration.Ask.schema.json\",\n",
++            "  \"title\": \"App.Core.Orchestration.Ask\",\n",
++            "  \"$defs\": { \"AskQuestion\": { \"type\": \"object\", \"properties\": {} } },\n",
++            "  \"properties\": {\n",
++            "    \"validate\": { \"x-function\": { \"params\": [], \"returns\": { \"type\": \"string\" } } },\n",
++            "    \"AskQuestion\": { \"$ref\": \"#/$defs/AskQuestion\" }\n",
++            "  }\n",
++            "}\n",
++        ),
++    );
++    dir
++}
++
++/// 子元素接口文件不在盘的夹具根：模型与父元素 schema 在盘，子元素
++/// `App.Core.Orchestration.Ask` 的 `.schema.json` 缺席（`present = false` 形态）。
++fn reexport_root_without_child_schema(tag: &str) -> tempfile::TempDir {
++    let dir = tempdir(tag);
++    write_model(
++        dir.path(),
++        "01-reexport.toml",
++        concat!(
++            "[element.\"App\"]\nkind = \"package\"\n\n",
++            "[element.\"App.Core\"]\nkind = \"package\"\n\n",
++            "[element.\"App.Core.Orchestration\"]\nkind = \"module\"\npath = [\"src/orchestration/\"]\n\n",
++            "[element.\"App.Core.Orchestration.Ask\"]\nkind = \"module\"\npath = [\"src/orchestration/ask/\"]\n",
++        ),
++    );
++    write_file(
++        dir.path(),
++        "src/orchestration/src/lib.rs",
++        "pub fn f() {}\n",
++    );
++    write_file(
++        dir.path(),
++        "src/orchestration/ask/src/lib.rs",
++        "pub fn g() {}\n",
++    );
++    write_file(
++        dir.path(),
++        ".dev-team/architecture/models/App/Core/Orchestration.schema.json",
++        concat!(
++            "{\n",
++            "  \"$id\": \"App.Core.Orchestration.schema.json\",\n",
++            "  \"title\": \"App.Core.Orchestration\",\n",
++            "  \"$defs\": {},\n",
++            "  \"properties\": {\n",
++            "    \"ask_validate\": { \"$ref\": \"./Orchestration/Ask.schema.json#/properties/validate\" }\n",
++            "  }\n",
++            "}\n",
++        ),
++    );
++    dir
++}
++
++/// 正向（AC-6）：`archi_detail` 响应 `assets.interface.ops` 含 op reexport 键——与
++/// `x-function` 键同列；`classes` / `types` / `reexports` / `categories` 逐字不变。
++#[tokio::test]
++async fn archi_detail的interface_ops含op_reexport键() {
++    let dir = assets_root("detail-ops-reexport");
++    write_file(
++        dir.path(),
++        ".dev-team/architecture/models/App/Auth.schema.json",
++        concat!(
++            "{\n",
++            "  \"$id\": \"App.Auth.schema.json\",\n",
++            "  \"title\": \"App.Auth\",\n",
++            "  \"$defs\": { \"Local\": { \"type\": \"object\", \"properties\": {} } },\n",
++            "  \"properties\": {\n",
++            "    \"parse\": { \"x-function\": { \"params\": [], \"returns\": { \"type\": \"string\" } } },\n",
++            "    \"ask_validate\": { \"$ref\": \"./Orchestration/Ask.schema.json#/properties/validate\" },\n",
++            "    \"Local\": { \"$ref\": \"#/$defs/Local\" }\n",
++            "  }\n",
++            "}\n",
++        ),
++    );
++    let context = ArchiContext::new(dir.path().to_path_buf());
++    let payload = execute_json(
++        &context,
++        ARCHI_DETAIL_TOOL,
++        json!({ "element": "App.Auth" }),
++    )
++    .await;
++
++    let interface = &payload["assets"]["interface"];
++    let ops = interface["ops"].as_array().expect("`ops` 为数组");
++    let names: Vec<&str> = ops.iter().filter_map(Value::as_str).collect();
++    assert!(
++        names.contains(&"parse") && names.contains(&"ask_validate"),
++        "op reexport 键与 `x-function` 键同列：{names:?}"
++    );
++    assert_eq!(interface["types"], json!(["Local"]), "`types` 逐字不变");
++    assert_eq!(interface["classes"], json!([]), "`classes` 逐字不变");
++    assert_eq!(interface["reexports"], json!([]), "`reexports` 逐字不变");
++    assert_eq!(
++        interface["categories"],
++        json!({ "object": 1 }),
++        "`categories` 逐字不变：{interface}"
++    );
++}
++
++/// 正向（AC-6 / DD10）：`assets.interface.reexportedAs` 一跳父链——子元素详情的别名由
++/// 祖先 schema 的 op 指针给（`{ name, element, alias }`）。
++#[tokio::test]
++async fn archi_detail的reexportedAs一跳父链() {
++    let dir = reexport_root("detail-reexported");
++    let context = ArchiContext::new(dir.path().to_path_buf());
++    let payload = execute_json(
++        &context,
++        ARCHI_DETAIL_TOOL,
++        json!({ "element": "App.Core.Orchestration.Ask" }),
++    )
++    .await;
++    assert_eq!(
++        payload["assets"]["interface"]["reexportedAs"],
++        json!([{
++            "name": "validate",
++            "element": "App.Core.Orchestration",
++            "alias": "ask_validate",
++        }]),
++        "祖先 op 指针一跳别名进 `reexportedAs`：{payload}"
++    );
++}
++
++/// 边界（AC-6）：`reexportedAs` 空数组三形态——祖先自身无再导出 ⇒ `[]`；父 schema 缺席
++/// ⇒ `[]`（零报错）；`interface.present = false` ⇒ `[]`（字段不省略、不出 `null`）。
++#[tokio::test]
++async fn archi_detail的reexportedAs空数组三形态() {
++    // ① 祖先自身无祖先再导出
++    let dir = reexport_root("detail-reexported-empty");
++    let context = ArchiContext::new(dir.path().to_path_buf());
++    let payload = execute_json(
++        &context,
++        ARCHI_DETAIL_TOOL,
++        json!({ "element": "App.Core.Orchestration" }),
++    )
++    .await;
++    assert_eq!(
++        payload["assets"]["interface"]["reexportedAs"],
++        json!([]),
++        "无祖先再导出 ⇒ 空数组"
++    );
++
++    // ② 父 schema 缺席（子元素在盘、父 schema 无文件）
++    let absent = tempdir("detail-reexported-absent-parent");
++    write_model(
++        absent.path(),
++        "01-reexport.toml",
++        concat!(
++            "[element.\"App\"]\nkind = \"package\"\n\n",
++            "[element.\"App.Core\"]\nkind = \"package\"\n\n",
++            "[element.\"App.Core.Orchestration\"]\nkind = \"module\"\npath = [\"src/orchestration/\"]\n\n",
++            "[element.\"App.Core.Orchestration.Ask\"]\nkind = \"module\"\npath = [\"src/orchestration/ask/\"]\n",
++        ),
++    );
++    write_file(
++        absent.path(),
++        "src/orchestration/src/lib.rs",
++        "pub fn f() {}\n",
++    );
++    write_file(
++        absent.path(),
++        "src/orchestration/ask/src/lib.rs",
++        "pub fn g() {}\n",
++    );
++    let context = ArchiContext::new(absent.path().to_path_buf());
++    let payload = execute_json(
++        &context,
++        ARCHI_DETAIL_TOOL,
++        json!({ "element": "App.Core.Orchestration.Ask" }),
++    )
++    .await;
++    assert_eq!(
++        payload["assets"]["interface"]["reexportedAs"],
++        json!([]),
++        "父 schema 缺席 ⇒ 空数组（零报错）"
++    );
++
++    // ③ `interface.present = false`（本元素接口文件不在盘）
++    let no_schema = reexport_root_without_child_schema("detail-reexported-no-schema");
++    let context = ArchiContext::new(no_schema.path().to_path_buf());
++    let payload = execute_json(
++        &context,
++        ARCHI_DETAIL_TOOL,
++        json!({ "element": "App.Core.Orchestration.Ask" }),
++    )
++    .await;
++    assert_eq!(
++        payload["assets"]["interface"]["present"],
++        json!(false),
++        "子元素接口不在盘"
++    );
++    assert_eq!(
++        payload["assets"]["interface"]["reexportedAs"],
++        json!([]),
++        "`present = false` ⇒ 空数组（字段不省略、不出 `null`）"
++    );
++}
++
++/// 边界（AC-6 / DD10）：`$defs` 类型透传与 op 指针同表命中；同 crate 非祖先兄弟再导出
++/// 零命中（父链外，已知边界）。
++#[tokio::test]
++async fn archi_detail的reexportedAs含defs透传且兄弟零命中() {
++    let dir = reexport_root("detail-reexported-defs");
++    write_file(
++        dir.path(),
++        ".dev-team/architecture/models/App/Core/Orchestration.schema.json",
++        concat!(
++            "{\n",
++            "  \"$id\": \"App.Core.Orchestration.schema.json\",\n",
++            "  \"title\": \"App.Core.Orchestration\",\n",
++            "  \"$defs\": {\n",
++            "    \"Y\": { \"$ref\": \"./Orchestration/Ask.schema.json#/$defs/Y\" }\n",
++            "  },\n",
++            "  \"properties\": {\n",
++            "    \"Y\": { \"$ref\": \"#/$defs/Y\" }\n",
++            "  }\n",
++            "}\n",
++        ),
++    );
++    let context = ArchiContext::new(dir.path().to_path_buf());
++    let payload = execute_json(
++        &context,
++        ARCHI_DETAIL_TOOL,
++        json!({ "element": "App.Core.Orchestration.Ask" }),
++    )
++    .await;
++    assert_eq!(
++        payload["assets"]["interface"]["reexportedAs"],
++        json!([{
++            "name": "Y",
++            "element": "App.Core.Orchestration",
++            "alias": "Y",
++        }]),
++        "`$defs` 纯透传条目与 op 指针同表命中：{payload}"
++    );
++
++    // 兄弟再导出：父链外（非祖先）⇒ 零命中
++    let sibling = tempdir("detail-reexported-sibling");
++    write_model(
++        sibling.path(),
++        "01-reexport.toml",
++        concat!(
++            "[element.\"App\"]\nkind = \"package\"\n\n",
++            "[element.\"App.Core\"]\nkind = \"package\"\n\n",
++            "[element.\"App.Core.Orchestration\"]\nkind = \"module\"\npath = [\"src/orchestration/\"]\n\n",
++            "[element.\"App.Core.Orchestration.Ask\"]\nkind = \"module\"\npath = [\"src/orchestration/ask/\"]\n\n",
++            "[element.\"App.Core.Sibling\"]\nkind = \"module\"\npath = [\"src/sibling/\"]\n",
++        ),
++    );
++    write_file(
++        sibling.path(),
++        "src/orchestration/src/lib.rs",
++        "pub fn f() {}\n",
++    );
++    write_file(
++        sibling.path(),
++        "src/orchestration/ask/src/lib.rs",
++        "pub fn g() {}\n",
++    );
++    write_file(sibling.path(), "src/sibling/src/lib.rs", "pub fn h() {}\n");
++    write_file(
++        sibling.path(),
++        ".dev-team/architecture/models/App/Core/Orchestration/Ask.schema.json",
++        concat!(
++            "{\n",
++            "  \"$id\": \"App.Core.Orchestration.Ask.schema.json\",\n",
++            "  \"title\": \"App.Core.Orchestration.Ask\",\n",
++            "  \"$defs\": {},\n",
++            "  \"properties\": {\n",
++            "    \"validate\": { \"x-function\": { \"params\": [], \"returns\": { \"type\": \"string\" } } }\n",
++            "  }\n",
++            "}\n",
++        ),
++    );
++    write_file(
++        sibling.path(),
++        ".dev-team/architecture/models/App/Core/Sibling.schema.json",
++        concat!(
++            "{\n",
++            "  \"$id\": \"App.Core.Sibling.schema.json\",\n",
++            "  \"title\": \"App.Core.Sibling\",\n",
++            "  \"$defs\": {},\n",
++            "  \"properties\": {\n",
++            "    \"ask_validate\": { \"$ref\": \"../Orchestration/Ask.schema.json#/properties/validate\" }\n",
++            "  }\n",
++            "}\n",
++        ),
++    );
++    let context = ArchiContext::new(sibling.path().to_path_buf());
++    let payload = execute_json(
++        &context,
++        ARCHI_DETAIL_TOOL,
++        json!({ "element": "App.Core.Orchestration.Ask" }),
++    )
++    .await;
++    assert_eq!(
++        payload["assets"]["interface"]["reexportedAs"],
++        json!([]),
++        "兄弟元素不在父链上 ⇒ 零命中：{payload}"
++    );
++}
+diff --git a/src/bindings/mod_test.rs b/src/bindings/mod_test.rs
+index e1a0b9c21293..cb1354d896cd 100644
+--- a/src/bindings/mod_test.rs
++++ b/src/bindings/mod_test.rs
+@@ -362,6 +362,7 @@ const DTO_TYPES: &[&str] = &[
+     "ArchiInterfaceAsset",
+     "ArchiMatchedElement",
+     "ArchiModuleDetail",
++    "ArchiReexportAlias",
+     "ArchiRelation",
+     "ArchiRelationDetail",
+     "ArchiScanReport",
+@@ -1368,8 +1369,9 @@ fn command清单补录_app_environment后38条且既有锚点与在册命令保
+ fn dto类型清单零补录_条目数与首尾锚持衡() {
+     assert_eq!(
+         DTO_TYPES.len(),
+-        120,
+-        "清单 115 → 123 → 124 → 121 → 120：gate 类型下线、`ArchiSuppressVia` 退役"
++        121,
++        "清单 115 → 123 → 124 → 121 → 120 → 121：gate 类型下线、`ArchiSuppressVia` 退役；\
++         `ArchiReexportAlias` 补录"
+     );
+     assert_eq!(DTO_TYPES.first(), Some(&"ActivePhase"), "首锚持衡");
+     assert_eq!(
+@@ -2026,7 +2028,7 @@ const ARCHI_COMMANDS: [(&str, &str); 8] = [
+ ];
+ 
+ /// 架构域出线类型名（`Archi*` 投影 + 五组封闭词汇）。
+-const ARCHI_DTO_TYPES: [&str; 25] = [
++const ARCHI_DTO_TYPES: [&str; 26] = [
+     "ArchiApiCheck",
+     "ArchiApiMeta",
+     "ArchiApiWriteOutcome",
+@@ -2043,6 +2045,7 @@ const ARCHI_DTO_TYPES: [&str; 25] = [
+     "ArchiGraph",
+     "ArchiInterfaceAsset",
+     "ArchiModuleDetail",
++    "ArchiReexportAlias",
+     "ArchiRelation",
+     "ArchiRelationDetail",
+     "ArchiTopologyAsset",
+@@ -2300,9 +2303,10 @@ fn archi三资产四类型逐名出线() {
+             "types",
+             "reexports",
+             "categories",
+-            "abstract"
++            "abstract",
++            "reexportedAs"
+         ],
+-        "接口面九键（`classes` 插在 `ops` 与 `types` 之间）：\n{interface}"
++        "接口面十键（`classes` 插在 `ops` 与 `types` 之间；`reexportedAs` 收尾）：\n{interface}"
+     );
+     let doc = type_section(&content, "ArchiDocAsset");
+     assert_eq!(
+@@ -5658,3 +5662,97 @@ fn bindings产物_session_tool_info篡改三形态被断言抓且指认() {
+         "重导出后 bindings.ts 恢复为权威内容（零手改残留）"
+     );
+ }
++
++/// 修改（AC-8 · 清单守卫）：`ArchiReexportAlias` 在两份清单里按**字典序插入**
++/// （`ArchiModuleDetail` 与 `ArchiRelation` 之间，非尾部追加）；`ARCHI_DTO_TYPES` 定长
++/// 声明 26 且既有条目零位移。
++#[test]
++fn ReexportAlias在两份清单中字典序插入() {
++    let dto: Vec<&str> = DTO_TYPES.to_vec();
++    let archi: Vec<&str> = ARCHI_DTO_TYPES.to_vec();
++    for (label, list) in [("DTO_TYPES", dto), ("ARCHI_DTO_TYPES", archi)] {
++        let position = list
++            .iter()
++            .position(|entry| *entry == "ArchiReexportAlias")
++            .unwrap_or_else(|| panic!("{label} 必须含 `ArchiReexportAlias`"));
++        let module = list
++            .iter()
++            .position(|entry| *entry == "ArchiModuleDetail")
++            .unwrap_or_else(|| panic!("{label} 必须含 `ArchiModuleDetail`"));
++        let relation = list
++            .iter()
++            .position(|entry| *entry == "ArchiRelation")
++            .unwrap_or_else(|| panic!("{label} 必须含 `ArchiRelation`"));
++        assert_eq!(
++            position,
++            module + 1,
++            "{label}: `ArchiReexportAlias` 紧接 `ArchiModuleDetail`（字典序插入，非尾部追加）"
++        );
++        assert_eq!(
++            relation,
++            position + 1,
++            "{label}: `ArchiReexportAlias` 之后紧接 `ArchiRelation`（既有条目零位移）"
++        );
++        assert!(position + 1 < list.len(), "{label}: 插入点在表内（非尾部）");
++    }
++    assert_eq!(ARCHI_DTO_TYPES.len(), 26, "`ARCHI_DTO_TYPES` 定长 26（+1）");
++    assert_eq!(
++        ARCHI_DTO_TYPES
++            .iter()
++            .position(|entry| *entry == "ArchiRelationDetail"),
++        ARCHI_DTO_TYPES
++            .iter()
++            .position(|entry| *entry == "ArchiRelation")
++            .map(|index| index + 1),
++        "`ArchiRelation → ArchiRelationDetail` 相邻断言不受插入影响"
++    );
++}
++
++/// 异常（AC-8 · 清单与产物三面自洽的漏项失败面反证）：`DTO_TYPES` / `ARCHI_DTO_TYPES`
++/// 两条新条目任一漏写都在三面留下可判信号——清单定长声明 `[&str; 26]` 与
++/// `ARCHI_DTO_TYPES ⊆ DTO_TYPES` 是对拍面，产物逐名命中 `export type <名> =` 是语义判据
++/// （长度断言只作连带核对）。
++#[test]
++fn 清单漏项失败面反证() {
++    // ① 定长声明写死 26：漏写 `ArchiReexportAlias` 则 `[&str; 26]` 不成立（编译/定长即红）
++    let source = include_str!("mod_test.rs");
++    assert!(
++        source.contains("const ARCHI_DTO_TYPES: [&str; 26] = ["),
++        "`ARCHI_DTO_TYPES` 定长声明 26（漏条目即定长不成立）"
++    );
++    assert!(
++        source.contains("const DTO_TYPES: &[&str] = &["),
++        "`DTO_TYPES` 清单声明在案"
++    );
++
++    // ② 子集判据：`ARCHI_DTO_TYPES` 每条都必须出现在 `DTO_TYPES` 里（漏写即在册面点名缺失）
++    for dto in ARCHI_DTO_TYPES {
++        assert!(
++            DTO_TYPES.contains(&dto),
++            "`ARCHI_DTO_TYPES` 条目 {dto} 必须在 `DTO_TYPES` 在册（漏写即此处点名缺失）"
++        );
++    }
++    assert_eq!(
++        DTO_TYPES.len(),
++        121,
++        "`DTO_TYPES` 长度断言是连带核对（语义判据是逐名命中）"
++    );
++
++    // ③ 产物逐名命中：语义判据 `export type <名> =`——新类型在产物命中，伪造名命不中
++    let _lock = lock();
++    let content = String::from_utf8(authoritative_snapshot()).expect("产物为 UTF-8 文本");
++    assert!(
++        content.contains("export type ArchiReexportAlias ="),
++        "`ArchiReexportAlias` 在产物逐名命中"
++    );
++    assert!(
++        !content.contains("export type GhostReexportAlias ="),
++        "逐名命中判据不放行未出线的伪名（反证：判据非恒真）"
++    );
++    // 重导出恢复权威内容且幂等（既有 `bindings产物确定性_连续两次导出逐字节相等` 同判）
++    let restored = String::from_utf8(authoritative_snapshot()).expect("产物为 UTF-8 文本");
++    assert_eq!(
++        restored, content,
++        "重导出后 bindings.ts 恢复为权威内容（零手改残留）"
++    );
++}

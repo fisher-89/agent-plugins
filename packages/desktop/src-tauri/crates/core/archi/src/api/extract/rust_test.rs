@@ -611,11 +611,9 @@ fn extract_crate的modrs形态与内联mod() {
 
     // 与 `extract_file` 同口径：同一份源文本按**名字集**比对相等（不另立一套判据）。
     //
-    // 已知近似（本实现的实测事实，非设计口径）：`extract_crate` 对内联 `mod` 体既在
-    // `walk_items` 里递归、又在 `walk_modules` 里就地递归一遍，故同一条 `f` 在原始
-    // `Vec` 里出现**两次**；`extract_file` 只走 `walk_items`，只有一次。设计 `:368` 的
-    // 「`f` 在案」与「同 `extract_file` 口径」按名字集判定成立，「零重复」按原始条数
-    // 不成立——本用例把两侧都按名字集断言，并把条数差在此显式钉住（防它静默演化）。
+    // 单次递归（本实现的实测事实）：`extract_crate` 用 `walk_items(descend_inline=false)`
+    // 不双走内联体，内联体的符号由 `walk_modules` 按逻辑模块路径收一趟；`extract_file`
+    // 仍 `descend_inline=true`，同样一次——两侧的原始条数都是 1。
     let from_file = extract("pub mod a {\n    pub fn f() {}\n}\n");
     let mut crate_names: Vec<&str> = inner.iter().map(|symbol| symbol.name.as_str()).collect();
     let mut file_names: Vec<&str> = from_file
@@ -632,9 +630,8 @@ fn extract_crate的modrs形态与内联mod() {
     );
     assert_eq!(
         inner.len(),
-        2,
-        "已知近似钉点：入口内联 `mod` 体各符号在原始 Vec 中出现两次\
-         （`walk_items` 与 `walk_modules` 双递归；名字集去重后恰一条）"
+        1,
+        "单次递归：`walk_items(descend_inline=false)` 不双走内联体（`f` 在原始 Vec 中恰一条）"
     );
 }
 
@@ -835,15 +832,15 @@ fn extract_crate与extract_file逐字段同源() {
 // ---------------------------------------------------------------------------
 
 /// 边界（AC-20 ②）：Rust 侧走 `syn` AST 而非按行截取——`rust.rs` 内
-/// `syn::parse_file` 恰 **3 处**（`extract_file` / `extract_crate` / 内层模块解析），
-/// `regex` / `Regex` **零命中**（正则抽签名正是「截半」缺陷的复发路径）。
+/// `syn::parse_file` 恰 **4 处**（`extract_file` / `extract_crate` / 内层模块解析 /
+/// 边界文件解析），`regex` / `Regex` **零命中**（正则抽签名正是「截半」缺陷的复发路径）。
 #[test]
 fn rust侧走ast不截行且零正则() {
     let source = include_str!("rust.rs");
     assert_eq!(
         source.matches("syn::parse_file").count(),
-        3,
-        "`syn::parse_file` 恰三处（单文件 / 整包 / 内层模块）"
+        4,
+        "`syn::parse_file` 恰四处（单文件 / 整包 / 内层模块 / 边界文件解析）"
     );
     for forbidden in ["regex", "Regex"] {
         assert!(
@@ -861,9 +858,9 @@ fn rust侧走ast不截行且零正则() {
     );
 }
 
-/// 边界（AC-20 ④，Rust 侧）：`visibility` 的三值产出点合计**恰 17 处**
-/// （`External` 5 / `CrateOnly` 4 / `TestOnly` 8；`pub` 判据、trait impl 判据与继承链
-/// 展开各一组）；`Visibility::Unused` 在 `rust.rs` **零命中**（`unused` 由调用方按引用
+/// 边界（AC-20 ④，Rust 侧）：`visibility` 的三值产出点合计**恰 20 处**
+/// （`External` 6 / `CrateOnly` 5 / `TestOnly` 9；`pub` 判据、trait impl 判据、继承链
+/// 展开与别名物化各一组）；`Visibility::Unused` 在 `rust.rs` **零命中**（`unused` 由调用方按引用
 /// 事实降级，不造第二套死代码扫描）；`TestOnly` 由 `#[cfg(test)]` 子树语法判定而非
 /// 文件名（零 `.test.` 字面量）。
 #[test]
@@ -874,8 +871,8 @@ fn rust侧visibility值域三值且零unused() {
     let test_only = source.matches("Visibility::TestOnly").count();
     assert_eq!(
         external + crate_only + test_only,
-        17,
-        "三值产出点合计恰 17 处（External {external} / CrateOnly {crate_only} / TestOnly {test_only}）"
+        20,
+        "三值产出点合计恰 20 处（External {external} / CrateOnly {crate_only} / TestOnly {test_only}）"
     );
     assert!(
         external > 0 && crate_only > 0 && test_only > 0,
@@ -1638,7 +1635,8 @@ fn extract_crate与extract_file的file同源() {
 
 /// 边界（design「私有签名变化」段）：`walk_items` / `push_type` / `function_symbol`
 /// 的 `file` 形参不外露（零 `pub` 升格），`ApiSymbol.file` 赋值点与符号构造点一致
-/// （本文件 2 处：`push_type` / `function_symbol`）。
+/// （`push_type` / `function_symbol` 两处）——另 1 处是模块表条目的 `ModuleEntry.file`
+/// （登记该模块的定义文件，非符号构造点）。
 #[test]
 fn file形参保持私有() {
     let source = include_str!("rust.rs");
@@ -1845,4 +1843,437 @@ fn extract_crate的supertrait跨模块继承() {
         })
         .unwrap_or_else(|| panic!("跨模块 supertrait 成员未继承：{symbols:?}"));
     assert_eq!(inherited.visibility, Visibility::External);
+}
+
+// ---------------------------------------------------------------------------
+// reexport 别名物化（DD1–DD5 / AC-1）
+// ---------------------------------------------------------------------------
+
+/// 正向（AC-1 / D4）：crate 根的 `pub use ask::validate as ask_validate;` ⇒ 导出集含别名
+/// 克隆符号（`External` / `Function` / `owner == None` / 参数与返回与目标逐项一致 /
+/// `file` 与 `line` 指向目标定义处）。
+#[test]
+fn extract_crate根别名物化() {
+    let temp = TempDir::new("reexport-root-alias");
+    temp.write(
+        "src/lib.rs",
+        "mod ask;\npub use ask::validate as ask_validate;\n",
+    );
+    temp.write(
+        "src/ask.rs",
+        "pub fn validate(args: &Value) -> Result<AskQuestion, String> {\n    Err(String::new())\n}\n",
+    );
+    let symbols = extract_crate(temp.root(), "src/lib.rs", &[]);
+    let target = find(&symbols, "validate");
+    let alias = find(&symbols, "ask_validate");
+    assert_eq!(
+        alias.visibility,
+        Visibility::External,
+        "根模块可达且 `pub use` ⇒ external"
+    );
+    assert_eq!(alias.kind, ApiSymbolKind::Function, "形态随目标");
+    assert_eq!(alias.owner, None, "自由函数别名 `owner == None`");
+    assert_eq!(alias.params, target.params, "参数克隆自目标");
+    assert_eq!(alias.returns, target.returns, "返回克隆自目标");
+    assert_eq!(alias.file, "src/ask.rs", "`file` 指向目标定义处");
+    assert_eq!(alias.line, target.line, "`line` 指向目标定义处");
+}
+
+/// 正向（AC-1）：模块 entry 内的 `pub use inner::validate as x;` ⇒ 别名 `External`，
+/// 三判（形态 / 参数与返回 / 定义处）与目标一致。
+#[test]
+fn extract_crate模块entry别名() {
+    let temp = TempDir::new("reexport-module-entry-alias");
+    temp.write("src/lib.rs", "pub mod ask;\n");
+    temp.write("src/ask.rs", "mod inner;\npub use inner::validate as x;\n");
+    temp.write(
+        "src/ask/inner.rs",
+        "pub fn validate(input: &str) -> String {\n    input.to_owned()\n}\n",
+    );
+    let symbols = extract_crate(temp.root(), "src/lib.rs", &[]);
+    let target = find(&symbols, "validate");
+    let alias = find(&symbols, "x");
+    assert_eq!(
+        alias.visibility,
+        Visibility::External,
+        "`pub mod ask` 可达 ⇒ 模块内 `pub use` 别名 external"
+    );
+    assert_eq!(alias.kind, ApiSymbolKind::Function, "形态随目标");
+    assert_eq!(alias.params, target.params, "参数克隆自目标");
+    assert_eq!(alias.returns, target.returns, "返回克隆自目标");
+    assert_eq!(alias.file, "src/ask/inner.rs", "`file` 指向目标定义处");
+    assert_eq!(alias.line, target.line, "`line` 指向目标定义处");
+}
+
+/// 正向（AC-1）：内联 `mod` 的逻辑模块路径按「父路径 + `mod` ident」拼（不取文件名），
+/// 根 `pub use a::b::f as g;` 因此命中 `a::b` 的 `f`。
+#[test]
+fn 内联mod逻辑路径拼法与根别名() {
+    let temp = TempDir::new("reexport-inline-mod-alias");
+    temp.write(
+        "src/lib.rs",
+        "pub mod a {\n    pub mod b {\n        pub fn f() {}\n    }\n}\npub use a::b::f as g;\n",
+    );
+    let symbols = extract_crate(temp.root(), "src/lib.rs", &[]);
+    let alias = find(&symbols, "g");
+    assert_eq!(
+        alias.visibility,
+        Visibility::External,
+        "内联 mod 的逻辑路径命中 ⇒ 根别名物化为 external"
+    );
+    assert_eq!(alias.kind, ApiSymbolKind::Function, "形态随目标");
+    assert_eq!(alias.file, "src/lib.rs", "内联 mod 与父同文件");
+    assert_eq!(alias.owner, None, "自由函数别名 `owner == None`");
+}
+
+/// 正向（AC-1）：`#[path = "x.rs"] mod api_gen;` 的模块逻辑名取 `mod` ident（不取
+/// 文件名），根 `pub use api_gen::foo as bar;` 因此可解。
+#[test]
+fn extract_crate的path模块别名() {
+    let temp = TempDir::new("reexport-path-mod-alias");
+    temp.write(
+        "src/lib.rs",
+        "#[path = \"x.rs\"]\nmod api_gen;\npub use api_gen::foo as bar;\n",
+    );
+    temp.write(
+        "src/x.rs",
+        "pub fn foo() -> String {\n    String::new()\n}\n",
+    );
+    let symbols = extract_crate(temp.root(), "src/lib.rs", &[]);
+    let alias = find(&symbols, "bar");
+    assert_eq!(
+        alias.visibility,
+        Visibility::External,
+        "`#[path]` 模块逻辑名取 ident ⇒ 别名可解"
+    );
+    assert_eq!(alias.kind, ApiSymbolKind::Function, "形态随目标");
+    assert_eq!(alias.file, "src/x.rs", "`file` 指向 `#[path]` 声明的文件");
+}
+
+/// 正向（AC-1）：目录模块 `mod op;`（`op/mod.rs`）内的 `run` 经 `pub use op::run as
+/// run_op;` 物化。
+#[test]
+fn extract_crate目录mod别名() {
+    let temp = TempDir::new("reexport-dir-mod-alias");
+    temp.write("src/lib.rs", "mod op;\npub use op::run as run_op;\n");
+    temp.write(
+        "src/op/mod.rs",
+        "pub fn run(input: &str) -> String {\n    String::new()\n}\n",
+    );
+    let symbols = extract_crate(temp.root(), "src/lib.rs", &[]);
+    let alias = find(&symbols, "run_op");
+    assert_eq!(alias.visibility, Visibility::External, "目录模块别名物化");
+    assert_eq!(alias.kind, ApiSymbolKind::Function, "形态随目标");
+    assert_eq!(alias.file, "src/op/mod.rs", "`file` 指向 `mod.rs`");
+}
+
+/// 边界（AC-1 三判定）：别名可见性 = `public && 所在模块可达`——放在私有模块内即
+/// `CrateOnly`（内联私有模块 / 私有文件模块 / 私有目录模块三形态各一条）。
+#[test]
+fn 私有模块内的pub_use别名为crateonly() {
+    let inline = TempDir::new("reexport-private-inline");
+    inline.write(
+        "src/lib.rs",
+        "mod ask;\nmod facade {\n    pub use crate::ask::validate as ask_validate;\n}\n",
+    );
+    inline.write("src/ask.rs", "pub fn validate() {}\n");
+    assert_eq!(
+        find(
+            &extract_crate(inline.root(), "src/lib.rs", &[]),
+            "ask_validate"
+        )
+        .visibility,
+        Visibility::CrateOnly,
+        "私有内联模块内的 `pub use … as` ⇒ crateOnly"
+    );
+
+    let file_mod = TempDir::new("reexport-private-file");
+    file_mod.write("src/lib.rs", "mod ask;\n");
+    file_mod.write("src/ask.rs", "mod inner;\npub use inner::validate as x;\n");
+    file_mod.write("src/ask/inner.rs", "pub fn validate() {}\n");
+    assert_eq!(
+        find(&extract_crate(file_mod.root(), "src/lib.rs", &[]), "x").visibility,
+        Visibility::CrateOnly,
+        "私有 `mod ask;` 不可达 ⇒ 模块内别名 crateOnly"
+    );
+
+    let dir_mod = TempDir::new("reexport-private-dir");
+    dir_mod.write("src/lib.rs", "mod op;\n");
+    dir_mod.write(
+        "src/op/mod.rs",
+        "mod inner;\npub use inner::run as run_op;\n",
+    );
+    dir_mod.write("src/op/inner.rs", "pub fn run() {}\n");
+    assert_eq!(
+        find(&extract_crate(dir_mod.root(), "src/lib.rs", &[]), "run_op").visibility,
+        Visibility::CrateOnly,
+        "私有目录模块不可达 ⇒ 模块内别名 crateOnly"
+    );
+}
+
+/// 边界（AC-1 / DD4）：`pub(crate) use … as` 不进 `use_facts`（只收 `pub` 的 use 项）
+/// ⇒ 零别名符号；同模块内 `pub use … as` 仍照常物化（同批反证）。
+#[test]
+fn pubcrate_use不登记别名() {
+    let temp = TempDir::new("reexport-pubcrate-use");
+    temp.write(
+        "src/lib.rs",
+        "mod ask;\npub(crate) use ask::validate as v;\npub use ask::validate as ask_validate;\n",
+    );
+    temp.write("src/ask.rs", "pub fn validate() {}\n");
+    let symbols = extract_crate(temp.root(), "src/lib.rs", &[]);
+    assert!(
+        symbols.iter().all(|symbol| symbol.name != "v"),
+        "`pub(crate) use` 不登记（只收 `pub`）：{:?}",
+        symbols.iter().map(|s| &s.name).collect::<Vec<_>>()
+    );
+    assert_eq!(
+        find(&symbols, "ask_validate").visibility,
+        Visibility::External,
+        "同模块的 `pub use … as` 照常物化（反证：不是整条 use 被丢）"
+    );
+}
+
+/// 边界（AC-1）：`#[cfg(test)]` 子树内的 `pub use … as` ⇒ `TestOnly`（不进实现存在性面）。
+#[test]
+fn cfg_test树内别名为testonly() {
+    let temp = TempDir::new("reexport-cfg-test-alias");
+    temp.write(
+        "src/lib.rs",
+        "pub fn f() {}\n#[cfg(test)]\nmod tests {\n    pub use super::f as g;\n}\n",
+    );
+    let symbols = extract_crate(temp.root(), "src/lib.rs", &[]);
+    let alias = find(&symbols, "g");
+    assert_eq!(
+        alias.visibility,
+        Visibility::TestOnly,
+        "`#[cfg(test)]` 子树内的别名 ⇒ testOnly"
+    );
+    assert_eq!(alias.kind, ApiSymbolKind::Function, "形态随目标");
+    assert_eq!(alias.file, "src/lib.rs", "内联 test 模块与父同文件");
+}
+
+/// 边界（AC-1 / DD3）：别名链两跳可解到目标定义；互指的环（`A as B` 与 `B as A`）
+/// 在不动点里收敛——零 panic、零无限循环、零伪造符号。
+#[test]
+fn 别名链两跳与环收敛() {
+    let chain = TempDir::new("reexport-alias-chain");
+    chain.write("src/lib.rs", "pub mod a;\npub mod b;\npub use b::g as h;\n");
+    chain.write("src/a.rs", "pub fn f() -> String {\n    String::new()\n}\n");
+    chain.write("src/b.rs", "pub use crate::a::f as g;\n");
+    let symbols = extract_crate(chain.root(), "src/lib.rs", &[]);
+    let target = find(&symbols, "f");
+    let second = find(&symbols, "h");
+    assert_eq!(
+        second.visibility,
+        Visibility::External,
+        "两跳链的末端别名仍 external"
+    );
+    assert_eq!(second.params, target.params, "链式别名解到目标定义（参数）");
+    assert_eq!(
+        second.returns, target.returns,
+        "链式别名解到目标定义（返回）"
+    );
+    assert_eq!(second.file, "src/a.rs", "链式别名指回目标定义文件");
+    assert_eq!(second.line, target.line, "链式别名指回目标定义行");
+
+    let ring = TempDir::new("reexport-alias-ring");
+    ring.write(
+        "src/lib.rs",
+        "pub mod m;\npub use m::b as a;\npub use m::a as b;\n",
+    );
+    ring.write(
+        "src/m.rs",
+        "pub use super::a as b;\npub use super::b as a;\n",
+    );
+    let ring_symbols = extract_crate(ring.root(), "src/lib.rs", &[]);
+    assert!(
+        ring_symbols.is_empty(),
+        "互指环收敛为零符号（不伪造、不死循环）：{:?}",
+        ring_symbols.iter().map(|s| &s.name).collect::<Vec<_>>()
+    );
+}
+
+/// 正向/边界（AC-1 / DD3）：路径归一五形态——`crate::` 截到 crate 根、`self::` 取当前
+/// 模块（同名双挂时当前模块优先）、`super::` 逐级上溯、前导 `::` 与裸路径先当前模块再
+/// crate 根；`super::` 越界静默跳过。
+#[test]
+fn 路径归一五形态() {
+    let temp = TempDir::new("reexport-path-normalize");
+    temp.write("src/lib.rs", "pub mod a;\npub mod c;\npub fn f() {}\n");
+    temp.write("src/a.rs", "pub fn f() {}\npub use self::f as self_f;\n");
+    temp.write("src/c.rs", "pub mod d;\npub use crate::a::f as crate_f;\n");
+    temp.write("src/c/d.rs", "pub use super::super::a::f as super_f;\n");
+    let symbols = extract_crate(temp.root(), "src/lib.rs", &[]);
+    assert_eq!(
+        find(&symbols, "self_f").file,
+        "src/a.rs",
+        "`self::` 取当前模块的 `f`（同名双挂时当前模块优先）"
+    );
+    assert_eq!(
+        find(&symbols, "crate_f").file,
+        "src/a.rs",
+        "`crate::` 截断到 crate 根 → `a::f`"
+    );
+    assert_eq!(
+        find(&symbols, "super_f").file,
+        "src/a.rs",
+        "两级 `super::` 上溯到 crate 根 → `a::f`"
+    );
+
+    let bare = TempDir::new("reexport-bare-path");
+    bare.write(
+        "src/lib.rs",
+        "pub mod a;\n#[path = \"rootf.rs\"]\npub mod root_f;\npub use root_f::f as root_alias;\n",
+    );
+    bare.write(
+        "src/a.rs",
+        "pub fn f() {}\npub use ::root_f::f as colon_f;\n",
+    );
+    bare.write("src/rootf.rs", "pub fn f() {}\n");
+    let bare_symbols = extract_crate(bare.root(), "src/lib.rs", &[]);
+    assert_eq!(
+        find(&bare_symbols, "colon_f").file,
+        "src/rootf.rs",
+        "前导 `::` 与裸路径回退 crate 根命中"
+    );
+    assert_eq!(
+        find(&bare_symbols, "root_alias").file,
+        "src/rootf.rs",
+        "裸路径先试当前模块再试 crate 根"
+    );
+
+    let overflow = TempDir::new("reexport-super-overflow");
+    overflow.write("src/lib.rs", "pub use super::f as g;\npub fn f() {}\n");
+    let overflow_symbols = extract_crate(overflow.root(), "src/lib.rs", &[]);
+    assert!(
+        overflow_symbols.iter().all(|symbol| symbol.name != "g"),
+        "`super::` 越界 ⇒ 静默跳过（零符号零 panic）：{:?}",
+        overflow_symbols.iter().map(|s| &s.name).collect::<Vec<_>>()
+    );
+    assert_eq!(overflow_symbols.len(), 1, "其余符号集不受影响（`f` 在案）");
+}
+
+/// 异常（AC-1 / DD3）：不可解析的路径静默跳过——目标模块不在模块表（`ghost::f`）、
+/// 目标名不在 exports（`ask::missing`）、跨 crate 别名（`workflow::state::RunEdgeKind`）
+/// 三形态各零符号、零 panic，其余符号集不受影响。
+#[test]
+fn 不可解析路径静默跳过() {
+    let temp = TempDir::new("reexport-unresolvable");
+    temp.write(
+        "src/lib.rs",
+        "mod ask;\npub use ghost::f as ghost_alias;\n\
+         pub use ask::missing as missing_alias;\n\
+         pub use workflow::state::RunEdgeKind as EdgeKind;\n",
+    );
+    temp.write("src/ask.rs", "pub fn validate() {}\n");
+    let symbols = extract_crate(temp.root(), "src/lib.rs", &[]);
+    let names: Vec<&str> = symbols.iter().map(|symbol| symbol.name.as_str()).collect();
+    for absent in ["ghost_alias", "missing_alias", "EdgeKind"] {
+        assert!(
+            !names.contains(&absent),
+            "不可解析路径 `{absent}` 静默跳过：{names:?}"
+        );
+    }
+    assert!(names.contains(&"validate"), "其余符号集不受影响：{names:?}");
+}
+
+/// 边界（AC-1 / DD5）：`boundaries` 命中某模块文件（不进 `modules` 表）时该模块直接声明
+/// 的自由符号进只读名字表，父的 `pub use <该模块>::validate as ask_validate;` 可解；
+/// 父导出集 MUST NOT 含该模块其它未写别名的符号。
+#[test]
+fn 边界名字表可解而不并入父导出集() {
+    let temp = TempDir::new("reexport-boundary-name-table");
+    temp.write(
+        "src/lib.rs",
+        "pub mod child;\npub use child::validate as ask_validate;\n",
+    );
+    temp.write(
+        "src/child.rs",
+        "pub fn validate() {}\npub fn other() {}\npub struct ChildType;\n",
+    );
+    let boundaries = vec!["src/child.rs".to_owned()];
+    let symbols = extract_crate(temp.root(), "src/lib.rs", &boundaries);
+    let names: Vec<&str> = symbols.iter().map(|symbol| symbol.name.as_str()).collect();
+    assert!(
+        names.contains(&"ask_validate"),
+        "边界名字表回退命中 ⇒ 别名仍物化：{names:?}"
+    );
+    assert_eq!(
+        find(&symbols, "ask_validate").visibility,
+        Visibility::External,
+        "别名可见性由父侧 `pub use` 决定"
+    );
+    for absent in ["other", "ChildType", "validate"] {
+        assert!(
+            !names.contains(&absent),
+            "边界模块的自由符号 MUST NOT 并入父导出集（`{absent}`）：{names:?}"
+        );
+    }
+}
+
+/// 正向（AC-1 / DD1）：`Collected` 三新字段的可观察面——`use_facts` 只收 `Rename` 叶
+/// （`pub use ask::validate;` 的 `Name` 叶不物化第二条同名符号）；子模块按「父路径 +
+/// ident」登记（`pub use ask::run as flow_run;` 可解即证）。
+#[test]
+fn 模块表与use事实采集的可观察面() {
+    let temp = TempDir::new("reexport-module-table");
+    temp.write(
+        "src/lib.rs",
+        "pub mod ask;\npub use ask::validate;\npub use ask::run as flow_run;\n",
+    );
+    temp.write("src/ask.rs", "pub fn validate() {}\npub fn run() {}\n");
+    let symbols = extract_crate(temp.root(), "src/lib.rs", &[]);
+    let validates = symbols
+        .iter()
+        .filter(|symbol| symbol.name == "validate")
+        .count();
+    assert_eq!(
+        validates,
+        1,
+        "`Name` 叶不产 `UseFact`（不物化第二条同名符号）：{:?}",
+        symbols.iter().map(|s| &s.name).collect::<Vec<_>>()
+    );
+    assert_eq!(
+        find(&symbols, "flow_run").visibility,
+        Visibility::External,
+        "`Rename` 叶物化（`local` = 别名）"
+    );
+}
+
+/// 正向（AC-1 / D3）：物化覆盖全部 kind——`struct` / `enum` / `trait` 别名各一条，
+/// `kind` 随目标、`name` = 别名、`owner == None`、`file` / `line` 指向定义处。
+#[test]
+fn 物化全kind() {
+    let temp = TempDir::new("reexport-all-kinds");
+    temp.write(
+        "src/lib.rs",
+        "pub mod ask;\npub use ask::AskQuestion as AskQ;\n\
+         pub use ask::Kind as K;\npub use ask::Run as R;\n",
+    );
+    temp.write(
+        "src/ask.rs",
+        "pub struct AskQuestion;\npub enum Kind {\n    A,\n}\npub trait Run {\n    fn run(&self);\n}\n",
+    );
+    let symbols = extract_crate(temp.root(), "src/lib.rs", &[]);
+    for (alias, target_name, kind) in [
+        ("AskQ", "AskQuestion", ApiSymbolKind::Type),
+        ("K", "Kind", ApiSymbolKind::Enum),
+        ("R", "Run", ApiSymbolKind::Trait),
+    ] {
+        let target = find(&symbols, target_name);
+        let alias_symbol = find(&symbols, alias);
+        assert_eq!(
+            alias_symbol.kind, kind,
+            "`{alias}` 的形态随目标 `{target_name}`"
+        );
+        assert_eq!(
+            alias_symbol.visibility,
+            Visibility::External,
+            "`{alias}` 可见性"
+        );
+        assert_eq!(alias_symbol.owner, None, "`{alias}` 是自由符号");
+        assert_eq!(alias_symbol.file, "src/ask.rs", "`{alias}` 指回定义文件");
+        assert_eq!(alias_symbol.line, target.line, "`{alias}` 指回定义行");
+    }
 }

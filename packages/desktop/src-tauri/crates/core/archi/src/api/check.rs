@@ -59,7 +59,10 @@ use crate::drift::report::{
 };
 use crate::dto::{ApiStatus, ArchiElement, EntryAbsence};
 
-use super::contract::{is_constructor, is_reexport_entry, Contract, X_CONSTRUCTOR, X_STATIC};
+use super::contract::{
+    is_constructor, is_reexport_entry, op_reexport_fragment, Contract, ExportKind, X_CONSTRUCTOR,
+    X_STATIC,
+};
 use super::extract::{self, ApiSymbol, ApiSymbolKind};
 use super::naming;
 use super::paths::{self, EntryProblem, EntryState, Language};
@@ -438,6 +441,9 @@ fn remedies(
         Language::Rust => {
             if missing_functions {
                 remedies.push("function 手写 `pub fn`（签名照抄见证行，不符即 E0308）");
+                remedies.push(
+                    "父模块可用 `pub use <mod>::<原> as <别名>;` 把子模块函数以别名纳入导出集",
+                );
             }
             if missing_classes {
                 remedies.push(
@@ -584,6 +590,7 @@ fn undeclared(
         .filter(|name| !declared.contains(*name))
         .collect();
     undeclared.sort_unstable();
+    undeclared.dedup();
     if undeclared.is_empty() {
         return None;
     }
@@ -678,11 +685,12 @@ fn ref_missing(input: &ApiCheckInput<'_>, findings: &mut Vec<ArchiApiFinding>) {
         let Some(schema) = input.schemas.get(&element.fqn) else {
             continue;
         };
-        for (name, reference) in cross_file_refs(schema) {
+        for (name, reference, op_pointer) in cross_file_refs(schema) {
             let Some(target) = reference_target(&element.fqn, &reference) else {
                 continue;
             };
-            let Some(message) = ref_problem(input, element, &name, &reference, &target) else {
+            let Some(message) = ref_problem(input, element, &name, &reference, &target, op_pointer)
+            else {
                 continue;
             };
             findings.push(finding(
@@ -700,13 +708,14 @@ fn ref_missing(input: &ApiCheckInput<'_>, findings: &mut Vec<ArchiApiFinding>) {
 /// 单条跨元素 `$ref` 的问题判定（`Some(文案)` = 一条 `apiRefMissing`；`None` = 合法）。
 ///
 /// 判序固定（先结构后资产，先身份后可达）：模型缺失 → `api = none` → 自身 → 祖先 →
-/// crate 归属 → 接口文件在盘 → 公共导出。
+/// crate 归属 → 接口文件在盘 → 公共导出（op 指针另判目标类别须 Function）。
 fn ref_problem(
     input: &ApiCheckInput<'_>,
     element: &ArchiElement,
     name: &str,
     reference: &str,
     target: &str,
+    op_pointer: bool,
 ) -> Option<String> {
     let Some(candidate) = input
         .elements
@@ -764,21 +773,33 @@ fn ref_problem(
     }
     // 跨元素 `$ref` 只许指向目标元素的**公共导出**：目标 `$defs.<名>` 必须经其
     // `properties.<名>` 导出（同名 `$ref`）；未导出的内部定义不可跨元素使用——使用方
-    // 会拿到目标语言里不可见的名字。
+    // 会拿到目标语言里不可见的名字。op 指针（`properties` 层外部指针）另判目标键类别：
+    // 只能指向 op 导出（Function）。
     let referenced = super::ref_name(reference);
+    let op_pointer = op_pointer || op_reexport_fragment(reference).is_some();
     if let Some(contract) = input
         .contracts
         .iter()
         .find(|contract| contract.fqn == target)
     {
-        if !contract.public_surface.contains_key(&referenced) {
-            return Some(format!(
-                "元素 {} 的 `$ref`（{name}）指向目标 {target} 的 `$defs.{referenced}`，但该条目\
-                 未在目标 `properties` 导出（内部定义）——跨元素使用 MUST 先导出：补 \
-                 `\"{referenced}\": {{ \"$ref\": \"#/$defs/{referenced}\" }}`，或改引公共导出\
-                 的名字",
-                element.fqn
-            ));
+        match contract.public_surface.get(&referenced) {
+            None => {
+                return Some(format!(
+                    "元素 {} 的 `$ref`（{name}）指向目标 {target} 的 `$defs.{referenced}`，但该条目\
+                     未在目标 `properties` 导出（内部定义）——跨元素使用 MUST 先导出：补 \
+                     `\"{referenced}\": {{ \"$ref\": \"#/$defs/{referenced}\" }}`，或改引公共导出\
+                     的名字",
+                    element.fqn
+                ));
+            }
+            Some(kind) if op_pointer && *kind != ExportKind::Function => {
+                return Some(format!(
+                    "元素 {} 的 `$ref`（{name}）指向 `{target}`，但目标 `{target}` 的 `{referenced}` \
+                     类别不是 Function（op 指针只能指向 op 导出）",
+                    element.fqn
+                ));
+            }
+            Some(_) => {}
         }
     }
     None
@@ -894,15 +915,29 @@ fn def_names(schema: Option<&Value>) -> Option<BTreeSet<&str>> {
 }
 
 /// schema 内的跨文件 `$ref`（引用含 `.schema.json#` 形态的条目）。
-fn cross_file_refs(schema: &Value) -> Vec<(String, String)> {
-    let mut refs: Vec<(String, String)> = Vec::new();
+///
+/// 两个落点：`$defs.<name>` 的透传条目（第三位 `op_pointer = false`）与 `properties.<k>`
+/// 的外部 `$ref`（第三位标记它是否 op 指针——[`op_reexport_fragment`] 单点判）。
+fn cross_file_refs(schema: &Value) -> Vec<(String, String, bool)> {
+    let mut refs: Vec<(String, String, bool)> = Vec::new();
     if let Some(defs) = schema.get("$defs").and_then(Value::as_object) {
         for (name, definition) in defs {
             let Some(reference) = definition.get("$ref").and_then(Value::as_str) else {
                 continue;
             };
             if reference.contains(".schema.json#") {
-                refs.push((name.clone(), reference.to_owned()));
+                refs.push((name.clone(), reference.to_owned(), false));
+            }
+        }
+    }
+    if let Some(properties) = schema.get("properties").and_then(Value::as_object) {
+        for (name, property) in properties {
+            let Some(reference) = property.get("$ref").and_then(Value::as_str) else {
+                continue;
+            };
+            if reference.contains(".schema.json#") {
+                let op_pointer = op_reexport_fragment(reference).is_some();
+                refs.push((name.clone(), reference.to_owned(), op_pointer));
             }
         }
     }

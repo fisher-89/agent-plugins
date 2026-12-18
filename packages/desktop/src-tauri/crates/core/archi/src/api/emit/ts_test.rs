@@ -3249,3 +3249,97 @@ fn class方法忽略mutates() {
         "TS MUST NOT 编码 `mutates`：\n{rendered}"
     );
 }
+
+// ---------------------------------------------------------------------------
+// op 段 reexport 分支（DD9 / AC-4）
+// ---------------------------------------------------------------------------
+
+/// 目标子元素的 op 指针（`properties.<别名>` 的外部指针）。
+fn op_pointer(from_fqn: &str, target: &str, op: &str) -> String {
+    format!(
+        "{}{}.schema.json#/properties/{op}",
+        paths::ref_relative(from_fqn, target),
+        paths::leaf_name(target)
+    )
+}
+
+/// 正向（AC-4 / DD9）：reexport op 且 `ts_specifier` 在场 ⇒
+/// `export type { <目标 op PascalCase> as <F> } from '<specifier>';`。
+#[test]
+fn render的op_reexport再导出别名() {
+    let target = "App.Backend.Infra.ArchiRuntime.Ask";
+    let reference = op_pointer(FQN, target, "validate");
+    let (contract, schema) = prepare_local(&mirrored_schema_text(
+        FQN,
+        "",
+        format!(r#""ask_validate": {{ "$ref": "{reference}" }}"#),
+    ));
+    let mut scope = empty_scope();
+    scope.modules.insert(
+        target.to_owned(),
+        ModuleRef {
+            module_path: String::new(),
+            ts_specifier: Some("./ask.i".to_owned()),
+            is_public: true,
+        },
+    );
+    let text = render(&contract, &schema, &meta(), &scope, &no_schemas());
+    assert!(
+        text.contains("export type { Validate as AskValidate } from './ask.i';"),
+        "TS 侧 op reexport 出再导出别名：\n{text}"
+    );
+    assert!(
+        text.contains(&format!("// 透传自 {target}")),
+        "再导出别名前带透传来源注释：\n{text}"
+    );
+}
+
+/// 边界（AC-4 / DD9）：同 element（`target_fqn == contract.fqn`）⇒ 既有
+/// `export type <F> = (…) => …;`；`ts_specifier` 缺失 ⇒ `// 透传自 <目标 FQN>` 一行注释
+/// （不 panic、不产半截语句）。
+#[test]
+fn render的op_reexport同element退化与specifier缺失降级() {
+    let same = op_pointer(FQN, FQN, "validate");
+    let (contract, schema) = prepare_local(&mirrored_schema_text(
+        FQN,
+        "",
+        format!(r#""ask_validate": {{ "$ref": "{same}" }}"#),
+    ));
+    let text = render(&contract, &schema, &meta(), &empty_scope(), &no_schemas());
+    assert!(
+        text.contains("export type AskValidate = () => void;"),
+        "同 element ⇒ 常规函数类型别名：\n{text}"
+    );
+
+    let target = "App.Backend.Infra.ArchiRuntime.Ask";
+    let reference = op_pointer(FQN, target, "validate");
+    let (contract, schema) = prepare_local(&mirrored_schema_text(
+        FQN,
+        "",
+        format!(r#""ask_validate": {{ "$ref": "{reference}" }}"#),
+    ));
+    let mut without_specifier = empty_scope();
+    without_specifier.modules.insert(
+        target.to_owned(),
+        ModuleRef {
+            module_path: String::new(),
+            ts_specifier: None,
+            is_public: true,
+        },
+    );
+    let text = render(
+        &contract,
+        &schema,
+        &meta(),
+        &without_specifier,
+        &no_schemas(),
+    );
+    assert!(
+        text.contains(&format!("// 透传自 {target}")),
+        "specifier 缺失 ⇒ 注释降级点名目标 FQN：\n{text}"
+    );
+    assert!(
+        !text.contains("export type AskValidate"),
+        "MUST NOT 产半截类型别名：\n{text}"
+    );
+}

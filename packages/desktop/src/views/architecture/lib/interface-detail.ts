@@ -53,8 +53,51 @@ export type InterfaceItemDetail =
       statics: NamedFunction[];
     }
   | { kind: 'function'; name: string; function: FunctionView }
+  | { kind: 'function-ref'; name: string; target: string }
   | { kind: 'type'; name: string; description: string | null; shape: TypeShape }
   | { kind: 'reexport'; name: string; target: string | null };
+
+/** 路径段归一（`.` 跳过、`..` 弹栈；越界 ⇒ `null`）。 */
+function normalizeRefPath(path: string): string | null {
+  const segments: string[] = [];
+  for (const segment of path.split('/')) {
+    if (segment === '' || segment === '.') continue;
+    if (segment === '..') {
+      if (segments.length === 0) return null;
+      segments.pop();
+      continue;
+    }
+    segments.push(segment);
+  }
+  return segments.join('/');
+}
+
+/** 目录部分（`a/b/c.json` → `a/b`；无 `/` ⇒ 空串）。 */
+function dirName(path: string): string {
+  const index = path.lastIndexOf('/');
+  return index >= 0 ? path.slice(0, index) : '';
+}
+
+/**
+ * 外部 op 指针 `$ref` → 目标 schema 路径与 op 名（纯函数、零 IO）：拆
+ * `filePart | '#/properties/<op>'`，目标路径 = `dirname(schemaPath)` + `filePart` 按
+ * `.` / `..` 归一；非 `.schema.json#/properties/<op>` 形态 ⇒ `null`。
+ */
+export function resolveRefTarget(
+  schemaPath: string,
+  reference: string,
+): { path: string; op: string } | null {
+  const marker = '.schema.json#/properties/';
+  const index = reference.indexOf(marker);
+  if (index < 0) return null;
+  const filePart = reference.slice(0, index + '.schema.json'.length);
+  const op = reference.slice(index + marker.length);
+  if (op.length === 0 || op.includes('/')) return null;
+  const base = dirName(schemaPath);
+  const path = normalizeRefPath(base === '' ? filePart : `${base}/${filePart}`);
+  if (path === null) return null;
+  return { path, op };
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -268,8 +311,13 @@ export function interfaceItemDetail(
   }
   if (kind === 'function') {
     const property = asRecord(properties[name]);
-    if (!('x-function' in property)) return null;
-    return { kind: 'function', name, function: functionView(property) };
+    if ('x-function' in property) {
+      return { kind: 'function', name, function: functionView(property) };
+    }
+    if (typeof property.$ref === 'string') {
+      return { kind: 'function-ref', name, target: property.$ref };
+    }
+    return null;
   }
   if (kind === 'type') {
     const definition = defs[name];

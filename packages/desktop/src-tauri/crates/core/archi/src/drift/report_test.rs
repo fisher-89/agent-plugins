@@ -2533,3 +2533,37 @@ fn 二十一词表并集与两ALL零改动() {
     }
     assert_eq!(DiagnosticKind::ALL.len(), 11, "结构诊断词表十一值零改动");
 }
+
+/// 修改（AC-5）：`ArchiApiFindingKind::ApiRefMissing` 的 doc 句补射程句（`properties`
+/// 层外部 op 指针 + 目标类别须 Function）；词面 `as_str`、档位 `severity`、桶、
+/// `ALL: [Self; 11]` 逐字不变。
+#[test]
+fn ApiRefMissing文档句补射程句词面零改动() {
+    let source = include_str!("report.rs");
+    let sentence = "跨模块 `$ref` 目标缺失 / 未 declared / 跨 crate / 指向祖先 / 未导出；\
+                    射程含 `properties` 层外部 op 指针且目标类别须 Function";
+    assert!(
+        source.contains(sentence),
+        "`report.rs` 的 `ApiRefMissing` doc 句含射程句（与 schema description 同文）：{sentence}"
+    );
+
+    assert_eq!(
+        ArchiApiFindingKind::ApiRefMissing.as_str(),
+        "apiRefMissing",
+        "线词逐字不变"
+    );
+    assert_eq!(
+        severity(ArchiApiFindingKind::ApiRefMissing, true),
+        ApiFindingSeverity::Error,
+        "档位不变（P1 恒 error）"
+    );
+    assert_eq!(
+        ArchiApiFindingKind::ALL.len(),
+        11,
+        "`ALL: [Self; 11]` 逐字不变"
+    );
+    assert!(
+        source.contains("pub const ALL: [ArchiApiFindingKind; 11]"),
+        "`ALL` 声明仍写死十一项（长度锚逐字不变）"
+    );
+}

@@ -10,7 +10,11 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui';
-import type { ArchiInterfaceAsset, ArchiRelation } from '@/types/generated/bindings';
+import type {
+  ArchiInterfaceAsset,
+  ArchiReexportAlias,
+  ArchiRelation,
+} from '@/types/generated/bindings';
 
 import { type SurfaceGroup, surfaceGroups, type SurfaceItem } from '../../lib/surface-items';
 import { surfaceUsage } from '../../lib/surface-usage';
@@ -69,11 +73,13 @@ function GroupSection({
   label,
   groupKey,
   items,
+  reexportedAs,
   onSelect,
 }: {
   label: string;
   groupKey: string;
   items: SurfaceItem[];
+  reexportedAs: ArchiReexportAlias[];
   onSelect: (item: SurfaceItem) => void;
 }): React.JSX.Element {
   return (
@@ -83,36 +89,54 @@ function GroupSection({
           {label} ({items.length})
         </TableHead>
       </TableRow>
-      {items.map((item) => (
-        <TableRow
-          className="cursor-pointer"
-          data-group={groupKey}
-          data-kind={item.kind}
-          data-name={item.name}
-          data-testid="archi-api-group"
-          key={item.name}
-          onClick={() => onSelect(item)}
-        >
-          <TableCell className="font-mono text-xs" data-testid="archi-api-name">
-            {item.name}
-          </TableCell>
-          <TableCell>{item.kind}</TableCell>
-          <TableCell>
-            <Badge data-testid="archi-api-deps" variant="secondary">
-              引用 {item.callers.length}
-            </Badge>
-          </TableCell>
-        </TableRow>
-      ))}
+      {items.map((item) => {
+        const alias = reexportedAs.find((candidate) => candidate.name === item.name);
+        return (
+          <TableRow
+            className="cursor-pointer"
+            data-group={groupKey}
+            data-kind={item.kind}
+            data-name={item.name}
+            data-testid="archi-api-group"
+            key={item.name}
+            onClick={() => onSelect(item)}
+          >
+            <TableCell className="font-mono text-xs" data-testid="archi-api-name">
+              {item.name}
+            </TableCell>
+            <TableCell>{item.kind}</TableCell>
+            <TableCell>
+              {item.callers.length === 0 && alias !== undefined ? (
+                <Badge data-testid="archi-api-reexport-badge" variant="secondary">
+                  再导出 → {alias.element}.{alias.alias}
+                </Badge>
+              ) : (
+                <>
+                  <Badge data-testid="archi-api-deps" variant="secondary">
+                    引用 {item.callers.length}
+                  </Badge>
+                  {alias !== undefined && (
+                    <Badge data-testid="archi-api-reexport-badge" variant="secondary">
+                      再导出 → {alias.element}.{alias.alias}
+                    </Badge>
+                  )}
+                </>
+              )}
+            </TableCell>
+          </TableRow>
+        );
+      })}
     </>
   );
 }
 
 function ApiList({
   groups,
+  reexportedAs,
   onSelect,
 }: {
   groups: SurfaceGroup[];
+  reexportedAs: ArchiReexportAlias[];
   onSelect: (item: SurfaceItem) => void;
 }): React.JSX.Element {
   return (
@@ -132,6 +156,7 @@ function ApiList({
             key={group.key}
             label={group.label}
             onSelect={onSelect}
+            reexportedAs={reexportedAs}
           />
         ))}
       </TableBody>
@@ -197,7 +222,7 @@ export function ApiPanel({
     <>
       <Shell>
         <SummaryLayer asset={asset} />
-        <ApiList groups={groups} onSelect={setSelected} />
+        <ApiList groups={groups} onSelect={setSelected} reexportedAs={asset.reexportedAs} />
       </Shell>
       <ApiItemDrawer
         fqn={fqn}
@@ -205,6 +230,7 @@ export function ApiPanel({
         item={selected}
         onClose={() => setSelected(null)}
         onFocus={onFocus}
+        reexportedAs={asset.reexportedAs}
         root={root}
         schemaPath={schemaPath}
       />

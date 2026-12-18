@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 
 import type { Channel } from '@tauri-apps/api/core';
 import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'vite-plus/test';
-import { ZodObject, ZodType, type z } from 'zod';
+import { ZodLazy, ZodObject, ZodType, type z } from 'zod';
 
 import {
   type AgentEngineKind,
@@ -11,6 +11,7 @@ import {
   type ArchiElement,
   type ArchiInterfaceAsset,
   type ArchiResolvedEntry,
+  type ArchiReexportAlias,
   type AgentPermissionMode,
   type AgentProviderProtocol,
   type AgentRunMessage,
@@ -35,6 +36,7 @@ import {
   ArchiInterfaceAssetSchema,
   ArchiModuleDetailSchema,
   ArchiResolvedEntrySchema,
+  ArchiReexportAliasSchema,
   ElementKindSchema,
   type DirNodeSchema,
   TreeEntrySchema,
@@ -859,6 +861,7 @@ function interfaceAsset(
     reexports: [],
     categories: {},
     abstract: '',
+    reexportedAs: [],
     ...overrides,
   };
 }
@@ -951,6 +954,7 @@ describe('ArchiInterfaceAsset.categories', () => {
       'reexports',
       'categories',
       'abstract',
+      'reexportedAs',
     ]);
   });
 
@@ -1015,5 +1019,133 @@ describe('sessionToolSurface：工具面单查命令的契约面', () => {
     expect(Object.keys(Reflect.get(channelArgs, 'sessionToolSurface') as object)).toEqual([]);
     expect(argsSchemas.sessionToolSurface).toBeInstanceOf(ZodObject);
     expect(resultSchemas.sessionToolSurface).toBeInstanceOf(ZodType);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 本变更：`ArchiReexportAlias` 新出线类型与 `ArchiInterfaceAsset.reexportedAs`
+// 字段（生成物观察面；AC-8）
+// ---------------------------------------------------------------------------
+
+describe('ArchiReexportAlias 与 ArchiInterfaceAsset.reexportedAs', () => {
+  it('bindings.ts 应含 ArchiReexportAlias 三字段与 reexportedAs 字段（序在 abstract 之后）', () => {
+    const source = readFileSync(resolve('src/types/generated/bindings.ts'), 'utf8');
+    const aliasStart = source.indexOf('export type ArchiReexportAlias = {');
+    expect(aliasStart).toBeGreaterThan(-1);
+    const aliasBody = source.slice(aliasStart, source.indexOf('\n};', aliasStart));
+    for (const field of ['name: string', 'element: string', 'alias: string']) {
+      expect(aliasBody, `ArchiReexportAlias 含 ${field}`).toContain(field);
+    }
+
+    const interfaceStart = source.indexOf('export type ArchiInterfaceAsset = {');
+    const interfaceBody = source.slice(interfaceStart, source.indexOf('\n};', interfaceStart));
+    expect(interfaceBody).toContain('reexportedAs: ArchiReexportAlias[]');
+    expect(interfaceBody.indexOf('reexportedAs: ArchiReexportAlias[]')).toBeGreaterThan(
+      interfaceBody.indexOf('abstract: string'),
+    );
+    for (const field of [
+      'path: string | null',
+      'present: boolean',
+      'bytes: number',
+      'ops: string[]',
+      'classes: string[]',
+      'types: string[]',
+      'reexports: string[]',
+      'abstract: string',
+    ]) {
+      expect(interfaceBody, `既有九字段逐字不变：${field}`).toContain(field);
+    }
+  });
+
+  it('类型面：schema 推导与 bindings.ts 互恰可赋值（字段必填）', () => {
+    expectTypeOf<
+      MutualAssignable<z.infer<typeof ArchiInterfaceAssetSchema>, ArchiInterfaceAsset>
+    >().toEqualTypeOf<true>();
+    expectTypeOf<
+      MutualAssignable<z.infer<typeof ArchiReexportAliasSchema>, ArchiReexportAlias>
+    >().toEqualTypeOf<true>();
+    expectTypeOf<
+      MutualAssignable<z.infer<typeof ArchiReexportAliasSchema>, { name: string; element: string }>
+    >().toEqualTypeOf<false>();
+  });
+
+  it('ArchiReexportAliasSchema 应三字段齐备且拒绝缺字段 / 多余字段 / 非 string', () => {
+    expect(Object.keys(ArchiReexportAliasSchema.shape)).toEqual(['name', 'element', 'alias']);
+    const alias = {
+      name: 'validate',
+      element: 'Backend.Core.Orchestration',
+      alias: 'ask_validate',
+    };
+    expect(ArchiReexportAliasSchema.parse(alias)).toEqual(alias);
+    for (const bad of [
+      { name: 'x', element: 'y' },
+      { ...alias, extra: 1 },
+      { ...alias, name: 1 },
+      { ...alias, alias: null },
+    ]) {
+      expect(
+        ArchiReexportAliasSchema.safeParse(bad).success,
+        `ArchiReexportAlias = ${JSON.stringify(bad)} 应被拒`,
+      ).toBe(false);
+    }
+  });
+
+  it('reexportedAs 字段面：空数组与多元素合法，缺键 / 非数组 / 元素缺字段 / 元素多余字段 / 非 string 均被拒', () => {
+    expect(ArchiInterfaceAssetSchema.parse(interfaceAsset()).reexportedAs).toEqual([]);
+    const aliases = [
+      { name: 'validate', element: 'Backend.Core.Orchestration', alias: 'ask_validate' },
+    ];
+    expect(
+      ArchiInterfaceAssetSchema.parse(interfaceAsset({ reexportedAs: aliases })).reexportedAs,
+    ).toEqual(aliases);
+
+    const withoutField: Record<string, unknown> = { ...interfaceAsset() };
+    delete withoutField.reexportedAs;
+    expect(ArchiInterfaceAssetSchema.safeParse(withoutField).success).toBe(false);
+
+    for (const bad of [
+      null,
+      {},
+      'x',
+      [{ name: 'validate' }],
+      [{ ...aliases[0]!, extra: 1 }],
+      [{ ...aliases[0]!, alias: 1 }],
+    ]) {
+      expect(
+        ArchiInterfaceAssetSchema.safeParse({ ...interfaceAsset(), reexportedAs: bad }).success,
+        `reexportedAs = ${JSON.stringify(bad)} 应被拒`,
+      ).toBe(false);
+    }
+  });
+
+  it('resultSchemas 可达链应含 reexportedAs 字段 schema', () => {
+    // `resultSchemas.archiModule` 是 `z.lazy(() => ArchiModuleDetailSchema)`：惰性包装自身
+    // 没有 `shape`，先解包再顺着 `assets` → `interface` 取字段面
+    const unwrapLazy = (schema: unknown): unknown => {
+      let current = schema;
+      while (current instanceof ZodLazy) {
+        current = current.unwrap();
+      }
+      return current;
+    };
+    const moduleDetailShape = (
+      unwrapLazy(resultSchemas.archiModule) as unknown as { shape: Record<string, unknown> }
+    ).shape;
+    const assetSetShape = (
+      moduleDetailShape.assets as unknown as { shape: Record<string, unknown> }
+    ).shape;
+    const interfaceShape = (
+      assetSetShape.interface as unknown as { shape: Record<string, unknown> }
+    ).shape;
+    expect(Object.keys(interfaceShape)).toContain('reexportedAs');
+    expect(Object.keys(interfaceShape)).toHaveLength(10);
+  });
+
+  it('既有导出面零变化：命令清单与三表键集不因新类型新增命令', () => {
+    expect(Object.keys(resultSchemas)).toEqual(Object.keys(commands));
+    expect(Object.keys(commands)).not.toContain('archiReexportAlias');
+    expect(readFileSync(resolve('src/types/generated/bindings.ts'), 'utf8')).toContain(
+      'This file has been generated by Tauri Specta',
+    );
   });
 });

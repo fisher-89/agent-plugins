@@ -4,8 +4,8 @@
 //! 文本层重复键另由 [`duplicate_keys`] 判。三闸同趟收口 ⇒ 渲染期零标识符判据；错误带 `file`
 //! 前缀与（可能的）行号——接口文件坏了要能直接改到那一处。
 //!
-//! **注记集切片 + 两个谓词是接口面分类的唯一真值来源**（[`ANNOTATION_KEYS`] / [`is_annotation_key`] /
-//! [`is_reexport_entry`]）：条目是「透传」还是「本地定义」只有一个判据，六个消费面共用，MUST NOT 另写。
+//! **注记集切片 + 三个谓词是接口面分类的唯一真值来源**（[`ANNOTATION_KEYS`] / [`is_annotation_key`] /
+//! [`is_reexport_entry`] / [`is_op_reexport`]）：条目与 `properties.<k>` 各只有一个分类判据，MUST NOT 另写。
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -45,6 +45,27 @@ pub(crate) fn is_reexport_entry(definition: &Value) -> bool {
 const CONSTRUCTOR_NAMES: [&str; 6] = ["new", "default", "build", "empty", "never", "open"];
 const CONSTRUCTOR_PREFIXES: [&str; 2] = ["from_", "with_"];
 
+/// op 指针的 fragment 前缀（`properties.<k>.$ref` 的外部 op reexport 形态固定 `<相对前缀><叶段>.schema.json#/properties/<op>`）。
+const OP_FRAGMENT: &str = "#/properties/";
+
+/// op reexport 指针判据（**唯一实现**，与 [`is_reexport_entry`] 同址）：`reference` 的文件部分以
+/// `.schema.json` 收尾、fragment 恰 `#/properties/<op>`、`<op>` 过 [`is_identifier`] ⇒ `Some(<op>)`；
+/// 本地 `#/properties/<op>` 与 `#/$defs/<名>` 都不成立。
+pub(crate) fn op_reexport_fragment(reference: &str) -> Option<&str> {
+    let (file, op) = reference.split_once(OP_FRAGMENT)?;
+    (file.ends_with(super::SCHEMA_FILE_SUFFIX) && is_identifier(op)).then_some(op)
+}
+
+/// op reexport 形态判据（**唯一实现**）：含 `$ref` 且其余键零个、其串过 [`op_reexport_fragment`]。
+pub(crate) fn is_op_reexport(property: &Value) -> bool {
+    let Some(object) = property.as_object() else {
+        return false;
+    };
+    let only_ref = object.contains_key("$ref") && object.keys().all(|key| key == "$ref");
+    let reference = object.get("$ref").and_then(Value::as_str);
+    only_ref && reference.is_some_and(|reference| op_reexport_fragment(reference).is_some())
+}
+
 /// 一份接口定义的内存投影（手写真相的读面形态）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Contract {
@@ -66,6 +87,8 @@ pub struct Contract {
     pub types: Map<String, Value>,
     /// 透传清单（**透传条目**且目标可反查：键 = 导出名、值 = 同 crate 目标元素 FQN）
     pub reexports: Map<String, Value>,
+    /// op reexport 清单（键 = 别名键、值 = 目标元素 FQN 与目标 op；`properties.<k>` 外部 op 指针的投影）
+    pub op_reexports: BTreeMap<String, OpReexport>,
 }
 
 /// 导出面的类别（统一导出模型：`properties` 的键只有三种落点）。
@@ -83,15 +106,26 @@ pub enum ExportKind {
     Type,
 }
 
-/// 一个操作 + 其签名（`properties.<op>.x-function` 解包后的值）。
+/// 一个操作 + 其签名（`properties.<op>.x-function` 解包后的值）；op reexport 键无 `x-function`，`signature` 恒 `{}`、`reexport` 记目标。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ContractOp {
     /// 操作 id（`properties` 的键）
     pub id: String,
     /// 声明行（schema 无行号 ⇒ 恒 `0`，即「位置未知」口径）
     pub line: u32,
-    /// `x-function` 解包后的原文（不含 `description`）
+    /// `x-function` 解包后的原文（不含 `description`）；op reexport 键恒为 `{}`
     pub signature: Value,
+    /// op reexport 目标（非 reexport op 为 `null`）
+    pub reexport: Option<OpReexport>,
+}
+
+/// op reexport 的目标：目标元素 FQN + 目标 op 名（`properties.<k>` 外部 op 指针 `#/properties/<op>` 的投影）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OpReexport {
+    /// 目标元素 FQN（op 指针文件部分经 `ref_target` 反查）
+    pub target_fqn: String,
+    /// 目标 op 名（fragment `#/properties/<op>` 的 `<op>`）
+    pub op: String,
 }
 
 impl Contract {
@@ -107,6 +141,7 @@ impl Contract {
         let mut ops: Vec<ContractOp> = Vec::new();
         let mut classes: Map<String, Value> = Map::new();
         let mut public_surface: BTreeMap<String, ExportKind> = BTreeMap::new();
+        let mut op_reexports: BTreeMap<String, OpReexport> = BTreeMap::new();
         let defs_table = schema.get("$defs").and_then(Value::as_object);
         let declared = schema.get("properties").and_then(Value::as_object);
         for (id, property) in declared.into_iter().flatten() {
@@ -119,6 +154,7 @@ impl Contract {
                     id: id.clone(),
                     line: 0,
                     signature,
+                    reexport: None,
                 });
                 public_surface.insert(id.clone(), ExportKind::Function);
                 continue;
@@ -128,21 +164,38 @@ impl Contract {
                 public_surface.insert(id.clone(), ExportKind::Class);
                 continue;
             }
-            // `$ref` 导出：类别由 `$defs` 目标决定（形态闸 ⑤ 已保证本地引用且目标存在）
-            let Some(target) = property
-                .get("$ref")
-                .and_then(Value::as_str)
-                .and_then(|reference| reference.strip_prefix(super::DEFS_FRAGMENT))
-                .and_then(|name| defs_table.and_then(|defs| defs.get(name)))
-            else {
+            let Some(reference) = property.get("$ref").and_then(Value::as_str) else {
                 continue;
             };
-            let kind = if is_class_definition(target) {
-                ExportKind::Class
-            } else {
-                ExportKind::Type
-            };
-            public_surface.insert(id.clone(), kind);
+            // 本地 `$ref` 导出：类别由 `$defs` 目标决定（形态闸 ⑤ 已保证目标存在）
+            if let Some(name) = reference.strip_prefix(super::DEFS_FRAGMENT) {
+                let Some(target) = defs_table.and_then(|defs| defs.get(name)) else {
+                    continue;
+                };
+                let kind = if is_class_definition(target) {
+                    ExportKind::Class
+                } else {
+                    ExportKind::Type
+                };
+                public_surface.insert(id.clone(), kind);
+                continue;
+            }
+            // op reexport：外部 op 指针 → 目标元素 FQN + 目标 op（反查不出 → 同透传跳过）
+            let op = op_reexport_fragment(reference).filter(|_| is_op_reexport(property));
+            if let (Some(op), Some(target_fqn)) = (op, super::reexport_target(fqn, reference)) {
+                let reexport = OpReexport {
+                    target_fqn,
+                    op: op.to_owned(),
+                };
+                op_reexports.insert(id.clone(), reexport.clone());
+                public_surface.insert(id.clone(), ExportKind::Function);
+                ops.push(ContractOp {
+                    id: id.clone(),
+                    line: 0,
+                    signature: Value::Object(Map::new()),
+                    reexport: Some(reexport),
+                });
+            }
         }
         let mut types: Map<String, Value> = Map::new();
         let mut reexports: Map<String, Value> = Map::new();
@@ -177,6 +230,7 @@ impl Contract {
             public_classes,
             types,
             reexports,
+            op_reexports,
         }
     }
 }
@@ -303,12 +357,8 @@ pub fn verify(contract: &Contract, schema: &Value) -> Result<(), ApiError> {
         let Some(object) = definition.as_object() else {
             continue;
         };
-        let fields: Vec<(&String, &Value)> = definition
-            .get("properties")
-            .and_then(Value::as_object)
-            .into_iter()
-            .flatten()
-            .collect();
+        let properties = definition.get("properties").and_then(Value::as_object);
+        let fields: Vec<(&String, &Value)> = properties.into_iter().flatten().collect();
         for (field, property) in &fields {
             if property.get(X_FUNCTION).is_none() && !is_identifier(field) {
                 let pointer = format!("properties.{name}.properties.{field}");
@@ -366,27 +416,20 @@ fn methods_of(definition: &Value) -> Vec<(String, &Value)> {
     let mut methods: Vec<(String, &Value)> = fields
         .into_iter()
         .flatten()
-        .filter_map(|(method, property)| {
-            let function = property.get(X_FUNCTION)?;
-            Some((method.clone(), function))
-        })
+        .filter_map(|(method, property)| Some((method.clone(), property.get(X_FUNCTION)?)))
         .collect();
-    if definition.get("x-class").and_then(Value::as_bool) != Some(true) {
+    if !is_class_definition(definition) {
         return methods;
     }
-    let constructor = definition
-        .get(X_CONSTRUCTOR)
-        .and_then(Value::as_object)
-        .and_then(|constructor| constructor.get(X_FUNCTION));
-    if let Some(function) = constructor {
+    let constructor = definition.get(X_CONSTRUCTOR).and_then(Value::as_object);
+    if let Some(function) = constructor.and_then(|constructor| constructor.get(X_FUNCTION)) {
         methods.push(("new".to_owned(), function));
     }
     let statics = definition.get(X_STATIC).and_then(Value::as_object);
     for (member, value) in statics.into_iter().flatten() {
-        let Some(function) = value.get(X_FUNCTION) else {
-            continue;
-        };
-        methods.push((member.clone(), function));
+        if let Some(function) = value.get(X_FUNCTION) {
+            methods.push((member.clone(), function));
+        }
     }
     methods
 }
@@ -469,37 +512,7 @@ fn verify_x_function_positions(contract: &Contract, schema: &Value) -> Result<()
         let Some(object) = definition.as_object() else {
             continue;
         };
-        for (key, value) in object {
-            if key == "properties" {
-                if let Some(fields) = value.as_object() {
-                    for (field, property) in fields {
-                        let pointer = format!("{pointer}.properties.{field}");
-                        scan_x_function(property, &pointer, true, contract)?;
-                    }
-                    continue;
-                }
-            }
-            if key == X_CONSTRUCTOR {
-                if value.is_object() {
-                    scan_x_function(value, &format!("{pointer}.{key}"), true, contract)?;
-                }
-                continue;
-            }
-            if key == X_STATIC {
-                if let Some(members) = value.as_object() {
-                    for (member, member_value) in members {
-                        scan_x_function(
-                            member_value,
-                            &format!("{pointer}.{X_STATIC}.{member}"),
-                            true,
-                            contract,
-                        )?;
-                    }
-                }
-                continue;
-            }
-            scan_x_function(value, &format!("{pointer}.{key}"), false, contract)?;
-        }
+        scan_entry(contract, &pointer, object)?;
     }
     for (name, definition) in defs(schema) {
         let pointer = format!("$defs.{name}");
@@ -511,41 +524,52 @@ fn verify_x_function_positions(contract: &Contract, schema: &Value) -> Result<()
         if object.contains_key(X_FUNCTION) {
             return Err(x_function_position_error(contract, &pointer));
         }
-        let class = object.get("x-class").and_then(Value::as_bool) == Some(true);
-        for (key, value) in object {
-            if key == "properties" {
-                if let Some(fields) = value.as_object() {
-                    for (field, property) in fields {
-                        let pointer = format!("{pointer}.properties.{field}");
-                        scan_x_function(property, &pointer, true, contract)?;
-                    }
-                    continue;
-                }
-            }
-            if !class && (key == X_CONSTRUCTOR || key == X_STATIC) {
-                // 非类条目的新键落点归 `verify_defs` 的全文档单趟判：此处整条跳过，
-                // 否则 `x-function` 落点错会抢先于「只有 `x-class` 条目可声明」的文案
-                continue;
-            }
-            if class && key == X_CONSTRUCTOR {
-                // 形态（非对象 / 缺 `x-function`）由 `verify_defs` 判，本函数只判位置
-                if value.is_object() {
-                    let pointer = format!("{pointer}.{X_CONSTRUCTOR}");
-                    scan_x_function(value, &pointer, true, contract)?;
+        scan_entry(contract, &pointer, object)?;
+    }
+    Ok(())
+}
+
+/// 一个条目（`properties.<K>` 顶层 class / `$defs.<名>`）的落点闸主体：`properties` 的字段值与
+/// `x-class` 条目的 `x-constructor` / `x-static` 是合法落点，其余键按非法位全树扫。
+fn scan_entry(
+    contract: &Contract,
+    pointer: &str,
+    object: &Map<String, Value>,
+) -> Result<(), ApiError> {
+    let class = object.get("x-class").and_then(Value::as_bool) == Some(true);
+    for (key, value) in object {
+        if key == "properties" {
+            if let Some(fields) = value.as_object() {
+                for (field, property) in fields {
+                    let pointer = format!("{pointer}.properties.{field}");
+                    scan_x_function(property, &pointer, true, contract)?;
                 }
                 continue;
             }
-            if class && key == X_STATIC {
-                if let Some(members) = value.as_object() {
-                    for (member, member_value) in members {
-                        let pointer = format!("{pointer}.{X_STATIC}.{member}");
-                        scan_x_function(member_value, &pointer, true, contract)?;
-                    }
-                }
-                continue;
-            }
-            scan_x_function(value, &format!("{pointer}.{key}"), false, contract)?;
         }
+        if !class && (key == X_CONSTRUCTOR || key == X_STATIC) {
+            // 非类条目的新键落点归 `verify_defs` 的全文档单趟判：此处整条跳过，
+            // 否则 `x-function` 落点错会抢先于「只有 `x-class` 条目可声明」的文案
+            continue;
+        }
+        if class && key == X_CONSTRUCTOR {
+            // 形态（非对象 / 缺 `x-function`）由 `verify_defs` 判，本函数只判位置
+            if value.is_object() {
+                let pointer = format!("{pointer}.{X_CONSTRUCTOR}");
+                scan_x_function(value, &pointer, true, contract)?;
+            }
+            continue;
+        }
+        if class && key == X_STATIC {
+            if let Some(members) = value.as_object() {
+                for (member, member_value) in members {
+                    let pointer = format!("{pointer}.{X_STATIC}.{member}");
+                    scan_x_function(member_value, &pointer, true, contract)?;
+                }
+            }
+            continue;
+        }
+        scan_x_function(value, &format!("{pointer}.{key}"), false, contract)?;
     }
     Ok(())
 }

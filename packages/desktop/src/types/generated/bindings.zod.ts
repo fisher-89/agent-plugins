@@ -953,6 +953,7 @@ export const ArchiInterfaceAssetSchema = z.strictObject({
 	get reexports() { return z.array(z.string()); },
 	get categories() { return z.record(z.string(), z.number()); },
 	get abstract() { return z.string(); },
+	get reexportedAs() { return z.array(ArchiReexportAliasSchema); },
 });
 
 export const ArchiMatchedElementSchema = z.strictObject({
@@ -971,6 +972,12 @@ export const ArchiModuleDetailSchema = z.strictObject({
 	get fileHash() { return z.string(); },
 	get assets() { return ArchiAssetSetSchema; },
 	get reading() { return z.string(); },
+});
+
+export const ArchiReexportAliasSchema = z.strictObject({
+	get name() { return z.string(); },
+	get element() { return z.string(); },
+	get alias() { return z.string(); },
 });
 
 export const ArchiRelationSchema = z.strictObject({

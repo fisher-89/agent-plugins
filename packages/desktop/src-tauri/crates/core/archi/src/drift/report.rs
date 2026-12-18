@@ -390,7 +390,7 @@ pub enum ArchiApiFindingKind {
     ApiUnexpected,
     /// 父 `$defs` 与子元素 `$defs` 类型名交集非空
     ApiShadowing,
-    /// 跨模块 `$ref` 目标缺失 / 未 declared / 跨 crate / 指向祖先 / 未导出
+    /// 跨模块 `$ref` 目标缺失 / 未 declared / 跨 crate / 指向祖先 / 未导出；射程含 `properties` 层外部 op 指针且目标类别须 Function
     ApiRefMissing,
     /// 嵌套元素父子分属不同 crate
     ApiNestedCrossCrate,

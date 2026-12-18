@@ -4847,3 +4847,354 @@ fn 建目录锚唯一且位于保护闸与写盘之间() {
         "`sdk/atomic.rs` 零建目录（父目录缺失即 Err 零改动）"
     );
 }
+
+// ---------------------------------------------------------------------------
+// `archi_detail` 读面增量：`interface.ops` 扩面与 `reexportedAs`（DD11 / AC-6）
+// ---------------------------------------------------------------------------
+
+/// 父链再导出夹具根：`App.Core.Orchestration` 的接口定义里 `properties.ask_validate`
+/// 指向子元素 `App.Core.Orchestration.Ask` 的 op `validate`。
+fn reexport_root(tag: &str) -> tempfile::TempDir {
+    let dir = tempdir(tag);
+    write_model(
+        dir.path(),
+        "01-reexport.toml",
+        concat!(
+            "[element.\"App\"]\nkind = \"package\"\n\n",
+            "[element.\"App.Core\"]\nkind = \"package\"\n\n",
+            "[element.\"App.Core.Orchestration\"]\nkind = \"module\"\npath = [\"src/orchestration/\"]\n\n",
+            "[element.\"App.Core.Orchestration.Ask\"]\nkind = \"module\"\npath = [\"src/orchestration/ask/\"]\n",
+        ),
+    );
+    write_file(
+        dir.path(),
+        "src/orchestration/src/lib.rs",
+        "pub fn f() {}\n",
+    );
+    write_file(
+        dir.path(),
+        "src/orchestration/ask/src/lib.rs",
+        "pub fn g() {}\n",
+    );
+    write_file(
+        dir.path(),
+        ".dev-team/architecture/models/App/Core/Orchestration.schema.json",
+        concat!(
+            "{\n",
+            "  \"$id\": \"App.Core.Orchestration.schema.json\",\n",
+            "  \"title\": \"App.Core.Orchestration\",\n",
+            "  \"$defs\": {},\n",
+            "  \"properties\": {\n",
+            "    \"ask_validate\": { \"$ref\": \"./Orchestration/Ask.schema.json#/properties/validate\" }\n",
+            "  }\n",
+            "}\n",
+        ),
+    );
+    // 子元素自身的接口定义也在盘：`present = false` 时 `reexportedAs` 按 DD11 恒空数组，
+    // 正例因此必须先让被查询元素的接口文件在盘
+    write_file(
+        dir.path(),
+        ".dev-team/architecture/models/App/Core/Orchestration/Ask.schema.json",
+        concat!(
+            "{\n",
+            "  \"$id\": \"App.Core.Orchestration.Ask.schema.json\",\n",
+            "  \"title\": \"App.Core.Orchestration.Ask\",\n",
+            "  \"$defs\": { \"AskQuestion\": { \"type\": \"object\", \"properties\": {} } },\n",
+            "  \"properties\": {\n",
+            "    \"validate\": { \"x-function\": { \"params\": [], \"returns\": { \"type\": \"string\" } } },\n",
+            "    \"AskQuestion\": { \"$ref\": \"#/$defs/AskQuestion\" }\n",
+            "  }\n",
+            "}\n",
+        ),
+    );
+    dir
+}
+
+/// 子元素接口文件不在盘的夹具根：模型与父元素 schema 在盘，子元素
+/// `App.Core.Orchestration.Ask` 的 `.schema.json` 缺席（`present = false` 形态）。
+fn reexport_root_without_child_schema(tag: &str) -> tempfile::TempDir {
+    let dir = tempdir(tag);
+    write_model(
+        dir.path(),
+        "01-reexport.toml",
+        concat!(
+            "[element.\"App\"]\nkind = \"package\"\n\n",
+            "[element.\"App.Core\"]\nkind = \"package\"\n\n",
+            "[element.\"App.Core.Orchestration\"]\nkind = \"module\"\npath = [\"src/orchestration/\"]\n\n",
+            "[element.\"App.Core.Orchestration.Ask\"]\nkind = \"module\"\npath = [\"src/orchestration/ask/\"]\n",
+        ),
+    );
+    write_file(
+        dir.path(),
+        "src/orchestration/src/lib.rs",
+        "pub fn f() {}\n",
+    );
+    write_file(
+        dir.path(),
+        "src/orchestration/ask/src/lib.rs",
+        "pub fn g() {}\n",
+    );
+    write_file(
+        dir.path(),
+        ".dev-team/architecture/models/App/Core/Orchestration.schema.json",
+        concat!(
+            "{\n",
+            "  \"$id\": \"App.Core.Orchestration.schema.json\",\n",
+            "  \"title\": \"App.Core.Orchestration\",\n",
+            "  \"$defs\": {},\n",
+            "  \"properties\": {\n",
+            "    \"ask_validate\": { \"$ref\": \"./Orchestration/Ask.schema.json#/properties/validate\" }\n",
+            "  }\n",
+            "}\n",
+        ),
+    );
+    dir
+}
+
+/// 正向（AC-6）：`archi_detail` 响应 `assets.interface.ops` 含 op reexport 键——与
+/// `x-function` 键同列；`classes` / `types` / `reexports` / `categories` 逐字不变。
+#[tokio::test]
+async fn archi_detail的interface_ops含op_reexport键() {
+    let dir = assets_root("detail-ops-reexport");
+    write_file(
+        dir.path(),
+        ".dev-team/architecture/models/App/Auth.schema.json",
+        concat!(
+            "{\n",
+            "  \"$id\": \"App.Auth.schema.json\",\n",
+            "  \"title\": \"App.Auth\",\n",
+            "  \"$defs\": { \"Local\": { \"type\": \"object\", \"properties\": {} } },\n",
+            "  \"properties\": {\n",
+            "    \"parse\": { \"x-function\": { \"params\": [], \"returns\": { \"type\": \"string\" } } },\n",
+            "    \"ask_validate\": { \"$ref\": \"./Orchestration/Ask.schema.json#/properties/validate\" },\n",
+            "    \"Local\": { \"$ref\": \"#/$defs/Local\" }\n",
+            "  }\n",
+            "}\n",
+        ),
+    );
+    let context = ArchiContext::new(dir.path().to_path_buf());
+    let payload = execute_json(
+        &context,
+        ARCHI_DETAIL_TOOL,
+        json!({ "element": "App.Auth" }),
+    )
+    .await;
+
+    let interface = &payload["assets"]["interface"];
+    let ops = interface["ops"].as_array().expect("`ops` 为数组");
+    let names: Vec<&str> = ops.iter().filter_map(Value::as_str).collect();
+    assert!(
+        names.contains(&"parse") && names.contains(&"ask_validate"),
+        "op reexport 键与 `x-function` 键同列：{names:?}"
+    );
+    assert_eq!(interface["types"], json!(["Local"]), "`types` 逐字不变");
+    assert_eq!(interface["classes"], json!([]), "`classes` 逐字不变");
+    assert_eq!(interface["reexports"], json!([]), "`reexports` 逐字不变");
+    assert_eq!(
+        interface["categories"],
+        json!({ "object": 1 }),
+        "`categories` 逐字不变：{interface}"
+    );
+}
+
+/// 正向（AC-6 / DD10）：`assets.interface.reexportedAs` 一跳父链——子元素详情的别名由
+/// 祖先 schema 的 op 指针给（`{ name, element, alias }`）。
+#[tokio::test]
+async fn archi_detail的reexportedAs一跳父链() {
+    let dir = reexport_root("detail-reexported");
+    let context = ArchiContext::new(dir.path().to_path_buf());
+    let payload = execute_json(
+        &context,
+        ARCHI_DETAIL_TOOL,
+        json!({ "element": "App.Core.Orchestration.Ask" }),
+    )
+    .await;
+    assert_eq!(
+        payload["assets"]["interface"]["reexportedAs"],
+        json!([{
+            "name": "validate",
+            "element": "App.Core.Orchestration",
+            "alias": "ask_validate",
+        }]),
+        "祖先 op 指针一跳别名进 `reexportedAs`：{payload}"
+    );
+}
+
+/// 边界（AC-6）：`reexportedAs` 空数组三形态——祖先自身无再导出 ⇒ `[]`；父 schema 缺席
+/// ⇒ `[]`（零报错）；`interface.present = false` ⇒ `[]`（字段不省略、不出 `null`）。
+#[tokio::test]
+async fn archi_detail的reexportedAs空数组三形态() {
+    // ① 祖先自身无祖先再导出
+    let dir = reexport_root("detail-reexported-empty");
+    let context = ArchiContext::new(dir.path().to_path_buf());
+    let payload = execute_json(
+        &context,
+        ARCHI_DETAIL_TOOL,
+        json!({ "element": "App.Core.Orchestration" }),
+    )
+    .await;
+    assert_eq!(
+        payload["assets"]["interface"]["reexportedAs"],
+        json!([]),
+        "无祖先再导出 ⇒ 空数组"
+    );
+
+    // ② 父 schema 缺席（子元素在盘、父 schema 无文件）
+    let absent = tempdir("detail-reexported-absent-parent");
+    write_model(
+        absent.path(),
+        "01-reexport.toml",
+        concat!(
+            "[element.\"App\"]\nkind = \"package\"\n\n",
+            "[element.\"App.Core\"]\nkind = \"package\"\n\n",
+            "[element.\"App.Core.Orchestration\"]\nkind = \"module\"\npath = [\"src/orchestration/\"]\n\n",
+            "[element.\"App.Core.Orchestration.Ask\"]\nkind = \"module\"\npath = [\"src/orchestration/ask/\"]\n",
+        ),
+    );
+    write_file(
+        absent.path(),
+        "src/orchestration/src/lib.rs",
+        "pub fn f() {}\n",
+    );
+    write_file(
+        absent.path(),
+        "src/orchestration/ask/src/lib.rs",
+        "pub fn g() {}\n",
+    );
+    let context = ArchiContext::new(absent.path().to_path_buf());
+    let payload = execute_json(
+        &context,
+        ARCHI_DETAIL_TOOL,
+        json!({ "element": "App.Core.Orchestration.Ask" }),
+    )
+    .await;
+    assert_eq!(
+        payload["assets"]["interface"]["reexportedAs"],
+        json!([]),
+        "父 schema 缺席 ⇒ 空数组（零报错）"
+    );
+
+    // ③ `interface.present = false`（本元素接口文件不在盘）
+    let no_schema = reexport_root_without_child_schema("detail-reexported-no-schema");
+    let context = ArchiContext::new(no_schema.path().to_path_buf());
+    let payload = execute_json(
+        &context,
+        ARCHI_DETAIL_TOOL,
+        json!({ "element": "App.Core.Orchestration.Ask" }),
+    )
+    .await;
+    assert_eq!(
+        payload["assets"]["interface"]["present"],
+        json!(false),
+        "子元素接口不在盘"
+    );
+    assert_eq!(
+        payload["assets"]["interface"]["reexportedAs"],
+        json!([]),
+        "`present = false` ⇒ 空数组（字段不省略、不出 `null`）"
+    );
+}
+
+/// 边界（AC-6 / DD10）：`$defs` 类型透传与 op 指针同表命中；同 crate 非祖先兄弟再导出
+/// 零命中（父链外，已知边界）。
+#[tokio::test]
+async fn archi_detail的reexportedAs含defs透传且兄弟零命中() {
+    let dir = reexport_root("detail-reexported-defs");
+    write_file(
+        dir.path(),
+        ".dev-team/architecture/models/App/Core/Orchestration.schema.json",
+        concat!(
+            "{\n",
+            "  \"$id\": \"App.Core.Orchestration.schema.json\",\n",
+            "  \"title\": \"App.Core.Orchestration\",\n",
+            "  \"$defs\": {\n",
+            "    \"Y\": { \"$ref\": \"./Orchestration/Ask.schema.json#/$defs/Y\" }\n",
+            "  },\n",
+            "  \"properties\": {\n",
+            "    \"Y\": { \"$ref\": \"#/$defs/Y\" }\n",
+            "  }\n",
+            "}\n",
+        ),
+    );
+    let context = ArchiContext::new(dir.path().to_path_buf());
+    let payload = execute_json(
+        &context,
+        ARCHI_DETAIL_TOOL,
+        json!({ "element": "App.Core.Orchestration.Ask" }),
+    )
+    .await;
+    assert_eq!(
+        payload["assets"]["interface"]["reexportedAs"],
+        json!([{
+            "name": "Y",
+            "element": "App.Core.Orchestration",
+            "alias": "Y",
+        }]),
+        "`$defs` 纯透传条目与 op 指针同表命中：{payload}"
+    );
+
+    // 兄弟再导出：父链外（非祖先）⇒ 零命中
+    let sibling = tempdir("detail-reexported-sibling");
+    write_model(
+        sibling.path(),
+        "01-reexport.toml",
+        concat!(
+            "[element.\"App\"]\nkind = \"package\"\n\n",
+            "[element.\"App.Core\"]\nkind = \"package\"\n\n",
+            "[element.\"App.Core.Orchestration\"]\nkind = \"module\"\npath = [\"src/orchestration/\"]\n\n",
+            "[element.\"App.Core.Orchestration.Ask\"]\nkind = \"module\"\npath = [\"src/orchestration/ask/\"]\n\n",
+            "[element.\"App.Core.Sibling\"]\nkind = \"module\"\npath = [\"src/sibling/\"]\n",
+        ),
+    );
+    write_file(
+        sibling.path(),
+        "src/orchestration/src/lib.rs",
+        "pub fn f() {}\n",
+    );
+    write_file(
+        sibling.path(),
+        "src/orchestration/ask/src/lib.rs",
+        "pub fn g() {}\n",
+    );
+    write_file(sibling.path(), "src/sibling/src/lib.rs", "pub fn h() {}\n");
+    write_file(
+        sibling.path(),
+        ".dev-team/architecture/models/App/Core/Orchestration/Ask.schema.json",
+        concat!(
+            "{\n",
+            "  \"$id\": \"App.Core.Orchestration.Ask.schema.json\",\n",
+            "  \"title\": \"App.Core.Orchestration.Ask\",\n",
+            "  \"$defs\": {},\n",
+            "  \"properties\": {\n",
+            "    \"validate\": { \"x-function\": { \"params\": [], \"returns\": { \"type\": \"string\" } } }\n",
+            "  }\n",
+            "}\n",
+        ),
+    );
+    write_file(
+        sibling.path(),
+        ".dev-team/architecture/models/App/Core/Sibling.schema.json",
+        concat!(
+            "{\n",
+            "  \"$id\": \"App.Core.Sibling.schema.json\",\n",
+            "  \"title\": \"App.Core.Sibling\",\n",
+            "  \"$defs\": {},\n",
+            "  \"properties\": {\n",
+            "    \"ask_validate\": { \"$ref\": \"../Orchestration/Ask.schema.json#/properties/validate\" }\n",
+            "  }\n",
+            "}\n",
+        ),
+    );
+    let context = ArchiContext::new(sibling.path().to_path_buf());
+    let payload = execute_json(
+        &context,
+        ARCHI_DETAIL_TOOL,
+        json!({ "element": "App.Core.Orchestration.Ask" }),
+    )
+    .await;
+    assert_eq!(
+        payload["assets"]["interface"]["reexportedAs"],
+        json!([]),
+        "兄弟元素不在父链上 ⇒ 零命中：{payload}"
+    );
+}

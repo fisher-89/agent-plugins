@@ -362,6 +362,7 @@ const DTO_TYPES: &[&str] = &[
     "ArchiInterfaceAsset",
     "ArchiMatchedElement",
     "ArchiModuleDetail",
+    "ArchiReexportAlias",
     "ArchiRelation",
     "ArchiRelationDetail",
     "ArchiScanReport",
@@ -1368,8 +1369,9 @@ fn command清单补录_app_environment后38条且既有锚点与在册命令保�
 fn dto类型清单零补录_条目数与首尾锚持衡() {
     assert_eq!(
         DTO_TYPES.len(),
-        120,
-        "清单 115 → 123 → 124 → 121 → 120：gate 类型下线、`ArchiSuppressVia` 退役"
+        121,
+        "清单 115 → 123 → 124 → 121 → 120 → 121：gate 类型下线、`ArchiSuppressVia` 退役；\
+         `ArchiReexportAlias` 补录"
     );
     assert_eq!(DTO_TYPES.first(), Some(&"ActivePhase"), "首锚持衡");
     assert_eq!(
@@ -2026,7 +2028,7 @@ const ARCHI_COMMANDS: [(&str, &str); 8] = [
 ];
 
 /// 架构域出线类型名（`Archi*` 投影 + 五组封闭词汇）。
-const ARCHI_DTO_TYPES: [&str; 25] = [
+const ARCHI_DTO_TYPES: [&str; 26] = [
     "ArchiApiCheck",
     "ArchiApiMeta",
     "ArchiApiWriteOutcome",
@@ -2043,6 +2045,7 @@ const ARCHI_DTO_TYPES: [&str; 25] = [
     "ArchiGraph",
     "ArchiInterfaceAsset",
     "ArchiModuleDetail",
+    "ArchiReexportAlias",
     "ArchiRelation",
     "ArchiRelationDetail",
     "ArchiTopologyAsset",
@@ -2300,9 +2303,10 @@ fn archi三资产四类型逐名出线() {
             "types",
             "reexports",
             "categories",
-            "abstract"
+            "abstract",
+            "reexportedAs"
         ],
-        "接口面九键（`classes` 插在 `ops` 与 `types` 之间）：\n{interface}"
+        "接口面十键（`classes` 插在 `ops` 与 `types` 之间；`reexportedAs` 收尾）：\n{interface}"
     );
     let doc = type_section(&content, "ArchiDocAsset");
     assert_eq!(
@@ -5651,6 +5655,100 @@ fn bindings产物_session_tool_info篡改三形态被断言抓且指认() {
         "删整段的副本应被抓且指认，实际文案 {text:?}"
     );
 
+    // 重导出恢复权威内容且幂等（既有 `bindings产物确定性_连续两次导出逐字节相等` 同判）
+    let restored = String::from_utf8(authoritative_snapshot()).expect("产物为 UTF-8 文本");
+    assert_eq!(
+        restored, content,
+        "重导出后 bindings.ts 恢复为权威内容（零手改残留）"
+    );
+}
+
+/// 修改（AC-8 · 清单守卫）：`ArchiReexportAlias` 在两份清单里按**字典序插入**
+/// （`ArchiModuleDetail` 与 `ArchiRelation` 之间，非尾部追加）；`ARCHI_DTO_TYPES` 定长
+/// 声明 26 且既有条目零位移。
+#[test]
+fn ReexportAlias在两份清单中字典序插入() {
+    let dto: Vec<&str> = DTO_TYPES.to_vec();
+    let archi: Vec<&str> = ARCHI_DTO_TYPES.to_vec();
+    for (label, list) in [("DTO_TYPES", dto), ("ARCHI_DTO_TYPES", archi)] {
+        let position = list
+            .iter()
+            .position(|entry| *entry == "ArchiReexportAlias")
+            .unwrap_or_else(|| panic!("{label} 必须含 `ArchiReexportAlias`"));
+        let module = list
+            .iter()
+            .position(|entry| *entry == "ArchiModuleDetail")
+            .unwrap_or_else(|| panic!("{label} 必须含 `ArchiModuleDetail`"));
+        let relation = list
+            .iter()
+            .position(|entry| *entry == "ArchiRelation")
+            .unwrap_or_else(|| panic!("{label} 必须含 `ArchiRelation`"));
+        assert_eq!(
+            position,
+            module + 1,
+            "{label}: `ArchiReexportAlias` 紧接 `ArchiModuleDetail`（字典序插入，非尾部追加）"
+        );
+        assert_eq!(
+            relation,
+            position + 1,
+            "{label}: `ArchiReexportAlias` 之后紧接 `ArchiRelation`（既有条目零位移）"
+        );
+        assert!(position + 1 < list.len(), "{label}: 插入点在表内（非尾部）");
+    }
+    assert_eq!(ARCHI_DTO_TYPES.len(), 26, "`ARCHI_DTO_TYPES` 定长 26（+1）");
+    assert_eq!(
+        ARCHI_DTO_TYPES
+            .iter()
+            .position(|entry| *entry == "ArchiRelationDetail"),
+        ARCHI_DTO_TYPES
+            .iter()
+            .position(|entry| *entry == "ArchiRelation")
+            .map(|index| index + 1),
+        "`ArchiRelation → ArchiRelationDetail` 相邻断言不受插入影响"
+    );
+}
+
+/// 异常（AC-8 · 清单与产物三面自洽的漏项失败面反证）：`DTO_TYPES` / `ARCHI_DTO_TYPES`
+/// 两条新条目任一漏写都在三面留下可判信号——清单定长声明 `[&str; 26]` 与
+/// `ARCHI_DTO_TYPES ⊆ DTO_TYPES` 是对拍面，产物逐名命中 `export type <名> =` 是语义判据
+/// （长度断言只作连带核对）。
+#[test]
+fn 清单漏项失败面反证() {
+    // ① 定长声明写死 26：漏写 `ArchiReexportAlias` 则 `[&str; 26]` 不成立（编译/定长即红）
+    let source = include_str!("mod_test.rs");
+    assert!(
+        source.contains("const ARCHI_DTO_TYPES: [&str; 26] = ["),
+        "`ARCHI_DTO_TYPES` 定长声明 26（漏条目即定长不成立）"
+    );
+    assert!(
+        source.contains("const DTO_TYPES: &[&str] = &["),
+        "`DTO_TYPES` 清单声明在案"
+    );
+
+    // ② 子集判据：`ARCHI_DTO_TYPES` 每条都必须出现在 `DTO_TYPES` 里（漏写即在册面点名缺失）
+    for dto in ARCHI_DTO_TYPES {
+        assert!(
+            DTO_TYPES.contains(&dto),
+            "`ARCHI_DTO_TYPES` 条目 {dto} 必须在 `DTO_TYPES` 在册（漏写即此处点名缺失）"
+        );
+    }
+    assert_eq!(
+        DTO_TYPES.len(),
+        121,
+        "`DTO_TYPES` 长度断言是连带核对（语义判据是逐名命中）"
+    );
+
+    // ③ 产物逐名命中：语义判据 `export type <名> =`——新类型在产物命中，伪造名命不中
+    let _lock = lock();
+    let content = String::from_utf8(authoritative_snapshot()).expect("产物为 UTF-8 文本");
+    assert!(
+        content.contains("export type ArchiReexportAlias ="),
+        "`ArchiReexportAlias` 在产物逐名命中"
+    );
+    assert!(
+        !content.contains("export type GhostReexportAlias ="),
+        "逐名命中判据不放行未出线的伪名（反证：判据非恒真）"
+    );
     // 重导出恢复权威内容且幂等（既有 `bindings产物确定性_连续两次导出逐字节相等` 同判）
     let restored = String::from_utf8(authoritative_snapshot()).expect("产物为 UTF-8 文本");
     assert_eq!(

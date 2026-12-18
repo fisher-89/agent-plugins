@@ -1928,7 +1928,7 @@
         },
         {
           "const": "apiRefMissing",
-          "description": "跨模块 `$ref` 目标缺失 / 未 declared / 跨 crate / 指向祖先 / 未导出"
+          "description": "跨模块 `$ref` 目标缺失 / 未 declared / 跨 crate / 指向祖先 / 未导出；射程含 `properties` 层外部 op 指针且目标类别须 Function"
         },
         {
           "const": "apiNestedCrossCrate",
@@ -2713,7 +2713,7 @@
     },
     "ArchiInterfaceAsset": {
       "type": "object",
-      "description": "接口资产：`<叶段>.schema.json` 的键名摘要、形状分布与一句话判读（**零 content**）。 四个名字数组即定义：`ops` = 带 `x-function` 的 `properties` 键、`classes` = 带 `x-class` 的条目键（顶层内联与 `$defs` 两处）、`types` = `$defs` 本地定义键、 `reexports` = 透传条目键（含 `$ref` 且其余键 ⊆ 注记集）。整读接口文件会灌爆上下文， 且键名已够定位。`categories` 是同一次 `$defs` 遍历内的形状分布（`reexport` / `class` / `enum` / `variant` / `scalar` / `object`，零值键可省）。",
+      "description": "接口资产：`<叶段>.schema.json` 的键名摘要、形状分布与一句话判读（**零 content**）。 四个名字数组即定义：`ops` = 带 `x-function` 的 `properties` 键 ∨ op reexport 键（`properties.<k>` 带外部 op 指针者，`is_op_reexport` 共享判据）、`classes` = 带 `x-class` 的条目键（顶层内联与 `$defs` 两处）、`types` = `$defs` 本地定义键、 `reexports` = 透传条目键（含 `$ref` 且其余键 ⊆ 注记集）。整读接口文件会灌爆上下文， 且键名已够定位。`categories` 是同一次 `$defs` 遍历内的形状分布（`reexport` / `class` / `enum` / `variant` / `scalar` / `object`，零值键可省）。 `reexportedAs` 是父链上的一跳再导出别名（只扫本元素 FQN 的父链、不扫全仓、不做不动点）。",
       "properties": {
         "path": {
           "type": [
@@ -2737,7 +2737,7 @@
           "items": {
             "type": "string"
           },
-          "description": "操作键（`properties` 里带 `x-function` 的键）"
+          "description": "操作键（`properties` 里带 `x-function` 的键 ∨ op reexport 键——`properties.<k>` 带外部 op 指针者，共享 `is_op_reexport` 判据）"
         },
         "classes": {
           "type": "array",
@@ -2772,6 +2772,13 @@
         "abstract": {
           "type": "string",
           "description": "一句话判读（`abstract` 是 Rust 保留字，故字段名带后缀、线格式由 `rename` 出线）"
+        },
+        "reexportedAs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ArchiReexportAlias"
+          },
+          "description": "一跳再导出别名（只扫本元素 FQN 的父链：祖先 schema 的 `properties.<alias>` op 指针或 `$defs.<alias>` 透传条目指向本元素；不扫全仓、不做不动点；`present = false` 时为空数组）"
         }
       },
       "required": [
@@ -2782,7 +2789,31 @@
         "types",
         "reexports",
         "categories",
-        "abstract"
+        "abstract",
+        "reexportedAs"
+      ]
+    },
+    "ArchiReexportAlias": {
+      "type": "object",
+      "description": "接口面的一跳再导出别名：本元素的名字被哪个祖先元素以何别名再导出。",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "本元素内的名字（op 名或 `$defs` 名）"
+        },
+        "element": {
+          "type": "string",
+          "description": "再导出方 FQN"
+        },
+        "alias": {
+          "type": "string",
+          "description": "再导出名"
+        }
+      },
+      "required": [
+        "name",
+        "element",
+        "alias"
       ]
     },
     "ArchiMatchedElement": {
@@ -3381,6 +3412,13 @@
             "description": "任意 JSON 值（不透明）。"
           },
           "description": "透传清单（**透传条目**且目标可反查：键 = 导出名、值 = 同 crate 目标元素 FQN）"
+        },
+        "op_reexports": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/OpReexport"
+          },
+          "description": "op reexport 清单（键 = 别名键、值 = 目标元素 FQN 与目标 op；`properties.<k>` 外部 op 指针的投影）"
         }
       },
       "required": [
@@ -3392,12 +3430,13 @@
         "public_surface",
         "public_classes",
         "types",
-        "reexports"
+        "reexports",
+        "op_reexports"
       ]
     },
     "ContractOp": {
       "type": "object",
-      "description": "一个操作 + 其签名（`properties.<op>.x-function` 解包后的值）。",
+      "description": "一个操作 + 其签名（`properties.<op>.x-function` 解包后的值）；op reexport 键无 `x-function`，`signature` 恒 `{}`、`reexport` 记目标。",
       "properties": {
         "id": {
           "type": "string",
@@ -3410,7 +3449,18 @@
           "description": "声明行（schema 无行号 ⇒ 恒 `0`，即「位置未知」口径）"
         },
         "signature": {
-          "description": "`x-function` 解包后的原文（不含 `description`）"
+          "description": "`x-function` 解包后的原文（不含 `description`）；op reexport 键恒为 `{}`"
+        },
+        "reexport": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OpReexport"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "op reexport 目标（非 reexport op 为 `null`）"
         }
       },
       "required": [
@@ -4468,6 +4518,24 @@
           "const": "unfulfilled",
           "description": "存在未兑现声明（🟡）"
         }
+      ]
+    },
+    "OpReexport": {
+      "type": "object",
+      "description": "op reexport 的目标：目标元素 FQN + 目标 op 名（`properties.<k>` 外部 op 指针 `#/properties/<op>` 的投影）。",
+      "properties": {
+        "target_fqn": {
+          "type": "string",
+          "description": "目标元素 FQN（op 指针文件部分经 `ref_target` 反查）"
+        },
+        "op": {
+          "type": "string",
+          "description": "目标 op 名（fragment `#/properties/<op>` 的 `<op>`）"
+        }
+      },
+      "required": [
+        "target_fqn",
+        "op"
       ]
     },
     "Owner": {

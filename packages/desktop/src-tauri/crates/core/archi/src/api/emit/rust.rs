@@ -212,12 +212,40 @@ fn render_scope(
     // 函数类型别名（`<F>` 伴生名）：给消费方一个**类型面**的可 import 名字，
     // 与 `.i.ts` 的 `export type <F>` 同构。它不占导出名、不进模型；关系 `types`
     // 里的函数名经 companion_map 归回 `<f>`。
+    //
+    // op reexport 键（`op.reexport`）指向同 crate 子元素：目标模块路径经查表给
+    // （`pub type <F> = <module_path>::<目标 op PascalCase>;`），同 element 场景退化常规
+    // 函数类型别名，查表缺席只出 `// 透传自` 注释（不 panic、不产半截语句）。
     let ops = declared_ops(contract);
     if !ops.is_empty() {
         body.push_str(
             "// 函数类型别名：消费方需要函数的类型面时 import 本别名（值仍手写 `pub fn`）\n",
         );
         for op in &ops {
+            if let Some(reexport) = &op.reexport {
+                if reexport.target_fqn != contract.fqn {
+                    let target_module = modules
+                        .get(&reexport.target_fqn)
+                        .map(|entry| entry.module_path.as_str())
+                        .filter(|path| !path.is_empty());
+                    match target_module {
+                        Some(path) => {
+                            body.push_str(&format!(
+                                "pub type {} = {path}::{};\n",
+                                function_alias(&op.id),
+                                function_alias(&reexport.op)
+                            ));
+                        }
+                        None => {
+                            body.push_str(&format!(
+                                "// 透传自 {}\n\n",
+                                rust_comment_text(&reexport.target_fqn)
+                            ));
+                        }
+                    }
+                    continue;
+                }
+            }
             body.push_str(&format!(
                 "pub type {} = {};\n",
                 function_alias(&op.id),
