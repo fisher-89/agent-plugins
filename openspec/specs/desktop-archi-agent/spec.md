@@ -25,6 +25,7 @@ SDK 引擎 SHALL 提供专用只读工具 `archi_detail`（不在七通用工具
     "interface": {                                       // 唯一凭据
       "path": "<models>/…/<叶段>.schema.json", "present": true, "bytes": 276,
       "ops": [], "classes": [], "types": [], "reexports": [],  // 键名即定义
+      "reexportedAs": [],                                      // 一跳再导出别名（本变更）
       "categories": { "class": 1, "reexport": 0 },        // $defs 形状分布
       "abstract": "接口面留白（schema 在盘且无 op / 无类型）" },
     "doc": {
@@ -34,7 +35,8 @@ SDK 引擎 SHALL 提供专用只读工具 `archi_detail`（不在七通用工具
   ```
 
   - `topology` 取模型事实（`modelFile` / `modelLine` + 出边数 / 入边数），零额外读盘；
-  - `interface` **只给键名摘要，不给 content**：`ops` = 带 `x-function` 的 `properties` 键、`classes` = 带 `x-class` 的条目键（顶层内联与 `$defs` 两处）、`types` = `$defs` 本地定义键、`reexports` = 纯 `$ref` alias 键；**`categories` = `$defs` 形状分布（`reexport` / `class` / `enum` / `variant` / `scalar` / `object`，键集合固定、零值可省可留）**——它与前三者同一次 `$defs` 遍历产出（`def_shape` 单点），MUST NOT 另读一次 schema；`abstract` 是四形态的一句话判读；`present = false` 时四数组为空、`categories` 为空表、`bytes = 0`；
+  - `interface` **只给键名摘要，不给 content**：`ops` = 带 `x-function` 的 `properties` 键 **∪ op reexport 键**（`properties.<k>` 带外部 op 指针者，`is_op_reexport` 单点 predicate，与 `dto::interface_asset` 同源）、`classes` = 带 `x-class` 的条目键（顶层内联与 `$defs` 两处）、`types` = `$defs` 本地定义键、`reexports` = 纯 `$ref` alias 键；**`categories` = `$defs` 形状分布（`reexport` / `class` / `enum` / `variant` / `scalar` / `object`，键集合固定、零值可省可留）**——它与前三者同一次 `$defs` 遍历产出（`def_shape` 单点），MUST NOT 另读一次 schema；`abstract` 是四形态的一句话判读；`present = false` 时四数组为空、`categories` 为空表、`bytes = 0`；
+  - **`reexportedAs`（本变更）**：`ArchiInterfaceAsset` 增 `reexportedAs: ArchiReexportAlias[]`，每条一跳：`{ name, element, alias }`——`name` 本元素内的名字（op 名或 `$defs` 名）、`element` 再导出方 FQN、`alias` 再导出名。算法 SHALL 只扫本元素 FQN 的**父链**（前缀 FQN 逐级；不扫全仓、不跑 `load_contracts`）：对每个 schema 在盘的祖先读 JSON——① `properties.<alias>.$ref` 是 op 指针且目标解回 `E.fqn` ⇒ `{ name: <op>, element: 祖先, alias }`；② `$defs.<alias>.$ref` 是纯透传条目且目标同元素 ⇒ `{ name: ref 名, element: 祖先, alias }`。**只有一跳**（不做不动点、不合并调用方、不做 effectiveCallers）；兄弟元素（同 crate 非祖先）不在父链上、扫不到（已知边界）；语言无关（schema 词汇中立，TS 同享）；`interface_asset` 加别名入参（`module_detail` 算好传入，存在性探测仍单点）；`present = false` 时为空数组。`archi_detail(Ask)` 因此能给出「改 `Ask.validate` 前先看再导出方」的指针（再调一次 `archi_detail(Orchestration)` 看 `ask_validate` 的 `dependedBy`，**一跳，不递归**）；
   - `doc` 给 **`##` 段名 + 字节 + 行数**，MUST NOT 内联正文；`present = false` 时 `headings` 为空。
 - **`reading` SHALL 是工具输出的一部分**（静态文本，零变量插值）：内容须表达三条——① 理解本模块已足够（拓扑看 file/line 与出入边、接口看键名、文档看段名）；② 文档正文用 `read` **整读**（文档无结构，MUST NOT 用 `grep` / `offset` 拼凑）；③ 接口不必整读（`assets.interface` 的键名即定义）。
 - **`resolvedEntry`（入口解析结果）**：SHALL 为 `{ path: string | null, absence: "undeclared" | "disabled" | null, problem: string | null }` 三字段（字段不省略）：
@@ -168,6 +170,21 @@ SDK 引擎 SHALL 提供专用只读工具 `archi_detail`（不在七通用工具
 
 - **WHEN** 以同一个未知 FQN 分别调用 `archi_relation`、`archi_contract(action = "bootstrap")` 与 `archi_element`（写面）
 - **THEN** 三处文案逐字等于各自基线形（`元素不存在：…（模型共 N 个元素）` / 判据句 + 事实段），零 `近似候选：` 行；候选判据只在 `archi_detail` 接线，MUST NOT 顺手接到其余三处
+
+#### Scenario: reexportedAs 只扫父链且恰一跳
+
+- **WHEN** 对 `Backend.Core.Orchestration.Ask` 取 `assets.interface.reexportedAs`（父 `Backend.Core.Orchestration` 的 schema 在盘，`properties.ask_validate.$ref = "./Orchestration/Ask.schema.json#/properties/validate"`）；对 `Backend.Core.Orchestration` 取同字段；对父 schema 缺席的元素取同字段
+- **THEN** `Ask` 的 `reexportedAs` 恰 `[{ name: "validate", element: "Backend.Core.Orchestration", alias: "ask_validate" }]`（父链只查一跳前缀，零 `load_contracts`、零全仓扫描）；`Orchestration` 自身无祖先再导出 ⇒ 空数组；父 schema 缺席 ⇒ 空数组（零报错）
+
+#### Scenario: reexportedAs 含 $defs 类型透传同表
+
+- **WHEN** 祖先 schema 的 `$defs.Y = { "$ref": "<本元素>.schema.json#/$defs/Y" }`（纯透传条目）
+- **THEN** `reexportedAs` 记 `{ name: "Y", element: 祖先 FQN, alias: "Y" }`（与 op 指针同表、同排序规则）；兄弟元素（同 crate 非祖先）的 reexport 不在父链上 ⇒ 零命中（已知边界）
+
+#### Scenario: interface.ops 含 op reexport 键
+
+- **WHEN** 某元素 schema 的 `properties` 同时含 `x-function` 键 `parse` 与 op reexport 键 `ask_validate`
+- **THEN** `assets.interface.ops` 含两名（`ask_validate` 与 `parse` 同列）；`classes` / `types` / `reexports` 与 `categories` 逐字不变；两键共用 `is_op_reexport` 判据、不另写局部判据
 
 ### Requirement: archi_search 只读工具的轻量检索契约
 
@@ -754,7 +771,7 @@ archi 专用工具的**下发面** SHALL 由 `agent-runtime` 组合根以**工�
 
 `source = "archi"` 会话与 **change 臂的三写权相位**（proposal / dev-design / code-analyze 的 executor）SHALL 注入同一段架构会话知识到 `SessionInjections.preamble`，内容 SHALL 覆盖以下**七段**：三资产分工 + 模块文档要点 + 拓扑 / 登记两层 + 设计顺序 + 三条不可越界 + 工具面 + 留给判断：
 
-- **三资产分工（C）**：模型 TOML 答「谁在谁的里面、谁依赖谁」（拓扑）；`<叶段>.schema.json`（与文档同目录）答「跨过这条边时接触面长什么样」（接口，**唯一凭据**）；`<叶段>.md`（同目录）答「跨 api 的模块知识：定位与功能 / 环境背景 / 模块内共识 / 关键状态、枚举与配置 / 特殊场景」（理由）。文档以跨 api 视角写、不按单个接口叙事；单个 api 的语义与约束归 schema 描述位。**过度设计 = 回答自己不该回答的那个问题**：文档不列接口、schema 不写理由、TOML 不造空元素。**文档是产品面**——架构页「文档」段直接渲染给用户读，人 + AI 共读；接口由写闸校验、人经 UI 阅读。
+- **三资产分工（C）**：模型 TOML 答「谁在谁的里面、谁依赖谁」（拓扑）；`<叶段>.schema.json`（与文档同目录）答「跨过这条边时接触面长什么样」（接口，**唯一凭据**）；`<叶段>.md`（同目录）答「跨 api 的模块知识：定位与功能 / 环境背景 / 模块内共识 / 关键状态、枚举与配置 / 特殊场景」（理由）。文档以跨 api 视角写、不按单个接口叙事；单个 api 的语义与约束归 schema 描述位。**过度设计 = 回答自己不该回答的那个问题**：文档不列接口、schema 不写理由、TOML 不造空元素。**文档是产品面**——架构页「文档」段直接渲染给用户读，人 + AI 共读；接口由写闸校验、人经 UI 阅读。**接口导出面的 reexport 形态（本变更）**：`properties.<别名>` 可用 `$ref` 指向同 crate 子元素 schema 的 op（`<相对前缀><叶段>.schema.json#/properties/<op>`）——父以别名 reexport 子元素 op（子留 `validate`、父出 `ask_validate`），同名消歧；跨元素复用类型的生成形态 `.i.rs` 出 `pub type AskValidate = crate::ask::Validate;`（手写父 `pub use ask::validate as ask_validate;`）、`.i.ts` 出 `export type { Validate as AskValidate } from '<specifier>';`。
 - **模块文档要点（C）**：文档五类内容——定位与功能 / 环境背景（`apis` / `types` 依赖之外的边界，含不归它管的事项）/ 模块内共识（错误处理、并发、生命周期、命名）/ 关键状态、枚举与配置 / 特殊场景（条件 → 反应，按 Q&A 记）；段名与段数自定、有则写无则省，不为凑类造内容。单个 api 的语义与约束写进 schema 描述位（如 `x-function.description`），类型与签名形状由 schema 承载，文档只写跨 api 的取值语义、默认值与迁移条件。
 - **拓扑 / 登记两层**：同一个模型文件里两种身份——**拓扑**（真值来自人的决策：元素存在 / `kind` / 父子层级 / 关系存在 + 方向 + `desc` / `summary` / `metadata`）与**登记簿**（真值来自代码与磁盘事实：`path` / `entry` / 关系上选用的名字，分 `apis`（跨边使用的导出名）与 `types`（跨边引用的类型名）两类；关系方向 = `from` 依赖 `to`）。**判据一句话：该字段的值能不能从代码或磁盘事实里读出来？能 ⇒ 登记簿；不能 ⇒ 拓扑。** 元素身份是 FQN、目录只是布局；`summary` 写一句话定位、`desc` 写关系原因，展开的理由与场景归模块文档。
 - **设计顺序（C）**：跨相位先拓扑（边界与依赖）→ 再接触面（接口键）→ 最后理由（模块文档）；三者 MUST NOT 倒置（先写理由再改接口会让文档反复重写）。
@@ -768,7 +785,7 @@ archi 专用工具的**下发面** SHALL 由 `agent-runtime` 组合根以**工�
 - `entry` / `doc` / `apis` MUST NOT 进任何值域词表（开放集）——`entry` 的 `"none"` 字面量与「repo 相对 + 源扩展名」要求属**工具面纪律句**（写工具参数 `description`），不是值域行；判据长表 MUST NOT 复制进知识文本。
 - **`path` / `entry` 的语义句 MUST 在骨架内**：骨架 SHALL 含「`path` = 元素覆盖哪些代码（目录或文件，模块必填、可多条）」与「`entry` = 元素的唯一出入口，三态：省略 = 设计阶段 / `"none"` = 明说无入口 / 有值 = repo 相对 + 源扩展名且 MUST 在 `path` 范围内」两句；MUST NOT 出现 `domain`、`INDEX.toml`、「入口三态解析链（约定默认）」三类词——`kind` 只剩三值，入口不再由盘面约定推导。
 - **协议词汇的枚举 MUST 逐名进骨架，判据面的事实 MUST NOT 进骨架**：`x-` 面五项是**协议词汇**，枚举本身 SHALL 在骨架内逐名列出；而「每个 `x-class` 至少一条构造通路」是跨元素判据面的事实，MUST NOT 进骨架。**判据档位与检查点知识 MUST NOT 进骨架**。
-- **体量锚（本变更重测，MUST NOT 抬锚恢复语法教学）**：骨架与全文的字节门限 SHALL 按改写后的**重测值**同批冻结（测量口径沿用 `lf_bytes(trim_end)`——LF 归一、去尾随换行）；两处精确 `assert_eq!` 与三处门限文案同批更新。**本变更净变来源**：工具面段 `config.json` 句改写（两键 + `checks` 必填 + 两形态 + `reason` 必填；`pathRules` 整句删除）⇒ 骨架 / 全文两精确值与两门限四数按新实测同批重冻。超限 SHALL 压缩同段冗余表述，MUST NOT 删除三资产分工 / 模块文档要点 / 拓扑登记 / 设计顺序 / 手改出口 / 留给判断任一。**本次冷启动句进骨架**：工具面段补冷启动指引一句 ⇒ 两处精确 `assert_eq!` 与两处门限文案按重测值同批重冻；**门限 9020 / 9209 与派生段 189 B 不动**（余量 783 B，一句话放得下）。
+- **体量锚（本变更重测，MUST NOT 抬锚恢复语法教学）**：骨架与全文的字节门限 SHALL 按改写后的**重测值**同批冻结（测量口径沿用 `lf_bytes(trim_end)`——LF 归一、去尾随换行）；两处精确 `assert_eq!` 与三处门限文案同批更新。**本变更净变来源**：`archi-knowledge.md` 补两句 reexport 形态（接口导出面的 op reexport 形态 + 跨元素复用类型的生成形态）⇒ 骨架 / 全文两精确值与门限文案按新实测同批重冻；超限 SHALL 压缩同段冗余表述（该两句亦须压字），MUST NOT 删除三资产分工 / 模块文档要点 / 拓扑登记 / 设计顺序 / 手改出口 / 留给判断任一；**门限 9020 / 9209 与派生段 189 B 不动**。
 - **尽力增强、不炸 run**：知识拼装失败 SHALL 降级为 `preamble = None`，MUST NOT 让发起点 `Err`、MUST NOT 中断 run；知识文本 MUST NOT 含 `<>` 一类占位符。
 - **单条 System**：该知识 MUST NOT 以独立第二条 System 消息下发。
 
@@ -852,6 +869,11 @@ archi 专用工具的**下发面** SHALL 由 `agent-runtime` 组合根以**工�
 - **WHEN** 对骨架做关键词断言并取 `knowledge()` 输出与骨架字节
 - **THEN** 工具面段含冷启动指引句（无模型（模型声明目录为空）→ `archi_element(upsert, 单段 FQN, kind, file, create=true)` 声明第一个元素；首元素只能单段 FQN + 显式 `file`）；句内零目录字面量（模型声明目录方位仍只在程序追加段）
 - **AND** 骨架与全文两处精确 `assert_eq!` 与门限文案按重测值同批重冻、门限 9020 / 9209 与派生段 189 B 不动
+
+#### Scenario: reexport 形态句进骨架且体量四数重冻
+
+- **WHEN** 检查骨架「三资产分工」段的两条 reexport 句并取 `knowledge()` 输出与骨架字节
+- **THEN** 含 op reexport 形态句（`properties.<别名>` 用 `$ref` 指向同 crate 子元素 schema 的 op：`<相对前缀><叶段>.schema.json#/properties/<op>`；子留 `validate`、父出 `ask_validate`）与生成形态句（`.i.rs` 的 `pub type AskValidate = crate::ask::Validate;` / 手写 `pub use ask::validate as ask_validate;`、`.i.ts` 的 `export type { Validate as AskValidate } from '<specifier>';`）；骨架 / 全文两精确值与两门限文案按新实测同批重冻、门限 9020 / 9209 与派生段 189 B 不动；零围栏、零 `<>` 占位、零 `[element."` / `kind = ` 行首、零诊断词
 
 ### Requirement: 检索面纪律与迁移边界
 
@@ -1737,3 +1759,15 @@ SDK 引擎 SHALL 提供两个专用**写**工具（不在七通用工具 `TOOL_N
 | `tool_surface` | 键名零变化 | 只改 `archi_element` 两个参数的 `description` 文本（`file` / `create`） |
 | `write_atomic` | 零改动 | 语义（父目录缺失 ⇒ Err）逐字不变；壳层配置写面不受影响 |
 | DTO / IPC 绑定 | 零改动 | 零 DTO 变化 |
+
+### 模块增量：Rust reexport 别名物化与 op reexport 契约词汇（rust-reexport-alias-materialization）
+
+主基线既有行逐字沿用；本变更受影响模块如下：
+
+| 模块 | 职责 | 关键契约 |
+|------|------|----------|
+| `crates/core/archi/src/dto.rs` | 接口摘要投影（本变更：ops 口径 + 一跳别名） | `ArchiInterfaceAsset.ops` 收集扩到「带 `x-function` ∨ op reexport（`is_op_reexport`，共享 predicate）」；新增出线类型 `ArchiReexportAlias { name: String, element: String, alias: String }`（`specta::Type` + `rename_all = "camelCase"`）；`ArchiInterfaceAsset` 增 `reexportedAs: Vec<ArchiReexportAlias>`（声明序在 `abstract` 之后，存在性探测仍单点）；`interface_asset` 加别名入参（`module_detail` 经 `api::mod::reexport_aliases_of` 算好传入）；`present = false` 时为空数组；零额外读盘（祖先 schema 读盘仅在 `reexport_aliases_of` 内、只沿父链） |
+| `crates/core/archi/src/api/mod.rs` | 父链别名扫描 | `reexport_aliases_of(root, elements, target_fqn) -> Vec<ArchiReexportAlias>`：FQN 前缀链逐级 + 祖先 schema 在盘读 JSON + `reexport_target` + `is_reexport_entry` + `is_op_reexport`；一跳、零全仓扫描、零 `load_contracts`、确定性序 |
+| `crates/infra/agent/src/archi-knowledge.md` | 知识静态骨架（`include_str!`） | 「三资产分工」段补两条 reexport 句（op reexport 形态 + 跨元素复用类型生成形态）；正文密实、零围栏、零 `<>` 占位、零 `[element."` / `kind = ` 行首、零诊断词；体量四数（骨架 / 全文精确值 + 两门限文案）按新实测同批重冻，门限 9020 / 9209 与派生段 189 B 不动 |
+| `crates/infra/agent/src/sdk/archi_tool.rs` | `archi_detail` 执行体（零改动） | 响应仍经 `archi::dto` 单点投影：`assets.interface.reexportedAs` 与扩后的 `ops` 随 `module_detail` 自动带出，执行体零新分支、零新参数 |
+| `crates/infra/agent/src/sdk/mount.rs` | 工具描述面（零改动） | 五句 ≤1500 B 与 `archi_contract_definition` 逐字不变（不改） |
