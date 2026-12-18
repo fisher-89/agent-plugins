@@ -170,20 +170,24 @@ effect、没有 invoke，清单数据只来自右栏已经调过一次的元素�
 父级已在手的关系清单；schema 原文与生成物原文只在抽屉对应页签激活时经通用 `read_file` 读一次。
 
 - **「公共面」= 四张表的并集**：class（带 `x-class` 的顶层内联与 `$defs` 条目）、function
-  （`properties` 里带 `x-function` 的键）、type（`$defs` 非透传键剔掉 class、透传）、reexport
-  （`$defs` 透传键）。组序固定为 class → function → type → reexport；类型组剔掉 class 与透传
-  名字（二者各有自己的组），组内去重。
+  （`properties` 里带 `x-function` 的键或 op reexport 键——带外部 op 指针的 `properties` 键）、
+  type（`$defs` 非透传键剔掉 class、透传）、reexport（`$defs` 透传键）。组序固定为 class →
+  function → type → reexport；类型组剔掉 class 与透传名字（二者各有自己的组），组内去重。
 - **第一层不折叠**：摘要（`categories` 形状计数徽章）常显；分组标题带计数并直接渲染全部条目行；
-  组内按依赖数倒序、同数按名字字典序；行右侧恒显「引用 N」。
+  组内按依赖数倒序、同数按名字字典序；行右侧呈「引用 N」，0 引用且有再导出别名时改呈再导出
+  徽章「再导出 → <element>.<alias>」（别名随同一份接口摘要载荷到场，零新增取数，不计入向计数）。
 - **依赖方向是入向，读的是模型关系不是 schema**：依赖数 = 「谁声明用了这个名字」，取关系里 `to`
   指向本元素的声明，按名字同时合并 `apis` 与 `types` 两张清单（模型侧只有这两张清单，透传键在
   模型侧也只能声明成「类型 / 定义名」）。计数按声明者去重。**schema 里任何 `$ref` 都不等同于模块
   依赖声明**——用文档段的原文对拍时，四个计数可以逐项数，引用 N 数不出来，它来自 `graph/model/*.toml`。
 - **条目行开抽屉**：`StandardDrawer` 标题为条目名，三页签声明序固定：1) 属性 / 签名——class 出
-  属性、构造器、方法与静态方法的入参 / 返回；function 出入参 / 反参；type 出对象字段 / 枚举取值 /
-  联合分支 / 标量；reexport 出 `$ref` 目标。schema 原文经 `read_file(schemaPath)` 读并按条目投影；
-  2) 类型代码——经 `read_file(generatedPath)` 读生成物并抽出该条目对应段落（TS / Rust 两形态）；
-  3) 被引用——列出声明者（短名 + 全 FQN `title`，点击聚焦，零依赖显「无模块声明使用」）。
+  属性、构造器、方法与静态方法的入参 / 返回；function 出入参 / 反参，op reexport 的 function-ref
+  顺着 `$ref` 读子 schema 的 `x-function`，呈现「透传自 <target>」或降级「透传引用 <target>」；
+  type 出对象字段 / 枚举取值 / 联合分支 / 标量；reexport 出 `$ref` 目标。schema 原文经
+  `read_file(schemaPath)` 读并按条目投影；2) 类型代码——经 `read_file(generatedPath)` 读生成物并
+  抽出该条目对应段落（TS / Rust 两形态）；3) 被引用——列出声明者（短名 + 全 FQN `title`，点击
+  聚焦，零依赖显「无模块声明使用」），callers 为空且有再导出别名时显「无直接引用；经
+  <element>.<alias> 再导出」，导出方为可点按钮（切聚焦到导出方，零新增 invoke）。
 - **空态都在既有字段上判**：取数中 / 取数失败 / 文件不在盘 / 在盘但四组全空。后两态在载荷里同形
   （四数组皆空），唯一区分手段是后端给的那句话判读，所以两者都只渲判读一行——「留白」与「不可
   解析」的读法已经写在里面了，本页不新增判据。

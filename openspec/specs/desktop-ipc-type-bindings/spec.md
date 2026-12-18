@@ -315,7 +315,7 @@ zod exporter SHALL 以 vendored crate 落位 `packages/desktop/src-tauri/crates/
 | `ArchiModuleDetail.reading` | `String` | 一句话读法指引（静态文本） |
 | `ArchiAssetSet` | `{ topology: ArchiTopologyAsset, interface: ArchiInterfaceAsset, doc: ArchiDocAsset }` | 聚合类型 |
 | `ArchiTopologyAsset` | `{ file, line, out, in }` | 模型声明位置与出入度数 |
-| `ArchiInterfaceAsset` | `{ path: String \| null, present: bool, bytes: u64, ops: String[], classes: String[], types: String[], reexports: String[], **categories: Record<String, number>**, abstract: String }` | 接口键名摘要（**零 content**）+ `$defs` 形状分布；`classes` 收带 `x-class` 的顶层内联与 `$defs` 条目 |
+| `ArchiInterfaceAsset` | `{ path: String \| null, present: bool, bytes: u64, ops: String[], classes: String[], types: String[], reexports: String[], **categories: Record<String, number>**, abstract: String, reexportedAs: ArchiReexportAlias[] }` | 接口键名摘要（**零 content**）+ `$defs` 形状分布；`classes` 收带 `x-class` 的顶层内联与 `$defs` 条目；`ops` 收带 `x-function` 的键与 op reexport 键；`reexportedAs` 为一跳再导出别名（见「ArchiInterfaceAsset 再导出别名字段出线」） |
 | `ArchiDocAsset` | `{ path: String \| null, present: bool, bytes: u64, lines: u32, headings: String[] }` | 文档段名与体量（**零正文**） |
 | `ArchiResolvedEntry` | `{ path: String \| null, **absence: EntryAbsence \| null**, problem: String \| null }` | 入口三态的投影（本变更） |
 | `EntryAbsence` | `"undeclared" \| "disabled"` | 新增出线枚举（本变更） |
@@ -361,7 +361,7 @@ zod exporter SHALL 以 vendored crate 落位 `packages/desktop/src-tauri/crates/
 - **只增不改**：`ArchiInterfaceAsset` 既有字段（`path` / `present` / `bytes` / `ops` / `classes` / `types` / `reexports` / `categories` / `abstract`）的名字、类型、顺序逐字不变；`reexportedAs` 声明序在 `abstract` 之后。`ops` 的**收集口径**扩到「带 `x-function` ∨ op reexport」是后端投影面的事，DTO 形状不变（仍 `String[]`）。
 - **清单守卫同批随动**：`bindings/mod_test.rs` 的 `DTO_TYPES` 与 `ARCHI_DTO_TYPES` SHALL 各 +1（`ArchiReexportAlias` 按字典序插入，邻位以清单实际字面为准）；`COMMAND_NAMES` / `COMMAND_WRAPPERS` / `ARCHI_COMMANDS` 三份清单 SHALL 零变化（零新 IPC 命令）；长度断言与新条目名断言同批更新，尾部追加序断言不动（不是尾部追加）；「清单条目名与生成物逐名命中」仍是真实判据。
 - **生成物零手改**：`bindings.ts` / `bindings.zod.ts` 全部条目 SHALL 来自 `bindings:export`（提交前人工核对 `git diff`；`check` 链只前置重导出、不做生成物比对）；`bindings.zod.ts` 的 `resultSchemas` 表项挂在 `archi_module` 上，`degraded(...)` 标记面零新增。
-- **零新命令 / 零新枚举**：不新增 IPC 命令；`ArchiApiFindingKind`（十一值）与 `ArchiDriftKind`（九值）零变化；`DTO_TYPES` / `ARCHI_DTO_TYPES` 之外的清单零变化。
+- **零新命令 / 零新枚举**：不新增 IPC 命令；`ArchiApiFindingKind`（十一值）与 `ArchiDriftKind`（十值）零变化；`DTO_TYPES` / `ARCHI_DTO_TYPES` 之外的清单零变化。
 
 #### Scenario: 两处字段在导出产物在场
 

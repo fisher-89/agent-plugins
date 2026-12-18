@@ -107,6 +107,7 @@
 契约判据的正确性 SHALL 以**报告数逐项对拍**验证（存量债务即验证语料），并 SHALL 有语料守护：
 
 - **基线表（本仓当前读数；分母 = `path` 非空的 **49** 个元素）**：`apiRelationMismatch` **299**（A1 公共导出面扩射程后的存量迁移债；53 个 `(from, to)` 对、去重 219 个 `(to, name)`）、`apiEntryMissing` **30**、`docMissing` **29**、`schemaMissing` **27**、`apiUndeclared` **1**、`apiMissing` **0**、`apiUnexpected` **0**、其余四值各 **0**；合计 **386** 条；`status = errors`、`passed = false`（299 条 `apiRelationMismatch` 为 P1 恒 `error`，进 `passed`）。存量迁移待后续数据面 change 补进目标 schema 的 `properties` 后逐项归零。
+- **基线表是历史快照（`rust-reexport-alias-materialization` 留痕）**：上表之后，Rust 取数器全 kind 物化使 `apiUndeclared` 另增三条名——`Backend.Core.Archi` 的 `DiagnosticKind` / `Report`（同别名两条去重为一条）与 `Backend.Core.Workflow` 的 `BootstrapProject`（见「apiUndeclared 报出的名字去重」的「新基线口径」）；三条均为 P2 恒 `warn`，不抬 `passed`。本表不逐次回写，读数以最新 `archi_check` / change `reports/` 为准。
 - **A1 扩射程的读数变化**：`apiRelationMismatch` 射程由「内部 class」扩到「目标接口协议公共导出面（`properties` 键）」后，本仓存量 299 条缺席（179 条 `$defs`-only + 120 条接口协议里完全没有；去重 219 个 `(to, name)`、53 个 `(from, to)` 对）。存量策略为「规则先发、数据面后续 change 补契约」——本仓现在是 `status = errors` / `passed = false`，MUST NOT 用 `ignore` 豁免绕过。
 - **判定口径**：报告数与基线表**逐项相等**即「检查能正确提示」。多于基线 = 假阳，少于基线 = 假阴，两者都是检查器缺陷——MUST NOT 以「报告少就是代码干净」自我解释；本段总数与分母都变过，故必须**逐 `kind` 对**，不能只看总数。
 - **基线须显式留痕**：数字写入 change 报告（`reports/`）与实现期实测对照；数字变更 SHALL 在报告内说明成因，MUST NOT 直接在代码里改期望数。基线表本身**不写进断言**（易随元素增减漂移），断言只锚定「实现期留痕的实测表与报告逐项相等」。
