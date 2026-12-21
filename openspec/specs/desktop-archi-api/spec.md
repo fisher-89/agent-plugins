@@ -122,7 +122,7 @@
 
 | 关键字 | 语义 | 生成 |
 |---|---|---|
-| `object` / `const` / `default` / `oneOf` / `array` / `minimum` / `maximum` / `$ref` | 标准关键字（`enum` **已退役**，见本条末；`array` **只值位**，条目层没有具名数组落点，见「条目层与值位的键集封闭」的 E） | 见映射表 |
+| `object` / `const` / `default` / `oneOf` / `array` / `minimum` / `maximum` / `$ref` | 标准关键字（`enum` **已退役**，见本条末；`array` 与对象型 `additionalProperties` 在条目层与值位同为合法形态——条目层即**具名容器类型**，见「具名容器类型（`$defs` 条目层 array / map）与结构键适用性」） | 见映射表 |
 | `x-class` | 声明为类：`properties` 可含方法（`x-function`）与数据字段（其余值形态）；MUST 带 `type: "object"`、MUST NOT 带 `additionalProperties`；`required` 只允许列数据字段。顶层内联与 `$defs` 两处同一形状；公共 / 内部只由 `properties` 导出面决定（只约束关系面；元素内部代码面全公开） | `pub struct`（`pub(crate)` 字段；**零 inherent 访问器**——对外读面由 schema 显式 `&self` 方法承担）+ `trait <C>Protocol`（构造 / 静态 / 方法；impl 手写；实例方法接收器由 `x-function.mutates` 决定）/ `export interface <C>`（数据字段**可变、零 `readonly`**：schema 属性即全公开）+ `export interface <C>Constructor`（**仅当有构造 / 静态时产出**；`x-constructor` 缺省而有 `x-static` 时补隐式零参 `new (): <C>`；**`properties` 完全为空时零实例 interface**，`new` 与指向本类型的 `$ref` 一律落 `unknown`；不产值声明） |
 | `x-function` | 函数签名：`params` / `returns` / `async` / `owner` / `description` / `mutates`（只许 class 实例方法；§「接收者变异标记」）。模块级 `properties.<k>` 的值 = function 导出；class 条目内 = 方法 / `x-constructor` / `x-static` | 模块 function：`pub type <F> = fn(…) -> …;`（PascalCase 伴生类型别名，`pub`）+ 签名见证 `const _: <F> = super::<f>;` + 手写 `pub fn` / `.i.ts` 类型别名 `<F>`；class 成员：生成 `<C>Protocol` trait（`mutates: true` ⇒ `&mut self`，缺省 / `false` ⇒ `&self`），手写 `impl` |
 | `x-common` | 自由注记（`unit` / `note` / `since` / `owner` / `tag`）+ `degraded`（取值受封闭四值词表校验） | 不变换 |
@@ -137,7 +137,7 @@
 - **`$defs.<T>.description` 承载类型语义**，并 SHALL 进 `.i.rs` 的类型级注释（字段位与 `oneOf` 分支位同款；语义规则见「类型出生与生成属性策略」）；`$comment` 只承载**写者纪律**（人读、不生成），MUST NOT 被任何判据读取。
 - **注解载体三选封闭**：`description`（进 `.i.*` 文档注释的语义：类型 / 字段 / 变体三处；TS 侧的逐值注释本变更留白）/ `$comment`（只在源文件）/ `x-*`（只在本表**五项**内）。JSONC 行注释 MUST NOT 采纳（解析器多一份真相）。`title` / `examples` 是**标准注记键**（不携带断言、可有零消费者）：它们进两张允许集的注记子集、可与透传的 `$ref` 并存，但 MUST NOT 被当作文档注释的第四类载体。
 - **封闭词表 MUST 用 `oneOf: [{const, description}]` 表达**：`$defs` 条目顶层的 `enum` 数组已退役（装载期 `ApiError`，见「接口定义文件的装载校验与写闸」⑨）；`const` 只在 `oneOf` / `anyOf` 分支内合法且 MUST 是标量。退役理由：同一语义两种写法就是第二份真相，且两条路今天各缺一半（`enum` 数组没有逐值语义落点、`oneOf` + `const` 在 Rust 侧落 `Variant0` 兜底）。`oneOf` 与 `anyOf` MUST NOT 并存（两层同判，见「条目层与值位的键集封闭」G4）：两键并存时条目层优先 `oneOf`、值位优先 `anyOf`，同一份 schema 在两处含义不同。
-- 映射表（`object` → `struct` / `interface`；`oneOf` / `anyOf` 的**全 `const` 分支** → Rust `enum`（unit variant + 逐变体 `///`）/ TS 字面量联合、**带负载分支** → 带负载 `enum` / union；`x-class` → `pub struct`（`pub(crate)` 字段，零 inherent 访问器）+ `pub trait <C>Protocol`（实例方法 `mutates: true` ⇒ `&mut self`，缺省 / `false` ⇒ `&self`）/ `export interface <C>` + `<C>Constructor`（仅当有构造 / 静态时；数据字段为**可变**属性，零 `readonly`）；`x-constructor` / `x-static` → trait body 的 `fn new(…) -> <C>` / `fn <名>(…) -> R` 与 `<C>Constructor` 的同名成员（无值声明；语义定义归「类型的构造入口与静态方法」，写法属生成器决策）；标量 → newtype / 别名；非 `required` 字段 → `Option<T>` / `{field}?: T`；显式 null 三分支 → `Option<T>` / `T | null`；`x-function` → `pub type <F>` + 见证 + `pub fn` / `export type <F>` + `(…) => R`；错误面 `Outcome` 信封 → `Result<T, String>` / union 或 `Promise` reject）与两条位置分派纪律 SHALL 逐条不变（`enum` 行的退役见上一条）。
+- 映射表（`object` → `struct` / `interface`；`oneOf` / `anyOf` 的**全 `const` 分支** → Rust `enum`（unit variant + 逐变体 `///`）/ TS 字面量联合、**带负载分支** → 带负载 `enum` / union；`x-class` → `pub struct`（`pub(crate)` 字段，零 inherent 访问器）+ `pub trait <C>Protocol`（实例方法 `mutates: true` ⇒ `&mut self`，缺省 / `false` ⇒ `&self`）/ `export interface <C>` + `<C>Constructor`（仅当有构造 / 静态时；数据字段为**可变**属性，零 `readonly`）；`x-constructor` / `x-static` → trait body 的 `fn new(…) -> <C>` / `fn <名>(…) -> R` 与 `<C>Constructor` 的同名成员（无值声明；语义定义归「类型的构造入口与静态方法」，写法属生成器决策）；标量 → newtype / 别名；**具名容器（条目层 `array` / `map`）→ Rust newtype 元组结构体（`Vec<T>` / `BTreeMap<String, T>`）/ TS 类型别名（`T[]` / `Record<string, T>`）**；非 `required` 字段 → `Option<T>` / `{field}?: T`；显式 null 三分支 → `Option<T>` / `T | null`；`x-function` → `pub type <F>` + 见证 + `pub fn` / `export type <F>` + `(…) => R`；错误面 `Outcome` 信封 → `Result<T, String>` / union 或 `Promise` reject）与两条位置分派纪律 SHALL 逐条不变（`enum` 行的退役见上一条）。
 - **可选与可空两轴、纯 null 档**、**数组元素位可空加括号**、**标量必 newtype 不 trait**、**构造器名 MUST NOT 作模块 op**（模块级 `properties` 键出现 `new` / `default` / `from_*` / `build` / `with_*` / `empty` / `never` / `open` 即 `apiConstructorDeclared`；**类型级构造改走 `$defs.<T>.x-constructor`**，`$defs` 条目的 `properties.new` 同样被拒但与模块面判据分立；op reexport 的**别名键**同受此禁——`is_constructor(别名)` ⇒ 写闸 `ApiError` 专用文案、点名叫法与出路，不落 `apiConstructorDeclared`；目标 op 自身是构造器名不新增规则，由子侧 `apiConstructorDeclared` 兜住）、**枚举列举由函数承担**、**泛型不支持**、**TS 侧不做品牌类型**、**`common.json` 只承载映射规则** —— 除「构造器」一条按上述改写外，其余各条逐字沿用。
 - **两道人字闸（改写落点，判据内容不变）**：① **装载期**（`validate_schema` 同一实现）**七族名字**——`properties` 键 / `$defs` 键 / 透传键 / `x-function.params[].name` / `$defs` 条目的第一层 `properties` 键 / `x-function.owner` / `$ref` 末段名——MUST 是 ASCII 标识符 `[A-Za-z_][A-Za-z0-9_]*`，不成立即 `ApiError` 并点名族别与 pointer（`x-constructor` 的名字固定 `new`、不设槽位；`x-static` 的键并入「方法名」族，族别数仍七）；同趟遍历另判 `x-function` 落点、`required ⊆ properties` 与 `x-class` 的骨架判据（`type` / 无 `additionalProperties` / `required` 只列数据字段；见「类型的构造入口与静态方法」）。② **渲染期**一切来自契约的字符串字面量与注释 MUST 经该语言单点转义；`emit` 内零标识符判据、两侧 `value_type` 零 `x-function` 分支是它的机械判据。
 - **四条明确不做**逐字沿用（`x-interface` / `x-nominal` / `x-singleSource` 独立构造、自造协议记法、L/S 双层锁、Zod 作通用载体）。
@@ -658,6 +658,9 @@
    + $defs 条目顶层的封闭词表形态（enum 数组拒收 / 裸 const 拒收 / 不可 raw 的键名拒收）
    + 条目层与值位的键集封闭（G1 条目层键集 / E 条目层 type 值域 / G2 值位键集与 type 值域 /
      G3 $ref 条目谓词与本地 alias 判死 / G4 oneOf 与 anyOf 不并存）
+   + 结构键适用性（items / additionalProperties / properties / required 与 type 匹配、
+     条目层 properties ∧ additionalProperties 互斥、oneOf / anyOf 独占形状位；两层同判，
+     判据定义归「具名容器类型（`$defs` 条目层 array / map）与结构键适用性」）
 ```
 
 - **装载消费**：`load_contracts` 读盘后调本函数，失败 ⇒ `ApiError` **停摆**（MUST NOT 产半真报告、MUST NOT 跳过该元素继续）。
@@ -666,8 +669,8 @@
 - **文件级自洽，零跨元素**：本函数 MUST 只吃「本文件 + 本 FQN」。跨元素的一切（`$ref` 目标是否在模型内 / 是否与引用方同 crate 且非祖先 / 目标是否 `api = none` / 目标文件在不在盘 / **`x-class` 是否真有构造通路**）仍归 `apiRefMissing` 既有判据面或后续 change——写闸做它就变成第二份判据。唯一例外是 ⑦ 的**前缀**：它只需两个 FQN 做纯计算，故留在写闸。op 指针的 `$ref` 同理：写闸只判 fragment 形态（`#/properties/<op>` + `<op>` 过 `is_identifier`）与构造器名别名，目标是否存在 / 类别是否 Function 归判据面。
 - **`x-class` 分支的判序固定**：`type: "object"` → 无 `additionalProperties` → `required` 只列数据字段 → `properties` 成员（方法 / 数据字段）→ 预留名（`new` 与 `x-static` 重名）——「你不是 object」比「required 列了方法」更根本、「你是字典」比「required 列了方法」更根本；判序即错误面，MUST NOT 调换，也 MUST NOT 让新判据遮蔽既有五条 `$defs` 规则（嵌套 `$defs` / `$ref` 形态 / 重复键等仍在外层先命中）。
 - **封闭词表形态三判**：① `$defs` **条目顶层**带 `enum` ⇒ `ApiError`，文案点名 `$defs.<T>.enum` 并给可执行出路（`"oneOf": [{"const": "<值>", "description": "<语义>"}, …]`）；② 条目顶层带裸 `const` ⇒ `ApiError`（`const` 只允许在 `oneOf` / `anyOf` 分支内，且 MUST 是标量）；③ 条目第一层 `properties` 的键 ∈ `{self, Self, super, crate}` ⇒ `ApiError`（目标语言无法为这些词提供 raw identifier，机械派生不成立），出路「改名」。三判都排在既有五条 `$defs` 规则与 `x-class` 分支**之后**、降级词表之前——外层规则与骨架规则优先，MUST NOT 让新判据遮蔽它们。
-- **键集封闭四子闸（本变更新增，同落 ⑨）**：G1（条目层键集）/ E（条目层 `type` 值域）/ G2（值位键集与 `type` 值域）/ G3（`$ref` 条目谓词与本地 alias 判死）与 G4（`oneOf` 与 `anyOf` 不并存）的判据内容、两张允许集与两张 `type` 值域、值位根枚举与四个下行口，定义归「条目层与值位的键集封闭」；本条只钉两件事——**它们是 ⑨ 的一部分（闸数仍九道）**，且**判序落在封闭词表三判之后、`verify_class_key_positions` 与降级词表之前**。四子闸的错误文案 SHALL 点名 pointer + 族别 + 一条可执行出路，MUST NOT 只写「非法」。
-- **两处拒同一键的分工**：`x-class` 条目带 `additionalProperties` 命中上条 `x-class` 分支（文案「与类语义互斥」），非 `x-class` 条目带它命中 G1（文案「条目层无 map 落点」）——两族文案 MUST NOT 合并，但 MUST 指向同一出路。
+- **键集封闭四子闸（本变更新增，同落 ⑨）**：G1（条目层键集）/ E（条目层 `type` 值域）/ G2（值位键集与 `type` 值域）/ G3（`$ref` 条目谓词与本地 alias 判死）与 G4（`oneOf` 与 `anyOf` 不并存）的判据内容、两张允许集与两张 `type` 值域、值位根枚举与四个下行口，定义归「条目层与值位的键集封闭」；本条只钉两件事——**它们是 ⑨ 的一部分（闸数仍九道）**，且**判序落在封闭词表三判之后、`verify_class_key_positions` 与降级词表之前**。四子闸的错误文案 SHALL 点名 pointer + 族别 + 一条可执行出路，MUST NOT 只写「非法」。结构键适用性同属 ⑨（判据内容归「具名容器类型（`$defs` 条目层 array / map）与结构键适用性」），紧随 G1 / E / G4 之后、G2 值位根之前，闸数仍九道。
+- **两处拒同一键的分工**：`x-class` 条目带 `additionalProperties` 命中上条 `x-class` 分支（文案「与类语义互斥」）；非 `x-class` 的**对象型** `additionalProperties` 在本变更后合法（具名 map 条目），**布尔** `false` 由适用性表拒（文案「值须是 JSON 对象」）——两族文案 MUST NOT 合并。
 - **已知静默清单（债表）**：四子闸落地后仍静默的形态登记在「条目层与值位的键集封闭」的清单里（L1 允许但无产物 / L2 键-形态组合），新增静默 MUST 先登记再放行；本闸 MUST NOT 用「渲染期兜底」代替登记。
 - **闸数不变**：上一版九道闸的**条数**逐字不变（新规则落 ⑨ 的 `$defs` / 值位校验内），MUST NOT 为封闭词表形态或键集封闭新增第十道闸。
 - **错误面**：`Err` 的第一行自足（含文件 + 期望值 + 一条出路），MUST NOT 只写「非法」。`edit` 校验的是**替换后的正文**（不是替换前的旧文）。
@@ -680,8 +683,8 @@
 
 #### Scenario: 键集封闭在写闸零落盘
 
-- **WHEN** 分别以「条目层带 `allOf`」「值位 `params[].schema` 带 `pattern`」「条目层 `type: "array"`」「本地别名 `$ref: "#/$defs/A"`」调 `write` 落 schema
-- **THEN** 四次均 `Err` 且零落盘（新建文件不产生、既有文件逐字节不变），文案分别点名 `$defs.<T>.allOf` / 值位 pointer / `$defs.<T>.type` / 本地 `$ref` 并各给一条出路
+- **WHEN** 分别以「条目层带 `allOf`」「值位 `params[].schema` 带 `pattern`」「条目层 `type: "array"` 缺 `items`」「本地别名 `$ref: "#/$defs/A"`」调 `write` 落 schema
+- **THEN** 四次均 `Err` 且零落盘（新建文件不产生、既有文件逐字节不变），文案分别点名 `$defs.<T>.allOf` / 值位 pointer / `$defs.<T>.items`（适用性表：`type: "array"` 必带 `items`）/ 本地 `$ref` 并各给一条出路；把第三例补成 `{"type":"array","items":{"type":"string"}}` 即落盘成功（条目层具名 array 条目）
 
 #### Scenario: 同源保证坏 schema 上不了盘
 
@@ -735,7 +738,7 @@ if x-class == true:
 - **`properties` 成员按形状二分**：带 `x-function` 即方法，其余即数据字段；字段值形态沿用对象字段的 `value_type` 空间。方法恒为必选，`required` 只列数据字段。
 
 - **`x-class` MUST 带 `type: "object"`**：骨架（标准 JSON Schema 能看见的形状）与类语义（只有本仓 `x-` 面能看见的 `x-class` + 成员（方法 / 字段））分两处声明，缺骨架即 `ApiError`。不写 `type` 的条目在标准校验器里是「任意值」；更实际的是 `type_block` **先判 `x-class`**（`emit/rust.rs` / `emit/ts.rs`），故 `{"type": "string", "x-class": true}` 会被静默吞成 trait / interface、`type: "string"` 无声消失。强制 `object` 后该组合在写闸即死，类 / 数据的分界也随之变成机械判据（两者共享同一骨架，差别只在 `x-class` 这一位）。
-- **`x-class` MUST NOT 带 `additionalProperties`**（对象形态与布尔形态同拒）：`additionalProperties` 断言「键任意、值同型、无行为」，与「类」语义互斥；条目层对它是零消费者（`trait_block` / `interface_block` 只读 `properties`），放行即静默丢；且 `is_zero_field_object`（只判 `type == "object"` ∧ `properties` 空）会对它反噬出 `impl <trait> { pub fn new() … }`（E0404）。错误文案的出路 MUST 可执行且 MUST NOT 把人引到第二个静默：① 去掉 `x-class` **并去掉 `additionalProperties`** 变纯数据（条目层仍无 map 落点 ⇒ 键值对容器写在值位：`x-function.params[].schema` / `returns` / 字段位）；② 若本意是「类成员」，去掉 `additionalProperties`——类成员写在 `properties`（方法 / 数据字段），没有实例字典面。**两侧同拒**：无 `x-class` 的 `object` 条目带 `additionalProperties` 由「条目层与值位的键集封闭」G1 拒收（文案讲「条目层无 map 落点」，与本条的「与类语义互斥」分立）——条目层没有 map 落点，放行只能静默丢。
+- **`x-class` MUST NOT 带 `additionalProperties`**（对象形态与布尔形态同拒）：`additionalProperties` 断言「键任意、值同型、无行为」，与「类」语义互斥；条目层对它是零消费者（`trait_block` / `interface_block` 只读 `properties`），放行即静默丢；且 `is_zero_field_object`（只判 `type == "object"` ∧ `properties` 空）会对它反噬出 `impl <trait> { pub fn new() … }`（E0404）。错误文案的出路 MUST 可执行且 MUST NOT 把人引到第二个静默：① 去掉 `x-class` 变**具名 map 类型**（条目层已有 map 落点：`type: "object"` + 对象型 `additionalProperties` ⇒ newtype `BTreeMap<String, T>`，见「具名容器类型（`$defs` 条目层 array / map）与结构键适用性」）；② 若本意是「类成员」，去掉 `additionalProperties`——类成员写在 `properties`（方法 / 数据字段），没有实例字典面。**两族文案分立**：无 `x-class` 的 `object` 条目带**布尔** `additionalProperties: false` 由适用性表拒（文案「值须是 JSON 对象」，与本条的「与类语义互斥」分立）；对象型 `additionalProperties` 无 `x-class` 时合法（map 条目）。
 - **两条预留名判据**（新增，同属「写闸消灭静默」，均为文件级自洽事实）：① `x-class` 条目的 `properties` 键 MUST NOT 为 `new`（保留给 `x-constructor`）——与构造器同名即在同一 trait body 产两处 `fn new`（`E0428`）；② `x-static` 的名字 MUST NOT 与该条目 `properties` 的键重名——两表在 Rust 合成同一命名空间，重名即 `E0428`。两条的出路句分别指向 `x-constructor` 与「改名或合并」。
 - **生成面（生成器决策，不是协议判据）**：Rust 侧 `x-class` 条目的 `properties` 成员按迭代序渲染：带 `x-function` 的出 trait 方法 `fn <名>(&self | &mut self, …) -> R;`（接收器由 `mutates` 决定）；数据字段进 struct 的 `pub(crate)` 字段（非 `required` 包 `Option<T>`；名字经 `field_ident` 派生，关键字出 `r#`），**零 inherent 访问器**——对外读面由 schema 显式 `&self` 方法承担。构造器与静态写进 trait body（`fn new(params) -> <C>;` / `fn <名>(params) -> R;`，复用既有 `method_signature`）；trait 不可实例化 ⇒ 不产 `T::new` 见证行，绑定发生在 **impl 处**（实现该 trait 的具体类型必须补齐 `fn new` 且签名逐项相符，编译器强制）。TS 侧保留 `export interface T { … }`（数据字段**可变、零 `readonly`**；方法为 `(…) => R`，**不编码 `mutates`**），并在 `x-constructor` / `x-static` 至少一项在场时追加 `export interface TConstructor { new (params): T; <名>(…): R }`；`x-constructor` 缺省而 `x-static` 在场时，构造器 interface 的 `new` 位补**隐式零参** `new (): T`（TS class 未声明构造器时语言自动提供零参构造，不写进 interface 就约束不到手写值），成员序仍是 `new` 在前。**`properties` 完全为空且只有构造 / 静态的类不产实例 interface**——没有实例形状可定型，产出空 `interface T {}` 只会假装实例存在；此时构造器 interface 内 `new` 与 `x-static` 的返回位若指向本类型（`#/$defs/T`），一并落 `unknown`（`T` 在产物里不存在，留着即 `tsc` TS2304），非自引用成员照常渲染。两者皆无时零构造器 interface，不产值声明。协议文本 MUST NOT 出现任何目标语言语法字面。object 条目的产物零变化（零字段 object 仍自动产零参 `new()` 与见证行）。
 - **`x-class` 条目 MUST NOT 被自动构造器命中**：自动零参 `new()` 与其见证行的判据 SHALL 显式排除 `x-class`（trait 不是类型本体，`impl <trait>` 与 `fn() -> super::<trait>` 都不可编译）。该排除与本 requirement 的 `type: "object"` 断言**同批**落地——否则空 trait 必然被命中。
@@ -766,12 +769,12 @@ if x-class == true:
 #### Scenario: `x-class` 带 `additionalProperties` 即错
 
 - **WHEN** 分别写 `{"type":"object","x-class":true,"additionalProperties":{"type":"string"}}` 与 `{"type":"object","x-class":true,"additionalProperties":false}`
-- **THEN** 两者均 `ApiError`，点名 `additionalProperties` 并给两条出路（去掉 `x-class` 且去掉 `additionalProperties` 变纯数据、键值对容器写在值位 / 若本意是方法集合则去掉该键）；该条目 MUST NOT 抵达渲染期
+- **THEN** 两者均 `ApiError`，点名 `additionalProperties` 并给两条出路（去掉 `x-class` 变具名 map 类型 / 若本意是方法集合则去掉该键）；该条目 MUST NOT 抵达渲染期
 
-#### Scenario: 非类条目带 `additionalProperties` 也错（文案分立）
+#### Scenario: 非类条目带布尔 `additionalProperties` 仍错（文案分立）
 
-- **WHEN** 写 `{"$defs": {"Bag": {"type": "object", "additionalProperties": {"type": "string"}}}}`（无 `x-class`）
-- **THEN** `ApiError` 命中 G1 的「条目层无 map 落点」文案（MUST NOT 命中「与类语义互斥」那条），出路指向值位容器；把该条目改成值位用法（字段位 / 参数位）后通过
+- **WHEN** 写 `{"$defs": {"Bag": {"type": "object", "additionalProperties": false}}}`（无 `x-class`）
+- **THEN** `ApiError` 命中适用性表的「值须是 JSON 对象」文案（MUST NOT 命中「与类语义互斥」那条）；把值改成对象形态 `{"type":"string"}` 即通过（具名 map 条目，见「具名容器类型（`$defs` 条目层 array / map）与结构键适用性」）
 
 #### Scenario: 空 trait 不产 `impl`
 
@@ -833,6 +836,7 @@ class 实例方法的接收器 SHALL 由 `x-function.mutates` 选择，MUST NOT 
 | `oneOf` 全 `const`（封闭枚举） | 同上 + `Hash` + 条件 `Default`（条件 = `$defs.<T>.default` 在场且等于某分支的 `const` 值；该分支 SHALL 带 `#[default]`。`default` 缺省或值不命中任何分支 ⇒ 不出 `Default`、不报错——缺省**不等于**首个变体） |
 | `object` 有字段（struct） | `Debug, Clone, PartialEq` + 条件 `Eq` |
 | 标量 newtype | `Debug, Clone, PartialEq` + 条件 `Eq` |
+| 容器 newtype（`array` / `map`） | `Debug, Clone, PartialEq` + 条件 `Eq`（array 看元素、map 看值）——与标量 newtype 同形；MUST NOT 推 `Copy` / `Hash` / `Default` |
 | `oneOf` / `anyOf` 带负载 | `Debug, Clone, PartialEq`（MUST NOT 推 `Eq` / `Copy` / `Hash`） |
 
 - **`Eq` 的条件**：全部承载位可 `Eq` —— `string` / `integer` / `boolean` / 可 `Eq` 的 `array`（看元素）/ 可 `Eq` 的 `object` 字典（看值）/ 可解析到本文件或其它元素 `$defs` 的 `$ref`（看目标）；`number`（`f64`）使 `Eq` 不成立；`oneOf` 带非标量负载使 `Eq` 不成立；含 `x-function` 字段（函数指针无 `Eq`）使 `Eq` 不成立。递归 MUST 是最小不动点且 MUST 容忍环（自引用 ⇒ `Eq` / `Copy` / `Hash` 不成立，且 MUST NOT 死循环）。
@@ -843,6 +847,7 @@ class 实例方法的接收器 SHALL 由 `x-function.mutates` 选择，MUST NOT 
 | 形态 | wire 面 | 理由 |
 |---|---|---|
 | `object` 有字段（字段位无 `x-function`）、封闭枚举、标量 newtype | **出** | 契约已定义线形态（对象字段 / 词表值 / 内层标量） |
+| 具名容器 newtype（`array` / `map`） | **出** | 契约已定义线形态（内层数组 / 字典值） |
 | 零字段 `object`（名义类型） | **不出** | 零数据位没有线形态可承诺（`serde` 会把它写成 `null`）；在案唯一实例是名义标记 `LocalArchiCheck`，出它就得给一个不消费序列化的 crate 加两条依赖 |
 | `oneOf` / `anyOf` 带负载 | **不出** | JSON Schema `oneOf` **不定义判别位**，而 Rust 缺省外部标记会产出一个契约没写的线形态（静默错）。该形态的线形态裁决归第一个真实需求，本要求只登记「未定义」 |
 | `object` 有字段但某字段是 `x-function` | **不出** | 函数指针没有 JSON 线形态（`serde` 派生必 `E0277`）。字段本身仍按既有形态出 `pub <name>: fn(…) -> …`；该 struct 的 std 面同时不推 `Eq`（保守） |
@@ -887,9 +892,9 @@ class 实例方法的接收器 SHALL 由 `x-function.mutates` 选择，MUST NOT 
 - TS → 字面量联合（`export type X = 'off' | 'warn';`，成员经 `ts_string_literal` 转义 / 数字与布尔原样），MUST NOT 出 `enum` 关键字，MUST NOT 出值对象。
 - `oneOf` 带负载的分支其 wire 面不出（见上表）。
 
-**索引形状分类**：`def_shape` 的 `enum` 类目 SHALL 改由「`oneOf` / `anyOf` **全 `const` 分支**」触发，其余 union 记 `variant`；`enum` 数组不再产生任何类目（装载期已拒）。`categories` 的键集合 MUST NOT 变（`ArchiInterfaceAsset.categories` 与面板零改动）。
+**索引形状分类**：`def_shape` 的 `enum` 类目 SHALL 改由「`oneOf` / `anyOf` **全 `const` 分支**」触发，其余 union 记 `variant`；`enum` 数组不再产生任何类目（装载期已拒）；容器条目（`type: "array"` / `type: "object"` + 对象型 `additionalProperties`）记 `array` / `map`（判序 `reexport → class → union → array / map → scalar → object`）。`categories` 键集合由六键扩为八键（新增 `array` / `map`；零值键可省可留，字典序）——`ArchiInterfaceAsset.categories` 与前端徽章的泛型渲染零改动。
 
-**明确不做（本变更）**：wire 面的元素级声明位、负载 union 的线形态、`usize`、元组与别名词汇、`async` 短形与见证分叉（归独立变更）、TS 值对象、`$defs` 字段形状判据。
+**明确不做（本变更）**：wire 面的元素级声明位、负载 union 的线形态、`usize`、schema 侧的元组与别名词汇（`prefixItems` 等仍被 G1 拒；生成侧的具名容器 newtype 归「具名容器类型…」条，不是 schema 词汇扩展）、`async` 短形与见证分叉（归独立变更）、TS 值对象、`$defs` 字段形状判据。
 
 #### Scenario: 三个代表类型与手写逐字等价
 
@@ -954,8 +959,8 @@ class 实例方法的接收器 SHALL 由 `x-function.mutates` 选择，MUST NOT 
 
 | 常量 | 内容 | 说明 |
 |---|---|---|
-| 条目层允许集 | `$ref` / `type` / `properties` / `required` / `oneOf` / `anyOf` / `default` / `minimum` / `maximum` / `exclusiveMinimum` / `exclusiveMaximum` / `x-class` / `x-constructor` / `x-static` / `x-common` / `description` / `$comment` / `title` / `examples` | **不含** `items` / `additionalProperties`（值位族错位，见下） |
-| 条目层 `type` 值域 | `object` / `string` / `integer` / `number` / `boolean` | 缺省合法；数组与 map 没有具名落点 |
+| 条目层允许集 | `$ref` / `type` / `properties` / `required` / `oneOf` / `anyOf` / `default` / `minimum` / `maximum` / `exclusiveMinimum` / `exclusiveMaximum` / `x-class` / `x-constructor` / `x-static` / `x-common` / `description` / `$comment` / `title` / `examples` / `items` / `additionalProperties` | **含** `items` / `additionalProperties`（本变更：具名容器落点；适用条件与 `type` 匹配归「具名容器类型（`$defs` 条目层 array / map）与结构键适用性」的适用性表） |
+| 条目层 `type` 值域 | `object` / `string` / `integer` / `number` / `boolean` / `array` | 缺省合法；`array` 为具名数组落点（`items` 必填）；`null` 与数组形态仍拒（nullable 只属值位） |
 | 值位允许集 | `$ref` / `type` / `properties` / `required` / `items` / `additionalProperties` / `oneOf` / `anyOf` / `const` / `default` / `description` / `$comment` / `title` / `examples` / `minimum` / `maximum` / `exclusiveMinimum` / `exclusiveMaximum` / `x-common`，**外加映射规则表的协议键** | 静态 19 键 + `common.json` 规则名经 `protocol_key` 归一的协议键（现网恰 `outcome`）；**含** `properties` + `required`（值位内联 object 是协议内合法形态）与 `items` / `additionalProperties` |
 | 值位 `type` 值域 | `object` / `string` / `integer` / `number` / `boolean` / `array` / `null`，外加**数组形态** `[X]` 与 `[X, "null"]` | 数组形态的非 `null` 项恰一个；多类型联合会被渲染器静默丢，故拒 |
 
@@ -968,6 +973,7 @@ class 实例方法的接收器 SHALL 由 `x-function.mutates` 选择，MUST NOT 
         type            → shape_of / def_shape / schema_type
         properties      → trait_block / interface_block / property_schemas
         required        → required_of / 可选轴（Option<T> / {field}?: T）
+        items · additionalProperties → shape_of / def_shape / value_type（具名容器：array / map newtype）
         oneOf · anyOf   → union_choices（def_shape 类目 + 两渲染器形态）
         default         → enum_default_variant（仅 union 且全 const 分支）
         minimum · maximum · exclusive*  → integer_type（本地宽度）
@@ -989,9 +995,9 @@ class 实例方法的接收器 SHALL 由 `x-function.mutates` 选择，MUST NOT 
 ```
 
 - **映射规则的协议键是值位允许集的动态部分**：`common.json` 每条规则名经单点 `protocol_key` 归一后是值位的一个合法键（现网恰 `outcome`：`{"x-common": {…}, "outcome": {…}}` 是 `Outcome` 信封的唯一写法，`value_type` 的规则展开先于 `type` 分派读它）。允许集 MUST 从规则表**派生**这一组键（同一 `ApiMeta.common`，零第二份清单），MUST NOT 手抄规则名——增删规则必须自动跟随，否则草稿与真实契约会在下一次改表时被自己的闸拒。
-- **值位族错位有专属文案**：条目层的 `items` / `additionalProperties` MUST 按「条目层没有落点」报错，MUST NOT 落进通用未知键族——`$defs` 条目是**具名类型**，`array` / map 形态只出现在值位；出路恒为「把容器写进字段（`properties.<f>` 的值）或参数位」。
-- **E · 条目层 `type` 值域**：条目层 `type` MUST ∈ 条目层 `type` 值域 ∪ 缺省。拒 `array`（具名类型没有数组落点，与 `items` 同一族出路）、拒 `null`、拒数组形态（nullable 只属值位：`nullable_breakdown` 只吃值位）。本判据是**值域谓词**，MUST NOT 被实现成第二套形状判定——`shape_of` / `def_shape` 的判序与「形态判定只做一次」的纪律逐字不变。
-- **G2 · 值位键集**：同一个谓词递归应用到**值位**。射程取中档 = 条目层 + 值位，MUST NOT 扩到全文档任意对象（`properties.<k>` 已由形态白名单封、`x-function` 内层按既有纪律是自由形状）。值位键 MUST ⊆ 值位允许集，值位 `type` MUST ∈ 值位 `type` 值域 ∪ 缺省；值位 `enum` **数组** MUST 被拒（条目层已退役、值位此前漏了）并给出路「写 `oneOf` + `const` 分支」；构图族与约束族沿用 G1 的族别文案。
+- **条目层 `items` / `additionalProperties` 落点（本变更）**：两键不再是「值位族错位」——条目层已具名容器落点，适用条件与 `type` 匹配归「具名容器类型（`$defs` 条目层 array / map）与结构键适用性」的适用性表；`VALUE_ONLY_KEYS` 及其「条目层没有落点」专属文案退役（该族文案不再存在）。
+- **E · 条目层 `type` 值域**：条目层 `type` MUST ∈ 条目层 `type` 值域 ∪ 缺省（六值：`object` / `string` / `integer` / `number` / `boolean` / `array`）。拒 `null`、拒数组形态（nullable 只属值位：`nullable_breakdown` 只吃值位）。`type: "array"` 的 `items` 必填、`items` / `additionalProperties` 的值须是 JSON 对象等适用性判据归「具名容器类型…」条，仍落 ⑨ 内。本判据是**值域谓词**，MUST NOT 被实现成第二套形状判定——`shape_of` / `def_shape` 的判序与「形态判定只做一次」的纪律逐字不变。
+- **G2 · 值位键集**：同一个谓词递归应用到**值位**。射程取中档 = 条目层 + 值位，MUST NOT 扩到全文档任意对象（`properties.<k>` 已由形态白名单封、`x-function` 内层按既有纪律是自由形状）。值位键 MUST ⊆ 值位允许集，值位 `type` MUST ∈ 值位 `type` 值域 ∪ 缺省；值位 `enum` **数组** MUST 被拒（条目层已退役、值位此前漏了）并给出路「写 `oneOf` + `const` 分支」；构图族与约束族沿用 G1 的族别文案。值位 `type` 的**数组形态**按非 `null` 项判结构键适用性（既有 18 处可空数组 `["array","null"]` 不误伤）。
 - **值位根 SHALL 枚举式给出，MUST NOT 纯递归**（`x-function` 内层自由形状：纯递归会把 `params[]` 元素的 `name` / `async` 当未知键拒掉；`extends` 到「碰到对象就判」的形态一律不接受）：
 
 ```text
@@ -1001,14 +1007,16 @@ R2 条目成员       $defs.<T>.properties.<f>   ← 按形状分流：带 x-fun
 R3 构造入口       $defs.<T>.x-constructor.x-function.params[].schema
 R4 静态方法       $defs.<T>.x-static.<名>.x-function.params[].schema / .returns
 R5 union 分支     条目层 oneOf / anyOf 的每个分支（同是值位：分支走同一 value_type 渲染）
+R6 数组元素位     $defs.<T>.items（对象形态）→ 值位 schema（本变更新增）
+R7 字典值位       $defs.<T>.additionalProperties（对象形态）→ 值位 schema（本变更新增）
 
 visit_value 的递归下行口（四个，不是三个）：properties.<f> / items / additionalProperties / oneOf·anyOf[i]
 ```
 
 - **G3 · `$ref` 条目的谓词单点化 + 本地 alias 判死**：`$defs` 带 `$ref` 的条目即**透传条目**，兄弟键 MUST ⊆ 注记集（`{ "$ref": …, "description": "…" }` 合法），任何结构关键字并存即 `ApiError`（文案并列注记集）；`$defs` 条目的 `$ref` MUST 指向**外部契约文件**，指向本文件 `#/$defs/<名>` 即 `ApiError`（同文件复用直接写 `$ref`，别名无落点——两渲染器对本地 alias 零字节）。同一条兄弟键纪律也覆盖**值位**：值位带 `$ref` 时其余键 MUST ⊆ 注记集（`{"$ref": …, "type": "null"}` 一类即拒——渲染器只读 `$ref`，其余键会被静默丢）。真值只有一个谓词（含 `$ref` ∧ 其余键 ⊆ 注记集），六处消费点（`Contract::from_schema` 的 `types` / `reexports` 二分、`declared_types`、`local_defs`、`reexport_defs`、`def_shape`、`dto` 的 `assets.interface` 二分）MUST 共用；渲染期两处「含 `$ref` 早返回」保留不删（直连渲染的测试路径仍可达），但它们不再承担判据。
 - **G4 · `oneOf` 与 `anyOf` MUST NOT 并存**：两层同判。今天两层各有一套静默优先级（条目层 `oneOf.or_else(anyOf)`、值位 `anyOf.or_else(oneOf)`）——同一份 schema 在两处含义不同，且落后的那一支整段丢。并存即 `ApiError`，出路「只留一个」。
-- **判序（落点固定，MUST NOT 调换）**：G3 是**既有 ②（`$ref` 形态与兄弟键）的改写**，落点不变（嵌套 `$defs` 之后、`x-class` 分支之前）；G1 / E / G2 / G4 四条新判据排在**既有五条 `$defs` 规则、`x-class` 骨架分支与封闭词表三判之后**、`verify_class_key_positions` 与降级词表之前——外层规则与骨架规则优先，MUST NOT 让新判据遮蔽它们。同一层内先判 `type` 值域（E）再判键集（G1）——`array` 一旦被判死，`items` 的错位文案就不是首要问题；G2 紧随 G1，G4 在两层各判一次（随所在层的键集判据同趟）。**闸数仍九道**：新规则落 ⑨，MUST NOT 新增第十道闸。
-- **两处拒同一键的分工**：`x-class` 条目带 `additionalProperties` 命中**骨架分支**（文案讲「与类语义互斥」），非 `x-class` 条目带它才命中 G1（文案讲「条目层无 map 落点」）。两族文案 MUST NOT 合并成一句，但 MUST 都指向同一出路（容器写在值位）。
+- **判序（落点固定，MUST NOT 调换）**：G3 是**既有 ②（`$ref` 形态与兄弟键）的改写**，落点不变（嵌套 `$defs` 之后、`x-class` 分支之前）；G1 / E / G2 / G4 四条新判据排在**既有五条 `$defs` 规则、`x-class` 骨架分支与封闭词表三判之后**、`verify_class_key_positions` 与降级词表之前——外层规则与骨架规则优先，MUST NOT 让新判据遮蔽它们。同一层内先判 `type` 值域（E）再判键集（G1）——`type` 一旦被判死，容器键的适用性文案就不是首要问题；G4 在两层各判一次（随所在层的键集判据同趟）；**结构键适用性**（`items` / `additionalProperties` / `properties` / `required` 与 `type` 的匹配、条目层 `properties` ∧ `additionalProperties` 互斥、`oneOf` / `anyOf` 独占形状位）紧随 G4、G2 值位键集与新增两值位根（R6 / R7）最后。**闸数仍九道**：新规则落 ⑨，MUST NOT 新增第十道闸。
+- **两处拒同一键的分工**：`x-class` 条目带 `additionalProperties` 命中**骨架分支**（文案讲「与类语义互斥」）；非 `x-class` 的**对象型** `additionalProperties` 在本变更后合法（具名 map 条目），**布尔** `false` 由适用性表拒（文案「值须是 JSON 对象」）。两族文案 MUST NOT 合并成一句。
 - **已知静默清单（债表：本变更只关其中一部分）**——四子闸落地后仍**允许但不产产物**或**结构上碰不到**的形态 SHALL 在此登记；新增静默 MUST 先登记再放行：
 
 | 层 | 形态 | 今天 | 本变更后 | 归属 |
@@ -1017,26 +1025,27 @@ visit_value 的递归下行口（四个，不是三个）：properties.<f> / ite
 | L1 | 值位 `oneOf` / `anyOf` 无可空分支（多类型联合） | `serde_json::Value` / `unknown` | **不变** | 载荷联合的线形态未定义（既有留白），本变更只放行可空联合 |
 | L1 | `x-function` 内层未知键（`param` 抄成 `params`） | 静默零参 | **不变** | 内层自由形状的既有纪律；独立变更 |
 | L1 | `x-class` 的「至少一条构造通路」 | 零判据、零警告 | **不变** | 跨元素事实，判定面本期缺席 |
+| L1 | 值位 `{properties, additionalProperties}` 并存（`properties` 被 `value_type` 丢） | 静默 | **不变** | 旧 L1 债，本期不动（同形态在**条目层**已由适用性表拒） |
 | L2 | `oneOf` 与 `anyOf` 并存 | 落后一支整段丢 | **关**（G4） | 本变更 |
 | L2 | `default` / `const` 在其触发形态之外（非封闭枚举 / 非 union 分支） | 零消费者 | **不变** | 键-形态组合面，收益递减 |
 | L2 | `minimum` / `maximum` 不在 `type: "integer"` | 零消费者 | **不变** | 同上 |
 
-- **明确不做**：不给构图关键字补渲染（那是「加继承」，属姊妹篇）；不动 `shape_of` / `def_shape` 判序（新闸是键集 / 值域谓词，不推形态）；不新增 `ArchiApiFindingKind` 值（错误在装载期死，判据仍十值）；不给非 `x-class` object 补 map / array 渲染（那是能力扩展，不是闸）。
+- **明确不做**：不给构图关键字补渲染（那是「加继承」，属姊妹篇）；不动 `shape_of` / `def_shape` 判序（新闸是键集 / 值域 / 适用性谓词，不推形态）；不新增 `ArchiApiFindingKind` 值（错误在装载期死，判据仍十值）；**「不给非 `x-class` object 补 map / array 渲染」一条在本变更反转**——条目层 `array` / `map` 的渲染归「具名容器类型（`$defs` 条目层 array / map）与结构键适用性」，本条只钉校验面。
 
 #### Scenario: 条目层未知键按族拒收
 
 - **WHEN** 分别把 `allOf` / `not` / `if` / `patternProperties` / `pattern` / `format` / `minItems` / `multipleOf` 写进一个 `$defs` 条目
-- **THEN** 每次均 `ApiError` 且文案点名 `$defs.<T>.<key>` + 族别（构图 / 约束）+ 一条可执行出路；允许集内的键（`type` / `properties` / `required` / `description` / `title` / `examples` / `$comment` / `x-common` / `oneOf` / `default` / 数值界 / `x-class` / `x-constructor` / `x-static` / `$ref`）组合成一个条目时通过
+- **THEN** 每次均 `ApiError` 且文案点名 `$defs.<T>.<key>` + 族别（构图 / 约束）+ 一条可执行出路；允许集内的键**按形状族**各自成条目时通过（对象族 `type` + `properties` + `required`、数组族 `type: "array"` + `items`、map 族 `type: "object"` + `additionalProperties`、封闭词表族 `oneOf` + `default`、类族 `x-class` + `x-constructor` + `x-static`、标量族 `type` + 数值界、注记键各自可叠加）——MUST NOT 把 `type` + `properties` + `oneOf` + `x-class` 全塞进一条目断言 Ok（union 独占形状位由适用性表拒）
 
-#### Scenario: 值位族错位与 `type` 值域各自可判
+#### Scenario: 条目层容器形态与 `type` 值域各自可判
 
-- **WHEN** 分别写条目层 `items`、条目层 `additionalProperties`（布尔与对象两形态）、条目层 `type: "array"`、条目层 `type: "null"`、条目层 `type: ["object", "null"]`
-- **THEN** 五次均 `ApiError`：前两条按「条目层没有落点」报错并指向「容器写进字段位 / 参数位」，后三条按 `type` 值域报错（nullable 只属值位）；四族文案互不相等
+- **WHEN** 分别写条目层 `type: "array"` 缺 `items`、条目层 `type: "array"` 带 `properties`、条目层 `type: "object"` 带 `items`、条目层 `type: "object"` 带布尔 `additionalProperties: false`、条目层 `type: "null"`、条目层 `type: ["object", "null"]`
+- **THEN** 六次均 `ApiError`：前四条按适用性表报错（缺 `items` / `type` 与成员键错配 / 值须是 JSON 对象），后两条按 `type` 值域报错（nullable 只属值位）；四族文案互不相等；把前四条各换成 `{"type":"array","items":{"type":"string"}}` / `{"type":"object","additionalProperties":{"type":"string"}}` 两个合法容器条目后通过（见「具名容器类型…」条）
 
-#### Scenario: 值位五个根与四个下行口同判
+#### Scenario: 值位七个根与四个下行口同判
 
-- **WHEN** 分别把 `allOf` 写进 `properties.<k>.x-function.params[].schema`、`.returns`、`$defs.T.properties.<f>`（数据字段）、`$defs.T.properties.<f>.x-function.returns`（函数指针字段）、`$defs.T.x-constructor.x-function.params[].schema`、`$defs.T.x-static.<名>.x-function.returns`、`$defs.T.oneOf[0]`（载荷分支），以及三层嵌套字段（`properties.a.properties.b.allOf`）
-- **THEN** 八次均 `ApiError` 且 pointer 逐处点名；同一份 schema 里 `x-function` 内层的 `params[].name` / `async` / `owner` **不被**判为未知键（值位根是枚举而非纯递归）
+- **WHEN** 分别把 `allOf` 写进 `properties.<k>.x-function.params[].schema`、`.returns`、`$defs.T.properties.<f>`（数据字段）、`$defs.T.properties.<f>.x-function.returns`（函数指针字段）、`$defs.T.x-constructor.x-function.params[].schema`、`$defs.T.x-static.<名>.x-function.returns`、`$defs.T.oneOf[0]`（载荷分支）、`$defs.T.items`（数组元素位）、`$defs.T.additionalProperties`（字典值位），以及三层嵌套字段（`properties.a.properties.b.allOf`）
+- **THEN** 十次均 `ApiError` 且 pointer 逐处点名；同一份 schema 里 `x-function` 内层的 `params[].name` / `async` / `owner` **不被**判为未知键（值位根是枚举而非纯递归）
 
 #### Scenario: 值位合法形态放行
 
@@ -1063,6 +1072,65 @@ visit_value 的递归下行口（四个，不是三个）：properties.<f> / ite
 - **WHEN** 对在盘的 13 份 `<叶段>.schema.json` 与 `archi/tests/corpus/**` 的 schema 逐份跑 `validate_schema`
 - **THEN** 全 `Ok`（条目层键集六种、值位键集六种、条目层 `type` 全 `object`，逐项 ⊆ 允许集）；`.i.rs` / `.i.ts` 逐字节不变
 
+
+### Requirement: 具名容器类型（`$defs` 条目层 array / map）与结构键适用性
+
+`$defs` 条目层 SHALL 开放**具名容器类型**两形态：`type: "array"`（带 `items`）与 `type: "object"`（带**对象型** `additionalProperties`）。导出仍走既有同名镜像 `properties.<k>: { "$ref": "#/$defs/<T>" }`（无新语法、无新落点、无新 `x-` 键）；容器条目无 `$ref`，按 `is_reexport_entry` 二分自动落 `types` 面（`Contract::from_schema` 零改动）。「本地 `$ref` alias 判死」只约束 `$defs` 里用 `$ref` 复写别处的 reexport 写法——具名容器是普通本地定义（无 `$ref`），不冲突。
+
+- **条目层两形态（本变更唯一新增的形状）**：
+  - `array` 条目：`type: "array"` ∧ `items` **必填** ∧ `items` 的值须是 JSON 对象（schema）；元素位接受完整值位语法嵌套（`$ref` / 可空 / 嵌套容器 / union 分支 / 内联 object…）。条目层 `type: "null"` 与数组形态 `["X", "null"]` **不松**（nullable 仍只属值位）。
+  - `map` 条目：`type: "object"` ∧ 对象型 `additionalProperties`（**布尔 `false` 拒**：不是 schema）；`properties` ∧ `additionalProperties` **禁止并存**（条目层 fail-closed）。
+- **适用性表（⑨ 内统一判据，条目层与值位同判；同层兄弟约束）**：
+
+| 键 | 适用条件（同层兄弟） | 附加形态要求 |
+|---|---|---|
+| `items` | `type` 必填且 == `"array"` | 必填（条目层 `array` 条目）；值须是 JSON 对象（schema） |
+| `additionalProperties` | `type` 必填且 == `"object"` | 值须是 JSON 对象（布尔 `false` 拒） |
+| `properties` | `type` 必填且 == `"object"` | 含 `{"type":"string","properties":…}` 拒（既有静默丢一并关掉） |
+| `required` | `type` 必填且 == `"object"` | 无 `properties` 时由既有 `required ⊆ properties` 闸拒（不重复判） |
+| `oneOf` / `anyOf` | **独占形状位**：同层 MUST NOT 出现 `type` / `properties` / `required` / `items` / `additionalProperties` | 分支是值位根（R5 既有）；`default` 可并存（封闭枚举缺省）；`oneOf` ∧ `anyOf` 互斥（G4 既有） |
+
+- **反向同判**：`type: "array"` 条目带 `properties` / `required` ⇒ 拒（array 无成员位）；`type: "object"` 条目带 `items` ⇒ 拒（`items` 只属 array 条目）；条目层 `properties` ∧ `additionalProperties` ⇒ 拒（二选一）。`type` 必填且匹配：带容器 / 成员键时 `type` 缺省或错配即拒（`items` ⇒ `"array"`；`additionalProperties` / `properties` / `required` ⇒ `"object"`）。值位 `type` 的数组形态按非 `null` 项归一后判适用性（既有 18 处可空数组不误伤）。
+- **union 独占的理由**：三个形状判定（`shape_of` / `ts::type_block` / `def_shape`）与值位的 `nullable_breakdown` 都**先判 union**，兄弟结构键会被静默丢。值位可空联合不受影响：`{"anyOf": [X, {"type":"null"}]}`（无兄弟结构键）照旧合法。
+- **条目层键集与值位根**：条目层允许集新增 `items` / `additionalProperties` 两键（`VALUE_ONLY_KEYS` 及其「条目层没有落点」专属文案退役）；值位新增两个枚举根——`$defs.<T>.items`（对象形态）→ `visit_value`、`$defs.<T>.additionalProperties`（对象形态）→ `visit_value`（不挂根 ⇒ 元素位内 `allOf` / 未知键零校验）。`visit_value` 内加同一条 union 独占 / 容器适用性谓词（值位同判）。判据落既有 ⑨，判序：键集 / 值域（E → G1）→ G4 → 适用性 → G2 值位根；**闸数仍九道**（MUST NOT 新增第十道）。
+- **`x-class` 与容器结构上互斥**：`x-class` 骨架分支仍先要求 `type: "object"` ∧ 无 `additionalProperties`（`x-class` + `additionalProperties` 仍命中「与类语义互斥」文案）；`x-class` + `items` 由 `x-class` 骨架的「必须是 object」拒。
+- **渲染产物（容器 newtype）**：
+  - Rust：newtype 元组结构体（`pub struct Tags(pub Vec<String>);` / `pub struct Labels(pub BTreeMap<String, String>);`），复用既有 `Shape::Newtype` 臂；facet 与标量 newtype 同形（`Debug, Clone, PartialEq` + 条件 `Eq` + wire 面 `Serialize, Deserialize, specta::Type`；**不出 `Copy` / `Hash` / `Default`**）。`scalar_type` 退役（`type_block` 的 `Shape::Newtype` 臂改经 `value_type(definition, Position::Field, view.common)`，标量四值结果逐字不变；容器自然出 `Vec<T>` / `BTreeMap<String, T>`）；`is_unit_object` / `is_zero_field_object` 收紧——带 `additionalProperties` 的 object 不是零字段 object（否则 `constructible` 对元组结构体生成 `new()` 编译错）；`needs_map_import` / `eq_able` / `value_type` 零改动。
+  - TS：`export type Tags = string[];` / `export type Labels = Record<string, string>;`（`type_block` 的容器分支走既有 `value_type` / `array_of`，置于 `interface_block` 之前；`is_scalar` / `scalar_type` 不动）。
+- **分类面**：`def_shape` 增 `array` / `map` 两臂，判序 `reexport → class → union → array / map → scalar → object`（array ⇔ `type=="array"`；map ⇔ `type=="object"` ∧ 对象型 `additionalProperties`）；`ArchiInterfaceAsset.categories` 六键 → **八键**（`reexport` / `class` / `enum` / `variant` / `scalar` / `object` / `array` / `map`；零值键可省可留，字典序）；`dto.rs` 的 `categories` 文档列举随动；前端徽章 `Object.entries(categories)` 泛型渲染、**零前端改动**。
+- **渲染器全深度扫描零改动**：`verify_degraded_marks` / `collect_nested_refs` 已全深度，容器元素位内的 `x-common.degraded` / `$ref` 天然覆盖。
+- **存量零回归**：全仓 `*.schema.json` 零条目层 `type: "array"` / 对象型 `additionalProperties`、零 union 与结构键同对象；语料金样同；`api:export` 后 `.i.rs` / `.i.ts` 零 diff；`bindings.ts` / `bindings.zod.ts` **类型形状**零 diff（`dto.rs` 文档列举随动只影响 `bindings.ts` 的文档注释行）。
+- **明确不做（本变更）**：`pub type` 别名（`walk_items` 不抽 `syn::Item::Type` ⇒ `.i.rs` 的 `pub type` 不入符号集 ⇒ `apiMissing`；属另案）；条目层 `type: "null"` / 数组形态 `["X","null"]` 的放开；`Copy` / `Hash`（`Copy` 对 `Vec` / `BTreeMap` 不可行；`Hash` 需新递归谓词且可用性断续——`Struct` / `Newtype` 本身不 derive `Hash`，属另案）；`#[serde(flatten)]` catch-all（Rust 可行但 TS 无忠实写法，条目层直接拒并存）；值位既有的 `{properties, additionalProperties}` 静默（旧 L1 债，本期不动）；L2 债（数值界非 integer、`default` / `const` 非触发形态）不动。
+
+#### Scenario: 三形态容器条目各出两种语言产物
+
+- **WHEN** 分别写 `$defs.Tags = {"type":"array","items":{"type":"string"}}`、`$defs.Labels = {"type":"object","additionalProperties":{"type":"string"}}`、`$defs.Modes = {"type":"array","items":{"$ref":"#/$defs/Mode"}}`（`Mode` 为既有封闭枚举）并在 `properties` 各写同名镜像 `$ref`，重生成
+- **THEN** `.i.rs` 依次出 `pub struct Tags(pub Vec<String>);` / `pub struct Labels(pub BTreeMap<String, String>);` / `pub struct Modes(pub Vec<Mode>);`，三者的 `derive` 与 wire 面与标量 newtype 同形（`Debug, Clone, PartialEq` + 条件 `Eq` + `Serialize, Deserialize, specta::Type`，零 `Copy` / `Hash` / `Default`）；`.i.ts` 依次出 `export type Tags = string[];` / `export type Labels = Record<string, string>;` / `export type Modes = Mode[];`；三者各记 `categories` 的 `array` / `map` / `array` 一笔，且 `types` 数组含它们
+
+#### Scenario: 适用性表正反例（条目层）
+
+- **WHEN** 分别写 `{"$defs":{"T":{"type":"array","items":{"type":"string"}}}}`、`{"$defs":{"T":{"type":"array"}}}`（缺 `items`）、`{"$defs":{"T":{"items":{"type":"string"}}}}`（缺 `type`）、`{"$defs":{"T":{"type":"object","additionalProperties":false}}}`、`{"$defs":{"T":{"type":"object","properties":{"a":{"type":"string"}},"additionalProperties":{"type":"string"}}}}`、`{"$defs":{"T":{"type":"string","properties":{"a":{"type":"string"}}}}}`、`{"$defs":{"T":{"type":"array","properties":{"a":{"type":"string"}}}}}`、`{"$defs":{"T":{"type":"object","items":{"type":"string"}}}}`、`{"$defs":{"T":{"type":"object","oneOf":[{"const":"a"}]}}}`
+- **THEN** 第一条通过；其余八条均 `ApiError`，文案各点名 `$defs.T.<键>` 与一条可执行出路（缺 `items` / `type` 缺失或错配 / `additionalProperties` 值非对象 / `properties` ∧ `additionalProperties` 互斥 / `type` 与成员键不符 / union 独占形状位）
+
+#### Scenario: union 独占形状位两层同判
+
+- **WHEN** 分别写条目层 `{"oneOf":[{"const":"a"}],"type":"object"}`、值位 `{"oneOf":[{"const":"a"}],"description":"…"}`（合法对照）、值位 `{"anyOf":[{"type":"string"},{"type":"null"}],"items":{"type":"string"}}`、条目层 `{"oneOf":[{"const":"a"},{"const":"b"}],"default":"a"}`（合法对照）
+- **THEN** 第一条与第三条 `ApiError`（文案点名 union 与并存的兄弟结构键、出路「只留一个形状」）；第二 / 第四条通过（`description` / `default` 可与 union 并存）；值位可空联合 `{"anyOf":[X,{"type":"null"}]}` 照旧合法
+
+#### Scenario: 容器元素位挂进值位校验
+
+- **WHEN** 分别把 `allOf` 写进 `$defs.T.items` 内、`$defs.T.additionalProperties` 内、以及两层嵌套 `$defs.T.items.properties.a.allOf`
+- **THEN** 三次均 `ApiError` 且 pointer 逐处点名（两个新值位根已挂）；合法元素位（`$ref` / 可空 `["string","null"]` / 嵌套 array / 内联 object…）通过；元素位内 `x-common.degraded` 照旧被全深度标记扫描计入
+
+#### Scenario: `x-class` 与容器结构互斥
+
+- **WHEN** 分别写 `{"type":"object","x-class":true,"additionalProperties":{"type":"string"}}`、`{"type":"array","x-class":true,"items":{"type":"string"}}`
+- **THEN** 两者均 `ApiError`（前者命中「与类语义互斥」文案、后者命中 `x-class` 骨架「必须是 object」的文案），均不落适用性表族；错误不抵达渲染期
+
+#### Scenario: 存量零回归与生成物零 diff
+
+- **WHEN** 对在盘全部 `<叶段>.schema.json` 与 `archi/tests/corpus/**` 的 schema 逐份跑 `validate_schema`，再跑 `api:export`
+- **THEN** 全 `Ok`（存量零条目层 `type: "array"` / 对象型 `additionalProperties`、零 union 与结构键同对象）；`.i.rs` / `.i.ts` 零 diff；`bindings.ts` / `bindings.zod.ts` 类型形状零 diff（仅 `ArchiInterfaceAsset` 的文档注释行随 `dto.rs` 文档列举改八形状）
 
 ### Requirement: Rust 取数面的模块路径表与 reexport 别名物化
 
@@ -1653,3 +1721,35 @@ Rust 取数器（`api/extract/rust.rs`）SHALL 让「重导出点改名」进入
 | `crates/core/archi/src/api/emit/rust.rs` | `.i.rs` 渲染 | op 段对 reexport op 出 `pub type <别名 PascalCase> = <module_path>::<目标 op PascalCase>;`（查表缺席 → `// 透传自 …` 注释降级；witness 不变）；同 element 场景退化常规 `pub type <F> = fn(…) -> …;`；其余逐字不变 |
 | `crates/core/archi/src/api/emit/ts.rs` | `.i.ts` 渲染 | op 段对 reexport op 出 `export type { <目标 op PascalCase> as <别名 PascalCase> } from '<specifier>';`（specifier 缺失 → 注释降级）；其余逐字不变 |
 | `crates/core/archi/src/dto.rs` | 接口摘要投影 | `interface_asset` 的 `ops` 收集从「带 `x-function`」扩到「∨ op reexport」（共享 predicate）；`ArchiInterfaceAsset.reexportedAs` 由 `module_detail` 传入的别名列表填充（见 `desktop-archi-agent`） |
+
+### 模块增量：条目层具名容器与结构键适用性（archi-named-array-type-export）
+
+涉及模块：`Backend.Core.Archi`（规则 / 渲染 / 分类 / DTO 文档改动，模型声明 path = `./packages/desktop/src-tauri/crates/core/archi/`）、`Desktop.GeneratedBindings`（`bindings:export` 再生，仅文档注释行随动，模型声明 path = `./packages/desktop/src/types/generated/`）；其余模块零代码改动。
+
+| 模块 | 职责 | 关键契约 |
+|------|------|----------|
+| `crates/core/archi/src/api/schema.rs` | 契约校验单点（`validate_schema` 九道闸，闸数不变） | 允许集常量：`ENTRY_TYPE_VALUES` + `"array"`；`ENTRY_STRUCTURAL_KEYS` + `"items"` + `"additionalProperties"`；`VALUE_ONLY_KEYS` 及其「条目层没有落点」专属文案退役。新增**适用性表**判据（条目层与值位同判，落 ⑨：判序 E → G1 → G4 → 适用性 → G2 值位根）：`items` / `additionalProperties` / `properties` / `required` 与 `type` 的匹配（`type` 必填）、`items` 必填且值须对象、`additionalProperties` 值须对象（布尔 `false` 拒）、条目层 `properties` ∧ `additionalProperties` 互斥、`oneOf` / `anyOf` 独占形状位（同层禁 `type` / `properties` / `required` / `items` / `additionalProperties`）、`type: "string"` + `properties` 拒。`verify_value_positions` 新增 `items` / `additionalProperties` 两个值位根（R6 / R7）→ `visit_value`；`visit_value` 内加同一条适用性谓词（数组形态 `["array","null"]` 按非 `null` 项归一）。`verify_degraded_marks` / `collect_nested_refs` 零改动；闸数仍九道 |
+| `crates/core/archi/src/api/emit/rust.rs` | `.i.rs` 渲染 | `shape_of` 在 union / 标量判定之间加容器分支（`type=="array"` ∨ `type=="object"` ∧ 对象型 `additionalProperties`）→ **复用 `Shape::Newtype`**；`type_block` 的 `Shape::Newtype` 臂改经 `value_type(definition, Position::Field, view.common)`（标量四值结果逐字不变；容器出 `Vec<T>` / `BTreeMap<String, T>`）；`scalar_type` 删除；`is_unit_object` / `is_zero_field_object` 收紧（带 `additionalProperties` 的 object 不是零字段 object，避免 `constructible` 对元组结构体生成 `new()`）；`needs_map_import` / `eq_able` / `value_type` 零改动；facet 与标量 newtype 同形（`Debug, Clone, PartialEq` + 条件 `Eq` + wire 面，零 `Copy` / `Hash` / `Default`） |
+| `crates/core/archi/src/api/emit/ts.rs` | `.i.ts` 渲染 | `type_block` 在 `interface_block` 之前加容器分支：`export type {name} = {value_type(definition, Position::Field, scope)};`（`value_type` / `array_of` 现成）；`is_scalar` / `scalar_type` 不动（容器分支绕开） |
+| `crates/core/archi/src/api/mod.rs` | `def_shape`（`categories` 类目） | `def_shape` 判序 `reexport → class → union → array / map → scalar → object` 增 `array` / `map` 两臂（array ⇔ `type=="array"`；map ⇔ `type=="object"` ∧ 对象型 `additionalProperties`）；`union_choices` / `is_closed_enum` 与其余出口零改动 |
+| `crates/core/archi/src/dto.rs` | `assets.interface` 文档面 | `ArchiInterfaceAsset.categories` 文档列举随动（六形状 → 八形状：+ `array` / `map`）；字段形状与 `interface_asset` 逻辑零改动 |
+| `crates/core/archi/src/**/*_test.rs` | 测试随动（断言细则归 test-design） | `schema_test`：条目层 `type` 值域反例拆分（缺 `items` 拒 / 带 `items` 过）、「判序 E 先于 G1」用例翻转、「条目层允许集组合正例」按形状族拆组、「非类条目 `additionalProperties` 也错」翻转；`mod_test`：`def_shape` 六形态 → 八形态；`rust_test` / `ts_test` / `dto_test` 随动；语料金样只**新增** case |
+| `packages/desktop/src/types/generated/bindings.ts`（`Desktop.GeneratedBindings`） | 生成物再生 | `bindings:export` 后仅 `ArchiInterfaceAsset` 文档注释行随动（八形状列举）；类型形状与 `bindings.zod.ts` 零差异 |
+
+### Function: `crates/core/archi/src/api/schema.rs`（零新增公开出口）
+
+| 函数 | 变化 | 语义 |
+|------|------|------|
+| `validate_schema(fqn, text)` | 零签名变化 | 九道闸仍一趟走完并产出 `Contract`；新判据全部落 ⑨ 内，写闸与装载期共用同一实现 |
+| 适用性谓词与值位根（私有，命名归 dev-design） | 新增 | 适用性表（两层同判）与两个新值位根（`$defs.<T>.items` / `$defs.<T>.additionalProperties` → `visit_value`） |
+
+### API / CLI / Component: 零改动面
+
+| 项 | 变化 | 描述 |
+|------|------|------|
+| `validate_schema` 签名 | 零改动 | `(fqn, text) -> Result<Contract, ApiError>`；写闸与装载期仍调同一函数（新判据经它自动生效） |
+| `ArchiApiFindingKind` / `severity()` / `category` / `REPORT_VERSION` | 零改动 | 仍十值 / 三档 / 七值 / `3`；本变更零新判据、零档位变化（错误在装载期死） |
+| IPC 命令面 / DTO 类型形状 | 零改动 | 零字段新增、零新命令；`categories` 仍 `BTreeMap<String, usize>` / `Record<string, number>` |
+| `crates/tools/archi-api-gen` / `packages/desktop/package.json` 三条命令串 | 零改动 | `generate` / `--check` / `bootstrap` 与 `api:export` / `api:check` / `check` 逐字不变（`version` 按纪律 patch +1） |
+| `.dev-team/architecture/models/**` 存量 `.schema.json` | 零改动 | 存量零条目层 `type: "array"` / 对象型 `additionalProperties`、零 union 与结构键同对象（实测零回归） |
+| `views/architecture/components/dashboard/api-panel.tsx` | 零改动 | 徽章为 `Object.entries(asset.categories)` 泛型渲染，八键自动成立 |

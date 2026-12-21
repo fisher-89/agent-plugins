@@ -35,7 +35,7 @@ SDK 引擎 SHALL 提供专用只读工具 `archi_detail`（不在七通用工具
   ```
 
   - `topology` 取模型事实（`modelFile` / `modelLine` + 出边数 / 入边数），零额外读盘；
-  - `interface` **只给键名摘要，不给 content**：`ops` = 带 `x-function` 的 `properties` 键 **∪ op reexport 键**（`properties.<k>` 带外部 op 指针者，`is_op_reexport` 单点 predicate，与 `dto::interface_asset` 同源）、`classes` = 带 `x-class` 的条目键（顶层内联与 `$defs` 两处）、`types` = `$defs` 本地定义键、`reexports` = 纯 `$ref` alias 键；**`categories` = `$defs` 形状分布（`reexport` / `class` / `enum` / `variant` / `scalar` / `object`，键集合固定、零值可省可留）**——它与前三者同一次 `$defs` 遍历产出（`def_shape` 单点），MUST NOT 另读一次 schema；`abstract` 是四形态的一句话判读；`present = false` 时四数组为空、`categories` 为空表、`bytes = 0`；
+  - `interface` **只给键名摘要，不给 content**：`ops` = 带 `x-function` 的 `properties` 键 **∪ op reexport 键**（`properties.<k>` 带外部 op 指针者，`is_op_reexport` 单点 predicate，与 `dto::interface_asset` 同源）、`classes` = 带 `x-class` 的条目键（顶层内联与 `$defs` 两处）、`types` = `$defs` 本地定义键、`reexports` = 纯 `$ref` alias 键；**`categories` = `$defs` 形状分布（`reexport` / `class` / `enum` / `variant` / `scalar` / `object` / `array` / `map`，键集合固定八键、零值可省可留；`array` / `map` 由条目层具名容器触发）**——它与前三者同一次 `$defs` 遍历产出（`def_shape` 单点），MUST NOT 另读一次 schema；`abstract` 是四形态的一句话判读；`present = false` 时四数组为空、`categories` 为空表、`bytes = 0`；
   - **`reexportedAs`（本变更）**：`ArchiInterfaceAsset` 增 `reexportedAs: ArchiReexportAlias[]`，每条一跳：`{ name, element, alias }`——`name` 本元素内的名字（op 名或 `$defs` 名）、`element` 再导出方 FQN、`alias` 再导出名。算法 SHALL 只扫本元素 FQN 的**父链**（前缀 FQN 逐级；不扫全仓、不跑 `load_contracts`）：对每个 schema 在盘的祖先读 JSON——① `properties.<alias>.$ref` 是 op 指针且目标解回 `E.fqn` ⇒ `{ name: <op>, element: 祖先, alias }`；② `$defs.<alias>.$ref` 是纯透传条目且目标同元素 ⇒ `{ name: ref 名, element: 祖先, alias }`。**只有一跳**（不做不动点、不合并调用方、不做 effectiveCallers）；兄弟元素（同 crate 非祖先）不在父链上、扫不到（已知边界）；语言无关（schema 词汇中立，TS 同享）；`interface_asset` 加别名入参（`module_detail` 算好传入，存在性探测仍单点）；`present = false` 时为空数组。`archi_detail(Ask)` 因此能给出「改 `Ask.validate` 前先看再导出方」的指针（再调一次 `archi_detail(Orchestration)` 看 `ask_validate` 的 `dependedBy`，**一跳，不递归**）；
   - `doc` 给 **`##` 段名 + 字节 + 行数**，MUST NOT 内联正文；`present = false` 时 `headings` 为空。
 - **`reading` SHALL 是工具输出的一部分**（静态文本，零变量插值）：内容须表达三条——① 理解本模块已足够（拓扑看 file/line 与出入边、接口看键名、文档看段名）；② 文档正文用 `read` **整读**（文档无结构，MUST NOT 用 `grep` / `offset` 拼凑）；③ 接口不必整读（`assets.interface` 的键名即定义）。
@@ -94,7 +94,7 @@ SDK 引擎 SHALL 提供专用只读工具 `archi_detail`（不在七通用工具
 #### Scenario: 接口摘要四形态可辨且 categories 同源
 
 - **WHEN** 分别对空 schema、只有 op、只有类型、含透传 alias 的四个元素取 `assets.interface`
-- **THEN** `abstract` 依次为「接口面留白」/「只有操作」/「只有类型」/「含透传」；`ops` / `classes` / `types` / `reexports` 逐键与 schema 逐项相等；`categories` 的六键分布与 `dto::def_shape` 逐项同源（`class` / `reexport` / `enum` / `variant` / `scalar` / `object`），且不同 `$defs` 不做第二次读盘
+- **THEN** `abstract` 依次为「接口面留白」/「只有操作」/「只有类型」/「含透传」；`ops` / `classes` / `types` / `reexports` 逐键与 schema 逐项相等；`categories` 的八键分布与 `dto::def_shape` 逐项同源（`class` / `reexport` / `enum` / `variant` / `scalar` / `object` / `array` / `map`），且不同 `$defs` 不做第二次读盘；容器条目（`array` / `map`）在场时对应键计数递增（零值键可省可留）
 
 #### Scenario: 文档段名与整读指引
 
@@ -1819,3 +1819,19 @@ SDK 引擎 SHALL 提供两个专用**写**工具（不在七通用工具 `TOOL_N
 | `crates/core/archi/src/resolve.rs`（`Backend.Core.Archi`） | 坐标工具领域面 | `neighbors` 改汇总组、`MAX_NEIGHBORS = 20` 切组数、模块头与 doc 措辞改口（实现归 `desktop-archi-model`） |
 | `crates/core/archi/src/dto.rs`（`Backend.Core.Archi`） | 工具响应的同源投影 | `ArchiDependsOn` / `ArchiDependedBy` / `ResolveNeighbor` 字段形状不变，取值来自 `subtree_rollup`（`description` 为拼接串）；`assets.topology.out/in` 读组数 |
 | `.dev-team/architecture/models/Backend/Core/Archi.schema.json`（`Backend.Core.Archi` 契约资产） | 接口定义 description 措辞 | `ResolveNeighbors` / `ResolveElement.neighbors` / `ResolveNeighbor` 三处 description 改 rollup 语义（实现相位落 `.schema.json`；本相位不写） |
+
+### 模块增量：categories 键集合六键 → 八键（archi-named-array-type-export）
+
+本能力**零产品代码改动**（仅规格表述随动）：`categories` 的八键由 `Backend.Core.Archi` 的 `def_shape` → `dto::interface_asset` 单点投影，`archi_detail` 读面经 `dto` 单点消费，`crates/infra/agent` 的产品代码逐字不变。
+
+| 模块 | 职责 | 关键契约 |
+|------|------|----------|
+| `Backend.Core.Archi`（`crates/core/archi/src/dto.rs` / `api/mod.rs`） | `categories` 投影源 | `def_shape` 增 `array` / `map` 两臂 ⇒ `ArchiInterfaceAsset.categories` 键集合由六键扩为八键（零值键可省可留，字典序）；`archi_detail` 的 `assets.interface.categories` 随 `dto::interface_asset` 自动得到八键，agent 侧零改动 |
+
+### API / CLI / Component: 零改动面
+
+| 项 | 变化 | 描述 |
+|------|------|------|
+| `archi_detail` 响应形状 | 零改动 | 字段面与 `categories` 类型（`Record<string, number>`）不变；仅键集合取值域由六形状扩为八形状 |
+| `crates/infra/agent/src/sdk/mount.rs` 工具描述 / `archi-knowledge.md` | 零改动 | `categories` 描述句泛型消费；知识文本无受影响表述（体量锚不动） |
+| 现有 agent 侧测试夹具（`six_shape_root` 六键断言） | 零改动 | 零值键可省 ⇒ 六形状夹具仍出恰好六键，断言不翻面 |

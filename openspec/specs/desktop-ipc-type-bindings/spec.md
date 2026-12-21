@@ -280,7 +280,7 @@ zod exporter SHALL 以 vendored crate 落位 `packages/desktop/src-tauri/crates/
 | `EntryAbsence` | `"undeclared" \| "disabled"` | 新增出线枚举（本变更） |
 
 - **`via` → `absence`（本变更）**：`EntryVia`（`explicit` / `convention`）整枚举离场——`convention` 无产出者（约定候选已删）、`explicit` 退化为 `path.is_some()` 的同义反复。`ArchiResolvedEntry` 的字段名、三字段形状与「字段不省略」纪律不变；`absence` 只在「未声明」/「`"none"`」两态非 `null`，有值且形态合法时为 `null`（`path` 非空）。**前端当前不读该字段**（已核实），零渲染改动；3 处测试夹具的 `resolvedEntry` 字面量随动。
-- **`ArchiInterfaceAsset.categories`（本变更）**：`$defs` 形状分布（键集合 `reexport` / `class` / `enum` / `variant` / `scalar` / `object`；零值键可省可留），与 `def_shape` **同源**（`api::mod` 内 `fn` → `pub(crate)`，消费者改为 `dto::interface_asset`）。它是 `INDEX.toml` 删除后唯一搬位的列：MUST NOT 以「前端暂不渲染」为由省略出线——绑定生成与 `archi_module` 都读它。
+- **`ArchiInterfaceAsset.categories`（本变更）**：`$defs` 形状分布（键集合八键 `reexport` / `class` / `enum` / `variant` / `scalar` / `object` / `array` / `map`；零值键可省可留），与 `def_shape` **同源**（`api::mod` 内 `fn` → `pub(crate)`，消费者改为 `dto::interface_asset`）。它是 `INDEX.toml` 删除后唯一搬位的列：MUST NOT 以「前端暂不渲染」为由省略出线——绑定生成与 `archi_module` 都读它。**键集合由六键扩为八键（+ `array` / `map`）**：DTO 类型形状零变化（仍 `Record<string, number>`），`bindings:export` 重导只让 `ArchiInterfaceAsset` 的文档注释行随动（`dto.rs` 文档列举随动）。
 - **三段嵌套、`detail` 字段面零变化（本变更）**：`ArchiModuleDetail` 既有字段（`element` / `dependsOn` / `dependedBy` / `children` / `doc` / `api` / `resolvedEntry` / `fileHash`）的名字、类型、顺序 MUST NOT 变化（只成为 `ArchiModulePage.detail` 段）；`slice` / `rollup` 与 `detail` **并列嵌套**，MUST NOT 平铺进 `ArchiModuleDetail`；`ArchiApiRef` 四字段零变化。**`EntryVia` 的离场是 `resolvedEntry` 面的唯一成员删减**，`EntryAbsence` 同批进场；本变更的 DTO 成员变化为删 `ArchiRelationDetail`、增 `ArchiModulePage` / `ArchiRollupGroup`（见「archi_module 返回页与新出线 DTO 的清单随动」）。
 - **命令面换数（本变更）**：本变更命令面 8 → 7（`archi_relation` 退役、零新增命令）——`COMMAND_NAMES` / `COMMAND_WRAPPERS` 67 → 66、`ARCHI_COMMANDS` 8 → 7；`DTO_TYPES` / `ARCHI_DTO_TYPES` 删 `ArchiRelationDetail`、按字典序增 `ArchiModulePage` / `ArchiRollupGroup`（121 → 122 / 26 → 27，断言同批核对；真实判据是「清单条目名与生成物逐名命中」）。
 - **枚举面同批**：`ElementKind` 的联合由四值收为三值（`domain` 离场）；`ArchiApiFindingKind` 零变化（仍十一值）；`ArchiDriftKind` 零变化（仍十值）。三者 SHALL NOT 进两份 DTO 清单（它们不是 DTO 类型），其变化只体现在 `bindings.ts` / `bindings.zod.ts` 的联合成员上。
@@ -519,3 +519,19 @@ zod exporter SHALL 以 vendored crate 落位 `packages/desktop/src-tauri/crates/
 | `packages/desktop/src-tauri/src/bindings/mod_test.rs`（`Backend.Shell`） | 清单守卫 | `COMMAND_NAMES` / `COMMAND_WRAPPERS` 67 → 66、`ARCHI_COMMANDS` 8 → 7、`DTO_TYPES` 121 → 122、`ARCHI_DTO_TYPES` 26 → 27（删 `ArchiRelationDetail`、按字典序增 `ArchiModulePage` / `ArchiRollupGroup`）；尾部追加序断言去 `archi_relation`；「长度只作连带核对」口径保留 |
 | `packages/desktop/src-tauri/src/commands/archi/mod.rs` / `packages/desktop/src-tauri/src/commands/mod.rs`（`Backend.Shell`） | 命令面 | `archi_module` 出参换 `ArchiModulePage`（命令数不变）；`archi_relation` / `archi_relation_inner` 与 `all_commands!` 登记行删除（口径同 `desktop-archi-model`「IPC 命令面契约（七命令）」） |
 | `packages/desktop/src-tauri/crates/core/archi/src/dto.rs`（`Backend.Core.Archi`） | 出线 DTO 定义 | `ArchiModulePage` / `ArchiRollupGroup`（`specta::Type` + `rename_all = "camelCase"`）；`slice` / `rollup` 为嵌套内联形状（不新增具名容器 DTO）；`ArchiModuleDetail` 字段面零变化；`ArchiRelationDetail` 删除 |
+
+### 模块增量：categories 键集合六键 → 八键（archi-named-array-type-export）
+
+本能力**仅规格表述随动**：DTO 类型形状零变化，绑定生成物零类型差异。
+
+| 模块 | 职责 | 关键契约 |
+|------|------|----------|
+| `Backend.Core.Archi`（`crates/core/archi/src/dto.rs`） | 出线类型 | `ArchiInterfaceAsset.categories: BTreeMap<String, usize>` 形状逐字不变；文档注释六形状列举改八形状（+ `array` / `map`） |
+| `Desktop.GeneratedBindings`（`packages/desktop/src/types/generated/bindings.ts`） | 生成物再生 | `bindings:export` 重导后仅 `ArchiInterfaceAsset` 文档注释行随动；`Record<string, number>` 类型面与 `bindings.zod.ts` 零差异 |
+
+### API / CLI / Component: 零改动面
+
+| 项 | 变化 | 描述 |
+|------|------|------|
+| `DTO_TYPES` / `ARCHI_DTO_TYPES` / `COMMAND_NAMES` / `COMMAND_WRAPPERS` / `ARCHI_COMMANDS` | 零改动 | 零新类型、零新命令（`categories` 键集合是取值域，不进类型成员） |
+| `bindings.zod.ts` | 零改动 | `categories` 是 `Record<string, number>`，键集合不编码进 schema |
