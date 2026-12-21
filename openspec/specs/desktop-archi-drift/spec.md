@@ -578,7 +578,7 @@
 
 ### Requirement: 依赖 API 两桶对账与求差单点
 
-判定域 SHALL 提供**逐名种类**的对账纯函数，供两处消费面共用（漂移对账与 IPC 命令面 `archi_relation`），MUST NOT 存在第二份求差实现：
+判定域 SHALL 提供**逐名种类**的对账纯函数，供两处消费面共用（漂移对账与 agent 面 `archi_trace(edge)` 的 `edge_facts` 装配；IPC 命令 `archi_relation` 与其 `relation_detail` 已退役），MUST NOT 存在第二份求差实现：
 
 ```text
 api_buckets(declared: &[String], used: &[String]) -> (Vec<String>, Vec<String>)
@@ -596,7 +596,7 @@ api_buckets_by_kind(declared_apis, declared_types, used_apis, used_types) -> Kin
 - **零噪声边界**：关系省略 `apis` 与 `types` ⇒ 零新增条目；至少一张清单非空但该元素对零事实 ⇒ 只有 `declared ∖ used`。
 - **`used` 是 under-approx（已知上限四条）**：① Rust 宏**体展开**生成的值引用不可见（宏调用实参里的表达式路径已按表达式重解析，非求值宏与模式位不计）；② 内联限定路径（未写 `use`）不产名；③ 观察根无 workspace 清单时 Rust 事实为零；④ 名字不可枚举的 import 不逐名对账（`globImport` 单列）。四条只影响「看得见多少」，MUST NOT 被读成「依赖不存在」。
 - **`declared ∖ used` 的文案 SHALL 并列两种成因**（「可能已不再依赖」/「名字写错或该依赖以宏展开 / 内联限定路径等扫描看不见的形态存在」），MUST NOT 只写「没用」；档位仍按元素是否有代码派生（有代码 ⇒ `errors`，降级 ⇒ `warnings`）。
-- **不缓存、不落盘、不进报告字段**：本函数是纯计算；`used` 的取样成本由消费面自负（命令面按需、drift 面复用既有一次扫描），MUST NOT 引入跨调用缓存。
+- **不缓存、不落盘、不进报告字段**：本函数是纯计算；`used` 的取样成本由消费面自负（`archi_trace(edge)` 按需、drift 面复用既有一次扫描），MUST NOT 引入跨调用缓存。
 
 #### Scenario: 求差逐例
 
@@ -605,8 +605,8 @@ api_buckets_by_kind(declared_apis, declared_types, used_apis, used_types) -> Kin
 
 #### Scenario: 两消费面同源
 
-- **WHEN** 对同一 `(root, from, to)` 分别经 `drift::check` 的对账与 `archi_relation` 命令取两桶
-- **THEN** 两侧的逐名种类事实与四个严格桶逐名相同；源码审查显示两处都只调 `edge_used_for` 与 `api_buckets_by_kind`，无第二份 `contains` / 集合差实现；详情面的 `usedNotDeclared` / `declaredNotUsed` 是严格桶的并集
+- **WHEN** 对同一 `(root, from, to)` 分别经 `drift::check` 的对账与 agent 工具 `archi_trace(action = "edge")` 取两桶
+- **THEN** 两侧的逐名种类事实与四个严格桶逐名相同；源码审查显示两处都只调 `edge_used_for` 与 `api_buckets_by_kind`，无第二份 `contains` / 集合差实现；`archi_relation` 命令与 `relation_detail` 在命令面 / 出口面零命中（`edge_facts` 保留并供 `archi_trace(edge)` 消费）；`api/naming.rs` 与 `drift/mod.rs` 的「两消费面」措辞改 `edge_facts`
 
 #### Scenario: 种类严格匹配（值 / 类型各进各桶）
 
@@ -996,3 +996,13 @@ api_buckets_by_kind(declared_apis, declared_types, used_apis, used_types) -> Kin
 | 项 | 变化 | 描述 |
 |---|---|---|
 | 报告 `version` | 读数变化 | 5；`suppressed[]` 新形状；本仓 `.dev-team/architecture/config.json` 不迁移、零改动（D9 环境约束：变更内门禁旧版解析器读含 `checks` 新形态会 `unknown field checks` 解析失败）⇒ 新严格解析下读本仓根配置非法属预期残余（本仓 `archi_check` 出 `CheckError::Config`，待迁移延后另办后恢复）；既有 4 个读本仓根配置的 `resolve_test` 改读夹具根（临时根语料副本 + 新形态 `config.json`，断言面逐条保留） |
+
+### 模块增量：两消费面收窄至 edge_facts（archi-detail-vs-relation-graph-data）
+
+主基线既有行逐字沿用；本变更受影响模块如下：
+
+| 模块（归属元素） | 职责 | 关键契约 |
+|---|---|---|
+| `crates/core/archi/src/drift/mod.rs`（`Backend.Core.Archi`） | 对账判定单点（语义零改动） | `api_buckets` / `api_buckets_by_kind` / `edge_used_for` 的签名与语义逐字不变；仅「两消费面」doc 措辞改「漂移对账与 `archi_trace(edge)` 的 `edge_facts`」；判据词汇（`ArchiDriftKind` 十值 / `ArchiApiFindingKind` 十一值）与 `severity` 零改动 |
+| `crates/core/archi/src/relation.rs`（`Backend.Core.Archi`） | 求差第二消费面收窄 | `relation_detail` 删除；`edge_facts` 保留（`archi_trace(edge)` 消费，仍调 `api_buckets_by_kind`，零第二份实现）；`relation.rs` 头只余 `edge_facts` |
+| `crates/core/archi/src/api/naming.rs`（`Backend.Core.Archi`） | 同措辞改口 | 「两消费面：漂移对账与 relation_detail」→ 「两消费面：漂移对账与 `archi_trace(edge)` 的 `edge_facts`」 |

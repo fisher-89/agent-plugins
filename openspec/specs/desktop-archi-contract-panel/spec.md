@@ -240,7 +240,7 @@
 - **三路径面归右栏「文档」分段（换语义）**：`ArchiApiRef` 的三条路径 SHALL 由右栏 `CardContent` 的「文档」分段承接——按**各自非空**逐条出文件页签并挂载 `FileViewerBlock`（首条页签缺省激活、正文经通用 `read_file` 自取）。三条路径现在是**各自独立**的事实（`contractPath` = 文档、`schemaPath` = 接口、`generatedPath` = 生成物），故「只有接口在盘」或「只有文档在盘」时 MUST NOT 出现「三条全空」；元素信息面板 MUST NOT 再渲路径行、MUST NOT 内联路径串。
 - **文档页签＝资产①**：`declared` 元素的第一条非空路径（`contractPath`）承担「入口文档」的呈现职责——面板 MUST NOT 为**同一份派生 `<叶段>.md`** 另渲第二条路径行；`api = none` 元素的入口文档走面板的「入口文档」段（`ArchiModuleDetail.doc`，见 `desktop-archi-canvas`「元素信息面板内容与本期边界」），`declared` 元素若写了 `doc` 也照原样投影（该字段零判据，本变更不为它新增呈现规则）。
 - **接口页签＝资产②**：`schemaPath` 的页签呈现的是**手写真相**（不是生成物），故本段 MUST NOT 给它挂「生成物 / 勿手改」一类标记；生成物页签（`generatedPath`）沿用既有呈现。
-- **零新取数**：本段数据 SHALL 全部来自父级已取的报告（`apiFindings`）——MUST NOT 新增 IPC、MUST NOT 为契约段发起额外 `archi_module`（元素信息面板与右栏文档分段各自复用既有 `useArchiModule` 的同一次取数）。
+- **零新取数**：本段数据 SHALL 全部来自父级已取的报告（`apiFindings`）——MUST NOT 新增 IPC、MUST NOT 为契约段发起额外 `archi_module`（元素信息面板与右栏视图各自复用既有 `useArchiModule` 的同一次取数；该 hook 的载荷换 `ArchiModulePage`，`detail` 段承载契约 / 文档路径，`slice` / `rollup` 供关系图分段，取数次数与触发条件不变）。
 - **不与入口文档段混装**：契约正文 MUST NOT 进面板正文通路（正文仍由通用 `read_file` 按路径承担，原「`docs` 关联集」一说不存在）；本段只呈判据，MUST NOT 内联契约 md 内容。
 
 #### Scenario: 有接口元素的页签集合
@@ -266,7 +266,7 @@
 #### Scenario: 元素信息面板零新 invoke
 
 - **WHEN** 打开任意元素信息面板并审查 invoke 次数
-- **THEN** `archi_module` 恰两次（元素信息面板与右栏文档分段各一次，同一 hook / 同一载荷），`archi_api_check` / `archi_drift` 均零新增调用
+- **THEN** `archi_module` 恰两次（元素信息面板与右栏视图各一次，同一 hook / 同一载荷；右栏同一载荷承载文档 / 公共面 / 关系图三分段与 `slice` / `rollup`），`archi_api_check` / `archi_drift` 均零新增调用；`archi_relation` 零调用（命令已退役）
 
 ## Module Contract
 
@@ -424,3 +424,14 @@
 | 面板取数与成本纪律 | 零改动（父级已取报告，面板零新增 invoke） |
 | 元素信息面板 | 契约段呈现零改动；`categories` 属接口资产的出线字段，面板暂不渲染 |
 
+### 模块增量：出线返回页与元素面板豁免段（archi-detail-vs-relation-graph-data）
+
+主基线既有行逐字沿用；本变更受影响模块如下：
+
+| 模块（归属元素） | 职责 | 关键契约 |
+|---|---|---|
+| `src/views/architecture/hooks/use-archi-module.ts`（`Desktop.Views.Architecture`） | 取数 hook | 返回类型换 `ArchiModulePage`（`detail` / `slice` / `rollup`）；触发条件、组合键与调用次数（每聚焦恰两次）零改动 |
+| `src/views/architecture/components/model-info.tsx`（`Desktop.Views.Architecture`） | 元素信息面板 | 契约段过滤（`finding.element === fqn` / `archi-contract-drawer-empty` 空态）逐字不变；`detail.api` 取路径；`ElementDrawerProps` 加 `exemptKinds` prop |
+| `src/views/architecture/components/dashboard/architecture-node.tsx`（`Desktop.Views.Architecture`） | 右栏载荷分发 | 同一 `useArchiModule` 载荷供文档段三路径（`detail.api.contractPath` / `schemaPath` / `generatedPath`）与公共面（`detail.assets.interface`）与关系图分段（`slice` / `rollup`）；零新增 invoke |
+| `src/views/architecture/components/architecture-panel.tsx`（`Desktop.Views.Architecture`） | 薄壳取数分发 | `apiFindings` 与本元素过滤结果照旧传给面板；`exemptKinds` 构造保留；零新增 invoke |
+| `packages/desktop/src/types/generated/bindings.ts` / `bindings.zod.ts`（`Desktop.GeneratedBindings`） | 绑定再生成 | `archiModule` 返回类型换 `ArchiModulePage`（`detail` / `slice` / `rollup` 嵌套）；`archiRelation` 包装离场；其余命令签名逐字不变 |
