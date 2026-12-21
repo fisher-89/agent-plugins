@@ -517,7 +517,7 @@ fn extract_element整元素导出集含子模块op() {
     assert_eq!(
         run.visibility,
         Visibility::External,
-        "经 crate 根 `pub use` 出线即 External（D19 白名单升级）"
+        "经 crate 根 `pub use` 出线即 External（`Name` 叶路径解析原地升级）"
     );
     assert_eq!(run.owner, None, "自由函数无 owner");
 

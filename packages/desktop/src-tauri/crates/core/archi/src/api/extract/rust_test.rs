@@ -550,8 +550,9 @@ fn extract_crate模块定位失败跳过() {
     assert!(missing.is_empty(), "入口读不到 → 空集");
 }
 
-/// 边界：crate 根的 `pub use` 白名单把私有模块内的类型与其 `pub` 方法升为 `External`
-/// （本仓 `impl LocalArchiCheck` 写私有模块、类型经 `pub use` 出线的真实形态）。
+/// 边界：crate 根的 `pub use inner::Runner;`（`Name` 叶）按路径解析命中并**原地**把目标
+/// 符号升为 `External`，其 `pub` 方法随接收类型经 owner 传播同批出线（本仓
+/// `impl LocalArchiCheck` 写私有模块、类型经 `pub use` 出线的真实形态）。
 #[test]
 fn extract_crate的pub_use白名单升级() {
     let temp = TempDir::new("crate-reexport");
@@ -564,12 +565,12 @@ fn extract_crate的pub_use白名单升级() {
     assert_eq!(
         find(&symbols, "Runner").visibility,
         Visibility::External,
-        "pub use 出的类型升为 external"
+        "`pub use` 出的类型经路径解析原地升 external"
     );
     assert_eq!(
         find(&symbols, "run").visibility,
         Visibility::External,
-        "接收类型 external ⇒ 其 pub 方法同为 external"
+        "接收类型 external ⇒ 其 pub 方法随 owner 传播同为 external"
     );
 }
 
@@ -858,11 +859,12 @@ fn rust侧走ast不截行且零正则() {
     );
 }
 
-/// 边界（AC-20 ④，Rust 侧）：`visibility` 的三值产出点合计**恰 20 处**
-/// （`External` 6 / `CrateOnly` 5 / `TestOnly` 9；`pub` 判据、trait impl 判据、继承链
-/// 展开与别名物化各一组）；`Visibility::Unused` 在 `rust.rs` **零命中**（`unused` 由调用方按引用
-/// 事实降级，不造第二套死代码扫描）；`TestOnly` 由 `#[cfg(test)]` 子树语法判定而非
-/// 文件名（零 `.test.` 字面量）。
+/// 边界（AC-20 ④，Rust 侧）：`visibility` 的三值产出点合计**恰 23 处**
+/// （`External` 7 / `CrateOnly` 6 / `TestOnly` 10；`pub` 判据、trait impl 判据、继承链展开、
+/// 三判定单点 `resolved_visibility`、`declared_pub` 后提升与 owner 传播各一组——按名升级
+/// 那一套退场后它的两处 `External` 已摘掉，新管线补四处）；`Visibility::Unused`
+/// 在 `rust.rs` **零命中**（`unused` 由调用方按引用事实降级，不造第二套死代码扫描）；
+/// `TestOnly` 由 `#[cfg(test)]` 子树语法判定而非文件名（零 `.test.` 字面量）。
 #[test]
 fn rust侧visibility值域三值且零unused() {
     let source = include_str!("rust.rs");
@@ -871,8 +873,13 @@ fn rust侧visibility值域三值且零unused() {
     let test_only = source.matches("Visibility::TestOnly").count();
     assert_eq!(
         external + crate_only + test_only,
-        20,
-        "三值产出点合计恰 20 处（External {external} / CrateOnly {crate_only} / TestOnly {test_only}）"
+        23,
+        "三值产出点合计恰 23 处（External {external} / CrateOnly {crate_only} / TestOnly {test_only}）"
+    );
+    assert_eq!(
+        (external, crate_only, test_only),
+        (7, 6, 10),
+        "分组重冻：`pub` 判据 + trait impl 判据 + 三判定单点 + `declared_pub` 后提升 + owner 传播"
     );
     assert!(
         external > 0 && crate_only > 0 && test_only > 0,
@@ -991,8 +998,9 @@ fn extract_crate的path定位失败即跳过() {
     );
 }
 
-/// 正向（AC-22 ④ / D44 缺口②）：`pub use api_gen::*;` 的通配前缀参与升格——生成物
-/// 内的类型与 op 均 `External`；对照：未被通配覆盖的子模块内 `pub fn` 仍 `CrateOnly`。
+/// 正向（AC-22 ④ / D44 缺口②）：`pub use api_gen::*;` 的完整路径段解析成 glob 边 ⇒
+/// `api_gen` 并入可达闭包、其内 `pub` 符号经 `declared_pub` 后提升为 `External`（生成物内
+/// 的类型与 op 均出线）；对照：未被 glob 边覆盖的私有子模块内 `pub fn` 仍 `CrateOnly`。
 #[test]
 fn extract_crate的pub_use通配升格() {
     let temp = TempDir::new("crate-glob-upgrade");
@@ -1012,17 +1020,17 @@ fn extract_crate的pub_use通配升格() {
     assert_eq!(
         find(&symbols, "LocalArchiCheck").visibility,
         Visibility::External,
-        "通配升格：生成物内的类型 → External"
+        "glob 边 + `declared_pub` 后提升：生成物内的类型 → External"
     );
     assert_eq!(
         find(&symbols, "file_stem").visibility,
         Visibility::External,
-        "通配升格：生成物内的 op → External"
+        "glob 边 + `declared_pub` 后提升：生成物内的 op → External"
     );
     assert_eq!(
         find(&symbols, "helper").visibility,
         Visibility::CrateOnly,
-        "未被通配覆盖的私有子模块内 `pub fn` 仍 CrateOnly（前缀不互相污染）"
+        "未被 glob 边覆盖的私有子模块内 `pub fn` 仍 CrateOnly（边不互相污染）"
     );
 
     // 计数对拍：升格不增删符号（三处声明各一条）
@@ -1058,7 +1066,7 @@ fn pub_use通配升格只对通配前缀生效() {
     );
 
     // ② 两个通配前缀并存：各自子树的名字各被自己的前缀升格
-    let two = TempDir::new("crate-two-wildcards");
+    let two = TempDir::new("crate-two-globs");
     two.write(
         CRATE_ENTRY,
         "mod a;\nmod b;\npub use a::*;\npub use b::*;\n",
@@ -1129,8 +1137,8 @@ fn extract_crate补两处取数面后基线不漂移() {
         .expect("`UseTree::Glob` 分支在案");
     let glob_branch = &source[glob_start..glob_start + 400.min(source.len() - glob_start)];
     assert!(
-        glob_branch.contains("wildcards.push"),
-        "glob 分支内有记录动作（不再直接丢弃）：{glob_branch}"
+        glob_branch.contains("globs.push"),
+        "glob 分支内记完整 `stack` 段（不再只留末段名，也不再直接丢弃）：{glob_branch}"
     );
 }
 
@@ -2212,9 +2220,9 @@ fn 边界名字表可解而不并入父导出集() {
     }
 }
 
-/// 正向（AC-1 / DD1）：`Collected` 三新字段的可观察面——`use_facts` 只收 `Rename` 叶
-/// （`pub use ask::validate;` 的 `Name` 叶不物化第二条同名符号）；子模块按「父路径 +
-/// ident」登记（`pub use ask::run as flow_run;` 可解即证）。
+/// 正向（AC-1 / DD1 / DD6）：`Collected` 模块表与 `use` 事实的可观察面——`Name` 叶走路径
+/// 解析但**不克隆符号**（`pub use ask::validate;` 只原地升级目标，`validate` 仍恰 1 条）；
+/// 子模块按「父路径 + ident」登记（`pub use ask::run as flow_run;` 可解即证）。
 #[test]
 fn 模块表与use事实采集的可观察面() {
     let temp = TempDir::new("reexport-module-table");
@@ -2231,7 +2239,7 @@ fn 模块表与use事实采集的可观察面() {
     assert_eq!(
         validates,
         1,
-        "`Name` 叶不产 `UseFact`（不物化第二条同名符号）：{:?}",
+        "`Name` 叶走路径解析但不克隆符号（原地升级 `validate`，仍恰 1 条）：{:?}",
         symbols.iter().map(|s| &s.name).collect::<Vec<_>>()
     );
     assert_eq!(
@@ -2276,4 +2284,1789 @@ fn 物化全kind() {
         assert_eq!(alias_symbol.file, "src/ask.rs", "`{alias}` 指回定义文件");
         assert_eq!(alias_symbol.line, target.line, "`{alias}` 指回定义行");
     }
+}
+
+// ---------------------------------------------------------------------------
+// glob 统一解析（DD1–DD4）/ Name 叶路径解析（DD5 / DD6）/ owner 传播（DD7）
+// ---------------------------------------------------------------------------
+
+/// 按 owner + 名字找符号（trait / impl 成员与重名符号用）。
+fn owned<'a>(symbols: &'a [ApiSymbol], owner: &str, name: &str) -> Vec<&'a ApiSymbol> {
+    symbols
+        .iter()
+        .filter(|symbol| symbol.owner.as_deref() == Some(owner) && symbol.name == name)
+        .collect()
+}
+
+/// 同名符号条数（「零副本」与重名断言用）。
+fn count_named(symbols: &[ApiSymbol], name: &str) -> usize {
+    symbols.iter().filter(|symbol| symbol.name == name).count()
+}
+
+/// 按定义文件 + 名字找符号（不同模块的同名符号用）。
+fn find_in_file<'a>(symbols: &'a [ApiSymbol], file: &str, name: &str) -> &'a ApiSymbol {
+    symbols
+        .iter()
+        .find(|symbol| symbol.name == name && symbol.file == file)
+        .unwrap_or_else(|| {
+            panic!(
+                "`{file}` 里没有符号 `{name}`（实际：{:?}）",
+                symbols
+                    .iter()
+                    .map(|symbol| (symbol.name.as_str(), symbol.file.as_str()))
+                    .collect::<Vec<_>>()
+            )
+        })
+}
+
+/// 正向（DD8 / DD9）：`extract_crate` 的管线次序不可换——glob 统一解析（可达闭包回写
+/// `modules[*].reachable` + `declared_pub` 后提升）先于别名解析（三判定读回写后的
+/// `reachable`）、先于继承展开（`TraitInfo.visibility` 快照刷新），owner 传播跑在
+/// `expand_inherited` 之后（继承默认方法此时才存在）；管线内零退役名。
+#[test]
+fn extract_crate管线次序与退役名零命中() {
+    let temp = TempDir::new("pipeline-order");
+    temp.write(
+        "src/lib.rs",
+        concat!(
+            "#[path = \"gen.i.rs\"]\n",
+            "mod api_gen;\n",
+            "pub use api_gen::*;\n",
+            "mod ask;\n",
+            "mod inner;\n",
+            "pub use inner::*;\n",
+            "pub use ask::S;\n",
+        ),
+    );
+    temp.write(
+        "src/gen.i.rs",
+        "pub struct LocalArchiCheck;\npub fn file_stem(input: &str) -> String {\n    String::new()\n}\n",
+    );
+    temp.write(
+        "src/ask.rs",
+        concat!(
+            "pub trait Named {\n",
+            "    fn label(&self) -> String {\n",
+            "        String::new()\n",
+            "    }\n",
+            "}\n",
+            "pub struct S;\n",
+            "impl Named for S {}\n",
+            "pub fn validate() {}\n",
+        ),
+    );
+    temp.write(
+        "src/inner.rs",
+        "pub use crate::ask::validate as ask_validate;\n",
+    );
+    let symbols = extract_crate(temp.root(), "src/lib.rs", &[]);
+
+    assert_eq!(
+        find(&symbols, "LocalArchiCheck").visibility,
+        Visibility::External,
+        "glob 边 + `declared_pub` 后提升：生成物内的类型出线"
+    );
+    assert_eq!(
+        find(&symbols, "file_stem").visibility,
+        Visibility::External,
+        "glob 边 + `declared_pub` 后提升：生成物内的 op 出线"
+    );
+    assert_eq!(
+        find(&symbols, "ask_validate").visibility,
+        Visibility::External,
+        "`inner` 经 glob 边出线 ⇒ `resolve_aliases` 读到回写后的 `reachable`（三判定 External）"
+    );
+    assert_eq!(
+        find(&symbols, "S").visibility,
+        Visibility::External,
+        "私有 Name 叶按路径解析原地把 `S` 升 External"
+    );
+    let default_method = owned(&symbols, "S", "label");
+    assert_eq!(
+        default_method.len(),
+        1,
+        "继承的默认方法补到实现类型：{symbols:?}"
+    );
+    assert_eq!(
+        default_method[0].visibility,
+        Visibility::External,
+        "`propagate_owners` 晚于 `expand_inherited`：继承默认方法随接收类型同批出线"
+    );
+    assert_eq!(
+        find(&symbols, "Named").visibility,
+        Visibility::CrateOnly,
+        "私有模块内的 trait 未被 glob 边覆盖（对照）"
+    );
+    assert_eq!(
+        symbols.len(),
+        8,
+        "管线零增删符号：{:?}",
+        symbols
+            .iter()
+            .map(|symbol| (&symbol.name, symbol.visibility))
+            .collect::<Vec<_>>()
+    );
+
+    // 源码自证：公开签名不变 + 管线次序 + 管线内零退役名
+    let source = include_str!("rust.rs");
+    let crate_start = source
+        .find(
+            "pub fn extract_crate(root: &Path, entry: &str, boundaries: &[String]) -> Vec<ApiSymbol>",
+        )
+        .expect("`extract_crate` 公开签名不变");
+    let body_end = source[crate_start..]
+        .find("struct Collected")
+        .expect("累加面定义紧随 `extract_crate`")
+        + crate_start;
+    let body = &source[crate_start..body_end];
+    let glob = body
+        .find("resolve_glob_reachability(&mut collected)")
+        .expect("glob 统一解析在管线内");
+    let aliases = body
+        .find("resolve_aliases(&mut collected)")
+        .expect("别名解析在管线内");
+    let inherited = body
+        .find("expand_inherited(&mut collected)")
+        .expect("继承展开在管线内");
+    let owners = body
+        .find("propagate_owners(&mut collected.symbols)")
+        .expect("owner 传播在管线内");
+    assert!(
+        glob < aliases && aliases < inherited && inherited < owners,
+        "管线次序不可换：glob 可达 → 别名 → 继承 → owner 传播（{glob} / {aliases} / {inherited} / {owners}）"
+    );
+    for retired in [
+        "collect_reexports",
+        "upgrade_reexported",
+        "glob_types",
+        "reexported",
+    ] {
+        assert!(
+            !body.contains(retired),
+            "`extract_crate` 管线内零 `{retired}`：{body}"
+        );
+    }
+}
+
+/// 正向（DD1）：根 `#[path]` 模块的 `pub use api_gen::*;` 记**完整路径段**的 glob 事实 ⇒
+/// `api_gen` 经 glob 边出线、其 `pub` 符号后提升为 `External`；`pub use` 不出符号副本。
+#[test]
+fn glob事实采集_根path模块glob() {
+    let temp = TempDir::new("glob-root-path");
+    temp.write(
+        CRATE_ENTRY,
+        "#[path = \"../../archi.i.rs\"]\nmod api_gen;\npub use api_gen::*;\nmod private_mod;\n",
+    );
+    temp.write(
+        "crates/infra/archi.i.rs",
+        "pub struct LocalArchiCheck;\npub fn file_stem(input: &str) -> String {\n    String::new()\n}\n",
+    );
+    temp.write(
+        &format!("{ELEMENT_ROOT}/src/private_mod.rs"),
+        "pub fn helper() {}\n",
+    );
+    let symbols = extract_crate(temp.root(), CRATE_ENTRY, &[]);
+    assert_eq!(
+        find(&symbols, "LocalArchiCheck").visibility,
+        Visibility::External,
+        "完整路径段解析：生成物内的类型 → External"
+    );
+    assert_eq!(
+        find(&symbols, "file_stem").visibility,
+        Visibility::External,
+        "完整路径段解析：生成物内的 op → External"
+    );
+    assert_eq!(
+        find(&symbols, "helper").visibility,
+        Visibility::CrateOnly,
+        "未被 glob 边覆盖的私有子模块仍 CrateOnly"
+    );
+    assert_eq!(
+        symbols.len(),
+        3,
+        "只含声明处 3 条（`pub use` 不出副本）：{symbols:?}"
+    );
+}
+
+/// 正向（DD1）：非根直接子模块里的 `pub use inner::*;` 同样产 glob 事实（`module` =
+/// 该 `use` 所在模块）——`a::inner` 经 glob 边出线、`pub fn` 后提升 `External`（递归时
+/// 不再传空通配前缀）。
+#[test]
+fn glob事实采集_非根直接子模块glob() {
+    let temp = TempDir::new("glob-file-module");
+    temp.write("src/lib.rs", "pub mod a;\n");
+    temp.write("src/a.rs", "mod inner;\npub use inner::*;\n");
+    temp.write("src/a/inner.rs", "pub fn f() {}\n");
+    let symbols = extract_crate(temp.root(), "src/lib.rs", &[]);
+    assert_eq!(
+        find(&symbols, "f").visibility,
+        Visibility::External,
+        "非根直接子模块的 glob 生效：`a::inner` 出线 → 后提升 External"
+    );
+    assert_eq!(symbols.len(), 1, "零多余符号：{symbols:?}");
+}
+
+/// 正向（DD2 / AC-1）：`pub use a::b::*;` 按**完整模块路径**解析——只有 `a::b` 被展开；
+/// 同名的无关 `mod b` 不因 ident 名撞上。
+#[test]
+fn 多段完整路径解析不按ident名撞() {
+    let temp = TempDir::new("glob-multi-segment");
+    temp.write(
+        "src/lib.rs",
+        concat!(
+            "mod a {\n",
+            "    pub mod b {\n",
+            "        pub fn f() {}\n",
+            "    }\n",
+            "}\n",
+            "mod b;\n",
+            "pub use a::b::*;\n",
+        ),
+    );
+    temp.write("src/b.rs", "pub fn g() {}\n");
+    let symbols = extract_crate(temp.root(), "src/lib.rs", &[]);
+    assert_eq!(
+        find(&symbols, "f").visibility,
+        Visibility::External,
+        "仅完整段 `a::b` 被解析并展开 → External"
+    );
+    assert_eq!(
+        find(&symbols, "g").visibility,
+        Visibility::CrateOnly,
+        "无关 `mod b` 不因 ident 名 `b` 被撞（保持 CrateOnly）"
+    );
+    assert_eq!(symbols.len(), 2, "两条声明各一条符号：{symbols:?}");
+}
+
+/// 正向（DD2）：深层嵌套模块路径与模块内局部裸名 glob 都按完整路径解析生效。
+#[test]
+fn 嵌套深层模块路径与局部裸名glob() {
+    let temp = TempDir::new("glob-deep-nested");
+    temp.write("src/lib.rs", "pub mod a;\npub use a::b::c::*;\n");
+    temp.write("src/a.rs", "mod b;\npub use b::*;\n");
+    temp.write("src/a/b.rs", "pub mod c;\npub fn g() {}\n");
+    temp.write("src/a/b/c.rs", "pub fn f() {}\n");
+    let symbols = extract_crate(temp.root(), "src/lib.rs", &[]);
+    assert_eq!(
+        find(&symbols, "f").visibility,
+        Visibility::External,
+        "深层 glob `a::b::c` 命中 ⇒ `f` External"
+    );
+    assert_eq!(
+        find(&symbols, "g").visibility,
+        Visibility::External,
+        "`a` 内的局部裸名 glob 解析到 `a::b` ⇒ `g` External"
+    );
+    assert_eq!(symbols.len(), 2, "零多余符号：{symbols:?}");
+}
+
+/// 正向（DD2）：glob 路径归一的四形态各命中对应模块（`crate::` 截根 / `self::` 当前模块
+/// / `super::` 上弹 / 裸名先当前模块再 crate 根），当前模块与根同名并存时当前模块优先。
+#[test]
+fn glob路径归一四形态与当前模块优先() {
+    let truncate = TempDir::new("glob-crate-prefix");
+    truncate.write("src/lib.rs", "mod inner;\npub use crate::inner::*;\n");
+    truncate.write("src/inner.rs", "pub fn f() {}\n");
+    assert_eq!(
+        find(&extract_crate(truncate.root(), "src/lib.rs", &[]), "f").visibility,
+        Visibility::External,
+        "`crate::inner::*` 截到 crate 根命中 `inner`"
+    );
+
+    let current = TempDir::new("glob-self-prefix");
+    current.write("src/lib.rs", "pub mod a;\n");
+    current.write("src/a.rs", "mod inner;\npub use self::inner::*;\n");
+    current.write("src/a/inner.rs", "pub fn f() {}\n");
+    assert_eq!(
+        find(&extract_crate(current.root(), "src/lib.rs", &[]), "f").visibility,
+        Visibility::External,
+        "`self::inner::*` 取当前模块 `a` → `a::inner`"
+    );
+
+    let up = TempDir::new("glob-super-prefix");
+    up.write("src/lib.rs", "pub mod a;\n");
+    up.write("src/a.rs", "pub mod b;\nmod sib;\n");
+    up.write("src/a/b.rs", "pub use super::sib::*;\n");
+    up.write("src/a/sib.rs", "pub fn f() {}\n");
+    assert_eq!(
+        find(&extract_crate(up.root(), "src/lib.rs", &[]), "f").visibility,
+        Visibility::External,
+        "`super::sib::*` 从 `a::b` 上弹到 `a` → `a::sib`"
+    );
+
+    let bare = TempDir::new("glob-bare-priority");
+    bare.write("src/lib.rs", "mod inner;\npub mod a;\n");
+    bare.write("src/inner.rs", "pub fn root_f() {}\n");
+    bare.write("src/a.rs", "mod inner;\npub use inner::*;\n");
+    bare.write("src/a/inner.rs", "pub fn cur_f() {}\n");
+    let bare_symbols = extract_crate(bare.root(), "src/lib.rs", &[]);
+    assert_eq!(
+        find(&bare_symbols, "cur_f").visibility,
+        Visibility::External,
+        "裸名首个候选（当前模块 `a`）命中即返"
+    );
+    assert_eq!(
+        find(&bare_symbols, "root_f").visibility,
+        Visibility::CrateOnly,
+        "同名 crate 根模块未被该 glob 命中（候选序保持）"
+    );
+}
+
+/// 异常（DD2）：glob 目标不在 `modules` 表（`ghost`）/ 余段空（`crate::*` / `self::*` /
+/// `super::*`）⇒ 不产 glob 边、零新符号、零 finding、零 panic，其余符号集不受影响。
+#[test]
+fn glob目标不可解析与余段空静默跳过() {
+    let temp = TempDir::new("glob-unresolvable");
+    temp.write(
+        "src/lib.rs",
+        concat!(
+            "mod inner {\n",
+            "    pub fn kept() {}\n",
+            "}\n",
+            "pub use ghost::*;\n",
+            "pub use crate::*;\n",
+            "pub use self::*;\n",
+            "pub use super::*;\n",
+        ),
+    );
+    let symbols = extract_crate(temp.root(), "src/lib.rs", &[]);
+    assert_eq!(symbols.len(), 1, "四形态均静默跳过、零新符号：{symbols:?}");
+    assert_eq!(
+        find(&symbols, "kept").visibility,
+        Visibility::CrateOnly,
+        "其余符号集不受影响"
+    );
+}
+
+/// 边界（DD3 / AC-1）：边界命中的模块不进 `modules` 表 ⇒ 不记 `ModEdge`、不产 `GlobEdge`，
+/// glob 不展开父导出集；具名边界别名仍物化（既有「边界名字表可解而不并入父导出集」口径）。
+#[test]
+fn 边界命中模块的glob不展开exports() {
+    let temp = TempDir::new("glob-boundary");
+    temp.write(
+        "src/lib.rs",
+        "pub mod child;\npub use child::*;\npub use child::validate as ask_validate;\n",
+    );
+    temp.write(
+        "src/child.rs",
+        "pub fn validate() {}\npub fn other() {}\npub struct ChildType;\n",
+    );
+    let boundaries = vec!["src/child.rs".to_owned()];
+    let symbols = extract_crate(temp.root(), "src/lib.rs", &boundaries);
+    let names: Vec<&str> = symbols.iter().map(|s| s.name.as_str()).collect();
+    assert!(
+        names.contains(&"ask_validate"),
+        "具名边界别名仍物化：{names:?}"
+    );
+    assert_eq!(
+        find(&symbols, "ask_validate").visibility,
+        Visibility::External,
+        "别名可见性由父侧 `pub use` 决定"
+    );
+    assert_eq!(
+        find(&symbols, "ask_validate").file,
+        "src/child.rs",
+        "`file` 指回边界文件的定义处"
+    );
+    for absent in ["other", "ChildType", "validate"] {
+        assert!(
+            !names.contains(&absent),
+            "边界模块的 glob 不展开父导出集（`{absent}`）：{names:?}"
+        );
+    }
+    assert_eq!(symbols.len(), 1, "零 panic、零多余符号：{symbols:?}");
+}
+
+/// 正向（DD3）：可达闭包由 `pub mod` 边与 glob 边共同构成——三夹具的 `f` 都写在
+/// `a::b`（`src/a/b.rs`）内：夹具 A（`pub mod b`）→ `External`；夹具 B（`mod b` 私有）→
+/// `CrateOnly`；夹具 C（B + 根 glob）→ glob 边让 `a::b` 出线，`f` 经后提升 `External`。
+#[test]
+fn 可达闭包由pub_mod边与glob边共同构成() {
+    let public_chain = TempDir::new("closure-pub-mod");
+    public_chain.write("src/lib.rs", "pub mod a;\n");
+    public_chain.write("src/a.rs", "pub mod b;\n");
+    public_chain.write("src/a/b.rs", "pub fn f() {}\n");
+    assert_eq!(
+        find(&extract_crate(public_chain.root(), "src/lib.rs", &[]), "f").visibility,
+        Visibility::External,
+        "夹具 A：`pub mod` 边父可达 → 子可达 ⇒ `a::b` 内的 `f` External"
+    );
+
+    let private_chain = TempDir::new("closure-private-mod");
+    private_chain.write("src/lib.rs", "pub mod a;\n");
+    private_chain.write("src/a.rs", "mod b;\n");
+    private_chain.write("src/a/b.rs", "pub fn f() {}\n");
+    assert_eq!(
+        find(&extract_crate(private_chain.root(), "src/lib.rs", &[]), "f").visibility,
+        Visibility::CrateOnly,
+        "夹具 B：`mod b` 私有 ⇒ `a::b` 不可达 ⇒ 其内 `f` 为 CrateOnly"
+    );
+
+    let glob_edge = TempDir::new("closure-glob-edge");
+    glob_edge.write("src/lib.rs", "pub mod a;\npub use a::b::*;\n");
+    glob_edge.write("src/a.rs", "mod b;\n");
+    glob_edge.write("src/a/b.rs", "pub fn f() {}\n");
+    assert_eq!(
+        find(&extract_crate(glob_edge.root(), "src/lib.rs", &[]), "f").visibility,
+        Visibility::External,
+        "夹具 C：glob 边让 `a::b` 出线 ⇒ 其内 `f` 后提升 External"
+    );
+}
+
+/// 边界（DD3）：`#[cfg(test)]` 子树内的 `pub mod` 边不传染生产可达集——`helper` 落
+/// `TestOnly`，不被生产闭包提升为 `External`。
+#[test]
+fn cfg_test子树边不传染可达闭包() {
+    let temp = TempDir::new("closure-cfg-test");
+    temp.write(
+        "src/lib.rs",
+        concat!(
+            "#[cfg(test)]\n",
+            "pub mod tests {\n",
+            "    pub mod deeper {\n",
+            "        pub fn helper() {}\n",
+            "    }\n",
+            "}\n",
+        ),
+    );
+    let symbols = extract_crate(temp.root(), "src/lib.rs", &[]);
+    assert_eq!(
+        find(&symbols, "helper").visibility,
+        Visibility::TestOnly,
+        "`#[cfg(test)]` 子树不被生产可达闭包提升"
+    );
+    assert_eq!(symbols.len(), 1, "零多余符号：{symbols:?}");
+}
+
+/// 边界（DD1 / DD3）：`#[cfg(test)]` 的 glob 不喂生产面——不产 `GlobEdge`、不使私有模块
+/// 出线、不参与 exports 展开，`hidden` 保持 `CrateOnly`。
+#[test]
+fn cfg_test的glob不喂生产面() {
+    let temp = TempDir::new("glob-cfg-test");
+    temp.write(
+        "src/lib.rs",
+        concat!(
+            "mod inner {\n",
+            "    pub fn hidden() {}\n",
+            "}\n",
+            "#[cfg(test)]\n",
+            "mod tests {\n",
+            "    pub use super::inner::*;\n",
+            "}\n",
+        ),
+    );
+    let symbols = extract_crate(temp.root(), "src/lib.rs", &[]);
+    assert_eq!(
+        find(&symbols, "hidden").visibility,
+        Visibility::CrateOnly,
+        "test glob 不使 `inner` 出线"
+    );
+    assert_eq!(symbols.len(), 1, "零 panic、零符号增删：{symbols:?}");
+}
+
+/// 边界（DD2）：`resolve_module` 只查 `modules`（边界命中模块不在表 ⇒ 静默 `None`）；
+/// 候选序列首个命中即返（`self::` 当前模块候选先于 crate 根同名候选）。
+#[test]
+fn glob只查modules表且首个候选即返() {
+    let boundary = TempDir::new("glob-boundary-target");
+    boundary.write("src/lib.rs", "pub mod child;\npub use child::*;\n");
+    boundary.write("src/child.rs", "pub fn other() {}\n");
+    let boundaries = vec!["src/child.rs".to_owned()];
+    let symbols = extract_crate(boundary.root(), "src/lib.rs", &boundaries);
+    assert!(
+        symbols.is_empty(),
+        "边界模块不入 `modules` 表 ⇒ glob 目标 `None` 静默跳过：{symbols:?}"
+    );
+
+    let first_hit = TempDir::new("glob-first-candidate");
+    first_hit.write("src/lib.rs", "mod inner;\npub mod a;\n");
+    first_hit.write("src/inner.rs", "pub fn root_f() {}\n");
+    first_hit.write("src/a.rs", "mod inner;\npub use self::inner::*;\n");
+    first_hit.write("src/a/inner.rs", "pub fn cur_f() {}\n");
+    let symbols = extract_crate(first_hit.root(), "src/lib.rs", &[]);
+    assert_eq!(
+        find(&symbols, "cur_f").visibility,
+        Visibility::External,
+        "当前模块候选命中即返"
+    );
+    assert_eq!(
+        find(&symbols, "root_f").visibility,
+        Visibility::CrateOnly,
+        "crate 根同名模块未被命中"
+    );
+}
+
+/// 正向（DD4）：`declared_pub` 后提升只提 `pub` ∧ 非 test 的 `CrateOnly` 符号——
+/// `pub fn` 升 `External`、`pub(crate) fn` 维持 `CrateOnly`、`TestOnly` 不被提升。
+#[test]
+fn declared_pub后提升区分pub与pub_crate() {
+    let temp = TempDir::new("declared-pub-promotion");
+    temp.write("src/lib.rs", "mod inner;\npub use inner::*;\n");
+    temp.write(
+        "src/inner.rs",
+        concat!(
+            "pub fn a() {}\n",
+            "pub(crate) fn b() {}\n",
+            "#[cfg(test)]\n",
+            "mod tests {\n",
+            "    pub fn t() {}\n",
+            "}\n",
+        ),
+    );
+    let symbols = extract_crate(temp.root(), "src/lib.rs", &[]);
+    assert_eq!(
+        find(&symbols, "a").visibility,
+        Visibility::External,
+        "可达模块里的 `pub fn` 后提升 External"
+    );
+    assert_eq!(
+        find(&symbols, "b").visibility,
+        Visibility::CrateOnly,
+        "`pub(crate)` 不在 `declared_pub` ⇒ 维持 CrateOnly"
+    );
+    assert_eq!(
+        find(&symbols, "t").visibility,
+        Visibility::TestOnly,
+        "`TestOnly` 符号不被后提升"
+    );
+}
+
+/// 边界（DD4）：`declared_pub` 五类入表点（struct / enum / trait / 自由 fn / inherent impl
+/// 方法）后提升；trait impl 方法与 trait 自身方法不登记（由 trait 符号后提升 + owner 传播
+/// 出线）；已是 `External` 的符号只升不降。
+#[test]
+fn declared_pub五类入表点与只升不降() {
+    let temp = TempDir::new("declared-pub-sites");
+    temp.write(
+        "src/lib.rs",
+        "pub mod open;\nmod inner;\npub use inner::*;\n",
+    );
+    temp.write("src/open.rs", "pub fn already() {}\n");
+    temp.write(
+        "src/inner.rs",
+        concat!(
+            "pub struct S;\n",
+            "pub enum E {\n",
+            "    A,\n",
+            "}\n",
+            "pub trait T {\n",
+            "    fn own(&self);\n",
+            "}\n",
+            "impl T for S {\n",
+            "    fn own(&self) {}\n",
+            "}\n",
+            "impl S {\n",
+            "    pub fn m(&self) {}\n",
+            "}\n",
+            "pub fn f() {}\n",
+        ),
+    );
+    let symbols = extract_crate(temp.root(), "src/lib.rs", &[]);
+    assert_eq!(
+        find(&symbols, "already").visibility,
+        Visibility::External,
+        "已是 External 的符号保持 External（只升不降）"
+    );
+    for name in ["S", "E", "T", "m", "f"] {
+        assert_eq!(
+            find(&symbols, name).visibility,
+            Visibility::External,
+            "五类入表点 `{name}` 经后提升 External"
+        );
+    }
+    assert_eq!(
+        owned(&symbols, "T", "own")[0].visibility,
+        Visibility::External,
+        "trait 自身方法不由自身登记，随 trait 符号后提升 + owner 传播出线"
+    );
+    assert_eq!(
+        owned(&symbols, "S", "own")[0].visibility,
+        Visibility::External,
+        "trait impl 方法随实现类型的 owner 传播出线"
+    );
+    assert_eq!(symbols.len(), 8, "零增删符号：{symbols:?}");
+
+    let source = include_str!("rust.rs");
+    assert_eq!(
+        source
+            .matches("mark_declared_pub(collected, index, module,")
+            .count(),
+        5,
+        "五类入表点各一处登记"
+    );
+    assert!(
+        source.contains("if trait_name.is_none() {"),
+        "trait impl 方法不登记 `declared_pub`（只有 inherent impl 方法登记）"
+    );
+}
+
+/// 边界（DD4）：`TraitInfo` 快照在 `expand_inherited` **之前**刷新——私有模块内 trait 经
+/// glob 边后提升为 `External` 后，supertrait 克隆出的继承成员同批拿 `External`（不掉回
+/// `CrateOnly`）。
+#[test]
+fn trait快照在expand_inherited之前刷新() {
+    let temp = TempDir::new("trait-snapshot-refresh");
+    temp.write("src/lib.rs", "mod inner;\npub use inner::*;\n");
+    temp.write(
+        "src/inner.rs",
+        concat!(
+            "pub trait Base {\n",
+            "    fn m(&self);\n",
+            "    fn d(&self) -> bool {\n",
+            "        true\n",
+            "    }\n",
+            "}\n",
+            "pub trait Derived: Base {\n",
+            "    fn own(&self);\n",
+            "}\n",
+        ),
+    );
+    let symbols = extract_crate(temp.root(), "src/lib.rs", &[]);
+    assert_eq!(
+        find(&symbols, "Base").visibility,
+        Visibility::External,
+        "trait 符号经 `declared_pub` 后提升 External"
+    );
+    assert_eq!(
+        find(&symbols, "Derived").visibility,
+        Visibility::External,
+        "派生 trait 符号后提升 External"
+    );
+    for name in ["m", "d"] {
+        let inherited = owned(&symbols, "Derived", name);
+        assert_eq!(
+            inherited.len(),
+            1,
+            "supertrait 成员克隆为派生 trait 成员（`{name}`）：{symbols:?}"
+        );
+        assert_eq!(
+            inherited[0].visibility,
+            Visibility::External,
+            "继承成员按刷新后的 `TraitInfo.visibility` 判（`{name}` 不掉回 CrateOnly）"
+        );
+    }
+}
+
+/// 异常（DD9）：`extract_file` 不跑 `resolve_glob_reachability`——私有内联 `mod` 的 `pub` 符号
+/// 保持 `CrateOnly`（不被后提升误提）；`extract_crate` 同源内联 `mod` 亦 `CrateOnly`。
+#[test]
+fn extract_file不跑后提升() {
+    let source = "mod secret {\n    pub fn f() {}\n}\n";
+    let from_file = extract_file("src/lib.rs", source, "x");
+    assert_eq!(
+        find(&from_file, "f").visibility,
+        Visibility::CrateOnly,
+        "`extract_file` 无模块树 ⇒ 不做 `declared_pub` 后提升"
+    );
+
+    let temp = TempDir::new("extract-file-no-promotion");
+    temp.write("src/lib.rs", source);
+    let from_crate = extract_crate(temp.root(), "src/lib.rs", &[]);
+    assert_eq!(
+        find(&from_crate, "f").visibility,
+        Visibility::CrateOnly,
+        "对照：`extract_crate` 的私有内联 `mod` 同样 CrateOnly（两侧同口径）"
+    );
+}
+
+/// 边界（AC-1）：`extract_crate` 的 `entry` / `boundaries` 边界——空 `entry` 零符号；
+/// 空数组 / 单元素（不命中）/ 超大列表对符号集零漂移、零 panic。
+#[test]
+fn extract_crate参数边界_entry与boundaries() {
+    let temp = TempDir::new("crate-param-boundary");
+    temp.write("src/lib.rs", "pub mod a;\npub fn top() {}\n");
+    temp.write("src/a.rs", "pub fn f() {}\n");
+    let baseline = extract_crate(temp.root(), "src/lib.rs", &[]);
+    assert_eq!(baseline.len(), 2, "基线两条声明：{baseline:?}");
+
+    let single = vec!["src/other.rs".to_owned()];
+    assert_eq!(
+        extract_crate(temp.root(), "src/lib.rs", &single),
+        baseline,
+        "单元素边界不命中 ⇒ 符号集不漂移"
+    );
+
+    let huge: Vec<String> = (0..500)
+        .map(|index| format!("src/ghost{index}.rs"))
+        .collect();
+    assert_eq!(
+        extract_crate(temp.root(), "src/lib.rs", &huge),
+        baseline,
+        "超大边界列表零 panic、对符号集零漂移"
+    );
+
+    assert!(
+        extract_crate(temp.root(), "", &[]).is_empty(),
+        "`entry = \"\"` 零符号零 panic"
+    );
+}
+
+/// 边界（AC-2）：`extract_file` 的源文本与形参边界——空源零符号；含 `\\0` / emoji 的源零
+/// panic、不猜符号；语法错源零符号；`file` 形态只影响 `file` 字段；`crate_name` 为 `""` /
+/// 含 emoji 不改符号集。
+#[test]
+fn extract_file源文本边界_空源与特殊字符() {
+    assert!(
+        extract_file("src/lib.rs", "", "x").is_empty(),
+        "空源零符号零 panic"
+    );
+
+    let weird = "pub fn f() {}\n// \u{0} 🚀 零字节与 emoji 同行\n";
+    let symbols = extract_file("src/lib.rs", weird, "x");
+    assert!(
+        symbols.is_empty() || symbols.iter().all(|symbol| symbol.name == "f"),
+        "含零字节 / emoji 的源零 panic、不猜符号：{symbols:?}"
+    );
+
+    assert!(
+        extract_file("src/lib.rs", "pub fn f( {\n", "x").is_empty(),
+        "语法错源不猜符号"
+    );
+
+    let located = extract_file("crates/x/src/op.rs", "pub fn f() {}\n", "x");
+    assert_eq!(located.len(), 1, "一条函数：{located:?}");
+    assert_eq!(
+        located[0].file, "crates/x/src/op.rs",
+        "`file` 形参逐字落 `ApiSymbol.file`（形态只影响该字段）"
+    );
+
+    for crate_name in ["", "emoji🎯crate"] {
+        assert_eq!(
+            extract_file("crates/x/src/op.rs", "pub fn f() {}\n", crate_name),
+            located,
+            "`crate_name`（{crate_name:?}）不改符号集"
+        );
+    }
+}
+
+/// 边界（DD2）：路径段边界的异常形态（超长段 > 1000 字符、巨大段数、余段空）在
+/// `modules.contains_key` 不命中即静默跳过，零 panic、零 finding。
+#[test]
+fn glob路径段边界_超长段与巨大段数() {
+    let long_segment = "a".repeat(1001);
+    let deep_segments = vec!["m"; 300].join("::");
+    let temp = TempDir::new("glob-segment-boundary");
+    temp.write(
+        "src/lib.rs",
+        &format!(
+            "pub use {long_segment}::*;\npub use {deep_segments}::*;\npub use crate::*;\npub use self::*;\npub fn top() {{}}\n"
+        ),
+    );
+    let symbols = extract_crate(temp.root(), "src/lib.rs", &[]);
+    assert_eq!(
+        symbols.len(),
+        1,
+        "超长段 / 巨大段数 / 余段空均静默跳过：{symbols:?}"
+    );
+    assert_eq!(
+        find(&symbols, "top").visibility,
+        Visibility::External,
+        "其余符号集不受影响"
+    );
+}
+
+/// 边界（DD1）：`flatten_use_tree` 的 `UseTree::Glob` 分支带空 `stack` 守卫——空 `stack`
+/// 不 push 空段（源码锚），余段空的 glob 形态行为面零 panic、零 glob 事实。
+#[test]
+fn flatten_use_tree空stack守卫() {
+    let source = include_str!("rust.rs");
+    let glob_start = source
+        .find("syn::UseTree::Glob")
+        .expect("`UseTree::Glob` 分支在案");
+    let glob_branch = &source[glob_start..glob_start + 200];
+    assert!(
+        glob_branch.contains("if !stack.is_empty()"),
+        "空 `stack` 不 push 空段：{glob_branch}"
+    );
+    assert!(
+        glob_branch.contains("globs.push(stack.clone())"),
+        "非空 `stack` 记完整路径段（不再只留末段名）：{glob_branch}"
+    );
+
+    let temp = TempDir::new("glob-empty-stack");
+    temp.write(
+        "src/lib.rs",
+        "pub use crate::*;\npub use self::*;\npub use super::*;\npub fn top() {}\n",
+    );
+    let symbols = extract_crate(temp.root(), "src/lib.rs", &[]);
+    assert_eq!(
+        symbols.len(),
+        1,
+        "余段空的 glob 不成事实、零 panic：{symbols:?}"
+    );
+}
+
+/// 边界：枚举全值覆盖——`GlobClaim::{Unique, Conflict}`（唯一来源可查 / 两 glob 同名不同
+/// index 冲突不登记）、`AliasTarget::Indexed`（Name 叶命中 symbols 下标）、
+/// `ApiSymbolKind` 四值、`Visibility` 三值（`Unused` 在 `rust.rs` 零产出）。
+#[test]
+fn 枚举全值覆盖_GlobClaim与ApiSymbolKind() {
+    let temp = TempDir::new("glob-claim-enum");
+    temp.write(
+        "src/lib.rs",
+        concat!(
+            "mod a;\n",
+            "mod b;\n",
+            "pub use a::*;\n",
+            "pub use b::*;\n",
+            "pub use crate::f;\n",
+            "pub use crate::f as alias_f;\n",
+            "pub use crate::S;\n",
+        ),
+    );
+    temp.write(
+        "src/a.rs",
+        concat!(
+            "pub struct S;\n",
+            "pub enum E {\n",
+            "    X,\n",
+            "}\n",
+            "pub trait T {\n",
+            "    fn m(&self);\n",
+            "}\n",
+            "pub fn f() {}\n",
+        ),
+    );
+    temp.write("src/b.rs", "pub struct S;\npub fn g() {}\n");
+    let symbols = extract_crate(temp.root(), "src/lib.rs", &[]);
+
+    let alias = find(&symbols, "alias_f");
+    assert_eq!(
+        alias.visibility,
+        Visibility::External,
+        "`GlobClaim::Unique` 命中 ⇒ 克隆 External"
+    );
+    assert_eq!(alias.kind, ApiSymbolKind::Function, "别名形态随目标");
+    assert_eq!(
+        count_named(&symbols, "S"),
+        2,
+        "`GlobClaim::Conflict` 不登记：`pub use crate::S;` 静默跳过、零伪造符号：{symbols:?}"
+    );
+    let kinds: Vec<ApiSymbolKind> = symbols.iter().map(|symbol| symbol.kind).collect();
+    for kind in [
+        ApiSymbolKind::Type,
+        ApiSymbolKind::Enum,
+        ApiSymbolKind::Trait,
+        ApiSymbolKind::Function,
+    ] {
+        assert!(
+            kinds.contains(&kind),
+            "`ApiSymbolKind::{kind:?}` 在符号集里（四值封闭）：{kinds:?}"
+        );
+    }
+    assert!(
+        symbols
+            .iter()
+            .all(|symbol| symbol.visibility != Visibility::Unused),
+        "`rust.rs` 零产出 `Unused`"
+    );
+    assert!(
+        symbols
+            .iter()
+            .any(|symbol| symbol.visibility == Visibility::External),
+        "`Visibility::External` 有产出点：{symbols:?}"
+    );
+    assert_eq!(symbols.len(), 8, "冲突零符号、其余照常：{symbols:?}");
+}
+
+/// 正向（DD5）：exports 展开 glob 覆盖全 kind（`struct` / `enum` / `trait` / `fn` 不按
+/// `kind` 过滤）；链式 `pub use crate::f as g;` 克隆物化，签名与 `f` 逐项一致。
+#[test]
+fn exports展开glob全kind() {
+    let temp = TempDir::new("glob-all-kinds");
+    temp.write(
+        "src/lib.rs",
+        concat!(
+            "mod a;\n",
+            "pub use a::*;\n",
+            "pub use crate::{S as SA, E as EA, T as TA, f as g};\n",
+        ),
+    );
+    temp.write(
+        "src/a.rs",
+        concat!(
+            "pub struct S;\n",
+            "pub enum E {\n",
+            "    X,\n",
+            "}\n",
+            "pub trait T {\n",
+            "    fn m(&self);\n",
+            "}\n",
+            "pub fn f(input: &str) -> String {\n",
+            "    String::new()\n",
+            "}\n",
+        ),
+    );
+    let symbols = extract_crate(temp.root(), "src/lib.rs", &[]);
+    let f = find(&symbols, "f");
+    for (alias, kind) in [
+        ("SA", ApiSymbolKind::Type),
+        ("EA", ApiSymbolKind::Enum),
+        ("TA", ApiSymbolKind::Trait),
+        ("g", ApiSymbolKind::Function),
+    ] {
+        let cloned = find(&symbols, alias);
+        assert_eq!(
+            cloned.kind, kind,
+            "`{alias}` 形态随目标（glob 展开含全 kind）"
+        );
+        assert_eq!(
+            cloned.visibility,
+            Visibility::External,
+            "`{alias}` 可见性随父侧"
+        );
+        assert_eq!(cloned.file, "src/a.rs", "`{alias}` 指回定义文件");
+    }
+    let g = find(&symbols, "g");
+    assert_eq!(g.params, f.params, "链式克隆的参数与 `f` 一致");
+    assert_eq!(g.returns, f.returns, "链式克隆的返回与 `f` 一致");
+    assert_eq!(g.line, f.line, "链式克隆的行号指回定义处");
+}
+
+/// 正向（DD5 / AC-2 delta 场景）：根 glob 展开把生成物内的名字放进根 exports，另一模块
+/// 的链式 Name 叶 `pub use crate::CheckConfig;` 因此可解——目标原地升级 `External`、
+/// 符号恰 1 条。
+#[test]
+fn 根glob接通链式Name叶() {
+    let temp = TempDir::new("glob-chain-name-leaf");
+    temp.write(
+        "src/lib.rs",
+        "#[path = \"lib.i.rs\"]\nmod api_gen;\npub use api_gen::*;\npub mod child;\n",
+    );
+    temp.write(
+        "src/lib.i.rs",
+        "pub struct CheckConfig;\npub fn file_stem(input: &str) -> String {\n    String::new()\n}\n",
+    );
+    temp.write("src/child.rs", "pub use crate::CheckConfig;\n");
+    let symbols = extract_crate(temp.root(), "src/lib.rs", &[]);
+    assert_eq!(
+        count_named(&symbols, "CheckConfig"),
+        1,
+        "Name 叶原地升级不出副本：{symbols:?}"
+    );
+    let config = find(&symbols, "CheckConfig");
+    assert_eq!(
+        config.visibility,
+        Visibility::External,
+        "根 glob 收 `(\"\", \"CheckConfig\")` ⇒ 链式 Name 叶命中并原地升级"
+    );
+    assert_eq!(config.file, "src/lib.i.rs", "`file` 保持定义处");
+    assert_eq!(config.kind, ApiSymbolKind::Type, "形态保持定义处");
+    assert_eq!(
+        find(&symbols, "file_stem").visibility,
+        Visibility::External,
+        "`api_gen` 经 glob 边出线 ⇒ 其 `pub` 符号后提升"
+    );
+}
+
+/// 正向（DD5 / AC-2 真实形态）：`drift::config::{CheckConfig, IgnoreRule}` 与
+/// `drift::report::ArchiDriftKind` 的链式 Name 叶形态——三目标命中并原地升级为
+/// `External`，各恰 1 条符号、`file` / `line` 保持定义处。
+#[test]
+fn 新链式Name叶三目标可解() {
+    let temp = TempDir::new("glob-chain-three-targets");
+    temp.write(
+        "src/lib.rs",
+        "#[path = \"lib.i.rs\"]\nmod api_gen;\npub use api_gen::*;\npub mod config;\npub mod report;\n",
+    );
+    let generated = "pub struct CheckConfig;\npub struct IgnoreRule;\npub enum ArchiDriftKind {\n    NoPath,\n}\n";
+    temp.write("src/lib.i.rs", generated);
+    temp.write(
+        "src/config.rs",
+        "pub use crate::{CheckConfig, IgnoreRule};\n",
+    );
+    temp.write("src/report.rs", "pub use crate::ArchiDriftKind;\n");
+    let symbols = extract_crate(temp.root(), "src/lib.rs", &[]);
+    for (name, needle, kind) in [
+        (
+            "CheckConfig",
+            "pub struct CheckConfig;",
+            ApiSymbolKind::Type,
+        ),
+        ("IgnoreRule", "pub struct IgnoreRule;", ApiSymbolKind::Type),
+        (
+            "ArchiDriftKind",
+            "pub enum ArchiDriftKind {",
+            ApiSymbolKind::Enum,
+        ),
+    ] {
+        assert_eq!(
+            count_named(&symbols, name),
+            1,
+            "`{name}` 原地升级不出副本：{symbols:?}"
+        );
+        let symbol = find(&symbols, name);
+        assert_eq!(
+            symbol.visibility,
+            Visibility::External,
+            "`{name}` 的链式 Name 叶命中 ⇒ External"
+        );
+        assert_eq!(symbol.file, "src/lib.i.rs", "`{name}` 的 `file` 保持定义处");
+        assert_eq!(
+            symbol.line,
+            line_at(generated, needle),
+            "`{name}` 的 `line` 保持定义处"
+        );
+        assert_eq!(symbol.kind, kind, "`{name}` 形态保持定义处");
+    }
+}
+
+/// 边界（DD5）：显式声明压 glob——根 `pub fn f() {}` 占住 `("", "f")`，glob 展开跳过该名，
+/// 别名解析取 direct 下标（`file` 指根文件而非 glob 来源）；其余名字照常展开。
+#[test]
+fn 显式声明压glob() {
+    let temp = TempDir::new("glob-explicit-wins");
+    temp.write(
+        "src/lib.rs",
+        concat!(
+            "pub fn f() {}\n",
+            "mod a;\n",
+            "pub use a::*;\n",
+            "pub use crate::f as root_f;\n",
+        ),
+    );
+    temp.write("src/a.rs", "pub fn f() {}\npub fn g() {}\n");
+    let symbols = extract_crate(temp.root(), "src/lib.rs", &[]);
+    assert_eq!(
+        count_named(&symbols, "f"),
+        2,
+        "两处声明各一条、零同名副本：{symbols:?}"
+    );
+    assert_eq!(
+        find(&symbols, "root_f").file,
+        "src/lib.rs",
+        "别名解析取 direct 下标（显式压 glob），不是 `src/a.rs` 的 glob 来源"
+    );
+    assert_eq!(
+        find_in_file(&symbols, "src/a.rs", "g").visibility,
+        Visibility::External,
+        "`g` 正常展开（glob 边让 `a` 出线）"
+    );
+    assert_eq!(
+        find_in_file(&symbols, "src/a.rs", "f").visibility,
+        Visibility::External,
+        "`f`（glob 来源模块内）经后提升 External"
+    );
+}
+
+/// 边界（DD5）：具名 `pub use` 压 glob——`pub use b::x;` 占住 `("", "x")`（显式表先于
+/// glob 侧表），链式 `pub use crate::x as y;` 克隆的签名取 `b::x` 而非 glob 来源的 `a::x`。
+#[test]
+fn 具名pub_use压glob() {
+    let temp = TempDir::new("glob-named-wins");
+    temp.write(
+        "src/lib.rs",
+        concat!(
+            "mod a;\n",
+            "mod b;\n",
+            "pub use a::*;\n",
+            "pub use b::x;\n",
+            "pub use crate::x as y;\n",
+        ),
+    );
+    temp.write("src/a.rs", "pub fn x() {}\n");
+    temp.write(
+        "src/b.rs",
+        "pub fn x(input: &str) -> String {\n    String::new()\n}\n",
+    );
+    let symbols = extract_crate(temp.root(), "src/lib.rs", &[]);
+    assert_eq!(count_named(&symbols, "x"), 2, "两处声明各一条：{symbols:?}");
+    let target = find_in_file(&symbols, "src/b.rs", "x");
+    let alias = find(&symbols, "y");
+    assert_eq!(
+        alias.params, target.params,
+        "lookup 先显式表：`y` 的参数取 `b::x`"
+    );
+    assert_eq!(alias.returns, target.returns, "`y` 的返回取 `b::x`");
+    assert_eq!(alias.file, "src/b.rs", "`y` 指回 `b::x` 的定义文件");
+    assert_eq!(
+        alias.visibility,
+        Visibility::External,
+        "克隆物化的别名 External"
+    );
+}
+
+/// 异常（DD5）：`GlobClaim::Conflict`——两条 glob 同名不同 index 不登记，后续
+/// `pub use crate::x;` 静默跳过（零符号、零 panic）；其余名字照常展开。
+#[test]
+fn 两glob同名不同index记冲突() {
+    let temp = TempDir::new("glob-claim-conflict");
+    temp.write(
+        "src/lib.rs",
+        concat!(
+            "mod a;\n",
+            "mod b;\n",
+            "pub use a::*;\n",
+            "pub use b::*;\n",
+            "pub use crate::x;\n",
+            "pub use crate::y as y_alias;\n",
+        ),
+    );
+    temp.write("src/a.rs", "pub fn x() {}\npub fn y() {}\n");
+    temp.write("src/b.rs", "pub fn x() {}\n");
+    let symbols = extract_crate(temp.root(), "src/lib.rs", &[]);
+    assert_eq!(
+        count_named(&symbols, "x"),
+        2,
+        "冲突不登记 ⇒ 零伪造符号、零别名副本：{symbols:?}"
+    );
+    assert_eq!(
+        find(&symbols, "y_alias").visibility,
+        Visibility::External,
+        "其余名字照常展开（`y_alias` 可解）"
+    );
+    assert_eq!(symbols.len(), 4, "两处 `x` + `y` + `y_alias`：{symbols:?}");
+}
+
+/// 边界（DD5）：两条 glob 边指向同一目标模块（同一模块重复 `pub use a::*;`）⇒ 侧表保持
+/// `Unique(index)`、不判 `Conflict`；名字只展开一次、无重复符号。
+#[test]
+fn 两glob同名同index幂等() {
+    let temp = TempDir::new("glob-claim-idempotent");
+    temp.write(
+        "src/lib.rs",
+        concat!(
+            "mod a;\n",
+            "pub use a::*;\n",
+            "pub use a::*;\n",
+            "pub use crate::S as S2;\n",
+        ),
+    );
+    temp.write("src/a.rs", "pub struct S;\n");
+    let symbols = extract_crate(temp.root(), "src/lib.rs", &[]);
+    assert_eq!(count_named(&symbols, "S"), 1, "名字只展开一次：{symbols:?}");
+    let alias = find(&symbols, "S2");
+    assert_eq!(
+        alias.visibility,
+        Visibility::External,
+        "同 index 不判 `Conflict` ⇒ 别名可解"
+    );
+    assert_eq!(alias.kind, ApiSymbolKind::Type, "形态随目标");
+    assert_eq!(symbols.len(), 2, "零重复符号：{symbols:?}");
+}
+
+/// 正向（DD5）：多趟不动点——glob of glob（`a → b → c`）逐轮收敛后根 exports 含 `c` 的
+/// `f`，链式 `pub use crate::f as g;` 可解；互 glob 的环收敛、零 panic、不无限循环。
+#[test]
+fn glob_of_glob多趟收敛与环收敛() {
+    let temp = TempDir::new("glob-fixed-point");
+    temp.write(
+        "src/lib.rs",
+        concat!(
+            "mod a;\n",
+            "mod b;\n",
+            "mod c;\n",
+            "pub use a::*;\n",
+            "pub use crate::f as g;\n",
+        ),
+    );
+    temp.write("src/a.rs", "pub use b::*;\n");
+    temp.write("src/b.rs", "pub use c::*;\n");
+    temp.write(
+        "src/c.rs",
+        "pub fn f(input: &str) -> String {\n    String::new()\n}\n",
+    );
+    let symbols = extract_crate(temp.root(), "src/lib.rs", &[]);
+    let f = find(&symbols, "f");
+    let g = find(&symbols, "g");
+    assert_eq!(
+        g.visibility,
+        Visibility::External,
+        "多轮收敛后根 exports 含 `f` ⇒ `g` 可解"
+    );
+    assert_eq!(g.file, "src/c.rs", "`g` 指回 `c.rs` 的定义处");
+    assert_eq!(g.params, f.params, "`g` 的参数与 `f` 一致");
+    assert_eq!(count_named(&symbols, "f"), 1, "零同名副本：{symbols:?}");
+    assert_eq!(symbols.len(), 2, "零伪造符号：{symbols:?}");
+
+    let ring = TempDir::new("glob-ring");
+    ring.write("src/lib.rs", "pub mod a;\npub mod b;\n");
+    ring.write("src/a.rs", "pub use crate::b::x;\n");
+    ring.write("src/b.rs", "pub use crate::a::x;\n");
+    assert!(
+        extract_crate(ring.root(), "src/lib.rs", &[]).is_empty(),
+        "互 glob 的环收敛且零伪造符号"
+    );
+}
+
+/// 边界（DD5）：`lookup_alias_target` 不做递归回退——`a` 的 fact 不可解析时，根对
+/// `a::f` 的链式别名不物化（exports 表由不动点自己长全，不按名递归查）。
+#[test]
+fn lookup无递归回退() {
+    let temp = TempDir::new("lookup-no-recursion");
+    temp.write("src/lib.rs", "mod a;\npub use a::f as g;\n");
+    temp.write("src/a.rs", "pub use ghost::f;\n");
+    let symbols = extract_crate(temp.root(), "src/lib.rs", &[]);
+    assert!(
+        symbols.iter().all(|symbol| symbol.name != "g"),
+        "不可递归回退 ⇒ `g` 不物化、零 panic：{symbols:?}"
+    );
+    assert!(symbols.is_empty(), "零伪造符号：{symbols:?}");
+}
+
+/// 正向（DD6 / AC-2）：`pub use ask::validate;`（`Name` 叶）按路径解析命中并**原地**升级——
+/// 符号恰 1 条、`visibility` 由 `CrateOnly` 变 `External`、其余字段保持定义处；同时把该
+/// 下标登记进父 exports 供链式 fact 继续查。
+#[test]
+fn Name叶原地升级不克隆() {
+    let temp = TempDir::new("name-leaf-in-place");
+    let target_source = "pub fn validate(input: &str) -> String {\n    String::new()\n}\n";
+    temp.write(
+        "src/lib.rs",
+        concat!(
+            "mod ask;\n",
+            "pub use ask::validate;\n",
+            "pub use crate::validate as ask_validate;\n",
+        ),
+    );
+    temp.write("src/ask.rs", target_source);
+    let symbols = extract_crate(temp.root(), "src/lib.rs", &[]);
+    assert_eq!(
+        count_named(&symbols, "validate"),
+        1,
+        "`Name` 叶原地升级、零同名副本：{symbols:?}"
+    );
+    let validate = find(&symbols, "validate");
+    assert_eq!(
+        validate.visibility,
+        Visibility::External,
+        "原地重设 `visibility`（三判定）"
+    );
+    assert_eq!(validate.file, "src/ask.rs", "`file` 保持定义处");
+    assert_eq!(
+        validate.line,
+        line_at(target_source, "pub fn validate"),
+        "`line` 保持定义处"
+    );
+    assert_eq!(validate.kind, ApiSymbolKind::Function, "`kind` 保持定义处");
+    assert_eq!(validate.owner, None, "`owner` 保持定义处");
+    assert_eq!(validate.params.len(), 1, "`params` 保持定义处");
+    assert_eq!(
+        validate.returns,
+        ApiType::OwnedString,
+        "`returns` 保持定义处"
+    );
+
+    let chained = find(&symbols, "ask_validate");
+    assert_eq!(
+        chained.params, validate.params,
+        "父 exports 收到该下标 ⇒ 链式 fact 继续查得到目标"
+    );
+    assert_eq!(chained.file, "src/ask.rs", "链式别名指回定义处");
+    assert_eq!(symbols.len(), 2, "只多一条链式克隆：{symbols:?}");
+}
+
+/// 回归（DD6）：`Name` + `Rename` 共存夹具——`validate` 恰 1 条（原地升级）、`flow_run`
+/// 恰 1 条（克隆物化），`symbols.len() == 3` 的既有锚不破。
+#[test]
+fn Name与Rename共存符号数不变() {
+    let temp = TempDir::new("name-rename-coexist");
+    temp.write(
+        "src/lib.rs",
+        concat!(
+            "mod ask;\n",
+            "pub use ask::validate;\n",
+            "pub use ask::run as flow_run;\n",
+        ),
+    );
+    temp.write(
+        "src/ask.rs",
+        "pub fn validate(input: &str) -> String {\n    String::new()\n}\npub fn run() {}\n",
+    );
+    let symbols = extract_crate(temp.root(), "src/lib.rs", &[]);
+    assert_eq!(count_named(&symbols, "validate"), 1, "`Name` 叶零副本");
+    assert_eq!(
+        count_named(&symbols, "flow_run"),
+        1,
+        "`Rename` 叶恰一条克隆"
+    );
+    assert_eq!(count_named(&symbols, "run"), 1, "目标符号自身仍在案");
+    assert_eq!(
+        symbols.len(),
+        3,
+        "符号数不变（2 声明 + 1 克隆）：{symbols:?}"
+    );
+    assert_eq!(
+        find(&symbols, "validate").visibility,
+        Visibility::External,
+        "`Name` 叶原地升级"
+    );
+    assert_eq!(
+        find(&symbols, "flow_run").visibility,
+        Visibility::External,
+        "`Rename` 叶克隆物化"
+    );
+}
+
+/// 异常（AC-2）：同名符号不再按名误升——两个私有模块各含 `pub fn run() {}`，根只写
+/// `pub use a::run;` ⇒ 只有 `a::run` 原地升 `External`，`b::run` 维持 `CrateOnly`。
+#[test]
+fn 同名符号不再按名误升() {
+    let temp = TempDir::new("no-upgrade-by-name");
+    temp.write("src/lib.rs", "mod a;\nmod b;\npub use a::run;\n");
+    temp.write("src/a.rs", "pub fn run() {}\n");
+    temp.write("src/b.rs", "pub fn run() {}\n");
+    let symbols = extract_crate(temp.root(), "src/lib.rs", &[]);
+    assert_eq!(
+        count_named(&symbols, "run"),
+        2,
+        "两处同名声明各一条：{symbols:?}"
+    );
+    assert_eq!(
+        find_in_file(&symbols, "src/a.rs", "run").visibility,
+        Visibility::External,
+        "被 `pub use` 指到的 `a::run` 原地升 External"
+    );
+    assert_eq!(
+        find_in_file(&symbols, "src/b.rs", "run").visibility,
+        Visibility::CrateOnly,
+        "同名但未被指向的 `b::run` 维持 CrateOnly（不再按名全局误升）"
+    );
+}
+
+/// 边界（DD6）：私有内联 / 私有文件 / 私有目录三形态的 `pub use crate::ask::validate;`
+/// （`Name` 叶）⇒ 目标原地 `CrateOnly`（`public && module.reachable` 不成立）。
+#[test]
+fn 私有模块里的pub_use降为crateonly() {
+    let inline = TempDir::new("name-leaf-private-inline");
+    inline.write(
+        "src/lib.rs",
+        "pub mod ask;\nmod facade {\n    pub use crate::ask::validate;\n}\n",
+    );
+    inline.write("src/ask.rs", "pub fn validate() {}\n");
+    let inline_symbols = extract_crate(inline.root(), "src/lib.rs", &[]);
+    assert_eq!(
+        count_named(&inline_symbols, "validate"),
+        1,
+        "原地升级不克隆：{inline_symbols:?}"
+    );
+    assert_eq!(
+        find(&inline_symbols, "validate").visibility,
+        Visibility::CrateOnly,
+        "私有内联模块内的 `pub use` ⇒ 目标降 CrateOnly"
+    );
+
+    let file_mod = TempDir::new("name-leaf-private-file");
+    file_mod.write("src/lib.rs", "pub mod ask;\nmod facade;\n");
+    file_mod.write("src/ask.rs", "pub fn validate() {}\n");
+    file_mod.write("src/facade.rs", "pub use crate::ask::validate;\n");
+    assert_eq!(
+        find(
+            &extract_crate(file_mod.root(), "src/lib.rs", &[]),
+            "validate"
+        )
+        .visibility,
+        Visibility::CrateOnly,
+        "私有文件模块内的 `pub use` ⇒ 目标降 CrateOnly"
+    );
+
+    let dir_mod = TempDir::new("name-leaf-private-dir");
+    dir_mod.write("src/lib.rs", "pub mod ask;\nmod facade;\n");
+    dir_mod.write("src/ask.rs", "pub fn validate() {}\n");
+    dir_mod.write("src/facade/mod.rs", "pub use crate::ask::validate;\n");
+    assert_eq!(
+        find(
+            &extract_crate(dir_mod.root(), "src/lib.rs", &[]),
+            "validate"
+        )
+        .visibility,
+        Visibility::CrateOnly,
+        "私有目录模块内的 `pub use` ⇒ 目标降 CrateOnly"
+    );
+}
+
+/// 边界（DD6）：`#[cfg(test)]` 子树里的 `pub use super::f;`（`Name` 叶）⇒ 目标原地
+/// `TestOnly`（不 push 副本），`apiMissing` 的存在性判定因此看不见它。
+#[test]
+fn cfg_test的Name叶落testonly() {
+    let temp = TempDir::new("name-leaf-cfg-test");
+    temp.write(
+        "src/lib.rs",
+        concat!(
+            "pub fn f() {}\n",
+            "#[cfg(test)]\n",
+            "mod tests {\n",
+            "    pub use super::f;\n",
+            "}\n",
+        ),
+    );
+    let symbols = extract_crate(temp.root(), "src/lib.rs", &[]);
+    assert_eq!(
+        count_named(&symbols, "f"),
+        1,
+        "`Name` 叶不 push 副本：{symbols:?}"
+    );
+    assert_eq!(
+        find(&symbols, "f").visibility,
+        Visibility::TestOnly,
+        "`#[cfg(test)]` 的 `Name` 叶把目标原地降 TestOnly"
+    );
+    assert_eq!(symbols.len(), 1, "零多余符号：{symbols:?}");
+}
+
+/// 边界（DD1）：`pub(crate) use`（`Name` 叶与 `Rename` 叶两形态）不登记——只收 `pub` 的
+/// use 项；反证同模块的 `pub use` 照常原地升级。
+#[test]
+fn pubcrate_use不登记glob与use事实() {
+    let temp = TempDir::new("pubcrate-use-not-collected");
+    temp.write(
+        "src/lib.rs",
+        concat!(
+            "mod ask;\n",
+            "pub(crate) use ask::validate;\n",
+            "pub(crate) use ask::run as v;\n",
+            "pub use ask::run;\n",
+        ),
+    );
+    temp.write("src/ask.rs", "pub fn validate() {}\npub fn run() {}\n");
+    let symbols = extract_crate(temp.root(), "src/lib.rs", &[]);
+    assert!(
+        symbols.iter().all(|symbol| symbol.name != "v"),
+        "`pub(crate) use … as` 不登记别名：{:?}",
+        symbols.iter().map(|s| &s.name).collect::<Vec<_>>()
+    );
+    assert_eq!(
+        find(&symbols, "validate").visibility,
+        Visibility::CrateOnly,
+        "`pub(crate) use` 的 `Name` 叶不参与解析"
+    );
+    assert_eq!(
+        find(&symbols, "run").visibility,
+        Visibility::External,
+        "反证：同模块的 `pub use` 照常原地升级"
+    );
+}
+
+/// 异常（DD5 设计留白）：`pub use a;` 的目标是 `mod` 不是符号——`a` 在 `symbols` 查不到
+/// ⇒ lookup 返回 `None`、零新符号、零 finding、零 panic，其余符号不受影响。
+#[test]
+fn 目标为mod的pub_use静默跳过() {
+    let temp = TempDir::new("name-leaf-mod-target");
+    temp.write("src/lib.rs", "pub mod a {}\npub use a;\npub fn top() {}\n");
+    let symbols = extract_crate(temp.root(), "src/lib.rs", &[]);
+    assert_eq!(symbols.len(), 1, "目标为 `mod` 静默跳过：{symbols:?}");
+    assert_eq!(symbols[0].name, "top", "其余符号集不受影响");
+}
+
+/// 边界（DD5 / Q1）：`Name` 叶命中边界名字表（`AliasTarget::Boundary`）——无 `symbols`
+/// 下标可原地改 ⇒ 记 `resolved` 后静默跳过（不 push 副本、不并入父导出集）；同夹具的
+/// `Rename` 叶（`as ask_validate`）仍物化（对照）。
+#[test]
+fn 边界符号命中静默跳过() {
+    let temp = TempDir::new("name-leaf-boundary-skip");
+    temp.write(
+        "src/lib.rs",
+        "pub mod child;\npub use child::validate;\npub use child::validate as ask_validate;\n",
+    );
+    temp.write("src/child.rs", "pub fn validate() {}\n");
+    let boundaries = vec!["src/child.rs".to_owned()];
+    let symbols = extract_crate(temp.root(), "src/lib.rs", &boundaries);
+    assert!(
+        symbols.iter().all(|symbol| symbol.name != "validate"),
+        "边界符号不并入父导出集：{:?}",
+        symbols.iter().map(|s| &s.name).collect::<Vec<_>>()
+    );
+    let alias = find(&symbols, "ask_validate");
+    assert_eq!(
+        alias.visibility,
+        Visibility::External,
+        "对照：`Rename` 叶仍以边界符号物化"
+    );
+    assert_eq!(alias.file, "src/child.rs", "`file` 指回边界文件定义处");
+    assert_eq!(symbols.len(), 1, "`Name` 叶零副本：{symbols:?}");
+}
+
+/// 边界（DD5 / DD6）：链式 `Name` 叶两跳可解（`a::f` ← `b` ← 根）且 `f` 恰 1 条
+/// `External`；互指环（两模块互相 `pub use` 同名）在不动点里收敛——零 panic、零无限循环、
+/// 零伪造符号。
+#[test]
+fn 链式Name叶两跳与环收敛() {
+    let chain = TempDir::new("name-leaf-chain");
+    chain.write("src/lib.rs", "pub mod a;\npub mod b;\npub use b::f;\n");
+    chain.write("src/a.rs", "pub fn f() {}\n");
+    chain.write("src/b.rs", "pub use crate::a::f;\n");
+    let symbols = extract_crate(chain.root(), "src/lib.rs", &[]);
+    assert_eq!(
+        count_named(&symbols, "f"),
+        1,
+        "两跳链只升目标、不克隆：{symbols:?}"
+    );
+    assert_eq!(
+        find(&symbols, "f").visibility,
+        Visibility::External,
+        "链式 `Name` 叶经 exports 登记接通 ⇒ External"
+    );
+    assert_eq!(find(&symbols, "f").file, "src/a.rs", "`file` 仍指定义处");
+    assert_eq!(symbols.len(), 1, "零伪造符号：{symbols:?}");
+
+    let ring = TempDir::new("name-leaf-ring");
+    ring.write("src/lib.rs", "pub mod a;\npub mod b;\n");
+    ring.write("src/a.rs", "pub fn x() {}\npub use crate::b::x;\n");
+    ring.write("src/b.rs", "pub use crate::a::x;\n");
+    let ring_symbols = extract_crate(ring.root(), "src/lib.rs", &[]);
+    assert_eq!(
+        count_named(&ring_symbols, "x"),
+        1,
+        "互指环收敛且零伪造符号：{ring_symbols:?}"
+    );
+    assert_eq!(
+        find(&ring_symbols, "x").visibility,
+        Visibility::External,
+        "环收敛后目标可见性按三判定落 External"
+    );
+}
+
+/// 边界（DD6）：`resolved_visibility` 三判定矩阵——`in_test` 恒 `TestOnly`；可达模块
+/// → `External`；私有模块 → `CrateOnly`；`Rename` 与 `Name` 两臂同夹具对照得同一结果。
+#[test]
+fn 三判定矩阵与两臂同源() {
+    let temp = TempDir::new("visibility-matrix");
+    temp.write(
+        "src/lib.rs",
+        concat!(
+            "pub mod base;\n",
+            "pub mod open;\n",
+            "mod closed;\n",
+            "#[cfg(test)]\n",
+            "mod tests {\n",
+            "    pub use crate::base::h;\n",
+            "    pub use crate::base::k as k_test;\n",
+            "}\n",
+        ),
+    );
+    temp.write(
+        "src/base.rs",
+        "pub fn f() {}\npub fn g() {}\npub fn m() {}\npub fn h() {}\npub fn k() {}\n",
+    );
+    temp.write("src/open.rs", "pub use crate::base::f;\n");
+    temp.write(
+        "src/closed.rs",
+        "pub use crate::base::m;\npub use crate::base::g as g_closed;\n",
+    );
+    let symbols = extract_crate(temp.root(), "src/lib.rs", &[]);
+    assert_eq!(
+        find(&symbols, "f").visibility,
+        Visibility::External,
+        "`in_test = false ∧ public ∧ reachable` → External"
+    );
+    assert_eq!(
+        find(&symbols, "m").visibility,
+        Visibility::CrateOnly,
+        "`in_test = false ∧ reachable = false` → CrateOnly（`Name` 臂）"
+    );
+    assert_eq!(
+        find(&symbols, "g_closed").visibility,
+        Visibility::CrateOnly,
+        "同一私有模块的 `Rename` 臂得同一结果（单点共用）"
+    );
+    assert_eq!(
+        find(&symbols, "h").visibility,
+        Visibility::TestOnly,
+        "`in_test = true` → TestOnly（`Name` 臂，无论 public / reachable）"
+    );
+    assert_eq!(
+        find(&symbols, "k_test").visibility,
+        Visibility::TestOnly,
+        "同一测试子树的 `Rename` 臂得同一结果（单点共用）"
+    );
+}
+
+/// 边界（DD10 ② / ③ 的行为锁）：`Name` 叶的可见性可升可降——目标原 `External` 而
+/// `Name` 叶在私有模块 ⇒ 原地降 `CrateOnly`；目标原 `CrateOnly` 而 `Name` 叶在可达模块
+/// ⇒ 升 `External`。
+#[test]
+fn Name叶可见性可升可降() {
+    let temp = TempDir::new("name-leaf-downgrade-upgrade");
+    temp.write(
+        "src/lib.rs",
+        concat!(
+            "pub mod base;\n",
+            "mod private_mod;\n",
+            "mod hidden;\n",
+            "pub use hidden::up;\n",
+        ),
+    );
+    temp.write("src/base.rs", "pub fn down() {}\n");
+    temp.write("src/private_mod.rs", "pub use crate::base::down;\n");
+    temp.write("src/hidden.rs", "pub fn up() {}\n");
+    let symbols = extract_crate(temp.root(), "src/lib.rs", &[]);
+    assert_eq!(
+        find(&symbols, "down").visibility,
+        Visibility::CrateOnly,
+        "目标原 External、`Name` 叶在私有模块 ⇒ 原地降 CrateOnly"
+    );
+    assert_eq!(
+        find(&symbols, "up").visibility,
+        Visibility::External,
+        "目标原 CrateOnly、`Name` 叶在可达模块 ⇒ 升 External"
+    );
+}
+
+/// 正向（DD7）：`propagate_owners` 在 `expand_inherited` 之后统一生效——`S` 经 `pub use`
+/// 原地升 `External` 后，`owner = S` 的成员（含继承来的默认方法）变 `External`；
+/// `CrateOnly` 类型名不在 `external_types`，其 owner 成员不被误升。
+#[test]
+fn propagate_owners在expand_inherited之后生效() {
+    let temp = TempDir::new("propagate-owners-after-inherit");
+    temp.write("src/lib.rs", "mod ask;\npub use ask::S;\n");
+    temp.write(
+        "src/ask.rs",
+        concat!(
+            "pub trait T {\n",
+            "    fn m(&self) {}\n",
+            "}\n",
+            "pub struct S;\n",
+            "impl T for S {}\n",
+            "pub struct Other;\n",
+            "impl Other {\n",
+            "    pub fn om(&self) {}\n",
+            "}\n",
+        ),
+    );
+    let symbols = extract_crate(temp.root(), "src/lib.rs", &[]);
+    assert_eq!(
+        find(&symbols, "S").visibility,
+        Visibility::External,
+        "`S` 经 `Name` 叶原地升 External"
+    );
+    let inherited = owned(&symbols, "S", "m");
+    assert_eq!(inherited.len(), 1, "默认方法补到实现类型：{symbols:?}");
+    assert_eq!(
+        inherited[0].visibility,
+        Visibility::External,
+        "`owner = S` 的继承成员随 owner 传播出线"
+    );
+    assert_eq!(
+        owned(&symbols, "Other", "om")[0].visibility,
+        Visibility::CrateOnly,
+        "`CrateOnly` 类型名不在 `external_types` ⇒ 其成员不被误升"
+    );
+    assert_eq!(
+        owned(&symbols, "T", "m")[0].visibility,
+        Visibility::CrateOnly,
+        "私有模块内的 trait 自身成员不受影响（对照）"
+    );
+}
+
+/// 边界（DD7）：`external_types` 排除 `Function`——`External` 的函数名不驱动 owner 传播；
+/// 只有 `External ∧ kind != Function`（`Type` / `Enum` / `Trait`）才是 owner 命中源。
+#[test]
+fn propagate_owners排除Function() {
+    let temp = TempDir::new("propagate-owners-exclude-function");
+    temp.write("src/lib.rs", "pub mod a;\nmod b;\n");
+    temp.write("src/a.rs", "pub struct Widget;\npub fn run() {}\n");
+    temp.write(
+        "src/b.rs",
+        concat!(
+            "pub struct run;\n",
+            "impl run {\n",
+            "    pub fn m(&self) {}\n",
+            "}\n",
+            "impl crate::a::Widget {\n",
+            "    pub fn wm(&self) {}\n",
+            "}\n",
+        ),
+    );
+    let symbols = extract_crate(temp.root(), "src/lib.rs", &[]);
+    assert_eq!(
+        find(&symbols, "run").kind,
+        ApiSymbolKind::Function,
+        "外部名字 `run` 是函数形态"
+    );
+    assert_eq!(
+        find(&symbols, "run").visibility,
+        Visibility::External,
+        "`run` 本身 External（`pub mod` 链可达）"
+    );
+    assert_eq!(
+        owned(&symbols, "run", "m")[0].visibility,
+        Visibility::CrateOnly,
+        "`External ∧ Function` 不进 `external_types` ⇒ 同名 owner 的成员不被升"
+    );
+    assert_eq!(
+        owned(&symbols, "Widget", "wm")[0].visibility,
+        Visibility::External,
+        "`External ∧ Type` 进 `external_types` ⇒ owner 命中源生效"
+    );
+}
+
+/// 边界（DD7）：`propagate_owners` 幂等——多条 `pub use` 事实指向同一符号（重复 / 多路径
+/// 命中）⇒ 重复设 `External` 无害，符号数不变、可见性仍 `External`。
+#[test]
+fn propagate_owners幂等() {
+    let temp = TempDir::new("propagate-owners-idempotent");
+    temp.write(
+        "src/lib.rs",
+        "mod ask;\npub use ask::S;\npub use crate::ask::S;\n",
+    );
+    temp.write(
+        "src/ask.rs",
+        "pub struct S;\nimpl S {\n    pub fn m(&self) {}\n}\n",
+    );
+    let symbols = extract_crate(temp.root(), "src/lib.rs", &[]);
+    assert_eq!(
+        count_named(&symbols, "S"),
+        1,
+        "重复事实不增删符号：{symbols:?}"
+    );
+    assert_eq!(symbols.len(), 2, "零重复符号：{symbols:?}");
+    assert_eq!(
+        find(&symbols, "S").visibility,
+        Visibility::External,
+        "多条事实命中同一 index ⇒ 仍 External"
+    );
+    assert_eq!(
+        owned(&symbols, "S", "m")[0].visibility,
+        Visibility::External,
+        "owner 传播重复执行同样幂等"
+    );
+}
+
+/// 回归（DD8 / AC-3）：退役符号在 `rust.rs` 源码面零命中——`upgrade_reexported` /
+/// `reexported` / `collect_reexports` / `collect_glob_types` / `glob_types` / `wildcards`
+/// 全零；`walk_modules` 无 `wildcards` 形参（改带 `module_path`）；`UseTree::Glob` 分支记
+/// 完整 `stack` 段。
+#[test]
+fn 退役名在rust_rs源码面零命中() {
+    let source = include_str!("rust.rs");
+    for retired in [
+        "upgrade_reexported",
+        "collect_reexports",
+        "collect_glob_types",
+        "glob_types",
+        "wildcards",
+        "reexported",
+    ] {
+        assert_eq!(
+            source.matches(retired).count(),
+            0,
+            "退役名 `{retired}` 在 `rust.rs` 零命中"
+        );
+    }
+
+    let signature_start = source
+        .find("fn walk_modules(")
+        .expect("`walk_modules` 定义在案");
+    let signature_end = source[signature_start..]
+        .find(')')
+        .expect("`walk_modules` 签名收口")
+        + signature_start;
+    let signature = &source[signature_start..signature_end];
+    assert!(
+        !signature.contains("wildcards"),
+        "`walk_modules` 无 `wildcards` 形参：{signature}"
+    );
+    assert!(
+        signature.contains("module_path: &str") && signature.contains("collected: &mut Collected"),
+        "`walk_modules` 形参面改为带逻辑模块路径：{signature}"
+    );
+
+    let glob_start = source
+        .find("syn::UseTree::Glob")
+        .expect("`UseTree::Glob` 分支在案");
+    let glob_branch = &source[glob_start..glob_start + 200];
+    assert!(
+        glob_branch.contains("globs.push(stack.clone())"),
+        "glob 分支记完整 `stack` 段（不再只留末段名）：{glob_branch}"
+    );
 }

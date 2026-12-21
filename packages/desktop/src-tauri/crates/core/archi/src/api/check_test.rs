@@ -5206,6 +5206,81 @@ fn cfg_test树内别名不满足存在性() {
     );
 }
 
+/// 回归（AC-2 / AC-5）：`Name` 叶（`pub use ask::validate;`）经 `extract_element` 真实抽取
+/// 的存在性正反例——目标符号原地升级 `External` ⇒ 契约 op `validate` 零 `apiMissing`；
+/// `#[cfg(test)]` 子树里的 `Name` 叶把目标降为 `TestOnly` ⇒ 仍报一条 `apiMissing`。
+#[test]
+fn Name叶原地升级的存在性正反例() {
+    let fqn = "App.Backend.Core.Orchestration";
+    let entry = "crates/core/orchestration/src/lib.rs";
+    let schema = json!({
+        "$id": format!("{fqn}.schema.json"),
+        "title": fqn,
+        "$defs": {},
+        "properties": {
+            "validate": {"x-function": {"params": [], "returns": {"type": "string"}}}
+        }
+    });
+
+    let build = |tag: &str, entry_source: &str| -> Vec<ArchiApiFinding> {
+        let contract = Contract::from_schema(fqn, &format!("{fqn}.schema.json"), &schema);
+        let mut fixture = Fixture::new(tag)
+            .with_element(element(fqn, &["crates/core/orchestration/"]))
+            .with_contract_schema(contract, &schema)
+            .with_entry(fqn, entry);
+        fixture.temp.write(entry, entry_source);
+        fixture.temp.write(
+            "crates/core/orchestration/src/ask.rs",
+            "pub fn validate() {}\n",
+        );
+        let elements = fixture.effective_elements();
+        let symbols = extract_element(fixture.temp.root(), &elements, &elements[0], entry);
+        fixture.symbols.insert(fqn.to_owned(), symbols);
+        fixture.run()
+    };
+
+    let positive = build("name-leaf-existence", "mod ask;\npub use ask::validate;\n");
+    assert_eq!(
+        count(&positive, ArchiApiFindingKind::ApiMissing),
+        0,
+        "`Name` 叶原地升级后实现存在性满足：{:?}",
+        positive
+            .iter()
+            .map(|finding| (&finding.kind, &finding.message))
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(
+        count(&positive, ArchiApiFindingKind::ApiUndeclared),
+        0,
+        "契约已声明 `validate` ⇒ 零 `apiUndeclared`"
+    );
+
+    let negative = build(
+        "name-leaf-test-only",
+        concat!(
+            "mod ask;\n",
+            "#[cfg(test)]\n",
+            "mod tests {\n",
+            "    pub use crate::ask::validate;\n",
+            "}\n",
+        ),
+    );
+    let missing: Vec<&ArchiApiFinding> = negative
+        .iter()
+        .filter(|finding| finding.kind == ArchiApiFindingKind::ApiMissing)
+        .collect();
+    assert_eq!(
+        missing.len(),
+        1,
+        "`#[cfg(test)]` 的 `Name` 叶把目标降为 `TestOnly` ⇒ 仍报一条 `apiMissing`：{negative:?}"
+    );
+    assert!(
+        missing[0].message.contains("validate"),
+        "文案点名缺失的 op：{}",
+        missing[0].message
+    );
+}
+
 /// 正向（AC-2 / DD8）：`properties.ask_validate` 的 op 指针进 `contract.ops`
 /// （`signature = {}`、`reexport = Some`）与 `public_surface: Function` ⇒ 导出集同名
 /// `Function` 满足存在性；同元素不再出第二条实现段判据（首错短路）。
