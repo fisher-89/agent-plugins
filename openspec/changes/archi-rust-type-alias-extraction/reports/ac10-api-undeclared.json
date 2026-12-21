@@ -1,0 +1,65 @@
+{
+  "change": "archi-rust-type-alias-extraction",
+  "ac": "AC-10",
+  "kind": "apiUndeclared 读数（取数面 + 判据单点对拍；红期全仓 archi_check 因 load_contracts 停摆不可用）",
+  "method": "取数面：rust::extract_crate 新增 syn::Item::Type 臂后，手写 pub type 成为 kind = Type / face = Type 的 External 符号；判据单点：api::check 的 apiUndeclared = External ∧ kind ≠ Function ∧ !type_only − ($defs 键集 ∪ 伴生名豁免)，判据面零改动。全仓 archi_check 在 common.json 置空后因 8 份存量 outcome schema 过不了写闸而 CheckError::Config（红期已接受），故本条读数按设计 Q5 以针对性对拍取得。",
+  "newFindings": [
+    {
+      "kind": "apiUndeclared",
+      "severity": "warn",
+      "category": "contract",
+      "element": "Backend.Core.Orchestration.Port",
+      "names": ["BoxTurnFuture", "BoxToolFuture", "BoxDiffFuture"],
+      "occurrences": [
+        { "file": "packages/desktop/src-tauri/crates/core/orchestration/src/port.rs", "line": 15 },
+        { "file": "packages/desktop/src-tauri/crates/core/orchestration/src/port.rs", "line": 18 },
+        { "file": "packages/desktop/src-tauri/crates/core/orchestration/src/port.rs", "line": 21 }
+      ],
+      "note": "一条 finding 含三名（按既有名字去重口径）"
+    },
+    {
+      "kind": "apiUndeclared",
+      "severity": "warn",
+      "category": "contract",
+      "element": "Backend.Core.Orchestration.State",
+      "names": ["NodeKey"],
+      "occurrences": [
+        { "file": "packages/desktop/src-tauri/crates/core/orchestration/src/state.rs", "line": 185 }
+      ]
+    },
+    {
+      "kind": "apiUndeclared",
+      "severity": "warn",
+      "category": "contract",
+      "element": "Backend.Infra.AgentRuntime",
+      "names": ["ResumeTranscript"],
+      "occurrences": [
+        { "file": "packages/desktop/src-tauri/crates/infra/agent/src/lib.rs", "line": 42 }
+      ]
+    }
+  ],
+  "counts": {
+    "findings": 3,
+    "names": 5,
+    "severity": "warn",
+    "passedImpact": "none（warn 档不进 passed）"
+  },
+  "disposition": "接受留后（DD15 / Q6）：不补 schema $defs、不加 .dev-team/architecture/config.json 的 ignore 条目、本批不修",
+  "zeroNewFindings": [
+    {
+      "scope": "Backend.Core.Archi",
+      "names": 9,
+      "reason": "生成物 .i.rs 的函数类型别名 <F> = naming::function_alias(op.id)，被既有伴生名豁免吸收（companion_map 同源）"
+    },
+    {
+      "scope": "Backend.Infra.ArchiRuntime",
+      "names": ["FileStem"],
+      "reason": "同上（<F> 豁免）；apiMissing 零变化"
+    }
+  ],
+  "judgementSurface": {
+    "check.rs": "零改动",
+    "naming.rs": "零改动",
+    "drift/report.rs": "零改动（ArchiApiFindingKind 十一值、ApiFindingSeverity 二值、REPORT_VERSION = 3）"
+  }
+}

@@ -6,8 +6,8 @@
 //! 「代码导出集」的唯一取数面——一个 crate 的公开面散在 `lib.rs` 与它声明的各模块
 //! 文件里，只看入口文件会把大部分操作判成缺失）。
 //!
-//! 抽取面：`pub struct` → 类型、`pub trait` → trait、`pub enum` → 枚举、自由 `pub fn`、
-//! `impl` 内 `pub fn` 与 **trait body 内的方法** → 函数（`owner` = 接收类型名 / trait 名；
+//! 抽取面：`pub struct` → 类型、`pub trait` → trait、`pub enum` → 枚举、`pub type` → 类型（face = Type）、
+//! 自由 `pub fn`、`impl` 内 `pub fn` 与 **trait body 内的方法** → 函数（`owner` = 接收类型名 / trait 名；
 //! trait impl 的方法没有 `pub` 限定词，按 `owner` = `self` 类型入表）。**构造器如实抽名、
 //! 不过滤**（过滤只在判据与渲染侧经 `is_constructor`）。
 //!
@@ -1072,6 +1072,7 @@ fn walk_items(
                     &item_struct.ident,
                     item_struct.span(),
                     ApiSymbolKind::Type,
+                    SymbolFace::Both,
                     reachable,
                     in_test,
                     file,
@@ -1081,12 +1082,33 @@ fn walk_items(
                     mark_declared_pub(collected, index, module, &item_struct.vis, in_test);
                 }
             }
+            syn::Item::Type(item_type) => {
+                let index = push_type(
+                    &item_type.vis,
+                    &item_type.ident,
+                    item_type.span(),
+                    ApiSymbolKind::Type,
+                    SymbolFace::Type,
+                    reachable,
+                    in_test,
+                    file,
+                    &mut collected.symbols,
+                );
+                if let Some(index) = index {
+                    mark_declared_pub(collected, index, module, &item_type.vis, in_test);
+                    // 别名 RHS 复用 `returns`（不新增字段）
+                    if let Some(symbol) = collected.symbols.get_mut(index) {
+                        symbol.returns = convert_type(&item_type.ty);
+                    }
+                }
+            }
             syn::Item::Trait(item_trait) => {
                 let index = push_type(
                     &item_trait.vis,
                     &item_trait.ident,
                     item_trait.span(),
                     ApiSymbolKind::Trait,
+                    SymbolFace::Type,
                     reachable,
                     in_test,
                     file,
@@ -1103,6 +1125,7 @@ fn walk_items(
                     &item_enum.ident,
                     item_enum.span(),
                     ApiSymbolKind::Enum,
+                    SymbolFace::Both,
                     reachable,
                     in_test,
                     file,
@@ -1401,6 +1424,7 @@ fn push_type(
     ident: &syn::Ident,
     span: Span,
     kind: ApiSymbolKind,
+    face: SymbolFace,
     reachable: bool,
     in_test: bool,
     file: &str,
@@ -1411,14 +1435,11 @@ fn push_type(
         name: ident.to_string(),
         owner: None,
         kind,
-        face: match kind {
-            ApiSymbolKind::Trait => SymbolFace::Type,
-            ApiSymbolKind::Type | ApiSymbolKind::Enum => SymbolFace::Both,
-            ApiSymbolKind::Function => SymbolFace::Value,
-        },
+        face,
         type_only: false,
         params: Vec::new(),
         returns: ApiType::Unknown("()".to_owned()),
+        throw: None,
         is_async: false,
         line: line_of(span),
         file: file.to_owned(),
@@ -1486,6 +1507,15 @@ fn function_symbol_with(
             syn::FnArg::Receiver(_) => None,
         })
         .collect();
+    // 返回位的外层 `Result<A, B>` 拆成正常返回与错误通道；单参 `Result<T>` 不拆
+    // （整型落 `Named("Result")`，与非返回位同形）
+    let (returns, throw) = match &sig.output {
+        syn::ReturnType::Default => (ApiType::Unknown("()".to_owned()), None),
+        syn::ReturnType::Type(_, ty) => match result_parts(ty) {
+            Some((ok, error)) => (convert_type(ok), Some(convert_type(error))),
+            None => (convert_type(ty), None),
+        },
+    };
     ApiSymbol {
         name: sig.ident.to_string(),
         owner: owner.map(str::to_owned),
@@ -1493,10 +1523,8 @@ fn function_symbol_with(
         face: SymbolFace::Value,
         type_only: false,
         params,
-        returns: match &sig.output {
-            syn::ReturnType::Default => ApiType::Unknown("()".to_owned()),
-            syn::ReturnType::Type(_, ty) => convert_type(ty),
-        },
+        returns,
+        throw,
         is_async: sig.asyncness.is_some(),
         line: line_of(span),
         file: file.to_owned(),
@@ -1596,12 +1624,35 @@ fn convert_type(ty: &syn::Type) -> ApiType {
                 "Vec" => ApiType::List(Box::new(first_argument(segment))),
                 "BTreeMap" | "HashMap" => ApiType::Map(Box::new(second_argument(segment))),
                 "Option" => ApiType::Optional(Box::new(first_argument(segment))),
-                "Result" => ApiType::Outcome(Box::new(first_argument(segment))),
                 _ => ApiType::Named(name),
             }
         }
         _ => ApiType::Unknown(quote_like(ty)),
     }
+}
+
+/// 返回位的外层 `Result<A, B>` 的两个类型实参（`A` = 正常返回、`B` = 错误通道）。
+///
+/// 只认「末段 `Result` ∧ 类型实参 ≥ 2」：单参 `Result<T>` 与其余形态一律 `None`
+/// （返回位按常规 [`convert_type`] 落型——不静默丢错误面，也不伪造错误面）。
+fn result_parts(ty: &syn::Type) -> Option<(&syn::Type, &syn::Type)> {
+    let syn::Type::Path(path) = ty else {
+        return None;
+    };
+    let segment = path.path.segments.last()?;
+    if segment.ident != "Result" {
+        return None;
+    }
+    let syn::PathArguments::AngleBracketed(arguments) = &segment.arguments else {
+        return None;
+    };
+    let mut types = arguments.args.iter().filter_map(|argument| match argument {
+        syn::GenericArgument::Type(ty) => Some(ty),
+        _ => None,
+    });
+    let ok = types.next()?;
+    let error = types.next()?;
+    Some((ok, error))
 }
 
 /// 泛型参数里第 1 个类型（不可判 → `Unknown`）。
@@ -1637,7 +1688,9 @@ fn second_argument(segment: &syn::PathSegment) -> ApiType {
 
 /// 类型原文的近似串（`Unknown` 留痕用；不含换行与多余空白）。
 ///
-/// 只做可读留痕，MUST NOT 被当作签名解析面（归一比对走 [`ApiType`]）。
+/// 只做可读留痕，MUST NOT 被当作签名解析面（归一比对走 [`ApiType`]）。函数指针类型
+/// （`fn(<inputs>)[ -> <output>]`）出真签名；实参不求值（深一层的 `Option<u8>` 只留
+/// `Option`），是近似而非精确。
 fn quote_like(ty: &syn::Type) -> String {
     match ty {
         syn::Type::Path(path) => path
@@ -1658,6 +1711,19 @@ fn quote_like(ty: &syn::Type) -> String {
             format!("({inner})")
         }
         syn::Type::Slice(slice) => format!("[{}]", quote_like(&slice.elem)),
+        syn::Type::BareFn(bare) => {
+            let inputs = bare
+                .inputs
+                .iter()
+                .map(|argument| quote_like(&argument.ty))
+                .collect::<Vec<String>>()
+                .join(", ");
+            let output = match &bare.output {
+                syn::ReturnType::Default => String::new(),
+                syn::ReturnType::Type(_, ty) => format!(" -> {}", quote_like(ty)),
+            };
+            format!("fn({inputs}){output}")
+        }
         _ => "?".to_owned(),
     }
 }

@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::normalize_signature;
 use super::rust::{extract_crate, extract_file};
-use super::{ApiSymbol, ApiSymbolKind, ApiType, Visibility};
+use super::{ApiSymbol, ApiSymbolKind, ApiType, SymbolFace, Visibility};
 
 // ---------------------------------------------------------------------------
 // 真实临时目录（本 crate 无 dev-dependency，故用 std 自建）
@@ -139,8 +139,13 @@ fn extract_file多行签名ast归一() {
     );
     assert_eq!(
         symbol.returns,
-        ApiType::Outcome(Box::new(ApiType::OwnedString)),
-        "Result<String, String> → Outcome(OwnedString)"
+        ApiType::OwnedString,
+        "返回位 Result<String, String> 拆成正常返回 OwnedString"
+    );
+    assert_eq!(
+        symbol.throw,
+        Some(ApiType::OwnedString),
+        "返回位 Result 的第二实参进 throw"
     );
 
     // 「按行截取」反例：首行只有 `pub fn f(` 之前的内容，切成 0 个参数
@@ -351,7 +356,7 @@ pub fn f_custom(v: Custom) {}
         ("f_slice", ApiType::List(Box::new(ApiType::Int))),
         ("f_vec", ApiType::List(Box::new(ApiType::OwnedString))),
         ("f_opt", ApiType::Optional(Box::new(ApiType::Int))),
-        ("f_result", ApiType::Outcome(Box::new(ApiType::Int))),
+        ("f_result", ApiType::Named("Result".to_owned())),
         ("f_map", ApiType::Map(Box::new(ApiType::Int))),
         ("f_custom", ApiType::Named("Custom".to_owned())),
     ];
@@ -359,6 +364,15 @@ pub fn f_custom(v: Custom) {}
         let symbol = find(&symbols, name);
         assert_eq!(symbol.params[0].ty, expected, "{name} 的入参映射");
     }
+    // 非返回位的 `Result<…>` 不再拆错误面：全部函数的 `throw` 恒 `None`
+    assert!(
+        symbols.iter().all(|symbol| symbol.throw.is_none()),
+        "入参位的 `Result<…>` 不进 `throw`（错误通道只认返回位）：{:?}",
+        symbols
+            .iter()
+            .map(|symbol| (&symbol.name, &symbol.throw))
+            .collect::<Vec<_>>()
+    );
 }
 
 /// 异常：`impl Trait` / 关联类型 / 元组 → `Unknown(原文)` 且原文非空（归一仍可比对）；
@@ -382,6 +396,12 @@ pub fn f_boxed(input: Box<dyn std::fmt::Debug>) {}
             other => panic!("{name} 应归 Unknown，实际：{other:?}"),
         }
     }
+    // BareFn 走真签名（不是旧占位 `?`）：`fn()` 的原文如实入 `Unknown`
+    assert_eq!(
+        find(&symbols, "f_never").params[0].ty,
+        ApiType::Unknown("fn()".to_owned()),
+        "`f_never(input: fn())` 的 Unknown 原文为 `fn()`（BareFn 真签名）"
+    );
     // 已知近似：`Box<dyn Trait>` 与关联类型 `<T as Tr>::Item` 的 AST 路径末段分别是
     // `Box` / `Item`，泛型实参与限定段不求值 → 归 `Named(末段)`，如实断言不虚构
     for (name, expected) in [("f_boxed", "Box"), ("f_assoc", "Item")] {
@@ -1646,7 +1666,7 @@ fn extract_crate与extract_file的file同源() {
 /// （`push_type` / `function_symbol` 两处）——另 1 处是模块表条目的 `ModuleEntry.file`
 /// （登记该模块的定义文件，非符号构造点）。
 #[test]
-fn file形参保持私有() {
+fn file形参保持私有与face形参() {
     let source = include_str!("rust.rs");
     for private in [
         "pub fn walk_items",
@@ -1673,6 +1693,31 @@ fn file形参保持私有() {
         source.matches("fn function_symbol(").count(),
         1,
         "`function_symbol` 定义恰 1 处"
+    );
+
+    // `face` 形参：`push_type` 定义 1 处 + 调用点 4 处（Struct / Type / Trait / Enum 各一）
+    assert_eq!(
+        source.matches("fn push_type(").count(),
+        1,
+        "`push_type` 定义恰 1 处"
+    );
+    assert_eq!(
+        source.matches("push_type(").count(),
+        5,
+        "`push_type` 定义 1 处 + 调用点恰 4 处"
+    );
+    assert_eq!(
+        (
+            source.matches("SymbolFace::Both").count(),
+            source.matches("SymbolFace::Type").count()
+        ),
+        (2, 2),
+        "四调用点各传 face：Struct / Enum → Both，Trait / Type → Type"
+    );
+    assert_eq!(
+        source.matches("face: match kind").count(),
+        0,
+        "`push_type` 体内的 kind→face 映射已删（face 由调用点显式给）"
     );
 }
 
@@ -2831,9 +2876,9 @@ fn declared_pub后提升区分pub与pub_crate() {
     );
 }
 
-/// 边界（DD4）：`declared_pub` 五类入表点（struct / enum / trait / 自由 fn / inherent impl
-/// 方法）后提升；trait impl 方法与 trait 自身方法不登记（由 trait 符号后提升 + owner 传播
-/// 出线）；已是 `External` 的符号只升不降。
+/// 边界（DD4）：`declared_pub` 六类入表点（struct / type / enum / trait / 自由 fn /
+/// inherent impl 方法）后提升；trait impl 方法与 trait 自身方法不登记（由 trait 符号后提升 +
+/// owner 传播出线）；已是 `External` 的符号只升不降。
 #[test]
 fn declared_pub五类入表点与只升不降() {
     let temp = TempDir::new("declared-pub-sites");
@@ -2891,8 +2936,8 @@ fn declared_pub五类入表点与只升不降() {
         source
             .matches("mark_declared_pub(collected, index, module,")
             .count(),
-        5,
-        "五类入表点各一处登记"
+        6,
+        "六类入表点各一处登记（struct / type / trait / enum / fn / inherent impl 方法）"
     );
     assert!(
         source.contains("if trait_name.is_none() {"),
@@ -4068,5 +4113,347 @@ fn 退役名在rust_rs源码面零命中() {
     assert!(
         glob_branch.contains("globs.push(stack.clone())"),
         "glob 分支记完整 `stack` 段（不再只留末段名）：{glob_branch}"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// 类型别名（`pub type`）与错误通道（`throw`）：C1 / C2 / DD8
+// ---------------------------------------------------------------------------
+
+/// 正向（AC-1）：顶层 `pub type Count = u32;` 产一条类型符号（`kind = Type` /
+/// `face = Type` / `External` / `returns = Int` / `line` 指声明行）；同文件 `pub struct S;`
+/// 与 `pub type Alias = u8;` 共存时同 `kind` 两种 `face`（kind→face 非单射）。
+#[test]
+fn extract_file的type别名抽取() {
+    let source = "pub type Count = u32;\npub struct S;\npub type Alias = u8;\n";
+    let symbols = extract(source);
+    assert_eq!(symbols.len(), 3, "三条声明各一符号：{symbols:?}");
+
+    let count = find(&symbols, "Count");
+    assert_eq!(count.kind, ApiSymbolKind::Type, "`pub type` → 类型");
+    assert_eq!(count.face, SymbolFace::Type, "类型别名只有类型含义");
+    assert_eq!(
+        count.visibility,
+        Visibility::External,
+        "顶层 `pub` → External"
+    );
+    assert_eq!(count.returns, ApiType::Int, "别名 RHS 复用 `returns`");
+    assert_eq!(count.owner, None, "顶层别名无 owner");
+    assert!(count.params.is_empty(), "类型别名零参数");
+    assert_eq!(count.throw, None, "类型别名无错误通道");
+    assert!(!count.is_async, "类型别名非异步");
+    assert_eq!(
+        count.line,
+        line_at(source, "pub type Count"),
+        "行号指向声明行"
+    );
+    assert_eq!(count.file, "crates/x/src/lib.rs", "定义文件如实");
+
+    // 同 `kind = Type` 的两种 face（kind→face 非单射）
+    let struct_symbol = find(&symbols, "S");
+    assert_eq!(struct_symbol.kind, ApiSymbolKind::Type, "struct 同为 Type");
+    assert_eq!(struct_symbol.face, SymbolFace::Both, "struct 兼有值面");
+    let alias = find(&symbols, "Alias");
+    assert_eq!(alias.kind, ApiSymbolKind::Type, "别名同 kind");
+    assert_eq!(alias.face, SymbolFace::Type, "别名仍只 Type");
+    assert_eq!(alias.returns, ApiType::Int, "`u8` → Int");
+}
+
+/// 边界（AC-1）：`pub(crate) type` → `CrateOnly`；私有 `type` 不入集；
+/// `#[cfg(test)] mod` 内 → `TestOnly`；`pub(super)` / `pub(in crate::x)` 不入集（沿用既有
+/// restricted 语义）；`pub mod inner;` 内 → `External`，私有内联 `mod` 与私有文件 `mod` 内
+/// → `CrateOnly`。
+#[test]
+fn extract_file的type别名可见性四值() {
+    let source = concat!(
+        "pub(crate) type TCrate = u8;\n",
+        "type TPrivate = u8;\n",
+        "pub(super) type TSuper = u8;\n",
+        "pub(in crate::x) type TIn = u8;\n",
+        "mod hidden {\n    pub type H = u8;\n}\n",
+        "#[cfg(test)]\nmod tests {\n    pub type TTest = u8;\n}\n",
+    );
+    let symbols = extract(source);
+    assert_eq!(
+        find(&symbols, "TCrate").visibility,
+        Visibility::CrateOnly,
+        "`pub(crate) type` → CrateOnly"
+    );
+    assert_eq!(
+        find(&symbols, "TTest").visibility,
+        Visibility::TestOnly,
+        "`#[cfg(test)] mod` 内的 `pub type` → TestOnly"
+    );
+    assert_eq!(
+        find(&symbols, "H").visibility,
+        Visibility::CrateOnly,
+        "私有内联 `mod` 内的 `pub type` → CrateOnly"
+    );
+    for absent in ["TPrivate", "TSuper", "TIn"] {
+        assert!(
+            !symbols.iter().any(|symbol| symbol.name == absent),
+            "`{absent}` 不入符号集（私有 / restricted 沿用既有语义）：{:?}",
+            symbols.iter().map(|s| &s.name).collect::<Vec<_>>()
+        );
+    }
+
+    // 文件子模块：`pub mod inner;` → External
+    let public = TempDir::new("type-alias-pub-mod");
+    public.write("src/lib.rs", "pub mod inner;\n");
+    public.write("src/inner.rs", "pub type Alias = u8;\n");
+    let public_symbols = extract_crate(public.root(), "src/lib.rs", &[]);
+    assert_eq!(
+        find(&public_symbols, "Alias").visibility,
+        Visibility::External,
+        "`pub mod inner;` 内的 `pub type` 可达 → External"
+    );
+
+    // 对照：私有文件模块 `mod inner;`（无 `pub use` / glob 边）→ CrateOnly
+    let private = TempDir::new("type-alias-private-mod");
+    private.write("src/lib.rs", "mod inner;\n");
+    private.write("src/inner.rs", "pub type Alias = u8;\n");
+    let private_symbols = extract_crate(private.root(), "src/lib.rs", &[]);
+    assert_eq!(
+        find(&private_symbols, "Alias").visibility,
+        Visibility::CrateOnly,
+        "私有 `mod inner;` 内的 `pub type` 沿用既有可达性语义 → CrateOnly"
+    );
+}
+
+/// 正向（AC-1）：`pub use inner::Alias;`（Name 叶）→ 符号恰 1 条、原地升级为 `External`；
+/// `pub use inner::Alias as B;`（Rename 叶）→ `Alias` 与 `B` 两条在案（克隆），三条轴
+/// （`kind` / `face` / `returns`）保持。
+#[test]
+fn extract_crate的type别名重导出路径() {
+    // 夹具 B：Name 叶——原地升级，不克隆
+    let named = TempDir::new("type-alias-reexport-name");
+    named.write("src/lib.rs", "pub mod inner;\npub use inner::Alias;\n");
+    named.write("src/inner.rs", "pub type Alias = u8;\n");
+    let named_symbols = extract_crate(named.root(), "src/lib.rs", &[]);
+    assert_eq!(
+        named_symbols.len(),
+        1,
+        "Name 叶原地升级不克隆：{:?}",
+        named_symbols.iter().map(|s| &s.name).collect::<Vec<_>>()
+    );
+    let alias = find(&named_symbols, "Alias");
+    assert_eq!(alias.visibility, Visibility::External, "重导出后 External");
+    assert_eq!(alias.kind, ApiSymbolKind::Type, "kind 保持");
+    assert_eq!(alias.face, SymbolFace::Type, "face 保持");
+    assert_eq!(alias.returns, ApiType::Int, "`u8` → Int 保持");
+
+    // 夹具 C：Rename 叶——克隆出别名，两条在案
+    let renamed = TempDir::new("type-alias-reexport-rename");
+    renamed.write("src/lib.rs", "pub mod inner;\npub use inner::Alias as B;\n");
+    renamed.write("src/inner.rs", "pub type Alias = u8;\n");
+    let renamed_symbols = extract_crate(renamed.root(), "src/lib.rs", &[]);
+    let mut names: Vec<&str> = renamed_symbols
+        .iter()
+        .map(|symbol| symbol.name.as_str())
+        .collect();
+    names.sort_unstable();
+    assert_eq!(names, ["Alias", "B"], "Rename 叶 ⇒ 两条在案：{names:?}");
+    for name in ["Alias", "B"] {
+        let symbol = find(&renamed_symbols, name);
+        assert_eq!(symbol.kind, ApiSymbolKind::Type, "{name} 的 kind");
+        assert_eq!(symbol.face, SymbolFace::Type, "{name} 的 face");
+        assert_eq!(symbol.returns, ApiType::Int, "{name} 的 RHS 保持");
+    }
+}
+
+/// 正向（AC-1）：`#[path = "lib.i.rs"] mod api_gen; pub use api_gen::*;` 中的
+/// `pub type IsIdentifier = fn(&str) -> bool;` 经 `mark_declared_pub` 提升为 `External`
+/// （BareFn RHS 原文进 `Unknown`），`file` 指生成物；源码自证 `mark_declared_pub` 在
+/// `Item::Type` 臂被调。
+#[test]
+fn extract_crate的type别名glob提升() {
+    let temp = TempDir::new("type-alias-glob");
+    temp.write(
+        CRATE_ENTRY,
+        "#[path = \"../../archi.i.rs\"]\nmod api_gen;\npub use api_gen::*;\n",
+    );
+    temp.write(
+        "crates/infra/archi.i.rs",
+        "pub type IsIdentifier = fn(&str) -> bool;\n",
+    );
+    let symbols = extract_crate(temp.root(), CRATE_ENTRY, &[]);
+    let alias = find(&symbols, "IsIdentifier");
+    assert_eq!(
+        alias.visibility,
+        Visibility::External,
+        "glob 边 + `mark_declared_pub` 后提升为 External（漏调即停在 CrateOnly）"
+    );
+    assert_eq!(alias.kind, ApiSymbolKind::Type, "kind = Type");
+    assert_eq!(alias.face, SymbolFace::Type, "face = Type");
+    assert_eq!(
+        alias.returns,
+        ApiType::Unknown("fn(&str) -> bool".to_owned()),
+        "`fn(&str) -> bool` 原文进 Unknown"
+    );
+    assert!(
+        alias.file.ends_with("archi.i.rs"),
+        "定义文件指生成物：{}",
+        alias.file
+    );
+
+    let source = include_str!("rust.rs");
+    assert!(
+        source.contains("mark_declared_pub(collected, index, module, &item_type.vis, in_test)"),
+        "`Item::Type` 臂必调 `mark_declared_pub`（否则 glob 提升失效）"
+    );
+}
+
+/// 边界（AC-1）：单文件源含 `pub type Count = u32;`（无 `mod`）→ `extract_crate` 与
+/// `extract_file` 的符号集逐字段相等（连 `throw` 一并）。
+#[test]
+fn extract_crate与extract_file的type别名同源() {
+    let source = "pub type Count = u32;\npub type Names = Vec<String>;\n";
+    let temp = TempDir::new("type-alias-same-source");
+    temp.write("src/lib.rs", source);
+    let from_crate = extract_crate(temp.root(), "src/lib.rs", &[]);
+    let from_file = extract_file("src/lib.rs", source, "x");
+    assert_eq!(
+        from_crate, from_file,
+        "单文件 crate（无 `mod`）的符号集逐字段相等：\n crate={from_crate:?}\n file={from_file:?}"
+    );
+    assert_eq!(from_crate.len(), 2, "两条类型别名各一符号");
+    assert!(
+        from_crate.iter().all(|symbol| symbol.throw.is_none()),
+        "类型别名的 `throw` 恒 `None`"
+    );
+}
+
+/// 修改（AC-2）：`quote_like` 的 BareFn 臂——函数指针类型出真签名（不再是 `?`），嵌套实参
+/// 不求值（`fn(&str) -> Option<u8>` 只留 `Option`），如实断言近似而非精确。
+#[test]
+fn extract_file的barefn原文() {
+    let source = concat!(
+        "pub type Pred = fn(&str) -> bool;\n",
+        "pub type Thunk = fn();\n",
+        "pub type Map = fn(&str) -> Option<u8>;\n",
+        "pub fn apply(cb: fn(&str) -> bool) {}\n",
+    );
+    let symbols = extract(source);
+    assert_eq!(
+        find(&symbols, "Pred").returns,
+        ApiType::Unknown("fn(&str) -> bool".to_owned()),
+        "带实参与返回的函数指针出真签名"
+    );
+    assert_eq!(
+        find(&symbols, "Thunk").returns,
+        ApiType::Unknown("fn()".to_owned()),
+        "无实参无返回的函数指针"
+    );
+    assert_eq!(
+        find(&symbols, "Map").returns,
+        ApiType::Unknown("fn(&str) -> Option".to_owned()),
+        "深一层实参不求值（近似如实断言）"
+    );
+    assert_eq!(
+        find(&symbols, "apply").params[0].ty,
+        ApiType::Unknown("fn(&str) -> bool".to_owned()),
+        "参数位的函数指针同形态（同一 `quote_like`）"
+    );
+}
+
+/// 正向（AC-7）：返回位外层 `Result<A, B>` 拆两槽——`returns = convert_type(A)`、
+/// `throw = Some(convert_type(B))`；参数面不受影响。
+#[test]
+fn extract_file的return位Result拆分() {
+    let source = concat!(
+        "pub fn run() -> Result<u32, String> {\n    Ok(0)\n}\n",
+        "pub fn listy() -> Result<Vec<u8>, String> {\n    Ok(Vec::new())\n}\n",
+        "pub fn named() -> Result<Config, Err> {\n    todo!()\n}\n",
+    );
+    let symbols = extract(source);
+
+    let run = find(&symbols, "run");
+    assert_eq!(run.returns, ApiType::Int, "正常返回 = 第一实参");
+    assert_eq!(
+        run.throw,
+        Some(ApiType::OwnedString),
+        "错误通道 = 第二实参（`String`）"
+    );
+    assert!(run.params.is_empty(), "零参不变");
+
+    let listy = find(&symbols, "listy");
+    assert_eq!(
+        listy.returns,
+        ApiType::List(Box::new(ApiType::Int)),
+        "`Vec<u8>` → List(Int)"
+    );
+    assert_eq!(listy.throw, Some(ApiType::OwnedString), "错误通道仍 String");
+
+    let named = find(&symbols, "named");
+    assert_eq!(
+        named.returns,
+        ApiType::Named("Config".to_owned()),
+        "具名正常返回"
+    );
+    assert_eq!(
+        named.throw,
+        Some(ApiType::Named("Err".to_owned())),
+        "具名错误通道"
+    );
+}
+
+/// 边界（AC-7 / Q2 / DD8）：单参 `Result<T>` 与裸 `Result` 一律不拆（整型落
+/// `Named("Result")`）；零返回值两槽分别为 `Unknown("()")` / `None`；非返回位
+/// `&Result<…>` 同样落 `Named("Result")`。
+#[test]
+fn extract_file的Result边界() {
+    let source = concat!(
+        "pub fn only() -> Result<u32> {\n    Ok(0)\n}\n",
+        "pub fn bare() -> Result {\n    todo!()\n}\n",
+        "pub fn empty() {}\n",
+        "pub fn take_ref(v: &Result<u32, String>) {}\n",
+    );
+    let symbols = extract(source);
+
+    let only = find(&symbols, "only");
+    assert_eq!(
+        only.returns,
+        ApiType::Named("Result".to_owned()),
+        "单参 `Result<u32>` 不拆"
+    );
+    assert_eq!(only.throw, None, "单参 Result 不伪造错误面");
+
+    let bare = find(&symbols, "bare");
+    assert_eq!(
+        bare.returns,
+        ApiType::Named("Result".to_owned()),
+        "裸 `Result` 不拆"
+    );
+    assert_eq!(bare.throw, None, "裸 `Result` 无错误面");
+
+    let empty = find(&symbols, "empty");
+    assert_eq!(
+        empty.returns,
+        ApiType::Unknown("()".to_owned()),
+        "`ReturnType::Default` → `Unknown(\"()\")`"
+    );
+    assert_eq!(empty.throw, None, "零返回无错误通道");
+
+    let take_ref = find(&symbols, "take_ref");
+    assert_eq!(
+        take_ref.params[0].ty,
+        ApiType::Named("Result".to_owned()),
+        "非返回位 `Result<…>` 落 Named(\"Result\")"
+    );
+    assert_eq!(take_ref.throw, None, "参数位不进错误通道");
+}
+
+/// 边界（AC-8）：`rust.rs` 模块头抽取面段补 `pub type → 类型（face = Type）`；
+/// `quote_like` 的 doc 补函数指针一句（近似口径如实写明）。
+#[test]
+fn rust侧源码doc抽取面口径() {
+    let source = include_str!("rust.rs");
+    assert!(
+        source.contains("`pub type` → 类型（face = Type）"),
+        "模块头抽取面段补类型别名一行"
+    );
+    assert!(
+        source.contains("函数指针类型") && source.contains("实参不求值"),
+        "`quote_like` 的 doc 写明 BareFn 真签名与实参不求值的近似口径"
     );
 }

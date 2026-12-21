@@ -1,0 +1,3541 @@
+{
+  "outcomes": [
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/core/archi/src/api/mod.rs:647:5: replace schema_draft -> String with String::new()",
+          "package": "archi",
+          "file": "crates/core/archi/src/api/mod.rs",
+          "function": {
+            "function_name": "schema_draft",
+            "return_type": "-> String",
+            "span": {
+              "start": {
+                "line": 627,
+                "column": 1
+              },
+              "end": {
+                "line": 710,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 647,
+              "column": 5
+            },
+            "end": {
+              "line": 709,
+              "column": 6
+            }
+          },
+          "replacement": "String::new()",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/crates__core__archi__src__api__mod.rs_line_647_col_5.log",
+      "diff_path": "diff/crates__core__archi__src__api__mod.rs_line_647_col_5.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 9.6030648,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=archi@0.1.0"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/core/archi/src/api/mod.rs:647:5: replace schema_draft -> String with \"xyzzy\".into()",
+          "package": "archi",
+          "file": "crates/core/archi/src/api/mod.rs",
+          "function": {
+            "function_name": "schema_draft",
+            "return_type": "-> String",
+            "span": {
+              "start": {
+                "line": 627,
+                "column": 1
+              },
+              "end": {
+                "line": 710,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 647,
+              "column": 5
+            },
+            "end": {
+              "line": 709,
+              "column": 6
+            }
+          },
+          "replacement": "\"xyzzy\".into()",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/crates__core__archi__src__api__mod.rs_line_647_col_5_001.log",
+      "diff_path": "diff/crates__core__archi__src__api__mod.rs_line_647_col_5_001.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 9.5716047,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=archi@0.1.0"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/core/archi/src/api/mod.rs:651:26: delete ! in schema_draft",
+          "package": "archi",
+          "file": "crates/core/archi/src/api/mod.rs",
+          "function": {
+            "function_name": "schema_draft",
+            "return_type": "-> String",
+            "span": {
+              "start": {
+                "line": 627,
+                "column": 1
+              },
+              "end": {
+                "line": 710,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 651,
+              "column": 26
+            },
+            "end": {
+              "line": 651,
+              "column": 27
+            }
+          },
+          "replacement": "",
+          "genre": "UnaryOperator"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/crates__core__archi__src__api__mod.rs_line_651_col_26.log",
+      "diff_path": "diff/crates__core__archi__src__api__mod.rs_line_651_col_26.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 12.0381691,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=archi@0.1.0"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/core/archi/src/api/mod.rs:650:38: replace == with != in schema_draft",
+          "package": "archi",
+          "file": "crates/core/archi/src/api/mod.rs",
+          "function": {
+            "function_name": "schema_draft",
+            "return_type": "-> String",
+            "span": {
+              "start": {
+                "line": 627,
+                "column": 1
+              },
+              "end": {
+                "line": 710,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 650,
+              "column": 38
+            },
+            "end": {
+              "line": 650,
+              "column": 40
+            }
+          },
+          "replacement": "!=",
+          "genre": "BinaryOperator"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/crates__core__archi__src__api__mod.rs_line_650_col_38.log",
+      "diff_path": "diff/crates__core__archi__src__api__mod.rs_line_650_col_38.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 12.050554,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=archi@0.1.0"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/core/archi/src/api/mod.rs:673:26: delete ! in schema_draft",
+          "package": "archi",
+          "file": "crates/core/archi/src/api/mod.rs",
+          "function": {
+            "function_name": "schema_draft",
+            "return_type": "-> String",
+            "span": {
+              "start": {
+                "line": 627,
+                "column": 1
+              },
+              "end": {
+                "line": 710,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 673,
+              "column": 26
+            },
+            "end": {
+              "line": 673,
+              "column": 27
+            }
+          },
+          "replacement": "",
+          "genre": "UnaryOperator"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/crates__core__archi__src__api__mod.rs_line_673_col_26.log",
+      "diff_path": "diff/crates__core__archi__src__api__mod.rs_line_673_col_26.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 6.9339876,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=archi@0.1.0"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/core/archi/src/api/mod.rs:678:13: replace && with || in schema_draft",
+          "package": "archi",
+          "file": "crates/core/archi/src/api/mod.rs",
+          "function": {
+            "function_name": "schema_draft",
+            "return_type": "-> String",
+            "span": {
+              "start": {
+                "line": 627,
+                "column": 1
+              },
+              "end": {
+                "line": 710,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 678,
+              "column": 13
+            },
+            "end": {
+              "line": 678,
+              "column": 15
+            }
+          },
+          "replacement": "||",
+          "genre": "BinaryOperator"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/crates__core__archi__src__api__mod.rs_line_678_col_13.log",
+      "diff_path": "diff/crates__core__archi__src__api__mod.rs_line_678_col_13.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 7.458242,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=archi@0.1.0"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/core/archi/src/api/mod.rs:677:28: replace == with != in schema_draft",
+          "package": "archi",
+          "file": "crates/core/archi/src/api/mod.rs",
+          "function": {
+            "function_name": "schema_draft",
+            "return_type": "-> String",
+            "span": {
+              "start": {
+                "line": 627,
+                "column": 1
+              },
+              "end": {
+                "line": 710,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 677,
+              "column": 28
+            },
+            "end": {
+              "line": 677,
+              "column": 30
+            }
+          },
+          "replacement": "!=",
+          "genre": "BinaryOperator"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/crates__core__archi__src__api__mod.rs_line_677_col_28.log",
+      "diff_path": "diff/crates__core__archi__src__api__mod.rs_line_677_col_28.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 4.0339288,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=archi@0.1.0"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/core/archi/src/api/mod.rs:677:13: replace && with || in schema_draft",
+          "package": "archi",
+          "file": "crates/core/archi/src/api/mod.rs",
+          "function": {
+            "function_name": "schema_draft",
+            "return_type": "-> String",
+            "span": {
+              "start": {
+                "line": 627,
+                "column": 1
+              },
+              "end": {
+                "line": 710,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 677,
+              "column": 13
+            },
+            "end": {
+              "line": 677,
+              "column": 15
+            }
+          },
+          "replacement": "||",
+          "genre": "BinaryOperator"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/crates__core__archi__src__api__mod.rs_line_677_col_13.log",
+      "diff_path": "diff/crates__core__archi__src__api__mod.rs_line_677_col_13.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 8.018488,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=archi@0.1.0"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/core/archi/src/api/mod.rs:676:33: replace == with != in schema_draft",
+          "package": "archi",
+          "file": "crates/core/archi/src/api/mod.rs",
+          "function": {
+            "function_name": "schema_draft",
+            "return_type": "-> String",
+            "span": {
+              "start": {
+                "line": 627,
+                "column": 1
+              },
+              "end": {
+                "line": 710,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 676,
+              "column": 33
+            },
+            "end": {
+              "line": 676,
+              "column": 35
+            }
+          },
+          "replacement": "!=",
+          "genre": "BinaryOperator"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/crates__core__archi__src__api__mod.rs_line_676_col_33.log",
+      "diff_path": "diff/crates__core__archi__src__api__mod.rs_line_676_col_33.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 8.0234518,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=archi@0.1.0"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/core/archi/src/api/mod.rs:678:16: delete ! in schema_draft",
+          "package": "archi",
+          "file": "crates/core/archi/src/api/mod.rs",
+          "function": {
+            "function_name": "schema_draft",
+            "return_type": "-> String",
+            "span": {
+              "start": {
+                "line": 627,
+                "column": 1
+              },
+              "end": {
+                "line": 710,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 678,
+              "column": 16
+            },
+            "end": {
+              "line": 678,
+              "column": 17
+            }
+          },
+          "replacement": "",
+          "genre": "UnaryOperator"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/crates__core__archi__src__api__mod.rs_line_678_col_16.log",
+      "diff_path": "diff/crates__core__archi__src__api__mod.rs_line_678_col_16.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 5.9205164,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=archi@0.1.0"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/core/archi/src/api/mod.rs:718:5: replace entry_type -> String with \"xyzzy\".into()",
+          "package": "archi",
+          "file": "crates/core/archi/src/api/mod.rs",
+          "function": {
+            "function_name": "entry_type",
+            "return_type": "-> String",
+            "span": {
+              "start": {
+                "line": 712,
+                "column": 1
+              },
+              "end": {
+                "line": 734,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 718,
+              "column": 5
+            },
+            "end": {
+              "line": 733,
+              "column": 6
+            }
+          },
+          "replacement": "\"xyzzy\".into()",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/crates__core__archi__src__api__mod.rs_line_718_col_5_001.log",
+      "diff_path": "diff/crates__core__archi__src__api__mod.rs_line_718_col_5_001.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 7.5479218,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=archi@0.1.0"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/core/archi/src/api/mod.rs:747:5: replace draft_function -> String with String::new()",
+          "package": "archi",
+          "file": "crates/core/archi/src/api/mod.rs",
+          "function": {
+            "function_name": "draft_function",
+            "return_type": "-> String",
+            "span": {
+              "start": {
+                "line": 745,
+                "column": 1
+              },
+              "end": {
+                "line": 770,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 747,
+              "column": 5
+            },
+            "end": {
+              "line": 769,
+              "column": 44
+            }
+          },
+          "replacement": "String::new()",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/crates__core__archi__src__api__mod.rs_line_747_col_5.log",
+      "diff_path": "diff/crates__core__archi__src__api__mod.rs_line_747_col_5.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 7.843117,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=archi@0.1.0"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/core/archi/src/api/mod.rs:747:5: replace draft_function -> String with \"xyzzy\".into()",
+          "package": "archi",
+          "file": "crates/core/archi/src/api/mod.rs",
+          "function": {
+            "function_name": "draft_function",
+            "return_type": "-> String",
+            "span": {
+              "start": {
+                "line": 745,
+                "column": 1
+              },
+              "end": {
+                "line": 770,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 747,
+              "column": 5
+            },
+            "end": {
+              "line": 769,
+              "column": 44
+            }
+          },
+          "replacement": "\"xyzzy\".into()",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/crates__core__archi__src__api__mod.rs_line_747_col_5_001.log",
+      "diff_path": "diff/crates__core__archi__src__api__mod.rs_line_747_col_5_001.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 5.732566,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=archi@0.1.0"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/core/archi/src/api/mod.rs:718:5: replace entry_type -> String with String::new()",
+          "package": "archi",
+          "file": "crates/core/archi/src/api/mod.rs",
+          "function": {
+            "function_name": "entry_type",
+            "return_type": "-> String",
+            "span": {
+              "start": {
+                "line": 712,
+                "column": 1
+              },
+              "end": {
+                "line": 734,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 718,
+              "column": 5
+            },
+            "end": {
+              "line": 733,
+              "column": 6
+            }
+          },
+          "replacement": "String::new()",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/crates__core__archi__src__api__mod.rs_line_718_col_5.log",
+      "diff_path": "diff/crates__core__archi__src__api__mod.rs_line_718_col_5.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 8.8197685,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=archi@0.1.0"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/core/archi/src/api/mod.rs:782:5: replace json_type -> String with String::new()",
+          "package": "archi",
+          "file": "crates/core/archi/src/api/mod.rs",
+          "function": {
+            "function_name": "json_type",
+            "return_type": "-> String",
+            "span": {
+              "start": {
+                "line": 777,
+                "column": 1
+              },
+              "end": {
+                "line": 797,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 782,
+              "column": 5
+            },
+            "end": {
+              "line": 796,
+              "column": 6
+            }
+          },
+          "replacement": "String::new()",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/crates__core__archi__src__api__mod.rs_line_782_col_5.log",
+      "diff_path": "diff/crates__core__archi__src__api__mod.rs_line_782_col_5.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 6.1495892,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=archi@0.1.0"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/core/archi/src/api/mod.rs:782:5: replace json_type -> String with \"xyzzy\".into()",
+          "package": "archi",
+          "file": "crates/core/archi/src/api/mod.rs",
+          "function": {
+            "function_name": "json_type",
+            "return_type": "-> String",
+            "span": {
+              "start": {
+                "line": 777,
+                "column": 1
+              },
+              "end": {
+                "line": 797,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 782,
+              "column": 5
+            },
+            "end": {
+              "line": 796,
+              "column": 6
+            }
+          },
+          "replacement": "\"xyzzy\".into()",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/crates__core__archi__src__api__mod.rs_line_782_col_5_001.log",
+      "diff_path": "diff/crates__core__archi__src__api__mod.rs_line_782_col_5_001.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 6.1981898,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=archi@0.1.0"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/core/archi/src/api/extract/mod.rs:727:5: replace normalize_signature -> String with String::new()",
+          "package": "archi",
+          "file": "crates/core/archi/src/api/extract/mod.rs",
+          "function": {
+            "function_name": "normalize_signature",
+            "return_type": "-> String",
+            "span": {
+              "start": {
+                "line": 723,
+                "column": 1
+              },
+              "end": {
+                "line": 741,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 727,
+              "column": 5
+            },
+            "end": {
+              "line": 740,
+              "column": 6
+            }
+          },
+          "replacement": "String::new()",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/crates__core__archi__src__api__extract__mod.rs_line_727_col_5.log",
+      "diff_path": "diff/crates__core__archi__src__api__extract__mod.rs_line_727_col_5.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 5.5899761,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=archi@0.1.0"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/core/archi/src/api/extract/mod.rs:727:5: replace normalize_signature -> String with \"xyzzy\".into()",
+          "package": "archi",
+          "file": "crates/core/archi/src/api/extract/mod.rs",
+          "function": {
+            "function_name": "normalize_signature",
+            "return_type": "-> String",
+            "span": {
+              "start": {
+                "line": 723,
+                "column": 1
+              },
+              "end": {
+                "line": 741,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 727,
+              "column": 5
+            },
+            "end": {
+              "line": 740,
+              "column": 6
+            }
+          },
+          "replacement": "\"xyzzy\".into()",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/crates__core__archi__src__api__extract__mod.rs_line_727_col_5_001.log",
+      "diff_path": "diff/crates__core__archi__src__api__extract__mod.rs_line_727_col_5_001.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 6.6991503,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=archi@0.1.0"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/core/archi/src/api/extract/mod.rs:753:5: replace signature_of -> String with \"xyzzy\".into()",
+          "package": "archi",
+          "file": "crates/core/archi/src/api/extract/mod.rs",
+          "function": {
+            "function_name": "signature_of",
+            "return_type": "-> String",
+            "span": {
+              "start": {
+                "line": 743,
+                "column": 1
+              },
+              "end": {
+                "line": 786,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 753,
+              "column": 5
+            },
+            "end": {
+              "line": 785,
+              "column": 6
+            }
+          },
+          "replacement": "\"xyzzy\".into()",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/crates__core__archi__src__api__extract__mod.rs_line_753_col_5_001.log",
+      "diff_path": "diff/crates__core__archi__src__api__extract__mod.rs_line_753_col_5_001.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 5.8284788,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=archi@0.1.0"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/core/archi/src/api/extract/mod.rs:873:5: replace schema_type -> ApiType with Default::default()",
+          "package": "archi",
+          "file": "crates/core/archi/src/api/extract/mod.rs",
+          "function": {
+            "function_name": "schema_type",
+            "return_type": "-> ApiType",
+            "span": {
+              "start": {
+                "line": 859,
+                "column": 1
+              },
+              "end": {
+                "line": 901,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 873,
+              "column": 5
+            },
+            "end": {
+              "line": 900,
+              "column": 6
+            }
+          },
+          "replacement": "Default::default()",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/crates__core__archi__src__api__extract__mod.rs_line_873_col_5.log",
+      "diff_path": "diff/crates__core__archi__src__api__extract__mod.rs_line_873_col_5.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 5.8269314,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=archi@0.1.0"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/core/archi/src/api/extract/mod.rs:753:5: replace signature_of -> String with String::new()",
+          "package": "archi",
+          "file": "crates/core/archi/src/api/extract/mod.rs",
+          "function": {
+            "function_name": "signature_of",
+            "return_type": "-> String",
+            "span": {
+              "start": {
+                "line": 743,
+                "column": 1
+              },
+              "end": {
+                "line": 786,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 753,
+              "column": 5
+            },
+            "end": {
+              "line": 785,
+              "column": 6
+            }
+          },
+          "replacement": "String::new()",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/crates__core__archi__src__api__extract__mod.rs_line_753_col_5.log",
+      "diff_path": "diff/crates__core__archi__src__api__extract__mod.rs_line_753_col_5.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 6.3633971,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=archi@0.1.0"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/core/archi/src/api/extract/mod.rs:931:5: replace render -> String with String::new()",
+          "package": "archi",
+          "file": "crates/core/archi/src/api/extract/mod.rs",
+          "function": {
+            "function_name": "render",
+            "return_type": "-> String",
+            "span": {
+              "start": {
+                "line": 924,
+                "column": 1
+              },
+              "end": {
+                "line": 943,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 931,
+              "column": 5
+            },
+            "end": {
+              "line": 942,
+              "column": 6
+            }
+          },
+          "replacement": "String::new()",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/crates__core__archi__src__api__extract__mod.rs_line_931_col_5.log",
+      "diff_path": "diff/crates__core__archi__src__api__extract__mod.rs_line_931_col_5.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 5.0490459,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=archi@0.1.0"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/core/archi/src/api/schema.rs:1149:5: replace verify_defs -> Result<(), ApiError> with Ok(())",
+          "package": "archi",
+          "file": "crates/core/archi/src/api/schema.rs",
+          "function": {
+            "function_name": "verify_defs",
+            "return_type": "-> Result<(), ApiError>",
+            "span": {
+              "start": {
+                "line": 1101,
+                "column": 1
+              },
+              "end": {
+                "line": 1283,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 1149,
+              "column": 5
+            },
+            "end": {
+              "line": 1282,
+              "column": 39
+            }
+          },
+          "replacement": "Ok(())",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/crates__core__archi__src__api__schema.rs_line_1149_col_5.log",
+      "diff_path": "diff/crates__core__archi__src__api__schema.rs_line_1149_col_5.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 6.072141,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=archi@0.1.0"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/core/archi/src/api/schema.rs:1388:5: replace verify_class_members -> Result<(), ApiError> with Ok(())",
+          "package": "archi",
+          "file": "crates/core/archi/src/api/schema.rs",
+          "function": {
+            "function_name": "verify_class_members",
+            "return_type": "-> Result<(), ApiError>",
+            "span": {
+              "start": {
+                "line": 1377,
+                "column": 1
+              },
+              "end": {
+                "line": 1460,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 1388,
+              "column": 5
+            },
+            "end": {
+              "line": 1459,
+              "column": 11
+            }
+          },
+          "replacement": "Ok(())",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/crates__core__archi__src__api__schema.rs_line_1388_col_5.log",
+      "diff_path": "diff/crates__core__archi__src__api__schema.rs_line_1388_col_5.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 5.6693562,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=archi@0.1.0"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/core/archi/src/api/schema.rs:949:5: replace visit_function_value_roots -> Result<(), ApiError> with Ok(())",
+          "package": "archi",
+          "file": "crates/core/archi/src/api/schema.rs",
+          "function": {
+            "function_name": "visit_function_value_roots",
+            "return_type": "-> Result<(), ApiError>",
+            "span": {
+              "start": {
+                "line": 941,
+                "column": 1
+              },
+              "end": {
+                "line": 968,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 949,
+              "column": 5
+            },
+            "end": {
+              "line": 967,
+              "column": 11
+            }
+          },
+          "replacement": "Ok(())",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/crates__core__archi__src__api__schema.rs_line_949_col_5.log",
+      "diff_path": "diff/crates__core__archi__src__api__schema.rs_line_949_col_5.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 6.1353703,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=archi@0.1.0"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/core/archi/src/api/extract/mod.rs:931:5: replace render -> String with \"xyzzy\".into()",
+          "package": "archi",
+          "file": "crates/core/archi/src/api/extract/mod.rs",
+          "function": {
+            "function_name": "render",
+            "return_type": "-> String",
+            "span": {
+              "start": {
+                "line": 924,
+                "column": 1
+              },
+              "end": {
+                "line": 943,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 931,
+              "column": 5
+            },
+            "end": {
+              "line": 942,
+              "column": 6
+            }
+          },
+          "replacement": "\"xyzzy\".into()",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/crates__core__archi__src__api__extract__mod.rs_line_931_col_5_001.log",
+      "diff_path": "diff/crates__core__archi__src__api__extract__mod.rs_line_931_col_5_001.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 6.5385041,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=archi@0.1.0"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/core/archi/src/api/emit/rust.rs:999:5: replace op_function_type -> String with String::new()",
+          "package": "archi",
+          "file": "crates/core/archi/src/api/emit/rust.rs",
+          "function": {
+            "function_name": "op_function_type",
+            "return_type": "-> String",
+            "span": {
+              "start": {
+                "line": 997,
+                "column": 1
+              },
+              "end": {
+                "line": 1029,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 999,
+              "column": 5
+            },
+            "end": {
+              "line": 1028,
+              "column": 6
+            }
+          },
+          "replacement": "String::new()",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/crates__core__archi__src__api__emit__rust.rs_line_999_col_5.log",
+      "diff_path": "diff/crates__core__archi__src__api__emit__rust.rs_line_999_col_5.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 5.6162515,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=archi@0.1.0"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/core/archi/src/api/emit/rust.rs:1067:5: replace method_signature -> String with \"xyzzy\".into()",
+          "package": "archi",
+          "file": "crates/core/archi/src/api/emit/rust.rs",
+          "function": {
+            "function_name": "method_signature",
+            "return_type": "-> String",
+            "span": {
+              "start": {
+                "line": 1062,
+                "column": 1
+              },
+              "end": {
+                "line": 1087,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 1067,
+              "column": 5
+            },
+            "end": {
+              "line": 1086,
+              "column": 6
+            }
+          },
+          "replacement": "\"xyzzy\".into()",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/crates__core__archi__src__api__emit__rust.rs_line_1067_col_5_001.log",
+      "diff_path": "diff/crates__core__archi__src__api__emit__rust.rs_line_1067_col_5_001.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 5.6100442,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=archi@0.1.0"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/core/archi/src/api/emit/rust.rs:999:5: replace op_function_type -> String with \"xyzzy\".into()",
+          "package": "archi",
+          "file": "crates/core/archi/src/api/emit/rust.rs",
+          "function": {
+            "function_name": "op_function_type",
+            "return_type": "-> String",
+            "span": {
+              "start": {
+                "line": 997,
+                "column": 1
+              },
+              "end": {
+                "line": 1029,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 999,
+              "column": 5
+            },
+            "end": {
+              "line": 1028,
+              "column": 6
+            }
+          },
+          "replacement": "\"xyzzy\".into()",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/crates__core__archi__src__api__emit__rust.rs_line_999_col_5_001.log",
+      "diff_path": "diff/crates__core__archi__src__api__emit__rust.rs_line_999_col_5_001.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 6.7468053,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=archi@0.1.0"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/core/archi/src/api/emit/rust.rs:1067:5: replace method_signature -> String with String::new()",
+          "package": "archi",
+          "file": "crates/core/archi/src/api/emit/rust.rs",
+          "function": {
+            "function_name": "method_signature",
+            "return_type": "-> String",
+            "span": {
+              "start": {
+                "line": 1062,
+                "column": 1
+              },
+              "end": {
+                "line": 1087,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 1067,
+              "column": 5
+            },
+            "end": {
+              "line": 1086,
+              "column": 6
+            }
+          },
+          "replacement": "String::new()",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/crates__core__archi__src__api__emit__rust.rs_line_1067_col_5.log",
+      "diff_path": "diff/crates__core__archi__src__api__emit__rust.rs_line_1067_col_5.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 6.7186182,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=archi@0.1.0"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/core/archi/src/api/emit/ts.rs:487:5: replace return_text -> String with String::new()",
+          "package": "archi",
+          "file": "crates/core/archi/src/api/emit/ts.rs",
+          "function": {
+            "function_name": "return_text",
+            "return_type": "-> String",
+            "span": {
+              "start": {
+                "line": 481,
+                "column": 1
+              },
+              "end": {
+                "line": 503,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 487,
+              "column": 5
+            },
+            "end": {
+              "line": 502,
+              "column": 9
+            }
+          },
+          "replacement": "String::new()",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/crates__core__archi__src__api__emit__ts.rs_line_487_col_5.log",
+      "diff_path": "diff/crates__core__archi__src__api__emit__ts.rs_line_487_col_5.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 5.1105491,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=archi@0.1.0"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/core/archi/src/api/emit/rust.rs:1127:5: replace value_type -> String with \"xyzzy\".into()",
+          "package": "archi",
+          "file": "crates/core/archi/src/api/emit/rust.rs",
+          "function": {
+            "function_name": "value_type",
+            "return_type": "-> String",
+            "span": {
+              "start": {
+                "line": 1125,
+                "column": 1
+              },
+              "end": {
+                "line": 1185,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 1127,
+              "column": 5
+            },
+            "end": {
+              "line": 1184,
+              "column": 6
+            }
+          },
+          "replacement": "\"xyzzy\".into()",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/crates__core__archi__src__api__emit__rust.rs_line_1127_col_5_001.log",
+      "diff_path": "diff/crates__core__archi__src__api__emit__rust.rs_line_1127_col_5_001.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 6.0430051,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=archi@0.1.0"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/core/archi/src/api/emit/ts.rs:487:5: replace return_text -> String with \"xyzzy\".into()",
+          "package": "archi",
+          "file": "crates/core/archi/src/api/emit/ts.rs",
+          "function": {
+            "function_name": "return_text",
+            "return_type": "-> String",
+            "span": {
+              "start": {
+                "line": 481,
+                "column": 1
+              },
+              "end": {
+                "line": 503,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 487,
+              "column": 5
+            },
+            "end": {
+              "line": 502,
+              "column": 9
+            }
+          },
+          "replacement": "\"xyzzy\".into()",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/crates__core__archi__src__api__emit__ts.rs_line_487_col_5_001.log",
+      "diff_path": "diff/crates__core__archi__src__api__emit__ts.rs_line_487_col_5_001.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 5.1948897,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=archi@0.1.0"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/core/archi/src/api/emit/rust.rs:1127:5: replace value_type -> String with String::new()",
+          "package": "archi",
+          "file": "crates/core/archi/src/api/emit/rust.rs",
+          "function": {
+            "function_name": "value_type",
+            "return_type": "-> String",
+            "span": {
+              "start": {
+                "line": 1125,
+                "column": 1
+              },
+              "end": {
+                "line": 1185,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 1127,
+              "column": 5
+            },
+            "end": {
+              "line": 1184,
+              "column": 6
+            }
+          },
+          "replacement": "String::new()",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/crates__core__archi__src__api__emit__rust.rs_line_1127_col_5.log",
+      "diff_path": "diff/crates__core__archi__src__api__emit__rust.rs_line_1127_col_5.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 6.4583205,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=archi@0.1.0"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/core/archi/src/api/emit/ts.rs:536:5: replace value_type -> String with \"xyzzy\".into()",
+          "package": "archi",
+          "file": "crates/core/archi/src/api/emit/ts.rs",
+          "function": {
+            "function_name": "value_type",
+            "return_type": "-> String",
+            "span": {
+              "start": {
+                "line": 523,
+                "column": 1
+              },
+              "end": {
+                "line": 598,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 536,
+              "column": 5
+            },
+            "end": {
+              "line": 597,
+              "column": 6
+            }
+          },
+          "replacement": "\"xyzzy\".into()",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/crates__core__archi__src__api__emit__ts.rs_line_536_col_5_001.log",
+      "diff_path": "diff/crates__core__archi__src__api__emit__ts.rs_line_536_col_5_001.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 5.3103871,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=archi@0.1.0"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/core/archi/src/api/extract/rust.rs:1067:5: replace walk_items with ()",
+          "package": "archi",
+          "file": "crates/core/archi/src/api/extract/rust.rs",
+          "function": {
+            "function_name": "walk_items",
+            "return_type": "",
+            "span": {
+              "start": {
+                "line": 1049,
+                "column": 1
+              },
+              "end": {
+                "line": 1234,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 1067,
+              "column": 5
+            },
+            "end": {
+              "line": 1233,
+              "column": 6
+            }
+          },
+          "replacement": "()",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/crates__core__archi__src__api__extract__rust.rs_line_1067_col_5.log",
+      "diff_path": "diff/crates__core__archi__src__api__extract__rust.rs_line_1067_col_5.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 5.2674733,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=archi@0.1.0"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/core/archi/src/api/emit/ts.rs:536:5: replace value_type -> String with String::new()",
+          "package": "archi",
+          "file": "crates/core/archi/src/api/emit/ts.rs",
+          "function": {
+            "function_name": "value_type",
+            "return_type": "-> String",
+            "span": {
+              "start": {
+                "line": 523,
+                "column": 1
+              },
+              "end": {
+                "line": 598,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 536,
+              "column": 5
+            },
+            "end": {
+              "line": 597,
+              "column": 6
+            }
+          },
+          "replacement": "String::new()",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/crates__core__archi__src__api__emit__ts.rs_line_536_col_5.log",
+      "diff_path": "diff/crates__core__archi__src__api__emit__ts.rs_line_536_col_5.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 5.4122767,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=archi@0.1.0"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/core/archi/src/api/emit/ts.rs:499:55: replace == with != in return_text",
+          "package": "archi",
+          "file": "crates/core/archi/src/api/emit/ts.rs",
+          "function": {
+            "function_name": "return_text",
+            "return_type": "-> String",
+            "span": {
+              "start": {
+                "line": 481,
+                "column": 1
+              },
+              "end": {
+                "line": 503,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 499,
+              "column": 55
+            },
+            "end": {
+              "line": 499,
+              "column": 57
+            }
+          },
+          "replacement": "!=",
+          "genre": "BinaryOperator"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/crates__core__archi__src__api__emit__ts.rs_line_499_col_55.log",
+      "diff_path": "diff/crates__core__archi__src__api__emit__ts.rs_line_499_col_55.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 6.3400997,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=archi@0.1.0"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/core/archi/src/api/extract/rust.rs:1105:13: delete match arm syn::Item::Trait(item_trait) in walk_items",
+          "package": "archi",
+          "file": "crates/core/archi/src/api/extract/rust.rs",
+          "function": {
+            "function_name": "walk_items",
+            "return_type": "",
+            "span": {
+              "start": {
+                "line": 1049,
+                "column": 1
+              },
+              "end": {
+                "line": 1234,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 1105,
+              "column": 13
+            },
+            "end": {
+              "line": 1121,
+              "column": 14
+            }
+          },
+          "replacement": "",
+          "genre": "MatchArm"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/crates__core__archi__src__api__extract__rust.rs_line_1105_col_13.log",
+      "diff_path": "diff/crates__core__archi__src__api__extract__rust.rs_line_1105_col_13.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 5.4466065,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=archi@0.1.0"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/core/archi/src/api/extract/rust.rs:1069:13: delete match arm syn::Item::Struct(item_struct) in walk_items",
+          "package": "archi",
+          "file": "crates/core/archi/src/api/extract/rust.rs",
+          "function": {
+            "function_name": "walk_items",
+            "return_type": "",
+            "span": {
+              "start": {
+                "line": 1049,
+                "column": 1
+              },
+              "end": {
+                "line": 1234,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 1069,
+              "column": 13
+            },
+            "end": {
+              "line": 1084,
+              "column": 14
+            }
+          },
+          "replacement": "",
+          "genre": "MatchArm"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/crates__core__archi__src__api__extract__rust.rs_line_1069_col_13.log",
+      "diff_path": "diff/crates__core__archi__src__api__extract__rust.rs_line_1069_col_13.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 6.244156,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=archi@0.1.0"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/core/archi/src/api/extract/rust.rs:1085:13: delete match arm syn::Item::Type(item_type) in walk_items",
+          "package": "archi",
+          "file": "crates/core/archi/src/api/extract/rust.rs",
+          "function": {
+            "function_name": "walk_items",
+            "return_type": "",
+            "span": {
+              "start": {
+                "line": 1049,
+                "column": 1
+              },
+              "end": {
+                "line": 1234,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 1085,
+              "column": 13
+            },
+            "end": {
+              "line": 1104,
+              "column": 14
+            }
+          },
+          "replacement": "",
+          "genre": "MatchArm"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/crates__core__archi__src__api__extract__rust.rs_line_1085_col_13.log",
+      "diff_path": "diff/crates__core__archi__src__api__extract__rust.rs_line_1085_col_13.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 6.321672,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=archi@0.1.0"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/core/archi/src/api/extract/rust.rs:1122:13: delete match arm syn::Item::Enum(item_enum) in walk_items",
+          "package": "archi",
+          "file": "crates/core/archi/src/api/extract/rust.rs",
+          "function": {
+            "function_name": "walk_items",
+            "return_type": "",
+            "span": {
+              "start": {
+                "line": 1049,
+                "column": 1
+              },
+              "end": {
+                "line": 1234,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 1122,
+              "column": 13
+            },
+            "end": {
+              "line": 1137,
+              "column": 14
+            }
+          },
+          "replacement": "",
+          "genre": "MatchArm"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/crates__core__archi__src__api__extract__rust.rs_line_1122_col_13.log",
+      "diff_path": "diff/crates__core__archi__src__api__extract__rust.rs_line_1122_col_13.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 6.8750237,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=archi@0.1.0"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/core/archi/src/api/extract/rust.rs:1433:5: replace push_type -> Option<usize> with None",
+          "package": "archi",
+          "file": "crates/core/archi/src/api/extract/rust.rs",
+          "function": {
+            "function_name": "push_type",
+            "return_type": "-> Option<usize>",
+            "span": {
+              "start": {
+                "line": 1416,
+                "column": 1
+              },
+              "end": {
+                "line": 1449,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 1433,
+              "column": 5
+            },
+            "end": {
+              "line": 1448,
+              "column": 24
+            }
+          },
+          "replacement": "None",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/crates__core__archi__src__api__extract__rust.rs_line_1433_col_5.log",
+      "diff_path": "diff/crates__core__archi__src__api__extract__rust.rs_line_1433_col_5.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 5.1769562,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=archi@0.1.0"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/core/archi/src/api/extract/rust.rs:1433:5: replace push_type -> Option<usize> with Some(0)",
+          "package": "archi",
+          "file": "crates/core/archi/src/api/extract/rust.rs",
+          "function": {
+            "function_name": "push_type",
+            "return_type": "-> Option<usize>",
+            "span": {
+              "start": {
+                "line": 1416,
+                "column": 1
+              },
+              "end": {
+                "line": 1449,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 1433,
+              "column": 5
+            },
+            "end": {
+              "line": 1448,
+              "column": 24
+            }
+          },
+          "replacement": "Some(0)",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/crates__core__archi__src__api__extract__rust.rs_line_1433_col_5_001.log",
+      "diff_path": "diff/crates__core__archi__src__api__extract__rust.rs_line_1433_col_5_001.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 6.0553244,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=archi@0.1.0"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/core/archi/src/api/extract/rust.rs:1497:5: replace function_symbol_with -> ApiSymbol with Default::default()",
+          "package": "archi",
+          "file": "crates/core/archi/src/api/extract/rust.rs",
+          "function": {
+            "function_name": "function_symbol_with",
+            "return_type": "-> ApiSymbol",
+            "span": {
+              "start": {
+                "line": 1489,
+                "column": 1
+              },
+              "end": {
+                "line": 1533,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 1497,
+              "column": 5
+            },
+            "end": {
+              "line": 1532,
+              "column": 6
+            }
+          },
+          "replacement": "Default::default()",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/crates__core__archi__src__api__extract__rust.rs_line_1497_col_5.log",
+      "diff_path": "diff/crates__core__archi__src__api__extract__rust.rs_line_1497_col_5.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 4.9422069,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=archi@0.1.0"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/core/archi/src/api/extract/rust.rs:1433:5: replace push_type -> Option<usize> with Some(1)",
+          "package": "archi",
+          "file": "crates/core/archi/src/api/extract/rust.rs",
+          "function": {
+            "function_name": "push_type",
+            "return_type": "-> Option<usize>",
+            "span": {
+              "start": {
+                "line": 1416,
+                "column": 1
+              },
+              "end": {
+                "line": 1449,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 1433,
+              "column": 5
+            },
+            "end": {
+              "line": 1448,
+              "column": 24
+            }
+          },
+          "replacement": "Some(1)",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/crates__core__archi__src__api__extract__rust.rs_line_1433_col_5_002.log",
+      "diff_path": "diff/crates__core__archi__src__api__extract__rust.rs_line_1433_col_5_002.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 6.7534895,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=archi@0.1.0"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/core/archi/src/api/extract/rust.rs:1599:5: replace convert_type -> ApiType with Default::default()",
+          "package": "archi",
+          "file": "crates/core/archi/src/api/extract/rust.rs",
+          "function": {
+            "function_name": "convert_type",
+            "return_type": "-> ApiType",
+            "span": {
+              "start": {
+                "line": 1597,
+                "column": 1
+              },
+              "end": {
+                "line": 1632,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 1599,
+              "column": 5
+            },
+            "end": {
+              "line": 1631,
+              "column": 6
+            }
+          },
+          "replacement": "Default::default()",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/crates__core__archi__src__api__extract__rust.rs_line_1599_col_5.log",
+      "diff_path": "diff/crates__core__archi__src__api__extract__rust.rs_line_1599_col_5.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 6.7052302,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=archi@0.1.0"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/core/archi/src/api/extract/rust.rs:1626:17: delete match arm \"Option\" in convert_type",
+          "package": "archi",
+          "file": "crates/core/archi/src/api/extract/rust.rs",
+          "function": {
+            "function_name": "convert_type",
+            "return_type": "-> ApiType",
+            "span": {
+              "start": {
+                "line": 1597,
+                "column": 1
+              },
+              "end": {
+                "line": 1632,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 1626,
+              "column": 17
+            },
+            "end": {
+              "line": 1626,
+              "column": 82
+            }
+          },
+          "replacement": "",
+          "genre": "MatchArm"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/crates__core__archi__src__api__extract__rust.rs_line_1626_col_17.log",
+      "diff_path": "diff/crates__core__archi__src__api__extract__rust.rs_line_1626_col_17.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 5.5211284,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=archi@0.1.0"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/core/archi/src/api/extract/rust.rs:1639:5: replace result_parts -> Option<(&syn::Type, &syn::Type)> with None",
+          "package": "archi",
+          "file": "crates/core/archi/src/api/extract/rust.rs",
+          "function": {
+            "function_name": "result_parts",
+            "return_type": "-> Option<(&syn::Type, &syn::Type)>",
+            "span": {
+              "start": {
+                "line": 1634,
+                "column": 1
+              },
+              "end": {
+                "line": 1656,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 1639,
+              "column": 5
+            },
+            "end": {
+              "line": 1655,
+              "column": 22
+            }
+          },
+          "replacement": "None",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/crates__core__archi__src__api__extract__rust.rs_line_1639_col_5.log",
+      "diff_path": "diff/crates__core__archi__src__api__extract__rust.rs_line_1639_col_5.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 5.4717172,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=archi@0.1.0"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/core/archi/src/api/extract/rust.rs:1612:9: delete match arm syn::Type::Path(path) in convert_type",
+          "package": "archi",
+          "file": "crates/core/archi/src/api/extract/rust.rs",
+          "function": {
+            "function_name": "convert_type",
+            "return_type": "-> ApiType",
+            "span": {
+              "start": {
+                "line": 1597,
+                "column": 1
+              },
+              "end": {
+                "line": 1632,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 1612,
+              "column": 9
+            },
+            "end": {
+              "line": 1629,
+              "column": 10
+            }
+          },
+          "replacement": "",
+          "genre": "MatchArm"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/crates__core__archi__src__api__extract__rust.rs_line_1612_col_9.log",
+      "diff_path": "diff/crates__core__archi__src__api__extract__rust.rs_line_1612_col_9.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 6.6695635,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=archi@0.1.0"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/core/archi/src/api/extract/rust.rs:1695:5: replace quote_like -> String with String::new()",
+          "package": "archi",
+          "file": "crates/core/archi/src/api/extract/rust.rs",
+          "function": {
+            "function_name": "quote_like",
+            "return_type": "-> String",
+            "span": {
+              "start": {
+                "line": 1689,
+                "column": 1
+              },
+              "end": {
+                "line": 1729,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 1695,
+              "column": 5
+            },
+            "end": {
+              "line": 1728,
+              "column": 6
+            }
+          },
+          "replacement": "String::new()",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/crates__core__archi__src__api__extract__rust.rs_line_1695_col_5.log",
+      "diff_path": "diff/crates__core__archi__src__api__extract__rust.rs_line_1695_col_5.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 4.6071279,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=archi@0.1.0"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/core/archi/src/api/extract/rust.rs:1650:9: delete match arm syn::GenericArgument::Type(ty) in result_parts",
+          "package": "archi",
+          "file": "crates/core/archi/src/api/extract/rust.rs",
+          "function": {
+            "function_name": "result_parts",
+            "return_type": "-> Option<(&syn::Type, &syn::Type)>",
+            "span": {
+              "start": {
+                "line": 1634,
+                "column": 1
+              },
+              "end": {
+                "line": 1656,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 1650,
+              "column": 9
+            },
+            "end": {
+              "line": 1650,
+              "column": 52
+            }
+          },
+          "replacement": "",
+          "genre": "MatchArm"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/crates__core__archi__src__api__extract__rust.rs_line_1650_col_9.log",
+      "diff_path": "diff/crates__core__archi__src__api__extract__rust.rs_line_1650_col_9.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 5.380568,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=archi@0.1.0"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/core/archi/src/api/extract/rust.rs:1639:5: replace result_parts -> Option<(&syn::Type, &syn::Type)> with Some((Box::leak(Box::new(Default::default())), Box::leak(Box::new(Default::default()))))",
+          "package": "archi",
+          "file": "crates/core/archi/src/api/extract/rust.rs",
+          "function": {
+            "function_name": "result_parts",
+            "return_type": "-> Option<(&syn::Type, &syn::Type)>",
+            "span": {
+              "start": {
+                "line": 1634,
+                "column": 1
+              },
+              "end": {
+                "line": 1656,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 1639,
+              "column": 5
+            },
+            "end": {
+              "line": 1655,
+              "column": 22
+            }
+          },
+          "replacement": "Some((Box::leak(Box::new(Default::default())), Box::leak(Box::new(Default::default()))))",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/crates__core__archi__src__api__extract__rust.rs_line_1639_col_5_001.log",
+      "diff_path": "diff/crates__core__archi__src__api__extract__rust.rs_line_1639_col_5_001.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 6.7526652,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=archi@0.1.0"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/core/archi/src/api/extract/rust.rs:1643:22: replace != with == in result_parts",
+          "package": "archi",
+          "file": "crates/core/archi/src/api/extract/rust.rs",
+          "function": {
+            "function_name": "result_parts",
+            "return_type": "-> Option<(&syn::Type, &syn::Type)>",
+            "span": {
+              "start": {
+                "line": 1634,
+                "column": 1
+              },
+              "end": {
+                "line": 1656,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 1643,
+              "column": 22
+            },
+            "end": {
+              "line": 1643,
+              "column": 24
+            }
+          },
+          "replacement": "==",
+          "genre": "BinaryOperator"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/crates__core__archi__src__api__extract__rust.rs_line_1643_col_22.log",
+      "diff_path": "diff/crates__core__archi__src__api__extract__rust.rs_line_1643_col_22.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 6.5369721,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=archi@0.1.0"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/core/archi/src/api/extract/rust.rs:1714:9: delete match arm syn::Type::BareFn(bare) in quote_like",
+          "package": "archi",
+          "file": "crates/core/archi/src/api/extract/rust.rs",
+          "function": {
+            "function_name": "quote_like",
+            "return_type": "-> String",
+            "span": {
+              "start": {
+                "line": 1689,
+                "column": 1
+              },
+              "end": {
+                "line": 1729,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 1714,
+              "column": 9
+            },
+            "end": {
+              "line": 1726,
+              "column": 10
+            }
+          },
+          "replacement": "",
+          "genre": "MatchArm"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/crates__core__archi__src__api__extract__rust.rs_line_1714_col_9.log",
+      "diff_path": "diff/crates__core__archi__src__api__extract__rust.rs_line_1714_col_9.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 5.9442369,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=archi@0.1.0"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/core/archi/src/api/extract/rust.rs:1695:5: replace quote_like -> String with \"xyzzy\".into()",
+          "package": "archi",
+          "file": "crates/core/archi/src/api/extract/rust.rs",
+          "function": {
+            "function_name": "quote_like",
+            "return_type": "-> String",
+            "span": {
+              "start": {
+                "line": 1689,
+                "column": 1
+              },
+              "end": {
+                "line": 1729,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 1695,
+              "column": 5
+            },
+            "end": {
+              "line": 1728,
+              "column": 6
+            }
+          },
+          "replacement": "\"xyzzy\".into()",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/crates__core__archi__src__api__extract__rust.rs_line_1695_col_5_001.log",
+      "diff_path": "diff/crates__core__archi__src__api__extract__rust.rs_line_1695_col_5_001.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 7.2449784,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=archi@0.1.0"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/core/archi/src/api/extract/ts.rs:1044:5: replace push_signature with ()",
+          "package": "archi",
+          "file": "crates/core/archi/src/api/extract/ts.rs",
+          "function": {
+            "function_name": "push_signature",
+            "return_type": "",
+            "span": {
+              "start": {
+                "line": 1027,
+                "column": 1
+              },
+              "end": {
+                "line": 1073,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 1044,
+              "column": 5
+            },
+            "end": {
+              "line": 1072,
+              "column": 8
+            }
+          },
+          "replacement": "()",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/crates__core__archi__src__api__extract__ts.rs_line_1044_col_5.log",
+      "diff_path": "diff/crates__core__archi__src__api__extract__ts.rs_line_1044_col_5.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 6.783073,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=archi@0.1.0"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/core/archi/src/api/extract/ts.rs:1121:5: replace implicit_constructor -> ApiSymbol with Default::default()",
+          "package": "archi",
+          "file": "crates/core/archi/src/api/extract/ts.rs",
+          "function": {
+            "function_name": "implicit_constructor",
+            "return_type": "-> ApiSymbol",
+            "span": {
+              "start": {
+                "line": 1113,
+                "column": 1
+              },
+              "end": {
+                "line": 1135,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 1121,
+              "column": 5
+            },
+            "end": {
+              "line": 1134,
+              "column": 6
+            }
+          },
+          "replacement": "Default::default()",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/crates__core__archi__src__api__extract__ts.rs_line_1121_col_5.log",
+      "diff_path": "diff/crates__core__archi__src__api__extract__ts.rs_line_1121_col_5.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 6.1959847,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=archi@0.1.0"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/core/archi/src/api/extract/ts.rs:1395:17: delete match arm \"Record\" in convert_type",
+          "package": "archi",
+          "file": "crates/core/archi/src/api/extract/ts.rs",
+          "function": {
+            "function_name": "convert_type",
+            "return_type": "-> ApiType",
+            "span": {
+              "start": {
+                "line": 1382,
+                "column": 1
+              },
+              "end": {
+                "line": 1426,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 1395,
+              "column": 17
+            },
+            "end": {
+              "line": 1395,
+              "column": 84
+            }
+          },
+          "replacement": "",
+          "genre": "MatchArm"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/crates__core__archi__src__api__extract__ts.rs_line_1395_col_17.log",
+      "diff_path": "diff/crates__core__archi__src__api__extract__ts.rs_line_1395_col_17.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 4.4786817,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=archi@0.1.0"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/core/archi/src/api/extract/ts.rs:1389:9: delete match arm TSType::TSTypeReference(reference) in convert_type",
+          "package": "archi",
+          "file": "crates/core/archi/src/api/extract/ts.rs",
+          "function": {
+            "function_name": "convert_type",
+            "return_type": "-> ApiType",
+            "span": {
+              "start": {
+                "line": 1382,
+                "column": 1
+              },
+              "end": {
+                "line": 1426,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 1389,
+              "column": 9
+            },
+            "end": {
+              "line": 1399,
+              "column": 10
+            }
+          },
+          "replacement": "",
+          "genre": "MatchArm"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/crates__core__archi__src__api__extract__ts.rs_line_1389_col_9.log",
+      "diff_path": "diff/crates__core__archi__src__api__extract__ts.rs_line_1389_col_9.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 4.9570941,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=archi@0.1.0"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/core/archi/src/api/extract/ts.rs:1335:5: replace push_type with ()",
+          "package": "archi",
+          "file": "crates/core/archi/src/api/extract/ts.rs",
+          "function": {
+            "function_name": "push_type",
+            "return_type": "",
+            "span": {
+              "start": {
+                "line": 1326,
+                "column": 1
+              },
+              "end": {
+                "line": 1349,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 1335,
+              "column": 5
+            },
+            "end": {
+              "line": 1348,
+              "column": 8
+            }
+          },
+          "replacement": "()",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/crates__core__archi__src__api__extract__ts.rs_line_1335_col_5.log",
+      "diff_path": "diff/crates__core__archi__src__api__extract__ts.rs_line_1335_col_5.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 6.6903566,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=archi@0.1.0"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/core/archi/src/api/extract/ts.rs:1384:5: replace convert_type -> ApiType with Default::default()",
+          "package": "archi",
+          "file": "crates/core/archi/src/api/extract/ts.rs",
+          "function": {
+            "function_name": "convert_type",
+            "return_type": "-> ApiType",
+            "span": {
+              "start": {
+                "line": 1382,
+                "column": 1
+              },
+              "end": {
+                "line": 1426,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 1384,
+              "column": 5
+            },
+            "end": {
+              "line": 1425,
+              "column": 6
+            }
+          },
+          "replacement": "Default::default()",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/crates__core__archi__src__api__extract__ts.rs_line_1384_col_5.log",
+      "diff_path": "diff/crates__core__archi__src__api__extract__ts.rs_line_1384_col_5.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 6.7704514,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=archi@0.1.0"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/core/archi/src/api/extract/ts.rs:1396:17: delete match arm \"Promise\" in convert_type",
+          "package": "archi",
+          "file": "crates/core/archi/src/api/extract/ts.rs",
+          "function": {
+            "function_name": "convert_type",
+            "return_type": "-> ApiType",
+            "span": {
+              "start": {
+                "line": 1382,
+                "column": 1
+              },
+              "end": {
+                "line": 1426,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 1396,
+              "column": 17
+            },
+            "end": {
+              "line": 1396,
+              "column": 61
+            }
+          },
+          "replacement": "",
+          "genre": "MatchArm"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/crates__core__archi__src__api__extract__ts.rs_line_1396_col_17.log",
+      "diff_path": "diff/crates__core__archi__src__api__extract__ts.rs_line_1396_col_17.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 4.4651187,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=archi@0.1.0"
+          ]
+        }
+      ]
+    }
+  ],
+  "total_mutants": 63,
+  "missed": 0,
+  "caught": 0,
+  "timeout": 0,
+  "unviable": 63,
+  "success": 0,
+  "start_time": "2026-12-21T15:50:25.2745282Z",
+  "end_time": "2026-12-21T15:52:10.6906613Z",
+  "cargo_mutants_version": "27.1.0"
+}

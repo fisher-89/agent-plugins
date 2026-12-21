@@ -1064,6 +1064,7 @@ fn push_signature(
         returns: return_type
             .map(convert_annotation)
             .unwrap_or_else(|| ApiType::Unknown(String::new())),
+        throw: None,
         is_async,
         line,
         file: file.to_owned(),
@@ -1125,6 +1126,7 @@ pub(crate) fn implicit_constructor(declaration: &TypeDecl, file: &str) -> ApiSym
         type_only: false,
         params: Vec::new(),
         returns: ApiType::Unknown(String::new()),
+        throw: None,
         is_async: false,
         line: declaration.line,
         file: file.to_owned(),
@@ -1338,6 +1340,7 @@ fn push_type(
         type_only: false,
         params: Vec::new(),
         returns: ApiType::Unknown(String::new()),
+        throw: None,
         is_async: false,
         line,
         file: file.to_owned(),
@@ -1390,7 +1393,7 @@ fn convert_type(ty: &TSType<'_>) -> ApiType {
                     ApiType::List(Box::new(generic_argument(reference, 0)))
                 }
                 "Record" => ApiType::Map(Box::new(generic_argument(reference, 1))),
-                "Promise" => ApiType::Outcome(Box::new(generic_argument(reference, 0))),
+                "Promise" => generic_argument(reference, 0),
                 _ => ApiType::Named(name),
             }
         }

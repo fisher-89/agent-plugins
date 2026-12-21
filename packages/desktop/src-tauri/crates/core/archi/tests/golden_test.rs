@@ -1938,6 +1938,57 @@ fn 生成物语料逐case与金样逐字节一致() {
     }
 }
 
+/// 修改（AC-9 / C9）：语料金样头注释 `common.json@sha256:<12 位>` 摘要行随
+/// `common.json` 置空重录——10 份金样与 `api::meta()` 的**实时**摘要对拍（与
+/// `emit::notice_lines` 同一份来源，金样不手改、只随 `DESKTOP_GOLDEN_REWRITE=1`
+/// 重录）；摘要行之外零其它变更：摘要串在每份金样只出现一次且恒在首行，语料无
+/// `outcome`（规则表置空不改变渲染正文）。
+#[test]
+fn 语料emit金样摘要重录() {
+    let meta = archi::api::meta();
+    let (algorithm, hex) = meta
+        .common_digest
+        .split_once(':')
+        .expect("common_digest 应形如 sha256:<hex>");
+    let short: String = hex.chars().take(12).collect();
+    let header = format!(
+        "// 生成于 archi-api {} · common.json@{algorithm}:{short} —— 勿手改",
+        meta.tool_version
+    );
+
+    let mut checked = 0usize;
+    for expectation in EMIT_CASES {
+        for file in expectation.files {
+            let path = emit_expected_path(expectation.case, file);
+            let content = fs::read_to_string(&path).unwrap_or_else(|_| {
+                panic!(
+                    "golden {} 缺失（先以 DESKTOP_GOLDEN_REWRITE=1 生成）",
+                    path.display()
+                )
+            });
+            assert_eq!(
+                content.lines().next(),
+                Some(header.as_str()),
+                "{}：头注释摘要行应与 common.json 实时摘要一致（差异须以 DESKTOP_GOLDEN_REWRITE=1 重录并 review diff，MUST NOT 手改）",
+                path.display()
+            );
+            assert_eq!(
+                content.matches("common.json@").count(),
+                1,
+                "{}：摘要串只在头注释出现一次（正文零残留）",
+                path.display()
+            );
+            assert!(
+                !content.contains("outcome"),
+                "{}：语料金样无 `outcome`（规则表置空只动摘要行，渲染正文零 diff）",
+                path.display()
+            );
+            checked += 1;
+        }
+    }
+    assert_eq!(checked, 10, "语料金样恰 10 份（5 case × 双语言产物）");
+}
+
 /// 正反向登记：语料目录与登记面互为镜像——新增 case 未登记即红、登记了不存在的
 /// case 亦红（`expected/` 为快照目录，不入登记面）。
 #[test]

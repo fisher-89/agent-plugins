@@ -1,0 +1,139 @@
+$ pnpm run server:check && pnpm run bindings:export && pnpm run client:check
+$ cargo fmt --all --manifest-path src-tauri/Cargo.toml && cargo clippy --fix --allow-dirty --workspace --all-targets --manifest-path src-tauri/Cargo.toml
+    Checking agent v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-rust-type-alias-extraction\packages\desktop\src-tauri\crates\core\agent)
+    Checking archi v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-rust-type-alias-extraction\packages\desktop\src-tauri\crates\core\archi)
+    Checking watch v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-rust-type-alias-extraction\packages\desktop\src-tauri\crates\infra\watch)
+    Checking specta-zod v0.0.4 (D:\Projects\_worktrees\wps-claude-plugin\archi-rust-type-alias-extraction\packages\desktop\src-tauri\crates\tools\specta-zod-patched)
+    Checking checks v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-rust-type-alias-extraction\packages\desktop\src-tauri\crates\core\checks)
+    Checking exec v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-rust-type-alias-extraction\packages\desktop\src-tauri\crates\infra\exec)
+    Checking config v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-rust-type-alias-extraction\packages\desktop\src-tauri\crates\core\config)
+    Checking foundation v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-rust-type-alias-extraction\packages\desktop\src-tauri\crates\core\foundation)
+    Checking notification v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-rust-type-alias-extraction\packages\desktop\src-tauri\crates\core\notification)
+    Checking checks-runtime v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-rust-type-alias-extraction\packages\desktop\src-tauri\crates\infra\checks)
+    Checking workflow v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-rust-type-alias-extraction\packages\desktop\src-tauri\crates\core\workflow)
+    Checking orchestration v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-rust-type-alias-extraction\packages\desktop\src-tauri\crates\core\orchestration)
+    Checking agent-runtime v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-rust-type-alias-extraction\packages\desktop\src-tauri\crates\infra\agent)
+    Checking archi-runtime v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-rust-type-alias-extraction\packages\desktop\src-tauri\crates\infra\archi)
+error[E0063]: missing field `throw` in initializer of `api::extract::ApiSymbol`
+  --> crates\core\archi\src\api\extract\mod_test.rs:50:5
+   |
+50 |     ApiSymbol {
+   |     ^^^^^^^^^ missing `throw`
+
+error[E0599]: no variant or associated item named `Outcome` found for enum `api::extract::ApiType` in the current scope
+   --> crates\core\archi\src\api\extract\mod_test.rs:320:18
+    |
+320 |         ApiType::Outcome(Box::new(ApiType::Bool)),
+    |                  ^^^^^^^ variant or associated item not found in `api::extract::ApiType`
+    |
+   ::: crates\core\archi\src\api\extract\mod.rs:64:1
+    |
+ 64 | pub enum ApiType {
+    | ---------------- variant or associated item `Outcome` not found for this enum
+
+error[E0599]: no variant or associated item named `Outcome` found for enum `api::extract::ApiType` in the current scope
+    --> crates\core\archi\src\api\extract\mod_test.rs:1072:18
+     |
+1072 |         ApiType::Outcome(Box::new(ApiType::Str)),
+     |                  ^^^^^^^ variant or associated item not found in `api::extract::ApiType`
+     |
+    ::: crates\core\archi\src\api\extract\mod.rs:64:1
+     |
+  64 | pub enum ApiType {
+     | ---------------- variant or associated item `Outcome` not found for this enum
+
+error[E0599]: no variant or associated item named `Outcome` found for enum `api::extract::ApiType` in the current scope
+    --> crates\core\archi\src\api\extract\mod_test.rs:1077:18
+     |
+1077 |         ApiType::Outcome(Box::new(ApiType::OwnedString)),
+     |                  ^^^^^^^ variant or associated item not found in `api::extract::ApiType`
+     |
+    ::: crates\core\archi\src\api\extract\mod.rs:64:1
+     |
+  64 | pub enum ApiType {
+     | ---------------- variant or associated item `Outcome` not found for this enum
+
+error[E0599]: no variant or associated item named `Outcome` found for enum `api::extract::ApiType` in the current scope
+    --> crates\core\archi\src\api\extract\mod_test.rs:1390:19
+     |
+1390 |         (ApiType::Outcome(Box::new(ApiType::Bool)), "result<bool>"),
+     |                   ^^^^^^^ variant or associated item not found in `api::extract::ApiType`
+     |
+    ::: crates\core\archi\src\api\extract\mod.rs:64:1
+     |
+  64 | pub enum ApiType {
+     | ---------------- variant or associated item `Outcome` not found for this enum
+
+error[E0599]: no variant or associated item named `Outcome` found for enum `api::extract::ApiType` in the current scope
+    --> crates\core\archi\src\api\extract\mod_test.rs:1915:18
+     |
+1915 |         ApiType::Outcome(Box::new(ApiType::OwnedString)),
+     |                  ^^^^^^^ variant or associated item not found in `api::extract::ApiType`
+     |
+    ::: crates\core\archi\src\api\extract\mod.rs:64:1
+     |
+  64 | pub enum ApiType {
+     | ---------------- variant or associated item `Outcome` not found for this enum
+
+error[E0599]: no variant or associated item named `Outcome` found for enum `api::extract::ApiType` in the current scope
+   --> crates\core\archi\src\api\extract\rust_test.rs:142:18
+    |
+142 |         ApiType::Outcome(Box::new(ApiType::OwnedString)),
+    |                  ^^^^^^^ variant or associated item not found in `api::extract::ApiType`
+    |
+   ::: crates\core\archi\src\api\extract\mod.rs:64:1
+    |
+ 64 | pub enum ApiType {
+    | ---------------- variant or associated item `Outcome` not found for this enum
+
+error[E0599]: no variant or associated item named `Outcome` found for enum `api::extract::ApiType` in the current scope
+   --> crates\core\archi\src\api\extract\rust_test.rs:354:31
+    |
+354 |         ("f_result", ApiType::Outcome(Box::new(ApiType::Int))),
+    |                               ^^^^^^^ variant or associated item not found in `api::extract::ApiType`
+    |
+   ::: crates\core\archi\src\api\extract\mod.rs:64:1
+    |
+ 64 | pub enum ApiType {
+    | ---------------- variant or associated item `Outcome` not found for this enum
+
+error[E0599]: no variant or associated item named `Outcome` found for enum `api::extract::ApiType` in the current scope
+   --> crates\core\archi\src\api\extract\ts_test.rs:381:18
+    |
+381 |         ApiType::Outcome(Box::new(ApiType::Str)),
+    |                  ^^^^^^^ variant or associated item not found in `api::extract::ApiType`
+    |
+   ::: crates\core\archi\src\api\extract\mod.rs:64:1
+    |
+ 64 | pub enum ApiType {
+    | ---------------- variant or associated item `Outcome` not found for this enum
+
+error[E0599]: no variant or associated item named `Outcome` found for enum `api::extract::ApiType` in the current scope
+   --> crates\core\archi\src\api\extract\ts_test.rs:736:18
+    |
+736 |         ApiType::Outcome(Box::new(ApiType::Str)),
+    |                  ^^^^^^^ variant or associated item not found in `api::extract::ApiType`
+    |
+   ::: crates\core\archi\src\api\extract\mod.rs:64:1
+    |
+ 64 | pub enum ApiType {
+    | ---------------- variant or associated item `Outcome` not found for this enum
+
+error[E0063]: missing field `throw` in initializer of `api::extract::ApiSymbol`
+   --> crates\core\archi\src\api\check_test.rs:118:5
+    |
+118 |     ApiSymbol {
+    |     ^^^^^^^^^ missing `throw`
+
+error[E0063]: missing field `throw` in initializer of `api::extract::ApiSymbol`
+   --> crates\core\archi\src\api\check_test.rs:151:5
+    |
+151 |     ApiSymbol {
+    |     ^^^^^^^^^ missing `throw`
+
+Some errors have detailed explanations: E0063, E0599.
+For more information about an error, try `rustc --explain E0063`.
+error: could not compile `archi` (lib test) due to 12 previous errors
+warning: build failed, waiting for other jobs to finish...
+[ELIFECYCLE] Command failed with exit code 101.
+[ELIFECYCLE] Command failed with exit code 101.

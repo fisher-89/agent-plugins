@@ -216,14 +216,14 @@ fn render的oneof为带负载enum() {
     }
 }
 
-/// 正向（**D59 / AC-34 ②**）：`oneOf` 的三类**新增带负载**分支（协议键 / `array` / 带
+/// 正向（**D59 / AC-34 ②**）：`oneOf` 的三类**新增带负载**分支（nullable / `array` / 带
 /// `additionalProperties` 的 `object`）各产带负载变体——此前落 `Variant{index}`；判据是
 /// 「分支负载文本 == 同一 schema 在字段位的文本」（两路径同出 `value_type`，MUST NOT 二份
 /// 标量表）。
 #[test]
 fn render的oneof三类分支均带负载() {
     let cases: [(&str, &str); 3] = [
-        ("协议键", r#"{"outcome": {"type": "string"}}"#),
+        ("nullable", r#"{"type": ["string", "null"]}"#),
         ("array", r#"{"type": "array", "items": {"type": "string"}}"#),
         (
             "object+additionalProperties",
@@ -480,17 +480,32 @@ fn render的容器类型位置分派() {
     );
 }
 
-/// 正向（AC-5）：返回类型 `Outcome(T)` → `Result<T, String>`（std 类型，不生成新类型）。
+/// 修改（AC-6）：原「`Outcome` → `Result<T, String>`」夹具改写为 `throw` 两槽——op 的
+/// `returns` 与 `throw` 经 `op_function_type` 拼成 `fn(&str) -> Result<i64, String>`
+/// （见证行引用 `<F>` 伴生名）；无 `throw` 的 op 仍出原形 `-> i64`；MUST NOT 生成
+/// `pub struct Outcome`。
 #[test]
-fn render的outcome为result() {
+fn render的outcome为result改写为throw两槽() {
     let text = render_source(&mirrored_schema_text(
         FQN,
         r#""Cache": {"type": "object", "properties": {}}"#,
-        r#""load": { "x-function": {"params": [], "returns": {"outcome": {"type": "string"}}} }"#,
+        concat!(
+            r#""load": { "x-function": { "params": [{"name": "path", "schema": {"type": "string"}}], "#,
+            r#""returns": {"type": "integer"}, "throw": {"type": "string"} } }, "#,
+            r#""plain": { "x-function": { "params": [], "returns": {"type": "integer"} } }"#,
+        ),
     ));
     assert!(
         text.contains("const _: Load = super::load;"),
-        "Outcome → Result<T, String> 见证：\n{text}"
+        "见证行引用 `<F>` 伴生名：\n{text}"
+    );
+    assert!(
+        text.contains("pub type Load = fn(&str) -> Result<i64, String>;"),
+        "op 的 `throw` 两槽拼装（`E` 走返回位值映射）：\n{text}"
+    );
+    assert!(
+        text.contains("pub type Plain = fn() -> i64;"),
+        "无 `throw` 的 op 仍出原形：\n{text}"
     );
     assert!(
         !text.contains("pub struct Outcome"),
@@ -1554,10 +1569,9 @@ fn value_type零x_function分支() {
 // 映射规则查表（D54 ③ / AC-32）：产物文本由资产驱动，非渲染器硬编码
 // ---------------------------------------------------------------------------
 
-/// 查表命中：`common_type` 从 `ApiMeta.common` 取本语言槽位并替换 `{}`（D54 ③）。
-///
-/// 判据力：改用**自造规则表**（与真实资产文本不同）后产物随之变化 ⇒ 证明产物来自表、
-/// 不是渲染器里的硬编码串。
+/// 修改（AC-6）：注入自定义非空规则表（`Outcome` → `Mapped<{}>`）后渲染 `throw` 两槽 ⇒
+/// 产物仍为原生硬编码 `Result<T, E>`（不随表变；两槽模板不经 `common.json`）；
+/// `common_type` 仍从 `meta.common` 派生，产品空表恒 `None`。
 #[test]
 fn common_type按表展开且随表变化() {
     use std::collections::BTreeMap;
@@ -1567,7 +1581,7 @@ fn common_type按表展开且随表变化() {
     let source = op_schema(
         FQN,
         "load",
-        r#"{"params": [], "returns": {"outcome": {"type": "string"}}}"#,
+        r#"{"params": [], "returns": {"type": "integer"}, "throw": {"type": "string"}}"#,
     );
     let (contract, schema) = prepare_local(&source);
 
@@ -1585,16 +1599,22 @@ fn common_type按表展开且随表变化() {
     meta.common = custom;
     let text = render(&contract, &schema, &meta, &empty_target(), &no_schemas());
     assert!(
-        text.contains("Mapped<String>"),
-        "产物经表展开（改表即变产物）：\n{text}"
+        text.contains("pub type Load = fn() -> Result<i64, String>;"),
+        "两槽模板原生硬编码（不随规则表变）：\n{text}"
     );
     assert!(
-        !text.contains("Result<String, String>"),
-        "资产被替换后 MUST NOT 残留原文本形：\n{text}"
+        !text.contains("Mapped<"),
+        "注入的规则表 MUST NOT 渗进两槽模板：\n{text}"
+    );
+    assert!(
+        crate::api::meta().common.is_empty(),
+        "`common_type` 仍从 `meta.common` 派生（产品空表恒 `None`）"
     );
 }
 
-/// 查表未命中：空表 ⇒ 交回普通 `type` 分派（不 panic、不产出空洞包装）。
+/// 修改（AC-6）：`meta.common` 空表（产品态）渲染 `returns` / `throw` 的普通 schema ⇒ 走
+/// 普通 `type` 分派（`i64` / `String` / `Result<i64, String>`），不 panic、零空洞包装；
+/// `common_type` 查表位仍在（空表恒 `None`）。
 #[test]
 fn common_type空表回落普通分派() {
     use std::collections::BTreeMap;
@@ -1602,29 +1622,67 @@ fn common_type空表回落普通分派() {
     let source = op_schema(
         FQN,
         "load",
-        r#"{"params": [], "returns": {"outcome": {"type": "string"}}}"#,
+        r#"{"params": [], "returns": {"type": "integer"}, "throw": {"type": "string"}}"#,
     );
     let (contract, schema) = prepare_local(&source);
     let mut meta = meta();
     meta.common = BTreeMap::new();
     let text = render(&contract, &schema, &meta, &empty_target(), &no_schemas());
     assert!(
+        text.contains("pub type Load = fn() -> Result<i64, String>;"),
+        "空表 ⇒ 普通 type 分派 + 原生两槽：\n{text}"
+    );
+    assert!(
         text.contains("const _: Load = super::load;"),
-        "空表 ⇒ 回落普通 object 分派（不 panic）：\n{text}"
+        "见证行仍在（不 panic）：\n{text}"
+    );
+    assert!(
+        include_str!("rust.rs").contains("fn common_type"),
+        "`common_type` 查表单点在案（空表恒 `None`）"
     );
 }
 
-/// 渲染器零硬编码：产品面不得再出现资产里的文本形（D54 ③ 的单点要求）。
+/// 修改（AC-6）：渲染器产品面自证——`emit/rust.rs` 代码面含原生两槽 `Result<` 拼装
+/// （`op_function_type` / `method_signature` 各一处）；零 `Outcome` / `result<` / 旧模板串
+/// `Result<{}, String>`；`common_type` 查表单点在案；`eq_able` doc 去 `Outcome` 指称。
 #[test]
 fn 渲染器产品面零硬编码映射串() {
     let source = include_str!("rust.rs");
-    // 只判产品面：doc 已按纪律改述，故整文件零命中即达标。
+    let code: Vec<&str> = source
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("//"))
+        .collect();
+
     assert_eq!(
-        source.matches("Result<{}, String>").count(),
+        code.iter().filter(|line| line.contains("Result<")).count(),
+        2,
+        "两槽模板原生硬编码在两处（`op_function_type` / `method_signature`）"
+    );
+    for forbidden in ["Outcome", "result<", "Result<{}, String>"] {
+        assert_eq!(
+            code.iter().filter(|line| line.contains(forbidden)).count(),
+            0,
+            "渲染器产品面零 `{forbidden}` 残留"
+        );
+    }
+    assert_eq!(
+        source.matches("Outcome").count(),
         0,
-        "映射文本形只许在 `common.json`，渲染器零字面量"
+        "整文件（含 doc）零 `Outcome` 指称"
     );
     assert!(source.contains("fn common_type"), "查表单点在案（D54 ③）");
+
+    let eq_doc = source
+        .split_once("fn eq_able(schema: &Value")
+        .expect("`eq_able` 在案")
+        .0
+        .rsplit_once("\n\n")
+        .map(|(_, doc)| doc.to_owned())
+        .unwrap_or_default();
+    assert!(
+        eq_doc.contains("映射规则") && !eq_doc.contains("Outcome"),
+        "`eq_able` doc 去 `Outcome` 指称：\n{eq_doc}"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -1881,7 +1939,7 @@ fn render的oneof纯null分支仍落占位变体() {
 #[test]
 fn render的oneof兜底与负载分支零回归() {
     let text = render_types(
-        r##"{"Choice": {"oneOf": [{"type": "object"}, {"type": "array", "items": {"type": "string"}}, {"outcome": {"type": "string"}}]}}"##,
+        r##"{"Choice": {"oneOf": [{"type": "object"}, {"type": "array", "items": {"type": "string"}}, {"type": ["string", "null"]}]}}"##,
     );
     assert!(
         text.contains("    Variant0,"),
@@ -1892,12 +1950,12 @@ fn render的oneof兜底与负载分支零回归() {
         "数组分支带负载（归一后的变体名 + 负载）：\n{text}"
     );
     assert!(
-        text.contains("    ResultStringStringResult<String, String>(Result<String, String>),"),
-        "映射规则分支带负载（查表展开）：\n{text}"
+        text.contains("    OptionStringOption<String>(Option<String>),"),
+        "可空分支带负载（值位 nullable 归一）：\n{text}"
     );
     assert!(
         !text.contains("serde_json::Value"),
-        "两分支均带负载，兜底文本零出现：\n{text}"
+        "三分支均带负载，兜底文本零出现：\n{text}"
     );
 }
 
@@ -3668,7 +3726,8 @@ fn render的五形态facet逐项相等() {
 }
 
 /// 异常（AC-9）：含 `number` 字段（`f64`）⇒ 无 `Eq`；含 `x-function` 字段 ⇒ 无 `Eq` 且零
-/// wire 面；字段走映射规则（`common.json` 的 `Outcome`）⇒ 无 `Eq`；`$ref` 不可解析 ⇒ 无
+/// wire 面；无 `type` 的表外键字段（规则表空 ⇒ `common_type` 恒 `None`）⇒ 无 `Eq`；
+/// `$ref` 不可解析 ⇒ 无
 /// `Eq`（保守、零 `Err`）。
 #[test]
 fn render的facet保守不推eq() {
@@ -3684,7 +3743,7 @@ fn render的facet保守不推eq() {
             "#[derive(Debug, Clone, PartialEq)]",
         ),
         (
-            "映射规则字段（Outcome）",
+            "无 type 的表外键字段（空表 common_type 恒 None）",
             r#"{"T": {"type": "object", "properties": {"f": {"outcome": {"type": "string"}}}}}"#,
             "#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]",
         ),
@@ -4539,4 +4598,95 @@ fn 契约面渲染目标与类型位置条目零增删() {
             "`Position` 三值零改动：`{variant}`"
         );
     }
+}
+
+/// 新增（AC-6）：三处拼装点各读 `throw`——`op_function_type`（模块 op）→
+/// `fn(&str) -> Result<i64, String>`、`method_signature`（`x-class` 实例方法 / `x-static`）
+/// → `fn m(&self) -> Result<i64, String>` / `fn open() -> Result<i64, String>`、
+/// `function_pointer`（`$defs.Hooks.properties.cb` 的 `x-function`）→
+/// `pub cb: fn() -> Result<i64, String>,`。
+#[test]
+fn render的throw两槽三处() {
+    let text = render_source(&mirrored_schema_text(
+        FQN,
+        concat!(
+            r#""T": { "type": "object", "x-class": true, "properties": { "m": { "x-function": { "#,
+            r#""params": [], "returns": {"type": "integer"}, "throw": {"type": "string"} } } }, "#,
+            r#""x-static": { "open": { "x-function": { "params": [], "#,
+            r#""returns": {"type": "integer"}, "throw": {"type": "string"} } } } },"#,
+            r#""Hooks": { "type": "object", "properties": { "cb": { "x-function": { "#,
+            r#""params": [], "returns": {"type": "integer"}, "throw": {"type": "string"} } } } }"#,
+        ),
+        concat!(
+            r#""load": { "x-function": { "params": [{"name": "path", "schema": {"type": "string"}}], "#,
+            r#""returns": {"type": "integer"}, "throw": {"type": "string"} } }"#,
+        ),
+    ));
+
+    assert!(
+        text.contains("pub type Load = fn(&str) -> Result<i64, String>;"),
+        "`op_function_type`（模块 op）读 `throw`：\n{text}"
+    );
+    assert!(
+        text.contains("fn m(&self) -> Result<i64, String>;"),
+        "`method_signature`（x-class 实例方法）读 `throw`：\n{text}"
+    );
+    assert!(
+        text.contains("fn open() -> Result<i64, String>;"),
+        "`method_signature`（x-static）读 `throw`：\n{text}"
+    );
+    assert!(
+        text.contains("pub cb: fn() -> Result<i64, String>,"),
+        "`function_pointer`（`x-function` 字段）读 `throw`：\n{text}"
+    );
+    assert!(!text.contains("Outcome"), "产物零 `Outcome` 指称：\n{text}");
+}
+
+/// 边界（AC-6）：仅 `throw`（无 `returns`）⇒ `T` 缺省 `()`——module op 出
+/// `Result<(), E>`；`method_signature` 不折叠 `(params)` 早退分支；`function_pointer`
+/// 同样带两槽；`E` 为容器 / `$ref` / nullable 时文本逐项正确。
+#[test]
+fn render的throw缺省返回兜底() {
+    let text = render_source(&mirrored_schema_text(
+        FQN,
+        concat!(
+            r#""T": { "type": "object", "x-class": true, "x-static": { "open": { "x-function": { "#,
+            r#""params": [], "throw": {"type": "string"} } } } },"#,
+            r#""Hooks": { "type": "object", "properties": { "cb": { "x-function": { "#,
+            r#""params": [], "throw": {"type": "string"} } } } }"#,
+        ),
+        concat!(
+            r#""bare": { "x-function": { "params": [], "throw": {"type": "string"} } },"#,
+            r#""listy": { "x-function": { "params": [], "#,
+            r#""throw": {"type": "array", "items": {"type": "string"}} } },"#,
+            r##""referenced": { "x-function": { "params": [], "throw": {"$ref": "#/$defs/Err"} } },"##,
+            r#""nullable": { "x-function": { "params": [], "#,
+            r#""throw": {"type": ["string", "null"]} } }"#,
+        ),
+    ));
+
+    assert!(
+        text.contains("pub type Bare = fn() -> Result<(), String>;"),
+        "仅 `throw` 的模块 op ⇒ `Result<(), String>`：\n{text}"
+    );
+    assert!(
+        text.contains("pub type Listy = fn() -> Result<(), Vec<String>>;"),
+        "`E` 为容器 ⇒ `Vec<String>`：\n{text}"
+    );
+    assert!(
+        text.contains("pub type Referenced = fn() -> Result<(), Err>;"),
+        "`E` 为 `$ref` ⇒ 裸名 `Err`：\n{text}"
+    );
+    assert!(
+        text.contains("pub type Nullable = fn() -> Result<(), Option<String>>;"),
+        "`E` 可空 ⇒ `Option<String>`：\n{text}"
+    );
+    assert!(
+        text.contains("fn open() -> Result<(), String>;"),
+        "`method_signature` 的 `returns == \"()\"` 早退分支在 `throw` 存在时不折叠：\n{text}"
+    );
+    assert!(
+        text.contains("pub cb: fn() -> Result<(), String>,"),
+        "`function_pointer` 同兜底：\n{text}"
+    );
 }

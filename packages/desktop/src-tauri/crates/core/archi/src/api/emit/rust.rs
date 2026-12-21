@@ -603,7 +603,7 @@ fn struct_eq_able(definition: &Value, view: &DefsView<'_>) -> bool {
 /// 看值、**具名结构体看字段**（`$ref` 跟随目标后落在这一臂：有字段的 `object`
 /// 就是一个结构体，它的 `Eq` = 全部字段 `Eq`）；其余 `object`（零字段、内联对象与
 /// `Value` 兜底）⇒ `false`；封闭枚举 ⇒ `true`；带负载 union ⇒ `false`；映射规则（`common.json`
-/// 的 `Outcome` 一类）⇒ `false`（不假设映射后的 `Result` 实现 `Eq`）。不可解析的 `$ref` 与
+/// 的任一规则）⇒ `false`（不假设映射后的类型实现 `Eq`）。不可解析的 `$ref` 与
 /// 环一律 `false`——推不出来只是不推，MUST NOT 报错、MUST NOT 死循环。
 fn eq_able(schema: &Value, view: &DefsView<'_>, visiting: &mut Vec<String>) -> bool {
     if let Some(reference) = schema.get("$ref").and_then(Value::as_str) {
@@ -1018,7 +1018,14 @@ fn op_function_type(op: &ContractOp, common: &BTreeMap<String, CommonRule>) -> S
         Some(schema) => value_type(schema, Position::Return, common),
         None => "()".to_owned(),
     };
-    format!("fn({params}) -> {returns}")
+    // 错误通道两槽模板由渲染器原生硬编码（不经 `common.json`）：T 缺省 `()`；`E` 是值位
+    match op.signature.get("throw") {
+        Some(schema) => {
+            let error = value_type(schema, Position::Return, common);
+            format!("fn({params}) -> Result<{returns}, {error}>")
+        }
+        None => format!("fn({params}) -> {returns}"),
+    }
 }
 
 /// 操作签名 → 编译期见证行（引用 `pub type <F>` 伴生名）。
@@ -1053,8 +1060,19 @@ fn param_list(function: &Value, common: &BTreeMap<String, CommonRule>) -> String
 }
 
 /// 方法签名尾段（`(<入参序列>) -> <返回>`；无返回即 `(<入参序列>)`）。
+///
+/// 带错误通道（`throw`）时出 `Result<T, E>`——此时 `returns == "()"` 的早退分支不折叠
+/// （`Result<(), E>` 是 `()` 之外的第二件事实，丢掉即静默丢错误面）。
 fn method_signature(function: &Value, common: &BTreeMap<String, CommonRule>) -> String {
     let params = param_list(function, common);
+    if let Some(throw) = function.get("throw") {
+        let returns = match function.get("returns") {
+            Some(schema) => value_type(schema, Position::Return, common),
+            None => "()".to_owned(),
+        };
+        let error = value_type(throw, Position::Return, common);
+        return format!("({params}) -> Result<{returns}, {error}>");
+    }
     match function.get("returns") {
         Some(schema) => {
             let returns = value_type(schema, Position::Return, common);
@@ -1085,7 +1103,8 @@ fn function_pointer(function: &Value, common: &BTreeMap<String, CommonRule>) -> 
 /// 映射规则查表（D54 ③ 的唯一查表面）：承载键经 [`protocol_key`] 求出，命中即取本
 /// 语言槽位并把 `{}` 换成本 schema 的内容位类型；未命中 / 无内容位 ⇒ 交回普通
 /// `type` 分派。**渲染器零 IO、五参：多一份只读解析表，形状面不扩**（规则表已进
-/// [`ApiMeta`]，解析表只供 `$ref` 的 facet 递归）。
+/// [`ApiMeta`]，解析表只供 `$ref` 的 facet 递归）。规则表本期置空 ⇒ 空表恒 `None`（空转
+/// 保留）；错误通道的两槽模板已是渲染器原生硬编码，不经本表。
 fn common_type(
     schema: &Value,
     position: Position,
@@ -1109,7 +1128,7 @@ fn value_type(schema: &Value, position: Position, common: &BTreeMap<String, Comm
         return ref_name(reference);
     }
     if let Some(mapped) = common_type(schema, position, common) {
-        // 跨语言映射规则的唯一展开点（D54）：Rust 侧信封文本形来自 `common.json`
+        // 跨语言映射规则的唯一展开点（D54）：Rust 侧映射文本形来自 `common.json`
         // 的 `rust` 槽位，MUST NOT 在此硬编码（改表即变产物）。
         return mapped;
     }

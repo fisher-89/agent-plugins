@@ -1,0 +1,4786 @@
+diff --git a/crates/core/archi/src/api/check_test.rs b/crates/core/archi/src/api/check_test.rs
+index 646b22e4aca8..4e8892a75162 100644
+--- a/crates/core/archi/src/api/check_test.rs
++++ b/crates/core/archi/src/api/check_test.rs
+@@ -123,6 +123,7 @@ fn function(name: &str, params: Vec<ApiParam>, returns: ApiType) -> ApiSymbol {
+         type_only: false,
+         params,
+         returns,
++        throw: None,
+         is_async: false,
+         line: 1,
+         file: "src/lib.rs".to_owned(),
+@@ -160,6 +161,7 @@ fn type_symbol(name: &str, kind: ApiSymbolKind) -> ApiSymbol {
+         type_only: false,
+         params: Vec::new(),
+         returns: ApiType::Unknown("()".to_owned()),
++        throw: None,
+         is_async: false,
+         line: 1,
+         file: "src/lib.rs".to_owned(),
+diff --git a/crates/core/archi/src/api/common.json b/crates/core/archi/src/api/common.json
+index b44b4a8db3b3..0967ef424bce 100644
+--- a/crates/core/archi/src/api/common.json
++++ b/crates/core/archi/src/api/common.json
+@@ -1,8 +1 @@
+-{
+-  "Outcome": {
+-    "rust": "Result<{}, String>",
+-    "typescript": "{ ok: {} } | { err: string }",
+-    "degraded": "typescript",
+-    "note": "错误通道：Rust 走 std Result（不生成新类型）；TS 侧走 Promise reject，不在类型系统内，故记 degraded"
+-  }
+-}
++{}
+diff --git a/crates/core/archi/src/api/contract_test.rs b/crates/core/archi/src/api/contract_test.rs
+index d843c6dde015..4802e35297a1 100644
+--- a/crates/core/archi/src/api/contract_test.rs
++++ b/crates/core/archi/src/api/contract_test.rs
+@@ -2223,3 +2223,67 @@ fn verify_companions不把op_reexport键当已声明类型名() {
+         "同名本地类型仍照常撞伴生名（反证）：{message}"
+     );
+ }
++
++// ---------------------------------------------------------------------------
++// `ContractOp.signature` 透传 `throw`（AC-5 / AC-7）
++// ---------------------------------------------------------------------------
++
++/// 新增（AC-5 / AC-7）：`Contract::from_schema` 解包 `x-function` 时 `throw` 原样保留
++/// （`description` 仍被丢弃）；无 `throw` 的 op 无该键；`signature_of` 可消费（短形
++/// `result<T, E>`）；`verify_companions` 等零改动。
++#[test]
++fn ContractOp签名透传throw() {
++    use crate::api::extract::signature_of;
++
++    let contract = parse(
++        &mirrored_schema_text(
++            FQN,
++            "",
++            concat!(
++                r#""load": { "x-function": { "description": "读", "params": [], "#,
++                r#""returns": {"type": "integer"}, "throw": {"type": "string"} } }, "#,
++                r#""plain": { "x-function": { "params": [], "returns": {"type": "integer"} } }"#,
++            ),
++        ),
++        FQN,
++        FILE,
++    );
++
++    let load = contract
++        .ops
++        .iter()
++        .find(|op| op.id == "load")
++        .expect("op `load` 在案");
++    assert_eq!(
++        load.signature["throw"],
++        serde_json::json!({"type": "string"}),
++        "`throw` 原样保留在 `ContractOp.signature`：{:?}",
++        load.signature
++    );
++    assert!(
++        load.signature.get("description").is_none(),
++        "`description` 仍被丢弃：{:?}",
++        load.signature
++    );
++    assert_eq!(
++        signature_of(&load.signature),
++        "fn() -> result<int, String>",
++        "`signature_of` 可消费透传的 `throw`（短形 `result<T, E>`）"
++    );
++
++    let plain = contract
++        .ops
++        .iter()
++        .find(|op| op.id == "plain")
++        .expect("op `plain` 在案");
++    assert!(
++        plain.signature.get("throw").is_none(),
++        "无 `throw` 的 op 无该键：{:?}",
++        plain.signature
++    );
++    assert_eq!(
++        signature_of(&plain.signature),
++        "fn() -> int",
++        "无 `throw` 的 op 出原形"
++    );
++}
+diff --git a/crates/core/archi/src/api/emit/rust.rs b/crates/core/archi/src/api/emit/rust.rs
+index fd1de0804b6f..2f76afb7280d 100644
+--- a/crates/core/archi/src/api/emit/rust.rs
++++ b/crates/core/archi/src/api/emit/rust.rs
+@@ -603,7 +603,7 @@ fn struct_eq_able(definition: &Value, view: &DefsView<'_>) -> bool {
+ /// 看值、**具名结构体看字段**（`$ref` 跟随目标后落在这一臂：有字段的 `object`
+ /// 就是一个结构体，它的 `Eq` = 全部字段 `Eq`）；其余 `object`（零字段、内联对象与
+ /// `Value` 兜底）⇒ `false`；封闭枚举 ⇒ `true`；带负载 union ⇒ `false`；映射规则（`common.json`
+-/// 的 `Outcome` 一类）⇒ `false`（不假设映射后的 `Result` 实现 `Eq`）。不可解析的 `$ref` 与
++/// 的任一规则）⇒ `false`（不假设映射后的类型实现 `Eq`）。不可解析的 `$ref` 与
+ /// 环一律 `false`——推不出来只是不推，MUST NOT 报错、MUST NOT 死循环。
+ fn eq_able(schema: &Value, view: &DefsView<'_>, visiting: &mut Vec<String>) -> bool {
+     if let Some(reference) = schema.get("$ref").and_then(Value::as_str) {
+@@ -1018,7 +1018,14 @@ fn op_function_type(op: &ContractOp, common: &BTreeMap<String, CommonRule>) -> S
+         Some(schema) => value_type(schema, Position::Return, common),
+         None => "()".to_owned(),
+     };
+-    format!("fn({params}) -> {returns}")
++    // 错误通道两槽模板由渲染器原生硬编码（不经 `common.json`）：T 缺省 `()`；`E` 是值位
++    match op.signature.get("throw") {
++        Some(schema) => {
++            let error = value_type(schema, Position::Return, common);
++            format!("fn({params}) -> Result<{returns}, {error}>")
++        }
++        None => format!("fn({params}) -> {returns}"),
++    }
+ }
+ 
+ /// 操作签名 → 编译期见证行（引用 `pub type <F>` 伴生名）。
+@@ -1053,8 +1060,19 @@ fn param_list(function: &Value, common: &BTreeMap<String, CommonRule>) -> String
+ }
+ 
+ /// 方法签名尾段（`(<入参序列>) -> <返回>`；无返回即 `(<入参序列>)`）。
++///
++/// 带错误通道（`throw`）时出 `Result<T, E>`——此时 `returns == "()"` 的早退分支不折叠
++/// （`Result<(), E>` 是 `()` 之外的第二件事实，丢掉即静默丢错误面）。
+ fn method_signature(function: &Value, common: &BTreeMap<String, CommonRule>) -> String {
+     let params = param_list(function, common);
++    if let Some(throw) = function.get("throw") {
++        let returns = match function.get("returns") {
++            Some(schema) => value_type(schema, Position::Return, common),
++            None => "()".to_owned(),
++        };
++        let error = value_type(throw, Position::Return, common);
++        return format!("({params}) -> Result<{returns}, {error}>");
++    }
+     match function.get("returns") {
+         Some(schema) => {
+             let returns = value_type(schema, Position::Return, common);
+@@ -1085,7 +1103,8 @@ fn function_pointer(function: &Value, common: &BTreeMap<String, CommonRule>) ->
+ /// 映射规则查表（D54 ③ 的唯一查表面）：承载键经 [`protocol_key`] 求出，命中即取本
+ /// 语言槽位并把 `{}` 换成本 schema 的内容位类型；未命中 / 无内容位 ⇒ 交回普通
+ /// `type` 分派。**渲染器零 IO、五参：多一份只读解析表，形状面不扩**（规则表已进
+-/// [`ApiMeta`]，解析表只供 `$ref` 的 facet 递归）。
++/// [`ApiMeta`]，解析表只供 `$ref` 的 facet 递归）。规则表本期置空 ⇒ 空表恒 `None`（空转
++/// 保留）；错误通道的两槽模板已是渲染器原生硬编码，不经本表。
+ fn common_type(
+     schema: &Value,
+     position: Position,
+@@ -1109,7 +1128,7 @@ fn value_type(schema: &Value, position: Position, common: &BTreeMap<String, Comm
+         return ref_name(reference);
+     }
+     if let Some(mapped) = common_type(schema, position, common) {
+-        // 跨语言映射规则的唯一展开点（D54）：Rust 侧信封文本形来自 `common.json`
++        // 跨语言映射规则的唯一展开点（D54）：Rust 侧映射文本形来自 `common.json`
+         // 的 `rust` 槽位，MUST NOT 在此硬编码（改表即变产物）。
+         return mapped;
+     }
+diff --git a/crates/core/archi/src/api/emit/rust_test.rs b/crates/core/archi/src/api/emit/rust_test.rs
+index 3e7597e11bf9..8b8577b7132f 100644
+--- a/crates/core/archi/src/api/emit/rust_test.rs
++++ b/crates/core/archi/src/api/emit/rust_test.rs
+@@ -216,14 +216,14 @@ fn render的oneof为带负载enum() {
+     }
+ }
+ 
+-/// 正向（**D59 / AC-34 ②**）：`oneOf` 的三类**新增带负载**分支（协议键 / `array` / 带
++/// 正向（**D59 / AC-34 ②**）：`oneOf` 的三类**新增带负载**分支（nullable / `array` / 带
+ /// `additionalProperties` 的 `object`）各产带负载变体——此前落 `Variant{index}`；判据是
+ /// 「分支负载文本 == 同一 schema 在字段位的文本」（两路径同出 `value_type`，MUST NOT 二份
+ /// 标量表）。
+ #[test]
+ fn render的oneof三类分支均带负载() {
+     let cases: [(&str, &str); 3] = [
+-        ("协议键", r#"{"outcome": {"type": "string"}}"#),
++        ("nullable", r#"{"type": ["string", "null"]}"#),
+         ("array", r#"{"type": "array", "items": {"type": "string"}}"#),
+         (
+             "object+additionalProperties",
+@@ -480,17 +480,32 @@ fn render的容器类型位置分派() {
+     );
+ }
+ 
+-/// 正向（AC-5）：返回类型 `Outcome(T)` → `Result<T, String>`（std 类型，不生成新类型）。
++/// 修改（AC-6）：原「`Outcome` → `Result<T, String>`」夹具改写为 `throw` 两槽——op 的
++/// `returns` 与 `throw` 经 `op_function_type` 拼成 `fn(&str) -> Result<i64, String>`
++/// （见证行引用 `<F>` 伴生名）；无 `throw` 的 op 仍出原形 `-> i64`；MUST NOT 生成
++/// `pub struct Outcome`。
+ #[test]
+-fn render的outcome为result() {
++fn render的outcome为result改写为throw两槽() {
+     let text = render_source(&mirrored_schema_text(
+         FQN,
+         r#""Cache": {"type": "object", "properties": {}}"#,
+-        r#""load": { "x-function": {"params": [], "returns": {"outcome": {"type": "string"}}} }"#,
++        concat!(
++            r#""load": { "x-function": { "params": [{"name": "path", "schema": {"type": "string"}}], "#,
++            r#""returns": {"type": "integer"}, "throw": {"type": "string"} } }, "#,
++            r#""plain": { "x-function": { "params": [], "returns": {"type": "integer"} } }"#,
++        ),
+     ));
+     assert!(
+         text.contains("const _: Load = super::load;"),
+-        "Outcome → Result<T, String> 见证：\n{text}"
++        "见证行引用 `<F>` 伴生名：\n{text}"
++    );
++    assert!(
++        text.contains("pub type Load = fn(&str) -> Result<i64, String>;"),
++        "op 的 `throw` 两槽拼装（`E` 走返回位值映射）：\n{text}"
++    );
++    assert!(
++        text.contains("pub type Plain = fn() -> i64;"),
++        "无 `throw` 的 op 仍出原形：\n{text}"
+     );
+     assert!(
+         !text.contains("pub struct Outcome"),
+@@ -1554,10 +1569,9 @@ fn value_type零x_function分支() {
+ // 映射规则查表（D54 ③ / AC-32）：产物文本由资产驱动，非渲染器硬编码
+ // ---------------------------------------------------------------------------
+ 
+-/// 查表命中：`common_type` 从 `ApiMeta.common` 取本语言槽位并替换 `{}`（D54 ③）。
+-///
+-/// 判据力：改用**自造规则表**（与真实资产文本不同）后产物随之变化 ⇒ 证明产物来自表、
+-/// 不是渲染器里的硬编码串。
++/// 修改（AC-6）：注入自定义非空规则表（`Outcome` → `Mapped<{}>`）后渲染 `throw` 两槽 ⇒
++/// 产物仍为原生硬编码 `Result<T, E>`（不随表变；两槽模板不经 `common.json`）；
++/// `common_type` 仍从 `meta.common` 派生，产品空表恒 `None`。
+ #[test]
+ fn common_type按表展开且随表变化() {
+     use std::collections::BTreeMap;
+@@ -1567,7 +1581,7 @@ fn common_type按表展开且随表变化() {
+     let source = op_schema(
+         FQN,
+         "load",
+-        r#"{"params": [], "returns": {"outcome": {"type": "string"}}}"#,
++        r#"{"params": [], "returns": {"type": "integer"}, "throw": {"type": "string"}}"#,
+     );
+     let (contract, schema) = prepare_local(&source);
+ 
+@@ -1585,16 +1599,22 @@ fn common_type按表展开且随表变化() {
+     meta.common = custom;
+     let text = render(&contract, &schema, &meta, &empty_target(), &no_schemas());
+     assert!(
+-        text.contains("Mapped<String>"),
+-        "产物经表展开（改表即变产物）：\n{text}"
++        text.contains("pub type Load = fn() -> Result<i64, String>;"),
++        "两槽模板原生硬编码（不随规则表变）：\n{text}"
++    );
++    assert!(
++        !text.contains("Mapped<"),
++        "注入的规则表 MUST NOT 渗进两槽模板：\n{text}"
+     );
+     assert!(
+-        !text.contains("Result<String, String>"),
+-        "资产被替换后 MUST NOT 残留原文本形：\n{text}"
++        crate::api::meta().common.is_empty(),
++        "`common_type` 仍从 `meta.common` 派生（产品空表恒 `None`）"
+     );
+ }
+ 
+-/// 查表未命中：空表 ⇒ 交回普通 `type` 分派（不 panic、不产出空洞包装）。
++/// 修改（AC-6）：`meta.common` 空表（产品态）渲染 `returns` / `throw` 的普通 schema ⇒ 走
++/// 普通 `type` 分派（`i64` / `String` / `Result<i64, String>`），不 panic、零空洞包装；
++/// `common_type` 查表位仍在（空表恒 `None`）。
+ #[test]
+ fn common_type空表回落普通分派() {
+     use std::collections::BTreeMap;
+@@ -1602,29 +1622,67 @@ fn common_type空表回落普通分派() {
+     let source = op_schema(
+         FQN,
+         "load",
+-        r#"{"params": [], "returns": {"outcome": {"type": "string"}}}"#,
++        r#"{"params": [], "returns": {"type": "integer"}, "throw": {"type": "string"}}"#,
+     );
+     let (contract, schema) = prepare_local(&source);
+     let mut meta = meta();
+     meta.common = BTreeMap::new();
+     let text = render(&contract, &schema, &meta, &empty_target(), &no_schemas());
++    assert!(
++        text.contains("pub type Load = fn() -> Result<i64, String>;"),
++        "空表 ⇒ 普通 type 分派 + 原生两槽：\n{text}"
++    );
+     assert!(
+         text.contains("const _: Load = super::load;"),
+-        "空表 ⇒ 回落普通 object 分派（不 panic）：\n{text}"
++        "见证行仍在（不 panic）：\n{text}"
++    );
++    assert!(
++        include_str!("rust.rs").contains("fn common_type"),
++        "`common_type` 查表单点在案（空表恒 `None`）"
+     );
+ }
+ 
+-/// 渲染器零硬编码：产品面不得再出现资产里的文本形（D54 ③ 的单点要求）。
++/// 修改（AC-6）：渲染器产品面自证——`emit/rust.rs` 代码面含原生两槽 `Result<` 拼装
++/// （`op_function_type` / `method_signature` 各一处）；零 `Outcome` / `result<` / 旧模板串
++/// `Result<{}, String>`；`common_type` 查表单点在案；`eq_able` doc 去 `Outcome` 指称。
+ #[test]
+ fn 渲染器产品面零硬编码映射串() {
+     let source = include_str!("rust.rs");
+-    // 只判产品面：doc 已按纪律改述，故整文件零命中即达标。
++    let code: Vec<&str> = source
++        .lines()
++        .filter(|line| !line.trim_start().starts_with("//"))
++        .collect();
++
+     assert_eq!(
+-        source.matches("Result<{}, String>").count(),
++        code.iter().filter(|line| line.contains("Result<")).count(),
++        2,
++        "两槽模板原生硬编码在两处（`op_function_type` / `method_signature`）"
++    );
++    for forbidden in ["Outcome", "result<", "Result<{}, String>"] {
++        assert_eq!(
++            code.iter().filter(|line| line.contains(forbidden)).count(),
++            0,
++            "渲染器产品面零 `{forbidden}` 残留"
++        );
++    }
++    assert_eq!(
++        source.matches("Outcome").count(),
+         0,
+-        "映射文本形只许在 `common.json`，渲染器零字面量"
++        "整文件（含 doc）零 `Outcome` 指称"
+     );
+     assert!(source.contains("fn common_type"), "查表单点在案（D54 ③）");
++
++    let eq_doc = source
++        .split_once("fn eq_able(schema: &Value")
++        .expect("`eq_able` 在案")
++        .0
++        .rsplit_once("\n\n")
++        .map(|(_, doc)| doc.to_owned())
++        .unwrap_or_default();
++    assert!(
++        eq_doc.contains("映射规则") && !eq_doc.contains("Outcome"),
++        "`eq_able` doc 去 `Outcome` 指称：\n{eq_doc}"
++    );
+ }
+ 
+ // ---------------------------------------------------------------------------
+@@ -1881,7 +1939,7 @@ fn render的oneof纯null分支仍落占位变体() {
+ #[test]
+ fn render的oneof兜底与负载分支零回归() {
+     let text = render_types(
+-        r##"{"Choice": {"oneOf": [{"type": "object"}, {"type": "array", "items": {"type": "string"}}, {"outcome": {"type": "string"}}]}}"##,
++        r##"{"Choice": {"oneOf": [{"type": "object"}, {"type": "array", "items": {"type": "string"}}, {"type": ["string", "null"]}]}}"##,
+     );
+     assert!(
+         text.contains("    Variant0,"),
+@@ -1892,12 +1950,12 @@ fn render的oneof兜底与负载分支零回归() {
+         "数组分支带负载（归一后的变体名 + 负载）：\n{text}"
+     );
+     assert!(
+-        text.contains("    ResultStringStringResult<String, String>(Result<String, String>),"),
+-        "映射规则分支带负载（查表展开）：\n{text}"
++        text.contains("    OptionStringOption<String>(Option<String>),"),
++        "可空分支带负载（值位 nullable 归一）：\n{text}"
+     );
+     assert!(
+         !text.contains("serde_json::Value"),
+-        "两分支均带负载，兜底文本零出现：\n{text}"
++        "三分支均带负载，兜底文本零出现：\n{text}"
+     );
+ }
+ 
+@@ -3668,7 +3726,8 @@ fn render的五形态facet逐项相等() {
+ }
+ 
+ /// 异常（AC-9）：含 `number` 字段（`f64`）⇒ 无 `Eq`；含 `x-function` 字段 ⇒ 无 `Eq` 且零
+-/// wire 面；字段走映射规则（`common.json` 的 `Outcome`）⇒ 无 `Eq`；`$ref` 不可解析 ⇒ 无
++/// wire 面；无 `type` 的表外键字段（规则表空 ⇒ `common_type` 恒 `None`）⇒ 无 `Eq`；
++/// `$ref` 不可解析 ⇒ 无
+ /// `Eq`（保守、零 `Err`）。
+ #[test]
+ fn render的facet保守不推eq() {
+@@ -3684,7 +3743,7 @@ fn render的facet保守不推eq() {
+             "#[derive(Debug, Clone, PartialEq)]",
+         ),
+         (
+-            "映射规则字段（Outcome）",
++            "无 type 的表外键字段（空表 common_type 恒 None）",
+             r#"{"T": {"type": "object", "properties": {"f": {"outcome": {"type": "string"}}}}}"#,
+             "#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]",
+         ),
+@@ -4540,3 +4599,94 @@ fn 契约面渲染目标与类型位置条目零增删() {
+         );
+     }
+ }
++
++/// 新增（AC-6）：三处拼装点各读 `throw`——`op_function_type`（模块 op）→
++/// `fn(&str) -> Result<i64, String>`、`method_signature`（`x-class` 实例方法 / `x-static`）
++/// → `fn m(&self) -> Result<i64, String>` / `fn open() -> Result<i64, String>`、
++/// `function_pointer`（`$defs.Hooks.properties.cb` 的 `x-function`）→
++/// `pub cb: fn() -> Result<i64, String>,`。
++#[test]
++fn render的throw两槽三处() {
++    let text = render_source(&mirrored_schema_text(
++        FQN,
++        concat!(
++            r#""T": { "type": "object", "x-class": true, "properties": { "m": { "x-function": { "#,
++            r#""params": [], "returns": {"type": "integer"}, "throw": {"type": "string"} } } }, "#,
++            r#""x-static": { "open": { "x-function": { "params": [], "#,
++            r#""returns": {"type": "integer"}, "throw": {"type": "string"} } } } },"#,
++            r#""Hooks": { "type": "object", "properties": { "cb": { "x-function": { "#,
++            r#""params": [], "returns": {"type": "integer"}, "throw": {"type": "string"} } } } }"#,
++        ),
++        concat!(
++            r#""load": { "x-function": { "params": [{"name": "path", "schema": {"type": "string"}}], "#,
++            r#""returns": {"type": "integer"}, "throw": {"type": "string"} } }"#,
++        ),
++    ));
++
++    assert!(
++        text.contains("pub type Load = fn(&str) -> Result<i64, String>;"),
++        "`op_function_type`（模块 op）读 `throw`：\n{text}"
++    );
++    assert!(
++        text.contains("fn m(&self) -> Result<i64, String>;"),
++        "`method_signature`（x-class 实例方法）读 `throw`：\n{text}"
++    );
++    assert!(
++        text.contains("fn open() -> Result<i64, String>;"),
++        "`method_signature`（x-static）读 `throw`：\n{text}"
++    );
++    assert!(
++        text.contains("pub cb: fn() -> Result<i64, String>,"),
++        "`function_pointer`（`x-function` 字段）读 `throw`：\n{text}"
++    );
++    assert!(!text.contains("Outcome"), "产物零 `Outcome` 指称：\n{text}");
++}
++
++/// 边界（AC-6）：仅 `throw`（无 `returns`）⇒ `T` 缺省 `()`——module op 出
++/// `Result<(), E>`；`method_signature` 不折叠 `(params)` 早退分支；`function_pointer`
++/// 同样带两槽；`E` 为容器 / `$ref` / nullable 时文本逐项正确。
++#[test]
++fn render的throw缺省返回兜底() {
++    let text = render_source(&mirrored_schema_text(
++        FQN,
++        concat!(
++            r#""T": { "type": "object", "x-class": true, "x-static": { "open": { "x-function": { "#,
++            r#""params": [], "throw": {"type": "string"} } } } },"#,
++            r#""Hooks": { "type": "object", "properties": { "cb": { "x-function": { "#,
++            r#""params": [], "throw": {"type": "string"} } } } }"#,
++        ),
++        concat!(
++            r#""bare": { "x-function": { "params": [], "throw": {"type": "string"} } },"#,
++            r#""listy": { "x-function": { "params": [], "#,
++            r#""throw": {"type": "array", "items": {"type": "string"}} } },"#,
++            r##""referenced": { "x-function": { "params": [], "throw": {"$ref": "#/$defs/Err"} } },"##,
++            r#""nullable": { "x-function": { "params": [], "#,
++            r#""throw": {"type": ["string", "null"]} } }"#,
++        ),
++    ));
++
++    assert!(
++        text.contains("pub type Bare = fn() -> Result<(), String>;"),
++        "仅 `throw` 的模块 op ⇒ `Result<(), String>`：\n{text}"
++    );
++    assert!(
++        text.contains("pub type Listy = fn() -> Result<(), Vec<String>>;"),
++        "`E` 为容器 ⇒ `Vec<String>`：\n{text}"
++    );
++    assert!(
++        text.contains("pub type Referenced = fn() -> Result<(), Err>;"),
++        "`E` 为 `$ref` ⇒ 裸名 `Err`：\n{text}"
++    );
++    assert!(
++        text.contains("pub type Nullable = fn() -> Result<(), Option<String>>;"),
++        "`E` 可空 ⇒ `Option<String>`：\n{text}"
++    );
++    assert!(
++        text.contains("fn open() -> Result<(), String>;"),
++        "`method_signature` 的 `returns == \"()\"` 早退分支在 `throw` 存在时不折叠：\n{text}"
++    );
++    assert!(
++        text.contains("pub cb: fn() -> Result<(), String>,"),
++        "`function_pointer` 同兜底：\n{text}"
++    );
++}
+diff --git a/crates/core/archi/src/api/emit/ts.rs b/crates/core/archi/src/api/emit/ts.rs
+index 0de97397f1ea..dc2ed6203e42 100644
+--- a/crates/core/archi/src/api/emit/ts.rs
++++ b/crates/core/archi/src/api/emit/ts.rs
+@@ -478,23 +478,35 @@ fn parameter_list(function: &Value, scope: &Scope<'_>) -> String {
+         .unwrap_or_default()
+ }
+ 
+-/// 返回位文本（`returns` 缺省即 `void`；`async` → `Promise<R>`）——**返回位拼装的唯一单点**。
++/// 返回位文本（`returns` 缺省即 `void`；`async` → `Promise<R>`；带错误通道 →
++/// `{ ok: T } | { err: E }`）——**返回位拼装的唯一单点**。
++///
++/// 错误通道的两槽模板由渲染器原生硬编码（不经 `common.json`），`T` 缺省 `void`；`async`
++/// 的外层 `Promise<…>` 规约不变（错误面在 Promise reject 里，类型系统内只答信封）。
+ fn return_text(function: &Value, scope: &Scope<'_>) -> String {
+     let returns = match function.get("returns") {
+         Some(schema) => value_type(schema, Position::Return, scope),
+         None => "void".to_owned(),
+     };
++    let text = match function.get("throw") {
++        Some(schema) => {
++            let error = value_type(schema, Position::Return, scope);
++            format!("{{ ok: {returns} }} | {{ err: {error} }}")
++        }
++        None => returns,
++    };
+     // 异步函数：错误通道走 Promise reject（不在类型系统内 → 记 degraded）
+     if function.get("async").and_then(Value::as_bool) == Some(true) {
+-        return format!("Promise<{returns}>");
++        return format!("Promise<{text}>");
+     }
+-    returns
++    text
+ }
+ 
+ /// 映射规则查表（D54 ③ 的唯一查表面）：承载键经 [`protocol_key`] 求出，命中即取
+ /// 本语言槽位并把 `{}` 换成本 schema 的内容位类型；未命中 / 无内容位 ⇒ 交回普通
+ /// `type` 分派。**渲染器零 IO、五参：多一份只读解析表，形状面不扩**（规则表已进
+-/// [`ApiMeta`]；解析表 TS 侧结构上不用）。
++/// [`ApiMeta`]；解析表 TS 侧结构上不用）。规则表本期置空 ⇒ 空表恒 `None`（空转保留）；
++/// 错误通道的两槽模板已是渲染器原生硬编码，不经本表。
+ fn common_type(schema: &Value, position: Position, scope: &Scope<'_>) -> Option<String> {
+     for (name, rule) in scope.common {
+         let key = protocol_key(name);
+@@ -531,7 +543,7 @@ fn value_type(schema: &Value, position: Position, scope: &Scope<'_>) -> String {
+         return name;
+     }
+     if let Some(mapped) = common_type(schema, position, scope) {
+-        // 跨语言映射规则的唯一展开点（D54）：TS 侧信封文本形来自 `common.json`
++        // 跨语言映射规则的唯一展开点（D54）：TS 侧映射文本形来自 `common.json`
+         // 的 `typescript` 槽位，MUST NOT 在此硬编码（改表即变产物）。
+         return mapped;
+     }
+diff --git a/crates/core/archi/src/api/emit/ts_test.rs b/crates/core/archi/src/api/emit/ts_test.rs
+index dcbf65de389f..5c95b5f57c30 100644
+--- a/crates/core/archi/src/api/emit/ts_test.rs
++++ b/crates/core/archi/src/api/emit/ts_test.rs
+@@ -764,6 +764,9 @@ fn render的容器类型映射() {
+     );
+ }
+ 
++/// 修改（AC-6）：原「可选参数 + `outcome` 信封」夹具改写为 `throw` 两槽——`optional`
++/// 参数的 `| null` 断言保留；op 带 `throw` ⇒ `{ ok: T } | { err: E }`；仅 `throw` 时 `T`
++/// 缺省 `void`；`async: true` + `throw` ⇒ 外层 `Promise<…>` 既有规则保持。
+ #[test]
+ fn render的可选参数与outcome信封() {
+     let optional = render_source(&op_schema(
+@@ -776,14 +779,35 @@ fn render的可选参数与outcome信封() {
+         "可选参数标 `| null`：\n{optional}"
+     );
+ 
+-    let outcome = render_source(&op_schema(
++    let two_slots = render_source(&op_schema(
+         FQN,
+         "load",
+-        r#"{"params": [], "returns": {"outcome": {"type": "string"}}}"#,
++        r#"{"params": [], "returns": {"type": "string"}, "throw": {"type": "string"}}"#,
+     ));
+     assert!(
+-        outcome.contains("export type Load = () => { ok: string } | { err: string };"),
+-        "Outcome 信封展开：\n{outcome}"
++        two_slots.contains("export type Load = () => { ok: string } | { err: string };"),
++        "`throw` 两槽原生拼装：\n{two_slots}"
++    );
++
++    let void_ok = render_source(&op_schema(
++        FQN,
++        "load",
++        r#"{"params": [], "throw": {"type": "string"}}"#,
++    ));
++    assert!(
++        void_ok.contains("export type Load = () => { ok: void } | { err: string };"),
++        "仅 `throw`（无 `returns`）⇒ `T` 缺省 `void`：\n{void_ok}"
++    );
++
++    let asynchronous = render_source(&op_schema(
++        FQN,
++        "load",
++        r#"{"params": [], "returns": {"type": "string"}, "throw": {"type": "string"}, "async": true}"#,
++    ));
++    assert!(
++        asynchronous
++            .contains("export type Load = () => Promise<{ ok: string } | { err: string }>;"),
++        "`async` 外层 `Promise<…>` 规则保持：\n{asynchronous}"
+     );
+ }
+ 
+@@ -905,7 +929,7 @@ fn render的nullable分支数组与多元素() {
+ /// `unknown`），非 `required` 位 → `{field}?: null`（可选符号与纯 null 档各落一处）；
+ /// `$ref` / 映射规则判在 nullable 之前（判序与 `schema_type` 同序）。
+ #[test]
+-fn render的纯null档() {
++fn render的映射规则先于nullable改写() {
+     let required = render_types(&holder_types(r#"{"type": "null"}"#, true));
+     assert_eq!(
+         field_line(&required, "f").trim(),
+@@ -934,14 +958,14 @@ fn render的纯null档() {
+         "`$ref` 判在 nullable 之前：\n{ref_first}"
+     );
+ 
+-    let mapped_first = render_types(&holder_types(
+-        r#"{"outcome": {"type": "string"}, "type": "null"}"#,
++    let union_nullable = render_types(&holder_types(
++        r#"{"anyOf": [{"type": "string"}, {"type": "null"}]}"#,
+         true,
+     ));
+     assert_eq!(
+-        field_line(&mapped_first, "f").trim(),
+-        "f: { ok: string } | { err: string };",
+-        "映射规则判在 nullable 之前：\n{mapped_first}"
++        field_line(&union_nullable, "f").trim(),
++        "f: string | null;",
++        "union 分支的可空仍在值位正确展开（映射规则表空）：\n{union_nullable}"
+     );
+ }
+ 
+@@ -999,14 +1023,14 @@ fn render的数组元素位优先级() {
+ /// `((string | null)[])[]`。
+ #[test]
+ fn render的数组元素位映射规则与嵌套() {
+-    let mapped = render_types(&holder_types(
+-        r#"{"type": "array", "items": {"outcome": {"type": "string"}}}"#,
++    let referenced = render_types(&holder_types(
++        r##"{"type": "array", "items": {"$ref": "#/$defs/Row"}}"##,
+         true,
+     ));
+     assert_eq!(
+-        field_line(&mapped, "f").trim(),
+-        "f: ({ ok: string } | { err: string })[];",
+-        "映射规则 union 作元素位 → 整体加括号：\n{mapped}"
++        field_line(&referenced, "f").trim(),
++        "f: Row[];",
++        "元素位 `$ref` 直出（规则表空，映射规则分支已退役）：\n{referenced}"
+     );
+ 
+     let nested = render_types(&holder_types(
+@@ -2083,7 +2107,9 @@ fn 同一schema两侧形态收敛() {
+ // 映射规则查表（D54 ③ / AC-32）：产物文本由资产驱动，非渲染器硬编码
+ // ---------------------------------------------------------------------------
+ 
+-/// 查表命中（TS 槽位）：自造规则表后产物随之变化 ⇒ 证明文本来自表。
++/// 修改（AC-6）：注入自定义规则表（`Outcome` → `Mapped<{}>`）后渲染 `throw` 两槽 ⇒ 产物仍
++/// 为 `{ ok: T } | { err: E }`（不随表变；模板原生硬编码）；`common_type` 保留且产品空表
++/// 恒 `None`。
+ #[test]
+ fn common_type按表展开且随表变化() {
+     use std::collections::BTreeMap;
+@@ -2093,7 +2119,7 @@ fn common_type按表展开且随表变化() {
+     let source = op_schema(
+         FQN,
+         "load",
+-        r#"{"params": [], "returns": {"outcome": {"type": "string"}}}"#,
++        r#"{"params": [], "returns": {"type": "string"}, "throw": {"type": "string"}}"#,
+     );
+     let (contract, schema) = prepare_local(&source);
+ 
+@@ -2110,14 +2136,23 @@ fn common_type按表展开且随表变化() {
+     let mut meta = meta();
+     meta.common = custom;
+     let text = render(&contract, &schema, &meta, &empty_scope(), &no_schemas());
+-    assert!(text.contains("Mapped<string>"), "产物经表展开：\n{text}");
+     assert!(
+-        !text.contains("ok:"),
+-        "资产被替换后 MUST NOT 残留原文本形：\n{text}"
++        text.contains("export type Load = () => { ok: string } | { err: string };"),
++        "两槽模板原生硬编码（不随规则表变）：\n{text}"
++    );
++    assert!(
++        !text.contains("Mapped<"),
++        "注入的规则表 MUST NOT 渗进两槽模板：\n{text}"
++    );
++    assert!(
++        crate::api::meta().common.is_empty(),
++        "`common_type` 仍从 `meta.common` 派生（产品空表恒 `None`）"
+     );
+ }
+ 
+-/// 查表未命中：空表 ⇒ 回落 `Record<string, unknown>` 一类普通分派（不 panic）。
++/// 修改（AC-6）：`meta.common` 空表渲染普通 op / 字段 ⇒ 普通 `type` 分派
++/// （`Record<string, unknown>` 兜底、`$ref` 直出）；`throw` 两槽由原生硬编码产生；不 panic；
++/// `common_type` 单点在案。
+ #[test]
+ fn common_type空表回落普通分派() {
+     use std::collections::BTreeMap;
+@@ -2125,13 +2160,20 @@ fn common_type空表回落普通分派() {
+     let source = op_schema(
+         FQN,
+         "load",
+-        r#"{"params": [], "returns": {"outcome": {"type": "string"}}}"#,
++        r##"{"params": [], "returns": {"type": "object"}, "throw": {"$ref": "#/$defs/Err"}}"##,
+     );
+     let (contract, schema) = prepare_local(&source);
+     let mut meta = meta();
+     meta.common = BTreeMap::new();
+     let text = render(&contract, &schema, &meta, &empty_scope(), &no_schemas());
+-    assert!(!text.contains("ok:"), "空表不产出资产文本形：\n{text}");
++    assert!(
++        text.contains("export type Load = () => { ok: Record<string, unknown> } | { err: Err };"),
++        "空表 ⇒ 普通分派 + 原生两槽（不 panic）：\n{text}"
++    );
++    assert!(
++        include_str!("ts.rs").contains("fn common_type"),
++        "`common_type` 查表单点在案（空表恒 `None`）"
++    );
+ }
+ 
+ /// 边界（**D58 / AC-34 ①**）：「三字段只读一项」——`ts.rs` 内 `target.path` /
+@@ -2182,16 +2224,47 @@ fn 三字段只读一项() {
+     assert_ne!(directory, single, "来源入口是 specifier 的唯一输入");
+ }
+ 
+-/// 渲染器产品面零硬编码：资产里的 TS 文本形只许在 `common.json`。
++/// 修改（AC-6）：渲染器产品面自证——`emit/ts.rs` 代码面含原生两槽 `{ ok:` / `{ err:`
++/// 拼装（`return_text` 单点）；零 `Outcome` / 旧模板串 `{ ok: {} } | { err: string }`；
++/// `function_type` 经 `return_text`；`common_type` 查表单点在案。
+ #[test]
+ fn 渲染器产品面零硬编码映射串() {
+     let source = include_str!("ts.rs");
++    let code: Vec<&str> = source
++        .lines()
++        .filter(|line| !line.trim_start().starts_with("//"))
++        .collect();
++
++    assert_eq!(
++        code.iter().filter(|line| line.contains("{ ok:")).count(),
++        1,
++        "两槽模板原生硬编码在 `return_text` 一处"
++    );
++    for forbidden in ["Outcome", "{ ok: {} } | { err: string }"] {
++        assert_eq!(
++            code.iter().filter(|line| line.contains(forbidden)).count(),
++            0,
++            "渲染器产品面零 `{forbidden}` 残留"
++        );
++    }
+     assert_eq!(
+-        source.matches("{ ok: {} } | { err: string }").count(),
++        source.matches("Outcome").count(),
+         0,
+-        "映射文本形只许在 `common.json`，渲染器零字面量"
++        "整文件（含 doc）零 `Outcome` 指称"
+     );
+     assert!(source.contains("fn common_type"), "查表单点在案（D54 ③）");
++
++    let function_type = source
++        .split_once("fn function_type(function: &Value, scope: &Scope<'_>) -> String {")
++        .expect("`function_type` 在案")
++        .1
++        .split_once("\n}\n")
++        .expect("`function_type` 体收口")
++        .0;
++    assert!(
++        function_type.contains("return_text(function, scope)"),
++        "`function_type` 经 `return_text`（不做第二份拼装）：\n{function_type}"
++    );
+ }
+ 
+ // ---------------------------------------------------------------------------
+@@ -2747,27 +2820,27 @@ fn render值声明返回面() {
+     );
+ }
+ 
+-/// 边界（映射规则内容位 D-7）：`returns` 为 `{"outcome": {"type":"string"}}` ⇒ 经
+-/// `value_type(returns, Return)` 按 `common.json` 表展开；**整签名包装**只作用于 interface
+-/// 成员位——同一函数对象在 interface 成员位套包装、在值声明位只展开 `returns`。
++/// 修改（AC-6）：interface 成员位与 `x-static` 值声明位都读 `throw` 出两槽
++/// （`common_type(function, …)` 的整签名包装空转不影响）。
+ #[test]
+ fn render值声明不套整签名包装() {
+     let text = render_types(
+         r#"{"Store": {
+   "type": "object",
+   "x-class": true,
+-  "properties": {"load": {"x-function": {"outcome": {"type": "string"}}}},
+-  "x-static": {"load": {"x-function": {"outcome": {"type": "string"}}}}
++  "properties": {"load": {"x-function": {"params": [], "returns": {"type": "string"}, "throw": {"type": "string"}}}},
++  "x-static": {"load": {"x-function": {"params": [], "returns": {"type": "string"}, "throw": {"type": "string"}}}}
+ }}"#,
+     );
+     assert!(
+-        text.contains("  load: { ok: string } | { err: string };\n"),
+-        "interface 成员位套整签名包装：\n{text}"
++        text.contains("  load: () => { ok: string } | { err: string };\n"),
++        "interface 成员位（`function_type`）出两槽：\n{text}"
+     );
+     assert!(
+-        text.contains("  load (): void;\n"),
+-        "值声明位不套整签名包装（returns 缺省 ⇒ void）：\n{text}"
++        text.contains("  load (): { ok: string } | { err: string };\n"),
++        "值声明位（`return_text` 直出）同形：\n{text}"
+     );
++    assert!(!text.contains("outcome"), "产物零 `outcome` 指称：\n{text}");
+ }
+ 
+ /// 正向（方法成员形态）：`(input: string) => boolean`（整签名包装未命中）；零参零返回 ⇒
+@@ -3577,3 +3650,109 @@ fn render的ts容器分支源码锚() {
+         );
+     }
+ }
++
++/// 新增（AC-6）：两处读 `throw`——`return_text`（module op / `x-static`）与
++/// `function_type`（interface 成员 / 函数指针字段）均出 `{ ok: T } | { err: E }`；
++/// `E` 经 `value_type(throw, Return, scope)`（`$ref` / `string[]` / `string | null` 各一）；
++/// `function_type` 不做第二份拼装（经 `return_text`）。
++#[test]
++fn render的throw两处() {
++    // ① `return_text`：module op
++    let cases: [(&str, &str); 3] = [
++        (r##"{"$ref": "#/$defs/Err"}"##, "Err"),
++        (
++            r#"{"type": "array", "items": {"type": "string"}}"#,
++            "string[]",
++        ),
++        (r#"{"type": ["string", "null"]}"#, "string | null"),
++    ];
++    for (throw, expected) in cases {
++        let text = render_source(&op_schema(
++            FQN,
++            "load",
++            format!(r#"{{"params": [], "returns": {{"type": "string"}}, "throw": {throw}}}"#),
++        ));
++        assert!(
++            text.contains(&format!(
++                "export type Load = () => {{ ok: string }} | {{ err: {expected} }};"
++            )),
++            "`E` 走值位映射（期望 `{expected}`）：\n{text}"
++        );
++    }
++
++    // ② `return_text`：x-static 成员（值声明位直出）
++    let static_member = render_types(
++        r#"{"Store": {
++  "type": "object",
++  "x-class": true,
++  "properties": {"a": {"type": "string"}},
++  "x-static": {"load": {"x-function": {"params": [], "returns": {"type": "string"}, "throw": {"type": "string"}}}}
++}}"#,
++    );
++    assert!(
++        static_member.contains("  load (): { ok: string } | { err: string };\n"),
++        "`x-static` 经 `return_text` 出两槽：\n{static_member}"
++    );
++
++    // ③ `function_type`：class 方法成员与 interface 函数指针字段
++    let class_method = render_types(
++        r#"{"Runner": {"type": "object", "x-class": true, "properties": {"m": {"x-function": {"params": [], "returns": {"type": "string"}, "throw": {"type": "string"}}}}}}"#,
++    );
++    assert!(
++        class_method.contains("  m: () => { ok: string } | { err: string };\n"),
++        "class 方法成员经 `function_type` 出两槽（不另拼一份）：\n{class_method}"
++    );
++
++    let field_function = render_types(
++        r#"{"Hooks": {"type": "object", "properties": {"cb": {"x-function": {"params": [], "returns": {"type": "string"}, "throw": {"type": "string"}}}}}}"#,
++    );
++    assert!(
++        field_function.contains("  cb: () => { ok: string } | { err: string };\n"),
++        "interface 函数指针字段同形：\n{field_function}"
++    );
++}
++
++/// 边界（AC-6）：仅 `throw`（无 `returns`）⇒ `{ ok: void } | { err: E }`；`E` 为
++/// array / `$ref` / nullable 时文本逐项正确；`async: true` + 仅缺省返回 ⇒
++/// `Promise<{ ok: void } | { err: E }>`。
++#[test]
++fn render的throw缺省返回() {
++    let cases: [(&str, &str); 3] = [
++        (r#"{"type": "string"}"#, "string"),
++        (r##"{"$ref": "#/$defs/Err"}"##, "Err"),
++        (r#"{"type": ["string", "null"]}"#, "string | null"),
++    ];
++    for (throw, expected) in cases {
++        let text = render_source(&op_schema(
++            FQN,
++            "load",
++            format!(r#"{{"params": [], "throw": {throw}}}"#),
++        ));
++        assert!(
++            text.contains(&format!(
++                "export type Load = () => {{ ok: void }} | {{ err: {expected} }};"
++            )),
++            "仅 `throw` 的 op（`T` 缺省 `void`，`E` = `{expected}`）：\n{text}"
++        );
++
++        let asynchronous = render_source(&op_schema(
++            FQN,
++            "load",
++            format!(r#"{{"params": [], "throw": {throw}, "async": true}}"#),
++        ));
++        assert!(
++            asynchronous.contains(&format!(
++                "export type Load = () => Promise<{{ ok: void }} | {{ err: {expected} }}>;"
++            )),
++            "`async` + 仅缺省返回（`E` = `{expected}`）：\n{asynchronous}"
++        );
++    }
++
++    let method = render_types(
++        r#"{"Hooks": {"type": "object", "properties": {"cb": {"x-function": {"params": [], "throw": {"type": "string"}}}}}}"#,
++    );
++    assert!(
++        method.contains("  cb: () => { ok: void } | { err: string };\n"),
++        "`function_type` 的缺省返回同形：\n{method}"
++    );
++}
+diff --git a/crates/core/archi/src/api/extract/mod.rs b/crates/core/archi/src/api/extract/mod.rs
+index 7958f8f85454..a126b2cb018a 100644
+--- a/crates/core/archi/src/api/extract/mod.rs
++++ b/crates/core/archi/src/api/extract/mod.rs
+@@ -49,7 +49,7 @@ use super::paths::{self, Language};
+ /// 代码符号形态（封闭四值；构造器不单独成值——用 `is_constructor(name)` 判）。
+ #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+ pub enum ApiSymbolKind {
+-    /// 类型（`struct` / `interface` / `class`）
++    /// 类型（`struct` / `interface` / `class` / `type`）
+     Type,
+     /// trait / 形状承诺
+     Trait,
+@@ -78,8 +78,6 @@ pub enum ApiType {
+     Map(Box<ApiType>),
+     /// `Option<T>` / `T | null`
+     Optional(Box<ApiType>),
+-    /// `Result<T, String>` / `{ ok } | { err }`
+-    Outcome(Box<ApiType>),
+     /// 具名类型
+     Named(String),
+     /// 无法归类（原文保留）
+@@ -174,7 +172,7 @@ impl Visibility {
+ /// TS 由导出形态的 AST 判定：`export function` / `export const f = (…) => …` 是 `Value`，
+ /// `export interface` / `export type` 是 `Type`，class 与 enum 两者兼有；`export type {…}`
+ /// 的透传经 [`SymbolFace::type_only`] 取交集。Rust 由声明形态判定（函数 `Value`、
+-/// struct / enum `Both`、trait `Type`）——语言差异只在取数面，判据侧统一读本轴。
++/// struct / enum `Both`、trait / type 别名 `Type`）——语言差异只在取数面，判据侧统一读本轴。
+ #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+ pub enum SymbolFace {
+     /// 仅类型含义（`interface` / `type` / trait）
+@@ -221,8 +219,10 @@ pub struct ApiSymbol {
+     pub type_only: bool,
+     /// 参数清单（`Function` 才有）
+     pub params: Vec<ApiParam>,
+-    /// 返回类型（`Function` 才有意义）
++    /// 返回类型（`Function`）；类型别名（`kind = Type ∧ face = Type`）也复用本字段存别名 RHS——错误面已拆到 `throw`，本字段只答正常返回
+     pub returns: ApiType,
++    /// 错误通道（`Function` 才有意义；`x-constructor` 禁 `throw`）：失败面类型，与 `returns` 同值位；无错误面为 `null`
++    pub throw: Option<ApiType>,
+     /// 是否异步（`Function` 才有意义）
+     pub is_async: bool,
+     /// 定义所在行（1 起始）
+@@ -722,7 +722,7 @@ fn dedupe(symbols: Vec<ApiSymbol>) -> Vec<ApiSymbol> {
+ 
+ /// 归一签名（`fn(<类型序列>) -> <返回类型>`）：参数名 / 空白 / 多行排列不参与，故
+ /// 契约 `input: string` 与代码 `input: &str` 归一后一致。判据比对与 bootstrap 投影
+-/// 共用本函数（MUST NOT 各写一份）。
++/// 共用本函数（MUST NOT 各写一份）。带错误通道时出短形 `result<T, E>`。
+ pub fn normalize_signature(symbol: &ApiSymbol) -> String {
+     let params = symbol
+         .params
+@@ -730,17 +730,25 @@ pub fn normalize_signature(symbol: &ApiSymbol) -> String {
+         .map(|param| render(&param.ty))
+         .collect::<Vec<String>>()
+         .join(", ");
+-    format!("fn({params}) -> {}", render(&symbol.returns))
++    match &symbol.throw {
++        Some(throw) => format!(
++            "fn({params}) -> result<{}, {}>",
++            render(&symbol.returns),
++            render(throw)
++        ),
++        None => format!("fn({params}) -> {}", render(&symbol.returns)),
++    }
+ }
+ 
+ /// 契约侧归一签名（与 [`normalize_signature`] 同一短形词汇；判据的唯一契约侧写出点）。
+ ///
+-/// 入参是 `api-op` fence 原文：既接受裸形态（`params` / `returns` / `async` 三键），
++/// 入参是 `api-op` fence 原文：既接受裸形态（`params` / `returns` / `throw` / `async`），
+ /// 也接受 `{"x-function": …}` 包裹形态（装配后的 `properties` 值即该形态）。逐参数
+ /// `schema_type(param["schema"] 或 param, Position::Param)`，**`optional == true` 的参数
+ /// 包 [`ApiType::Optional`]**（漏该分支即「契约写可选参数、代码写 `Option<T>`」恒不等，
+-/// 属静默假阳）；返回位走 `Position::Return`。缺 `params` / `returns` 时按空序列 /
+-/// 空返回处理（与代码侧 `()` 的 [`ApiType::Unknown`] 留痕同形）。
++/// 属静默假阳）；返回位走 `Position::Return`，`throw` 同在返回位并折进短形
++/// `result<T, E>`。缺 `params` / `returns` 时按空序列 / 空返回处理（与代码侧 `()` 的
++/// [`ApiType::Unknown`] 留痕同形）。
+ pub fn signature_of(signature: &Value) -> String {
+     let function = signature.get("x-function").unwrap_or(signature);
+     let params = function
+@@ -768,7 +776,13 @@ pub fn signature_of(signature: &Value) -> String {
+         // 零返回的 `Unknown("()")` 同形命名，两侧都写 `()`）
+         None => "()".to_owned(),
+     };
+-    format!("fn({params}) -> {returns}")
++    match function.get("throw") {
++        Some(schema) => format!(
++            "fn({params}) -> result<{returns}, {}>",
++            render(&schema_type(schema, Position::Return))
++        ),
++        None => format!("fn({params}) -> {returns}"),
++    }
+ }
+ 
+ /// 可空形状识别的一次判定结果（[`nullable_breakdown`] 的产出）。
+@@ -848,10 +862,10 @@ pub(crate) fn nullable_breakdown(schema: &Value) -> Option<NullableBreakdown<'_>
+ /// `emit` 的射程）。判据与两侧渲染器一律经本函数取逻辑类型，MUST NOT 各写一份映射。
+ ///
+ /// 判序固定：`$ref` → [`ApiType::Named`]（`ref_name` 剥 `#/$defs/` 取末段，与代码侧
+-/// 具名类型同口径——契约「引用」与代码「裸名」归一成同一短形）；`outcome` 关键字 →
+-/// [`ApiType::Outcome`]；nullable 三分支 → [`ApiType::Optional`]；
+-/// 其余按 `type` 分派（`string` 按位置分流 `Str` / `OwnedString`，`array` 与对象型
+-/// `additionalProperties` 的内容位固定 [`Position::Field`]）。
++/// 具名类型同口径——契约「引用」与代码「裸名」归一成同一短形）；nullable 三分支 →
++/// [`ApiType::Optional`]；其余按 `type` 分派（`string` 按位置分流 `Str` /
++/// `OwnedString`，`array` 与对象型 `additionalProperties` 的内容位固定
++/// [`Position::Field`]）。
+ ///
+ /// nullable 一支的**形状识别**在 [`nullable_breakdown`]，本函数只消费其非空分支——渲染面
+ /// 同源取数，MUST NOT 保留「判据认得、渲染不认得」的不对称。
+@@ -859,9 +873,6 @@ pub fn schema_type(schema: &Value, position: Position) -> ApiType {
+     if let Some(reference) = schema.get("$ref").and_then(Value::as_str) {
+         return ApiType::Named(super::ref_name(reference));
+     }
+-    if let Some(outcome) = schema.get("outcome") {
+-        return ApiType::Outcome(Box::new(schema_type(outcome, position)));
+-    }
+     if let Some(inner) = nullable_inner(schema, position) {
+         return ApiType::Optional(Box::new(inner));
+     }
+@@ -926,7 +937,6 @@ fn render(ty: &ApiType) -> String {
+         ApiType::List(inner) => format!("list<{}>", render(inner)),
+         ApiType::Map(inner) => format!("dict<{}>", render(inner)),
+         ApiType::Optional(inner) => format!("optional<{}>", render(inner)),
+-        ApiType::Outcome(inner) => format!("result<{}>", render(inner)),
+         ApiType::Named(name) => name.clone(),
+         ApiType::Unknown(raw) => format!("?{raw}"),
+     }
+diff --git a/crates/core/archi/src/api/extract/mod_test.rs b/crates/core/archi/src/api/extract/mod_test.rs
+index 4b4a7ccd9784..444fc7dbda50 100644
+--- a/crates/core/archi/src/api/extract/mod_test.rs
++++ b/crates/core/archi/src/api/extract/mod_test.rs
+@@ -1,6 +1,6 @@
+ //! `api::extract`（取数器分派与签名归一）的单元测试：语言分派（Rust / TS / 未知
+ //! 语言 → 空 `Vec`）、`normalize_signature` 的归一语义（参数名 / 空白 / 多行 / 异步性
+-//! 不参与，参数顺序参与）、十一值 `ApiType` 的规范短形与封闭词汇 `Visibility` /
++//! 不参与，参数顺序参与）、十值 `ApiType` 的规范短形与封闭词汇 `Visibility` /
+ //! `ApiSymbolKind`，以及 `extract_element`（判据唯一取数面）的整元素抽取。
+ //!
+ //! 零 mock：真实 `extract::rust` / `extract::ts` 取数器（分派语义即被测对象，替身
+@@ -55,6 +55,7 @@ fn symbol(params: Vec<ApiParam>, returns: ApiType) -> ApiSymbol {
+         type_only: false,
+         params,
+         returns,
++        throw: None,
+         is_async: false,
+         line: 1,
+         file: "src/lib.rs".to_owned(),
+@@ -304,9 +305,9 @@ fn normalize_signature零参与未知返回() {
+     assert_eq!(normalize_signature(&empty), "fn() -> ?()", "零返回值可判");
+ }
+ 
+-/// 正向（Enum N+1）：十一值 `ApiType` 各归一出一个规范短形，且十一结果两两不等。
++/// 正向（Enum N+1）：十值 `ApiType` 各归一出一个规范短形，且十结果两两不等。
+ #[test]
+-fn normalize_signature全api_type十一值() {
++fn normalize_signature全api_type十值() {
+     let values = [
+         ApiType::Str,
+         ApiType::OwnedString,
+@@ -317,10 +318,9 @@ fn normalize_signature全api_type十一值() {
+         ApiType::Map(Box::new(ApiType::OwnedString)),
+         ApiType::Optional(Box::new(ApiType::Named("X".to_owned()))),
+         ApiType::Named("Y".to_owned()),
+-        ApiType::Outcome(Box::new(ApiType::Bool)),
+         ApiType::Unknown("$T".to_owned()),
+     ];
+-    assert_eq!(values.len(), 11, "ApiType 恰十一值");
++    assert_eq!(values.len(), 10, "ApiType 恰十值");
+ 
+     let rendered: Vec<String> = values
+         .iter()
+@@ -339,16 +339,15 @@ fn normalize_signature全api_type十一值() {
+             "fn() -> dict<String>".to_owned(),
+             "fn() -> optional<X>".to_owned(),
+             "fn() -> Y".to_owned(),
+-            "fn() -> result<bool>".to_owned(),
+             "fn() -> ?$T".to_owned(),
+         ],
+-        "十一值各出规范短形"
++        "十值各出规范短形"
+     );
+ 
+     let mut unique = rendered.clone();
+     unique.sort();
+     unique.dedup();
+-    assert_eq!(unique.len(), 11, "十一结果两两不等（值域封闭可辨）");
++    assert_eq!(unique.len(), 10, "十结果两两不等（值域封闭可辨）");
+ }
+ 
+ /// 边界（AC-5）：`is_async` 不参与归一（异步性由 `x-function` 的 `async` 键承载）。
+@@ -976,7 +975,7 @@ fn signature_of缺参缺返回() {
+ /// 边界（AC-21 单点源码自证）：`signature_of` 与 `normalize_signature` 都只经私有
+ /// `render` 写出短形；`check.rs` 内零语言短形字面量（MUST NOT 各拼一份）。
+ #[test]
+-fn signature_of与normalize_signature同短形() {
++fn normalize_signature与signature_of同短形含throw() {
+     let source = include_str!("mod.rs");
+     assert!(
+         source.contains("pub fn normalize_signature")
+@@ -1017,6 +1016,42 @@ fn signature_of与normalize_signature同短形() {
+         normalize_signature(&code),
+         "同一逻辑类型序列两侧逐字相等"
+     );
++
++    // 带 `throw` 的两侧同一短形（`result<T, E>`）
++    let mut with_throw = symbol(vec![param("a", ApiType::Str)], ApiType::Int);
++    with_throw.throw = Some(ApiType::OwnedString);
++    let contract_with_throw = json!({
++        "params": [{"name": "a", "schema": {"type": "string"}}],
++        "returns": {"type": "integer"},
++        "throw": {"type": "string"}
++    });
++    assert_eq!(
++        signature_of(&contract_with_throw),
++        "fn(str) -> result<int, String>",
++        "契约侧带 `throw` 出 `result<T, E>`"
++    );
++    assert_eq!(
++        signature_of(&contract_with_throw),
++        normalize_signature(&with_throw),
++        "带 `throw` 时两侧仍逐字相等"
++    );
++
++    // 无 `throw` 两侧均 `fn(str) -> int`
++    let plain = symbol(vec![param("a", ApiType::Str)], ApiType::Int);
++    let contract_plain = json!({
++        "params": [{"name": "a", "schema": {"type": "string"}}],
++        "returns": {"type": "integer"}
++    });
++    assert_eq!(
++        signature_of(&contract_plain),
++        "fn(str) -> int",
++        "无 `throw` 契约侧原形"
++    );
++    assert_eq!(
++        signature_of(&contract_plain),
++        normalize_signature(&plain),
++        "无 `throw` 两侧均原形"
++    );
+ }
+ 
+ /// 正向（AC-21 / D43）：`schema_type` 全类型分派——`string` 三位置、`integer` /
+@@ -1067,16 +1102,6 @@ fn schema_type全类型分派() {
+         ApiType::Map(Box::new(ApiType::Int)),
+         "对象型 additionalProperties → Map"
+     );
+-    assert_eq!(
+-        schema_type(&json!({"outcome": {"type": "string"}}), Position::Param),
+-        ApiType::Outcome(Box::new(ApiType::Str)),
+-        "outcome 信封 → Outcome（内容位沿用位置：入参位 string → Str）"
+-    );
+-    assert_eq!(
+-        schema_type(&json!({"outcome": {"type": "string"}}), Position::Return),
+-        ApiType::Outcome(Box::new(ApiType::OwnedString)),
+-        "outcome 信封的内容位随位置（返回位 → OwnedString）"
+-    );
+ }
+ 
+ /// 边界（AC-21 关键 / D43）：nullable 三分支全落 `Optional`；嵌套 nullable 保位置。
+@@ -1291,16 +1316,16 @@ fn render保持私有() {
+         "fn(str) -> ()",
+         "入参位短形经公开函数可观测"
+     );
+-    // `Optional` / `Outcome` 短形同源
++    // `Optional` 短形同源；错误通道走 `throw` 并进短形 `result<T, E>`
+     assert_eq!(
+         signature_of(&json!({"returns": {"type": ["integer", "null"]}})),
+         "fn() -> optional<int>",
+         "Optional 短形"
+     );
+     assert_eq!(
+-        signature_of(&json!({"returns": {"outcome": {"type": "boolean"}}})),
+-        "fn() -> result<bool>",
+-        "Outcome 短形"
++        signature_of(&json!({"returns": {"type": "boolean"}, "throw": {"type": "string"}})),
++        "fn() -> result<bool, String>",
++        "throw 短形"
+     );
+ }
+ 
+@@ -1323,6 +1348,33 @@ fn 短形词汇只在render一处() {
+         1,
+         "`match ty` 只在私有 `render` 内"
+     );
++
++    // `result<` 短形拼装只在 `normalize_signature` / `signature_of` 两处（剔注释行计数）
++    let source = include_str!("mod.rs");
++    let code_lines: Vec<&str> = source
++        .lines()
++        .filter(|line| !line.trim_start().starts_with("//"))
++        .collect();
++    let result_lines: Vec<&&str> = code_lines
++        .iter()
++        .filter(|line| line.contains("result<"))
++        .collect();
++    assert_eq!(
++        result_lines.len(),
++        2,
++        "`result<` 拼装点恰 2 处（`normalize_signature` / `signature_of`）：{result_lines:?}"
++    );
++    let render_body = source
++        .split_once("fn render(ty: &ApiType) -> String {")
++        .expect("`render` 定义在案")
++        .1
++        .split_once("\n}\n")
++        .expect("`render` 体收口")
++        .0;
++    assert!(
++        !render_body.contains("result<"),
++        "`render` 体内零 `result<` 拼装（错误通道不进短形词汇）：{render_body}"
++    );
+ }
+ 
+ // ---------------------------------------------------------------------------
+@@ -1374,10 +1426,10 @@ fn schema_type边界与异常片() {
+     );
+ }
+ 
+-/// 正向（**D43** 私有备案 / 经公开函数观测）：短形十一值各在场且两两可辨——`Named`
++/// 正向（**D43** 私有备案 / 经公开函数观测）：短形十值各在场且两两可辨——`Named`
+ /// 裸名与 `Unknown` 的 `?` 前缀**形态不同**（已知名 vs 显式留痕）。
+ #[test]
+-fn render短形十一值全可辨() {
++fn render短形十值全可辨() {
+     let cases = [
+         (ApiType::Str, "str"),
+         (ApiType::OwnedString, "String"),
+@@ -1387,11 +1439,10 @@ fn render短形十一值全可辨() {
+         (ApiType::List(Box::new(ApiType::Str)), "list<str>"),
+         (ApiType::Map(Box::new(ApiType::Int)), "dict<int>"),
+         (ApiType::Optional(Box::new(ApiType::Str)), "optional<str>"),
+-        (ApiType::Outcome(Box::new(ApiType::Bool)), "result<bool>"),
+         (ApiType::Named("Y".to_owned()), "Y"),
+         (ApiType::Unknown("$T".to_owned()), "?$T"),
+     ];
+-    assert_eq!(cases.len(), 11, "十一值封闭（`ApiType` 全值域）");
++    assert_eq!(cases.len(), 10, "十值封闭（`ApiType` 全值域）");
+ 
+     // 经 `normalize_signature` 逐值观测（不直调私有 `render`）
+     let mut rendered: Vec<String> = Vec::new();
+@@ -1407,7 +1458,7 @@ fn render短形十一值全可辨() {
+     let mut unique = rendered.clone();
+     unique.sort();
+     unique.dedup();
+-    assert_eq!(unique.len(), 11, "十一个短形两两不等（值域封闭可辨）");
++    assert_eq!(unique.len(), 10, "十个短形两两不等（值域封闭可辨）");
+ 
+     // `Named` 裸名与 `Unknown` 的 `?` 前缀形态不同（留痕 vs 已知名）
+     assert_eq!(
+@@ -1895,10 +1946,9 @@ fn schema_type的nullable三分支保位置语义() {
+     }
+ }
+ 
+-/// 异常（表驱动）：判序不变——`$ref` 先于 nullable（→ `Named(ref)`）、`outcome` 先于
+-/// nullable（→ `Outcome`）。
++/// 异常（表驱动）：判序不变——`$ref` 先于 nullable（→ `Named(ref)`）。
+ #[test]
+-fn schema_type判序ref与outcome先于nullable() {
++fn schema_type判序ref先于nullable() {
+     assert_eq!(
+         schema_type(
+             &json!({"$ref": "#/$defs/T", "type": ["string", "null"]}),
+@@ -1907,14 +1957,6 @@ fn schema_type判序ref与outcome先于nullable() {
+         ApiType::Named("T".to_owned()),
+         "`$ref` 判在 nullable 之前（具名类型，不包 Optional）"
+     );
+-    assert_eq!(
+-        schema_type(
+-            &json!({"outcome": {"type": "string"}, "type": ["string", "null"]}),
+-            Position::Return
+-        ),
+-        ApiType::Outcome(Box::new(ApiType::OwnedString)),
+-        "`outcome` 判在 nullable 之前（内容位沿用位置语义）"
+-    );
+ }
+ 
+ /// 边界（表驱动）：`{"type":"null"}` → `Optional(Unknown("null"))`；数组位可空 →
+@@ -3552,3 +3594,207 @@ fn 模块doc边界句在案() {
+         );
+     }
+ }
++
++// ---------------------------------------------------------------------------
++// 错误通道（`throw`）与 `ApiType` / `ApiSymbol` 字段面：C2 / DD16
++// ---------------------------------------------------------------------------
++
++/// 新增（AC-7）：带 `throw` 的符号归一成 `fn(params) -> result<T, E>`（`T` 走 `returns`、
++/// `E` 走 `throw`）；无 `throw` 仍是原形；`is_async` 不参与。
++#[test]
++fn normalize_signature的throw短形() {
++    let mut with_throw = symbol(vec![], ApiType::Int);
++    with_throw.throw = Some(ApiType::Str);
++    assert_eq!(
++        normalize_signature(&with_throw),
++        "fn() -> result<int, str>",
++        "带错误通道出 `result<T, E>` 短形"
++    );
++
++    let mut nested = symbol(
++        vec![param("a", ApiType::Str)],
++        ApiType::List(Box::new(ApiType::Str)),
++    );
++    nested.throw = Some(ApiType::Named("E".to_owned()));
++    assert_eq!(
++        normalize_signature(&nested),
++        "fn(str) -> result<list<str>, E>",
++        "参数与嵌套类型同形拼装"
++    );
++
++    let plain = symbol(vec![], ApiType::Int);
++    assert_eq!(
++        normalize_signature(&plain),
++        "fn() -> int",
++        "无 `throw` 时仍是原形"
++    );
++
++    let mut async_throw = symbol(vec![], ApiType::Bool);
++    async_throw.throw = Some(ApiType::OwnedString);
++    async_throw.is_async = true;
++    assert_eq!(
++        normalize_signature(&async_throw),
++        "fn() -> result<bool, String>",
++        "`is_async` 不参与带 `throw` 的短形"
++    );
++}
++
++/// 新增（AC-7）：契约侧 `signature_of` 读 `x-function.throw`——裸形态与 `x-function` 包裹
++/// 形态同形；缺 `returns` + 有 `throw` ⇒ `result<(), E>`；`$ref` 错误面归末段名；
++/// `optional` 参数与 `throw` 并存仍包 `optional<T>`。
++#[test]
++fn signature_of的throw读取() {
++    assert_eq!(
++        signature_of(&json!({
++            "params": [],
++            "returns": {"type": "integer"},
++            "throw": {"type": "string"}
++        })),
++        "fn() -> result<int, String>",
++        "裸形态读 `throw`"
++    );
++    assert_eq!(
++        signature_of(&json!({"x-function": {
++            "params": [],
++            "returns": {"type": "integer"},
++            "throw": {"type": "string"}
++        }})),
++        "fn() -> result<int, String>",
++        "`x-function` 包裹形态同形"
++    );
++    assert_eq!(
++        signature_of(&json!({"params": [], "throw": {"type": "string"}})),
++        "fn() -> result<(), String>",
++        "缺 `returns` + 有 `throw` ⇒ `T` 缺省 `()`"
++    );
++    assert_eq!(
++        signature_of(&json!({
++            "params": [],
++            "returns": {"type": "integer"},
++            "throw": {"$ref": "#/$defs/Err"}
++        })),
++        "fn() -> result<int, Err>",
++        "`$ref` 错误面归末段名"
++    );
++    assert_eq!(
++        signature_of(&json!({
++            "params": [{"name": "a", "schema": {"type": "string"}, "optional": true}],
++            "returns": {"type": "integer"},
++            "throw": {"type": "string"}
++        })),
++        "fn(optional<str>) -> result<int, String>",
++        "`optional: true` 参数与 `throw` 并存仍包 `optional<T>`"
++    );
++}
++
++/// 修改（AC-7 / AC-8）：`ApiType` 变体恰 10（无 `Outcome`）；`ApiSymbol` 字段面 12 项
++/// （`throw` 紧跟 `returns`）；`api/extract/mod.rs` 代码面零 `ApiType::Outcome` / `Outcome(`
++/// 残留；本文件 `ApiSymbol` 字面量恰 1 处（`symbol` 工厂）并已补 `throw: None`。
++#[test]
++fn ApiType十变体与ApiSymbol字段面() {
++    let source = include_str!("mod.rs");
++
++    // `ApiType` 变体恰 10
++    let enum_body = source
++        .split_once("pub enum ApiType {")
++        .expect("`ApiType` 定义在案")
++        .1
++        .split_once("\n}\n")
++        .expect("`ApiType` 体收口")
++        .0;
++    let variants: Vec<&str> = enum_body
++        .lines()
++        .map(str::trim)
++        .filter(|line| !line.is_empty() && !line.starts_with("///"))
++        .collect();
++    assert_eq!(
++        variants.len(),
++        10,
++        "`ApiType` 恰十变体（删 `Outcome`，11 → 10）：{variants:?}"
++    );
++    assert!(!enum_body.contains("Outcome"), "`ApiType` 体内零 `Outcome`");
++
++    // `ApiSymbol` 字段面 12 项，`throw` 紧跟 `returns`
++    let symbol_body = source
++        .split_once("pub struct ApiSymbol {")
++        .expect("`ApiSymbol` 定义在案")
++        .1
++        .split_once("\n}\n")
++        .expect("`ApiSymbol` 体收口")
++        .0;
++    let fields: Vec<&str> = symbol_body
++        .lines()
++        .map(str::trim)
++        .filter(|line| line.starts_with("pub "))
++        .collect();
++    assert_eq!(fields.len(), 12, "字段面恰 12 项：{fields:?}");
++    let returns_at = fields
++        .iter()
++        .position(|field| field.starts_with("pub returns:"))
++        .expect("`returns` 字段在案");
++    assert_eq!(
++        fields[returns_at + 1],
++        "pub throw: Option<ApiType>,",
++        "`throw` 紧跟 `returns`"
++    );
++
++    // 代码面零 `Outcome` 残留（剔注释行）
++    for line in source.lines().filter(|l| !l.trim_start().starts_with("//")) {
++        assert!(
++            !line.contains("ApiType::Outcome") && !line.contains("Outcome("),
++            "`api/extract/mod.rs` 代码面零 `Outcome` 残留：{line}"
++        );
++    }
++
++    // 本文件的 `ApiSymbol` 字面量恰 1 处（`symbol` 工厂）且已补 `throw: None`
++    let this = include_str!("mod_test.rs");
++    let literals = this
++        .lines()
++        .filter(|line| line.trim() == "ApiSymbol {")
++        .count();
++    assert_eq!(
++        literals, 1,
++        "本文件 `ApiSymbol` 字面量恰 1 处（`symbol` 工厂；测试侧不另造字面量）"
++    );
++    assert!(
++        this.contains("throw: None,"),
++        "`symbol` 工厂字面量同批补 `throw: None`（编译闭合）"
++    );
++}
++
++/// 修改（AC-7）：`schema_type` 的 `outcome` 分支退役——`outcome` 键不再被识别
++/// （无 `type` 键时落 `Unknown("")`；有 nullable 时由 nullable 分支接管；`$ref` 仍先），
++/// 源码代码面零 `schema.get("outcome")`。
++#[test]
++fn schema_type的outcome分支退役() {
++    assert_eq!(
++        schema_type(&json!({"outcome": {"type": "string"}}), Position::Return),
++        ApiType::Unknown(String::new()),
++        "`outcome` 键不再被识别 ⇒ 无 `type` 键落 `Unknown(\"\")`"
++    );
++    assert_eq!(
++        schema_type(
++            &json!({"outcome": {"type": "string"}, "type": ["string", "null"]}),
++            Position::Return
++        ),
++        ApiType::Optional(Box::new(ApiType::OwnedString)),
++        "nullable 分支接管（返回位 string → OwnedString）"
++    );
++    assert_eq!(
++        schema_type(
++            &json!({"outcome": {"type": "string"}, "$ref": "#/$defs/T"}),
++            Position::Return
++        ),
++        ApiType::Named("T".to_owned()),
++        "`$ref` 判在其余分支之前"
++    );
++
++    let source = include_str!("mod.rs");
++    assert!(
++        source
++            .lines()
++            .filter(|line| !line.trim_start().starts_with("//"))
++            .all(|line| !line.contains("schema.get(\"outcome\")")),
++        "`schema_type` 代码面零 `outcome` 分支"
++    );
++}
+diff --git a/crates/core/archi/src/api/extract/rust.rs b/crates/core/archi/src/api/extract/rust.rs
+index 3260ff6ee4a2..8a2b96b67721 100644
+--- a/crates/core/archi/src/api/extract/rust.rs
++++ b/crates/core/archi/src/api/extract/rust.rs
+@@ -6,8 +6,8 @@
+ //! 「代码导出集」的唯一取数面——一个 crate 的公开面散在 `lib.rs` 与它声明的各模块
+ //! 文件里，只看入口文件会把大部分操作判成缺失）。
+ //!
+-//! 抽取面：`pub struct` → 类型、`pub trait` → trait、`pub enum` → 枚举、自由 `pub fn`、
+-//! `impl` 内 `pub fn` 与 **trait body 内的方法** → 函数（`owner` = 接收类型名 / trait 名；
++//! 抽取面：`pub struct` → 类型、`pub trait` → trait、`pub enum` → 枚举、`pub type` → 类型（face = Type）、
++//! 自由 `pub fn`、`impl` 内 `pub fn` 与 **trait body 内的方法** → 函数（`owner` = 接收类型名 / trait 名；
+ //! trait impl 的方法没有 `pub` 限定词，按 `owner` = `self` 类型入表）。**构造器如实抽名、
+ //! 不过滤**（过滤只在判据与渲染侧经 `is_constructor`）。
+ //!
+@@ -1072,6 +1072,7 @@ fn walk_items(
+                     &item_struct.ident,
+                     item_struct.span(),
+                     ApiSymbolKind::Type,
++                    SymbolFace::Both,
+                     reachable,
+                     in_test,
+                     file,
+@@ -1081,12 +1082,33 @@ fn walk_items(
+                     mark_declared_pub(collected, index, module, &item_struct.vis, in_test);
+                 }
+             }
++            syn::Item::Type(item_type) => {
++                let index = push_type(
++                    &item_type.vis,
++                    &item_type.ident,
++                    item_type.span(),
++                    ApiSymbolKind::Type,
++                    SymbolFace::Type,
++                    reachable,
++                    in_test,
++                    file,
++                    &mut collected.symbols,
++                );
++                if let Some(index) = index {
++                    mark_declared_pub(collected, index, module, &item_type.vis, in_test);
++                    // 别名 RHS 复用 `returns`（不新增字段）
++                    if let Some(symbol) = collected.symbols.get_mut(index) {
++                        symbol.returns = convert_type(&item_type.ty);
++                    }
++                }
++            }
+             syn::Item::Trait(item_trait) => {
+                 let index = push_type(
+                     &item_trait.vis,
+                     &item_trait.ident,
+                     item_trait.span(),
+                     ApiSymbolKind::Trait,
++                    SymbolFace::Type,
+                     reachable,
+                     in_test,
+                     file,
+@@ -1103,6 +1125,7 @@ fn walk_items(
+                     &item_enum.ident,
+                     item_enum.span(),
+                     ApiSymbolKind::Enum,
++                    SymbolFace::Both,
+                     reachable,
+                     in_test,
+                     file,
+@@ -1401,6 +1424,7 @@ fn push_type(
+     ident: &syn::Ident,
+     span: Span,
+     kind: ApiSymbolKind,
++    face: SymbolFace,
+     reachable: bool,
+     in_test: bool,
+     file: &str,
+@@ -1411,14 +1435,11 @@ fn push_type(
+         name: ident.to_string(),
+         owner: None,
+         kind,
+-        face: match kind {
+-            ApiSymbolKind::Trait => SymbolFace::Type,
+-            ApiSymbolKind::Type | ApiSymbolKind::Enum => SymbolFace::Both,
+-            ApiSymbolKind::Function => SymbolFace::Value,
+-        },
++        face,
+         type_only: false,
+         params: Vec::new(),
+         returns: ApiType::Unknown("()".to_owned()),
++        throw: None,
+         is_async: false,
+         line: line_of(span),
+         file: file.to_owned(),
+@@ -1486,6 +1507,15 @@ fn function_symbol_with(
+             syn::FnArg::Receiver(_) => None,
+         })
+         .collect();
++    // 返回位的外层 `Result<A, B>` 拆成正常返回与错误通道；单参 `Result<T>` 不拆
++    // （整型落 `Named("Result")`，与非返回位同形）
++    let (returns, throw) = match &sig.output {
++        syn::ReturnType::Default => (ApiType::Unknown("()".to_owned()), None),
++        syn::ReturnType::Type(_, ty) => match result_parts(ty) {
++            Some((ok, error)) => (convert_type(ok), Some(convert_type(error))),
++            None => (convert_type(ty), None),
++        },
++    };
+     ApiSymbol {
+         name: sig.ident.to_string(),
+         owner: owner.map(str::to_owned),
+@@ -1493,10 +1523,8 @@ fn function_symbol_with(
+         face: SymbolFace::Value,
+         type_only: false,
+         params,
+-        returns: match &sig.output {
+-            syn::ReturnType::Default => ApiType::Unknown("()".to_owned()),
+-            syn::ReturnType::Type(_, ty) => convert_type(ty),
+-        },
++        returns,
++        throw,
+         is_async: sig.asyncness.is_some(),
+         line: line_of(span),
+         file: file.to_owned(),
+@@ -1596,7 +1624,6 @@ fn convert_type(ty: &syn::Type) -> ApiType {
+                 "Vec" => ApiType::List(Box::new(first_argument(segment))),
+                 "BTreeMap" | "HashMap" => ApiType::Map(Box::new(second_argument(segment))),
+                 "Option" => ApiType::Optional(Box::new(first_argument(segment))),
+-                "Result" => ApiType::Outcome(Box::new(first_argument(segment))),
+                 _ => ApiType::Named(name),
+             }
+         }
+@@ -1604,6 +1631,30 @@ fn convert_type(ty: &syn::Type) -> ApiType {
+     }
+ }
+ 
++/// 返回位的外层 `Result<A, B>` 的两个类型实参（`A` = 正常返回、`B` = 错误通道）。
++///
++/// 只认「末段 `Result` ∧ 类型实参 ≥ 2」：单参 `Result<T>` 与其余形态一律 `None`
++/// （返回位按常规 [`convert_type`] 落型——不静默丢错误面，也不伪造错误面）。
++fn result_parts(ty: &syn::Type) -> Option<(&syn::Type, &syn::Type)> {
++    let syn::Type::Path(path) = ty else {
++        return None;
++    };
++    let segment = path.path.segments.last()?;
++    if segment.ident != "Result" {
++        return None;
++    }
++    let syn::PathArguments::AngleBracketed(arguments) = &segment.arguments else {
++        return None;
++    };
++    let mut types = arguments.args.iter().filter_map(|argument| match argument {
++        syn::GenericArgument::Type(ty) => Some(ty),
++        _ => None,
++    });
++    let ok = types.next()?;
++    let error = types.next()?;
++    Some((ok, error))
++}
++
+ /// 泛型参数里第 1 个类型（不可判 → `Unknown`）。
+ fn first_argument(segment: &syn::PathSegment) -> ApiType {
+     let syn::PathArguments::AngleBracketed(arguments) = &segment.arguments else {
+@@ -1637,7 +1688,9 @@ fn second_argument(segment: &syn::PathSegment) -> ApiType {
+ 
+ /// 类型原文的近似串（`Unknown` 留痕用；不含换行与多余空白）。
+ ///
+-/// 只做可读留痕，MUST NOT 被当作签名解析面（归一比对走 [`ApiType`]）。
++/// 只做可读留痕，MUST NOT 被当作签名解析面（归一比对走 [`ApiType`]）。函数指针类型
++/// （`fn(<inputs>)[ -> <output>]`）出真签名；实参不求值（深一层的 `Option<u8>` 只留
++/// `Option`），是近似而非精确。
+ fn quote_like(ty: &syn::Type) -> String {
+     match ty {
+         syn::Type::Path(path) => path
+@@ -1658,6 +1711,19 @@ fn quote_like(ty: &syn::Type) -> String {
+             format!("({inner})")
+         }
+         syn::Type::Slice(slice) => format!("[{}]", quote_like(&slice.elem)),
++        syn::Type::BareFn(bare) => {
++            let inputs = bare
++                .inputs
++                .iter()
++                .map(|argument| quote_like(&argument.ty))
++                .collect::<Vec<String>>()
++                .join(", ");
++            let output = match &bare.output {
++                syn::ReturnType::Default => String::new(),
++                syn::ReturnType::Type(_, ty) => format!(" -> {}", quote_like(ty)),
++            };
++            format!("fn({inputs}){output}")
++        }
+         _ => "?".to_owned(),
+     }
+ }
+diff --git a/crates/core/archi/src/api/extract/rust_test.rs b/crates/core/archi/src/api/extract/rust_test.rs
+index e3fbb6341d90..6e87a22d8ed8 100644
+--- a/crates/core/archi/src/api/extract/rust_test.rs
++++ b/crates/core/archi/src/api/extract/rust_test.rs
+@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
+ 
+ use super::normalize_signature;
+ use super::rust::{extract_crate, extract_file};
+-use super::{ApiSymbol, ApiSymbolKind, ApiType, Visibility};
++use super::{ApiSymbol, ApiSymbolKind, ApiType, SymbolFace, Visibility};
+ 
+ // ---------------------------------------------------------------------------
+ // 真实临时目录（本 crate 无 dev-dependency，故用 std 自建）
+@@ -139,8 +139,13 @@ fn extract_file多行签名ast归一() {
+     );
+     assert_eq!(
+         symbol.returns,
+-        ApiType::Outcome(Box::new(ApiType::OwnedString)),
+-        "Result<String, String> → Outcome(OwnedString)"
++        ApiType::OwnedString,
++        "返回位 Result<String, String> 拆成正常返回 OwnedString"
++    );
++    assert_eq!(
++        symbol.throw,
++        Some(ApiType::OwnedString),
++        "返回位 Result 的第二实参进 throw"
+     );
+ 
+     // 「按行截取」反例：首行只有 `pub fn f(` 之前的内容，切成 0 个参数
+@@ -351,7 +356,7 @@ pub fn f_custom(v: Custom) {}
+         ("f_slice", ApiType::List(Box::new(ApiType::Int))),
+         ("f_vec", ApiType::List(Box::new(ApiType::OwnedString))),
+         ("f_opt", ApiType::Optional(Box::new(ApiType::Int))),
+-        ("f_result", ApiType::Outcome(Box::new(ApiType::Int))),
++        ("f_result", ApiType::Named("Result".to_owned())),
+         ("f_map", ApiType::Map(Box::new(ApiType::Int))),
+         ("f_custom", ApiType::Named("Custom".to_owned())),
+     ];
+@@ -359,6 +364,15 @@ pub fn f_custom(v: Custom) {}
+         let symbol = find(&symbols, name);
+         assert_eq!(symbol.params[0].ty, expected, "{name} 的入参映射");
+     }
++    // 非返回位的 `Result<…>` 不再拆错误面：全部函数的 `throw` 恒 `None`
++    assert!(
++        symbols.iter().all(|symbol| symbol.throw.is_none()),
++        "入参位的 `Result<…>` 不进 `throw`（错误通道只认返回位）：{:?}",
++        symbols
++            .iter()
++            .map(|symbol| (&symbol.name, &symbol.throw))
++            .collect::<Vec<_>>()
++    );
+ }
+ 
+ /// 异常：`impl Trait` / 关联类型 / 元组 → `Unknown(原文)` 且原文非空（归一仍可比对）；
+@@ -382,6 +396,12 @@ pub fn f_boxed(input: Box<dyn std::fmt::Debug>) {}
+             other => panic!("{name} 应归 Unknown，实际：{other:?}"),
+         }
+     }
++    // BareFn 走真签名（不是旧占位 `?`）：`fn()` 的原文如实入 `Unknown`
++    assert_eq!(
++        find(&symbols, "f_never").params[0].ty,
++        ApiType::Unknown("fn()".to_owned()),
++        "`f_never(input: fn())` 的 Unknown 原文为 `fn()`（BareFn 真签名）"
++    );
+     // 已知近似：`Box<dyn Trait>` 与关联类型 `<T as Tr>::Item` 的 AST 路径末段分别是
+     // `Box` / `Item`，泛型实参与限定段不求值 → 归 `Named(末段)`，如实断言不虚构
+     for (name, expected) in [("f_boxed", "Box"), ("f_assoc", "Item")] {
+@@ -1646,7 +1666,7 @@ fn extract_crate与extract_file的file同源() {
+ /// （`push_type` / `function_symbol` 两处）——另 1 处是模块表条目的 `ModuleEntry.file`
+ /// （登记该模块的定义文件，非符号构造点）。
+ #[test]
+-fn file形参保持私有() {
++fn file形参保持私有与face形参() {
+     let source = include_str!("rust.rs");
+     for private in [
+         "pub fn walk_items",
+@@ -1674,6 +1694,31 @@ fn file形参保持私有() {
+         1,
+         "`function_symbol` 定义恰 1 处"
+     );
++
++    // `face` 形参：`push_type` 定义 1 处 + 调用点 4 处（Struct / Type / Trait / Enum 各一）
++    assert_eq!(
++        source.matches("fn push_type(").count(),
++        1,
++        "`push_type` 定义恰 1 处"
++    );
++    assert_eq!(
++        source.matches("push_type(").count(),
++        5,
++        "`push_type` 定义 1 处 + 调用点恰 4 处"
++    );
++    assert_eq!(
++        (
++            source.matches("SymbolFace::Both").count(),
++            source.matches("SymbolFace::Type").count()
++        ),
++        (2, 2),
++        "四调用点各传 face：Struct / Enum → Both，Trait / Type → Type"
++    );
++    assert_eq!(
++        source.matches("face: match kind").count(),
++        0,
++        "`push_type` 体内的 kind→face 映射已删（face 由调用点显式给）"
++    );
+ }
+ 
+ /// 正向（class 实现面）：trait impl 的方法没有 `pub`（Rust 不允许）——仍按
+@@ -2831,9 +2876,9 @@ fn declared_pub后提升区分pub与pub_crate() {
+     );
+ }
+ 
+-/// 边界（DD4）：`declared_pub` 五类入表点（struct / enum / trait / 自由 fn / inherent impl
+-/// 方法）后提升；trait impl 方法与 trait 自身方法不登记（由 trait 符号后提升 + owner 传播
+-/// 出线）；已是 `External` 的符号只升不降。
++/// 边界（DD4）：`declared_pub` 六类入表点（struct / type / enum / trait / 自由 fn /
++/// inherent impl 方法）后提升；trait impl 方法与 trait 自身方法不登记（由 trait 符号后提升 +
++/// owner 传播出线）；已是 `External` 的符号只升不降。
+ #[test]
+ fn declared_pub五类入表点与只升不降() {
+     let temp = TempDir::new("declared-pub-sites");
+@@ -2891,8 +2936,8 @@ fn declared_pub五类入表点与只升不降() {
+         source
+             .matches("mark_declared_pub(collected, index, module,")
+             .count(),
+-        5,
+-        "五类入表点各一处登记"
++        6,
++        "六类入表点各一处登记（struct / type / trait / enum / fn / inherent impl 方法）"
+     );
+     assert!(
+         source.contains("if trait_name.is_none() {"),
+@@ -4070,3 +4115,345 @@ fn 退役名在rust_rs源码面零命中() {
+         "glob 分支记完整 `stack` 段（不再只留末段名）：{glob_branch}"
+     );
+ }
++
++// ---------------------------------------------------------------------------
++// 类型别名（`pub type`）与错误通道（`throw`）：C1 / C2 / DD8
++// ---------------------------------------------------------------------------
++
++/// 正向（AC-1）：顶层 `pub type Count = u32;` 产一条类型符号（`kind = Type` /
++/// `face = Type` / `External` / `returns = Int` / `line` 指声明行）；同文件 `pub struct S;`
++/// 与 `pub type Alias = u8;` 共存时同 `kind` 两种 `face`（kind→face 非单射）。
++#[test]
++fn extract_file的type别名抽取() {
++    let source = "pub type Count = u32;\npub struct S;\npub type Alias = u8;\n";
++    let symbols = extract(source);
++    assert_eq!(symbols.len(), 3, "三条声明各一符号：{symbols:?}");
++
++    let count = find(&symbols, "Count");
++    assert_eq!(count.kind, ApiSymbolKind::Type, "`pub type` → 类型");
++    assert_eq!(count.face, SymbolFace::Type, "类型别名只有类型含义");
++    assert_eq!(
++        count.visibility,
++        Visibility::External,
++        "顶层 `pub` → External"
++    );
++    assert_eq!(count.returns, ApiType::Int, "别名 RHS 复用 `returns`");
++    assert_eq!(count.owner, None, "顶层别名无 owner");
++    assert!(count.params.is_empty(), "类型别名零参数");
++    assert_eq!(count.throw, None, "类型别名无错误通道");
++    assert!(!count.is_async, "类型别名非异步");
++    assert_eq!(
++        count.line,
++        line_at(source, "pub type Count"),
++        "行号指向声明行"
++    );
++    assert_eq!(count.file, "crates/x/src/lib.rs", "定义文件如实");
++
++    // 同 `kind = Type` 的两种 face（kind→face 非单射）
++    let struct_symbol = find(&symbols, "S");
++    assert_eq!(struct_symbol.kind, ApiSymbolKind::Type, "struct 同为 Type");
++    assert_eq!(struct_symbol.face, SymbolFace::Both, "struct 兼有值面");
++    let alias = find(&symbols, "Alias");
++    assert_eq!(alias.kind, ApiSymbolKind::Type, "别名同 kind");
++    assert_eq!(alias.face, SymbolFace::Type, "别名仍只 Type");
++    assert_eq!(alias.returns, ApiType::Int, "`u8` → Int");
++}
++
++/// 边界（AC-1）：`pub(crate) type` → `CrateOnly`；私有 `type` 不入集；
++/// `#[cfg(test)] mod` 内 → `TestOnly`；`pub(super)` / `pub(in crate::x)` 不入集（沿用既有
++/// restricted 语义）；`pub mod inner;` 内 → `External`，私有内联 `mod` 与私有文件 `mod` 内
++/// → `CrateOnly`。
++#[test]
++fn extract_file的type别名可见性四值() {
++    let source = concat!(
++        "pub(crate) type TCrate = u8;\n",
++        "type TPrivate = u8;\n",
++        "pub(super) type TSuper = u8;\n",
++        "pub(in crate::x) type TIn = u8;\n",
++        "mod hidden {\n    pub type H = u8;\n}\n",
++        "#[cfg(test)]\nmod tests {\n    pub type TTest = u8;\n}\n",
++    );
++    let symbols = extract(source);
++    assert_eq!(
++        find(&symbols, "TCrate").visibility,
++        Visibility::CrateOnly,
++        "`pub(crate) type` → CrateOnly"
++    );
++    assert_eq!(
++        find(&symbols, "TTest").visibility,
++        Visibility::TestOnly,
++        "`#[cfg(test)] mod` 内的 `pub type` → TestOnly"
++    );
++    assert_eq!(
++        find(&symbols, "H").visibility,
++        Visibility::CrateOnly,
++        "私有内联 `mod` 内的 `pub type` → CrateOnly"
++    );
++    for absent in ["TPrivate", "TSuper", "TIn"] {
++        assert!(
++            !symbols.iter().any(|symbol| symbol.name == absent),
++            "`{absent}` 不入符号集（私有 / restricted 沿用既有语义）：{:?}",
++            symbols.iter().map(|s| &s.name).collect::<Vec<_>>()
++        );
++    }
++
++    // 文件子模块：`pub mod inner;` → External
++    let public = TempDir::new("type-alias-pub-mod");
++    public.write("src/lib.rs", "pub mod inner;\n");
++    public.write("src/inner.rs", "pub type Alias = u8;\n");
++    let public_symbols = extract_crate(public.root(), "src/lib.rs", &[]);
++    assert_eq!(
++        find(&public_symbols, "Alias").visibility,
++        Visibility::External,
++        "`pub mod inner;` 内的 `pub type` 可达 → External"
++    );
++
++    // 对照：私有文件模块 `mod inner;`（无 `pub use` / glob 边）→ CrateOnly
++    let private = TempDir::new("type-alias-private-mod");
++    private.write("src/lib.rs", "mod inner;\n");
++    private.write("src/inner.rs", "pub type Alias = u8;\n");
++    let private_symbols = extract_crate(private.root(), "src/lib.rs", &[]);
++    assert_eq!(
++        find(&private_symbols, "Alias").visibility,
++        Visibility::CrateOnly,
++        "私有 `mod inner;` 内的 `pub type` 沿用既有可达性语义 → CrateOnly"
++    );
++}
++
++/// 正向（AC-1）：`pub use inner::Alias;`（Name 叶）→ 符号恰 1 条、原地升级为 `External`；
++/// `pub use inner::Alias as B;`（Rename 叶）→ `Alias` 与 `B` 两条在案（克隆），三条轴
++/// （`kind` / `face` / `returns`）保持。
++#[test]
++fn extract_crate的type别名重导出路径() {
++    // 夹具 B：Name 叶——原地升级，不克隆
++    let named = TempDir::new("type-alias-reexport-name");
++    named.write("src/lib.rs", "pub mod inner;\npub use inner::Alias;\n");
++    named.write("src/inner.rs", "pub type Alias = u8;\n");
++    let named_symbols = extract_crate(named.root(), "src/lib.rs", &[]);
++    assert_eq!(
++        named_symbols.len(),
++        1,
++        "Name 叶原地升级不克隆：{:?}",
++        named_symbols.iter().map(|s| &s.name).collect::<Vec<_>>()
++    );
++    let alias = find(&named_symbols, "Alias");
++    assert_eq!(alias.visibility, Visibility::External, "重导出后 External");
++    assert_eq!(alias.kind, ApiSymbolKind::Type, "kind 保持");
++    assert_eq!(alias.face, SymbolFace::Type, "face 保持");
++    assert_eq!(alias.returns, ApiType::Int, "`u8` → Int 保持");
++
++    // 夹具 C：Rename 叶——克隆出别名，两条在案
++    let renamed = TempDir::new("type-alias-reexport-rename");
++    renamed.write("src/lib.rs", "pub mod inner;\npub use inner::Alias as B;\n");
++    renamed.write("src/inner.rs", "pub type Alias = u8;\n");
++    let renamed_symbols = extract_crate(renamed.root(), "src/lib.rs", &[]);
++    let mut names: Vec<&str> = renamed_symbols
++        .iter()
++        .map(|symbol| symbol.name.as_str())
++        .collect();
++    names.sort_unstable();
++    assert_eq!(names, ["Alias", "B"], "Rename 叶 ⇒ 两条在案：{names:?}");
++    for name in ["Alias", "B"] {
++        let symbol = find(&renamed_symbols, name);
++        assert_eq!(symbol.kind, ApiSymbolKind::Type, "{name} 的 kind");
++        assert_eq!(symbol.face, SymbolFace::Type, "{name} 的 face");
++        assert_eq!(symbol.returns, ApiType::Int, "{name} 的 RHS 保持");
++    }
++}
++
++/// 正向（AC-1）：`#[path = "lib.i.rs"] mod api_gen; pub use api_gen::*;` 中的
++/// `pub type IsIdentifier = fn(&str) -> bool;` 经 `mark_declared_pub` 提升为 `External`
++/// （BareFn RHS 原文进 `Unknown`），`file` 指生成物；源码自证 `mark_declared_pub` 在
++/// `Item::Type` 臂被调。
++#[test]
++fn extract_crate的type别名glob提升() {
++    let temp = TempDir::new("type-alias-glob");
++    temp.write(
++        CRATE_ENTRY,
++        "#[path = \"../../archi.i.rs\"]\nmod api_gen;\npub use api_gen::*;\n",
++    );
++    temp.write(
++        "crates/infra/archi.i.rs",
++        "pub type IsIdentifier = fn(&str) -> bool;\n",
++    );
++    let symbols = extract_crate(temp.root(), CRATE_ENTRY, &[]);
++    let alias = find(&symbols, "IsIdentifier");
++    assert_eq!(
++        alias.visibility,
++        Visibility::External,
++        "glob 边 + `mark_declared_pub` 后提升为 External（漏调即停在 CrateOnly）"
++    );
++    assert_eq!(alias.kind, ApiSymbolKind::Type, "kind = Type");
++    assert_eq!(alias.face, SymbolFace::Type, "face = Type");
++    assert_eq!(
++        alias.returns,
++        ApiType::Unknown("fn(&str) -> bool".to_owned()),
++        "`fn(&str) -> bool` 原文进 Unknown"
++    );
++    assert!(
++        alias.file.ends_with("archi.i.rs"),
++        "定义文件指生成物：{}",
++        alias.file
++    );
++
++    let source = include_str!("rust.rs");
++    assert!(
++        source.contains("mark_declared_pub(collected, index, module, &item_type.vis, in_test)"),
++        "`Item::Type` 臂必调 `mark_declared_pub`（否则 glob 提升失效）"
++    );
++}
++
++/// 边界（AC-1）：单文件源含 `pub type Count = u32;`（无 `mod`）→ `extract_crate` 与
++/// `extract_file` 的符号集逐字段相等（连 `throw` 一并）。
++#[test]
++fn extract_crate与extract_file的type别名同源() {
++    let source = "pub type Count = u32;\npub type Names = Vec<String>;\n";
++    let temp = TempDir::new("type-alias-same-source");
++    temp.write("src/lib.rs", source);
++    let from_crate = extract_crate(temp.root(), "src/lib.rs", &[]);
++    let from_file = extract_file("src/lib.rs", source, "x");
++    assert_eq!(
++        from_crate, from_file,
++        "单文件 crate（无 `mod`）的符号集逐字段相等：\n crate={from_crate:?}\n file={from_file:?}"
++    );
++    assert_eq!(from_crate.len(), 2, "两条类型别名各一符号");
++    assert!(
++        from_crate.iter().all(|symbol| symbol.throw.is_none()),
++        "类型别名的 `throw` 恒 `None`"
++    );
++}
++
++/// 修改（AC-2）：`quote_like` 的 BareFn 臂——函数指针类型出真签名（不再是 `?`），嵌套实参
++/// 不求值（`fn(&str) -> Option<u8>` 只留 `Option`），如实断言近似而非精确。
++#[test]
++fn extract_file的barefn原文() {
++    let source = concat!(
++        "pub type Pred = fn(&str) -> bool;\n",
++        "pub type Thunk = fn();\n",
++        "pub type Map = fn(&str) -> Option<u8>;\n",
++        "pub fn apply(cb: fn(&str) -> bool) {}\n",
++    );
++    let symbols = extract(source);
++    assert_eq!(
++        find(&symbols, "Pred").returns,
++        ApiType::Unknown("fn(&str) -> bool".to_owned()),
++        "带实参与返回的函数指针出真签名"
++    );
++    assert_eq!(
++        find(&symbols, "Thunk").returns,
++        ApiType::Unknown("fn()".to_owned()),
++        "无实参无返回的函数指针"
++    );
++    assert_eq!(
++        find(&symbols, "Map").returns,
++        ApiType::Unknown("fn(&str) -> Option".to_owned()),
++        "深一层实参不求值（近似如实断言）"
++    );
++    assert_eq!(
++        find(&symbols, "apply").params[0].ty,
++        ApiType::Unknown("fn(&str) -> bool".to_owned()),
++        "参数位的函数指针同形态（同一 `quote_like`）"
++    );
++}
++
++/// 正向（AC-7）：返回位外层 `Result<A, B>` 拆两槽——`returns = convert_type(A)`、
++/// `throw = Some(convert_type(B))`；参数面不受影响。
++#[test]
++fn extract_file的return位Result拆分() {
++    let source = concat!(
++        "pub fn run() -> Result<u32, String> {\n    Ok(0)\n}\n",
++        "pub fn listy() -> Result<Vec<u8>, String> {\n    Ok(Vec::new())\n}\n",
++        "pub fn named() -> Result<Config, Err> {\n    todo!()\n}\n",
++    );
++    let symbols = extract(source);
++
++    let run = find(&symbols, "run");
++    assert_eq!(run.returns, ApiType::Int, "正常返回 = 第一实参");
++    assert_eq!(
++        run.throw,
++        Some(ApiType::OwnedString),
++        "错误通道 = 第二实参（`String`）"
++    );
++    assert!(run.params.is_empty(), "零参不变");
++
++    let listy = find(&symbols, "listy");
++    assert_eq!(
++        listy.returns,
++        ApiType::List(Box::new(ApiType::Int)),
++        "`Vec<u8>` → List(Int)"
++    );
++    assert_eq!(listy.throw, Some(ApiType::OwnedString), "错误通道仍 String");
++
++    let named = find(&symbols, "named");
++    assert_eq!(
++        named.returns,
++        ApiType::Named("Config".to_owned()),
++        "具名正常返回"
++    );
++    assert_eq!(
++        named.throw,
++        Some(ApiType::Named("Err".to_owned())),
++        "具名错误通道"
++    );
++}
++
++/// 边界（AC-7 / Q2 / DD8）：单参 `Result<T>` 与裸 `Result` 一律不拆（整型落
++/// `Named("Result")`）；零返回值两槽分别为 `Unknown("()")` / `None`；非返回位
++/// `&Result<…>` 同样落 `Named("Result")`。
++#[test]
++fn extract_file的Result边界() {
++    let source = concat!(
++        "pub fn only() -> Result<u32> {\n    Ok(0)\n}\n",
++        "pub fn bare() -> Result {\n    todo!()\n}\n",
++        "pub fn empty() {}\n",
++        "pub fn take_ref(v: &Result<u32, String>) {}\n",
++    );
++    let symbols = extract(source);
++
++    let only = find(&symbols, "only");
++    assert_eq!(
++        only.returns,
++        ApiType::Named("Result".to_owned()),
++        "单参 `Result<u32>` 不拆"
++    );
++    assert_eq!(only.throw, None, "单参 Result 不伪造错误面");
++
++    let bare = find(&symbols, "bare");
++    assert_eq!(
++        bare.returns,
++        ApiType::Named("Result".to_owned()),
++        "裸 `Result` 不拆"
++    );
++    assert_eq!(bare.throw, None, "裸 `Result` 无错误面");
++
++    let empty = find(&symbols, "empty");
++    assert_eq!(
++        empty.returns,
++        ApiType::Unknown("()".to_owned()),
++        "`ReturnType::Default` → `Unknown(\"()\")`"
++    );
++    assert_eq!(empty.throw, None, "零返回无错误通道");
++
++    let take_ref = find(&symbols, "take_ref");
++    assert_eq!(
++        take_ref.params[0].ty,
++        ApiType::Named("Result".to_owned()),
++        "非返回位 `Result<…>` 落 Named(\"Result\")"
++    );
++    assert_eq!(take_ref.throw, None, "参数位不进错误通道");
++}
++
++/// 边界（AC-8）：`rust.rs` 模块头抽取面段补 `pub type → 类型（face = Type）`；
++/// `quote_like` 的 doc 补函数指针一句（近似口径如实写明）。
++#[test]
++fn rust侧源码doc抽取面口径() {
++    let source = include_str!("rust.rs");
++    assert!(
++        source.contains("`pub type` → 类型（face = Type）"),
++        "模块头抽取面段补类型别名一行"
++    );
++    assert!(
++        source.contains("函数指针类型") && source.contains("实参不求值"),
++        "`quote_like` 的 doc 写明 BareFn 真签名与实参不求值的近似口径"
++    );
++}
+diff --git a/crates/core/archi/src/api/extract/ts.rs b/crates/core/archi/src/api/extract/ts.rs
+index 41e49ccc858f..bd90d0d790c6 100644
+--- a/crates/core/archi/src/api/extract/ts.rs
++++ b/crates/core/archi/src/api/extract/ts.rs
+@@ -1064,6 +1064,7 @@ fn push_signature(
+         returns: return_type
+             .map(convert_annotation)
+             .unwrap_or_else(|| ApiType::Unknown(String::new())),
++        throw: None,
+         is_async,
+         line,
+         file: file.to_owned(),
+@@ -1125,6 +1126,7 @@ pub(crate) fn implicit_constructor(declaration: &TypeDecl, file: &str) -> ApiSym
+         type_only: false,
+         params: Vec::new(),
+         returns: ApiType::Unknown(String::new()),
++        throw: None,
+         is_async: false,
+         line: declaration.line,
+         file: file.to_owned(),
+@@ -1338,6 +1340,7 @@ fn push_type(
+         type_only: false,
+         params: Vec::new(),
+         returns: ApiType::Unknown(String::new()),
++        throw: None,
+         is_async: false,
+         line,
+         file: file.to_owned(),
+@@ -1390,7 +1393,7 @@ fn convert_type(ty: &TSType<'_>) -> ApiType {
+                     ApiType::List(Box::new(generic_argument(reference, 0)))
+                 }
+                 "Record" => ApiType::Map(Box::new(generic_argument(reference, 1))),
+-                "Promise" => ApiType::Outcome(Box::new(generic_argument(reference, 0))),
++                "Promise" => generic_argument(reference, 0),
+                 _ => ApiType::Named(name),
+             }
+         }
+diff --git a/crates/core/archi/src/api/extract/ts_test.rs b/crates/core/archi/src/api/extract/ts_test.rs
+index 5fdb5d1ccbee..dd3ccbaac607 100644
+--- a/crates/core/archi/src/api/extract/ts_test.rs
++++ b/crates/core/archi/src/api/extract/ts_test.rs
+@@ -378,8 +378,8 @@ fn extract_file的箭头函数为操作() {
+     assert!(g.is_async, "async 箭头如实");
+     assert_eq!(
+         g.returns,
+-        ApiType::Outcome(Box::new(ApiType::Str)),
+-        "返回类型如实"
++        ApiType::Str,
++        "Promise<string> → 内层 Str（异步由 is_async 记）"
+     );
+ 
+     let expression = extract("export const h = function inner() {};\n");
+@@ -716,7 +716,7 @@ fn apply_knip_report报文异常不panic() {
+ // 参数与返回类型
+ // ---------------------------------------------------------------------------
+ 
+-/// 正向（AC-5）：可选参数标 `optional`、类型逐项映射；`Promise<T>` 归 `Outcome`；异步
++/// 正向（AC-5）：可选参数标 `optional`、类型逐项映射；`Promise<T>` 归内层 `T`；异步
+ /// 组合可判。
+ #[test]
+ fn extract_file的参数与返回类型() {
+@@ -733,8 +733,21 @@ fn extract_file的参数与返回类型() {
+     assert!(symbol.is_async, "async 标记");
+     assert_eq!(
+         symbol.returns,
+-        ApiType::Outcome(Box::new(ApiType::Str)),
+-        "Promise<string> → Outcome(Str)"
++        ApiType::Str,
++        "Promise<string> → 内层 Str（异步由 is_async 记）"
++    );
++
++    // `Promise<void>` → 内层 `void` 不可归类 ⇒ `Unknown("")`，`is_async` 仍为真
++    let voided = extract(
++        "export async function v(): Promise<void> {}
++",
++    );
++    let voided_symbol = find(&voided, "v");
++    assert!(voided_symbol.is_async, "async 标记");
++    assert_eq!(
++        voided_symbol.returns,
++        ApiType::Unknown(String::new()),
++        "Promise<void> → Unknown(\"\")"
+     );
+ 
+     // 与 `extract::schema_type` 同一逻辑词汇（D43）：TS 侧不产 Rust 侧专有形（`OwnedString`
+@@ -1697,3 +1710,95 @@ fn exported_item五变体封闭且私有() {
+         "五变体封闭（MUST NOT 扩第六态）"
+     );
+ }
++
++// ---------------------------------------------------------------------------
++// `Promise<T>` 内层与 `throw` 字段：C2 / DD8
++// ---------------------------------------------------------------------------
++
++/// 边界（AC-7）：`Promise<T>` 直取内层 `T`——union 外层可空 → `Optional`；嵌套两层递归剥；
++/// `Record<K, V>` 在 `Promise` 内仍归 `Map`；无实参的 `Promise` 落 `Unknown("")`。
++#[test]
++fn extract_file的Promise边界() {
++    let source = r#"export async function nullable(): Promise<string> | null { return null; }
++export async function nested(): Promise<Promise<string>> { return ''; }
++export async function record(): Promise<Record<string, number>> { return {}; }
++export async function bare(): Promise { return; }
++"#;
++    let symbols = extract(source);
++
++    let nullable = find(&symbols, "nullable");
++    assert_eq!(
++        nullable.returns,
++        ApiType::Optional(Box::new(ApiType::Str)),
++        "`Promise<string> | null` 由 union 外层判可空"
++    );
++    assert!(nullable.is_async, "async 另记在 `is_async`");
++
++    assert_eq!(
++        find(&symbols, "nested").returns,
++        ApiType::Str,
++        "`Promise<Promise<string>>` 内层递归剥两层"
++    );
++    assert_eq!(
++        find(&symbols, "record").returns,
++        ApiType::Map(Box::new(ApiType::Float)),
++        "`Promise<Record<string, number>>` → Map(Float)"
++    );
++
++    let bare = find(&symbols, "bare");
++    assert_eq!(
++        bare.returns,
++        ApiType::Unknown(String::new()),
++        "无实参的 `Promise` 走 `generic_argument` 兜底 ⇒ `Unknown(\"\")`"
++    );
++    assert!(bare.is_async, "`Promise` 无实参时仍记 async");
++}
++
++/// 修改（AC-7）：TS 抽取面产出的每个符号 `throw` 恒 `None`（`Promise<T>` 只改 `returns`
++/// 与 `is_async` 两轴）；`ts.rs` 三处符号构造点各补 `throw: None` 且代码面零 `Outcome`；
++/// 本文件无 `ApiSymbol` 字面量（只经 `find` 读符号），零 `ApiType::Outcome` 引用。
++#[test]
++fn TS抽取符号的throw字段恒None() {
++    let source = r#"export async function f(): Promise<string> { return ''; }
++export function g(a: string): void {}
++export interface I { a: string; }
++export class C { m(): Promise<number> { return null as any; } }
++"#;
++    let symbols = extract(source);
++    assert!(!symbols.is_empty(), "夹具有符号产出");
++    assert!(
++        symbols.iter().all(|symbol| symbol.throw.is_none()),
++        "TS 抽取面不产错误通道：{:?}",
++        symbols
++            .iter()
++            .map(|symbol| (&symbol.name, &symbol.throw))
++            .collect::<Vec<_>>()
++    );
++
++    let f = find(&symbols, "f");
++    assert!(f.is_async, "`async` 记 `is_async`");
++    assert_eq!(f.returns, ApiType::Str, "`Promise<string>` 只改 `returns`");
++    assert_eq!(f.throw, None, "`Promise` 不再是错误面");
++
++    let ts = include_str!("ts.rs");
++    assert_eq!(
++        ts.matches("throw: None").count(),
++        3,
++        "三处符号构造点（函数签名 / 隐式构造器 / 类型）各补 `throw: None`"
++    );
++    assert_eq!(
++        ts.matches("Outcome").count(),
++        0,
++        "`ts.rs` 代码面零 `Outcome` 指称"
++    );
++
++    let this = include_str!("ts_test.rs");
++    let literals = this
++        .lines()
++        .filter(|line| line.trim() == "ApiSymbol {")
++        .count();
++    assert_eq!(
++        literals, 0,
++        "本文件无 `ApiSymbol` 字面量（只经 `find` 读符号，无须字面量补字段）"
++    );
++}
+diff --git a/crates/core/archi/src/api/mod.rs b/crates/core/archi/src/api/mod.rs
+index a217a657eae6..119b51916370 100644
+--- a/crates/core/archi/src/api/mod.rs
++++ b/crates/core/archi/src/api/mod.rs
+@@ -33,7 +33,7 @@ pub mod paths;
+ pub mod render;
+ pub mod schema;
+ 
+-use std::collections::BTreeMap;
++use std::collections::{BTreeMap, BTreeSet};
+ use std::fs;
+ use std::path::{Path, PathBuf};
+ 
+@@ -50,7 +50,7 @@ use crate::dto::{
+ // 出口面只留 `lib.rs` 的逐名 `pub use`（D60）：本文件只 `use` 自己消费的名字。
+ use contract::Contract;
+ use emit::{EmitTarget, ModuleRef};
+-use extract::{ApiSymbol, ApiSymbolKind, ApiType};
++use extract::{ApiSymbol, ApiSymbolKind, ApiType, SymbolFace};
+ 
+ /// 接口面错误面（封闭四值）：接口定义是判定的输入资产，资产坏了应「检查不执行、不产出
+ /// 半真报告」（[`crate::drift::check`] 把它映射进 `CheckError::Syntax` / `Config`，
+@@ -82,10 +82,7 @@ impl ApiError {
+ 
+ /// 跨语言映射规则的一条（`common.json` 解析后的内存形态）。
+ ///
+-/// 资产键 = **协议名字**（首期唯一键 `Outcome`，与 `ApiType::Outcome` 变体名、
+-/// `#/$defs/Outcome` 同形）；本类型的语言槽位是「协议在目标语言里就地展开成
+-/// 什么文本形」的唯一承载（D54 ① / D57 ①）。`degraded` / `note` 只作留痕，
+-/// 不驱动渲染。
++/// 资产键 = **协议名字**（与 `ApiType` 变体名同形）；本类型的语言槽位是「协议在目标语言里就地展开成什么文本形」的唯一承载（D54 ① / D57 ①）。规则表本期置空（`{}`；机制与查表位保留）——`degraded` / `note` 只作留痕，不驱动渲染。
+ #[derive(Debug, Clone, PartialEq, Eq)]
+ pub struct CommonRule {
+     /// Rust 侧文本形（含恰 ≥1 个 `{}` 内容位占位符）
+@@ -262,9 +259,9 @@ pub(crate) fn parse_common(source: &str) -> Result<BTreeMap<String, CommonRule>,
+ 
+ /// 协议名字 → `schema.json` 承载键的**换算单点**（D57 ②）。
+ ///
+-/// 资产键是协议名字（`Outcome`，与 `ApiType::Outcome` / `#/$defs/Outcome` 同形），
+-/// 而接口定义里的承载键是小写（`"outcome"`）。两侧渲染器 MUST 经本
+-/// 函数求承载键，MUST NOT 各写一份键变换；**资产键 MUST NOT 改成小写**。
++/// 资产键是协议名字（与 `ApiType` 变体名同形），而接口定义里的承载键是小写（经本函数
++/// 求出的那个）。两侧渲染器 MUST 经本函数求承载键，MUST NOT 各写一份键变换；
++/// **资产键 MUST NOT 改成小写**。
+ pub(crate) fn protocol_key(name: &str) -> String {
+     name.to_ascii_lowercase()
+ }
+@@ -638,7 +635,22 @@ const SCHEMA_WRITER_NOTICE: &str = "本文件是手写接口真相（不是生
+ /// **模块级只收自由符号**：`owner` 非空的符号属于其声明容器（class 成员 / impl 方法），
+ /// MUST NOT 被起草成模块级 op 或 `$defs` 类型——成员完整性归生成的 trait / interface 与
+ /// 编译器，冒充顶层会让草稿从第一笔就错。
++///
++/// **两步保「草稿可直接过写闸」**：① 伴生名过滤（丢类型保 op）——名字等于任一已起草 op
++/// 的伴生类型别名（`naming::function_alias`，与写闸同源）的非 Function 符号静默丢弃，
++/// 否则 `$defs.<F>` 与 op 伴生名相撞；② 类型条目走条目层小投影——Rust 类型别名的条目按
++/// [`entry_type`] 出（标量 / 容器 / 待剪枝注记都是条目层合法形状），其余仍落
++/// `{"type": "object", "description": ""}`。
+ fn schema_draft(fqn: &str, symbols: &[ApiSymbol]) -> String {
++    // 伴生名名单在体内现算（签名不变）：`naming::function_alias` 与写闸 `verify_companions`
++    // 同源，MUST NOT 在此手写 pascal
++    let companions: BTreeSet<String> = symbols
++        .iter()
++        .filter(|symbol| symbol.owner.is_none())
++        .filter(|symbol| symbol.kind == ApiSymbolKind::Function)
++        .filter(|symbol| !contract::is_constructor(&symbol.name))
++        .map(|symbol| naming::function_alias(&symbol.name))
++        .collect();
+     let mut properties: Vec<String> = Vec::new();
+     let mut defs: Vec<String> = Vec::new();
+     for symbol in symbols
+@@ -658,11 +670,28 @@ fn schema_draft(fqn: &str, symbols: &[ApiSymbol]) -> String {
+         .filter(|symbol| symbol.owner.is_none())
+         .filter(|symbol| symbol.kind != ApiSymbolKind::Function)
+         .filter(|symbol| !contract::is_constructor(&symbol.name))
++        .filter(|symbol| !companions.contains(&symbol.name))
+     {
+-        defs.push(format!(
+-            "    \"{}\": {{\n      \"type\": \"object\",\n      \"description\": \"\"\n    }}",
+-            symbol.name
+-        ));
++        // 类型别名（`kind = Type ∧ face = Type` 且 RHS 非缺省）按 RHS 投影，其余落原模板
++        let alias = symbol.kind == ApiSymbolKind::Type
++            && symbol.face == SymbolFace::Type
++            && !matches!(
++                &symbol.returns,
++                ApiType::Unknown(raw) if raw.is_empty() || raw.as_str() == "()"
++            );
++        if alias {
++            // 别名条目本身就是完整 JSON 对象，直接落条目值（多包一层 `{` 即非法 JSON）
++            defs.push(format!(
++                "    \"{}\": {}",
++                symbol.name,
++                entry_type(&symbol.returns)
++            ));
++        } else {
++            defs.push(format!(
++                "    \"{}\": {{\n      \"type\": \"object\",\n      \"description\": \"\"\n    }}",
++                symbol.name
++            ));
++        }
+         properties.push(format!(
+             "    \"{}\": {{\n      \"$ref\": \"#/$defs/{}\"\n    }}",
+             symbol.name, symbol.name
+@@ -680,6 +709,30 @@ fn schema_draft(fqn: &str, symbols: &[ApiSymbol]) -> String {
+     )
+ }
+ 
++/// 类型别名 RHS → `$defs` 条目层的合法小投影（**条目层**，与值位的 [`json_type`] 分立：
++/// 条目层没有 `type: "array"` 的裸形态之外的可空位，可空在此折平）。
++///
++/// `Named` 条目层没有本地别名落点，故出 `x-common` 注记（不写 `type`）；`items` /
++/// `additionalProperties` 内是值位，仍走 [`json_type`]（`$ref` 在那里合法）。
++fn entry_type(ty: &ApiType) -> String {
++    match ty {
++        ApiType::Str | ApiType::OwnedString => "{\"type\": \"string\"}".to_owned(),
++        ApiType::Int => "{\"type\": \"integer\"}".to_owned(),
++        ApiType::Float => "{\"type\": \"number\"}".to_owned(),
++        ApiType::Bool => "{\"type\": \"boolean\"}".to_owned(),
++        ApiType::List(inner) => format!("{{\"type\": \"array\", \"items\": {}}}", json_type(inner)),
++        ApiType::Map(inner) => format!(
++            "{{\"type\": \"object\", \"additionalProperties\": {}}}",
++            json_type(inner)
++        ),
++        ApiType::Optional(inner) => entry_type(inner),
++        ApiType::Named(name) => {
++            format!("{{\"x-common\": {{\"note\": \"待剪枝：类型别名 → {name}\"}}}}")
++        }
++        ApiType::Unknown(_) => json_type(ty),
++    }
++}
++
+ /// `properties` / `$defs` 的条目拼装（空集 ⇒ 空对象体内的空串）。
+ fn join_objects(entries: &[String]) -> String {
+     if entries.is_empty() {
+@@ -707,6 +760,9 @@ fn draft_function(symbol: &ApiSymbol) -> String {
+         params.join(", "),
+         json_type(&symbol.returns)
+     );
++    if let Some(throw) = &symbol.throw {
++        body.push_str(&format!(",\n        \"throw\": {}", json_type(throw)));
++    }
+     if symbol.is_async {
+         body.push_str(",\n        \"async\": true");
+     }
+@@ -734,10 +790,6 @@ fn json_type(ty: &ApiType) -> String {
+             json_type(inner)
+         ),
+         ApiType::Optional(inner) => json_type(inner),
+-        ApiType::Outcome(inner) => format!(
+-            "{{\"x-common\": {{\"note\": \"错误面\"}}, \"outcome\": {}}}",
+-            json_type(inner)
+-        ),
+         ApiType::Named(name) => format!("{{\"$ref\": \"#/$defs/{name}\"}}"),
+         ApiType::Unknown(raw) if raw.is_empty() => "{\"type\": \"object\"}".to_owned(),
+         ApiType::Unknown(raw) => format!("{{\"x-common\": {{\"note\": \"待剪枝：{raw}\"}}}}"),
+@@ -1034,7 +1086,7 @@ pub fn display(root: &Path, path: &Path) -> String {
+         .to_owned()
+ }
+ 
+-/// 映射规则资产（`Outcome` 信封的跨语言展开规则；`include_str!` 编译期内嵌）。
++/// 映射规则资产（跨语言映射规则表，本期置空；`include_str!` 编译期内嵌）。
+ pub(crate) const COMMON_JSON: &str = include_str!("common.json");
+ 
+ /// schema 方言常量（draft 2020-12；消费方 MUST 按此方言 + `strict: "log"` 校验，
+diff --git a/crates/core/archi/src/api/mod_test.rs b/crates/core/archi/src/api/mod_test.rs
+index 2730a1fdc045..a31ad82b0d29 100644
+--- a/crates/core/archi/src/api/mod_test.rs
++++ b/crates/core/archi/src/api/mod_test.rs
+@@ -3428,29 +3428,39 @@ fn api出口面归零且判据可判红() {
+ // 跨语言映射规则资产（D54 / D57）：唯一解析点 + 协议键换算
+ // ---------------------------------------------------------------------------
+ 
+-/// `parse_common` 正向：资产原样解析出协议名 → 双语言槽位 + 可选留痕。
+ #[test]
+ fn parse_common解析资产为协议名到语言槽位() {
+     let rules = super::parse_common(super::COMMON_JSON).expect("真实资产应解析成功");
+-    let outcome = rules
+-        .get("Outcome")
+-        .expect("资产键 = 协议名字 `Outcome`（D57 ①）");
+     assert!(
+-        outcome.rust.contains("{}"),
+-        "rust 槽位含 `{{}}` 占位符：{}",
+-        outcome.rust
++        rules.is_empty(),
++        "规则表本期置空（`{{}}`；机制保留）⇒ 零规则：{:?}",
++        rules.keys().collect::<Vec<_>>()
+     );
+     assert!(
+-        outcome.typescript.contains("{}"),
+-        "typescript 槽位含 `{{}}` 占位符：{}",
+-        outcome.typescript
++        meta().common.is_empty(),
++        "`meta().common` 与唯一解析点同源（同为空表）"
+     );
++
++    // 资产仍编译期内嵌 + 内容为空对象
++    let source = include_str!("mod.rs");
++    assert!(
++        source.contains("include_str!(\"common.json\")"),
++        "`COMMON_JSON` 仍经 `include_str!` 编译期内嵌"
++    );
++    let raw: Value = serde_json::from_str(super::COMMON_JSON).expect("common.json 是合法 JSON");
+     assert_eq!(
+-        outcome.degraded.as_deref(),
+-        Some("typescript"),
+-        "错误通道在 TS 类型系统外 ⇒ 记 degraded"
++        raw,
++        serde_json::json!({}),
++        "common.json 内容置空为 `{{}}`（规则表本期无规则）"
++    );
++
++    // 派生机制仍在：值位允许集的动态部分读规则表（空表 ⇒ 归零，`outcome` 成表外键）
++    let schema_source = include_str!("schema.rs");
++    assert!(
++        schema_source.contains("fn protocol_value_keys(")
++            && schema_source.contains("super::meta()"),
++        "`protocol_value_keys` 派生自 `meta().common`（机制保留，零手抄清单）"
+     );
+-    assert!(outcome.note.is_some(), "注记在场");
+ }
+ 
+ /// `parse_common` 的四种坏形态各自错误且文案点名键与语言。
+@@ -3504,32 +3514,55 @@ fn protocol_key协议名换承载键() {
+     assert_eq!(super::protocol_key("outcome"), "outcome");
+ }
+ 
+-/// 资产键 MUST NOT 被改成小写：`Outcome` 在用、`outcome` 不在（D57 ①）。
+ #[test]
+ fn 资产键为协议名字而非小写承载键() {
+     let rules = super::parse_common(super::COMMON_JSON).expect("资产应解析成功");
+-    assert!(rules.contains_key("Outcome"), "资产键 = 协议名字");
++    assert!(
++        !rules.contains_key("Outcome"),
++        "空表下零规则键（`Outcome` 已随变体退役）"
++    );
+     assert!(
+         !rules.contains_key("outcome"),
+-        "资产键 MUST NOT 是小写承载键（改成小写即与 ApiType::Outcome / #/$defs/Outcome 失配）"
++        "资产键 MUST NOT 是小写承载键（零规则键）"
+     );
++    assert!(rules.is_empty(), "规则表零规则");
+     assert_eq!(
+         super::protocol_key("Outcome"),
+         "outcome",
+-        "两套口径经换算单点连接"
++        "协议名 → 承载键的换算单点保留"
++    );
++    assert_eq!(
++        super::protocol_key("outcome"),
++        "outcome",
++        "小写入参同一换算结果"
+     );
+ }
+ 
+-/// `meta()` 携带映射表（D54 ②）：`ApiMeta.common` 与 `parse_common` 同源。
+ #[test]
+ fn meta携带映射表且与解析点同源() {
++    use sha2::{Digest, Sha256};
++
+     let meta = meta();
+     let parsed = super::parse_common(super::COMMON_JSON).expect("资产应解析成功");
+     assert_eq!(
+         meta.common, parsed,
+         "载元里的规则表与唯一解析点逐项相等（零第二份来源）"
+     );
+-    assert!(!meta.common.is_empty(), "资产非空");
++    assert!(meta.common.is_empty(), "规则表本期置空");
++
++    // `common_digest` 随新内容独立重算（`{}` 的 sha256）
++    let mut hasher = Sha256::new();
++    hasher.update([b'{', b'}', 0x0A]);
++    let hex: String = hasher
++        .finalize()
++        .iter()
++        .map(|byte| format!("{byte:02x}"))
++        .collect();
++    assert_eq!(
++        meta.common_digest,
++        format!("sha256:{hex}"),
++        "摘要与 `{{}}` 的独立重算逐字相等"
++    );
+ }
+ 
+ /// `load_contracts` 复核同一份资产（D54 ②）：形态坏即 `ApiError::Contract`。
+@@ -5548,12 +5581,9 @@ fn 零产出五成因逐条且声明即信任不在其中() {
+ // 键集封闭四子闸与装配面（AC2 / AC7 / AC9）：bootstrap 闭环、本地别名停摆、契约面两 op
+ // ---------------------------------------------------------------------------
+ 
+-/// 正向（AC2 闭环 / R-13 硬锚）：`bootstrap` 对返回 `Outcome<T>` 的符号起草的 schema
+-/// **原样过写闸**——值位允许集的动态部分（映射规则键 `outcome`）派生自 `common.json`，
+-/// 静态 19 键表会把它当场拒掉。
+ #[test]
+ fn bootstrap的outcome草稿原样过写闸() {
+-    let temp = TempDir::new("bootstrap-outcome");
++    let temp = TempDir::new("bootstrap-throw-two-slots");
+     let fqn = "App.Core.Outcomes";
+     temp.write_model(&format!(
+         "[element.\"{fqn}\"]
+@@ -5573,38 +5603,56 @@ path = [\"src/outcomes/\"]
+ 
+     let drafts = bootstrap(temp.root(), fqn).expect("起草应成功");
+     let value: Value = serde_json::from_str(&drafts.schema).expect("草稿是合法 JSON");
+-    let returns = value["properties"]["fetch"]["x-function"]["returns"].clone();
+-    assert!(
+-        returns.get("outcome").is_some(),
+-        "`Outcome<T>` 起草成 `{{\"x-common\": …, \"outcome\": …}}` 信封：{returns}"
++
++    let fetch = &value["properties"]["fetch"]["x-function"];
++    assert_eq!(
++        fetch["returns"],
++        serde_json::json!({"type": "string"}),
++        "正常返回走粗投影：{fetch}"
+     );
+     assert_eq!(
+-        returns["outcome"],
++        fetch["throw"],
+         serde_json::json!({"type": "string"}),
+-        "`outcome` 的内容位是 `T` 的粗投影：{returns}"
++        "错误通道写到 `throw`（两槽）：{fetch}"
++    );
++    let load_config = &value["properties"]["load_config"]["x-function"];
++    assert_eq!(
++        load_config["returns"],
++        serde_json::json!({"$ref": "#/$defs/Config"}),
++        "具名正常返回落本文件 `$ref`：{load_config}"
++    );
++    assert_eq!(
++        load_config["throw"],
++        serde_json::json!({"type": "string"}),
++        "错误通道仍是 `throw`：{load_config}"
++    );
++    assert!(
++        !drafts.schema.contains("outcome"),
++        "草稿全文零 `outcome`（错误面已拆到 `throw`）：\n{}",
++        drafts.schema
+     );
+ 
+-    crate::api::schema::validate_schema(fqn, &drafts.schema)
+-        .expect("草稿自己起草的 Outcome 信封 MUST 原样过写闸（映射键派生自规则表）");
++    crate::api::schema::validate_schema(fqn, &drafts.schema).expect("草稿 MUST 原样过写闸");
+ 
+-    // 反例：把规则键换成表外键 `result` ⇒ 写闸 Err（映射键只能源自规则表，零第二份清单）
+-    let broken = drafts.schema.replace("\"outcome\"", "\"result\"");
++    // 反例：把 `returns` 改回旧的 `outcome` 信封 ⇒ 表外键 Err（规则表已空）
++    let broken = drafts.schema.replace(
++        "\"returns\": {\"type\": \"string\"}",
++        "\"returns\": {\"x-common\": {\"note\": \"错误面\"}, \"outcome\": {\"type\": \"string\"}}",
++    );
++    assert_ne!(broken, drafts.schema, "反例夹具须真的改到了字面");
+     let error = crate::api::schema::validate_schema(fqn, &broken)
+-        .expect_err("表外键 `result` 在值位 MUST 被拒");
++        .expect_err("值位写 `outcome` 表外键 MUST 被拒");
+     assert!(
+         matches!(error, ApiError::Contract(_)),
+         "写闸的错误变体仍是 Contract：{error:?}"
+     );
+     assert!(
+-        error.message().contains("result") && error.message().contains("不在值位允许集内"),
+-        "文案点名表外键与值位允许集：{}",
++        error.message().contains("outcome") && error.message().contains("不在值位允许集内"),
++        "文案点名 `outcome` 与值位允许集：{}",
+         error.message()
+     );
+ }
+ 
+-/// 正常（AC2 草稿值位形态）：`Outcome<Vec<u8>>` / `Outcome<Config>`（具名）/ `Option<Vec<String>>`
+-/// 三种返回值 ⇒ 草稿分别落 `outcome` 内容位的 `array` + `items` / 本地 `$ref` /
+-/// `array` + `items`（`Optional` 是粗投影、不落可空轴），三者全过写闸。
+ #[test]
+ fn bootstrap草稿值位三种形态() {
+     let temp = TempDir::new("bootstrap-shapes");
+@@ -5630,29 +5678,39 @@ path = [\"src/drafts/\"]
+     crate::api::schema::validate_schema(fqn, &drafts.schema).expect("三种返回值形态的草稿全过写闸");
+     let value: Value = serde_json::from_str(&drafts.schema).expect("草稿是合法 JSON");
+ 
+-    let bytes = &value["properties"]["bytes"]["x-function"]["returns"]["outcome"];
++    let bytes = &value["properties"]["bytes"]["x-function"];
++    assert_eq!(
++        bytes["returns"],
++        serde_json::json!({"type": "array", "items": {"type": "integer"}}),
++        "`Result<Vec<u8>, String>` 的正常返回是 `array` + `items`：{bytes}"
++    );
+     assert_eq!(
+-        bytes,
+-        &serde_json::json!({"type": "array", "items": {"type": "integer"}}),
+-        "`Outcome<Vec<u8>>` 的内容位是 `array` + `items`：{bytes}"
++        bytes["throw"],
++        serde_json::json!({"type": "string"}),
++        "错误通道是 `string`：{bytes}"
+     );
+ 
+-    let config = &value["properties"]["load_config"]["x-function"]["returns"]["outcome"];
++    let config = &value["properties"]["load_config"]["x-function"];
+     assert_eq!(
+-        config,
+-        &serde_json::json!({"$ref": "#/$defs/Config"}),
+-        "`Outcome<Config>` 的内容位是本文件 `$ref`：{config}"
++        config["returns"],
++        serde_json::json!({"$ref": "#/$defs/Config"}),
++        "`Result<Config, String>` 的正常返回是本文件 `$ref`：{config}"
++    );
++    assert_eq!(
++        config["throw"],
++        serde_json::json!({"type": "string"}),
++        "错误通道是 `string`：{config}"
+     );
+ 
+-    let names = &value["properties"]["names"]["x-function"]["returns"];
++    let names = &value["properties"]["names"]["x-function"];
+     assert_eq!(
+-        names,
+-        &serde_json::json!({"type": "array", "items": {"type": "string"}}),
++        names["returns"],
++        serde_json::json!({"type": "array", "items": {"type": "string"}}),
+         "`Option<Vec<String>>` 是粗投影（不落可空轴）：{names}"
+     );
+     assert!(
+-        names.get("outcome").is_none(),
+-        "`Optional` 不进 `outcome` 信封：{names}"
++        names.get("throw").is_none(),
++        "无错误通道的函数不写 `throw` 键：{names}"
+     );
+ }
+ 
+@@ -6435,3 +6493,677 @@ fn render_all与render_target容器产物落content() {
+         );
+     }
+ }
++
++// ---------------------------------------------------------------------------
++// bootstrap 草稿：伴生名过滤（B）与类型别名 RHS 投影（D2）：C3 / C7
++// ---------------------------------------------------------------------------
++
++/// 新增（AC-3）：入口引 `lib.i.rs` 内的 `pub type IsIdentifier = fn() -> bool;`，同时入口
++/// 有 `pub fn is_identifier() -> bool` ⇒ 草稿 `$defs` 与 `properties` 均无 `IsIdentifier`
++/// （伴生名被滤），op 本体在案，整份草稿过写闸。
++#[test]
++fn bootstrap伴生名过滤_IsIdentifier() {
++    let temp = TempDir::new("bootstrap-companion");
++    let fqn = "App.Core.Companion";
++    temp.write_model(&format!(
++        "[element.\"{fqn}\"]
++kind = \"module\"
++entry = \"crates/core/companion/src/lib.rs\"
++path = [\"crates/core/companion/\"]
++"
++    ));
++    temp.write(
++        "crates/core/companion/src/lib.rs",
++        "#[path = \"../../companion.i.rs\"]\nmod api_gen;\npub use api_gen::*;\n\
++         pub fn is_identifier() -> bool {\n    true\n}\n",
++    );
++    temp.write(
++        "crates/core/companion.i.rs",
++        "pub type IsIdentifier = fn() -> bool;\n",
++    );
++
++    let drafts = bootstrap(temp.root(), fqn).expect("起草应成功");
++    let value: Value = serde_json::from_str(&drafts.schema).expect("草稿是合法 JSON");
++    assert!(
++        value["$defs"].get("IsIdentifier").is_none(),
++        "伴生名 MUST NOT 进 `$defs`（否则与 `<F>` 重名）：{}",
++        value["$defs"]
++    );
++    assert!(
++        value["properties"].get("IsIdentifier").is_none(),
++        "伴生名 MUST NOT 进 `properties` 镜像：{}",
++        value["properties"]
++    );
++    assert!(
++        value["properties"]["is_identifier"]["x-function"].is_object(),
++        "op 本体在案：{}",
++        value["properties"]
++    );
++    assert!(
++        !drafts.schema.contains("IsIdentifier"),
++        "整份草稿零 `IsIdentifier`：\n{}",
++        drafts.schema
++    );
++
++    crate::api::schema::validate_schema(fqn, &drafts.schema)
++        .expect("过滤后的草稿 MUST 过写闸（若仍出 IsIdentifier，`verify_companions` 会报重名）");
++}
++
++/// 新增（AC-3）：同元素真类型 `pub struct Config;` 不被误伤（`$defs.Config` 为原模板 +
++/// `properties` 零冲突）；冲突夹具 `pub fn walk_run` + `pub struct WalkRun`（以及
++/// `pub type` / `pub enum` 两形态）⇒ 丢类型保 op，两份草稿均过写闸。
++#[test]
++fn bootstrap真类型不误伤与冲突丢类型保op() {
++    // ① 真类型不误伤
++    let temp = TempDir::new("bootstrap-real-type");
++    let fqn = "App.Core.RealType";
++    temp.write_model(&format!(
++        "[element.\"{fqn}\"]
++kind = \"module\"
++entry = \"crates/core/reality/src/lib.rs\"
++path = [\"crates/core/reality/\"]
++"
++    ));
++    temp.write(
++        "crates/core/reality/src/lib.rs",
++        "#[path = \"../../reality.i.rs\"]\nmod api_gen;\npub use api_gen::*;\n\
++         pub fn is_identifier() -> bool {\n    true\n}\npub struct Config;\n",
++    );
++    temp.write(
++        "crates/core/reality.i.rs",
++        "pub type IsIdentifier = fn() -> bool;\n",
++    );
++    let drafts = bootstrap(temp.root(), fqn).expect("起草应成功");
++    let value: Value = serde_json::from_str(&drafts.schema).expect("草稿是合法 JSON");
++    assert_eq!(
++        value["$defs"]["Config"],
++        serde_json::json!({"type": "object", "description": ""}),
++        "真类型仍落原模板：{}",
++        value["$defs"]["Config"]
++    );
++    assert_eq!(
++        value["properties"]["Config"],
++        serde_json::json!({"$ref": "#/$defs/Config"}),
++        "真类型的 `properties` 镜像同形：{}",
++        value["properties"]["Config"]
++    );
++    crate::api::schema::validate_schema(fqn, &drafts.schema).expect("草稿过写闸");
++
++    // ② 冲突夹具：op 与类型同名（三形态）⇒ 丢类型保 op
++    let bodies = [
++        ("struct", "pub struct WalkRun;\n"),
++        ("type", "pub type WalkRun = u8;\n"),
++        ("enum", "pub enum WalkRun {\n    A,\n}\n"),
++    ];
++    for (label, type_decl) in bodies {
++        let conflict = TempDir::new(&format!("bootstrap-conflict-{label}"));
++        let fqn = "App.Core.Conflict";
++        conflict.write_model(&format!(
++            "[element.\"{fqn}\"]
++kind = \"module\"
++entry = \"src/conflict/src/lib.rs\"
++path = [\"src/conflict/\"]
++"
++        ));
++        conflict.write(
++            "src/conflict/src/lib.rs",
++            &format!("pub fn walk_run() -> bool {{\n    true\n}}\n{type_decl}"),
++        );
++
++        let drafts = bootstrap(conflict.root(), fqn).expect("起草应成功");
++        let value: Value = serde_json::from_str(&drafts.schema).expect("草稿是合法 JSON");
++        assert!(
++            value["properties"]["walk_run"]["x-function"].is_object(),
++            "{label}：op `walk_run` 保留在 `properties`：{}",
++            value["properties"]
++        );
++        assert!(
++            value["$defs"].get("WalkRun").is_none(),
++            "{label}：`WalkRun` 静默丢弃（丢类型保 op）：{}",
++            value["$defs"]
++        );
++        assert!(
++            value["properties"].get("WalkRun").is_none(),
++            "{label}：`properties` 侧零镜像：{}",
++            value["properties"]
++        );
++        crate::api::schema::validate_schema(fqn, &drafts.schema)
++            .unwrap_or_else(|error| panic!("{label}：冲突丢类型后的草稿过关：{}", error.message()));
++    }
++}
++
++/// 边界（AC-3）：名单用 `naming::function_alias`（与写闸同源），不按 `.i.rs` / `Protocol`
++/// 后缀猜；构造器不进名单（`pub struct New` 保留）；`schema_draft` 体内现算名单且签名逐字
++/// 不变（恰 1 处）。
++#[test]
++fn bootstrap伴生名过滤名单同源与不按后缀猜() {
++    let temp = TempDir::new("bootstrap-companion-source");
++    let fqn = "App.Core.Companions";
++    temp.write_model(&format!(
++        "[element.\"{fqn}\"]
++kind = \"module\"
++entry = \"crates/core/companions/src/lib.rs\"
++path = [\"crates/core/companions/\"]
++"
++    ));
++    temp.write(
++        "crates/core/companions/src/lib.rs",
++        "#[path = \"../../companions.i.rs\"]\nmod api_gen;\npub use api_gen::*;\n\
++         pub fn is_identifier() -> bool {\n    true\n}\npub fn new() -> bool {\n    true\n}\n",
++    );
++    temp.write(
++        "crates/core/companions.i.rs",
++        concat!(
++            "pub struct LocalArchiCheck;\n",
++            "pub enum Mode {\n    A,\n}\n",
++            "pub struct CatalogProtocol;\n",
++            "pub struct AgentProviderProtocol;\n",
++            "pub struct WidgetProtocol;\n",
++            "pub struct WidgetConstructor;\n",
++            "pub struct New;\n",
++            "pub type IsIdentifier = fn() -> bool;\n",
++        ),
++    );
++
++    let drafts = bootstrap(temp.root(), fqn).expect("起草应成功");
++    let value: Value = serde_json::from_str(&drafts.schema).expect("草稿是合法 JSON");
++    for kept in [
++        "LocalArchiCheck",
++        "Mode",
++        "CatalogProtocol",
++        "AgentProviderProtocol",
++        "WidgetProtocol",
++        "WidgetConstructor",
++        "New",
++    ] {
++        assert!(
++            value["$defs"].get(kept).is_some(),
++            "`{kept}` 保留在 `$defs`（不按 `.i.rs` / `Protocol` / `Constructor` 后缀猜）：{}",
++            value["$defs"]
++        );
++    }
++    assert!(
++        value["$defs"].get("IsIdentifier").is_none(),
++        "`.i.rs` 内的 `IsIdentifier` 被滤只因它是 `is_identifier` 的伴生名"
++    );
++    assert!(
++        value["properties"].get("new").is_none(),
++        "构造器 `new` 不起草成模块 op：{}",
++        value["properties"]
++    );
++
++    // 源码自证：名单在体内现算、与写闸同源、签名逐字不变（恰 1 处）
++    let source = include_str!("mod.rs");
++    assert_eq!(
++        source
++            .matches("fn schema_draft(fqn: &str, symbols: &[ApiSymbol]) -> String")
++            .count(),
++        1,
++        "`schema_draft` 签名逐字不变且恰 1 处"
++    );
++    let body = source
++        .split_once("fn schema_draft(fqn: &str, symbols: &[ApiSymbol]) -> String {")
++        .expect("`schema_draft` 在案")
++        .1
++        .split_once("\n}\n")
++        .expect("`schema_draft` 体收口")
++        .0;
++    assert!(
++        body.contains("naming::function_alias(") && body.contains("contract::is_constructor("),
++        "名单与写闸同源（`naming::function_alias` + `contract::is_constructor`），零手写 pascal：\n{body}"
++    );
++    assert!(
++        !body.contains("to_uppercase") && !body.contains("to_ascii_uppercase"),
++        "`schema_draft` 体内零手写 pascal：\n{body}"
++    );
++}
++
++/// 新增（AC-4）：类型别名 RHS 的标量 / 容器投影——`u32` → `integer`、`Vec<String>` →
++/// `array` + `items`、`BTreeMap<String, u8>` → `object` + `additionalProperties`、
++/// `bool` / `f64` / `&str` 逐项；每个类型 `properties` 带同名 `$ref` 镜像；整份草稿过写闸。
++#[test]
++fn bootstrap草稿类型别名RHS投影_标量容器() {
++    let temp = TempDir::new("bootstrap-alias-scalar");
++    let fqn = "App.Core.AliasScalar";
++    temp.write_model(&format!(
++        "[element.\"{fqn}\"]
++kind = \"module\"
++entry = \"src/alias/src/lib.rs\"
++path = [\"src/alias/\"]
++"
++    ));
++    temp.write(
++        "src/alias/src/lib.rs",
++        concat!(
++            "pub type Count = u32;\n",
++            "pub type Names = Vec<String>;\n",
++            "pub type Labels = BTreeMap<String, u8>;\n",
++            "pub type Flag = bool;\n",
++            "pub type Ratio = f64;\n",
++            "pub type Text = &str;\n",
++        ),
++    );
++
++    let drafts = bootstrap(temp.root(), fqn).expect("起草应成功");
++    crate::api::schema::validate_schema(fqn, &drafts.schema).expect("草稿过写闸");
++    let value: Value = serde_json::from_str(&drafts.schema).expect("草稿是合法 JSON");
++
++    let expected = [
++        ("Count", serde_json::json!({"type": "integer"})),
++        (
++            "Names",
++            serde_json::json!({"type": "array", "items": {"type": "string"}}),
++        ),
++        (
++            "Labels",
++            serde_json::json!({"type": "object", "additionalProperties": {"type": "integer"}}),
++        ),
++        ("Flag", serde_json::json!({"type": "boolean"})),
++        ("Ratio", serde_json::json!({"type": "number"})),
++        ("Text", serde_json::json!({"type": "string"})),
++    ];
++    for (name, entry) in expected {
++        assert_eq!(
++            value["$defs"][name], entry,
++            "`{name}` 的条目层投影：{}",
++            value["$defs"][name]
++        );
++        assert_eq!(
++            value["properties"][name],
++            serde_json::json!({"$ref": format!("#/$defs/{name}")}),
++            "`{name}` 的 `properties` 镜像在场：{}",
++            value["properties"][name]
++        );
++    }
++}
++
++/// 新增（AC-4）：具名 / 元组 / 泛型壳三形态——`Vec<Mode>` 的 `items` 走值位 `$ref`；
++/// 元组落 `x-common` 的「待剪枝：<Tuple 原文>」；`Pin<Box<…>>` / `Arc<…>` 落
++/// 「待剪枝：类型别名 → <末段名>」（`Named` 条目不写 `type` 键）；整份草稿过写闸。
++#[test]
++fn bootstrap草稿类型别名RHS投影_具名元组泛型壳() {
++    let temp = TempDir::new("bootstrap-alias-named");
++    let fqn = "App.Core.AliasNamed";
++    temp.write_model(&format!(
++        "[element.\"{fqn}\"]
++kind = \"module\"
++entry = \"src/aliasnamed/src/lib.rs\"
++path = [\"src/aliasnamed/\"]
++"
++    ));
++    temp.write(
++        "src/aliasnamed/src/lib.rs",
++        concat!(
++            "pub enum Mode {\n    A,\n}\n",
++            "pub type Wrap = Vec<Mode>;\n",
++            "pub type NodeKey = (String, u32, ChangeStepKind, u32);\n",
++            "pub type Pinned = Pin<Box<Mode>>;\n",
++            "pub type Shared = Arc<Mode>;\n",
++        ),
++    );
++
++    let drafts = bootstrap(temp.root(), fqn).expect("起草应成功");
++    crate::api::schema::validate_schema(fqn, &drafts.schema).expect("草稿过写闸");
++    let value: Value = serde_json::from_str(&drafts.schema).expect("草稿是合法 JSON");
++
++    assert_eq!(
++        value["$defs"]["Wrap"],
++        serde_json::json!({"type": "array", "items": {"$ref": "#/$defs/Mode"}}),
++        "`items` 是值位，`$ref` 在那里合法：{}",
++        value["$defs"]["Wrap"]
++    );
++    assert_eq!(
++        value["$defs"]["NodeKey"],
++        serde_json::json!({
++            "x-common": {"note": "待剪枝：(String, u32, ChangeStepKind, u32)"}
++        }),
++        "元组落 `x-common` 注记（原文来自 `quote_like` 的 Tuple 臂）：{}",
++        value["$defs"]["NodeKey"]
++    );
++    assert_eq!(
++        value["$defs"]["Pinned"],
++        serde_json::json!({"x-common": {"note": "待剪枝：类型别名 → Pin"}}),
++        "泛型壳落 `Named` 注记：{}",
++        value["$defs"]["Pinned"]
++    );
++    assert_eq!(
++        value["$defs"]["Shared"],
++        serde_json::json!({"x-common": {"note": "待剪枝：类型别名 → Arc"}}),
++        "`Arc` 同一形态：{}",
++        value["$defs"]["Shared"]
++    );
++    for name in ["NodeKey", "Pinned", "Shared"] {
++        assert!(
++            value["$defs"][name].get("type").is_none(),
++            "`Named` / `Unknown` 条目不写 `type` 键：{}",
++            value["$defs"][name]
++        );
++    }
++}
++
++/// 边界（AC-4）：识别条件 `kind == Type ∧ face == Type ∧ returns 非缺省` 的正反两面——
++/// `type Unit = ()`（`Unknown("()")` 算缺省）与 `struct`（face `Both`）/ `enum`（kind
++/// `Enum`）/ `trait`（kind `Trait`）全落原模板；TS 的 `interface` / `type` 同样不入投影；
++/// `Option` 三形态折平。
++#[test]
++fn bootstrap草稿类型条目缺省回落与TS不入投影() {
++    // ① Rust：缺省与三条轴不满足的一律落原模板
++    let temp = TempDir::new("bootstrap-alias-default");
++    let fqn = "App.Core.AliasDefault";
++    temp.write_model(&format!(
++        "[element.\"{fqn}\"]
++kind = \"module\"
++entry = \"src/aliasdefault/src/lib.rs\"
++path = [\"src/aliasdefault/\"]
++"
++    ));
++    temp.write(
++        "src/aliasdefault/src/lib.rs",
++        concat!(
++            "pub type Unit = ();\n",
++            "pub struct S;\n",
++            "pub enum E {\n    A,\n}\n",
++            "pub trait Tr {}\n",
++            "pub enum Mode {\n    A,\n}\n",
++            "pub type Maybe = Option<u32>;\n",
++            "pub type MaybeList = Option<Vec<String>>;\n",
++            "pub type MaybeNamed = Option<Mode>;\n",
++        ),
++    );
++
++    let drafts = bootstrap(temp.root(), fqn).expect("起草应成功");
++    crate::api::schema::validate_schema(fqn, &drafts.schema).expect("草稿过写闸");
++    let value: Value = serde_json::from_str(&drafts.schema).expect("草稿是合法 JSON");
++
++    for name in ["Unit", "S", "E", "Tr", "Mode"] {
++        assert_eq!(
++            value["$defs"][name],
++            serde_json::json!({"type": "object", "description": ""}),
++            "`{name}` 落原模板（非「`kind = Type ∧ face = Type` ∧ RHS 非缺省」）：{}",
++            value["$defs"][name]
++        );
++    }
++    assert_eq!(
++        value["$defs"]["Maybe"],
++        serde_json::json!({"type": "integer"}),
++        "`Option<u32>` 在条目层折平：{}",
++        value["$defs"]["Maybe"]
++    );
++    assert_eq!(
++        value["$defs"]["MaybeList"],
++        serde_json::json!({"type": "array", "items": {"type": "string"}}),
++        "`Option<Vec<String>>` 折平后仍是 array：{}",
++        value["$defs"]["MaybeList"]
++    );
++    assert_eq!(
++        value["$defs"]["MaybeNamed"],
++        serde_json::json!({"x-common": {"note": "待剪枝：类型别名 → Mode"}}),
++        "`Option<Named>` 折平后仍落 Named 注记：{}",
++        value["$defs"]["MaybeNamed"]
++    );
++
++    // ② TS：interface / type 别名不入投影（`returns` 恒 `Unknown("")` 算缺省）
++    let ts_temp = TempDir::new("bootstrap-alias-ts");
++    let ts_fqn = "App.Frontend.AliasTs";
++    ts_temp.write_model(&format!(
++        "[element.\"{ts_fqn}\"]
++kind = \"module\"
++entry = \"views/aliasts/index.ts\"
++path = [\"views/aliasts/\"]
++"
++    ));
++    ts_temp.write(
++        "views/aliasts/index.ts",
++        "export interface Foo {\n  a: string;\n}\nexport type Bar = string;\n",
++    );
++    let ts_drafts = bootstrap(ts_temp.root(), ts_fqn).expect("起草应成功");
++    crate::api::schema::validate_schema(ts_fqn, &ts_drafts.schema).expect("TS 草稿过写闸");
++    let ts_value: Value = serde_json::from_str(&ts_drafts.schema).expect("草稿是合法 JSON");
++    for name in ["Foo", "Bar"] {
++        assert_eq!(
++            ts_value["$defs"][name],
++            serde_json::json!({"type": "object", "description": ""}),
++            "TS 的 `{name}` 不入投影（原模板）：{}",
++            ts_value["$defs"][name]
++        );
++    }
++}
++
++/// 新增（AC-6）：`draft_function` 见 `throw` 在 `returns` 之后写 `"throw": <json_type>`
++/// （与 `"async": true` 同款可选键）；三键并存可判；无 `throw` 的函数不写该键；草稿过写闸。
++#[test]
++fn bootstrap草稿throw写出() {
++    let temp = TempDir::new("bootstrap-throw-write");
++    let fqn = "App.Core.Throws";
++    temp.write_model(&format!(
++        "[element.\"{fqn}\"]
++kind = \"module\"
++entry = \"src/throws/src/lib.rs\"
++path = [\"src/throws/\"]
++"
++    ));
++    temp.write(
++        "src/throws/src/lib.rs",
++        concat!(
++            "pub fn run() -> Result<u32, String> {\n    Ok(0)\n}\n",
++            "pub async fn fetch() -> Result<Vec<u8>, String> {\n    Ok(Vec::new())\n}\n",
++            "pub fn plain() -> u32 {\n    0\n}\n",
++        ),
++    );
++
++    let drafts = bootstrap(temp.root(), fqn).expect("起草应成功");
++    crate::api::schema::validate_schema(fqn, &drafts.schema).expect("草稿过写闸");
++    let value: Value = serde_json::from_str(&drafts.schema).expect("草稿是合法 JSON");
++
++    let run = &value["properties"]["run"]["x-function"];
++    assert_eq!(
++        run["returns"],
++        serde_json::json!({"type": "integer"}),
++        "正常返回粗投影：{run}"
++    );
++    assert_eq!(
++        run["throw"],
++        serde_json::json!({"type": "string"}),
++        "错误通道写出 `throw`：{run}"
++    );
++
++    let fetch = &value["properties"]["fetch"]["x-function"];
++    assert_eq!(
++        fetch["returns"],
++        serde_json::json!({"type": "array", "items": {"type": "integer"}}),
++        "`Vec<u8>` → array + items：{fetch}"
++    );
++    assert_eq!(
++        fetch["throw"],
++        serde_json::json!({"type": "string"}),
++        "`throw` 与 `async` 并存：{fetch}"
++    );
++    assert_eq!(
++        fetch["async"],
++        serde_json::json!(true),
++        "`async: true` 仍在"
++    );
++
++    assert!(
++        value["properties"]["plain"]["x-function"]
++            .get("throw")
++            .is_none(),
++        "无 `throw` 的函数不写该键：{}",
++        value["properties"]["plain"]["x-function"]
++    );
++
++    // 键序：`fetch` 的 `returns` → `throw` → `async`（同一拼装段）
++    let text = &drafts.schema;
++    let fetch_at = text.find("\"fetch\": {").expect("`fetch` 条目在案");
++    let block = &text[fetch_at..];
++    let returns_at = block.find("\"returns\"").expect("returns 在案");
++    let throw_at = block.find("\"throw\"").expect("throw 在案");
++    let async_at = block.find("\"async\": true").expect("async 在案");
++    assert!(
++        returns_at < throw_at && throw_at < async_at,
++        "`throw` 追加在 `returns` 之后、`async` 之前（returns {returns_at} / throw {throw_at} / async {async_at}）"
++    );
++}
++
++/// 修改（AC-6 / AC-7）：`draft_function` 的 `throw` 写出与 `json_type` 删 `Outcome` 臂；
++/// `BootstrapDrafts` 两键形状不变；`mod.rs` 代码面零 `ApiType::Outcome`。
++#[test]
++fn draft_function的throw与json_type无Outcome() {
++    let source = include_str!("mod.rs");
++    for line in source
++        .lines()
++        .filter(|line| !line.trim_start().starts_with("//"))
++    {
++        assert!(
++            !line.contains("ApiType::Outcome") && !line.contains("Outcome("),
++            "`api/mod.rs` 代码面零 `Outcome` 残留：{line}"
++        );
++    }
++
++    let draft_function = source
++        .split_once("fn draft_function(symbol: &ApiSymbol) -> String {")
++        .expect("`draft_function` 在案")
++        .1
++        .split_once("\n}\n")
++        .expect("`draft_function` 体收口")
++        .0;
++    // 源码内嵌的是格式化串的转义形态：`\"throw\": {}` / `\"async\": true`
++    assert!(
++        draft_function.contains("if let Some(throw) = &symbol.throw")
++            && draft_function.contains("\\\"throw\\\": "),
++        "`draft_function` 见 `throw` 写 `\\\"throw\\\": <json_type(throw)>`：\n{draft_function}"
++    );
++    assert!(
++        draft_function.find("\\\"throw\\\": ").unwrap()
++            < draft_function.find("\\\"async\\\": true").unwrap(),
++        "`throw` 与 `async` 同在可选键段（`throw` 在前）"
++    );
++
++    let json_type = source
++        .split_once("fn json_type(ty: &ApiType) -> String {")
++        .expect("`json_type` 在案")
++        .1
++        .split_once("\n}\n")
++        .expect("`json_type` 体收口")
++        .0;
++    assert!(
++        !json_type.contains("Outcome"),
++        "`json_type` 已删 `Outcome` 臂：\n{json_type}"
++    );
++
++    // `BootstrapDrafts` 仍是 `schema` / `doc` 两键（响应形状零变化）
++    let drafts = source
++        .split_once("pub struct BootstrapDrafts {")
++        .expect("`BootstrapDrafts` 在案")
++        .1
++        .split_once("\n}\n")
++        .expect("`BootstrapDrafts` 体收口")
++        .0;
++    let fields: Vec<&str> = drafts
++        .lines()
++        .map(str::trim)
++        .filter(|line| line.starts_with("pub "))
++        .collect();
++    assert_eq!(fields.len(), 2, "`BootstrapDrafts` 两键不变：{fields:?}");
++}
++
++/// 边界（AC-4）：产出条目 ⊆ 条目层允许集（`validate_schema` Ok）；`List` / `Map` 内层走
++/// 值位 `json_type`（`$ref` 合法）；`properties` 镜像逐条在场；`entry_type` 单点与「可空
++/// 折平」源码锚在案。
++#[test]
++fn schema_draft类型条目分派识别条件() {
++    let temp = TempDir::new("bootstrap-entry-allowlist");
++    let fqn = "App.Core.EntryTypes";
++    temp.write_model(&format!(
++        "[element.\"{fqn}\"]
++kind = \"module\"
++entry = \"src/entrytypes/src/lib.rs\"
++path = [\"src/entrytypes/\"]
++"
++    ));
++    temp.write(
++        "src/entrytypes/src/lib.rs",
++        concat!(
++            "pub enum Mode {\n    A,\n}\n",
++            "pub type Scalar = u32;\n",
++            "pub type Listy = Vec<Mode>;\n",
++            "pub type Mappy = BTreeMap<String, Mode>;\n",
++            "pub type OptionalScalar = Option<u32>;\n",
++            "pub type Tupled = (String, u32);\n",
++            "pub type Named_ = Pin<Box<Mode>>;\n",
++        ),
++    );
++
++    let drafts = bootstrap(temp.root(), fqn).expect("起草应成功");
++    let contract =
++        crate::api::schema::validate_schema(fqn, &drafts.schema).expect("产出条目 ⊆ 条目层允许集");
++    let value: Value = serde_json::from_str(&drafts.schema).expect("草稿是合法 JSON");
++
++    // `Map` 内层走值位（`$ref` 在 `additionalProperties` 合法）
++    assert_eq!(
++        value["$defs"]["Mappy"],
++        serde_json::json!({
++            "type": "object",
++            "additionalProperties": {"$ref": "#/$defs/Mode"}
++        }),
++        "`additionalProperties` 是值位：{}",
++        value["$defs"]["Mappy"]
++    );
++    assert_eq!(
++        value["$defs"]["OptionalScalar"],
++        serde_json::json!({"type": "integer"}),
++        "`Optional` 折平：{}",
++        value["$defs"]["OptionalScalar"]
++    );
++    assert_eq!(
++        value["$defs"]["Tupled"],
++        serde_json::json!({"x-common": {"note": "待剪枝：(String, u32)"}}),
++        "`Unknown(raw)` 条目落注记：{}",
++        value["$defs"]["Tupled"]
++    );
++    assert_eq!(
++        value["$defs"]["Named_"],
++        serde_json::json!({"x-common": {"note": "待剪枝：类型别名 → Pin"}}),
++        "`Named` 条目落注记：{}",
++        value["$defs"]["Named_"]
++    );
++
++    // `properties` 镜像逐条在场（`$defs` 每个键一条）
++    let defs = value["$defs"].as_object().expect("`$defs` 是对象");
++    let properties = value["properties"]
++        .as_object()
++        .expect("`properties` 是对象");
++    for name in defs.keys() {
++        assert_eq!(
++            properties.get(name),
++            Some(&serde_json::json!({"$ref": format!("#/$defs/{name}")})),
++            "`{name}` 的 `properties` 镜像在场"
++        );
++    }
++    assert!(
++        contract.types.len() >= 7,
++        "投影后的条目仍被装载为类型（{:?}）",
++        contract.types.keys().collect::<Vec<_>>()
++    );
++
++    // 源码锚：`entry_type` 单点与可空折平
++    let source = include_str!("mod.rs");
++    assert_eq!(
++        source
++            .matches("fn entry_type(ty: &ApiType) -> String {")
++            .count(),
++        1,
++        "`entry_type` 单点在案"
++    );
++    let entry_type = source
++        .split_once("fn entry_type(ty: &ApiType) -> String {")
++        .expect("`entry_type` 在案")
++        .1
++        .split_once("\n}\n")
++        .expect("`entry_type` 体收口")
++        .0;
++    assert!(
++        entry_type.contains("ApiType::Optional(inner) => entry_type(inner)"),
++        "`Optional` 在条目层折平（递归剥壳）：\n{entry_type}"
++    );
++}
+diff --git a/crates/core/archi/src/api/paths_test.rs b/crates/core/archi/src/api/paths_test.rs
+index 33b1d66ea834..59cbe9b3f102 100644
+--- a/crates/core/archi/src/api/paths_test.rs
++++ b/crates/core/archi/src/api/paths_test.rs
+@@ -3700,3 +3700,37 @@ fn is_fqn判据与落盘派生前置回归() {
+         "FQN 兼作契约资产文件名（叶段）与分层目录段（唯一派生面）"
+     );
+ }
++
++/// 新增（AC-5 / AC-7）：`throw` 不是 Rust 关键字——`is_rust_keyword("throw") == false`；
++/// `field_ident("throw") == "throw"`（无需 `r#` 转义）；词表恰 51 项且与 `throw` 无交集。
++#[test]
++fn is_rust_keyword不含throw() {
++    assert!(
++        !is_rust_keyword("throw"),
++        "`throw` 不是 Rust 关键字（它是 `x-function` 的字段名，进字段位无需转义）"
++    );
++    assert_eq!(
++        super::naming::field_ident("throw"),
++        "throw",
++        "`field_ident(\"throw\")` 原样出（不加 `r#`）"
++    );
++
++    // 词表恰 51 项（本变更零增删）且不含 `throw`
++    let source = include_str!("paths.rs");
++    let table = source
++        .split_once("const RUST_KEYWORDS: [&str; 51] = [")
++        .expect("`RUST_KEYWORDS` 为 51 项表")
++        .1
++        .split_once("];")
++        .expect("词表收口")
++        .0;
++    assert!(
++        !table.contains("\"throw\""),
++        "`throw` 与既有 RUST 关键字无交集：{table}"
++    );
++    assert_eq!(
++        source.matches("const RUST_KEYWORDS: [&str; 51]").count(),
++        1,
++        "词表项数仍 51（`throw` 不入表）"
++    );
++}
+diff --git a/crates/core/archi/src/api/schema.rs b/crates/core/archi/src/api/schema.rs
+index 193c62d8b30c..77ca4638ca43 100644
+--- a/crates/core/archi/src/api/schema.rs
++++ b/crates/core/archi/src/api/schema.rs
+@@ -612,7 +612,8 @@ fn entry_allowlist() -> String {
+     keys.join(" / ")
+ }
+ 
+-/// 值位允许集的展示串（文案用；结构键 + 注记五项 + 映射规则键现名）。
++/// 值位允许集的展示串（文案用；结构键 + 注记五项 + 映射规则键现名——规则表已置空 ⇒
++/// 现网零键）。
+ fn value_allowlist(protocol: &[String]) -> String {
+     let mut keys: Vec<&str> = VALUE_STRUCTURAL_KEYS.to_vec();
+     keys.extend(contract::ANNOTATION_KEYS);
+@@ -625,11 +626,11 @@ fn value_allowlist(protocol: &[String]) -> String {
+ }
+ 
+ /// 值位允许集的**动态部分**：映射规则表的协议键（`common.json` 的规则名经
+-/// [`super::protocol_key`] 归一，现网恰 `["outcome"]`）。
++/// [`super::protocol_key`] 归一；规则表本期置空 ⇒ 派生结果为零键，`outcome` 不再合法）。
+ ///
+-/// 派生的理由：`bootstrap` 自己起草的 `Outcome` 信封与全部手写信封都含该键——静态 19 键会
+-/// 把它们当场拒掉。`meta()` 是 `include_str!` 的纯函数（零读盘），故本函数不破
+-/// [`validate_schema`] 的纯函数面，也不改它的签名。
++/// 派生的理由是「增删规则必须自动跟随」：手抄一份规则名即会在改表时与真实契约分叉。
++/// `meta()` 是 `include_str!` 的纯函数（零读盘），故本函数不破 [`validate_schema`] 的
++/// 纯函数面，也不改它的签名。
+ fn protocol_value_keys() -> Vec<String> {
+     super::meta()
+         .common
+@@ -851,9 +852,9 @@ fn verify_key_applicability(
+ ///
+ /// ```text
+ /// R2 条目成员   $defs.<T>.properties.<f>  ← 带 x-function ⇒ 其 `.x-function` 下的 params[].schema /
+-///                                          returns 是根（方法 / 函数指针字段）；否则该值本身是值位 schema
++///                                          returns / throw 是根（方法 / 函数指针字段）；否则该值本身是值位 schema
+ /// R3 构造入口   $defs.<T>.x-constructor.x-function.params[].schema
+-/// R4 静态方法   $defs.<T>.x-static.<名>.x-function.params[].schema / returns
++/// R4 静态方法   $defs.<T>.x-static.<名>.x-function.params[].schema / returns / throw
+ /// R5 union 分支 条目层 oneOf / anyOf 的每个分支（分支走同一 value_type）
+ /// R6 容器元素位 $defs.<T>.items（对象形态）← 具名 array 条目的元素位
+ /// R7 字典值位   $defs.<T>.additionalProperties（对象形态）← 具名 map 条目的值位
+@@ -919,7 +920,7 @@ fn verify_value_positions(
+ }
+ 
+ /// **R1 · 模块 op 的值位**（全文档单趟）：`properties.<k>.x-function.params[].schema` /
+-/// `.returns` 是根——`x-function` 内层其余键零判定（自由形状，裁决 C）。
++/// `.returns` / `.throw` 是根——`x-function` 内层其余键零判定（自由形状，裁决 C）。
+ fn verify_module_value_positions(schema: &Value, protocol: &[String]) -> Result<(), ApiError> {
+     let Some(properties) = properties_of(schema) else {
+         return Ok(());
+@@ -938,8 +939,8 @@ fn verify_module_value_positions(schema: &Value, protocol: &[String]) -> Result<
+ }
+ 
+ /// 签名位的值位根（R1 / R2 方法分流 / R3 / R4 的**唯一**走向）：只读 `params[].schema` 与
+-/// `returns`；`params[].name` / `async` / `owner` / `description` **零判定**（`x-function`
+-/// 内层自由形状，裁决 C）。
++/// `returns` / `throw`；`params[].name` / `async` / `owner` / `description` **零判定**
++/// （`x-function` 内层自由形状，裁决 C）。
+ fn visit_function_value_roots(
+     pointer: &str,
+     function: &Map<String, Value>,
+@@ -960,6 +961,9 @@ fn visit_function_value_roots(
+     if let Some(returns) = function.get("returns") {
+         visit_value(&format!("{pointer}.returns"), returns, protocol)?;
+     }
++    if let Some(throw) = function.get("throw") {
++        visit_value(&format!("{pointer}.throw"), throw, protocol)?;
++    }
+     Ok(())
+ }
+ 
+@@ -1153,8 +1157,8 @@ pub fn verify_defs(schema: &Value) -> Result<(), ApiError> {
+     };
+     let defs = defs?;
+     // 值位允许集的**动态部分**：映射规则表的协议键（`common.json` 的规则名经
+-    // `protocol_key` 归一，现网恰 `outcome`）。MUST NOT 手抄规则名——增删规则必须自动跟随，
+-    // 否则 `bootstrap` 自己起草的信封会在下一次改表时被自己的闸拒。
++    // `protocol_key` 归一；规则表本期置空 ⇒ 零键）。MUST NOT 手抄规则名——增删规则必须
++    // 自动跟随，否则下一次改表时契约与写闸会分叉。
+     let protocol = protocol_value_keys();
+     for (name, definition) in defs {
+         let Some(definition) = definition.as_object() else {
+@@ -1374,8 +1378,8 @@ const RAW_KEYWORD_DENIED: [&str; 4] = ["self", "Self", "super", "crate"];
+ ///
+ /// | 键 | 外层 | 允许的内层 | 禁项 |
+ /// |---|---|---|---|
+-/// | `x-constructor` | **单个对象**（不是「名字 → 签名」表） | `x-function: { params?, … }` | `returns` MUST NOT 出现（返回面由语义固定为本类型）；`async` MUST NOT 为 `true` |
+-/// | `x-static` | 「名字 → `{ "x-function": { … } }`」对象 | `params` / `returns` / `async` / `description`（自由形状） | 成员缺对象型 `x-function`（缺包裹即静默丢） |
++/// | `x-constructor` | **单个对象**（不是「名字 → 签名」表） | `x-function: { params?, … }` | `returns` MUST NOT 出现（返回面由语义固定为本类型）；`async` MUST NOT 为 `true`；`throw` MUST NOT 出现（构造没有错误通道） |
++/// | `x-static` | 「名字 → `{ "x-function": { … } }`」对象 | `params` / `returns` / `throw` / `async` / `description`（自由形状） | 成员缺对象型 `x-function`（缺包裹即静默丢） |
+ ///
+ /// `params` 可省（= 零参）；**外层另加键不判**（沿用「`x-function` 内层自由形状、不设未知键闸」
+ /// 的既有纪律）。名字合法性 / 保留名不在这里——那是 [`super::contract::verify`] 的名字族与
+@@ -1415,6 +1419,12 @@ fn verify_class_members(name: &str, definition: &Map<String, Value>) -> Result<(
+                  异步初始化写给 `{X_STATIC}` 并返回本类型"
+             )));
+         }
++        if function.contains_key("throw") {
++            return Err(ApiError::Contract(format!(
++                "`$defs.{name}.{X_CONSTRUCTOR}.{X_FUNCTION}` 带 `throw`——构造没有错误通道\
++                 （失败面只能就地处理或走 `{X_STATIC}` 的工厂）；去掉该键"
++            )));
++        }
+     }
+     let Some(statics) = definition.get(X_STATIC) else {
+         return Ok(());
+diff --git a/crates/core/archi/src/api/schema_test.rs b/crates/core/archi/src/api/schema_test.rs
+index 83506435f85e..cd9b41d64838 100644
+--- a/crates/core/archi/src/api/schema_test.rs
++++ b/crates/core/archi/src/api/schema_test.rs
+@@ -5,8 +5,9 @@
+ //!
+ //! 键集封闭四子闸（同落 ⑨、闸数仍九道）也在此：G1 条目层键集 / E 条目层 `type` 值域 /
+ //! G2 值位键集与 `type` 值域 / G3 透传条目谓词与本地 alias 判死（B1）/ G4 两层 `oneOf` 与
+-//! `anyOf` 不并存，另有判序不遮蔽、值位根枚举（R1–R5 + 四个下行口）、映射键派生自规则表、
+-//! 存量 14 份语料零回归与渲染器零字面量自证。
++//! `anyOf` 不并存，另有判序不遮蔽、值位根枚举（R1–R7 含 `throw` 根 + 四个下行口）、映射键
++//! 派生自规则表（规则表置空 ⇒ `outcome` 成表外键）、存量语料零回归（8 份含 `outcome` 的
++//! 接口定义红期接受）与渲染器零字面量自证。
+ //!
+ //! 零 mock：接口定义文本手写（`json!` / 原始 `&str`），真实 `serde_json` 解析与真实
+ //! `paths::ref_relative`；`ApiMeta` 以字面量构造真实值（零替身类型）。写闸与装载期共用
+@@ -2774,12 +2775,14 @@ fn verify_defs条目层判序先判type值域() {
+     assert!(!error.contains("构图族"), "构图族文案不抢先：{error}");
+ }
+ 
+-/// 异常（AC2 · G2 值位五个根）：R1（模块 op 的 `params[].schema` / `returns`）/ R2（数据字段与
+-/// 函数指针字段的 `returns`）/ R3（构造入口 `params[].schema`）/ R4（静态方法 `returns`）/
+-/// R5（`oneOf[1]`）与三层嵌套 `properties.a.properties.b` ⇒ 八次 `Err`，pointer 逐处点名。
++/// 异常（AC2 · G2 值位七个根）：R1（模块 op 的 `params[].schema` / `returns` / `throw`）/
++/// R2（数据字段、函数指针字段的 `returns` 与 `throw`）/ R3（构造入口 `params[].schema`）/
++/// R4（静态方法 `returns` / `throw`）/ R5（`oneOf[1]`）/ R6（具名 array 条目的 `items`）/
++/// R7（具名 map 条目的 `additionalProperties`）与三层嵌套 `properties.a.properties.b`
++/// ⇒ 十三次 `Err`，pointer 逐处点名。
+ #[test]
+-fn verify_defs值位五个根逐处点名() {
+-    let cases: [(&str, Value, &str); 8] = [
++fn verify_defs值位七根与四个下行口() {
++    let cases: [(&str, Value, &str); 13] = [
+         (
+             "R1 op returns",
+             json!({"$defs": {}, "properties": {"run": {"x-function": {
+@@ -2832,6 +2835,35 @@ fn verify_defs值位五个根逐处点名() {
+             }}}}}),
+             "$defs.T.properties.a.properties.b.additionalProperties.pattern",
+         ),
++        (
++            "R1 op throw",
++            json!({"$defs": {}, "properties": {"run": {"x-function": {
++                "params": [], "returns": {"type": "string"}, "throw": {"allOf": []}}}}}),
++            "properties.run.x-function.throw.allOf",
++        ),
++        (
++            "R2 函数指针字段 throw",
++            json!({"$defs": {"T": {"type": "object", "properties": {"cb": {"x-function": {
++                "params": [], "returns": {"type": "string"}, "throw": {"allOf": []}}}}}}}),
++            "$defs.T.properties.cb.x-function.throw.allOf",
++        ),
++        (
++            "R4 静态方法 throw",
++            json!({"$defs": {"T": {"type": "object", "x-class": true, "x-static": {"open": {
++                "x-function": {"params": [], "returns": {"type": "string"},
++                    "throw": {"allOf": []}}}}}}}),
++            "$defs.T.x-static.open.x-function.throw.allOf",
++        ),
++        (
++            "R6 具名 array 条目的 items",
++            json!({"$defs": {"T": {"type": "array", "items": {"allOf": []}}}}),
++            "$defs.T.items.allOf",
++        ),
++        (
++            "R7 具名 map 条目的 additionalProperties",
++            json!({"$defs": {"T": {"type": "object", "additionalProperties": {"pattern": "^a$"}}}}),
++            "$defs.T.additionalProperties.pattern",
++        ),
+     ];
+     for (label, schema, pointer) in cases {
+         let error = contract_error(verify_defs(&schema));
+@@ -2993,67 +3025,67 @@ fn verify_defs值位type值域() {
+     }
+ }
+ 
+-/// 边界（AC2 映射键派生，R-13 的硬锚）：值位允许集的动态部分**派生自规则表**——对
+-/// `meta().common` 每条规则名经 `protocol_key` 归一键逐个在值位合法；把该键换成表外键
+-/// `result` ⇒ `Err`（零第二份清单）。
++/// 边界（AC2 映射键派生，R-13 的硬锚）：值位允许集的动态部分**派生自规则表**——规则表
++/// 本期置空 ⇒ 派生结果为零键（`outcome` / `result` 同落表外键），仅注记的值位通过；
++/// 派生机制仍在（`protocol_value_keys` 读 `meta().common`）。
+ #[test]
+ fn verify_defs值位映射键派生自规则表() {
+     let rules = super::meta().common;
+     assert!(
+-        !rules.is_empty(),
+-        "映射规则表非空（值位允许集的动态部分是派生出来的）"
++        rules.is_empty(),
++        "规则表本期置空（`{{}}`）⇒ 派生结果为零键：{:?}",
++        rules.keys().collect::<Vec<_>>()
+     );
+ 
+-    for name in rules.keys() {
+-        let key = super::protocol_key(name);
+-        assert_eq!(
+-            key,
+-            name.to_ascii_lowercase(),
+-            "`protocol_key` 是归一的单点（`{name}` ⇒ `{key}`）"
+-        );
++    // 仅注记的值位通过
++    let annotated = json!({"$defs": {"T": {"type": "object", "properties": {"v": {
++        "x-common": {"note": "仅注记"}}}}}});
++    assert_eq!(
++        verify_defs(&annotated),
++        Ok(()),
++        "`x-common` 注记在值位合法（注记不携带断言）"
++    );
+ 
++    // `outcome`（退役的协议键）与 `result`（从未在表）同落表外键
++    for outsider in ["outcome", "result"] {
+         let mut envelope = Map::new();
+         envelope.insert("x-common".to_owned(), json!({"note": "错误面"}));
+-        envelope.insert(key.clone(), json!({"type": "string"}));
+-        let schema = json!({"$defs": {"T": {"type": "object", "properties": {"v": Value::Object(envelope)}}},
+-            "properties": {"fetch": {"x-function": {"params": [], "returns":
+-                {"x-common": {"note": "错误面"}}}}}});
+-        assert_eq!(
+-            verify_defs(&schema),
+-            Ok(()),
+-            "规则名 `{name}` 归一键 `{key}` 在值位合法（派生自 common.json）"
++        envelope.insert(outsider.to_owned(), json!({"type": "string"}));
++        let schema = json!({"$defs": {"T": {"type": "object",
++            "properties": {"v": Value::Object(envelope)}}}});
++        let error = contract_error(verify_defs(&schema));
++        assert!(
++            error.contains(&format!("$defs.T.properties.v.{outsider}")),
++            "`{outsider}` 是表外键 ⇒ pointer 点名键位：{error}"
+         );
+-    }
+-
+-    let outsider = "result";
+-    for name in rules.keys() {
+-        assert_ne!(
+-            super::protocol_key(name),
+-            outsider,
+-            "`{outsider}` 不是映射规则键（否则本反例不成立）"
++        assert!(
++            error.contains("不在值位允许集内"),
++            "`{outsider}` 落表外键措辞：{error}"
++        );
++        assert!(
++            error.contains("x-common"),
++            "允许集展示串仍在（含注记五项）：{error}"
+         );
+     }
+-    let mut envelope = Map::new();
+-    envelope.insert("x-common".to_owned(), json!({"note": "错误面"}));
+-    envelope.insert(outsider.to_owned(), json!({"type": "string"}));
+-    let schema =
+-        json!({"$defs": {"T": {"type": "object", "properties": {"v": Value::Object(envelope)}}}});
+-    let error = contract_error(verify_defs(&schema));
++
++    // 源码自证：派生机制保留且读 `meta().common`
++    let source = include_str!("schema.rs");
+     assert!(
+-        error.contains("$defs.T.properties.v.result"),
+-        "表外键 ⇒ 点名键位：{error}"
++        source.contains("fn protocol_value_keys()"),
++        "`protocol_value_keys` 派生单点在案"
+     );
++    let body = source
++        .split_once("fn protocol_value_keys() -> Vec<String> {")
++        .expect("`protocol_value_keys` 定义在案")
++        .1
++        .split_once("\n}\n")
++        .expect("`protocol_value_keys` 体收口")
++        .0;
+     assert!(
+-        error.contains("未归类"),
+-        "表外键落未归类措辞（不是映射规则键）：{error}"
++        body.contains("super::meta()") && body.contains("super::protocol_key("),
++        "派生自 `meta().common` + `protocol_key` 换算单点：
++{body}"
+     );
+-    for name in rules.keys() {
+-        let key = super::protocol_key(name);
+-        assert!(
+-            error.contains(&key),
+-            "值位允许集的展示串含派生的规则键 `{key}`：{error}"
+-        );
+-    }
+ }
+ 
+ /// 异常（AC2 值位 `$ref` 兄弟键）：值位 `$ref` 的其余键 MUST ⊆ 注记集——`type` /
+@@ -3362,12 +3394,15 @@ fn repo_root() -> std::path::PathBuf {
+     root.to_path_buf()
+ }
+ 
+-/// 正向（AC5 硬闸，fixture 驱动 / 零手抄 FQN）：模型目录（经
+-/// `foundation::layout::archi_models_dir` 派生，MUST NOT 手拼 `.dev-team`）下全部
+-/// `*.schema.json` + corpus 的 1 份，逐份 `validate_schema` ⇒ `Ok`。
++/// 修改（AC-5 / AC-7 / AC-9，红期接受 Q8 / DD14）：规则表置空后 `outcome` 成值位表外键——
++/// 模型目录（经 `foundation::layout::archi_models_dir` 派生，MUST NOT 手拼 `.dev-team`）
++/// 下含 `"outcome"` 的 8 份存量接口定义逐份 `Err(ApiError::Contract)`（pointer 点名
++/// `outcome` 与值位允许集）；其余不含 `outcome` 的存量接口定义与 corpus 语料仍 `Ok`。
+ ///
+-/// FQN 由 [`paths::schema_fqn`] 从「相对派生根的路径」反查，与 `$id` / `title` 三处同源
+-/// ——语料增删自动跟随，断言面零清单。
++/// 红期接受：数据迁移归发布门槛后的独立批，本批 MUST NOT 迁数据 / 加 `ignore` / 删断言
++/// 消红；`load_contracts` 停摆与 `archi check` 门禁 `CheckError::Config` 属预期（见
++/// `## 不可测试项 2`）。FQN 由 [`paths::schema_fqn`] 从「相对派生根的路径」反查，与 `$id` /
++/// `title` 三处同源——语料增删自动跟随。
+ #[test]
+ fn validate_schema存量语料零回归() {
+     let models = foundation::layout::archi_models_dir(&repo_root());
+@@ -3380,7 +3415,20 @@ fn validate_schema存量语料零回归() {
+         models.display()
+     );
+ 
+-    let mut checked: Vec<String> = Vec::new();
++    // 红期名单：含 `outcome` 键的 8 份存量接口定义（FQN 由路径反查、按路径序出线）
++    let expected_red: [&str; 8] = [
++        "Backend.Core.Archi",
++        "Backend.Core.Checks",
++        "Backend.Core.Workflow",
++        "Backend.Infra.AgentRuntime",
++        "Backend.Infra.Exec",
++        "Backend.Infra.VcsRuntime",
++        "Backend.Infra.Watch",
++        "Backend.Shell",
++    ];
++
++    let mut red: Vec<String> = Vec::new();
++    let mut green: usize = 0;
+     for file in &files {
+         let relative = file
+             .strip_prefix(&models)
+@@ -3389,21 +3437,48 @@ fn validate_schema存量语料零回归() {
+             .unwrap_or_else(|| panic!("路径应能反查出 FQN：{}", relative.display()));
+         let text = std::fs::read_to_string(file)
+             .unwrap_or_else(|error| panic!("读接口定义失败（{fqn}）：{error}"));
++        if text.contains("\"outcome\"") {
++            let message = parse_error(validate_schema(&fqn, &text));
++            assert!(
++                message.contains("outcome"),
++                "红期项 `{fqn}`：文案点名 `outcome` 表外键：{message}"
++            );
++            assert!(
++                message.contains("不在值位允许集内"),
++                "红期项 `{fqn}`：文案点名值位允许集：{message}"
++            );
++            red.push(fqn);
++            continue;
++        }
+         validate_schema(&fqn, &text).unwrap_or_else(|error| {
+             panic!(
+-                "模型目录的存量接口定义 MUST 过九闸（{fqn}）：{}",
++                "不含 `outcome` 的存量接口定义 MUST 过九闸（{fqn}）：{}",
+                 error.message()
+             )
+         });
+-        checked.push(fqn);
++        green += 1;
+     }
+-    assert_eq!(checked.len(), files.len(), "模型目录逐份都被校验（零跳过）");
++    assert_eq!(
++        red, expected_red,
++        "含 `outcome` 的存量接口定义恰 8 份（红期接受项，零跳过 / 零 ignore）"
++    );
++    assert!(
++        green > 0,
++        "其余存量接口定义仍零回归通过（通过 {} 份）",
++        green
++    );
++    assert_eq!(
++        red.len() + green,
++        files.len(),
++        "模型目录逐份都被校验（零跳过）"
++    );
+     assert!(
+-        !checked.is_empty() && checked.iter().all(|fqn| fqn.contains('.')),
+-        "反查出的 FQN 形态合法：{checked:?}"
++        red.iter().all(|fqn| fqn.contains('.')),
++        "反查出的 FQN 形态合法：{red:?}"
+     );
+ 
+-    // corpus 语料：基准 = 该 corpus 的 contracts 根（同样经 `CARGO_MANIFEST_DIR` 派生）
++    // corpus 语料（无 `outcome`）仍过九闸：基准 = 该 corpus 的 contracts 根（经
++    // `CARGO_MANIFEST_DIR` 派生）
+     let contracts = Path::new(env!("CARGO_MANIFEST_DIR"))
+         .join("tests/corpus/drift/api-class-missing/contracts");
+     let relative = Path::new("App/Mod.schema.json");
+@@ -3411,6 +3486,10 @@ fn validate_schema存量语料零回归() {
+     assert!(corpus.is_file(), "corpus 语料在盘：{}", corpus.display());
+     let fqn = paths::schema_fqn(relative).expect("corpus 路径可反查出 FQN");
+     let text = std::fs::read_to_string(&corpus).expect("读 corpus 语料");
++    assert!(
++        !text.contains("\"outcome\""),
++        "corpus 语料无 `outcome` 键（回归基准的前提）"
++    );
+     validate_schema(&fqn, &text).expect("corpus 语料 MUST 过九闸");
+     assert_eq!(fqn, "App.Mod", "corpus 的 FQN 由路径反查（零手抄）");
+ }
+@@ -4876,3 +4955,362 @@ fn json_value(fragment: &str) -> Value {
+     serde_json::from_str(fragment)
+         .unwrap_or_else(|error| panic!("夹具片段必须是合法 JSON：{error}\n{fragment}"))
+ }
++
++// ---------------------------------------------------------------------------
++// 错误通道（`throw`）值位根与映射键归零：C4 / C7
++// ---------------------------------------------------------------------------
++
++/// 新增（AC-5）：`throw` 是值位根的第三根——R1（模块 op）/ R2（`$defs` 方法 /
++/// 函数指针字段）/ R4（`x-static` 方法）三处各自点名 pointer；`throw` 内的表外键与嵌套
++/// 结构同样逐处点名。
++#[test]
++fn verify_defs值位throw根三处点名() {
++    let cases: [(&str, Value, &str); 6] = [
++        (
++            "R1 op throw",
++            json!({"$defs": {}, "properties": {"run": {"x-function": {
++                "params": [], "returns": {"type": "string"}, "throw": {"allOf": []}}}}}),
++            "properties.run.x-function.throw.allOf",
++        ),
++        (
++            "R2 方法 throw",
++            json!({"$defs": {"T": {"type": "object", "properties": {"cb": {"x-function": {
++                "params": [], "returns": {"type": "string"}, "throw": {"allOf": []}}}}}}}),
++            "$defs.T.properties.cb.x-function.throw.allOf",
++        ),
++        (
++            "R4 静态方法 throw",
++            json!({"$defs": {"T": {"type": "object", "x-class": true, "x-static": {"open": {
++                "x-function": {"params": [], "returns": {"type": "string"},
++                    "throw": {"allOf": []}}}}}}}),
++            "$defs.T.x-static.open.x-function.throw.allOf",
++        ),
++        (
++            "throw 内约束族键 pattern",
++            json!({"$defs": {}, "properties": {"run": {"x-function": {
++                "params": [], "returns": {"type": "string"}, "throw": {"pattern": "^a$"}}}}}),
++            "properties.run.x-function.throw.pattern",
++        ),
++        (
++            "throw 内未归类表外键 result",
++            json!({"$defs": {}, "properties": {"run": {"x-function": {
++                "params": [], "returns": {"type": "string"}, "throw": {"result": {"type": "string"}}}}}}),
++            "properties.run.x-function.throw.result",
++        ),
++        (
++            "嵌套 throw.properties.inner.allOf",
++            json!({"$defs": {}, "properties": {"run": {"x-function": {
++                "params": [], "returns": {"type": "string"},
++                "throw": {"type": "object", "properties": {"inner": {"allOf": []}}}}}}}),
++            "properties.run.x-function.throw.properties.inner.allOf",
++        ),
++    ];
++    for (label, schema, pointer) in cases {
++        let error = contract_error(verify_defs(&schema));
++        assert!(
++            error.contains(pointer),
++            "{label} ⇒ pointer 应是 `{pointer}`：{error}"
++        );
++    }
++}
++
++/// 正向（AC-5）：模块 op / `$defs` 方法 / `x-static` 方法的 `throw` 写合法值位形态
++/// （`string` / `$ref` / nullable / 值位内联 object）全 `Ok`；`x-function` 内层其余键
++/// 与 `throw` 共存不被判未知键（值位根是枚举而非纯递归）。
++#[test]
++fn verify_defs值位throw合法形态放行() {
++    let shapes = [
++        json!({"type": "string"}),
++        json!({"$ref": "#/$defs/E"}),
++        json!({"type": ["string", "null"]}),
++        json!({"type": "object", "properties": {"code": {"type": "integer"}}}),
++    ];
++    for throw in shapes {
++        let module_op = json!({"$defs": {"E": {"type": "object", "properties": {}}},
++            "properties": {"run": {"x-function": {
++                "params": [], "returns": {"type": "string"}, "throw": throw.clone()}}}});
++        assert_eq!(
++            verify_defs(&module_op),
++            Ok(()),
++            "R1 模块 op 的 `throw` 合法形态：{throw}"
++        );
++
++        let method = json!({"$defs": {"E": {"type": "object", "properties": {}},
++            "T": {"type": "object", "properties": {"run": {"x-function": {
++                "params": [], "returns": {"type": "string"}, "throw": throw.clone()}}}}}});
++        assert_eq!(
++            verify_defs(&method),
++            Ok(()),
++            "R2 `$defs` 方法的 `throw` 合法形态：{throw}"
++        );
++
++        let static_method = json!({"$defs": {"E": {"type": "object", "properties": {}},
++            "T": {"type": "object", "x-class": true, "x-static": {"open": {"x-function": {
++                "params": [], "returns": {"type": "string"}, "throw": throw.clone()}}}}}});
++        assert_eq!(
++            verify_defs(&static_method),
++            Ok(()),
++            "R4 `x-static` 的 `throw` 合法形态：{throw}"
++        );
++    }
++
++    // `x-function` 内层自由形状：`params[].name` / `async` / `owner` / `description` 与
++    // `throw` 共存零误伤
++    let annotated = json!({"$defs": {"E": {"type": "object", "properties": {}}},
++        "properties": {"run": {"x-function": {
++            "description": "跑",
++            "async": true,
++            "owner": "T",
++            "params": [{"name": "x", "schema": {"type": "string"}}],
++            "returns": {"type": "string"},
++            "throw": {"$ref": "#/$defs/E"}}}}});
++    assert_eq!(
++        verify_defs(&annotated),
++        Ok(()),
++        "`x-function` 内层其余键与 `throw` 共存零误伤"
++    );
++}
++
++/// 异常（AC-5）：`throw` 是值位根的**根名**，不是值位允许键——数据字段 / 参数 schema /
++/// `returns` / `x-constructor` 参数 schema 里写 `throw` 一律表外键 `ApiError`，pointer 点名
++/// 该键与值位允许集；`throw` 也不是协议键（规则表空 ⇒ 零协议键）。
++#[test]
++fn verify_defs值位throw不是值位允许键() {
++    let cases: [(&str, Value, &str); 4] = [
++        (
++            "数据字段值位",
++            json!({"$defs": {"T": {"type": "object", "properties": {"f": {
++                "type": "object", "throw": {"type": "string"}}}}}}),
++            "$defs.T.properties.f.throw",
++        ),
++        (
++            "参数 schema",
++            json!({"$defs": {}, "properties": {"run": {"x-function": {
++                "params": [{"name": "x", "schema": {"type": "string", "throw": {"type": "string"}}}],
++                "returns": {"type": "string"}}}}}),
++            "properties.run.x-function.params[0].schema.throw",
++        ),
++        (
++            "returns 内",
++            json!({"$defs": {}, "properties": {"run": {"x-function": {
++                "params": [], "returns": {"type": "string", "throw": {"type": "string"}}}}}}),
++            "properties.run.x-function.returns.throw",
++        ),
++        (
++            "构造入口参数 schema",
++            json!({"$defs": {"T": {"type": "object", "x-class": true, "x-constructor": {
++                "x-function": {"params": [{"name": "p",
++                    "schema": {"type": "string", "throw": {"type": "string"}}}]}}}}}),
++            "$defs.T.x-constructor.x-function.params[0].schema.throw",
++        ),
++    ];
++    for (label, schema, pointer) in cases {
++        let error = contract_error(verify_defs(&schema));
++        assert!(
++            error.contains(pointer),
++            "{label} ⇒ pointer 应是 `{pointer}`：{error}"
++        );
++        assert!(
++            error.contains("不在值位允许集内"),
++            "{label} ⇒ 表外键措辞：{error}"
++        );
++    }
++
++    // `throw` 不是协议键：规则表置空 ⇒ 值位允许集的动态部分零键
++    assert!(
++        super::meta().common.is_empty(),
++        "规则表置空 ⇒ 零协议键（`throw` 不是协议键）"
++    );
++}
++
++/// 新增（AC-5）：`x-constructor.x-function` 带 `throw` ⇒ `ApiError` 点名该键与「构造没有
++/// 错误通道」/出路（指向 `x-static`）；对照 `x-static` 带 `throw` 合法 `Ok`。
++#[test]
++fn verify_class_members构造器禁throw() {
++    let constructor_with_throw = json!({"$defs": {"T": {
++        "type": "object", "x-class": true,
++        "x-constructor": {"x-function": {"params": [], "throw": {"type": "string"}}}}}});
++    let error = contract_error(verify_defs(&constructor_with_throw));
++    assert!(
++        error.contains("$defs.T.x-constructor.x-function"),
++        "pointer 点名构造入口：{error}"
++    );
++    assert!(
++        error.contains("throw") && error.contains("构造没有错误通道"),
++        "文案点名 `throw` 与「构造没有错误通道」：{error}"
++    );
++    assert!(
++        error.contains("x-static"),
++        "出路指向 `x-static` 工厂：{error}"
++    );
++
++    let static_with_throw = json!({"$defs": {"T": {
++        "type": "object", "x-class": true,
++        "x-static": {"open": {"x-function": {
++            "params": [], "returns": {"type": "object"}, "throw": {"type": "string"}}}}}}});
++    assert_eq!(
++        verify_defs(&static_with_throw),
++        Ok(()),
++        "`x-static` 带 `throw` 合法（对照）"
++    );
++}
++
++/// 修改（AC-5 / AC-7）：值位允许集的动态部分派生自规则表——规则表置空后 `protocol_value_keys`
++/// 归零，`outcome` / `result` 都成表外键；仅注记的值位通过；派生机制仍在（读 `meta().common`
++/// + `protocol_key` 换算单点）。
++
++/// 新增（AC-7）：整份 schema 走 `validate_schema`——值位写 `outcome`（`returns` 或字段值位）
++/// ⇒ `Err(ApiError::Contract)` 点名 pointer 与允许集；仅注记通过；`protocol_value_keys`
++/// 归零由 `meta().common` 空表保证。
++#[test]
++fn validate_schema的outcome表外键() {
++    let returns_outcome = schema_text(
++        "",
++        concat!(
++            r#""fetch": { "x-function": { "params": [], "returns": "#,
++            r#"{ "x-common": { "note": "错误面" }, "outcome": { "type": "string" } } } }"#,
++        ),
++    );
++    let message = parse_error(validate_schema(FQN, &returns_outcome));
++    assert!(
++        message.contains("properties.fetch.x-function.returns.outcome"),
++        "pointer 点名 `outcome` 键位：{message}"
++    );
++    assert!(
++        message.contains("不在值位允许集内"),
++        "文案点名值位允许集：{message}"
++    );
++
++    let field_outcome = schema_text(
++        r#""T": { "type": "object", "properties": { "f": { "type": "string", "outcome": { "type": "string" } } } }"#,
++        r##""T": { "$ref": "#/$defs/T" }"##,
++    );
++    let message = parse_error(validate_schema(FQN, &field_outcome));
++    assert!(
++        message.contains("$defs.T.properties.f.outcome"),
++        "字段值位同拒：{message}"
++    );
++
++    // 仅注记通过
++    let annotated = schema_text(
++        "",
++        r#""fetch": { "x-function": { "params": [], "returns": { "x-common": { "note": "仅注记" } } } }"#,
++    );
++    validate_schema(FQN, &annotated).expect("仅注记的值位 MUST 通过");
++
++    assert!(
++        super::meta().common.is_empty(),
++        "`protocol_value_keys` 归零（规则表空 ⇒ `outcome` 不再合法）"
++    );
++}
++
++/// 正向（AC-5）：含模块 op / `$defs` 方法 / `x-static` 三处 `throw` 的完整 schema 走
++/// `validate_schema` ⇒ `Ok`；`x-constructor` 带 `throw` ⇒ `Err`；`throw` 值位非法形态 ⇒
++/// `Err` 且 pointer 点名；`validate_schema` 签名与「九道闸」源码锚在案。
++#[test]
++fn validate_schema的throw整链过闸() {
++    let ok = schema_text(
++        concat!(
++            r#""E": { "type": "object", "properties": {} }, "#,
++            r#""T": { "type": "object", "x-class": true, "properties": { "run": "#,
++            r#"{ "x-function": { "params": [], "returns": { "type": "string" }, "#,
++            r#""throw": { "type": "string" } } } }, "x-static": { "open": "#,
++            r#"{ "x-function": { "params": [], "returns": { "type": "string" }, "#,
++            r##""throw": { "$ref": "#/$defs/E" } } } } }"##,
++        ),
++        concat!(
++            r#""fetch": { "x-function": { "params": [], "returns": { "type": "string" }, "#,
++            r##""throw": { "type": ["string", "null"] } } }, "E": { "$ref": "#/$defs/E" }, "##,
++            r##""T": { "$ref": "#/$defs/T" }"##,
++        ),
++    );
++    validate_schema(FQN, &ok).expect("三处 `throw` 齐全的整份 schema MUST 过写闸");
++
++    // `x-constructor` 带 `throw` ⇒ Err
++    let constructor = schema_text(
++        concat!(
++            r#""T": { "type": "object", "x-class": true, "x-constructor": "#,
++            r#"{ "x-function": { "params": [], "throw": { "type": "string" } } } }"#,
++        ),
++        r##""T": { "$ref": "#/$defs/T" }"##,
++    );
++    let message = parse_error(validate_schema(FQN, &constructor));
++    assert!(
++        message.contains("构造没有错误通道") && message.contains("throw"),
++        "构造器禁 `throw` 整链可判：{message}"
++    );
++
++    // `throw` 值位非法形态 ⇒ Err 且 pointer 点名
++    let malformed = schema_text(
++        "",
++        r#""fetch": { "x-function": { "params": [], "returns": { "type": "string" }, "throw": { "allOf": [] } } }"#,
++    );
++    let message = parse_error(validate_schema(FQN, &malformed));
++    assert!(
++        message.contains("properties.fetch.x-function.throw.allOf"),
++        "非法 `throw` 形态 pointer 点名：{message}"
++    );
++
++    // 源码锚：签名不变 + 九道闸
++    let source = include_str!("schema.rs");
++    assert!(
++        source.contains(
++            "pub fn validate_schema(fqn: &str, text: &str) -> Result<Contract, ApiError>"
++        ),
++        "`validate_schema` 签名逐字不变"
++    );
++    assert!(source.contains("九道"), "闸数仍九道（本变更零新增闸）");
++}
++
++/// 边界（AC-8）：`schema.rs` 的 doc 随动——`visit_function_value_roots` doc 写
++/// params / returns / throw；`protocol_value_keys` / `value_allowlist` doc 说明规则表置空后
++/// 零键；`verify_class_members` doc 禁项列 `throw`；`visit_function_value_roots` 仍私有恰 1 处。
++#[test]
++fn schema源码doc值位根随动() {
++    let source = include_str!("schema.rs");
++    assert_eq!(
++        source.matches("fn visit_function_value_roots(").count(),
++        1,
++        "`visit_function_value_roots` 定义恰 1 处"
++    );
++    assert!(
++        !source.contains("pub fn visit_function_value_roots("),
++        "`visit_function_value_roots` 仍私有（不升格为公开面）"
++    );
++
++    let doc_of = |needle: &str| -> String {
++        let index = source
++            .find(needle)
++            .unwrap_or_else(|| panic!("找不到 {needle}"));
++        source[..index]
++            .rsplit_once("\n\n")
++            .map(|(_, doc)| doc.to_owned())
++            .unwrap_or_default()
++    };
++
++    let roots_doc = doc_of("fn visit_function_value_roots(");
++    assert!(
++        roots_doc.contains("params")
++            && roots_doc.contains("returns")
++            && roots_doc.contains("throw"),
++        "值位根 doc 写 params / returns / throw：\n{roots_doc}"
++    );
++
++    let protocol_doc = doc_of("fn protocol_value_keys()");
++    assert!(
++        protocol_doc.contains("规则表本期置空") && protocol_doc.contains("零键"),
++        "`protocol_value_keys` doc 说明置空后零键：\n{protocol_doc}"
++    );
++
++    let allowlist_doc = doc_of("fn value_allowlist(");
++    assert!(
++        allowlist_doc.contains("置空") || allowlist_doc.contains("零键"),
++        "`value_allowlist` doc 说明规则表置空后零键：\n{allowlist_doc}"
++    );
++
++    let class_doc = doc_of("fn verify_class_members(");
++    assert!(
++        class_doc.contains("`throw` MUST NOT 出现"),
++        "`verify_class_members` doc 禁项列 `throw`：\n{class_doc}"
++    );
++}
+diff --git a/crates/core/archi/src/lib.i.rs b/crates/core/archi/src/lib.i.rs
+index 6289921c5557..46e2240f4d1d 100644
+--- a/crates/core/archi/src/lib.i.rs
++++ b/crates/core/archi/src/lib.i.rs
+@@ -708,7 +708,7 @@ pub enum ApiStatus {
+ }
+ 
+ /// 一个候选代码符号（bootstrap 与判据共用的中间形态）。
+-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
++#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
+ #[serde(rename_all = "snake_case")]
+ pub struct ApiSymbol {
+     /// 符号名
+@@ -723,8 +723,10 @@ pub struct ApiSymbol {
+     pub type_only: bool,
+     /// 参数清单（`Function` 才有）
+     pub params: Vec<ApiParam>,
+-    /// 返回类型（`Function` 才有意义）
++    /// 返回类型（`Function`）；类型别名（`kind = Type ∧ face = Type`）也复用本字段存别名 RHS——错误面已拆到 `throw`，本字段只答正常返回
+     pub returns: ApiType,
++    /// 错误通道（`Function` 才有意义；`x-constructor` 禁 `throw`）：失败面类型，与 `returns` 同值位；无错误面为 `null`
++    pub throw: Option<ApiType>,
+     /// 是否异步（`Function` 才有意义）
+     pub is_async: bool,
+     /// 定义所在行（1 起始）
+@@ -739,7 +741,7 @@ pub struct ApiSymbol {
+ #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type)]
+ #[serde(rename_all = "PascalCase")]
+ pub enum ApiSymbolKind {
+-    /// 类型（`struct` / `interface` / `class`）
++    /// 类型（`struct` / `interface` / `class` / `type`）
+     Type,
+     /// trait / 形状承诺
+     Trait,
+@@ -769,8 +771,6 @@ pub enum ApiType {
+     Map,
+     /// `Option<T>` / `T | null`
+     Optional,
+-    /// `Result<T, String>` / `{ ok } | { err }`
+-    Outcome,
+     /// 具名类型
+     Named,
+     /// 无法归类（原文保留）
+@@ -1444,7 +1444,7 @@ pub struct CheckInput {
+     pub cancel: serde_json::Value,
+ }
+ 
+-/// 跨语言映射规则的一条（`common.json` 解析后的内存形态）。 资产键 = **协议名字**（首期唯一键 `Outcome`，与 `ApiType::Outcome` 变体名、 `#/$defs/Outcome` 同形）；本类型的语言槽位是「协议在目标语言里就地展开成 什么文本形」的唯一承载（D54 ① / D57 ①）。`degraded` / `note` 只作留痕， 不驱动渲染。
++/// 跨语言映射规则的一条（`common.json` 解析后的内存形态）。 资产键 = **协议名字**（与 `ApiType` 变体名同形）；本类型的语言槽位是「协议在目标语言里就地展开成什么文本形」的唯一承载（D54 ① / D57 ①）。规则表本期置空（`{}`；机制与查表位保留）——`degraded` / `note` 只作留痕，不驱动渲染。
+ #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+ #[serde(rename_all = "camelCase")]
+ pub struct CommonRule {
+@@ -1797,7 +1797,7 @@ pub enum ExportKind {
+ }
+ 
+ /// 单文件的导出面（[`extract_surface`] 两遍语句遍历的产物）。
+-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
++#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
+ #[serde(rename_all = "snake_case")]
+ pub struct ExportSurface {
+     /// 声明面（`export <声明>`，以及无 `from` 具名导出按名字取回的声明）
+@@ -2274,7 +2274,7 @@ pub struct SubtreeSlice {
+     pub outgoing: Vec<Relation>,
+ }
+ 
+-/// 符号在目标语言模块里的含义面（**导出类型轴**，与声明形态 [`ApiSymbolKind`] 正交）。 TS 由导出形态的 AST 判定：`export function` / `export const f = (…) => …` 是 `Value`， `export interface` / `export type` 是 `Type`，class 与 enum 两者兼有；`export type {…}` 的透传经 [`SymbolFace::type_only`] 取交集。Rust 由声明形态判定（函数 `Value`、 struct / enum `Both`、trait `Type`）——语言差异只在取数面，判据侧统一读本轴。
++/// 符号在目标语言模块里的含义面（**导出类型轴**，与声明形态 [`ApiSymbolKind`] 正交）。 TS 由导出形态的 AST 判定：`export function` / `export const f = (…) => …` 是 `Value`， `export interface` / `export type` 是 `Type`，class 与 enum 两者兼有；`export type {…}` 的透传经 [`SymbolFace::type_only`] 取交集。Rust 由声明形态判定（函数 `Value`、 struct / enum `Both`、trait / type 别名 `Type`）——语言差异只在取数面，判据侧统一读本轴。
+ #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type)]
+ #[serde(rename_all = "PascalCase")]
+ pub enum SymbolFace {
+@@ -2297,7 +2297,7 @@ pub struct TomlParser;
+ pub struct TsResolver;
+ 
+ /// 一个顶层 class / interface 声明的继承元数据（只供取数器解析祖先，不是 API 面）。
+-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
++#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
+ #[serde(rename_all = "snake_case")]
+ pub struct TypeDecl {
+     /// 声明名（class 绑定名 / interface 名；匿名 default class 用 `default`）
+diff --git a/crates/core/archi/src/lib_test.rs b/crates/core/archi/src/lib_test.rs
+index fd765e6a2e62..aa1f449cc53f 100644
+--- a/crates/core/archi/src/lib_test.rs
++++ b/crates/core/archi/src/lib_test.rs
+@@ -1917,3 +1917,275 @@ fn 契约资产同源容器口径与ArchiInterfaceAsset描述() {
+         );
+     }
+ }
++
++// ---------------------------------------------------------------------------
++// 契约同源（`ApiType` / `ApiSymbol` / `ApiSymbolKind` / `SymbolFace` / `CommonRule`）
++// ---------------------------------------------------------------------------
++
++/// `///` doc 块 → `Archi.schema.json` description 的 join 规则（每行去前缀、去空行后以
++/// 单空格连接）；`#[derive(…)]` 一类注记行跳过（doc 与条目之间隔着它们）。
++fn doc_of_item(source: &str, anchor: &str) -> String {
++    let index = source
++        .find(anchor)
++        .unwrap_or_else(|| panic!("源码中找不到锚点：{anchor}"));
++    let mut collected: Vec<String> = Vec::new();
++    for line in source[..index].lines().rev() {
++        let trimmed = line.trim_start();
++        if let Some(rest) = trimmed.strip_prefix("///") {
++            collected.push(rest.strip_prefix(' ').unwrap_or(rest).to_owned());
++            continue;
++        }
++        if trimmed.starts_with("#[") {
++            continue;
++        }
++        // 缩进锚点：锚点行的前导空白在 `source[..index]` 末尾构成一条空白行——
++        // 尚未收到 doc 时跳过多余空白，收到 doc 后的空行才真正断块
++        if trimmed.is_empty() && collected.is_empty() {
++            continue;
++        }
++        break;
++    }
++    collected.reverse();
++    collected
++        .into_iter()
++        .filter(|line| !line.is_empty())
++        .collect::<Vec<String>>()
++        .join(" ")
++}
++
++/// 枚举某变体前的 doc 块（按同一 join 规则）。
++fn doc_of_variant(source: &str, enum_header: &str, variant: &str) -> String {
++    let body = source
++        .split_once(enum_header)
++        .unwrap_or_else(|| panic!("枚举定义在案：{enum_header}"))
++        .1;
++    let anchor = format!("\n    {variant},\n");
++    let end = body
++        .find(&anchor)
++        .unwrap_or_else(|| panic!("变体在案：{variant}"));
++    let mut collected: Vec<String> = body[..end]
++        .lines()
++        .rev()
++        .take_while(|line| line.trim_start().starts_with("///"))
++        .map(|line| {
++            let rest = line.trim_start().trim_start_matches("///");
++            rest.strip_prefix(' ').unwrap_or(rest).to_owned()
++        })
++        .collect();
++    collected.reverse();
++    collected
++        .into_iter()
++        .filter(|line| !line.is_empty())
++        .collect::<Vec<String>>()
++        .join(" ")
++}
++
++/// 新增（AC-8）：契约同源——`Archi.schema.json` 的五个改动条目（`ApiType` 10 支无
++/// `Outcome`、`ApiSymbol.throw` 的 `anyOf` + `required` 11 项 + 声明序、三个描述）与
++/// `lib.i.rs` 声明副本（`pub throw: Option<ApiType>`、10 变体、doc 同文、`Eq` 下降为 Q3 预期）。
++#[test]
++fn 契约同源throw与ApiSymbol字段() {
++    let text = contract_text();
++    let schema: serde_json::Value =
++        serde_json::from_str(&text).expect("`Archi.schema.json` 应可解析");
++    let defs = schema["$defs"].as_object().expect("`$defs` 为对象");
++
++    // ① `ApiType.oneOf` 恰 10 支，无 `Outcome`
++    let api_type = defs["ApiType"]["oneOf"]
++        .as_array()
++        .expect("`ApiType.oneOf` 为数组");
++    assert_eq!(
++        api_type.len(),
++        10,
++        "`ApiType.oneOf` 恰 10 支（删 `Outcome`）"
++    );
++    let variants: Vec<&str> = api_type
++        .iter()
++        .filter_map(|branch| branch["const"].as_str())
++        .collect();
++    assert_eq!(
++        variants,
++        [
++            "Str",
++            "OwnedString",
++            "Int",
++            "Float",
++            "Bool",
++            "List",
++            "Map",
++            "Optional",
++            "Named",
++            "Unknown"
++        ],
++        "十变体逐名（无 `Outcome`）：{variants:?}"
++    );
++
++    // ② `ApiSymbol.throw` 形状 + `required` + 声明序
++    let symbol = &defs["ApiSymbol"];
++    assert_eq!(
++        symbol["properties"]["throw"]["anyOf"],
++        json!([{"$ref": "#/$defs/ApiType"}, {"type": "null"}]),
++        "`throw` 是 `Option<ApiType>`（`anyOf` 两值）"
++    );
++    let required = symbol["required"].as_array().expect("`required` 为数组");
++    assert_eq!(
++        required.len(),
++        11,
++        "`required` 11 项（12 字段减可选 `owner`）"
++    );
++    assert!(
++        required.contains(&json!("throw")),
++        "`throw` 进 `required`：{required:?}"
++    );
++    let symbol_start = text.find("\"ApiSymbol\": {").expect("`ApiSymbol` 条目在案");
++    let symbol_end = text
++        .find("\"ApiSymbolKind\": {")
++        .expect("`ApiSymbolKind` 条目在案");
++    assert!(
++        symbol_start < symbol_end,
++        "条目声明序 `ApiSymbol` 在 `ApiSymbolKind` 之前"
++    );
++    let symbol_text = &text[symbol_start..symbol_end];
++    let returns_at = symbol_text.find("\"returns\": {").expect("`returns` 在案");
++    let throw_at = symbol_text.find("\"throw\": {").expect("`throw` 在案");
++    let is_async_at = symbol_text
++        .find("\"is_async\": {")
++        .expect("`is_async` 在案");
++    assert!(
++        returns_at < throw_at && throw_at < is_async_at,
++        "`throw` 的声明序紧跟 `returns`（returns {returns_at} / throw {throw_at} / is_async {is_async_at}）"
++    );
++
++    // ③ `lib.i.rs` 声明副本
++    let generated = include_str!("lib.i.rs");
++    assert!(
++        generated.contains("pub throw: Option<ApiType>,"),
++        "`lib.i.rs` 含 `pub throw: Option<ApiType>`"
++    );
++    let generated_type = generated
++        .split_once("pub enum ApiType {")
++        .expect("`lib.i.rs` 的 `ApiType` 在案")
++        .1
++        .split_once("\n}\n")
++        .expect("`ApiType` 体收口")
++        .0;
++    let generated_variants: Vec<&str> = generated_type
++        .lines()
++        .map(str::trim)
++        .filter(|line| !line.is_empty() && !line.starts_with("///"))
++        .collect();
++    assert_eq!(
++        generated_variants.len(),
++        10,
++        "`lib.i.rs` 的 `ApiType` 亦 10 变体：{generated_variants:?}"
++    );
++    assert!(
++        !generated_type.contains("Outcome"),
++        "`lib.i.rs` 零 `Outcome`"
++    );
++
++    for (label, anchor) in [
++        ("ApiSymbol", "pub struct ApiSymbol {"),
++        ("ExportSurface", "pub struct ExportSurface {"),
++        ("TypeDecl", "pub struct TypeDecl {"),
++    ] {
++        let derive_line = generated
++            .split_once(anchor)
++            .unwrap_or_else(|| panic!("`lib.i.rs` 的 `{label}` 在案"))
++            .0
++            .lines()
++            .rev()
++            .find(|line| line.trim_start().starts_with("#[derive("))
++            .unwrap_or_else(|| panic!("`{label}` 的 derive 行在案"));
++        assert!(
++            !derive_line
++                .trim()
++                .trim_start_matches("#[derive(")
++                .trim_end_matches(")]")
++                .split(',')
++                .map(str::trim)
++                .any(|derive| derive == "Eq"),
++            "`{label}` 无 `Eq` derive（Q3 预期；`throw` 引入后 `ApiType` 不 `Eq`；`PartialEq` 不误伤）：{derive_line}"
++        );
++    }
++}
++
++/// 新增（AC-8）：源码 doc 与契约 description 逐字同文（DD16 ①–⑤）——`ApiSymbolKind::Type` /
++/// `SymbolFace` / `ApiSymbol.returns` / `ApiSymbol.throw` / `CommonRule`；`lib.i.rs` 的
++/// 声明副本 doc 同文。
++#[test]
++fn 源码doc与schema描述同文() {
++    let text = contract_text();
++    let schema: serde_json::Value =
++        serde_json::from_str(&text).expect("`Archi.schema.json` 应可解析");
++    let defs = schema["$defs"].as_object().expect("`$defs` 为对象");
++    let extract_source = include_str!("api/extract/mod.rs");
++    let api_source = include_str!("api/mod.rs");
++    let generated = include_str!("lib.i.rs");
++
++    let pairs: [(&str, String, &str); 5] = [
++        (
++            "ApiSymbolKind::Type",
++            doc_of_variant(extract_source, "pub enum ApiSymbolKind {", "Type"),
++            defs["ApiSymbolKind"]["oneOf"][0]["description"]
++                .as_str()
++                .expect("`ApiSymbolKind.Type` description 为字符串"),
++        ),
++        (
++            "SymbolFace",
++            doc_of_item(extract_source, "pub enum SymbolFace {"),
++            defs["SymbolFace"]["description"]
++                .as_str()
++                .expect("`SymbolFace.description` 为字符串"),
++        ),
++        (
++            "ApiSymbol.returns",
++            doc_of_item(extract_source, "pub returns: ApiType,"),
++            defs["ApiSymbol"]["properties"]["returns"]["description"]
++                .as_str()
++                .expect("`ApiSymbol.returns.description` 为字符串"),
++        ),
++        (
++            "ApiSymbol.throw",
++            doc_of_item(extract_source, "pub throw: Option<ApiType>,"),
++            defs["ApiSymbol"]["properties"]["throw"]["description"]
++                .as_str()
++                .expect("`ApiSymbol.throw.description` 为字符串"),
++        ),
++        (
++            "CommonRule",
++            doc_of_item(api_source, "pub struct CommonRule {"),
++            defs["CommonRule"]["description"]
++                .as_str()
++                .expect("`CommonRule.description` 为字符串"),
++        ),
++    ];
++    for (label, doc, description) in pairs {
++        assert!(!doc.is_empty(), "{label}：源码 doc 非空");
++        assert_eq!(
++            doc, description,
++            "{label}：源码 doc 与契约 description 逐字同文"
++        );
++        assert!(
++            generated.contains(description),
++            "{label}：`lib.i.rs` 的声明副本 doc 与契约同文"
++        );
++    }
++
++    // `SymbolFace` 的 TS 句与其余行逐字不动（DD16 ② 只补 Rust 判定句）
++    let face_doc = doc_of_item(extract_source, "pub enum SymbolFace {");
++    assert!(
++        face_doc.contains("trait / type 别名 `Type`"),
++        "Rust 判定句补「trait / type 别名 `Type`」：{face_doc}"
++    );
++    assert!(
++        face_doc.contains("`export function` / `export const f = (…) => …` 是 `Value`"),
++        "TS 句逐字不动：{face_doc}"
++    );
++    // `ApiSymbol.returns` 的口径改判（DD16 ④）
++    let returns_doc = doc_of_item(extract_source, "pub returns: ApiType,");
++    assert!(
++        returns_doc.contains("本字段只答正常返回"),
++        "`returns` doc 改口径：{returns_doc}"
++    );
++}
+diff --git a/crates/core/archi/tests/corpus/emit/class-inline/expected/src/mod/mod.i.rs.golden b/crates/core/archi/tests/corpus/emit/class-inline/expected/src/mod/mod.i.rs.golden
+index 524a003aaade..d4e573da8490 100644
+--- a/crates/core/archi/tests/corpus/emit/class-inline/expected/src/mod/mod.i.rs.golden
++++ b/crates/core/archi/tests/corpus/emit/class-inline/expected/src/mod/mod.i.rs.golden
+@@ -1,4 +1,4 @@
+-// 生成于 archi-api 0.1.0 · common.json@sha256:1f8f0ec14abb —— 勿手改
++// 生成于 archi-api 0.1.0 · common.json@sha256:ca3d163bab05 —— 勿手改
+ // 实现文件用 `#[path = "<入口主干>.i.rs"] mod api_gen; pub use api_gen::{...};` 引入类型
+ // class 手写 `impl <C>Protocol for <C>`，function 手写 `pub fn <f>`（成员与签名由编译器检查）
+ 
+diff --git a/crates/core/archi/tests/corpus/emit/class-inline/expected/src/mod/mod.i.ts.golden b/crates/core/archi/tests/corpus/emit/class-inline/expected/src/mod/mod.i.ts.golden
+index 0a0a35ae5a69..8b2394d2c8fb 100644
+--- a/crates/core/archi/tests/corpus/emit/class-inline/expected/src/mod/mod.i.ts.golden
++++ b/crates/core/archi/tests/corpus/emit/class-inline/expected/src/mod/mod.i.ts.golden
+@@ -1,4 +1,4 @@
+-// 生成于 archi-api 0.1.0 · common.json@sha256:1f8f0ec14abb —— 勿手改
++// 生成于 archi-api 0.1.0 · common.json@sha256:ca3d163bab05 —— 勿手改
+ // 实现文件用 `import type * as apiGen from '<本模块>'` 引入类型
+ // 导出类型 `export type <T> = apiGen.<T>;`
+ // 定义class（有构造 / 静态） `export const <C>: apiGen.<C>Constructor = class { … };`
+diff --git a/crates/core/archi/tests/corpus/emit/internal-defs/expected/src/mod/mod.i.rs.golden b/crates/core/archi/tests/corpus/emit/internal-defs/expected/src/mod/mod.i.rs.golden
+index ee30c82fb4d2..0538a9bc97b5 100644
+--- a/crates/core/archi/tests/corpus/emit/internal-defs/expected/src/mod/mod.i.rs.golden
++++ b/crates/core/archi/tests/corpus/emit/internal-defs/expected/src/mod/mod.i.rs.golden
+@@ -1,4 +1,4 @@
+-// 生成于 archi-api 0.1.0 · common.json@sha256:1f8f0ec14abb —— 勿手改
++// 生成于 archi-api 0.1.0 · common.json@sha256:ca3d163bab05 —— 勿手改
+ // 实现文件用 `#[path = "<入口主干>.i.rs"] mod api_gen; pub(crate) use api_gen::{...};` 引入类型
+ // class 手写 `impl <C>Protocol for <C>`，function 手写 `pub fn <f>`（成员与签名由编译器检查）
+ 
+diff --git a/crates/core/archi/tests/corpus/emit/internal-defs/expected/src/mod/mod.i.ts.golden b/crates/core/archi/tests/corpus/emit/internal-defs/expected/src/mod/mod.i.ts.golden
+index aa6a351005d6..f08b182fec55 100644
+--- a/crates/core/archi/tests/corpus/emit/internal-defs/expected/src/mod/mod.i.ts.golden
++++ b/crates/core/archi/tests/corpus/emit/internal-defs/expected/src/mod/mod.i.ts.golden
+@@ -1,4 +1,4 @@
+-// 生成于 archi-api 0.1.0 · common.json@sha256:1f8f0ec14abb —— 勿手改
++// 生成于 archi-api 0.1.0 · common.json@sha256:ca3d163bab05 —— 勿手改
+ // 实现文件用 `import type * as apiGen from '<本模块>'` 引入类型
+ // 导出类型 `export type <T> = apiGen.<T>;`
+ // 定义class（有构造 / 静态） `export const <C>: apiGen.<C>Constructor = class { … };`
+diff --git a/crates/core/archi/tests/corpus/emit/named-containers/expected/src/mod/mod.i.rs.golden b/crates/core/archi/tests/corpus/emit/named-containers/expected/src/mod/mod.i.rs.golden
+index d242823ba7a9..08f2a935a3c8 100644
+--- a/crates/core/archi/tests/corpus/emit/named-containers/expected/src/mod/mod.i.rs.golden
++++ b/crates/core/archi/tests/corpus/emit/named-containers/expected/src/mod/mod.i.rs.golden
+@@ -1,4 +1,4 @@
+-// 生成于 archi-api 0.1.0 · common.json@sha256:1f8f0ec14abb —— 勿手改
++// 生成于 archi-api 0.1.0 · common.json@sha256:ca3d163bab05 —— 勿手改
+ // 实现文件用 `#[path = "<入口主干>.i.rs"] mod api_gen; pub(crate) use api_gen::{...};` 引入类型
+ // class 手写 `impl <C>Protocol for <C>`，function 手写 `pub fn <f>`（成员与签名由编译器检查）
+ 
+diff --git a/crates/core/archi/tests/corpus/emit/named-containers/expected/src/mod/mod.i.ts.golden b/crates/core/archi/tests/corpus/emit/named-containers/expected/src/mod/mod.i.ts.golden
+index f93e3f7ce96f..d3109b6cf7c6 100644
+--- a/crates/core/archi/tests/corpus/emit/named-containers/expected/src/mod/mod.i.ts.golden
++++ b/crates/core/archi/tests/corpus/emit/named-containers/expected/src/mod/mod.i.ts.golden
+@@ -1,4 +1,4 @@
+-// 生成于 archi-api 0.1.0 · common.json@sha256:1f8f0ec14abb —— 勿手改
++// 生成于 archi-api 0.1.0 · common.json@sha256:ca3d163bab05 —— 勿手改
+ // 实现文件用 `import type * as apiGen from '<本模块>'` 引入类型
+ // 导出类型 `export type <T> = apiGen.<T>;`
+ // 定义class（有构造 / 静态） `export const <C>: apiGen.<C>Constructor = class { … };`
+diff --git a/crates/core/archi/tests/corpus/emit/nested-ref-ts/expected/src/api/drift/mod.i.ts.golden b/crates/core/archi/tests/corpus/emit/nested-ref-ts/expected/src/api/drift/mod.i.ts.golden
+index 39bc8ec71082..62633c77fa4e 100644
+--- a/crates/core/archi/tests/corpus/emit/nested-ref-ts/expected/src/api/drift/mod.i.ts.golden
++++ b/crates/core/archi/tests/corpus/emit/nested-ref-ts/expected/src/api/drift/mod.i.ts.golden
+@@ -1,4 +1,4 @@
+-// 生成于 archi-api 0.1.0 · common.json@sha256:1f8f0ec14abb —— 勿手改
++// 生成于 archi-api 0.1.0 · common.json@sha256:ca3d163bab05 —— 勿手改
+ // 实现文件用 `import type * as apiGen from '<本模块>'` 引入类型
+ // 导出类型 `export type <T> = apiGen.<T>;`
+ // 定义class（有构造 / 静态） `export const <C>: apiGen.<C>Constructor = class { … };`
+diff --git a/crates/core/archi/tests/corpus/emit/nested-ref-ts/expected/src/api/mod.i.ts.golden b/crates/core/archi/tests/corpus/emit/nested-ref-ts/expected/src/api/mod.i.ts.golden
+index b317280409d6..04e98fc5bd4f 100644
+--- a/crates/core/archi/tests/corpus/emit/nested-ref-ts/expected/src/api/mod.i.ts.golden
++++ b/crates/core/archi/tests/corpus/emit/nested-ref-ts/expected/src/api/mod.i.ts.golden
+@@ -1,4 +1,4 @@
+-// 生成于 archi-api 0.1.0 · common.json@sha256:1f8f0ec14abb —— 勿手改
++// 生成于 archi-api 0.1.0 · common.json@sha256:ca3d163bab05 —— 勿手改
+ // 实现文件用 `import type * as apiGen from '<本模块>'` 引入类型
+ // 导出类型 `export type <T> = apiGen.<T>;`
+ // 定义class（有构造 / 静态） `export const <C>: apiGen.<C>Constructor = class { … };`
+diff --git a/crates/core/archi/tests/corpus/emit/nested-ref/expected/src/api/drift/mod.i.rs.golden b/crates/core/archi/tests/corpus/emit/nested-ref/expected/src/api/drift/mod.i.rs.golden
+index 1ec981f4454a..5758bef8f150 100644
+--- a/crates/core/archi/tests/corpus/emit/nested-ref/expected/src/api/drift/mod.i.rs.golden
++++ b/crates/core/archi/tests/corpus/emit/nested-ref/expected/src/api/drift/mod.i.rs.golden
+@@ -1,4 +1,4 @@
+-// 生成于 archi-api 0.1.0 · common.json@sha256:1f8f0ec14abb —— 勿手改
++// 生成于 archi-api 0.1.0 · common.json@sha256:ca3d163bab05 —— 勿手改
+ // 实现文件用 `#[path = "<入口主干>.i.rs"] mod api_gen; pub(crate) use api_gen::{...};` 引入类型
+ // class 手写 `impl <C>Protocol for <C>`，function 手写 `pub fn <f>`（成员与签名由编译器检查）
+ 
+diff --git a/crates/core/archi/tests/corpus/emit/nested-ref/expected/src/api/mod.i.rs.golden b/crates/core/archi/tests/corpus/emit/nested-ref/expected/src/api/mod.i.rs.golden
+index 05f77236d211..8929937b24fd 100644
+--- a/crates/core/archi/tests/corpus/emit/nested-ref/expected/src/api/mod.i.rs.golden
++++ b/crates/core/archi/tests/corpus/emit/nested-ref/expected/src/api/mod.i.rs.golden
+@@ -1,4 +1,4 @@
+-// 生成于 archi-api 0.1.0 · common.json@sha256:1f8f0ec14abb —— 勿手改
++// 生成于 archi-api 0.1.0 · common.json@sha256:ca3d163bab05 —— 勿手改
+ // 实现文件用 `#[path = "<入口主干>.i.rs"] mod api_gen; pub(crate) use api_gen::{...};` 引入类型
+ // class 手写 `impl <C>Protocol for <C>`，function 手写 `pub fn <f>`（成员与签名由编译器检查）
+ 
+diff --git a/crates/core/archi/tests/golden_test.rs b/crates/core/archi/tests/golden_test.rs
+index 250b0a6a4f83..420644373e22 100644
+--- a/crates/core/archi/tests/golden_test.rs
++++ b/crates/core/archi/tests/golden_test.rs
+@@ -1938,6 +1938,57 @@ fn 生成物语料逐case与金样逐字节一致() {
+     }
+ }
+ 
++/// 修改（AC-9 / C9）：语料金样头注释 `common.json@sha256:<12 位>` 摘要行随
++/// `common.json` 置空重录——10 份金样与 `api::meta()` 的**实时**摘要对拍（与
++/// `emit::notice_lines` 同一份来源，金样不手改、只随 `DESKTOP_GOLDEN_REWRITE=1`
++/// 重录）；摘要行之外零其它变更：摘要串在每份金样只出现一次且恒在首行，语料无
++/// `outcome`（规则表置空不改变渲染正文）。
++#[test]
++fn 语料emit金样摘要重录() {
++    let meta = archi::api::meta();
++    let (algorithm, hex) = meta
++        .common_digest
++        .split_once(':')
++        .expect("common_digest 应形如 sha256:<hex>");
++    let short: String = hex.chars().take(12).collect();
++    let header = format!(
++        "// 生成于 archi-api {} · common.json@{algorithm}:{short} —— 勿手改",
++        meta.tool_version
++    );
++
++    let mut checked = 0usize;
++    for expectation in EMIT_CASES {
++        for file in expectation.files {
++            let path = emit_expected_path(expectation.case, file);
++            let content = fs::read_to_string(&path).unwrap_or_else(|_| {
++                panic!(
++                    "golden {} 缺失（先以 DESKTOP_GOLDEN_REWRITE=1 生成）",
++                    path.display()
++                )
++            });
++            assert_eq!(
++                content.lines().next(),
++                Some(header.as_str()),
++                "{}：头注释摘要行应与 common.json 实时摘要一致（差异须以 DESKTOP_GOLDEN_REWRITE=1 重录并 review diff，MUST NOT 手改）",
++                path.display()
++            );
++            assert_eq!(
++                content.matches("common.json@").count(),
++                1,
++                "{}：摘要串只在头注释出现一次（正文零残留）",
++                path.display()
++            );
++            assert!(
++                !content.contains("outcome"),
++                "{}：语料金样无 `outcome`（规则表置空只动摘要行，渲染正文零 diff）",
++                path.display()
++            );
++            checked += 1;
++        }
++    }
++    assert_eq!(checked, 10, "语料金样恰 10 份（5 case × 双语言产物）");
++}
++
+ /// 正反向登记：语料目录与登记面互为镜像——新增 case 未登记即红、登记了不存在的
+ /// case 亦红（`expected/` 为快照目录，不入登记面）。
+ #[test]

@@ -708,7 +708,7 @@ pub enum ApiStatus {
 }
 
 /// 一个候选代码符号（bootstrap 与判据共用的中间形态）。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "snake_case")]
 pub struct ApiSymbol {
     /// 符号名
@@ -723,8 +723,10 @@ pub struct ApiSymbol {
     pub type_only: bool,
     /// 参数清单（`Function` 才有）
     pub params: Vec<ApiParam>,
-    /// 返回类型（`Function` 才有意义）
+    /// 返回类型（`Function`）；类型别名（`kind = Type ∧ face = Type`）也复用本字段存别名 RHS——错误面已拆到 `throw`，本字段只答正常返回
     pub returns: ApiType,
+    /// 错误通道（`Function` 才有意义；`x-constructor` 禁 `throw`）：失败面类型，与 `returns` 同值位；无错误面为 `null`
+    pub throw: Option<ApiType>,
     /// 是否异步（`Function` 才有意义）
     pub is_async: bool,
     /// 定义所在行（1 起始）
@@ -739,7 +741,7 @@ pub struct ApiSymbol {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "PascalCase")]
 pub enum ApiSymbolKind {
-    /// 类型（`struct` / `interface` / `class`）
+    /// 类型（`struct` / `interface` / `class` / `type`）
     Type,
     /// trait / 形状承诺
     Trait,
@@ -769,8 +771,6 @@ pub enum ApiType {
     Map,
     /// `Option<T>` / `T | null`
     Optional,
-    /// `Result<T, String>` / `{ ok } | { err }`
-    Outcome,
     /// 具名类型
     Named,
     /// 无法归类（原文保留）
@@ -1444,7 +1444,7 @@ pub struct CheckInput {
     pub cancel: serde_json::Value,
 }
 
-/// 跨语言映射规则的一条（`common.json` 解析后的内存形态）。 资产键 = **协议名字**（首期唯一键 `Outcome`，与 `ApiType::Outcome` 变体名、 `#/$defs/Outcome` 同形）；本类型的语言槽位是「协议在目标语言里就地展开成 什么文本形」的唯一承载（D54 ① / D57 ①）。`degraded` / `note` 只作留痕， 不驱动渲染。
+/// 跨语言映射规则的一条（`common.json` 解析后的内存形态）。 资产键 = **协议名字**（与 `ApiType` 变体名同形）；本类型的语言槽位是「协议在目标语言里就地展开成什么文本形」的唯一承载（D54 ① / D57 ①）。规则表本期置空（`{}`；机制与查表位保留）——`degraded` / `note` 只作留痕，不驱动渲染。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct CommonRule {
@@ -1797,7 +1797,7 @@ pub enum ExportKind {
 }
 
 /// 单文件的导出面（[`extract_surface`] 两遍语句遍历的产物）。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "snake_case")]
 pub struct ExportSurface {
     /// 声明面（`export <声明>`，以及无 `from` 具名导出按名字取回的声明）
@@ -2274,7 +2274,7 @@ pub struct SubtreeSlice {
     pub outgoing: Vec<Relation>,
 }
 
-/// 符号在目标语言模块里的含义面（**导出类型轴**，与声明形态 [`ApiSymbolKind`] 正交）。 TS 由导出形态的 AST 判定：`export function` / `export const f = (…) => …` 是 `Value`， `export interface` / `export type` 是 `Type`，class 与 enum 两者兼有；`export type {…}` 的透传经 [`SymbolFace::type_only`] 取交集。Rust 由声明形态判定（函数 `Value`、 struct / enum `Both`、trait `Type`）——语言差异只在取数面，判据侧统一读本轴。
+/// 符号在目标语言模块里的含义面（**导出类型轴**，与声明形态 [`ApiSymbolKind`] 正交）。 TS 由导出形态的 AST 判定：`export function` / `export const f = (…) => …` 是 `Value`， `export interface` / `export type` 是 `Type`，class 与 enum 两者兼有；`export type {…}` 的透传经 [`SymbolFace::type_only`] 取交集。Rust 由声明形态判定（函数 `Value`、 struct / enum `Both`、trait / type 别名 `Type`）——语言差异只在取数面，判据侧统一读本轴。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "PascalCase")]
 pub enum SymbolFace {
@@ -2297,7 +2297,7 @@ pub struct TomlParser;
 pub struct TsResolver;
 
 /// 一个顶层 class / interface 声明的继承元数据（只供取数器解析祖先，不是 API 面）。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "snake_case")]
 pub struct TypeDecl {
     /// 声明名（class 绑定名 / interface 名；匿名 default class 用 `default`）

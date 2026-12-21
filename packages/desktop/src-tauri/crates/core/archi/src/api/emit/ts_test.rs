@@ -764,6 +764,9 @@ fn render的容器类型映射() {
     );
 }
 
+/// 修改（AC-6）：原「可选参数 + `outcome` 信封」夹具改写为 `throw` 两槽——`optional`
+/// 参数的 `| null` 断言保留；op 带 `throw` ⇒ `{ ok: T } | { err: E }`；仅 `throw` 时 `T`
+/// 缺省 `void`；`async: true` + `throw` ⇒ 外层 `Promise<…>` 既有规则保持。
 #[test]
 fn render的可选参数与outcome信封() {
     let optional = render_source(&op_schema(
@@ -776,14 +779,35 @@ fn render的可选参数与outcome信封() {
         "可选参数标 `| null`：\n{optional}"
     );
 
-    let outcome = render_source(&op_schema(
+    let two_slots = render_source(&op_schema(
         FQN,
         "load",
-        r#"{"params": [], "returns": {"outcome": {"type": "string"}}}"#,
+        r#"{"params": [], "returns": {"type": "string"}, "throw": {"type": "string"}}"#,
     ));
     assert!(
-        outcome.contains("export type Load = () => { ok: string } | { err: string };"),
-        "Outcome 信封展开：\n{outcome}"
+        two_slots.contains("export type Load = () => { ok: string } | { err: string };"),
+        "`throw` 两槽原生拼装：\n{two_slots}"
+    );
+
+    let void_ok = render_source(&op_schema(
+        FQN,
+        "load",
+        r#"{"params": [], "throw": {"type": "string"}}"#,
+    ));
+    assert!(
+        void_ok.contains("export type Load = () => { ok: void } | { err: string };"),
+        "仅 `throw`（无 `returns`）⇒ `T` 缺省 `void`：\n{void_ok}"
+    );
+
+    let asynchronous = render_source(&op_schema(
+        FQN,
+        "load",
+        r#"{"params": [], "returns": {"type": "string"}, "throw": {"type": "string"}, "async": true}"#,
+    ));
+    assert!(
+        asynchronous
+            .contains("export type Load = () => Promise<{ ok: string } | { err: string }>;"),
+        "`async` 外层 `Promise<…>` 规则保持：\n{asynchronous}"
     );
 }
 
@@ -905,7 +929,7 @@ fn render的nullable分支数组与多元素() {
 /// `unknown`），非 `required` 位 → `{field}?: null`（可选符号与纯 null 档各落一处）；
 /// `$ref` / 映射规则判在 nullable 之前（判序与 `schema_type` 同序）。
 #[test]
-fn render的纯null档() {
+fn render的映射规则先于nullable改写() {
     let required = render_types(&holder_types(r#"{"type": "null"}"#, true));
     assert_eq!(
         field_line(&required, "f").trim(),
@@ -934,14 +958,14 @@ fn render的纯null档() {
         "`$ref` 判在 nullable 之前：\n{ref_first}"
     );
 
-    let mapped_first = render_types(&holder_types(
-        r#"{"outcome": {"type": "string"}, "type": "null"}"#,
+    let union_nullable = render_types(&holder_types(
+        r#"{"anyOf": [{"type": "string"}, {"type": "null"}]}"#,
         true,
     ));
     assert_eq!(
-        field_line(&mapped_first, "f").trim(),
-        "f: { ok: string } | { err: string };",
-        "映射规则判在 nullable 之前：\n{mapped_first}"
+        field_line(&union_nullable, "f").trim(),
+        "f: string | null;",
+        "union 分支的可空仍在值位正确展开（映射规则表空）：\n{union_nullable}"
     );
 }
 
@@ -999,14 +1023,14 @@ fn render的数组元素位优先级() {
 /// `((string | null)[])[]`。
 #[test]
 fn render的数组元素位映射规则与嵌套() {
-    let mapped = render_types(&holder_types(
-        r#"{"type": "array", "items": {"outcome": {"type": "string"}}}"#,
+    let referenced = render_types(&holder_types(
+        r##"{"type": "array", "items": {"$ref": "#/$defs/Row"}}"##,
         true,
     ));
     assert_eq!(
-        field_line(&mapped, "f").trim(),
-        "f: ({ ok: string } | { err: string })[];",
-        "映射规则 union 作元素位 → 整体加括号：\n{mapped}"
+        field_line(&referenced, "f").trim(),
+        "f: Row[];",
+        "元素位 `$ref` 直出（规则表空，映射规则分支已退役）：\n{referenced}"
     );
 
     let nested = render_types(&holder_types(
@@ -2083,7 +2107,9 @@ fn 同一schema两侧形态收敛() {
 // 映射规则查表（D54 ③ / AC-32）：产物文本由资产驱动，非渲染器硬编码
 // ---------------------------------------------------------------------------
 
-/// 查表命中（TS 槽位）：自造规则表后产物随之变化 ⇒ 证明文本来自表。
+/// 修改（AC-6）：注入自定义规则表（`Outcome` → `Mapped<{}>`）后渲染 `throw` 两槽 ⇒ 产物仍
+/// 为 `{ ok: T } | { err: E }`（不随表变；模板原生硬编码）；`common_type` 保留且产品空表
+/// 恒 `None`。
 #[test]
 fn common_type按表展开且随表变化() {
     use std::collections::BTreeMap;
@@ -2093,7 +2119,7 @@ fn common_type按表展开且随表变化() {
     let source = op_schema(
         FQN,
         "load",
-        r#"{"params": [], "returns": {"outcome": {"type": "string"}}}"#,
+        r#"{"params": [], "returns": {"type": "string"}, "throw": {"type": "string"}}"#,
     );
     let (contract, schema) = prepare_local(&source);
 
@@ -2110,14 +2136,23 @@ fn common_type按表展开且随表变化() {
     let mut meta = meta();
     meta.common = custom;
     let text = render(&contract, &schema, &meta, &empty_scope(), &no_schemas());
-    assert!(text.contains("Mapped<string>"), "产物经表展开：\n{text}");
     assert!(
-        !text.contains("ok:"),
-        "资产被替换后 MUST NOT 残留原文本形：\n{text}"
+        text.contains("export type Load = () => { ok: string } | { err: string };"),
+        "两槽模板原生硬编码（不随规则表变）：\n{text}"
+    );
+    assert!(
+        !text.contains("Mapped<"),
+        "注入的规则表 MUST NOT 渗进两槽模板：\n{text}"
+    );
+    assert!(
+        crate::api::meta().common.is_empty(),
+        "`common_type` 仍从 `meta.common` 派生（产品空表恒 `None`）"
     );
 }
 
-/// 查表未命中：空表 ⇒ 回落 `Record<string, unknown>` 一类普通分派（不 panic）。
+/// 修改（AC-6）：`meta.common` 空表渲染普通 op / 字段 ⇒ 普通 `type` 分派
+/// （`Record<string, unknown>` 兜底、`$ref` 直出）；`throw` 两槽由原生硬编码产生；不 panic；
+/// `common_type` 单点在案。
 #[test]
 fn common_type空表回落普通分派() {
     use std::collections::BTreeMap;
@@ -2125,13 +2160,20 @@ fn common_type空表回落普通分派() {
     let source = op_schema(
         FQN,
         "load",
-        r#"{"params": [], "returns": {"outcome": {"type": "string"}}}"#,
+        r##"{"params": [], "returns": {"type": "object"}, "throw": {"$ref": "#/$defs/Err"}}"##,
     );
     let (contract, schema) = prepare_local(&source);
     let mut meta = meta();
     meta.common = BTreeMap::new();
     let text = render(&contract, &schema, &meta, &empty_scope(), &no_schemas());
-    assert!(!text.contains("ok:"), "空表不产出资产文本形：\n{text}");
+    assert!(
+        text.contains("export type Load = () => { ok: Record<string, unknown> } | { err: Err };"),
+        "空表 ⇒ 普通分派 + 原生两槽（不 panic）：\n{text}"
+    );
+    assert!(
+        include_str!("ts.rs").contains("fn common_type"),
+        "`common_type` 查表单点在案（空表恒 `None`）"
+    );
 }
 
 /// 边界（**D58 / AC-34 ①**）：「三字段只读一项」——`ts.rs` 内 `target.path` /
@@ -2182,16 +2224,47 @@ fn 三字段只读一项() {
     assert_ne!(directory, single, "来源入口是 specifier 的唯一输入");
 }
 
-/// 渲染器产品面零硬编码：资产里的 TS 文本形只许在 `common.json`。
+/// 修改（AC-6）：渲染器产品面自证——`emit/ts.rs` 代码面含原生两槽 `{ ok:` / `{ err:`
+/// 拼装（`return_text` 单点）；零 `Outcome` / 旧模板串 `{ ok: {} } | { err: string }`；
+/// `function_type` 经 `return_text`；`common_type` 查表单点在案。
 #[test]
 fn 渲染器产品面零硬编码映射串() {
     let source = include_str!("ts.rs");
+    let code: Vec<&str> = source
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("//"))
+        .collect();
+
     assert_eq!(
-        source.matches("{ ok: {} } | { err: string }").count(),
+        code.iter().filter(|line| line.contains("{ ok:")).count(),
+        1,
+        "两槽模板原生硬编码在 `return_text` 一处"
+    );
+    for forbidden in ["Outcome", "{ ok: {} } | { err: string }"] {
+        assert_eq!(
+            code.iter().filter(|line| line.contains(forbidden)).count(),
+            0,
+            "渲染器产品面零 `{forbidden}` 残留"
+        );
+    }
+    assert_eq!(
+        source.matches("Outcome").count(),
         0,
-        "映射文本形只许在 `common.json`，渲染器零字面量"
+        "整文件（含 doc）零 `Outcome` 指称"
     );
     assert!(source.contains("fn common_type"), "查表单点在案（D54 ③）");
+
+    let function_type = source
+        .split_once("fn function_type(function: &Value, scope: &Scope<'_>) -> String {")
+        .expect("`function_type` 在案")
+        .1
+        .split_once("\n}\n")
+        .expect("`function_type` 体收口")
+        .0;
+    assert!(
+        function_type.contains("return_text(function, scope)"),
+        "`function_type` 经 `return_text`（不做第二份拼装）：\n{function_type}"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -2747,27 +2820,27 @@ fn render值声明返回面() {
     );
 }
 
-/// 边界（映射规则内容位 D-7）：`returns` 为 `{"outcome": {"type":"string"}}` ⇒ 经
-/// `value_type(returns, Return)` 按 `common.json` 表展开；**整签名包装**只作用于 interface
-/// 成员位——同一函数对象在 interface 成员位套包装、在值声明位只展开 `returns`。
+/// 修改（AC-6）：interface 成员位与 `x-static` 值声明位都读 `throw` 出两槽
+/// （`common_type(function, …)` 的整签名包装空转不影响）。
 #[test]
 fn render值声明不套整签名包装() {
     let text = render_types(
         r#"{"Store": {
   "type": "object",
   "x-class": true,
-  "properties": {"load": {"x-function": {"outcome": {"type": "string"}}}},
-  "x-static": {"load": {"x-function": {"outcome": {"type": "string"}}}}
+  "properties": {"load": {"x-function": {"params": [], "returns": {"type": "string"}, "throw": {"type": "string"}}}},
+  "x-static": {"load": {"x-function": {"params": [], "returns": {"type": "string"}, "throw": {"type": "string"}}}}
 }}"#,
     );
     assert!(
-        text.contains("  load: { ok: string } | { err: string };\n"),
-        "interface 成员位套整签名包装：\n{text}"
+        text.contains("  load: () => { ok: string } | { err: string };\n"),
+        "interface 成员位（`function_type`）出两槽：\n{text}"
     );
     assert!(
-        text.contains("  load (): void;\n"),
-        "值声明位不套整签名包装（returns 缺省 ⇒ void）：\n{text}"
+        text.contains("  load (): { ok: string } | { err: string };\n"),
+        "值声明位（`return_text` 直出）同形：\n{text}"
     );
+    assert!(!text.contains("outcome"), "产物零 `outcome` 指称：\n{text}");
 }
 
 /// 正向（方法成员形态）：`(input: string) => boolean`（整签名包装未命中）；零参零返回 ⇒
@@ -3576,4 +3649,110 @@ fn render的ts容器分支源码锚() {
             "既有 helper 零改动：{signature}"
         );
     }
+}
+
+/// 新增（AC-6）：两处读 `throw`——`return_text`（module op / `x-static`）与
+/// `function_type`（interface 成员 / 函数指针字段）均出 `{ ok: T } | { err: E }`；
+/// `E` 经 `value_type(throw, Return, scope)`（`$ref` / `string[]` / `string | null` 各一）；
+/// `function_type` 不做第二份拼装（经 `return_text`）。
+#[test]
+fn render的throw两处() {
+    // ① `return_text`：module op
+    let cases: [(&str, &str); 3] = [
+        (r##"{"$ref": "#/$defs/Err"}"##, "Err"),
+        (
+            r#"{"type": "array", "items": {"type": "string"}}"#,
+            "string[]",
+        ),
+        (r#"{"type": ["string", "null"]}"#, "string | null"),
+    ];
+    for (throw, expected) in cases {
+        let text = render_source(&op_schema(
+            FQN,
+            "load",
+            format!(r#"{{"params": [], "returns": {{"type": "string"}}, "throw": {throw}}}"#),
+        ));
+        assert!(
+            text.contains(&format!(
+                "export type Load = () => {{ ok: string }} | {{ err: {expected} }};"
+            )),
+            "`E` 走值位映射（期望 `{expected}`）：\n{text}"
+        );
+    }
+
+    // ② `return_text`：x-static 成员（值声明位直出）
+    let static_member = render_types(
+        r#"{"Store": {
+  "type": "object",
+  "x-class": true,
+  "properties": {"a": {"type": "string"}},
+  "x-static": {"load": {"x-function": {"params": [], "returns": {"type": "string"}, "throw": {"type": "string"}}}}
+}}"#,
+    );
+    assert!(
+        static_member.contains("  load (): { ok: string } | { err: string };\n"),
+        "`x-static` 经 `return_text` 出两槽：\n{static_member}"
+    );
+
+    // ③ `function_type`：class 方法成员与 interface 函数指针字段
+    let class_method = render_types(
+        r#"{"Runner": {"type": "object", "x-class": true, "properties": {"m": {"x-function": {"params": [], "returns": {"type": "string"}, "throw": {"type": "string"}}}}}}"#,
+    );
+    assert!(
+        class_method.contains("  m: () => { ok: string } | { err: string };\n"),
+        "class 方法成员经 `function_type` 出两槽（不另拼一份）：\n{class_method}"
+    );
+
+    let field_function = render_types(
+        r#"{"Hooks": {"type": "object", "properties": {"cb": {"x-function": {"params": [], "returns": {"type": "string"}, "throw": {"type": "string"}}}}}}"#,
+    );
+    assert!(
+        field_function.contains("  cb: () => { ok: string } | { err: string };\n"),
+        "interface 函数指针字段同形：\n{field_function}"
+    );
+}
+
+/// 边界（AC-6）：仅 `throw`（无 `returns`）⇒ `{ ok: void } | { err: E }`；`E` 为
+/// array / `$ref` / nullable 时文本逐项正确；`async: true` + 仅缺省返回 ⇒
+/// `Promise<{ ok: void } | { err: E }>`。
+#[test]
+fn render的throw缺省返回() {
+    let cases: [(&str, &str); 3] = [
+        (r#"{"type": "string"}"#, "string"),
+        (r##"{"$ref": "#/$defs/Err"}"##, "Err"),
+        (r#"{"type": ["string", "null"]}"#, "string | null"),
+    ];
+    for (throw, expected) in cases {
+        let text = render_source(&op_schema(
+            FQN,
+            "load",
+            format!(r#"{{"params": [], "throw": {throw}}}"#),
+        ));
+        assert!(
+            text.contains(&format!(
+                "export type Load = () => {{ ok: void }} | {{ err: {expected} }};"
+            )),
+            "仅 `throw` 的 op（`T` 缺省 `void`，`E` = `{expected}`）：\n{text}"
+        );
+
+        let asynchronous = render_source(&op_schema(
+            FQN,
+            "load",
+            format!(r#"{{"params": [], "throw": {throw}, "async": true}}"#),
+        ));
+        assert!(
+            asynchronous.contains(&format!(
+                "export type Load = () => Promise<{{ ok: void }} | {{ err: {expected} }}>;"
+            )),
+            "`async` + 仅缺省返回（`E` = `{expected}`）：\n{asynchronous}"
+        );
+    }
+
+    let method = render_types(
+        r#"{"Hooks": {"type": "object", "properties": {"cb": {"x-function": {"params": [], "throw": {"type": "string"}}}}}}"#,
+    );
+    assert!(
+        method.contains("  cb: () => { ok: void } | { err: string };\n"),
+        "`function_type` 的缺省返回同形：\n{method}"
+    );
 }

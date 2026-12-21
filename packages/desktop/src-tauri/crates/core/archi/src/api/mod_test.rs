@@ -3428,29 +3428,39 @@ fn api出口面归零且判据可判红() {
 // 跨语言映射规则资产（D54 / D57）：唯一解析点 + 协议键换算
 // ---------------------------------------------------------------------------
 
-/// `parse_common` 正向：资产原样解析出协议名 → 双语言槽位 + 可选留痕。
 #[test]
 fn parse_common解析资产为协议名到语言槽位() {
     let rules = super::parse_common(super::COMMON_JSON).expect("真实资产应解析成功");
-    let outcome = rules
-        .get("Outcome")
-        .expect("资产键 = 协议名字 `Outcome`（D57 ①）");
     assert!(
-        outcome.rust.contains("{}"),
-        "rust 槽位含 `{{}}` 占位符：{}",
-        outcome.rust
+        rules.is_empty(),
+        "规则表本期置空（`{{}}`；机制保留）⇒ 零规则：{:?}",
+        rules.keys().collect::<Vec<_>>()
     );
     assert!(
-        outcome.typescript.contains("{}"),
-        "typescript 槽位含 `{{}}` 占位符：{}",
-        outcome.typescript
+        meta().common.is_empty(),
+        "`meta().common` 与唯一解析点同源（同为空表）"
     );
+
+    // 资产仍编译期内嵌 + 内容为空对象
+    let source = include_str!("mod.rs");
+    assert!(
+        source.contains("include_str!(\"common.json\")"),
+        "`COMMON_JSON` 仍经 `include_str!` 编译期内嵌"
+    );
+    let raw: Value = serde_json::from_str(super::COMMON_JSON).expect("common.json 是合法 JSON");
     assert_eq!(
-        outcome.degraded.as_deref(),
-        Some("typescript"),
-        "错误通道在 TS 类型系统外 ⇒ 记 degraded"
+        raw,
+        serde_json::json!({}),
+        "common.json 内容置空为 `{{}}`（规则表本期无规则）"
     );
-    assert!(outcome.note.is_some(), "注记在场");
+
+    // 派生机制仍在：值位允许集的动态部分读规则表（空表 ⇒ 归零，`outcome` 成表外键）
+    let schema_source = include_str!("schema.rs");
+    assert!(
+        schema_source.contains("fn protocol_value_keys(")
+            && schema_source.contains("super::meta()"),
+        "`protocol_value_keys` 派生自 `meta().common`（机制保留，零手抄清单）"
+    );
 }
 
 /// `parse_common` 的四种坏形态各自错误且文案点名键与语言。
@@ -3504,32 +3514,55 @@ fn protocol_key协议名换承载键() {
     assert_eq!(super::protocol_key("outcome"), "outcome");
 }
 
-/// 资产键 MUST NOT 被改成小写：`Outcome` 在用、`outcome` 不在（D57 ①）。
 #[test]
 fn 资产键为协议名字而非小写承载键() {
     let rules = super::parse_common(super::COMMON_JSON).expect("资产应解析成功");
-    assert!(rules.contains_key("Outcome"), "资产键 = 协议名字");
+    assert!(
+        !rules.contains_key("Outcome"),
+        "空表下零规则键（`Outcome` 已随变体退役）"
+    );
     assert!(
         !rules.contains_key("outcome"),
-        "资产键 MUST NOT 是小写承载键（改成小写即与 ApiType::Outcome / #/$defs/Outcome 失配）"
+        "资产键 MUST NOT 是小写承载键（零规则键）"
     );
+    assert!(rules.is_empty(), "规则表零规则");
     assert_eq!(
         super::protocol_key("Outcome"),
         "outcome",
-        "两套口径经换算单点连接"
+        "协议名 → 承载键的换算单点保留"
+    );
+    assert_eq!(
+        super::protocol_key("outcome"),
+        "outcome",
+        "小写入参同一换算结果"
     );
 }
 
-/// `meta()` 携带映射表（D54 ②）：`ApiMeta.common` 与 `parse_common` 同源。
 #[test]
 fn meta携带映射表且与解析点同源() {
+    use sha2::{Digest, Sha256};
+
     let meta = meta();
     let parsed = super::parse_common(super::COMMON_JSON).expect("资产应解析成功");
     assert_eq!(
         meta.common, parsed,
         "载元里的规则表与唯一解析点逐项相等（零第二份来源）"
     );
-    assert!(!meta.common.is_empty(), "资产非空");
+    assert!(meta.common.is_empty(), "规则表本期置空");
+
+    // `common_digest` 随新内容独立重算（`{}` 的 sha256）
+    let mut hasher = Sha256::new();
+    hasher.update([b'{', b'}', 0x0A]);
+    let hex: String = hasher
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    assert_eq!(
+        meta.common_digest,
+        format!("sha256:{hex}"),
+        "摘要与 `{{}}` 的独立重算逐字相等"
+    );
 }
 
 /// `load_contracts` 复核同一份资产（D54 ②）：形态坏即 `ApiError::Contract`。
@@ -5548,12 +5581,9 @@ fn 零产出五成因逐条且声明即信任不在其中() {
 // 键集封闭四子闸与装配面（AC2 / AC7 / AC9）：bootstrap 闭环、本地别名停摆、契约面两 op
 // ---------------------------------------------------------------------------
 
-/// 正向（AC2 闭环 / R-13 硬锚）：`bootstrap` 对返回 `Outcome<T>` 的符号起草的 schema
-/// **原样过写闸**——值位允许集的动态部分（映射规则键 `outcome`）派生自 `common.json`，
-/// 静态 19 键表会把它当场拒掉。
 #[test]
 fn bootstrap的outcome草稿原样过写闸() {
-    let temp = TempDir::new("bootstrap-outcome");
+    let temp = TempDir::new("bootstrap-throw-two-slots");
     let fqn = "App.Core.Outcomes";
     temp.write_model(&format!(
         "[element.\"{fqn}\"]
@@ -5573,38 +5603,56 @@ path = [\"src/outcomes/\"]
 
     let drafts = bootstrap(temp.root(), fqn).expect("起草应成功");
     let value: Value = serde_json::from_str(&drafts.schema).expect("草稿是合法 JSON");
-    let returns = value["properties"]["fetch"]["x-function"]["returns"].clone();
-    assert!(
-        returns.get("outcome").is_some(),
-        "`Outcome<T>` 起草成 `{{\"x-common\": …, \"outcome\": …}}` 信封：{returns}"
+
+    let fetch = &value["properties"]["fetch"]["x-function"];
+    assert_eq!(
+        fetch["returns"],
+        serde_json::json!({"type": "string"}),
+        "正常返回走粗投影：{fetch}"
     );
     assert_eq!(
-        returns["outcome"],
+        fetch["throw"],
         serde_json::json!({"type": "string"}),
-        "`outcome` 的内容位是 `T` 的粗投影：{returns}"
+        "错误通道写到 `throw`（两槽）：{fetch}"
+    );
+    let load_config = &value["properties"]["load_config"]["x-function"];
+    assert_eq!(
+        load_config["returns"],
+        serde_json::json!({"$ref": "#/$defs/Config"}),
+        "具名正常返回落本文件 `$ref`：{load_config}"
+    );
+    assert_eq!(
+        load_config["throw"],
+        serde_json::json!({"type": "string"}),
+        "错误通道仍是 `throw`：{load_config}"
+    );
+    assert!(
+        !drafts.schema.contains("outcome"),
+        "草稿全文零 `outcome`（错误面已拆到 `throw`）：\n{}",
+        drafts.schema
     );
 
-    crate::api::schema::validate_schema(fqn, &drafts.schema)
-        .expect("草稿自己起草的 Outcome 信封 MUST 原样过写闸（映射键派生自规则表）");
+    crate::api::schema::validate_schema(fqn, &drafts.schema).expect("草稿 MUST 原样过写闸");
 
-    // 反例：把规则键换成表外键 `result` ⇒ 写闸 Err（映射键只能源自规则表，零第二份清单）
-    let broken = drafts.schema.replace("\"outcome\"", "\"result\"");
+    // 反例：把 `returns` 改回旧的 `outcome` 信封 ⇒ 表外键 Err（规则表已空）
+    let broken = drafts.schema.replace(
+        "\"returns\": {\"type\": \"string\"}",
+        "\"returns\": {\"x-common\": {\"note\": \"错误面\"}, \"outcome\": {\"type\": \"string\"}}",
+    );
+    assert_ne!(broken, drafts.schema, "反例夹具须真的改到了字面");
     let error = crate::api::schema::validate_schema(fqn, &broken)
-        .expect_err("表外键 `result` 在值位 MUST 被拒");
+        .expect_err("值位写 `outcome` 表外键 MUST 被拒");
     assert!(
         matches!(error, ApiError::Contract(_)),
         "写闸的错误变体仍是 Contract：{error:?}"
     );
     assert!(
-        error.message().contains("result") && error.message().contains("不在值位允许集内"),
-        "文案点名表外键与值位允许集：{}",
+        error.message().contains("outcome") && error.message().contains("不在值位允许集内"),
+        "文案点名 `outcome` 与值位允许集：{}",
         error.message()
     );
 }
 
-/// 正常（AC2 草稿值位形态）：`Outcome<Vec<u8>>` / `Outcome<Config>`（具名）/ `Option<Vec<String>>`
-/// 三种返回值 ⇒ 草稿分别落 `outcome` 内容位的 `array` + `items` / 本地 `$ref` /
-/// `array` + `items`（`Optional` 是粗投影、不落可空轴），三者全过写闸。
 #[test]
 fn bootstrap草稿值位三种形态() {
     let temp = TempDir::new("bootstrap-shapes");
@@ -5630,29 +5678,39 @@ path = [\"src/drafts/\"]
     crate::api::schema::validate_schema(fqn, &drafts.schema).expect("三种返回值形态的草稿全过写闸");
     let value: Value = serde_json::from_str(&drafts.schema).expect("草稿是合法 JSON");
 
-    let bytes = &value["properties"]["bytes"]["x-function"]["returns"]["outcome"];
+    let bytes = &value["properties"]["bytes"]["x-function"];
     assert_eq!(
-        bytes,
-        &serde_json::json!({"type": "array", "items": {"type": "integer"}}),
-        "`Outcome<Vec<u8>>` 的内容位是 `array` + `items`：{bytes}"
+        bytes["returns"],
+        serde_json::json!({"type": "array", "items": {"type": "integer"}}),
+        "`Result<Vec<u8>, String>` 的正常返回是 `array` + `items`：{bytes}"
+    );
+    assert_eq!(
+        bytes["throw"],
+        serde_json::json!({"type": "string"}),
+        "错误通道是 `string`：{bytes}"
     );
 
-    let config = &value["properties"]["load_config"]["x-function"]["returns"]["outcome"];
+    let config = &value["properties"]["load_config"]["x-function"];
     assert_eq!(
-        config,
-        &serde_json::json!({"$ref": "#/$defs/Config"}),
-        "`Outcome<Config>` 的内容位是本文件 `$ref`：{config}"
+        config["returns"],
+        serde_json::json!({"$ref": "#/$defs/Config"}),
+        "`Result<Config, String>` 的正常返回是本文件 `$ref`：{config}"
+    );
+    assert_eq!(
+        config["throw"],
+        serde_json::json!({"type": "string"}),
+        "错误通道是 `string`：{config}"
     );
 
-    let names = &value["properties"]["names"]["x-function"]["returns"];
+    let names = &value["properties"]["names"]["x-function"];
     assert_eq!(
-        names,
-        &serde_json::json!({"type": "array", "items": {"type": "string"}}),
+        names["returns"],
+        serde_json::json!({"type": "array", "items": {"type": "string"}}),
         "`Option<Vec<String>>` 是粗投影（不落可空轴）：{names}"
     );
     assert!(
-        names.get("outcome").is_none(),
-        "`Optional` 不进 `outcome` 信封：{names}"
+        names.get("throw").is_none(),
+        "无错误通道的函数不写 `throw` 键：{names}"
     );
 }
 
@@ -6434,4 +6492,678 @@ fn render_all与render_target容器产物落content() {
             "TS 容器产物落于 `content`：{needle}\n{ts_content}"
         );
     }
+}
+
+// ---------------------------------------------------------------------------
+// bootstrap 草稿：伴生名过滤（B）与类型别名 RHS 投影（D2）：C3 / C7
+// ---------------------------------------------------------------------------
+
+/// 新增（AC-3）：入口引 `lib.i.rs` 内的 `pub type IsIdentifier = fn() -> bool;`，同时入口
+/// 有 `pub fn is_identifier() -> bool` ⇒ 草稿 `$defs` 与 `properties` 均无 `IsIdentifier`
+/// （伴生名被滤），op 本体在案，整份草稿过写闸。
+#[test]
+fn bootstrap伴生名过滤_IsIdentifier() {
+    let temp = TempDir::new("bootstrap-companion");
+    let fqn = "App.Core.Companion";
+    temp.write_model(&format!(
+        "[element.\"{fqn}\"]
+kind = \"module\"
+entry = \"crates/core/companion/src/lib.rs\"
+path = [\"crates/core/companion/\"]
+"
+    ));
+    temp.write(
+        "crates/core/companion/src/lib.rs",
+        "#[path = \"../../companion.i.rs\"]\nmod api_gen;\npub use api_gen::*;\n\
+         pub fn is_identifier() -> bool {\n    true\n}\n",
+    );
+    temp.write(
+        "crates/core/companion.i.rs",
+        "pub type IsIdentifier = fn() -> bool;\n",
+    );
+
+    let drafts = bootstrap(temp.root(), fqn).expect("起草应成功");
+    let value: Value = serde_json::from_str(&drafts.schema).expect("草稿是合法 JSON");
+    assert!(
+        value["$defs"].get("IsIdentifier").is_none(),
+        "伴生名 MUST NOT 进 `$defs`（否则与 `<F>` 重名）：{}",
+        value["$defs"]
+    );
+    assert!(
+        value["properties"].get("IsIdentifier").is_none(),
+        "伴生名 MUST NOT 进 `properties` 镜像：{}",
+        value["properties"]
+    );
+    assert!(
+        value["properties"]["is_identifier"]["x-function"].is_object(),
+        "op 本体在案：{}",
+        value["properties"]
+    );
+    assert!(
+        !drafts.schema.contains("IsIdentifier"),
+        "整份草稿零 `IsIdentifier`：\n{}",
+        drafts.schema
+    );
+
+    crate::api::schema::validate_schema(fqn, &drafts.schema)
+        .expect("过滤后的草稿 MUST 过写闸（若仍出 IsIdentifier，`verify_companions` 会报重名）");
+}
+
+/// 新增（AC-3）：同元素真类型 `pub struct Config;` 不被误伤（`$defs.Config` 为原模板 +
+/// `properties` 零冲突）；冲突夹具 `pub fn walk_run` + `pub struct WalkRun`（以及
+/// `pub type` / `pub enum` 两形态）⇒ 丢类型保 op，两份草稿均过写闸。
+#[test]
+fn bootstrap真类型不误伤与冲突丢类型保op() {
+    // ① 真类型不误伤
+    let temp = TempDir::new("bootstrap-real-type");
+    let fqn = "App.Core.RealType";
+    temp.write_model(&format!(
+        "[element.\"{fqn}\"]
+kind = \"module\"
+entry = \"crates/core/reality/src/lib.rs\"
+path = [\"crates/core/reality/\"]
+"
+    ));
+    temp.write(
+        "crates/core/reality/src/lib.rs",
+        "#[path = \"../../reality.i.rs\"]\nmod api_gen;\npub use api_gen::*;\n\
+         pub fn is_identifier() -> bool {\n    true\n}\npub struct Config;\n",
+    );
+    temp.write(
+        "crates/core/reality.i.rs",
+        "pub type IsIdentifier = fn() -> bool;\n",
+    );
+    let drafts = bootstrap(temp.root(), fqn).expect("起草应成功");
+    let value: Value = serde_json::from_str(&drafts.schema).expect("草稿是合法 JSON");
+    assert_eq!(
+        value["$defs"]["Config"],
+        serde_json::json!({"type": "object", "description": ""}),
+        "真类型仍落原模板：{}",
+        value["$defs"]["Config"]
+    );
+    assert_eq!(
+        value["properties"]["Config"],
+        serde_json::json!({"$ref": "#/$defs/Config"}),
+        "真类型的 `properties` 镜像同形：{}",
+        value["properties"]["Config"]
+    );
+    crate::api::schema::validate_schema(fqn, &drafts.schema).expect("草稿过写闸");
+
+    // ② 冲突夹具：op 与类型同名（三形态）⇒ 丢类型保 op
+    let bodies = [
+        ("struct", "pub struct WalkRun;\n"),
+        ("type", "pub type WalkRun = u8;\n"),
+        ("enum", "pub enum WalkRun {\n    A,\n}\n"),
+    ];
+    for (label, type_decl) in bodies {
+        let conflict = TempDir::new(&format!("bootstrap-conflict-{label}"));
+        let fqn = "App.Core.Conflict";
+        conflict.write_model(&format!(
+            "[element.\"{fqn}\"]
+kind = \"module\"
+entry = \"src/conflict/src/lib.rs\"
+path = [\"src/conflict/\"]
+"
+        ));
+        conflict.write(
+            "src/conflict/src/lib.rs",
+            &format!("pub fn walk_run() -> bool {{\n    true\n}}\n{type_decl}"),
+        );
+
+        let drafts = bootstrap(conflict.root(), fqn).expect("起草应成功");
+        let value: Value = serde_json::from_str(&drafts.schema).expect("草稿是合法 JSON");
+        assert!(
+            value["properties"]["walk_run"]["x-function"].is_object(),
+            "{label}：op `walk_run` 保留在 `properties`：{}",
+            value["properties"]
+        );
+        assert!(
+            value["$defs"].get("WalkRun").is_none(),
+            "{label}：`WalkRun` 静默丢弃（丢类型保 op）：{}",
+            value["$defs"]
+        );
+        assert!(
+            value["properties"].get("WalkRun").is_none(),
+            "{label}：`properties` 侧零镜像：{}",
+            value["properties"]
+        );
+        crate::api::schema::validate_schema(fqn, &drafts.schema)
+            .unwrap_or_else(|error| panic!("{label}：冲突丢类型后的草稿过关：{}", error.message()));
+    }
+}
+
+/// 边界（AC-3）：名单用 `naming::function_alias`（与写闸同源），不按 `.i.rs` / `Protocol`
+/// 后缀猜；构造器不进名单（`pub struct New` 保留）；`schema_draft` 体内现算名单且签名逐字
+/// 不变（恰 1 处）。
+#[test]
+fn bootstrap伴生名过滤名单同源与不按后缀猜() {
+    let temp = TempDir::new("bootstrap-companion-source");
+    let fqn = "App.Core.Companions";
+    temp.write_model(&format!(
+        "[element.\"{fqn}\"]
+kind = \"module\"
+entry = \"crates/core/companions/src/lib.rs\"
+path = [\"crates/core/companions/\"]
+"
+    ));
+    temp.write(
+        "crates/core/companions/src/lib.rs",
+        "#[path = \"../../companions.i.rs\"]\nmod api_gen;\npub use api_gen::*;\n\
+         pub fn is_identifier() -> bool {\n    true\n}\npub fn new() -> bool {\n    true\n}\n",
+    );
+    temp.write(
+        "crates/core/companions.i.rs",
+        concat!(
+            "pub struct LocalArchiCheck;\n",
+            "pub enum Mode {\n    A,\n}\n",
+            "pub struct CatalogProtocol;\n",
+            "pub struct AgentProviderProtocol;\n",
+            "pub struct WidgetProtocol;\n",
+            "pub struct WidgetConstructor;\n",
+            "pub struct New;\n",
+            "pub type IsIdentifier = fn() -> bool;\n",
+        ),
+    );
+
+    let drafts = bootstrap(temp.root(), fqn).expect("起草应成功");
+    let value: Value = serde_json::from_str(&drafts.schema).expect("草稿是合法 JSON");
+    for kept in [
+        "LocalArchiCheck",
+        "Mode",
+        "CatalogProtocol",
+        "AgentProviderProtocol",
+        "WidgetProtocol",
+        "WidgetConstructor",
+        "New",
+    ] {
+        assert!(
+            value["$defs"].get(kept).is_some(),
+            "`{kept}` 保留在 `$defs`（不按 `.i.rs` / `Protocol` / `Constructor` 后缀猜）：{}",
+            value["$defs"]
+        );
+    }
+    assert!(
+        value["$defs"].get("IsIdentifier").is_none(),
+        "`.i.rs` 内的 `IsIdentifier` 被滤只因它是 `is_identifier` 的伴生名"
+    );
+    assert!(
+        value["properties"].get("new").is_none(),
+        "构造器 `new` 不起草成模块 op：{}",
+        value["properties"]
+    );
+
+    // 源码自证：名单在体内现算、与写闸同源、签名逐字不变（恰 1 处）
+    let source = include_str!("mod.rs");
+    assert_eq!(
+        source
+            .matches("fn schema_draft(fqn: &str, symbols: &[ApiSymbol]) -> String")
+            .count(),
+        1,
+        "`schema_draft` 签名逐字不变且恰 1 处"
+    );
+    let body = source
+        .split_once("fn schema_draft(fqn: &str, symbols: &[ApiSymbol]) -> String {")
+        .expect("`schema_draft` 在案")
+        .1
+        .split_once("\n}\n")
+        .expect("`schema_draft` 体收口")
+        .0;
+    assert!(
+        body.contains("naming::function_alias(") && body.contains("contract::is_constructor("),
+        "名单与写闸同源（`naming::function_alias` + `contract::is_constructor`），零手写 pascal：\n{body}"
+    );
+    assert!(
+        !body.contains("to_uppercase") && !body.contains("to_ascii_uppercase"),
+        "`schema_draft` 体内零手写 pascal：\n{body}"
+    );
+}
+
+/// 新增（AC-4）：类型别名 RHS 的标量 / 容器投影——`u32` → `integer`、`Vec<String>` →
+/// `array` + `items`、`BTreeMap<String, u8>` → `object` + `additionalProperties`、
+/// `bool` / `f64` / `&str` 逐项；每个类型 `properties` 带同名 `$ref` 镜像；整份草稿过写闸。
+#[test]
+fn bootstrap草稿类型别名RHS投影_标量容器() {
+    let temp = TempDir::new("bootstrap-alias-scalar");
+    let fqn = "App.Core.AliasScalar";
+    temp.write_model(&format!(
+        "[element.\"{fqn}\"]
+kind = \"module\"
+entry = \"src/alias/src/lib.rs\"
+path = [\"src/alias/\"]
+"
+    ));
+    temp.write(
+        "src/alias/src/lib.rs",
+        concat!(
+            "pub type Count = u32;\n",
+            "pub type Names = Vec<String>;\n",
+            "pub type Labels = BTreeMap<String, u8>;\n",
+            "pub type Flag = bool;\n",
+            "pub type Ratio = f64;\n",
+            "pub type Text = &str;\n",
+        ),
+    );
+
+    let drafts = bootstrap(temp.root(), fqn).expect("起草应成功");
+    crate::api::schema::validate_schema(fqn, &drafts.schema).expect("草稿过写闸");
+    let value: Value = serde_json::from_str(&drafts.schema).expect("草稿是合法 JSON");
+
+    let expected = [
+        ("Count", serde_json::json!({"type": "integer"})),
+        (
+            "Names",
+            serde_json::json!({"type": "array", "items": {"type": "string"}}),
+        ),
+        (
+            "Labels",
+            serde_json::json!({"type": "object", "additionalProperties": {"type": "integer"}}),
+        ),
+        ("Flag", serde_json::json!({"type": "boolean"})),
+        ("Ratio", serde_json::json!({"type": "number"})),
+        ("Text", serde_json::json!({"type": "string"})),
+    ];
+    for (name, entry) in expected {
+        assert_eq!(
+            value["$defs"][name], entry,
+            "`{name}` 的条目层投影：{}",
+            value["$defs"][name]
+        );
+        assert_eq!(
+            value["properties"][name],
+            serde_json::json!({"$ref": format!("#/$defs/{name}")}),
+            "`{name}` 的 `properties` 镜像在场：{}",
+            value["properties"][name]
+        );
+    }
+}
+
+/// 新增（AC-4）：具名 / 元组 / 泛型壳三形态——`Vec<Mode>` 的 `items` 走值位 `$ref`；
+/// 元组落 `x-common` 的「待剪枝：<Tuple 原文>」；`Pin<Box<…>>` / `Arc<…>` 落
+/// 「待剪枝：类型别名 → <末段名>」（`Named` 条目不写 `type` 键）；整份草稿过写闸。
+#[test]
+fn bootstrap草稿类型别名RHS投影_具名元组泛型壳() {
+    let temp = TempDir::new("bootstrap-alias-named");
+    let fqn = "App.Core.AliasNamed";
+    temp.write_model(&format!(
+        "[element.\"{fqn}\"]
+kind = \"module\"
+entry = \"src/aliasnamed/src/lib.rs\"
+path = [\"src/aliasnamed/\"]
+"
+    ));
+    temp.write(
+        "src/aliasnamed/src/lib.rs",
+        concat!(
+            "pub enum Mode {\n    A,\n}\n",
+            "pub type Wrap = Vec<Mode>;\n",
+            "pub type NodeKey = (String, u32, ChangeStepKind, u32);\n",
+            "pub type Pinned = Pin<Box<Mode>>;\n",
+            "pub type Shared = Arc<Mode>;\n",
+        ),
+    );
+
+    let drafts = bootstrap(temp.root(), fqn).expect("起草应成功");
+    crate::api::schema::validate_schema(fqn, &drafts.schema).expect("草稿过写闸");
+    let value: Value = serde_json::from_str(&drafts.schema).expect("草稿是合法 JSON");
+
+    assert_eq!(
+        value["$defs"]["Wrap"],
+        serde_json::json!({"type": "array", "items": {"$ref": "#/$defs/Mode"}}),
+        "`items` 是值位，`$ref` 在那里合法：{}",
+        value["$defs"]["Wrap"]
+    );
+    assert_eq!(
+        value["$defs"]["NodeKey"],
+        serde_json::json!({
+            "x-common": {"note": "待剪枝：(String, u32, ChangeStepKind, u32)"}
+        }),
+        "元组落 `x-common` 注记（原文来自 `quote_like` 的 Tuple 臂）：{}",
+        value["$defs"]["NodeKey"]
+    );
+    assert_eq!(
+        value["$defs"]["Pinned"],
+        serde_json::json!({"x-common": {"note": "待剪枝：类型别名 → Pin"}}),
+        "泛型壳落 `Named` 注记：{}",
+        value["$defs"]["Pinned"]
+    );
+    assert_eq!(
+        value["$defs"]["Shared"],
+        serde_json::json!({"x-common": {"note": "待剪枝：类型别名 → Arc"}}),
+        "`Arc` 同一形态：{}",
+        value["$defs"]["Shared"]
+    );
+    for name in ["NodeKey", "Pinned", "Shared"] {
+        assert!(
+            value["$defs"][name].get("type").is_none(),
+            "`Named` / `Unknown` 条目不写 `type` 键：{}",
+            value["$defs"][name]
+        );
+    }
+}
+
+/// 边界（AC-4）：识别条件 `kind == Type ∧ face == Type ∧ returns 非缺省` 的正反两面——
+/// `type Unit = ()`（`Unknown("()")` 算缺省）与 `struct`（face `Both`）/ `enum`（kind
+/// `Enum`）/ `trait`（kind `Trait`）全落原模板；TS 的 `interface` / `type` 同样不入投影；
+/// `Option` 三形态折平。
+#[test]
+fn bootstrap草稿类型条目缺省回落与TS不入投影() {
+    // ① Rust：缺省与三条轴不满足的一律落原模板
+    let temp = TempDir::new("bootstrap-alias-default");
+    let fqn = "App.Core.AliasDefault";
+    temp.write_model(&format!(
+        "[element.\"{fqn}\"]
+kind = \"module\"
+entry = \"src/aliasdefault/src/lib.rs\"
+path = [\"src/aliasdefault/\"]
+"
+    ));
+    temp.write(
+        "src/aliasdefault/src/lib.rs",
+        concat!(
+            "pub type Unit = ();\n",
+            "pub struct S;\n",
+            "pub enum E {\n    A,\n}\n",
+            "pub trait Tr {}\n",
+            "pub enum Mode {\n    A,\n}\n",
+            "pub type Maybe = Option<u32>;\n",
+            "pub type MaybeList = Option<Vec<String>>;\n",
+            "pub type MaybeNamed = Option<Mode>;\n",
+        ),
+    );
+
+    let drafts = bootstrap(temp.root(), fqn).expect("起草应成功");
+    crate::api::schema::validate_schema(fqn, &drafts.schema).expect("草稿过写闸");
+    let value: Value = serde_json::from_str(&drafts.schema).expect("草稿是合法 JSON");
+
+    for name in ["Unit", "S", "E", "Tr", "Mode"] {
+        assert_eq!(
+            value["$defs"][name],
+            serde_json::json!({"type": "object", "description": ""}),
+            "`{name}` 落原模板（非「`kind = Type ∧ face = Type` ∧ RHS 非缺省」）：{}",
+            value["$defs"][name]
+        );
+    }
+    assert_eq!(
+        value["$defs"]["Maybe"],
+        serde_json::json!({"type": "integer"}),
+        "`Option<u32>` 在条目层折平：{}",
+        value["$defs"]["Maybe"]
+    );
+    assert_eq!(
+        value["$defs"]["MaybeList"],
+        serde_json::json!({"type": "array", "items": {"type": "string"}}),
+        "`Option<Vec<String>>` 折平后仍是 array：{}",
+        value["$defs"]["MaybeList"]
+    );
+    assert_eq!(
+        value["$defs"]["MaybeNamed"],
+        serde_json::json!({"x-common": {"note": "待剪枝：类型别名 → Mode"}}),
+        "`Option<Named>` 折平后仍落 Named 注记：{}",
+        value["$defs"]["MaybeNamed"]
+    );
+
+    // ② TS：interface / type 别名不入投影（`returns` 恒 `Unknown("")` 算缺省）
+    let ts_temp = TempDir::new("bootstrap-alias-ts");
+    let ts_fqn = "App.Frontend.AliasTs";
+    ts_temp.write_model(&format!(
+        "[element.\"{ts_fqn}\"]
+kind = \"module\"
+entry = \"views/aliasts/index.ts\"
+path = [\"views/aliasts/\"]
+"
+    ));
+    ts_temp.write(
+        "views/aliasts/index.ts",
+        "export interface Foo {\n  a: string;\n}\nexport type Bar = string;\n",
+    );
+    let ts_drafts = bootstrap(ts_temp.root(), ts_fqn).expect("起草应成功");
+    crate::api::schema::validate_schema(ts_fqn, &ts_drafts.schema).expect("TS 草稿过写闸");
+    let ts_value: Value = serde_json::from_str(&ts_drafts.schema).expect("草稿是合法 JSON");
+    for name in ["Foo", "Bar"] {
+        assert_eq!(
+            ts_value["$defs"][name],
+            serde_json::json!({"type": "object", "description": ""}),
+            "TS 的 `{name}` 不入投影（原模板）：{}",
+            ts_value["$defs"][name]
+        );
+    }
+}
+
+/// 新增（AC-6）：`draft_function` 见 `throw` 在 `returns` 之后写 `"throw": <json_type>`
+/// （与 `"async": true` 同款可选键）；三键并存可判；无 `throw` 的函数不写该键；草稿过写闸。
+#[test]
+fn bootstrap草稿throw写出() {
+    let temp = TempDir::new("bootstrap-throw-write");
+    let fqn = "App.Core.Throws";
+    temp.write_model(&format!(
+        "[element.\"{fqn}\"]
+kind = \"module\"
+entry = \"src/throws/src/lib.rs\"
+path = [\"src/throws/\"]
+"
+    ));
+    temp.write(
+        "src/throws/src/lib.rs",
+        concat!(
+            "pub fn run() -> Result<u32, String> {\n    Ok(0)\n}\n",
+            "pub async fn fetch() -> Result<Vec<u8>, String> {\n    Ok(Vec::new())\n}\n",
+            "pub fn plain() -> u32 {\n    0\n}\n",
+        ),
+    );
+
+    let drafts = bootstrap(temp.root(), fqn).expect("起草应成功");
+    crate::api::schema::validate_schema(fqn, &drafts.schema).expect("草稿过写闸");
+    let value: Value = serde_json::from_str(&drafts.schema).expect("草稿是合法 JSON");
+
+    let run = &value["properties"]["run"]["x-function"];
+    assert_eq!(
+        run["returns"],
+        serde_json::json!({"type": "integer"}),
+        "正常返回粗投影：{run}"
+    );
+    assert_eq!(
+        run["throw"],
+        serde_json::json!({"type": "string"}),
+        "错误通道写出 `throw`：{run}"
+    );
+
+    let fetch = &value["properties"]["fetch"]["x-function"];
+    assert_eq!(
+        fetch["returns"],
+        serde_json::json!({"type": "array", "items": {"type": "integer"}}),
+        "`Vec<u8>` → array + items：{fetch}"
+    );
+    assert_eq!(
+        fetch["throw"],
+        serde_json::json!({"type": "string"}),
+        "`throw` 与 `async` 并存：{fetch}"
+    );
+    assert_eq!(
+        fetch["async"],
+        serde_json::json!(true),
+        "`async: true` 仍在"
+    );
+
+    assert!(
+        value["properties"]["plain"]["x-function"]
+            .get("throw")
+            .is_none(),
+        "无 `throw` 的函数不写该键：{}",
+        value["properties"]["plain"]["x-function"]
+    );
+
+    // 键序：`fetch` 的 `returns` → `throw` → `async`（同一拼装段）
+    let text = &drafts.schema;
+    let fetch_at = text.find("\"fetch\": {").expect("`fetch` 条目在案");
+    let block = &text[fetch_at..];
+    let returns_at = block.find("\"returns\"").expect("returns 在案");
+    let throw_at = block.find("\"throw\"").expect("throw 在案");
+    let async_at = block.find("\"async\": true").expect("async 在案");
+    assert!(
+        returns_at < throw_at && throw_at < async_at,
+        "`throw` 追加在 `returns` 之后、`async` 之前（returns {returns_at} / throw {throw_at} / async {async_at}）"
+    );
+}
+
+/// 修改（AC-6 / AC-7）：`draft_function` 的 `throw` 写出与 `json_type` 删 `Outcome` 臂；
+/// `BootstrapDrafts` 两键形状不变；`mod.rs` 代码面零 `ApiType::Outcome`。
+#[test]
+fn draft_function的throw与json_type无Outcome() {
+    let source = include_str!("mod.rs");
+    for line in source
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("//"))
+    {
+        assert!(
+            !line.contains("ApiType::Outcome") && !line.contains("Outcome("),
+            "`api/mod.rs` 代码面零 `Outcome` 残留：{line}"
+        );
+    }
+
+    let draft_function = source
+        .split_once("fn draft_function(symbol: &ApiSymbol) -> String {")
+        .expect("`draft_function` 在案")
+        .1
+        .split_once("\n}\n")
+        .expect("`draft_function` 体收口")
+        .0;
+    // 源码内嵌的是格式化串的转义形态：`\"throw\": {}` / `\"async\": true`
+    assert!(
+        draft_function.contains("if let Some(throw) = &symbol.throw")
+            && draft_function.contains("\\\"throw\\\": "),
+        "`draft_function` 见 `throw` 写 `\\\"throw\\\": <json_type(throw)>`：\n{draft_function}"
+    );
+    assert!(
+        draft_function.find("\\\"throw\\\": ").unwrap()
+            < draft_function.find("\\\"async\\\": true").unwrap(),
+        "`throw` 与 `async` 同在可选键段（`throw` 在前）"
+    );
+
+    let json_type = source
+        .split_once("fn json_type(ty: &ApiType) -> String {")
+        .expect("`json_type` 在案")
+        .1
+        .split_once("\n}\n")
+        .expect("`json_type` 体收口")
+        .0;
+    assert!(
+        !json_type.contains("Outcome"),
+        "`json_type` 已删 `Outcome` 臂：\n{json_type}"
+    );
+
+    // `BootstrapDrafts` 仍是 `schema` / `doc` 两键（响应形状零变化）
+    let drafts = source
+        .split_once("pub struct BootstrapDrafts {")
+        .expect("`BootstrapDrafts` 在案")
+        .1
+        .split_once("\n}\n")
+        .expect("`BootstrapDrafts` 体收口")
+        .0;
+    let fields: Vec<&str> = drafts
+        .lines()
+        .map(str::trim)
+        .filter(|line| line.starts_with("pub "))
+        .collect();
+    assert_eq!(fields.len(), 2, "`BootstrapDrafts` 两键不变：{fields:?}");
+}
+
+/// 边界（AC-4）：产出条目 ⊆ 条目层允许集（`validate_schema` Ok）；`List` / `Map` 内层走
+/// 值位 `json_type`（`$ref` 合法）；`properties` 镜像逐条在场；`entry_type` 单点与「可空
+/// 折平」源码锚在案。
+#[test]
+fn schema_draft类型条目分派识别条件() {
+    let temp = TempDir::new("bootstrap-entry-allowlist");
+    let fqn = "App.Core.EntryTypes";
+    temp.write_model(&format!(
+        "[element.\"{fqn}\"]
+kind = \"module\"
+entry = \"src/entrytypes/src/lib.rs\"
+path = [\"src/entrytypes/\"]
+"
+    ));
+    temp.write(
+        "src/entrytypes/src/lib.rs",
+        concat!(
+            "pub enum Mode {\n    A,\n}\n",
+            "pub type Scalar = u32;\n",
+            "pub type Listy = Vec<Mode>;\n",
+            "pub type Mappy = BTreeMap<String, Mode>;\n",
+            "pub type OptionalScalar = Option<u32>;\n",
+            "pub type Tupled = (String, u32);\n",
+            "pub type Named_ = Pin<Box<Mode>>;\n",
+        ),
+    );
+
+    let drafts = bootstrap(temp.root(), fqn).expect("起草应成功");
+    let contract =
+        crate::api::schema::validate_schema(fqn, &drafts.schema).expect("产出条目 ⊆ 条目层允许集");
+    let value: Value = serde_json::from_str(&drafts.schema).expect("草稿是合法 JSON");
+
+    // `Map` 内层走值位（`$ref` 在 `additionalProperties` 合法）
+    assert_eq!(
+        value["$defs"]["Mappy"],
+        serde_json::json!({
+            "type": "object",
+            "additionalProperties": {"$ref": "#/$defs/Mode"}
+        }),
+        "`additionalProperties` 是值位：{}",
+        value["$defs"]["Mappy"]
+    );
+    assert_eq!(
+        value["$defs"]["OptionalScalar"],
+        serde_json::json!({"type": "integer"}),
+        "`Optional` 折平：{}",
+        value["$defs"]["OptionalScalar"]
+    );
+    assert_eq!(
+        value["$defs"]["Tupled"],
+        serde_json::json!({"x-common": {"note": "待剪枝：(String, u32)"}}),
+        "`Unknown(raw)` 条目落注记：{}",
+        value["$defs"]["Tupled"]
+    );
+    assert_eq!(
+        value["$defs"]["Named_"],
+        serde_json::json!({"x-common": {"note": "待剪枝：类型别名 → Pin"}}),
+        "`Named` 条目落注记：{}",
+        value["$defs"]["Named_"]
+    );
+
+    // `properties` 镜像逐条在场（`$defs` 每个键一条）
+    let defs = value["$defs"].as_object().expect("`$defs` 是对象");
+    let properties = value["properties"]
+        .as_object()
+        .expect("`properties` 是对象");
+    for name in defs.keys() {
+        assert_eq!(
+            properties.get(name),
+            Some(&serde_json::json!({"$ref": format!("#/$defs/{name}")})),
+            "`{name}` 的 `properties` 镜像在场"
+        );
+    }
+    assert!(
+        contract.types.len() >= 7,
+        "投影后的条目仍被装载为类型（{:?}）",
+        contract.types.keys().collect::<Vec<_>>()
+    );
+
+    // 源码锚：`entry_type` 单点与可空折平
+    let source = include_str!("mod.rs");
+    assert_eq!(
+        source
+            .matches("fn entry_type(ty: &ApiType) -> String {")
+            .count(),
+        1,
+        "`entry_type` 单点在案"
+    );
+    let entry_type = source
+        .split_once("fn entry_type(ty: &ApiType) -> String {")
+        .expect("`entry_type` 在案")
+        .1
+        .split_once("\n}\n")
+        .expect("`entry_type` 体收口")
+        .0;
+    assert!(
+        entry_type.contains("ApiType::Optional(inner) => entry_type(inner)"),
+        "`Optional` 在条目层折平（递归剥壳）：\n{entry_type}"
+    );
 }

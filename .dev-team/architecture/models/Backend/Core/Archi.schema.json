@@ -1711,7 +1711,18 @@
         },
         "returns": {
           "$ref": "#/$defs/ApiType",
-          "description": "返回类型（`Function` 才有意义）"
+          "description": "返回类型（`Function`）；类型别名（`kind = Type ∧ face = Type`）也复用本字段存别名 RHS——错误面已拆到 `throw`，本字段只答正常返回"
+        },
+        "throw": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ApiType"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "错误通道（`Function` 才有意义；`x-constructor` 禁 `throw`）：失败面类型，与 `returns` 同值位；无错误面为 `null`"
         },
         "is_async": {
           "type": "boolean",
@@ -1739,6 +1750,7 @@
         "type_only",
         "params",
         "returns",
+        "throw",
         "is_async",
         "line",
         "file",
@@ -1750,7 +1762,7 @@
       "oneOf": [
         {
           "const": "Type",
-          "description": "类型（`struct` / `interface` / `class`）"
+          "description": "类型（`struct` / `interface` / `class` / `type`）"
         },
         {
           "const": "Trait",
@@ -1801,10 +1813,6 @@
         {
           "const": "Optional",
           "description": "`Option<T>` / `T | null`"
-        },
-        {
-          "const": "Outcome",
-          "description": "`Result<T, String>` / `{ ok } | { err }`"
         },
         {
           "const": "Named",
@@ -3361,7 +3369,7 @@
     },
     "CommonRule": {
       "type": "object",
-      "description": "跨语言映射规则的一条（`common.json` 解析后的内存形态）。 资产键 = **协议名字**（首期唯一键 `Outcome`，与 `ApiType::Outcome` 变体名、 `#/$defs/Outcome` 同形）；本类型的语言槽位是「协议在目标语言里就地展开成 什么文本形」的唯一承载（D54 ① / D57 ①）。`degraded` / `note` 只作留痕， 不驱动渲染。",
+      "description": "跨语言映射规则的一条（`common.json` 解析后的内存形态）。 资产键 = **协议名字**（与 `ApiType` 变体名同形）；本类型的语言槽位是「协议在目标语言里就地展开成什么文本形」的唯一承载（D54 ① / D57 ①）。规则表本期置空（`{}`；机制与查表位保留）——`degraded` / `note` 只作留痕，不驱动渲染。",
       "properties": {
         "rust": {
           "type": "string",
@@ -5112,7 +5120,7 @@
       ]
     },
     "SymbolFace": {
-      "description": "符号在目标语言模块里的含义面（**导出类型轴**，与声明形态 [`ApiSymbolKind`] 正交）。 TS 由导出形态的 AST 判定：`export function` / `export const f = (…) => …` 是 `Value`， `export interface` / `export type` 是 `Type`，class 与 enum 两者兼有；`export type {…}` 的透传经 [`SymbolFace::type_only`] 取交集。Rust 由声明形态判定（函数 `Value`、 struct / enum `Both`、trait `Type`）——语言差异只在取数面，判据侧统一读本轴。",
+      "description": "符号在目标语言模块里的含义面（**导出类型轴**，与声明形态 [`ApiSymbolKind`] 正交）。 TS 由导出形态的 AST 判定：`export function` / `export const f = (…) => …` 是 `Value`， `export interface` / `export type` 是 `Type`，class 与 enum 两者兼有；`export type {…}` 的透传经 [`SymbolFace::type_only`] 取交集。Rust 由声明形态判定（函数 `Value`、 struct / enum `Both`、trait / type 别名 `Type`）——语言差异只在取数面，判据侧统一读本轴。",
       "oneOf": [
         {
           "const": "Type",

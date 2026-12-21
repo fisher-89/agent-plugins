@@ -3700,3 +3700,37 @@ fn is_fqn判据与落盘派生前置回归() {
         "FQN 兼作契约资产文件名（叶段）与分层目录段（唯一派生面）"
     );
 }
+
+/// 新增（AC-5 / AC-7）：`throw` 不是 Rust 关键字——`is_rust_keyword("throw") == false`；
+/// `field_ident("throw") == "throw"`（无需 `r#` 转义）；词表恰 51 项且与 `throw` 无交集。
+#[test]
+fn is_rust_keyword不含throw() {
+    assert!(
+        !is_rust_keyword("throw"),
+        "`throw` 不是 Rust 关键字（它是 `x-function` 的字段名，进字段位无需转义）"
+    );
+    assert_eq!(
+        super::naming::field_ident("throw"),
+        "throw",
+        "`field_ident(\"throw\")` 原样出（不加 `r#`）"
+    );
+
+    // 词表恰 51 项（本变更零增删）且不含 `throw`
+    let source = include_str!("paths.rs");
+    let table = source
+        .split_once("const RUST_KEYWORDS: [&str; 51] = [")
+        .expect("`RUST_KEYWORDS` 为 51 项表")
+        .1
+        .split_once("];")
+        .expect("词表收口")
+        .0;
+    assert!(
+        !table.contains("\"throw\""),
+        "`throw` 与既有 RUST 关键字无交集：{table}"
+    );
+    assert_eq!(
+        source.matches("const RUST_KEYWORDS: [&str; 51]").count(),
+        1,
+        "词表项数仍 51（`throw` 不入表）"
+    );
+}

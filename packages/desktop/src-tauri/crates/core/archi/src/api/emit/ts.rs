@@ -478,23 +478,35 @@ fn parameter_list(function: &Value, scope: &Scope<'_>) -> String {
         .unwrap_or_default()
 }
 
-/// 返回位文本（`returns` 缺省即 `void`；`async` → `Promise<R>`）——**返回位拼装的唯一单点**。
+/// 返回位文本（`returns` 缺省即 `void`；`async` → `Promise<R>`；带错误通道 →
+/// `{ ok: T } | { err: E }`）——**返回位拼装的唯一单点**。
+///
+/// 错误通道的两槽模板由渲染器原生硬编码（不经 `common.json`），`T` 缺省 `void`；`async`
+/// 的外层 `Promise<…>` 规约不变（错误面在 Promise reject 里，类型系统内只答信封）。
 fn return_text(function: &Value, scope: &Scope<'_>) -> String {
     let returns = match function.get("returns") {
         Some(schema) => value_type(schema, Position::Return, scope),
         None => "void".to_owned(),
     };
+    let text = match function.get("throw") {
+        Some(schema) => {
+            let error = value_type(schema, Position::Return, scope);
+            format!("{{ ok: {returns} }} | {{ err: {error} }}")
+        }
+        None => returns,
+    };
     // 异步函数：错误通道走 Promise reject（不在类型系统内 → 记 degraded）
     if function.get("async").and_then(Value::as_bool) == Some(true) {
-        return format!("Promise<{returns}>");
+        return format!("Promise<{text}>");
     }
-    returns
+    text
 }
 
 /// 映射规则查表（D54 ③ 的唯一查表面）：承载键经 [`protocol_key`] 求出，命中即取
 /// 本语言槽位并把 `{}` 换成本 schema 的内容位类型；未命中 / 无内容位 ⇒ 交回普通
 /// `type` 分派。**渲染器零 IO、五参：多一份只读解析表，形状面不扩**（规则表已进
-/// [`ApiMeta`]；解析表 TS 侧结构上不用）。
+/// [`ApiMeta`]；解析表 TS 侧结构上不用）。规则表本期置空 ⇒ 空表恒 `None`（空转保留）；
+/// 错误通道的两槽模板已是渲染器原生硬编码，不经本表。
 fn common_type(schema: &Value, position: Position, scope: &Scope<'_>) -> Option<String> {
     for (name, rule) in scope.common {
         let key = protocol_key(name);
@@ -531,7 +543,7 @@ fn value_type(schema: &Value, position: Position, scope: &Scope<'_>) -> String {
         return name;
     }
     if let Some(mapped) = common_type(schema, position, scope) {
-        // 跨语言映射规则的唯一展开点（D54）：TS 侧信封文本形来自 `common.json`
+        // 跨语言映射规则的唯一展开点（D54）：TS 侧映射文本形来自 `common.json`
         // 的 `typescript` 槽位，MUST NOT 在此硬编码（改表即变产物）。
         return mapped;
     }

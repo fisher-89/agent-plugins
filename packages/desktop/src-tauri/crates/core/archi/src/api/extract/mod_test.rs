@@ -1,6 +1,6 @@
 //! `api::extract`（取数器分派与签名归一）的单元测试：语言分派（Rust / TS / 未知
 //! 语言 → 空 `Vec`）、`normalize_signature` 的归一语义（参数名 / 空白 / 多行 / 异步性
-//! 不参与，参数顺序参与）、十一值 `ApiType` 的规范短形与封闭词汇 `Visibility` /
+//! 不参与，参数顺序参与）、十值 `ApiType` 的规范短形与封闭词汇 `Visibility` /
 //! `ApiSymbolKind`，以及 `extract_element`（判据唯一取数面）的整元素抽取。
 //!
 //! 零 mock：真实 `extract::rust` / `extract::ts` 取数器（分派语义即被测对象，替身
@@ -55,6 +55,7 @@ fn symbol(params: Vec<ApiParam>, returns: ApiType) -> ApiSymbol {
         type_only: false,
         params,
         returns,
+        throw: None,
         is_async: false,
         line: 1,
         file: "src/lib.rs".to_owned(),
@@ -304,9 +305,9 @@ fn normalize_signature零参与未知返回() {
     assert_eq!(normalize_signature(&empty), "fn() -> ?()", "零返回值可判");
 }
 
-/// 正向（Enum N+1）：十一值 `ApiType` 各归一出一个规范短形，且十一结果两两不等。
+/// 正向（Enum N+1）：十值 `ApiType` 各归一出一个规范短形，且十结果两两不等。
 #[test]
-fn normalize_signature全api_type十一值() {
+fn normalize_signature全api_type十值() {
     let values = [
         ApiType::Str,
         ApiType::OwnedString,
@@ -317,10 +318,9 @@ fn normalize_signature全api_type十一值() {
         ApiType::Map(Box::new(ApiType::OwnedString)),
         ApiType::Optional(Box::new(ApiType::Named("X".to_owned()))),
         ApiType::Named("Y".to_owned()),
-        ApiType::Outcome(Box::new(ApiType::Bool)),
         ApiType::Unknown("$T".to_owned()),
     ];
-    assert_eq!(values.len(), 11, "ApiType 恰十一值");
+    assert_eq!(values.len(), 10, "ApiType 恰十值");
 
     let rendered: Vec<String> = values
         .iter()
@@ -339,16 +339,15 @@ fn normalize_signature全api_type十一值() {
             "fn() -> dict<String>".to_owned(),
             "fn() -> optional<X>".to_owned(),
             "fn() -> Y".to_owned(),
-            "fn() -> result<bool>".to_owned(),
             "fn() -> ?$T".to_owned(),
         ],
-        "十一值各出规范短形"
+        "十值各出规范短形"
     );
 
     let mut unique = rendered.clone();
     unique.sort();
     unique.dedup();
-    assert_eq!(unique.len(), 11, "十一结果两两不等（值域封闭可辨）");
+    assert_eq!(unique.len(), 10, "十结果两两不等（值域封闭可辨）");
 }
 
 /// 边界（AC-5）：`is_async` 不参与归一（异步性由 `x-function` 的 `async` 键承载）。
@@ -976,7 +975,7 @@ fn signature_of缺参缺返回() {
 /// 边界（AC-21 单点源码自证）：`signature_of` 与 `normalize_signature` 都只经私有
 /// `render` 写出短形；`check.rs` 内零语言短形字面量（MUST NOT 各拼一份）。
 #[test]
-fn signature_of与normalize_signature同短形() {
+fn normalize_signature与signature_of同短形含throw() {
     let source = include_str!("mod.rs");
     assert!(
         source.contains("pub fn normalize_signature")
@@ -1016,6 +1015,42 @@ fn signature_of与normalize_signature同短形() {
         signature_of(&contract),
         normalize_signature(&code),
         "同一逻辑类型序列两侧逐字相等"
+    );
+
+    // 带 `throw` 的两侧同一短形（`result<T, E>`）
+    let mut with_throw = symbol(vec![param("a", ApiType::Str)], ApiType::Int);
+    with_throw.throw = Some(ApiType::OwnedString);
+    let contract_with_throw = json!({
+        "params": [{"name": "a", "schema": {"type": "string"}}],
+        "returns": {"type": "integer"},
+        "throw": {"type": "string"}
+    });
+    assert_eq!(
+        signature_of(&contract_with_throw),
+        "fn(str) -> result<int, String>",
+        "契约侧带 `throw` 出 `result<T, E>`"
+    );
+    assert_eq!(
+        signature_of(&contract_with_throw),
+        normalize_signature(&with_throw),
+        "带 `throw` 时两侧仍逐字相等"
+    );
+
+    // 无 `throw` 两侧均 `fn(str) -> int`
+    let plain = symbol(vec![param("a", ApiType::Str)], ApiType::Int);
+    let contract_plain = json!({
+        "params": [{"name": "a", "schema": {"type": "string"}}],
+        "returns": {"type": "integer"}
+    });
+    assert_eq!(
+        signature_of(&contract_plain),
+        "fn(str) -> int",
+        "无 `throw` 契约侧原形"
+    );
+    assert_eq!(
+        signature_of(&contract_plain),
+        normalize_signature(&plain),
+        "无 `throw` 两侧均原形"
     );
 }
 
@@ -1066,16 +1101,6 @@ fn schema_type全类型分派() {
         ),
         ApiType::Map(Box::new(ApiType::Int)),
         "对象型 additionalProperties → Map"
-    );
-    assert_eq!(
-        schema_type(&json!({"outcome": {"type": "string"}}), Position::Param),
-        ApiType::Outcome(Box::new(ApiType::Str)),
-        "outcome 信封 → Outcome（内容位沿用位置：入参位 string → Str）"
-    );
-    assert_eq!(
-        schema_type(&json!({"outcome": {"type": "string"}}), Position::Return),
-        ApiType::Outcome(Box::new(ApiType::OwnedString)),
-        "outcome 信封的内容位随位置（返回位 → OwnedString）"
     );
 }
 
@@ -1291,16 +1316,16 @@ fn render保持私有() {
         "fn(str) -> ()",
         "入参位短形经公开函数可观测"
     );
-    // `Optional` / `Outcome` 短形同源
+    // `Optional` 短形同源；错误通道走 `throw` 并进短形 `result<T, E>`
     assert_eq!(
         signature_of(&json!({"returns": {"type": ["integer", "null"]}})),
         "fn() -> optional<int>",
         "Optional 短形"
     );
     assert_eq!(
-        signature_of(&json!({"returns": {"outcome": {"type": "boolean"}}})),
-        "fn() -> result<bool>",
-        "Outcome 短形"
+        signature_of(&json!({"returns": {"type": "boolean"}, "throw": {"type": "string"}})),
+        "fn() -> result<bool, String>",
+        "throw 短形"
     );
 }
 
@@ -1322,6 +1347,33 @@ fn 短形词汇只在render一处() {
         include_str!("mod.rs").matches("match ty").count(),
         1,
         "`match ty` 只在私有 `render` 内"
+    );
+
+    // `result<` 短形拼装只在 `normalize_signature` / `signature_of` 两处（剔注释行计数）
+    let source = include_str!("mod.rs");
+    let code_lines: Vec<&str> = source
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("//"))
+        .collect();
+    let result_lines: Vec<&&str> = code_lines
+        .iter()
+        .filter(|line| line.contains("result<"))
+        .collect();
+    assert_eq!(
+        result_lines.len(),
+        2,
+        "`result<` 拼装点恰 2 处（`normalize_signature` / `signature_of`）：{result_lines:?}"
+    );
+    let render_body = source
+        .split_once("fn render(ty: &ApiType) -> String {")
+        .expect("`render` 定义在案")
+        .1
+        .split_once("\n}\n")
+        .expect("`render` 体收口")
+        .0;
+    assert!(
+        !render_body.contains("result<"),
+        "`render` 体内零 `result<` 拼装（错误通道不进短形词汇）：{render_body}"
     );
 }
 
@@ -1374,10 +1426,10 @@ fn schema_type边界与异常片() {
     );
 }
 
-/// 正向（**D43** 私有备案 / 经公开函数观测）：短形十一值各在场且两两可辨——`Named`
+/// 正向（**D43** 私有备案 / 经公开函数观测）：短形十值各在场且两两可辨——`Named`
 /// 裸名与 `Unknown` 的 `?` 前缀**形态不同**（已知名 vs 显式留痕）。
 #[test]
-fn render短形十一值全可辨() {
+fn render短形十值全可辨() {
     let cases = [
         (ApiType::Str, "str"),
         (ApiType::OwnedString, "String"),
@@ -1387,11 +1439,10 @@ fn render短形十一值全可辨() {
         (ApiType::List(Box::new(ApiType::Str)), "list<str>"),
         (ApiType::Map(Box::new(ApiType::Int)), "dict<int>"),
         (ApiType::Optional(Box::new(ApiType::Str)), "optional<str>"),
-        (ApiType::Outcome(Box::new(ApiType::Bool)), "result<bool>"),
         (ApiType::Named("Y".to_owned()), "Y"),
         (ApiType::Unknown("$T".to_owned()), "?$T"),
     ];
-    assert_eq!(cases.len(), 11, "十一值封闭（`ApiType` 全值域）");
+    assert_eq!(cases.len(), 10, "十值封闭（`ApiType` 全值域）");
 
     // 经 `normalize_signature` 逐值观测（不直调私有 `render`）
     let mut rendered: Vec<String> = Vec::new();
@@ -1407,7 +1458,7 @@ fn render短形十一值全可辨() {
     let mut unique = rendered.clone();
     unique.sort();
     unique.dedup();
-    assert_eq!(unique.len(), 11, "十一个短形两两不等（值域封闭可辨）");
+    assert_eq!(unique.len(), 10, "十个短形两两不等（值域封闭可辨）");
 
     // `Named` 裸名与 `Unknown` 的 `?` 前缀形态不同（留痕 vs 已知名）
     assert_eq!(
@@ -1895,10 +1946,9 @@ fn schema_type的nullable三分支保位置语义() {
     }
 }
 
-/// 异常（表驱动）：判序不变——`$ref` 先于 nullable（→ `Named(ref)`）、`outcome` 先于
-/// nullable（→ `Outcome`）。
+/// 异常（表驱动）：判序不变——`$ref` 先于 nullable（→ `Named(ref)`）。
 #[test]
-fn schema_type判序ref与outcome先于nullable() {
+fn schema_type判序ref先于nullable() {
     assert_eq!(
         schema_type(
             &json!({"$ref": "#/$defs/T", "type": ["string", "null"]}),
@@ -1906,14 +1956,6 @@ fn schema_type判序ref与outcome先于nullable() {
         ),
         ApiType::Named("T".to_owned()),
         "`$ref` 判在 nullable 之前（具名类型，不包 Optional）"
-    );
-    assert_eq!(
-        schema_type(
-            &json!({"outcome": {"type": "string"}, "type": ["string", "null"]}),
-            Position::Return
-        ),
-        ApiType::Outcome(Box::new(ApiType::OwnedString)),
-        "`outcome` 判在 nullable 之前（内容位沿用位置语义）"
     );
 }
 
@@ -3551,4 +3593,208 @@ fn 模块doc边界句在案() {
             "模块 doc 边界句在案：`{phrase}` 缺失"
         );
     }
+}
+
+// ---------------------------------------------------------------------------
+// 错误通道（`throw`）与 `ApiType` / `ApiSymbol` 字段面：C2 / DD16
+// ---------------------------------------------------------------------------
+
+/// 新增（AC-7）：带 `throw` 的符号归一成 `fn(params) -> result<T, E>`（`T` 走 `returns`、
+/// `E` 走 `throw`）；无 `throw` 仍是原形；`is_async` 不参与。
+#[test]
+fn normalize_signature的throw短形() {
+    let mut with_throw = symbol(vec![], ApiType::Int);
+    with_throw.throw = Some(ApiType::Str);
+    assert_eq!(
+        normalize_signature(&with_throw),
+        "fn() -> result<int, str>",
+        "带错误通道出 `result<T, E>` 短形"
+    );
+
+    let mut nested = symbol(
+        vec![param("a", ApiType::Str)],
+        ApiType::List(Box::new(ApiType::Str)),
+    );
+    nested.throw = Some(ApiType::Named("E".to_owned()));
+    assert_eq!(
+        normalize_signature(&nested),
+        "fn(str) -> result<list<str>, E>",
+        "参数与嵌套类型同形拼装"
+    );
+
+    let plain = symbol(vec![], ApiType::Int);
+    assert_eq!(
+        normalize_signature(&plain),
+        "fn() -> int",
+        "无 `throw` 时仍是原形"
+    );
+
+    let mut async_throw = symbol(vec![], ApiType::Bool);
+    async_throw.throw = Some(ApiType::OwnedString);
+    async_throw.is_async = true;
+    assert_eq!(
+        normalize_signature(&async_throw),
+        "fn() -> result<bool, String>",
+        "`is_async` 不参与带 `throw` 的短形"
+    );
+}
+
+/// 新增（AC-7）：契约侧 `signature_of` 读 `x-function.throw`——裸形态与 `x-function` 包裹
+/// 形态同形；缺 `returns` + 有 `throw` ⇒ `result<(), E>`；`$ref` 错误面归末段名；
+/// `optional` 参数与 `throw` 并存仍包 `optional<T>`。
+#[test]
+fn signature_of的throw读取() {
+    assert_eq!(
+        signature_of(&json!({
+            "params": [],
+            "returns": {"type": "integer"},
+            "throw": {"type": "string"}
+        })),
+        "fn() -> result<int, String>",
+        "裸形态读 `throw`"
+    );
+    assert_eq!(
+        signature_of(&json!({"x-function": {
+            "params": [],
+            "returns": {"type": "integer"},
+            "throw": {"type": "string"}
+        }})),
+        "fn() -> result<int, String>",
+        "`x-function` 包裹形态同形"
+    );
+    assert_eq!(
+        signature_of(&json!({"params": [], "throw": {"type": "string"}})),
+        "fn() -> result<(), String>",
+        "缺 `returns` + 有 `throw` ⇒ `T` 缺省 `()`"
+    );
+    assert_eq!(
+        signature_of(&json!({
+            "params": [],
+            "returns": {"type": "integer"},
+            "throw": {"$ref": "#/$defs/Err"}
+        })),
+        "fn() -> result<int, Err>",
+        "`$ref` 错误面归末段名"
+    );
+    assert_eq!(
+        signature_of(&json!({
+            "params": [{"name": "a", "schema": {"type": "string"}, "optional": true}],
+            "returns": {"type": "integer"},
+            "throw": {"type": "string"}
+        })),
+        "fn(optional<str>) -> result<int, String>",
+        "`optional: true` 参数与 `throw` 并存仍包 `optional<T>`"
+    );
+}
+
+/// 修改（AC-7 / AC-8）：`ApiType` 变体恰 10（无 `Outcome`）；`ApiSymbol` 字段面 12 项
+/// （`throw` 紧跟 `returns`）；`api/extract/mod.rs` 代码面零 `ApiType::Outcome` / `Outcome(`
+/// 残留；本文件 `ApiSymbol` 字面量恰 1 处（`symbol` 工厂）并已补 `throw: None`。
+#[test]
+fn ApiType十变体与ApiSymbol字段面() {
+    let source = include_str!("mod.rs");
+
+    // `ApiType` 变体恰 10
+    let enum_body = source
+        .split_once("pub enum ApiType {")
+        .expect("`ApiType` 定义在案")
+        .1
+        .split_once("\n}\n")
+        .expect("`ApiType` 体收口")
+        .0;
+    let variants: Vec<&str> = enum_body
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with("///"))
+        .collect();
+    assert_eq!(
+        variants.len(),
+        10,
+        "`ApiType` 恰十变体（删 `Outcome`，11 → 10）：{variants:?}"
+    );
+    assert!(!enum_body.contains("Outcome"), "`ApiType` 体内零 `Outcome`");
+
+    // `ApiSymbol` 字段面 12 项，`throw` 紧跟 `returns`
+    let symbol_body = source
+        .split_once("pub struct ApiSymbol {")
+        .expect("`ApiSymbol` 定义在案")
+        .1
+        .split_once("\n}\n")
+        .expect("`ApiSymbol` 体收口")
+        .0;
+    let fields: Vec<&str> = symbol_body
+        .lines()
+        .map(str::trim)
+        .filter(|line| line.starts_with("pub "))
+        .collect();
+    assert_eq!(fields.len(), 12, "字段面恰 12 项：{fields:?}");
+    let returns_at = fields
+        .iter()
+        .position(|field| field.starts_with("pub returns:"))
+        .expect("`returns` 字段在案");
+    assert_eq!(
+        fields[returns_at + 1],
+        "pub throw: Option<ApiType>,",
+        "`throw` 紧跟 `returns`"
+    );
+
+    // 代码面零 `Outcome` 残留（剔注释行）
+    for line in source.lines().filter(|l| !l.trim_start().starts_with("//")) {
+        assert!(
+            !line.contains("ApiType::Outcome") && !line.contains("Outcome("),
+            "`api/extract/mod.rs` 代码面零 `Outcome` 残留：{line}"
+        );
+    }
+
+    // 本文件的 `ApiSymbol` 字面量恰 1 处（`symbol` 工厂）且已补 `throw: None`
+    let this = include_str!("mod_test.rs");
+    let literals = this
+        .lines()
+        .filter(|line| line.trim() == "ApiSymbol {")
+        .count();
+    assert_eq!(
+        literals, 1,
+        "本文件 `ApiSymbol` 字面量恰 1 处（`symbol` 工厂；测试侧不另造字面量）"
+    );
+    assert!(
+        this.contains("throw: None,"),
+        "`symbol` 工厂字面量同批补 `throw: None`（编译闭合）"
+    );
+}
+
+/// 修改（AC-7）：`schema_type` 的 `outcome` 分支退役——`outcome` 键不再被识别
+/// （无 `type` 键时落 `Unknown("")`；有 nullable 时由 nullable 分支接管；`$ref` 仍先），
+/// 源码代码面零 `schema.get("outcome")`。
+#[test]
+fn schema_type的outcome分支退役() {
+    assert_eq!(
+        schema_type(&json!({"outcome": {"type": "string"}}), Position::Return),
+        ApiType::Unknown(String::new()),
+        "`outcome` 键不再被识别 ⇒ 无 `type` 键落 `Unknown(\"\")`"
+    );
+    assert_eq!(
+        schema_type(
+            &json!({"outcome": {"type": "string"}, "type": ["string", "null"]}),
+            Position::Return
+        ),
+        ApiType::Optional(Box::new(ApiType::OwnedString)),
+        "nullable 分支接管（返回位 string → OwnedString）"
+    );
+    assert_eq!(
+        schema_type(
+            &json!({"outcome": {"type": "string"}, "$ref": "#/$defs/T"}),
+            Position::Return
+        ),
+        ApiType::Named("T".to_owned()),
+        "`$ref` 判在其余分支之前"
+    );
+
+    let source = include_str!("mod.rs");
+    assert!(
+        source
+            .lines()
+            .filter(|line| !line.trim_start().starts_with("//"))
+            .all(|line| !line.contains("schema.get(\"outcome\")")),
+        "`schema_type` 代码面零 `outcome` 分支"
+    );
 }

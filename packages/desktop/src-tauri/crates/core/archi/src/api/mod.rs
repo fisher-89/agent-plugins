@@ -33,7 +33,7 @@ pub mod paths;
 pub mod render;
 pub mod schema;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -50,7 +50,7 @@ use crate::dto::{
 // 出口面只留 `lib.rs` 的逐名 `pub use`（D60）：本文件只 `use` 自己消费的名字。
 use contract::Contract;
 use emit::{EmitTarget, ModuleRef};
-use extract::{ApiSymbol, ApiSymbolKind, ApiType};
+use extract::{ApiSymbol, ApiSymbolKind, ApiType, SymbolFace};
 
 /// 接口面错误面（封闭四值）：接口定义是判定的输入资产，资产坏了应「检查不执行、不产出
 /// 半真报告」（[`crate::drift::check`] 把它映射进 `CheckError::Syntax` / `Config`，
@@ -82,10 +82,7 @@ impl ApiError {
 
 /// 跨语言映射规则的一条（`common.json` 解析后的内存形态）。
 ///
-/// 资产键 = **协议名字**（首期唯一键 `Outcome`，与 `ApiType::Outcome` 变体名、
-/// `#/$defs/Outcome` 同形）；本类型的语言槽位是「协议在目标语言里就地展开成
-/// 什么文本形」的唯一承载（D54 ① / D57 ①）。`degraded` / `note` 只作留痕，
-/// 不驱动渲染。
+/// 资产键 = **协议名字**（与 `ApiType` 变体名同形）；本类型的语言槽位是「协议在目标语言里就地展开成什么文本形」的唯一承载（D54 ① / D57 ①）。规则表本期置空（`{}`；机制与查表位保留）——`degraded` / `note` 只作留痕，不驱动渲染。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CommonRule {
     /// Rust 侧文本形（含恰 ≥1 个 `{}` 内容位占位符）
@@ -262,9 +259,9 @@ pub(crate) fn parse_common(source: &str) -> Result<BTreeMap<String, CommonRule>,
 
 /// 协议名字 → `schema.json` 承载键的**换算单点**（D57 ②）。
 ///
-/// 资产键是协议名字（`Outcome`，与 `ApiType::Outcome` / `#/$defs/Outcome` 同形），
-/// 而接口定义里的承载键是小写（`"outcome"`）。两侧渲染器 MUST 经本
-/// 函数求承载键，MUST NOT 各写一份键变换；**资产键 MUST NOT 改成小写**。
+/// 资产键是协议名字（与 `ApiType` 变体名同形），而接口定义里的承载键是小写（经本函数
+/// 求出的那个）。两侧渲染器 MUST 经本函数求承载键，MUST NOT 各写一份键变换；
+/// **资产键 MUST NOT 改成小写**。
 pub(crate) fn protocol_key(name: &str) -> String {
     name.to_ascii_lowercase()
 }
@@ -638,7 +635,22 @@ const SCHEMA_WRITER_NOTICE: &str = "本文件是手写接口真相（不是生�
 /// **模块级只收自由符号**：`owner` 非空的符号属于其声明容器（class 成员 / impl 方法），
 /// MUST NOT 被起草成模块级 op 或 `$defs` 类型——成员完整性归生成的 trait / interface 与
 /// 编译器，冒充顶层会让草稿从第一笔就错。
+///
+/// **两步保「草稿可直接过写闸」**：① 伴生名过滤（丢类型保 op）——名字等于任一已起草 op
+/// 的伴生类型别名（`naming::function_alias`，与写闸同源）的非 Function 符号静默丢弃，
+/// 否则 `$defs.<F>` 与 op 伴生名相撞；② 类型条目走条目层小投影——Rust 类型别名的条目按
+/// [`entry_type`] 出（标量 / 容器 / 待剪枝注记都是条目层合法形状），其余仍落
+/// `{"type": "object", "description": ""}`。
 fn schema_draft(fqn: &str, symbols: &[ApiSymbol]) -> String {
+    // 伴生名名单在体内现算（签名不变）：`naming::function_alias` 与写闸 `verify_companions`
+    // 同源，MUST NOT 在此手写 pascal
+    let companions: BTreeSet<String> = symbols
+        .iter()
+        .filter(|symbol| symbol.owner.is_none())
+        .filter(|symbol| symbol.kind == ApiSymbolKind::Function)
+        .filter(|symbol| !contract::is_constructor(&symbol.name))
+        .map(|symbol| naming::function_alias(&symbol.name))
+        .collect();
     let mut properties: Vec<String> = Vec::new();
     let mut defs: Vec<String> = Vec::new();
     for symbol in symbols
@@ -658,11 +670,28 @@ fn schema_draft(fqn: &str, symbols: &[ApiSymbol]) -> String {
         .filter(|symbol| symbol.owner.is_none())
         .filter(|symbol| symbol.kind != ApiSymbolKind::Function)
         .filter(|symbol| !contract::is_constructor(&symbol.name))
+        .filter(|symbol| !companions.contains(&symbol.name))
     {
-        defs.push(format!(
-            "    \"{}\": {{\n      \"type\": \"object\",\n      \"description\": \"\"\n    }}",
-            symbol.name
-        ));
+        // 类型别名（`kind = Type ∧ face = Type` 且 RHS 非缺省）按 RHS 投影，其余落原模板
+        let alias = symbol.kind == ApiSymbolKind::Type
+            && symbol.face == SymbolFace::Type
+            && !matches!(
+                &symbol.returns,
+                ApiType::Unknown(raw) if raw.is_empty() || raw.as_str() == "()"
+            );
+        if alias {
+            // 别名条目本身就是完整 JSON 对象，直接落条目值（多包一层 `{` 即非法 JSON）
+            defs.push(format!(
+                "    \"{}\": {}",
+                symbol.name,
+                entry_type(&symbol.returns)
+            ));
+        } else {
+            defs.push(format!(
+                "    \"{}\": {{\n      \"type\": \"object\",\n      \"description\": \"\"\n    }}",
+                symbol.name
+            ));
+        }
         properties.push(format!(
             "    \"{}\": {{\n      \"$ref\": \"#/$defs/{}\"\n    }}",
             symbol.name, symbol.name
@@ -678,6 +707,30 @@ fn schema_draft(fqn: &str, symbols: &[ApiSymbol]) -> String {
         defs = join_objects(&defs),
         properties = join_objects(&properties),
     )
+}
+
+/// 类型别名 RHS → `$defs` 条目层的合法小投影（**条目层**，与值位的 [`json_type`] 分立：
+/// 条目层没有 `type: "array"` 的裸形态之外的可空位，可空在此折平）。
+///
+/// `Named` 条目层没有本地别名落点，故出 `x-common` 注记（不写 `type`）；`items` /
+/// `additionalProperties` 内是值位，仍走 [`json_type`]（`$ref` 在那里合法）。
+fn entry_type(ty: &ApiType) -> String {
+    match ty {
+        ApiType::Str | ApiType::OwnedString => "{\"type\": \"string\"}".to_owned(),
+        ApiType::Int => "{\"type\": \"integer\"}".to_owned(),
+        ApiType::Float => "{\"type\": \"number\"}".to_owned(),
+        ApiType::Bool => "{\"type\": \"boolean\"}".to_owned(),
+        ApiType::List(inner) => format!("{{\"type\": \"array\", \"items\": {}}}", json_type(inner)),
+        ApiType::Map(inner) => format!(
+            "{{\"type\": \"object\", \"additionalProperties\": {}}}",
+            json_type(inner)
+        ),
+        ApiType::Optional(inner) => entry_type(inner),
+        ApiType::Named(name) => {
+            format!("{{\"x-common\": {{\"note\": \"待剪枝：类型别名 → {name}\"}}}}")
+        }
+        ApiType::Unknown(_) => json_type(ty),
+    }
 }
 
 /// `properties` / `$defs` 的条目拼装（空集 ⇒ 空对象体内的空串）。
@@ -707,6 +760,9 @@ fn draft_function(symbol: &ApiSymbol) -> String {
         params.join(", "),
         json_type(&symbol.returns)
     );
+    if let Some(throw) = &symbol.throw {
+        body.push_str(&format!(",\n        \"throw\": {}", json_type(throw)));
+    }
     if symbol.is_async {
         body.push_str(",\n        \"async\": true");
     }
@@ -734,10 +790,6 @@ fn json_type(ty: &ApiType) -> String {
             json_type(inner)
         ),
         ApiType::Optional(inner) => json_type(inner),
-        ApiType::Outcome(inner) => format!(
-            "{{\"x-common\": {{\"note\": \"错误面\"}}, \"outcome\": {}}}",
-            json_type(inner)
-        ),
         ApiType::Named(name) => format!("{{\"$ref\": \"#/$defs/{name}\"}}"),
         ApiType::Unknown(raw) if raw.is_empty() => "{\"type\": \"object\"}".to_owned(),
         ApiType::Unknown(raw) => format!("{{\"x-common\": {{\"note\": \"待剪枝：{raw}\"}}}}"),
@@ -1034,7 +1086,7 @@ pub fn display(root: &Path, path: &Path) -> String {
         .to_owned()
 }
 
-/// 映射规则资产（`Outcome` 信封的跨语言展开规则；`include_str!` 编译期内嵌）。
+/// 映射规则资产（跨语言映射规则表，本期置空；`include_str!` 编译期内嵌）。
 pub(crate) const COMMON_JSON: &str = include_str!("common.json");
 
 /// schema 方言常量（draft 2020-12；消费方 MUST 按此方言 + `strict: "log"` 校验，

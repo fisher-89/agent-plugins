@@ -612,7 +612,8 @@ fn entry_allowlist() -> String {
     keys.join(" / ")
 }
 
-/// 值位允许集的展示串（文案用；结构键 + 注记五项 + 映射规则键现名）。
+/// 值位允许集的展示串（文案用；结构键 + 注记五项 + 映射规则键现名——规则表已置空 ⇒
+/// 现网零键）。
 fn value_allowlist(protocol: &[String]) -> String {
     let mut keys: Vec<&str> = VALUE_STRUCTURAL_KEYS.to_vec();
     keys.extend(contract::ANNOTATION_KEYS);
@@ -625,11 +626,11 @@ fn value_allowlist(protocol: &[String]) -> String {
 }
 
 /// 值位允许集的**动态部分**：映射规则表的协议键（`common.json` 的规则名经
-/// [`super::protocol_key`] 归一，现网恰 `["outcome"]`）。
+/// [`super::protocol_key`] 归一；规则表本期置空 ⇒ 派生结果为零键，`outcome` 不再合法）。
 ///
-/// 派生的理由：`bootstrap` 自己起草的 `Outcome` 信封与全部手写信封都含该键——静态 19 键会
-/// 把它们当场拒掉。`meta()` 是 `include_str!` 的纯函数（零读盘），故本函数不破
-/// [`validate_schema`] 的纯函数面，也不改它的签名。
+/// 派生的理由是「增删规则必须自动跟随」：手抄一份规则名即会在改表时与真实契约分叉。
+/// `meta()` 是 `include_str!` 的纯函数（零读盘），故本函数不破 [`validate_schema`] 的
+/// 纯函数面，也不改它的签名。
 fn protocol_value_keys() -> Vec<String> {
     super::meta()
         .common
@@ -851,9 +852,9 @@ fn verify_key_applicability(
 ///
 /// ```text
 /// R2 条目成员   $defs.<T>.properties.<f>  ← 带 x-function ⇒ 其 `.x-function` 下的 params[].schema /
-///                                          returns 是根（方法 / 函数指针字段）；否则该值本身是值位 schema
+///                                          returns / throw 是根（方法 / 函数指针字段）；否则该值本身是值位 schema
 /// R3 构造入口   $defs.<T>.x-constructor.x-function.params[].schema
-/// R4 静态方法   $defs.<T>.x-static.<名>.x-function.params[].schema / returns
+/// R4 静态方法   $defs.<T>.x-static.<名>.x-function.params[].schema / returns / throw
 /// R5 union 分支 条目层 oneOf / anyOf 的每个分支（分支走同一 value_type）
 /// R6 容器元素位 $defs.<T>.items（对象形态）← 具名 array 条目的元素位
 /// R7 字典值位   $defs.<T>.additionalProperties（对象形态）← 具名 map 条目的值位
@@ -919,7 +920,7 @@ fn verify_value_positions(
 }
 
 /// **R1 · 模块 op 的值位**（全文档单趟）：`properties.<k>.x-function.params[].schema` /
-/// `.returns` 是根——`x-function` 内层其余键零判定（自由形状，裁决 C）。
+/// `.returns` / `.throw` 是根——`x-function` 内层其余键零判定（自由形状，裁决 C）。
 fn verify_module_value_positions(schema: &Value, protocol: &[String]) -> Result<(), ApiError> {
     let Some(properties) = properties_of(schema) else {
         return Ok(());
@@ -938,8 +939,8 @@ fn verify_module_value_positions(schema: &Value, protocol: &[String]) -> Result<
 }
 
 /// 签名位的值位根（R1 / R2 方法分流 / R3 / R4 的**唯一**走向）：只读 `params[].schema` 与
-/// `returns`；`params[].name` / `async` / `owner` / `description` **零判定**（`x-function`
-/// 内层自由形状，裁决 C）。
+/// `returns` / `throw`；`params[].name` / `async` / `owner` / `description` **零判定**
+/// （`x-function` 内层自由形状，裁决 C）。
 fn visit_function_value_roots(
     pointer: &str,
     function: &Map<String, Value>,
@@ -959,6 +960,9 @@ fn visit_function_value_roots(
     }
     if let Some(returns) = function.get("returns") {
         visit_value(&format!("{pointer}.returns"), returns, protocol)?;
+    }
+    if let Some(throw) = function.get("throw") {
+        visit_value(&format!("{pointer}.throw"), throw, protocol)?;
     }
     Ok(())
 }
@@ -1153,8 +1157,8 @@ pub fn verify_defs(schema: &Value) -> Result<(), ApiError> {
     };
     let defs = defs?;
     // 值位允许集的**动态部分**：映射规则表的协议键（`common.json` 的规则名经
-    // `protocol_key` 归一，现网恰 `outcome`）。MUST NOT 手抄规则名——增删规则必须自动跟随，
-    // 否则 `bootstrap` 自己起草的信封会在下一次改表时被自己的闸拒。
+    // `protocol_key` 归一；规则表本期置空 ⇒ 零键）。MUST NOT 手抄规则名——增删规则必须
+    // 自动跟随，否则下一次改表时契约与写闸会分叉。
     let protocol = protocol_value_keys();
     for (name, definition) in defs {
         let Some(definition) = definition.as_object() else {
@@ -1374,8 +1378,8 @@ const RAW_KEYWORD_DENIED: [&str; 4] = ["self", "Self", "super", "crate"];
 ///
 /// | 键 | 外层 | 允许的内层 | 禁项 |
 /// |---|---|---|---|
-/// | `x-constructor` | **单个对象**（不是「名字 → 签名」表） | `x-function: { params?, … }` | `returns` MUST NOT 出现（返回面由语义固定为本类型）；`async` MUST NOT 为 `true` |
-/// | `x-static` | 「名字 → `{ "x-function": { … } }`」对象 | `params` / `returns` / `async` / `description`（自由形状） | 成员缺对象型 `x-function`（缺包裹即静默丢） |
+/// | `x-constructor` | **单个对象**（不是「名字 → 签名」表） | `x-function: { params?, … }` | `returns` MUST NOT 出现（返回面由语义固定为本类型）；`async` MUST NOT 为 `true`；`throw` MUST NOT 出现（构造没有错误通道） |
+/// | `x-static` | 「名字 → `{ "x-function": { … } }`」对象 | `params` / `returns` / `throw` / `async` / `description`（自由形状） | 成员缺对象型 `x-function`（缺包裹即静默丢） |
 ///
 /// `params` 可省（= 零参）；**外层另加键不判**（沿用「`x-function` 内层自由形状、不设未知键闸」
 /// 的既有纪律）。名字合法性 / 保留名不在这里——那是 [`super::contract::verify`] 的名字族与
@@ -1413,6 +1417,12 @@ fn verify_class_members(name: &str, definition: &Map<String, Value>) -> Result<(
                 "`$defs.{name}.{X_CONSTRUCTOR}.{X_FUNCTION}` 带 `\"async\": true`——构造器是个值\
                  而非 future（两语言都没有异步构造，放行只能静默丢该标志）；去掉该键，\
                  异步初始化写给 `{X_STATIC}` 并返回本类型"
+            )));
+        }
+        if function.contains_key("throw") {
+            return Err(ApiError::Contract(format!(
+                "`$defs.{name}.{X_CONSTRUCTOR}.{X_FUNCTION}` 带 `throw`——构造没有错误通道\
+                 （失败面只能就地处理或走 `{X_STATIC}` 的工厂）；去掉该键"
             )));
         }
     }

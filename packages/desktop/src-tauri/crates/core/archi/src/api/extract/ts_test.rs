@@ -378,8 +378,8 @@ fn extract_file的箭头函数为操作() {
     assert!(g.is_async, "async 箭头如实");
     assert_eq!(
         g.returns,
-        ApiType::Outcome(Box::new(ApiType::Str)),
-        "返回类型如实"
+        ApiType::Str,
+        "Promise<string> → 内层 Str（异步由 is_async 记）"
     );
 
     let expression = extract("export const h = function inner() {};\n");
@@ -716,7 +716,7 @@ fn apply_knip_report报文异常不panic() {
 // 参数与返回类型
 // ---------------------------------------------------------------------------
 
-/// 正向（AC-5）：可选参数标 `optional`、类型逐项映射；`Promise<T>` 归 `Outcome`；异步
+/// 正向（AC-5）：可选参数标 `optional`、类型逐项映射；`Promise<T>` 归内层 `T`；异步
 /// 组合可判。
 #[test]
 fn extract_file的参数与返回类型() {
@@ -733,8 +733,21 @@ fn extract_file的参数与返回类型() {
     assert!(symbol.is_async, "async 标记");
     assert_eq!(
         symbol.returns,
-        ApiType::Outcome(Box::new(ApiType::Str)),
-        "Promise<string> → Outcome(Str)"
+        ApiType::Str,
+        "Promise<string> → 内层 Str（异步由 is_async 记）"
+    );
+
+    // `Promise<void>` → 内层 `void` 不可归类 ⇒ `Unknown("")`，`is_async` 仍为真
+    let voided = extract(
+        "export async function v(): Promise<void> {}
+",
+    );
+    let voided_symbol = find(&voided, "v");
+    assert!(voided_symbol.is_async, "async 标记");
+    assert_eq!(
+        voided_symbol.returns,
+        ApiType::Unknown(String::new()),
+        "Promise<void> → Unknown(\"\")"
     );
 
     // 与 `extract::schema_type` 同一逻辑词汇（D43）：TS 侧不产 Rust 侧专有形（`OwnedString`
@@ -1695,5 +1708,97 @@ fn exported_item五变体封闭且私有() {
         variants,
         vec!["Declaration", "Local", "Named", "Star", "None"],
         "五变体封闭（MUST NOT 扩第六态）"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// `Promise<T>` 内层与 `throw` 字段：C2 / DD8
+// ---------------------------------------------------------------------------
+
+/// 边界（AC-7）：`Promise<T>` 直取内层 `T`——union 外层可空 → `Optional`；嵌套两层递归剥；
+/// `Record<K, V>` 在 `Promise` 内仍归 `Map`；无实参的 `Promise` 落 `Unknown("")`。
+#[test]
+fn extract_file的Promise边界() {
+    let source = r#"export async function nullable(): Promise<string> | null { return null; }
+export async function nested(): Promise<Promise<string>> { return ''; }
+export async function record(): Promise<Record<string, number>> { return {}; }
+export async function bare(): Promise { return; }
+"#;
+    let symbols = extract(source);
+
+    let nullable = find(&symbols, "nullable");
+    assert_eq!(
+        nullable.returns,
+        ApiType::Optional(Box::new(ApiType::Str)),
+        "`Promise<string> | null` 由 union 外层判可空"
+    );
+    assert!(nullable.is_async, "async 另记在 `is_async`");
+
+    assert_eq!(
+        find(&symbols, "nested").returns,
+        ApiType::Str,
+        "`Promise<Promise<string>>` 内层递归剥两层"
+    );
+    assert_eq!(
+        find(&symbols, "record").returns,
+        ApiType::Map(Box::new(ApiType::Float)),
+        "`Promise<Record<string, number>>` → Map(Float)"
+    );
+
+    let bare = find(&symbols, "bare");
+    assert_eq!(
+        bare.returns,
+        ApiType::Unknown(String::new()),
+        "无实参的 `Promise` 走 `generic_argument` 兜底 ⇒ `Unknown(\"\")`"
+    );
+    assert!(bare.is_async, "`Promise` 无实参时仍记 async");
+}
+
+/// 修改（AC-7）：TS 抽取面产出的每个符号 `throw` 恒 `None`（`Promise<T>` 只改 `returns`
+/// 与 `is_async` 两轴）；`ts.rs` 三处符号构造点各补 `throw: None` 且代码面零 `Outcome`；
+/// 本文件无 `ApiSymbol` 字面量（只经 `find` 读符号），零 `ApiType::Outcome` 引用。
+#[test]
+fn TS抽取符号的throw字段恒None() {
+    let source = r#"export async function f(): Promise<string> { return ''; }
+export function g(a: string): void {}
+export interface I { a: string; }
+export class C { m(): Promise<number> { return null as any; } }
+"#;
+    let symbols = extract(source);
+    assert!(!symbols.is_empty(), "夹具有符号产出");
+    assert!(
+        symbols.iter().all(|symbol| symbol.throw.is_none()),
+        "TS 抽取面不产错误通道：{:?}",
+        symbols
+            .iter()
+            .map(|symbol| (&symbol.name, &symbol.throw))
+            .collect::<Vec<_>>()
+    );
+
+    let f = find(&symbols, "f");
+    assert!(f.is_async, "`async` 记 `is_async`");
+    assert_eq!(f.returns, ApiType::Str, "`Promise<string>` 只改 `returns`");
+    assert_eq!(f.throw, None, "`Promise` 不再是错误面");
+
+    let ts = include_str!("ts.rs");
+    assert_eq!(
+        ts.matches("throw: None").count(),
+        3,
+        "三处符号构造点（函数签名 / 隐式构造器 / 类型）各补 `throw: None`"
+    );
+    assert_eq!(
+        ts.matches("Outcome").count(),
+        0,
+        "`ts.rs` 代码面零 `Outcome` 指称"
+    );
+
+    let this = include_str!("ts_test.rs");
+    let literals = this
+        .lines()
+        .filter(|line| line.trim() == "ApiSymbol {")
+        .count();
+    assert_eq!(
+        literals, 0,
+        "本文件无 `ApiSymbol` 字面量（只经 `find` 读符号，无须字面量补字段）"
     );
 }

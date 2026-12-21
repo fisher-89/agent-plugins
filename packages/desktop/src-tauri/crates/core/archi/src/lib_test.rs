@@ -1917,3 +1917,275 @@ fn 契约资产同源容器口径与ArchiInterfaceAsset描述() {
         );
     }
 }
+
+// ---------------------------------------------------------------------------
+// 契约同源（`ApiType` / `ApiSymbol` / `ApiSymbolKind` / `SymbolFace` / `CommonRule`）
+// ---------------------------------------------------------------------------
+
+/// `///` doc 块 → `Archi.schema.json` description 的 join 规则（每行去前缀、去空行后以
+/// 单空格连接）；`#[derive(…)]` 一类注记行跳过（doc 与条目之间隔着它们）。
+fn doc_of_item(source: &str, anchor: &str) -> String {
+    let index = source
+        .find(anchor)
+        .unwrap_or_else(|| panic!("源码中找不到锚点：{anchor}"));
+    let mut collected: Vec<String> = Vec::new();
+    for line in source[..index].lines().rev() {
+        let trimmed = line.trim_start();
+        if let Some(rest) = trimmed.strip_prefix("///") {
+            collected.push(rest.strip_prefix(' ').unwrap_or(rest).to_owned());
+            continue;
+        }
+        if trimmed.starts_with("#[") {
+            continue;
+        }
+        // 缩进锚点：锚点行的前导空白在 `source[..index]` 末尾构成一条空白行——
+        // 尚未收到 doc 时跳过多余空白，收到 doc 后的空行才真正断块
+        if trimmed.is_empty() && collected.is_empty() {
+            continue;
+        }
+        break;
+    }
+    collected.reverse();
+    collected
+        .into_iter()
+        .filter(|line| !line.is_empty())
+        .collect::<Vec<String>>()
+        .join(" ")
+}
+
+/// 枚举某变体前的 doc 块（按同一 join 规则）。
+fn doc_of_variant(source: &str, enum_header: &str, variant: &str) -> String {
+    let body = source
+        .split_once(enum_header)
+        .unwrap_or_else(|| panic!("枚举定义在案：{enum_header}"))
+        .1;
+    let anchor = format!("\n    {variant},\n");
+    let end = body
+        .find(&anchor)
+        .unwrap_or_else(|| panic!("变体在案：{variant}"));
+    let mut collected: Vec<String> = body[..end]
+        .lines()
+        .rev()
+        .take_while(|line| line.trim_start().starts_with("///"))
+        .map(|line| {
+            let rest = line.trim_start().trim_start_matches("///");
+            rest.strip_prefix(' ').unwrap_or(rest).to_owned()
+        })
+        .collect();
+    collected.reverse();
+    collected
+        .into_iter()
+        .filter(|line| !line.is_empty())
+        .collect::<Vec<String>>()
+        .join(" ")
+}
+
+/// 新增（AC-8）：契约同源——`Archi.schema.json` 的五个改动条目（`ApiType` 10 支无
+/// `Outcome`、`ApiSymbol.throw` 的 `anyOf` + `required` 11 项 + 声明序、三个描述）与
+/// `lib.i.rs` 声明副本（`pub throw: Option<ApiType>`、10 变体、doc 同文、`Eq` 下降为 Q3 预期）。
+#[test]
+fn 契约同源throw与ApiSymbol字段() {
+    let text = contract_text();
+    let schema: serde_json::Value =
+        serde_json::from_str(&text).expect("`Archi.schema.json` 应可解析");
+    let defs = schema["$defs"].as_object().expect("`$defs` 为对象");
+
+    // ① `ApiType.oneOf` 恰 10 支，无 `Outcome`
+    let api_type = defs["ApiType"]["oneOf"]
+        .as_array()
+        .expect("`ApiType.oneOf` 为数组");
+    assert_eq!(
+        api_type.len(),
+        10,
+        "`ApiType.oneOf` 恰 10 支（删 `Outcome`）"
+    );
+    let variants: Vec<&str> = api_type
+        .iter()
+        .filter_map(|branch| branch["const"].as_str())
+        .collect();
+    assert_eq!(
+        variants,
+        [
+            "Str",
+            "OwnedString",
+            "Int",
+            "Float",
+            "Bool",
+            "List",
+            "Map",
+            "Optional",
+            "Named",
+            "Unknown"
+        ],
+        "十变体逐名（无 `Outcome`）：{variants:?}"
+    );
+
+    // ② `ApiSymbol.throw` 形状 + `required` + 声明序
+    let symbol = &defs["ApiSymbol"];
+    assert_eq!(
+        symbol["properties"]["throw"]["anyOf"],
+        json!([{"$ref": "#/$defs/ApiType"}, {"type": "null"}]),
+        "`throw` 是 `Option<ApiType>`（`anyOf` 两值）"
+    );
+    let required = symbol["required"].as_array().expect("`required` 为数组");
+    assert_eq!(
+        required.len(),
+        11,
+        "`required` 11 项（12 字段减可选 `owner`）"
+    );
+    assert!(
+        required.contains(&json!("throw")),
+        "`throw` 进 `required`：{required:?}"
+    );
+    let symbol_start = text.find("\"ApiSymbol\": {").expect("`ApiSymbol` 条目在案");
+    let symbol_end = text
+        .find("\"ApiSymbolKind\": {")
+        .expect("`ApiSymbolKind` 条目在案");
+    assert!(
+        symbol_start < symbol_end,
+        "条目声明序 `ApiSymbol` 在 `ApiSymbolKind` 之前"
+    );
+    let symbol_text = &text[symbol_start..symbol_end];
+    let returns_at = symbol_text.find("\"returns\": {").expect("`returns` 在案");
+    let throw_at = symbol_text.find("\"throw\": {").expect("`throw` 在案");
+    let is_async_at = symbol_text
+        .find("\"is_async\": {")
+        .expect("`is_async` 在案");
+    assert!(
+        returns_at < throw_at && throw_at < is_async_at,
+        "`throw` 的声明序紧跟 `returns`（returns {returns_at} / throw {throw_at} / is_async {is_async_at}）"
+    );
+
+    // ③ `lib.i.rs` 声明副本
+    let generated = include_str!("lib.i.rs");
+    assert!(
+        generated.contains("pub throw: Option<ApiType>,"),
+        "`lib.i.rs` 含 `pub throw: Option<ApiType>`"
+    );
+    let generated_type = generated
+        .split_once("pub enum ApiType {")
+        .expect("`lib.i.rs` 的 `ApiType` 在案")
+        .1
+        .split_once("\n}\n")
+        .expect("`ApiType` 体收口")
+        .0;
+    let generated_variants: Vec<&str> = generated_type
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with("///"))
+        .collect();
+    assert_eq!(
+        generated_variants.len(),
+        10,
+        "`lib.i.rs` 的 `ApiType` 亦 10 变体：{generated_variants:?}"
+    );
+    assert!(
+        !generated_type.contains("Outcome"),
+        "`lib.i.rs` 零 `Outcome`"
+    );
+
+    for (label, anchor) in [
+        ("ApiSymbol", "pub struct ApiSymbol {"),
+        ("ExportSurface", "pub struct ExportSurface {"),
+        ("TypeDecl", "pub struct TypeDecl {"),
+    ] {
+        let derive_line = generated
+            .split_once(anchor)
+            .unwrap_or_else(|| panic!("`lib.i.rs` 的 `{label}` 在案"))
+            .0
+            .lines()
+            .rev()
+            .find(|line| line.trim_start().starts_with("#[derive("))
+            .unwrap_or_else(|| panic!("`{label}` 的 derive 行在案"));
+        assert!(
+            !derive_line
+                .trim()
+                .trim_start_matches("#[derive(")
+                .trim_end_matches(")]")
+                .split(',')
+                .map(str::trim)
+                .any(|derive| derive == "Eq"),
+            "`{label}` 无 `Eq` derive（Q3 预期；`throw` 引入后 `ApiType` 不 `Eq`；`PartialEq` 不误伤）：{derive_line}"
+        );
+    }
+}
+
+/// 新增（AC-8）：源码 doc 与契约 description 逐字同文（DD16 ①–⑤）——`ApiSymbolKind::Type` /
+/// `SymbolFace` / `ApiSymbol.returns` / `ApiSymbol.throw` / `CommonRule`；`lib.i.rs` 的
+/// 声明副本 doc 同文。
+#[test]
+fn 源码doc与schema描述同文() {
+    let text = contract_text();
+    let schema: serde_json::Value =
+        serde_json::from_str(&text).expect("`Archi.schema.json` 应可解析");
+    let defs = schema["$defs"].as_object().expect("`$defs` 为对象");
+    let extract_source = include_str!("api/extract/mod.rs");
+    let api_source = include_str!("api/mod.rs");
+    let generated = include_str!("lib.i.rs");
+
+    let pairs: [(&str, String, &str); 5] = [
+        (
+            "ApiSymbolKind::Type",
+            doc_of_variant(extract_source, "pub enum ApiSymbolKind {", "Type"),
+            defs["ApiSymbolKind"]["oneOf"][0]["description"]
+                .as_str()
+                .expect("`ApiSymbolKind.Type` description 为字符串"),
+        ),
+        (
+            "SymbolFace",
+            doc_of_item(extract_source, "pub enum SymbolFace {"),
+            defs["SymbolFace"]["description"]
+                .as_str()
+                .expect("`SymbolFace.description` 为字符串"),
+        ),
+        (
+            "ApiSymbol.returns",
+            doc_of_item(extract_source, "pub returns: ApiType,"),
+            defs["ApiSymbol"]["properties"]["returns"]["description"]
+                .as_str()
+                .expect("`ApiSymbol.returns.description` 为字符串"),
+        ),
+        (
+            "ApiSymbol.throw",
+            doc_of_item(extract_source, "pub throw: Option<ApiType>,"),
+            defs["ApiSymbol"]["properties"]["throw"]["description"]
+                .as_str()
+                .expect("`ApiSymbol.throw.description` 为字符串"),
+        ),
+        (
+            "CommonRule",
+            doc_of_item(api_source, "pub struct CommonRule {"),
+            defs["CommonRule"]["description"]
+                .as_str()
+                .expect("`CommonRule.description` 为字符串"),
+        ),
+    ];
+    for (label, doc, description) in pairs {
+        assert!(!doc.is_empty(), "{label}：源码 doc 非空");
+        assert_eq!(
+            doc, description,
+            "{label}：源码 doc 与契约 description 逐字同文"
+        );
+        assert!(
+            generated.contains(description),
+            "{label}：`lib.i.rs` 的声明副本 doc 与契约同文"
+        );
+    }
+
+    // `SymbolFace` 的 TS 句与其余行逐字不动（DD16 ② 只补 Rust 判定句）
+    let face_doc = doc_of_item(extract_source, "pub enum SymbolFace {");
+    assert!(
+        face_doc.contains("trait / type 别名 `Type`"),
+        "Rust 判定句补「trait / type 别名 `Type`」：{face_doc}"
+    );
+    assert!(
+        face_doc.contains("`export function` / `export const f = (…) => …` 是 `Value`"),
+        "TS 句逐字不动：{face_doc}"
+    );
+    // `ApiSymbol.returns` 的口径改判（DD16 ④）
+    let returns_doc = doc_of_item(extract_source, "pub returns: ApiType,");
+    assert!(
+        returns_doc.contains("本字段只答正常返回"),
+        "`returns` doc 改口径：{returns_doc}"
+    );
+}

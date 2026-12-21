@@ -49,7 +49,7 @@ use super::paths::{self, Language};
 /// 代码符号形态（封闭四值；构造器不单独成值——用 `is_constructor(name)` 判）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ApiSymbolKind {
-    /// 类型（`struct` / `interface` / `class`）
+    /// 类型（`struct` / `interface` / `class` / `type`）
     Type,
     /// trait / 形状承诺
     Trait,
@@ -78,8 +78,6 @@ pub enum ApiType {
     Map(Box<ApiType>),
     /// `Option<T>` / `T | null`
     Optional(Box<ApiType>),
-    /// `Result<T, String>` / `{ ok } | { err }`
-    Outcome(Box<ApiType>),
     /// 具名类型
     Named(String),
     /// 无法归类（原文保留）
@@ -174,7 +172,7 @@ impl Visibility {
 /// TS 由导出形态的 AST 判定：`export function` / `export const f = (…) => …` 是 `Value`，
 /// `export interface` / `export type` 是 `Type`，class 与 enum 两者兼有；`export type {…}`
 /// 的透传经 [`SymbolFace::type_only`] 取交集。Rust 由声明形态判定（函数 `Value`、
-/// struct / enum `Both`、trait `Type`）——语言差异只在取数面，判据侧统一读本轴。
+/// struct / enum `Both`、trait / type 别名 `Type`）——语言差异只在取数面，判据侧统一读本轴。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SymbolFace {
     /// 仅类型含义（`interface` / `type` / trait）
@@ -221,8 +219,10 @@ pub struct ApiSymbol {
     pub type_only: bool,
     /// 参数清单（`Function` 才有）
     pub params: Vec<ApiParam>,
-    /// 返回类型（`Function` 才有意义）
+    /// 返回类型（`Function`）；类型别名（`kind = Type ∧ face = Type`）也复用本字段存别名 RHS——错误面已拆到 `throw`，本字段只答正常返回
     pub returns: ApiType,
+    /// 错误通道（`Function` 才有意义；`x-constructor` 禁 `throw`）：失败面类型，与 `returns` 同值位；无错误面为 `null`
+    pub throw: Option<ApiType>,
     /// 是否异步（`Function` 才有意义）
     pub is_async: bool,
     /// 定义所在行（1 起始）
@@ -722,7 +722,7 @@ fn dedupe(symbols: Vec<ApiSymbol>) -> Vec<ApiSymbol> {
 
 /// 归一签名（`fn(<类型序列>) -> <返回类型>`）：参数名 / 空白 / 多行排列不参与，故
 /// 契约 `input: string` 与代码 `input: &str` 归一后一致。判据比对与 bootstrap 投影
-/// 共用本函数（MUST NOT 各写一份）。
+/// 共用本函数（MUST NOT 各写一份）。带错误通道时出短形 `result<T, E>`。
 pub fn normalize_signature(symbol: &ApiSymbol) -> String {
     let params = symbol
         .params
@@ -730,17 +730,25 @@ pub fn normalize_signature(symbol: &ApiSymbol) -> String {
         .map(|param| render(&param.ty))
         .collect::<Vec<String>>()
         .join(", ");
-    format!("fn({params}) -> {}", render(&symbol.returns))
+    match &symbol.throw {
+        Some(throw) => format!(
+            "fn({params}) -> result<{}, {}>",
+            render(&symbol.returns),
+            render(throw)
+        ),
+        None => format!("fn({params}) -> {}", render(&symbol.returns)),
+    }
 }
 
 /// 契约侧归一签名（与 [`normalize_signature`] 同一短形词汇；判据的唯一契约侧写出点）。
 ///
-/// 入参是 `api-op` fence 原文：既接受裸形态（`params` / `returns` / `async` 三键），
+/// 入参是 `api-op` fence 原文：既接受裸形态（`params` / `returns` / `throw` / `async`），
 /// 也接受 `{"x-function": …}` 包裹形态（装配后的 `properties` 值即该形态）。逐参数
 /// `schema_type(param["schema"] 或 param, Position::Param)`，**`optional == true` 的参数
 /// 包 [`ApiType::Optional`]**（漏该分支即「契约写可选参数、代码写 `Option<T>`」恒不等，
-/// 属静默假阳）；返回位走 `Position::Return`。缺 `params` / `returns` 时按空序列 /
-/// 空返回处理（与代码侧 `()` 的 [`ApiType::Unknown`] 留痕同形）。
+/// 属静默假阳）；返回位走 `Position::Return`，`throw` 同在返回位并折进短形
+/// `result<T, E>`。缺 `params` / `returns` 时按空序列 / 空返回处理（与代码侧 `()` 的
+/// [`ApiType::Unknown`] 留痕同形）。
 pub fn signature_of(signature: &Value) -> String {
     let function = signature.get("x-function").unwrap_or(signature);
     let params = function
@@ -768,7 +776,13 @@ pub fn signature_of(signature: &Value) -> String {
         // 零返回的 `Unknown("()")` 同形命名，两侧都写 `()`）
         None => "()".to_owned(),
     };
-    format!("fn({params}) -> {returns}")
+    match function.get("throw") {
+        Some(schema) => format!(
+            "fn({params}) -> result<{returns}, {}>",
+            render(&schema_type(schema, Position::Return))
+        ),
+        None => format!("fn({params}) -> {returns}"),
+    }
 }
 
 /// 可空形状识别的一次判定结果（[`nullable_breakdown`] 的产出）。
@@ -848,19 +862,16 @@ pub(crate) fn nullable_breakdown(schema: &Value) -> Option<NullableBreakdown<'_>
 /// `emit` 的射程）。判据与两侧渲染器一律经本函数取逻辑类型，MUST NOT 各写一份映射。
 ///
 /// 判序固定：`$ref` → [`ApiType::Named`]（`ref_name` 剥 `#/$defs/` 取末段，与代码侧
-/// 具名类型同口径——契约「引用」与代码「裸名」归一成同一短形）；`outcome` 关键字 →
-/// [`ApiType::Outcome`]；nullable 三分支 → [`ApiType::Optional`]；
-/// 其余按 `type` 分派（`string` 按位置分流 `Str` / `OwnedString`，`array` 与对象型
-/// `additionalProperties` 的内容位固定 [`Position::Field`]）。
+/// 具名类型同口径——契约「引用」与代码「裸名」归一成同一短形）；nullable 三分支 →
+/// [`ApiType::Optional`]；其余按 `type` 分派（`string` 按位置分流 `Str` /
+/// `OwnedString`，`array` 与对象型 `additionalProperties` 的内容位固定
+/// [`Position::Field`]）。
 ///
 /// nullable 一支的**形状识别**在 [`nullable_breakdown`]，本函数只消费其非空分支——渲染面
 /// 同源取数，MUST NOT 保留「判据认得、渲染不认得」的不对称。
 pub fn schema_type(schema: &Value, position: Position) -> ApiType {
     if let Some(reference) = schema.get("$ref").and_then(Value::as_str) {
         return ApiType::Named(super::ref_name(reference));
-    }
-    if let Some(outcome) = schema.get("outcome") {
-        return ApiType::Outcome(Box::new(schema_type(outcome, position)));
     }
     if let Some(inner) = nullable_inner(schema, position) {
         return ApiType::Optional(Box::new(inner));
@@ -926,7 +937,6 @@ fn render(ty: &ApiType) -> String {
         ApiType::List(inner) => format!("list<{}>", render(inner)),
         ApiType::Map(inner) => format!("dict<{}>", render(inner)),
         ApiType::Optional(inner) => format!("optional<{}>", render(inner)),
-        ApiType::Outcome(inner) => format!("result<{}>", render(inner)),
         ApiType::Named(name) => name.clone(),
         ApiType::Unknown(raw) => format!("?{raw}"),
     }

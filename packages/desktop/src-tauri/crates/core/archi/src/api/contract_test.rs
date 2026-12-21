@@ -2223,3 +2223,67 @@ fn verify_companions不把op_reexport键当已声明类型名() {
         "同名本地类型仍照常撞伴生名（反证）：{message}"
     );
 }
+
+// ---------------------------------------------------------------------------
+// `ContractOp.signature` 透传 `throw`（AC-5 / AC-7）
+// ---------------------------------------------------------------------------
+
+/// 新增（AC-5 / AC-7）：`Contract::from_schema` 解包 `x-function` 时 `throw` 原样保留
+/// （`description` 仍被丢弃）；无 `throw` 的 op 无该键；`signature_of` 可消费（短形
+/// `result<T, E>`）；`verify_companions` 等零改动。
+#[test]
+fn ContractOp签名透传throw() {
+    use crate::api::extract::signature_of;
+
+    let contract = parse(
+        &mirrored_schema_text(
+            FQN,
+            "",
+            concat!(
+                r#""load": { "x-function": { "description": "读", "params": [], "#,
+                r#""returns": {"type": "integer"}, "throw": {"type": "string"} } }, "#,
+                r#""plain": { "x-function": { "params": [], "returns": {"type": "integer"} } }"#,
+            ),
+        ),
+        FQN,
+        FILE,
+    );
+
+    let load = contract
+        .ops
+        .iter()
+        .find(|op| op.id == "load")
+        .expect("op `load` 在案");
+    assert_eq!(
+        load.signature["throw"],
+        serde_json::json!({"type": "string"}),
+        "`throw` 原样保留在 `ContractOp.signature`：{:?}",
+        load.signature
+    );
+    assert!(
+        load.signature.get("description").is_none(),
+        "`description` 仍被丢弃：{:?}",
+        load.signature
+    );
+    assert_eq!(
+        signature_of(&load.signature),
+        "fn() -> result<int, String>",
+        "`signature_of` 可消费透传的 `throw`（短形 `result<T, E>`）"
+    );
+
+    let plain = contract
+        .ops
+        .iter()
+        .find(|op| op.id == "plain")
+        .expect("op `plain` 在案");
+    assert!(
+        plain.signature.get("throw").is_none(),
+        "无 `throw` 的 op 无该键：{:?}",
+        plain.signature
+    );
+    assert_eq!(
+        signature_of(&plain.signature),
+        "fn() -> int",
+        "无 `throw` 的 op 出原形"
+    );
+}
