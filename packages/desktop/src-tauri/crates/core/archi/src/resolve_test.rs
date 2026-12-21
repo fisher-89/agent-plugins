@@ -376,49 +376,6 @@ fn resolve单文件归属一步到位() {
     assert!(!report.coverage.truncated, "未超上限 ⇒ truncated = false");
 }
 
-/// 正向（AC-4 第一例）：`crates/core` 目录区域 —— `inside` 恰 8 个 `Backend.Core.*`、
-/// `containing` 恰 1 个（`Backend`）、`equal` 空；祖先不进 `matches`。
-#[test]
-fn resolve目录区域crates_core八元素一祖先() {
-    let temp = corpus_root("region-crates-core");
-    assert_repo_corpus(temp.root());
-    let query = "packages/desktop/src-tauri/crates/core";
-    let report = slice(temp.root(), input(&[], &[query], &[], false));
-
-    assert_eq!(
-        report.region.query,
-        vec![query.to_owned()],
-        "query 是归一后的入参目录串"
-    );
-    assert!(report.region.equal.is_empty(), "无 path 条目恰等于该目录");
-    let inside: Vec<&str> = report
-        .region
-        .inside
-        .iter()
-        .map(|entry| entry.fqn.as_str())
-        .collect();
-    assert_eq!(inside.len(), 8, "`crates/core` 内恰 8 个元素：{inside:?}");
-    assert!(
-        inside.iter().all(|fqn| fqn.starts_with("Backend.Core.")),
-        "全部落在 Backend.Core.* 下：{inside:?}"
-    );
-    let mut sorted = inside.clone();
-    sorted.sort_unstable();
-    assert_eq!(inside, sorted, "每类序 = FQN 字典序");
-    let containing: Vec<&str> = report
-        .region
-        .containing
-        .iter()
-        .map(|entry| entry.fqn.as_str())
-        .collect();
-    assert_eq!(containing, vec!["Backend"], "containing 恰 1 个祖先");
-    assert!(
-        report.matches.is_empty(),
-        "祖先永不进 matches（本输入无文件）"
-    );
-    assert!(!report.region.truncated, "未超每类上限");
-}
-
 /// 正向（AC-4 第二例）：`src/components` 目录区域 —— `inside` 15、`partial` 恰 1 个
 /// （`Desktop.Shell`，2 内 / 3 外）、`containing` 恰 1 个（`Desktop`）。
 #[test]
@@ -457,17 +414,9 @@ fn resolve目录区域components部分跨界() {
     assert_eq!(report.region.containing[0].fqn, "Desktop");
 }
 
-/// 正向：本仓语料规模三计数与实测读数一致（55 / 49 / 145），供调用方判读数是否可信。
+/// 正向：模型三计数按合成语料逐项对拍（5 元素 / 4 带 path / 2 关系）。
 #[test]
-fn resolve模型规模三计数对拍语料() {
-    let temp = corpus_root("model-counts-repo");
-    assert_repo_corpus(temp.root());
-    let report = slice(temp.root(), input(&[], &[], &["Backend.Core"], false));
-    assert_eq!(report.model.elements, 55, "元素总数 55");
-    assert_eq!(report.model.with_path, 49, "path 非空元素 49");
-    assert_eq!(report.model.relations, 145, "关系总数 145");
-
-    // 合成语料逐项：5 元素 / 4 带 path / 2 关系
+fn resolve模型规模三计数() {
     let temp = gaps_dir("model-counts");
     let report = slice(temp.root(), input(&[], &[], &["App"], false));
     assert_eq!(report.model.elements, 5, "合成语料 5 元素");

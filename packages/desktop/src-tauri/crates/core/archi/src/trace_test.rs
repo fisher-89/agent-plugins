@@ -462,25 +462,49 @@ fn trace_path必填缺失即拒() {
 // `trace_subtree`
 // ---------------------------------------------------------------------------
 
-/// 正向（AC-2 后半）：层级容器 `Backend.Core` —— `nodes` 恰 9（自身 + 8 子元素）、
-/// `counts` 为 `9 / 28 / 0`；同一元素直接入边为 0（这正是本操作存在的理由）。
+/// 层级容器聚合夹具：`Container` 含两个子元素（`Container.A` / `Container.B`），
+/// 内部边 `Container.A → Container.B`、入边 `Outside → Container.B`、出边
+/// `Container.A → Target`；容器自身直接出入边为零，聚合读数仍给出三桶计数。
+fn container_dir(tag: &str) -> TempDir {
+    let temp = TempDir::new(tag);
+    temp.write_model(
+        "01-container.toml",
+        concat!(
+            "[element.\"Container\"]\nkind = \"composite\"\n\n",
+            "[element.\"Container.A\"]\nkind = \"module\"\n\n",
+            "[element.\"Container.B\"]\nkind = \"module\"\n\n",
+            "[element.\"Outside\"]\nkind = \"module\"\n\n",
+            "[element.\"Target\"]\nkind = \"module\"\n\n",
+            "[[relation]]\nfrom = \"Container.A\"\nto = \"Container.B\"\n\n",
+            "[[relation]]\nfrom = \"Outside\"\nto = \"Container.B\"\n\n",
+            "[[relation]]\nfrom = \"Container.A\"\nto = \"Target\"\n\n",
+        ),
+    );
+    temp
+}
+
+/// 正向：层级容器聚合 —— `nodes` 为自身 + 后代（FQN 序）、三桶计数与真值对拍，
+/// 且容器自身直接入边为零（只能靠子树聚合回答影响面）。
 #[test]
 fn trace_subtree层级容器聚合读数() {
-    let root = repo_root_str();
-    let report = subtree(&root, "Backend.Core");
+    let temp = container_dir("subtree-container");
+    let root = root_of(&temp);
+    let report = subtree(&root, "Container");
 
-    assert_eq!(report.element, "Backend.Core");
-    assert_eq!(report.nodes.len(), 9, "自身 + 8 个子元素");
-    assert_eq!(report.counts.internal, 9, "子树内部边 9");
-    assert_eq!(report.counts.incoming, 28, "入向边 28");
-    assert_eq!(report.counts.outgoing, 0, "出向边 0");
+    assert_eq!(report.element, "Container");
+    assert_eq!(report.nodes.len(), 3, "自身 + 2 个子元素");
+    assert_eq!(report.counts.internal, 1, "子树内部边 1");
+    assert_eq!(report.counts.incoming, 1, "入向边 1");
+    assert_eq!(report.counts.outgoing, 1, "出向边 1");
     assert!(!report.truncated, "未触上限");
     let fqns: Vec<&str> = report.nodes.iter().map(|node| node.fqn.as_str()).collect();
-    let mut sorted = fqns.clone();
-    sorted.sort_unstable();
-    assert_eq!(fqns, sorted, "节点按 FQN 序");
+    assert_eq!(
+        fqns,
+        vec!["Container", "Container.A", "Container.B"],
+        "节点按 FQN 序"
+    );
 
-    let direct = expand(&root, "Backend.Core", TraceDirection::In, 1);
+    let direct = expand(&root, "Container", TraceDirection::In, 1);
     assert_eq!(
         direct.nodes.len(),
         1,
