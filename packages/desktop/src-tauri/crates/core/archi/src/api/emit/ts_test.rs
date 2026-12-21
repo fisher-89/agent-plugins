@@ -382,6 +382,70 @@ fn render的oneof为union() {
     );
 }
 
+/// 正向（值位 union）：字段 / 参数 / 返回 / 元素位 / 字典值位上的 `oneOf` / `anyOf`
+/// 与条目层同源展开——`const` 分支出字面量、`$ref` 出类型名、`null` 分支自然并入，
+/// 不再落 `unknown`。
+#[test]
+fn render的值位oneof为union() {
+    for key in ["oneOf", "anyOf"] {
+        let field = render_types(&format!(
+            r#"{{"Holder": {{"type": "object", "properties": {{"engine": {{"{key}": [{{"const": "cli"}}, {{"const": "sdk"}}]}}}}, "required": ["engine"]}}}}"#
+        ));
+        assert_eq!(
+            field_line(&field, "engine").trim(),
+            "engine: 'cli' | 'sdk';",
+            "{key} 字段位 → 字面量联合：\n{field}"
+        );
+
+        let nullable = render_types(&format!(
+            r##"{{"Holder": {{"type": "object", "properties": {{"f": {{"{key}": [{{"type": "string"}}, {{"type": "null"}}]}}}}, "required": ["f"]}}}}"##
+        ));
+        assert_eq!(
+            field_line(&nullable, "f").trim(),
+            "f: string | null;",
+            "{key} 字段位含 null 分支 → union（`| null` 恰一次）：\n{nullable}"
+        );
+
+        let element = render_types(&format!(
+            r#"{{"T": {{"type": "array", "items": {{"{key}": [{{"const": "a"}}, {{"const": "b"}}]}}}}}}"#
+        ));
+        assert!(
+            element.contains("export type T = ('a' | 'b')[];"),
+            "{key} 元素位 union 加括号：\n{element}"
+        );
+
+        let values = render_types(&format!(
+            r#"{{"T": {{"type": "object", "additionalProperties": {{"{key}": [{{"const": "a"}}, {{"const": "b"}}]}}}}}}"#
+        ));
+        assert!(
+            values.contains("export type T = Record<string, 'a' | 'b'>;"),
+            "{key} 字典值位 union：\n{values}"
+        );
+
+        let op = render_source(&op_schema(
+            FQN,
+            "load",
+            format!(
+                r##"{{"params": [{{"name": "p", "schema": {{"{key}": [{{"const": "a"}}, {{"const": "b"}}]}}}}], "returns": {{"{key}": [{{"$ref": "#/$defs/A"}}, {{"$ref": "#/$defs/B"}}]}}}}"##
+            ),
+        ));
+        assert!(
+            op.contains("export type Load = (p: 'a' | 'b') => A | B;"),
+            "{key} 参数位与返回位 union：\n{op}"
+        );
+    }
+
+    let null_first = render_types(&holder_types(
+        r##"{"oneOf": [{"type": "null"}, {"$ref": "#/$defs/A"}]}"##,
+        true,
+    ));
+    assert_eq!(
+        field_line(&null_first, "f").trim(),
+        "f: null | A;",
+        "null 在前按声明序展开：\n{null_first}"
+    );
+}
+
 // ---------------------------------------------------------------------------
 // x-function 同步 / 异步
 // ---------------------------------------------------------------------------
@@ -3412,7 +3476,7 @@ fn render的容器元素位可空与嵌套() {
         (
             "元素位 union",
             r#"{"T": {"type": "array", "items": {"oneOf": [{"const": "a"}, {"const": "b"}]}}}"#,
-            "export type T = unknown[];",
+            "export type T = ('a' | 'b')[];",
         ),
     ];
     for (label, definition, expected) in cases {

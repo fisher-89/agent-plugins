@@ -3,6 +3,10 @@
 //!
 //! **封闭枚举 → 字面量联合**：`oneOf` / `anyOf` 的标量 `const` 分支产出标量字面量
 //! （字符串经 [`ts_string_literal`] 转义、数字 / 布尔原样），与其余分支拼成 union。
+//! **值位 `oneOf` / `anyOf` 与条目层同源**：[`value_type`] 在 `$ref` / 映射规则之后、
+//! nullable 之前按 [`union_choices`] 展开 union——字段 / 参数 / 返回 / 元素位 / 字典值位
+//! 的封闭枚举与多类型联合都产出 `A | B`（含 null 分支时自然得到 `| null`），不再落
+//! `unknown`。
 //! **名字恒取契约原文**：数据字段键是 wire 名，方法 / `x-static` / 参数是符号键——schema
 //! 键即目标语言的源码标识符，渲染器零大小写转换。唯一的派生名是函数类型别名 `<F>`：
 //! `.i.ts` 按函数键的 PascalCase 产出（伴生名，不进模型；导出值名仍是 schema 键）。
@@ -422,6 +426,7 @@ fn union_member(choice: &Value, scope: &Scope<'_>) -> String {
         Some(Value::String(text)) => ts_string_literal(text),
         Some(Value::Number(number)) => number.to_string(),
         Some(Value::Bool(flag)) => flag.to_string(),
+        Some(Value::Null) => "null".to_owned(),
         _ => value_type(choice, Position::Field, scope),
     }
 }
@@ -530,10 +535,19 @@ fn value_type(schema: &Value, position: Position, scope: &Scope<'_>) -> String {
         // 的 `typescript` 槽位，MUST NOT 在此硬编码（改表即变产物）。
         return mapped;
     }
+    if let Some(choices) = union_choices(schema) {
+        // 值位 union（字段 / 参数 / 返回 / 元素位 / 字典值位）与条目层同源：分支逐个经
+        // [`union_member`] 展开（`const` → 字面量，其余交 `value_type`），按声明序拼 union。
+        let members: Vec<String> = choices
+            .iter()
+            .map(|choice| union_member(choice, scope))
+            .collect();
+        return union_of(&members);
+    }
     if let Some(breakdown) = nullable_breakdown(schema) {
-        // 与 `schema_type` 同序（`$ref` → 映射规则 → nullable → `type` 分派）：形状识别
-        // 单点在 `nullable_breakdown`，本文件 MUST NOT 二次判 null。纯 null 档落 `null`
-        // （MUST NOT 是 `unknown`）；`| null` 只经 `nullable_of` 追一次。
+        // 与 `schema_type` 同序（`$ref` → 映射规则 → union → nullable → `type` 分派）：
+        // 形状识别单点在 `nullable_breakdown`，本文件 MUST NOT 二次判 null。纯 null 档落
+        // `null`（MUST NOT 是 `unknown`）；`| null` 只经 `nullable_of` 追一次。
         return match breakdown.non_null {
             None => "null".to_owned(),
             Some(inner) => {
