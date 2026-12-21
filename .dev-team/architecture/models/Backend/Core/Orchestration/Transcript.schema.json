@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "Backend.Core.Orchestration.Transcript.schema.json",
+  "title": "Backend.Core.Orchestration.Transcript",
+  "$comment": "本文件是手写接口真相（不是生成物）：`Backend.Core.Orchestration.Transcript` 子元素的导出名 / 签名 / 类型形状只写在这里；本元素只有函数导出（无 `$defs` 数据形状），`properties` 即公共导出面（跨元素关系名按它判）。改完用 `archi_check` 自查。",
+  "$defs": {},
+  "properties": {
+    "final_assistant_text": {
+      "x-function": {
+        "owner": "transcript",
+        "description": "密封转录 → 末条 assistant 消息的文本块拼接（trim 后为空即不取）：收口判定读「agent 最后说了什么」的一条路径，调用方 MUST NOT 自己扫事件。",
+        "params": [
+          {
+            "name": "transcript",
+            "schema": {
+              "type": "array",
+              "items": {
+                "x-common": {
+                  "note": "元素是跨 crate 的 `AgentEvent`：无形状落点，照实留白"
+                }
+              }
+            }
+          }
+        ],
+        "returns": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "failure_reason": {
+      "x-function": {
+        "owner": "transcript",
+        "description": "密封转录 → 失败成因（人读一句话）：末条 `api_error` 记因通知的 `error` 载荷，兜底 `TurnDone.subtype`；只在失败收敛语境调用，成因缺席为 None（调用点回落通用文案）。",
+        "params": [
+          {
+            "name": "transcript",
+            "schema": {
+              "type": "array",
+              "items": {
+                "x-common": {
+                  "note": "元素是跨 crate 的 `agent::AgentEvent`：跨 crate 无 `$ref` 落点，照实留白"
+                }
+              }
+            }
+          }
+        ],
+        "returns": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    }
+  }
+}

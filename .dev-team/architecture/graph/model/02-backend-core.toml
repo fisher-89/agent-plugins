@@ -1,4 +1,4 @@
-# 02 · core 分层（9 元素 / 9 关系）
+# 02 · core 分层（18 元素 / 37 关系）
 # 与基础设施无关的领域与流程引擎；出边只沿本层内部的依赖方向，全部边 = Cargo [dependencies] 的 workspace 内声明。
 
 [element."Backend.Core"]
@@ -35,6 +35,60 @@ kind = "package"
 path = ["./packages/desktop/src-tauri/crates/core/orchestration/"]
 summary = "变更流程推进器：步骤循环、路由与归档"
 entry = "./packages/desktop/src-tauri/crates/core/orchestration/src/lib.rs"
+
+[element."Backend.Core.Orchestration.State"]
+kind = "module"
+entry = "./packages/desktop/src-tauri/crates/core/orchestration/src/state.rs"
+path = ["./packages/desktop/src-tauri/crates/core/orchestration/src/state.rs", "./packages/desktop/src-tauri/crates/core/orchestration/src/state_test.rs"]
+summary = "编排词表与线信封：运行态、步状态、执行图节点与 run 发起入参"
+
+[element."Backend.Core.Orchestration.Protocol"]
+kind = "module"
+entry = "./packages/desktop/src-tauri/crates/core/orchestration/src/protocol/mod.rs"
+path = ["./packages/desktop/src-tauri/crates/core/orchestration/src/protocol/"]
+summary = "决策 / 评估协议文本与校验：四份角色 prompt 与决策 / 评估校验入口（纯函数）"
+
+[element."Backend.Core.Orchestration.Port"]
+kind = "module"
+entry = "./packages/desktop/src-tauri/crates/core/orchestration/src/port.rs"
+path = ["./packages/desktop/src-tauri/crates/core/orchestration/src/port.rs", "./packages/desktop/src-tauri/crates/core/orchestration/src/port_test.rs"]
+summary = "执行缝端口契约：会话、工具步、检查 runner、版本控制、快照与运行史载荷"
+
+[element."Backend.Core.Orchestration.Steps"]
+kind = "module"
+entry = "./packages/desktop/src-tauri/crates/core/orchestration/src/steps.rs"
+path = ["./packages/desktop/src-tauri/crates/core/orchestration/src/steps.rs", "./packages/desktop/src-tauri/crates/core/orchestration/src/steps_test.rs"]
+summary = "本地工具步：三类检查门禁与契约生成的步骤端口实现"
+
+[element."Backend.Core.Orchestration.Control"]
+kind = "module"
+entry = "./packages/desktop/src-tauri/crates/core/orchestration/src/control/mod.rs"
+path = ["./packages/desktop/src-tauri/crates/core/orchestration/src/control/"]
+summary = "运行控制面：并行注册表、停止信号、停等通道与通知投影"
+
+[element."Backend.Core.Orchestration.Run"]
+kind = "module"
+entry = "./packages/desktop/src-tauri/crates/core/orchestration/src/run/mod.rs"
+path = ["./packages/desktop/src-tauri/crates/core/orchestration/src/run/"]
+summary = "运行主线：相位循环、归档链、运行史组装与快照适配"
+
+[element."Backend.Core.Orchestration.Ask"]
+kind = "module"
+entry = "./packages/desktop/src-tauri/crates/core/orchestration/src/ask.rs"
+path = ["./packages/desktop/src-tauri/crates/core/orchestration/src/ask.rs", "./packages/desktop/src-tauri/crates/core/orchestration/src/ask_test.rs"]
+summary = "ask 工具协议单点：工具名、描述、参数与校验（crate 根以 ask_* 别名再导出）"
+
+[element."Backend.Core.Orchestration.Finish"]
+kind = "module"
+entry = "./packages/desktop/src-tauri/crates/core/orchestration/src/finish.rs"
+path = ["./packages/desktop/src-tauri/crates/core/orchestration/src/finish.rs", "./packages/desktop/src-tauri/crates/core/orchestration/src/finish_test.rs"]
+summary = "finish_step 工具协议单点：两形态工具名、描述、参数与收口校验（crate 根以 finish_* 别名再导出）"
+
+[element."Backend.Core.Orchestration.Transcript"]
+kind = "module"
+entry = "./packages/desktop/src-tauri/crates/core/orchestration/src/transcript.rs"
+path = ["./packages/desktop/src-tauri/crates/core/orchestration/src/transcript.rs", "./packages/desktop/src-tauri/crates/core/orchestration/src/transcript_test.rs"]
+summary = "转录提取：末条 assistant 文本、失败成因与收口载荷（纯函数）"
 
 [element."Backend.Core.Agent"]
 kind = "package"
@@ -73,34 +127,6 @@ desc = "配置文件定位依赖布局派生"
 apis = ["config_path"]
 
 [[relation]]
-from = "Backend.Core.Orchestration"
-to = "Backend.Core.Agent"
-desc = "步骤执行经由会话契约投递与回收"
-apis = ["sum_usage_tokens", "AgentMessageRole", "AgentPermissionMode", "AgentRunStatus", "FinishSpec", "ModelLevel"]
-types = ["AgentBlock", "AgentEvent", "AgentEventKind", "AskRegistry", "SessionProvenance"]
-
-[[relation]]
-from = "Backend.Core.Orchestration"
-to = "Backend.Core.Foundation"
-desc = "变更目录与归档路径派生"
-apis = ["CancelFlag", "ReportSlot", "domain_dir_name", "resolve"]
-types = ["Layout"]
-
-[[relation]]
-from = "Backend.Core.Orchestration"
-to = "Backend.Core.Notification"
-desc = "终态与停等更新投影为通知词表"
-types = ["Notification"]
-apis = ["NotificationKind", "NotificationLevel"]
-
-[[relation]]
-from = "Backend.Core.Orchestration"
-to = "Backend.Core.Workflow"
-desc = "按相位表推进变更并读写流程产物"
-apis = ["ChangeStatus", "INITIALIZE_PHASE_ID", "OnFail", "RunEdgeKind", "RunStatus", "RunStepKind", "RunStepStatus", "StepKind", "StepNode", "Verdict", "backtrack_window_section", "change_detail", "checklist_entries", "derive_verdict", "locate_change", "phase_table", "run_finish", "run_start"]
-types = ["ArchiveOutcome", "ArchiveStageOutcome", "BacktrackInput", "BacktrackOption", "BacktrackOutcome", "BacktrackWindowEntry", "ChangeDetail", "ChangeStateRecord", "ChangeStateStore", "ChecklistItem", "DecisionLogOutcome", "PhaseLogInput", "PhaseLogOutcome", "PhaseNextError", "PhaseNextOutcome", "PhaseStartOutcome", "PhaseStateRecord", "RunEdgeEntry", "RunFinishCommand", "RunNodeEntry", "RunStartCommand", "SessionAnchors", "StepCommand", "StepDefinition"]
-
-[[relation]]
 from = "Backend.Core.Workflow"
 to = "Backend.Core.Agent"
 desc = "相位表的模型档位取自会话词表"
@@ -112,3 +138,209 @@ to = "Backend.Core.Foundation"
 desc = "流程产物与变更目录派生"
 apis = ["is_reserved_path", "resolve"]
 types = ["Layout"]
+
+[[relation]]
+from = "Backend.Core.Orchestration.State"
+to = "Backend.Core.Workflow"
+desc = "运行图边 kind 词表复用写面枚举（`EdgeKind` 再导出）"
+apis = ["RunEdgeKind"]
+
+[[relation]]
+from = "Backend.Core.Orchestration.Protocol"
+to = "Backend.Core.Workflow"
+desc = "评估 / 决策 / 提示词的写面词表与入口"
+apis = ["backtrack_window_section", "checklist_entries", "derive_verdict"]
+types = ["BacktrackOption", "BacktrackWindowEntry", "ChecklistItem", "Verdict"]
+
+[[relation]]
+from = "Backend.Core.Orchestration.Port"
+to = "Backend.Core.Agent"
+desc = "会话词表与权限 / 模型档位"
+types = ["AgentEvent", "AgentPermissionMode", "AgentRunStatus", "ModelLevel", "SessionProvenance"]
+
+[[relation]]
+from = "Backend.Core.Orchestration.Port"
+to = "Backend.Core.Foundation"
+desc = "取消标志与报告槽"
+types = ["CancelFlag", "ReportSlot"]
+
+[[relation]]
+from = "Backend.Core.Orchestration.Port"
+to = "Backend.Core.Workflow"
+desc = "流程写面命令与相位输入输出载荷"
+types = ["BacktrackInput", "PhaseLogInput", "PhaseNextOutcome", "PhaseStartOutcome", "RunFinishCommand", "RunStartCommand"]
+
+[[relation]]
+from = "Backend.Core.Orchestration.Port"
+to = "Backend.Core.Orchestration.State"
+desc = "端口载荷引用运行态词表"
+types = ["ArchivePreflight", "AskPayload", "RunUpdate"]
+
+[[relation]]
+from = "Backend.Core.Orchestration.Steps"
+to = "Backend.Core.Foundation"
+desc = "布局与目录解析"
+apis = ["resolve"]
+types = ["Layout"]
+
+[[relation]]
+from = "Backend.Core.Orchestration.Steps"
+to = "Backend.Core.Workflow"
+desc = "相位表、状态存储与变更查询"
+apis = ["ChangeStatus", "StepKind", "Verdict", "locate_change", "phase_table"]
+types = ["ChangeStateRecord", "ChangeStateStore", "PhaseStateRecord", "SessionAnchors", "StepCommand"]
+
+[[relation]]
+from = "Backend.Core.Orchestration.Steps"
+to = "Backend.Core.Orchestration.Port"
+desc = "工具步命令 / 产出与 runner 端口"
+apis = ["ToolStepOutput"]
+types = ["ArchiCheckRunner", "ArchiveVcsPort", "ArtifactGenerateRunner", "BoxToolFuture", "MutationRunner", "StaticCheckRunner", "TestExecutionRunner", "ToolCommand", "ToolStepPort", "ToolStepRequest"]
+
+[[relation]]
+from = "Backend.Core.Orchestration.Steps"
+to = "Backend.Core.Orchestration.State"
+desc = "归档前置载荷"
+types = ["ArchivePreflight"]
+
+[[relation]]
+from = "Backend.Core.Orchestration.Control"
+to = "Backend.Core.Agent"
+desc = "提问注册表"
+types = ["AskRegistry"]
+
+[[relation]]
+from = "Backend.Core.Orchestration.Control"
+to = "Backend.Core.Foundation"
+desc = "取消标志"
+apis = ["CancelFlag"]
+
+[[relation]]
+from = "Backend.Core.Orchestration.Control"
+to = "Backend.Core.Notification"
+desc = "通知词表投影"
+apis = ["NotificationKind", "NotificationLevel"]
+types = ["Notification"]
+
+[[relation]]
+from = "Backend.Core.Orchestration.Control"
+to = "Backend.Core.Workflow"
+desc = "相位表（通知文案定位）"
+apis = ["phase_table"]
+
+[[relation]]
+from = "Backend.Core.Orchestration.Control"
+to = "Backend.Core.Orchestration.State"
+desc = "运行状态词表与信封"
+apis = ["ChangeRunStatus", "ChangeStepStatus", "RunNotice"]
+types = ["ArchivePreflight", "AskPayload", "ChangeRunSnapshot", "ChangeStepEdge", "ChangeStepKind", "ChangeStepState", "RunUpdate"]
+
+[[relation]]
+from = "Backend.Core.Orchestration.Run"
+to = "Backend.Core.Agent"
+desc = "会话事件词表与用量求和"
+apis = ["AgentPermissionMode", "AgentRunStatus", "ModelLevel", "sum_usage_tokens"]
+types = ["SessionProvenance"]
+
+[[relation]]
+from = "Backend.Core.Orchestration.Run"
+to = "Backend.Core.Foundation"
+desc = "归档目录名与报告槽"
+apis = ["ReportSlot", "domain_dir_name", "resolve"]
+
+[[relation]]
+from = "Backend.Core.Orchestration.Run"
+to = "Backend.Core.Workflow"
+desc = "相位路由、写面命令、运行史两写与回溯结构"
+apis = ["INITIALIZE_PHASE_ID", "OnFail", "RunStatus", "RunStepKind", "RunStepStatus", "StepNode", "Verdict", "change_detail", "run_finish", "run_start"]
+types = ["ArchiveOutcome", "ArchiveStageOutcome", "BacktrackInput", "BacktrackOption", "BacktrackOutcome", "BacktrackWindowEntry", "ChangeDetail", "ChangeStateStore", "ChecklistItem", "DecisionLogOutcome", "PhaseLogInput", "PhaseLogOutcome", "PhaseNextError", "PhaseNextOutcome", "PhaseStartOutcome", "RunEdgeEntry", "RunEdgeKind", "RunFinishCommand", "RunNodeEntry", "RunStartCommand", "StepDefinition"]
+
+[[relation]]
+from = "Backend.Core.Orchestration.Run"
+to = "Backend.Core.Orchestration.Control"
+desc = "控制柄、步发射与通知投递"
+apis = ["StepSettle", "emit_node", "now_millis"]
+types = ["ChangeFlowControl", "RunGuard", "RunNotifier"]
+
+[[relation]]
+from = "Backend.Core.Orchestration.Run"
+to = "Backend.Core.Orchestration.Protocol"
+desc = "决策 / 评估 / 提示词 / 转录校验"
+apis = ["MAX_REPORT_CHARS", "decision_prompt", "ensure_backtrack_allowed", "evaluator_prompt", "merge_conflict_prompt", "spec_sync_prompt"]
+types = ["CandidateReport", "DecisionAction", "DecisionInput", "EvaluatorChecklist"]
+
+[[relation]]
+from = "Backend.Core.Orchestration.Run"
+to = "Backend.Core.Orchestration.Port"
+desc = "四类执行缝与端口载荷"
+apis = ["MutationSkipReason", "MutationTestConclusion", "OutputRefSink", "RebaseOutcome", "RunFault", "TestExecutionConclusion", "WorkerRole"]
+types = ["ArchiCheckOutcome", "ArchiveVcsPort", "ArtifactGenerateOutcome", "MutationTestOutcome", "RunHistoryPort", "StaticCheckOutcome", "TestExecutionOutcome", "ToolCommand", "ToolStepOutput", "ToolStepPort", "WorkerAgentPort", "WorkerTurnOutcome", "WorkerTurnRequest", "WorkflowSnapshotPort", "WorktreeSnapshot"]
+
+[[relation]]
+from = "Backend.Core.Orchestration.Run"
+to = "Backend.Core.Orchestration.State"
+desc = "运行态词表与信封"
+apis = ["ChangeRunStatus", "ChangeStepKind", "ChangeStepStatus", "EdgeKind"]
+types = ["ArchivePreflight", "ChangeStepEdge", "ChangeStepState", "NodeKey", "RunRequest", "RunUpdate"]
+
+[[relation]]
+from = "Backend.Core.Orchestration.Run"
+to = "Backend.Core.Orchestration.Steps"
+desc = "本地工具步辅助：分支名、rebase 半程检出与文案截断"
+apis = ["change_branch", "check_rebase_halfway", "clip_reason"]
+
+[[relation]]
+from = "Backend.Core.Orchestration.Run"
+to = "Backend.Core.Orchestration.Finish"
+desc = "收口载荷（walker 读收口形态与判完成）"
+types = ["FinishPayload"]
+
+[[relation]]
+from = "Backend.Core.Orchestration.Run"
+to = "Backend.Core.Orchestration.Transcript"
+desc = "失败成因提取（失败收敛记因）"
+apis = ["failure_reason"]
+
+[[relation]]
+from = "Backend.Core.Orchestration.Finish"
+to = "Backend.Core.Orchestration.Protocol"
+desc = "决策动作类型与评估清单校验（校验入口同源）"
+apis = ["validate_checklist", "validate_decision"]
+types = ["DecisionAction", "EvaluatorChecklist"]
+
+[[relation]]
+from = "Backend.Core.Orchestration.Finish"
+to = "Backend.Core.Workflow"
+desc = "评估清单条目解析（ID 集权威来自 prompt）"
+apis = ["checklist_entries"]
+
+[[relation]]
+from = "Backend.Core.Orchestration.Finish"
+to = "Backend.Core.Agent"
+desc = "收口工具规格（两形态）"
+apis = ["FinishSpec"]
+
+[[relation]]
+from = "Backend.Core.Orchestration.Transcript"
+to = "Backend.Core.Orchestration.Finish"
+desc = "转录末条收口载荷提取（FinishPayload 形状来源）"
+types = ["FinishPayload"]
+
+[[relation]]
+from = "Backend.Core.Orchestration.Transcript"
+to = "Backend.Core.Agent"
+desc = "转录事件词表（消息角色 / 块 / 事件种类）"
+apis = ["AgentMessageRole"]
+types = ["AgentBlock", "AgentEventKind"]
+
+[[relation]]
+from = "Backend.Core.Orchestration"
+to = "Backend.Core.Orchestration.Ask"
+desc = "crate 根以 ask_* 别名再导出 ask 工具协议三函数（同名消歧）"
+apis = ["description", "parameters", "validate"]
+
+[[relation]]
+from = "Backend.Core.Orchestration"
+to = "Backend.Core.Orchestration.Finish"
+desc = "crate 根以 finish_* 别名再导出 finish_step 工具协议三函数（同名消歧）"
+apis = ["description", "parameters", "validate"]

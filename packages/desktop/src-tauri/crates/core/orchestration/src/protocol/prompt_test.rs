@@ -1,5 +1,7 @@
-use crate::decision::{CandidateReport, DecisionInput};
-use crate::prompt::{decision_prompt, evaluator_prompt, merge_conflict_prompt, spec_sync_prompt};
+use crate::protocol::decision::{CandidateReport, DecisionInput};
+use crate::protocol::prompt::{
+    decision_prompt, evaluator_prompt, merge_conflict_prompt, spec_sync_prompt,
+};
 use workflow::model::{ChecklistItem, Verdict};
 use workflow::write::{BacktrackOption, BacktrackWindowEntry};
 
@@ -1195,8 +1197,10 @@ fn evaluator_protocol_text() -> String {
 
 /// `prompt.rs` 源码（`CARGO_MANIFEST_DIR` 相对；函数切片自证用）。
 fn prompt_source() -> String {
-    std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/prompt.rs"))
-        .expect("读取 prompt.rs")
+    std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/protocol/prompt.rs"),
+    )
+    .expect("读取 prompt.rs")
 }
 
 // ---------------------------------------------------------------------------
@@ -1304,7 +1308,7 @@ fn decision_prompt删json代码块且上限数值在场() {
     assert!(!prompt.contains("```json"), "围栏零命中");
     assert!(!prompt.contains("\"action\":"), "action 键面零命中");
     assert!(
-        prompt.contains(&crate::decision::MAX_REASON_CHARS.to_string()),
+        prompt.contains(&crate::protocol::decision::MAX_REASON_CHARS.to_string()),
         "reason 上限数值仍以 500 形态提示（不退化为字面占位）"
     );
     assert!(
@@ -1320,7 +1324,7 @@ fn decision_prompt删json代码块且上限数值在场() {
 #[test]
 fn 两个修正prompt退役且prompt源内零残留() {
     let own = std::fs::read_to_string(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/prompt.rs"),
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/protocol/prompt.rs"),
     )
     .expect("读取 prompt.rs");
     for retired in ["verdict_fix_prompt", "decision_fix_prompt"] {
@@ -1460,7 +1464,7 @@ fn archive两步产物零ask工具字样() {
 #[test]
 fn prompt_rs零decision_answer_prompt且两个既有函数在位() {
     let own = std::fs::read_to_string(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/prompt.rs"),
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/protocol/prompt.rs"),
     )
     .expect("读取 prompt.rs");
     assert!(
@@ -1876,27 +1880,28 @@ fn section_slice(text: &str, from: &str, to: &str) -> String {
 
 /// crate 内非测试源文件文本（`*_test.rs` 之外——测试侧引用字面量不算第二份副本）。
 fn crate_sources() -> Vec<(String, String)> {
+    fn walk(dir: &std::path::Path, prefix: &str, sources: &mut Vec<(String, String)>) {
+        for entry in std::fs::read_dir(dir)
+            .expect("读取 crate src 目录失败")
+            .flatten()
+        {
+            let path = entry.path();
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if path.is_dir() {
+                walk(&path, &format!("{prefix}{name}/"), sources);
+                continue;
+            }
+            if !name.ends_with(".rs") || name.ends_with("_test.rs") || name.ends_with(".i.rs") {
+                continue;
+            }
+            let text = std::fs::read_to_string(&path)
+                .unwrap_or_else(|error| panic!("读取源文件 {} 失败：{error}", path.display()));
+            sources.push((format!("{prefix}{name}"), text));
+        }
+    }
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut sources: Vec<(String, String)> = Vec::new();
-    for entry in std::fs::read_dir(&dir)
-        .expect("读取 crate src 目录失败")
-        .flatten()
-    {
-        let path = entry.path();
-        if path.extension().is_none_or(|ext| ext != "rs") {
-            continue;
-        }
-        let name = path
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        if name.ends_with("_test.rs") {
-            continue;
-        }
-        let text = std::fs::read_to_string(&path)
-            .unwrap_or_else(|error| panic!("读取源文件 {} 失败：{error}", path.display()));
-        sources.push((name, text));
-    }
+    walk(&dir, "", &mut sources);
     sources
 }
 
@@ -1905,7 +1910,7 @@ fn crate_sources() -> Vec<(String, String)> {
 /// 清单的内容，段字节也不随输入伸缩。
 #[test]
 fn decision_prompt超长报告与多项清单下两行各一次() {
-    let limit = crate::verdict::MAX_REPORT_CHARS;
+    let limit = crate::protocol::verdict::MAX_REPORT_CHARS;
     let long_report = format!(
         "## 失败用例明细\n\n{}",
         "expected '[]' to equal '[a]'\n".repeat(200)
@@ -2004,7 +2009,7 @@ fn decision_prompt写权分工单源锚() {
             .collect();
         assert_eq!(
             hits,
-            vec!["prompt.rs".to_owned()],
+            vec!["protocol/prompt.rs".to_owned()],
             "两行字面量只在 `prompt.rs` 内出现一次（`{needle}` 的实际落点：{hits:?}）"
         );
         assert_eq!(

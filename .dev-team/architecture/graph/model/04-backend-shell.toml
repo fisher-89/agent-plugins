@@ -1,4 +1,4 @@
-# 04 · Tauri 壳（1 元素 / 14 关系）
+# 04 · Tauri 壳（1 元素 / 18 关系）
 # 壳是唯一的全依赖汇聚点：命令面、端口装配与绑定导出都在此。
 
 [element."Backend.Shell"]
@@ -38,13 +38,6 @@ to = "Backend.Core.Notification"
 desc = "通知命令面装配扇出点与事件投影"
 types = ["NotificationFeedbackInput", "NotificationPage", "Sink"]
 apis = ["Hub", "Notification"]
-
-[[relation]]
-from = "Backend.Shell"
-to = "Backend.Core.Orchestration"
-desc = "变更流程的运行控制会话与事件通知"
-apis = ["ChangeFlowControl", "ChangeRunStatus", "LocalToolSteps", "StoreRunHistory", "StoreSnapshot", "new_run_id", "walk_run"]
-types = ["ArchiveVcsPort", "ArtifactGenerateRunner", "AskPayload", "AskPort", "ChangeRunSummary", "NotifyContext", "RunEventSink", "RunHistoryPort", "RunNotice", "RunNotifier", "RunRequest", "RunUpdate", "ToolStepPort", "WorkerAgentPort", "WorkflowSnapshotPort"]
 
 [[relation]]
 from = "Backend.Shell"
@@ -96,4 +89,36 @@ from = "Backend.Shell"
 to = "Backend.Infra.Watch"
 desc = "文件监视订阅命令面装配"
 types = ["FileWatchSignal", "Watcher"]
+
+[[relation]]
+from = "Backend.Shell"
+to = "Backend.Core.Orchestration.State"
+desc = "变更流程的状态词表与运行信封"
+apis = ["ChangeRunStatus"]
+types = ["AskPayload", "ChangeRunSummary", "RunNotice", "RunRequest", "RunUpdate"]
+
+[[relation]]
+from = "Backend.Shell"
+to = "Backend.Core.Orchestration.Control"
+desc = "运行控制面：控制柄与通知投影"
+apis = ["ChangeFlowControl"]
+types = ["NotifyContext", "RunNotifier"]
+
+[[relation]]
+from = "Backend.Shell"
+to = "Backend.Core.Orchestration.Port"
+desc = "执行缝端口装配：会话、检查、版本控制、快照、运行史与事件"
+types = ["ArchiveVcsPort", "ArtifactGenerateRunner", "AskPort", "RunEventSink", "RunHistoryPort", "ToolStepPort", "WorkerAgentPort", "WorkflowSnapshotPort"]
+
+[[relation]]
+from = "Backend.Shell"
+to = "Backend.Core.Orchestration.Steps"
+desc = "本地工具步装配"
+apis = ["LocalToolSteps"]
+
+[[relation]]
+from = "Backend.Shell"
+to = "Backend.Core.Orchestration.Run"
+desc = "相位循环入口与运行史 / 快照适配"
+apis = ["StoreRunHistory", "StoreSnapshot", "new_run_id", "walk_run"]
 

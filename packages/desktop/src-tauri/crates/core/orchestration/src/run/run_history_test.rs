@@ -15,11 +15,11 @@ use std::sync::Arc;
 use store::Store;
 
 use crate::port::RunHistoryPort;
-use crate::run_history::{finish_command, StoreRunHistory};
+use crate::run::run_history::{finish_command, StoreRunHistory};
 use crate::state::{
     ChangeRunStatus, ChangeStepEdge, ChangeStepKind, ChangeStepState, ChangeStepStatus, EdgeKind,
+    RunRequest,
 };
-use crate::walker::RunRequest;
 use workflow::state::{
     ChangeStateRecord, ChangeStatus, RunFinishCommand, RunStartCommand, RunStatus,
 };

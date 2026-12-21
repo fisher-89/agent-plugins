@@ -13,7 +13,7 @@ use workflow::state::{
 };
 
 use crate::port::WorkflowSnapshotPort;
-use crate::snapshot::StoreSnapshot;
+use crate::run::snapshot::StoreSnapshot;
 
 // ---------------------------------------------------------------------------
 // 装置：tempdir 磁盘根 + 真实 workspace 库 + store 种子

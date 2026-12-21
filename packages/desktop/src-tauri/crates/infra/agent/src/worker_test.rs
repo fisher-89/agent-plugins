@@ -847,7 +847,7 @@ async fn finalized提取贯通_decision形态两臂可辨() {
     assert_eq!(
         outcome.finalized,
         Some(orchestration::finish::FinishPayload::Decision(
-            orchestration::decision::DecisionAction::Stop {
+            orchestration::protocol::decision::DecisionAction::Stop {
                 reason: "用户裁决终止".to_owned(),
             }
         )),

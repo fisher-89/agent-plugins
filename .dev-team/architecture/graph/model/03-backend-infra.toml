@@ -1,4 +1,4 @@
-# 03 · infra 适配层（8 元素 / 25 关系）
+# 03 · infra 适配层（8 元素 / 30 关系）
 # 外部系统适配器，依赖方向为 infra → core（跨域边 store → core.workflow / core.notification 与生产依赖一致）。
 
 [element."Backend.Infra"]
@@ -82,13 +82,6 @@ apis = ["config_path", "domain_dir_name", "resolve"]
 
 [[relation]]
 from = "Backend.Infra.AgentRuntime"
-to = "Backend.Core.Orchestration"
-desc = "worker 会话实现步骤循环的运行端口"
-apis = ["ask", "final_assistant_text", "finish"]
-types = ["AskPayload", "BoxTurnFuture", "RunEventSink", "RunUpdate", "WorkerAgentPort", "WorkerTurnOutcome", "WorkerTurnRequest"]
-
-[[relation]]
-from = "Backend.Infra.AgentRuntime"
 to = "Backend.Infra.Exec"
 desc = "工具调用经子进程边界执行"
 types = ["ShellBase"]
@@ -99,6 +92,36 @@ to = "Backend.Infra.Store"
 desc = "会话记录与运行历史落本地库"
 apis = ["AgentEngineKind", "AgentProviderProtocol", "DbDimension"]
 types = ["ExploreRecord", "QuerySpec", "SessionConfigSnapshot", "SessionRecord", "Store", "WorkspaceStores"]
+
+[[relation]]
+from = "Backend.Infra.AgentRuntime"
+to = "Backend.Core.Orchestration.State"
+desc = "worker 会话的 ask 载荷与更新信封"
+types = ["AskPayload", "RunUpdate"]
+
+[[relation]]
+from = "Backend.Infra.AgentRuntime"
+to = "Backend.Core.Orchestration.Port"
+desc = "worker 会话实现步骤循环的端口"
+types = ["BoxTurnFuture", "RunEventSink", "WorkerAgentPort", "WorkerTurnOutcome", "WorkerTurnRequest"]
+
+[[relation]]
+from = "Backend.Infra.AgentRuntime"
+to = "Backend.Core.Orchestration.Ask"
+desc = "工具挂载：ask 工具定义单点（模块导入）"
+apis = ["ask"]
+
+[[relation]]
+from = "Backend.Infra.AgentRuntime"
+to = "Backend.Core.Orchestration.Finish"
+desc = "工具挂载：finish_step 收口工具定义单点（模块导入）"
+apis = ["finish"]
+
+[[relation]]
+from = "Backend.Infra.AgentRuntime"
+to = "Backend.Core.Orchestration.Transcript"
+desc = "worker 收口文本提取"
+apis = ["final_assistant_text"]
 
 [[relation]]
 from = "Backend.Infra.ArchiRuntime"
@@ -116,10 +139,16 @@ types = ["CancelFlag"]
 
 [[relation]]
 from = "Backend.Infra.ArchiRuntime"
-to = "Backend.Core.Orchestration"
-desc = "门禁 runner 实现编排的步骤端口"
-apis = ["MAX_REPORT_CHARS", "RunFault", "ToolStepOutput"]
+to = "Backend.Core.Orchestration.Port"
+desc = "门禁 runner 实现步骤端口"
+apis = ["RunFault", "ToolStepOutput"]
 types = ["ArchiCheckOutcome", "ArchiCheckRunner", "ArtifactGenerateOutcome", "ArtifactGenerateRunner", "BoxToolFuture"]
+
+[[relation]]
+from = "Backend.Infra.ArchiRuntime"
+to = "Backend.Core.Orchestration.Protocol"
+desc = "报告字符上限同源"
+apis = ["MAX_REPORT_CHARS"]
 
 [[relation]]
 from = "Backend.Infra.ChecksRuntime"
@@ -144,17 +173,17 @@ apis = ["ReportSlot", "change_test_reports_in"]
 
 [[relation]]
 from = "Backend.Infra.ChecksRuntime"
-to = "Backend.Core.Orchestration"
-desc = "检查步骤实现步骤循环的本地工具端口"
-types = ["BoxToolFuture", "MutationRunner", "MutationTestOutcome", "OutputRefSink", "StaticCheckOutcome", "StaticCheckRunner", "TestExecutionOutcome", "TestExecutionRunner"]
-apis = ["MutationCounts", "MutationSkipReason", "MutationTestConclusion", "RunFault", "TestExecutionConclusion", "ToolStepOutput"]
-
-[[relation]]
-from = "Backend.Infra.ChecksRuntime"
 to = "Backend.Infra.Exec"
 desc = "三类门禁的命令均经子进程边界执行"
 apis = ["ProcessOutput", "RetryPolicy", "RunOutcome", "SystemCommand"]
 types = ["AttemptTrace", "RunReport"]
+
+[[relation]]
+from = "Backend.Infra.ChecksRuntime"
+to = "Backend.Core.Orchestration.Port"
+desc = "检查步骤实现本地工具端口"
+apis = ["MutationCounts", "MutationSkipReason", "MutationTestConclusion", "RunFault", "TestExecutionConclusion", "ToolStepOutput"]
+types = ["BoxToolFuture", "MutationRunner", "MutationTestOutcome", "OutputRefSink", "StaticCheckOutcome", "StaticCheckRunner", "TestExecutionOutcome", "TestExecutionRunner"]
 
 [[relation]]
 from = "Backend.Infra.Exec"
@@ -198,13 +227,6 @@ apis = ["is_reserved_path"]
 
 [[relation]]
 from = "Backend.Infra.VcsRuntime"
-to = "Backend.Core.Orchestration"
-desc = "工作树与归档操作实现编排端口"
-types = ["ArchiveVcsPort", "IndexEntry", "StatusEntry", "WorktreeSnapshot"]
-apis = ["RebaseOutcome"]
-
-[[relation]]
-from = "Backend.Infra.VcsRuntime"
 to = "Backend.Core.Workflow"
 desc = "仓库探测与安装运行的类型定义"
 types = ["InstallRun", "RepoProbe", "WorktreePlacement", "WorktreePort"]
@@ -214,3 +236,10 @@ from = "Backend.Infra.VcsRuntime"
 to = "Backend.Infra.Exec"
 desc = "git 命令经子进程边界执行"
 apis = ["ShellBase", "SystemCommand", "resolve_shell"]
+
+[[relation]]
+from = "Backend.Infra.VcsRuntime"
+to = "Backend.Core.Orchestration.Port"
+desc = "工作树与归档操作实现编排端口"
+apis = ["RebaseOutcome"]
+types = ["ArchiveVcsPort", "IndexEntry", "StatusEntry", "WorktreeSnapshot"]

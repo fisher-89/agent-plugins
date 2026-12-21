@@ -9,8 +9,8 @@ use workflow::write::{run_finish as write_run_finish, run_start as write_run_sta
 use crate::port::RunHistoryPort;
 use crate::state::{
     ChangeRunStatus, ChangeStepEdge, ChangeStepKind, ChangeStepState, ChangeStepStatus, EdgeKind,
+    RunRequest,
 };
-use crate::walker::RunRequest;
 
 /// 步词汇直映射（**二十二值 1:1 全映射，零过滤**）：编排侧 `ChangeStepKind` 与落
 /// 库侧 `RunStepKind` 同词面封闭集逐一对应——`step` 语义无弃落项。

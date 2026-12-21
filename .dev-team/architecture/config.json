@@ -1,197 +1,321 @@
 {
-  "exclude": ["openspec/**"],
+  "exclude": [
+    "openspec/**"
+  ],
   "ignore": [
     {
       "from": "Desktop.Views.Changes.Agent",
       "to": "Desktop.Components.Ui",
-      "checks": ["unfulfilledDeclaration"],
+      "checks": [
+        "unfulfilledDeclaration"
+      ],
       "reason": "该元素对仅测试文件引用（本仓测试文件跨元素引用不产生违例），非架构依赖"
     },
     {
       "from": "Backend.Infra.AgentRuntime",
       "to": "Backend.Infra.Store",
-      "checks": ["undeclaredApi"],
+      "checks": [
+        "undeclaredApi"
+      ],
       "reason": "债务：`CLI_TENANT_RETIRED` / `EXPLORE_PLACEHOLDER_PREFIX` 是 store 常量，契约导出面无常量位。待常量改成函数导出（模块间不依赖常量）后回收本条"
     },
     {
       "from": "Backend.Shell",
       "to": "Backend.Infra.AgentRuntime",
-      "checks": ["undeclaredApi"],
+      "checks": [
+        "undeclaredApi"
+      ],
       "reason": "债务：`MIN_OUTPUT_TOKENS` 是 agent_runtime 常量，契约导出面无常量位。待常量改成函数导出后回收本条"
     },
     {
       "from": "Backend.Shell",
       "to": "Backend.Infra.Store",
-      "checks": ["undeclaredApi"],
+      "checks": [
+        "undeclaredApi"
+      ],
       "reason": "债务：`EXPLORE_PLACEHOLDER_PREFIX` / `GLOBAL_DB_FILE_NAME` / `WORKSPACES_DIR_NAME` 是 store 常量，契约导出面无常量位。待常量改成函数导出后回收本条"
     },
     {
       "from": "Backend.Shell",
       "to": "Backend.Core.Archi",
-      "checks": ["apiRelationMismatch", "undeclaredApi", "unusedDeclaration"],
+      "checks": [
+        "apiRelationMismatch",
+        "undeclaredApi",
+        "unusedDeclaration"
+      ],
       "reason": "债务：Archi 契约把 `archi_module` 的出参换成 `ArchiModulePage` 并删掉 `ArchiRelationDetail` 后，模型里这条关系的 `types` 名单仍写旧两型（`ArchiModuleDetail` / `ArchiRelationDetail`）、缺新 `ArchiModulePage`——代码事实已随新契约；待模型声明文件解锁后按 `types = [\"ArchiApiCheck\", \"ArchiApiWriteOutcome\", \"ArchiChangeSummary\", \"ArchiDriftReport\", \"ArchiFileTree\", \"ArchiGraph\", \"ArchiModulePage\", \"CheckInput\"]` 一次翻面回收本条"
-    },
-    {
-      "from": "Backend.Core.Orchestration",
-      "to": "Backend.Core.Workflow",
-      "checks": ["apiRelationMismatch"],
-      "reason": "债务：`INITIALIZE_PHASE_ID`（常量）/ `change_detail`（未导出函数）不在 Workflow 契约公共导出面——0.7.93 曾从名单删除，现恢复记录（代码事实）；待 Workflow 契约补 op 声明后回收本条"
-    },
-    {
-      "from": "Backend.Infra.AgentRuntime",
-      "to": "Backend.Core.Orchestration",
-      "checks": ["apiRelationMismatch"],
-      "reason": "债务：`ask` / `finish` 是 Orchestration 的模块名、`BoxTurnFuture` 是类型别名，均无契约公共面落点（`properties` 键集）——0.7.93 曾从名单删除，现恢复记录；待取数器支持 `pub use … as` 别名物化 + Orchestration 契约补 op 声明后回收本条"
     },
     {
       "from": "Backend.Infra.ArchiRuntime",
       "to": "Backend.Core.Archi",
-      "checks": ["apiRelationMismatch"],
+      "checks": [
+        "apiRelationMismatch"
+      ],
       "reason": "债务：`api_fix_scope` / `drift_fix_scope` / `check` 是 archi 域自由函数，尚未在 Archi 契约 `properties` 声明公共导出面——0.7.93 曾从名单删除，现恢复记录；待契约补 op 声明后回收本条"
-    },
-    {
-      "from": "Backend.Infra.ArchiRuntime",
-      "to": "Backend.Core.Orchestration",
-      "checks": ["apiRelationMismatch"],
-      "reason": "债务：`MAX_REPORT_CHARS` 是常量（契约无常量位）、`BoxToolFuture` 是类型别名（无公共面落点）——0.7.93 曾从名单删除，现恢复记录；待常量函数化与取数器别名物化后回收本条"
-    },
-    {
-      "from": "Backend.Infra.ChecksRuntime",
-      "to": "Backend.Core.Orchestration",
-      "checks": ["apiRelationMismatch"],
-      "reason": "债务：`BoxToolFuture` 是 Orchestration 的类型别名，不在契约公共导出面——0.7.93 曾从名单删除，现恢复记录；待取数器支持 `pub use … as` 别名物化后回收本条"
     },
     {
       "from": "Desktop.Shell",
       "to": "Desktop.Views.Architecture",
-      "checks": ["apiRelationMismatch"],
+      "checks": [
+        "apiRelationMismatch"
+      ],
       "reason": "债务：前端契约 `api = declared` 但 schema 留白（空 `properties`），名单名为代码事实（0.7.93 曾被整批清空，现恢复记录）；待前端契约补齐公共导出面后回收本条"
     },
     {
       "from": "Desktop.Components.Agent",
       "to": "Desktop.Components.Agent.AgentInput",
-      "checks": ["apiRelationMismatch"],
+      "checks": [
+        "apiRelationMismatch"
+      ],
       "reason": "债务：前端契约 `api = declared` 但 schema 留白（空 `properties`），名单名为代码事实（0.7.93 曾被整批清空，现恢复记录）；待前端契约补齐公共导出面后回收本条"
     },
     {
       "from": "Desktop.Components.Agent",
       "to": "Desktop.Components.Agent.AgentSessionView",
-      "checks": ["apiRelationMismatch"],
+      "checks": [
+        "apiRelationMismatch"
+      ],
       "reason": "债务：前端契约 `api = declared` 但 schema 留白（空 `properties`），名单名为代码事实（0.7.93 曾被整批清空，现恢复记录）；待前端契约补齐公共导出面后回收本条"
     },
     {
       "from": "Desktop.Components.Agent",
       "to": "Desktop.Components.Agent.SessionPanel",
-      "checks": ["apiRelationMismatch"],
+      "checks": [
+        "apiRelationMismatch"
+      ],
       "reason": "债务：前端契约 `api = declared` 但 schema 留白（空 `properties`），名单名为代码事实（0.7.93 曾被整批清空，现恢复记录）；待前端契约补齐公共导出面后回收本条"
     },
     {
       "from": "Desktop.Components.Agent",
       "to": "Desktop.Components.Agent.AgentMessages",
-      "checks": ["apiRelationMismatch"],
+      "checks": [
+        "apiRelationMismatch"
+      ],
       "reason": "债务：前端契约 `api = declared` 但 schema 留白（空 `properties`），名单名为代码事实（0.7.93 曾被整批清空，现恢复记录）；待前端契约补齐公共导出面后回收本条"
     },
     {
       "from": "Desktop.Components.Agent",
       "to": "Desktop.Components.Agent.AgentBlocks",
-      "checks": ["apiRelationMismatch"],
+      "checks": [
+        "apiRelationMismatch"
+      ],
       "reason": "债务：前端契约 `api = declared` 但 schema 留白（空 `properties`），名单名为代码事实（0.7.93 曾被整批清空，现恢复记录）；待前端契约补齐公共导出面后回收本条"
     },
     {
       "from": "Desktop.Components.Agent.AgentMessages",
       "to": "Desktop.Components.Agent.AgentBlocks",
-      "checks": ["apiRelationMismatch"],
+      "checks": [
+        "apiRelationMismatch"
+      ],
       "reason": "债务：前端契约 `api = declared` 但 schema 留白（空 `properties`），名单名为代码事实（0.7.93 曾被整批清空，现恢复记录）；待前端契约补齐公共导出面后回收本条"
     },
     {
       "from": "Desktop.Components.Agent.AgentMessages",
       "to": "Desktop.Components.Agent.ToolCards",
-      "checks": ["apiRelationMismatch"],
+      "checks": [
+        "apiRelationMismatch"
+      ],
       "reason": "债务：前端契约 `api = declared` 但 schema 留白（空 `properties`），名单名为代码事实（0.7.93 曾被整批清空，现恢复记录）；待前端契约补齐公共导出面后回收本条"
     },
     {
       "from": "Desktop.Components.Agent.AgentSessionView",
       "to": "Desktop.Components.Agent.AgentError",
-      "checks": ["apiRelationMismatch"],
+      "checks": [
+        "apiRelationMismatch"
+      ],
       "reason": "债务：前端契约 `api = declared` 但 schema 留白（空 `properties`），名单名为代码事实（0.7.93 曾被整批清空，现恢复记录）；待前端契约补齐公共导出面后回收本条"
     },
     {
       "from": "Desktop.Components.Agent.AgentSessionView",
       "to": "Desktop.Components.Agent.AgentMessages",
-      "checks": ["apiRelationMismatch"],
+      "checks": [
+        "apiRelationMismatch"
+      ],
       "reason": "债务：前端契约 `api = declared` 但 schema 留白（空 `properties`），名单名为代码事实（0.7.93 曾被整批清空，现恢复记录）；待前端契约补齐公共导出面后回收本条"
     },
     {
       "from": "Desktop.Components.Agent.SessionPanel",
       "to": "Desktop.Components.Agent.AgentSessionView",
-      "checks": ["apiRelationMismatch"],
+      "checks": [
+        "apiRelationMismatch"
+      ],
       "reason": "债务：前端契约 `api = declared` 但 schema 留白（空 `properties`），名单名为代码事实（0.7.93 曾被整批清空，现恢复记录）；待前端契约补齐公共导出面后回收本条"
     },
     {
       "from": "Desktop.Components.Agent.ToolCards",
       "to": "Desktop.Components.Agent.AgentBlocks",
-      "checks": ["apiRelationMismatch"],
+      "checks": [
+        "apiRelationMismatch"
+      ],
       "reason": "债务：前端契约 `api = declared` 但 schema 留白（空 `properties`），名单名为代码事实（0.7.93 曾被整批清空，现恢复记录）；待前端契约补齐公共导出面后回收本条"
     },
     {
       "from": "Desktop.Views.AgentDebug",
       "to": "Desktop.Components.Agent",
-      "checks": ["apiRelationMismatch"],
+      "checks": [
+        "apiRelationMismatch"
+      ],
       "reason": "债务：前端契约 `api = declared` 但 schema 留白（空 `properties`），名单名为代码事实（0.7.93 曾被整批清空，现恢复记录）；待前端契约补齐公共导出面后回收本条"
     },
     {
       "from": "Desktop.Views.Architecture",
       "to": "Desktop.Components.Agent",
-      "checks": ["apiRelationMismatch"],
+      "checks": [
+        "apiRelationMismatch"
+      ],
       "reason": "债务：前端契约 `api = declared` 但 schema 留白（空 `properties`），名单名为代码事实（0.7.93 曾被整批清空，现恢复记录）；待前端契约补齐公共导出面后回收本条"
     },
     {
       "from": "Desktop.Views.Changes",
       "to": "Desktop.Components.Agent",
-      "checks": ["apiRelationMismatch"],
+      "checks": [
+        "apiRelationMismatch"
+      ],
       "reason": "债务：前端契约 `api = declared` 但 schema 留白（空 `properties`），名单名为代码事实（0.7.93 曾被整批清空，现恢复记录）；待前端契约补齐公共导出面后回收本条"
     },
     {
       "from": "Desktop.Views.Changes",
       "to": "Desktop.Views.Architecture",
-      "checks": ["apiRelationMismatch"],
+      "checks": [
+        "apiRelationMismatch"
+      ],
       "reason": "债务：前端契约 `api = declared` 但 schema 留白（空 `properties`），名单名为代码事实（0.7.93 曾被整批清空，现恢复记录）；待前端契约补齐公共导出面后回收本条"
     },
     {
       "from": "Desktop.Views.Changes",
       "to": "Desktop.Views.Changes.Report",
-      "checks": ["apiRelationMismatch"],
+      "checks": [
+        "apiRelationMismatch"
+      ],
       "reason": "债务：前端契约 `api = declared` 但 schema 留白（空 `properties`），名单名为代码事实（0.7.93 曾被整批清空，现恢复记录）；待前端契约补齐公共导出面后回收本条"
     },
     {
       "from": "Desktop.Views.Changes.Agent",
       "to": "Desktop.Components.Agent",
-      "checks": ["apiRelationMismatch"],
+      "checks": [
+        "apiRelationMismatch"
+      ],
       "reason": "债务：前端契约 `api = declared` 但 schema 留白（空 `properties`），名单名为代码事实（0.7.93 曾被整批清空，现恢复记录）；待前端契约补齐公共导出面后回收本条"
     },
     {
       "from": "Desktop.Views.Changes.Flow",
       "to": "Desktop.Components.Agent",
-      "checks": ["apiRelationMismatch"],
+      "checks": [
+        "apiRelationMismatch"
+      ],
       "reason": "债务：前端契约 `api = declared` 但 schema 留白（空 `properties`），名单名为代码事实（0.7.93 曾被整批清空，现恢复记录）；待前端契约补齐公共导出面后回收本条"
     },
     {
       "from": "Desktop.Views.Changes.Flow",
       "to": "Desktop.Views.Architecture",
-      "checks": ["apiRelationMismatch"],
+      "checks": [
+        "apiRelationMismatch"
+      ],
       "reason": "债务：前端契约 `api = declared` 但 schema 留白（空 `properties`），名单名为代码事实（0.7.93 曾被整批清空，现恢复记录）；待前端契约补齐公共导出面后回收本条"
     },
     {
       "from": "Desktop.Views.Config",
       "to": "Desktop.Components.Agent",
-      "checks": ["apiRelationMismatch"],
+      "checks": [
+        "apiRelationMismatch"
+      ],
       "reason": "债务：前端契约 `api = declared` 但 schema 留白（空 `properties`），名单名为代码事实（0.7.93 曾被整批清空，现恢复记录）；待前端契约补齐公共导出面后回收本条"
     },
     {
       "from": "Desktop.Views.Explores",
       "to": "Desktop.Components.Agent",
-      "checks": ["apiRelationMismatch"],
+      "checks": [
+        "apiRelationMismatch"
+      ],
       "reason": "债务：前端契约 `api = declared` 但 schema 留白（空 `properties`），名单名为代码事实（0.7.93 曾被整批清空，现恢复记录）；待前端契约补齐公共导出面后回收本条"
+    },
+    {
+      "from": "Backend.Core.Orchestration.Run",
+      "to": "Backend.Core.Workflow",
+      "checks": [
+        "apiRelationMismatch"
+      ],
+      "reason": "债务：`INITIALIZE_PHASE_ID`（常量）/ `change_detail`（未导出函数）不在 Workflow 契约公共导出面——0.7.93 曾从名单删除，现恢复记录（代码事实）；拆分前记在 `Backend.Core.Orchestration` 名下，按子元素重锚；待 Workflow 契约补 op 声明后回收本条"
+    },
+    {
+      "from": "Backend.Core.Orchestration.Run",
+      "to": "Backend.Core.Orchestration.Protocol",
+      "checks": [
+        "apiRelationMismatch"
+      ],
+      "reason": "债务：`MAX_REPORT_CHARS` 是常量（契约无常量位）——拆分前记在 `Backend.Core.Orchestration` 名下（ArchiRuntime 同款），按子元素重锚；待常量函数化后回收本条"
+    },
+    {
+      "from": "Backend.Infra.AgentRuntime",
+      "to": "Backend.Core.Orchestration.Ask",
+      "checks": [
+        "apiRelationMismatch"
+      ],
+      "reason": "债务：`ask` 是 Ask 的模块名（`use orchestration::ask as ask_tool` 的导入名，无契约公共面落点）——拆分前记在 Protocol 名下，按子元素重锚；待消费侧改为具名导入（`ask_tool::…` 逐名）后回收本条"
+    },
+    {
+      "from": "Backend.Infra.AgentRuntime",
+      "to": "Backend.Core.Orchestration.Finish",
+      "checks": [
+        "apiRelationMismatch"
+      ],
+      "reason": "债务：`finish` 是 Finish 的模块名（`use orchestration::finish` 的导入名，无契约公共面落点）——拆分前记在 Protocol 名下，按子元素重锚；待消费侧改为具名导入后回收本条"
+    },
+    {
+      "from": "Backend.Infra.AgentRuntime",
+      "to": "Backend.Core.Orchestration.Port",
+      "checks": [
+        "apiRelationMismatch"
+      ],
+      "reason": "债务：`BoxTurnFuture` 是 Port 的类型别名（`pub type` 无契约公共面落点）——拆分前记在 Orchestration 名下，按子元素重锚；待取数器支持类型别名物化后回收本条"
+    },
+    {
+      "from": "Backend.Infra.ArchiRuntime",
+      "to": "Backend.Core.Orchestration.Port",
+      "checks": [
+        "apiRelationMismatch"
+      ],
+      "reason": "债务：`BoxToolFuture` 是 Port 的类型别名（无契约公共面落点）——拆分前记在 Orchestration 名下，按子元素重锚；待取数器类型别名物化后回收本条"
+    },
+    {
+      "from": "Backend.Infra.ArchiRuntime",
+      "to": "Backend.Core.Orchestration.Protocol",
+      "checks": [
+        "apiRelationMismatch"
+      ],
+      "reason": "债务：`MAX_REPORT_CHARS` 是常量（契约无常量位）——拆分前记在 Orchestration 名下，按子元素重锚；待常量函数化后回收本条"
+    },
+    {
+      "from": "Backend.Infra.ChecksRuntime",
+      "to": "Backend.Core.Orchestration.Port",
+      "checks": [
+        "apiRelationMismatch"
+      ],
+      "reason": "债务：`BoxToolFuture` 是 Port 的类型别名，不在契约公共导出面——拆分前记在 Orchestration 名下，按子元素重锚；待取数器类型别名物化后回收本条"
+    },
+    {
+      "from": "Backend.Core.Orchestration.Steps",
+      "to": "Backend.Core.Orchestration.Port",
+      "checks": [
+        "apiRelationMismatch"
+      ],
+      "reason": "债务：`BoxToolFuture` 是 Port 的类型别名（兄弟元素间首次跨边引用）——待取数器类型别名物化后回收本条"
+    },
+    {
+      "from": "Backend.Core.Orchestration.Run",
+      "to": "Backend.Core.Orchestration.Control",
+      "checks": [
+        "apiRelationMismatch"
+      ],
+      "reason": "债务：`StepSettle` 是 control 模块内的 `pub(crate)` 步收敛载体（无契约公共面落点）——待其公开面定稿后回收本条"
+    },
+    {
+      "from": "Backend.Core.Orchestration.Run",
+      "to": "Backend.Core.Orchestration.State",
+      "checks": [
+        "apiRelationMismatch"
+      ],
+      "reason": "债务：`EdgeKind` / `NodeKey` 是 State 的类型别名（`pub type` 不进类型符号集，无契约公共面落点）——待取数器类型别名物化后回收本条"
     }
   ]
 }

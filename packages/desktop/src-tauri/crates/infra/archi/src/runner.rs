@@ -3,7 +3,7 @@
 //!
 //! `passed` / 摘要 / 违例明细 / 固定处置提示**全部在本 runner 侧装配**（walker 只
 //! 认 `passed` / `diagnostics` / `fault`，不引入任何 `archi` 词汇）；文本上限复用
-//! `orchestration::verdict::MAX_REPORT_CHARS`（零新常量）。
+//! `orchestration::protocol::verdict::MAX_REPORT_CHARS`（零新常量）。
 //!
 //! **零进程** ⇒ 生产路径 `fault` 恒 `None`（字段保留以与既有三 outcome 同形）；
 //! 报告写盘失败 MUST NOT 返回 `Err`（降级 `report_ref = None` 并保留结论）。
@@ -18,7 +18,7 @@ use orchestration::port::{
     ArchiCheckOutcome, ArchiCheckRunner, ArtifactGenerateOutcome, ArtifactGenerateRunner,
     BoxToolFuture, RunFault, ToolStepOutput,
 };
-use orchestration::verdict::MAX_REPORT_CHARS;
+use orchestration::protocol::verdict::MAX_REPORT_CHARS;
 
 use crate::report::write_report;
 use crate::LocalArchiCheck;

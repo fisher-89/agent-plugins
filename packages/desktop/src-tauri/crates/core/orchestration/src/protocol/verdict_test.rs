@@ -10,7 +10,7 @@
 
 use workflow::model::Verdict;
 
-use crate::verdict::{validate_checklist, EvaluatorChecklist, MAX_REPORT_CHARS};
+use crate::protocol::verdict::{validate_checklist, EvaluatorChecklist, MAX_REPORT_CHARS};
 
 // ---------------------------------------------------------------------------
 // 装置：合成静态清单 prompt + 逐项参数构造
@@ -793,7 +793,7 @@ fn title特殊字符_逐字一致即ok且内部换行形态err携当前值() {
 
 #[test]
 fn verdict逐字零命中_源码自证() {
-    let own = source_of("src/verdict.rs");
+    let own = source_of("src/protocol/verdict.rs");
     assert_eq!(
         own.matches("逐字").count(),
         0,
@@ -809,7 +809,7 @@ fn verdict逐字零命中_源码自证() {
 fn 退役面零残留且上限常量仍场() {
     assert_eq!(MAX_REPORT_CHARS, 2000, "report 上限常量仍在场且为 2000");
 
-    let own = source_of("src/verdict.rs");
+    let own = source_of("src/protocol/verdict.rs");
     for retired in [
         "parse_verdict",
         "extract_json",

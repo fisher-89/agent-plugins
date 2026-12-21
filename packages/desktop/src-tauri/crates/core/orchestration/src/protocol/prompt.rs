@@ -1,7 +1,7 @@
 use workflow::write::{backtrack_window_section, BacktrackOption};
 
-use crate::decision::{DecisionInput, MAX_REASON_CHARS};
-use crate::verdict::MAX_REPORT_CHARS;
+use crate::protocol::decision::{DecisionInput, MAX_REASON_CHARS};
+use crate::protocol::verdict::MAX_REPORT_CHARS;
 
 /// 白名单项可操作产物段：`` `<相对路径>`（<产物标题>） ``，多项以「、」分隔；
 /// 相位零声明产物时显式标注「无声明产物」（沉默会让决策 agent 误判产物未

@@ -27,7 +27,7 @@ pub struct CandidateReport {
 /// 决策有界输入。
 ///
 /// 字段面是**有界契约**（零增删）：prompt 侧恒注入的「写权分工（缺陷类型 → 回哪个
-/// 相位）」对照段在 [`crate::prompt::decision_prompt`] 装配，不读本结构之外的事实、
+/// 相位）」对照段在 [`crate::protocol::prompt::decision_prompt`] 装配，不读本结构之外的事实、
 /// MUST NOT 成为白名单来源（回溯目标仍只由 `allowed` 决定）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DecisionInput {
@@ -42,7 +42,7 @@ pub struct DecisionInput {
     /// fail checklist（fail 项 + evidence）
     pub fail_checklist: Vec<ChecklistItem>,
     /// 失败条目 `report` 原文（升格落账写入的完整明细，有界 ≤
-    /// [`MAX_REPORT_CHARS`](crate::verdict::MAX_REPORT_CHARS)）——决策 prompt
+    /// [`MAX_REPORT_CHARS`](crate::protocol::verdict::MAX_REPORT_CHARS)）——决策 prompt
     /// 「失败相位报告」段的唯一来源
     pub fail_report: String,
     /// phase-next 白名单（随 error 响应下发，walker 不自相位表推导——守住路由

@@ -15,7 +15,7 @@
 //! 错误约定沿全轨道模板：`Err` 由 Tauri 转为前端 reject，`.to_string()` 是唯一
 //! 错误映射点；本轨道不吞失败、不改任何业务命令的签名或返回值（通知是旁路）。
 //!
-//! **事件轨出口适配器**：编排侧 `RunGuard` 只认 `orchestration::notify::RunNotifier`
+//! **事件轨出口适配器**：编排侧 `RunGuard` 只认 `orchestration::control::notify::RunNotifier`
 //! （core 不认渠道），壳以 [`NotificationBridge`] 提供实现——一条通知的落库与
 //! 广播都经 [`NotificationBus`] 扇出；`Finished` 的死未读清理也由 bridge 一行转发。
 
@@ -26,7 +26,7 @@ use tauri::{AppHandle, Manager};
 use tokio::sync::broadcast;
 
 use ::notification::{Hub, Notification, NotificationFeedbackInput, NotificationPage, Sink};
-use orchestration::notify::{NotifyContext, RunNotifier};
+use orchestration::control::notify::{NotifyContext, RunNotifier};
 use store::{Store, StoreNotificationSink};
 
 #[cfg(test)]

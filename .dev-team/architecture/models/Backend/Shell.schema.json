@@ -289,7 +289,7 @@
       "$comment": "状态私有（全局库实例 + Hub + 广播端不进契约）；构造与方法面（new / publish / retire_run）由手写代码守。"
     },
     "NotificationBridge": {
-      "description": "事件轨出口适配器：编排侧 `RunGuard` 只认 `orchestration::notify::RunNotifier`（core 不认渠道），壳在此提供实现——一条通知的落库与广播都经 `NotificationBus` 扇出，`retire` 转发死未读清理。",
+      "description": "事件轨出口适配器：编排侧 `RunGuard` 只认 `orchestration::control::notify::RunNotifier`（core 不认渠道），壳在此提供实现——一条通知的落库与广播都经 `NotificationBus` 扇出，`retire` 转发死未读清理。",
       "$comment": "状态私有（`NotifyContext` + `Arc<NotificationBus>` 不进契约）；`impl RunNotifier` 由手写代码守。"
     },
     "CodeStatsReport": {

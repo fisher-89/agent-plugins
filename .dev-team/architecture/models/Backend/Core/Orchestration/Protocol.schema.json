@@ -1,0 +1,318 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "Backend.Core.Orchestration.Protocol.schema.json",
+  "title": "Backend.Core.Orchestration.Protocol",
+  "$comment": "本文件是手写接口真相（不是生成物）：`Backend.Core.Orchestration.Protocol` 子元素的导出名 / 签名 / 类型形状只写在这里；`$defs` 覆盖本元素代码的 external 导出集，`properties` 即公共导出面（跨元素关系名按它判）。改完用 `archi_check` 自查。",
+  "$defs": {
+    "CandidateReport": {
+      "type": "object",
+      "description": "候选相位最近一次 eval report（决策有界输入的第三面）。",
+      "properties": {
+        "phase": {
+          "type": "string"
+        },
+        "verdict": {
+          "description": "形状留白（`Option<Verdict>`）"
+        },
+        "report": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "phase"
+      ]
+    },
+    "DecisionAction": {
+      "description": "决策动作封闭集（线形态见 `finish.rs` 的 decision 形态 parameters）。",
+      "$comment": "带判别位的载荷联合：本条目只声明变体判别值词表；各变体自有载荷不在契约词汇内，由手写代码与绑定守。",
+      "oneOf": [
+        {
+          "const": "backtrack",
+          "description": "白名单内自主回溯"
+        },
+        {
+          "const": "stop",
+          "description": "受控终止 run"
+        }
+      ]
+    },
+    "DecisionInput": {
+      "type": "object",
+      "description": "决策有界输入。 字段面是**有界契约**（零增删）：prompt 侧恒注入的「写权分工（缺陷类型 → 回哪个 相位）」对照段在 [`crate::prompt::decision_prompt`] 装配，不读本结构之外的事实、 MUST NOT 成为白名单来源（回溯目标仍只由 `allowed` 决定）。",
+      "properties": {
+        "phase": {
+          "type": "string",
+          "description": "失败相位 id"
+        },
+        "attempt": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "失败 attempt 号"
+        },
+        "change": {
+          "type": "string",
+          "description": "change **目录名**（`openspec/changes/<change>/` 的 `<change>`；取值链单处 = `build_decision_input` 取 `ChangeDetail.name`）。**MUST NOT 用 `change_id`**—— 那是 UUID 形态的身份锚，拼出的路径不存在。用途只补路径、不预抽内容。"
+        },
+        "fail_checklist": {
+          "type": "array",
+          "items": {
+            "description": "任意 JSON 值（不透明）。"
+          },
+          "description": "fail checklist（fail 项 + evidence）"
+        },
+        "fail_report": {
+          "type": "string",
+          "description": "失败条目 `report` 原文（升格落账写入的完整明细，有界 ≤ [`MAX_REPORT_CHARS`](crate::verdict::MAX_REPORT_CHARS)）——决策 prompt 「失败相位报告」段的唯一来源"
+        },
+        "allowed": {
+          "type": "array",
+          "items": {
+            "description": "任意 JSON 值（不透明）。"
+          },
+          "description": "phase-next 白名单（随 error 响应下发，walker 不自相位表推导——守住路由 红线）；每项携相位特性描述（路由层自相位表下发），决策 prompt 逐条渲染 供判断"
+        },
+        "candidates": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CandidateReport"
+          },
+          "description": "候选相位最近 eval report"
+        },
+        "backtrack_window": {
+          "type": "array",
+          "items": {
+            "description": "任意 JSON 值（不透明）。"
+          },
+          "description": "回溯重做窗口集合（透传自写面 error 响应；walker MUST NOT 自读 store、 MUST NOT 自相位表二次推导——判据与渲染单源 = 写面「回溯重做窗口推导 与 prompt 携带」）"
+        }
+      },
+      "required": [
+        "phase",
+        "attempt",
+        "change",
+        "fail_checklist",
+        "fail_report",
+        "allowed",
+        "candidates",
+        "backtrack_window"
+      ]
+    },
+    "EvaluatorChecklist": {
+      "type": "object",
+      "description": "verdict 封闭结构（收口载荷的 evaluator 臂）：`verdict` 恒由 [`derive_verdict`] 从 `checklist` 推导（模型不可提交），`report` 与 `checklist` 来自 `finish_step` 参数；phase / attempt / skipped 由 walker 按 provenance 盖戳落账（evaluator 不回声，故本类型不含三字段）。",
+      "properties": {
+        "verdict": {
+          "description": "形状留白（`Verdict`）"
+        },
+        "report": {
+          "type": "string"
+        },
+        "checklist": {
+          "type": "array",
+          "items": {
+            "description": "任意 JSON 值（不透明）。"
+          }
+        }
+      },
+      "required": [
+        "verdict",
+        "report",
+        "checklist"
+      ]
+    }
+  },
+  "properties": {
+    "ensure_backtrack_allowed": {
+      "x-function": {
+        "owner": "decision",
+        "description": "越权 backtrack 预校验（决策会话内每轮软拒环的一道）：非 backtrack 动作恒通过；backtrack 目标不在白名单即 Err（写面二次校验兜底，不执行回溯）。拒绝文案两类：自环（目标 = 失败相位且该相位不在白名单，零 agent 步相位不可重做）与通用越权（携 allowed 列表）。",
+        "params": [
+          {
+            "name": "action",
+            "schema": {
+              "$ref": "#/$defs/DecisionAction"
+            }
+          },
+          {
+            "name": "failed_phase",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "allowed",
+            "schema": {
+              "type": "array",
+              "items": {
+                "x-common": {
+                  "note": "元素是跨 crate 的 `workflow::write::BacktrackOption`：跨 crate 无 `$ref` 落点，照实留白"
+                }
+              }
+            }
+          }
+        ],
+        "returns": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    "decision_prompt": {
+      "x-function": {
+        "owner": "prompt",
+        "description": "决策 prompt 的有界输入组装（变更目录一行 + 回溯重做窗口 + 失败报告 + fail checklist + 覆盖率归因 + 契约资产缺失归因 + 写权分工对照 + 白名单 + 候选 eval report）与两动作封闭集说明；不读输入之外的事实、不解析任何产物。",
+        "params": [
+          {
+            "name": "input",
+            "schema": {
+              "$ref": "#/$defs/DecisionInput"
+            }
+          }
+        ],
+        "returns": {
+          "type": "string"
+        }
+      }
+    },
+    "evaluator_prompt": {
+      "x-function": {
+        "owner": "prompt",
+        "description": "evaluator prompt：静态角色知识主体 + 输出协议附录（落账归属红线 + 调 `finish_step` 收口 + 字数上限），附录是唯一动态 append。",
+        "params": [
+          {
+            "name": "phase_prompt",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "returns": {
+          "type": "string"
+        }
+      }
+    },
+    "merge_conflict_prompt": {
+      "x-function": {
+        "owner": "prompt",
+        "description": "归档链解冲突 prompt（入参为 change name）：冲突清单内文件为唯一可编辑范围，逐文件精确 add、git 动作由编排侧代行。",
+        "params": [
+          {
+            "name": "change",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "conflicts",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        ],
+        "returns": {
+          "type": "string"
+        }
+      }
+    },
+    "spec_sync_prompt": {
+      "x-function": {
+        "owner": "prompt",
+        "description": "归档链 delta specs 同步 prompt（入参为 change name）：每个 capability 按 ADDED / MODIFIED / REMOVED / RENAMED 增量语义合并进主基线（缺失即创建、合并幂等），只编辑 `openspec/specs/**`、不执行 git。",
+        "params": [
+          {
+            "name": "change",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "returns": {
+          "type": "string"
+        }
+      }
+    },
+    "CandidateReport": {
+      "$ref": "#/$defs/CandidateReport"
+    },
+    "DecisionAction": {
+      "$ref": "#/$defs/DecisionAction"
+    },
+    "DecisionInput": {
+      "$ref": "#/$defs/DecisionInput"
+    },
+    "EvaluatorChecklist": {
+      "$ref": "#/$defs/EvaluatorChecklist"
+    },
+    "validate_decision": {
+      "x-function": {
+        "owner": "decision",
+        "description": "`finish_step` 的 decision 形态参数校验：`action` tag ∈ 封闭集 → 各动作必填字段（backtrack：to + reason；stop：reason）→ reason 长度上限。Err 文案自足（字段名 + 期望 + 当前值），由工具体当场回灌同一 turn。",
+        "params": [
+          {
+            "name": "args",
+            "schema": {
+              "x-common": {
+                "note": "真身是 `serde_json::Value`（工具入参 JSON）"
+              }
+            }
+          }
+        ],
+        "returns": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DecisionAction"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    "validate_checklist": {
+      "x-function": {
+        "owner": "verdict",
+        "description": "`finish_step` 的 evaluator 形态参数校验：形状 → ID 三分类比对（`prompt` 里的清单 ID 集权威）→ report 上限 → title 与权威正文比对 → id → item 映射 → verdict 推导；模型传入的 verdict 字段忽略。",
+        "params": [
+          {
+            "name": "args",
+            "schema": {
+              "x-common": {
+                "note": "真身是 `serde_json::Value`（工具入参 JSON）"
+              }
+            }
+          },
+          {
+            "name": "prompt",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "returns": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EvaluatorChecklist"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        }
+      }
+    }
+  }
+}

@@ -19,7 +19,7 @@ use orchestration::port::{
     ArchiCheckOutcome, ArchiCheckRunner, ArtifactGenerateOutcome, ArtifactGenerateRunner, RunFault,
     ToolStepOutput,
 };
-use orchestration::verdict::MAX_REPORT_CHARS;
+use orchestration::protocol::verdict::MAX_REPORT_CHARS;
 use tempfile::TempDir;
 
 use crate::{LocalArchiCheck, LocalArtifactGenerate};

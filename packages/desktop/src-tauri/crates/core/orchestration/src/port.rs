@@ -691,7 +691,7 @@ pub trait AskPort: Send + Sync {
 /// 一写 running 行 / 终态出口第二写终态 + 步整包）的唯一通道。sync 签名零
 /// tokio（walker 调用点均在 async 语境但写面同步——store 同步调用惯例）；
 /// `Err` 串语义与既有 port 同型（`Display` 记因）。实现驻
-/// `crate::run_history::StoreRunHistory`（组合根装配，core 零 infra 依赖）。
+/// `crate::run::run_history::StoreRunHistory`（组合根装配，core 零 infra 依赖）。
 pub trait RunHistoryPort: Send + Sync {
     /// run 发起落行（running 行；失败 fail-fast 语义由调用方承载）。
     fn run_started(&self, command: &RunStartCommand) -> Result<(), String>;

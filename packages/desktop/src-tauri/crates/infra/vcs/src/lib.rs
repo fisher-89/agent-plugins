@@ -2,8 +2,8 @@
 
 use std::path::{Path, PathBuf};
 
+use orchestration::port::ArchiveVcsPort;
 use orchestration::port::{RebaseOutcome, WorktreeSnapshot};
-use orchestration::ArchiveVcsPort;
 use workflow::write::{WorktreePlacement, WorktreePort};
 
 mod bootstrap;

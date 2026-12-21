@@ -24,14 +24,14 @@ use workflow::write::{self, ArchiveOutcome, CreateOutcome, DeleteOutcome};
 #[serde(rename_all = "camelCase")]
 pub struct ActiveRunView {
     pub run_id: String,
-    pub status: orchestration::ChangeRunStatus,
+    pub status: orchestration::state::ChangeRunStatus,
     pub phase: Option<String>,
     pub attempt: Option<u32>,
-    pub ask: Option<orchestration::AskPayload>,
+    pub ask: Option<orchestration::state::AskPayload>,
     /// 归档前停等点的前置只读载荷（非该停等点恒 null；停等面数据面）
-    pub archive: Option<orchestration::ArchivePreflight>,
+    pub archive: Option<orchestration::state::ArchivePreflight>,
     pub started_at: String,
-    pub nodes: Vec<orchestration::ChangeStepState>,
+    pub nodes: Vec<orchestration::state::ChangeStepState>,
     pub edges: Vec<ChangeRunEdgeRecord>,
 }
 

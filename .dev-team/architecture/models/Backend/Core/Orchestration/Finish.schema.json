@@ -1,0 +1,113 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "Backend.Core.Orchestration.Finish.schema.json",
+  "title": "Backend.Core.Orchestration.Finish",
+  "$comment": "本文件是手写接口真相（不是生成物）：`Backend.Core.Orchestration.Finish` 子元素的导出名 / 签名 / 类型形状只写在这里；`$defs` 覆盖本元素代码的 external 导出集，`properties` 即公共导出面（跨元素关系名按它判）。改完用 `archi_check` 自查。",
+  "$defs": {
+    "FinishPayload": {
+      "description": "收口载荷（`SystemNotice{finish_step}.payload` 的线形态）：外部 tag，线值为 `{\"evaluator\": {...}}` / `{\"decision\": {...}}`。",
+      "$comment": "带判别位的载荷联合：本条目只声明变体判别值词表；各变体自有载荷不在契约词汇内，由手写代码与绑定守。",
+      "oneOf": [
+        {
+          "const": "evaluator",
+          "description": "evaluator 步：逐项 checklist（verdict 由 checklist 推导）"
+        },
+        {
+          "const": "decision",
+          "description": "决策步：两动作封闭集之一"
+        }
+      ]
+    }
+  },
+  "properties": {
+    "description": {
+      "x-function": {
+        "owner": "finish",
+        "description": "`finish_step` 工具描述（按收口档位两形态，均 <500 字）：evaluator 形态给 checklist / report 参数契约，decision 形态给两动作封闭集参数契约。",
+        "params": [
+          {
+            "name": "spec",
+            "schema": {
+              "x-common": {
+                "note": "真身是跨 crate 的 `agent::FinishSpec`：跨 crate 无 `$ref` 落点，照实留白"
+              }
+            }
+          }
+        ],
+        "returns": {
+          "type": "string"
+        }
+      }
+    },
+    "parameters": {
+      "x-function": {
+        "owner": "finish",
+        "description": "`finish_step` 工具参数 JSON schema（按收口档位两形态）：evaluator 形态的 `items[].id.enum` 由本轮 prompt 文本现场解析派生——校验的 ID 集与模型眼前那份 prompt 的 ID 集天然自一致。",
+        "params": [
+          {
+            "name": "spec",
+            "schema": {
+              "x-common": {
+                "note": "真身是跨 crate 的 `agent::FinishSpec`：跨 crate 无 `$ref` 落点，照实留白"
+              }
+            }
+          },
+          {
+            "name": "prompt",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "returns": {
+          "x-common": {
+            "note": "真身是 `serde_json::Value`（参数 JSON schema）：跨 crate 的 JSON 值类型无形状落点，照实留白"
+          }
+        }
+      }
+    },
+    "validate": {
+      "x-function": {
+        "owner": "finish",
+        "description": "`finish_step` 参数校验（两形态）：evaluator 形态走评估清单校验（`validate_checklist`），decision 形态走决策动作校验（`validate_decision`）；合格即返 `FinishPayload`，失败返自足错误串（工具体当场回灌）。",
+        "params": [
+          {
+            "name": "spec",
+            "schema": {
+              "x-common": {
+                "note": "真身是跨 crate 的 `agent::FinishSpec`：跨 crate 无 `$ref` 落点，照实留白"
+              }
+            }
+          },
+          {
+            "name": "args",
+            "schema": {
+              "x-common": {
+                "note": "真身是 `serde_json::Value`（工具入参 JSON）"
+              }
+            }
+          },
+          {
+            "name": "prompt",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "returns": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FinishPayload"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    "FinishPayload": {
+      "$ref": "#/$defs/FinishPayload"
+    }
+  }
+}

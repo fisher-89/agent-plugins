@@ -991,8 +991,8 @@ fn remove_worktree_prune失败静默_非git主仓缺席目标仍ok() {
 // ---------------------------------------------------------------------------
 
 use crate::ProcessArchiveVcs;
+use orchestration::port::ArchiveVcsPort;
 use orchestration::port::RebaseOutcome;
-use orchestration::ArchiveVcsPort;
 
 /// 被测执行器（无状态；构造锚 + 各归档族用例共用入口）。
 fn archive_vcs() -> ProcessArchiveVcs {

@@ -11,7 +11,7 @@ use orchestration::port::{
     TestExecutionRunner, ToolCommand, ToolStepOutput, ToolStepPort, ToolStepRequest,
     WorktreeSnapshot,
 };
-use orchestration::LocalToolSteps;
+use orchestration::steps::LocalToolSteps;
 use tempfile::TempDir;
 use workflow::state::{
     BacktrackCommand, ChangeStateRecord, ChangeStateStore, ChangeStatus, PhaseLogCommand,

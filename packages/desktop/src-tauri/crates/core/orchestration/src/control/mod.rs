@@ -1,3 +1,5 @@
+pub mod notify;
+
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
@@ -5,7 +7,7 @@ use agent::AskRegistry;
 use foundation::cancel::CancelFlag;
 use tokio::sync::{broadcast, oneshot, watch};
 
-use crate::notify::{self, RunNotifier};
+use crate::control::notify::RunNotifier;
 use crate::state::{
     ArchivePreflight, AskPayload, ChangeRunSnapshot, ChangeRunStatus, ChangeStepEdge,
     ChangeStepKind, ChangeStepState, ChangeStepStatus, RunNotice, RunUpdate,
@@ -750,3 +752,8 @@ fn accumulate_node(entry: &mut RunEntry, step: ChangeStepState) {
         None => entry.nodes.push(step),
     }
 }
+
+#[cfg(test)]
+mod control_test;
+#[cfg(test)]
+mod notify_test;

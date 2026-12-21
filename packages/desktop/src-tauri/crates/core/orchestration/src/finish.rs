@@ -11,8 +11,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use workflow::model::checklist_entries;
 
-use crate::decision::{validate_decision, DecisionAction};
-use crate::verdict::{validate_checklist, EvaluatorChecklist};
+use crate::protocol::decision::{validate_decision, DecisionAction};
+use crate::protocol::verdict::{validate_checklist, EvaluatorChecklist};
 
 /// 工具名单点（infra 引它铸造挂载项与 notice subtype——`"finish_step"` 全仓只有
 /// 这一处字面量）。

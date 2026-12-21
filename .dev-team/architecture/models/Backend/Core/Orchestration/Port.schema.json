@@ -1,0 +1,890 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "Backend.Core.Orchestration.Port.schema.json",
+  "title": "Backend.Core.Orchestration.Port",
+  "$comment": "本文件是手写接口真相（不是生成物）：`Backend.Core.Orchestration.Port` 子元素的导出名 / 签名 / 类型形状只写在这里；`$defs` 覆盖本元素代码的 external 导出集，`properties` 即公共导出面（跨元素关系名按它判）。改完用 `archi_check` 自查。",
+  "$defs": {
+    "ArchiCheckOutcome": {
+      "type": "object",
+      "description": "ToolStep 契约（进程内缝）：相位机四步由编排侧 [`crate::steps::LocalToolSteps`] 直调写面，static-check 委托注入的 [`StaticCheckRunner`]。 archi-check 门禁产出（`passed` 由 runner 侧从报告派生，判据是三合取：`errors` 空 ∧ `model.structuralErrors` 空 ∧ 零 `error` 档接口判据——`warnings` / `suppressed` / `warn` 档判据一律不影响通过判定）。**零 Serialize 不进 IPC**：只在进程内 walker 反馈边与步 detail 消费，全量明细留报告文件。",
+      "properties": {
+        "passed": {
+          "type": "boolean",
+          "description": "门禁结论（`errors` 空 ∧ 结构错空 ∧ 零 `error` 档接口判据）"
+        },
+        "diagnostics": {
+          "type": "string",
+          "description": "诊断文本（runner 侧装配并**有界**：通过态为人读摘要、失败态为违例明细 + 按命中类别取舍的两类处置提示；整体不超过 `MAX_REPORT_CHARS` 量级）"
+        },
+        "fault": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RunFault"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "执行面归因（生产路径恒 `None`——本 runner 零进程；字段保留以与既有三 outcome 同形，取消时落 `Some(RunFault::Stopped)`）"
+        },
+        "report_dir": {
+          "type": "string",
+          "description": "报告目录（`reports/archi`，经 layout 槽位单点派生）"
+        },
+        "report_ref": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "报告文件路径（`None` = 落盘失败——审计面降级不阻断结论）"
+        }
+      },
+      "required": [
+        "passed",
+        "diagnostics",
+        "report_dir"
+      ]
+    },
+    "ArchiCheckRunner": {
+      "description": "archi-check 门禁缝（infra 实现，`crates/infra/archi`；检查域家族第四成员， 与 [`MutationRunner`] 同式——**本 runner 零进程**，判定全部复用 `archi` 的 漂移判定纯函数）。产出契约同 `ToolStepOutput` 封闭集 （`ToolStepOutput::ArchiCheck`）。**三参显式化**：`root` = exec root （worktree / 主仓根——模型与源码同根）、`name` = change 磁盘名（报告目录 `change_reports(root, name, ReportSlot::Archi)` 派生）、末位取消信号。报告槽位不设 形参（恒 `ReportSlot::Archi`，runner 内部取用）——三处挂载点同树落 `reports/archi`， 靠报告体自述区分。**没有模式形参**：判定恒全仓、零 vcs 取数。",
+      "$comment": "trait：契约词汇表达不了（生成物只产出 struct / enum），本条目只占导出名；方法与签名由手写代码守。"
+    },
+    "ArchiveVcsPort": {
+      "description": "git 步执行缝（walker 第三执行缝）：归档相位的 git 步（commit / rebase / merge / finalize）与前置探测（current_branch / branch_merged）经本缝直调； port 定义落消费者（core/orchestration），实现驻 `crates/infra/vcs` （进程 spawn 不进 core）。",
+      "$comment": "trait：契约词汇表达不了（生成物只产出 struct / enum），本条目只占导出名；方法与签名由手写代码守。"
+    },
+    "ArtifactGenerateOutcome": {
+      "type": "object",
+      "description": "契约生成步产出载荷（`ToolStepOutput::ApiGenerate`）：**零产出是成功**（四类 跳过形态都记空 `written` / `unchanged`），内容失败只在 `diagnostics` 非空时表达 （走定向反馈边），执行面归因在 `fault`。 **零 `Serialize`、不出线**：不进 `RunUpdate` / `RunNodeRecord`、不改 `src/types/generated/bindings.ts`（与 [`RunFault`] 同口径）。节点 `detail` 只放 计数摘要（完整路径清单对读图的人是噪声，回查归 `git status` 与生成物检查）。",
+      "properties": {
+        "written": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "本轮实际写入的生成物（repo 相对 POSIX 串）"
+        },
+        "unchanged": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "字节相同、未重写的目标（幂等面）"
+        },
+        "diagnostics": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "渲染 / 写盘失败诊断行（非空即走反馈边；零产出时为空）"
+        },
+        "fault": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RunFault"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "执行面归因（`None` = 结论本身有效）"
+        }
+      },
+      "required": [
+        "written",
+        "unchanged",
+        "diagnostics"
+      ]
+    },
+    "ArtifactGenerateRunner": {
+      "description": "契约生成缝（infra 实现，`crates/infra/archi`）：**独立** trait，MUST NOT 并进 [`ArchiCheckRunner`]——一个 runner 一件事（那是只读判定，这是写盘动作）。 实现 MUST 委托既有单点（渲染 `archi::api::workspace_render` + 写盘 `api_artifacts::write_artifacts`），MUST NOT 重实现渲染 / 比对 / 写盘、MUST NOT 出现第二份 `fs::write` 生成物。形参不收 `name`（生成物零报告槽位），但收 `cancel`：`fault = Stopped` 只能由本 runner 产生（walker 无法凭空造它）。",
+      "$comment": "trait：契约词汇表达不了（生成物只产出 struct / enum），本条目只占导出名；方法与签名由手写代码守。"
+    },
+    "AskPort": {
+      "description": "ask 编排状态面（实现驻壳层 sink）：`ask_started` 广播「本条 ask 已开始」 （携完整载荷——`question` / `options` / `tool_call_id` / `session_id`）， `ask_resolved` 表达「本条 ask 结束」（停等态清理单点触发）。 与 [`RunEventSink`] 分立：前者是 `RunUpdate` 六变体的通用出口，本 trait 是 ask 语义的收窄面（两方法），非 change 来源可由空实现满足。",
+      "$comment": "trait：契约词汇表达不了（生成物只产出 struct / enum），本条目只占导出名；方法与签名由手写代码守。"
+    },
+    "DiffContextPort": {
+      "description": "git diff 变更文件上下文缝（infra 实现；W5——git diff 是进程 spawn，落 infra）。产出为拼接好的上下文文本（porcelain 清单 + diff HEAD 补丁）。",
+      "$comment": "trait：契约词汇表达不了（生成物只产出 struct / enum），本条目只占导出名；方法与签名由手写代码守。"
+    },
+    "IndexEntry": {
+      "type": "object",
+      "description": "`ls-files -s` 解析像（stage 0 = 正常条目；1/2/3 = unmerged 三方）。",
+      "properties": {
+        "mode": {
+          "type": "string",
+          "description": "文件模式（如 `100644`）"
+        },
+        "hash": {
+          "type": "string",
+          "description": "blob sha"
+        },
+        "stage": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255,
+          "description": "stage 号（unmerged 三方为 1/2/3）"
+        },
+        "path": {
+          "type": "string",
+          "description": "路径"
+        }
+      },
+      "required": [
+        "mode",
+        "hash",
+        "stage",
+        "path"
+      ]
+    },
+    "MutationCounts": {
+      "type": "object",
+      "description": "突变归并计数载荷（`MutationMeasured` 计数面的 port 流量像——载荷类型自持， core/orchestration 零 checks 依赖）。",
+      "properties": {
+        "killed": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        },
+        "survived": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        },
+        "timeout": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        },
+        "compile_error": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        },
+        "runtime_error": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        },
+        "ignored": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        },
+        "total": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        }
+      },
+      "required": [
+        "killed",
+        "survived",
+        "timeout",
+        "compile_error",
+        "runtime_error",
+        "ignored",
+        "total"
+      ]
+    },
+    "MutationRunner": {
+      "description": "mutation-test spawn 缝（checks 边界 infra 实现；检查域家族第三成员，W4 红线 与 [`TestExecutionRunner`] 同型——spawn 不进 core）。产出契约同 `ToolStepOutput` 封闭集（`ToolStepOutput::MutationTest`）。**四参显式化**（E3）：`root` = exec root（worktree）、`name` = change 磁盘名（报告目录 `change_test_reports(root, name)` 派生）、`files` = 突变面清单入参、`patch` = `--in-diff` 补丁入参—— 两者同经 vcs 缝（[`ArchiveVcsPort::change_edit_set`] / [`change_edit_patch`]） 取数后由 `steps.rs` 注入，checks-runtime 依赖面零 vcs（清单 / 补丁唯一入口在 vcs 边界）。",
+      "$comment": "trait：契约词汇表达不了（生成物只产出 struct / enum），本条目只占导出名；方法与签名由手写代码守。"
+    },
+    "MutationSkipReason": {
+      "description": "突变跳过因两值（`Option` 缺省 = 已执行；线格式 snake_case 词）： `EmptyDiff` = 突变面为空（diff 空跳过）、`NoExecutor` = 全部 suite 无突变 执行器（框架设计上无执行器，与「工具没装」语义不同）。",
+      "oneOf": [
+        {
+          "const": "EmptyDiff",
+          "description": "突变面为空（编辑集无可突变文件落入任何 suite 桶）"
+        },
+        {
+          "const": "NoExecutor",
+          "description": "全部 suite 无突变执行器（node-test 等）"
+        }
+      ]
+    },
+    "MutationTestConclusion": {
+      "description": "mutation-test 门禁结论三值（`TestExecutionConclusion` 同型；线格式小写词）： `Pass` = 逐 suite 全达标（含跳过面——null 观察期不判 fail）、`Fail` = 全部段 跑完但有 suite 未达标、`Error` = 段中断（段执行 error / harness 崩 / 超时）。",
+      "oneOf": [
+        {
+          "const": "Pass",
+          "description": "逐 suite 全部达标 / 跳过面收口"
+        },
+        {
+          "const": "Fail",
+          "description": "全部段跑完但有 suite 未达标"
+        },
+        {
+          "const": "Error",
+          "description": "段中断（错误摘要随 `feedback_text` 即时反馈，不等汇总）"
+        }
+      ]
+    },
+    "MutationTestOutcome": {
+      "type": "object",
+      "description": "mutation-test 门禁产出载荷（**零 Serialize 不进 IPC**：只在进程内 walker 反馈边②与机械 checklist 消费，MUST NOT 经 bindings / `RunUpdate` 出线—— 全量明细留报告文件）。",
+      "properties": {
+        "conclusion": {
+          "$ref": "#/$defs/MutationTestConclusion",
+          "description": "聚合结论"
+        },
+        "skip": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MutationSkipReason"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "跳过因（`None` = 已执行）"
+        },
+        "score": {
+          "type": "number",
+          "description": "归并块口径得分（skip 时 0.0 占位）"
+        },
+        "threshold": {
+          "type": "number",
+          "description": "归并块口径阈值（首块阈值；skip 时 0.0 占位）"
+        },
+        "counts": {
+          "$ref": "#/$defs/MutationCounts",
+          "description": "归并计数"
+        },
+        "report_paths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "段级 + 归并报告路径清单（POSIX）"
+        },
+        "feedback_text": {
+          "type": "string",
+          "description": "反馈文本（反馈边②报告指引式：结论摘要 + 报告路径清单；pass 恒空串； MUST NOT 内联存活突变体清单——明细由 executor 自行读报告）"
+        },
+        "fault": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RunFault"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "执行面归因（`None` = 结论本身有效；在位时 `conclusion` 不参与门禁分派—— walker 先查 `fault`。mutation 面只产 `Stopped`：段超时仍走 `Interrupted` + `conclusion = Error`，有意不进 fault）"
+        },
+        "exec_id": {
+          "type": "string",
+          "description": "输出记录引用（`ExecOutput::Recorded { exec_id }`；跳过面 / 记录面降级 为空串 = 未记录——与 `TestExecutionOutcome.exec_id` 同口径，报告文件仍为 全量权威）"
+        }
+      },
+      "required": [
+        "conclusion",
+        "score",
+        "threshold",
+        "counts",
+        "report_paths",
+        "feedback_text",
+        "exec_id"
+      ]
+    },
+    "OutputRefSink": {
+      "description": "输出引用上抛回调：脚本步在 `exec_id` 铸造（且 live 记录文件已创建）后立即触发 一次，使运行中的节点即可携 `output_ref` 进入 stdout 面板。 `Clone` 派生 + 手写 `Debug` / `PartialEq` / `Eq`（`Arc<dyn Fn>` 不实现后两者）： `Eq` 语义为**身份比较**（同一底层闭包才相等，沿 [`CancelFlag`] 的「同一底层对象 才相等」先例），故 [`ToolStepRequest`] 的 `derive(PartialEq, Eq)` 保持不变。",
+      "$comment": "新类型包裹（(Arc<dyn Fn(&str) + Send + Sync>)）：契约词汇表达不了透明包裹，形状留白；方法面由手写代码守。"
+    },
+    "RebaseOutcome": {
+      "description": "rebase 结果：冲突语义 = 冲突态保留、不 abort——收口归调用方。",
+      "$comment": "带判别位的载荷联合：本条目只声明变体判别值词表；各变体自有载荷不在契约词汇内，由手写代码与绑定守。",
+      "oneOf": [
+        {
+          "const": "Rebased",
+          "description": "重放完成（分支已立于 onto 之上——等待主仓 ff-only 快进）。"
+        },
+        {
+          "const": "Conflicted",
+          "description": "冲突（unmerged 清单非空；`-z` 归一路径；冲突态保留在 worktree）。"
+        }
+      ]
+    },
+    "RunEventSink": {
+      "description": "run 状态流出口：命令层桥接到 Channel 与 broadcast（walker 只认本缝）。",
+      "$comment": "trait：契约词汇表达不了（生成物只产出 struct / enum），本条目只占导出名；方法与签名由手写代码守。"
+    },
+    "RunFault": {
+      "description": "执行面归因（检查结论**之外**的原因；`None` 侧 = 结论本身有效）。 `Stopped` = 用户停止（cancel 置位 → 进程树击杀 → `Terminal::stopped`）； `Environment(String)` = 环境错误摘要（瞬态锁耗尽 / 超时——相位重试必然再失败， MUST NOT 注回 executor、MUST NOT 升格相位 fail）。 **零 `Serialize`——不出线**：不进 `RunUpdate` / `RunNodeRecord` 载荷、不改 `src/types/generated/bindings.ts`（三 outcome 均只在进程内 walker 消费）。",
+      "$comment": "带判别位的载荷联合：本条目只声明变体判别值词表；各变体自有载荷不在契约词汇内，由手写代码与绑定守。",
+      "oneOf": [
+        {
+          "const": "Stopped",
+          "description": "用户停止（节点 `stopped`、run `stopped`）"
+        },
+        {
+          "const": "Environment",
+          "description": "环境错误摘要（节点 `failed`、run `failed`；不注回 executor）"
+        }
+      ]
+    },
+    "RunHistoryPort": {
+      "description": "run 运行史落库缝（unify-run-state-persistence）：walker 侧两写（起点第 一写 running 行 / 终态出口第二写终态 + 步整包）的唯一通道。sync 签名零 tokio（walker 调用点均在 async 语境但写面同步——store 同步调用惯例）； `Err` 串语义与既有 port 同型（`Display` 记因）。实现驻 `crate::run_history::StoreRunHistory`（组合根装配，core 零 infra 依赖）。",
+      "$comment": "trait：契约词汇表达不了（生成物只产出 struct / enum），本条目只占导出名；方法与签名由手写代码守。"
+    },
+    "StaticCheckOutcome": {
+      "type": "object",
+      "description": "static-check 门禁产出（passed=false 走定向反馈边）。",
+      "properties": {
+        "passed": {
+          "type": "boolean"
+        },
+        "diagnostics": {
+          "type": "string"
+        },
+        "fault": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RunFault"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "执行面归因（`None` = 结论本身有效；在位时 `passed` 不参与门禁分派—— walker 先查 `fault`）"
+        },
+        "output_ref": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "全量输出引用（`ExecOutput::Recorded { exec_id }`；默认 recorded → 恒回填 `Some(exec_id)`，落盘失败降级 `None`——不阻断检查主流程；反馈边仍只消费 `diagnostics`，全量经本引用回查）"
+        },
+        "report_dir": {
+          "type": "string",
+          "description": "报告目录（按槽位经 layout 单点派生，pass / fail / 无配置直过三分支均携 ——baseline Terminal 文案供给面，与 `TestExecutionOutcome.report_dir` 对称）"
+        }
+      },
+      "required": [
+        "passed",
+        "diagnostics",
+        "report_dir"
+      ]
+    },
+    "StaticCheckRunner": {
+      "description": "static-check spawn 缝（infra 实现；W4——static-check 非 agent 会话，独立 port 不并入 [`WorkerAgentPort`]）。产出契约与 [`ToolStepPort`] 同封闭集 （`ToolStepOutput::StaticCheck`）。**磁盘面 port 收 name**（报告目录 `change_reports(root, name, slot)` 为 name 化磁盘面、按槽位派生，infra 侧零 store 依赖）；id → 记录 → name 的解析在 `steps.rs` 消费点（与 [`TestExecutionRunner`] 同式）。`slot` 报告槽位：test 缺省 / baseline 基线 检查——报告锚点与 exec-outputs 记录同锚派生，执行语义零分叉。",
+      "$comment": "trait：契约词汇表达不了（生成物只产出 struct / enum），本条目只占导出名；方法与签名由手写代码守。"
+    },
+    "StatusEntry": {
+      "type": "object",
+      "description": "`status --porcelain -z` 解析像（XY = index / worktree 状态码；untracked 为 \"?\",\"?\"；rename 条目记新路径）。",
+      "properties": {
+        "x": {
+          "type": "string",
+          "description": "index 侧状态码"
+        },
+        "y": {
+          "type": "string",
+          "description": "worktree 侧状态码（' ' = 工作区对 index 干净）"
+        },
+        "path": {
+          "type": "string",
+          "description": "路径（rename / copy 条目记新路径）"
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "path"
+      ]
+    },
+    "TestExecutionConclusion": {
+      "description": "test-execution 门禁结论三值（checks 域聚合 `Conclusion` 的 port 映射像； 线格式小写词，`WorkerRole` 先例同型）。",
+      "oneOf": [
+        {
+          "const": "Pass",
+          "description": "全部 suite 通过且覆盖达阈"
+        },
+        {
+          "const": "Fail",
+          "description": "存在测试失败 / 覆盖或突变未达阈"
+        },
+        {
+          "const": "Error",
+          "description": "存在执行错误（命令非零退出且结果不可解析 / 超时等）"
+        }
+      ]
+    },
+    "TestExecutionOutcome": {
+      "type": "object",
+      "description": "test-execution 门禁产出载荷",
+      "properties": {
+        "conclusion": {
+          "$ref": "#/$defs/TestExecutionConclusion",
+          "description": "聚合结论"
+        },
+        "total": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615,
+          "description": "用例总数"
+        },
+        "passed": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615,
+          "description": "通过数"
+        },
+        "failed": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615,
+          "description": "失败数"
+        },
+        "skipped": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615,
+          "description": "跳过数"
+        },
+        "findings_brief": {
+          "type": "string",
+          "description": "诊断摘要（单条截断 + 至多 10 条，walker `diagnose_brief` 口径）"
+        },
+        "findings_detail": {
+          "type": "string",
+          "description": "修复边明细文本（fail / error 非空、pass 恒空串）"
+        },
+        "report_dir": {
+          "type": "string",
+          "description": "报告目录（change 报告树，全量 findings 所在）"
+        },
+        "exec_id": {
+          "type": "string",
+          "description": "输出记录引用（`ExecOutput::Recorded { exec_id }`，经 `exec::read_exec_output` 回查；与 `report_dir` 同锚同口径，落盘失败空串 = 未记录——`report_dir` 报告仍为全量权威）"
+        },
+        "fault": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RunFault"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "执行面归因（`None` = 结论本身有效；在位时 `conclusion` 不参与门禁分派—— walker 先查 `fault`）"
+        }
+      },
+      "required": [
+        "conclusion",
+        "total",
+        "passed",
+        "failed",
+        "skipped",
+        "findings_brief",
+        "findings_detail",
+        "report_dir",
+        "exec_id"
+      ]
+    },
+    "TestExecutionRunner": {
+      "description": "test-execution spawn 缝（checks 边界 infra 实现；W4 红线与 [`StaticCheckRunner`] 同型——检查域家族第二成员，spawn 不进 core）。产出 契约同 `ToolStepOutput` 封闭集（`ToolStepOutput::TestExecution`）。**磁盘面 port 收 name**（报告目录 `change_reports(root, name, slot)` 为 name 化磁盘面、 按槽位派生，infra 侧零 store 依赖）；id → 记录 → name 的解析在 `steps.rs` 消费点（D7）。`slot` 报告槽位：test 缺省（既有 `reports/test` 语义零改动）/ baseline 基线检查（`reports/baseline` 分树隔离）——复用门按本槽位报告树判定。",
+      "$comment": "trait：契约词汇表达不了（生成物只产出 struct / enum），本条目只占导出名；方法与签名由手写代码守。"
+    },
+    "ToolCommand": {
+      "description": "工具步命令封闭集（相位机四步 + 四检查门禁 + 归档内联三步；写通道唯一—— 相位机载荷直载写面输入类型，进程内直调 `workflow::write`）。各变体定位载荷 为 change **id**（一切寻址以 id 为准；磁盘面 name 由消费点经记录解析）。",
+      "$comment": "带判别位的载荷联合：本条目只声明变体判别值词表；各变体自有载荷不在契约词汇内，由手写代码与绑定守。",
+      "oneOf": [
+        {
+          "const": "PhaseNext",
+          "description": "相位路由（read-only；run_id 为会话窗口标识）"
+        },
+        {
+          "const": "PhaseStart",
+          "description": "开启阶段（attempt 计时）"
+        },
+        {
+          "const": "PhaseLog",
+          "description": "评估落账（桌面代写）"
+        },
+        {
+          "const": "Backtrack",
+          "description": "回溯落账（白名单自决策输出来源随行，写面二次校验兜底）"
+        },
+        {
+          "const": "DecisionLog",
+          "description": "决策会话槽位挂账（该相位最新 eval 条目定点改写，幂等覆写）"
+        },
+        {
+          "const": "StaticCheck",
+          "description": "static-check 门禁（`change_id` 归键：审计行按 change 可枚举；`slot` 报告 槽位——test 缺省 / baseline 基线检查，报告落点经 layout 槽位单点派生）"
+        },
+        {
+          "const": "TestExecution",
+          "description": "test-execution 门禁（确定性测试执行链；id 定位写面与记录，报告目录 派生经记录 name 解析；`slot` 报告槽位——test 缺省 / baseline 基线检查）"
+        },
+        {
+          "const": "MutationTest",
+          "description": "mutation-test 门禁（确定性突变执行链；清单 / 补丁经 vcs 缝取数注入， 报告目录派生经记录 name 解析）"
+        },
+        {
+          "const": "ArchiCheck",
+          "description": "archi-check 门禁（架构漂移判定，三处挂载：initialize 基线 / code-analyze / implement；报告槽位恒 `ReportSlot::Archi` 由 runner 单点取用 ——不设 slot 字段，避免出现恒一值的形参；三处同树落 `reports/archi`。 **零 vcs 触碰、恒全仓口径**：判据面是位置无关的幂等快照，没有模式与变更集）"
+        },
+        {
+          "const": "ArchivePreflight",
+          "description": "归档前置只读载荷（store 读 + vcs 探测；请求 root 恒主 workspace root ——layout 解析与主仓分支探测锚）"
+        },
+        {
+          "const": "ArchiveStage",
+          "description": "归档忽略面搬运（`openspec/changes/*` 由 gitignore 排除时，change 目录 不随合入进入主仓——自执行根复制 active 目录，供 SpecSync 的 delta 读取 与 Seal 的目录改名消费；请求 root 恒主 workspace root，执行根自记录 解析；复制面仍被排除面覆盖，零提交动作）"
+        },
+        {
+          "const": "ArchiveSeal",
+          "description": "归档双写收口（写面 `archive` 单点复用：目录改名 + db 翻转；请求 root 恒主 workspace root）"
+        },
+        {
+          "const": "ApiGenerate",
+          "description": "契约生成步（确定性渲染 + 写盘；`dev-design` 相位在 evaluator 之前机械生成 一轮）。`change_id` 只作同形寻址锚——本臂不读 store、不落审计行。"
+        }
+      ]
+    },
+    "ToolStepOutput": {
+      "description": "工具步产出（封闭集，载荷 = 写面原生类型；PhaseNext 体量最大（白名单 + prompt 双 Vec），Box 收敛变体尺寸差）。`MutationTestOutcome` 载荷携 f64 （score / threshold）——本枚举只派生 `PartialEq`（零 `Eq`）。",
+      "$comment": "带判别位的载荷联合：本条目只声明变体判别值词表；各变体自有载荷不在契约词汇内，由手写代码与绑定守。",
+      "oneOf": [
+        {
+          "const": "PhaseNext"
+        },
+        {
+          "const": "PhaseStart"
+        },
+        {
+          "const": "PhaseLog"
+        },
+        {
+          "const": "Backtrack"
+        },
+        {
+          "const": "DecisionLog"
+        },
+        {
+          "const": "StaticCheck"
+        },
+        {
+          "const": "TestExecution"
+        },
+        {
+          "const": "MutationTest"
+        },
+        {
+          "const": "ArchiCheck"
+        },
+        {
+          "const": "ArchivePreflight"
+        },
+        {
+          "const": "ArchiveStage"
+        },
+        {
+          "const": "ArchiveSeal"
+        },
+        {
+          "const": "ApiGenerate"
+        }
+      ]
+    },
+    "ToolStepPort": {
+      "$comment": "trait：契约词汇表达不了（生成物只产出 struct / enum），本条目只占导出名；方法与签名由手写代码守。"
+    },
+    "ToolStepRequest": {
+      "type": "object",
+      "description": "工具步请求：workspace 根 + 步命令 + 取消信号 + 输出引用上抛回调。",
+      "properties": {
+        "root": {
+          "type": "string",
+          "description": "workspace 根（写面 layout 解析与 spawn cwd）"
+        },
+        "command": {
+          "$ref": "#/$defs/ToolCommand"
+        },
+        "cancel": {
+          "description": "取消信号（run 级进程面标志；walker `run_tool` 单点从 `guard.cancel_flag()` 取值填充，各步函数不各自取值。缺省 `CancelFlag::never()` = 永不取消—— 非取消路径行为零变化）。`Eq` 语义为**身份比较**（同一底层原子才相等）， 故本载荷 derive 保持不变。 —— 形状留白（`CancelFlag`）"
+        },
+        "on_output_ref": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OutputRefSink"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "输出引用上抛回调（缺省 `None` = 老行为：running 拍不带输出引用，终态拍按 产出回填）。在位时 runner 须在 live 记录文件**已创建之后**调用一次。"
+        }
+      },
+      "required": [
+        "root",
+        "command",
+        "cancel"
+      ]
+    },
+    "WorkerAgentPort": {
+      "description": "WorkerAgent 会话执行契约（假引擎缝）：infra 内核适配实现，测试以预录 事件序列的假引擎直驱 walker。",
+      "$comment": "trait：契约词汇表达不了（生成物只产出 struct / enum），本条目只占导出名；方法与签名由手写代码守。"
+    },
+    "WorkerRole": {
+      "description": "WorkerAgent 角色（source_ref 定式的第三段；D3）。归档相位的两 agent 步各 占一词（`spec_sync` / `resolve_conflicts`）——同 phase 同 attempt 内 source_ref 唯一，不撞号。",
+      "oneOf": [
+        {
+          "const": "Executor"
+        },
+        {
+          "const": "Evaluator"
+        },
+        {
+          "const": "Decision"
+        },
+        {
+          "const": "SpecSync",
+          "description": "归档 delta specs 同步会话（SpecSync 步）"
+        },
+        {
+          "const": "ResolveConflicts",
+          "description": "归档合入冲突解算会话（ResolveConflicts 步）"
+        }
+      ]
+    },
+    "WorkerTurnOutcome": {
+      "type": "object",
+      "description": "WorkerAgent 会话产出：密封事件全集（提取器输入）+ 终态 + 最终消息载体 所属会话 id + 收口载荷（`finish_step` 的工具协议产物；缺席 = 本步未收口）。",
+      "properties": {
+        "session_id": {
+          "type": "string"
+        },
+        "status": {
+          "description": "形状留白（`AgentRunStatus`）"
+        },
+        "final_message": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "transcript": {
+          "type": "array",
+          "items": {
+            "description": "任意 JSON 值（不透明）。"
+          }
+        },
+        "finalized": {
+          "anyOf": [
+            {
+              "$ref": "./Finish.schema.json#/$defs/FinishPayload"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "收口载荷（转录末条 `SystemNotice{finish_step}` 反序列化；缺失 / 损坏即 `None`——提取单点在 [`crate::transcript::finish_payload`]）"
+        }
+      },
+      "required": [
+        "session_id",
+        "status",
+        "transcript"
+      ]
+    },
+    "WorkerTurnRequest": {
+      "type": "object",
+      "description": "WorkerAgent 会话执行请求：一轮新会话（walker 恒 New——每步每会话独立， static-check 反馈边经 `continue_session` 同会话续注）。",
+      "properties": {
+        "root": {
+          "type": "string",
+          "description": "workspace 根（会话 cwd）"
+        },
+        "prompt": {
+          "type": "string",
+          "description": "组装好的轮 prompt"
+        },
+        "provenance": {
+          "description": "来源归属（source 恒 \"change\"，source_ref = change id / 相位 / 角色 / attempt 四段） —— 形状留白（`SessionProvenance`）"
+        },
+        "permission": {
+          "description": "permission 档（run 恒 bypassPermissions） —— 形状留白（`AgentPermissionMode`）"
+        },
+        "model_level": {
+          "description": "模型等级 —— 形状留白（`ModelLevel`）"
+        },
+        "continue_session": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "同会话续注（static-check 定向反馈边注入同一 executor 会话）"
+        },
+        "agent": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "agent 实例 id（None 走默认解析）"
+        },
+        "role": {
+          "$ref": "#/$defs/WorkerRole",
+          "description": "角色（provenance sourceRef 组装面）"
+        }
+      },
+      "required": [
+        "root",
+        "prompt",
+        "provenance",
+        "permission",
+        "model_level",
+        "role"
+      ]
+    },
+    "WorkflowSnapshotPort": {
+      "description": "只读快照契约：`ChangeDetail` 只读装配（决策输入与前置校验的输入面；读、 写是两个关注点——写触点唯一经 `workflow::write` 写面）。第二参为 change **id**（经 queries id 寻址）。",
+      "$comment": "trait：契约词汇表达不了（生成物只产出 struct / enum），本条目只占导出名；方法与签名由手写代码守。"
+    },
+    "WorktreeSnapshot": {
+      "type": "object",
+      "description": "worktree 工作区快照（合入冲突后验的 A/B 对比基面，锚 = worktree）：A = 冲突 即时、B = 解冲突收口前各取一次，由归档链纯函数逐字对比。",
+      "properties": {
+        "head": {
+          "type": "string",
+          "description": "HEAD（A 时点 = 重放停止时的 HEAD——rebase 半程不前移分支引用）。"
+        },
+        "rebase_head": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "rebase 目标分支或commit"
+        },
+        "status": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/StatusEntry"
+          },
+          "description": "porcelain 状态条目（`-z` 归一）。"
+        },
+        "index": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/IndexEntry"
+          },
+          "description": "索引条目（`ls-files -s -z` 归一）。"
+        }
+      },
+      "required": [
+        "head",
+        "status",
+        "index"
+      ]
+    }
+  },
+  "properties": {
+    "ArchiCheckOutcome": {
+      "$ref": "#/$defs/ArchiCheckOutcome"
+    },
+    "ArchiCheckRunner": {
+      "$ref": "#/$defs/ArchiCheckRunner"
+    },
+    "ArchiveVcsPort": {
+      "$ref": "#/$defs/ArchiveVcsPort"
+    },
+    "ArtifactGenerateOutcome": {
+      "$ref": "#/$defs/ArtifactGenerateOutcome"
+    },
+    "ArtifactGenerateRunner": {
+      "$ref": "#/$defs/ArtifactGenerateRunner"
+    },
+    "AskPort": {
+      "$ref": "#/$defs/AskPort"
+    },
+    "IndexEntry": {
+      "$ref": "#/$defs/IndexEntry"
+    },
+    "MutationCounts": {
+      "$ref": "#/$defs/MutationCounts"
+    },
+    "MutationRunner": {
+      "$ref": "#/$defs/MutationRunner"
+    },
+    "MutationSkipReason": {
+      "$ref": "#/$defs/MutationSkipReason"
+    },
+    "MutationTestConclusion": {
+      "$ref": "#/$defs/MutationTestConclusion"
+    },
+    "MutationTestOutcome": {
+      "$ref": "#/$defs/MutationTestOutcome"
+    },
+    "OutputRefSink": {
+      "$ref": "#/$defs/OutputRefSink"
+    },
+    "RebaseOutcome": {
+      "$ref": "#/$defs/RebaseOutcome"
+    },
+    "RunEventSink": {
+      "$ref": "#/$defs/RunEventSink"
+    },
+    "RunFault": {
+      "$ref": "#/$defs/RunFault"
+    },
+    "RunHistoryPort": {
+      "$ref": "#/$defs/RunHistoryPort"
+    },
+    "StaticCheckOutcome": {
+      "$ref": "#/$defs/StaticCheckOutcome"
+    },
+    "StaticCheckRunner": {
+      "$ref": "#/$defs/StaticCheckRunner"
+    },
+    "StatusEntry": {
+      "$ref": "#/$defs/StatusEntry"
+    },
+    "TestExecutionConclusion": {
+      "$ref": "#/$defs/TestExecutionConclusion"
+    },
+    "TestExecutionOutcome": {
+      "$ref": "#/$defs/TestExecutionOutcome"
+    },
+    "TestExecutionRunner": {
+      "$ref": "#/$defs/TestExecutionRunner"
+    },
+    "ToolStepOutput": {
+      "$ref": "#/$defs/ToolStepOutput"
+    },
+    "ToolStepPort": {
+      "$ref": "#/$defs/ToolStepPort"
+    },
+    "WorkerAgentPort": {
+      "$ref": "#/$defs/WorkerAgentPort"
+    },
+    "WorkerTurnOutcome": {
+      "$ref": "#/$defs/WorkerTurnOutcome"
+    },
+    "WorkerTurnRequest": {
+      "$ref": "#/$defs/WorkerTurnRequest"
+    },
+    "WorkflowSnapshotPort": {
+      "$ref": "#/$defs/WorkflowSnapshotPort"
+    },
+    "WorktreeSnapshot": {
+      "$ref": "#/$defs/WorktreeSnapshot"
+    },
+    "DiffContextPort": {
+      "$ref": "#/$defs/DiffContextPort"
+    },
+    "ToolCommand": {
+      "$ref": "#/$defs/ToolCommand"
+    },
+    "ToolStepRequest": {
+      "$ref": "#/$defs/ToolStepRequest"
+    },
+    "WorkerRole": {
+      "$ref": "#/$defs/WorkerRole"
+    }
+  }
+}

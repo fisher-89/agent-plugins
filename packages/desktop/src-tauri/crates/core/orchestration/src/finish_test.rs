@@ -2,9 +2,9 @@ use agent::FinishSpec;
 use workflow::model::Verdict;
 use workflow::write::{backtrack_options, phase_table};
 
-use crate::decision::{ensure_backtrack_allowed, DecisionAction};
 use crate::finish::{description, parameters, validate, FinishPayload, TOOL_NAME};
-use crate::verdict::{EvaluatorChecklist, MAX_REPORT_CHARS};
+use crate::protocol::decision::{ensure_backtrack_allowed, DecisionAction};
+use crate::protocol::verdict::{EvaluatorChecklist, MAX_REPORT_CHARS};
 
 // ---------------------------------------------------------------------------
 // 装置：8 份 evaluator 语料自相位表取得（编译期内嵌，零 fs::read）

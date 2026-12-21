@@ -4000,9 +4000,9 @@ async fn 两trait末位形参跨复用同一实例() {
 /// `Some(Decision(..))` / `None` 均为合法构造，读回逐字段相等。
 #[test]
 fn worker_turn_outcome的finalized字段三形态() {
-    use crate::decision::DecisionAction;
     use crate::finish::{FinishPayload, TOOL_NAME};
-    use crate::verdict::EvaluatorChecklist;
+    use crate::protocol::decision::DecisionAction;
+    use crate::protocol::verdict::EvaluatorChecklist;
 
     assert_eq!(TOOL_NAME, "finish_step", "收口工具名单点");
 
@@ -4046,7 +4046,7 @@ fn worker_turn_outcome的finalized字段三形态() {
 #[test]
 fn finalized与final_message互不推导两组合() {
     use crate::finish::{FinishPayload, TOOL_NAME};
-    use crate::verdict::EvaluatorChecklist;
+    use crate::protocol::verdict::EvaluatorChecklist;
 
     // 组合一：有末条文本、无收口载荷
     let text_only = WorkerTurnOutcome {
@@ -4088,7 +4088,7 @@ fn finalized两臂穷尽且port零panic升级() {
             FinishPayload::Decision(_) => "decision",
         }
     }
-    let checklist = crate::verdict::EvaluatorChecklist {
+    let checklist = crate::protocol::verdict::EvaluatorChecklist {
         verdict: workflow::model::Verdict::Pass,
         report: String::new(),
         checklist: Vec::new(),

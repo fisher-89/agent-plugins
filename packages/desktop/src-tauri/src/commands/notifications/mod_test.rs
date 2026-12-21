@@ -751,7 +751,7 @@ fn record与list与count共用同一过滤口径() {
 // 三面各一行转发——接住 core 与 store 之间的最后一跳）
 // ---------------------------------------------------------------------------
 
-use orchestration::notify::{NotifyContext, RunNotifier};
+use orchestration::control::notify::{NotifyContext, RunNotifier};
 
 use super::NotificationBridge;
 

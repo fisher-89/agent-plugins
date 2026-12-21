@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use notification::{Notification, NotificationKind, NotificationLevel};
 use workflow::write::phase_table;
 
-use crate::notify::{deliver, project, NotifyContext, RunNotifier};
+use crate::control::notify::{deliver, project, NotifyContext, RunNotifier};
 use crate::state::{
     AskPayload, ChangeRunStatus, ChangeStepEdge, ChangeStepKind, ChangeStepState, ChangeStepStatus,
     EdgeKind, NodeKey, RunUpdate,

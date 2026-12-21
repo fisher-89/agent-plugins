@@ -49,9 +49,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use foundation::layout::resolve;
-use orchestration::{
-    finish_command, ChangeRunStatus, ChangeStepEdge, ChangeStepKind, ChangeStepState,
-    ChangeStepStatus, EdgeKind, NodeKey, RunRequest,
+use orchestration::run::run_history::finish_command;
+use orchestration::state::{
+    ChangeRunStatus, ChangeStepEdge, ChangeStepKind, ChangeStepState, ChangeStepStatus, EdgeKind,
+    NodeKey, RunRequest,
 };
 use store::Store;
 use workflow::model::{ChecklistItem, Verdict};

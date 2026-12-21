@@ -1,0 +1,137 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "Backend.Core.Orchestration.Run.schema.json",
+  "title": "Backend.Core.Orchestration.Run",
+  "$comment": "本文件是手写接口真相（不是生成物）：`Backend.Core.Orchestration.Run` 子元素的导出名 / 签名 / 类型形状只写在这里；`$defs` 覆盖本元素代码的 external 导出集，`properties` 即公共导出面（跨元素关系名按它判）。改完用 `archi_check` 自查。",
+  "$defs": {
+    "StoreRunHistory": {
+      "description": "[`RunHistoryPort`] 的 store 适配器（组合根装配）：写面校验与落库全归 `workflow::write` 单点（run_start / run_finish），本适配器零业务逻辑。",
+      "$comment": "状态私有（字段不进契约）；构造与方法面由手写代码守。"
+    },
+    "StoreSnapshot": {
+      "type": "object",
+      "description": "db 快照源：绑定 workspace 根与 store 缝（组合根装配）。",
+      "properties": {
+        "root": {
+          "type": "string",
+          "description": "绑定的 workspace 根"
+        }
+      },
+      "required": [
+        "root"
+      ]
+    }
+  },
+  "properties": {
+    "StoreRunHistory": {
+      "$ref": "#/$defs/StoreRunHistory"
+    },
+    "StoreSnapshot": {
+      "$ref": "#/$defs/StoreSnapshot"
+    },
+    "walk_run": {
+      "x-function": {
+        "owner": "walker",
+        "async": true,
+        "description": "相位循环主入口：起点第一写（running 行，失败 fail-fast 收口）→ 计划步循环（emit 节点 + 边经 control 累积、Notice 广播）→ 终态出口单点第二写（节点整包 + 边整包 → 运行史组装 → best-effort 落包）→ 终态收口。返回值与广播终态同值；四个执行缝与快照 / 运行史 / 注册表 / 控制柄由组合根注入。",
+        "params": [
+          {
+            "name": "worker",
+            "schema": {
+              "$ref": "./Port.schema.json#/$defs/WorkerAgentPort",
+              "x-common": {
+                "note": "真身是 `Arc<dyn WorkerAgentPort>`：契约词汇没有 trait 对象位，按端口类型写出"
+              }
+            }
+          },
+          {
+            "name": "tools",
+            "schema": {
+              "$ref": "./Port.schema.json#/$defs/ToolStepPort",
+              "x-common": {
+                "note": "真身是 `Arc<dyn ToolStepPort>`：契约词汇没有 trait 对象位，按端口类型写出"
+              }
+            }
+          },
+          {
+            "name": "vcs",
+            "schema": {
+              "$ref": "./Port.schema.json#/$defs/ArchiveVcsPort",
+              "x-common": {
+                "note": "真身是 `Arc<dyn ArchiveVcsPort>`：契约词汇没有 trait 对象位，按端口类型写出"
+              }
+            }
+          },
+          {
+            "name": "snapshot",
+            "schema": {
+              "$ref": "./Port.schema.json#/$defs/WorkflowSnapshotPort",
+              "x-common": {
+                "note": "真身是 `Arc<dyn WorkflowSnapshotPort>`：契约词汇没有 trait 对象位，按端口类型写出"
+              }
+            }
+          },
+          {
+            "name": "history",
+            "schema": {
+              "$ref": "./Port.schema.json#/$defs/RunHistoryPort",
+              "x-common": {
+                "note": "真身是 `Arc<dyn RunHistoryPort>`：契约词汇没有 trait 对象位，按端口类型写出"
+              }
+            }
+          },
+          {
+            "name": "control",
+            "schema": {
+              "$ref": "./Control.schema.json#/$defs/ChangeFlowControl",
+              "x-common": {
+                "note": "真身是 `Arc<ChangeFlowControl>`"
+              }
+            }
+          },
+          {
+            "name": "guard",
+            "schema": {
+              "$ref": "./Control.schema.json#/$defs/RunGuard"
+            }
+          },
+          {
+            "name": "request",
+            "schema": {
+              "$ref": "./State.schema.json#/$defs/RunRequest"
+            }
+          },
+          {
+            "name": "notifier",
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "./Control.schema.json#/$defs/RunNotifier"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "x-common": {
+                "note": "真身是 `Option<Arc<dyn RunNotifier>>`"
+              }
+            }
+          }
+        ],
+        "returns": {
+          "$ref": "./State.schema.json#/$defs/ChangeRunStatus"
+        }
+      }
+    },
+    "new_run_id": {
+      "x-function": {
+        "owner": "walker",
+        "description": "铸造一次运行的串链标识（`run-<毫秒时戳>`）：每发起一次取一个，运行史的节点行与边行按它归组。它只用于串链与展示，不是身份锚——一切寻址恒用 change id；同一毫秒内的两次发起会得到同一串，故任何消费方 MUST NOT 假设它全局唯一，也不得用它去查别的 change。",
+        "params": [],
+        "returns": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

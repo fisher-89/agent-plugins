@@ -13,8 +13,8 @@ use std::sync::{Arc, Mutex};
 use agent::AskRegistry;
 use notification::Notification;
 
+use crate::control::notify::{NotifyContext, RunNotifier};
 use crate::control::ChangeFlowControl;
-use crate::notify::{NotifyContext, RunNotifier};
 use crate::state::{
     AskPayload, ChangeRunStatus, ChangeStepKind, ChangeStepState, ChangeStepStatus, RunNotice,
     RunUpdate,
@@ -2328,7 +2328,7 @@ async fn finish除名后flag仍可由runner侧置位() {
 /// MUST NOT 被改写成否定列表（`!matches!` / `_ =>`）。
 #[test]
 fn archi_check非会话步() {
-    let source = include_str!("control.rs");
+    let source = include_str!("mod.rs");
     let start = source
         .find("fn is_session_step(")
         .expect("is_session_step 定义在职");
@@ -3183,7 +3183,7 @@ async fn 除名后answer_err且resolve_ask静默() {
 #[test]
 fn control_rs退役面零残留且既有五标识符在位() {
     let own = std::fs::read_to_string(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/control.rs"),
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/control/mod.rs"),
     )
     .expect("读取 control.rs");
     let code_only = own

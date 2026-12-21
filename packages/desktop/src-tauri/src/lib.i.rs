@@ -124,7 +124,7 @@ pub struct FileSlice {
 #[serde(rename_all = "camelCase")]
 pub struct NotificationBus;
 
-/// 事件轨出口适配器：编排侧 `RunGuard` 只认 `orchestration::notify::RunNotifier`（core 不认渠道），壳在此提供实现——一条通知的落库与广播都经 `NotificationBus` 扇出，`retire` 转发死未读清理。
+/// 事件轨出口适配器：编排侧 `RunGuard` 只认 `orchestration::control::notify::RunNotifier`（core 不认渠道），壳在此提供实现——一条通知的落库与广播都经 `NotificationBus` 扇出，`retire` 转发死未读清理。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct NotificationBridge;

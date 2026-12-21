@@ -330,7 +330,7 @@ fn finish_payload的decision形态命中() {
     };
     assert_eq!(
         action,
-        crate::decision::DecisionAction::Stop {
+        crate::protocol::decision::DecisionAction::Stop {
             reason: "受控终止".to_owned(),
         },
         "decision 载荷逐字段承接"

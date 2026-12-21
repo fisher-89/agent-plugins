@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "Backend.Core.Orchestration.Steps.schema.json",
+  "title": "Backend.Core.Orchestration.Steps",
+  "$comment": "本文件是手写接口真相（不是生成物）：`Backend.Core.Orchestration.Steps` 子元素的导出名 / 签名 / 类型形状只写在这里；`$defs` 覆盖本元素代码的 external 导出集，`properties` 即公共导出面（跨元素关系名按它判）。改完用 `archi_check` 自查。",
+  "$defs": {
+    "LocalToolSteps": {
+      "description": "进程内工具步骤",
+      "$comment": "状态私有（字段不进契约）；构造与方法面由手写代码守。"
+    }
+  },
+  "properties": {
+    "LocalToolSteps": {
+      "$ref": "#/$defs/LocalToolSteps"
+    },
+    "change_branch": {
+      "x-function": {
+        "owner": "steps",
+        "description": "归档分支名单点：`branch = change/<name>`（name 恒自记录供给）。",
+        "params": [
+          {
+            "name": "name",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "returns": {
+          "type": "string"
+        }
+      }
+    },
+    "check_rebase_halfway": {
+      "x-function": {
+        "owner": "steps",
+        "description": "rebase 半程检出：`worktree_snapshot` 的 `rebase_head` 在场即上一次归档失败留下的 rebase 中间态 → Err 挡回重跑；探测自身失败亦 Err（fail-closed）。前置：调用方须先确认 worktree 目录在场。",
+        "params": [
+          {
+            "name": "vcs",
+            "schema": {
+              "$ref": "./Port.schema.json#/$defs/ArchiveVcsPort"
+            }
+          },
+          {
+            "name": "worktree",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "returns": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    "clip_reason": {
+      "x-function": {
+        "owner": "steps",
+        "description": "归档失败文案按字符上限截断（超限即截至上限，尾部以 `…` 留痕）。",
+        "params": [
+          {
+            "name": "message",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "returns": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

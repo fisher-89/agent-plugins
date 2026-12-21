@@ -431,20 +431,19 @@ fn ask_rs全文零finish字样() {
 }
 
 // ---------------------------------------------------------------------------
-// 正向：crate 根出口面（`lib.rs`：`pub mod ask;` + `pub use ask::{AskQuestion, TOOL_NAME}`）
+// 正向：ask 模块出口面（`crate::ask`）
 // ---------------------------------------------------------------------------
 
 #[test]
-fn crate根出口面可达且与ask模块路径同源() {
-    // `lib.rs` 的 `pub use ask::{AskQuestion, TOOL_NAME}` 两名经 crate 根可达；
-    // `description` / `parameters` / `validate` 三面与并行收口模块同名，库注释
-    // 明示「不进根再导出」，消费方经 `ask::` 模块路径引用（下方同源断言覆盖
-    // 该设计：模块路径调用是真值面）。
-    assert_eq!(crate::TOOL_NAME, "ask_user_question", "根路径工具名可达");
+fn ask模块出口面可达且符号同源() {
+    // 工具名常量经模块路径可达；`description` / `parameters` / `validate` 三面与
+    // 并行收口模块同名，消费方经 `ask::` 模块路径引用（下方同源断言覆盖该设计：
+    // 模块路径调用是真值面）。
+    assert_eq!(ask::TOOL_NAME, "ask_user_question", "模块路径工具名可达");
     assert_eq!(
-        crate::TOOL_NAME,
         ask::TOOL_NAME,
-        "根路径与模块路径同一常量（再导出不是第二份定义）"
+        TOOL_NAME,
+        "模块路径与引入名同一常量（零第二份定义）"
     );
 
     // 模块路径三函数同源可调用：连调两次结果相等（纯静态 / 纯函数，零动态段）
@@ -464,23 +463,23 @@ fn crate根出口面可达且与ask模块路径同源() {
         "模块路径 validate 确定"
     );
 
-    // 类型可达且可构造：根路径与模块路径为同一类型（赋值即证）
-    let root_shape: crate::AskQuestion = AskQuestion {
+    // 类型可达且可构造
+    let shape: AskQuestion = AskQuestion {
         name: "n".to_owned(),
         question: "q".to_owned(),
         options: vec!["a".to_owned()],
     };
-    let module_shape: ask::AskQuestion = root_shape.clone();
-    assert_eq!(root_shape, module_shape, "字段可读且相等");
+    let module_shape: ask::AskQuestion = shape.clone();
+    assert_eq!(shape, module_shape, "字段可读且相等");
 
-    // `AskPort` 与既有 port 出口并存（新增一行 `pub use` 不遮蔽既有名）
+    // `AskPort` 与既有 port 出口并存（同一契约面两名字不遮蔽）
     fn assert_send_sync<T: Send + Sync + ?Sized>() {}
-    assert_send_sync::<dyn crate::AskPort>();
+    assert_send_sync::<dyn crate::port::AskPort>();
 }
 
 #[test]
-fn crate根既有再导出面零改动且ask_question与ask_payload不冲突() {
-    use crate::{
+fn 既有出口面零改动且ask_question与ask_payload不冲突() {
+    use crate::state::{
         ChangeRunStatus, ChangeStepEdge, ChangeStepKind, ChangeStepState, ChangeStepStatus,
         EdgeKind, NodeKey, RunNotice, RunUpdate,
     };
@@ -536,7 +535,7 @@ fn crate根既有再导出面零改动且ask_question与ask_payload不冲突() {
         (
             "ask",
             RunUpdate::Ask {
-                ask: crate::AskPayload {
+                ask: crate::state::AskPayload {
                     question: "q".to_owned(),
                     options: vec!["a".to_owned()],
                     tool_call_id: None,
@@ -590,12 +589,13 @@ fn crate根既有再导出面零改动且ask_question与ask_payload不冲突() {
     );
 
     // 既有再导出名仍指向原定义
-    let _ = crate::FinishPayload::Decision(crate::DecisionAction::Stop {
-        reason: "r".to_owned(),
-    });
+    let _ =
+        crate::finish::FinishPayload::Decision(crate::protocol::decision::DecisionAction::Stop {
+            reason: "r".to_owned(),
+        });
     let _control =
-        crate::ChangeFlowControl::new(std::sync::Arc::new(agent::AskRegistry::default()));
-    let _snapshot_word: Option<crate::StoreSnapshot> = None;
+        crate::control::ChangeFlowControl::new(std::sync::Arc::new(agent::AskRegistry::default()));
+    let _snapshot_word: Option<crate::run::snapshot::StoreSnapshot> = None;
 
     // `AskQuestion`（ask 模块）与 `AskPayload`（state 模块）两名字不冲突
     let question_word: AskQuestion = AskQuestion {
@@ -603,7 +603,7 @@ fn crate根既有再导出面零改动且ask_question与ask_payload不冲突() {
         question: "q".to_owned(),
         options: Vec::new(),
     };
-    let payload_word = crate::AskPayload {
+    let payload_word = crate::state::AskPayload {
         question: question_word.question.clone(),
         options: question_word.options.clone(),
         tool_call_id: None,

@@ -1907,7 +1907,7 @@ fn 统一查询装配_runs全史与active_run活面与终态退场() {
     assert_eq!(active.run_id, "run-3");
     assert_eq!(
         active.status,
-        orchestration::ChangeRunStatus::WaitingAsk,
+        orchestration::state::ChangeRunStatus::WaitingAsk,
         "六值状态机（waitingAsk 停等面）"
     );
     assert_eq!(active.phase.as_deref(), Some("implement"));
@@ -1947,7 +1947,7 @@ fn 统一查询装配_runs全史与active_run活面与终态退场() {
     );
 
     // 终态收口后：注册表除名 → activeRun 退 null、runs 尾行（run-3 起始行）可达
-    guard.finish(orchestration::ChangeRunStatus::Completed, None);
+    guard.finish(orchestration::state::ChangeRunStatus::Completed, None);
     let closed = get_change_detail(
         state.clone(),
         control.clone(),
@@ -2238,7 +2238,7 @@ fn 统一查询装配_运行中run多边活面() {
     );
 
     // 终态收口：注册表除名 → activeRun 退 null（活面边表随快照退场）
-    guard.finish(orchestration::ChangeRunStatus::Completed, None);
+    guard.finish(orchestration::state::ChangeRunStatus::Completed, None);
     let closed = get_change_detail(
         state.clone(),
         control.clone(),
@@ -2312,7 +2312,7 @@ fn 统一查询装配_waitingconfirm停等形态() {
     let active = unified.active_run.as_ref().expect("停等中 activeRun 在场");
     assert_eq!(
         active.status,
-        orchestration::ChangeRunStatus::WaitingConfirm,
+        orchestration::state::ChangeRunStatus::WaitingConfirm,
         "六值状态机（waitingConfirm 停等面）"
     );
     assert_eq!(
@@ -2386,7 +2386,7 @@ fn 统一查询装配_active_run_archive面两态出线() {
     );
 
     // ② 归档前停等：前置只读载荷随行出线（完成度 / delta specs / 合入目标）
-    let payload = orchestration::ArchivePreflight {
+    let payload = orchestration::state::ArchivePreflight {
         name: "archive-change".to_owned(),
         completed: false,
         incomplete_phases: vec!["implement".to_owned()],
@@ -2413,7 +2413,7 @@ fn 统一查询装配_active_run_archive面两态出线() {
     let active = unified.active_run.as_ref().expect("停等中 activeRun 在场");
     assert_eq!(
         active.status,
-        orchestration::ChangeRunStatus::WaitingConfirm
+        orchestration::state::ChangeRunStatus::WaitingConfirm
     );
     assert_eq!(active.phase.as_deref(), Some("archive"));
     assert_eq!(
@@ -2454,7 +2454,7 @@ fn 统一查询装配_active_run_archive面两态出线() {
         active.archive.is_none(),
         "非归档停等点 archive 槽 null（不残留上一次载荷）"
     );
-    guard.finish(orchestration::ChangeRunStatus::Completed, None);
+    guard.finish(orchestration::state::ChangeRunStatus::Completed, None);
     let closed = get_change_detail(
         state.clone(),
         control.clone(),
@@ -2517,7 +2517,10 @@ fn 统一查询装配_active_run既有字段回归() {
         .as_ref()
         .expect("ask 停等中 activeRun 在场");
     assert_eq!(active.run_id, "run-6");
-    assert_eq!(active.status, orchestration::ChangeRunStatus::WaitingAsk);
+    assert_eq!(
+        active.status,
+        orchestration::state::ChangeRunStatus::WaitingAsk
+    );
     assert_eq!(
         active.ask.as_ref().map(|ask| ask.question.as_str()),
         Some("越权回溯是否放行?"),
@@ -2612,7 +2615,7 @@ async fn answer后统一视图活面回运行态() {
     let active = unified.active_run.as_ref().expect("应答后 run 仍运行中");
     assert_eq!(
         active.status,
-        orchestration::ChangeRunStatus::Running,
+        orchestration::state::ChangeRunStatus::Running,
         "状态回运行态（不再常挂 waitingAsk）"
     );
     assert!(active.ask.is_none(), "ask 槽清空（中断卡片消失判据）");

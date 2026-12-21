@@ -12,10 +12,9 @@ use workflow::write::{
     INITIALIZE_PHASE_ID,
 };
 
+use crate::control::notify::RunNotifier;
 use crate::control::{emit_node, now_millis, ChangeFlowControl, RunGuard, StepSettle};
-use crate::decision::{ensure_backtrack_allowed, CandidateReport, DecisionAction, DecisionInput};
 use crate::finish::FinishPayload;
-use crate::notify::RunNotifier;
 use crate::port::{
     ArchiCheckOutcome, ArchiveVcsPort, ArtifactGenerateOutcome, MutationSkipReason,
     MutationTestConclusion, MutationTestOutcome, OutputRefSink, RebaseOutcome, RunFault,
@@ -23,14 +22,20 @@ use crate::port::{
     ToolStepOutput, ToolStepPort, WorkerAgentPort, WorkerRole, WorkerTurnOutcome,
     WorkerTurnRequest, WorkflowSnapshotPort, WorktreeSnapshot,
 };
-use crate::prompt::{decision_prompt, evaluator_prompt, merge_conflict_prompt, spec_sync_prompt};
-use crate::run_history;
+use crate::protocol::decision::{
+    ensure_backtrack_allowed, CandidateReport, DecisionAction, DecisionInput,
+};
+use crate::protocol::prompt::{
+    decision_prompt, evaluator_prompt, merge_conflict_prompt, spec_sync_prompt,
+};
+use crate::protocol::verdict::{EvaluatorChecklist, MAX_REPORT_CHARS};
+use crate::run::run_history;
 use crate::state::{
-    ArchivePreflight, ChangeRunStatus, ChangeStepEdge, ChangeStepKind, EdgeKind, NodeKey, RunUpdate,
+    ArchivePreflight, ChangeRunStatus, ChangeStepEdge, ChangeStepKind, EdgeKind, NodeKey,
+    RunRequest, RunUpdate,
 };
 use crate::steps::{change_branch, check_rebase_halfway, clip_reason};
 use crate::transcript::failure_reason;
-use crate::verdict::{EvaluatorChecklist, MAX_REPORT_CHARS};
 
 /// 会话 provenance 来源（sourceRef = change id / 相位 / 角色 / attempt 四段——
 /// 身份段恒 change id）。
@@ -94,33 +99,6 @@ const TXT_REBASE_CONTINUE_GUIDE: &str = "worktree 处于 rebase 态：可手动 
      （重试前半截态须人工清）";
 /// Rebase 段冲突交据（冲突清单非空时交 ResolveConflicts 步条件解算）。
 const TXT_REBASE_CONFLICTED: &str = "冲突待解算";
-
-/// run 发起入参：workspace 根（exec root —— 会话 cwd / 检查域执行目录）+ 主
-/// workspace root（归档相位的主仓锚：layout 解析 / 归档双写 / 落盘提交）+ change
-/// id + 会话窗口标识（`new_run_id` 铸造，每 run 一个）+ 发起时刻（命令层铸造，
-/// 与 `begin_run` 同值入 RunEntry——运行史 started_at 与统一视图 startedAt 的
-/// 同源锚）+ 「按指定 phase 停止」停止点（stop-before-phase）。
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RunRequest {
-    pub root: String,
-    /// 主 workspace root（双 root 拆分：`root` 为 worktree exec root 时本字段
-    /// 恒主仓；归档步的 git / layout 锚）
-    pub main_root: String,
-    /// worktree 落位目录（**host**，`None` = legacy 主 root change）。git 步与
-    /// 回收的唯一锚——MUST NOT 从 `root`（执行根）反推：子目录 workspace 下两者
-    /// 恒不等，拿执行根喂 `restore_baseline` / `worktree_snapshot` 会得到「命令
-    /// 都成功但域外改动被丢 / 索引缩域」的半域失败形态
-    pub worktree: Option<String>,
-    /// change 身份锚（uuid 形态；一切寻址入参）
-    pub change_id: String,
-    pub run_id: String,
-    pub auto_next_phase: bool,
-    /// 停止点相位名（`Some(phase)` = 进入该相位前必停等确认一次，无论 auto 与
-    /// 否；命令层固定 `Some("archive")`——归档为独立手动执行门）
-    pub stop_before: Option<String>,
-    /// 发起时刻（UTC unix 毫秒；run 运行史 started_at 落库与快照投影同源）
-    pub started_at: i64,
-}
 
 /// 铸造 `run-<millis>` 会话窗口标识（每 run 发起一个；时钟早于 epoch 取 0，
 /// 不 panic）。

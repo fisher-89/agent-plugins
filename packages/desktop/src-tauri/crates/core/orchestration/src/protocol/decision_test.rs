@@ -9,7 +9,7 @@
 use workflow::model::Verdict;
 use workflow::write::{BacktrackOption, BacktrackWindowEntry};
 
-use crate::decision::{
+use crate::protocol::decision::{
     ensure_backtrack_allowed, validate_decision, CandidateReport, DecisionAction, DecisionInput,
     MAX_REASON_CHARS,
 };
@@ -757,7 +757,7 @@ fn decision_input_backtrack_window集合三形态() {
 #[test]
 fn 退役面零残留且白名单门逐字不动() {
     let own = std::fs::read_to_string(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/decision.rs"),
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/protocol/decision.rs"),
     )
     .expect("读取 decision.rs");
     assert!(
@@ -990,7 +990,7 @@ fn 文件级零代码改动与字段面零增删() {
         "doc 面新增一句（对照段落点说明）"
     );
     assert!(
-        source.contains("crate::prompt::decision_prompt"),
+        source.contains("crate::protocol::prompt::decision_prompt"),
         "doc 面点名装配点（对照段不在本文件装配）"
     );
 

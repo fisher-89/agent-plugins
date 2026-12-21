@@ -1,0 +1,133 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "Backend.Core.Orchestration.Control.schema.json",
+  "title": "Backend.Core.Orchestration.Control",
+  "$comment": "本文件是手写接口真相（不是生成物）：`Backend.Core.Orchestration.Control` 子元素的导出名 / 签名 / 类型形状只写在这里；`$defs` 覆盖本元素代码的 external 导出集，`properties` 即公共导出面（跨元素关系名按它判）。改完用 `archi_check` 自查。",
+  "$defs": {
+    "ChangeFlowControl": {
+      "description": "run 控制注册表：命令层读写、walker 持 [`RunGuard`] 写。",
+      "$comment": "状态私有（字段不进契约）；构造与方法面由手写代码守。"
+    },
+    "NotifyContext": {
+      "type": "object",
+      "description": "投影上下文：五个值全部由发起侧已读出的 `ChangeRecord` 与 run 局部量携带 （MUST NOT 为文案或主键再查一次 store）。 进程内类型：不出线、不进命令签名。",
+      "properties": {
+        "root": {
+          "type": "string",
+          "description": "工作区归属字符串（workspace root）"
+        },
+        "change_id": {
+          "type": "string",
+          "description": "change id（`source_ref` 的取值）"
+        },
+        "change_name": {
+          "type": "string",
+          "description": "change 展示名（文案必含要素）"
+        },
+        "run_id": {
+          "type": "string",
+          "description": "run id（幂等主键的成分）"
+        },
+        "workflow_type": {
+          "type": "string",
+          "description": "工作流类型（`ConfirmWait` 的相位人话标签按它查相位表）"
+        }
+      },
+      "required": [
+        "root",
+        "change_id",
+        "change_name",
+        "run_id",
+        "workflow_type"
+      ]
+    },
+    "RunGuard": {
+      "description": "walker 持有的单 run 控制柄：emit / 当前会话槽 / 停等 / 取消观测。终态 收口在 walker 主入口单点 [`RunGuard::finish`]（消费 self——终态出口唯一）。",
+      "$comment": "状态私有（字段不进契约）；构造与方法面由手写代码守。"
+    },
+    "RunNotifier": {
+      "description": "事件轨出口缝：core 只认 trait，实现驻壳层（壳把它转发到通知扇出点）。 **旁路语义**：三个方法都无返回值、非 `async`——投递失败由实现自降级（一行 留痕），MUST NOT 上抛、MUST NOT 让随后的 `control.publish` 或命令返回值受 影响；实现 MUST NOT 在本 trait 内为失败再发一条通知（递归禁止）。",
+      "$comment": "trait：契约词汇表达不了（生成物只产出 struct / enum），本条目只占导出名；方法与签名由手写代码守。"
+    },
+    "StepEmitter": {
+      "description": "`'static` 步状态发射器：`(root, change_id)` 复合键 + 注册表 `Arc`，唯一构造面 是 [`RunGuard::emitter`]。 `'static` 约束是硬性的——上抛回调跨 port 边界（`ToolStepRequest.on_output_ref`）， 不能借用 `&RunGuard`。",
+      "$comment": "状态私有（字段不进契约）；构造与方法面由手写代码守。"
+    }
+  },
+  "properties": {
+    "ChangeFlowControl": {
+      "$ref": "#/$defs/ChangeFlowControl"
+    },
+    "NotifyContext": {
+      "$ref": "#/$defs/NotifyContext"
+    },
+    "RunNotifier": {
+      "$ref": "#/$defs/RunNotifier"
+    },
+    "emit_node": {
+      "x-function": {
+        "owner": "control",
+        "description": "步状态行 emit：节点累积 + Notice 广播（同稳定身份键的后续 emit 就地合并）；步级时间铸造收本单点——running emit 铸 `(now, None)`、终态 emit 铸 `(now, Some(now))`，started 同刻值是否被采信由合并侧裁定。",
+        "params": [
+          {
+            "name": "guard",
+            "schema": {
+              "$ref": "#/$defs/RunGuard"
+            }
+          },
+          {
+            "name": "phase",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "attempt",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "step",
+            "schema": {
+              "$ref": "./State.schema.json#/$defs/ChangeStepKind"
+            }
+          },
+          {
+            "name": "instance_no",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "settle",
+            "schema": {
+              "x-common": {
+                "note": "真身是 `control` 模块内的 `StepSettle`（pub(crate) 步收敛载体，无契约公共面落点）"
+              }
+            }
+          }
+        ],
+        "returns": {
+          "type": "null"
+        }
+      }
+    },
+    "now_millis": {
+      "x-function": {
+        "owner": "control",
+        "description": "当前 UTC unix 毫秒（时钟早于 epoch 取 0，不 panic）——run 收口时刻铸造点；corpus 确定性由测试注入定值承载，本时钟只在生产路径消费。",
+        "params": [],
+        "returns": {
+          "type": "integer"
+        }
+      }
+    },
+    "RunGuard": {
+      "$ref": "#/$defs/RunGuard"
+    },
+    "StepEmitter": {
+      "$ref": "#/$defs/StepEmitter"
+    }
+  }
+}

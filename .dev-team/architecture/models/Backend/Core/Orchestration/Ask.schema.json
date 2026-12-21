@@ -1,0 +1,87 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "Backend.Core.Orchestration.Ask.schema.json",
+  "title": "Backend.Core.Orchestration.Ask",
+  "$comment": "本文件是手写接口真相（不是生成物）：`Backend.Core.Orchestration.Ask` 子元素的导出名 / 签名 / 类型形状只写在这里；`$defs` 覆盖本元素代码的 external 导出集，`properties` 即公共导出面（跨元素关系名按它判）。改完用 `archi_check` 自查。",
+  "$defs": {
+    "AskQuestion": {
+      "type": "object",
+      "description": "ask 参数校验产物。",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "本问标识：应答 map 的键（`^[A-Za-z][A-Za-z0-9_-]{0,63}$`）"
+        },
+        "question": {
+          "type": "string",
+          "description": "要问用户的问题（单问；多问经多次调用）"
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "候选选项（非空；用户也可自由作答）"
+        }
+      },
+      "required": [
+        "name",
+        "question",
+        "options"
+      ]
+    }
+  },
+  "properties": {
+    "description": {
+      "x-function": {
+        "owner": "ask",
+        "description": "ask 工具描述（<300 字：何时问 / 单问一次 / name 契约 / 非空选项 / 应答形状与阻塞）。静态措辞，零入参零动态段。",
+        "params": [],
+        "returns": {
+          "type": "string"
+        }
+      }
+    },
+    "parameters": {
+      "x-function": {
+        "owner": "ask",
+        "description": "ask 工具参数 JSON schema（静态：无 prompt 依赖，故零参）：name（模式与 `validate` 共用同一字面量）/ question / options（至少一项）。",
+        "params": [],
+        "returns": {
+          "x-common": {
+            "note": "真身是 `serde_json::Value`（参数 JSON schema）：跨 crate 的 JSON 值类型无形状落点，照实留白"
+          }
+        }
+      }
+    },
+    "validate": {
+      "x-function": {
+        "owner": "ask",
+        "description": "ask 参数校验：形状 → name 模式 → question 非空 → options 非空；合格即返 `AskQuestion`，失败返自足错误串（工具体当场回灌，同一 turn 内可纠）。",
+        "params": [
+          {
+            "name": "args",
+            "schema": {
+              "x-common": {
+                "note": "真身是 `serde_json::Value`（工具入参 JSON）"
+              }
+            }
+          }
+        ],
+        "returns": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AskQuestion"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    "AskQuestion": {
+      "$ref": "#/$defs/AskQuestion"
+    }
+  }
+}

@@ -19,18 +19,18 @@ use store::{
 use workflow::state::{ChangeStateRecord, ChangeStatus};
 
 use ::agent::{AgentEvent, AgentEventKind};
+use orchestration::port::{AskPort, RunEventSink};
 use orchestration::state::{
     AskPayload, ChangeRunStatus, ChangeStepKind, ChangeStepState, ChangeStepStatus, RunNotice,
     RunUpdate,
 };
-use orchestration::{AskPort, RunEventSink};
 
 use ::notification::{Notification, NotificationLevel};
 
 use crate::commands::notifications::{
     notification_subscribe_with, NotificationBridge, NotificationBus,
 };
-use orchestration::notify::{NotifyContext, RunNotifier};
+use orchestration::control::notify::{NotifyContext, RunNotifier};
 
 use super::{
     change_flow_answer_with, change_flow_confirm_with, change_flow_start_with,
@@ -2159,12 +2159,12 @@ fn channel面五kind通知各自一拍且零载荷键() {
         .expect("补订应成功");
 
     guard.emit(super::RunUpdate::Step {
-        step: orchestration::ChangeStepState {
+        step: orchestration::state::ChangeStepState {
             phase: "implement".to_owned(),
             attempt: 1,
-            step: orchestration::ChangeStepKind::Executor,
+            step: orchestration::state::ChangeStepKind::Executor,
             instance_no: 0,
-            status: orchestration::ChangeStepStatus::Running,
+            status: orchestration::state::ChangeStepStatus::Running,
             session_id: None,
             detail: None,
             output_ref: None,
@@ -2175,17 +2175,17 @@ fn channel面五kind通知各自一拍且零载荷键() {
         },
     });
     guard.emit(super::RunUpdate::Edge {
-        edge: orchestration::ChangeStepEdge {
+        edge: orchestration::state::ChangeStepEdge {
             from: (
                 "implement".to_owned(),
                 1,
-                orchestration::ChangeStepKind::Executor,
+                orchestration::state::ChangeStepKind::Executor,
                 0,
             ),
             to: (
                 "implement".to_owned(),
                 1,
-                orchestration::ChangeStepKind::StaticCheck,
+                orchestration::state::ChangeStepKind::StaticCheck,
                 0,
             ),
             kind: orchestration::state::EdgeKind::Forward,

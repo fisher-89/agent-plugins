@@ -6166,7 +6166,7 @@ async fn finish_step的err文案三要素可见() {
             tag: "evaluator report 超长",
             spec: agent::FinishSpec::EvaluatorChecklist,
             args: serde_json::json!({
-                "report": "报".repeat(orchestration::verdict::MAX_REPORT_CHARS + 1),
+                "report": "报".repeat(orchestration::protocol::verdict::MAX_REPORT_CHARS + 1),
                 "items": [
                     { "id": "C1", "title": "变更代码中无安全漏洞", "pass": true, "evidence": "甲" },
                     { "id": "C2", "title": "变更代码有对应测试", "pass": true, "evidence": "乙" },

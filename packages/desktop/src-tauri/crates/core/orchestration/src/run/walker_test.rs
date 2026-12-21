@@ -7,8 +7,8 @@ use std::time::{Duration, Instant};
 use agent::{AgentEventKind, AgentRunStatus, AskRegistry, ModelLevel};
 use foundation::cancel::CancelFlag;
 
+use crate::control::notify::{NotifyContext, RunNotifier};
 use crate::control::{emit_node, ChangeFlowControl, RunGuard, StepSettle};
-use crate::notify::{NotifyContext, RunNotifier};
 use crate::port::{
     ArchiCheckOutcome, ArchiCheckRunner, ArchiveVcsPort, ArtifactGenerateOutcome,
     ArtifactGenerateRunner, BoxToolFuture, BoxTurnFuture, IndexEntry, MutationCounts,
@@ -18,18 +18,18 @@ use crate::port::{
     ToolStepRequest, WorkerAgentPort, WorkerRole, WorkerTurnOutcome, WorkerTurnRequest,
     WorkflowSnapshotPort, WorktreeSnapshot,
 };
-use crate::snapshot::StoreSnapshot;
-use crate::state::{
-    ArchivePreflight, ChangeRunStatus, ChangeStepKind, ChangeStepStatus, RunNotice,
-};
-use crate::steps::LocalToolSteps;
-use crate::verdict::EvaluatorChecklist;
-use crate::walker::{
+use crate::protocol::verdict::EvaluatorChecklist;
+use crate::run::snapshot::StoreSnapshot;
+use crate::run::walker::{
     close_step_unopened_probe, enter_phase_for_test, mutation_test_fail_probe, new_run_id,
     open_close_step_probe, phase_cursor_new_probe, run_worker_probe, settle_phase_probe,
-    test_execution_fail_probe, walk_run, worker_settle_probe, worker_tokens_probe, RunRequest,
-    SettleMode, SettleProbe,
+    test_execution_fail_probe, walk_run, worker_settle_probe, worker_tokens_probe, SettleMode,
+    SettleProbe,
 };
+use crate::state::{
+    ArchivePreflight, ChangeRunStatus, ChangeStepKind, ChangeStepStatus, RunNotice, RunRequest,
+};
+use crate::steps::LocalToolSteps;
 use store::Store;
 use workflow::model::{ChecklistItem, Verdict};
 use workflow::state::{
@@ -1966,7 +1966,7 @@ fn spawn_real_run(
     tokio::sync::broadcast::Receiver<RunNotice>,
     Arc<Store>,
 ) {
-    use crate::run_history::StoreRunHistory;
+    use crate::run::run_history::StoreRunHistory;
 
     let guard = control
         .begin_run(ROOT, CHANGE_ID, run_id.to_owned(), STARTED_AT)
@@ -2016,7 +2016,7 @@ fn spawn_real_run_archive(
     tokio::task::JoinHandle<ChangeRunStatus>,
     tokio::sync::broadcast::Receiver<RunNotice>,
 ) {
-    use crate::run_history::StoreRunHistory;
+    use crate::run::run_history::StoreRunHistory;
 
     let guard = control
         .begin_run(ROOT, CHANGE_ID, run_id.to_owned(), STARTED_AT)
@@ -16794,21 +16794,23 @@ fn route_outcome_any_table(phase: &str) -> PhaseNextOutcome {
 /// `code-analyze` 只驻 test-only 表，故两表按序查（表结构变化即红）。
 /// `walker.rs` 源码自证入口（注释行剔除——自证只判代码行）。
 fn walker_code_lines() -> String {
-    std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/walker.rs"))
-        .expect("读取 walker.rs")
-        .lines()
-        .filter(|line| {
-            let trimmed = line.trim_start();
-            !(trimmed.starts_with("///") || trimmed.starts_with("//"))
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
+    std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/run/walker.rs"),
+    )
+    .expect("读取 walker.rs")
+    .lines()
+    .filter(|line| {
+        let trimmed = line.trim_start();
+        !(trimmed.starts_with("///") || trimmed.starts_with("//"))
+    })
+    .collect::<Vec<_>>()
+    .join("\n")
 }
 
 /// 本文件（`walker_test.rs`）源码去注释后的代码行。
 fn own_code_lines() -> String {
     std::fs::read_to_string(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/walker_test.rs"),
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/run/walker_test.rs"),
     )
     .expect("读取 walker_test.rs")
     .lines()
@@ -19103,7 +19105,7 @@ fn worker_settle_interrupted文案不被成因覆盖且token照旧求和() {
 #[test]
 fn worker_settle结构自证_interrupted臂体与零兜底臂() {
     let own = std::fs::read_to_string(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/walker.rs"),
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/run/walker.rs"),
     )
     .expect("读取 walker.rs");
     let start = own
@@ -19155,7 +19157,7 @@ fn worker_settle结构自证_interrupted臂体与零兜底臂() {
 #[test]
 fn worker_settle_doc变体枚举含interrupted且探针为五臂() {
     let own = std::fs::read_to_string(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/walker.rs"),
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/run/walker.rs"),
     )
     .expect("读取 walker.rs");
     let docs = docs_above(&own, "fn worker_settle(");
@@ -21584,7 +21586,7 @@ async fn 决策两动作各自单轮收口() {
 #[test]
 fn resolve_deadlock两分支结构与ask零残留() {
     let own = std::fs::read_to_string(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/walker.rs"),
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/run/walker.rs"),
     )
     .expect("读取 walker.rs");
 
@@ -21624,7 +21626,7 @@ async fn 决策会话既有失败臂三文案逐字不变() {
     // 三文案的常量来源在 walker.rs 内逐字在位（源码自证半边；运行期半边由
     // 既有 decision_session 用例覆盖）
     let own = std::fs::read_to_string(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/walker.rs"),
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/run/walker.rs"),
     )
     .expect("读取 walker.rs");
     for (label, wording) in expected {
@@ -21638,7 +21640,7 @@ async fn 决策会话既有失败臂三文案逐字不变() {
 #[test]
 fn walker_rs退役面零残留且决策会话去循环化() {
     let own = std::fs::read_to_string(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/walker.rs"),
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/run/walker.rs"),
     )
     .expect("读取 walker.rs");
     let code_only = own
@@ -22639,8 +22641,10 @@ async fn initialize_archi三态跑动后源码字节零变化() {
 
 /// 读 `walker.rs` 产品源原文（口径串判据的读面，不剔注释）。
 fn walker_source() -> String {
-    std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/walker.rs"))
-        .expect("读取 walker.rs")
+    std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/run/walker.rs"),
+    )
+    .expect("读取 walker.rs")
 }
 
 /// 从源码取 `TXT_BASELINE_*` 常量的字符串字面值（单行字面量装置：四文案对拍
@@ -23474,6 +23478,7 @@ async fn 归档git步五锚点_实参均锚host与主仓非执行根() {
 fn walker源码自证_legacy代理零残留且锚点单点() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("src")
+        .join("run")
         .join("walker.rs");
     let source = std::fs::read_to_string(&path)
         .unwrap_or_else(|error| panic!("读取 {} 失败: {error}", path.display()));
@@ -24606,16 +24611,17 @@ async fn build_decision_input组合归因段随test_execution注入() {
     );
 
     // 非 test-execution 相位：零归因段（同装置直接组装 prompt 的对照面）
-    let control = crate::prompt::decision_prompt(&crate::decision::DecisionInput {
-        phase: "code-review".to_owned(),
-        attempt: 1,
-        change: NAME.to_owned(),
-        fail_checklist: Vec::new(),
-        fail_report: String::new(),
-        allowed: Vec::new(),
-        candidates: Vec::new(),
-        backtrack_window: Vec::new(),
-    });
+    let control =
+        crate::protocol::prompt::decision_prompt(&crate::protocol::decision::DecisionInput {
+            phase: "code-review".to_owned(),
+            attempt: 1,
+            change: NAME.to_owned(),
+            fail_checklist: Vec::new(),
+            fail_report: String::new(),
+            allowed: Vec::new(),
+            candidates: Vec::new(),
+            backtrack_window: Vec::new(),
+        });
     assert!(
         !control.contains("覆盖率不足的归因框架"),
         "非 test-execution 相位零归因段：{control}"
