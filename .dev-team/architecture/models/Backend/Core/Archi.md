@@ -163,9 +163,15 @@
 - **键集封闭是允许集，不是黑名单**：接口文件只有顶层六键封闭还不够——`$defs` 条目层与值位各持
   一张封闭允许集，每个键都必须点名消费者（没人读的键不进表）；JSON Schema 的组合与约束关键字
   （`allOf` / `not` / `patternProperties` / `pattern` 一类）在本协议零支持，写了即装载期拒绝，而不是
-  「放行之后静默丢」。两层 `type` 值域不对称：条目层是具名类型（数组与 map 没有具名落点，只出现
-  在值位），nullable 只属值位。**允许但暂无产物**的形态（值位内联 object、`x-function` 内层写错键名、
-  类的构造通路）与**键-形态组合残留**登记在已知静默清单——债表在规格里，新增静默须先登记再放行。
+  「放行之后静默丢」。两层 `type` 值域不对称：条目层是具名类型（六值：`object` / `string` /
+  `integer` / `number` / `boolean` / `array`；`array` 与 map 的具名落点是条目层容器——`type: "array"` +
+  `items`（必填）与 `type: "object"` + 对象型 `additionalProperties`），nullable 只属值位（`null` 与
+  数组形态仍拒）。结构键适用性两层同判：`items` / `additionalProperties` / `properties` / `required`
+  要求同层 `type` 匹配（`array` / `object`），`oneOf` / `anyOf` 独占形状位（同层 MUST NOT 并存结构键）；
+  值形状判据（`items` 必填、`additionalProperties` 值须 JSON 对象、条目层 `properties` ∧
+  `additionalProperties` 互斥）只在条目层。**允许但暂无产物**的形态（值位内联 object、`x-function` 内层
+  写错键名、类的构造通路）与**键-形态组合残留**登记在已知静默清单——债表在规格里，新增静默须先登记
+  再放行。
 - **`api = none` 是显式留白**：断言本模块无公共 API。留白元素在派生路径上冒出接口文件即违约；
   「没有门」与「明说无公共 API」是两个事实，MUST NOT 互相冒充。
 - **判据十一条、分组八个，档位由类别与元素事实派生**：档位不是配置项也不是常量表——它是

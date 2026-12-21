@@ -1,0 +1,95 @@
+$ pnpm run server:check && pnpm run bindings:export && pnpm run client:check
+$ cargo fmt --all --manifest-path src-tauri/Cargo.toml && cargo clippy --fix --allow-dirty --workspace --all-targets --manifest-path src-tauri/Cargo.toml
+error: prefix `Mode` is unknown
+    --> \\?\D:\Projects\_worktrees\wps-claude-plugin\archi-named-array-type-export\packages\desktop\src-tauri\crates\core\archi\src\api\emit\rust_test.rs:4126:120
+     |
+4126 |         r#"{"Mode": {"oneOf": [{"const": "a"}, {"const": "b"}]}, "Modes": {"type": "array", "items": {"$ref": "#/$defs/Mode"}}}"#,
+     |                                                                                                                        ^^^^ unknown prefix
+     |
+     = note: prefixed identifiers and literals are reserved since Rust 2021
+help: consider inserting whitespace here
+     |
+4126 |         r#"{"Mode": {"oneOf": [{"const": "a"}, {"const": "b"}]}, "Modes": {"type": "array", "items": {"$ref": "#/$defs/Mode "}}}"#,
+     |                                                                                                                            +
+
+error: prefix `Other` is unknown
+    --> \\?\D:\Projects\_worktrees\wps-claude-plugin\archi-named-array-type-export\packages\desktop\src-tauri\crates\core\archi\src\api\emit\rust_test.rs:4218:96
+     |
+4218 |             r#"{"Other": {"type": "string"}, "T": {"type": "array", "items": {"$ref": "#/$defs/Other"}}}"#,
+     |                                                                                                ^^^^^ unknown prefix
+     |
+     = note: prefixed identifiers and literals are reserved since Rust 2021
+help: consider inserting whitespace here
+     |
+4218 |             r#"{"Other": {"type": "string"}, "T": {"type": "array", "items": {"$ref": "#/$defs/Other "}}}"#,
+     |                                                                                                     +
+
+error: prefix `Mode` is unknown
+    --> \\?\D:\Projects\_worktrees\wps-claude-plugin\archi-named-array-type-export\packages\desktop\src-tauri\crates\core\archi\src\api\emit\rust_test.rs:4343:234
+     |
+4343 | ..."Modes": {"type": "array", "items": {"$ref": "#/$defs/Mode"}}}"#,
+     |                                                          ^^^^ unknown prefix
+     |
+     = note: prefixed identifiers and literals are reserved since Rust 2021
+help: consider inserting whitespace here
+     |
+4343 |         r#"{"Mode": {"oneOf": [{"const": "a"}]}, "Tags": {"type": "array", "items": {"type": "string"}}, "Labels": {"type": "object", "additionalProperties": {"type": "string"}}, "Modes": {"type": "array", "items": {"$ref": "#/$defs/Mode "}}}"#,
+     |                                                                                                                                                                                                                                              +
+
+error: prefix `Missing` is unknown
+    --> \\?\D:\Projects\_worktrees\wps-claude-plugin\archi-named-array-type-export\packages\desktop\src-tauri\crates\core\archi\src\api\emit\rust_test.rs:4366:71
+     |
+4366 |             r#"{"Alien": {"type": "array", "items": {"$ref": "#/$defs/Missing"}}}"#,
+     |                                                                       ^^^^^^^ unknown prefix
+     |
+     = note: prefixed identifiers and literals are reserved since Rust 2021
+help: consider inserting whitespace here
+     |
+4366 |             r#"{"Alien": {"type": "array", "items": {"$ref": "#/$defs/Missing "}}}"#,
+     |                                                                              +
+
+error: prefix `Loop` is unknown
+    --> \\?\D:\Projects\_worktrees\wps-claude-plugin\archi-named-array-type-export\packages\desktop\src-tauri\crates\core\archi\src\api\emit\rust_test.rs:4371:70
+     |
+4371 |             r#"{"Loop": {"type": "array", "items": {"$ref": "#/$defs/Loop"}}}"#,
+     |                                                                      ^^^^ unknown prefix
+     |
+     = note: prefixed identifiers and literals are reserved since Rust 2021
+help: consider inserting whitespace here
+     |
+4371 |             r#"{"Loop": {"type": "array", "items": {"$ref": "#/$defs/Loop "}}}"#,
+     |                                                                          +
+
+error: expected expression, found `$`
+    --> \\?\D:\Projects\_worktrees\wps-claude-plugin\archi-named-array-type-export\packages\desktop\src-tauri\crates\core\archi\src\api\emit\rust_test.rs:4126:114
+     |
+4126 |         r#"{"Mode": {"oneOf": [{"const": "a"}, {"const": "b"}]}, "Modes": {"type": "array", "items": {"$ref": "#/$defs/Mode"}}}"#,
+     |                                                                                                                  ^ expected expression
+
+error: expected expression, found `$`
+    --> \\?\D:\Projects\_worktrees\wps-claude-plugin\archi-named-array-type-export\packages\desktop\src-tauri\crates\core\archi\src\api\emit\rust_test.rs:4218:90
+     |
+4218 |             r#"{"Other": {"type": "string"}, "T": {"type": "array", "items": {"$ref": "#/$defs/Other"}}}"#,
+     |                                                                                          ^ expected expression
+
+error: expected expression, found `$`
+    --> \\?\D:\Projects\_worktrees\wps-claude-plugin\archi-named-array-type-export\packages\desktop\src-tauri\crates\core\archi\src\api\emit\rust_test.rs:4343:228
+     |
+4343 | ..."}}, "Modes": {"type": "array", "items": {"$ref": "#/$defs/Mode"}}}"#,
+     |                                                         ^ expected expression
+
+error: expected expression, found `$`
+    --> \\?\D:\Projects\_worktrees\wps-claude-plugin\archi-named-array-type-export\packages\desktop\src-tauri\crates\core\archi\src\api\emit\rust_test.rs:4366:65
+     |
+4366 |             r#"{"Alien": {"type": "array", "items": {"$ref": "#/$defs/Missing"}}}"#,
+     |                                                                 ^ expected expression
+
+error: expected expression, found `$`
+    --> \\?\D:\Projects\_worktrees\wps-claude-plugin\archi-named-array-type-export\packages\desktop\src-tauri\crates\core\archi\src\api\emit\rust_test.rs:4371:64
+     |
+4371 |             r#"{"Loop": {"type": "array", "items": {"$ref": "#/$defs/Loop"}}}"#,
+     |                                                                ^ expected expression
+
+Error writing files: failed to resolve mod `rust_test`: cannot parse \\?\D:\Projects\_worktrees\wps-claude-plugin\archi-named-array-type-export\packages\desktop\src-tauri\crates\core\archi\src\api\emit\rust_test.rs
+[ELIFECYCLE] Command failed with exit code 1.
+[ELIFECYCLE] Command failed with exit code 1.

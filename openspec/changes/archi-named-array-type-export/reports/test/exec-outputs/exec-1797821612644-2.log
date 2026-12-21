@@ -1,0 +1,93 @@
+$ pnpm run server:check && pnpm run bindings:export && pnpm run client:check
+$ cargo fmt --all --manifest-path src-tauri/Cargo.toml && cargo clippy --fix --allow-dirty --workspace --all-targets --manifest-path src-tauri/Cargo.toml
+    Checking agent v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-named-array-type-export\packages\desktop\src-tauri\crates\core\agent)
+    Checking archi v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-named-array-type-export\packages\desktop\src-tauri\crates\core\archi)
+    Checking watch v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-named-array-type-export\packages\desktop\src-tauri\crates\infra\watch)
+    Checking specta-zod v0.0.4 (D:\Projects\_worktrees\wps-claude-plugin\archi-named-array-type-export\packages\desktop\src-tauri\crates\tools\specta-zod-patched)
+    Checking checks v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-named-array-type-export\packages\desktop\src-tauri\crates\core\checks)
+    Checking exec v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-named-array-type-export\packages\desktop\src-tauri\crates\infra\exec)
+    Checking config v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-named-array-type-export\packages\desktop\src-tauri\crates\core\config)
+    Checking foundation v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-named-array-type-export\packages\desktop\src-tauri\crates\core\foundation)
+    Checking notification v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-named-array-type-export\packages\desktop\src-tauri\crates\core\notification)
+    Checking checks-runtime v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-named-array-type-export\packages\desktop\src-tauri\crates\infra\checks)
+    Checking orchestration v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-named-array-type-export\packages\desktop\src-tauri\crates\core\orchestration)
+    Checking vcs-runtime v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-named-array-type-export\packages\desktop\src-tauri\crates\infra\vcs)
+    Checking workflow v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-named-array-type-export\packages\desktop\src-tauri\crates\core\workflow)
+       Fixed crates\core\archi\src\api\schema.rs (1 fix)
+warning: doc list item without indentation
+    --> crates\core\archi\src\api\schema.rs:1119:5
+     |
+1119 | ///    / R7 `$defs.<T>.additionalProperties`）→ [`visit_value`]（值位 `type` 值域 → 键集
+     |     ^^^
+     |
+     = help: if this is supposed to be its own paragraph, add a blank line
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#doc_lazy_continuation
+     = note: `#[warn(clippy::doc_lazy_continuation)]` on by default
+help: indent this line
+     |
+1119 | ///     / R7 `$defs.<T>.additionalProperties`）→ [`visit_value`]（值位 `type` 值域 → 键集
+     |        +
+
+warning: doc list item without indentation
+    --> crates\core\archi\src\api\schema.rs:1120:5
+     |
+1120 | ///    （`enum` 退役）→ `$ref` 兄弟键 → G4 → 结构键适用性 → 四个下行口）；循环之后另有 R1
+     |     ^^^
+     |
+     = help: if this is supposed to be its own paragraph, add a blank line
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#doc_lazy_continuation
+help: indent this line
+     |
+1120 | ///     （`enum` 退役）→ `$ref` 兄弟键 → G4 → 结构键适用性 → 四个下行口）；循环之后另有 R1
+     |        +
+
+warning: doc list item without indentation
+    --> crates\core\archi\src\api\schema.rs:1121:5
+     |
+1121 | ///    模块 op 值位（[`verify_module_value_positions`]）单趟。**MUST NOT 纯递归**：
+     |     ^^^
+     |
+     = help: if this is supposed to be its own paragraph, add a blank line
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#doc_lazy_continuation
+help: indent this line
+     |
+1121 | ///     模块 op 值位（[`verify_module_value_positions`]）单趟。**MUST NOT 纯递归**：
+     |        +
+
+warning: doc list item without indentation
+    --> crates\core\archi\src\api\schema.rs:1122:5
+     |
+1122 | ///    `x-function` 内层是自由形状、`default` / `examples` 不是 schema。
+     |     ^^^
+     |
+     = help: if this is supposed to be its own paragraph, add a blank line
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#doc_lazy_continuation
+help: indent this line
+     |
+1122 | ///     `x-function` 内层是自由形状、`default` / `examples` 不是 schema。
+     |        +
+
+warning: `archi` (lib) generated 4 warnings
+    Checking agent-runtime v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-named-array-type-export\packages\desktop\src-tauri\crates\infra\agent)
+    Checking archi-runtime v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-named-array-type-export\packages\desktop\src-tauri\crates\infra\archi)
+warning: `archi` (lib test) generated 4 warnings (4 duplicates)
+    Checking store v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-named-array-type-export\packages\desktop\src-tauri\crates\infra\store)
+    Checking dev-team v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-named-array-type-export\packages\desktop\src-tauri)
+    Checking export-bindings v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-named-array-type-export\packages\desktop\src-tauri\crates\tools\export-bindings)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1m 35s
+$ cargo run --quiet -p export-bindings --manifest-path src-tauri/Cargo.toml && pnpm run bindings:zod-check
+[zod-bindings] degraded: agentStart.onEvent — channel: 非 JSON 可表达，跳过值校验
+[zod-bindings] degraded: agentSessionWatch.onEvent — channel: 非 JSON 可表达，跳过值校验
+[zod-bindings] degraded: changeFlowStart.onEvent — channel: 非 JSON 可表达，跳过值校验
+[zod-bindings] degraded: changeFlowWatch.onEvent — channel: 非 JSON 可表达，跳过值校验
+[zod-bindings] degraded: createChange.onEvent — channel: 非 JSON 可表达，跳过值校验
+[zod-bindings] degraded: promoteExplore.onEvent — channel: 非 JSON 可表达，跳过值校验
+[zod-bindings] degraded: watchSubscribe.onEvent — channel: 非 JSON 可表达，跳过值校验
+[zod-bindings] degraded: notificationSubscribe.onEvent — channel: 非 JSON 可表达，跳过值校验
+[zod-bindings] degraded: updateDownload.onEvent — channel: 非 JSON 可表达，跳过值校验
+$ tsc --noEmit -p tsconfig.zod.json
+$ vp check --fix && knip
+[1m[94mpass:[39m[0m Formatting completed for checked files [2m(3.8s)[0m
+[1m[94mpass:[39m[0m Found no warnings, lint errors, or type errors in 297 files [2m(1.8s, 16 threads)[0m
+Configuration hints (1)
+src/**/*.i.ts    knip.json  Remove from ignore

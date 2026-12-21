@@ -474,12 +474,13 @@ pub fn render_all(root: &Path, snapshot: &ApiSnapshot) -> Result<Vec<GeneratedFi
 ///
 /// 判序固定：`$ref` 透传条目 → `reexport`；`x-class` → `class`；`oneOf` / `anyOf` →
 /// `enum`（非空且**全 `const` 分支**，即封闭枚举）或 `variant`（其余 union：带负载分支
-/// 或空 union——两者都是「线形态未定义」的 union）；标量（`string` / `integer` /
-/// `number` / `boolean` 且无 `enum`）→ `scalar`；其余（含 `object`）→ `object`。
+/// 或空 union——两者都是「线形态未定义」的 union）；具名容器（[`container_shape`]）→
+/// `array` / `map`；标量（`string` / `integer` / `number` / `boolean` 且无 `enum`）→
+/// `scalar`；其余（含 `object`）→ `object`（八形态）。
 ///
 /// 透传判据与 `Contract` / `dto` / 两个渲染器分流同源
 /// （[`contract::is_reexport_entry`]）：注记与 `$ref` 并存仍是透传条目，类目仍记
-/// `reexport`（`ArchiInterfaceAsset.categories` 的键集合与计数口径不变）。
+/// `reexport`（`ArchiInterfaceAsset.categories` 的键集合口径不变）。
 ///
 /// `enum` 类目**仍保留名字、只改触发点**：`enum` 数组已在装载期被
 /// [`schema::verify_defs`] 拒收，故旧路径自然归零，`categories` 的键集合不变。
@@ -505,6 +506,9 @@ pub(crate) fn def_shape(definition: &Value) -> &'static str {
             "variant"
         };
     }
+    if let Some(shape) = container_shape(definition) {
+        return shape;
+    }
     if object
         .get("type")
         .and_then(Value::as_str)
@@ -513,6 +517,25 @@ pub(crate) fn def_shape(definition: &Value) -> &'static str {
         return "scalar";
     }
     "object"
+}
+
+/// 具名容器条目的**唯一判据单点**（`def_shape` / [`emit::rust`] 的 `shape_of` /
+/// [`emit::ts`] 的 `type_block` 三处共读它，MUST NOT 三份判据）：
+/// `type == "array"`（带 `items`）⇒ `Some("array")`；`type == "object"` ∧ **对象型**
+/// `additionalProperties` ⇒ `Some("map")`；其余 `None`。
+pub(crate) fn container_shape(definition: &Value) -> Option<&'static str> {
+    let object = definition.as_object()?;
+    match object.get("type").and_then(Value::as_str) {
+        Some("array") => Some("array"),
+        Some("object")
+            if object
+                .get("additionalProperties")
+                .is_some_and(Value::is_object) =>
+        {
+            Some("map")
+        }
+        _ => None,
+    }
 }
 
 /// union 分支集（`oneOf` 优先、`anyOf` 次之；两者皆缺 / 非数组 ⇒ `None`）——union 的

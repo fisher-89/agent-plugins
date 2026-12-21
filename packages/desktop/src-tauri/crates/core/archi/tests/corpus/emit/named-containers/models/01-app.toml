@@ -1,0 +1,10 @@
+# 生成物语料：具名容器（`$defs` 条目层 array / map）——`Tags`（`Vec<String>` / `string[]`）、
+# `Labels`（`BTreeMap<String, String>` / `Record<string, string>`）、`Modes`（元素位 `$ref`
+# 既有封闭枚举 `Mode`）**一份 schema 同时渲染 `.i.rs` 与 `.i.ts`**（双份 expect）。
+[element."App"]
+kind = "package"
+
+[element."App.Mod"]
+kind = "module"
+entry = "src/mod/mod.rs"
+path = ["./src/mod/"]

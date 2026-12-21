@@ -1,0 +1,15 @@
+// 生成于 archi-api 0.1.0 · common.json@sha256:1f8f0ec14abb —— 勿手改
+// 实现文件用 `import type * as apiGen from '<本模块>'` 引入类型
+// 导出类型 `export type <T> = apiGen.<T>;`
+// 定义class（有构造 / 静态） `export const <C>: apiGen.<C>Constructor = class { … };`
+// 定义class（无构造 / 静态） `export const <C> = class implements apiGen.<C> { … };`
+// 定义function `export const <f>: apiGen.<F> = …;`
+
+export type Labels = Record<string, string>;
+
+export type Mode = 'fast' | 'slow';
+
+export type Modes = Mode[];
+
+export type Tags = string[];
+

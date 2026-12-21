@@ -18,10 +18,13 @@
 //! 实现。
 //!
 //! **`$defs` 条目层与值位各持一张封闭允许集**（allowlist，不是黑名单）：允许集 = 结构键 ∪
-//! 注记切片（值位另有从 `common.json` 派生的映射规则协议键），表外一律 `ApiError`；条目层与
-//! 值位的 `type` 值域不对称（数组与 map 只属值位、nullable 只属值位）；`$ref` 条目的兄弟键
-//! MUST ⊆ 注记集、本地 `$ref` 别名判死；`oneOf` 与 `anyOf` MUST NOT 并存。四子闸同落 ⑨
-//! （闸数仍九道；判序与遍历器形状见 [`verify_entry_keys`] / [`verify_value_positions`]）。
+//! 注记切片（值位另有从 `common.json` 派生的映射规则协议键），表外一律 `ApiError`；条目层
+//! `type` 六值（含 `array`）、值位七值（另加 `null` 与数组形态）——nullable 只属值位；条目层
+//! 开放具名容器（`type: "array"` + 必填 `items` / `type: "object"` + 对象型
+//! `additionalProperties`）；`$ref` 条目的兄弟键 MUST ⊆ 注记集、本地 `$ref` 别名判死；
+//! `oneOf` 与 `anyOf` MUST NOT 并存；结构键适用性两层同判（union 独占形状位 + 同层 `type`
+//! 匹配，值形状判据只在条目层）。四子闸与适用性同落 ⑨（闸数仍九道；判序与遍历器形状见
+//! [`verify_entry_keys`] / [`verify_key_applicability`] / [`verify_value_positions`]）。
 
 use serde_json::{Map, Value};
 
@@ -71,17 +74,19 @@ pub(crate) const DEGRADED_KINDS: [&str; 4] = [
 ///                   两键落点单趟、封闭词表形态三判（`enum` 数组 / 裸 `const` / 不可 raw 键名）、
 ///                   条目层与值位的键集封闭（G1 条目层键集 / E 条目层 `type` 值域 / G2 值位键集
 ///                   与 `type` 值域 / G3 `$ref` 条目谓词与本地 alias 判死 / G4 `oneOf` 与 `anyOf`
-///                   不并存）、降级词表）
+///                   不并存）、结构键适用性（[`verify_key_applicability`]：union 独占形状位 /
+///                   同层 `type` 匹配 / 条目层值形状）、降级词表）
 ///                   + [`verify_mutates`]（`x-function.mutates` 落点 / 值位：只许 class 实例
 ///                   方法、值 MUST boolean）
 /// ```
 ///
 /// **键集封闭四子闸同落 ⑨（闸数仍九道）**：判序排在既有五条 `$defs` 规则、`x-class` 骨架分支与
 /// 封闭词表三判**之后**，[`verify_class_key_positions`] 与降级词表**之前**（外层规则与骨架规则
-/// 优先，MUST NOT 被新判据遮蔽）；条目层内先判 `type` 值域（E）再判键集（G1）。G3 是既有 ②
+/// 优先，MUST NOT 被新判据遮蔽）；条目层内先判 `type` 值域（E）再判键集（G1），其后是 G4
+/// 与结构键适用性，最后才是 G2 值位根（E → G1 → G4 → 适用性 → G2）。G3 是既有 ②
 /// （`$ref` 形态与兄弟键）的改写，落点不变。`$defs` 条目与值位的允许集、两层 `type` 值域、
-/// 值位根枚举与四个下行口归 [`verify_entry_keys`] / [`verify_value_positions`] /
-/// [`visit_value`]。
+/// 值位根枚举与四个下行口归 [`verify_entry_keys`] / [`verify_key_applicability`] /
+/// [`verify_value_positions`] / [`visit_value`]。
 ///
 /// `Contract.file` 取接口文件的 repo 相对路径（`<models>/<分层目录…>/<叶段>.schema.json`，
 /// 本函数无 root 入参，经 [`paths::schema_rel`] 派生）；装载期在成功后把它覆写为实际
@@ -468,21 +473,22 @@ fn locate(file: &str, error: ApiError) -> ApiError {
 }
 
 /// **条目层允许集的结构键部分**（判定 = 本集 ∪ 注记切片 `contract::ANNOTATION_KEYS` ⇒
-/// 两者的并集恰是规格里的条目层 19 键表；结构性消除注记双写）。
+/// 两者的并集恰是规格里的条目层 21 键表；结构性消除注记双写）。
 ///
 /// 逐键点名消费者（无消费者的键不进表）：`$ref` → `Contract::from_schema` / `reexport_defs`；
 /// `type` → `shape_of` / `def_shape`；`properties` → `class_trait_block` / `interface_block`；
 /// `required` → 可选轴（`Option<T>` / `{field}?: T`）；`oneOf` / `anyOf` → `union_choices`；
 /// `default` → `enum_default_variant`；`minimum` / `maximum` / `exclusive*` → `integer_type`；
-/// `x-class` / `x-constructor` / `x-static` → 类语义。
-///
-/// **刻意不含** `items` / `additionalProperties`：`$defs` 条目是**具名类型**，`array` / map
-/// 没有具名落点（命中走 [`VALUE_ONLY_KEYS`] 的专属文案）。
-const ENTRY_STRUCTURAL_KEYS: [&str; 14] = [
+/// `x-class` / `x-constructor` / `x-static` → 类语义；
+/// `items` · `additionalProperties` → `shape_of` / `def_shape` / `value_type`（具名容器：
+/// array / map newtype）。
+const ENTRY_STRUCTURAL_KEYS: [&str; 16] = [
     "$ref",
     "type",
     "properties",
     "required",
+    "items",
+    "additionalProperties",
     "oneOf",
     "anyOf",
     "default",
@@ -495,10 +501,10 @@ const ENTRY_STRUCTURAL_KEYS: [&str; 14] = [
     X_STATIC,
 ];
 
-/// **条目层 `type` 值域**（缺省合法）：具名类型只有标量与对象两种落点——`array` / `null` /
-/// 数组形态一律拒（容器与 nullable 只属值位：`array` / `items` 与 `nullable_breakdown` 都在
-/// 值位侧）。
-const ENTRY_TYPE_VALUES: [&str; 5] = ["object", "string", "integer", "number", "boolean"];
+/// **条目层 `type` 值域**（缺省合法）：六值——标量四值 ∪ `object` ∪ **具名容器 `array`**
+/// （`type: "array"` + 必填 `items`）；`null` 与数组形态一律拒（nullable 只属值位：
+/// `nullable_breakdown` 在值位侧）。
+const ENTRY_TYPE_VALUES: [&str; 6] = ["object", "string", "integer", "number", "boolean", "array"];
 
 /// **值位允许集的结构键部分**（判定 = 本集 ∪ 注记切片 ∪ 映射规则协议键
 /// [`protocol_value_keys`] ⇒ 静态 19 键 + 动态规则键）。含 `properties` / `required`
@@ -520,14 +526,10 @@ const VALUE_STRUCTURAL_KEYS: [&str; 14] = [
     "exclusiveMaximum",
 ];
 
-/// **值位 `type` 值域**：条目层五值 + `array` + `null`（数组形态另判，见 [`verify_value_type`]）。
+/// **值位 `type` 值域**：条目层六值 + `null`（数组形态另判，见 [`verify_value_type`]）。
 const VALUE_TYPE_VALUES: [&str; 7] = [
     "object", "string", "integer", "number", "boolean", "array", "null",
 ];
-
-/// **值位专属键**（只喂文案）：条目层命中它们时报「条目层没有落点」，MUST NOT 落通用未知键族
-/// ——`$defs` 条目是具名类型，`array` / map 形态只出现在值位。
-const VALUE_ONLY_KEYS: [&str; 2] = ["items", "additionalProperties"];
 
 /// **构图族**（断言了组合，本协议零渲染消费者）——**只喂文案，MUST NOT 参与判定**：判定是
 /// allowlist，表外键即使不在这两族里也照样被拒（落未归类措辞）。新增键 MUST 改规格里的集表，
@@ -636,8 +638,9 @@ fn protocol_value_keys() -> Vec<String> {
         .collect()
 }
 
-/// 条目层三判（**E → G1 → G4**，顺序即错误面，MUST NOT 调换：`array` 一旦被判死，`items` 的
-/// 错位文案就不是首要问题）。
+/// 条目层三判（**E → G1 → G4**，顺序即错误面，MUST NOT 调换：`type` 落在值域外时，键集 /
+/// union 的文案就不是首要问题；`array` 已在值域内，`items` 的配套归
+/// [`verify_key_applicability`]，排在本函数之后）。
 fn verify_entry_keys(name: &str, definition: &Map<String, Value>) -> Result<(), ApiError> {
     verify_entry_type(name, definition)?;
     verify_entry_key_set(name, definition)?;
@@ -648,7 +651,8 @@ fn verify_entry_keys(name: &str, definition: &Map<String, Value>) -> Result<(), 
 /// （数组形态）全拒。
 ///
 /// 这是**值域谓词**，MUST NOT 被实现成第二套形状判定——`shape_of` / `def_shape` 的判序与
-/// 「形态判定只做一次」的纪律逐字不变。
+/// 「形态判定只做一次」的纪律逐字不变。值域内的 `type` 是否与同层结构键配套由
+/// [`verify_key_applicability`] 判（本函数只判值域，两步分工不改判序 E → G1 → G4）。
 fn verify_entry_type(name: &str, definition: &Map<String, Value>) -> Result<(), ApiError> {
     let Some(declared) = definition.get("type") else {
         return Ok(());
@@ -660,31 +664,26 @@ fn verify_entry_type(name: &str, definition: &Map<String, Value>) -> Result<(), 
     };
     Err(ApiError::Contract(format!(
         "`$defs.{name}.type` 是 {actual}——条目层 `type` 值域封闭为 {}（或缺省）：`$defs` 条目是\
-         具名类型，数组与 map 没有具名落点，nullable 只属值位。出路：容器写进字段值 \
-         `properties.<f>` 或参数位；可空写进值位（`\"type\": [\"string\", \"null\"]` 一类只在值位合法）",
+         具名类型，nullable 只属值位。出路：条目层容器写 `items`（`\"type\": \"array\"`，必填）\
+         或对象型 `additionalProperties`（`\"type\": \"object\"`）；可空写进值位（\
+         `\"type\": [\"string\", \"null\"]` 一类只在值位合法）",
         ENTRY_TYPE_VALUES.join(" / ")
     )))
 }
 
 /// **G1 · 条目层键集**：`$defs.<T>` 的键 MUST ⊆ 条目层允许集（结构键 ∪ 注记切片）。
 ///
-/// 两族文案分立且出路一致：`items` / `additionalProperties` 命中「条目层没有落点」（MUST NOT
-/// 落通用未知键族），其余表外键按 [`key_family_note`] 的族别措辞。
+/// 表外键按 [`key_family_note`] 的族别措辞（构图族 / 约束族 / 未归类），出路并列条目层容器
+/// 的两形态（`items` / 对象型 `additionalProperties`）。
 fn verify_entry_key_set(name: &str, definition: &Map<String, Value>) -> Result<(), ApiError> {
     for key in definition.keys() {
         if is_allowed_entry_key(key) {
             continue;
         }
-        if VALUE_ONLY_KEYS.contains(&key.as_str()) {
-            return Err(ApiError::Contract(format!(
-                "`$defs.{name}.{key}` 在条目层没有落点——`$defs` 条目是具名类型，`array` / map 形态\
-                 只出现在值位（`items` / `additionalProperties` 是值位专属键）。出路：把容器写进字段 \
-                 `properties.<f>` 的值，或写进参数位 / `returns`"
-            )));
-        }
         return Err(ApiError::Contract(format!(
             "`$defs.{name}.{key}` 不在条目层允许集内{}——条目层允许集 = {}。出路：成员写进 \
-             `properties`；容器（数组 / map）写在值位（字段值或参数位）。新增键 MUST 先改规格里的集表",
+             `properties`；容器写 `items`（`\"type\": \"array\"`）或对象型 `additionalProperties`\
+             （`\"type\": \"object\"`）。新增键 MUST 先改规格里的集表",
             key_family_note(key),
             entry_allowlist()
         )));
@@ -707,7 +706,144 @@ fn verify_union_exclusivity(pointer: &str, object: &Map<String, Value>) -> Resul
     )))
 }
 
-/// **G2 · 值位根（R2–R5，枚举式，MUST NOT 纯递归）**。
+/// **结构键适用性表**（⑨ 内统一判据）：`oneOf` / `anyOf` 独占形状位时同层 MUST NOT 出现的
+/// 兄弟结构键（两层同判，[`verify_key_applicability`]）。
+const UNION_EXCLUSIVE_KEYS: [&str; 5] = [
+    "type",
+    "properties",
+    "required",
+    "items",
+    "additionalProperties",
+];
+
+/// 适用性谓词的**层界**：值形状判据（`items` 必填且是 schema、`additionalProperties` 值须
+/// JSON 对象、`properties` ∧ `additionalProperties` 互斥）只在条目层生效——值位布尔
+/// `additionalProperties`（`Store.schema.json` 的 `event`）与值位 `{properties,
+/// additionalProperties}` 并存维持既有静默兜底，MUST NOT 在值位判值形状。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Layer {
+    /// `$defs.<T>` 条目层
+    Entry,
+    /// 值位（字段值 / 参数位 / 元素位 / union 分支…）
+    Value,
+}
+
+/// 同层 `type` 的归一读法：`Entry` 只认字符串形态（数组形态已被 E 拒）；`Value` 另认数组
+/// 形态的**唯一非 `null` 项**（[`verify_value_type`] 已判恰一个）——既有可空数组写法
+/// `["array", "null"]` 归一成 `array`，不误伤。
+fn normalized_type(object: &Map<String, Value>, layer: Layer) -> Option<&str> {
+    match object.get("type")? {
+        Value::String(kind) => Some(kind.as_str()),
+        Value::Array(items) if layer == Layer::Value => items
+            .iter()
+            .filter_map(Value::as_str)
+            .find(|kind| *kind != "null"),
+        _ => None,
+    }
+}
+
+/// **结构键适用性**（条目层与值位同判；判序固定，文案统一带族别词「结构键适用性」）：
+///
+/// 1. **union 独占形状位**（两层同判）：含 `oneOf` / `anyOf` 时同层 MUST NOT 出现 `type` /
+///    `properties` / `required` / `items` / `additionalProperties`（`description` / `default`
+///    可与 union 并存）——三个形状判定与值位可空拆解都先判 union，兄弟结构键会被静默丢；
+/// 2. **`type` 匹配**（两层同判）：`items` ⇒ 同层 `type == "array"`；`additionalProperties` /
+///    `properties` / `required` ⇒ 同层 `type == "object"`；`type` 缺省或错配即拒；
+/// 3. **条目层附加**（仅 [`Layer::Entry`]）：`array` 条目 `items` 必填且值须 JSON 对象；
+///    `additionalProperties` 值须 JSON 对象（布尔 / 数组拒）；`properties` ∧
+///    `additionalProperties` 互斥（fail-closed）。
+fn verify_key_applicability(
+    pointer: &str,
+    object: &Map<String, Value>,
+    layer: Layer,
+) -> Result<(), ApiError> {
+    if let Some(union) = ["oneOf", "anyOf"]
+        .into_iter()
+        .find(|key| object.contains_key(*key))
+    {
+        let conflicts: Vec<&str> = UNION_EXCLUSIVE_KEYS
+            .into_iter()
+            .filter(|key| object.contains_key(*key))
+            .collect();
+        if !conflicts.is_empty() {
+            return Err(ApiError::Contract(format!(
+                "`{pointer}` 的结构键适用性不成立：`{union}` 独占形状位，同层 MUST NOT 出现 {}——\
+                 三个形状判定与值位可空拆解都先判 union，兄弟结构键会被静默丢。出路：只留一个\
+                 形状（union 分支留 `{union}`，结构键展开成普通条目；`description` / `default` \
+                 可与 union 并存）",
+                conflicts
+                    .iter()
+                    .map(|key| format!("`{key}`"))
+                    .collect::<Vec<String>>()
+                    .join(" / ")
+            )));
+        }
+    }
+    let declared = normalized_type(object, layer);
+    for key in ["items", "properties", "required", "additionalProperties"] {
+        if !object.contains_key(key) {
+            continue;
+        }
+        let expected = if key == "items" { "array" } else { "object" };
+        if declared == Some(expected) {
+            continue;
+        }
+        let actual = match declared {
+            Some(kind) => format!("`{kind}`"),
+            None => "缺省".to_owned(),
+        };
+        return Err(ApiError::Contract(format!(
+            "`{pointer}.{key}` 的结构键适用性不成立：同层 `type` 实际为 {actual}，而 `{key}` \
+             要求 `\"{expected}\"`。出路：把 `{pointer}.type` 补 / 改成 `\"{expected}\"`，或删掉 \
+             `{key}`（`items` 只属 `\"array\"` 条目，`properties` / `required` / \
+             `additionalProperties` 只属 `\"object\"` 条目）"
+        )));
+    }
+    if layer == Layer::Value {
+        return Ok(());
+    }
+    if declared == Some("array") {
+        match object.get("items") {
+            Some(items) if items.is_object() => {}
+            Some(items) => {
+                return Err(ApiError::Contract(format!(
+                    "`{pointer}.items` 的结构键适用性不成立：值必须是 JSON 对象（schema），实际为 \
+                     {} `{items}`。出路：元素位写成完整值位语法（如 `{{\"type\": \"string\"}}` 或 \
+                     `{{\"$ref\": \"#/$defs/<名>\"}}`）",
+                    kind_of(items)
+                )))
+            }
+            None => {
+                return Err(ApiError::Contract(format!(
+                    "`{pointer}.items` 的结构键适用性不成立：条目层 `\"type\": \"array\"` 是具名\
+                     容器（newtype `Vec<T>`），`items` 必填。出路：补 `\"items\"`（元素位接受完整\
+                     值位语法：`$ref` / 可空 / 嵌套容器 / 内联 object…）"
+                )))
+            }
+        }
+    }
+    if let Some(values) = object.get("additionalProperties") {
+        if !values.is_object() {
+            return Err(ApiError::Contract(format!(
+                "`{pointer}.additionalProperties` 的结构键适用性不成立：值须是 JSON 对象（schema），\
+                 实际为 {} `{values}`——布尔 / 数组不是 schema（具名 map 条目要的是值位 schema）。\
+                 出路：把值写成单元格的值位 schema（如 `{{\"type\": \"string\"}}`），或删掉该键",
+                kind_of(values)
+            )));
+        }
+        if object.contains_key("properties") {
+            return Err(ApiError::Contract(format!(
+                "`{pointer}` 同时带 `properties` 与 `additionalProperties`——条目层结构键适用性\
+                 二选一（fail-closed：`properties` 是固定成员、`additionalProperties` 是任意键字典，\
+                 并存即两份形状）。出路：删掉其中一个（固定成员留 `properties`；字典留对象型 \
+                 `additionalProperties`）"
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// **G2 · 值位根（R2–R7，枚举式，MUST NOT 纯递归）**。
 ///
 /// 为什么不能纯递归：`x-function` 内层是自由形状（`params[]` 的 `name` / `async` / `owner`
 /// 不是 schema），`default` 是标量、`examples` 是任意 JSON 数组——「碰到对象就判」会把这些
@@ -719,6 +855,8 @@ fn verify_union_exclusivity(pointer: &str, object: &Map<String, Value>) -> Resul
 /// R3 构造入口   $defs.<T>.x-constructor.x-function.params[].schema
 /// R4 静态方法   $defs.<T>.x-static.<名>.x-function.params[].schema / returns
 /// R5 union 分支 条目层 oneOf / anyOf 的每个分支（分支走同一 value_type）
+/// R6 容器元素位 $defs.<T>.items（对象形态）← 具名 array 条目的元素位
+/// R7 字典值位   $defs.<T>.additionalProperties（对象形态）← 具名 map 条目的值位
 /// ```
 fn verify_value_positions(
     name: &str,
@@ -769,6 +907,13 @@ fn verify_value_positions(
         for (index, branch) in branches.iter().enumerate() {
             visit_value(&format!("$defs.{name}.{key}[{index}]"), branch, protocol)?;
         }
+    }
+    // R6 / R7 · 具名容器的元素位与字典值位（只认对象形态：布尔 / 数组不是 schema，不下降）
+    for key in ["items", "additionalProperties"] {
+        let Some(root) = definition.get(key).filter(|value| value.is_object()) else {
+            continue;
+        };
+        visit_value(&format!("$defs.{name}.{key}"), root, protocol)?;
     }
     Ok(())
 }
@@ -880,7 +1025,8 @@ fn verify_value_type(pointer: &str, object: &Map<String, Value>) -> Result<(), A
 /// **G2 · 值位封闭的递归主体**（下行口四个，不是三个）。
 ///
 /// 内部顺序固定（MUST NOT 调换）：① 值位 `type` 值域 → ② 键集（`enum` 特判：表外键，但规格
-/// 要专属出路）→ ③ `$ref` 兄弟键 ⊆ 注记集 → ④ G4 → ⑤ 四个下行口
+/// 要专属出路）→ ③ `$ref` 兄弟键 ⊆ 注记集 → ④ G4 → ⑤ 结构键适用性（值位同判：union 独占
+/// 形状位 + 同层 `type` 匹配；值形状判据只在条目层）→ ⑥ 四个下行口
 /// （`properties.<f>` / `items` / `additionalProperties` / `oneOf`·`anyOf[i]`）。
 ///
 /// 只有对象形态才下降：`additionalProperties: false`（布尔是断言）与 tuple 形态 `items`
@@ -922,6 +1068,7 @@ fn visit_value(pointer: &str, schema: &Value, protocol: &[String]) -> Result<(),
         }
     }
     verify_union_exclusivity(pointer, object)?;
+    verify_key_applicability(pointer, object, Layer::Value)?;
     if let Some(fields) = object.get("properties").and_then(Value::as_object) {
         for (field, property) in fields {
             visit_value(&format!("{pointer}.properties.{field}"), property, protocol)?;
@@ -964,13 +1111,18 @@ fn visit_value(pointer: &str, schema: &Value, protocol: &[String]) -> Result<(),
 ///    `x-class` 骨架规则先命中）：条目顶层 `enum` 拒收 / 条目顶层裸 `const` 拒收 / 条目第一层
 ///    `properties` 的键 ∈ 四不可 raw 词拒收；
 /// 8. **条目层键集封闭**（[`verify_entry_keys`]，E → G1 → G4；紧随封闭词表三判之后）：
-///    `type` 值域（[`ENTRY_TYPE_VALUES`]）→ 允许集（[`ENTRY_STRUCTURAL_KEYS`] ∪ 注记切片，
-///    `items` / `additionalProperties` 命中「条目层没有落点」专属文案）→ `oneOf` 与 `anyOf`
-///    不并存；
-/// 9. **值位键集封闭**（[`verify_value_positions`]，G2）：R2–R5 枚举式根 → [`visit_value`]
-///    （值位 `type` 值域 → 键集（`enum` 退役）→ `$ref` 兄弟键 → G4 → 四个下行口）；循环之后
-///    另有 R1 模块 op 值位（[`verify_module_value_positions`]）单趟。**MUST NOT 纯递归**：
-///    `x-function` 内层是自由形状、`default` / `examples` 不是 schema。
+///    `type` 值域（[`ENTRY_TYPE_VALUES`]）→ 允许集（[`ENTRY_STRUCTURAL_KEYS`] ∪ 注记切片）→
+///    `oneOf` 与 `anyOf` 不并存；
+/// 9. **结构键适用性**（[`verify_key_applicability`]，条目层调用；值位调用在 [`visit_value`]
+///    内）：union 独占形状位 → 同层 `type` 匹配 → 条目层值形状（`array` 条目 `items` 必填、
+///    `additionalProperties` 值须 JSON 对象、`properties` ∧ `additionalProperties` 互斥）；
+/// 10. **值位键集封闭**（[`verify_value_positions`]，G2）：R2–R7 枚举式根（R6 `$defs.<T>.items`
+///     / R7 `$defs.<T>.additionalProperties`）→ [`visit_value`]（值位 `type` 值域 → 键集
+///     （`enum` 退役）→ `$ref` 兄弟键 → G4 → 结构键适用性 → 四个下行口）；循环之后另有 R1
+///     模块 op 值位（[`verify_module_value_positions`]）单趟。**MUST NOT 纯递归**：
+///     `x-function` 内层是自由形状、`default` / `examples` 不是 schema。
+///
+/// 逐条目判序固定：E → G1 → G4 → 适用性 → G2 值位根（闸数仍九道）。
 ///
 /// `x-class: true` 的类型是类：骨架（`type` / 无 `additionalProperties`）与成员（方法 /
 /// 数据字段）分两处声明。判序固定（判序即错误面）：
@@ -1078,8 +1230,8 @@ pub fn verify_defs(schema: &Value) -> Result<(), ApiError> {
                 return Err(ApiError::Contract(format!(
                     "`$defs.{name}` 标了 `x-class` 却带 `additionalProperties`——它断言「键任意、\
                      值同型、无行为」，与「类」语义互斥，放行即静默丢。两条出路：\
-                     ① 去掉 `x-class` 把它变纯数据（注意：条目层的 map 形态本期不渲染，键值对容器\
-                     写在值位——`x-function.params[].schema` / `returns` / 字段位）；\
+                     ① 去掉 `x-class` 变具名 map 类型（`\"type\": \"object\"` + 对象型 \
+                     `additionalProperties` ⇒ newtype `BTreeMap<String, T>`）；\
                      ② 若本意是「类成员」，去掉 `additionalProperties`——类成员写在 `properties`\
                      （方法 / 数据字段），没有实例字典面"
                 )));
@@ -1112,7 +1264,9 @@ pub fn verify_defs(schema: &Value) -> Result<(), ApiError> {
         verify_closed_vocabulary(name, definition)?;
         // 条目层键集封闭三判（E → G1 → G4），紧随封闭词表三判之后
         verify_entry_keys(name, definition)?;
-        // 值位键集封闭（G2）：R2–R5 枚举式根 → `visit_value` 递归
+        // 结构键适用性（条目层：union 独占形状位 + 同层 `type` 匹配 + 值形状）
+        verify_key_applicability(&format!("$defs.{name}"), definition, Layer::Entry)?;
+        // 值位键集封闭（G2）：R2–R7 枚举式根 → `visit_value` 递归
         verify_value_positions(name, definition, &protocol)?;
     }
     // R1 · 模块 op 的值位（全文档单趟，与 `verify_class_key_positions` 相邻：两者都是全文档面）

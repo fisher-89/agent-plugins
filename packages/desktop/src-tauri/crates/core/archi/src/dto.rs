@@ -576,7 +576,8 @@ pub struct ArchiTopologyAsset {
 /// `x-class` 的条目键（顶层内联与 `$defs` 两处）、`types` = `$defs` 本地定义键、
 /// `reexports` = 透传条目键（含 `$ref` 且其余键 ⊆ 注记集）。整读接口文件会灌爆上下文，
 /// 且键名已够定位。`categories` 是同一次 `$defs` 遍历内的形状分布（`reexport` / `class` /
-/// `enum` / `variant` / `scalar` / `object`，零值键可省）。`reexportedAs` 是父链上的一跳
+/// `enum` / `variant` / `scalar` / `object` / `array` / `map`，零值键可省）。`reexportedAs`
+/// 是父链上的一跳
 /// 再导出别名（只扫本元素 FQN 的父链、不扫全仓、不做不动点）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]

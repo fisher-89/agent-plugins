@@ -3343,3 +3343,173 @@ fn render的op_reexport同element退化与specifier缺失降级() {
         "MUST NOT 产半截类型别名：\n{text}"
     );
 }
+
+// ---------------------------------------------------------------------------
+// 具名容器产物（AC-6）：`$defs` 条目层 array / map → 类型别名
+// ---------------------------------------------------------------------------
+
+/// 正向（AC-6）：三形态容器出类型别名——`export type Tags = string[];` /
+/// `export type Labels = Record<string, string>;` / `export type Modes = Mode[];`。
+#[test]
+fn render的三形态容器类型别名() {
+    let tags = render_types(r#"{"Tags": {"type": "array", "items": {"type": "string"}}}"#);
+    assert!(
+        tags.contains("export type Tags = string[];"),
+        "array 条目 ⇒ `string[]` 别名：\n{tags}"
+    );
+    let labels = render_types(
+        r#"{"Labels": {"type": "object", "additionalProperties": {"type": "string"}}}"#,
+    );
+    assert!(
+        labels.contains("export type Labels = Record<string, string>;"),
+        "map 条目 ⇒ `Record<string, string>` 别名：\n{labels}"
+    );
+    let modes = render_types(
+        r##"{"Mode": {"oneOf": [{"const": "a"}, {"const": "b"}]}, "Modes": {"type": "array", "items": {"$ref": "#/$defs/Mode"}}}"##,
+    );
+    assert!(
+        modes.contains("export type Modes = Mode[];"),
+        "元素位 `$ref` ⇒ `Mode[]` 别名：\n{modes}"
+    );
+}
+
+/// 边界（AC-6）：容器元素位可空与嵌套——`["string", "null"]` 元素位 ⇒ 括号包裹的
+/// `(string | null)[]`（括号不可省）；嵌套 array / map / 元素位 `$ref` / 元素位内联 object /
+/// 元素位 union 逐形态正确。
+#[test]
+fn render的容器元素位可空与嵌套() {
+    let cases: [(&str, &str, &str); 7] = [
+        (
+            "元素位可空",
+            r#"{"T": {"type": "array", "items": {"type": ["string", "null"]}}}"#,
+            "export type T = (string | null)[];",
+        ),
+        (
+            "嵌套 array",
+            r#"{"T": {"type": "array", "items": {"type": "array", "items": {"type": "string"}}}}"#,
+            "export type T = string[][];",
+        ),
+        (
+            "map of array",
+            r#"{"T": {"type": "object", "additionalProperties": {"type": "array", "items": {"type": "string"}}}}"#,
+            "export type T = Record<string, string[]>;",
+        ),
+        (
+            "array of map",
+            r#"{"T": {"type": "array", "items": {"type": "object", "additionalProperties": {"type": "string"}}}}"#,
+            "export type T = Record<string, string>[];",
+        ),
+        (
+            "元素位 $ref",
+            r##"{"Other": {"type": "string"}, "T": {"type": "array", "items": {"$ref": "#/$defs/Other"}}}"##,
+            "export type T = Other[];",
+        ),
+        (
+            "元素位内联 object",
+            r#"{"T": {"type": "array", "items": {"type": "object", "properties": {"a": {"type": "string"}}}}}"#,
+            "export type T = Record<string, unknown>[];",
+        ),
+        (
+            "元素位 union",
+            r#"{"T": {"type": "array", "items": {"oneOf": [{"const": "a"}, {"const": "b"}]}}}"#,
+            "export type T = unknown[];",
+        ),
+    ];
+    for (label, definition, expected) in cases {
+        let text = render_types(definition);
+        assert!(
+            text.contains(expected),
+            "{label} ⇒ 期望 `{expected}`：\n{text}"
+        );
+    }
+
+    let nullable =
+        render_types(r#"{"T": {"type": "array", "items": {"type": ["string", "null"]}}}"#);
+    assert!(
+        !nullable.contains("string | null[]") && !nullable.contains("string | null [];"),
+        "元素位可空 MUST NOT 出优先级错误形态：\n{nullable}"
+    );
+}
+
+/// 回归（AC-6）：非容器形态零随动——标量别名、零字段 object 的 `export interface Unit {}`、
+/// 带字段 object 的 interface（零 `readonly`）、union 分支、布尔 `additionalProperties` 非容器
+/// 仍走 interface 兜底。
+#[test]
+fn render的ts非容器形态零随动() {
+    let scalar = render_types(r#"{"Count": {"type": "integer"}}"#);
+    assert!(
+        scalar.contains("export type Count = number;"),
+        "标量别名零随动：\n{scalar}"
+    );
+
+    let unit = render_types(r#"{"Unit": {"type": "object", "properties": {}}}"#);
+    assert!(
+        unit.contains("export interface Unit {}"),
+        "零字段 object ⇒ 空 interface：\n{unit}"
+    );
+
+    let fields = render_types(
+        r#"{"Item": {"type": "object", "properties": {"a": {"type": "string"}}, "required": ["a"]}}"#,
+    );
+    assert!(
+        fields.contains("export interface Item {") && fields.contains("  a: string;"),
+        "带字段 object ⇒ interface：\n{fields}"
+    );
+    assert!(
+        !fields.contains("readonly"),
+        "interface 字段零 `readonly`：\n{fields}"
+    );
+
+    let union = render_types(r#"{"Mode": {"oneOf": [{"const": "a"}, {"const": "b"}]}}"#);
+    assert!(
+        union.contains("export type Mode = 'a' | 'b';"),
+        "union 分支零随动：\n{union}"
+    );
+
+    let boolean_map = render_types(r#"{"Bag": {"type": "object", "additionalProperties": false}}"#);
+    assert!(
+        boolean_map.contains("export interface Bag {}"),
+        "布尔 `additionalProperties` 非容器 ⇒ 仍走 `interface_block` 兜底：\n{boolean_map}"
+    );
+}
+
+/// 回归（AC-6 源码锚）：`type_block` 的容器分支消费 `container_shape`、置
+/// `interface_block` 之前、经既有 `value_type` 一次产出；`array_of` 的括号处理零改动。
+#[test]
+fn render的ts容器分支源码锚() {
+    let source = include_str!("ts.rs");
+    let body = function_body(source, "fn type_block(");
+    assert!(
+        body.contains("crate::api::container_shape("),
+        "`type_block` 容器分支消费 `container_shape`：\n{body}"
+    );
+    let container_at = body
+        .find("crate::api::container_shape(")
+        .expect("容器分支在案");
+    let interface_at = body.find("interface_block(").expect("interface 分支在案");
+    assert!(
+        container_at < interface_at,
+        "容器分支置 `interface_block` 之前：\n{body}"
+    );
+    assert!(
+        body.contains("value_type(definition, Position::Field, scope)"),
+        "容器分支走既有 `value_type` 一次产出：\n{body}"
+    );
+
+    assert_eq!(
+        source.matches("fn array_of(").count(),
+        1,
+        "`array_of` 拼装单点在案"
+    );
+    assert!(
+        source.contains(r#"format!("({items})[]")"#),
+        "元素位可空括号处理零改动"
+    );
+    for signature in ["fn interface_block(", "fn class_blocks(", "fn nullable_of("] {
+        assert_eq!(
+            source.matches(signature).count(),
+            1,
+            "既有 helper 零改动：{signature}"
+        );
+    }
+}

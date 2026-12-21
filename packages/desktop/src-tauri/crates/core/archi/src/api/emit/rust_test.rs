@@ -315,8 +315,9 @@ fn render的oneof兜底分支仍落占位变体() {
 
 /// 异常（**D59 / AC-34 ②** 源码自证）：`fn choice_payload` 零残留；`variants_block`
 /// 体内零标量表（该函数体 `"i64"` 零命中）；`rust.rs` 全文 `"i64"` 恰 **2**（`value_type`
-/// 的非对象兜底与 `integer_type` 的值域兜底两处；宽度判定已收敛到 `integer_type` 单点，
-/// `scalar_type` 不再自带字面量）；`contract.rs` 的注释词面已改指 `value_type`。
+/// 的非对象兜底与 `integer_type` 的值域兜底两处；宽度判定已收敛到 `integer_type` 单点）；
+/// `scalar_type` 已退役（`type_block` 的 `Shape::Newtype` 臂改经 `value_type`，全文零命中）；
+/// `contract.rs` 的注释词面已改指 `value_type`。
 #[test]
 fn choice_payload零残留且单通路() {
     let source = include_str!("rust.rs");
@@ -324,6 +325,11 @@ fn choice_payload零残留且单通路() {
         source.matches("fn choice_payload").count(),
         0,
         "`fn choice_payload` 已整条删除（D59）"
+    );
+    assert_eq!(
+        source.matches("scalar_type").count(),
+        0,
+        "`scalar_type` 已退役（容器 newtype 与标量同走 `value_type`）"
     );
     let variants = function_body(source, "fn variants_block(");
     assert_eq!(
@@ -340,7 +346,7 @@ fn choice_payload零残留且单通路() {
     assert_eq!(
         source.matches("\"i64\"").count(),
         2,
-        "全文 `\"i64\"` 恰 2（`value_type` + `scalar_type`；删前 3）"
+        "全文 `\"i64\"` 恰 2（`value_type` + `integer_type`）"
     );
     let contract = include_str!("../contract.rs");
     assert_eq!(
@@ -2380,15 +2386,18 @@ fn render的零字段类不产构造器() {
     );
 }
 
-/// 边界（AC-8 良性对照）：`{"type":"object"}` / `{"type":"object","properties":{}}` /
-/// `{"type":"object","additionalProperties":{"type":"string"}}`（三者均无 `x-class`）⇒ 仍产
-/// `impl T { … pub fn new() -> Self … }` 与 `const _: fn() -> super::T = super::T::new;`。
+/// 边界（AC-8 / C3 翻面）：`{"type":"object"}` / `{"type":"object","properties":{}}`
+/// （均无 `x-class`、也无 `additionalProperties`）⇒ 仍产 `impl T { … pub fn new() -> Self … }`
+/// 与 `const _: fn() -> super::T = super::T::new;`。
+///
+/// **`additionalProperties` 例已翻面**：`{"type":"object","additionalProperties":{…}}` 是具名
+/// 容器（map 条目），渲染成 newtype 元组结构体，不再产自动构造器（见
+/// `render的map条目零自动构造器`）。
 #[test]
 fn render良性对照仍产自动构造器() {
     for definition in [
         r#"{"Item": {"type": "object"}}"#,
         r#"{"Item": {"type": "object", "properties": {}}}"#,
-        r#"{"Item": {"type": "object", "additionalProperties": {"type": "string"}}}"#,
     ] {
         let text = render_types(definition);
         assert!(
@@ -4092,4 +4101,442 @@ fn render的op_reexport查表缺席降级() {
         1,
         "`declared_ops` 来源零改动（op reexport 键仍在 ops）"
     );
+}
+
+// ---------------------------------------------------------------------------
+// 具名容器产物（AC-5）：`$defs` 条目层 array / map → newtype 元组结构体
+// ---------------------------------------------------------------------------
+
+/// 正向（AC-5）：三形态容器各出 newtype 元组结构体——`Tags`（`Vec<String>`）/ `Labels`
+/// （`BTreeMap<String, String>`）/ `Modes`（元素位 `$ref` ⇒ `Vec<Mode>`）。
+#[test]
+fn render的三形态容器newtype() {
+    let tags = render_types(r#"{"Tags": {"type": "array", "items": {"type": "string"}}}"#);
+    assert!(
+        tags.contains("pub struct Tags(pub Vec<String>);"),
+        "array 条目 ⇒ newtype `Vec<String>`：\n{tags}"
+    );
+    let labels = render_types(
+        r#"{"Labels": {"type": "object", "additionalProperties": {"type": "string"}}}"#,
+    );
+    assert!(
+        labels.contains("pub struct Labels(pub BTreeMap<String, String>);"),
+        "map 条目 ⇒ newtype `BTreeMap<String, String>`：\n{labels}"
+    );
+    let modes = render_types(
+        r##"{"Mode": {"oneOf": [{"const": "a"}, {"const": "b"}]}, "Modes": {"type": "array", "items": {"$ref": "#/$defs/Mode"}}}"##,
+    );
+    assert!(
+        modes.contains("pub struct Modes(pub Vec<Mode>);"),
+        "元素位 `$ref` ⇒ `Vec<Mode>`：\n{modes}"
+    );
+}
+
+/// 正向（AC-5）：容器 newtype 的 facet 与标量 newtype 同形——`Debug, Clone, PartialEq` +
+/// 条件 `Eq` + wire 面 `Serialize, Deserialize, specta::Type`；零 `Copy` / `Hash` /
+/// `Default`；`serde_shape` 走 `_` 臂 ⇒ 零 `#[serde(...)]`。
+#[test]
+fn render的容器newtype的facet与wire面同形() {
+    let text = render_types(
+        r#"{"Scalar": {"type": "string"}, "Tags": {"type": "array", "items": {"type": "string"}}, "Labels": {"type": "object", "additionalProperties": {"type": "string"}}}"#,
+    );
+    let scalar_derive = type_segment(&text, "Scalar")
+        .lines()
+        .next()
+        .unwrap_or_default()
+        .to_owned();
+    assert_eq!(
+        scalar_derive,
+        "#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]",
+        "标量 newtype 的 derive 行在案：\n{text}"
+    );
+
+    for name in ["Tags", "Labels"] {
+        let segment = type_segment(&text, name);
+        let derive = segment.lines().next().unwrap_or_default();
+        assert_eq!(
+            derive,
+            scalar_derive.as_str(),
+            "`{name}` 的 derive 行项与序与标量 newtype 逐字相同：{segment}"
+        );
+        for banned in ["Copy", "Hash", "Default"] {
+            assert!(
+                !derive.contains(banned),
+                "`{name}` 零 `{banned}`（容器 newtype 不带这三项）：{derive}"
+            );
+        }
+        assert!(
+            !segment.contains("#[serde("),
+            "`{name}` 零 `#[serde(...)]`（`serde_shape` 走 `_` 臂）：{segment}"
+        );
+        for required in ["Serialize", "Deserialize", "specta::Type"] {
+            assert!(
+                derive.contains(required),
+                "`{name}` wire 面三项在案 `{required}`：{derive}"
+            );
+        }
+    }
+}
+
+/// 正向（AC-5）：容器元素位完整值位语法——空元素位 / 单元素 / 嵌套 array / map of array /
+/// array of map / 元素位可空 `Vec<Option<String>>` / 元素位 `$ref` / 元素位 union / 元素位
+/// 内联 object 逐形态出合法类型文本、零 panic。
+#[test]
+fn render的容器元素位各形态() {
+    let cases: [(&str, &str, &str); 9] = [
+        (
+            "空元素位",
+            r#"{"T": {"type": "array"}}"#,
+            "pub struct T(pub Vec<String>);",
+        ),
+        (
+            "单元素",
+            r#"{"T": {"type": "array", "items": {"type": "integer"}}}"#,
+            "pub struct T(pub Vec<i64>);",
+        ),
+        (
+            "嵌套 array",
+            r#"{"T": {"type": "array", "items": {"type": "array", "items": {"type": "string"}}}}"#,
+            "pub struct T(pub Vec<Vec<String>>);",
+        ),
+        (
+            "map of array",
+            r#"{"T": {"type": "object", "additionalProperties": {"type": "array", "items": {"type": "string"}}}}"#,
+            "pub struct T(pub BTreeMap<String, Vec<String>>);",
+        ),
+        (
+            "array of map",
+            r#"{"T": {"type": "array", "items": {"type": "object", "additionalProperties": {"type": "string"}}}}"#,
+            "pub struct T(pub Vec<BTreeMap<String, String>>);",
+        ),
+        (
+            "元素位可空",
+            r#"{"T": {"type": "array", "items": {"type": ["string", "null"]}}}"#,
+            "pub struct T(pub Vec<Option<String>>);",
+        ),
+        (
+            "元素位 $ref",
+            r##"{"Other": {"type": "string"}, "T": {"type": "array", "items": {"$ref": "#/$defs/Other"}}}"##,
+            "pub struct T(pub Vec<Other>);",
+        ),
+        (
+            "元素位 union",
+            r#"{"T": {"type": "array", "items": {"oneOf": [{"const": "a"}, {"const": "b"}]}}}"#,
+            "pub struct T(pub Vec<serde_json::Value>);",
+        ),
+        (
+            "元素位内联 object",
+            r#"{"T": {"type": "array", "items": {"type": "object", "properties": {"a": {"type": "string"}}}}}"#,
+            "pub struct T(pub Vec<serde_json::Value>);",
+        ),
+    ];
+    for (label, definition, expected) in cases {
+        let text = render_types(definition);
+        assert!(
+            text.contains(expected),
+            "{label} ⇒ 期望 `{expected}`：\n{text}"
+        );
+    }
+}
+
+/// 回归（AC-5）：标量 newtype 四值逐字不变——`string` ⇒ `String`、`integer` ⇒ `i64`
+/// （默认）/ `u32` / `u64` / `i32`（数值界经 `integer_type`）、`number` ⇒ `f64`、
+/// `boolean` ⇒ `bool`；`type_block` 的 `Shape::Newtype` 臂改经 `value_type` 后逐字复跑。
+#[test]
+fn render标量newtype四值逐字不变() {
+    for (definition, expected) in [
+        (r#"{"T": {"type": "string"}}"#, "pub struct T(pub String);"),
+        (r#"{"T": {"type": "integer"}}"#, "pub struct T(pub i64);"),
+        (r#"{"T": {"type": "number"}}"#, "pub struct T(pub f64);"),
+        (r#"{"T": {"type": "boolean"}}"#, "pub struct T(pub bool);"),
+        (
+            r#"{"T": {"type": "integer", "minimum": 0, "maximum": 4294967295}}"#,
+            "pub struct T(pub u32);",
+        ),
+        (
+            r#"{"T": {"type": "integer", "minimum": 0, "maximum": 18446744073709551615}}"#,
+            "pub struct T(pub u64);",
+        ),
+        (
+            r#"{"T": {"type": "integer", "minimum": -2147483648, "maximum": 2147483647}}"#,
+            "pub struct T(pub i32);",
+        ),
+    ] {
+        let text = render_types(definition);
+        assert!(
+            text.contains(expected),
+            "标量 newtype 逐字不变 `{expected}`：\n{text}"
+        );
+    }
+
+    let source = include_str!("rust.rs");
+    let body = function_body(source, "fn type_block(");
+    assert!(
+        body.contains("value_type(definition, Position::Field, view.common)"),
+        "`Shape::Newtype` 臂改经 `value_type(definition, Position::Field, view.common)`：\n{body}"
+    );
+}
+
+/// 异常（AC-5 / C3）：自动构造器收紧——map 条目 `Labels` 不产
+/// `impl Labels { pub fn new() -> Self }` 与 `const _: fn() -> super::Labels`；
+/// `is_unit_object` / `is_zero_field_object` 均含 `!object.contains_key("additionalProperties")`。
+#[test]
+fn render的map条目零自动构造器() {
+    let text = render_types(
+        r#"{"Labels": {"type": "object", "additionalProperties": {"type": "string"}}}"#,
+    );
+    assert!(
+        text.contains("pub struct Labels(pub BTreeMap<String, String>);"),
+        "map 条目是 newtype 元组结构体：\n{text}"
+    );
+    assert!(
+        !text.contains("impl Labels {"),
+        "map 条目 MUST NOT 产 `impl Labels {{ pub fn new() … }}`：\n{text}"
+    );
+    assert!(
+        !text.contains("const _: fn() -> super::Labels"),
+        "map 条目 MUST NOT 产构造器见证：\n{text}"
+    );
+
+    let source = include_str!("rust.rs");
+    for signature in ["fn is_unit_object(", "fn is_zero_field_object("] {
+        let body = function_body(source, signature);
+        assert!(
+            body.contains(r#"!object.contains_key("additionalProperties")"#),
+            "{signature} 体内含 `additionalProperties` 排除：{body}"
+        );
+    }
+}
+
+/// 正向（AC-5）：`needs_map_import` 自动补 import——产物含 `BTreeMap<` 非注释行 ⇒ 头部
+/// `use std::collections::BTreeMap;`；array 容器条目零 `BTreeMap<` ⇒ 零该 import；注释行里的
+/// 字样不产生 import（判据体内含 `starts_with("//")` 过滤）。
+#[test]
+fn render的map产物自动补BTreeMap导入() {
+    let map = render_types(
+        r#"{"Labels": {"type": "object", "additionalProperties": {"type": "string"}}}"#,
+    );
+    assert!(
+        map.contains("use std::collections::BTreeMap;\n"),
+        "产物含 `BTreeMap<` ⇒ 头部补 `use std::collections::BTreeMap;`：\n{map}"
+    );
+
+    let array = render_types(r#"{"Tags": {"type": "array", "items": {"type": "string"}}}"#);
+    assert!(
+        !array.contains("BTreeMap"),
+        "array 容器条目 ⇒ 零 `BTreeMap` import：\n{array}"
+    );
+
+    let source = include_str!("rust.rs");
+    let body = function_body(source, "fn needs_map_import(");
+    assert!(
+        body.contains(r#"starts_with("//")"#) && body.contains("BTreeMap<"),
+        "注释行不产生 import 的判据在案：{body}"
+    );
+}
+
+/// 边界（AC-5）：`eq_able` 条件性零改动——array 看元素、map 看值递归：元素 / 值为标量
+/// ⇒ 出 `Eq`；元素 / 值为 `number` / 不可解析 `$ref` / 环 ⇒ 不出 `Eq`（零递归 panic）；
+/// `Eq` 只与 `PartialEq` 同进同出。
+#[test]
+fn render的容器eq_able递归边界() {
+    let plain = render_types(
+        r##"{"Mode": {"oneOf": [{"const": "a"}]}, "Tags": {"type": "array", "items": {"type": "string"}}, "Labels": {"type": "object", "additionalProperties": {"type": "string"}}, "Modes": {"type": "array", "items": {"$ref": "#/$defs/Mode"}}}"##,
+    );
+    for name in ["Tags", "Labels", "Modes"] {
+        let segment = type_segment(&plain, name);
+        assert!(
+            segment.contains("PartialEq, Eq"),
+            "`{name}` 元素 / 值为可 Eq 形态 ⇒ 出 `Eq`：{segment}"
+        );
+    }
+
+    for (label, definition, name) in [
+        (
+            "元素为 number",
+            r#"{"Weights": {"type": "array", "items": {"type": "number"}}}"#,
+            "Weights",
+        ),
+        (
+            "值为 number",
+            r#"{"Scores": {"type": "object", "additionalProperties": {"type": "number"}}}"#,
+            "Scores",
+        ),
+        (
+            "元素为不可解析 $ref",
+            r##"{"Alien": {"type": "array", "items": {"$ref": "#/$defs/Missing"}}}"##,
+            "Alien",
+        ),
+        (
+            "元素为自引用环",
+            r##"{"Loop": {"type": "array", "items": {"$ref": "#/$defs/Loop"}}}"##,
+            "Loop",
+        ),
+    ] {
+        let text = render_types(definition);
+        let segment = type_segment(&text, name);
+        assert!(
+            !segment.contains("PartialEq, Eq"),
+            "{label} ⇒ 不出 `Eq`（零递归 panic）：{segment}"
+        );
+        assert!(
+            segment.contains("PartialEq"),
+            "{label} ⇒ `Eq` 只与 `PartialEq` 同进同出：{segment}"
+        );
+    }
+}
+
+/// 回归（AC-5 源码锚）：`shape_of` doc 判序改「union → 容器 → 标量 → 零字段 `object` →
+/// struct」；容器分支在 union 之后、`is_scalar` 之前；`Shape` 变体仍五值（零新增变体）；
+/// `facets(Shape::Newtype)` 臂零改动。
+#[test]
+fn render的shape_of判序与Shape五变体() {
+    let source = include_str!("rust.rs");
+
+    let anchor = source.find("fn shape_of(").expect("`shape_of` 在案");
+    let start = source[..anchor]
+        .rfind("\n\n")
+        .map(|index| index + 1)
+        .unwrap_or(0);
+    let doc = &source[start..anchor];
+    assert!(
+        doc.contains("union → 容器 → 标量 → 零字段 `object`"),
+        "`shape_of` doc 判序改口：{doc}"
+    );
+
+    let body = function_body(source, "fn shape_of(");
+    let union_at = body.find("union_choices(").expect("union 分支在案");
+    let container_at = body
+        .find("crate::api::container_shape(")
+        .expect("容器分支在案");
+    let scalar_at = body.find("is_scalar(").expect("标量分支在案");
+    assert!(
+        union_at < container_at && container_at < scalar_at,
+        "判序 union → 容器 → 标量（容器分支复用 `Shape::Newtype`）：{body}"
+    );
+    assert!(
+        body.contains("Shape::Newtype"),
+        "容器条目落既有 `Shape::Newtype`：{body}"
+    );
+
+    let enum_start = source.find("enum Shape {").expect("`Shape` 枚举在案");
+    let enum_end = enum_start + source[enum_start..].find("\n}").expect("枚举闭合在案");
+    let variants: Vec<&str> = source[enum_start..enum_end]
+        .lines()
+        .map(str::trim)
+        .filter(|line| {
+            !line.is_empty()
+                && !line.starts_with("///")
+                && !line.starts_with("enum ")
+                && *line != "{"
+        })
+        .collect();
+    assert_eq!(
+        variants,
+        vec![
+            "Unit,",
+            "Struct,",
+            "Newtype,",
+            "ClosedEnum,",
+            "PayloadUnion,"
+        ],
+        "`Shape` 变体仍五值（零新增变体）：{variants:?}"
+    );
+    assert_eq!(
+        source.matches("enum Shape {").count(),
+        1,
+        "`Shape` 枚举单点定义"
+    );
+    assert!(
+        function_body(source, "fn facets(").contains("Shape::Newtype => {"),
+        "`facets(Shape::Newtype)` 臂零改动"
+    );
+}
+
+/// 回归（AC-5）：`rust::scalar_type` 退役源码自证——`rust.rs` 内 `scalar_type` 零命中（含
+/// doc / 注释）；两处 doc 改口（`value_type`「宽度与 `integer_type` 同源」、`integer_type`
+/// 「`value_type` 单点」）；`"i64"` 字面量计数仍 2。
+#[test]
+fn render的scalar_type退役与doc改口() {
+    let source = include_str!("rust.rs");
+    assert_eq!(
+        source.matches("scalar_type").count(),
+        0,
+        "`rust.rs` 内 `scalar_type` 零命中（含 doc / 注释）"
+    );
+    assert!(
+        source.contains("宽度与 `integer_type` 同源"),
+        "`value_type` doc 改口：宽度与 `integer_type` 同源"
+    );
+    assert!(
+        source.contains("[`value_type`] 单点"),
+        "`integer_type` doc 改口：`value_type` 单点"
+    );
+    assert_eq!(
+        source.matches("\"i64\"").count(),
+        2,
+        "全文 `\"i64\"` 仍恰 2（`value_type` 的非对象兜底与 `integer_type` 的值域兜底）"
+    );
+}
+
+/// 回归（契约面四条目）：`EmitTarget` 四字段 / `ModuleRef` 三字段 / `GeneratedFile` 两字段 /
+/// `GeneratedKind` 两值 / `Position` 三值零增删——容器渲染由 `container_shape` 分支承接，
+/// 不增 `EmitTarget` 字段。
+#[test]
+fn 契约面渲染目标与类型位置条目零增删() {
+    let EmitTarget {
+        kind,
+        form,
+        is_public,
+        modules,
+    } = empty_target();
+    assert_eq!(
+        kind,
+        crate::api::paths::GeneratedKind::Rust,
+        "`GeneratedKind::Rust` 取值在案"
+    );
+    assert_ne!(
+        crate::api::paths::GeneratedKind::Rust,
+        crate::api::paths::GeneratedKind::TypeScript,
+        "`GeneratedKind` 两值封闭且相异"
+    );
+    assert!(is_public, "`is_public` 字段在案");
+    assert!(modules.is_empty(), "`modules` 查表字段在案");
+    let _ = form;
+
+    let ModuleRef {
+        module_path,
+        ts_specifier,
+        is_public: module_public,
+    } = ModuleRef {
+        module_path: "crate::mod".to_owned(),
+        ts_specifier: None,
+        is_public: true,
+    };
+    assert_eq!(module_path, "crate::mod", "`ModuleRef.module_path` 字段");
+    assert!(
+        ts_specifier.is_none() && module_public,
+        "`ModuleRef` 三字段零增删"
+    );
+
+    let crate::api::GeneratedFile { path, content } = crate::api::GeneratedFile {
+        path: std::path::PathBuf::from("src/mod/mod.i.rs"),
+        content: "pub struct Tags(pub Vec<String>);\n".to_owned(),
+    };
+    assert!(
+        path.to_string_lossy().ends_with("mod.i.rs") && content.contains("pub struct Tags"),
+        "`GeneratedFile` 两字段（`path` / `content`）承载容器产物"
+    );
+
+    let positions = include_str!("../extract/mod.rs");
+    assert!(
+        positions.contains("pub enum Position {"),
+        "`Position` 枚举单点在案"
+    );
+    for variant in ["    Param,", "    Return,", "    Field,"] {
+        assert!(
+            positions.contains(variant),
+            "`Position` 三值零改动：`{variant}`"
+        );
+    }
 }

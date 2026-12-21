@@ -328,9 +328,12 @@ enum Shape {
     PayloadUnion,
 }
 
-/// 形态判定（判序与既有 `type_block` 一致）：union → 标量 → 零字段 `object`
+/// 形态判定（判序与既有 `type_block` 一致）：union → 容器 → 标量 → 零字段 `object`
 /// → 有字段 struct。纯 `$ref` alias 由 `type_block` 先行返回空块，不入本函数；
 /// `x-class` 条目由 [`class_block`] 接管，同样不入本函数。
+///
+/// 具名容器（[`crate::api::container_shape`]：`array` / `map`）复用 `Shape::Newtype`——
+/// 元组结构体的「单一构件」读法与标量 newtype 同形（facet 也同形，零新形态）。
 fn shape_of(definition: &Value) -> Shape {
     let Some(object) = definition.as_object() else {
         return Shape::Unit;
@@ -341,6 +344,9 @@ fn shape_of(definition: &Value) -> Shape {
         } else {
             Shape::PayloadUnion
         };
+    }
+    if crate::api::container_shape(definition).is_some() {
+        return Shape::Newtype;
     }
     if is_scalar(object) {
         return Shape::Newtype;
@@ -734,7 +740,7 @@ fn type_block(name: &str, definition: &Value, view: &DefsView<'_>) -> (String, b
         Shape::Unit => format!("pub struct {name};\n"),
         Shape::Newtype => format!(
             "pub struct {name}(pub {});\n",
-            scalar_type(object).unwrap_or("String")
+            value_type(definition, Position::Field, view.common)
         ),
         Shape::Struct => struct_block(name, object, view, &facets),
         Shape::ClosedEnum | Shape::PayloadUnion => variants_block(name, definition, view, &facets),
@@ -1128,7 +1134,7 @@ fn value_type(schema: &Value, position: Position, common: &BTreeMap<String, Comm
             Position::Param => "&str".to_owned(),
             Position::Return | Position::Field => "String".to_owned(),
         },
-        // 宽度与 `scalar_type` 同源（`integer_type` 单点）；非对象入参不可达，兜底 `i64`
+        // 宽度与 `integer_type` 同源（`integer_type` 单点）；非对象入参不可达，兜底 `i64`
         Some("integer") => schema.as_object().map_or_else(
             || "i64".to_owned(),
             |object| integer_type(object).to_owned(),
@@ -1159,7 +1165,7 @@ fn value_type(schema: &Value, position: Position, common: &BTreeMap<String, Comm
     }
 }
 
-/// 整数宽度（**严格完整值域**的唯一判定点；[`value_type`] 与 [`scalar_type`] 共用）。
+/// 整数宽度（**严格完整值域**的唯一判定点；[`value_type`] 单点，零第二份实现）。
 ///
 /// `exclusiveMinimum` / `exclusiveMaximum` 先 ±1 归一成闭区间，再只认三个完整值域；
 /// 缺 bounds / 单边 / 部分范围 / 畸形区间一律 `i64`。`maximum: 100` MUST NOT 推 `u8`
@@ -1266,24 +1272,17 @@ fn is_scalar(object: &Map<String, Value>) -> bool {
 
 /// 零字段 `object` 判据（`Shape::Unit` 的唯一判据面：`type: "object"` 且 `properties`
 /// 缺省或空）。
+///
+/// **带 `additionalProperties` 的 object 不是零字段 object**：它是具名容器（map 条目），
+/// 渲染成 newtype 元组结构体。
 fn is_unit_object(object: &Map<String, Value>) -> bool {
     object.get("type").and_then(Value::as_str) == Some("object")
+        && !object.contains_key("additionalProperties")
         && object
             .get("properties")
             .and_then(Value::as_object)
             .map(Map::is_empty)
             .unwrap_or(true)
-}
-
-/// 标量 → Rust 基础类型（`integer` 走 [`integer_type`] 同一判定）。
-fn scalar_type(object: &Map<String, Value>) -> Option<&'static str> {
-    match object.get("type").and_then(Value::as_str) {
-        Some("string") => Some("String"),
-        Some("integer") => Some(integer_type(object)),
-        Some("number") => Some("f64"),
-        Some("boolean") => Some("bool"),
-        _ => None,
-    }
 }
 
 /// `x-class: true` 条目判据（类型段跳过的唯一入口：class 段已按同一渲染器产出）。
@@ -1295,11 +1294,17 @@ fn is_class_definition(definition: &Value) -> bool {
 ///
 /// **`x-class` 条目排除**：trait 不是类型本体（`impl <trait>` 报 `E0404`、
 /// `const _: fn() -> super::<trait>` 同样不可编译），自动构造器与见证行只对纯数据产出。
+///
+/// **带 `additionalProperties` 的 object 排除**：那是具名容器（map 条目），渲染成 newtype
+/// 元组结构体——对它产 `impl <名> { pub fn new() -> Self { Self } }` 是把构造器函数当值
+/// 返回（编译错）。
+///
 /// 唯一消费点是 `render_scope` 的 `constructible` 收集。
 fn is_zero_field_object(definition: &Value) -> bool {
     definition.as_object().is_some_and(|object| {
         object.get("type").and_then(Value::as_str) == Some("object")
             && object.get("x-class").and_then(Value::as_bool) != Some(true)
+            && !object.contains_key("additionalProperties")
             && object
                 .get("properties")
                 .and_then(Value::as_object)

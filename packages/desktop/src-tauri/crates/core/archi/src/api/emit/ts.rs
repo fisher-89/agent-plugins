@@ -307,6 +307,14 @@ fn type_block(name: &str, definition: &Value, scope: &Scope<'_>) -> String {
         // 标量 → 别名（按设计退化、不记 degraded；MUST NOT 品牌类型）
         return format!("export type {name} = {};\n", scalar_type(object));
     }
+    if crate::api::container_shape(definition).is_some() {
+        // 具名容器 → 类型别名（`string[]` / `Record<string, string>`）；元素位 / 值位走既有
+        // `value_type` / `array_of`（`(T | null)[]` 的括号处理同源）
+        return format!(
+            "export type {name} = {};\n",
+            value_type(definition, Position::Field, scope)
+        );
+    }
     interface_block(name, object, scope)
 }
 

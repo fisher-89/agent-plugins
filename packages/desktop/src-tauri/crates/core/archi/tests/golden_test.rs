@@ -1610,7 +1610,8 @@ struct EmitCase {
     ts: bool,
 }
 
-/// 生成物语料登记面（4 case：class 内联 / 内部定义 / 深度 2 透传 Rust / 深度 2 透传 TS）。
+/// 生成物语料登记面（5 case：class 内联 / 内部定义 / 深度 2 透传 Rust / 深度 2 透传 TS /
+/// 具名容器 array 与 map）。
 ///
 /// 透传语料按语言拆两份：入口扩展名决定「Rust 源入口」与「TS 源入口」，契约与模型
 /// 其余内容逐字相同——同一份 schema 的两侧形态各自钉住，互不借用对方的入口。
@@ -1637,6 +1638,12 @@ const EMIT_CASES: &[EmitCase] = &[
         case: "nested-ref-ts",
         files: &["src/api/drift/mod.i.ts", "src/api/mod.i.ts"],
         rust: false,
+        ts: true,
+    },
+    EmitCase {
+        case: "named-containers",
+        files: &["src/mod/mod.i.rs", "src/mod/mod.i.ts"],
+        rust: true,
         ts: true,
     },
 ];
@@ -1948,7 +1955,72 @@ fn 生成物语料目录与登记面互为镜像() {
     );
     let dangling: Vec<&String> = registered.difference(&on_disk).collect();
     assert!(dangling.is_empty(), "登记了不存在的 case：{dangling:?}");
-    assert_eq!(registered.len(), 4, "生成物语料 4 个 case（语料维度封闭）");
+    assert_eq!(
+        registered.len(),
+        5,
+        "生成物语料 5 个 case（存量 4 + 具名容器 1；语料维度封闭）"
+    );
+}
+
+/// 回归（AC-5 / AC-6 / AC-8）：具名容器 case 的双语言金样形状锚——Rust 侧三形态 newtype
+/// 元组结构体（`Vec<String>` / `BTreeMap<String, String>` / `Vec<Mode>`）与自动补的
+/// `BTreeMap` import；TS 侧三条类型别名；存量 4 case 的登记与金样仍逐字节在案（同一
+/// `EMIT_CASES` 驱动，零改写）。
+#[test]
+fn 生成物容器金样形状锚() {
+    let find = |case: &str, file: &str| {
+        let path = emit_expected_path(case, file);
+        fs::read_to_string(&path).unwrap_or_else(|_| {
+            panic!(
+                "golden {} 缺失（先以 DESKTOP_GOLDEN_REWRITE=1 生成）",
+                path.display()
+            )
+        })
+    };
+
+    let rust = find("named-containers", "src/mod/mod.i.rs");
+    let ts = find("named-containers", "src/mod/mod.i.ts");
+    for needle in [
+        "use std::collections::BTreeMap;",
+        "pub struct Tags(pub Vec<String>);",
+        "pub struct Labels(pub BTreeMap<String, String>);",
+        "pub struct Modes(pub Vec<Mode>);",
+        "pub enum Mode {",
+    ] {
+        assert!(
+            rust.contains(needle),
+            "Rust 容器金样含 `{needle}`：\n{rust}"
+        );
+    }
+    for needle in [
+        "export type Tags = string[];",
+        "export type Labels = Record<string, string>;",
+        "export type Modes = Mode[];",
+        "export type Mode = 'fast' | 'slow';",
+    ] {
+        assert!(ts.contains(needle), "TS 容器金样含 `{needle}`：\n{ts}");
+    }
+    assert!(
+        !rust.contains("impl Labels {") && !rust.contains("impl Tags {"),
+        "map / array 条目 MUST NOT 产自动构造器：\n{rust}"
+    );
+
+    // 存量 4 case 仍在登记面（本批只新增，不改写）
+    let registered: BTreeSet<&str> = EMIT_CASES
+        .iter()
+        .map(|expectation| expectation.case)
+        .collect();
+    for case in [
+        "class-inline",
+        "internal-defs",
+        "nested-ref",
+        "nested-ref-ts",
+    ] {
+        assert!(
+            registered.contains(case),
+            "存量语料 case `{case}` 仍在登记面"
+        );
+    }
 }
 
 /// 边界：生成物快照非空且带生成器头注释——同一 case 的 `.i.rs` / `.i.ts` 双份在案；

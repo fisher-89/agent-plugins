@@ -4061,8 +4061,8 @@ fn closure_elements() -> Vec<ArchiElement> {
 
 /// 合成 barrel 的契约源文：2 个 op + 2 个 `$defs` 类型（均在闭包符号集内）。
 ///
-/// 类型形状统一为 `type: "object"`：条目层 `type` 值域封闭为五个具名落点，`array` 一类
-/// 容器没有具名落点（写进值位），故 `$defs` 条目不再用它表达列表。
+/// 类型形状统一为 `type: "object"`：条目层 `type` 值域封闭为六个具名落点（含 `array`，
+/// 配 `items`），本夹具不需要表达列表，故一律用 `object`。
 fn closure_contract(fqn: &str) -> String {
     mirrored_schema_text(
         fqn,
@@ -5827,11 +5827,12 @@ fn 索引装配四符号零命中() {
     }
 }
 
-/// 边界（AC-8 / D-9）：`def_shape` 可见性由 `private` 收为 `pub(crate)`（消费者移到
-/// `dto::interface_asset`，同一遍历内产出 `ArchiInterfaceAsset.categories`），内容不动
-/// ——六形态逐值仍与改造前逐字相同（开放字符串集，新增形状只改本函数）。
+/// 边界（AC-8 / D-9 / AC-7）：`def_shape` 可见性由 `private` 收为 `pub(crate)`（消费者移到
+/// `dto::interface_asset`，同一遍历内产出 `ArchiInterfaceAsset.categories`），判序固定
+/// `reexport → class → union → array / map → scalar → object`——**八形态**逐值可辨（开放
+/// 字符串集，新增形状只改本函数）。
 #[test]
-fn def_shape可见性与六形态() {
+fn def_shape可见性与八形态() {
     let source = include_str!("mod.rs");
     assert_eq!(
         source.matches("pub(crate) fn def_shape(").count(),
@@ -5870,6 +5871,16 @@ fn def_shape可见性与六形态() {
             "variant",
         ),
         ("标量", serde_json::json!({"type": "string"}), "scalar"),
+        (
+            "具名数组",
+            serde_json::json!({"type": "array", "items": {"type": "string"}}),
+            "array",
+        ),
+        (
+            "具名字典",
+            serde_json::json!({"type": "object", "additionalProperties": {"type": "string"}}),
+            "map",
+        ),
         (
             "对象",
             serde_json::json!({"type": "object", "properties": {}}),
@@ -6129,4 +6140,298 @@ fn module_refs的目标来源含op_reexports() {
         !entry.module_path.is_empty(),
         "Rust 查表的 `module_path` 可得（否则渲染器只能退化注释）"
     );
+}
+
+// ---------------------------------------------------------------------------
+// 具名容器判据单点 `container_shape` 与 `def_shape` 八形态（AC-2 / AC-7）
+// ---------------------------------------------------------------------------
+
+/// 正向（AC-2 / AC-7）：`type: "array"`（带对象型 `items`）⇒ `Some("array")`；
+/// `type: "object"` ∧ 对象型 `additionalProperties` ⇒ `Some("map")`；空对象值同判，注记
+/// 叠加不改变判据。
+#[test]
+fn container_shape的array与map两形态() {
+    for (label, definition, expected) in [
+        (
+            "array + 对象型 items",
+            serde_json::json!({"type": "array", "items": {"type": "string"}}),
+            "array",
+        ),
+        (
+            "array + 空 items 对象",
+            serde_json::json!({"type": "array", "items": {}}),
+            "array",
+        ),
+        (
+            "object + 对象型 additionalProperties",
+            serde_json::json!({"type": "object", "additionalProperties": {"type": "string"}}),
+            "map",
+        ),
+        (
+            "object + 空 additionalProperties 对象",
+            serde_json::json!({"type": "object", "additionalProperties": {}}),
+            "map",
+        ),
+        (
+            "array + 注记叠加",
+            serde_json::json!({"type": "array", "items": {"type": "string"}, "description": "说明"}),
+            "array",
+        ),
+    ] {
+        assert_eq!(
+            super::container_shape(&definition),
+            Some(expected),
+            "{label} ⇒ `{expected}`"
+        );
+    }
+}
+
+/// 边界（AC-7）：非容器形态 ⇒ `None`——`object` 无 `additionalProperties` / `object` +
+/// `properties` / 标量四值 / union / 透传 `$ref` / 布尔 `additionalProperties` / 非对象值。
+#[test]
+fn container_shape非容器形态为None() {
+    let cases: [(&str, serde_json::Value); 15] = [
+        (
+            "object 无 additionalProperties",
+            serde_json::json!({"type": "object"}),
+        ),
+        (
+            "object + properties",
+            serde_json::json!({"type": "object", "properties": {"a": {"type": "string"}}}),
+        ),
+        ("string", serde_json::json!({"type": "string"})),
+        ("integer", serde_json::json!({"type": "integer"})),
+        ("number", serde_json::json!({"type": "number"})),
+        ("boolean", serde_json::json!({"type": "boolean"})),
+        (
+            "oneOf union",
+            serde_json::json!({"oneOf": [{"const": "a"}]}),
+        ),
+        (
+            "anyOf union",
+            serde_json::json!({"anyOf": [{"type": "string"}]}),
+        ),
+        (
+            "透传 $ref",
+            serde_json::json!({"$ref": "../App/App.Other.schema.json#/$defs/Up"}),
+        ),
+        (
+            "布尔 false additionalProperties",
+            serde_json::json!({"type": "object", "additionalProperties": false}),
+        ),
+        (
+            "布尔 true additionalProperties",
+            serde_json::json!({"type": "object", "additionalProperties": true}),
+        ),
+        ("非对象 null", serde_json::json!(null)),
+        ("非对象数组", serde_json::json!([1, 2])),
+        ("非对象字符串", serde_json::json!("array")),
+        ("非对象数字", serde_json::json!(1)),
+    ];
+    for (label, definition) in cases {
+        assert_eq!(
+            super::container_shape(&definition),
+            None,
+            "{label} ⇒ 非容器形态返回 None：{definition}"
+        );
+    }
+}
+
+/// 回归（AC-7 判据单点）：`api/mod.rs` 内 `pub(crate) fn container_shape(` 恰一处定义；
+/// `def_shape` / `rust::shape_of` / `ts::type_block` 三处消费同一 predicate（零第二份判据）。
+#[test]
+fn container_shape判据单点与三处消费() {
+    let source = include_str!("mod.rs");
+    assert_eq!(
+        source.matches("pub(crate) fn container_shape(").count(),
+        1,
+        "`container_shape` 定义恰一处"
+    );
+    assert_eq!(
+        source.matches("fn container_shape(").count(),
+        1,
+        "全文件零第二份容器判据"
+    );
+    assert!(
+        source.contains("container_shape(definition)"),
+        "`def_shape` 消费同一 predicate"
+    );
+
+    for (label, body) in [
+        ("emit/rust.rs", include_str!("emit/rust.rs")),
+        ("emit/ts.rs", include_str!("emit/ts.rs")),
+    ] {
+        assert_eq!(
+            body.matches("crate::api::container_shape(").count(),
+            1,
+            "{label} 消费同一 predicate 恰一处"
+        );
+        assert!(
+            !body.contains("fn container_shape("),
+            "{label} 零第二份容器判据"
+        );
+    }
+}
+
+/// 边界（AC-7 判序优先与计数）：`type: "array"` + `x-class: true` 与
+/// `type: "object"` + `x-class: true` + 对象型 `additionalProperties` 都归 `class`（class 先于
+/// array / map）；空对象与非对象值归 `object`；`$defs` 夹具增 array / map 两条后 `types`
+/// 计数 5 → 7。
+#[test]
+fn def_shape判序优先与types计数() {
+    for (label, definition, expected) in [
+        (
+            "array + x-class",
+            serde_json::json!({"type": "array", "x-class": true, "items": {"type": "string"}}),
+            "class",
+        ),
+        (
+            "map + x-class",
+            serde_json::json!({"type": "object", "x-class": true, "additionalProperties": {"type": "string"}}),
+            "class",
+        ),
+        ("空对象", serde_json::json!({}), "object"),
+        ("非对象 null", serde_json::json!(null), "object"),
+        ("非对象数组", serde_json::json!([1, 2]), "object"),
+        (
+            "anyOf 全 const",
+            serde_json::json!({"anyOf": [{"const": 1}, {"const": 2}]}),
+            "enum",
+        ),
+    ] {
+        assert_eq!(
+            super::def_shape(&definition),
+            expected,
+            "{label} ⇒ `{expected}`：{definition}"
+        );
+    }
+
+    let five = concat!(
+        r#""Gate": {"type": "object", "x-class": true, "properties": {}}, "#,
+        r#""Color": {"oneOf": [{"const": "red"}, {"const": "blue"}]}, "#,
+        r#""Either": {"oneOf": [{"type": "object", "properties": {}}, {"type": "string"}]}, "#,
+        r#""Count": {"type": "integer"}, "#,
+        r#""Plain": {"type": "object", "properties": {}}"#
+    );
+    let (contract, _) = prepare(
+        &mirrored_schema_text("App.Core.Shapes", five, ""),
+        "App.Core.Shapes",
+        "Backend/Core/Shapes.md",
+    );
+    assert_eq!(contract.types.len(), 5, "五条既有形状 ⇒ `types` 5");
+
+    let seven = format!(
+        "{five}, \"Tags\": {{\"type\": \"array\", \"items\": {{\"type\": \"string\"}}}}, \
+         \"Labels\": {{\"type\": \"object\", \"additionalProperties\": {{\"type\": \"string\"}}}}"
+    );
+    let (contract, _) = prepare(
+        &mirrored_schema_text("App.Core.Shapes", seven, ""),
+        "App.Core.Shapes",
+        "Backend/Core/Shapes.md",
+    );
+    assert_eq!(
+        contract.types.len(),
+        7,
+        "增 array / map 两条 ⇒ `types` 计数 5 → 7（容器条目无 `$ref` 自动落 `types` 面）"
+    );
+}
+
+/// 回归（AC-7 文档面）：`api/mod.rs` 的 `def_shape` doc 判序改八形态
+/// （`reexport → class → union → array / map → scalar → object`），容器两形态在 doc 在案。
+#[test]
+fn def_shape的doc判序改八形态() {
+    let source = include_str!("mod.rs");
+    let anchor = source
+        .find("pub(crate) fn def_shape(")
+        .expect("`def_shape` 定义在案");
+    let start = source[..anchor]
+        .rfind("\n\n")
+        .map(|index| index + 1)
+        .unwrap_or(0);
+    let doc = &source[start..anchor];
+    assert!(
+        doc.contains("`array` / `map`"),
+        "doc 判序含容器两形态：{doc}"
+    );
+    assert!(doc.contains("八形态"), "doc 判序改八形态：{doc}");
+    for needle in ["`reexport`", "`class`", "`variant`", "`scalar`", "`object`"] {
+        assert!(
+            doc.contains(needle),
+            "doc 判序既有臂仍在案 `{needle}`：{doc}"
+        );
+    }
+}
+
+/// 正向（AC-5 / AC-6 契约面 `GeneratedFile`）：容器产物的 `path` + `content` 两字段——同一
+/// 契约的 Rust 侧落 `pub struct Tags(pub Vec<String>);`、TS 侧落
+/// `export type Tags = string[];` 于 `content`；`EmitTarget` 不因容器新增字段。
+#[test]
+fn render_all与render_target容器产物落content() {
+    let temp = TempDir::new("render-all-container");
+    temp.write_model(
+        "[element.\"App.Mod\"]\nkind = \"module\"\n\
+         entry = \"src/mod/mod.rs\"\npath = [\"src/mod/\"]\n",
+    );
+    let fqn = "App.Mod";
+    let schema = mirrored_schema_text(
+        fqn,
+        r#""Tags": {"type": "array", "items": {"type": "string"}}, "Labels": {"type": "object", "additionalProperties": {"type": "string"}}"#,
+        "",
+    );
+    temp.write_pair_schema(fqn, &schema);
+    temp.write("src/mod/mod.rs", "pub fn f() {}\n");
+
+    let mut declared = element(fqn, &["src/mod/"]);
+    declared.entry = Some("src/mod/mod.rs".to_owned());
+    let elements = [declared];
+    let snapshot = load_contracts(temp.root(), &elements).expect("容器契约应装载成功");
+    let files = render_all(temp.root(), &snapshot).expect("容器契约应渲染成功");
+
+    assert_eq!(files.len(), 1, "`.rs` 入口只出 `.i.rs` 一份");
+    let generated = &files[0];
+    assert!(
+        generated
+            .path
+            .to_string_lossy()
+            .replace('\\', "/")
+            .ends_with("src/mod/mod.i.rs"),
+        "生成物 `path` 落在入口同级的 `.i.rs`：{}",
+        generated.path.display()
+    );
+    for needle in [
+        "pub struct Tags(pub Vec<String>);",
+        "pub struct Labels(pub BTreeMap<String, String>);",
+        "use std::collections::BTreeMap;",
+    ] {
+        assert!(
+            generated.content.contains(needle),
+            "Rust 容器产物落于 `GeneratedFile.content`：{needle}\n{}",
+            generated.content
+        );
+    }
+
+    let contract = snapshot
+        .contracts
+        .iter()
+        .find(|contract| contract.fqn == fqn)
+        .expect("装载快照含 `App.Mod` 契约");
+    let value = snapshot.schemas.get(fqn).expect("装载快照含接口原文");
+    let target = super::emit::EmitTarget {
+        kind: paths::GeneratedKind::TypeScript,
+        form: paths::EntryForm::SubdirModule,
+        is_public: false,
+        modules: BTreeMap::new(),
+    };
+    let ts_content =
+        super::emit::render_target(&target, contract, value, &meta(), &snapshot.schemas)
+            .expect("TS 侧容器渲染应成功");
+    for needle in [
+        "export type Tags = string[];",
+        "export type Labels = Record<string, string>;",
+    ] {
+        assert!(
+            ts_content.contains(needle),
+            "TS 容器产物落于 `content`：{needle}\n{ts_content}"
+        );
+    }
 }

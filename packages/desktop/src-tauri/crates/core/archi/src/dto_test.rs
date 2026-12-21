@@ -4768,10 +4768,10 @@ fn 诊断词表三面对拍十一值() {
 // `ArchiInterfaceAsset.categories`（能力搬位后的形状分布）
 // ---------------------------------------------------------------------------
 
-/// 正向（六键分布与 `def_shape` 同源）：一份 `$defs` 含透传 / 类 / 封闭枚举 / 变体 /
-/// 标量 / 对象六形态各一 ⇒ `categories` 逐键计 1，键序字典序。
+/// 正向（八键分布与 `def_shape` 同源）：一份 `$defs` 含透传 / 类 / 封闭枚举 / 变体 /
+/// 标量 / 具名数组 / 具名字典 / 对象八形态各一 ⇒ `categories` 逐键计 1，键序字典序。
 #[test]
-fn 接口形状分布六键同源() {
+fn 接口形状分布八键同源() {
     let temp = asset_dir("assets-categories");
     let defs = concat!(
         "\"Reexport\": {\"$ref\": \"../App/App.Other.schema.json#/$defs/Up\"},",
@@ -4779,14 +4779,18 @@ fn 接口形状分布六键同源() {
         "\"Color\": {\"oneOf\": [{\"type\": \"string\", \"const\": \"red\"}, {\"type\": \"string\", \"const\": \"blue\"}]},",
         "\"Either\": {\"oneOf\": [{\"type\": \"object\", \"properties\": {}}, {\"type\": \"string\", \"const\": \"x\"}]},",
         "\"Count\": {\"type\": \"integer\"},",
+        "\"Tags\": {\"type\": \"array\", \"items\": {\"type\": \"string\"}},",
+        "\"Labels\": {\"type\": \"object\", \"additionalProperties\": {\"type\": \"string\"}},",
         "\"Plain\": {\"type\": \"object\", \"properties\": {}}"
     );
     write_interface(&temp, "App.Auth", defs, "");
     let detail = dto::module_detail(temp.root(), "App.Auth").expect("Ok");
     let categories = &detail.assets.interface.categories;
     let expected: std::collections::BTreeMap<String, usize> = [
-        ("class", 1usize),
+        ("array", 1usize),
+        ("class", 1),
         ("enum", 1),
+        ("map", 1),
         ("object", 1),
         ("reexport", 1),
         ("scalar", 1),
@@ -4797,7 +4801,7 @@ fn 接口形状分布六键同源() {
     .collect();
     assert_eq!(
         categories, &expected,
-        "六键各一（键序字典序，与 `def_shape` 同源）"
+        "八键各一（键序字典序，与 `def_shape` 同源）"
     );
     assert_eq!(
         detail.assets.interface.reexports,
@@ -4806,8 +4810,8 @@ fn 接口形状分布六键同源() {
     );
     assert_eq!(
         detail.assets.interface.types.len(),
-        5,
-        "`types` 列仍记其余五条（三列各自记账、互不吞并）"
+        7,
+        "`types` 列仍记其余七条（三列各自记账、互不吞并）"
     );
 }
 
@@ -5964,4 +5968,148 @@ fn 内联容器_specta_inline语义与不进DTO_TYPES与defs() {
         rollup,
         "`ArchiModuleRollup` 线格式往返一致"
     );
+}
+
+// ---------------------------------------------------------------------------
+// 具名容器条目与 `ArchiInterfaceAsset.categories` 八形状（AC-7）
+// ---------------------------------------------------------------------------
+
+/// 回归（AC-7 边界）：既有六形状夹具（无 array / map 条目）仍出**恰好六键**——零值键可省
+/// 的既有口径不翻面；`array` / `map` 两键缺席，其余六键各计 1。
+#[test]
+fn 接口形状分布六形状夹具仍六键() {
+    let temp = asset_dir("assets-categories-six");
+    let defs = concat!(
+        "\"Reexport\": {\"$ref\": \"../App/App.Other.schema.json#/$defs/Up\"},",
+        "\"Gate\": {\"type\": \"object\", \"x-class\": true, \"properties\": {}},",
+        "\"Color\": {\"oneOf\": [{\"type\": \"string\", \"const\": \"red\"}, {\"type\": \"string\", \"const\": \"blue\"}]},",
+        "\"Either\": {\"oneOf\": [{\"type\": \"object\", \"properties\": {}}, {\"type\": \"string\", \"const\": \"x\"}]},",
+        "\"Count\": {\"type\": \"integer\"},",
+        "\"Plain\": {\"type\": \"object\", \"properties\": {}}"
+    );
+    write_interface(&temp, "App.Auth", defs, "");
+    let detail = dto::module_detail(temp.root(), "App.Auth").expect("Ok");
+    let categories = &detail.assets.interface.categories;
+    assert_eq!(
+        categories.len(),
+        6,
+        "六形状夹具 ⇒ 恰好六键（零值键可省，六键断言不翻面）：{categories:?}"
+    );
+    assert!(
+        !categories.contains_key("array") && !categories.contains_key("map"),
+        "无容器条目 ⇒ `array` / `map` 两键缺席：{categories:?}"
+    );
+    for key in ["reexport", "class", "enum", "variant", "scalar", "object"] {
+        assert_eq!(
+            categories.get(key),
+            Some(&1),
+            "`{key}` 各计 1：{categories:?}"
+        );
+    }
+}
+
+/// 正向（AC-7 源码锚）：`dto.rs` 的 `ArchiInterfaceAsset` 类型级 doc 的 `categories` 列举改
+/// 八形状（追加 `array` / `map`，零值键可省）；字段集 / 类型形状零改动
+/// （`categories: BTreeMap<String, usize>`）；`abstract` 的六形态判读零改动。
+#[test]
+fn 接口资产doc列举改八形状() {
+    let source = include_str!("dto.rs");
+    let anchor = source
+        .find("pub struct ArchiInterfaceAsset")
+        .expect("`ArchiInterfaceAsset` 在案");
+    let start = source[..anchor]
+        .rfind("\n\n")
+        .map(|index| index + 1)
+        .unwrap_or(0);
+    let doc = &source[start..anchor];
+    for needle in ["`array`", "`map`", "零值键可省"] {
+        assert!(
+            doc.contains(needle),
+            "类型级 doc 列举改八形状（`{needle}` 在案）：{doc}"
+        );
+    }
+    for needle in [
+        "`reexport`",
+        "`class`",
+        "`enum`",
+        "`variant`",
+        "`scalar`",
+        "`object`",
+    ] {
+        assert!(
+            doc.contains(needle),
+            "既有六形状仍在列举面 `{needle}`：{doc}"
+        );
+    }
+    assert!(
+        !doc.contains("`scalar` / `object`，零值键可省"),
+        "旧六形状收尾措辞零命中（八形状列举已换面）：{doc}"
+    );
+    assert!(
+        source.contains("pub categories: BTreeMap<String, usize>,"),
+        "字段集与类型形状零改动（`categories: BTreeMap<String, usize>`）"
+    );
+    assert!(
+        source.contains("接口摘要的六形态判读"),
+        "`abstract` 的六形态判读（非 categories 形状分布）零改动"
+    );
+}
+
+/// 回归（AC-7）：`ArchiAssetSet` / `ArchiModuleDetail` / `ArchiModulePage` 三段透传同源——
+/// `assets.interface` 经 `dto::interface_asset` 单点产出，容器条目计数随八键出线；
+/// `ArchiModulePage.detail` 与 `module_detail` 的资产段逐字相等。
+#[test]
+fn 接口资产经资产集与详情页三段透传同源() {
+    let temp = asset_dir("assets-container-passthrough");
+    write_interface(
+        &temp,
+        "App.Auth",
+        concat!(
+            "\"Tags\": {\"type\": \"array\", \"items\": {\"type\": \"string\"}}, ",
+            "\"Labels\": {\"type\": \"object\", \"additionalProperties\": {\"type\": \"string\"}}"
+        ),
+        "",
+    );
+    let detail = dto::module_detail(temp.root(), "App.Auth").expect("Ok");
+    let page = dto::module_page(temp.root(), "App.Auth").expect("Ok");
+
+    assert_eq!(
+        page.detail.assets, detail.assets,
+        "`ArchiModulePage.detail` 的资产段与 `module_detail` 同一投影"
+    );
+    assert_eq!(
+        detail.assets.interface.categories.get("array"),
+        Some(&1),
+        "容器条目按 `def_shape` 单点计数（`array`）：{:?}",
+        detail.assets.interface.categories
+    );
+    assert_eq!(
+        detail.assets.interface.categories.get("map"),
+        Some(&1),
+        "容器条目按 `def_shape` 单点计数（`map`）：{:?}",
+        detail.assets.interface.categories
+    );
+    assert_eq!(
+        detail.assets.interface.types,
+        vec!["Tags".to_owned(), "Labels".to_owned()],
+        "容器条目落 `types` 列（无 `$ref` ⇒ 非透传条目），按 `$defs` 声明序（`Tags` 先于 `Labels`）"
+    );
+
+    let value = serde_json::to_value(&page).expect("序列化成功");
+    assert_eq!(
+        value["detail"]["assets"]["interface"]["categories"]["array"],
+        json!(1),
+        "详情页出线上的 `categories.array` 计数"
+    );
+    assert_eq!(
+        value["detail"]["assets"]["interface"]["categories"]["map"],
+        json!(1),
+        "详情页出线上的 `categories.map` 计数"
+    );
+    for segment in ["detail", "slice", "rollup"] {
+        assert!(
+            value[segment].is_object(),
+            "`ArchiModulePage` 的三段嵌套在案：`{segment}`"
+        );
+    }
 }
