@@ -5805,12 +5805,13 @@ fn repo_root() -> PathBuf {
     root.to_path_buf()
 }
 
-/// 正向（AC-2 / AC-6 · 内联容器）：`ArchiModuleSlice` / `ArchiModuleRollup` /
-/// `ArchiRollupEdge` 是 `#[specta(inline)]` 值位容器——三处标注紧贴字段；`$defs` /
-/// `properties` / `DTO_TYPES` 三面零登记（两宿主类型在册作对照臂）；schema 侧三值位内联
-/// 为 object（无 `$ref`），线格式 camelCase 键形显式在场且往返一致。
+/// 正向（AC-2 / AC-6 · 值位容器）：`ArchiModuleSlice` / `ArchiModuleRollup` /
+/// `ArchiRollupEdge` 是 `#[specta(inline)]` 值位容器——三处标注紧贴字段（线面不具名，
+/// `DTO_TYPES` 零登记）；契约侧三型经 `$defs` + `properties` 具名导出（`apiUndeclared`
+/// 补齐）：宿主 `slice` / `rollup` 与 `edges` 项以 `$ref` 指向三型；线格式 camelCase
+/// 键形显式在场且往返一致。
 #[test]
-fn 内联容器_specta_inline语义与不进DTO_TYPES与defs() {
+fn 值位容器_specta_inline语义与契约具名化() {
     let source = include_str!("dto.rs");
     assert_eq!(
         source.matches("#[specta(inline)]").count(),
@@ -5851,14 +5852,27 @@ fn 内联容器_specta_inline语义与不进DTO_TYPES与defs() {
     let properties = schema["properties"]
         .as_object()
         .expect("`properties` 为对象");
-    for name in ["ArchiModuleSlice", "ArchiModuleRollup", "ArchiRollupEdge"] {
+    for (name, fields) in [
+        ("ArchiModuleSlice", json!(["elements", "relations"])),
+        ("ArchiModuleRollup", json!(["outgoing", "incoming"])),
+        ("ArchiRollupEdge", json!(["from", "to"])),
+    ] {
         assert!(
-            !defs.contains_key(name),
-            "`{name}` 不进 `$defs`（值位内联容器非具名类型）"
+            defs.contains_key(name),
+            "`{name}` 进 `$defs`（值位容器具名导出）"
         );
         assert!(
-            !properties.contains_key(name),
-            "`{name}` 不进 `properties`（无类型导出）"
+            properties.contains_key(name),
+            "`{name}` 进 `properties`（类型导出 `$ref`）"
+        );
+        assert_eq!(
+            properties[name]["$ref"],
+            json!(format!("#/$defs/{name}")),
+            "`properties.{name}` 同名导出 `$ref`"
+        );
+        assert_eq!(
+            defs[name]["required"], fields,
+            "`{name}.required` 两键（线格式字段集）"
         );
     }
     assert!(
@@ -5869,32 +5883,20 @@ fn 内联容器_specta_inline语义与不进DTO_TYPES与defs() {
         .as_object()
         .expect("`ArchiModulePage.properties` 为对象");
     assert_eq!(
-        page_properties["slice"]["required"],
-        json!(["elements", "relations"]),
-        "`slice` 在 `ArchiModulePage` 内联为 object（两字段 required）"
-    );
-    assert!(
-        page_properties["slice"].get("$ref").is_none(),
-        "`slice` 内联表达（无 `$ref` 指向具名类型）"
+        page_properties["slice"]["$ref"],
+        json!("#/$defs/ArchiModuleSlice"),
+        "宿主 `slice` 以 `$ref` 引 `ArchiModuleSlice`"
     );
     assert_eq!(
-        page_properties["rollup"]["required"],
-        json!(["outgoing", "incoming"]),
-        "`rollup` 在 `ArchiModulePage` 内联为 object（两字段 required）"
-    );
-    assert!(
-        page_properties["rollup"].get("$ref").is_none(),
-        "`rollup` 内联表达（无 `$ref`）"
+        page_properties["rollup"]["$ref"],
+        json!("#/$defs/ArchiModuleRollup"),
+        "宿主 `rollup` 以 `$ref` 引 `ArchiModuleRollup`"
     );
     let edges = &defs["ArchiRollupGroup"]["properties"]["edges"];
     assert_eq!(
-        edges["items"]["required"],
-        json!(["from", "to"]),
-        "`edges` 项在 `ArchiRollupGroup` 内联为 `{{from, to}}`"
-    );
-    assert!(
-        edges["items"].get("$ref").is_none(),
-        "`edges` 项内联表达（无 `$ref`）"
+        edges["items"]["$ref"],
+        json!("#/$defs/ArchiRollupEdge"),
+        "`edges` 项以 `$ref` 引 `ArchiRollupEdge`"
     );
 
     let guard_path = root
@@ -5912,7 +5914,7 @@ fn 内联容器_specta_inline语义与不进DTO_TYPES与defs() {
     let block = &guard[start..];
     let block = &block[..block.find("];").expect("`DTO_TYPES` 清单以 `];` 收口")];
     for name in ["ArchiModuleSlice", "ArchiModuleRollup", "ArchiRollupEdge"] {
-        assert!(!block.contains(name), "`DTO_TYPES` 零登记内联容器 `{name}`");
+        assert!(!block.contains(name), "`DTO_TYPES` 零登记值位容器 `{name}`");
     }
     assert!(
         block.contains("\"ArchiModulePage\"") && block.contains("\"ArchiRollupGroup\""),

@@ -2249,6 +2249,10 @@
         }
       ]
     },
+    "DiagnosticKind": {
+      "description": "结构诊断种类（进程内名）：`pub use ArchiDiagnosticKind as DiagnosticKind` 的别名——与 `ArchiDiagnosticKind` 同一枚举（形状读 `$defs.ArchiDiagnosticKind`）。",
+      "$comment": "类型别名：与 `ArchiDiagnosticKind` 同一类型，无独立形状（零生成物语义）——本条目只占导出名。"
+    },
     "ArchiDocAsset": {
       "type": "object",
       "description": "文档资产：`<叶段>.md` 的段名与体量（**零正文**）。 文档无结构（段名任意），故只报段名让调用方判断「要不要整读」；正文一律用 `read` 取。",
@@ -2484,6 +2488,10 @@
         "apiFindings",
         "status"
       ]
+    },
+    "Report": {
+      "description": "架构漂移报告（`drift` 模块的短名出口）：`pub use ArchiDriftReport as Report` 的别名——与 `ArchiDriftReport` 同一类型（形状读 `$defs.ArchiDriftReport`）。",
+      "$comment": "类型别名：与 `ArchiDriftReport` 同一类型，无独立形状（零生成物语义）——本条目只占导出名。"
     },
     "ArchiElement": {
       "type": "object",
@@ -2915,58 +2923,66 @@
           "description": "元素详情（与 `archi_detail` 同一投影）。"
         },
         "slice": {
-          "type": "object",
-          "description": "子树切片：`elements` 含子树 T 成员与跨界端点、`relations` 为触及 T 的叶子边。",
-          "properties": {
-            "elements": {
-              "type": "array",
-              "items": {
-                "$ref": "#/$defs/ArchiElement"
-              },
-              "description": "切片元素（含子树 T 成员与跨界端点；FQN 字典序）。"
-            },
-            "relations": {
-              "type": "array",
-              "items": {
-                "$ref": "#/$defs/ArchiRelation"
-              },
-              "description": "触及 T 的叶子边（`(from, to)` 字典序）。"
-            }
-          },
-          "required": [
-            "elements",
-            "relations"
-          ]
+          "$ref": "#/$defs/ArchiModuleSlice",
+          "description": "子树切片：`elements` 含子树 T 成员与跨界端点、`relations` 为触及 T 的叶子边。"
         },
         "rollup": {
-          "type": "object",
-          "description": "汇总组：出 / 入向各一串，组序按对端 FQN 字典序。",
-          "properties": {
-            "outgoing": {
-              "type": "array",
-              "items": {
-                "$ref": "#/$defs/ArchiRollupGroup"
-              },
-              "description": "出向汇总组（T 内指向 T 外按 `to` 归组）。"
-            },
-            "incoming": {
-              "type": "array",
-              "items": {
-                "$ref": "#/$defs/ArchiRollupGroup"
-              },
-              "description": "入向汇总组（T 外指向 T 内按 `from` 归组）。"
-            }
-          },
-          "required": [
-            "outgoing",
-            "incoming"
-          ]
+          "$ref": "#/$defs/ArchiModuleRollup",
+          "description": "汇总组：出 / 入向各一串，组序按对端 FQN 字典序。"
         }
       },
       "required": [
         "detail",
         "slice",
         "rollup"
+      ]
+    },
+    "ArchiModuleSlice": {
+      "type": "object",
+      "description": "子树切片（`ArchiModulePage.slice` 的值位容器）：`elements` 含子树 T 成员与跨界端点、`relations` 为触及 T 的叶子边。",
+      "properties": {
+        "elements": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ArchiElement"
+          },
+          "description": "切片元素（含子树 T 成员与跨界端点；FQN 字典序）。"
+        },
+        "relations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ArchiRelation"
+          },
+          "description": "触及 T 的叶子边（`(from, to)` 字典序）。"
+        }
+      },
+      "required": [
+        "elements",
+        "relations"
+      ]
+    },
+    "ArchiModuleRollup": {
+      "type": "object",
+      "description": "汇总组（`ArchiModulePage.rollup` 的值位容器）：出 / 入向各一串，组序按对端 FQN 字典序。",
+      "properties": {
+        "outgoing": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ArchiRollupGroup"
+          },
+          "description": "出向汇总组（T 内指向 T 外按 `to` 归组）。"
+        },
+        "incoming": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ArchiRollupGroup"
+          },
+          "description": "入向汇总组（T 外指向 T 内按 `from` 归组）。"
+        }
+      },
+      "required": [
+        "outgoing",
+        "incoming"
       ]
     },
     "ArchiRollupGroup": {
@@ -2998,19 +3014,7 @@
         "edges": {
           "type": "array",
           "items": {
-            "type": "object",
-            "properties": {
-              "from": {
-                "type": "string"
-              },
-              "to": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "from",
-              "to"
-            ]
+            "$ref": "#/$defs/ArchiRollupEdge"
           },
           "description": "贡献叶子边（`(from, to)` 唯一；模型 `(from, to)` 序）。"
         }
@@ -3021,6 +3025,24 @@
         "apis",
         "types",
         "edges"
+      ]
+    },
+    "ArchiRollupEdge": {
+      "type": "object",
+      "description": "汇总组的贡献叶子边（`ArchiRollupGroup.edges` 的值位容器）。",
+      "properties": {
+        "from": {
+          "type": "string",
+          "description": "贡献叶子边的起点元素 FQN。"
+        },
+        "to": {
+          "type": "string",
+          "description": "贡献叶子边的终点元素 FQN。"
+        }
+      },
+      "required": [
+        "from",
+        "to"
       ]
     },
     "ArchiRelation": {
@@ -4790,6 +4812,66 @@
         "blocks"
       ]
     },
+    "RollupEdge": {
+      "type": "object",
+      "description": "汇总组的贡献叶子边（crate 内图面类型，模型 `(from, to)` 序）。",
+      "properties": {
+        "from": {
+          "type": "string",
+          "description": "实际起点元素 FQN（子树内）"
+        },
+        "to": {
+          "type": "string",
+          "description": "实际终点元素 FQN（子树内）"
+        }
+      },
+      "required": [
+        "from",
+        "to"
+      ]
+    },
+    "RollupGroup": {
+      "type": "object",
+      "description": "整棵子树口径的邻居汇总组：子树与一个外部对端之间的全部叶子边（`apis` / `types` 并集去重字典序；`edges` 列贡献叶子边）。",
+      "properties": {
+        "target": {
+          "type": "string",
+          "description": "对端元素 FQN（出向 = `to`、入向 = `from`）"
+        },
+        "description": {
+          "type": "string",
+          "description": "贡献子边拼接说明：每条子边一行 `[<实际from> -> <实际to>]\\n <desc>\\n`（按模型 `(from, to)` 序；`desc` 缺省时头行仍在、正文行缺）"
+        },
+        "apis": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "组内 `apis` 并集（去重 + 字典序）"
+        },
+        "types": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "组内 `types` 并集（去重 + 字典序）"
+        },
+        "edges": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RollupEdge"
+          },
+          "description": "贡献叶子边（模型 `(from, to)` 序）"
+        }
+      },
+      "required": [
+        "target",
+        "description",
+        "apis",
+        "types",
+        "edges"
+      ]
+    },
     "RustError": {
       "description": "Rust 清单面错误（二态）：TOML 语法错（`Syntax`）与清单语义 / 缺项（`Invalid`）可辨 ——语法错在门禁面转为失败结论，语义错仍归扫描硬失败。",
       "$comment": "带判别位的载荷联合：本条目只声明变体判别值词表；各变体自有载荷不在契约词汇内，由手写代码与绑定守。",
@@ -4955,6 +5037,78 @@
       "required": [
         "specifier",
         "type_only"
+      ]
+    },
+    "SubtreeRollup": {
+      "type": "object",
+      "description": "出 / 入向两组汇总组（组序按 `target` 字典序；crate 内图面类型）。",
+      "properties": {
+        "outgoing": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RollupGroup"
+          },
+          "description": "出向汇总组（T 内指向 T 外按 `to` 归组）"
+        },
+        "incoming": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RollupGroup"
+          },
+          "description": "入向汇总组（T 外指向 T 内按 `from` 归组）"
+        }
+      },
+      "required": [
+        "outgoing",
+        "incoming"
+      ]
+    },
+    "SubtreeSlice": {
+      "type": "object",
+      "description": "整棵子树切片（crate 内借用视图 `SubtreeSlice<'a>`）：T（`tree`）、T ∪ 跨界端点（`members`）与触及 T 的三桶叶子边。",
+      "properties": {
+        "tree": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "子树 T 的 FQN（字典序）"
+        },
+        "members": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "切片成员（T ∪ 跨界端点；FQN 字典序）"
+        },
+        "internal": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Relation"
+          },
+          "description": "两端皆在 T 内的叶子边（`(from, to)` 字典序）"
+        },
+        "incoming": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Relation"
+          },
+          "description": "T 外 → T 内的叶子边（`(from, to)` 字典序）"
+        },
+        "outgoing": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Relation"
+          },
+          "description": "T 内 → T 外的叶子边（`(from, to)` 字典序）"
+        }
+      },
+      "required": [
+        "tree",
+        "members",
+        "internal",
+        "incoming",
+        "outgoing"
       ]
     },
     "SymbolFace": {
@@ -5461,6 +5615,33 @@
     },
     "WriteOutcome": {
       "$ref": "#/$defs/WriteOutcome"
+    },
+    "ArchiModuleSlice": {
+      "$ref": "#/$defs/ArchiModuleSlice"
+    },
+    "ArchiModuleRollup": {
+      "$ref": "#/$defs/ArchiModuleRollup"
+    },
+    "ArchiRollupEdge": {
+      "$ref": "#/$defs/ArchiRollupEdge"
+    },
+    "DiagnosticKind": {
+      "$ref": "#/$defs/DiagnosticKind"
+    },
+    "Report": {
+      "$ref": "#/$defs/Report"
+    },
+    "RollupEdge": {
+      "$ref": "#/$defs/RollupEdge"
+    },
+    "RollupGroup": {
+      "$ref": "#/$defs/RollupGroup"
+    },
+    "SubtreeRollup": {
+      "$ref": "#/$defs/SubtreeRollup"
+    },
+    "SubtreeSlice": {
+      "$ref": "#/$defs/SubtreeSlice"
     }
   }
 }

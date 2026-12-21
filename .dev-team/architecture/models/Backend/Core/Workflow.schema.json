@@ -1622,6 +1622,28 @@
       },
       "required": ["from_phase", "from_index", "to_phase", "to_index", "reason"]
     },
+    "BootstrapProject": {
+      "type": "object",
+      "description": "依赖引导的单个项目锚点（写面内部纯数据：不进 IPC、不落盘、不区分「未设」与「空」）。",
+      "properties": {
+        "root": {
+          "type": "string",
+          "description": "项目目录（相对执行根——主仓与 worktree 两侧同解；`.` 等价执行根）"
+        },
+        "depends_on": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "依赖的项目根（零引用校验；仅用于推导安装序）"
+        },
+        "install": {
+          "type": ["string", "null"],
+          "description": "安装命令覆盖（非空；配置时替代该项目的 lockfile 扫描）"
+        }
+      },
+      "required": ["root", "depends_on", "install"]
+    },
     "CreateOutcome": {
       "type": "object",
       "description": "创建产出（IPC DTO）：本次铸出的 change id（身份锚）、名称、创建日期、worktree 绝对路径（执行锚）与警告清单（脏仓 / bootstrap 注记，随 DTO 直达前端行内呈现）。",
@@ -2049,6 +2071,9 @@
     },
     "BacktrackCommand": {
       "$ref": "#/$defs/BacktrackCommand"
+    },
+    "BootstrapProject": {
+      "$ref": "#/$defs/BootstrapProject"
     },
     "ChangeDetail": {
       "$ref": "#/$defs/ChangeDetail"

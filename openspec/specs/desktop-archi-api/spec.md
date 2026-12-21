@@ -25,7 +25,7 @@
   - `api = none` 而 `<叶段>.schema.json` 在盘 ⇒ `apiUnexpected`（P1，自相矛盾）。
   - `api = none` 而 schema 缺 ⇒ **零** `schemaMissing`（无接口面期望）。
   - `api = declared` 而模型写了 `doc` ⇒ **不检查**（`doc` 字段零判据读者，见下）。
-- **`doc` 字段保留但零判据读者**：判据面 / 纳管面 / 路径派生面 / 检索语料面都不读它（指不到盘不报、写了不报、`api = declared` 元素写了也不报）；保留是为了外部工作区写了 `doc` 不突然变成 `unknownField` 结构错。`api = none` 元素的入口文档仍可由它声明，`archi_module` 会照原样投影、画布「入口文档」段照旧渲染——那是呈现事实，不是判据。**文档债的判据是派生路径**（`docMissing` 只看 `<archi_models_dir>/<分层目录…>/<叶段>.md` 在不在盘），与 `doc` 字段无关。
+- **`doc` 字段保留但零判据读者**：判据面 / 纳管面 / 路径派生面 / 检索语料面都不读它（指不到盘不报、写了不报、`api = declared` 元素写了也不报）；保留是为了外部工作区写了 `doc` 不突然变成 `unknownField` 结构错。`api = none` 元素的入口文档仍可由它声明，`archi_module` 会照原样投影（画布已不再呈现入口文档段）——那是呈现事实，不是判据。**文档债的判据是派生路径**（`docMissing` 只看 `<archi_models_dir>/<分层目录…>/<叶段>.md` 在不在盘），与 `doc` 字段无关。
 - **接口面启用判据已退役**：`api::enabled` 删除——判据面 MUST NOT 有「接口面是否启用」这一层，全部 `path` 非空元素恒参与判据。三条后果必须说准：① 冷启动态（没有任何元素的 schema 在盘）不再是「零判据」，而是「每个 `api = declared` 元素各一条 `schemaMissing`」；② 散落文件（`models/notes.md`、反查不中任何元素的 `*.schema.json`）MUST NOT 构成任何启用证据——该概念已不存在；③ `archi_api check` 的出参不再有 `enabled` 字段（见 `desktop-archi-contract-panel`「检查命令契约」）。
 - **不接入文档关联面**：资产 MUST NOT 成为任何「文档关联来源」（`explicit` / `adjacent` / `text` 三源已退役，MUST NOT 复活为第四种），MUST NOT 新增 `kind = api` 一类形态标记。正文抵达路径只有三条：`api.contractPath`（doc 路径）/ `api.schemaPath` / 通用 `read_file` 按路径自取；检索面只收路径串、零正文。
 - **与模型分目录**：`<archi_models_dir>` SHALL 只容纳文档与接口两份资产；模型声明在 `<archi_graph_model_dir>`。两面的分离判据是**目录**（模型收面只扫 `graph/model/` 一级 + `.toml`），MUST NOT 引入目录级豁免清单。

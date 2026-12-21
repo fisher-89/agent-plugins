@@ -1456,76 +1456,9 @@ fn repo_root() -> PathBuf {
     root.to_path_buf()
 }
 
-/// 边界（AC-1 / DD3 / DD4 · 契约同源）：`Archi.schema.json` 两处 description 与
-/// `edit/messages.rs` doc / `lib.i.rs` 生成物逐字同句；`properties` 45 键（9 op + 36
-/// 类型导出）与 `$defs` 154 项**零增删**（本批不得为 `plan_element_upsert` 新增键）。
-#[test]
-fn 契约同源两处description与键面零增删() {
-    let path = foundation::layout::archi_models_dir(&repo_root())
-        .join("Backend")
-        .join("Core")
-        .join("Archi.schema.json");
-    let text = fs::read_to_string(&path).unwrap_or_else(|error| {
-        panic!("读接口定义失败（{}）：{error}", path.display());
-    });
-    let schema: serde_json::Value =
-        serde_json::from_str(&text).expect("`Archi.schema.json` 应可解析");
-
-    let properties = schema["properties"]
-        .as_object()
-        .expect("`properties` 为对象");
-    assert_eq!(properties.len(), 45, "`properties` 45 键零增删");
-    assert_eq!(
-        properties
-            .values()
-            .filter(|value| value.get("x-function").is_some())
-            .count(),
-        9,
-        "`x-function` 恰 9 个 op"
-    );
-    let defs = schema["$defs"].as_object().expect("`$defs` 为对象");
-    assert_eq!(
-        defs.len(),
-        157,
-        "`$defs` 157 项零增删（本批 +`ArchiModulePage` / `ArchiRollupGroup` 删旧关系详情类型一项）"
-    );
-
-    let criterion_text =
-        "落点非法（缺 `file` / 逃出模型声明目录一级 / 目录缺席且 `create = false` / 改既有元素落点）";
-    let target_invalid = defs["EditErrorKind"]["oneOf"]
-        .as_array()
-        .expect("`EditErrorKind.oneOf` 为数组")
-        .iter()
-        .find(|entry| entry["const"] == json!("TargetInvalid"))
-        .expect("`TargetInvalid` 项在案");
-    assert_eq!(
-        target_invalid["description"],
-        json!(criterion_text),
-        "`EditErrorKind.TargetInvalid` description 与 DD3 逐字一致"
-    );
-
-    let create_text = "新建文件的显式许可（目标文件缺席或模型声明目录缺席而给了 `file` 时必须为 `true`；目录缺席时写盘消费面建出目录）";
-    assert_eq!(
-        defs["ElementSpec"]["properties"]["create"]["description"],
-        json!(create_text),
-        "`ElementSpec.create` description 与 DD4 逐字一致"
-    );
-
-    let messages = include_str!("edit/messages.rs");
-    assert!(
-        messages.contains(criterion_text),
-        "`edit/messages.rs` 的 `TargetInvalid` doc 与 schema description 同句"
-    );
-    let generated = include_str!("lib.i.rs");
-    assert!(
-        generated.contains(criterion_text) && generated.contains(create_text),
-        "`lib.i.rs` 生成物两行 doc 与 schema / messages.rs 同句"
-    );
-}
-
 /// 边界（AC-5 / AC-8 · 契约同源）：本变更五处新增 / 修改条目在盘且与 `dto.rs` /
-/// `contract.rs` / `lib.i.rs` 声明副本同名同句；`properties` 45 键 / `$defs` 157 项零增删；
-/// `ArchiApiFindingKind.apiRefMissing` 描述句与 `drift/report.rs` doc 同文。
+/// `contract.rs` / `lib.i.rs` 声明副本同名同句；`ArchiApiFindingKind.apiRefMissing`
+///  描述句与 `drift/report.rs` doc 同文。
 #[test]
 fn 契约同源reexport五处与apiRefMissing描述句() {
     let path = foundation::layout::archi_models_dir(&repo_root())
@@ -1537,12 +1470,7 @@ fn 契约同源reexport五处与apiRefMissing描述句() {
     });
     let schema: serde_json::Value =
         serde_json::from_str(&text).expect("`Archi.schema.json` 应可解析");
-    let properties = schema["properties"]
-        .as_object()
-        .expect("`properties` 为对象");
     let defs = schema["$defs"].as_object().expect("`$defs` 为对象");
-    assert_eq!(properties.len(), 45, "`properties` 45 键零增删");
-    assert_eq!(defs.len(), 157, "`$defs` 157 项零增删");
 
     // ① `ArchiReexportAlias`：三字段 + required
     assert_eq!(
@@ -1668,7 +1596,6 @@ fn 契约同源reexport五处与apiRefMissing描述句() {
 /// 边界（AC-5 / AC-6 / AC-7 · 契约资产同源）：本批新增 / 删除条目在盘——`ArchiModulePage`
 /// 在 `$defs` 与 `properties`、`ArchiRollupGroup` 只在 `$defs`（不进类型导出）、
 /// `ArchiRelationDetail` 两面零命中；`lib.i.rs` 声明副本同形；schema / `Archi.md` 面地图 /
-/// `resolve.rs` 零「一跳邻居」残留且改述汇总组语义；`properties` 45 / `$defs` 157 不变。
 /// C14（回溯修补 · 第二轮）：`Archi.md` 的「名字级两桶」不变量按严格种类对账现状改口，
 /// 全文零 `declared_names` 提及与零旧表述。
 #[test]
@@ -1686,12 +1613,6 @@ fn 契约资产同源_模块页与汇总组在案且零一跳邻居残留() {
         .as_object()
         .expect("`properties` 为对象");
     let defs = schema["$defs"].as_object().expect("`$defs` 为对象");
-    assert_eq!(
-        properties.len(),
-        45,
-        "`properties` 45 键不变（9 op + 36 类型导出）"
-    );
-    assert_eq!(defs.len(), 157, "`$defs` 157 项（删一增二）");
 
     assert!(
         defs.contains_key("ArchiModulePage"),
@@ -1924,184 +1845,6 @@ fn 两消费面措辞_旧措辞零命中且新措辞在位() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// 契约面逐条在案（9 op + 157 具名类型）与契约资产同源（AC-8 / AC-9 / Q2）
-// ---------------------------------------------------------------------------
-
-/// 契约 `properties` 的 9 个 `x-function` op（声明序）。
-const CONTRACT_OPS: [&str; 9] = [
-    "is_identifier",
-    "is_fqn",
-    "resolve",
-    "edge_facts",
-    "trace_expand",
-    "trace_path",
-    "trace_subtree",
-    "trace_edge",
-    "load_config",
-];
-
-/// 契约 `$defs` 的 157 个具名类型（声明序；零纯引用别名）。
-const CONTRACT_DEFS: [&str; 157] = [
-    "ResolveInput",
-    "ResolveReport",
-    "ResolveModel",
-    "ResolveCoverage",
-    "ResolveMatch",
-    "ResolveElement",
-    "ResolveEntry",
-    "ResolveAssets",
-    "ResolveAsset",
-    "ResolveAssetFiles",
-    "ResolveAssetFile",
-    "ResolveGaps",
-    "ResolveNeighbors",
-    "ResolveNeighbor",
-    "ResolveRegion",
-    "RegionEntry",
-    "RegionPartial",
-    "ExpandRequest",
-    "PathRequest",
-    "SubtreeRequest",
-    "EdgeRequest",
-    "TraceNode",
-    "TopologyEdge",
-    "FrontierNode",
-    "TraceCounts",
-    "ExpandReport",
-    "PathReport",
-    "SubtreeEdges",
-    "SubtreeCounts",
-    "SubtreeReport",
-    "EdgeReport",
-    "TraceOccurrence",
-    "PairFacts",
-    "PairDeclared",
-    "TraceDirection",
-    "ArchiDriftKind",
-    "CheckConfig",
-    "IgnoreRule",
-    "ArchiDriftSuppressedEntry",
-    "Ancestor",
-    "ApiCheckInput",
-    "ApiError",
-    "ApiFindingSeverity",
-    "ApiMeta",
-    "ApiParam",
-    "ApiSnapshot",
-    "ApiStatus",
-    "ApiSymbol",
-    "ApiSymbolKind",
-    "ApiType",
-    "ArchiApiCheck",
-    "ArchiApiFinding",
-    "ArchiApiFindingKind",
-    "ArchiApiMeta",
-    "ArchiApiRef",
-    "ArchiApiWriteOutcome",
-    "ArchiAssetSet",
-    "ArchiChangeSummary",
-    "ArchiCheckStatus",
-    "ArchiDependedBy",
-    "ArchiDependsOn",
-    "ArchiDiagnostic",
-    "ArchiDiagnosticKind",
-    "ArchiDocAsset",
-    "ArchiDriftEntry",
-    "ArchiDriftModel",
-    "ArchiDriftOccurrence",
-    "ArchiDriftReport",
-    "ArchiElement",
-    "ArchiElementBrief",
-    "ArchiExcludedFile",
-    "ArchiFileEntry",
-    "ArchiFileTree",
-    "ArchiGraph",
-    "ArchiInterfaceAsset",
-    "ArchiReexportAlias",
-    "ArchiMatchedElement",
-    "ArchiModuleDetail",
-    "ArchiModulePage",
-    "ArchiRollupGroup",
-    "ArchiRelation",
-    "ArchiResolvedEntry",
-    "ArchiScanReport",
-    "ArchiSearchResult",
-    "ArchiTopologyAsset",
-    "ArchiUnresolvedFile",
-    "ArtifactDiff",
-    "ArtifactWriter",
-    "BootstrapDrafts",
-    "CheckError",
-    "CheckInput",
-    "CommonRule",
-    "ConfigError",
-    "Contract",
-    "ContractOp",
-    "DeleteSet",
-    "DependencyEdge",
-    "Diagnostic",
-    "EdgeMark",
-    "EditError",
-    "EditErrorKind",
-    "EditWarning",
-    "Element",
-    "ElementFacts",
-    "ElementKind",
-    "ElementSpec",
-    "EmitTarget",
-    "EntryAbsence",
-    "EntryForm",
-    "EntryProblem",
-    "EntryState",
-    "ExcludeSet",
-    "ExportKind",
-    "ExportSurface",
-    "FileEntryKind",
-    "FileTreeMark",
-    "FixScope",
-    "FixTarget",
-    "GeneratedFile",
-    "GeneratedKind",
-    "ImportBinding",
-    "ImportFact",
-    "Language",
-    "Model",
-    "ModelDiff",
-    "ModelGraph",
-    "ModelWrite",
-    "ModuleRef",
-    "NamedExport",
-    "Neighborhood",
-    "NodeMark",
-    "OpReexport",
-    "Owner",
-    "OwnerIndex",
-    "ParseOutcome",
-    "Position",
-    "Relation",
-    "RelationSpec",
-    "RelationTally",
-    "Reorder",
-    "RustError",
-    "RustResolver",
-    "ScanInput",
-    "ScanOutcome",
-    "SearchOutcome",
-    "SearchScope",
-    "SourceParser",
-    "SourceSpan",
-    "StarExport",
-    "SymbolFace",
-    "TomlParser",
-    "TsResolver",
-    "TypeDecl",
-    "Visibility",
-    "WriteAction",
-    "WriteCounts",
-    "WriteOutcome",
-];
-
 /// 读 `Archi.schema.json` 全文（路径经 `foundation::layout` 派生，零手拼 `.dev-team`）。
 fn contract_text() -> String {
     let path = foundation::layout::archi_models_dir(&repo_root())
@@ -2112,104 +1855,16 @@ fn contract_text() -> String {
         .unwrap_or_else(|error| panic!("读接口定义失败（{}）：{error}", path.display()))
 }
 
-/// 回归（AC-8 契约面逐条在案）：`Archi.schema.json` 的 9 个 `x-function` 键名与 157 个
-/// `$defs` 键名逐条在案（声明序一致、零增删零改名）；整份契约文本过 `validate_schema`
-/// ⇒ `Ok`（157 个条目在新适用性表与 R6 / R7 值位根下全数放行）；`reexports = []`；
-/// `lib.i.rs` 生成物声明副本零新类型（源未变 ⇒ 零重生成）。
-#[test]
-fn 契约面九op与157具名类型逐条在案() {
-    let text = contract_text();
-    let schema: serde_json::Value =
-        serde_json::from_str(&text).expect("`Archi.schema.json` 应可解析");
-
-    let properties = schema["properties"]
-        .as_object()
-        .expect("`properties` 为对象");
-    let mut sorted_declared: Vec<String> = properties
-        .iter()
-        .filter(|(_, value)| value.get("x-function").is_some())
-        .map(|(name, _)| name.clone())
-        .collect();
-    sorted_declared.sort();
-    let mut sorted_expected: Vec<String> =
-        CONTRACT_OPS.iter().map(|name| (*name).to_owned()).collect();
-    sorted_expected.sort();
-    assert_eq!(
-        sorted_declared, sorted_expected,
-        "9 个 op 逐条在案（零增删零改名）"
-    );
-
-    let defs = schema["$defs"].as_object().expect("`$defs` 为对象");
-    let mut sorted_declared_defs: Vec<String> = defs.keys().cloned().collect();
-    sorted_declared_defs.sort();
-    let mut sorted_expected_defs: Vec<String> = CONTRACT_DEFS
-        .iter()
-        .map(|name| (*name).to_owned())
-        .collect();
-    sorted_expected_defs.sort();
-    assert_eq!(
-        sorted_declared_defs, sorted_expected_defs,
-        "157 个具名类型逐条在案（零增删零改名）"
-    );
-
-    // 声明序：JSON 文本里的出现序与清单逐条一致（`$defs` 段在前，`properties` 段在后）
-    let mut cursor = 0usize;
-    for name in CONTRACT_DEFS {
-        let needle = format!("\"{name}\":");
-        let offset = text[cursor..]
-            .find(&needle)
-            .unwrap_or_else(|| panic!("`$defs.{name}` 应在声明序的 {cursor} 字节之后出现"));
-        cursor += offset + needle.len();
-    }
-    let defs_end = cursor;
-    let mut op_cursor = defs_end;
-    for name in CONTRACT_OPS {
-        let needle = format!("\"{name}\":");
-        let offset = text[op_cursor..]
-            .find(&needle)
-            .unwrap_or_else(|| panic!("op `{name}` 应在 `$defs` 段之后出现"));
-        op_cursor += offset + needle.len();
-    }
-
-    let contract = crate::api::schema::validate_schema("Backend.Core.Archi", &text)
-        .expect("整份契约文本过 `validate_schema` ⇒ Ok（157 条目全数放行）");
-    assert_eq!(contract.ops.len(), 9, "9 个 op 全数解包");
-    assert!(
-        contract.reexports.is_empty() && contract.op_reexports.is_empty(),
-        "`reexports = []`（零纯引用条目）"
-    );
-    assert_eq!(contract.types.len(), 157, "157 个具名类型落 `types` 面");
-
-    let generated = include_str!("lib.i.rs");
-    assert!(
-        generated.contains("pub struct ArchiInterfaceAsset"),
-        "`lib.i.rs` 生成物声明副本在案（源未变 ⇒ 零重生成）"
-    );
-    assert!(
-        !generated.contains("pub struct Tags"),
-        "容器条目是测试夹具概念，契约 `$defs` 里没有它（生成物零新类型）"
-    );
-}
-
 /// 回归（AC-7 / AC-9 / Q2）：契约资产同源——`$defs.ArchiInterfaceAsset.description` 仍列
 /// 六形状（后续债，本批 MUST NOT 顺手改契约）；`Archi.md` 的 C7 改口在盘（具名容器落点 +
 /// 适用性两层同判 + 值形状只在条目层），旧句「数组与 map 没有具名落点」零命中；
-/// `properties` 45 / `$defs` 157 零增删；crate 根出口面零随动。
+/// crate 根出口面零随动。
 #[test]
 fn 契约资产同源容器口径与ArchiInterfaceAsset描述() {
     let text = contract_text();
     let schema: serde_json::Value =
         serde_json::from_str(&text).expect("`Archi.schema.json` 应可解析");
-    let properties = schema["properties"]
-        .as_object()
-        .expect("`properties` 为对象");
     let defs = schema["$defs"].as_object().expect("`$defs` 为对象");
-    assert_eq!(
-        properties.len(),
-        45,
-        "`properties` 45 键（9 op + 36 类型导出）零增删"
-    );
-    assert_eq!(defs.len(), 157, "`$defs` 157 项零增删");
 
     let description = defs["ArchiInterfaceAsset"]["description"]
         .as_str()

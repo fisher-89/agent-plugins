@@ -27,8 +27,9 @@ export function ArchitecturePanel({ root, mode }: ArchitectureCanvasProps): Reac
   // 漂移取数：与图同一观察根（判定恒全仓、无模式轴——`mode` 只承载写入口门控）；
   // 报告原样下传（边标记由右栏的切片消费，本层不喂整图）
   const { report, error: driftError } = useArchiDrift(root);
-  // 豁免 `kind` 清单索引（元素信息面板 `ModelInfo` 的豁免段（`ExemptSection`）行文案呈现）：
-  // 报告已取回、零新 invoke；单元素锚点条目无对应边跳过，同元素对多条按报告出现序去重追加
+  // 豁免 `kind` 清单索引（右栏「警告」分段的成对锚点豁免行（`ExemptSection`）呈现）：
+  // 报告已取回、零新 invoke；单元素锚点条目无对应边跳过（「警告」分段另按 `element` 直接读
+  // `report.suppressed` 呈「本元素 临时屏蔽」行），同元素对多条按报告出现序去重追加
   const exemptKinds = useMemo(() => {
     const kinds = new Map<string, string[]>();
     for (const entry of report?.suppressed ?? []) {

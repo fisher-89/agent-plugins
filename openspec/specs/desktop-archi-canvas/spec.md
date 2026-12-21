@@ -17,7 +17,7 @@
 
 - **观察根就是当前工作根**：命令签名 SHALL 一律显式带 `root`，MUST NOT 引入「当前选中 change」一类隐式上下文。change 侧的 `root` 派生口径 SHALL 与既有会话 `cwd` 口径同源（`detail.worktree`；归档 change 恒回落主仓根）。
 - **显式取数**：画布取数 SHALL 只在三种触发下发起——组件挂载、`root` 变化、用户显式刷新；MUST NOT 引入目录监听（watch）或轮询（沿 `desktop-file-watch` 既有红线，本变更不得以任何形式偷加自动刷新）。**三触发纪律无开窗（本变更）**：原「边点击按需查询 `archi_relation`」的开窗随命令与 `RelationInfo` 退役一起作废——画布零按需查询通道，MUST NOT 以任何理由新增第四类触发。
-- 画布区块 SHALL 为**两栏横向可调宽布局**（`ResizablePanelGroup`）：**左栏**为 `ResizablePanel`（`defaultSize={300}` / `minSize={200}`；面板内 base-ui `Tabs` 在**一个栏位内三种视图**间切换——缺省**元素树**（层级由 FQN 前缀派生）/ **文件树**（磁盘枚举 + 元素根归属标记）/ **契约视图**（生成物差异 + 契约判据两轴，见 `desktop-archi-contract-panel`）；三视图共用同一面板，栏宽可拖拽、MUST NOT 随视图切换变化）；**右栏**为 `ResizablePanel` 内的 `Card`——`CardHeader` 承载**元素信息面板** `ModelInfo`（测试挂钩沿用 `archi-drawer`；单一形态，不再有第二态），`CardContent` 承载**三个分段视图**（base-ui `Tabs`，声明序 **文档 / 公共面 / 关系图**，缺省「文档」；画布区挂 `data-testid="archi-canvas"`）：「文档」段按本元素 `api` 三路径（`contractPath` / `schemaPath` / `generatedPath`，仅非空项）逐条出文件页签并挂载 `FileViewerBlock`（正文经通用 `read_file` 自取）；「公共面」段承载本元素的接口清单四层渐进展开（摘要 / 组 / 名字 / 模块，见「公共面分段（接口清单的入向展开）」）；「关系图」段承载 xyflow 画布（节点 = 1-hop 分区成员与分区容器，边 = 切片叶子边修过的 relation；数据面见「画布数据面：子树切片与汇总组」）。xyflow 只在切到「关系图」分段时挂载（首屏零 ReactFlow 渲染）。左栏三种视图的完整契约分别归 `desktop-archi-file-tree`（文件 / 元素两视图、分段切换语义与缺省视图）与 `desktop-archi-contract-panel`（契约视图）；本能力只登记「左栏是画布区第一栏、其缺省视图为元素树且文件树不参与首屏」。
+- 画布区块 SHALL 为**两栏横向可调宽布局**（`ResizablePanelGroup`）：**左栏**为 `ResizablePanel`（`defaultSize={300}` / `minSize={200}`；面板内 base-ui `Tabs` 在**一个栏位内三种视图**间切换——缺省**元素树**（层级由 FQN 前缀派生）/ **文件树**（磁盘枚举 + 元素根归属标记）/ **契约视图**（生成物差异 + 契约判据两轴，见 `desktop-archi-contract-panel`）；三视图共用同一面板，栏宽可拖拽、MUST NOT 随视图切换变化）；**右栏**为 `ResizablePanel` 内的 `Card`——`CardHeader` 承载**元素信息面板** `ModelInfo`（测试挂钩沿用 `archi-drawer`；单一形态，不再有第二态），`CardContent` 承载**四个分段视图**（base-ui `Tabs`，声明序 **文档 / 公共面 / 关系图 / 警告**，缺省「文档」；画布区挂 `data-testid="archi-canvas"`）：「文档」段按本元素 `api` 三路径（`contractPath` / `schemaPath` / `generatedPath`，仅非空项）逐条出文件页签并挂载 `FileViewerBlock`（正文经通用 `read_file` 自取）；「公共面」段承载本元素的接口清单四层渐进展开（摘要 / 组 / 名字 / 模块，见「公共面分段（接口清单的入向展开）」）；「关系图」段承载 xyflow 画布（节点 = 1-hop 分区成员与分区容器，边 = 切片叶子边修过的 relation；数据面见「画布数据面：子树切片与汇总组」）；「警告」段承载本元素的**检查异常**（`apiFindings` 按 `element === fqn` 过滤）与**屏蔽的异常**（`exempt` 边行，见「元素信息面板内容与本期边界」）。xyflow 只在切到「关系图」分段时挂载（首屏零 ReactFlow 渲染）。左栏三种视图的完整契约分别归 `desktop-archi-file-tree`（文件 / 元素两视图、分段切换语义与缺省视图）与 `desktop-archi-contract-panel`（契约视图）；本能力只登记「左栏是画布区第一栏、其缺省视图为元素树且文件树不参与首屏」。
 - 右栏「关系图」分段的画布缺省渲染 SHALL 只呈现**聚焦元素的 1-hop 分区**（直接子元素 + 入边汇总组 + 出边汇总组；数据取自 `archi_module` 的 `slice` / `rollup` 与 `detail.children`），聚焦切换 SHALL 由图内交互完成；全量铺开 MUST NOT 作为缺省形态（防大模型过载）。
 - 直接子元素 SHALL 渲染在聚焦节点**区域内**：聚焦元素呈**卡片容器节点**（`type: 'focus'`，标题栏 + 内容区），子节点呈**圆节点**（`type: 'child'`，20×20），以 xyflow `parentId` + `extent: 'parent'` 挂在卡片下，在内容区内由力导向布局（d3-force）定位；卡片尺寸随子元素包围盒撑开；邻域入 / 出边成员分布在卡片左右两侧之外，MUST NOT 落进卡片区域。
 - 邻域入边列 / 出边列 SHALL 各渲染为一个**虚线分区节点**（`type: 'zone'`）：入边分区标题「被以下模块引用」、出边分区标题「引用以下模块」；分区是节点集的成员（计入节点集、可响应点击），成员 = `rollup.incoming` / `rollup.outgoing` 的**汇总组**（每组的 `target` 一枚徽章节点，`type: 'sibling'`，160×36，经 `parentId` + `extent: 'parent'` 挂在对应分区下；同目标多条子边只出一枚徽章）；无成员的分区不渲。三分区（入边 / 聚焦 / 出边）SHALL 自左向右横排，按最高分区垂直居中。
@@ -28,7 +28,7 @@
 #### Scenario: 两处挂载点共用同一组件
 
 - **WHEN** 分别打开 `/architecture` 与某 active change 详情的「架构」页签
-- **THEN** 两处呈现同一组件（可调宽左栏面板 / 右栏元素信息与三分段视图齐备，左栏分段控件三视图齐备）；A 的 `root` 为主仓根，B 的 `root` 为该 change 的 `detail.worktree`；两处左栏缺省均为**元素树**，两处首屏 `archi_file_tree` 调用数均为 0
+- **THEN** 两处呈现同一组件（可调宽左栏面板 / 右栏元素信息与四分段视图齐备，左栏分段控件三视图齐备）；A 的 `root` 为主仓根，B 的 `root` 为该 change 的 `detail.worktree`；两处左栏缺省均为**元素树**，两处首屏 `archi_file_tree` 调用数均为 0
 
 #### Scenario: 归档 change 回落主仓根
 
@@ -62,8 +62,8 @@
 
 #### Scenario: 分段名换面且内部键与文档段页签不动
 
-- **WHEN** 聚焦任一元素并审查右栏 `CardContent` 的三个分段
-- **THEN** 分段名依次为「文档」「公共面」「关系图」（`getByRole('tab', { name: '公共面' })` 命中，`name: '接口'` 零命中）；第三个分段的 `Tabs` `value` 仍是 `"api"`；切到「文档」段后其文件页签仍为「文档」「接口契约」「接口代码」三枚，文案逐字未变
+- **WHEN** 聚焦任一元素并审查右栏 `CardContent` 的四个分段
+- **THEN** 分段名依次为「文档」「公共面」「关系图」「警告」（`getByRole('tab', { name: '公共面' })` / `name: '警告'` 命中，`name: '接口'` 零命中）；第三个分段的 `Tabs` `value` 仍是 `"api"`；切到「文档」段后其文件页签仍为「文档」「接口契约」「接口代码」三枚，文案逐字未变
 
 ### Requirement: 结构错的停摆态（全或无）
 
@@ -99,13 +99,13 @@
 
 ### Requirement: 漂移标记呈现契约（只认标记，不认判定）
 
-画布 SHALL 接受一组**标记**并按标记渲染，标记的**产生**（何时算漂移、如何判定）MUST NOT 在本能力定义。**可呈现**的标记词汇 SHALL 为封闭集（边），且**边上的颜色通道**是标记的唯一视觉承载（豁免 `reason` 与 `kind` 清单在元素信息面板的豁免段以文本呈现）：
+画布 SHALL 接受一组**标记**并按标记渲染，标记的**产生**（何时算漂移、如何判定）MUST NOT 在本能力定义。**可呈现**的标记词汇 SHALL 为封闭集（边），且**边上的颜色通道**是标记的唯一视觉承载（豁免 `reason` 与 `kind` 清单在右栏「警告」分段以文本呈现）：
 
 ```
 边标记   none         主色 var(--chart-2)（无标记）
          unfulfilled  var(--fail)（声明未兑现）
          crossKind    var(--warn)（跨 kind 向上，提示价值而非约束）
-         exempt       var(--muted-foreground)（豁免；豁免段内呈现 reason 与 kinds）
+         exempt       var(--muted-foreground)（豁免；警告分段内呈现 reason 与 kinds）
 ```
 
 **线形通道与标记解耦（本变更）**：线形只表达**声明粒度**，由关系 DTO 的两张清单决定，MUST NOT 读 `mark`：
@@ -129,7 +129,7 @@ apis 非空          实线
 #### Scenario: 标记驱动颜色、声明形态驱动线形
 
 - **WHEN** 图数据中某边标记为 `unfulfilled`、另一条为 `crossKind`、另一条为 `exempt`（三条均 `apis` 非空），另有一条纯 `types` 的 `none` 边
-- **THEN** 前三条分别呈 `var(--fail)` / `var(--warn)` / `var(--muted-foreground)` 的**实线**（`apis` 非空）；`exempt` 边的 reason 在元素信息面板豁免段呈现；纯 `types` 的 `none` 边呈主色**虚线** `6 4`；MUST NOT 出现「灰虚线」「橙虚线」两类旧样式
+- **THEN** 前三条分别呈 `var(--fail)` / `var(--warn)` / `var(--muted-foreground)` 的**实线**（`apis` 非空）；`exempt` 边的 reason 在右栏「警告」分段呈现；纯 `types` 的 `none` 边呈主色**虚线** `6 4`；MUST NOT 出现「灰虚线」「橙虚线」两类旧样式
 
 #### Scenario: 未知标记退化不崩
 
@@ -149,7 +149,7 @@ apis 非空          实线
 #### Scenario: 报告驱动标记（两段都读）且喂切片
 
 - **WHEN** 检查报告含一条 `errors[].kind = unfulfilledDeclaration`（`App.Billing` → `App.Auth`）、一条 `warnings[].kind = unfulfilledDeclaration`（元素无代码，`App.Legacy` → `App.Auth`）与一条 `suppressed[]` 成对锚点条目（`from = App.Billing`、`to = App.Legacy`、`kind = undeclaredDependency`，reason 在位），并把 `archi_module` 的 `slice` 喂给 `driftMarks`
-- **THEN** 三条边分别呈 `var(--fail)` / `var(--fail)` / `var(--muted-foreground)`（示例三条 `apis` 非空 ⇒ 均实线）；`exempt` 边的 reason 在元素信息面板豁免段呈现；报告未提及的边取 `none` 主色；取数函数 MUST NOT 读 `observations` 键；喂 `slice` 与喂同源整图的结果逐边相等
+- **THEN** 三条边分别呈 `var(--fail)` / `var(--fail)` / `var(--muted-foreground)`（示例三条 `apis` 非空 ⇒ 均实线）；`exempt` 边的 reason 在右栏「警告」分段呈现；报告未提及的边取 `none` 主色；取数函数 MUST NOT 读 `observations` 键；喂 `slice` 与喂同源整图的结果逐边相等
 
 #### Scenario: 单元素锚点 suppressed 条目不标边
 
@@ -159,7 +159,7 @@ apis 非空          实线
 #### Scenario: 同键多条 suppressed 的叶级 reason 拼接
 
 - **WHEN** 报告 `suppressed[]` 对同一 `(from, to)` 有两条成对锚点条目（`kind` 分别为 `undeclaredDependency` 与 `unusedDeclaration`，reason 各一）
-- **THEN** 该边只标一次 `exempt`，`reason` 逐字为 `<reason1>\n<reason2>`（模型报告出现序、不覆盖）；元素信息面板豁免段按此 `\n` 折行呈现
+- **THEN** 该边只标一次 `exempt`，`reason` 逐字为 `<reason1>\n<reason2>`（模型报告出现序、不覆盖）；右栏「警告」分段的豁免行原样呈现该 `reason` 文本（`\n` 拼接连字保留）
 
 #### Scenario: 组 mark 取最严重且按四值词表
 
@@ -172,7 +172,7 @@ apis 非空          实线
 
 | 能力 | `full`（workspace 级） | `incremental`（change 级） |
 |---|---|---|
-| 结构校验 / 图渲染 / 入口文档段 | ✅ | ✅ |
+| 结构校验 / 图渲染 / 警告分段 | ✅ | ✅ |
 | 生成契约生成物（写盘） | ❌ 只显示三类差异 + 呈现「生成需开 change，或让左侧会话生成」提示 | ✅ 二次确认后写 `detail.worktree` 内的生成物，随该 change 归档合回 |
 
 - `full` 模式 MUST NOT 呈现任何可提交的**生成物生成**入口，MUST NOT 发起 `archi_api_generate`；`full` 模式为只读视图，MUST NOT 提供任何可提交的元素写入口或写命令。
@@ -198,7 +198,16 @@ apis 非空          实线
 
 ### Requirement: 元素信息面板内容与本期边界
 
-元素信息面板（`ModelInfo`，位于右栏 `CardHeader`；测试挂钩沿用 `data-testid="archi-drawer"`）SHALL 呈现四类信息：① 元素概览（FQN / 摘要 / `kind` 徽标 / 源码路径逐条，无源码时呈「（未配置）」占位；`modelFile` / `modelLine` 仅数据面，MUST NOT 在概览呈现）；② **入口文档单条**（仅 `api = none` 元素且 `doc` 非空时呈现，值为 `ArchiModuleDetail.doc` 的路径串，经 `FileViewerDrawer` + 通用 `read_file` 打开；`api = declared` 元素不渲本段——其入口文档由右栏「文档」分段的契约页签承担，**MUST NOT 出现两条入口文档**）；③ 契约段（仅本元素判据 + 「本元素无漂移」空态；三路径面归右栏「文档」分段，见 `desktop-archi-contract-panel`「元素信息面板契约段」）；④ **豁免段**（`ExemptSection`：呈现与元素相关（`from` 或 `to` 命中）的 `exempt` 边行；行文案 `{from} → {to}：已豁免（{kinds.join(' / ')}）：{reason}`——`kinds` 由 `ModelInfo` 新增入参 `exemptKinds`（`Map<from->to, kind[]>`，源自 `report.suppressed` 成对条目聚合，随同一份漂移报告到场、零新 invoke）按 `(from, to)` 查出，**查不到 kinds 时省去括号**（`{from} → {to}：已豁免：{reason}`）；`reason` 为裸文本——同 `(from, to)` 多条 suppressed 以 `\n` 拼接，既有 `break-all` 自然折行；前缀 `[from -> to]` **只给组级**（叶级行自己已写 `{from} → {to}`，MUST NOT 重复前缀）；testid `archi-exempt-reason` 沿用；无豁免整段隐藏）。
+元素信息面板（`ModelInfo`，位于右栏 `CardHeader`；测试挂钩沿用 `data-testid="archi-drawer"`）SHALL 只呈现两类信息：① 元素概览（FQN / 摘要 / `kind` 徽标 / 源码路径逐条，无源码时呈「（未配置）」占位；`modelFile` / `modelLine` 仅数据面，MUST NOT 在概览呈现）；② 取数错误 `Alert`（`archi_module` reject 时）。
+
+**检查异常与屏蔽的异常已移入右栏「警告」分段**（`CardContent` 第四个分段，见「单一画布组件与两处挂载点」）；面板 MUST NOT 再渲染契约判据段、入口文档段或豁免段：
+
+- **检查异常（`ContractSection`）**：SHALL 从父级同一份 `apiFindings` 按 `element === fqn` 过滤后逐条列出 `Alert`（`variant="destructive"`）：标题为 `{kind} · {target}`（`target` 为 null 时只出 `kind`），正文为 `message`；零命中时不渲染任何内容（MUST NOT 出现「本元素无漂移」一类空态占位）。MUST NOT 为该分段单独 invoke 检查或报告。`docMissing` 按同一规则呈现，MUST NOT 为它另写分支。
+- **屏蔽的异常（`ExemptSection`）**：SHALL 呈现两种锚点形态——
+  - 成对锚点：从切片叶子边（`markedSlice.relations`）中筛出 `reason !== null` 且 `from` 或 `to` 命中本元素的 `exempt` 边，逐条渲染 `Alert`（`variant="default"`）：标题 `→ {to} 临时屏蔽（{kinds.join(' / ')}）`——`kinds` 由 `exemptKinds`（`Map<from->to, kind[]>`，源自 `report.suppressed` 成对条目聚合，随同一份漂移报告到场、零新 invoke）按 `(from, to)` 查出，**查不到 kinds 时省去括号**（`→ {to} 临时屏蔽`）；`reason` 为裸文本（同 `(from, to)` 多条 suppressed 以 `\n` 拼接），原样落入 `AlertDescription`。
+  - 单元素锚点：从 `report.suppressed` 中筛出 `element === fqn` 且 `from === null && to === null` 的条目，同元素多条合并为一行 `Alert`（`variant="default"`）：标题 `本元素 临时屏蔽（{kinds.join(' / ')}）`（`kind` 去重、报告出现序），`reason` 以 `\n` 拼接原样落入 `AlertDescription`。
+  - 两种形态皆无时不渲染任何内容。
+- **入口文档不再由面板承接**：`api = none` 元素的 `ArchiModuleDetail.doc` 路径行已随面板精简删除，MUST NOT 在面板或「警告」分段渲染；`api = declared` 元素的入口文档仍只归右栏「文档」分段的文档页签（`api.contractPath`），**MUST NOT 出现两条入口文档**。
 
 以下内容 MUST NOT 在本能力出现（防"半成品字段"；漂移判定的消费面止于边 / 节点标记，面板不承载报告细节）：
 
@@ -206,36 +215,34 @@ apis 非空          实线
 - 漂移统计 / 门禁结论 / 豁免 reason 编辑入口；
 - **`docs` 关联列表与其中的 ADR 条目**——`docs` 三源关联（含 `kind = "adr"` 的 `text` 源）已随 `desktop-archi-module-docs` 整体退役；面板 MUST NOT 保留文档列表位、MUST NOT 保留「按强度序」排序语义、MUST NOT 保留 ADR 正文按需展开的交互（ADR 改经入口文档内链接 / 左栏文件树 / 通用文件搜索抵达）。
 
-`doc` 的路径取数 SHALL 与契约路径同一通路（通用 `read_file`，绝对路径入参）：本能力 MUST NOT 新增专用文档读取命令、MUST NOT 使该通路成为任意文件读取面的**新**风险点——`read_file` 本来就是通用绝对路径读面，本变更只是把「点开一个模型声明的路径」这一个动作接到它上面。
-
 #### Scenario: 概览呈现元素事实
 
 - **WHEN** 打开某元素信息面板
 - **THEN** 呈现 FQN、摘要（`null` 时不占文案）、`kind` 徽标与源码路径逐条；`path` 为空时呈「（未配置）」；声明位置（`modelFile:line`）MUST NOT 在概览呈现（仅经 `archi_module` 数据面供 agent 定位）
 
-#### Scenario: api = none 元素的入口文档单条
+#### Scenario: 面板只呈概览与取数错误
 
-- **WHEN** 聚焦一个 `api = none` 且 `doc` 非空的元素打开元素信息面板
-- **THEN** 面板内呈一条「入口文档」行，点「查看」经 `read_file` 打开该路径；同一面板内零文档列表、零 ADR 条目
+- **WHEN** 聚焦任一元素并审查 `archi-drawer` 根内渲染产物
+- **THEN** 只有概览字段（可选一条取数错误 `Alert`）；零契约判据、零「本元素无漂移」、零入口文档行、零豁免行、零 `read_file` 调用
 
-#### Scenario: declared 元素只有契约段一条入口文档
+#### Scenario: 警告分段呈现检查异常
 
-- **WHEN** 聚焦契约在案的元素（如 `Backend.Infra.ArchiRuntime`）打开元素信息面板
-- **THEN** 入口文档只出现在右栏「文档」分段的契约页签（`api.contractPath`）；元素信息面板内 MUST NOT 出现入口文档行（`doc` 为 `null`）；面板段序为「概览 → 契约 → 入口文档 → 豁免」，`declared` 与 `api = none` 未声明 `doc` 时「入口文档」段整段不渲染
+- **WHEN** 聚焦某元素并切到右栏「警告」分段，该元素在 `apiFindings` 中有一条 `kind = apiRelationMismatch`、`target = login` 的判据
+- **THEN** 分段内呈一条 `Alert`（`variant="destructive"`），标题含 `apiRelationMismatch · login`、正文为 `message`；零判据时该分段不渲染任何 `Alert`；邻元素判据不出现
 
-#### Scenario: 空态可辨
-
-- **WHEN** 聚焦 `api = none` 且未声明 `doc` 的元素
-- **THEN** 「入口文档」段呈一条空态文案（「无入口文档」，testid 随字段面更名）；不报错、不显示失效路径、不产生额外 invoke
-
-#### Scenario: 豁免段行文案带 kinds 且查不到时省括号
+#### Scenario: 警告分段豁免行带 kinds 且查不到时省括号
 
 - **WHEN** 聚焦某元素，其入边在报告 `suppressed[]` 有成对锚点条目（`kind` 含 `unfulfilledDeclaration` 与 `unusedDeclaration`，reason 在位），且 `exemptKinds` 中该 `(from, to)` 有对应 kind 清单；另造一条 `exemptKinds` 无对应项（查不到 kinds）的豁免边
-- **THEN** 前一行文案为 `{from} → {to}：已豁免（unfulfilledDeclaration / unusedDeclaration）：{reason}`（kind 去重、模型出现序）；后一行省去括号为 `{from} → {to}：已豁免：{reason}`；`reason` 内多条 suppression 以 `\n` 拼接渲染（同一行内自然折行，不重复 `[from -> to]` 前缀）；`exemptKinds` 经 `ModelInfo` 入参传入、零新增 invoke
+- **THEN** 前一行标题为 `→ {to} 临时屏蔽（unfulfilledDeclaration / unusedDeclaration）`（kind 去重、模型出现序）；后一行省去括号为 `→ {to} 临时屏蔽`；`reason` 内多条 suppression 以 `\n` 拼接原样渲染；`exemptKinds` 经父级 props 传入「警告」分段、零新增 invoke
+
+#### Scenario: 警告分段呈现单元素锚点豁免
+
+- **WHEN** 聚焦某元素，报告 `suppressed[]` 含两条 `element = 本元素`、`from = to = null` 的条目（`kind` 分别为 `noPath` 与 `apiWithoutPath`，reason 各一），另有一条 `element` 为邻元素的单元素条目
+- **THEN** 「警告」分段呈一条 `Alert`（`variant="default"`），标题 `本元素 临时屏蔽（noPath / apiWithoutPath）`，正文为两条 `reason` 以 `\n` 拼接；邻元素条目零出现
 
 #### Scenario: 本期无相邻报告区块
 
-- **WHEN** 审查元素信息面板渲染产物
+- **WHEN** 审查元素信息面板与警告分段渲染产物
 - **THEN** 无「相邻报告」区块、无 `errors` / `warnings` 计数字段、无空占位框
 
 ### Requirement: 公共面分段（接口清单的入向展开）
@@ -368,7 +375,7 @@ apis 非空          实线
 | `src/views/architecture/components/architecture-panel.tsx` | 共享画布薄壳（两挂载点共用） | 入参 `{ root, mode: 'full' \| 'incremental' }`；`useArchiGraph` / `useArchiDrift` 取数 + `driftMarks` 合并；加载 / 无根 / 取数失败 / 结构错停摆 / 空模型五个早退分支（testid `archi-canvas-loading` / `archi-canvas-error` / `archi-canvas-empty` / `archi-error-panel`）；正常态把标记后图、`apiFindings`、`exemptVias` 与 `refresh` 交 `ArchitectureDashboard`；`mode` 直接决定 `archi_drift` 的调用模式 |
 | `src/views/architecture/components/dashboard/architecture-dashboard.tsx` | 两栏布局与交互态 | `ResizablePanelGroup`：左栏 `ResizablePanel`（`defaultSize={300}` / `minSize={200}`）内 `TreeColumn`，右栏 `ArchitectureNode`；持有聚焦（缺省首个顶层元素，显式覆盖失效即回落）、`treeMode`（初值 `'element'`）与选中边（派生态：元素对不在图内即按无选中渲染）；`root` 变化清选中；边选中且 `apis` / `types` 至少一张非空才发起 `archi_relation` |
 | `src/views/architecture/components/dashboard/tree-column.tsx` | 左栏三视图 | base-ui `Tabs`（`TabsList` 携 `data-testid="archi-tree-mode"` 与 `role="group"`，三枚 `TabsTrigger` 声明序**元素 / 文件 / 契约**，`options` 与 `TabsTrigger` 同源）切换 `ElementTree` / `FileTree`（`desktop-archi-file-tree`）/ `ContractPanel`（`desktop-archi-contract-panel`）；三视图共用同一栏位，切换 MUST NOT 改变栏宽或触发图 / 面板重取数；缺省渲元素树 ⇒ `FileTree` 不挂载、`archi_file_tree` 零调用 |
-| `src/views/architecture/components/dashboard/architecture-node.tsx` | 右栏面板 + 分段视图 | `Card`：`CardHeader` 两态互斥（`ModelInfo` ⇄ `RelationInfo`）；`CardContent`（`data-testid="archi-canvas"`）为 base-ui `Tabs` 三段（文档 / 接口 / 关系图）：文档段按本元素 `api` 三路径（仅非空项）挂 `FileViewerBlock`；接口段占位；关系图段挂 `NodeRelationGraph`。右栏另取一次 `useArchiModule` 供文档段路径（与面板同 hook / 同载荷） |
+| `src/views/architecture/components/dashboard/architecture-node.tsx` | 右栏面板 + 分段视图 | `Card`：`CardHeader` 恒承载 `ModelInfo`；`CardContent`（`data-testid="archi-canvas"`）为 base-ui `Tabs` 四段（文档 / 公共面 / 关系图 / 警告）：文档段按本元素 `api` 三路径（仅非空项）挂 `FileViewerBlock`；公共面段挂 `ApiPanel`；关系图段挂 `NodeRelationGraph`；警告段挂 `ContractSection`（本元素 `apiFindings` 过滤成 `Alert`）+ `ExemptSection`（`exempt` 边行 `Alert`）。右栏另取一次 `useArchiModule` 供文档段路径（与面板同 hook / 同载荷） |
 | `src/views/architecture/components/graph/node-relation-graph.tsx` | xyflow 画布 | `useRelationGraph` 给出分区 / 关系三桶后装配 `toNodes` / `toEdges`：节点类型 `focus` / `child` / `sibling` / `zone`，邻域边为 `curve` 类型（普通贝塞尔曲线 + 自绘箭头）、子元素依赖边为 `insideDependency` 类型；只读交互选项（禁拖 / 禁连 / 禁滚轮缩放 / 初视口适配全图，`minZoom = 0.5`）；漂移取数失败行内提示（`archi-drift-error`）且 MUST NOT 阻断图渲染 |
 | `src/views/architecture/components/graph/use-relation-graph.ts` | 邻域布局（纯布局，零 IO） | `useRelationGraph(graph, focus) -> { zones, relations }`：邻域分 `inside` / `incoming` / `outgoing` 三桶；子元素在卡片内由 d3-force 静态迭代定位；内部直线边做确定性几何避让——近平行且法向间距小于净空的两条边（不含同端点扇出、不含 X 形交叉）沿法向对推开，同时兜住圆节点最小圆心距；入 / 出边成员按竖列错位（徽章 160×36、行距 40、分区留白 30）；三分区横排居中（区间 120）；结果按 `(graph, focus)` 缓存 |
 | `src/views/architecture/components/graph/element-node.tsx` | 画布节点视图 | `CardNode`（聚焦卡片）/ `CircleNode`（直接子元素圆点）/ `BadgeNode`（邻域成员徽章）/ `ZoneNode`（入 / 出边虚线分区，含标题）；四类均挂 `data-testid="archi-canvas-node"` 与隐形把手 |
@@ -378,10 +385,10 @@ apis 非空          实线
 | `src/views/architecture/components/dashboard/file-tree.tsx` | 左栏文件树（第二视图） | 数据面 / 标记 / 点击语义 / 双向联动见 `desktop-archi-file-tree`；本能力只要求「缺省不挂载故不取数、点击走同一次 `onFocus`」 |
 | `src/views/architecture/hooks/use-archi-file-tree.ts` | 文件树取数 | 三触发（挂载 / `root` 变化 / 上层 `key` 重挂）、零 watch 零轮询；失败只落左栏行内错误、MUST NOT 阻断画布 |
 | `src/views/architecture/components/structure-error-panel.tsx` | 停摆态 | 逐条诊断（`kind` + `message` + `file:line`）+「修好后再看」；零图数据、零降级样式 |
-| `src/views/architecture/components/model-info.tsx` | 元素信息面板（右栏 `CardHeader`） | 导出 `ModelInfo`；概览（FQN / 摘要 / `kind` 徽标 / 源码路径逐条，无 path 时「（未配置）」）+ 契约段（仅本元素判据 + 「本元素无漂移」空态；三路径面归右栏「文档」分段）+ **入口文档单条**（仅 `api = none` 且 `doc` 非空；空态文案随字段面更名）；`DocsSection` / `DocRow` 删除；本期零「相邻报告」区块 |
+| `src/views/architecture/components/model-info.tsx` | 元素信息面板（右栏 `CardHeader`） | 导出 `ModelInfo`；概览（FQN / 摘要 / `kind` 徽标 / 源码路径逐条，无 path 时「（未配置）」）+ 取数错误 `Alert`；契约判据 / 豁免行已移交右栏「警告」分段（`architecture-node.tsx` 的 `ContractSection` / `ExemptSection`），入口文档行随面板精简删除；本期零「相邻报告」区块 |
 | `src/views/architecture/lib/marks.ts` | 标记 → 样式映射（边） | 边标记四值（`none` 实线 / `unfulfilled` 灰虚线 / `crossKind` 橙虚线 / `exempt` 灰实线）；未知值退化为中性；封闭词汇（节点标记不做视觉映射）；标记生产由 `drift-marks.ts` 承担，本件 MUST NOT 参与判定 |
 | `src/views/architecture/hooks/use-archi-graph.ts` | 画布取数 | 挂载 / `root` 变化 / 手动刷新三触发；零 watch 零轮询；停摆态与正常态两形状透出 |
-| `src/views/architecture/hooks/use-archi-module.ts` | 元素信息面板 / 文档分段取数 | 右栏两处消费（`ModelInfo` 与 `ArchitectureNodeViews`）各调一次 `archi_module`（同一 hook / 同一载荷）；载荷的 `docs` / `warnings` 位次由 `doc` 取代（取数逻辑与触发条件零改动）；入口文档 / 契约正文由 `components/file` 的 `FileViewerBlock` 经通用 `read_file` 自取 |
+| `hooks/use-archi-module.ts` | 元素信息面板 / 文档分段取数 | 右栏两处消费（`ModelInfo` 与 `ArchitectureNodeViews`）各调一次 `archi_module`（同一 hook / 同一载荷）；载荷的 `docs` / `warnings` 位次由 `doc` 取代（取数逻辑与触发条件零改动）；入口文档 / 契约正文由 `components/file` 的 `FileViewerBlock` 经通用 `read_file` 自取 |
 | `src/views/architecture/architecture-view.tsx` | 挂载点 A | `/architecture` 全量只读；显式刷新入口 |
 | `src/views/changes/change-detail-view.tsx`（架构页签） | 挂载点 B | 以 `detail.worktree` 为根、归档回落主仓根；`incremental` 可生成契约产物；页签切换不重复取数 |
 | `src/routes.tsx` + `src/components/app-sidebar.tsx` | 入口 | `/architecture` 路由 + 页面组「架构」项（`data-testid="nav-architecture"`，active 由 URL 派生） |
@@ -648,3 +655,15 @@ apis 非空          实线
 | `src/views/architecture/lib/marks.ts`（`Desktop.Views.Architecture`） | 标记 → 样式映射（边） | 严重度序单点 `unfulfilled > crossKind > exempt > none`（四值全定义，`crossKind` 无生产者不得裁剪）；`edgeVisual` / `granularityDash` 逐字不变 |
 | `src/views/architecture/lib/surface-usage.ts`（`Desktop.Views.Architecture`） | 入向反查单点 | 入参换 `rollup.incoming` 汇总组（组粒度：组目标 = 声明者，组内 `apis` / `types` 并集摊平；声明者去重、字典序）；不合并别名调用方、不做有效被引用不动点 |
 | `src/views/architecture/hooks/use-archi-module.ts`（`Desktop.Views.Architecture`） | 取数 hook | 返回类型换 `ArchiModulePage`（`detail` / `slice` / `rollup`）；触发条件与组合键零改动；每聚焦恰两次 |
+
+### 模块增量：检查异常与屏蔽的异常移入右栏「警告」分段（archi-warnings-tab）
+
+主基线既有行逐字沿用；本变更受影响模块如下：
+
+| 模块（归属元素） | 职责 | 关键契约 |
+|---|---|---|
+| `src/views/architecture/components/dashboard/architecture-node.tsx`（`Desktop.Views.Architecture`） | 右栏面板 + 分段视图 | `CardContent` 由三段扩为四段：新增 `<TabsTrigger value="warnings">警告</TabsTrigger>` / `<TabsContent value="warnings">`，内部依次渲染 `ContractSection`（`apiFindings` 按 `element === fqn` 过滤，每条 `Alert variant="destructive"`，标题 `{kind}` / `{kind} · {target}`，零命中不渲内容）与 `ExemptSection`（成对锚点：`exempt` 边 `Alert variant="default"`，标题 `→ {to} 临时屏蔽（{kinds.join(' / ')}）`，查不到 kinds 省括号，`reason` 落 `AlertDescription`；单元素锚点：`report.suppressed` 中 `element === fqn && from === null && to === null` 合并一行，标题 `本元素 临时屏蔽（{kinds.join(' / ')}）`，`reason` 以 `\n` 拼接落 `AlertDescription`；两形态皆无不渲内容）；`ArchitectureNodeViews` 入参增 `findings` / `exemptKinds` / `relations`（`relations` 取 `markedSlice?.relations ?? []`）与 `suppressed`（取 `report?.suppressed ?? []`）并透传给「警告」分段；`focused === null` 早退空态改在 `ArchitectureNodeViews` 内渲染（`archi-drawer` / 「未选中元素」）；四分段声明序固定为 文档 / 公共面 / 关系图 / 警告 |
+| `src/views/architecture/components/model-info.tsx`（`Desktop.Views.Architecture`） | 元素信息面板 | `ElementDrawerProps` 收缩为 `{ root, element }`；删除 `ContractSection` / `EntryDocSection` / `ExemptSection` 及 `FileViewerDrawer` / `Button` / `ApiStatus` / `ArchiApiFinding` / `ArchiRelation` 依赖；面板只保留概览与取数错误 `Alert`；`root = null` 时不再有「不渲契约段」分支 |
+| `src/views/architecture/components/architecture-panel.tsx`（`Desktop.Views.Architecture`） | 薄壳取数分发 | `exemptKinds` 聚合与透传零改动（仅注释随「警告」分段更新）；零新增 invoke |
+| `src/views/architecture/components/model-info.test.tsx` | 面板语料 | 删除入口文档段 / 豁免段 / 契约段三组用例与 `exemptKinds` 类型面用例；新增「只呈概览，不再渲契约判据 / 入口文档 / 豁免」否定断言与零 `read_file` 断言；零新增 invoke 源码自证保留 |
+| `src/views/architecture/components/architecture-panel.test.tsx` | 右栏/面板语料 | `apiFindings` 下传用例改点到「警告」分段断言（零判据零 Alert / `App.Auth` 只列本元素判据）；豁免行使例改点「警告」分段断言 `Alert` 标题 `→ App 临时屏蔽（undeclaredDependency）` 与 `reason`；分段名断言扩为 `['文档', '公共面', '关系图', '警告']`；`awaitModuleDetail` 由 `archi-contract-drawer-empty` 改等 `archi_module` 两次调用；源码锚增 `TabsTrigger value="warnings"` 声明序 |

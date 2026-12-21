@@ -279,7 +279,7 @@ function detailOf(fqn: string, overrides: { asset?: Partial<ArchiInterfaceAsset>
     children: [],
     // `doc` 单值（模型原文；零判据读者）
     doc: null,
-    // 契约状态投影（`ArchiModuleDetail.api` 为必填）：`declared` 才渲契约段与判据列表
+    // 契约状态投影（`ArchiModuleDetail.api` 为必填）：`declared` 才在左栏契约视图呈现判据列表
     // （`none` 走一行空态）；三路径各自独立出线，取 `null` 即该行不渲
     api: { status: 'declared', contractPath: null, schemaPath: null, generatedPath: null },
     // 入口解析结果（三态之一；本例恒「不可用」成因）
@@ -418,11 +418,12 @@ function callsOf(command: string): Record<string, unknown>[] {
     .map(([, params]) => (params ?? {}) as Record<string, unknown>);
 }
 
-/** 漂移报告 fixture（声明侧 / 豁免两段与状态可指定；其余字段取稳定默认值）。 */
+/** 漂移报告 fixture（声明侧 / 豁免 / 判据三段与状态可指定；其余字段取稳定默认值）。 */
 function driftReport(
   options: {
     declarations?: ArchiDriftReport['warnings'];
     suppressed?: ArchiDriftReport['suppressed'];
+    apiFindings?: ArchiDriftReport['apiFindings'];
     status?: ArchiDriftReport['status'];
   } = {},
 ): ArchiDriftReport {
@@ -448,7 +449,7 @@ function driftReport(
     errors: [],
     warnings: options.declarations ?? [],
     suppressed: options.suppressed ?? [],
-    apiFindings: [],
+    apiFindings: options.apiFindings ?? [],
     status: options.status ?? 'clean',
   };
 }
@@ -1930,7 +1931,7 @@ describe('左栏第三视图（契约）', () => {
     expect(callsOf('archi_api_check').length).toBe(2);
   });
 
-  it('应把 apiFindings 下传到面板两轴与抽屉契约段', async () => {
+  it('应把 apiFindings 下传到面板两轴与右栏「警告」分段', async () => {
     serveWithApiCheck(healthyGraph(), reportWithFindings());
     render(<ArchitecturePanel root={'/ws'} mode="incremental" />);
     await waitFor(() => expect(screen.getByTestId('archi-tree-mode')).toBeTruthy());
@@ -1946,10 +1947,10 @@ describe('左栏第三视图（契约）', () => {
         .map((chip) => chip.getAttribute('data-category')),
     ).toEqual(['entry', 'signature']);
 
-    // 抽屉契约段按 `element === fqn` 过滤：缺省聚焦 `App`（零判据 ⇒「本元素无漂移」）
-    await waitFor(() =>
-      expect(screen.getByTestId('archi-drawer').textContent).toContain('本元素无漂移'),
-    );
+    // 右栏「警告」分段按 `element === fqn` 过滤：缺省聚焦 `App`（零判据 ⇒ 零 Alert）
+    fireEvent.click(screen.getByRole('tab', { name: '警告' }));
+    await waitFor(() => expect(screen.getByRole('tab', { name: '警告' })).toBeTruthy());
+    expect(screen.queryAllByRole('alert')).toHaveLength(0);
 
     // 聚焦 `App.Auth` 后：只列本元素那一条判据（邻元素的事实不串场）
     fireEvent.click(
@@ -1961,9 +1962,9 @@ describe('左栏第三视图（契约）', () => {
       expect(screen.getByTestId('archi-drawer-fqn').textContent).toBe('App.Auth'),
     );
     await waitFor(() =>
-      expect(screen.getByTestId('archi-drawer').textContent).toContain('契约签名与代码签名不一致'),
+      expect(screen.getByTestId('archi-canvas').textContent).toContain('契约签名与代码签名不一致'),
     );
-    expect(screen.getByTestId('archi-drawer').textContent).not.toContain('实现缺失');
+    expect(screen.getByTestId('archi-canvas').textContent).not.toContain('实现缺失');
   });
 
   it('应在判据条目点击时把聚焦传给抽屉（取数载荷随 fqn）', async () => {
@@ -2133,8 +2134,8 @@ async function renderDocSection(api: {
   });
   render(<ArchitecturePanel root={'/ws'} mode="full" />);
   await waitFor(() => expect(screen.getByTestId('archi-tree-mode')).toBeTruthy());
-  // 模块详情落定（元素信息面板契约段挂载）才查文档页签，避免取数未回即断言的假绿
-  await waitFor(() => expect(screen.getByTestId('archi-contract-drawer-empty')).toBeTruthy());
+  // 模块详情落定（右栏 `useArchiModule` 两处消费都已冲刷）才查文档页签，避免取数未回即断言的假绿
+  await awaitModuleDetail();
 }
 
 /** 文档分段的文件页签名清单（文件页签挂在 `FileViewerBlock` 的纵向 Tabs 根下）。 */
@@ -2569,12 +2570,16 @@ async function renderPanelReady(root = '/ws'): Promise<void> {
   await waitFor(() => expect(screen.getByTestId('archi-drawer')).toBeTruthy());
 }
 
-/** 等模块详情落定（抽屉契约段挂载即 `detail !== null`）。 */
+/** 等模块详情落定（右栏 `archi_module` 两处消费都已发起并冲刷其 Promise 续延）。 */
 async function awaitModuleDetail(): Promise<void> {
-  await waitFor(() => expect(screen.getByTestId('archi-contract-drawer-empty')).toBeTruthy());
+  await waitFor(() => expect(callsOf('archi_module').length).toBeGreaterThanOrEqual(2));
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+  });
 }
 
-/** 右栏三段名（按「公共面」所在 `TabsList` 的声明序）。 */
+/** 右栏分段名（按「公共面」所在 `TabsList` 的声明序）。 */
 function rightPanelTabs(): string[] {
   const trigger = screen.getByRole('tab', { name: '公共面' });
   const list = trigger.closest('[data-slot="tabs-list"]');
@@ -2607,11 +2612,11 @@ function callTotals(): Record<string, number> {
 }
 
 describe('右栏公共面分段：分段名与内部键（AC-1）', () => {
-  it('应把三段名换成「文档 / 公共面 / 关系图」且旧「接口」名零命中', async () => {
+  it('应把四段名按「文档 / 公共面 / 关系图 / 警告」声明序呈现且旧「接口」名零命中', async () => {
     serveGraphAndDrift(healthyGraph(), driftReport());
     await renderPanelReady();
 
-    expect(rightPanelTabs()).toEqual(['文档', '公共面', '关系图']);
+    expect(rightPanelTabs()).toEqual(['文档', '公共面', '关系图', '警告']);
     expect(screen.getByRole('tab', { name: '公共面' })).toBeTruthy();
     expect(screen.queryByRole('tab', { name: '接口' })).toBeNull();
   });
@@ -2905,11 +2910,12 @@ describe('右栏公共面分段：早退与零外溢（AC-8）', () => {
     for (const retired of ['selectedEdge', 'onSelectEdge', 'selection', 'onRetry']) {
       expect(node.includes(retired), `architecture-node.tsx 零 ${retired}`).toBe(false);
     }
-    // 三处 TabsTrigger 声明序：文档 → 公共面 → 关系图
+    // 四处 TabsTrigger 声明序：文档 → 公共面 → 关系图 → 警告
     const triggerOrder = [
       '<TabsTrigger value="doc">',
       '<TabsTrigger value="api">',
       '<TabsTrigger value="relations">',
+      '<TabsTrigger value="warnings">',
     ].map((marker) => node.indexOf(marker));
     for (const index of triggerOrder) expect(index).toBeGreaterThan(-1);
     expect(triggerOrder).toEqual([...triggerOrder].sort((left, right) => left - right));
@@ -3009,7 +3015,7 @@ describe('汇总组徽章与豁免行可见面（本变更）', () => {
     expect(flow().edges[1]?.style).toStrictEqual(UNFULFILLED);
   });
 
-  it('应把切片上被报告豁免的边经右栏交给元素信息面板并呈现带 kinds 的行文案', async () => {
+  it('应把切片上被报告豁免的边经右栏传给「警告」分段并呈现带 kinds 的 Alert 标题与 reason', async () => {
     serveGraphAndDrift(
       healthyGraph(),
       driftReport({
@@ -3027,17 +3033,186 @@ describe('汇总组徽章与豁免行可见面（本变更）', () => {
     render(<ArchitecturePanel root={'C:demoalpha'} mode="full" />);
     await openGraph();
     await waitFor(() => expect(screen.getByTestId('rf__node-App')).toBeTruthy());
+    fireEvent.click(screen.getByRole('tab', { name: '警告' }));
 
-    // 元素信息面板（CardHeader 常显）收到 markedSlice.relations 与 exemptKinds：
-    // 行文案带 kinds 括号、reason 裸文本
-    await waitFor(() =>
-      expect(screen.getByTestId('archi-exempt-reason').textContent).toBe(
-        'App.Auth → App：已豁免（undeclaredDependency）：迁移期允许',
-      ),
-    );
+    // 右栏「警告」分段收到 markedSlice.relations 与 exemptKinds：
+    // Alert 标题带 kinds 括号、reason 裸文本落 AlertDescription
+    await waitFor(() => {
+      const alert = screen.getByRole('alert');
+      expect(alert.textContent).toContain('→ App 临时屏蔽（undeclaredDependency）');
+      expect(alert.textContent).toContain('迁移期允许');
+    });
     // 每聚焦仍恰两次 archi_module、零 archi_relation
     expect(callsOf('archi_module')).toHaveLength(2);
     expect(callsOf('archi_relation')).toHaveLength(0);
+  });
+
+  it('应按 element === fqn 严格过滤本元素检查异常并渲 Alert（标题 kind · target / 正文 message）', async () => {
+    serveGraphAndDrift(
+      healthyGraph(),
+      driftReport({
+        apiFindings: [
+          {
+            kind: 'apiRelationMismatch',
+            category: 'signature',
+            element: 'App',
+            target: 'login',
+            message: '契约签名与代码签名不一致',
+            occurrences: [],
+          },
+          {
+            kind: 'apiMissing',
+            category: 'entry',
+            element: 'App.Auth',
+            target: 'compose',
+            message: '邻元素判据',
+            occurrences: [],
+          },
+          {
+            kind: 'apiUnexpected',
+            category: 'schema',
+            element: 'App',
+            target: null,
+            message: '无 target 判据',
+            occurrences: [],
+          },
+        ],
+      }),
+    );
+    render(<ArchitecturePanel root={'C:demoalpha'} mode="full" />);
+    await openGraph();
+    await waitFor(() => expect(screen.getByTestId('rf__node-App')).toBeTruthy());
+    fireEvent.click(screen.getByRole('tab', { name: '警告' }));
+
+    await waitFor(() => expect(screen.getAllByRole('alert')).toHaveLength(2));
+    const alerts = screen.getAllByRole('alert');
+    expect(alerts[0]?.textContent).toContain('apiRelationMismatch · login');
+    expect(alerts[0]?.textContent).toContain('契约签名与代码签名不一致');
+    // target 为 null 时标题只出 kind
+    expect(alerts[1]?.textContent).toContain('apiUnexpected');
+    expect(alerts[1]?.textContent).toContain('无 target 判据');
+    expect(screen.getByTestId('archi-canvas').textContent).not.toContain('邻元素判据');
+  });
+
+  it('应在本元素零检查异常且零豁免时「警告」分段不渲任何 Alert', async () => {
+    serveGraphAndDrift(healthyGraph(), driftReport());
+    render(<ArchitecturePanel root={'C:demoalpha'} mode="full" />);
+    await openGraph();
+    await waitFor(() => expect(screen.getByTestId('rf__node-App')).toBeTruthy());
+    fireEvent.click(screen.getByRole('tab', { name: '警告' }));
+
+    await waitFor(() => expect(screen.getByRole('tab', { name: '警告' })).toBeTruthy());
+    expect(screen.queryAllByRole('alert')).toHaveLength(0);
+    expect(screen.getByTestId('archi-canvas').textContent).not.toContain('本元素无漂移');
+  });
+
+  it('应把同 (from, to) 多条 suppressed 的 reason 以 \\n 拼接后原样透传', async () => {
+    const long = '理'.repeat(1001);
+    serveGraphAndDrift(
+      healthyGraph(),
+      driftReport({
+        suppressed: [
+          {
+            kind: 'unfulfilledDeclaration',
+            element: null,
+            from: 'App.Auth',
+            to: 'App',
+            reason: '平台层特例',
+          },
+          {
+            kind: 'undeclaredDependency',
+            element: null,
+            from: 'App.Auth',
+            to: 'App',
+            reason: long,
+          },
+        ],
+      }),
+    );
+    render(<ArchitecturePanel root={'C:demoalpha'} mode="full" />);
+    await openGraph();
+    await waitFor(() => expect(screen.getByTestId('rf__node-App')).toBeTruthy());
+    fireEvent.click(screen.getByRole('tab', { name: '警告' }));
+
+    await waitFor(() => expect(screen.getAllByRole('alert')).toHaveLength(1));
+    const alert = screen.getByRole('alert');
+    expect(alert.textContent).toContain(
+      '→ App 临时屏蔽（unfulfilledDeclaration / undeclaredDependency）',
+    );
+    expect(alert.textContent).toContain(`平台层特例\n${long}`);
+  });
+
+  it('应把单元素锚点（element 模式）的 suppressed 条目呈现为「本元素 临时屏蔽」行', async () => {
+    serveGraphAndDrift(
+      healthyGraph(),
+      driftReport({
+        suppressed: [
+          {
+            kind: 'noPath',
+            element: 'App',
+            from: null,
+            to: null,
+            reason: '存量',
+          },
+          {
+            kind: 'apiWithoutPath',
+            element: 'App',
+            from: null,
+            to: null,
+            reason: '待补 path',
+          },
+          {
+            kind: 'noPath',
+            element: 'App.Auth',
+            from: null,
+            to: null,
+            reason: '邻元素',
+          },
+        ],
+      }),
+    );
+    render(<ArchitecturePanel root={'C:demoalpha'} mode="full" />);
+    await openGraph();
+    await waitFor(() => expect(screen.getByTestId('rf__node-App')).toBeTruthy());
+    fireEvent.click(screen.getByRole('tab', { name: '警告' }));
+
+    await waitFor(() => expect(screen.getAllByRole('alert')).toHaveLength(1));
+    const alert = screen.getByRole('alert');
+    expect(alert.textContent).toContain('本元素 临时屏蔽（noPath / apiWithoutPath）');
+    expect(alert.textContent).toContain('存量\n待补 path');
+    expect(alert.textContent).not.toContain('邻元素');
+  });
+
+  it('应在豁免行查不到 kinds 时省去括号（仅「→ App 临时屏蔽」）', async () => {
+    // 切片关系带 reason 但 report.suppressed 为空 ⇒ exemptKinds 无对应项
+    invokeMock.mockImplementation((command: string) => {
+      if (command === 'archi_graph') return Promise.resolve(healthyGraph());
+      if (command === 'archi_drift') return Promise.resolve(driftReport());
+      if (command === 'archi_module') {
+        const page = pageOfDetail(detailOf('App'), healthyGraph()) as Record<string, unknown>;
+        return Promise.resolve({
+          ...page,
+          slice: {
+            elements: healthyGraph().elements,
+            relations: [
+              {
+                ...relation('App.Auth', 'App', '认证调用计费', 'exempt', { apis: ['login'] }),
+                reason: '无 kinds 索引',
+              },
+            ],
+          },
+        });
+      }
+      if (command === 'archi_file_tree') return Promise.resolve(fileTree());
+      return Promise.reject(new Error(`未预期命令: ${command}`));
+    });
+    render(<ArchitecturePanel root={'C:demoalpha'} mode="full" />);
+    await openGraph();
+    await waitFor(() => expect(screen.getByTestId('rf__node-App')).toBeTruthy());
+    fireEvent.click(screen.getByRole('tab', { name: '警告' }));
+
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('临时屏蔽'));
+    expect(screen.getByRole('alert').textContent).toContain('→ App 临时屏蔽无 kinds 索引');
   });
 
   it('应在点击画布边或中点标签后零新增 invoke 且不出现关系详情面板', async () => {
@@ -3174,17 +3349,20 @@ describe('源码自证锚：旧实现零命中与右栏载荷来源（本变更�
     expect(panel).toContain('continue;');
     expect(panel).toContain('`${entry.from}->${entry.to}`');
     expect(panel).toContain('kinds.get(key)');
-    // C14（回溯修补 · 第二轮）：`exemptKinds` 注释指元素信息面板 `ModelInfo` 的豁免段
-    // （`ExemptSection`）行文案呈现，已删「关系面板空态③」零残留；注释其余字句零改动。
-    expect(panel).toContain('元素信息面板 `ModelInfo` 的豁免段（`ExemptSection`）行文案呈现');
+    // C14（回溯修补 · 第二轮）：`exemptKinds` 注释指右栏「警告」分段的成对锚点豁免行
+    // （`ExemptSection`）呈现，已删「关系面板空态③」零残留；注释其余字句零改动。
+    expect(panel).toContain('右栏「警告」分段的成对锚点豁免行（`ExemptSection`）呈现');
     expect(panel).not.toContain('关系面板空态');
     expect(panel).toContain(
-      '报告已取回、零新 invoke；单元素锚点条目无对应边跳过，同元素对多条按报告出现序去重追加',
+      '报告已取回、零新 invoke；单元素锚点条目无对应边跳过（「警告」分段另按 `element` 直接读',
+    );
+    expect(panel).toContain(
+      '`report.suppressed` 呈「本元素 临时屏蔽」行），同元素对多条按报告出现序去重追加',
     );
     expect(panel).toContain('exemptKinds={exemptKinds}');
   });
 
-  it('应让 report 经 dashboard → node 透传且右栏三段载荷逐项接线（源码锚）', () => {
+  it('应让 report 经 dashboard → node 透传且右栏载荷逐项接线（源码锚）', () => {
     const dashboard = readFileSync(`${SOURCE_ROOT}/dashboard/architecture-dashboard.tsx`, 'utf8');
     expect(dashboard).toContain('report={report}');
     expect(anchored(dashboard, 'inspector={', 'architecture-dashboard.tsx')).toMatch(
@@ -3256,8 +3434,8 @@ describe('模块文档随动读盘核对（C13 · 无归属契约资产）', () 
     expect(doc, 'markSeverity 在位').toContain('markSeverity');
     // 取数面五个 hook
     expect(doc, '五个 fetch hook 在位').toContain('五个 fetch hook');
-    // 豁免行文案带 kinds（查不到时省括号）
-    expect(doc, '豁免行文案在位').toContain('{from} → {to}：已豁免');
+    // 豁免行标题带 kinds（查不到时省括号）
+    expect(doc, '豁免行标题在位').toContain('临时屏蔽');
   });
 
   it('应维持契约面留白且不写接口定义（436 B、$defs / properties 皆空）', () => {

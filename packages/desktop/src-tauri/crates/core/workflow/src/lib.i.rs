@@ -839,6 +839,18 @@ pub struct BacktrackWindowEntry {
     pub reason: String,
 }
 
+/// 依赖引导的单个项目锚点（写面内部纯数据：不进 IPC、不落盘、不区分「未设」与「空」）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "snake_case")]
+pub struct BootstrapProject {
+    /// 项目目录（相对执行根——主仓与 worktree 两侧同解；`.` 等价执行根）
+    pub root: String,
+    /// 依赖的项目根（零引用校验；仅用于推导安装序）
+    pub depends_on: Vec<String>,
+    /// 安装命令覆盖（非空；配置时替代该项目的 lockfile 扫描）
+    pub install: Option<String>,
+}
+
 /// 创建产出（IPC DTO）：本次铸出的 change id（身份锚）、名称、创建日期、worktree 绝对路径（执行锚）与警告清单（脏仓 / bootstrap 注记，随 DTO 直达前端行内呈现）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]

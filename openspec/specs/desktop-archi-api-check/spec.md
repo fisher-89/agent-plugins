@@ -74,7 +74,7 @@
 - **聚合与稳定序**：`apiFindings` SHALL 按 `(kind, element, target)` 稳定排序（同 `kind` 内按元素 FQN 字典序），使报告可逐字 diff；命中点复用 `occurrences` 聚合。
 - **词汇组表述校准**：报告自带封闭词汇仍三组（`status` / 漂移条目 `kind` / 契约判据 `kind`）——**观察项组随 `observations` 字段退役**（见 `desktop-archi-drift`「报告结构与 status 五值」）；`ArchiApiFindingKind` 由十值扩为**十一值**。
 - **判定单源**：`api_findings` 的装配 SHALL 在 `crates/core/archi/src/drift/mod.rs` 的 `check()` 内单点完成（调 `api::findings`）；命令面（`archi_drift`）与门禁面（`LocalArchiCheck`）产出 SHALL 逐字段相等（除 `timestamp` / `change` 与落盘路径）。
-- **呈现面**：`apiFindings` SHALL 经架构页左栏「契约」视图与元素信息面板「契约」段呈现（`desktop-archi-contract-panel`），两处 MUST NOT 重算判据、MUST NOT 对同一报告二次 invoke。
+- **呈现面**：`apiFindings` SHALL 经架构页左栏「契约」视图与右栏「警告」分段（元素判据 `Alert`）呈现（`desktop-archi-contract-panel`），两处 MUST NOT 重算判据、MUST NOT 对同一报告二次 invoke。
 - **`REPORT_VERSION` 4**：本条登记报告的契约判据槽位随 `version 4`（字段面净删除 `observations`，见 `desktop-archi-drift`）。
 
 #### Scenario: 稳定序与聚合

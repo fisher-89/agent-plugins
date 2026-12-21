@@ -20,12 +20,12 @@
 | 元素视图 | `components/dashboard/element-tree.tsx` | FQN 前缀派生树 |
 | 文件视图 | `components/dashboard/file-tree.tsx` | 扁平条目 → 森林 + 归属标记 |
 | 契约视图 | `components/dashboard/contract-panel.tsx` | 两轴并列 + 生成入口 |
-| 画布面板 | `components/dashboard/architecture-node.tsx` | 三 tab + 单态元素面板装配；无聚焦时整块空态 |
+| 画布面板 | `components/dashboard/architecture-node.tsx` | 四 tab（文档 / 公共面 / 关系图 / 警告）+ 单态元素面板装配；警告 tab 承载检查异常与屏蔽的异常；无聚焦时整块空态 |
 | 邻域关系图 | `components/graph/node-relation-graph.tsx` | 分区布局装配 + 边类型分派（汇总组徽章 / 切片叶子边；边不可点） |
 | 分区与布局 | `components/graph/use-relation-graph.ts` | 切片 + `detail.children` + 汇总组派生邻域、d3-force 子元素布局、三分区横排 |
 | 节点视图 | `components/graph/element-node.tsx` | 卡片 / 圆 / 徽章 / 分区四种节点 |
 | 边 | `components/graph/relation-edge.tsx` | 曲线 / 直线两种边（直线边不落数字标记；曲线边中点声明标记）；共用箭头，描边色随状态通道 |
-| 元素信息面板 | `components/model-info.tsx` | 概览 / 契约 / 入口文档 / 豁免（行带 kinds 清单） |
+| 元素信息面板 | `components/model-info.tsx` | 概览 + 取数错误 `Alert`；契约判据 / 豁免行归右栏「警告」分段 |
 | 公共面分段 | `components/dashboard/api-panel.tsx` | 接口清单四组常显（class / function / type / reexport），条目开抽屉 |
 | 条目抽屉 | `components/dashboard/api-item-drawer.tsx` | 属性 / 签名、类型代码、被引用三页签 |
 | 入向反查 | `lib/surface-usage.ts` | 入向汇总组（`rollup.incoming`）→ 名字 → 声明者的纯函数索引 |
@@ -125,7 +125,7 @@
   边不可点（关系面板与点边取数面已退役，点击边零响应）。分区容器也是节点（入节点集），点击它按
   「聚焦覆盖失效即回落缺省聚焦」处理。
 - **边标记单源且只产边**：漂移报告折三处来源——`errors[]` 与 `warnings[]` 的 `unfulfilledDeclaration` 条目 → `unfulfilled` 边、
-  `suppressed[]` 的成对锚点条目 → `exempt` 边（`kind` 清单与理由在元素信息面板的豁免段呈现；单元素锚点条目跳过，
+  `suppressed[]` 的成对锚点条目 → `exempt` 边（`kind` 清单与理由在右栏「警告」分段的豁免行呈现；单元素锚点条目跳过，
   不标边；同 `(from, to)` 多条 `reason` 按报告出现序以 `\n` 拼接）；同一元素对冲突取
   `unfulfilled`。**「未兑现」的条目落在两桶里**（有代码即错误、无代码 / 取不到事实即提示），
   取数因此必须 errors 与 warnings 两桶都读——只读错误桶会漏掉「未激活 / 不可判 / 依赖事实取不到」三档的状态色。观察项桶已撤，取数面 MUST NOT 再引用它。
@@ -146,17 +146,24 @@
 面板位恒由 `ModelInfo` 承载（无聚焦时整块空态）：两态互斥的装配已塌缩为单态，MUST NOT 另开
 抽屉或边旁浮卡。
 
-- **段序固定**：概览（FQN / summary / kind 徽章 / 源码路径清单，未配置显「（未
-  配置）」）→ 取数错误 `Alert` → 契约判据（本元素；空显「本元素无漂移」）→ 入口文档（仅
-  `api = none` 元素，无则「无入口文档」）→ 豁免段（无豁免则整段隐藏）。
-- **豁免段行数据**：来自切片叶子边（`markedSlice.relations`）中 `from` 或 `to` 命中本元素的
-  `exempt` 行；行文案 `{from} → {to}：已豁免（{kinds.join(' / ')}）：{reason}`——`exemptKinds`
-  查不到该元素对时省去括号（`{from} → {to}：已豁免：{reason}`）；`reason` 裸文本、同
-  `(from, to)` 多条以 `\n` 拼接，前缀 `[from -> to]` 只给组级。
-- **「公共面」分段不是留白**：三 tab（文档 / 公共面 / 关系图）里，文档 tab 呈契约三路径文件
-  （手写契约 / schema / 入口生成物），关系图 tab 是邻域图，公共面 tab 呈接口清单的四层展开（见
-  「公共面分段」）。分段名改「公共面」只为与文档段内的「接口契约 / 接口代码」两级解开同名，内部键
-  与文档段页签都不随动。
+- **面板只呈概览与取数错误**：概览（FQN / summary / kind 徽章 / 源码路径清单，未配置显「（未
+  配置）」）→ 取数错误 `Alert`；契约判据与豁免行已移交右栏「警告」分段，面板不再渲染这两段。
+- **「警告」分段行数据**：
+  - 检查异常（检查判据）：来自父级同一份 `apiFindings` 按 `element === fqn` 过滤逐条列出，每条
+    `Alert`（`variant="destructive"`）标题为 `{kind} · {target}`（`target` 缺省时省略），正文为
+    `message`；零命中时不渲染任何内容（无「本元素无漂移」空态）。
+  - 屏蔽的异常（成对锚点）：来自切片叶子边（`markedSlice.relations`）中 `from` 或 `to` 命中本元素的
+    `exempt` 行；每条 `Alert`（`variant="default"`）标题 `→ {to} 临时屏蔽（{kinds.join(' / ')}）`
+    ——`exemptKinds` 查不到该元素对时省去括号（`→ {to} 临时屏蔽`）；`reason` 裸文本、同
+    `(from, to)` 多条以 `\n` 拼接。
+  - 屏蔽的异常（单元素锚点，无 `from` / `to`）：取自 `report.suppressed` 中 `element` 命中本元素
+    且 `from` / `to` 为 null 的条目，同元素多条合并为一行 `Alert`（`variant="default"`），标题
+    `本元素 临时屏蔽（{kinds.join(' / ')}）`（`kind` 去重），`reason` 以 `\n` 拼接原样落入
+    `AlertDescription`。
+- **「公共面」分段不是留白**：四 tab（文档 / 公共面 / 关系图 / 警告）里，文档 tab 呈契约三路径
+  文件（手写契约 / schema / 入口生成物），关系图 tab 是邻域图，公共面 tab 呈接口清单的四层展开
+  （见「公共面分段」），警告 tab 呈检查异常与屏蔽的异常（见上）。分段名改「公共面」只为与文档段
+  内的「接口契约 / 接口代码」两级解开同名，内部键与文档段页签都不随动。
 
 ## 公共面分段
 

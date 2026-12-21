@@ -981,6 +981,11 @@ pub enum ArchiDiagnosticKind {
     DuplicatePath,
 }
 
+/// 结构诊断种类（进程内名）：`pub use ArchiDiagnosticKind as DiagnosticKind` 的别名——与 `ArchiDiagnosticKind` 同一枚举（形状读 `$defs.ArchiDiagnosticKind`）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct DiagnosticKind;
+
 /// 文档资产：`<叶段>.md` 的段名与体量（**零正文**）。 文档无结构（段名任意），故只报段名让调用方判断「要不要整读」；正文一律用 `read` 取。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -1070,6 +1075,11 @@ pub struct ArchiDriftReport {
     /// 检查结论
     pub status: ArchiCheckStatus,
 }
+
+/// 架构漂移报告（`drift` 模块的短名出口）：`pub use ArchiDriftReport as Report` 的别名——与 `ArchiDriftReport` 同一类型（形状读 `$defs.ArchiDriftReport`）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct Report;
 
 /// 元素投影（`modelFile` / `modelLine` 指向声明表头，可直接 `edit`）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
@@ -1246,9 +1256,29 @@ pub struct ArchiModulePage {
     /// 元素详情（与 `archi_detail` 同一投影）。
     pub detail: ArchiModuleDetail,
     /// 子树切片：`elements` 含子树 T 成员与跨界端点、`relations` 为触及 T 的叶子边。
-    pub slice: serde_json::Value,
+    pub slice: ArchiModuleSlice,
     /// 汇总组：出 / 入向各一串，组序按对端 FQN 字典序。
-    pub rollup: serde_json::Value,
+    pub rollup: ArchiModuleRollup,
+}
+
+/// 子树切片（`ArchiModulePage.slice` 的值位容器）：`elements` 含子树 T 成员与跨界端点、`relations` 为触及 T 的叶子边。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ArchiModuleSlice {
+    /// 切片元素（含子树 T 成员与跨界端点；FQN 字典序）。
+    pub elements: Vec<ArchiElement>,
+    /// 触及 T 的叶子边（`(from, to)` 字典序）。
+    pub relations: Vec<ArchiRelation>,
+}
+
+/// 汇总组（`ArchiModulePage.rollup` 的值位容器）：出 / 入向各一串，组序按对端 FQN 字典序。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ArchiModuleRollup {
+    /// 出向汇总组（T 内指向 T 外按 `to` 归组）。
+    pub outgoing: Vec<ArchiRollupGroup>,
+    /// 入向汇总组（T 外指向 T 内按 `from` 归组）。
+    pub incoming: Vec<ArchiRollupGroup>,
 }
 
 /// 汇总组：整棵子树与一个外部对端之间的全部叶子边（组内 `apis` / `types` 并集去重字典序；`edges` 列贡献叶子边；`description` 为贡献子边拼接串）。
@@ -1264,7 +1294,17 @@ pub struct ArchiRollupGroup {
     /// 组内 `types` 并集（去重 + 字典序）。
     pub types: Vec<String>,
     /// 贡献叶子边（`(from, to)` 唯一；模型 `(from, to)` 序）。
-    pub edges: Vec<serde_json::Value>,
+    pub edges: Vec<ArchiRollupEdge>,
+}
+
+/// 汇总组的贡献叶子边（`ArchiRollupGroup.edges` 的值位容器）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ArchiRollupEdge {
+    /// 贡献叶子边的起点元素 FQN。
+    pub from: String,
+    /// 贡献叶子边的终点元素 FQN。
+    pub to: String,
 }
 
 /// 关系投影（`reason` 本期恒 `null`，`exempt` 场景的呈现载体）。
@@ -2094,6 +2134,32 @@ pub struct Reorder {
     pub blocks: Vec<String>,
 }
 
+/// 汇总组的贡献叶子边（crate 内图面类型，模型 `(from, to)` 序）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct RollupEdge {
+    /// 实际起点元素 FQN（子树内）
+    pub from: String,
+    /// 实际终点元素 FQN（子树内）
+    pub to: String,
+}
+
+/// 整棵子树口径的邻居汇总组：子树与一个外部对端之间的全部叶子边（`apis` / `types` 并集去重字典序；`edges` 列贡献叶子边）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct RollupGroup {
+    /// 对端元素 FQN（出向 = `to`、入向 = `from`）
+    pub target: String,
+    /// 贡献子边拼接说明：每条子边一行 `[<实际from> -> <实际to>]\n <desc>\n`（按模型 `(from, to)` 序；`desc` 缺省时头行仍在、正文行缺）
+    pub description: String,
+    /// 组内 `apis` 并集（去重 + 字典序）
+    pub apis: Vec<String>,
+    /// 组内 `types` 并集（去重 + 字典序）
+    pub types: Vec<String>,
+    /// 贡献叶子边（模型 `(from, to)` 序）
+    pub edges: Vec<RollupEdge>,
+}
+
 /// Rust 清单面错误（二态）：TOML 语法错（`Syntax`）与清单语义 / 缺项（`Invalid`）可辨 ——语法错在门禁面转为失败结论，语义错仍归扫描硬失败。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "PascalCase")]
@@ -2180,6 +2246,32 @@ pub struct StarExport {
     pub specifier: String,
     /// `export type * from './x'`：只导出类型含义
     pub type_only: bool,
+}
+
+/// 出 / 入向两组汇总组（组序按 `target` 字典序；crate 内图面类型）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SubtreeRollup {
+    /// 出向汇总组（T 内指向 T 外按 `to` 归组）
+    pub outgoing: Vec<RollupGroup>,
+    /// 入向汇总组（T 外指向 T 内按 `from` 归组）
+    pub incoming: Vec<RollupGroup>,
+}
+
+/// 整棵子树切片（crate 内借用视图 `SubtreeSlice<'a>`）：T（`tree`）、T ∪ 跨界端点（`members`）与触及 T 的三桶叶子边。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SubtreeSlice {
+    /// 子树 T 的 FQN（字典序）
+    pub tree: Vec<String>,
+    /// 切片成员（T ∪ 跨界端点；FQN 字典序）
+    pub members: Vec<String>,
+    /// 两端皆在 T 内的叶子边（`(from, to)` 字典序）
+    pub internal: Vec<Relation>,
+    /// T 外 → T 内的叶子边（`(from, to)` 字典序）
+    pub incoming: Vec<Relation>,
+    /// T 内 → T 外的叶子边（`(from, to)` 字典序）
+    pub outgoing: Vec<Relation>,
 }
 
 /// 符号在目标语言模块里的含义面（**导出类型轴**，与声明形态 [`ApiSymbolKind`] 正交）。 TS 由导出形态的 AST 判定：`export function` / `export const f = (…) => …` 是 `Value`， `export interface` / `export type` 是 `Type`，class 与 enum 两者兼有；`export type {…}` 的透传经 [`SymbolFace::type_only`] 取交集。Rust 由声明形态判定（函数 `Value`、 struct / enum `Both`、trait `Type`）——语言差异只在取数面，判据侧统一读本轴。
