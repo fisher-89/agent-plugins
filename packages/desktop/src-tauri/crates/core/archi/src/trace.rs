@@ -2,13 +2,15 @@
 //! （`trace_subtree`）、元素对边事实（`trace_edge`）。
 //!
 //! 它替代两件昂贵的事：「逐个邻居调详情」与「agent 自己 BFS」。层级容器（`composite`）
-//! 的直接出入边常为 0，`trace_subtree` 的聚合读数是它唯一能回答影响面的形态。
+//! 的直接出入边常为 0，`trace_subtree` 的聚合读数是它唯一能回答影响面的形态。子树切片
+//! 与邻域归组的**唯一实现**是 [`crate::graph::subtree_slice`] / [`crate::graph::subtree_rollup`]
+//! （邻域原语单点在 `graph.rs`；本层只加上限与截断留痕）。
 //!
 //! 边界四条：
 //! 1. **一次 `load` 建邻接表**（出 / 入各一张，条目按对端 FQN 排序）⇒ 同输入逐字节相同；
 //!    **零跨调用缓存**、零进程内索引；
-//! 2. **零解析**：不读 schema 内容、不读 doc 正文；`edge` 的源文件扫描与 `relation_detail`
-//!    同成本（同一 [`crate::relation::edge_facts`] 单点，MUST NOT 第二份对账）；
+//! 2. **零解析**：不读 schema 内容、不读 doc 正文；`edge` 的源文件扫描走
+//!    [`crate::relation::edge_facts`] 单点（与漂移对账同一成本，MUST NOT 第二份对账）；
 //! 3. **事实缺席用值表达**：找不到链 ⇒ `found = false`；关系未声明 ⇒ `declared = null`；
 //!    只有模型结构错才 `Err`；
 //! 4. **响应类型由契约拥有**：`*Request` / `*Report` 一族是 `$defs` 生成的 struct（见
@@ -362,69 +364,40 @@ fn path_report(model: &Model, request: &PathRequest) -> Result<PathReport, Strin
 }
 
 /// `subtree` 的执行体。
+///
+/// 切片（子树 T / 成员 / 三桶叶子边）走 [`crate::graph::subtree_slice`]——本层只加上限
+/// 与 `truncated` 留痕；`counts` 恒为三桶真值（截断不影响计数）。
 fn subtree(model: &Model, request: &SubtreeRequest) -> Result<SubtreeReport, String> {
     let element = request.element.as_str();
     require_element(model, element)?;
-    let prefix = format!("{element}.");
-    let mut members: Vec<String> = model
-        .elements
-        .iter()
-        .filter(|candidate| candidate.fqn == element || candidate.fqn.starts_with(&prefix))
-        .map(|candidate| candidate.fqn.clone())
-        .collect();
-    members.sort();
-    members.dedup();
-    let member: BTreeMap<&str, ()> = members.iter().map(|fqn| (fqn.as_str(), ())).collect();
-    let mut edges = SubtreeEdges {
-        internal: Vec::new(),
-        incoming: Vec::new(),
-        outgoing: Vec::new(),
-    };
-    let mut counts = SubtreeCounts {
-        internal: 0,
-        incoming: 0,
-        outgoing: 0,
-    };
-    let mut truncated = members.len() > MAX_SUBTREE_NODES;
-    for relation in &model.relations {
-        let from_in = member.contains_key(relation.from.as_str());
-        let to_in = member.contains_key(relation.to.as_str());
-        if !from_in && !to_in {
-            continue;
-        }
-        let bucket = match (from_in, to_in) {
-            (true, true) => {
-                counts.internal += 1;
-                &mut edges.internal
-            }
-            (false, true) => {
-                counts.incoming += 1;
-                &mut edges.incoming
-            }
-            (true, false) => {
-                counts.outgoing += 1;
-                &mut edges.outgoing
-            }
-            (false, false) => continue,
-        };
-        if bucket.len() < MAX_SUBTREE_EDGES {
-            bucket.push(edge_of(relation));
-        } else {
-            truncated = true;
-        }
-    }
-    for list in [
-        &mut edges.internal,
-        &mut edges.incoming,
-        &mut edges.outgoing,
-    ] {
-        list.sort_by(edge_order);
-    }
-    let nodes: Vec<TraceNode> = members
+    let slice = crate::graph::subtree_slice(model, element);
+    let mut truncated = slice.tree.len() > MAX_SUBTREE_NODES;
+    let nodes: Vec<TraceNode> = slice
+        .tree
         .iter()
         .take(MAX_SUBTREE_NODES)
         .filter_map(|fqn| node_of(model, fqn, 0))
         .collect();
+    let bucket = |relations: &[&Relation], truncated: &mut bool| -> Vec<TopologyEdge> {
+        if relations.len() > MAX_SUBTREE_EDGES {
+            *truncated = true;
+        }
+        relations
+            .iter()
+            .take(MAX_SUBTREE_EDGES)
+            .map(|relation| edge_of(relation))
+            .collect()
+    };
+    let edges = SubtreeEdges {
+        internal: bucket(&slice.internal, &mut truncated),
+        incoming: bucket(&slice.incoming, &mut truncated),
+        outgoing: bucket(&slice.outgoing, &mut truncated),
+    };
+    let counts = SubtreeCounts {
+        internal: slice.internal.len() as i64,
+        incoming: slice.incoming.len() as i64,
+        outgoing: slice.outgoing.len() as i64,
+    };
     Ok(SubtreeReport {
         element: element.to_owned(),
         nodes,

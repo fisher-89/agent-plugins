@@ -3,8 +3,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use crate::drift::report::ArchiDriftOccurrence;
-use crate::graph::{ModelGraph, Neighborhood};
+use crate::graph::{subtree_rollup, subtree_slice, ModelGraph, SubtreeRollup, SubtreeSlice};
 use crate::model::{Diagnostic, Element, Model, Relation};
 use crate::parse;
 use crate::{diff, search, suggest};
@@ -443,47 +442,6 @@ pub struct ArchiRelation {
     pub types: Vec<String>,
 }
 
-/// 单条关系的详情投影（`archi_relation` 的出参）。
-///
-/// 模型面（`from` / `to` / `description` / `mark` / `reason` / `modelFile` /
-/// `modelLine` / `declared`）与事实面（`used`）+ 两桶（`usedNotDeclared` /
-/// `declaredNotUsed`）+ 命中点（`occurrences`，复用 [`ArchiDriftOccurrence`]）。
-/// 两桶由 `drift::api_buckets` 求差（**同一纯函数**，命令层零领域规则）；
-/// **不是一次检查**：不出 `status` / `passed`、不组装报告、零缓存、零写盘。
-///
-/// 对账清单是 `apis ∪ types`（与 `drift` 共用 `declared_names` 的同一并集口径）：事实
-/// 面是 kind-blind 的名字集合，按单张清单求差会把另一张清单的名字全报成「用了没
-/// 声明」。`types` **不进 detail 字段面**——声明清单从 `archi_graph` 的图载荷读，
-/// 详情只承载对账输入（`declared` 已经并集展平）。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub struct ArchiRelationDetail {
-    /// 起点元素 FQN
-    pub from: String,
-    /// 终点元素 FQN
-    pub to: String,
-    /// 关系说明
-    pub description: Option<String>,
-    /// 边标记（与 [`ArchiRelation::mark`] 同源）
-    pub mark: EdgeMark,
-    /// 豁免理由（与 [`ArchiRelation::reason`] 同源）
-    pub reason: Option<String>,
-    /// 该 `[[relation]]` 声明所在文件（repo 相对）
-    pub model_file: String,
-    /// 声明所在行（`from` 键行，1 起始）
-    pub model_line: u32,
-    /// 对账清单 `apis ∪ types`（`apis` 在前、`types` 在后，各自原文序；空 = 未声明粒度）
-    pub declared: Vec<String>,
-    /// 扫描事实名（该元素对命中边的名字并集，去重 + 字典序）
-    pub used: Vec<String>,
-    /// 用了没声明（**严格种类桶的并集**：值使用未在 `apis` / 类型使用未在 `types`）
-    pub used_not_declared: Vec<String>,
-    /// 声明没用（**严格种类桶的并集**：`apis` / `types` 声明未被对应种类使用；两种成因不可机械分辨，呈现时须并列）
-    pub declared_not_used: Vec<String>,
-    /// 命中点（同一批边，按文件 / 行排序）
-    pub occurrences: Vec<ArchiDriftOccurrence>,
-}
-
 /// 结构诊断投影（`line == 0` 表示位置未知）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -560,7 +518,7 @@ pub struct ArchiResolvedEntry {
     pub problem: Option<String>,
 }
 
-/// 出边对端（`dependsOn` 条目）。
+/// 出向汇总组（`dependsOn` 条目）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ArchiDependsOn {
@@ -570,7 +528,7 @@ pub struct ArchiDependsOn {
     pub description: Option<String>,
 }
 
-/// 入边对端（`dependedBy` 条目）。
+/// 入向汇总组（`dependedBy` 条目）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ArchiDependedBy {
@@ -595,8 +553,8 @@ pub struct ArchiAssetSet {
     pub doc: ArchiDocAsset,
 }
 
-/// 拓扑资产：元素在模型里的声明位置与度数（键名 `in` 是 Rust 关键字，故字段名带后缀、
-/// 线格式由 `rename` 出线）。
+/// 拓扑资产：元素在模型里的声明位置与出入汇总组数（整棵子树口径；键名 `in` 是 Rust
+/// 关键字，故字段名带后缀、线格式由 `rename` 出线）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ArchiTopologyAsset {
@@ -604,9 +562,9 @@ pub struct ArchiTopologyAsset {
     pub file: String,
     /// 元素声明所在行（1 起始，即 `element.modelLine`）
     pub line: u32,
-    /// 出边数（该元素依赖别人几条）
+    /// 出向汇总组数（整棵子树口径：T 内指向 T 外按目标归组）
     pub out: usize,
-    /// 入边数（别人依赖它几条）
+    /// 入向汇总组数（整棵子树口径：T 外指向 T 内按来源归组）
     #[serde(rename = "in")]
     pub in_degree: usize,
 }
@@ -696,13 +654,13 @@ const INTERFACE_REEXPORTS: &str = "含透传";
 /// 这段话写进 prompt 会被 `AGENT.md` 的体量淹没，写进返回值才在调用点生效。
 const READING: &str = "理解本模块已足够：拓扑看 file/line 与出入边、接口看 `assets.interface` 的键名、文档看 `assets.doc` 的段名。文档正文用 `read` 整读（文档无结构，MUST NOT 用 `grep` / `offset` 拼凑）。接口不必整读：键名即定义，需要细节时直接读 `.schema.json` 的相关片段。";
 
-/// 拓扑资产装配（零额外读盘：`file` / `line` 与出入度数都在手）。
-fn topology_asset(element: &Element, neighborhood: &Neighborhood<'_>) -> ArchiTopologyAsset {
+/// 拓扑资产装配（零额外读盘：`file` / `line` 与出入汇总组数都在手）。
+fn topology_asset(element: &Element, rollup: &SubtreeRollup) -> ArchiTopologyAsset {
     ArchiTopologyAsset {
         file: element.file.clone(),
         line: element.line,
-        out: neighborhood.depends_on.len(),
-        in_degree: neighborhood.depended_by.len(),
+        out: rollup.outgoing.len(),
+        in_degree: rollup.incoming.len(),
     }
 }
 
@@ -875,9 +833,9 @@ fn doc_asset(root: &Path, fqn: &str) -> ArchiDocAsset {
 pub struct ArchiModuleDetail {
     /// 元素本体
     pub element: ArchiElement,
-    /// 出边
+    /// 出向汇总组（整棵子树口径；与 `archi_module.rollup.outgoing` 同源同序）
     pub depends_on: Vec<ArchiDependsOn>,
-    /// 入边
+    /// 入向汇总组（整棵子树口径；与 `archi_module.rollup.incoming` 同源同序）
     pub depended_by: Vec<ArchiDependedBy>,
     /// 直接子元素 FQN（字典序）
     pub children: Vec<String>,
@@ -899,6 +857,67 @@ pub struct ArchiModuleDetail {
     pub assets: ArchiAssetSet,
     /// 一句话读法指引（静态文本，零变量插值）
     pub reading: String,
+}
+
+/// 单元素关系图页（`archi_module` 的返回）：`detail` / `slice` / `rollup` 三段嵌套——`detail` 与 agent 工具 `archi_detail` 同一投影，`slice` 为子树切片（`subtree_slice` 的投影）、`rollup` 为汇总组（`subtree_rollup` 的投影）；无 `counts`、无 `truncated`（IPC 不截断，长度直接可得）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ArchiModulePage {
+    /// 元素详情（与 `archi_detail` 同一投影）。
+    pub detail: ArchiModuleDetail,
+    /// 子树切片：`elements` 含子树 T 成员与跨界端点、`relations` 为触及 T 的叶子边。
+    #[specta(inline)]
+    pub slice: ArchiModuleSlice,
+    /// 汇总组：出 / 入向各一串，组序按对端 FQN 字典序。
+    #[specta(inline)]
+    pub rollup: ArchiModuleRollup,
+}
+
+/// `ArchiModulePage.slice` 的值位内联容器（不出线名、不进 `$defs`）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ArchiModuleSlice {
+    /// 切片元素（含子树 T 成员与跨界端点；FQN 字典序）。
+    pub elements: Vec<ArchiElement>,
+    /// 触及 T 的叶子边（`(from, to)` 字典序）。
+    pub relations: Vec<ArchiRelation>,
+}
+
+/// `ArchiModulePage.rollup` 的值位内联容器（不出线名、不进 `$defs`）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ArchiModuleRollup {
+    /// 出向汇总组（T 内指向 T 外按 `to` 归组）。
+    pub outgoing: Vec<ArchiRollupGroup>,
+    /// 入向汇总组（T 外指向 T 内按 `from` 归组）。
+    pub incoming: Vec<ArchiRollupGroup>,
+}
+
+/// 汇总组：整棵子树与一个外部对端之间的全部叶子边（组内 `apis` / `types` 并集去重字典序；`edges` 列贡献叶子边；`description` 为贡献子边拼接串）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ArchiRollupGroup {
+    /// 对端元素 FQN（出向 = `to`、入向 = `from`）。
+    pub target: String,
+    /// 贡献子边的拼接说明：每条子边一行 `[<实际from> -> <实际to>]\n <description>\n`，按模型 `(from, to)` 序；`desc` 缺省时头行仍在、正文行可缺。
+    pub description: String,
+    /// 组内 `apis` 并集（去重 + 字典序）。
+    pub apis: Vec<String>,
+    /// 组内 `types` 并集（去重 + 字典序）。
+    pub types: Vec<String>,
+    /// 贡献叶子边（`(from, to)` 唯一；模型 `(from, to)` 序）。
+    #[specta(inline)]
+    pub edges: Vec<ArchiRollupEdge>,
+}
+
+/// `ArchiRollupGroup.edges` 项的值位内联容器（不出线名、不进 `$defs`）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ArchiRollupEdge {
+    /// 贡献叶子边的起点元素 FQN。
+    pub from: String,
+    /// 贡献叶子边的终点元素 FQN。
+    pub to: String,
 }
 
 /// 检索结果（薄条目 + 入口文档路径串）。
@@ -1088,45 +1107,70 @@ fn missing_element_error(model: &Model, query: &str) -> String {
     )
 }
 
-/// 单元素投影：元素 + 邻域（出边 / 入边 / 直接子元素）+ `doc` 单值 + 接口面 + 三份资产。
+/// 单元素投影：元素 + 邻域（出向 / 入向汇总组 / 直接子元素）+ `doc` 单值 + 接口面 + 三份资产。
 /// 结构错 → `Err`（附诊断清单）；元素缺席 → `Err`（附近似候选，零候选时附元素总数提示）。
 pub fn module_detail(root: &Path, fqn: &str) -> Result<ArchiModuleDetail, String> {
     let loaded = load(root);
     if !loaded.diagnostics.is_empty() {
         return Err(diagnostics_error(&loaded.diagnostics));
     }
+    module_detail_from(root, &loaded, fqn)
+}
+
+/// [`module_detail`] 的已装载形态：`archi_module` 的返回页与 `archi_detail` 共用**同一次
+/// `load`**（`archi_module` 只 `load` 一次，`detail` / `slice` / `rollup` 三段同源）。
+pub(crate) fn module_detail_from(
+    root: &Path,
+    loaded: &Loaded,
+    fqn: &str,
+) -> Result<ArchiModuleDetail, String> {
     let model = loaded.graph.model();
     let element = model
         .element(fqn)
         .ok_or_else(|| missing_element_error(model, fqn))?;
-    let neighborhood = loaded.graph.neighborhood(fqn);
+    let rollup = subtree_rollup(model, fqn);
+    Ok(detail_of(root, loaded, fqn, element, &rollup))
+}
+
+/// 详情投影本体（邻域吃已算好的汇总组：`archi_module` 的一次 rollup 同时喂 `detail` 与
+/// `rollup` 段，零重算）。
+fn detail_of(
+    root: &Path,
+    loaded: &Loaded,
+    fqn: &str,
+    element: &Element,
+    rollup: &SubtreeRollup,
+) -> ArchiModuleDetail {
+    let model = loaded.graph.model();
     // 投影一次即够：接口状态与入口解析都吃同一份投影（跨元素唯一判据在装载期已断，不需全表）
     let current = to_element(element);
     // 父链一跳再导出别名：只扫本元素 FQN 的前缀祖先（不扫全仓、不跑 `load_contracts`）
     let elements: Vec<ArchiElement> = model.elements.iter().map(to_element).collect();
     let aliases = crate::api::reexport_aliases_of(root, &elements, fqn);
-    Ok(ArchiModuleDetail {
+    ArchiModuleDetail {
         element: current.clone(),
-        depends_on: neighborhood
-            .depends_on
+        // 邻域只裁剪：`dependsOn` / `dependedBy` 是 `subtree_rollup` 的组投影（零重算）
+        depends_on: rollup
+            .outgoing
             .iter()
-            .map(|relation| ArchiDependsOn {
-                target: relation.to.clone(),
-                description: relation.description.clone(),
+            .map(|group| ArchiDependsOn {
+                target: group.target.clone(),
+                description: Some(group.description.clone()),
             })
             .collect(),
-        depended_by: neighborhood
-            .depended_by
+        depended_by: rollup
+            .incoming
             .iter()
-            .map(|relation| ArchiDependedBy {
-                source: relation.from.clone(),
-                description: relation.description.clone(),
+            .map(|group| ArchiDependedBy {
+                source: group.target.clone(),
+                description: Some(group.description.clone()),
             })
             .collect(),
-        children: neighborhood
-            .children
-            .iter()
-            .map(|child| (*child).to_owned())
+        children: loaded
+            .graph
+            .children(fqn)
+            .into_iter()
+            .map(str::to_owned)
             .collect(),
         // `doc` 原样投影（该字段零判据读者：写了不报、指不到不报）；前端「入口文档」段
         // 仍只在 `api = none` 渲染，预期呈现规则不进投影层
@@ -1138,12 +1182,84 @@ pub fn module_detail(root: &Path, fqn: &str) -> Result<ArchiModuleDetail, String
         file_hash: crate::drift::file_hash(&root.join(&element.file)),
         // 三资产一次给全：拓扑取模型事实、接口读键名、文档读段名（各自 present 独立）
         assets: ArchiAssetSet {
-            topology: topology_asset(element, &neighborhood),
+            topology: topology_asset(element, rollup),
             interface: interface_asset(root, fqn, aliases),
             doc: doc_asset(root, fqn),
         },
         reading: READING.to_owned(),
+    }
+}
+
+/// `archi_module` 的返回页：`detail` / `slice` / `rollup` 三段取自**同一次 `load`**
+/// （一次 `subtree_rollup` 同时喂 `detail` 的邻域 / 拓扑与 `rollup` 段）；无 `counts`、
+/// 无 `truncated`（IPC 不截断）。结构错 → `Err`（与 [`module_detail`] 同口径）。
+pub fn module_page(root: &Path, fqn: &str) -> Result<ArchiModulePage, String> {
+    let loaded = load(root);
+    if !loaded.diagnostics.is_empty() {
+        return Err(diagnostics_error(&loaded.diagnostics));
+    }
+    let model = loaded.graph.model();
+    let element = model
+        .element(fqn)
+        .ok_or_else(|| missing_element_error(model, fqn))?;
+    let rollup = subtree_rollup(model, fqn);
+    Ok(ArchiModulePage {
+        detail: detail_of(root, &loaded, fqn, element, &rollup),
+        slice: slice_of(model, &subtree_slice(model, fqn)),
+        rollup: rollup_of(&rollup),
     })
+}
+
+/// 子树切片投影（成员 = 子树 T ∪ 跨界端点；三桶合并为 `(from, to)` 序的叶子边）。
+fn slice_of(model: &Model, slice: &SubtreeSlice<'_>) -> ArchiModuleSlice {
+    let elements: Vec<ArchiElement> = slice
+        .members
+        .iter()
+        .filter_map(|fqn| model.element(fqn))
+        .map(to_element)
+        .collect();
+    let mut relations: Vec<ArchiRelation> = slice
+        .internal
+        .iter()
+        .chain(&slice.incoming)
+        .chain(&slice.outgoing)
+        .map(|relation| to_relation(relation))
+        .collect();
+    relations.sort_by(|left, right| {
+        left.from
+            .cmp(&right.from)
+            .then_with(|| left.to.cmp(&right.to))
+    });
+    ArchiModuleSlice {
+        elements,
+        relations,
+    }
+}
+
+/// 汇总组投影（域原语 → 线面；字段逐项克隆，零重组）。
+fn rollup_of(rollup: &SubtreeRollup) -> ArchiModuleRollup {
+    ArchiModuleRollup {
+        outgoing: rollup.outgoing.iter().map(rollup_group).collect(),
+        incoming: rollup.incoming.iter().map(rollup_group).collect(),
+    }
+}
+
+/// 单个汇总组的投影（域 [`crate::graph::RollupGroup`] → 线面 `ArchiRollupGroup`）。
+fn rollup_group(group: &crate::graph::RollupGroup) -> ArchiRollupGroup {
+    ArchiRollupGroup {
+        target: group.target.clone(),
+        description: group.description.clone(),
+        apis: group.apis.clone(),
+        types: group.types.clone(),
+        edges: group
+            .edges
+            .iter()
+            .map(|edge| ArchiRollupEdge {
+                from: edge.from.clone(),
+                to: edge.to.clone(),
+            })
+            .collect(),
+    }
 }
 
 /// 入口解析结果的投影（判据单点在 `api::paths::entry_state`；本函数只做三态映射）。

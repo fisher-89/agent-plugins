@@ -5,6 +5,7 @@ import type {
   ArchiElement,
   ArchiInterfaceAsset,
   ArchiModuleDetail,
+  ArchiModulePage,
   SessionPage,
   TurnSummary,
 } from '../../types/dto';
@@ -162,6 +163,15 @@ function moduleDetailOf(fqn: string): ArchiModuleDetail {
   };
 }
 
+/** `archi_module` 页应答（`detail` / `slice` / `rollup` 三段）。 */
+function modulePageOf(fqn: string): ArchiModulePage {
+  return {
+    detail: moduleDetailOf(fqn),
+    slice: { elements: [], relations: [] },
+    rollup: { outgoing: [], incoming: [] },
+  };
+}
+
 function turn(turnId: number, status: TurnSummary['status'], sessionId: string): TurnSummary {
   return {
     turnId,
@@ -229,7 +239,7 @@ beforeEach(() => {
     }
     if (command === 'archi_module') {
       const fqn = typeof params?.element === 'string' ? params.element : '';
-      return Promise.resolve(moduleDetailOf(fqn));
+      return Promise.resolve(modulePageOf(fqn));
     }
     if (command === 'session_detail') return Promise.resolve(sessionDetail);
     if (command === 'agent_session_transcript') return Promise.resolve([]);

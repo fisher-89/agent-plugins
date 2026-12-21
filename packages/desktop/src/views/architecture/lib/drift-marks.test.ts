@@ -8,8 +8,10 @@ import type {
   ArchiDriftReport,
   ArchiDriftSuppressedEntry,
   ArchiGraph,
+  ArchiRelation,
+  ArchiRollupGroup,
 } from '../../../types/generated/bindings';
-import { driftMarks } from './drift-marks';
+import { driftMarks, rollupGroupMark } from './drift-marks';
 
 /**
  * `driftMarks` 单测：只读 `errors[] ∪ warnings[]` 的声明侧条目与 `suppressed[]` 两段——
@@ -561,7 +563,7 @@ describe('driftMarks 按检查项屏蔽的新留痕形状', () => {
     expect(result.relations.every((relation) => relation.mark === 'none')).toBe(true);
   });
 
-  it('应在同一元素对两条成对条目下取后条 reason（后条覆盖）且 kind 不影响判定', () => {
+  it('应在同一元素对两条成对条目下按报告出现序以 \n 拼接 reason 且 kind 不影响判定', () => {
     const entries: ArchiDriftSuppressedEntry[] = [
       {
         kind: 'undeclaredDependency',
@@ -581,7 +583,7 @@ describe('driftMarks 按检查项屏蔽的新留痕形状', () => {
     const result = driftMarks(report({ suppressed: entries }), graph());
     const edge = edgeMark(result, 'App.Auth', 'App.Billing');
     expect(edge?.mark).toBe('exempt');
-    expect(edge?.reason).toBe('后条理由');
+    expect(edge?.reason).toBe('首条理由\n后条理由');
   });
 
   it('应在 suppressed 为空数组时全边保持 none', () => {
@@ -605,5 +607,178 @@ describe('driftMarks 按检查项屏蔽的新留痕形状', () => {
     expect(source).toContain('entry.from === null');
     expect(source).toContain('entry.to === null');
     expect(source).toContain('continue;');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 切片入参（与整图同源）与 `rollupGroupMark` 组级聚合
+// ---------------------------------------------------------------------------
+
+/** 已带标记的切片叶子边（`rollupGroupMark` 的 `relations` 入参形态）。 */
+function markedRelation(
+  from: string,
+  to: string,
+  mark: ArchiRelation['mark'],
+  reason: string | null = null,
+): ArchiRelation {
+  return { from, to, description: null, mark, reason, apis: [], types: [] };
+}
+
+/** 汇总组（`edges` 按给入序，即模型 `(from, to)` 序）。 */
+function rollupGroup(target: string, edges: [string, string][]): ArchiRollupGroup {
+  return {
+    target,
+    description: edges.map(([from, to]) => `[${from} -> ${to}]\n`).join(''),
+    apis: [],
+    types: [],
+    edges: edges.map(([from, to]) => ({ from, to })),
+  };
+}
+
+describe('driftMarks 喂切片与喂整图一致', () => {
+  it('应在切片入参与同源整图上逐边标记相等（键同叶子 (from, to)）', () => {
+    const whole = graph();
+    const slice: ArchiGraph = {
+      elements: whole.elements,
+      relations: whole.relations,
+      diagnostics: [],
+    };
+    const drift = report({ errors: [observation('App.Auth', 'App.Billing')] });
+
+    const fromWhole = driftMarks(drift, whole);
+    const fromSlice = driftMarks(drift, slice);
+    expect(fromSlice.relations).toEqual(fromWhole.relations);
+    expect(fromSlice.relations.map((relation) => [relation.mark, relation.reason])).toEqual([
+      ['unfulfilled', null],
+    ]);
+    expect(fromSlice.relations[0].from).toBe('App.Auth');
+    expect(fromSlice.relations[0].to).toBe('App.Billing');
+  });
+
+  it('应在切片入参上同样以 reason 标 exempt（切片外元素不出现）', () => {
+    const whole = graph();
+    const slice: ArchiGraph = {
+      elements: whole.elements,
+      relations: whole.relations,
+      diagnostics: [],
+    };
+    const drift = report({
+      suppressed: [suppressed('App.Auth', 'App.Billing', '平台层特例')],
+    });
+    const fromWhole = driftMarks(drift, whole);
+    const fromSlice = driftMarks(drift, slice);
+    expect(fromSlice.relations[0].mark).toBe('exempt');
+    expect(fromSlice.relations[0].reason).toBe('平台层特例');
+    expect(fromSlice.relations).toEqual(fromWhole.relations);
+
+    const tiny: ArchiGraph = {
+      elements: [whole.elements[0]],
+      relations: [],
+      diagnostics: [],
+    };
+    const result = driftMarks(drift, tiny);
+    expect(result.elements.map((element) => element.fqn)).toEqual(['App.Auth']);
+    expect(result.relations).toEqual([]);
+  });
+});
+
+describe('rollupGroupMark 组级聚合', () => {
+  it('应取组内最严重的贡献子边标记（unfulfilled > crossKind > exempt > none）', () => {
+    const group = rollupGroup('App.Billing', [
+      ['App.Auth', 'App.Billing'],
+      ['App.Auth.Role', 'App.Billing'],
+      ['App.Auth.Token', 'App.Billing'],
+    ]);
+
+    expect(
+      rollupGroupMark(group, [
+        markedRelation('App.Auth', 'App.Billing', 'none'),
+        markedRelation('App.Auth.Role', 'App.Billing', 'exempt', '平台层特例'),
+        markedRelation('App.Auth.Token', 'App.Billing', 'unfulfilled'),
+      ]).mark,
+    ).toBe('unfulfilled');
+
+    expect(
+      rollupGroupMark(group, [
+        markedRelation('App.Auth', 'App.Billing', 'none'),
+        markedRelation('App.Auth.Role', 'App.Billing', 'exempt', '平台层特例'),
+      ]).mark,
+    ).toBe('exempt');
+
+    expect(
+      rollupGroupMark(group, [
+        markedRelation('App.Auth', 'App.Billing', 'none'),
+        markedRelation('App.Auth.Role', 'App.Billing', 'none'),
+        markedRelation('App.Auth.Token', 'App.Billing', 'none'),
+      ]).mark,
+    ).toBe('none');
+
+    expect(
+      rollupGroupMark(group, [
+        markedRelation('App.Auth', 'App.Billing', 'exempt', '平台层特例'),
+        markedRelation('App.Auth.Role', 'App.Billing', 'crossKind'),
+      ]).mark,
+    ).toBe('crossKind');
+  });
+
+  it('应只把带 reason 的贡献子边拼成 [<from> -> <to>]\\n <reason>\\n 且顺序与入参数组无关', () => {
+    const group = rollupGroup('App.Billing', [
+      ['App.Auth', 'App.Billing'],
+      ['App.Auth.Role', 'App.Billing'],
+      ['App.Auth.Token', 'App.Billing'],
+    ]);
+    const relations = [
+      markedRelation('App.Auth', 'App.Billing', 'exempt', '平台层特例'),
+      markedRelation('App.Auth.Role', 'App.Billing', 'unfulfilled'),
+      markedRelation('App.Auth.Token', 'App.Billing', 'exempt', '临时豁免'),
+    ];
+
+    const result = rollupGroupMark(group, relations);
+    expect(result.mark).toBe('unfulfilled');
+    expect(result.reason).toBe(
+      '[App.Auth -> App.Billing]\n 平台层特例\n[App.Auth.Token -> App.Billing]\n 临时豁免\n',
+    );
+
+    const shuffled = rollupGroupMark(group, [...relations].reverse());
+    expect(shuffled.reason).toBe(result.reason);
+    expect(shuffled.mark).toBe(result.mark);
+  });
+
+  it('应在全无 reason / 空组 / 未见关系三形态下退化为 none 与 null', () => {
+    const group = rollupGroup('App.Billing', [
+      ['App.Auth', 'App.Billing'],
+      ['App.Auth.Token', 'App.Billing'],
+    ]);
+    const noReason = rollupGroupMark(group, [
+      markedRelation('App.Auth', 'App.Billing', 'unfulfilled'),
+      markedRelation('App.Auth.Token', 'App.Billing', 'exempt'),
+    ]);
+    expect(noReason.mark).toBe('unfulfilled');
+    expect(noReason.reason).toBeNull();
+
+    expect(
+      rollupGroupMark(rollupGroup('App.Billing', []), [
+        markedRelation('App.Auth', 'App.Billing', 'unfulfilled'),
+      ]),
+    ).toEqual({ mark: 'none', reason: null });
+
+    expect(rollupGroupMark(group, [])).toEqual({ mark: 'none', reason: null });
+    expect(rollupGroupMark(group, [markedRelation('Other', 'Node', 'unfulfilled')])).toEqual({
+      mark: 'none',
+      reason: null,
+    });
+  });
+
+  it('应是纯函数且不改写入参与确定性', () => {
+    const group = rollupGroup('App.Billing', [['App.Auth', 'App.Billing']]);
+    const relations = [markedRelation('App.Auth', 'App.Billing', 'exempt', '平台层特例')];
+    const groupBefore = JSON.parse(JSON.stringify(group));
+    const relationsBefore = JSON.parse(JSON.stringify(relations));
+
+    const first = rollupGroupMark(group, relations);
+    const second = rollupGroupMark(group, relations);
+    expect(second).toEqual(first);
+    expect(group).toEqual(groupBefore);
+    expect(relations).toEqual(relationsBefore);
   });
 });

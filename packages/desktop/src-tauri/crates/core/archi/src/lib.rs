@@ -76,8 +76,9 @@ pub use drift::report::{
 pub use drift::{check, file_hash, file_hash_of, CheckError, CheckInput};
 pub use dto::{
     graph_diagnostics_error, ArchiApiCheck, ArchiApiMeta, ArchiApiWriteOutcome, ArchiChangeSummary,
-    ArchiFileEntry, ArchiFileTree, ArchiGraph, ArchiModuleDetail, ArchiSearchResult,
-    DiagnosticKind, EdgeMark, ElementKind, FileEntryKind, FileTreeMark, NodeMark, SearchScope,
+    ArchiFileEntry, ArchiFileTree, ArchiGraph, ArchiModuleDetail, ArchiModulePage,
+    ArchiSearchResult, DiagnosticKind, EdgeMark, ElementKind, FileEntryKind, FileTreeMark,
+    NodeMark, SearchScope,
 };
 pub use edit::{
     apply_element_delete, apply_element_spec, apply_relation_delete, apply_relation_upsert,
@@ -89,7 +90,7 @@ pub use edit::{
 pub use model::{Diagnostic, Element, Model, Relation};
 // 六个契约内 op 的跨 crate 单点出口（`resolve` / `edge_facts` / 四个 `trace_*`）；
 // 它们的响应类型经上面的 `api_gen` glob 出线，MUST NOT 逐个 `pub use` 手写名。
-pub use relation::{edge_facts, relation_detail};
+pub use relation::edge_facts;
 pub use resolve::resolve;
 pub use scan::{scan, ScanInput, ScanOutcome};
 pub use trace::{trace_edge, trace_expand, trace_path, trace_subtree};

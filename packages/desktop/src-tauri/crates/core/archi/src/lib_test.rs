@@ -46,6 +46,20 @@ fn line_at(source: &str, needle: &str) -> u32 {
     index as u32 + 1
 }
 
+/// `anchor` 之前紧邻的 `///` 注释块（逐行原文；遇非 `///` 起首行即止）。
+fn doc_block_before(source: &str, anchor: &str) -> String {
+    let index = source
+        .find(anchor)
+        .unwrap_or_else(|| panic!("源码中找不到锚点：{anchor}"));
+    let mut lines: Vec<&str> = source[..index]
+        .lines()
+        .rev()
+        .take_while(|line| line.trim_start().starts_with("///"))
+        .collect();
+    lines.reverse();
+    lines.join("\n")
+}
+
 /// 仅断言坏点只产出一条诊断并取回它。
 fn single_diagnostic(source: &str) -> crate::model::Diagnostic {
     let outcome = parse(source);
@@ -592,45 +606,6 @@ fn 投影types空数组仍出线() {
     assert_eq!(value["apis"], json!([]), "`apis` 既有行为零改动");
 }
 
-/// 回归：`ArchiRelationDetail` 字段集 / 字段数零变化，`declared` 为 `apis ∪ types`，
-/// 线格式零 `types` 键（并集展平后不再有独立字段）。
-#[test]
-fn 详情投影零types键且字段数不变() {
-    let detail = dto::ArchiRelationDetail {
-        from: "Auth".to_owned(),
-        to: "Billing".to_owned(),
-        description: None,
-        mark: dto::EdgeMark::None,
-        reason: None,
-        model_file: ".dev-team/architecture/graph/model/01-core.toml".to_owned(),
-        model_line: 12,
-        declared: vec!["ApiA".to_owned(), "TypeA".to_owned()],
-        used: vec!["ApiA".to_owned()],
-        used_not_declared: Vec::new(),
-        declared_not_used: vec!["TypeA".to_owned()],
-        occurrences: Vec::new(),
-    };
-    let value = serde_json::to_value(&detail).expect("序列化成功");
-    let keys: Vec<&str> = value
-        .as_object()
-        .expect("详情为对象")
-        .keys()
-        .map(String::as_str)
-        .collect();
-    assert_eq!(keys.len(), 12, "十二字段零变化：{keys:?}");
-    assert!(!keys.contains(&"types"), "`types` 不进 detail：{keys:?}");
-    assert_eq!(
-        value["declared"],
-        json!(["ApiA", "TypeA"]),
-        "`declared` 是 apis ∪ types"
-    );
-    let relation_source = include_str!("relation.rs");
-    assert!(
-        relation_source.contains("declared_names(&declared.apis, &declared.types)"),
-        "`relation.rs` 的两桶走同一并集口径（源码锚）"
-    );
-}
-
 /// 正向：解析 → AST → DTO 三段同源（纯 `types` 边与 `apis`+`types` 混合边各一条）。
 #[test]
 fn graph_view三段同源() {
@@ -1161,7 +1136,7 @@ fn 其余三处元素不存在文案零随动() {
     let relation = include_str!("relation.rs");
     assert!(
         relation.contains("元素不存在：{from}（模型共 {} 个元素）"),
-        "`relation_detail` 文案逐字在位"
+        "`edge_facts` 文案逐字在位"
     );
     let api = include_str!("api/mod.rs");
     assert!(
@@ -1293,7 +1268,7 @@ fn lib出口面六op与类型glob() {
     for line in [
         "pub mod resolve;",
         "pub mod trace;",
-        "pub use relation::{edge_facts, relation_detail};",
+        "pub use relation::edge_facts;",
         "pub use resolve::resolve;",
         "pub use trace::{trace_edge, trace_expand, trace_path, trace_subtree};",
     ] {
@@ -1316,6 +1291,28 @@ fn lib出口面六op与类型glob() {
             .count(),
         1,
         "类型只经 glob 出线（零逐个 pub use 生成类型）"
+    );
+
+    // 根导出面随动：`pub use dto::{…}` 含 `ArchiModulePage`、不含 `ArchiRollupGroup`
+    let export_block = code
+        .join(
+            "
+",
+        )
+        .split("pub use dto::{")
+        .nth(1)
+        .expect("dto 根导出块在场")
+        .split("};")
+        .next()
+        .expect("dto 根导出块收口")
+        .to_owned();
+    assert!(
+        export_block.contains("ArchiModulePage"),
+        "`pub use dto` 含 `ArchiModulePage`：{export_block}"
+    );
+    assert!(
+        !export_block.contains("ArchiRollupGroup"),
+        "`ArchiRollupGroup` 不进根导出（只经 api_gen glob 出线）：{export_block}"
     );
 }
 
@@ -1371,10 +1368,15 @@ fn 根出口面与删除名零命中() {
         format!("{}_PREFIX", "INLINE_IGNORE"),
         "inline_ignore".to_owned(),
         format!("Ignore{}", "Anchor"),
+        format!("{}_detail", "relation"),
+        format!("Archi{}Detail", "Relation"),
     ];
     for (label, text) in [
         ("src/lib.rs", source),
         ("src/lib.i.rs", include_str!("lib.i.rs")),
+        ("src/dto.rs", include_str!("dto.rs")),
+        ("src/relation.rs", include_str!("relation.rs")),
+        ("src/trace.rs", include_str!("trace.rs")),
         ("src/drift/config.rs", include_str!("drift/config.rs")),
         ("src/drift/report.rs", include_str!("drift/report.rs")),
         ("src/scan/mod.rs", include_str!("scan/mod.rs")),
@@ -1484,8 +1486,8 @@ fn 契约同源两处description与键面零增删() {
     let defs = schema["$defs"].as_object().expect("`$defs` 为对象");
     assert_eq!(
         defs.len(),
-        156,
-        "`$defs` 156 项零增删（本批 +`ArchiReexportAlias` / `OpReexport`）"
+        157,
+        "`$defs` 157 项零增删（本批 +`ArchiModulePage` / `ArchiRollupGroup` 删旧关系详情类型一项）"
     );
 
     let criterion_text =
@@ -1522,7 +1524,7 @@ fn 契约同源两处description与键面零增删() {
 }
 
 /// 边界（AC-5 / AC-8 · 契约同源）：本变更五处新增 / 修改条目在盘且与 `dto.rs` /
-/// `contract.rs` / `lib.i.rs` 声明副本同名同句；`properties` 45 键 / `$defs` 156 项零增删；
+/// `contract.rs` / `lib.i.rs` 声明副本同名同句；`properties` 45 键 / `$defs` 157 项零增删；
 /// `ArchiApiFindingKind.apiRefMissing` 描述句与 `drift/report.rs` doc 同文。
 #[test]
 fn 契约同源reexport五处与apiRefMissing描述句() {
@@ -1540,7 +1542,7 @@ fn 契约同源reexport五处与apiRefMissing描述句() {
         .expect("`properties` 为对象");
     let defs = schema["$defs"].as_object().expect("`$defs` 为对象");
     assert_eq!(properties.len(), 45, "`properties` 45 键零增删");
-    assert_eq!(defs.len(), 156, "`$defs` 156 项零增删");
+    assert_eq!(defs.len(), 157, "`$defs` 157 项零增删");
 
     // ① `ArchiReexportAlias`：三字段 + required
     assert_eq!(
@@ -1660,5 +1662,264 @@ fn 契约同源reexport五处与apiRefMissing描述句() {
     assert!(
         report_source.contains(description),
         "`drift/report.rs` 的 doc 与 schema description 同文：{description}"
+    );
+}
+
+/// 边界（AC-5 / AC-6 / AC-7 · 契约资产同源）：本批新增 / 删除条目在盘——`ArchiModulePage`
+/// 在 `$defs` 与 `properties`、`ArchiRollupGroup` 只在 `$defs`（不进类型导出）、
+/// `ArchiRelationDetail` 两面零命中；`lib.i.rs` 声明副本同形；schema / `Archi.md` 面地图 /
+/// `resolve.rs` 零「一跳邻居」残留且改述汇总组语义；`properties` 45 / `$defs` 157 不变。
+/// C14（回溯修补 · 第二轮）：`Archi.md` 的「名字级两桶」不变量按严格种类对账现状改口，
+/// 全文零 `declared_names` 提及与零旧表述。
+#[test]
+fn 契约资产同源_模块页与汇总组在案且零一跳邻居残留() {
+    let path = foundation::layout::archi_models_dir(&repo_root())
+        .join("Backend")
+        .join("Core")
+        .join("Archi.schema.json");
+    let text = fs::read_to_string(&path).unwrap_or_else(|error| {
+        panic!("读接口定义失败（{}）：{error}", path.display());
+    });
+    let schema: serde_json::Value =
+        serde_json::from_str(&text).expect("`Archi.schema.json` 应可解析");
+    let properties = schema["properties"]
+        .as_object()
+        .expect("`properties` 为对象");
+    let defs = schema["$defs"].as_object().expect("`$defs` 为对象");
+    assert_eq!(
+        properties.len(),
+        45,
+        "`properties` 45 键不变（9 op + 36 类型导出）"
+    );
+    assert_eq!(defs.len(), 157, "`$defs` 157 项（删一增二）");
+
+    assert!(
+        defs.contains_key("ArchiModulePage"),
+        "`ArchiModulePage` 进 `$defs`"
+    );
+    assert!(
+        properties.contains_key("ArchiModulePage"),
+        "`ArchiModulePage` 进 `properties`（类型导出 `$ref`）"
+    );
+    assert!(
+        defs.contains_key("ArchiRollupGroup"),
+        "`ArchiRollupGroup` 进 `$defs`"
+    );
+    assert!(
+        !properties.contains_key("ArchiRollupGroup"),
+        "`ArchiRollupGroup` 只在 `$defs`（不进 `properties` 类型导出）"
+    );
+    assert!(
+        !defs.contains_key("ArchiRelationDetail")
+            && !properties.contains_key("ArchiRelationDetail"),
+        "`ArchiRelationDetail` 在 `$defs` / `properties` 两面零命中"
+    );
+
+    // 措辞改口：schema 三处 description 与 resolve op description 零「一跳邻居」残留
+    let schema_text = serde_json::to_string(&schema).expect("序列化应成功");
+    assert!(
+        !schema_text.contains("一跳邻居"),
+        "接口定义零「一跳邻居」残留"
+    );
+    for key in ["ResolveNeighbors", "ResolveNeighbor"] {
+        let description = defs[key]["description"].as_str().unwrap_or_default();
+        assert!(
+            description.contains("汇总组"),
+            "`{key}` 描述改述汇总组语义：{description}"
+        );
+    }
+    let neighbors_description = defs["ResolveElement"]["properties"]["neighbors"]["description"]
+        .as_str()
+        .expect("`ResolveElement.neighbors` description 为字符串");
+    assert!(
+        neighbors_description.contains("汇总组"),
+        "`ResolveElement.neighbors` 描述改述汇总组语义：{neighbors_description}"
+    );
+    let resolve_op = properties["resolve"]["x-function"]["description"]
+        .as_str()
+        .expect("`resolve` op description 为字符串");
+    assert!(
+        resolve_op.contains("汇总组"),
+        "`resolve` op 描述改述汇总组：{resolve_op}"
+    );
+
+    // `Archi.md` 面地图：零「一跳邻居」残留，三行改口在位
+    let doc_path = foundation::layout::archi_models_dir(&repo_root())
+        .join("Backend")
+        .join("Core")
+        .join("Archi.md");
+    let doc = fs::read_to_string(&doc_path)
+        .unwrap_or_else(|error| panic!("读模块文档失败（{}）：{error}", doc_path.display()));
+    assert!(!doc.contains("一跳邻居"), "`Archi.md` 零「一跳邻居」残留");
+    assert!(
+        doc.contains("subtree_slice") && doc.contains("subtree_rollup"),
+        "面地图「图」行补邻域原语"
+    );
+    assert!(doc.contains("邻居汇总组"), "面地图「坐标」行改 rollup 措辞");
+
+    // C14（回溯修补 · 第二轮）：「名字级两桶」不变量按严格种类对账现状改口——全文零
+    // `declared_names` 提及、零「两桶与 drift 共用 / 求差入参是 apis ∪ types」旧表述；
+    // 严格种类装配（`edge_used_for` + `api_buckets_by_kind` 四桶 / 两消费面同一装配）在位。
+    assert!(
+        !doc.contains("declared_names"),
+        "`Archi.md` 全文零 `declared_names` 提及（并集单点零生产调用点）"
+    );
+    for retired in [
+        "两桶与 drift 共用",
+        "求差入参是 `apis ∪ types`",
+        "求差入参是",
+    ] {
+        assert!(!doc.contains(retired), "`Archi.md` 旧表述零残留：{retired}");
+    }
+    let invariant_start = doc
+        .find("名字级两桶")
+        .expect("`Archi.md` 应含「名字级两桶」不变量");
+    let invariant_end = doc[invariant_start..]
+        .find("\n- ")
+        .map(|offset| invariant_start + offset)
+        .unwrap_or(doc.len());
+    let invariant = &doc[invariant_start..invariant_end];
+    for present in [
+        "严格对账",
+        "edge_used_for",
+        "api_buckets_by_kind",
+        "四桶",
+        "两消费面",
+        "共用同一装配",
+        "按来源清单分组",
+        "archi_trace(edge)",
+    ] {
+        assert!(
+            invariant.contains(present),
+            "「名字级两桶」不变量现状口径在位：{present}\n实际：{invariant}"
+        );
+    }
+
+    // `resolve.rs`：模块头 / `MAX_NEIGHBORS` doc 零旧措辞，值仍 20
+    let resolve_source = include_str!("resolve.rs");
+    assert!(
+        !resolve_source.contains("一跳邻居"),
+        "`resolve.rs` 零「一跳邻居」残留"
+    );
+    assert!(
+        resolve_source.contains("pub(crate) const MAX_NEIGHBORS: usize = 20;")
+            || resolve_source.contains("const MAX_NEIGHBORS: usize = 20;"),
+        "`MAX_NEIGHBORS = 20` 值不变"
+    );
+
+    // `lib.i.rs` 生成物声明副本：含新类型、零旧类型
+    let generated = include_str!("lib.i.rs");
+    assert!(
+        generated.contains("pub struct ArchiModulePage")
+            && generated.contains("pub struct ArchiRollupGroup"),
+        "`lib.i.rs` 声明副本含两新类型"
+    );
+    assert!(
+        !generated.contains("pub struct ArchiRelationDetail"),
+        "`lib.i.rs` 零 `ArchiRelationDetail` 声明"
+    );
+}
+
+/// 边界（AC-5 / AC-7 · 源码自证）：`api/naming.rs` / `drift/mod.rs` 两消费面措辞改口——
+/// 剔注释起首行后旧符号（`archi_relation` / `relation_detail`）零命中；全文旧措辞
+/// 「`archi_relation` 详情」与 `relation::relation_detail` 零命中；新措辞「漂移对账与
+/// `archi_trace(edge)` 的 `edge_facts`」两文件在位；函数签名与判据代码零改动。
+/// C14（回溯修补 · 第二轮）：`declared_names` doc 为单一现状口径（并集单点零生产调用点 /
+/// `edge_used_for` + `api_buckets_by_kind` 严格种类装配 / `#[allow(dead_code)]` 保留），
+/// 旧的自相矛盾两段零命中，属性与函数体逐字不动。
+#[test]
+fn 两消费面措辞_旧措辞零命中且新措辞在位() {
+    let new_wording = "漂移对账与 `archi_trace(edge)` 的 `edge_facts`";
+    for (label, source) in [
+        ("api/naming.rs", include_str!("api/naming.rs")),
+        ("drift/mod.rs", include_str!("drift/mod.rs")),
+    ] {
+        let code = source
+            .lines()
+            .filter(|line| !line.trim_start().starts_with("//"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        for banned in ["archi_relation", "relation_detail"] {
+            assert!(
+                !code.contains(banned),
+                "{label} 判据代码零 `{banned}`（退役面只在注释里留说明）"
+            );
+        }
+        for banned in [
+            "`archi_relation` 详情",
+            "archi_relation 详情",
+            "relation::relation_detail",
+        ] {
+            assert!(!source.contains(banned), "{label} 旧措辞零命中：{banned}");
+        }
+        assert!(
+            source.contains(new_wording),
+            "{label} 新措辞在位：{new_wording}"
+        );
+    }
+
+    let naming = include_str!("api/naming.rs");
+    for signature in [
+        "pub(crate) fn companion_map(contract: &Contract) -> BTreeMap<String, String> {",
+        "pub(crate) fn verify_companions(contract: &Contract, schema: &Value) -> Result<(), ApiError> {",
+    ] {
+        assert_eq!(
+            naming.matches(signature).count(),
+            1,
+            "`api/naming.rs` 函数签名零改动：{signature}"
+        );
+    }
+
+    let drift = include_str!("drift/mod.rs");
+    for signature in [
+        "pub(crate) fn declared_names(apis: &[String], types: &[String]) -> Vec<String> {",
+        "pub(crate) fn api_buckets_by_kind(\n    declared_apis: &[String],\n    declared_types: &[String],\n    used_apis: &[String],\n    used_types: &[String],\n) -> KindBuckets {",
+    ] {
+        assert_eq!(
+            drift.matches(signature).count(),
+            1,
+            "`drift/mod.rs` 判据签名零改动：{signature}"
+        );
+    }
+
+    // C14（回溯修补 · 第二轮）：`declared_names` doc 收成单一现状口径——并集单点
+    // `apis ∪ types` 零生产调用点，两消费面走严格种类装配，`#[allow(dead_code)]` 保留为
+    // 并集的单一定义点；旧的自相矛盾两段零命中，函数签名 / 函数体 / 属性逐字不动。
+    let declared_doc = doc_block_before(drift, "#[allow(dead_code)]\npub(crate) fn declared_names");
+    for present in [
+        "零生产调用点",
+        "edge_used_for",
+        "api_buckets_by_kind",
+        "#[allow(dead_code)]",
+        "apis ∪ types",
+        "apis` 在前、`types` 在后，各自原文序",
+        "单一定义点",
+        "跨清单同名在解析期已拒收",
+    ] {
+        assert!(
+            declared_doc.contains(present),
+            "`declared_names` doc 现状口径在位：{present}\n实际：{declared_doc}"
+        );
+    }
+    for retired in ["共用本函数", "kind-blind", "属后续轮", "两桶只能按并集求差"]
+    {
+        assert!(
+            !declared_doc.contains(retired),
+            "`declared_names` doc 旧表述零命中：{retired}"
+        );
+    }
+    assert_eq!(
+        drift
+            .matches(
+                "#[allow(dead_code)]\npub(crate) fn declared_names(apis: &[String], types: &[String]) -> Vec<String> {\n    apis.iter().chain(types).cloned().collect()\n}"
+            )
+            .count(),
+        1,
+        "`declared_names` 属性与函数体逐字不动"
+    );
+    assert_eq!(
+        drift.matches("declared_names").count(),
+        1,
+        "`declared_names` 零生产调用点（源码只在定义处出现一次）"
     );
 }

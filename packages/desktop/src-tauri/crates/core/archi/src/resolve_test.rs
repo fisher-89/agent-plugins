@@ -275,7 +275,9 @@ fn many_region_dir(tag: &str) -> TempDir {
     temp
 }
 
-/// 邻居（每侧 20）与源文件清单（每元素 40）双上限的合成语料。
+/// 邻居（每侧 20 组）与源文件清单（每元素 40）双上限的合成语料：`Hub` 的整棵子树
+/// （`Hub` + 21 个 `Hub.Nxx`）各有一条指向子树外 `ExtXX` 的出边 ⇒ 出向汇总组恰 21 组
+/// （超 `MAX_NEIGHBORS` 一组）。
 fn hub_dir(tag: &str) -> TempDir {
     let temp = TempDir::new(tag);
     let mut source =
@@ -287,7 +289,12 @@ fn hub_dir(tag: &str) -> TempDir {
     }
     for index in 0..21 {
         source.push_str(&format!(
-            "[[relation]]\nfrom = \"Hub\"\nto = \"Hub.N{index:02}\"\n\n"
+            "[element.\"Ext{index:02}\"]\nkind = \"module\"\n\n"
+        ));
+    }
+    for index in 0..21 {
+        source.push_str(&format!(
+            "[[relation]]\nfrom = \"Hub.N{index:02}\"\nto = \"Ext{index:02}\"\n\n"
         ));
     }
     temp.write_model("01-hub.toml", &source);
@@ -665,7 +672,7 @@ fn resolve文件与目录上限截断零err() {
     assert_eq!(report.region.query.len(), 50, "query 回显截断至 50");
 }
 
-/// 边界：每元素邻居 > 20 ⇒ `neighbors.truncated = true` 且清单截断（自己的位，不借
+/// 边界：每元素每侧汇总组 > 20 ⇒ `neighbors.truncated = true` 且清单截断（自己的位，不借
 /// `coverage`）；`includeFiles` 每元素 > 40 ⇒ 源文件清单截断至 40（字典序）**并置
 /// `coverage.truncated`**——`ResolveElement` 无该位，清单级截断与输入级截断共用同一个载体。
 #[test]
@@ -673,7 +680,7 @@ fn resolve邻居与源文件清单上限() {
     let temp = hub_dir("neighbor-cap");
     let report = slice(temp.root(), input(&[], &[], &["Hub"], true));
     let hub = element_of(&report, "Hub");
-    assert_eq!(hub.neighbors.depends_on.len(), 20, "出边对端截断至 20");
+    assert_eq!(hub.neighbors.depends_on.len(), 20, "出向汇总组截断至 20 组");
     assert!(hub.neighbors.truncated, "邻居超限留痕");
     let files = hub
         .files
@@ -1342,7 +1349,10 @@ fn ResolveNeighbors键形与邻居序() {
             .collect::<BTreeSet<String>>(),
         "三键齐备"
     );
-    assert!(core.neighbors.depends_on.is_empty(), "App.Core 无出边");
+    assert!(
+        core.neighbors.depends_on.is_empty(),
+        "App.Core 无出向汇总组"
+    );
     let depended_by: Vec<&str> = core
         .neighbors
         .depended_by
@@ -1352,7 +1362,7 @@ fn ResolveNeighbors键形与邻居序() {
     assert_eq!(
         depended_by,
         vec!["App", "App.Full"],
-        "入边对端按 (from, to) 序"
+        "入向汇总组按对端字典序"
     );
     let neighbor = &core.neighbors.depended_by[0];
     let value = serde_json::to_value(neighbor).expect("序列化");
@@ -1366,12 +1376,13 @@ fn ResolveNeighbors键形与邻居序() {
     );
     assert_eq!(
         neighbor.description.as_deref(),
-        Some("根依赖核心"),
-        "description 按模型原文"
+        Some("[App -> App.Core]\n 根依赖核心\n"),
+        "description 为贡献子边拼接串"
     );
     assert_eq!(
-        core.neighbors.depended_by[1].description, None,
-        "缺席按 null（零占位符）"
+        core.neighbors.depended_by[1].description.as_deref(),
+        Some("[App.Full -> App.Core]\n"),
+        "无 desc 的子边仍带头行（正文行可缺）"
     );
 }
 

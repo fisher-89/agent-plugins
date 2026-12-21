@@ -941,16 +941,19 @@ fn skipped_report(input: &CheckInput<'_>, timestamp: String, model_hash: String)
     }
 }
 
-/// 关系对账的声明清单 = `apis ∪ types`（`apis` 在前、`types` 在后，各自原文序）。
+/// 关系对账的声明清单并集单点 = `apis ∪ types`（`apis` 在前、`types` 在后，各自原文序）；
+/// 跨清单同名在解析期已拒收。
 ///
-/// 两消费面（drift 对账与 `relation::relation_detail`）共用本函数；跨清单同名在解析期
-/// 已拒收。事实面 kind-blind（Rust `use` 不区分值 / 类型），两桶只能按并集求差——
-/// 种类错位（类型名写进 `apis` 等）需要逐名种类事实，属后续轮。
+/// 零生产调用点：漂移对账与 `archi_trace(edge)` 的 `edge_facts` 两消费面都走严格种类装配
+/// （`edge_used_for` + [`api_buckets_by_kind`]），`archi_relation` / `relation_detail` 退役后
+/// 无并集求差面；`#[allow(dead_code)]` 保留本函数作为 `apis ∪ types` 的单一定义点，避免下一位
+/// 读者另写一份并集。
+#[allow(dead_code)]
 pub(crate) fn declared_names(apis: &[String], types: &[String]) -> Vec<String> {
     apis.iter().chain(types).cloned().collect()
 }
 
-/// 依赖 API 两桶求差（**唯一实现**：drift 对账与 `relation::relation_detail` 都只调
+/// 依赖 API 两桶求差（**唯一实现**：漂移对账与 `archi_trace(edge)` 的 `edge_facts` 都只调
 /// 本函数，MUST NOT 第二份集合差 / 第二处 `contains`）。
 ///
 /// 返回 `(used ∖ declared, declared ∖ used)`；两侧各自去重 + 字典序（同一名字在多

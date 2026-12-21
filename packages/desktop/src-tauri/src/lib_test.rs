@@ -53,8 +53,14 @@ fn 壳层入口出口面_五模块在位且all_commands末项为session_tool_sur
     let compact: Vec<String> = names.iter().map(|name| name.replace(' ', "")).collect();
     assert_eq!(
         compact.len(),
-        74,
-        "登记面条目数 75 → 74（archi_set_gate 下线）"
+        73,
+        "登记面条目数 74 → 73（archi_relation 退役，命令数不变）"
+    );
+    assert!(
+        !compact
+            .iter()
+            .any(|name| name.contains("commands::archi::archi_relation")),
+        "退役命令 `archi_relation` 已从登记面除名"
     );
     let last = compact.last().expect("命令清单非空");
     assert!(

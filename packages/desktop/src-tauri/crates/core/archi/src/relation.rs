@@ -1,14 +1,14 @@
-//! 单条关系的按需事实取样（`archi_relation` 命令与 `archi_trace(edge)` 的领域本体）。
+//! 单条关系的按需事实取样（`archi_trace(edge)` 与漂移对账的领域本体）。
 //!
 //! 三件事：**模型面**（在 [`crate::dto::load`] 的同一份装载里找关系与声明行）→
 //! **事实面**（只扫 `from` 元素 `path` 下的源文件，目标归属走既有
-//! [`OwnerIndex`]）→ **两桶**（对账清单取 [`crate::drift::declared_names`] 的
-//! `apis ∪ types`，求差调 [`crate::drift::api_buckets`]，与漂移对账共用同一纯函数）。
+//! [`OwnerIndex`]）→ **两桶**（`apis` / `types` 两张清单各求一次差，调
+//! [`crate::drift::api_buckets_by_kind`]，与漂移对账共用同一纯函数）。
 //!
-//! **事实面单点在 [`edge_facts`]**：`relation_detail` 是它的薄包装（要求关系已声明），
-//! `archi_trace(edge)` 直接用它的可空声明面（未声明的元素对也能查「代码用了什么」）——
-//! MUST NOT 出现第二份扫描 / 求差 / 命中点判断。响应类型（[`PairFacts`] /
-//! [`PairDeclared`]）由契约拥有，本文件只填值 + 一处镜像映射（`occurrences`）。
+//! **单点在 [`edge_facts`]**：`archi_trace(edge)` 用它的可空声明面（未声明的元素对也能
+//! 查「代码用了什么」）——MUST NOT 出现第二份扫描 / 求差 / 命中点判断。响应类型
+//! （[`PairFacts`] / [`PairDeclared`]）由契约拥有，本文件只填值 + 一处镜像映射
+//! （`occurrences`）。
 //!
 //! 边界：纯读盘、**零写盘**、**零缓存**、**零 `Report` 组装**——这是一次按需事实
 //! 取样，不是一次检查（不产出 `status` / `passed`，`findings` / `unmatchedFiles` /
@@ -18,8 +18,8 @@ use std::path::Path;
 
 use foundation::cancel::CancelFlag;
 
-use crate::drift::{self, report::ArchiDriftOccurrence};
-use crate::dto::{self, ArchiElement, ArchiRelationDetail, EdgeMark};
+use crate::drift;
+use crate::dto::{self, ArchiElement};
 use crate::scan::{self, owner::Owner, owner::OwnerIndex, ScanInput};
 use crate::{PairDeclared, PairFacts, TraceOccurrence};
 
@@ -31,7 +31,7 @@ pub fn edge_facts(root: &str, from: &str, to: &str) -> Result<PairFacts, String>
     facts_at(Path::new(root), from, to)
 }
 
-/// [`edge_facts`] 的路径形态（`relation_detail` 已在手 `&Path`，避免一次字符串往返）。
+/// [`edge_facts`] 的路径形态（调用方已在手 `&Path`，避免一次字符串往返）。
 fn facts_at(root: &Path, from: &str, to: &str) -> Result<PairFacts, String> {
     let loaded = dto::load(root);
     if !loaded.diagnostics.is_empty() {
@@ -153,45 +153,6 @@ fn facts_at(root: &Path, from: &str, to: &str) -> Result<PairFacts, String> {
             })
             .collect(),
         scanned_files: files.len() as i64,
-    })
-}
-
-/// 单条关系的详情（声明 + 事实 + 两桶 + 命中点）。
-///
-/// 错误面（`String`，与命令面口径一致）：模型结构错（附诊断清单）/ 关系缺席 /
-/// 起点元素缺席 / 看护配置非法 / 扫描硬失败——文案点名对象与规模提示。
-pub fn relation_detail(root: &Path, from: &str, to: &str) -> Result<ArchiRelationDetail, String> {
-    let facts = facts_at(root, from, to)?;
-    let Some(declared) = facts.declared else {
-        // 关系缺席的文案与判定面历史形逐字相同（规模提示要关系总数，只在错误路径回读一次）
-        let loaded = dto::load(root);
-        let total = loaded.graph.model().relations.len();
-        return Err(format!(
-            "关系不存在：{from} → {to}（模型共 {total} 条关系）"
-        ));
-    };
-    Ok(ArchiRelationDetail {
-        from: from.to_owned(),
-        to: to.to_owned(),
-        description: declared.description,
-        mark: EdgeMark::None,
-        reason: None,
-        model_file: declared.model_file,
-        model_line: declared.model_line as u32,
-        declared: drift::declared_names(&declared.apis, &declared.types),
-        used: facts.used,
-        used_not_declared: facts.used_not_declared,
-        declared_not_used: facts.declared_not_used,
-        occurrences: facts
-            .occurrences
-            .into_iter()
-            .map(|occurrence| ArchiDriftOccurrence {
-                file: occurrence.file,
-                line: occurrence.line as u32,
-                specifier: occurrence.specifier,
-                type_only: occurrence.type_only,
-            })
-            .collect(),
     })
 }
 

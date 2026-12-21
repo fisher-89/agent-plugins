@@ -2,7 +2,6 @@ import { useMemo } from 'react';
 
 import { useArchiDrift } from '../hooks/use-archi-drift';
 import { useArchiGraph } from '../hooks/use-archi-graph';
-import { driftMarks } from '../lib/drift-marks';
 import { ArchitectureDashboard } from './dashboard/architecture-dashboard';
 import { type CanvasMode } from './model-info';
 import { StructureErrorPanel } from './structure-error-panel';
@@ -26,14 +25,10 @@ function ModelEmptyNotice(): React.JSX.Element {
 export function ArchitecturePanel({ root, mode }: ArchitectureCanvasProps): React.JSX.Element {
   const { graph, loading, error } = useArchiGraph(root);
   // 漂移取数：与图同一观察根（判定恒全仓、无模式轴——`mode` 只承载写入口门控）；
-  // 标记生产在 drift-marks 纯函数，本组件只做一行合并
+  // 报告原样下传（边标记由右栏的切片消费，本层不喂整图）
   const { report, error: driftError } = useArchiDrift(root);
-  const marked = useMemo(
-    () => (graph === null ? null : driftMarks(report, graph)),
-    [graph, report],
-  );
-  // 豁免 `kind` 清单索引（关系面板空态③ 呈现）：报告已取回、零新 invoke；单元素锚点
-  // 条目无对应边跳过，同元素对多条按报告出现序去重追加
+  // 豁免 `kind` 清单索引（元素信息面板 `ModelInfo` 的豁免段（`ExemptSection`）行文案呈现）：
+  // 报告已取回、零新 invoke；单元素锚点条目无对应边跳过，同元素对多条按报告出现序去重追加
   const exemptKinds = useMemo(() => {
     const kinds = new Map<string, string[]>();
     for (const entry of report?.suppressed ?? []) {
@@ -62,7 +57,7 @@ export function ArchitecturePanel({ root, mode }: ArchitectureCanvasProps): Reac
       </div>
     );
   }
-  if (graph === null || marked === null) {
+  if (graph === null) {
     return (
       <div className="text-[13px] text-muted-foreground" data-testid="archi-canvas-empty">
         无工作区根：无法解析架构模型。
@@ -83,10 +78,11 @@ export function ArchitecturePanel({ root, mode }: ArchitectureCanvasProps): Reac
   }
   return (
     <ArchitectureDashboard
-      graph={marked}
+      graph={graph}
       root={root}
       mode={mode}
       driftError={driftError}
+      report={report}
       apiFindings={report?.apiFindings ?? []}
       exemptKinds={exemptKinds}
     />

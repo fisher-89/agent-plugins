@@ -27,10 +27,12 @@ export interface ElementDrawerProps {
   root: string | null;
   /** 当前聚焦元素 */
   element: ArchiElement | null;
-  /** 图关系（`exempt` 边的 reason 行数据源） */
+  /** 切片叶子边（`exempt` 边的 reason 行数据源） */
   relations: ArchiRelation[];
   /** 契约判据（父级同一份漂移报告，零新 invoke） */
   findings: ArchiApiFinding[];
+  /** 豁免 `kind` 清单索引（键 = `from->to`；取自漂移报告的 `suppressed[]`，零新 invoke） */
+  exemptKinds: Map<string, string[]>;
 }
 
 /** 概览 */
@@ -141,13 +143,22 @@ function EntryDocSection({
   );
 }
 
-/** 豁免段（`exempt` 边的 reason 行；无豁免即整段隐藏）。 */
+/**
+ * 豁免段（`exempt` 边的行；无豁免即整段隐藏）。
+ *
+ * 行文案 `{from} → {to}：已豁免（{kinds.join(' / ')}）：{reason}`；`exemptKinds` 查不到
+ * 该元素对时省去括号（`已豁免：{reason}`）。`reason` 为裸文本——同 `(from, to)` 多条
+ * suppressed 以 `\n` 拼接，`break-all` 自然折行；`[from -> to]` 前缀只给组级（叶级行
+ * 自己已写 `{from} → {to}`）。
+ */
 function ExemptSection({
   element,
   relations,
+  exemptKinds,
 }: {
   element: ArchiElement;
   relations: ArchiRelation[];
+  exemptKinds: Map<string, string[]>;
 }): React.JSX.Element | null {
   const exempt = relations.filter(
     (relation) =>
@@ -157,15 +168,19 @@ function ExemptSection({
   return (
     <div className="flex flex-col gap-0.5">
       <h3 className="m-0 text-[13px] font-medium text-muted-foreground">豁免</h3>
-      {exempt.map((relation) => (
-        <div
-          className="break-all text-xs text-muted-foreground"
-          data-testid="archi-exempt-reason"
-          key={`${relation.from}->${relation.to}`}
-        >
-          {relation.from} → {relation.to}：{relation.reason}
-        </div>
-      ))}
+      {exempt.map((relation) => {
+        const kinds = exemptKinds.get(`${relation.from}->${relation.to}`) ?? [];
+        const badge = kinds.length === 0 ? '' : `（${kinds.join(' / ')}）`;
+        return (
+          <div
+            className="break-all text-xs text-muted-foreground"
+            data-testid="archi-exempt-reason"
+            key={`${relation.from}->${relation.to}`}
+          >
+            {relation.from} → {relation.to}：已豁免{badge}：{relation.reason}
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -175,6 +190,7 @@ export function ModelInfo({
   element,
   relations,
   findings,
+  exemptKinds,
 }: ElementDrawerProps): React.JSX.Element {
   const module = useArchiModule(root, element === null ? null : element.fqn);
   if (element === null) {
@@ -198,7 +214,7 @@ export function ModelInfo({
           <EntryDocSection root={root} api={element.api} doc={module.detail.doc} />
         </>
       )}
-      <ExemptSection element={element} relations={relations} />
+      <ExemptSection element={element} exemptKinds={exemptKinds} relations={relations} />
     </div>
   );
 }

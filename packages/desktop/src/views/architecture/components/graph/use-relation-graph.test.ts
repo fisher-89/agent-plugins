@@ -2,10 +2,19 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import { cleanup, renderHook } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vite-plus/test';
+import { afterEach, describe, expect, expectTypeOf, it } from 'vite-plus/test';
 
-import type { ArchiElement, ArchiGraph, ArchiRelation } from '../../../../types/generated/bindings';
-import { useRelationGraph } from './use-relation-graph';
+import type {
+  ArchiElement,
+  ArchiModulePage,
+  ArchiRelation,
+  ArchiRollupGroup,
+} from '../../../../types/generated/bindings';
+import {
+  type RelationGraphContext,
+  type RelationGraphPage,
+  useRelationGraph,
+} from './use-relation-graph';
 
 /**
  * `useRelationGraph` 单测：聚焦卡片内部力导布局的**权重接线**——`apis` 记满权、
@@ -49,12 +58,58 @@ function relation(from: string, to: string, overrides: Partial<ArchiRelation> = 
   };
 }
 
-/** 图（元素序 = 力导节点序）。 */
-function graph(fqns: string[], relations: ArchiRelation[]): ArchiGraph {
-  return { elements: fqns.map(element), relations, diagnostics: [] };
+/** 邻域页（元素序 = 力导节点序）：切片 + 汇总组 + 直接子元素由「模型」派生，与后端同口径。 */
+function graph(fqns: string[], relations: ArchiRelation[], focus = 'App'): RelationGraphPage {
+  const inTree = (fqn: string): boolean => fqn === focus || fqn.startsWith(`${focus}.`);
+  const tree = fqns.filter(inTree);
+  const children = tree.filter((fqn) => {
+    if (fqn === focus) return false;
+    return !fqn.slice(focus.length + 1).includes('.');
+  });
+  const boundary = relations.filter(({ from, to }) => inTree(from) !== inTree(to));
+  const members = new Set<string>(tree);
+  for (const { from, to } of boundary) members.add(inTree(from) ? to : from);
+  const sorted = (values: string[]): string[] =>
+    [...new Set(values)].sort((left, right) => left.localeCompare(right));
+  const groups = (
+    bucket: ArchiRelation[],
+    target: (relation: ArchiRelation) => string,
+  ): ArchiRollupGroup[] => {
+    const byTarget = new Map<string, ArchiRelation[]>();
+    for (const relation of bucket) {
+      const key = target(relation);
+      byTarget.set(key, [...(byTarget.get(key) ?? []), relation]);
+    }
+    return [...byTarget.entries()]
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([key, list]) => ({
+        target: key,
+        description: list.map((relation) => `[${relation.from} -> ${relation.to}]\n`).join(''),
+        apis: sorted(list.flatMap((relation) => relation.apis)),
+        types: sorted(list.flatMap((relation) => relation.types)),
+        edges: list.map((relation) => ({ from: relation.from, to: relation.to })),
+      }));
+  };
+  return {
+    detail: { children },
+    slice: {
+      elements: [...members].sort((left, right) => left.localeCompare(right)).map(element),
+      relations: relations.filter(({ from, to }) => inTree(from) || inTree(to)),
+    },
+    rollup: {
+      outgoing: groups(
+        boundary.filter(({ from }) => inTree(from)),
+        (relation) => relation.to,
+      ),
+      incoming: groups(
+        boundary.filter(({ to }) => inTree(to)),
+        (relation) => relation.from,
+      ),
+    },
+  };
 }
 
-type Context = ReturnType<typeof useRelationGraph>;
+type Context = RelationGraphContext;
 
 /** 子节点坐标（缺席即测试自身缺陷）。 */
 function positionOf(context: Context, id: string): { x: number; y: number } {
@@ -74,9 +129,10 @@ afterEach(() => {
   cleanup();
 });
 
-/** 渲染 hook 并取一次布局结果。 */
-function layout(input: ArchiGraph, focus = 'App'): Context {
+/** 渲染 hook 并取一次布局结果（页在场必有布局上下文）。 */
+function layout(input: RelationGraphPage, focus = 'App'): Context {
   const { result } = renderHook(() => useRelationGraph(input, focus));
+  if (result.current === null) throw new Error('页在场应给出布局上下文');
   return result.current;
 }
 
@@ -187,7 +243,7 @@ describe('力导权重：边界形态', () => {
 
 describe('内部边避让', () => {
   /** 确定性伪随机稠密图：12 个子元素、约半数元素对之间一条依赖边。 */
-  function denseGraph(): ArchiGraph {
+  function denseGraph(): RelationGraphPage {
     let seed = 12345;
     const random = () => {
       seed = (seed * 16807) % 2147483647;
@@ -339,9 +395,7 @@ describe('力导几何与作用域回归', () => {
       ],
     );
     const context = layout(input);
-    expect(context.relations.incoming.map((edge) => `${edge.from}->${edge.to}`)).toEqual([
-      'Src->App',
-    ]);
+    expect(context.relations.incoming.map((group) => group.target)).toEqual(['Src']);
     const incoming = context.zones.incoming;
     expect(incoming).not.toBeNull();
     const nodes = incoming?.nodes ?? [];
@@ -349,5 +403,150 @@ describe('力导几何与作用域回归', () => {
     // 竖直排布的第一个成员落在固定 padding 上（与权重无关）
     expect(nodes[0]?.x).toBe(30);
     expect(context.zones.outgoing).toBeNull();
+  });
+});
+
+describe('分区派生零正则与空页边界', () => {
+  it('应对三段 FQN 焦点只按 detail.children 精确集合取子元素（同前缀兄弟与孙元素不入）', () => {
+    const input = graph(
+      [
+        'Backend.Core.Archi',
+        'Backend.Core.Archi.Model',
+        'Backend.Core.Archi.Model.Sub',
+        'Backend.Core.ArchiApi',
+        'Backend.Core.Other',
+        'Backend.Core.Archi2.Leaf',
+      ],
+      [
+        relation('Backend.Core.Archi.Model', 'Backend.Core.Archi.Model.Sub'),
+        relation('Backend.Core.ArchiApi', 'Backend.Core.Archi'),
+        relation('Backend.Core.Archi', 'Backend.Core.Other'),
+      ],
+      'Backend.Core.Archi',
+    );
+    const context = layout(input, 'Backend.Core.Archi');
+    const insideIds = context.zones.inside.nodes.map((node) => node.id);
+    expect(insideIds).toEqual(['Backend.Core.Archi.Model']);
+    // 同前缀兄弟 / 点前缀兄弟都不进 `inside`（旧 FQN 前缀正则会把它们卷进来）
+    expect(insideIds).not.toContain('Backend.Core.ArchiApi');
+    expect(insideIds).not.toContain('Backend.Core.Archi2.Leaf');
+    // 孙元素也不进（`children` 只给直接子元素）
+    expect(insideIds).not.toContain('Backend.Core.Archi.Model.Sub');
+    // 两端皆在 children 集合之外的边不算 inside 依赖
+    expect(context.relations.inside).toEqual([]);
+    // 分区成员 = 汇总组 target（同目标多条子边只出一枚）
+    expect(context.zones.incoming?.nodes.map((node) => node.id)).toEqual(['Backend.Core.ArchiApi']);
+    expect(context.zones.outgoing?.nodes.map((node) => node.id)).toEqual(['Backend.Core.Other']);
+  });
+
+  it('应零正则残留（toNeighborhood / isChildFqn / new RegExp 皆不在源码）', () => {
+    const source = readFileSync(
+      resolve(process.cwd(), 'src/views/architecture/components/graph/use-relation-graph.ts'),
+      'utf8',
+    );
+    for (const retired of ['toNeighborhood', 'isChildFqn', 'new RegExp(', 'replace(']) {
+      expect(source.includes(retired), `use-relation-graph.ts 零 ${retired}`).toBe(false);
+    }
+    expect(source).toContain('detail.children');
+    expect(source).toContain('rollup.incoming');
+    expect(source).toContain('rollup.outgoing');
+  });
+
+  it('应在 page 为 null 时返回 null 且不抛错（空切片 / 空汇总组同样不抛错）', () => {
+    const { result } = renderHook(() => useRelationGraph(null, 'App'));
+    expect(result.current).toBeNull();
+
+    const empty: RelationGraphPage = {
+      detail: { children: [] },
+      slice: { elements: [element('App')], relations: [] },
+      rollup: { outgoing: [], incoming: [] },
+    };
+    const context = layout(empty, 'App');
+    expect(context.zones.inside.nodes).toEqual([]);
+    expect(context.zones.incoming).toBeNull();
+    expect(context.zones.outgoing).toBeNull();
+    expect(context.relations.inside).toEqual([]);
+  });
+});
+
+describe('分区成员为汇总组与缓存确定性（本变更）', () => {
+  it('应让同目标多条子边只出一枚徽章并保留组并集，直接子元素之间的依赖进 inside', () => {
+    const input = graph(
+      ['App', 'App.A', 'App.B', 'Dst', 'Src'],
+      [
+        relation('App.A', 'Dst', { apis: ['load'] }),
+        relation('App.B', 'Dst', { types: ['Session'] }),
+        relation('Src', 'App.A', { apis: ['load'], types: ['Session'] }),
+        relation('App.A', 'App.B', { apis: ['inner'] }),
+      ],
+    );
+    const context = layout(input);
+
+    // 入 / 出分区各一枚徽章（同目标多条子边不重复出节点）
+    expect(context.zones.outgoing?.nodes.map((node) => node.id)).toEqual(['Dst']);
+    expect(context.zones.incoming?.nodes.map((node) => node.id)).toEqual(['Src']);
+    expect(context.relations.outgoing).toHaveLength(1);
+    expect(context.relations.outgoing[0]).toMatchObject({
+      target: 'Dst',
+      apis: ['load'],
+      types: ['Session'],
+      edges: [
+        { from: 'App.A', to: 'Dst' },
+        { from: 'App.B', to: 'Dst' },
+      ],
+    });
+    // 直接子元素之间的依赖进 inside（两端皆在 children 集合）
+    expect(context.relations.inside.map((edge) => `${edge.from}->${edge.to}`)).toEqual([
+      'App.A->App.B',
+    ]);
+  });
+
+  it('应在同一 page 引用与 focus 重渲时返回相同引用（memo 命中），引用或 focus 变化即重算', () => {
+    const input = graph(
+      ['App', 'App.A', 'App.B'],
+      [relation('App.A', 'App.B', { apis: ['inner'] })],
+    );
+    const { result, rerender } = renderHook(
+      ({ page, focus }: { page: RelationGraphPage; focus: string }) =>
+        useRelationGraph(page, focus),
+      { initialProps: { page: input, focus: 'App' } },
+    );
+    const first = result.current;
+    expect(first).not.toBeNull();
+
+    // 同一 page 引用与 focus：memo 命中（同一对象引用）
+    rerender({ page: input, focus: 'App' });
+    expect(result.current).toBe(first);
+
+    // page 引用变化（同内容新对象）→ 重算：新引用、深相等
+    const next: RelationGraphPage = {
+      detail: { children: [...input.detail.children] },
+      slice: { elements: [...input.slice.elements], relations: [...input.slice.relations] },
+      rollup: { outgoing: [], incoming: [] },
+    };
+    rerender({ page: next, focus: 'App' });
+    expect(result.current).not.toBe(first);
+    expect(result.current).toEqual(first);
+
+    // focus 变化 → 按新焦点重算（memo 依赖含 focus）
+    rerender({ page: input, focus: 'App.B' });
+    expect(result.current).not.toBe(first);
+    expect(result.current?.zones.inside).toBeTruthy();
+  });
+});
+
+describe('RelationGraphPage / RelationGraphContext 类型面（本变更）', () => {
+  it('应把 page 类型钉为 slice / rollup 同形 + detail.children，三分区形状不变', () => {
+    expectTypeOf<RelationGraphPage>().toEqualTypeOf<
+      Pick<ArchiModulePage, 'slice' | 'rollup'> & { detail: { children: string[] } }
+    >();
+    expectTypeOf<RelationGraphContext['relations']>().toEqualTypeOf<{
+      inside: ArchiRelation[];
+      outgoing: ArchiRollupGroup[];
+      incoming: ArchiRollupGroup[];
+    }>();
+    expectTypeOf<RelationGraphContext['zones']['incoming']>().toEqualTypeOf<
+      RelationGraphContext['zones']['inside'] | null
+    >();
   });
 });

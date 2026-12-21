@@ -1,0 +1,24 @@
+[33m02:43:31 (1752) WARN ProjectReader[39m Glob pattern "src/views/architecture/components/dashboard/relation-info.tsx" did not result in any files.
+[33m02:43:31 (1752) WARN ProjectReader[39m Glob pattern "src/views/architecture/components/dashboard/use-archi-relation.ts" did not result in any files.
+[32m02:43:31 (1752) INFO ProjectReader[39m Found 13 of 359 file(s) to be mutated.
+[32m02:43:31 (1752) INFO Instrumenter[39m Instrumented 13 source file(s) with 1074 mutant(s)
+[32m02:43:32 (1752) INFO ConcurrencyTokenProvider[39m Creating 8 test runner process(es).
+[32m02:43:34 (1752) INFO DryRunExecutor[39m Starting initial test run (vitest test runner with "perTest" coverage analysis). This may take a while.
+[91m02:43:43 (1752) ERROR DryRunExecutor[39m One or more tests failed in the initial test run:
+	模块文档随动读盘核对（C13 · 无归属契约资产） 应让已删行为措辞在模块文档零残留
+		ENOENT: no such file or directory, open 'D:\Projects\_worktrees\wps-claude-plugin\archi-detail-vs-relation-graph-data\openspec\changes\archi-detail-vs-relation-graph-data\reports\test\packages_desktop_vite-plus\mutation\.dev-team\architecture\models\Desktop\Views\Architecture.md'
+[91m02:43:43 (1752) ERROR Stryker[39m There were failed tests in the initial test run.
+file:///D:/Projects/_worktrees/wps-claude-plugin/archi-detail-vs-relation-graph-data/packages/desktop/node_modules/@stryker-mutator/core/dist/src/process/3-dry-run-executor.js:65
+                    throw new ConfigError('There were failed tests in the initial test run.');
+                          ^
+
+ConfigError: There were failed tests in the initial test run.
+    at DryRunExecutor.validateResultCompleted (file:///D:/Projects/_worktrees/wps-claude-plugin/archi-detail-vs-relation-graph-data/packages/desktop/node_modules/@stryker-mutator/core/dist/src/process/3-dry-run-executor.js:65:27)
+    at DryRunExecutor.executeDryRun (file:///D:/Projects/_worktrees/wps-claude-plugin/archi-detail-vs-relation-graph-data/packages/desktop/node_modules/@stryker-mutator/core/dist/src/process/3-dry-run-executor.js:100:14)
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at async WorkItem.execute (file:///D:/Projects/_worktrees/wps-claude-plugin/archi-detail-vs-relation-graph-data/packages/desktop/node_modules/@stryker-mutator/core/dist/src/concurrent/pool.js:32:28)
+    at async file:///D:/Projects/_worktrees/wps-claude-plugin/archi-detail-vs-relation-graph-data/packages/desktop/node_modules/@stryker-mutator/core/dist/src/concurrent/pool.js:69:13 {
+  innerError: undefined
+}
+
+Node.js v26.15.1

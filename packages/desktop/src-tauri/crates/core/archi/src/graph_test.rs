@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 use crate::dto::{ApiStatus, DiagnosticKind, ElementKind};
 use crate::model::{Element, Model, Relation};
 
-use crate::graph::ModelGraph;
+use crate::graph::{subtree_rollup, subtree_slice, ModelGraph};
 
 /// 元素构造器（缺省 `module` / `off` / 空集合）。
 fn element(fqn: &str) -> Element {
@@ -1110,4 +1110,443 @@ fn 结构诊断判据全部经paths原语() {
         dto.contains("pub const ALL: [DiagnosticKind; 11]"),
         "词表长度单一持有者仍是 dto.rs"
     );
+}
+
+// ---------------------------------------------------------------------------
+// 邻域原语：`subtree_slice` / `subtree_rollup`（整棵子树口径的唯一实现）
+// ---------------------------------------------------------------------------
+
+/// 带清单与说明的关系（组内并集 / 拼接断言用）。
+fn typed(
+    from: &str,
+    to: &str,
+    description: Option<&str>,
+    apis: &[&str],
+    types: &[&str],
+) -> Relation {
+    Relation {
+        description: description.map(str::to_owned),
+        apis: apis.iter().map(|name| (*name).to_owned()).collect(),
+        types: types.iter().map(|name| (*name).to_owned()).collect(),
+        ..relation(from, to)
+    }
+}
+
+/// 元素清单 + 关系字面量的模型构造器。
+fn model_with(fqns: &[&str], relations: Vec<Relation>) -> Model {
+    Model {
+        elements: fqns.iter().map(|fqn| element(fqn)).collect(),
+        relations,
+    }
+}
+
+/// 关系桶 → `(from, to)` 对清单（分桶断言用）。
+fn pairs(bucket: &[&Relation]) -> Vec<(String, String)> {
+    bucket
+        .iter()
+        .map(|edge| (edge.from.clone(), edge.to.clone()))
+        .collect()
+}
+
+/// 汇总组的可对拍三元组（`target` / `apis` / `types`）。
+fn rollup_shape(groups: &[crate::graph::RollupGroup]) -> Vec<(String, Vec<String>, Vec<String>)> {
+    groups
+        .iter()
+        .map(|group| {
+            (
+                group.target.clone(),
+                group.apis.clone(),
+                group.types.clone(),
+            )
+        })
+        .collect()
+}
+
+/// 正向：T = focus ∪ 严格 `fqn.` 前缀后代——`App.Auth` 不命中同前缀兄弟 `App.AuthX`、也不命中
+/// 祖先 `App`；`tree` 去重且 FQN 字典序。
+#[test]
+fn subtree_slice子树判定只收自身与严格前缀后代() {
+    let model = model_of(
+        &[
+            "App",
+            "App.Auth",
+            "App.Auth.Token",
+            "App.AuthX",
+            "App.Billing",
+        ],
+        &[],
+    );
+    let slice = subtree_slice(&model, "App.Auth");
+    assert_eq!(
+        slice.tree,
+        vec!["App.Auth", "App.Auth.Token"],
+        "T = 自身 ∪ `App.Auth.` 前缀后代"
+    );
+    assert_eq!(slice.members, slice.tree, "无跨界边时 members 与 tree 相等");
+    assert!(
+        slice.internal.is_empty() && slice.incoming.is_empty() && slice.outgoing.is_empty(),
+        "无关系时三桶皆空"
+    );
+
+    let sibling = subtree_slice(&model, "App.AuthX");
+    assert_eq!(
+        sibling.tree,
+        vec!["App.AuthX"],
+        "同前缀兄弟不互相命中（严格 `fqn.` 前缀）"
+    );
+
+    let top = subtree_slice(&model, "App");
+    assert_eq!(
+        top.tree,
+        vec![
+            "App",
+            "App.Auth",
+            "App.Auth.Token",
+            "App.AuthX",
+            "App.Billing"
+        ],
+        "顶层焦点吃掉整棵 `App.*`"
+    );
+
+    let leaf = subtree_slice(&model, "App.Auth.Token");
+    assert_eq!(leaf.tree, vec!["App.Auth.Token"], "叶焦点 T 只有自身");
+}
+
+/// 正向：三桶只收触及 T 的叶子边（`(false, false)` 不入），各桶按 `(from, to)` 字典序；
+/// `members` = T ∪ 跨界端点（去重 + FQN 字典序）。
+#[test]
+fn subtree_slice三桶分桶与成员跨界端点() {
+    let model = model_with(
+        &[
+            "App",
+            "App.Auth",
+            "App.Auth.Token",
+            "App.Billing",
+            "App.Zed",
+            "Other",
+        ],
+        vec![
+            relation("Other", "App.Zed"),
+            relation("App.Auth.Token", "App.Billing"),
+            relation("App.Auth", "App.Billing"),
+            relation("App.Billing", "App.Auth.Token"),
+            relation("App", "App.Auth"),
+            relation("App.Auth", "App.Auth.Token"),
+        ],
+    );
+    let slice = subtree_slice(&model, "App.Auth");
+
+    assert_eq!(
+        pairs(&slice.internal),
+        vec![("App.Auth".to_owned(), "App.Auth.Token".to_owned())],
+        "internal = 两端皆在 T"
+    );
+    assert_eq!(
+        pairs(&slice.incoming),
+        vec![
+            ("App".to_owned(), "App.Auth".to_owned()),
+            ("App.Billing".to_owned(), "App.Auth.Token".to_owned()),
+        ],
+        "incoming 只收 T 外 → T 内且按 (from, to) 字典序"
+    );
+    assert_eq!(
+        pairs(&slice.outgoing),
+        vec![
+            ("App.Auth".to_owned(), "App.Billing".to_owned()),
+            ("App.Auth.Token".to_owned(), "App.Billing".to_owned()),
+        ],
+        "outgoing 只收 T 内 → T 外且按 (from, to) 字典序"
+    );
+    assert_eq!(
+        slice.internal.len() + slice.incoming.len() + slice.outgoing.len(),
+        5,
+        "未触及 T 的边（Other -> App.Zed）不入任何一桶"
+    );
+    assert_eq!(
+        slice.members,
+        vec!["App", "App.Auth", "App.Auth.Token", "App.Billing"],
+        "members = T ∪ 跨界端点（FQN 字典序去重）"
+    );
+    assert!(
+        !slice.members.contains(&"Other") && !slice.members.contains(&"App.Zed"),
+        "非跨界端点不入 members"
+    );
+}
+
+/// 边界：空模型 / 焦点缺席 / 单元素模型三形态；同一输入两次调用逐字段相等。
+#[test]
+fn subtree_slice空模型与单元素边界与确定性() {
+    let empty_model = Model::empty();
+    let empty = subtree_slice(&empty_model, "App");
+    assert!(
+        empty.tree.is_empty()
+            && empty.members.is_empty()
+            && empty.internal.is_empty()
+            && empty.incoming.is_empty()
+            && empty.outgoing.is_empty(),
+        "空模型：T / members / 三桶全空"
+    );
+
+    let absent = subtree_slice(&empty_model, "");
+    assert!(absent.tree.is_empty(), "空 FQN 不构造出任何成员");
+
+    let single = model_with(&["App.Auth"], vec![relation("App.Auth", "App.Billing")]);
+    let slice = subtree_slice(&single, "App.Auth");
+    assert_eq!(slice.tree, vec!["App.Auth"], "单元素模型 T 恰一项");
+    assert_eq!(
+        slice.members,
+        vec!["App.Auth", "App.Billing"],
+        "跨界端点进 members（即便它未声明）"
+    );
+    assert_eq!(slice.outgoing.len(), 1);
+
+    let model = model_with(
+        &["App", "App.Auth", "App.Billing"],
+        vec![
+            relation("App.Auth", "App.Billing"),
+            relation("App", "App.Auth"),
+        ],
+    );
+    let first = subtree_slice(&model, "App.Auth");
+    let second = subtree_slice(&model, "App.Auth");
+    assert_eq!(first.tree, second.tree, "连续两次调用 tree 逐字相等");
+    assert_eq!(
+        first.members, second.members,
+        "连续两次调用 members 逐字相等"
+    );
+    assert_eq!(
+        first.internal, second.internal,
+        "边按借用比较：同一输入逐条相等"
+    );
+    assert_eq!(first.incoming, second.incoming);
+    assert_eq!(first.outgoing, second.outgoing);
+}
+
+/// 正向：`outgoing` 按 `to` / `incoming` 按 `from` 归组、组序按 `target` 字典序；组内 `apis` /
+/// `types` 为贡献子边并集（去重 + 字典序）、`edges` 组内 `(from, to)` 唯一且有序。
+#[test]
+fn subtree_rollup归组与组内并集去重字典序() {
+    let model = model_with(
+        &[
+            "App",
+            "App.Auth",
+            "App.Auth.Token",
+            "App.Billing",
+            "App.Core",
+            "Zpkg",
+        ],
+        vec![
+            typed(
+                "App.Auth.Token",
+                "App.Billing",
+                None,
+                &["Load"],
+                &["Session", "AgentInput"],
+            ),
+            typed(
+                "App.Auth",
+                "App.Billing",
+                None,
+                &["Load", "Auth"],
+                &["Session"],
+            ),
+            typed("App.Auth", "App.Core", None, &["Core"], &[]),
+            typed("Zpkg", "App.Auth", None, &["Zpkg"], &[]),
+            typed("App.Billing", "App.Auth.Token", None, &[], &["Invoice"]),
+        ],
+    );
+    let rollup = subtree_rollup(&model, "App.Auth");
+
+    assert_eq!(
+        rollup_shape(&rollup.outgoing),
+        vec![
+            (
+                "App.Billing".to_owned(),
+                vec!["Auth".to_owned(), "Load".to_owned()],
+                vec!["AgentInput".to_owned(), "Session".to_owned()],
+            ),
+            ("App.Core".to_owned(), vec!["Core".to_owned()], Vec::new(),),
+        ],
+        "出向按 to 归组、组序按 target 字典序；组内 apis / types 并集去重字典序"
+    );
+    assert_eq!(
+        rollup_shape(&rollup.incoming),
+        vec![
+            (
+                "App.Billing".to_owned(),
+                Vec::new(),
+                vec!["Invoice".to_owned()],
+            ),
+            ("Zpkg".to_owned(), vec!["Zpkg".to_owned()], Vec::new()),
+        ],
+        "入向按 from 归组、组序按 target 字典序"
+    );
+
+    let billing = &rollup.outgoing[0];
+    assert_eq!(
+        billing
+            .edges
+            .iter()
+            .map(|edge| (edge.from.as_str(), edge.to.as_str()))
+            .collect::<Vec<_>>(),
+        vec![
+            ("App.Auth", "App.Billing"),
+            ("App.Auth.Token", "App.Billing"),
+        ],
+        "组内 edges 按 (from, to) 序且唯一"
+    );
+    assert_eq!(billing.target, "App.Billing", "组身份即对端 FQN");
+}
+
+/// 正向：`description` 单边组与多边组统一 `[<实际from> -> <实际to>]\n <desc>\n`，多边按模型
+/// `(from, to)` 序；`desc` 缺省只留头行（无正文行）。
+#[test]
+fn subtree_rollup描述拼接多边有序与desc缺省头行仍在() {
+    let model = model_with(
+        &["App.Auth", "App.Auth.Token", "App.Billing", "App.Wide"],
+        vec![
+            typed("App.Auth.Token", "App.Billing", None, &[], &[]),
+            typed("App.Auth", "App.Billing", Some("认证调用计费"), &[], &[]),
+            typed("App.Wide", "App.Billing", Some("外包"), &[], &[]),
+        ],
+    );
+
+    let multi = subtree_rollup(&model, "App.Auth");
+    assert_eq!(
+        multi.outgoing.len(),
+        1,
+        "两条子边贡献一组（不按子边数计组）"
+    );
+    assert_eq!(
+        multi.outgoing[0].description,
+        "[App.Auth -> App.Billing]\n 认证调用计费\n[App.Auth.Token -> App.Billing]\n",
+        "多边按模型 (from, to) 序拼接，desc 缺省的子边只出头行"
+    );
+
+    let single = subtree_rollup(&model, "App.Wide");
+    assert_eq!(
+        single.outgoing[0].description, "[App.Wide -> App.Billing]\n 外包\n",
+        "单边组同样带头行"
+    );
+
+    let header_only = subtree_rollup(&model, "App.Auth.Token");
+    assert_eq!(
+        header_only.outgoing[0].description, "[App.Auth.Token -> App.Billing]\n",
+        "desc 缺省只有头行、无正文行"
+    );
+}
+
+/// 边界：空模型 / 一侧无跨界边 → 空数组；同一输入两次调用逐字节相等。
+#[test]
+fn subtree_rollup空侧空模型与确定性边界() {
+    let empty = subtree_rollup(&Model::empty(), "App");
+    assert!(
+        empty.outgoing.is_empty() && empty.incoming.is_empty(),
+        "空模型：两侧皆空数组"
+    );
+
+    let model = model_with(
+        &["App", "App.Auth", "App.Billing"],
+        vec![
+            typed(
+                "App.Auth",
+                "App.Billing",
+                Some("跨域"),
+                &["Load"],
+                &["Session"],
+            ),
+            typed("App", "App.Billing", None, &["Init"], &[]),
+        ],
+    );
+    let auth = subtree_rollup(&model, "App.Auth");
+    assert!(auth.incoming.is_empty(), "无入向边 → incoming 为空数组");
+    assert_eq!(auth.outgoing.len(), 1);
+
+    let top = subtree_rollup(&model, "App");
+    assert!(
+        top.outgoing.is_empty() && top.incoming.is_empty(),
+        "两端皆在子树内 ⇔ internal，不计入任何一侧的组"
+    );
+
+    let first = subtree_rollup(&model, "App.Auth");
+    let second = subtree_rollup(&model, "App.Auth");
+    assert_eq!(
+        rollup_shape(&first.outgoing),
+        rollup_shape(&second.outgoing)
+    );
+    for (left, right) in first.outgoing.iter().zip(&second.outgoing) {
+        assert_eq!(
+            left.description, right.description,
+            "连续两次调用逐字节相等"
+        );
+        assert_eq!(
+            left.edges
+                .iter()
+                .map(|edge| (edge.from.as_str(), edge.to.as_str()))
+                .collect::<Vec<_>>(),
+            right
+                .edges
+                .iter()
+                .map(|edge| (edge.from.as_str(), edge.to.as_str()))
+                .collect::<Vec<_>>(),
+            "edges 逐条相等"
+        );
+    }
+}
+
+/// 异常（源码锚）：全仓只有这一份成员判定 / 分桶 / 归组 / 拼接实现——`graph.rs` 里
+/// `subtree_slice` / `subtree_rollup` 各一函数，`[{} -> {}]` 拼接字面只在 `graph.rs`；
+/// 消费面（`dto` / `resolve` / `trace`）只调原语不重写。
+#[test]
+fn 邻域原语单一实现源码自证() {
+    let code_of = |source: &str| -> String {
+        source
+            .lines()
+            .filter(|line| !line.trim_start().starts_with("//"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    let graph_code = code_of(include_str!("graph.rs"));
+    assert_eq!(
+        graph_code.matches("fn subtree_slice").count(),
+        1,
+        "成员判定与分桶的实现恰一份"
+    );
+    assert_eq!(
+        graph_code.matches("fn subtree_rollup").count(),
+        1,
+        "归组原语的实现恰一份"
+    );
+    assert!(
+        graph_code.contains("[{} -> {}]"),
+        "拼接格式的唯一定义点在 graph.rs"
+    );
+
+    for (name, source) in [
+        ("dto.rs", include_str!("dto.rs")),
+        ("resolve.rs", include_str!("resolve.rs")),
+        ("trace.rs", include_str!("trace.rs")),
+        ("search.rs", include_str!("search.rs")),
+        ("edit/mod.rs", include_str!("edit/mod.rs")),
+        ("drift/mod.rs", include_str!("drift/mod.rs")),
+    ] {
+        let code = code_of(source);
+        for forbidden in ["fn subtree_slice", "fn subtree_rollup", "[{} -> {}]"] {
+            assert!(
+                !code.contains(forbidden),
+                "{name} 不得出第二套成员判定 / 分桶 / 拼接实现：{forbidden}"
+            );
+        }
+    }
+
+    for (name, source) in [
+        ("dto.rs", include_str!("dto.rs")),
+        ("resolve.rs", include_str!("resolve.rs")),
+        ("trace.rs", include_str!("trace.rs")),
+    ] {
+        assert!(
+            source.contains("subtree_slice(") || source.contains("subtree_rollup("),
+            "{name} 消费同一组原语（不另建邻域）"
+        );
+    }
 }

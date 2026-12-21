@@ -1,14 +1,18 @@
 import { Background, type Edge, ReactFlow, ReactFlowProvider, type Node } from '@xyflow/react';
 import { useMemo } from 'react';
 
-import { type ArchiGraph } from '@/types/generated/bindings';
+import type { ArchiGraph, ArchiRelation, ArchiRollupGroup } from '@/types/generated/bindings';
 
+import { rollupGroupMark } from '../../lib/drift-marks';
 import { shortName } from '../../lib/fqn';
 import { edgeVisual, granularityDash } from '../../lib/marks';
-import { type RelationEdge } from '../dashboard/use-archi-relation';
 import { BadgeNode, CardNode, CircleNode, type ArchiNodeData, ZoneNode } from './element-node';
 import { type ArchiEdgeData, CurveEdge, StraightEdge } from './relation-edge';
-import { type RelationGraphContext, useRelationGraph } from './use-relation-graph';
+import {
+  type RelationGraphContext,
+  type RelationGraphPage,
+  useRelationGraph,
+} from './use-relation-graph';
 
 /** 初视口适配全图：留边距，单节点不过度放大。 */
 const FIT_VIEW_OPTIONS = { padding: 0.2, minZoom: 0.5, maxZoom: 1 };
@@ -97,25 +101,40 @@ function toNodes(focus: string, zones: RelationGraphContext['zones']): { nodes: 
   return { nodes };
 }
 
+/** 分区边（入 / 出各一条）：一端是汇总组徽章、一端是聚焦卡片；颜色取组级最严重标记。 */
+function groupEdge(
+  focus: string,
+  group: ArchiRollupGroup,
+  marked: ArchiRelation[],
+  incoming: boolean,
+): ArchiFlowEdge {
+  const source = incoming ? group.target : focus;
+  const target = incoming ? focus : group.target;
+  const mark = rollupGroupMark(group, marked);
+  return {
+    id: `${source}->${target}`,
+    type: 'curve',
+    source,
+    target,
+    style: {
+      stroke: edgeVisual(mark.mark).stroke,
+      strokeDasharray: granularityDash(group) ?? undefined,
+    },
+    data: { apis: group.apis, types: group.types },
+  };
+}
+
 function toEdges(
-  selectedKey: string | null,
+  focus: string,
   relations: RelationGraphContext['relations'],
+  marked: ArchiRelation[],
 ): ArchiFlowEdge[] {
   const edges: ArchiFlowEdge[] = [];
-  for (const relation of [...relations.incoming, ...relations.outgoing]) {
-    const id = `${relation.from}->${relation.to}`;
-    edges.push({
-      id,
-      type: 'curve',
-      source: relation.from,
-      target: relation.to,
-      style: {
-        stroke: edgeVisual(relation.mark).stroke,
-        strokeDasharray: granularityDash(relation) ?? undefined,
-        ...(id === selectedKey ? { strokeWidth: 2 } : {}),
-      },
-      data: { apis: relation.apis, types: relation.types },
-    });
+  for (const group of relations.incoming) {
+    edges.push(groupEdge(focus, group, marked, true));
+  }
+  for (const group of relations.outgoing) {
+    edges.push(groupEdge(focus, group, marked, false));
   }
   for (const relation of relations.inside) {
     const id = `${relation.from}->${relation.to}`;
@@ -127,7 +146,6 @@ function toEdges(
       style: {
         stroke: edgeVisual(relation.mark).stroke,
         strokeDasharray: granularityDash(relation) ?? undefined,
-        ...(id === selectedKey ? { strokeWidth: 2 } : {}),
       },
       data: { apis: relation.apis, types: relation.types },
     });
@@ -144,48 +162,90 @@ function DriftErrorNotice({ message }: { message: string }): React.JSX.Element {
   );
 }
 
+function RelationGraphCanvas({
+  page,
+  marked,
+  focus,
+  setFocusOverride,
+}: {
+  page: RelationGraphPage;
+  marked: ArchiRelation[];
+  focus: string;
+  setFocusOverride: (focus: string) => void;
+}): React.JSX.Element {
+  const context = useRelationGraph(page, focus);
+  const zones = context?.zones ?? null;
+  const relations = context?.relations ?? null;
+  const nodes = useMemo(() => (zones === null ? [] : toNodes(focus, zones).nodes), [focus, zones]);
+  const edges = useMemo(
+    () => (relations === null ? [] : toEdges(focus, relations, marked)),
+    [focus, relations, marked],
+  );
+  return (
+    <ReactFlow
+      nodes={nodes}
+      edges={edges}
+      nodeTypes={nodeTypes}
+      edgeTypes={edgeTypes}
+      onNodeClick={(_event, node) => setFocusOverride(node.id)}
+      nodesDraggable={false}
+      nodesConnectable={false}
+      fitView={true}
+      fitViewOptions={FIT_VIEW_OPTIONS}
+      zoomOnScroll={false}
+      zoomOnDoubleClick={false}
+      panOnScroll
+    >
+      <Background bgColor="black" />
+    </ReactFlow>
+  );
+}
+
+/**
+ * 关系图画布（右栏「关系图」分段）：数据面 = `archi_module` 的 `slice` / `rollup` 与
+ * `detail.children`（零前端再切邻域）。入 / 出边分区按汇总组出徽章，子元素之间的依赖走
+ * 直线边；边不可点（点边详情命令已退役）。
+ */
 export function NodeRelationGraph({
-  graph,
+  page,
+  markedSlice,
   focus,
   setFocusOverride,
   driftError,
-  selectedEdge,
-  onSelectEdge,
 }: {
-  graph: ArchiGraph;
+  page: RelationGraphPage | null;
+  /** 带标记的切片（`driftMarks(report, slice)` 的产物；报告未到时为全 `none`） */
+  markedSlice: ArchiGraph | null;
   focus: string;
   setFocusOverride: (focus: string) => void;
   driftError: string | null;
-  selectedEdge: RelationEdge | null;
-  onSelectEdge: (edge: RelationEdge | null) => void;
 }): React.JSX.Element {
-  const { zones, relations } = useRelationGraph(graph, focus);
-  const { nodes } = useMemo(() => toNodes(focus, zones), [focus, zones]);
-  const selectedKey = selectedEdge === null ? null : `${selectedEdge.from}->${selectedEdge.to}`;
-  const edges = useMemo(() => toEdges(selectedKey, relations), [selectedKey, relations]);
+  const marked = useMemo(
+    () =>
+      page === null || markedSlice === null
+        ? null
+        : {
+            detail: page.detail,
+            rollup: page.rollup,
+            slice: { elements: markedSlice.elements, relations: markedSlice.relations },
+          },
+    [page, markedSlice],
+  );
   return (
     <ReactFlowProvider>
       {driftError === null ? null : <DriftErrorNotice message={driftError} />}
-      <ReactFlow
-        nodes={nodes}
-        edges={edges}
-        nodeTypes={nodeTypes}
-        edgeTypes={edgeTypes}
-        onNodeClick={(_event, node) => {
-          onSelectEdge(null);
-          setFocusOverride(node.id);
-        }}
-        onEdgeClick={(_event, edge) => onSelectEdge({ from: edge.source, to: edge.target })}
-        nodesDraggable={false}
-        nodesConnectable={false}
-        fitView={true}
-        fitViewOptions={FIT_VIEW_OPTIONS}
-        zoomOnScroll={false}
-        zoomOnDoubleClick={false}
-        panOnScroll
-      >
-        <Background bgColor="black" />
-      </ReactFlow>
+      {marked === null || markedSlice === null ? (
+        <div className="text-[13px] text-muted-foreground" data-testid="archi-graph-loading">
+          读取中
+        </div>
+      ) : (
+        <RelationGraphCanvas
+          marked={markedSlice.relations}
+          page={marked}
+          focus={focus}
+          setFocusOverride={setFocusOverride}
+        />
+      )}
     </ReactFlowProvider>
   );
 }

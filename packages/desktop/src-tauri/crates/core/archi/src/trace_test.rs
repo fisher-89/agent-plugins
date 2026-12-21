@@ -15,9 +15,8 @@ use foundation::layout::archi_graph_model_dir;
 use serde_json::{json, Value};
 
 use crate::{
-    edge_facts, relation_detail, trace_edge, trace_expand, trace_path, trace_subtree, EdgeRequest,
-    ExpandReport, ExpandRequest, PathReport, PathRequest, SubtreeReport, SubtreeRequest,
-    TraceDirection,
+    edge_facts, trace_edge, trace_expand, trace_path, trace_subtree, EdgeRequest, ExpandReport,
+    ExpandRequest, PathReport, PathRequest, SubtreeReport, SubtreeRequest, TraceDirection,
 };
 
 // ---------------------------------------------------------------------------
@@ -597,11 +596,12 @@ fn trace_edge已声明与零扫描面() {
     assert!(empty.declared.is_none(), "该对未声明");
     assert!(empty.used.is_empty(), "零取样面 ⇒ 零事实名");
 
-    // 与 `relation_detail` 的声明面同源（同一 `edge_facts` 的薄包装）
-    let detail = relation_detail(temp.root(), "App.A", "App.B").expect("关系详情应成功");
-    assert_eq!(detail.declared, vec!["alpha".to_owned()]);
-    assert_eq!(detail.model_file, declared.model_file);
-    assert_eq!(i64::from(detail.model_line), declared.model_line);
+    // 与 `edge_facts` 的声明面同源（`trace_edge` 是它的拓扑投影）
+    let facts = edge_facts(&root, "App.A", "App.B").expect("边事实应成功");
+    let fact_declared = facts.declared.expect("已声明 ⇒ declared 非空");
+    assert_eq!(fact_declared.apis, vec!["alpha".to_owned()]);
+    assert_eq!(fact_declared.model_file, declared.model_file);
+    assert_eq!(fact_declared.model_line, declared.model_line);
 }
 
 /// 边界：起点元素缺席才 `Err`；目标缺席与关系缺席都不 `Err`。
@@ -961,4 +961,17 @@ fn trace_四op边界口径回归与零配置() {
             "trace.rs 零 `{banned}` 读取（拓扑投影不读看护配置）"
         );
     }
+    // 子树切片走邻域原语单点：`trace.rs` 调用 `crate::graph::subtree_slice` 恰一处、
+    // 零第二份成员判定 / 分桶实现（上限截断留 trace 层）
+    assert_eq!(
+        code.iter()
+            .filter(|line| line.contains("crate::graph::subtree_slice("))
+            .count(),
+        1,
+        "trace.rs 子树切片走 `crate::graph::subtree_slice`（邻域原语单点）"
+    );
+    assert!(
+        code.iter().all(|line| !line.contains("fn subtree_slice")),
+        "trace.rs 零第二份成员判定 / 分桶实现"
+    );
 }

@@ -179,7 +179,6 @@ const COMMAND_WRAPPERS: &[&str] = &[
     "archiFileTree",
     "archiApiCheck",
     "archiApiGenerate",
-    "archiRelation",
     "readFile",
     "notificationSubscribe",
     "notificationList",
@@ -250,7 +249,6 @@ const COMMAND_NAMES: &[&str] = &[
     "archi_file_tree",
     "archi_api_check",
     "archi_api_generate",
-    "archi_relation",
     "read_file",
     "notification_subscribe",
     "notification_list",
@@ -362,9 +360,10 @@ const DTO_TYPES: &[&str] = &[
     "ArchiInterfaceAsset",
     "ArchiMatchedElement",
     "ArchiModuleDetail",
+    "ArchiModulePage",
     "ArchiReexportAlias",
     "ArchiRelation",
-    "ArchiRelationDetail",
+    "ArchiRollupGroup",
     "ArchiScanReport",
     "ArchiTopologyAsset",
     "ArchiUnresolvedFile",
@@ -1260,20 +1259,20 @@ fn command清单补录_app_environment后38条且既有锚点与在册命令保�
     // 本变更范围）：条目数 37 → 38（app_environment，登记序即 all_commands!
     // 末尾），首锚不变、尾锚随新命令后移
     // 合并侧两变更各补录一条（架构页文件树 + agent_answer）：条目数 48 → 50；
-    // 其后补 agent_steer（50 → 51）；archi_relation（56 → 57）；通知域五条
+    // 其后补 agent_steer（50 → 51）；点边详情命令（56 → 57）；通知域五条
     // （57 → 62）；补 get_default_agent_instance（62 → 63）；本变更再补更新域
     // 三命令（63 → 66，登记序即 all_commands! 末尾，既有前缀零位移）；
     // 测试页签命令再补一条（66 → 67）；本变更补会话工具面单查命令（67 → 68，
     // 登记序即 all_commands! 末尾，既有前缀零位移）
     assert_eq!(
         COMMAND_NAMES.len(),
-        67,
-        "命令清单累计补录（63 → 66 → 67 → 68 → 67：gate 命令下线）"
+        66,
+        "命令清单累计补录（63 → 66 → 67 → 68 → 67 → 66：点边详情命令退役）"
     );
     assert_eq!(
         COMMAND_WRAPPERS.len(),
-        67,
-        "包装清单累计补录（63 → 66 → 67 → 68 → 67：gate 命令下线）"
+        66,
+        "包装清单累计补录（63 → 66 → 67 → 68 → 67 → 66：点边详情命令退役）"
     );
     assert!(
         COMMAND_NAMES.contains(&"agent_steer"),
@@ -1369,9 +1368,14 @@ fn command清单补录_app_environment后38条且既有锚点与在册命令保�
 fn dto类型清单零补录_条目数与首尾锚持衡() {
     assert_eq!(
         DTO_TYPES.len(),
-        121,
-        "清单 115 → 123 → 124 → 121 → 120 → 121：gate 类型下线、`ArchiSuppressVia` 退役；\
-         `ArchiReexportAlias` 补录"
+        122,
+        "清单 115 → 123 → 124 → 121 → 120 → 121 → 122：gate 类型下线、`ArchiSuppressVia` 退役；\
+         `ArchiReexportAlias` 补录；本变更删 `ArchiRelationDetail`、增 `ArchiModulePage` / \
+         `ArchiRollupGroup`"
+    );
+    assert!(
+        DTO_TYPES.contains(&"ArchiModulePage") && DTO_TYPES.contains(&"ArchiRollupGroup"),
+        "本变更两新出线类型在册（`ArchiRelationDetail` 同批退役）"
     );
     assert_eq!(DTO_TYPES.first(), Some(&"ActivePhase"), "首锚持衡");
     assert_eq!(
@@ -2016,7 +2020,7 @@ fn 登记面_新命令为清单末条且既有清单零遗漏() {
 // ---------------------------------------------------------------------------
 
 /// 架构域命令族（invoke 名 / 包装名成对）。
-const ARCHI_COMMANDS: [(&str, &str); 8] = [
+const ARCHI_COMMANDS: [(&str, &str); 7] = [
     ("archi_graph", "archiGraph"),
     ("archi_module", "archiModule"),
     ("archi_change_summary", "archiChangeSummary"),
@@ -2024,11 +2028,10 @@ const ARCHI_COMMANDS: [(&str, &str); 8] = [
     ("archi_file_tree", "archiFileTree"),
     ("archi_api_check", "archiApiCheck"),
     ("archi_api_generate", "archiApiGenerate"),
-    ("archi_relation", "archiRelation"),
 ];
 
 /// 架构域出线类型名（`Archi*` 投影 + 五组封闭词汇）。
-const ARCHI_DTO_TYPES: [&str; 26] = [
+const ARCHI_DTO_TYPES: [&str; 27] = [
     "ArchiApiCheck",
     "ArchiApiMeta",
     "ArchiApiWriteOutcome",
@@ -2045,9 +2048,10 @@ const ARCHI_DTO_TYPES: [&str; 26] = [
     "ArchiGraph",
     "ArchiInterfaceAsset",
     "ArchiModuleDetail",
+    "ArchiModulePage",
     "ArchiReexportAlias",
     "ArchiRelation",
-    "ArchiRelationDetail",
+    "ArchiRollupGroup",
     "ArchiTopologyAsset",
     "EdgeMark",
     "ElementKind",
@@ -2084,7 +2088,7 @@ fn archi命令族在册且既有条目零位移() {
 
     // 尾部追加：新命令位于 `app_environment` 之后且序固定（通知域五条、默认
     // 读取命令、更新域三命令、测试页签命令与本变更的会话工具面单查命令在本族
-    // 之后按登记序追加，故尾部清单含 22 条）
+    // 之后按登记序追加，故尾部清单含 20 条）
     let tail_start = COMMAND_NAMES
         .iter()
         .position(|name| *name == "app_environment")
@@ -2101,7 +2105,6 @@ fn archi命令族在册且既有条目零位移() {
             "archi_file_tree",
             "archi_api_check",
             "archi_api_generate",
-            "archi_relation",
             "read_file",
             "notification_subscribe",
             "notification_list",
@@ -2581,12 +2584,12 @@ fn 登记面_架构页会话清单命令在册() {
 fn 登记面_命令总数加三且两清单持衡() {
     assert_eq!(
         COMMAND_NAMES.len(),
-        67,
-        "累计补录后的命令总数（51 → 68 → 67：gate 命令下线）"
+        66,
+        "累计补录后的命令总数（51 → 68 → 67 → 66：点边详情命令退役）"
     );
     assert_eq!(
         COMMAND_WRAPPERS.len(),
-        67,
+        66,
         "包装清单条目数与 invoke 清单持衡（一一对应）"
     );
 }
@@ -2740,11 +2743,11 @@ fn archi_drift登记面加一且尾锚随动() {
         Some(&"sessionToolSurface"),
         "包装清单同序尾锚"
     );
-    // 既有前缀零位移：前 56 条的尾锚仍是通用读命令
+    // 既有前缀零位移：前 55 条的尾锚仍是通用读命令
     assert_eq!(
-        COMMAND_NAMES[..56].last(),
+        COMMAND_NAMES[..55].last(),
         Some(&"read_file"),
-        "既有 56 条前缀零位移（read_file 仍为前缀末条）"
+        "既有 55 条前缀零位移（read_file 仍为前缀末条）"
     );
     // 前一条 archi 命令下标零位移（尾部追加不改既有条目）
     let summary_index = COMMAND_NAMES
@@ -3047,17 +3050,17 @@ fn 登记面_三新命令在两清单与生成物各在册() {
 }
 
 /// 正向：总数锚 51 → 66（逐变更叠加，两份清单持衡、一一对应）；
-/// 尾锚随更新域三命令追加落到 `update_install`，既有 56 条前缀零位移。
+/// 尾锚随更新域三命令追加落到 `update_install`，既有 55 条前缀零位移。
 #[test]
 fn 登记面_总数五十且尾锚零位移() {
     assert_eq!(
         COMMAND_NAMES.len(),
-        67,
-        "命令清单总数 51 → 68 → 67：gate 命令下线"
+        66,
+        "命令清单总数 51 → 68 → 67 → 66：点边详情命令退役"
     );
     assert_eq!(
         COMMAND_WRAPPERS.len(),
-        67,
+        66,
         "包装清单条目数与 invoke 清单持衡（一一对应）"
     );
     assert_eq!(
@@ -3071,12 +3074,12 @@ fn 登记面_总数五十且尾锚零位移() {
         "包装清单同序尾锚"
     );
     assert_eq!(
-        COMMAND_NAMES[..56].last(),
+        COMMAND_NAMES[..55].last(),
         Some(&"read_file"),
-        "既有 56 条前缀零位移（尾部 read_file 仍是前缀末条）"
+        "既有 55 条前缀零位移（尾部 read_file 仍是前缀末条）"
     );
     assert_eq!(
-        COMMAND_WRAPPERS[..56].last(),
+        COMMAND_WRAPPERS[..55].last(),
         Some(&"readFile"),
         "包装清单前缀同序尾锚"
     );
@@ -3780,7 +3783,7 @@ fn 文件树四类型与命令在双产物在册() {
 }
 
 /// 边界（AC-14 / 尾锚判据）：既有清单条目零位移——新增项只插在 archi 段尾部，
-/// `read_file` / `readFile` 仍是既有 56 条前缀的末条（通知域五条与默认读取命令
+/// `read_file` / `readFile` 仍是既有 55 条前缀的末条（通知域五条与默认读取命令
 /// 在其后追加，全量尾锚随动到 `get_default_agent_instance`）。
 #[test]
 fn 文件树登记面尾锚零位移() {
@@ -3788,12 +3791,12 @@ fn 文件树登记面尾锚零位移() {
     let content = String::from_utf8(authoritative_snapshot()).expect("产物为 UTF-8 文本");
 
     assert_eq!(
-        COMMAND_NAMES[..56].last(),
+        COMMAND_NAMES[..55].last(),
         Some(&"read_file"),
-        "既有 56 条前缀尾锚仍 read_file"
+        "既有 55 条前缀尾锚仍 read_file"
     );
     assert_eq!(
-        COMMAND_WRAPPERS[..56].last(),
+        COMMAND_WRAPPERS[..55].last(),
         Some(&"readFile"),
         "包装清单前缀尾锚仍 readFile"
     );
@@ -4573,46 +4576,13 @@ fn zod产物_两新命令返回schema指向报告类型() {
 }
 
 // ===========================================================================
-// 关系详情面（`relation-api-dependency-check` / AC-10 / D22）
+// 关系面（`relation-api-dependency-check` / AC-10 / D22）
 //
 // 生成物零手改：新类型与新命令只来自 `bindings:export` 重导。判据面是「清单在册 +
-// 产物逐名含」，清单顺序按字典序（`ArchiRelation` 之后紧跟 `ArchiRelationDetail`）。
+// 产物逐名含」，清单顺序按字典序。
 // ===========================================================================
 
-/// 正向：`ARCHI_DTO_TYPES` 字典序中 `ArchiRelationDetail` 紧随 `ArchiRelation`，
-/// 且两者都在产物中出线。
-#[test]
-fn 生成物_关系详情类型紧随关系类型在册() {
-    let _lock = lock();
-    let content = String::from_utf8(authoritative_snapshot()).expect("产物为 UTF-8 文本");
-
-    let index = ARCHI_DTO_TYPES
-        .iter()
-        .position(|name| *name == "ArchiRelation")
-        .expect("ArchiRelation 在册");
-    assert_eq!(
-        ARCHI_DTO_TYPES[index + 1],
-        "ArchiRelationDetail",
-        "字典序紧随关系类型（清单序即可读性锚）"
-    );
-    for name in ["ArchiRelation", "ArchiRelationDetail"] {
-        assert!(
-            content.contains(&format!("export type {name} =")),
-            "产物缺 `export type {name} =`"
-        );
-    }
-    assert!(
-        content.contains("archiRelation: (root: string, from: string, to: string)"),
-        "产物含三条参数的 `archiRelation` 包装"
-    );
-    assert!(
-        content.contains("\"archi_relation\""),
-        "产物含 invoke 命令名 `archi_relation`"
-    );
-}
-
-/// 边界：`ArchiRelation` 的 `types` 为末尾第七字段（前六字段零位移），`ArchiRelationDetail`
-/// 十二字段按声明序出线（两桶 camelCase；`types` 不进 detail）。
+/// 边界：`ArchiRelation` 的 `types` 为末尾第七字段（前六字段零位移）。
 #[test]
 fn 生成物_关系与详情字段面() {
     let _lock = lock();
@@ -4640,34 +4610,10 @@ fn 生成物_关系与详情字段面() {
         relation.contains("apis: string[]"),
         "`apis` 出线为非可选字符串数组：\n{relation}"
     );
-
-    let detail = type_section(&content, "ArchiRelationDetail");
-    assert_eq!(
-        field_names(&detail),
-        vec![
-            "from",
-            "to",
-            "description",
-            "mark",
-            "reason",
-            "modelFile",
-            "modelLine",
-            "declared",
-            "used",
-            "usedNotDeclared",
-            "declaredNotUsed",
-            "occurrences",
-        ],
-        "关系详情十二字段按声明序出线（两桶 camelCase）"
-    );
-    assert!(
-        detail.contains("occurrences: ArchiDriftOccurrence[]"),
-        "命中点复用既有聚集类型（零新嵌套类型）"
-    );
 }
 
 /// 正向：zod 侧同向（DTO 驱动的另一类生成物）——`ArchiRelationSchema` 含 `types`
-/// 字符串数组项，`ArchiRelationDetailSchema` 零 `types` 键（`types` 不进详情面）。
+/// 字符串数组项。
 #[test]
 fn 生成物_zod关系schema含types且详情零types键() {
     let _lock = lock();
@@ -4681,12 +4627,6 @@ fn 生成物_zod关系schema含types且详情零types键() {
     assert!(
         relation.contains("get apis() { return z.array(z.string()); },"),
         "既有 `apis` 数组项零改动：\n{relation}"
-    );
-
-    let detail = zod_section(&content, "ArchiRelationDetailSchema");
-    assert!(
-        !detail.contains("types"),
-        "`types` 不进详情 schema：\n{detail}"
     );
 }
 
@@ -4703,7 +4643,7 @@ fn 生成物_关系面清单与产物双向自洽() {
             "清单在册但产物缺声明：{name}"
         );
     }
-    for name in ["ArchiRelation", "ArchiRelationDetail"] {
+    for name in ["ArchiRelation", "ArchiRollupGroup"] {
         assert!(
             DTO_TYPES.contains(&name),
             "产物有该类型而总清单漏登：{name}"
@@ -4767,10 +4707,10 @@ fn 通知五命令按登记序追加且既有前缀零位移() {
         "两清单长度恒相等"
     );
 
-    // 既有前缀零位移：前 56 条的首锚与尾锚不变（通知域只追加不改写）
-    assert_eq!(COMMAND_NAMES[..56].first(), Some(&"list_changes"));
-    assert_eq!(COMMAND_NAMES[..56].last(), Some(&"read_file"));
-    assert_eq!(COMMAND_WRAPPERS[..56].last(), Some(&"readFile"));
+    // 既有前缀零位移：前 55 条的首锚与尾锚不变（通知域只追加不改写）
+    assert_eq!(COMMAND_NAMES[..55].first(), Some(&"list_changes"));
+    assert_eq!(COMMAND_NAMES[..55].last(), Some(&"read_file"));
+    assert_eq!(COMMAND_WRAPPERS[..55].last(), Some(&"readFile"));
 }
 
 /// 异常：`all_commands!` 登记面反向锚——`notification_` 前缀命令名恰 5 处且零
@@ -5683,10 +5623,19 @@ fn ReexportAlias在两份清单中字典序插入() {
             .iter()
             .position(|entry| *entry == "ArchiRelation")
             .unwrap_or_else(|| panic!("{label} 必须含 `ArchiRelation`"));
+        let page = list
+            .iter()
+            .position(|entry| *entry == "ArchiModulePage")
+            .unwrap_or_else(|| panic!("{label} 必须含 `ArchiModulePage`"));
+        assert_eq!(
+            page,
+            module + 1,
+            "{label}: `ArchiModulePage` 紧接 `ArchiModuleDetail`（字典序插入，非尾部追加）"
+        );
         assert_eq!(
             position,
-            module + 1,
-            "{label}: `ArchiReexportAlias` 紧接 `ArchiModuleDetail`（字典序插入，非尾部追加）"
+            module + 2,
+            "{label}: `ArchiReexportAlias` 紧随 `ArchiModulePage`（既有条目零位移）"
         );
         assert_eq!(
             relation,
@@ -5695,16 +5644,16 @@ fn ReexportAlias在两份清单中字典序插入() {
         );
         assert!(position + 1 < list.len(), "{label}: 插入点在表内（非尾部）");
     }
-    assert_eq!(ARCHI_DTO_TYPES.len(), 26, "`ARCHI_DTO_TYPES` 定长 26（+1）");
+    assert_eq!(ARCHI_DTO_TYPES.len(), 27, "`ARCHI_DTO_TYPES` 定长 27（+1）");
     assert_eq!(
         ARCHI_DTO_TYPES
             .iter()
-            .position(|entry| *entry == "ArchiRelationDetail"),
+            .position(|entry| *entry == "ArchiRollupGroup"),
         ARCHI_DTO_TYPES
             .iter()
             .position(|entry| *entry == "ArchiRelation")
             .map(|index| index + 1),
-        "`ArchiRelation → ArchiRelationDetail` 相邻断言不受插入影响"
+        "`ArchiRelation → ArchiRollupGroup` 相邻断言不受插入影响"
     );
 }
 
@@ -5714,11 +5663,11 @@ fn ReexportAlias在两份清单中字典序插入() {
 /// （长度断言只作连带核对）。
 #[test]
 fn 清单漏项失败面反证() {
-    // ① 定长声明写死 26：漏写 `ArchiReexportAlias` 则 `[&str; 26]` 不成立（编译/定长即红）
+    // ① 定长声明写死 27：漏写 `ArchiModulePage` / `ArchiRollupGroup` 则 `[&str; 27]` 不成立（编译/定长即红）
     let source = include_str!("mod_test.rs");
     assert!(
-        source.contains("const ARCHI_DTO_TYPES: [&str; 26] = ["),
-        "`ARCHI_DTO_TYPES` 定长声明 26（漏条目即定长不成立）"
+        source.contains("const ARCHI_DTO_TYPES: [&str; 27] = ["),
+        "`ARCHI_DTO_TYPES` 定长声明 27（漏条目即定长不成立）"
     );
     assert!(
         source.contains("const DTO_TYPES: &[&str] = &["),
@@ -5734,7 +5683,7 @@ fn 清单漏项失败面反证() {
     }
     assert_eq!(
         DTO_TYPES.len(),
-        121,
+        122,
         "`DTO_TYPES` 长度断言是连带核对（语义判据是逐名命中）"
     );
 
@@ -5755,4 +5704,105 @@ fn 清单漏项失败面反证() {
         restored, content,
         "重导出后 bindings.ts 恢复为权威内容（零手改残留）"
     );
+}
+
+/// 修改（AC-5 / AC-6 · 清单守卫）：本变更退役 `archi_relation` 命令与
+/// `ArchiRelationDetail` 类型——五份清单计数随动（`COMMAND_NAMES` /
+/// `COMMAND_WRAPPERS` 67 → 66、`ARCHI_COMMANDS` 8 → 7、`DTO_TYPES` 121 → 122、
+/// `ARCHI_DTO_TYPES` 26 → 27），退役名在三份命令 / DTO 清单与两份生成物文本面零
+/// 命中，`archiModule` 包装返回 `ArchiModulePage`、两新类型在产物逐名命中。
+#[test]
+fn archi退役命令与详情类型零命中且五份清单计数持衡() {
+    assert_eq!(
+        COMMAND_NAMES.len(),
+        66,
+        "`COMMAND_NAMES` 定长 66（67 → 66：删 `archi_relation`）"
+    );
+    assert_eq!(
+        COMMAND_WRAPPERS.len(),
+        66,
+        "`COMMAND_WRAPPERS` 定长 66（67 → 66：删 `archiRelation`）"
+    );
+    assert_eq!(
+        ARCHI_COMMANDS.len(),
+        7,
+        "`ARCHI_COMMANDS` 定长 7（8 → 7：删 `(\"archi_relation\", \"archiRelation\")`）"
+    );
+    assert_eq!(
+        DTO_TYPES.len(),
+        122,
+        "`DTO_TYPES` 定长 122（121 → 122：删 `ArchiRelationDetail`、增两新类型）"
+    );
+    assert_eq!(
+        ARCHI_DTO_TYPES.len(),
+        27,
+        "`ARCHI_DTO_TYPES` 定长 27（26 → 27）"
+    );
+    assert_eq!(
+        COMMAND_NAMES.len(),
+        COMMAND_WRAPPERS.len(),
+        "两份命令清单恒同长（一一对应）"
+    );
+
+    // 三份命令 / DTO 清单退役名零命中（逐名单点，缺一即点名）
+    for retired in ["archi_relation", "archiRelation", "ArchiRelationDetail"] {
+        assert!(
+            !COMMAND_NAMES.contains(&retired),
+            "`COMMAND_NAMES` 零命中退役名：{retired}"
+        );
+        assert!(
+            !COMMAND_WRAPPERS.contains(&retired),
+            "`COMMAND_WRAPPERS` 零命中退役名：{retired}"
+        );
+        assert!(
+            !DTO_TYPES.contains(&retired),
+            "`DTO_TYPES` 零命中退役名：{retired}"
+        );
+        assert!(
+            !ARCHI_DTO_TYPES.contains(&retired),
+            "`ARCHI_DTO_TYPES` 零命中退役名：{retired}"
+        );
+    }
+    for (name, wrapper) in ARCHI_COMMANDS {
+        assert_ne!(name, "archi_relation", "`ARCHI_COMMANDS` 零命中退役命令");
+        assert_ne!(wrapper, "archiRelation", "`ARCHI_COMMANDS` 零命中退役包装");
+    }
+
+    // 生成物文本面：退役名零命中、新类型与包装返回类型在场
+    let _lock = lock();
+    let content = String::from_utf8(authoritative_snapshot()).expect("产物为 UTF-8 文本");
+    for retired in ["archi_relation", "archiRelation", "ArchiRelationDetail"] {
+        assert!(
+            !content.contains(retired),
+            "`bindings.ts` 文本面零命中退役名：{retired}"
+        );
+    }
+    assert!(
+        content.contains(
+            "archiModule: (root: string, element: string) => \
+             __TAURI_INVOKE<ArchiModulePage>(\"archi_module\", { root, element })"
+        ),
+        "`archiModule` 包装返回 `ArchiModulePage`（入参 `root` / `element` 不变）"
+    );
+    for present in ["ArchiModulePage", "ArchiRollupGroup"] {
+        assert!(
+            content.contains(&format!("export type {present} =")),
+            "产物缺本变更新出线类型声明：{present}"
+        );
+    }
+
+    // zod 生成物文本面：退役名零命中、具名 schema 在场
+    let zod = authoritative_zod_snapshot();
+    for retired in ["archi_relation", "archiRelation", "ArchiRelationDetail"] {
+        assert!(
+            !zod.contains(retired),
+            "`bindings.zod.ts` 文本面零命中退役名：{retired}"
+        );
+    }
+    for present in ["ArchiModulePageSchema", "ArchiRollupGroupSchema"] {
+        assert!(
+            zod.contains(&format!("export const {present} =")),
+            "zod 产物缺具名 schema：{present}"
+        );
+    }
 }

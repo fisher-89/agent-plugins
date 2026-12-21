@@ -1,0 +1,16 @@
+
+=== packages_desktop_vite-plus (vite-plus) · files=15 ===
+[33m02:56:31 (22380) WARN ProjectReader[39m Glob pattern "src/views/architecture/components/dashboard/relation-info.tsx" did not result in any files.
+[33m02:56:31 (22380) WARN ProjectReader[39m Glob pattern "src/views/architecture/components/dashboard/use-archi-relation.ts" did not result in any files.
+[32m02:56:31 (22380) INFO ProjectReader[39m Found 13 of 359 file(s) to be mutated.
+[32m02:56:31 (22380) INFO Instrumenter[39m Instrumented 13 source file(s) with 1074 mutant(s)
+[32m02:56:32 (22380) INFO ConcurrencyTokenProvider[39m Creating 8 test runner process(es).
+[32m02:56:34 (22380) INFO DryRunExecutor[39m Starting initial test run (vitest test runner with "perTest" coverage analysis). This may take a while.
+[32m02:57:08 (22380) INFO DryRunExecutor[39m Initial test run succeeded. Ran 546 tests in 34 seconds (net 19149.74179999999 ms, overhead 14926.258200000011 ms).
+[32m03:05:34 (22380) INFO JsonReporter[39m Your report can be found at: file:///D:/Projects/_worktrees/wps-claude-plugin/archi-detail-vs-relation-graph-data/openspec/changes/archi-detail-vs-relation-graph-data/reports/test/packages_desktop_vite-plus/mutation/mutation-seg-0.json
+[32m03:05:34 (22380) INFO MutationTestExecutor[39m Done in 9 minutes and 2 seconds.
+
+=== packages_desktop_src-tauri_rust (rust) · files=26 ===
+Found 33 mutants to test
+33 mutants tested in 2m: 33 unviable
+ WARN No mutants were viable: perhaps there is a problem with building in a scratch directory. Look in mutants.out/log/* for more information.

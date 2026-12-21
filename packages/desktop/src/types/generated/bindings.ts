@@ -314,8 +314,8 @@ export const commands = {
 	appEnvironment: () => __TAURI_INVOKE<AppEnvironment>("app_environment"),
 	/**  画布数据（停摆 / 正常两态）。 */
 	archiGraph: (root: string) => __TAURI_INVOKE<ArchiGraph>("archi_graph", { root }),
-	/**  单元素投影（与 agent 工具同一投影）。 */
-	archiModule: (root: string, element: string) => __TAURI_INVOKE<ArchiModuleDetail>("archi_module", { root, element }),
+	/**  单元素关系图页：`detail`（与 agent 工具 `archi_detail` 同一投影）+ `slice` + `rollup`。 */
+	archiModule: (root: string, element: string) => __TAURI_INVOKE<ArchiModulePage>("archi_module", { root, element }),
 	/**  归档确认面的模型结构 diff 摘要（`null` = 无改动 / 无可比基线）。 */
 	archiChangeSummary: (root: string, changeId: string) => __TAURI_INVOKE<ArchiChangeSummary | null>("archi_change_summary", { root, changeId }),
 	/**  架构漂移检查（命令层零判定、零 vcs 取数）。 */
@@ -326,8 +326,6 @@ export const commands = {
 	archiApiCheck: (root: string) => __TAURI_INVOKE<ArchiApiCheck>("archi_api_check", { root }),
 	/**  契约生成物写盘（只增只改、从不删）。 */
 	archiApiGenerate: (root: string) => __TAURI_INVOKE<ArchiApiWriteOutcome>("archi_api_generate", { root }),
-	/**  单条关系的详情（模型面 + 实际使用 + 两桶 + 命中点；点开即取）。 */
-	archiRelation: (root: string, from: string, to: string) => __TAURI_INVOKE<ArchiRelationDetail>("archi_relation", { root, from, to }),
 	/**  通用文件读取（唯一内容出口）：字节分页 + 同批 stat。 */
 	readFile: (path: string, offset: number | null, limit: number | null) => __TAURI_INVOKE<FileSlice | null>("read_file", { path, offset, limit }),
 	/**  订阅后端事件通知：返回**当前未读数**作为前端徽标初值。 */
@@ -970,7 +968,7 @@ export type ArchiCheckStatus =
 /**  无模型（不检查） */
 "skipped";
 
-/**  入边对端（`dependedBy` 条目）。 */
+/**  入向汇总组（`dependedBy` 条目）。 */
 export type ArchiDependedBy = {
 	/**  依赖方元素 FQN */
 	source: string,
@@ -978,7 +976,7 @@ export type ArchiDependedBy = {
 	description: string | null,
 };
 
-/**  出边对端（`dependsOn` 条目）。 */
+/**  出向汇总组（`dependsOn` 条目）。 */
 export type ArchiDependsOn = {
 	/**  被依赖元素 FQN */
 	target: string,
@@ -1275,9 +1273,9 @@ export type ArchiMatchedElement = {
 export type ArchiModuleDetail = {
 	/**  元素本体 */
 	element: ArchiElement,
-	/**  出边 */
+	/**  出向汇总组（整棵子树口径；与 `archi_module.rollup.outgoing` 同源同序） */
 	dependsOn: ArchiDependsOn[],
-	/**  入边 */
+	/**  入向汇总组（整棵子树口径；与 `archi_module.rollup.incoming` 同源同序） */
 	dependedBy: ArchiDependedBy[],
 	/**  直接子元素 FQN（字典序） */
 	children: string[],
@@ -1303,6 +1301,42 @@ export type ArchiModuleDetail = {
 	assets: ArchiAssetSet,
 	/**  一句话读法指引（静态文本，零变量插值） */
 	reading: string,
+};
+
+/**  单元素关系图页（`archi_module` 的返回）：`detail` / `slice` / `rollup` 三段嵌套——`detail` 与 agent 工具 `archi_detail` 同一投影，`slice` 为子树切片（`subtree_slice` 的投影）、`rollup` 为汇总组（`subtree_rollup` 的投影）；无 `counts`、无 `truncated`（IPC 不截断，长度直接可得）。 */
+export type ArchiModulePage = {
+	/**  元素详情（与 `archi_detail` 同一投影）。 */
+	detail: ArchiModuleDetail,
+	/**  子树切片：`elements` 含子树 T 成员与跨界端点、`relations` 为触及 T 的叶子边。 */
+	slice: {
+		/**  切片元素（含子树 T 成员与跨界端点；FQN 字典序）。 */
+		elements: ArchiElement[],
+		/**  触及 T 的叶子边（`(from, to)` 字典序）。 */
+		relations: ArchiRelation[],
+	},
+	/**  汇总组：出 / 入向各一串，组序按对端 FQN 字典序。 */
+	rollup: {
+		/**  出向汇总组（T 内指向 T 外按 `to` 归组）。 */
+		outgoing: ArchiRollupGroup[],
+		/**  入向汇总组（T 外指向 T 内按 `from` 归组）。 */
+		incoming: ArchiRollupGroup[],
+	},
+};
+
+/**  `ArchiModulePage.rollup` 的值位内联容器（不出线名、不进 `$defs`）。 */
+export type ArchiModuleRollup = {
+	/**  出向汇总组（T 内指向 T 外按 `to` 归组）。 */
+	outgoing: ArchiRollupGroup[],
+	/**  入向汇总组（T 外指向 T 内按 `from` 归组）。 */
+	incoming: ArchiRollupGroup[],
+};
+
+/**  `ArchiModulePage.slice` 的值位内联容器（不出线名、不进 `$defs`）。 */
+export type ArchiModuleSlice = {
+	/**  切片元素（含子树 T 成员与跨界端点；FQN 字典序）。 */
+	elements: ArchiElement[],
+	/**  触及 T 的叶子边（`(from, to)` 字典序）。 */
+	relations: ArchiRelation[],
 };
 
 /**  接口面的一跳再导出别名：本元素的名字被哪个祖先元素以何别名再导出。 */
@@ -1341,47 +1375,6 @@ export type ArchiRelation = {
 };
 
 /**
- *  单条关系的详情投影（`archi_relation` 的出参）。
- * 
- *  模型面（`from` / `to` / `description` / `mark` / `reason` / `modelFile` /
- *  `modelLine` / `declared`）与事实面（`used`）+ 两桶（`usedNotDeclared` /
- *  `declaredNotUsed`）+ 命中点（`occurrences`，复用 [`ArchiDriftOccurrence`]）。
- *  两桶由 `drift::api_buckets` 求差（**同一纯函数**，命令层零领域规则）；
- *  **不是一次检查**：不出 `status` / `passed`、不组装报告、零缓存、零写盘。
- * 
- *  对账清单是 `apis ∪ types`（与 `drift` 共用 `declared_names` 的同一并集口径）：事实
- *  面是 kind-blind 的名字集合，按单张清单求差会把另一张清单的名字全报成「用了没
- *  声明」。`types` **不进 detail 字段面**——声明清单从 `archi_graph` 的图载荷读，
- *  详情只承载对账输入（`declared` 已经并集展平）。
- */
-export type ArchiRelationDetail = {
-	/**  起点元素 FQN */
-	from: string,
-	/**  终点元素 FQN */
-	to: string,
-	/**  关系说明 */
-	description: string | null,
-	/**  边标记（与 [`ArchiRelation::mark`] 同源） */
-	mark: EdgeMark,
-	/**  豁免理由（与 [`ArchiRelation::reason`] 同源） */
-	reason: string | null,
-	/**  该 `[[relation]]` 声明所在文件（repo 相对） */
-	modelFile: string,
-	/**  声明所在行（`from` 键行，1 起始） */
-	modelLine: number,
-	/**  对账清单 `apis ∪ types`（`apis` 在前、`types` 在后，各自原文序；空 = 未声明粒度） */
-	declared: string[],
-	/**  扫描事实名（该元素对命中边的名字并集，去重 + 字典序） */
-	used: string[],
-	/**  用了没声明（**严格种类桶的并集**：值使用未在 `apis` / 类型使用未在 `types`） */
-	usedNotDeclared: string[],
-	/**  声明没用（**严格种类桶的并集**：`apis` / `types` 声明未被对应种类使用；两种成因不可机械分辨，呈现时须并列） */
-	declaredNotUsed: string[],
-	/**  命中点（同一批边，按文件 / 行排序） */
-	occurrences: ArchiDriftOccurrence[],
-};
-
-/**
  *  入口解析结果（`resolvedEntry`；三字段皆不省略）。
  * 
  *  判据单点在 `api::paths::entry_state`；`EntryForm`（crate / subdir / single-file）
@@ -1394,6 +1387,33 @@ export type ArchiResolvedEntry = {
 	absence: EntryAbsence | null,
 	/**  不可用的人读成因（可用 / 缺席时 `null`） */
 	problem: string | null,
+};
+
+/**  `ArchiRollupGroup.edges` 项的值位内联容器（不出线名、不进 `$defs`）。 */
+export type ArchiRollupEdge = {
+	/**  贡献叶子边的起点元素 FQN。 */
+	from: string,
+	/**  贡献叶子边的终点元素 FQN。 */
+	to: string,
+};
+
+/**  汇总组：整棵子树与一个外部对端之间的全部叶子边（组内 `apis` / `types` 并集去重字典序；`edges` 列贡献叶子边；`description` 为贡献子边拼接串）。 */
+export type ArchiRollupGroup = {
+	/**  对端元素 FQN（出向 = `to`、入向 = `from`）。 */
+	target: string,
+	/**  贡献子边的拼接说明：每条子边一行 `[<实际from> -> <实际to>]\n <description>\n`，按模型 `(from, to)` 序；`desc` 缺省时头行仍在、正文行可缺。 */
+	description: string,
+	/**  组内 `apis` 并集（去重 + 字典序）。 */
+	apis: string[],
+	/**  组内 `types` 并集（去重 + 字典序）。 */
+	types: string[],
+	/**  贡献叶子边（`(from, to)` 唯一；模型 `(from, to)` 序）。 */
+	edges: {
+		/**  贡献叶子边的起点元素 FQN。 */
+		from: string,
+		/**  贡献叶子边的终点元素 FQN。 */
+		to: string,
+	}[],
 };
 
 /**  扫描面事实（枚举 / 排除 / 归属 / 留痕）。 */
@@ -1411,17 +1431,17 @@ export type ArchiScanReport = {
 };
 
 /**
- *  拓扑资产：元素在模型里的声明位置与度数（键名 `in` 是 Rust 关键字，故字段名带后缀、
- *  线格式由 `rename` 出线）。
+ *  拓扑资产：元素在模型里的声明位置与出入汇总组数（整棵子树口径；键名 `in` 是 Rust
+ *  关键字，故字段名带后缀、线格式由 `rename` 出线）。
  */
 export type ArchiTopologyAsset = {
 	/**  元素声明所在文件（repo 相对 POSIX，即 `element.modelFile`） */
 	file: string,
 	/**  元素声明所在行（1 起始，即 `element.modelLine`） */
 	line: number,
-	/**  出边数（该元素依赖别人几条） */
+	/**  出向汇总组数（整棵子树口径：T 内指向 T 外按目标归组） */
 	out: number,
-	/**  入边数（别人依赖它几条） */
+	/**  入向汇总组数（整棵子树口径：T 外指向 T 内按来源归组） */
 	in: number,
 };
 

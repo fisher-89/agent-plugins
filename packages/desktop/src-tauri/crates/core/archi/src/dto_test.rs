@@ -524,8 +524,8 @@ fn graph_view规模面稳定序与幂等() {
 // `module_detail`
 // ---------------------------------------------------------------------------
 
-/// 正向：元素 + 出边 / 入边 / 子元素 + 入口文档；三项邻接与 `neighborhood`
-/// 逐一等同（投影零改写）。
+/// 正向：元素 + 出向 / 入向汇总组 / 子元素 + 入口文档（邻域为整棵子树口径的汇总组，
+/// 组 `description` 为贡献子边拼接串）。
 #[test]
 fn module_detail邻接与文档逐项投影() {
     let temp = healthy_dir("detail");
@@ -537,17 +537,26 @@ fn module_detail邻接与文档逐项投影() {
             .iter()
             .map(|edge| (edge.target.as_str(), edge.description.as_deref()))
             .collect::<Vec<_>>(),
-        vec![("App.Billing", Some("认证调用计费"))],
-        "出边含 target + description"
+        vec![(
+            "App.Billing",
+            Some("[App.Auth -> App.Billing]\n 认证调用计费\n")
+        )],
+        "出向汇总组含 target + 拼接 description"
     );
     assert_eq!(
         detail
             .depended_by
             .iter()
-            .map(|edge| edge.source.as_str())
+            .map(|edge| (edge.source.as_str(), edge.description.as_deref()))
             .collect::<Vec<_>>(),
-        vec!["App", "App.Billing.Invoice"],
-        "入边含 source（按 (from, to) 字典序）"
+        vec![
+            ("App", Some("[App -> App.Auth]\n 核心聚合认证\n")),
+            (
+                "App.Billing.Invoice",
+                Some("[App.Billing.Invoice -> App.Auth]\n")
+            ),
+        ],
+        "入向汇总组按对端 FQN 字典序（无 desc 的子边仍带头行）"
     );
     assert!(detail.children.is_empty(), "无直接子元素");
     assert!(
@@ -3668,8 +3677,7 @@ fn dto入口解析单点源码自证() {
 // / AC-5 / AC-6 / AC-10 / D11 / D13）
 //
 // `load` 是 crate 内 `ModelGraph::build` 的唯一调用点（`relation` 的按需取数复用同一
-// 份装载）；`ArchiRelation.apis` 是模型字段的投影拷贝（末位追加、字段不省略、原文序）；
-// `ArchiRelationDetail` 是 `archi_relation` 的十二字段出参。
+// 份装载）；`ArchiRelation.apis` 是模型字段的投影拷贝（末位追加、字段不省略、原文序）。
 // ===========================================================================
 
 /// 模型面：三态 `apis`（省略 / 单名 / 多名）投影逐字、序按原文（零归一 / 零排序）。
@@ -3995,106 +4003,6 @@ fn diagnostics_error与投影侧同文案() {
         }]);
         assert_eq!(process_side, wire_side, "{kind:?} 两族文案单点");
     }
-}
-
-/// 正向：`ArchiRelationDetail` 十二字段齐备、camelCase 线名，空值三态各自**不省略**。
-#[test]
-fn relation_detail字段面与空值三态() {
-    let detail = dto::ArchiRelationDetail {
-        from: "Auth".to_owned(),
-        to: "Billing".to_owned(),
-        description: None,
-        mark: EdgeMark::None,
-        reason: None,
-        model_file: ".dev-team/architecture/graph/model/01-core.toml".to_owned(),
-        model_line: 12,
-        declared: vec!["A".to_owned()],
-        used: vec!["A".to_owned(), "C".to_owned()],
-        used_not_declared: vec!["C".to_owned()],
-        declared_not_used: Vec::new(),
-        occurrences: Vec::new(),
-    };
-    let json = serde_json::to_value(&detail).expect("序列化成功");
-    let keys: Vec<&str> = json
-        .as_object()
-        .expect("详情为对象")
-        .keys()
-        .map(String::as_str)
-        .collect();
-    assert_eq!(
-        keys,
-        vec![
-            "from",
-            "to",
-            "description",
-            "mark",
-            "reason",
-            "modelFile",
-            "modelLine",
-            "declared",
-            "used",
-            "usedNotDeclared",
-            "declaredNotUsed",
-            "occurrences",
-        ],
-        "十二字段按声明序出线且 camelCase"
-    );
-    assert_eq!(json["reason"], json!(null), "reason 不省略（null 出线）");
-    assert_eq!(
-        json["description"],
-        json!(null),
-        "description 不省略（null 出线）"
-    );
-    assert_eq!(
-        json["occurrences"],
-        json!([]),
-        "occurrences 不省略（空数组出线）"
-    );
-    assert_eq!(json["mark"], json!("none"), "边标记线格式");
-}
-
-/// 异常：反序列化非法 `mark` 串 → `Err`（`EdgeMark` 封闭值，零第五值——边失配徽标不
-/// 做）。
-#[test]
-fn relation_detail非法mark即错() {
-    for probe in ["missing", ""] {
-        let mut json = serde_json::to_value(dto::ArchiRelationDetail {
-            from: "A".to_owned(),
-            to: "B".to_owned(),
-            description: None,
-            mark: EdgeMark::None,
-            reason: None,
-            model_file: "graph/model/01.toml".to_owned(),
-            model_line: 1,
-            declared: Vec::new(),
-            used: Vec::new(),
-            used_not_declared: Vec::new(),
-            declared_not_used: Vec::new(),
-            occurrences: Vec::new(),
-        })
-        .expect("序列化成功");
-        json["mark"] = json!(probe);
-        assert!(
-            serde_json::from_value::<dto::ArchiRelationDetail>(json).is_err(),
-            "{probe:?} 不是合法边标记"
-        );
-    }
-}
-
-/// 组合：`ArchiRelationDetail` 的模型面与 `graph.relations` 同元素对逐字段相等（同源，
-/// 零第二份判定）。
-#[test]
-fn relation_detail模型面同源() {
-    let temp = healthy_dir("relation-detail-source");
-    let graph = dto::graph_view(temp.root()).expect("健康模型应 Ok");
-    assert_eq!(
-        graph.relations[0].apis,
-        Vec::<String>::new(),
-        "健康语料的关系省略 apis"
-    );
-    let relation: &ArchiRelation = &graph.relations[0];
-    assert_eq!(relation.mark, EdgeMark::None, "边标记与详情同源词汇");
-    assert!(relation.reason.is_none(), "豁免理由同源");
 }
 
 // ===========================================================================
@@ -5553,5 +5461,507 @@ fn 接口资产十字段按声明序出线() {
             "reexportedAs"
         ],
         "接口资产十字段按声明序出线（`reexportedAs` 收尾在 `abstract` 之后）"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// `module_detail_from` / `module_page` / `topology_asset`（本批新增面）
+// ---------------------------------------------------------------------------
+
+/// 序列化对象的键集（排序后对拍：键序不作判据，键集是判据）。
+fn keys_of(value: &serde_json::Value) -> Vec<String> {
+    let mut keys: Vec<String> = value
+        .as_object()
+        .expect("值位是对象")
+        .keys()
+        .cloned()
+        .collect();
+    keys.sort();
+    keys
+}
+
+/// 复合容器 + 7 个出向对端 + 2 个入向对端：容器自身零直接边，但子树汇总组非空
+/// （`0/0 → 7/2` 语料）——把 `assets.topology.out` / `in` 钉在「组数」而不是「直接边数」。
+fn grouped_dir(tag: &str) -> TempDir {
+    let temp = TempDir::new(tag);
+    let mut source = String::from(concat!(
+        "[element.\"App\"]\nkind = \"package\"\n",
+        "\n[element.\"App.Core\"]\nkind = \"composite\"\n",
+        "\n[element.\"App.Core.A\"]\nkind = \"module\"\n",
+        "\n[element.\"App.Core.B\"]\nkind = \"module\"\n"
+    ));
+    for index in 1..=7 {
+        source.push_str(&format!(
+            "\n[element.\"App.Out{index}\"]\nkind = \"module\"\n"
+        ));
+    }
+    for index in 1..=2 {
+        source.push_str(&format!(
+            "\n[element.\"App.In{index}\"]\nkind = \"module\"\n"
+        ));
+    }
+    for index in 1..=7 {
+        let from = if index % 2 == 0 {
+            "App.Core.A"
+        } else {
+            "App.Core.B"
+        };
+        source.push_str(&format!(
+            "\n[[relation]]\nfrom = \"{from}\"\nto = \"App.Out{index}\"\n"
+        ));
+    }
+    source.push_str(concat!(
+        "\n[[relation]]\nfrom = \"App.In1\"\nto = \"App.Core.A\"\n",
+        "\n[[relation]]\nfrom = \"App.In2\"\nto = \"App.Core.B\"\n"
+    ));
+    temp.write_model("01-nested.toml", &source);
+    temp
+}
+
+/// 正向：`module_page` 的三段取自同一次 `load`——`detail` 与 `module_detail` 逐字段相等，
+/// `slice.elements` = 切片成员（含跨界端点）、`slice.relations` 为三桶合并的 `(from, to)` 序，
+/// `rollup` 与 `subtree_rollup` 同形（组 `description` 为拼接串）。
+#[test]
+fn module_page三段同源与切片投影() {
+    let temp = healthy_dir("page-three");
+    let page = dto::module_page(temp.root(), "App.Auth").expect("元素在场应 Ok");
+
+    assert_eq!(
+        page.detail,
+        dto::module_detail(temp.root(), "App.Auth").expect("Ok"),
+        "`detail` 段与 agent 侧的 `module_detail` 同一投影"
+    );
+    assert_eq!(
+        page.slice
+            .elements
+            .iter()
+            .map(|element| element.fqn.as_str())
+            .collect::<Vec<_>>(),
+        vec!["App", "App.Auth", "App.Billing", "App.Billing.Invoice"],
+        "slice.elements = `subtree_slice.members` 的投影（FQN 字典序，含跨界端点）"
+    );
+    assert_eq!(
+        page.slice
+            .relations
+            .iter()
+            .map(|relation| (relation.from.as_str(), relation.to.as_str()))
+            .collect::<Vec<_>>(),
+        vec![
+            ("App", "App.Auth"),
+            ("App.Auth", "App.Billing"),
+            ("App.Billing.Invoice", "App.Auth"),
+        ],
+        "slice.relations = 三桶合并后按 (from, to) 序"
+    );
+    assert_eq!(
+        page.rollup
+            .outgoing
+            .iter()
+            .map(|group| (group.target.as_str(), group.description.as_str()))
+            .collect::<Vec<_>>(),
+        vec![("App.Billing", "[App.Auth -> App.Billing]\n 认证调用计费\n")],
+        "rollup.outgoing 与 detail.dependsOn 同目标同拼接串"
+    );
+    assert_eq!(
+        page.rollup
+            .incoming
+            .iter()
+            .map(|group| group.target.as_str())
+            .collect::<Vec<_>>(),
+        vec!["App", "App.Billing.Invoice"],
+        "rollup.incoming 组序按对端 FQN 字典序"
+    );
+    assert_eq!(
+        page.rollup
+            .outgoing
+            .iter()
+            .map(|group| group.target.clone())
+            .collect::<Vec<_>>(),
+        page.detail
+            .depends_on
+            .iter()
+            .map(|edge| edge.target.clone())
+            .collect::<Vec<_>>(),
+        "两段逐组同源（同目标）"
+    );
+    assert_eq!(
+        page.rollup
+            .outgoing
+            .iter()
+            .map(|group| group.description.clone())
+            .collect::<Vec<_>>(),
+        page.detail
+            .depends_on
+            .iter()
+            .map(|edge| edge.description.clone().unwrap_or_default())
+            .collect::<Vec<_>>(),
+        "两段逐组同源（同拼接 description）"
+    );
+}
+
+/// 正向：`ArchiModulePage` / `ArchiRollupGroup` 的出线键形——页顶键恰 `detail` / `slice` /
+/// `rollup`（嵌套不平铺）、零 `counts` / 零 `truncated`；`slice` 两键、`rollup` 两键；
+/// 组五键 + `edges` 项内联 `{from, to}`。
+#[test]
+fn module_page出线键形与零counts零truncated() {
+    let temp = healthy_dir("page-shape");
+    let page = dto::module_page(temp.root(), "App.Auth").expect("Ok");
+    let value = serde_json::to_value(&page).expect("序列化成功");
+
+    assert_eq!(
+        keys_of(&value),
+        vec!["detail".to_owned(), "rollup".to_owned(), "slice".to_owned()],
+        "页顶键恰三段（嵌套不平铺）"
+    );
+    let top = value.as_object().expect("页是对象");
+    assert!(
+        !top.contains_key("counts") && !top.contains_key("truncated"),
+        "页无 `counts`、无 `truncated`（IPC 不截断）"
+    );
+    assert_eq!(
+        keys_of(&value["slice"]),
+        vec!["elements".to_owned(), "relations".to_owned()],
+        "slice 两键"
+    );
+    assert_eq!(
+        keys_of(&value["rollup"]),
+        vec!["incoming".to_owned(), "outgoing".to_owned()],
+        "rollup 两键"
+    );
+
+    let group = &value["rollup"]["outgoing"][0];
+    assert_eq!(
+        keys_of(group),
+        vec![
+            "apis".to_owned(),
+            "description".to_owned(),
+            "edges".to_owned(),
+            "target".to_owned(),
+            "types".to_owned()
+        ],
+        "ArchiRollupGroup 五键（`edges` 项内联在组内）"
+    );
+    assert_eq!(
+        keys_of(&group["edges"][0]),
+        vec!["from".to_owned(), "to".to_owned()],
+        "edges 项为内联 from / to 两键的边对象"
+    );
+    assert_eq!(group["edges"][0]["from"], json!("App.Auth"));
+    assert_eq!(group["edges"][0]["to"], json!("App.Billing"));
+    assert_eq!(group["apis"], json!([]), "apis 空清单显式在场");
+    assert_eq!(group["types"], json!([]), "types 空清单显式在场");
+    assert!(top["detail"].is_object(), "detail 段嵌套在页顶（不平铺）");
+}
+
+/// 异常：元素缺席 / 结构错两臂与 `module_detail` 逐字一致（同一诊断前置、同一缺席文案）。
+#[test]
+fn module_page错误面与module_detail逐字一致() {
+    let temp = healthy_dir("page-err");
+    assert_eq!(
+        dto::module_page(temp.root(), "App.Missing").expect_err("缺席应 Err"),
+        dto::module_detail(temp.root(), "App.Missing").expect_err("缺席应 Err"),
+        "缺席文案逐字一致"
+    );
+
+    let broken = TempDir::new("page-broken");
+    broken.write_model("01.toml", "[element.\"App.Auth\"]\nkind = \"composite\"\n");
+    assert_eq!(
+        dto::module_page(broken.root(), "App.Auth").expect_err("结构错应 Err"),
+        dto::module_detail(broken.root(), "App.Auth").expect_err("结构错应 Err"),
+        "结构错文案逐字一致"
+    );
+}
+
+/// 边界：叶子元素 / 空模型 / 连续两次调用逐字节相等。
+#[test]
+fn module_page边界形态与确定性() {
+    let temp = healthy_dir("page-bounds");
+    let leaf = dto::module_page(temp.root(), "App.Billing.Invoice").expect("Ok");
+    assert_eq!(
+        leaf.slice
+            .elements
+            .iter()
+            .map(|element| element.fqn.as_str())
+            .collect::<Vec<_>>(),
+        vec!["App.Auth", "App.Billing.Invoice"],
+        "叶焦点：成员 = 自身 ∪ 跨界端点"
+    );
+    assert!(
+        leaf.rollup.incoming.is_empty(),
+        "叶元素无入向汇总组（空数组）"
+    );
+    assert_eq!(leaf.rollup.outgoing.len(), 1, "出向恰一组（对端 App.Auth）");
+    assert_eq!(leaf.rollup.outgoing[0].target, "App.Auth");
+
+    let empty = TempDir::with_empty_models("page-empty");
+    let error = dto::module_page(empty.root(), "App").expect_err("空模型无元素应 Err");
+    assert!(error.contains("元素不存在"), "空模型走缺席臂: {error}");
+
+    let first = dto::module_page(temp.root(), "App.Auth").expect("Ok");
+    let second = dto::module_page(temp.root(), "App.Auth").expect("Ok");
+    assert_eq!(
+        serde_json::to_string(&first).expect("序列化"),
+        serde_json::to_string(&second).expect("序列化"),
+        "连续两次调用逐字节相等"
+    );
+}
+
+/// 正向：`module_detail_from` 吃已 `load` 的 `Loaded` 直接投影——与 `module_detail` /
+/// `module_page.detail` 逐字段相等（同一投影本体、零重算），缺席错误面同源。
+#[test]
+fn module_detail_from与两入口同投影() {
+    let temp = healthy_dir("detail-from");
+    let loaded = dto::load(temp.root());
+    assert!(loaded.diagnostics.is_empty(), "健康模型零诊断");
+    let from_loaded = dto::module_detail_from(temp.root(), &loaded, "App.Auth").expect("Ok");
+    assert_eq!(
+        from_loaded,
+        dto::module_detail(temp.root(), "App.Auth").expect("Ok"),
+        "与 module_detail 同投影"
+    );
+    assert_eq!(
+        from_loaded,
+        dto::module_page(temp.root(), "App.Auth")
+            .expect("Ok")
+            .detail,
+        "与 module_page.detail 同投影（两入口共用单点投影）"
+    );
+
+    let absent =
+        dto::module_detail_from(temp.root(), &loaded, "App.Missing").expect_err("缺席应 Err");
+    assert!(
+        absent.contains("元素不存在"),
+        "缺席错误面与 module_detail 一致: {absent}"
+    );
+
+    let broken = TempDir::new("detail-from-broken");
+    broken.write_model("02.toml", "[element.\"App.Auth\"]\nkind = \"composite\"\n");
+    let broken_loaded = dto::load(broken.root());
+    assert!(
+        !broken_loaded.diagnostics.is_empty(),
+        "坏模型在装载期就带诊断（诊断前置在调用方）"
+    );
+    let error = dto::module_detail(broken.root(), "App.Auth").expect_err("结构错应 Err");
+    assert!(
+        error.contains("orphanHierarchy"),
+        "诊断前置后的错误面与 module_detail 一致: {error}"
+    );
+}
+
+/// 正向：`assets.topology.out` / `in` 读汇总组数——复合容器自身零直接边，仍出 7 / 2
+/// （组数口径）；`file` / `line` 逐字为声明位置；`children` 仍只列直接子元素。
+#[test]
+fn topology_asset出入读汇总组数且children仍直接子元素() {
+    let temp = grouped_dir("topology-groups");
+    let detail = dto::module_detail(temp.root(), "App.Core").expect("Ok");
+
+    assert_eq!(
+        detail.assets.topology.out, 7,
+        "out = rollup.outgoing.len()（7 个不同对端 = 7 组）"
+    );
+    assert_eq!(
+        detail.assets.topology.in_degree, 2,
+        "in = rollup.incoming.len()（2 个不同对端 = 2 组）"
+    );
+    assert_eq!(detail.depends_on.len(), 7, "dependsOn 逐组投影（子树口径）");
+    assert_eq!(detail.depended_by.len(), 2, "dependedBy 逐组投影");
+    assert_eq!(
+        detail.children,
+        vec!["App.Core.A".to_owned(), "App.Core.B".to_owned()],
+        "children 仍为直接子元素（不是整棵子树）"
+    );
+    assert_eq!(
+        detail.assets.topology.file, ".dev-team/architecture/graph/model/01-nested.toml",
+        "file 逐字为声明文件"
+    );
+    assert_eq!(
+        detail.assets.topology.line, 4,
+        "line 逐字为 `[element.\"App.Core\"]` 表头行（1 起始）"
+    );
+
+    let value = serde_json::to_value(&detail).expect("序列化成功");
+    assert_eq!(value["assets"]["topology"]["out"], json!(7));
+    assert_eq!(
+        value["assets"]["topology"]["in"],
+        json!(2),
+        "线格式键名为 `in`（Rust 关键字走 rename）"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// 值位内联容器（`ArchiModuleSlice` / `ArchiModuleRollup` / `ArchiRollupEdge`）
+// ---------------------------------------------------------------------------
+
+/// 仓库根（`crates/core/archi` 上溯六层）——契约资产与 `DTO_TYPES` 清单守卫的读盘基准。
+fn repo_root() -> PathBuf {
+    let mut root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    for _ in 0..6 {
+        root = root.parent().expect("archi crate 应位于仓库内的六层深处");
+    }
+    root.to_path_buf()
+}
+
+/// 正向（AC-2 / AC-6 · 内联容器）：`ArchiModuleSlice` / `ArchiModuleRollup` /
+/// `ArchiRollupEdge` 是 `#[specta(inline)]` 值位容器——三处标注紧贴字段；`$defs` /
+/// `properties` / `DTO_TYPES` 三面零登记（两宿主类型在册作对照臂）；schema 侧三值位内联
+/// 为 object（无 `$ref`），线格式 camelCase 键形显式在场且往返一致。
+#[test]
+fn 内联容器_specta_inline语义与不进DTO_TYPES与defs() {
+    let source = include_str!("dto.rs");
+    assert_eq!(
+        source.matches("#[specta(inline)]").count(),
+        3,
+        "`#[specta(inline)]` 恰三处（slice / rollup / edges）"
+    );
+    for (label, needle) in [
+        (
+            "ArchiModulePage.slice",
+            "#[specta(inline)]\n    pub slice: ArchiModuleSlice,",
+        ),
+        (
+            "ArchiModulePage.rollup",
+            "#[specta(inline)]\n    pub rollup: ArchiModuleRollup,",
+        ),
+        (
+            "ArchiRollupGroup.edges",
+            "#[specta(inline)]\n    pub edges: Vec<ArchiRollupEdge>,",
+        ),
+    ] {
+        assert_eq!(
+            source.matches(needle).count(),
+            1,
+            "{label} 的 inline 标注紧贴字段声明"
+        );
+    }
+
+    let root = repo_root();
+    let schema_path = foundation::layout::archi_models_dir(&root)
+        .join("Backend")
+        .join("Core")
+        .join("Archi.schema.json");
+    let text = fs::read_to_string(&schema_path)
+        .unwrap_or_else(|error| panic!("读接口定义失败（{}）：{error}", schema_path.display()));
+    let schema: serde_json::Value =
+        serde_json::from_str(&text).expect("`Archi.schema.json` 应可解析");
+    let defs = schema["$defs"].as_object().expect("`$defs` 为对象");
+    let properties = schema["properties"]
+        .as_object()
+        .expect("`properties` 为对象");
+    for name in ["ArchiModuleSlice", "ArchiModuleRollup", "ArchiRollupEdge"] {
+        assert!(
+            !defs.contains_key(name),
+            "`{name}` 不进 `$defs`（值位内联容器非具名类型）"
+        );
+        assert!(
+            !properties.contains_key(name),
+            "`{name}` 不进 `properties`（无类型导出）"
+        );
+    }
+    assert!(
+        defs.contains_key("ArchiModulePage") && defs.contains_key("ArchiRollupGroup"),
+        "对照臂：两宿主类型在 `$defs` 在册"
+    );
+    let page_properties = defs["ArchiModulePage"]["properties"]
+        .as_object()
+        .expect("`ArchiModulePage.properties` 为对象");
+    assert_eq!(
+        page_properties["slice"]["required"],
+        json!(["elements", "relations"]),
+        "`slice` 在 `ArchiModulePage` 内联为 object（两字段 required）"
+    );
+    assert!(
+        page_properties["slice"].get("$ref").is_none(),
+        "`slice` 内联表达（无 `$ref` 指向具名类型）"
+    );
+    assert_eq!(
+        page_properties["rollup"]["required"],
+        json!(["outgoing", "incoming"]),
+        "`rollup` 在 `ArchiModulePage` 内联为 object（两字段 required）"
+    );
+    assert!(
+        page_properties["rollup"].get("$ref").is_none(),
+        "`rollup` 内联表达（无 `$ref`）"
+    );
+    let edges = &defs["ArchiRollupGroup"]["properties"]["edges"];
+    assert_eq!(
+        edges["items"]["required"],
+        json!(["from", "to"]),
+        "`edges` 项在 `ArchiRollupGroup` 内联为 `{{from, to}}`"
+    );
+    assert!(
+        edges["items"].get("$ref").is_none(),
+        "`edges` 项内联表达（无 `$ref`）"
+    );
+
+    let guard_path = root
+        .join("packages")
+        .join("desktop")
+        .join("src-tauri")
+        .join("src")
+        .join("bindings")
+        .join("mod_test.rs");
+    let guard = fs::read_to_string(&guard_path)
+        .unwrap_or_else(|error| panic!("读清单守卫失败（{}）：{error}", guard_path.display()));
+    let start = guard
+        .find("const DTO_TYPES: &[&str] = &[")
+        .expect("`DTO_TYPES` 清单声明在案");
+    let block = &guard[start..];
+    let block = &block[..block.find("];").expect("`DTO_TYPES` 清单以 `];` 收口")];
+    for name in ["ArchiModuleSlice", "ArchiModuleRollup", "ArchiRollupEdge"] {
+        assert!(!block.contains(name), "`DTO_TYPES` 零登记内联容器 `{name}`");
+    }
+    assert!(
+        block.contains("\"ArchiModulePage\"") && block.contains("\"ArchiRollupGroup\""),
+        "对照臂：两宿主类型在 `DTO_TYPES` 在册"
+    );
+
+    let edge = dto::ArchiRollupEdge {
+        from: "App.Auth".to_owned(),
+        to: "App.Billing".to_owned(),
+    };
+    assert_eq!(
+        serde_json::to_value(&edge).expect("序列化成功"),
+        json!({"from": "App.Auth", "to": "App.Billing"}),
+        "`ArchiRollupEdge` 线格式 `from` / `to` 两键"
+    );
+    assert_eq!(
+        serde_json::from_value::<dto::ArchiRollupEdge>(
+            json!({"from": "App.Auth", "to": "App.Billing"})
+        )
+        .expect("反序列化成功"),
+        edge,
+        "`ArchiRollupEdge` 线格式往返一致"
+    );
+
+    let slice = dto::ArchiModuleSlice {
+        elements: Vec::new(),
+        relations: Vec::new(),
+    };
+    let slice_value = serde_json::to_value(&slice).expect("序列化成功");
+    assert_eq!(
+        keys_of(&slice_value),
+        vec!["elements".to_owned(), "relations".to_owned()],
+        "`ArchiModuleSlice` 线格式两键（空清单显式在场）"
+    );
+    assert_eq!(
+        serde_json::from_value::<dto::ArchiModuleSlice>(slice_value).expect("反序列化成功"),
+        slice,
+        "`ArchiModuleSlice` 线格式往返一致"
+    );
+
+    let rollup = dto::ArchiModuleRollup {
+        outgoing: Vec::new(),
+        incoming: Vec::new(),
+    };
+    let rollup_value = serde_json::to_value(&rollup).expect("序列化成功");
+    assert_eq!(
+        keys_of(&rollup_value),
+        vec!["incoming".to_owned(), "outgoing".to_owned()],
+        "`ArchiModuleRollup` 线格式两键（空数组显式在场）"
+    );
+    assert_eq!(
+        serde_json::from_value::<dto::ArchiModuleRollup>(rollup_value).expect("反序列化成功"),
+        rollup,
+        "`ArchiModuleRollup` 线格式往返一致"
     );
 }

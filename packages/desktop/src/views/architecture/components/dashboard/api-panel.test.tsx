@@ -2,9 +2,9 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
+import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'vite-plus/test';
 
-import type { ArchiInterfaceAsset, ArchiRelation } from '@/types/generated/bindings';
+import type { ArchiInterfaceAsset, ArchiRollupGroup } from '@/types/generated/bindings';
 
 import { ApiPanel, type ApiPanelProps } from './api-panel';
 
@@ -33,19 +33,17 @@ function asset(overrides: Partial<ArchiInterfaceAsset> = {}): ArchiInterfaceAsse
   };
 }
 
-function relation(
-  from: string,
-  to: string,
+/** 入向汇总组夹具（组 `target` 即声明者；组内清单已并集去重）。 */
+function groupOf(
+  target: string,
   lists: { apis?: string[]; types?: string[] } = {},
-): ArchiRelation {
+): ArchiRollupGroup {
   return {
-    from,
-    to,
-    description: null,
-    mark: 'none',
-    reason: null,
+    target,
+    description: `[${target} -> ${FQN}]\n`,
     apis: lists.apis ?? [],
     types: lists.types ?? [],
+    edges: [{ from: target, to: FQN }],
   };
 }
 
@@ -54,7 +52,7 @@ function renderPanel(overrides: Partial<ApiPanelProps> = {}, onFocus = vi.fn()) 
     asset: asset(),
     loading: false,
     error: null,
-    relations: [],
+    incoming: [],
     fqn: FQN,
     onFocus,
     root: ROOT,
@@ -310,11 +308,11 @@ describe('ApiPanel：摘要与分组', () => {
   it('组内应按依赖数倒序、同数按名字字典序', () => {
     renderPanel({
       asset: asset({ classes: [], ops: ['b', 'a', 'c'], types: [], reexports: [] }),
-      relations: [
-        relation('App.Core', FQN, { apis: ['a'] }),
-        relation('App.Svc', FQN, { apis: ['c'] }),
-        relation('App.Infra', FQN, { apis: ['c'] }),
-        relation('App.Zeta', FQN, { apis: ['b'] }),
+      incoming: [
+        groupOf('App.Core', { apis: ['a'] }),
+        groupOf('App.Svc', { apis: ['c'] }),
+        groupOf('App.Infra', { apis: ['c'] }),
+        groupOf('App.Zeta', { apis: ['b'] }),
       ],
     });
 
@@ -324,7 +322,7 @@ describe('ApiPanel：摘要与分组', () => {
   it('每行应显示引用数量（零引用显「引用 0」）', () => {
     renderPanel({
       asset: asset({ classes: [], ops: ['load', 'ghost'], types: [], reexports: [] }),
-      relations: [relation('App.Core', FQN, { apis: ['load'] })],
+      incoming: [groupOf('App.Core', { apis: ['load'] })],
     });
 
     expect(within(nameOf('load')!).getByTestId('archi-api-deps').textContent).toBe('引用 1');
@@ -334,13 +332,23 @@ describe('ApiPanel：摘要与分组', () => {
   it('应在合并两张清单后计依赖数（同名声明的元素去重）', () => {
     renderPanel({
       asset: asset({ classes: [], ops: ['load'], types: [], reexports: [] }),
-      relations: [
-        relation('App.Core', FQN, { apis: ['load'], types: ['load'] }),
-        relation('App.Svc', FQN, { types: ['load'] }),
+      incoming: [
+        groupOf('App.Core', { apis: ['load'], types: ['load'] }),
+        groupOf('App.Svc', { types: ['load'] }),
       ],
     });
 
     expect(within(nameOf('load')!).getByTestId('archi-api-deps').textContent).toBe('引用 2');
+  });
+
+  it('应在组内同名重复时只计一次（组内并集，不因重复名抬数）', () => {
+    renderPanel({
+      asset: asset({ classes: [], ops: ['a'], types: ['b'], reexports: [] }),
+      incoming: [groupOf('App.Core', { apis: ['a', 'a'], types: ['b', 'b'] })],
+    });
+
+    expect(within(nameOf('a')!).getByTestId('archi-api-deps').textContent).toBe('引用 1');
+    expect(within(nameOf('b')!).getByTestId('archi-api-deps').textContent).toBe('引用 1');
   });
 });
 
@@ -440,9 +448,9 @@ describe('ApiPanel：条目抽屉', () => {
 
   it('被引用页签应列出声明者（短名 + title 全 FQN）并在点击时聚焦', async () => {
     const { onFocus } = renderPanel({
-      relations: [
-        relation('App.Zeta', FQN, { apis: ['load'] }),
-        relation('App.Auth.Core', FQN, { apis: ['load'] }),
+      incoming: [
+        groupOf('App.Zeta', { apis: ['load'] }),
+        groupOf('App.Auth.Core', { apis: ['load'] }),
       ],
     });
 
@@ -454,13 +462,16 @@ describe('ApiPanel：条目抽屉', () => {
     expect(rows.map((row) => row.textContent)).toEqual(['Core', 'Zeta']);
     expect(rows.map((row) => row.getAttribute('title'))).toEqual(['App.Auth.Core', 'App.Zeta']);
 
+    const before = invokeMock.mock.calls.length;
     fireEvent.click(rows[0]!);
     expect(onFocus).toHaveBeenCalledTimes(1);
     expect(onFocus).toHaveBeenCalledWith('App.Auth.Core');
+    // 点依赖行切聚焦零取数（invoke 计数不变）
+    expect(invokeMock.mock.calls.length).toBe(before);
   });
 
   it('被引用页签在零声明者时应呈「无模块声明使用」', async () => {
-    renderPanel({ relations: [] });
+    renderPanel({ incoming: [] });
 
     fireEvent.click(nameOf('load')!);
     await screen.findByTestId('archi-api-drawer-attributes');
@@ -560,7 +571,7 @@ describe('ApiPanel：op reexport 行内徽章', () => {
         reexports: [],
         reexportedAs: [{ name: 'ask_validate', element: ORCHESTRATION, alias: 'ask_validate' }],
       }),
-      relations: [],
+      incoming: [],
     });
 
     const row = nameOf('ask_validate')!;
@@ -595,7 +606,7 @@ describe('ApiPanel：op reexport 行内徽章', () => {
         reexports: [],
         reexportedAs: [{ name: 'ask_validate', element: ORCHESTRATION, alias: 'ask_validate' }],
       }),
-      relations: [relation('App.Core', FQN, { apis: ['ask_validate'] })],
+      incoming: [groupOf('App.Core', { apis: ['ask_validate'] })],
     });
 
     const row = nameOf('ask_validate')!;
@@ -634,7 +645,7 @@ describe('ApiPanel：op reexport 行内徽章', () => {
         reexports: [],
         reexportedAs: [{ name: 'ask_validate', element: ORCHESTRATION, alias: 'ask_validate' }],
       }),
-      relations: [],
+      incoming: [],
     });
 
     expect(screen.queryAllByTestId('archi-api-deps')).toHaveLength(0);
@@ -747,7 +758,7 @@ describe('ApiPanel：抽屉的 op 指针与再导出别名', () => {
         reexports: [],
         reexportedAs: [{ name: 'ask_validate', element: ORCHESTRATION, alias: 'ask_validate' }],
       }),
-      relations: [],
+      incoming: [],
     });
 
     fireEvent.click(nameOf('ask_validate')!);
@@ -773,7 +784,7 @@ describe('ApiPanel：抽屉的 op 指针与再导出别名', () => {
         reexports: [],
         reexportedAs: [{ name: 'load', element: ORCHESTRATION, alias: 'ask_load' }],
       }),
-      relations: [relation('App.Core', FQN, { apis: ['load'] })],
+      incoming: [groupOf('App.Core', { apis: ['load'] })],
     });
 
     fireEvent.click(nameOf('load')!);
@@ -865,5 +876,12 @@ describe('ApiPanel：源码自证', () => {
     ]) {
       expect(source.includes(`data-testid="${testId}"`), `源码含 ${testId}`).toBe(true);
     }
+  });
+});
+
+describe('ApiPanelProps 类型面（本变更）', () => {
+  it('应以 incoming: ArchiRollupGroup[] 取代 relations（编译期断言）', () => {
+    expectTypeOf<ApiPanelProps['incoming']>().toEqualTypeOf<ArchiRollupGroup[]>();
+    expectTypeOf<'relations' extends keyof ApiPanelProps ? true : false>().toEqualTypeOf<false>();
   });
 });

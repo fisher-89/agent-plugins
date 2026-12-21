@@ -5,7 +5,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'vite-plus/test';
 
 import type { ArchiElement, ArchiRelation } from '../../../types/generated/bindings';
-import { ModelInfo } from './model-info';
+import { type ElementDrawerProps, ModelInfo } from './model-info';
 
 /**
  * 进程边界 mock：`@tauri-apps/api/core` 的 `invoke`（`archi_module` /
@@ -32,6 +32,9 @@ function element(overrides: Partial<ArchiElement> = {}): ArchiElement {
     ...overrides,
   };
 }
+
+/** 空豁免 kinds 索引（无 `suppressed` 成对条目的形态）。 */
+const NO_KINDS = new Map<string, string[]>();
 
 function relation(overrides: Partial<ArchiRelation> = {}): ArchiRelation {
   return {
@@ -63,20 +66,31 @@ function callsOf(command: string): Record<string, unknown>[] {
     .map(([, params]) => (params ?? {}) as Record<string, unknown>);
 }
 
+/** `archi_module` 页应答：`detail` 段 + 空切片 / 空汇总组段（三段页形态）。 */
+function pageOfDetail(detail: unknown): unknown {
+  return {
+    detail,
+    slice: { elements: [], relations: [] },
+    rollup: { outgoing: [], incoming: [] },
+  };
+}
+
 beforeEach(() => {
   invokeMock.mockReset();
   invokeMock.mockImplementation((command: string, params?: Record<string, unknown>) => {
     if (command === 'archi_module') {
       const fqn = typeof params?.element === 'string' ? params.element : '';
-      return Promise.resolve({
-        element: element({ fqn }),
-        dependsOn: [{ target: 'App.Billing', description: '认证调用计费' }],
-        dependedBy: [],
-        children: [],
-        doc: ENTRY_DOC,
-        // 契约状态投影：既有用例不涉契约段，取「无契约」事实态（契约段呈一行空态）
-        api: { status: 'none', contractPath: null, schemaPath: null, generatedPath: null },
-      });
+      return Promise.resolve(
+        pageOfDetail({
+          element: element({ fqn }),
+          dependsOn: [{ target: 'App.Billing', description: '认证调用计费' }],
+          dependedBy: [],
+          children: [],
+          doc: ENTRY_DOC,
+          // 契约状态投影：既有用例不涉契约段，取「无契约」事实态（契约段呈一行空态）
+          api: { status: 'none', contractPath: null, schemaPath: null, generatedPath: null },
+        }),
+      );
     }
     if (command === 'read_file') {
       const content = '# 令牌收口\n\n- 收口到 Token 模块\n\n```ts\nconst sink = 1;\n```\n';
@@ -99,7 +113,15 @@ afterEach(() => {
 
 describe('抽屉概览', () => {
   it('应呈现 kind 徽标、源码路径与摘要', async () => {
-    render(<ModelInfo root={'C:\\demo\\alpha'} element={element()} relations={[]} findings={[]} />);
+    render(
+      <ModelInfo
+        root={'C:\\demo\\alpha'}
+        element={element()}
+        relations={[]}
+        exemptKinds={NO_KINDS}
+        findings={[]}
+      />,
+    );
     await waitFor(() => expect(callsOf('archi_module')).toHaveLength(1));
     const drawer = screen.getByTestId('archi-drawer');
     expect(drawer.textContent).toContain('App.Auth');
@@ -120,6 +142,7 @@ describe('抽屉概览', () => {
         root={'C:\\demo\\alpha'}
         element={element({ modelLine: 0 })}
         relations={[]}
+        exemptKinds={NO_KINDS}
         findings={[]}
       />,
     );
@@ -134,6 +157,7 @@ describe('抽屉概览', () => {
         root={'C:\\demo\\alpha'}
         element={element({ path: [], summary: null })}
         relations={[]}
+        exemptKinds={NO_KINDS}
         findings={[]}
       />,
     );
@@ -157,6 +181,7 @@ describe('抽屉 kind 词面（三值）', () => {
           root={'C:\\demo\\alpha'}
           element={element({ kind })}
           relations={[]}
+          exemptKinds={NO_KINDS}
           findings={[]}
         />,
       );
@@ -175,6 +200,7 @@ describe('抽屉 kind 词面（三值）', () => {
         root={'C:\\demo\\alpha'}
         element={element({ kind: 'composite' })}
         relations={[]}
+        exemptKinds={NO_KINDS}
         findings={[]}
       />,
     );
@@ -193,6 +219,7 @@ describe('入口文档段', () => {
         root={'C:\\demo\\alpha'}
         element={element({ api: 'none' })}
         relations={[]}
+        exemptKinds={NO_KINDS}
         findings={[]}
       />,
     );
@@ -211,6 +238,7 @@ describe('入口文档段', () => {
         root={'C:\\demo\\alpha'}
         element={element({ api: 'declared' })}
         relations={[]}
+        exemptKinds={NO_KINDS}
         findings={[]}
       />,
     );
@@ -226,14 +254,16 @@ describe('入口文档段', () => {
     invokeMock.mockImplementation((command: string, params?: Record<string, unknown>) => {
       if (command === 'archi_module') {
         const fqn = typeof params?.element === 'string' ? params.element : '';
-        return Promise.resolve({
-          element: element({ fqn, api: 'none' }),
-          dependsOn: [],
-          dependedBy: [],
-          children: [],
-          doc: null,
-          api: { status: 'none', contractPath: null, schemaPath: null, generatedPath: null },
-        });
+        return Promise.resolve(
+          pageOfDetail({
+            element: element({ fqn, api: 'none' }),
+            dependsOn: [],
+            dependedBy: [],
+            children: [],
+            doc: null,
+            api: { status: 'none', contractPath: null, schemaPath: null, generatedPath: null },
+          }),
+        );
       }
       return Promise.reject(new Error(`未预期命令: ${command}`));
     });
@@ -242,6 +272,7 @@ describe('入口文档段', () => {
         root={'C:\\demo\\alpha'}
         element={element({ api: 'none' })}
         relations={[]}
+        exemptKinds={NO_KINDS}
         findings={[]}
       />,
     );
@@ -255,19 +286,27 @@ describe('入口文档段', () => {
     invokeMock.mockImplementation((command: string, params?: Record<string, unknown>) => {
       if (command === 'archi_module') {
         const fqn = typeof params?.element === 'string' ? params.element : '';
-        return Promise.resolve({
-          element: element({ fqn, api: 'none' }),
-          dependsOn: [],
-          dependedBy: [],
-          children: [],
-          doc: exotic,
-          api: { status: 'none', contractPath: null, schemaPath: null, generatedPath: null },
-        });
+        return Promise.resolve(
+          pageOfDetail({
+            element: element({ fqn, api: 'none' }),
+            dependsOn: [],
+            dependedBy: [],
+            children: [],
+            doc: exotic,
+            api: { status: 'none', contractPath: null, schemaPath: null, generatedPath: null },
+          }),
+        );
       }
       return Promise.reject(new Error('路径越界（读盘失败）'));
     });
     render(
-      <ModelInfo root={'/ws'} element={element({ api: 'none' })} relations={[]} findings={[]} />,
+      <ModelInfo
+        root={'/ws'}
+        element={element({ api: 'none' })}
+        relations={[]}
+        exemptKinds={NO_KINDS}
+        findings={[]}
+      />,
     );
     await waitFor(() => expect(screen.getByTestId('archi-entry-doc')).toBeTruthy());
     expect(screen.getByTestId('archi-entry-doc').getAttribute('title')).toBe(exotic);
@@ -286,6 +325,7 @@ describe('本期边界', () => {
         root={'C:\\demo\\alpha'}
         element={element()}
         relations={[relation()]}
+        exemptKinds={NO_KINDS}
         findings={[]}
       />,
     );
@@ -302,6 +342,7 @@ describe('本期边界', () => {
         root={'C:\\demo\\alpha'}
         element={element()}
         relations={[relation({ mark: 'exempt', reason: '平台层特例' })]}
+        exemptKinds={NO_KINDS}
         findings={[]}
       />,
     );
@@ -315,15 +356,17 @@ describe('抽屉取数态', () => {
     let resolveDoc: ((body: string) => void) | undefined;
     invokeMock.mockImplementation((command: string) => {
       if (command === 'archi_module') {
-        return Promise.resolve({
-          element: element(),
-          dependsOn: [],
-          dependedBy: [],
-          children: [],
-          doc: ENTRY_DOC,
-          // 契约状态投影：本组用例不涉契约段，取「无契约」事实态（契约段呈一行空态）
-          api: { status: 'none', contractPath: null, schemaPath: null, generatedPath: null },
-        });
+        return Promise.resolve(
+          pageOfDetail({
+            element: element(),
+            dependsOn: [],
+            dependedBy: [],
+            children: [],
+            doc: ENTRY_DOC,
+            // 契约状态投影：本组用例不涉契约段，取「无契约」事实态（契约段呈一行空态）
+            api: { status: 'none', contractPath: null, schemaPath: null, generatedPath: null },
+          }),
+        );
       }
       return new Promise<string>((resolve) => {
         resolveDoc = resolve;
@@ -334,6 +377,7 @@ describe('抽屉取数态', () => {
         root={'C:\\demo\\alpha'}
         element={element({ api: 'none' })}
         relations={[]}
+        exemptKinds={NO_KINDS}
         findings={[]}
       />,
     );
@@ -359,6 +403,7 @@ describe('入口文档查看交互', () => {
         root={'C:\\demo\\alpha'}
         element={element({ api: 'none' })}
         relations={[]}
+        exemptKinds={NO_KINDS}
         findings={[]}
       />,
     );
@@ -379,6 +424,7 @@ describe('入口文档查看交互', () => {
         root={'C:\\demo\\alpha'}
         element={element({ api: 'none' })}
         relations={[]}
+        exemptKinds={NO_KINDS}
         findings={[]}
       />,
     );
@@ -407,15 +453,75 @@ describe('豁免段', () => {
           relation({ from: 'App.Order', to: 'App.Pay', mark: 'exempt', reason: '无关边' }),
           relation({ from: 'App.Auth', to: 'App.Order', mark: 'unfulfilled', reason: null }),
         ]}
+        exemptKinds={NO_KINDS}
         findings={[]}
       />,
     );
     await waitFor(() => expect(callsOf('archi_module')).toHaveLength(1));
     const rows = screen.queryAllByTestId('archi-exempt-reason');
     expect(rows).toHaveLength(2);
-    expect(rows[0]?.textContent).toContain('平台层特例');
-    expect(rows[1]?.textContent).toContain('反向豁免');
+    expect(rows[0]?.textContent).toBe('App.Auth → App.Billing：已豁免：平台层特例');
+    expect(rows[1]?.textContent).toBe('App.Billing → App.Auth：已豁免：反向豁免');
     expect(screen.getByTestId('archi-drawer').textContent).not.toContain('无关边');
+  });
+
+  it('应把豁免 kind 清单按 / 连接进括号（查得到时）且 reason 裸文本多行原样透传', async () => {
+    render(
+      <ModelInfo
+        root={'C:\\demo\\alpha'}
+        element={element()}
+        relations={[
+          relation({
+            from: 'App.Auth',
+            to: 'App.Billing',
+            mark: 'exempt',
+            reason: '平台层特例\n第二条理由',
+          }),
+          relation({ from: 'App.Auth', to: 'App.Order', mark: 'exempt', reason: '单条豁免' }),
+        ]}
+        exemptKinds={
+          new Map([
+            ['App.Auth->App.Billing', ['unfulfilledDeclaration', 'unusedDeclaration']],
+            ['App.Auth->App.Order', ['undeclaredDependency']],
+          ])
+        }
+        findings={[]}
+      />,
+    );
+    await waitFor(() => expect(callsOf('archi_module')).toHaveLength(1));
+    const rows = screen.queryAllByTestId('archi-exempt-reason');
+    expect(rows).toHaveLength(2);
+    expect(rows[0]?.textContent).toBe(
+      'App.Auth → App.Billing：已豁免（unfulfilledDeclaration / unusedDeclaration）：平台层特例\n第二条理由',
+    );
+    expect(rows[1]?.textContent).toBe(
+      'App.Auth → App.Order：已豁免（undeclaredDependency）：单条豁免',
+    );
+    // 叶级行不重复 `[from -> to]` 前缀（前缀只给组级）
+    expect(rows[0]?.textContent).not.toContain('[App.Auth -> App.Billing]');
+  });
+
+  it('应把空串 / 超长 / emoji reason 原样透传（不 trim、不截断）', async () => {
+    const long = '理'.repeat(1001);
+    render(
+      <ModelInfo
+        root={'C:demoalpha'}
+        element={element()}
+        relations={[
+          relation({ from: 'App.Auth', to: 'App.Empty', mark: 'exempt', reason: '' }),
+          relation({ from: 'App.Auth', to: 'App.Long', mark: 'exempt', reason: long }),
+          relation({ from: 'App.Auth', to: 'App.Emoji', mark: 'exempt', reason: '🚀 特例' }),
+        ]}
+        exemptKinds={NO_KINDS}
+        findings={[]}
+      />,
+    );
+    await waitFor(() => expect(callsOf('archi_module')).toHaveLength(1));
+    const rows = screen.queryAllByTestId('archi-exempt-reason');
+    expect(rows).toHaveLength(3);
+    expect(rows[0]?.textContent).toBe('App.Auth → App.Empty：已豁免：');
+    expect(rows[1]?.textContent).toBe(`App.Auth → App.Long：已豁免：${long}`);
+    expect(rows[2]?.textContent).toBe('App.Auth → App.Emoji：已豁免：🚀 特例');
   });
 
   it('应在无豁免边时整段隐藏（零「豁免」标题）', async () => {
@@ -427,6 +533,7 @@ describe('豁免段', () => {
           relation({ from: 'App.Order', to: 'App.Pay', mark: 'exempt', reason: '无关边' }),
           relation({ from: 'App.Auth', to: 'App.Order', mark: 'none', reason: null }),
         ]}
+        exemptKinds={NO_KINDS}
         findings={[]}
       />,
     );
@@ -446,6 +553,7 @@ describe('取数异常', () => {
         root={'C:\\demo\\alpha'}
         element={element({ fqn: 'App.Missing' })}
         relations={[]}
+        exemptKinds={NO_KINDS}
         findings={[]}
       />,
     );
@@ -455,7 +563,15 @@ describe('取数异常', () => {
   });
 
   it('应在未选中元素时零 invoke 并列空态', async () => {
-    render(<ModelInfo root={'C:\\demo\\alpha'} element={null} relations={[]} findings={[]} />);
+    render(
+      <ModelInfo
+        root={'C:\\demo\\alpha'}
+        element={null}
+        relations={[]}
+        exemptKinds={NO_KINDS}
+        findings={[]}
+      />,
+    );
     await act(async () => {
       await Promise.resolve();
     });
@@ -476,14 +592,16 @@ function serveModuleWithApi(
   invokeMock.mockImplementation((command: string, params?: Record<string, unknown>) => {
     if (command === 'archi_module') {
       const fqn = typeof params?.element === 'string' ? params.element : '';
-      return Promise.resolve({
-        element: element({ fqn, api: elementApi }),
-        dependsOn: [],
-        dependedBy: [],
-        children: [],
-        doc: ENTRY_DOC,
-        api,
-      });
+      return Promise.resolve(
+        pageOfDetail({
+          element: element({ fqn, api: elementApi }),
+          dependsOn: [],
+          dependedBy: [],
+          children: [],
+          doc: ENTRY_DOC,
+          api,
+        }),
+      );
     }
     if (command === 'read_file') {
       const content = '# 令牌收口\n';
@@ -525,6 +643,7 @@ function renderWith(
       root={'/ws'}
       element={element({ api: elementApi })}
       relations={[]}
+      exemptKinds={NO_KINDS}
       findings={findings as never}
     />,
   );
@@ -682,7 +801,15 @@ describe('抽屉契约段', () => {
 
   it('应在 root = null 时不渲契约段且零 archi_module 取数', async () => {
     serveModuleWithApi(DECLARED_API);
-    render(<ModelInfo root={null} element={element()} relations={[]} findings={[]} />);
+    render(
+      <ModelInfo
+        root={null}
+        element={element()}
+        relations={[]}
+        exemptKinds={NO_KINDS}
+        findings={[]}
+      />,
+    );
     await act(async () => {
       await Promise.resolve();
     });
@@ -707,5 +834,14 @@ describe('抽屉契约段：零新增 invoke（源码自证）', () => {
     }
     // 数据来源仍是既有模块详情 hook（零第二份取数）
     expect(source).toContain('useArchiModule');
+  });
+});
+
+describe('ElementDrawerProps 类型面（本变更）', () => {
+  it('应把 exemptKinds 定为必填 Map<string, string[]>（编译期断言）', () => {
+    expectTypeOf<ElementDrawerProps['exemptKinds']>().toEqualTypeOf<Map<string, string[]>>();
+    expectTypeOf<ElementDrawerProps>().toHaveProperty('exemptKinds');
+    // 缺 exemptKinds 的对象不可赋值（必填，非可选）
+    expectTypeOf<Omit<ElementDrawerProps, 'exemptKinds'>>().not.toMatchTypeOf<ElementDrawerProps>();
   });
 });

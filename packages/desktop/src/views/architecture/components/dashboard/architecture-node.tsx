@@ -1,4 +1,6 @@
 import '@xyflow/react/dist/style.css';
+import { useMemo } from 'react';
+
 import { FileViewerBlock, type FileViewerProps } from '@/components/file/file-viewer';
 import {
   Card,
@@ -14,77 +16,75 @@ import {
   TabsList,
   TabsTrigger,
 } from '@/components/ui';
-import {
-  type ArchiApiFinding,
-  type ArchiElement,
-  type ArchiGraph,
-  type ArchiRelation,
+import type {
+  ArchiApiFinding,
+  ArchiDriftReport,
+  ArchiElement,
+  ArchiGraph,
+  ArchiModulePage,
 } from '@/types/generated/bindings';
 
-import { useArchiModule } from '../../hooks/use-archi-module';
+import { useArchiModule, type ArchiModuleState } from '../../hooks/use-archi-module';
+import { driftMarks } from '../../lib/drift-marks';
 import { NodeRelationGraph } from '../graph/node-relation-graph';
+import { type RelationGraphPage } from '../graph/use-relation-graph';
 import { ModelInfo } from '../model-info';
 import { ApiPanel } from './api-panel';
-import { RelationInfo } from './relation-info';
-import { type ArchiRelationState, type RelationEdge } from './use-archi-relation';
 
-/** 关系态面板的全部入参（选中边 + 图投影 + 取数状态 + 豁免 `kind` 清单）。 */
-interface RelationSelection {
-  edge: RelationEdge;
-  relation: ArchiRelation;
-  state: ArchiRelationState;
-  exemptKinds: string[] | null;
-}
-
-/** 右栏面板的入参（元素态面板 + 关系态面板共用的一份装配面）。 */
+/** 右栏面板的入参（`CardHeader` 的元素信息面板装配面）。 */
 interface InspectorInputs {
   root: string | null;
   focused: ArchiElement | null;
-  relations: ArchiRelation[];
   findings: ArchiApiFinding[];
-  selection: RelationSelection | null;
-  onRetry: () => void;
+  exemptKinds: Map<string, string[]>;
 }
 
 interface ArchitectureNodeProps {
-  graph: ArchiGraph;
-  focus: string;
+  focus: string | null;
   setFocusOverride: (focus: string) => void;
   driftError: string | null;
-  selectedEdge: RelationEdge | null;
-  onSelectEdge: (edge: RelationEdge | null) => void;
+  report: ArchiDriftReport | null;
   inspector: InspectorInputs;
 }
 
-/** 右栏 `CardHeader` 两态：无选中 → 元素态（`ModelInfo`），有选中 → 关系态
- * （`RelationInfo`）。同一面板位、互斥呈现，MUST NOT 新开抽屉或边旁浮卡。 */
-function InspectorPanels(inputs: InspectorInputs): React.JSX.Element {
-  const { root, focused, relations, findings, selection, onRetry } = inputs;
-  if (selection === null) {
-    return <ModelInfo root={root} element={focused} relations={relations} findings={findings} />;
-  }
-  return (
-    <RelationInfo
-      root={root}
-      edge={selection.edge}
-      relation={selection.relation}
-      state={selection.state}
-      exemptKinds={selection.exemptKinds}
-      onRetry={onRetry}
-    />
-  );
+/** 页载荷三段齐聚才成页（缺一段即按「取数中」处理）。 */
+function pageOf(module: ArchiModuleState): RelationGraphPage | null {
+  if (module.detail === null || module.slice === null || module.rollup === null) return null;
+  return { detail: module.detail, slice: module.slice, rollup: module.rollup };
+}
+
+/** 切片喂 `driftMarks`（与整图同形的空诊断壳；键同叶子 `(from, to)`）。 */
+function markedSliceOf(
+  slice: ArchiModulePage['slice'] | null,
+  report: ArchiDriftReport | null,
+): ArchiGraph | null {
+  if (slice === null) return null;
+  return driftMarks(report, {
+    elements: slice.elements,
+    relations: slice.relations,
+    diagnostics: [],
+  });
 }
 
 function ArchitectureNodeViews({
-  graph,
   focus,
   setFocusOverride,
   driftError,
-  selectedEdge,
-  onSelectEdge,
-  inspector: { root, focused, relations },
-}: ArchitectureNodeProps): React.JSX.Element {
-  const module = useArchiModule(root, focused === null ? null : focused.fqn);
+  root,
+  focused,
+  module,
+  page,
+  markedSlice,
+}: {
+  focus: string;
+  setFocusOverride: (focus: string) => void;
+  driftError: string | null;
+  root: string | null;
+  focused: ArchiElement | null;
+  module: ArchiModuleState;
+  page: RelationGraphPage | null;
+  markedSlice: ArchiGraph | null;
+}): React.JSX.Element {
   const files: FileViewerProps['files'] = [];
   // 三条路径各自独立在盘事实：contractPath = 文档（.md）、schemaPath = 接口（.schema.json，
   // 手写真相）、generatedPath = 生成物（.i.rs / .i.ts）——只有一条在盘时只出那一条页签
@@ -112,10 +112,10 @@ function ArchitectureNodeViews({
             error={module.error}
             fqn={focused.fqn}
             generatedPath={module.detail?.api.generatedPath ?? null}
+            incoming={module.rollup?.incoming ?? []}
             key={focused.fqn}
             loading={module.loading}
             onFocus={setFocusOverride}
-            relations={relations}
             root={root}
             schemaPath={module.detail?.api.schemaPath ?? null}
           />
@@ -123,30 +123,29 @@ function ArchitectureNodeViews({
       </TabsContent>
       <TabsContent value="relations">
         <NodeRelationGraph
-          graph={graph}
+          page={page}
+          markedSlice={markedSlice}
           focus={focus}
           setFocusOverride={setFocusOverride}
           driftError={driftError}
-          selectedEdge={selectedEdge}
-          onSelectEdge={onSelectEdge}
         />
       </TabsContent>
     </Tabs>
   );
 }
 
-/** 右栏（`Card` = 面板位 + 画布）：`CardHeader` 承载两态面板，`CardContent` 是
- * xyflow 画布（与面板两态切换互不影响）。 */
-export function ArchitectureNode(props: {
-  graph: ArchiGraph;
-  focus: string | null;
-  setFocusOverride: (focus: string) => void;
-  driftError: string | null;
-  selectedEdge: RelationEdge | null;
-  onSelectEdge: (edge: RelationEdge | null) => void;
-  inspector: InspectorInputs;
-}): React.JSX.Element {
-  const { focus, inspector } = props;
+/** 右栏（`Card` = 面板位 + 画布）：`CardHeader` 恒承载 `ModelInfo`，`CardContent` 是
+ * 三分段视图（文档 / 公共面 / 关系图）。 */
+export function ArchitectureNode(props: ArchitectureNodeProps): React.JSX.Element {
+  const { focus, report, inspector } = props;
+  const module = useArchiModule(inspector.root, focus);
+  const { detail, slice, rollup } = module;
+  // 依赖按段列出：`module` 每渲染都是新对象，写成 `[module]` 会让力导布局每渲染重算
+  const page = useMemo(
+    () => pageOf({ detail, slice, rollup, loading: false, error: null }),
+    [detail, slice, rollup],
+  );
+  const markedSlice = useMemo(() => markedSliceOf(slice, report), [slice, report]);
   if (focus === null) {
     return (
       <Empty>
@@ -161,10 +160,25 @@ export function ArchitectureNode(props: {
     <ResizablePanel>
       <Card className="h-full flex flex-col">
         <CardHeader>
-          <InspectorPanels {...inspector} />
+          <ModelInfo
+            root={inspector.root}
+            element={inspector.focused}
+            relations={markedSlice?.relations ?? []}
+            findings={inspector.findings}
+            exemptKinds={inspector.exemptKinds}
+          />
         </CardHeader>
         <CardContent className="min-h-0 flex-1 rounded-md" data-testid="archi-canvas">
-          <ArchitectureNodeViews {...props} focus={focus} />
+          <ArchitectureNodeViews
+            focus={focus}
+            setFocusOverride={props.setFocusOverride}
+            driftError={props.driftError}
+            root={inspector.root}
+            focused={inspector.focused}
+            module={module}
+            page={page}
+            markedSlice={markedSlice}
+          />
         </CardContent>
       </Card>
     </ResizablePanel>

@@ -3608,7 +3608,7 @@ fn model_hash口径回归手工复算() {
 // 名字级两桶（`relation-api-dependency-check` / AC-2 / AC-3 / AC-5 / D8 / D9）
 //
 // `api_buckets` 是 `used ∖ declared` / `declared ∖ used` 的**唯一实现**（drift 装配与
-// `relation::relation_detail` 都只调它）；`edge_names` / `occurrences_of` 的元素对口径
+// `archi_trace(edge)` 的 `edge_facts` 都只调它）；`edge_names` / `occurrences_of` 的元素对口径
 // 也各只有一份。比对逐字符：MUST NOT 大小写折叠、MUST NOT 驼峰归一。
 // ===========================================================================
 
@@ -4461,7 +4461,7 @@ fn 两桶装配两观察项并存() {
 }
 
 /// 异常：两桶条目的 `occurrences` 与该元素对全部命中边逐条同形（按 file / line 排序，
-/// `line` 非 0），且与 `relation_detail` 侧同一聚合口径。
+/// `line` 非 0），且与 `edge_facts` 侧同一聚合口径。
 #[test]
 fn 两桶条目命中点同形() {
     let temp = TempDir::new("api-occurrences");
@@ -6109,7 +6109,7 @@ fn 只免列出的检查项() {
 
 /// 契约判据单元素锚点夹具：元素 `App`（`api = declared` 但两资产皆缺 ⇒ `schemaMissing`
 /// + `docMissing`）与 `Auth`（接口定义在盘但声明了未实现的 op ⇒ `apiMissing` error 档；
-/// 缺文档 ⇒ `docMissing` warn 档）。
+///   缺文档 ⇒ `docMissing` warn 档）。
 fn api_element_anchor_fixture(temp: &TempDir) {
     temp.write_model(
         "[element.\"App\"]\nkind = \"package\"\nentry = \"none\"\npath = [\"./src/\"]\n\n\

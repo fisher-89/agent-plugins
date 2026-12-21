@@ -1,14 +1,12 @@
-//! 架构命令轨道：八命令薄包装（`archi_graph` / `archi_module` /
+//! 架构命令轨道：七命令薄包装（`archi_graph` / `archi_module` /
 //! `archi_change_summary` / `archi_drift` / `archi_file_tree` /
-//! `archi_api_check` / `archi_api_generate` / `archi_relation`）+ 八个 `*_inner` 领域
+//! `archi_api_check` / `archi_api_generate`）+ 七个 `*_inner` 领域
 //! 组装纯函数（`*_inner` app 层微形态先例，离 Tauri 运行时可测）。文档正文读取归
 //! `commands::fs::read_file`（通用读面，不再有架构专用读取命令）。
 //!
 //! `archi_drift` 是**架构漂移检查**的命令面（恒全仓、幂等、零 vcs 取数）：判定规则全在
 //! `archi::drift`——命令层零判定（无归属匹配、无定级分支、无 `status` 推导），两条消费面
-//! （本命令与门禁 runner）共用同一实现（判定单源）。`archi_relation` 是**按需事实取样**：只调
-//! `archi::relation::relation_detail`（模型面 + 定向扫描 + 两桶），不组装报告、不产出
-//! `status` / `passed`、零缓存。
+//! （本命令与门禁 runner）共用同一实现（判定单源）。
 //!
 //! 三件事纪律沿 `commands/config` 模板：参数转换 → 调用 → 错误映射。投影、诊断、
 //! diff 与待落盘产物全在 `archi`——命令层零领域规则（不建图、不解析、不推导）。
@@ -28,7 +26,7 @@
 //! redb 修复扫描）而同为 async + `spawn_blocking`。执行线程纪律与判据的唯一持有者
 //! 是 `desktop-app-shell` 的「命令执行线程纪律」，本文件不复述。
 //!
-//! 能力 spec：`specs/desktop-archi-model/spec.md`（IPC 八命令契约）。
+//! 能力 spec：`specs/desktop-archi-model/spec.md`（IPC 七命令契约）。
 
 use std::fs;
 use std::path::Path;
@@ -36,7 +34,7 @@ use std::path::Path;
 use archi::drift::{ArchiDriftReport, CheckInput};
 use archi::dto::{
     self, ArchiApiCheck, ArchiApiWriteOutcome, ArchiChangeSummary, ArchiFileTree, ArchiGraph,
-    ArchiModuleDetail, ArchiRelationDetail,
+    ArchiModulePage,
 };
 use foundation::cancel::CancelFlag;
 use store::WorkspaceStores;
@@ -94,17 +92,17 @@ pub fn archi_graph_inner(root: &Path) -> Result<ArchiGraph, String> {
     dto::graph_view(root)
 }
 
-/// 单元素投影（与 agent 工具同一投影）。
+/// 单元素关系图页：`detail`（与 agent 工具 `archi_detail` 同一投影）+ `slice` + `rollup`。
 #[tauri::command]
 #[specta::specta]
-pub fn archi_module(root: String, element: String) -> Result<ArchiModuleDetail, String> {
+pub fn archi_module(root: String, element: String) -> Result<ArchiModulePage, String> {
     archi_module_inner(Path::new(&root), &element)
 }
 
 /// [`archi_module`] 的领域组装纯函数。
-pub fn archi_module_inner(root: &Path, element: &str) -> Result<ArchiModuleDetail, String> {
+pub fn archi_module_inner(root: &Path, element: &str) -> Result<ArchiModulePage, String> {
     check_root(root)?;
-    dto::module_detail(root, element)
+    dto::module_page(root, element)
 }
 
 /// 归档确认面的模型结构 diff 摘要（`null` = 无改动 / 无可比基线）。
@@ -247,30 +245,4 @@ pub fn archi_api_generate_inner(root: &Path) -> Result<ArchiApiWriteOutcome, Str
     check_root(root)?;
     let files = archi::workspace_render(root).map_err(|error| error.message())?;
     archi_runtime::api_artifacts::write_artifacts(root, &files)
-}
-
-/// 单条关系的详情（模型面 + 实际使用 + 两桶 + 命中点；点开即取）。
-#[tauri::command]
-#[specta::specta]
-pub fn archi_relation(
-    root: String,
-    from: String,
-    to: String,
-) -> Result<ArchiRelationDetail, String> {
-    archi_relation_inner(Path::new(&root), &from, &to)
-}
-
-/// [`archi_relation`] 的领域组装纯函数：root 检查 → `archi::relation`（同一装载取声明
-/// 与声明行、按 `from` 侧白名单定向取样、求差调 `drift` 的同一纯函数）。
-///
-/// 只读取数（零写盘、零缓存）；模型结构错 / 关系或元素缺席 → `Err` 并点名。命令层
-/// 零判定：两桶与命中点都由 `archi` 出，`used ∖ declared` 的档位语义归
-/// `desktop-archi-drift`（本命令不出 `status` / `passed`）。
-pub fn archi_relation_inner(
-    root: &Path,
-    from: &str,
-    to: &str,
-) -> Result<ArchiRelationDetail, String> {
-    check_root(root)?;
-    archi::relation::relation_detail(root, from, to)
 }

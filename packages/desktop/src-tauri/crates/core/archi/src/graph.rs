@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use petgraph::algo::tarjan_scc;
 use petgraph::graph::{DiGraph, NodeIndex};
@@ -31,6 +31,51 @@ pub struct Neighborhood<'a> {
     pub depended_by: Vec<&'a Relation>,
     /// 直接子元素 FQN（字典序）
     pub children: Vec<&'a str>,
+}
+
+/// 汇总组的贡献叶子边（模型 `(from, to)` 序）。
+pub struct RollupEdge {
+    /// 实际起点元素 FQN（子树内）
+    pub from: String,
+    /// 实际终点元素 FQN（子树内）
+    pub to: String,
+}
+
+/// 整棵子树口径的邻居汇总组：子树与一个外部对端之间的全部叶子边。
+pub struct RollupGroup {
+    /// 对端元素 FQN（出向 = `to`、入向 = `from`）
+    pub target: String,
+    /// 贡献子边拼接说明：每条子边一行 `[<实际from> -> <实际to>]\n <desc>\n`（按模型
+    /// `(from, to)` 序；`desc` 缺省时头行仍在、正文行缺）
+    pub description: String,
+    /// 组内 `apis` 并集（去重 + 字典序）
+    pub apis: Vec<String>,
+    /// 组内 `types` 并集（去重 + 字典序）
+    pub types: Vec<String>,
+    /// 贡献叶子边（模型 `(from, to)` 序）
+    pub edges: Vec<RollupEdge>,
+}
+
+/// 出 / 入向两组汇总组（组序按 `target` 字典序）。
+pub struct SubtreeRollup {
+    /// 出向汇总组（T 内指向 T 外按 `to` 归组）
+    pub outgoing: Vec<RollupGroup>,
+    /// 入向汇总组（T 外指向 T 内按 `from` 归组）
+    pub incoming: Vec<RollupGroup>,
+}
+
+/// 整棵子树切片：T（`tree`）、T ∪ 跨界端点（`members`）与触及 T 的三桶叶子边。
+pub struct SubtreeSlice<'a> {
+    /// 子树 T 的 FQN（字典序）
+    pub tree: Vec<&'a str>,
+    /// 切片成员（T ∪ 跨界端点；FQN 字典序）
+    pub members: Vec<&'a str>,
+    /// 两端皆在 T 内的叶子边（`(from, to)` 字典序）
+    pub internal: Vec<&'a Relation>,
+    /// T 外 → T 内的叶子边（`(from, to)` 字典序）
+    pub incoming: Vec<&'a Relation>,
+    /// T 内 → T 外的叶子边（`(from, to)` 字典序）
+    pub outgoing: Vec<&'a Relation>,
 }
 
 impl ModelGraph {
@@ -356,4 +401,108 @@ impl ModelGraph {
         }
         diagnostics
     }
+}
+
+/// 整棵子树切片（邻域原语的唯一实现）：T = `fqn` ∪ 以 `fqn.` 开头的元素；触及 T 的
+/// 叶子边按「两端皆在 T / T 外指向 T 内 / T 内指向 T 外」分三桶，每桶按 `(from, to)`
+/// 字典序；`members` = T ∪ 跨界端点。
+///
+/// 消费面：IPC `archi_module` 的 `slice` 与 [`crate::trace::trace_subtree`] 共用本切片
+/// （节点 / 边上限与 `truncated` 留 trace 层）。
+pub(crate) fn subtree_slice<'a>(model: &'a Model, fqn: &str) -> SubtreeSlice<'a> {
+    let prefix = format!("{fqn}.");
+    let mut tree: Vec<&'a str> = model
+        .elements
+        .iter()
+        .filter(|candidate| candidate.fqn == fqn || candidate.fqn.starts_with(&prefix))
+        .map(|candidate| candidate.fqn.as_str())
+        .collect();
+    tree.sort_unstable();
+    tree.dedup();
+    let in_tree: BTreeSet<&str> = tree.iter().copied().collect();
+    let mut members: BTreeSet<&'a str> = tree.iter().copied().collect();
+    let mut internal: Vec<&'a Relation> = Vec::new();
+    let mut incoming: Vec<&'a Relation> = Vec::new();
+    let mut outgoing: Vec<&'a Relation> = Vec::new();
+    for relation in &model.relations {
+        let from_in = in_tree.contains(relation.from.as_str());
+        let to_in = in_tree.contains(relation.to.as_str());
+        match (from_in, to_in) {
+            (true, true) => internal.push(relation),
+            (false, true) => {
+                members.insert(relation.from.as_str());
+                incoming.push(relation);
+            }
+            (true, false) => {
+                members.insert(relation.to.as_str());
+                outgoing.push(relation);
+            }
+            (false, false) => {}
+        }
+    }
+    for bucket in [&mut internal, &mut incoming, &mut outgoing] {
+        bucket.sort_by(|left, right| {
+            left.from
+                .cmp(&right.from)
+                .then_with(|| left.to.cmp(&right.to))
+        });
+    }
+    SubtreeSlice {
+        tree,
+        members: members.into_iter().collect(),
+        internal,
+        incoming,
+        outgoing,
+    }
+}
+
+/// 整棵子树口径的邻居汇总组（邻域原语的唯一实现）：出向按 `relation.to` 归组、入向按
+/// `relation.from` 归组（组序按 `target` 字典序）；组内 `apis` / `types` 为贡献子边并集
+/// （去重 + 字典序），`edges` 与 `description` 按模型 `(from, to)` 序。
+///
+/// 消费面：IPC `archi_module` 的 `rollup`、[`crate::dto::module_detail`] 的
+/// `dependsOn` / `dependedBy`、`topology` 的 `out` / `in`、[`crate::resolve`] 的
+/// `neighbors`——MUST NOT 存在第二份归组 / 并集 / 拼接实现。
+pub(crate) fn subtree_rollup(model: &Model, fqn: &str) -> SubtreeRollup {
+    let slice = subtree_slice(model, fqn);
+    SubtreeRollup {
+        outgoing: rollup_groups(&slice.outgoing, |relation| relation.to.as_str()),
+        incoming: rollup_groups(&slice.incoming, |relation| relation.from.as_str()),
+    }
+}
+
+/// 一侧桶 → 汇总组（`key` 定组身份；桶已按 `(from, to)` 排序 ⇒ 组内序与组序皆确定）。
+fn rollup_groups(relations: &[&Relation], key: impl Fn(&Relation) -> &str) -> Vec<RollupGroup> {
+    let mut groups: BTreeMap<&str, Vec<&Relation>> = BTreeMap::new();
+    for relation in relations {
+        groups.entry(key(relation)).or_default().push(relation);
+    }
+    groups
+        .into_iter()
+        .map(|(target, members)| {
+            let mut apis: BTreeSet<&str> = BTreeSet::new();
+            let mut types: BTreeSet<&str> = BTreeSet::new();
+            let mut edges: Vec<RollupEdge> = Vec::with_capacity(members.len());
+            let mut description = String::new();
+            for relation in members {
+                apis.extend(relation.apis.iter().map(String::as_str));
+                types.extend(relation.types.iter().map(String::as_str));
+                edges.push(RollupEdge {
+                    from: relation.from.clone(),
+                    to: relation.to.clone(),
+                });
+                description.push_str(&format!("[{} -> {}]\n", relation.from, relation.to));
+                if let Some(desc) = &relation.description {
+                    description.push_str(&format!(" {desc}\n"));
+                }
+            }
+            RollupGroup {
+                target: target.to_owned(),
+                description,
+                apis: apis.into_iter().map(str::to_owned).collect(),
+                types: types.into_iter().map(str::to_owned).collect(),
+                edges,
+            }
+        })
+        .collect()
 }

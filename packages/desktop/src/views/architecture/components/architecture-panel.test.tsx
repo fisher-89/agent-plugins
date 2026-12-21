@@ -1,5 +1,6 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type * as XyflowModule from '@xyflow/react';
@@ -14,9 +15,10 @@ import type {
   ArchiGraph,
   ArchiInterfaceAsset,
   ArchiModuleDetail,
+  ArchiModulePage,
   ArchiRelation,
-  ArchiRelationDetail,
   ArchiResolvedEntry,
+  ArchiRollupGroup,
 } from '../../../types/generated/bindings';
 import * as architectureEntry from '../index';
 import { ArchitecturePanel } from './architecture-panel';
@@ -306,6 +308,110 @@ function detailOf(fqn: string, overrides: { asset?: Partial<ArchiInterfaceAsset>
   };
 }
 
+/** 汇总组构造：同 target 归组、组内 `apis` / `types` 并集去重字典序、`edges` 唯一有序、`description` 拼接。 */
+function rollupGroups(
+  relations: ArchiRelation[],
+  targetOf: (relation: ArchiRelation) => string,
+): ArchiRollupGroup[] {
+  const byEdge = (left: ArchiRelation, right: ArchiRelation): number =>
+    left.from === right.from
+      ? left.to.localeCompare(right.to)
+      : left.from.localeCompare(right.from);
+  const buckets = new Map<string, ArchiRelation[]>();
+  for (const relation of relations) {
+    const target = targetOf(relation);
+    const bucket = buckets.get(target) ?? [];
+    bucket.push(relation);
+    buckets.set(target, bucket);
+  }
+  return [...buckets.keys()].sort().map((target) => {
+    const bucket = (buckets.get(target) ?? []).slice().sort(byEdge);
+    return {
+      target,
+      description: bucket
+        .map((relation) =>
+          relation.description === null
+            ? `[${relation.from} -> ${relation.to}]\n`
+            : `[${relation.from} -> ${relation.to}]\n ${relation.description}\n`,
+        )
+        .join(''),
+      apis: [...new Set(bucket.flatMap((relation) => relation.apis))].sort(),
+      types: [...new Set(bucket.flatMap((relation) => relation.types))].sort(),
+      edges: [
+        ...new Map(
+          bucket.map((relation) => [
+            `${relation.from}->${relation.to}`,
+            { from: relation.from, to: relation.to },
+          ]),
+        ).values(),
+      ],
+    };
+  });
+}
+
+/** 由整图按聚焦元素推导 `archi_module` 页：切片成员 / 三桶 / 汇总组 / 直接子元素清单。 */
+function pageOfGraph(
+  graph: ArchiGraph,
+  fqn: string,
+  detail: Record<string, unknown>,
+): ArchiModulePage {
+  const inSubtree = (candidate: string): boolean =>
+    candidate === fqn || candidate.startsWith(`${fqn}.`);
+  const tree = graph.elements.filter((candidate) => inSubtree(candidate.fqn));
+  const children = tree
+    .filter(
+      (candidate) => candidate.fqn !== fqn && !candidate.fqn.slice(fqn.length + 1).includes('.'),
+    )
+    .map((candidate) => candidate.fqn)
+    .sort();
+  const byEdge = (left: ArchiRelation, right: ArchiRelation): number =>
+    left.from === right.from
+      ? left.to.localeCompare(right.to)
+      : left.from.localeCompare(right.from);
+  const internal = graph.relations.filter(
+    (relation) => inSubtree(relation.from) && inSubtree(relation.to),
+  );
+  const incomingEdges = graph.relations.filter(
+    (relation) => !inSubtree(relation.from) && inSubtree(relation.to),
+  );
+  const outgoingEdges = graph.relations.filter(
+    (relation) => inSubtree(relation.from) && !inSubtree(relation.to),
+  );
+  const members = new Set<string>([
+    ...tree.map((candidate) => candidate.fqn),
+    ...incomingEdges.map((relation) => relation.from),
+    ...outgoingEdges.map((relation) => relation.to),
+  ]);
+  const elements = graph.elements
+    .filter((candidate) => members.has(candidate.fqn))
+    .sort((left, right) => left.fqn.localeCompare(right.fqn));
+  const relations = [...internal, ...incomingEdges, ...outgoingEdges].sort(byEdge);
+  return {
+    detail: { ...(detail as unknown as ArchiModuleDetail), children },
+    slice: { elements, relations },
+    rollup: {
+      outgoing: rollupGroups(outgoingEdges, (relation) => relation.to),
+      incoming: rollupGroups(incomingEdges, (relation) => relation.from),
+    },
+  };
+}
+
+/** `archi_module` 应答归一（三段页形态）：`detail` 段按需给；给定整图时切片 / 汇总组由整图推导。 */
+function pageOfDetail(detail: unknown, graph?: ArchiGraph): unknown {
+  const fqn = (detail as { element?: { fqn?: string } }).element?.fqn ?? 'App';
+  if (graph !== undefined) {
+    return pageOfGraph(graph, fqn, detail as Record<string, unknown>);
+  }
+  return {
+    detail,
+    slice: {
+      elements: [(detail as { element: ArchiElement }).element],
+      relations: [],
+    },
+    rollup: { outgoing: [], incoming: [] },
+  };
+}
+
 function callsOf(command: string): Record<string, unknown>[] {
   return invokeMock.mock.calls
     .filter(([name]) => name === command)
@@ -396,7 +502,7 @@ function serveGraphAndDrift(graph: ArchiGraph, report: ArchiDriftReport | Error)
     }
     if (command === 'archi_module') {
       const fqn = typeof params?.element === 'string' ? params.element : '';
-      return Promise.resolve(detailOf(fqn));
+      return Promise.resolve(pageOfDetail(detailOf(fqn), graph));
     }
     if (command === 'archi_file_tree') return Promise.resolve(fileTree());
     return Promise.reject(new Error(`未预期命令: ${command}`));
@@ -532,6 +638,18 @@ describe('正常态：缺省 1-hop 渲染面', () => {
     expect(callsOf('archi_module')[0]).toEqual({ root: 'C:\\demo\\alpha', element: 'App' });
     expect(screen.getByTestId('archi-drawer-fqn').textContent).toBe('App');
     expect(callsOf('archi_graph')).toHaveLength(1);
+  });
+
+  it('应零调用 archi_relation 且不渲染任何关系详情面板（点边与详情面已退役）', async () => {
+    render(<ArchitecturePanel root={'C:\\demo\\alpha'} mode="full" />);
+    await waitFor(() => expect(callsOf('archi_module')).toHaveLength(2));
+
+    expect(callsOf('archi_relation')).toHaveLength(0);
+    expect(screen.queryByTestId('archi-relation-info')).toBeNull();
+    expect(screen.queryByTestId('archi-relation-exempt')).toBeNull();
+    // 正锚：右栏信息面仍在（只是不再有 relation 第二态）
+    expect(screen.getByTestId('archi-drawer')).toBeTruthy();
+    expect(screen.getByTestId('archi-drawer-fqn').textContent).toBe('App');
   });
 
   it('应在点「文件」后恰取数一次（载荷逐字）且切回元素态零新增取数', async () => {
@@ -932,7 +1050,7 @@ describe('正常态：缺省 1-hop 渲染面', () => {
     await waitFor(() => expect(screen.getAllByTestId('archi-edge-label')).toHaveLength(1));
     const markers = screen.getAllByTestId('archi-edge-label');
     expect(markers.map((marker) => marker.getAttribute('aria-label'))).toEqual([
-      'API（2）：Token、Session',
+      'API（2）：Session、Token',
     ]);
     for (const marker of markers) {
       expect(marker.style.left).not.toBe('');
@@ -1052,34 +1170,8 @@ describe('边两通道（颜色 × 线形正交）', () => {
 
     await waitFor(() => expect(screen.getAllByTestId('archi-edge-label')).toHaveLength(2));
     const [apiRelation, typeRelation] = screen.getAllByTestId('archi-edge-label');
-    expect(apiRelation.getAttribute('aria-label')).toBe('API（2）：Token、Session');
+    expect(apiRelation.getAttribute('aria-label')).toBe('API（2）：Session、Token');
     expect(typeRelation.getAttribute('aria-label')).toBe('TYPE（2）：TypeA、TypeB');
-  });
-
-  it('应在选中边上加粗两分支一致（curve / straight 同判）', async () => {
-    serveSelectable({
-      elements: [
-        element('Svc', { kind: 'package' }),
-        element('Src1'),
-        element('Svc.A'),
-        element('Svc.B'),
-      ],
-      relations: [relation('Src1', 'Svc', '入边'), relation('Svc.A', 'Svc.B', '子边')],
-      diagnostics: [],
-    });
-    render(<ArchitecturePanel root={'C:demoalpha'} mode="full" />);
-    await openGraph();
-
-    await clickEdge('Src1->Svc');
-    await waitFor(() => expect(screen.getByTestId('archi-relation-info')).toBeTruthy());
-    expect(styleOf('Src1->Svc')).toMatchObject({ strokeWidth: 2 });
-    expect(styleOf('Svc.A->Svc.B').strokeWidth).toBeUndefined();
-
-    await clickEdge('Svc.A->Svc.B');
-    await waitFor(() =>
-      expect(styleOf('Svc.A->Svc.B')).toMatchObject({ stroke: 'var(--chart-2)', strokeWidth: 2 }),
-    );
-    expect(styleOf('Src1->Svc').strokeWidth).toBeUndefined();
   });
 });
 
@@ -1141,16 +1233,18 @@ describe('缺省聚焦与 1-hop 边界', () => {
     fireEvent.click(src1Node);
     await waitFor(() => expect(screen.getByTestId('archi-drawer-fqn').textContent).toBe('Src1'));
 
-    // 聚焦 Src1 的邻域：出边（Svc / Dst1 成出边分区）+ 无入边 + 无子元素
-    expect(renderedNodeIds().sort()).toEqual(['Dst1', 'Src1', 'Svc', 'outgoing']);
-    expect(flow().edges.map((edge) => edge.id)).toEqual(['Src1->Svc', 'Src1->Dst1']);
+    // 聚焦 Src1 的邻域：出边（Dst1 / Svc 成出边分区，组序按 target 字典序）+ 无入边 + 无子元素
+    await waitFor(() =>
+      expect(renderedNodeIds().sort()).toEqual(['Dst1', 'Src1', 'Svc', 'outgoing']),
+    );
+    expect(flow().edges.map((edge) => edge.id)).toEqual(['Src1->Dst1', 'Src1->Svc']);
     // 聚焦卡片（160×36）与两条徽章的出边分区（220×208）垂直居中：
-    // 卡片 (0,86)，分区 (280,0)，徽章相对 (30,66) / (30,142)
+    // 卡片 (0,104)，分区 (280,0)，徽章相对行 (30,66) / (30,142)
     expect(nodeTransform('Src1')).toBe('translate(0px,104px)');
     expect(nodeTransform('outgoing')).toBe('translate(280px,0px)');
-    // 成员坐标是绝对坐标（父容器 280,0 + 相对 30,66 / 30,142）
-    expect(nodeTransform('Svc')).toBe('translate(310px,66px)');
-    expect(nodeTransform('Dst1')).toBe('translate(310px,142px)');
+    // 成员坐标是绝对坐标（父容器 280,0 + 相对 30,66 / 30,142）；组序按 target 字典序
+    expect(nodeTransform('Dst1')).toBe('translate(310px,66px)');
+    expect(nodeTransform('Svc')).toBe('translate(310px,142px)');
 
     expect(callsOf('archi_graph')).toHaveLength(graphCalls);
     expect(callsOf('archi_module').at(-1)).toEqual({
@@ -1169,7 +1263,9 @@ describe('缺省聚焦与 1-hop 边界', () => {
     fireEvent.click(screen.getByTestId('rf__node-Dst1'));
     await waitFor(() => expect(screen.getByTestId('archi-drawer-fqn').textContent).toBe('Dst1'));
     // 聚焦 Dst1：入边 Svc / Src1（无关边）+ 无出边 + 无子元素
-    expect(renderedNodeIds().sort()).toEqual(['Dst1', 'Src1', 'Svc', 'incoming']);
+    await waitFor(() =>
+      expect(renderedNodeIds().sort()).toEqual(['Dst1', 'Src1', 'Svc', 'incoming']),
+    );
     expect(callsOf('archi_graph')).toHaveLength(graphCalls);
   });
 });
@@ -1295,7 +1391,8 @@ describe('漂移面接线（AC-19）', () => {
     invokeMock.mockImplementation((command: string) => {
       if (command === 'archi_graph') return Promise.reject(new Error('模型解析失败（root 无效）'));
       if (command === 'archi_drift') return Promise.reject(new Error('archi_drift 不可用'));
-      if (command === 'archi_module') return Promise.resolve(detailOf('App'));
+      if (command === 'archi_module')
+        return Promise.resolve(pageOfDetail(detailOf('App'), healthyGraph()));
       return Promise.resolve(null);
     });
     render(<ArchitecturePanel root={'C:demoalpha'} mode="full" />);
@@ -1500,7 +1597,7 @@ describe('左栏文件树接线（AC-11 / AC-12 / AC-13）', () => {
         return Promise.resolve(fileTree({ root: 'Svc', leaf: 'Src1' }));
       if (command === 'archi_module') {
         const fqn = typeof params?.element === 'string' ? params.element : '';
-        return Promise.resolve(detailOf(fqn));
+        return Promise.resolve(pageOfDetail(detailOf(fqn), hubGraph()));
       }
       return Promise.resolve(null);
     });
@@ -1520,19 +1617,21 @@ describe('左栏文件树接线（AC-11 / AC-12 / AC-13）', () => {
     await waitFor(() => expect(screen.getByTestId('archi-drawer-fqn').textContent).toBe('Svc'));
     expect(callsOf('archi_module').at(-1)).toEqual({ root: 'C:demoalpha', element: 'Svc' });
     // 画布切到该元素的 1-hop 邻域（hub 图：入边 3 + 出边 2 + 子元素 2 + 两个分区容器）
-    expect(renderedNodeIds().sort()).toEqual(
-      [
-        'Dst1',
-        'Dst2',
-        'Src1',
-        'Src2',
-        'Src3',
-        'Svc',
-        'Svc.A',
-        'Svc.B',
-        'incoming',
-        'outgoing',
-      ].sort(),
+    await waitFor(() =>
+      expect(renderedNodeIds().sort()).toEqual(
+        [
+          'Dst1',
+          'Dst2',
+          'Src1',
+          'Src2',
+          'Src3',
+          'Svc',
+          'Svc.A',
+          'Svc.B',
+          'incoming',
+          'outgoing',
+        ].sort(),
+      ),
     );
   });
 
@@ -1545,7 +1644,7 @@ describe('左栏文件树接线（AC-11 / AC-12 / AC-13）', () => {
       }
       if (command === 'archi_module') {
         const fqn = typeof params?.element === 'string' ? params.element : '';
-        return Promise.resolve(detailOf(fqn));
+        return Promise.resolve(pageOfDetail(detailOf(fqn), hubGraph()));
       }
       return Promise.resolve(null);
     });
@@ -1577,7 +1676,7 @@ describe('左栏文件树接线（AC-11 / AC-12 / AC-13）', () => {
       if (command === 'archi_file_tree') return Promise.reject(new Error('模型结构错（共 1 条）'));
       if (command === 'archi_module') {
         const fqn = typeof params?.element === 'string' ? params.element : '';
-        return Promise.resolve(detailOf(fqn));
+        return Promise.resolve(pageOfDetail(detailOf(fqn), healthyGraph()));
       }
       return Promise.resolve(null);
     });
@@ -1612,7 +1711,7 @@ describe('左栏文件树接线（AC-11 / AC-12 / AC-13）', () => {
       if (command === 'archi_file_tree') return new Promise<ArchiFileTree>(() => {});
       if (command === 'archi_module') {
         const fqn = typeof params?.element === 'string' ? params.element : '';
-        return Promise.resolve(detailOf(fqn));
+        return Promise.resolve(pageOfDetail(detailOf(fqn), healthyGraph()));
       }
       return Promise.resolve(null);
     });
@@ -1636,7 +1735,7 @@ describe('左栏文件树接线（AC-11 / AC-12 / AC-13）', () => {
       if (command === 'archi_file_tree') return Promise.resolve({ entries: [] });
       if (command === 'archi_module') {
         const fqn = typeof params?.element === 'string' ? params.element : '';
-        return Promise.resolve(detailOf(fqn));
+        return Promise.resolve(pageOfDetail(detailOf(fqn), healthyGraph()));
       }
       return Promise.resolve(null);
     });
@@ -1664,7 +1763,7 @@ describe('左栏文件树接线（AC-11 / AC-12 / AC-13）', () => {
       }
       if (command === 'archi_module') {
         const fqn = typeof params?.element === 'string' ? params.element : '';
-        return Promise.resolve(detailOf(fqn));
+        return Promise.resolve(pageOfDetail(detailOf(fqn), healthyGraph()));
       }
       return Promise.resolve(null);
     });
@@ -1746,7 +1845,7 @@ function serveWithApiCheck(
     if (command === 'archi_drift') return Promise.resolve(report);
     if (command === 'archi_module') {
       const fqn = typeof params?.element === 'string' ? params.element : '';
-      return Promise.resolve(detailOf(fqn));
+      return Promise.resolve(pageOfDetail(detailOf(fqn), graph));
     }
     if (command === 'archi_file_tree') return Promise.resolve(fileTree());
     if (command === 'archi_api_check') return Promise.resolve(check);
@@ -1888,12 +1987,14 @@ describe('左栏第三视图（契约）', () => {
     );
     expect(callsOf('archi_module').some((payload) => payload.element === 'App.Billing')).toBe(true);
     // 画布节点集合切到该元素的 1-hop 邻域（入边 App.Auth / 子元素 App.Billing.Invoice / 入边分区容器）
-    expect(renderedNodeIds().sort()).toEqual([
-      'App.Auth',
-      'App.Billing',
-      'App.Billing.Invoice',
-      'incoming',
-    ]);
+    await waitFor(() =>
+      expect(renderedNodeIds().sort()).toEqual([
+        'App.Auth',
+        'App.Billing',
+        'App.Billing.Invoice',
+        'incoming',
+      ]),
+    );
   });
 
   it('应在 full 模式下零生成入口 + 一行只读提示', async () => {
@@ -1950,10 +2051,15 @@ describe('右栏文档分段（api 三路径 → FileViewer → read_file）', (
       if (command === 'archi_graph') return Promise.resolve(healthyGraph());
       if (command === 'archi_drift') return Promise.resolve(driftReport());
       if (command === 'archi_module') {
-        return Promise.resolve({
-          ...detailOf('App'),
-          api: { status: 'declared', contractPath, schemaPath, generatedPath },
-        });
+        return Promise.resolve(
+          pageOfDetail(
+            {
+              ...detailOf('App'),
+              api: { status: 'declared', contractPath, schemaPath, generatedPath },
+            },
+            healthyGraph(),
+          ),
+        );
       }
       if (command === 'archi_file_tree') return Promise.resolve(fileTree());
       if (command === 'archi_api_check') return Promise.resolve(apiCheck());
@@ -2008,7 +2114,7 @@ async function renderDocSection(api: {
     if (command === 'archi_graph') return Promise.resolve(healthyGraph());
     if (command === 'archi_drift') return Promise.resolve(driftReport());
     if (command === 'archi_module') {
-      return Promise.resolve({ ...detailOf('App'), api });
+      return Promise.resolve(pageOfDetail({ ...detailOf('App'), api }, healthyGraph()));
     }
     if (command === 'archi_file_tree') return Promise.resolve(fileTree());
     if (command === 'archi_api_check') return Promise.resolve(apiCheck());
@@ -2137,10 +2243,13 @@ describe('停摆 / 空模型 / 报告缺席三态的左栏', () => {
   });
 
   it('应在报告缺席时面板判据区为零且与漂移错误行内提示并存', async () => {
-    invokeMock.mockImplementation((command: string) => {
+    invokeMock.mockImplementation((command: string, params?: Record<string, unknown>) => {
       if (command === 'archi_graph') return Promise.resolve(healthyGraph());
       if (command === 'archi_drift') return Promise.reject(new Error('git 不可用'));
-      if (command === 'archi_module') return Promise.resolve(detailOf('App.Auth'));
+      if (command === 'archi_module') {
+        const fqn = typeof params?.element === 'string' ? params.element : '';
+        return Promise.resolve(pageOfDetail(detailOf(fqn), healthyGraph()));
+      }
       if (command === 'archi_file_tree') return Promise.resolve(fileTree());
       if (command === 'archi_api_check') return Promise.resolve(apiCheck());
       return Promise.reject(new Error(`未预期命令: ${command}`));
@@ -2157,434 +2266,6 @@ describe('停摆 / 空模型 / 报告缺席三态的左栏', () => {
     expect(screen.getByTestId('archi-drift-error')).toBeTruthy();
   });
 });
-
-// ===========================================================================
-// 边点击 → 关系态面板（`relation-api-dependency-check` / AC-7 / D14 / D15 / D16 / D17）
-//
-// 两态同槽互斥：点边 → `RelationInfo`，点节点 → `ModelInfo`。取数纪律是「显式动作
-// 开窗」：挂载 / `root` 变化 / 重挂载零 `archi_relation`，点边恰一次，同一元素对
-// 重复点开命中 hook 缓存。两张声明清单皆空的边零取数（面板仍开、空态① 渲染）；
-// 纯 `types` 边与 `apis` 边同权取数。
-// ===========================================================================
-
-/** 可选边的图：聚焦 `App`（缺省顶层），两条出边（扁平元素，非直接子元素）一有
- * `apis` 一为空——子元素与聚焦之间的边不进入邻域三桶，故边点击语料用同层元素。 */
-function selectableGraph(): ArchiGraph {
-  return {
-    elements: [element('App'), element('Auth'), element('Billing')],
-    relations: [
-      {
-        from: 'App',
-        to: 'Auth',
-        description: '核心聚合认证',
-        mark: 'none',
-        reason: null,
-        apis: ['Token', 'Session'],
-        types: [],
-      },
-      {
-        from: 'App',
-        to: 'Billing',
-        description: null,
-        mark: 'none',
-        reason: null,
-        apis: [],
-        types: [],
-      },
-    ],
-    diagnostics: [],
-  };
-}
-
-/** 关系详情 fixture（`archi_relation` 的返回体）。 */
-function relationDetailOf(from: string, to: string): ArchiRelationDetail {
-  return {
-    from,
-    to,
-    description: '核心聚合认证',
-    mark: 'none',
-    reason: null,
-    modelFile: '.dev-team/architecture/graph/model/06-frontend.toml',
-    modelLine: 188,
-    declared: ['Token', 'Session'],
-    used: ['Token'],
-    usedNotDeclared: [],
-    declaredNotUsed: ['Session'],
-    occurrences: [
-      { file: 'src/views/a.ts', line: 4, specifier: '../../../types', typeOnly: false },
-    ],
-  };
-}
-
-/** 可选边语料的取数装置（`archi_relation` 可指定失败 / 报告可带豁免留痕或整份缺席）。 */
-function serveSelectable(
-  graph: ArchiGraph,
-  options: {
-    relationError?: Error;
-    suppressed?: ArchiDriftReport['suppressed'];
-    driftError?: Error;
-  } = {},
-): void {
-  invokeMock.mockImplementation((command: string, params?: Record<string, unknown>) => {
-    if (command === 'archi_graph') return Promise.resolve(graph);
-    if (command === 'archi_drift') {
-      if (options.driftError !== undefined) return Promise.reject(options.driftError);
-      return Promise.resolve(
-        driftReport(options.suppressed === undefined ? {} : { suppressed: options.suppressed }),
-      );
-    }
-    if (command === 'archi_module') {
-      const element = typeof params?.element === 'string' ? params.element : '';
-      return Promise.resolve(detailOf(element));
-    }
-    if (command === 'archi_file_tree') return Promise.resolve(fileTree());
-    if (command === 'archi_relation') {
-      if (options.relationError !== undefined) return Promise.reject(options.relationError);
-      const from = typeof params?.from === 'string' ? params.from : '';
-      const to = typeof params?.to === 'string' ? params.to : '';
-      return Promise.resolve(relationDetailOf(from, to));
-    }
-    return Promise.reject(new Error(`未预期命令: ${command}`));
-  });
-}
-
-/** 点击一条已渲染的边（xyflow 的 `rf__edge-<id>` 包裹层绑 `onEdgeClick`）。 */
-async function clickEdge(id: string): Promise<void> {
-  await measureNodes();
-  await waitFor(() => expect(screen.queryByTestId(`rf__edge-${id}`)).not.toBeNull());
-  fireEvent.click(screen.getByTestId(`rf__edge-${id}`));
-}
-
-/** 合成一次边点击（从观测垫片取 `ReactFlow` 的 `onEdgeClick`）：用于图上不存在的陈旧
- * id 与重复声明的动作面——两者都不保证有唯一 DOM 包裹层。 */
-function clickEdgeProp(source: string, target: string): void {
-  const props = flow() as unknown as {
-    onEdgeClick: (event: unknown, edge: { source: string; target: string }) => void;
-  };
-  act(() => {
-    props.onEdgeClick({}, { source, target });
-  });
-}
-
-describe('边点击 → 关系态面板（两态同槽互斥）', () => {
-  it('应在点击 apis 非空的边时切到关系面板并恰取一次详情', async () => {
-    serveSelectable(selectableGraph());
-    render(<ArchitecturePanel root={'C:\\demo\\alpha'} mode="full" />);
-    await openGraph();
-
-    await clickEdge('App->Auth');
-
-    await waitFor(() => expect(screen.getByTestId('archi-relation-info')).toBeTruthy());
-    expect(screen.queryByTestId('archi-drawer')).toBeNull();
-    await waitFor(() => expect(callsOf('archi_relation')).toHaveLength(1));
-    expect(callsOf('archi_relation')[0]).toEqual({
-      root: 'C:\\demo\\alpha',
-      from: 'App',
-      to: 'Auth',
-    });
-    await waitFor(() =>
-      expect(screen.getByTestId('archi-relation-used').textContent).toBe('Token'),
-    );
-  });
-
-  it('应在选中边上只加粗既有描边（零新标记词汇）', async () => {
-    serveSelectable(selectableGraph());
-    render(<ArchitecturePanel root={'C:\\demo\\alpha'} mode="full" />);
-    await openGraph();
-
-    const before = flow()
-      .edges.filter((edge) => edge.id === 'App->Auth')
-      .map((edge) => (edge.style as { strokeWidth?: number }).strokeWidth);
-    expect(before).toEqual([undefined]);
-
-    await clickEdge('App->Auth');
-    await waitFor(() => expect(screen.getByTestId('archi-relation-info')).toBeTruthy());
-
-    const after = flow().edges.find((edge) => edge.id === 'App->Auth');
-    expect((after?.style as { strokeWidth?: number } | undefined)?.strokeWidth).toBe(2);
-    expect(after?.style).toMatchObject({ stroke: NEUTRAL.stroke });
-    // 未选中的边零加粗
-    const other = flow().edges.find((edge) => edge.id === 'App->Billing');
-    expect((other?.style as { strokeWidth?: number } | undefined)?.strokeWidth).toBeUndefined();
-  });
-
-  it('应在点击节点时回到元素态并清空选中（零新增 invoke）', async () => {
-    serveSelectable(selectableGraph());
-    render(<ArchitecturePanel root={'C:\\demo\\alpha'} mode="full" />);
-    await openGraph();
-
-    await clickEdge('App->Auth');
-    await waitFor(() => expect(screen.getByTestId('archi-relation-info')).toBeTruthy());
-    const relationCalls = callsOf('archi_relation').length;
-
-    await waitFor(() => expect(screen.queryByTestId('rf__node-Auth')).not.toBeNull());
-    fireEvent.click(screen.getByTestId('rf__node-Auth'));
-
-    await waitFor(() => expect(screen.getByTestId('archi-drawer')).toBeTruthy());
-    expect(screen.queryByTestId('archi-relation-info')).toBeNull();
-    expect(callsOf('archi_relation')).toHaveLength(relationCalls);
-  });
-
-  it('应在两清单皆空的边上照常开面板但零取数（空态①）', async () => {
-    serveSelectable(selectableGraph());
-    render(<ArchitecturePanel root={'C:\\demo\\alpha'} mode="full" />);
-    await openGraph();
-
-    await clickEdge('App->Billing');
-
-    await waitFor(() => expect(screen.getByTestId('archi-relation-info')).toBeTruthy());
-    expect(screen.getByTestId('archi-relation-undeclared').textContent).toContain('未声明依赖粒度');
-    expect(callsOf('archi_relation')).toHaveLength(0);
-  });
-
-  it('应在纯 types 边上同样取数并渲染事实面', async () => {
-    const graph = selectableGraph();
-    graph.relations[1] = { ...graph.relations[1], types: ['BillingType'] };
-    serveSelectable(graph);
-    render(<ArchitecturePanel root={'C:\\demo\\alpha'} mode="full" />);
-    await openGraph();
-
-    await clickEdge('App->Billing');
-
-    await waitFor(() => expect(screen.getByTestId('archi-relation-info')).toBeTruthy());
-    await waitFor(() => expect(callsOf('archi_relation')).toHaveLength(1));
-    expect(callsOf('archi_relation')[0]).toEqual({
-      root: 'C:\\demo\\alpha',
-      from: 'App',
-      to: 'Billing',
-    });
-    await waitFor(() =>
-      expect(screen.getByTestId('archi-relation-used').textContent).toBe('Token'),
-    );
-    expect(screen.getByTestId('archi-relation-declared-types').textContent).toBe('BillingType');
-    expect(screen.queryByTestId('archi-relation-types-only')).toBeNull();
-  });
-
-  it('应在同一元素对重复点开时 invoke 计数恒 1（缓存跨面板两态切换）', async () => {
-    serveSelectable(selectableGraph());
-    render(<ArchitecturePanel root={'C:\\demo\\alpha'} mode="full" />);
-    await openGraph();
-
-    await clickEdge('App->Auth');
-    await waitFor(() => expect(callsOf('archi_relation')).toHaveLength(1));
-
-    await waitFor(() => expect(screen.queryByTestId('rf__node-Auth')).not.toBeNull());
-    fireEvent.click(screen.getByTestId('rf__node-Auth'));
-    await waitFor(() => expect(screen.getByTestId('archi-drawer')).toBeTruthy());
-
-    await clickEdge('App->Auth');
-    await waitFor(() => expect(screen.getByTestId('archi-relation-info')).toBeTruthy());
-    expect(callsOf('archi_relation')).toHaveLength(1);
-  });
-
-  it('应在豁免留痕时把 kind 清单与理由一并呈现（空态③）', async () => {
-    serveSelectable(selectableGraph(), {
-      suppressed: [
-        {
-          kind: 'undeclaredDependency',
-          element: null,
-          from: 'App',
-          to: 'Auth',
-          reason: '迁移期允许',
-        },
-      ],
-    });
-    render(<ArchitecturePanel root={'C:\\demo\\alpha'} mode="full" />);
-    await openGraph();
-
-    await clickEdge('App->Auth');
-
-    await waitFor(() => expect(screen.getByTestId('archi-relation-exempt')).toBeTruthy());
-    const exempt = screen.getByTestId('archi-relation-exempt');
-    expect(exempt.textContent).toContain('undeclaredDependency');
-    expect(exempt.textContent).toContain('迁移期允许');
-  });
-
-  it('应在取数失败时只落行内错误与重试（图与元素面板零影响）', async () => {
-    serveSelectable(selectableGraph(), { relationError: new Error('取数失败') });
-    render(<ArchitecturePanel root={'C:\\demo\\alpha'} mode="full" />);
-    await openGraph();
-    const graphCalls = callsOf('archi_graph').length;
-    const driftCalls = callsOf('archi_drift').length;
-
-    await clickEdge('App->Auth');
-
-    await waitFor(() => expect(screen.getByTestId('archi-relation-error')).toBeTruthy());
-    expect(screen.getByTestId('archi-relation-error').textContent).toContain('取数失败');
-    expect(screen.getByTestId('archi-relation-retry')).toBeTruthy();
-    expect(callsOf('archi_graph')).toHaveLength(graphCalls);
-    expect(callsOf('archi_drift')).toHaveLength(driftCalls);
-    // 图照常渲染（节点仍在）
-    expect(screen.queryByTestId('rf__node-App')).not.toBeNull();
-  });
-
-  it('应在挂载与 root 变化时零 archi_relation（取数只由显式动作发起）', async () => {
-    serveSelectable(selectableGraph());
-    const { rerender } = render(<ArchitecturePanel root={'C:\\demo\\alpha'} mode="full" />);
-    await openGraph();
-
-    rerender(<ArchitecturePanel root={'C:\\demo\\beta'} mode="full" />);
-    await waitFor(() => expect(callsOf('archi_graph')).toHaveLength(2));
-    expect(callsOf('archi_relation')).toHaveLength(0);
-
-    // 换根重挂 → 右栏分段复位到缺省「文档」：重新切到关系图再点边
-    await openGraph();
-    await clickEdge('App->Auth');
-    await waitFor(() => expect(callsOf('archi_relation')).toHaveLength(1));
-    expect(callsOf('archi_relation')[0]?.root).toBe('C:\\demo\\beta');
-  });
-
-  it('应在结构错停摆时零边点击面与零 archi_relation', async () => {
-    serveSelectable({
-      elements: [],
-      relations: [],
-      diagnostics: [
-        {
-          kind: 'cycle',
-          message: '依赖成环：App.A -> App.B -> App.A',
-          file: '.dev-team/architecture/graph/model/01-core.toml',
-          line: 4,
-          column: 1,
-        },
-      ],
-    });
-    render(<ArchitecturePanel root={'C:\\demo\\alpha'} mode="full" />);
-    await waitFor(() => expect(screen.getByTestId('archi-error-panel')).toBeTruthy());
-    expect(document.querySelectorAll('.react-flow__edge')).toHaveLength(0);
-    expect(callsOf('archi_relation')).toHaveLength(0);
-  });
-
-  it('应在 suppressed 为空或报告缺席时零豁免来源（点边零抛错）', async () => {
-    const variants: {
-      tag: string;
-      options: { suppressed?: ArchiDriftReport['suppressed']; driftError?: Error };
-    }[] = [
-      { tag: 'suppressed 空', options: { suppressed: [] } },
-      { tag: '报告缺席', options: { driftError: new Error('git 不可用') } },
-    ];
-    for (const variant of variants) {
-      invokeMock.mockReset();
-      flowProps.length = 0;
-      serveSelectable(selectableGraph(), variant.options);
-      const view = render(<ArchitecturePanel root={'C:\\demo\\alpha'} mode="full" />);
-      await openGraph();
-
-      await clickEdge('App->Auth');
-
-      await waitFor(() => expect(screen.getByTestId('archi-relation-info')).toBeTruthy());
-      expect(screen.queryByTestId('archi-relation-exempt'), variant.tag).toBeNull();
-      expect(callsOf('archi_relation'), variant.tag).toHaveLength(1);
-      if (variant.options.driftError !== undefined) {
-        expect(screen.getByTestId('archi-drift-error'), variant.tag).toBeTruthy();
-      }
-      view.unmount();
-    }
-  });
-
-  it('应在点击不在图内的陈旧边 id 时保持元素态并零 archi_relation', async () => {
-    serveSelectable(selectableGraph());
-    render(<ArchitecturePanel root={'C:\\demo\\alpha'} mode="full" />);
-    await openGraph();
-    const graphCalls = callsOf('archi_graph').length;
-
-    clickEdgeProp('App.Ghost', 'Auth');
-    await act(async () => {
-      await Promise.resolve();
-    });
-
-    expect(screen.getByTestId('archi-drawer')).toBeTruthy();
-    expect(screen.queryByTestId('archi-relation-info')).toBeNull();
-    expect(callsOf('archi_relation')).toHaveLength(0);
-    expect(callsOf('archi_graph')).toHaveLength(graphCalls);
-  });
-
-  it('应在模型重复声明同一元素对时按 (from, to) 去重（零双面板）', async () => {
-    const graph = selectableGraph();
-    graph.relations.push({ ...relation('App', 'Auth', '核心聚合认证'), apis: ['Token'] });
-    serveSelectable(graph);
-    render(<ArchitecturePanel root={'C:\\demo\\alpha'} mode="full" />);
-    await openGraph();
-
-    clickEdgeProp('App', 'Auth');
-
-    await waitFor(() => expect(screen.getAllByTestId('archi-relation-info')).toHaveLength(1));
-    expect(callsOf('archi_relation')).toHaveLength(1);
-    expect(callsOf('archi_relation')[0]).toEqual({
-      root: 'C:\\demo\\alpha',
-      from: 'App',
-      to: 'Auth',
-    });
-  });
-
-  it('应让入 / 出边分区作为容器：边身份与过滤语义不因选中而变', async () => {
-    const graph = selectableGraph();
-    graph.relations.push({ ...relation('Auth', 'App', '反向引用'), apis: ['Token'] });
-    serveSelectable(graph);
-    render(<ArchitecturePanel root={'C:\\demo\\alpha'} mode="full" />);
-    await openGraph();
-
-    await clickEdge('Auth->App');
-
-    await waitFor(() => expect(screen.getByTestId('archi-relation-info')).toBeTruthy());
-    expect(callsOf('archi_relation')).toHaveLength(1);
-    expect(callsOf('archi_relation')[0]).toEqual({
-      root: 'C:\\demo\\alpha',
-      from: 'Auth',
-      to: 'App',
-    });
-    // 反向关系成为入边分区的成员；正向两条仍是出边分区成员——两分区容器都在节点集
-    expect(screen.getByTestId('rf__node-incoming')).toBeTruthy();
-    expect(screen.getByTestId('rf__node-outgoing')).toBeTruthy();
-    expect(
-      flow()
-        .edges.map((edge) => edge.id)
-        .sort(),
-    ).toEqual(['App->Auth', 'App->Billing', 'Auth->App']);
-    const incoming = flow().edges.find((edge) => edge.id === 'Auth->App');
-    expect(incoming?.source).toBe('Auth');
-    expect(incoming?.target).toBe('App');
-  });
-
-  it('应在 root 变化时清空选中回到元素态', async () => {
-    serveSelectable(selectableGraph());
-    const { rerender } = render(<ArchitecturePanel root={'C:\\demo\\alpha'} mode="full" />);
-    await openGraph();
-    await clickEdge('App->Auth');
-    await waitFor(() => expect(screen.getByTestId('archi-relation-info')).toBeTruthy());
-
-    rerender(<ArchitecturePanel root={'C:\\demo\\beta'} mode="full" />);
-
-    await waitFor(() => expect(screen.getByTestId('archi-drawer')).toBeTruthy());
-    expect(screen.queryByTestId('archi-relation-info')).toBeNull();
-  });
-
-  it('应在重挂载后不复活旧选中', async () => {
-    serveSelectable(selectableGraph());
-    const first = render(<ArchitecturePanel root={'C:\\demo\\alpha'} mode="full" />);
-    await openGraph();
-    await clickEdge('App->Auth');
-    await waitFor(() => expect(screen.getByTestId('archi-relation-info')).toBeTruthy());
-
-    first.unmount();
-    render(<ArchitecturePanel root={'C:\\demo\\alpha'} mode="full" />);
-
-    await openGraph();
-    expect(screen.queryByTestId('archi-relation-info')).toBeNull();
-  });
-
-  it('应在源码内零定时器（点边取数不被自动重取放大）', () => {
-    const source = readFileSync(
-      resolve(process.cwd(), 'src/views/architecture/components/architecture-panel.tsx'),
-      'utf8',
-    );
-    expect(source).not.toContain('setInterval');
-    expect(source).not.toContain('setTimeout');
-  });
-});
-
-// ---------------------------------------------------------------------------
-// 缺省视图的时机与分段控件（AC-5 / AC-6）
-// ---------------------------------------------------------------------------
 
 describe('左栏分段控件与缺省视图（AC-5 / AC-6）', () => {
   it('应按「元素 / 文件 / 契约」声明分段钮且缺省选中「元素」', async () => {
@@ -2653,6 +2334,18 @@ describe('左栏分段控件与缺省视图（AC-5 / AC-6）', () => {
 // ---------------------------------------------------------------------------
 // 源码自证：缺省值与声明序各自单点（AC-8 / D7 / D8）
 // ---------------------------------------------------------------------------
+
+/**
+ * 插桩不敏感窗口锚（Stryker 沙箱）：沙箱把对象字面量 / 逻辑式 / shorthand 包成
+ * `stryMutAct_*(…) ? … : (stryCov_*(…), …)` 并去尾逗号，凡依赖整表达式逐字邻接的锚都会
+ * 失效。判据改为「锚头在位 + 其后有限窗口内命中标识符级片段」——标识符、属性名与字面量
+ * 不经插桩改写。
+ */
+function anchored(source: string, head: string, label: string): string {
+  const start = source.indexOf(head);
+  expect(start, `${label}：锚 ${head} 在位`).toBeGreaterThan(-1);
+  return source.slice(start, start + 480);
+}
 
 describe('源码自证（缺省值单点 / 声明序单点）', () => {
   it('应把缺省视图与分段声明序各自单点持有（dashboard 子层）', () => {
@@ -2774,11 +2467,15 @@ describe('ArchitecturePanel：入口投影三态', () => {
   ];
 
   it.each(states)('应在入口投影为 $label 时照常渲染画布与抽屉', async ({ resolved }) => {
-    invokeMock.mockImplementation((command: string) => {
+    invokeMock.mockImplementation((command: string, params?: Record<string, unknown>) => {
       if (command === 'archi_graph') return Promise.resolve(healthyGraph());
       if (command === 'archi_drift') return Promise.resolve(driftReport());
-      if (command === 'archi_module')
-        return Promise.resolve({ ...detailOf('App.Auth'), resolvedEntry: resolved });
+      if (command === 'archi_module') {
+        const fqn = typeof params?.element === 'string' ? params.element : '';
+        return Promise.resolve(
+          pageOfDetail({ ...detailOf(fqn), resolvedEntry: resolved }, healthyGraph()),
+        );
+      }
       return Promise.resolve(null);
     });
     render(<ArchitecturePanel root={'C:demoalpha'} mode="full" />);
@@ -2826,7 +2523,12 @@ function serveApiSection(graph: ArchiGraph, payload: (fqn: string) => unknown): 
     if (command === 'archi_drift') return Promise.resolve(driftReport());
     if (command === 'archi_module') {
       const fqn = typeof params?.element === 'string' ? params.element : '';
-      return Promise.resolve(payload(fqn));
+      const answer = payload(fqn);
+      // 挂起 / reject 的载荷原样透传（不得把 Promise 当成 detail 包进页壳）
+      if (answer !== null && typeof answer === 'object' && 'then' in answer) {
+        return answer as Promise<unknown>;
+      }
+      return Promise.resolve(pageOfDetail(answer, graph));
     }
     if (command === 'archi_file_tree') return Promise.resolve(fileTree());
     if (command === 'read_file') return Promise.resolve(fileSlice('# 接口\n'));
@@ -2847,15 +2549,15 @@ const API_ASSET: Partial<ArchiInterfaceAsset> = {
   abstract: '接口面：一个操作、一个类型、一个透传',
 };
 
-/** 健康图 + 一条对 `App` 的入向声明（`apis` / `types` 各一项）。 */
+/** 健康图 + 一条对 `App` 的入向声明（声明者 `Core` 在 `App` 子树之外，`apis` / `types` 各一项）。 */
 function declaredGraph(): ArchiGraph {
   const base = healthyGraph();
   return {
     ...base,
-    elements: [...base.elements, element('App.Core')],
+    elements: [...base.elements, element('Core')],
     relations: [
       ...base.relations,
-      relation('App.Core', 'App', '公共面依赖', 'none', { apis: ['load'], types: ['Session'] }),
+      relation('Core', 'App', '公共面依赖', 'none', { apis: ['load'], types: ['Session'] }),
     ],
   };
 }
@@ -2900,7 +2602,6 @@ function callTotals(): Record<string, number> {
     module: callsOf('archi_module').length,
     graph: callsOf('archi_graph').length,
     drift: callsOf('archi_drift').length,
-    relation: callsOf('archi_relation').length,
     read: callsOf('read_file').length,
   };
 }
@@ -3021,7 +2722,6 @@ describe('右栏公共面分段：挂载与取数纪律（AC-2 / AC-5）', () =>
     expect(after.module).toBe(baseline.module);
     expect(after.graph).toBe(baseline.graph);
     expect(after.drift).toBe(baseline.drift);
-    expect(after.relation).toBe(baseline.relation);
   });
 });
 
@@ -3103,21 +2803,18 @@ describe('右栏公共面分段：关系清单接线与聚焦链路（AC-5 / AC-
     fireEvent.click(screen.getByRole('tab', { name: '被引用' }));
     fireEvent.click(screen.getByTestId('archi-api-dependency'));
 
-    await waitFor(() =>
-      expect(screen.getByTestId('archi-drawer-fqn').textContent).toBe('App.Core'),
-    );
+    await waitFor(() => expect(screen.getByTestId('archi-drawer-fqn').textContent).toBe('Core'));
     expect(callsOf('archi_graph')).toHaveLength(baseline.graph);
     expect(callsOf('archi_drift')).toHaveLength(baseline.drift);
-    expect(callsOf('archi_relation')).toHaveLength(baseline.relation);
     // 详情只按既有 hook 对新元素重取（增量 = 既有两个消费点各一次），不新增按分段取数
     await waitFor(() =>
-      expect(callsOf('archi_module').at(-1)).toEqual({ root: '/ws', element: 'App.Core' }),
+      expect(callsOf('archi_module').at(-1)).toEqual({ root: '/ws', element: 'Core' }),
     );
     expect(callsOf('archi_module')).toHaveLength(baseline.module + 2);
     // 左栏元素树同步取得聚焦态
     const focusedRow = screen
       .getAllByTestId('archi-tree-node')
-      .find((row) => row.getAttribute('data-fqn') === 'App.Core');
+      .find((row) => row.getAttribute('data-fqn') === 'Core');
     expect(focusedRow?.className ?? '').toContain('bg-muted');
     expect(screen.getByTestId('archi-api-panel')).toBeTruthy();
   });
@@ -3137,7 +2834,7 @@ describe('右栏公共面分段：关系清单接线与聚焦链路（AC-5 / AC-
 
     await waitFor(() => expect(screen.getByTestId('archi-api-empty')).toBeTruthy());
     expect(screen.getByTestId('archi-api-panel')).toBeTruthy();
-    expect(screen.getByTestId('archi-drawer-fqn').textContent).toBe('App.Core');
+    expect(screen.getByTestId('archi-drawer-fqn').textContent).toBe('Core');
   });
 
   it('应在 api.status = none 而接口在盘时照渲摘要与三组（零红字、零「入口」组）', async () => {
@@ -3167,19 +2864,15 @@ describe('右栏公共面分段：早退与零外溢（AC-8）', () => {
   it('应在 focus 为 null 时只渲「未选中任何元素」（公共面不挂载、零 archi_module）', () => {
     render(
       <ArchitectureNode
-        graph={healthyGraph()}
         focus={null}
         setFocusOverride={vi.fn()}
         driftError={null}
-        selectedEdge={null}
-        onSelectEdge={vi.fn()}
+        report={null}
         inspector={{
           root: '/ws',
           focused: null,
-          relations: [],
           findings: [],
-          selection: null,
-          onRetry: vi.fn(),
+          exemptKinds: new Map<string, string[]>(),
         }}
       />,
     );
@@ -3195,20 +2888,22 @@ describe('右栏公共面分段：早退与零外溢（AC-8）', () => {
       'utf8',
     );
 
-    // CardHeader 两态与画布锚逐字在位
+    // CardHeader 恒承载元素信息面板（两态塌缩为常显）与画布锚逐字在位
     expect(node).toContain('<CardHeader>');
-    expect(node).toContain('<InspectorPanels {...inspector} />');
+    expect(node).toContain('<ModelInfo');
     expect(node.includes('data-testid="archi-canvas"')).toBe(true);
-    // 关系图段入参与调用面不变
+    // 关系图段入参：吃页载荷与带标记切片，边不可点（点边详情命令已退役）
     for (const prop of [
-      'graph={graph}',
+      'page={page}',
+      'markedSlice={markedSlice}',
       'focus={focus}',
       'setFocusOverride={setFocusOverride}',
       'driftError={driftError}',
-      'selectedEdge={selectedEdge}',
-      'onSelectEdge={onSelectEdge}',
     ]) {
       expect(node.includes(prop), `NodeRelationGraph 入参 ${prop} 在位`).toBe(true);
+    }
+    for (const retired of ['selectedEdge', 'onSelectEdge', 'selection', 'onRetry']) {
+      expect(node.includes(retired), `architecture-node.tsx 零 ${retired}`).toBe(false);
     }
     // 三处 TabsTrigger 声明序：文档 → 公共面 → 关系图
     const triggerOrder = [
@@ -3234,73 +2929,8 @@ describe('右栏公共面分段：早退与零外溢（AC-8）', () => {
   });
 });
 
-describe('豁免 kind 清单（本变更：kind 索引与单元素跳过）', () => {
-  it('应在同一元素对两条成对留痕下按出现序聚合 kind 清单并零新 invoke', async () => {
-    serveSelectable(selectableGraph(), {
-      suppressed: [
-        {
-          kind: 'unfulfilledDeclaration',
-          element: null,
-          from: 'App',
-          to: 'Auth',
-          reason: '迁移期',
-        },
-        {
-          kind: 'unusedDeclaration',
-          element: null,
-          from: 'App',
-          to: 'Auth',
-          reason: '迁移期',
-        },
-        {
-          kind: 'unfulfilledDeclaration',
-          element: null,
-          from: 'App',
-          to: 'Auth',
-          reason: '迁移期',
-        },
-      ],
-    });
-    render(<ArchitecturePanel root={'C:\\demo\\alpha'} mode="full" />);
-    await openGraph();
-
-    await clickEdge('App->Auth');
-    await waitFor(() => expect(screen.getByTestId('archi-relation-exempt')).toBeTruthy());
-    const text = screen.getByTestId('archi-relation-exempt').textContent ?? '';
-    expect(text).toContain('unfulfilledDeclaration / unusedDeclaration');
-    expect(text).toContain('迁移期');
-    expect(text.split('unfulfilledDeclaration').length - 1).toBe(1);
-
-    expect(callsOf('archi_drift')).toHaveLength(1);
-    expect(callsOf('archi_relation')).toHaveLength(1);
-  });
-
-  it('应在 suppressed 只含单元素锚点条目时索引为空且点边不抛错（空态③退化未知）', async () => {
-    const graph = selectableGraph();
-    graph.relations[0] = { ...graph.relations[0]!, mark: 'exempt', reason: '存量' };
-    serveSelectable(graph, {
-      suppressed: [
-        {
-          kind: 'apiWithoutPath',
-          element: 'App.Ghost',
-          from: null,
-          to: null,
-          reason: '存量',
-        },
-      ],
-    });
-    render(<ArchitecturePanel root={'C:\\demo\\alpha'} mode="full" />);
-    await openGraph();
-
-    await clickEdge('App->Auth');
-    await waitFor(() => expect(screen.getByTestId('archi-relation-exempt')).toBeTruthy());
-    const text = screen.getByTestId('archi-relation-exempt').textContent ?? '';
-    expect(text).toContain('已豁免（未知）');
-    expect(text).toContain('存量');
-    expect(callsOf('archi_relation')).toHaveLength(1);
-  });
-
-  it('应把 exemptKinds 索引交给 dashboard 并经 node 透传到关系面板（源码自证）', () => {
+describe('豁免 kind 清单（kind 索引经 dashboard → node → ModelInfo 透传）', () => {
+  it('应把聚合后的 exemptKinds 索引与报告一起经 dashboard → node 交给元素信息面板（源码自证）', () => {
     const panel = readFileSync(
       resolve(process.cwd(), 'src/views/architecture/components/architecture-panel.tsx'),
       'utf8',
@@ -3309,7 +2939,7 @@ describe('豁免 kind 清单（本变更：kind 索引与单元素跳过）', ()
     expect(panel).toContain('exemptKinds={exemptKinds}');
     // 插桩不敏感形态：`??` 等逻辑表达式在沙箱内被 `stryMutAct_*` / `stryCov_*` 拆开，
     // 整表达式逐字邻接会失效——只锚可存活的成员链与属性字面量，聚合去重与单元素跳过
-    // 由上方真实渲染用例承载。
+    // 由既有元素信息面板用例承载。
     expect(panel).toContain('report?.suppressed');
     for (const retired of ['exemptVias', "'config' | 'inline'"]) {
       expect(panel.includes(retired), `architecture-panel.tsx 零 ${retired}`).toBe(false);
@@ -3323,8 +2953,11 @@ describe('豁免 kind 清单（本变更：kind 索引与单元素跳过）', ()
       'utf8',
     );
     expect(dashboard).toContain('exemptKinds: Map<string, string[]>');
-    expect(dashboard).toContain('exemptKinds.get(');
-    expect(dashboard).toContain('${edge.from}->${edge.to}');
+    // 插桩不敏感形态：`inspector` 对象字面量的 shorthand 在沙箱内被重排为无尾逗号的
+    // `exemptKinds`（`exemptKinds,` 逐字邻接消失）⇒ 锚 `inspector=` 之后的标识符。
+    expect(anchored(dashboard, 'inspector={', 'architecture-dashboard.tsx')).toMatch(
+      /\bexemptKinds\b/,
+    );
     for (const retired of ['exemptVia', "'config' | 'inline'", 'exemptVias']) {
       expect(dashboard.includes(retired), `architecture-dashboard.tsx 零 ${retired}`).toBe(false);
     }
@@ -3333,10 +2966,311 @@ describe('豁免 kind 清单（本变更：kind 索引与单元素跳过）', ()
       resolve(process.cwd(), 'src/views/architecture/components/dashboard/architecture-node.tsx'),
       'utf8',
     );
-    expect(node).toContain('exemptKinds: string[] | null');
-    expect(node).toContain('exemptKinds={selection.exemptKinds}');
+    expect(node).toContain('exemptKinds: Map<string, string[]>');
+    expect(node).toContain('exemptKinds={inspector.exemptKinds}');
     for (const retired of ['exemptVia', "'config' | 'inline'"]) {
       expect(node.includes(retired), `architecture-node.tsx 零 ${retired}`).toBe(false);
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 本变更：汇总组徽章去重、豁免行可见面、点边下线与源码自证锚（AC-4 / AC-5 /
+// AC-10）
+// ---------------------------------------------------------------------------
+
+describe('汇总组徽章与豁免行可见面（本变更）', () => {
+  it('应让同目标的贡献子边只出一枚徽章，组线形与线色取组并集与组级最严重标记', async () => {
+    serveGraph({
+      elements: [
+        element('Svc', { kind: 'package' }),
+        element('Svc.A'),
+        element('Dst1'),
+        element('Dst2'),
+      ],
+      relations: [
+        relation('Svc', 'Dst1', '出边一'),
+        relation('Svc.A', 'Dst1', '出边二', 'none', { apis: ['Token'] }),
+        relation('Svc', 'Dst2', '出边三', 'unfulfilled'),
+      ],
+      diagnostics: [],
+    });
+    render(<ArchitecturePanel root={'C:demoalpha'} mode="full" />);
+    await openGraph();
+    await waitFor(() => expect(screen.getByTestId('rf__node-Svc')).toBeTruthy());
+
+    // 两条贡献子边（Svc → Dst1、Svc.A → Dst1）归一组 ⇒ Dst1 恰一枚徽章
+    expect(renderedNodeIds().filter((id) => id === 'Dst1')).toHaveLength(1);
+    expect(renderedNodeIds().filter((id) => id === 'Svc.A')).toHaveLength(1);
+    expect(flow().edges.map((edge) => edge.id)).toEqual(['Svc->Dst1', 'Svc->Dst2']);
+    // 组 Dst1 并集 apis = ['Token']（apis 非空 ⇒ 实线）、组级标记 none ⇒ 主色
+    expect(flow().edges[0]?.style).toStrictEqual(NEUTRAL);
+    // 组 Dst2 贡献子边 unfulfilled ⇒ 组级最严重标记 unfulfilled（失败色）
+    expect(flow().edges[1]?.style).toStrictEqual(UNFULFILLED);
+  });
+
+  it('应把切片上被报告豁免的边经右栏交给元素信息面板并呈现带 kinds 的行文案', async () => {
+    serveGraphAndDrift(
+      healthyGraph(),
+      driftReport({
+        suppressed: [
+          {
+            kind: 'undeclaredDependency',
+            element: null,
+            from: 'App.Auth',
+            to: 'App',
+            reason: '迁移期允许',
+          },
+        ],
+      }),
+    );
+    render(<ArchitecturePanel root={'C:demoalpha'} mode="full" />);
+    await openGraph();
+    await waitFor(() => expect(screen.getByTestId('rf__node-App')).toBeTruthy());
+
+    // 元素信息面板（CardHeader 常显）收到 markedSlice.relations 与 exemptKinds：
+    // 行文案带 kinds 括号、reason 裸文本
+    await waitFor(() =>
+      expect(screen.getByTestId('archi-exempt-reason').textContent).toBe(
+        'App.Auth → App：已豁免（undeclaredDependency）：迁移期允许',
+      ),
+    );
+    // 每聚焦仍恰两次 archi_module、零 archi_relation
+    expect(callsOf('archi_module')).toHaveLength(2);
+    expect(callsOf('archi_relation')).toHaveLength(0);
+  });
+
+  it('应在点击画布边或中点标签后零新增 invoke 且不出现关系详情面板', async () => {
+    const graph = hubGraph();
+    graph.relations[0] = { ...graph.relations[0], apis: ['Token'] };
+    serveGraph(graph);
+    render(<ArchitecturePanel root={'C:demoalpha'} mode="full" />);
+    await openGraph();
+    await waitFor(() => expect(screen.getByTestId('rf__node-Svc')).toBeTruthy());
+    await measureNodes();
+    await waitFor(() => expect(screen.getAllByTestId('archi-edge-label')).toHaveLength(1));
+
+    const before = invokeMock.mock.calls.length;
+    fireEvent.click(screen.getByTestId('archi-edge-label'));
+    const path = document.querySelector('.react-flow__edge-path');
+    if (path !== null) fireEvent.click(path);
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(invokeMock.mock.calls.length).toBe(before);
+    expect(screen.queryByTestId('archi-relation-info')).toBeNull();
+    expect(screen.queryByTestId('archi-relation-exempt')).toBeNull();
+  });
+
+  it('应在切片与汇总组为空数组时照常渲染聚焦卡片（不崩、不空白）', async () => {
+    const graph = healthyGraph();
+    invokeMock.mockImplementation((command: string, params?: Record<string, unknown>) => {
+      if (command === 'archi_graph') return Promise.resolve(graph);
+      if (command === 'archi_drift') return Promise.resolve(driftReport());
+      if (command === 'archi_module') {
+        const fqn = typeof params?.element === 'string' ? params.element : '';
+        const base = detailOf(fqn);
+        return Promise.resolve({
+          detail: { ...base, children: [] },
+          slice: { elements: [base.element], relations: [] },
+          rollup: { outgoing: [], incoming: [] },
+        });
+      }
+      if (command === 'archi_file_tree') return Promise.resolve(fileTree());
+      return Promise.reject(new Error(`未预期命令: ${command}`));
+    });
+    render(<ArchitecturePanel root={'C:demoalpha'} mode={'full'} />);
+    await openGraph();
+    await waitFor(() => expect(screen.getByTestId('rf__node-App')).toBeTruthy());
+    expect(screen.queryByTestId('rf__node-incoming')).toBeNull();
+    expect(screen.queryByTestId('rf__node-outgoing')).toBeNull();
+  });
+});
+
+describe('源码自证锚：旧实现零命中与右栏载荷来源（本变更）', () => {
+  const SOURCE_ROOT = resolve(process.cwd(), 'src/views/architecture/components');
+
+  it('应让 panel / dashboard / node / 画布四文件零旧实现名（relation-info / use-archi-relation / isChildFqn / toNeighborhood）', () => {
+    const sources: Array<[string, string]> = [
+      ['architecture-panel.tsx', readFileSync(`${SOURCE_ROOT}/architecture-panel.tsx`, 'utf8')],
+      [
+        'architecture-dashboard.tsx',
+        readFileSync(`${SOURCE_ROOT}/dashboard/architecture-dashboard.tsx`, 'utf8'),
+      ],
+      [
+        'architecture-node.tsx',
+        readFileSync(`${SOURCE_ROOT}/dashboard/architecture-node.tsx`, 'utf8'),
+      ],
+      [
+        'node-relation-graph.tsx',
+        readFileSync(`${SOURCE_ROOT}/graph/node-relation-graph.tsx`, 'utf8'),
+      ],
+    ];
+    for (const [label, source] of sources) {
+      for (const retired of [
+        'relation-info',
+        'use-archi-relation',
+        'isChildFqn',
+        'toNeighborhood',
+      ]) {
+        expect(source.includes(retired), `${label} 零 ${retired}`).toBe(false);
+      }
+    }
+  });
+
+  it('应让边标记计算归右栏（panel / dashboard 零 driftMarks，node 按切片构造）', () => {
+    const panel = readFileSync(`${SOURCE_ROOT}/architecture-panel.tsx`, 'utf8');
+    const dashboard = readFileSync(`${SOURCE_ROOT}/dashboard/architecture-dashboard.tsx`, 'utf8');
+    const node = readFileSync(`${SOURCE_ROOT}/dashboard/architecture-node.tsx`, 'utf8');
+    expect(panel.includes('driftMarks(')).toBe(false);
+    expect(dashboard.includes('driftMarks')).toBe(false);
+    // 插桩不敏感形态：对象字面量被沙箱包成
+    // `stryMutAct_*(…) ? … : (stryCov_*(…), { … })` 且尾逗号被去掉 ⇒ 锚「调用头 + 其后
+    // 窗口内的属性名 / 空数组字面量」（属性名与字面量不经插桩改写）。
+    const markedSliceCall = anchored(node, 'driftMarks(report,', 'architecture-node.tsx');
+    expect(markedSliceCall, '切片 elements 进 driftMarks').toMatch(
+      /\belements:\s*slice\.elements\b/,
+    );
+    expect(markedSliceCall, '切片 relations 进 driftMarks').toMatch(
+      /\brelations:\s*slice\.relations\b/,
+    );
+    expect(markedSliceCall, '切片空诊断壳 diagnostics').toMatch(/\bdiagnostics:\s*[^\n]*\[\]/);
+  });
+
+  it('应让 dashboard 零关系选中态，画布零点边接线（onEdgeClick / selectedEdge / onSelectEdge）', () => {
+    const dashboard = readFileSync(`${SOURCE_ROOT}/dashboard/architecture-dashboard.tsx`, 'utf8');
+    for (const retired of [
+      'useArchiRelation',
+      'selectedEdge',
+      'RelationSelection',
+      'relationOf',
+      'selectionOf',
+      'onSelectEdge',
+    ]) {
+      expect(dashboard.includes(retired), `architecture-dashboard.tsx 零 ${retired}`).toBe(false);
+    }
+    const graph = readFileSync(`${SOURCE_ROOT}/graph/node-relation-graph.tsx`, 'utf8');
+    for (const retired of ['onEdgeClick', 'selectedEdge', 'onSelectEdge']) {
+      expect(graph.includes(retired), `node-relation-graph.tsx 零 ${retired}`).toBe(false);
+    }
+    // 组级标记与线形走单点纯函数、边数据取组并集
+    expect(graph).toContain('rollupGroupMark(group, marked)');
+    expect(graph).toContain('granularityDash(group)');
+    // 组并集进边数据：对象字面量在沙箱内被插桩拆成多行（`data: stryMutAct_*…`）⇒
+    // 锚属性级片段，不依赖单行 / 花括号 / 尾逗号邻接。
+    expect(graph).toMatch(
+      /data:[\s\S]{0,240}?apis:\s*group\.apis[\s\S]{0,160}?types:\s*group\.types/,
+    );
+  });
+
+  it('应让 panel 的 exemptKinds 按 report.suppressed 成对条目聚合（源码锚）', () => {
+    const panel = readFileSync(`${SOURCE_ROOT}/architecture-panel.tsx`, 'utf8');
+    expect(panel).toContain('report?.suppressed');
+    // 插桩不敏感形态：`||` 逻辑式在沙箱内被 `stryMutAct_*` / `stryCov_*` 拆开 ⇒ 锚两侧
+    // 空判与跳过关键字（单元素锚点条目跳过），与 drift-marks.test.ts 同款。
+    expect(panel).toContain('entry.from === null');
+    expect(panel).toContain('entry.to === null');
+    expect(panel).toContain('continue;');
+    expect(panel).toContain('`${entry.from}->${entry.to}`');
+    expect(panel).toContain('kinds.get(key)');
+    // C14（回溯修补 · 第二轮）：`exemptKinds` 注释指元素信息面板 `ModelInfo` 的豁免段
+    // （`ExemptSection`）行文案呈现，已删「关系面板空态③」零残留；注释其余字句零改动。
+    expect(panel).toContain('元素信息面板 `ModelInfo` 的豁免段（`ExemptSection`）行文案呈现');
+    expect(panel).not.toContain('关系面板空态');
+    expect(panel).toContain(
+      '报告已取回、零新 invoke；单元素锚点条目无对应边跳过，同元素对多条按报告出现序去重追加',
+    );
+    expect(panel).toContain('exemptKinds={exemptKinds}');
+  });
+
+  it('应让 report 经 dashboard → node 透传且右栏三段载荷逐项接线（源码锚）', () => {
+    const dashboard = readFileSync(`${SOURCE_ROOT}/dashboard/architecture-dashboard.tsx`, 'utf8');
+    expect(dashboard).toContain('report={report}');
+    expect(anchored(dashboard, 'inspector={', 'architecture-dashboard.tsx')).toMatch(
+      /\bexemptKinds\b/,
+    );
+    const node = readFileSync(`${SOURCE_ROOT}/dashboard/architecture-node.tsx`, 'utf8');
+    // 插桩不敏感形态：JSX 属性内的 `??` 在沙箱内被包成 `stryMutAct_*` / `stryCov_*`，
+    // `relations={markedSlice?.relations ?? []}` 的整式邻接消失 ⇒ 锚「属性名 + 成员链」。
+    expect(node).toMatch(/relations=\{[^\n]*markedSlice\?\.relations/);
+    expect(node).toContain('exemptKinds={inspector.exemptKinds}');
+    expect(node).toContain('page={page}');
+    expect(node).toContain('markedSlice={markedSlice}');
+    expect(node).toMatch(/incoming=\{[^\n]*module\.rollup\?\.incoming/);
+  });
+});
+
+describe('模块文档随动读盘核对（C13 · 无归属契约资产）', () => {
+  const DOC_REL = '.dev-team/architecture/models/Desktop/Views/Architecture.md';
+  const SCHEMA_REL = '.dev-team/architecture/models/Desktop/Views/Architecture.schema.json';
+
+  // 突变沙箱把 `packages/desktop` 复制进 `<change>/reports/test/.../mutation/_stryker-tmp/sandbox-*`，
+  // `.dev-team` 不进沙箱 ⇒ 相对 `packages/desktop` 的 `../..` 落不到仓库根。
+  // 改为按锚点文件自 cwd / 本文件目录逐级上溯定位仓库根，找不到即抛错（红）。
+  const repoRoot = (): string => {
+    const anchors = [process.cwd(), dirname(fileURLToPath(import.meta.url))];
+    for (const anchor of anchors) {
+      let dir = anchor;
+      for (;;) {
+        if (existsSync(resolve(dir, DOC_REL))) return dir;
+        const parent = dirname(dir);
+        if (parent === dir) break;
+        dir = parent;
+      }
+    }
+    throw new Error(`未定位仓库根：自 ${anchors.join(' / ')} 上溯均未见 ${DOC_REL}`);
+  };
+  const DOC = (): string => resolve(repoRoot(), DOC_REL);
+  const SCHEMA = (): string => resolve(repoRoot(), SCHEMA_REL);
+
+  it('应让已删行为措辞在模块文档零残留', () => {
+    const doc = readFileSync(DOC(), 'utf8');
+    for (const retired of [
+      '信息面板两态',
+      'relation-info',
+      'use-archi-relation',
+      'onEdgeClick',
+      '关系详情',
+      '六个 fetch hook',
+    ]) {
+      expect(doc.includes(retired), `Architecture.md 零「${retired}」残留`).toBe(false);
+    }
+  });
+
+  it('应让随动口径在位（恒 ModelInfo / 边不可点 / 汇总组 / 组级聚合 / 五 hook / 豁免行）', () => {
+    const doc = readFileSync(DOC(), 'utf8');
+    // 两态塌缩为恒 `ModelInfo`
+    expect(doc, '恒在元素态在位').toContain('恒在元素态');
+    expect(doc, 'ModelInfo 在位').toContain('ModelInfo');
+    // 边不可点 + 零按需查询
+    expect(doc, '边不可点在位').toContain('边不可点');
+    expect(doc, '零按需查询在位').toContain('零按需查询');
+    // 入向改收汇总组
+    expect(doc, 'rollup.incoming 汇总组在位').toContain('rollup.incoming');
+    expect(doc, '汇总组措辞在位').toContain('汇总组');
+    // driftMarks 喂切片 + 组级聚合与严重度序单点
+    expect(doc, 'driftMarks 喂切片在位').toContain('driftMarks');
+    expect(doc, '喂切片措辞在位').toContain('喂切片');
+    expect(doc, 'rollupGroupMark 在位').toContain('rollupGroupMark');
+    expect(doc, 'markSeverity 在位').toContain('markSeverity');
+    // 取数面五个 hook
+    expect(doc, '五个 fetch hook 在位').toContain('五个 fetch hook');
+    // 豁免行文案带 kinds（查不到时省括号）
+    expect(doc, '豁免行文案在位').toContain('{from} → {to}：已豁免');
+  });
+
+  it('应维持契约面留白且不写接口定义（436 B、$defs / properties 皆空）', () => {
+    const doc = readFileSync(DOC(), 'utf8');
+    expect(doc, '「契约面留白」段仍在').toContain('## 契约面留白');
+
+    const raw = readFileSync(SCHEMA());
+    expect(raw.length, '接口定义留白未写（436 B）').toBe(436);
+    const schema = JSON.parse(raw.toString('utf8')) as {
+      $defs?: Record<string, unknown>;
+      properties?: Record<string, unknown>;
+    };
+    expect(schema.$defs, '留白 schema 零 $defs').toEqual({});
+    expect(schema.properties, '留白 schema 零 properties').toEqual({});
   });
 });

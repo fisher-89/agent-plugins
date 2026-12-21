@@ -1,4 +1,4 @@
-//! `commands::archi` 的单元测试：八命令薄包装 ↔ `*_inner` 领域组装纯函数一一对应、
+//! `commands::archi` 的单元测试：七命令薄包装 ↔ `*_inner` 领域组装纯函数一一对应、
 //! root 有效性校验（空白 / 非目录 / 不存在 → `Err`）、只读命令零写盘，以及
 //! `archi_change_summary` 的 store 记录解析（worktree / 归档回落）。
 //!
@@ -19,7 +19,7 @@ use super::{
     archi_api_check, archi_api_check_inner, archi_api_generate, archi_api_generate_inner,
     archi_change_summary_inner, archi_drift, archi_drift_inner, archi_file_tree,
     archi_file_tree_inner, archi_graph, archi_graph_inner, archi_module, archi_module_inner,
-    archi_relation, archi_relation_inner, check_root,
+    check_root,
 };
 
 /// `archi_change_summary` 的同步测试缝：async 化后语义由记录解析 + 纯函数承载。
@@ -242,15 +242,15 @@ fn change_summary包装与inner一致() {
 }
 
 // ---------------------------------------------------------------------------
-// root 校验（八命令共用）
+// root 校验（七命令共用）
 // ---------------------------------------------------------------------------
 
-/// 异常：root 为 `""` / 空白 / 指向文件 / 不存在 → 八命令（含 `archi_api_check` /
-/// `archi_api_generate` / `archi_relation` 及其 `*_inner`）一律 `Err`，且不触达投影
+/// 异常：root 为 `""` / 空白 / 指向文件 / 不存在 → 七命令（含 `archi_api_check` /
+/// `archi_api_generate` 及其 `*_inner`）一律 `Err`，且不触达投影
 /// （写命令零写入）。`archi_drift` / `archi_file_tree` / 三新命令的校验均前置，故
 /// `Err` 时零 vcs 零枚举零比对零装载零写盘。
 #[tokio::test]
-async fn 八命令root校验四形态一律err() {
+async fn 七命令root校验四形态一律err() {
     let temp = TempDir::new("root-check");
     let file_root = temp.write("not-a-dir.txt", "我是文件\n");
     let missing = temp.path().join("no-such-dir");
@@ -306,19 +306,6 @@ async fn 八命令root校验四形态一律err() {
             archi_api_generate_inner(root).is_err(),
             "archi_api_generate_inner root 非法应 Err"
         );
-        assert!(
-            archi_relation(
-                rendering.clone(),
-                "App.Billing".to_owned(),
-                "App.Auth".to_owned()
-            )
-            .is_err(),
-            "archi_relation root 非法应 Err（校验前置，零装载）"
-        );
-        assert!(
-            archi_relation_inner(root, "App.Billing", "App.Auth").is_err(),
-            "archi_relation_inner root 非法应 Err"
-        );
     }
 
     // 写命令零写入：非法 root 下目标文件不存在即证明未落盘
@@ -353,12 +340,16 @@ async fn graph正常态与停摆态() {
 #[test]
 fn module三形态() {
     let temp = healthy("module");
-    let detail = archi_module(temp.root(), "App.Auth".to_owned()).expect("Ok");
-    assert_eq!(detail.element.fqn, "App.Auth");
-    assert_eq!(detail.depends_on.len(), 1);
+    let page = archi_module(temp.root(), "App.Auth".to_owned()).expect("Ok");
+    assert_eq!(page.detail.element.fqn, "App.Auth");
+    assert_eq!(page.detail.depends_on.len(), 1);
     assert!(
-        detail.doc.is_none(),
+        page.detail.doc.is_none(),
         "`api = declared` 的入口文档走 api.contractPath（`doc` 恒 null）"
+    );
+    assert!(
+        !page.slice.elements.is_empty() && page.rollup.outgoing.len() == 1,
+        "返回页带 `slice` 与 `rollup` 两段"
     );
 
     let absent = archi_module(temp.root(), "App.Missing".to_owned()).expect_err("缺席应 Err");
@@ -1080,7 +1071,8 @@ async fn archi_drift包装root校验前置() {
 // ===========================================================================
 // `archi_module` 出参的 `api` 并列字段（`module-api-contract-format` / AC-10 / AC-13）
 //
-// 命令层仍是薄包装：`api` 由 `dto::module_detail` 填充，本层零特判、零路径拼装。
+// 命令层仍是薄包装：`api` 由 `dto::module_page`（`detail` 段与 `archi_detail` 同一投影）填充，
+// 本层零特判、零路径拼装。
 // ===========================================================================
 
 /// 落一份元素文档（`<archi_models_dir>/<Domain>/<叶段>.md`；理由，零结构）。
@@ -1138,12 +1130,12 @@ fn archi_module出参含api并列字段() {
 
     let detail = archi_module_inner(temp.path(), fqn).expect("archi_module_inner 应 Ok");
     assert_eq!(
-        serde_json::to_value(&detail.api).expect("序列化成功")["status"],
+        serde_json::to_value(&detail.detail.api).expect("序列化成功")["status"],
         serde_json::json!("declared"),
         "接口文件在案 → status = declared"
     );
     let value = serde_json::to_value(&detail).expect("序列化成功");
-    let api = &value["api"];
+    let api = &value["detail"]["api"];
     for key in ["contractPath", "schemaPath", "generatedPath"] {
         let text = api[key]
             .as_str()
@@ -1151,10 +1143,13 @@ fn archi_module出参含api并列字段() {
         assert!(!text.starts_with("./"), "{key} 零前导 `./`：{text}");
         assert!(!text.contains('\\'), "{key} 为 POSIX 分隔：{text}");
     }
-    assert!(value.get("api").is_some(), "序列化文本含 api 并列键");
+    assert!(
+        value["detail"].get("api").is_some(),
+        "页 `detail` 段含 api 并列键"
+    );
     // `doc` 消位由 `api.contractPath` 承担：declared 元素 `doc` 恒 null，且出参无 `docs` 数组
     assert_eq!(
-        value["doc"],
+        value["detail"]["doc"],
         serde_json::json!(null),
         "declared 元素 doc 为 null"
     );
@@ -1169,12 +1164,16 @@ fn archi_module无契约三路径null() {
     let detail = archi_module_inner(temp.path(), "App.Auth").expect("archi_module_inner 应 Ok");
     let value = serde_json::to_value(&detail).expect("序列化成功");
     assert_eq!(
-        value["api"]["status"],
+        value["detail"]["api"]["status"],
         serde_json::json!("none"),
         "无 md → status = none"
     );
     for key in ["contractPath", "schemaPath", "generatedPath"] {
-        assert_eq!(value["api"][key], serde_json::json!(null), "{key} 为 null");
+        assert_eq!(
+            value["detail"]["api"][key],
+            serde_json::json!(null),
+            "{key} 为 null"
+        );
     }
 }
 
@@ -1185,13 +1184,13 @@ fn archi_module容器元素零契约() {
     let temp = healthy("module-api-container");
     let detail = archi_module_inner(temp.path(), "App").expect("容器元素应 Ok");
     assert_eq!(
-        detail.api.status,
+        detail.detail.api.status,
         archi::dto::ApiStatus::None,
         "容器元素天然无契约"
     );
-    assert!(detail.api.contract_path.is_none());
-    assert!(detail.api.schema_path.is_none());
-    assert!(detail.api.generated_path.is_none());
+    assert!(detail.detail.api.contract_path.is_none());
+    assert!(detail.detail.api.schema_path.is_none());
+    assert!(detail.detail.api.generated_path.is_none());
 }
 
 /// 边界（AC-1 / D12）：命令层零领域规则——两新命令只调 core 的单点出口（`artifact_check`
@@ -1227,8 +1226,8 @@ fn 命令层零领域规则() {
         "命令层零契约路径拼装"
     );
     assert!(
-        source.contains("dto::module_detail"),
-        "archi_module 经 dto::module_detail 投影"
+        source.contains("dto::module_page"),
+        "archi_module 经 dto::module_page 投影"
     );
     // 写盘面：唯一落盘点已搬移到 `commands::atomic`——本文件的**代码面**零 `fs::write`
     // （模块头的禁令句「零 `fs::write`」是文档，先滤 `//` 行再判）
@@ -1260,8 +1259,8 @@ fn 命令层零领域规则() {
         .collect();
     assert_eq!(
         sync_commands.len(),
-        11,
-        "三条同步命令 与 八条 *_inner 各一件（实际：{sync_commands:?}）"
+        9,
+        "七条 *_inner 与 archi_module / archi_api_generate 各一件（实际：{sync_commands:?}）"
     );
     let async_commands: Vec<&str> = source
         .lines()
@@ -1371,13 +1370,13 @@ fn 命令层零领域规则() {
 
     assert_eq!(
         source.matches("#[tauri::command]").count(),
-        8,
-        "命令面八条（typed 包装各带一注解）"
+        7,
+        "命令面七条（typed 包装各带一注解）"
     );
     assert_eq!(
         source.matches("#[specta::specta]").count(),
-        8,
-        "八条命令均走 specta 出线"
+        7,
+        "七条命令均走 specta 出线"
     );
 }
 
@@ -1459,14 +1458,14 @@ fn archi_module试点declared且同输入判据零命中() {
 
     let detail = archi_module_inner(temp.path(), fqn).expect("archi_module_inner 应 Ok");
     assert_eq!(
-        detail.api.status,
+        detail.detail.api.status,
         archi::dto::ApiStatus::Declared,
         "试点 declared"
     );
-    assert!(detail.api.contract_path.is_some());
-    assert!(detail.api.schema_path.is_some());
+    assert!(detail.detail.api.contract_path.is_some());
+    assert!(detail.detail.api.schema_path.is_some());
     assert!(
-        detail.api.generated_path.is_some(),
+        detail.detail.api.generated_path.is_some(),
         "有 path 即有生成物路径"
     );
 
@@ -1836,7 +1835,7 @@ fn archi_file_tree命令层零领域规则() {
         .take_while(|line| line.starts_with("//!"))
         .collect::<Vec<&str>>()
         .join("\n");
-    assert!(header.contains("八命令"), "文件头口径为八命令");
+    assert!(header.contains("七命令"), "文件头口径为七命令");
     assert!(header.contains("写命令一条"), "文件头写明命令一条");
 }
 
@@ -2146,9 +2145,10 @@ fn 命令层零领域规则与头注释口径() {
         .take_while(|line| line.starts_with("//!"))
         .collect();
     let header = header.join("\n");
-    assert!(header.contains("八命令"), "文件头「八命令」在位");
+    assert!(header.contains("七命令"), "文件头「七命令」在位");
     assert!(header.contains("写命令一条"), "文件头「写命令一条」在位");
     assert!(!header.contains("九命令"), "文件头零旧口径「九命令」");
+    assert!(!header.contains("八命令"), "文件头零旧口径「八命令」");
     assert!(
         !header.contains("写命令两条"),
         "文件头零旧口径「写命令两条」"
@@ -2180,9 +2180,9 @@ fn 命令层零领域规则与头注释口径() {
         );
     }
 
-    // 另三条命令与八条 `*_inner` 的同步形态（形态差异只在取数 wrapper 与
+    // 另两条命令与七条 `*_inner` 的同步形态（形态差异只在取数 wrapper 与
     // archi_change_summary 的冷开 store 出口）
-    for name in ["archi_module", "archi_api_generate", "archi_relation"] {
+    for name in ["archi_module", "archi_api_generate"] {
         assert!(
             source.contains(&format!("pub fn {name}(")),
             "{name} 保持 `pub fn` 同步形态"
@@ -2220,7 +2220,6 @@ fn 命令层零领域规则与头注释口径() {
         "archi_file_tree_inner",
         "archi_api_check_inner",
         "archi_api_generate_inner",
-        "archi_relation_inner",
     ] {
         let signature = source
             .split_once(&format!("pub fn {inner}("))
@@ -2308,272 +2307,6 @@ async fn api命令root字符串边界() {
     }
 }
 
-// ===========================================================================
-// `archi_relation`（第九条命令：按需事实取样）（`relation-api-dependency-check` /
-// AC-5 / D11）
-//
-// 命令层零领域规则：参数转换 → `archi::relation::relation_detail` → 错误映射。两桶与
-// 命中点都由 `archi` 出，本命令不出 `status` / `passed`；`archi_drift` 与它对同一
-// `(from, to)` 必须逐字同结论（同一 `drift::api_buckets`）。
-// ===========================================================================
-
-/// 单关系语料根（`App.Billing → App.Auth`，`apis` 由入参给出；两元素各持源目录）。
-fn relation_fixture(tag: &str, apis: &str) -> TempDir {
-    let temp = TempDir::new(tag);
-    temp.write_model(
-        "01-relation.toml",
-        &format!(
-            concat!(
-                "[element.\"App\"]\nkind = \"package\"\n\n",
-                "[element.\"App.Auth\"]\nkind = \"module\"\npath = [\"./src/auth/\"]\n\n",
-                "[element.\"App.Billing\"]\nkind = \"module\"\npath = [\"./src/billing/\"]\n\n",
-                "[[relation]]\nfrom = \"App.Billing\"\nto = \"App.Auth\"\n{apis}",
-            ),
-            apis = apis
-        ),
-    );
-    temp.write(
-        "src/auth/token.ts",
-        "export const alpha = 1;\nexport const beta = 2;\nexport const gamma = 3;\n",
-    );
-    temp.write(
-        "src/billing/x.ts",
-        "import { alpha, beta, gamma } from '../auth/token';\n",
-    );
-    temp
-}
-
-/// 正向：包装与 `_inner` 同入参下逐字段相等（命令层零加工）。
-#[test]
-fn archi_relation包装与inner逐字段一致() {
-    let temp = relation_fixture("relation-wrap", "apis = [\"alpha\", \"beta\"]\n");
-    let wrapped = archi_relation(temp.root(), "App.Billing".to_owned(), "App.Auth".to_owned())
-        .expect("包装应 Ok");
-    let inner = archi_relation_inner(temp.path(), "App.Billing", "App.Auth").expect("_inner 应 Ok");
-    assert_eq!(
-        serde_json::to_value(&wrapped).expect("序列化失败"),
-        serde_json::to_value(&inner).expect("序列化失败"),
-        "包装与领域纯函数逐字段一致"
-    );
-}
-
-/// 正向：健康盘 → 声明 / 事实 / 两桶 / 声明行 / 命中点齐备。
-#[test]
-fn archi_relation健康盘全字段() {
-    let temp = relation_fixture("relation-healthy", "apis = [\"alpha\", \"beta\"]\n");
-    let detail = archi_relation_inner(temp.path(), "App.Billing", "App.Auth").expect("应 Ok");
-    assert_eq!(
-        detail.declared,
-        vec!["alpha".to_owned(), "beta".to_owned()],
-        "声明清单"
-    );
-    assert_eq!(
-        detail.used,
-        vec!["alpha".to_owned(), "beta".to_owned(), "gamma".to_owned()],
-        "事实名"
-    );
-    assert_eq!(detail.used_not_declared, vec!["gamma".to_owned()], "两桶");
-    assert!(detail.declared_not_used.is_empty(), "无声明没用项");
-    assert_eq!(
-        detail.model_file, ".dev-team/architecture/graph/model/01-relation.toml",
-        "声明文件"
-    );
-    assert!(detail.model_line > 0, "声明行在案");
-    assert_eq!(detail.occurrences.len(), 1, "命中点一条");
-    assert_eq!(
-        detail.occurrences[0].file, "src/billing/x.ts",
-        "命中点在 from 侧文件"
-    );
-    let json = serde_json::to_value(&detail).expect("序列化失败");
-    assert!(
-        json.get("status").is_none() && json.get("passed").is_none(),
-        "命令不出 status / passed（不是一次检查）"
-    );
-}
-
-/// 边界：`from` / `to` 空串 → `Err`（元素对不存在，文案含关系总数）。
-#[test]
-fn archi_relation空元素对err() {
-    let temp = relation_fixture("relation-empty-pair", "apis = [\"alpha\"]\n");
-    for (from, to) in [("", "App.Auth"), ("App.Billing", "")] {
-        let error = archi_relation_inner(temp.path(), from, to).expect_err("空元素对必须 Err");
-        assert!(!error.is_empty(), "{from:?} → {to:?} 文案非空");
-    }
-}
-
-/// 边界：`apis` 省略的关系 → `declared = []`、`occurrences` 仍取事实（命令语义单一、
-/// 零早退分支）。
-#[test]
-fn archi_relation省略apis仍出事实() {
-    let temp = relation_fixture("relation-absent", "");
-    let detail = archi_relation_inner(temp.path(), "App.Billing", "App.Auth").expect("应 Ok");
-    assert!(detail.declared.is_empty(), "未声明 API 粒度");
-    assert_eq!(
-        detail.used.len(),
-        3,
-        "事实面照出（零早退）：{:?}",
-        detail.used
-    );
-    assert_eq!(detail.occurrences.len(), 1, "命中点仍取");
-}
-
-/// 异常：未知元素对 → `Err` 点名 `from -> to` 与关系总数。
-#[test]
-fn archi_relation未知元素对err() {
-    let temp = relation_fixture("relation-unknown-pair", "apis = [\"alpha\"]\n");
-    let error = archi_relation_inner(temp.path(), "App.Auth", "App.Billing")
-        .expect_err("未声明关系必须 Err");
-    assert!(error.contains("关系不存在"), "文案点名关系：{error}");
-    assert!(
-        error.contains("App.Auth") && error.contains("App.Billing"),
-        "文案含元素对：{error}"
-    );
-    assert!(error.contains("1 条关系"), "文案含关系总数：{error}");
-}
-
-/// 异常：坏模型（结构诊断）→ `Err` 含诊断清单文案（经 `diagnostics_error` 单点）。
-#[test]
-fn archi_relation坏模型err() {
-    let temp = TempDir::new("relation-broken");
-    temp.write_model(
-        "01-broken.toml",
-        concat!(
-            "[element.\"App.Auth\"]\nkind = \"module\"\npath = [\"./src/auth/\"]\n\n",
-            "[[relation]]\nfrom = \"App.Auth\"\nto = \"App.Legacy\"\napis = [\"A\"]\n",
-        ),
-    );
-    let error =
-        archi_relation_inner(temp.path(), "App.Auth", "App.Legacy").expect_err("坏模型必须 Err");
-    assert!(error.contains("模型结构错"), "文案为诊断清单：{error}");
-    assert!(error.contains("@ "), "逐条位置在文案内：{error}");
-}
-
-/// 异常：架构域配置非法 / 扫描失败 → `Err` 文案透传（命令层零二次加工）。
-#[test]
-fn archi_relation配置与扫描错误透传() {
-    let config_case = relation_fixture("relation-bad-config", "apis = [\"alpha\"]\n");
-    let config_path = foundation::layout::archi_config_path(config_case.path());
-    fs::create_dir_all(config_path.parent().expect("父目录")).expect("建架构域目录");
-    fs::write(&config_path, "{ \"rules\": [] }").expect("写配置");
-    let error = archi_relation_inner(config_case.path(), "App.Billing", "App.Auth")
-        .expect_err("配置非法必须 Err");
-    assert!(error.contains("unknown field"), "配置文案透传：{error}");
-
-    let scan_case = relation_fixture("relation-bad-glob", "apis = [\"alpha\"]\n");
-    let scan_path = foundation::layout::archi_config_path(scan_case.path());
-    fs::create_dir_all(scan_path.parent().expect("父目录")).expect("建架构域目录");
-    fs::write(&scan_path, "{ \"exclude\": [\"src/[legacy\"] }").expect("写配置");
-    let error = archi_relation_inner(scan_case.path(), "App.Billing", "App.Auth")
-        .expect_err("非法 glob 必须 Err");
-    assert!(error.contains("src/[legacy"), "扫描文案透传：{error}");
-}
-
-/// 边界：只读——调用前后 tempdir 盘面字节快照逐一相同（第九条命令并入「只读命令」口径）。
-#[test]
-fn archi_relation零写盘() {
-    let temp = relation_fixture("relation-readonly", "apis = [\"alpha\"]\n");
-    let before = snapshot(temp.path());
-    let _ = archi_relation(temp.root(), "App.Billing".to_owned(), "App.Auth".to_owned());
-    let after = snapshot(temp.path());
-    assert_eq!(before, after, "按需取数零写盘");
-}
-
-/// 组合（AC-5）：同一 `(from, to)`（`apis` 非空）下 `archi_relation_inner` 与
-/// `archi_drift_inner` 的两桶逐字相等（三形态各一行）。
-#[test]
-fn archi_relation与drift跨命令对拍() {
-    for (apis, import, used_only, declared_only) in [
-        (
-            "apis = [\"alpha\", \"beta\"]\n",
-            "import { alpha, beta } from '../auth/token';\n",
-            false,
-            false,
-        ),
-        (
-            "apis = [\"alpha\", \"beta\"]\n",
-            "import { alpha } from '../auth/token';\n",
-            false,
-            true,
-        ),
-        (
-            "apis = [\"alpha\"]\n",
-            "import { alpha, gamma } from '../auth/token';\n",
-            true,
-            false,
-        ),
-    ] {
-        let temp = relation_fixture("relation-cross", apis);
-        temp.write("src/billing/x.ts", import);
-        let detail = archi_relation_inner(temp.path(), "App.Billing", "App.Auth").expect("应 Ok");
-        let report = archi_drift_inner(temp.path()).expect("判定应 Ok");
-
-        let drift_used = report
-            .errors
-            .iter()
-            .chain(report.warnings.iter())
-            .find(|entry| {
-                entry.kind == archi::drift::ArchiDriftKind::UndeclaredApi
-                    && entry.from.as_deref() == Some("App.Billing")
-                    && entry.to.as_deref() == Some("App.Auth")
-            });
-        assert_eq!(
-            drift_used.is_some(),
-            used_only,
-            "{import:?} 用了没声明两面口径一致"
-        );
-
-        let drift_observation = report
-            .errors
-            .iter()
-            .chain(report.warnings.iter())
-            .any(|entry| {
-                matches!(
-                    entry.kind,
-                    archi::drift::ArchiDriftKind::UnfulfilledDeclaration
-                        | archi::drift::ArchiDriftKind::UnusedDeclaration
-                ) && entry.from.as_deref() == Some("App.Billing")
-                    && entry.to.as_deref() == Some("App.Auth")
-            });
-        assert_eq!(
-            drift_observation, declared_only,
-            "{import:?} 声明没用两面口径一致"
-        );
-        if let Some(entry) = drift_used {
-            assert_eq!(
-                entry.occurrences.len(),
-                detail.occurrences.len(),
-                "{import:?} 命中点逐条同形"
-            );
-        }
-    }
-}
-
-/// 边界：`root` 四形态（空 / 空白 / 文件 / 不存在）→ 包装与 `_inner` 一律 `Err`，且
-/// 文案逐字相同（既有 `check_root` 口径零漂移）。
-#[test]
-fn archi_relation_root校验四形态() {
-    let temp = TempDir::new("relation-root");
-    let file_root = temp.write("not-a-dir.txt", "我是文件\n");
-    let missing = temp.path().join("no-such-dir");
-    let invalid: [PathBuf; 4] = [PathBuf::from(""), PathBuf::from("   "), file_root, missing];
-    for root in &invalid {
-        let rendering = root.to_string_lossy().into_owned();
-        let wrapped = archi_relation(
-            rendering.clone(),
-            "App.Billing".to_owned(),
-            "App.Auth".to_owned(),
-        );
-        let inner = archi_relation_inner(root, "App.Billing", "App.Auth");
-        assert!(wrapped.is_err(), "archi_relation root 非法应 Err");
-        assert!(inner.is_err(), "archi_relation_inner root 非法应 Err");
-        assert_eq!(
-            wrapped.expect_err("已断言 Err"),
-            inner.expect_err("已断言 Err"),
-            "错误映射一致（命令层零二次加工）"
-        );
-    }
-}
-
 // ---------------------------------------------------------------------------
 // `archi_module` 的 `fileHash`
 // ---------------------------------------------------------------------------
@@ -2594,6 +2327,17 @@ fn module出参带fileHash() {
         .collect();
     assert_eq!(
         keys,
+        vec!["detail", "slice", "rollup"],
+        "返回页三段嵌套（`detail` / `slice` / `rollup`，不平铺）"
+    );
+    let detail_keys: Vec<&str> = value["detail"]
+        .as_object()
+        .expect("`detail` 段为对象")
+        .keys()
+        .map(String::as_str)
+        .collect();
+    assert_eq!(
+        detail_keys,
         vec![
             "element",
             "dependsOn",
@@ -2606,17 +2350,19 @@ fn module出参带fileHash() {
             "assets",
             "reading",
         ],
-        "十字段且 assets / reading 在声明序末位"
+        "`detail` 十字段且 assets / reading 在声明序末位"
     );
 
     let file = archi_graph_model_dir(temp.path()).join("01-core.toml");
     let expected = archi::drift::file_hash(&file);
     assert_eq!(
-        value["fileHash"].as_str(),
+        value["detail"]["fileHash"].as_str(),
         Some(expected.as_str()),
         "fileHash == drift::file_hash(声明文件)"
     );
-    let hash = value["fileHash"].as_str().expect("fileHash 为字符串");
+    let hash = value["detail"]["fileHash"]
+        .as_str()
+        .expect("fileHash 为字符串");
     assert!(hash.starts_with("sha256:"), "前缀形态：{hash}");
     let hex = hash.trim_start_matches("sha256:");
     assert_eq!(hex.len(), 64, "64 位 hex：{hash}");
@@ -3058,4 +2804,71 @@ fn doc_above(source: &str, marker: &str) -> String {
     }
     collected.reverse();
     collected.join("\n")
+}
+
+/// 修改（AC-5 / AC-7）：模块头措辞改「七命令」——七个命令名逐一在位、`archi_relation`
+/// 与 `archi_relation_inner` 在源码面零命中（连同 `all_commands!` 登记面）、`archi_module`
+/// 的返回类型改 `ArchiModulePage` 并调 `dto::module_page`（一次 load 出三段）。
+#[test]
+#[allow(non_snake_case)]
+fn 模块头措辞七命令且archi_relation零命中() {
+    let source = include_str!("mod.rs");
+    let header: String = source
+        .lines()
+        .take_while(|line| line.starts_with("//!"))
+        .collect::<Vec<&str>>()
+        .join("\n");
+    assert!(header.contains("七命令"), "模块头口径为七命令");
+    assert!(
+        !header.contains("archi_relation"),
+        "模块头零 `archi_relation` 残留"
+    );
+    for name in [
+        "archi_graph",
+        "archi_module",
+        "archi_change_summary",
+        "archi_drift",
+        "archi_file_tree",
+        "archi_api_check",
+        "archi_api_generate",
+    ] {
+        assert!(header.contains(name), "模块头七命令名逐一在位：{name}");
+    }
+
+    // 退役面：命令函数与 `*_inner` 在源码面零命中（注释同样零残留）
+    let code: String = source
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("//"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    for retired in ["archi_relation", "archi_relation_inner"] {
+        assert!(!code.contains(retired), "退役命令面零命中：{retired}");
+    }
+
+    // `archi_module` 出参换页：签名 `Result<ArchiModulePage, String>`、体内调 `dto::module_page`
+    assert!(
+        source.contains(
+            "pub fn archi_module(root: String, element: String) -> Result<ArchiModulePage, String>"
+        ),
+        "`archi_module` 出参改 `ArchiModulePage`"
+    );
+    assert!(
+        source.contains("pub fn archi_module_inner(root: &Path, element: &str) -> Result<ArchiModulePage, String>"),
+        "`archi_module_inner` 出参改 `ArchiModulePage`"
+    );
+    assert!(
+        source.contains("dto::module_page(root, element)"),
+        "`archi_module_inner` 走 `dto::module_page`（一次 load 出三段）"
+    );
+
+    // 命令登记面：`commands/mod.rs` 的 `all_commands!` 不再含退役命令
+    let registry = include_str!("../mod.rs");
+    assert!(
+        !registry.contains("commands::archi::archi_relation"),
+        "`all_commands!` 登记面零 `archi_relation`"
+    );
+    assert!(
+        registry.contains("commands::archi::archi_module"),
+        "`all_commands!` 仍登记 `archi_module`"
+    );
 }

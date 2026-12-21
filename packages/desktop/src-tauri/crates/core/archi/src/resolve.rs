@@ -1,8 +1,8 @@
 //! 坐标层：文件 / 目录 / 元素集合 → 一份**坐标切片**（归属 · 区域 · 三资产在盘 · 缺口 ·
-//! 一跳邻居）。
+//! 邻居汇总组（整棵子树口径））。
 //!
 //! 它回答「手上这一把文件归谁管、这块目录里有哪些模块、三份资产在不在盘、缺什么、资产
-//! 文件落在哪、一跳邻居是谁」——是 proposal 锁范围与「文件 → 模块」的原语。
+//! 文件落在哪、邻居汇总组是谁」——是 proposal 锁范围与「文件 → 模块」的原语。
 //!
 //! 边界四条：
 //! 1. **零解析、零扫代码、零 walk**：不读 schema 内容、不读 doc 正文、不遍历目录树
@@ -45,7 +45,7 @@ const MAX_FILES: usize = 200;
 const MAX_DIRS: usize = 50;
 /// 输入元素上限（同上：超限即截断 + `coverage.truncated`，不升格为 `Err`）。
 const MAX_ELEMENTS: usize = 100;
-/// 每元素一跳邻居上限（每侧）。
+/// 每元素每侧汇总组上限（整棵子树口径的邻域按对端归组后切组数）。
 const MAX_NEIGHBORS: usize = 20;
 /// `includeFiles` 每元素源文件上限。
 const MAX_ELEMENT_FILES: usize = 40;
@@ -252,7 +252,7 @@ fn match_facts(
     }
 }
 
-/// 单元素事实（三资产在盘 + 自身缺口 + 一跳邻居 + 可选源文件清单）。
+/// 单元素事实（三资产在盘 + 自身缺口 + 邻居汇总组 + 可选源文件清单）。
 ///
 /// 第二个返回值是「`files` 是否被截断」——与其余五处上限一样，留痕落
 /// `ResolveCoverage.truncated`（见 [`owned_files`]）。
@@ -291,27 +291,25 @@ fn element_facts(
     if entry_usable && !assets.generated.present {
         element_gaps.push("generated".to_owned());
     }
-    let neighborhood = graph.neighborhood(&element.fqn);
-    let truncated = neighborhood.depends_on.len() > MAX_NEIGHBORS
-        || neighborhood.depended_by.len() > MAX_NEIGHBORS;
+    // 邻域走整棵子树的汇总组（与 `archi_detail` / IPC `rollup` 同源）；上限切的是组数
+    let rollup = crate::graph::subtree_rollup(graph.model(), &element.fqn);
+    let truncated = rollup.outgoing.len() > MAX_NEIGHBORS || rollup.incoming.len() > MAX_NEIGHBORS;
+    let neighbor = |target: &str, description: &str| ResolveNeighbor {
+        target: target.to_owned(),
+        description: Some(description.to_owned()),
+    };
     let neighbors = ResolveNeighbors {
-        depends_on: neighborhood
-            .depends_on
+        depends_on: rollup
+            .outgoing
             .iter()
             .take(MAX_NEIGHBORS)
-            .map(|relation| ResolveNeighbor {
-                target: relation.to.clone(),
-                description: relation.description.clone(),
-            })
+            .map(|group| neighbor(&group.target, &group.description))
             .collect(),
-        depended_by: neighborhood
-            .depended_by
+        depended_by: rollup
+            .incoming
             .iter()
             .take(MAX_NEIGHBORS)
-            .map(|relation| ResolveNeighbor {
-                target: relation.from.clone(),
-                description: relation.description.clone(),
-            })
+            .map(|group| neighbor(&group.target, &group.description))
             .collect(),
         truncated,
     };
@@ -326,10 +324,10 @@ fn element_facts(
         model_line: i64::from(element.model_line),
         path: element.path.clone(),
         entry,
-        children: neighborhood
-            .children
-            .iter()
-            .map(|child| (*child).to_owned())
+        children: graph
+            .children(&element.fqn)
+            .into_iter()
+            .map(str::to_owned)
             .collect(),
         descendants: graph
             .model()

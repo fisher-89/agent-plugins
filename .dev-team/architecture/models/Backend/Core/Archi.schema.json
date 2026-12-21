@@ -273,7 +273,7 @@
         },
         "neighbors": {
           "$ref": "#/$defs/ResolveNeighbors",
-          "description": "一跳邻居。"
+          "description": "邻居汇总组（整棵子树口径的入 / 出向汇总，每侧至多 MAX_NEIGHBORS 组）。"
         },
         "files": {
           "type": [
@@ -504,25 +504,25 @@
     },
     "ResolveNeighbors": {
       "type": "object",
-      "description": "一跳邻居：只出直接对端，多跳影响面归拓扑面；每侧超上限即截断并置 `truncated`。",
+      "description": "邻居汇总组（整棵子树口径）：子树的全部叶子边按对端归组——出向组 = T 内指向 T 外按 `to` 归、入向组 = T 外指向 T 内按 `from` 归，组序按对端 FQN 字典序；组的 `description` 为贡献子边 `[<实际from> -> <实际to>]\n <desc>\n` 拼接串（`desc` 缺省头行仍在）；每侧超上限即截断并置 `truncated`。多跳影响面归拓扑面。",
       "properties": {
         "dependsOn": {
           "type": "array",
           "items": {
             "$ref": "#/$defs/ResolveNeighbor"
           },
-          "description": "出边对端（我依赖谁）。"
+          "description": "出向汇总组（我依赖谁；整棵子树口径）。"
         },
         "dependedBy": {
           "type": "array",
           "items": {
             "$ref": "#/$defs/ResolveNeighbor"
           },
-          "description": "入边对端（谁依赖我）。"
+          "description": "入向汇总组（谁依赖我；整棵子树口径）。"
         },
         "truncated": {
           "type": "boolean",
-          "description": "是否因每侧上限被截断。"
+          "description": "是否因每侧组数上限被截断。"
         }
       },
       "required": [
@@ -533,18 +533,18 @@
     },
     "ResolveNeighbor": {
       "type": "object",
-      "description": "邻居对端（出 / 入同形）。",
+      "description": "邻居汇总组（出 / 入同形）：一个对端的全部贡献叶子边。",
       "properties": {
         "target": {
           "type": "string",
-          "description": "对端元素 FQN。"
+          "description": "对端元素 FQN（出向 = `to`、入向 = `from`）。"
         },
         "description": {
           "type": [
             "string",
             "null"
           ],
-          "description": "关系说明；模型未写为 `null`。"
+          "description": "贡献子边拼接说明：每条子边一行 `[<实际from> -> <实际to>]` 头行 + 正文行（模型 `(from, to)` 序）；`desc` 缺省时头行仍在、正文行可缺。"
         }
       },
       "required": [
@@ -2124,7 +2124,7 @@
     },
     "ArchiDependedBy": {
       "type": "object",
-      "description": "入边对端（`dependedBy` 条目）。",
+      "description": "入向汇总组（`dependedBy` 条目）。",
       "properties": {
         "source": {
           "type": "string",
@@ -2144,7 +2144,7 @@
     },
     "ArchiDependsOn": {
       "type": "object",
-      "description": "出边对端（`dependsOn` 条目）。",
+      "description": "出向汇总组（`dependsOn` 条目）。",
       "properties": {
         "target": {
           "type": "string",
@@ -2850,14 +2850,14 @@
           "items": {
             "$ref": "#/$defs/ArchiDependsOn"
           },
-          "description": "出边"
+          "description": "出向汇总组（整棵子树口径；与 `archi_module.rollup.outgoing` 同源同序）"
         },
         "dependedBy": {
           "type": "array",
           "items": {
             "$ref": "#/$defs/ArchiDependedBy"
           },
-          "description": "入边"
+          "description": "入向汇总组（整棵子树口径；与 `archi_module.rollup.incoming` 同源同序）"
         },
         "children": {
           "type": "array",
@@ -2904,6 +2904,123 @@
         "fileHash",
         "assets",
         "reading"
+      ]
+    },
+    "ArchiModulePage": {
+      "type": "object",
+      "description": "单元素关系图页（`archi_module` 的返回）：`detail` / `slice` / `rollup` 三段嵌套——`detail` 与 agent 工具 `archi_detail` 同一投影，`slice` 为子树切片（`subtree_slice` 的投影）、`rollup` 为汇总组（`subtree_rollup` 的投影）；无 `counts`、无 `truncated`（IPC 不截断，长度直接可得）。",
+      "properties": {
+        "detail": {
+          "$ref": "#/$defs/ArchiModuleDetail",
+          "description": "元素详情（与 `archi_detail` 同一投影）。"
+        },
+        "slice": {
+          "type": "object",
+          "description": "子树切片：`elements` 含子树 T 成员与跨界端点、`relations` 为触及 T 的叶子边。",
+          "properties": {
+            "elements": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ArchiElement"
+              },
+              "description": "切片元素（含子树 T 成员与跨界端点；FQN 字典序）。"
+            },
+            "relations": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ArchiRelation"
+              },
+              "description": "触及 T 的叶子边（`(from, to)` 字典序）。"
+            }
+          },
+          "required": [
+            "elements",
+            "relations"
+          ]
+        },
+        "rollup": {
+          "type": "object",
+          "description": "汇总组：出 / 入向各一串，组序按对端 FQN 字典序。",
+          "properties": {
+            "outgoing": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ArchiRollupGroup"
+              },
+              "description": "出向汇总组（T 内指向 T 外按 `to` 归组）。"
+            },
+            "incoming": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ArchiRollupGroup"
+              },
+              "description": "入向汇总组（T 外指向 T 内按 `from` 归组）。"
+            }
+          },
+          "required": [
+            "outgoing",
+            "incoming"
+          ]
+        }
+      },
+      "required": [
+        "detail",
+        "slice",
+        "rollup"
+      ]
+    },
+    "ArchiRollupGroup": {
+      "type": "object",
+      "description": "汇总组：整棵子树与一个外部对端之间的全部叶子边（组内 `apis` / `types` 并集去重字典序；`edges` 列贡献叶子边；`description` 为贡献子边拼接串）。",
+      "properties": {
+        "target": {
+          "type": "string",
+          "description": "对端元素 FQN（出向 = `to`、入向 = `from`）。"
+        },
+        "description": {
+          "type": "string",
+          "description": "贡献子边的拼接说明：每条子边一行 `[<实际from> -> <实际to>]\n <description>\n`，按模型 `(from, to)` 序；`desc` 缺省时头行仍在、正文行可缺。"
+        },
+        "apis": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "组内 `apis` 并集（去重 + 字典序）。"
+        },
+        "types": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "组内 `types` 并集（去重 + 字典序）。"
+        },
+        "edges": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "string"
+              },
+              "to": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "from",
+              "to"
+            ]
+          },
+          "description": "贡献叶子边（`(from, to)` 唯一；模型 `(from, to)` 序）。"
+        }
+      },
+      "required": [
+        "target",
+        "description",
+        "apis",
+        "types",
+        "edges"
       ]
     },
     "ArchiRelation": {
@@ -2957,95 +3074,6 @@
         "mark",
         "apis",
         "types"
-      ]
-    },
-    "ArchiRelationDetail": {
-      "type": "object",
-      "description": "单条关系的详情投影（`archi_relation` 的出参）。 模型面（`from` / `to` / `description` / `mark` / `reason` / `modelFile` / `modelLine` / `declared`）与事实面（`used`）+ 两桶（`usedNotDeclared` / `declaredNotUsed`）+ 命中点（`occurrences`，复用 [`ArchiDriftOccurrence`]）。 两桶由 `drift::api_buckets` 求差（**同一纯函数**，命令层零领域规则）； **不是一次检查**：不出 `status` / `passed`、不组装报告、零缓存、零写盘。 对账清单是 `apis ∪ types`（与 `drift` 共用 `declared_names` 的同一并集口径）：事实 面是 kind-blind 的名字集合，按单张清单求差会把另一张清单的名字全报成「用了没 声明」。`types` **不进 detail 字段面**——声明清单从 `archi_graph` 的图载荷读， 详情只承载对账输入（`declared` 已经并集展平）。",
-      "properties": {
-        "from": {
-          "type": "string",
-          "description": "起点元素 FQN"
-        },
-        "to": {
-          "type": "string",
-          "description": "终点元素 FQN"
-        },
-        "description": {
-          "type": [
-            "string",
-            "null"
-          ],
-          "description": "关系说明"
-        },
-        "mark": {
-          "$ref": "#/$defs/EdgeMark",
-          "description": "边标记（与 [`ArchiRelation::mark`] 同源）"
-        },
-        "reason": {
-          "type": [
-            "string",
-            "null"
-          ],
-          "description": "豁免理由（与 [`ArchiRelation::reason`] 同源）"
-        },
-        "modelFile": {
-          "type": "string",
-          "description": "该 `[[relation]]` 声明所在文件（repo 相对）"
-        },
-        "modelLine": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 4294967295,
-          "description": "声明所在行（`from` 键行，1 起始）"
-        },
-        "declared": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "description": "对账清单 `apis ∪ types`（`apis` 在前、`types` 在后，各自原文序；空 = 未声明粒度）"
-        },
-        "used": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "description": "扫描事实名（该元素对命中边的名字并集，去重 + 字典序）"
-        },
-        "usedNotDeclared": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "description": "用了没声明（**严格种类桶的并集**：值使用未在 `apis` / 类型使用未在 `types`）"
-        },
-        "declaredNotUsed": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "description": "声明没用（**严格种类桶的并集**：`apis` / `types` 声明未被对应种类使用；两种成因不可机械分辨，呈现时须并列）"
-        },
-        "occurrences": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/ArchiDriftOccurrence"
-          },
-          "description": "命中点（同一批边，按文件 / 行排序）"
-        }
-      },
-      "required": [
-        "from",
-        "to",
-        "mark",
-        "modelFile",
-        "modelLine",
-        "declared",
-        "used",
-        "usedNotDeclared",
-        "declaredNotUsed",
-        "occurrences"
       ]
     },
     "ArchiResolvedEntry": {
@@ -3152,7 +3180,7 @@
     },
     "ArchiTopologyAsset": {
       "type": "object",
-      "description": "拓扑资产：元素在模型里的声明位置与度数（键名 `in` 是 Rust 关键字，故字段名带后缀、 线格式由 `rename` 出线）。",
+      "description": "拓扑资产：元素在模型里的声明位置与出入汇总组数（整棵子树口径；键名 `in` 是 Rust 关键字，故字段名带后缀、 线格式由 `rename` 出线）。",
       "properties": {
         "file": {
           "type": "string",
@@ -3168,13 +3196,13 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 18446744073709551615,
-          "description": "出边数（该元素依赖别人几条）"
+          "description": "出向汇总组数（整棵子树口径：T 内指向 T 外按目标归组）"
         },
         "in": {
           "type": "integer",
           "minimum": 0,
           "maximum": 18446744073709551615,
-          "description": "入边数（别人依赖它几条）"
+          "description": "入向汇总组数（整棵子树口径：T 外指向 T 内按来源归组）"
         }
       },
       "required": [
@@ -5151,7 +5179,7 @@
     },
     "resolve": {
       "x-function": {
-        "description": "坐标切片：把文件 / 目录 / 元素 FQN 翻成「归谁管、这块目录里有哪些模块、三份资产在不在盘、缺什么、资产落在哪、一跳邻居是谁」。零解析零扫代码：不读 schema 内容、不读文档正文、不遍历目录树（`includeFiles` 才读元素 `path` 下的源文件清单）。空模型合法（全部归属为 `null` 并进 `gaps.unowned`），只有模型结构错与三组坐标全空才拒绝。超上限一律截断并以 `coverage.truncated` 留痕，MUST NOT 以半截结果静默收敛。",
+        "description": "坐标切片：把文件 / 目录 / 元素 FQN 翻成「归谁管、这块目录里有哪些模块、三份资产在不在盘、缺什么、资产落在哪、邻居汇总组是谁」。零解析零扫代码：不读 schema 内容、不读文档正文、不遍历目录树（`includeFiles` 才读元素 `path` 下的源文件清单）。空模型合法（全部归属为 `null` 并进 `gaps.unowned`），只有模型结构错与三组坐标全空才拒绝。超上限一律截断并以 `coverage.truncated` 留痕，MUST NOT 以半截结果静默收敛。",
         "params": [
           {
             "name": "root",
@@ -5401,8 +5429,8 @@
     "ArchiModuleDetail": {
       "$ref": "#/$defs/ArchiModuleDetail"
     },
-    "ArchiRelationDetail": {
-      "$ref": "#/$defs/ArchiRelationDetail"
+    "ArchiModulePage": {
+      "$ref": "#/$defs/ArchiModulePage"
     },
     "CheckError": {
       "$ref": "#/$defs/CheckError"

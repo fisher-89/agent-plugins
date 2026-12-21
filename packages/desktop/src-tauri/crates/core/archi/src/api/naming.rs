@@ -48,7 +48,7 @@ pub(crate) fn function_alias(name: &str) -> String {
     pascal_case(name)
 }
 
-/// 伴生名 → 声明名（drift 对账与 `archi_relation` 详情共用）：`<C>Protocol` /
+/// 伴生名 → 声明名（漂移对账与 `archi_trace(edge)` 的 `edge_facts` 共用）：`<C>Protocol` /
 /// `<C>Constructor` → 公共 class 名，`<F>` → 函数键。由声明名**显式派生**，不做大小写
 /// 反推；写闸保证表无歧义。
 pub(crate) fn companion_map(contract: &Contract) -> BTreeMap<String, String> {

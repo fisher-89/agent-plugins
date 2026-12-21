@@ -1,0 +1,104 @@
+$ pnpm run server:check && pnpm run bindings:export && pnpm run client:check
+$ cargo fmt --all --manifest-path src-tauri/Cargo.toml && cargo clippy --fix --allow-dirty --workspace --all-targets --manifest-path src-tauri/Cargo.toml
+    Checking agent v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-detail-vs-relation-graph-data\packages\desktop\src-tauri\crates\core\agent)
+    Checking archi v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-detail-vs-relation-graph-data\packages\desktop\src-tauri\crates\core\archi)
+    Checking watch v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-detail-vs-relation-graph-data\packages\desktop\src-tauri\crates\infra\watch)
+    Checking specta-zod v0.0.4 (D:\Projects\_worktrees\wps-claude-plugin\archi-detail-vs-relation-graph-data\packages\desktop\src-tauri\crates\tools\specta-zod-patched)
+    Checking checks v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-detail-vs-relation-graph-data\packages\desktop\src-tauri\crates\core\checks)
+    Checking exec v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-detail-vs-relation-graph-data\packages\desktop\src-tauri\crates\infra\exec)
+    Checking config v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-detail-vs-relation-graph-data\packages\desktop\src-tauri\crates\core\config)
+    Checking foundation v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-detail-vs-relation-graph-data\packages\desktop\src-tauri\crates\core\foundation)
+    Checking notification v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-detail-vs-relation-graph-data\packages\desktop\src-tauri\crates\core\notification)
+    Checking workflow v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-detail-vs-relation-graph-data\packages\desktop\src-tauri\crates\core\workflow)
+    Checking orchestration v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-detail-vs-relation-graph-data\packages\desktop\src-tauri\crates\core\orchestration)
+    Checking store v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-detail-vs-relation-graph-data\packages\desktop\src-tauri\crates\infra\store)
+    Checking checks-runtime v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-detail-vs-relation-graph-data\packages\desktop\src-tauri\crates\infra\checks)
+    Checking vcs-runtime v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-detail-vs-relation-graph-data\packages\desktop\src-tauri\crates\infra\vcs)
+    Checking archi-runtime v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-detail-vs-relation-graph-data\packages\desktop\src-tauri\crates\infra\archi)
+    Checking agent-runtime v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-detail-vs-relation-graph-data\packages\desktop\src-tauri\crates\infra\agent)
+    Checking dev-team v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-detail-vs-relation-graph-data\packages\desktop\src-tauri)
+    Checking export-bindings v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-detail-vs-relation-graph-data\packages\desktop\src-tauri\crates\tools\export-bindings)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1m 00s
+$ cargo run --quiet -p export-bindings --manifest-path src-tauri/Cargo.toml && pnpm run bindings:zod-check
+[zod-bindings] degraded: agentStart.onEvent — channel: 非 JSON 可表达，跳过值校验
+[zod-bindings] degraded: agentSessionWatch.onEvent — channel: 非 JSON 可表达，跳过值校验
+[zod-bindings] degraded: changeFlowStart.onEvent — channel: 非 JSON 可表达，跳过值校验
+[zod-bindings] degraded: changeFlowWatch.onEvent — channel: 非 JSON 可表达，跳过值校验
+[zod-bindings] degraded: createChange.onEvent — channel: 非 JSON 可表达，跳过值校验
+[zod-bindings] degraded: promoteExplore.onEvent — channel: 非 JSON 可表达，跳过值校验
+[zod-bindings] degraded: watchSubscribe.onEvent — channel: 非 JSON 可表达，跳过值校验
+[zod-bindings] degraded: notificationSubscribe.onEvent — channel: 非 JSON 可表达，跳过值校验
+[zod-bindings] degraded: updateDownload.onEvent — channel: 非 JSON 可表达，跳过值校验
+$ tsc --noEmit -p tsconfig.zod.json
+$ vp check --fix && knip
+[1m[31merror:[39m[0m Lint or type issues found
+x eslint(no-unused-vars): Interface 'ArchitectureNodeProps' is declared but never used.
+    ,-[src/views/architecture/components/dashboard/architecture-node.tsx:42:11]
+ 41 | 
+ 42 | interface ArchitectureNodeProps {
+    :           ^^^^^^^^^^|^^^^^^^^^^
+    :                     `-- 'ArchitectureNodeProps' is declared here
+ 43 |   graph: ArchiGraph;
+    `----
+  help: Consider removing this declaration.
+
+  x typescript(TS6196): 'ArchitectureNodeProps' is declared but never used.
+    ,-[src/views/architecture/components/dashboard/architecture-node.tsx:42:11]
+ 41 | 
+ 42 | interface ArchitectureNodeProps {
+    :           ^^^^^^^^^^^^^^^^^^^^^
+ 43 |   graph: ArchiGraph;
+    `----
+
+  x typescript(TS2554): Expected 1 arguments, but got 2.
+    ,-[src/views/architecture/lib/surface-items.test.ts:46:24]
+ 45 |       }),
+ 46 |       surfaceUsage([], 'App.Auth'),
+    :                        ^^^^^^^^^^
+ 47 |     );
+    `----
+
+  x typescript(TS2554): Expected 1 arguments, but got 2.
+    ,-[src/views/architecture/lib/surface-items.test.ts:59:24]
+ 58 |       }),
+ 59 |       surfaceUsage([], 'App.Auth'),
+    :                        ^^^^^^^^^^
+ 60 |     );
+    `----
+
+  x typescript(TS2554): Expected 1 arguments, but got 2.
+    ,-[src/views/architecture/lib/surface-items.test.ts:66:52]
+ 65 |   it('空资产应返回空数组', () => {
+ 66 |     expect(surfaceGroups(asset(), surfaceUsage([], 'App.Auth'))).toEqual([]);
+    :                                                    ^^^^^^^^^^
+ 67 |   });
+    `----
+
+  x typescript(TS2554): Expected 1 arguments, but got 2.
+    ,-[src/views/architecture/lib/surface-items.test.ts:79:7]
+ 78 |       ],
+ 79 |       'App.Auth',
+    :       ^^^^^^^^^^
+ 80 |     );
+    `----
+
+  x typescript(TS2554): Expected 1 arguments, but got 2.
+    ,-[src/views/architecture/lib/surface-items.test.ts:95:7]
+ 94 |       ],
+ 95 |       'App.Auth',
+    :       ^^^^^^^^^^
+ 96 |     );
+    `----
+
+  x typescript(TS2554): Expected 1 arguments, but got 2.
+     ,-[src/views/architecture/lib/surface-items.test.ts:111:24]
+ 110 |       }),
+ 111 |       surfaceUsage([], 'App.Auth'),
+     :                        ^^^^^^^^^^
+ 112 |     );
+     `----
+
+Found 8 errors and 0 warnings in 297 files (1.8s, 16 threads)
+[1m[94mpass:[39m[0m Formatting completed for checked files [2m(2.8s)[0m
+[ELIFECYCLE] Command failed with exit code 1.
+[ELIFECYCLE] Command failed with exit code 1.

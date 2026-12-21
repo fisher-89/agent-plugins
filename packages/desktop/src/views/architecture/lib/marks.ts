@@ -37,6 +37,25 @@ export function edgeVisual(mark: string): EdgeVisual {
 }
 
 /**
+ * 边标记的严重度序（**单点**）：`unfulfilled > crossKind > exempt > none`。
+ *
+ * 按 `EdgeMark` 闭集**全四值**定义——`crossKind` 当前无生产者，仍 MUST NOT 从序中裁掉
+ * （否则新生产者进场时这里会静默把它排到最末）。词汇外的值按 `none` 参与比较。
+ */
+export function markSeverity(mark: string): number {
+  switch (mark) {
+    case 'unfulfilled':
+      return 3;
+    case 'crossKind':
+      return 2;
+    case 'exempt':
+      return 1;
+    default:
+      return 0;
+  }
+}
+
+/**
  * 关系声明形态 → 虚线模式（`null` = 实线）。
  *
  * 只读两张清单、**不读 `mark`**：线形的唯一生产者是声明形态。纯 `types` 边（值面

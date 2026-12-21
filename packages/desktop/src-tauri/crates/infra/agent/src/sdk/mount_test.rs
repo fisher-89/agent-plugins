@@ -2925,3 +2925,73 @@ fn archi工具描述零连续空格与零折行残留() {
         );
     }
 }
+
+/// 修改（AC-7）：`archi_resolve` 描述面改口为「邻居汇总组（整棵子树口径）」——定义描述与
+/// `ARCHI_RESOLVE_TOOL` 常量 doc 零「一跳邻居」残留；`archi_detail` 描述不动（零汇总组措辞）；
+/// 八个 archi 工具的注册名与参数顶层形状逐字不变。
+#[test]
+fn archi_resolve描述改汇总组语义且archi_detail描述不动() {
+    let resolve = lookup(ARCHI_RESOLVE_TOOL).expect("定义在案");
+    assert!(
+        resolve.description.contains("邻居汇总组"),
+        "resolve 描述改用汇总组语义：{}",
+        resolve.description
+    );
+    assert!(
+        resolve.description.contains("整棵子树口径"),
+        "resolve 描述点名整棵子树口径：{}",
+        resolve.description
+    );
+    assert!(
+        !resolve.description.contains("一跳"),
+        "resolve 描述零「一跳邻居」残留：{}",
+        resolve.description
+    );
+
+    let source = source_of("src/sdk/mount.rs");
+    let doc_lines: Vec<&str> = source
+        .lines()
+        .filter(|line| line.trim_start().starts_with("///"))
+        .collect();
+    assert!(
+        !doc_lines.iter().any(|line| line.contains("一跳邻居")),
+        "常量 doc 零「一跳邻居」残留"
+    );
+    assert!(
+        doc_lines.iter().any(|line| line.contains("邻居汇总组")),
+        "`ARCHI_RESOLVE_TOOL` doc 改述汇总组"
+    );
+
+    let detail = lookup(ARCHI_DETAIL_TOOL).expect("定义在案");
+    assert!(
+        !detail.description.contains("汇总组"),
+        "archi_detail 描述不动（单元素详情面零汇总组措辞）：{}",
+        detail.description
+    );
+    assert!(
+        detail.description.contains("出边与入边"),
+        "archi_detail 描述仍以「出边与入边」表述邻域"
+    );
+
+    for name in [
+        ARCHI_DETAIL_TOOL,
+        ARCHI_SEARCH_TOOL,
+        ARCHI_RESOLVE_TOOL,
+        ARCHI_TRACE_TOOL,
+        ARCHI_CHECK_TOOL,
+        ARCHI_CONTRACT_TOOL,
+        ARCHI_ELEMENT_TOOL,
+        ARCHI_RELATION_TOOL,
+    ] {
+        let definition = lookup(name).expect("八名 archi 工具皆在案");
+        assert_eq!(
+            definition.parameters["type"],
+            serde_json::json!("object"),
+            "{name} 参数顶层形状不变"
+        );
+        assert!(
+            definition.parameters["properties"].is_object(),
+            "{name} 参数键集在场"
+        );
+    }
+}

@@ -13,7 +13,7 @@ import {
 import type {
   ArchiInterfaceAsset,
   ArchiReexportAlias,
-  ArchiRelation,
+  ArchiRollupGroup,
 } from '@/types/generated/bindings';
 
 import { type SurfaceGroup, surfaceGroups, type SurfaceItem } from '../../lib/surface-items';
@@ -27,8 +27,8 @@ export interface ApiPanelProps {
   loading: boolean;
   /** 元素详情取数失败原文（命令 reject；只落本分段） */
   error: string | null;
-  /** 父级已取的全量关系清单（入向反查的输入） */
-  relations: ArchiRelation[];
+  /** 父级已取的入向汇总组（`rollup.incoming`，入向反查的输入） */
+  incoming: ArchiRollupGroup[];
   /** 本元素 FQN（反查终点 + 短名收窄的基准） */
   fqn: string;
   /** 聚焦切换（纯前端，零取数） */
@@ -175,14 +175,14 @@ export function ApiPanel({
   asset,
   loading,
   error,
-  relations,
+  incoming,
   fqn,
   onFocus,
   root,
   schemaPath,
   generatedPath,
 }: ApiPanelProps): React.JSX.Element {
-  const usage = useMemo(() => surfaceUsage(relations, fqn), [relations, fqn]);
+  const usage = useMemo(() => surfaceUsage(incoming), [incoming]);
   const groups = useMemo(() => (asset === null ? [] : surfaceGroups(asset, usage)), [asset, usage]);
   const [selected, setSelected] = useState<SurfaceItem | null>(null);
   if (loading && asset === null) {

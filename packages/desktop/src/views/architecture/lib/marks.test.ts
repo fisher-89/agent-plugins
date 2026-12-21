@@ -1,6 +1,9 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { describe, expect, it } from 'vite-plus/test';
 
-import { edgeVisual, granularityDash } from './marks';
+import { edgeVisual, granularityDash, markSeverity } from './marks';
 
 /**
  * `marks.ts` 单测：边标记 → 描边色（`edgeVisual`）与声明形态 → 线形（`granularityDash`）
@@ -82,5 +85,53 @@ describe('声明形态线形映射', () => {
       // 颜色不随清单变：同一 mark 在两对极端清单下颜色逐值相同
       expect(edgeVisual(mark).stroke).toBe(visual.stroke);
     }
+  });
+});
+
+/** 严重度序（降序）：与 `markSeverity` 单点的四值定义逐位对应。 */
+const SEVERITY_ORDER = ['unfulfilled', 'crossKind', 'exempt', 'none'] as const;
+
+describe('边标记严重度序（单点）', () => {
+  it('应按 unfulfilled > crossKind > exempt > none 给出四值全序', () => {
+    expect(markSeverity('unfulfilled')).toBe(3);
+    expect(markSeverity('crossKind')).toBe(2);
+    expect(markSeverity('exempt')).toBe(1);
+    expect(markSeverity('none')).toBe(0);
+
+    const severities = SEVERITY_ORDER.map((mark) => markSeverity(mark));
+    for (let index = 1; index < severities.length; index += 1) {
+      expect(severities[index]).toBeLessThan(severities[index - 1]);
+    }
+    // `crossKind` 当前无生产者仍参与比较（不得被裁出序）
+    expect(markSeverity('crossKind')).toBeGreaterThan(markSeverity('exempt'));
+    expect(markSeverity('crossKind')).toBeLessThan(markSeverity('unfulfilled'));
+  });
+
+  it('应把词表外值按 none 参与比较且不抛错', () => {
+    const long = 'X'.repeat(1001);
+    for (const mark of ['', 'UNFULFILLED', 'unknown', 'none ', '🙂', long]) {
+      expect(() => markSeverity(mark)).not.toThrow();
+      expect(markSeverity(mark)).toBe(0);
+      expect(markSeverity(mark)).toBe(markSeverity('none'));
+    }
+  });
+
+  it('应是纯函数且源码四值全定义（crossKind 零裁剪）', () => {
+    for (const mark of [...SEVERITY_ORDER, 'unknown']) {
+      expect(markSeverity(mark)).toBe(markSeverity(mark));
+      expect(typeof markSeverity(mark)).toBe('number');
+      expect(Number.isFinite(markSeverity(mark))).toBe(true);
+    }
+
+    const source = readFileSync(resolve('src/views/architecture/lib/marks.ts'), 'utf8');
+    // 三条显式分支 + 缺省 0：四值全定义（`crossKind` 零裁剪）。
+    // 插桩不敏感形态：Stryker 沙箱把 switch 标签包成
+    // `case stryMutAct_*(…) ? "" : (stryCov_*(…), 'unfulfilled'):`，`case '…':` 的逐字
+    // 邻接随之消失 ⇒ 锚「同一行内 `case` → 字面量 → 冒号」的骨架（字面量不经插桩改写），
+    // 并以 `case` 关键字总数对账（零第四条分支）。
+    const labels = [...source.matchAll(/case[^\n]*'([A-Za-z]+)'[^\n]*:/g)].map((match) => match[1]);
+    expect(new Set(labels)).toEqual(new Set(['unfulfilled', 'crossKind', 'exempt']));
+    expect(source.match(/\bcase\b/g) ?? []).toHaveLength(labels.length);
+    expect(source).toMatch(/\bdefault\s*:/);
   });
 });

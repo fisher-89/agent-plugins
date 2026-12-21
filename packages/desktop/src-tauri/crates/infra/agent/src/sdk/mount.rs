@@ -47,7 +47,7 @@ pub(crate) const ARCHI_DETAIL_TOOL: &str = "archi_detail";
 pub(crate) const ARCHI_SEARCH_TOOL: &str = "archi_search";
 
 /// `archi_resolve` 专用只读工具名（坐标：文件 / 目录 / 集合 → 归属 · 区域 · 资产在盘 ·
-/// 缺口 · 一跳）。执行体同上；**零解析、零扫代码**，响应是 agent-only 投影。
+/// 缺口 · 邻居汇总组）。执行体同上；**零解析、零扫代码**，响应是 agent-only 投影。
 pub(crate) const ARCHI_RESOLVE_TOOL: &str = "archi_resolve";
 
 /// `archi_trace` 专用只读工具名（拓扑：多跳 / 最短路 / 子树聚合 / 元素对边事实）。执行体
@@ -379,7 +379,7 @@ fn archi_resolve_definition() -> ToolDefinition {
         description: concat!(
             "把文件 / 目录 / 元素集合翻成一份坐标切片（坐标：手上是文件，要问这块涉及哪些元素）。",
             "一次给全：matches（逐文件归属：element / via / matched / 在盘 / 源码 / 豁免 / containsElements）、",
-            "elements（三资产在盘 + 自身缺口 + 一跳邻居）、assetFiles（资产落点）、gaps（unowned / paths / entries / docs / schemas / generated 六个事实数组）、coverage 读数。",
+            "elements（三资产在盘 + 自身缺口 + 邻居汇总组（整棵子树口径））、assetFiles（资产落点）、gaps（unowned / paths / entries / docs / schemas / generated 六个事实数组）、coverage 读数。",
             "无主文件是 matches[].element = null——那是模型缺口，不是错误；空模型同样合法（全部 element = null）。",
             "region 回答「这个目录里有哪些模块」：equal / inside / partial / containing 四类，containing 是包住该目录的祖先（它不拥有目录里的文件，故永不进 matches）。",
             "只给事实、不给处置——哪个相位修由提示词决定。files / dirs / elements 至少给一个；includeFiles 才读元素 path 下的源文件清单"

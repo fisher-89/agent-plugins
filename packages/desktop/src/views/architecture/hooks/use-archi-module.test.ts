@@ -1,8 +1,8 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vite-plus/test';
+import { beforeEach, describe, expect, expectTypeOf, it, vi } from 'vite-plus/test';
 
-import type { ArchiModuleDetail } from '../../../types/generated/bindings';
-import { useArchiModule } from './use-archi-module';
+import type { ArchiModuleDetail, ArchiModulePage } from '../../../types/generated/bindings';
+import { useArchiModule, type ArchiModuleState } from './use-archi-module';
 
 /**
  * `useArchiModule` 单测（AC-6 / AC-18）：`fqn` 变化即重取、`null` 不发 invoke、
@@ -70,6 +70,19 @@ function detailOf(fqn: string): ArchiModuleDetail {
   };
 }
 
+/** 页 fixture：详情段 + 切片段 + 汇总组段（`archi_module` 的三段应答）。 */
+function pageOf(fqn: string): ArchiModulePage {
+  const detail = detailOf(fqn);
+  return {
+    detail,
+    slice: {
+      elements: [detail.element],
+      relations: [],
+    },
+    rollup: { outgoing: [], incoming: [] },
+  };
+}
+
 function callsOf(command: string): Record<string, unknown>[] {
   return invokeMock.mock.calls
     .filter(([name]) => name === command)
@@ -81,7 +94,7 @@ beforeEach(() => {
   invokeMock.mockImplementation((command: string, params?: Record<string, unknown>) => {
     if (command === 'archi_module') {
       const element = typeof params?.element === 'string' ? params.element : '';
-      return Promise.resolve(detailOf(element));
+      return Promise.resolve(pageOf(element));
     }
     return Promise.reject(new Error(`未预期命令: ${command}`));
   });
@@ -92,7 +105,7 @@ function serveDetail(patch: Partial<ArchiModuleDetail>): void {
   invokeMock.mockImplementation((command: string, params?: Record<string, unknown>) => {
     if (command !== 'archi_module') return Promise.reject(new Error(`未预期命令: ${command}`));
     const element = typeof params?.element === 'string' ? params.element : '';
-    return Promise.resolve({ ...detailOf(element), ...patch });
+    return Promise.resolve({ ...pageOf(element), detail: { ...detailOf(element), ...patch } });
   });
 }
 
@@ -223,6 +236,45 @@ describe('useArchiModule 取数', () => {
     expect(onlyFqnNull.result.current.detail).toBeNull();
     expect(onlyRootNull.result.current.detail).toBeNull();
     expect(bothNull.result.current.detail).toBeNull();
+    expect(onlyFqnNull.result.current.slice).toBeNull();
+    expect(onlyFqnNull.result.current.rollup).toBeNull();
+    expect(bothNull.result.current.slice).toBeNull();
+    expect(bothNull.result.current.rollup).toBeNull();
+  });
+
+  it('应把整页应答的三段同源交出（detail / slice / rollup 逐字段等于应答）', async () => {
+    const page = pageOf('App.Auth');
+    invokeMock.mockImplementation((command: string) =>
+      command === 'archi_module'
+        ? Promise.resolve(page)
+        : Promise.reject(new Error(`未预期命令: ${command}`)),
+    );
+    const { result } = renderHook(() => useArchiModule('C:\\demo\\alpha', 'App.Auth'));
+
+    await waitFor(() => expect(result.current.detail).not.toBeNull());
+    expect(result.current.detail).toEqual(page.detail);
+    expect(result.current.slice).toEqual(page.slice);
+    expect(result.current.rollup).toEqual(page.rollup);
+    expect(result.current.loading).toBe(false);
+    expect(result.current.error).toBeNull();
+  });
+
+  it('应在切片与汇总组段为空数组时原样透传（不裁剪、不补默认值）', async () => {
+    const page: ArchiModulePage = {
+      ...pageOf('App.Auth'),
+      slice: { elements: [], relations: [] },
+      rollup: { outgoing: [], incoming: [] },
+    };
+    invokeMock.mockImplementation((command: string) =>
+      command === 'archi_module'
+        ? Promise.resolve(page)
+        : Promise.reject(new Error(`未预期命令: ${command}`)),
+    );
+    const { result } = renderHook(() => useArchiModule('C:\\demo\\alpha', 'App.Auth'));
+
+    await waitFor(() => expect(result.current.detail).not.toBeNull());
+    expect(result.current.slice).toEqual({ elements: [], relations: [] });
+    expect(result.current.rollup).toEqual({ outgoing: [], incoming: [] });
   });
 
   it('应把 reject 收进 error 并在切到有效 fqn 后清空', async () => {
@@ -247,11 +299,11 @@ describe('useArchiModule 取数', () => {
 
 describe('useArchiModule 加载态与竞态', () => {
   it('应在新 fqn 取数未回时置空 detail 并保持 loading（不展示上一元素详情）', async () => {
-    const pending: ((detail: ArchiModuleDetail) => void)[] = [];
+    const pending: ((page: ArchiModulePage) => void)[] = [];
     invokeMock.mockReset();
     invokeMock.mockImplementation(
       () =>
-        new Promise<ArchiModuleDetail>((resolve) => {
+        new Promise<ArchiModulePage>((resolve) => {
           pending.push(resolve);
         }),
     );
@@ -261,7 +313,7 @@ describe('useArchiModule 加载态与竞态', () => {
     );
 
     await act(async () => {
-      pending[0]?.(detailOf('App.Auth'));
+      pending[0]?.(pageOf('App.Auth'));
     });
     await waitFor(() => expect(result.current.detail?.element.fqn).toBe('App.Auth'));
     expect(result.current.loading).toBe(false);
@@ -272,7 +324,7 @@ describe('useArchiModule 加载态与竞态', () => {
     expect(result.current.detail).toBeNull();
 
     await act(async () => {
-      pending[1]?.(detailOf('App.Billing'));
+      pending[1]?.(pageOf('App.Billing'));
     });
     await waitFor(() => expect(result.current.detail?.element.fqn).toBe('App.Billing'));
     expect(result.current.loading).toBe(false);
@@ -280,11 +332,11 @@ describe('useArchiModule 加载态与竞态', () => {
   });
 
   it('应丢弃被替换请求的迟到应答（旧 fqn 结果不覆盖新 fqn 详情）', async () => {
-    const pending: ((detail: ArchiModuleDetail) => void)[] = [];
+    const pending: ((page: ArchiModulePage) => void)[] = [];
     invokeMock.mockReset();
     invokeMock.mockImplementation(
       () =>
-        new Promise<ArchiModuleDetail>((resolve) => {
+        new Promise<ArchiModulePage>((resolve) => {
           pending.push(resolve);
         }),
     );
@@ -296,13 +348,13 @@ describe('useArchiModule 加载态与竞态', () => {
     await waitFor(() => expect(callsOf('archi_module')).toHaveLength(2));
 
     await act(async () => {
-      pending[1]?.(detailOf('App.Billing'));
+      pending[1]?.(pageOf('App.Billing'));
     });
     await waitFor(() => expect(result.current.detail?.element.fqn).toBe('App.Billing'));
 
     // 旧请求迟到：不得回写
     await act(async () => {
-      pending[0]?.(detailOf('App.Auth'));
+      pending[0]?.(pageOf('App.Auth'));
     });
     expect(result.current.detail?.element.fqn).toBe('App.Billing');
   });
@@ -327,5 +379,71 @@ describe('useArchiModule：reexportedAs 随载荷透传', () => {
     const calls = callsOf('archi_module');
     expect(calls).toHaveLength(1);
     expect(calls[0]).toEqual({ root: 'C:\\demo\\alpha', element: 'App.Auth' });
+  });
+});
+
+describe('useArchiModule 超大页载荷边界', () => {
+  it('应在切片与汇总组各 500 条时原样透传（不裁剪、不补默认值）', async () => {
+    const base = pageOf('App.Auth');
+    const elements = Array.from({ length: 500 }, (_, index) => ({
+      ...base.detail.element,
+      fqn: `App.Peer.${index}`,
+    }));
+    const relations = Array.from({ length: 500 }, (_, index) => ({
+      from: 'App.Auth',
+      to: `App.Peer.${index}`,
+      description: null,
+      mark: 'none' as const,
+      reason: null,
+      apis: [],
+      types: [],
+    }));
+    const outgoing = Array.from({ length: 500 }, (_, index) => ({
+      target: `App.Peer.${index}`,
+      description: `[App.Auth -> App.Peer.${index}]\n`,
+      apis: [],
+      types: [],
+      edges: [{ from: 'App.Auth', to: `App.Peer.${index}` }],
+    }));
+    const incoming = Array.from({ length: 500 }, (_, index) => ({
+      target: `App.Src.${index}`,
+      description: `[App.Src.${index} -> App.Auth]\n`,
+      apis: [],
+      types: [],
+      edges: [{ from: `App.Src.${index}`, to: 'App.Auth' }],
+    }));
+    const page: ArchiModulePage = {
+      ...base,
+      slice: { elements, relations },
+      rollup: { outgoing, incoming },
+    };
+    invokeMock.mockImplementation((command: string) =>
+      command === 'archi_module'
+        ? Promise.resolve(page)
+        : Promise.reject(new Error(`未预期命令: ${command}`)),
+    );
+    const { result } = renderHook(() => useArchiModule('C:demoalpha', 'App.Auth'));
+
+    await waitFor(() => expect(result.current.detail).not.toBeNull());
+    expect(result.current.slice?.elements).toHaveLength(500);
+    expect(result.current.slice?.relations).toHaveLength(500);
+    expect(result.current.rollup?.outgoing).toHaveLength(500);
+    expect(result.current.rollup?.incoming).toHaveLength(500);
+    expect(result.current.slice).toEqual(page.slice);
+    expect(result.current.rollup).toEqual(page.rollup);
+  });
+});
+
+describe('ArchiModuleState 类型面', () => {
+  it('应把三段取 `ArchiModulePage` 段投影、其余两键钉在基本类型上（编译期断言）', () => {
+    expectTypeOf<ArchiModuleState['detail']>().toEqualTypeOf<ArchiModuleDetail | null>();
+    expectTypeOf<ArchiModuleState['slice']>().toEqualTypeOf<ArchiModulePage['slice'] | null>();
+    expectTypeOf<ArchiModuleState['rollup']>().toEqualTypeOf<ArchiModulePage['rollup'] | null>();
+    expectTypeOf<ArchiModuleState['loading']>().toEqualTypeOf<boolean>();
+    expectTypeOf<ArchiModuleState['error']>().toEqualTypeOf<string | null>();
+  });
+
+  it('应让 hook 返回类型与 ArchiModuleState 同合（编译期断言）', () => {
+    expectTypeOf<ReturnType<typeof useArchiModule>>().toEqualTypeOf<ArchiModuleState>();
   });
 });

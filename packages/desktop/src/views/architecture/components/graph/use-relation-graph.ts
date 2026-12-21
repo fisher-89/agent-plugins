@@ -9,7 +9,8 @@ import {
 } from 'd3-force';
 import { useMemo } from 'react';
 
-import { type ArchiElement, type ArchiGraph, type ArchiRelation } from '@/types/dto';
+import { type ArchiElement, type ArchiRelation } from '@/types/dto';
+import type { ArchiModulePage, ArchiRollupGroup } from '@/types/generated/bindings';
 
 const CHILD_NODE_SIZE = 20;
 const CHILD_NODE_GAP = 80;
@@ -61,10 +62,17 @@ interface GraphZone {
   y: number;
 }
 
+/** 画布数据面：`archi_module` 的切片 + 汇总组 + 直接子元素清单（同一份页载荷）。 */
+export type RelationGraphPage = Pick<ArchiModulePage, 'slice' | 'rollup'> & {
+  detail: { children: string[] };
+};
+
 interface NeighborhoodRelations {
   inside: ArchiRelation[];
-  outgoing: ArchiRelation[];
-  incoming: ArchiRelation[];
+  /** 出向分区成员（汇总组：每组一枚徽章节点） */
+  outgoing: ArchiRollupGroup[];
+  /** 入向分区成员（汇总组：每组一枚徽章节点） */
+  incoming: ArchiRollupGroup[];
 }
 
 interface Neighborhood {
@@ -90,37 +98,36 @@ function isElement(input: unknown): input is ArchiElement {
   return input !== null && typeof input === 'object' && Reflect.has(input, 'fqn');
 }
 
-/** 邻域三项（与 `ModelGraph` 邻域查询同构：出边 / 入边 / 直接子元素）。 */
-function toNeighborhood(graph: ArchiGraph, focus: string): Neighborhood {
-  const elementsByFqn = new Map(graph.elements.map((element) => [element.fqn, element]));
-  const current = elementsByFqn.get(focus);
-  if (!current) {
+/**
+ * 邻域三项取自页载荷（零正则、零前端再切）：直接子元素 = `detail.children` 的**精确
+ * FQN 集合**；子元素之间的依赖 = `slice.relations` 里两端皆在 children 集合的叶子边；
+ * 入 / 出边分区成员 = `rollup.incoming` / `rollup.outgoing` 的汇总组（每组 `target`
+ * 一枚徽章，同目标多条子边只出一枚）。
+ */
+function deriveNeighborhood(page: RelationGraphPage, focus: string): Neighborhood {
+  const elementsByFqn = new Map(page.slice.elements.map((element) => [element.fqn, element]));
+  if (!elementsByFqn.has(focus)) {
     throw new Error('未知异常：选中节点不在元素范围内');
   }
 
-  const childFqnReg = new RegExp(`^${focus.replace('.', '\\.')}\\.[^.]+$`);
-  const isChildFqn = (fqn: string) => childFqnReg.test(fqn);
-  const children = graph.elements.filter(({ fqn }) => isChildFqn(fqn));
-  const insideRelations = graph.relations.filter(
-    ({ from, to }) => isChildFqn(from) && isChildFqn(to),
+  const childFqns = new Set(page.detail.children);
+  const children = page.detail.children.map((fqn) => elementsByFqn.get(fqn)).filter(isElement);
+  const inside = page.slice.relations.filter(
+    ({ from, to }) => childFqns.has(from) && childFqns.has(to),
   );
-  const outgoingRelations = graph.relations.filter(
-    ({ from, to }) => from === focus && !isChildFqn(to),
-  );
-  const incomingRelations = graph.relations.filter(
-    ({ from, to }) => to === focus && !isChildFqn(from),
-  );
+  const membersOf = (groups: ArchiRollupGroup[]): ArchiElement[] =>
+    groups.map((group) => elementsByFqn.get(group.target)).filter(isElement);
 
   return {
     elements: {
       children,
-      outgoing: outgoingRelations.map(({ to }) => elementsByFqn.get(to)).filter(isElement),
-      incoming: incomingRelations.map(({ from }) => elementsByFqn.get(from)).filter(isElement),
+      outgoing: membersOf(page.rollup.outgoing),
+      incoming: membersOf(page.rollup.incoming),
     },
     relations: {
-      inside: insideRelations,
-      outgoing: outgoingRelations,
-      incoming: incomingRelations,
+      inside,
+      outgoing: page.rollup.outgoing,
+      incoming: page.rollup.incoming,
     },
   };
 }
@@ -462,11 +469,18 @@ function setZonePositions(
   }
 }
 
-export function useRelationGraph(graph: ArchiGraph, focus: string): RelationGraphContext {
-  const neighborhood = useMemo(() => toNeighborhood(graph, focus), [graph, focus]);
+export function useRelationGraph(
+  page: RelationGraphPage | null,
+  focus: string,
+): RelationGraphContext | null {
+  const neighborhood = useMemo(
+    () => (page === null ? null : deriveNeighborhood(page, focus)),
+    [page, focus],
+  );
   // 布局结果按邻域缓存：力模拟成本高，且节点的对象身份稳定才不会让 xyflow 每次渲染
   // 重新度量节点（重置 measured ⇒ 边从 DOM 消失一拍）。
   return useMemo(() => {
+    if (neighborhood === null) return null;
     const { elements, relations } = neighborhood;
     const insideZone = drawZoneByForce(elements.children, relations.inside);
     const incomingZone =

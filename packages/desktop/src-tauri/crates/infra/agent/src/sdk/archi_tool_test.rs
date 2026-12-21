@@ -153,7 +153,10 @@ async fn archi_detail指定元素返回邻接与声明位置() {
     assert!(line >= 1, "modelLine 可直接 edit 到声明行: {line}");
 
     assert_eq!(detail["dependsOn"][0]["target"], json!("App.Billing"));
-    assert_eq!(detail["dependsOn"][0]["description"], json!("认证调用计费"));
+    assert_eq!(
+        detail["dependsOn"][0]["description"],
+        json!("[App.Auth -> App.Billing]\n 认证调用计费\n")
+    );
     assert_eq!(detail["dependedBy"], json!([]));
     assert_eq!(detail["children"], json!([]));
     assert_eq!(detail["doc"], json!("./src/auth/README.md"));
@@ -5197,4 +5200,308 @@ async fn archi_detail的reexportedAs含defs透传且兄弟零命中() {
         json!([]),
         "兄弟元素不在父链上 ⇒ 零命中：{payload}"
     );
+}
+
+// ---------------------------------------------------------------------------
+// 跨面同源（AC-2 / AC-3）：`archi_module.rollup` / `archi_detail` / `archi_resolve.neighbors`
+// ---------------------------------------------------------------------------
+
+/// 组清单 → `(target, description)` 对表（三面同源的比对口径）。
+fn group_pairs(groups: &Value) -> Vec<(String, String)> {
+    groups
+        .as_array()
+        .expect("组清单是数组")
+        .iter()
+        .map(|group| {
+            (
+                group["target"]
+                    .as_str()
+                    .expect("target 是字符串")
+                    .to_owned(),
+                group["description"].as_str().unwrap_or_default().to_owned(),
+            )
+        })
+        .collect()
+}
+
+/// 新增（AC-2 / AC-3）：同一临时根、同一元素上三面逐组同源——`archi_detail` 的
+/// `dependsOn` / `dependedBy` 与 `archi::dto::module_page(...).rollup` 的 `outgoing` /
+/// `incoming` 同目标、同拼接 `description`；`archi_resolve` 的 `neighbors` 与同一组清单
+/// 一致（截断前）。三面均零第二份分组 / 拼接（`subtree_rollup` 单点）。
+#[tokio::test]
+
+async fn 跨面同源_archi_detail与module_page与resolve邻域逐组相等() {
+    let dir = healthy("cross-face");
+    let before = snapshot(dir.path());
+    let context = ArchiContext::new(dir.path().to_path_buf());
+
+    let page = archi::dto::module_page(dir.path(), "App.Auth").expect("module_page 应 Ok");
+    let page_value = serde_json::to_value(&page).expect("序列化应成功");
+    let rollup_outgoing = group_pairs(&page_value["rollup"]["outgoing"]);
+    let rollup_incoming = group_pairs(&page_value["rollup"]["incoming"]);
+    assert_eq!(
+        rollup_outgoing,
+        vec![(
+            "App.Billing".to_owned(),
+            "[App.Auth -> App.Billing]\n 认证调用计费\n".to_owned()
+        )],
+        "出向一组，description 为贡献子边拼接串"
+    );
+
+    // 面一：agent 工具 `archi_detail`（形态裁剪为两键，零 apis / types / edges）
+    let detail = execute_json(
+        &context,
+        ARCHI_DETAIL_TOOL,
+        json!({ "element": "App.Auth" }),
+    )
+    .await;
+    for entry in detail["dependsOn"]
+        .as_array()
+        .expect("dependsOn 是数组")
+        .iter()
+        .chain(
+            detail["dependedBy"]
+                .as_array()
+                .expect("dependedBy 是数组")
+                .iter(),
+        )
+    {
+        let mut keys: Vec<String> = entry
+            .as_object()
+            .expect("组条目是对象")
+            .keys()
+            .cloned()
+            .collect();
+        keys.sort();
+        let target_key = if keys.iter().any(|key| key == "target") {
+            "target"
+        } else {
+            "source"
+        };
+        assert_eq!(
+            keys,
+            vec!["description".to_owned(), target_key.to_owned()],
+            "组条目键集恰两键（零 apis / types / edges）：{entry}"
+        );
+    }
+    let detail_outgoing = group_pairs(&detail["dependsOn"]);
+    assert_eq!(
+        detail_outgoing, rollup_outgoing,
+        "`archi_detail.dependsOn` 与 `module_page.rollup.outgoing` 逐组同源"
+    );
+    let detail_incoming: Vec<(String, String)> = detail["dependedBy"]
+        .as_array()
+        .expect("dependedBy 是数组")
+        .iter()
+        .map(|entry| {
+            (
+                entry["source"].as_str().expect("source").to_owned(),
+                entry["description"].as_str().unwrap_or_default().to_owned(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        detail_incoming, rollup_incoming,
+        "`archi_detail.dependedBy` 与 `module_page.rollup.incoming` 逐组同源"
+    );
+
+    // 面二：`archi_resolve` 的 `neighbors` 与同一组清单一致（截断前）
+    let resolve = execute_json(
+        &context,
+        RESOLVE_TOOL,
+        json!({ "elements": ["App.Auth"], "includeFiles": false }),
+    )
+    .await;
+    let element = &resolve["elements"][0];
+    assert_eq!(
+        group_pairs(&element["neighbors"]["dependsOn"]),
+        rollup_outgoing,
+        "`archi_resolve.neighbors.dependsOn` 与同源组一致"
+    );
+    assert_eq!(
+        group_pairs(&element["neighbors"]["dependedBy"]),
+        rollup_incoming,
+        "`archi_resolve.neighbors.dependedBy` 与同源组一致"
+    );
+    assert_eq!(
+        element["neighbors"]["truncated"],
+        json!(false),
+        "组数未超上限 ⇒ truncated = false"
+    );
+    assert_eq!(
+        element["children"],
+        json!([]),
+        "children 仍直接子元素（App.Auth 无子元素）"
+    );
+    assert_eq!(snapshot(dir.path()), before, "三面读命令零写盘");
+}
+
+// ---------------------------------------------------------------------------
+// 本变更：`archi_detail` 汇总组投影 / `archi_resolve` 组粒度截断 / 模块头措辞
+// （AC-2 / AC-3 / AC-7）
+// ---------------------------------------------------------------------------
+
+/// 修改（AC-2）：两条子边贡献同一入向组 ⇒ `dependedBy` 恰一条 `{source, description}`，
+/// `description` 为按 `(from, to)` 序拼接串（`desc` 缺省子边只出头行）；条目键集恰
+/// 两键（零 `apis` / `types` / `edges`）；同一响应连续两次调用逐字节相等。
+#[tokio::test]
+async fn archi_detail汇总组投影与形态裁剪() {
+    let dir = tempdir("rollup-shape");
+    write_model(
+        dir.path(),
+        "01-core.toml",
+        concat!(
+            "[element.\"App\"]\nkind = \"package\"\n\n",
+            "[element.\"App.Auth\"]\nkind = \"composite\"\n\n",
+            "[element.\"App.Billing\"]\nkind = \"module\"\n\n",
+            "[element.\"Ext\"]\nkind = \"module\"\n\n",
+            "[[relation]]\nfrom = \"Ext\"\nto = \"App.Auth\"\ndesc = \"甲依赖\"\n\n",
+            "[[relation]]\nfrom = \"Ext\"\nto = \"App.Billing\"\n",
+        ),
+    );
+    let context = ArchiContext::new(dir.path().to_path_buf());
+    let first = context
+        .execute(ARCHI_DETAIL_TOOL, &json!({ "element": "App" }))
+        .await
+        .expect("archi_detail 应成功");
+    let second = context
+        .execute(ARCHI_DETAIL_TOOL, &json!({ "element": "App" }))
+        .await
+        .expect("archi_detail 应成功");
+    assert_eq!(first, second, "同一响应连续两次调用逐字节相等");
+
+    let detail: Value = serde_json::from_str(&first).expect("结果为 JSON");
+    assert_eq!(detail["dependsOn"], json!([]), "无出向组");
+    let depended_by = detail["dependedBy"].as_array().expect("dependedBy 为数组");
+    assert_eq!(
+        depended_by.len(),
+        1,
+        "两条子边贡献同一入向组 ⇒ 恰一条组记录：{depended_by:?}"
+    );
+    let entry = &depended_by[0];
+    let mut keys: Vec<String> = entry
+        .as_object()
+        .expect("组条目是对象")
+        .keys()
+        .cloned()
+        .collect();
+    keys.sort();
+    assert_eq!(
+        keys,
+        vec!["description".to_owned(), "source".to_owned()],
+        "组条目键集恰两键（零 apis / types / edges）：{entry}"
+    );
+    assert_eq!(entry["source"], json!("Ext"));
+    assert_eq!(
+        entry["description"],
+        json!("[Ext -> App.Auth]\n 甲依赖\n[Ext -> App.Billing]\n"),
+        "description 为按 (from, to) 序拼接串（desc 缺省子边只出头行）"
+    );
+}
+
+/// 修改（AC-3）：`archi_resolve` 的 `neighbors` 走 rollup——21 个出向对端 ⇒
+/// `dependsOn` 恰 20 组 + `truncated = true`；三条子边贡献同一组只计 1 组、
+/// `description` 按 `(from, to)` 序拼接；直接子元素之间的关系为 `internal` 不计组；
+/// `children` 仍直接子元素。
+#[tokio::test]
+async fn archi_resolve邻居走汇总组截断() {
+    let dir = tempdir("resolve-rollup");
+    let mut model = String::from(concat!(
+        "[element.\"Hub\"]\nkind = \"package\"\n\n",
+        "[element.\"Hub.A\"]\nkind = \"composite\"\n\n",
+        "[element.\"Hub.B\"]\nkind = \"module\"\n\n",
+        "[element.\"Core\"]\nkind = \"package\"\n\n",
+        "[element.\"Core.Shared\"]\nkind = \"module\"\n\n",
+    ));
+    for index in 0..20 {
+        model.push_str(&format!(
+            "[element.\"Ext{index:02}\"]\nkind = \"module\"\n\n"
+        ));
+    }
+    model.push_str("[[relation]]\nfrom = \"Hub.A\"\nto = \"Hub.B\"\ndesc = \"子模块依赖\"\n\n");
+    for index in 0..20 {
+        model.push_str(&format!(
+            "[[relation]]\nfrom = \"Hub\"\nto = \"Ext{index:02}\"\n\n"
+        ));
+    }
+    model.push_str(concat!(
+        "[[relation]]\nfrom = \"Hub\"\nto = \"Core.Shared\"\ndesc = \"主线依赖\"\n\n",
+        "[[relation]]\nfrom = \"Hub.A\"\nto = \"Core.Shared\"\ndesc = \"子线一\"\n\n",
+        "[[relation]]\nfrom = \"Hub.B\"\nto = \"Core.Shared\"\ndesc = \"子线二\"\n",
+    ));
+    write_model(dir.path(), "01-core.toml", &model);
+
+    let context = ArchiContext::new(dir.path().to_path_buf());
+    let resolve = execute_json(
+        &context,
+        RESOLVE_TOOL,
+        json!({ "elements": ["Hub"], "includeFiles": false }),
+    )
+    .await;
+    let element = &resolve["elements"][0];
+    let neighbors = &element["neighbors"];
+    assert_eq!(
+        neighbors["truncated"],
+        json!(true),
+        "21 组超 MAX_NEIGHBORS = 20 ⇒ truncated = true"
+    );
+    let depends_on = neighbors["dependsOn"].as_array().expect("dependsOn 为数组");
+    assert_eq!(depends_on.len(), 20, "按组数截断：恰 20 组");
+    assert_eq!(
+        depends_on[0]["target"],
+        json!("Core.Shared"),
+        "组序按对端 FQN 字典序（Core.Shared 最前）"
+    );
+    assert_eq!(
+        depends_on[0]["description"],
+        json!(
+            "[Hub -> Core.Shared]\n 主线依赖\n[Hub.A -> Core.Shared]\n 子线一\n\
+             [Hub.B -> Core.Shared]\n 子线二\n"
+        ),
+        "一条组由 3 条子边贡献只计 1 组，description 按 (from, to) 序拼接"
+    );
+    for excluded in ["Hub.A", "Hub.B"] {
+        assert!(
+            depends_on
+                .iter()
+                .all(|group| group["target"] != json!(excluded)),
+            "直接子元素之间的关系为 internal，不计入出向组：{excluded}"
+        );
+    }
+    assert_eq!(neighbors["dependedBy"], json!([]), "无入向组");
+    assert_eq!(
+        element["children"],
+        json!(["Hub.A", "Hub.B"]),
+        "children 仍直接子元素（字典序）"
+    );
+}
+
+/// 修改（AC-7）：`archi_tool.rs` 模块头无「缺口 · 一跳」残留、改汇总组语义；执行体
+/// 零 `relation_detail` 引用、零分组 / 排序 / 拼接（`subtree_rollup` 单点在 core）。
+#[test]
+fn archi_tool模块头措辞改汇总组且零relation_detail引用() {
+    let source = include_str!("archi_tool.rs");
+    let header: String = source
+        .lines()
+        .take_while(|line| line.starts_with("//!"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(
+        !header.contains("缺口 · 一跳"),
+        "模块头零「缺口 · 一跳」残留：\n{header}"
+    );
+    assert!(
+        header.contains("邻居汇总组"),
+        "模块头改汇总组语义：\n{header}"
+    );
+    assert!(
+        !source.contains("relation_detail"),
+        "archi_tool.rs 零 relation_detail 引用"
+    );
+    for stray in ["sort_by", "dedup"] {
+        assert!(
+            !source.contains(stray),
+            "执行体零第二套分组 / 排序实现：`{stray}`"
+        );
+    }
 }

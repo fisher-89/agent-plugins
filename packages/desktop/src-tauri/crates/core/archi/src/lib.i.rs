@@ -117,7 +117,7 @@ pub struct ResolveElement {
     pub assets: ResolveAssets,
     /// 该元素自身命中的缺口类别名（`path` / `entry` / `doc` / `schema` / `generated`；零缺口为空数组），与顶层 `ResolveGaps` 六数组同源同判据。
     pub gaps: Vec<String>,
-    /// 一跳邻居。
+    /// 邻居汇总组（整棵子树口径的入 / 出向汇总，每侧至多 MAX_NEIGHBORS 组）。
     pub neighbors: ResolveNeighbors,
     /// 该元素拥有的源文件（`includeFiles = false` 为 `null`；上限内字典序）。
     pub files: Option<Vec<String>>,
@@ -203,25 +203,25 @@ pub struct ResolveGaps {
     pub generated: Vec<String>,
 }
 
-/// 一跳邻居：只出直接对端，多跳影响面归拓扑面；每侧超上限即截断并置 `truncated`。
+/// 邻居汇总组（整棵子树口径）：子树的全部叶子边按对端归组——出向组 = T 内指向 T 外按 `to` 归、入向组 = T 外指向 T 内按 `from` 归，组序按对端 FQN 字典序；组的 `description` 为贡献子边 `[<实际from> -> <实际to>]  <desc> ` 拼接串（`desc` 缺省头行仍在）；每侧超上限即截断并置 `truncated`。多跳影响面归拓扑面。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ResolveNeighbors {
-    /// 出边对端（我依赖谁）。
+    /// 出向汇总组（我依赖谁；整棵子树口径）。
     pub depends_on: Vec<ResolveNeighbor>,
-    /// 入边对端（谁依赖我）。
+    /// 入向汇总组（谁依赖我；整棵子树口径）。
     pub depended_by: Vec<ResolveNeighbor>,
-    /// 是否因每侧上限被截断。
+    /// 是否因每侧组数上限被截断。
     pub truncated: bool,
 }
 
-/// 邻居对端（出 / 入同形）。
+/// 邻居汇总组（出 / 入同形）：一个对端的全部贡献叶子边。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ResolveNeighbor {
-    /// 对端元素 FQN。
+    /// 对端元素 FQN（出向 = `to`、入向 = `from`）。
     pub target: String,
-    /// 关系说明；模型未写为 `null`。
+    /// 贡献子边拼接说明：每条子边一行 `[<实际from> -> <实际to>]` 头行 + 正文行（模型 `(from, to)` 序）；`desc` 缺省时头行仍在、正文行可缺。
     pub description: Option<String>,
 }
 
@@ -917,7 +917,7 @@ pub enum ArchiCheckStatus {
     Skipped,
 }
 
-/// 入边对端（`dependedBy` 条目）。
+/// 入向汇总组（`dependedBy` 条目）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ArchiDependedBy {
@@ -927,7 +927,7 @@ pub struct ArchiDependedBy {
     pub description: Option<String>,
 }
 
-/// 出边对端（`dependsOn` 条目）。
+/// 出向汇总组（`dependsOn` 条目）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ArchiDependsOn {
@@ -1219,9 +1219,9 @@ pub struct ArchiMatchedElement {
 pub struct ArchiModuleDetail {
     /// 元素本体
     pub element: ArchiElement,
-    /// 出边
+    /// 出向汇总组（整棵子树口径；与 `archi_module.rollup.outgoing` 同源同序）
     pub depends_on: Vec<ArchiDependsOn>,
-    /// 入边
+    /// 入向汇总组（整棵子树口径；与 `archi_module.rollup.incoming` 同源同序）
     pub depended_by: Vec<ArchiDependedBy>,
     /// 直接子元素 FQN（字典序）
     pub children: Vec<String>,
@@ -1237,6 +1237,34 @@ pub struct ArchiModuleDetail {
     pub assets: ArchiAssetSet,
     /// 一句话读法指引（静态文本，零变量插值）
     pub reading: String,
+}
+
+/// 单元素关系图页（`archi_module` 的返回）：`detail` / `slice` / `rollup` 三段嵌套——`detail` 与 agent 工具 `archi_detail` 同一投影，`slice` 为子树切片（`subtree_slice` 的投影）、`rollup` 为汇总组（`subtree_rollup` 的投影）；无 `counts`、无 `truncated`（IPC 不截断，长度直接可得）。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ArchiModulePage {
+    /// 元素详情（与 `archi_detail` 同一投影）。
+    pub detail: ArchiModuleDetail,
+    /// 子树切片：`elements` 含子树 T 成员与跨界端点、`relations` 为触及 T 的叶子边。
+    pub slice: serde_json::Value,
+    /// 汇总组：出 / 入向各一串，组序按对端 FQN 字典序。
+    pub rollup: serde_json::Value,
+}
+
+/// 汇总组：整棵子树与一个外部对端之间的全部叶子边（组内 `apis` / `types` 并集去重字典序；`edges` 列贡献叶子边；`description` 为贡献子边拼接串）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ArchiRollupGroup {
+    /// 对端元素 FQN（出向 = `to`、入向 = `from`）。
+    pub target: String,
+    /// 贡献子边的拼接说明：每条子边一行 `[<实际from> -> <实际to>]  <description> `，按模型 `(from, to)` 序；`desc` 缺省时头行仍在、正文行可缺。
+    pub description: String,
+    /// 组内 `apis` 并集（去重 + 字典序）。
+    pub apis: Vec<String>,
+    /// 组内 `types` 并集（去重 + 字典序）。
+    pub types: Vec<String>,
+    /// 贡献叶子边（`(from, to)` 唯一；模型 `(from, to)` 序）。
+    pub edges: Vec<serde_json::Value>,
 }
 
 /// 关系投影（`reason` 本期恒 `null`，`exempt` 场景的呈现载体）。
@@ -1257,36 +1285,6 @@ pub struct ArchiRelation {
     pub apis: Vec<String>,
     /// 依赖类型 / 定义名清单（模型字段的投影拷贝、**字段不省略**、顺序按模型原文； 空数组 = 未声明类型粒度）。与 [`Self::apis`] 互不充抵：画布的线形只看这两张 清单，面板的「声明类型」段也直接从这里读，零额外取数
     pub types: Vec<String>,
-}
-
-/// 单条关系的详情投影（`archi_relation` 的出参）。 模型面（`from` / `to` / `description` / `mark` / `reason` / `modelFile` / `modelLine` / `declared`）与事实面（`used`）+ 两桶（`usedNotDeclared` / `declaredNotUsed`）+ 命中点（`occurrences`，复用 [`ArchiDriftOccurrence`]）。 两桶由 `drift::api_buckets` 求差（**同一纯函数**，命令层零领域规则）； **不是一次检查**：不出 `status` / `passed`、不组装报告、零缓存、零写盘。 对账清单是 `apis ∪ types`（与 `drift` 共用 `declared_names` 的同一并集口径）：事实 面是 kind-blind 的名字集合，按单张清单求差会把另一张清单的名字全报成「用了没 声明」。`types` **不进 detail 字段面**——声明清单从 `archi_graph` 的图载荷读， 详情只承载对账输入（`declared` 已经并集展平）。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub struct ArchiRelationDetail {
-    /// 起点元素 FQN
-    pub from: String,
-    /// 终点元素 FQN
-    pub to: String,
-    /// 关系说明
-    pub description: Option<String>,
-    /// 边标记（与 [`ArchiRelation::mark`] 同源）
-    pub mark: EdgeMark,
-    /// 豁免理由（与 [`ArchiRelation::reason`] 同源）
-    pub reason: Option<String>,
-    /// 该 `[[relation]]` 声明所在文件（repo 相对）
-    pub model_file: String,
-    /// 声明所在行（`from` 键行，1 起始）
-    pub model_line: u32,
-    /// 对账清单 `apis ∪ types`（`apis` 在前、`types` 在后，各自原文序；空 = 未声明粒度）
-    pub declared: Vec<String>,
-    /// 扫描事实名（该元素对命中边的名字并集，去重 + 字典序）
-    pub used: Vec<String>,
-    /// 用了没声明（**严格种类桶的并集**：值使用未在 `apis` / 类型使用未在 `types`）
-    pub used_not_declared: Vec<String>,
-    /// 声明没用（**严格种类桶的并集**：`apis` / `types` 声明未被对应种类使用；两种成因不可机械分辨，呈现时须并列）
-    pub declared_not_used: Vec<String>,
-    /// 命中点（同一批边，按文件 / 行排序）
-    pub occurrences: Vec<ArchiDriftOccurrence>,
 }
 
 /// 入口解析结果（`resolvedEntry`；三字段皆不省略）。 判据单点在 `api::paths::entry_state`；`EntryForm`（crate / subdir / single-file） 不出线——本类型只回答「入口在哪、缺席是哪种、为什么不可用」，形态位无消费方。
@@ -1327,7 +1325,7 @@ pub struct ArchiSearchResult {
     pub doc: Vec<String>,
 }
 
-/// 拓扑资产：元素在模型里的声明位置与度数（键名 `in` 是 Rust 关键字，故字段名带后缀、 线格式由 `rename` 出线）。
+/// 拓扑资产：元素在模型里的声明位置与出入汇总组数（整棵子树口径；键名 `in` 是 Rust 关键字，故字段名带后缀、 线格式由 `rename` 出线）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ArchiTopologyAsset {
@@ -1335,9 +1333,9 @@ pub struct ArchiTopologyAsset {
     pub file: String,
     /// 元素声明所在行（1 起始，即 `element.modelLine`）
     pub line: u32,
-    /// 出边数（该元素依赖别人几条）
+    /// 出向汇总组数（整棵子树口径：T 内指向 T 外按目标归组）
     pub out: u64,
-    /// 入边数（别人依赖它几条）
+    /// 入向汇总组数（整棵子树口径：T 外指向 T 内按来源归组）
     pub r#in: u64,
 }
 

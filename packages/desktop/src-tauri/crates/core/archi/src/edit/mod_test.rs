@@ -2889,7 +2889,7 @@ fn 既有关系声明于非from文件时删除落声明文件() {
 }
 
 /// 边界（矩阵：4 形态）：关系身份键 = `from` / `to` **双等**（与 `diff::model_diff` /
-/// `relation::relation_detail` 同口径），各命中条目携带其声明文件。
+/// `edge_facts` 同口径），各命中条目携带其声明文件。
 #[test]
 fn 关系身份键双等且带落点() {
     let temp = TempDir::new("relation-hits");
