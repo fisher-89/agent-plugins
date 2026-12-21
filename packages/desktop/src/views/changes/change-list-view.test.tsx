@@ -307,7 +307,9 @@ describe('ChangeListView：分组列表、运行中徽标与进入详情', () =>
     // 裸名呈现：可见文本恒为 DTO name（created 为 2026-09-01 也不前缀成目录名形态）
     const archivedName = screen.getByText('first');
     expect(archivedName !== null).toBe(true);
-    const archivedRow = screen.getByRole('button', { name: /first/ });
+    const archivedRow = screen
+      .getAllByTestId('change-row')
+      .find((node) => (node.textContent ?? '').includes('first'))!;
     expect(archivedRow.textContent).not.toMatch(/^\d{4}-\d{2}-\d{2}/);
     expect(archivedRow.textContent).not.toContain('2026-09-01-first');
 
@@ -752,7 +754,7 @@ describe('ChangeListView：行级删除入口与二次确认', () => {
     // 每行各一个删除按钮（active 2 + archive 3）
     expect(deleteButtons.length).toBe(5);
     const target = deleteButtons.find((node) =>
-      (node.getAttribute('title') ?? '').includes(summary.title),
+      (node.getAttribute('aria-label') ?? '').includes(summary.title),
     );
     expect(target !== undefined).toBe(true);
 
@@ -770,7 +772,7 @@ describe('ChangeListView：行级删除入口与二次确认', () => {
     fireEvent.click(
       screen
         .getAllByTestId('change-delete')
-        .find((node) => (node.getAttribute('title') ?? '').includes('add-feature'))!,
+        .find((node) => (node.getAttribute('aria-label') ?? '').includes('add-feature'))!,
     );
 
     const checkbox = screen.getByTestId('change-delete-clean-worktree') as HTMLInputElement;
@@ -783,7 +785,7 @@ describe('ChangeListView：行级删除入口与二次确认', () => {
     fireEvent.click(
       screen
         .getAllByTestId('change-delete')
-        .find((node) => (node.getAttribute('title') ?? '').includes('first'))!,
+        .find((node) => (node.getAttribute('aria-label') ?? '').includes('first'))!,
     );
 
     expect(screen.getByTestId('change-delete-dialog') !== null).toBe(true);
@@ -799,7 +801,7 @@ describe('ChangeListView：行级删除入口与二次确认', () => {
     fireEvent.click(
       screen
         .getAllByTestId('change-delete')
-        .find((node) => (node.getAttribute('title') ?? '').includes(target.title))!,
+        .find((node) => (node.getAttribute('aria-label') ?? '').includes(target.title))!,
     );
     fireEvent.click(screen.getByTestId('change-delete-confirm'));
 
@@ -816,11 +818,7 @@ describe('ChangeListView：行级删除入口与二次确认', () => {
     await renderLoaded();
     const target = fixtureList.active[0];
 
-    fireEvent.click(
-      screen
-        .getAllByTestId('change-delete')
-        .find((node) => (node.getAttribute('title') ?? '').includes(target.title))!,
-    );
+    fireEvent.click(screen.getAllByTestId('change-delete')[0]);
     fireEvent.click(screen.getByTestId('change-delete-clean-worktree'));
     fireEvent.click(screen.getByTestId('change-delete-confirm'));
 
@@ -834,11 +832,7 @@ describe('ChangeListView：行级删除入口与二次确认', () => {
     const before = listCalls().length;
     const target = fixtureList.active[0];
 
-    fireEvent.click(
-      screen
-        .getAllByTestId('change-delete')
-        .find((node) => (node.getAttribute('title') ?? '').includes(target.title))!,
-    );
+    fireEvent.click(screen.getAllByTestId('change-delete')[0]);
     fireEvent.click(screen.getByTestId('change-delete-confirm'));
 
     const error = await screen.findByTestId('change-delete-error');

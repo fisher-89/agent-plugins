@@ -101,7 +101,7 @@ function ExploreGroup({
       {records.length === 0 ? (
         <div className="text-muted-foreground">{emptyText}</div>
       ) : (
-        <ItemGroup className="m-0 list-none p-0">
+        <ItemGroup>
           {records.map((record) => (
             <ExploreListItem key={record.id} onOpen={onOpen} onRemove={onRemove} record={record} />
           ))}

@@ -1,8 +1,16 @@
-import { PlusIcon, RefreshCwIcon } from 'lucide-react';
+import { PlusIcon, RefreshCwIcon, TrashIcon } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
 
 import { TextTooltip } from '@/components/standard/tooltip';
+import {
+  Item,
+  ItemActions,
+  ItemContent,
+  ItemDescription,
+  ItemGroup,
+  ItemTitle,
+} from '@/components/ui';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 
@@ -22,35 +30,53 @@ function ChangeRow({
   onDelete: (summary: ChangeSummary) => void;
 }) {
   return (
-    <div className="flex items-center gap-2 border-b border-b-border py-2 last:border-b-0">
-      <Button
-        className="h-auto min-w-0 flex-1 justify-start gap-2.5 whitespace-normal rounded-none border-0 bg-transparent px-1 py-0 text-left font-normal text-inherit hover:bg-transparent hover:text-primary"
-        onClick={() => onSelect(summary.id)}
-        data-testid="change-row"
-      >
-        <span className="font-semibold">{summary.title}</span>
-        {summary.activePhase !== null && (
-          <Badge variant="secondary">
-            运行中 · {summary.activePhase.phase} · attempt {summary.activePhase.attempt}
-          </Badge>
-        )}
-        {summary.created !== null && (
-          <span className="text-xs text-muted-foreground" data-testid="created">
-            {summary.created}
-            {summary.archivedAt ? ` ~ ${summary.archivedAt}` : ''}
-          </span>
-        )}
-      </Button>
-      <button
-        type="button"
-        className="cursor-pointer border-0 bg-transparent p-0 text-xs text-muted-foreground underline hover:text-fail"
-        title={`删除「${summary.title}」`}
-        data-testid="change-delete"
-        onClick={() => onDelete(summary)}
-      >
-        删除
-      </button>
-    </div>
+    <Item
+      variant="outline"
+      render={
+        <Button
+          variant="ghost"
+          className="h-fit"
+          onClick={() => onSelect(summary.id)}
+          data-testid="change-row"
+        >
+          <ItemContent>
+            <ItemTitle>
+              {summary.title}
+              {summary.activePhase !== null && (
+                <Badge variant="secondary">
+                  运行中 · {summary.activePhase.phase} · attempt {summary.activePhase.attempt}
+                </Badge>
+              )}
+            </ItemTitle>
+            <ItemDescription>
+              {summary.name} ·{' '}
+              {summary.created !== null && (
+                <span data-testid="created">
+                  {summary.created}
+                  {summary.archivedAt ? ` ~ ${summary.archivedAt}` : ''}
+                </span>
+              )}
+            </ItemDescription>
+          </ItemContent>
+          <ItemActions>
+            <TextTooltip text="删除">
+              <Button
+                variant="ghost-destructive"
+                size="icon"
+                aria-label={`删除「${summary.title}」`}
+                data-testid="change-delete"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onDelete(summary);
+                }}
+              >
+                <TrashIcon />
+              </Button>
+            </TextTooltip>
+          </ItemActions>
+        </Button>
+      }
+    ></Item>
   );
 }
 
@@ -75,9 +101,16 @@ function ArchiveGroups({
             {group.month ?? '未知时间'}{' '}
             <span className="text-muted-foreground">({group.changes.length})</span>
           </h2>
-          {group.changes.map((summary) => (
-            <ChangeRow key={summary.id} summary={summary} onSelect={onSelect} onDelete={onDelete} />
-          ))}
+          <ItemGroup>
+            {group.changes.map((summary) => (
+              <ChangeRow
+                key={summary.id}
+                summary={summary}
+                onSelect={onSelect}
+                onDelete={onDelete}
+              />
+            ))}
+          </ItemGroup>
         </section>
       ))}
     </>
@@ -103,9 +136,16 @@ function ListSections({
         {data.active.length === 0 ? (
           <div className="text-muted-foreground">无进行中的 change。</div>
         ) : (
-          data.active.map((summary) => (
-            <ChangeRow key={summary.id} summary={summary} onSelect={onSelect} onDelete={onDelete} />
-          ))
+          <ItemGroup>
+            {data.active.map((summary) => (
+              <ChangeRow
+                key={summary.id}
+                summary={summary}
+                onSelect={onSelect}
+                onDelete={onDelete}
+              />
+            ))}
+          </ItemGroup>
         )}
       </section>
       <ArchiveGroups groups={data.archiveGroups} onSelect={onSelect} onDelete={onDelete} />
