@@ -9,12 +9,21 @@
 
 | 框架 | 命令 | 说明 |
 |---|---|---|
-| vite-plus | `npm exec -- vp test` | 或 `pnpm exec vp test` / `pnpm test`（若脚本已定义） |
+| vite-plus | `npm exec -- vp test`（或项目脚本） | 非 TTY 下单次运行；项目脚本带开关（如 `--sequence.shuffle`）时原样沿用 |
 | vitest | `npm exec -- vitest run` | 必须带 `run`，否则进入 watch 模式 |
 | jest | `npm exec -- jest` | 默认单次运行 |
 | bun | `bun test` | 内置运行器 |
 
 **必须带非交互标志。** vitest 不带 `run` 会挂起等待按键。
+
+单文件 / 单用例运行（定位失败用例时）：
+
+```bash
+pnpm -C <包路径> exec vp test src/foo/bar.test.ts
+pnpm -C <包路径> exec vitest run src/foo/bar.test.ts -t "用例名"
+```
+
+优先沿用画像里记录的项目脚本，只在需要缩小范围时追加文件参数。
 
 ## 包管理器
 

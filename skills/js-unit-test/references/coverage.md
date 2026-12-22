@@ -32,9 +32,20 @@
 
 保留 5a 已有的其他开关（如 `--sequence.shuffle`、文件过滤器），只追加 `--coverage`。
 
-**只统计本次范围。** 若配置了 `coverage.include` 等字段，以模块清单的目录为准；必要时用 `--coverage.include=<glob>` 临时收敛，不要修改 `vite.config.ts` / `jest.config.*`。
+**只统计本次范围。** 若配置了 `coverage.include` 等字段，以范围清单为准；必要时用 `--coverage.include=<glob>` 临时收敛，不要修改 `vite.config.ts` / `jest.config.*`。
 
-覆盖率报告目录由测试工具按默认位置生成，不用重定向、不用清理。
+- **文件模式**：收敛到阶段 1 的源文件清单或所在目录
+- **模块模式**：收敛到命中模块的 `path`（`module-model.mjs` 输出的 `paths` / `sourceFiles` 所在目录）；多个模块 `path` 不重叠时可逐模块统计，或一次统计后按路径前缀读取各模块的数值
+- 工具默认报告目录不用重定向、不用清理
+
+## 阈值来源与优先级
+
+判定阈值按以下顺序取，命中即停：
+
+1. 项目配置里声明的覆盖率阈值（如 `.dev-team/config.json` 中 `tests[].coverage` 的 `lines` / `branches` / `functions`，或测试框架配置的 `coverage.thresholds`）
+2. 缺省阈值：`lines 80 / branches 70 / functions 80`（见 `SKILL.md` 阶段 5b）
+
+阶段 7 简报必须注明每个阈值的来源（项目配置路径 / 缺省）。项目配置的阈值**只作为本 skill 的判定门限**，不要改写项目配置；工具因阈值失败退出的处理见下节。
 
 ## 退出码
 
@@ -53,7 +64,7 @@
 
 优先读终端摘要表（`% Stmts / % Branch / % Funcs` 或 `% Lines / % Branches / % Functions`），不解析 `coverage/` 下的 HTML。
 
-阈值以 `SKILL.md` 阶段 5b 的表格为准（lines 80 / branches 70 / functions 80），与项目配置里的 `coverage.thresholds` 无关——后者只影响工具是否报错退出，不参与本 skill 的判定。
+阈值按「阈值来源与优先级」一节取（项目配置优先，缺省 lines 80 / branches 70 / functions 80），与项目配置里的 `coverage.thresholds` 是否让工具报错退出无关——后者只影响退出码，不参与这里的判定。
 
 三个维度全部达标 → 5b 通过。
 
@@ -98,9 +109,9 @@
 
 | 维度 | 实测 | 阈值 | 结论 |
 |---|---|---|---|
-| lines | 84.12% | 80 | 达标 |
-| branches | 68.30% | 70 | 不足 |
-| functions | 91.00% | 80 | 达标 |
+| lines | 84.12% | 85（项目配置） | 不足 |
+| branches | 88.30% | 75（项目配置） | 达标 |
+| functions | 91.00% | 80（缺省） | 达标 |
 
 采集命令：`pnpm -C packages/desktop exec vp test --coverage`
 

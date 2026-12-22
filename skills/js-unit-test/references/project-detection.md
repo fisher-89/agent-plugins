@@ -118,6 +118,10 @@ export default defineConfig({
 
 询问用户，不要凭文件扩展名猜框架。用户回答后照样写入画像并标注为"用户指定"。
 
+### ⑤ 探测模块模型
+
+按 `module-model.md` 执行 `scripts/module-model.mjs --root <项目根> --format json`，把模式与目录写入画像的 `## 模块模型` 段。找不到模型目录属正常结果（无模块模型），不是错误。
+
 ## 画像格式
 
 ```markdown
@@ -132,6 +136,15 @@ export default defineConfig({
 |---|---|---|---|---|---|---|---|
 | desktop | desktop | packages/desktop | pnpm -C packages/desktop run client:test | vite-plus | packages/desktop/vite.config.ts | src/**/*.test.{ts,tsx} | packages/desktop/stryker.config.json |
 
+## 模块模型
+
+| 项 | 值 |
+|---|---|
+| 模式 | 有模块 / 无模块模型 |
+| 模型目录 | .dev-team/architecture/graph/model |
+| 契约目录 | .dev-team/architecture/models |
+| 探测方式 | scripts/module-model.mjs / 回退手查 / 用户指定 |
+
 ## 扫描备注
 
 - 无根 package.json，未检测到 workspace 根；上表为并列包
@@ -145,6 +158,14 @@ export default defineConfig({
 
 生成后**必须展示给用户确认**，确认后才作为后续运行的依据。
 
+## 模块模型探测
+
+与首轮扫描同批执行，命令与判定见 `module-model.md`。画像只记录「模式 + 模型目录 + 契约目录」，不记录模块清单——模块表随代码演进，使用时现查脚本。
+
+- 退出码 `0` → 模式写「有模块」，目录取脚本输出的 `modelDir` / `contractsDir`
+- 退出码 `2` → 模式写「无模块模型」，目录留空
+- 退出码 `3` → 把报错告知用户后询问是否按无模块继续；用户确认后模式写「无模块模型」并记录原因
+
 ## 过期判定
 
 每次读取画像后执行（不产生扫描成本）：
@@ -153,6 +174,8 @@ export default defineConfig({
 画像记录的每个包路径仍存在？
   否 → 提示过期，询问是否重扫
 任一 package.json 的 mtime 晚于画像文件的 mtime？
+  是 → 提示可能过期，询问是否重扫
+模块模型目录（画像记录了时）的任一 *.toml mtime 晚于画像文件的 mtime？
   是 → 提示可能过期，询问是否重扫
   否 → 直接使用
 ```
@@ -164,3 +187,5 @@ export default defineConfig({
 ## 多包时的目标选择
 
 画像可能列出多个测试域。根据用户给定的范围判断命中哪一个，路径前缀匹配优先；无法判断时询问用户。
+
+模块模式下的范围还可以是模块 FQN 或模块路径：FQN 用 `module-model.mjs --scope <FQN>` 收敛到模块，再按模块 `path` 与测试域路径的前缀重叠判断命中的测试域；无法判断时询问用户。

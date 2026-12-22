@@ -67,14 +67,14 @@ stryker.config.ts
 
 | 字段 | 填法 |
 |---|---|
-| `mutate` | 本次模块清单的源文件。**相对 Stryker 的运行目录**（即包根），不是相对配置文件位置 |
+| `mutate` | **文件模式**：本次范围清单的源文件；**模块模式**：命中模块的入口与 `path` 覆盖内的非测试源文件（入口在 `path` 外时显式加入入口）；一律排除 `*.test.*` / `*.spec.*` 与生成物（`.i.*`）。路径都**相对 Stryker 的运行目录**（即包根），不是相对配置文件位置 |
 | `testRunner` | `vitest`（vite-plus 也用 vitest）或 `jest` |
 | `plugins` | vitest → `@stryker-mutator/vitest-runner`；jest → `@stryker-mutator/jest-runner` |
 | `<runner>.configFile` | 画像中记录的配置文件路径，**相对运行目录** |
 | `thresholds` | 沿用 `{ "high": 80, "low": 60, "break": 50 }`，除非项目已有约定 |
 | `reporters` | 保留 `html` 便于人工查看；`clear-text` 与 `progress` 给终端 |
 
-`mutate` 用显式文件列表而非 glob——本次只关心补测试的那几个文件，全项目突变耗时不可控。
+`mutate` 用显式文件列表而非 glob——本次只关心补测试的那几个模块 / 文件，全项目突变耗时不可控。模块模式下模块内文件需要从入口可达才不会被报存活：`mutate` 写模块 `path` 下的全部非测试源文件，测试只跑模块级测试文件（无模块时即文件清单）。
 
 路径基准很容易搞错：Stryker 以 **cwd** 解析 `mutate` 与 `configFile`，与 `--config` 指向的文件在哪个目录无关。既有配置多以包根为基准（本仓库 `packages/desktop/stryker.config.json` 写 `"src/**/*.ts"`，运行目录就是 `packages/desktop`）。生成时按同一基准。
 

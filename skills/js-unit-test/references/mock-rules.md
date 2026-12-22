@@ -98,6 +98,54 @@ afterEach(() => {
 });
 ```
 
+## React 组件中的 mock
+
+| 对象 | 处置 |
+|---|---|
+| 子组件 | **不 mock**，真实渲染 |
+| 路由 | 用项目已用的测试路由（如 MemoryRouter）；无则可 mock 路由 hook |
+| 网络请求 | 按上述网络规则 |
+| 计时器 / 动画 | 通常关闭动画或推进假计时器 |
+| 宿主 / 桌面 IPC | 如 `@tauri-apps/api/core` 的 `invoke` / `Channel`，按进程边界 mock（见下） |
+
+断言优先用可见文本与角色，而非组件内部状态。
+
+## 常见进程边界 mock 写法
+
+### 宿主 IPC / 桥接模块
+
+```ts
+const { invokeMock } = vi.hoisted(() => ({ invokeMock: vi.fn() }));
+
+vi.mock('@tauri-apps/api/core', () => ({
+  invoke: invokeMock,
+  Channel: class {
+    public onmessage: ((message: unknown) => void) | null = null;
+  },
+}));
+```
+
+- `vi.hoisted` 定义 mock 变量：`vi.mock` 会被提升到 import 之前，普通 `const` 此时尚未初始化
+- mock 模块导出时，列出模块顶层被解构 / 使用的全部名字（如 `invoke` 与 `Channel` 缺一不可）
+- 按命令名 / 参数分发固定 fixture；`beforeEach` 里 `mockReset()`，有状态的库存要重置
+- 只 mock 进程边界（IPC 桥接模块），不要 mock 仓库内调用该边界的 hook / 工具模块
+
+### 保留真实实现并观测调用
+
+```ts
+vi.mock(import('@ai-sdk/react'), { spy: true });
+```
+
+需要断言「库以什么参数被调用」而库本身必须真实运行时用 `spy: true`；不要用 `vi.mock` 替换整个库。
+
+### jsdom 缺失的浏览器能力
+
+jsdom 不提供布局与部分 Web API（如 `ResizeObserver`、`PointerEvent`、`getAnimations`、虚拟滚动的 `clientHeight` / `scrollHeight`）。处置优先级：
+
+1. 项目已有测试 setup（如 `setupFiles` 指向的 setup 文件）已补齐 → 直接使用
+2. 只有个别用例需要，且可局部构造 → 在测试文件顶部做最小兜底（保留原实现，仅缺失时补空实现），并注释写明补齐的是哪个 API 与原因
+3. 需要跨文件共享 → 允许在项目**已有的** setup 文件中追加同样形态的最小兜底，并在阶段 7 简报中注明；不要新建测试配置，不要为了测试修改业务配置语义
+
 ## 清理
 
 **每个 mock 必须在测试结束后还原**，否则污染后续用例：
@@ -111,14 +159,3 @@ afterEach(() => {
 | `afterEach` / `afterAll` | 放置上述调用的地方 |
 
 模块级 `vi.mock()` 是提升的、跨文件生效，无需在 `afterEach` 里还原——但它的 `fn` 实现若是共享状态，需在 `beforeEach` 重置。
-
-## React 组件中的 mock
-
-| 对象 | 处置 |
-|---|---|
-| 子组件 | **不 mock**，真实渲染 |
-| 路由 | 用项目已用的测试路由（如 MemoryRouter）；无则可 mock 路由 hook |
-| 网络请求 | 按上述网络规则 |
-| 计时器 / 动画 | 通常关闭动画或推进假计时器 |
-
-断言优先用可见文本与角色，而非组件内部状态。
