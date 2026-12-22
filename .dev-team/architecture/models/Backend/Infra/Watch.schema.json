@@ -48,12 +48,10 @@
           }
         ],
         "returns": {
-          "outcome": {
-            "$ref": "#/$defs/Watcher"
-          },
-          "x-common": {
-            "note": "错误面是 `WatchError`（`Notify` / `ParentUnavailable`）"
-          }
+          "$ref": "#/$defs/Watcher"
+        },
+        "throw": {
+          "$ref": "#/$defs/WatchError"
         }
       }
     },

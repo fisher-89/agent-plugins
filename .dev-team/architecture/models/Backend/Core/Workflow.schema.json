@@ -2431,12 +2431,8 @@
             }
           }
         ],
-        "returns": {
-          "outcome": {
-            "x-common": {
-              "note": "成功值为空（`()`）：契约词汇没有 unit 位"
-            }
-          }
+        "throw": {
+          "type": "string"
         }
       }
     },
@@ -2458,12 +2454,8 @@
             }
           }
         ],
-        "returns": {
-          "outcome": {
-            "x-common": {
-              "note": "成功值为空（`()`）：契约词汇没有 unit 位"
-            }
-          }
+        "throw": {
+          "type": "string"
         }
       }
     }

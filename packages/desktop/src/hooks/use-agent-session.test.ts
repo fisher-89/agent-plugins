@@ -872,6 +872,31 @@ describe('useAgentSession：参数边界与控制动作', () => {
     // 切会话期间零额外订阅（两条会话均无运行中轮行）
     expect(callsOf('agent_session_watch')).toHaveLength(0);
   });
+
+  it('运行中（在挂流）切到其他历史会话 → 断开旧流并重放新会话，旧流事件不串写', async () => {
+    resetIpc({ detail: summary([turn(11, 'running')]) });
+    const { result, rerender } = await mounted();
+    await waitFor(() => expect(callsOf('agent_session_watch')).toHaveLength(1));
+    const oldChannel = lastChannel();
+
+    const otherId = 'ses-2-1727000009999';
+    const otherTurns = [turn(21, 'completed', otherId)];
+    ipc.detail = summary(otherTurns, null, otherId);
+    ipc.transcript = [textEvent(0, '历史会话正文', 21)];
+    await rerenderWith(rerender, { sessionId: otherId });
+
+    await waitFor(() => expect(result.current.session?.row.id).toBe(otherId));
+    expect(result.current.chain).toEqual(otherTurns);
+    await waitFor(() => expect(messageTexts(result.current.messages)).toEqual(['历史会话正文']));
+    expect(argsOf('session_detail').sessionId).toBe(otherId);
+
+    // 旧会话流已断开：其残余事件不进入新会话镜像
+    await act(async () => {
+      oldChannel.onmessage?.({ ipc: 'event', event: textEvent(99, '旧会话残余', 11) });
+    });
+    expect(messageTexts(result.current.messages)).not.toContain('旧会话残余');
+    expect(result.current.events.some((event) => event.seq === 99)).toBe(false);
+  });
 });
 
 // ---------------------------------------------------------------------------

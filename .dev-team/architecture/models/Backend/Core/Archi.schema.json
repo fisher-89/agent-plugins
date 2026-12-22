@@ -4214,7 +4214,7 @@
       ]
     },
     "FixScope": {
-      "description": "处置对象（封闭九值，**纯进程内枚举**——零 `Serialize` / 零 `specta::Type` / 零报告键， 与私有 `Principle` / `tier` 同类）：一条判据「该改哪个对象」。 它存在的理由是**反馈文本的落点**：旧做法的取段判据是「按报告的桶」（`errors` 非空 ⇒ 拓扑段），于是只含 `pathNotFound`（`warnings[]`、`path` 是登记簿字段）的报告把「改 `path`」指成「回 proposal 补拓扑声明」。本枚举把「写权矩阵的那根轴」与「提示的那根 轴」钉在同一份对象清单上：九值经 [`FixScope::layer`] 归成两层，矩阵与取段共用它。 **MUST NOT 表达相位**：只有两层、零相位名——能不能改是相位的事，本枚举只回答「改 哪个对象」。**三个自由文本字段刻意不入**（`desc` / `summary` / `metadata`）：当前零 判据（无任何 `kind` 因它们产出），塞进来会让读者以为它们能诱发报告条目。",
+      "description": "处置对象（封闭九值；类型本体是契约 `$defs.FixScope` 的生成枚举，`drift/report.rs` 只补进程内面 `ALL` / `as_str` / `layer`——不进任何报告字段、不进绑定产物）：一条判据「该改哪个对象」。 它存在的理由是**反馈文本的落点**：旧做法的取段判据是「按报告的桶」（`errors` 非空 ⇒ 拓扑段），于是只含 `pathNotFound`（`warnings[]`、`path` 是登记簿字段）的报告把「改 `path`」指成「回 proposal 补拓扑声明」。本枚举把「写权矩阵的那根轴」与「提示的那根 轴」钉在同一份对象清单上：九值经 [`FixScope::layer`] 归成两层，矩阵与取段共用它。 **MUST NOT 表达相位**：只有两层、零相位名——能不能改是相位的事，本枚举只回答「改 哪个对象」。**三个自由文本字段刻意不入**（`desc` / `summary` / `metadata`）：当前零 判据（无任何 `kind` 因它们产出），塞进来会让读者以为它们能诱发报告条目。",
       "oneOf": [
         {
           "const": "ElementExists",
@@ -5357,9 +5357,10 @@
           }
         ],
         "returns": {
-          "outcome": {
-            "$ref": "#/$defs/ResolveReport"
-          }
+          "$ref": "#/$defs/ResolveReport"
+        },
+        "throw": {
+          "type": "string"
         }
       }
     },
@@ -5387,9 +5388,10 @@
           }
         ],
         "returns": {
-          "outcome": {
-            "$ref": "#/$defs/PairFacts"
-          }
+          "$ref": "#/$defs/PairFacts"
+        },
+        "throw": {
+          "type": "string"
         }
       }
     },
@@ -5411,9 +5413,10 @@
           }
         ],
         "returns": {
-          "outcome": {
-            "$ref": "#/$defs/ExpandReport"
-          }
+          "$ref": "#/$defs/ExpandReport"
+        },
+        "throw": {
+          "type": "string"
         }
       }
     },
@@ -5435,9 +5438,10 @@
           }
         ],
         "returns": {
-          "outcome": {
-            "$ref": "#/$defs/PathReport"
-          }
+          "$ref": "#/$defs/PathReport"
+        },
+        "throw": {
+          "type": "string"
         }
       }
     },
@@ -5459,9 +5463,10 @@
           }
         ],
         "returns": {
-          "outcome": {
-            "$ref": "#/$defs/SubtreeReport"
-          }
+          "$ref": "#/$defs/SubtreeReport"
+        },
+        "throw": {
+          "type": "string"
         }
       }
     },
@@ -5483,9 +5488,10 @@
           }
         ],
         "returns": {
-          "outcome": {
-            "$ref": "#/$defs/EdgeReport"
-          }
+          "$ref": "#/$defs/EdgeReport"
+        },
+        "throw": {
+          "type": "string"
         }
       }
     },
@@ -5510,9 +5516,42 @@
           }
         ],
         "returns": {
-          "outcome": {
-            "$ref": "#/$defs/CheckConfig"
+          "$ref": "#/$defs/CheckConfig"
+        },
+        "throw": {
+          "type": "string"
+        }
+      }
+    },
+    "drift_fix_scope": {
+      "x-function": {
+        "description": "漂移判据 → 处置对象：把一条漂移条目的 `kind` 映射到「这条判据该改哪个对象」（`FixScope` 九值）。处置层（拓扑 / 登记）由 `FixScope::layer` 派生，调用方 MUST NOT 按报告的桶推断落点；映射按字段归属定档——`unfulfilledDeclaration` 与 `unusedDeclaration` 是 P3 对偶却分属两层。纯函数，零失败面。",
+        "params": [
+          {
+            "name": "kind",
+            "schema": {
+              "$ref": "#/$defs/ArchiDriftKind"
+            }
           }
+        ],
+        "returns": {
+          "$ref": "#/$defs/FixScope"
+        }
+      }
+    },
+    "api_fix_scope": {
+      "x-function": {
+        "description": "契约判据 → 处置对象：把一条契约判据的 `kind` 映射到「这条判据该改哪个对象」（`FixScope` 九值）。按字段归属定档而非按事实位置：`apiMissing` 的事实虽在代码里，处置仍归 `Schema`（可只是补资产）；`apiRelationMismatch` 的事实是模型关系的 `apis` / `types` 名字集，归 `RelationApis`。纯函数，零失败面。",
+        "params": [
+          {
+            "name": "kind",
+            "schema": {
+              "$ref": "#/$defs/ArchiApiFindingKind"
+            }
+          }
+        ],
+        "returns": {
+          "$ref": "#/$defs/FixScope"
         }
       }
     },

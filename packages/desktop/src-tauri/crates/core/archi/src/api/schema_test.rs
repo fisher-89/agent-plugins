@@ -6,8 +6,8 @@
 //! 键集封闭四子闸（同落 ⑨、闸数仍九道）也在此：G1 条目层键集 / E 条目层 `type` 值域 /
 //! G2 值位键集与 `type` 值域 / G3 透传条目谓词与本地 alias 判死（B1）/ G4 两层 `oneOf` 与
 //! `anyOf` 不并存，另有判序不遮蔽、值位根枚举（R1–R7 含 `throw` 根 + 四个下行口）、映射键
-//! 派生自规则表（规则表置空 ⇒ `outcome` 成表外键）、存量语料零回归（8 份含 `outcome` 的
-//! 接口定义红期接受）与渲染器零字面量自证。
+//! 派生自规则表（规则表置空 ⇒ `outcome` 成表外键）、存量语料零回归（迁移批后模型目录逐份
+//! 过闸）与渲染器零字面量自证。
 //!
 //! 零 mock：接口定义文本手写（`json!` / 原始 `&str`），真实 `serde_json` 解析与真实
 //! `paths::ref_relative`；`ApiMeta` 以字面量构造真实值（零替身类型）。写闸与装载期共用
@@ -3394,15 +3394,11 @@ fn repo_root() -> std::path::PathBuf {
     root.to_path_buf()
 }
 
-/// 修改（AC-5 / AC-7 / AC-9，红期接受 Q8 / DD14）：规则表置空后 `outcome` 成值位表外键——
-/// 模型目录（经 `foundation::layout::archi_models_dir` 派生，MUST NOT 手拼 `.dev-team`）
-/// 下含 `"outcome"` 的 8 份存量接口定义逐份 `Err(ApiError::Contract)`（pointer 点名
-/// `outcome` 与值位允许集）；其余不含 `outcome` 的存量接口定义与 corpus 语料仍 `Ok`。
-///
-/// 红期接受：数据迁移归发布门槛后的独立批，本批 MUST NOT 迁数据 / 加 `ignore` / 删断言
-/// 消红；`load_contracts` 停摆与 `archi check` 门禁 `CheckError::Config` 属预期（见
-/// `## 不可测试项 2`）。FQN 由 [`paths::schema_fqn`] 从「相对派生根的路径」反查，与 `$id` /
-/// `title` 三处同源——语料增删自动跟随。
+/// 修改（迁移批，Q7 / DD14）：`outcome` 数据迁移完成后（`returns` 只答正常返回、错误面
+/// 归 `throw`），模型目录（经 `foundation::layout::archi_models_dir` 派生，MUST NOT 手拼
+/// `.dev-team`）下的存量接口定义逐份过九闸（零跳过 / 零 ignore），corpus 语料同基准。
+/// FQN 由 [`paths::schema_fqn`] 从「相对派生根的路径」反查，与 `$id` / `title` 三处
+/// 同源——语料增删自动跟随。
 #[test]
 fn validate_schema存量语料零回归() {
     let models = foundation::layout::archi_models_dir(&repo_root());
@@ -3415,19 +3411,6 @@ fn validate_schema存量语料零回归() {
         models.display()
     );
 
-    // 红期名单：含 `outcome` 键的 8 份存量接口定义（FQN 由路径反查、按路径序出线）
-    let expected_red: [&str; 8] = [
-        "Backend.Core.Archi",
-        "Backend.Core.Checks",
-        "Backend.Core.Workflow",
-        "Backend.Infra.AgentRuntime",
-        "Backend.Infra.Exec",
-        "Backend.Infra.VcsRuntime",
-        "Backend.Infra.Watch",
-        "Backend.Shell",
-    ];
-
-    let mut red: Vec<String> = Vec::new();
     let mut green: usize = 0;
     for file in &files {
         let relative = file
@@ -3437,48 +3420,15 @@ fn validate_schema存量语料零回归() {
             .unwrap_or_else(|| panic!("路径应能反查出 FQN：{}", relative.display()));
         let text = std::fs::read_to_string(file)
             .unwrap_or_else(|error| panic!("读接口定义失败（{fqn}）：{error}"));
-        if text.contains("\"outcome\"") {
-            let message = parse_error(validate_schema(&fqn, &text));
-            assert!(
-                message.contains("outcome"),
-                "红期项 `{fqn}`：文案点名 `outcome` 表外键：{message}"
-            );
-            assert!(
-                message.contains("不在值位允许集内"),
-                "红期项 `{fqn}`：文案点名值位允许集：{message}"
-            );
-            red.push(fqn);
-            continue;
-        }
         validate_schema(&fqn, &text).unwrap_or_else(|error| {
-            panic!(
-                "不含 `outcome` 的存量接口定义 MUST 过九闸（{fqn}）：{}",
-                error.message()
-            )
+            panic!("存量接口定义 MUST 过九闸（{fqn}）：{}", error.message())
         });
         green += 1;
     }
-    assert_eq!(
-        red, expected_red,
-        "含 `outcome` 的存量接口定义恰 8 份（红期接受项，零跳过 / 零 ignore）"
-    );
-    assert!(
-        green > 0,
-        "其余存量接口定义仍零回归通过（通过 {} 份）",
-        green
-    );
-    assert_eq!(
-        red.len() + green,
-        files.len(),
-        "模型目录逐份都被校验（零跳过）"
-    );
-    assert!(
-        red.iter().all(|fqn| fqn.contains('.')),
-        "反查出的 FQN 形态合法：{red:?}"
-    );
+    assert_eq!(green, files.len(), "模型目录逐份都被校验（零跳过）");
 
-    // corpus 语料（无 `outcome`）仍过九闸：基准 = 该 corpus 的 contracts 根（经
-    // `CARGO_MANIFEST_DIR` 派生）
+    // corpus 语料仍过九闸：基准 = 该 corpus 的 contracts 根（经 `CARGO_MANIFEST_DIR`
+    // 派生）
     let contracts = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/corpus/drift/api-class-missing/contracts");
     let relative = Path::new("App/Mod.schema.json");

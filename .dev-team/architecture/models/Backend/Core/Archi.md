@@ -207,10 +207,13 @@
 `pub enum`，手写侧只填值。一个类型要么在手写、要么在生成——两边同名即 `E0255`，所以这批迁移
 是**逐类型原子**的：搬一个就删一个手写定义，没有中间态。
 
-看护配置与抑制留痕同样由契约拥有：`load_config` 是看护配置的唯一读面 op（收 `&str` 根与元素
-FQN 清单，返回 `CheckConfig`）；`CheckConfig` / `IgnoreRule`（两键配置与两级锚点条目）与
-`ArchiDriftSuppressedEntry`（被抑制条目的五键）是 `$defs` 生成类型，`drift::config` 与
-`drift::report` 只再导出并补进程内面（`Default`、词表 / arity 校验），MUST NOT 手写同名类型。
+看护配置、抑制留痕与处置层同样由契约拥有：`load_config` 是看护配置的唯一读面 op（收 `&str` 根
+与元素 FQN 清单，返回 `CheckConfig`）；`drift_fix_scope` / `api_fix_scope` 是处置层两张薄壳的
+op 声明（关系名单的名字面要求它们进 `properties`）；`CheckConfig` / `IgnoreRule`（两键配置与
+两级锚点条目）、`ArchiDriftSuppressedEntry`（被抑制条目的五键）、`FixScope`（处置对象九值）与
+`ArchiApiFindingKind`（接口判据十一值）是 `$defs` 生成类型，`drift::config` 与 `drift::report`
+只再导出并补进程内面（`Default`、词表 / arity 校验、`ALL` / `as_str` / `layer`），MUST NOT
+手写同名类型。
 `check` 不在契约 op 里：其入参 `CheckInput<'_>`（借用根 + 取消标志）与 `CheckError` 三值语义
 落在下面「结构位没有生命周期」与「值位没有路径」两条边界之外，行为变化经契约拥有的三类型承载。
 
@@ -261,7 +264,8 @@ FQN 清单，返回 `CheckConfig`）；`CheckConfig` / `IgnoreRule`（两键配�
 的同义反复，留着就是「一个字段两态、其中一态永假」。
 
 另有一份**进程内**的处置层枚举（拓扑四值 / 登记五值 + 两个目标层），它回答「这条判据该改哪个
-对象」，零序列化、零绑定、不进上述任一组报告词汇——把它算进词汇表会让人以为它出线。
+对象」——`FixScope` 的类型本体由契约 `$defs.FixScope` 生成（`FixTarget` 仍手写），两者不进
+任何报告字段、不进绑定产物，也不算上述任一组报告词汇——把它算进词汇表会让人以为它出线。
 
 **反向边界同样成立**：已在出线词汇里的类型（派生 specta 的那些）的字段 / 变体 doc 就是绑定
 文本（`bindings.ts` 的 JSDoc 源）。要保住「零绑定 diff」，判据理由写在不导出的函数 / 模块 doc

@@ -230,12 +230,10 @@
           }
         ],
         "returns": {
-          "outcome": {
-            "$ref": "#/$defs/ModelSpec"
-          },
-          "x-common": {
-            "note": "错误面是 `ModelSpecError`（模型名原文 + 原因）"
-          }
+          "$ref": "#/$defs/ModelSpec"
+        },
+        "throw": {
+          "$ref": "#/$defs/ModelSpecError"
         }
       }
     },
@@ -334,12 +332,10 @@
           }
         ],
         "returns": {
-          "outcome": {
-            "$ref": "#/$defs/ComposedTurn"
-          },
-          "x-common": {
-            "note": "错误面是 String（解析缺失 / 装配失败的引导文案）"
-          }
+          "$ref": "#/$defs/ComposedTurn"
+        },
+        "throw": {
+          "type": "string"
         }
       }
     },
@@ -363,17 +359,15 @@
           }
         ],
         "returns": {
-          "outcome": {
-            "type": "array",
-            "items": {
-              "x-common": {
-                "note": "`SessionToolInfo`（core agent 具名类型：name / description / parameters）"
-              }
+          "type": "array",
+          "items": {
+            "x-common": {
+              "note": "`SessionToolInfo`（core agent 具名类型：name / description / parameters）"
             }
-          },
-          "x-common": {
-            "note": "错误面是 String（未知名 / 装配失败）"
           }
+        },
+        "throw": {
+          "type": "string"
         }
       }
     },
@@ -397,15 +391,8 @@
             }
           }
         ],
-        "returns": {
-          "outcome": {
-            "x-common": {
-              "note": "成功面无返回值（()）"
-            }
-          },
-          "x-common": {
-            "note": "错误面是 String"
-          }
+        "throw": {
+          "type": "string"
         }
       }
     },

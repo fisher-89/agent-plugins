@@ -1571,7 +1571,7 @@ fn 契约同源reexport五处与apiRefMissing描述句() {
         );
     }
 
-    // `apiRefMissing` 描述句：schema ⇄ `drift/report.rs` doc 同文
+    // `apiRefMissing` 描述句：schema ⇄ `lib.i.rs` 生成枚举 doc 同文
     let finding_kind = &defs["ArchiApiFindingKind"]["oneOf"];
     let api_ref_missing = finding_kind
         .as_array()
@@ -1586,10 +1586,9 @@ fn 契约同源reexport五处与apiRefMissing描述句() {
         description.contains("射程含 `properties` 层外部 op 指针且目标类别须 Function"),
         "`apiRefMissing` 描述句含射程句：{description}"
     );
-    let report_source = include_str!("drift/report.rs");
     assert!(
-        report_source.contains(description),
-        "`drift/report.rs` 的 doc 与 schema description 同文：{description}"
+        generated.contains(description),
+        "`lib.i.rs` 的生成枚举 doc 与 schema description 同文：{description}"
     );
 }
 

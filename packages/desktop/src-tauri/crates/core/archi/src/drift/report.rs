@@ -4,8 +4,9 @@
 //! [`super::check`]，报告落盘在 `crates/infra/archi`。
 //!
 //! **词汇封闭且单点**：`status`（五值）、漂移条目 `kind`（**十值**，类型由契约的
-//! `$defs.ArchiDriftKind` 生成、本文件只留 `ALL` / `as_str` 与处置层派生）、**接口判据
-//! `kind`（十一值）** 各持一份 `ALL` 常量——新增变体必须同补 `ALL`（长度即红灯），
+//! `$defs.ArchiDriftKind` 生成）、**接口判据 `kind`（十一值，类型同由契约的
+//! `$defs.ArchiApiFindingKind` 生成）** 各持一份 `ALL` 常量（`ALL` / `as_str` 以同 crate
+//! 的 inherent impl 留在本文件）——新增变体必须同补 `ALL`（长度即红灯），
 //! 语料对拍覆盖全部取值。三组词汇 MUST NOT 复用既有 DTO 词汇（`DiagnosticKind` 结构
 //! 诊断十一类 / `EdgeMark` / `NodeMark` 画布标记）——混用会让「结构错」「漂移违例」两类
 //! 在类型上不可辨。（观察项那一组词汇已退役：`unfulfilledDeclaration` /
@@ -17,7 +18,8 @@
 //! 环境变量 / 命令行 flag 可改档位。
 //!
 //! **处置层也是函数**：[`FixScope`] / [`FixTarget`] 与私有 [`Principle`] / [`tier`] 同
-//! 类——**进程内派生态**，零 `Serialize` / 零 `specta::Type` / 零绑定 / 零报告 JSON 键，
+//! 类——**进程内派生态**：零绑定、零报告 JSON 键（`FixScope` 类型本体已迁契约
+//! `$defs.FixScope`，`FixTarget` 仍手写；两者都不进任何报告字段），
 //! 故「三组封闭词汇」仍是三组。两张薄壳 [`drift_fix_scope`] / [`api_fix_scope`] 回答
 //! 「这条判据该改哪个对象」，[`FixScope::layer`] 是唯一的层派生点；枚举只有两层、零相位
 //! 名（它不回答「哪个相位能改」）。
@@ -29,10 +31,12 @@
 use serde::{Deserialize, Serialize};
 
 use crate::dto::ArchiDiagnostic;
-// 漂移词表与抑制留痕条目已迁进契约（`$defs.ArchiDriftKind` / `$defs.ArchiDriftSuppressedEntry`）：
-// 本模块不再定义类型，只再导出它们（`ArchiDriftKind` 另补进程内面 `ALL` / `as_str`）。
+// 漂移词表、接口判据词表、处置对象与抑制留痕条目已迁进契约（`$defs.ArchiDriftKind` /
+// `$defs.ArchiApiFindingKind` / `$defs.FixScope` / `$defs.ArchiDriftSuppressedEntry`）：
+// 本模块不再定义类型，只再导出它们（三个词表另补进程内面 `ALL` / `as_str`，`FixScope`
+// 另补 `layer`）。
 // `pub use` 让既有 `crate::drift::report::*` 引用面逐字不变。
-pub use crate::{ArchiDriftKind, ArchiDriftSuppressedEntry};
+pub use crate::{ArchiApiFindingKind, ArchiDriftKind, ArchiDriftSuppressedEntry, FixScope};
 
 /// 报告结构版本号（字段演进须递增并走显式兼容说明）。
 ///
@@ -221,39 +225,8 @@ pub fn drift_severity(kind: ArchiDriftKind, element_has_code: bool) -> ApiFindin
     tier(principle, element_has_code)
 }
 
-/// 处置对象（封闭九值，**纯进程内枚举**——零 `Serialize` / 零 `specta::Type` / 零报告键，
-/// 与私有 `Principle` / `tier` 同类）：一条判据「该改哪个对象」。
-///
-/// 它存在的理由是**反馈文本的落点**：旧做法的取段判据是「按报告的桶」（`errors` 非空 ⇒
-/// 拓扑段），于是只含 `pathNotFound`（`warnings[]`、`path` 是登记簿字段）的报告把「改
-/// `path`」指成「回 proposal 补拓扑声明」。本枚举把「写权矩阵的那根轴」与「提示的那根
-/// 轴」钉在同一份对象清单上：九值经 [`FixScope::layer`] 归成两层，矩阵与取段共用它。
-///
-/// **MUST NOT 表达相位**：只有两层、零相位名——能不能改是相位的事，本枚举只回答「改
-/// 哪个对象」。**三个自由文本字段刻意不入**（`desc` / `summary` / `metadata`）：当前零
-/// 判据（无任何 `kind` 因它们产出），塞进来会让读者以为它们能诱发报告条目。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum FixScope {
-    /// 元素是否存在
-    ElementExists,
-    /// 元素 `kind`
-    Kind,
-    /// 元素层级（父 / 子、跨 crate 嵌套）
-    Hierarchy,
-    /// 关系 `from -> to`（拓扑边本身）
-    Relation,
-    /// 关系的 `apis` / `types` 名字集（登记簿字段）
-    RelationApis,
-    /// 元素的 `path` 条目
-    Path,
-    /// 元素的 `entry`
-    Entry,
-    /// 接口定义（`<叶段>.schema.json`，手写真相）
-    Schema,
-    /// 模块文档（`<叶段>.md`）
-    Doc,
-}
-
+/// 处置对象的进程内面（类型本体是 `$defs.FixScope` 的生成枚举，九值封闭；`ALL` /
+/// `as_str` / `layer` 以同 crate 的 inherent impl 留在这里）。
 impl FixScope {
     /// 线格式 camelCase 词（本枚举不进线面，词面只服务人读与对拍）。
     pub fn as_str(self) -> &'static str {
@@ -366,46 +339,8 @@ pub fn api_fix_scope(kind: ArchiApiFindingKind) -> FixScope {
     }
 }
 
-/// 接口判据种类（封闭十一值；线格式 camelCase）。
-///
-/// **本变更两处词汇变化**：`apiSignatureMismatch` 退役（签名归编译器——class 走生成
-/// trait 的 `E0046` / `E0053`，function 走签名见证的 `E0308`；脚本不做归一化比较）；
-/// 新增 `apiRelationMismatch`（关系 `apis` / `types` 的名字必须是目标元素的公共导出，
-/// class 只许进 `apis`）。总数仍十一值。
-///
-/// **与 [`ArchiDriftKind`] 分立**（不并入的两套封闭词汇）：① 事实源不同——
-/// `ArchiDriftKind` 是「模型 relation 图 vs 代码」，本枚举是「契约文件 vs 代码」；
-/// ② 扩展节奏不同——契约判据按迁移进度逐个打开，混装要动既有语料金样与全部 `match`
-/// 臂。档位两者共通：都走 [`tier`] 一处规则。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub enum ArchiApiFindingKind {
-    /// 元素根路径下既无生成物也无实现入口（结构前提失效）
-    ApiEntryMissing,
-    /// 有约定无兑现（声明的 op / 类型在代码里没有）
-    ApiMissing,
-    /// 代码有 `external` 面但契约未声明（完备性判据，恒 `warn`）
-    ApiUndeclared,
-    /// 留白与其反面矛盾（**单形态**：`api = none` 而 `<叶段>.schema.json` 在盘）
-    ApiUnexpected,
-    /// 父 `$defs` 与子元素 `$defs` 类型名交集非空
-    ApiShadowing,
-    /// 跨模块 `$ref` 目标缺失 / 未 declared / 跨 crate / 指向祖先 / 未导出；射程含 `properties` 层外部 op 指针且目标类别须 Function
-    ApiRefMissing,
-    /// 嵌套元素父子分属不同 crate
-    ApiNestedCrossCrate,
-    /// 契约 `### 操作` 声明了构造器（应由生成器产出）
-    ApiConstructorDeclared,
-    /// 关系 `apis` / `types` 的名字不在目标元素接口协议的公共导出面（`properties` 键）
-    ApiRelationMismatch,
-    /// 文档未就位（单成因）：派生的 `<archi_models_dir>/<分层目录…>/<叶段>.md` 不在盘，
-    /// **与 `api` 状态、`doc` 字段都无关**
-    DocMissing,
-    /// 接口定义未就位：`api = declared` 而派生的 `<叶段>.schema.json` 不在盘（P4，恒
-    /// `warn`——「留白」= 空 schema 在盘，不是文件缺）
-    SchemaMissing,
-}
-
+/// 接口判据词表的进程内面（类型本体是 `$defs.ArchiApiFindingKind` 的生成枚举，十一值
+/// 封闭、线格式 camelCase；`ALL` / `as_str` 以同 crate 的 inherent impl 留在这里）。
 impl ArchiApiFindingKind {
     /// 线格式 camelCase 词。
     pub fn as_str(self) -> &'static str {

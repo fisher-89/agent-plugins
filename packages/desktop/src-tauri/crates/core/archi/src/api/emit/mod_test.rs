@@ -1738,9 +1738,10 @@ fn 判据词汇词表外值即Err且零静默兜底() {
         !preceding.contains("Deserialize"),
         "`ApiFindingSeverity` MUST NOT 派发反序列化面（纯进程内档位）：{preceding}"
     );
+    let generated = include_str!("../../lib.i.rs");
     assert!(
-        report.contains("pub enum ArchiApiFindingKind {") && report.contains("Deserialize"),
-        "判据种类仍是 serde 封闭枚举（词表外值即 Err 的依据）"
+        generated.contains("pub enum ArchiApiFindingKind {") && generated.contains("Deserialize"),
+        "判据种类仍是 serde 封闭枚举（词表外值即 Err 的依据；类型本体由契约生成）"
     );
 }
 

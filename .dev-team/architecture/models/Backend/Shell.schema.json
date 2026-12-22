@@ -710,15 +710,8 @@
     "export_bindings": {
       "x-function": {
         "description": "幂等导出两份产物到 `packages/desktop/src/types/generated/`：`bindings.ts`（唯一类型源）与 `bindings.zod.ts`（纯 zod schema，运行期校验用）。同一个 builder 连做两次 export（类型产物在前、schema 产物在后），输出确定性（无时间戳 / 无机器路径嵌入），同输入连续两次导出零 diff。失败面：目录创建 / 导出失败 → `Err(String)`。",
-        "returns": {
-          "outcome": {
-            "x-common": {
-              "note": "成功值为空（`()`）：契约词汇没有 unit 位"
-            }
-          },
-          "x-common": {
-            "note": "错误面：`String`（Tauri reject）"
-          }
+        "throw": {
+          "type": "string"
         }
       }
     },
@@ -736,17 +729,15 @@
           }
         ],
         "returns": {
-          "outcome": {
-            "type": "array",
-            "items": {
-              "x-common": {
-                "note": "跨 crate 类型 `store::AgentProviderRecord`"
-              }
+          "type": "array",
+          "items": {
+            "x-common": {
+              "note": "跨 crate 类型 `store::AgentProviderRecord`"
             }
-          },
-          "x-common": {
-            "note": "错误面：`String`（Tauri reject）"
           }
+        },
+        "throw": {
+          "type": "string"
         }
       }
     },
@@ -817,14 +808,12 @@
           }
         ],
         "returns": {
-          "outcome": {
-            "x-common": {
-              "note": "跨 crate 类型 `store::AgentProviderRecord`"
-            }
-          },
           "x-common": {
-            "note": "错误面：`String`（Tauri reject）"
+            "note": "跨 crate 类型 `store::AgentProviderRecord`"
           }
+        },
+        "throw": {
+          "type": "string"
         }
       }
     },
@@ -848,12 +837,10 @@
           }
         ],
         "returns": {
-          "outcome": {
-            "type": "boolean"
-          },
-          "x-common": {
-            "note": "错误面：`String`（Tauri reject）"
-          }
+          "type": "boolean"
+        },
+        "throw": {
+          "type": "string"
         }
       }
     },
@@ -861,14 +848,12 @@
       "x-function": {
         "description": "模型目录（静态建议表）：零参数、零 IO、零状态薄包装（`Result` 仅为与同轨模板一致，恒 `Ok`）。目录不参与保存期校验、不参与运行期解析——只为「这家协议有哪些常用模型 / 可填哪些 effort 建议值」提供参考面。",
         "returns": {
-          "outcome": {
-            "x-common": {
-              "note": "跨 crate 类型 `agent_runtime::ModelCatalog`（静态建议表）"
-            }
-          },
           "x-common": {
-            "note": "错误面：`String`（Tauri reject）"
+            "note": "跨 crate 类型 `agent_runtime::ModelCatalog`（静态建议表）"
           }
+        },
+        "throw": {
+          "type": "string"
         }
       }
     },
@@ -886,17 +871,15 @@
           }
         ],
         "returns": {
-          "outcome": {
-            "type": "array",
-            "items": {
-              "x-common": {
-                "note": "跨 crate 类型 `store::AgentInstanceRecord`"
-              }
+          "type": "array",
+          "items": {
+            "x-common": {
+              "note": "跨 crate 类型 `store::AgentInstanceRecord`"
             }
-          },
-          "x-common": {
-            "note": "错误面：`String`（Tauri reject）"
           }
+        },
+        "throw": {
+          "type": "string"
         }
       }
     },
@@ -954,14 +937,12 @@
           }
         ],
         "returns": {
-          "outcome": {
-            "x-common": {
-              "note": "跨 crate 类型 `store::AgentInstanceRecord`"
-            }
-          },
           "x-common": {
-            "note": "错误面：`String`（Tauri reject）"
+            "note": "跨 crate 类型 `store::AgentInstanceRecord`"
           }
+        },
+        "throw": {
+          "type": "string"
         }
       }
     },
@@ -985,12 +966,10 @@
           }
         ],
         "returns": {
-          "outcome": {
-            "type": "boolean"
-          },
-          "x-common": {
-            "note": "错误面：`String`（Tauri reject）"
-          }
+          "type": "boolean"
+        },
+        "throw": {
+          "type": "string"
         }
       }
     },
@@ -1014,19 +993,17 @@
           }
         ],
         "returns": {
-          "outcome": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "x-common": {
-            "note": "错误面：`String`（Tauri reject）"
-          }
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "throw": {
+          "type": "string"
         }
       }
     },
@@ -1055,15 +1032,8 @@
             }
           }
         ],
-        "returns": {
-          "outcome": {
-            "x-common": {
-              "note": "成功值为空（`()`）：契约词汇没有 unit 位"
-            }
-          },
-          "x-common": {
-            "note": "错误面：`String`（Tauri reject）"
-          }
+        "throw": {
+          "type": "string"
         }
       }
     },
@@ -1079,14 +1049,12 @@
           }
         ],
         "returns": {
-          "outcome": {
-            "x-common": {
-              "note": "跨 crate 类型 `archi::dto::ArchiGraph`"
-            }
-          },
           "x-common": {
-            "note": "错误面：`String`（Tauri reject）"
+            "note": "跨 crate 类型 `archi::dto::ArchiGraph`"
           }
+        },
+        "throw": {
+          "type": "string"
         },
         "async": true
       }
@@ -1109,14 +1077,12 @@
           }
         ],
         "returns": {
-          "outcome": {
-            "x-common": {
-              "note": "跨 crate 类型 `archi::dto::ArchiModulePage`"
-            }
-          },
           "x-common": {
-            "note": "错误面：`String`（Tauri reject）"
+            "note": "跨 crate 类型 `archi::dto::ArchiModulePage`"
           }
+        },
+        "throw": {
+          "type": "string"
         }
       }
     },
@@ -1146,21 +1112,19 @@
           }
         ],
         "returns": {
-          "outcome": {
-            "anyOf": [
-              {
-                "x-common": {
-                  "note": "跨 crate 类型 `archi::dto::ArchiChangeSummary`"
-                }
-              },
-              {
-                "type": "null"
+          "anyOf": [
+            {
+              "x-common": {
+                "note": "跨 crate 类型 `archi::dto::ArchiChangeSummary`"
               }
-            ]
-          },
-          "x-common": {
-            "note": "错误面：`String`（Tauri reject）"
-          }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "throw": {
+          "type": "string"
         },
         "async": true
       }
@@ -1177,14 +1141,12 @@
           }
         ],
         "returns": {
-          "outcome": {
-            "x-common": {
-              "note": "跨 crate 类型 `archi::drift::ArchiDriftReport`"
-            }
-          },
           "x-common": {
-            "note": "错误面：`String`（Tauri reject）"
+            "note": "跨 crate 类型 `archi::drift::ArchiDriftReport`"
           }
+        },
+        "throw": {
+          "type": "string"
         },
         "async": true
       }
@@ -1201,14 +1163,12 @@
           }
         ],
         "returns": {
-          "outcome": {
-            "x-common": {
-              "note": "跨 crate 类型 `archi::dto::ArchiFileTree`"
-            }
-          },
           "x-common": {
-            "note": "错误面：`String`（Tauri reject）"
+            "note": "跨 crate 类型 `archi::dto::ArchiFileTree`"
           }
+        },
+        "throw": {
+          "type": "string"
         },
         "async": true
       }
@@ -1225,14 +1185,12 @@
           }
         ],
         "returns": {
-          "outcome": {
-            "x-common": {
-              "note": "跨 crate 类型 `archi::dto::ArchiApiCheck`"
-            }
-          },
           "x-common": {
-            "note": "错误面：`String`（Tauri reject）"
+            "note": "跨 crate 类型 `archi::dto::ArchiApiCheck`"
           }
+        },
+        "throw": {
+          "type": "string"
         },
         "async": true
       }
@@ -1249,14 +1207,12 @@
           }
         ],
         "returns": {
-          "outcome": {
-            "x-common": {
-              "note": "跨 crate 类型 `archi::dto::ArchiApiWriteOutcome`"
-            }
-          },
           "x-common": {
-            "note": "错误面：`String`（Tauri reject）"
+            "note": "跨 crate 类型 `archi::dto::ArchiApiWriteOutcome`"
           }
+        },
+        "throw": {
+          "type": "string"
         }
       }
     },
@@ -1300,14 +1256,12 @@
           }
         ],
         "returns": {
-          "outcome": {
-            "x-common": {
-              "note": "跨 crate 类型 `orchestration::state::ChangeRunSummary`"
-            }
-          },
           "x-common": {
-            "note": "错误面：`String`（Tauri reject）"
+            "note": "跨 crate 类型 `orchestration::state::ChangeRunSummary`"
           }
+        },
+        "throw": {
+          "type": "string"
         },
         "async": true
       }
@@ -1337,15 +1291,8 @@
             }
           }
         ],
-        "returns": {
-          "outcome": {
-            "x-common": {
-              "note": "成功值为空（`()`）：契约词汇没有 unit 位"
-            }
-          },
-          "x-common": {
-            "note": "错误面：`String`（Tauri reject）"
-          }
+        "throw": {
+          "type": "string"
         }
       }
     },
@@ -1380,15 +1327,8 @@
             }
           }
         ],
-        "returns": {
-          "outcome": {
-            "x-common": {
-              "note": "成功值为空（`()`）：契约词汇没有 unit 位"
-            }
-          },
-          "x-common": {
-            "note": "错误面：`String`（Tauri reject）"
-          }
+        "throw": {
+          "type": "string"
         }
       }
     },
@@ -1429,15 +1369,8 @@
             }
           }
         ],
-        "returns": {
-          "outcome": {
-            "x-common": {
-              "note": "成功值为空（`()`）：契约词汇没有 unit 位"
-            }
-          },
-          "x-common": {
-            "note": "错误面：`String`（Tauri reject）"
-          }
+        "throw": {
+          "type": "string"
         }
       }
     },
@@ -1474,15 +1407,8 @@
             }
           }
         ],
-        "returns": {
-          "outcome": {
-            "x-common": {
-              "note": "成功值为空（`()`）：契约词汇没有 unit 位"
-            }
-          },
-          "x-common": {
-            "note": "错误面：`String`（Tauri reject）"
-          }
+        "throw": {
+          "type": "string"
         }
       }
     },
@@ -1547,19 +1473,17 @@
           }
         ],
         "returns": {
-          "outcome": {
-            "anyOf": [
-              {
-                "$ref": "#/$defs/ChangeDetailUnified"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "x-common": {
-            "note": "错误面：`String`（Tauri reject）"
-          }
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ChangeDetailUnified"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "throw": {
+          "type": "string"
         },
         "async": true
       }
@@ -1780,21 +1704,19 @@
           }
         ],
         "returns": {
-          "outcome": {
-            "anyOf": [
-              {
-                "x-common": {
-                  "note": "跨 crate 类型 `checks_runtime::report_view::ChangeTestReport`"
-                }
-              },
-              {
-                "type": "null"
+          "anyOf": [
+            {
+              "x-common": {
+                "note": "跨 crate 类型 `checks_runtime::report_view::ChangeTestReport`"
               }
-            ]
-          },
-          "x-common": {
-            "note": "错误面：`String`（Tauri reject）"
-          }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "throw": {
+          "type": "string"
         },
         "async": true
       }
@@ -1845,14 +1767,12 @@
           }
         ],
         "returns": {
-          "outcome": {
-            "x-common": {
-              "note": "跨 crate 类型 `workflow::write::CreateOutcome`"
-            }
-          },
           "x-common": {
-            "note": "错误面：`String`（Tauri reject）"
+            "note": "跨 crate 类型 `workflow::write::CreateOutcome`"
           }
+        },
+        "throw": {
+          "type": "string"
         },
         "async": true
       }
@@ -1883,14 +1803,12 @@
           }
         ],
         "returns": {
-          "outcome": {
-            "x-common": {
-              "note": "跨 crate 类型 `workflow::write::ArchiveOutcome`"
-            }
-          },
           "x-common": {
-            "note": "错误面：`String`（Tauri reject）"
+            "note": "跨 crate 类型 `workflow::write::ArchiveOutcome`"
           }
+        },
+        "throw": {
+          "type": "string"
         },
         "async": true
       }
@@ -1927,14 +1845,12 @@
           }
         ],
         "returns": {
-          "outcome": {
-            "x-common": {
-              "note": "跨 crate 类型 `workflow::write::DeleteOutcome`"
-            }
-          },
           "x-common": {
-            "note": "错误面：`String`（Tauri reject）"
+            "note": "跨 crate 类型 `workflow::write::DeleteOutcome`"
           }
+        },
+        "throw": {
+          "type": "string"
         },
         "async": true
       }
@@ -1951,12 +1867,10 @@
           }
         ],
         "returns": {
-          "outcome": {
-            "$ref": "#/$defs/WorkspaceConfigReport"
-          },
-          "x-common": {
-            "note": "错误面：`String`（Tauri reject）"
-          }
+          "$ref": "#/$defs/WorkspaceConfigReport"
+        },
+        "throw": {
+          "type": "string"
         }
       }
     },
@@ -1980,12 +1894,10 @@
           }
         ],
         "returns": {
-          "outcome": {
-            "$ref": "#/$defs/WorkspaceConfigReport"
-          },
-          "x-common": {
-            "note": "错误面：`String`（Tauri reject）"
-          }
+          "$ref": "#/$defs/WorkspaceConfigReport"
+        },
+        "throw": {
+          "type": "string"
         }
       }
     },
@@ -2017,17 +1929,15 @@
           }
         ],
         "returns": {
-          "outcome": {
-            "type": "array",
-            "items": {
-              "x-common": {
-                "note": "跨 crate 类型 `store::ModelInfo`"
-              }
+          "type": "array",
+          "items": {
+            "x-common": {
+              "note": "跨 crate 类型 `store::ModelInfo`"
             }
-          },
-          "x-common": {
-            "note": "错误面：`String`（Tauri reject）"
           }
+        },
+        "throw": {
+          "type": "string"
         },
         "async": true
       }
@@ -2078,14 +1988,12 @@
           }
         ],
         "returns": {
-          "outcome": {
-            "x-common": {
-              "note": "跨 crate 类型 `store::RecordsPage`"
-            }
-          },
           "x-common": {
-            "note": "错误面：`String`（Tauri reject）"
+            "note": "跨 crate 类型 `store::RecordsPage`"
           }
+        },
+        "throw": {
+          "type": "string"
         },
         "async": true
       }
@@ -2197,14 +2105,12 @@
           }
         ],
         "returns": {
-          "outcome": {
-            "x-common": {
-              "note": "跨 crate 类型 `agent::TurnSummary`"
-            }
-          },
           "x-common": {
-            "note": "错误面：`String`（Tauri reject）"
+            "note": "跨 crate 类型 `agent::TurnSummary`"
           }
+        },
+        "throw": {
+          "type": "string"
         },
         "async": true
       }
@@ -2234,15 +2140,8 @@
             }
           }
         ],
-        "returns": {
-          "outcome": {
-            "x-common": {
-              "note": "成功值为空（`()`）：契约词汇没有 unit 位"
-            }
-          },
-          "x-common": {
-            "note": "错误面：`String`（Tauri reject）"
-          }
+        "throw": {
+          "type": "string"
         }
       }
     },
@@ -2277,15 +2176,8 @@
             }
           }
         ],
-        "returns": {
-          "outcome": {
-            "x-common": {
-              "note": "成功值为空（`()`）：契约词汇没有 unit 位"
-            }
-          },
-          "x-common": {
-            "note": "错误面：`String`（Tauri reject）"
-          }
+        "throw": {
+          "type": "string"
         }
       }
     },
@@ -2328,15 +2220,8 @@
             }
           }
         ],
-        "returns": {
-          "outcome": {
-            "x-common": {
-              "note": "成功值为空（`()`）：契约词汇没有 unit 位"
-            }
-          },
-          "x-common": {
-            "note": "错误面：`String`（Tauri reject）"
-          }
+        "throw": {
+          "type": "string"
         },
         "async": true
       }
@@ -2380,15 +2265,8 @@
             }
           }
         ],
-        "returns": {
-          "outcome": {
-            "x-common": {
-              "note": "成功值为空（`()`）：契约词汇没有 unit 位"
-            }
-          },
-          "x-common": {
-            "note": "错误面：`String`（Tauri reject）"
-          }
+        "throw": {
+          "type": "string"
         },
         "async": true
       }
@@ -2451,14 +2329,12 @@
           }
         ],
         "returns": {
-          "outcome": {
-            "x-common": {
-              "note": "跨 crate 类型 `agent::SessionPage`"
-            }
-          },
           "x-common": {
-            "note": "错误面：`String`（Tauri reject）"
+            "note": "跨 crate 类型 `agent::SessionPage`"
           }
+        },
+        "throw": {
+          "type": "string"
         },
         "async": true
       }
@@ -2489,17 +2365,15 @@
           }
         ],
         "returns": {
-          "outcome": {
-            "type": "array",
-            "items": {
-              "x-common": {
-                "note": "跨 crate 类型 `agent::AgentEvent`"
-              }
+          "type": "array",
+          "items": {
+            "x-common": {
+              "note": "跨 crate 类型 `agent::AgentEvent`"
             }
-          },
-          "x-common": {
-            "note": "错误面：`String`（Tauri reject）"
           }
+        },
+        "throw": {
+          "type": "string"
         },
         "async": true
       }
@@ -2530,21 +2404,19 @@
           }
         ],
         "returns": {
-          "outcome": {
-            "anyOf": [
-              {
-                "x-common": {
-                  "note": "跨 crate 类型 `agent::SessionSummary`"
-                }
-              },
-              {
-                "type": "null"
+          "anyOf": [
+            {
+              "x-common": {
+                "note": "跨 crate 类型 `agent::SessionSummary`"
               }
-            ]
-          },
-          "x-common": {
-            "note": "错误面：`String`（Tauri reject）"
-          }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "throw": {
+          "type": "string"
         },
         "async": true
       }
@@ -2575,17 +2447,15 @@
           }
         ],
         "returns": {
-          "outcome": {
-            "type": "array",
-            "items": {
-              "x-common": {
-                "note": "跨 crate 类型 `agent::SessionToolInfo`"
-              }
+          "type": "array",
+          "items": {
+            "x-common": {
+              "note": "跨 crate 类型 `agent::SessionToolInfo`"
             }
-          },
-          "x-common": {
-            "note": "错误面：`String`（Tauri reject）"
           }
+        },
+        "throw": {
+          "type": "string"
         },
         "async": true
       }
@@ -2628,14 +2498,12 @@
           }
         ],
         "returns": {
-          "outcome": {
-            "x-common": {
-              "note": "跨 crate 类型 `agent::SessionPage`"
-            }
-          },
           "x-common": {
-            "note": "错误面：`String`（Tauri reject）"
+            "note": "跨 crate 类型 `agent::SessionPage`"
           }
+        },
+        "throw": {
+          "type": "string"
         },
         "async": true
       }
@@ -2672,14 +2540,12 @@
           }
         ],
         "returns": {
-          "outcome": {
-            "x-common": {
-              "note": "跨 crate 类型 `agent::SessionPage`"
-            }
-          },
           "x-common": {
-            "note": "错误面：`String`（Tauri reject）"
+            "note": "跨 crate 类型 `agent::SessionPage`"
           }
+        },
+        "throw": {
+          "type": "string"
         },
         "async": true
       }
@@ -2716,14 +2582,12 @@
           }
         ],
         "returns": {
-          "outcome": {
-            "x-common": {
-              "note": "跨 crate 类型 `agent::SessionPage`"
-            }
-          },
           "x-common": {
-            "note": "错误面：`String`（Tauri reject）"
+            "note": "跨 crate 类型 `agent::SessionPage`"
           }
+        },
+        "throw": {
+          "type": "string"
         },
         "async": true
       }
@@ -2748,17 +2612,15 @@
           }
         ],
         "returns": {
-          "outcome": {
-            "type": "array",
-            "items": {
-              "x-common": {
-                "note": "跨 crate 类型 `workflow::queries::ExploreScanEntry`"
-              }
+          "type": "array",
+          "items": {
+            "x-common": {
+              "note": "跨 crate 类型 `workflow::queries::ExploreScanEntry`"
             }
-          },
-          "x-common": {
-            "note": "错误面：`String`（Tauri reject）"
           }
+        },
+        "throw": {
+          "type": "string"
         },
         "async": true
       }
@@ -2812,17 +2674,15 @@
           }
         ],
         "returns": {
-          "outcome": {
-            "type": "array",
-            "items": {
-              "x-common": {
-                "note": "跨 crate 类型 `store::ExploreRecord`"
-              }
+          "type": "array",
+          "items": {
+            "x-common": {
+              "note": "跨 crate 类型 `store::ExploreRecord`"
             }
-          },
-          "x-common": {
-            "note": "错误面：`String`（Tauri reject）"
           }
+        },
+        "throw": {
+          "type": "string"
         },
         "async": true
       }
@@ -2860,14 +2720,12 @@
           }
         ],
         "returns": {
-          "outcome": {
-            "x-common": {
-              "note": "跨 crate 类型 `store::ExploreRecord`"
-            }
-          },
           "x-common": {
-            "note": "错误面：`String`（Tauri reject）"
+            "note": "跨 crate 类型 `store::ExploreRecord`"
           }
+        },
+        "throw": {
+          "type": "string"
         },
         "async": true
       }
@@ -2904,14 +2762,12 @@
           }
         ],
         "returns": {
-          "outcome": {
-            "x-common": {
-              "note": "跨 crate 类型 `store::ExploreRecord`"
-            }
-          },
           "x-common": {
-            "note": "错误面：`String`（Tauri reject）"
+            "note": "跨 crate 类型 `store::ExploreRecord`"
           }
+        },
+        "throw": {
+          "type": "string"
         },
         "async": true
       }
@@ -2942,12 +2798,10 @@
           }
         ],
         "returns": {
-          "outcome": {
-            "type": "boolean"
-          },
-          "x-common": {
-            "note": "错误面：`String`（Tauri reject）"
-          }
+          "type": "boolean"
+        },
+        "throw": {
+          "type": "string"
         },
         "async": true
       }
@@ -2984,14 +2838,12 @@
           }
         ],
         "returns": {
-          "outcome": {
-            "x-common": {
-              "note": "跨 crate 类型 `store::ExploreRecord`"
-            }
-          },
           "x-common": {
-            "note": "错误面：`String`（Tauri reject）"
+            "note": "跨 crate 类型 `store::ExploreRecord`"
           }
+        },
+        "throw": {
+          "type": "string"
         },
         "async": true
       }
@@ -3028,14 +2880,12 @@
           }
         ],
         "returns": {
-          "outcome": {
-            "x-common": {
-              "note": "跨 crate 类型 `store::ExploreRecord`"
-            }
-          },
           "x-common": {
-            "note": "错误面：`String`（Tauri reject）"
+            "note": "跨 crate 类型 `store::ExploreRecord`"
           }
+        },
+        "throw": {
+          "type": "string"
         },
         "async": true
       }
@@ -3066,14 +2916,12 @@
           }
         ],
         "returns": {
-          "outcome": {
-            "x-common": {
-              "note": "跨 crate 类型 `store::ExploreRecord`"
-            }
-          },
           "x-common": {
-            "note": "错误面：`String`（Tauri reject）"
+            "note": "跨 crate 类型 `store::ExploreRecord`"
           }
+        },
+        "throw": {
+          "type": "string"
         },
         "async": true
       }
@@ -3118,14 +2966,12 @@
           }
         ],
         "returns": {
-          "outcome": {
-            "x-common": {
-              "note": "跨 crate 类型 `workflow::write::PromoteOutcome`"
-            }
-          },
           "x-common": {
-            "note": "错误面：`String`（Tauri reject）"
+            "note": "跨 crate 类型 `workflow::write::PromoteOutcome`"
           }
+        },
+        "throw": {
+          "type": "string"
         },
         "async": true
       }
@@ -3168,19 +3014,17 @@
           }
         ],
         "returns": {
-          "outcome": {
-            "anyOf": [
-              {
-                "$ref": "#/$defs/FileSlice"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "x-common": {
-            "note": "错误面：`String`（Tauri reject）"
-          }
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileSlice"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "throw": {
+          "type": "string"
         }
       }
     },
@@ -3206,12 +3050,10 @@
           }
         ],
         "returns": {
-          "outcome": {
-            "type": "integer"
-          },
-          "x-common": {
-            "note": "错误面：`String`（Tauri reject）"
-          }
+          "type": "integer"
+        },
+        "throw": {
+          "type": "string"
         }
       }
     },
@@ -3241,14 +3083,12 @@
           }
         ],
         "returns": {
-          "outcome": {
-            "x-common": {
-              "note": "跨 crate 类型 `notification::NotificationPage`"
-            }
-          },
           "x-common": {
-            "note": "错误面：`String`（Tauri reject）"
+            "note": "跨 crate 类型 `notification::NotificationPage`"
           }
+        },
+        "throw": {
+          "type": "string"
         }
       }
     },
@@ -3275,12 +3115,10 @@
           }
         ],
         "returns": {
-          "outcome": {
-            "type": "integer"
-          },
-          "x-common": {
-            "note": "错误面：`String`（Tauri reject）"
-          }
+          "type": "integer"
+        },
+        "throw": {
+          "type": "string"
         }
       }
     },
@@ -3298,12 +3136,10 @@
           }
         ],
         "returns": {
-          "outcome": {
-            "type": "integer"
-          },
-          "x-common": {
-            "note": "错误面：`String`（Tauri reject）"
-          }
+          "type": "integer"
+        },
+        "throw": {
+          "type": "string"
         }
       }
     },
@@ -3328,15 +3164,8 @@
             }
           }
         ],
-        "returns": {
-          "outcome": {
-            "x-common": {
-              "note": "成功值为空（`()`）：契约词汇没有 unit 位"
-            }
-          },
-          "x-common": {
-            "note": "错误面：`String`（Tauri reject）"
-          }
+        "throw": {
+          "type": "string"
         }
       }
     },
@@ -3358,12 +3187,10 @@
           }
         ],
         "returns": {
-          "outcome": {
-            "$ref": "#/$defs/CodeStatsReport"
-          },
-          "x-common": {
-            "note": "错误面：`String`（Tauri reject）"
-          }
+          "$ref": "#/$defs/CodeStatsReport"
+        },
+        "throw": {
+          "type": "string"
         }
       }
     },
@@ -3389,19 +3216,17 @@
           }
         ],
         "returns": {
-          "outcome": {
-            "anyOf": [
-              {
-                "$ref": "#/$defs/UpdateInfo"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "x-common": {
-            "note": "错误面：`String`（Tauri reject）"
-          }
+          "anyOf": [
+            {
+              "$ref": "#/$defs/UpdateInfo"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "throw": {
+          "type": "string"
         },
         "async": true
       }
@@ -3427,15 +3252,8 @@
             }
           }
         ],
-        "returns": {
-          "outcome": {
-            "x-common": {
-              "note": "成功值为空（`()`）：契约词汇没有 unit 位"
-            }
-          },
-          "x-common": {
-            "note": "错误面：`String`（Tauri reject）"
-          }
+        "throw": {
+          "type": "string"
         },
         "async": true
       }
@@ -3453,15 +3271,8 @@
             }
           }
         ],
-        "returns": {
-          "outcome": {
-            "x-common": {
-              "note": "成功值为空（`()`）：契约词汇没有 unit 位"
-            }
-          },
-          "x-common": {
-            "note": "错误面：`String`（Tauri reject）"
-          }
+        "throw": {
+          "type": "string"
         },
         "async": true
       }
@@ -3494,12 +3305,10 @@
           }
         ],
         "returns": {
-          "outcome": {
-            "type": "integer"
-          },
-          "x-common": {
-            "note": "错误面：`String`（Tauri reject）"
-          }
+          "type": "integer"
+        },
+        "throw": {
+          "type": "string"
         }
       }
     },
@@ -3523,12 +3332,10 @@
           }
         ],
         "returns": {
-          "outcome": {
-            "type": "boolean"
-          },
-          "x-common": {
-            "note": "错误面：`String`（Tauri reject）"
-          }
+          "type": "boolean"
+        },
+        "throw": {
+          "type": "string"
         }
       }
     },
@@ -3546,17 +3353,15 @@
           }
         ],
         "returns": {
-          "outcome": {
-            "type": "array",
-            "items": {
-              "x-common": {
-                "note": "跨 crate 类型 `store::WorkspaceRecord`"
-              }
+          "type": "array",
+          "items": {
+            "x-common": {
+              "note": "跨 crate 类型 `store::WorkspaceRecord`"
             }
-          },
-          "x-common": {
-            "note": "错误面：`String`（Tauri reject）"
           }
+        },
+        "throw": {
+          "type": "string"
         }
       }
     },
@@ -3580,14 +3385,12 @@
           }
         ],
         "returns": {
-          "outcome": {
-            "x-common": {
-              "note": "跨 crate 类型 `store::WorkspaceRecord`"
-            }
-          },
           "x-common": {
-            "note": "错误面：`String`（Tauri reject）"
+            "note": "跨 crate 类型 `store::WorkspaceRecord`"
           }
+        },
+        "throw": {
+          "type": "string"
         },
         "async": true
       }
@@ -3612,12 +3415,10 @@
           }
         ],
         "returns": {
-          "outcome": {
-            "type": "boolean"
-          },
-          "x-common": {
-            "note": "错误面：`String`（Tauri reject）"
-          }
+          "type": "boolean"
+        },
+        "throw": {
+          "type": "string"
         }
       }
     },

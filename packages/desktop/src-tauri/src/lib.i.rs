@@ -1,4 +1,4 @@
-// 生成于 archi-api 0.1.0 · common.json@sha256:1f8f0ec14abb —— 勿手改
+// 生成于 archi-api 0.1.0 · common.json@sha256:ca3d163bab05 —— 勿手改
 // 实现文件用 `#[path = "<入口主干>.i.rs"] mod api_gen; pub(crate) use api_gen::{...};` 引入类型
 // class 手写 `impl <C>Protocol for <C>`，function 手写 `pub fn <f>`（成员与签名由编译器检查）
 
@@ -331,7 +331,7 @@ pub struct Summary {
 }
 
 // 函数类型别名：消费方需要函数的类型面时 import 本别名（值仍手写 `pub fn`）
-pub type ExportBindings = fn() -> Result<serde_json::Value, String>;
+pub type ExportBindings = fn() -> Result<(), String>;
 pub type ListAgentProviders = fn(serde_json::Value) -> Result<Vec<serde_json::Value>, String>;
 pub type SaveAgentProvider = fn(serde_json::Value, Option<i64>, &str, serde_json::Value, &str, &str, serde_json::Value, AgentProviderTuning) -> Result<serde_json::Value, String>;
 pub type DeleteAgentProvider = fn(serde_json::Value, i64) -> Result<bool, String>;
@@ -340,7 +340,7 @@ pub type ListAgentInstances = fn(serde_json::Value) -> Result<Vec<serde_json::Va
 pub type SaveAgentInstance = fn(serde_json::Value, Option<i64>, &str, serde_json::Value, Option<i64>) -> Result<serde_json::Value, String>;
 pub type DeleteAgentInstance = fn(serde_json::Value, i64) -> Result<bool, String>;
 pub type GetDefaultAgentInstance = fn(serde_json::Value, &str) -> Result<Option<i64>, String>;
-pub type SetDefaultAgentInstance = fn(serde_json::Value, &str, i64) -> Result<serde_json::Value, String>;
+pub type SetDefaultAgentInstance = fn(serde_json::Value, &str, i64) -> Result<(), String>;
 pub type ArchiGraph = fn(&str) -> Result<serde_json::Value, String>;
 pub type ArchiModule = fn(&str, &str) -> Result<serde_json::Value, String>;
 pub type ArchiChangeSummary = fn(serde_json::Value, &str, &str) -> Result<Option<serde_json::Value>, String>;
@@ -349,10 +349,10 @@ pub type ArchiFileTree = fn(&str) -> Result<serde_json::Value, String>;
 pub type ArchiApiCheck = fn(&str) -> Result<serde_json::Value, String>;
 pub type ArchiApiGenerate = fn(&str) -> Result<serde_json::Value, String>;
 pub type ChangeFlowStart = fn(serde_json::Value, serde_json::Value, &str, &str, bool) -> Result<serde_json::Value, String>;
-pub type ChangeFlowStop = fn(serde_json::Value, &str, &str) -> Result<serde_json::Value, String>;
-pub type ChangeFlowAnswer = fn(serde_json::Value, &str, &str, &str) -> Result<serde_json::Value, String>;
-pub type ChangeFlowConfirm = fn(serde_json::Value, &str, &str, bool, bool) -> Result<serde_json::Value, String>;
-pub type ChangeFlowWatch = fn(serde_json::Value, serde_json::Value, &str, &str) -> Result<serde_json::Value, String>;
+pub type ChangeFlowStop = fn(serde_json::Value, &str, &str) -> Result<(), String>;
+pub type ChangeFlowAnswer = fn(serde_json::Value, &str, &str, &str) -> Result<(), String>;
+pub type ChangeFlowConfirm = fn(serde_json::Value, &str, &str, bool, bool) -> Result<(), String>;
+pub type ChangeFlowWatch = fn(serde_json::Value, serde_json::Value, &str, &str) -> Result<(), String>;
 pub type ListChanges = fn(serde_json::Value, &str) -> serde_json::Value;
 pub type GetChangeDetail = fn(serde_json::Value, serde_json::Value, &str, &str) -> Result<Option<ChangeDetailUnified>, String>;
 pub type ReadArtifact = fn(serde_json::Value, &str, &str, &str, &str) -> Option<serde_json::Value>;
@@ -368,10 +368,10 @@ pub type WorkspaceConfigApply = fn(&str, serde_json::Value) -> Result<WorkspaceC
 pub type DbModels = fn(serde_json::Value, serde_json::Value, &str) -> Result<Vec<serde_json::Value>, String>;
 pub type DbRecords = fn(serde_json::Value, serde_json::Value, &str, &str, i64, i64) -> Result<serde_json::Value, String>;
 pub type AgentStart = fn(serde_json::Value, serde_json::Value, &str, &str, serde_json::Value, Option<&str>, Option<&str>, Option<&str>, Option<i64>, Option<&str>) -> Result<serde_json::Value, String>;
-pub type AgentStop = fn(serde_json::Value, &str, &str) -> Result<serde_json::Value, String>;
-pub type AgentAnswer = fn(serde_json::Value, &str, &str, &str) -> Result<serde_json::Value, String>;
-pub type AgentSteer = fn(serde_json::Value, serde_json::Value, &str, &str, &str) -> Result<serde_json::Value, String>;
-pub type AgentSessionWatch = fn(serde_json::Value, serde_json::Value, &str, &str, i64) -> Result<serde_json::Value, String>;
+pub type AgentStop = fn(serde_json::Value, &str, &str) -> Result<(), String>;
+pub type AgentAnswer = fn(serde_json::Value, &str, &str, &str) -> Result<(), String>;
+pub type AgentSteer = fn(serde_json::Value, serde_json::Value, &str, &str, &str) -> Result<(), String>;
+pub type AgentSessionWatch = fn(serde_json::Value, serde_json::Value, &str, &str, i64) -> Result<(), String>;
 pub type AgentSessions = fn(serde_json::Value, &str, Option<&str>, Option<&str>, i64, i64) -> Result<serde_json::Value, String>;
 pub type AgentSessionTranscript = fn(serde_json::Value, &str, &str) -> Result<Vec<serde_json::Value>, String>;
 pub type SessionDetail = fn(serde_json::Value, &str, &str) -> Result<Option<serde_json::Value>, String>;
@@ -394,11 +394,11 @@ pub type NotificationSubscribe = fn(serde_json::Value, serde_json::Value) -> Res
 pub type NotificationList = fn(serde_json::Value, i64, i64) -> Result<serde_json::Value, String>;
 pub type NotificationMarkRead = fn(serde_json::Value, &[String]) -> Result<i64, String>;
 pub type NotificationMarkAllRead = fn(serde_json::Value) -> Result<i64, String>;
-pub type NotificationRecord = fn(serde_json::Value, serde_json::Value) -> Result<serde_json::Value, String>;
+pub type NotificationRecord = fn(serde_json::Value, serde_json::Value) -> Result<(), String>;
 pub type CodeStats = fn(&str, i64) -> Result<CodeStatsReport, String>;
 pub type UpdateCheck = fn(serde_json::Value, serde_json::Value) -> Result<Option<UpdateInfo>, String>;
-pub type UpdateDownload = fn(serde_json::Value, serde_json::Value) -> Result<serde_json::Value, String>;
-pub type UpdateInstall = fn(serde_json::Value) -> Result<serde_json::Value, String>;
+pub type UpdateDownload = fn(serde_json::Value, serde_json::Value) -> Result<(), String>;
+pub type UpdateInstall = fn(serde_json::Value) -> Result<(), String>;
 pub type WatchSubscribe = fn(serde_json::Value, serde_json::Value, &str) -> Result<i64, String>;
 pub type WatchUnsubscribe = fn(serde_json::Value, i64) -> Result<bool, String>;
 pub type ListWorkspaces = fn(serde_json::Value) -> Result<Vec<serde_json::Value>, String>;

@@ -70,8 +70,8 @@ pub use api::display;
 pub use drift::config::{load_config, CheckConfig, IgnoreRule};
 pub use drift::fact::{element_has_code, has_import_facts, ElementFacts};
 pub use drift::report::{
-    drift_severity, severity, ApiFindingSeverity, ArchiApiFinding, ArchiApiFindingKind,
-    ArchiCheckStatus, ArchiDriftEntry, ArchiDriftKind, ArchiDriftReport,
+    api_fix_scope, drift_fix_scope, drift_severity, severity, ApiFindingSeverity, ArchiApiFinding,
+    ArchiApiFindingKind, ArchiCheckStatus, ArchiDriftEntry, ArchiDriftKind, ArchiDriftReport,
 };
 pub use drift::{check, file_hash, file_hash_of, CheckError, CheckInput};
 pub use dto::{

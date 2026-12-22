@@ -36,22 +36,12 @@
       "reason": "债务：`EXPLORE_PLACEHOLDER_PREFIX` / `GLOBAL_DB_FILE_NAME` / `WORKSPACES_DIR_NAME` 是 store 常量，契约导出面无常量位。待常量改成函数导出后回收本条"
     },
     {
-      "from": "Backend.Shell",
-      "to": "Backend.Core.Archi",
-      "checks": [
-        "apiRelationMismatch",
-        "undeclaredApi",
-        "unusedDeclaration"
-      ],
-      "reason": "债务：Archi 契约把 `archi_module` 的出参换成 `ArchiModulePage` 并删掉 `ArchiRelationDetail` 后，模型里这条关系的 `types` 名单仍写旧两型（`ArchiModuleDetail` / `ArchiRelationDetail`）、缺新 `ArchiModulePage`——代码事实已随新契约；待模型声明文件解锁后按 `types = [\"ArchiApiCheck\", \"ArchiApiWriteOutcome\", \"ArchiChangeSummary\", \"ArchiDriftReport\", \"ArchiFileTree\", \"ArchiGraph\", \"ArchiModulePage\", \"CheckInput\"]` 一次翻面回收本条"
-    },
-    {
       "from": "Backend.Infra.ArchiRuntime",
       "to": "Backend.Core.Archi",
       "checks": [
         "apiRelationMismatch"
       ],
-      "reason": "债务：`api_fix_scope` / `drift_fix_scope` / `check` 是 archi 域自由函数，尚未在 Archi 契约 `properties` 声明公共导出面——0.7.93 曾从名单删除，现恢复记录；待契约补 op 声明后回收本条"
+      "reason": "债务：仅剩 `check` 不在 Archi 契约公共导出面（入参 `CheckInput<'_>` 带借用生命周期 + 取消标志跨 crate 类型、`CheckError` 是带载荷枚举，契约结构位无落点，见 Archi.md「契约面」边界句）；`api_fix_scope` / `drift_fix_scope` 已按契约 op 声明并迁 `FixScope` / `ArchiApiFindingKind` 枚举，不再是违约名；待 `check` 的契约表达边界解除后回收本条"
     },
     {
       "from": "Desktop.Shell",

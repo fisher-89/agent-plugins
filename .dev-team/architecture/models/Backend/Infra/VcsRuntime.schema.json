@@ -31,24 +31,22 @@
           }
         ],
         "returns": {
-          "outcome": {
-            "type": "object",
-            "description": "worktree 落位（与 Core.Workflow 的 `WorktreePlacement` 同形）。",
-            "properties": {
-              "root": {
-                "type": "string",
-                "description": "落位根：`<git 根父目录>/_worktrees/<仓库目录名>`。"
-              },
-              "rel": {
-                "type": "string",
-                "description": "workspace root 相对 git 根的偏移（POSIX 形态；空串 = git 根）。"
-              }
+          "type": "object",
+          "description": "worktree 落位（与 Core.Workflow 的 `WorktreePlacement` 同形）。",
+          "properties": {
+            "root": {
+              "type": "string",
+              "description": "落位根：`<git 根父目录>/_worktrees/<仓库目录名>`。"
             },
-            "required": ["root", "rel"]
+            "rel": {
+              "type": "string",
+              "description": "workspace root 相对 git 根的偏移（POSIX 形态；空串 = git 根）。"
+            }
           },
-          "x-common": {
-            "note": "错误面是 String（非 git 仓 / 裸仓各带显式引导文案）"
-          }
+          "required": ["root", "rel"]
+        },
+        "throw": {
+          "type": "string"
         }
       }
     },

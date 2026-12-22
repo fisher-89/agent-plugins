@@ -1,4 +1,4 @@
-// 生成于 archi-api 0.1.0 · common.json@sha256:1f8f0ec14abb —— 勿手改
+// 生成于 archi-api 0.1.0 · common.json@sha256:ca3d163bab05 —— 勿手改
 // 实现文件用 `#[path = "<入口主干>.i.rs"] mod api_gen; pub use api_gen::{...};` 引入类型
 // class 手写 `impl <C>Protocol for <C>`，function 手写 `pub fn <f>`（成员与签名由编译器检查）
 
@@ -103,10 +103,10 @@ pub struct EngineFacade;
 
 // 函数类型别名：消费方需要函数的类型面时 import 本别名（值仍手写 `pub fn`）
 pub type Catalog = fn() -> ModelCatalog;
-pub type ParseModelSpec = fn(&str) -> Result<ModelSpec, String>;
+pub type ParseModelSpec = fn(&str) -> Result<ModelSpec, ModelSpecError>;
 pub type ComposeTurn = fn(serde_json::Value, serde_json::Value, serde_json::Value, serde_json::Value, serde_json::Value, serde_json::Value, Option<i64>, &str, serde_json::Value, serde_json::Value) -> Result<ComposedTurn, String>;
 pub type ToolSurface = fn(serde_json::Value, &str) -> Result<Vec<serde_json::Value>, String>;
-pub type WriteAtomic = fn(&str, &str) -> Result<serde_json::Value, String>;
+pub type WriteAtomic = fn(&str, &str) -> Result<(), String>;
 pub type InitEngineLog = fn(&str) -> ();
 pub type AppendEngineLog = fn(&str) -> ();
 pub type InstallEnginePanicHook = fn() -> ();

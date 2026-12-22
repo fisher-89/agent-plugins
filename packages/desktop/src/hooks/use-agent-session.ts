@@ -409,6 +409,36 @@ function runReplayLoad(
     });
 }
 
+/** 重放装载发起：返回取消器（目标变化 / 卸载即作废在途结果） */
+function startReplayLoad(
+  root: string,
+  targetId: string,
+  mirrors: SessionMirrors,
+  setMessages: (messages: AgentUIMessage[]) => void,
+  pendingRef: React.RefObject<boolean>,
+  onSettled: (error: string | null) => void,
+): () => void {
+  let cancelled = false;
+  // 先全量重放再续订：在途标记本拍同步置位（订阅调度据此让位）
+  pendingRef.current = true;
+  runReplayLoad(
+    root,
+    targetId,
+    mirrors,
+    setMessages,
+    () => cancelled,
+    (settledError) => {
+      if (cancelled) return;
+      pendingRef.current = false;
+      onSettled(settledError);
+    },
+  );
+  return () => {
+    cancelled = true;
+    pendingRef.current = false;
+  };
+}
+
 /**
  * 重放装载与收口收敛单点：
  * - 效果 A（空参复位）：`root` / `sessionId` 缺席即清镜像与消息，零取数零订阅；
@@ -421,12 +451,15 @@ function useSessionReplay(
   mirrorsRef: React.RefObject<SessionMirrors>,
   status: AgentChat['status'],
   setMessages: (messages: AgentUIMessage[]) => void,
+  abortStream: () => void,
 ): SessionReplay {
   const { root, sessionId, refreshKey } = params;
   const [loading, setLoading] = useState(false);
   const [replayError, setReplayError] = useState<string | null>(null);
   const [replayTick, setReplayTick] = useState(0);
   const pendingRef = useRef(false);
+  const targetKey = `${root ?? '\u0000'}\u0000${sessionId ?? '\u0000'}`;
+  const lastTargetKeyRef = useRef(targetKey);
 
   useEffect(() => {
     if (root !== null && sessionId !== null) return;
@@ -438,35 +471,30 @@ function useSessionReplay(
   }, [root, sessionId, mirrorsRef, setMessages]);
 
   useEffect(() => {
+    const switched = lastTargetKeyRef.current !== targetKey;
+    lastTargetKeyRef.current = targetKey;
     const mirrors = mirrorsRef.current;
+    // 在挂流不中途重放（一条判据同时挡住双流与中途重放）；但切到另一条会话
+    // 时旧流与目标无关（旧流事件会持续写入新会话镜像，且本效果静默让位使
+    // 重放永不触发）——先清旧镜像并断开旧流，status 回 ready 后本效果重跑重放
+    if (isStreaming(status)) {
+      if (switched) {
+        mirrors.clear();
+        setMessages([]);
+        abortStream();
+      }
+      return;
+    }
     const targetId = sessionId ?? mirrors.currentSessionIdRef.current;
     if (root === null || targetId === null) return;
-    // 在挂流不中途重放（一条判据同时挡住双流与中途重放）
-    if (isStreaming(status)) return;
-    let cancelled = false;
-    // 先全量重放再续订：在途标记本拍同步置位（订阅调度据此让位）
-    pendingRef.current = true;
     setLoading(true);
     setReplayError(null);
-    runReplayLoad(
-      root,
-      targetId,
-      mirrors,
-      setMessages,
-      () => cancelled,
-      (settledError) => {
-        if (cancelled) return;
-        pendingRef.current = false;
-        setReplayError(settledError);
-        setLoading(false);
-        setReplayTick((tick) => tick + 1);
-      },
-    );
-    return () => {
-      cancelled = true;
-      pendingRef.current = false;
-    };
-  }, [root, sessionId, refreshKey, status, mirrorsRef, setMessages]);
+    return startReplayLoad(root, targetId, mirrors, setMessages, pendingRef, (settledError) => {
+      setReplayError(settledError);
+      setLoading(false);
+      setReplayTick((tick) => tick + 1);
+    });
+  }, [root, sessionId, refreshKey, status, mirrorsRef, setMessages, abortStream, targetKey]);
 
   return { loading, error: replayError, pendingRef, replayTick };
 }
@@ -732,7 +760,9 @@ export function useAgentSession(params: UseAgentSessionParams): UseAgentSessionS
   const statusRef = useRef(status);
   statusRef.current = status;
 
-  const replay = useSessionReplay(params, mirrorsRef, status, setMessages);
+  // 切会话时断开在挂流用：chat 实例跨渲染稳定，stop 引用稳定
+  const abortInFlightStream = chat.stop;
+  const replay = useSessionReplay(params, mirrorsRef, status, setMessages, abortInFlightStream);
   const actions = useSessionActions(chat, statusRef, mirrors, params, setMessages);
   const ask = useAskAnswer(mirrors, params.sessionId, params.root);
   const steerAction = useSteer(mirrors, params.sessionId, params.root);

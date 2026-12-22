@@ -1,4 +1,4 @@
-// 生成于 archi-api 0.1.0 · common.json@sha256:1f8f0ec14abb —— 勿手改
+// 生成于 archi-api 0.1.0 · common.json@sha256:ca3d163bab05 —— 勿手改
 // 实现文件用 `#[path = "<入口主干>.i.rs"] mod api_gen; pub use api_gen::{...};` 引入类型
 // class 手写 `impl <C>Protocol for <C>`，function 手写 `pub fn <f>`（成员与签名由编译器检查）
 
@@ -1838,7 +1838,7 @@ pub enum FileTreeMark {
     None,
 }
 
-/// 处置对象（封闭九值，**纯进程内枚举**——零 `Serialize` / 零 `specta::Type` / 零报告键， 与私有 `Principle` / `tier` 同类）：一条判据「该改哪个对象」。 它存在的理由是**反馈文本的落点**：旧做法的取段判据是「按报告的桶」（`errors` 非空 ⇒ 拓扑段），于是只含 `pathNotFound`（`warnings[]`、`path` 是登记簿字段）的报告把「改 `path`」指成「回 proposal 补拓扑声明」。本枚举把「写权矩阵的那根轴」与「提示的那根 轴」钉在同一份对象清单上：九值经 [`FixScope::layer`] 归成两层，矩阵与取段共用它。 **MUST NOT 表达相位**：只有两层、零相位名——能不能改是相位的事，本枚举只回答「改 哪个对象」。**三个自由文本字段刻意不入**（`desc` / `summary` / `metadata`）：当前零 判据（无任何 `kind` 因它们产出），塞进来会让读者以为它们能诱发报告条目。
+/// 处置对象（封闭九值；类型本体是契约 `$defs.FixScope` 的生成枚举，`drift/report.rs` 只补进程内面 `ALL` / `as_str` / `layer`——不进任何报告字段、不进绑定产物）：一条判据「该改哪个对象」。 它存在的理由是**反馈文本的落点**：旧做法的取段判据是「按报告的桶」（`errors` 非空 ⇒ 拓扑段），于是只含 `pathNotFound`（`warnings[]`、`path` 是登记簿字段）的报告把「改 `path`」指成「回 proposal 补拓扑声明」。本枚举把「写权矩阵的那根轴」与「提示的那根 轴」钉在同一份对象清单上：九值经 [`FixScope::layer`] 归成两层，矩阵与取段共用它。 **MUST NOT 表达相位**：只有两层、零相位名——能不能改是相位的事，本枚举只回答「改 哪个对象」。**三个自由文本字段刻意不入**（`desc` / `summary` / `metadata`）：当前零 判据（无任何 `kind` 因它们产出），塞进来会让读者以为它们能诱发报告条目。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "PascalCase")]
 pub enum FixScope {
@@ -2382,6 +2382,8 @@ pub type TracePath = fn(&str, PathRequest) -> Result<PathReport, String>;
 pub type TraceSubtree = fn(&str, SubtreeRequest) -> Result<SubtreeReport, String>;
 pub type TraceEdge = fn(&str, EdgeRequest) -> Result<EdgeReport, String>;
 pub type LoadConfig = fn(&str, &[String]) -> Result<CheckConfig, String>;
+pub type DriftFixScope = fn(ArchiDriftKind) -> FixScope;
+pub type ApiFixScope = fn(ArchiApiFindingKind) -> FixScope;
 
 // 签名见证：契约与实现的编译期绑定（参数数或类型不符即 E0308）
 const _: IsIdentifier = super::is_identifier;
@@ -2393,3 +2395,5 @@ const _: TracePath = super::trace_path;
 const _: TraceSubtree = super::trace_subtree;
 const _: TraceEdge = super::trace_edge;
 const _: LoadConfig = super::load_config;
+const _: DriftFixScope = super::drift_fix_scope;
+const _: ApiFixScope = super::api_fix_scope;

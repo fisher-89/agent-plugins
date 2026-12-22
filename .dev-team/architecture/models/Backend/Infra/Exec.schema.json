@@ -484,12 +484,10 @@
           }
         ],
         "returns": {
-          "outcome": {
-            "type": "string"
-          },
-          "x-common": {
-            "note": "错误面是 String；成功面是 mint 出的 exec_id"
-          }
+          "type": "string"
+        },
+        "throw": {
+          "type": "string"
         }
       }
     },

@@ -1,4 +1,4 @@
-// 生成于 archi-api 0.1.0 · common.json@sha256:1f8f0ec14abb —— 勿手改
+// 生成于 archi-api 0.1.0 · common.json@sha256:ca3d163bab05 —— 勿手改
 // 实现文件用 `#[path = "<入口主干>.i.rs"] mod api_gen; pub use api_gen::{...};` 引入类型
 // class 手写 `impl <C>Protocol for <C>`，function 手写 `pub fn <f>`（成员与签名由编译器检查）
 
@@ -1070,8 +1070,8 @@ pub type IsoFromMillis = fn(i64) -> String;
 pub type LocateChange = fn(serde_json::Value, Option<&str>, &str) -> Option<ChangeLocation>;
 pub type PhaseTable = fn(&str) -> Option<Vec<PhaseDefinition>>;
 pub type ReadArtifact = fn(&str, &str, &str) -> Option<ArtifactEnvelope>;
-pub type RunFinish = fn(ChangeStateStore, RunFinishCommand) -> Result<serde_json::Value, String>;
-pub type RunStart = fn(ChangeStateStore, RunStartCommand) -> Result<serde_json::Value, String>;
+pub type RunFinish = fn(ChangeStateStore, RunFinishCommand) -> Result<(), String>;
+pub type RunStart = fn(ChangeStateStore, RunStartCommand) -> Result<(), String>;
 
 // 签名见证：契约与实现的编译期绑定（参数数或类型不符即 E0308）
 const _: BacktrackWindowSection = super::write::backtrack_window_section;

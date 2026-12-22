@@ -328,7 +328,7 @@
 - **`modelHash`**：`graph/model/*.toml` 聚合哈希（文件名 + 字节累加，不含父目录），取数面与用途**沿用基线**；本批**零模型字节改动**（零元素、零边、零 `kind` / `entry` / `path` 改动）⇒ 未改模型时两次运行的 `modelHash` 相同，MUST NOT 把「随本批必变」写成验收口径。
 - **词汇封闭且单点**：报告自带**三组**封闭词汇——`status`（五值）、漂移条目 `kind`（**十值**：`undeclaredDependency` / `undeclaredApi` / `pathNotFound` / `noPath` / `unfulfilledDeclaration` / `unusedDeclaration` / `siblingOverlap` / `ancestorContainment` / **`apiWithoutPath`** / **`globImport`**；`ALL` 十值，四类新值与既有值序逐位不变、`ambiguousOwner` 净删除）、契约判据 `kind`（`ArchiApiFindingKind` **十一值**）。报告词汇 MUST NOT 复用既有 DTO 词汇：`DiagnosticKind`（结构诊断十一类）与 `EdgeMark` / `NodeMark`（画布标记）语义面各不相同。`checks` 的 21 值词表 = 上述两组之并（由两组 `ALL` 拼出），本身不是第四组词汇。
 - **`version`**：报告结构版本号 SHALL 走显式兼容说明（`1` 无 `apiFindings`；`2` 有该字段但 `status` 不读它；`3` 纳管口径进 `status`；`4` 移除 `observations` 并将 `ArchiObservationKind` 并入漂移词汇组；**`5` `suppressed` 条目重做：+`kind` / +`element`（可选锚点）/ −`via` / −`file` / −`line`，`ArchiSuppressVia` 退役**）。消费方只读本次调用返回的报告；历史版本报告按目录自然淘汰，MUST NOT 回放、MUST NOT 补默认值。**绑定面后果**：`ArchiDriftSuppressedEntry` 派生 `specta::Type` 且经报告出线 ⇒ `bindings.ts` / `bindings.zod.ts` 的该结构与 `ArchiSuppressVia` 随动（生成物经 `bindings:export`、MUST NOT 手编）；`ArchiDriftKind` 十值与 `ArchiApiFindingKind` 十一值逐字不变，零新增 DTO 类型、零新增命令。
-- **处置层是进程内派生态，不进报告**：`FixScope`（**九值**：`elementExists` / `kind` / `hierarchy` / `relation` / `relationApis` / `path` / `entry` / `schema` / `doc`——枚举本身零增删，删的是映射行）与 `FixTarget`（二值）SHALL 落在 `drift/report.rs`——**零 `Serialize`、零 `specta::Type`、零绑定、零报告 JSON 键**。派生 SHALL 走两张薄壳 `drift_fix_scope(ArchiDriftKind)`（**十行**：`siblingOverlap` / `ancestorContainment` / `apiWithoutPath` 归 `Path`，`globImport` 归 `Relation`）与 `api_fix_scope(ArchiApiFindingKind)`（十一行）。**本枚举 MUST NOT 表达相位**。
+- **处置层是进程内派生态，不进报告**：`FixScope`（**九值**：`elementExists` / `kind` / `hierarchy` / `relation` / `relationApis` / `path` / `entry` / `schema` / `doc`——枚举本身零增删，删的是映射行）类型本体 SHALL 由契约 `$defs.FixScope` 生成、`FixTarget`（二值）仍手写落 `drift/report.rs`；`drift/report.rs` 只再导出 `FixScope` 并补进程内面（`ALL` / `as_str` / `layer`）——两者**零绑定、零报告 JSON 键、不进任何报告字段**（`FixScope` 的生成枚举虽带 wire 面派生，不出现在任何 IPC 命令签名 / DTO 字段 ⇒ 绑定产物零出现）。派生 SHALL 走两张薄壳 `drift_fix_scope(ArchiDriftKind)`（**十行**：`siblingOverlap` / `ancestorContainment` / `apiWithoutPath` 归 `Path`，`globImport` 归 `Relation`）与 `api_fix_scope(ArchiApiFindingKind)`（十一行），两薄壳 SHALL 是契约 `properties` 声明的 op（关系名单的名字面）。**本枚举 MUST NOT 表达相位**。
 - **`scan` 三面按条目级账目验收**（逐字沿用）：`scan.scannedFiles` / `scan.unmatchedFiles[]` / `scan.excluded[]` 是事实面的直接投影；归属面（含 `.i` 生成物的 entry-keyed 归属）**沿用基线口径**、本批零改动 ⇒ 本批若断「判定面零变化」，仍 SHALL 按**条目级账目**（三面逐条对拍）给出，MUST NOT 用计数相等充当证据。
 
 #### Scenario: 五值可辨
@@ -349,7 +349,7 @@
 #### Scenario: 处置层零线面
 
 - **WHEN** 审查 `drift/report.rs` 的 `FixScope` / `FixTarget` 与报告 JSON
-- **THEN** 两者无 `Serialize` / `specta::Type` 派生、在 `src/types/generated/**` 与绑定注册表零命中、在任何报告 JSON 里零键；`FixTarget::ALL` 恰二值并与 `as_str` 双向对拍；`drift_fix_scope` 的十行与 `ArchiDriftKind::ALL` 十值逐值相等（新增 kind 未补映射即编译期红；`globImport` → `Relation`）
+- **THEN** `FixScope` 类型本体为契约 `$defs.FixScope` 的生成枚举（`drift/report.rs` 只再导出并补 `ALL` / `as_str` / `layer`，零手写 `pub enum`）、`FixTarget` 手写且派生面恰五项；两者在 `src/types/generated/**` 与绑定注册表零命中、在任何报告 JSON 里零键；`FixTarget::ALL` 恰二值并与 `as_str` 双向对拍；`drift_fix_scope` 的十行与 `ArchiDriftKind::ALL` 十值逐值相等（新增 kind 未补映射即编译期红；`globImport` → `Relation`）
 
 #### Scenario: modelHash 随模型变化
 

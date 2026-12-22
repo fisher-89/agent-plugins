@@ -1087,10 +1087,10 @@ visit_value 的递归下行口（四个，不是三个）：properties.<f> / ite
 - **WHEN** 分别构造「嵌套 `$defs` + `allOf`」「`x-class` 缺 `type` + `allOf`」「条目顶层 `enum` + `allOf`」「`x-class` + `additionalProperties`」
 - **THEN** 四次分别先报嵌套 `$defs` / `x-class` 缺 `type` / `enum` 退役 / 「与类语义互斥」，新子闸零遮蔽；各自单独去掉既有违例后，才落到 G1 / E 的文案
 
-#### Scenario: 存量零回归（含红期口径）
+#### Scenario: 存量零回归
 
 - **WHEN** 对 `archi/tests/corpus/**` 的 schema 逐份跑 `validate_schema`，并对模型目录在盘的 `<叶段>.schema.json` 逐份跑同一函数
-- **THEN** 语料全 `Ok`；模型目录中含 `outcome` 的 8 份 schema 在数据迁移完成前逐份 `ApiError`（`outcome` 为表外键——规则批改先行、数据迁移归发布门槛后的独立批，红期已接受）；其余 schema 全 `Ok`（条目层键集、值位键集逐项 ⊆ 允许集）；语料金样随 `common.json` 摘要重录后零差异
+- **THEN** 语料全 `Ok`；模型目录下的存量 schema 逐份 `Ok`（`outcome` 数据迁移批已收口：零表外键、零跳过、零 `ignore`；条目层键集、值位键集逐项 ⊆ 允许集）；语料金样随 `common.json` 摘要重录后零差异
 
 ### Requirement: 具名容器类型（`$defs` 条目层 array / map）与结构键适用性
 
@@ -1365,7 +1365,7 @@ Rust 取数器（`api/extract/rust.rs`）SHALL 让「重导出点改名」与「
 - **取数器模型**：`ApiSymbol` SHALL 增 `throw: Option<ApiType>`（契约 `$defs.ApiSymbol` 同批加 `throw` 并进 `required`，写法 `{"anyOf":[{"$ref":"#/$defs/ApiType"},{"type":"null"}]}`）；`draft_function` 见 `symbol.throw` 写 `"throw": <json_type(throw)>`（与 `"async": true` 同款）；`json_type` 删 `Outcome` 臂。
 - **渲染**：两槽模板 SHALL 由渲染器**原生硬编码**（不经 `common.json`）——Rust `Result<T, E>`（E 由 `throw` 经 `value_type`），TS `{ ok: T } | { err: E }`；`T` 缺省 ⇒ Rust `Result<(), E>` / TS `{ ok: void } | { err: E }`。Rust 三处（`op_function_type` / `method_signature` / `function_pointer`）、TS 两处（`return_text` / `function_type` 改读 `throw`）共用同一读法；`throw` 不是 Rust 关键字（`paths.rs` 关键字表不含）。
 - **归一签名**：`normalize_signature` / `signature_of` SHALL 读 `throw`，短形 `result<T, E>`（有 `throw` ⇒ `fn(params) -> result<T, E>`；无则原形）。
-- **规则批改先行**：`outcome` 键退役的规则批改与存量契约数据的迁移分批（发布门槛——数据迁移由后续批执行）；规则生效后存量 8 份含 `outcome` 的 schema 过不了写闸（`ApiError`），`load_contracts` 停摆、门禁 error，直到迁完——**红期已接受**，本批 MUST NOT 迁数据、MUST NOT 加 `ignore`。
+- **存量契约数据零 `outcome`**：存量 8 份 schema 的 90 处 `outcome` 信封已随迁移批按 `returns: {"outcome": X}` → `returns: X` + `"throw": <E schema>` 迁毕（成功值为空的 16 处写 `returns` 缺省、只留 `throw`；74 处 `x-common`「错误面」注记随迁去除）；存量 schema 全过写闸、`load_contracts` 与门禁恢复，生成物 25 份 `.i.rs` 同批重刷。MUST NOT 以 `ignore` 豁免写闸违例。
 
 #### Scenario: throw 形状与两种语言产物
 
@@ -1949,7 +1949,7 @@ Rust 取数器（`api/extract/rust.rs`）SHALL 让「重导出点改名」与「
 
 ### 模块增量：Rust 类型别名抽取、草稿形状与 throw 错误通道（archi-rust-type-alias-extraction）
 
-涉及模块：`Backend.Core.Archi`（实现 + 自有契约资产 + 生成物）、`Backend.Shell` / `Backend.Core.Checks` / `Backend.Core.Workflow` / `Backend.Infra.AgentRuntime` / `Backend.Infra.Exec` / `Backend.Infra.VcsRuntime` / `Backend.Infra.Watch`（契约数据含 `outcome`，规则批改后红期待迁——本批不改数据）、`Backend.Core.Orchestration.Port` / `Backend.Core.Orchestration.State`（判据读数新增 `apiUndeclared` warn）；其余模块零代码改动。`Backend.Core.Archi` 模型声明 path = `./packages/desktop/src-tauri/crates/core/archi/`；其余模块 path 取模型声明值（见 proposal 涉及模块表）。
+涉及模块：`Backend.Core.Archi`（实现 + 自有契约资产 + 生成物）、`Backend.Shell` / `Backend.Core.Checks` / `Backend.Core.Workflow` / `Backend.Infra.AgentRuntime` / `Backend.Infra.Exec` / `Backend.Infra.VcsRuntime` / `Backend.Infra.Watch`（存量契约数据含 `outcome`；迁移批已迁至 `throw`，见「契约数据迁移面」）、`Backend.Core.Orchestration.Port` / `Backend.Core.Orchestration.State`（判据读数新增 `apiUndeclared` warn）；其余模块零代码改动。`Backend.Core.Archi` 模型声明 path = `./packages/desktop/src-tauri/crates/core/archi/`；其余模块 path 取模型声明值（见 proposal 涉及模块表）。
 
 | 模块 | 职责 | 关键契约 |
 |---|---|---|
@@ -1964,8 +1964,8 @@ Rust 取数器（`api/extract/rust.rs`）SHALL 让「重导出点改名」与「
 | `crates/core/archi/src/api/naming.rs` | 伴生名（复用单点，零改动） | `function_alias` 逐字不变——`schema_draft` 的伴生名名单与 `verify_companions` / `companion_map` 同源（MUST NOT 手写 pascal） |
 | `crates/core/archi/src/api/contract.rs` | 装载投影（零改动） | `from_schema` 的 `x-function` 解包是「整对象克隆减 `description`」——`throw` 自动随 `ContractOp.signature` 进 emit；零改动 |
 | `crates/core/archi/src/api/check.rs` | 判据面（零改动） | 判据求值 / 档位 / 词汇逐字不变；`apiUndeclared` 的 `<F>` 豁免自本批起真正生效（读数变化见 `desktop-archi-api-check`） |
-| `.dev-team/architecture/models/Backend/Core/Archi.schema.json`（`Backend.Core.Archi` 自有契约资产） | 接口定义 | `$defs.ApiType.oneOf` 删 `Outcome` 分支；`$defs.ApiSymbol` 加 `throw`（`{"anyOf":[{"$ref":"#/$defs/ApiType"},{"type":"null"}]}` 形态）并进 `required`；`$defs.ApiSymbolKind` / `$defs.SymbolFace` / `$defs.CommonRule` 描述随源码 doc；公共 ops 集合不变；其余 7 处 `outcome` 数据留待迁移批 |
-| 契约数据待迁面（`Backend.Shell` / `Backend.Core.Checks` / `Backend.Core.Workflow` / `Backend.Infra.AgentRuntime` / `Backend.Infra.Exec` / `Backend.Infra.VcsRuntime` / `Backend.Infra.Watch` 与 `Backend.Core.Archi` 自身） | 零改动（红期） | 8 份 schema 的 90 处 `outcome` 在规则批改后写闸红；数据迁移（`returns: {"outcome": X}` → `returns: X, "throw": <E schema>`；74 处 `x-common`「错误面」注记挪位 / 去留）归发布门槛后的独立批；本批 MUST NOT 改数据、MUST NOT 加 `ignore` |
+| `.dev-team/architecture/models/Backend/Core/Archi.schema.json`（`Backend.Core.Archi` 自有契约资产） | 接口定义 | `$defs.ApiType.oneOf` 删 `Outcome` 分支；`$defs.ApiSymbol` 加 `throw`（`{"anyOf":[{"$ref":"#/$defs/ApiType"},{"type":"null"}]}` 形态）并进 `required`；`$defs.ApiSymbolKind` / `$defs.SymbolFace` / `$defs.CommonRule` 描述随源码 doc；公共 ops 集合不变；其余 7 处 `outcome` 数据已随迁移批迁至 `throw` |
+| 契约数据迁移面（`Backend.Shell` / `Backend.Core.Checks` / `Backend.Core.Workflow` / `Backend.Infra.AgentRuntime` / `Backend.Infra.Exec` / `Backend.Infra.VcsRuntime` / `Backend.Infra.Watch` 与 `Backend.Core.Archi` 自身） | 迁移批已迁（零 `ignore`） | 8 份 schema 的 90 处 `outcome` → `returns: X` + `"throw": <E schema>`（16 处成功值为空 ⇒ `returns` 缺省、只留 `throw`）；74 处 `x-common`「错误面」注记随迁去除；`throw` 值按代码真身落（88 处 `{"type": "string"}`、`parse_model_spec` → `#/$defs/ModelSpecError`、`subscribe` → `#/$defs/WatchError`）；同批重刷 25 份 `.i.rs`（头摘要回正；单元返回 op 的别名收窄为 `Result<(), String>`） |
 | `packages/desktop/package.json` | 版本纪律 | `version` 相对落地时 `HEAD` 现值 +1 patch（`tauri.conf.json` 跟随；`src-tauri/Cargo.toml` 的 crate 版本行 MUST NOT 随动）；命令串零改动 |
 
 ### Function: `crates/core/archi/src/api/extract/rust.rs`

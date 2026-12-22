@@ -837,7 +837,7 @@ fn 漂移判据档位全覆盖与单点() {
     );
     for (start_marker, end_marker) in [
         ("pub fn severity(", "pub fn drift_severity("),
-        ("pub fn drift_severity(", "/// 接口判据种类"),
+        ("pub fn drift_severity(", "/// 处置对象的进程内面"),
     ] {
         let start = source
             .find(start_marker)
@@ -1961,7 +1961,7 @@ fn 处置对象九值封闭与词面() {
 /// 即红。
 #[test]
 fn 处置对象满员红灯按声明体变体数() {
-    let source = include_str!("report.rs");
+    let source = include_str!("../lib.i.rs");
     let declared = enum_variant_count(source, "pub enum FixScope {");
     assert_eq!(
         declared,
@@ -2212,26 +2212,21 @@ fn 处置层零兜底臂与臂数() {
     );
 }
 
-/// 异常（零线面四处）：两枚举的派生面恰 `Debug / Clone / Copy / PartialEq / Eq`；序列化报告
-/// 后 JSON 文本里九值词与两层词零命中；`src/types/generated/**` 零对应键。
+/// 异常（零线面四处）：`FixTarget` 的派生面恰 `Debug / Clone / Copy / PartialEq / Eq`；
+/// `FixScope` 类型本体由契约 `$defs.FixScope` 生成（`report.rs` 只再导出并补进程内面、
+/// 零手写 `pub enum`）；序列化报告后 JSON 文本里九值词与两层词零命中；
+/// `src/types/generated/**` 零对应键。
 #[test]
 fn 处置层零线面四处() {
     let source = include_str!("report.rs");
-    for (label, declaration) in [
-        (
-            "FixScope",
-            "#[derive(Debug, Clone, Copy, PartialEq, Eq)]\npub enum FixScope {",
-        ),
-        (
-            "FixTarget",
-            "#[derive(Debug, Clone, Copy, PartialEq, Eq)]\npub enum FixTarget {",
-        ),
-    ] {
-        assert!(
-            source.contains(declaration),
-            "{label} 的派生面恰五项（零 `Serialize` / 零 `Deserialize` / 零 `specta::Type`）"
-        );
-    }
+    assert!(
+        source.contains("#[derive(Debug, Clone, Copy, PartialEq, Eq)]\npub enum FixTarget {"),
+        "FixTarget 的派生面恰五项（零 `Serialize` / 零 `Deserialize` / 零 `specta::Type`）"
+    );
+    assert!(
+        !source.contains("pub enum FixScope {"),
+        "FixScope 本体由契约 `$defs.FixScope` 生成（report.rs 只再导出 + 补进程内面）"
+    );
 
     // 报告 JSON 的**键面**零扩张：`elementExists` / `relationApis` / `hierarchy` / `schema` /
     // `entry` / `doc` 与两层词都不得成为键。`kind` / `path` 是报告既有键（条目判据词、扫描面
@@ -2278,31 +2273,34 @@ fn 处置层零线面四处() {
     assert_eq!(checked, 3, "三份生成绑定逐份核对");
 }
 
-/// 边界（D-7 导出面）：`archi/src/lib.rs` 零逐名再导出——两枚举由 `infra/archi` 按
-/// `archi::drift::report` 路径消费；两枚举的 `pub` 可见性与派生面逐字不变。
+/// 边界（导出面）：两薄壳 `api_fix_scope` / `drift_fix_scope` 作为契约 op 的签名见证经
+/// `lib.rs` 再导出（`super::…` 可解析）；`FixTarget` 仍不经 crate 根再导出、消费方按
+/// `archi::drift::report` 路径导入；`FixTarget` 手写派生面逐字不变。
 #[test]
 fn 处置层导出面零新增() {
     let lib = include_str!("../lib.rs");
-    for forbidden in ["FixScope", "FixTarget", "drift_fix_scope", "api_fix_scope"] {
-        assert!(
-            !lib.contains(forbidden),
-            "`lib.rs` 零逐名再导出（{forbidden} 零命中）"
-        );
-    }
+    let code: Vec<&str> = lib
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("//"))
+        .collect();
+    assert!(
+        code.iter()
+            .any(|row| row.contains("api_fix_scope") && row.contains("drift_fix_scope")),
+        "两薄壳经 `lib.rs` 再导出（生成签名见证 `super::drift_fix_scope` / `super::api_fix_scope` 的出口）"
+    );
+    assert!(
+        !lib.contains("FixTarget"),
+        "`FixTarget` 仍不经 crate 根再导出（消费方按 `archi::drift::report` 路径导入）"
+    );
     let source = include_str!("report.rs");
-    for declaration in [
-        "#[derive(Debug, Clone, Copy, PartialEq, Eq)]\npub enum FixScope {",
-        "#[derive(Debug, Clone, Copy, PartialEq, Eq)]\npub enum FixTarget {",
-    ] {
-        assert!(
-            source.contains(declaration),
-            "两枚举 `pub` + 五项派生逐字不变"
-        );
-    }
+    assert!(
+        source.contains("#[derive(Debug, Clone, Copy, PartialEq, Eq)]\npub enum FixTarget {"),
+        "`FixTarget` 的 `pub` + 五项派生逐字不变"
+    );
     let runner = include_str!("../../../../infra/archi/src/runner.rs");
     assert!(
         runner.contains("use archi::drift::report::{api_fix_scope, drift_fix_scope, FixTarget}"),
-        "消费方按 `archi::drift::report` 路径导入（不经 crate 根再导出）"
+        "消费方按 `archi::drift::report` 路径导入"
     );
 }
 
@@ -2450,8 +2448,8 @@ fn 抑制条目五键形状与两形态往返() {
 fn 报告侧删除面与契约再导出锚() {
     let source = include_str!("report.rs");
     assert!(
-        source.contains("pub use crate::{ArchiDriftKind, ArchiDriftSuppressedEntry};"),
-        "两型由契约生成物再导出"
+        source.contains("ArchiApiFindingKind, ArchiDriftKind, ArchiDriftSuppressedEntry, FixScope"),
+        "四型由契约生成物再导出（`pub use crate::{{…}}` 块）"
     );
     assert!(
         !source.contains("pub struct ArchiDriftSuppressedEntry"),
@@ -2540,11 +2538,12 @@ fn 二十一词表并集与两ALL零改动() {
 #[test]
 fn ApiRefMissing文档句补射程句词面零改动() {
     let source = include_str!("report.rs");
+    let generated = include_str!("../lib.i.rs");
     let sentence = "跨模块 `$ref` 目标缺失 / 未 declared / 跨 crate / 指向祖先 / 未导出；\
                     射程含 `properties` 层外部 op 指针且目标类别须 Function";
     assert!(
-        source.contains(sentence),
-        "`report.rs` 的 `ApiRefMissing` doc 句含射程句（与 schema description 同文）：{sentence}"
+        generated.contains(sentence),
+        "`lib.i.rs` 的 `ApiRefMissing` doc 句含射程句（与 schema description 同文）：{sentence}"
     );
 
     assert_eq!(

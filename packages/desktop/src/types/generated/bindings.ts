@@ -822,19 +822,7 @@ export type ArchiApiFinding = {
 	occurrences: ArchiDriftOccurrence[],
 };
 
-/**
- *  接口判据种类（封闭十一值；线格式 camelCase）。
- * 
- *  **本变更两处词汇变化**：`apiSignatureMismatch` 退役（签名归编译器——class 走生成
- *  trait 的 `E0046` / `E0053`，function 走签名见证的 `E0308`；脚本不做归一化比较）；
- *  新增 `apiRelationMismatch`（关系 `apis` / `types` 的名字必须是目标元素的公共导出，
- *  class 只许进 `apis`）。总数仍十一值。
- * 
- *  **与 [`ArchiDriftKind`] 分立**（不并入的两套封闭词汇）：① 事实源不同——
- *  `ArchiDriftKind` 是「模型 relation 图 vs 代码」，本枚举是「契约文件 vs 代码」；
- *  ② 扩展节奏不同——契约判据按迁移进度逐个打开，混装要动既有语料金样与全部 `match`
- *  臂。档位两者共通：都走 [`tier`] 一处规则。
- */
+/**  接口判据种类（封闭十一值；线格式 camelCase）。 **本变更两处词汇变化**：`apiSignatureMismatch` 退役（签名归编译器——class 走生成 trait 的 `E0046` / `E0053`，function 走签名见证的 `E0308`；脚本不做归一化比较）； 新增 `apiRelationMismatch`（关系 `apis` / `types` 的名字必须是目标元素的公共导出， class 只许进 `apis`）。总数仍十一值。 **与 [`ArchiDriftKind`] 分立**（不并入的两套封闭词汇）：① 事实源不同—— `ArchiDriftKind` 是「模型 relation 图 vs 代码」，本枚举是「契约文件 vs 代码」； ② 扩展节奏不同——契约判据按迁移进度逐个打开，混装要动既有语料金样与全部 `match` 臂。档位两者共通：都走 [`tier`] 一处规则。 */
 export type ArchiApiFindingKind = 
 /**  元素根路径下既无生成物也无实现入口（结构前提失效） */
 "apiEntryMissing" | 
@@ -854,15 +842,9 @@ export type ArchiApiFindingKind =
 "apiConstructorDeclared" | 
 /**  关系 `apis` / `types` 的名字不在目标元素接口协议的公共导出面（`properties` 键） */
 "apiRelationMismatch" | 
-/**
- *  文档未就位（单成因）：派生的 `<archi_models_dir>/<分层目录…>/<叶段>.md` 不在盘，
- *  **与 `api` 状态、`doc` 字段都无关**
- */
+/**  文档未就位（单成因）：派生的 `<archi_models_dir>/<分层目录…>/<叶段>.md` 不在盘， **与 `api` 状态、`doc` 字段都无关** */
 "docMissing" | 
-/**
- *  接口定义未就位：`api = declared` 而派生的 `<叶段>.schema.json` 不在盘（P4，恒
- *  `warn`——「留白」= 空 schema 在盘，不是文件缺）
- */
+/**  接口定义未就位：`api = declared` 而派生的 `<叶段>.schema.json` 不在盘（P4，恒 `warn`——「留白」= 空 schema 在盘，不是文件缺） */
 "schemaMissing";
 
 /**

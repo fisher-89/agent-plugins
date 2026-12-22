@@ -757,12 +757,13 @@
           }
         ],
         "returns": {
-          "outcome": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
+          "type": "array",
+          "items": {
+            "type": "string"
           }
+        },
+        "throw": {
+          "type": "string"
         }
       }
     },
@@ -802,12 +803,13 @@
           }
         ],
         "returns": {
-          "outcome": {
-            "type": "array",
-            "items": {
-              "$ref": "#/$defs/FileMutationEntry"
-            }
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FileMutationEntry"
           }
+        },
+        "throw": {
+          "type": "string"
         }
       }
     },
@@ -823,12 +825,13 @@
           }
         ],
         "returns": {
-          "outcome": {
-            "type": "array",
-            "items": {
-              "$ref": "#/$defs/FileMutationEntry"
-            }
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FileMutationEntry"
           }
+        },
+        "throw": {
+          "type": "string"
         }
       }
     },
@@ -1104,12 +1107,13 @@
           }
         ],
         "returns": {
-          "outcome": {
-            "type": "array",
-            "items": {
-              "$ref": "#/$defs/SourceFileEntry"
-            }
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SourceFileEntry"
           }
+        },
+        "throw": {
+          "type": "string"
         }
       }
     },
@@ -1156,9 +1160,10 @@
           }
         ],
         "returns": {
-          "outcome": {
-            "$ref": "#/$defs/IstanbulResults"
-          }
+          "$ref": "#/$defs/IstanbulResults"
+        },
+        "throw": {
+          "type": "string"
         }
       }
     },
@@ -1175,12 +1180,13 @@
           }
         ],
         "returns": {
-          "outcome": {
-            "type": "array",
-            "items": {
-              "$ref": "#/$defs/TestCaseResult"
-            }
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TestCaseResult"
           }
+        },
+        "throw": {
+          "type": "string"
         }
       }
     },
@@ -1197,12 +1203,13 @@
           }
         ],
         "returns": {
-          "outcome": {
-            "type": "array",
-            "items": {
-              "$ref": "#/$defs/TestCaseResult"
-            }
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TestCaseResult"
           }
+        },
+        "throw": {
+          "type": "string"
         }
       }
     }
