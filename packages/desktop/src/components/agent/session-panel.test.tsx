@@ -115,6 +115,7 @@ function sessionState(overrides: Partial<UseAgentSessionState> = {}): UseAgentSe
     answer: vi.fn(),
     steer: vi.fn(),
     steering: false,
+    queued: [],
     ...overrides,
   };
 }

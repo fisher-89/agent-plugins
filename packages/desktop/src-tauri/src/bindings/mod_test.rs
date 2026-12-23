@@ -191,6 +191,7 @@ const COMMAND_WRAPPERS: &[&str] = &[
     "updateInstall",
     "getChangeTestReport",
     "sessionToolSurface",
+    "agentInterrupt",
 ];
 
 /// 38 条命令的 IPC 命令名（snake_case，invoke 目标；补录口径同上）。
@@ -261,6 +262,7 @@ const COMMAND_NAMES: &[&str] = &[
     "update_install",
     "get_change_test_report",
     "session_tool_surface",
+    "agent_interrupt",
 ];
 
 /// 全部出线 DTO 类型名（产物 Types 段的 `export type` 全集）。
@@ -1266,12 +1268,12 @@ fn command清单补录_app_environment后38条且既有锚点与在册命令保�
     // 登记序即 all_commands! 末尾，既有前缀零位移）
     assert_eq!(
         COMMAND_NAMES.len(),
-        66,
+        67,
         "命令清单累计补录（63 → 66 → 67 → 68 → 67 → 66：点边详情命令退役）"
     );
     assert_eq!(
         COMMAND_WRAPPERS.len(),
-        66,
+        67,
         "包装清单累计补录（63 → 66 → 67 → 68 → 67 → 66：点边详情命令退役）"
     );
     assert!(
@@ -1285,12 +1287,12 @@ fn command清单补录_app_environment后38条且既有锚点与在册命令保�
     assert_eq!(COMMAND_NAMES.first(), Some(&"list_changes"));
     assert_eq!(
         COMMAND_NAMES.last(),
-        Some(&"session_tool_surface"),
-        "尾锚随会话工具面单查命令后移（登记序末尾）"
+        Some(&"agent_interrupt"),
+        "尾锚随软停止命令后移（登记序末尾）"
     );
     assert_eq!(
         COMMAND_WRAPPERS.last(),
-        Some(&"sessionToolSurface"),
+        Some(&"agentInterrupt"),
         "包装尾锚同式随动"
     );
     assert!(
@@ -1988,12 +1990,12 @@ fn 登记面_新命令为清单末条且既有清单零遗漏() {
     // `sessionToolSurface` 因而是末条（既有条目零位移——`appEnvironment` /
     // `archiDrift` / `readFile` / `updateInstall` / `getChangeTestReport`
     // 仍在册且各恰一次，见上）
-    let index = content.find("sessionToolSurface:").expect("包装在场");
+    let index = content.find("agentInterrupt:").expect("包装在场");
     let tail = &content[index..];
     let line_end = tail.find('\n').expect("包装行有换行");
     assert!(
         tail[line_end + 1..].starts_with("};"),
-        "sessionToolSurface 为清单末条（生成物中其后即对象收尾）"
+        "agentInterrupt 为清单末条（生成物中其后即对象收尾）"
     );
     assert!(
         content.contains("getChangeTestReport:"),
@@ -2117,6 +2119,7 @@ fn archi命令族在册且既有条目零位移() {
             "update_install",
             "get_change_test_report",
             "session_tool_surface",
+            "agent_interrupt",
         ],
         "archi 命令尾部追加（既有条目零位移）"
     );
@@ -2584,12 +2587,12 @@ fn 登记面_架构页会话清单命令在册() {
 fn 登记面_命令总数加三且两清单持衡() {
     assert_eq!(
         COMMAND_NAMES.len(),
-        66,
+        67,
         "累计补录后的命令总数（51 → 68 → 67 → 66：点边详情命令退役）"
     );
     assert_eq!(
         COMMAND_WRAPPERS.len(),
-        66,
+        67,
         "包装清单条目数与 invoke 清单持衡（一一对应）"
     );
 }
@@ -2735,12 +2738,12 @@ fn archi_drift登记面加一且尾锚随动() {
     );
     assert_eq!(
         COMMAND_NAMES.last(),
-        Some(&"session_tool_surface"),
-        "尾锚为会话工具面单查命令（登记末尾）"
+        Some(&"agent_interrupt"),
+        "尾锚为软停止命令（登记末尾）"
     );
     assert_eq!(
         COMMAND_WRAPPERS.last(),
-        Some(&"sessionToolSurface"),
+        Some(&"agentInterrupt"),
         "包装清单同序尾锚"
     );
     // 既有前缀零位移：前 55 条的尾锚仍是通用读命令
@@ -3055,22 +3058,22 @@ fn 登记面_三新命令在两清单与生成物各在册() {
 fn 登记面_总数五十且尾锚零位移() {
     assert_eq!(
         COMMAND_NAMES.len(),
-        66,
+        67,
         "命令清单总数 51 → 68 → 67 → 66：点边详情命令退役"
     );
     assert_eq!(
         COMMAND_WRAPPERS.len(),
-        66,
+        67,
         "包装清单条目数与 invoke 清单持衡（一一对应）"
     );
     assert_eq!(
         COMMAND_NAMES.last(),
-        Some(&"session_tool_surface"),
-        "尾锚为会话工具面单查命令（登记末尾）"
+        Some(&"agent_interrupt"),
+        "尾锚为软停止命令（登记末尾）"
     );
     assert_eq!(
         COMMAND_WRAPPERS.last(),
-        Some(&"sessionToolSurface"),
+        Some(&"agentInterrupt"),
         "包装清单同序尾锚"
     );
     assert_eq!(
@@ -3802,12 +3805,12 @@ fn 文件树登记面尾锚零位移() {
     );
     assert_eq!(
         COMMAND_NAMES.last(),
-        Some(&"session_tool_surface"),
-        "全量尾锚随会话工具面单查命令追加"
+        Some(&"agent_interrupt"),
+        "全量尾锚随软停止命令追加"
     );
     assert_eq!(
         COMMAND_WRAPPERS.last(),
-        Some(&"sessionToolSurface"),
+        Some(&"agentInterrupt"),
         "包装清单全量尾锚同序"
     );
     // archi 段在清单中的相邻序：archi_file_tree 紧跟 archi_drift
@@ -4693,12 +4696,12 @@ fn 通知五命令按登记序追加且既有前缀零位移() {
     );
     assert_eq!(
         COMMAND_NAMES.last(),
-        Some(&"session_tool_surface"),
-        "会话工具面单查命令为全清单末条"
+        Some(&"agent_interrupt"),
+        "软停止命令为全清单末条"
     );
     assert_eq!(
         COMMAND_WRAPPERS.last(),
-        Some(&"sessionToolSurface"),
+        Some(&"agentInterrupt"),
         "包装尾锚同序"
     );
     assert_eq!(
@@ -5715,12 +5718,12 @@ fn 清单漏项失败面反证() {
 fn archi退役命令与详情类型零命中且五份清单计数持衡() {
     assert_eq!(
         COMMAND_NAMES.len(),
-        66,
+        67,
         "`COMMAND_NAMES` 定长 66（67 → 66：删 `archi_relation`）"
     );
     assert_eq!(
         COMMAND_WRAPPERS.len(),
-        66,
+        67,
         "`COMMAND_WRAPPERS` 定长 66（67 → 66：删 `archiRelation`）"
     );
     assert_eq!(

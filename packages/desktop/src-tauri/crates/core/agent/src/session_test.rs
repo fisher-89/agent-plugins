@@ -718,14 +718,19 @@ fn session_preamble_info派生链clone保真且空正文区别于无快照() {
 fn session_summary三字段键集零改动_快照字段不渗入() {
     let value = serde_json::to_value(summary_with(Some(preamble_info()))).expect("序列化成功");
 
+    // 键序不作断言：`serde_json` 的 Map 后端随 `preserve_order` feature 在
+    // workspace 级 feature 统一后变化（单包构建排序、工作区构建保插入序），
+    // 键集才是契约面。
+    let mut summary_keys: Vec<String> = value
+        .as_object()
+        .expect("对象形态")
+        .keys()
+        .cloned()
+        .collect();
+    summary_keys.sort();
     assert_eq!(
-        value
-            .as_object()
-            .expect("对象形态")
-            .keys()
-            .cloned()
-            .collect::<Vec<_>>(),
-        vec!["row", "stats", "turns", "preamble"],
+        summary_keys,
+        vec!["preamble", "row", "stats", "turns"],
         "顶层键集 = 既有三字段 + 新增快照位"
     );
     let mut row_keys: Vec<&String> = value["row"].as_object().expect("对象").keys().collect();

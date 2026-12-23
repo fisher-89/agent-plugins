@@ -217,6 +217,22 @@ pub fn agent_stop(
     Ok(())
 }
 
+/// 软停止（排队消息打断）：当前步（一次模型响应 + 其工具调用）收口后以
+/// `stopped` 收敛，不打断在途请求、不开启下一步；miss 幂等。
+#[tauri::command]
+#[specta::specta]
+pub fn agent_interrupt(
+    registry: State<'_, Arc<StopRegistry>>,
+    root: String,
+    session_id: String,
+) -> Result<(), String> {
+    if is_blank_root(&root) {
+        return Ok(());
+    }
+    registry.request_soft_stop(&session_id);
+    Ok(())
+}
+
 /// ask 应答（薄包装三段：参数校验 → 注册表投递 → 错误原样透出，零状态机 /
 /// 零广播 / 零清理）。
 ///

@@ -207,6 +207,9 @@ pub struct AgentSession {
 pub struct RunHandle {
     /// 终止请求标志（置位后不可清除；首个收敛生效语义的信号半边）
     stop_requested: Arc<AtomicBool>,
+    /// 软停止标志：置位后本轮在当前步（一次模型响应 + 其工具调用）收口后
+    /// 以 stopped 收敛，不打断在途请求、不继续下一步
+    soft_stop_requested: Arc<AtomicBool>,
     /// 等待方唤醒原语：`request_stop` 置位后唤醒所有在途等待
     notify: Arc<Notify>,
 }
@@ -216,6 +219,16 @@ impl RunHandle {
     pub fn request_stop(&self) {
         self.stop_requested.store(true, Ordering::SeqCst);
         self.notify.notify_waiters();
+    }
+
+    /// 置位软停止请求（幂等）：当前步收口后停止，不打断在途请求。
+    pub fn request_soft_stop(&self) {
+        self.soft_stop_requested.store(true, Ordering::SeqCst);
+    }
+
+    /// 同步观测软停止请求（loop 步边界判定：当前步收口后以 stopped 收敛）。
+    pub fn soft_stop_requested(&self) -> bool {
+        self.soft_stop_requested.load(Ordering::SeqCst)
     }
 
     /// 同步观测终止请求（编排侧 EOF 收敛判定：状态机未收敛但信号已置位

@@ -983,6 +983,41 @@ async fn drive停止置位后观察流关闭_stopped收敛不记因() {
 }
 
 #[tokio::test]
+async fn drive软停止置位后观察流关闭_stopped收敛不记因() {
+    let (sink, _calls) = FakeSink::new();
+    let registry = Arc::new(StopRegistry::new());
+    let kernel = SessionKernel::new(
+        Arc::new(sink),
+        Arc::clone(&registry),
+        Arc::new(SessionStreamRegistry::new()),
+        Arc::new(AskRegistry::default()),
+        Arc::new(SteerRegistry::default()),
+    );
+    let runner = Arc::new(FakeRunner::with_capacity(16));
+
+    let running = kernel
+        .begin_turn(runner.clone(), request(SessionRef::New))
+        .expect("begin 应成功");
+    let session_id = running.session_id.clone();
+
+    runner.feed(vec![message_kind()]).await;
+    runner.close_stream();
+    assert!(registry.request_soft_stop(&session_id), "软停止链置位");
+
+    let (_observations, finished, outcome) = drive_all(running).await;
+
+    assert_eq!(
+        outcome.status,
+        AgentRunStatus::Stopped,
+        "软停止置位 → stopped 收敛"
+    );
+    assert_eq!(outcome.error, None, "软停止非失败：error 不记因");
+    assert!(finished.is_some(), "TurnFinished 流出");
+    assert!(!registry.request_soft_stop(&session_id), "除名后 miss");
+    assert!(!registry.request_stop(&session_id), "除名后停止同样 miss");
+}
+
+#[tokio::test]
 async fn drive空观察流无停止信号时兜底failed且不悬挂() {
     let (sink, calls) = FakeSink::new();
     let kernel = SessionKernel::new(

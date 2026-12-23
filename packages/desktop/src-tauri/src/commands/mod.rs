@@ -130,6 +130,7 @@ macro_rules! all_commands {
             $crate::commands::updater::update_install,
             $crate::commands::changes::get_change_test_report,
             $crate::commands::exec::session_tool_surface,
+            $crate::commands::exec::agent_interrupt,
         ]
     };
 }

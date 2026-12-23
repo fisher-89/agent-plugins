@@ -7531,6 +7531,111 @@ async fn drive_loop_turn_with_steers(
     (events, history)
 }
 
+/// 软停止（排队消息打断，正常）：流式中置位软停止 → 当前步（响应 + 其工具
+/// 调用）收口后停止，不开启下一步（无第二次请求）、零合成 `TurnDone`（内核以
+/// stopped 收敛）。
+#[tokio::test]
+async fn 软停止当前步收口即停不开启下一步() {
+    let dir = tempdir("soft-stop-step");
+    let model = steer_tool_round(dir.path());
+    let (steer_tx, steer_rx) = mpsc::unbounded_channel::<agent::SteerMessage>();
+    let handle = RunHandle::default();
+    let stop_handle = handle.clone();
+    let requests = Arc::clone(&model.state);
+    // 首轮流式请求点置位软停止：当前响应收口后仍执行本轮工具调用，然后停
+    model.push_stream_hook(Box::new(move || {
+        stop_handle.request_soft_stop();
+    }));
+
+    let turn = loop_turn(dir.path(), AgentPermissionMode::BypassPermissions);
+    let (events, _history) =
+        drive_loop_with_steers_and_handle(&model, &turn, steer_rx, handle).await;
+    drop(steer_tx);
+
+    assert_eq!(
+        requests.requests.lock().expect("请求锁").len(),
+        1,
+        "软停止后不开启第二次模型请求"
+    );
+    assert!(
+        !events
+            .iter()
+            .any(|event| matches!(event, AgentEventKind::TurnDone { .. })),
+        "零合成 TurnDone（停止截停直接返回）"
+    );
+    assert!(
+        first_tool_result_index(&events).is_some(),
+        "当前步的工具调用仍执行（工具结果密封事件在场）"
+    );
+}
+
+/// 软停止在「模型响应声明新工具调用」处截停（边界）：软停止置位后模型本轮
+/// 响应仍声明工具调用 → 不执行该工具，逐条补 is_error=false 的假结果（与
+/// finish_step 收口同形），不开启后续请求。
+#[tokio::test]
+async fn 软停止不执行新声明的工具调用且补假结果() {
+    let dir = tempdir("soft-stop-tool");
+    write_file(&dir.path().join("a.txt"), "内容甲");
+    let model = FakeModel::with_turns(vec![
+        vec![raw_tool_call(
+            "tu_first",
+            "read",
+            serde_json::json!({ "path": "a.txt" }),
+        )],
+        vec![raw_tool_call(
+            "tu_late",
+            "read",
+            serde_json::json!({ "path": "a.txt" }),
+        )],
+        vec![raw_text("不应到达")],
+    ]);
+    let (_steer_tx, steer_rx) = mpsc::unbounded_channel::<agent::SteerMessage>();
+    let handle = RunHandle::default();
+    let stop_handle = handle.clone();
+    // 首轮请求点无操作（首步工具照常执行）；第二轮续请求点置位软停止 → 该
+    // 响应声明的工具调用不执行
+    model.push_stream_hook(Box::new(|| {}));
+    model.push_stream_hook(Box::new(move || {
+        stop_handle.request_soft_stop();
+    }));
+
+    let turn = loop_turn(dir.path(), AgentPermissionMode::BypassPermissions);
+    let (events, _history) =
+        drive_loop_with_steers_and_handle(&model, &turn, steer_rx, handle).await;
+
+    assert!(
+        !events
+            .iter()
+            .any(|event| matches!(event, AgentEventKind::TurnDone { .. })),
+        "零合成 TurnDone"
+    );
+    assert_eq!(
+        model.state.requests.lock().expect("请求锁").len(),
+        2,
+        "两轮请求：首步工具执行 + 续请求后截停（不发起第三轮）"
+    );
+    let tool_results: Vec<String> = events
+        .iter()
+        .filter_map(|event| match event {
+            AgentEventKind::Message {
+                role: AgentMessageRole::Tool,
+                blocks,
+                ..
+            } => blocks.iter().find_map(|block| match block {
+                agent::AgentBlock::ToolResult { content, .. } => Some(content.clone()),
+                _ => None,
+            }),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(tool_results.len(), 2, "首步真结果 + 截停补的假结果");
+    assert!(
+        tool_results[1].contains("已有新消息排队"),
+        "假结果为排队截停文案，实际: {:?}",
+        tool_results[1]
+    );
+}
+
 /// 停止截停先于 drain（异常，AC-6）：在途一条 + 本轮停止置位 → 轮 `return`、
 /// 零合成 `TurnDone`；事件流无该文本的 user 密封事件、史无该 `Message::user`；
 /// ack 随接收端 drop 收 `Closed`。

@@ -47,6 +47,18 @@ impl StopRegistry {
         }
     }
 
+    /// 置位软停止信号（当前步收口后停止）；miss 幂等返回 false。
+    pub fn request_soft_stop(&self, session_id: &str) -> bool {
+        let handles = self.handles.lock().expect("停止注册表锁不可中毒");
+        match handles.get(session_id) {
+            Some(handle) => {
+                handle.request_soft_stop();
+                true
+            }
+            None => false,
+        }
+    }
+
     /// 收敛除名（除名后 stop 对该键幂等忽略）。
     pub fn remove(&self, session_id: &str) {
         self.handles
@@ -336,7 +348,9 @@ impl RunningTurn {
         let (status, error) = match machine.current() {
             AgentRunState::Completed => (AgentRunStatus::Completed, None),
             AgentRunState::Failed => (AgentRunStatus::Failed, None),
-            AgentRunState::Running if session.handle.stop_requested() => {
+            AgentRunState::Running
+                if session.handle.stop_requested() || session.handle.soft_stop_requested() =>
+            {
                 machine.stop();
                 (AgentRunStatus::Stopped, None)
             }

@@ -262,7 +262,7 @@
 
 - `AgentSessionView` 会话级唯一入口: 入参 `root` + `sessionId`(+ 可选 `refreshKey` / composer 插槽 / `askAnswer` 应答动作面),内部经通用查询面装配会话并按会话状态挂流(契约见「会话级统一渲染组件」requirement);消费点 MUST NOT 自行拼装消息、轮行或事件流;
 - `AgentMessages` 对话透镜: user / assistant 气泡(**一轮一条 assistant 气泡**,部件按到达顺序)、工具对卡、思考折叠、ask_user_question 卡(问题与选项原样可读;应答动作面在场时呈**活卡**、缺席时呈静态只读卡,见「ask 工具卡活卡与应答动作面」);超长 user 提问 SHALL 默认折叠为预览(展开后回到 text 部件的 markdown 渲染,见「超长 user 提问默认折叠」);辅助载体消息(system 角色承载的 data 部件)MUST NOT 进对话呈现,对话透镜 SHALL 基于过滤后列表判定空态;空内容轮的可见性 SHALL 按该轮 `metadata.record.status` 判定而非 `parts` 是否为空(失败 / 停止轮呈轮内状态行,见「轮内状态行与空内容轮可见性」);运行中状态 MUST NOT 在透镜内另立标记(`agent-messages-running` 已退役——运行态由会话元信息徽标与 composer 停止入口承载);
-- `AgentInput` composer: prompt 输入（空串禁发;纯空白字符不单独拦截——trim 守卫不在组件侧）、permission-mode 档位（`StandardSelect` 选择器;**缺省隐藏**——`hidePermissionMode` 缺省 `true`，显式 `false` 才呈档位行；`onSend` 的 `permissionMode` 参数位恒保留，隐藏时取缺省 `bypassPermissions`）、发送、停止入口;并 SHALL 提供**整面板禁用态**(`disabled` + 禁用理由文案——输入框与发送同时禁用,理由文案原样呈现),供来源侧按业务判据(如 change 流程运行中 / 归档只读,见 desktop-change-chat)整面板禁发;`running` 语义 SHALL 为「呈停止入口」——发送入口不禁用,重复发送由会话层 `isStreaming` 守卫忽略;停止入口 SHALL 只随 `running` 呈现且 MUST NOT 被 `disabled` 隐去(运行中即便整面板禁用仍可从面板停止);`disabled` MUST NOT 复用为「运行中」的第二表达;
+- `AgentInput` composer: prompt 输入（空串禁发;纯空白字符不单独拦截——trim 守卫不在组件侧）、permission-mode 档位（`StandardSelect` 选择器;**缺省隐藏**——`hidePermissionMode` 缺省 `true`，显式 `false` 才呈档位行；`onSend` 的 `permissionMode` 参数位恒保留，隐藏时取缺省 `bypassPermissions`）、发送、停止入口;并 SHALL 提供**整面板禁用态**(`disabled` + 禁用理由文案——输入框与发送同时禁用,理由文案原样呈现),供来源侧按业务判据(如 change 流程运行中 / 归档只读,见 desktop-change-chat)整面板禁发;`running` 语义 SHALL 为「呈停止入口」——发送入口不禁用,运行中（在挂流或库态轮行 `running`）发送 SHALL 入队并软停止当前步（`agent_interrupt`：当前响应与其工具调用收口即停,不开启下一步）,队列在轮收口（库态转非 `running`、在挂流结束、重放不在途）后自动取队首开新轮;队列非空时 `AgentSessionView` SHALL 在对话区底部悬浮显示排队文本;停止与重置 SHALL 清空队列;停止入口 SHALL 只随 `running` 呈现且 MUST NOT 被 `disabled` 隐去(运行中即便整面板禁用仍可从面板停止);`disabled` MUST NOT 复用为「运行中」的第二表达;
 - 工具卡注册表: 特化卡(AskUserQuestionCard 等)为可插拔位,未注册工具名回退默认对卡;
 - 部件运行态判据: 工具部件的「运行中」呈现 SHALL 以**该轮状态**为准（轮 `status === 'running'`）——轮已终结（`completed` / `failed` / `stopped` / `interrupted`）时，未配对的部件 MUST NOT 呈运行态（`TraceLine` 的运行标记 / shimmer 退场，取 `pending` 或无状态）,因为未配对只说明「没有结果落库」,不说明「正在跑」；`running` 轮内的未配对部件 SHALL 照常呈运行态。判据 MUST NOT 以「工具结果缺席」单独推断运行中;
 - 组件族 SHALL 共享底层块渲染件(文本 markdown / 思考折叠 / 工具卡一套实现);滚动 SHALL 由 `components/ui/message-scroller.tsx` 承载——该 shim 内部以 `@tanstack/react-virtual` 渲染**可见窗口切片**,并通过 sticky 吸附层让用户提问常驻(契约见「对话透镜虚拟窗口与用户消息顶部吸附」);消息状态仍留在应用层,MUST NOT 以分页窗口限制进入 DOM 的消息集合(MUST NOT 保留自研历史分页层)。`@shadcn/react` 的 `message-scroller` primitives 已退役,但 `@shadcn/react/questionnaire` SHALL 保留为 ask 卡的表单基础件(由 `components/ui/questionnaire.tsx` shim 消费);该依赖的其余入口 MUST NOT 新增消费者。knip 报出的未用导出 SHALL 删减,且 MUST NOT 新增 `ignoreDependencies` / `ignore` 条目把未用面关成豁免。
@@ -288,10 +288,10 @@
 - **WHEN** 会话状态含 run-started / system-notice / raw / run-result 等 system 载体消息
 - **THEN** 对话透镜不呈现其任何 data 部件(空态判定基于过滤后列表),seq / `parentToolUseId` 保真仍可考于部件元数据
 
-#### Scenario: composer 运行中重复发送与停止
+#### Scenario: composer 运行中发送入队与停止
 
-- **WHEN** 会话处于运行中
-- **THEN** `AgentInput` 呈现停止入口,发送入口保持可用;重复发送由会话层 `isStreaming` 守卫忽略(`agent_start` 零发起);停止后恢复可发送
+- **WHEN** 会话处于运行中,用户经 composer 发送一条消息
+- **THEN** `AgentInput` 呈现停止入口,发送入口保持可用;该消息入队并软停止当前步（`agent_interrupt` 寻址当前会话,`agent_start` 零发起、本地零提问推入）;对话区底部悬浮显示排队文本;当前轮以 `stopped` 收口后队列自动发出（`agent_start` 携队列首条,队列出队）;用户主动停止或重置时队列一并清空
 
 #### Scenario: 会话级入口归一
 
@@ -881,6 +881,19 @@ ai-sdk(`ai` 包)SHALL 锚定 v7 并收口于基建层(适配层、transport、`u
 | `packages/desktop/src/hooks/use-agent-session.ts`（扩） | 通用侧应答动作 | `UseAgentSessionState` 增 `answer: (text: string) => void`（`root` / `sessionId` 为 null 时不 invoke；`ipc.agentAnswer(root, sessionId, text)` 的 `Err` 进既有 `error` 面） |
 | `packages/desktop/src/views/explores/explore-detail-pane.tsx` / `views/agent/agent-debug-view.tsx`（扩） | 通用会话面接线 | 以 `askAnswer={{ onAnswer: session.answer }}` 注入（archi 与 change-chat 两处经 `SessionPanel` 骨架零改动即得——骨架从 `state.session.answer` 合成） |
 | `packages/desktop/src/components/agent/message-cards/tool-cards.test.tsx` / `agent-messages.test.tsx` / `agent-session-view.test.tsx`（测试） | 双态与透传判据 | 活卡选项 + 提交两路应答（载荷为用户原文）/ 空表单不提交 / 提交后回落静态 / 未注入即静态且无旧文案 / 已应答信封回填 + 旧扁平 map 兼容 + 历史原文兼容 / 多问形态只读 / `pendingToolCallId` 精确对账 / 动作面只达 ask 卡 / 两形态透传 |
+
+### 模块增量：运行中发送入队与软停止（agent-send-queue）
+
+主基线既有行逐字沿用；本变更受影响模块如下：
+
+| 模块 | 职责 | 关键契约（Function / Component） |
+|------|------|------|
+| `packages/desktop/src-tauri/crates/core/agent/src/runner.rs`（扩） | 软停止信号 | `RunHandle` 增 `request_soft_stop()` / `soft_stop_requested()`（独立于 `request_stop` 的置位与观测）|
+| `packages/desktop/src-tauri/crates/core/agent/src/kernel.rs`（扩） | 软停止寻址与收敛映射 | `StopRegistry::request_soft_stop(session_id)`（miss 幂等 false）；`drive` 收敛判定把 `soft_stop_requested` 与 `stop_requested` 同臂映射为 `stopped`（不记因）|
+| `packages/desktop/src-tauri/crates/infra/agent/src/sdk/loop.rs`（扩） | 步收口处软停止截停 | 工具调用前、续跑间隙、步收口处检查 `soft_stop_requested`：当前步工具调用照常执行；软停止后新声明的工具调用不执行并补 `is_error = false`「已有新消息排队，该调用未执行」假结果（不经 `request_stop` 语义链）；零合成 `TurnDone` |
+| `packages/desktop/src-tauri/src/commands/exec/mod.rs`（扩） | 软停止命令面 | `agent_interrupt(root, session_id)` 薄包装（blank root 幂等 Ok；转投 `StopRegistry::request_soft_stop`）|
+| `packages/desktop/src/hooks/use-agent-session.ts`（扩） | 发送队列与软停止 | `UseAgentSessionState` 增 `queued: readonly string[]`；运行中（`isStreaming` 或库态 `running`）`sendMessage` 入队并 invoke `agent_interrupt`（寻址镜像 id 优先、回落 `sessionId`）；轮收口（非 `running`、非在挂流、重放不在途）后 effect 取队首开新轮；`stop` / `reset` 清空队列 |
+| `packages/desktop/src/components/agent/agent-session-view.tsx`（扩） | 排队悬浮展示 | 对话区底部悬浮渲染 `agent-queued-banner`（逐条 `agent-queued-item`），`queued` 为空不渲染 |
 
 ### 模块增量：补充说明动作面与 composer 变体（steer）
 

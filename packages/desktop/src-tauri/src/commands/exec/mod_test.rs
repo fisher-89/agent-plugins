@@ -1044,6 +1044,46 @@ fn agent_stop对未运行会话与不存在session_id幂等ok() {
     agent_stop(registry, String::new(), "ses-live".to_owned()).expect("blank root Ok");
 }
 
+// ---------------------------------------------------------------------------
+// agent_interrupt：软停止（当前步收口即停）寻址与幂等
+// ---------------------------------------------------------------------------
+
+#[test]
+fn agent_interrupt命中登记句柄置位软停止且不动硬停止() {
+    let env = Env::new("interrupt-hit");
+    let app = app_with_stores(&env);
+    let registry = app.state::<Arc<StopRegistry>>();
+    let handle = ::agent::RunHandle::default();
+    registry.register("ses-soft", handle.clone());
+
+    let result = super::agent_interrupt(
+        registry.clone(),
+        env.root_of("alpha"),
+        "ses-soft".to_owned(),
+    );
+
+    result.expect("命中软停止返回 Ok");
+    assert!(handle.soft_stop_requested(), "软停止信号已置位");
+    assert!(!handle.stop_requested(), "不置位硬停止");
+}
+
+#[test]
+fn agent_interrupt对未运行会话与blank_root幂等ok() {
+    let env = Env::new("interrupt-idempotent");
+    let app = app_with_stores(&env);
+    let registry = app.state::<Arc<StopRegistry>>();
+    let handle = ::agent::RunHandle::default();
+    registry.register("ses-soft", handle.clone());
+
+    super::agent_interrupt(registry.clone(), env.root_of("alpha"), "ses-404".to_owned())
+        .expect("miss 幂等 Ok");
+    assert!(!handle.soft_stop_requested(), "miss 不波及登记句柄");
+
+    super::agent_interrupt(registry.clone(), String::new(), "ses-soft".to_owned())
+        .expect("blank root Ok");
+    assert!(!handle.soft_stop_requested(), "blank root 零触点");
+}
+
 /// 错误透传：root 不可寻址（`for_root` canonicalize 失败）→ 三查询命令显式
 /// `Err` 记因（不 panic、不产半截结果——查询面错误同口径，blank root 早退
 /// 空结果语义之外的显式失败面）。

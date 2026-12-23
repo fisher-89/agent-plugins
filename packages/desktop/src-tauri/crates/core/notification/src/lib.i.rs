@@ -4,6 +4,32 @@
 
 use serde::{Deserialize, Serialize};
 
+/// 一条通知（出线 DTO 亦是它：通道投递与命令返回同型）。载荷全量出线、MUST NOT 降位为 kind-only 信号——通知是内容本身，与「状态已变、请重查」的失效信号语义不同。不含读状态：读属收件箱记录面，投递面是「不可变的一条内容」。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct Notification {
+    /// 稳定标识：事件为幂等串（同主键重投即更新同一行），反馈为前端铸造的 UUID。
+    pub(crate) id: String,
+    /// 用途二值（事件 / 反馈）：过滤与未读口径靠本字段单点判定，消费方 MUST NOT 另立过滤分支。
+    pub(crate) kind: NotificationKind,
+    /// 呈现级别四档。
+    pub(crate) level: NotificationLevel,
+    /// 主文案（事件文案的字面唯一真相在编排侧的投影函数，本字段只承载已投影的结果）。
+    pub(crate) message: String,
+    /// 副文案（前端呈现为 sonner 的 `description`）；无则 null。
+    pub(crate) body: Option<String>,
+    /// 工作区归属字符串（记录自带归属，MUST NOT 依赖跨库 join）；反馈轨恒 null。
+    pub(crate) root: Option<String>,
+    /// 触发源引用（事件为 change id）；反馈轨恒 null。
+    pub(crate) source_ref: Option<String>,
+    /// 产生时刻（UTC unix 毫秒）。
+    pub(crate) created_at: i64,
+}
+
+pub trait NotificationProtocol {
+    fn feedback(input: NotificationFeedbackInput, created_at: i64) -> Notification;
+}
+
 /// 呈现级别的四档（camelCase 线格式）：逐档对位前端 sonner 的四档呈现。变体序冻结——对位关系是线面契约，重排即呈现档位错位。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "lowercase")]
@@ -26,28 +52,6 @@ pub enum NotificationKind {
     Event,
     /// 前端动作反馈：只落库，不进列表、不计未读、不广播（本窗口的交互反馈）
     Feedback,
-}
-
-/// 一条通知（出线 DTO 亦是它：通道投递与命令返回同型）。载荷全量出线、MUST NOT 降位为 kind-only 信号——通知是内容本身，与「状态已变、请重查」的失效信号语义不同。不含读状态：读属收件箱记录面，投递面是「不可变的一条内容」。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub struct Notification {
-    /// 稳定标识：事件为幂等串（同主键重投即更新同一行），反馈为前端铸造的 UUID。
-    pub id: String,
-    /// 用途二值（事件 / 反馈）：过滤与未读口径靠本字段单点判定，消费方 MUST NOT 另立过滤分支。
-    pub kind: NotificationKind,
-    /// 呈现级别四档。
-    pub level: NotificationLevel,
-    /// 主文案（事件文案的字面唯一真相在编排侧的投影函数，本字段只承载已投影的结果）。
-    pub message: String,
-    /// 副文案（前端呈现为 sonner 的 `description`）；无则 null。
-    pub body: Option<String>,
-    /// 工作区归属字符串（记录自带归属，MUST NOT 依赖跨库 join）；反馈轨恒 null。
-    pub root: Option<String>,
-    /// 触发源引用（事件为 change id）；反馈轨恒 null。
-    pub source_ref: Option<String>,
-    /// 产生时刻（UTC unix 毫秒）。
-    pub created_at: i64,
 }
 
 /// 收件箱分页信封：本页条目 + 全量计数。

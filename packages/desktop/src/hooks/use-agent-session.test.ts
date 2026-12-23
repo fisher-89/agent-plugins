@@ -1012,6 +1012,32 @@ describe('useAgentSession：early-resolve 镜像形态与订阅寻址', () => {
     },
   );
 
+  it('运行中 sendMessage → 入队并软停止当前步；轮收口后自动发送队首', async () => {
+    resetIpc({ detail: summary([turn(11, 'running')]) });
+    const { result } = await mounted();
+    await waitFor(() => expect(callsOf('agent_session_watch')).toHaveLength(1));
+    const before = messageIds(result.current.messages);
+
+    act(() => {
+      result.current.sendMessage({ prompt: '排队消息', permissionMode: 'default' });
+    });
+    await act(async () => {});
+
+    // 入队且零 agent_start / 零本地提问推入；软停止经 agent_interrupt 发出
+    expect(result.current.queued).toEqual(['排队消息']);
+    expect(callsOf('agent_start')).toHaveLength(0);
+    expect(messageIds(result.current.messages)).toEqual(before);
+    expect(argsOf('agent_interrupt')).toEqual({ root: ROOT, sessionId: SESSION_ID });
+
+    // 轮收口：库态转非 running，重放后自动发送队首
+    ipc.detail = summary([turn(11, 'stopped')]);
+    deliverRecord(turn(11, 'stopped'));
+    await waitFor(() => expect(callsOf('agent_start')).toHaveLength(1));
+    expect(argsOf('agent_start').prompt).toBe('排队消息');
+    expect(argsOf('agent_start').sessionId).toBe(SESSION_ID);
+    expect(result.current.queued).toEqual([]);
+  });
+
   it('sessionId 从值切 null → 重放复位：镜像 / 轮行 / 事件 / 消息清空且零新取数', async () => {
     const { rerender, result } = await mounted();
     expect(result.current.session?.row.id).toBe(SESSION_ID);
@@ -2398,6 +2424,7 @@ describe('useAgentSession：root 通道（入参原样回传）', () => {
       'events',
       'loading',
       'messages',
+      'queued',
       'reset',
       'root',
       'running',

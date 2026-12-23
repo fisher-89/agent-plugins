@@ -317,6 +317,10 @@ export const argsSchemas = {
 			"root": z.string(),
 			"sessionId": z.string(),
 		}); },
+	get "agentInterrupt"() { return z.strictObject({
+			"root": z.string(),
+			"sessionId": z.string(),
+		}); },
 } as const;
 
 /** 逐命令结果 schema（`Result` 取 Ok 臂；`Option` 出 nullable） */
@@ -394,6 +398,7 @@ export const resultSchemas = {
 	get "updateInstall"() { return z.null(); },
 	get "getChangeTestReport"() { return z.lazy(() => ChangeTestReportSchema).nullable(); },
 	get "sessionToolSurface"() { return z.array(z.lazy(() => SessionToolInfoSchema)); },
+	get "agentInterrupt"() { return z.null(); },
 } as const;
 
 /** 逐命令 `Channel<T>` 形参的信封 schema（键 = 形参名；无 Channel 的命令为空对象） */
@@ -552,6 +557,8 @@ export const channelArgs = {
 	get "getChangeTestReport"() { return {
 		}; },
 	get "sessionToolSurface"() { return {
+		}; },
+	get "agentInterrupt"() { return {
 		}; },
 } as const;
 export const ActivePhaseSchema = z.strictObject({

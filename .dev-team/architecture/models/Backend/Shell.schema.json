@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "Backend.Shell.schema.json",
   "title": "Backend.Shell",
-  "$comment": "本文件是手写接口真相（不是生成物）：导出名 / 签名 / 类型的唯一持有者；`x-function.description` 只写调用方要知道的语义、MUST NOT 复述签名；改完用 `archi_check` 自查。`$defs` 覆盖本 crate 全部 external 导出类型（IPC 线面 DTO 与环境 / 自检 / 订阅托管态），`properties` 的 op 面 = IPC 命令面（`all_commands!()` 单点登记 73 条；其中环境查询命令因同名导出类型占用派生别名 `<F>` 而不声明——写闸拒收伴生名冲突）+ 绑定导出入口 `export_bindings`。命令入参里的 Tauri 运行时类型（`AppHandle` / `State` / `Channel`）与跨 crate 类型在契约词汇里没有落点，以 `x-common.note` 留白；参数名与形参序照实。`*_inner` / `*_with` 测试缝与 `env` / `selfcheck` / `shutdown` 的库面只被同元素代码消费，不进契约；理由见同目录 `Shell.md`。",
+  "$comment": "本文件是手写接口真相（不是生成物）：导出名 / 签名 / 类型的唯一持有者；`x-function.description` 只写调用方要知道的语义、MUST NOT 复述签名；改完用 `archi_check` 自查。`$defs` 覆盖本 crate 全部 external 导出类型（IPC 线面 DTO 与环境 / 自检 / 订阅托管态），`properties` 的 op 面 = IPC 命令面（`all_commands!()` 单点登记 74 条；其中环境查询命令因同名导出类型占用派生别名 `<F>` 而不声明——写闸拒收伴生名冲突）+ 绑定导出入口 `export_bindings`。命令入参里的 Tauri 运行时类型（`AppHandle` / `State` / `Channel`）与跨 crate 类型在契约词汇里没有落点，以 `x-common.note` 留白；参数名与形参序照实。`*_inner` / `*_with` 测试缝与 `env` / `selfcheck` / `shutdown` 的库面只被同元素代码消费，不进契约；理由见同目录 `Shell.md`。",
   "$defs": {
     "CreateProgressEvent": {
       "type": "object",
@@ -2224,6 +2224,36 @@
           "type": "string"
         },
         "async": true
+      }
+    },
+    "agent_interrupt": {
+      "x-function": {
+        "description": "软停止（排队消息打断）：当前步（一次模型响应 + 其工具调用）收口后以 `stopped` 收敛，不打断在途请求、不开启下一步；miss 幂等。",
+        "params": [
+          {
+            "name": "registry",
+            "schema": {
+              "x-common": {
+                "note": "Tauri 托管态 `State<'_, Arc<StopRegistry>>`"
+              }
+            }
+          },
+          {
+            "name": "root",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "session_id",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "throw": {
+          "type": "string"
+        }
       }
     },
     "agent_session_watch": {

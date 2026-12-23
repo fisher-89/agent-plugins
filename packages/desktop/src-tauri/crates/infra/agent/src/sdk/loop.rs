@@ -283,7 +283,7 @@ pub(crate) async fn run(
     let mut turn_index: u64 = 1;
     loop {
         // 轮间空档停止检查（泵 select 之外的快速路径）
-        if handle.stop_requested() {
+        if handle.stop_requested() || handle.soft_stop_requested() {
             append_engine_log(&format!(
                 "loop 停止截停（轮间快速路径）session={} turn_index={turn_index}",
                 turn.session_id
@@ -546,6 +546,40 @@ pub(crate) async fn run(
             }
             // 工具执行优先收口（含客户端 tool_calls 时不续跑，续跑计数不增）
             if !tool_calls.is_empty() {
+                if handle.soft_stop_requested() {
+                    // 排队消息打断：本响应新声明的工具调用不再开启，逐条补假结果
+                    // 闭合配对（与 finish_step 收口同形：is_error=false 且经
+                    // sender 发出，否则 resume::rebuild 补 INTERRUPTED_RESULT）
+                    let mut results: Vec<ToolResult> = Vec::with_capacity(tool_calls.len());
+                    for tool_call in tool_calls {
+                        let id = tool_call.id.to_string();
+                        let reason = "已有新消息排队，该调用未执行".to_owned();
+                        if sender
+                            .send(AgentEventKind::Message {
+                                role: AgentMessageRole::Tool,
+                                blocks: vec![AgentBlock::ToolResult {
+                                    id,
+                                    content: reason.clone(),
+                                    is_error: false,
+                                }],
+                                parent_tool_use_id: None,
+                            })
+                            .await
+                            .is_err()
+                        {
+                            return history;
+                        }
+                        results.push(outcome_result(tool_call, reason));
+                    }
+                    if !results.is_empty() {
+                        history.push(Message::tool_results(results));
+                    }
+                    append_engine_log(&format!(
+                        "loop 软停止截停（不开启新工具调用）session={} turn_index={turn_index}",
+                        turn.session_id
+                    ));
+                    return history;
+                }
                 break 'continuation tool_calls;
             }
             // 非 `pause_turn` 终局：本轮自然收敛。收口前钩子先于 `finish_success`
@@ -576,7 +610,7 @@ pub(crate) async fn run(
                 return history;
             }
             // 续跑间隙停止检查（停后不留孤儿续跑）
-            if handle.stop_requested() {
+            if handle.stop_requested() || handle.soft_stop_requested() {
                 append_engine_log(&format!(
                     "loop 停止截停（续跑间隙）session={} turn_index={turn_index}",
                     turn.session_id
@@ -795,6 +829,15 @@ pub(crate) async fn run(
                 }
             }
             finish_success(&sender, turn_index, started, &usage, turn).await;
+            return history;
+        }
+        // 软停止（排队消息打断）：当前步（一次模型响应 + 其工具调用）收口后
+        // 停止，不开启下一次思考 / 工具调用；不发 TurnDone，由内核以 stopped 收敛
+        if handle.soft_stop_requested() {
+            append_engine_log(&format!(
+                "loop 软停止截停（步收口）session={} turn_index={turn_index}",
+                turn.session_id
+            ));
             return history;
         }
         turn_index += 1;

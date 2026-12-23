@@ -53,8 +53,8 @@ fn 壳层入口出口面_五模块在位且all_commands末项为session_tool_sur
     let compact: Vec<String> = names.iter().map(|name| name.replace(' ', "")).collect();
     assert_eq!(
         compact.len(),
-        73,
-        "登记面条目数 74 → 73（archi_relation 退役，命令数不变）"
+        74,
+        "登记面条目数 73 → 74（agent_interrupt 软停止命令）"
     );
     assert!(
         !compact
@@ -64,15 +64,15 @@ fn 壳层入口出口面_五模块在位且all_commands末项为session_tool_sur
     );
     let last = compact.last().expect("命令清单非空");
     assert!(
-        last.ends_with("commands::exec::session_tool_surface"),
-        "登记面末项为 session_tool_surface，实际: {last}"
+        last.ends_with("commands::exec::agent_interrupt"),
+        "登记面末项为 agent_interrupt，实际: {last}"
     );
     let previous = compact
         .get(compact.len().saturating_sub(2))
         .expect("清单至少两条");
     assert!(
-        previous.ends_with("commands::changes::get_change_test_report"),
-        "倒数第二项仍为既有尾锚 get_change_test_report，实际: {previous}"
+        previous.ends_with("commands::exec::session_tool_surface"),
+        "倒数第二项为 session_tool_surface，实际: {previous}"
     );
     assert_eq!(
         compact

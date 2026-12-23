@@ -5,7 +5,7 @@
 Tauri 2 桌面应用的壳层 crate（`packages/desktop/src-tauri/src/`，lib `dev-team` + 同名 bin）：把
 `core/` 与 `infra/` 的域能力装进一个进程，并把这套能力以 IPC 命令面交给前端。五块同居这个 crate：
 
-- **IPC 命令面**（`commands/`）：73 条 Tauri 命令薄包装，按域分轨（changes / archi / exec /
+- **IPC 命令面**（`commands/`）：74 条 Tauri 命令薄包装，按域分轨（changes / archi / exec /
   change_flow / explores / agents / workspaces / db / notifications / config / env / fs / stats /
   updater / watch）；`all_commands!` 宏是命令清单的**唯一登记面**——specta builder 与
   `generate_handler` 同源消费它。

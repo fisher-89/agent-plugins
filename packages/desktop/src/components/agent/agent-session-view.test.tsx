@@ -887,6 +887,7 @@ describe('AgentSessionView：ask 动作面两形态同透传（AC-11 / DD7）', 
       answer: vi.fn(),
       steer: vi.fn(),
       steering: false,
+      queued: [],
     };
   });
 
@@ -997,6 +998,7 @@ function sessionState(overrides: Partial<UseAgentSessionState> = {}): UseAgentSe
     answer: vi.fn(),
     steer: vi.fn(),
     steering: false,
+    queued: [],
     ...overrides,
   };
 }
@@ -1082,6 +1084,24 @@ const PREAMBLE = {
   savedAt: TS,
   content: '知识段\n\n<agent_md path="/ws/AGENT.md">\n约定\n</agent_md>\n\n指引',
 };
+
+describe('AgentSessionView：排队消息底部悬浮（运行中发送入队）', () => {
+  it('queued 非空 → 呈现底部悬浮条与逐条文本；空数组 → 不渲染', () => {
+    const { rerender } = render(
+      <AgentSessionView session={sessionState({ queued: ['第一条排队', '第二条排队'] })} />,
+    );
+    const banner = screen.getByTestId('agent-queued-banner');
+    expect(banner.className).toContain('absolute');
+    expect(banner.className).toContain('bottom-2');
+    expect(screen.getAllByTestId('agent-queued-item').map((node) => node.textContent)).toEqual([
+      '第一条排队',
+      '第二条排队',
+    ]);
+
+    rerender(<AgentSessionView session={sessionState({ queued: [] })} />);
+    expect(screen.queryByTestId('agent-queued-banner')).toBeNull();
+  });
+});
 
 describe('AgentSessionView：系统提示词快照入口', () => {
   it('快照非空 → 元信息行追加「系统提示词」入口，其余元信息位逐字不变', async () => {

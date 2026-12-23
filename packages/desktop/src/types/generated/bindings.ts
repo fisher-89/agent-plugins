@@ -377,6 +377,11 @@ export const commands = {
 	 *  `Err`（与 `session_detail` 同口径）；按行直查（不读转录 / 轮行 / 快照表）。
 	 */
 	sessionToolSurface: (root: string, sessionId: string) => __TAURI_INVOKE<SessionToolInfo[]>("session_tool_surface", { root, sessionId }),
+	/**
+	 *  软停止（排队消息打断）：当前步（一次模型响应 + 其工具调用）收口后以
+	 *  `stopped` 收敛，不打断在途请求、不开启下一步；miss 幂等。
+	 */
+	agentInterrupt: (root: string, sessionId: string) => __TAURI_INVOKE<null>("agent_interrupt", { root, sessionId }),
 };
 
 /* Types */

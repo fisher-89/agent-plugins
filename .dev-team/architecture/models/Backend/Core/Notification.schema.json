@@ -40,6 +40,7 @@
     },
     "Notification": {
       "type": "object",
+      "x-class": true,
       "description": "一条通知（出线 DTO 亦是它：通道投递与命令返回同型）。载荷全量出线、MUST NOT 降位为 kind-only 信号——通知是内容本身，与「状态已变、请重查」的失效信号语义不同。不含读状态：读属收件箱记录面，投递面是「不可变的一条内容」。",
       "properties": {
         "id": {
@@ -75,7 +76,31 @@
           "description": "产生时刻（UTC unix 毫秒）。"
         }
       },
-      "required": ["id", "kind", "level", "message", "createdAt"]
+      "required": ["id", "kind", "level", "message", "createdAt"],
+      "x-static": {
+        "feedback": {
+          "x-function": {
+            "description": "前端动作反馈构造器：固定 `kind = Feedback`、`root` / `sourceRef` 恒 null（反馈不带工作区归属断言——门面是前端纯函数，不持有当前根），`createdAt` 由服务端补。域语义在此收口，命令层不自拼。",
+            "params": [
+              {
+                "name": "input",
+                "schema": {
+                  "$ref": "#/$defs/NotificationFeedbackInput"
+                }
+              },
+              {
+                "name": "created_at",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            ],
+            "returns": {
+              "$ref": "#/$defs/Notification"
+            }
+          }
+        }
+      }
     },
     "NotificationPage": {
       "type": "object",

@@ -407,6 +407,21 @@ fn clone句柄共享信号置位双方可见() {
     assert!(cloned.stop_requested(), "原句柄置位后 Clone 侧可观测");
 }
 
+#[test]
+fn 软停止置位可观测且不影响硬停止语义() {
+    let handle = RunHandle::default();
+    assert!(!handle.soft_stop_requested(), "缺省未置位");
+    handle.request_soft_stop();
+    assert!(
+        handle.soft_stop_requested(),
+        "request_soft_stop 后同步观测为 true"
+    );
+    assert!(!handle.stop_requested(), "软停止不置位硬停止");
+    handle.request_soft_stop(); // 幂等
+    let cloned = handle.clone();
+    assert!(cloned.soft_stop_requested(), "Clone 共享软停止信号");
+}
+
 #[tokio::test]
 async fn 已置位时wait_requested经先复查短路立即返回() {
     let handle = RunHandle::default();

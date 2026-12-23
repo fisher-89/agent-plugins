@@ -53,6 +53,7 @@ function emptySession(): UseAgentSessionState {
     answer: vi.fn(),
     steer: vi.fn(),
     steering: false,
+    queued: [],
   };
 }
 

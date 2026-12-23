@@ -64,6 +64,8 @@ export interface UseAgentSessionState {
   steer: (text: string) => void;
   /** 已提交、等 ack 回流的 pending 态（提交置 true，ack 成功或 Err 落地置 false） */
   steering: boolean;
+  /** 排队等待发出的后续消息文本（运行中发送入队，轮收口后自动发出） */
+  queued: readonly string[];
 }
 
 /** `useChat` 返回值（chat 状态层句柄；本 hook 内聚，视图层不 import ai） */
@@ -586,67 +588,147 @@ function startBody(
   };
 }
 
-/** 会话行为（发送组装 / 停止 / 重置）；会话参数在此收口、body 穿透 transport */
+/** 发送组装（本地提问副本推入 + body 组装，发起流唯一出口） */
+function sendPrompt(
+  chat: AgentChat,
+  mirrors: SessionMirrors,
+  pendingSeqRef: React.RefObject<number>,
+  params: UseAgentSessionParams,
+  input: AgentSessionSendInput,
+): void {
+  const { source, sourceRef, cwd, sessionId, root } = params;
+  pendingSeqRef.current += 1;
+  const pendingId = `pending-user-${pendingSeqRef.current}`;
+  // 提问由会话状态侧本地推入：`sendMessage` 在 `await makeRequest` 之前同步
+  // pushMessage，故本地副本结构上先于任何 chunk（「思考跑到提问之前」因而
+  // 不可能）；该轮提问事件到达时归一到 `turn-<turnId>-user`
+  mirrors.pendingQuestionIdRef.current = pendingId;
+  void chat.sendMessage(
+    { id: pendingId, parts: [{ type: 'text', text: input.prompt }] },
+    {
+      body: startBody(
+        {
+          root: root ?? '',
+          source,
+          sessionId,
+          sourceRef: sourceRef ?? null,
+          cwd: cwd ?? null,
+          currentSessionId: mirrors.currentSessionIdRef.current,
+        },
+        input,
+      ),
+    },
+  );
+}
+
+/** 排队消息队列（ref 真相 + state 渲染双轨；入队 / 取队首 / 清空） */
+function usePromptQueue(): {
+  queue: readonly AgentSessionSendInput[];
+  enqueue: (input: AgentSessionSendInput) => void;
+  takeHead: () => AgentSessionSendInput | undefined;
+  clear: () => void;
+} {
+  const queueRef = useRef<AgentSessionSendInput[]>([]);
+  const [queue, setQueue] = useState<AgentSessionSendInput[]>([]);
+  const enqueue = useCallback((input: AgentSessionSendInput) => {
+    queueRef.current = [...queueRef.current, input];
+    setQueue(queueRef.current);
+  }, []);
+  const takeHead = useCallback(() => {
+    const head = queueRef.current[0];
+    if (head === undefined) return undefined;
+    queueRef.current = queueRef.current.slice(1);
+    setQueue(queueRef.current);
+    return head;
+  }, []);
+  const clear = useCallback(() => {
+    queueRef.current = [];
+    setQueue([]);
+  }, []);
+  return { queue, enqueue, takeHead, clear };
+}
+
+/** 发送 / 排队行为（运行中入队并软停止，非运行直接发出；轮收口后取队首） */
+function useSendQueue(
+  chat: AgentChat,
+  statusRef: React.RefObject<AgentChat['status']>,
+  mirrors: SessionMirrors,
+  params: UseAgentSessionParams,
+  running: boolean,
+  flushingRef: React.RefObject<boolean>,
+): {
+  sendMessage: (input: AgentSessionSendInput) => void;
+  queue: readonly AgentSessionSendInput[];
+  flushQueue: () => void;
+  clearQueue: () => void;
+} {
+  const { root, sessionId } = params;
+  const pendingSeqRef = useRef(0);
+  const { queue, enqueue, takeHead, clear } = usePromptQueue();
+  const sendNow = useCallback(
+    (input: AgentSessionSendInput) => sendPrompt(chat, mirrors, pendingSeqRef, params, input),
+    [chat, mirrors, params],
+  );
+  const sendMessage = useCallback(
+    (input: AgentSessionSendInput) => {
+      if (root === null) return;
+      // 运行中（在挂流或库态轮行仍在 running）发送入队：软停止当前步（当前
+      // 消息 / 工具收口即停、不开启下一步），轮收口后由 effect 取队首开新轮
+      if (!isStreaming(statusRef.current) && !running) {
+        sendNow(input);
+        return;
+      }
+      // 软停止寻址与 steer 同源：镜像 id 优先，未确立时回落来源侧会话引用
+      const target = mirrors.currentSessionIdRef.current ?? sessionId;
+      if (target !== null) void ipc.agentInterrupt(root, target);
+      enqueue(input);
+    },
+    [root, statusRef, running, sendNow, enqueue, mirrors.currentSessionIdRef, sessionId],
+  );
+  const flushQueue = useCallback(() => {
+    if (flushingRef.current || queue.length === 0) return;
+    const head = takeHead();
+    if (head === undefined) return;
+    flushingRef.current = true;
+    sendNow(head);
+  }, [queue.length, takeHead, sendNow, flushingRef]);
+  const clearQueue = useCallback(() => clear(), [clear]);
+  return { sendMessage, queue, flushQueue, clearQueue };
+}
+
+/** 会话行为（发送组装 / 停止 / 重置 / 排队）；会话参数在此收口、body 穿透 transport */
 function useSessionActions(
   chat: AgentChat,
   statusRef: React.RefObject<AgentChat['status']>,
   mirrors: SessionMirrors,
   params: UseAgentSessionParams,
+  running: boolean,
+  flushingRef: React.RefObject<boolean>,
   setMessages: (messages: AgentUIMessage[]) => void,
 ): {
   sendMessage: (input: AgentSessionSendInput) => void;
+  queue: readonly AgentSessionSendInput[];
+  flushQueue: () => void;
   stop: () => void;
   reset: () => void;
 } {
-  const { source, sourceRef, cwd, sessionId, root } = params;
-  const send = chat.sendMessage;
-  // 本地提问副本的临时 id 计数（归一后即弃，MUST NOT 出现在任何持久面 / IPC 载荷）
-  const pendingSeqRef = useRef(0);
-  const session: Omit<StartBodyParams, 'currentSessionId'> = {
-    root: root ?? '',
-    source,
-    sessionId,
-    sourceRef: sourceRef ?? null,
-    cwd: cwd ?? null,
-  };
-
-  const sendMessage = useCallback(
-    (input: AgentSessionSendInput) => {
-      if (root === null) return;
-      // 在挂流重复发送忽略（status 实例属性直读，同步无竞态）
-      if (isStreaming(statusRef.current)) return;
-      pendingSeqRef.current += 1;
-      const pendingId = `pending-user-${pendingSeqRef.current}`;
-      // 提问由会话状态侧本地推入：`sendMessage` 在 `await makeRequest` 之前同步
-      // pushMessage，故本地副本结构上先于任何 chunk（「思考跑到提问之前」因而
-      // 不可能）；该轮提问事件到达时归一到 `turn-<turnId>-user`
-      mirrors.pendingQuestionIdRef.current = pendingId;
-      void send(
-        { id: pendingId, parts: [{ type: 'text', text: input.prompt }] },
-        {
-          body: startBody(
-            { ...session, currentSessionId: mirrors.currentSessionIdRef.current },
-            input,
-          ),
-        },
-      );
-    },
-    [send, statusRef, mirrors.currentSessionIdRef, mirrors.pendingQuestionIdRef, session, root],
-  );
-
+  const { root } = params;
+  const sendQueue = useSendQueue(chat, statusRef, mirrors, params, running, flushingRef);
+  const { clearQueue } = sendQueue;
   const stop = useCallback(() => {
     const sessionId = mirrors.currentSessionIdRef.current;
+    // 停止连同排队消息一并取消（用户显式中止不再自动续发）
+    clearQueue();
     // 不调 chat.stop() 截断前端流：终态轮行由后端经在挂流以 `Record` 信封收尾
     // （前端挂为该轮 `metadata.record`）；停止寻址携 root（会话 id 即寻址键）
     if (sessionId !== null && root !== null) void ipc.agentStop(root, sessionId);
-  }, [mirrors.currentSessionIdRef, root]);
-
+  }, [mirrors.currentSessionIdRef, root, clearQueue]);
   const reset = useCallback(() => {
     mirrors.clear();
+    clearQueue();
     setMessages([]);
-  }, [mirrors, setMessages]);
-
-  return { sendMessage, stop, reset };
+  }, [mirrors, setMessages, clearQueue]);
+  return { ...sendQueue, stop, reset };
 }
 
 /**
@@ -717,18 +799,42 @@ function errorChain(
 }
 
 /**
+ * 排队消息发送调度：轮收口（库态转非 running、在挂流结束、重放不在途）即取
+ * 队首开新轮；新一轮起来（streaming / running）或请求失败（error）清发送闩，
+ * 下一轮收口再推进。
+ */
+function useQueueFlush(
+  actions: { queue: readonly AgentSessionSendInput[]; flushQueue: () => void },
+  flushingRef: React.RefObject<boolean>,
+  running: boolean,
+  status: AgentChat['status'],
+  replay: SessionReplay,
+): void {
+  const { queue, flushQueue } = actions;
+  const { loading, pendingRef } = replay;
+  useEffect(() => {
+    if (isStreaming(status) || status === 'error') {
+      flushingRef.current = false;
+      return;
+    }
+    if (running || loading || pendingRef.current || queue.length === 0) return;
+    flushQueue();
+  }, [queue, flushQueue, flushingRef, running, status, loading, pendingRef]);
+}
+
+/**
  * 统一会话基建 hook（explore 会话 / agent 调试 / change 抽屉 / 历史重放统一
  * 消费，收编 `use-agent-chat`）：重放装载（密封转录 → 同一折叠入口）+ 状态驱动
  * 挂流（库态 running 且无在挂流才订阅）+ 单流在挂 + 收口以重放收敛（失败回落
  * 镜像折叠）+ 断流重订（游标 / 无进展闸）+ 发送 / 停止 / 重置。
  * `running` 为库态派生（轮行含 running），MUST NOT 以 `chat.status` 替代。
  */
-export function useAgentSession(params: UseAgentSessionParams): UseAgentSessionState {
-  // 消息状态写入面经 ref 延接：`onFinish` 闭包在 `useChat` 初始化前构造，提问
-  // 归一（镜像侧）与收口折叠（本 hook）写的是同一份消息状态
-  const setMessagesRef = useRef<SetAgentMessages | undefined>(undefined);
-  const mirrors = useSessionMirrors(params.source, setMessagesRef);
-
+/** 镜像 + transport + useChat 装配：账号级单点（useAgentSession 的创建段） */
+function useChatCore(
+  source: string,
+  setMessagesRef: React.RefObject<SetAgentMessages | undefined>,
+): { mirrors: SessionMirrors; chat: AgentChat } {
+  const mirrors = useSessionMirrors(source, setMessagesRef);
   const transport = useMemo(
     () =>
       new TauriAgentTransport({
@@ -740,7 +846,6 @@ export function useAgentSession(params: UseAgentSessionParams): UseAgentSessionS
       }),
     [mirrors.handleEvent, mirrors.handleRecord, mirrors.eventsRef],
   );
-
   const chat = useChat<AgentUIMessage>({
     transport,
     throttle: STREAM_RENDER_THROTTLE_MS,
@@ -751,6 +856,14 @@ export function useAgentSession(params: UseAgentSessionParams): UseAgentSessionS
       );
     },
   });
+  return { mirrors, chat };
+}
+
+export function useAgentSession(params: UseAgentSessionParams): UseAgentSessionState {
+  // 消息状态写入面经 ref 延接：`onFinish` 闭包在 `useChat` 初始化前构造，提问
+  // 归一（镜像侧）与收口折叠（本 hook）写的是同一份消息状态
+  const setMessagesRef = useRef<SetAgentMessages | undefined>(undefined);
+  const { mirrors, chat } = useChatCore(params.source, setMessagesRef);
   const { messages, status, error, setMessages, resumeStream } = chat;
   setMessagesRef.current = setMessages;
 
@@ -759,16 +872,26 @@ export function useAgentSession(params: UseAgentSessionParams): UseAgentSessionS
   mirrorsRef.current = mirrors;
   const statusRef = useRef(status);
   statusRef.current = status;
+  const flushingRef = useRef(false);
 
   // 切会话时断开在挂流用：chat 实例跨渲染稳定，stop 引用稳定
   const abortInFlightStream = chat.stop;
   const replay = useSessionReplay(params, mirrorsRef, status, setMessages, abortInFlightStream);
-  const actions = useSessionActions(chat, statusRef, mirrors, params, setMessages);
-  const ask = useAskAnswer(mirrors, params.sessionId, params.root);
-  const steerAction = useSteer(mirrors, params.sessionId, params.root);
   // 库态派生：轮行含 running 即运行中（与查询面判定同源）
   const running = mirrors.turns.some((turn) => turn.status === 'running');
+  const actions = useSessionActions(
+    chat,
+    statusRef,
+    mirrors,
+    params,
+    running,
+    flushingRef,
+    setMessages,
+  );
+  const ask = useAskAnswer(mirrors, params.sessionId, params.root);
+  const steerAction = useSteer(mirrors, params.sessionId, params.root);
   useSessionStreamSubscription(params, mirrorsRef, resumeStream, running, replay, status);
+  useQueueFlush(actions, flushingRef, running, status, replay);
 
   return {
     root: params.root,
@@ -779,7 +902,10 @@ export function useAgentSession(params: UseAgentSessionParams): UseAgentSessionS
     loading: replay.loading,
     running,
     error: errorChain(replay.error, error?.message, ask.actionError, steerAction.actionError),
-    ...actions,
+    sendMessage: actions.sendMessage,
+    stop: actions.stop,
+    reset: actions.reset,
+    queued: actions.queue.map((item) => item.prompt),
     answer: ask.answer,
     steer: steerAction.steer,
     steering: steerAction.steering,
