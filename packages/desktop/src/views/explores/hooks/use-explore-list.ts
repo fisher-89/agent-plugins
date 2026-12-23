@@ -1,5 +1,5 @@
 import { Channel } from '@tauri-apps/api/core';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { ipc } from '../../../lib/ipc';
 import { notify } from '../../../lib/notify';
@@ -18,6 +18,8 @@ export interface ExploreListState {
   rename: (name: string, newName: string) => void;
   /** 删除记录（不动磁盘文件）：invoke 后 refresh */
   remove: (name: string) => void;
+  /** 在途删除的记录名集合（删除入口据此呈 loading 并禁用，落定后移出） */
+  removing: ReadonlySet<string>;
   /** 标题回填（title 回填唯一写口）：invoke 后 refresh；失败向外 rethrow 供行内呈现 */
   updateTitle: (name: string, title: string) => Promise<void>;
   /** 工作流类型回填（workflow_type 回填唯一写口；promote 选择器改即写）：invoke 后 refresh；失败向外 rethrow 供行内呈现 */
@@ -35,6 +37,7 @@ interface ExploreRecordActions {
   create: (name: string) => void;
   rename: (name: string, newName: string) => void;
   remove: (name: string) => void;
+  removing: ReadonlySet<string>;
 }
 
 /** 详情页动作面（title / workflow_type 回填、promote）：失败向外 rethrow 供详情页行内捕获 */
@@ -70,17 +73,29 @@ function useExploreRecordActions(
     },
     [root, refresh, onError],
   );
+  const [removing, setRemoving] = useState<ReadonlySet<string>>(() => new Set());
+  const removingRef = useRef<Set<string>>(new Set());
   const remove = useCallback(
     (name: string) => {
-      if (!root) return;
+      if (!root || removingRef.current.has(name)) return;
+      removingRef.current.add(name);
+      setRemoving((prev) => new Set([...prev, name]));
       ipc
         .deleteExploreRecord(root, name)
         .then(refresh)
-        .catch((err: unknown) => onError(String(err)));
+        .catch((err: unknown) => onError(String(err)))
+        .finally(() => {
+          removingRef.current.delete(name);
+          setRemoving((prev) => {
+            const next = new Set(prev);
+            next.delete(name);
+            return next;
+          });
+        });
     },
     [root, refresh, onError],
   );
-  return { create, rename, remove };
+  return { create, rename, remove, removing };
 }
 
 /** promote 单次发起：构造进度 Channel 并转发子任务事件给 `onStep`。 */

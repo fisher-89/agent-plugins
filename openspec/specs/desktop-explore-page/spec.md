@@ -46,6 +46,11 @@ agent 会话中**经专用工具 `create_explore_note` 定名落盘**的笔记 S
 - **WHEN** 某 `ExploreRecord` 的 `title` 为「API 重试调研」而 `name` 为 `api-retry`
 - **THEN** 清单条目显示「API 重试调研」，不显示 `api-retry`
 
+#### Scenario: 删除在途期间的条目按钮状态
+
+- **WHEN** 用户点击某条目的删除入口且删除尚未落定
+- **THEN** 该条目的删除按钮呈 loading（`aria-busy="true"` + Spinner）并禁用，重复点击不重复发起 `delete_explore_record`；删除落定后按钮恢复（成功时条目随清单刷新移出，失败时条目保留、按钮可重试）
+
 ### Requirement: 双栏详情与实时预览
 
 探索详情页（`/explores/:name`）SHALL 为左右双栏布局（resizable，可拖分界）：左对话区、右文档预览。详情头 SHALL 渲染 `title`。预览 SHALL 经 `explore_doc_path` 派生绝对路径 + 通用 `read_file` 读取磁盘 `explore.md` 并以既有 `MarkdownDocRenderer` 渲染（路径解析按臂单次、读取与 watch 订阅共用）；页面挂载时 SHALL 对当前 explore.md 发起 watch 订阅，收到修改信号后前端防抖再显式重读刷新（数据面无轮询）。目标文件未落盘或已被删除时预览 SHALL 呈空态（记录保留、不报错），且 MUST NOT 呈现「刷新」入口（空态无刷新对象；刷新入口仅在文档在盘时呈现）。记录 `promoted_to` 非空时（已 promote），详情 SHALL 显示「已转变更」徽标与「查看变更」跳转（路由 `/changes/<promoted_to>`），预览区 SHALL 显示已 promote 提示而非继续读 `.dev-team/explores/<name>.md`（笔记已移走）。

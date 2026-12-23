@@ -293,6 +293,50 @@ describe('useExploreList：无 root 动作守卫与失败语义（AC-8）', () =
     expect(result.current.records).toEqual([record(1, 'old-name')]);
   });
 
+  it('remove 在途：removing 收录该名、重复调用不重发 invoke；成功或失败后移出', async () => {
+    let resolveDelete: (value: unknown) => void = () => {};
+    let rejectDelete: (reason?: unknown) => void = () => {};
+    let attempt = 0;
+    invokeMock.mockImplementation((command: string) => {
+      if (command === 'list_explore_records') return Promise.resolve([record(1, 'api-retry')]);
+      if (command === 'delete_explore_record') {
+        attempt += 1;
+        return new Promise((resolve, reject) => {
+          if (attempt === 1) resolveDelete = resolve;
+          else rejectDelete = reject;
+        });
+      }
+      return Promise.resolve(null);
+    });
+
+    const { result } = renderHook(() => useExploreList(ROOT));
+    await waitFor(() => expect(result.current.records).toHaveLength(1));
+
+    act(() => {
+      result.current.remove('api-retry');
+      result.current.remove('api-retry');
+    });
+    expect(result.current.removing.has('api-retry')).toBe(true);
+    expect(invokeMock.mock.calls.filter(([name]) => name === 'delete_explore_record')).toHaveLength(
+      1,
+    );
+
+    await act(async () => {
+      resolveDelete(true);
+    });
+    await waitFor(() => expect(result.current.removing.has('api-retry')).toBe(false));
+
+    act(() => {
+      result.current.remove('api-retry');
+    });
+    await waitFor(() => expect(result.current.removing.has('api-retry')).toBe(true));
+    await act(async () => {
+      rejectDelete(new Error('删除失败'));
+    });
+    await waitFor(() => expect(result.current.removing.has('api-retry')).toBe(false));
+    expect(result.current.error).toContain('删除失败');
+  });
+
   it('remove reject：error 置位（记录仍在清单）', async () => {
     invokeMock.mockImplementation((command: string) => {
       if (command === 'list_explore_records') return Promise.resolve([record(1, 'keep')]);

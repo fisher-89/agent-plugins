@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import {
   MemoryRouter,
   Route,
@@ -469,6 +469,75 @@ describe('ExploreListView 清单页：条目动作接线（AC-8）', () => {
     );
     expect(screen.getByTestId('explore-detail-title').textContent).toBe('布局设计');
     expect(screen.queryByTestId('explore-detail-missing')).toBeNull();
+  });
+
+  it('正向：删除在途期间删除按钮呈 loading 且禁用、重复点击不重复发起；落定后条目移出', async () => {
+    let resolveDelete: (value: unknown) => void = () => {};
+    let deleted = false;
+    invokeMock.mockImplementation((command: string) => {
+      if (command === 'delete_explore_record') {
+        return new Promise((resolve) => {
+          resolveDelete = resolve;
+        });
+      }
+      if (command === 'list_explore_records') {
+        return Promise.resolve(deleted ? records.filter((r) => r.name !== 'api-retry') : records);
+      }
+      return ipc(command);
+    });
+    renderAt('/explores');
+    await screen.findByTestId('explore-group-active');
+
+    const button = deleteButtonByName('api-retry') as HTMLButtonElement;
+    expect(button.disabled).toBe(false);
+    fireEvent.click(button);
+
+    await waitFor(() => expect(button.disabled).toBe(true));
+    expect(button.getAttribute('aria-busy')).toBe('true');
+    expect(button.querySelector('[data-slot="spinner"]')).not.toBeNull();
+
+    fireEvent.click(button);
+    await act(async () => {});
+    expect(invokeMock.mock.calls.filter(([name]) => name === 'delete_explore_record')).toHaveLength(
+      1,
+    );
+
+    deleted = true;
+    await act(async () => {
+      resolveDelete(true);
+    });
+    await waitFor(() => expect(() => deleteButtonByName('api-retry')).toThrow());
+  });
+
+  it('异常：删除 reject → 按钮复位可重试，error 态呈现后端原文', async () => {
+    let rejectDelete: (reason?: unknown) => void = () => {};
+    invokeMock.mockImplementation((command: string) => {
+      if (command === 'delete_explore_record') {
+        return new Promise((_resolve, reject) => {
+          rejectDelete = reject;
+        });
+      }
+      return ipc(command);
+    });
+    renderAt('/explores');
+    await screen.findByTestId('explore-group-active');
+
+    fireEvent.click(deleteButtonByName('api-retry'));
+    await waitFor(() =>
+      expect((deleteButtonByName('api-retry') as HTMLButtonElement).disabled).toBe(true),
+    );
+
+    await act(async () => {
+      rejectDelete(new Error('删除失败'));
+    });
+
+    await waitFor(() =>
+      expect((deleteButtonByName('api-retry') as HTMLButtonElement).disabled).toBe(false),
+    );
+    const restored = deleteButtonByName('api-retry');
+    expect(restored.getAttribute('aria-busy')).toBe('false');
+    expect(restored.querySelector('[data-slot="spinner"]')).toBeNull();
+    expect((await screen.findByTestId('explore-list-error')).textContent).toContain('删除失败');
   });
 
   it('正向：条目删除 → invoke delete_explore_record（携 root + name）并刷新清单', async () => {

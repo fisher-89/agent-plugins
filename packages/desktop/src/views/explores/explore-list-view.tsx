@@ -14,6 +14,7 @@ import {
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty';
+import { Spinner } from '@/components/ui/spinner';
 
 import { groupExploreRecords } from '../../lib/explore-groups';
 import type { ExploreRecord } from '../../types/dto';
@@ -29,10 +30,12 @@ function ExploreListItem({
   record,
   onOpen,
   onRemove,
+  removing,
 }: {
   record: ExploreRecord;
   onOpen: (name: string) => void;
   onRemove: (name: string) => void;
+  removing: boolean;
 }): React.JSX.Element {
   return (
     <Item
@@ -53,17 +56,20 @@ function ExploreListItem({
             <ItemDescription>{new Date(record.createdAt).toLocaleString()}</ItemDescription>
           </ItemContent>
           <ItemActions>
-            <TextTooltip text="删除">
+            <TextTooltip text={removing ? '删除中…' : '删除'}>
               <Button
                 variant="ghost-destructive"
                 size="icon"
                 data-testid="explore-item-delete"
+                disabled={removing}
+                aria-busy={removing}
+                aria-label={removing ? '删除中' : '删除'}
                 onClick={(e) => {
                   e.stopPropagation();
                   onRemove(record.name);
                 }}
               >
-                <TrashIcon />
+                {removing ? <Spinner /> : <TrashIcon />}
               </Button>
             </TextTooltip>
           </ItemActions>
@@ -82,6 +88,7 @@ function ExploreGroup({
   emptyText,
   onOpen,
   onRemove,
+  removing,
 }: {
   groupTestId: string;
   label: string;
@@ -89,6 +96,7 @@ function ExploreGroup({
   emptyText: string;
   onOpen: (name: string) => void;
   onRemove: (name: string) => void;
+  removing: ReadonlySet<string>;
 }): React.JSX.Element {
   return (
     <section
@@ -103,7 +111,13 @@ function ExploreGroup({
       ) : (
         <ItemGroup>
           {records.map((record) => (
-            <ExploreListItem key={record.id} onOpen={onOpen} onRemove={onRemove} record={record} />
+            <ExploreListItem
+              key={record.id}
+              onOpen={onOpen}
+              onRemove={onRemove}
+              record={record}
+              removing={removing.has(record.name)}
+            />
           ))}
         </ItemGroup>
       )}
@@ -219,6 +233,7 @@ function ListBody({
             onOpen={onOpen}
             onRemove={list.remove}
             records={groups.active}
+            removing={list.removing}
           />
           <ExploreGroup
             emptyText="暂无已转变更。"
@@ -227,6 +242,7 @@ function ListBody({
             onOpen={onOpen}
             onRemove={list.remove}
             records={groups.promoted}
+            removing={list.removing}
           />
         </>
       )}

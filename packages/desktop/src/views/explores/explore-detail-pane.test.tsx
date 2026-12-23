@@ -72,6 +72,7 @@ function makeList(overrides: Partial<ExploreListState> = {}): ExploreListState {
     create: vi.fn(),
     rename: vi.fn(),
     remove: vi.fn(),
+    removing: new Set(),
     updateTitle: vi.fn().mockResolvedValue(undefined),
     updateWorkflowType: vi.fn().mockResolvedValue(undefined),
     promote: vi.fn().mockResolvedValue(undefined),
