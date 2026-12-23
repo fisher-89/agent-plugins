@@ -44,6 +44,7 @@ fn canonicalize_lenient(path: &Path) -> Result<PathBuf, String> {
 
 /// 沙箱校验：`raw` 为模型给出的原始路径字符串（相对或绝对）。返回规范化
 /// 后的 workspace 内路径，或拒绝原因。root 自身合法（canonical == root）。
+/// 仅写面工具（write / edit）消费；只读四工具走 [`resolve`] 不做前缀校验。
 ///
 /// 校验次序：root 先行 canonicalize（root 本身经符号链接落盘是合法形态，
 /// 校验基准取解析后形态）→ 入参绝对则原样、相对则拼 root → 宽容
@@ -69,22 +70,16 @@ pub fn check(root: &Path, raw: &str) -> Result<PathBuf, String> {
     }
 }
 
-/// glob 模式沙箱预检：模式必须 root 相对（不以盘符 / `/` / `~` 开头）且
-/// 不携带 `..` 段——glob 通配段无法 canonicalize，逃逸只在字面段发生，
-/// 字面段封死即无逃逸面。通过后执行体以 root 为基座拼接扫描。
-pub fn check_pattern(root: &Path, pattern: &str) -> Result<(), String> {
-    let raw_path = Path::new(pattern);
-    if raw_path.is_absolute() || pattern.starts_with('~') {
-        return Err(format!("glob 模式必须为 root 相对: {pattern}"));
-    }
-    if raw_path
-        .components()
-        .any(|component| component == std::path::Component::ParentDir)
-    {
-        return Err(format!("glob 模式不得携带 .. 段: {pattern}"));
-    }
-    // root 可解析性兜底（与 [`check`] 同口径；失败即 workspace 异常）
-    root.canonicalize()
-        .map(|_| ())
-        .map_err(|e| format!("workspace root 解析失败: {e}"))
+/// 只读工具路径解析：相对路径拼 root、绝对路径原样，经宽容 canonicalize 收敛
+/// `..` 与符号链接；不做 workspace root 前缀校验——只读四工具（read / grep /
+/// glob / ls）不限制工作区。解析失败回落未规范化路径，由执行体自行报读取错误。
+pub fn resolve(root: &Path, raw: &str) -> PathBuf {
+    let raw_path = Path::new(raw);
+    let candidate = if raw_path.is_absolute() {
+        raw_path.to_path_buf()
+    } else {
+        root.join(raw_path)
+    };
+    let resolved = canonicalize_lenient(&candidate).unwrap_or(candidate);
+    strip_verbatim(&resolved)
 }

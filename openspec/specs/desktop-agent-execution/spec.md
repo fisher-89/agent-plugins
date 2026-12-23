@@ -631,7 +631,7 @@ SDK 引擎 SHALL 对**喂 provider 的请求史**（非 store 转录）实施两
 
 SDK 引擎 SHALL 以静态权限三档起步（无审批反向通道——事件流外的应答协议不进 MVP）：Default 档工具面 = 只读（read / grep / glob / ls），write / edit / bash 拒绝；AcceptEdits 档 = + write / edit / bash；BypassPermissions 档 = 全放行。bash 档位语义（Default 拒绝、AcceptEdits / BypassPermissions 放行）为现有三档对第七工具的自然延伸——只读档不给执行权；**AcceptEdits 与 BypassPermissions 自此首次真实分化**（此前两臂行为完全一致）。默认档 SHALL 为 BypassPermissions（与调试页既有默认一致——本机自有 repo 的调试场景以完整循环为默认）。拒绝 SHALL 经 `SystemNotice{subtype:"permission_denied"}` + is_error=true 的 ToolResult 流出（与 CLI `-p` 无头 Default 档行为同构）。policy SHALL 为纯决策表（档位 × 工具名 → 允许 / 拒绝）密集测试；交互审批协议（`permission_request` 事件 + `agent_respond` 命令 + 应答句柄）MUST NOT 实现（留独立 change）。
 
-路径沙箱：write / edit / read 工具全链 SHALL 经 canonicalize 后做 workspace root 前缀校验（拦 `..\` 相对逃逸与符号链接绕过 root 外目标），校验 SHALL 为纯函数并可密集测试。BypassPermissions 默认档下路径沙箱 SHALL 是模型与 workspace root **之外**任意文件写之间的唯一护栏，其实现质量为必过关卡；workspace root **之内**的文件写另有第二道独立闸——写入保护闸（受保护文件面，见「loop 守卫链写入保护闸与工作区根注入缝」与 desktop-write-protection），二者射程不重叠：沙箱管「能否越出 root」，保护闸管「是否是受保护文件」。bash 进工具面后，**命令执行本身不在路径沙箱射程内**——路径沙箱不过问命令内容，作用于受保护文件的写入由保护闸经命令文本提取覆盖（含重定向 / 删除 / 移动 / 内联脚本）；未受保护文件的改动仍无护栏，真沙箱（job object / 容器）与交互审批留后续 change；命令级白/黑名单 MUST NOT 作为安全手段（假安全）。
+路径沙箱：**写面**工具（write / edit）全链 SHALL 经 canonicalize 后做 workspace root 前缀校验（拦 `..\` 相对逃逸与符号链接绕过 root 外目标），校验 SHALL 为纯函数并可密集测试。**只读四工具（read / grep / glob / ls）不限制工作区**——SHALL 经 `sandbox::resolve` 把相对路径拼 root、绝对路径原样、经宽容 canonicalize 收敛后直接执行，MUST NOT 做 workspace root 前缀校验；glob 的 pattern 原样交执行体（绝对模式直查、相对模式基于 root）。BypassPermissions 默认档下路径沙箱 SHALL 是模型与 workspace root **之外**任意文件写之间的唯一护栏，其实现质量为必过关卡；workspace root **之内**的文件写另有第二道独立闸——写入保护闸（受保护文件面，见「loop 守卫链写入保护闸与工作区根注入缝」与 desktop-write-protection），二者射程不重叠：沙箱管「能否越出 root」，保护闸管「是否是受保护文件」。bash 进工具面后，**命令执行本身不在路径沙箱射程内**——路径沙箱不过问命令内容，作用于受保护文件的写入由保护闸经命令文本提取覆盖（含重定向 / 删除 / 移动 / 内联脚本）；未受保护文件的改动仍无护栏，真沙箱（job object / 容器）与交互审批留后续 change；命令级白/黑名单 MUST NOT 作为安全手段（假安全）。
 
 #### Scenario: 三档决策表
 
@@ -650,8 +650,13 @@ SDK 引擎 SHALL 以静态权限三档起步（无审批反向通道——事件
 
 #### Scenario: 逃逸拦截
 
-- **WHEN** 工具入参路径含 `..\` 相对逃逸，或为符号链接指向 workspace root 外目标
+- **WHEN** 写面工具（write / edit）入参路径含 `..\` 相对逃逸，或为符号链接指向 workspace root 外目标
 - **THEN** canonicalize + 前缀校验拒绝执行（tempdir 驱动密集用例全拦）；root 内合法路径不受影响
+
+#### Scenario: 只读四工具不限工作区
+
+- **WHEN** 以 root 外绝对路径或含 `..\` 的相对路径（或 root 外绝对 glob 模式）调用 read / grep / glob / ls
+- **THEN** 不触发路径沙箱拒绝（无 `sandbox_denied` notice），执行体按解析后的绝对路径直读 / 直查；同一路径经 write / edit 调用仍被沙箱拒绝
 
 #### Scenario: 两道闸并存不互相替代
 

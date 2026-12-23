@@ -63,10 +63,10 @@ fn string_field(input: &Value, field: &str) -> Result<String, String> {
         .ok_or_else(|| format!("入参缺失或非字符串字段: {field}"))
 }
 
-/// 沙箱校验对象提取：工具名 → 入参中的路径类字段值（glob 为 pattern，
+/// 路径校验对象提取：工具名 → 入参中的路径类字段值（glob 为 pattern，
 /// 其余为 path；未知工具 None——policy 已先行拒绝，此处兜底）。八个 archi 工具
 /// （五只读 + 三写：两模型写 + 一契约产物写）与两只只读 DB 工具均无路径参数，显式返回
-/// None（不进路径沙箱改写面——未来入参改名也不引入改写；两模型写工具的落点由 `file` /
+/// None（不进路径校验改写面——未来入参改名也不引入改写；两模型写工具的落点由 `file` /
 /// 父元素推得、`archi_contract` 的 root 取会话 cwd）；`propose_config` 同属显式 None 面
 /// ——其候选里可能出现名为 `path` 的**数据键**，改写它等于篡改用户配置。
 pub fn input_path<'a>(name: &str, input: &'a Value) -> Option<&'a str> {
@@ -189,7 +189,8 @@ async fn read(input: &Value) -> Result<String, String> {
 }
 
 /// grep：行级正则匹配（regex 语法，非法正则 `Err`），命中行以
-/// `路径:行号: 内容` 输出。path 为文件时单文件匹配（无屏蔽层、无扫描闸、无
+/// `路径:行号: 内容` 输出。path 不限工作区（绝对路径或相对 cwd 均按给定义读）；
+/// 为文件时单文件匹配（无屏蔽层、无扫描闸、无
 /// 屏蔽清单首部）；为目录时递归扫描其下文件（`.gitignore` 链屏蔽、双阈值扫描
 /// 闸、不可读文件跳过、命中上限截断留痕）——目录入参曾以「读取失败:
 /// 拒绝访问 (os error 5)」形态误导为权限拒绝，递归分支即该形态的正解。
@@ -582,12 +583,17 @@ fn normalize_trailing_recursive(pattern: &str) -> String {
 
 async fn glob(root: &Path, input: &Value) -> Result<String, String> {
     let pattern = string_field(input, "pattern")?;
-    let base = root.to_string_lossy().replace('\\', "/");
-    let full = format!(
-        "{}/{}",
-        base.trim_end_matches('/'),
-        normalize_trailing_recursive(&pattern.replace('\\', "/"))
-    );
+    let normalized = pattern.replace('\\', "/");
+    let full = if Path::new(&normalized).is_absolute() {
+        normalize_trailing_recursive(&normalized)
+    } else {
+        let base = root.to_string_lossy().replace('\\', "/");
+        format!(
+            "{}/{}",
+            base.trim_end_matches('/'),
+            normalize_trailing_recursive(&normalized)
+        )
+    };
     let entries = glob::glob(&full).map_err(|e| format!("非法 glob 模式: {e}"))?;
     let mut paths: Vec<String> = Vec::new();
     for entry in entries.take(MAX_GLOB_RESULTS + 1).flatten() {

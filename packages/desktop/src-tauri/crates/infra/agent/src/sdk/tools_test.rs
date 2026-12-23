@@ -242,7 +242,7 @@ async fn read_offset与limit截取行区间() {
 }
 
 #[tokio::test]
-async fn read文件不存在返回is_error内容_root外路径经沙箱链拒绝() {
+async fn read文件不存在返回is_error内容_root外路径可读() {
     let dir = tempdir("read-err");
     let root = root_of(&dir);
     let outside = tempdir("read-err-outside");
@@ -255,12 +255,14 @@ async fn read文件不存在返回is_error内容_root外路径经沙箱链拒绝
         .expect_err("缺失文件必须 Err");
     assert!(missing.contains("读取失败"), "实际: {missing}");
 
-    // root 外路径 → 沙箱链拒绝（loop 以 input_path 提取 + check 校验的同一
-    // 组合顺序；执行体本身不内嵌检查，拦截半边归沙箱链）
+    // root 外路径 → 只读工具不受工作区限制：经 resolve 解析后直读
     let input = json!({ "path": outside_file });
     let raw = input_path("read", &input).expect("path 字段在场");
-    let denied = check(&root, raw).expect_err("root 外路径必须被沙箱链拦截");
-    assert!(denied.contains("越出 workspace root"), "实际: {denied}");
+    let resolved = crate::sdk::sandbox::resolve(&root, raw);
+    let output = execute(&root, "read", &json!({ "path": resolved }))
+        .await
+        .expect("root 外路径读取成功");
+    assert!(output.contains("外部"), "root 外文件内容可读: {output}");
 }
 
 // ---------------------------------------------------------------------------
@@ -773,6 +775,37 @@ async fn glob无匹配返回非错误_空模式行为锁定不炸() {
             .await
             .is_err(),
         "非法 glob 模式显式失败"
+    );
+}
+
+#[tokio::test]
+async fn glob不限工作区_绝对模式与父段模式均可命中root外文件() {
+    let dir = tempdir("glob-outside");
+    let root = root_of(&dir);
+    let outside = tempdir("glob-outside-out");
+    write_rel(outside.path(), "secret.txt", "x");
+
+    // 绝对模式：直查 root 外目录
+    let absolute = format!("{}/**/*.txt", flat_path(outside.path()));
+    let output = execute(&root, "glob", &json!({ "pattern": absolute }))
+        .await
+        .expect("绝对模式 glob 成功");
+    assert!(
+        output.contains("secret.txt"),
+        "绝对模式命中 root 外文件: {output}"
+    );
+
+    // 相对模式带 `..` 段：基于 root 拼接后命中 root 外目录
+    let relative = format!(
+        "../{}/**/*.txt",
+        outside.path().file_name().unwrap().to_string_lossy()
+    );
+    let output = execute(&root, "glob", &json!({ "pattern": relative }))
+        .await
+        .expect("父段模式 glob 成功");
+    assert!(
+        output.contains("secret.txt"),
+        "`..` 模式命中 root 外文件: {output}"
     );
 }
 
@@ -1324,11 +1357,7 @@ fn 七通用定义体逐字快照_描述与required面零漂移() {
     let expected: [(&str, &[&str], &str); 7] = [
         ("read", &["path"], "读取文件内容（行号前缀输出）"),
         ("grep", &["path", "pattern"], "行级正则匹配"),
-        (
-            "glob",
-            &["pattern"],
-            "按 glob 模式列出 workspace 内匹配文件（root 相对模式，上限 200 条）",
-        ),
+        ("glob", &["pattern"], "按 glob 模式列出匹配文件"),
         ("ls", &["path"], "列目录：一级条目（目录带 / 后缀），字母序"),
         (
             "write",
@@ -1985,14 +2014,14 @@ fn 提案工具候选内path经沙箱面零改写零拒绝() {
     let input = json!({"candidate": {"path": "../escape/a.ts"}});
     let extracted = input_path(crate::sdk::config_propose::PROPOSE_CONFIG_TOOL, &input);
     assert_eq!(extracted, None, "提取面 None（沙箱链不被触发）");
-    // 对照：同一路径值若挂在 read 上会被沙箱拒绝（提取面是唯一触发点）
+    // 对照：同一路径值若挂在写面工具上会被沙箱拒绝（提取面是唯一触发点）
     let dir = tempdir("propose-sandbox");
     let root = root_of(&dir);
-    let read_input = json!({"path": "../escape/a.ts"});
-    let escape = input_path("read", &read_input).expect("read 取 path");
+    let write_input = json!({"path": "../escape/a.ts"});
+    let escape = input_path("write", &write_input).expect("write 取 path");
     assert!(
         check(&root, escape).is_err(),
-        "对照：逃逸路径经 read 面必被沙箱拒绝（证明提取面即闸门）"
+        "对照：逃逸路径经 write 面必被沙箱拒绝（证明提取面即闸门）"
     );
 }
 

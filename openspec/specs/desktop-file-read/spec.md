@@ -86,7 +86,7 @@
 - `read_explore`（explore 笔记专用读取）→ 前端改「`explore_doc_path` 派生路径 → `read_file`」；
 - `read_exec_output`（零消费者死命令）→ 直接删除（`exec` crate 的库函数 `read_exec_output` / `read_exec_output_in` 保留，仍服务 `checks` crate）。
 
-保留不改的读取面：`read_artifact`（领域信封解析，非纯文件读）、`read_exec_command` / `read_exec_output_delta` / `exec_output_path`（exec 记录专用）、`watch_subscribe` / `watch_unsubscribe`（失效信号通道，非内容读取）、agent 的 `read` 工具（workspace 沙箱内，归 `desktop-agent-execution`）。
+保留不改的读取面：`read_artifact`（领域信封解析，非纯文件读）、`read_exec_command` / `read_exec_output_delta` / `exec_output_path`（exec 记录专用）、`watch_subscribe` / `watch_unsubscribe`（失效信号通道，非内容读取）、agent 的 `read` 工具（不限制工作区，归 `desktop-agent-execution`）。
 
 #### Scenario: 文档预览链路
 

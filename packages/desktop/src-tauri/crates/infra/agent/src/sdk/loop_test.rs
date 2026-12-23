@@ -1724,11 +1724,14 @@ async fn policy拒绝时permission_denied记因与is_error回灌续轮不中断(
 #[tokio::test]
 async fn 沙箱拦截时sandbox_denied记因与is_error回灌() {
     let dir = tempdir("sandbox-deny");
+    let outside = tempdir("sandbox-deny-outside");
+    let outside_file = outside.path().join("secret.txt");
+    std::fs::write(&outside_file, "外部内容").expect("写外部文件");
     let model = FakeModel::with_turns(vec![
         vec![raw_tool_call(
             "tu_4",
-            "read",
-            serde_json::json!({ "path": "D:\\outside\\secret.txt" }),
+            "write",
+            serde_json::json!({ "path": "..\\outside\\secret.txt", "content": "x" }),
         )],
         vec![raw_text("已按拦截继续")],
     ]);
@@ -1743,7 +1746,7 @@ async fn 沙箱拦截时sandbox_denied记因与is_error回灌() {
 
     let notices = notices_of(&events);
     assert_eq!(notices.len(), 1);
-    assert_eq!(notices[0].0, "sandbox_denied", "root 外路径沙箱拦截记因");
+    assert_eq!(notices[0].0, "sandbox_denied", "root 外写路径沙箱拦截记因");
     let has_error_result = events.iter().any(|event| {
         matches!(event, AgentEventKind::Message { role, blocks, .. }
             if role == &AgentMessageRole::Tool
@@ -1751,6 +1754,35 @@ async fn 沙箱拦截时sandbox_denied记因与is_error回灌() {
     });
     assert!(has_error_result, "拦截合成 is_error ToolResult 回灌");
     turn_done_of(&events);
+
+    // 只读工具不受沙箱限制：root 外绝对路径可读（不拦截、不拒）
+    let read_events = drive_loop(
+        &FakeModel::with_turns(vec![
+            vec![raw_tool_call(
+                "tu_read_outside",
+                "read",
+                serde_json::json!({ "path": outside_file.to_string_lossy() }),
+            )],
+            vec![raw_text("读到了")],
+        ]),
+        &loop_turn(dir.path(), AgentPermissionMode::BypassPermissions),
+        &RunHandle::default(),
+    )
+    .await;
+    assert!(
+        !notices_of(&read_events)
+            .iter()
+            .any(|(subtype, _)| *subtype == "sandbox_denied"),
+        "只读 read 不因 root 外路径被沙箱拒"
+    );
+    let read_results = tool_results_of(&read_events);
+    assert_eq!(read_results.len(), 1);
+    assert!(!read_results[0].2, "root 外 read 正常执行（非 is_error）");
+    assert!(
+        read_results[0].1.contains("外部内容"),
+        "读到了 root 外文件内容: {}",
+        read_results[0].1
+    );
 }
 
 // ---------------------------------------------------------------------------

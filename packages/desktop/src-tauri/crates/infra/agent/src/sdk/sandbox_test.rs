@@ -1,14 +1,15 @@
-//! `sandbox` 的单元测试（AC-6）：路径沙箱校验（canonicalize + workspace root
+//! `sandbox` 的单元测试（AC-6）：写面路径沙箱校验（canonicalize + workspace root
 //! 前缀校验）的 `..\` 逃逸拦截、符号链接绕过拦截、前缀边界与特殊形态入参
-//! 锁定。tempfile tempdir 真实目录驱动（进程边界白名单以真实 FS 参与不
+//! 锁定；只读解析函数 `resolve` 不做前缀校验（只读四工具不限制工作区）。
+//! tempfile tempdir 真实目录驱动（进程边界白名单以真实 FS 参与不
 //! mock）；符号链接 / junction 以 std 与 Windows FS API 在 tempdir 内构造。
 //!
-//! Windows 口径：`check` 返回剥除 `\\?\` 前缀后的规范形态，断言以该口径对位。
+//! Windows 口径：`check` / `resolve` 返回剥除 `\\?\` 前缀后的规范形态，断言以该口径对位。
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use crate::sdk::sandbox::{check, check_pattern};
+use crate::sdk::sandbox::{check, resolve};
 use crate::sdk::tools;
 
 /// 符号链接创建串行化（mklink 子进程与同目录链接名互不并发竞争）。
@@ -231,65 +232,82 @@ fn 特殊形态入参_空串归root_中文空格emoji路径_大小写变体行�
 }
 
 // ---------------------------------------------------------------------------
-// read/write/edit 全链一致性：三类路径工具同过 check 单点拦截
+// resolve（只读四工具）：不做 workspace root 前缀校验，仅相对路径拼 root
 // ---------------------------------------------------------------------------
 
 #[test]
-fn read_write_edit三类工具入参路径过同一校验函数root外同样拦截() {
-    let dir = tempdir("all-tools");
+fn 只读解析resolve允许root外路径并收敛相对与绝对形态() {
+    let dir = tempdir("resolve");
     let root = dir.path();
-    let outside = tempdir("all-tools-outside");
-    let outside_file = outside.path().join("x.txt");
+    let outside = tempdir("resolve-outside");
+    let outside_file = outside.path().join("secret.txt");
     write_file(&outside_file, "外部");
 
-    // 全链单点：loop 的 sandbox_rewrite 对 read / write / edit 均取入参
-    // `path` 字段过同一 check（tools::input_path 提取面），此处以三工具名
-    // 各自的入参形态驱动同一校验函数——root 外路径无论哪个工具一律拦截
-    let input = serde_json::json!({ "path": outside_file.to_string_lossy() });
-    for tool in ["read", "write", "edit"] {
-        let Some(raw) = tools::input_path(tool, &input) else {
-            panic!("{tool} 工具应提取 path 字段");
-        };
-        let error = check(root, raw).expect_err("root 外路径三工具同拦截");
-        assert!(error.contains("越出 workspace root"), "{tool}: {error}");
-    }
+    // root 外绝对路径：放行（不限制工作区），返回规范形态
+    let resolved_abs = resolve(root, outside_file.to_string_lossy().as_ref());
+    assert_eq!(
+        strip_for_assert(&resolved_abs),
+        strip_for_assert(&outside_file.canonicalize().unwrap())
+    );
 
-    // root 内路径三工具同放行（单点放行面）
-    write_file(&root.join("ok.txt"), "内部");
-    let inside_input = serde_json::json!({ "path": "ok.txt" });
-    for tool in ["read", "write", "edit"] {
-        let raw = tools::input_path(tool, &inside_input).expect("path 字段在场");
-        assert!(check(root, raw).is_ok(), "{tool} root 内路径放行");
+    // 相对逃逸：拼 root 后收敛 `..` 段，落点即 root 外文件
+    let resolved_rel = resolve(root, "..\\resolve-outside\\secret.txt");
+    assert!(
+        resolved_rel.is_absolute(),
+        "相对路径也解析为绝对: {resolved_rel:?}"
+    );
+    assert!(
+        resolved_rel.ends_with("resolve-outside/secret.txt")
+            || resolved_rel.ends_with("resolve-outside\\secret.txt"),
+        "相对逃逸解析到 root 外目标: {resolved_rel:?}"
+    );
+
+    // root 内相对路径：拼 root 并规范化
+    write_file(&root.join("inside.txt"), "内部");
+    let inside = resolve(root, "inside.txt");
+    assert!(inside.is_absolute() && inside.ends_with("inside.txt"));
+
+    // 不存在路径：不报错、回落规范化拼回形态（读取错误归执行体）
+    let missing = resolve(root, "no/such/file.txt");
+    assert!(missing.ends_with("no/such/file.txt") || missing.ends_with("no\\such\\file.txt"));
+}
+
+/// 断言口径：剥除 Windows 扩展长度前缀（与 `sandbox` 内部一致）。
+fn strip_for_assert(path: &Path) -> String {
+    let text = path.to_string_lossy().into_owned();
+    match text.strip_prefix(r"\\?\") {
+        Some(rest) => rest.to_owned(),
+        None => text,
     }
 }
 
-// ---------------------------------------------------------------------------
-// check_pattern：glob 模式预检（绝对 / `..` 段 / `~` 前缀拒绝；root 相对放行）
-// ---------------------------------------------------------------------------
-
 #[test]
-fn glob模式预检_绝对与父段与波浪线拒绝_root相对放行() {
-    let dir = tempdir("pattern");
+fn 只读四工具input_path仍可提取路径但resolve不做前缀校验() {
+    let dir = tempdir("all-read-tools");
     let root = dir.path();
+    let outside = tempdir("all-read-tools-outside");
+    let outside_file = outside.path().join("x.txt");
+    write_file(&outside_file, "外部");
 
-    // 绝对模式 / `~` 前缀：拒绝
-    let absolute = format!("{}/**/*.rs", root.display());
-    let denied = check_pattern(root, &absolute).expect_err("绝对模式拒绝");
-    assert!(denied.contains("root 相对"), "实际: {denied}");
-    assert!(check_pattern(root, "~/.ssh/*").is_err(), "~ 前缀拒绝");
+    let input = serde_json::json!({ "path": outside_file.to_string_lossy() });
+    for tool in ["read", "grep", "ls"] {
+        let Some(raw) = tools::input_path(tool, &input) else {
+            panic!("{tool} 工具应提取 path 字段");
+        };
+        let resolved = resolve(root, raw);
+        assert!(
+            resolved.ends_with("x.txt"),
+            "{tool}: 只读解析放行 root 外路径: {resolved:?}"
+        );
+        // 对照：写面 check 对同一 root 外路径仍拒绝
+        let error = check(root, raw).expect_err("写面 root 外路径同拦截");
+        assert!(error.contains("越出 workspace root"), "{tool}: {error}");
+    }
 
-    // `..` 段：拒绝（通配段无法 canonicalize，字面段封死）
-    let escaped = check_pattern(root, "../*.rs").expect_err(".. 段拒绝");
-    assert!(escaped.contains(".."), "实际: {escaped}");
-
-    // root 相对模式：放行（含跨目录 ** 形态）
-    assert!(check_pattern(root, "*.rs").is_ok());
-    assert!(check_pattern(root, "src/**/*.ts").is_ok());
-
-    // root 不可解析：兜底显式失败
-    let missing_root = dir.path().join("no-such-root");
+    // glob 模式不再进沙箱预检：绝对模式由执行体直查（相对模式基于 root）
+    let absolute_pattern = format!("{}/**/*.txt", outside.path().display());
     assert!(
-        check_pattern(&missing_root, "*.rs").is_err(),
-        "root 缺失显式失败"
+        tools::input_path("glob", &serde_json::json!({ "pattern": absolute_pattern })).is_some(),
+        "glob pattern 提取面仍在（执行体消费）"
     );
 }

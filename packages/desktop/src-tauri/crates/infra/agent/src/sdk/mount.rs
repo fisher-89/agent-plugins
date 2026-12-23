@@ -797,7 +797,7 @@ fn generic_definition(name: &str) -> ToolDefinition {
             parameters: serde_json::json!({
                 "type": "object",
                 "properties": {
-                    "path": { "type": "string", "description": "workspace 内文件路径" },
+                    "path": { "type": "string", "description": "文件路径（可绝对路径或相对 cwd）" },
                     "offset": { "type": "integer", "description": "起始行号（1 起始，缺省 1）" },
                     "limit": { "type": "integer", "description": "读取行数（缺省至多 2000 行读到文件尾）" }
                 },
@@ -813,7 +813,7 @@ fn generic_definition(name: &str) -> ToolDefinition {
             parameters: serde_json::json!({
                 "type": "object",
                 "properties": {
-                    "path": { "type": "string", "description": "workspace 内文件或目录路径（目录时递归扫描）" },
+                    "path": { "type": "string", "description": "文件或目录路径（目录时递归扫描）" },
                     "pattern": { "type": "string", "description": "正则表达式（regex 语法，非法正则报错）" },
                     "context": { "type": "integer", "description": "匹配行上下文行数（命中行 ± N，缺省 0；窗口合并去重，不连续组间以 -- 分隔）" }
                 },
@@ -822,12 +822,13 @@ fn generic_definition(name: &str) -> ToolDefinition {
         },
         "glob" => ToolDefinition {
             name: "glob".to_owned(),
-            description: "按 glob 模式列出 workspace 内匹配文件（root 相对模式，上限 200 条）"
-                .to_owned(),
+            description:
+                "按 glob 模式列出匹配文件（绝对模式或相对 cwd 的 root 相对模式，上限 200 条）"
+                    .to_owned(),
             parameters: serde_json::json!({
                 "type": "object",
                 "properties": {
-                    "pattern": { "type": "string", "description": "root 相对 glob 模式（如 src/**/*.rs）" }
+                    "pattern": { "type": "string", "description": "glob 模式（绝对或 root 相对，如 src/**/*.rs）" }
                 },
                 "required": ["pattern"]
             }),
@@ -838,7 +839,7 @@ fn generic_definition(name: &str) -> ToolDefinition {
             parameters: serde_json::json!({
                 "type": "object",
                 "properties": {
-                    "path": { "type": "string", "description": "workspace 内目录路径" }
+                    "path": { "type": "string", "description": "目录路径" }
                 },
                 "required": ["path"]
             }),

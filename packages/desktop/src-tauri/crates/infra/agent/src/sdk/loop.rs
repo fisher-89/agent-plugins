@@ -600,6 +600,9 @@ pub(crate) async fn run(
         // 执行 → 回灌（run 不中断）；0.43 起 tool_result 以 CallId / ToolName
         // 构造（与 tool_use 同源配对）。同一 assistant 的全部结果收进一条 user
         // 消息——provider 要求 tool_use 的下一条消息覆盖全部 tool_result。
+        // 路径沙箱只拦写面（write / edit）与 glob pattern 预检；只读四工具
+        // （read / grep / glob / ls）不限制工作区，仅经 `sandbox::resolve` 解析
+        // 绝对路径后直通执行体。
         // 写入保护闸在沙箱**之后**：canonical 路径已在手（判定零 IO），且逃逸
         // 路径先按沙箱成因报错、不被保护闸抢报；保护闸在任何 permission_mode
         // 下均生效（档位门只做「档位是否放行该工具」，保护闸只做「档位已放行
@@ -1121,19 +1124,24 @@ fn answer_envelope(name: &str, text: String) -> String {
     serde_json::json!({ "status": "answered", "answers": answers }).to_string()
 }
 
-/// sandbox 校验与入参改写：路径类工具（path 字段）经 [`sandbox::check`]
-/// 解析后回写 `path`；glob 无 path 字段，以 [`sandbox::check_pattern`] 预检
-/// pattern（执行体以 root 为基座拼接）。其余工具无路径面，原样放行（成员
-/// 校验已先行拒绝下发面外的调用名）。
+/// sandbox 校验与入参改写：写面路径工具（write / edit 的 path 字段）经
+/// [`sandbox::check`] 做 workspace root 前缀校验后回写 `path`；glob 无 path
+/// 字段、pattern 原样交执行体（绝对模式直查、相对基于 root）；只读四工具
+/// （read / grep / ls）经 [`sandbox::resolve`] 解析为绝对路径但不做前缀校验
+/// ——不限制工作区。其余工具无路径面，原样放行（成员校验已先行拒绝下发面外
+/// 的调用名）。
 fn sandbox_rewrite(root: &std::path::Path, name: &str, input: &Value) -> Result<Value, String> {
     let Some(raw) = tools::input_path(name, input) else {
         return Ok(input.clone());
     };
     if name == "glob" {
-        sandbox::check_pattern(root, raw)?;
         return Ok(input.clone());
     }
-    let resolved = sandbox::check(root, raw)?;
+    let resolved = if matches!(name, "read" | "grep" | "ls") {
+        sandbox::resolve(root, raw)
+    } else {
+        sandbox::check(root, raw)?
+    };
     let mut rewritten = input.clone();
     if let Some(object) = rewritten.as_object_mut() {
         object.insert(
