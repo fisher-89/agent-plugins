@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -5,7 +6,7 @@ use std::time::Duration;
 use exec::SystemCommand;
 use foundation::cancel::CancelFlag;
 
-use super::report::{self, to_posix, STRYKER_TMP_DIR_NAME};
+use super::report::{self, stryker_incremental_path, to_posix, STRYKER_TMP_DIR_NAME};
 use super::{stryker_concurrency, SegmentFailure, SEGMENT_SPAWN_TIMEOUT_MS};
 
 /// Stryker 单次执行的 spawn 硬超时**下限**（零文件 / 取不到单轮耗时时退回本值）。
@@ -139,7 +140,8 @@ pub(crate) async fn run_suite(
     let config_path = segment
         .mutation_dir
         .join(report::stryker_config_name(segment.index));
-    let config = build_config(segment, &report_path);
+    let incremental = prepare_incremental_file(segment);
+    let config = build_config(segment, &report_path, incremental);
     let config_json = serde_json::to_string_pretty(&config)
         .map_err(|error| SegmentFailure::Fatal(format!("Stryker config 序列化失败: {error}")))?;
     std::fs::write(&config_path, &config_json).map_err(|error| {
@@ -417,12 +419,68 @@ if (pinnedJest) {{
     )
 }
 
+/// 增量结果文件的启动前准备：裁剪上一轮记录的 `files` 到本轮 `mutate` 范围
+/// （范围外的旧记录会被 Stryker 收尾循环回流进新报告，见 [`trim_incremental_scope`]）；
+/// 不可读 / 不可解析 → 删除（Stryker 对损坏文件直接 throw，缺失反而降级全量）；
+/// 删除失败 → 本轮不启用增量。返回是否把增量项写进临时 config。
+fn prepare_incremental_file(segment: &StrykerSegment<'_>) -> bool {
+    let incremental_path = stryker_incremental_path(segment.mutation_dir);
+    let Ok(raw) = std::fs::read_to_string(&incremental_path) else {
+        return true;
+    };
+    let in_scope: HashSet<String> = segment
+        .files
+        .iter()
+        .map(|file| relative_to_cwd(segment.project_root, segment.suite_cwd, file))
+        .collect();
+    let trimmed = serde_json::from_str::<serde_json::Value>(&raw)
+        .ok()
+        .and_then(|value| trim_incremental_scope(value, &in_scope));
+    let Some(trimmed) = trimmed else {
+        return std::fs::remove_file(&incremental_path).is_ok();
+    };
+    let temp_path =
+        incremental_path.with_file_name(format!("{}.tmp", report::STRYKER_INCREMENTAL_NAME));
+    if std::fs::write(&temp_path, trimmed.to_string()).is_ok()
+        && std::fs::rename(&temp_path, &incremental_path).is_ok()
+    {
+        return true;
+    }
+    let _ = std::fs::remove_file(&temp_path);
+    // 裁剪结果写不回原路径：删掉旧文件以全量跑（Stryker 会重建），删除也失败则禁用增量
+    std::fs::remove_file(&incremental_path).is_ok()
+}
+
+/// 裁剪增量报告的 `files` 键到本轮 `mutate` 范围（键基准一致：相对 `suite_cwd`
+/// 的 POSIX 路径，归一 `./` 与反斜杠）；`testFiles` 原样保留（`killedBy` 映射
+/// 测试 key 依赖它，裁掉会让 `Killed` 全部失效）。顶层缺 `files` 对象 → 视为
+/// 损坏。
+fn trim_incremental_scope(
+    mut value: serde_json::Value,
+    in_scope: &HashSet<String>,
+) -> Option<serde_json::Value> {
+    let files = value
+        .get_mut("files")
+        .and_then(serde_json::Value::as_object_mut)?;
+    files.retain(|key, _| {
+        let normalized = key.replace('\\', "/");
+        let normalized = normalized.strip_prefix("./").unwrap_or(&normalized);
+        in_scope.contains(normalized)
+    });
+    Some(value)
+}
+
 /// 临时 config 组装（CLI `generateTempConfig` 口径的桌面段化形态：`mutate` = 段
 /// 清单、`tempDirName` = 共享 sandbox（全段共用同一路径——sandbox 建置只发生一
 /// 次）、`jsonReporter` 直写段报告路径、`concurrency` = 半 CPU、
 /// `ignorePatterns` = 内置排除项 + workspace 定制项、jest runner 另携
-/// `testRunnerNodeArgs` 预载实例钉文件，见 [`jest_pin_hook_source`]）。
-fn build_config(segment: &StrykerSegment<'_>, report_path: &Path) -> serde_json::Value {
+/// `testRunnerNodeArgs` 预载实例钉文件，见 [`jest_pin_hook_source`]；
+/// `incremental` 开时 `incrementalFile` 指向常驻增量结果文件）。
+fn build_config(
+    segment: &StrykerSegment<'_>,
+    report_path: &Path,
+    incremental: bool,
+) -> serde_json::Value {
     let runner = test_runner(segment.framework);
     let mutate: Vec<String> = segment
         .files
@@ -443,6 +501,11 @@ fn build_config(segment: &StrykerSegment<'_>, report_path: &Path) -> serde_json:
         "timeoutFactor": 1.5,
         "timeoutMS": 10000,
     });
+    if incremental {
+        config["incremental"] = serde_json::json!(true);
+        config["incrementalFile"] =
+            serde_json::json!(to_posix(&stryker_incremental_path(segment.mutation_dir)));
+    }
     // sandbox 排除面：内置项恒在，workspace 定制项随后原样追加（Stryker 规则
     // 按序生效、后到者优先——workspace 可用否定模式覆盖内置项）。
     let mut ignore_patterns: Vec<String> = DEFAULT_IGNORE_PATTERNS

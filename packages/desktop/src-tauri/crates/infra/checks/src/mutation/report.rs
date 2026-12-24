@@ -6,6 +6,15 @@ use checks::model::MutationBlock;
 /// 完整收束后清本轮，段间零清理）。
 pub(crate) const STRYKER_TMP_DIR_NAME: &str = "_stryker-tmp";
 
+/// Stryker 增量结果文件名（突变体级复用状态文件——常驻 mutation 报告目录，
+/// 不在清理面；`.git/info/exclude` 与仓库根 `.gitignore` 排除在归档外）。
+pub(crate) const STRYKER_INCREMENTAL_NAME: &str = "stryker-incremental.json";
+
+/// Stryker 增量结果文件路径（`<plan>/mutation/stryker-incremental.json`）。
+pub(crate) fn stryker_incremental_path(mutation_dir: &Path) -> PathBuf {
+    mutation_dir.join(STRYKER_INCREMENTAL_NAME)
+}
+
 /// 段级原始报告文件名（`<i>` 为段序号；工具原始输出全程留存）。
 pub(crate) fn segment_report_name(index: usize) -> String {
     format!("mutation-seg-{index}.json")

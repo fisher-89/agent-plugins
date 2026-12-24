@@ -898,16 +898,17 @@ pub(crate) fn change_edit_set(root: &Path, base: &str) -> Result<Vec<String>, St
 
 /// mutation 调试产物忽略规则（`.git/info/exclude` 追加面；basename 语义任意
 /// 深度命中——`_stryker-tmp/` 目录段 / `mutation-stryker-seg-*.conf.json` /
-/// `mutation-stryker-seg-*.pin.cjs` 文件名）。一次 ensure 三覆盖：`commit_all`
-/// 的 `add -A`、`dirty` 的 `status --porcelain`、本清单的
-/// `ls-files --others --exclude-standard` 全自动剔除——失败段调试产物留盘复现但
-/// MUST NOT 进归档提交。Windows 保留设备名走同文件、独立 ensure
-/// （[`ensure_windows_reserved_exclude`]）；两者共用
+/// `mutation-stryker-seg-*.pin.cjs` / 常驻增量结果 `stryker-incremental.json`）。
+/// 一次 ensure 三覆盖：`commit_all` 的 `add -A`、`dirty` 的 `status --porcelain`、
+/// 本清单的 `ls-files --others --exclude-standard` 全自动剔除——失败段调试产物
+/// 留盘复现与常驻增量文件均 MUST NOT 进归档提交。Windows 保留设备名走同文件、
+/// 独立 ensure（[`ensure_windows_reserved_exclude`]）；两者共用
 /// [`ensure_exclude_patterns`] 的幂等写盘语义。
-const MUTATION_EXCLUDE_PATTERNS: [&str; 3] = [
+const MUTATION_EXCLUDE_PATTERNS: [&str; 4] = [
     "_stryker-tmp/",
     "mutation-stryker-seg-*.conf.json",
     "mutation-stryker-seg-*.pin.cjs",
+    "stryker-incremental.json",
 ];
 
 /// Windows 保留设备名忽略规则（`.git/info/exclude` 追加面；任意深度命中）。

@@ -17,4 +17,5 @@ node_modules
 # 突变测试
 _stryker-tmp
 mutation-stryker-seg-*.conf.json
+stryker-incremental.json
 

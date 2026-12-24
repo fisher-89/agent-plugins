@@ -2616,6 +2616,11 @@ fn ensure幂等_重复调用不重复追加() {
         1,
         "jest 实例钉规则恰一行: {content}"
     );
+    assert_eq!(
+        content.matches("stryker-incremental.json").count(),
+        1,
+        "常驻增量文件规则恰一行: {content}"
+    );
 }
 
 /// CRLF 兼容 + `.git/info` 目录补建：CRLF 仓追加用 CRLF、目录缺失重建。
@@ -2676,6 +2681,11 @@ fn ensure后_调试产物三面全剔() {
         &root,
         "openspec/changes/demo/reports/test/app_vite-plus/mutation/mutation-stryker-seg-0.pin.cjs",
         "",
+    );
+    fs_write(
+        &root,
+        "openspec/changes/demo/reports/test/app_vite-plus/mutation/stryker-incremental.json",
+        "{}\n",
     );
     // 对照组：普通编辑照常入清单
     fs_write(&root, "a.txt", "edited\n");

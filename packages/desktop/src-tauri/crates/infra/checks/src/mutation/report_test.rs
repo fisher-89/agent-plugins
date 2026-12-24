@@ -17,8 +17,9 @@ use tempfile::TempDir;
 use super::{
     cleanup_stryker_artifacts, is_complete_report, merged_block_path, mtime_ms, segment_patch_name,
     segment_patch_path, segment_report_name, segment_report_path, segment_reusable,
-    stryker_config_name, stryker_jest_pin_name, stryker_retained_artifacts, to_posix,
-    write_merged_block, write_segment_patch, write_segment_report, STRYKER_TMP_DIR_NAME,
+    stryker_config_name, stryker_incremental_path, stryker_jest_pin_name,
+    stryker_retained_artifacts, to_posix, write_merged_block, write_segment_patch,
+    write_segment_report, STRYKER_INCREMENTAL_NAME, STRYKER_TMP_DIR_NAME,
 };
 
 /// 段报告 fixture（工具原始输出原样——含未知键与特殊字符，写盘不重排不丢）。
@@ -220,8 +221,8 @@ fn 完整性判据_partial部分成果不复用() {
 
 /// 清理边界（AC-5）：`cleanup_stryker_artifacts` 只删 `_stryker-tmp/`、
 /// `mutation-stryker-seg-*.conf.json` 与 `mutation-stryker-seg-*.pin.cjs`；
-/// 段级 / 归并报告等报告工件 MUST NOT 被清理；不存在目录 → best-effort 静默
-/// （不 panic）。
+/// 段级 / 归并报告等报告工件与常驻增量文件 MUST NOT 被清理；不存在目录 →
+/// best-effort 静默（不 panic）。
 #[test]
 fn stryker清理边界_报告工件不触碰() {
     let (_dir, mutation) = mutation_dir();
@@ -237,6 +238,9 @@ fn stryker清理边界_报告工件不触碰() {
     fs::write(mutation.join(stryker_config_name(3)), "{}").expect("写 config 3");
     fs::write(mutation.join(stryker_jest_pin_name(0)), "").expect("写 pin 0");
     fs::write(mutation.join(stryker_jest_pin_name(3)), "").expect("写 pin 3");
+
+    // 常驻增量文件（状态文件——不在清理面）
+    fs::write(stryker_incremental_path(&mutation), "{}").expect("写增量文件");
 
     // 报告工件（段级 × 2 + 归并块 + 段补丁）
     write_segment_report(&mutation, 0, SEG_RAW).expect("段报告 0");
@@ -277,6 +281,10 @@ fn stryker清理边界_报告工件不触碰() {
     assert!(segment_report_path(&mutation, 1).is_file(), "段报告 1 留存");
     assert!(segment_patch_path(&mutation, 0).is_file(), "段补丁留存");
     assert!(merged_block_path(&mutation).is_file(), "归并块留存");
+    assert!(
+        stryker_incremental_path(&mutation).is_file(),
+        "常驻增量文件不在清理面（状态文件留盘复用）"
+    );
 
     // 二次清理幂等（best-effort——目录已在首轮删除）
     cleanup_stryker_artifacts(&mutation);
@@ -306,9 +314,10 @@ fn stryker保留清单_sandbox与过程产物字典序() {
     fs::create_dir_all(&sandbox).expect("建 sandbox");
     fs::write(mutation.join(stryker_config_name(3)), "{}").expect("写 config 3");
     fs::write(mutation.join(stryker_jest_pin_name(0)), "").expect("写 pin 0");
-    // 报告工件不列
+    // 报告工件与常驻增量文件不列
     write_segment_report(&mutation, 0, SEG_RAW).expect("段报告 0");
     write_segment_patch(&mutation, 0, "patch").expect("段补丁 0");
+    fs::write(stryker_incremental_path(&mutation), "{}").expect("写增量文件");
 
     assert_eq!(
         stryker_retained_artifacts(&mutation),
@@ -330,6 +339,12 @@ fn 命名与路径面_逐字与posix归一() {
     assert_eq!(stryker_config_name(7), "mutation-stryker-seg-7.conf.json");
     assert_eq!(stryker_jest_pin_name(7), "mutation-stryker-seg-7.pin.cjs");
     assert_eq!(STRYKER_TMP_DIR_NAME, "_stryker-tmp");
+    assert_eq!(STRYKER_INCREMENTAL_NAME, "stryker-incremental.json");
+    assert_eq!(
+        stryker_incremental_path(Path::new("C:\\ws\\mutation")),
+        Path::new("C:\\ws\\mutation").join("stryker-incremental.json"),
+        "常驻增量文件落在 mutation 目录"
+    );
 
     let dir = Path::new("C:\\ws\\reports\\app_rust\\mutation");
     assert_eq!(

@@ -5,12 +5,13 @@ use std::time::{Duration, Instant};
 use tempfile::TempDir;
 
 use super::super::mod_test::{wait_pid, wait_pid_gone, SpawnWindow};
-use super::super::report::{stryker_jest_pin_path, to_posix};
+use super::super::report::{stryker_incremental_path, stryker_jest_pin_path, to_posix};
 use super::super::stryker_concurrency;
 use super::super::{SegmentFailure, SEGMENT_SPAWN_TIMEOUT_MS};
 use super::{
     build_config, ensure_on_path, jest_pin_hook_source, joined_node_path, node_path_entries,
-    plugin_package, relative_to_cwd, resolve_stryker_entry, run_suite, test_runner, StrykerSegment,
+    plugin_package, prepare_incremental_file, relative_to_cwd, resolve_stryker_entry, run_suite,
+    test_runner, trim_incremental_scope, StrykerSegment,
 };
 
 /// Stryker 段报告 canned（metrics 面：9 killed + 1 survived / total 10——
@@ -55,6 +56,7 @@ fn 临时config组装_共享sandbox与半cpu与json直写() {
     let config = build_config(
         &segment(suite_cwd, mutation_dir, 0, &files, project, "vite-plus"),
         &report_path,
+        true,
     );
 
     // mutate = 段清单逐项（cwd 相对化）
@@ -97,6 +99,7 @@ fn 临时config组装_共享sandbox与半cpu与json直写() {
     let config1 = build_config(
         &segment(suite_cwd, mutation_dir, 1, &files, project, "vite-plus"),
         &seg1_report,
+        true,
     );
     assert_eq!(
         config1["tempDirName"], config["tempDirName"],
@@ -124,7 +127,7 @@ fn ignore_patterns_内置项恒在与workspace追加() {
         ..segment(suite_cwd, mutation_dir, 0, &files, project, "vitest")
     };
 
-    let config = build_config(&custom_segment, &report_path);
+    let config = build_config(&custom_segment, &report_path, true);
 
     assert_eq!(
         config["ignorePatterns"],
@@ -139,7 +142,7 @@ fn ignore_patterns_内置项恒在与workspace追加() {
         ..segment(suite_cwd, mutation_dir, 0, &files, project, "vitest")
     };
     assert_eq!(
-        build_config(&empty_segment, &report_path)["ignorePatterns"],
+        build_config(&empty_segment, &report_path, true)["ignorePatterns"],
         serde_json::json!(["openspec", ".dev-team"]),
         "显式空数组 → 仅内置项"
     );
@@ -147,7 +150,7 @@ fn ignore_patterns_内置项恒在与workspace追加() {
     // 未设 → 仅内置项
     let default_segment = segment(suite_cwd, mutation_dir, 0, &files, project, "vitest");
     assert_eq!(
-        build_config(&default_segment, &report_path)["ignorePatterns"],
+        build_config(&default_segment, &report_path, true)["ignorePatterns"],
         serde_json::json!(["openspec", ".dev-team"]),
         "未设 → 仅内置项"
     );
@@ -280,6 +283,7 @@ fn runner与插件包映射_三框架封闭() {
     let jest_config = build_config(
         &segment(suite_cwd, mutation_dir, 0, &files, project, "jest"),
         &mutation_dir.join("mutation-seg-0.json"),
+        true,
     );
     assert_eq!(jest_config["testRunner"], serde_json::json!("jest"));
     assert_eq!(
@@ -337,6 +341,7 @@ fn 清单边界_空单超大与suite_config块() {
     let empty = build_config(
         &segment(suite_cwd, mutation_dir, 0, &[], project, "vitest"),
         &report_path,
+        true,
     );
     assert_eq!(empty["mutate"], serde_json::json!([]), "空清单面");
 
@@ -345,6 +350,7 @@ fn 清单边界_空单超大与suite_config块() {
     let config = build_config(
         &segment(suite_cwd, mutation_dir, 0, &single, project, "vitest"),
         &report_path,
+        true,
     );
     assert_eq!(config["mutate"], serde_json::json!(["src/only.test.ts"]));
 
@@ -355,6 +361,7 @@ fn 清单边界_空单超大与suite_config块() {
     let config = build_config(
         &segment(suite_cwd, mutation_dir, 0, &huge, project, "vitest"),
         &report_path,
+        true,
     );
     assert_eq!(
         config["mutate"].as_array().expect("mutate 为数组").len(),
@@ -375,7 +382,7 @@ fn 清单边界_空单超大与suite_config块() {
             "vitest",
         )
     };
-    let config = build_config(&with_config, &report_path);
+    let config = build_config(&with_config, &report_path, true);
     assert_eq!(
         config["vitest"],
         serde_json::json!({ "configFile": "vitest.workspace.ts" }),
@@ -450,10 +457,146 @@ impl SpawnWs {
     }
 }
 
+/// 正向：增量结果项——`incremental` 开时临时 config 携 `incremental: true` 与
+/// 绝对 POSIX 的 `incrementalFile`；关（损坏文件删不掉）时两键俱缺。
+#[test]
+fn 增量项_incrementalFile路径与关闭面() {
+    let project = Path::new("/ws/root");
+    let suite_cwd = Path::new("/ws/root/app");
+    let mutation_dir = Path::new("/ws/root/reports/test/app/mutation");
+    let report_path = mutation_dir.join("mutation-seg-0.json");
+    let files = vec!["app/src/a.ts".to_owned()];
+
+    let enabled = build_config(
+        &segment(suite_cwd, mutation_dir, 0, &files, project, "vitest"),
+        &report_path,
+        true,
+    );
+    assert_eq!(enabled["incremental"], serde_json::json!(true));
+    assert_eq!(
+        enabled["incrementalFile"],
+        serde_json::json!("/ws/root/reports/test/app/mutation/stryker-incremental.json"),
+        "incrementalFile 指向 mutation 目录下的常驻增量文件（POSIX 绝对路径）"
+    );
+
+    let disabled = build_config(
+        &segment(suite_cwd, mutation_dir, 0, &files, project, "vitest"),
+        &report_path,
+        false,
+    );
+    assert!(disabled.get("incremental").is_none());
+    assert!(disabled.get("incrementalFile").is_none());
+}
+
+/// 裁剪：只留本轮 `mutate` 范围内的 `files` 键（归一 `./` 与反斜杠）；
+/// `testFiles` 原样保留；缺 `files` 对象 → `None`（视为损坏）。
+#[test]
+fn 增量裁剪_范围外剔除与testFiles保留() {
+    let value = serde_json::json!({
+        "schemaVersion": "1.0",
+        "files": {
+            "src/in.ts": { "source": "a", "mutants": [] },
+            ".\\src\\win.ts": { "source": "b", "mutants": [] },
+            "src/out.ts": { "source": "c", "mutants": [] }
+        },
+        "testFiles": {
+            "src/in.test.ts": { "tests": [] },
+            "src/out.test.ts": { "tests": [] }
+        }
+    });
+    let in_scope: std::collections::HashSet<String> =
+        ["src/in.ts".to_owned(), "src/win.ts".to_owned()]
+            .into_iter()
+            .collect();
+
+    let trimmed = trim_incremental_scope(value, &in_scope).expect("files 对象在位");
+    let files = trimmed["files"].as_object().expect("files 保持对象");
+    assert!(files.contains_key("src/in.ts"), "范围内保留");
+    assert!(files.contains_key(".\\src\\win.ts"), "反斜杠键归一后命中");
+    assert!(!files.contains_key("src/out.ts"), "范围外剔除");
+    assert_eq!(
+        trimmed["testFiles"].as_object().map(|map| map.len()),
+        Some(2),
+        "testFiles 原样保留"
+    );
+    assert_eq!(trimmed["schemaVersion"], serde_json::json!("1.0"));
+
+    assert!(
+        trim_incremental_scope(serde_json::json!({ "schemaVersion": "1.0" }), &in_scope).is_none(),
+        "缺 files 对象 → 损坏（None）"
+    );
+}
+
+/// 增量准备面（真盘）：无文件 → 启用增量；合法文件被裁剪并写回；损坏文件被
+/// 删除后启用增量（Stryker 缺失会降级全量）。
+#[test]
+fn 增量准备_裁剪写回与损坏删除() {
+    let tmp = tempfile::Builder::new()
+        .prefix("checks-mutation-stryker-incremental-")
+        .tempdir()
+        .expect("创建临时目录失败");
+    let root = tmp.path().to_path_buf();
+    let suite_cwd = root.join("app");
+    let mutation_dir = root.join("reports").join("mutation");
+    fs::create_dir_all(&mutation_dir).expect("建 mutation 目录");
+    let files = vec!["app/src/in.ts".to_owned()];
+    let seg = StrykerSegment {
+        suite_cwd: &suite_cwd,
+        entry_cwd: &suite_cwd,
+        mutation_dir: &mutation_dir,
+        index: 0,
+        files: &files,
+        project_root: &root,
+        framework: "vitest",
+        suite_config: None,
+        ignore_patterns: None,
+    };
+    let incremental_path = stryker_incremental_path(&mutation_dir);
+
+    // 无文件 → 启用增量（Stryker 见缺降级全量并重建）
+    assert!(prepare_incremental_file(&seg), "无增量文件 → 启用增量");
+
+    // 合法文件：范围外剔除写回、范围内保留
+    fs::write(
+        &incremental_path,
+        serde_json::json!({
+            "files": { "src/in.ts": {}, "src/out.ts": {} },
+            "testFiles": { "src/out.test.ts": {} }
+        })
+        .to_string(),
+    )
+    .expect("写增量文件");
+    assert!(prepare_incremental_file(&seg), "合法文件 → 启用增量");
+    let written: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&incremental_path).expect("写回后在盘"))
+            .expect("写回 JSON 可解析");
+    assert_eq!(
+        written["files"].as_object().map(|map| map.len()),
+        Some(1),
+        "范围外剔除写回"
+    );
+    assert!(written["files"].get("src/in.ts").is_some());
+    assert!(written["testFiles"].get("src/out.test.ts").is_some());
+    assert_eq!(
+        fs::read_dir(&mutation_dir)
+            .expect("读目录")
+            .flatten()
+            .filter(|entry| entry.file_name().to_string_lossy().ends_with(".tmp"))
+            .count(),
+        0,
+        "临时文件不残留"
+    );
+
+    // 损坏文件 → 删除后启用增量
+    fs::write(&incremental_path, "not json{{{").expect("写损坏增量文件");
+    assert!(prepare_incremental_file(&seg), "损坏文件删除后启用增量");
+    assert!(!incremental_path.exists(), "损坏文件已删除（缺失走全量）");
+}
+
 /// 正向：**spawn 模板展开**——argv 逐参等值（`node <本地 Stryker 入口> run
 /// <config>`，config = `mutation-stryker-seg-0.conf.json`）+ spawn cwd 捕获 + 段
 /// 报告经假 spawn `jsonReporter` 面直写落位（假 spawn 记录面——Mock 表装置，
-/// 执行链真实组合）。
+/// 执行链真实组合）；临时 config 携 `incremental` 项（常驻增量文件）。
 #[tokio::test]
 async fn spawn模板展开_argv逐参等值与cwd捕获() {
     let ws = SpawnWs::new("argv");
@@ -510,6 +653,12 @@ async fn spawn模板展开_argv逐参等值与cwd捕获() {
         config["mutate"],
         serde_json::json!(["src/a.test.ts", "src/b.test.ts"])
     );
+    assert_eq!(config["incremental"], serde_json::json!(true));
+    assert_eq!(
+        config["incrementalFile"],
+        serde_json::json!(to_posix(&stryker_incremental_path(&ws.mutation_dir))),
+        "incrementalFile = mutation 目录下常驻增量文件"
+    );
 }
 
 /// 正向：jest 实例钉——`testRunnerNodeArgs` 仅 jest runner 携 `--require` 钩子
@@ -526,6 +675,7 @@ fn jest实例钉_仅jest携钩子与源转义() {
     let jest_config = build_config(
         &segment(suite_cwd, mutation_dir, 0, &files, project, "jest"),
         &report_path,
+        true,
     );
     let pin_path = stryker_jest_pin_path(mutation_dir, 0);
     assert_eq!(
@@ -538,7 +688,8 @@ fn jest实例钉_仅jest携钩子与源转义() {
         assert!(
             build_config(
                 &segment(suite_cwd, mutation_dir, 0, &files, project, framework),
-                &report_path
+                &report_path,
+                true,
             )
             .get("testRunnerNodeArgs")
             .is_none(),

@@ -160,7 +160,7 @@ Stryker 桶 SHALL 为一次执行建一份 sandbox（`tempDirName`），执行�
 
 Stryker 临时 config 的 `ignorePatterns` SHALL 恒先注入桌面内置排除项 `["openspec", ".dev-team"]`（变更语料与架构域不属于被测代码树，复制进 sandbox 只增建置成本），其后**原样追加** workspace `mutation.ignore_patterns`：设置时保序追加（MUST NOT trim / 去重 / 改写），未设时仅内置项，显式空数组合法。内置项在前是因为 Stryker 规则按序匹配、后到者优先——workspace 可用否定模式覆盖内置项。Stryker **不读 `.gitignore`**、内置 `ALWAYS_IGNORE` 只含 `node_modules` / `.git` 等——需要剪枝的构建产物目录（如 `src-tauri/target` / `dist`）SHALL 由 workspace 显式配置；未配置时 sandbox 会整份复制这些目录（实测 541,743 文件 / ~119GB）。
 
-突变执行的过程产物清理 SHALL 由各框架自持的清理函数完成，且只在两个时点执行：①**复用门未命中、本轮将真实执行**时，spawn 前清上一轮过程产物；②**完整收束**（非 Fatal / Interrupted / Cancelled，且非中断回读的部分成果）后，立即清本轮过程产物。过程产物面 = Stryker 的 `_stryker-tmp/`、`mutation-stryker-seg-*.conf.json` 与 `mutation-stryker-seg-*.pin.cjs`、cargo-mutants 的 `mutants.out/` / `mutants.out.old/` / `<suite 执行目录>/target/mutants-scratch/`。**复用命中零 spawn SHALL NOT 执行任何清理**：盘上残留原样保留，报告工件复用。清理为 best-effort——删除失败 MUST NOT 阻断执行。
+突变执行的过程产物清理 SHALL 由各框架自持的清理函数完成，且只在两个时点执行：①**复用门未命中、本轮将真实执行**时，spawn 前清上一轮过程产物；②**完整收束**（非 Fatal / Interrupted / Cancelled，且非中断回读的部分成果）后，立即清本轮过程产物。过程产物面 = Stryker 的 `_stryker-tmp/`、`mutation-stryker-seg-*.conf.json` 与 `mutation-stryker-seg-*.pin.cjs`、cargo-mutants 的 `mutants.out/` / `mutants.out.old/` / `<suite 执行目录>/target/mutants-scratch/`。**复用命中零 spawn SHALL NOT 执行任何清理**：盘上残留原样保留，报告工件复用。清理为 best-effort——删除失败 MUST NOT 阻断执行。Stryker 常驻增量结果文件 `stryker-incremental.json` 属状态文件、**不在清理面**（成功 / 失败 / 中断 / 取消均不删除），也不进失败桶保留产物清单。
 
 报告工件（报告树内 `mutation-seg-*.json`、`mutation.json`、`.patch` 与 live 记录）MUST NOT 被清理；`mutants.out/outcomes.json` 是工具工作目录，其权威副本已转写为 `mutation-seg-0.json`。**失败（Fatal / Interrupted / Cancelled）与中断回读的部分成果 SHALL 保留不清理**，失败面（升格 report / Err）附保留产物路径供复现，保留至该 suite 下一次真实执行开始前；rust 桶失败零保留（无临时面）；保留产物由 workspace `.git/info/exclude` 保证 MUST NOT 进归档提交（见清单封装 Requirement 的 ensure 语义）。
 
@@ -252,11 +252,13 @@ MutationTest 失败 SHALL 一律升格相位 fail（零 WorkerAgent 会话，不
 
 ### Requirement: 整体复用与执行中断的部分成果回读
 
-MutationTest SHALL 以**桶级**复用门保证幂等，但只复用**成功结果**：原始报告 `mutation-seg-0.json` 在位、输入（突变面源文件 + 测试文件）mtime 未变、报告为完整执行（非中断回读的部分成果）、且按本次 suite 阈值判定达标（`build_mutation_block(...).pass`）SHALL 复用该桶结果（零 spawn）；任一输入 mtime 变化、上次未达标、报告为部分成果或不可解析 SHALL 使该桶失效重跑。失败结果不缓存——下一轮必须重新执行；成功结果的幂等复用 MUST NOT 演变为反复全量跑。整体执行没有中途断点，故复用粒度只能到桶——这是对「重跑必复现」的正当取舍，半成品由下一条的回读承担。
+MutationTest SHALL 以**桶级**复用门保证幂等，但只复用**成功结果**：原始报告 `mutation-seg-0.json` 在位、输入（突变面源文件 + 测试文件）mtime 未变、报告为完整执行（非中断回读的部分成果）、且按本次 suite 阈值判定达标（`build_mutation_block(...).pass`）SHALL 复用该桶结果（零 spawn）；任一输入 mtime 变化、上次未达标、报告为部分成果或不可解析 SHALL 使该桶失效重跑。桶级复用门只认成功结果；成功结果的幂等复用 MUST NOT 演变为反复全量跑。整体执行没有中途断点，故复用粒度只能到桶——半成品由下一条的回读承担。
+
+Stryker 桶在真实执行时 SHALL 启用突变体级增量（config `incremental: true`，`incrementalFile` 指向 `reports/test/<plan>/mutation/stryker-incremental.json`——常驻状态文件，非报告工件）：未改动的源码位置与未变测试的旧突变体结果由 Stryker 复用，仅重跑变化部分。上一轮未达标（`Fail`）不阻止突变体级增量复用——桶级复用门的「失败结果不缓存」只管整桶零 spawn 复用，不约束 Stryker 内部的突变体级复用。增量文件 SHALL 在每次真实执行 spawn 前按本轮 `mutate` 范围裁剪：`files` 只保留本轮 `mutate` 命中的文件（范围外旧记录会被 Stryker 收尾循环回流进新报告，污染计数），`testFiles` 原样保留（`killedBy` 映射依赖）；不可解析 / 缺 `files` 对象 → 删除该文件后走全量（Stryker 对损坏文件直接 throw，缺失反而降级全量）；删除失败 → 本轮不传增量项。增量文件 SHALL 由 workspace `.git/info/exclude`（`stryker-incremental.json`）与仓库根 `.gitignore` 排除在归档提交之外。
 
 执行被超时 / 取消 / 崩溃终止时，已判完的突变体 MUST NOT 随结果一并丢弃：cargo-mutants 边跑边往 `mutants.out/` 下的 `caught.txt` / `missed.txt` / `timeout.txt` / `unviable.txt` 追加「一行一突变体」，而 `outcomes.json` 只在正常退出时落盘。故终止时 SHALL 回读这四个增量文件、以行数合成计数面，并把该结果标记为**部分成果**（合成载荷携 `partial: true`；进程输出留痕「中断回读」）——部分成果照常写盘留痕，但 MUST NOT 进入复用门（下一轮重跑）。**四个文件全缺或全空时 MUST NOT 合成零计数载荷**——那是「一件都没判完」，与「全被 caught」语义相反，必须走原中断面。
 
-Stryker 无相应的增量成果文件（报告只在正常退出时由 jsonReporter 写出），故其终止面只有中断一条路径。
+Stryker 的增量结果文件同样只在正常收束时由 Stryker 写出，故其终止面只有中断一条路径（被中断那轮的进度不入档，下一轮从上次正常收束的增量文件起步）。
 
 #### Scenario: 输入未变且上次达标零 spawn 复用
 
@@ -271,7 +273,27 @@ Stryker 无相应的增量成果文件（报告只在正常退出时由 jsonRepo
 #### Scenario: 上次未达标不复用
 
 - **WHEN** 上一轮段报告完整但 score < threshold（`conclusion = Fail`），重入且输入未变
-- **THEN** 该桶不复用，真实重跑；MUST NOT 以旧未达标报告顶替下一轮执行（失败结果不缓存）
+- **THEN** 该桶不复用，真实重跑（桶级门不认失败结果）；Stryker 桶真实重跑时递增复用未变部分的旧突变体结果
+
+#### Scenario: 未达标后的突变体级增量复用
+
+- **WHEN** 上一轮 Stryker 桶未达标，本轮真实执行且增量文件在位
+- **THEN** 源码位置与测试 key 均未变的旧突变体结果被增量复用（含旧 `Survived`），仅变化部分重跑；桶级复用门不因增量复用而跳过本轮执行
+
+#### Scenario: 增量文件按本轮范围裁剪
+
+- **WHEN** 常驻增量文件的 `files` 含本轮 `mutate` 清单之外的文件（上轮编辑集残留）
+- **THEN** spawn 前裁剪写回，`files` 只保留本轮 `mutate` 命中的文件（键归一 `./` 与反斜杠）；`testFiles` 原样保留；范围外旧突变体 MUST NOT 出现在本轮报告计数中
+
+#### Scenario: 增量文件损坏自愈
+
+- **WHEN** 常驻增量文件不可解析或缺 `files` 对象
+- **THEN** 删除该文件后本轮走全量（Stryker 缺失即降级全量并重建）；删除失败 → 本轮临时 config MUST NOT 含增量项（Stryker 对损坏文件直接 throw）
+
+#### Scenario: 增量文件不在清理面
+
+- **WHEN** Stryker 桶完整收束（含成功 / 未达标）后执行清理
+- **THEN** `stryker-incremental.json` 在盘保留，不进失败桶保留产物清单，且由 git 忽略规则排除在归档提交之外
 
 #### Scenario: 部分成果不复用
 
@@ -352,13 +374,13 @@ Stryker 无相应的增量成果文件（报告只在正常退出时由 jsonRepo
 | `crates/core/orchestration/src/walker.rs`（`step_mutation_test_upgraded_phase_log`） | 升格落账 | report = `feedback_text`（≤2000）、evidence = `diagnose_brief` + 报告目录、三会话槽位 None |
 | `crates/core/orchestration/src/port.rs` | 载荷语义（字段面不变） | `MutationTestOutcome.feedback_text` 消费者由「反馈边修复 prompt」改为「升格 report」 |
 | `crates/core/workflow/src/write/phase_table_test.rs` | 声明守卫 | `Escalate` 仅允许出现在 TestExecution / MutationTest 步的断言 |
-| `crates/infra/vcs/src/git.rs` | 清单取数与合入排除面 | `ensure_mutation_artifact_exclude(root)`（三 pattern 幂等写 `.git/info/exclude`）+ `reset_staged_mutation_artifacts`（索引残留撤出）、`MUTATION_EXCLUDE_PATTERNS` |
+| `crates/infra/vcs/src/git.rs` | 清单取数与合入排除面 | `ensure_mutation_artifact_exclude(root)`（四 pattern 幂等写 `.git/info/exclude`：`_stryker-tmp/` / `*.conf.json` / `*.pin.cjs` / `stryker-incremental.json`）+ `reset_staged_mutation_artifacts`（索引残留撤出）、`MUTATION_EXCLUDE_PATTERNS` |
 | `crates/infra/checks/src/mutation/mod.rs` | 整体执行与失败面 | `enum SegmentFailure { Fatal(String), Interrupted(String), Cancelled(String) }`（`Display` 同型）；`execute(root, change, files, patch, cancel)` / `run_suite(..., cancel)` / `execute_suite(..., cancel)` 贯穿 cancel；`execute_suite` 返回 `(MutationSegReport, bool)`，布尔位标记「中断回读的部分成果」；`Cancelled` → `fault = Some(Stopped)`（不产 `conclusion = Error` 升格面）、`Interrupted` → `conclusion = Error` + `fault = None`、`Fatal` → `Err` |
 | `crates/infra/checks/src/mutation/segments.rs` | 耗时估算单点 | `SEC_PER_MUTANT`（需按仓库校准）/ `TIMEOUT_SAFETY_FACTOR`（2.0）/ `EST_MUTANTS_PER_FILE`（兜底密度）；`estimate_duration_sec(mutants) = mutants × SEC_PER_MUTANT`（**不含固定开销项**）、`estimate_mutants(file_count)`、`run_spawn_timeout_ms(mutants)` |
 | `crates/infra/checks/src/mutation/mod.rs`（归桶） | mutate 面过滤与路径派生 | `bucket_suites`：`is_file_excluded` 全桶 + `is_stryker_instrumentable` / `is_interface_file`（`.i.*`）/ `is_test_file`（tool-scoped）；测试文件经 `derive_source_file` 反推同目录源码（在盘 + 同一过滤后入面）；`suite_test_cwd` / `suite_mutation_cwd`（LCA 或 `mutation.cwd` 相对 suite root）+ `normalize_lexical` / `common_ancestor`；全桶滤空 → `skip_outcome(MutationSkipReason::EmptyDiff)` |
 | `crates/infra/checks/src/mutation/mod.rs`（保留面） | 失败桶临时面保留 | `retain` 只对 `MutationTool::Stryker` 失败桶置位；`retained_artifacts_section(&retained)` 拼入 `feedback_text` / `Err` |
 | `crates/infra/checks/src/mutation/cargo_mutants.rs` | 整体执行（rust） | `run_suite(patch_path, exec_dir, mutant_count, cancel) -> (String, bool)` 经 `run_shell`（`CARGO_TARGET_DIR=target` 相对注入 + `TEMP`/`TMP`/`TMPDIR` 重定向到 `target/mutants-scratch` + `--profile mutants` + `--gitignore true` + `TAURI_CONFIG` 版本覆盖、超时按 `segments::run_spawn_timeout_ms`、`RetryPolicy::none()`）；`recover_partial(exec_dir)` 从 `caught.txt`/`missed.txt`/`timeout.txt`/`unviable.txt` 行数合成计数面（全空 → `None`）；`TimedOut` / `Cancelled` / 崩溃臂先试回读，回读不到才映射 `Interrupted` / `Cancelled` |
-| `crates/infra/checks/src/mutation/stryker.rs` | 整体执行（js 族） | `run_suite(segment, round_duration_ms, cancel) -> (String, bool)`：`resolve_stryker_entry(entry_cwd)` 从**测试执行目录**向上解析本地 `@stryker-mutator/core` 入口；jest runner 桶另写 `mutation-stryker-seg-<i>.pin.cjs`（`jest_pin_hook_source`：worker `--require` 预载，把裸 `jest` 钉到测试执行目录实例）；命令串 `node "<entry>" run "<config>"` 经 `SystemCommand::script` + `run_shell`（`cwd = suite_cwd`（mutation 沙箱根）、`with_node_version(entry_cwd)`、`env = NODE_PATH`（`node_path_env(entry_cwd)`：安装目录祖先链的 `node_modules` 与 pnpm hoist 目录，拼接既有值）、超时按 `estimate_timeout_ms(突变数, 单轮测试耗时)`、`RetryPolicy::none()`）；`build_config` 的 `ignorePatterns` = 内置 `["openspec", ".dev-team"]` + workspace `mutation.ignore_patterns` 原样追加（未设仅内置项）、jest runner 另携 `testRunnerNodeArgs: ["--require", <钉文件>]`；突变数 = 文件总行数 × `MUTANTS_PER_LINE`（业界通用值）；`PER_MUTANT_TEST_RATIO` = 0.1（业界通用值）；无增量成果文件，终止面只有中断一条路径（布尔位恒 `false`） |
+| `crates/infra/checks/src/mutation/stryker.rs` | 整体执行（js 族） | `run_suite(segment, round_duration_ms, cancel) -> (String, bool)`：`resolve_stryker_entry(entry_cwd)` 从**测试执行目录**向上解析本地 `@stryker-mutator/core` 入口；jest runner 桶另写 `mutation-stryker-seg-<i>.pin.cjs`（`jest_pin_hook_source`：worker `--require` 预载，把裸 `jest` 钉到测试执行目录实例）；命令串 `node "<entry>" run "<config>"` 经 `SystemCommand::script` + `run_shell`（`cwd = suite_cwd`（mutation 沙箱根）、`with_node_version(entry_cwd)`、`env = NODE_PATH`（`node_path_env(entry_cwd)`：安装目录祖先链的 `node_modules` 与 pnpm hoist 目录，拼接既有值）、超时按 `estimate_timeout_ms(突变数, 单轮测试耗时)`、`RetryPolicy::none()`）；`build_config` 的 `ignorePatterns` = 内置 `["openspec", ".dev-team"]` + workspace `mutation.ignore_patterns` 原样追加（未设仅内置项）、jest runner 另携 `testRunnerNodeArgs: ["--require", <钉文件>]`；`build_config` 的 `incremental` 项由 `prepare_incremental_file(segment)` 决定：`stryker-incremental.json` 不存在 / 合法 → `incremental: true` + `incrementalFile`（先按本轮 `mutate` 裁剪 `files` 写回，`trim_incremental_scope`）；损坏 → 删除后启用；删除失败 → 两键俱缺；突变数 = 文件总行数 × `MUTANTS_PER_LINE`（业界通用值）；`PER_MUTANT_TEST_RATIO` = 0.1（业界通用值）；无中断回读路径（布尔位恒 `false`，增量文件只在正常收束时由 Stryker 写出） |
 | `crates/core/orchestration/src/port.rs` | 载荷 | `MutationTestOutcome { conclusion, skip, score, threshold, counts, report_paths, feedback_text, fault: Option<RunFault> }`（仍零 Serialize，不出线） |
 | `crates/core/orchestration/src/walker.rs`（`step_mutation_test_escalate`） | 升格落账入口改调用 | 改调 `settle_phase(PhaseSettle::Fail(PhaseFail { item: "突变测试", report, evidence, executor_session: None }))`（原 `step_mutation_test_upgraded_phase_log` 退役）；`feedback_text` / 报告路径清单装配逐字不变；三会话槽位 None；随后 `StepFlow::Upgraded` |
 | `crates/core/orchestration/src/port.rs` | port 契约 | `MutationRunner::run(&self, root: &str, name: &str, files: &[String], patch: &str, cancel: CancelFlag, on_output_ref: Option<OutputRefSink>) -> BoxToolFuture`（末位与 `StaticCheckRunner` / `TestExecutionRunner` 同形） |

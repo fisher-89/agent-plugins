@@ -2409,6 +2409,12 @@ async fn 成功全段_临时产物照清() {
     let sandbox = mutation_dir.join("_stryker-tmp");
     fs::create_dir_all(sandbox.join("stale-marker")).expect("预置上一轮 sandbox");
     window.set_sandbox(&sandbox.join("current-run"));
+    // 常驻增量文件（状态文件——清理面之外，成功后仍在盘）
+    fs::write(
+        mutation_dir.join("stryker-incremental.json"),
+        r#"{"files":{"src/a.ts":{}},"testFiles":{}}"#,
+    )
+    .expect("预置增量文件");
 
     let files = vec!["app/src/a.ts".to_owned()];
     let output = run(&ws, &files).await.expect("成功面应成功");
@@ -2426,6 +2432,14 @@ async fn 成功全段_临时产物照清() {
         })
         .collect();
     assert!(leftover.is_empty(), "成功收束临时 config 照清");
+    let incremental: serde_json::Value = serde_json::from_str(
+        &fs::read_to_string(mutation_dir.join("stryker-incremental.json")).expect("增量文件在盘"),
+    )
+    .expect("增量文件可解析");
+    assert!(
+        incremental["files"].get("src/a.ts").is_some(),
+        "常驻增量文件不在清理面且已按本轮范围裁剪保留: {incremental}"
+    );
     assert!(report_path.is_file(), "段级报告工件原样在位");
     assert!(
         mutation_dir.join("mutation.json").is_file(),

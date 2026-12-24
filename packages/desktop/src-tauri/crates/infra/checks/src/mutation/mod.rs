@@ -1065,7 +1065,8 @@ fn counts_of(measured: &MutationMeasured) -> MutationCounts {
 /// 突变过程产物清场分派（各框架自持清理口径；best-effort，不阻断执行）。
 ///
 /// 调用点只有两处：复用门未命中、本轮将真实执行时清上一轮；完整收束后清本轮。
-/// 复用命中零 spawn MUST NOT 调用。
+/// 复用命中零 spawn MUST NOT 调用。Stryker 常驻增量文件 `stryker-incremental.json`
+/// 属状态文件、不在清理面（见 `report::cleanup_stryker_artifacts`）。
 fn cleanup_stale_artifacts(bucket: &SuiteBucket, mutation_dir: &Path) {
     match bucket.tool {
         Some(MutationTool::Stryker) => stryker::cleanup_stale_artifacts(mutation_dir),
