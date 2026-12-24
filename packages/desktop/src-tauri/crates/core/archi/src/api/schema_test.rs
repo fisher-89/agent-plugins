@@ -5105,10 +5105,6 @@ fn verify_class_members构造器禁throw() {
     );
 }
 
-/// 修改（AC-5 / AC-7）：值位允许集的动态部分派生自规则表——规则表置空后 `protocol_value_keys`
-/// 归零，`outcome` / `result` 都成表外键；仅注记的值位通过；派生机制仍在（读 `meta().common`
-/// + `protocol_key` 换算单点）。
-
 /// 新增（AC-7）：整份 schema 走 `validate_schema`——值位写 `outcome`（`returns` 或字段值位）
 /// ⇒ `Err(ApiError::Contract)` 点名 pointer 与允许集；仅注记通过；`protocol_value_keys`
 /// 归零由 `meta().common` 空表保证。
