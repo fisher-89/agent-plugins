@@ -1024,7 +1024,7 @@ describe('useAgentSession：early-resolve 镜像形态与订阅寻址', () => {
     await act(async () => {});
 
     // 入队且零 agent_start / 零本地提问推入；软停止经 agent_interrupt 发出
-    expect(result.current.queued).toEqual(['排队消息']);
+    expect(result.current.queued).toEqual([{ id: 1, text: '排队消息' }]);
     expect(callsOf('agent_start')).toHaveLength(0);
     expect(messageIds(result.current.messages)).toEqual(before);
     expect(argsOf('agent_interrupt')).toEqual({ root: ROOT, sessionId: SESSION_ID });

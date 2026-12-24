@@ -72,7 +72,14 @@ function UserMessageBase({ message }: { message: AgentUIMessage }): React.JSX.El
   return (
     <Message data-testid="chat-bubble" data-role={message.role}>
       <MessageContent>
-        <Bubble variant="tinted" className="w-full max-w-full">
+        <Bubble
+          variant={message.metadata?.queued ? 'outline' : 'tinted'}
+          className={cn(
+            'w-full max-w-full',
+            message.metadata?.queued &&
+              '*:data-[slot=bubble-content]:border-dashed *:data-[slot=bubble-content]:border-muted-foreground/60',
+          )}
+        >
           <BubbleContent className="w-full">
             <UserBubbleBody message={message} />
           </BubbleContent>

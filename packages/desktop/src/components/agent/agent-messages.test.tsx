@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import type * as ToolCards from '@/components/agent/message-cards/tool-cards';
 
 import { foldSessionMessages, type AgentUIMessage } from '../../lib/agent-adapter';
-import { filterConversation } from '../../lib/agent-virtual';
+import { buildConversationMessages } from '../../lib/agent-virtual';
 import type { AgentBlock, AgentEvent, TurnSummary } from '../../types/dto';
 import { AgentMessages } from './agent-messages';
 
@@ -336,7 +336,7 @@ afterEach(() => {
 
 describe('AgentMessages：四变体气泡', () => {
   it('user 文本、assistant 文本、reasoning（思考折叠）、tool 对卡四类部件分别呈现', async () => {
-    render(<AgentMessages messages={fold(bubbleEvents())} loading={false} />);
+    render(<AgentMessages queued={[]} messages={fold(bubbleEvents())} loading={false} />);
 
     expect(bubblesOfRole('user')).toHaveLength(1);
     expect(bubblesOfRole('assistant')).toHaveLength(1);
@@ -365,7 +365,7 @@ describe('AgentMessages：四变体气泡', () => {
   });
 
   it('user 气泡为整宽 tinted 泡、assistant 无泡底（对齐属性迁移基线）', () => {
-    render(<AgentMessages messages={fold(bubbleEvents())} loading={false} />);
+    render(<AgentMessages queued={[]} messages={fold(bubbleEvents())} loading={false} />);
 
     const [userBubble] = bubblesOfRole('user');
     const [assistantBubble] = bubblesOfRole('assistant');
@@ -386,7 +386,7 @@ describe('AgentMessages：四变体气泡', () => {
       message(2, [{ kind: 'text', text: '第二段' }], null, 1),
     ];
 
-    render(<AgentMessages messages={fold(events)} loading={false} />);
+    render(<AgentMessages queued={[]} messages={fold(events)} loading={false} />);
 
     const assistants = bubblesOfRole('assistant');
     expect(assistants).toHaveLength(1);
@@ -417,7 +417,7 @@ describe('AgentMessages：四变体气泡', () => {
         },
       ]),
     ];
-    render(<AgentMessages messages={fold(events)} loading={false} />);
+    render(<AgentMessages queued={[]} messages={fold(events)} loading={false} />);
 
     // 命中注册表：呈问卷卡（问题与选项逐字可读），而非默认对卡
     const card = screen.getByTestId('ask-question-card');
@@ -439,7 +439,7 @@ describe('AgentMessages：四变体气泡', () => {
 
 describe('AgentMessages：超长 user 提问默认折叠', () => {
   it('短提问（一二行）→ 无折叠触发按钮，正文直出', () => {
-    render(<AgentMessages messages={fold(bubbleEvents())} loading={false} />);
+    render(<AgentMessages queued={[]} messages={fold(bubbleEvents())} loading={false} />);
 
     const [userBubble] = bubblesOfRole('user');
     expect(within(userBubble as HTMLElement).queryByTestId('user-bubble-toggle')).toBeNull();
@@ -452,7 +452,7 @@ describe('AgentMessages：超长 user 提问默认折叠', () => {
       userMessage(0, long, 1),
       message(1, [{ kind: 'text', text: '答' }], null, 1),
     ];
-    render(<AgentMessages messages={fold(events)} loading={false} />);
+    render(<AgentMessages queued={[]} messages={fold(events)} loading={false} />);
 
     const [userBubble] = bubblesOfRole('user');
     const toggle = within(userBubble as HTMLElement).getByTestId('user-bubble-toggle');
@@ -488,7 +488,7 @@ describe('AgentMessages：超长 user 提问默认折叠', () => {
       ],
     };
 
-    render(<AgentMessages messages={[message]} loading={false} />);
+    render(<AgentMessages queued={[]} messages={[message]} loading={false} />);
 
     const [userBubble] = bubblesOfRole('user');
     expect(within(userBubble as HTMLElement).queryByTestId('user-bubble-toggle')).toBeNull();
@@ -501,7 +501,7 @@ describe('AgentMessages：超长 user 提问默认折叠', () => {
       userMessage(0, '一'.repeat(200), 1),
       message(1, [{ kind: 'text', text: '答' }], null, 1),
     ];
-    render(<AgentMessages messages={fold(events)} loading={false} />);
+    render(<AgentMessages queued={[]} messages={fold(events)} loading={false} />);
 
     expect(screen.getByTestId('user-bubble-toggle').textContent).toContain('展开');
   });
@@ -534,7 +534,7 @@ describe('AgentMessages：system 消息过滤', () => {
     const bubbles = fold(bubbleEvents());
     const messages = [...bubbles, ...carrierMessages];
 
-    render(<AgentMessages messages={messages} loading={false} />);
+    render(<AgentMessages queued={[]} messages={messages} loading={false} />);
 
     // 载体消息的 data 部件不出现在对话透镜
     expect(screen.queryByTestId('event-run-started')).toBeNull();
@@ -550,12 +550,67 @@ describe('AgentMessages：system 消息过滤', () => {
 });
 
 // ---------------------------------------------------------------------------
+// 排队消息进入对话流：末尾合成虚线描边 user 泡
+// ---------------------------------------------------------------------------
+
+describe('AgentMessages：排队消息进入对话流', () => {
+  it('queued 非空 → 末尾追加虚线描边 user 泡（逐条按序）；空数组 → 零排队气泡', () => {
+    const messages = fold(bubbleEvents());
+
+    const { rerender } = render(
+      <AgentMessages
+        queued={[
+          { id: 1, text: '第一条排队' },
+          { id: 2, text: '第二条排队' },
+        ]}
+        messages={messages}
+        loading={false}
+      />,
+    );
+
+    // 既有一条 user 气泡 + 两条排队气泡；排队泡在末端（吸附层按 user 索引全量常驻）
+    const stickies = stickyNodes();
+    expect(stickies).toHaveLength(3);
+    expect(stickies.map((node) => node.textContent)).toEqual([
+      '帮我看看重试逻辑',
+      '第一条排队',
+      '第二条排队',
+    ]);
+    const queuedBubbles = screen
+      .getAllByTestId('chat-bubble')
+      .filter((node) => node.getAttribute('data-role') === 'user')
+      .slice(1);
+    expect(queuedBubbles).toHaveLength(2);
+    for (const bubble of queuedBubbles) {
+      const bubbleRoot = bubble.querySelector('[data-slot="bubble"]');
+      expect(bubbleRoot?.getAttribute('data-variant')).toBe('outline');
+      expect(bubbleRoot?.className).toContain('border-dashed');
+    }
+    // 正常提问不受影响：仍为 tinted 泡
+    const normalBubble = screen
+      .getAllByTestId('chat-bubble')
+      .find((node) => node.getAttribute('data-role') === 'user');
+    expect(normalBubble?.querySelector('[data-slot="bubble"]')?.getAttribute('data-variant')).toBe(
+      'tinted',
+    );
+
+    rerender(<AgentMessages queued={[]} messages={messages} loading={false} />);
+    expect(bubblesOfRole('user')).toHaveLength(1);
+    expect(
+      screen
+        .getAllByTestId('chat-bubble')
+        .some((node) => node.querySelector('[data-variant="outline"]') !== null),
+    ).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------
 // 容器组合与状态呈现（虚拟化形态）
 // ---------------------------------------------------------------------------
 
 describe('AgentMessages：容器组合', () => {
   it('message-scroller 组合与滚动容器结构：Provider + 视口 + 内容 + 到底按钮', () => {
-    render(<AgentMessages messages={fold(bubbleEvents())} loading={false} />);
+    render(<AgentMessages queued={[]} messages={fold(bubbleEvents())} loading={false} />);
 
     const section = screen.getByTestId('agent-messages');
     for (const className of ['flex', 'min-h-0', 'flex-1', 'flex-col']) {
@@ -575,7 +630,7 @@ describe('AgentMessages：容器组合', () => {
 
 describe('AgentMessages：空态与运行中态', () => {
   it('messages 为空 → empty 态呈现，不抛错', () => {
-    render(<AgentMessages messages={[]} loading={false} />);
+    render(<AgentMessages queued={[]} messages={[]} loading={false} />);
 
     expect(screen.getByTestId('conversation-empty') !== null).toBe(true);
     expect(screen.queryAllByTestId('chat-bubble')).toHaveLength(0);
@@ -583,20 +638,20 @@ describe('AgentMessages：空态与运行中态', () => {
 
   it('全为 system 载体消息（过滤后为空）→ empty 态呈现（判定基于过滤后列表）', () => {
     const messages = fold([runStarted(0, 1), systemNotice(1, 2)], []);
-    render(<AgentMessages messages={messages} loading={false} />);
+    render(<AgentMessages queued={[]} messages={messages} loading={false} />);
 
     expect(screen.getByTestId('conversation-empty') !== null).toBe(true);
     expect(screen.queryAllByTestId('chat-bubble')).toHaveLength(0);
   });
 
   it('loading 且可见列表为空 → 会话还原中态', () => {
-    render(<AgentMessages messages={[]} loading={true} />);
+    render(<AgentMessages queued={[]} messages={[]} loading={true} />);
 
     expect(screen.getByTestId('agent-messages-loading') !== null).toBe(true);
   });
 
   it('loading 但已有可见气泡 → 不呈现还原中态，气泡照常呈现', () => {
-    render(<AgentMessages messages={fold(bubbleEvents())} loading={true} />);
+    render(<AgentMessages queued={[]} messages={fold(bubbleEvents())} loading={true} />);
 
     expect(screen.queryByTestId('agent-messages-loading')).toBeNull();
     expect(bubblesOfRole('user')).toHaveLength(1);
@@ -604,7 +659,7 @@ describe('AgentMessages：空态与运行中态', () => {
   });
 
   it('运行中标记已退役：头部不再有 agent-messages-running 节点', () => {
-    render(<AgentMessages messages={fold(bubbleEvents())} loading={false} />);
+    render(<AgentMessages queued={[]} messages={fold(bubbleEvents())} loading={false} />);
 
     expect(screen.queryByTestId('agent-messages-running')).toBeNull();
     expect(within(screen.getByTestId('agent-messages')).queryByText('运行中…')).toBeNull();
@@ -622,7 +677,7 @@ describe('AgentMessages：全量虚拟窗口', () => {
       emptyTurnMessage(9000 + index, 'completed'),
     );
 
-    render(<AgentMessages messages={[...normal, ...empties]} loading={false} />);
+    render(<AgentMessages queued={[]} messages={[...normal, ...empties]} loading={false} />);
 
     const assistants = bubblesOfRole('assistant');
     expect(assistants.length).toBeGreaterThan(0);
@@ -635,7 +690,7 @@ describe('AgentMessages：全量虚拟窗口', () => {
   });
 
   it('同一 1000 条 fixture → 末项底边与内容底边对齐（末项 translateY + 估值 + paddingEnd = height）', () => {
-    render(<AgentMessages messages={turnConversation(1000)} loading={false} />);
+    render(<AgentMessages queued={[]} messages={turnConversation(1000)} loading={false} />);
     const viewport = screen
       .getByTestId('agent-messages')
       .querySelector<HTMLElement>('[data-slot="message-scroller-viewport"]');
@@ -668,7 +723,7 @@ describe('AgentMessages：全量虚拟窗口', () => {
 
 describe('AgentMessages：user 消息常驻吸附', () => {
   it('12 条 user → 吸附层恰 12 条（各一条 user 气泡），虚拟层 user 节点为零', () => {
-    render(<AgentMessages messages={turnConversation(24)} loading={false} />);
+    render(<AgentMessages queued={[]} messages={turnConversation(24)} loading={false} />);
 
     const stickies = stickyNodes();
     expect(stickies).toHaveLength(12);
@@ -682,7 +737,7 @@ describe('AgentMessages：user 消息常驻吸附', () => {
   });
 
   it('吸附层几何与虚拟项同基准：sticky top 逐条等于该索引的估值起点，且无 transform', () => {
-    render(<AgentMessages messages={turnConversation(24)} loading={false} />);
+    render(<AgentMessages queued={[]} messages={turnConversation(24)} loading={false} />);
     const roles = alternatingRoles(24);
     const starts = expectedStarts(roles);
 
@@ -695,7 +750,7 @@ describe('AgentMessages：user 消息常驻吸附', () => {
   });
 
   it('吸附层 span 首尾闭合：第 k 条 height = 第 k+1 条 top − 第 k 条 top，末条闭合到内容高度', () => {
-    render(<AgentMessages messages={turnConversation(24)} loading={false} />);
+    render(<AgentMessages queued={[]} messages={turnConversation(24)} loading={false} />);
     const stickies = stickyNodes();
     const tops = stickies.map((node) => Number.parseFloat(node.style.top));
     const heights = stickies.map((node) => Number.parseFloat(node.style.height));
@@ -711,7 +766,7 @@ describe('AgentMessages：user 消息常驻吸附', () => {
   });
 
   it('气泡同渲染件：吸附层 user 气泡为 tinted 泡 + 底衬容器，零渐变 / 有阴影', () => {
-    render(<AgentMessages messages={turnConversation(4)} loading={false} />);
+    render(<AgentMessages queued={[]} messages={turnConversation(4)} loading={false} />);
     const sticky = stickyNodes()[0] as HTMLElement;
     const inner = sticky.firstElementChild as HTMLElement;
 
@@ -729,14 +784,14 @@ describe('AgentMessages：user 消息常驻吸附', () => {
   it('异常：无 user 消息（全 assistant）→ 零吸附层节点，不抛错', () => {
     const messages = fold([message(1, [{ kind: 'text', text: '只有回答' }])]);
 
-    render(<AgentMessages messages={messages} loading={false} />);
+    render(<AgentMessages queued={[]} messages={messages} loading={false} />);
 
     expect(stickyNodes()).toHaveLength(0);
     expect(bubblesOfRole('assistant')).toHaveLength(1);
   });
 
   it('边界：单条 user → 恰 1 条 sticky，top 为 paddingStart、height 为内容高度减之', () => {
-    render(<AgentMessages messages={turnConversation(1)} loading={false} />);
+    render(<AgentMessages queued={[]} messages={turnConversation(1)} loading={false} />);
     const sticky = stickyNodes()[0] as HTMLElement;
     const total = contentHeight();
 
@@ -749,7 +804,7 @@ describe('AgentMessages：user 消息常驻吸附', () => {
   it('边界：单条 assistant（无 user）→ 零 sticky、恰 1 条 assistant 气泡', () => {
     const messages = fold([message(1, [{ kind: 'text', text: '只有回答' }])]);
 
-    render(<AgentMessages messages={messages} loading={false} />);
+    render(<AgentMessages queued={[]} messages={messages} loading={false} />);
 
     expect(stickyNodes()).toHaveLength(0);
     expect(bubblesOfRole('assistant')).toHaveLength(1);
@@ -762,7 +817,7 @@ describe('AgentMessages：user 消息常驻吸附', () => {
     ];
 
     for (const [label, messages] of cases) {
-      const { unmount } = render(<AgentMessages messages={messages} loading={false} />);
+      const { unmount } = render(<AgentMessages queued={[]} messages={messages} loading={false} />);
       expect(stickyNodes(), label).toHaveLength(0);
       expect(itemNodes(), label).toHaveLength(0);
       expect(screen.getByTestId('conversation-empty'), label).not.toBeNull();
@@ -774,7 +829,7 @@ describe('AgentMessages：user 消息常驻吸附', () => {
   it('异常：吸附层高度回填 —— 实测 0 回落 estimateSize、实测 88 生效且账目随之变化', () => {
     vi.stubGlobal('ResizeObserver', ProgrammableResizeObserver);
     ProgrammableResizeObserver.instances = [];
-    render(<AgentMessages messages={turnConversation(2)} loading={false} />);
+    render(<AgentMessages queued={[]} messages={turnConversation(2)} loading={false} />);
     const roles = alternatingRoles(2);
     const baseHeight = expectedHeight(roles);
     expect(contentHeight()).toBe(baseHeight);
@@ -815,7 +870,9 @@ describe('AgentMessages：user 消息常驻吸附', () => {
     }
     vi.stubGlobal('IntersectionObserver', CountingObserver);
 
-    const { container } = render(<AgentMessages messages={turnConversation(30)} loading={false} />);
+    const { container } = render(
+      <AgentMessages queued={[]} messages={turnConversation(30)} loading={false} />,
+    );
 
     expect(CountingObserver.instances).toBe(0);
     expect(screen.queryByTestId('history-load-hint')).toBeNull();
@@ -827,7 +884,7 @@ describe('AgentMessages：user 消息常驻吸附', () => {
   });
 
   it('正向：点击第 k 条吸附的用户气泡 → 视口滚动到该轮提问的起点', () => {
-    render(<AgentMessages messages={turnConversation(8)} loading={false} />);
+    render(<AgentMessages queued={[]} messages={turnConversation(8)} loading={false} />);
     const scroll = installScrollStub();
     const starts = expectedStarts(alternatingRoles(8));
     const targetIndex = 4; // 第 3 条 user（user 索引 0 / 2 / 4 …）
@@ -847,7 +904,7 @@ describe('AgentMessages：user 消息常驻吸附', () => {
       userMessage(0, long, 1),
       message(1, [{ kind: 'text', text: '答' }], null, 1),
     ];
-    render(<AgentMessages messages={fold(events)} loading={false} />);
+    render(<AgentMessages queued={[]} messages={fold(events)} loading={false} />);
     const scroll = installScrollStub();
     act(() => {
       scroll.setTop(33);
@@ -877,14 +934,16 @@ describe('AgentMessages：user 消息常驻吸附', () => {
 
     const usersFixture = build(6, 'user');
     const assistantsFixture = build(6, 'assistant');
-    expect(filterConversation(usersFixture)).toHaveLength(6);
-    expect(filterConversation(assistantsFixture)).toHaveLength(6);
+    expect(buildConversationMessages(usersFixture, [])).toHaveLength(6);
+    expect(buildConversationMessages(assistantsFixture, [])).toHaveLength(6);
 
-    const users = render(<AgentMessages messages={usersFixture} loading={false} />);
+    const users = render(<AgentMessages queued={[]} messages={usersFixture} loading={false} />);
     const userHeight = contentHeight();
     users.unmount();
 
-    const assistants = render(<AgentMessages messages={assistantsFixture} loading={false} />);
+    const assistants = render(
+      <AgentMessages queued={[]} messages={assistantsFixture} loading={false} />,
+    );
     const assistantHeight = contentHeight();
     assistants.unmount();
 
@@ -899,35 +958,35 @@ describe('AgentMessages：user 消息常驻吸附', () => {
 describe('AgentMessages：首帧与换会话贴底复位', () => {
   it('正向：换会话（sessionId A → B、条数不变）→ 视口复位回末端目标值', () => {
     const { rerender } = render(
-      <AgentMessages messages={sessionConversation('A')} loading={false} />,
+      <AgentMessages queued={[]} messages={sessionConversation('A')} loading={false} />,
     );
     const scroll = installScrollStub();
 
     act(() => {
       scroll.setTop(0);
     });
-    rerender(<AgentMessages messages={sessionConversation('B')} loading={false} />);
+    rerender(<AgentMessages queued={[]} messages={sessionConversation('B')} loading={false} />);
 
     // 复位键经透镜重渲染通道成立：两侧非 null 且不等 ⇒ 贴底一次
     expect(scroll.top()).toBe(endTarget());
   });
 
   it('边界：只传 messages（loading / running 缺席）→ 复位键派生不改变入参契约', () => {
-    const { rerender } = render(<AgentMessages messages={sessionConversation('A')} />);
+    const { rerender } = render(<AgentMessages queued={[]} messages={sessionConversation('A')} />);
     const scroll = installScrollStub();
 
     act(() => {
       scroll.setTop(0);
     });
     // 三字段外的额外入参一律不需要：复位完全由消息集合的会话身份驱动
-    rerender(<AgentMessages messages={sessionConversation('B')} />);
+    rerender(<AgentMessages queued={[]} messages={sessionConversation('B')} />);
 
     expect(scroll.top()).toBe(endTarget());
   });
 
   it('异常：同会话追加（sessionId 不变、尾部新增消息）→ 不把视口拽回末端', () => {
     const base = sessionConversation('A');
-    const { rerender } = render(<AgentMessages messages={base} loading={false} />);
+    const { rerender } = render(<AgentMessages queued={[]} messages={base} loading={false} />);
     const scroll = installScrollStub();
 
     act(() => {
@@ -935,6 +994,7 @@ describe('AgentMessages：首帧与换会话贴底复位', () => {
     });
     rerender(
       <AgentMessages
+        queued={[]}
         messages={[
           ...base,
           ...fold(
@@ -955,7 +1015,7 @@ describe('AgentMessages：首帧与换会话贴底复位', () => {
     // 首轮未收口：轮行缺席 ⇒ conversationIdentity 返回 null
     expect(before[0]?.metadata?.record ?? null).toBeNull();
 
-    const { rerender } = render(<AgentMessages messages={before} loading={false} />);
+    const { rerender } = render(<AgentMessages queued={[]} messages={before} loading={false} />);
     const scroll = installScrollStub();
 
     act(() => {
@@ -963,6 +1023,7 @@ describe('AgentMessages：首帧与换会话贴底复位', () => {
     });
     rerender(
       <AgentMessages
+        queued={[]}
         messages={fold([message(1, [{ kind: 'text', text: '答' }])], [recordRow('completed', 1)])}
         loading={false}
       />,
@@ -990,7 +1051,7 @@ describe('AgentMessages：空内容轮可见性判据', () => {
       emptyTurnMessage(42, 'completed'),
     ];
 
-    render(<AgentMessages messages={messages} loading={false} />);
+    render(<AgentMessages queued={[]} messages={messages} loading={false} />);
 
     expect(bubblesOfRole('assistant')).toHaveLength(2);
     expect(bubblesOfRole('user')).toHaveLength(1);
@@ -1006,7 +1067,7 @@ describe('AgentMessages：空内容轮可见性判据', () => {
       ...Array.from({ length: 50 }, (_, index) => emptyTurnMessage(5000 + index, 'completed')),
     ];
 
-    render(<AgentMessages messages={messages} loading={false} />);
+    render(<AgentMessages queued={[]} messages={messages} loading={false} />);
 
     expect(contentHeight()).toBe(expectedHeight(alternatingRoles(1000)));
     expect(bubblesOfRole('user')).toHaveLength(500);
@@ -1019,7 +1080,7 @@ describe('AgentMessages：空内容轮可见性判据', () => {
         ...turnConversation(2),
         emptyTurnMessage(status === 'failed' ? 7 : 8, status),
       ];
-      const { unmount } = render(<AgentMessages messages={messages} loading={false} />);
+      const { unmount } = render(<AgentMessages queued={[]} messages={messages} loading={false} />);
 
       // 状态行载体在透镜内 ⇒ 计入 count 与账目高度
       expect(screen.getByTestId('turn-status-line').getAttribute('data-status'), status).toBe(
@@ -1073,7 +1134,7 @@ describe('AgentMessages：空内容轮可见性判据', () => {
     const messages = fold(events);
     expect(messages.find((message) => message.role === 'assistant')?.parts).toHaveLength(1);
 
-    render(<AgentMessages messages={messages} loading={false} />);
+    render(<AgentMessages queued={[]} messages={messages} loading={false} />);
 
     expect(bubblesOfRole('user')).toHaveLength(1);
     expect(bubblesOfRole('assistant')).toHaveLength(1);
@@ -1096,7 +1157,7 @@ describe('AgentMessages：轮内状态行', () => {
       },
     };
 
-    render(<AgentMessages messages={messages} loading={false} />);
+    render(<AgentMessages queued={[]} messages={messages} loading={false} />);
 
     const line = screen.getByTestId('turn-status-line');
     expect(line.getAttribute('data-status')).toBe('failed');
@@ -1113,7 +1174,7 @@ describe('AgentMessages：轮内状态行', () => {
   it('空 parts + stopped（error 为 null）→ 「已停止」状态行，无原文 details', () => {
     const messages: AgentUIMessage[] = [emptyTurnMessage(8, 'stopped')];
 
-    render(<AgentMessages messages={messages} loading={false} />);
+    render(<AgentMessages queued={[]} messages={messages} loading={false} />);
 
     const line = screen.getByTestId('turn-status-line');
     expect(line.getAttribute('data-status')).toBe('stopped');
@@ -1127,7 +1188,7 @@ describe('AgentMessages：轮内状态行', () => {
       [recordRow('stopped', 1)],
     );
 
-    render(<AgentMessages messages={messages} loading={false} />);
+    render(<AgentMessages queued={[]} messages={messages} loading={false} />);
 
     expect(screen.queryByTestId('turn-status-line')).toBeNull();
     expect(bubblesOfRole('user')).toHaveLength(1);
@@ -1141,7 +1202,7 @@ describe('AgentMessages：轮内状态行', () => {
     );
 
     expect(messages[0]?.metadata?.record?.status).toBe('failed');
-    render(<AgentMessages messages={messages} loading={false} />);
+    render(<AgentMessages queued={[]} messages={messages} loading={false} />);
 
     expect(screen.queryByTestId('turn-status-line')).toBeNull();
     expect(bubblesOfRole('assistant')).toHaveLength(1);
@@ -1179,7 +1240,7 @@ describe('AgentMessages：轮内状态行', () => {
           parts,
         },
       ];
-      const { unmount } = render(<AgentMessages messages={messages} loading={false} />);
+      const { unmount } = render(<AgentMessages queued={[]} messages={messages} loading={false} />);
       expect(screen.getByTestId('turn-status-line'), label).toBeTruthy();
       if (expected === null) {
         expect(screen.queryByTestId('turn-status-line-raw'), label).toBeNull();
@@ -1215,7 +1276,7 @@ describe('AgentMessages：轮内状态行', () => {
           ],
         },
       ];
-      const { unmount } = render(<AgentMessages messages={messages} loading={false} />);
+      const { unmount } = render(<AgentMessages queued={[]} messages={messages} loading={false} />);
       expect(screen.getByTestId('turn-status-line')).toBeTruthy();
       expect(screen.queryByTestId('turn-status-line-raw')).toBeNull();
       unmount();
@@ -1225,7 +1286,7 @@ describe('AgentMessages：轮内状态行', () => {
   it('可见性判据单一来源：空 parts + failed 既计入虚拟列表账目又只渲染一次状态行', () => {
     const messages = [...turnConversation(4), emptyTurnMessage(700, 'failed')];
 
-    render(<AgentMessages messages={messages} loading={false} />);
+    render(<AgentMessages queued={[]} messages={messages} loading={false} />);
 
     // 过滤保留 ⇒ 计入 count 与账目高度
     expect(contentHeight()).toBe(
@@ -1251,7 +1312,9 @@ describe('AgentMessages：轮内状态行', () => {
             parts,
           },
         ];
-        const { unmount } = render(<AgentMessages messages={messages} loading={false} />);
+        const { unmount } = render(
+          <AgentMessages queued={[]} messages={messages} loading={false} />,
+        );
         const shown = status === 'failed' || status === 'stopped';
         expect(screen.queryAllByTestId('turn-status-line')).toHaveLength(shown ? 1 : 0);
         expect(screen.queryAllByTestId('chat-bubble')).toHaveLength(shown ? 1 : 0);
@@ -1269,7 +1332,7 @@ describe('AgentMessages：轮内状态行', () => {
 
     for (const metadata of variants) {
       const messages: AgentUIMessage[] = [{ id: 'turn-1', role: 'assistant', metadata, parts: [] }];
-      const { unmount } = render(<AgentMessages messages={messages} loading={false} />);
+      const { unmount } = render(<AgentMessages queued={[]} messages={messages} loading={false} />);
       expect(screen.queryByTestId('turn-status-line')).toBeNull();
       expect(screen.queryAllByTestId('chat-bubble')).toHaveLength(0);
       unmount();
@@ -1290,7 +1353,7 @@ describe('AgentMessages：轮内状态行', () => {
           parts: [],
         },
       ];
-      const { unmount } = render(<AgentMessages messages={messages} loading={false} />);
+      const { unmount } = render(<AgentMessages queued={[]} messages={messages} loading={false} />);
       expect(screen.queryByTestId('turn-status-line')).toBeNull();
       expect(screen.queryAllByTestId('chat-bubble')).toHaveLength(0);
       unmount();
@@ -1318,7 +1381,13 @@ describe('AgentMessages：一轮一条气泡与搜索两段合轮', () => {
       ),
     ];
 
-    render(<AgentMessages messages={fold(events, [recordRow('completed', 1)])} loading={false} />);
+    render(
+      <AgentMessages
+        queued={[]}
+        messages={fold(events, [recordRow('completed', 1)])}
+        loading={false}
+      />,
+    );
 
     const assistants = bubblesOfRole('assistant');
     expect(assistants).toHaveLength(1);
@@ -1368,7 +1437,7 @@ describe('AgentMessages：一轮一条气泡与搜索两段合轮', () => {
     ];
 
     const messages = fold(events, [recordRow('completed', 1)]);
-    render(<AgentMessages messages={messages} loading={false} />);
+    render(<AgentMessages queued={[]} messages={messages} loading={false} />);
 
     const assistants = bubblesOfRole('assistant');
     expect(assistants).toHaveLength(1);
@@ -1413,7 +1482,7 @@ describe('AgentMessages：text 部件 citations 传递', () => {
       },
     ];
 
-    render(<AgentMessages messages={messages} loading={false} />);
+    render(<AgentMessages queued={[]} messages={messages} loading={false} />);
 
     const lists = screen.getAllByTestId('block-citations');
     expect(lists).toHaveLength(1);
@@ -1451,7 +1520,7 @@ describe('AgentMessages：text 部件 citations 传递', () => {
           ],
         },
       ];
-      const { unmount } = render(<AgentMessages messages={messages} loading={false} />);
+      const { unmount } = render(<AgentMessages queued={[]} messages={messages} loading={false} />);
       expect(screen.queryByTestId('block-citations')).toBeNull();
       expect(screen.getByTestId('block-text')).toBeTruthy();
       unmount();
@@ -1543,7 +1612,12 @@ describe('AgentMessages：ask 三态判活矩阵', () => {
   it('未提供 pendingToolCallId（undefined）→ 按「无结果态」判活：两条均活卡', () => {
     const onAnswer = vi.fn();
     render(
-      <AgentMessages messages={fold(twoAskEvents())} loading={false} askAnswer={{ onAnswer }} />,
+      <AgentMessages
+        queued={[]}
+        messages={fold(twoAskEvents())}
+        loading={false}
+        askAnswer={{ onAnswer }}
+      />,
     );
     expect(liveAskLabels()).toEqual(['甲', '乙', '丙', '丁']);
   });
@@ -1551,7 +1625,12 @@ describe('AgentMessages：ask 三态判活矩阵', () => {
   it('未提供 pendingToolCallId（undefined）× 两 state：未配对即活、已配对（output-available）即静', () => {
     const onAnswer = vi.fn();
     render(
-      <AgentMessages messages={fold(pairedAskEvents())} loading={false} askAnswer={{ onAnswer }} />,
+      <AgentMessages
+        queued={[]}
+        messages={fold(pairedAskEvents())}
+        loading={false}
+        askAnswer={{ onAnswer }}
+      />,
     );
     const cards = screen.getAllByTestId('ask-question-card');
     expect(cards).toHaveLength(2);
@@ -1576,6 +1655,7 @@ describe('AgentMessages：ask 三态判活矩阵', () => {
     const onAnswer = vi.fn();
     render(
       <AgentMessages
+        queued={[]}
         messages={fold(twoAskEvents())}
         loading={false}
         askAnswer={{ onAnswer, pendingToolCallId: null }}
@@ -1592,6 +1672,7 @@ describe('AgentMessages：ask 三态判活矩阵', () => {
     const onAnswer = vi.fn();
     render(
       <AgentMessages
+        queued={[]}
         messages={fold(twoAskEvents())}
         loading={false}
         askAnswer={{ onAnswer, pendingToolCallId: 'call_2' }}
@@ -1607,6 +1688,7 @@ describe('AgentMessages：ask 三态判活矩阵', () => {
     const onAnswer = vi.fn();
     render(
       <AgentMessages
+        queued={[]}
         messages={fold(twoAskEvents())}
         loading={false}
         askAnswer={{ onAnswer, pendingToolCallId: 'call_404' }}
@@ -1620,6 +1702,7 @@ describe('AgentMessages：ask 三态判活矩阵', () => {
     const onAnswer = vi.fn();
     render(
       <AgentMessages
+        queued={[]}
         messages={fold(twoAskEvents())}
         loading={false}
         askAnswer={{ onAnswer, pendingToolCallId: 'call_1' }}
@@ -1640,6 +1723,7 @@ describe('AgentMessages：ask 三态判活矩阵', () => {
     const onAnswer = vi.fn();
     render(
       <AgentMessages
+        queued={[]}
         messages={fold(twoAskEvents())}
         loading={false}
         askAnswer={{ onAnswer, pendingToolCallId: '' }}
@@ -1652,7 +1736,7 @@ describe('AgentMessages：ask 三态判活矩阵', () => {
   });
 
   it('askAnswer 缺席 → 全静态（既有形态零漂移）', () => {
-    render(<AgentMessages messages={fold(twoAskEvents())} loading={false} />);
+    render(<AgentMessages queued={[]} messages={fold(twoAskEvents())} loading={false} />);
     expect(liveAskLabels()).toEqual([]);
     expect(screen.queryAllByTestId('ask-answer-option')).toHaveLength(4);
     expect(screen.queryAllByTestId('ask-answer-submit')).toHaveLength(0);
@@ -1684,6 +1768,7 @@ describe('AgentMessages：ask 三态判活矩阵', () => {
     ];
     render(
       <AgentMessages
+        queued={[]}
         messages={fold(events)}
         loading={false}
         askAnswer={{ onAnswer, pendingToolCallId: 'call_ask' }}
@@ -1727,6 +1812,7 @@ describe('AgentMessages：ask 三态判活矩阵', () => {
     cardSpy.refs.length = 0;
     render(
       <AgentMessages
+        queued={[]}
         messages={fold(events)}
         loading={false}
         askAnswer={{ onAnswer, pendingToolCallId: 'call_ask3' }}
@@ -1756,7 +1842,12 @@ describe('AgentMessages：ask 三态判活矩阵', () => {
   it('onAnswer 透传唯一性：多个活卡并存时提交任一卡 → onAnswer 恰一次且参数为该卡的 JSON map', () => {
     const onAnswer = vi.fn();
     render(
-      <AgentMessages messages={fold(twoAskEvents())} loading={false} askAnswer={{ onAnswer }} />,
+      <AgentMessages
+        queued={[]}
+        messages={fold(twoAskEvents())}
+        loading={false}
+        askAnswer={{ onAnswer }}
+      />,
     );
     const cards = liveAskCards();
     expect(cards).toHaveLength(2);
@@ -1772,6 +1863,7 @@ describe('AgentMessages：ask 三态判活矩阵', () => {
     cardSpy.refs.length = 0;
     const { rerender } = render(
       <AgentMessages
+        queued={[]}
         messages={messages}
         loading={false}
         askAnswer={{ onAnswer, pendingToolCallId: 'call_1' }}
@@ -1787,6 +1879,7 @@ describe('AgentMessages：ask 三态判活矩阵', () => {
     cardSpy.refs.length = 0;
     rerender(
       <AgentMessages
+        queued={[]}
         messages={messages}
         loading={false}
         askAnswer={{ onAnswer, pendingToolCallId: 'call_1' }}
@@ -1803,14 +1896,19 @@ describe('AgentMessages：ask 三态判活矩阵', () => {
     const first = fold(twoAskEvents());
     cardSpy.refs.length = 0;
     const { rerender } = render(
-      <AgentMessages messages={first} loading={false} askAnswer={{ onAnswer }} />,
+      <AgentMessages queued={[]} messages={first} loading={false} askAnswer={{ onAnswer }} />,
     );
     expect(liveAskCards()).toHaveLength(2);
 
     // messages 换引用（等价内容）——askAnswer 两字段同值，合成引用保持
     cardSpy.refs.length = 0;
     rerender(
-      <AgentMessages messages={fold(twoAskEvents())} loading={false} askAnswer={{ onAnswer }} />,
+      <AgentMessages
+        queued={[]}
+        messages={fold(twoAskEvents())}
+        loading={false}
+        askAnswer={{ onAnswer }}
+      />,
     );
     expect(liveAskCards()).toHaveLength(2);
   });
@@ -1821,13 +1919,23 @@ describe('AgentMessages：ask 三态判活矩阵', () => {
     const messages = fold(twoAskEvents());
     cardSpy.refs.length = 0;
     const { rerender } = render(
-      <AgentMessages messages={messages} loading={false} askAnswer={{ onAnswer: first }} />,
+      <AgentMessages
+        queued={[]}
+        messages={messages}
+        loading={false}
+        askAnswer={{ onAnswer: first }}
+      />,
     );
     const initial = cardSpy.refs.find((ref) => ref !== null) as NonNullable<AskAnswerActions>;
 
     cardSpy.refs.length = 0;
     rerender(
-      <AgentMessages messages={messages} loading={false} askAnswer={{ onAnswer: second }} />,
+      <AgentMessages
+        queued={[]}
+        messages={messages}
+        loading={false}
+        askAnswer={{ onAnswer: second }}
+      />,
     );
     const updated = cardSpy.refs.find((ref) => ref !== null) as NonNullable<AskAnswerActions>;
 
@@ -1843,6 +1951,7 @@ describe('AgentMessages：ask 三态判活矩阵', () => {
     const messages = fold(twoAskEvents());
     const { rerender } = render(
       <AgentMessages
+        queued={[]}
         messages={messages}
         loading={false}
         askAnswer={{ onAnswer, pendingToolCallId: 'call_1' }}
@@ -1852,6 +1961,7 @@ describe('AgentMessages：ask 三态判活矩阵', () => {
 
     rerender(
       <AgentMessages
+        queued={[]}
         messages={messages}
         loading={false}
         askAnswer={{ onAnswer, pendingToolCallId: null }}
@@ -1880,7 +1990,7 @@ describe('AgentMessages：interrupted 轮的状态行与可见性', () => {
       },
     };
 
-    render(<AgentMessages messages={messages} loading={false} />);
+    render(<AgentMessages queued={[]} messages={messages} loading={false} />);
 
     const line = screen.getByTestId('turn-status-line');
     expect(line.getAttribute('data-status')).toBe('interrupted');
@@ -1899,7 +2009,7 @@ describe('AgentMessages：interrupted 轮的状态行与可见性', () => {
   it('空内容 interrupted 轮可见并计入虚拟项数与吸附层几何（白名单扩值）', () => {
     const messages = [...turnConversation(2), emptyTurnMessage(9, 'interrupted')];
 
-    render(<AgentMessages messages={messages} loading={false} />);
+    render(<AgentMessages queued={[]} messages={messages} loading={false} />);
 
     expect(screen.getByTestId('turn-status-line').getAttribute('data-status')).toBe('interrupted');
     expect(contentHeight()).toBe(expectedHeight(['user', 'assistant', 'assistant']));
@@ -1908,7 +2018,7 @@ describe('AgentMessages：interrupted 轮的状态行与可见性', () => {
   it('空内容 completed 轮仍剔除（扩值不引入放行）', () => {
     const messages = [...turnConversation(2), emptyTurnMessage(11, 'completed')];
 
-    render(<AgentMessages messages={messages} loading={false} />);
+    render(<AgentMessages queued={[]} messages={messages} loading={false} />);
 
     expect(screen.queryByTestId('turn-status-line')).toBeNull();
     expect(contentHeight()).toBe(expectedHeight(['user', 'assistant']));
@@ -1920,7 +2030,7 @@ describe('AgentMessages：interrupted 轮的状态行与可见性', () => {
       [recordRow('interrupted', 1)],
     );
 
-    render(<AgentMessages messages={messages} loading={false} />);
+    render(<AgentMessages queued={[]} messages={messages} loading={false} />);
 
     expect(screen.queryByTestId('turn-status-line')).toBeNull();
     expect(document.body.textContent).toContain('中断前正文');
@@ -1932,6 +2042,7 @@ describe('AgentMessages：isLiveAsk 第三态（按轮状态判活）', () => {
     const onAnswer = vi.fn();
     render(
       <AgentMessages
+        queued={[]}
         messages={fold(twoAskEvents(), [recordRow('running', 1)])}
         loading={false}
         askAnswer={{ onAnswer }}
@@ -1951,6 +2062,7 @@ describe('AgentMessages：isLiveAsk 第三态（按轮状态判活）', () => {
       const onAnswer = vi.fn();
       render(
         <AgentMessages
+          queued={[]}
           messages={fold(twoAskEvents(), [recordRow(status, 1)])}
           loading={false}
           askAnswer={{ onAnswer }}
@@ -1970,7 +2082,12 @@ describe('AgentMessages：isLiveAsk 第三态（按轮状态判活）', () => {
   it('轮行缺席（record 为 null）+ 未提供 pendingToolCallId → 按运行中处理（流式主路径零回归）', () => {
     const onAnswer = vi.fn();
     render(
-      <AgentMessages messages={fold(twoAskEvents())} loading={false} askAnswer={{ onAnswer }} />,
+      <AgentMessages
+        queued={[]}
+        messages={fold(twoAskEvents())}
+        loading={false}
+        askAnswer={{ onAnswer }}
+      />,
     );
 
     expect(liveAskLabels()).toEqual(['甲', '乙', '丙', '丁']);
@@ -1983,6 +2100,7 @@ describe('AgentMessages：isLiveAsk 第三态（按轮状态判活）', () => {
     const onAnswer = vi.fn();
     render(
       <AgentMessages
+        queued={[]}
         messages={fold(twoAskEvents(), [recordRow('interrupted', 1)])}
         loading={false}
         askAnswer={{ onAnswer, pendingToolCallId: 'call_2' }}
@@ -2002,6 +2120,7 @@ describe('AgentMessages：isLiveAsk 第三态（按轮状态判活）', () => {
     const onAnswer = vi.fn();
     render(
       <AgentMessages
+        queued={[]}
         messages={fold(twoAskEvents(), [recordRow('running', 1)])}
         loading={false}
         askAnswer={{ onAnswer, pendingToolCallId: null }}
@@ -2017,13 +2136,15 @@ describe('AgentMessages：轮状态下行位（只穿布尔、无副作用）', 
     const onAnswer = vi.fn();
     const messages = fold(twoAskEvents(), [recordRow('running', 1)]);
     const { rerender } = render(
-      <AgentMessages messages={messages} loading={false} askAnswer={{ onAnswer }} />,
+      <AgentMessages queued={[]} messages={messages} loading={false} askAnswer={{ onAnswer }} />,
     );
     const beforeLabels = liveAskLabels();
     const beforeBubbles = bubblesOfRole('assistant').length;
     const beforeProbed = cardSpy.refs.length;
 
-    rerender(<AgentMessages messages={messages} loading={false} askAnswer={{ onAnswer }} />);
+    rerender(
+      <AgentMessages queued={[]} messages={messages} loading={false} askAnswer={{ onAnswer }} />,
+    );
 
     // 下行位只穿原语：同引用重渲染不改变气泡数与活卡集合（无新副作用）
     expect(liveAskLabels()).toEqual(beforeLabels);
@@ -2042,6 +2163,7 @@ describe('AgentMessages：轮状态下行位（只穿布尔、无副作用）', 
 
     render(
       <AgentMessages
+        queued={[]}
         messages={[...askMessages, emptyTurn]}
         loading={false}
         askAnswer={{ onAnswer }}
@@ -2070,7 +2192,7 @@ describe('AgentMessages：轮状态下行位（只穿布尔、无副作用）', 
       [recordRow('running', 1)],
     );
 
-    render(<AgentMessages messages={messages} loading={false} />);
+    render(<AgentMessages queued={[]} messages={messages} loading={false} />);
 
     expect(bubblesOfRole('user')).toHaveLength(1);
     expect(bubblesOfRole('assistant')).toHaveLength(1);

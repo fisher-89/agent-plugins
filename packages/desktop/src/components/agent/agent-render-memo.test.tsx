@@ -95,7 +95,7 @@ beforeEach(() => {
 describe('AgentMessages：流式重渲染只解析变化的 markdown', () => {
   it('历史消息、未变文本、未变引用全部跳过；仅流式末尾文本重解析', () => {
     const first = fold(baseEvents());
-    const { rerender } = render(<AgentMessages messages={first} />);
+    const { rerender } = render(<AgentMessages queued={[]} messages={first} />);
 
     expect(markdownCalls('历史结论')).toBe(1);
     expect(markdownCalls('引用正文')).toBe(1);
@@ -104,7 +104,7 @@ describe('AgentMessages：流式重渲染只解析变化的 markdown', () => {
     const stringifySpy = vi.spyOn(JSON, 'stringify');
     try {
       markdownSpy.mockClear();
-      rerender(<AgentMessages messages={streamNext(first, '甲乙')} />);
+      rerender(<AgentMessages queued={[]} messages={streamNext(first, '甲乙')} />);
 
       expect(markdownCalls('历史结论')).toBe(0);
       expect(markdownCalls('引用正文')).toBe(0);
@@ -119,7 +119,7 @@ describe('AgentMessages：流式重渲染只解析变化的 markdown', () => {
 
   it('虚拟窗口重渲：历史 assistant 项仍在窗口内，且只有末条流式文本重解析', () => {
     const first = fold(baseEvents());
-    const { rerender } = render(<AgentMessages messages={first} />);
+    const { rerender } = render(<AgentMessages queued={[]} messages={first} />);
     const historyItem = screen
       .getAllByTestId('chat-bubble')
       .find((bubble) => bubble.textContent?.includes('历史结论'));
@@ -127,7 +127,7 @@ describe('AgentMessages：流式重渲染只解析变化的 markdown', () => {
     expect(historyItem?.closest('[data-slot="message-scroller-item"]')).not.toBeNull();
 
     markdownSpy.mockClear();
-    rerender(<AgentMessages messages={streamNext(first, '甲乙')} />);
+    rerender(<AgentMessages queued={[]} messages={streamNext(first, '甲乙')} />);
 
     // 虚拟化未把历史项踢出 DOM：窗口重渲后仍可见
     expect(
@@ -142,11 +142,14 @@ describe('AgentMessages：流式重渲染只解析变化的 markdown', () => {
 
   it('citations 变化照常更新引用列表，但正文 markdown 不重解析', () => {
     const first = fold(baseEvents());
-    const { rerender } = render(<AgentMessages messages={first} />);
+    const { rerender } = render(<AgentMessages queued={[]} messages={first} />);
 
     markdownSpy.mockClear();
     rerender(
-      <AgentMessages messages={withNewCitations(first, citation('https://cite/2', '新来源'))} />,
+      <AgentMessages
+        queued={[]}
+        messages={withNewCitations(first, citation('https://cite/2', '新来源'))}
+      />,
     );
 
     expect(screen.getByTestId('block-citations').textContent).toContain('新来源');

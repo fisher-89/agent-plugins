@@ -2,17 +2,19 @@
 
 ## 职能
 
-消息列表组装与滚动：把全量消息过成可见会话（system 过滤）、按部件分派到块 / 工具卡，并以
+消息列表组装与滚动：把全量消息过成可见会话（system 过滤）并拼入排队中的用户消息、按部件分派到块 / 工具卡，并以
 虚拟滚动 + user 消息粘性头呈现；ask 部件在此获得「活卡 / 静态卡」的唯一判定。
 
-**边界**：只吃 `messages` 与一个可选动作面——零取数、零 IPC、零流订阅；消息到块的分派与虚拟
+**边界**：只吃 `messages`、`queued` 与一个可选动作面——零取数、零 IPC、零流订阅；消息到块的分派与虚拟
 化几何在本元素，块的内部呈现归 `AgentBlocks` / `ToolCards`，user 气泡归同目录的
 `message-cards/user-message.tsx`（未单列元素，随本元素）。
 
 ## 不变量
 
-- **system 消息在组件内过滤**：入参是全量转录，`filterConversation` 是唯一过滤点；调用方 MUST
-  NOT 预过滤（两处过滤必然在「谁的 system 算内部」上分叉）。
+- **system 消息在组件内过滤 + 排队消息入流**：入参是全量转录与 `queued`，经 `buildConversationMessages`
+  组装为对话序列（过滤 system 与不可见空内容轮，再把排队文本逐条合成 `metadata.queued = true` 的 user
+  消息追加在末尾）；调用方 MUST NOT 预过滤（两处过滤必然在「谁的 system 算内部」上分叉），排队消息
+  MUST NOT 另立悬浮层。排队消息同样计入虚拟列表与吸附层几何。
 - **虚拟器重置判据是会话身份**：`resetKey = conversationIdentity(conversation)`——同一会话的
   增量只重算几何，换会话才重置滚动位置。
 - **几何只经虚拟器表达**：行距走 `gap`、纵向内边距走 `paddingStart` / `paddingEnd`，内容容器
@@ -37,7 +39,7 @@
   `vp check` 的格式化器剥掉它之后生成物检查（`archi_api` 的 `check`）即判 `mismatched`——`client:check` 与
   生成物检查只能二选一。出路在源码/配置面（生成器去掉末尾空行，或把 `src/**/*.i.ts` 纳入
   `NO_STATIC_CHECK`），属独立的生成链接线变更；接线后本元素的第一条 `$defs` 就该是它。
-- **入参形状不进契约**：三个字段位的类型都在本元素之外——消息信封（`lib/agent-adapter`）与本元素
+- **入参形状不进契约**：各字段位的类型都在本元素之外——消息信封（`lib/agent-adapter`）与本元素
   自有的应答动作面。前者是外部具名类型（契约词汇无跨模块类型位），把一个引用外部的 props 形状写
   进 `$defs` 只会得到「字段名对、字段类型是 `object`」的伪形状，比不写更坏。
 

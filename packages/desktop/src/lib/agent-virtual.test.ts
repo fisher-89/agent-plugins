@@ -4,7 +4,7 @@ import type { AgentBlock, AgentEvent, TurnSummary } from '../types/dto';
 import { foldSessionMessages, type AgentUIMessage } from './agent-adapter';
 import {
   conversationIdentity,
-  filterConversation,
+  buildConversationMessages,
   hasVisibleParts,
   userTurnSpans,
 } from './agent-virtual';
@@ -256,7 +256,7 @@ describe('hasVisibleParts：可见部件判据', () => {
 // 过滤判据单点：system 剔除 → 可见部件 → 空内容轮按 metadata.record.status 判定
 // ---------------------------------------------------------------------------
 
-describe('filterConversation：对话透镜可见性', () => {
+describe('buildConversationMessages：对话透镜可见性', () => {
   it('正向：常规多轮会话 → 剔除全部 system、顺序保持、输出为入参非同一引用', () => {
     const all = fold([
       runStartedEvent(0, 1),
@@ -266,7 +266,7 @@ describe('filterConversation：对话透镜可见性', () => {
       messageEvent(4, [{ kind: 'text', text: '答二' }], 2),
     ]);
 
-    const visible = filterConversation(all);
+    const visible = buildConversationMessages(all, []);
 
     expect(all.some((message) => message.role === 'system')).toBe(true);
     expect(visible.some((message) => message.role === 'system')).toBe(false);
@@ -286,7 +286,7 @@ describe('filterConversation：对话透镜可见性', () => {
 
     for (const [label, status] of cases) {
       const all = fold([messageEvent(1, [])], [recordRow(status, 2)]);
-      const visible = filterConversation(all);
+      const visible = buildConversationMessages(all, []);
 
       expect(visible, label).toHaveLength(1);
       expect(visible[0]?.metadata?.record?.status, label).toBe(status);
@@ -300,7 +300,7 @@ describe('filterConversation：对话透镜可见性', () => {
         [userEvent(0, '问', 1), messageEvent(1, [{ kind: 'text', text: '部分回答' }], 1)],
         [recordRow(status, 1)],
       );
-      const visible = filterConversation(all);
+      const visible = buildConversationMessages(all, []);
 
       expect(visible).toHaveLength(2);
       expect(visible.map((message) => message.role)).toEqual(['user', 'assistant']);
@@ -312,20 +312,20 @@ describe('filterConversation：对话透镜可见性', () => {
     const all = fold([messageEvent(1, [])], [recordRow('completed', 2)]);
 
     expect(all).toHaveLength(1);
-    expect(filterConversation(all)).toEqual([]);
+    expect(buildConversationMessages(all, [])).toEqual([]);
   });
 
   it('异常：空内容 assistant + 轮行缺席（record 为 null）→ 剔除（不因状态缺失而放行）', () => {
     const all = fold([messageEvent(1, [])], []);
 
     expect(all[0]?.metadata?.record).toBeNull();
-    expect(filterConversation(all)).toEqual([]);
+    expect(buildConversationMessages(all, [])).toEqual([]);
   });
 
   it('异常：空内容 assistant + 轮行 running → 剔除（只放行 failed / stopped）', () => {
     const all = fold([messageEvent(1, [])], [recordRow('running', 2)]);
 
-    expect(filterConversation(all)).toEqual([]);
+    expect(buildConversationMessages(all, [])).toEqual([]);
   });
 
   it('异常：越过类型的非法 status（paused）→ 同 completed 处理，不抛错', () => {
@@ -335,8 +335,8 @@ describe('filterConversation：对话透镜可见性', () => {
     );
     expect(all[0]?.metadata?.record?.status).toBe('paused');
 
-    expect(() => filterConversation(all)).not.toThrow();
-    expect(filterConversation(all)).toEqual([]);
+    expect(() => buildConversationMessages(all, [])).not.toThrow();
+    expect(buildConversationMessages(all, [])).toEqual([]);
   });
 
   it('异常：全部为 system 载体消息（runStarted / systemNotice / raw 折叠产物）→ 空数组', () => {
@@ -344,24 +344,24 @@ describe('filterConversation：对话透镜可见性', () => {
 
     expect(all.some((message) => message.role === 'system')).toBe(true);
     // 载体消息的轮内 assistant 亦为 0 部件 + 轮行缺席 ⇒ 全族出局
-    expect(filterConversation(all)).toEqual([]);
+    expect(buildConversationMessages(all, [])).toEqual([]);
   });
 
   it('边界：入参为空数组 → 空数组，不抛错', () => {
-    expect(() => filterConversation([])).not.toThrow();
-    expect(filterConversation([])).toEqual([]);
+    expect(() => buildConversationMessages([], [])).not.toThrow();
+    expect(buildConversationMessages([], [])).toEqual([]);
   });
 
   it('边界：单元素三形态 —— 单 system 剔除 / 单有内容 assistant 原样 / 单 user 原样', () => {
     const system = fold([runStartedEvent(0, 1)]);
     expect(system.some((message) => message.role === 'system')).toBe(true);
-    expect(filterConversation(system)).toEqual([]);
+    expect(buildConversationMessages(system, [])).toEqual([]);
 
     const assistant = [assistantWith([textPart('独答')], 'only-assistant')];
-    expect(ids(filterConversation(assistant))).toEqual(['only-assistant']);
+    expect(ids(buildConversationMessages(assistant, []))).toEqual(['only-assistant']);
 
     const user = [userWith('独问', 'only-user')];
-    expect(ids(filterConversation(user))).toEqual(['only-user']);
+    expect(ids(buildConversationMessages(user, []))).toEqual(['only-user']);
   });
 
   it('边界：1000+ 条混合列表（system / 有内容 / 空内容 completed / failed / interrupted）→ 条数与顺序按判据', () => {
@@ -379,9 +379,9 @@ describe('filterConversation：对话透镜可见性', () => {
     }
     expect(all).toHaveLength(1250);
 
-    const visible = filterConversation(all);
+    const visible = buildConversationMessages(all, []);
 
-    expect(() => filterConversation(all)).not.toThrow();
+    expect(() => buildConversationMessages(all, [])).not.toThrow();
     expect(visible).toHaveLength(750);
     expect(ids(visible)).toEqual(expected);
   });
@@ -391,13 +391,13 @@ describe('filterConversation：对话透镜可见性', () => {
     expect(orphan.parts).toHaveLength(0);
     expect(orphan.metadata?.record).toBeNull();
 
-    expect(filterConversation([orphan])).toEqual([]);
+    expect(buildConversationMessages([orphan], [])).toEqual([]);
   });
 
   it('边界：入参为 undefined（越签名脏值）→ 抛 TypeError，不虚构消息', () => {
     const dirty = undefined as unknown as AgentUIMessage[];
 
-    expect(() => filterConversation(dirty)).toThrow(TypeError);
+    expect(() => buildConversationMessages(dirty, [])).toThrow(TypeError);
   });
 
   it('异常：user 角色的 parts 为空（越签名构造）→ 判据不特判角色，照常剔除', () => {
@@ -409,19 +409,19 @@ describe('filterConversation：对话透镜可见性', () => {
       parts: [],
     };
 
-    expect(filterConversation([emptyUser])).toEqual([]);
+    expect(buildConversationMessages([emptyUser], [])).toEqual([]);
     // 对照：同样 0 部件但带 failed 轮行的 user 消息仍保留（判定只读状态，不读角色）
     const failedUser: AgentUIMessage = {
       ...emptyUser,
       id: 'user-failed',
       metadata: { seq: null, parentToolUseId: null, record: recordRow('failed', 1) },
     };
-    expect(ids(filterConversation([failedUser]))).toEqual(['user-failed']);
+    expect(ids(buildConversationMessages([failedUser], []))).toEqual(['user-failed']);
   });
 
   it('正向：三值白名单参数化（failed / stopped / interrupted）→ 各保留一条，词面无兜底放行', () => {
     for (const status of ['failed', 'stopped', 'interrupted'] as const) {
-      const visible = filterConversation([assistantWith([], `empty-${status}`, status)]);
+      const visible = buildConversationMessages([assistantWith([], `empty-${status}`, status)], []);
 
       expect(visible, status).toHaveLength(1);
       expect(visible[0]?.id, status).toBe(`empty-${status}`);
@@ -439,7 +439,9 @@ describe('filterConversation：对话透镜可见性', () => {
 
     // 两判据口径不冲突：可见性单点说「无可见部件」，白名单单点说「空内容轮仍可见」
     expect(hasVisibleParts(operatorOnly)).toBe(false);
-    expect(ids(filterConversation([operatorOnly]))).toEqual(['interrupted-operator-only']);
+    expect(ids(buildConversationMessages([operatorOnly], []))).toEqual([
+      'interrupted-operator-only',
+    ]);
   });
 
   it('异常：interrupted 轮行不改变 completed / running / 轮行缺席三者的剔除判据', () => {
@@ -450,10 +452,54 @@ describe('filterConversation：对话透镜可见性', () => {
     ] as [string, TurnSummary['status'] | null][]) {
       const all = fold([messageEvent(1, [])], status === null ? [] : [recordRow(status, 2)]);
 
-      expect(filterConversation(all), label).toEqual([]);
+      expect(buildConversationMessages(all, []), label).toEqual([]);
     }
     // 对照：同为「空内容 assistant」，interrupted 轮行保留（扩值只增不减）
-    expect(filterConversation([assistantWith([], 'kept', 'interrupted')])).toHaveLength(1);
+    expect(buildConversationMessages([assistantWith([], 'kept', 'interrupted')], [])).toHaveLength(
+      1,
+    );
+  });
+
+  it('正向：queued 非空 → 过滤后列表末尾追加合成 user 消息，id 顺序 / 文本 / queued 标记成形', () => {
+    const all = fold([userEvent(0, '问', 1), messageEvent(1, [{ kind: 'text', text: '答' }], 1)]);
+
+    const result = buildConversationMessages(all, [
+      { id: 1, text: '排队一' },
+      { id: 2, text: '排队二' },
+    ]);
+
+    expect(ids(result)).toEqual(['turn-1-user', 'turn-1', 'queue-1', 'queue-2']);
+    expect(result.slice(-2)).toEqual([
+      {
+        id: 'queue-1',
+        role: 'user',
+        metadata: { seq: null, parentToolUseId: null, queued: true },
+        parts: [{ type: 'text', text: '排队一' }],
+      },
+      {
+        id: 'queue-2',
+        role: 'user',
+        metadata: { seq: null, parentToolUseId: null, queued: true },
+        parts: [{ type: 'text', text: '排队二' }],
+      },
+    ]);
+  });
+
+  it('边界：queued 为空且转录含被剔除消息 → 排队段零条目，输出恰为过滤结果', () => {
+    const all = fold(
+      [
+        runStartedEvent(0, 1),
+        userEvent(1, '问', 1),
+        messageEvent(2, [{ kind: 'text', text: '答' }], 1),
+      ],
+      [recordRow('completed', 1)],
+    );
+
+    const result = buildConversationMessages(all, []);
+
+    expect(result).toHaveLength(2);
+    expect(result.map((message) => message.role)).toEqual(['user', 'assistant']);
+    expect(result.some((message) => message.metadata?.queued === true)).toBe(false);
   });
 });
 

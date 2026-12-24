@@ -32,51 +32,46 @@ function ChangeRow({
   return (
     <Item
       variant="outline"
-      render={
-        <Button
-          variant="ghost"
-          className="h-fit"
-          onClick={() => onSelect(summary.id)}
-          data-testid="change-row"
-        >
-          <ItemContent>
-            <ItemTitle>
-              {summary.title}
-              {summary.activePhase !== null && (
-                <Badge variant="secondary">
-                  运行中 · {summary.activePhase.phase} · attempt {summary.activePhase.attempt}
-                </Badge>
-              )}
-            </ItemTitle>
-            <ItemDescription>
-              {summary.name} ·{' '}
-              {summary.created !== null && (
-                <span data-testid="created">
-                  {summary.created}
-                  {summary.archivedAt ? ` ~ ${summary.archivedAt}` : ''}
-                </span>
-              )}
-            </ItemDescription>
-          </ItemContent>
-          <ItemActions>
-            <TextTooltip text="删除">
-              <Button
-                variant="ghost-destructive"
-                size="icon"
-                aria-label={`删除「${summary.title}」`}
-                data-testid="change-delete"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onDelete(summary);
-                }}
-              >
-                <TrashIcon />
-              </Button>
-            </TextTooltip>
-          </ItemActions>
-        </Button>
-      }
-    ></Item>
+      className="cursor-pointer dark:hover:bg-muted-foreground/15"
+      onClick={() => onSelect(summary.id)}
+      data-testid="change-row"
+    >
+      <ItemContent>
+        <ItemTitle>
+          {summary.title}
+          {summary.activePhase !== null && (
+            <Badge variant="secondary">
+              运行中 · {summary.activePhase.phase} · attempt {summary.activePhase.attempt}
+            </Badge>
+          )}
+        </ItemTitle>
+        <ItemDescription>
+          {summary.name} ·{' '}
+          {summary.created !== null && (
+            <span data-testid="created">
+              {summary.created}
+              {summary.archivedAt ? ` ~ ${summary.archivedAt}` : ''}
+            </span>
+          )}
+        </ItemDescription>
+      </ItemContent>
+      <ItemActions>
+        <TextTooltip text="删除">
+          <Button
+            variant="ghost-destructive"
+            size="icon"
+            aria-label={`删除「${summary.title}」`}
+            data-testid="change-delete"
+            onClick={(e) => {
+              e.stopPropagation();
+              onDelete(summary);
+            }}
+          >
+            <TrashIcon />
+          </Button>
+        </TextTooltip>
+      </ItemActions>
+    </Item>
   );
 }
 

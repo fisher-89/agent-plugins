@@ -17,8 +17,8 @@
 - **`disabled` 与 `pending` 语义正交**：`disabled` 是业务判据（归档只读 / 流程运行中），
   textarea 与发送同禁并呈 `disabledReason`；`pending` 是在途提交态，只禁发并呈「排队中…」
   ——两者都不影响停止入口。
-- **`running` 只禁发、只呈停止**：运行中发送禁用、停止入口出现；发送可用性合成三轴
-  `!disabled && !pending && prompt非空`。
+- **`running` 只呈停止、不禁发**：运行中发送照常上抛（入队与软停止由会话层承接），停止入口出现；
+  发送可用性合成三轴 `!disabled && !pending && prompt非空`。
 - **`hidePermissionMode` 缺省 `true`**：工具行不渲档位，但 `onSend` 的 `permissionMode`
   参数位保留——下游 MUST NOT 因隐藏而消费它。
 - **`idPrefix` 是 id / `data-testid` 的单一前缀**：`<prefix>-prompt` / `-send` / `-stop` /

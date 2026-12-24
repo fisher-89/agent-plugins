@@ -40,42 +40,37 @@ function ExploreListItem({
   return (
     <Item
       variant="outline"
-      render={
-        <Button
-          variant="ghost"
-          className="h-fit"
-          data-testid="explore-item"
-          data-name={record.name}
-          onClick={() => onOpen(record.name)}
-        >
-          <ItemContent>
-            <ItemTitle data-testid="explore-item-title">{record.title}</ItemTitle>
-            <ItemDescription>{record.name}</ItemDescription>
-          </ItemContent>
-          <ItemContent>
-            <ItemDescription>{new Date(record.createdAt).toLocaleString()}</ItemDescription>
-          </ItemContent>
-          <ItemActions>
-            <TextTooltip text={removing ? '删除中…' : '删除'}>
-              <Button
-                variant="ghost-destructive"
-                size="icon"
-                data-testid="explore-item-delete"
-                disabled={removing}
-                aria-busy={removing}
-                aria-label={removing ? '删除中' : '删除'}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onRemove(record.name);
-                }}
-              >
-                {removing ? <Spinner /> : <TrashIcon />}
-              </Button>
-            </TextTooltip>
-          </ItemActions>
-        </Button>
-      }
-    ></Item>
+      className="cursor-pointer dark:hover:bg-muted-foreground/15"
+      data-testid="explore-item"
+      data-name={record.name}
+      onClick={() => onOpen(record.name)}
+    >
+      <ItemContent>
+        <ItemTitle data-testid="explore-item-title">{record.title}</ItemTitle>
+        <ItemDescription>{record.name}</ItemDescription>
+      </ItemContent>
+      <ItemContent>
+        <ItemDescription>{new Date(record.createdAt).toLocaleString()}</ItemDescription>
+      </ItemContent>
+      <ItemActions>
+        <TextTooltip text={removing ? '删除中…' : '删除'}>
+          <Button
+            variant="ghost-destructive"
+            size="icon"
+            data-testid="explore-item-delete"
+            disabled={removing}
+            aria-busy={removing}
+            aria-label={removing ? '删除中' : '删除'}
+            onClick={(e) => {
+              e.stopPropagation();
+              onRemove(record.name);
+            }}
+          >
+            {removing ? <Spinner /> : <TrashIcon />}
+          </Button>
+        </TextTooltip>
+      </ItemActions>
+    </Item>
   );
 }
 

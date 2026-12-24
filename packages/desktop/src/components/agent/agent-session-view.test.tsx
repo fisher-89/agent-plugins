@@ -1085,21 +1085,30 @@ const PREAMBLE = {
   content: '知识段\n\n<agent_md path="/ws/AGENT.md">\n约定\n</agent_md>\n\n指引',
 };
 
-describe('AgentSessionView：排队消息底部悬浮（运行中发送入队）', () => {
-  it('queued 非空 → 呈现底部悬浮条与逐条文本；空数组 → 不渲染', () => {
+describe('AgentSessionView：排队消息进入对话流（运行中发送入队）', () => {
+  it('queued 非空 → 逐条以虚线描边的 user 气泡追加在对话流末尾；空数组 → 无排队气泡', () => {
     const { rerender } = render(
-      <AgentSessionView session={sessionState({ queued: ['第一条排队', '第二条排队'] })} />,
+      <AgentSessionView
+        session={sessionState({
+          queued: [
+            { id: 1, text: '第一条排队' },
+            { id: 2, text: '第二条排队' },
+          ],
+        })}
+      />,
     );
-    const banner = screen.getByTestId('agent-queued-banner');
-    expect(banner.className).toContain('absolute');
-    expect(banner.className).toContain('bottom-2');
-    expect(screen.getAllByTestId('agent-queued-item').map((node) => node.textContent)).toEqual([
-      '第一条排队',
-      '第二条排队',
-    ]);
+    const bubbles = screen.getAllByTestId('chat-bubble');
+    expect(bubbles).toHaveLength(2);
+    expect(bubbles.map((node) => node.textContent)).toEqual(['第一条排队', '第二条排队']);
+    for (const bubble of bubbles) {
+      expect(bubble.getAttribute('data-role')).toBe('user');
+      const queueBubble = bubble.querySelector('[data-slot="bubble"]');
+      expect(queueBubble?.getAttribute('data-variant')).toBe('outline');
+      expect(queueBubble?.className).toContain('border-dashed');
+    }
 
     rerender(<AgentSessionView session={sessionState({ queued: [] })} />);
-    expect(screen.queryByTestId('agent-queued-banner')).toBeNull();
+    expect(screen.queryAllByTestId('chat-bubble')).toHaveLength(0);
   });
 });
 

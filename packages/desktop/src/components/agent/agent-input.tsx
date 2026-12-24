@@ -14,7 +14,7 @@ export interface AgentInputProps {
   idPrefix?: string;
   /** 输入框 placeholder */
   placeholder?: string;
-  /** 运行中：发送禁用 + 停止入口呈现 */
+  /** 运行中：停止入口呈现（发送照常可用，入队由会话层承接） */
   running: boolean;
   /** 整面板禁用态（业务判据，如归档只读 / 流程运行中）：输入框与发送同时禁用，
    * 与 `running` 语义正交（缺省 false） */
@@ -142,7 +142,7 @@ function ComposerToolbar({
 
 /**
  * composer：prompt 输入（原生 styled textarea）+ permission-mode 档位（默认
- * bypassPermissions）+ 发送（运行中禁发）+ 停止入口（运行中呈现）。发送后
+ * bypassPermissions）+ 发送（运行中照常上抛，入队归会话层）+ 停止入口（运行中呈现）。发送后
  * 输入清空；档位状态本地持有。整面板禁用态（`disabled`）下 textarea 与发送
  * 同时禁用并呈理由文案——用户不会「打了字发不出去」。
  */

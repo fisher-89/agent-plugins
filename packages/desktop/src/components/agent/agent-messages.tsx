@@ -12,10 +12,10 @@ import {
   MessageScrollerViewport,
 } from '@/components/ui/message-scroller';
 import { Trace } from '@/components/ui/trace';
-import type { AgentToolPart, AgentUIMessage } from '@/lib/agent-adapter';
+import type { AgentToolPart, AgentUIMessage, QueuedPrompt } from '@/lib/agent-adapter';
 import {
   conversationIdentity,
-  filterConversation,
+  buildConversationMessages,
   hasVisibleParts,
   userTurnSpans,
 } from '@/lib/agent-virtual';
@@ -36,6 +36,8 @@ export interface AskAnswerActions {
 export interface AgentMessagesProps {
   /** 对话状态（历史重放装载 + 实时累积，共用本透镜；全量入参，system 过滤在组件内） */
   messages: AgentUIMessage[];
+  /** 等待发送的用户消息（运行中入队；经对话透镜拼装为末尾的虚线描边 user 泡） */
+  queued: readonly QueuedPrompt[];
   /** 重放装载进行中 */
   loading?: boolean;
   /** ask 应答动作面（缺席即全部 ask 卡静态只读） */
@@ -356,10 +358,14 @@ function MessageContainer({
 
 export function AgentMessages({
   messages,
+  queued,
   loading,
   askAnswer,
 }: AgentMessagesProps): React.JSX.Element {
-  const conversation = useMemo(() => filterConversation(messages), [messages]);
+  const conversation = useMemo(
+    () => buildConversationMessages(messages, queued),
+    [messages, queued],
+  );
   const resetKey = useMemo(() => conversationIdentity(conversation), [conversation]);
   const onAnswer = askAnswer?.onAnswer;
   // 三态判活的第三态靠 `undefined`（未提供）与 `null`（当前无等待）可辨——此处

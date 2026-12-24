@@ -1,7 +1,7 @@
 import { useChat } from '@ai-sdk/react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import { foldSessionMessages, type AgentUIMessage } from '../lib/agent-adapter';
+import { foldSessionMessages, type AgentUIMessage, type QueuedPrompt } from '../lib/agent-adapter';
 import { TauriAgentTransport } from '../lib/agent-transport';
 import { ipc } from '../lib/ipc';
 import {
@@ -65,7 +65,7 @@ export interface UseAgentSessionState {
   /** 已提交、等 ack 回流的 pending 态（提交置 true，ack 成功或 Err 落地置 false） */
   steering: boolean;
   /** 排队等待发出的后续消息文本（运行中发送入队，轮收口后自动发出） */
-  queued: readonly string[];
+  queued: readonly QueuedPrompt[];
 }
 
 /** `useChat` 返回值（chat 状态层句柄；本 hook 内聚，视图层不 import ai） */
@@ -621,17 +621,22 @@ function sendPrompt(
   );
 }
 
+/** 队列条目：入参 + 入队序 id（id 不随出队位移，供排队泡派生稳定消息键） */
+type QueuedInput = AgentSessionSendInput & { queueId: number };
+
 /** 排队消息队列（ref 真相 + state 渲染双轨；入队 / 取队首 / 清空） */
 function usePromptQueue(): {
-  queue: readonly AgentSessionSendInput[];
+  queue: readonly QueuedInput[];
   enqueue: (input: AgentSessionSendInput) => void;
   takeHead: () => AgentSessionSendInput | undefined;
   clear: () => void;
 } {
-  const queueRef = useRef<AgentSessionSendInput[]>([]);
-  const [queue, setQueue] = useState<AgentSessionSendInput[]>([]);
+  const queueRef = useRef<QueuedInput[]>([]);
+  const [queue, setQueue] = useState<QueuedInput[]>([]);
+  const nextQueueIdRef = useRef(0);
   const enqueue = useCallback((input: AgentSessionSendInput) => {
-    queueRef.current = [...queueRef.current, input];
+    nextQueueIdRef.current += 1;
+    queueRef.current = [...queueRef.current, { ...input, queueId: nextQueueIdRef.current }];
     setQueue(queueRef.current);
   }, []);
   const takeHead = useCallback(() => {
@@ -639,7 +644,8 @@ function usePromptQueue(): {
     if (head === undefined) return undefined;
     queueRef.current = queueRef.current.slice(1);
     setQueue(queueRef.current);
-    return head;
+    const { queueId: _queueId, ...input } = head;
+    return input;
   }, []);
   const clear = useCallback(() => {
     queueRef.current = [];
@@ -658,7 +664,7 @@ function useSendQueue(
   flushingRef: React.RefObject<boolean>,
 ): {
   sendMessage: (input: AgentSessionSendInput) => void;
-  queue: readonly AgentSessionSendInput[];
+  queue: readonly QueuedInput[];
   flushQueue: () => void;
   clearQueue: () => void;
 } {
@@ -707,7 +713,7 @@ function useSessionActions(
   setMessages: (messages: AgentUIMessage[]) => void,
 ): {
   sendMessage: (input: AgentSessionSendInput) => void;
-  queue: readonly AgentSessionSendInput[];
+  queue: readonly QueuedInput[];
   flushQueue: () => void;
   stop: () => void;
   reset: () => void;
@@ -804,7 +810,7 @@ function errorChain(
  * 下一轮收口再推进。
  */
 function useQueueFlush(
-  actions: { queue: readonly AgentSessionSendInput[]; flushQueue: () => void },
+  actions: { queue: readonly QueuedInput[]; flushQueue: () => void },
   flushingRef: React.RefObject<boolean>,
   running: boolean,
   status: AgentChat['status'],
@@ -905,7 +911,7 @@ export function useAgentSession(params: UseAgentSessionParams): UseAgentSessionS
     sendMessage: actions.sendMessage,
     stop: actions.stop,
     reset: actions.reset,
-    queued: actions.queue.map((item) => item.prompt),
+    queued: actions.queue.map((item) => ({ id: item.queueId, text: item.prompt })),
     answer: ask.answer,
     steer: steerAction.steer,
     steering: steerAction.steering,

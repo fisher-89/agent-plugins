@@ -353,26 +353,6 @@ function SessionAbsent(): React.JSX.Element {
   );
 }
 
-/** 排队中消息的底部悬浮展示（运行中发送入队的后续消息，轮收口后自动发出） */
-function QueuedBanner({ queued }: { queued: readonly string[] }): React.JSX.Element | null {
-  if (queued.length === 0) return null;
-  return (
-    <div
-      className="pointer-events-none absolute bottom-2 left-1/2 z-10 flex max-w-[80%] -translate-x-1/2 flex-col gap-1 rounded-md border border-border bg-background/95 px-3 py-1.5 text-xs text-muted-foreground shadow-sm"
-      data-testid="agent-queued-banner"
-    >
-      {queued.map((text, index) => (
-        <div key={index} className="flex items-center gap-2 truncate">
-          <span className="shrink-0">排队中</span>
-          <span className="truncate" data-testid="agent-queued-item">
-            {text}
-          </span>
-        </div>
-      ))}
-    </div>
-  );
-}
-
 /** 最新轮失败横幅：友好文案 + 可展开的原始错误（诊断不丢） */
 function AgentFailureBanner({ failure }: { failure: AgentFailure }): React.JSX.Element {
   return (
@@ -453,8 +433,12 @@ export function AgentSessionView(props: AgentSessionViewProps): React.JSX.Elemen
         </div>
       )}
       <div className="relative flex min-h-0 flex-1 flex-col">
-        <AgentMessages messages={state.messages} loading={state.loading} askAnswer={askAnswer} />
-        <QueuedBanner queued={state.queued} />
+        <AgentMessages
+          messages={state.messages}
+          queued={state.queued}
+          loading={state.loading}
+          askAnswer={askAnswer}
+        />
       </div>
       {composer?.(actions)}
     </div>

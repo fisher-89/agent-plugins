@@ -2381,8 +2381,8 @@ describe('源码自证（缺省值单点 / 声明序单点）', () => {
     expect(column).toMatch(/label: [^\n]*'契约'/);
 
     // 分段钮与面板内容都由同一份 options 派生（JSX 内零第二份顺序）
-    expect(column.includes('<TabsTrigger value={option.mode}>')).toBe(true);
-    expect(column.includes('<TabsContent value={option.mode}>')).toBe(true);
+    expect(column).toMatch(/<TabsTrigger [^>]*value=\{option\.mode\}/);
+    expect(column).toMatch(/<TabsContent [^>]*value=\{option\.mode\}/);
     expect(column.includes('options.map(')).toBe(true);
     expect(column.includes('data-testid="archi-tree-mode"')).toBe(true);
     expect(column.includes('role="group"')).toBe(true);

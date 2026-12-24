@@ -20,6 +20,8 @@ interface AgentMessageMetadata {
   seq: number | null;
   parentToolUseId: string | null;
   record?: TurnSummary | null;
+  /** 排队中的用户消息（`buildConversationMessages` 拼装的合成消息标记；呈虚线描边泡） */
+  queued?: boolean;
 }
 
 /**
@@ -57,6 +59,13 @@ type AgentDataParts = {
   'run-result': AgentRunResultData;
   raw: AgentRawData;
 };
+
+/** 排队中的用户消息：`id` 由会话层按入队序铸造（不随出队位移），
+ * 对话透镜据此派生稳定的合成消息 id（`queue-<id>`） */
+export interface QueuedPrompt {
+  id: number;
+  text: string;
+}
 
 /** 前端对话状态一等模型 */
 export type AgentUIMessage = UIMessage<AgentMessageMetadata, AgentDataParts>;

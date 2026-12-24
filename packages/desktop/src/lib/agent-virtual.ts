@@ -1,8 +1,8 @@
 import type { TurnSummary } from '../types/dto';
-import type { AgentUIMessage } from './agent-adapter';
+import type { AgentUIMessage, QueuedPrompt } from './agent-adapter';
 
 /**
- * 对话透镜的呈现层纯函数：可见性判据单点 + 吸附层几何。
+ * 对话透镜两条纯函数：可见性判据单点（含排队消息拼装）+ 吸附层几何。
  * 零 IO、零 React、零 DOM 依赖（入参只读，产出新数组 / 新对象）。
  *
  * 落 `src/lib/**` 而非 `components/agent/` 的两条硬理由：
@@ -30,7 +30,7 @@ function isToolPartType(type: string): boolean {
 
 /** 可见部件：`text` / `reasoning` / `tool-<name>` 三类计入；
  * `data-*` 与 `step-start` 不计（实时态的空壳消息由此不产空气泡）。
- * 两个生产消费点：`filterConversation`（过滤判据）与 `ChatBubbleBase`
+ * 两个生产消费点：`buildConversationMessages`（过滤判据）与 `AssistantMessage`
  * 的空部件状态行判据。 */
 export function hasVisibleParts(message: AgentUIMessage): boolean {
   return message.parts.some(
@@ -44,20 +44,34 @@ function turnStatusOf(message: AgentUIMessage): TurnSummary['status'] | null {
 }
 
 /**
- * 对话透镜可见性单点（system 剔除 → 可见部件 → 空内容轮按 `metadata.record.status`
- * 判定 `failed` / `stopped` / `interrupted` 保留、`completed` 或轮行缺席剔除）。
- * 判据语义与分页层退役前的内联实现逐字等价，顺序保持。MUST NOT 在别处重复实现
+ * 对话透镜消息组装单点：先按可见性判据（system 剔除 → 可见部件 → 空内容轮按
+ * `metadata.record.status` 判定 `failed` / `stopped` / `interrupted` 保留、
+ * `completed` 或轮行缺席剔除）过滤转录，再把等待发送的 `queued` 文本逐条追加为
+ * 合成分支 user 消息（id `queue-<id>`，`metadata.queued = true`）——
+ * 排队的消息与正常提问同列在对话流末尾，以虚线描边泡区分，不另立悬浮层。
+ * 过滤判据语义与分页层退役前的内联实现逐字等价，顺序保持。MUST NOT 在别处重复实现
  * 第二份。虚拟窗口的项数与吸附层几何均以本函数产出为唯一真相。
  */
-export function filterConversation(all: AgentUIMessage[]): AgentUIMessage[] {
-  return all.filter(
-    (message) =>
-      message.role !== 'system' &&
-      (hasVisibleParts(message) ||
-        turnStatusOf(message) === 'failed' ||
-        turnStatusOf(message) === 'stopped' ||
-        turnStatusOf(message) === 'interrupted'),
-  );
+export function buildConversationMessages(
+  messages: AgentUIMessage[],
+  queued: readonly QueuedPrompt[],
+): AgentUIMessage[] {
+  return [
+    ...messages.filter(
+      (message) =>
+        message.role !== 'system' &&
+        (hasVisibleParts(message) ||
+          turnStatusOf(message) === 'failed' ||
+          turnStatusOf(message) === 'stopped' ||
+          turnStatusOf(message) === 'interrupted'),
+    ),
+    ...queued.map<AgentUIMessage>((item) => ({
+      id: `queue-${item.id}`,
+      role: 'user',
+      metadata: { seq: null, parentToolUseId: null, queued: true },
+      parts: [{ type: 'text', text: item.text }],
+    })),
+  ];
 }
 
 /**

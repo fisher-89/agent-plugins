@@ -53,11 +53,15 @@ export function TreeColumn({
     <Tabs className="bg-card p-4 w-full h-full" value={mode} onValueChange={onModeChange}>
       <TabsList variant="line" className="mb-2" data-testid="archi-tree-mode" role="group">
         {options.map((option) => (
-          <TabsTrigger value={option.mode}>{option.label}</TabsTrigger>
+          <TabsTrigger key={option.mode} value={option.mode}>
+            {option.label}
+          </TabsTrigger>
         ))}
       </TabsList>
       {options.map((option) => (
-        <TabsContent value={option.mode}>{option.content}</TabsContent>
+        <TabsContent key={option.mode} value={option.mode}>
+          {option.content}
+        </TabsContent>
       ))}
     </Tabs>
   );

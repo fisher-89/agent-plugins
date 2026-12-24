@@ -262,7 +262,7 @@
 
 - `AgentSessionView` 会话级唯一入口: 入参 `root` + `sessionId`(+ 可选 `refreshKey` / composer 插槽 / `askAnswer` 应答动作面),内部经通用查询面装配会话并按会话状态挂流(契约见「会话级统一渲染组件」requirement);消费点 MUST NOT 自行拼装消息、轮行或事件流;
 - `AgentMessages` 对话透镜: user / assistant 气泡(**一轮一条 assistant 气泡**,部件按到达顺序)、工具对卡、思考折叠、ask_user_question 卡(问题与选项原样可读;应答动作面在场时呈**活卡**、缺席时呈静态只读卡,见「ask 工具卡活卡与应答动作面」);超长 user 提问 SHALL 默认折叠为预览(展开后回到 text 部件的 markdown 渲染,见「超长 user 提问默认折叠」);辅助载体消息(system 角色承载的 data 部件)MUST NOT 进对话呈现,对话透镜 SHALL 基于过滤后列表判定空态;空内容轮的可见性 SHALL 按该轮 `metadata.record.status` 判定而非 `parts` 是否为空(失败 / 停止轮呈轮内状态行,见「轮内状态行与空内容轮可见性」);运行中状态 MUST NOT 在透镜内另立标记(`agent-messages-running` 已退役——运行态由会话元信息徽标与 composer 停止入口承载);
-- `AgentInput` composer: prompt 输入（空串禁发;纯空白字符不单独拦截——trim 守卫不在组件侧）、permission-mode 档位（`StandardSelect` 选择器;**缺省隐藏**——`hidePermissionMode` 缺省 `true`，显式 `false` 才呈档位行；`onSend` 的 `permissionMode` 参数位恒保留，隐藏时取缺省 `bypassPermissions`）、发送、停止入口;并 SHALL 提供**整面板禁用态**(`disabled` + 禁用理由文案——输入框与发送同时禁用,理由文案原样呈现),供来源侧按业务判据(如 change 流程运行中 / 归档只读,见 desktop-change-chat)整面板禁发;`running` 语义 SHALL 为「呈停止入口」——发送入口不禁用,运行中（在挂流或库态轮行 `running`）发送 SHALL 入队并软停止当前步（`agent_interrupt`：当前响应与其工具调用收口即停,不开启下一步）,队列在轮收口（库态转非 `running`、在挂流结束、重放不在途）后自动取队首开新轮;队列非空时 `AgentSessionView` SHALL 在对话区底部悬浮显示排队文本;停止与重置 SHALL 清空队列;停止入口 SHALL 只随 `running` 呈现且 MUST NOT 被 `disabled` 隐去(运行中即便整面板禁用仍可从面板停止);`disabled` MUST NOT 复用为「运行中」的第二表达;
+- `AgentInput` composer: prompt 输入（空串禁发;纯空白字符不单独拦截——trim 守卫不在组件侧）、permission-mode 档位（`StandardSelect` 选择器;**缺省隐藏**——`hidePermissionMode` 缺省 `true`，显式 `false` 才呈档位行；`onSend` 的 `permissionMode` 参数位恒保留，隐藏时取缺省 `bypassPermissions`）、发送、停止入口;并 SHALL 提供**整面板禁用态**(`disabled` + 禁用理由文案——输入框与发送同时禁用,理由文案原样呈现),供来源侧按业务判据(如 change 流程运行中 / 归档只读,见 desktop-change-chat)整面板禁发;`running` 语义 SHALL 为「呈停止入口」——发送入口不禁用,运行中（在挂流或库态轮行 `running`）发送 SHALL 入队并软停止当前步（`agent_interrupt`：当前响应与其工具调用收口即停,不开启下一步）,队列在轮收口（库态转非 `running`、在挂流结束、重放不在途）后自动取队首开新轮;队列非空时对话透镜 SHALL 把排队文本逐条并入对话流末尾——由 `buildConversationMessages` 合成 `metadata.queued = true` 的 user 消息（`QueuedPrompt` 携入队序 `id`），呈虚线描边（outline）泡，MUST NOT 另立底部悬浮条;停止与重置 SHALL 清空队列;停止入口 SHALL 只随 `running` 呈现且 MUST NOT 被 `disabled` 隐去(运行中即便整面板禁用仍可从面板停止);`disabled` MUST NOT 复用为「运行中」的第二表达;
 - 工具卡注册表: 特化卡(AskUserQuestionCard 等)为可插拔位,未注册工具名回退默认对卡;
 - 部件运行态判据: 工具部件的「运行中」呈现 SHALL 以**该轮状态**为准（轮 `status === 'running'`）——轮已终结（`completed` / `failed` / `stopped` / `interrupted`）时，未配对的部件 MUST NOT 呈运行态（`TraceLine` 的运行标记 / shimmer 退场，取 `pending` 或无状态）,因为未配对只说明「没有结果落库」,不说明「正在跑」；`running` 轮内的未配对部件 SHALL 照常呈运行态。判据 MUST NOT 以「工具结果缺席」单独推断运行中;
 - 组件族 SHALL 共享底层块渲染件(文本 markdown / 思考折叠 / 工具卡一套实现);滚动 SHALL 由 `components/ui/message-scroller.tsx` 承载——该 shim 内部以 `@tanstack/react-virtual` 渲染**可见窗口切片**,并通过 sticky 吸附层让用户提问常驻(契约见「对话透镜虚拟窗口与用户消息顶部吸附」);消息状态仍留在应用层,MUST NOT 以分页窗口限制进入 DOM 的消息集合(MUST NOT 保留自研历史分页层)。`@shadcn/react` 的 `message-scroller` primitives 已退役,但 `@shadcn/react/questionnaire` SHALL 保留为 ask 卡的表单基础件(由 `components/ui/questionnaire.tsx` shim 消费);该依赖的其余入口 MUST NOT 新增消费者。knip 报出的未用导出 SHALL 删减,且 MUST NOT 新增 `ignoreDependencies` / `ignore` 条目把未用面关成豁免。
@@ -291,7 +291,7 @@
 #### Scenario: composer 运行中发送入队与停止
 
 - **WHEN** 会话处于运行中,用户经 composer 发送一条消息
-- **THEN** `AgentInput` 呈现停止入口,发送入口保持可用;该消息入队并软停止当前步（`agent_interrupt` 寻址当前会话,`agent_start` 零发起、本地零提问推入）;对话区底部悬浮显示排队文本;当前轮以 `stopped` 收口后队列自动发出（`agent_start` 携队列首条,队列出队）;用户主动停止或重置时队列一并清空
+- **THEN** `AgentInput` 呈现停止入口,发送入口保持可用;该消息入队并软停止当前步（`agent_interrupt` 寻址当前会话,`agent_start` 零发起、本地零提问推入）;排队文本以虚线描边的 user 气泡追加在对话区末尾;当前轮以 `stopped` 收口后队列自动发出（`agent_start` 携队列首条,队列出队）;用户主动停止或重置时队列一并清空
 
 #### Scenario: 会话级入口归一
 
@@ -321,7 +321,7 @@
 - **状态行（`parts` 为空时）**：`status = failed` SHALL 呈现状态行——**友好错误标题 + 可展开的原始错误原文**（原文取自 `metadata.record.error` 与该轮 `api_error` 通知，缺失时回退通用标题）；`status = stopped` SHALL 呈现「已停止」行；`status = interrupted` SHALL 呈现「因应用重启中断」行（进程中断的客观终止，与用户主动停止可辨；MUST NOT 复用失败标题及其错误原文展开面——标定记因不是用户需要处置的故障）；`status = completed` 或轮行缺席 SHALL 不渲染。状态行 SHALL 带 `data-testid` 挂钩（供测试与来源侧定位），MUST NOT 依赖样式类名查询。
 - **`parts` 非空时**：SHALL 只呈现正常气泡（思考 / 正文 / 工具卡），MUST NOT 额外叠加状态行；轮失败/停止的事实仍可由 `metadata.record` 与顶部提示读出。
 - **顶部失败横幅边界**：会话级入口的失败横幅 SHALL 只表达「最新一轮**失败**」（`status = failed`），`stopped` MUST NOT 触发该横幅（用户主动停止不是运行失败）；两处提示并存不冲突（横幅 = 全局最新状态，状态行 = 该轮位置）。
-- **过滤单一来源**：对话透镜的可见性判据 SHALL 只在一处维护（system 角色过滤 + 空内容轮按轮状态判定，状态白名单为 `failed` / `stopped` / `interrupted`），MUST NOT 在其他组件重复实现第二份判据；该判据经 `src/lib/agent-virtual.ts` 的 `filterConversation` 单点实现，虚拟窗口的项数 SHALL 基于该过滤后列表（MUST NOT 把不渲染的空内容消息计入虚拟列表 `count`）。
+- **过滤单一来源**：对话透镜的可见性判据 SHALL 只在一处维护（system 角色过滤 + 空内容轮按轮状态判定，状态白名单为 `failed` / `stopped` / `interrupted`），MUST NOT 在其他组件重复实现第二份判据；该判据经 `src/lib/agent-virtual.ts` 的 `buildConversationMessages` 单点实现（过滤后追加 `queued` 合成消息），虚拟窗口的项数 SHALL 基于该组装后列表（MUST NOT 把不渲染的空内容消息计入虚拟列表 `count`）。
 
 #### Scenario: 失败轮空内容呈状态行
 
@@ -355,7 +355,7 @@
 - **判据**：折叠判定 SHALL 只基于 user 消息的正文文本（全部部件均为 `text` 时拼接成文；部件中含非 `text` 部件时 MUST NOT 折叠——user 气泡只渲染 `text` 部件，非 `text` 部件不参与呈现，user 消息协议面只产 text）。可见行数 SHALL 按「显式换行逐条计 + 单行按固定字符宽折算折行」估算，超过行预算（3 行）即折叠。
 - **折叠态**：SHALL 呈按行预算截取的纯文本预览（`whitespace-pre-line`，超出部分以省略号收尾）+ 下方「展开」按钮；折叠态 MUST NOT 渲染 markdown 或部件。
 - **展开态**：点开后 SHALL 回到 `text` 部件的 markdown 渲染（与 assistant 共用 `TextBlock`），按钮文案改「收起」，再点回预览态。
-- **气泡形态不变**：折叠不改变 user 气泡的容器（整宽 tinted 泡）与 `data-testid="chat-bubble"` / `data-role` 钩子；折叠入口 SHALL 带独立 `data-testid` 挂钩供测试与来源侧定位，MUST NOT 依赖样式类名查询。
+- **气泡形态不变**：折叠不改变 user 气泡的容器（整宽泡，常规提问为 tinted；排队消息为 outline 虚线描边）与 `data-testid="chat-bubble"` / `data-role` 钩子；折叠入口 SHALL 带独立 `data-testid` 挂钩供测试与来源侧定位，MUST NOT 依赖样式类名查询。
 
 #### Scenario: 短提问不折叠
 
@@ -394,7 +394,7 @@ ai-sdk(`ai` 包)SHALL 锚定 v7 并收口于基建层(适配层、transport、`u
 - **搜索卡**：`WebSearchCard`（`packages/desktop/src/components/agent/message-cards/blocks.tsx`）标题行 SHALL 呈查询词（`input.query`，缺席时不显）——MUST NOT 出现「正在搜索…」态、MUST NOT 出现超时降级文案、MUST NOT 依赖流内状态切换；body SHALL 呈查询词、来源列表（`title ?? 主机名`，落定后）、错误码（`error` 非空时，与来源列表并存不互斥）。卡片根 SHALL 带 `data-testid="block-web-search"`，查询词行带 `data-testid="block-web-search-query"`，来源列表带 `data-testid="block-web-search-sources"`。判定为「未落定」还是「已落定」仅由 `output` 在场与否决定（无状态文案使两态视觉一致，用户不把「进行中」误读为「加载失败」）。
 - **引用列表**：`CitationList` SHALL 挂在正文 text 部件**底部**，条目显示 `title ?? url`，**按 url 去重**；MUST NOT 做行内角标、MUST NOT 做原句高亮。数据来源 SHALL 为 text 部件的 `providerMetadata.agent.citations`（命名空间 `agent`——消费点在 provider 之外，MUST NOT 借用 `anthropic` 命名空间）。
 - **外链**：`ExternalLink` SHALL 为**唯一外链调用点**（搜索卡来源与引用列表共用）：仅 `http:` / `https:` 目标的 url SHALL 渲染为可点击链接并经壳侧 opener 打开；其他 scheme（`javascript:`、`file:`、`mailto:` 等）MUST NOT 渲染为链接（降级为纯文本）。壳侧插件注册与 capabilities 权限面见 desktop-app-shell「外链打开插件与 capabilities 最小权限面」。
-- **空内容轮可见性**：`AgentMessages` 的过滤判据（`src/lib/agent-virtual.ts` 的 `filterConversation`）SHALL 在既有「system 角色不进对话呈现」过滤之后，按**轮状态**判定空内容 assistant 消息（`parts` 为空）是否呈现——`metadata.record.status` 为 `failed` / `stopped` 时 SHALL 呈现轮内状态行（见「轮内状态行与空内容轮可见性」），为 `completed` 或轮行缺席时 MUST NOT 渲染空气泡；虚拟列表项数 SHALL 基于过滤后列表（不把不渲染的空内容消息计入虚拟列表 `count` 与吸附层几何）。MUST NOT 仅以 `message.parts.length > 0` 作为唯一判据（那会吞掉失败 / 停止轮）。
+- **空内容轮可见性**：`AgentMessages` 的过滤判据（`src/lib/agent-virtual.ts` 的 `buildConversationMessages`，同时承接排队消息拼装）SHALL 在既有「system 角色不进对话呈现」过滤之后，按**轮状态**判定空内容 assistant 消息（`parts` 为空）是否呈现——`metadata.record.status` 为 `failed` / `stopped` 时 SHALL 呈现轮内状态行（见「轮内状态行与空内容轮可见性」），为 `completed` 或轮行缺席时 MUST NOT 渲染空气泡；虚拟列表项数 SHALL 基于过滤后列表（不把不渲染的空内容消息计入虚拟列表 `count` 与吸附层几何）。MUST NOT 仅以 `message.parts.length > 0` 作为唯一判据（那会吞掉失败 / 停止轮）。
 - **工具卡注册表**：`BUILD_IN_TOOL_CARDS` SHALL 注册内建工具特化卡——`ask_user_question`（静态卡 / 活卡双态）、`web_search`（`WebSearchCard`）、`bash` / `read` / `write`（终端 / 文件读写卡）；`Object.keys` 断言随注册表键面更新。未注册工具名 SHALL 回退默认对卡，且折叠式特化卡与默认对卡 SHALL 共用同一卡根钩子（`data-testid="block-tool-use"` + `data-tool-id`）与结果正文钩子（`data-testid="block-tool-result"`，展开后挂载），使消费方无需区分卡型即可定位；`ask_user_question` 为容器形态（问卷表单根 `data-testid="ask-question-card"`），不带折叠卡的 `block-tool-use` 钩子。
 - **两路一致**：实时路（流内）与重放路（库为准）SHALL 收敛到同一卡片形状——实时路 `pause_turn` 期间卡片只显查询词（`output` 未到），轮收口后由重放折叠补出来源列表；`pause_turn` 拆出的两段响应 SHALL 累积在**同一轮同一条 assistant 消息**内（MUST NOT 因拆段产生第二条气泡）；终态一致性由「收口以重放重建」保证（见「会话级统一渲染组件」），MUST NOT 为搜索另立一条收口路径。
 
@@ -433,7 +433,7 @@ ai-sdk(`ai` 包)SHALL 锚定 v7 并收口于基建层(适配层、transport、`u
 - **用户提问不进虚拟层**：`role = 'user'` 的索引 SHALL 在虚拟层渲染 `null`（不产节点），但其高度账目 SHALL 照常参与 `count` / `estimateSize` / `getTotalSize`；其真实高度 SHALL 由吸附层经 `ResizeObserver` 实测后以 `resizeItem(index, height)` 回填。实测尺寸 ≤ 0 时 SHALL 回落该索引的 `estimateSize`（虚拟项 MUST NOT 折叠为零高）。
 - **sticky 吸附与顶走**：全部 `role = 'user'` 消息 SHALL 在吸附层无条件常驻（MUST NOT 按可见范围过滤其挂载；会话中用户提问量本就有界）。第 i 条用户消息的吸附容器 SHALL 为 `position: absolute` + **`top` 定位**（MUST NOT 使用 `transform`——transform 会创建新的包含块，使 sticky 的夹取基准被替换、气泡吸住后永不顶走），其高度 SHALL 为**该轮跨度** `span = 下一用户消息的 start − 本条 start`（末轮 = `getTotalSize() − start`）；容器内层气泡容器 SHALL 为 `position: sticky; top: 0`。于是「最近一条已完全滚出顶部的用户消息」停在视口顶端，「下一轮提问到达包含块底边」即把上一条顶走（**零缓冲**，不做 gutter）。
 - **吸附层祖先链约束**：吸附层与其祖先链 MUST NOT 出现 `overflow: hidden` / `overflow: auto` 一类裁剪（会另立滚动容器，吸附基准由视口变成本层 ⇒ 完全不吸附）；滚动视口（`data-slot="message-scroller-viewport"`）的 `contain-content`（`contain: layout paint`）SHALL 保留（不创建包含块，不影响 sticky）。
-- **零装饰**：吸附气泡 SHALL 与普通气泡**同一渲染件**（同一 tinted 变体），只可多一层不透明 `bg-card` 底衬以防圆角边缘透出下层滚动正文；气泡本体 MUST NOT 加顶部渐隐 / 阴影 / 「上方还有内容」提示层（吸附层容器的抬升阴影由滚动 shim 承担，见「对话透镜虚拟窗口与用户消息顶部吸附」的钩子延续条）。视口既有的 `scroll-fade-b`（**底边**渐隐，`animation-timeline: scroll(self y)` 要求承载元素自身是滚动容器）SHALL 原样留在视口元素上，MUST NOT 迁到内容容器或吸附层。
+- **零装饰**：吸附气泡 SHALL 与普通气泡**同一渲染件**（常规提问为同一 tinted 变体；排队消息为同一渲染件的 outline 虚线描边变体），只可多一层不透明 `bg-card` 底衬以防圆角边缘透出下层滚动正文；气泡本体 MUST NOT 加顶部渐隐 / 阴影 / 「上方还有内容」提示层（吸附层容器的抬升阴影由滚动 shim 承担，见「对话透镜虚拟窗口与用户消息顶部吸附」的钩子延续条）。视口既有的 `scroll-fade-b`（**底边**渐隐，`animation-timeline: scroll(self y)` 要求承载元素自身是滚动容器）SHALL 原样留在视口元素上，MUST NOT 迁到内容容器或吸附层。
 - **吸附零滚动状态**：吸附判定 SHALL 为纯 CSS 行为——MUST NOT 为吸附引入 `scroll` 事件监听、MUST NOT 维护「当前吸附项」state、MUST NOT 依赖虚拟器可见范围（`range` / `onChange`）。滚回会话顶部时自然无气泡吸顶；无 `role = 'user'` 消息时不渲吸附层。
 - **点击吸附气泡回到消息位置**：点击吸附层中的用户消息 SHALL 调用虚拟器 `scrollToIndex(index, { align: 'start' })` 把视口定位到该轮提问的起点；点击气泡内交互元素（`a` / `button` / `input` / `textarea` / `select` / `summary` / `[role="button"]` / `[contenteditable="true"]`）或存在文本选区（`window.getSelection()` 非空）时 MUST NOT 触发跳转。
 - **钩子延续**：`data-slot="message-scroller"` / `-viewport` / `-content` / `-item` / `-button` SHALL 保留（既有断言锚点），吸附层容器 SHALL 带独立钩子 `data-slot="message-scroller-sticky"`；气泡 SHALL 继续以 `data-testid="chat-bubble"` + `data-role` 暴露角色（供按角色分查的断言）；`data-autoscrolling`（滚动中状态钩子；滚动条不随之透明——thumb 恒为 `scrollbar-thumb-muted`）与 `data-pending-scroll`（首帧隐形防跳）SHALL 由滚动实例状态与「首次测量完成」标志驱动；虚拟项 SHALL 保留 `[content-visibility:auto]` + `[contain-intrinsic-size]`（单条超长 assistant 仍为单虚拟项，两级机制叠加）。
@@ -801,8 +801,8 @@ ai-sdk(`ai` 包)SHALL 锚定 v7 并收口于基建层(适配层、transport、`u
 
 | 函数 | 签名 | 描述 |
 |------|------|------|
-| `hasVisibleParts` | `(message: AgentUIMessage) => boolean` | 可见部件判据（`text` / `reasoning` / `tool-<name>` 计入，`data-*` 与 `step-start` 不计）：自 `agent-messages.tsx` 迁出，两个生产消费点——`filterConversation` 与 `AssistantMessage` 的空部件状态行判据（避免判据在两处各写一份） |
-| `filterConversation` | `(all: AgentUIMessage[]) => AgentUIMessage[]` | 对话透镜可见性判据单点（自原分页层抽出，语义零改）：剔除 `role === 'system'`；空内容 assistant 消息仅 `metadata.record.status` 为 `failed` / `stopped` 时保留，`completed` 或轮行缺席时剔除 |
+| `hasVisibleParts` | `(message: AgentUIMessage) => boolean` | 可见部件判据（`text` / `reasoning` / `tool-<name>` 计入，`data-*` 与 `step-start` 不计）：自 `agent-messages.tsx` 迁出，两个生产消费点——`buildConversationMessages` 与 `AssistantMessage` 的空部件状态行判据（避免判据在两处各写一份） |
+| `buildConversationMessages` | `(messages: AgentUIMessage[], queued: readonly QueuedPrompt[]) => AgentUIMessage[]` | 对话透镜组装单点（原 `filterConversation` 更名并扩参）：剔除 `role === 'system'`；空内容 assistant 消息仅 `metadata.record.status` 为 `failed` / `stopped` / `interrupted` 时保留，`completed` 或轮行缺席时剔除；随后把 `queued` 逐条合成 user 消息（id `queue-<id>`、`metadata.queued = true`）追加在末尾；`QueuedPrompt = { id: number; text: string }`（`id` 为入队序，出队不位移） |
 | `userTurnSpans` | `(messages: AgentUIMessage[], measurements: { start: number }[], totalSize: number) => { index: number; start: number; span: number }[]` | 吸附层几何：仅为 `role === 'user'` 的索引产条；`span` = 下一条用户消息 `start` − 本条 `start`，末轮 = `totalSize − start`；无用户消息时返回空数组（不渲吸附层） |
 | `conversationIdentity` | `(messages: AgentUIMessage[]) => string \| null` | 会话身份（贴底复位键）：取首条携 `metadata.record.sessionId` 的消息的会话 id；全体缺席（流式首轮未收口 / 尚无 `record`）返回 `null` = 未知。同一会话的追加 / 流式增长不改变返回值，换会话必变；`null` 不参与换会话判定（两侧均非 `null` 才比较），故首轮收口（`null → 已知`）不会把上滑用户拽回底部 |
 
@@ -824,9 +824,9 @@ ai-sdk(`ai` 包)SHALL 锚定 v7 并收口于基建层(适配层、transport、`u
 
 | 组件 / 项 | 变化 | 描述 |
 |------|------|------|
-| `useHistoryWindow` | **退役** | 过滤判据抽出为 `filterConversation`（`src/lib/agent-virtual.ts`）；分页窗口与 `remaining` 语义退役 |
+| `useHistoryWindow` | **退役** | 过滤判据抽出为 `buildConversationMessages`（`src/lib/agent-virtual.ts`，当时名 `filterConversation`）；分页窗口与 `remaining` 语义退役 |
 | `useTopReachObserver` / `HistoryLoadStatus` / `MESSAGE_PAGE_SIZE` / `HISTORY_PRELOAD_MARGIN_PX` / `topSentinelRef` | **删除** | 触顶 `IntersectionObserver` 与 `history-load-hint` / `history-load-complete` 分支整体退役 |
-| 虚拟窗口接线 | 新增 | `count` = `filterConversation(messages).length`；assistant 索引走 `renderItem`，user 索引渲 `null`；`estimateSize` 按角色分型（user 72 / assistant 240 起）；`resetKey` = `conversationIdentity(过滤后列表)`（贴底复位键，见「首帧与换会话贴底」） |
+| 虚拟窗口接线 | 新增 | `count` = `buildConversationMessages(messages, queued).length`；assistant 索引走 `renderItem`，user 索引渲 `null`；`estimateSize` 按角色分型（user 72 / assistant 240 起）；`resetKey` = `conversationIdentity(过滤后列表)`（贴底复位键，见「首帧与换会话贴底」） |
 | 吸附层 | 新增 | `renderSticky` 渲染 `userTurnSpans` 的全部条目（每条 user 消息一个 `MessageScrollerSticky` + 内层 `position:sticky; top:0` 的 `UserMessage`）；`ResizeObserver` 实测 → `resizeItem` |
 | `AssistantMessage` / `UserMessage`（`message-cards/`）/ `PartView` / `TurnStatusLine` / `ToolPartView` / `citationsOfPart` | 气泡拆分为两渲染件 | 原 `ChatBubble` 拆为 assistant 气泡 `AssistantMessage` 与 user 气泡 `UserMessage`（user 气泡迁至 `message-cards/user-message.tsx`，块渲染件迁至 `message-cards/blocks.tsx` / `tool-cards.tsx`）；块渲染、轮内状态行、工具卡分派和 `memo` 语义零改动（吸附气泡复用同一 `UserMessage`） |
 | 三态保留 | 两态 + 运行标记退役 | `agent-messages-loading`（`loading` 且过滤后为空）/ `conversation-empty` 判据与挂钩不变；运行中标记 `agent-messages-running` 与 `running` 入参已退役（运行态由会话元信息徽标与 composer 停止入口承载） |
@@ -884,6 +884,8 @@ ai-sdk(`ai` 包)SHALL 锚定 v7 并收口于基建层(适配层、transport、`u
 
 ### 模块增量：运行中发送入队与软停止（agent-send-queue）
 
+> 2026-12-24 修订：排队消息改经 `AgentMessages` 对话透镜拼装为末尾虚线描边 user 泡呈现（`AgentSessionView` 底部悬浮条 `QueuedBanner` 退役），`filterConversation` 更名为 `buildConversationMessages` 并扩 `queued` 入参。
+
 主基线既有行逐字沿用；本变更受影响模块如下：
 
 | 模块 | 职责 | 关键契约（Function / Component） |
@@ -892,8 +894,11 @@ ai-sdk(`ai` 包)SHALL 锚定 v7 并收口于基建层(适配层、transport、`u
 | `packages/desktop/src-tauri/crates/core/agent/src/kernel.rs`（扩） | 软停止寻址与收敛映射 | `StopRegistry::request_soft_stop(session_id)`（miss 幂等 false）；`drive` 收敛判定把 `soft_stop_requested` 与 `stop_requested` 同臂映射为 `stopped`（不记因）|
 | `packages/desktop/src-tauri/crates/infra/agent/src/sdk/loop.rs`（扩） | 步收口处软停止截停 | 工具调用前、续跑间隙、步收口处检查 `soft_stop_requested`：当前步工具调用照常执行；软停止后新声明的工具调用不执行并补 `is_error = false`「已有新消息排队，该调用未执行」假结果（不经 `request_stop` 语义链）；零合成 `TurnDone` |
 | `packages/desktop/src-tauri/src/commands/exec/mod.rs`（扩） | 软停止命令面 | `agent_interrupt(root, session_id)` 薄包装（blank root 幂等 Ok；转投 `StopRegistry::request_soft_stop`）|
-| `packages/desktop/src/hooks/use-agent-session.ts`（扩） | 发送队列与软停止 | `UseAgentSessionState` 增 `queued: readonly string[]`；运行中（`isStreaming` 或库态 `running`）`sendMessage` 入队并 invoke `agent_interrupt`（寻址镜像 id 优先、回落 `sessionId`）；轮收口（非 `running`、非在挂流、重放不在途）后 effect 取队首开新轮；`stop` / `reset` 清空队列 |
-| `packages/desktop/src/components/agent/agent-session-view.tsx`（扩） | 排队悬浮展示 | 对话区底部悬浮渲染 `agent-queued-banner`（逐条 `agent-queued-item`），`queued` 为空不渲染 |
+| `packages/desktop/src/hooks/use-agent-session.ts`（扩） | 发送队列与软停止 | `UseAgentSessionState` 增 `queued: readonly QueuedPrompt[]`（入队序 `id` 不随出队位移）；运行中（`isStreaming` 或库态 `running`）`sendMessage` 入队并 invoke `agent_interrupt`（寻址镜像 id 优先、回落 `sessionId`）；轮收口（非 `running`、非在挂流、重放不在途）后 effect 取队首开新轮；`stop` / `reset` 清空队列 |
+| `packages/desktop/src/components/agent/agent-session-view.tsx`（改） | 排队消息下行 | 向 `AgentMessages` 透传 `state.queued`；原底部悬浮条 `QueuedBanner`（`agent-queued-banner` / `agent-queued-item`）退役 |
+| `packages/desktop/src/lib/agent-virtual.ts`（改） | 排队消息拼装 | `QueuedPrompt = { id: number; text: string }`；`buildConversationMessages(messages, queued)`：过滤后追加 `queued` 合成的 user 消息（id `queue-<id>`、`metadata.queued = true`）；`filterConversation` 更名并扩参 |
+| `packages/desktop/src/components/agent/agent-messages.tsx`（改） | 入参加位 | `AgentMessagesProps` 增 `queued: readonly QueuedPrompt[]`；对话透镜经 `buildConversationMessages` 拼装（排队消息计入虚拟列表 `count` 与吸附层几何） |
+| `packages/desktop/src/components/agent/message-cards/user-message.tsx`（改） | 排队泡样式 | `metadata.queued` 的 user 泡取 `Bubble variant="outline"` + 虚线描边（`border-dashed`、`border-muted-foreground/60`）；普通 user 泡维持 tinted |
 
 ### 模块增量：补充说明动作面与 composer 变体（steer）
 
@@ -914,7 +919,7 @@ ai-sdk(`ai` 包)SHALL 锚定 v7 并收口于基建层(适配层、transport、`u
 |------|------|------|
 | `packages/desktop/src/lib/agent-transport.ts`（改） | 订阅起点播种键 | `TauriAgentTransport.reconnectToStream`：状态门沿用 `detail.turns`（有无 `running` 轮行）；播种键改由首个实时事件自证（取该 `AgentEvent.turnId`），`detail.turns` MUST NOT 参与选轮 |
 | `packages/desktop/src/lib/agent-transport.ts`（改） | 播种形态 | `createPendingSeed` / `PendingSeed`：`expect` / `seedIfMatching` 契约调整（形态 design 定稿）——登记「已装载镜像 + 游标」，首个实时事件到达时以该事件 `turnId` 过滤后一次性预投；仍只投一次、仍不进镜像、仍跨轮不串扰 |
-| `packages/desktop/src/lib/agent-virtual.ts`（改） | 可见性白名单 | `filterConversation`：空内容轮的保留白名单由 `failed` / `stopped` 扩为 `failed` / `stopped` / `interrupted`（中断轮因此可见、状态行可读）；判据单点不变 |
+| `packages/desktop/src/lib/agent-virtual.ts`（改） | 可见性白名单 | `buildConversationMessages`（当时名 `filterConversation`）：空内容轮的保留白名单由 `failed` / `stopped` 扩为 `failed` / `stopped` / `interrupted`（中断轮因此可见、状态行可读）；判据单点不变 |
 | `packages/desktop/src/components/agent/agent-messages.tsx`（改） | 活卡兜底判据 | `isLiveAsk`：`pendingToolCallId === undefined` 时以该轮 `status === 'running'` 判活，MUST NOT 以 `part.state === 'input-available'`（= 结果缺席）兜底 |
 | `packages/desktop/src/components/agent/agent-messages.tsx`（改） | 轮内状态行 | `TurnStatusLine` 增 `interrupted` 支：呈「因应用重启中断」（`data-testid="turn-status-line"` / `data-status="interrupted"`），不进失败标题与错误原文展开面 |
 | `packages/desktop/src/components/agent/agent-messages.tsx`（改） | 轮运行态下行位 | `PartView` / `ToolPartView` 增「轮是否仍在运行」下行位：从该轮消息 `metadata.record.status` 取值穿到工具卡（缺省按运行中，保持无轮行的历史转录现状） |
