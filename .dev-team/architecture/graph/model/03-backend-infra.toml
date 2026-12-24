@@ -53,7 +53,7 @@ from = "Backend.Infra.AgentRuntime"
 to = "Backend.Core.Agent"
 desc = "会话事件与运行状态的领域词表复用"
 types = ["AgentBlock", "AgentCitation", "AgentDelta", "AgentEvent", "AgentEventKind", "AgentRunner", "AgentSession", "KernelOutput", "NewSessionRow", "RunningTurn", "SessionCtx", "SessionOpen", "SessionPage", "SessionProtectRule", "SessionProvenance", "SessionQuery", "SessionSink", "SessionStats", "SessionSummary", "SessionToolInfo", "SteerMessage", "TurnOutcome", "TurnQuestion", "TurnRequest", "WebSearchSource"]
-apis = ["AgentMessageRole", "AgentPermissionMode", "AgentStartError", "ModelLevel", "RunHandle", "SessionKernel", "SessionRef", "SessionStreamRegistry", "StopRegistry"]
+apis = ["AgentMessageRole", "AgentPermissionMode", "AgentStartError", "ModelLevel", "PromptQueue", "RunHandle", "SessionKernel", "SessionRef", "SessionStreamRegistry", "StopRegistry"]
 
 [[relation]]
 from = "Backend.Infra.AgentRuntime"

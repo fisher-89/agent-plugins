@@ -7,7 +7,7 @@ use tauri::{App, Manager, State};
 
 use ::agent::{
     AgentEventKind, AgentMessageRole, AgentPermissionMode, AgentRunStatus, AskRegistry,
-    SessionStreamRegistry, SteerMessage, SteerRegistry, StopRegistry,
+    PromptQueue, SessionStreamRegistry, SteerMessage, SteerRegistry, StopRegistry,
 };
 use store::{
     AgentEngineKind, AgentInstanceRecord, AgentModelTiers, AgentProviderProtocol,
@@ -137,6 +137,8 @@ fn app_with_stores(env: &Env) -> App<tauri::test::MockRuntime> {
     app.manage(Arc::new(AskRegistry::default()));
     // steer 注入注册表：与 `src/main.rs` 同址同型空表托管（agent_steer 取用面）
     app.manage(Arc::new(SteerRegistry::default()));
+    // 排队 prompt 表：与 `src/main.rs` 同址同型空表托管（agent_queue_prompt 取用面）
+    app.manage(Arc::new(PromptQueue::new()));
     app
 }
 
@@ -1168,6 +1170,7 @@ fn watch_outcome(turn_id: i64, status: AgentRunStatus, started_at: i64) -> ::age
         usage: serde_json::json!({ "inputTokens": 10 }),
         error: None,
         remote_session_id: Some("sdk-9-1727000000009".to_owned()),
+        soft_stopped: false,
     }
 }
 
@@ -4186,6 +4189,101 @@ fn agent_steer_注册表托管与main同型() {
     .expect("读取 main.rs");
     assert!(
         source.contains("app.manage(Arc::new(SteerRegistry::default()))"),
+        "生产托管与测试托管同址同型"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// agent_queue_prompt：运行中排队入队 + 软停止（流程步抽屉 composer 用）
+// ---------------------------------------------------------------------------
+
+fn queue_of(app: &App<tauri::test::MockRuntime>) -> Arc<PromptQueue> {
+    Arc::clone(app.state::<Arc<PromptQueue>>().inner())
+}
+
+#[test]
+fn agent_queue_prompt入队并置位软停止() {
+    let env = Env::new("queue-hit");
+    let app = app_with_stores(&env);
+    let queue = queue_of(&app);
+    let registry = app.state::<Arc<StopRegistry>>();
+    let handle = ::agent::RunHandle::default();
+    registry.register("ses-q", handle.clone());
+    queue.activate("ses-q");
+
+    super::agent_queue_prompt(
+        app.state::<Arc<PromptQueue>>(),
+        registry.clone(),
+        env.root_of("alpha"),
+        "ses-q".to_owned(),
+        "排队消息".to_owned(),
+    )
+    .expect("入队返回 Ok");
+
+    assert_eq!(queue.next_or_close("ses-q").as_deref(), Some("排队消息"));
+    assert!(handle.soft_stop_requested(), "软停止已置位");
+    assert!(!handle.stop_requested(), "不置位硬停止");
+}
+
+#[test]
+fn agent_queue_prompt未激活会话err且空白三参err() {
+    let env = Env::new("queue-err");
+    let app = app_with_stores(&env);
+    let registry = app.state::<Arc<StopRegistry>>();
+
+    let err = super::agent_queue_prompt(
+        app.state::<Arc<PromptQueue>>(),
+        registry.clone(),
+        env.root_of("alpha"),
+        "ses-404".to_owned(),
+        "排队消息".to_owned(),
+    )
+    .expect_err("未激活会话入队 Err");
+    assert!(err.contains("未在运行"), "Err 文案可辨，实际: {err}");
+
+    for (root, session_id, text, field) in [
+        ("  ".to_owned(), "ses-1".to_owned(), "x".to_owned(), "root"),
+        (
+            env.root_of("alpha"),
+            " ".to_owned(),
+            "x".to_owned(),
+            "session_id",
+        ),
+        (
+            env.root_of("alpha"),
+            "ses-1".to_owned(),
+            " ".to_owned(),
+            "text",
+        ),
+    ] {
+        let err = super::agent_queue_prompt(
+            app.state::<Arc<PromptQueue>>(),
+            registry.clone(),
+            root,
+            session_id,
+            text,
+        )
+        .expect_err("blank 参数 Err");
+        assert!(err.contains(field), "Err 携字段名 {field}，实际: {err}");
+    }
+}
+
+#[test]
+fn agent_queue_prompt_注册表托管与main同型() {
+    let env = Env::new("queue-managed");
+    let app = app_with_stores(&env);
+    let queue = queue_of(&app);
+    queue.activate("core-1");
+    assert!(
+        queue.enqueue("core-1", "x".to_owned()).is_ok(),
+        "托管表可用"
+    );
+    let source = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/main.rs"),
+    )
+    .expect("读取 main.rs");
+    assert!(
+        source.contains("app.manage(Arc::new(PromptQueue::new()))"),
         "生产托管与测试托管同址同型"
     );
 }

@@ -122,6 +122,7 @@ fn finish_turn_ok(sink: &StoreSink, turn_id: i64, status: agent::AgentRunStatus)
         usage: serde_json::json!({ "input_tokens": 50 }),
         error: None,
         remote_session_id: None,
+        soft_stopped: false,
     };
     sink.finish_turn(turn_id, &outcome)
         .expect("finish_turn 应成功");
@@ -312,6 +313,7 @@ fn append与begin不校验会话存在而bind与finish的err面传播() {
         usage: serde_json::Value::Null,
         error: None,
         remote_session_id: None,
+        soft_stopped: false,
     };
     assert!(
         env.sink.finish_turn(turn + 100, &outcome).is_err(),

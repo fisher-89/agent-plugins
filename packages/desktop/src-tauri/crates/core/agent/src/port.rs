@@ -32,6 +32,10 @@ pub struct TurnOutcome {
     pub error: Option<String>,
     /// 引擎侧会话标识（TurnDone 上报的双 id 映射半边；缺席合法）
     pub remote_session_id: Option<String>,
+    /// 本轮以软停止（排队消息打断）收敛：区别于用户硬停止，宿主（流程 worker）
+    /// 可据其续跑排队队列；普通 `stopped` 恒 `false`（旧读面缺键按 `false`）
+    #[serde(default)]
+    pub soft_stopped: bool,
 }
 
 /// write-through 持久面（core 定契约、infra 实现）：内核收到密封事件 / 轮

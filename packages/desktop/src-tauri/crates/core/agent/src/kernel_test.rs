@@ -1012,9 +1012,70 @@ async fn drive软停止置位后观察流关闭_stopped收敛不记因() {
         "软停止置位 → stopped 收敛"
     );
     assert_eq!(outcome.error, None, "软停止非失败：error 不记因");
+    assert!(
+        outcome.soft_stopped,
+        "软停止收口标记置位（宿主可据其续跑排队队列）"
+    );
     assert!(finished.is_some(), "TurnFinished 流出");
     assert!(!registry.request_soft_stop(&session_id), "除名后 miss");
     assert!(!registry.request_stop(&session_id), "除名后停止同样 miss");
+}
+
+#[tokio::test]
+async fn drive硬停止收口soft_stopped为false() {
+    let (sink, _calls) = FakeSink::new();
+    let registry = Arc::new(StopRegistry::new());
+    let kernel = SessionKernel::new(
+        Arc::new(sink),
+        Arc::clone(&registry),
+        Arc::new(SessionStreamRegistry::new()),
+        Arc::new(AskRegistry::default()),
+        Arc::new(SteerRegistry::default()),
+    );
+    let runner = Arc::new(FakeRunner::with_capacity(16));
+
+    let running = kernel
+        .begin_turn(runner.clone(), request(SessionRef::New))
+        .expect("begin 应成功");
+    let session_id = running.session_id.clone();
+
+    runner.feed(vec![message_kind()]).await;
+    runner.close_stream();
+    assert!(registry.request_stop(&session_id), "硬停止置位");
+
+    let (_observations, _finished, outcome) = drive_all(running).await;
+
+    assert_eq!(outcome.status, AgentRunStatus::Stopped, "硬停止 → stopped");
+    assert!(!outcome.soft_stopped, "硬停止不置软停止标记（宿主不续跑）");
+}
+
+#[tokio::test]
+async fn drive软硬停止同置时以硬停止为准soft_stopped为false() {
+    let (sink, _calls) = FakeSink::new();
+    let registry = Arc::new(StopRegistry::new());
+    let kernel = SessionKernel::new(
+        Arc::new(sink),
+        Arc::clone(&registry),
+        Arc::new(SessionStreamRegistry::new()),
+        Arc::new(AskRegistry::default()),
+        Arc::new(SteerRegistry::default()),
+    );
+    let runner = Arc::new(FakeRunner::with_capacity(16));
+
+    let running = kernel
+        .begin_turn(runner.clone(), request(SessionRef::New))
+        .expect("begin 应成功");
+    let session_id = running.session_id.clone();
+
+    runner.feed(vec![message_kind()]).await;
+    runner.close_stream();
+    assert!(registry.request_soft_stop(&session_id), "软停止置位");
+    assert!(registry.request_stop(&session_id), "硬停止同置");
+
+    let (_observations, _finished, outcome) = drive_all(running).await;
+
+    assert_eq!(outcome.status, AgentRunStatus::Stopped);
+    assert!(!outcome.soft_stopped, "两旗同置归硬停止（不参与续跑）");
 }
 
 #[tokio::test]

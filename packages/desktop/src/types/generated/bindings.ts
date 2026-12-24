@@ -382,6 +382,13 @@ export const commands = {
 	 *  `stopped` 收敛，不打断在途请求、不开启下一步；miss 幂等。
 	 */
 	agentInterrupt: (root: string, sessionId: string) => __TAURI_INVOKE<null>("agent_interrupt", { root, sessionId }),
+	/**
+	 *  排队 prompt 入队 + 软停止当前步（运行中发送）：入队一次登记 + 置位软停止。
+	 *  blank root / blank session_id / blank text 显式 `Err`（文案携字段名）；会话
+	 *  未在运行（排队表无该会话）→ `Err`「会话未在运行，无法排队」。软停止寻址同
+	 *  `agent_interrupt`（miss 幂等）。
+	 */
+	agentQueuePrompt: (root: string, sessionId: string, text: string) => __TAURI_INVOKE<null>("agent_queue_prompt", { root, sessionId, text }),
 };
 
 /* Types */

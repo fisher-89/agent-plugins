@@ -7,7 +7,7 @@ mod mod_test;
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager};
 
-use ::agent::{AskRegistry, SessionStreamRegistry, SteerRegistry, StopRegistry};
+use ::agent::{AskRegistry, PromptQueue, SessionStreamRegistry, SteerRegistry, StopRegistry};
 use agent_runtime::{compose_turn, ComposedTurn, KernelWorkerPort};
 use archi_runtime::{LocalArchiCheck, LocalArtifactGenerate};
 use checks_runtime::{ProcessMutation, ProcessStaticCheck, ProcessTestExecution};
@@ -213,7 +213,11 @@ pub(crate) async fn change_flow_start_with<R: tauri::Runtime>(
         // 协议写盘端口：写盘单点的唯一实现，本处是 change 流程相位会话的注入点
         Some(Arc::new(ArchiArtifactWriter) as Arc<dyn archi::ArtifactWriter>),
     )?;
-    let worker: Arc<dyn WorkerAgentPort> = Arc::new(KernelWorkerPort::new(composed, sink));
+    // 排队 prompt 表（进程级单表，与 agent_queue_prompt 命令共用）：worker 软停止
+    // 收口后从这里取队首续跑，walker 只看到最终一轮结果
+    let queue = Arc::clone(app.state::<Arc<PromptQueue>>().inner());
+    let worker: Arc<dyn WorkerAgentPort> =
+        Arc::new(KernelWorkerPort::new(composed, sink).with_prompt_queue(queue));
     let anchors = Arc::new(SessionAnchors::new());
     let store_port: Arc<dyn ChangeStateStore> = store; // Arc<Store> → port 缝对象
     let history: Arc<dyn RunHistoryPort> = Arc::new(StoreRunHistory::new(Arc::clone(&store_port)));

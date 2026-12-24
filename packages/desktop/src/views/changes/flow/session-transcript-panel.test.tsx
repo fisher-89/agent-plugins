@@ -52,6 +52,8 @@ interface RecordedViewProps {
   root?: string | null;
   sessionId?: string | null;
   refreshKey?: number;
+  source?: string;
+  sourceRef?: string | null;
   askAnswer?: AskAnswerActions;
 }
 
@@ -199,6 +201,13 @@ afterEach(() => {
 
 function callsOf(name: string): unknown[][] {
   return invokeMock.mock.calls.filter(([command]) => command === name);
+}
+
+/** 最近一次某命令的参数字面量（断言参数面用）。 */
+function argsOf(name: string): unknown {
+  const call = callsOf(name).at(-1);
+  if (call === undefined) throw new Error(`尚未调用 ${name}`);
+  return call[1];
 }
 
 interface ChannelLike {
@@ -687,15 +696,10 @@ describe('SessionTranscriptPanel：ask 动作面透传（AC-13）', () => {
 });
 
 // ---------------------------------------------------------------------------
-// steer-running-agent-step：composer 插槽接线（AC-11 的首个 steer 消费点）
-//
-// 面板自持形态增 composer 插槽：`AgentInput(idPrefix="step-session",
-// hidePermissionMode, pending=actions.steering, running=actions.running,
-// onSend=({text}) => actions.steer(text), onStop=actions.stop)`；可用性不预判
-// （轮是否在跑由后端 `Err` 说话）。
+// 流程步会话的 composer 插槽（排队续跑：运行中发送走后端 agent_queue_prompt）
 // ---------------------------------------------------------------------------
 
-describe('SessionTranscriptPanel：composer 插槽（AC-11）', () => {
+describe('SessionTranscriptPanel：composer 插槽（排队续跑）', () => {
   it('在场形态：输入 / 发送在场、档位行缺席（hidePermissionMode）', async () => {
     await mounted();
 
@@ -705,22 +709,50 @@ describe('SessionTranscriptPanel：composer 插槽（AC-11）', () => {
     expect(screen.queryByTestId('step-session-permission-mode')).toBeNull();
   });
 
-  it('onSend → actions.steer：点击发送 → agent_steer 三参逐字，零 agent_start', async () => {
+  it('运行中发送 → agent_queue_prompt 三参逐字（入队 + 软停），零 agent_start、零 agent_steer', async () => {
+    resetIpc({ detail: summary([turn(11, 'running')]) });
     await mounted();
 
     fireEvent.change(screen.getByTestId('step-session-prompt'), {
-      target: { value: '给这一步补一句话' },
+      target: { value: '继续改一下' },
     });
     fireEvent.click(screen.getByTestId('step-session-send'));
     await act(async () => {});
 
-    expect(callsOf('agent_steer')).toHaveLength(1);
-    expect(callsOf('agent_steer')[0]?.[1]).toEqual({
+    expect(callsOf('agent_queue_prompt')).toHaveLength(1);
+    expect(callsOf('agent_queue_prompt')[0]?.[1]).toEqual({
       root: ROOT,
       sessionId: EXECUTOR_SESSION,
-      text: '给这一步补一句话',
+      text: '继续改一下',
     });
-    expect(callsOf('agent_start'), '本面板不发起新轮').toHaveLength(0);
+    expect(callsOf('agent_start'), '流程步会话不开前端新轮（由 worker 续跑）').toHaveLength(0);
+    expect(callsOf('agent_steer'), '不再注入当前 turn').toHaveLength(0);
+  });
+
+  it('已收口步发送 → 保持 steer 既有语义，不调排队命令、不发起新轮', async () => {
+    await mounted();
+
+    fireEvent.change(screen.getByTestId('step-session-prompt'), {
+      target: { value: '迟到补充说明' },
+    });
+    fireEvent.click(screen.getByTestId('step-session-send'));
+    await act(async () => {});
+
+    expect(callsOf('agent_queue_prompt'), '已收口不走排队').toHaveLength(0);
+    expect(callsOf('agent_steer')).toHaveLength(1);
+    expect(argsOf('agent_steer')).toEqual({
+      root: ROOT,
+      sessionId: EXECUTOR_SESSION,
+      text: '迟到补充说明',
+    });
+    expect(callsOf('agent_start')).toHaveLength(0);
+  });
+
+  it('不传 source / cwd 等未接线位：AgentSessionView 以缺省形态挂载', async () => {
+    await mounted();
+
+    expect((lastViewProps() as { source?: unknown }).source).toBeUndefined();
+    expect((lastViewProps() as { cwd?: unknown }).cwd).toBeUndefined();
   });
 
   it('onStop → actions.stop：库态 running 时停止入口在场，点击 → agent_stop 参数恰引用两参', async () => {
@@ -733,63 +765,6 @@ describe('SessionTranscriptPanel：composer 插槽（AC-11）', () => {
 
     expect(callsOf('agent_stop')).toHaveLength(1);
     expect(callsOf('agent_stop')[0]?.[1]).toEqual({ root: ROOT, sessionId: EXECUTOR_SESSION });
-  });
-
-  it('pending 联动：ack 未回流期间发送禁用 + 呈「排队中…」，resolve 后复位可发', async () => {
-    await mounted();
-    let release: (() => void) | null = null;
-    invokeMock.mockImplementationOnce((command: string) =>
-      command === 'agent_steer'
-        ? new Promise<null>((resolve) => {
-            release = () => resolve(null);
-          })
-        : Promise.resolve(null),
-    );
-
-    fireEvent.change(screen.getByTestId('step-session-prompt'), {
-      target: { value: '排队中的补充说明' },
-    });
-    fireEvent.click(screen.getByTestId('step-session-send'));
-    await act(async () => {});
-
-    expect(screen.getByTestId('step-session-pending').textContent).toBe('排队中…');
-    expect(screen.getByTestId('step-session-send').hasAttribute('disabled')).toBe(true);
-
-    await act(async () => {
-      release?.();
-    });
-    expect(screen.queryByTestId('step-session-pending')).toBeNull();
-    fireEvent.change(screen.getByTestId('step-session-prompt'), {
-      target: { value: '复位后再发' },
-    });
-    expect(screen.getByTestId('step-session-send').hasAttribute('disabled')).toBe(false);
-  });
-
-  it('零预判判据：已收口步仍可点发送（禁用不预判），后端 Err 呈现在会话错误面', async () => {
-    resetIpc({ detail: summary([turn(11, 'completed')]) });
-    await mounted();
-    expect(callsOf('agent_session_watch'), '已收口零订阅').toHaveLength(0);
-    invokeMock.mockImplementationOnce((command: string) =>
-      command === 'agent_steer'
-        ? Promise.reject(new Error('会话已收口，补充说明不可送达'))
-        : Promise.resolve(null),
-    );
-
-    fireEvent.change(screen.getByTestId('step-session-prompt'), {
-      target: { value: '迟到补充说明' },
-    });
-    expect(screen.getByTestId('step-session-send').hasAttribute('disabled'), '不预判禁用').toBe(
-      false,
-    );
-    fireEvent.click(screen.getByTestId('step-session-send'));
-    await act(async () => {});
-
-    expect(callsOf('agent_steer')).toHaveLength(1);
-    await waitFor(() => {
-      expect(screen.getByTestId('agent-session-error').textContent).toContain(
-        '会话已收口，补充说明不可送达',
-      );
-    });
   });
 
   it('空态不渲染 composer：roleRef = null 与 roleRef.sessionId = null 两形态', async () => {

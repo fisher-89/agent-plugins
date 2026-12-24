@@ -12,7 +12,7 @@ from = "Backend.Shell"
 to = "Backend.Core.Agent"
 desc = "会话命令面取运行态与消息类型"
 types = ["KernelOutput", "RunningTurn", "SessionCtx", "SessionPage", "SessionProvenance", "SessionStreamItem", "SessionSummary", "SessionToolInfo", "SteerMessage", "TurnOutcome", "TurnSummary"]
-apis = ["AskRegistry", "ModelLevel", "SessionRef", "SessionStreamRecvError", "SessionStreamRegistry", "SteerRegistry", "StopRegistry"]
+apis = ["AskRegistry", "ModelLevel", "PromptQueue", "SessionRef", "SessionStreamRecvError", "SessionStreamRegistry", "SteerRegistry", "StopRegistry"]
 
 [[relation]]
 from = "Backend.Shell"

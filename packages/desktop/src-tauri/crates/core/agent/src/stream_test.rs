@@ -29,6 +29,7 @@ fn outcome(status: AgentRunStatus) -> TurnOutcome {
         usage: serde_json::json!({ "input_tokens": 10, "output_tokens": 20 }),
         error: None,
         remote_session_id: Some("sdk-9-1727000000009".to_owned()),
+        soft_stopped: false,
     }
 }
 

@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{App, Manager};
 
-use ::agent::{AskRegistry, SessionStreamRegistry, SteerRegistry, StopRegistry};
+use ::agent::{AskRegistry, PromptQueue, SessionStreamRegistry, SteerRegistry, StopRegistry};
 use orchestration::control::ChangeFlowControl;
 use store::{
     AgentEngineKind, AgentInstanceRecord, AgentModelTiers, AgentProviderProtocol,
@@ -96,6 +96,8 @@ fn app_with(env: &Env) -> App<tauri::test::MockRuntime> {
     app.manage(Arc::new(SessionStreamRegistry::new()));
     // steer 注入注册表：与 `src/main.rs` 同址同型空表托管（composition 第 5 实参）
     app.manage(Arc::new(SteerRegistry::default()));
+    // 排队 prompt 表：与 `src/main.rs` 同址同型空表托管（worker 续跑取队首面）
+    app.manage(Arc::new(PromptQueue::new()));
     app
 }
 

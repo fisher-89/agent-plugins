@@ -536,6 +536,7 @@ fn stream_outcome() -> TurnOutcome {
         usage: serde_json::Value::Null,
         error: None,
         remote_session_id: None,
+        soft_stopped: false,
     }
 }
 

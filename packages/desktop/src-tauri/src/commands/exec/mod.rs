@@ -12,8 +12,8 @@ use tauri::{AppHandle, Manager, State};
 // `mod agent`（本地薄包装模块）与外部 `agent` 契约 crate 同名：外部 crate
 // 以 `::agent::` 显式消歧
 use ::agent::{
-    AskRegistry, KernelOutput, ModelLevel, SessionCtx, SessionPage, SessionProvenance, SessionRef,
-    SessionStreamItem, SessionStreamRecvError, SessionStreamRegistry, SessionSummary,
+    AskRegistry, KernelOutput, ModelLevel, PromptQueue, SessionCtx, SessionPage, SessionProvenance,
+    SessionRef, SessionStreamItem, SessionStreamRecvError, SessionStreamRegistry, SessionSummary,
     SessionToolInfo, SteerMessage, SteerRegistry, StopRegistry, TurnSummary,
 };
 use agent_runtime::compose_turn;
@@ -229,6 +229,33 @@ pub fn agent_interrupt(
     if is_blank_root(&root) {
         return Ok(());
     }
+    registry.request_soft_stop(&session_id);
+    Ok(())
+}
+
+/// 排队 prompt 入队 + 软停止当前步（运行中发送）：入队一次登记 + 置位软停止。
+/// blank root / blank session_id / blank text 显式 `Err`（文案携字段名）；会话
+/// 未在运行（排队表无该会话）→ `Err`「会话未在运行，无法排队」。软停止寻址同
+/// `agent_interrupt`（miss 幂等）。
+#[tauri::command]
+#[specta::specta]
+pub fn agent_queue_prompt(
+    queue: State<'_, Arc<PromptQueue>>,
+    registry: State<'_, Arc<StopRegistry>>,
+    root: String,
+    session_id: String,
+    text: String,
+) -> Result<(), String> {
+    if is_blank_root(&root) {
+        return Err("非法 root: 不得为空白".to_owned());
+    }
+    if session_id.trim().is_empty() {
+        return Err("非法 session_id: 不得为空白".to_owned());
+    }
+    if text.trim().is_empty() {
+        return Err("非法 text: 不得为空白".to_owned());
+    }
+    queue.enqueue(&session_id, text)?;
     registry.request_soft_stop(&session_id);
     Ok(())
 }

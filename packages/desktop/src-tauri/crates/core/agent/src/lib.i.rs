@@ -279,6 +279,9 @@ pub struct TurnOutcome {
     pub error: Option<String>,
     /// 引擎侧会话标识（双 id 映射的出线半边，与 `SessionRow.remoteSessionId` 同义）；缺席合法。
     pub remote_session_id: Option<String>,
+    /// 本轮以软停止（排队消息打断）收敛：区别于用户硬停止，宿主（流程 worker）可据其续跑排队队列。
+    #[serde(default)]
+    pub soft_stopped: bool,
 }
 
 /// 消息内块：Text / Thinking / ToolUse / ToolResult / WebSearch 五变体 （tag `kind`，camelCase）。 词汇仍**协议中立**（core 不认识 anthropic / rig）：`WebSearch` 是 provider 服务端工具块的通用表达，`citations` 是其正文引用—— - `raw_use` / `raw_result` 为**回放唯一事实源**（`encrypted_content` 等不可 推导字段原样保全，展示字段 MUST NOT 参与重建）； - `citations` 与 `WebSearch` 均为新变体 / 带默认值字段，事件 payload 是自 描述 JSON，落库**无需 store schema 版本升级**；旧事件缺 `citations` 读出 `None`。 已知代价（边界条 15）：旧客户端读到含 `WebSearch` 块的事件会在**整条事件 解码**时失败（不是少显示一张卡），仓库不提供降级分支。
@@ -521,6 +524,11 @@ pub struct SteerMessage {
     /// 形状留白（`oneshot::Sender<()>`）
     pub ack: serde_json::Value,
 }
+
+/// 运行中会话的排队 prompt 表（内存态，进程生命周期，应用重启即清空）：键 = core 铸会话 id —— 激活 / 入队 / 取队首 / 关闭。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PromptQueue;
 
 /// steer 注入注册表（内存态，进程生命周期，应用重启即清空）：会话级单向 通道，键 = core 铸会话 id（与 [`crate::StopRegistry`] / [`crate::AskRegistry`] 同址同键空间）。 **零编排域类型**：不认识 workspace root 与 change——两段寻址由壳层翻译为 会话 id 后投递；编排状态广播不在本表内。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]

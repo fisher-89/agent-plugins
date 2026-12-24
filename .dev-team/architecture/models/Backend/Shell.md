@@ -5,7 +5,7 @@
 Tauri 2 桌面应用的壳层 crate（`packages/desktop/src-tauri/src/`，lib `dev-team` + 同名 bin）：把
 `core/` 与 `infra/` 的域能力装进一个进程，并把这套能力以 IPC 命令面交给前端。五块同居这个 crate：
 
-- **IPC 命令面**（`commands/`）：74 条 Tauri 命令薄包装，按域分轨（changes / archi / exec /
+- **IPC 命令面**（`commands/`）：75 条 Tauri 命令薄包装，按域分轨（changes / archi / exec /
   change_flow / explores / agents / workspaces / db / notifications / config / env / fs / stats /
   updater / watch）；`all_commands!` 宏是命令清单的**唯一登记面**——specta builder 与
   `generate_handler` 同源消费它。
@@ -69,7 +69,7 @@ Tauri 2 桌面应用的壳层 crate（`packages/desktop/src-tauri/src/`，lib `d
 - **命令层零领域规则**：参数转换 → 调用 → 错误映射三件事；判定、投影、diff、相位表、校验规则全在
   core / infra，命令层 MUST NOT 自建第二套。
 - **状态由 `setup_hook` 单点托管**：workspace 库句柄集合、通知扇出点（全局库实例）、watch 订阅注册
-  表、agent 的四张会话级注册表（stop / stream / ask / steer，`Arc` 跨内核实例共享）、change 流程的
+  表、agent 的五张会话级表（stop / stream / ask / steer + 运行中会话排队表 `PromptQueue`，`Arc` 跨内核实例共享）、change 流程的
   run 控制注册表、更新会话——全部在 setup 一次 `manage`。数据根由 `main` 解析后 `manage`（setup 与
   自检共用同一份值，MUST NOT 二次解析）。
 - **双 root 拆分**：workspace root（store 半边 / 主仓锚）与 exec root（会话 cwd / 工作根）分离——

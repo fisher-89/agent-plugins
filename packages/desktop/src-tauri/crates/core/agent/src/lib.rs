@@ -4,6 +4,7 @@ mod ask;
 mod event;
 mod kernel;
 mod port;
+mod queue;
 mod runner;
 mod session;
 mod state;
@@ -18,6 +19,7 @@ pub use event::{
 };
 pub use kernel::{KernelOutput, RunningTurn, SessionKernel, StopRegistry, TurnRequest};
 pub use port::{SessionQuery, SessionSink, TurnOutcome};
+pub use queue::PromptQueue;
 pub use runner::{
     AgentPermissionMode, AgentRunStatus, AgentRunner, AgentSession, AgentStartError, AskMode,
     BeforeDoneSpec, FinishSpec, ModelLevel, RunHandle, SessionCtx, SessionInjections, SessionOpen,
@@ -44,6 +46,8 @@ mod kernel_test;
 mod lib_test;
 #[cfg(test)]
 mod port_test;
+#[cfg(test)]
+mod queue_test;
 #[cfg(test)]
 mod runner_test;
 #[cfg(test)]

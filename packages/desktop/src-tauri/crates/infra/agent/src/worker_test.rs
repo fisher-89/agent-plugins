@@ -968,6 +968,187 @@ fn 提取实现单点_worker零第二份实现() {
 }
 
 // ---------------------------------------------------------------------------
+// 排队续跑（agent_queue_prompt）：轮收口时队首在场即同会话以 Continue 续跑
+// ---------------------------------------------------------------------------
+
+/// 可门控的脚本化 runner：首事件即 `RunStarted`（携带 core 会话 id），门闩放行
+/// 后产出文本 + `TurnDone`；记录每轮提问文本（断言续跑轮取排队队首）。
+struct GatedRunner {
+    questions: Arc<Mutex<Vec<String>>>,
+    gate: Arc<tokio::sync::Notify>,
+}
+
+impl GatedRunner {
+    fn new(questions: Arc<Mutex<Vec<String>>>, gate: Arc<tokio::sync::Notify>) -> Arc<Self> {
+        Arc::new(Self { questions, gate })
+    }
+}
+
+impl agent::AgentRunner for GatedRunner {
+    fn open_session(
+        &self,
+        open: agent::SessionOpen,
+    ) -> Result<agent::AgentSession, agent::AgentStartError> {
+        let core_session_id = open.session_id;
+        let questions = Arc::clone(&self.questions);
+        let gate = Arc::clone(&self.gate);
+        let (observation_tx, observation_rx) = tokio::sync::mpsc::channel(8);
+        let (question_tx, mut question_rx) = tokio::sync::mpsc::channel::<agent::TurnQuestion>(4);
+        tokio::spawn(async move {
+            let prompt = question_rx
+                .recv()
+                .await
+                .map(|question| question.prompt)
+                .unwrap_or_default();
+            questions
+                .lock()
+                .expect("提问记录锁不可中毒")
+                .push(prompt.clone());
+            let _ = observation_tx
+                .send(AgentEventKind::RunStarted {
+                    model: Some("scripted".to_owned()),
+                    session_id: Some(core_session_id),
+                    tools: Vec::new(),
+                    mcp_servers: Vec::new(),
+                })
+                .await;
+            gate.notified().await;
+            let _ = observation_tx
+                .send(assistant_text(&format!("回显：{prompt}")))
+                .await;
+            let _ = observation_tx.send(turn_done_ok()).await;
+        });
+        let (steer_tx, _steer_rx) = tokio::sync::mpsc::unbounded_channel();
+        Ok(agent::AgentSession {
+            observations: observation_rx,
+            questions: question_tx,
+            steers: steer_tx,
+            handle: agent::RunHandle::default(),
+        })
+    }
+}
+
+/// 负向锚：无排队消息时 Completed 收口不续跑（一轮即收口，排队表关闭）。
+#[tokio::test]
+async fn 无排队消息时单轮收口不续跑() {
+    let env = DualEnv::new("queue-no-continue");
+    seed_sdk_default(&env, "不续跑实例");
+    let (sink, _captured) = CapturingSink::capturing();
+    let composed = crate::compose::composed_with_runner(
+        env.store(),
+        ScriptedRunner::new(vec![assistant_text("单轮正文"), turn_done_ok()]),
+    );
+    let queue = Arc::new(agent::PromptQueue::new());
+    let port = KernelWorkerPort::new(composed, sink).with_prompt_queue(Arc::clone(&queue));
+    let root = env.root();
+    let request = turn_request(&root, "chg-flow/implement/executor/1", WorkerRole::Executor);
+
+    let outcome = port.run(request).await.expect("会话应正常发起");
+    assert_eq!(outcome.status, AgentRunStatus::Completed, "一轮正常收口");
+    assert_eq!(
+        outcome
+            .transcript
+            .iter()
+            .filter(|event| matches!(event.kind, AgentEventKind::TurnDone { .. }))
+            .count(),
+        1,
+        "未续跑（仅一轮 TurnDone）"
+    );
+    assert_eq!(
+        queue.next_or_close(&outcome.session_id),
+        None,
+        "收口即关闭排队表（此后入队 Err）"
+    );
+}
+
+/// 正向：首轮收口时队首在场 → 同一 worker 以同一会话 Continue 续跑，第二轮以
+/// 队首文本为 prompt；最终 status 取末轮，转录两轮累计。
+#[tokio::test]
+async fn 收口时队首在场即同会话续跑并取队首作提问() {
+    let env = DualEnv::new("queue-continue");
+    seed_sdk_default(&env, "续跑实例");
+    let (sink, mut captured) = CapturingSink::capturing();
+    let questions = Arc::new(Mutex::new(Vec::new()));
+    let gate = Arc::new(tokio::sync::Notify::new());
+    let composed = crate::compose::composed_with_runner(
+        env.store(),
+        GatedRunner::new(Arc::clone(&questions), Arc::clone(&gate)),
+    );
+    let queue = Arc::new(agent::PromptQueue::new());
+    let port = KernelWorkerPort::new(composed, sink).with_prompt_queue(Arc::clone(&queue));
+    let root = env.root();
+    let request = turn_request(&root, "chg-flow/implement/executor/1", WorkerRole::Executor);
+
+    let task = tokio::spawn(async move { port.run(request).await });
+    // 首个会话事件 = begin 完成（队列已激活）+ 首轮 RunStarted 已到并等门闩
+    let session_id = captured.wait_first_session().await;
+    queue
+        .enqueue(&session_id, "第二轮排队消息".to_owned())
+        .expect("运行中入队");
+    // 放行首轮 → 首轮 Completed 收口 → 队首在场 → 续跑第二轮（第二轮再等门闩）
+    gate.notify_one();
+    let mut reached_second = false;
+    for _ in 0..3000 {
+        if questions.lock().expect("提问锁").len() == 2 {
+            reached_second = true;
+            break;
+        }
+        tokio::task::yield_now().await;
+        tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+    }
+    assert!(reached_second, "续跑第二轮已开跑（提问记录 2 条）");
+    gate.notify_one();
+    let outcome = task
+        .await
+        .expect("run 任务正常结束")
+        .expect("续跑会话应正常发起");
+
+    assert_eq!(outcome.status, AgentRunStatus::Completed, "末轮正常收口");
+    let recorded = questions.lock().expect("提问锁").clone();
+    assert_eq!(
+        recorded,
+        vec!["run one turn".to_owned(), "第二轮排队消息".to_owned()],
+        "首轮 prompt 为请求 prompt，续轮 prompt 取排队队首（按序）"
+    );
+    assert_eq!(
+        queue.next_or_close(&outcome.session_id),
+        None,
+        "收口即关闭排队表（此后入队 Err）"
+    );
+    let texts: Vec<String> = outcome
+        .transcript
+        .iter()
+        .filter_map(|event| match &event.kind {
+            AgentEventKind::Message { role, blocks, .. }
+                if role == &AgentMessageRole::Assistant =>
+            {
+                Some(
+                    blocks
+                        .iter()
+                        .filter_map(|block| match block {
+                            AgentBlock::Text { text, .. } => Some(text.clone()),
+                            _ => None,
+                        })
+                        .collect::<Vec<_>>()
+                        .join(""),
+                )
+            }
+            _ => None,
+        })
+        .collect();
+    assert!(
+        texts.iter().any(|text| text.contains("回显：run one turn")),
+        "首轮文本在转录内，实际: {texts:?}"
+    );
+    assert!(
+        texts
+            .iter()
+            .any(|text| text.contains("回显：第二轮排队消息")),
+        "续轮文本在转录内，实际: {texts:?}"
+    );
+}
+
+// ---------------------------------------------------------------------------
 // 停止收敛（AC-7 停止半边）
 // ---------------------------------------------------------------------------
 

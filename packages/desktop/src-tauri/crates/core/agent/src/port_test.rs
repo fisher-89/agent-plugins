@@ -193,6 +193,7 @@ fn outcome() -> TurnOutcome {
         usage: serde_json::json!({ "input_tokens": 10, "output_tokens": 20 }),
         error: None,
         remote_session_id: Some("sdk-3-1727000000009".to_owned()),
+        soft_stopped: false,
     }
 }
 
@@ -429,6 +430,7 @@ fn turn_outcome缺席两极与status四值线格式往返() {
         usage: serde_json::Value::Null,
         error: None,
         remote_session_id: None,
+        soft_stopped: false,
     };
     let value = serde_json::to_value(&bare).expect("序列化成功");
     assert_eq!(value["usage"], serde_json::Value::Null);
@@ -511,6 +513,14 @@ fn turn_outcome缺started_at键反序列化err() {
     assert_eq!(legal.duration_ms, None);
     assert_eq!(legal.cost_usd, None);
     assert_eq!(legal.started_at, 1727000000000, "startedAt 仍在场");
+
+    // 旧读面缺 `softStopped` 键 → 反序列化按 false（additive 向下兼容）
+    let value = serde_json::to_value(outcome()).expect("序列化成功");
+    let mut object = value.as_object().expect("对象形态").clone();
+    object.remove("softStopped");
+    let legacy: TurnOutcome = serde_json::from_value(serde_json::Value::Object(object))
+        .expect("旧形态缺 softStopped 合法");
+    assert!(!legacy.soft_stopped, "缺键按 false");
 }
 
 /// 未知多余字段忽略行为回归（前向兼容：后端新增列不破旧读面）。

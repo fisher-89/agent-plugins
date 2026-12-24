@@ -270,6 +270,7 @@ impl RunningTurn {
                 AgentRunStatus::Failed,
                 Some("轮提问送达失败（引擎侧已终止）".to_owned()),
                 TurnStats::default(),
+                false,
                 &*sink,
                 &registry,
                 &streams,
@@ -328,6 +329,7 @@ impl RunningTurn {
                     AgentRunStatus::Failed,
                     Some(format!("事件落库失败: {store_error}")),
                     stats,
+                    false,
                     &*sink,
                     &registry,
                     &streams,
@@ -344,7 +346,8 @@ impl RunningTurn {
 
         // 观察流结束：状态机已收敛以状态机为准（首个收敛生效）；否则停止
         // 信号已置位 → 显式收敛 stopped（error 不记因——用户主动终止非失败）；
-        // 兜底 failed 记因
+        // 兜底 failed 记因。软停止收口标记与 status 同点拍定（硬停止优先：
+        // 两旗同置归硬停止，宿主不续跑）。
         let (status, error) = match machine.current() {
             AgentRunState::Completed => (AgentRunStatus::Completed, None),
             AgentRunState::Failed => (AgentRunStatus::Failed, None),
@@ -359,6 +362,9 @@ impl RunningTurn {
                 Some("轮结束但未产出收敛事件".to_owned()),
             ),
         };
+        let soft_stopped = status == AgentRunStatus::Stopped
+            && session.handle.soft_stop_requested()
+            && !session.handle.stop_requested();
         Self::converge(
             &session_id,
             turn_id,
@@ -366,6 +372,7 @@ impl RunningTurn {
             status,
             error,
             stats,
+            soft_stopped,
             &*sink,
             &registry,
             &streams,
@@ -387,6 +394,7 @@ impl RunningTurn {
         status: AgentRunStatus,
         error: Option<String>,
         stats: TurnStats,
+        soft_stopped: bool,
         sink: &dyn SessionSink,
         registry: &StopRegistry,
         streams: &SessionStreamRegistry,
@@ -408,6 +416,7 @@ impl RunningTurn {
             usage: stats.usage,
             error,
             remote_session_id: stats.remote_session_id,
+            soft_stopped,
         };
         if let Err(store_error) = sink.finish_turn(turn_id, &outcome) {
             // 终态落库失败同样不可静默：error 记因后仍尽力流出终态

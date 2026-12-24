@@ -4,6 +4,7 @@ import {
   AgentSessionView,
   type AgentSessionViewProps,
 } from '@/components/agent';
+import { ipc } from '@/lib/ipc';
 
 import type { RoleSessionRef } from './types';
 
@@ -28,10 +29,10 @@ function SessionSlotEmpty({ text }: { text: string }): React.JSX.Element {
 
 /**
  * role 会话转录面板（接 composer 插槽）：会话 id 直查 + 会话级组件自持形态
- * 渲染，插槽呈补充说明输入 + 停止；不呈 permission-mode 档位与新会话入口，
- * 可用性不预判（轮是否在跑由后端 `Err` 说话）。`roleRef.sessionId` 缺席呈步面
- * 空态（「此步无会话记录」，不渲染 composer），`roleRef` 缺席呈「当前选中无
- * 关联会话」。
+ * 渲染，插槽呈输入 + 停止（运行中发送经 `send` → 后端 `agent_queue_prompt`
+ * 入队并软停当前步，worker 收口后同会话续跑下一轮；一轮一命不破由 worker 承接）；
+ * 不呈 permission-mode 档位与新会话入口。`roleRef.sessionId` 缺席呈步面空态
+ * （「此步无会话记录」，不渲染 composer），`roleRef` 缺席呈「当前选中无关联会话」。
  */
 export function SessionTranscriptPanel({
   root,
@@ -42,23 +43,35 @@ export function SessionTranscriptPanel({
   if (!roleRef) {
     return <SessionSlotEmpty text="（当前选中无关联会话）" />;
   }
-  if (roleRef.sessionId === null) {
+  const sessionId = roleRef.sessionId;
+  if (sessionId === null) {
     return <SessionSlotEmpty text="此步无会话记录" />;
   }
   // 自持形态入参：本面板的 root / sessionId / 重评估键即视图 props
   const viewProps: AgentSessionViewProps = {
     root,
-    sessionId: roleRef.sessionId,
+    sessionId,
     refreshKey,
-    // 补充说明输入：模型在下一个请求边界看到该文本（运行中有效，否则后端 Err）
+    // 运行中发送：入后端排队表并软停当前步（worker 收口后同会话开下一轮）
     composer: (actions) => (
       <AgentInput
         idPrefix="step-session"
-        placeholder="给这一步补一句话（模型在下一个请求边界看到）"
+        placeholder="给这一步发消息（运行中会先收口当前步，再按顺序开启新一轮）"
         running={actions.running}
         hidePermissionMode
-        pending={actions.steering}
-        onSend={({ text }) => actions.steer(text)}
+        onSend={({ text }) => {
+          if (actions.running) {
+            // 运行中：后端排队 + 软停（worker 收口后同会话续跑），不开前端新轮
+            if (root !== null) {
+              void ipc
+                .agentQueuePrompt(root, sessionId, text)
+                .catch(() => undefined);
+            }
+            return;
+          }
+          // 非运行态（已收口步）：保持补充说明既有语义（后端 Err 由会话错误面说话）
+          actions.steer(text);
+        }}
         onStop={actions.stop}
       />
     ),

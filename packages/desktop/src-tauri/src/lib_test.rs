@@ -53,8 +53,8 @@ fn 壳层入口出口面_五模块在位且all_commands末项为session_tool_sur
     let compact: Vec<String> = names.iter().map(|name| name.replace(' ', "")).collect();
     assert_eq!(
         compact.len(),
-        74,
-        "登记面条目数 73 → 74（agent_interrupt 软停止命令）"
+        75,
+        "登记面条目数 74 → 75（agent_queue_prompt 排队命令）"
     );
     assert!(
         !compact
@@ -64,15 +64,15 @@ fn 壳层入口出口面_五模块在位且all_commands末项为session_tool_sur
     );
     let last = compact.last().expect("命令清单非空");
     assert!(
-        last.ends_with("commands::exec::agent_interrupt"),
-        "登记面末项为 agent_interrupt，实际: {last}"
+        last.ends_with("commands::exec::agent_queue_prompt"),
+        "登记面末项为 agent_queue_prompt，实际: {last}"
     );
     let previous = compact
         .get(compact.len().saturating_sub(2))
         .expect("清单至少两条");
     assert!(
-        previous.ends_with("commands::exec::session_tool_surface"),
-        "倒数第二项为 session_tool_surface，实际: {previous}"
+        previous.ends_with("commands::exec::agent_interrupt"),
+        "倒数第二项为 agent_interrupt，实际: {previous}"
     );
     assert_eq!(
         compact
@@ -91,7 +91,7 @@ fn 壳层入口出口面_五模块在位且all_commands末项为session_tool_sur
 fn all_commands登记_archi段七条且换名不增条() {
     let names: Vec<&str> = crate::all_commands!(command_path_names);
     let compact: Vec<String> = names.iter().map(|name| name.replace(' ', "")).collect();
-    assert_eq!(compact.len(), 74, "登记面条目数持衡（换名不增条）");
+    assert_eq!(compact.len(), 75, "登记面条目数持衡（换名不增条）");
 
     let archi: Vec<&String> = compact
         .iter()

@@ -5,7 +5,7 @@ use tauri::{generate_handler, Manager};
 
 use store::WorkspaceStores;
 
-use agent::{AskRegistry, SessionStreamRegistry, SteerRegistry, StopRegistry};
+use agent::{AskRegistry, PromptQueue, SessionStreamRegistry, SteerRegistry, StopRegistry};
 use dev_team::commands::all_commands;
 use dev_team::commands::notifications::NotificationBus;
 use dev_team::commands::updater::UpdateSession;
@@ -150,6 +150,10 @@ fn setup_hook(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     // AskRegistry 同型托管）：内核 begin_turn 登记 / converge 除名 /
     // agent_steer 投递，此处只挂空表
     app.manage(Arc::new(SteerRegistry::default()));
+    // 运行中会话的排队 prompt 表（会话级，键 = core session id，与 StopRegistry /
+    // SteerRegistry 同型托管）：流程 worker 开跑激活 / 轮收口取队首 / 空即除名 /
+    // agent_queue_prompt 入队，此处只挂空表
+    app.manage(Arc::new(PromptQueue::new()));
     // change-flow run 控制注册表（进程内，键 = (workspace root, change)
     // 复合）：change_flow_* 命令面读写 / walker 持 RunGuard 写，此处只
     // 挂空表（Arc 承载跨 sink 桥共享，与 StopRegistry 同型托管）。归档
